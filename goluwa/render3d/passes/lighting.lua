@@ -26,10 +26,8 @@ local air_grid = import("goluwa/render3d/air_grid.lua")
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local BINDING_OUTPUT = 0
 local BINDING_OUTPUT_DIFFUSE = 1
-local BINDING_UNIFORM = 3
 local BINDING_OCCLUSION_MAP = 4
 local BINDING_LIGHT_GRID = 5
-local BINDING_RADIANCE_CACHE = 12
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
 local SCREEN_SHADOW_MAX_STEPS = 64
 local SCREEN_SHADOW_STRIDE = 1.5
@@ -186,7 +184,6 @@ local light_glsl = (
 local uniform_buffers = {
 	{
 		name = "lighting_data",
-		binding_index = BINDING_UNIFORM,
 		block = {
 			surface_lighting.block,
 			gbuffer_layout.block,
@@ -265,7 +262,7 @@ local uniform_buffers = {
 			return block
 		end,
 	},
-	scene_hits.GetRadianceCacheUniformBuffer(BINDING_RADIANCE_CACHE),
+	scene_hits.GetRadianceCacheUniformBuffer(),
 }
 local storage_buffers = {
 	{binding_index = BINDING_LIGHT_GRID},
@@ -730,7 +727,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "fallback_data",
-				binding_index = BINDING_UNIFORM,
 				block = {
 					gbuffer_layout.block,
 					post_source.pre_exposure_block,

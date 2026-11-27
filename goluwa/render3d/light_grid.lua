@@ -16,7 +16,6 @@ light_grid.DIM = 32
 light_grid.CELL_SIZE = 2
 light_grid.words = scene_lights.capacity / 32
 local HEADER_BYTES = 16 * light_grid.LEVELS + 16
-local BINDING_UNIFORM = 0
 local BINDING_GRID = 1
 local rt_stage = nil
 local buffer = nil
@@ -124,7 +123,6 @@ light_grid.pass = {
 	uniform_buffers = {
 		{
 			name = "light_grid_data",
-			binding_index = BINDING_UNIFORM,
 			block = {
 				{"lights", "uint64_t"},
 				{"light_count", "int"},

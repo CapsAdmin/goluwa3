@@ -20,7 +20,6 @@ local PHOTON_LOCAL_SIZE = {x = 64, y = 1, z = 1}
 local PHOTON_ROW = 65536
 local BINDING_OUTPUT = 0
 local BINDING_RAW = 2
-local BINDING_UNIFORM = 3
 local BINDING_OCCLUSION_MAP = 4
 local BINDING_LIGHT_GRID = 5
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
@@ -74,7 +73,6 @@ local function filter_pass(name, vertical)
 		uniform_buffers = {
 			{
 				name = "filter_data",
-				binding_index = BINDING_UNIFORM,
 				block = {
 					gbuffer_layout.block,
 					render3d.camera_block,
@@ -239,7 +237,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "lighting_data",
-				binding_index = BINDING_UNIFORM,
 				block = {surface_lighting.block, gbuffer_layout.block, caustics.block},
 				write = function(self, block)
 					surface_lighting.WriteBlock(self, block)
@@ -300,7 +297,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "world_data",
-				binding_index = BINDING_UNIFORM,
 				block = {caustics.world_block, post_source.pre_exposure_block, {"history", "float"}},
 				write = function(self, block)
 					block.caustic_world_grid = caustics.GetWorldGridAddress()
@@ -360,7 +356,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "accumulate_data",
-				binding_index = BINDING_UNIFORM,
 				block = {
 					gbuffer_layout.block,
 					render3d.camera_block,

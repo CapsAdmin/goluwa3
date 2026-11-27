@@ -261,7 +261,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "star_data",
-				binding_index = 8,
 				block = {
 					render3d.camera_block,
 					render3d.prev_camera_block,

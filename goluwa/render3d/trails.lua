@@ -194,7 +194,6 @@ end)
 
 local draw_block = {
 	name = "trail_draw",
-	binding_index = 3,
 	block = {
 		render3d.camera_block,
 		render3d.prev_camera_block,

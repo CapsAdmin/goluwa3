@@ -13,10 +13,8 @@ local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local scene_hits = import("goluwa/render3d/scene_hits.lua")
 local LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local BINDING_OUTPUT = 0
-local BINDING_UNIFORM = 3
 local BINDING_OCCLUSION_MAP = 4
 local BINDING_LIGHT_GRID = 5
-local BINDING_RADIANCE_CACHE = 12
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
 local FILTER_ITERATIONS = 3
 pvars.StartGroup("Lighting", "Ray traced shadows", {store = false, prefix = "r_ray_shadow_"})
@@ -64,7 +62,6 @@ end
 local function filter_uniform(iteration)
 	return {
 		name = "shadow_data",
-		binding_index = BINDING_UNIFORM,
 		block = {
 			gbuffer_layout.block,
 			render3d.camera_block,
@@ -192,7 +189,6 @@ local passes = {
 		uniform_buffers = {
 			{
 				name = "lighting_data",
-				binding_index = BINDING_UNIFORM,
 				block = {surface_lighting.block, gbuffer_layout.block},
 				write = function(self, block)
 					surface_lighting.WriteBlock(self, block)
@@ -200,7 +196,7 @@ local passes = {
 					return block
 				end,
 			},
-			scene_hits.GetRadianceCacheUniformBuffer(BINDING_RADIANCE_CACHE),
+			scene_hits.GetRadianceCacheUniformBuffer(),
 		},
 		custom_declarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_raw;
@@ -245,7 +241,6 @@ local passes = {
 		uniform_buffers = {
 			{
 				name = "shadow_data",
-				binding_index = BINDING_UNIFORM,
 				block = {
 					gbuffer_layout.block,
 					render3d.camera_block,

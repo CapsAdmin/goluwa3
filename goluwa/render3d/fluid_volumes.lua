@@ -187,7 +187,6 @@ end
 
 local FLUID_UBO = {
 	name = "fluid",
-	binding_index = 9,
 	block = fluid_block,
 	write = write_fluid_block,
 }
@@ -425,7 +424,6 @@ local function get_pipelines()
 				FLUID_UBO,
 				{
 					name = "pusher_data",
-					binding_index = 10,
 					block = {
 						{"count", "int"},
 						{"drag", "float"},
@@ -877,7 +875,6 @@ local function get_pipelines()
 				FLUID_UBO,
 				{
 					name = "light_data",
-					binding_index = 10,
 					block = {
 						render3d.camera_block,
 						{"lights", "uint64_t"},

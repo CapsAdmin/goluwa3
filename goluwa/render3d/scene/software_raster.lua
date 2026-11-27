@@ -416,7 +416,6 @@ function software_raster.BuildEmitPass(base)
 		uniform_buffers = {
 			{
 				name = "software_emit",
-				binding_index = 4,
 				block = {
 					{"records", "uint64_t"},
 					{"depth", "uint64_t"},

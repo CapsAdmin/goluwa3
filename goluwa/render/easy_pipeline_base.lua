@@ -49,21 +49,6 @@ local function resolve_draw_framebuffer(self, framebuffer, frame_index)
 	return fb
 end
 
-local function assign_auto_binding(block, next_auto_binding, uniform_buffer_types)
-	if block.binding_index == nil then
-		local existing = uniform_buffer_types[block.name]
-
-		if existing then
-			block.binding_index = existing.block.binding_index
-		else
-			block.binding_index = next_auto_binding
-			next_auto_binding = next_auto_binding + 1
-		end
-	end
-
-	return next_auto_binding
-end
-
 local function check_config_keys(config, allowed, constructor)
 	for key in pairs(config) do
 		if not allowed[key] then
@@ -715,7 +700,9 @@ do
 			name = block.name,
 			storage = block._resolved_storage,
 			size = block._size,
-			binding_index = block.binding_index,
+			binding_index = block._resolved_storage ~= "push" and
+				self.uniform_buffer_types[block.name].binding_index or
+				nil,
 			offset = block._resolved_storage == "push" and
 				self:GetPushConstantBlockOffset(name) or
 				nil,
@@ -839,7 +826,6 @@ return {
 	get_constant_stage_config = get_constant_stage_config,
 	resolve_draw_frame_index = resolve_draw_frame_index,
 	resolve_draw_framebuffer = resolve_draw_framebuffer,
-	assign_auto_binding = assign_auto_binding,
 	check_config_keys = check_config_keys,
 	upload_block = upload_block,
 	upload_ubo = upload_ubo,

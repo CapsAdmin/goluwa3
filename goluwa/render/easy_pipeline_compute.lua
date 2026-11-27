@@ -351,6 +351,16 @@ do
 			descriptor_sets[#descriptor_sets + 1] = ds
 		end
 
+		local next_uniform_binding = {}
+
+		for _, desc in ipairs(descriptor_sets) do
+			local set_index = desc.set_index or 0
+
+			if desc.binding_index >= (next_uniform_binding[set_index] or 0) then
+				next_uniform_binding[set_index] = desc.binding_index + 1
+			end
+		end
+
 		for _, block_info in ipairs(config.uniform_buffers or {}) do
 			if block_info.name == nil then
 				error("EasyPipeline.Compute: uniform buffer is missing a name", 2)
@@ -362,12 +372,16 @@ do
 				info[key] = value
 			end
 
-			if info.binding_index == nil then
+			if info.binding_index ~= nil then
 				error(
-					"EasyPipeline.Compute: uniform buffer " .. tostring(info.name) .. " is missing binding_index",
+					"EasyPipeline.Compute: uniform buffer " .. info.name .. " in pipeline " .. tostring(config.name) .. " has a binding_index, uniform buffer bindings are assigned automatically",
 					2
 				)
 			end
+
+			local set_index = info.set_index or 0
+			info.binding_index = next_uniform_binding[set_index] or 0
+			next_uniform_binding[set_index] = info.binding_index + 1
 
 			glsl_meta.hoist_inline_block_metadata(info)
 			info.block = glsl_meta.flatten_fields(info.block)

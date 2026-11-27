@@ -17,7 +17,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "debug_data",
-					binding_index = 2,
 					block = {
 						{"ao_tex", "int"},
 						{"bent_tex", "int"},

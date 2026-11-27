@@ -29,7 +29,6 @@ local function get_pipeline()
 		uniform_buffers = {
 			{
 				name = "snow_params",
-				binding_index = 2,
 				block = {
 					{"size", "int"},
 					{"lip_texels", "int"},
@@ -128,7 +127,6 @@ do
 			uniform_buffers = {
 				{
 					name = "edge_params",
-					binding_index = 2,
 					block = {
 						{"size", "int"},
 						{"radius", "int"},
@@ -206,7 +204,6 @@ do
 			uniform_buffers = {
 				{
 					name = "smooth_params",
-					binding_index = 2,
 					block = {
 						{"size", "int"},
 						{"radius", "int"},
@@ -295,7 +292,6 @@ do
 			uniform_buffers = {
 				{
 					name = "tile_params",
-					binding_index = 2,
 					block = {
 						{"block", "int"},
 						{"margin", "int"},

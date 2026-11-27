@@ -1017,7 +1017,6 @@ do
 			uniform_buffers = {
 				{
 					name = "decal_resolve",
-					binding_index = 0,
 					block = {
 						render3d.camera_block,
 						{"depth_tex", "int"},

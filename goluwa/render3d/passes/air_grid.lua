@@ -29,7 +29,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "debug_data",
-					binding_index = 2,
 					block = debug_block,
 					write = function(self, block)
 						render3d.WriteCameraBlock(self, block)

@@ -25,10 +25,8 @@ local fluid_volume_passes = import("goluwa/render3d/fluid_volume_passes.lua")
 local FROXEL_HISTORY = 0.9
 local LOCAL_LIGHT_LIMIT = 8
 local BINDING_OUTPUT = 0
-local BINDING_RADIANCE_CACHE = 1
 local BINDING_HISTORY = 2
 local BINDING_OCCLUSION = 3
-local BINDING_FROXEL = 4
 local BINDING_SCATTER = 5
 local BINDING_RAW = 6
 local BINDING_LIGHT_GRID = 7
@@ -84,7 +82,6 @@ local depth_pass = {
 	uniform_buffers = {
 		{
 			name = "froxel_data",
-			binding_index = BINDING_FROXEL,
 			block = {
 				render3d.camera_block,
 				gbuffer_layout.block,
@@ -174,13 +171,11 @@ local gi_pass = {
 	uniform_buffers = {
 		{
 			name = "radiance_cache_data",
-			binding_index = BINDING_RADIANCE_CACHE,
 			block = gi.GetProbeBlockLayout(),
 			write = gi.WriteProbeBlock,
 		},
 		{
 			name = "froxel_data",
-			binding_index = BINDING_FROXEL,
 			block = {
 				render3d.camera_block,
 				gbuffer_layout.block,
@@ -420,7 +415,6 @@ local scatter_pass = {
 	uniform_buffers = {
 		{
 			name = "froxel_data",
-			binding_index = BINDING_FROXEL,
 			block = {
 				render3d.camera_block,
 				gbuffer_layout.block,
@@ -625,7 +619,6 @@ local temporal_pass = {
 	uniform_buffers = {
 		{
 			name = "froxel_data",
-			binding_index = BINDING_FROXEL,
 			block = {
 				render3d.camera_block,
 				render3d.prev_camera_block,
@@ -793,7 +786,6 @@ local integrate_pass = {
 	uniform_buffers = {
 		{
 			name = "froxel_data",
-			binding_index = BINDING_FROXEL,
 			block = {
 				render3d.camera_block,
 				{"froxel_size", "vec2"},
@@ -885,7 +877,6 @@ local composite_pass = {
 		uniform_buffers = {
 			{
 				name = "fog_data",
-				binding_index = 3,
 				block = {
 					render3d.camera_block,
 					gbuffer_layout.block,

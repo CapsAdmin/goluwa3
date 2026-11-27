@@ -19,7 +19,6 @@ fluid_volume_passes.STEP_CELLS = 0.75
 local LOCAL_LIGHT_LIMIT = 4
 local BINDING_SCATTER = 0
 local BINDING_TRANSMITTANCE = 1
-local BINDING_DATA = 4
 local BINDING_LIGHT_GRID = 7
 local BINDING_GI = 10
 local BINDING_GI_EMITTER = 14
@@ -195,7 +194,6 @@ fluid_volume_passes.view = {
 	uniform_buffers = {
 		{
 			name = "fluid_data",
-			binding_index = BINDING_DATA,
 			block = {
 				render3d.camera_block,
 				gbuffer_layout.block,

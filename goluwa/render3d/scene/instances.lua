@@ -533,7 +533,6 @@ do
 			uniform_buffers = {
 				{
 					name = "update_data",
-					binding_index = 3,
 					block = {
 						{"camera", "vec4"},
 						{"count", "int"},

@@ -27,7 +27,6 @@ function rcas.BuildPass(options)
 			uniform_buffers = {
 				{
 					name = "rcas_data",
-					binding_index = 2,
 					block = {
 						{"source_tex", "int"},
 						{"sharpness", "float"},

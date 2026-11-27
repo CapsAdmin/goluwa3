@@ -22,7 +22,6 @@ local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local BINDING_ACCUM = 0
 local BINDING_RASTER = 1
 local BINDING_SCENE_COLOR = 2
-local BINDING_UNIFORM = 3
 local BINDING_OCCLUSION_MAP = 4
 local BINDING_LIGHT_GRID = 5
 local BINDING_SUBSURFACE = 7
@@ -895,7 +894,6 @@ return {
 			{
 				-- the surface features' decode snippets read the block as lighting_data
 				name = "lighting_data",
-				binding_index = BINDING_UNIFORM,
 				block = uniform_block,
 				write = function(self, block)
 					self.photon_count = write_block(self, block, true)
@@ -971,7 +969,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "lighting_data",
-				binding_index = BINDING_UNIFORM,
 				block = uniform_block,
 				write = function(self, block)
 					write_block(self, block, false)

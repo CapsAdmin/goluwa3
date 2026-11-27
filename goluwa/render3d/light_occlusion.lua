@@ -81,7 +81,6 @@ pvars.EndGroup()
 local LIGHT_OCCL_MAX_TRACES_PER_FRAME = 4
 local LIGHT_OCCL_RETRACE_INTERVAL = 4
 local LIGHT_OCCL_MOVE_TOLERANCE_SQ = 0.02 * 0.02
-local BINDING_UNIFORM = 0
 local BINDING_MAP = 1
 local BINDING_TLAS = 2
 local BINDING_HIT = 3
@@ -225,7 +224,6 @@ local function build_trace_pipeline()
 		uniform_buffers = {
 			{
 				name = "oct_data",
-				binding_index = BINDING_UNIFORM,
 				block = {
 					{"trace_positions", "vec4", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
 					{"slot_at_z", "int", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
@@ -319,7 +317,6 @@ local function build_blur_pipeline(horizontal)
 		uniform_buffers = {
 			{
 				name = "blur_data",
-				binding_index = BINDING_UNIFORM,
 				block = {
 					{"slot_at_z", "int", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
 					{"oct_size", "int"},
@@ -413,7 +410,6 @@ local function build_mip_pipeline(levels)
 		uniform_buffers = {
 			{
 				name = "mip_data",
-				binding_index = BINDING_UNIFORM,
 				block = {
 					{"slot_at_z", "int", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
 					{"slot_count", "int"},

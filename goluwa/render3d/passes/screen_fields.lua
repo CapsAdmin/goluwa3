@@ -16,7 +16,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "sf_data",
-					binding_index = 2,
 					block = {
 						render3d.camera_block,
 						{"source_tex", "int"},

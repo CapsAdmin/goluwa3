@@ -31,7 +31,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "edge_data",
-					binding_index = 2,
 					block = {
 						{"source_tex", "int"},
 						{"threshold", "float"},
@@ -95,7 +94,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "weights_data",
-					binding_index = 2,
 					block = {
 						{"edges_tex", "int"},
 					},
@@ -227,7 +225,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "blend_data",
-					binding_index = 2,
 					block = {
 						{"source_tex", "int"},
 						{"weights_tex", "int"},

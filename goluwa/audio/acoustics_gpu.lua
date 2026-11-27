@@ -21,7 +21,6 @@ local ACC = STATS_FLOATS + SOURCE_FLOATS * MAX_SOURCES
 local SAMPLE_FLOATS = acoustics.SAMPLE_FLOATS
 local RAY_FLOATS = acoustics.RAY_FLOATS
 local MATERIAL_ROWS = 4
-local BINDING_UNIFORM = 0
 local BINDING_QUERIES = 1
 local BINDING_OUTPUT = 2
 local BINDING_MATERIALS = 3
@@ -61,7 +60,6 @@ local function build_pipeline(slots)
 		uniform_buffers = {
 			{
 				name = "acoustic",
-				binding_index = BINDING_UNIFORM,
 				block = {
 					{"listener", "vec4"},
 					{"rotation", "vec4", 3},

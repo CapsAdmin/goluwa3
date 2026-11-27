@@ -17,7 +17,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "easu_data",
-					binding_index = 2,
 					block = {
 						{"source_tex", "int"},
 						{"output_size", "vec2"},

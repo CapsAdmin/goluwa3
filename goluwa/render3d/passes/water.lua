@@ -196,7 +196,6 @@ local FFT_COMMON_GLSL = [[
 		return src;
 	}
 ]]
-local FFT_BINDING_DATA = 4
 
 local function dummy_color_format()
 	return {{"r8_unorm", {"ocean_fft_dummy", "r"}}}
@@ -250,7 +249,6 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 			uniform_buffers = {
 				{
 					name = "fft_data",
-					binding_index = FFT_BINDING_DATA,
 					block = {{"time_fraction", "float"}},
 					write = function(self, block)
 						block.time_fraction = water.GetWaveTime() / water.WAVE_PERIOD
@@ -494,7 +492,6 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 				uniform_buffers = {
 					{
 						name = "wave_block",
-						binding_index = 3,
 						block = {
 							render3d.common_block,
 							{"wave_origin", "vec2"},
@@ -585,7 +582,6 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 				uniform_buffers = {
 					{
 						name = "wave_block",
-						binding_index = 3,
 						block = {
 							render3d.common_block,
 							{"wave_origin", "vec2"},
@@ -762,7 +758,6 @@ list.insert(
 		uniform_buffers = {
 			{
 				name = "water_data",
-				binding_index = 3,
 				block = {
 					render3d.camera_block,
 					render3d.common_block,
@@ -895,7 +890,7 @@ list.insert(
 					return block
 				end,
 			},
-			RAY_QUERY and scene_hits.GetRadianceCacheUniformBuffer(8) or nil,
+			RAY_QUERY and scene_hits.GetRadianceCacheUniformBuffer() or nil,
 		},
 		shader = medium_common.GetGLSL() .. [[
 			ivec2 water_pixel;
@@ -2618,7 +2613,6 @@ list.insert(
 			uniform_buffers = {
 				{
 					name = "water_resolve_data",
-					binding_index = 3,
 					block = {
 						render3d.camera_block,
 						{"current_water_tex", "int"},

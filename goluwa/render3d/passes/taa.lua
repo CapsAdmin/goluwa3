@@ -102,7 +102,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "inputs_data",
-					binding_index = 2,
 					block = {
 						render3d.camera_block,
 						render3d.prev_camera_block,
@@ -242,7 +241,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "reactivity_data",
-					binding_index = 2,
 					block = {
 						{"jitter_delta", "vec2"},
 						{"inputs_tex", "int"},
@@ -370,7 +368,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "shading_data",
-					binding_index = 2,
 					block = {
 						{"jitter_delta", "vec2"},
 						{"masks_tex", "int"},
@@ -470,7 +467,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "taa_data",
-					binding_index = 2,
 					block = {
 						render3d.camera_block,
 						{"jitter_phase_count", "float"},

@@ -27,7 +27,6 @@ end)
 
 local draw_block = {
 	name = "sheet_draw",
-	binding_index = 3,
 	block = {
 		render3d.camera_block,
 		post_source.pre_exposure_block,

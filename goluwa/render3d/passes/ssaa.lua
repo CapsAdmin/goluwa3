@@ -97,7 +97,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "ssaa_data",
-					binding_index = 2,
 					block = {
 						{"source_tex", "int"},
 						{"history_tex", "int"},

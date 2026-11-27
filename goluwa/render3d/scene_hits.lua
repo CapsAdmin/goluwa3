@@ -231,10 +231,9 @@ function scene_hits.WriteProbeBlock(self, block)
 	return block
 end
 
-function scene_hits.GetRadianceCacheUniformBuffer(binding)
+function scene_hits.GetRadianceCacheUniformBuffer()
 	return {
 		name = "radiance_cache_data",
-		binding_index = binding,
 		block = gi.GetProbeBlockLayout(),
 		write = scene_hits.WriteProbeBlock,
 	}

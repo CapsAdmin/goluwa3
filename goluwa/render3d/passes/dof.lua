@@ -60,7 +60,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "dof_data",
-					binding_index = 2,
 					block = {
 						render3d.camera_block,
 						{"source_tex", "int"},

@@ -903,7 +903,6 @@ function envprobe.CreatePipelines()
 			uniform_buffers = {
 				{
 					name = "probe_depth_data",
-					binding_index = 3,
 					block = {
 						render3d.camera_block,
 						{"depth_tex", "int"},

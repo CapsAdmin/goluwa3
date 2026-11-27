@@ -997,7 +997,6 @@ for _, pass in ipairs{
 		uniform_buffers = {
 			{
 				name = "lens_data",
-				binding_index = 15,
 				block = {
 					lens.block,
 					{"lens_warp", "int"},

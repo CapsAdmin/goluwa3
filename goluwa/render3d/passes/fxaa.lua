@@ -13,7 +13,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "fxaa_data",
-					binding_index = 2,
 					block = {
 						{"source_tex", "int"},
 						post_source.pre_exposure_block,

@@ -279,7 +279,6 @@ local grade_pass = {
 	uniform_buffers = {
 		{
 			name = "grade_data",
-			binding_index = 1,
 			block = {grade.block},
 			write = function(self, block)
 				return grade.WriteBlock(block)

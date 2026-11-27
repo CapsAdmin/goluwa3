@@ -142,7 +142,6 @@ return {
 			uniform_buffers = {
 				{
 					name = "debug_data",
-					binding_index = 2,
 					block = {
 						render3d.camera_block,
 						gbuffer_layout.block,

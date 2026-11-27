@@ -207,7 +207,6 @@ end
 
 local multi_draw_block = {
 	name = "gbuffer_draw",
-	binding_index = 4,
 	block = {
 		{"batches", "uint64_t"},
 		{"instances", "uint64_t"},

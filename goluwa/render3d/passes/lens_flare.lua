@@ -477,7 +477,6 @@ end
 
 local raster_block = {
 	name = "raster_data",
-	binding_index = 2,
 	block = {
 		lens_data_block,
 		{"target_size", "vec2"},
@@ -674,7 +673,6 @@ lens_flare.psf_passes = {
 		uniform_buffers = {
 			{
 				name = "vignette_data",
-				binding_index = 1,
 				block = {lens.block},
 				write = function(self, block)
 					return lens_flare.WriteLensBlock(self, block, lens_flare.GetLens())
@@ -1072,7 +1070,6 @@ lens_flare.bloom_passes = {
 		uniform_buffers = {
 			{
 				name = "bloom_lens",
-				binding_index = 4,
 				block = {
 					exposure_model.camera_block,
 					lens.block,
@@ -1407,7 +1404,6 @@ lens_flare.passes = {
 		uniform_buffers = {
 			{
 				name = "instance_data",
-				binding_index = 6,
 				block = {lens_data_block, {"target_size", "vec2"}},
 				write = function(self, block)
 					write_lens_block(self, block)
@@ -1505,7 +1501,6 @@ lens_flare.passes = {
 		uniform_buffers = {
 			{
 				name = "ghost_data",
-				binding_index = 4,
 				block = lens_data_block,
 				write = write_lens_block,
 			},
@@ -1589,7 +1584,6 @@ lens_flare.passes = {
 		uniform_buffers = {
 			{
 				name = "trace_data",
-				binding_index = 7,
 				block = {lens_data_block, {"target_size", "vec2"}},
 				write = function(self, block)
 					write_lens_block(self, block)

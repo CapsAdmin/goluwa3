@@ -7,7 +7,6 @@ local geometry_block = {}
 function geometry_block.New(name, fields, write_extra)
 	return {
 		name = name,
-		binding_index = 3,
 		block = {
 			render3d.camera_block,
 			render3d.prev_camera_block,

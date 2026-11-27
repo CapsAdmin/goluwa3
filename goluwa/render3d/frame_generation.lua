@@ -265,7 +265,7 @@ local function get_compute(name, storage_count, declarations, shader)
 		LocalSize = {x = 8, y = 8, z = 1},
 		storage_images = storage_images,
 		uniform_buffers = {
-			{name = "fi", binding_index = storage_count, block = FI_BLOCK, write = write_fi},
+			{name = "fi", block = FI_BLOCK, write = write_fi},
 		},
 		block = PUSH_BLOCK,
 		write = write_push,

@@ -9,7 +9,6 @@ local clouds = import("goluwa/render3d/clouds.lua")
 local BINDING_OUT = 0
 local BINDING_OUT2 = 1
 local BINDING_OUT3 = 2
-local BINDING_DATA = 3
 local BINDING_BASE_NOISE = 4
 local BINDING_DETAIL_NOISE = 5
 local BINDING_OUT4 = 6
@@ -255,7 +254,6 @@ local shadow_pass = {
 	uniform_buffers = {
 		{
 			name = "cloud_data",
-			binding_index = BINDING_DATA,
 			block = cloud_block{
 				{"shadow_right", "vec4"},
 				{"shadow_up", "vec4"},
@@ -331,7 +329,6 @@ local sky_pass = {
 	uniform_buffers = {
 		{
 			name = "cloud_data",
-			binding_index = BINDING_DATA,
 			block = cloud_block(),
 			write = function(self, block)
 				write_cloud_block(self, block)
@@ -402,7 +399,6 @@ local trace_pass = {
 	uniform_buffers = {
 		{
 			name = "cloud_data",
-			binding_index = BINDING_DATA,
 			block = cloud_block{
 				gbuffer_layout.block,
 				{"view_size", "vec2"},
@@ -479,7 +475,6 @@ local reconstruct_pass = {
 	uniform_buffers = {
 		{
 			name = "reconstruct_data",
-			binding_index = BINDING_DATA,
 			block = {
 				render3d.camera_block,
 				render3d.prev_camera_block,

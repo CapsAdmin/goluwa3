@@ -36,10 +36,9 @@ local function get_tile_texture(name)
 	return render3d.pipelines[name]:GetFramebuffer():GetAttachment(1)
 end
 
-local function uniform_buffer(binding_index, tile_textures)
+local function uniform_buffer(tile_textures)
 	return {
 		name = "mb_data",
-		binding_index = binding_index,
 		block = {
 			render3d.camera_block,
 			render3d.prev_camera_block,
@@ -155,7 +154,7 @@ return {
 		Scale = 1 / TILE,
 		LocalSize = {x = TILE, y = TILE, z = 1},
 		storage_images = {{binding_index = 0, attachment = 1, dst_stage = {"compute", "fragment"}}},
-		uniform_buffers = {uniform_buffer(3, false)},
+		uniform_buffers = {uniform_buffer(false)},
 		on_draw = function(self, cmd, fb, frame, desc)
 			self:UploadConstants()
 			self.pipeline:DispatchForSize(cmd, fb.width * TILE, fb.height * TILE, 1, desc, self.dynamic_offsets)
@@ -215,7 +214,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "neighbor_data",
-				binding_index = 3,
 				block = {
 					{"tiles_tex", "int"},
 					{"max_length", "float"},
@@ -266,7 +264,7 @@ return {
 			{"r16g16_sfloat", {"blurred_motion", "rg"}},
 		},
 		fragment = {
-			uniform_buffers = {uniform_buffer(2, true)},
+			uniform_buffers = {uniform_buffer(true)},
 			shader = post_source.GetCompressGLSL() .. BLUR_GLSL .. [[
 			const int MIN_SAMPLES = ]] .. MIN_SAMPLES .. [[;
 			const int MAX_SAMPLES = ]] .. MAX_SAMPLES .. [[;

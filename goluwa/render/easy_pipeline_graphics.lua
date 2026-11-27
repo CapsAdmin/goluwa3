@@ -13,7 +13,6 @@ local resolve_constant_placement = base.resolve_constant_placement
 local get_constant_stage_config = base.get_constant_stage_config
 local resolve_draw_frame_index = base.resolve_draw_frame_index
 local resolve_draw_framebuffer = base.resolve_draw_framebuffer
-local assign_auto_binding = base.assign_auto_binding
 local upload_block = base.upload_block
 local upload_ubo = base.upload_ubo
 local get_compute_sampled_descriptor = base.get_compute_sampled_descriptor
@@ -617,13 +616,15 @@ do
 			)
 		end
 
-		local next_auto_binding = 2
+		local next_uniform_binding = 0
 
-		for _, sc in pairs(config) do
-			if type(sc) == "table" and sc.uniform_buffers then
-				for _, b in ipairs(sc.uniform_buffers) do
-					if b.binding_index and b.binding_index >= next_auto_binding then
-						next_auto_binding = b.binding_index + 1
+		for _, stage_name in ipairs(possible_stages) do
+			local stage_config = get_constant_stage_config(config, stage_name)
+
+			if type(stage_config) == "table" and stage_config.descriptor_sets then
+				for _, desc in ipairs(stage_config.descriptor_sets) do
+					if (desc.set_index or 0) == 0 and desc.binding_index >= next_uniform_binding then
+						next_uniform_binding = desc.binding_index + 1
 					end
 				end
 			end
@@ -643,7 +644,13 @@ do
 						block._is_unnamed = true
 					end
 
-					next_auto_binding = assign_auto_binding(block, next_auto_binding, uniform_buffer_types)
+					if block.binding_index ~= nil then
+						error(
+							"EasyPipeline.New: uniform buffer " .. block.name .. " in pipeline " .. tostring(config.name) .. " has a binding_index, uniform buffer bindings are assigned automatically",
+							2
+						)
+					end
+
 					glsl_meta.hoist_inline_block_metadata(block)
 					block.block = glsl_meta.pad_uniform_buffer_uint64(glsl_meta.flatten_fields(block.block))
 
@@ -651,17 +658,10 @@ do
 						error("Uniform buffer " .. block.name .. " has no fields!")
 					end
 
-					local existing = uniform_buffer_types[block.name]
+					if uniform_buffer_types[block.name] then goto continue_uniform_buffer end
 
-					if existing then
-						if existing.block.binding_index ~= block.binding_index then
-							error(
-								"Uniform buffer " .. block.name .. " is declared with conflicting binding indices: " .. tostring(existing.block.binding_index) .. " and " .. tostring(block.binding_index)
-							)
-						end
-
-						goto continue_uniform_buffer
-					end
+					local binding_index = next_uniform_binding
+					next_uniform_binding = next_uniform_binding + 1
 
 					local ffi_code = glsl_meta.build_ffi_struct("scalar", block.block)
 					local glsl_fields, glsl_structs = glsl_meta.build_glsl_fields(block.block)
@@ -683,7 +683,7 @@ do
 					local glsl_declaration = string.format(
 						"%slayout(scalar, binding = %d) uniform %s {\n%s} %s;",
 						glsl_structs,
-						block.binding_index,
+						binding_index,
 						block_type_name,
 						glsl_fields,
 						block.name
@@ -692,6 +692,7 @@ do
 					uniform_buffer_types[block.name] = {
 						ubo = ubo,
 						block = block,
+						binding_index = binding_index,
 						glsl = glsl_declaration,
 						debug_name = (config.name or "pipeline") .. ".ubo." .. block.name,
 						field_descriptors = glsl_meta.build_field_descriptors(ubo.struct, block.block),
@@ -705,21 +706,6 @@ do
 
 			::continue::
 		end
-
-		table.sort(uniform_buffer_order, function(a, b)
-			local a_block = uniform_buffer_types[a].block
-			local b_block = uniform_buffer_types[b].block
-			local a_set = a_block.set_index or 0
-			local b_set = b_block.set_index or 0
-
-			if a_set ~= b_set then return a_set < b_set end
-
-			if a_block.binding_index ~= b_block.binding_index then
-				return a_block.binding_index < b_block.binding_index
-			end
-
-			return a < b
-		end)
 
 		local constant_structs = {}
 
@@ -978,7 +964,7 @@ do
 							descriptor_sets,
 							{
 								type = "uniform_buffer_dynamic",
-								binding_index = block.binding_index,
+								binding_index = uniform_buffer_types[block.name].binding_index,
 								args = {ubo.buffer, ubo.aligned_size},
 							}
 						)

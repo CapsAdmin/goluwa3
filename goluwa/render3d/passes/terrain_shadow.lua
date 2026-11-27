@@ -3,7 +3,6 @@ local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
 local terrain_shadow = import("goluwa/render3d/terrain_shadow.lua")
 local BINDING_OUT = 0
 local BINDING_HEIGHTS = 1
-local BINDING_DATA = 2
 local SUN_EPSILON = 0.0005
 local sun_marched = {0, 0, 0}
 
@@ -48,7 +47,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "ts_data",
-				binding_index = BINDING_DATA,
 				block = {
 					{"sun_direction", "vec4"},
 					{"field", "vec4"},

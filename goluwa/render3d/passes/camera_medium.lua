@@ -18,9 +18,7 @@ local atmosphere = import("goluwa/render3d/atmosphere.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local BINDING_OUTPUT = 0
-local BINDING_UNIFORM = 3
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8, light_grid = 9}
-local BINDING_RADIANCE_CACHE = 12
 local SCREEN_EDGE_BLEND = 0.03
 local MAX_BOUNCES = 3
 local MIN_REFLECTED = 0.08
@@ -64,7 +62,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "probe_data",
-				binding_index = BINDING_UNIFORM,
 				block = {render3d.camera_block},
 				write = function(self, block)
 					render3d.WriteCameraBlock(self, block)
@@ -165,7 +162,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "camera_medium_data",
-				binding_index = BINDING_UNIFORM,
 				block = {
 					render3d.camera_block,
 					render3d.common_block,
@@ -205,7 +201,7 @@ return {
 					return block
 				end,
 			},
-			scene_hits.GetRadianceCacheUniformBuffer(BINDING_RADIANCE_CACHE),
+			scene_hits.GetRadianceCacheUniformBuffer(),
 		},
 		custom_declarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_color;

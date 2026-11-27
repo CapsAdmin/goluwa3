@@ -203,7 +203,6 @@ afterimage.passes = {
 		uniform_buffers = {
 			{
 				name = "afterimage_data",
-				binding_index = 10,
 				block = {
 					render3d.camera_block,
 					render3d.prev_camera_block,

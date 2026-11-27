@@ -39,7 +39,6 @@ table.insert(
 			uniform_buffers = {
 				{
 					name = "effects_post_data",
-					binding_index = 2,
 					block = {
 						{"source_tex", "int"},
 						{"layer_tex", "int"},

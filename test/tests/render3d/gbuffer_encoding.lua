@@ -20,7 +20,6 @@ local decode_pass = {
 	uniform_buffers = {
 		{
 			name = "decode_data",
-			binding_index = 1,
 			block = {gbuffer_layout.block},
 			write = function(self, block)
 				return gbuffer_layout.WriteBlock(self, block)

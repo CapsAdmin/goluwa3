@@ -23,7 +23,6 @@ local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local P = radiance_cache.PROBES_PER_AXIS
 local CASCADES = radiance_cache.CASCADES
 local BINDING_OUTPUT = 0
-local BINDING_UNIFORM = 1
 local BINDING_RAY_HITS = 2
 local BINDING_HIT = 30
 local BINDING_MATERIALS = 5
@@ -48,7 +47,6 @@ local GUIDE_SHARED_GLSL = [[
 local function data_uniform()
 	return {
 		name = "radiance_cache_data",
-		binding_index = BINDING_UNIFORM,
 		block = radiance_cache.GetBlockLayout(),
 		write = function(self, block)
 			return radiance_cache.WriteBlock(self, block)

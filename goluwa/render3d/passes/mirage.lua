@@ -25,7 +25,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "heat_data",
-				binding_index = 3,
 				block = {
 					render3d.camera_block,
 					gbuffer_layout.block,
@@ -101,7 +100,6 @@ return {
 		uniform_buffers = {
 			{
 				name = "mirage_data",
-				binding_index = 3,
 				block = {
 					render3d.camera_block,
 					gbuffer_layout.block,

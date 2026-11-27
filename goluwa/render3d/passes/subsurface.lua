@@ -117,7 +117,6 @@ end
 local function get_block(source_texture_getter, combine)
 	return {
 		name = "sss_data",
-		binding_index = 3,
 		block = {
 			render3d.camera_block,
 			gbuffer_layout.block,

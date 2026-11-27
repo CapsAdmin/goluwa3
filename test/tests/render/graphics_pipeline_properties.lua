@@ -335,7 +335,7 @@ T.Test3D("EasyPipeline resolves constants storage automatically", function()
 	T(camera.size)["=="](64)
 	T(camera.offset)["=="](0)
 	T(draw.storage)["=="]("uniform_buffer")
-	T(draw.binding_index)[">="](2)
+	T(draw.binding_index)["=="](0)
 	T(draw.offset)["=="](nil)
 	pipeline:Remove()
 end)
@@ -499,7 +499,7 @@ T.Test3D("EasyPipeline auto constants coexist with explicit push constants", fun
 	T(draw.storage)["=="]("push")
 	T(draw.offset)["=="](64)
 	T(shape.storage)["=="]("uniform_buffer")
-	T(shape.binding_index)[">="](2)
+	T(shape.binding_index)["=="](0)
 	pipeline:Remove()
 end)
 
@@ -545,4 +545,49 @@ T.Test3D("EasyPipeline rejects push layouts that exceed the configured budget", 
 	end)
 	T(ok)["=="](false)
 	assert(tostring(err):find("configured budget is 64"))
+end)
+
+T.Test3D("EasyPipeline assigns uniform buffer bindings", function()
+	local ok, err = pcall(function()
+		render_helpers.CreateEasyPipeline{
+			fragment = {
+				uniform_buffers = {
+					{
+						name = "data",
+						binding_index = 2,
+						block = {{"color", "vec4"}},
+					},
+				},
+				shader = [[
+					void main() {
+						out_color = data.color;
+					}
+				]],
+			},
+		}
+	end)
+	T(ok)["=="](false)
+	assert(tostring(err):find("assigned automatically"))
+	local pipeline = EasyPipeline.Compute{
+		name = "uniform_buffer_binding_test",
+		LocalSize = {x = 1, y = 1, z = 1},
+		storage_buffers = {{binding_index = 0}, {binding_index = 3}},
+		uniform_buffers = {
+			{name = "first", block = {{"a", "vec4"}}},
+			{name = "second", block = {{"b", "vec4"}}},
+		},
+		custom_declarations = [[
+			layout(set = 0, binding = 0, scalar) buffer A { vec4 a[]; } buffer_a;
+			layout(set = 0, binding = 3, scalar) buffer B { vec4 b[]; } buffer_b;
+		]],
+		shader = [[
+			void main() {
+				buffer_a.a[0] = first.a;
+				buffer_b.b[0] = second.b;
+			}
+		]],
+	}
+	T(pipeline.uniform_buffer_types.first.block.binding_index)["=="](4)
+	T(pipeline.uniform_buffer_types.second.block.binding_index)["=="](5)
+	pipeline:Remove()
 end)

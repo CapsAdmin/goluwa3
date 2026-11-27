@@ -18,8 +18,6 @@ local surface_features = import("goluwa/render3d/surface_features.lua")
 local surface_weather = import("goluwa/render3d/surface_weather.lua")
 local radiance = import("goluwa/render3d/radiance.lua")
 local BINDING_OUTPUT = 0
-local BINDING_DATA = 8
-local BINDING_GI = 9
 local BINDING_EMITTERS = 13
 local SCENE_BINDINGS = {scene = 10, hit = 30, materials = 11, light_grid = 12}
 local LOCAL_SIZE = {x = 8, y = 8, z = 1}
@@ -153,7 +151,6 @@ local function restir_uniform(trace, filter_iteration)
 
 	return {
 		name = "restir_data",
-		binding_index = BINDING_DATA,
 		block = layout,
 		write = function(self, block)
 			render3d.WriteCameraBlock(self, block)
@@ -1679,7 +1676,7 @@ local function pass_trace()
 			{binding_index = BINDING_HIT_LIST},
 			{binding_index = BINDING_WORK_LIST},
 		},
-		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer(BINDING_GI)},
+		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		on_pre_draw = bind_scene,
 		on_draw = function(self, cmd, fb, frame, desc)
 			local buffer = get_hit_list(fb.width * fb.height * 2)
@@ -1874,7 +1871,7 @@ local function pass_hit_shade()
 			{binding_index = BINDING_HIT_LIST},
 			{binding_index = BINDING_HIT_PROBE_LIGHT},
 		},
-		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer(BINDING_GI)},
+		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		on_pre_draw = function(self, cmd, frame, desc)
 			bind_scene(self, cmd, frame, desc)
 			bind_hit_list(self, desc)
@@ -1927,7 +1924,7 @@ local function pass_hit_probe_light()
 			{binding_index = BINDING_HIT_LIST},
 			{binding_index = BINDING_HIT_PROBE_LIGHT},
 		},
-		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer(BINDING_GI)},
+		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		on_pre_draw = function(self, cmd, frame, desc)
 			bind_scene(self, cmd, frame, desc)
 			bind_hit_list(self, desc)
@@ -1988,7 +1985,7 @@ local function pass_candidates()
 		storage_images = list.extend(storage_images(5), read_attachments("radiance_trace", BINDING_TRACE_RECORDS, 5)),
 		descriptor_sets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		storage_buffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_WORK_LIST}},
-		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer(BINDING_GI)},
+		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		on_pre_draw = bind_scene,
 		on_draw = function(self, cmd, fb, frame, desc)
 			cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
@@ -2253,7 +2250,7 @@ local function specular_emitter_pass(config)
 		storage_images = list.extend(storage_images(3), config.storage_images),
 		descriptor_sets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		storage_buffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_WORK_LIST}},
-		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer(BINDING_GI)},
+		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		on_pre_draw = bind_scene,
 		on_draw = function(self, cmd, fb, frame, desc)
 			cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
@@ -2488,7 +2485,7 @@ local function pass_temporal()
 		LocalSize = LOCAL_SIZE,
 		storage_images = storage_images(6),
 		descriptor_sets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
-		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer(BINDING_GI)},
+		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		on_pre_draw = function(self, cmd, frame, desc)
 			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
 		end,
@@ -2750,7 +2747,7 @@ local function pass_spatial()
 		LocalSize = LOCAL_SIZE,
 		storage_images = storage_images(7),
 		descriptor_sets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
-		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer(BINDING_GI)},
+		uniform_buffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		on_pre_draw = function(self, cmd, frame, desc)
 			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
 		end,

@@ -28,11 +28,8 @@ particles.MAX_SYSTEMS = 8
 particles.LOCAL_SIZE = 64
 particles.RELIGHT_INTERVAL = 4
 local LOCAL_LIGHT_LIMIT = 8
-local BINDING_RADIANCE_CACHE = 1
-local BINDING_DATA = 2
 local BINDING_OCCLUSION = 3
 local BINDING_LIGHT_GRID = 4
-local BINDING_FIRST_SYSTEM = 5
 local BINDING_TLAS = 20
 local BINDING_HIT = 21
 local COLLISION_MODES = {shelter_map = 1, scene_depth = 2, rays = 3, per_particle = 4}
@@ -576,13 +573,11 @@ function particles.BuildSimulationPasses()
 	local uniform_buffers = {
 		{
 			name = "radiance_cache_data",
-			binding_index = BINDING_RADIANCE_CACHE,
 			block = gi.GetProbeBlockLayout(),
 			write = gi.WriteProbeBlock,
 		},
 		{
 			name = "particle_data",
-			binding_index = BINDING_DATA,
 			block = {
 				render3d.camera_block,
 				{"frame", "int"},
@@ -624,10 +619,8 @@ function particles.BuildSimulationPasses()
 	end
 
 	for i, def in ipairs(particles.systems) do
-		assert(BINDING_FIRST_SYSTEM + i - 1 < 16)
 		uniform_buffers[#uniform_buffers + 1] = {
 			name = def.name .. "_data",
-			binding_index = BINDING_FIRST_SYSTEM + i - 1,
 			block = def.block,
 			write = def.WriteBlock,
 		}
@@ -727,7 +720,6 @@ end
 
 local draw_block = {
 	name = "particle_draw",
-	binding_index = 3,
 	block = {
 		render3d.camera_block,
 		render3d.prev_camera_block,

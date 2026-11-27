@@ -26,7 +26,6 @@ local Texture = import("goluwa/render/texture.lua")
 local shader_features = import("goluwa/render3d/shader_features.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local air_grid = import("goluwa/render3d/air_grid.lua")
-local BINDING_CAMERA = 3
 local BINDING_LIGHT_GRID = 20
 local BINDING_OCCLUSION_MAP = 21
 local TRANSLUCENT_LIGHT_LIMIT = 8
@@ -100,7 +99,6 @@ end
 
 local camera_block = {
 	name = "translucent_camera",
-	binding_index = BINDING_CAMERA,
 	block = {
 		render3d.camera_block,
 		render3d.prev_camera_block,
@@ -1003,7 +1001,6 @@ local passes = {
 			uniform_buffers = {
 				{
 					name = "modulate_composite",
-					binding_index = 3,
 					block = {
 						{"modulate_tex", "int"},
 					},
@@ -1045,7 +1042,6 @@ local passes = {
 			uniform_buffers = {
 				{
 					name = "translucent_composite",
-					binding_index = 3,
 					block = {
 						{"b0_tex", "int"},
 						{"accumulated_tex", "int"},
