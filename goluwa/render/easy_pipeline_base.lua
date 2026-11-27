@@ -64,6 +64,17 @@ local function assign_auto_binding(block, next_auto_binding, uniform_buffer_type
 	return next_auto_binding
 end
 
+local function check_config_keys(config, allowed, constructor)
+	for key in pairs(config) do
+		if not allowed[key] then
+			error(
+				constructor .. ": unknown config key " .. tostring(key) .. " in pipeline " .. tostring(config.name),
+				3
+			)
+		end
+	end
+end
+
 local function upload_block(self, block, data, name)
 	if block.source then
 		local source_data = block.source.get(self, block)
@@ -829,6 +840,7 @@ return {
 	resolve_draw_frame_index = resolve_draw_frame_index,
 	resolve_draw_framebuffer = resolve_draw_framebuffer,
 	assign_auto_binding = assign_auto_binding,
+	check_config_keys = check_config_keys,
 	upload_block = upload_block,
 	upload_ubo = upload_ubo,
 	get_compute_sampled_descriptor = get_compute_sampled_descriptor,

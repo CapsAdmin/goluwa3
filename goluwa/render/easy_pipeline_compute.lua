@@ -173,7 +173,47 @@ do
 		return slot
 	end
 
-	function EasyPipelineCompute.Compute(config)
+	local compute_keys = list.to_set{
+		"name",
+		"write",
+		"source",
+		"block",
+		"on_draw",
+		"shader",
+		"custom_declarations",
+		"uniform_buffers",
+		"storage_images",
+		"sampled_images",
+		"storage_buffers",
+		"descriptor_sets",
+		"ray_generation",
+		"Bindless",
+		"LocalSize",
+		"DescriptorSetCount",
+	}
+	local compute_pass_keys = table.merge(
+		list.to_set{
+			"ComputePass",
+			"timing_group",
+			"on_pre_draw",
+			"ColorFormat",
+			"DepthFormat",
+			"DescriptorSetsPerFrame",
+			"dont_create_framebuffers",
+			"lazy_framebuffers",
+			"framebuffer_count",
+			"FramebufferSize",
+			"Scale",
+			"DepthClear",
+			"ReadOnlyDepth",
+			"ClearColors",
+			"mip_map_levels",
+			"color_image_usage",
+		},
+		compute_keys
+	)
+
+	local function build_compute(config)
 		local write = config.write
 		local source = config.source
 
@@ -460,6 +500,11 @@ do
 		return self
 	end
 
+	function EasyPipelineCompute.Compute(config)
+		base.check_config_keys(config, compute_keys, "EasyPipeline.Compute")
+		return build_compute(config)
+	end
+
 	local function build_compute_pass_descriptor_sets(config)
 		local descriptor_sets = {}
 
@@ -495,6 +540,7 @@ do
 	end
 
 	function EasyPipelineCompute.ComputePass(config)
+		base.check_config_keys(config, compute_pass_keys, "EasyPipeline.ComputePass")
 		local compute_config = table.copy(config)
 		local storage_images = {}
 		local sampled_images = {}
@@ -535,7 +581,7 @@ do
 			)
 		end
 
-		local self = EasyPipelineCompute.Compute(compute_config)
+		local self = build_compute(compute_config)
 		self.config = config
 		self.actual_color_formats, self.debug_views = glsl_meta.get_color_formats(config)
 		self.on_pre_draw = config.on_pre_draw or nil
