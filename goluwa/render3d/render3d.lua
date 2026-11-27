@@ -221,7 +221,7 @@ function render3d.WriteLastFrameBlock(self, block)
 	end
 
 	local prev_idx = (system.GetFrameNumber() + 1) % 2 + 1
-	block.last_frame_tex = self:GetTextureIndex(render3d.pipelines.lighting:GetFramebuffer(prev_idx):GetAttachment(1))
+	block.last_frame_tex = self:GetTextureIndex(render3d.pipelines.lighting:GetFramebuffer(prev_idx):GetAttachment("color"))
 	return block
 end
 

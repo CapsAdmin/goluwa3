@@ -107,7 +107,7 @@ local function pass_trace()
 			end
 
 			rt:UpdateDescriptorSet("acceleration_structure_khr", desc, 2, 0, tlas)
-			local probe_data = render3d.pipelines.radiance_cache_probe_data:GetFramebuffer(1):GetAttachment(1)
+			local probe_data = render3d.pipelines.radiance_cache_probe_data:GetFramebuffer(1):GetAttachment("radiance_cache_probe_data")
 			rt:UpdateDescriptorSet(
 				"combined_image_sampler",
 				desc,
@@ -116,7 +116,7 @@ local function pass_trace()
 				probe_data:GetView(),
 				render.CreateSampler(probe_data:GetSamplerConfig())
 			)
-			local guide = render3d.pipelines.radiance_cache_guide:GetFramebuffer(1):GetAttachment(1)
+			local guide = render3d.pipelines.radiance_cache_guide:GetFramebuffer(1):GetAttachment("radiance_cache_guide")
 			rt:UpdateDescriptorSet(
 				"combined_image_sampler",
 				desc,
@@ -1206,7 +1206,7 @@ local function pass_scene_debug()
 		present_texture = function()
 			if radiance_cache.GetDebugSceneMode() == 0 then return nil end
 
-			return render3d.pipelines.radiance_cache_scene_debug:GetFramebuffer(1):GetAttachment(1)
+			return render3d.pipelines.radiance_cache_scene_debug:GetFramebuffer(1):GetAttachment("radiance_cache_scene_debug")
 		end,
 		storage_buffers = storage_buffers,
 		descriptor_sets = SCENE_DESCRIPTOR,

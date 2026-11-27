@@ -167,22 +167,22 @@ afterimage.passes = {
 		Scale = 0.125,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
-			{binding_index = 0, attachment = 1, dst_stage = "compute"},
-			{binding_index = 1, attachment = 2, dst_stage = "compute"},
-			{binding_index = 8, attachment = 3, dst_stage = "compute"},
+			{binding_index = 0, attachment = "afterimage", dst_stage = "compute"},
+			{binding_index = 1, attachment = "afterimage_bleach", dst_stage = "compute"},
+			{binding_index = 8, attachment = "afterimage_source", dst_stage = "compute"},
 		},
 		sampled_images = {
 			{binding_index = 9, get_texture = get_history(3)},
 			{
 				binding_index = 2,
 				get_texture = function()
-					return render3d.pipelines.bloom_down3:GetFramebuffer():GetAttachment(1)
+					return render3d.pipelines.bloom_down3:GetFramebuffer():GetAttachment("bloom")
 				end,
 			},
 			{
 				binding_index = 3,
 				get_texture = function()
-					return render3d.pipelines.glare:GetFramebuffer():GetAttachment(1)
+					return render3d.pipelines.glare:GetFramebuffer():GetAttachment("glare")
 				end,
 			},
 			{binding_index = 4, get_texture = get_history(1)},
@@ -336,9 +336,9 @@ afterimage.passes = {
 		Scale = 0.125,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
-			{binding_index = 0, attachment = 1, dst_stage = "compute"},
-			{binding_index = 1, attachment = 2, dst_stage = "compute"},
-			{binding_index = 4, attachment = 3, dst_stage = "compute"},
+			{binding_index = 0, attachment = "afterimage_blurred", dst_stage = "compute"},
+			{binding_index = 1, attachment = "afterimage_bleach_blurred", dst_stage = "compute"},
+			{binding_index = 4, attachment = "afterimage_source_blurred", dst_stage = "compute"},
 		},
 		sampled_images = {
 			{binding_index = 2, get_texture = get_current(1)},

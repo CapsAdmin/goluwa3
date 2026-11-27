@@ -150,7 +150,7 @@ return {
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		framebuffer_count = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = BINDING_OUTPUT, attachment = 1, dst_stage = "fragment"}},
+		storage_images = {{binding_index = BINDING_OUTPUT, attachment = "color", dst_stage = "fragment"}},
 		descriptor_sets = optical_rays.RAY_QUERY and
 			scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute") or
 			nil,

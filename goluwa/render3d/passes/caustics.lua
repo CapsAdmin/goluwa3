@@ -62,10 +62,10 @@ local function filter_pass(name, vertical)
 		framebuffer_count = 1,
 		LocalSize = LOCAL_SIZE,
 		storage_images = vertical and
-			{{binding_index = BINDING_OUTPUT, attachment = 1, dst_stage = "compute"}} or
+			{{binding_index = BINDING_OUTPUT, attachment = name, dst_stage = "compute"}} or
 			{
-				{binding_index = BINDING_OUTPUT, attachment = 1, dst_stage = "compute"},
-				{binding_index = BINDING_OUTPUT + 1, attachment = 2, dst_stage = "compute"},
+				{binding_index = BINDING_OUTPUT, attachment = name .. "_narrow", dst_stage = "compute"},
+				{binding_index = BINDING_OUTPUT + 1, attachment = name .. "_wide", dst_stage = "compute"},
 			},
 		storage_buffers = {{binding_index = BINDING_RAW}},
 		on_pre_draw = bind_raw,
@@ -350,8 +350,8 @@ return {
 		framebuffer_count = 2,
 		LocalSize = LOCAL_SIZE,
 		storage_images = {
-			{binding_index = BINDING_OUTPUT, attachment = 1, dst_stage = "compute"},
-			{binding_index = BINDING_OUTPUT + 1, attachment = 2, dst_stage = "compute"},
+			{binding_index = BINDING_OUTPUT, attachment = "caustics", dst_stage = "compute"},
+			{binding_index = BINDING_OUTPUT + 1, attachment = "caustics_geometry", dst_stage = "compute"},
 		},
 		uniform_buffers = {
 			{
@@ -386,8 +386,8 @@ return {
 						not render3d.IsDenoisingBypassed()
 					then
 						local history = self:GetFramebuffer((frame + 1) % 2 + 1)
-						block.history_tex = self:GetTextureIndex(history:GetAttachment(1))
-						block.history_geometry_tex = self:GetTextureIndex(history:GetAttachment(2))
+						block.history_tex = self:GetTextureIndex(history:GetAttachment("caustics"))
+						block.history_geometry_tex = self:GetTextureIndex(history:GetAttachment("caustics_geometry"))
 					else
 						block.history_tex = -1
 						block.history_geometry_tex = -1

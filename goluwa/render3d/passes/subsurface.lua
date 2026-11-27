@@ -128,7 +128,7 @@ local function get_block(source_texture_getter, combine)
 			render3d.WriteCameraBlock(self, block)
 			gbuffer_layout.WriteBlock(self, block)
 			block.source_tex = self:GetTextureIndex(source_texture_getter())
-			block.diffuse_tex = self:GetTextureIndex(render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment(2))
+			block.diffuse_tex = self:GetTextureIndex(render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("subsurface_diffuse"))
 			block.width = width:Get()
 			return block
 		end,
@@ -143,10 +143,10 @@ return {
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		framebuffer_count = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
+		storage_images = {{binding_index = 0, attachment = "color", dst_stage = "compute"}},
 		uniform_buffers = {
 			get_block(function()
-				return render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment(2)
+				return render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("subsurface_diffuse")
 			end),
 		},
 		custom_declarations = [[
@@ -166,13 +166,13 @@ return {
 				binding_index = 0,
 				dst_stage = "fragment",
 				get_texture = function()
-					return render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment(1)
+					return render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("color")
 				end,
 			},
 		},
 		uniform_buffers = {
 			get_block(function()
-				return render3d.pipelines.subsurface_blur:GetFramebuffer(1):GetAttachment(1)
+				return render3d.pipelines.subsurface_blur:GetFramebuffer(1):GetAttachment("color")
 			end),
 		},
 		custom_declarations = [[

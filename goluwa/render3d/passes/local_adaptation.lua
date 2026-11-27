@@ -17,7 +17,7 @@ return {
 		FramebufferSize = {x = GRID_X * GRID_Z, y = GRID_Y},
 		framebuffer_count = 1,
 		LocalSize = {x = 16, y = 16, z = 1},
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
+		storage_images = {{binding_index = 0, attachment = "grid", dst_stage = "compute"}},
 		sampled_images = {
 			{
 				binding_index = 1,
@@ -101,12 +101,12 @@ return {
 		FramebufferSize = {x = GRID_X * GRID_Z, y = GRID_Y},
 		framebuffer_count = 1,
 		LocalSize = {x = 8, y = 8, z = 1},
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
+		storage_images = {{binding_index = 0, attachment = "grid", dst_stage = "compute"}},
 		sampled_images = {
 			{
 				binding_index = 1,
 				get_texture = function()
-					return render3d.pipelines.local_adaptation_grid:GetFramebuffer():GetAttachment(1)
+					return render3d.pipelines.local_adaptation_grid:GetFramebuffer():GetAttachment("grid")
 				end,
 			},
 		},

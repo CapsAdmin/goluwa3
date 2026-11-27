@@ -945,7 +945,7 @@ local function interpolate(cmd, scene)
 	render.TransitionResourceToShaderRead(r.history, {cmd = cmd, srcStage = "all_commands"})
 	state.blurred_motion = render3d.HasPass("motion_blur") and
 		render3d.pipelines.motion_blur.is_enabled() and
-		render3d.pipelines.motion_blur:GetFramebuffer():GetAttachment(2) or
+		render3d.pipelines.motion_blur:GetFramebuffer():GetAttachment("blurred_motion") or
 		nil
 
 	if state.blurred_motion then
@@ -1102,7 +1102,7 @@ local function compose(cmd, target, source)
 end
 
 function frame_generation.Compose(cmd, ui, generated, real)
-	local scene = render3d.pipelines.blit_compute:GetFramebuffer():GetAttachment(1)
+	local scene = render3d.pipelines.blit_compute:GetFramebuffer():GetAttachment("color")
 	ensure_resources(scene)
 	state.scene = scene
 	state.ui = ui

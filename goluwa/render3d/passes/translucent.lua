@@ -1005,7 +1005,7 @@ local passes = {
 						{"modulate_tex", "int"},
 					},
 					write = function(self, block)
-						block.modulate_tex = self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment(4))
+						block.modulate_tex = self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("modulate"))
 						return block
 					end,
 				},
@@ -1050,8 +1050,8 @@ local passes = {
 					write = function(self, block)
 						block.b0_tex = self:GetTextureIndex(translucent_moments.GetTextures())
 						local accumulate = render3d.pipelines.translucent_accumulate:GetFramebuffer()
-						block.accumulated_tex = self:GetTextureIndex(accumulate:GetAttachment(1))
-						block.additive_tex = self:GetTextureIndex(accumulate:GetAttachment(3))
+						block.accumulated_tex = self:GetTextureIndex(accumulate:GetAttachment("color"))
+						block.additive_tex = self:GetTextureIndex(accumulate:GetAttachment("additive"))
 						return block
 					end,
 				},

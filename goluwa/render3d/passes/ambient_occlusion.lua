@@ -57,12 +57,12 @@ return {
 		storage_images = {
 			{
 				binding_index = 0,
-				attachment = 1,
+				attachment = "bounce_ao",
 				dst_stage = "compute",
 			},
 			{
 				binding_index = 1,
-				attachment = 2,
+				attachment = "bent_normal",
 				dst_stage = "compute",
 			},
 		},
@@ -351,12 +351,12 @@ return {
 		storage_images = {
 			{
 				binding_index = 0,
-				attachment = 1,
+				attachment = "bounce_ao",
 				dst_stage = "compute",
 			},
 			{
 				binding_index = 1,
-				attachment = 2,
+				attachment = "bent_normal",
 				dst_stage = "compute",
 			},
 		},
@@ -375,8 +375,8 @@ return {
 					gbuffer_layout.WriteBlock(self, block)
 					post_source.WritePreExposureBlock(self, block)
 					local raw = render3d.pipelines.ambient_occlusion:GetFramebuffer(1)
-					block.raw_ao_tex = self:GetTextureIndex(raw:GetAttachment(1))
-					block.raw_bent_tex = self:GetTextureIndex(raw:GetAttachment(2))
+					block.raw_ao_tex = self:GetTextureIndex(raw:GetAttachment("bounce_ao"))
+					block.raw_bent_tex = self:GetTextureIndex(raw:GetAttachment("bent_normal"))
 					local frame = system.GetFrameNumber()
 
 					if self.history_framebuffers ~= self.framebuffers then
@@ -386,8 +386,8 @@ return {
 
 					if frame > self.history_reset_frame and render3d.ShouldUseLastFrameHistory() then
 						local history = self:GetFramebuffer((frame + 1) % 2 + 1)
-						block.history_ao_tex = self:GetTextureIndex(history:GetAttachment(1))
-						block.history_bent_tex = self:GetTextureIndex(history:GetAttachment(2))
+						block.history_ao_tex = self:GetTextureIndex(history:GetAttachment("bounce_ao"))
+						block.history_bent_tex = self:GetTextureIndex(history:GetAttachment("bent_normal"))
 					else
 						block.history_ao_tex = -1
 						block.history_bent_tex = -1
@@ -518,12 +518,12 @@ return {
 		storage_images = {
 			{
 				binding_index = 0,
-				attachment = 1,
+				attachment = "bounce_ao",
 				dst_stage = "compute",
 			},
 			{
 				binding_index = 1,
-				attachment = 2,
+				attachment = "bent_normal",
 				dst_stage = "compute",
 			},
 		},
@@ -540,8 +540,8 @@ return {
 					render3d.WriteCameraBlock(self, block)
 					gbuffer_layout.WriteBlock(self, block)
 					local framebuffer = render3d.pipelines.ambient_occlusion_temporal:GetFramebuffer(system.GetFrameNumber() % 2 + 1)
-					block.ao_tex = self:GetTextureIndex(framebuffer:GetAttachment(1))
-					block.bent_tex = self:GetTextureIndex(framebuffer:GetAttachment(2))
+					block.ao_tex = self:GetTextureIndex(framebuffer:GetAttachment("bounce_ao"))
+					block.bent_tex = self:GetTextureIndex(framebuffer:GetAttachment("bent_normal"))
 					return block
 				end,
 			},

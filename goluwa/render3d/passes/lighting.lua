@@ -238,25 +238,25 @@ local uniform_buffers = {
 			block.gi_per_pixel = gi.IsPerPixel() and 1 or 0
 
 			if render3d.IsPassEnabled("ambient_occlusion") then
-				block.ambient_occlusion_tex = self:GetTextureIndex(render3d.pipelines.ambient_occlusion_blur:GetFramebuffer(1):GetAttachment(1))
+				block.ambient_occlusion_tex = self:GetTextureIndex(render3d.pipelines.ambient_occlusion_blur:GetFramebuffer(1):GetAttachment("bounce_ao"))
 			else
 				block.ambient_occlusion_tex = -1
 			end
 
 			if caustics.IsLit() then
 				block.caustics = 1
-				block.caustics_tex = self:GetTextureIndex(render3d.pipelines.caustics:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(1))
+				block.caustics_tex = self:GetTextureIndex(render3d.pipelines.caustics:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("caustics"))
 			else
 				block.caustics_tex = -1
 			end
 
 			if render3d.IsPassEnabled("ray_shadows") and not render3d.IsDenoisingBypassed() then
-				block.ray_shadow_tex = self:GetTextureIndex(render3d.pipelines.ray_shadow_filter:GetFramebuffer(1):GetAttachment(1))
+				block.ray_shadow_tex = self:GetTextureIndex(render3d.pipelines.ray_shadow_filter:GetFramebuffer(1):GetAttachment("ray_shadow_filter"))
 			end
 
 			local direct = render3d.pipelines.lighting_direct:GetFramebuffer(1)
-			block.direct_diffuse_tex = self:GetTextureIndex(direct:GetAttachment(1))
-			block.direct_specular_tex = self:GetTextureIndex(direct:GetAttachment(2))
+			block.direct_diffuse_tex = self:GetTextureIndex(direct:GetAttachment("direct_diffuse"))
+			block.direct_specular_tex = self:GetTextureIndex(direct:GetAttachment("direct_specular"))
 			local overlay = gi.GetDebugOverlayTexture()
 			block.gi_overlay_tex = overlay and self:GetTextureIndex(overlay) or -1
 			return block
@@ -303,12 +303,12 @@ return {
 		storage_images = {
 			{
 				binding_index = BINDING_OUTPUT,
-				attachment = 1,
+				attachment = "direct_diffuse",
 				dst_stage = "compute",
 			},
 			{
 				binding_index = BINDING_OUTPUT_DIFFUSE,
-				attachment = 2,
+				attachment = "direct_specular",
 				dst_stage = "compute",
 			},
 		},
@@ -382,12 +382,12 @@ return {
 		storage_images = {
 			{
 				binding_index = BINDING_OUTPUT,
-				attachment = 1,
+				attachment = "color",
 				dst_stage = "fragment",
 			},
 			{
 				binding_index = BINDING_OUTPUT_DIFFUSE,
-				attachment = 2,
+				attachment = "subsurface_diffuse",
 				dst_stage = "compute",
 			},
 		},
@@ -720,7 +720,7 @@ return {
 		storage_images = {
 			{
 				binding_index = BINDING_OUTPUT,
-				attachment = 1,
+				attachment = "color",
 				dst_stage = "fragment",
 			},
 		},

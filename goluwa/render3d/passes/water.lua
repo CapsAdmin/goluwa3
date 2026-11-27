@@ -510,7 +510,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 							block.origin_shift[1] = previous and (oz - previous[2]) / (cascade.world_half * 2) or 0
 							previous_origins[cascade] = {ox, oz}
 							local pipeline = render3d.pipelines[get_foam_pipeline_name(cascade)]
-							block.history_tex = self:GetTextureIndex(pipeline:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment(1))
+							block.history_tex = self:GetTextureIndex(pipeline:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment("foam"))
 							block.history_valid = previous and 1 or 0
 							block.dt = water.GetStepTime()
 							return block
@@ -591,7 +591,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 						write = function(self, block)
 							write_wave_block(self, block)
 							local pipeline = render3d.pipelines[get_foam_pipeline_name(cascade)]
-							block.foam_tex = self:GetTextureIndex(pipeline:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(1))
+							block.foam_tex = self:GetTextureIndex(pipeline:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("foam"))
 							return block
 						end,
 					},
@@ -664,7 +664,7 @@ local function write_ocean(self, block)
 		local pipeline = render3d.pipelines[get_foam_pipeline_name(WAVE_CASCADES[i])]
 		block.swash_wet_tex[i - 1] = pipeline and
 			pipeline.framebuffers and
-			self:GetTextureIndex(pipeline:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(1)) or
+			self:GetTextureIndex(pipeline:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("foam")) or
 			-1
 	end
 
@@ -672,7 +672,7 @@ local function write_ocean(self, block)
 		local pipeline = render3d.pipelines[cascade.name]
 		block.wave_tex[i - 1] = pipeline and
 			pipeline.framebuffers and
-			self:GetTextureIndex(pipeline:GetFramebuffer():GetAttachment(1)) or
+			self:GetTextureIndex(pipeline:GetFramebuffer():GetAttachment("foam")) or
 			-1
 		write_cascade_origin(block.wave_origin[i - 1], cascade)
 		block.wave_origin[i - 1][2] = cascade.world_half
@@ -724,8 +724,8 @@ list.insert(
 		LocalSize = {x = 8, y = 8, z = 1},
 		ray_generation = RAY_QUERY and scene_hits.GetRayGeneration(reorder_pvar:Get()) or nil,
 		storage_images = {
-			{binding_index = 0, attachment = 1, dst_stage = {"compute", "fragment"}},
-			{binding_index = 1, attachment = 2, dst_stage = {"compute", "fragment"}},
+			{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}},
+			{binding_index = 1, attachment = "water_distance", dst_stage = {"compute", "fragment"}},
 		},
 		storage_buffers = not RAY_QUERY and {{binding_index = BINDING_OPTICAL}} or nil,
 		on_pre_draw = function(self, cmd, frame, desc)
@@ -820,7 +820,7 @@ list.insert(
 					if not render3d.IsPassEnabled("lighting") then
 						block.scene_tex = -1
 					else
-						block.scene_tex = self:GetTextureIndex(render3d.pipelines.lighting:GetFramebuffer(current_idx):GetAttachment(1))
+						block.scene_tex = self:GetTextureIndex(render3d.pipelines.lighting:GetFramebuffer(current_idx):GetAttachment("color"))
 					end
 
 					block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
@@ -2634,8 +2634,8 @@ list.insert(
 						else
 							local current_idx = system.GetFrameNumber() % 2 + 1
 							local framebuffer = render3d.pipelines.water:GetFramebuffer(current_idx)
-							block.current_water_tex = self:GetTextureIndex(framebuffer:GetAttachment(1))
-							block.current_water_distance_tex = self:GetTextureIndex(framebuffer:GetAttachment(2))
+							block.current_water_tex = self:GetTextureIndex(framebuffer:GetAttachment("color"))
+							block.current_water_distance_tex = self:GetTextureIndex(framebuffer:GetAttachment("water_distance"))
 						end
 
 						block.history_blend = render3d.IsTemporalAntiAliasingEnabled() and 0.7 or 0.9
@@ -2645,7 +2645,7 @@ list.insert(
 							block.history_water_tex = -1
 						else
 							local prev_idx = (system.GetFrameNumber() + 1) % 2 + 1
-							block.history_water_tex = self:GetTextureIndex(render3d.pipelines.water_resolve:GetFramebuffer(prev_idx):GetAttachment(1))
+							block.history_water_tex = self:GetTextureIndex(render3d.pipelines.water_resolve:GetFramebuffer(prev_idx):GetAttachment("color"))
 						end
 
 						local prev_view = render3d.GetPreviousViewMatrix()

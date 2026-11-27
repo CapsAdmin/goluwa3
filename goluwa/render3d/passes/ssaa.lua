@@ -106,7 +106,7 @@ return {
 					write = function(self, block)
 						local frame = system.GetFrameNumber()
 						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
-						block.history_tex = self:GetTextureIndex(render3d.pipelines.ssaa:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment(1))
+						block.history_tex = self:GetTextureIndex(render3d.pipelines.ssaa:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment("color"))
 						block.weight = weight
 						post_source.WritePreExposureBlock(self, block)
 						return block

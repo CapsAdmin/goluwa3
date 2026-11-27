@@ -49,7 +49,7 @@ local function get_preview_texture()
 
 	if not (pipeline and pipeline.framebuffers) then return nil end
 
-	return pipeline:GetFramebuffer():GetAttachment(1)
+	return pipeline:GetFramebuffer():GetAttachment("color")
 end
 
 local function fit(w, h)

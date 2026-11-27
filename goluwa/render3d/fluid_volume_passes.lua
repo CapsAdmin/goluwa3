@@ -219,7 +219,7 @@ fluid_volume_passes.view = {
 					render3d.IsPassEnabled("water") and
 					render3d.pipelines.water.framebuffers
 				then
-					block.water_distance_tex = self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(2))
+					block.water_distance_tex = self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance"))
 				else
 					block.water_distance_tex = -1
 				end

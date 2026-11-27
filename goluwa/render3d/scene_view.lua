@@ -195,7 +195,7 @@ function META:Render(cmd)
 	view_resolve.Draw(
 		cmd,
 		self:EnsureFramebuffer(),
-		bundle.pipelines.lighting:GetFramebuffer(1):GetAttachment(1),
+		bundle.pipelines.lighting:GetFramebuffer(1):GetAttachment("color"),
 		ratio,
 		environment:GetExposure() * 2 ^ self.ExposureCompensation
 	)

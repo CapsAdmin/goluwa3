@@ -3339,9 +3339,17 @@ local function pass_filter(iteration)
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
 		storage_images = {
-			{binding_index = 0, attachment = 1, dst_stage = {"compute", "fragment"}},
-			{binding_index = 1, attachment = 2, dst_stage = {"compute", "fragment"}},
-			{binding_index = 2, attachment = 3, dst_stage = {"compute", "fragment"}},
+			{binding_index = 0, attachment = filter_name(iteration), dst_stage = {"compute", "fragment"}},
+			{
+				binding_index = 1,
+				attachment = filter_name(iteration) .. "_geometry",
+				dst_stage = {"compute", "fragment"},
+			},
+			{
+				binding_index = 2,
+				attachment = filter_name(iteration) .. "_specular",
+				dst_stage = {"compute", "fragment"},
+			},
 		},
 		uniform_buffers = {restir_uniform(false, iteration)},
 		custom_declarations = [[

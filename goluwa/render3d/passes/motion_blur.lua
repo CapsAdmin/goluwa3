@@ -33,7 +33,7 @@ local function is_enabled()
 end
 
 local function get_tile_texture(name)
-	return render3d.pipelines[name]:GetFramebuffer():GetAttachment(1)
+	return render3d.pipelines[name]:GetFramebuffer():GetAttachment("blur")
 end
 
 local function uniform_buffer(tile_textures)
@@ -64,7 +64,7 @@ local function uniform_buffer(tile_textures)
 				self:GetTextureIndex(gbuffer_layout.GetTexture("velocity")) or
 				-1
 			block.translucent_motion_tex = render3d.IsPassEnabled("translucent") and
-				self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment(2)) or
+				self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("motion")) or
 				-1
 			block.tiles_tex = tile_textures and
 				self:GetTextureIndex(get_tile_texture("motion_blur_tiles")) or
@@ -153,7 +153,7 @@ return {
 		framebuffer_count = 1,
 		Scale = 1 / TILE,
 		LocalSize = {x = TILE, y = TILE, z = 1},
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = {"compute", "fragment"}}},
+		storage_images = {{binding_index = 0, attachment = "blur", dst_stage = {"compute", "fragment"}}},
 		uniform_buffers = {uniform_buffer(false)},
 		on_draw = function(self, cmd, fb, frame, desc)
 			self:UploadConstants()
@@ -210,7 +210,7 @@ return {
 		framebuffer_count = 1,
 		Scale = 1 / TILE,
 		LocalSize = {x = 8, y = 8, z = 1},
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "fragment"}},
+		storage_images = {{binding_index = 0, attachment = "blur", dst_stage = "fragment"}},
 		uniform_buffers = {
 			{
 				name = "neighbor_data",

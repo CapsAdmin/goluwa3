@@ -78,6 +78,7 @@ function Framebuffer.New(config)
 
 	self.color_texture = self.color_textures[1]
 	self.clear_color = self.clear_colors[1]
+	self.attachment_index_of_name = config.attachment_names or {}
 	self.read_only_depth = config.read_only_depth
 	self.depth_clear = config.depth_clear or 1.0
 
@@ -291,13 +292,15 @@ end
 function Framebuffer:GetAttachment(key)
 	if type(key) == "number" then return self.color_textures[key] end
 
-	if key == "color" then
-		return self.color_textures[1]
-	elseif key == "depth" and self.depth_texture then
-		return self.depth_texture
-	end
+	local index = self.attachment_index_of_name[key]
 
-	return nil
+	if index then return self.color_textures[index] end
+
+	if key == "color" then return self.color_textures[1] end
+
+	if key == "depth" then return self.depth_texture end
+
+	error("framebuffer has no attachment named " .. tostring(key), 2)
 end
 
 function Framebuffer:GetColorTexture()

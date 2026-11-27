@@ -34,7 +34,7 @@ end
 
 function post_source.GetOpaqueSceneTexture()
 	local framebuffer = post_source.GetOpaqueSceneFramebuffer()
-	return framebuffer and framebuffer:GetAttachment(1) or nil
+	return framebuffer and framebuffer:GetAttachment("color") or nil
 end
 
 function post_source.GetFogSourceFramebuffer()
@@ -46,7 +46,7 @@ function post_source.GetFogSourceFramebuffer()
 end
 
 function post_source.GetFogSourceTexture()
-	return post_source.GetFogSourceFramebuffer():GetAttachment(1)
+	return post_source.GetFogSourceFramebuffer():GetAttachment("color")
 end
 
 function post_source.IsMirageActive()
@@ -56,7 +56,7 @@ function post_source.IsMirageActive()
 end
 
 function post_source.GetMirageHeatTexture()
-	return render3d.pipelines.mirage_heat:GetFramebuffer():GetAttachment(1)
+	return render3d.pipelines.mirage_heat:GetFramebuffer():GetAttachment("heat")
 end
 
 function post_source.GetMirageFramebuffer()
@@ -68,7 +68,7 @@ function post_source.GetMirageFramebuffer()
 end
 
 function post_source.GetMirageTexture()
-	return post_source.GetMirageFramebuffer():GetAttachment(1)
+	return post_source.GetMirageFramebuffer():GetAttachment("color")
 end
 
 function post_source.GetFoggedOpaqueSceneFramebuffer()
@@ -84,7 +84,7 @@ end
 
 function post_source.GetFoggedOpaqueSceneTexture()
 	local framebuffer = post_source.GetFoggedOpaqueSceneFramebuffer()
-	return framebuffer and framebuffer:GetAttachment(1) or nil
+	return framebuffer and framebuffer:GetAttachment("color") or nil
 end
 
 function post_source.GetRawSceneSourceTexture()
@@ -93,18 +93,18 @@ end
 
 function post_source.GetDebugTexture()
 	if gbuffer_inspect.IsFullScreen() then
-		return render3d.pipelines.gbuffer_inspect:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.gbuffer_inspect:GetFramebuffer():GetAttachment("color")
 	end
 
 	if air_grid.GetDebugView() ~= 0 and render3d.IsPassEnabled("air_grid") then
-		return render3d.pipelines.air_grid_debug:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.air_grid_debug:GetFramebuffer():GetAttachment("color")
 	end
 
 	if
 		ambient_occlusion.GetDebugView() ~= 0 and
 		render3d.IsPassEnabled("ambient_occlusion_debug")
 	then
-		return render3d.pipelines.ambient_occlusion_debug:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.ambient_occlusion_debug:GetFramebuffer():GetAttachment("color")
 	end
 
 	return path_trace.GetDifferenceTexture()
@@ -119,7 +119,7 @@ function post_source.IsScreenFieldsActive()
 end
 
 function post_source.GetEffectLayerTexture()
-	return render3d.pipelines.effects_post_layer:GetFramebuffer():GetAttachment(1)
+	return render3d.pipelines.effects_post_layer:GetFramebuffer():GetAttachment("color")
 end
 
 local function get_anti_aliased_scene_texture(self)
@@ -129,10 +129,10 @@ local function get_anti_aliased_scene_texture(self)
 		render3d.pipelines.easu.is_enabled()
 	then
 		if render3d.pipelines.easu_sharpen.is_enabled() then
-			return render3d.pipelines.easu_sharpen:GetFramebuffer():GetAttachment(1)
+			return render3d.pipelines.easu_sharpen:GetFramebuffer():GetAttachment("color")
 		end
 
-		return render3d.pipelines.easu:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.easu:GetFramebuffer():GetAttachment("color")
 	end
 
 	if
@@ -144,30 +144,30 @@ local function get_anti_aliased_scene_texture(self)
 		and
 		not dlss.show_input:Get()
 	then
-		return render3d.pipelines.dlss:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.dlss:GetFramebuffer():GetAttachment("color")
 	end
 
 	if self.name ~= "taa" and render3d.IsAntiAliasingEnabled("taa") then
 		if render3d.pipelines.taa_sharpen.is_enabled() then
-			return render3d.pipelines.taa_sharpen:GetFramebuffer():GetAttachment(1)
+			return render3d.pipelines.taa_sharpen:GetFramebuffer():GetAttachment("color")
 		end
 
-		return render3d.pipelines.taa:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(1)
+		return render3d.pipelines.taa:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("color")
 	end
 
 	if
 		render3d.IsAntiAliasingEnabled("edge_aa") or
 		render3d.IsAntiAliasingEnabled("edge_aa_t")
 	then
-		return render3d.pipelines.edge_aa:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(1)
+		return render3d.pipelines.edge_aa:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("color")
 	end
 
 	if render3d.IsAntiAliasingEnabled("ssaa") then
-		return render3d.pipelines.ssaa:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(1)
+		return render3d.pipelines.ssaa:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("color")
 	end
 
 	if render3d.IsAntiAliasingEnabled("fxaa") then
-		return render3d.pipelines.fxaa:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.fxaa:GetFramebuffer():GetAttachment("color")
 	end
 
 	return post_source.GetRawSceneSourceTexture()
@@ -183,7 +183,7 @@ end
 
 function post_source.GetBloomSceneTexture()
 	if render3d.IsAntiAliasingEnabled("taa") then
-		return render3d.pipelines.taa:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(3)
+		return render3d.pipelines.taa:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("linear_color")
 	end
 
 	return post_source.GetAntiAliasedSceneTexture()
@@ -195,7 +195,7 @@ function post_source.GetScreenFieldsTexture()
 		post_source.IsScreenFieldsActive() and
 		render3d.pipelines.screen_fields.framebuffers
 	then
-		return render3d.pipelines.screen_fields:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.screen_fields:GetFramebuffer():GetAttachment("color")
 	end
 end
 
@@ -226,7 +226,7 @@ function post_source.GetSceneSourceTexture(self)
 		post_source.IsMirageActive() and
 		render3d.IsPassEnabled("mirage_shimmer")
 	then
-		return render3d.pipelines.mirage_shimmer:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.mirage_shimmer:GetFramebuffer():GetAttachment("color")
 	end
 
 	if
@@ -237,7 +237,7 @@ function post_source.GetSceneSourceTexture(self)
 		render3d.IsPassEnabled("motion_blur") and
 		render3d.motion_blur_enabled:Get()
 	then
-		return render3d.pipelines.motion_blur:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.motion_blur:GetFramebuffer():GetAttachment("color")
 	end
 
 	if
@@ -247,11 +247,11 @@ function post_source.GetSceneSourceTexture(self)
 		render3d.IsPassEnabled("dof") and
 		render3d.dof_enabled:Get()
 	then
-		return render3d.pipelines.dof:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.dof:GetFramebuffer():GetAttachment("color")
 	end
 
 	if self.name ~= "taa" and self.name ~= "dlss" and post_source.IsEffectLayerActive() then
-		return render3d.pipelines.effects_post:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines.effects_post:GetFramebuffer():GetAttachment("color")
 	end
 
 	return get_anti_aliased_scene_texture(self)

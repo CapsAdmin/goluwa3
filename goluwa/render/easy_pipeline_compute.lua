@@ -564,6 +564,13 @@ do
 		local user_on_draw = config.on_draw or nil
 
 		for _, info in ipairs(output_bindings) do
+			if not info.get_texture and type(info.attachment) ~= "string" then
+				error(
+					"EasyPipeline.ComputePass: storage image " .. tostring(info.binding_index) .. " in pipeline " .. tostring(config.name) .. " needs get_texture or the name of an attachment",
+					2
+				)
+			end
+
 			storage_images[#storage_images + 1] = {
 				binding_index = info.binding_index,
 				set_index = info.set_index or 0,
@@ -598,6 +605,7 @@ do
 		local self = build_compute(compute_config)
 		self.config = config
 		self.actual_color_formats, self.debug_views = glsl_meta.get_color_formats(config)
+		self.attachment_index_of_name = base.get_attachment_index_of_name(self.debug_views)
 		self.on_pre_draw = config.on_pre_draw or nil
 		self.on_draw = user_on_draw
 		self.storage_images = storage_images
@@ -696,7 +704,7 @@ do
 		for _, info in ipairs(self.storage_images) do
 			local texture = info.get_texture and
 				info.get_texture(self, fb, resolved_frame_index) or
-				fb:GetAttachment(info.attachment or 1)
+				fb:GetAttachment(info.attachment)
 			assert(
 				texture,
 				self.name .. " is missing compute output texture for binding " .. tostring(info.binding_index)

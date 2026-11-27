@@ -114,7 +114,7 @@ T.Test3D("Graphics render3d test chart reaches the display as exact scene values
 			pvars.SetSession("r_tonemapper", tonemapper)
 			draw()
 			draw()
-			return render3d.pipelines.blit_compute:GetFramebuffer():GetAttachment(1):Download()
+			return render3d.pipelines.blit_compute:GetFramebuffer():GetAttachment("color"):Download()
 		end
 
 		local by_name = {}

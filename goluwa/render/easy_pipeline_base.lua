@@ -60,6 +60,16 @@ local function check_config_keys(config, allowed, constructor)
 	end
 end
 
+local function get_attachment_index_of_name(debug_views)
+	local out = {}
+
+	for _, view in ipairs(debug_views) do
+		out[view.name] = out[view.name] or view.attachment_index
+	end
+
+	return out
+end
+
 local function upload_block(self, block, data, name)
 	if block.source then
 		local source_data = block.source.get(self, block)
@@ -792,6 +802,7 @@ do
 					clear_colors = self.config.ClearColors,
 					mip_map_levels = self.config.mip_map_levels,
 					color_image_usage = self.config.color_image_usage,
+					attachment_names = self.attachment_index_of_name,
 				}
 
 				if extra_config then
@@ -828,6 +839,7 @@ return {
 	resolve_draw_framebuffer = resolve_draw_framebuffer,
 	check_config_keys = check_config_keys,
 	upload_block = upload_block,
+	get_attachment_index_of_name = get_attachment_index_of_name,
 	upload_ubo = upload_ubo,
 	get_compute_sampled_descriptor = get_compute_sampled_descriptor,
 }

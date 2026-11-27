@@ -28,11 +28,11 @@ return {
 					},
 					write = function(self, block)
 						local framebuffer = render3d.pipelines.ambient_occlusion_blur:GetFramebuffer(1)
-						block.ao_tex = self:GetTextureIndex(framebuffer:GetAttachment(1))
-						block.bent_tex = self:GetTextureIndex(framebuffer:GetAttachment(2))
-						block.raw_tex = self:GetTextureIndex(render3d.pipelines.ambient_occlusion:GetFramebuffer(1):GetAttachment(1))
+						block.ao_tex = self:GetTextureIndex(framebuffer:GetAttachment("bounce_ao"))
+						block.bent_tex = self:GetTextureIndex(framebuffer:GetAttachment("bent_normal"))
+						block.raw_tex = self:GetTextureIndex(render3d.pipelines.ambient_occlusion:GetFramebuffer(1):GetAttachment("bounce_ao"))
 						block.temporal_tex = self:GetTextureIndex(
-							render3d.pipelines.ambient_occlusion_temporal:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(1)
+							render3d.pipelines.ambient_occlusion_temporal:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("bounce_ao")
 						)
 						block.view = ambient_occlusion.GetDebugView()
 						block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(render3d.GetLights())

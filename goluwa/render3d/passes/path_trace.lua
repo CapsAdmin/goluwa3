@@ -940,9 +940,9 @@ return {
 		framebuffer_count = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
-			{binding_index = BINDING_ACCUM, attachment = 1, dst_stage = "compute"},
-			{binding_index = BINDING_RASTER, attachment = 2, dst_stage = "compute"},
-			{binding_index = BINDING_VIEW, attachment = 3, dst_stage = "compute"},
+			{binding_index = BINDING_ACCUM, attachment = "path_trace", dst_stage = "compute"},
+			{binding_index = BINDING_RASTER, attachment = "path_trace_raster", dst_stage = "compute"},
+			{binding_index = BINDING_VIEW, attachment = "path_trace_view", dst_stage = "compute"},
 			{
 				binding_index = BINDING_SCENE_COLOR,
 				dst_stage = {"compute", "fragment"},

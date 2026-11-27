@@ -379,7 +379,7 @@ end
 function radiance_cache.GetDebugOverlayTexture()
 	if radiance_cache.GetDebugProbes() == 0 then return nil end
 
-	return render3d.pipelines.radiance_cache_probe_debug:GetFramebuffer(1):GetAttachment(1)
+	return render3d.pipelines.radiance_cache_probe_debug:GetFramebuffer(1):GetAttachment("radiance_cache_probe_debug")
 end
 
 function radiance_cache.RTSupported()
@@ -1593,10 +1593,10 @@ function radiance_cache.GetBlockLayout()
 	return layout
 end
 
-local function pipeline_texture_index(self, name)
+local function pipeline_texture_index(self, name, attachment)
 	local pipeline = render3d.pipelines[name]
 	return pipeline and
-		self:GetTextureIndex(pipeline:GetFramebuffer(1):GetAttachment(1)) or
+		self:GetTextureIndex(pipeline:GetFramebuffer(1):GetAttachment(attachment)) or
 		-1
 end
 
@@ -1685,14 +1685,14 @@ function radiance_cache.WriteProbeBlock(self, block)
 	block.radiance_cache_rt_ready = state.rt_ready and 1 or 0
 	block.radiance_cache_env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
 	block.radiance_cache_env_irradiance_tex = self:GetTextureIndex(render3d.GetEnvironmentIrradianceTexture())
-	block.radiance_cache_ray_tex = pipeline_texture_index(self, "radiance_cache_shade")
-	block.radiance_cache_irradiance_tex = pipeline_texture_index(self, "radiance_cache_irradiance")
-	block.radiance_cache_distance_tex = pipeline_texture_index(self, "radiance_cache_distance")
-	block.radiance_cache_probe_data_tex = pipeline_texture_index(self, "radiance_cache_probe_data")
+	block.radiance_cache_ray_tex = pipeline_texture_index(self, "radiance_cache_shade", "radiance_cache_ray_radiance")
+	block.radiance_cache_irradiance_tex = pipeline_texture_index(self, "radiance_cache_irradiance", "radiance_cache_irradiance")
+	block.radiance_cache_distance_tex = pipeline_texture_index(self, "radiance_cache_distance", "radiance_cache_distance")
+	block.radiance_cache_probe_data_tex = pipeline_texture_index(self, "radiance_cache_probe_data", "radiance_cache_probe_data")
 	block.radiance_cache_emitter_count = scene_emitters.GetActiveCount()
 	block.radiance_cache_frame = state.frame
 	block.radiance_cache_uniform_rays = radiance_cache.GetUniformRays()
-	block.radiance_cache_guide_tex = pipeline_texture_index(self, "radiance_cache_guide")
+	block.radiance_cache_guide_tex = pipeline_texture_index(self, "radiance_cache_guide", "radiance_cache_guide")
 	local bent_normal = ambient_occlusion.GetBentNormalTexture()
 	block.radiance_cache_bent_normal_tex = bent_normal and self:GetTextureIndex(bent_normal) or -1
 	clouds.WriteShadowBlock(self, block)

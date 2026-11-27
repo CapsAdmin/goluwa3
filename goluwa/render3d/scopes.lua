@@ -82,7 +82,7 @@ end
 function scopes.GetWaveformTexture()
 	local render3d = import("goluwa/render3d/render3d.lua")
 	local pipeline = render3d.pipelines.scope_waveform
-	return pipeline and pipeline:GetFramebuffer():GetAttachment(1)
+	return pipeline and pipeline:GetFramebuffer():GetAttachment("waveform")
 end
 
 function scopes.GetGLSL(block_name, binding)
@@ -121,7 +121,7 @@ scopes.resolve_pass = {
 	is_enabled = scopes.IsWaveformActive,
 	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
-	storage_images = {{binding_index = 0, attachment = 1, dst_stage = "fragment"}},
+	storage_images = {{binding_index = 0, attachment = "waveform", dst_stage = "fragment"}},
 	storage_buffers = {{binding_index = 1}},
 	block = {
 		{"density", "float"},

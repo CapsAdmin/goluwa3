@@ -55,8 +55,8 @@ local function filter_name(i)
 	return i == FILTER_ITERATIONS - 1 and "ray_shadow_filter" or "ray_shadow_filter_" .. i
 end
 
-local function attachment(name, framebuffer, index)
-	return render3d.pipelines[name]:GetFramebuffer(framebuffer):GetAttachment(index)
+local function attachment(name, framebuffer, attachment_name)
+	return render3d.pipelines[name]:GetFramebuffer(framebuffer):GetAttachment(attachment_name)
 end
 
 local function filter_uniform(iteration)
@@ -76,10 +76,10 @@ local function filter_uniform(iteration)
 			local current = system.GetFrameNumber() % 2 + 1
 			block.source_tex = self:GetTextureIndex(
 				iteration == 0 and
-					attachment("ray_shadow_accumulate", current, 1) or
+					attachment("ray_shadow_accumulate", current, "ray_shadow_accumulated") or
 					attachment(filter_name(iteration - 1), 1, 1)
 			)
-			block.moments_tex = self:GetTextureIndex(attachment("ray_shadow_accumulate", current, 2))
+			block.moments_tex = self:GetTextureIndex(attachment("ray_shadow_accumulate", current, "ray_shadow_moments"))
 			block.step = 2 ^ iteration
 			block.deviations = filter_deviations:Get()
 			return block
@@ -97,7 +97,7 @@ local function pass_filter(iteration)
 		storage_images = {
 			{
 				binding_index = BINDING_OUTPUT,
-				attachment = 1,
+				attachment = filter_name(iteration),
 				dst_stage = "compute",
 			},
 		},
@@ -171,7 +171,7 @@ local passes = {
 		ColorFormat = {{"r16g16b16a16_sfloat", {"ray_shadow_raw", "rgba"}}},
 		framebuffer_count = 1,
 		LocalSize = LOCAL_SIZE,
-		storage_images = {{binding_index = BINDING_OUTPUT, attachment = 1, dst_stage = "compute"}},
+		storage_images = {{binding_index = BINDING_OUTPUT, attachment = "ray_shadow_raw", dst_stage = "compute"}},
 		storage_buffers = {{binding_index = BINDING_LIGHT_GRID}},
 		descriptor_sets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		on_pre_draw = function(self, cmd, frame, desc)
@@ -234,9 +234,9 @@ local passes = {
 		framebuffer_count = 2,
 		LocalSize = LOCAL_SIZE,
 		storage_images = {
-			{binding_index = BINDING_OUTPUT, attachment = 1, dst_stage = "compute"},
-			{binding_index = BINDING_OUTPUT + 1, attachment = 2, dst_stage = "compute"},
-			{binding_index = BINDING_OUTPUT + 2, attachment = 3, dst_stage = "compute"},
+			{binding_index = BINDING_OUTPUT, attachment = "ray_shadow_accumulated", dst_stage = "compute"},
+			{binding_index = BINDING_OUTPUT + 1, attachment = "ray_shadow_moments", dst_stage = "compute"},
+			{binding_index = BINDING_OUTPUT + 2, attachment = "ray_shadow_normal", dst_stage = "compute"},
 		},
 		uniform_buffers = {
 			{
@@ -253,7 +253,7 @@ local passes = {
 				write = function(self, block)
 					render3d.WriteCameraBlock(self, block)
 					gbuffer_layout.WriteBlock(self, block)
-					block.raw_tex = self:GetTextureIndex(attachment("ray_shadow_trace", 1, 1))
+					block.raw_tex = self:GetTextureIndex(attachment("ray_shadow_trace", 1, "ray_shadow_raw"))
 					block.max_history = max_history:Get()
 					local frame = system.GetFrameNumber()
 
@@ -264,9 +264,9 @@ local passes = {
 
 					if frame > self.history_reset_frame and render3d.ShouldUseLastFrameHistory() then
 						local history = self:GetFramebuffer((frame + 1) % 2 + 1)
-						block.history_tex = self:GetTextureIndex(history:GetAttachment(1))
-						block.history_moments_tex = self:GetTextureIndex(history:GetAttachment(2))
-						block.history_normal_tex = self:GetTextureIndex(history:GetAttachment(3))
+						block.history_tex = self:GetTextureIndex(history:GetAttachment("ray_shadow_accumulated"))
+						block.history_moments_tex = self:GetTextureIndex(history:GetAttachment("ray_shadow_moments"))
+						block.history_normal_tex = self:GetTextureIndex(history:GetAttachment("ray_shadow_normal"))
 					else
 						block.history_tex = -1
 						block.history_moments_tex = -1

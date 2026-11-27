@@ -116,7 +116,7 @@ function ambient_occlusion.GetBentNormalTexture()
 		return nil
 	end
 
-	return render3d.pipelines.ambient_occlusion_blur:GetFramebuffer(1):GetAttachment(2)
+	return render3d.pipelines.ambient_occlusion_blur:GetFramebuffer(1):GetAttachment("bent_normal")
 end
 
 return ambient_occlusion

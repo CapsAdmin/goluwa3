@@ -21,7 +21,7 @@ return {
 		ColorFormat = {{"r16_sfloat", {"heat", "r"}}},
 		framebuffer_count = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = {"compute", "fragment"}}},
+		storage_images = {{binding_index = 0, attachment = "heat", dst_stage = {"compute", "fragment"}}},
 		uniform_buffers = {
 			{
 				name = "heat_data",
@@ -42,7 +42,7 @@ return {
 						render3d.IsPassEnabled("water") and
 						render3d.pipelines.water.framebuffers
 					then
-						block.water_distance_tex = self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(2))
+						block.water_distance_tex = self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance"))
 					else
 						block.water_distance_tex = -1
 					end
@@ -96,7 +96,7 @@ return {
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		framebuffer_count = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = {"compute", "fragment"}}},
+		storage_images = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
 		uniform_buffers = {
 			{
 				name = "mirage_data",

@@ -140,7 +140,7 @@ return {
 		name = "easu_sharpen",
 		is_enabled = is_enabled,
 		get_source_texture = function()
-			return render3d.pipelines.easu:GetFramebuffer():GetAttachment(1)
+			return render3d.pipelines.easu:GetFramebuffer():GetAttachment("color")
 		end,
 	},
 }

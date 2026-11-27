@@ -58,7 +58,7 @@ T.Test3D("Graphics render3d subsurface pixels keep the light of a plain surface 
 		add_wall(polygon3d, created, Vec3(4, 0, -6), material(0))
 		draw()
 		draw()
-		local diffuse = render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment(2):Download()
+		local diffuse = render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("subsurface_diffuse"):Download()
 		local lit = post_source.GetOpaqueSceneTexture():Download()
 		local y = math.floor(lit.height / 2)
 		local left = math.floor(lit.width * 0.25)

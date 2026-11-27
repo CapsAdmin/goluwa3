@@ -344,6 +344,7 @@ function material_bake.Render(material, width, height, skip_normal_estimate)
 		clear_colors = {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
 		wrap_s = "repeat",
 		wrap_t = "repeat",
+		attachment_names = pipeline.attachment_index_of_name,
 	}
 	local previous_material = render3d.GetMaterial()
 	local previous_world = render3d.GetWorldMatrix()
@@ -408,26 +409,26 @@ function material_bake.Bake(material, width, height)
 	local result = {
 		Albedo = material:GetAlphaTest() and
 			cutout_texture.Compress(
-				framebuffer:GetAttachment(1):Download().pixels,
+				framebuffer:GetAttachment("bake_albedo"):Download().pixels,
 				width,
 				height,
 				{cutoff = material:GetAlphaCutoff(), alpha_levels = get_alpha_levels(material)}
 			) or
 			texture_compress.Recompress{
-				sources = {{texture = framebuffer:GetAttachment(1)}},
+				sources = {{texture = framebuffer:GetAttachment("bake_albedo")}},
 				edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(from_linear(texel.rgb), texel.a); }",
 				format = "bc7",
 				kind = "srgb",
 				wrap = true,
 			},
 		Normal = texture_compress.Recompress{
-			sources = {{texture = framebuffer:GetAttachment(2)}},
+			sources = {{texture = framebuffer:GetAttachment("bake_normal")}},
 			format = "bc5",
 			kind = "normal",
 			wrap = true,
 		},
 		MetallicRoughness = texture_compress.Recompress{
-			sources = {{texture = framebuffer:GetAttachment(3)}},
+			sources = {{texture = framebuffer:GetAttachment("bake_mr")}},
 			format = "bc7",
 			kind = "linear",
 			wrap = true,
@@ -458,7 +459,7 @@ function material_bake.Bake(material, width, height)
 
 		local framebuffer2 = material_bake.Render(layer2, width2, height2, true)
 		result.Albedo2 = texture_compress.Recompress{
-			sources = {{texture = framebuffer2:GetAttachment(1)}},
+			sources = {{texture = framebuffer2:GetAttachment("bake_albedo")}},
 			edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(from_linear(texel.rgb), texel.a); }",
 			format = "bc7",
 			kind = "srgb",
@@ -467,7 +468,7 @@ function material_bake.Bake(material, width, height)
 
 		if material:GetNormal2Texture() then
 			result.Normal2 = texture_compress.Recompress{
-				sources = {{texture = framebuffer2:GetAttachment(2)}},
+				sources = {{texture = framebuffer2:GetAttachment("bake_normal")}},
 				format = "bc5",
 				kind = "normal",
 				wrap = true,
@@ -475,7 +476,7 @@ function material_bake.Bake(material, width, height)
 		end
 
 		result.MetallicRoughness2 = texture_compress.Recompress{
-			sources = {{texture = framebuffer2:GetAttachment(3)}},
+			sources = {{texture = framebuffer2:GetAttachment("bake_mr")}},
 			format = "bc7",
 			kind = "linear",
 			wrap = true,
@@ -487,7 +488,7 @@ function material_bake.Bake(material, width, height)
 	if estimate_normal then
 		local normal_framebuffer = material_bake.Render(material, math.min(width * 2, 2048), math.min(height * 2, 2048))
 		result.Normal = texture_compress.Recompress{
-			sources = {{texture = normal_framebuffer:GetAttachment(2)}},
+			sources = {{texture = normal_framebuffer:GetAttachment("bake_normal")}},
 			format = "bc5",
 			kind = "normal",
 			wrap = true,
@@ -497,7 +498,7 @@ function material_bake.Bake(material, width, height)
 
 	if material_bake.Emits(material) then
 		result.Emissive = texture_compress.Recompress{
-			sources = {{texture = framebuffer:GetAttachment(4)}},
+			sources = {{texture = framebuffer:GetAttachment("bake_emissive")}},
 			edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(from_linear(texel.rgb), texel.a); }",
 			format = "bc7",
 			kind = "srgb",

@@ -211,7 +211,7 @@ local upsample_glsl = [[
 
 local function get_pipeline_texture(name)
 	return function()
-		return render3d.pipelines[name]:GetFramebuffer():GetAttachment(1)
+		return render3d.pipelines[name]:GetFramebuffer():GetAttachment("bloom")
 	end
 end
 
@@ -234,7 +234,7 @@ local function build_pass(name, scale, shader, sampled_images, write)
 		ColorFormat = {{"r16g16b16a16_sfloat", {"bloom", "rgba"}}},
 		Scale = scale,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
+		storage_images = {{binding_index = 0, attachment = "bloom", dst_stage = "compute"}},
 		sampled_images = sampled_images,
 		block = block,
 		write = function(self, block)

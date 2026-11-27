@@ -57,7 +57,7 @@ local function write_water_distance_texture(self, block, key)
 		render3d.IsPassEnabled("water") and
 		render3d.pipelines.water.framebuffers
 	then
-		block[key] = self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(2))
+		block[key] = self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance"))
 	else
 		block[key] = -1
 	end

@@ -24,7 +24,7 @@ local function get_hit_distance_texture()
 
 	if not candidates.framebuffers then return nil end
 
-	return candidates:GetFramebuffer(1):GetAttachment(5)
+	return candidates:GetFramebuffer(1):GetAttachment("restir_candidate_specular_distance")
 end
 
 local function guide_attachment(index)
@@ -115,7 +115,7 @@ return {
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		framebuffer_count = 1,
 		LocalSize = {x = 8, y = 8, z = 1},
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = {"compute", "fragment"}}},
+		storage_images = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
 		custom_declarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D dlss_output;
 		]],
@@ -128,7 +128,7 @@ return {
 			local viewport = camera:GetViewport()
 			local jitter = camera:GetJitter()
 			local color = post_source.GetSceneSourceTexture(self)
-			local output = fb:GetAttachment(1)
+			local output = fb:GetAttachment("color")
 			local ray_reconstruction = is_ray_reconstruction()
 			inputs.render_width = color:GetWidth()
 			inputs.render_height = color:GetHeight()

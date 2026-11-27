@@ -1168,6 +1168,7 @@ do
 		self.vertex_attributes = logical_attributes
 		self.physical_vertex_attributes = attributes
 		self.debug_views = debug_views
+		self.attachment_index_of_name = base.get_attachment_index_of_name(debug_views)
 		self.config = config
 		self.actual_color_formats = actual_color_formats
 

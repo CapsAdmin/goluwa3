@@ -126,7 +126,7 @@ local function get_white_balance_texture()
 
 	if not pipeline or not pipeline.framebuffers then return nil end
 
-	return pipeline:GetFramebuffer():GetAttachment(1)
+	return pipeline:GetFramebuffer():GetAttachment("white_balance")
 end
 
 local function get_previous_exposure_texture()
@@ -463,7 +463,7 @@ local exposure_feedback_pass = {
 
 local function get_bloom_texture()
 	local pipeline = render3d.pipelines.bloom_up1
-	return pipeline and pipeline:GetFramebuffer():GetAttachment(1) or nil
+	return pipeline and pipeline:GetFramebuffer():GetAttachment("bloom") or nil
 end
 
 local function write_bloom_strength(strength)
@@ -483,7 +483,7 @@ local function get_star_texture()
 
 	if not pipeline or not pipeline.framebuffers then return nil end
 
-	return pipeline:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(1)
+	return pipeline:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("starburst")
 end
 
 glare_pass = {
@@ -492,7 +492,7 @@ glare_pass = {
 	ComputePass = true,
 	ColorFormat = {{"r16g16b16a16_sfloat", {"glare", "rgba"}}},
 	LocalSize = COMPUTE_LOCAL_SIZE,
-	storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
+	storage_images = {{binding_index = 0, attachment = "glare", dst_stage = "compute"}},
 	sampled_images = {
 		{binding_index = 1, get_texture = get_bloom_texture},
 		{binding_index = 2, get_texture = get_exposure_feedback_texture},
@@ -557,7 +557,7 @@ glare_pass = {
 }
 
 local function get_glare_texture()
-	return render3d.pipelines.glare:GetFramebuffer():GetAttachment(1)
+	return render3d.pipelines.glare:GetFramebuffer():GetAttachment("glare")
 end
 
 local compute_shader = [[
@@ -915,7 +915,7 @@ for _, pass in ipairs{
 		storage_images = {
 			{
 				binding_index = 0,
-				attachment = 1,
+				attachment = "color",
 				dst_stage = "fragment",
 			},
 		},
@@ -989,7 +989,7 @@ for _, pass in ipairs{
 					local pipeline = render3d.pipelines.local_adaptation_blur
 					return pipeline and
 						pipeline.framebuffers and
-						pipeline:GetFramebuffer():GetAttachment(1) or
+						pipeline:GetFramebuffer():GetAttachment("grid") or
 						nil
 				end,
 			},
@@ -1148,7 +1148,7 @@ for _, pass in ipairs{
 
 			if not framebuffer then return end
 
-			local texture = framebuffer:GetAttachment(1)
+			local texture = framebuffer:GetAttachment("color")
 
 			if not texture then return end
 

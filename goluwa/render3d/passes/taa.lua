@@ -42,9 +42,9 @@ local function is_enabled()
 	return render3d.IsAntiAliasingEnabled("taa")
 end
 
-local function attachment(name, previous, index)
+local function attachment(name, previous, attachment_name)
 	local frame = system.GetFrameNumber()
-	return render3d.pipelines[name]:GetFramebuffer((previous and frame + 1 or frame) % 2 + 1):GetAttachment(index)
+	return render3d.pipelines[name]:GetFramebuffer((previous and frame + 1 or frame) % 2 + 1):GetAttachment(attachment_name)
 end
 
 local function write_jitter_delta(block)
@@ -124,17 +124,17 @@ return {
 							) and
 							render3d.IsPassEnabled("water") and
 							render3d.pipelines.water.framebuffers and
-							self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(frame % 2 + 1):GetAttachment(2)) or
+							self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(frame % 2 + 1):GetAttachment("water_distance")) or
 							-1
 						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 						block.velocity_tex = render3d.velocity_enabled:Get() and
 							self:GetTextureIndex(gbuffer_layout.GetTexture("velocity")) or
 							-1
 						block.translucent_motion_tex = render3d.IsPassEnabled("translucent") and
-							self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment(2)) or
+							self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("motion")) or
 							-1
 						block.translucent_additive_tex = render3d.IsPassEnabled("translucent") and
-							self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment(3)) or
+							self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("additive")) or
 							-1
 						post_source.WritePreExposureBlock(self, block)
 						local size = render.GetRenderImageSize()
@@ -252,11 +252,11 @@ return {
 					},
 					write = function(self, block)
 						write_jitter_delta(block)
-						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, 1))
-						block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, 2))
-						block.translucency_tex = self:GetTextureIndex(attachment("taa_inputs", false, 3))
-						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, 1))
-						block.prev_view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", true, 2))
+						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
+						block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
+						block.translucency_tex = self:GetTextureIndex(attachment("taa_inputs", false, "translucency"))
+						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
+						block.prev_view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", true, "view_depth"))
 						block.history_valid = frame_state.history_valid
 						return block
 					end,
@@ -378,10 +378,10 @@ return {
 					},
 					write = function(self, block)
 						write_jitter_delta(block)
-						block.masks_tex = self:GetTextureIndex(render3d.pipelines.taa_reactivity:GetFramebuffer():GetAttachment(1))
-						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, 1))
-						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, 1))
-						block.prev_luma_history_tex = self:GetTextureIndex(attachment("taa_shading", true, 2))
+						block.masks_tex = self:GetTextureIndex(render3d.pipelines.taa_reactivity:GetFramebuffer():GetAttachment("masks"))
+						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
+						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
+						block.prev_luma_history_tex = self:GetTextureIndex(attachment("taa_shading", true, "luma_history"))
 						block.history_valid = frame_state.history_valid
 						return block
 					end,
@@ -484,12 +484,12 @@ return {
 						render3d.WriteCameraBlock(self, block)
 						block.jitter_phase_count = get_jitter_phase_count(render3d.GetRenderSize(), render3d.GetCamera():GetViewport())
 						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture({name = "taa"}))
-						block.history_tex = self:GetTextureIndex(attachment("taa", true, 1))
-						block.history_state_tex = self:GetTextureIndex(attachment("taa", true, 2))
-						block.linear_history_tex = self:GetTextureIndex(attachment("taa", true, 3))
-						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, 1))
-						block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, 2))
-						block.reactivity_tex = self:GetTextureIndex(attachment("taa_shading", false, 1))
+						block.history_tex = self:GetTextureIndex(attachment("taa", true, "color"))
+						block.history_state_tex = self:GetTextureIndex(attachment("taa", true, "history_state"))
+						block.linear_history_tex = self:GetTextureIndex(attachment("taa", true, "linear_color"))
+						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
+						block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
+						block.reactivity_tex = self:GetTextureIndex(attachment("taa_shading", false, "reactivity"))
 						post_source.WritePreExposureBlock(self, block)
 						block.history_valid = frame_state.history_valid
 						return block
@@ -751,7 +751,7 @@ return {
 		name = "taa_sharpen",
 		is_enabled = is_enabled,
 		get_source_texture = function()
-			return attachment("taa", false, 1)
+			return attachment("taa", false, "color")
 		end,
 	},
 }

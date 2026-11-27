@@ -1214,11 +1214,11 @@ local function get_probe_capture_source_texture(bundle)
 		render3d.IsBundlePassEnabled(bundle, "water") and
 		bundle.pipelines.water.framebuffers
 	then
-		return bundle.pipelines.water:GetFramebuffer(current_idx):GetAttachment(1)
+		return bundle.pipelines.water:GetFramebuffer(current_idx):GetAttachment("color")
 	end
 
 	if render3d.IsBundlePassEnabled(bundle, "lighting") then
-		return bundle.pipelines.lighting:GetFramebuffer(current_idx):GetAttachment(1)
+		return bundle.pipelines.lighting:GetFramebuffer(current_idx):GetAttachment("color")
 	end
 
 	return nil

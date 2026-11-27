@@ -107,20 +107,20 @@ return {
 		Scale = TILE_SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
-			{binding_index = 0, attachment = 1, dst_stage = "compute"},
-			{binding_index = 1, attachment = 2, dst_stage = "compute"},
+			{binding_index = 0, attachment = "star_tile_sum", dst_stage = "compute"},
+			{binding_index = 1, attachment = "star_tile_centroid", dst_stage = "compute"},
 		},
 		sampled_images = {
 			{
 				binding_index = 2,
 				get_texture = function()
-					return render3d.pipelines.bloom_down1:GetFramebuffer():GetAttachment(1)
+					return render3d.pipelines.bloom_down1:GetFramebuffer():GetAttachment("bloom")
 				end,
 			},
 			{
 				binding_index = 3,
 				get_texture = function()
-					return render3d.pipelines.bloom_down4:GetFramebuffer():GetAttachment(1)
+					return render3d.pipelines.bloom_down4:GetFramebuffer():GetAttachment("bloom")
 				end,
 			},
 		},
@@ -197,7 +197,7 @@ return {
 		framebuffer_count = 2,
 		Scale = 0.5,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
+		storage_images = {{binding_index = 0, attachment = "starburst", dst_stage = "compute"}},
 		sampled_images = {
 			{binding_index = 1, get_texture = get_tile_texture(1)},
 			{binding_index = 2, get_texture = get_tile_texture(2)},
@@ -228,7 +228,7 @@ return {
 			{
 				binding_index = 7,
 				get_texture = function()
-					return render3d.pipelines.starburst:GetFramebuffer((system.GetFrameNumber() + 1) % 2 + 1):GetAttachment(1)
+					return render3d.pipelines.starburst:GetFramebuffer((system.GetFrameNumber() + 1) % 2 + 1):GetAttachment("starburst")
 				end,
 			},
 			{

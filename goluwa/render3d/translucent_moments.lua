@@ -47,7 +47,7 @@ end
 
 function translucent_moments.GetTextures()
 	local fb = render3d.pipelines.translucent_moments:GetFramebuffer()
-	return fb:GetAttachment(1), fb:GetAttachment(2)
+	return fb:GetAttachment("b0"), fb:GetAttachment("moments")
 end
 
 translucent_moments.ADDITIVE = {

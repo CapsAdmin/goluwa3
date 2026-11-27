@@ -1050,7 +1050,7 @@ lens_flare.bloom_passes = {
 		framebuffer_count = 1,
 		FramebufferSize = {x = BLOOM_LEVELS + 1, y = 1},
 		LocalSize = {x = 1, y = 1, z = 1},
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
+		storage_images = {{binding_index = 0, attachment = "lens_bloom_weights", dst_stage = "compute"}},
 		sampled_images = {
 			{binding_index = 1, get_texture = get_exposure_texture},
 			{
@@ -1166,14 +1166,14 @@ lens_flare.passes = {
 		Scale = TILE_SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
-			{binding_index = 0, attachment = 1, dst_stage = "compute"},
-			{binding_index = 1, attachment = 2, dst_stage = "compute"},
+			{binding_index = 0, attachment = "lens_tile_sum", dst_stage = "compute"},
+			{binding_index = 1, attachment = "lens_tile_centroid", dst_stage = "compute"},
 		},
 		sampled_images = {
 			{
 				binding_index = 2,
 				get_texture = function()
-					return render3d.pipelines.bloom_down1:GetFramebuffer():GetAttachment(1)
+					return render3d.pipelines.bloom_down1:GetFramebuffer():GetAttachment("bloom")
 				end,
 			},
 		},
@@ -1236,8 +1236,8 @@ lens_flare.passes = {
 		FramebufferSize = {x = SOURCES, y = 1},
 		LocalSize = {x = SELECT_THREADS, y = 1, z = 1},
 		storage_images = {
-			{binding_index = 0, attachment = 1, dst_stage = {"compute", "vertex"}},
-			{binding_index = 1, attachment = 2, dst_stage = {"compute", "vertex"}},
+			{binding_index = 0, attachment = "lens_source_position", dst_stage = {"compute", "vertex"}},
+			{binding_index = 1, attachment = "lens_source_energy", dst_stage = {"compute", "vertex"}},
 		},
 		sampled_images = {
 			{binding_index = 2, get_texture = get_attachment("lens_tiles", 1)},
@@ -1388,7 +1388,7 @@ lens_flare.passes = {
 		framebuffer_count = 1,
 		FramebufferSize = {x = INSTANCE_TEXELS, y = MAX_INSTANCES + 1},
 		LocalSize = {x = SELECT_THREADS, y = 1, z = 1},
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
+		storage_images = {{binding_index = 0, attachment = "lens_instances", dst_stage = "compute"}},
 		sampled_images = {
 			{binding_index = 1, get_texture = get_attachment("lens_sources", 1)},
 			{binding_index = 2, get_texture = get_attachment("lens_sources", 2)},
@@ -1492,7 +1492,7 @@ lens_flare.passes = {
 		framebuffer_count = 1,
 		Scale = 0.5,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
+		storage_images = {{binding_index = 0, attachment = "lens_ghosts", dst_stage = "compute"}},
 		sampled_images = {
 			{binding_index = 1, get_texture = get_attachment("lens_ghost_instances", 1)},
 			{binding_index = 2, get_texture = get_lens_texture("ghosts")},
@@ -1570,8 +1570,8 @@ lens_flare.passes = {
 		FramebufferSize = {x = lens.TRACE_GRID * lens.TRACE_GRID, y = TRACE_ROWS},
 		LocalSize = {x = 64, y = 1, z = 1},
 		storage_images = {
-			{binding_index = 0, attachment = 1, dst_stage = "vertex_shader"},
-			{binding_index = 1, attachment = 2, dst_stage = "vertex_shader"},
+			{binding_index = 0, attachment = "lens_trace_position", dst_stage = "vertex_shader"},
+			{binding_index = 1, attachment = "lens_trace_stop", dst_stage = "vertex_shader"},
 		},
 		sampled_images = {
 			{binding_index = 2, get_texture = get_attachment("lens_sources", 1)},

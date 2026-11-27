@@ -209,7 +209,7 @@ T.Test3DRayTracing("Graphics render3d caustics show in a mirror through the worl
 					draw()
 				end
 
-				local image = render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment(1):Download()
+				local image = render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("color"):Download()
 				local w, h = image.width, image.height
 				local _, _, peak = brightest(
 					image,

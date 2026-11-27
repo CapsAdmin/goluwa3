@@ -18,7 +18,7 @@ local function is_enabled()
 end
 
 local function get_edges_texture(self)
-	return self:GetTextureIndex(render3d.pipelines.edge_aa_edges:GetFramebuffer():GetAttachment(1))
+	return self:GetTextureIndex(render3d.pipelines.edge_aa_edges:GetFramebuffer():GetAttachment("color"))
 end
 
 return {
@@ -232,7 +232,7 @@ return {
 					},
 					write = function(self, block)
 						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
-						block.weights_tex = self:GetTextureIndex(render3d.pipelines.edge_aa_weights:GetFramebuffer():GetAttachment(1))
+						block.weights_tex = self:GetTextureIndex(render3d.pipelines.edge_aa_weights:GetFramebuffer():GetAttachment("color"))
 						post_source.WritePreExposureBlock(self, block)
 						return block
 					end,
