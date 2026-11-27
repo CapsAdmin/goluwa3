@@ -483,6 +483,8 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 		passes,
 		{
 			name = get_foam_pipeline_name(cascade),
+			needs_water = true,
+			needs_ocean = true,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"foam", "rgba"}},
 			},
@@ -574,6 +576,8 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 		passes,
 		{
 			name = cascade.name,
+			needs_water = true,
+			needs_ocean = true,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"wave_data", "rgba"}},
 			},
@@ -714,13 +718,14 @@ list.insert(
 	passes,
 	{
 		name = "water",
+		needs_water = true,
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"color", "rgba"}},
 			{"r32g32b32a32_sfloat", {"water_distance", "rgba"}},
 		},
 		framebuffer_count = 2,
-		dont_create_framebuffers = true,
+		lazy_framebuffers = true,
 		LocalSize = {x = 8, y = 8, z = 1},
 		ray_generation = RAY_QUERY and scene_hits.GetRayGeneration(reorder_pvar:Get()) or nil,
 		storage_images = {
@@ -2606,9 +2611,10 @@ list.insert(
 	passes,
 	{
 		name = "water_resolve",
+		needs_water = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		framebuffer_count = 2,
-		dont_create_framebuffers = true,
+		lazy_framebuffers = true,
 		fragment = {
 			uniform_buffers = {
 				{

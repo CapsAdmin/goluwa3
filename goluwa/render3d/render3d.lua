@@ -60,6 +60,8 @@ local function create_pipeline(config, internal_resolution)
 	local compute_input = config.compute_input
 	local visibility = config.visibility
 	local visibility_bits = config.visibility_bits
+	local needs_water = config.needs_water
+	local needs_ocean = config.needs_ocean
 	config.pre_render = nil
 	config.post_draw = nil
 	config.draw_in_prerender = nil
@@ -71,6 +73,8 @@ local function create_pipeline(config, internal_resolution)
 	config.fallback = nil
 	config.visibility = nil
 	config.visibility_bits = nil
+	config.needs_water = nil
+	config.needs_ocean = nil
 	local pipeline = EasyPipeline.New(config)
 	pipeline.name = config.name
 
@@ -88,6 +92,8 @@ local function create_pipeline(config, internal_resolution)
 	pipeline.internal_resolution = internal_resolution == true
 	pipeline.visibility = visibility
 	pipeline.visibility_bits = visibility_bits
+	pipeline.needs_water = needs_water == true
+	pipeline.needs_ocean = needs_ocean == true
 	return pipeline
 end
 
@@ -1129,8 +1135,6 @@ function render3d.Initialize(config)
 	local Visual = import("goluwa/entities/components/visual.lua").Library
 
 	local function is_pass_drawn(pipeline, water_needed, ocean_enabled)
-		local is_wave_pass = pipeline.name:starts_with("ocean_waves")
-		local is_water_pass = is_wave_pass or pipeline.name == "water" or pipeline.name == "water_resolve"
 		return pipeline.name ~= "blit" and
 			pipeline.draw_in_prerender and
 			(
@@ -1139,33 +1143,17 @@ function render3d.Initialize(config)
 			)
 			and
 			not (
-				is_water_pass and
+				pipeline.needs_water and
 				not water_needed
 			)
 			and
 			not (
-				is_wave_pass and
+				pipeline.needs_ocean and
 				not ocean_enabled
 			)
 	end
 
 	local function draw_pass(pipeline)
-		if
-			(
-				pipeline.name:starts_with("ocean_waves") or
-				pipeline.name == "water" or
-				pipeline.name == "water_resolve"
-			)
-			and
-			not pipeline.framebuffers
-		then
-			pipeline:RecreateFramebuffers()
-
-			if not pipeline.config.FramebufferSize then
-				pipeline:AddGlobalEvent("WindowFramebufferResized")
-			end
-		end
-
 		local pass_started = startup.Start()
 		pipeline:Draw()
 
