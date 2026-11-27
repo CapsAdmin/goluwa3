@@ -15,9 +15,6 @@ local BINDING_OUT4 = 6
 local VIEW_DISTANCE = 10000000
 local TRACE_BLEND = 0.5
 
-local function dummy_color_format()
-	return {{"r8_unorm", {"clouds_dummy", "r"}}}
-end
 
 local function is_active()
 	return clouds.IsActive()
@@ -105,9 +102,6 @@ local noise_pass = {
 	name = "clouds_noise",
 	ComputePass = true,
 	compute_input = true,
-	ColorFormat = dummy_color_format(),
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 4, y = 4, z = 4},
 	is_enabled = function()
 		return is_active() and not clouds.EnsureResources().noise_ready
@@ -236,9 +230,6 @@ local shadow_pass = {
 	name = "clouds_shadow",
 	ComputePass = true,
 	compute_input = true,
-	ColorFormat = dummy_color_format(),
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
 	is_enabled = is_active,
 	storage_images = {
@@ -311,9 +302,6 @@ local shadow_pass = {
 local sky_pass = {
 	name = "clouds_sky",
 	ComputePass = true,
-	ColorFormat = dummy_color_format(),
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
 	is_enabled = is_active,
 	storage_images = {
@@ -374,9 +362,6 @@ local sky_pass = {
 local trace_pass = {
 	name = "clouds_trace",
 	ComputePass = true,
-	ColorFormat = dummy_color_format(),
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
 	is_enabled = is_active,
 	storage_images = {
@@ -449,9 +434,6 @@ local trace_pass = {
 local reconstruct_pass = {
 	name = "clouds_reconstruct",
 	ComputePass = true,
-	ColorFormat = dummy_color_format(),
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
 	is_enabled = is_active,
 	storage_images = {

@@ -1589,8 +1589,6 @@ local function pass_excess()
 		is_enabled = function()
 			return radiance.clamp:Get() > 0
 		end,
-		ColorFormat = {{"r8_unorm", {"restir_excess_dummy", "r"}}},
-		FramebufferSize = {x = 1, y = 1},
 		LocalSize = {x = 64, y = 1, z = 1},
 		uniform_buffers = {restir_uniform(false)},
 		on_draw = function(self, cmd, fb, frame, desc)
@@ -1858,8 +1856,6 @@ local function pass_hit_shade()
 		name = "radiance_hit_shade",
 		ComputePass = true,
 		-- the shaded light goes straight into the candidates' outputs, which read it at their own pixel before they overwrite it
-		ColorFormat = {{"r8_unorm", {"restir_hit_shade_dummy", "r"}}},
-		FramebufferSize = {x = 1, y = 1},
 		LocalSize = {x = HIT_SHADE_LOCAL_SIZE, y = 1, z = 1},
 		storage_images = list.extend(
 			read_attachments("radiance_trace", BINDING_TRACE_RECORDS, 5),
@@ -1911,8 +1907,6 @@ local function pass_hit_probe_light()
 	return {
 		name = "radiance_hit_probe_light",
 		ComputePass = true,
-		ColorFormat = {{"r8_unorm", {"restir_hit_probe_light_dummy", "r"}}},
-		FramebufferSize = {x = 1, y = 1},
 		LocalSize = {x = HIT_SHADE_LOCAL_SIZE, y = 1, z = 1},
 		storage_images = list.extend(
 			read_attachments("radiance_trace", BINDING_TRACE_RECORDS, 5),

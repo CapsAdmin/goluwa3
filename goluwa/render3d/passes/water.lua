@@ -197,9 +197,6 @@ local FFT_COMMON_GLSL = [[
 	}
 ]]
 
-local function dummy_color_format()
-	return {{"r8_unorm", {"ocean_fft_dummy", "r"}}}
-end
 
 for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 	local function textures()
@@ -211,9 +208,6 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 		{
 			name = "ocean_fft_rows_" .. cascade_index,
 			ComputePass = true,
-			ColorFormat = dummy_color_format(),
-			FramebufferSize = {x = 1, y = 1},
-			framebuffer_count = 1,
 			LocalSize = {x = 128, y = 1, z = 1},
 			storage_images = {
 				{
@@ -332,9 +326,6 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 		{
 			name = "ocean_fft_columns_" .. cascade_index,
 			ComputePass = true,
-			ColorFormat = dummy_color_format(),
-			FramebufferSize = {x = 1, y = 1},
-			framebuffer_count = 1,
 			LocalSize = {x = 128, y = 1, z = 1},
 			storage_images = {
 				{

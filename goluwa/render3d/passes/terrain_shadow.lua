@@ -15,9 +15,6 @@ return {
 	{
 		name = "terrain_shadow",
 		ComputePass = true,
-		ColorFormat = {{"r8_unorm", {"terrain_shadow_dummy", "r"}}},
-		FramebufferSize = {x = 1, y = 1},
-		framebuffer_count = 1,
 		LocalSize = {x = 8, y = 8, z = 1},
 		is_enabled = function()
 			local field = terrain_shadow.field

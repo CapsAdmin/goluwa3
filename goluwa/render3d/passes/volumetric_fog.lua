@@ -66,9 +66,6 @@ end
 local depth_pass = {
 	name = "volumetric_froxel_depth",
 	ComputePass = true,
-	ColorFormat = {{"r8_unorm", {"froxel_dummy", "r"}}},
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
 	storage_images = {
 		{
@@ -140,9 +137,6 @@ local depth_pass = {
 local gi_pass = {
 	name = "volumetric_froxel_gi",
 	ComputePass = true,
-	ColorFormat = {{"r8_unorm", {"froxel_dummy", "r"}}},
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
 	storage_images = {
 		{
@@ -374,9 +368,6 @@ local gi_pass = {
 local scatter_pass = {
 	name = "volumetric_froxel_scatter",
 	ComputePass = true,
-	ColorFormat = {{"r8_unorm", {"froxel_dummy", "r"}}},
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
 	storage_images = {
 		{
@@ -582,9 +573,6 @@ local scatter_pass = {
 local temporal_pass = {
 	name = "volumetric_froxel_temporal",
 	ComputePass = true,
-	ColorFormat = {{"r8_unorm", {"froxel_dummy", "r"}}},
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
 	storage_images = {
 		{
@@ -760,9 +748,6 @@ local temporal_pass = {
 local integrate_pass = {
 	name = "volumetric_froxel_integrate",
 	ComputePass = true,
-	ColorFormat = {{"r8_unorm", {"froxel_dummy", "r"}}},
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
 	storage_images = {
 		{

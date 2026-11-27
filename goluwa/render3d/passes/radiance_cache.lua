@@ -79,11 +79,6 @@ local function pass_trace()
 	return {
 		name = "radiance_cache_trace",
 		ComputePass = true,
-		ColorFormat = {{"r8_unorm", {"radiance_cache_trace_dummy", "r"}}},
-		FramebufferSize = {x = 1, y = 1},
-		framebuffer_count = 1,
-		LocalSize = {x = 1, y = 1, z = 1},
-		shader = "void main() {}",
 		on_pre_draw = function(self, cmd, frame, desc)
 			local state = radiance_cache.GetFrameState()
 			local tlas = radiance_cache.RTSupported() and scene_rt.GetTLAS(cmd) or nil

@@ -630,9 +630,6 @@ function particles.BuildSimulationPasses()
 		{
 			name = "particles_simulate",
 			ComputePass = true,
-			ColorFormat = {{"r8_unorm", {"particles_dummy", "r"}}},
-			FramebufferSize = {x = 1, y = 1},
-			framebuffer_count = 1,
 			LocalSize = {x = particles.LOCAL_SIZE, y = 1, z = 1},
 			sampled_images = {
 				{

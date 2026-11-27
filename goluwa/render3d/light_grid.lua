@@ -115,9 +115,6 @@ light_grid.pass = {
 	name = "light_grid",
 	ComputePass = true,
 	compute_input = true,
-	ColorFormat = {{"r8_unorm", {"light_grid_dummy", "r"}}},
-	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
 	LocalSize = {x = 4, y = 4, z = 4},
 	storage_buffers = {{binding_index = BINDING_GRID}},
 	uniform_buffers = {

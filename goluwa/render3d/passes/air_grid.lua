@@ -8,11 +8,6 @@ return {
 		name = "air_grid",
 		ComputePass = true,
 		compute_input = true,
-		ColorFormat = {{"r8_unorm", {"air_grid_dummy", "r"}}},
-		FramebufferSize = {x = 1, y = 1},
-		framebuffer_count = 1,
-		LocalSize = {x = 1, y = 1, z = 1},
-		shader = "void main() {}",
 		on_draw = function(self, cmd)
 			air_grid.Update(cmd)
 		end,

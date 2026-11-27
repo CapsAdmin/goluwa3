@@ -195,9 +195,6 @@ return {
 		name = "caustics_photons",
 		ComputePass = true,
 		is_enabled = is_enabled,
-		ColorFormat = {{"r8_unorm", {"caustics_photons_dummy", "r"}}},
-		FramebufferSize = {x = 1, y = 1},
-		framebuffer_count = 1,
 		LocalSize = PHOTON_LOCAL_SIZE,
 		storage_buffers = {{binding_index = BINDING_LIGHT_GRID}, {binding_index = BINDING_RAW}},
 		descriptor_sets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
@@ -273,9 +270,6 @@ return {
 		is_enabled = function()
 			return is_enabled() and caustics.world:Get()
 		end,
-		ColorFormat = {{"r8_unorm", {"caustics_world_dummy", "r"}}},
-		FramebufferSize = {x = 1, y = 1},
-		framebuffer_count = 1,
 		LocalSize = PHOTON_LOCAL_SIZE,
 		on_draw = function(self, cmd, fb, frame, desc)
 			caustics.GetWorldGrid(cmd)

@@ -555,6 +555,27 @@ do
 
 	function EasyPipelineCompute.ComputePass(config)
 		base.check_config_keys(config, compute_pass_keys, "EasyPipeline.ComputePass")
+
+		if not config.shader then
+			if not config.on_draw then
+				error(
+					"EasyPipeline.ComputePass: " .. tostring(config.name) .. " has neither a shader nor an on_draw",
+					2
+				)
+			end
+
+			local self = EasyPipelineCompute:CreateObject()
+			self.config = config
+			self.on_pre_draw = config.on_pre_draw
+			self.on_draw = config.on_draw
+			self.uniform_buffer_types = {}
+			self.actual_color_formats = {}
+			self.debug_views = {}
+			self.attachment_index_of_name = {}
+			self.compute_pass_frame_span = math.max(render.GetSwapchainImageCount() or 1, 1)
+			self.compute_pass_slots_per_frame = config.DescriptorSetsPerFrame or 16
+			return self
+		end
 		local compute_config = table.copy(config)
 		local storage_images = {}
 		local sampled_images = {}
@@ -639,21 +660,22 @@ do
 	function EasyPipelineCompute:Draw(cmd, framebuffer, frame_index)
 		cmd = cmd or render.GetCommandBuffer()
 		local resolved_frame_index = resolve_draw_frame_index(self, frame_index)
-		local descriptor_count = self:GetDescriptorSetCount()
 		local fb = resolve_draw_framebuffer(self, framebuffer, resolved_frame_index)
 
-		if not fb then
+		if not fb and not self.on_draw then
 			error(
-				"EasyPipeline.ComputePass: Draw requires an owned framebuffer or explicit framebuffer",
+				"EasyPipeline.ComputePass: " .. tostring(self.name) .. " has no framebuffer to size its dispatch, give it a ColorFormat or an on_draw",
 				2
 			)
 		end
 
 		local timing_name = self.name
+		local descriptor_count = self.pipeline and self:GetDescriptorSetCount()
 
 		if timing_name then
 			gpu_timing.BeginScope(cmd, timing_name, self.config.timing_group)
-			gpu_timing.SetInfo(timing_name, "pixels", fb.width * fb.height)
+
+			if fb then gpu_timing.SetInfo(timing_name, "pixels", fb.width * fb.height) end
 		end
 
 		render.PushCommandBuffer(cmd)
@@ -695,6 +717,20 @@ do
 		end
 
 		self._compute_pass_descriptor_slot = descriptor_slot
+
+		if not self.pipeline then
+			if self.on_pre_draw then
+				self.on_pre_draw(self, cmd, resolved_frame_index, descriptor_frame_index)
+			end
+
+			self:on_draw(cmd, nil, resolved_frame_index, descriptor_frame_index)
+			render.PopCommandBuffer()
+
+			if timing_name then gpu_timing.EndScope(cmd, timing_name) end
+
+			return
+		end
+
 		local transitioned = {}
 
 		if self.on_pre_draw then

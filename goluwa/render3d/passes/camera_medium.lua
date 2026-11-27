@@ -51,9 +51,6 @@ return {
 			camera_inside = false
 			return false
 		end,
-		ColorFormat = {{"r8_unorm", {"camera_medium_probe_dummy", "r"}}},
-		FramebufferSize = {x = 1, y = 1},
-		framebuffer_count = 1,
 		LocalSize = {x = 1, y = 1, z = 1},
 		descriptor_sets = optical_rays.RAY_QUERY and
 			scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute") or
