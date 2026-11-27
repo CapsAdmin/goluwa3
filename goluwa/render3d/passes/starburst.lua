@@ -104,7 +104,7 @@ return {
 			{"r32g32b32a32_sfloat", {"star_tile_centroid", "rgba"}},
 		},
 		framebuffer_count = 1,
-		scale = TILE_SCALE,
+		Scale = TILE_SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
 			{binding_index = 0, attachment = 1, dst_stage = "compute"},
@@ -195,7 +195,7 @@ return {
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"starburst", "rgba"}}},
 		framebuffer_count = 2,
-		scale = 0.5,
+		Scale = 0.5,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
 		sampled_images = {

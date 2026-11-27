@@ -232,7 +232,7 @@ local function build_pass(name, scale, shader, sampled_images, write)
 		timing_group = "bloom",
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"bloom", "rgba"}}},
-		scale = scale,
+		Scale = scale,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
 		sampled_images = sampled_images,

@@ -17,18 +17,7 @@ local function get_compute_sampled_descriptor(texture)
 	texture.sampler or render.CreateSampler(texture:GetSamplerConfig())
 end
 
-local function get_constant_stage_config(config, stage_name)
-	return config[stage_name] or
-		(
-			stage_name == "mesh_ext" and
-			config.mesh
-		)
-		or
-		(
-			stage_name == "task_ext" and
-			config.task
-		)
-end
+local get_constant_stage_config = glsl_meta.get_constant_stage_config
 
 local function resolve_draw_frame_index(self, frame_index)
 	if self.lazy_framebuffers and not self.framebuffers then
@@ -763,7 +752,7 @@ do
 	do
 		local function resolve_framebuffer_size(config)
 			local size = config.FramebufferSize or render.GetRenderImageSize()
-			local scale = config.scale or config.Scale
+			local scale = config.Scale
 
 			if type(size) == "function" then size = size() end
 

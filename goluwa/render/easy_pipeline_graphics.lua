@@ -266,7 +266,7 @@ do
 	end
 
 	local function get_glsl_uniform_buffers(config, uniform_buffer_types, stage)
-		local stage_config = config[stage]
+		local stage_config = get_constant_stage_config(config, stage)
 
 		if not stage_config or not stage_config.uniform_buffers then return "" end
 
@@ -344,7 +344,7 @@ do
 	end
 
 	function EasyPipelineGraphics.New(config)
-		if config.ComputePass or config.compute_pass then
+		if config.ComputePass then
 			return EasyPipelineCompute.ComputePass(config)
 		end
 
@@ -554,7 +554,7 @@ do
 		local uniform_buffer_order = {}
 
 		for _, stage_name in ipairs(possible_stages) do
-			local stage_config = config[stage_name]
+			local stage_config = get_constant_stage_config(config, stage_name)
 
 			if type(stage_config) ~= "table" then goto continue end
 
@@ -825,7 +825,7 @@ do
 			or
 			tess_control_outputs
 		local final_fragment_inputs = config.tessellation_evaluation and tess_eval_outputs or shader_outputs
-		local mesh_ext = config.mesh or config.mesh_ext or config.task or config.task_ext
+		local mesh_ext = config.mesh or config.task
 		local shader_header = glsl_meta.build_shader_header(
 			bindless_texture_capacity,
 			bindless_cubemap_capacity,
@@ -881,7 +881,7 @@ do
 		local uniform_buffer_order_desc = {}
 
 		for _, stage_name in ipairs(possible_stages) do
-			local stage_config = config[stage_name]
+			local stage_config = get_constant_stage_config(config, stage_name)
 
 			if type(stage_config) == "table" then
 				if stage_config.descriptor_sets then
@@ -1061,7 +1061,7 @@ do
 			BlendConstants = config.BlendConstants or {0.0, 0.0, 0.0, 0.0},
 			SampleShading = config.SampleShading or false,
 			MinSampleShading = config.MinSampleShading or 0,
-			Sampler = config.Sampler or config.sampler,
+			Sampler = config.Sampler,
 			color_blend = sanitized_color_blend,
 			DepthTest = config.DepthTest,
 			DepthWrite = config.DepthWrite,

@@ -152,7 +152,7 @@ return {
 		ComputePass = true,
 		ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
 		framebuffer_count = 1,
-		scale = 1 / TILE,
+		Scale = 1 / TILE,
 		LocalSize = {x = TILE, y = TILE, z = 1},
 		storage_images = {{binding_index = 0, attachment = 1, dst_stage = {"compute", "fragment"}}},
 		uniform_buffers = {uniform_buffer(3, false)},
@@ -209,7 +209,7 @@ return {
 		ComputePass = true,
 		ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
 		framebuffer_count = 1,
-		scale = 1 / TILE,
+		Scale = 1 / TILE,
 		LocalSize = {x = 8, y = 8, z = 1},
 		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "fragment"}},
 		uniform_buffers = {

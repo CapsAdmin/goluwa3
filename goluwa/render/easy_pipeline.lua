@@ -4,7 +4,7 @@ local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local EasyPipeline = base.EasyPipeline
 
 function EasyPipeline.New(config)
-	if config.ComputePass or config.compute_pass then
+	if config.ComputePass then
 		return EasyPipelineCompute.ComputePass(config)
 	end
 

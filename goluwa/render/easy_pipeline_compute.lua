@@ -228,15 +228,15 @@ do
 		local buffer_bindings = {}
 
 		for _, info in ipairs(config.storage_images or {}) do
-			storage_bindings[#storage_bindings + 1] = info.binding_index or info.binding
+			storage_bindings[#storage_bindings + 1] = info.binding_index
 		end
 
 		for _, info in ipairs(config.sampled_images or {}) do
-			sampled_bindings[#sampled_bindings + 1] = info.binding_index or info.binding
+			sampled_bindings[#sampled_bindings + 1] = info.binding_index
 		end
 
 		for _, info in ipairs(config.storage_buffers or {}) do
-			buffer_bindings[#buffer_bindings + 1] = info.binding_index or info.binding
+			buffer_bindings[#buffer_bindings + 1] = info.binding_index
 		end
 
 		self._storage_bindings = storage_bindings
@@ -282,7 +282,7 @@ do
 		for _, info in ipairs(config.storage_images or {}) do
 			descriptor_sets[#descriptor_sets + 1] = {
 				type = "storage_image",
-				binding_index = info.binding_index or info.binding,
+				binding_index = info.binding_index,
 				stageFlags = "compute",
 				set_index = info.set_index or 0,
 			}
@@ -291,7 +291,7 @@ do
 		for _, info in ipairs(config.sampled_images or {}) do
 			descriptor_sets[#descriptor_sets + 1] = {
 				type = "combined_image_sampler",
-				binding_index = info.binding_index or info.binding,
+				binding_index = info.binding_index,
 				stageFlags = "compute",
 				set_index = info.set_index or 0,
 			}
@@ -300,7 +300,7 @@ do
 		for _, info in ipairs(config.storage_buffers or {}) do
 			descriptor_sets[#descriptor_sets + 1] = {
 				type = "storage_buffer",
-				binding_index = info.binding_index or info.binding,
+				binding_index = info.binding_index,
 				stageFlags = "compute",
 				set_index = info.set_index or 0,
 				count = info.count,
@@ -380,7 +380,7 @@ do
 			}
 		end
 
-		local local_size = config.LocalSize or config.local_size or config.workgroup_size
+		local local_size = config.LocalSize
 		local local_size_glsl = ""
 		local uniform_buffer_glsl = ""
 
@@ -427,10 +427,6 @@ do
 			ray_tracing = ray_tracing,
 			DescriptorSetCount = config.DescriptorSetCount or
 				(
-					config.descriptor_set_count
-				)
-				or
-				(
 					render.target:IsValid() and
 					render.target.image_count
 				)
@@ -471,7 +467,7 @@ do
 			table.insert(descriptor_sets, ds)
 		end
 
-		for _, info in ipairs(config.storage_images or config.StorageImages or {}) do
+		for _, info in ipairs(config.storage_images or {}) do
 			table.insert(
 				descriptor_sets,
 				{
@@ -483,7 +479,7 @@ do
 			)
 		end
 
-		for _, info in ipairs(config.sampled_images or config.SampledImages or {}) do
+		for _, info in ipairs(config.sampled_images or {}) do
 			table.insert(
 				descriptor_sets,
 				{
@@ -502,8 +498,8 @@ do
 		local compute_config = table.copy(config)
 		local storage_images = {}
 		local sampled_images = {}
-		local output_bindings = config.storage_images or config.StorageImages or {}
-		local sampled_bindings = config.sampled_images or config.SampledImages or {}
+		local output_bindings = config.storage_images or {}
+		local sampled_bindings = config.sampled_images or {}
 		local declared_descriptor_sets = build_compute_pass_descriptor_sets(config)
 		local user_on_draw = config.on_draw or nil
 
@@ -529,12 +525,9 @@ do
 		compute_config.descriptor_sets = declared_descriptor_sets
 		compute_config.on_draw = nil
 		local compute_pass_frame_span = math.max(render.GetSwapchainImageCount() or 1, 1)
-		local compute_pass_slots_per_frame = config.DescriptorSetsPerFrame or config.descriptor_sets_per_frame or 16
+		local compute_pass_slots_per_frame = config.DescriptorSetsPerFrame or 16
 
-		if
-			compute_config.DescriptorSetCount == nil and
-			compute_config.descriptor_set_count == nil
-		then
+		if compute_config.DescriptorSetCount == nil then
 			compute_config.DescriptorSetCount = math.max(
 				compute_pass_frame_span * compute_pass_slots_per_frame,
 				config.framebuffer_count or 1,

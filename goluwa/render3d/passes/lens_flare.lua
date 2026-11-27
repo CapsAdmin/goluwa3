@@ -1166,7 +1166,7 @@ lens_flare.passes = {
 			{"r32g32b32a32_sfloat", {"lens_tile_centroid", "rgba"}},
 		},
 		framebuffer_count = 1,
-		scale = TILE_SCALE,
+		Scale = TILE_SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
 			{binding_index = 0, attachment = 1, dst_stage = "compute"},
@@ -1494,7 +1494,7 @@ lens_flare.passes = {
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"lens_ghosts", "rgba"}}},
 		framebuffer_count = 1,
-		scale = 0.5,
+		Scale = 0.5,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {{binding_index = 0, attachment = 1, dst_stage = "compute"}},
 		sampled_images = {
@@ -1681,7 +1681,7 @@ lens_flare.passes = {
 		is_enabled = is_traced_enabled,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"lens_traced", "rgba"}}},
 		framebuffer_count = 1,
-		scale = 0.5,
+		Scale = 0.5,
 		vertex = {
 			outputs = {
 				{"stop", "vec2"},

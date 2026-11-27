@@ -164,7 +164,7 @@ afterimage.passes = {
 			{"r16g16b16a16_sfloat", {"afterimage_source", "rgba"}},
 		},
 		framebuffer_count = 2,
-		scale = 0.125,
+		Scale = 0.125,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
 			{binding_index = 0, attachment = 1, dst_stage = "compute"},
@@ -334,7 +334,7 @@ afterimage.passes = {
 			{"r16g16b16a16_sfloat", {"afterimage_source_blurred", "rgba"}},
 		},
 		framebuffer_count = 1,
-		scale = 0.125,
+		Scale = 0.125,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
 			{binding_index = 0, attachment = 1, dst_stage = "compute"},

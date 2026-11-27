@@ -52,7 +52,7 @@ return {
 			{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 		},
 		framebuffer_count = 1,
-		scale = SCALE,
+		Scale = SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
 			{
@@ -347,7 +347,7 @@ return {
 			{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 		},
 		framebuffer_count = 2,
-		scale = SCALE,
+		Scale = SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		storage_images = {
 			{

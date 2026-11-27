@@ -754,17 +754,14 @@ local function has_nested_value(tbl, path)
 	return true
 end
 
-local function get_constant_stage_config(config, stage_name)
-	return config[stage_name] or
-		(
-			stage_name == "mesh_ext" and
-			config.mesh
-		)
-		or
-		(
-			stage_name == "task_ext" and
-			config.task
-		)
+local get_constant_stage_config
+
+do
+	local config_key_of_stage = {mesh_ext = "mesh", task_ext = "task"}
+
+	function get_constant_stage_config(config, stage_name)
+		return config[config_key_of_stage[stage_name] or stage_name]
+	end
 end
 
 local function escape_lua_pattern(str)
