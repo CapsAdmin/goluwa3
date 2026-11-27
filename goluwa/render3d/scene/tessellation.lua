@@ -1328,7 +1328,7 @@ end
 local function get_terrain_pipeline(pipeline)
 	local bits = bit.bor(draw.GetGlobalBits(0), shader_features.TERRAIN, shader_features.PARAMS)
 
-	if pipeline.config.visibility then
+	if pipeline.visibility then
 		local ids = render3d.GetPipelineVariant(tessellation.name, draw.GetVariant(draw.SHAPE_IDS, bits))
 
 		if
@@ -1392,8 +1392,8 @@ function tessellation.PreDraw(cmd)
 
 	if
 		not (
-			pipeline.config.visibility and
-			get_terrain_pipeline(pipeline).config.visibility
+			pipeline.visibility and
+			get_terrain_pipeline(pipeline).visibility
 		)
 	then
 		args[7] = 0
@@ -1556,7 +1556,7 @@ function tessellation.Draw(pipeline, cmd)
 			group_pipeline.draw_prev_instances_address = 0
 			group_pipeline.draw_groups_address = 0
 
-			if group_pipeline.config.visibility then
+			if group_pipeline.visibility then
 				visibility.AddContext(
 					group_pipeline,
 					state.state_buffer:GetDeviceAddress() + (group - 1) * BUCKETS * 16,

@@ -50,20 +50,44 @@ wireframe = pvars.Setup2{
 }
 pvars.EndGroup()
 
-local function decorate_pipeline_instance(pipeline, config)
+local function create_pipeline(config, internal_resolution)
+	local pre_render = config.pre_render
+	local post_draw = config.post_draw
+	local draw_in_prerender = config.draw_in_prerender
+	local is_enabled = config.is_enabled
+	local present_texture = config.present_texture
+	local queue = config.queue
+	local compute_input = config.compute_input
+	local visibility = config.visibility
+	local visibility_bits = config.visibility_bits
+	config.pre_render = nil
+	config.post_draw = nil
+	config.draw_in_prerender = nil
+	config.is_enabled = nil
+	config.present_texture = nil
+	config.queue = nil
+	config.compute_input = nil
+	config.resolution = nil
+	config.fallback = nil
+	config.visibility = nil
+	config.visibility_bits = nil
+	local pipeline = EasyPipeline.New(config)
 	pipeline.name = config.name
 
 	if is_gbuffer_pipeline(pipeline) and wireframe:Get() then
 		apply_wireframe(pipeline)
 	end
 
-	pipeline.pre_render = config.pre_render
-	pipeline.post_draw = config.post_draw
-	pipeline.draw_in_prerender = config.draw_in_prerender ~= false
-	pipeline.is_enabled = config.is_enabled
-	pipeline.present_texture = config.present_texture
-	pipeline.queue = config.queue
-	pipeline.compute_input = config.compute_input
+	pipeline.pre_render = pre_render
+	pipeline.post_draw = post_draw
+	pipeline.draw_in_prerender = draw_in_prerender ~= false
+	pipeline.is_enabled = is_enabled
+	pipeline.present_texture = present_texture
+	pipeline.queue = queue
+	pipeline.compute_input = compute_input
+	pipeline.internal_resolution = internal_resolution == true
+	pipeline.visibility = visibility
+	pipeline.visibility_bits = visibility_bits
 	return pipeline
 end
 
@@ -597,7 +621,7 @@ local function create_pipeline_variant(bundle, name, variant)
 	local builder = variant_builders[name]
 	local config = builder.build(variant)
 	config.name = name .. "[" .. builder.label(variant) .. "]"
-	local pipeline = decorate_pipeline_instance(EasyPipeline.New(config), config)
+	local pipeline = create_pipeline(config)
 	bundle.variants[name][variant] = pipeline
 	bundle.pipelines_i[#bundle.pipelines_i + 1] = pipeline
 	bundle.pipelines[config.name] = pipeline
@@ -703,19 +727,20 @@ local function fill_pipeline_bundle(bundle)
 					x = framebuffer_size.x,
 					y = framebuffer_size.y,
 				}
-			elseif
-				not config.FramebufferSize and
+			end
+
+			local internal_resolution = not config.FramebufferSize and
 				(
 					config.resolution == "internal" or
 					config.resolution == nil and
 					not output_pass_names[pass_name]
 				)
-			then
+
+			if internal_resolution then
 				config.FramebufferSize = render3d.GetInternalRenderSize
-				config.internal_resolution = true
 			end
 
-			local pipeline = decorate_pipeline_instance(EasyPipeline.New(config), config)
+			local pipeline = create_pipeline(config, internal_resolution)
 			bundle.pipelines_i[#bundle.pipelines_i + 1] = pipeline
 			bundle.pipelines[name] = pipeline
 		end
@@ -963,7 +988,7 @@ do
 
 					if size.x ~= entry.width or size.y ~= entry.height then
 						for _, pipeline in ipairs(bundle.pipelines_i) do
-							if pipeline.config.internal_resolution and pipeline.framebuffers then
+							if pipeline.internal_resolution and pipeline.framebuffers then
 								pipeline:RecreateFramebuffers()
 							end
 						end
@@ -1052,7 +1077,7 @@ do
 
 		for bundle in pairs(render3d.bundles) do
 			for _, pipeline in ipairs(bundle.pipelines_i) do
-				if pipeline.config.internal_resolution and pipeline.framebuffers then
+				if pipeline.internal_resolution and pipeline.framebuffers then
 					pipeline:RecreateFramebuffers()
 				end
 			end

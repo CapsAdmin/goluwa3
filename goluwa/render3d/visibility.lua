@@ -142,7 +142,7 @@ function visibility.AddContext(
 	record.prev_time = atmosphere.GetPreviousWindTime()
 	record.detail_time = atmosphere.GetWindDetailTime()
 	record.prev_detail_time = atmosphere.GetPreviousWindDetailTime()
-	record.variant = pipeline.config.visibility_bits
+	record.variant = pipeline.visibility_bits
 	record.kind = kind or visibility.KIND_MULTI_DRAW
 	record.extra0 = extra0 or 0
 	record.extra1 = extra1 or 0

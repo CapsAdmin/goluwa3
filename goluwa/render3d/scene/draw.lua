@@ -2439,7 +2439,7 @@ local function draw_variants(gbuffer_instancing, kind, name, displaced)
 				local set = variant * 2 + sided
 				pipeline.draw_groups_address = buffers.draw_groups_address + set * buffers.command_capacity * 4
 
-				if pipeline.config.visibility then
+				if pipeline.visibility then
 					visibility.AddContext(pipeline, buffers.commands_address + set * group_size, set)
 				end
 
