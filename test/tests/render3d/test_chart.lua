@@ -25,7 +25,7 @@ local function reference_pass()
 		FramebufferSize = {x = #patches + 2, y = 1},
 		framebuffer_count = 1,
 		LocalSize = {x = 8, y = 1, z = 1},
-		storage_images = {{binding_index = 0, dst_stage = "compute"}},
+		storage_images = {{binding_index = 0, attachment = "patch", dst_stage = "compute"}},
 		custom_declarations = [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_patch;
 		]],

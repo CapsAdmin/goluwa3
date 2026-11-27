@@ -16,7 +16,7 @@ local decode_pass = {
 	FramebufferSize = {x = 9, y = 1},
 	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 1, z = 1},
-	storage_images = {{binding_index = 0, dst_stage = "compute"}},
+	storage_images = {{binding_index = 0, attachment = "decoded", dst_stage = "compute"}},
 	uniform_buffers = {
 		{
 			name = "decode_data",

@@ -9,7 +9,7 @@ local mapping_pass = {
 	FramebufferSize = {x = 9, y = #sizes * 4},
 	framebuffer_count = 1,
 	LocalSize = {x = 1, y = 1, z = 1},
-	storage_images = {{binding_index = 0, dst_stage = "compute"}},
+	storage_images = {{binding_index = 0, attachment = "mapped", dst_stage = "compute"}},
 	custom_declarations = [[layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_mapped;]],
 	shader = ibl.GetReflectionQuadGLSL() .. [[
 		void main() {

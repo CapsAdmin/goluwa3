@@ -274,7 +274,7 @@ local grade_pass = {
 	FramebufferSize = {x = 5, y = 1},
 	framebuffer_count = 1,
 	LocalSize = {x = 8, y = 1, z = 1},
-	storage_images = {{binding_index = 0, dst_stage = "compute"}},
+	storage_images = {{binding_index = 0, attachment = "graded", dst_stage = "compute"}},
 	sampled_images = {{binding_index = 2, get_texture = grade.GetCurveTexture}},
 	uniform_buffers = {
 		{
