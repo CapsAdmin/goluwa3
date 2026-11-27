@@ -672,7 +672,7 @@ local function write_ocean(self, block)
 		local pipeline = render3d.pipelines[cascade.name]
 		block.wave_tex[i - 1] = pipeline and
 			pipeline.framebuffers and
-			self:GetTextureIndex(pipeline:GetFramebuffer():GetAttachment("foam")) or
+			self:GetTextureIndex(pipeline:GetFramebuffer():GetAttachment("wave_data")) or
 			-1
 		write_cascade_origin(block.wave_origin[i - 1], cascade)
 		block.wave_origin[i - 1][2] = cascade.world_half
