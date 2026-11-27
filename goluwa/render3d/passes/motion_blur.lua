@@ -58,7 +58,7 @@ local function uniform_buffer(tile_textures)
 		write = function(self, block)
 			render3d.WriteCameraBlock(self, block)
 			render3d.WritePreviousCameraBlock(self, block)
-			block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture({name = "motion_blur"}))
+			block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("motion_blur"))
 			block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 			block.velocity_tex = render3d.velocity_enabled:Get() and
 				self:GetTextureIndex(gbuffer_layout.GetTexture("velocity")) or

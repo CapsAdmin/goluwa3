@@ -354,7 +354,7 @@ local function resolve_source(source)
 	if type(source) == "function" then return source() end
 
 	if source == "scene" then
-		return import("goluwa/render3d/post_source.lua").GetSceneSourceTexture({name = "blit_compute"})
+		return import("goluwa/render3d/post_source.lua").GetSceneSourceTexture("blit_compute")
 	end
 
 	if type(source) == "string" then

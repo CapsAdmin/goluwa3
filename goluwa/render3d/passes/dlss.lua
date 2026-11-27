@@ -127,7 +127,7 @@ return {
 			local camera = render3d.GetCamera()
 			local viewport = camera:GetViewport()
 			local jitter = camera:GetJitter()
-			local color = post_source.GetSceneSourceTexture(self)
+			local color = post_source.GetSceneSourceTexture(self.name)
 			local output = fb:GetAttachment("color")
 			local ray_reconstruction = is_ray_reconstruction()
 			inputs.render_width = color:GetWidth()

@@ -76,7 +76,7 @@ return {
 					},
 					write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture({name = "dof"}))
+						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("dof"))
 						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 						post_source.WritePreExposureBlock(self, block)
 						exposure_model.WriteCameraBlock(block)

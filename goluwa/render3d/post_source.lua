@@ -122,9 +122,9 @@ function post_source.GetEffectLayerTexture()
 	return render3d.pipelines.effects_post_layer:GetFramebuffer():GetAttachment("color")
 end
 
-local function get_anti_aliased_scene_texture(self)
+local function get_anti_aliased_scene_texture(name)
 	if
-		self.name ~= "easu" and
+		name ~= "easu" and
 		render3d.pipelines.easu and
 		render3d.pipelines.easu.is_enabled()
 	then
@@ -136,7 +136,7 @@ local function get_anti_aliased_scene_texture(self)
 	end
 
 	if
-		self.name ~= "dlss" and
+		name ~= "dlss" and
 		(
 			render3d.IsAntiAliasingEnabled("dlss") or
 			render3d.IsAntiAliasingEnabled("dlss_rr")
@@ -147,7 +147,7 @@ local function get_anti_aliased_scene_texture(self)
 		return render3d.pipelines.dlss:GetFramebuffer():GetAttachment("color")
 	end
 
-	if self.name ~= "taa" and render3d.IsAntiAliasingEnabled("taa") then
+	if name ~= "taa" and render3d.IsAntiAliasingEnabled("taa") then
 		if render3d.pipelines.taa_sharpen.is_enabled() then
 			return render3d.pipelines.taa_sharpen:GetFramebuffer():GetAttachment("color")
 		end
@@ -174,11 +174,11 @@ local function get_anti_aliased_scene_texture(self)
 end
 
 function post_source.GetPreUpscaleSceneTexture()
-	return get_anti_aliased_scene_texture({name = "easu"})
+	return get_anti_aliased_scene_texture("easu")
 end
 
 function post_source.GetAntiAliasedSceneTexture()
-	return get_anti_aliased_scene_texture({name = "effects_post"})
+	return get_anti_aliased_scene_texture("effects_post")
 end
 
 function post_source.GetBloomSceneTexture()
@@ -199,30 +199,30 @@ function post_source.GetScreenFieldsTexture()
 	end
 end
 
-function post_source.GetSceneSourceTexture(self)
-	if self.name == "blit_compute" or self.name == "blit_scene" then
+function post_source.GetSceneSourceTexture(name)
+	if name == "blit_compute" or name == "blit_scene" then
 		local debug_texture = post_source.GetDebugTexture()
 
 		if debug_texture then return debug_texture end
 	end
 
 	if
-		self.name ~= "taa" and
-		self.name ~= "dlss" and
-		self.name ~= "dof" and
-		self.name ~= "motion_blur" and
-		self.name ~= "screen_fields" and
+		name ~= "taa" and
+		name ~= "dlss" and
+		name ~= "dof" and
+		name ~= "motion_blur" and
+		name ~= "screen_fields" and
 		post_source.GetScreenFieldsTexture()
 	then
 		return post_source.GetScreenFieldsTexture()
 	end
 
 	if
-		self.name ~= "taa" and
-		self.name ~= "dlss" and
-		self.name ~= "dof" and
-		self.name ~= "motion_blur" and
-		self.name ~= "mirage_shimmer" and
+		name ~= "taa" and
+		name ~= "dlss" and
+		name ~= "dof" and
+		name ~= "motion_blur" and
+		name ~= "mirage_shimmer" and
 		post_source.IsMirageActive() and
 		render3d.IsPassEnabled("mirage_shimmer")
 	then
@@ -230,10 +230,10 @@ function post_source.GetSceneSourceTexture(self)
 	end
 
 	if
-		self.name ~= "taa" and
-		self.name ~= "dlss" and
-		self.name ~= "dof" and
-		self.name ~= "motion_blur" and
+		name ~= "taa" and
+		name ~= "dlss" and
+		name ~= "dof" and
+		name ~= "motion_blur" and
 		render3d.IsPassEnabled("motion_blur") and
 		render3d.motion_blur_enabled:Get()
 	then
@@ -241,20 +241,20 @@ function post_source.GetSceneSourceTexture(self)
 	end
 
 	if
-		self.name ~= "taa" and
-		self.name ~= "dlss" and
-		self.name ~= "dof" and
+		name ~= "taa" and
+		name ~= "dlss" and
+		name ~= "dof" and
 		render3d.IsPassEnabled("dof") and
 		render3d.dof_enabled:Get()
 	then
 		return render3d.pipelines.dof:GetFramebuffer():GetAttachment("color")
 	end
 
-	if self.name ~= "taa" and self.name ~= "dlss" and post_source.IsEffectLayerActive() then
+	if name ~= "taa" and name ~= "dlss" and post_source.IsEffectLayerActive() then
 		return render3d.pipelines.effects_post:GetFramebuffer():GetAttachment("color")
 	end
 
-	return get_anti_aliased_scene_texture(self)
+	return get_anti_aliased_scene_texture(name)
 end
 
 function post_source.GetExposureTexture(previous)
@@ -338,7 +338,7 @@ function post_source.GetCompressGLSL()
 end
 
 function post_source.WriteSceneSourceTexture(self, block, key)
-	local texture = post_source.GetSceneSourceTexture(self)
+	local texture = post_source.GetSceneSourceTexture(self.name)
 
 	if not texture then
 		block[key] = -1

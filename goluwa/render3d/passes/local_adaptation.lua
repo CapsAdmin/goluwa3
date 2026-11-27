@@ -22,7 +22,7 @@ return {
 			{
 				binding_index = 1,
 				get_texture = function()
-					return post_source.GetSceneSourceTexture({name = "local_adaptation_grid"})
+					return post_source.GetSceneSourceTexture("local_adaptation_grid")
 				end,
 			},
 			{

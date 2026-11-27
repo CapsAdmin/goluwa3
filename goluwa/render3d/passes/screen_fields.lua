@@ -30,7 +30,7 @@ return {
 					},
 					write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture({name = "screen_fields"}))
+						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("screen_fields"))
 						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 						block.time = system.GetElapsedTime() % 1000
 						post_source.WritePreExposureBlock(self, block)

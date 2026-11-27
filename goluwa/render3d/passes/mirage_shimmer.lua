@@ -29,7 +29,7 @@ return {
 						render3d.WriteCameraBlock(self, block)
 						gbuffer_layout.WriteBlock(self, block)
 						mirage.WriteBlock(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture({name = "mirage_shimmer"}))
+						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("mirage_shimmer"))
 						block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
 						return block
 					end,

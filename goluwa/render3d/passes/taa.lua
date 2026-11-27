@@ -117,7 +117,7 @@ return {
 						render3d.WriteCameraBlock(self, block)
 						render3d.WritePreviousCameraBlock(self, block)
 						local frame = system.GetFrameNumber()
-						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture({name = "taa"}))
+						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("taa"))
 						block.water_distance_tex = (
 								render3d.IsOceanEnabled() or
 								render3d.IsWaterEnabled()
@@ -483,7 +483,7 @@ return {
 					write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						block.jitter_phase_count = get_jitter_phase_count(render3d.GetRenderSize(), render3d.GetCamera():GetViewport())
-						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture({name = "taa"}))
+						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("taa"))
 						block.history_tex = self:GetTextureIndex(attachment("taa", true, "color"))
 						block.history_state_tex = self:GetTextureIndex(attachment("taa", true, "history_state"))
 						block.linear_history_tex = self:GetTextureIndex(attachment("taa", true, "linear_color"))

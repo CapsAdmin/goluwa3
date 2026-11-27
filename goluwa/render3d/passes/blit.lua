@@ -105,7 +105,7 @@ end
 update_hdr_metadata()
 
 local function get_scene_source_texture()
-	return post_source.GetSceneSourceTexture({name = "blit_compute"})
+	return post_source.GetSceneSourceTexture("blit_compute")
 end
 
 local last_exposure_time
@@ -416,7 +416,7 @@ local exposure_feedback_pass = {
 		{
 			binding_index = 1,
 			get_texture = function()
-				return post_source.GetSceneSourceTexture({name = "exposure_feedback"})
+				return post_source.GetSceneSourceTexture("exposure_feedback")
 			end,
 		},
 		{
@@ -849,7 +849,7 @@ local white_balance_feedback_pass = {
 		{
 			binding_index = 1,
 			get_texture = function()
-				return post_source.GetSceneSourceTexture({name = "white_balance_feedback"})
+				return post_source.GetSceneSourceTexture("white_balance_feedback")
 			end,
 		},
 	},
@@ -1192,7 +1192,7 @@ for _, pass in ipairs{
 			return render.target.samples
 		end,
 		on_pre_draw = function(self)
-			self._scene_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture({name = "blit_scene"}))
+			self._scene_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("blit_scene"))
 		end,
 		fragment = {
 			push_constants = {
