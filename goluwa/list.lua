@@ -214,6 +214,16 @@ function list.filter(tbl, cb)
 	return copy
 end
 
+function list.to_set(tbl)
+	local out = {}
+
+	for _, v in ipairs(tbl) do
+		out[v] = true
+	end
+
+	return out
+end
+
 function list.unique(tbl)
 	local seen = {}
 	local out = {}
