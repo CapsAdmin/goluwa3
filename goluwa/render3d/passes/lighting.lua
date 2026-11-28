@@ -25,9 +25,6 @@ local pvars = import("goluwa/cli/pvars.lua")
 local quality = import("goluwa/render3d/quality.lua")
 local air_grid = import("goluwa/render3d/air_grid.lua")
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
-local BINDING_OUTPUT = 0
-local BINDING_OUTPUT_DIFFUSE = 1
-local BINDING_OCCLUSION_MAP = 4
 local BINDING_LIGHT_GRID = 5
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
 local SCREEN_SHADOW_MAX_STEPS = 64
@@ -99,7 +96,7 @@ local thin_specular = pvars.Setup2{
 	help = "share of the ambient reflection a pixel less than two pixels wide keeps (1 is off). such a pixel, a glossy step seen at a grazing angle for one, is a bright line that appears and vanishes with the jitter",
 }
 pvars.EndGroup()
-local light_declarations = surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. fluid_volume_passes.GetDeclarationGLSL() .. (
+local light_declarations = light_grid.GetGLSL(BINDING_LIGHT_GRID) .. fluid_volume_passes.GetDeclarationGLSL() .. (
 		optical_rays.RAY_QUERY and
 		optical_rays.GetDeclarationGLSL(SCENE_BINDINGS) or
 		""
@@ -276,8 +273,9 @@ local descriptor_sets = optical_rays.RAY_QUERY and
 	nil
 local sampled_images = {
 	{
-		binding_index = BINDING_OCCLUSION_MAP,
-		get_texture = function()
+		Name = "light_oct_map",
+		Type = "sampler2DArray",
+		GetTexture = function()
 			return light_occlusion.GetOcclusionTexture()
 		end,
 	},
@@ -310,14 +308,18 @@ return RenderPass.RegisterPass{
 			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
-					binding_index = BINDING_OUTPUT,
-					attachment = "direct_diffuse",
-					dst_stage = "compute",
+					Name = "out_direct_diffuse",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "direct_diffuse",
+					DstStage = "compute",
 				},
 				{
-					binding_index = BINDING_OUTPUT_DIFFUSE,
-					attachment = "direct_specular",
-					dst_stage = "compute",
+					Name = "out_direct_specular",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "direct_specular",
+					DstStage = "compute",
 				},
 			},
 			StorageBuffers = storage_buffers,
@@ -330,8 +332,6 @@ return RenderPass.RegisterPass{
 			SampledImages = sampled_images,
 			UniformBuffers = uniform_buffers,
 			CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_direct_diffuse;
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT_DIFFUSE .. [[, rgba16f) uniform writeonly image2D out_direct_specular;
 			]] .. light_declarations,
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
 			vec2 in_uv;
@@ -389,14 +389,18 @@ return RenderPass.RegisterPass{
 			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
-					binding_index = BINDING_OUTPUT,
-					attachment = "color",
-					dst_stage = "fragment",
+					Name = "out_color",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "color",
+					DstStage = "fragment",
 				},
 				{
-					binding_index = BINDING_OUTPUT_DIFFUSE,
-					attachment = "subsurface_diffuse",
-					dst_stage = "compute",
+					Name = "out_subsurface_diffuse",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "subsurface_diffuse",
+					DstStage = "compute",
 				},
 			},
 			StorageBuffers = storage_buffers,
@@ -407,8 +411,6 @@ return RenderPass.RegisterPass{
 			SampledImages = sampled_images,
 			UniformBuffers = uniform_buffers,
 			CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_color;
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT_DIFFUSE .. [[, rgba16f) uniform writeonly image2D out_subsurface_diffuse;
 			]] .. light_declarations,
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
 			vec2 get_compute_uv() {
@@ -727,9 +729,11 @@ return RenderPass.RegisterPass{
 			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
-					binding_index = BINDING_OUTPUT,
-					attachment = "color",
-					dst_stage = "fragment",
+					Name = "out_color",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "color",
+					DstStage = "fragment",
 				},
 			},
 			UniformBuffers = {
@@ -748,9 +752,6 @@ return RenderPass.RegisterPass{
 					end,
 				},
 			},
-			CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_color;
-		]],
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fallback_data") .. post_source.GetPreExposureGLSL("fallback_data") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();

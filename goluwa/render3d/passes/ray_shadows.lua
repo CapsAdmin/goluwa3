@@ -13,8 +13,6 @@ local optical_rays = import("goluwa/render3d/optical_rays.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local scene_hits = import("goluwa/render3d/scene_hits.lua")
 local LOCAL_SIZE = {x = 8, y = 8, z = 1}
-local BINDING_OUTPUT = 0
-local BINDING_OCCLUSION_MAP = 4
 local BINDING_LIGHT_GRID = 5
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
 local FILTER_ITERATIONS = 3
@@ -97,15 +95,14 @@ local function pass_filter(iteration)
 		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			{
-				binding_index = BINDING_OUTPUT,
-				attachment = filter_name(iteration),
-				dst_stage = "compute",
+				Name = "out_visibility",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = filter_name(iteration),
+				DstStage = "compute",
 			},
 		},
 		UniformBuffers = {filter_uniform(iteration)},
-		CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_visibility;
-		]],
 		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("shadow_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shadow_data") .. [[
 
 			void main() {
@@ -174,9 +171,11 @@ local passes = {
 		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			{
-				binding_index = BINDING_OUTPUT,
-				attachment = "ray_shadow_raw",
-				dst_stage = "compute",
+				Name = "out_raw",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "ray_shadow_raw",
+				DstStage = "compute",
 			},
 		},
 		StorageBuffers = {{binding_index = BINDING_LIGHT_GRID}},
@@ -187,8 +186,9 @@ local passes = {
 		end,
 		SampledImages = {
 			{
-				binding_index = BINDING_OCCLUSION_MAP,
-				get_texture = function()
+				Name = "light_oct_map",
+				Type = "sampler2DArray",
+				GetTexture = function()
 					return light_occlusion.GetOcclusionTexture()
 				end,
 			},
@@ -206,8 +206,7 @@ local passes = {
 			scene_hits.GetRadianceCacheUniformBuffer(),
 		},
 		CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_raw;
-		]] .. surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS),
+		]] .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS),
 		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. "\n" .. optical_rays.GetGLSL() .. ray_materials.GetAlphaTestGLSL() .. surface_lighting.GetGLSL("lighting_data", true) .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data") .. screen_reconstruct.GetGeometricNormalGLSL("lighting_data", {world_pos_function = "get_world_pos"}) .. [[
 
 			void main() {
@@ -242,19 +241,25 @@ local passes = {
 		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			{
-				binding_index = BINDING_OUTPUT,
-				attachment = "ray_shadow_accumulated",
-				dst_stage = "compute",
+				Name = "out_visibility",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "ray_shadow_accumulated",
+				DstStage = "compute",
 			},
 			{
-				binding_index = BINDING_OUTPUT + 1,
-				attachment = "ray_shadow_moments",
-				dst_stage = "compute",
+				Name = "out_moments",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "ray_shadow_moments",
+				DstStage = "compute",
 			},
 			{
-				binding_index = BINDING_OUTPUT + 2,
-				attachment = "ray_shadow_normal",
-				dst_stage = "compute",
+				Name = "out_normal",
+				Format = "rg16f",
+				Access = "writeonly",
+				Attachment = "ray_shadow_normal",
+				DstStage = "compute",
 			},
 		},
 		UniformBuffers = {
@@ -296,15 +301,6 @@ local passes = {
 				end,
 			},
 		},
-		CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_visibility;
-			layout(set = 0, binding = ]] .. (
-				BINDING_OUTPUT + 1
-			) .. [[, rgba16f) uniform writeonly image2D out_moments;
-			layout(set = 0, binding = ]] .. (
-				BINDING_OUTPUT + 2
-			) .. [[, rg16f) uniform writeonly image2D out_normal;
-		]],
 		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("shadow_data") .. [[
 
 			void main() {

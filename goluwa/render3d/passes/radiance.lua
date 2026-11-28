@@ -18,7 +18,6 @@ local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local surface_features = import("goluwa/render3d/surface_features.lua")
 local surface_weather = import("goluwa/render3d/surface_weather.lua")
 local radiance = import("goluwa/render3d/radiance.lua")
-local BINDING_OUTPUT = 0
 local BINDING_EMITTERS = 13
 local SCENE_BINDINGS = {scene = 10, hit = 30, materials = 11, light_grid = 12}
 local LOCAL_SIZE = {x = 8, y = 8, z = 1}
@@ -319,14 +318,14 @@ local function restir_uniform(trace, filter_iteration)
 	}
 end
 
-local function storage_images(attachments)
-	local images = {}
-
-	for i, name in ipairs(attachments) do
-		images[i] = {binding_index = BINDING_OUTPUT + i - 1, attachment = name, dst_stage = "compute"}
-	end
-
-	return images
+local function output(name, format, attachment, access)
+	return {
+		Name = name,
+		Format = format,
+		Access = access,
+		Attachment = attachment,
+		DstStage = "compute",
+	}
 end
 
 local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("restir_data") .. ibl.GetReflectionQuadGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("restir_data") .. screen_reconstruct.GetGeometricNormalGLSL("restir_data", {world_pos_function = "get_world_pos"}) .. [[
@@ -1075,11 +1074,8 @@ local function pass_pick()
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images({"restir_pick"}),
+		StorageImages = {output("out_pick", "r32f", "restir_pick", "writeonly")},
 		UniformBuffers = {restir_uniform(false)},
-		CustomDeclarations = [[
-			layout(set = 0, binding = 0, r32f) uniform writeonly image2D out_pick;
-		]],
 		Shader = "#define RESTIR_PICK_PASS\n" .. SURFACE_GLSL .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
@@ -1096,8 +1092,6 @@ local function pass_pick()
 end
 
 local BINDING_HIT_LIST = 14
-local BINDING_TRACE_RECORDS = 15
-local BINDING_HIT_RADIANCE = 21
 local BINDING_HIT_PROBE_LIGHT = 24
 local HIT_PROBE_LIGHT_RECORD_BYTES = 32
 local HIT_LIST_HEADER_BYTES = 16
@@ -1148,17 +1142,29 @@ local function get_hit_list(rays)
 	return hit_list.buffer
 end
 
-local function read_attachments(pipeline_name, first_binding, count, first_attachment)
+local function input(name, format, pipeline_name, attachment_name, access)
+	return {
+		Name = name,
+		Format = format,
+		Access = access,
+		GetTexture = function()
+			return attachment(pipeline_name, 1, attachment_name)
+		end,
+		DstStage = "compute",
+	}
+end
+
+local TRACE_RECORDS = {"diffuse_origin", "diffuse_ray", "diffuse_hit", "specular_ray", "specular_hit"}
+
+local function trace_record_images(access)
 	local images = {}
 
-	for i = 1, count do
-		images[i] = {
-			binding_index = first_binding + i - 1,
-			get_texture = function()
-				return attachment(pipeline_name, 1, (first_attachment or 1) + i - 1)
-			end,
-			dst_stage = "compute",
-		}
+	for i, name in ipairs(TRACE_RECORDS) do
+		local image = access == "writeonly" and
+			output(name, "rgba32ui", "restir_trace_" .. name, access) or
+			input(name, "rgba32ui", "radiance_trace", "restir_trace_" .. name, access)
+		image.Type = "uimage2D"
+		images[i] = image
 	end
 
 	return images
@@ -1326,10 +1332,7 @@ local HIT_RECORD_GLSL = [[
 	scene_hit_coarse_alpha = (flags & RADIANCE_RAY_COARSE_ALPHA) != 0u;
 	restir_hit_gi_share = (flags & RADIANCE_RAY_GI_LOOKUP) != 0u ? 1.0 / float(max(int(round(1.0 / restir_data.hit_gi_share)), 1)) : 0.0;
 ]]
-
-local function trace_records_glsl(first_binding, access)
-	local out = {
-		[[
+local TRACE_RECORD_GLSL = [[
 		#define RADIANCE_RAY_HIT 1u
 		#define RADIANCE_RAY_EMISSION 2u
 		#define RADIANCE_RAY_BOUNCE 4u
@@ -1338,26 +1341,7 @@ local function trace_records_glsl(first_binding, access)
 		#define RADIANCE_RAY_DIFFUSE 32u
 		#define RADIANCE_RAY_GUIDED 64u
 		#define RADIANCE_RAY_GUIDE_MIX 128u
-	]],
-	}
-
-	for i, name in ipairs{
-		"diffuse_origin",
-		"diffuse_ray",
-		"diffuse_hit",
-		"specular_ray",
-		"specular_hit",
-	} do
-		out[#out + 1] = string.format(
-			"layout(set = 0, binding = %d, rgba32ui) uniform %s uimage2D %s;\n",
-			first_binding + i - 1,
-			access,
-			name
-		)
-	end
-
-	return table.concat(out)
-end
+	]]
 
 local function candidate_glsl(emitter_candidates)
 	return "#extension GL_EXT_control_flow_attributes : require\n" .. TRACE_GLSL .. "#define EMITTER_CANDIDATES " .. emitter_candidates .. "\n" .. scene_emitters.GetGLSL() .. scene_emitters.GetLightGLSL() .. SPECULAR_LOBE_GLSL .. scene_hits.GetDirectionGLSL() .. [[
@@ -1455,7 +1439,7 @@ local function pass_rays()
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images({"restir_traced"}),
+		StorageImages = {output("out_traced", "r8", "restir_traced", "writeonly")},
 		StorageBuffers = {{binding_index = BINDING_WORK_LIST}},
 		UniformBuffers = {restir_uniform(false)},
 		OnDraw = function(self, cmd, fb, frame, desc)
@@ -1480,7 +1464,6 @@ local function pass_rays()
 			)
 		end,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, r8) uniform writeonly image2D out_traced;
 		]] .. WORK_LIST_GLSL,
 		Shader = SURFACE_GLSL .. [[
 			#define RESTIR_SETTLED_HISTORY 4.0
@@ -1668,7 +1651,7 @@ local function pass_trace()
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images({"restir_trace_diffuse_origin", "restir_trace_diffuse_ray", "restir_trace_diffuse_hit", "restir_trace_specular_ray", "restir_trace_specular_hit"}),
+		StorageImages = trace_record_images("writeonly"),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {
 			{binding_index = BINDING_EMITTERS},
@@ -1690,7 +1673,7 @@ local function pass_trace()
 			self:UpdateDescriptorSet("storage_buffer", desc, BINDING_HIT_LIST, 0, buffer, buffer:GetSize())
 			dispatch_per_pixel(self, cmd, fb, desc)
 		end,
-		CustomDeclarations = trace_records_glsl(BINDING_OUTPUT, "writeonly") .. HIT_LIST_GLSL .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. WORK_POS_GLSL .. [[
 			void radiance_append_hit(ivec2 pos, ivec2 size, uint ray) {
 				uint slot = atomicAdd(radiance_hit_list.count, 1u);
@@ -1859,8 +1842,24 @@ local function pass_hit_shade()
 		-- the shaded light goes straight into the candidates' outputs, which read it at their own pixel before they overwrite it
 		LocalSize = {x = HIT_SHADE_LOCAL_SIZE, y = 1, z = 1},
 		StorageImages = list.extend(
-			read_attachments("radiance_trace", BINDING_TRACE_RECORDS, 5),
-			read_attachments("radiance_candidates", BINDING_HIT_RADIANCE, 3, 2)
+			trace_record_images("readonly"),
+			{
+				input(
+					"out_b",
+					"rgba32f",
+					"radiance_candidates",
+					"restir_candidate_radiance",
+					"writeonly"
+				),
+				input("out_c", "rgba16f", "radiance_candidates", "restir_candidate_normal", "writeonly"),
+				input(
+					"out_d",
+					"rgba32f",
+					"radiance_candidates",
+					"restir_candidate_specular",
+					"writeonly"
+				),
+			}
 		),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {
@@ -1874,12 +1873,7 @@ local function pass_hit_shade()
 			bind_hit_list(self, desc)
 		end,
 		OnDraw = dispatch_hit_list,
-		CustomDeclarations = string.format(
-				"layout(set = 0, binding = %d, rgba32f) uniform writeonly image2D out_b;\nlayout(set = 0, binding = %d, rgba16f) uniform writeonly image2D out_c;\nlayout(set = 0, binding = %d, rgba32f) uniform writeonly image2D out_d;\n",
-				BINDING_HIT_RADIANCE,
-				BINDING_HIT_RADIANCE + 1,
-				BINDING_HIT_RADIANCE + 2
-			) .. trace_records_glsl(BINDING_TRACE_RECORDS, "readonly") .. HIT_LIST_GLSL .. hit_probe_light_glsl("writeonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_probe_light_glsl("writeonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = "#define SCENE_HIT_DEFER_PROBE_LIGHT\n" .. candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
@@ -1910,8 +1904,11 @@ local function pass_hit_probe_light()
 		ComputePass = true,
 		LocalSize = {x = HIT_SHADE_LOCAL_SIZE, y = 1, z = 1},
 		StorageImages = list.extend(
-			read_attachments("radiance_trace", BINDING_TRACE_RECORDS, 5),
-			read_attachments("radiance_candidates", BINDING_HIT_RADIANCE, 3, 2)
+			trace_record_images("readonly"),
+			{
+				input("out_b", "rgba32f", "radiance_candidates", "restir_candidate_radiance"),
+				input("out_d", "rgba32f", "radiance_candidates", "restir_candidate_specular"),
+			}
 		),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {
@@ -1925,11 +1922,7 @@ local function pass_hit_probe_light()
 			bind_hit_list(self, desc)
 		end,
 		OnDraw = dispatch_hit_list,
-		CustomDeclarations = string.format(
-				"layout(set = 0, binding = %d, rgba32f) uniform image2D out_b;\nlayout(set = 0, binding = %d, rgba32f) uniform image2D out_d;\n",
-				BINDING_HIT_RADIANCE,
-				BINDING_HIT_RADIANCE + 2
-			) .. trace_records_glsl(BINDING_TRACE_RECORDS, "readonly") .. HIT_LIST_GLSL .. hit_probe_light_glsl("readonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_probe_light_glsl("readonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
@@ -1977,7 +1970,16 @@ local function pass_candidates()
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = list.extend(storage_images({"restir_candidate_position", "restir_candidate_radiance", "restir_candidate_normal", "restir_candidate_specular", "restir_candidate_specular_distance"}), read_attachments("radiance_trace", BINDING_TRACE_RECORDS, 5)),
+		StorageImages = list.extend(
+			{
+				output("out_a", "rgba32f", "restir_candidate_position", "writeonly"),
+				output("out_b", "rgba32f", "restir_candidate_radiance"),
+				output("out_c", "rgba16f", "restir_candidate_normal"),
+				output("out_d", "rgba32f", "restir_candidate_specular"),
+				output("out_e", "r32f", "restir_candidate_specular_distance", "writeonly"),
+			},
+			trace_record_images("readonly")
+		),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_WORK_LIST}},
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
@@ -1987,12 +1989,7 @@ local function pass_candidates()
 			dispatch_per_pixel(self, cmd, fb, desc)
 		end,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_a;
-			layout(set = 0, binding = 1, rgba32f) uniform image2D out_b;
-			layout(set = 0, binding = 2, rgba16f) uniform image2D out_c;
-			layout(set = 0, binding = 3, rgba32f) uniform image2D out_d;
-			layout(set = 0, binding = 4, r32f) uniform writeonly image2D out_e;
-		]] .. trace_records_glsl(BINDING_TRACE_RECORDS, "readonly") .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		]] .. TRACE_RECORD_GLSL .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. WORK_POS_GLSL .. [[
 			void main() {
 				ivec2 size = imageSize(out_a);
@@ -2242,7 +2239,14 @@ local function specular_emitter_pass(config)
 		FramebufferCount = config.FramebufferCount,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = list.extend(storage_images({config.Name .. "_sample", config.Name .. "_receiver", config.Name .. "_normal"}), config.StorageImages),
+		StorageImages = list.extend(
+			{
+				output("out_sample", "rgba32f", config.Name .. "_sample", "writeonly"),
+				output("out_receiver", "rgba32f", config.Name .. "_receiver", "writeonly"),
+				output("out_normal", "rgba16f", config.Name .. "_normal", "writeonly"),
+			},
+			config.StorageImages
+		),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_WORK_LIST}},
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
@@ -2252,9 +2256,6 @@ local function specular_emitter_pass(config)
 			dispatch_per_pixel(self, cmd, fb, desc)
 		end,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_sample;
-			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_receiver;
-			layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D out_normal;
 		]] .. config.declarations .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(config.emitter_candidates) .. WORK_POS_GLSL .. SPECULAR_EMITTER_GLSL .. [[
 			void main() {
@@ -2312,8 +2313,8 @@ local function pass_specular_emitters()
 		FramebufferCount = 1,
 		emitter_candidates = 1,
 		stream = 80,
-		StorageImages = read_attachments("radiance_trace", 3, 5),
-		declarations = trace_records_glsl(3, "readonly"),
+		StorageImages = trace_record_images("readonly"),
+		declarations = TRACE_RECORD_GLSL,
 		gather = [[
 				uint index = uint(pos.y * size.x + pos.x);
 				uint frame = uint(restir_data.frame);
@@ -2411,8 +2412,15 @@ local function pass_specular_emitters_spatial()
 		FramebufferCount = 2,
 		emitter_candidates = 2,
 		stream = 90,
-		StorageImages = read_attachments("radiance_candidates", 3, 1, 4),
-		declarations = "layout(set = 0, binding = 3, rgba32f) uniform image2D candidate_specular;\n",
+		StorageImages = {
+			input(
+				"candidate_specular",
+				"rgba32f",
+				"radiance_candidates",
+				"restir_candidate_specular"
+			),
+		},
+		declarations = "",
 		gather = [[
 				vec4 own = texelFetch(TEXTURE(restir_data.specular_emitters_a_tex), pos, 0);
 				ids[0] = own.xyz;
@@ -2478,19 +2486,20 @@ local function pass_temporal()
 		FramebufferCount = 2,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images({"restir_reservoir_position", "restir_reservoir_radiance", "restir_reservoir_normal", "restir_geometry", "restir_receiver", "restir_geometric_normal"}),
+		StorageImages = {
+			output("out_a", "rgba32f", "restir_reservoir_position", "writeonly"),
+			output("out_b", "rgba32f", "restir_reservoir_radiance", "writeonly"),
+			output("out_c", "rgba16f", "restir_reservoir_normal", "writeonly"),
+			output("out_geometry", "rgba16f", "restir_geometry", "writeonly"),
+			output("out_receiver", "rgba32f", "restir_receiver", "writeonly"),
+			output("out_geometric_normal", "rgba16f", "restir_geometric_normal", "writeonly"),
+		},
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		OnPreDraw = function(self, cmd, frame, desc)
 			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
 		end,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_a;
-			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_b;
-			layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D out_c;
-			layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D out_geometry;
-			layout(set = 0, binding = 4, rgba32f) uniform writeonly image2D out_receiver;
-			layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D out_geometric_normal;
 		]] .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS),
 		Shader = TRACE_GLSL .. [[
 
@@ -2740,20 +2749,21 @@ local function pass_spatial()
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images({"restir_raw", "restir_spatial_position", "restir_spatial_radiance", "restir_spatial_normal", "restir_spatial_receiver", "restir_raw_effective", "restir_raw_specular"}),
+		StorageImages = {
+			output("out_raw", "rgba32f", "restir_raw", "writeonly"),
+			output("out_a", "rgba32f", "restir_spatial_position", "writeonly"),
+			output("out_b", "rgba32f", "restir_spatial_radiance", "writeonly"),
+			output("out_c", "rgba16f", "restir_spatial_normal", "writeonly"),
+			output("out_receiver", "rgba32f", "restir_spatial_receiver", "writeonly"),
+			output("out_effective", "rgba32f", "restir_raw_effective", "writeonly"),
+			output("out_specular", "rgba32f", "restir_raw_specular", "writeonly"),
+		},
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		OnPreDraw = function(self, cmd, frame, desc)
 			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
 		end,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_raw;
-			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_a;
-			layout(set = 0, binding = 2, rgba32f) uniform writeonly image2D out_b;
-			layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D out_c;
-			layout(set = 0, binding = 4, rgba32f) uniform writeonly image2D out_receiver;
-			layout(set = 0, binding = 5, rgba32f) uniform writeonly image2D out_effective;
-			layout(set = 0, binding = 6, rgba32f) uniform writeonly image2D out_specular;
 		]] .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS),
 		Shader = NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. SURFACE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. RESOLVE_GLSL .. SPECULAR_LOBE_GLSL .. [[
 
@@ -2987,15 +2997,14 @@ local function pass_accumulate()
 		FramebufferCount = 2,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images({"restir_accumulated", "restir_history_length", "restir_accumulated_irradiance", "restir_accumulated_specular", "restir_specular_tracking"}),
+		StorageImages = {
+			output("out_color", "rgba32f", "restir_accumulated", "writeonly"),
+			output("out_moments", "rgba32f", "restir_history_length", "writeonly"),
+			output("out_irradiance", "rgba32f", "restir_accumulated_irradiance", "writeonly"),
+			output("out_specular", "rgba32f", "restir_accumulated_specular", "writeonly"),
+			output("out_tracking", "rgba32f", "restir_specular_tracking", "writeonly"),
+		},
 		UniformBuffers = {restir_uniform(false)},
-		CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_color;
-			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_moments;
-			layout(set = 0, binding = 2, rgba32f) uniform writeonly image2D out_irradiance;
-			layout(set = 0, binding = 3, rgba32f) uniform writeonly image2D out_specular;
-			layout(set = 0, binding = 4, rgba32f) uniform writeonly image2D out_tracking;
-		]],
 		Shader = SURFACE_GLSL .. [[
 			// last frame's screen position of the point a distance along -V from P, scaled so a point at any distance (the sky) keeps its precision
 			vec2 radiance_previous_image_uv(vec3 P, vec3 V, float distance_behind, out float w) {
@@ -3335,27 +3344,28 @@ local function pass_filter(iteration)
 		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			{
-				binding_index = 0,
-				attachment = filter_name(iteration),
-				dst_stage = {"compute", "fragment"},
+				Name = "out_color",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = filter_name(iteration),
+				DstStage = {"compute", "fragment"},
 			},
 			{
-				binding_index = 1,
-				attachment = filter_name(iteration) .. "_geometry",
-				dst_stage = {"compute", "fragment"},
+				Name = "out_geometry",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = filter_name(iteration) .. "_geometry",
+				DstStage = {"compute", "fragment"},
 			},
 			{
-				binding_index = 2,
-				attachment = filter_name(iteration) .. "_specular",
-				dst_stage = {"compute", "fragment"},
+				Name = "out_specular",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = filter_name(iteration) .. "_specular",
+				DstStage = {"compute", "fragment"},
 			},
 		},
 		UniformBuffers = {restir_uniform(false, iteration)},
-		CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
-			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_geometry;
-			layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D out_specular;
-		]],
 		Shader = SURFACE_GLSL .. post_source.GetPreExposureGLSL("restir_data") .. [[
 			#define RESTIR_FILTER_FIRST ]] .. (
 				iteration == 0 and

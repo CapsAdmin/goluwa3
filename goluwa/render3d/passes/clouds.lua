@@ -7,12 +7,6 @@ local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
 local froxel_fog = import("goluwa/render3d/froxel_fog.lua")
 local screen_reconstruct = import("goluwa/render3d/screen_reconstruct.lua")
 local clouds = import("goluwa/render3d/clouds.lua")
-local BINDING_OUT = 0
-local BINDING_OUT2 = 1
-local BINDING_OUT3 = 2
-local BINDING_BASE_NOISE = 4
-local BINDING_DETAIL_NOISE = 5
-local BINDING_OUT4 = 6
 local VIEW_DISTANCE = 10000000
 local TRACE_BLEND = 0.5
 
@@ -22,23 +16,23 @@ end
 
 local noise_samplers = {
 	{
-		binding_index = BINDING_BASE_NOISE,
-		get_descriptor = function()
+		Name = "cloud_base_noise",
+		Type = "sampler3D",
+		GetDescriptor = function()
 			local t = clouds.EnsureResources()
 			return {t.base_noise:GetView(), t.base_noise_sampler}
 		end,
 	},
 	{
-		binding_index = BINDING_DETAIL_NOISE,
-		get_descriptor = function()
+		Name = "cloud_detail_noise",
+		Type = "sampler3D",
+		GetDescriptor = function()
 			local t = clouds.EnsureResources()
 			return {t.detail_noise:GetView(), t.detail_noise_sampler}
 		end,
 	},
 }
 local NOISE_DECLARATIONS = [[
-	layout(set = 0, binding = ]] .. BINDING_BASE_NOISE .. [[) uniform sampler3D cloud_base_noise;
-	layout(set = 0, binding = ]] .. BINDING_DETAIL_NOISE .. [[) uniform sampler3D cloud_detail_noise;
 ]]
 
 local function cloud_block(extra)
@@ -108,30 +102,40 @@ local noise_pass = {
 	end,
 	StorageImages = {
 		{
-			binding_index = BINDING_OUT,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_base",
+			Format = "rgba8",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
 				return clouds.EnsureResources().base_noise_storage
 			end,
 		},
 		{
-			binding_index = BINDING_OUT2,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_detail",
+			Format = "rgba8",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
 				return clouds.EnsureResources().detail_noise_storage
 			end,
 		},
 		{
-			binding_index = BINDING_OUT3,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_weather",
+			Format = "rgba8",
+			Access = "writeonly",
+			DstStage = "compute",
+			GetTexture = function()
 				return clouds.EnsureResources().weather
 			end,
 		},
 		{
-			binding_index = BINDING_OUT4,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_region",
+			Format = "rgba8",
+			Access = "writeonly",
+			DstStage = "compute",
+			GetTexture = function()
 				return clouds.EnsureResources().region
 			end,
 		},
@@ -142,12 +146,6 @@ local noise_pass = {
 		self.pipeline:DispatchForSize(cmd, size, size, size, desc, self.dynamic_offsets)
 		clouds.textures.noise_ready = true
 	end,
-	CustomDeclarations = [[
-		layout(set = 0, binding = ]] .. BINDING_OUT .. [[, rgba8) uniform writeonly image3D out_base;
-		layout(set = 0, binding = ]] .. BINDING_OUT2 .. [[, rgba8) uniform writeonly image3D out_detail;
-		layout(set = 0, binding = ]] .. BINDING_OUT3 .. [[, rgba8) uniform writeonly image2D out_weather;
-		layout(set = 0, binding = ]] .. BINDING_OUT4 .. [[, rgba8) uniform writeonly image2D out_region;
-	]],
 	Shader = clouds.NOISE_GLSL .. [[
 		const int BASE_SIZE = ]] .. clouds.BASE_NOISE_SIZE .. [[;
 		const int DETAIL_SIZE = ]] .. clouds.DETAIL_NOISE_SIZE .. [[;
@@ -234,9 +232,11 @@ local shadow_pass = {
 	IsEnabled = is_active,
 	StorageImages = {
 		{
-			binding_index = BINDING_OUT,
-			dst_stage = "fragment",
-			get_texture = function()
+			Name = "out_shadow",
+			Format = "rgba16f",
+			Access = "writeonly",
+			DstStage = "fragment",
+			GetTexture = function()
 				return clouds.EnsureResources().shadow
 			end,
 		},
@@ -273,7 +273,6 @@ local shadow_pass = {
 		clouds.textures.shadow_ready = true
 	end,
 	CustomDeclarations = [[
-		layout(set = 0, binding = ]] .. BINDING_OUT .. [[, rgba16f) uniform writeonly image2D out_shadow;
 	]] .. NOISE_DECLARATIONS,
 	Shader = cloud_glsl() .. [[
 		void main() {
@@ -306,9 +305,11 @@ local sky_pass = {
 	IsEnabled = is_active,
 	StorageImages = {
 		{
-			binding_index = BINDING_OUT,
-			dst_stage = "fragment",
-			get_texture = function()
+			Name = "out_sky",
+			Format = "rgba16f",
+			Access = "writeonly",
+			DstStage = "fragment",
+			GetTexture = function()
 				return clouds.EnsureResources().sky
 			end,
 		},
@@ -330,7 +331,6 @@ local sky_pass = {
 		clouds.textures.sky_ready = true
 	end,
 	CustomDeclarations = [[
-		layout(set = 0, binding = ]] .. BINDING_OUT .. [[, rgba16f) uniform writeonly image2D out_sky;
 	]] .. NOISE_DECLARATIONS,
 	Shader = cloud_glsl() .. [[
 		void main() {
@@ -366,16 +366,20 @@ local trace_pass = {
 	IsEnabled = is_active,
 	StorageImages = {
 		{
-			binding_index = BINDING_OUT,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_trace",
+			Format = "rgba16f",
+			Access = "writeonly",
+			DstStage = "compute",
+			GetTexture = function()
 				return clouds.EnsureViewResources(render3d.GetRenderSize()).trace
 			end,
 		},
 		{
-			binding_index = BINDING_OUT2,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_depth",
+			Format = "rg32f",
+			Access = "writeonly",
+			DstStage = "compute",
+			GetTexture = function()
 				return clouds.EnsureViewResources(render3d.GetRenderSize()).trace_depth
 			end,
 		},
@@ -411,8 +415,6 @@ local trace_pass = {
 		self.pipeline:DispatchForSize(cmd, t.trace_width, t.trace_height, 1, desc, self.dynamic_offsets)
 	end,
 	CustomDeclarations = [[
-		layout(set = 0, binding = ]] .. BINDING_OUT .. [[, rgba16f) uniform writeonly image2D out_trace;
-		layout(set = 0, binding = ]] .. BINDING_OUT2 .. [[, rg32f) uniform writeonly image2D out_depth;
 	]] .. NOISE_DECLARATIONS,
 	Shader = cloud_glsl() .. scene_distance_glsl("cloud_data") .. [[
 		void main() {
@@ -438,17 +440,21 @@ local reconstruct_pass = {
 	IsEnabled = is_active,
 	StorageImages = {
 		{
-			binding_index = BINDING_OUT,
-			dst_stage = "fragment",
-			get_texture = function()
+			Name = "out_view",
+			Format = "rgba16f",
+			Access = "writeonly",
+			DstStage = "fragment",
+			GetTexture = function()
 				local t = clouds.textures
 				return t["view" .. t.view_current]
 			end,
 		},
 		{
-			binding_index = BINDING_OUT2,
-			dst_stage = "fragment",
-			get_texture = function()
+			Name = "out_depth",
+			Format = "rg32f",
+			Access = "writeonly",
+			DstStage = "fragment",
+			GetTexture = function()
 				local t = clouds.textures
 				return t["view_depth" .. t.view_current]
 			end,
@@ -501,10 +507,6 @@ local reconstruct_pass = {
 		self.pipeline:DispatchForSize(cmd, t.view_width, t.view_height, 1, desc, self.dynamic_offsets)
 		t.view_valid = true
 	end,
-	CustomDeclarations = [[
-		layout(set = 0, binding = ]] .. BINDING_OUT .. [[, rgba16f) uniform writeonly image2D out_view;
-		layout(set = 0, binding = ]] .. BINDING_OUT2 .. [[, rg32f) uniform writeonly image2D out_depth;
-	]],
 	Shader = scene_distance_glsl("reconstruct_data") .. [[
 		vec4 sample_history(vec2 uv) {
 			vec2 size = reconstruct_data.view_size;

@@ -26,9 +26,7 @@ end
 local LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local PHOTON_LOCAL_SIZE = {x = 64, y = 1, z = 1}
 local PHOTON_ROW = 65536
-local BINDING_OUTPUT = 0
 local BINDING_RAW = 2
-local BINDING_OCCLUSION_MAP = 4
 local BINDING_LIGHT_GRID = 5
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
 
@@ -70,17 +68,29 @@ local function filter_pass(name, vertical)
 		FramebufferCount = 1,
 		LocalSize = LOCAL_SIZE,
 		StorageImages = vertical and
-			{{binding_index = BINDING_OUTPUT, attachment = name, dst_stage = "compute"}} or
 			{
 				{
-					binding_index = BINDING_OUTPUT,
-					attachment = name .. "_narrow",
-					dst_stage = "compute",
+					Name = "out_caustics",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = name,
+					DstStage = "compute",
+				},
+			} or
+			{
+				{
+					Name = "out_narrow",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = name .. "_narrow",
+					DstStage = "compute",
 				},
 				{
-					binding_index = BINDING_OUTPUT + 1,
-					attachment = name .. "_wide",
-					dst_stage = "compute",
+					Name = "out_wide",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = name .. "_wide",
+					DstStage = "compute",
 				},
 			},
 		StorageBuffers = {{binding_index = BINDING_RAW}},
@@ -111,13 +121,8 @@ local function filter_pass(name, vertical)
 		CustomDeclarations = (
 				vertical and
 				[[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_caustics;
 		]] or
 				[[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_narrow;
-			layout(set = 0, binding = ]] .. (
-					BINDING_OUTPUT + 1
-				) .. [[, rgba16f) uniform writeonly image2D out_wide;
 		]]
 			) .. caustics.GetBufferDeclarationGLSL(BINDING_RAW),
 		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("filter_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("filter_data") .. [[
@@ -245,8 +250,9 @@ return RenderPass.RegisterPass{
 			end,
 			SampledImages = {
 				{
-					binding_index = BINDING_OCCLUSION_MAP,
-					get_texture = function()
+					Name = "light_oct_map",
+					Type = "sampler2DArray",
+					GetTexture = function()
 						return light_occlusion.GetOcclusionTexture()
 					end,
 				},
@@ -263,7 +269,7 @@ return RenderPass.RegisterPass{
 					end,
 				},
 			},
-			CustomDeclarations = surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS) .. caustics.GetBufferDeclarationGLSL(BINDING_RAW),
+			CustomDeclarations = light_grid.GetGLSL(BINDING_LIGHT_GRID) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS) .. caustics.GetBufferDeclarationGLSL(BINDING_RAW),
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. "\n" .. optical_rays.GetGLSL() .. ray_materials.GetAlphaTestGLSL() .. surface_lighting.GetGLSL("lighting_data", true) .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data", {function_name = "get_world_pos_at"}) .. caustics.GetGLSL("lighting_data") .. [[
 			bool caustic_land(vec3 P, vec3 Ng, vec3 incoming, vec3 flux) {
 				caustic_world_add(P, Ng, flux * get_pre_exposure());
@@ -364,11 +370,19 @@ return RenderPass.RegisterPass{
 			FramebufferCount = 2,
 			LocalSize = LOCAL_SIZE,
 			StorageImages = {
-				{binding_index = BINDING_OUTPUT, attachment = "caustics", dst_stage = "compute"},
 				{
-					binding_index = BINDING_OUTPUT + 1,
-					attachment = "caustics_geometry",
-					dst_stage = "compute",
+					Name = "out_caustics",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "caustics",
+					DstStage = "compute",
+				},
+				{
+					Name = "out_geometry",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "caustics_geometry",
+					DstStage = "compute",
 				},
 			},
 			UniformBuffers = {
@@ -415,12 +429,6 @@ return RenderPass.RegisterPass{
 					end,
 				},
 			},
-			CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_caustics;
-			layout(set = 0, binding = ]] .. (
-					BINDING_OUTPUT + 1
-				) .. [[, rgba16f) uniform writeonly image2D out_geometry;
-		]],
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("accumulate_data") .. post_source.GetPreExposureGLSL("accumulate_data") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();

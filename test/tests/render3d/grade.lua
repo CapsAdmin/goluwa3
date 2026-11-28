@@ -275,8 +275,16 @@ local grade_pass = {
 	FramebufferSize = {x = 5, y = 1},
 	FramebufferCount = 1,
 	LocalSize = {x = 8, y = 1, z = 1},
-	StorageImages = {{binding_index = 0, attachment = "graded", dst_stage = "compute"}},
-	SampledImages = {{binding_index = 2, get_texture = grade.GetCurveTexture}},
+	StorageImages = {
+		{
+			Name = "out_graded",
+			Format = "rgba32f",
+			Access = "writeonly",
+			Attachment = "graded",
+			DstStage = "compute",
+		},
+	},
+	SampledImages = {{Name = "grade_curve_tex", GetTexture = grade.GetCurveTexture}},
 	UniformBuffers = {
 		{
 			Name = "grade_data",
@@ -286,10 +294,7 @@ local grade_pass = {
 			end,
 		},
 	},
-	CustomDeclarations = [[
-		layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_graded;
-	]],
-	Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", nil, nil, 2) .. [[
+	Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", false, true) .. [[
 		void main() {
 			int x = int(gl_GlobalInvocationID.x);
 			]] .. INPUTS .. [[
@@ -396,7 +401,7 @@ histogram_pass.OnPreDraw = function(self, cmd, frame, desc)
 	local buffer = grade.GetHistogramBuffer()
 	self:UpdateDescriptorSet("storage_buffer", desc, 3, 0, buffer, buffer:GetSize())
 end
-histogram_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", nil, nil, 2, 3) .. [[
+histogram_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", false, true, 3) .. [[
 	void main() {
 		int x = int(gl_GlobalInvocationID.x);
 
@@ -527,10 +532,10 @@ end
 local lut_pass = table.copy(grade_pass)
 lut_pass.Name = "grade_lut_test"
 lut_pass.SampledImages = {
-	{binding_index = 2, get_texture = grade.GetLutTexture3D},
-	{binding_index = 3, get_texture = grade.GetLutTexture1D},
+	{Name = "grade_lut_3d_tex", GetTexture = grade.GetLutTexture3D},
+	{Name = "grade_lut_1d_tex", GetTexture = grade.GetLutTexture1D},
 }
-lut_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", 2, 3) .. [[
+lut_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", true, false) .. [[
 	void main() {
 		int x = int(gl_GlobalInvocationID.x);
 		]] .. INPUTS .. [[
@@ -862,7 +867,7 @@ local function log_test_pass(name, width, height, body)
 	local pass = table.copy(lut_pass)
 	pass.Name = name
 	pass.FramebufferSize = {x = width, y = height}
-	pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", 2, 3) .. [[
+	pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", true, false) .. [[
 		void main() {
 			int x = int(gl_GlobalInvocationID.x);
 			int y = int(gl_GlobalInvocationID.y);
@@ -1160,7 +1165,7 @@ local TETRA_COLORS = {
 local tetra_pass = table.copy(lut_pass)
 tetra_pass.Name = "grade_tetra_test"
 tetra_pass.FramebufferSize = {x = #TETRA_COLORS, y = 1}
-tetra_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", 2, 3) .. (
+tetra_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", true, false) .. (
 		function()
 			local colors = {}
 

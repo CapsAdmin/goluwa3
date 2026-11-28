@@ -28,13 +28,7 @@ if not optical_rays.RAY_QUERY then
 end
 
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
-local BINDING_ACCUM = 0
-local BINDING_RASTER = 1
-local BINDING_SCENE_COLOR = 2
-local BINDING_OCCLUSION_MAP = 4
 local BINDING_LIGHT_GRID = 5
-local BINDING_SUBSURFACE = 7
-local BINDING_VIEW = 9
 local BINDING_PHOTONS = 10
 local PHOTON_LOCAL_SIZE = {x = 64, y = 1, z = 1}
 local PHOTON_ROW = 65536
@@ -855,12 +849,13 @@ local function bind_photons(self, cmd, desc)
 end
 
 local occlusion_map = {
-	binding_index = BINDING_OCCLUSION_MAP,
-	get_texture = function()
+	Name = "light_oct_map",
+	Type = "sampler2DArray",
+	GetTexture = function()
 		return light_occlusion.GetOcclusionTexture()
 	end,
 }
-local declarations = surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS) .. caustics.GetBufferDeclarationGLSL(BINDING_PHOTONS)
+local declarations = light_grid.GetGLSL(BINDING_LIGHT_GRID) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS) .. caustics.GetBufferDeclarationGLSL(BINDING_PHOTONS)
 return RenderPass.RegisterPass{
 	Name = "path_trace",
 	Optional = true,
@@ -945,28 +940,40 @@ return RenderPass.RegisterPass{
 			FramebufferCount = 1,
 			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
-				{binding_index = BINDING_ACCUM, attachment = "path_trace", dst_stage = "compute"},
 				{
-					binding_index = BINDING_RASTER,
-					attachment = "path_trace_raster",
-					dst_stage = "compute",
+					Name = "path_accum",
+					Format = "rgba32f",
+					Attachment = "path_trace",
+					DstStage = "compute",
 				},
 				{
-					binding_index = BINDING_VIEW,
-					attachment = "path_trace_view",
-					dst_stage = "compute",
+					Name = "path_raster",
+					Format = "rgba32f",
+					Access = "writeonly",
+					Attachment = "path_trace_raster",
+					DstStage = "compute",
 				},
 				{
-					binding_index = BINDING_SCENE_COLOR,
-					dst_stage = {"compute", "fragment"},
-					get_texture = function()
+					Name = "path_view",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "path_trace_view",
+					DstStage = "compute",
+				},
+				{
+					Name = "scene_color",
+					Format = "rgba16f",
+					DstStage = {"compute", "fragment"},
+					GetTexture = function()
 						return lighting_attachment(1)
 					end,
 				},
 				{
-					binding_index = BINDING_SUBSURFACE,
-					dst_stage = "compute",
-					get_texture = function()
+					Name = "scene_subsurface_diffuse",
+					Format = "rgba16f",
+					Access = "writeonly",
+					DstStage = "compute",
+					GetTexture = function()
 						return lighting_attachment(2)
 					end,
 				},
@@ -990,11 +997,6 @@ return RenderPass.RegisterPass{
 				},
 			},
 			CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_ACCUM .. [[, rgba32f) uniform image2D path_accum;
-			layout(set = 0, binding = ]] .. BINDING_RASTER .. [[, rgba32f) uniform writeonly image2D path_raster;
-			layout(set = 0, binding = ]] .. BINDING_SCENE_COLOR .. [[, rgba16f) uniform image2D scene_color;
-			layout(set = 0, binding = ]] .. BINDING_SUBSURFACE .. [[, rgba16f) uniform writeonly image2D scene_subsurface_diffuse;
-			layout(set = 0, binding = ]] .. BINDING_VIEW .. [[, rgba16f) uniform writeonly image2D path_view;
 		]] .. declarations,
 			Shader = GLSL .. [[
 			void main() {

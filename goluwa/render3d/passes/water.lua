@@ -28,7 +28,6 @@ local path_trace = import("goluwa/render3d/path_trace.lua")
 local caustics = import("goluwa/render3d/caustics.lua")
 local RAY_QUERY = scene_hits.RAY_QUERY
 local REFLECTION_BINDINGS = {scene = 5, hit = 30, materials = 7, light_grid = 9}
-local BINDING_OCCLUSION = 10
 local BINDING_OPTICAL = 11
 local pvars = import("goluwa/cli/pvars.lua")
 local planet = import("goluwa/planet.lua")
@@ -211,31 +210,39 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 			LocalSize = {x = 128, y = 1, z = 1},
 			StorageImages = {
 				{
-					binding_index = 0,
-					dst_stage = "compute",
-					get_texture = function()
+					Name = "in_h0",
+					Format = "rgba32f",
+					Access = "readonly",
+					DstStage = "compute",
+					GetTexture = function()
 						ocean_fft.Update()
 						return textures().h0
 					end,
 				},
 				{
-					binding_index = 1,
-					dst_stage = "compute",
-					get_texture = function()
+					Name = "in_omega",
+					Format = "r32f",
+					Access = "readonly",
+					DstStage = "compute",
+					GetTexture = function()
 						return textures().omega
 					end,
 				},
 				{
-					binding_index = 2,
-					dst_stage = "compute",
-					get_texture = function()
+					Name = "out_temp0",
+					Format = "rgba32f",
+					Access = "writeonly",
+					DstStage = "compute",
+					GetTexture = function()
 						return textures().temp0
 					end,
 				},
 				{
-					binding_index = 3,
-					dst_stage = "compute",
-					get_texture = function()
+					Name = "out_temp1",
+					Format = "rgba32f",
+					Access = "writeonly",
+					DstStage = "compute",
+					GetTexture = function()
 						return textures().temp1
 					end,
 				},
@@ -255,11 +262,7 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 				self.pipeline:DispatchForSize(cmd, 128 * water.FFT_SIZE, 1, 1, desc, self.dynamic_offsets)
 			end,
 			CustomDeclarations = [[
-				layout(set = 0, binding = 0, rgba32f) uniform readonly image2D in_h0;
-				layout(set = 0, binding = 1, r32f) uniform readonly image2D in_omega;
-				layout(set = 0, binding = 2, rgba32f) uniform writeonly image2D out_temp0;
-				layout(set = 0, binding = 3, rgba32f) uniform writeonly image2D out_temp1;
-			]] .. FFT_COMMON_GLSL,
+																			]] .. FFT_COMMON_GLSL,
 			Shader = [[
 				const float TILE_SIZE = ]] .. fft_cascade.size .. [[;
 
@@ -329,30 +332,38 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 			LocalSize = {x = 128, y = 1, z = 1},
 			StorageImages = {
 				{
-					binding_index = 0,
-					dst_stage = "compute",
-					get_texture = function()
+					Name = "in_temp0",
+					Format = "rgba32f",
+					Access = "readonly",
+					DstStage = "compute",
+					GetTexture = function()
 						return textures().temp0
 					end,
 				},
 				{
-					binding_index = 1,
-					dst_stage = "compute",
-					get_texture = function()
+					Name = "in_temp1",
+					Format = "rgba32f",
+					Access = "readonly",
+					DstStage = "compute",
+					GetTexture = function()
 						return textures().temp1
 					end,
 				},
 				{
-					binding_index = 2,
-					dst_stage = "fragment",
-					get_texture = function()
+					Name = "out_displacement",
+					Format = "rgba16f",
+					Access = "writeonly",
+					DstStage = "fragment",
+					GetTexture = function()
 						return textures().displacement
 					end,
 				},
 				{
-					binding_index = 3,
-					dst_stage = "fragment",
-					get_texture = function()
+					Name = "out_derivatives",
+					Format = "rgba16f",
+					Access = "writeonly",
+					DstStage = "fragment",
+					GetTexture = function()
 						return textures().derivatives
 					end,
 				},
@@ -362,11 +373,7 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 				self.pipeline:DispatchForSize(cmd, 128 * water.FFT_SIZE, 1, 1, desc, self.dynamic_offsets)
 			end,
 			CustomDeclarations = [[
-				layout(set = 0, binding = 0, rgba32f) uniform readonly image2D in_temp0;
-				layout(set = 0, binding = 1, rgba32f) uniform readonly image2D in_temp1;
-				layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D out_displacement;
-				layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D out_derivatives;
-			]] .. FFT_COMMON_GLSL,
+																			]] .. FFT_COMMON_GLSL,
 			Shader = [[
 				void main() {
 					uint tid = gl_LocalInvocationID.x;
@@ -720,11 +727,19 @@ list.insert(
 		LocalSize = {x = 8, y = 8, z = 1},
 		RayGeneration = RAY_QUERY and scene_hits.GetRayGeneration(reorder_pvar:Get()) or nil,
 		StorageImages = {
-			{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}},
 			{
-				binding_index = 1,
-				attachment = "water_distance",
-				dst_stage = {"compute", "fragment"},
+				Name = "out_color",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "color",
+				DstStage = {"compute", "fragment"},
+			},
+			{
+				Name = "out_water_distance",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "water_distance",
+				DstStage = {"compute", "fragment"},
 			},
 		},
 		StorageBuffers = not RAY_QUERY and {{binding_index = BINDING_OPTICAL}} or nil,
@@ -741,18 +756,16 @@ list.insert(
 		SampledImages = RAY_QUERY and
 			{
 				{
-					binding_index = BINDING_OCCLUSION,
-					get_descriptor = light_occlusion.GetOcclusionDescriptor,
+					Name = "light_oct_map",
+					Type = "sampler2DArray",
+					GetDescriptor = light_occlusion.GetOcclusionDescriptor,
 				},
 			} or
 			nil,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
-			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_water_distance;
-		]] .. (
+								]] .. (
 				RAY_QUERY and
-				scene_hits.GetDeclarationGLSL(REFLECTION_BINDINGS) .. light_occlusion.GetDeclarationGLSL(BINDING_OCCLUSION, 0)
-				or
+				scene_hits.GetDeclarationGLSL(REFLECTION_BINDINGS) or
 				ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL)
 			),
 		UniformBuffers = {

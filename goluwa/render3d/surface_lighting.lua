@@ -181,10 +181,6 @@ function surface_lighting.UsesRayShadows()
 	return ray_shadows:Get()
 end
 
-function surface_lighting.GetDeclarationGLSL(grid_binding, occlusion_binding)
-	return light_occlusion.GetDeclarationGLSL(occlusion_binding) .. light_grid.GetGLSL(grid_binding)
-end
-
 local function light_limit_glsl(block_name, light_limit)
 	if not light_limit then return "", "" end
 

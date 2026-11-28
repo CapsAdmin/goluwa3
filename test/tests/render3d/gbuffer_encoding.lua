@@ -17,7 +17,15 @@ local decode_pass = {
 	FramebufferSize = {x = 9, y = 1},
 	FramebufferCount = 1,
 	LocalSize = {x = 8, y = 1, z = 1},
-	StorageImages = {{binding_index = 0, attachment = "decoded", dst_stage = "compute"}},
+	StorageImages = {
+		{
+			Name = "out_decoded",
+			Format = "rgba32f",
+			Access = "writeonly",
+			Attachment = "decoded",
+			DstStage = "compute",
+		},
+	},
 	UniformBuffers = {
 		{
 			Name = "decode_data",
@@ -27,9 +35,6 @@ local decode_pass = {
 			end,
 		},
 	},
-	CustomDeclarations = [[
-		layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_decoded;
-	]],
 	Shader = gbuffer_layout.GetDecodeGLSL("decode_data") .. [[
 		void main() {
 			int x = int(gl_GlobalInvocationID.x);

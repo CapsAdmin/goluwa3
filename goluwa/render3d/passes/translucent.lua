@@ -383,7 +383,7 @@ local passes = {
 			},
 			UniformBuffers = surface_uniform_buffers,
 			DescriptorSets = surface_descriptor_sets,
-			CustomDeclarations = surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. (
+			CustomDeclarations = light_grid.GetGLSL(BINDING_LIGHT_GRID) .. light_occlusion.GetDeclarationGLSL(BINDING_OCCLUSION_MAP) .. (
 					scene_hits.RAY_QUERY and
 					scene_hits.GetDeclarationGLSL(SCENE_BINDINGS, true) or
 					""

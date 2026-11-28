@@ -28,7 +28,6 @@ particles.MAX_SYSTEMS = 8
 particles.LOCAL_SIZE = 64
 particles.RELIGHT_INTERVAL = 4
 local LOCAL_LIGHT_LIMIT = 8
-local BINDING_OCCLUSION = 3
 local BINDING_LIGHT_GRID = 4
 local BINDING_TLAS = 20
 local BINDING_HIT = 21
@@ -633,8 +632,9 @@ function particles.BuildSimulationPasses()
 			LocalSize = {x = particles.LOCAL_SIZE, y = 1, z = 1},
 			SampledImages = {
 				{
-					binding_index = BINDING_OCCLUSION,
-					get_descriptor = light_occlusion.GetOcclusionDescriptor,
+					Name = "light_oct_map",
+					Type = "sampler2DArray",
+					GetDescriptor = light_occlusion.GetOcclusionDescriptor,
 				},
 			},
 			UniformBuffers = uniform_buffers,
@@ -696,7 +696,7 @@ function particles.BuildSimulationPasses()
 					bufferBarriers = pooled_after,
 				}
 			end,
-			CustomDeclarations = particles.GetParticleGLSL() .. light_occlusion.GetDeclarationGLSL(BINDING_OCCLUSION, 0) .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. (
+			CustomDeclarations = particles.GetParticleGLSL() .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. (
 					hit.IsSupported() and
 					hit.GetSceneGLSL("particle_scene", BINDING_TLAS) .. hit.GetGLSL(BINDING_HIT)
 					or

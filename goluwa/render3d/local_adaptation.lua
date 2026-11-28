@@ -82,11 +82,9 @@ function local_adaptation.GetGridGLSL()
 	)
 end
 
-function local_adaptation.GetApplyGLSL(block_name, binding)
+function local_adaptation.GetApplyGLSL(block_name)
 	return local_adaptation.GetGridGLSL() .. (
 			[[
-		layout(set = 0, binding = %d) uniform sampler2D local_grid_tex;
-
 		vec4 local_region(vec2 uv, float l, vec2 chroma) {
 			float z = clamp((l - LOCAL_LOG_MIN) / (LOCAL_LOG_MAX - LOCAL_LOG_MIN) * float(LOCAL_GRID_Z) - 0.5, 0.0, float(LOCAL_GRID_Z - 1));
 			int z0 = int(z);
@@ -113,7 +111,7 @@ function local_adaptation.GetApplyGLSL(block_name, binding)
 			return col * exp2(stops);
 		}
 	]]
-		):format(binding):gsub("BLOCK", block_name)
+		):gsub("BLOCK", block_name)
 end
 
 return local_adaptation

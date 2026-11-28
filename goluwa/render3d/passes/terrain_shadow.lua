@@ -2,8 +2,6 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local RenderPass = import("goluwa/render3d/render_pass.lua")
 local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
 local terrain_shadow = import("goluwa/render3d/terrain_shadow.lua")
-local BINDING_OUT = 0
-local BINDING_HEIGHTS = 1
 local SUN_EPSILON = 0.0005
 local sun_marched = {0, 0, 0}
 
@@ -29,17 +27,19 @@ return RenderPass.RegisterPass{
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{
-					binding_index = BINDING_OUT,
-					dst_stage = "fragment",
-					get_texture = function()
+					Name = "out_shadow",
+					Format = "r32f",
+					Access = "writeonly",
+					DstStage = "fragment",
+					GetTexture = function()
 						return terrain_shadow.textures.shadow
 					end,
 				},
 			},
 			SampledImages = {
 				{
-					binding_index = BINDING_HEIGHTS,
-					get_texture = function()
+					Name = "terrain_heights",
+					GetTexture = function()
 						return terrain_shadow.textures.height
 					end,
 				},
@@ -75,10 +75,6 @@ return RenderPass.RegisterPass{
 				terrain_shadow.dirty = false
 				terrain_shadow.ready = true
 			end,
-			CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_OUT .. [[, r32f) uniform writeonly image2D out_shadow;
-			layout(set = 0, binding = ]] .. BINDING_HEIGHTS .. [[) uniform sampler2D terrain_heights;
-		]],
 			Shader = [[
 			const int MAX_STEPS = 600;
 			const float START_TEXELS = 2.0;

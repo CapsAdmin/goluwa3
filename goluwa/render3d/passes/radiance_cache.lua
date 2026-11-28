@@ -23,11 +23,9 @@ local post_source = import("goluwa/render3d/post_source.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local P = radiance_cache.PROBES_PER_AXIS
 local CASCADES = radiance_cache.CASCADES
-local BINDING_OUTPUT = 0
 local BINDING_RAY_HITS = 2
 local BINDING_HIT = 30
 local BINDING_MATERIALS = 5
-local BINDING_STATE = 9
 local BINDING_EMITTERS = 8
 local BINDING_SCENE = 10
 local BINDING_LIGHT_GRID = 11
@@ -181,7 +179,15 @@ local function pass_shade()
 			radiance_cache.IsShadeRayGeneration() and
 			{declarations = ""} or
 			nil,
-		StorageImages = {{binding_index = BINDING_OUTPUT, attachment = "radiance_cache_ray_radiance", dst_stage = "compute"}},
+		StorageImages = {
+			{
+				Name = "out_ray",
+				Format = radiance_cache.HALF_PRECISION_RAYS and "rgba16f" or "rgba32f",
+				Access = "writeonly",
+				Attachment = "radiance_cache_ray_radiance",
+				DstStage = "compute",
+			},
+		},
 		StorageBuffers = shade_buffers,
 		UniformBuffers = {data_uniform()},
 		OnDraw = function(self, cmd, fb, frame, desc)
@@ -215,11 +221,6 @@ local function pass_shade()
 		end,
 		DescriptorSets = SCENE_DESCRIPTOR,
 		CustomDeclarations = SCENE_GLSL .. scene_hit.GetGLSL(BINDING_HIT) .. [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, ]] .. (
-				radiance_cache.HALF_PRECISION_RAYS and
-				"rgba16f" or
-				"rgba32f"
-			) .. [[) uniform writeonly image2D out_ray;
 			layout(set = 0, binding = ]] .. BINDING_RAY_HITS .. [[) readonly buffer RadianceCacheRayHits {
 				uvec4 radiance_cache_hits[];
 			};
@@ -459,10 +460,16 @@ end
 local function pass_update(name, texels, integrate)
 	local color_formats = {{integrate.atlas_format[1], {name, "rgba"}}}
 	local storage_images = {
-		{binding_index = BINDING_OUTPUT, attachment = name, dst_stage = "compute"},
 		{
-			binding_index = BINDING_STATE,
-			get_texture = function(self)
+			Name = "atlas",
+			Format = integrate.atlas_format[2],
+			Attachment = name,
+			DstStage = "compute",
+		},
+		{
+			Name = "state_atlas",
+			Format = "rgba16f",
+			GetTexture = function(self)
 				if not self.owned_textures then
 					local state = Texture.New{
 						width = P * P,
@@ -476,13 +483,9 @@ local function pass_update(name, texels, integrate)
 
 				return self.owned_textures[1]
 			end,
-			dst_stage = "compute",
+			DstStage = "compute",
 		},
 	}
-	local declarations = [[
-		layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, ]] .. integrate.atlas_format[2] .. [[) uniform image2D atlas;
-		layout(set = 0, binding = ]] .. BINDING_STATE .. [[, rgba16f) uniform image2D state_atlas;
-	]]
 	return {
 		Name = name,
 		ComputePass = true,
@@ -503,7 +506,6 @@ local function pass_update(name, texels, integrate)
 				self.dynamic_offsets
 			)
 		end,
-		CustomDeclarations = declarations,
 		Shader = GUIDE_SHARED_GLSL .. common_glsl() .. [[
 			#define TEXELS ]] .. texels .. [[
 
@@ -688,9 +690,10 @@ local function pass_probe_data()
 		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
 			{
-				binding_index = BINDING_OUTPUT,
-				attachment = "radiance_cache_probe_data",
-				dst_stage = radiance_cache.RTSupported() and
+				Name = "out_data",
+				Format = "rgba32f",
+				Attachment = "radiance_cache_probe_data",
+				DstStage = radiance_cache.RTSupported() and
 					{"compute", "ray_tracing_shader_khr"} or
 					"compute",
 			},
@@ -720,7 +723,6 @@ local function pass_probe_data()
 			)
 		end,
 		CustomDeclarations = SCENE_GLSL .. [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba32f) uniform image2D out_data;
 		]],
 		Shader = common_glsl() .. [[
 			bool radiance_cache_relocation_clear(vec3 from, vec3 dir, float distance) {
@@ -842,9 +844,10 @@ local function pass_guide()
 		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
 			{
-				binding_index = BINDING_OUTPUT,
-				attachment = "radiance_cache_guide",
-				dst_stage = radiance_cache.RTSupported() and
+				Name = "guide_atlas",
+				Format = "rgba32f",
+				Attachment = "radiance_cache_guide",
+				DstStage = radiance_cache.RTSupported() and
 					{"compute", "ray_tracing_shader_khr"} or
 					"compute",
 			},
@@ -861,9 +864,6 @@ local function pass_guide()
 				self.dynamic_offsets
 			)
 		end,
-		CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba32f) uniform image2D guide_atlas;
-		]],
 		Shader = GUIDE_SHARED_GLSL .. common_glsl() .. [[
 			shared vec4 s_ray[RADIANCE_CACHE_RAYS];
 			shared vec3 s_dir[RADIANCE_CACHE_RAYS];
@@ -987,7 +987,15 @@ local function pass_probe_debug()
 		ColorFormat = {{"r16g16b16a16_sfloat", {"radiance_cache_probe_debug", "rgba"}}},
 		FramebufferCount = 1,
 		LocalSize = {x = 8, y = 8, z = 1},
-		StorageImages = {{binding_index = BINDING_OUTPUT, attachment = "radiance_cache_probe_debug", dst_stage = {"compute", "fragment"}}},
+		StorageImages = {
+			{
+				Name = "out_color",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "radiance_cache_probe_debug",
+				DstStage = {"compute", "fragment"},
+			},
+		},
 		UniformBuffers = {data_uniform()},
 		OnDraw = function(self, cmd, fb, frame, desc)
 			if radiance_cache.GetDebugProbes() == 0 then return end
@@ -995,9 +1003,6 @@ local function pass_probe_debug()
 			self:UploadConstants()
 			self.pipeline:DispatchForSize(cmd, fb.width, fb.height, 1, desc, self.dynamic_offsets)
 		end,
-		CustomDeclarations = [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_color;
-		]],
 		Shader = common_glsl() .. post_source.GetPreExposureGLSL("radiance_cache_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("radiance_cache_data") .. [[
 			vec2 in_uv;
 		]] .. screen_reconstruct.GetWorldRayGLSL("radiance_cache_data") .. [[
@@ -1200,7 +1205,15 @@ local function pass_scene_debug()
 		ColorFormat = {{"r16g16b16a16_sfloat", {"radiance_cache_scene_debug", "rgba"}}},
 		FramebufferCount = 1,
 		LocalSize = {x = 8, y = 8, z = 1},
-		StorageImages = {{binding_index = BINDING_OUTPUT, attachment = "radiance_cache_scene_debug", dst_stage = {"compute", "fragment"}}},
+		StorageImages = {
+			{
+				Name = "out_color",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "radiance_cache_scene_debug",
+				DstStage = {"compute", "fragment"},
+			},
+		},
 		PresentTexture = function()
 			if radiance_cache.GetDebugSceneMode() == 0 then return nil end
 
@@ -1231,7 +1244,6 @@ local function pass_scene_debug()
 				SCENE_GLSL or
 				""
 			) .. scene_hit.GetGLSL(BINDING_HIT) .. [[
-			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_color;
 		]] .. ray_materials.GetMaterialDeclarationsGLSL(BINDING_MATERIALS),
 		Shader = common_glsl() .. [[
 			struct radiance_cache_debug_hit {

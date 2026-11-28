@@ -10,8 +10,15 @@ local mapping_pass = {
 	FramebufferSize = {x = 9, y = #sizes * 4},
 	FramebufferCount = 1,
 	LocalSize = {x = 1, y = 1, z = 1},
-	StorageImages = {{binding_index = 0, attachment = "mapped", dst_stage = "compute"}},
-	CustomDeclarations = [[layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_mapped;]],
+	StorageImages = {
+		{
+			Name = "out_mapped",
+			Format = "rgba32f",
+			Access = "writeonly",
+			Attachment = "mapped",
+			DstStage = "compute",
+		},
+	},
 	Shader = ibl.GetReflectionQuadGLSL() .. [[
 		void main() {
 			ivec2 output_pos = ivec2(gl_GlobalInvocationID.xy);

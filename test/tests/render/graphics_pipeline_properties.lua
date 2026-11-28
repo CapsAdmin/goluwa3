@@ -3,6 +3,7 @@ local T = import("test/environment.lua")
 local render = import("goluwa/render/render.lua")
 local render_helpers = import("test/tests/render/helpers.lua")
 local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local Vec2 = import("goluwa/structs/vec2.lua")
 
 local function expect_error(callback)
 	local ok = pcall(callback)
@@ -589,5 +590,59 @@ T.Test3D("EasyPipeline assigns uniform buffer bindings", function()
 	}
 	T(pipeline.uniform_buffer_types.first.block.binding_index)["=="](4)
 	T(pipeline.uniform_buffer_types.second.block.binding_index)["=="](5)
+	pipeline:Remove()
+end)
+
+T.Test3D("EasyPipeline compute passes declare their images and bind them after the explicit bindings", function()
+	local ok, err = pcall(
+		EasyPipeline.ComputePass,
+		{
+			Name = "image_binding_index_test",
+			ComputePass = true,
+			ColorFormat = {{"r8g8b8a8_unorm", {"color", "rgba"}}},
+			FramebufferSize = {x = 4, y = 4},
+			LocalSize = {x = 4, y = 4, z = 1},
+			StorageImages = {{binding_index = 0, Attachment = "color"}},
+			Shader = "void main() {}",
+		}
+	)
+	T(ok)["=="](false)
+	assert(tostring(err):find("unknown storage image key binding_index"))
+	local source = render.CreateBlankTexture(Vec2(4, 4))
+	local pipeline = EasyPipeline.ComputePass{
+		Name = "image_binding_test",
+		ComputePass = true,
+		ColorFormat = {{"r8g8b8a8_unorm", {"color", "rgba"}}},
+		FramebufferSize = {x = 4, y = 4},
+		LocalSize = {x = 4, y = 4, z = 1},
+		StorageBuffers = {{binding_index = 2}},
+		StorageImages = {
+			{
+				Name = "out_color",
+				Format = "rgba8",
+				Access = "writeonly",
+				Attachment = "color",
+			},
+		},
+		SampledImages = {
+			{
+				Name = "source_tex",
+				GetTexture = function()
+					return source
+				end,
+			},
+		},
+		CustomDeclarations = [[
+			layout(set = 0, binding = 2, scalar) buffer Values { vec4 values[]; };
+		]],
+		Shader = [[
+			void main() {
+				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+				imageStore(out_color, pos, texelFetch(source_tex, pos, 0) + values[0]);
+			}
+		]],
+	}
+	T(pipeline.storage_images[1].binding_index)["=="](3)
+	T(pipeline.sampled_images[1].binding_index)["=="](4)
 	pipeline:Remove()
 end)

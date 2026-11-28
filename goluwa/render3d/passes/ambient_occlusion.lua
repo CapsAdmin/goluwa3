@@ -60,14 +60,18 @@ return RenderPass.RegisterPass{
 			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
-					binding_index = 0,
-					attachment = "bounce_ao",
-					dst_stage = "compute",
+					Name = "out_color",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "bounce_ao",
+					DstStage = "compute",
 				},
 				{
-					binding_index = 1,
-					attachment = "bent_normal",
-					dst_stage = "compute",
+					Name = "out_bent_normal",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "bent_normal",
+					DstStage = "compute",
 				},
 			},
 			UniformBuffers = {
@@ -114,10 +118,6 @@ return RenderPass.RegisterPass{
 					end,
 				},
 			},
-			CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
-			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bent_normal;
-			]],
 			Shader = [[
 			vec2 in_uv;
 
@@ -354,14 +354,18 @@ return RenderPass.RegisterPass{
 			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
-					binding_index = 0,
-					attachment = "bounce_ao",
-					dst_stage = "compute",
+					Name = "out_color",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "bounce_ao",
+					DstStage = "compute",
 				},
 				{
-					binding_index = 1,
-					attachment = "bent_normal",
-					dst_stage = "compute",
+					Name = "out_bent_normal",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "bent_normal",
+					DstStage = "compute",
 				},
 			},
 			UniformBuffers = {
@@ -401,10 +405,6 @@ return RenderPass.RegisterPass{
 					end,
 				},
 			},
-			CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
-			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bent_normal;
-			]],
 			Shader = [[
 			]] .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("temporal_data") .. post_source.GetPreExposureGLSL("temporal_data") .. [[
 
@@ -521,14 +521,18 @@ return RenderPass.RegisterPass{
 			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
-					binding_index = 0,
-					attachment = "bounce_ao",
-					dst_stage = "compute",
+					Name = "out_color",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "bounce_ao",
+					DstStage = "compute",
 				},
 				{
-					binding_index = 1,
-					attachment = "bent_normal",
-					dst_stage = "compute",
+					Name = "out_bent_normal",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "bent_normal",
+					DstStage = "compute",
 				},
 			},
 			UniformBuffers = {
@@ -550,10 +554,6 @@ return RenderPass.RegisterPass{
 					end,
 				},
 			},
-			CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
-			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bent_normal;
-			]],
 			Shader = [[
 			]] .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("ao_blur_data") .. [[
 

@@ -17,23 +17,31 @@ return {
 		FramebufferSize = {x = GRID_X * GRID_Z, y = GRID_Y},
 		FramebufferCount = 1,
 		LocalSize = {x = 16, y = 16, z = 1},
-		StorageImages = {{binding_index = 0, attachment = "grid", dst_stage = "compute"}},
+		StorageImages = {
+			{
+				Name = "out_grid",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "grid",
+				DstStage = "compute",
+			},
+		},
 		SampledImages = {
 			{
-				binding_index = 1,
-				get_texture = function()
+				Name = "source_tex",
+				GetTexture = function()
 					return post_source.GetSceneSourceTexture("local_adaptation_grid")
 				end,
 			},
 			{
-				binding_index = 2,
-				get_texture = function()
+				Name = "exposure_tex",
+				GetTexture = function()
 					return post_source.GetExposureTexture()
 				end,
 			},
 			{
-				binding_index = 3,
-				get_texture = function()
+				Name = "prev_exposure_tex",
+				GetTexture = function()
 					return post_source.GetExposureTexture(true)
 				end,
 			},
@@ -49,11 +57,7 @@ return {
 			self.pipeline:DispatchForSize(cmd, GRID_X * 16, GRID_Y * 16, 1, desc, self.dynamic_offsets)
 		end,
 		Shader = glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureFromExposureGLSL() .. local_adaptation.GetGridGLSL() .. [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_grid;
-			layout(set = 0, binding = 1) uniform sampler2D source_tex;
-			layout(set = 0, binding = 2) uniform sampler2D exposure_tex;
-			layout(set = 0, binding = 3) uniform sampler2D prev_exposure_tex;
-
+												
 			#define FIXED 256.0
 			#define CHROMA_OFFSET 16.0
 			shared uint cell_level[LOCAL_GRID_Z];
@@ -101,11 +105,19 @@ return {
 		FramebufferSize = {x = GRID_X * GRID_Z, y = GRID_Y},
 		FramebufferCount = 1,
 		LocalSize = {x = 8, y = 8, z = 1},
-		StorageImages = {{binding_index = 0, attachment = "grid", dst_stage = "compute"}},
+		StorageImages = {
+			{
+				Name = "out_grid",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "grid",
+				DstStage = "compute",
+			},
+		},
 		SampledImages = {
 			{
-				binding_index = 1,
-				get_texture = function()
+				Name = "grid_tex",
+				GetTexture = function()
 					return render3d.pipelines.local_adaptation_grid:GetFramebuffer():GetAttachment("grid")
 				end,
 			},
@@ -123,9 +135,7 @@ return {
 
 			#define LOCAL_GRID_Z ]] .. GRID_Z .. [[
 
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_grid;
-			layout(set = 0, binding = 1) uniform sampler2D grid_tex;
-
+						
 			void main() {
 				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
 

@@ -119,10 +119,15 @@ return RenderPass.RegisterPass{
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 1,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
-			CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D dlss_output;
-		]],
+			StorageImages = {
+				{
+					Name = "dlss_output",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "color",
+					DstStage = {"compute", "fragment"},
+				},
+			},
 			Shader = [[
 			void main() {
 			}

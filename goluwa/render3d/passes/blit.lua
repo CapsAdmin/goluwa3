@@ -254,10 +254,7 @@ local WHITE_BALANCE_GLSL = [[
 	}
 ]]
 local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
-	layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_exposure;
-	layout(set = 0, binding = 1) uniform sampler2D source_tex;
-	layout(set = 0, binding = 2) uniform sampler2D prev_exposure_tex;
-	]] .. post_source.GetPreExposureFromExposureGLSL() .. [[
+				]] .. post_source.GetPreExposureFromExposureGLSL() .. [[
 
 	#define BINS 128
 	#define LOG_MIN -10.0
@@ -408,21 +405,23 @@ local exposure_feedback_pass = {
 	LocalSize = {x = 16, y = 16, z = 1},
 	StorageImages = {
 		{
-			binding_index = 0,
-			get_texture = get_exposure_feedback_texture,
-			dst_stage = "compute",
+			Name = "out_exposure",
+			Format = "rgba32f",
+			Access = "writeonly",
+			GetTexture = get_exposure_feedback_texture,
+			DstStage = "compute",
 		},
 	},
 	SampledImages = {
 		{
-			binding_index = 1,
-			get_texture = function()
+			Name = "source_tex",
+			GetTexture = function()
 				return post_source.GetSceneSourceTexture("exposure_feedback")
 			end,
 		},
 		{
-			binding_index = 2,
-			get_texture = function()
+			Name = "prev_exposure_tex",
+			GetTexture = function()
 				return post_source.GetExposureTexture(true)
 			end,
 		},
@@ -493,15 +492,23 @@ glare_pass = {
 	ComputePass = true,
 	ColorFormat = {{"r16g16b16a16_sfloat", {"glare", "rgba"}}},
 	LocalSize = COMPUTE_LOCAL_SIZE,
-	StorageImages = {{binding_index = 0, attachment = "glare", dst_stage = "compute"}},
+	StorageImages = {
+		{
+			Name = "out_glare",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Attachment = "glare",
+			DstStage = "compute",
+		},
+	},
 	SampledImages = {
-		{binding_index = 1, get_texture = get_bloom_texture},
-		{binding_index = 2, get_texture = get_exposure_feedback_texture},
-		{binding_index = 3, get_texture = get_previous_exposure_texture},
-		{binding_index = 4, get_texture = get_star_texture},
-		{binding_index = 5, get_texture = lens_flare.GetGhostTexture},
-		{binding_index = 6, get_texture = lens_flare.GetTracedGhostTexture},
-		{binding_index = 7, get_texture = lens_flare.GetBloomWeightsTexture},
+		{Name = "bloom_tex", GetTexture = get_bloom_texture},
+		{Name = "exposure_tex", GetTexture = get_exposure_feedback_texture},
+		{Name = "prev_exposure_tex", GetTexture = get_previous_exposure_texture},
+		{Name = "star_tex", GetTexture = get_star_texture},
+		{Name = "ghost_tex", GetTexture = lens_flare.GetGhostTexture},
+		{Name = "traced_ghost_tex", GetTexture = lens_flare.GetTracedGhostTexture},
+		{Name = "lens_bloom_tex", GetTexture = lens_flare.GetBloomWeightsTexture},
 	},
 	Block = {
 		{"bloom_strength", "vec4"},
@@ -523,15 +530,7 @@ glare_pass = {
 		return block
 	end,
 	Shader = [[
-		layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_glare;
-		layout(set = 0, binding = 1) uniform sampler2D bloom_tex;
-		layout(set = 0, binding = 2) uniform sampler2D exposure_tex;
-		layout(set = 0, binding = 3) uniform sampler2D prev_exposure_tex;
-		layout(set = 0, binding = 4) uniform sampler2D star_tex;
-		layout(set = 0, binding = 5) uniform sampler2D ghost_tex;
-		layout(set = 0, binding = 6) uniform sampler2D traced_ghost_tex;
-		layout(set = 0, binding = 7) uniform sampler2D lens_bloom_tex;
-	]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. [[
+																	]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. [[
 		void main() {
 			ivec2 pos = get_screen_pos();
 			ivec2 size = imageSize(out_glare);
@@ -562,23 +561,9 @@ local function get_glare_texture()
 end
 
 local compute_shader = [[
-	layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
-	layout(set = 0, binding = 1) uniform sampler2D source_tex;
-	layout(set = 0, binding = 2) uniform sampler2D bloom_tex;
-	layout(set = 0, binding = 3) uniform sampler2D glare_tex;
-	layout(set = 0, binding = 4) uniform sampler2D exposure_tex;
-	layout(set = 0, binding = 5) uniform sampler2D prev_exposure_tex;
-	layout(set = 0, binding = 6) uniform sampler2D blue_noise_tex;
-	layout(set = 0, binding = 7) uniform sampler2D white_balance_tex;
-	layout(set = 0, binding = 8) uniform sampler2D afterimage_tex;
-	layout(set = 0, binding = 9) uniform sampler2D afterimage_bleach_tex;
-	layout(set = 0, binding = 10) uniform sampler2D afterimage_source_tex;
-	layout(set = 0, binding = 13) uniform sampler2D lens_warp_tex;
-	layout(set = 0, binding = 14) uniform sampler2D lens_vignette_tex;
-	layout(set = 0, binding = 16) uniform sampler2D lens_bloom_tex;
-	const float LENS_WARP_ENTRIES = ]] .. lens.WARP_ENTRIES .. [[.0;
+															const float LENS_WARP_ENTRIES = ]] .. lens.WARP_ENTRIES .. [[.0;
 	const vec2 LENS_VIGNETTE_SIZE = vec2(]] .. lens.VIGNETTE_FIELDS .. [[.0, ]] .. lens.VIGNETTE_APERTURES .. [[.0);
-	]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. glsl_common.GetBlueNoiseGLSL() .. compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("compute", 11, 12, 17, 18) .. scopes.GetGLSL("compute", 19) .. test_chart.GetGLSL() .. afterimage.GetApplyGLSL() .. WHITE_BALANCE_GLSL .. local_adaptation.GetApplyGLSL("compute", 20) .. [[
+	]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. glsl_common.GetBlueNoiseGLSL() .. compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("compute", true, true, 18) .. scopes.GetGLSL("compute", 19) .. test_chart.GetGLSL() .. afterimage.GetApplyGLSL() .. WHITE_BALANCE_GLSL .. local_adaptation.GetApplyGLSL("compute") .. [[
 
 	float effective_paper_white;
 
@@ -786,9 +771,7 @@ local compute_shader = [[
 ]]
 local white_balance_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 
-	layout(set = 0, binding = 0, rgba32f) uniform image2D white_balance_state;
-	layout(set = 0, binding = 1) uniform sampler2D source_tex;
-	]] .. WHITE_BALANCE_GLSL .. [[
+			]] .. WHITE_BALANCE_GLSL .. [[
 
 	#define GRID_X 160
 	#define GRID_Y 90
@@ -841,15 +824,16 @@ local white_balance_feedback_pass = {
 	LocalSize = {x = 16, y = 16, z = 1},
 	StorageImages = {
 		{
-			binding_index = 0,
-			get_texture = get_white_balance_texture,
-			dst_stage = "compute",
+			Name = "white_balance_state",
+			Format = "rgba32f",
+			GetTexture = get_white_balance_texture,
+			DstStage = "compute",
 		},
 	},
 	SampledImages = {
 		{
-			binding_index = 1,
-			get_texture = function()
+			Name = "source_tex",
+			GetTexture = function()
 				return post_source.GetSceneSourceTexture("white_balance_feedback")
 			end,
 		},
@@ -915,78 +899,80 @@ for _, pass in ipairs{
 		end,
 		StorageImages = {
 			{
-				binding_index = 0,
-				attachment = "color",
-				dst_stage = "fragment",
+				Name = "out_color",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "color",
+				DstStage = "fragment",
 			},
 		},
 		SampledImages = {
 			{
-				binding_index = 1,
-				get_texture = get_scene_source_texture,
+				Name = "source_tex",
+				GetTexture = get_scene_source_texture,
 			},
 			{
-				binding_index = 2,
-				get_texture = get_bloom_texture,
+				Name = "bloom_tex",
+				GetTexture = get_bloom_texture,
 			},
 			{
-				binding_index = 3,
-				get_texture = get_glare_texture,
+				Name = "glare_tex",
+				GetTexture = get_glare_texture,
 			},
 			{
-				binding_index = 4,
-				get_texture = get_exposure_feedback_texture,
+				Name = "exposure_tex",
+				GetTexture = get_exposure_feedback_texture,
 			},
 			{
-				binding_index = 5,
-				get_texture = get_previous_exposure_texture,
+				Name = "prev_exposure_tex",
+				GetTexture = get_previous_exposure_texture,
 			},
 			{
-				binding_index = 6,
-				get_texture = function()
+				Name = "blue_noise_tex",
+				GetTexture = function()
 					return assets.GetTexture("textures/render/blue_noise.lua")
 				end,
 			},
-			{binding_index = 7, get_texture = get_white_balance_texture},
+			{Name = "white_balance_tex", GetTexture = get_white_balance_texture},
 			{
-				binding_index = 8,
-				get_texture = function()
+				Name = "afterimage_tex",
+				GetTexture = function()
 					return afterimage.GetTexture(1)
 				end,
 			},
 			{
-				binding_index = 9,
-				get_texture = function()
+				Name = "afterimage_bleach_tex",
+				GetTexture = function()
 					return afterimage.GetTexture(2)
 				end,
 			},
 			{
-				binding_index = 10,
-				get_texture = function()
+				Name = "afterimage_source_tex",
+				GetTexture = function()
 					return afterimage.GetTexture(3)
 				end,
 			},
-			{binding_index = 11, get_texture = grade.GetLutTexture3D},
-			{binding_index = 12, get_texture = grade.GetLutTexture1D},
+			{Name = "grade_lut_3d_tex", GetTexture = grade.GetLutTexture3D},
+			{Name = "grade_lut_1d_tex", GetTexture = grade.GetLutTexture1D},
 			{
-				binding_index = 13,
-				get_texture = function()
+				Name = "lens_warp_tex",
+				GetTexture = function()
 					local built = lens_flare.GetLens()
 					return built and lens_flare.GetTextures(built).warp
 				end,
 			},
 			{
-				binding_index = 14,
-				get_texture = function()
+				Name = "lens_vignette_tex",
+				GetTexture = function()
 					local built = lens_flare.GetLens()
 					return built and lens_flare.GetTextures(built).vignette
 				end,
 			},
-			{binding_index = 16, get_texture = lens_flare.GetBloomWeightsTexture},
-			{binding_index = 17, get_texture = grade.GetCurveTexture},
+			{Name = "lens_bloom_tex", GetTexture = lens_flare.GetBloomWeightsTexture},
+			{Name = "grade_curve_tex", GetTexture = grade.GetCurveTexture},
 			{
-				binding_index = 20,
-				get_texture = function()
+				Name = "local_grid_tex",
+				GetTexture = function()
 					local pipeline = render3d.pipelines.local_adaptation_blur
 					return pipeline and
 						pipeline.framebuffers and

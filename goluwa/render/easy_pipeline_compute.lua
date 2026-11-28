@@ -518,38 +518,43 @@ do
 		return build_compute(config)
 	end
 
-	local function build_compute_pass_descriptor_sets(config)
-		local descriptor_sets = {}
+	local storage_image_keys = list.to_set{"Name", "Format", "Access", "Type", "Attachment", "GetTexture", "DstStage"}
+	local sampled_image_keys = list.to_set{"Name", "Type", "GetTexture", "GetDescriptor"}
+
+	local function check_image_entry(info, allowed, what, pipeline_name)
+		for key in pairs(info) do
+			if not allowed[key] then
+				error(
+					"EasyPipeline.ComputePass: unknown " .. what .. " key " .. tostring(key) .. " in pipeline " .. tostring(pipeline_name),
+					4
+				)
+			end
+		end
+
+		if type(info.Name) ~= "string" then
+			error(
+				"EasyPipeline.ComputePass: a " .. what .. " in pipeline " .. tostring(pipeline_name) .. " needs a Name",
+				4
+			)
+		end
+	end
+
+	local function get_first_free_binding(config)
+		local next_binding = 0
 
 		for _, ds in ipairs(config.DescriptorSets or {}) do
-			table.insert(descriptor_sets, ds)
+			if (ds.set_index or 0) == 0 and ds.binding_index >= next_binding then
+				next_binding = ds.binding_index + 1
+			end
 		end
 
-		for _, info in ipairs(config.StorageImages or {}) do
-			table.insert(
-				descriptor_sets,
-				{
-					type = "storage_image",
-					binding_index = info.binding_index,
-					stageFlags = info.stageFlags or "compute",
-					set_index = info.set_index or 0,
-				}
-			)
+		for _, info in ipairs(config.StorageBuffers or {}) do
+			if info.binding_index >= next_binding then
+				next_binding = info.binding_index + 1
+			end
 		end
 
-		for _, info in ipairs(config.SampledImages or {}) do
-			table.insert(
-				descriptor_sets,
-				{
-					type = "combined_image_sampler",
-					binding_index = info.binding_index,
-					stageFlags = info.stageFlags or "compute",
-					set_index = info.set_index or 0,
-				}
-			)
-		end
-
-		return descriptor_sets
+		return next_binding
 	end
 
 	function EasyPipelineCompute.ComputePass(config)
@@ -579,37 +584,83 @@ do
 		local compute_config = table.copy(config)
 		local storage_images = {}
 		local sampled_images = {}
-		local output_bindings = config.StorageImages or {}
-		local sampled_bindings = config.SampledImages or {}
-		local declared_descriptor_sets = build_compute_pass_descriptor_sets(config)
+		local descriptor_sets = {}
+		local declarations = {}
+		local next_binding = get_first_free_binding(config)
 		local user_on_draw = config.OnDraw or nil
 
-		for _, info in ipairs(output_bindings) do
-			if not info.get_texture and type(info.attachment) ~= "string" then
+		for _, ds in ipairs(config.DescriptorSets or {}) do
+			descriptor_sets[#descriptor_sets + 1] = ds
+		end
+
+		for _, info in ipairs(config.StorageImages or {}) do
+			check_image_entry(info, storage_image_keys, "storage image", config.Name)
+
+			if not info.GetTexture and type(info.Attachment) ~= "string" then
 				error(
-					"EasyPipeline.ComputePass: storage image " .. tostring(info.binding_index) .. " in pipeline " .. tostring(config.Name) .. " needs get_texture or the name of an attachment",
+					"EasyPipeline.ComputePass: storage image " .. info.Name .. " in pipeline " .. tostring(config.Name) .. " needs GetTexture or the name of an attachment",
+					2
+				)
+			end
+
+			if type(info.Format) ~= "string" then
+				error(
+					"EasyPipeline.ComputePass: storage image " .. info.Name .. " in pipeline " .. tostring(config.Name) .. " needs a Format",
 					2
 				)
 			end
 
 			storage_images[#storage_images + 1] = {
-				binding_index = info.binding_index,
-				set_index = info.set_index or 0,
-				attachment = info.attachment,
-				get_texture = info.get_texture,
-				dst_stage = info.dst_stage,
+				binding_index = next_binding,
+				set_index = 0,
+				attachment = info.Attachment,
+				get_texture = info.GetTexture,
+				dst_stage = info.DstStage,
 			}
+			descriptor_sets[#descriptor_sets + 1] = {
+				type = "storage_image",
+				binding_index = next_binding,
+				stageFlags = "compute",
+				set_index = 0,
+			}
+			declarations[#declarations + 1] = string.format(
+				"layout(set = 0, binding = %d, %s) uniform %s%s %s;\n",
+				next_binding,
+				info.Format,
+				info.Access and info.Access .. " " or "",
+				info.Type or "image2D",
+				info.Name
+			)
+			next_binding = next_binding + 1
 		end
 
-		for _, info in ipairs(sampled_bindings) do
+		for _, info in ipairs(config.SampledImages or {}) do
+			check_image_entry(info, sampled_image_keys, "sampled image", config.Name)
 			sampled_images[#sampled_images + 1] = {
-				binding_index = info.binding_index,
-				set_index = info.set_index or 0,
-				get_texture = info.get_texture,
-				get_descriptor = info.get_descriptor,
+				binding_index = next_binding,
+				set_index = 0,
+				get_texture = info.GetTexture,
+				get_descriptor = info.GetDescriptor,
 			}
+			descriptor_sets[#descriptor_sets + 1] = {
+				type = "combined_image_sampler",
+				binding_index = next_binding,
+				stageFlags = "compute",
+				set_index = 0,
+			}
+			declarations[#declarations + 1] = string.format(
+				"layout(set = 0, binding = %d) uniform %s %s;\n",
+				next_binding,
+				info.Type or "sampler2D",
+				info.Name
+			)
+			next_binding = next_binding + 1
 		end
 
+		compute_config.StorageImages = nil
+		compute_config.SampledImages = nil
+		compute_config.CustomDeclarations = table.concat(declarations) .. (config.CustomDeclarations or "")
+		local declared_descriptor_sets = descriptor_sets
 		compute_config.DescriptorSets = declared_descriptor_sets
 		compute_config.OnDraw = nil
 		local compute_pass_frame_span = math.max(render.GetSwapchainImageCount() or 1, 1)

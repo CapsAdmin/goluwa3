@@ -107,19 +107,31 @@ return {
 		Scale = TILE_SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		StorageImages = {
-			{binding_index = 0, attachment = "star_tile_sum", dst_stage = "compute"},
-			{binding_index = 1, attachment = "star_tile_centroid", dst_stage = "compute"},
+			{
+				Name = "out_sum",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "star_tile_sum",
+				DstStage = "compute",
+			},
+			{
+				Name = "out_centroid",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "star_tile_centroid",
+				DstStage = "compute",
+			},
 		},
 		SampledImages = {
 			{
-				binding_index = 2,
-				get_texture = function()
+				Name = "source_tex",
+				GetTexture = function()
 					return render3d.pipelines.bloom_down1:GetFramebuffer():GetAttachment("bloom")
 				end,
 			},
 			{
-				binding_index = 3,
-				get_texture = function()
+				Name = "background_tex",
+				GetTexture = function()
 					return render3d.pipelines.bloom_down4:GetFramebuffer():GetAttachment("bloom")
 				end,
 			},
@@ -129,11 +141,7 @@ return {
 			return block
 		end,
 		Shader = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_sum;
-			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_centroid;
-			layout(set = 0, binding = 2) uniform sampler2D source_tex;
-			layout(set = 0, binding = 3) uniform sampler2D background_tex;
-			const vec2 SPREAD_WINDOW = vec2(]] .. SPREAD_WINDOW .. [[.0);
+															const vec2 SPREAD_WINDOW = vec2(]] .. SPREAD_WINDOW .. [[.0);
 			const float COMPACT_SPREAD = ]] .. COMPACT_SPREAD .. [[.0;
 		]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {
@@ -197,62 +205,70 @@ return {
 		FramebufferCount = 2,
 		Scale = 0.5,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {{binding_index = 0, attachment = "starburst", dst_stage = "compute"}},
-		SampledImages = {
-			{binding_index = 1, get_texture = get_tile_texture(1)},
-			{binding_index = 2, get_texture = get_tile_texture(2)},
+		StorageImages = {
 			{
-				binding_index = 3,
-				get_texture = function()
+				Name = "out_star",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "starburst",
+				DstStage = "compute",
+			},
+		},
+		SampledImages = {
+			{Name = "tile_sum_tex", GetTexture = get_tile_texture(1)},
+			{Name = "tile_centroid_tex", GetTexture = get_tile_texture(2)},
+			{
+				Name = "modulation_tex",
+				GetTexture = function()
 					return get_textures().modulation
 				end,
 			},
 			{
-				binding_index = 4,
-				get_texture = function()
+				Name = "spread_tex",
+				GetTexture = function()
 					return get_textures().spread
 				end,
 			},
 			{
-				binding_index = 5,
-				get_texture = function()
+				Name = "exposure_tex",
+				GetTexture = function()
 					return post_source.GetExposureTexture()
 				end,
 			},
 			{
-				binding_index = 6,
-				get_texture = function()
+				Name = "prev_exposure_tex",
+				GetTexture = function()
 					return post_source.GetExposureTexture(true)
 				end,
 			},
 			{
-				binding_index = 7,
-				get_texture = function()
+				Name = "history_tex",
+				GetTexture = function()
 					return render3d.pipelines.starburst:GetFramebuffer((system.GetFrameNumber() + 1) % 2 + 1):GetAttachment("starburst")
 				end,
 			},
 			{
-				binding_index = 9,
-				get_texture = function()
+				Name = "lens_source_position_tex",
+				GetTexture = function()
 					return (lens_flare.GetSourceTextures())
 				end,
 			},
 			{
-				binding_index = 10,
-				get_texture = function()
+				Name = "lens_source_energy_tex",
+				GetTexture = function()
 					return select(2, lens_flare.GetSourceTextures())
 				end,
 			},
 			{
-				binding_index = 11,
-				get_texture = function()
+				Name = "dirt_modulation_tex",
+				GetTexture = function()
 					local dirt = lens_flare.GetLens() and lens_flare.GetDirtTextures()
 					return dirt and dirt.modulation
 				end,
 			},
 			{
-				binding_index = 12,
-				get_texture = function()
+				Name = "dirt_spread_tex",
+				GetTexture = function()
 					local dirt = lens_flare.GetLens() and lens_flare.GetDirtTextures()
 					return dirt and dirt.spread
 				end,
@@ -305,15 +321,7 @@ return {
 			},
 		},
 		Shader = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_star;
-			layout(set = 0, binding = 1) uniform sampler2D tile_sum_tex;
-			layout(set = 0, binding = 2) uniform sampler2D tile_centroid_tex;
-			layout(set = 0, binding = 3) uniform sampler2D modulation_tex;
-			layout(set = 0, binding = 4) uniform sampler2D spread_tex;
-			layout(set = 0, binding = 5) uniform sampler2D exposure_tex;
-			layout(set = 0, binding = 6) uniform sampler2D prev_exposure_tex;
-			layout(set = 0, binding = 7) uniform sampler2D history_tex;
-			const vec3 CHANNEL_RATIO = vec3(]] .. table.concat(ratios, ", ") .. [[);
+																											const vec3 CHANNEL_RATIO = vec3(]] .. table.concat(ratios, ", ") .. [[);
 			const float MAX_DEGREES = ]] .. MAX_DEGREES .. [[.0;
 			const float PUPIL_REFERENCE_MM = ]] .. string.format("%.3f", eye_psf.PUPIL_DIAMETER * 1000) .. [[;
 			const float SPREAD_LOG_MIN = ]] .. string.format("%.6f", math.log(SPREAD_MIN_DEGREES)) .. [[;
@@ -328,11 +336,7 @@ return {
 			const float LENS_ANCHOR_DEGREES = ]] .. string.format("%.6f", lens.GetStarAnchorDegrees()) .. [[;
 			const float LENS_FAR_DEGREES = ]] .. string.format("%.3f", lens.STAR_FAR_DEGREES) .. [[;
 			const int LENS_SOURCES = ]] .. lens_flare.SOURCES .. [[;
-			layout(set = 0, binding = 9) uniform sampler2D lens_source_position_tex;
-			layout(set = 0, binding = 10) uniform sampler2D lens_source_energy_tex;
-			layout(set = 0, binding = 11) uniform sampler2D dirt_modulation_tex;
-			layout(set = 0, binding = 12) uniform sampler2D dirt_spread_tex;
-		]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. screen_reconstruct.GetViewRayFromUVGLSL("star_data") .. exposure_model.GetCameraSettingsGLSL("star_data") .. lens.GetGLSL("star_data") .. [[
+														]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. screen_reconstruct.GetViewRayFromUVGLSL("star_data") .. exposure_model.GetCameraSettingsGLSL("star_data") .. lens.GetGLSL("star_data") .. [[
 			float dirt_degrees_per_pixel;
 
 			vec3 dirt_star(vec2 offset) {

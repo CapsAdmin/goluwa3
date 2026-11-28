@@ -579,17 +579,21 @@ local function fft_pass(name, columns)
 			return eye_psf.GRID, 1
 		end,
 		StorageImages = {
-			{binding_index = 0, get_texture = psf_texture("field"), dst_stage = "compute"},
 			{
-				binding_index = 1,
-				get_texture = psf_texture("row_energy"),
-				dst_stage = "compute",
+				Name = "field",
+				Format = "rg32f",
+				GetTexture = psf_texture("field"),
+				DstStage = "compute",
+			},
+			{
+				Name = "row_energy",
+				Format = "r32f",
+				GetTexture = psf_texture("row_energy"),
+				DstStage = "compute",
 			},
 		},
 		Shader = [[
-			layout(set = 0, binding = 0, rg32f) uniform image2D field;
-			layout(set = 0, binding = 1, r32f) uniform image2D row_energy;
-			const bool COLUMNS = ]] .. tostring(columns) .. [[;
+									const bool COLUMNS = ]] .. tostring(columns) .. [[;
 			shared vec2 data[]] .. eye_psf.GRID .. [[];
 		]] .. PSF_GLSL .. [[
 			void main() {
@@ -659,16 +663,18 @@ lens_flare.psf_passes = {
 		finish = lens_flare.MarkVignetteReady,
 		StorageImages = {
 			{
-				binding_index = 0,
-				get_texture = function()
+				Name = "out_vignette",
+				Format = "r32f",
+				Access = "writeonly",
+				GetTexture = function()
 					return lens_flare.GetTextures(lens_flare.GetLens()).vignette
 				end,
-				dst_stage = "compute",
+				DstStage = "compute",
 			},
 		},
 		SampledImages = {
-			{binding_index = 2, get_texture = get_lens_texture("surfaces")},
-			{binding_index = 3, get_texture = get_lens_texture("chief")},
+			{Name = "surface_tex", GetTexture = get_lens_texture("surfaces")},
+			{Name = "chief_tex", GetTexture = get_lens_texture("chief")},
 		},
 		UniformBuffers = {
 			{
@@ -680,10 +686,7 @@ lens_flare.psf_passes = {
 			},
 		},
 		Shader = [[
-			layout(set = 0, binding = 0, r32f) uniform writeonly image2D out_vignette;
-			layout(set = 0, binding = 2) uniform sampler2D surface_tex;
-			layout(set = 0, binding = 3) uniform sampler2D chief_tex;
-			const ivec2 SIZE = ivec2(]] .. lens.VIGNETTE_FIELDS .. [[, ]] .. lens.VIGNETTE_APERTURES .. [[);
+												const ivec2 SIZE = ivec2(]] .. lens.VIGNETTE_FIELDS .. [[, ]] .. lens.VIGNETTE_APERTURES .. [[);
 			const int GRID = 24;
 			const float EXTENT = 1.6;
 		]] .. lens.GetGLSL("vignette_data") .. RAY_GLSL .. [[
@@ -759,7 +762,15 @@ lens_flare.psf_passes = {
 		groups = function()
 			return eye_psf.GRID / 8, eye_psf.GRID / 8
 		end,
-		StorageImages = {{binding_index = 0, get_texture = psf_texture("field"), dst_stage = "compute"}},
+		StorageImages = {
+			{
+				Name = "field",
+				Format = "rg32f",
+				Access = "writeonly",
+				GetTexture = psf_texture("field"),
+				DstStage = "compute",
+			},
+		},
 		Block = {
 			{"aperture", "int"},
 			{"aperture_tex", "int"},
@@ -782,8 +793,7 @@ lens_flare.psf_passes = {
 			return block
 		end,
 		Shader = [[
-			layout(set = 0, binding = 0, rg32f) uniform writeonly image2D field;
-		]] .. PSF_GLSL .. [[
+					]] .. PSF_GLSL .. [[
 			void main() {
 				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
 				float value = 1.0;
@@ -817,12 +827,17 @@ lens_flare.psf_passes = {
 		groups = function()
 			return lens_flare.GetPSFJob().count, 1
 		end,
-		StorageImages = {{binding_index = 0, get_texture = psf_texture("field"), dst_stage = "compute"}},
-		SampledImages = {{binding_index = 1, get_texture = psf_texture("primitives")}},
+		StorageImages = {
+			{
+				Name = "field",
+				Format = "rg32f",
+				GetTexture = psf_texture("field"),
+				DstStage = "compute",
+			},
+		},
+		SampledImages = {{Name = "primitives", GetTexture = psf_texture("primitives")}},
 		Shader = [[
-			layout(set = 0, binding = 0, rg32f) uniform image2D field;
-			layout(set = 0, binding = 1) uniform sampler2D primitives;
-			const int PER_ROW = ]] .. PRIMITIVES_PER_ROW .. [[;
+									const int PER_ROW = ]] .. PRIMITIVES_PER_ROW .. [[;
 		]] .. PSF_GLSL .. [[
 			void main() {
 				int index = int(gl_WorkGroupID.x);
@@ -862,13 +877,23 @@ lens_flare.psf_passes = {
 			return eye_psf.ANGLES / 8, math.ceil(eye_psf.RADII / 8)
 		end,
 		StorageImages = {
-			{binding_index = 0, get_texture = psf_texture("raw"), dst_stage = "compute"},
-			{binding_index = 1, get_texture = psf_texture("field"), dst_stage = "compute"},
+			{
+				Name = "raw",
+				Format = "r32f",
+				Access = "writeonly",
+				GetTexture = psf_texture("raw"),
+				DstStage = "compute",
+			},
+			{
+				Name = "field",
+				Format = "rg32f",
+				Access = "readonly",
+				GetTexture = psf_texture("field"),
+				DstStage = "compute",
+			},
 		},
 		Shader = [[
-			layout(set = 0, binding = 0, r32f) uniform writeonly image2D raw;
-			layout(set = 0, binding = 1, rg32f) uniform readonly image2D field;
-		]] .. PSF_GLSL .. [[
+								]] .. PSF_GLSL .. [[
 			float power_at(int x, int y) {
 				vec2 v = imageLoad(field, ivec2(x, y)).xy;
 				return dot(v, v);
@@ -908,22 +933,29 @@ lens_flare.psf_passes = {
 		end,
 		StorageImages = {
 			{
-				binding_index = 0,
-				get_texture = psf_target("modulation"),
-				dst_stage = "compute",
+				Name = "modulation",
+				Format = "r32f",
+				Access = "writeonly",
+				GetTexture = psf_target("modulation"),
+				DstStage = "compute",
 			},
-			{binding_index = 1, get_texture = psf_texture("raw"), dst_stage = "compute"},
 			{
-				binding_index = 2,
-				get_texture = psf_texture("ring_means"),
-				dst_stage = "compute",
+				Name = "raw",
+				Format = "r32f",
+				Access = "readonly",
+				GetTexture = psf_texture("raw"),
+				DstStage = "compute",
+			},
+			{
+				Name = "ring_means",
+				Format = "r32f",
+				Access = "writeonly",
+				GetTexture = psf_texture("ring_means"),
+				DstStage = "compute",
 			},
 		},
 		Shader = [[
-			layout(set = 0, binding = 0, r32f) uniform writeonly image2D modulation;
-			layout(set = 0, binding = 1, r32f) uniform readonly image2D raw;
-			layout(set = 0, binding = 2, r32f) uniform writeonly image2D ring_means;
-			const float PREFILTER_DEGREES = ]] .. string.format("%.6f", lens.STAR_PREFILTER_DEGREES) .. [[;
+												const float PREFILTER_DEGREES = ]] .. string.format("%.6f", lens.STAR_PREFILTER_DEGREES) .. [[;
 			shared float prefix[]] .. (
 				eye_psf.ANGLES + 1
 			) .. [[];
@@ -970,23 +1002,30 @@ lens_flare.psf_passes = {
 			job.targets.key = job.key
 		end,
 		StorageImages = {
-			{binding_index = 0, get_texture = psf_target("spread"), dst_stage = "compute"},
 			{
-				binding_index = 1,
-				get_texture = psf_texture("ring_means"),
-				dst_stage = "compute",
+				Name = "spread",
+				Format = "rgba32f",
+				Access = "writeonly",
+				GetTexture = psf_target("spread"),
+				DstStage = "compute",
 			},
 			{
-				binding_index = 2,
-				get_texture = psf_texture("row_energy"),
-				dst_stage = "compute",
+				Name = "ring_means",
+				Format = "r32f",
+				Access = "readonly",
+				GetTexture = psf_texture("ring_means"),
+				DstStage = "compute",
+			},
+			{
+				Name = "row_energy",
+				Format = "r32f",
+				Access = "readonly",
+				GetTexture = psf_texture("row_energy"),
+				DstStage = "compute",
 			},
 		},
 		Shader = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D spread;
-			layout(set = 0, binding = 1, r32f) uniform readonly image2D ring_means;
-			layout(set = 0, binding = 2, r32f) uniform readonly image2D row_energy;
-			const int ENTRIES = ]] .. STAR_SPREAD_ENTRIES .. [[;
+												const int ENTRIES = ]] .. STAR_SPREAD_ENTRIES .. [[;
 			const float SPREAD_LOG_MIN = ]] .. string.format("%.9f", math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
 			const float SPREAD_LOG_RANGE = ]] .. string.format("%.9f", math.log(STAR_SPREAD_MAX_DEGREES) - math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
 			const float ANCHOR = ]] .. string.format("%.6f", lens.GetStarAnchorDegrees()) .. [[;
@@ -1050,18 +1089,26 @@ lens_flare.bloom_passes = {
 		FramebufferCount = 1,
 		FramebufferSize = {x = BLOOM_LEVELS + 1, y = 1},
 		LocalSize = {x = 1, y = 1, z = 1},
-		StorageImages = {{binding_index = 0, attachment = "lens_bloom_weights", dst_stage = "compute"}},
-		SampledImages = {
-			{binding_index = 1, get_texture = get_exposure_texture},
+		StorageImages = {
 			{
-				binding_index = 2,
-				get_texture = function()
+				Name = "out_weights",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "lens_bloom_weights",
+				DstStage = "compute",
+			},
+		},
+		SampledImages = {
+			{Name = "exposure_tex", GetTexture = get_exposure_texture},
+			{
+				Name = "diffraction_tex",
+				GetTexture = function()
 					return lens_flare.GetStarTextures().spread
 				end,
 			},
 			{
-				binding_index = 3,
-				get_texture = function()
+				Name = "dirt_tex",
+				GetTexture = function()
 					local dirt = lens_flare.GetDirtTextures()
 					return dirt and dirt.spread
 				end,
@@ -1094,11 +1141,7 @@ lens_flare.bloom_passes = {
 			self.pipeline:Dispatch(cmd, 1, 1, 1, desc, self.dynamic_offsets)
 		end,
 		Shader = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_weights;
-			layout(set = 0, binding = 1) uniform sampler2D exposure_tex;
-			layout(set = 0, binding = 2) uniform sampler2D diffraction_tex;
-			layout(set = 0, binding = 3) uniform sampler2D dirt_tex;
-			const int LEVELS = ]] .. BLOOM_LEVELS .. [[;
+															const int LEVELS = ]] .. BLOOM_LEVELS .. [[;
 			const int STEPS = 24;
 			const float MIN_PIXELS = ]] .. string.format("%.3f", BLOOM_MIN_PIXELS) .. [[;
 			const float REFERENCE_MM = ]] .. string.format("%.3f", eye_psf.PUPIL_DIAMETER * 1000) .. [[;
@@ -1166,13 +1209,25 @@ lens_flare.passes = {
 		Scale = TILE_SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		StorageImages = {
-			{binding_index = 0, attachment = "lens_tile_sum", dst_stage = "compute"},
-			{binding_index = 1, attachment = "lens_tile_centroid", dst_stage = "compute"},
+			{
+				Name = "out_sum",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "lens_tile_sum",
+				DstStage = "compute",
+			},
+			{
+				Name = "out_centroid",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "lens_tile_centroid",
+				DstStage = "compute",
+			},
 		},
 		SampledImages = {
 			{
-				binding_index = 2,
-				get_texture = function()
+				Name = "source_tex",
+				GetTexture = function()
 					return render3d.pipelines.bloom_down1:GetFramebuffer():GetAttachment("bloom")
 				end,
 			},
@@ -1182,10 +1237,7 @@ lens_flare.passes = {
 			return block
 		end,
 		Shader = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_sum;
-			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_centroid;
-			layout(set = 0, binding = 2) uniform sampler2D source_tex;
-		]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
+											]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(out_sum);
@@ -1237,23 +1289,27 @@ lens_flare.passes = {
 		LocalSize = {x = SELECT_THREADS, y = 1, z = 1},
 		StorageImages = {
 			{
-				binding_index = 0,
-				attachment = "lens_source_position",
-				dst_stage = {"compute", "vertex"},
+				Name = "out_position",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "lens_source_position",
+				DstStage = {"compute", "vertex"},
 			},
 			{
-				binding_index = 1,
-				attachment = "lens_source_energy",
-				dst_stage = {"compute", "vertex"},
+				Name = "out_energy",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "lens_source_energy",
+				DstStage = {"compute", "vertex"},
 			},
 		},
 		SampledImages = {
-			{binding_index = 2, get_texture = get_attachment("lens_tiles", 1)},
-			{binding_index = 3, get_texture = get_attachment("lens_tiles", 2)},
-			{binding_index = 4, get_texture = get_exposure_texture},
+			{Name = "tile_sum_tex", GetTexture = get_attachment("lens_tiles", 1)},
+			{Name = "tile_centroid_tex", GetTexture = get_attachment("lens_tiles", 2)},
+			{Name = "exposure_tex", GetTexture = get_exposure_texture},
 			{
-				binding_index = 5,
-				get_texture = function()
+				Name = "prev_exposure_tex",
+				GetTexture = function()
 					return post_source.GetExposureTexture(true)
 				end,
 			},
@@ -1263,13 +1319,7 @@ lens_flare.passes = {
 			return block
 		end,
 		Shader = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_position;
-			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_energy;
-			layout(set = 0, binding = 2) uniform sampler2D tile_sum_tex;
-			layout(set = 0, binding = 3) uniform sampler2D tile_centroid_tex;
-			layout(set = 0, binding = 4) uniform sampler2D exposure_tex;
-			layout(set = 0, binding = 5) uniform sampler2D prev_exposure_tex;
-			const int SOURCES = ]] .. SOURCES .. [[;
+																					const int SOURCES = ]] .. SOURCES .. [[;
 			const int THREADS = ]] .. SELECT_THREADS .. [[;
 			const int BINS = ]] .. SOURCE_BINS .. [[;
 			shared uint histogram[BINS];
@@ -1396,15 +1446,23 @@ lens_flare.passes = {
 		FramebufferCount = 1,
 		FramebufferSize = {x = INSTANCE_TEXELS, y = MAX_INSTANCES + 1},
 		LocalSize = {x = SELECT_THREADS, y = 1, z = 1},
-		StorageImages = {{binding_index = 0, attachment = "lens_instances", dst_stage = "compute"}},
-		SampledImages = {
-			{binding_index = 1, get_texture = get_attachment("lens_sources", 1)},
-			{binding_index = 2, get_texture = get_attachment("lens_sources", 2)},
-			{binding_index = 3, get_texture = get_lens_texture("ghosts")},
-			{binding_index = 4, get_texture = get_exposure_texture},
+		StorageImages = {
 			{
-				binding_index = 5,
-				get_texture = function()
+				Name = "out_instances",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "lens_instances",
+				DstStage = "compute",
+			},
+		},
+		SampledImages = {
+			{Name = "source_position_tex", GetTexture = get_attachment("lens_sources", 1)},
+			{Name = "source_energy_tex", GetTexture = get_attachment("lens_sources", 2)},
+			{Name = "ghost_tex", GetTexture = get_lens_texture("ghosts")},
+			{Name = "exposure_tex", GetTexture = get_exposure_texture},
+			{
+				Name = "prev_exposure_tex",
+				GetTexture = function()
 					return post_source.GetExposureTexture(true)
 				end,
 			},
@@ -1425,13 +1483,7 @@ lens_flare.passes = {
 			self.pipeline:Dispatch(cmd, 1, 1, 1, desc, self.dynamic_offsets)
 		end,
 		Shader = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_instances;
-			layout(set = 0, binding = 1) uniform sampler2D source_position_tex;
-			layout(set = 0, binding = 2) uniform sampler2D source_energy_tex;
-			layout(set = 0, binding = 3) uniform sampler2D ghost_tex;
-			layout(set = 0, binding = 4) uniform sampler2D exposure_tex;
-			layout(set = 0, binding = 5) uniform sampler2D prev_exposure_tex;
-			const int SOURCES = ]] .. SOURCES .. [[;
+																					const int SOURCES = ]] .. SOURCES .. [[;
 			const int THREADS = ]] .. SELECT_THREADS .. [[;
 			const float VISIBLE_IRRADIANCE = ]] .. string.format("%.6f", VISIBLE_IRRADIANCE) .. [[;
 			shared uint count;
@@ -1500,11 +1552,19 @@ lens_flare.passes = {
 		FramebufferCount = 1,
 		Scale = 0.5,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {{binding_index = 0, attachment = "lens_ghosts", dst_stage = "compute"}},
+		StorageImages = {
+			{
+				Name = "out_ghosts",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "lens_ghosts",
+				DstStage = "compute",
+			},
+		},
 		SampledImages = {
-			{binding_index = 1, get_texture = get_attachment("lens_ghost_instances", 1)},
-			{binding_index = 2, get_texture = get_lens_texture("ghosts")},
-			{binding_index = 3, get_texture = get_exposure_texture},
+			{Name = "instance_tex", GetTexture = get_attachment("lens_ghost_instances", 1)},
+			{Name = "ghost_tex", GetTexture = get_lens_texture("ghosts")},
+			{Name = "exposure_tex", GetTexture = get_exposure_texture},
 		},
 		UniformBuffers = {
 			{
@@ -1514,11 +1574,7 @@ lens_flare.passes = {
 			},
 		},
 		Shader = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_ghosts;
-			layout(set = 0, binding = 1) uniform sampler2D instance_tex;
-			layout(set = 0, binding = 2) uniform sampler2D ghost_tex;
-			layout(set = 0, binding = 3) uniform sampler2D exposure_tex;
-		]] .. compute_helpers.GetScreenHelpersGLSL() .. exposure_model.GetCameraSettingsGLSL("ghost_data") .. lens.GetGLSL("ghost_data") .. [[
+														]] .. compute_helpers.GetScreenHelpersGLSL() .. exposure_model.GetCameraSettingsGLSL("ghost_data") .. lens.GetGLSL("ghost_data") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(out_ghosts);
@@ -1579,19 +1635,27 @@ lens_flare.passes = {
 		LocalSize = {x = 64, y = 1, z = 1},
 		StorageImages = {
 			{
-				binding_index = 0,
-				attachment = "lens_trace_position",
-				dst_stage = "vertex_shader",
+				Name = "out_position",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "lens_trace_position",
+				DstStage = "vertex_shader",
 			},
-			{binding_index = 1, attachment = "lens_trace_stop", dst_stage = "vertex_shader"},
+			{
+				Name = "out_stop",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "lens_trace_stop",
+				DstStage = "vertex_shader",
+			},
 		},
 		SampledImages = {
-			{binding_index = 2, get_texture = get_attachment("lens_sources", 1)},
-			{binding_index = 3, get_texture = get_attachment("lens_sources", 2)},
-			{binding_index = 4, get_texture = get_lens_texture("ghosts")},
-			{binding_index = 5, get_texture = get_lens_texture("surfaces")},
-			{binding_index = 6, get_texture = get_exposure_texture},
-			{binding_index = 8, get_texture = get_lens_texture("warp")},
+			{Name = "source_position_tex", GetTexture = get_attachment("lens_sources", 1)},
+			{Name = "source_energy_tex", GetTexture = get_attachment("lens_sources", 2)},
+			{Name = "ghost_tex", GetTexture = get_lens_texture("ghosts")},
+			{Name = "surface_tex", GetTexture = get_lens_texture("surfaces")},
+			{Name = "exposure_tex", GetTexture = get_exposure_texture},
+			{Name = "warp_tex", GetTexture = get_lens_texture("warp")},
 		},
 		UniformBuffers = {
 			{
@@ -1605,15 +1669,7 @@ lens_flare.passes = {
 			},
 		},
 		Shader = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_position;
-			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_stop;
-			layout(set = 0, binding = 2) uniform sampler2D source_position_tex;
-			layout(set = 0, binding = 3) uniform sampler2D source_energy_tex;
-			layout(set = 0, binding = 4) uniform sampler2D ghost_tex;
-			layout(set = 0, binding = 5) uniform sampler2D surface_tex;
-			layout(set = 0, binding = 6) uniform sampler2D exposure_tex;
-			layout(set = 0, binding = 8) uniform sampler2D warp_tex;
-			const float WARP_ENTRIES = ]] .. lens.WARP_ENTRIES .. [[.0;
+																											const float WARP_ENTRIES = ]] .. lens.WARP_ENTRIES .. [[.0;
 		]] .. exposure_model.GetCameraSettingsGLSL("trace_data") .. lens.GetGLSL("trace_data") .. trace_glsl .. [[
 		]] .. RAY_GLSL .. [[
 

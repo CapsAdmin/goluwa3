@@ -26,10 +26,15 @@ local function reference_pass()
 		FramebufferSize = {x = #patches + 2, y = 1},
 		FramebufferCount = 1,
 		LocalSize = {x = 8, y = 1, z = 1},
-		StorageImages = {{binding_index = 0, attachment = "patch", dst_stage = "compute"}},
-		CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_patch;
-		]],
+		StorageImages = {
+			{
+				Name = "out_patch",
+				Format = "rgba32f",
+				Access = "writeonly",
+				Attachment = "patch",
+				DstStage = "compute",
+			},
+		},
 		Shader = test_chart.GetGLSL() .. [[
 			void main() {
 				int x = int(gl_GlobalInvocationID.x);

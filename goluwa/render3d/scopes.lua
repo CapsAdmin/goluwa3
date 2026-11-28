@@ -121,7 +121,15 @@ scopes.resolve_pass = {
 	IsEnabled = scopes.IsWaveformActive,
 	FramebufferCount = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
-	StorageImages = {{binding_index = 0, attachment = "waveform", dst_stage = "fragment"}},
+	StorageImages = {
+		{
+			Name = "out_waveform",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Attachment = "waveform",
+			DstStage = "fragment",
+		},
+	},
 	StorageBuffers = {{binding_index = 1}},
 	Block = {
 		{"density", "float"},
@@ -165,8 +173,7 @@ scopes.resolve_pass = {
 		}
 	end,
 	CustomDeclarations = [[
-		layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_waveform;
-		layout(std430, set = 0, binding = 1) buffer ScopeWaveform {
+				layout(std430, set = 0, binding = 1) buffer ScopeWaveform {
 			uint scope_waveform_counts[];
 		};
 	]],

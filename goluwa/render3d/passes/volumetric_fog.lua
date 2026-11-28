@@ -25,17 +25,9 @@ local fluid_volumes = import("goluwa/render3d/fluid_volumes.lua")
 local fluid_volume_passes = import("goluwa/render3d/fluid_volume_passes.lua")
 local FROXEL_HISTORY = 0.9
 local LOCAL_LIGHT_LIMIT = 8
-local BINDING_OUTPUT = 0
-local BINDING_HISTORY = 2
-local BINDING_OCCLUSION = 3
-local BINDING_SCATTER = 5
-local BINDING_RAW = 6
 local BINDING_LIGHT_GRID = 7
 local BINDING_SCENE = 8
-local BINDING_TILE_DEPTH = 9
-local BINDING_GI = 10
 local BINDING_EMITTERS = 13
-local BINDING_GI_EMITTER = 14
 local BINDING_OPTICAL = 15
 local GI_SCENE_BINDINGS = {scene = BINDING_SCENE, hit = 30, materials = 11, light_grid = 12}
 local VISIBILITY_RAYS = render.GetDevice().ray_query_supported
@@ -72,9 +64,11 @@ local depth_pass = {
 	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
-			binding_index = BINDING_OUTPUT,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_depth",
+			Format = "r32f",
+			Access = "writeonly",
+			DstStage = "compute",
+			GetTexture = function()
 				return froxels.depth
 			end,
 		},
@@ -103,9 +97,6 @@ local depth_pass = {
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(cmd, froxels.width, froxels.height, 1, desc, self.dynamic_offsets)
 	end,
-	CustomDeclarations = [[
-		layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, r32f) uniform writeonly image2D out_depth;
-	]],
 	Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("froxel_data") .. [[
 
 		void main() {
@@ -143,24 +134,30 @@ local gi_pass = {
 	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
-			binding_index = BINDING_OUTPUT,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_gi",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
 				return froxels.gi
 			end,
 		},
 		{
-			binding_index = BINDING_GI_EMITTER,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_gi_emitter",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
 				return froxels.gi_emitter
 			end,
 		},
 	},
 	SampledImages = {
 		{
-			binding_index = BINDING_TILE_DEPTH,
-			get_descriptor = function()
+			Name = "tile_depth",
+			GetDescriptor = function()
 				return {froxels.depth:GetView(), froxels.depth_sampler}
 			end,
 		},
@@ -239,9 +236,6 @@ local gi_pass = {
 			or
 			""
 		) .. [[
-		layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image3D out_gi;
-		layout(set = 0, binding = ]] .. BINDING_GI_EMITTER .. [[, rgba16f) uniform writeonly image3D out_gi_emitter;
-		layout(set = 0, binding = ]] .. BINDING_TILE_DEPTH .. [[) uniform sampler2D tile_depth;
 	]],
 	Shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. (
 			VISIBILITY_RAYS and
@@ -374,33 +368,39 @@ local scatter_pass = {
 	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
-			binding_index = BINDING_OUTPUT,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_scatter",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
 				return froxels.raw
 			end,
 		},
 	},
 	SampledImages = {
 		{
-			binding_index = BINDING_OCCLUSION,
-			get_descriptor = light_occlusion.GetOcclusionDescriptor,
+			Name = "light_oct_map",
+			Type = "sampler2DArray",
+			GetDescriptor = light_occlusion.GetOcclusionDescriptor,
 		},
 		{
-			binding_index = BINDING_TILE_DEPTH,
-			get_descriptor = function()
+			Name = "tile_depth",
+			GetDescriptor = function()
 				return {froxels.depth:GetView(), froxels.depth_sampler}
 			end,
 		},
 		{
-			binding_index = BINDING_GI,
-			get_descriptor = function()
+			Name = "froxel_gi",
+			Type = "sampler3D",
+			GetDescriptor = function()
 				return {froxels.gi:GetView(), froxels.gi_sampler}
 			end,
 		},
 		{
-			binding_index = BINDING_GI_EMITTER,
-			get_descriptor = function()
+			Name = "froxel_gi_emitter",
+			Type = "sampler3D",
+			GetDescriptor = function()
 				return {froxels.gi_emitter:GetView(), froxels.gi_emitter_sampler}
 			end,
 		},
@@ -450,11 +450,7 @@ local scatter_pass = {
 		self.pipeline:DispatchForSize(cmd, froxels.width, froxels.height, FROXEL_SLICES, desc, self.dynamic_offsets)
 	end,
 	CustomDeclarations = [[
-		layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image3D out_scatter;
-		layout(set = 0, binding = ]] .. BINDING_TILE_DEPTH .. [[) uniform sampler2D tile_depth;
-		layout(set = 0, binding = ]] .. BINDING_GI .. [[) uniform sampler3D froxel_gi;
-		layout(set = 0, binding = ]] .. BINDING_GI_EMITTER .. [[) uniform sampler3D froxel_gi_emitter;
-	]] .. light_occlusion.GetDeclarationGLSL(BINDING_OCCLUSION, 0) .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL) .. fluid_volume_passes.GetDeclarationGLSL(),
+	]] .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL) .. fluid_volume_passes.GetDeclarationGLSL(),
 	Shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. light_occlusion.GetSamplingGLSL("froxel_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("froxel_data") .. atmosphere.GetGLSLDefines("froxel_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("froxel_data", "get_fog_sun_visibility") .. scene_lights.GetPointShadowGLSL("froxel_data") .. ray_materials.GetOpticalTintGLSL() .. medium_lighting.GetLocalLightsGLSL(
 			"froxel_data",
 			LOCAL_LIGHT_LIMIT,
@@ -579,30 +575,35 @@ local temporal_pass = {
 	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
-			binding_index = BINDING_OUTPUT,
-			dst_stage = "compute",
-			get_texture = function()
+			Name = "out_scatter",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
 				return froxel_fog.GetScatterTexture(froxels.current)
 			end,
 		},
 	},
 	SampledImages = {
 		{
-			binding_index = BINDING_RAW,
-			get_descriptor = function()
+			Name = "raw_scatter",
+			Type = "sampler3D",
+			GetDescriptor = function()
 				return {froxels.raw:GetView(), froxels.raw_sampler}
 			end,
 		},
 		{
-			binding_index = BINDING_HISTORY,
-			get_descriptor = function()
+			Name = "history_scatter",
+			Type = "sampler3D",
+			GetDescriptor = function()
 				local texture, sampler = froxel_fog.GetScatterTexture(3 - froxels.current)
 				return {texture:GetView(), sampler}
 			end,
 		},
 		{
-			binding_index = BINDING_TILE_DEPTH,
-			get_descriptor = function()
+			Name = "tile_depth",
+			GetDescriptor = function()
 				return {froxels.depth:GetView(), froxels.depth_sampler}
 			end,
 		},
@@ -648,12 +649,6 @@ local temporal_pass = {
 		self.pipeline:DispatchForSize(cmd, froxels.width, froxels.height, FROXEL_SLICES, desc, self.dynamic_offsets)
 		froxels.history_valid = true
 	end,
-	CustomDeclarations = [[
-		layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image3D out_scatter;
-		layout(set = 0, binding = ]] .. BINDING_RAW .. [[) uniform sampler3D raw_scatter;
-		layout(set = 0, binding = ]] .. BINDING_HISTORY .. [[) uniform sampler3D history_scatter;
-		layout(set = 0, binding = ]] .. BINDING_TILE_DEPTH .. [[) uniform sampler2D tile_depth;
-	]],
 	Shader = froxel_fog.GetSliceGLSL("froxel_data") .. HIDDEN_GLSL .. froxel_fog.GetViewDirGLSL("froxel_data") .. froxel_fog.GetPointGLSL("froxel_data") .. [[
 		const int SUN_BLUR_SAMPLES = 10;
 
@@ -754,17 +749,21 @@ local integrate_pass = {
 	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
-			binding_index = BINDING_OUTPUT,
-			dst_stage = "fragment",
-			get_texture = function()
+			Name = "out_integrated",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "fragment",
+			GetTexture = function()
 				return froxels.integrated
 			end,
 		},
 	},
 	SampledImages = {
 		{
-			binding_index = BINDING_SCATTER,
-			get_descriptor = function()
+			Name = "scatter",
+			Type = "sampler3D",
+			GetDescriptor = function()
 				local texture, sampler = froxel_fog.GetScatterTexture(froxels.current)
 				return {texture:GetView(), sampler}
 			end,
@@ -806,8 +805,6 @@ local integrate_pass = {
 		fluid_volume_passes.BindRecords(self, desc)
 	end,
 	CustomDeclarations = [[
-		layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image3D out_integrated;
-		layout(set = 0, binding = ]] .. BINDING_SCATTER .. [[) uniform sampler3D scatter;
 	]] .. ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL) .. fluid_volume_passes.GetDeclarationGLSL(),
 	Shader = atmosphere.GetGLSLDefines("froxel_data", "froxel_data.atmosphere_sun_disc_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. fluid_volumes.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_data") .. froxel_fog.GetViewDirGLSL("froxel_data") .. [[
 		void main() {

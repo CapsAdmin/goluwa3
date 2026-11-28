@@ -17,16 +17,8 @@ local fluid_volume_passes = {}
 fluid_volume_passes.MAX_STEPS = 96
 fluid_volume_passes.STEP_CELLS = 0.75
 local LOCAL_LIGHT_LIMIT = 4
-local BINDING_SCATTER = 0
-local BINDING_TRANSMITTANCE = 1
 local BINDING_LIGHT_GRID = 7
-local BINDING_GI = 10
-local BINDING_GI_EMITTER = 14
 fluid_volume_passes.BINDING_RECORDS = 16
-fluid_volume_passes.BINDING_FIELDS = 17
-fluid_volume_passes.BINDING_LIGHT = 18
-fluid_volume_passes.BINDING_SLOT_DEPTH = 19
-fluid_volume_passes.BINDING_SLOT_VISIBILITY = 20
 local view = {}
 
 local function ensure_view_textures()
@@ -76,16 +68,19 @@ end
 function fluid_volume_passes.GetSampledImages()
 	return {
 		{
-			binding_index = fluid_volume_passes.BINDING_SLOT_DEPTH,
-			get_descriptor = atlas_descriptor("slot_depth"),
+			Name = "fluid_slot_depth_atlas",
+			Type = "sampler3D",
+			GetDescriptor = atlas_descriptor("slot_depth"),
 		},
 		{
-			binding_index = fluid_volume_passes.BINDING_SLOT_VISIBILITY,
-			get_descriptor = atlas_descriptor("slot_visibility"),
+			Name = "fluid_slot_visibility_atlas",
+			Type = "sampler3D",
+			GetDescriptor = atlas_descriptor("slot_visibility"),
 		},
 		{
-			binding_index = fluid_volume_passes.BINDING_FIELDS,
-			get_descriptor = function()
+			Name = "fluid_fields_atlas",
+			Type = "sampler3D",
+			GetDescriptor = function()
 				local atlas = fluid_volumes.GetAtlas()
 				return {
 					atlas.fields:GetView(),
@@ -95,8 +90,9 @@ function fluid_volume_passes.GetSampledImages()
 			end,
 		},
 		{
-			binding_index = fluid_volume_passes.BINDING_LIGHT,
-			get_descriptor = function()
+			Name = "fluid_light_atlas",
+			Type = "sampler3D",
+			GetDescriptor = function()
 				local atlas = fluid_volumes.GetAtlas()
 				return {
 					atlas.light:GetView(),
@@ -121,13 +117,7 @@ function fluid_volume_passes.BindRecords(self, desc)
 end
 
 function fluid_volume_passes.GetDeclarationGLSL()
-	return fluid_volumes.GetDeclarationGLSL(
-		fluid_volume_passes.BINDING_RECORDS,
-		fluid_volume_passes.BINDING_FIELDS,
-		fluid_volume_passes.BINDING_LIGHT,
-		fluid_volume_passes.BINDING_SLOT_DEPTH,
-		fluid_volume_passes.BINDING_SLOT_VISIBILITY
-	)
+	return fluid_volumes.GetDeclarationGLSL(fluid_volume_passes.BINDING_RECORDS)
 end
 
 fluid_volume_passes.simulate = {
@@ -142,8 +132,9 @@ local sampled_images = fluid_volume_passes.GetSampledImages()
 list.insert(
 	sampled_images,
 	{
-		binding_index = BINDING_GI,
-		get_descriptor = function()
+		Name = "froxel_gi",
+		Type = "sampler3D",
+		GetDescriptor = function()
 			froxel_fog.EnsureResources()
 			return {froxel_fog.froxels.gi:GetView(), froxel_fog.froxels.gi_sampler}
 		end,
@@ -152,8 +143,9 @@ list.insert(
 list.insert(
 	sampled_images,
 	{
-		binding_index = BINDING_GI_EMITTER,
-		get_descriptor = function()
+		Name = "froxel_gi_emitter",
+		Type = "sampler3D",
+		GetDescriptor = function()
 			froxel_fog.EnsureResources()
 			return {froxel_fog.froxels.gi_emitter:GetView(), froxel_fog.froxels.gi_emitter_sampler}
 		end,
@@ -166,16 +158,20 @@ fluid_volume_passes.view = {
 	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
-			binding_index = BINDING_SCATTER,
-			dst_stage = "fragment",
-			get_texture = function()
+			Name = "out_scatter",
+			Format = "rgba16f",
+			Access = "writeonly",
+			DstStage = "fragment",
+			GetTexture = function()
 				return ensure_view_textures().scatter
 			end,
 		},
 		{
-			binding_index = BINDING_TRANSMITTANCE,
-			dst_stage = "fragment",
-			get_texture = function()
+			Name = "out_transmittance",
+			Format = "rgba16f",
+			Access = "writeonly",
+			DstStage = "fragment",
+			GetTexture = function()
 				return ensure_view_textures().transmittance
 			end,
 		},
@@ -237,10 +233,6 @@ fluid_volume_passes.view = {
 		self.pipeline:DispatchForSize(cmd, view.width, view.height, 1, desc, self.dynamic_offsets)
 	end,
 	CustomDeclarations = [[
-		layout(set = 0, binding = ]] .. BINDING_SCATTER .. [[, rgba16f) uniform writeonly image2D out_scatter;
-		layout(set = 0, binding = ]] .. BINDING_TRANSMITTANCE .. [[, rgba16f) uniform writeonly image2D out_transmittance;
-		layout(set = 0, binding = ]] .. BINDING_GI .. [[) uniform sampler3D froxel_gi;
-		layout(set = 0, binding = ]] .. BINDING_GI_EMITTER .. [[) uniform sampler3D froxel_gi_emitter;
 	]] .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. fluid_volume_passes.GetDeclarationGLSL(),
 	Shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fluid_data") .. screen_reconstruct.GetViewDepthGLSL("fluid_data") .. post_source.GetPreExposureGLSL("fluid_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("fluid_data") .. atmosphere.GetGLSLDefines("fluid_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. fluid_volumes.GetGLSL() .. [[
 		float get_medium_light_visibility(int i, lights_t light, vec3 world_pos, vec3 L) {

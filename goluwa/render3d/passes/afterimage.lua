@@ -167,35 +167,53 @@ afterimage.passes = {
 		Scale = 0.125,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		StorageImages = {
-			{binding_index = 0, attachment = "afterimage", dst_stage = "compute"},
-			{binding_index = 1, attachment = "afterimage_bleach", dst_stage = "compute"},
-			{binding_index = 8, attachment = "afterimage_source", dst_stage = "compute"},
+			{
+				Name = "out_excitation",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "afterimage",
+				DstStage = "compute",
+			},
+			{
+				Name = "out_bleach",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "afterimage_bleach",
+				DstStage = "compute",
+			},
+			{
+				Name = "out_source",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "afterimage_source",
+				DstStage = "compute",
+			},
 		},
 		SampledImages = {
-			{binding_index = 9, get_texture = get_history(3)},
+			{Name = "history_source_tex", GetTexture = get_history(3)},
 			{
-				binding_index = 2,
-				get_texture = function()
+				Name = "scene_tex",
+				GetTexture = function()
 					return render3d.pipelines.bloom_down3:GetFramebuffer():GetAttachment("bloom")
 				end,
 			},
 			{
-				binding_index = 3,
-				get_texture = function()
+				Name = "glare_tex",
+				GetTexture = function()
 					return render3d.pipelines.glare:GetFramebuffer():GetAttachment("glare")
 				end,
 			},
-			{binding_index = 4, get_texture = get_history(1)},
-			{binding_index = 5, get_texture = get_history(2)},
+			{Name = "history_excitation_tex", GetTexture = get_history(1)},
+			{Name = "history_bleach_tex", GetTexture = get_history(2)},
 			{
-				binding_index = 6,
-				get_texture = function()
+				Name = "exposure_tex",
+				GetTexture = function()
 					return post_source.GetExposureTexture()
 				end,
 			},
 			{
-				binding_index = 7,
-				get_texture = function()
+				Name = "prev_exposure_tex",
+				GetTexture = function()
 					return post_source.GetExposureTexture(true)
 				end,
 			},
@@ -240,17 +258,7 @@ afterimage.passes = {
 			},
 		},
 		Shader = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_excitation;
-			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bleach;
-			layout(set = 0, binding = 2) uniform sampler2D scene_tex;
-			layout(set = 0, binding = 3) uniform sampler2D glare_tex;
-			layout(set = 0, binding = 4) uniform sampler2D history_excitation_tex;
-			layout(set = 0, binding = 5) uniform sampler2D history_bleach_tex;
-			layout(set = 0, binding = 6) uniform sampler2D exposure_tex;
-			layout(set = 0, binding = 7) uniform sampler2D prev_exposure_tex;
-			layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D out_source;
-			layout(set = 0, binding = 9) uniform sampler2D history_source_tex;
-			const float HALF_SOURCE_LUMINANCE = ]] .. string.format("%.3f", HALF_SOURCE_LUMINANCE) .. [[;
+																																	const float HALF_SOURCE_LUMINANCE = ]] .. string.format("%.3f", HALF_SOURCE_LUMINANCE) .. [[;
 			const float CYCLE_SECONDS = ]] .. string.format("%.3f", CYCLE_SECONDS) .. [[;
 			const float HALF_BLEACH_LUMINANCE = ]] .. string.format("%.3f", HALF_BLEACH_LUMINANCE) .. [[;
 			const float RECOVERY_SECONDS = ]] .. string.format("%.3f", RECOVERY_SECONDS) .. [[;
@@ -336,35 +344,39 @@ afterimage.passes = {
 		Scale = 0.125,
 		LocalSize = COMPUTE_LOCAL_SIZE,
 		StorageImages = {
-			{binding_index = 0, attachment = "afterimage_blurred", dst_stage = "compute"},
 			{
-				binding_index = 1,
-				attachment = "afterimage_bleach_blurred",
-				dst_stage = "compute",
+				Name = "out_excitation",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "afterimage_blurred",
+				DstStage = "compute",
 			},
 			{
-				binding_index = 4,
-				attachment = "afterimage_source_blurred",
-				dst_stage = "compute",
+				Name = "out_bleach",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "afterimage_bleach_blurred",
+				DstStage = "compute",
+			},
+			{
+				Name = "out_source",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "afterimage_source_blurred",
+				DstStage = "compute",
 			},
 		},
 		SampledImages = {
-			{binding_index = 2, get_texture = get_current(1)},
-			{binding_index = 3, get_texture = get_current(2)},
-			{binding_index = 5, get_texture = get_current(3)},
+			{Name = "excitation_tex", GetTexture = get_current(1)},
+			{Name = "bleach_tex", GetTexture = get_current(2)},
+			{Name = "source_tex", GetTexture = get_current(3)},
 		},
 		Block = {{"unused", "int"}},
 		Write = function(self, block)
 			return block
 		end,
 		Shader = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_excitation;
-			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bleach;
-			layout(set = 0, binding = 2) uniform sampler2D excitation_tex;
-			layout(set = 0, binding = 3) uniform sampler2D bleach_tex;
-			layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D out_source;
-			layout(set = 0, binding = 5) uniform sampler2D source_tex;
-		]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
+																				]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(out_excitation);

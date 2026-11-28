@@ -447,9 +447,6 @@ function grade.WriteBlock(block)
 end
 
 local LUT_GLSL = [[
-	layout(set = 0, binding = %d) uniform sampler2D grade_lut_3d_tex;
-	layout(set = 0, binding = %d) uniform sampler2D grade_lut_1d_tex;
-
 	vec3 grade_lut_shaper(vec3 v) {
 		int last = BLOCK.lut_size_1d - 1;
 		vec3 f = clamp((v - BLOCK.lut_shaper_min) / (BLOCK.lut_shaper_max - BLOCK.lut_shaper_min), 0.0, 1.0) * float(last);
@@ -538,8 +535,6 @@ local LUT_STUB = [[
 	}
 ]]
 local CURVE_GLSL = [[
-	layout(set = 0, binding = %d) uniform sampler2D grade_curve_tex;
-
 	vec3 grade_curve(vec3 x) {
 		if (BLOCK.grade_curve == 0) return x;
 
@@ -586,12 +581,12 @@ local CURVE_STUB = [[
 	}
 ]]
 
-function grade.GetGLSL(block_name, binding_3d, binding_1d, binding_curve, binding_histogram)
-	local lut = binding_3d and LUT_GLSL:format(binding_3d, binding_1d) or LUT_STUB
+function grade.GetGLSL(block_name, with_lut, with_curve, binding_histogram)
+	local lut = with_lut and LUT_GLSL or LUT_STUB
 	local range = string.format("%.1f", grade.CURVE_RANGE)
 	lut = lut .. (
-			binding_curve and
-			CURVE_GLSL:format(binding_curve, grade.CURVE_SIZE - 1, range, range) or
+			with_curve and
+			CURVE_GLSL:format(grade.CURVE_SIZE - 1, range, range) or
 			CURVE_STUB
 		) .. (
 			binding_histogram and

@@ -153,15 +153,20 @@ return RenderPass.RegisterPass{
 			FramebufferCount = 1,
 			Scale = 1 / TILE,
 			LocalSize = {x = TILE, y = TILE, z = 1},
-			StorageImages = {{binding_index = 0, attachment = "blur", dst_stage = {"compute", "fragment"}}},
+			StorageImages = {
+				{
+					Name = "out_tiles",
+					Format = "rg16f",
+					Access = "writeonly",
+					Attachment = "blur",
+					DstStage = {"compute", "fragment"},
+				},
+			},
 			UniformBuffers = {uniform_buffer(false)},
 			OnDraw = function(self, cmd, fb, frame, desc)
 				self:UploadConstants()
 				self.pipeline:DispatchForSize(cmd, fb.width * TILE, fb.height * TILE, 1, desc, self.dynamic_offsets)
 			end,
-			CustomDeclarations = [[
-			layout(set = 0, binding = 0, rg16f) uniform writeonly image2D out_tiles;
-		]],
 			Shader = BLUR_GLSL .. [[
 			shared vec2 s_blur[TILE * TILE];
 
@@ -209,7 +214,15 @@ return RenderPass.RegisterPass{
 			FramebufferCount = 1,
 			Scale = 1 / TILE,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = {{binding_index = 0, attachment = "blur", dst_stage = "fragment"}},
+			StorageImages = {
+				{
+					Name = "out_neighbors",
+					Format = "rg16f",
+					Access = "writeonly",
+					Attachment = "blur",
+					DstStage = "fragment",
+				},
+			},
 			UniformBuffers = {
 				{
 					Name = "neighbor_data",
@@ -226,9 +239,6 @@ return RenderPass.RegisterPass{
 					end,
 				},
 			},
-			CustomDeclarations = [[
-			layout(set = 0, binding = 0, rg16f) uniform writeonly image2D out_neighbors;
-		]],
 			Shader = [[
 			const int TILE = ]] .. TILE .. [[;
 

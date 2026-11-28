@@ -25,7 +25,15 @@ return RenderPass.RegisterPass{
 			ColorFormat = {{"r16_sfloat", {"heat", "r"}}},
 			FramebufferCount = 1,
 			LocalSize = COMPUTE_LOCAL_SIZE,
-			StorageImages = {{binding_index = 0, attachment = "heat", dst_stage = {"compute", "fragment"}}},
+			StorageImages = {
+				{
+					Name = "out_heat",
+					Format = "r16f",
+					Access = "writeonly",
+					Attachment = "heat",
+					DstStage = {"compute", "fragment"},
+				},
+			},
 			UniformBuffers = {
 				{
 					Name = "heat_data",
@@ -58,9 +66,6 @@ return RenderPass.RegisterPass{
 					end,
 				},
 			},
-			CustomDeclarations = [[
-			layout(set = 0, binding = 0, r16f) uniform writeonly image2D out_heat;
-		]],
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("heat_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("heat_data") .. glsl_common.GetSunHorizonVisibilityGLSL() .. directional_shadows.GetMediumDirectionalShadowGLSL("heat_data", "get_mirage_sun_visibility") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
@@ -101,7 +106,15 @@ return RenderPass.RegisterPass{
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 1,
 			LocalSize = COMPUTE_LOCAL_SIZE,
-			StorageImages = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
+			StorageImages = {
+				{
+					Name = "out_color",
+					Format = "rgba16f",
+					Access = "writeonly",
+					Attachment = "color",
+					DstStage = {"compute", "fragment"},
+				},
+			},
 			UniformBuffers = {
 				{
 					Name = "mirage_data",
@@ -126,9 +139,6 @@ return RenderPass.RegisterPass{
 					end,
 				},
 			},
-			CustomDeclarations = [[
-			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
-		]],
 			Shader = glsl_common.GetConstantsGLSL() .. glsl_common.GetNoiseGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("mirage_data") .. post_source.GetPreExposureGLSL("mirage_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("mirage_data") .. screen_refraction.GetGLSL("mirage_data") .. ibl.GetEnvironmentGLSLCode() .. mirage.GetGLSL("mirage_data") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();

@@ -2188,13 +2188,7 @@ function fluid_volumes.Simulate(cmd)
 	write_records()
 end
 
-function fluid_volumes.GetDeclarationGLSL(
-	record_binding,
-	fields_binding,
-	light_binding,
-	slot_depth_binding,
-	slot_visibility_binding
-)
+function fluid_volumes.GetDeclarationGLSL(record_binding)
 	return [[
 		struct fluid_record {
 			mat4 to_local;
@@ -2218,11 +2212,6 @@ function fluid_volumes.GetDeclarationGLSL(
 			vec4 fluid_atlas_inv;
 			fluid_record fluid_records[]] .. fluid_volumes.MAX_VOLUMES .. [[];
 		};
-
-		layout(set = 0, binding = ]] .. fields_binding .. [[) uniform sampler3D fluid_fields_atlas;
-		layout(set = 0, binding = ]] .. light_binding .. [[) uniform sampler3D fluid_light_atlas;
-		layout(set = 0, binding = ]] .. slot_depth_binding .. [[) uniform sampler3D fluid_slot_depth_atlas;
-		layout(set = 0, binding = ]] .. slot_visibility_binding .. [[) uniform sampler3D fluid_slot_visibility_atlas;
 	]]
 end
 

@@ -112,14 +112,9 @@ do
 end
 
 local common_glsl = compute_helpers.GetScreenHelpersGLSL() .. [[
-	layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_bloom;
-	layout(set = 0, binding = 1) uniform sampler2D source_tex;
-
+		
 	#ifdef BLOOM_EFFECT_LAYER
-	layout(set = 0, binding = 3) uniform sampler2D layer_tex;
-	layout(set = 0, binding = 4) uniform sampler2D exposure_tex;
-	layout(set = 0, binding = 5) uniform sampler2D prev_exposure_tex;
-	]] .. post_source.GetPreExposureFromExposureGLSL() .. render3d.bloom_threshold_glsl .. [[
+				]] .. post_source.GetPreExposureFromExposureGLSL() .. render3d.bloom_threshold_glsl .. [[
 	#endif
 
 	vec3 bloom_sample(vec2 uv) {
@@ -174,9 +169,7 @@ local downsample_glsl = [[
 	}
 ]]
 local upsample_glsl = [[
-	layout(set = 0, binding = 2) uniform sampler2D merge_tex;
-	layout(set = 0, binding = 6) uniform sampler2D lens_weights_tex;
-
+		
 	void main() {
 		ivec2 pos = get_screen_pos();
 		ivec2 size = imageSize(out_bloom);
@@ -234,11 +227,19 @@ local function build_pass(name, scale, shader, sampled_images, write)
 		ColorFormat = {{"r16g16b16a16_sfloat", {"bloom", "rgba"}}},
 		Scale = scale,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {{binding_index = 0, attachment = "bloom", dst_stage = "compute"}},
+		StorageImages = {
+			{
+				Name = "out_bloom",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "bloom",
+				DstStage = "compute",
+			},
+		},
 		SampledImages = sampled_images,
 		Block = block,
 		Write = function(self, block)
-			block.has_source_tex = sampled_images[1].get_texture() and 1 or 0
+			block.has_source_tex = sampled_images[1].GetTexture() and 1 or 0
 
 			if write then write(block) end
 
@@ -259,28 +260,28 @@ return function()
 				"#define BLOOM_EFFECT_LAYER\n" .. common_glsl .. downsample_glsl,
 				{
 					{
-						binding_index = 1,
-						get_texture = function()
+						Name = "source_tex",
+						GetTexture = function()
 							return post_source.GetBloomSceneTexture()
 						end,
 					},
 					{
-						binding_index = 3,
-						get_texture = function()
+						Name = "layer_tex",
+						GetTexture = function()
 							return post_source.IsEffectLayerActive() and
 								post_source.GetEffectLayerTexture() or
 								post_source.GetBloomSceneTexture()
 						end,
 					},
 					{
-						binding_index = 4,
-						get_texture = function()
+						Name = "exposure_tex",
+						GetTexture = function()
 							return post_source.GetExposureTexture()
 						end,
 					},
 					{
-						binding_index = 5,
-						get_texture = function()
+						Name = "prev_exposure_tex",
+						GetTexture = function()
 							return post_source.GetExposureTexture(true)
 						end,
 					},
@@ -296,7 +297,7 @@ return function()
 				0.5 ^ i,
 				common_glsl .. downsample_glsl,
 				{
-					{binding_index = 1, get_texture = get_pipeline_texture("bloom_down" .. (i - 1))},
+					{Name = "source_tex", GetTexture = get_pipeline_texture("bloom_down" .. (i - 1))},
 				}
 			)
 		end
@@ -309,14 +310,14 @@ return function()
 			common_glsl .. upsample_glsl,
 			{
 				{
-					binding_index = 1,
-					get_texture = get_pipeline_texture(i == LEVELS - 1 and "bloom_down" .. LEVELS or "bloom_up" .. (i + 1)),
+					Name = "source_tex",
+					GetTexture = get_pipeline_texture(i == LEVELS - 1 and "bloom_down" .. LEVELS or "bloom_up" .. (i + 1)),
 				},
 				{
-					binding_index = 2,
-					get_texture = get_pipeline_texture("bloom_down" .. i),
+					Name = "merge_tex",
+					GetTexture = get_pipeline_texture("bloom_down" .. i),
 				},
-				{binding_index = 6, get_texture = lens_flare.GetBloomWeightsTexture},
+				{Name = "lens_weights_tex", GetTexture = lens_flare.GetBloomWeightsTexture},
 			},
 			function(block)
 				local weights = render3d.GetBloomWeights()
