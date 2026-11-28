@@ -82,6 +82,14 @@ T.Test3D("Graphics render3d a pass with an enabled var uses it as its only switc
 	pvars.SetSession("r_render_pass_test_switch", true)
 end)
 
+T.Test3D("Graphics render3d pass state survives registering the pass again", function()
+	local state = RenderPass.GetState("render_pass_test_state", {count = 0})
+	state.count = 3
+	RenderPass.RegisterPass{Name = "render_pass_test_state"}
+	RenderPass.RegisterPass{Name = "render_pass_test_state"}
+	T(RenderPass.GetState("render_pass_test_state", {count = 0}).count)["=="](3)
+end)
+
 T.Test3D("Graphics render3d a pass's draw condition gates every pipeline it adds", function()
 	local drawn = false
 	local pass = RenderPass.New{

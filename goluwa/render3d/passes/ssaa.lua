@@ -30,12 +30,23 @@ do
 	end
 end
 
-local count = 0
-local last_x, last_y, last_z = 0, 0, 0
-local last_qx, last_qy, last_qz, last_qw = 0, 0, 0, 0
-local last_fov = 0
-local last_width, last_height = 0, 0
-local weight = 1
+local state = RenderPass.GetState(
+	"ssaa",
+	{
+		count = 0,
+		last_x = 0,
+		last_y = 0,
+		last_z = 0,
+		last_qx = 0,
+		last_qy = 0,
+		last_qz = 0,
+		last_qw = 0,
+		last_fov = 0,
+		last_width = 0,
+		last_height = 0,
+		weight = 1,
+	}
+)
 return RenderPass.RegisterPass{
 	Name = "ssaa",
 	ShouldDraw = function()
@@ -50,7 +61,7 @@ return RenderPass.RegisterPass{
 			FramebufferCount = 2,
 			PreRender = function()
 				if not render3d.IsAntiAliasingEnabled("ssaa") then
-					count = 0
+					state.count = 0
 					return
 				end
 
@@ -60,39 +71,39 @@ return RenderPass.RegisterPass{
 				local size = render.GetRenderImageSize()
 
 				if
-					pos.x ~= last_x or
-					pos.y ~= last_y or
-					pos.z ~= last_z or
-					rot.x ~= last_qx or
-					rot.y ~= last_qy or
-					rot.z ~= last_qz or
-					rot.w ~= last_qw or
-					camera:GetFOV() ~= last_fov or
-					size.x ~= last_width or
-					size.y ~= last_height
+					pos.x ~= state.last_x or
+					pos.y ~= state.last_y or
+					pos.z ~= state.last_z or
+					rot.x ~= state.last_qx or
+					rot.y ~= state.last_qy or
+					rot.z ~= state.last_qz or
+					rot.w ~= state.last_qw or
+					camera:GetFOV() ~= state.last_fov or
+					size.x ~= state.last_width or
+					size.y ~= state.last_height
 				then
-					count = 0
+					state.count = 0
 				end
 
-				last_x, last_y, last_z = pos.x, pos.y, pos.z
-				last_qx, last_qy, last_qz, last_qw = rot.x, rot.y, rot.z, rot.w
-				last_fov = camera:GetFOV()
-				last_width, last_height = size.x, size.y
-				count = count + 1
+				state.last_x, state.last_y, state.last_z = pos.x, pos.y, pos.z
+				state.last_qx, state.last_qy, state.last_qz, state.last_qw = rot.x, rot.y, rot.z, rot.w
+				state.last_fov = camera:GetFOV()
+				state.last_width, state.last_height = size.x, size.y
+				state.count = state.count + 1
 
-				if count > sample_count:Get() then
-					weight = 0
-					count = count - 1
+				if state.count > sample_count:Get() then
+					state.weight = 0
+					state.count = state.count - 1
 					return
 				end
 
-				weight = 1 / count
+				state.weight = 1 / state.count
 				local input = render3d.GetRenderSize()
 				local viewport = camera:GetViewport()
 				camera:SetJitter(
 					Vec2(
-						(halton(count, 2) - 0.5) * viewport.w / input.x,
-						(halton(count, 3) - 0.5) * viewport.h / input.y
+						(halton(state.count, 2) - 0.5) * viewport.w / input.x,
+						(halton(state.count, 3) - 0.5) * viewport.h / input.y
 					)
 				)
 			end,
@@ -110,7 +121,7 @@ return RenderPass.RegisterPass{
 							local frame = system.GetFrameNumber()
 							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
 							block.history_tex = self:GetTextureIndex(render3d.pipelines.ssaa:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment("color"))
-							block.weight = weight
+							block.weight = state.weight
 							post_source.WritePreExposureBlock(self, block)
 							return block
 						end,

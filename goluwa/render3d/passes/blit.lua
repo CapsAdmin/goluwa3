@@ -109,12 +109,12 @@ local function get_scene_source_texture()
 	return post_source.GetSceneSourceTexture("blit_compute")
 end
 
-local last_exposure_time
+local state = RenderPass.GetState("blit", {})
 
 local function get_exposure_dt()
 	local t = system.GetUnscaledElapsedTime()
-	local dt = last_exposure_time and (t - last_exposure_time) or 1 / 60
-	last_exposure_time = t
+	local dt = state.last_exposure_time and (t - state.last_exposure_time) or 1 / 60
+	state.last_exposure_time = t
 	return math.clamp(dt, 0.0, 0.1)
 end
 

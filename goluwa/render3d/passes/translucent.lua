@@ -57,20 +57,20 @@ if scene_hits.RAY_QUERY then
 	)
 end
 
-local refraction_source = nil
+local state = RenderPass.GetState("translucent", {})
 
 local function update_refraction_source(cmd)
 	local scene = post_source.GetFoggedOpaqueSceneTexture()
 	local width, height = scene:GetWidth(), scene:GetHeight()
 
 	if
-		not refraction_source or
-		refraction_source:GetWidth() ~= width or
-		refraction_source:GetHeight() ~= height
+		not state.refraction_source or
+		state.refraction_source:GetWidth() ~= width or
+		state.refraction_source:GetHeight() ~= height
 	then
-		if refraction_source then refraction_source:Remove() end
+		if state.refraction_source then state.refraction_source:Remove() end
 
-		refraction_source = Texture.New{
+		state.refraction_source = Texture.New{
 			width = width,
 			height = height,
 			format = "r16g16b16a16_sfloat",
@@ -87,15 +87,15 @@ local function update_refraction_source(cmd)
 	end
 
 	render.TransitionResourceTo(scene, "transfer_src_optimal", {cmd = cmd})
-	render.TransitionResourceTo(refraction_source, "transfer_dst_optimal", {cmd = cmd, srcStage = "fragment"})
-	cmd:CopyImageToImage(scene:GetImage(), refraction_source:GetImage(), width, height)
+	render.TransitionResourceTo(state.refraction_source, "transfer_dst_optimal", {cmd = cmd, srcStage = "fragment"})
+	cmd:CopyImageToImage(scene:GetImage(), state.refraction_source:GetImage(), width, height)
 	render.TransitionResourceTo(
 		scene,
 		"shader_read_only_optimal",
 		{cmd = cmd, dstStage = {"fragment", "compute"}}
 	)
-	refraction_source:GenerateMipmaps("transfer_dst_optimal")
-	refraction_source:GetImage().layout = "shader_read_only_optimal"
+	state.refraction_source:GenerateMipmaps("transfer_dst_optimal")
+	state.refraction_source:GetImage().layout = "shader_read_only_optimal"
 end
 
 local camera_block = {
@@ -153,7 +153,7 @@ table.insert(
 			block.moments_tex = self:GetTextureIndex(moments)
 			translucent_moments.WriteDepthWarp(block.depth_warp)
 			block.refraction_tex = render3d.refraction_source_requested and
-				self:GetTextureIndex(refraction_source) or
+				self:GetTextureIndex(state.refraction_source) or
 				-1
 			return block
 		end,

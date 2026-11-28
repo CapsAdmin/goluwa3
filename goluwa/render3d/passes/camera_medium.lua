@@ -33,7 +33,7 @@ local enabled = pvars.Setup2{
 pvars.EndGroup()
 local BINDING_PROBE = 4
 local probe_buffers = {}
-local camera_inside = false
+local state = RenderPass.GetState("camera_medium", {camera_inside = false})
 
 local function probe_enabled()
 	return optical_rays.RAY_QUERY and
@@ -51,7 +51,7 @@ return RenderPass.RegisterPass{
 			IsEnabled = function()
 				if probe_enabled() then return true end
 
-				camera_inside = false
+				state.camera_inside = false
 				return false
 			end,
 			LocalSize = {x = 1, y = 1, z = 1},
@@ -80,7 +80,7 @@ return RenderPass.RegisterPass{
 				local buffer = probe_buffers[slot]
 
 				if buffer then
-					camera_inside = ffi.cast("uint32_t*", buffer:Map(0, 4))[0] ~= 0
+					state.camera_inside = ffi.cast("uint32_t*", buffer:Map(0, 4))[0] ~= 0
 				else
 					buffer = render.CreateBuffer{
 						byte_size = 16,
@@ -145,7 +145,7 @@ return RenderPass.RegisterPass{
 			Name = "camera_medium",
 			ComputePass = true,
 			IsEnabled = function()
-				return camera_inside and probe_enabled()
+				return state.camera_inside and probe_enabled()
 			end,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 1,

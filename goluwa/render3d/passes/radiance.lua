@@ -39,11 +39,11 @@ end
 
 local EXCESS_ENTRIES = 2 ^ 18
 local EXCESS_ENTRY_BYTES = 72
-local excess_grid
+local state = RenderPass.GetState("radiance", {})
 
 local function get_excess_grid()
-	if not excess_grid then
-		excess_grid = render.CreateBuffer{
+	if not state.excess_grid then
+		state.excess_grid = render.CreateBuffer{
 			byte_size = EXCESS_ENTRIES * EXCESS_ENTRY_BYTES,
 			buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
 			memory_property = {"device_local"},
@@ -51,7 +51,7 @@ local function get_excess_grid()
 		}
 	end
 
-	return excess_grid
+	return state.excess_grid
 end
 
 local function restir_uniform(trace, filter_iteration)

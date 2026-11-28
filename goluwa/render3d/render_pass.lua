@@ -117,6 +117,25 @@ function RenderPass.Get(name)
 	return registered[name]
 end
 
+do
+	local states = {}
+
+	function RenderPass.GetState(name, defaults)
+		local state = states[name]
+
+		if not state then
+			state = {}
+			states[name] = state
+		end
+
+		for key, value in pairs(defaults) do
+			if state[key] == nil then state[key] = value end
+		end
+
+		return state
+	end
+end
+
 function RenderPass.GetSorted(leading_names)
 	local position = {}
 	local names = {}
