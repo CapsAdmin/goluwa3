@@ -606,7 +606,7 @@ do
 		Vec3(1, 0.6, 0.1),
 		MATERIALS.wood
 	)
-	local climate = import("goluwa/render3d/climate.lua")
+	local climate = import("goluwa/render3d/sky/climate.lua")
 	local ambience = import("lua/ambience.lua")
 	local RAIN_SECONDS = 4
 	local rain_frames = SAMPLE_RATE * RAIN_SECONDS

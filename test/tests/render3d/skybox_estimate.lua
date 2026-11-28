@@ -1,8 +1,8 @@
 local T = import("test/environment.lua")
 local ffi = require("ffi")
 local Texture = import("goluwa/render/texture.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
-local skybox_estimate = import("goluwa/render3d/skybox_estimate.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local skybox_estimate = import("goluwa/render3d/sky/skybox_estimate.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 
 local function new_cube(size, format)

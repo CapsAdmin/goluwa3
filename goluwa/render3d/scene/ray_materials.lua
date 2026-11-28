@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local pvars = import("goluwa/cli/pvars.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")

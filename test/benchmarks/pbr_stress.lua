@@ -262,7 +262,7 @@ local function build_phases()
 					weather.SetGroundFogVisibility(c.fog and 6000 or math.huge)
 
 					if c.clouds then
-						import("goluwa/render3d/climate.lua").SetPreset(c.clouds, 0)
+						import("goluwa/render3d/sky/climate.lua").SetPreset(c.clouds, 0)
 					else
 						weather.SetCloudLayers({})
 					end

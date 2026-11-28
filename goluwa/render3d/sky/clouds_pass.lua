@@ -2,11 +2,11 @@ local RenderPass = import("goluwa/render3d/render_pass.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
 local froxel_fog = import("goluwa/render3d/froxel_fog.lua")
 local screen_reconstruct = import("goluwa/render3d/screen_reconstruct.lua")
-local clouds = import("goluwa/render3d/clouds.lua")
+local clouds = import("goluwa/render3d/sky/clouds.lua")
 local VIEW_DISTANCE = 10000000
 local TRACE_BLEND = 0.5
 

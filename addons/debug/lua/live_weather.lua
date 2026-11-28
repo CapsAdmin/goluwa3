@@ -1,8 +1,8 @@
 local codec = import("goluwa/codec.lua")
 local http = import("goluwa/sockets/http.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
-local climate = import("goluwa/render3d/climate.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local climate = import("goluwa/render3d/sky/climate.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local live_weather = {}
 live_weather.METAR_STATION = "VVNB"

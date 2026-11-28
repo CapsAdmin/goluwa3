@@ -1,5 +1,5 @@
 local weather = import("goluwa/render3d/weather/weather.lua")
-local climate = import("goluwa/render3d/climate.lua")
+local climate = import("goluwa/render3d/sky/climate.lua")
 local date = import("goluwa/date.lua")
 weather.Initialize()
 climate.SetPreset({}, 0)

@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 
 local function clear_cache()
 	for key, tex in pairs(atmosphere.sky_view_textures) do

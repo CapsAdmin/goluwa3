@@ -15,7 +15,7 @@ local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
 local medium_common = import("goluwa/render3d/medium_common.lua")
 local scene_hits = import("goluwa/render3d/scene_hits.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8, light_grid = 9}

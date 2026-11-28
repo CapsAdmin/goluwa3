@@ -7,7 +7,7 @@ end
 
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")

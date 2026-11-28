@@ -15,7 +15,7 @@ local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local RenderPass = import("goluwa/render3d/render_pass.lua")
 local gbuffer_inspect = import("goluwa/render3d/gbuffer_inspect.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local envprobe = import("goluwa/render3d/envprobe.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
@@ -400,7 +400,7 @@ local default_pass_paths = {
 	"goluwa/render3d/passes/light_grid.lua",
 	"goluwa/render3d/passes/air_grid.lua",
 	"goluwa/render3d/passes/gbuffer.lua",
-	"goluwa/render3d/passes/clouds.lua",
+	"goluwa/render3d/sky/clouds_pass.lua",
 	"goluwa/render3d/passes/terrain_shadow.lua",
 	"goluwa/render3d/passes/ambient_occlusion.lua",
 	"goluwa/render3d/passes/radiance_cache.lua",

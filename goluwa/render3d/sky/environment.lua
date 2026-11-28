@@ -175,7 +175,7 @@ META.presets = {
 	{Name = "Studio"},
 	{
 		Name = "Temple",
-		Shader = "goluwa/render3d/atmospheres/temple.lua",
+		Shader = "goluwa/render3d/sky/atmospheres/temple.lua",
 		Intensity = 1,
 	},
 }

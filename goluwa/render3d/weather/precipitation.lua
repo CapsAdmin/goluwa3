@@ -1,5 +1,5 @@
 local pvars = import("goluwa/cli/pvars.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local particles = import("goluwa/render3d/vfx/particles.lua")
 local render3d = import("goluwa/render3d/render3d.lua")

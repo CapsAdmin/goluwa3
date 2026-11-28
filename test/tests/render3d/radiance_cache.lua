@@ -11,7 +11,7 @@ local Color = import("goluwa/structs/color.lua")
 local radiance_cache = import("goluwa/render3d/radiance_cache.lua")
 local gi = import("goluwa/render3d/gi.lua")
 local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 
 local function gi_mean()
 	local downloaded = gi.GetScreenTexture():Download()

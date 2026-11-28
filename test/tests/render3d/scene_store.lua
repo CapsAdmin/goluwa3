@@ -592,7 +592,7 @@ T.Test3D("Graphics render3d scene store bends a plant in the ray traced scene th
 	if not render.GetDevice().ray_query_supported then return end
 
 	local pvars = import("goluwa/cli/pvars.lua")
-	local atmosphere = import("goluwa/render3d/atmosphere.lua")
+	local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 	local wind = atmosphere.GetWind():Copy()
 	local time_scale = atmosphere.GetWindTimeScale()
 	local still_pixels = pvars.Get("r_wind_still_pixels")

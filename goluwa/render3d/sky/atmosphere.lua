@@ -5,7 +5,7 @@ local system = import("goluwa/system.lua")
 local Texture = import("goluwa/render/texture.lua")
 local render = import("goluwa/render/render.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local scattering = import("goluwa/render3d/atmosphere_scattering.lua")
+local scattering = import("goluwa/render3d/sky/atmosphere_scattering.lua")
 local media = import("goluwa/render3d/media.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local medium_common = import("goluwa/render3d/medium_common.lua")
@@ -2120,7 +2120,7 @@ local celestial_discs_glsl = [[
 ]]
 
 function atmosphere.GetGLSLCode()
-	return atmosphere_glsl .. import("goluwa/render3d/atmospheres/night_sky.lua") .. celestial_discs_glsl
+	return atmosphere_glsl .. import("goluwa/render3d/sky/atmospheres/night_sky.lua") .. celestial_discs_glsl
 end
 
 function atmosphere.GetAerialPerspectiveGLSLCode()

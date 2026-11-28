@@ -1,8 +1,8 @@
 local event = import("goluwa/event.lua")
 local commands = import("goluwa/cli/commands.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
-local clouds = import("goluwa/render3d/clouds.lua")
-local atmosphere = import("goluwa/render3d/atmosphere.lua")
+local clouds = import("goluwa/render3d/sky/clouds.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local climate = {}
 climate.BLEND_TIME = 2
