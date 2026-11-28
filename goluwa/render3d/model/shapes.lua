@@ -1,6 +1,6 @@
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local assets = import("goluwa/assets.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")

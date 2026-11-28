@@ -2,10 +2,10 @@ local vfs = import("goluwa/vfs.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local file_path = import("goluwa/filesystem/path.lua")
 local AABB = import("goluwa/structs/aabb.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Material = import("goluwa/render3d/material/material.lua")
-local model_loader = import("goluwa/render3d/model_loader.lua")
-local model_file = import("goluwa/render3d/model_file.lua")
+local model_loader = import("goluwa/render3d/model/model_loader.lua")
+local model_file = import("goluwa/render3d/model/model_file.lua")
 
 model_loader.AddModelDecoder("mesh", function(
 	path,

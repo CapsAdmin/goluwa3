@@ -1,7 +1,7 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local ORIGIN = Vec3(0, 0, 0)
 
 local function make_rotation(pitch, yaw, roll)

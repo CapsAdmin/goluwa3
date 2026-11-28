@@ -1,4 +1,4 @@
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local brush_hull = import("goluwa/physics/brush_hull.lua")
 local units = import("goluwa/static_world/units.lua")

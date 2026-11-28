@@ -9,8 +9,8 @@ T.Test3D("visual retries a model that failed once the content that has it is mou
 	fs.write_file(
 		dir .. "models/visual_retry_box.lua",
 		[[
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 return {
 	name = "visual_retry_box",
 	kind = "procedural_model",
@@ -68,7 +68,7 @@ T.Test3D("a visual skips model polygons that never got a mesh", function()
 	fs.write_file(
 		dir .. "models/visual_empty_polygon.lua",
 		[[
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 return {
 	name = "visual_empty_polygon",
 	kind = "procedural_model",

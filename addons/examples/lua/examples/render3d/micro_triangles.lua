@@ -2,9 +2,9 @@ local ffi = require("ffi")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 import("lua/saved_views.lua").SetScene{
 	MICRO_GRID = os.getenv("MICRO_GRID") or "24",
 	MICRO_SUBDIVISIONS = os.getenv("MICRO_SUBDIVISIONS") or "6",

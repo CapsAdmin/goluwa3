@@ -53,7 +53,7 @@ return {
 							OnClick = ||-> do
 								if not RENDER_3D then return end
 
-								local entity = import("goluwa/render3d/shapes.lua").Box{
+								local entity = import("goluwa/render3d/model/shapes.lua").Box{
 									Name = "Test Box",
 									Collision = false,
 									RigidBody = false,

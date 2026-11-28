@@ -1,10 +1,10 @@
 local ffi = require("ffi")
 local bit = require("bit")
-local build = import("goluwa/render3d/cluster_lod/build.lua")
-local hierarchy = import("goluwa/render3d/cluster_lod/hierarchy.lua")
+local build = import("goluwa/render3d/model/cluster_lod/build.lua")
+local hierarchy = import("goluwa/render3d/model/cluster_lod/hierarchy.lua")
 local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
-local gltf_vertices = import("goluwa/render3d/gltf_vertices.lua")
-local format = import("goluwa/render3d/cluster_stream/format.lua")
+local gltf_vertices = import("goluwa/render3d/model/gltf_vertices.lua")
+local format = import("goluwa/render3d/model/cluster_stream/format.lua")
 local band, bor, lshift, rshift = bit.band, bit.bor, bit.lshift, bit.rshift
 local floor, ceil, max, min, abs, sqrt = math.floor, math.ceil, math.max, math.min, math.abs, math.sqrt
 local bake = {}

@@ -1,5 +1,5 @@
 local objects = import("goluwa/objects/objects.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local static_geometry = import("goluwa/static_world/static_geometry.lua")
 local world_pack = import("goluwa/static_world/world_pack.lua")
 local units = import("goluwa/static_world/units.lua")

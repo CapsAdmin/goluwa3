@@ -1,5 +1,5 @@
 local ffi = require("ffi")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local vertex_math = import("goluwa/render3d/vertex_math.lua")
 local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
 local VertexType = vertex_math.VertexType

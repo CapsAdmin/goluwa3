@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local surface_conditions = import("goluwa/render3d/surfaces/surface_conditions.lua")
 local weapon_effects = import("lua/weapon_effects.lua")
 local Color = import("goluwa/structs/color.lua")

@@ -3,7 +3,7 @@ local Color = import("goluwa/structs/color.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local media = import("goluwa/render3d/media/media.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local assets = import("goluwa/assets.lua")
 import("goluwa/render3d/raytraced/radiance_cache.lua").VISIBILITY_RAYS = 0
 local root = Entity.New{Name = "pbr_parameters"}

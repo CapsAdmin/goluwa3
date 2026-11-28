@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local OffsetAllocator = import("goluwa/render3d/offset_allocator.lua")
+local OffsetAllocator = import("goluwa/render3d/model/offset_allocator.lua")
 
 local function check_free_layout(pool, live)
 	local used = 0

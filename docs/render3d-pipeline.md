@@ -67,7 +67,7 @@ Only surfaces whose material sets `DecalReceiver` (1 terrain, 2 static objects; 
 
 ## Materials
 
-- `Material.New{...}`: unknown keys are errors. **A raw `Material.New{}` is fully metallic** (`MetallicMultiplier` 1, a tinted mirror); `shapes.Material` (`goluwa/render3d/shapes.lua`) has matte defaults. Set metallic to 0 explicitly in scratch scenes before judging shading.
+- `Material.New{...}`: unknown keys are errors. **A raw `Material.New{}` is fully metallic** (`MetallicMultiplier` 1, a tinted mirror); `shapes.Material` (`goluwa/render3d/model/shapes.lua`) has matte defaults. Set metallic to 0 explicitly in scratch scenes before judging shading.
 - Material properties are versioned: changing one stamps a version, and everything derived (upload keys, pipeline uniform memos, `BatchTable` records) follows the version. In-place changes of a vector/color or direct field writes are invisible: call `material:Touch()` afterwards, and only when something changed. Tests: `batch_table.lua`, `material_upload_keys.lua`.
 - `VertexTint` multiplies albedo by vertex colour in the raster only; ray hits do not see it.
 - `AlphaTest`/`AlphaCutoff` discard with derivative sharpened, temporally dithered coverage; `AlphaCoverage` uses the alpha as coverage instead.
@@ -84,7 +84,7 @@ Only surfaces whose material sets `DecalReceiver` (1 terrain, 2 static objects; 
 
 ## LOD
 
-`goluwa/render3d/lod.lua` and the `lod_*` pvars (`lod_level` -1 auto or a forced level, `lod_scale`, `lod_fade`). Polygon3D carries `LODLevel`, `LODDistance` (in bounding radii) and `LODBillboard`. `RenderEntries` holds LOD 0 (raycast, translucent and cpu draws see only that); `GetLODRenderEntries()` holds every level for the scene store. The gpu picks the level by distance and crossfades with complementary dither (`discard_lod_fade()`); shadows hard switch. Billboards (`billboard.lua`, `Visual:SetBillboard(true)`) are baked atlases; material overrides must not apply to `LODBillboard` polygons. Large static models use [cluster-lod.md](cluster-lod.md) instead.
+`goluwa/render3d/model/lod.lua` and the `lod_*` pvars (`lod_level` -1 auto or a forced level, `lod_scale`, `lod_fade`). Polygon3D carries `LODLevel`, `LODDistance` (in bounding radii) and `LODBillboard`. `RenderEntries` holds LOD 0 (raycast, translucent and cpu draws see only that); `GetLODRenderEntries()` holds every level for the scene store. The gpu picks the level by distance and crossfades with complementary dither (`discard_lod_fade()`); shadows hard switch. Billboards (`billboard.lua`, `Visual:SetBillboard(true)`) are baked atlases; material overrides must not apply to `LODBillboard` polygons. Large static models use [cluster-lod.md](cluster-lod.md) instead.
 
 ## Parallax and height shells
 

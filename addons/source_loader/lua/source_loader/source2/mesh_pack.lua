@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local bit = require("bit")
-local packed_mesh = import("goluwa/render3d/packed_mesh.lua")
+local packed_mesh = import("goluwa/render3d/model/packed_mesh.lua")
 local vertex_math = import("goluwa/render3d/vertex_math.lua")
 local blob = import("goluwa/codecs/internal/blob.lua")
 local resource = import("lua/source_loader/source2/resource.lua")

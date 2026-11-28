@@ -1,7 +1,7 @@
 local T = import("test/environment.lua")
 local assets = import("goluwa/assets.lua")
 local Texture = import("goluwa/render/texture.lua")
-local model_loader = import("goluwa/render3d/model_loader.lua")
+local model_loader = import("goluwa/render3d/model/model_loader.lua")
 local vfs = import("goluwa/vfs.lua")
 
 local function make_mounted_asset_root(name)

@@ -66,7 +66,7 @@ Screen GI traces from every pixel, but what a ray costs depends on the scene it 
 Measure with `vulkan_memory.Instances` grouped by `debug_name` (`vram_dump`) and compare with `nvidia-smi` for the process.
 
 - `r_max_texture_size` drops mips above that size at upload, for `path` textures only.
-- Streaming (`Texture.New{stream = true}`, `r_texture_streaming`, `r_texture_stream_budget`) is driven by `goluwa/render3d/texture_streaming.lua`; decoding runs on workers and the main thread never waits on a stream. Test it by teleporting a `View` around and printing frame times, with `r_texture_streaming=0` as the control.
+- Streaming (`Texture.New{stream = true}`, `r_texture_streaming`, `r_texture_stream_budget`) is driven by `goluwa/render3d/model/texture_streaming.lua`; decoding runs on workers and the main thread never waits on a stream. Test it by teleporting a `View` around and printing frame times, with `r_texture_streaming=0` as the control.
 
 ## Caches and the slow first start
 

@@ -7,7 +7,7 @@ local WORKER = [[
 	local work = ...
 	local ffi = require("ffi")
 	local gltf = import("goluwa/codecs/gltf.lua")
-	local bake = import("goluwa/render3d/cluster_stream/bake.lua")
+	local bake = import("goluwa/render3d/model/cluster_stream/bake.lua")
 	local buffers = {}
 
 	for index, path in pairs(work.buffer_paths) do

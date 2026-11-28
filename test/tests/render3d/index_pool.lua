@@ -1,7 +1,7 @@
 local T = import("test/environment.lua")
 local ffi = require("ffi")
 local system = import("goluwa/system.lua")
-local index_pool = import("goluwa/render3d/index_pool.lua")
+local index_pool = import("goluwa/render3d/model/index_pool.lua")
 local UInt32Array = ffi.typeof("uint32_t[?]")
 
 local function new_index_buffer(count, seed)

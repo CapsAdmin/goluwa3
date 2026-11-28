@@ -1,10 +1,10 @@
 local T = import("test/environment.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local billboard = import("goluwa/render3d/vfx/billboard.lua")
-local lod = import("goluwa/render3d/lod.lua")
+local lod = import("goluwa/render3d/model/lod.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 

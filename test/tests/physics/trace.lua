@@ -223,7 +223,7 @@ end)
 
 T.TestPhysics("Ray hits on a polygon collision shape carry the material of the polygon", function()
 	local Entity = import("goluwa/entities/entity.lua")
-	local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+	local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 	local poly = Polygon3D.New()
 	poly.Vertices = {
 		{pos = Vec3(-2, 0, -2)},

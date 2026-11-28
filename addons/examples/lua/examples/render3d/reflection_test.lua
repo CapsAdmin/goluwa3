@@ -1,5 +1,5 @@
 local Entity = import("goluwa/entities/entity.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local water = import("goluwa/render3d/water/water.lua")

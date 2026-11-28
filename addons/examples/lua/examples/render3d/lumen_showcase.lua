@@ -1,7 +1,7 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local root = Entity.New{Name = "lumen_showcase"}
 local floor_mat = shapes.Material{Color = Color(0.35, 0.33, 0.30, 1), Roughness = 0.9}
 local dark_mat = shapes.Material{Color = Color(0.12, 0.12, 0.12, 1), Roughness = 0.95}

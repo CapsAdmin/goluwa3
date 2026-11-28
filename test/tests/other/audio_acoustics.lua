@@ -1415,7 +1415,7 @@ T.TestPhysics("audio transmission measures walls on the physics tracer", functio
 	local Entity = import("goluwa/entities/entity.lua")
 	local BoxShape = import("goluwa/physics/shapes/box.lua")
 	local MeshShape = import("goluwa/physics/shapes/mesh.lua")
-	local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+	local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 	local physics = import("goluwa/physics.lua")
 	local tracer = acoustics_cpu.New()
 	local default = acoustics.DEFAULT_MATERIAL

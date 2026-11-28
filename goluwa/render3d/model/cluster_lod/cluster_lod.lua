@@ -3,16 +3,16 @@ local pvars = import("goluwa/cli/pvars.lua")
 local system = import("goluwa/system.lua")
 local thread_pool = import("goluwa/thread_pool.lua")
 local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
-local index_pool = import("goluwa/render3d/index_pool.lua")
+local index_pool = import("goluwa/render3d/model/index_pool.lua")
 local store = import("goluwa/render3d/scene/store.lua")
-local format = import("goluwa/render3d/cluster_lod/format.lua")
+local format = import("goluwa/render3d/model/cluster_lod/format.lua")
 local IndexBuffer = import("goluwa/render/index_buffer.lua")
 local commands = import("goluwa/cli/commands.lua")
 local cluster_lod = {}
 local RecordPointer = ffi.typeof("$ *", format.ClusterRecord)
 local JOB = [=[
 	local input = ...
-	return import("goluwa/render3d/cluster_lod/build.lua").Build(input)
+	return import("goluwa/render3d/model/cluster_lod/build.lua").Build(input)
 ]=]
 pvars.StartGroup("Rendering", "Cluster LOD", {store = false})
 local enabled = pvars.Setup2{

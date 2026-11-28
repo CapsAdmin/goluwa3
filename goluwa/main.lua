@@ -275,7 +275,7 @@ local function run_game(startup_command)
 	if RENDER_3D then vfs.AutorunAddons("render_3d/") end
 
 	if PHYSICS then
-		import("goluwa/render3d/model_loader.lua")
+		import("goluwa/render3d/model/model_loader.lua")
 		vfs.AutorunAddons("physics/")
 	end
 

@@ -1,7 +1,7 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local root = Entity.New{Name = "reflection_plates"}
 local STATIC = {MotionType = "static"}

@@ -1,5 +1,5 @@
 local commands = import("goluwa/cli/commands.lua")
-local bake_scene = import("goluwa/render3d/cluster_stream/bake_scene.lua")
+local bake_scene = import("goluwa/render3d/model/cluster_stream/bake_scene.lua")
 local cluster_stream = import("goluwa/render3d/scene/cluster_stream.lua")
 local gltf_scenes = import("lua/gltf_loader/scenes.lua")
 

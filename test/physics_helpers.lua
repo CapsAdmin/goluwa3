@@ -1,4 +1,4 @@
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local physics = import("goluwa/physics.lua")
 local MeshShape = import("goluwa/physics/shapes/mesh.lua")

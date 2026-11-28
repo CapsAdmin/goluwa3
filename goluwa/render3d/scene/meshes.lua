@@ -4,7 +4,7 @@ local render = import("goluwa/render/render.lua")
 local checkpoints = import("goluwa/render/vulkan/internal/checkpoints.lua")
 local store = import("goluwa/render3d/scene/store.lua")
 local accel = import("goluwa/render3d/scene/accel.lua")
-local index_pool = import("goluwa/render3d/index_pool.lua")
+local index_pool = import("goluwa/render3d/model/index_pool.lua")
 local meshes = {}
 local MeshRow = ffi.typeof([[struct {
 	uint64_t vertex_address;

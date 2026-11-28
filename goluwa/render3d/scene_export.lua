@@ -10,8 +10,8 @@ local heightmap_file = import("goluwa/terrain/heightmap_file.lua")
 local texture_compress = import("goluwa/render/texture_compress.lua")
 local objects = import("goluwa/objects/objects.lua")
 local Material = import("goluwa/render3d/material/material.lua")
-local model_file = import("goluwa/render3d/model_file.lua")
-local model_loader = import("goluwa/render3d/model_loader.lua")
+local model_file = import("goluwa/render3d/model/model_file.lua")
+local model_loader = import("goluwa/render3d/model/model_loader.lua")
 local scene_export = {}
 local MODEL_REFERENCES = {
 	{"model", "ModelPath"},

@@ -1,6 +1,6 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local noise = import("goluwa/math/noise.lua")
-local lod = import("goluwa/render3d/lod.lua")
+local lod = import("goluwa/render3d/model/lod.lua")
 local MeshBuilder = import("lua/foliage/mesh_builder.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local textures = import("lua/foliage/textures.lua")

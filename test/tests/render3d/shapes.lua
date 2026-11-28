@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 
 local function winding_dot(poly, first)

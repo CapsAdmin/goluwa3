@@ -631,7 +631,7 @@ function RigidBody:LoadShapeModel()
 	self.shape_load_id = (self.shape_load_id or 0) + 1
 	local load_id = self.shape_load_id
 
-	import("goluwa/render3d/model_loader.lua").LoadModel(
+	import("goluwa/render3d/model/model_loader.lua").LoadModel(
 		path,
 		function(model)
 			if not self:IsValid() or self.shape_load_id ~= load_id then return end

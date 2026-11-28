@@ -1,10 +1,10 @@
 -- glw: --3d
 local frame_benchmark = import("goluwa/render3d/frame_benchmark.lua")
 local test_scene = import("goluwa/render3d/test_scene.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")

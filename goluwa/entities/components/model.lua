@@ -46,7 +46,7 @@ function META:Rebuild()
 	local owner = self.Owner
 
 	if self.ModelPath:ends_with(".lua") then
-		self.material, self.children = import("goluwa/render3d/shapes.lua").BuildModelAsset(
+		self.material, self.children = import("goluwa/render3d/model/shapes.lua").BuildModelAsset(
 			owner,
 			self.ModelPath,
 			self.Material or self.MaterialConfig,
@@ -60,7 +60,7 @@ end
 function META:OnMaterialChanged()
 	if not (self.initialized and self.children) then return end
 
-	self.material = import("goluwa/render3d/shapes.lua").Material(self.Material or self.MaterialConfig)
+	self.material = import("goluwa/render3d/model/shapes.lua").Material(self.Material or self.MaterialConfig)
 
 	for _, child in ipairs(self.children) do
 		if child.uses_model_material then

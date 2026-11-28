@@ -19,7 +19,7 @@ local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local envprobe = import("goluwa/render3d/lighting/envprobe.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
-local cluster_lod = import("goluwa/render3d/cluster_lod/cluster_lod.lua")
+local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local skinning = import("goluwa/render3d/animation/skinning.lua")
 local gpu_culling = import("goluwa/render3d/gpu_culling.lua")
 local water = import("goluwa/render3d/water/water.lua")
@@ -1308,7 +1308,7 @@ function render3d.Initialize(config)
 	gpu_culling.Initialize()
 	import("goluwa/render3d/aa/frame_generation.lua")
 	render3d.initializing = false
-	import("goluwa/render3d/model_loader.lua")
+	import("goluwa/render3d/model/model_loader.lua")
 	event.Call("Render3DInitialized")
 	render3d.ready = true
 end

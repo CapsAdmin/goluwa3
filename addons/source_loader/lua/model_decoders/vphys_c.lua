@@ -1,4 +1,4 @@
-local model_loader = import("goluwa/render3d/model_loader.lua")
+local model_loader = import("goluwa/render3d/model/model_loader.lua")
 local vphys = import("lua/source_loader/source2/vphys.lua")
 
 model_loader.AddModelDecoder("vphys_c", function(path, full_path, mesh_callback, physics_callback)

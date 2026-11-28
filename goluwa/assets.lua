@@ -865,7 +865,7 @@ assets.RegisterCategory(
 				return entry
 			end
 
-			import("goluwa/render3d/model_loader.lua").LoadModel(
+			import("goluwa/render3d/model/model_loader.lua").LoadModel(
 				path,
 				function(data)
 					entry.value = data

@@ -1,5 +1,5 @@
 local model_loader = {}
-import.loaded["goluwa/render3d/model_loader.lua"] = model_loader
+import.loaded["goluwa/render3d/model/model_loader.lua"] = model_loader
 local callback = import("goluwa/callback.lua")
 local event = import("goluwa/event.lua")
 local resource = import("goluwa/resource.lua")
@@ -247,6 +247,6 @@ function model_loader.LoadModel(path, callback, callback2, on_fail)
 	return true
 end
 
-import.loaded["goluwa/render3d/model_loader.lua"] = model_loader
-import("goluwa/render3d/model_decoders/mesh.lua")
+import.loaded["goluwa/render3d/model/model_loader.lua"] = model_loader
+import("goluwa/render3d/model/model_decoders/mesh.lua")
 return model_loader

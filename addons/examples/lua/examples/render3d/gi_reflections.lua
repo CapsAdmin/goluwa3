@@ -3,7 +3,7 @@ local Vec2 = import("goluwa/structs/vec2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local ShadowMap = import("goluwa/render3d/shadows/shadow_map.lua")
 import("lua/saved_views.lua").SetScene()
 local static_body = {MotionType = "static", Friction = 0.8, Restitution = 0}
@@ -919,7 +919,7 @@ for i, x in ipairs{-40, 0, 40, 80, 120, 160, 200} do
 end
 
 do
-	local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+	local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 	local RADIUS, RINGS, SEGMENTS, SPIKES = 14, 64, 128, 70
 
 	local function noise(x, y, z)

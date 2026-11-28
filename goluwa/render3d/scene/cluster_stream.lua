@@ -13,8 +13,8 @@ local gbuffer_instancing = import("goluwa/render3d/gbuffer_instancing.lua")
 local orientation = import("goluwa/render3d/orientation.lua")
 local shader_features = import("goluwa/render3d/shader_features.lua")
 local vertex_math = import("goluwa/render3d/vertex_math.lua")
-local OffsetAllocator = import("goluwa/render3d/offset_allocator.lua")
-local format = import("goluwa/render3d/cluster_stream/format.lua")
+local OffsetAllocator = import("goluwa/render3d/model/offset_allocator.lua")
+local format = import("goluwa/render3d/model/cluster_stream/format.lua")
 local band, bor = bit.band, bit.bor
 local sqrt, max, min, floor = math.sqrt, math.max, math.min, math.floor
 local cluster_stream = {}
@@ -255,7 +255,7 @@ local function build_nodes(geometry)
 		end
 	end
 
-	local hierarchy = import("goluwa/render3d/cluster_lod/hierarchy.lua")
+	local hierarchy = import("goluwa/render3d/model/cluster_lod/hierarchy.lua")
 	local runs = {}
 	hierarchy.KdSplit(ids, cx, cy, cz, 0, n, 8, runs)
 	local leaves = {}

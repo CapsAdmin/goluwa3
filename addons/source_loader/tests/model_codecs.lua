@@ -169,7 +169,7 @@ T.Test("the model decoder job gives the same result on a worker as inline", func
 	if not mounted then return end
 
 	local thread_pool = import("goluwa/thread_pool.lua")
-	local model_loader = import("goluwa/render3d/model_loader.lua")
+	local model_loader = import("goluwa/render3d/model/model_loader.lua")
 	local pvars = import("goluwa/cli/pvars.lua")
 	local results = {}
 

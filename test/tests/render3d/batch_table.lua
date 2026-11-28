@@ -2,9 +2,9 @@ local T = import("test/environment.lua")
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local Buffer = import("goluwa/render/vulkan/internal/buffer.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
-local BatchTable = import("goluwa/render3d/batch_table.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
+local BatchTable = import("goluwa/render3d/model/batch_table.lua")
 local objects = import("goluwa/objects/objects.lua")
 local Record = ffi.typeof([[struct {
 	uint32_t addresses[4];

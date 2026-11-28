@@ -1,6 +1,6 @@
 local frame_benchmark = import("goluwa/render3d/frame_benchmark.lua")
 local test_scene = import("goluwa/render3d/test_scene.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")

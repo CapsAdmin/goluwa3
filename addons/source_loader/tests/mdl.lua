@@ -3,7 +3,7 @@ local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local steam = import("goluwa/steam/steam.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local transform = import("goluwa/entities/components/transform.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -106,7 +106,7 @@ end)
 T.Test("mdl ragdoll models report a solid per physics bone placed at its bone", function()
 	if not T.HasGmod() then return T.Unavailable("gmod content not mounted") end
 
-	local model_loader = import("goluwa/render3d/model_loader.lua")
+	local model_loader = import("goluwa/render3d/model/model_loader.lua")
 	local loaded
 
 	model_loader.LoadModel("models/props_junk/cardboard_box002a_gib01.mdl", function(data)
@@ -130,7 +130,7 @@ end)
 T.Test("mdl models without ragdoll constraints have no ragdoll data", function()
 	if not T.HasGmod() then return T.Unavailable("gmod content not mounted") end
 
-	local model_loader = import("goluwa/render3d/model_loader.lua")
+	local model_loader = import("goluwa/render3d/model/model_loader.lua")
 	local loaded
 
 	model_loader.LoadModel("models/props_c17/oildrum001.mdl", function(data)

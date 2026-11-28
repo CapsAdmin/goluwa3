@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local BuddyPool = import("goluwa/render3d/buddy_pool.lua")
+local BuddyPool = import("goluwa/render3d/model/buddy_pool.lua")
 
 T.Test("Buddy pool hands out rooms that are aligned to their size and do not overlap", function()
 	local pool = BuddyPool.New(2 ^ 12, 2, 8)

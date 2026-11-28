@@ -259,8 +259,8 @@ return {
 					if not RENDER_3D then return {} end
 
 					import("goluwa/render3d/render3d.lua")
-					Polygon3D = import("goluwa/render3d/polygon_3d.lua")
-					shapes = import("goluwa/render3d/shapes.lua")
+					Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
+					shapes = import("goluwa/render3d/model/shapes.lua")
 					Material = import("goluwa/render3d/material/material.lua")
 					ModelPreview = import("goluwa/render3d/model_preview.lua")
 					return build_definitions()

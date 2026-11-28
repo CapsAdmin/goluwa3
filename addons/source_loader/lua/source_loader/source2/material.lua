@@ -10,7 +10,7 @@ local resource = import("lua/source_loader/source2/resource.lua")
 local vtex_c = import("lua/codecs/vtex_c.lua")
 local legacy_material = import("lua/source_loader/source2/legacy_material.lua")
 local texture_convert = import("lua/source_loader/source2/texture_convert.lua")
-import("goluwa/render3d/texture_streaming.lua")
+import("goluwa/render3d/model/texture_streaming.lua")
 local material = {}
 local infos = {}
 local materials = {}

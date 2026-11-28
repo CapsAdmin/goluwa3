@@ -1,6 +1,6 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local MeshBuilder = import("lua/foliage/mesh_builder.lua")
-local lod = import("goluwa/render3d/lod.lua")
+local lod = import("goluwa/render3d/model/lod.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local trees = {}
 local cos, sin, rad, sqrt, abs, max, min, floor = math.cos, math.sin, math.rad, math.sqrt, math.abs, math.max, math.min, math.floor

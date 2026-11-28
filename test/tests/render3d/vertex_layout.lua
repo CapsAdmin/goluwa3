@@ -450,7 +450,7 @@ T.Test("packed normals and tangents survive a split and a join", function()
 end)
 
 T.Test("a split packed on a worker unpacks to the split of the same vertices", function()
-	local packed_mesh = import("goluwa/render3d/packed_mesh.lua")
+	local packed_mesh = import("goluwa/render3d/model/packed_mesh.lua")
 	local blob = import("goluwa/codecs/internal/blob.lua")
 	local count = 5
 

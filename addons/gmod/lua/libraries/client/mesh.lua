@@ -1,4 +1,4 @@
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 
 function gine.env.Mesh()
 	return gine.WrapObject(Polygon3D.New(), "IMesh")

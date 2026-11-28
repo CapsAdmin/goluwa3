@@ -9,7 +9,7 @@ local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Color = import("goluwa/structs/color.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local Texture = import("goluwa/render/texture.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local Entity = import("goluwa/entities/entity.lua")
@@ -17,7 +17,7 @@ local media = import("goluwa/render3d/media/media.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local cluster_stream = import("goluwa/render3d/scene/cluster_stream.lua")
-local bake_scene = import("goluwa/render3d/cluster_stream/bake_scene.lua")
+local bake_scene = import("goluwa/render3d/model/cluster_stream/bake_scene.lua")
 local gltf_scene_loader = {}
 
 local function decompose_node_matrix(m)
@@ -88,7 +88,7 @@ local function set_node_transform(transform, node)
 	end
 end
 
-local build_vertex_data = import("goluwa/render3d/gltf_vertices.lua").Build
+local build_vertex_data = import("goluwa/render3d/model/gltf_vertices.lua").Build
 local MAX_SAMPLED_MIP_LOD = 4
 local KEEP_PACKED_INDEX_COUNT = 4096 * 3
 

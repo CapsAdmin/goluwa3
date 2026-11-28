@@ -1,7 +1,7 @@
 local assets = import("goluwa/assets.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local shapes = import("goluwa/render3d/shapes.lua")
-local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
+local shapes = import("goluwa/render3d/model/shapes.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local gallery = import("lua/foliage/gallery.lua")
 
