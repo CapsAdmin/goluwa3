@@ -3,7 +3,7 @@ local RenderPass = import("goluwa/render3d/render_pass.lua")
 local ambient_occlusion = import("goluwa/render3d/ambient_occlusion.lua")
 local system = import("goluwa/system.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
-local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
+local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 return RenderPass.RegisterPass{
 	Name = "ambient_occlusion_debug",
 	Requires = {"ambient_occlusion"},

@@ -1,7 +1,7 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local RenderPass = import("goluwa/render3d/render_pass.lua")
-local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
-local terrain_shadow = import("goluwa/render3d/terrain_shadow.lua")
+local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
+local terrain_shadow = import("goluwa/render3d/shadows/terrain_shadow.lua")
 local SUN_EPSILON = 0.0005
 local sun_marched = {0, 0, 0}
 

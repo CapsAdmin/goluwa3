@@ -4,7 +4,7 @@ local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
-local ShadowMap = import("goluwa/render3d/shadow_map.lua")
+local ShadowMap = import("goluwa/render3d/shadows/shadow_map.lua")
 import("lua/saved_views.lua").SetScene()
 local static_body = {MotionType = "static", Friction = 0.8, Restitution = 0}
 

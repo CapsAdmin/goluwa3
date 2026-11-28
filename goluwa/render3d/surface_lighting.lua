@@ -2,7 +2,7 @@ local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local assets = import("goluwa/assets.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
-local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
+local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 local scene_lights = import("goluwa/render3d/scene_lights.lua")
 local ibl = import("goluwa/render3d/ibl.lua")
 local envprobe = import("goluwa/render3d/envprobe.lua")
@@ -42,7 +42,7 @@ local ray_shadow_samples = pvars.Setup2{
 }
 pvars.EndGroup()
 surface_lighting.PASS_PATHS = {
-	"goluwa/render3d/passes/ray_shadows.lua",
+	"goluwa/render3d/shadows/ray_shadows_pass.lua",
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/translucent/translucent_pass.lua",
 	"goluwa/render3d/passes/path_trace.lua",

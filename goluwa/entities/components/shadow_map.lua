@@ -1,6 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
-local ShadowMapObject = import("goluwa/render3d/shadow_map.lua")
+local ShadowMapObject = import("goluwa/render3d/shadows/shadow_map.lua")
 local ShadowMap = objects.CreateTemplate("shadow_map")
 
 local function after_map(callback)

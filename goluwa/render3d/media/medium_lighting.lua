@@ -1,6 +1,6 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
-local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
+local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 local scene_lights = import("goluwa/render3d/scene_lights.lua")
 local medium_lighting = {}
 

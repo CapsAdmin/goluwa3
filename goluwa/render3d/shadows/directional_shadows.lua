@@ -1,8 +1,8 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
-local ShadowMap = import("goluwa/render3d/shadow_map.lua")
+local ShadowMap = import("goluwa/render3d/shadows/shadow_map.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
-local terrain_shadow = import("goluwa/render3d/terrain_shadow.lua")
+local terrain_shadow = import("goluwa/render3d/shadows/terrain_shadow.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local directional_shadows = {}
 directional_shadows.MAX_CASCADES = 4

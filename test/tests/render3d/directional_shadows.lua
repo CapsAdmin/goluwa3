@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 import("goluwa/render3d/render3d.lua")
-local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
+local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 local Color = import("goluwa/structs/color.lua")
 
 T.Test("render3d primary sun color is the sun light's color", function()
