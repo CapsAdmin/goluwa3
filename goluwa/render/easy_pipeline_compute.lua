@@ -199,20 +199,20 @@ do
 		"LocalSize",
 		"DescriptorSetCount",
 		"TimingGroup",
-			"OnPreDraw",
-			"ColorFormat",
-			"DepthFormat",
-			"DescriptorSetsPerFrame",
-			"DontCreateFramebuffers",
-			"LazyFramebuffers",
-			"FramebufferCount",
-			"FramebufferSize",
-			"Scale",
-			"DepthClear",
-			"ReadOnlyDepth",
-			"ClearColors",
-			"MipMapLevels",
-			"ColorImageUsage",
+		"OnPreDraw",
+		"ColorFormat",
+		"DepthFormat",
+		"DescriptorSetsPerFrame",
+		"DontCreateFramebuffers",
+		"LazyFramebuffers",
+		"FramebufferCount",
+		"FramebufferSize",
+		"Scale",
+		"DepthClear",
+		"ReadOnlyDepth",
+		"ClearColors",
+		"MipMapLevels",
+		"ColorImageUsage",
 	}
 
 	local function build_compute(config)
@@ -522,7 +522,85 @@ do
 		end
 	end
 
-	local function declare_images(config, storage_keys, sampled_keys, constructor)
+	local function expand_attachment_images(config)
+		if not config.StorageImages then return config, "" end
+
+		local color_formats, debug_views = glsl_meta.get_color_formats(config)
+		local attachment_index_of_name = base.get_attachment_index_of_name(debug_views)
+		local images = {}
+		local writers = {}
+		local first_image
+
+		for i, info in ipairs(config.StorageImages) do
+			local shorthand = info.Attachment ~= nil
+
+			for key in pairs(info) do
+				if key ~= "Attachment" and key ~= "DstStage" then shorthand = false end
+			end
+
+			if shorthand then
+				local index = attachment_index_of_name[info.Attachment] or
+					error(
+						"EasyPipelineCompute.New: " .. tostring(config.Name) .. " has no attachment named " .. tostring(info.Attachment),
+						3
+					)
+				local format = color_formats[index]
+				local qualifier = glsl_meta.STORAGE_IMAGE_FORMATS[format] or
+					error(
+						"EasyPipelineCompute.New: attachment " .. info.Attachment .. " of " .. tostring(config.Name) .. " has format " .. tostring(format) .. ", which compute cannot write",
+						3
+					)
+				local name = "out_" .. info.Attachment
+				local components = #debug_views[index].swizzle
+				local value_type = components == 1 and "float" or "vec" .. components
+				local padded = components == 4 and
+					"value" or
+					components == 3 and
+					"vec4(value, 1.0)" or
+					components == 2 and
+					"vec4(value, 0.0, 0.0)" or
+					"vec4(value, 0.0, 0.0, 0.0)"
+				images[i] = {
+					Name = name,
+					Format = qualifier,
+					Access = "writeonly",
+					Attachment = info.Attachment,
+					DstStage = info.DstStage or "all_commands",
+				}
+				first_image = first_image or name
+				writers[#writers + 1] = string.format(
+					"void set_%s(%s value) { imageStore(%s, pass_pixel, %s); }\n",
+					info.Attachment,
+					value_type,
+					name,
+					padded
+				)
+			else
+				images[i] = info
+			end
+		end
+
+		if not first_image then return config, "" end
+
+		local expanded = table.shallow_copy(config)
+		expanded.StorageImages = images
+		expanded.LocalSize = config.LocalSize or {x = 8, y = 8, z = 1}
+		return expanded,
+		table.concat{
+			"ivec2 pass_pixel;\nivec2 pass_size;\nvec2 pass_coord;\nvec2 in_uv;\n",
+			"bool pass_init() {\n",
+			"\tpass_pixel = ivec2(gl_GlobalInvocationID.xy);\n",
+			"\tpass_size = imageSize(",
+			first_image,
+			");\n",
+			"\tpass_coord = vec2(pass_pixel) + 0.5;\n",
+			"\tin_uv = pass_coord / vec2(pass_size);\n",
+			"\treturn all(lessThan(pass_pixel, pass_size));\n}\n",
+			table.concat(writers),
+		}
+	end
+
+	local function declare_images(config, storage_keys, sampled_keys, constructor, helper_glsl)
 		local storage_images = {}
 		local sampled_images = {}
 		local descriptor_sets = {}
@@ -597,7 +675,13 @@ do
 		compute_config.StorageImages = nil
 		compute_config.SampledImages = nil
 		compute_config.DescriptorSets = descriptor_sets
-		compute_config.CustomDeclarations = table.concat(declarations) .. (config.CustomDeclarations or "")
+		compute_config.CustomDeclarations = table.concat(declarations) .. (
+				helper_glsl or
+				""
+			) .. (
+				config.CustomDeclarations or
+				""
+			)
 		return compute_config, storage_images, sampled_images, binding_of_name
 	end
 
@@ -630,7 +714,14 @@ do
 			return self
 		end
 
-		local compute_config, storage_images, sampled_images, binding_of_name = declare_images(config, storage_image_keys, sampled_image_keys, "EasyPipelineCompute.New")
+		local expanded, helper_glsl = expand_attachment_images(config)
+		local compute_config, storage_images, sampled_images, binding_of_name = declare_images(
+			expanded,
+			storage_image_keys,
+			sampled_image_keys,
+			"EasyPipelineCompute.New",
+			helper_glsl
+		)
 		compute_config.OnDraw = nil
 
 		if compute_config.DescriptorSetCount == nil then
