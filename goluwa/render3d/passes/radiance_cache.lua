@@ -181,7 +181,7 @@ local function pass_shade()
 			radiance_cache.IsShadeRayGeneration() and
 			{declarations = ""} or
 			nil,
-		StorageImages = {{binding_index = BINDING_OUTPUT, dst_stage = "compute"}},
+		StorageImages = {{binding_index = BINDING_OUTPUT, attachment = "radiance_cache_ray_radiance", dst_stage = "compute"}},
 		StorageBuffers = shade_buffers,
 		UniformBuffers = {data_uniform()},
 		OnDraw = function(self, cmd, fb, frame, desc)
@@ -459,7 +459,7 @@ end
 local function pass_update(name, texels, integrate)
 	local color_formats = {{integrate.atlas_format[1], {name, "rgba"}}}
 	local storage_images = {
-		{binding_index = BINDING_OUTPUT, dst_stage = "compute"},
+		{binding_index = BINDING_OUTPUT, attachment = name, dst_stage = "compute"},
 		{
 			binding_index = BINDING_STATE,
 			get_texture = function(self)
@@ -689,6 +689,7 @@ local function pass_probe_data()
 		StorageImages = {
 			{
 				binding_index = BINDING_OUTPUT,
+				attachment = "radiance_cache_probe_data",
 				dst_stage = radiance_cache.RTSupported() and
 					{"compute", "ray_tracing_shader_khr"} or
 					"compute",
@@ -842,6 +843,7 @@ local function pass_guide()
 		StorageImages = {
 			{
 				binding_index = BINDING_OUTPUT,
+				attachment = "radiance_cache_guide",
 				dst_stage = radiance_cache.RTSupported() and
 					{"compute", "ray_tracing_shader_khr"} or
 					"compute",
@@ -985,7 +987,7 @@ local function pass_probe_debug()
 		ColorFormat = {{"r16g16b16a16_sfloat", {"radiance_cache_probe_debug", "rgba"}}},
 		FramebufferCount = 1,
 		LocalSize = {x = 8, y = 8, z = 1},
-		StorageImages = {{binding_index = BINDING_OUTPUT, dst_stage = {"compute", "fragment"}}},
+		StorageImages = {{binding_index = BINDING_OUTPUT, attachment = "radiance_cache_probe_debug", dst_stage = {"compute", "fragment"}}},
 		UniformBuffers = {data_uniform()},
 		OnDraw = function(self, cmd, fb, frame, desc)
 			if radiance_cache.GetDebugProbes() == 0 then return end
@@ -1198,7 +1200,7 @@ local function pass_scene_debug()
 		ColorFormat = {{"r16g16b16a16_sfloat", {"radiance_cache_scene_debug", "rgba"}}},
 		FramebufferCount = 1,
 		LocalSize = {x = 8, y = 8, z = 1},
-		StorageImages = {{binding_index = BINDING_OUTPUT, dst_stage = {"compute", "fragment"}}},
+		StorageImages = {{binding_index = BINDING_OUTPUT, attachment = "radiance_cache_scene_debug", dst_stage = {"compute", "fragment"}}},
 		PresentTexture = function()
 			if radiance_cache.GetDebugSceneMode() == 0 then return nil end
 

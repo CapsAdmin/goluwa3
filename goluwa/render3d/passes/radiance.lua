@@ -319,11 +319,11 @@ local function restir_uniform(trace, filter_iteration)
 	}
 end
 
-local function storage_images(count)
+local function storage_images(attachments)
 	local images = {}
 
-	for i = 1, count do
-		images[i] = {binding_index = BINDING_OUTPUT + i - 1, attachment = i, dst_stage = "compute"}
+	for i, name in ipairs(attachments) do
+		images[i] = {binding_index = BINDING_OUTPUT + i - 1, attachment = name, dst_stage = "compute"}
 	end
 
 	return images
@@ -1075,7 +1075,7 @@ local function pass_pick()
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images(1),
+		StorageImages = storage_images({"restir_pick"}),
 		UniformBuffers = {restir_uniform(false)},
 		CustomDeclarations = [[
 			layout(set = 0, binding = 0, r32f) uniform writeonly image2D out_pick;
@@ -1455,7 +1455,7 @@ local function pass_rays()
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images(1),
+		StorageImages = storage_images({"restir_traced"}),
 		StorageBuffers = {{binding_index = BINDING_WORK_LIST}},
 		UniformBuffers = {restir_uniform(false)},
 		OnDraw = function(self, cmd, fb, frame, desc)
@@ -1668,7 +1668,7 @@ local function pass_trace()
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images(5),
+		StorageImages = storage_images({"restir_trace_diffuse_origin", "restir_trace_diffuse_ray", "restir_trace_diffuse_hit", "restir_trace_specular_ray", "restir_trace_specular_hit"}),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {
 			{binding_index = BINDING_EMITTERS},
@@ -1977,7 +1977,7 @@ local function pass_candidates()
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = list.extend(storage_images(5), read_attachments("radiance_trace", BINDING_TRACE_RECORDS, 5)),
+		StorageImages = list.extend(storage_images({"restir_candidate_position", "restir_candidate_radiance", "restir_candidate_normal", "restir_candidate_specular", "restir_candidate_specular_distance"}), read_attachments("radiance_trace", BINDING_TRACE_RECORDS, 5)),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_WORK_LIST}},
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
@@ -2242,7 +2242,7 @@ local function specular_emitter_pass(config)
 		FramebufferCount = config.FramebufferCount,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = list.extend(storage_images(3), config.StorageImages),
+		StorageImages = list.extend(storage_images({config.Name .. "_sample", config.Name .. "_receiver", config.Name .. "_normal"}), config.StorageImages),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_WORK_LIST}},
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
@@ -2478,7 +2478,7 @@ local function pass_temporal()
 		FramebufferCount = 2,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images(6),
+		StorageImages = storage_images({"restir_reservoir_position", "restir_reservoir_radiance", "restir_reservoir_normal", "restir_geometry", "restir_receiver", "restir_geometric_normal"}),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		OnPreDraw = function(self, cmd, frame, desc)
@@ -2740,7 +2740,7 @@ local function pass_spatial()
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images(7),
+		StorageImages = storage_images({"restir_raw", "restir_spatial_position", "restir_spatial_radiance", "restir_spatial_normal", "restir_spatial_receiver", "restir_raw_effective", "restir_raw_specular"}),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		OnPreDraw = function(self, cmd, frame, desc)
@@ -2987,7 +2987,7 @@ local function pass_accumulate()
 		FramebufferCount = 2,
 		Scale = radiance.GetScale,
 		LocalSize = LOCAL_SIZE,
-		StorageImages = storage_images(5),
+		StorageImages = storage_images({"restir_accumulated", "restir_history_length", "restir_accumulated_irradiance", "restir_accumulated_specular", "restir_specular_tracking"}),
 		UniformBuffers = {restir_uniform(false)},
 		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_color;
