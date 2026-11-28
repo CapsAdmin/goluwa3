@@ -1669,7 +1669,7 @@ function draw.CreateStream(config)
 		flags = config.occlusion and draw.STREAM_OCCLUSION or 0,
 		room = config.room,
 		shadow_room = config.shadow_room or 0,
-		traced = config.traced and render.GetDevice().ray_tracing_supported or nil,
+		traced = config.traced and render.GetDevice().acceleration_structure_supported or nil,
 		row_count = 0,
 	}
 

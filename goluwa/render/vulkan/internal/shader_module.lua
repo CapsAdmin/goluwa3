@@ -5,6 +5,7 @@ local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local glslang = import("goluwa/bindings/glslang.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local crypto = import("goluwa/crypto.lua")
+local ray_query_emulation = import("goluwa/render/vulkan/internal/ray_query_emulation.lua")
 local ShaderModule = objects.CreateTemplate("vulkan_shader_module")
 local dump_glsl
 local shader_module_cache = setmetatable({}, {__mode = "k"})
@@ -233,6 +234,10 @@ local function get_or_create_cached_module(device, glsl, type, name)
 end
 
 function ShaderModule.New(device, glsl, type, name)
+	if device.ray_query_emulated and glsl:find("GL_EXT_ray_query", 1, true) then
+		glsl = ray_query_emulation.Rewrite(glsl)
+	end
+
 	local record = get_or_create_cached_module(device, glsl, type, name)
 	record.ref_count = record.ref_count + 1
 	return ShaderModule:CreateObject{ptr = record.ptr, device = device, cache_record = record}

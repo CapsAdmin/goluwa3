@@ -478,7 +478,10 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		pNextChain = demoteFeatures
 	end
 
-	local has_ray_tracing = os.getenv("GOLUWA_NO_RAY_TRACING") ~= "1" and
+	local no_ray_tracing = os.getenv("GOLUWA_NO_RAY_TRACING") == "1"
+	local emulate_ray_query = os.getenv("GOLUWA_RAY_QUERY_EMULATE")
+	local has_ray_tracing = not no_ray_tracing and
+		emulate_ray_query ~= "1" and
 		table.has_value(available_extensions, "VK_KHR_ray_tracing_pipeline")
 	local ray_tracing_supported = false
 	local ray_query_supported = false
@@ -581,6 +584,10 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		end
 	end
 
+	local ray_query_emulated = not ray_tracing_supported and not no_ray_tracing and emulate_ray_query ~= "0"
+
+	if ray_query_emulated then ray_query_supported = true end
+
 	local deviceExtensions = ConstCharArray(#finalExtensions)
 
 	for i, ext in ipairs(finalExtensions) do
@@ -629,6 +636,8 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		extensions = finalExtensions,
 		ray_tracing_supported = ray_tracing_supported,
 		ray_query_supported = ray_query_supported,
+		ray_query_emulated = ray_query_emulated,
+		acceleration_structure_supported = ray_tracing_supported or ray_query_emulated,
 		ray_reorder = ray_reorder,
 		opacity_micromap_supported = opacity_micromap_supported,
 		cluster_acceleration_structure_supported = cluster_acceleration_structure_supported,
@@ -932,6 +941,11 @@ function Device:SetObjectStringTag(handle, object_type, tag_name, value)
 end
 
 function Device:UpdateDescriptorSet(type, descriptorSet, binding_index, ...)
+	if type == "acceleration_structure_khr" and self.ray_query_emulated then
+		local buffer = (...).buffer
+		return self:UpdateDescriptorSet("storage_buffer", descriptorSet, binding_index, buffer, buffer.size)
+	end
+
 	local descriptor_info = nil
 	local pBufferInfo = nil
 	local pImageInfo = nil
@@ -1060,6 +1074,14 @@ function Device:UpdateDescriptorSet(type, descriptorSet, binding_index, ...)
 	end
 
 	vulkan.lib.vkUpdateDescriptorSets(self.ptr[0], 1, descriptorWrites, 0, nil)
+end
+
+function Device:GetDescriptorType(type)
+	if type == "acceleration_structure_khr" and self.ray_query_emulated then
+		return "storage_buffer"
+	end
+
+	return type
 end
 
 function Device:UpdateDescriptorSetBufferArray(descriptorSet, binding_index, buffer_infos, count)

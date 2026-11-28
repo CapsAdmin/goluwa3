@@ -11,7 +11,7 @@ function DescriptorPool.New(device, poolSizes, maxSets)
 	local has_dynamic_buffer = false
 
 	for i, ps in ipairs(poolSizes) do
-		poolSizeArray[i - 1].type = vulkan.vk.e.VkDescriptorType(ps.type)
+		poolSizeArray[i - 1].type = vulkan.vk.e.VkDescriptorType(device:GetDescriptorType(ps.type))
 		poolSizeArray[i - 1].descriptorCount = ps.count or 1
 
 		if ps.type == "uniform_buffer_dynamic" or ps.type == "storage_buffer_dynamic" then

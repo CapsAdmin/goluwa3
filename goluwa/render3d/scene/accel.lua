@@ -8,6 +8,8 @@ local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local POSITION_FIELD = vertex_layout.Get("position")
 local pvars = import("goluwa/cli/pvars.lua")
 local checkpoints = import("goluwa/render/vulkan/internal/checkpoints.lua")
+local ray_query_emulation = import("goluwa/render/vulkan/internal/ray_query_emulation.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local accel = {}
 pvars.StartGroup("Rendering", "Ray tracing", {store = false})
 local compaction = pvars.Setup2{
@@ -88,7 +90,9 @@ local function pool_alloc(size)
 	local pool = {
 		buffer = render.CreateBuffer{
 			byte_size = capacity * BLAS_ALIGN,
-			buffer_usage = {"acceleration_structure_storage_khr", "shader_device_address"},
+			buffer_usage = render.GetDevice().ray_query_emulated and
+				{"storage_buffer", "shader_device_address"} or
+				{"acceleration_structure_storage_khr", "shader_device_address"},
 			memory_property = {"device_local"},
 			label = "scene_blas_pool",
 		},
@@ -192,7 +196,163 @@ function accel.FlushRefits(cmd)
 	refit_count = 0
 end
 
+local function remove_nothing() end
+
+do
+	local LOCAL_SIZE = 256
+	local INDEX_KINDS = {
+		[true] = ray_query_emulation.INDEX_UINT32,
+		[false] = ray_query_emulation.INDEX_UINT16,
+	}
+	local emulated_blas = {Remove = remove_nothing}
+	local pipeline
+	local current
+
+	local function get_pipeline()
+		if pipeline then return pipeline end
+
+		pipeline = EasyPipelineCompute.New{
+			Name = "scene_blas_emulated_build",
+			DescriptorSetCount = 1,
+			LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
+			Block = {
+				{"blas", "uint64_t"},
+				{"vertices", "uint64_t"},
+				{"indices", "uint64_t"},
+				{"stride", "int"},
+				{"index_kind", "int"},
+				{"triangle_count", "int"},
+				{"leaf_count", "int"},
+			},
+			Write = function(self, block)
+				block.blas = current.address
+				block.vertices = current.vertex_address + POSITION_FIELD.offset
+				block.indices = current.index_address
+				block.stride = current.vertex_stride
+				block.index_kind = current.index_address ~= 0 and
+					INDEX_KINDS[not not current.index_is_32] or
+					ray_query_emulation.INDEX_NONE
+				block.triangle_count = current.triangle_count
+				block.leaf_count = ray_query_emulation.GetLeafCount(current.triangle_count)
+				return block
+			end,
+			CustomDeclarations = ray_query_emulation.TRIANGLE_GLSL .. [[
+				layout(buffer_reference, scalar, buffer_reference_align = 8) coherent buffer rq_blas_out {
+					uint64_t vertices;
+					uint64_t indices;
+					uint stride;
+					uint index_kind;
+					uint triangle_count;
+					uint leaf_count;
+					float nodes[];
+				};
+
+				void rq_store_node(rq_blas_out blas, uint node, vec3 lo, vec3 hi) {
+					uint at = node * 6u;
+					blas.nodes[at] = lo.x;
+					blas.nodes[at + 1u] = lo.y;
+					blas.nodes[at + 2u] = lo.z;
+					blas.nodes[at + 3u] = hi.x;
+					blas.nodes[at + 4u] = hi.y;
+					blas.nodes[at + 5u] = hi.z;
+				}
+			]],
+			Shader = [[
+				void main() {
+					rq_blas_out blas = rq_blas_out(compute.blas);
+					uint lane = gl_LocalInvocationID.x;
+					uint leaves = uint(compute.leaf_count);
+					uint first_leaf = leaves - 1u;
+					uint stride = uint(compute.stride);
+					uint index_kind = uint(compute.index_kind);
+					uint triangle_count = uint(compute.triangle_count);
+
+					if (lane == 0u) {
+						blas.vertices = compute.vertices;
+						blas.indices = compute.indices;
+						blas.stride = stride;
+						blas.index_kind = index_kind;
+						blas.triangle_count = triangle_count;
+						blas.leaf_count = leaves;
+					}
+
+					for (uint leaf = lane; leaf < leaves; leaf += ]] .. LOCAL_SIZE .. [[u) {
+						vec3 lo = vec3(1e30);
+						vec3 hi = vec3(-1e30);
+
+						for (uint k = 0u; k < ]] .. ray_query_emulation.LEAF_TRIANGLES .. [[u; k++) {
+							uint primitive = leaf * ]] .. ray_query_emulation.LEAF_TRIANGLES .. [[u + k;
+
+							if (primitive >= triangle_count) break;
+
+							vec3 v0, v1, v2;
+							rq_triangle_vertices(compute.vertices, compute.indices, stride, index_kind, primitive, v0, v1, v2);
+							lo = min(lo, min(v0, min(v1, v2)));
+							hi = max(hi, max(v0, max(v1, v2)));
+						}
+
+						rq_store_node(blas, first_leaf + leaf, lo, hi);
+					}
+
+					for (uint count = leaves >> 1u; count > 0u; count >>= 1u) {
+						memoryBarrierBuffer();
+						barrier();
+
+						for (uint j = lane; j < count; j += ]] .. LOCAL_SIZE .. [[u) {
+							uint node = count - 1u + j;
+							uint left = (node * 2u + 1u) * 6u;
+							uint right = left + 6u;
+							vec3 lo = min(
+								vec3(blas.nodes[left], blas.nodes[left + 1u], blas.nodes[left + 2u]),
+								vec3(blas.nodes[right], blas.nodes[right + 1u], blas.nodes[right + 2u])
+							);
+							vec3 hi = max(
+								vec3(blas.nodes[left + 3u], blas.nodes[left + 4u], blas.nodes[left + 5u]),
+								vec3(blas.nodes[right + 3u], blas.nodes[right + 4u], blas.nodes[right + 5u])
+							);
+							rq_store_node(blas, node, lo, hi);
+						}
+					}
+				}
+			]],
+		}
+		return pipeline
+	end
+
+	function accel.BuildEmulatedBLASes(cmd, jobs, count)
+		local compute = get_pipeline()
+		cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+
+		for i = 1, count do
+			local job = jobs[i]
+
+			if job.blas == nil then
+				local pool, offset, units = pool_alloc(ray_query_emulation.GetBLASSize(job.triangle_count))
+				job.pool = pool
+				job.offset = offset
+				job.units = units
+				job.blas = emulated_blas
+				job.address = pool.buffer:GetDeviceAddress() + offset * BLAS_ALIGN
+			end
+
+			current = job
+			compute:Dispatch(cmd, 1, 1, 1, 1)
+		end
+
+		current = nil
+		cmd:PipelineBarrier{
+			srcStage = "compute",
+			dstStage = {"compute", "fragment", "vertex"},
+			memoryBarrier = true,
+		}
+	end
+end
+
 function accel.BuildBLASes(cmd, jobs, count)
+	if render.GetDevice().ray_query_emulated then
+		return accel.BuildEmulatedBLASes(cmd, jobs, count)
+	end
+
 	local device = render.GetDevice()
 	scratch_alignment = scratch_alignment or
 		math.max(
@@ -481,7 +641,49 @@ function accel.CompactBLASes(cmd)
 	return swapped, count
 end
 
+local function create_emulated_tlas_slot(capacity)
+	local slot = {capacity = capacity}
+	slot.buffer = render.CreateBuffer{
+		byte_size = ray_query_emulation.TLAS_HEADER_BYTES + capacity * accel.INSTANCE_BYTE_SIZE,
+		buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+		memory_property = {"device_local"},
+		label = "scene_tlas_emulated",
+	}
+	slot.tlas = {buffer = slot.buffer, Remove = remove_nothing}
+	slot.header = ffi.new("uint64_t[2]")
+	slot.header[0] = slot.buffer:GetDeviceAddress()
+	slot.region = ffi.new(vk.VkBufferCopy)
+	slot.region.dstOffset = ray_query_emulation.TLAS_HEADER_BYTES
+	slot.last_used = -math.huge
+	return slot
+end
+
+local function build_emulated_tlas(cmd, slot, instance_buffer, count)
+	cmd:PipelineBarrier{
+		srcStage = {"host", "compute", "transfer", "fragment"},
+		dstStage = "transfer",
+		memoryBarrier = true,
+	}
+
+	if count > 0 then
+		slot.region.size = count * accel.INSTANCE_BYTE_SIZE
+		cmd:CopyBuffer(instance_buffer, slot.buffer, slot.region, 1)
+	end
+
+	slot.header[1] = count
+	cmd:UpdateBuffer(slot.buffer, 0, ray_query_emulation.TLAS_HEADER_BYTES, slot.header)
+	cmd:PipelineBarrier{
+		srcStage = "transfer",
+		dstStage = {"compute", "fragment", "vertex"},
+		memoryBarrier = true,
+	}
+end
+
 local function create_tlas_slot(capacity)
+	if render.GetDevice().ray_query_emulated then
+		return create_emulated_tlas_slot(capacity)
+	end
+
 	local slot = {capacity = capacity}
 	slot.geometry = ffi.new(vk.VkAccelerationStructureGeometryKHR)
 	slot.geometry.sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
@@ -553,6 +755,7 @@ do
 				byte_size = compact_rows * accel.INSTANCE_BYTE_SIZE,
 				buffer_usage = {
 					"transfer_dst",
+					"transfer_src",
 					"shader_device_address",
 					"acceleration_structure_build_input_read_only_khr",
 				},
@@ -589,6 +792,14 @@ end
 function accel.BuildTLAS(cmd, instance_buffer, count)
 	local frame = system.GetFrameNumber()
 	local slot = get_free_tlas_slot(frame, count)
+
+	if render.GetDevice().ray_query_emulated then
+		build_emulated_tlas(cmd, slot, instance_buffer, count)
+		slot.last_used = frame
+		current_slot = slot
+		return slot.tlas
+	end
+
 	slot.geometry.geometry.instances.data = instance_buffer:GetDeviceAddress()
 	local ranges = VkRangeInfoArray(1)
 	ranges[0].primitiveCount = count
@@ -625,6 +836,13 @@ function accel.GetPlaceholderTLAS(cmd)
 	if placeholder then return placeholder.tlas end
 
 	local slot = create_tlas_slot(1)
+
+	if render.GetDevice().ray_query_emulated then
+		build_emulated_tlas(cmd, slot, nil, 0)
+		placeholder = slot
+		return slot.tlas
+	end
+
 	local ranges = VkRangeInfoArray(1)
 	ranges[0].primitiveCount = 0
 	slot.tlas:Build(cmd, 1, slot.geometry, ranges, BUILD_PREFER_FAST_TRACE)

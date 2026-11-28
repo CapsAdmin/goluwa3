@@ -69,6 +69,14 @@ function Buffer.New(config)
 	if mesh_storage and device.ray_tracing_supported then
 		usage = {unpack(usage)}
 		table.insert(usage, "acceleration_structure_build_input_read_only_khr")
+	elseif device.ray_query_emulated and type(usage) == "table" then
+		local kept = {}
+
+		for _, u in ipairs(usage) do
+			if not u:starts_with("acceleration_structure_") then kept[#kept + 1] = u end
+		end
+
+		usage = kept
 	end
 
 	local ptr = VkBufferBox()

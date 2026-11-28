@@ -1229,7 +1229,7 @@ function render3d.Initialize(config)
 		local view_projection = camera:BuildViewMatrix() * camera:BuildUnjitteredProjectionMatrix()
 		cluster_lod.SetView(view_projection, camera:GetPosition(), render.GetRenderImageSize().y)
 
-		if render.GetDevice().ray_tracing_supported then
+		if render.GetDevice().acceleration_structure_supported then
 			scene_rt.GetTLAS(render.GetCommandBuffer())
 		else
 			scene_rt.PrepareScene(render.GetCommandBuffer())

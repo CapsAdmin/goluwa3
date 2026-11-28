@@ -350,7 +350,7 @@ function meshes.GetRecord(row)
 end
 
 function meshes.Build(cmd, updated)
-	if not render.GetDevice().ray_tracing_supported then
+	if not render.GetDevice().acceleration_structure_supported then
 		table.clear(pending)
 		return false
 	end

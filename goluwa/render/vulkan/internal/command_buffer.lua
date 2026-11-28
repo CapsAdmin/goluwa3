@@ -298,6 +298,7 @@ function CommandBuffer.New(command_pool)
 		ptr = ptr,
 		command_pool = command_pool,
 		compute_only = command_pool.compute_only,
+		emulated_acceleration_structures = command_pool.device.ray_query_emulated,
 		is_recording = false,
 		recording_serial = 0,
 	}
@@ -1452,8 +1453,20 @@ local COMPUTE_QUEUE_ACCESS = vulkan.vk.e.VkAccessFlagBits{
 	"acceleration_structure_write_khr",
 }
 local ALL_COMMANDS = vulkan.vk.e.VkPipelineStageFlagBits("all_commands")
+-- emulated acceleration structures are built with compute and transfer and read as storage buffers
+local ACCELERATION_STRUCTURE_STAGES = vulkan.vk.e.VkPipelineStageFlagBits{"acceleration_structure_build_khr", "ray_tracing_shader_khr"}
+local EMULATED_STAGES = vulkan.vk.e.VkPipelineStageFlagBits{"compute_shader", "transfer"}
+local ACCELERATION_STRUCTURE_ACCESS = vulkan.vk.e.VkAccessFlagBits{"acceleration_structure_read_khr", "acceleration_structure_write_khr"}
+local EMULATED_ACCESS = vulkan.vk.e.VkAccessFlagBits{"shader_read", "shader_write", "transfer_read", "transfer_write"}
 
 local function queue_stage(self, mask)
+	if
+		self.emulated_acceleration_structures and
+		bit.band(mask, ACCELERATION_STRUCTURE_STAGES) ~= 0
+	then
+		mask = bit.bor(bit.band(mask, bit.bnot(ACCELERATION_STRUCTURE_STAGES)), EMULATED_STAGES)
+	end
+
 	if self.compute_only and bit.band(mask, bit.bnot(COMPUTE_QUEUE_STAGES)) ~= 0 then
 		return ALL_COMMANDS
 	end
@@ -1462,6 +1475,13 @@ local function queue_stage(self, mask)
 end
 
 local function queue_access(self, mask)
+	if
+		self.emulated_acceleration_structures and
+		bit.band(mask, ACCELERATION_STRUCTURE_ACCESS) ~= 0
+	then
+		mask = bit.bor(bit.band(mask, bit.bnot(ACCELERATION_STRUCTURE_ACCESS)), EMULATED_ACCESS)
+	end
+
 	if self.compute_only and bit.band(mask, bit.bnot(COMPUTE_QUEUE_ACCESS)) ~= 0 then
 		return bit.bor(bit.band(mask, COMPUTE_QUEUE_ACCESS), memory_read_write)
 	end

@@ -21,7 +21,7 @@ function DescriptorSetLayout.New(device, bindings)
 
 	for i, b in ipairs(bindings) do
 		bindingArray[i - 1].binding = assert(b.binding_index)
-		bindingArray[i - 1].descriptorType = vulkan.vk.e.VkDescriptorType(b.type)
+		bindingArray[i - 1].descriptorType = vulkan.vk.e.VkDescriptorType(device:GetDescriptorType(b.type))
 		bindingArray[i - 1].descriptorCount = b.count or 1
 		bindingArray[i - 1].stageFlags = vulkan.vk.e.VkShaderStageFlagBits(b.stageFlags)
 		bindingArray[i - 1].pImmutableSamplers = nil
