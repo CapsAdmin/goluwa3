@@ -806,6 +806,8 @@ function render3d.GetPipelineVariant(name, variant)
 end
 
 function render3d.IsPipelineReady(pipeline)
+	if not pipeline.pipeline then return true end
+
 	local job = pipeline.pipeline.pipeline.job
 	return not job or job:IsDone()
 end
