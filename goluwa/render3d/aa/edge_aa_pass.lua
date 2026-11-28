@@ -39,25 +39,26 @@ return RenderPass.RegisterPass{
 	Pipelines = {
 		{
 			Name = "edge_aa_edges",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "edge_data",
-						Block = {
-							{"source_tex", "int"},
-							{"threshold", "float"},
-							post_source.pre_exposure_block,
-						},
-						Write = function(self, block)
-							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
-							block.threshold = threshold:Get()
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "edge_data",
+					Block = {
+						{"source_tex", "int"},
+						{"threshold", "float"},
+						post_source.pre_exposure_block,
 					},
+					Write = function(self, block)
+						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
+						block.threshold = threshold:Get()
+						return block
+					end,
 				},
-				Shader = [[
+			},
+			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("edge_data") .. [[
 
 			ivec2 size;
@@ -69,8 +70,9 @@ return RenderPass.RegisterPass{
 			}
 
 			void main() {
+				if (!pass_init()) return;
 				size = textureSize(TEXTURE(edge_data.source_tex), 0);
-				ivec2 pixel = ivec2(gl_FragCoord.xy);
+				ivec2 pixel = pass_pixel;
 				exposure = edge_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 
 				float c = get_brightness(pixel);
@@ -93,26 +95,26 @@ return RenderPass.RegisterPass{
 				set_color(vec4(edges, 0.0, 0.0));
 			}
 		]],
-			},
 		},
 		{
 			Name = "edge_aa_weights",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "weights_data",
-						Block = {
-							{"edges_tex", "int"},
-						},
-						Write = function(self, block)
-							block.edges_tex = get_edges_texture(self)
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "weights_data",
+					Block = {
+						{"edges_tex", "int"},
 					},
+					Write = function(self, block)
+						block.edges_tex = get_edges_texture(self)
+						return block
+					end,
 				},
-				Shader = [[
+			},
+			Shader = [[
 			const int MAX_SEARCH = ]] .. MAX_SEARCH .. [[;
 			ivec2 size;
 
@@ -207,8 +209,9 @@ return RenderPass.RegisterPass{
 			}
 
 			void main() {
+				if (!pass_init()) return;
 				size = textureSize(TEXTURE(weights_data.edges_tex), 0);
-				ivec2 pixel = ivec2(gl_FragCoord.xy);
+				ivec2 pixel = pass_pixel;
 				vec2 edges = get_edges(pixel);
 				vec4 weights = vec4(0.0);
 
@@ -219,30 +222,30 @@ return RenderPass.RegisterPass{
 				set_color(weights);
 			}
 		]],
-			},
 		},
 		{
 			Name = "edge_aa",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 2,
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "blend_data",
-						Block = {
-							{"source_tex", "int"},
-							{"weights_tex", "int"},
-							post_source.pre_exposure_block,
-						},
-						Write = function(self, block)
-							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
-							block.weights_tex = self:GetTextureIndex(render3d.pipelines.edge_aa_weights:GetFramebuffer():GetAttachment("color"))
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "blend_data",
+					Block = {
+						{"source_tex", "int"},
+						{"weights_tex", "int"},
+						post_source.pre_exposure_block,
 					},
+					Write = function(self, block)
+						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
+						block.weights_tex = self:GetTextureIndex(render3d.pipelines.edge_aa_weights:GetFramebuffer():GetAttachment("color"))
+						return block
+					end,
 				},
-				Shader = [[
+			},
+			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("blend_data") .. [[
 
 			ivec2 size;
@@ -254,8 +257,9 @@ return RenderPass.RegisterPass{
 			}
 
 			void main() {
+				if (!pass_init()) return;
 				size = textureSize(TEXTURE(blend_data.source_tex), 0);
-				ivec2 pixel = ivec2(gl_FragCoord.xy);
+				ivec2 pixel = pass_pixel;
 				vec4 center = texelFetch(TEXTURE(blend_data.source_tex), pixel, 0);
 				vec4 own = get_weights(pixel);
 				float up = own.x;
@@ -288,7 +292,6 @@ return RenderPass.RegisterPass{
 				set_color(vec4(decompress(mixed, exposure), center.a));
 			}
 		]],
-			},
 		},
 	},
 }

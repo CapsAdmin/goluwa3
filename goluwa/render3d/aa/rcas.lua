@@ -18,25 +18,26 @@ function rcas.BuildPass(options)
 	local get_source_texture = options.get_source_texture
 	return {
 		Name = options.name,
+		ComputePass = true,
+		StorageImages = {{Attachment = "color"}},
 		IsEnabled = rcas.IsEnabled,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "rcas_data",
-					Block = {
-						{"source_tex", "int"},
-						{"sharpness", "float"},
-						post_source.pre_exposure_block,
-					},
-					Write = function(self, block)
-						block.source_tex = self:GetTextureIndex(get_source_texture())
-						block.sharpness = sharpness:Get()
-						return block
-					end,
+		UniformBuffers = {
+			{
+				Name = "rcas_data",
+				Block = {
+					{"source_tex", "int"},
+					{"sharpness", "float"},
+					post_source.pre_exposure_block,
 				},
+				Write = function(self, block)
+					block.source_tex = self:GetTextureIndex(get_source_texture())
+					block.sharpness = sharpness:Get()
+					return block
+				end,
 			},
-			Shader = post_source.GetPreExposureGLSL("rcas_data") .. [[
+		},
+		Shader = post_source.GetPreExposureGLSL("rcas_data") .. [[
 			float get_compress_exposure(int pre_exposure_tex) {
 				return pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 			}
@@ -52,9 +53,10 @@ function rcas.BuildPass(options)
 			}
 
 			void main() {
+				if (!pass_init()) return;
 				size = textureSize(TEXTURE(rcas_data.source_tex), 0);
 				exposure = get_compress_exposure(rcas_data.pre_exposure_tex);
-				ivec2 pixel = ivec2(gl_FragCoord.xy);
+				ivec2 pixel = pass_pixel;
 				vec4 center = texelFetch(TEXTURE(rcas_data.source_tex), pixel, 0);
 				vec3 b = load(pixel + ivec2(0, -1));
 				vec3 d = load(pixel + ivec2(-1, 0));
@@ -80,7 +82,6 @@ function rcas.BuildPass(options)
 				set_color(vec4(sharpened / max(1.0 - max(sharpened.r, max(sharpened.g, sharpened.b)), 1e-6) / exposure, center.a));
 			}
 		]],
-		},
 	}
 end
 

@@ -23,27 +23,28 @@ return RenderPass.RegisterPass{
 	Pipelines = {
 		{
 			Name = "easu",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "easu_data",
-						Block = {
-							{"source_tex", "int"},
-							{"output_size", "vec2"},
-							post_source.pre_exposure_block,
-						},
-						Write = function(self, block)
-							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("easu"))
-							local size = render.GetRenderImageSize()
-							block.output_size[0] = size.x
-							block.output_size[1] = size.y
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "easu_data",
+					Block = {
+						{"source_tex", "int"},
+						{"output_size", "vec2"},
+						post_source.pre_exposure_block,
 					},
+					Write = function(self, block)
+						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("easu"))
+						local size = render.GetRenderImageSize()
+						block.output_size[0] = size.x
+						block.output_size[1] = size.y
+						return block
+					end,
 				},
-				Shader = post_source.GetPreExposureGLSL("easu_data") .. [[
+			},
+			Shader = post_source.GetPreExposureGLSL("easu_data") .. [[
 			ivec2 input_size;
 			float exposure;
 
@@ -83,9 +84,10 @@ return RenderPass.RegisterPass{
 			}
 
 			void main() {
+				if (!pass_init()) return;
 				input_size = textureSize(TEXTURE(easu_data.source_tex), 0);
 				exposure = easu_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
-				ivec2 pixel = ivec2(gl_FragCoord.xy);
+				ivec2 pixel = pass_pixel;
 				vec2 pp = (vec2(pixel) + 0.5) * vec2(input_size) / easu_data.output_size - 0.5;
 				vec2 fp = floor(pp);
 				pp -= fp;
@@ -142,7 +144,6 @@ return RenderPass.RegisterPass{
 				set_color(vec4(result / max(1.0 - max(result.r, max(result.g, result.b)), 1e-6) / exposure, alpha));
 			}
 		]],
-			},
 		},
 		rcas.BuildPass{
 			name = "easu_sharpen",

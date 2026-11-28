@@ -50,6 +50,13 @@ return RenderPass.RegisterPass{
 	Pipelines = {
 		{
 			Name = "dlss_guides",
+			ComputePass = true,
+			StorageImages = {
+				{Attachment = "diffuse_albedo"},
+				{Attachment = "specular_albedo"},
+				{Attachment = "normal_roughness"},
+				{Attachment = "specular_motion"},
+			},
 			Resolution = "internal",
 			LazyFramebuffers = true,
 			IsEnabled = is_ray_reconstruction,
@@ -59,28 +66,28 @@ return RenderPass.RegisterPass{
 				{"r16g16b16a16_sfloat", {"normal_roughness", "rgba"}},
 				{"r16g16_sfloat", {"specular_motion", "rg"}},
 			},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "guide_data",
-						Block = {
-							render3d.camera_block,
-							render3d.prev_camera_block,
-							gbuffer_layout.block,
-							{"brdf_lut_tex", "int"},
-							{"hit_distance_tex", "int"},
-						},
-						Write = function(self, block)
-							local hit_distance = get_hit_distance_texture()
-							block.hit_distance_tex = hit_distance and self:GetTextureIndex(hit_distance) or -1
-							block.brdf_lut_tex = self:GetTextureIndex(assert(assets.GetTexture("textures/render/brdf_lut.lua")))
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "guide_data",
+					Block = {
+						render3d.camera_block,
+						render3d.prev_camera_block,
+						gbuffer_layout.block,
+						{"brdf_lut_tex", "int"},
+						{"hit_distance_tex", "int"},
 					},
+					Write = function(self, block)
+						local hit_distance = get_hit_distance_texture()
+						block.hit_distance_tex = hit_distance and self:GetTextureIndex(hit_distance) or -1
+						block.brdf_lut_tex = self:GetTextureIndex(assert(assets.GetTexture("textures/render/brdf_lut.lua")))
+						return block
+					end,
 				},
-				Shader = glsl_common.GetLuminanceGLSL() .. ibl.GetBRDFGLSLCode() .. gbuffer_layout.GetDecodeGLSL("guide_data") .. [[
+			},
+			Shader = glsl_common.GetLuminanceGLSL() .. ibl.GetBRDFGLSLCode() .. gbuffer_layout.GetDecodeGLSL("guide_data") .. [[
 			void main() {
-				ivec2 pixel = ivec2(gl_FragCoord.xy);
+				if (!pass_init()) return;
+				ivec2 pixel = pass_pixel;
 				float depth = gbuffer_depth(pixel);
 
 				if (depth == 0.0) {
@@ -116,7 +123,6 @@ return RenderPass.RegisterPass{
 				set_specular_motion(uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5));
 			}
 		]],
-			},
 		},
 		{
 			Name = "dlss",

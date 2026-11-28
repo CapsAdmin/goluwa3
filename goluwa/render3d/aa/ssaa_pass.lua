@@ -60,6 +60,8 @@ return RenderPass.RegisterPass{
 	Pipelines = {
 		{
 			Name = "ssaa",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			Resolution = "internal",
 			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
@@ -112,30 +114,30 @@ return RenderPass.RegisterPass{
 					)
 				)
 			end,
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "ssaa_data",
-						Block = {
-							{"source_tex", "int"},
-							{"history_tex", "int"},
-							{"weight", "float"},
-							post_source.pre_exposure_block,
-						},
-						Write = function(self, block)
-							local frame = system.GetFrameNumber()
-							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
-							block.history_tex = self:GetTextureIndex(render3d.pipelines.ssaa:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment("color"))
-							block.weight = state.weight
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "ssaa_data",
+					Block = {
+						{"source_tex", "int"},
+						{"history_tex", "int"},
+						{"weight", "float"},
+						post_source.pre_exposure_block,
 					},
+					Write = function(self, block)
+						local frame = system.GetFrameNumber()
+						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
+						block.history_tex = self:GetTextureIndex(render3d.pipelines.ssaa:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment("color"))
+						block.weight = state.weight
+						return block
+					end,
 				},
-				Shader = [[
+			},
+			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("ssaa_data") .. [[
 
 			void main() {
-				ivec2 pixel = ivec2(gl_FragCoord.xy);
+				if (!pass_init()) return;
+				ivec2 pixel = pass_pixel;
 				vec4 current = texelFetch(TEXTURE(ssaa_data.source_tex), pixel, 0);
 				vec3 history = texelFetch(TEXTURE(ssaa_data.history_tex), pixel, 0).rgb;
 
@@ -150,7 +152,6 @@ return RenderPass.RegisterPass{
 				set_color(vec4(decompress(result, exposure), current.a));
 			}
 		]],
-			},
 		},
 	},
 }

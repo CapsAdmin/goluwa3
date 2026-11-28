@@ -14,24 +14,25 @@ return RenderPass.RegisterPass{
 	Pipelines = {
 		{
 			Name = "fxaa",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			Resolution = "internal",
 			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "fxaa_data",
-						Block = {
-							{"source_tex", "int"},
-							post_source.pre_exposure_block,
-						},
-						Write = function(self, block)
-							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "fxaa_data",
+					Block = {
+						{"source_tex", "int"},
+						post_source.pre_exposure_block,
 					},
+					Write = function(self, block)
+						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
+						return block
+					end,
 				},
-				Shader = [[
+			},
+			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("fxaa_data") .. [[
 
 			float exposure;
@@ -45,9 +46,10 @@ return RenderPass.RegisterPass{
 			}
 
 			void main() {
+				if (!pass_init()) return;
 				ivec2 size = textureSize(TEXTURE(fxaa_data.source_tex), 0);
 				vec2 texel = 1.0 / vec2(size);
-				vec2 uv = (gl_FragCoord.xy) * texel;
+				vec2 uv = (pass_coord) * texel;
 				exposure = fxaa_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 				vec4 center = textureLod(TEXTURE(fxaa_data.source_tex), uv, 0.0);
 				float luma_m = brightness(compress(center.rgb, exposure));
@@ -73,7 +75,6 @@ return RenderPass.RegisterPass{
 				set_color(vec4(decompress(result, exposure), center.a));
 			}
 		]],
-			},
 		},
 	},
 }
