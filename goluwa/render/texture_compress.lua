@@ -405,12 +405,12 @@ local MAX_LEVELS = 16
 local function get_pipeline(name, declaration_code, shader)
 	if not pipelines[name] then
 		pipelines[name] = EasyPipeline.Compute{
-			name = "texture_compress_" .. name,
+			Name = "texture_compress_" .. name,
 			DescriptorSetCount = MAX_LEVELS,
 			LocalSize = {x = GROUP_SIZE, y = 1, z = 1},
-			storage_buffers = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
-			custom_declarations = declaration_code,
-			shader = shader,
+			StorageBuffers = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
+			CustomDeclarations = declaration_code,
+			Shader = shader,
 		}
 	end
 
@@ -751,13 +751,13 @@ local function get_edit_pipeline(edit)
 		end
 
 		pipeline = EasyPipeline.Compute{
-			name = "texture_compress_edit_" .. edit_pipeline_count,
+			Name = "texture_compress_edit_" .. edit_pipeline_count,
 			DescriptorSetCount = 1,
 			LocalSize = {x = GROUP_SIZE, y = 1, z = 1},
-			storage_buffers = {{binding_index = 0}, {binding_index = 1}},
-			sampled_images = sampled,
-			custom_declarations = edit_header,
-			shader = edit_helpers .. edit .. "\n" .. edit_main,
+			StorageBuffers = {{binding_index = 0}, {binding_index = 1}},
+			SampledImages = sampled,
+			CustomDeclarations = edit_header,
+			Shader = edit_helpers .. edit .. "\n" .. edit_main,
 		}
 		edit_pipelines[edit] = pipeline
 	end

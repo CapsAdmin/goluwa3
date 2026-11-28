@@ -561,30 +561,30 @@ local function build_fragment_pipeline(obj, source)
 	end
 
 	local config = {
-		name = "love_shader_fragment",
-		dont_create_framebuffers = true,
+		Name = "love_shader_fragment",
+		DontCreateFramebuffers = true,
 		RasterizationSamples = function()
 			return render.target:GetSamples()
 		end,
 		ColorFormat = render.target:GetColorFormat(),
-		vertex = {
-			uniform_buffers = {
+		Vertex = {
+			UniformBuffers = {
 				{
-					block = {
+					Block = {
 						{"projection_view_world", "mat4"},
 						{"world_matrix", "mat4"},
 						{"apply_love_depth", "int"},
-						write = write_love_shader_vertex_uniforms,
+						Write = write_love_shader_vertex_uniforms,
 					},
 				},
 			},
-			attributes = {
+			Attributes = {
 				{"pos", "vec3", "r32g32b32_sfloat"},
 				{"uv", "vec2", "r32g32_sfloat"},
 				{"sample_uv", "vec2", "r32g32_sfloat"},
 				{"color", "vec4", "r32g32b32a32_sfloat"},
 			},
-			shader = [[
+			Shader = [[
 					void main() {
 						vec4 love_vertex_position = U.world_matrix * vec4(in_pos, 1.0);
 						gl_Position = U.projection_view_world * vec4(in_pos, 1.0);
@@ -596,10 +596,10 @@ local function build_fragment_pipeline(obj, source)
 					}
 				]],
 		},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					block = {
+					Block = {
 						{"global_color", "vec4"},
 						{"alpha_multiplier", "float"},
 						{"texture_index", "int"},
@@ -607,15 +607,15 @@ local function build_fragment_pipeline(obj, source)
 						{"discard_zero_alpha", "int"},
 						{"uv_offset", "vec2"},
 						{"uv_scale", "vec2"},
-						write = write_love_shader_fragment_uniforms,
+						Write = write_love_shader_fragment_uniforms,
 					},
 				},
 				{
-					name = "love_user",
-					block = block,
+					Name = "love_user",
+					Block = block,
 				},
 			},
-			custom_declarations = love_srgb_helper .. table.concat(defines, "\n") .. [[
+			CustomDeclarations = love_srgb_helper .. table.concat(defines, "\n") .. [[
 
 					vec4 love_texel(int tex, vec2 coords) {
 						if (tex < 0) return vec4(0.0);
@@ -634,7 +634,7 @@ local function build_fragment_pipeline(obj, source)
 					or
 					""
 				),
-			shader = append_generated_stage(
+			Shader = append_generated_stage(
 				stripped_source,
 				[[
 					void main() {
@@ -741,30 +741,30 @@ local function build_vertex_fragment_pipeline(obj, source)
 
 	local compare_mode = render2d.GetDepthMode()
 	return EasyPipeline.New{
-		name = "love_shader_vertex_fragment",
-		dont_create_framebuffers = true,
+		Name = "love_shader_vertex_fragment",
+		DontCreateFramebuffers = true,
 		RasterizationSamples = function()
 			return render.target:GetSamples()
 		end,
 		ColorFormat = render.target:GetColorFormat(),
-		vertex = {
-			uniform_buffers = {
+		Vertex = {
+			UniformBuffers = {
 				{
-					block = {
+					Block = {
 						{"projection_view_world", "mat4"},
 						{"world_matrix", "mat4"},
 						{"apply_love_depth", "int"},
-						write = write_love_shader_vertex_uniforms,
+						Write = write_love_shader_vertex_uniforms,
 					},
 				},
 				{
-					name = "love_user",
-					block = user_block,
+					Name = "love_user",
+					Block = user_block,
 				},
 			},
-			bindings = build_shader_vertex_bindings(attributes),
-			outputs = outputs,
-			shader = append_generated_stage(
+			Bindings = build_shader_vertex_bindings(attributes),
+			Outputs = outputs,
+			Shader = append_generated_stage(
 				cleaned_vertex,
 				[[
 					void main() {
@@ -780,10 +780,10 @@ local function build_vertex_fragment_pipeline(obj, source)
 				]]
 			),
 		},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					block = {
+					Block = {
 						{"global_color", "vec4"},
 						{"alpha_multiplier", "float"},
 						{"texture_index", "int"},
@@ -791,15 +791,15 @@ local function build_vertex_fragment_pipeline(obj, source)
 						{"discard_zero_alpha", "int"},
 						{"uv_offset", "vec2"},
 						{"uv_scale", "vec2"},
-						write = write_love_shader_fragment_uniforms,
+						Write = write_love_shader_fragment_uniforms,
 					},
 				},
 				{
-					name = "love_user",
-					block = user_block,
+					Name = "love_user",
+					Block = user_block,
 				},
 			},
-			custom_declarations = love_srgb_helper .. [[
+			CustomDeclarations = love_srgb_helper .. [[
 					#define number float
 					#define Image int
 					#define extern
@@ -819,7 +819,7 @@ local function build_vertex_fragment_pipeline(obj, source)
 					or
 					""
 				),
-			shader = append_generated_stage(
+			Shader = append_generated_stage(
 				cleaned_fragment,
 				[[
 					void main() {

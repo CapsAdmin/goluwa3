@@ -51,16 +51,16 @@ end
 
 return {
 	{
-		name = "dof",
-		is_enabled = function()
+		Name = "dof",
+		IsEnabled = function()
 			return render3d.dof_enabled:Get()
 		end,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "dof_data",
-					block = {
+					Name = "dof_data",
+					Block = {
 						render3d.camera_block,
 						{"source_tex", "int"},
 						{"depth_tex", "int"},
@@ -74,7 +74,7 @@ return {
 						{"lens_on", "int"},
 						{"focus_shift", "vec4"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("dof"))
 						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
@@ -106,7 +106,7 @@ return {
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 ]] .. glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureGLSL("dof_data") .. exposure_model.GetCameraSettingsGLSL("dof_data") .. lens.GetGLSL("dof_data") .. screen_reconstruct.GetViewDepthGLSL("dof_data") .. [[
 
 			const int SAMPLES = ]] .. SAMPLES .. [[;

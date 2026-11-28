@@ -183,8 +183,8 @@ local light_glsl = (
 	) .. "#define FLUID_SHADOWS 1\n" .. fluid_volumes.GetGLSL() .. air_grid.GetGLSL("radiance_cache_data") .. surface_lighting.GetGLSL("lighting_data", optical_rays.RAY_QUERY) .. radiance_cache.GetScreenSampleGLSL("lighting_data") .. radiance_cache.GetCommonGLSL()
 local uniform_buffers = {
 	{
-		name = "lighting_data",
-		block = {
+		Name = "lighting_data",
+		Block = {
 			surface_lighting.block,
 			gbuffer_layout.block,
 			surface_weather.rain_surface_block,
@@ -210,7 +210,7 @@ local uniform_buffers = {
 			{"direct_diffuse_tex", "int"},
 			{"direct_specular_tex", "int"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			surface_lighting.WriteBlock(self, block)
 			gbuffer_layout.WriteBlock(self, block)
 			surface_weather.WriteRainSurfaceBlock(self, block)
@@ -245,7 +245,9 @@ local uniform_buffers = {
 
 			if caustics.IsLit() then
 				block.caustics = 1
-				block.caustics_tex = self:GetTextureIndex(render3d.pipelines.caustics:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("caustics"))
+				block.caustics_tex = self:GetTextureIndex(
+					render3d.pipelines.caustics:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("caustics")
+				)
 			else
 				block.caustics_tex = -1
 			end
@@ -292,15 +294,15 @@ end
 
 return {
 	{
-		name = "lighting_direct",
+		Name = "lighting_direct",
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"direct_diffuse", "rgba"}},
 			{"r16g16b16a16_sfloat", {"direct_specular", "rgba"}},
 		},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = BINDING_OUTPUT,
 				attachment = "direct_diffuse",
@@ -312,20 +314,20 @@ return {
 				dst_stage = "compute",
 			},
 		},
-		storage_buffers = storage_buffers,
-		descriptor_sets = descriptor_sets,
-		on_pre_draw = function(self, cmd, frame, desc)
+		StorageBuffers = storage_buffers,
+		DescriptorSets = descriptor_sets,
+		OnPreDraw = function(self, cmd, frame, desc)
 			if not render3d.AreLightsOverridden() then light_occlusion.Draw(cmd) end
 
 			bind_lights(self, cmd, desc)
 		end,
-		sampled_images = sampled_images,
-		uniform_buffers = uniform_buffers,
-		custom_declarations = [[
+		SampledImages = sampled_images,
+		UniformBuffers = uniform_buffers,
+		CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_direct_diffuse;
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT_DIFFUSE .. [[, rgba16f) uniform writeonly image2D out_direct_specular;
 			]] .. light_declarations,
-		shader = compute_helpers.GetScreenHelpersGLSL() .. [[
+		Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
 			vec2 in_uv;
 			ivec2 in_pixel;
 			float in_view_depth;
@@ -371,15 +373,15 @@ return {
 		]],
 	},
 	{
-		name = "lighting",
+		Name = "lighting",
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"color", "rgba"}},
 			{"r16g16b16a16_sfloat", {"subsurface_diffuse", "rgba"}},
 		},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = BINDING_OUTPUT,
 				attachment = "color",
@@ -391,18 +393,18 @@ return {
 				dst_stage = "compute",
 			},
 		},
-		storage_buffers = storage_buffers,
-		descriptor_sets = descriptor_sets,
-		on_pre_draw = function(self, cmd, frame, desc)
+		StorageBuffers = storage_buffers,
+		DescriptorSets = descriptor_sets,
+		OnPreDraw = function(self, cmd, frame, desc)
 			bind_lights(self, cmd, desc)
 		end,
-		sampled_images = sampled_images,
-		uniform_buffers = uniform_buffers,
-		custom_declarations = [[
+		SampledImages = sampled_images,
+		UniformBuffers = uniform_buffers,
+		CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_color;
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT_DIFFUSE .. [[, rgba16f) uniform writeonly image2D out_subsurface_diffuse;
 			]] .. light_declarations,
-		shader = compute_helpers.GetScreenHelpersGLSL() .. [[
+		Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
 			vec2 get_compute_uv() {
 				return get_screen_uv(get_screen_pos(), imageSize(out_color));
 			}
@@ -708,31 +710,31 @@ return {
 		]],
 	},
 	{
-		name = "lighting_albedo",
-		lazy_framebuffers = true,
-		fallback = true,
+		Name = "lighting_albedo",
+		LazyFramebuffers = true,
+		Fallback = true,
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"color", "rgba"}},
 		},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = BINDING_OUTPUT,
 				attachment = "color",
 				dst_stage = "fragment",
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "fallback_data",
-				block = {
+				Name = "fallback_data",
+				Block = {
 					gbuffer_layout.block,
 					post_source.pre_exposure_block,
 					{"unexposed_scale", "float"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					block.unexposed_scale = post_source.UNEXPOSED_SDR_WHITE
 					gbuffer_layout.WriteBlock(self, block)
 					post_source.WritePreExposureBlock(self, block)
@@ -740,10 +742,10 @@ return {
 				end,
 			},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_color;
 		]],
-		shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fallback_data") .. post_source.GetPreExposureGLSL("fallback_data") .. [[
+		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fallback_data") .. post_source.GetPreExposureGLSL("fallback_data") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(out_color);

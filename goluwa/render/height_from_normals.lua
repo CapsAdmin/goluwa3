@@ -14,14 +14,14 @@ local complex_buffers = [[
 ]]
 local shaders = {}
 shaders.gradient = {
-	storage_buffers = {{binding_index = 0}, {binding_index = 1}},
-	sampled_images = {{binding_index = 2}},
+	StorageBuffers = {{binding_index = 0}, {binding_index = 1}},
+	SampledImages = {{binding_index = 2}},
 	declarations = [[
 		layout(set = 0, binding = 0, std430) buffer Dest { vec2 dest[]; };
 		layout(set = 0, binding = 1, std430) buffer Params { float params[]; };
 		layout(set = 0, binding = 2) uniform sampler2D normals;
 	]],
-	shader = [[
+	Shader = [[
 		void main() {
 			uint id = gl_GlobalInvocationID.x;
 			int n = int(params[0]);
@@ -35,9 +35,9 @@ shaders.gradient = {
 	]],
 }
 shaders.fft = {
-	storage_buffers = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
+	StorageBuffers = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
 	declarations = complex_buffers,
-	shader = [[
+	Shader = [[
 		void main() {
 			uint id = gl_GlobalInvocationID.x;
 			uint n = uint(params[0]);
@@ -64,9 +64,9 @@ shaders.fft = {
 	]],
 }
 shaders.solve = {
-	storage_buffers = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
+	StorageBuffers = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
 	declarations = complex_buffers,
-	shader = [[
+	Shader = [[
 		void main() {
 			uint id = gl_GlobalInvocationID.x;
 			uint n = uint(params[0]);
@@ -101,13 +101,13 @@ shaders.solve = {
 	]],
 }
 shaders.finalize = {
-	storage_buffers = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
+	StorageBuffers = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
 	declarations = [[
 		layout(set = 0, binding = 0, std430) buffer Source { vec2 source[]; };
 		layout(set = 0, binding = 1, std430) buffer Dest { float dest[]; };
 		layout(set = 0, binding = 2, std430) buffer Params { float params[]; };
 	]],
-	shader = [[
+	Shader = [[
 		void main() {
 			uint id = gl_GlobalInvocationID.x;
 			uint n = uint(params[0]);
@@ -123,13 +123,13 @@ local function get_pipeline(name)
 	if not pipelines[name] then
 		local info = shaders[name]
 		pipelines[name] = EasyPipeline.Compute{
-			name = "height_from_normals_" .. name,
+			Name = "height_from_normals_" .. name,
 			DescriptorSetCount = 1,
 			LocalSize = {x = GROUP_SIZE, y = 1, z = 1},
-			storage_buffers = info.storage_buffers,
-			sampled_images = info.sampled_images,
-			custom_declarations = info.declarations,
-			shader = info.shader,
+			StorageBuffers = info.StorageBuffers,
+			SampledImages = info.SampledImages,
+			CustomDeclarations = info.declarations,
+			Shader = info.Shader,
 		}
 	end
 

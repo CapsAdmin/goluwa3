@@ -645,19 +645,19 @@ function envprobe.InitializeCubemapLayouts()
 end
 
 local fullscreen_direction_vertex = {
-	push_constants = {
+	PushConstants = {
 		{
-			name = "vertex",
-			block = {
+			Name = "vertex",
+			Block = {
 				{"inv_projection_view", "mat4"},
 			},
-			write = write_sky_vertex_constants,
+			Write = write_sky_vertex_constants,
 		},
 	},
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(location = 0) out vec3 out_direction;
 	]],
-	shader = [[
+	Shader = [[
 		vec2 positions[3] = vec2[](
 			vec2(-1.0, -1.0),
 			vec2( 3.0, -1.0),
@@ -723,7 +723,7 @@ function envprobe.CreatePipelines()
 	end
 
 	envprobe.sky_pipeline = EasyPipeline.New{
-		name = "envprobe_sky",
+		Name = "envprobe_sky",
 		ConstantPlacement = {
 			mode = "auto",
 			fallback = "uniform_buffer",
@@ -735,27 +735,27 @@ function envprobe.CreatePipelines()
 		RasterizationSamples = "1",
 		Blend = false,
 		ColorWriteMask = "rgba",
-		vertex = fullscreen_direction_vertex,
-		fragment = {
-			constants = {
+		Vertex = fullscreen_direction_vertex,
+		Fragment = {
+			Constants = {
 				{
-					name = "fragment",
-					storage = "auto",
-					prefer = "push",
-					block = {
+					Name = "fragment",
+					Storage = "auto",
+					Prefer = "push",
+					Block = {
 						{"sun_direction", "vec4"},
 						{"camera_position", "vec4"},
 						{"sun_illuminance", "float"},
 						unpack(atmosphere.GetBlockLayout()),
 					},
-					write = write_sky_constants,
+					Write = write_sky_constants,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 				layout(location = 0) in vec3 in_direction;
 				]] .. atmosphere.GetGLSLDefines("fragment", "fragment.sun_illuminance") .. atmosphere.GetGLSLCode() .. [[
 			]],
-			shader = [[
+			Shader = [[
 
 				void main() {
 					vec3 sky_color_output;
@@ -795,7 +795,7 @@ function envprobe.CreatePipelines()
 		DepthWrite = false,
 	}
 	envprobe.environment_sky_pipeline = EasyPipeline.New{
-		name = "envprobe_environment_sky",
+		Name = "envprobe_environment_sky",
 		ColorFormat = {
 			{envprobe.FORMAT, {"color", "rgba"}},
 			{"r32_sfloat", {"linear_depth", "r"}},
@@ -803,16 +803,16 @@ function envprobe.CreatePipelines()
 		RasterizationSamples = "1",
 		Blend = false,
 		ColorWriteMask = "rgba",
-		vertex = fullscreen_direction_vertex,
-		fragment = {
-			push_constants = {
+		Vertex = fullscreen_direction_vertex,
+		Fragment = {
+			PushConstants = {
 				{
-					name = "fragment",
-					block = {
+					Name = "fragment",
+					Block = {
 						{"source_tex", "int"},
 						{"intensity", "float"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						local environment = envprobe.current_sky_probe.environment
 						local source = environment:GetSourceTexture()
 						block.source_tex = source and source:IsReady() and self:GetTextureIndex(source) or -1
@@ -821,10 +821,10 @@ function envprobe.CreatePipelines()
 					end,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 				layout(location = 0) in vec3 in_direction;
 			]],
-			shader = [[
+			Shader = [[
 
 				float studio_box(vec3 dir, vec3 center, float inner, float outer) {
 					return smoothstep(cos(outer), cos(inner), dot(dir, normalize(center)));
@@ -863,24 +863,24 @@ function envprobe.CreatePipelines()
 	}
 	envprobe.capture_copy_pipeline = EasyPipeline.New{
 		ColorFormat = {{envprobe.FORMAT, {"color", "rgba"}}},
-		dont_create_framebuffers = true,
+		DontCreateFramebuffers = true,
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
-		fragment = {
-			push_constants = {
+		Fragment = {
+			PushConstants = {
 				{
-					name = "probe_capture_copy",
-					block = {
+					Name = "probe_capture_copy",
+					Block = {
 						{"source_tex", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.source_tex = self:GetTextureIndex(envprobe.current_capture_source_texture)
 						return block
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 
 				void main() {
 					if (probe_capture_copy.source_tex == -1) {
@@ -895,26 +895,26 @@ function envprobe.CreatePipelines()
 	}
 	envprobe.capture_depth_pipeline = EasyPipeline.New{
 		ColorFormat = {{"r32_sfloat", {"linear_depth", "r"}}},
-		dont_create_framebuffers = true,
+		DontCreateFramebuffers = true,
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "probe_depth_data",
-					block = {
+					Name = "probe_depth_data",
+					Block = {
 						render3d.camera_block,
 						{"depth_tex", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						block.depth_tex = self:GetTextureIndex(envprobe.current_capture_depth_texture)
 						return block
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 
 			]] .. screen_reconstruct.GetWorldPosFromUVGLSL("probe_depth_data") .. [[
 				void main() {
@@ -939,28 +939,28 @@ function envprobe.CreatePipelines()
 	}
 	envprobe.equirect_depth_pipeline = EasyPipeline.New{
 		ColorFormat = {{"r32_sfloat", {"linear_depth", "r"}}},
-		dont_create_framebuffers = true,
+		DontCreateFramebuffers = true,
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
-		fragment = {
-			push_constants = {
+		Fragment = {
+			PushConstants = {
 				{
-					name = "probe_equirect_depth",
-					block = {
+					Name = "probe_equirect_depth",
+					Block = {
 						{"source_tex", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						local probe = envprobe.current_prefilter_probe
 						block.source_tex = self:GetCubeMapTextureIndex(probe.depth_cubemap)
 						return block
 					end,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 			]] .. glsl_common.GetEquirectGLSL() .. [[
 			]],
-			shader = [[
+			Shader = [[
 
 				void main() {
 					if (probe_equirect_depth.source_tex == -1) {
@@ -985,13 +985,13 @@ function envprobe.CreatePipelines()
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
-		fragment = {
-			constants = {
+		Fragment = {
+			Constants = {
 				{
-					name = "fragment",
-					storage = "auto",
-					prefer = "push",
-					block = {
+					Name = "fragment",
+					Storage = "auto",
+					Prefer = "push",
+					Block = {
 						{"roughness", "float"},
 						{"input_texture_index", "int"},
 						{"resolution", "float"},
@@ -1002,7 +1002,7 @@ function envprobe.CreatePipelines()
 						{"sun_illuminance", "float"},
 						unpack(atmosphere.GetBlockLayout()),
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						local probe = envprobe.current_prefilter_probe
 						block.roughness = envprobe.current_roughness or 0
 						block.input_texture_index = self:GetCubeMapTextureIndex(probe.source_cubemap)
@@ -1013,10 +1013,10 @@ function envprobe.CreatePipelines()
 					end,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 			]] .. glsl_common.GetEquirectGLSL() .. ibl.GetBRDFGLSLCode() .. atmosphere.GetGLSLDefines("fragment", "fragment.sun_illuminance") .. atmosphere.GetGLSLCode() .. [[
 			]],
-			shader = [[
+			Shader = [[
 
 				void main() {
 					vec3 N = equirect_uv_to_dir(in_uv);
@@ -1087,16 +1087,16 @@ function envprobe.CreatePipelines()
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
-		fragment = {
-			push_constants = {
+		Fragment = {
+			PushConstants = {
 				{
-					name = "fragment",
-					block = {
+					Name = "fragment",
+					Block = {
 						{"input_texture_index", "int"},
 						{"source_lod", "float"},
 						{"probe_scale", "float"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						local probe = envprobe.current_prefilter_probe
 						block.input_texture_index = self:GetCubeMapTextureIndex(probe.source_cubemap)
 						block.source_lod = math.max(math.log(probe.size / envprobe.IRRADIANCE_SOURCE_SIZE) / math.log(2), 0)
@@ -1105,11 +1105,11 @@ function envprobe.CreatePipelines()
 					end,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 			]] .. glsl_common.GetEquirectGLSL() .. [[
 				const int IRRADIANCE_SOURCE_SIZE = ]] .. envprobe.IRRADIANCE_SOURCE_SIZE .. [[;
 			]],
-			shader = [[
+			Shader = [[
 
 				vec3 get_cube_texel_direction(int face, vec2 uv) {
 					if (face == 0) return vec3(1.0, uv.y, uv.x);

@@ -371,17 +371,17 @@ local function trace_hit_plane_distance()
 	end
 
 	local pipeline = EasyPipeline.Compute{
-		name = "cluster_lod_test_trace",
+		Name = "cluster_lod_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},
-		storage_buffers = {{binding_index = 0}},
-		descriptor_sets = descriptor_sets,
-		custom_declarations = [[
+		StorageBuffers = {{binding_index = 0}},
+		DescriptorSets = descriptor_sets,
+		CustomDeclarations = [[
 			#extension GL_EXT_ray_query : require
 			layout(set = 0, binding = 0) buffer Results { float results[]; };
 			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
 		]] .. hit.GetGLSL(2),
-		shader = [[
+		Shader = [[
 			void main() {
 				rayQueryEXT query;
 				vec3 dir = normalize(vec3(0.1, 0.05, -1.0));

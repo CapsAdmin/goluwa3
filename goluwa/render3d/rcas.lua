@@ -18,21 +18,21 @@ function rcas.BuildPass(options)
 	local is_enabled = options.is_enabled
 	local get_source_texture = options.get_source_texture
 	return {
-		name = options.name,
-		is_enabled = function()
+		Name = options.name,
+		IsEnabled = function()
 			return sharpness:Get() > 0 and is_enabled()
 		end,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "rcas_data",
-					block = {
+					Name = "rcas_data",
+					Block = {
 						{"source_tex", "int"},
 						{"sharpness", "float"},
 						post_source.pre_exposure_block,
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.source_tex = self:GetTextureIndex(get_source_texture())
 						block.sharpness = sharpness:Get()
 						post_source.WritePreExposureBlock(self, block)
@@ -40,7 +40,7 @@ function rcas.BuildPass(options)
 					end,
 				},
 			},
-			shader = post_source.GetPreExposureGLSL("rcas_data") .. [[
+			Shader = post_source.GetPreExposureGLSL("rcas_data") .. [[
 			float get_compress_exposure(int pre_exposure_tex) {
 				return pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 			}

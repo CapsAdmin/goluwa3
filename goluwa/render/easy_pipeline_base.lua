@@ -53,7 +53,7 @@ local function check_config_keys(config, allowed, constructor)
 	for key in pairs(config) do
 		if not allowed[key] then
 			error(
-				constructor .. ": unknown config key " .. tostring(key) .. " in pipeline " .. tostring(config.name),
+				constructor .. ": unknown config key " .. tostring(key) .. " in pipeline " .. tostring(config.Name),
 				3
 			)
 		end
@@ -71,17 +71,17 @@ local function get_attachment_index_of_name(debug_views)
 end
 
 local function upload_block(self, block, data, name)
-	if block.source then
-		local source_data = block.source.get(self, block)
+	if block.Source then
+		local source_data = block.Source.get(self, block)
 
 		if source_data == nil then
 			error("block source returned nil for " .. tostring(name), 2)
 		end
 
-		ffi.copy(data, ffi.cast("uint8_t *", source_data) + block.source.offset, ffi.sizeof(data))
+		ffi.copy(data, ffi.cast("uint8_t *", source_data) + block.Source.offset, ffi.sizeof(data))
 	end
 
-	if block.write then block.write(self, data, block) end
+	if block.Write then block.Write(self, data, block) end
 end
 
 local function upload_ubo(
@@ -99,7 +99,7 @@ local function upload_ubo(
 	local cache_hit = false
 	local persistent_entry = nil
 	local persistent_entries = nil
-	local upload_scope = info.block.upload_scope
+	local upload_scope = info.block.UploadScope
 
 	if upload_scope == "frame" then
 		cache_key = true
@@ -109,9 +109,9 @@ local function upload_ubo(
 			upload_scope == "persistent_keyed"
 		)
 		and
-		info.block.upload_key
+		info.block.UploadKey
 	then
-		cache_key = info.block.upload_key(self, info.block)
+		cache_key = info.block.UploadKey(self, info.block)
 	end
 
 	if cache_key ~= nil then
@@ -171,21 +171,21 @@ local function upload_ubo(
 	elseif upload_scope == "persistent_keyed" and cache_key ~= nil then
 		local ubo_data = info.ubo:GetData()
 
-		if info.block.source then
-			local source_data = info.block.source.get(self, info.block)
+		if info.block.Source then
+			local source_data = info.block.Source.get(self, info.block)
 
 			if source_data == nil then
-				error("uniform buffer block source returned nil for " .. tostring(info.block.name), 2)
+				error("uniform buffer block source returned nil for " .. tostring(info.block.Name), 2)
 			end
 
 			ffi.copy(
 				ubo_data,
-				ffi.cast("uint8_t *", source_data) + info.block.source.offset,
+				ffi.cast("uint8_t *", source_data) + info.block.Source.offset,
 				ffi.sizeof(ubo_data)
 			)
 		end
 
-		if info.block.write then info.block.write(self, ubo_data, info.block) end
+		if info.block.Write then info.block.Write(self, ubo_data, info.block) end
 
 		if
 			persistent_entry and
@@ -218,21 +218,21 @@ local function upload_ubo(
 	elseif offset == nil then
 		local ubo_data = info.ubo:GetData()
 
-		if info.block.source then
-			local source_data = info.block.source.get(self, info.block)
+		if info.block.Source then
+			local source_data = info.block.Source.get(self, info.block)
 
 			if source_data == nil then
-				error("uniform buffer block source returned nil for " .. tostring(info.block.name), 2)
+				error("uniform buffer block source returned nil for " .. tostring(info.block.Name), 2)
 			end
 
 			ffi.copy(
 				ubo_data,
-				ffi.cast("uint8_t *", source_data) + info.block.source.offset,
+				ffi.cast("uint8_t *", source_data) + info.block.Source.offset,
 				ffi.sizeof(ubo_data)
 			)
 		end
 
-		if info.block.write then info.block.write(self, ubo_data, info.block) end
+		if info.block.Write then info.block.Write(self, ubo_data, info.block) end
 
 		if probe_enabled then
 			probe_record_upload(info.debug_name, info.field_descriptors, ubo_data, info.ubo.size, cache_key)
@@ -303,16 +303,16 @@ local function resolve_constant_placement(config, possible_stages)
 	for _, stage_name in ipairs(possible_stages) do
 		local stage_config = get_constant_stage_config(config, stage_name)
 
-		if type(stage_config) == "table" and stage_config.push_constants then
-			for _, block in ipairs(stage_config.push_constants) do
-				if block.name == nil then
-					block.name = "_u_" .. stage_name
+		if type(stage_config) == "table" and stage_config.PushConstants then
+			for _, block in ipairs(stage_config.PushConstants) do
+				if block.Name == nil then
+					block.Name = "_u_" .. stage_name
 					block._is_unnamed = true
 				end
 
-				if not seen_explicit_push_blocks[block.name] then
-					seen_explicit_push_blocks[block.name] = true
-					local flat_block = glsl_meta.flatten_fields(block.block)
+				if not seen_explicit_push_blocks[block.Name] then
+					seen_explicit_push_blocks[block.Name] = true
+					local flat_block = glsl_meta.flatten_fields(block.Block)
 					local alignment = glsl_meta.get_scalar_block_alignment(flat_block)
 					local ctype = glsl_meta.typeof(glsl_meta.build_ffi_struct("scalar", flat_block))
 					explicit_push_span = glsl_meta.align_offset(explicit_push_span, alignment) + ffi.sizeof(ctype)
@@ -324,30 +324,30 @@ local function resolve_constant_placement(config, possible_stages)
 	for _, stage_name in ipairs(possible_stages) do
 		local stage_config = get_constant_stage_config(config, stage_name)
 
-		if type(stage_config) == "table" and stage_config.constants then
-			for _, block in ipairs(stage_config.constants) do
-				if block.name == nil then
-					block.name = "_c_" .. stage_name
+		if type(stage_config) == "table" and stage_config.Constants then
+			for _, block in ipairs(stage_config.Constants) do
+				if block.Name == nil then
+					block.Name = "_c_" .. stage_name
 					block._is_unnamed = true
 				end
 
-				local resolved = constant_blocks[block.name]
+				local resolved = constant_blocks[block.Name]
 
 				if not resolved then
 					constant_order = constant_order + 1
 					resolved = glsl_meta.clone_constant_block(block)
-					resolved.block = glsl_meta.flatten_fields(resolved.block)
+					resolved.Block = glsl_meta.flatten_fields(resolved.Block)
 					resolved._constant_order = constant_order
-					resolved._requested_storage = resolved.storage or default_mode
-					resolved._preferred_storage = resolved.prefer or "push"
-					resolved._priority = tonumber(resolved.priority) or 0
-					local struct_name = resolved.name:sub(1, 1):upper() .. resolved.name:sub(2) .. "Constants"
-					local ctype = glsl_meta.typeof(glsl_meta.build_ffi_struct("scalar", resolved.block))
-					glsl_meta.verify_layout("scalar", struct_name, resolved.block, ctype)
+					resolved._requested_storage = resolved.Storage or default_mode
+					resolved._preferred_storage = resolved.Prefer or "push"
+					resolved._priority = tonumber(resolved.Priority) or 0
+					local struct_name = resolved.Name:sub(1, 1):upper() .. resolved.Name:sub(2) .. "Constants"
+					local ctype = glsl_meta.typeof(glsl_meta.build_ffi_struct("scalar", resolved.Block))
+					glsl_meta.verify_layout("scalar", struct_name, resolved.Block, ctype)
 					resolved._size = ffi.sizeof(ctype)
-					resolved._alignment = glsl_meta.get_scalar_block_alignment(resolved.block)
-					resolved.source = glsl_meta.normalize_block_source(resolved, resolved._size, resolved._alignment, "constant block")
-					constant_blocks[resolved.name] = resolved
+					resolved._alignment = glsl_meta.get_scalar_block_alignment(resolved.Block)
+					resolved.Source = glsl_meta.normalize_block_source(resolved, resolved._size, resolved._alignment, "constant block")
+					constant_blocks[resolved.Name] = resolved
 
 					if resolved._requested_storage == "push" then
 						resolved._resolved_storage = "push"
@@ -403,7 +403,7 @@ local function resolve_constant_placement(config, possible_stages)
 			error(
 				string.format(
 					"EasyPipeline.New: constant block '%s' (%d bytes) does not fit in the remaining push constant budget (%d bytes)",
-					block.name,
+					block.Name,
 					block._size,
 					remaining_push_budget
 				),
@@ -415,10 +415,10 @@ local function resolve_constant_placement(config, possible_stages)
 	for _, stage_name in ipairs(possible_stages) do
 		local stage_config = get_constant_stage_config(config, stage_name)
 
-		if type(stage_config) == "table" and stage_config.constants then
-			for _, block in ipairs(stage_config.constants) do
-				local resolved = assert(constant_blocks[block.name], "missing resolved constant block")
-				local target_key = resolved._resolved_storage == "push" and "push_constants" or "uniform_buffers"
+		if type(stage_config) == "table" and stage_config.Constants then
+			for _, block in ipairs(stage_config.Constants) do
+				local resolved = assert(constant_blocks[block.Name], "missing resolved constant block")
+				local target_key = resolved._resolved_storage == "push" and "PushConstants" or "UniformBuffers"
 				stage_config[target_key] = stage_config[target_key] or {}
 				table.insert(stage_config[target_key], resolved)
 			end
@@ -434,7 +434,7 @@ end
 
 local function build_push_constant_block(name, block)
 	glsl_meta.hoist_inline_block_metadata(block)
-	local raw_block = block.block or block
+	local raw_block = block.Block or block
 
 	if type(raw_block) ~= "table" or #raw_block == 0 then return nil, nil end
 
@@ -450,13 +450,13 @@ local function build_push_constant_block(name, block)
 	glsl_meta.verify_layout("scalar", struct_name, flat_block, ctype)
 	block.debug_name = "pipeline.pc." .. name
 	block.field_descriptors = glsl_meta.build_field_descriptors(ctype, flat_block)
-	block.source = glsl_meta.normalize_block_source(
+	block.Source = glsl_meta.normalize_block_source(
 		block,
 		ffi.sizeof(ctype),
 		glsl_meta.get_scalar_block_alignment(flat_block),
 		"push constant block"
 	)
-	block.block = flat_block
+	block.Block = flat_block
 	return struct_name, ctype
 end
 
@@ -586,7 +586,7 @@ do
 
 	function EasyPipeline:ResetFrameUploads()
 		for _, info in pairs(self.uniform_buffer_types) do
-			local scope = info.block.upload_scope
+			local scope = info.block.UploadScope
 
 			if scope == "frame" or scope == "frame_keyed" then table.clear(info.offsets) end
 		end
@@ -707,11 +707,11 @@ do
 		if not block then error("Invalid constant block: " .. tostring(name), 2) end
 
 		return {
-			name = block.name,
+			name = block.Name,
 			storage = block._resolved_storage,
 			size = block._size,
 			binding_index = block._resolved_storage ~= "push" and
-				self.uniform_buffer_types[block.name].binding_index or
+				self.uniform_buffer_types[block.Name].binding_index or
 				nil,
 			offset = block._resolved_storage == "push" and
 				self:GetPushConstantBlockOffset(name) or
@@ -778,7 +778,7 @@ do
 		end
 
 		function EasyPipeline:CreateOwnedFramebuffers(extra_config)
-			local framebuffer_count = self.config.framebuffer_count or 1
+			local framebuffer_count = self.config.FramebufferCount or 1
 			local size = resolve_framebuffer_size(self.config)
 
 			if self.framebuffers then
@@ -791,7 +791,7 @@ do
 
 			local function build_framebuffer_config()
 				local config = {
-					name = (self.config.name or "pipeline") .. " framebuffer",
+					name = (self.config.Name or "pipeline") .. " framebuffer",
 					width = size.x,
 					height = size.y,
 					formats = #self.actual_color_formats > 0 and self.actual_color_formats or nil,
@@ -800,8 +800,8 @@ do
 					depth_clear = self.config.DepthClear,
 					read_only_depth = self.config.ReadOnlyDepth,
 					clear_colors = self.config.ClearColors,
-					mip_map_levels = self.config.mip_map_levels,
-					color_image_usage = self.config.color_image_usage,
+					mip_map_levels = self.config.MipMapLevels,
+					color_image_usage = self.config.ColorImageUsage,
 					attachment_names = self.attachment_index_of_name,
 				}
 

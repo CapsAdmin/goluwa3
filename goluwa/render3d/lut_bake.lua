@@ -88,12 +88,12 @@ function lut_bake.Bake(config)
 	local size = config.size
 	local count = size * size * size
 	local pipeline = EasyPipeline.Compute{
-		name = "lut_bake_" .. config.name,
+		Name = "lut_bake_" .. config.name,
 		DescriptorSetCount = 1,
 		LocalSize = {x = GROUP_SIZE, y = 1, z = 1},
-		storage_buffers = {{binding_index = 0}, {binding_index = 1}},
-		custom_declarations = DECLARATIONS,
-		shader = compute_helpers.GetColorHelpersGLSL() .. config.glsl .. MAIN,
+		StorageBuffers = {{binding_index = 0}, {binding_index = 1}},
+		CustomDeclarations = DECLARATIONS,
+		Shader = compute_helpers.GetColorHelpersGLSL() .. config.glsl .. MAIN,
 	}
 	local out = create_buffer(count * 16, true)
 	local params = create_buffer(16 * 4)

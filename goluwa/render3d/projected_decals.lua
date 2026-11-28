@@ -1010,19 +1010,19 @@ do
 		end
 
 		pipeline = EasyPipeline.Compute{
-			name = "projected_decals",
+			Name = "projected_decals",
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
-			descriptor_sets = descriptor_sets,
-			uniform_buffers = {
+			DescriptorSets = descriptor_sets,
+			UniformBuffers = {
 				{
-					name = "decal_resolve",
-					block = {
+					Name = "decal_resolve",
+					Block = {
 						render3d.camera_block,
 						{"depth_tex", "int"},
 						{"decals", "uint64_t"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 						block.decals = projected_decals.GetAddress(function(texture)
@@ -1032,7 +1032,7 @@ do
 					end,
 				},
 			},
-			shader = shader,
+			Shader = shader,
 		}
 		return pipeline
 	end

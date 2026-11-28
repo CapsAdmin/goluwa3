@@ -21,19 +21,19 @@ local RESULT_COUNT = 8
 local function trace(tlas, cmd, results, origin)
 	origin = origin or {0, 0, 0}
 	local pipeline = EasyPipeline.Compute{
-		name = "scene_store_test_trace",
+		Name = "scene_store_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},
-		storage_buffers = {{binding_index = 0}},
-		descriptor_sets = {
+		StorageBuffers = {{binding_index = 0}},
+		DescriptorSets = {
 			{type = "acceleration_structure_khr", binding_index = 1, stageFlags = "compute"},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			#extension GL_EXT_ray_query : require
 			layout(set = 0, binding = 0) buffer Results { uint results[]; };
 			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
 		]],
-		shader = ([[
+		Shader = ([[
 			void trace(int slot, vec3 dir) {
 				rayQueryEXT query;
 				rayQueryInitializeEXT(query, scene, gl_RayFlagsOpaqueEXT, 0xFF, vec3(%f, %f, %f), 0.0, dir, 100.0);
@@ -260,28 +260,35 @@ T.Test3D("Graphics render3d scene store traces what a stream draws only in the f
 	local mesh_row = meshes.Get(cube.mesh)
 	meshes.EnsureRaster(mesh_row)
 	local stream = scene_draw.CreateStream{
-		parts = {{mesh = cube.mesh, material = Material.New(), polygon3d = cube, mesh_row = mesh_row}},
+		parts = {
+			{
+				mesh = cube.mesh,
+				material = Material.New(),
+				polygon3d = cube,
+				mesh_row = mesh_row,
+			},
+		},
 		bounds = {0, 0, 0, 0.9},
 		room = 4,
 		shadow_room = 4,
 		traced = true,
 	}
 	local producer = EasyPipeline.Compute{
-		name = "scene_store_test_stream_producer",
+		Name = "scene_store_test_stream_producer",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},
-		block = {{"streams", "uint64_t"}, {"stream", "int"}},
-		write = function(self, block)
+		Block = {{"streams", "uint64_t"}, {"stream", "int"}},
+		Write = function(self, block)
 			block.streams = self.streams
 			block.stream = self.stream
 			return block
 		end,
-		custom_declarations = [[
+		CustomDeclarations = [[
 			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 			#extension GL_EXT_buffer_reference : require
 			#extension GL_EXT_scalar_block_layout : require
 		]] .. scene_draw.STREAM_GLSL,
-		shader = [[
+		Shader = [[
 			void main() {
 				mat4 world = mat4(1.0);
 				world[3] = vec4(0.0, 0.0, -4.0, 1.0);

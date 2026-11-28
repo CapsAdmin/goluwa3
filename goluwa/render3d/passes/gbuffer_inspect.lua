@@ -131,18 +131,18 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 	)
 return {
 	{
-		name = "gbuffer_inspect",
-		resolution = "internal",
-		lazy_framebuffers = true,
-		is_enabled = function()
+		Name = "gbuffer_inspect",
+		Resolution = "internal",
+		LazyFramebuffers = true,
+		IsEnabled = function()
 			return gbuffer_inspect.IsActive()
 		end,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "debug_data",
-					block = {
+					Name = "debug_data",
+					Block = {
 						render3d.camera_block,
 						gbuffer_layout.block,
 						{"mode", "int"},
@@ -153,7 +153,7 @@ return {
 						{"mask_high", "int"},
 						{"count", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						gbuffer_layout.WriteBlock(self, block)
 						block.mode = gbuffer_inspect.GetMode()
@@ -167,7 +167,7 @@ return {
 					end,
 				},
 			},
-			shader = shader,
+			Shader = shader,
 		},
 		CullMode = "none",
 		DepthTest = false,

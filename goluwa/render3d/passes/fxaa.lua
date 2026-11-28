@@ -2,29 +2,29 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 return {
 	{
-		name = "fxaa",
-		resolution = "internal",
-		lazy_framebuffers = true,
-		is_enabled = function()
+		Name = "fxaa",
+		Resolution = "internal",
+		LazyFramebuffers = true,
+		IsEnabled = function()
 			return render3d.IsAntiAliasingEnabled("fxaa")
 		end,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "fxaa_data",
-					block = {
+					Name = "fxaa_data",
+					Block = {
 						{"source_tex", "int"},
 						post_source.pre_exposure_block,
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
 						post_source.WritePreExposureBlock(self, block)
 						return block
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("fxaa_data") .. [[
 
 			float exposure;

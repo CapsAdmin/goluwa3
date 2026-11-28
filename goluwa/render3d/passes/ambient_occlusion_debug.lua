@@ -5,19 +5,19 @@ local post_source = import("goluwa/render3d/post_source.lua")
 local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
 return {
 	{
-		name = "ambient_occlusion_debug",
-		resolution = "internal",
-		lazy_framebuffers = true,
-		is_enabled = function()
+		Name = "ambient_occlusion_debug",
+		Resolution = "internal",
+		LazyFramebuffers = true,
+		IsEnabled = function()
 			return ambient_occlusion.GetDebugView() ~= 0 and
 				render3d.IsPassEnabled("ambient_occlusion")
 		end,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "debug_data",
-					block = {
+					Name = "debug_data",
+					Block = {
 						{"ao_tex", "int"},
 						{"bent_tex", "int"},
 						{"raw_tex", "int"},
@@ -26,7 +26,7 @@ return {
 						{"primary_sun_illuminance", "float"},
 						post_source.pre_exposure_block,
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						local framebuffer = render3d.pipelines.ambient_occlusion_blur:GetFramebuffer(1)
 						block.ao_tex = self:GetTextureIndex(framebuffer:GetAttachment("bounce_ao"))
 						block.bent_tex = self:GetTextureIndex(framebuffer:GetAttachment("bent_normal"))
@@ -41,7 +41,7 @@ return {
 					end,
 				},
 			},
-			shader = post_source.GetPreExposureGLSL("debug_data") .. [[
+			Shader = post_source.GetPreExposureGLSL("debug_data") .. [[
 			void main() {
 				ivec2 pixel = ivec2(gl_FragCoord.xy);
 				vec4 bounce_ao = texelFetch(TEXTURE(debug_data.ao_tex), pixel, 0);

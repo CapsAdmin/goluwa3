@@ -11,26 +11,26 @@ local function get_pipelines()
 
 	M.pipelines = {
 		combine = EasyPipeline.Compute{
-			name = "msdf_combine",
+			Name = "msdf_combine",
 			DescriptorSetCount = COMPUTE_DESCRIPTOR_SET_COUNT,
 			Bindless = false,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = {{binding_index = 0}},
-			storage_buffers = {{binding_index = 1}},
-			block = {
+			StorageImages = {{binding_index = 0}},
+			StorageBuffers = {{binding_index = 1}},
+			Block = {
 				{"max_dist", "float"},
 				{"num_edges", "int"},
 				{"even_odd", "int"},
 				{"pseudo", "int"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				block.max_dist = self.current_max_dist
 				block.num_edges = self.current_num_edges
 				block.even_odd = self.current_even_odd
 				block.pseudo = self.current_pseudo
 				return block
 			end,
-			shader = [[
+			Shader = [[
 				layout(set = 0, binding = 0, rgba8) uniform writeonly image2D out_tex;
 
 				layout(set = 0, binding = 1, std430) coherent buffer EdgeBuffer {

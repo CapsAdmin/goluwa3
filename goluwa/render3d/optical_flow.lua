@@ -108,14 +108,14 @@ local function get_pipeline(name, local_size, declarations, shader)
 	end
 
 	pipelines[name] = EasyPipeline.Compute{
-		name = "optical_flow_" .. name,
+		Name = "optical_flow_" .. name,
 		DescriptorSetCount = MAX_FRAMES * SLOTS_PER_FRAME,
 		LocalSize = local_size,
-		storage_images = storage_images,
-		block = PUSH_BLOCK,
-		write = write_push,
-		custom_declarations = declarations,
-		shader = shader,
+		StorageImages = storage_images,
+		Block = PUSH_BLOCK,
+		Write = write_push,
+		CustomDeclarations = declarations,
+		Shader = shader,
 	}
 	return pipelines[name]
 end

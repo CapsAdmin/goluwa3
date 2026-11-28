@@ -519,11 +519,11 @@ local function get_compute_pipelines()
 
 	compute_pipelines = {
 		worlds = EasyPipeline.Compute{
-			name = "tessellation_worlds",
+			Name = "tessellation_worlds",
 			LocalSize = {x = 64, y = 1, z = 1},
-			block = compute_block,
-			write = write_compute_block,
-			shader = COMPUTE_GLSL .. [=[
+			Block = compute_block,
+			Write = write_compute_block,
+			Shader = COMPUTE_GLSL .. [=[
 				void main() {
 					uint job_index = gl_GlobalInvocationID.x;
 
@@ -541,11 +541,11 @@ local function get_compute_pipelines()
 			]=],
 		},
 		cull = EasyPipeline.Compute{
-			name = "tessellation_cull",
+			Name = "tessellation_cull",
 			LocalSize = {x = 64, y = 1, z = 1},
-			block = compute_block,
-			write = write_compute_block,
-			shader = COMPUTE_GLSL .. [=[
+			Block = compute_block,
+			Write = write_compute_block,
+			Shader = COMPUTE_GLSL .. [=[
 				vec4 tess_clip(mat4 world, vec3 local_position) {
 					return compute.view_projection * (world * vec4(local_position, 1.0));
 				}
@@ -684,14 +684,14 @@ local function get_compute_pipelines()
 end
 
 local tess_block = {
-	name = "tess_draw",
-	block = {
+	Name = "tess_draw",
+	Block = {
 		{"jobs", "uint64_t"},
 		{"worlds", "uint64_t"},
 		{"patches", "uint64_t"},
 		{"seam_band", "float"},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		block.jobs = state.jobs_address or 0
 		block.worlds = state.worlds_address or 0
 		block.patches = state.patches_address or 0
@@ -1087,10 +1087,10 @@ function tessellation.CreateVertexStage(uniform_buffers, bits)
 	local buffers = table.copy(uniform_buffers)
 	buffers[#buffers + 1] = tess_block
 	return {
-		outputs = outputs,
-		batch_location = batch_location,
-		uniform_buffers = buffers,
-		custom_declarations = model_pipeline.BuildPBRBatchRecordGlsl() .. TESS_GLSL .. shader_features.GetDefines(bits) .. [[
+		Outputs = outputs,
+		BatchLocation = batch_location,
+		UniformBuffers = buffers,
+		CustomDeclarations = model_pipeline.BuildPBRBatchRecordGlsl() .. TESS_GLSL .. shader_features.GetDefines(bits) .. [[
 uint tess_batch;
 #define model (PBRBatchData(gbuffer_draw.batches).b[tess_batch].m_model)
 #define terrain_model (PBRBatchData(gbuffer_draw.batches).b[tess_batch].m_terrain_model)
@@ -1102,7 +1102,7 @@ uint tess_batch;
 				batch_location + 3,
 				batch_location + 4
 			),
-		shader = TESS_EVAL_GLSL .. VERTEX_MAIN,
+		Shader = TESS_EVAL_GLSL .. VERTEX_MAIN,
 	}
 end
 
@@ -1390,12 +1390,7 @@ function tessellation.PreDraw(cmd)
 	args[7], state.software_pixels, state.software_cache, state.software_cache_pixels = software_raster.ResetPatches(cmd)
 	args[8] = 0
 
-	if
-		not (
-			pipeline.visibility and
-			get_terrain_pipeline(pipeline).visibility
-		)
-	then
+	if not (pipeline.visibility and get_terrain_pipeline(pipeline).visibility) then
 		args[7] = 0
 	end
 
@@ -1431,10 +1426,10 @@ do
 		if software_pipeline then return software_pipeline end
 
 		software_pipeline = EasyPipeline.Compute{
-			name = "software_raster_patches",
+			Name = "software_raster_patches",
 			LocalSize = {x = SOFTWARE_LOCAL_SIZE, y = 1, z = 1},
-			uniform_buffers = {software_raster.GetCameraBlock()},
-			block = {
+			UniformBuffers = {software_raster.GetCameraBlock()},
+			Block = {
 				{"patches", "uint64_t"},
 				{"list", "uint64_t"},
 				{"jobs", "uint64_t"},
@@ -1445,7 +1440,7 @@ do
 				{"limit", "int"},
 				{"seam_band", "float"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				block.patches = state.patches_address
 				block.list = software_raster.GetPatches():GetDeviceAddress()
 				block.jobs = state.jobs_address
@@ -1456,7 +1451,7 @@ do
 				block.limit = math.min(state.triangle_capacity, software_raster.CAPACITY)
 				block.seam_band = seam_band:Get()
 			end,
-			shader = model_pipeline.BuildPBRBatchRecordGlsl() .. TESS_GLSL .. shader_features.GetDefines(shader_features.ALL) .. [[
+			Shader = model_pipeline.BuildPBRBatchRecordGlsl() .. TESS_GLSL .. shader_features.GetDefines(shader_features.ALL) .. [[
 				struct SoftwareTessDraw {
 					uint64_t batches;
 				};
@@ -1649,11 +1644,11 @@ local function get_rt_pipelines()
 
 	rt_pipelines = {
 		select = EasyPipeline.Compute{
-			name = "tessellation_rt_select",
+			Name = "tessellation_rt_select",
 			LocalSize = {x = 64, y = 1, z = 1},
-			block = rt_block,
-			write = write_rt_block,
-			shader = RT_GLSL .. [=[
+			Block = rt_block,
+			Write = write_rt_block,
+			Shader = RT_GLSL .. [=[
 				void main() {
 					uint g = gl_GlobalInvocationID.x;
 
@@ -1751,11 +1746,11 @@ local function get_rt_pipelines()
 			]=],
 		},
 		vertices = EasyPipeline.Compute{
-			name = "tessellation_rt_vertices",
+			Name = "tessellation_rt_vertices",
 			LocalSize = {x = 64, y = 1, z = 1},
-			block = rt_block,
-			write = write_rt_block,
-			shader = RT_GLSL .. [=[
+			Block = rt_block,
+			Write = write_rt_block,
+			Shader = RT_GLSL .. [=[
 				uint rt_template_index(TessWords templates, uint offset, uint at) {
 					uint byte_at = offset + at;
 					return (templates.w[byte_at >> 2] >> ((byte_at & 3u) * 8u)) & 0xFFu;
@@ -1813,11 +1808,11 @@ local function get_rt_pipelines()
 			]=],
 		},
 		refs = EasyPipeline.Compute{
-			name = "tessellation_rt_refs",
+			Name = "tessellation_rt_refs",
 			LocalSize = {x = 64, y = 1, z = 1},
-			block = rt_block,
-			write = write_rt_block,
-			shader = RT_GLSL .. [=[
+			Block = rt_block,
+			Write = write_rt_block,
+			Shader = RT_GLSL .. [=[
 				void main() {
 					uint patch_index = gl_GlobalInvocationID.x;
 					RTArgs args = RTArgs(compute.args);
@@ -2339,8 +2334,8 @@ do
 		if shadow_pipelines[format] then return shadow_pipelines[format] end
 
 		shadow_pipelines[format] = EasyPipeline.New{
-			name = "tessellation_shadow",
-			dont_create_framebuffers = true,
+			Name = "tessellation_shadow",
+			DontCreateFramebuffers = true,
 			ColorFormat = {},
 			DepthFormat = format,
 			CullMode = "none",
@@ -2352,11 +2347,11 @@ do
 			DepthBias = true,
 			DepthBiasConstantFactor = 0.5,
 			DepthBiasSlopeFactor = 1.25,
-			vertex = {
-				push_constants = {
+			Vertex = {
+				PushConstants = {
 					{
-						name = "tess_shadow",
-						block = {
+						Name = "tess_shadow",
+						Block = {
 							{"light_space_matrix", "mat4"},
 							{"jobs", "uint64_t"},
 							{"worlds", "uint64_t"},
@@ -2364,7 +2359,7 @@ do
 							{"batches", "uint64_t"},
 							{"seam_band", "float"},
 						},
-						write = function(self, block)
+						Write = function(self, block)
 							shadow.light_space_matrix:CopyToFloatPointer(block.light_space_matrix)
 							block.jobs = state.jobs_address
 							block.worlds = state.worlds_address
@@ -2375,7 +2370,7 @@ do
 						end,
 					},
 				},
-				shader = SHADOW_VERTEX_GLSL,
+				Shader = SHADOW_VERTEX_GLSL,
 			},
 		}
 		return shadow_pipelines[format]

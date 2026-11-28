@@ -335,9 +335,9 @@ do
 		if pipeline then return pipeline end
 
 		pipeline = EasyPipeline.Compute{
-			name = "terrain_tile_vertices",
+			Name = "terrain_tile_vertices",
 			LocalSize = {x = 64, y = 1, z = 1},
-			block = {
+			Block = {
 				{"heights", "uint64_t"},
 				{"vertices", "uint64_t"},
 				{"samples", "int"},
@@ -345,7 +345,7 @@ do
 				{"skirt_depth", "float"},
 				{"shell", "int"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				block.heights = job.heights
 				block.vertices = job.vertices
 				block.samples = job.samples
@@ -354,7 +354,7 @@ do
 				block.shell = job.shell
 				return block
 			end,
-			shader = [[
+			Shader = [[
 				layout(buffer_reference, scalar) readonly buffer TileHeights { float h[]; };
 				layout(buffer_reference, scalar) buffer TileVertices { float v[]; };
 				]] .. vertex_layout.BuildGlslAccessors("tile_vertices", "TileVertices", true) .. [[

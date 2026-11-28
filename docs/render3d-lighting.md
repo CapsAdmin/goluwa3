@@ -223,7 +223,7 @@ The world is a planet of radius `planet.RADIUS` (`goluwa/planet.lua`) touching t
 - Filtering is spatial by photon density first, then temporal; sparse photons are noise, not motion, so they are neither clamped nor history capped.
 - A light is handed to the photons only where a receiver lies in one of its entries and the light ray crosses caster glass or a water top (`caustic_covered`); elsewhere glass keeps its straight tint.
 - Measure cost as `gpu_frame` with the pass on and off (the photon pass's GPU scope closes before its rays finish). Check against the path tracer with time frozen (`system.SetElapsedTime`) using regional means over whole caustics.
-- Compute pass callbacks are `on_pre_draw(self, cmd, frame, desc)`; bind buffers to `desc`, not `frame`.
+- Compute pass callbacks are `OnPreDraw(self, cmd, frame, desc)`; bind buffers to `desc`, not `frame`.
 
 ## Water
 

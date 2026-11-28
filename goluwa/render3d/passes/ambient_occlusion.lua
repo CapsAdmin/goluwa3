@@ -45,16 +45,16 @@ end
 
 return {
 	{
-		name = "ambient_occlusion",
+		Name = "ambient_occlusion",
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"bounce_ao", "rgba"}},
 			{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 		},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		Scale = SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = 0,
 				attachment = "bounce_ao",
@@ -66,10 +66,10 @@ return {
 				dst_stage = "compute",
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "lighting_data",
-				block = {
+				Name = "lighting_data",
+				Block = {
 					render3d.camera_block,
 					render3d.last_frame_block,
 					post_source.pre_exposure_block,
@@ -85,7 +85,7 @@ return {
 					{"inverse_max_slope", "float"},
 					gbuffer_layout.block,
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					render3d.WriteCameraBlock(self, block)
 					render3d.WriteLastFrameBlock(self, block)
 					post_source.WritePreExposureBlock(self, block)
@@ -110,11 +110,11 @@ return {
 				end,
 			},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bent_normal;
 			]],
-		shader = [[
+		Shader = [[
 			vec2 in_uv;
 
 			const int RAY_COUNT = ]] .. RAY_COUNT .. [[;
@@ -339,16 +339,16 @@ return {
 		]],
 	},
 	{
-		name = "ambient_occlusion_temporal",
+		Name = "ambient_occlusion_temporal",
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"bounce_ao", "rgba"}},
 			{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 		},
-		framebuffer_count = 2,
+		FramebufferCount = 2,
 		Scale = SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = 0,
 				attachment = "bounce_ao",
@@ -360,10 +360,10 @@ return {
 				dst_stage = "compute",
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "temporal_data",
-				block = {
+				Name = "temporal_data",
+				Block = {
 					gbuffer_layout.block,
 					post_source.pre_exposure_block,
 					{"raw_ao_tex", "int"},
@@ -371,7 +371,7 @@ return {
 					{"history_ao_tex", "int"},
 					{"history_bent_tex", "int"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					gbuffer_layout.WriteBlock(self, block)
 					post_source.WritePreExposureBlock(self, block)
 					local raw = render3d.pipelines.ambient_occlusion:GetFramebuffer(1)
@@ -397,11 +397,11 @@ return {
 				end,
 			},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bent_normal;
 			]],
-		shader = [[
+		Shader = [[
 			]] .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("temporal_data") .. post_source.GetPreExposureGLSL("temporal_data") .. [[
 
 			void main() {
@@ -507,15 +507,15 @@ return {
 		]],
 	},
 	{
-		name = "ambient_occlusion_blur",
+		Name = "ambient_occlusion_blur",
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"bounce_ao", "rgba"}},
 			{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 		},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = 0,
 				attachment = "bounce_ao",
@@ -527,16 +527,16 @@ return {
 				dst_stage = "compute",
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "ao_blur_data",
-				block = {
+				Name = "ao_blur_data",
+				Block = {
 					render3d.camera_block,
 					gbuffer_layout.block,
 					{"ao_tex", "int"},
 					{"bent_tex", "int"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					render3d.WriteCameraBlock(self, block)
 					gbuffer_layout.WriteBlock(self, block)
 					local framebuffer = render3d.pipelines.ambient_occlusion_temporal:GetFramebuffer(system.GetFrameNumber() % 2 + 1)
@@ -546,11 +546,11 @@ return {
 				end,
 			},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bent_normal;
 			]],
-		shader = [[
+		Shader = [[
 			]] .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("ao_blur_data") .. [[
 
 			void set_color(vec4 bounce_ao, vec3 bent) {

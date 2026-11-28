@@ -61,8 +61,8 @@ end
 
 local function filter_uniform(iteration)
 	return {
-		name = "shadow_data",
-		block = {
+		Name = "shadow_data",
+		Block = {
 			gbuffer_layout.block,
 			render3d.camera_block,
 			{"source_tex", "int"},
@@ -70,7 +70,7 @@ local function filter_uniform(iteration)
 			{"step", "int"},
 			{"deviations", "float"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			render3d.WriteCameraBlock(self, block)
 			gbuffer_layout.WriteBlock(self, block)
 			local current = system.GetFrameNumber() % 2 + 1
@@ -89,23 +89,23 @@ end
 
 local function pass_filter(iteration)
 	return {
-		name = filter_name(iteration),
+		Name = filter_name(iteration),
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {filter_name(iteration), "rgba"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = BINDING_OUTPUT,
 				attachment = filter_name(iteration),
 				dst_stage = "compute",
 			},
 		},
-		uniform_buffers = {filter_uniform(iteration)},
-		custom_declarations = [[
+		UniformBuffers = {filter_uniform(iteration)},
+		CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_visibility;
 		]],
-		shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("shadow_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shadow_data") .. [[
+		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("shadow_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shadow_data") .. [[
 
 			void main() {
 				ivec2 pos = get_screen_pos();
@@ -166,19 +166,25 @@ end
 
 local passes = {
 	{
-		name = "ray_shadow_trace",
+		Name = "ray_shadow_trace",
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"ray_shadow_raw", "rgba"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = LOCAL_SIZE,
-		storage_images = {{binding_index = BINDING_OUTPUT, attachment = "ray_shadow_raw", dst_stage = "compute"}},
-		storage_buffers = {{binding_index = BINDING_LIGHT_GRID}},
-		descriptor_sets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
-		on_pre_draw = function(self, cmd, frame, desc)
+		StorageImages = {
+			{
+				binding_index = BINDING_OUTPUT,
+				attachment = "ray_shadow_raw",
+				dst_stage = "compute",
+			},
+		},
+		StorageBuffers = {{binding_index = BINDING_LIGHT_GRID}},
+		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
+		OnPreDraw = function(self, cmd, frame, desc)
 			light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
 			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
 		end,
-		sampled_images = {
+		SampledImages = {
 			{
 				binding_index = BINDING_OCCLUSION_MAP,
 				get_texture = function()
@@ -186,11 +192,11 @@ local passes = {
 				end,
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "lighting_data",
-				block = {surface_lighting.block, gbuffer_layout.block},
-				write = function(self, block)
+				Name = "lighting_data",
+				Block = {surface_lighting.block, gbuffer_layout.block},
+				Write = function(self, block)
 					surface_lighting.WriteBlock(self, block)
 					gbuffer_layout.WriteBlock(self, block)
 					return block
@@ -198,10 +204,10 @@ local passes = {
 			},
 			scene_hits.GetRadianceCacheUniformBuffer(),
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_raw;
 		]] .. surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS),
-		shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. "\n" .. optical_rays.GetGLSL() .. ray_materials.GetAlphaTestGLSL() .. surface_lighting.GetGLSL("lighting_data", true) .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data") .. screen_reconstruct.GetGeometricNormalGLSL("lighting_data", {world_pos_function = "get_world_pos"}) .. [[
+		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. "\n" .. optical_rays.GetGLSL() .. ray_materials.GetAlphaTestGLSL() .. surface_lighting.GetGLSL("lighting_data", true) .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data") .. screen_reconstruct.GetGeometricNormalGLSL("lighting_data", {world_pos_function = "get_world_pos"}) .. [[
 
 			void main() {
 				ivec2 pos = get_screen_pos();
@@ -224,24 +230,36 @@ local passes = {
 		]],
 	},
 	{
-		name = "ray_shadow_accumulate",
+		Name = "ray_shadow_accumulate",
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"ray_shadow_accumulated", "rgba"}},
 			{"r16g16b16a16_sfloat", {"ray_shadow_moments", "rgba"}},
 			{"r16g16_sfloat", {"ray_shadow_normal", "rg"}},
 		},
-		framebuffer_count = 2,
+		FramebufferCount = 2,
 		LocalSize = LOCAL_SIZE,
-		storage_images = {
-			{binding_index = BINDING_OUTPUT, attachment = "ray_shadow_accumulated", dst_stage = "compute"},
-			{binding_index = BINDING_OUTPUT + 1, attachment = "ray_shadow_moments", dst_stage = "compute"},
-			{binding_index = BINDING_OUTPUT + 2, attachment = "ray_shadow_normal", dst_stage = "compute"},
-		},
-		uniform_buffers = {
+		StorageImages = {
 			{
-				name = "shadow_data",
-				block = {
+				binding_index = BINDING_OUTPUT,
+				attachment = "ray_shadow_accumulated",
+				dst_stage = "compute",
+			},
+			{
+				binding_index = BINDING_OUTPUT + 1,
+				attachment = "ray_shadow_moments",
+				dst_stage = "compute",
+			},
+			{
+				binding_index = BINDING_OUTPUT + 2,
+				attachment = "ray_shadow_normal",
+				dst_stage = "compute",
+			},
+		},
+		UniformBuffers = {
+			{
+				Name = "shadow_data",
+				Block = {
 					gbuffer_layout.block,
 					render3d.camera_block,
 					{"raw_tex", "int"},
@@ -250,7 +268,7 @@ local passes = {
 					{"history_normal_tex", "int"},
 					{"max_history", "float"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					render3d.WriteCameraBlock(self, block)
 					gbuffer_layout.WriteBlock(self, block)
 					block.raw_tex = self:GetTextureIndex(attachment("ray_shadow_trace", 1, "ray_shadow_raw"))
@@ -277,7 +295,7 @@ local passes = {
 				end,
 			},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_visibility;
 			layout(set = 0, binding = ]] .. (
 				BINDING_OUTPUT + 1
@@ -286,7 +304,7 @@ local passes = {
 				BINDING_OUTPUT + 2
 			) .. [[, rg16f) uniform writeonly image2D out_normal;
 		]],
-		shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("shadow_data") .. [[
+		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("shadow_data") .. [[
 
 			void main() {
 				ivec2 pos = get_screen_pos();
@@ -402,7 +420,7 @@ local function is_enabled()
 end
 
 for _, config in ipairs(passes) do
-	config.is_enabled = is_enabled
+	config.IsEnabled = is_enabled
 end
 
 return passes

@@ -37,15 +37,15 @@ local last_width, last_height = 0, 0
 local weight = 1
 return {
 	{
-		name = "ssaa",
-		resolution = "internal",
-		lazy_framebuffers = true,
-		is_enabled = function()
+		Name = "ssaa",
+		Resolution = "internal",
+		LazyFramebuffers = true,
+		IsEnabled = function()
 			return render3d.IsAntiAliasingEnabled("ssaa")
 		end,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		framebuffer_count = 2,
-		pre_render = function()
+		FramebufferCount = 2,
+		PreRender = function()
 			if not render3d.IsAntiAliasingEnabled("ssaa") then
 				count = 0
 				return
@@ -93,17 +93,17 @@ return {
 				)
 			)
 		end,
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "ssaa_data",
-					block = {
+					Name = "ssaa_data",
+					Block = {
 						{"source_tex", "int"},
 						{"history_tex", "int"},
 						{"weight", "float"},
 						post_source.pre_exposure_block,
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						local frame = system.GetFrameNumber()
 						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
 						block.history_tex = self:GetTextureIndex(render3d.pipelines.ssaa:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment("color"))
@@ -113,7 +113,7 @@ return {
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("ssaa_data") .. [[
 
 			void main() {

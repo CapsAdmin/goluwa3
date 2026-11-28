@@ -292,16 +292,16 @@ end
 local function get_pipeline()
 	pipeline = pipeline or
 		EasyPipeline.Compute{
-			name = "earth_cloud_cover",
+			Name = "earth_cloud_cover",
 			DescriptorSetCount = get_frame_span(),
 			LocalSize = {x = GROUP, y = GROUP, z = 1},
-			storage_images = {{binding_index = 0}},
-			storage_buffers = {{binding_index = 1}},
-			custom_declarations = [=[
+			StorageImages = {{binding_index = 0}},
+			StorageBuffers = {{binding_index = 1}},
+			CustomDeclarations = [=[
 				layout(set = 0, binding = 0, rgba8) uniform writeonly image2D out_map;
 				layout(set = 0, binding = 1, std430) buffer Params { float params[]; };
 			]=],
-			shader = SHADER,
+			Shader = SHADER,
 		}
 	return pipeline
 end

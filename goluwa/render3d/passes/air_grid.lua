@@ -5,27 +5,27 @@ table.add(debug_block, air_grid.GetBlockLayout())
 list.insert(debug_block, {"debug_view", "int"})
 return {
 	{
-		name = "air_grid",
+		Name = "air_grid",
 		ComputePass = true,
-		compute_input = true,
-		on_draw = function(self, cmd)
+		ComputeInput = true,
+		OnDraw = function(self, cmd)
 			air_grid.Update(cmd)
 		end,
 	},
 	{
-		name = "air_grid_debug",
-		resolution = "internal",
-		lazy_framebuffers = true,
-		is_enabled = function()
+		Name = "air_grid_debug",
+		Resolution = "internal",
+		LazyFramebuffers = true,
+		IsEnabled = function()
 			return air_grid.GetDebugView() ~= 0
 		end,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "debug_data",
-					block = debug_block,
-					write = function(self, block)
+					Name = "debug_data",
+					Block = debug_block,
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						air_grid.WriteBlock(block)
 						block.debug_view = air_grid.GetDebugView()
@@ -33,7 +33,7 @@ return {
 					end,
 				},
 			},
-			shader = air_grid.GetGLSL("debug_data") .. [[
+			Shader = air_grid.GetGLSL("debug_data") .. [[
 			const vec3 LEVEL_TINT[5] = vec3[](vec3(0.95, 0.92, 0.85), vec3(0.55, 0.8, 1.0), vec3(0.6, 1.0, 0.6), vec3(1.0, 0.85, 0.45), vec3(0.9, 0.6, 1.0));
 
 			void main() {

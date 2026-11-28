@@ -13,25 +13,25 @@ local function get_pipeline()
 	if pipeline then return pipeline end
 
 	pipeline = EasyPipeline.Compute{
-		name = "scene_visibility_rays",
+		Name = "scene_visibility_rays",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 64, y = 1, z = 1},
-		storage_buffers = {{binding_index = 0}, {binding_index = 1}},
-		descriptor_sets = {
+		StorageBuffers = {{binding_index = 0}, {binding_index = 1}},
+		DescriptorSets = {
 			{type = "acceleration_structure_khr", binding_index = 2, stageFlags = "compute"},
 		},
-		block = {{"count", "int"}},
-		write = function(self, block)
+		Block = {{"count", "int"}},
+		Write = function(self, block)
 			block.count = visibility.ray_count
 			return block
 		end,
-		custom_declarations = [[
+		CustomDeclarations = [[
 			#extension GL_EXT_ray_query : require
 			layout(set = 0, binding = 0) readonly buffer Rays { vec4 rays[]; };
 			layout(set = 0, binding = 1) buffer Results { uint results[]; };
 			layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
 		]],
-		shader = [[
+		Shader = [[
 			void main() {
 				uint i = gl_GlobalInvocationID.x;
 

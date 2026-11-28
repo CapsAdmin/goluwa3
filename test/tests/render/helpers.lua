@@ -37,8 +37,8 @@ end
 
 function module.CreateEasyPipeline(extra)
 	local config = {
-		fragment = {
-			shader = [[
+		Fragment = {
+			Shader = [[
 				void main() {
 					out_color = vec4(1.0, 1.0, 1.0, 1.0);
 				}

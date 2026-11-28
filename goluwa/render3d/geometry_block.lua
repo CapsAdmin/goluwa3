@@ -6,8 +6,8 @@ local geometry_block = {}
 
 function geometry_block.New(name, fields, write_extra)
 	return {
-		name = name,
-		block = {
+		Name = name,
+		Block = {
 			render3d.camera_block,
 			render3d.prev_camera_block,
 			fields,
@@ -15,7 +15,7 @@ function geometry_block.New(name, fields, write_extra)
 			surface_conditions.block,
 			surface_overlays.block,
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			render3d.WriteCameraBlock(self, block)
 			render3d.WritePreviousCameraBlock(self, block)
 			surface_weather.WriteBlock(self, block)
@@ -24,7 +24,7 @@ function geometry_block.New(name, fields, write_extra)
 			write_extra(self, block)
 			return block
 		end,
-		upload_scope = "frame",
+		UploadScope = "frame",
 	}
 end
 

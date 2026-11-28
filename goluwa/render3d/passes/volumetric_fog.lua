@@ -57,17 +57,19 @@ local function write_water_distance_texture(self, block, key)
 		render3d.IsPassEnabled("water") and
 		render3d.pipelines.water.framebuffers
 	then
-		block[key] = self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance"))
+		block[key] = self:GetTextureIndex(
+			render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance")
+		)
 	else
 		block[key] = -1
 	end
 end
 
 local depth_pass = {
-	name = "volumetric_froxel_depth",
+	Name = "volumetric_froxel_depth",
 	ComputePass = true,
 	LocalSize = {x = 8, y = 8, z = 1},
-	storage_images = {
+	StorageImages = {
 		{
 			binding_index = BINDING_OUTPUT,
 			dst_stage = "compute",
@@ -76,15 +78,15 @@ local depth_pass = {
 			end,
 		},
 	},
-	uniform_buffers = {
+	UniformBuffers = {
 		{
-			name = "froxel_data",
-			block = {
+			Name = "froxel_data",
+			Block = {
 				render3d.camera_block,
 				gbuffer_layout.block,
 				{"froxel_size", "vec2"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				render3d.WriteCameraBlock(self, block)
 				gbuffer_layout.WriteBlock(self, block)
 				block.froxel_size[0] = froxels.width
@@ -93,17 +95,17 @@ local depth_pass = {
 			end,
 		},
 	},
-	on_pre_draw = function(self)
+	OnPreDraw = function(self)
 		froxel_fog.EnsureResources()
 	end,
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(cmd, froxels.width, froxels.height, 1, desc, self.dynamic_offsets)
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, r32f) uniform writeonly image2D out_depth;
 	]],
-	shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("froxel_data") .. [[
+	Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("froxel_data") .. [[
 
 		void main() {
 			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
@@ -135,10 +137,10 @@ local depth_pass = {
 	]],
 }
 local gi_pass = {
-	name = "volumetric_froxel_gi",
+	Name = "volumetric_froxel_gi",
 	ComputePass = true,
 	LocalSize = {x = 8, y = 8, z = 1},
-	storage_images = {
+	StorageImages = {
 		{
 			binding_index = BINDING_OUTPUT,
 			dst_stage = "compute",
@@ -154,7 +156,7 @@ local gi_pass = {
 			end,
 		},
 	},
-	sampled_images = {
+	SampledImages = {
 		{
 			binding_index = BINDING_TILE_DEPTH,
 			get_descriptor = function()
@@ -162,15 +164,15 @@ local gi_pass = {
 			end,
 		},
 	},
-	uniform_buffers = {
+	UniformBuffers = {
 		{
-			name = "radiance_cache_data",
-			block = gi.GetProbeBlockLayout(),
-			write = gi.WriteProbeBlock,
+			Name = "radiance_cache_data",
+			Block = gi.GetProbeBlockLayout(),
+			Write = gi.WriteProbeBlock,
 		},
 		{
-			name = "froxel_data",
-			block = {
+			Name = "froxel_data",
+			Block = {
 				render3d.camera_block,
 				gbuffer_layout.block,
 				post_source.pre_exposure_block,
@@ -183,7 +185,7 @@ local gi_pass = {
 				{"primary_sun_illuminance", "float"},
 				{"env_tex", "int"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				render3d.WriteCameraBlock(self, block)
 				gbuffer_layout.WriteBlock(self, block)
 				post_source.WritePreExposureBlock(self, block)
@@ -206,11 +208,11 @@ local gi_pass = {
 			end,
 		},
 	},
-	descriptor_sets = VISIBILITY_RAYS and
+	DescriptorSets = VISIBILITY_RAYS and
 		scene_hits.GetDescriptorSets(GI_SCENE_BINDINGS, "compute") or
 		nil,
-	storage_buffers = VISIBILITY_RAYS and {{binding_index = BINDING_EMITTERS}} or nil,
-	on_pre_draw = function(self, cmd, frame, desc)
+	StorageBuffers = VISIBILITY_RAYS and {{binding_index = BINDING_EMITTERS}} or nil,
+	OnPreDraw = function(self, cmd, frame, desc)
 		froxel_fog.EnsureResources()
 
 		if VISIBILITY_RAYS then
@@ -219,7 +221,7 @@ local gi_pass = {
 			self:UpdateDescriptorSet("storage_buffer", desc, BINDING_EMITTERS, 0, emitters, emitters:GetSize())
 		end
 	end,
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(
 			cmd,
@@ -230,7 +232,7 @@ local gi_pass = {
 			self.dynamic_offsets
 		)
 	end,
-	custom_declarations = (
+	CustomDeclarations = (
 			VISIBILITY_RAYS and
 			scene_hits.GetDeclarationGLSL(GI_SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS)
 			or
@@ -240,7 +242,7 @@ local gi_pass = {
 		layout(set = 0, binding = ]] .. BINDING_GI_EMITTER .. [[, rgba16f) uniform writeonly image3D out_gi_emitter;
 		layout(set = 0, binding = ]] .. BINDING_TILE_DEPTH .. [[) uniform sampler2D tile_depth;
 	]],
-	shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. (
+	Shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. (
 			VISIBILITY_RAYS and
 			"#define SCENE_HIT_SKY_RAYS 1\n#define SCENE_HIT_EMISSION (radiance_cache_data.radiance_cache_emitter_count == 0)\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("froxel_data") .. atmosphere.GetGLSLDefines("froxel_data", "froxel_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("froxel_data") .. scene_emitters.GetGLSL() .. scene_emitters.GetLightGLSL()
 			or
@@ -366,10 +368,10 @@ local gi_pass = {
 	]],
 }
 local scatter_pass = {
-	name = "volumetric_froxel_scatter",
+	Name = "volumetric_froxel_scatter",
 	ComputePass = true,
 	LocalSize = {x = 8, y = 8, z = 1},
-	storage_images = {
+	StorageImages = {
 		{
 			binding_index = BINDING_OUTPUT,
 			dst_stage = "compute",
@@ -378,7 +380,7 @@ local scatter_pass = {
 			end,
 		},
 	},
-	sampled_images = {
+	SampledImages = {
 		{
 			binding_index = BINDING_OCCLUSION,
 			get_descriptor = light_occlusion.GetOcclusionDescriptor,
@@ -403,10 +405,10 @@ local scatter_pass = {
 		},
 		unpack(fluid_volume_passes.GetSampledImages()),
 	},
-	uniform_buffers = {
+	UniformBuffers = {
 		{
-			name = "froxel_data",
-			block = {
+			Name = "froxel_data",
+			Block = {
 				render3d.camera_block,
 				gbuffer_layout.block,
 				{"froxel_size", "vec2"},
@@ -418,7 +420,7 @@ local scatter_pass = {
 				atmosphere.GetBlockLayout(),
 				unpack(light_occlusion.GetBlockLayout()),
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				render3d.WriteCameraBlock(self, block)
 				gbuffer_layout.WriteBlock(self, block)
 				block.froxel_size[0] = froxels.width
@@ -431,28 +433,28 @@ local scatter_pass = {
 			end,
 		},
 	},
-	storage_buffers = {
+	StorageBuffers = {
 		{binding_index = BINDING_LIGHT_GRID},
 		{binding_index = BINDING_OPTICAL},
 		{binding_index = fluid_volume_passes.BINDING_RECORDS},
 	},
-	on_pre_draw = function(self, cmd, frame, desc)
+	OnPreDraw = function(self, cmd, frame, desc)
 		froxel_fog.EnsureResources()
 		light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
 		ray_materials.BindOpticalVolumes(self, desc, BINDING_OPTICAL)
 		fluid_volume_passes.BindRecords(self, desc)
 	end,
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(cmd, froxels.width, froxels.height, FROXEL_SLICES, desc, self.dynamic_offsets)
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image3D out_scatter;
 		layout(set = 0, binding = ]] .. BINDING_TILE_DEPTH .. [[) uniform sampler2D tile_depth;
 		layout(set = 0, binding = ]] .. BINDING_GI .. [[) uniform sampler3D froxel_gi;
 		layout(set = 0, binding = ]] .. BINDING_GI_EMITTER .. [[) uniform sampler3D froxel_gi_emitter;
 	]] .. light_occlusion.GetDeclarationGLSL(BINDING_OCCLUSION, 0) .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL) .. fluid_volume_passes.GetDeclarationGLSL(),
-	shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. light_occlusion.GetSamplingGLSL("froxel_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("froxel_data") .. atmosphere.GetGLSLDefines("froxel_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("froxel_data", "get_fog_sun_visibility") .. scene_lights.GetPointShadowGLSL("froxel_data") .. ray_materials.GetOpticalTintGLSL() .. medium_lighting.GetLocalLightsGLSL(
+	Shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. light_occlusion.GetSamplingGLSL("froxel_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("froxel_data") .. atmosphere.GetGLSLDefines("froxel_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("froxel_data", "get_fog_sun_visibility") .. scene_lights.GetPointShadowGLSL("froxel_data") .. ray_materials.GetOpticalTintGLSL() .. medium_lighting.GetLocalLightsGLSL(
 			"froxel_data",
 			LOCAL_LIGHT_LIMIT,
 			{
@@ -571,10 +573,10 @@ local scatter_pass = {
 	]],
 }
 local temporal_pass = {
-	name = "volumetric_froxel_temporal",
+	Name = "volumetric_froxel_temporal",
 	ComputePass = true,
 	LocalSize = {x = 8, y = 8, z = 1},
-	storage_images = {
+	StorageImages = {
 		{
 			binding_index = BINDING_OUTPUT,
 			dst_stage = "compute",
@@ -583,7 +585,7 @@ local temporal_pass = {
 			end,
 		},
 	},
-	sampled_images = {
+	SampledImages = {
 		{
 			binding_index = BINDING_RAW,
 			get_descriptor = function()
@@ -604,10 +606,10 @@ local temporal_pass = {
 			end,
 		},
 	},
-	uniform_buffers = {
+	UniformBuffers = {
 		{
-			name = "froxel_data",
-			block = {
+			Name = "froxel_data",
+			Block = {
 				render3d.camera_block,
 				render3d.prev_camera_block,
 				gbuffer_layout.block,
@@ -616,7 +618,7 @@ local temporal_pass = {
 				{"history", "float"},
 				{"sun_direction", "vec4"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				render3d.WriteCameraBlock(self, block)
 				render3d.WritePreviousCameraBlock(self, block)
 				local sun = directional_shadows.GetPrimarySunDirection(render3d.GetLights())
@@ -637,21 +639,21 @@ local temporal_pass = {
 			end,
 		},
 	},
-	on_pre_draw = function(self)
+	OnPreDraw = function(self)
 		froxels.current = 3 - froxels.current
 	end,
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(cmd, froxels.width, froxels.height, FROXEL_SLICES, desc, self.dynamic_offsets)
 		froxels.history_valid = true
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image3D out_scatter;
 		layout(set = 0, binding = ]] .. BINDING_RAW .. [[) uniform sampler3D raw_scatter;
 		layout(set = 0, binding = ]] .. BINDING_HISTORY .. [[) uniform sampler3D history_scatter;
 		layout(set = 0, binding = ]] .. BINDING_TILE_DEPTH .. [[) uniform sampler2D tile_depth;
 	]],
-	shader = froxel_fog.GetSliceGLSL("froxel_data") .. HIDDEN_GLSL .. froxel_fog.GetViewDirGLSL("froxel_data") .. froxel_fog.GetPointGLSL("froxel_data") .. [[
+	Shader = froxel_fog.GetSliceGLSL("froxel_data") .. HIDDEN_GLSL .. froxel_fog.GetViewDirGLSL("froxel_data") .. froxel_fog.GetPointGLSL("froxel_data") .. [[
 		const int SUN_BLUR_SAMPLES = 10;
 
 		void main() {
@@ -746,10 +748,10 @@ local temporal_pass = {
 	]],
 }
 local integrate_pass = {
-	name = "volumetric_froxel_integrate",
+	Name = "volumetric_froxel_integrate",
 	ComputePass = true,
 	LocalSize = {x = 8, y = 8, z = 1},
-	storage_images = {
+	StorageImages = {
 		{
 			binding_index = BINDING_OUTPUT,
 			dst_stage = "fragment",
@@ -758,7 +760,7 @@ local integrate_pass = {
 			end,
 		},
 	},
-	sampled_images = {
+	SampledImages = {
 		{
 			binding_index = BINDING_SCATTER,
 			get_descriptor = function()
@@ -768,15 +770,15 @@ local integrate_pass = {
 		},
 		unpack(fluid_volume_passes.GetSampledImages()),
 	},
-	uniform_buffers = {
+	UniformBuffers = {
 		{
-			name = "froxel_data",
-			block = {
+			Name = "froxel_data",
+			Block = {
 				render3d.camera_block,
 				{"froxel_size", "vec2"},
 				atmosphere.GetBlockLayout(),
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				render3d.WriteCameraBlock(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
@@ -790,23 +792,23 @@ local integrate_pass = {
 			end,
 		},
 	},
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(cmd, froxels.width, froxels.height, 1, desc, self.dynamic_offsets)
 	end,
-	storage_buffers = {
+	StorageBuffers = {
 		{binding_index = BINDING_OPTICAL},
 		{binding_index = fluid_volume_passes.BINDING_RECORDS},
 	},
-	on_pre_draw = function(self, cmd, frame, desc)
+	OnPreDraw = function(self, cmd, frame, desc)
 		ray_materials.BindOpticalVolumes(self, desc, BINDING_OPTICAL)
 		fluid_volume_passes.BindRecords(self, desc)
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image3D out_integrated;
 		layout(set = 0, binding = ]] .. BINDING_SCATTER .. [[) uniform sampler3D scatter;
 	]] .. ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL) .. fluid_volume_passes.GetDeclarationGLSL(),
-	shader = atmosphere.GetGLSLDefines("froxel_data", "froxel_data.atmosphere_sun_disc_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. fluid_volumes.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_data") .. froxel_fog.GetViewDirGLSL("froxel_data") .. [[
+	Shader = atmosphere.GetGLSLDefines("froxel_data", "froxel_data.atmosphere_sun_disc_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. fluid_volumes.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_data") .. froxel_fog.GetViewDirGLSL("froxel_data") .. [[
 		void main() {
 			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
 
@@ -845,10 +847,10 @@ local integrate_pass = {
 	]],
 }
 local composite_pass = {
-	name = "volumetric_fog",
+	Name = "volumetric_fog",
 	ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-	fragment = {
-		descriptor_sets = {
+	Fragment = {
+		DescriptorSets = {
 			{
 				type = "combined_image_sampler",
 				binding_index = 0,
@@ -856,13 +858,13 @@ local composite_pass = {
 				args = froxel_fog.GetVolumeDescriptor,
 			},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
 		]],
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "fog_data",
-				block = {
+				Name = "fog_data",
+				Block = {
 					render3d.camera_block,
 					gbuffer_layout.block,
 					{"source_tex", "int"},
@@ -879,7 +881,7 @@ local composite_pass = {
 					{"fluid_scatter_tex", "int"},
 					{"fluid_transmittance_tex", "int"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					render3d.WriteCameraBlock(self, block)
 					gbuffer_layout.WriteBlock(self, block)
 					post_source.WritePreExposureBlock(self, block)
@@ -905,7 +907,7 @@ local composite_pass = {
 				end,
 			},
 		},
-		shader = [[
+		Shader = [[
 			#define ATMOSPHERE_LOG_MARCH 1
 		]] .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("fog_data") .. [[
 
@@ -1108,7 +1110,7 @@ local composite_pass = {
 			}
 		]],
 	},
-	on_pre_draw = function(self, cmd, frame)
+	OnPreDraw = function(self, cmd, frame)
 		froxel_fog.BindVolume(self, frame)
 	end,
 	CullMode = "none",

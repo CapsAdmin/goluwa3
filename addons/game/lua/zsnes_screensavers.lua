@@ -93,8 +93,8 @@ local function get_pipelines()
 		clear = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = storage(1),
-			shader = [[
+			StorageImages = storage(1),
+			Shader = [[
 				layout(set = 0, binding = 0, r32ui) uniform writeonly uimage2D target;
 
 				void main() {
@@ -107,8 +107,8 @@ local function get_pipelines()
 		present = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = storage(2),
-			shader = common .. [[
+			StorageImages = storage(2),
+			Shader = common .. [[
 				layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D idx;
 				layout(set = 0, binding = 1, rgba8) uniform writeonly image2D out_tex;
 
@@ -158,17 +158,17 @@ local function get_pipelines()
 		snow = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = storage(1),
-			storage_buffers = {{binding_index = 1}},
-			sampled_images = {{binding_index = 8}},
-			block = {{"santa_on", "int"}, {"santa_pos", "int"}, {"scene", "int"}},
-			write = function(self, block)
+			StorageImages = storage(1),
+			StorageBuffers = {{binding_index = 1}},
+			SampledImages = {{binding_index = 8}},
+			Block = {{"santa_on", "int"}, {"santa_pos", "int"}, {"scene", "int"}},
+			Write = function(self, block)
 				block.scene = scene_active
 				block.santa_on = self.current_santa_on
 				block.santa_pos = self.current_santa_pos
 				return block
 			end,
-			shader = common .. background_glsl .. [[
+			Shader = common .. background_glsl .. [[
 				layout(set = 0, binding = 0, r32ui) uniform writeonly uimage2D idx_out;
 				layout(set = 0, binding = 1, std430) readonly buffer Aux { uint aux[]; };
 
@@ -209,16 +209,16 @@ local function get_pipelines()
 		burn = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = storage(3),
-			storage_buffers = {{binding_index = 3}},
-			sampled_images = {{binding_index = 8}},
-			block = {{"frame", "int"}, {"scene", "int"}},
-			write = function(self, block)
+			StorageImages = storage(3),
+			StorageBuffers = {{binding_index = 3}},
+			SampledImages = {{binding_index = 8}},
+			Block = {{"frame", "int"}, {"scene", "int"}},
+			Write = function(self, block)
 				block.scene = scene_active
 				block.frame = self.current_frame
 				return block
 			end,
-			shader = common .. background_glsl .. [[
+			Shader = common .. background_glsl .. [[
 				layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D pt_in;
 				layout(set = 0, binding = 1, r32ui) uniform writeonly uimage2D pt_out;
 				layout(set = 0, binding = 2, r32ui) uniform writeonly uimage2D idx_out;
@@ -324,16 +324,16 @@ local function get_pipelines()
 		smoke = EasyPipeline.Compute{
 			DescriptorSetCount = 1024,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = storage(3),
-			storage_buffers = {{binding_index = 3}},
-			sampled_images = {{binding_index = 8}},
-			block = {{"line_offset", "int"}, {"scene", "int"}},
-			write = function(self, block)
+			StorageImages = storage(3),
+			StorageBuffers = {{binding_index = 3}},
+			SampledImages = {{binding_index = 8}},
+			Block = {{"line_offset", "int"}, {"scene", "int"}},
+			Write = function(self, block)
 				block.scene = scene_active
 				block.line_offset = self.current_line_offset
 				return block
 			end,
-			shader = common .. background_glsl .. [[
+			Shader = common .. background_glsl .. [[
 				layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D fire_in;
 				layout(set = 0, binding = 1, r32ui) uniform writeonly uimage2D fire_out;
 				layout(set = 0, binding = 2, r32ui) uniform writeonly uimage2D idx_out;
@@ -364,15 +364,15 @@ local function get_pipelines()
 		water = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = storage(3),
-			storage_buffers = {{binding_index = 3}},
-			sampled_images = {{binding_index = 8}},
-			block = {{"scene", "int"}},
-			write = function(self, block)
+			StorageImages = storage(3),
+			StorageBuffers = {{binding_index = 3}},
+			SampledImages = {{binding_index = 8}},
+			Block = {{"scene", "int"}},
+			Write = function(self, block)
 				block.scene = scene_active
 				return block
 			end,
-			shader = common .. background_glsl .. [[
+			Shader = common .. background_glsl .. [[
 				layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D page_cur;
 				layout(set = 0, binding = 1, r32ui) uniform uimage2D page_next;
 				layout(set = 0, binding = 2, r32ui) uniform writeonly uimage2D idx_out;
@@ -430,9 +430,9 @@ local function get_pipelines()
 		water_blobs = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = storage(1),
-			storage_buffers = {{binding_index = 1}},
-			shader = common .. [[
+			StorageImages = storage(1),
+			StorageBuffers = {{binding_index = 1}},
+			Shader = common .. [[
 				layout(set = 0, binding = 0, r32ui) uniform uimage2D page_cur;
 				layout(set = 0, binding = 1, std430) readonly buffer Aux { int aux[]; };
 

@@ -114,30 +114,30 @@ function scopes.GetGLSL(block_name, binding)
 end
 
 scopes.resolve_pass = {
-	name = "scope_waveform",
+	Name = "scope_waveform",
 	ComputePass = true,
 	ColorFormat = {{"r16g16b16a16_sfloat", {"waveform", "rgba"}}},
 	FramebufferSize = {x = scopes.MAX_COLUMNS, y = scopes.MAX_COLUMNS / 2},
-	is_enabled = scopes.IsWaveformActive,
-	framebuffer_count = 1,
+	IsEnabled = scopes.IsWaveformActive,
+	FramebufferCount = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
-	storage_images = {{binding_index = 0, attachment = "waveform", dst_stage = "fragment"}},
-	storage_buffers = {{binding_index = 1}},
-	block = {
+	StorageImages = {{binding_index = 0, attachment = "waveform", dst_stage = "fragment"}},
+	StorageBuffers = {{binding_index = 1}},
+	Block = {
 		{"density", "float"},
 		{"columns", "int"},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		local size = render.GetRenderImageSize()
 		block.columns = scopes.GetColumns()
 		block.density = math.log(1 + size.x / block.columns * size.y / scopes.WAVEFORM_ROW_STRIDE)
 		return block
 	end,
-	on_pre_draw = function(self, cmd, frame, desc)
+	OnPreDraw = function(self, cmd, frame, desc)
 		local buffer = scopes.GetWaveformBuffer(cmd)
 		self:UpdateDescriptorSet("storage_buffer", desc, 1, 0, buffer, buffer:GetSize())
 	end,
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		local buffer = scopes.GetWaveformBuffer(cmd)
 		cmd:PipelineBarrier{
 			srcStage = "compute",
@@ -164,13 +164,13 @@ scopes.resolve_pass = {
 			},
 		}
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_waveform;
 		layout(std430, set = 0, binding = 1) buffer ScopeWaveform {
 			uint scope_waveform_counts[];
 		};
 	]],
-	shader = [[
+	Shader = [[
 		void main() {
 			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 			int columns = compute.columns;

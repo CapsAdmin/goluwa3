@@ -98,28 +98,28 @@ local function update_refraction_source(cmd)
 end
 
 local camera_block = {
-	name = "translucent_camera",
-	block = {
+	Name = "translucent_camera",
+	Block = {
 		render3d.camera_block,
 		render3d.prev_camera_block,
 		surface_overlays.block,
 		exposure_compensation.block,
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		render3d.WriteCameraBlock(self, block)
 		surface_overlays.WriteBlock(self, block)
 		exposure_compensation.WriteBlock(self, block)
 		return render3d.WritePreviousCameraBlock(self, block)
 	end,
-	upload_scope = "frame",
+	UploadScope = "frame",
 }
 local surface_uniform_buffers = model_pipeline.GetPBRUniformBuffers()
 table.insert(surface_uniform_buffers, 1, camera_block)
 table.insert(
 	surface_uniform_buffers,
 	{
-		name = "lighting_data",
-		block = {
+		Name = "lighting_data",
+		Block = {
 			surface_lighting.block,
 			{"reflection_screenspace_roughness", "float"},
 			{"reflection_gi_start", "float"},
@@ -136,7 +136,7 @@ table.insert(
 			{"fog", "int"},
 			{"refraction_rays", "int"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			surface_lighting.WriteBlock(self, block)
 			block.refraction_rays = scene_hits.refraction:Get() and 1 or 0
 			block.reflection_screenspace_roughness = 0
@@ -156,16 +156,16 @@ table.insert(
 				-1
 			return block
 		end,
-		upload_scope = "frame",
+		UploadScope = "frame",
 	}
 )
 table.insert(
 	surface_uniform_buffers,
 	{
-		name = "radiance_cache_data",
-		block = gi.GetProbeBlockLayout(),
-		write = scene_hits.WriteProbeBlock,
-		upload_scope = "frame",
+		Name = "radiance_cache_data",
+		Block = gi.GetProbeBlockLayout(),
+		Write = scene_hits.WriteProbeBlock,
+		UploadScope = "frame",
 	}
 )
 local moments_uniform_buffers = model_pipeline.GetPBRUniformBuffers()
@@ -173,15 +173,15 @@ table.insert(moments_uniform_buffers, 1, camera_block)
 table.insert(
 	moments_uniform_buffers,
 	{
-		name = "moments_data",
-		block = {
+		Name = "moments_data",
+		Block = {
 			{"depth_warp", "vec2"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			translucent_moments.WriteDepthWarp(block.depth_warp)
 			return block
 		end,
-		upload_scope = "frame",
+		UploadScope = "frame",
 	}
 )
 local SURFACE_VARIANTS = "translucent_surface_multi_draw"
@@ -219,7 +219,7 @@ end
 
 local passes = {
 	{
-		name = "translucent_moments",
+		Name = "translucent_moments",
 		ColorFormat = {
 			{"r32_sfloat", {"b0", "r"}},
 			{"r32g32b32a32_sfloat", {"moments", "rgba"}},
@@ -227,7 +227,7 @@ local passes = {
 		DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 		ReadOnlyDepth = gbuffer_layout.GetDepthTexture,
 		ClearColors = {{0, 0, 0, 0}, {0, 0, 0, 0}},
-		on_pre_draw = function(self, cmd)
+		OnPreDraw = function(self, cmd)
 			bind_surface(render3d.pipelines.translucent_surface, cmd)
 
 			if render3d.HasPipelineVariants(SURFACE_VARIANTS) then
@@ -245,7 +245,7 @@ local passes = {
 
 			if render3d.refraction_source_requested then update_refraction_source(cmd) end
 		end,
-		on_draw = function(self, cmd)
+		OnDraw = function(self, cmd)
 			if render3d.translucent_depth_far == 0 then return end
 
 			render3d.translucent_pipeline = render3d.pipelines.translucent_moments_surface
@@ -254,21 +254,21 @@ local passes = {
 			event.Call("Draw3DTranslucent")
 			translucent_extras.Draw("moments", cmd)
 		end,
-		fragment = {shader = "void main() { set_b0(0.0); set_moments(vec4(0.0)); }"},
+		Fragment = {Shader = "void main() { set_b0(0.0); set_moments(vec4(0.0)); }"},
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
 	},
 	{
-		name = "translucent_moments_surface",
-		draw_in_prerender = false,
-		dont_create_framebuffers = true,
+		Name = "translucent_moments_surface",
+		DrawInPrerender = false,
+		DontCreateFramebuffers = true,
 		ColorFormat = {
 			{"r32_sfloat", {"b0", "r"}},
 			{"r32g32b32a32_sfloat", {"moments", "rgba"}},
 		},
 		DepthFormat = gbuffer_layout.DEPTH_FORMAT,
-		vertex = model_pipeline.CreateVertexStage{
+		Vertex = model_pipeline.CreateVertexStage{
 			normal = true,
 			tangent = true,
 			uv = true,
@@ -277,9 +277,9 @@ local passes = {
 			camera_block_name = "translucent_camera",
 			uniform_buffers = {camera_block},
 		},
-		fragment = {
-			uniform_buffers = moments_uniform_buffers,
-			shader = model_pipeline.BuildPBRSurfaceGlsl("translucent_camera", true) .. translucent_moments.GLSL .. [[
+		Fragment = {
+			UniformBuffers = moments_uniform_buffers,
+			Shader = model_pipeline.BuildPBRSurfaceGlsl("translucent_camera", true) .. translucent_moments.GLSL .. [[
 				void main() {
 					float alpha = get_alpha();
 
@@ -304,13 +304,13 @@ local passes = {
 		SrcAlphaBlendFactor = "one",
 		DstAlphaBlendFactor = "one",
 		AlphaBlendOp = "add",
-		color_blend = {attachments = {{}, translucent_moments.ADDITIVE}},
+		ColorBlend = {attachments = {{}, translucent_moments.ADDITIVE}},
 		DepthTest = true,
 		DepthWrite = false,
 		DepthCompareOp = "greater_or_equal",
 	},
 	{
-		name = "translucent_accumulate",
+		Name = "translucent_accumulate",
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"color", "rgba"}},
 			{"r16g16b16a16_sfloat", {"motion", "rgba"}},
@@ -320,7 +320,7 @@ local passes = {
 		DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 		ReadOnlyDepth = gbuffer_layout.GetDepthTexture,
 		ClearColors = {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {1, 1, 1, 1}},
-		on_draw = function(self, cmd)
+		OnDraw = function(self, cmd)
 			if render3d.translucent_depth_far == 0 then return end
 
 			render3d.translucent_pipeline = render3d.pipelines.translucent_surface
@@ -329,18 +329,18 @@ local passes = {
 			event.Call("Draw3DTranslucent")
 			translucent_extras.Draw("accumulate", cmd)
 		end,
-		fragment = {
-			shader = "void main() { set_color(vec4(0.0)); set_motion(vec4(0.0)); set_additive(vec4(0.0)); set_modulate(vec4(1.0)); }",
+		Fragment = {
+			Shader = "void main() { set_color(vec4(0.0)); set_motion(vec4(0.0)); set_additive(vec4(0.0)); set_modulate(vec4(1.0)); }",
 		},
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
 	},
 	{
-		name = "translucent_surface",
+		Name = "translucent_surface",
 		DescriptorSetCount = scene_hits.RAY_QUERY and render.GetSwapchainImageCount() or nil,
-		draw_in_prerender = false,
-		dont_create_framebuffers = true,
+		DrawInPrerender = false,
+		DontCreateFramebuffers = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"color", "rgba"}},
 			{"r16g16b16a16_sfloat", {"motion", "rgba"}},
@@ -348,7 +348,7 @@ local passes = {
 			{"r16g16b16a16_sfloat", {"modulate", "rgba"}},
 		},
 		DepthFormat = gbuffer_layout.DEPTH_FORMAT,
-		vertex = model_pipeline.CreateVertexStage{
+		Vertex = model_pipeline.CreateVertexStage{
 			normal = true,
 			tangent = true,
 			uv = true,
@@ -360,17 +360,17 @@ local passes = {
 			camera_block_name = "translucent_camera",
 			uniform_buffers = {camera_block},
 		},
-		fragment = {
-			push_constants = {
+		Fragment = {
+			PushConstants = {
 				{
-					name = "refraction",
-					block = {
+					Name = "refraction",
+					Block = {
 						{"amount", "float"},
 						{"ior", "float"},
 						{"abbe", "float"},
 						{"thickness", "float"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						local material = render3d.GetMaterial()
 						block.amount = material:GetRefraction()
 						block.ior = material:GetEffectiveIOR()
@@ -380,16 +380,16 @@ local passes = {
 					end,
 				},
 			},
-			uniform_buffers = surface_uniform_buffers,
-			descriptor_sets = surface_descriptor_sets,
-			custom_declarations = surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. (
+			UniformBuffers = surface_uniform_buffers,
+			DescriptorSets = surface_descriptor_sets,
+			CustomDeclarations = surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. (
 					scene_hits.RAY_QUERY and
 					scene_hits.GetDeclarationGLSL(SCENE_BINDINGS, true) or
 					""
 				) .. [[
 				layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
 			]],
-			shader = medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetFresnelGLSL() .. model_pipeline.BuildPBRSurfaceGlsl("translucent_camera", true) .. surface_overlays.GetGLSL("translucent_camera") .. exposure_compensation.GetGLSL() .. (
+			Shader = medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetFresnelGLSL() .. model_pipeline.BuildPBRSurfaceGlsl("translucent_camera", true) .. surface_overlays.GetGLSL("translucent_camera") .. exposure_compensation.GetGLSL() .. (
 					scene_hits.RAY_QUERY and
 					optical_rays.GetGLSL() or
 					""
@@ -974,7 +974,7 @@ local passes = {
 		SrcAlphaBlendFactor = "one",
 		DstAlphaBlendFactor = "one",
 		AlphaBlendOp = "add",
-		color_blend = {
+		ColorBlend = {
 			attachments = {
 				{},
 				translucent_moments.ADDITIVE,
@@ -987,30 +987,30 @@ local passes = {
 		DepthCompareOp = "greater_or_equal",
 	},
 	{
-		name = "translucent_modulate",
+		Name = "translucent_modulate",
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		dont_create_framebuffers = true,
+		DontCreateFramebuffers = true,
 		TargetFramebuffer = post_source.GetFoggedOpaqueSceneFramebuffer,
-		on_draw = function(self, cmd)
+		OnDraw = function(self, cmd)
 			if render3d.translucent_depth_far == 0 then return end
 
 			self:UploadConstants()
 			cmd:Draw(3, 1, 0, 0)
 		end,
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "modulate_composite",
-					block = {
+					Name = "modulate_composite",
+					Block = {
 						{"modulate_tex", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.modulate_tex = self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("modulate"))
 						return block
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					set_color(vec4(texelFetch(TEXTURE(modulate_composite.modulate_tex), ivec2(gl_FragCoord.xy), 0).rgb, 1.0));
 				}
@@ -1028,26 +1028,26 @@ local passes = {
 		AlphaBlendOp = "add",
 	},
 	{
-		name = "translucent",
+		Name = "translucent",
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		dont_create_framebuffers = true,
+		DontCreateFramebuffers = true,
 		TargetFramebuffer = post_source.GetFoggedOpaqueSceneFramebuffer,
-		on_draw = function(self, cmd)
+		OnDraw = function(self, cmd)
 			if render3d.translucent_depth_far == 0 then return end
 
 			self:UploadConstants()
 			cmd:Draw(3, 1, 0, 0)
 		end,
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "translucent_composite",
-					block = {
+					Name = "translucent_composite",
+					Block = {
 						{"b0_tex", "int"},
 						{"accumulated_tex", "int"},
 						{"additive_tex", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.b0_tex = self:GetTextureIndex(translucent_moments.GetTextures())
 						local accumulate = render3d.pipelines.translucent_accumulate:GetFramebuffer()
 						block.accumulated_tex = self:GetTextureIndex(accumulate:GetAttachment("color"))
@@ -1056,7 +1056,7 @@ local passes = {
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					ivec2 pixel = ivec2(gl_FragCoord.xy);
 					vec4 accumulated = texelFetch(TEXTURE(translucent_composite.accumulated_tex), pixel, 0);
@@ -1084,8 +1084,8 @@ local passes = {
 	},
 }
 local multi_draw_block = {
-	name = "translucent_draw",
-	block = {
+	Name = "translucent_draw",
+	Block = {
 		{"batches", "uint64_t"},
 		{"instances", "uint64_t"},
 		{"prev_instances", "uint64_t"},
@@ -1096,7 +1096,7 @@ local multi_draw_block = {
 		{"detail_time", "float"},
 		{"prev_detail_time", "float"},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		block.batches = self.draw_batches_address
 		block.instances = self.draw_instances_address
 		block.prev_instances = self.draw_prev_instances_address
@@ -1117,8 +1117,8 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 		pass[k] = v
 	end
 
-	pass.name = source.name .. "_multi_draw"
-	pass.vertex = model_pipeline.CreateMultiDrawVertexStage{
+	pass.Name = source.Name .. "_multi_draw"
+	pass.Vertex = model_pipeline.CreateMultiDrawVertexStage{
 		normal = true,
 		tangent = true,
 		uv = true,
@@ -1143,25 +1143,25 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 	}
 	local fragment = {}
 
-	for k, v in pairs(source.fragment) do
+	for k, v in pairs(source.Fragment) do
 		fragment[k] = v
 	end
 
-	fragment.push_constants = nil
-	fragment.uniform_buffers = {}
+	fragment.PushConstants = nil
+	fragment.UniformBuffers = {}
 
 	for _, ubo in ipairs(uniform_buffers) do
-		table.insert(fragment.uniform_buffers, ubo)
+		table.insert(fragment.UniformBuffers, ubo)
 	end
 
-	table.insert(fragment.uniform_buffers, multi_draw_block)
-	fragment.custom_declarations = (
-			source.fragment.custom_declarations or
+	table.insert(fragment.UniformBuffers, multi_draw_block)
+	fragment.CustomDeclarations = (
+			source.Fragment.CustomDeclarations or
 			""
-		) .. shader_features.GetDefines(bits) .. string.format("layout(location = %d) flat in uint in_batch;\n", pass.vertex.batch_location) .. model_pipeline.BuildPBRBatchRecordGlsl("PBRBatchData(translucent_draw.batches).b[in_batch]")
+		) .. shader_features.GetDefines(bits) .. string.format("layout(location = %d) flat in uint in_batch;\n", pass.Vertex.BatchLocation) .. model_pipeline.BuildPBRBatchRecordGlsl("PBRBatchData(translucent_draw.batches).b[in_batch]")
 
 	if with_thickness then
-		fragment.custom_declarations = fragment.custom_declarations .. [[
+		fragment.CustomDeclarations = fragment.CustomDeclarations .. [[
 			struct RefractionView {
 				float amount;
 				float ior;
@@ -1174,7 +1174,7 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 		local init = 1
 
 		while true do
-			local found = source.fragment.shader:find("void main() {", init, true)
+			local found = source.Fragment.Shader:find("void main() {", init, true)
 
 			if not found then break end
 
@@ -1183,13 +1183,13 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 		end
 
 		assert(main, "no main in the surface shader")
-		fragment.shader = source.fragment.shader:sub(1, main - 1) .. [[
+		fragment.Shader = source.Fragment.Shader:sub(1, main - 1) .. [[
 			void main() {
 				refraction = RefractionView(SURFACE_REFRACTION != 0 ? refraction_record.amount : 0.0, refraction_record.ior, refraction_record.abbe, in_instance_thickness);
-		]] .. source.fragment.shader:sub(main + #"void main() {")
+		]] .. source.Fragment.Shader:sub(main + #"void main() {")
 	end
 
-	pass.fragment = fragment
+	pass.Fragment = fragment
 	return pass
 end
 
@@ -1198,7 +1198,7 @@ do
 	local sources = {}
 
 	for _, pass in ipairs(passes) do
-		sources[pass.name] = pass
+		sources[pass.Name] = pass
 	end
 
 	local function register(name, build)

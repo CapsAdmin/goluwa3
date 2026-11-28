@@ -96,21 +96,21 @@ end
 
 return {
 	{
-		name = "starburst_tiles",
-		is_enabled = is_enabled,
+		Name = "starburst_tiles",
+		IsEnabled = is_enabled,
 		ComputePass = true,
 		ColorFormat = {
 			{"r32g32b32a32_sfloat", {"star_tile_sum", "rgba"}},
 			{"r32g32b32a32_sfloat", {"star_tile_centroid", "rgba"}},
 		},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		Scale = TILE_SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{binding_index = 0, attachment = "star_tile_sum", dst_stage = "compute"},
 			{binding_index = 1, attachment = "star_tile_centroid", dst_stage = "compute"},
 		},
-		sampled_images = {
+		SampledImages = {
 			{
 				binding_index = 2,
 				get_texture = function()
@@ -124,11 +124,11 @@ return {
 				end,
 			},
 		},
-		block = {{"unused", "int"}},
-		write = function(self, block)
+		Block = {{"unused", "int"}},
+		Write = function(self, block)
 			return block
 		end,
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_sum;
 			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_centroid;
 			layout(set = 0, binding = 2) uniform sampler2D source_tex;
@@ -190,15 +190,15 @@ return {
 		]],
 	},
 	{
-		name = "starburst",
-		is_enabled = is_enabled,
+		Name = "starburst",
+		IsEnabled = is_enabled,
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"starburst", "rgba"}}},
-		framebuffer_count = 2,
+		FramebufferCount = 2,
 		Scale = 0.5,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = "starburst", dst_stage = "compute"}},
-		sampled_images = {
+		StorageImages = {{binding_index = 0, attachment = "starburst", dst_stage = "compute"}},
+		SampledImages = {
 			{binding_index = 1, get_texture = get_tile_texture(1)},
 			{binding_index = 2, get_texture = get_tile_texture(2)},
 			{
@@ -258,10 +258,10 @@ return {
 				end,
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "star_data",
-				block = {
+				Name = "star_data",
+				Block = {
 					render3d.camera_block,
 					render3d.prev_camera_block,
 					exposure_model.camera_block,
@@ -274,7 +274,7 @@ return {
 					{"has_sources", "int"},
 					{"has_dirt", "int"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					local frame = system.GetFrameNumber()
 					local size = render.GetRenderImageSize()
 					render3d.WriteCameraBlock(self, block)
@@ -304,7 +304,7 @@ return {
 				end,
 			},
 		},
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_star;
 			layout(set = 0, binding = 1) uniform sampler2D tile_sum_tex;
 			layout(set = 0, binding = 2) uniform sampler2D tile_centroid_tex;

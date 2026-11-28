@@ -1192,11 +1192,11 @@ local cull_pipeline
 local function get_cull_pipeline()
 	cull_pipeline = cull_pipeline or
 		EasyPipeline.Compute{
-			name = "cluster_stream_cull",
+			Name = "cluster_stream_cull",
 			LocalSize = {x = 64, y = 1, z = 1},
-			block = compute_block,
-			write = write_compute_block,
-			shader = CULL_GLSL,
+			Block = compute_block,
+			Write = write_compute_block,
+			Shader = CULL_GLSL,
 		}
 	return cull_pipeline
 end
@@ -1416,8 +1416,8 @@ function cluster_stream.PreDraw(cmd)
 end
 
 local draw_block = {
-	name = "cs_draw",
-	block = {
+	Name = "cs_draw",
+	Block = {
 		{"candidates", "uint64_t"},
 		{"pool", "uint64_t"},
 		{"geometries", "uint64_t"},
@@ -1426,7 +1426,7 @@ local draw_block = {
 		{"raster", "uint64_t"},
 		{"instance_data", "uint64_t"},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		block.candidates = state.candidate_address and
 			state.candidate_address + state.ring_slot * state.candidate_capacity * CANDIDATE_BYTES or
 			0
@@ -1555,16 +1555,16 @@ function cluster_stream.CreateVertexStage(uniform_buffers, bits)
 	local buffers = table.copy(uniform_buffers)
 	buffers[#buffers + 1] = draw_block
 	return {
-		outputs = outputs,
-		batch_location = batch_location,
-		uniform_buffers = buffers,
-		custom_declarations = model_pipeline.BuildPBRBatchRecordGlsl() .. GLSL .. draw.WORLD_FROM_GLSL .. shader_features.GetDefines(bits) .. string.format(
+		Outputs = outputs,
+		BatchLocation = batch_location,
+		UniformBuffers = buffers,
+		CustomDeclarations = model_pipeline.BuildPBRBatchRecordGlsl() .. GLSL .. draw.WORLD_FROM_GLSL .. shader_features.GetDefines(bits) .. string.format(
 				"layout(location = %d) flat out uint out_batch;\nlayout(location = %d) flat out uint out_instance;\nlayout(location = %d) flat out uint out_triangle;\n",
 				batch_location,
 				batch_location + 1,
 				batch_location + 2
 			),
-		shader = VERTEX_MAIN,
+		Shader = VERTEX_MAIN,
 	}
 end
 

@@ -46,8 +46,8 @@ do
 
 		pipeline_format = format
 		pipeline = EasyPipeline.New{
-			name = "hdr_output",
-			dont_create_framebuffers = true,
+			Name = "hdr_output",
+			DontCreateFramebuffers = true,
 			ColorFormat = {{format, {"color", "rgba"}}},
 			DepthFormat = false,
 			RasterizationSamples = "1",
@@ -55,20 +55,20 @@ do
 			CullMode = "none",
 			DepthTest = false,
 			DepthWrite = false,
-			on_pre_draw = function(self)
+			OnPreDraw = function(self)
 				self:GetTextureIndex(source_texture)
 			end,
-			fragment = {
-				push_constants = {
+			Fragment = {
+				PushConstants = {
 					{
-						name = "hdr_output_data",
-						block = {
+						Name = "hdr_output_data",
+						Block = {
 							{"source_tex", "int"},
 							{"white_nits", "float"},
 							{"pq", "int"},
 							{"nits_per_unit", "float"},
 						},
-						write = function(self, block)
+						Write = function(self, block)
 							block.source_tex = self:GetTextureIndex(source_texture)
 							block.white_nits = hdr_output.GetWhiteNits()
 							block.pq = output_pq and 1 or 0
@@ -77,8 +77,8 @@ do
 						end,
 					},
 				},
-				custom_declarations = glsl_common.GetPQGLSL(),
-				shader = [[
+				CustomDeclarations = glsl_common.GetPQGLSL(),
+				Shader = [[
 					void main() {
 						vec3 encoded = texelFetch(TEXTURE(hdr_output_data.source_tex), ivec2(gl_FragCoord.xy), 0).rgb;
 						vec3 low = encoded / 12.92;

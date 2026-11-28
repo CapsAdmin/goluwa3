@@ -152,12 +152,12 @@ local function create_pipeline(name)
 	local glsl, index = surface_overlays.GetPreviewGLSL(name)
 	local shader = "#define BLOCK preview_data\n" .. surface_features.GetSurfaceGLSL() .. surface_features.GetDefaultFunctionGLSL() .. glsl .. MAIN:gsub("KIND_INDEX", tostring(index)):gsub("EXPOSURE_GAIN_EV", string.format("%.1f", preview.EXPOSURE_GAIN_EV)):gsub("PREVIEW_EMISSIVE_SCALE", string.format("%.9f", preview.EMISSIVE_SCALE))
 	return EasyPipeline.New{
-		name = "surface_overlay_preview",
-		dont_create_framebuffers = true,
+		Name = "surface_overlay_preview",
+		DontCreateFramebuffers = true,
 		ColorFormat = {{"r8g8b8a8_srgb", {"color", "rgba"}}},
 		DepthFormat = "d32_sfloat",
 		RasterizationSamples = "1",
-		vertex = model_pipeline.CreateVertexStage{
+		Vertex = model_pipeline.CreateVertexStage{
 			normal = true,
 			tangent = true,
 			uv = true,
@@ -165,11 +165,11 @@ local function create_pipeline(name)
 			instance_overlay_expr = "1.0",
 			effect_space = true,
 		},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "preview_data",
-					block = {
+					Name = "preview_data",
+					Block = {
 						{"overlay_noise_tex", "int"},
 						{"overlay_exposure_tex", "int"},
 						{"overlay_time", "float"},
@@ -189,10 +189,10 @@ local function create_pipeline(name)
 						{"light_direction", "vec4"},
 						{"bounds", "vec4"},
 					},
-					write = write_block,
+					Write = write_block,
 				},
 			},
-			shader = shader,
+			Shader = shader,
 		},
 		CullMode = orientation.CULL_MODE,
 		FrontFace = orientation.FRONT_FACE,
@@ -201,7 +201,7 @@ local function create_pipeline(name)
 		DepthCompareOp = "greater_or_equal",
 		Blend = false,
 		ColorWriteMask = "rgba",
-		on_draw = draw_meshes,
+		OnDraw = draw_meshes,
 	}
 end
 

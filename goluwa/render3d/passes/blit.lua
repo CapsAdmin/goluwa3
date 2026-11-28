@@ -396,23 +396,23 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 	}
 ]]
 local exposure_feedback_pass = {
-	name = "exposure_feedback",
+	Name = "exposure_feedback",
 	ComputePass = true,
 	ColorFormat = {
 		{"r32g32b32a32_sfloat", {"exposure", "rgba"}},
 		{"r32g32b32a32_sfloat", {"exposure_prev", "rgba"}},
 	},
 	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
+	FramebufferCount = 1,
 	LocalSize = {x = 16, y = 16, z = 1},
-	storage_images = {
+	StorageImages = {
 		{
 			binding_index = 0,
 			get_texture = get_exposure_feedback_texture,
 			dst_stage = "compute",
 		},
 	},
-	sampled_images = {
+	SampledImages = {
 		{
 			binding_index = 1,
 			get_texture = function()
@@ -426,7 +426,7 @@ local exposure_feedback_pass = {
 			end,
 		},
 	},
-	block = {
+	Block = {
 		{"dt", "float"},
 		{"lock", "int"},
 		{"lock_ev", "float"},
@@ -439,7 +439,7 @@ local exposure_feedback_pass = {
 		{"tau_brighten", "float"},
 		{"tau_darken", "float"},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		local view = View.GetActive()
 		local eye = exposure_model.IsEye()
 		local lock = view and view.ExposureLock or exposure_model.GetManualEV()
@@ -458,7 +458,7 @@ local exposure_feedback_pass = {
 		block.tau_darken = meter.tau_darken
 		return block
 	end,
-	shader = exposure_feedback_shader,
+	Shader = exposure_feedback_shader,
 }
 
 local function get_bloom_texture()
@@ -487,13 +487,13 @@ local function get_star_texture()
 end
 
 glare_pass = {
-	name = "glare",
-	timing_group = "bloom",
+	Name = "glare",
+	TimingGroup = "bloom",
 	ComputePass = true,
 	ColorFormat = {{"r16g16b16a16_sfloat", {"glare", "rgba"}}},
 	LocalSize = COMPUTE_LOCAL_SIZE,
-	storage_images = {{binding_index = 0, attachment = "glare", dst_stage = "compute"}},
-	sampled_images = {
+	StorageImages = {{binding_index = 0, attachment = "glare", dst_stage = "compute"}},
+	SampledImages = {
 		{binding_index = 1, get_texture = get_bloom_texture},
 		{binding_index = 2, get_texture = get_exposure_feedback_texture},
 		{binding_index = 3, get_texture = get_previous_exposure_texture},
@@ -502,7 +502,7 @@ glare_pass = {
 		{binding_index = 6, get_texture = lens_flare.GetTracedGhostTexture},
 		{binding_index = 7, get_texture = lens_flare.GetBloomWeightsTexture},
 	},
-	block = {
+	Block = {
 		{"bloom_strength", "vec4"},
 		{"has_star", "int"},
 		{"has_ghosts", "int"},
@@ -511,7 +511,7 @@ glare_pass = {
 		{"bloom_scale", "float"},
 		{"floor", "float"},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		write_bloom_strength(block.bloom_strength)
 		block.floor = render3d.GetBloomFloor()
 		block.has_star = get_star_texture() and 1 or 0
@@ -521,7 +521,7 @@ glare_pass = {
 		block.bloom_scale = render3d.bloom_strength:Get()
 		return block
 	end,
-	shader = [[
+	Shader = [[
 		layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_glare;
 		layout(set = 0, binding = 1) uniform sampler2D bloom_tex;
 		layout(set = 0, binding = 2) uniform sampler2D exposure_tex;
@@ -829,23 +829,23 @@ local white_balance_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 	}
 ]]
 local white_balance_feedback_pass = {
-	name = "white_balance_feedback",
+	Name = "white_balance_feedback",
 	ComputePass = true,
-	is_enabled = function()
+	IsEnabled = function()
 		return not exposure_model.IsEye() and exposure_model.Get("camera.white_balance") == 0
 	end,
 	ColorFormat = {{"r32g32b32a32_sfloat", {"white_balance", "rgba"}}},
 	FramebufferSize = {x = 1, y = 1},
-	framebuffer_count = 1,
+	FramebufferCount = 1,
 	LocalSize = {x = 16, y = 16, z = 1},
-	storage_images = {
+	StorageImages = {
 		{
 			binding_index = 0,
 			get_texture = get_white_balance_texture,
 			dst_stage = "compute",
 		},
 	},
-	sampled_images = {
+	SampledImages = {
 		{
 			binding_index = 1,
 			get_texture = function()
@@ -853,16 +853,16 @@ local white_balance_feedback_pass = {
 			end,
 		},
 	},
-	block = {
+	Block = {
 		{"dt", "float"},
 		{"tau", "float"},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		block.dt = math.clamp(system.GetUnscaledFrameTime(), 0, 0.1)
 		block.tau = exposure_model.camera.tau_darken
 		return block
 	end,
-	shader = white_balance_feedback_shader,
+	Shader = white_balance_feedback_shader,
 }
 local r = {
 	exposure_feedback_pass,
@@ -901,25 +901,25 @@ end
 
 for _, pass in ipairs{
 	{
-		name = "blit_compute",
+		Name = "blit_compute",
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_buffers = {{binding_index = 18}, {binding_index = 19}},
-		on_pre_draw = function(self, cmd, frame, desc)
+		StorageBuffers = {{binding_index = 18}, {binding_index = 19}},
+		OnPreDraw = function(self, cmd, frame, desc)
 			local buffer = grade.GetHistogramBuffer()
 			self:UpdateDescriptorSet("storage_buffer", desc, 18, 0, buffer, buffer:GetSize())
 			local waveform = scopes.GetWaveformBuffer(cmd)
 			self:UpdateDescriptorSet("storage_buffer", desc, 19, 0, waveform, waveform:GetSize())
 		end,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = 0,
 				attachment = "color",
 				dst_stage = "fragment",
 			},
 		},
-		sampled_images = {
+		SampledImages = {
 			{
 				binding_index = 1,
 				get_texture = get_scene_source_texture,
@@ -994,10 +994,10 @@ for _, pass in ipairs{
 				end,
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "lens_data",
-				block = {
+				Name = "lens_data",
+				Block = {
 					lens.block,
 					{"lens_warp", "int"},
 					{"lens_distortion", "float"},
@@ -1006,7 +1006,7 @@ for _, pass in ipairs{
 					{"lens_bloom", "int"},
 					{"bloom_scale", "float"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					local built = lens_flare.GetLens()
 
 					if built then lens_flare.WriteLensBlock(self, block, built) end
@@ -1028,7 +1028,7 @@ for _, pass in ipairs{
 				end,
 			},
 		},
-		block = {
+		Block = {
 			{"has_source_tex", "int"},
 			{"has_fields", "int"},
 			{"has_afterimage", "int"},
@@ -1062,7 +1062,7 @@ for _, pass in ipairs{
 			grade.block,
 			scopes.block,
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			block.has_source_tex = get_scene_source_texture() and 1 or 0
 			block.has_fields = post_source.GetScreenFieldsTexture() and 1 or 0
 			block.has_afterimage = afterimage.GetTexture(1) and 1 or 0
@@ -1122,15 +1122,15 @@ for _, pass in ipairs{
 
 			return block
 		end,
-		shader = compute_shader,
+		Shader = compute_shader,
 	},
 	scopes.resolve_pass,
 	{
-		name = "blit",
+		Name = "blit",
 		RasterizationSamples = function()
 			return render.target.samples
 		end,
-		on_pre_draw = function(self)
+		OnPreDraw = function(self)
 			self._cached_blit_source_tex = -1
 
 			for _, pipeline in ipairs(render3d.pipelines_i) do
@@ -1154,20 +1154,20 @@ for _, pass in ipairs{
 
 			self._cached_blit_source_tex = self:GetTextureIndex(texture)
 		end,
-		fragment = {
-			push_constants = {
+		Fragment = {
+			PushConstants = {
 				{
-					name = "blit_present",
-					block = {
+					Name = "blit_present",
+					Block = {
 						{"source_tex", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.source_tex = self._cached_blit_source_tex or -1
 						return block
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 				layout(location = 0) out vec4 frag_color;
 
 				void main() {
@@ -1185,31 +1185,31 @@ for _, pass in ipairs{
 		DepthWrite = false,
 	},
 	{
-		name = "blit_scene",
-		fallback = true,
-		draw_in_prerender = false,
+		Name = "blit_scene",
+		Fallback = true,
+		DrawInPrerender = false,
 		RasterizationSamples = function()
 			return render.target.samples
 		end,
-		on_pre_draw = function(self)
+		OnPreDraw = function(self)
 			self._scene_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("blit_scene"))
 		end,
-		fragment = {
-			push_constants = {
+		Fragment = {
+			PushConstants = {
 				{
-					name = "blit_present",
-					block = {
+					Name = "blit_present",
+					Block = {
 						{"source_tex", "int"},
 						{"scale", "float"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.source_tex = self._scene_tex
 						block.scale = 1 / post_source.UNEXPOSED_SDR_WHITE
 						return block
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 				layout(location = 0) out vec4 frag_color;
 
 				void main() {

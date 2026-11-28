@@ -232,11 +232,11 @@ do
 			end
 
 			return EasyPipeline.Compute{
-				name = name,
+				Name = name,
 				DescriptorSetCount = slots,
 				LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-				storage_buffers = storage_buffers,
-				block = {
+				StorageBuffers = storage_buffers,
+				Block = {
 					{"source_count", "int"},
 					{"triangle_count", "int"},
 					{"leaf_count", "int"},
@@ -248,15 +248,15 @@ do
 					{"sort_k", "int"},
 					{"sort_j", "int"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					for key, value in pairs(constants) do
 						block[key] = value
 					end
 
 					return block
 				end,
-				custom_declarations = declarations .. (material_glsl or ""),
-				shader = helpers .. shader,
+				CustomDeclarations = declarations .. (material_glsl or ""),
+				Shader = helpers .. shader,
 			}
 		end
 

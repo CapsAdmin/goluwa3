@@ -51,32 +51,32 @@ wireframe = pvars.Setup2{
 pvars.EndGroup()
 
 local function create_pipeline(config, internal_resolution)
-	local pre_render = config.pre_render
-	local post_draw = config.post_draw
-	local draw_in_prerender = config.draw_in_prerender
-	local is_enabled = config.is_enabled
-	local present_texture = config.present_texture
-	local queue = config.queue
-	local compute_input = config.compute_input
-	local visibility = config.visibility
-	local visibility_bits = config.visibility_bits
-	local needs_water = config.needs_water
-	local needs_ocean = config.needs_ocean
-	config.pre_render = nil
-	config.post_draw = nil
-	config.draw_in_prerender = nil
-	config.is_enabled = nil
-	config.present_texture = nil
-	config.queue = nil
-	config.compute_input = nil
-	config.resolution = nil
-	config.fallback = nil
-	config.visibility = nil
-	config.visibility_bits = nil
-	config.needs_water = nil
-	config.needs_ocean = nil
+	local pre_render = config.PreRender
+	local post_draw = config.PostDraw
+	local draw_in_prerender = config.DrawInPrerender
+	local is_enabled = config.IsEnabled
+	local present_texture = config.PresentTexture
+	local queue = config.Queue
+	local compute_input = config.ComputeInput
+	local visibility = config.Visibility
+	local visibility_bits = config.VisibilityBits
+	local needs_water = config.NeedsWater
+	local needs_ocean = config.NeedsOcean
+	config.PreRender = nil
+	config.PostDraw = nil
+	config.DrawInPrerender = nil
+	config.IsEnabled = nil
+	config.PresentTexture = nil
+	config.Queue = nil
+	config.ComputeInput = nil
+	config.Resolution = nil
+	config.Fallback = nil
+	config.Visibility = nil
+	config.VisibilityBits = nil
+	config.NeedsWater = nil
+	config.NeedsOcean = nil
 	local pipeline = EasyPipeline.New(config)
-	pipeline.name = config.name
+	pipeline.name = config.Name
 
 	if is_gbuffer_pipeline(pipeline) and wireframe:Get() then
 		apply_wireframe(pipeline)
@@ -626,11 +626,11 @@ local variant_builders = {}
 local function create_pipeline_variant(bundle, name, variant)
 	local builder = variant_builders[name]
 	local config = builder.build(variant)
-	config.name = name .. "[" .. builder.label(variant) .. "]"
+	config.Name = name .. "[" .. builder.label(variant) .. "]"
 	local pipeline = create_pipeline(config)
 	bundle.variants[name][variant] = pipeline
 	bundle.pipelines_i[#bundle.pipelines_i + 1] = pipeline
-	bundle.pipelines[config.name] = pipeline
+	bundle.pipelines[config.Name] = pipeline
 	return pipeline
 end
 
@@ -693,7 +693,7 @@ local function fill_pipeline_bundle(bundle)
 	end
 
 	for _, source_config in ipairs(list.flatten(passes)) do
-		local name = source_config.name
+		local name = source_config.Name
 
 		if
 			not exclude_names[name] and
@@ -712,11 +712,11 @@ local function fill_pipeline_bundle(bundle)
 
 			if pass_name then
 				local enabled_var = pass_vars[pass_name]
-				local is_enabled = config.is_enabled
-				local is_fallback = config.fallback == true
+				local is_enabled = config.IsEnabled
+				local is_fallback = config.Fallback == true
 				bundle.passes[pass_name] = true
-				config.timing_group = config.timing_group or pass_groups[pass_name]
-				config.is_enabled = function()
+				config.TimingGroup = config.TimingGroup or pass_groups[pass_name]
+				config.IsEnabled = function()
 					return (
 							enabled_var:Get() and
 							not quality.Get().disabled_passes[pass_name]
@@ -737,8 +737,8 @@ local function fill_pipeline_bundle(bundle)
 
 			local internal_resolution = not config.FramebufferSize and
 				(
-					config.resolution == "internal" or
-					config.resolution == nil and
+					config.Resolution == "internal" or
+					config.Resolution == nil and
 					not output_pass_names[pass_name]
 				)
 

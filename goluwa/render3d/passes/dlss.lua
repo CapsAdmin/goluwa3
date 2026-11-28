@@ -33,28 +33,28 @@ end
 
 return {
 	{
-		name = "dlss_guides",
-		resolution = "internal",
-		lazy_framebuffers = true,
-		is_enabled = is_ray_reconstruction,
+		Name = "dlss_guides",
+		Resolution = "internal",
+		LazyFramebuffers = true,
+		IsEnabled = is_ray_reconstruction,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"diffuse_albedo", "rgba"}},
 			{"r16g16b16a16_sfloat", {"specular_albedo", "rgba"}},
 			{"r16g16b16a16_sfloat", {"normal_roughness", "rgba"}},
 			{"r16g16_sfloat", {"specular_motion", "rg"}},
 		},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "guide_data",
-					block = {
+					Name = "guide_data",
+					Block = {
 						render3d.camera_block,
 						render3d.prev_camera_block,
 						gbuffer_layout.block,
 						{"brdf_lut_tex", "int"},
 						{"hit_distance_tex", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						render3d.WritePreviousCameraBlock(self, block)
 						gbuffer_layout.WriteBlock(self, block)
@@ -65,7 +65,7 @@ return {
 					end,
 				},
 			},
-			shader = glsl_common.GetLuminanceGLSL() .. ibl.GetBRDFGLSLCode() .. gbuffer_layout.GetDecodeGLSL("guide_data") .. [[
+			Shader = glsl_common.GetLuminanceGLSL() .. ibl.GetBRDFGLSLCode() .. gbuffer_layout.GetDecodeGLSL("guide_data") .. [[
 			void main() {
 				ivec2 pixel = ivec2(gl_FragCoord.xy);
 				float depth = gbuffer_depth(pixel);
@@ -109,21 +109,21 @@ return {
 		DepthWrite = false,
 	},
 	{
-		name = "dlss",
+		Name = "dlss",
 		ComputePass = true,
-		is_enabled = is_enabled,
+		IsEnabled = is_enabled,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = {x = 8, y = 8, z = 1},
-		storage_images = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
-		custom_declarations = [[
+		StorageImages = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D dlss_output;
 		]],
-		shader = [[
+		Shader = [[
 			void main() {
 			}
 		]],
-		on_draw = function(self, cmd, fb, frame, desc)
+		OnDraw = function(self, cmd, fb, frame, desc)
 			local camera = render3d.GetCamera()
 			local viewport = camera:GetViewport()
 			local jitter = camera:GetJitter()

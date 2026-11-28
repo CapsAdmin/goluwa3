@@ -186,9 +186,9 @@ local function write_fluid_block(self, block)
 end
 
 local FLUID_UBO = {
-	name = "fluid",
-	block = fluid_block,
-	write = write_fluid_block,
+	Name = "fluid",
+	Block = fluid_block,
+	Write = write_fluid_block,
 }
 local PUSHER_LAYOUT = {
 	{"center", "vec4"},
@@ -271,7 +271,7 @@ local function motion_glsl(binding)
 end
 
 local function create_pipeline(name, config)
-	config.name = "fluid_" .. name
+	config.Name = "fluid_" .. name
 	config.DescriptorSetCount = FRAME_SPAN * SLOTS_PER_FRAME
 	config.LocalSize = config.LocalSize or {x = LOCAL_SIZE, y = LOCAL_SIZE, z = LOCAL_SIZE}
 	return EasyPipeline.Compute(config)
@@ -285,22 +285,22 @@ local function get_pipelines()
 	pipelines.fill = create_pipeline(
 		"fill",
 		{
-			storage_images = {
+			StorageImages = {
 				{binding_index = 0},
 				{binding_index = 1},
 				{binding_index = 2},
 				{binding_index = 3},
 				{binding_index = 4},
 			},
-			uniform_buffers = {FLUID_UBO},
-			custom_declarations = [[
+			UniformBuffers = {FLUID_UBO},
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D velocity_a;
 				layout(set = 0, binding = 1, rgba16f) uniform writeonly image3D velocity_b;
 				layout(set = 0, binding = 2, rgba16f) uniform writeonly image3D scalars_a;
 				layout(set = 0, binding = 3, rgba16f) uniform writeonly image3D scalars_b;
 				layout(set = 0, binding = 4, r32f) uniform writeonly image3D pressure;
 			]],
-			shader = glsl_common.GetNoiseGLSL() .. COMMON_GLSL .. [[
+			Shader = glsl_common.GetNoiseGLSL() .. COMMON_GLSL .. [[
 				void main() {
 					ivec3 c = ivec3(gl_GlobalInvocationID);
 
@@ -336,21 +336,21 @@ local function get_pipelines()
 	pipelines.obstacles = create_pipeline(
 		"obstacles",
 		{
-			storage_images = {{binding_index = 0}},
-			uniform_buffers = {FLUID_UBO},
-			descriptor_sets = RAY_QUERY and
+			StorageImages = {{binding_index = 0}},
+			UniformBuffers = {FLUID_UBO},
+			DescriptorSets = RAY_QUERY and
 				{
 					{type = "acceleration_structure_khr", binding_index = 1, stageFlags = "compute"},
 				} or
 				nil,
-			custom_declarations = (
+			CustomDeclarations = (
 					RAY_QUERY and
 					hit.GetSceneGLSL("fluid_scene", 1) or
 					""
 				) .. [[
 				layout(set = 0, binding = 0, r8) uniform writeonly image3D out_obstacles;
 			]],
-			shader = COMMON_GLSL .. (
+			Shader = COMMON_GLSL .. (
 					RAY_QUERY and
 					hit.GetOccludedGLSL("fluid_scene") or
 					hit.GetStubOccludedGLSL()
@@ -381,7 +381,7 @@ local function get_pipelines()
 	pipelines.shift = create_pipeline(
 		"shift",
 		{
-			storage_images = {
+			StorageImages = {
 				{binding_index = 0},
 				{binding_index = 1},
 				{binding_index = 2},
@@ -390,8 +390,8 @@ local function get_pipelines()
 				{binding_index = 5},
 				{binding_index = 6},
 			},
-			uniform_buffers = {FLUID_UBO},
-			custom_declarations = [[
+			UniformBuffers = {FLUID_UBO},
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba16f) uniform readonly image3D velocity_source;
 				layout(set = 0, binding = 1, rgba16f) uniform writeonly image3D velocity_target;
 				layout(set = 0, binding = 2, rgba16f) uniform readonly image3D scalars_source;
@@ -400,7 +400,7 @@ local function get_pipelines()
 				layout(set = 0, binding = 5, r8) uniform writeonly image3D obstacles_target;
 				layout(set = 0, binding = 6, r32f) uniform writeonly image3D pressure;
 			]],
-			shader = COMMON_GLSL .. [[
+			Shader = COMMON_GLSL .. [[
 				void main() {
 					ivec3 c = ivec3(gl_GlobalInvocationID);
 
@@ -419,26 +419,26 @@ local function get_pipelines()
 	pipelines.pushers = create_pipeline(
 		"pushers",
 		{
-			storage_images = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
-			uniform_buffers = {
+			StorageImages = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
+			UniformBuffers = {
 				FLUID_UBO,
 				{
-					name = "pusher_data",
-					block = {
+					Name = "pusher_data",
+					Block = {
 						{"count", "int"},
 						{"drag", "float"},
 						{"reach", "float"},
 						{"pushers", PUSHER_LAYOUT, fluid_volumes.MAX_PUSHERS},
 					},
-					write = write_pusher_block,
+					Write = write_pusher_block,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, r8) uniform writeonly image3D out_obstacles;
 				layout(set = 0, binding = 1, rgba16f) uniform writeonly image3D out_motion;
 				layout(set = 0, binding = 2, r8) uniform readonly image3D static_obstacles;
 			]],
-			shader = COMMON_GLSL .. [[
+			Shader = COMMON_GLSL .. [[
 				void main() {
 					ivec3 c = ivec3(gl_GlobalInvocationID);
 
@@ -480,15 +480,15 @@ local function get_pipelines()
 	pipelines.advect_velocity = create_pipeline(
 		"advect_velocity",
 		{
-			storage_images = {{binding_index = 0}, {binding_index = 3}, {binding_index = 4}},
-			sampled_images = {{binding_index = 1}, {binding_index = 2}},
-			uniform_buffers = {FLUID_UBO},
-			custom_declarations = [[
+			StorageImages = {{binding_index = 0}, {binding_index = 3}, {binding_index = 4}},
+			SampledImages = {{binding_index = 1}, {binding_index = 2}},
+			UniformBuffers = {FLUID_UBO},
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D out_velocity;
 				layout(set = 0, binding = 1) uniform sampler3D velocity;
 				layout(set = 0, binding = 2) uniform sampler3D scalars;
 			]] .. obstacle_glsl(3) .. motion_glsl(4),
-			shader = glsl_common.GetNoiseGLSL() .. COMMON_GLSL .. SOLID_GLSL .. [[
+			Shader = glsl_common.GetNoiseGLSL() .. COMMON_GLSL .. SOLID_GLSL .. [[
 				void main() {
 					ivec3 c = ivec3(gl_GlobalInvocationID);
 
@@ -539,15 +539,15 @@ local function get_pipelines()
 	pipelines.predict = create_pipeline(
 		"predict",
 		{
-			storage_images = {{binding_index = 0}},
-			sampled_images = {{binding_index = 1}, {binding_index = 2}},
-			uniform_buffers = {FLUID_UBO},
-			custom_declarations = [[
+			StorageImages = {{binding_index = 0}},
+			SampledImages = {{binding_index = 1}, {binding_index = 2}},
+			UniformBuffers = {FLUID_UBO},
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D out_predicted;
 				layout(set = 0, binding = 1) uniform sampler3D velocity;
 				layout(set = 0, binding = 2) uniform sampler3D scalars;
 			]],
-			shader = COMMON_GLSL .. [[
+			Shader = COMMON_GLSL .. [[
 				void main() {
 					ivec3 c = ivec3(gl_GlobalInvocationID);
 
@@ -564,16 +564,16 @@ local function get_pipelines()
 	pipelines.correct = create_pipeline(
 		"correct",
 		{
-			storage_images = {{binding_index = 0}, {binding_index = 4}},
-			sampled_images = {{binding_index = 1}, {binding_index = 2}, {binding_index = 3}},
-			uniform_buffers = {FLUID_UBO},
-			custom_declarations = [[
+			StorageImages = {{binding_index = 0}, {binding_index = 4}},
+			SampledImages = {{binding_index = 1}, {binding_index = 2}, {binding_index = 3}},
+			UniformBuffers = {FLUID_UBO},
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D out_scalars;
 				layout(set = 0, binding = 1) uniform sampler3D velocity;
 				layout(set = 0, binding = 2) uniform sampler3D scalars;
 				layout(set = 0, binding = 3) uniform sampler3D predicted;
 			]] .. obstacle_glsl(4),
-			shader = COMMON_GLSL .. SOLID_GLSL .. [[
+			Shader = COMMON_GLSL .. SOLID_GLSL .. [[
 				void main() {
 					ivec3 c = ivec3(gl_GlobalInvocationID);
 
@@ -649,13 +649,13 @@ local function get_pipelines()
 	pipelines.curl = create_pipeline(
 		"curl",
 		{
-			storage_images = {{binding_index = 0}, {binding_index = 1}},
-			uniform_buffers = {FLUID_UBO},
-			custom_declarations = [[
+			StorageImages = {{binding_index = 0}, {binding_index = 1}},
+			UniformBuffers = {FLUID_UBO},
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D out_curl;
 				layout(set = 0, binding = 1, rgba16f) uniform readonly image3D velocity;
 			]],
-			shader = COMMON_GLSL .. [[
+			Shader = COMMON_GLSL .. [[
 				vec3 v(ivec3 c) {
 					return imageLoad(velocity, clamp(c, ivec3(0), fluid.size.xyz - 1)).xyz;
 				}
@@ -680,13 +680,13 @@ local function get_pipelines()
 	pipelines.confine = create_pipeline(
 		"confine",
 		{
-			storage_images = {{binding_index = 0}, {binding_index = 1}},
-			uniform_buffers = {FLUID_UBO},
-			custom_declarations = [[
+			StorageImages = {{binding_index = 0}, {binding_index = 1}},
+			UniformBuffers = {FLUID_UBO},
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba16f) uniform image3D velocity;
 				layout(set = 0, binding = 1, rgba16f) uniform readonly image3D curl;
 			]],
-			shader = COMMON_GLSL .. [[
+			Shader = COMMON_GLSL .. [[
 				float magnitude(ivec3 c) {
 					return imageLoad(curl, clamp(c, ivec3(0), fluid.size.xyz - 1)).w;
 				}
@@ -714,18 +714,18 @@ local function get_pipelines()
 	pipelines.divergence = create_pipeline(
 		"divergence",
 		{
-			storage_images = {
+			StorageImages = {
 				{binding_index = 0},
 				{binding_index = 1},
 				{binding_index = 2},
 				{binding_index = 3},
 			},
-			uniform_buffers = {FLUID_UBO},
-			custom_declarations = [[
+			UniformBuffers = {FLUID_UBO},
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, r32f) uniform writeonly image3D out_divergence;
 				layout(set = 0, binding = 1, rgba16f) uniform readonly image3D velocity;
 			]] .. obstacle_glsl(2) .. motion_glsl(3),
-			shader = COMMON_GLSL .. SOLID_GLSL .. [[
+			Shader = COMMON_GLSL .. SOLID_GLSL .. [[
 				vec3 v(ivec3 c, vec3 center) {
 					if (!fluid_in_grid(c)) return center;
 					if (fluid_solid(c)) return imageLoad(motion, c).xyz;
@@ -751,8 +751,8 @@ local function get_pipelines()
 	pipelines.pressure = create_pipeline(
 		"pressure",
 		{
-			storage_images = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
-			block = {
+			StorageImages = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
+			Block = {
 				{"nx", "int"},
 				{"ny", "int"},
 				{"nz", "int"},
@@ -760,19 +760,19 @@ local function get_pipelines()
 				{"cell", "float"},
 				{"omega", "float"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				block.nx, block.ny, block.nz = params.nx, params.ny, params.nz
 				block.cell = params.cell
 				block.parity = params.parity
 				block.omega = fluid_volumes.PRESSURE_OVERRELAXATION
 				return block
 			end,
-			custom_declarations = [[
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, r32f) uniform image3D pressure;
 				layout(set = 0, binding = 1, r32f) uniform readonly image3D divergence;
 				layout(set = 0, binding = 2, r8) uniform readonly image3D obstacles;
 			]],
-			shader = [[
+			Shader = [[
 				bool in_grid(ivec3 c) {
 					return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(compute.nx, compute.ny, compute.nz)));
 				}
@@ -810,18 +810,18 @@ local function get_pipelines()
 	pipelines.project = create_pipeline(
 		"project",
 		{
-			storage_images = {
+			StorageImages = {
 				{binding_index = 0},
 				{binding_index = 1},
 				{binding_index = 2},
 				{binding_index = 3},
 			},
-			uniform_buffers = {FLUID_UBO},
-			custom_declarations = [[
+			UniformBuffers = {FLUID_UBO},
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba16f) uniform image3D velocity;
 				layout(set = 0, binding = 1, r32f) uniform readonly image3D pressure;
 			]] .. obstacle_glsl(2) .. motion_glsl(3),
-			shader = COMMON_GLSL .. SOLID_GLSL .. [[
+			Shader = COMMON_GLSL .. SOLID_GLSL .. [[
 				float p(ivec3 c, float center) {
 					if (!fluid_in_grid(c)) return 0.0;
 					if (fluid_solid(c)) return center;
@@ -862,20 +862,20 @@ local function get_pipelines()
 	pipelines.light = create_pipeline(
 		"light",
 		{
-			storage_images = {
+			StorageImages = {
 				{binding_index = 0},
 				{binding_index = 1},
 				{binding_index = 3},
 				{binding_index = 5},
 				{binding_index = 6},
 			},
-			sampled_images = {{binding_index = 2}, {binding_index = 7}},
-			storage_buffers = {{binding_index = 4}},
-			uniform_buffers = {
+			SampledImages = {{binding_index = 2}, {binding_index = 7}},
+			StorageBuffers = {{binding_index = 4}},
+			UniformBuffers = {
 				FLUID_UBO,
 				{
-					name = "light_data",
-					block = {
+					Name = "light_data",
+					Block = {
 						render3d.camera_block,
 						{"lights", "uint64_t"},
 						{"light_count", "int"},
@@ -883,7 +883,7 @@ local function get_pipelines()
 						atmosphere.GetBlockLayout(),
 						unpack(light_occlusion.GetBlockLayout()),
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						medium_lighting.WriteLightsBlock(self, block)
 						light_occlusion.WriteOcclusionBlock(block)
@@ -891,7 +891,7 @@ local function get_pipelines()
 					end,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba16f) uniform writeonly image3D out_fields;
 				layout(set = 0, binding = 1, rgba16f) uniform writeonly image3D out_light;
 				layout(set = 0, binding = 2) uniform sampler3D scalars;
@@ -901,7 +901,7 @@ local function get_pipelines()
 					uint stats[16];
 				};
 			]] .. obstacle_glsl(3) .. light_occlusion.GetDeclarationGLSL(7, 0),
-			shader = glsl_common.GetBlackbodyGLSL() .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("light_data") .. atmosphere.GetGLSLDefines("light_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("light_data", "get_fluid_sun_visibility") .. scene_lights.GetPointShadowGLSL("light_data") .. light_occlusion.GetSamplingGLSL("light_data") .. medium_lighting.GetLightVisibilityGLSL("light_data") .. COMMON_GLSL .. SOLID_GLSL .. [[
+			Shader = glsl_common.GetBlackbodyGLSL() .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("light_data") .. atmosphere.GetGLSLDefines("light_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("light_data", "get_fluid_sun_visibility") .. scene_lights.GetPointShadowGLSL("light_data") .. light_occlusion.GetSamplingGLSL("light_data") .. medium_lighting.GetLightVisibilityGLSL("light_data") .. COMMON_GLSL .. SOLID_GLSL .. [[
 				vec2 march(vec3 g, vec3 dir, float first, float growth, int steps) {
 					vec2 depth = vec2(0.0);
 					float t = first;

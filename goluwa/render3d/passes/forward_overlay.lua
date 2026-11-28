@@ -18,29 +18,29 @@ end
 
 return {
 	{
-		name = "forward_overlay",
-		draw_in_prerender = false,
-		post_draw = function(self, cmd)
+		Name = "forward_overlay",
+		DrawInPrerender = false,
+		PostDraw = function(self, cmd)
 			self:Draw(cmd)
 		end,
-		on_draw = function()
+		OnDraw = function()
 			event.Call("Draw3DForwardOverlay")
 		end,
 		RasterizationSamples = function()
 			return render.target.samples
 		end,
-		vertex = model_pipeline.CreateVertexStage{
+		Vertex = model_pipeline.CreateVertexStage{
 			uv = true,
 			texture_blend = true,
 			vertex_color = true,
 			get_projection_view_world_matrix = get_overlay_matrix,
 		},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "overlay_view",
-					block = {render3d.camera_block, {"depth_tex", "int"}, {"screen_size", "vec2"}},
-					write = function(self, block)
+					Name = "overlay_view",
+					Block = {render3d.camera_block, {"depth_tex", "int"}, {"screen_size", "vec2"}},
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 						local size = render.GetRenderImageSize()
@@ -50,13 +50,13 @@ return {
 					end,
 				},
 				{
-					name = "clip_plane",
-					block = {
+					Name = "clip_plane",
+					Block = {
 						{"Enabled", "int"},
 						{"Origin", "vec3"},
 						{"Normal", "vec3"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.Enabled = render3d.IsForwardOverlayClipPlaneEnabled() and 1 or 0
 						render3d.GetForwardOverlayClipPlaneOrigin():CopyToFloatPointer(block.Origin)
 						render3d.GetForwardOverlayClipPlaneNormal():CopyToFloatPointer(block.Normal)
@@ -64,12 +64,12 @@ return {
 					end,
 				},
 				{
-					name = "model",
-					block = model_pipeline.GetSurfaceMaterialBlock(),
-					write = model_pipeline.WriteSurfaceMaterialBlock,
+					Name = "model",
+					Block = model_pipeline.GetSurfaceMaterialBlock(),
+					Write = model_pipeline.WriteSurfaceMaterialBlock,
 				},
 			},
-			shader = [[
+			Shader = [[
 			]] .. model_pipeline.BuildSurfaceSamplingGlsl() .. screen_reconstruct.GetWorldPosFromUVGLSL("overlay_view", {function_name = "get_scene_pos"}) .. [[
 
 			layout(location = 0) out vec4 frag_color;

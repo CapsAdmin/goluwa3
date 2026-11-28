@@ -8,22 +8,22 @@ local SIZE = 8
 local LEFT = {0.25, 0.5, 0.75}
 local RIGHT = {1, 0, 0.5}
 local source_pass = {
-	name = "scope_source_test",
+	Name = "scope_source_test",
 	ComputePass = true,
 	ColorFormat = {{"r8_unorm", {"unused", "r"}}},
 	FramebufferSize = {x = SIZE, y = SIZE},
-	framebuffer_count = 1,
+	FramebufferCount = 1,
 	LocalSize = {x = 8, y = 8, z = 1},
-	storage_buffers = {{binding_index = 1}},
-	block = {scopes.block},
-	write = function(self, block)
+	StorageBuffers = {{binding_index = 1}},
+	Block = {scopes.block},
+	Write = function(self, block)
 		return scopes.WriteBlock(block)
 	end,
-	on_pre_draw = function(self, cmd, frame, desc)
+	OnPreDraw = function(self, cmd, frame, desc)
 		local buffer = scopes.GetWaveformBuffer(cmd)
 		self:UpdateDescriptorSet("storage_buffer", desc, 1, 0, buffer, buffer:GetSize())
 	end,
-	shader = compute_helpers.GetColorHelpersGLSL() .. scopes.GetGLSL("compute", 1) .. string.format(
+	Shader = compute_helpers.GetColorHelpersGLSL() .. scopes.GetGLSL("compute", 1) .. string.format(
 			[[
 		void main() {
 			ivec2 pos = ivec2(gl_GlobalInvocationID.xy);

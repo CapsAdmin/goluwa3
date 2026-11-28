@@ -100,28 +100,28 @@ end
 local function build_pipeline(radius)
 	local D = air_grid.BRICK + 4 * radius
 	return EasyPipeline.Compute{
-		name = "air_grid_voxelize",
+		Name = "air_grid_voxelize",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 256, y = 1, z = 1},
-		descriptor_sets = {
+		DescriptorSets = {
 			{type = "acceleration_structure_khr", binding_index = 0, stageFlags = "compute"},
 		},
-		block = {
+		Block = {
 			{"jobs", "uint64_t"},
 			{"bits", "uint64_t"},
 			{"cell", "float"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			block.jobs = state.job_address
 			block.bits = state.bits_address
 			block.cell = cell:Get()
 			return block
 		end,
-		custom_declarations = [[
+		CustomDeclarations = [[
 			#extension GL_EXT_ray_query : require
 			layout(set = 0, binding = 0) uniform accelerationStructureEXT air_tlas;
 		]],
-		shader = [[
+		Shader = [[
 			layout(buffer_reference, scalar) readonly buffer AirJobs { ivec4 j[]; };
 			layout(buffer_reference, scalar) buffer AirBits { uint w[]; };
 
@@ -246,13 +246,13 @@ end
 
 local function build_field_pipeline()
 	return EasyPipeline.Compute{
-		name = "air_grid_field",
+		Name = "air_grid_field",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 64, y = 1, z = 1},
-		descriptor_sets = {
+		DescriptorSets = {
 			{type = "acceleration_structure_khr", binding_index = 0, stageFlags = "compute"},
 		},
-		block = {
+		Block = {
 			{"bits", "uint64_t"},
 			{"table", "uint64_t"},
 			{"dst", "uint64_t"},
@@ -269,18 +269,18 @@ local function build_field_pipeline()
 			{"coarse_y", "int"},
 			{"coarse_z", "int"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			for key, value in pairs(state.field_params) do
 				block[key] = value
 			end
 
 			return block
 		end,
-		custom_declarations = [[
+		CustomDeclarations = [[
 			#extension GL_EXT_ray_query : require
 			layout(set = 0, binding = 0) uniform accelerationStructureEXT air_tlas;
 		]],
-		shader = [[
+		Shader = [[
 			layout(buffer_reference, scalar) readonly buffer FieldBits { uint w[]; };
 			layout(buffer_reference, scalar) readonly buffer FieldTable { ivec4 e[]; };
 			layout(buffer_reference, scalar) buffer FieldData { uint w[]; };

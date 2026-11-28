@@ -112,15 +112,15 @@ function light_grid.GetGLSL(binding)
 end
 
 light_grid.pass = {
-	name = "light_grid",
+	Name = "light_grid",
 	ComputePass = true,
-	compute_input = true,
+	ComputeInput = true,
 	LocalSize = {x = 4, y = 4, z = 4},
-	storage_buffers = {{binding_index = BINDING_GRID}},
-	uniform_buffers = {
+	StorageBuffers = {{binding_index = BINDING_GRID}},
+	UniformBuffers = {
 		{
-			name = "light_grid_data",
-			block = {
+			Name = "light_grid_data",
+			Block = {
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
 				{"words", "int"},
@@ -128,7 +128,7 @@ light_grid.pass = {
 				{"cull_luminance", "float"},
 				{"exposure_tex", "int"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				local lights = render3d.GetLights()
 				local exposure = import("goluwa/render3d/post_source.lua").GetExposureTexture(true)
 				block.exposure_tex = exposure and self:GetTextureIndex(exposure) or -1
@@ -151,10 +151,10 @@ light_grid.pass = {
 			end,
 		},
 	},
-	on_pre_draw = function(self, cmd, frame, desc)
+	OnPreDraw = function(self, cmd, frame, desc)
 		light_grid.Bind(self, cmd, desc, BINDING_GRID)
 	end,
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		local grid = light_grid.GetBuffer(cmd)
 		cmd:PipelineBarrier{
 			srcStage = {"compute", "fragment", rt_stage},
@@ -176,8 +176,8 @@ light_grid.pass = {
 			bufferBarriers = {{buffer = grid, srcAccessMask = "shader_write", dstAccessMask = "shader_read"}},
 		}
 	end,
-	custom_declarations = declarations(BINDING_GRID, ""),
-	shader = scene_lights.GetLightGLSLCode() .. [[
+	CustomDeclarations = declarations(BINDING_GRID, ""),
+	Shader = scene_lights.GetLightGLSLCode() .. [[
 		const int LIGHT_GRID_GROUP = 64;
 		shared vec4 group_position[LIGHT_GRID_GROUP];
 		shared vec4 group_direction[LIGHT_GRID_GROUP];

@@ -11,21 +11,21 @@ local SKY_DISTANCE = 5000
 local CELL_PIXELS = 4
 return {
 	{
-		name = "mirage_shimmer",
-		is_enabled = post_source.IsMirageActive,
+		Name = "mirage_shimmer",
+		IsEnabled = post_source.IsMirageActive,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "shimmer_data",
-					block = {
+					Name = "shimmer_data",
+					Block = {
 						render3d.camera_block,
 						gbuffer_layout.block,
 						mirage.block,
 						{"source_tex", "int"},
 						{"heat_tex", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						gbuffer_layout.WriteBlock(self, block)
 						mirage.WriteBlock(self, block)
@@ -35,7 +35,7 @@ return {
 					end,
 				},
 			},
-			shader = glsl_common.GetNoiseGLSL() .. gbuffer_layout.GetDecodeGLSL("shimmer_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shimmer_data") .. screen_reconstruct.GetViewRayFromUVGLSL("shimmer_data") .. screen_refraction.GetGLSL("shimmer_data") .. mirage.GetGLSL("shimmer_data") .. [[
+			Shader = glsl_common.GetNoiseGLSL() .. gbuffer_layout.GetDecodeGLSL("shimmer_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shimmer_data") .. screen_reconstruct.GetViewRayFromUVGLSL("shimmer_data") .. screen_refraction.GetGLSL("shimmer_data") .. mirage.GetGLSL("shimmer_data") .. [[
 				ivec2 render_pixel(vec2 uv) {
 					ivec2 size = textureSize(TEXTURE(shimmer_data.depth_tex), 0);
 					return clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);

@@ -481,33 +481,33 @@ local function clone_constant_block(block)
 end
 
 local function hoist_inline_block_metadata(block)
-	local inline_block = block.block
+	local inline_block = block.Block
 
 	if type(inline_block) ~= "table" then return end
 
-	if block.write == nil and inline_block.write ~= nil then
-		block.write = inline_block.write
+	if block.Write == nil and inline_block.Write ~= nil then
+		block.Write = inline_block.Write
 	end
 
-	if block.source == nil and inline_block.source ~= nil then
-		block.source = inline_block.source
+	if block.Source == nil and inline_block.Source ~= nil then
+		block.Source = inline_block.Source
 	end
 end
 
 local function normalize_block_source(block, size, alignment, kind)
-	local source = block.source
+	local source = block.Source
 
 	if source == nil then return nil end
 
 	if source._normalized then return source end
 
 	if type(source) ~= "table" then
-		error(string.format("%s '%s' source must be a table", kind, tostring(block.name)), 3)
+		error(string.format("%s '%s' source must be a table", kind, tostring(block.Name)), 3)
 	end
 
 	if type(source.get) ~= "function" then
 		error(
-			string.format("%s '%s' source.get must be a function", kind, tostring(block.name)),
+			string.format("%s '%s' source.get must be a function", kind, tostring(block.Name)),
 			3
 		)
 	end
@@ -516,7 +516,7 @@ local function normalize_block_source(block, size, alignment, kind)
 
 	if not source_ctype then
 		error(
-			string.format("%s '%s' source must provide ctype or struct", kind, tostring(block.name)),
+			string.format("%s '%s' source must provide ctype or struct", kind, tostring(block.Name)),
 			3
 		)
 	end
@@ -526,7 +526,7 @@ local function normalize_block_source(block, size, alignment, kind)
 			string.format(
 				"%s '%s' source must specify either field or offset, not both",
 				kind,
-				tostring(block.name)
+				tostring(block.Name)
 			),
 			3
 		)
@@ -542,7 +542,7 @@ local function normalize_block_source(block, size, alignment, kind)
 				string.format(
 					"%s '%s' source field '%s' is invalid",
 					kind,
-					tostring(block.name),
+					tostring(block.Name),
 					tostring(source.field)
 				),
 				3
@@ -555,7 +555,7 @@ local function normalize_block_source(block, size, alignment, kind)
 	end
 
 	if offset < 0 then
-		error(string.format("%s '%s' source offset must be >= 0", kind, tostring(block.name)), 3)
+		error(string.format("%s '%s' source offset must be >= 0", kind, tostring(block.Name)), 3)
 	end
 
 	local source_size = ffi.sizeof(source_ctype)
@@ -565,7 +565,7 @@ local function normalize_block_source(block, size, alignment, kind)
 			string.format(
 				"%s '%s' source slice [%d, %d) exceeds source size %d",
 				kind,
-				tostring(block.name),
+				tostring(block.Name),
 				offset,
 				offset + size,
 				source_size
@@ -579,7 +579,7 @@ local function normalize_block_source(block, size, alignment, kind)
 			string.format(
 				"%s '%s' source offset %d is not aligned to %d bytes",
 				kind,
-				tostring(block.name),
+				tostring(block.Name),
 				offset,
 				alignment or 1
 			),
@@ -757,10 +757,19 @@ end
 local get_constant_stage_config
 
 do
-	local config_key_of_stage = {mesh_ext = "mesh", task_ext = "task"}
+	local config_key_of_stage = {
+		vertex = "Vertex",
+		fragment = "Fragment",
+		tessellation_control = "TessellationControl",
+		tessellation_evaluation = "TessellationEvaluation",
+		mesh = "Mesh",
+		task = "Task",
+		mesh_ext = "Mesh",
+		task_ext = "Task",
+	}
 
 	function get_constant_stage_config(config, stage_name)
-		return config[config_key_of_stage[stage_name] or stage_name]
+		return config[config_key_of_stage[stage_name]]
 	end
 end
 
@@ -769,16 +778,16 @@ local function escape_lua_pattern(str)
 end
 
 local function build_passthrough_vertex_shader(vertex_config, shader_outputs, shader_inputs)
-	local passthrough = vertex_config.passthrough
+	local passthrough = vertex_config.Passthrough
 
 	if not passthrough then return nil end
 
-	local logical_inputs = vertex_config.attributes
+	local logical_inputs = vertex_config.Attributes
 
-	if not logical_inputs and vertex_config.bindings then
+	if not logical_inputs and vertex_config.Bindings then
 		logical_inputs = {}
 
-		for _, binding in ipairs(vertex_config.bindings) do
+		for _, binding in ipairs(vertex_config.Bindings) do
 			for _, attribute in ipairs(binding.attributes or {}) do
 				logical_inputs[#logical_inputs + 1] = attribute
 			end
@@ -787,7 +796,7 @@ local function build_passthrough_vertex_shader(vertex_config, shader_outputs, sh
 
 	local position = assert(
 		passthrough.position,
-		"EasyPipeline.New: vertex.passthrough.position is required when vertex.shader is omitted"
+		"EasyPipeline.New: Vertex.Passthrough.position is required when Vertex.Shader is omitted"
 	)
 
 	for _, attribute in ipairs(logical_inputs or {}) do
@@ -821,7 +830,7 @@ local function build_passthrough_vertex_shader(vertex_config, shader_outputs, sh
 
 		if not input_names[name] then
 			error(
-				"EasyPipeline.New: vertex.passthrough field '" .. tostring(name) .. "' has no matching input",
+				"EasyPipeline.New: Vertex.Passthrough field '" .. tostring(name) .. "' has no matching input",
 				3
 			)
 		end
@@ -894,8 +903,8 @@ local function append_vertex_shader_input(shader_input_list, attribute)
 end
 
 local function build_fragment_shader(fragment_config)
-	local adapters = fragment_config.adapters
-	local shader = fragment_config.shader or ""
+	local adapters = fragment_config.Adapters
+	local shader = fragment_config.Shader or ""
 
 	if not adapters or #adapters == 0 then return shader end
 

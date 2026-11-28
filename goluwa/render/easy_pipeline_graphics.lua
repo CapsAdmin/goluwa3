@@ -190,7 +190,7 @@ do
 		local timing_name = self.name
 
 		if timing_name then
-			gpu_timing.BeginScope(cmd, timing_name, self.config.timing_group)
+			gpu_timing.BeginScope(cmd, timing_name, self.config.TimingGroup)
 		end
 
 		render.PushCommandBuffer(cmd)
@@ -231,32 +231,32 @@ do
 	local function get_glsl_push_constants(config, push_constant_block_offsets, stage, header)
 		local stage_config = get_constant_stage_config(config, stage)
 
-		if not stage_config or not stage_config.push_constants then return "" end
+		if not stage_config or not stage_config.PushConstants then return "" end
 
-		local blocks = stage_config.push_constants
+		local blocks = stage_config.PushConstants
 		local str = ""
 
 		for _, block in ipairs(blocks) do
-			local struct_name = block.name:sub(1, 1):upper() .. block.name:sub(2) .. "Constants"
-			local glsl_fields, glsl_structs = glsl_meta.build_glsl_fields(block.block)
+			local struct_name = block.Name:sub(1, 1):upper() .. block.Name:sub(2) .. "Constants"
+			local glsl_fields, glsl_structs = glsl_meta.build_glsl_fields(block.Block)
 			str = str .. glsl_structs .. "struct " .. struct_name .. " {\n" .. glsl_fields .. "};\n\n"
 		end
 
 		str = str .. "layout(push_constant, scalar) uniform Constants {\n"
 
 		for _, block in ipairs(blocks) do
-			local struct_name = block.name:sub(1, 1):upper() .. block.name:sub(2) .. "Constants"
-			local offset = push_constant_block_offsets[block.name]
-			str = str .. "    layout(offset = " .. offset .. ") " .. struct_name .. " " .. block.name .. ";\n"
+			local struct_name = block.Name:sub(1, 1):upper() .. block.Name:sub(2) .. "Constants"
+			local offset = push_constant_block_offsets[block.Name]
+			str = str .. "    layout(offset = " .. offset .. ") " .. struct_name .. " " .. block.Name .. ";\n"
 		end
 
 		str = str .. "} pc;\n\n"
 
 		for _, block in ipairs(blocks) do
 			if block._is_unnamed then
-				str = str .. "#define U pc." .. block.name .. "\n"
+				str = str .. "#define U pc." .. block.Name .. "\n"
 			else
-				str = str .. "#define " .. block.name .. " pc." .. block.name .. "\n"
+				str = str .. "#define " .. block.Name .. " pc." .. block.Name .. "\n"
 			end
 		end
 
@@ -267,15 +267,15 @@ do
 	local function get_glsl_uniform_buffers(config, uniform_buffer_types, stage)
 		local stage_config = get_constant_stage_config(config, stage)
 
-		if not stage_config or not stage_config.uniform_buffers then return "" end
+		if not stage_config or not stage_config.UniformBuffers then return "" end
 
 		local glsl = ""
 
-		for _, block in ipairs(stage_config.uniform_buffers) do
-			glsl = glsl .. uniform_buffer_types[block.name].glsl .. "\n\n"
+		for _, block in ipairs(stage_config.UniformBuffers) do
+			glsl = glsl .. uniform_buffer_types[block.Name].glsl .. "\n\n"
 
 			if block._is_unnamed then
-				glsl = glsl .. "#define U " .. block.name .. "\n\n"
+				glsl = glsl .. "#define U " .. block.Name .. "\n\n"
 			end
 		end
 
@@ -300,11 +300,11 @@ do
 
 		if
 			not stage_config or
-			not stage_config.shader and
+			not stage_config.Shader and
 			type_name ~= "vertex" or
 			not shader
 		then
-			if type_name == "vertex" and (not stage_config or not stage_config.shader) then
+			if type_name == "vertex" and (not stage_config or not stage_config.Shader) then
 				return
 			end
 
@@ -320,46 +320,46 @@ do
 			type = type_name,
 			code = code,
 			descriptor_sets = ds,
-			push_constants = stage_config.push_constants and pc_info or nil,
+			push_constants = stage_config.PushConstants and pc_info or nil,
 		}
 	end
 
 	local function build_task_mesh_stage(config, type_name, pragma, header, ds, pc_info, pcbo)
 		local stage_config = get_constant_stage_config(config, type_name)
 
-		if not stage_config or not stage_config.shader then return end
+		if not stage_config or not stage_config.Shader then return end
 
 		local code = header:gsub("#version 450", "#version 450\n#pragma shader_stage(" .. pragma .. ")")
-		code = code .. (stage_config.custom_declarations or "")
+		code = code .. (stage_config.CustomDeclarations or "")
 		code = code .. get_glsl_push_constants(config, pcbo, type_name, header)
 		code = code .. get_glsl_uniform_buffers(config, uniform_buffer_types, type_name)
-		code = code .. (stage_config.shader or "")
+		code = code .. (stage_config.Shader or "")
 		return {
 			type = type_name,
 			code = code,
 			descriptor_sets = ds,
-			push_constants = stage_config.push_constants and pc_info or nil,
+			push_constants = stage_config.PushConstants and pc_info or nil,
 		}
 	end
 
 	local config_keys = list.to_set{
-		"name",
-		"timing_group",
-		"on_pre_draw",
-		"on_draw",
-		"vertex",
-		"fragment",
-		"tessellation_control",
-		"tessellation_evaluation",
-		"mesh",
-		"task",
+		"Name",
+		"TimingGroup",
+		"OnPreDraw",
+		"OnDraw",
+		"Vertex",
+		"Fragment",
+		"TessellationControl",
+		"TessellationEvaluation",
+		"Mesh",
+		"Task",
 		"ConstantPlacement",
 		"ColorFormat",
 		"DepthFormat",
 		"RasterizationSamples",
 		"DescriptorSetCount",
 		"DualSourceBlend",
-		"color_blend",
+		"ColorBlend",
 		"Topology",
 		"PatchControlPoints",
 		"PolygonMode",
@@ -407,16 +407,16 @@ do
 		"BackStencilCompareMask",
 		"BackStencilWriteMask",
 		"TargetFramebuffer",
-		"dont_create_framebuffers",
-		"lazy_framebuffers",
-		"framebuffer_count",
+		"DontCreateFramebuffers",
+		"LazyFramebuffers",
+		"FramebufferCount",
 		"FramebufferSize",
 		"Scale",
 		"DepthClear",
 		"ReadOnlyDepth",
 		"ClearColors",
-		"mip_map_levels",
-		"color_image_usage",
+		"MipMapLevels",
+		"ColorImageUsage",
 	}
 
 	function EasyPipelineGraphics.New(config)
@@ -426,8 +426,8 @@ do
 
 		base.check_config_keys(config, config_keys, "EasyPipeline.New")
 		local self = EasyPipelineGraphics:CreateObject()
-		self.on_pre_draw = config.on_pre_draw or nil
-		self.on_draw = config.on_draw or nil
+		self.on_pre_draw = config.OnPreDraw or nil
+		self.on_draw = config.OnDraw or nil
 		local color_format = config.ColorFormat
 		local depth_format = config.DepthFormat
 		local rasterization_samples = config.RasterizationSamples
@@ -446,9 +446,9 @@ do
 		config.RasterizationSamples = rasterization_samples
 		config.DescriptorSetCount = descriptor_set_count
 
-		if not config.vertex then
-			config.vertex = {
-				shader = [[
+		if not config.Vertex then
+			config.Vertex = {
+				Shader = [[
 				layout(location = 0) out vec2 out_uv;
 				void main() {
 					vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
@@ -457,9 +457,9 @@ do
 				}
 			]],
 			}
-			assert(config.fragment)
-			config.fragment.custom_declarations = (
-					config.fragment.custom_declarations or
+			assert(config.Fragment)
+			config.Fragment.CustomDeclarations = (
+					config.Fragment.CustomDeclarations or
 					""
 				) .. [[
 			layout(location = 0) in vec2 in_uv;
@@ -575,19 +575,19 @@ do
 		for _, stage_name in ipairs(possible_stages) do
 			local stage_config = get_constant_stage_config(config, stage_name)
 
-			if type(stage_config) == "table" and stage_config.push_constants then
-				for _, block in ipairs(stage_config.push_constants) do
-					if block.name == nil then
-						block.name = "_u_" .. stage_name
+			if type(stage_config) == "table" and stage_config.PushConstants then
+				for _, block in ipairs(stage_config.PushConstants) do
+					if block.Name == nil then
+						block.Name = "_u_" .. stage_name
 						block._is_unnamed = true
 					end
 
-					if not push_constant_blocks[block.name] then
-						local struct_name, ctype = EasyPipeline.BuildPushConstantBlock(block.name, block)
+					if not push_constant_blocks[block.Name] then
+						local struct_name, ctype = EasyPipeline.BuildPushConstantBlock(block.Name, block)
 						push_constant_types[struct_name] = ctype
-						push_constant_block_offsets[block.name] = 0
-						push_constant_blocks[block.name] = block
-						table.insert(push_constant_block_order, block.name)
+						push_constant_block_offsets[block.Name] = 0
+						push_constant_blocks[block.Name] = block
+						table.insert(push_constant_block_order, block.Name)
 					end
 				end
 			end
@@ -598,7 +598,7 @@ do
 		for _, name in ipairs(push_constant_block_order) do
 			current_push_offset = glsl_meta.align_offset(
 				current_push_offset,
-				glsl_meta.get_scalar_block_alignment(push_constant_blocks[name].block)
+				glsl_meta.get_scalar_block_alignment(push_constant_blocks[name].Block)
 			)
 			push_constant_block_offsets[name] = current_push_offset
 			local struct_name = name:sub(1, 1):upper() .. name:sub(2) .. "Constants"
@@ -621,8 +621,8 @@ do
 		for _, stage_name in ipairs(possible_stages) do
 			local stage_config = get_constant_stage_config(config, stage_name)
 
-			if type(stage_config) == "table" and stage_config.descriptor_sets then
-				for _, desc in ipairs(stage_config.descriptor_sets) do
+			if type(stage_config) == "table" and stage_config.DescriptorSets then
+				for _, desc in ipairs(stage_config.DescriptorSets) do
 					if (desc.set_index or 0) == 0 and desc.binding_index >= next_uniform_binding then
 						next_uniform_binding = desc.binding_index + 1
 					end
@@ -637,68 +637,67 @@ do
 
 			if type(stage_config) ~= "table" then goto continue end
 
-			if stage_config.uniform_buffers then
-				for _, block in ipairs(stage_config.uniform_buffers) do
-					if block.name == nil then
-						block.name = "_u_" .. stage_name
+			if stage_config.UniformBuffers then
+				for _, block in ipairs(stage_config.UniformBuffers) do
+					if block.Name == nil then
+						block.Name = "_u_" .. stage_name
 						block._is_unnamed = true
 					end
 
 					if block.binding_index ~= nil then
 						error(
-							"EasyPipeline.New: uniform buffer " .. block.name .. " in pipeline " .. tostring(config.name) .. " has a binding_index, uniform buffer bindings are assigned automatically",
+							"EasyPipeline.New: uniform buffer " .. block.Name .. " in pipeline " .. tostring(config.Name) .. " has a binding_index, uniform buffer bindings are assigned automatically",
 							2
 						)
 					end
 
 					glsl_meta.hoist_inline_block_metadata(block)
-					block.block = glsl_meta.pad_uniform_buffer_uint64(glsl_meta.flatten_fields(block.block))
+					block.Block = glsl_meta.pad_uniform_buffer_uint64(glsl_meta.flatten_fields(block.Block))
 
-					if not block.block[1] then
-						error("Uniform buffer " .. block.name .. " has no fields!")
+					if not block.Block[1] then
+						error("Uniform buffer " .. block.Name .. " has no fields!")
 					end
 
-					if uniform_buffer_types[block.name] then goto continue_uniform_buffer end
+					if uniform_buffer_types[block.Name] then goto continue_uniform_buffer end
 
 					local binding_index = next_uniform_binding
 					next_uniform_binding = next_uniform_binding + 1
-
-					local ffi_code = glsl_meta.build_ffi_struct("scalar", block.block)
-					local glsl_fields, glsl_structs = glsl_meta.build_glsl_fields(block.block)
+					local ffi_code = glsl_meta.build_ffi_struct("scalar", block.Block)
+					local glsl_fields, glsl_structs = glsl_meta.build_glsl_fields(block.Block)
 					local ubo = UniformBuffer.New(
 						ffi_code,
-						(config.name or "pipeline") .. ".ubo." .. block.name,
+						(config.Name or "pipeline") .. ".ubo." .. block.Name,
 						block.upload_scope == "persistent_keyed" and
 							UniformBuffer.PERSISTENT_KEYED_INITIAL_SLOTS or
 							nil
 					)
-					glsl_meta.verify_layout("scalar", block.name, block.block, ubo.struct)
-					block.source = glsl_meta.normalize_block_source(
+					glsl_meta.verify_layout("scalar", block.Name, block.Block, ubo.struct)
+					block.Source = glsl_meta.normalize_block_source(
 						block,
 						ffi.sizeof(ubo.struct),
-						glsl_meta.get_scalar_block_alignment(block.block),
+						glsl_meta.get_scalar_block_alignment(block.Block),
 						"uniform buffer block"
 					)
-					local block_type_name = glsl_meta.normalize_block_type_name(block.name)
+					local block_type_name = glsl_meta.normalize_block_type_name(block.Name)
 					local glsl_declaration = string.format(
 						"%slayout(scalar, binding = %d) uniform %s {\n%s} %s;",
 						glsl_structs,
 						binding_index,
 						block_type_name,
 						glsl_fields,
-						block.name
+						block.Name
 					)
-					table.insert(uniform_buffer_order, block.name)
-					uniform_buffer_types[block.name] = {
+					table.insert(uniform_buffer_order, block.Name)
+					uniform_buffer_types[block.Name] = {
 						ubo = ubo,
 						block = block,
 						binding_index = binding_index,
 						glsl = glsl_declaration,
-						debug_name = (config.name or "pipeline") .. ".ubo." .. block.name,
-						field_descriptors = glsl_meta.build_field_descriptors(ubo.struct, block.block),
+						debug_name = (config.Name or "pipeline") .. ".ubo." .. block.Name,
+						field_descriptors = glsl_meta.build_field_descriptors(ubo.struct, block.Block),
 						offsets = {},
 					}
-					uniform_buffers[block.name] = ubo
+					uniform_buffers[block.Name] = ubo
 
 					::continue_uniform_buffer::
 				end
@@ -719,7 +718,7 @@ do
 			local stage_config = get_constant_stage_config(config, s)
 
 			if stage_config then
-				if stage_config.shader then table.insert(active_stages, s) end
+				if stage_config.Shader then table.insert(active_stages, s) end
 			end
 		end
 
@@ -764,11 +763,11 @@ do
 		for _, stage_name in ipairs(possible_stages) do
 			local stage_config = get_constant_stage_config(config, stage_name)
 
-			if stage_config and stage_config.push_constants then
+			if stage_config and stage_config.PushConstants then
 				self._per_stage_push_blocks[stage_name] = {}
 
-				for _, block in ipairs(stage_config.push_constants) do
-					self._per_stage_push_blocks[stage_name][block.name] = true
+				for _, block in ipairs(stage_config.PushConstants) do
+					self._per_stage_push_blocks[stage_name][block.Name] = true
 				end
 			end
 		end
@@ -778,19 +777,19 @@ do
 		local bindings = {}
 		local shader_inputs = {}
 		local shader_outputs = {}
-		local resolved_vertex_shader = config.vertex and config.vertex.shader or nil
-		local resolved_fragment_shader = config.fragment and config.fragment.shader or nil
+		local resolved_vertex_shader = config.Vertex and config.Vertex.Shader or nil
+		local resolved_fragment_shader = config.Fragment and config.Fragment.Shader or nil
 
-		if config.vertex then
-			shader_outputs = config.vertex.outputs or config.vertex.attributes or {}
-			local vertex_bindings = config.vertex.bindings
+		if config.Vertex then
+			shader_outputs = config.Vertex.Outputs or config.Vertex.Attributes or {}
+			local vertex_bindings = config.Vertex.Bindings
 
-			if not vertex_bindings and config.vertex.attributes then
+			if not vertex_bindings and config.Vertex.Attributes then
 				vertex_bindings = {
 					{
-						binding = config.vertex.binding_index or 0,
-						input_rate = config.vertex.input_rate or "vertex",
-						attributes = config.vertex.attributes,
+						binding = config.Vertex.BindingIndex or 0,
+						input_rate = config.Vertex.InputRate or "vertex",
+						attributes = config.Vertex.Attributes,
 					},
 				}
 			end
@@ -877,19 +876,19 @@ do
 		local bindless_view_capacity = bindless_descriptor_capacities.views
 		local bindless_sampler_capacity = bindless_descriptor_capacities.samplers
 		local tess_control_outputs = (
-				config.tessellation_control and
-				config.tessellation_control.outputs
+				config.TessellationControl and
+				config.TessellationControl.Outputs
 			)
 			or
 			shader_outputs
 		local tess_eval_outputs = (
-				config.tessellation_evaluation and
-				config.tessellation_evaluation.outputs
+				config.TessellationEvaluation and
+				config.TessellationEvaluation.Outputs
 			)
 			or
 			tess_control_outputs
-		local final_fragment_inputs = config.tessellation_evaluation and tess_eval_outputs or shader_outputs
-		local mesh_ext = config.mesh or config.task
+		local final_fragment_inputs = config.TessellationEvaluation and tess_eval_outputs or shader_outputs
+		local mesh_ext = config.Mesh or config.Task
 		local shader_header = glsl_meta.build_shader_header(
 			bindless_texture_capacity,
 			bindless_cubemap_capacity,
@@ -928,12 +927,12 @@ do
 			fragment_input = fragment_input .. string.format("layout(location = %d) in %s in_%s;\n", i - 1, attr[2], attr[1])
 		end
 
-		if config.vertex and not resolved_vertex_shader and config.vertex.passthrough then
-			resolved_vertex_shader = glsl_meta.build_passthrough_vertex_shader(config.vertex, shader_outputs, shader_inputs)
+		if config.Vertex and not resolved_vertex_shader and config.Vertex.Passthrough then
+			resolved_vertex_shader = glsl_meta.build_passthrough_vertex_shader(config.Vertex, shader_outputs, shader_inputs)
 		end
 
-		if config.fragment then
-			resolved_fragment_shader = glsl_meta.build_fragment_shader(config.fragment)
+		if config.Fragment then
+			resolved_fragment_shader = glsl_meta.build_fragment_shader(config.Fragment)
 		end
 
 		local descriptor_sets = glsl_meta.build_base_descriptor_sets(
@@ -948,23 +947,23 @@ do
 			local stage_config = get_constant_stage_config(config, stage_name)
 
 			if type(stage_config) == "table" then
-				if stage_config.descriptor_sets then
-					for _, desc in ipairs(stage_config.descriptor_sets) do
+				if stage_config.DescriptorSets then
+					for _, desc in ipairs(stage_config.DescriptorSets) do
 						if type(desc.args) == "function" then desc.args = desc.args() end
 
 						table.insert(descriptor_sets, desc)
 					end
 				end
 
-				if stage_config.uniform_buffers then
-					for _, block in ipairs(stage_config.uniform_buffers) do
-						local ubo = uniform_buffers[block.name]
-						table.insert(uniform_buffer_order_desc, block.name)
+				if stage_config.UniformBuffers then
+					for _, block in ipairs(stage_config.UniformBuffers) do
+						local ubo = uniform_buffers[block.Name]
+						table.insert(uniform_buffer_order_desc, block.Name)
 						table.insert(
 							descriptor_sets,
 							{
 								type = "uniform_buffer_dynamic",
-								binding_index = uniform_buffer_types[block.name].binding_index,
+								binding_index = uniform_buffer_types[block.Name].binding_index,
 								args = {ubo.buffer, ubo.aligned_size},
 							}
 						)
@@ -1009,13 +1008,13 @@ do
 
 		if mesh_stage then table.insert(shader_stages, mesh_stage) end
 
-		if config.vertex and resolved_vertex_shader then
+		if config.Vertex and resolved_vertex_shader then
 			local vertex_stage = build_shader_stage(
 				config,
 				"vertex",
 				vertex_input,
 				vertex_output,
-				config.vertex.custom_declarations,
+				config.Vertex.CustomDeclarations,
 				resolved_vertex_shader,
 				nil,
 				shader_header,
@@ -1037,8 +1036,8 @@ do
 			"tessellation_control",
 			tess_control_input,
 			tess_control_output,
-			config.tessellation_control and config.tessellation_control.custom_declarations,
-			config.tessellation_control and config.tessellation_control.shader,
+			config.TessellationControl and config.TessellationControl.CustomDeclarations,
+			config.TessellationControl and config.TessellationControl.Shader,
 			nil,
 			shader_header,
 			descriptor_sets,
@@ -1054,9 +1053,9 @@ do
 			"tessellation_evaluation",
 			tess_eval_input,
 			tess_eval_output,
-			config.tessellation_evaluation and
-				config.tessellation_evaluation.custom_declarations,
-			config.tessellation_evaluation and config.tessellation_evaluation.shader,
+			config.TessellationEvaluation and
+				config.TessellationEvaluation.CustomDeclarations,
+			config.TessellationEvaluation and config.TessellationEvaluation.Shader,
 			nil,
 			shader_header,
 			descriptor_sets,
@@ -1072,7 +1071,7 @@ do
 			"fragment",
 			fragment_input,
 			fragment_outputs,
-			config.fragment and config.fragment.custom_declarations,
+			config.Fragment and config.Fragment.CustomDeclarations,
 			resolved_fragment_shader,
 			nil,
 			shader_header,
@@ -1084,7 +1083,7 @@ do
 
 		if fragment_stage then table.insert(shader_stages, fragment_stage) end
 
-		local color_blend = config.color_blend or {}
+		local color_blend = config.ColorBlend or {}
 		local sanitized_color_blend = glsl_meta.sanitize_color_blend_attachments(color_blend.attachments)
 		local pipeline_config = {
 			ColorFormat = #actual_color_formats > 0 and actual_color_formats or color_format,
@@ -1097,7 +1096,7 @@ do
 				)
 				or
 				1,
-			name = config.name or debug.getinfo(2, "S").short_src:match("([^/]+)%.lua$"),
+			name = config.Name or debug.getinfo(2, "S").short_src:match("([^/]+)%.lua$"),
 			shader_stages = shader_stages,
 			Topology = config.Topology or "triangle_list",
 			PatchControlPoints = config.PatchControlPoints or 3,
@@ -1173,13 +1172,13 @@ do
 		self.actual_color_formats = actual_color_formats
 
 		if
-			not config.dont_create_framebuffers and
+			not config.DontCreateFramebuffers and
 			(
 				#self.actual_color_formats > 0 or
 				config.DepthFormat
 			)
 		then
-			self.lazy_framebuffers = config.lazy_framebuffers
+			self.lazy_framebuffers = config.LazyFramebuffers
 
 			if not self.lazy_framebuffers then self:RecreateFramebuffers() end
 

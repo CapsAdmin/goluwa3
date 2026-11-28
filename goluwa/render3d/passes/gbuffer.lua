@@ -56,8 +56,8 @@ local function build_base_pass(fragment_shader, enable_vertex_animation)
 	local uniform_buffers = model_pipeline.GetPBRUniformBuffers()
 	table.insert(uniform_buffers, 1, camera_block)
 	return {
-		name = "gbuffer",
-		on_pre_draw = function(self, cmd)
+		Name = "gbuffer",
+		OnPreDraw = function(self, cmd)
 			for _, extra in ipairs(gbuffer_extras) do
 				if extra.PreDraw and render3d.HasPipelineVariants(extra.name) then
 					extra.PreDraw(cmd)
@@ -69,7 +69,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation)
 				software_raster.Rasterize(cmd, framebuffer.width, framebuffer.height)
 			end
 		end,
-		on_draw = function(self, cmd)
+		OnDraw = function(self, cmd)
 			local draw_geometry = render3d.GetDrawGeometry()
 
 			if draw_geometry then
@@ -98,10 +98,10 @@ local function build_base_pass(fragment_shader, enable_vertex_animation)
 		ColorFormat = gbuffer_layout.color_format,
 		DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 		DepthClear = 0.0,
-		color_image_usage = {"storage"},
-		fragment = {
-			uniform_buffers = uniform_buffers,
-			shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true) .. surface_weather.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
+		ColorImageUsage = {"storage"},
+		Fragment = {
+			UniformBuffers = uniform_buffers,
+			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true) .. surface_weather.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
 					vec3 get_screen_velocity(vec3 world_pos, vec3 prev_world_pos) {
 						vec4 clip = gbuffer_data.projection * gbuffer_data.view * vec4(world_pos, 1.0);
@@ -159,7 +159,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation)
 		DepthCompareOp = "greater_or_equal",
 		DepthBoundsTest = false,
 		StencilTest = false,
-		vertex = model_pipeline.CreateVertexStage{
+		Vertex = model_pipeline.CreateVertexStage{
 			normal = true,
 			tangent = true,
 			uv = true,
@@ -181,11 +181,11 @@ end
 
 local function build_instanced_pass(fragment_shader)
 	local pass = build_base_pass(fragment_shader, true)
-	pass.name = "gbuffer_instanced"
-	pass.draw_in_prerender = false
-	pass.dont_create_framebuffers = true
-	pass.on_draw = nil
-	pass.vertex = model_pipeline.CreateInstancedVertexStage{
+	pass.Name = "gbuffer_instanced"
+	pass.DrawInPrerender = false
+	pass.DontCreateFramebuffers = true
+	pass.OnDraw = nil
+	pass.Vertex = model_pipeline.CreateInstancedVertexStage{
 		normal = true,
 		tangent = true,
 		uv = true,
@@ -206,8 +206,8 @@ local function build_instanced_pass(fragment_shader)
 end
 
 local multi_draw_block = {
-	name = "gbuffer_draw",
-	block = {
+	Name = "gbuffer_draw",
+	Block = {
 		{"batches", "uint64_t"},
 		{"instances", "uint64_t"},
 		{"prev_instances", "uint64_t"},
@@ -218,7 +218,7 @@ local multi_draw_block = {
 		{"prev_detail_time", "float"},
 		{"context", "int"},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		block.batches = self.draw_batches_address
 		block.instances = self.draw_instances_address
 		block.prev_instances = self.draw_prev_instances_address
@@ -234,12 +234,12 @@ local multi_draw_block = {
 
 local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vertex)
 	local pass = build_base_pass(fragment_shader, true)
-	pass.name = "gbuffer_multi_draw"
-	pass.draw_in_prerender = false
-	pass.dont_create_framebuffers = true
-	pass.on_draw = nil
-	pass.on_pre_draw = nil
-	pass.vertex = vertex or
+	pass.Name = "gbuffer_multi_draw"
+	pass.DrawInPrerender = false
+	pass.DontCreateFramebuffers = true
+	pass.OnDraw = nil
+	pass.OnPreDraw = nil
+	pass.Vertex = vertex or
 		model_pipeline.CreateMultiDrawVertexStage{
 			shell_offset_expr = "world_normal * batch_data.b[batch_index].m_displacement_model.HeightShell * (((abs(in_tangent.w) > 1.5 && abs(in_tangent.w) < 2.5) || abs(in_tangent.w) > 3.5 ? 0.0 : 1.0) - batch_data.b[batch_index].m_displacement_model.HeightMidlevel) + world_normal * (abs(in_tangent.w) > 1.5 ? 0.0 : batch_data.b[batch_index].m_terrain_model.TerrainShell * 1.1)",
 			normal = true,
@@ -263,12 +263,12 @@ local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vert
 			detail_time_expr = "gbuffer_draw.detail_time",
 			prev_detail_time_expr = "gbuffer_draw.prev_detail_time",
 		}
-	pass.fragment.uniform_buffers = {camera_block, multi_draw_block}
-	pass.fragment.custom_declarations = shader_features.GetDefines(bits) .. string.format(
+	pass.Fragment.UniformBuffers = {camera_block, multi_draw_block}
+	pass.Fragment.CustomDeclarations = shader_features.GetDefines(bits) .. string.format(
 			"layout(location = %d) flat in uint in_batch;\nlayout(location = %d) flat in uint in_instance;\nlayout(location = %d) flat in uint in_triangle;\n",
-			pass.vertex.batch_location,
-			pass.vertex.batch_location + 1,
-			pass.vertex.batch_location + 2
+			pass.Vertex.BatchLocation,
+			pass.Vertex.BatchLocation + 1,
+			pass.Vertex.BatchLocation + 2
 		) .. model_pipeline.BuildPBRBatchRecordGlsl("PBRBatchData(gbuffer_draw.batches).b[in_batch]") .. [[
 layout(buffer_reference, scalar) readonly buffer PrismVertexData { float v[]; };
 layout(buffer_reference, scalar) readonly buffer PrismIndexData { uint i[]; };
@@ -276,13 +276,13 @@ layout(buffer_reference, scalar) readonly buffer PrismInstanceData { mat4 worlds
 ]] .. vertex_layout.BuildGlslAccessors("prism_vertex", "PrismVertexData")
 
 	if visibility_ids then
-		pass.visibility = true
-		pass.visibility_bits = bits
+		pass.Visibility = true
+		pass.VisibilityBits = bits
 		pass.ColorWriteMask = ""
-		pass.color_blend = {attachments = {}}
+		pass.ColorBlend = {attachments = {}}
 
 		for i = 1, #gbuffer_layout.color_format do
-			pass.color_blend.attachments[i] = {
+			pass.ColorBlend.attachments[i] = {
 				color_write_mask = i == gbuffer_layout.attachment_index.visibility and "rgba" or "",
 			}
 		end
@@ -946,19 +946,19 @@ for _, write_depth in ipairs({false, true}) do
 	local suffix = write_depth and "_height_map" or ""
 	local fragment_shader = build_ssdm_fragment_shader(write_depth)
 	local fallback = build_base_pass(fragment_shader, false)
-	fallback.name = "gbuffer" .. suffix
+	fallback.Name = "gbuffer" .. suffix
 
 	if write_depth then
-		fallback.draw_in_prerender = false
-		fallback.dont_create_framebuffers = true
+		fallback.DrawInPrerender = false
+		fallback.DontCreateFramebuffers = true
 	end
 
 	local fallback_anim = build_base_pass(fragment_shader, true)
-	fallback_anim.name = "gbuffer_anim" .. suffix
-	fallback_anim.draw_in_prerender = false
-	fallback_anim.dont_create_framebuffers = true
+	fallback_anim.Name = "gbuffer_anim" .. suffix
+	fallback_anim.DrawInPrerender = false
+	fallback_anim.DontCreateFramebuffers = true
 	local instanced = build_instanced_pass(fragment_shader)
-	instanced.name = "gbuffer_instanced" .. suffix
+	instanced.Name = "gbuffer_instanced" .. suffix
 	list.insert(passes, fallback)
 	list.insert(passes, fallback_anim)
 	list.insert(passes, instanced)
@@ -1017,10 +1017,10 @@ do
 				)
 
 				if visibility_ids then
-					pass.fragment.custom_declarations = pass.fragment.custom_declarations .. string.format(
+					pass.Fragment.CustomDeclarations = pass.Fragment.CustomDeclarations .. string.format(
 							"layout(location = %d) flat in uint in_draw;\nlayout(location = %d) pervertexEXT in uint in_vertex[3];\n",
-							pass.vertex.batch_location + 3,
-							pass.vertex.batch_location + 4
+							pass.Vertex.BatchLocation + 3,
+							pass.Vertex.BatchLocation + 4
 						)
 				end
 
@@ -1082,13 +1082,13 @@ do
 					visibility_ids,
 					tessellation.CreateVertexStage({camera_block, multi_draw_block}, scene_draw.GetVariantBits(variant))
 				)
-				pass.name = tessellation.name
+				pass.Name = tessellation.name
 
 				if visibility_ids then
-					pass.fragment.custom_declarations = pass.fragment.custom_declarations .. string.format(
+					pass.Fragment.CustomDeclarations = pass.Fragment.CustomDeclarations .. string.format(
 							"layout(location = %d) flat in uint in_patch;\nlayout(location = %d) flat in uint in_primitive;\n",
-							pass.vertex.batch_location + 3,
-							pass.vertex.batch_location + 4
+							pass.Vertex.BatchLocation + 3,
+							pass.Vertex.BatchLocation + 4
 						)
 				end
 
@@ -1111,7 +1111,7 @@ do
 					false,
 					cluster_stream.CreateVertexStage({camera_block, multi_draw_block}, scene_draw.GetVariantBits(variant))
 				)
-				pass.name = cluster_stream.name
+				pass.Name = cluster_stream.name
 				return pass
 			end,
 		}

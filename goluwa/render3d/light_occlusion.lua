@@ -211,25 +211,25 @@ end
 
 local function build_trace_pipeline()
 	return EasyPipeline.Compute{
-		name = "light_occlusion_trace",
+		Name = "light_occlusion_trace",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},
-		storage_images = {
+		StorageImages = {
 			{binding_index = BINDING_MAP},
 		},
-		storage_buffers = {},
-		descriptor_sets = hit.IsSupported() and
+		StorageBuffers = {},
+		DescriptorSets = hit.IsSupported() and
 			hit.GetDescriptorSets(BINDING_HIT, "compute", BINDING_TLAS) or
 			nil,
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "oct_data",
-				block = {
+				Name = "oct_data",
+				Block = {
 					{"trace_positions", "vec4", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
 					{"slot_at_z", "int", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
 					{"oct_size", "int"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					local lights = render3d.GetLights()
 
 					for i = 0, LIGHT_OCCL_MAX_TRACES_PER_FRAME - 1 do
@@ -253,7 +253,7 @@ local function build_trace_pipeline()
 				end,
 			},
 		},
-		custom_declarations = (
+		CustomDeclarations = (
 				hit.IsSupported() and
 				hit.GetSceneGLSL("light_occlusion_scene", BINDING_TLAS) .. hit.GetGLSL(BINDING_HIT)
 				or
@@ -263,7 +263,7 @@ local function build_trace_pipeline()
 			layout(set = 0, binding = %d, rg32f) uniform writeonly image2DArray light_oct_map;
 		]]
 			):format(BINDING_MAP),
-		shader = (
+		Shader = (
 				[[
 			const float LIGHT_OCCL_T_MIN = 0.05;
 
@@ -307,22 +307,22 @@ end
 
 local function build_blur_pipeline(horizontal)
 	return EasyPipeline.Compute{
-		name = horizontal and "light_occlusion_blur_x" or "light_occlusion_blur_y",
+		Name = horizontal and "light_occlusion_blur_x" or "light_occlusion_blur_y",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},
-		storage_images = {
+		StorageImages = {
 			{binding_index = BINDING_BLUR_SRC},
 			{binding_index = BINDING_BLUR_DST},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "blur_data",
-				block = {
+				Name = "blur_data",
+				Block = {
 					{"slot_at_z", "int", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
 					{"oct_size", "int"},
 					{"radius", "int"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					for i = 0, LIGHT_OCCL_MAX_TRACES_PER_FRAME - 1 do
 						block.slot_at_z[i] = slot_at_z[i + 1] or 0
 					end
@@ -333,11 +333,11 @@ local function build_blur_pipeline(horizontal)
 				end,
 			},
 		},
-		custom_declarations = ([[
+		CustomDeclarations = ([[
 			layout(set = 0, binding = %d, rg32f) uniform readonly image2DArray blur_src;
 			layout(set = 0, binding = %d, rg32f) uniform writeonly image2DArray blur_dst;
 		]]):format(BINDING_BLUR_SRC, BINDING_BLUR_DST),
-		shader = [[
+		Shader = [[
 			const bool HORIZONTAL = ]] .. tostring(horizontal) .. [[;
 			const float SIGMA = ]] .. string.format("%.4f", math.max(blur:Get(), 0.5) * 0.5 + 0.25) .. [[;
 
@@ -403,18 +403,18 @@ local function build_mip_pipeline(levels)
 	end
 
 	return EasyPipeline.Compute{
-		name = "light_occlusion_mips",
+		Name = "light_occlusion_mips",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},
-		storage_images = storage_images,
-		uniform_buffers = {
+		StorageImages = storage_images,
+		UniformBuffers = {
 			{
-				name = "mip_data",
-				block = {
+				Name = "mip_data",
+				Block = {
 					{"slot_at_z", "int", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
 					{"slot_count", "int"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					for i = 0, LIGHT_OCCL_MAX_TRACES_PER_FRAME - 1 do
 						block.slot_at_z[i] = slot_at_z[i + 1] or 0
 					end
@@ -424,8 +424,8 @@ local function build_mip_pipeline(levels)
 				end,
 			},
 		},
-		custom_declarations = table.concat(declarations, "\n"),
-		shader = [[
+		CustomDeclarations = table.concat(declarations, "\n"),
+		Shader = [[
 			void main() {
 				int level = int(gl_GlobalInvocationID.z) / mip_data.slot_count + 1;
 				int slot = mip_data.slot_at_z[int(gl_GlobalInvocationID.z) % mip_data.slot_count];

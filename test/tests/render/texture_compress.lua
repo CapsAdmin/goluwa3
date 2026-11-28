@@ -103,16 +103,16 @@ local function decode_on_gpu(dds_data)
 	local texture = Texture.New{decoded = info}
 	local width, height = info.width, info.height
 	local pipeline = EasyPipeline.Compute{
-		name = "texture_compress_test_decode",
+		Name = "texture_compress_test_decode",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 64, y = 1, z = 1},
-		storage_buffers = {{binding_index = 0}},
-		sampled_images = {{binding_index = 1}},
-		custom_declarations = [[
+		StorageBuffers = {{binding_index = 0}},
+		SampledImages = {{binding_index = 1}},
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, std430) buffer Out { uint texels[]; };
 			layout(set = 0, binding = 1) uniform sampler2D test_texture;
 		]],
-		shader = ([[
+		Shader = ([[
 			void main() {
 				uint id = gl_GlobalInvocationID.x;
 

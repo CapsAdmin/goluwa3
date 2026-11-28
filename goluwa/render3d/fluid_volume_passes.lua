@@ -131,10 +131,10 @@ function fluid_volume_passes.GetDeclarationGLSL()
 end
 
 fluid_volume_passes.simulate = {
-	name = "fluid_volumes_simulate",
-	timing_group = "fluid volumes",
+	Name = "fluid_volumes_simulate",
+	TimingGroup = "fluid volumes",
 	ComputePass = true,
-	on_draw = function(self, cmd)
+	OnDraw = function(self, cmd)
 		fluid_volumes.Simulate(cmd)
 	end,
 }
@@ -160,11 +160,11 @@ list.insert(
 	}
 )
 fluid_volume_passes.view = {
-	name = "fluid_volumes_view",
-	timing_group = "fluid volumes",
+	Name = "fluid_volumes_view",
+	TimingGroup = "fluid volumes",
 	ComputePass = true,
 	LocalSize = {x = 8, y = 8, z = 1},
-	storage_images = {
+	StorageImages = {
 		{
 			binding_index = BINDING_SCATTER,
 			dst_stage = "fragment",
@@ -180,11 +180,11 @@ fluid_volume_passes.view = {
 			end,
 		},
 	},
-	sampled_images = sampled_images,
-	uniform_buffers = {
+	SampledImages = sampled_images,
+	UniformBuffers = {
 		{
-			name = "fluid_data",
-			block = {
+			Name = "fluid_data",
+			Block = {
 				render3d.camera_block,
 				gbuffer_layout.block,
 				post_source.pre_exposure_block,
@@ -196,7 +196,7 @@ fluid_volume_passes.view = {
 				{"shadows", scene_lights.BuildShadowsBlockLayout()},
 				atmosphere.GetBlockLayout(),
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				render3d.WriteCameraBlock(self, block)
 				gbuffer_layout.WriteBlock(self, block)
 				post_source.WritePreExposureBlock(self, block)
@@ -209,7 +209,9 @@ fluid_volume_passes.view = {
 					render3d.IsPassEnabled("water") and
 					render3d.pipelines.water.framebuffers
 				then
-					block.water_distance_tex = self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance"))
+					block.water_distance_tex = self:GetTextureIndex(
+						render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance")
+					)
 				else
 					block.water_distance_tex = -1
 				end
@@ -219,28 +221,28 @@ fluid_volume_passes.view = {
 			end,
 		},
 	},
-	storage_buffers = {
+	StorageBuffers = {
 		{binding_index = BINDING_LIGHT_GRID},
 		{binding_index = fluid_volume_passes.BINDING_RECORDS},
 	},
-	on_pre_draw = function(self, cmd, frame, desc)
+	OnPreDraw = function(self, cmd, frame, desc)
 		froxel_fog.EnsureResources()
 		light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
 		fluid_volume_passes.BindRecords(self, desc)
 	end,
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		if not fluid_volumes.HasRaymarched() then return end
 
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(cmd, view.width, view.height, 1, desc, self.dynamic_offsets)
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = ]] .. BINDING_SCATTER .. [[, rgba16f) uniform writeonly image2D out_scatter;
 		layout(set = 0, binding = ]] .. BINDING_TRANSMITTANCE .. [[, rgba16f) uniform writeonly image2D out_transmittance;
 		layout(set = 0, binding = ]] .. BINDING_GI .. [[) uniform sampler3D froxel_gi;
 		layout(set = 0, binding = ]] .. BINDING_GI_EMITTER .. [[) uniform sampler3D froxel_gi_emitter;
 	]] .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. fluid_volume_passes.GetDeclarationGLSL(),
-	shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fluid_data") .. screen_reconstruct.GetViewDepthGLSL("fluid_data") .. post_source.GetPreExposureGLSL("fluid_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("fluid_data") .. atmosphere.GetGLSLDefines("fluid_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. fluid_volumes.GetGLSL() .. [[
+	Shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fluid_data") .. screen_reconstruct.GetViewDepthGLSL("fluid_data") .. post_source.GetPreExposureGLSL("fluid_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("fluid_data") .. atmosphere.GetGLSLDefines("fluid_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. fluid_volumes.GetGLSL() .. [[
 		float get_medium_light_visibility(int i, lights_t light, vec3 world_pos, vec3 L) {
 			return 1.0;
 		}

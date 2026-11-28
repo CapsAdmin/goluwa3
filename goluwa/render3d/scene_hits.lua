@@ -233,9 +233,9 @@ end
 
 function scene_hits.GetRadianceCacheUniformBuffer()
 	return {
-		name = "radiance_cache_data",
-		block = gi.GetProbeBlockLayout(),
-		write = scene_hits.WriteProbeBlock,
+		Name = "radiance_cache_data",
+		Block = gi.GetProbeBlockLayout(),
+		Write = scene_hits.WriteProbeBlock,
 	}
 end
 

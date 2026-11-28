@@ -10,26 +10,26 @@ local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local decode_pass = {
-	name = "gbuffer_decode_test",
+	Name = "gbuffer_decode_test",
 	ComputePass = true,
 	ColorFormat = {{"r32g32b32a32_sfloat", {"decoded", "rgba"}}},
 	FramebufferSize = {x = 9, y = 1},
-	framebuffer_count = 1,
+	FramebufferCount = 1,
 	LocalSize = {x = 8, y = 1, z = 1},
-	storage_images = {{binding_index = 0, attachment = "decoded", dst_stage = "compute"}},
-	uniform_buffers = {
+	StorageImages = {{binding_index = 0, attachment = "decoded", dst_stage = "compute"}},
+	UniformBuffers = {
 		{
-			name = "decode_data",
-			block = {gbuffer_layout.block},
-			write = function(self, block)
+			Name = "decode_data",
+			Block = {gbuffer_layout.block},
+			Write = function(self, block)
 				return gbuffer_layout.WriteBlock(self, block)
 			end,
 		},
 	},
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_decoded;
 	]],
-	shader = gbuffer_layout.GetDecodeGLSL("decode_data") .. [[
+	Shader = gbuffer_layout.GetDecodeGLSL("decode_data") .. [[
 		void main() {
 			int x = int(gl_GlobalInvocationID.x);
 			vec2 uv = vec2(0.5);

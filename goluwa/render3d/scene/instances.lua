@@ -516,10 +516,10 @@ do
 
 	function create_update_pipeline()
 		update_pipeline = EasyPipeline.Compute{
-			name = "scene_instance_update",
+			Name = "scene_instance_update",
 			DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 			LocalSize = {x = UPDATE_LOCAL_SIZE, y = 1, z = 1},
-			storage_buffers = {
+			StorageBuffers = {
 				{binding_index = 0},
 				{binding_index = 1},
 				{binding_index = 2},
@@ -530,10 +530,10 @@ do
 				{binding_index = 8},
 				{binding_index = 9},
 			},
-			uniform_buffers = {
+			UniformBuffers = {
 				{
-					name = "update_data",
-					block = {
+					Name = "update_data",
+					Block = {
 						{"camera", "vec4"},
 						{"count", "int"},
 						{"lod_scale", "float"},
@@ -549,7 +549,7 @@ do
 						{"tessellation_job_of", "uint64_t"},
 						{"tessellation_blas", "uint64_t"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						local position = import("goluwa/render3d/render3d.lua").GetCamera():GetPosition()
 						block.camera[0] = position.x
 						block.camera[1] = position.y
@@ -568,7 +568,7 @@ do
 					end,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 				#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 
 				]] .. instances.TLAS_INSTANCE_GLSL .. instances.INSTANCE_DATA_GLSL .. [[
@@ -595,7 +595,7 @@ do
 				layout(buffer_reference, scalar) readonly buffer ClusterBLAS { uint64_t a[]; };
 				]] .. deformed_copies.GetAssignGLSL(5, 6, 7) .. [[
 			]],
-			shader = [[
+			Shader = [[
 				void main() {
 					uint id = gl_GlobalInvocationID.x;
 

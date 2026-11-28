@@ -421,10 +421,10 @@ local function get_select_pipeline()
 	if select_pipeline then return select_pipeline end
 
 	select_pipeline = EasyPipeline.Compute{
-		name = "cluster_rt_select",
+		Name = "cluster_rt_select",
 		LocalSize = {x = 64, y = 1, z = 1},
-		block = compute_block,
-		write = function(self, block)
+		Block = compute_block,
+		Write = function(self, block)
 			cluster_lod.WriteView(block)
 			block.job_count = state.job_count
 			block.pair_count = state.pair_count
@@ -435,7 +435,7 @@ local function get_select_pipeline()
 			block.infos = state.infos_address
 			return block
 		end,
-		shader = [[
+		Shader = [[
 			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 			]] .. format.CLUSTER_GLSL .. [[
 			struct cluster_job {

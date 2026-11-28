@@ -193,8 +193,8 @@ event.AddListener("PreDraw3DTranslucent", "trails", function()
 end)
 
 local draw_block = {
-	name = "trail_draw",
-	block = {
+	Name = "trail_draw",
+	Block = {
 		render3d.camera_block,
 		render3d.prev_camera_block,
 		post_source.pre_exposure_block,
@@ -208,7 +208,7 @@ local draw_block = {
 		{"time", "float"},
 		{"motion_enabled", "int"},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		render3d.WriteCameraBlock(self, block)
 		render3d.WritePreviousCameraBlock(self, block)
 		post_source.WritePreExposureBlock(self, block)
@@ -229,7 +229,7 @@ local draw_block = {
 		block.motion_enabled = trails.motion_vectors and 1 or 0
 		return block
 	end,
-	upload_scope = "frame",
+	UploadScope = "frame",
 }
 local vertex_outputs = {
 	{"position", "vec3"},
@@ -349,9 +349,9 @@ end
 function trails.BuildPasses()
 	return {
 		{
-			name = "trails_accumulate",
-			draw_in_prerender = false,
-			dont_create_framebuffers = true,
+			Name = "trails_accumulate",
+			DrawInPrerender = false,
+			DontCreateFramebuffers = true,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"color", "rgba"}},
 				{"r16g16b16a16_sfloat", {"motion", "rgba"}},
@@ -360,14 +360,14 @@ function trails.BuildPasses()
 			},
 			DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 			Topology = "triangle_strip",
-			vertex = {
-				outputs = vertex_outputs,
-				uniform_buffers = {draw_block},
-				shader = vertex_glsl,
+			Vertex = {
+				Outputs = vertex_outputs,
+				UniformBuffers = {draw_block},
+				Shader = vertex_glsl,
 			},
-			fragment = {
-				uniform_buffers = {draw_block},
-				shader = post_source.GetPreExposureGLSL("trail_draw") .. exposure_compensation.GetGLSL() .. translucent_moments.GLSL .. render3d.GetEmissiveGLSL() .. [[
+			Fragment = {
+				UniformBuffers = {draw_block},
+				Shader = post_source.GetPreExposureGLSL("trail_draw") .. exposure_compensation.GetGLSL() .. translucent_moments.GLSL .. render3d.GetEmissiveGLSL() .. [[
 					void main() {
 						ivec2 pixel = ivec2(gl_FragCoord.xy);
 						float transmittance = moments_transmittance(
@@ -396,7 +396,7 @@ function trails.BuildPasses()
 			SrcAlphaBlendFactor = "one",
 			DstAlphaBlendFactor = "one",
 			AlphaBlendOp = "add",
-			color_blend = {
+			ColorBlend = {
 				attachments = {
 					{},
 					translucent_moments.ADDITIVE,

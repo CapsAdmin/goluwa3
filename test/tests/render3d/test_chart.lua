@@ -19,17 +19,17 @@ local function reference_pass()
 	end
 
 	return {
-		name = "test_chart_patches",
+		Name = "test_chart_patches",
 		ComputePass = true,
 		ColorFormat = {{"r32g32b32a32_sfloat", {"patch", "rgba"}}},
 		FramebufferSize = {x = #patches + 2, y = 1},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = {x = 8, y = 1, z = 1},
-		storage_images = {{binding_index = 0, attachment = "patch", dst_stage = "compute"}},
-		custom_declarations = [[
+		StorageImages = {{binding_index = 0, attachment = "patch", dst_stage = "compute"}},
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_patch;
 		]],
-		shader = test_chart.GetGLSL() .. [[
+		Shader = test_chart.GetGLSL() .. [[
 			void main() {
 				int x = int(gl_GlobalInvocationID.x);
 				vec2 uvs[]] .. #patches .. [[] = vec2[]] .. #patches .. [[](]] .. table.concat(uvs, ", ") .. [[);

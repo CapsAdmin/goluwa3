@@ -153,17 +153,17 @@ local function get_pipeline()
 	}
 	ffi.copy(cell_buffer:Map(), cells, total * 4)
 	pipeline = EasyPipeline.Compute{
-		name = "opacity_micromap_generate",
+		Name = "opacity_micromap_generate",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = WORKGROUP, y = 1, z = 1},
-		storage_buffers = {
+		StorageBuffers = {
 			{binding_index = 0},
 			{binding_index = 1},
 			{binding_index = 2},
 			{binding_index = 3},
 			{binding_index = 4},
 		},
-		custom_declarations = hit.GetGLSL(0) .. [[
+		CustomDeclarations = hit.GetGLSL(0) .. [[
 			struct omm_job {
 				uint mesh_row;
 				int texture;
@@ -185,7 +185,7 @@ local function get_pipeline()
 			#define MAX_TEXEL_SPAN ]] .. MAX_TEXEL_SPAN .. [[
 
 		]],
-		shader = [[
+		Shader = [[
 			vec2 omm_uv(vec2 uv0, vec2 uv1, vec2 uv2, vec2 corner, float n) {
 				return uv0 + (uv1 - uv0) * (corner.x / n) + (uv2 - uv0) * (corner.y / n);
 			}

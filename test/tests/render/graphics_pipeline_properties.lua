@@ -174,7 +174,7 @@ T.Test3D("EasyPipeline rejects nested public property config", function()
 
 	expect_error(function()
 		render_helpers.CreateEasyPipeline{
-			color_blend = {
+			ColorBlend = {
 				attachments = {
 					{blend = true},
 				},
@@ -224,7 +224,7 @@ T.Test3D("EasyPipeline rejects nested public property config", function()
 
 	local pipeline = render_helpers.CreateEasyPipeline{
 		ColorFormat = {render.target:GetColorFormat(), render.target:GetColorFormat()},
-		color_blend = {
+		ColorBlend = {
 			attachments = {
 				{},
 				{},
@@ -238,35 +238,35 @@ T.Test3D("EasyPipeline exposes push constant layout metadata", function()
 	local writes = 0
 	local pipeline = EasyPipeline.New{
 		ColorFormat = render.target:GetColorFormat(),
-		vertex = {
-			push_constants = {
+		Vertex = {
+			PushConstants = {
 				{
-					name = "camera",
-					block = {
+					Name = "camera",
+					Block = {
 						{"projection_view_world", "mat4"},
 					},
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					gl_Position = camera.projection_view_world * vec4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
-		fragment = {
-			push_constants = {
+		Fragment = {
+			PushConstants = {
 				{
-					name = "fragment",
-					write = function(self, constants)
+					Name = "fragment",
+					Write = function(self, constants)
 						writes = writes + 1
 						constants.value = 7
 					end,
-					block = {
+					Block = {
 						{"value", "int"},
 					},
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					out_color = vec4(float(fragment.value) / 7.0, 1.0, 1.0, 1.0);
 				}
@@ -282,7 +282,7 @@ T.Test3D("EasyPipeline exposes push constant layout metadata", function()
 	T(tonumber(ffi.offsetof(camera_type, "projection_view_world")))["=="](0)
 	T(tonumber(ffi.offsetof(fragment_type, "value")))["=="](0)
 	local fragment = fragment_type()
-	pipeline.push_constant_blocks.fragment.write(pipeline, fragment, pipeline.push_constant_blocks.fragment)
+	pipeline.push_constant_blocks.fragment.Write(pipeline, fragment, pipeline.push_constant_blocks.fragment)
 	T(writes)["=="](1)
 	T(fragment.value)["=="](7)
 	pipeline:Remove()
@@ -294,35 +294,35 @@ T.Test3D("EasyPipeline resolves constants storage automatically", function()
 		ConstantPlacement = {
 			push_budget = 80,
 		},
-		vertex = {
-			constants = {
+		Vertex = {
+			Constants = {
 				{
-					name = "camera",
-					storage = "push",
-					block = {
+					Name = "camera",
+					Storage = "push",
+					Block = {
 						{"projection_view_world", "mat4"},
 					},
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					gl_Position = camera.projection_view_world * vec4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
-		fragment = {
-			constants = {
+		Fragment = {
+			Constants = {
 				{
-					name = "draw",
-					storage = "auto",
-					prefer = "push",
-					block = {
+					Name = "draw",
+					Storage = "auto",
+					Prefer = "push",
+					Block = {
 						{"global_color", "vec4"},
 						{"uv_transform", "vec4"},
 					},
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					out_color = draw.global_color + draw.uv_transform;
 				}
@@ -344,28 +344,28 @@ T.Test2D("EasyPipeline runs uniform buffer constant write callbacks during uploa
 	local writes = 0
 	local pipeline = EasyPipeline.New{
 		ColorFormat = render.target:GetColorFormat(),
-		vertex = {
-			shader = [[
+		Vertex = {
+			Shader = [[
 				void main() {
 					gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
-		fragment = {
-			constants = {
+		Fragment = {
+			Constants = {
 				{
-					name = "draw",
-					storage = "uniform_buffer",
-					write = function(self, constants)
+					Name = "draw",
+					Storage = "uniform_buffer",
+					Write = function(self, constants)
 						writes = writes + 1
 						constants.value = 3.5
 					end,
-					block = {
+					Block = {
 						{"value", "float"},
 					},
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					out_color = vec4(draw.value / 3.5, 1.0, 1.0, 1.0);
 				}
@@ -397,35 +397,35 @@ T.Test2D("EasyPipeline copies constant block source slices before upload", funct
 	aggregate.uv[1] = 0.75
 	local pipeline = EasyPipeline.New{
 		ColorFormat = render.target:GetColorFormat(),
-		vertex = {
-			shader = [[
+		Vertex = {
+			Shader = [[
 				void main() {
 					gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
-		fragment = {
-			constants = {
+		Fragment = {
+			Constants = {
 				{
-					name = "draw",
-					storage = "uniform_buffer",
-					source = {
+					Name = "draw",
+					Storage = "uniform_buffer",
+					Source = {
 						get = function()
 							return aggregate
 						end,
 						ctype = ffi.typeof(aggregate),
 						field = "value",
 					},
-					write = function(self, constants)
+					Write = function(self, constants)
 						constants.value = constants.value * 2
 					end,
-					block = {
+					Block = {
 						{"value", "float"},
 						{"uv", "vec2"},
 					},
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					out_color = vec4(draw.value, draw.uv.x, draw.uv.y, 1.0);
 				}
@@ -448,44 +448,44 @@ T.Test3D("EasyPipeline auto constants coexist with explicit push constants", fun
 		ConstantPlacement = {
 			push_budget = 96,
 		},
-		vertex = {
-			push_constants = {
+		Vertex = {
+			PushConstants = {
 				{
-					name = "camera",
-					block = {
+					Name = "camera",
+					Block = {
 						{"projection_view_world", "mat4"},
 					},
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					gl_Position = camera.projection_view_world * vec4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
-		fragment = {
-			constants = {
+		Fragment = {
+			Constants = {
 				{
-					name = "draw",
-					storage = "auto",
-					prefer = "push",
-					priority = 100,
-					block = {
+					Name = "draw",
+					Storage = "auto",
+					Prefer = "push",
+					Priority = 100,
+					Block = {
 						{"uv_transform", "vec4"},
 					},
 				},
 				{
-					name = "shape",
-					storage = "auto",
-					prefer = "push",
-					priority = 50,
-					block = {
+					Name = "shape",
+					Storage = "auto",
+					Prefer = "push",
+					Priority = 50,
+					Block = {
 						{"border_radius", "vec4"},
 						{"rect_size", "vec2"},
 					},
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					out_color = draw.uv_transform + vec4(shape.border_radius.xy, shape.rect_size);
 				}
@@ -510,32 +510,32 @@ T.Test3D("EasyPipeline rejects push layouts that exceed the configured budget", 
 			ConstantPlacement = {
 				push_budget = 64,
 			},
-			vertex = {
-				push_constants = {
+			Vertex = {
+				PushConstants = {
 					{
-						name = "camera",
-						block = {
+						Name = "camera",
+						Block = {
 							{"projection_view_world", "mat4"},
 						},
 					},
 				},
-				shader = [[
+				Shader = [[
 					void main() {
 						gl_Position = camera.projection_view_world * vec4(0.0, 0.0, 0.0, 1.0);
 					}
 				]],
 			},
-			fragment = {
-				constants = {
+			Fragment = {
+				Constants = {
 					{
-						name = "draw",
-						storage = "push",
-						block = {
+						Name = "draw",
+						Storage = "push",
+						Block = {
 							{"uv_transform", "vec4"},
 						},
 					},
 				},
-				shader = [[
+				Shader = [[
 					void main() {
 						out_color = draw.uv_transform;
 					}
@@ -550,15 +550,15 @@ end)
 T.Test3D("EasyPipeline assigns uniform buffer bindings", function()
 	local ok, err = pcall(function()
 		render_helpers.CreateEasyPipeline{
-			fragment = {
-				uniform_buffers = {
+			Fragment = {
+				UniformBuffers = {
 					{
-						name = "data",
+						Name = "data",
 						binding_index = 2,
-						block = {{"color", "vec4"}},
+						Block = {{"color", "vec4"}},
 					},
 				},
-				shader = [[
+				Shader = [[
 					void main() {
 						out_color = data.color;
 					}
@@ -569,18 +569,18 @@ T.Test3D("EasyPipeline assigns uniform buffer bindings", function()
 	T(ok)["=="](false)
 	assert(tostring(err):find("assigned automatically"))
 	local pipeline = EasyPipeline.Compute{
-		name = "uniform_buffer_binding_test",
+		Name = "uniform_buffer_binding_test",
 		LocalSize = {x = 1, y = 1, z = 1},
-		storage_buffers = {{binding_index = 0}, {binding_index = 3}},
-		uniform_buffers = {
-			{name = "first", block = {{"a", "vec4"}}},
-			{name = "second", block = {{"b", "vec4"}}},
+		StorageBuffers = {{binding_index = 0}, {binding_index = 3}},
+		UniformBuffers = {
+			{Name = "first", Block = {{"a", "vec4"}}},
+			{Name = "second", Block = {{"b", "vec4"}}},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, scalar) buffer A { vec4 a[]; } buffer_a;
 			layout(set = 0, binding = 3, scalar) buffer B { vec4 b[]; } buffer_b;
 		]],
-		shader = [[
+		Shader = [[
 			void main() {
 				buffer_a.a[0] = first.a;
 				buffer_b.b[0] = second.b;

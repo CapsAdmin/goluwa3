@@ -4,18 +4,18 @@ local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 local translucent_extras = import("goluwa/render3d/translucent_extras.lua")
 local passes = {
 	{
-		name = "effects_post_layer",
-		resolution = "internal",
-		lazy_framebuffers = true,
-		is_enabled = translucent_extras.IsPostActive,
+		Name = "effects_post_layer",
+		Resolution = "internal",
+		LazyFramebuffers = true,
+		IsEnabled = translucent_extras.IsPostActive,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 		ReadOnlyDepth = gbuffer_layout.GetDepthTexture,
 		ClearColors = {{0, 0, 0, 0}},
-		on_draw = function(self, cmd)
+		OnDraw = function(self, cmd)
 			translucent_extras.DrawPost(cmd)
 		end,
-		fragment = {shader = "void main() { set_color(vec4(0.0)); }"},
+		Fragment = {Shader = "void main() { set_color(vec4(0.0)); }"},
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
@@ -31,26 +31,26 @@ end
 table.insert(
 	passes,
 	{
-		name = "effects_post",
-		lazy_framebuffers = true,
-		is_enabled = translucent_extras.IsPostActive,
+		Name = "effects_post",
+		LazyFramebuffers = true,
+		IsEnabled = translucent_extras.IsPostActive,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "effects_post_data",
-					block = {
+					Name = "effects_post_data",
+					Block = {
 						{"source_tex", "int"},
 						{"layer_tex", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.source_tex = self:GetTextureIndex(post_source.GetAntiAliasedSceneTexture())
 						block.layer_tex = self:GetTextureIndex(post_source.GetEffectLayerTexture())
 						return block
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					ivec2 pixel = ivec2(gl_FragCoord.xy);
 					vec4 scene = texelFetch(TEXTURE(effects_post_data.source_tex), pixel, 0);

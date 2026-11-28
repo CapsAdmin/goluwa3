@@ -425,24 +425,24 @@ do
 		end
 
 		producer = EasyPipeline.Compute{
-			name = "scene_cull_test_stream_producer",
+			Name = "scene_cull_test_stream_producer",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 64, y = 1, z = 1},
-			block = {
+			Block = {
 				{"streams", "uint64_t"},
 				{"stream", "int"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				block.streams = self.streams
 				block.stream = self.stream
 				return block
 			end,
-			custom_declarations = [[
+			CustomDeclarations = [[
 				#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 				#extension GL_EXT_buffer_reference : require
 				#extension GL_EXT_scalar_block_layout : require
 			]] .. scene_draw.STREAM_GLSL,
-			shader = [[
+			Shader = [[
 				const vec3 positions[]] .. #positions .. [[] = vec3[](]] .. table.concat(positions, ", ") .. [[);
 				const float fades[]] .. #fades .. [[] = float[](]] .. table.concat(fades, ", ") .. [[);
 

@@ -21,15 +21,15 @@ local function get_pipeline()
 	if state.pipeline then return state.pipeline end
 
 	state.pipeline = EasyPipeline.Compute{
-		name = "snow_cover",
+		Name = "snow_cover",
 		DescriptorSetCount = SLOTS,
 		LocalSize = {x = 8, y = 8, z = 1},
-		storage_images = {{binding_index = 0}},
-		sampled_images = {{binding_index = 1}},
-		uniform_buffers = {
+		StorageImages = {{binding_index = 0}},
+		SampledImages = {{binding_index = 1}},
+		UniformBuffers = {
 			{
-				name = "snow_params",
-				block = {
+				Name = "snow_params",
+				Block = {
 					{"size", "int"},
 					{"lip_texels", "int"},
 					{"depth_per_meter", "float"},
@@ -38,7 +38,7 @@ local function get_pipeline()
 					{"jump", "float"},
 					{"lip", "float"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					block.size = params.size
 					block.lip_texels = params.lip_texels
 					block.depth_per_meter = params.depth_per_meter
@@ -50,11 +50,11 @@ local function get_pipeline()
 				end,
 			},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rg32f) uniform writeonly image2D snow_map;
 			layout(set = 0, binding = 1) uniform sampler2D shelter;
 		]],
-		shader = [[
+		Shader = [[
 			float shelter_depth(ivec2 p) {
 				p = clamp(p, ivec2(0), ivec2(snow_params.size - 1));
 				return texelFetch(shelter, p, 0).r;
@@ -120,19 +120,19 @@ do
 		if pipeline then return pipeline end
 
 		pipeline = EasyPipeline.Compute{
-			name = "snow_cover_edge",
+			Name = "snow_cover_edge",
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = {{binding_index = 0}, {binding_index = 1}},
-			uniform_buffers = {
+			StorageImages = {{binding_index = 0}, {binding_index = 1}},
+			UniformBuffers = {
 				{
-					name = "edge_params",
-					block = {
+					Name = "edge_params",
+					Block = {
 						{"size", "int"},
 						{"radius", "int"},
 						{"jump", "float"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.size = params.size
 						block.radius = snow_cover.EDGE_RADIUS
 						block.jump = params.jump * params.depth_per_meter
@@ -140,11 +140,11 @@ do
 					end,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rg32f) uniform writeonly image2D edge_map;
 				layout(set = 0, binding = 1, rg32f) uniform readonly image2D raw_map;
 			]],
-			shader = [[
+			Shader = [[
 				void main() {
 					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 
@@ -195,22 +195,22 @@ do
 		if pipelines[axis] then return pipelines[axis] end
 
 		pipelines[axis] = EasyPipeline.Compute{
-			name = "snow_cover_smooth_" .. axis,
+			Name = "snow_cover_smooth_" .. axis,
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = axis == 1 and
+			StorageImages = axis == 1 and
 				{{binding_index = 0}, {binding_index = 1}, {binding_index = 3}} or
 				{{binding_index = 0}, {binding_index = 1}},
-			uniform_buffers = {
+			UniformBuffers = {
 				{
-					name = "smooth_params",
-					block = {
+					Name = "smooth_params",
+					Block = {
 						{"size", "int"},
 						{"radius", "int"},
 						{"axis", "int"},
 						{"jump", "float"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.size = params.size
 						block.radius = params.smooth_radius
 						block.axis = axis
@@ -219,7 +219,7 @@ do
 					end,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rg32f) uniform readonly image2D source_map;
 			]] .. (
 					axis == 1 and
@@ -235,7 +235,7 @@ do
 				#define EDGE_FADE(p) 1.0
 			]]
 				),
-			shader = [[
+			Shader = [[
 				void main() {
 					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 
@@ -285,29 +285,29 @@ do
 
 		local margin = level == 1 and 2 or 1
 		pipelines[level] = EasyPipeline.Compute{
-			name = "snow_cover_tiles_" .. level,
+			Name = "snow_cover_tiles_" .. level,
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = {{binding_index = 0}, {binding_index = 1}},
-			uniform_buffers = {
+			StorageImages = {{binding_index = 0}, {binding_index = 1}},
+			UniformBuffers = {
 				{
-					name = "tile_params",
-					block = {
+					Name = "tile_params",
+					Block = {
 						{"block", "int"},
 						{"margin", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.block = level == 1 and snow_cover.TILE_NEAR or snow_cover.TILE_FAR
 						block.margin = margin
 						return block
 					end,
 				},
 			},
-			custom_declarations = [[
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rg32f) uniform writeonly image2D tile_map;
 				layout(set = 0, binding = 1, rg32f) uniform readonly image2D source_map;
 			]],
-			shader = [[
+			Shader = [[
 				void main() {
 					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 

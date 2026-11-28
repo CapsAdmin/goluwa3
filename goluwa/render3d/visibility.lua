@@ -289,7 +289,7 @@ do
 			]],
 		}
 
-		for _, output in ipairs(vertex.outputs) do
+		for _, output in ipairs(vertex.Outputs) do
 			table.insert(
 				lines,
 				string.format("%s out_%s;\n%s in_%s;", output[2], output[1], output[2], output[1])
@@ -298,8 +298,8 @@ do
 
 		table.insert(
 			lines,
-			strip_locations(vertex.custom_declarations) .. "\n" .. (
-					vertex.shader:gsub("void main%(%)", "void visibility_vertex_main()"):gsub("gl_VertexIndex", "visibility_vertex_index"):gsub("gl_InstanceIndex", "visibility_instance_index"):gsub("gl_DrawID", "visibility_draw_id"):gsub("gl_Position", "visibility_clip")
+			strip_locations(vertex.CustomDeclarations) .. "\n" .. (
+					vertex.Shader:gsub("void main%(%)", "void visibility_vertex_main()"):gsub("gl_VertexIndex", "visibility_vertex_index"):gsub("gl_InstanceIndex", "visibility_instance_index"):gsub("gl_DrawID", "visibility_draw_id"):gsub("gl_Position", "visibility_clip")
 				)
 		)
 		table.insert(lines, JOBS_HEADER .. build_job_glsl(kind))
@@ -310,10 +310,10 @@ do
 		local kind = math.floor(bin / (VARIANTS * 2))
 		local animated = math.floor(bin / VARIANTS) % 2 == 1
 		local pass = kinds[kind].build(bin % VARIANTS)
-		local vertex = pass.vertex
-		local fragment = pass.fragment
+		local vertex = pass.Vertex
+		local fragment = pass.Fragment
 		local record_glsl = model_pipeline.BuildPBRBatchRecordGlsl()
-		local fragment_declarations, replaced = fragment.custom_declarations:gsub(record_glsl:gsub("%p", "%%%0"), "", 1)
+		local fragment_declarations, replaced = fragment.CustomDeclarations:gsub(record_glsl:gsub("%p", "%%%0"), "", 1)
 		assert(
 			replaced == 1,
 			"the fragment declarations no longer contain the batch record glsl"
@@ -333,7 +333,7 @@ do
 		local store = {"\t\t\tv.clip = visibility_clip;"}
 		local interpolate = {}
 
-		for _, output in ipairs(vertex.outputs) do
+		for _, output in ipairs(vertex.Outputs) do
 			local name, type = output[1], output[2]
 			table.insert(vertex_fields, string.format("%s %s;", type, name))
 			table.insert(store, string.format("\t\t\tv.%s = out_%s;", name, name))
@@ -396,7 +396,7 @@ do
 		table.insert(
 			lines,
 			(
-				fragment.shader:gsub("void main%(%)", "void visibility_fragment_main()"):gsub("gl_FragCoord", "visibility_frag_coord"):gsub("gl_FrontFacing", "visibility_front_facing"):gsub("discard%s*;", "{}")
+				fragment.Shader:gsub("void main%(%)", "void visibility_fragment_main()"):gsub("gl_FragCoord", "visibility_frag_coord"):gsub("gl_FrontFacing", "visibility_front_facing"):gsub("discard%s*;", "{}")
 			)
 		)
 
@@ -635,13 +635,13 @@ do
 
 		merge_kinds = table.concat(merge_kinds, " || ")
 		classify = EasyPipeline.Compute{
-			name = "visibility_classify",
+			Name = "visibility_classify",
 			DescriptorSetCount = get_descriptor_count(),
 			LocalSize = {x = 8, y = 8, z = 1},
-			descriptor_sets = get_storage_descriptors(0),
-			block = job_block,
-			write = write_job_block,
-			shader = JOBS_HEADER .. visibility.CONTEXT_GLSL .. model_pipeline.BuildPBRBatchRecordGlsl() .. table.concat(classify_declarations, "\n") .. string.format(
+			DescriptorSets = get_storage_descriptors(0),
+			Block = job_block,
+			Write = write_job_block,
+			Shader = JOBS_HEADER .. visibility.CONTEXT_GLSL .. model_pipeline.BuildPBRBatchRecordGlsl() .. table.concat(classify_declarations, "\n") .. string.format(
 					[[
 				layout(set = 0, binding = %d, rgba32ui) uniform readonly uimage2D visibility_ids;
 				layout(buffer_reference, scalar) readonly buffer VisibilityContexts { VisibilityContext c[]; };
@@ -705,11 +705,11 @@ do
 				),
 		}
 		bins = EasyPipeline.Compute{
-			name = "visibility_bins",
+			Name = "visibility_bins",
 			LocalSize = {x = SCAN_THREADS, y = 1, z = 1},
-			block = job_block,
-			write = write_job_block,
-			shader = JOBS_HEADER .. string.format(
+			Block = job_block,
+			Write = write_job_block,
+			Shader = JOBS_HEADER .. string.format(
 					[[
 				shared uint partial[%d];
 
@@ -781,14 +781,14 @@ do
 				),
 		}
 		animate = EasyPipeline.Compute{
-			name = "visibility_animate",
+			Name = "visibility_animate",
 			DescriptorSetCount = get_descriptor_count(),
 			LocalSize = {x = ANIMATE_LOCAL_SIZE, y = 1, z = 1},
-			descriptor_sets = get_storage_descriptors(0),
-			uniform_buffers = {camera.block},
-			block = job_block,
-			write = write_job_block,
-			shader = build_vertex_glsl(
+			DescriptorSets = get_storage_descriptors(0),
+			UniformBuffers = {camera.block},
+			Block = job_block,
+			Write = write_job_block,
+			Shader = build_vertex_glsl(
 					kinds[visibility.KIND_MULTI_DRAW].build(0).vertex,
 					"#define VERTEX_ANIMATION_RECORD visibility_offset\n#define VERTEX_ANIMATION_PREVIOUS_RECORD visibility_previous_offset",
 					visibility.KIND_MULTI_DRAW
@@ -822,14 +822,14 @@ do
 		if resolves[bin] then return resolves[bin] end
 
 		resolves[bin] = EasyPipeline.Compute{
-			name = "visibility_resolve",
+			Name = "visibility_resolve",
 			DescriptorSetCount = get_descriptor_count(),
 			LocalSize = {x = 8, y = 8, z = 1},
-			descriptor_sets = get_storage_descriptors(#gbuffer_layout.targets),
-			uniform_buffers = {camera.block},
-			block = job_block,
-			write = write_job_block,
-			shader = build_resolve_shader(bin),
+			DescriptorSets = get_storage_descriptors(#gbuffer_layout.targets),
+			UniformBuffers = {camera.block},
+			Block = job_block,
+			Write = write_job_block,
+			Shader = build_resolve_shader(bin),
 		}
 		return resolves[bin]
 	end

@@ -58,26 +58,26 @@ end
 
 local function create_preview_pipeline()
 	return EasyPipeline.New{
-		name = "forward_preview",
-		dont_create_framebuffers = true,
+		Name = "forward_preview",
+		DontCreateFramebuffers = true,
 		ColorFormat = {{"r8g8b8a8_srgb", {"color", "rgba"}}},
 		DepthFormat = "d32_sfloat",
 		RasterizationSamples = "1",
-		vertex = model_pipeline.CreateVertexStage{
+		Vertex = model_pipeline.CreateVertexStage{
 			normal = true,
 			tangent = true,
 			uv = true,
 		},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "preview_data",
-					block = {
+					Name = "preview_data",
+					Block = {
 						{"LightDirectionStrength", "vec4"},
 						{"LightingParams", "vec4"},
 						{"ViewDirection", "vec4"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						local direction = active_preview:GetLightDirection()
 						block.LightDirectionStrength[0] = direction.x
 						block.LightDirectionStrength[1] = direction.y
@@ -96,12 +96,12 @@ local function create_preview_pipeline()
 					end,
 				},
 				{
-					name = "model",
-					block = model_pipeline.GetSurfaceMaterialBlock(),
-					write = model_pipeline.WriteSurfaceMaterialBlock,
+					Name = "model",
+					Block = model_pipeline.GetSurfaceMaterialBlock(),
+					Write = model_pipeline.WriteSurfaceMaterialBlock,
 				},
 			},
-			shader = [[
+			Shader = [[
 			]] .. model_pipeline.BuildSurfaceSamplingGlsl() .. [[
 
 			void main() {
@@ -139,7 +139,7 @@ local function create_preview_pipeline()
 		DstAlphaBlendFactor = "zero",
 		AlphaBlendOp = "add",
 		ColorWriteMask = "rgba",
-		on_draw = function(self)
+		OnDraw = function(self)
 			active_preview:DrawTarget(self)
 		end,
 	}

@@ -10,15 +10,15 @@ end
 
 return {
 	{
-		name = "local_adaptation_grid",
-		is_enabled = is_enabled,
+		Name = "local_adaptation_grid",
+		IsEnabled = is_enabled,
 		ComputePass = true,
 		ColorFormat = {{"r32g32b32a32_sfloat", {"grid", "rgba"}}},
 		FramebufferSize = {x = GRID_X * GRID_Z, y = GRID_Y},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = {x = 16, y = 16, z = 1},
-		storage_images = {{binding_index = 0, attachment = "grid", dst_stage = "compute"}},
-		sampled_images = {
+		StorageImages = {{binding_index = 0, attachment = "grid", dst_stage = "compute"}},
+		SampledImages = {
 			{
 				binding_index = 1,
 				get_texture = function()
@@ -38,17 +38,17 @@ return {
 				end,
 			},
 		},
-		block = {
+		Block = {
 			{"unused", "int"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			return block
 		end,
-		on_draw = function(self, cmd, fb, frame, desc)
+		OnDraw = function(self, cmd, fb, frame, desc)
 			self:UploadConstants()
 			self.pipeline:DispatchForSize(cmd, GRID_X * 16, GRID_Y * 16, 1, desc, self.dynamic_offsets)
 		end,
-		shader = glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureFromExposureGLSL() .. local_adaptation.GetGridGLSL() .. [[
+		Shader = glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureFromExposureGLSL() .. local_adaptation.GetGridGLSL() .. [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_grid;
 			layout(set = 0, binding = 1) uniform sampler2D source_tex;
 			layout(set = 0, binding = 2) uniform sampler2D exposure_tex;
@@ -94,15 +94,15 @@ return {
 		]],
 	},
 	{
-		name = "local_adaptation_blur",
-		is_enabled = is_enabled,
+		Name = "local_adaptation_blur",
+		IsEnabled = is_enabled,
 		ComputePass = true,
 		ColorFormat = {{"r32g32b32a32_sfloat", {"grid", "rgba"}}},
 		FramebufferSize = {x = GRID_X * GRID_Z, y = GRID_Y},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = {x = 8, y = 8, z = 1},
-		storage_images = {{binding_index = 0, attachment = "grid", dst_stage = "compute"}},
-		sampled_images = {
+		StorageImages = {{binding_index = 0, attachment = "grid", dst_stage = "compute"}},
+		SampledImages = {
 			{
 				binding_index = 1,
 				get_texture = function()
@@ -110,13 +110,13 @@ return {
 				end,
 			},
 		},
-		block = {
+		Block = {
 			{"unused", "int"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			return block
 		end,
-		shader = [[
+		Shader = [[
 			#define LOCAL_GRID_X ]] .. GRID_X .. [[
 
 			#define LOCAL_GRID_Y ]] .. GRID_Y .. [[

@@ -33,9 +33,9 @@ function gpu_culling.Initialize()
 	do
 		gpu_culling.main_view_hiz_build_pass = EasyPipeline.Compute{
 			DescriptorSetCount = hiz_descriptor_set_count,
-			name = "gpu_culling_main_view_hiz_copy",
+			Name = "gpu_culling_main_view_hiz_copy",
 			LocalSize = {x = 8, y = 8, z = 1},
-			descriptor_sets = {
+			DescriptorSets = {
 				{
 					type = "combined_image_sampler",
 					binding_index = 0,
@@ -49,7 +49,7 @@ function gpu_culling.Initialize()
 					set_index = 0,
 				},
 			},
-			shader = [[
+			Shader = [[
 			layout(set = 0, binding = 0) uniform sampler2D source_depth_tex;
 			layout(set = 0, binding = 1, r32f) uniform writeonly image2D out_hiz;
 
@@ -70,9 +70,9 @@ function gpu_culling.Initialize()
 	do
 		gpu_culling.main_view_hiz_reduce_pass = EasyPipeline.Compute{
 			DescriptorSetCount = hiz_descriptor_set_count,
-			name = "gpu_culling_main_view_hiz_reduce",
+			Name = "gpu_culling_main_view_hiz_reduce",
 			LocalSize = {x = 8, y = 8, z = 1},
-			descriptor_sets = {
+			DescriptorSets = {
 				{
 					type = "storage_image",
 					binding_index = 0,
@@ -86,7 +86,7 @@ function gpu_culling.Initialize()
 					set_index = 0,
 				},
 			},
-			shader = [[
+			Shader = [[
 			layout(set = 0, binding = 0, r32f) uniform readonly image2D source_hiz;
 			layout(set = 0, binding = 1, r32f) uniform writeonly image2D out_hiz;
 

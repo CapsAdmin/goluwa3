@@ -9,20 +9,20 @@ end
 
 return {
 	{
-		name = "easu",
-		lazy_framebuffers = true,
-		is_enabled = is_enabled,
+		Name = "easu",
+		LazyFramebuffers = true,
+		IsEnabled = is_enabled,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "easu_data",
-					block = {
+					Name = "easu_data",
+					Block = {
 						{"source_tex", "int"},
 						{"output_size", "vec2"},
 						post_source.pre_exposure_block,
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.source_tex = self:GetTextureIndex(post_source.GetPreUpscaleSceneTexture())
 						local size = render.GetRenderImageSize()
 						block.output_size[0] = size.x
@@ -32,7 +32,7 @@ return {
 					end,
 				},
 			},
-			shader = post_source.GetPreExposureGLSL("easu_data") .. [[
+			Shader = post_source.GetPreExposureGLSL("easu_data") .. [[
 			ivec2 input_size;
 			float exposure;
 

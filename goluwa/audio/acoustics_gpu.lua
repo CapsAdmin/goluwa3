@@ -48,19 +48,19 @@ local function build_pipeline(slots)
 	end
 
 	return EasyPipeline.Compute{
-		name = "audio_acoustics_trace",
+		Name = "audio_acoustics_trace",
 		DescriptorSetCount = slots,
 		LocalSize = {x = GROUP_SIZE, y = 1, z = 1},
-		storage_buffers = {
+		StorageBuffers = {
 			{binding_index = BINDING_QUERIES},
 			{binding_index = BINDING_OUTPUT},
 			{binding_index = BINDING_MATERIALS},
 		},
-		descriptor_sets = hit.GetDescriptorSets(BINDING_HIT, "compute", BINDING_TLAS),
-		uniform_buffers = {
+		DescriptorSets = hit.GetDescriptorSets(BINDING_HIT, "compute", BINDING_TLAS),
+		UniformBuffers = {
 			{
-				name = "acoustic",
-				block = {
+				Name = "acoustic",
+				Block = {
 					{"listener", "vec4"},
 					{"rotation", "vec4", 3},
 					{"sources", "vec4", MAX_SOURCES},
@@ -74,7 +74,7 @@ local function build_pipeline(slots)
 					{"counts", "ivec4"},
 					{"extra", "ivec4"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					local job = acoustics_gpu.current_job
 					local tracer = acoustics_gpu.current_tracer
 					local l = job.listener
@@ -133,14 +133,14 @@ local function build_pipeline(slots)
 				end,
 			},
 		},
-		custom_declarations = hit.GetSceneGLSL("acoustic_scene", BINDING_TLAS) .. hit.GetGLSL(BINDING_HIT) .. (
+		CustomDeclarations = hit.GetSceneGLSL("acoustic_scene", BINDING_TLAS) .. hit.GetGLSL(BINDING_HIT) .. (
 				[[
 			layout(set = 0, binding = %d) readonly buffer AcousticQueries { vec4 queries[]; };
 			layout(set = 0, binding = %d) buffer AcousticOutput { float result[]; };
 			layout(set = 0, binding = %d) readonly buffer AcousticMaterials { vec4 acoustic_materials[]; };
 		]]
 			):format(BINDING_QUERIES, BINDING_OUTPUT, BINDING_MATERIALS),
-		shader = hit.GetTraceGLSL("acoustic_scene", instances.MASK_SELF) .. (
+		Shader = hit.GetTraceGLSL("acoustic_scene", instances.MASK_SELF) .. (
 				[[
 			#define ACC %d
 			#define STATS_FLOATS %d

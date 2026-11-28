@@ -65,10 +65,10 @@ local function get_pipeline()
 	if pipeline then return pipeline end
 
 	pipeline = EasyPipeline.Compute{
-		name = "skinning",
+		Name = "skinning",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		descriptor_sets = {
+		DescriptorSets = {
 			{
 				type = "storage_buffer",
 				binding_index = 0,
@@ -80,14 +80,14 @@ local function get_pipeline()
 				end,
 			},
 		},
-		block = {{"job_base", "int"}, {"job_count", "int"}, {"group_count", "int"}},
-		write = function(self, block)
+		Block = {{"job_base", "int"}, {"job_count", "int"}, {"group_count", "int"}},
+		Write = function(self, block)
 			block.job_base = job_base
 			block.job_count = job_count
 			block.group_count = group_count
 			return block
 		end,
-		shader = [[
+		Shader = [[
 			layout(buffer_reference, scalar) readonly buffer SkinBind { float v[]; };
 			layout(buffer_reference, scalar) buffer SkinDestination { float v[]; };
 			layout(buffer_reference, scalar) buffer SkinPrevious { float v[]; };

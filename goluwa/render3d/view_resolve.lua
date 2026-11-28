@@ -12,28 +12,28 @@ local function get_pipeline()
 	if pipeline then return pipeline end
 
 	pipeline = EasyPipeline.New{
-		name = "view_resolve",
-		dont_create_framebuffers = true,
+		Name = "view_resolve",
+		DontCreateFramebuffers = true,
 		ColorFormat = {{"r8g8b8a8_srgb", {"color", "rgba"}}},
 		RasterizationSamples = "1",
 		Blend = false,
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
-		on_pre_draw = function(self)
+		OnPreDraw = function(self)
 			self:GetTextureIndex(source_texture)
 		end,
-		fragment = {
-			push_constants = {
+		Fragment = {
+			PushConstants = {
 				{
-					name = "view_resolve_data",
-					block = {
+					Name = "view_resolve_data",
+					Block = {
 						{"source_tex", "int"},
 						{"ratio", "int"},
 						{"exposure", "float"},
 						{"tonemapper", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.source_tex = self:GetTextureIndex(source_texture)
 						block.ratio = source_ratio
 						block.exposure = source_exposure
@@ -42,8 +42,8 @@ local function get_pipeline()
 					end,
 				},
 			},
-			custom_declarations = compute_helpers.GetColorHelpersGLSL(),
-			shader = [[
+			CustomDeclarations = compute_helpers.GetColorHelpersGLSL(),
+			Shader = [[
 				void main() {
 					ivec2 base = ivec2(gl_FragCoord.xy) * view_resolve_data.ratio;
 					vec4 sum = vec4(0.0);

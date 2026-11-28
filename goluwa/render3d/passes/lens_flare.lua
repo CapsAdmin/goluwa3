@@ -476,8 +476,8 @@ local function write_target_size(block)
 end
 
 local raster_block = {
-	name = "raster_data",
-	block = {
+	Name = "raster_data",
+	Block = {
 		lens_data_block,
 		{"target_size", "vec2"},
 		{"position_tex", "int"},
@@ -487,7 +487,7 @@ local raster_block = {
 		{"ghost_tex", "int"},
 		{"exposure_tex", "int"},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		write_lens_block(self, block)
 		write_target_size(block)
 		block.position_tex = self:GetTextureIndex(get_attachment("lens_ghost_trace", 1)())
@@ -535,20 +535,20 @@ local function psf_pass(config)
 	local finish = config.finish
 	config.groups = nil
 	config.finish = nil
-	config.timing_group = "lens psf"
+	config.TimingGroup = "lens psf"
 	config.ComputePass = true
-	config.ColorFormat = {{"r32_sfloat", {config.name, "r"}}}
-	config.framebuffer_count = 1
+	config.ColorFormat = {{"r32_sfloat", {config.Name, "r"}}}
+	config.FramebufferCount = 1
 	config.FramebufferSize = {x = 1, y = 1}
 	config.LocalSize = config.LocalSize or {x = PSF_THREADS, y = 1, z = 1}
-	config.is_enabled = config.is_enabled or function()
+	config.IsEnabled = config.IsEnabled or function()
 		return lens_flare.GetPSFJob() ~= nil
 	end
-	config.block = config.block or {{"unused", "int"}}
-	config.write = config.write or function(self, block)
+	config.Block = config.Block or {{"unused", "int"}}
+	config.Write = config.Write or function(self, block)
 		return block
 	end
-	config.on_draw = function(self, cmd, fb, frame, desc)
+	config.OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		local x, y = groups()
 		self.pipeline:Dispatch(cmd, x, y, 1, desc, self.dynamic_offsets)
@@ -574,11 +574,11 @@ local PSF_GLSL = [[
 
 local function fft_pass(name, columns)
 	return psf_pass{
-		name = name,
+		Name = name,
 		groups = function()
 			return eye_psf.GRID, 1
 		end,
-		storage_images = {
+		StorageImages = {
 			{binding_index = 0, get_texture = psf_texture("field"), dst_stage = "compute"},
 			{
 				binding_index = 1,
@@ -586,7 +586,7 @@ local function fft_pass(name, columns)
 				dst_stage = "compute",
 			},
 		},
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rg32f) uniform image2D field;
 			layout(set = 0, binding = 1, r32f) uniform image2D row_energy;
 			const bool COLUMNS = ]] .. tostring(columns) .. [[;
@@ -646,9 +646,9 @@ end
 
 lens_flare.psf_passes = {
 	psf_pass{
-		name = "lens_vignette",
+		Name = "lens_vignette",
 		LocalSize = {x = 8, y = 8, z = 1},
-		is_enabled = function()
+		IsEnabled = function()
 			local built = lens_flare.GetLens()
 			return built ~= nil and not lens_flare.IsVignetteReady(built)
 		end,
@@ -657,7 +657,7 @@ lens_flare.psf_passes = {
 			math.ceil(lens.VIGNETTE_APERTURES / 8)
 		end,
 		finish = lens_flare.MarkVignetteReady,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = 0,
 				get_texture = function()
@@ -666,20 +666,20 @@ lens_flare.psf_passes = {
 				dst_stage = "compute",
 			},
 		},
-		sampled_images = {
+		SampledImages = {
 			{binding_index = 2, get_texture = get_lens_texture("surfaces")},
 			{binding_index = 3, get_texture = get_lens_texture("chief")},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "vignette_data",
-				block = {lens.block},
-				write = function(self, block)
+				Name = "vignette_data",
+				Block = {lens.block},
+				Write = function(self, block)
 					return lens_flare.WriteLensBlock(self, block, lens_flare.GetLens())
 				end,
 			},
 		},
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, r32f) uniform writeonly image2D out_vignette;
 			layout(set = 0, binding = 2) uniform sampler2D surface_tex;
 			layout(set = 0, binding = 3) uniform sampler2D chief_tex;
@@ -754,20 +754,20 @@ lens_flare.psf_passes = {
 		]],
 	},
 	psf_pass{
-		name = "lens_psf_field",
+		Name = "lens_psf_field",
 		LocalSize = {x = 8, y = 8, z = 1},
 		groups = function()
 			return eye_psf.GRID / 8, eye_psf.GRID / 8
 		end,
-		storage_images = {{binding_index = 0, get_texture = psf_texture("field"), dst_stage = "compute"}},
-		block = {
+		StorageImages = {{binding_index = 0, get_texture = psf_texture("field"), dst_stage = "compute"}},
+		Block = {
 			{"aperture", "int"},
 			{"aperture_tex", "int"},
 			{"curvature", "float"},
 			{"scale", "float"},
 			{"radius", "float"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			local job = lens_flare.GetPSFJob()
 			block.aperture = job.kind == "star" and 1 or 0
 
@@ -781,7 +781,7 @@ lens_flare.psf_passes = {
 
 			return block
 		end,
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rg32f) uniform writeonly image2D field;
 		]] .. PSF_GLSL .. [[
 			void main() {
@@ -809,17 +809,17 @@ lens_flare.psf_passes = {
 		]],
 	},
 	psf_pass{
-		name = "lens_psf_dirt",
-		is_enabled = function()
+		Name = "lens_psf_dirt",
+		IsEnabled = function()
 			local job = lens_flare.GetPSFJob()
 			return job ~= nil and job.kind == "dirt" and job.count > 0
 		end,
 		groups = function()
 			return lens_flare.GetPSFJob().count, 1
 		end,
-		storage_images = {{binding_index = 0, get_texture = psf_texture("field"), dst_stage = "compute"}},
-		sampled_images = {{binding_index = 1, get_texture = psf_texture("primitives")}},
-		shader = [[
+		StorageImages = {{binding_index = 0, get_texture = psf_texture("field"), dst_stage = "compute"}},
+		SampledImages = {{binding_index = 1, get_texture = psf_texture("primitives")}},
+		Shader = [[
 			layout(set = 0, binding = 0, rg32f) uniform image2D field;
 			layout(set = 0, binding = 1) uniform sampler2D primitives;
 			const int PER_ROW = ]] .. PRIMITIVES_PER_ROW .. [[;
@@ -856,16 +856,16 @@ lens_flare.psf_passes = {
 	fft_pass("lens_psf_rows", false),
 	fft_pass("lens_psf_columns", true),
 	psf_pass{
-		name = "lens_psf_polar",
+		Name = "lens_psf_polar",
 		LocalSize = {x = 8, y = 8, z = 1},
 		groups = function()
 			return eye_psf.ANGLES / 8, math.ceil(eye_psf.RADII / 8)
 		end,
-		storage_images = {
+		StorageImages = {
 			{binding_index = 0, get_texture = psf_texture("raw"), dst_stage = "compute"},
 			{binding_index = 1, get_texture = psf_texture("field"), dst_stage = "compute"},
 		},
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, r32f) uniform writeonly image2D raw;
 			layout(set = 0, binding = 1, rg32f) uniform readonly image2D field;
 		]] .. PSF_GLSL .. [[
@@ -902,11 +902,11 @@ lens_flare.psf_passes = {
 		]],
 	},
 	psf_pass{
-		name = "lens_psf_rings",
+		Name = "lens_psf_rings",
 		groups = function()
 			return eye_psf.RADII, 1
 		end,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = 0,
 				get_texture = psf_target("modulation"),
@@ -919,7 +919,7 @@ lens_flare.psf_passes = {
 				dst_stage = "compute",
 			},
 		},
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, r32f) uniform writeonly image2D modulation;
 			layout(set = 0, binding = 1, r32f) uniform readonly image2D raw;
 			layout(set = 0, binding = 2, r32f) uniform writeonly image2D ring_means;
@@ -961,7 +961,7 @@ lens_flare.psf_passes = {
 		]],
 	},
 	psf_pass{
-		name = "lens_psf_spread",
+		Name = "lens_psf_spread",
 		groups = function()
 			return 1, 1
 		end,
@@ -969,7 +969,7 @@ lens_flare.psf_passes = {
 			local job = lens_flare.GetPSFJob()
 			job.targets.key = job.key
 		end,
-		storage_images = {
+		StorageImages = {
 			{binding_index = 0, get_texture = psf_target("spread"), dst_stage = "compute"},
 			{
 				binding_index = 1,
@@ -982,7 +982,7 @@ lens_flare.psf_passes = {
 				dst_stage = "compute",
 			},
 		},
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D spread;
 			layout(set = 0, binding = 1, r32f) uniform readonly image2D ring_means;
 			layout(set = 0, binding = 2, r32f) uniform readonly image2D row_energy;
@@ -1040,18 +1040,18 @@ lens_flare.psf_passes = {
 }
 lens_flare.bloom_passes = {
 	{
-		name = "lens_bloom_weights",
-		timing_group = "bloom",
-		is_enabled = function()
+		Name = "lens_bloom_weights",
+		TimingGroup = "bloom",
+		IsEnabled = function()
 			return lens_flare.GetLens() ~= nil
 		end,
 		ComputePass = true,
 		ColorFormat = {{"r32g32b32a32_sfloat", {"lens_bloom_weights", "rgba"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		FramebufferSize = {x = BLOOM_LEVELS + 1, y = 1},
 		LocalSize = {x = 1, y = 1, z = 1},
-		storage_images = {{binding_index = 0, attachment = "lens_bloom_weights", dst_stage = "compute"}},
-		sampled_images = {
+		StorageImages = {{binding_index = 0, attachment = "lens_bloom_weights", dst_stage = "compute"}},
+		SampledImages = {
 			{binding_index = 1, get_texture = get_exposure_texture},
 			{
 				binding_index = 2,
@@ -1067,17 +1067,17 @@ lens_flare.bloom_passes = {
 				end,
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "bloom_lens",
-				block = {
+				Name = "bloom_lens",
+				Block = {
 					exposure_model.camera_block,
 					lens.block,
 					{"window_size", "vec2"},
 					{"has_dirt", "int"},
 					{"smear", "float"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					exposure_model.WriteCameraBlock(block)
 					lens_flare.WriteLensBlock(self, block, lens_flare.GetLens())
 					local size = render.GetRenderImageSize()
@@ -1089,11 +1089,11 @@ lens_flare.bloom_passes = {
 				end,
 			},
 		},
-		on_draw = function(self, cmd, fb, frame, desc)
+		OnDraw = function(self, cmd, fb, frame, desc)
 			self:UploadConstants()
 			self.pipeline:Dispatch(cmd, 1, 1, 1, desc, self.dynamic_offsets)
 		end,
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_weights;
 			layout(set = 0, binding = 1) uniform sampler2D exposure_tex;
 			layout(set = 0, binding = 2) uniform sampler2D diffraction_tex;
@@ -1154,22 +1154,22 @@ lens_flare.bloom_passes = {
 }
 lens_flare.passes = {
 	{
-		name = "lens_tiles",
-		timing_group = "bloom",
-		is_enabled = is_sources_enabled,
+		Name = "lens_tiles",
+		TimingGroup = "bloom",
+		IsEnabled = is_sources_enabled,
 		ComputePass = true,
 		ColorFormat = {
 			{"r32g32b32a32_sfloat", {"lens_tile_sum", "rgba"}},
 			{"r32g32b32a32_sfloat", {"lens_tile_centroid", "rgba"}},
 		},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		Scale = TILE_SCALE,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{binding_index = 0, attachment = "lens_tile_sum", dst_stage = "compute"},
 			{binding_index = 1, attachment = "lens_tile_centroid", dst_stage = "compute"},
 		},
-		sampled_images = {
+		SampledImages = {
 			{
 				binding_index = 2,
 				get_texture = function()
@@ -1177,11 +1177,11 @@ lens_flare.passes = {
 				end,
 			},
 		},
-		block = {{"unused", "int"}},
-		write = function(self, block)
+		Block = {{"unused", "int"}},
+		Write = function(self, block)
 			return block
 		end,
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_sum;
 			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_centroid;
 			layout(set = 0, binding = 2) uniform sampler2D source_tex;
@@ -1224,22 +1224,30 @@ lens_flare.passes = {
 		]],
 	},
 	{
-		name = "lens_sources",
-		timing_group = "bloom",
-		is_enabled = is_sources_enabled,
+		Name = "lens_sources",
+		TimingGroup = "bloom",
+		IsEnabled = is_sources_enabled,
 		ComputePass = true,
 		ColorFormat = {
 			{"r32g32b32a32_sfloat", {"lens_source_position", "rgba"}},
 			{"r32g32b32a32_sfloat", {"lens_source_energy", "rgba"}},
 		},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		FramebufferSize = {x = SOURCES, y = 1},
 		LocalSize = {x = SELECT_THREADS, y = 1, z = 1},
-		storage_images = {
-			{binding_index = 0, attachment = "lens_source_position", dst_stage = {"compute", "vertex"}},
-			{binding_index = 1, attachment = "lens_source_energy", dst_stage = {"compute", "vertex"}},
+		StorageImages = {
+			{
+				binding_index = 0,
+				attachment = "lens_source_position",
+				dst_stage = {"compute", "vertex"},
+			},
+			{
+				binding_index = 1,
+				attachment = "lens_source_energy",
+				dst_stage = {"compute", "vertex"},
+			},
 		},
-		sampled_images = {
+		SampledImages = {
 			{binding_index = 2, get_texture = get_attachment("lens_tiles", 1)},
 			{binding_index = 3, get_texture = get_attachment("lens_tiles", 2)},
 			{binding_index = 4, get_texture = get_exposure_texture},
@@ -1250,11 +1258,11 @@ lens_flare.passes = {
 				end,
 			},
 		},
-		block = {{"unused", "int"}},
-		write = function(self, block)
+		Block = {{"unused", "int"}},
+		Write = function(self, block)
 			return block
 		end,
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_position;
 			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_energy;
 			layout(set = 0, binding = 2) uniform sampler2D tile_sum_tex;
@@ -1380,16 +1388,16 @@ lens_flare.passes = {
 		]],
 	},
 	{
-		name = "lens_ghost_instances",
-		timing_group = "bloom",
-		is_enabled = is_ghosts_enabled,
+		Name = "lens_ghost_instances",
+		TimingGroup = "bloom",
+		IsEnabled = is_ghosts_enabled,
 		ComputePass = true,
 		ColorFormat = {{"r32g32b32a32_sfloat", {"lens_instances", "rgba"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		FramebufferSize = {x = INSTANCE_TEXELS, y = MAX_INSTANCES + 1},
 		LocalSize = {x = SELECT_THREADS, y = 1, z = 1},
-		storage_images = {{binding_index = 0, attachment = "lens_instances", dst_stage = "compute"}},
-		sampled_images = {
+		StorageImages = {{binding_index = 0, attachment = "lens_instances", dst_stage = "compute"}},
+		SampledImages = {
 			{binding_index = 1, get_texture = get_attachment("lens_sources", 1)},
 			{binding_index = 2, get_texture = get_attachment("lens_sources", 2)},
 			{binding_index = 3, get_texture = get_lens_texture("ghosts")},
@@ -1401,22 +1409,22 @@ lens_flare.passes = {
 				end,
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "instance_data",
-				block = {lens_data_block, {"target_size", "vec2"}},
-				write = function(self, block)
+				Name = "instance_data",
+				Block = {lens_data_block, {"target_size", "vec2"}},
+				Write = function(self, block)
 					write_lens_block(self, block)
 					write_target_size(block)
 					return block
 				end,
 			},
 		},
-		on_draw = function(self, cmd, fb, frame, desc)
+		OnDraw = function(self, cmd, fb, frame, desc)
 			self:UploadConstants()
 			self.pipeline:Dispatch(cmd, 1, 1, 1, desc, self.dynamic_offsets)
 		end,
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_instances;
 			layout(set = 0, binding = 1) uniform sampler2D source_position_tex;
 			layout(set = 0, binding = 2) uniform sampler2D source_energy_tex;
@@ -1484,28 +1492,28 @@ lens_flare.passes = {
 		]],
 	},
 	{
-		name = "lens_ghosts",
-		timing_group = "bloom",
-		is_enabled = is_ghosts_enabled,
+		Name = "lens_ghosts",
+		TimingGroup = "bloom",
+		IsEnabled = is_ghosts_enabled,
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"lens_ghosts", "rgba"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		Scale = 0.5,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = "lens_ghosts", dst_stage = "compute"}},
-		sampled_images = {
+		StorageImages = {{binding_index = 0, attachment = "lens_ghosts", dst_stage = "compute"}},
+		SampledImages = {
 			{binding_index = 1, get_texture = get_attachment("lens_ghost_instances", 1)},
 			{binding_index = 2, get_texture = get_lens_texture("ghosts")},
 			{binding_index = 3, get_texture = get_exposure_texture},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "ghost_data",
-				block = lens_data_block,
-				write = write_lens_block,
+				Name = "ghost_data",
+				Block = lens_data_block,
+				Write = write_lens_block,
 			},
 		},
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_ghosts;
 			layout(set = 0, binding = 1) uniform sampler2D instance_tex;
 			layout(set = 0, binding = 2) uniform sampler2D ghost_tex;
@@ -1558,22 +1566,26 @@ lens_flare.passes = {
 		]],
 	},
 	{
-		name = "lens_ghost_trace",
-		timing_group = "bloom",
-		is_enabled = is_traced_enabled,
+		Name = "lens_ghost_trace",
+		TimingGroup = "bloom",
+		IsEnabled = is_traced_enabled,
 		ComputePass = true,
 		ColorFormat = {
 			{"r32g32b32a32_sfloat", {"lens_trace_position", "rgba"}},
 			{"r32g32b32a32_sfloat", {"lens_trace_stop", "rgba"}},
 		},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		FramebufferSize = {x = lens.TRACE_GRID * lens.TRACE_GRID, y = TRACE_ROWS},
 		LocalSize = {x = 64, y = 1, z = 1},
-		storage_images = {
-			{binding_index = 0, attachment = "lens_trace_position", dst_stage = "vertex_shader"},
+		StorageImages = {
+			{
+				binding_index = 0,
+				attachment = "lens_trace_position",
+				dst_stage = "vertex_shader",
+			},
 			{binding_index = 1, attachment = "lens_trace_stop", dst_stage = "vertex_shader"},
 		},
-		sampled_images = {
+		SampledImages = {
 			{binding_index = 2, get_texture = get_attachment("lens_sources", 1)},
 			{binding_index = 3, get_texture = get_attachment("lens_sources", 2)},
 			{binding_index = 4, get_texture = get_lens_texture("ghosts")},
@@ -1581,18 +1593,18 @@ lens_flare.passes = {
 			{binding_index = 6, get_texture = get_exposure_texture},
 			{binding_index = 8, get_texture = get_lens_texture("warp")},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "trace_data",
-				block = {lens_data_block, {"target_size", "vec2"}},
-				write = function(self, block)
+				Name = "trace_data",
+				Block = {lens_data_block, {"target_size", "vec2"}},
+				Write = function(self, block)
 					write_lens_block(self, block)
 					write_target_size(block)
 					return block
 				end,
 			},
 		},
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_position;
 			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_stop;
 			layout(set = 0, binding = 2) uniform sampler2D source_position_tex;
@@ -1670,20 +1682,20 @@ lens_flare.passes = {
 		]],
 	},
 	{
-		name = "lens_ghost_raster",
-		timing_group = "bloom",
-		is_enabled = is_traced_enabled,
+		Name = "lens_ghost_raster",
+		TimingGroup = "bloom",
+		IsEnabled = is_traced_enabled,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"lens_traced", "rgba"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		Scale = 0.5,
-		vertex = {
-			outputs = {
+		Vertex = {
+			Outputs = {
 				{"stop", "vec2"},
 				{"clearance", "float"},
 				{"intensity", "vec3"},
 			},
-			uniform_buffers = {raster_block},
-			shader = [[
+			UniformBuffers = {raster_block},
+			Shader = [[
 				const int GRID = ]] .. lens.TRACE_GRID .. [[;
 				const int MAX_GHOSTS = ]] .. lens.MAX_GHOSTS .. [[;
 				const float TRACE_EXTENT = ]] .. string.format("%.3f", lens.TRACE_EXTENT) .. [[;
@@ -1743,9 +1755,9 @@ lens_flare.passes = {
 				}
 			]],
 		},
-		fragment = {
-			uniform_buffers = {raster_block},
-			shader = exposure_model.GetCameraSettingsGLSL("raster_data") .. lens.GetGLSL("raster_data") .. [[
+		Fragment = {
+			UniformBuffers = {raster_block},
+			Shader = exposure_model.GetCameraSettingsGLSL("raster_data") .. lens.GetGLSL("raster_data") .. [[
 				void main() {
 					float n = camera_settings(texture(TEXTURE(raster_data.exposure_tex), vec2(0.5)).r).y;
 					float d = lens_shape_distance(in_stop, lens_curvature_at(n));
@@ -1755,7 +1767,7 @@ lens_flare.passes = {
 				}
 			]],
 		},
-		on_draw = function(self, cmd)
+		OnDraw = function(self, cmd)
 			self:UploadConstants()
 			cmd:Draw(TRACE_QUADS * 6, TRACE_ROWS, 0, 0)
 		end,

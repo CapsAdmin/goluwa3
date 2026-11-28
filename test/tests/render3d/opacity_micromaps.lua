@@ -16,19 +16,19 @@ local pvars = import("goluwa/cli/pvars.lua")
 -- candidates are never confirmed, so only a micromap's opaque state can commit a hit on a non opaque instance
 local function trace_unconfirmed(tlas, results)
 	local pipeline = EasyPipeline.Compute{
-		name = "opacity_micromap_test_trace",
+		Name = "opacity_micromap_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},
-		storage_buffers = {{binding_index = 0}},
-		descriptor_sets = {
+		StorageBuffers = {{binding_index = 0}},
+		DescriptorSets = {
 			{type = "acceleration_structure_khr", binding_index = 1, stageFlags = "compute"},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			#extension GL_EXT_ray_query : require
 			layout(set = 0, binding = 0) buffer Results { uint results[]; };
 			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
 		]],
-		shader = [[
+		Shader = [[
 			void trace(int slot, vec3 dir) {
 				rayQueryEXT query;
 				rayQueryInitializeEXT(query, scene, 0u, 0xFF, vec3(0.0), 0.0, normalize(dir), 100.0);

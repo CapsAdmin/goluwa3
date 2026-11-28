@@ -155,23 +155,23 @@ end
 
 afterimage.passes = {
 	{
-		name = "afterimage",
-		is_enabled = afterimage.IsEnabled,
+		Name = "afterimage",
+		IsEnabled = afterimage.IsEnabled,
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"afterimage", "rgba"}},
 			{"r16g16b16a16_sfloat", {"afterimage_bleach", "rgba"}},
 			{"r16g16b16a16_sfloat", {"afterimage_source", "rgba"}},
 		},
-		framebuffer_count = 2,
+		FramebufferCount = 2,
 		Scale = 0.125,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{binding_index = 0, attachment = "afterimage", dst_stage = "compute"},
 			{binding_index = 1, attachment = "afterimage_bleach", dst_stage = "compute"},
 			{binding_index = 8, attachment = "afterimage_source", dst_stage = "compute"},
 		},
-		sampled_images = {
+		SampledImages = {
 			{binding_index = 9, get_texture = get_history(3)},
 			{
 				binding_index = 2,
@@ -200,10 +200,10 @@ afterimage.passes = {
 				end,
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "afterimage_data",
-				block = {
+				Name = "afterimage_data",
+				Block = {
 					render3d.camera_block,
 					render3d.prev_camera_block,
 					{"dt", "float"},
@@ -215,7 +215,7 @@ afterimage.passes = {
 					{"falloff", "float"},
 					{"persistence_seconds", "float"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					local frame = system.GetFrameNumber()
 					local size = render.GetRenderImageSize()
 					render3d.WriteCameraBlock(self, block)
@@ -239,7 +239,7 @@ afterimage.passes = {
 				end,
 			},
 		},
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_excitation;
 			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bleach;
 			layout(set = 0, binding = 2) uniform sampler2D scene_tex;
@@ -324,32 +324,40 @@ afterimage.passes = {
 		]],
 	},
 	{
-		name = "afterimage_blur",
-		is_enabled = afterimage.IsEnabled,
+		Name = "afterimage_blur",
+		IsEnabled = afterimage.IsEnabled,
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"afterimage_blurred", "rgba"}},
 			{"r16g16b16a16_sfloat", {"afterimage_bleach_blurred", "rgba"}},
 			{"r16g16b16a16_sfloat", {"afterimage_source_blurred", "rgba"}},
 		},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		Scale = 0.125,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{binding_index = 0, attachment = "afterimage_blurred", dst_stage = "compute"},
-			{binding_index = 1, attachment = "afterimage_bleach_blurred", dst_stage = "compute"},
-			{binding_index = 4, attachment = "afterimage_source_blurred", dst_stage = "compute"},
+			{
+				binding_index = 1,
+				attachment = "afterimage_bleach_blurred",
+				dst_stage = "compute",
+			},
+			{
+				binding_index = 4,
+				attachment = "afterimage_source_blurred",
+				dst_stage = "compute",
+			},
 		},
-		sampled_images = {
+		SampledImages = {
 			{binding_index = 2, get_texture = get_current(1)},
 			{binding_index = 3, get_texture = get_current(2)},
 			{binding_index = 5, get_texture = get_current(3)},
 		},
-		block = {{"unused", "int"}},
-		write = function(self, block)
+		Block = {{"unused", "int"}},
+		Write = function(self, block)
 			return block
 		end,
-		shader = [[
+		Shader = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_excitation;
 			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bleach;
 			layout(set = 0, binding = 2) uniform sampler2D excitation_tex;

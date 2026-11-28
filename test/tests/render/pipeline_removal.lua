@@ -5,17 +5,17 @@ test_render.Init()
 
 local function create_compute_pipeline()
 	return EasyPipeline.New{
-		name = "pipeline_removal_test",
+		Name = "pipeline_removal_test",
 		ComputePass = true,
 		ColorFormat = {{"r8g8b8a8_unorm", {"color", "rgba"}}},
 		FramebufferSize = {x = 4, y = 4},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = {x = 4, y = 4, z = 1},
-		storage_images = {{binding_index = 0, attachment = "color", dst_stage = "compute"}},
-		custom_declarations = [[
+		StorageImages = {{binding_index = 0, attachment = "color", dst_stage = "compute"}},
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba8) uniform writeonly image2D out_color;
 		]],
-		shader = [[
+		Shader = [[
 			void main() {
 				imageStore(out_color, ivec2(gl_GlobalInvocationID.xy), vec4(1.0));
 			}

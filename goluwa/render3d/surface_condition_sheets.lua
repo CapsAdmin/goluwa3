@@ -26,8 +26,8 @@ event.AddListener("PreDraw3DTranslucent", "surface_condition_sheets", function()
 end)
 
 local draw_block = {
-	name = "sheet_draw",
-	block = {
+	Name = "sheet_draw",
+	Block = {
 		render3d.camera_block,
 		post_source.pre_exposure_block,
 		{"b0_tex", "int"},
@@ -51,7 +51,7 @@ local draw_block = {
 			#kinds,
 		},
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		render3d.WriteCameraBlock(self, block)
 		post_source.WritePreExposureBlock(self, block)
 		local b0, moments = translucent_moments.GetTextures()
@@ -82,7 +82,7 @@ local draw_block = {
 
 		return block
 	end,
-	upload_scope = "frame",
+	UploadScope = "frame",
 }
 local vertex_outputs = {
 	{"position", "vec3"},
@@ -121,9 +121,9 @@ function sheets.BuildPasses()
 	end
 
 	local vertex = {
-		outputs = vertex_outputs,
-		uniform_buffers = {draw_block},
-		shader = glsl_common.GetHashGLSL() .. surface_conditions.GetSitesGLSL() .. [[
+		Outputs = vertex_outputs,
+		UniformBuffers = {draw_block},
+		Shader = glsl_common.GetHashGLSL() .. surface_conditions.GetSitesGLSL() .. [[
 					void main() {
 						uint site_index = uint(gl_InstanceIndex) / ]] .. sheets.PER_SITE .. [[u;
 						uint sheet = uint(gl_InstanceIndex) % ]] .. sheets.PER_SITE .. [[u;
@@ -217,19 +217,19 @@ function sheets.BuildPasses()
 	return {
 		table.merge(
 			{
-				name = "surface_condition_sheets_moments",
-				draw_in_prerender = false,
-				dont_create_framebuffers = true,
+				Name = "surface_condition_sheets_moments",
+				DrawInPrerender = false,
+				DontCreateFramebuffers = true,
 				ColorFormat = {
 					{"r32_sfloat", {"b0", "r"}},
 					{"r32g32b32a32_sfloat", {"moments", "rgba"}},
 				},
 				DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 				Topology = "triangle_strip",
-				vertex = vertex,
-				fragment = {
-					uniform_buffers = {draw_block},
-					shader = fragment_common .. [[
+				Vertex = vertex,
+				Fragment = {
+					UniformBuffers = {draw_block},
+					Shader = fragment_common .. [[
 						void main() {
 							float distance_to_fragment;
 							vec4 sheet = sample_sheet(distance_to_fragment);
@@ -244,15 +244,15 @@ function sheets.BuildPasses()
 						}
 					]],
 				},
-				color_blend = {attachments = {{}, translucent_moments.ADDITIVE}},
+				ColorBlend = {attachments = {{}, translucent_moments.ADDITIVE}},
 			},
 			blend
 		),
 		table.merge(
 			{
-				name = "surface_condition_sheets_accumulate",
-				draw_in_prerender = false,
-				dont_create_framebuffers = true,
+				Name = "surface_condition_sheets_accumulate",
+				DrawInPrerender = false,
+				DontCreateFramebuffers = true,
 				ColorFormat = {
 					{"r16g16b16a16_sfloat", {"color", "rgba"}},
 					{"r16g16b16a16_sfloat", {"motion", "rgba"}},
@@ -261,10 +261,10 @@ function sheets.BuildPasses()
 				},
 				DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 				Topology = "triangle_strip",
-				vertex = vertex,
-				fragment = {
-					uniform_buffers = {draw_block},
-					shader = post_source.GetPreExposureGLSL("sheet_draw") .. fragment_common .. [[
+				Vertex = vertex,
+				Fragment = {
+					UniformBuffers = {draw_block},
+					Shader = post_source.GetPreExposureGLSL("sheet_draw") .. fragment_common .. [[
 						void main() {
 							float distance_to_fragment;
 							vec4 sheet = sample_sheet(distance_to_fragment);
@@ -285,7 +285,7 @@ function sheets.BuildPasses()
 						}
 					]],
 				},
-				color_blend = {
+				ColorBlend = {
 					attachments = {
 						{},
 						translucent_moments.ADDITIVE,

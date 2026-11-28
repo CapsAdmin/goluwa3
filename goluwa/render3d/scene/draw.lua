@@ -837,10 +837,10 @@ end
 
 function create_cull_pipeline()
 	cull_pipeline = EasyPipeline.Compute{
-		name = "scene_draw_cull",
+		Name = "scene_draw_cull",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		descriptor_sets = {
+		DescriptorSets = {
 			{
 				type = "combined_image_sampler",
 				binding_index = 0,
@@ -848,7 +848,7 @@ function create_cull_pipeline()
 				set_index = 0,
 			},
 		},
-		block = {
+		Block = {
 			{"args", "uint64_t"},
 			{"camera_position", "vec3"},
 			{"count", "int"},
@@ -867,7 +867,7 @@ function create_cull_pipeline()
 			{"kind", "int"},
 			{"frame", "int"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			write_view(block, true)
 			block.kind = state.kind
 			block.frame = system.GetFrameNumber()
@@ -878,10 +878,10 @@ function create_cull_pipeline()
 			block.lod_fade_width = state.kind == 0 and lod.GetFadeWidth() or 0
 			return block
 		end,
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0) uniform sampler2D source_depth_tex;
 		]] .. DRAW_DECLARATIONS,
-		shader = VIEW_CULL_GLSL .. [[
+		Shader = VIEW_CULL_GLSL .. [[
 
 			]] .. SELECT_LOD_GLSL .. [[
 
@@ -969,10 +969,10 @@ local function get_stream_cull_pipeline()
 	if stream_cull_pipeline then return stream_cull_pipeline end
 
 	stream_cull_pipeline = EasyPipeline.Compute{
-		name = "scene_stream_cull",
+		Name = "scene_stream_cull",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		descriptor_sets = {
+		DescriptorSets = {
 			{
 				type = "combined_image_sampler",
 				binding_index = 0,
@@ -980,7 +980,7 @@ local function get_stream_cull_pipeline()
 				set_index = 0,
 			},
 		},
-		block = {
+		Block = {
 			{"args", "uint64_t"},
 			{"camera_position", "vec3"},
 			{"culling_enabled", "int"},
@@ -992,14 +992,14 @@ local function get_stream_cull_pipeline()
 			{"occlusion_max_mip", "int"},
 			{"occlusion_depth_bias", "float"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			write_view(block, true)
 			return block
 		end,
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0) uniform sampler2D source_depth_tex;
 		]] .. DRAW_DECLARATIONS .. draw.STREAM_GLSL,
-		shader = OCCLUSION_GLSL .. VIEW_CULL_GLSL .. [[
+		Shader = OCCLUSION_GLSL .. VIEW_CULL_GLSL .. [[
 
 			void main() {
 				scene_stream_header h = SceneStreamHeader(ARGS.streams).h;
@@ -1105,10 +1105,10 @@ local function get_cluster_pipeline()
 	if cluster_pipeline then return cluster_pipeline end
 
 	cluster_pipeline = EasyPipeline.Compute{
-		name = "scene_cluster_cull",
+		Name = "scene_cluster_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		block = {
+		Block = {
 			{"args", "uint64_t"},
 			{"camera_position", "vec3"},
 			{"count", "int"},
@@ -1125,7 +1125,7 @@ local function get_cluster_pipeline()
 			{"frame", "int"},
 			unpack(cluster_lod.VIEW_BLOCK),
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			write_view(block)
 			block.frame = system.GetFrameNumber()
 			block.count = state.cluster_pairs
@@ -1137,8 +1137,8 @@ local function get_cluster_pipeline()
 			cluster_lod.WriteView(block)
 			return block
 		end,
-		custom_declarations = DRAW_DECLARATIONS,
-		shader = VIEW_CULL_GLSL .. [[
+		CustomDeclarations = DRAW_DECLARATIONS,
+		Shader = VIEW_CULL_GLSL .. [[
 
 			]] .. SELECT_LOD_GLSL .. [[
 
@@ -1242,17 +1242,17 @@ end
 
 local function create_finalize_pipeline(name, declarations, write)
 	return EasyPipeline.Compute{
-		name = name,
+		Name = name,
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		block = {
+		Block = {
 			{"args", "uint64_t"},
 			{"count", "int"},
 			{"capacity", "int"},
 		},
-		write = write,
-		custom_declarations = declarations,
-		shader = [[
+		Write = write,
+		CustomDeclarations = declarations,
+		Shader = [[
 			void main() {
 				uint group_id = gl_GlobalInvocationID.x;
 
@@ -1943,10 +1943,10 @@ local function get_ray_pipeline()
 	if ray_pipeline then return ray_pipeline end
 
 	ray_pipeline = EasyPipeline.Compute{
-		name = "scene_stream_rt",
+		Name = "scene_stream_rt",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		block = {
+		Block = {
 			{"streams", "uint64_t"},
 			{"tlas", "uint64_t"},
 			{"data", "uint64_t"},
@@ -1955,7 +1955,7 @@ local function get_ray_pipeline()
 			{"distance", "float"},
 			{"frame", "int"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			block.streams = last_snapshot.address
 			block.tlas, block.data, block.part_of = instances.GetProducedAddresses()
 			local camera = render3d.GetCamera():GetPosition()
@@ -1966,12 +1966,12 @@ local function get_ray_pipeline()
 			block.frame = system.GetFrameNumber()
 			return block
 		end,
-		custom_declarations = [[
+		CustomDeclarations = [[
 			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 			#extension GL_EXT_buffer_reference : require
 			#extension GL_EXT_scalar_block_layout : require
 		]] .. draw.STREAM_GLSL,
-		shader = [[
+		Shader = [[
 			struct ray_tlas_row {
 				float m[12];
 				uint custom_and_mask;
@@ -2579,13 +2579,13 @@ local SHADOW_ROW_GLSL = SHADOW_CULL_GLSL .. [[
 
 function create_shadow_pipeline()
 	shadow_pipeline = EasyPipeline.Compute{
-		name = "scene_shadow_cull",
+		Name = "scene_shadow_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		block = SHADOW_BLOCK,
-		write = write_shadow_block,
-		custom_declarations = SHADOW_DECLARATIONS,
-		shader = SHADOW_ROW_GLSL .. [[
+		Block = SHADOW_BLOCK,
+		Write = write_shadow_block,
+		CustomDeclarations = SHADOW_DECLARATIONS,
+		Shader = SHADOW_ROW_GLSL .. [[
 			void main() {
 				uint slot = gl_GlobalInvocationID.x;
 
@@ -2613,13 +2613,13 @@ local function get_shadow_cluster_pipeline()
 	if shadow_cluster_pipeline then return shadow_cluster_pipeline end
 
 	shadow_cluster_pipeline = EasyPipeline.Compute{
-		name = "scene_shadow_cluster_cull",
+		Name = "scene_shadow_cluster_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		block = SHADOW_BLOCK,
-		write = write_shadow_block,
-		custom_declarations = SHADOW_DECLARATIONS,
-		shader = SHADOW_ROW_GLSL .. cluster_lod.GetViewGLSL("compute") .. [[
+		Block = SHADOW_BLOCK,
+		Write = write_shadow_block,
+		CustomDeclarations = SHADOW_DECLARATIONS,
+		Shader = SHADOW_ROW_GLSL .. cluster_lod.GetViewGLSL("compute") .. [[
 			vec3 transform_point(float m[12], vec3 p) {
 				return vec3(
 					m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3],
@@ -2676,16 +2676,16 @@ local function get_shadow_stream_pipeline()
 	if shadow_stream_pipeline then return shadow_stream_pipeline end
 
 	shadow_stream_pipeline = EasyPipeline.Compute{
-		name = "scene_shadow_stream_cull",
+		Name = "scene_shadow_stream_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		block = {
+		Block = {
 			{"args", "uint64_t"},
 			{"planes", "vec4", 5},
 			{"min_caster_extent", "float"},
 			{"culling_enabled", "int"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			local v = self.shadow_state
 			block.args = v.args_address
 
@@ -2699,8 +2699,8 @@ local function get_shadow_stream_pipeline()
 			block.culling_enabled = gpu_culling.culling_enabled and 1 or 0
 			return block
 		end,
-		custom_declarations = SHADOW_DECLARATIONS .. draw.STREAM_GLSL,
-		shader = SHADOW_CULL_GLSL .. [[
+		CustomDeclarations = SHADOW_DECLARATIONS .. draw.STREAM_GLSL,
+		Shader = SHADOW_CULL_GLSL .. [[
 			void main() {
 				scene_stream_header h = SceneStreamHeader(ARGS.streams).h;
 

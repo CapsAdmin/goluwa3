@@ -141,14 +141,30 @@ local function blend_preset(blend, src_color, dst_color, color_op, src_alpha, ds
 end
 
 render2d.blend_modes = {
-	alpha = blend_preset(true, "src_alpha", "one_minus_src_alpha", "add", "one", "one_minus_src_alpha", "add"),
+	alpha = blend_preset(
+		true,
+		"src_alpha",
+		"one_minus_src_alpha",
+		"add",
+		"one",
+		"one_minus_src_alpha",
+		"add"
+	),
 	additive = blend_preset(true, "src_alpha", "one", "add", "zero", "one", "add"),
 	multiply = blend_preset(true, "dst_color", "zero", "add", "dst_alpha", "zero", "add"),
 	premultiplied = blend_preset(true, "one", "one_minus_src_alpha", "add", "one", "one_minus_src_alpha", "add"),
 	screen = blend_preset(true, "one", "one_minus_src_color", "add", "one", "one_minus_src_alpha", "add"),
 	subtract = blend_preset(true, "src_alpha", "one", "reverse_subtract", "one", "one", "reverse_subtract"),
 	none = blend_preset(false, "one", "zero", "add", "one", "zero", "add"),
-	subpixel = blend_preset(true, "src1_color", "one_minus_src1_color", "add", "one", "one_minus_src_alpha", "add"),
+	subpixel = blend_preset(
+		true,
+		"src1_color",
+		"one_minus_src1_color",
+		"add",
+		"one",
+		"one_minus_src_alpha",
+		"add"
+	),
 }
 
 local function stencil_mode(stencil_test, pass_op, compare_op, color_write_mask)
@@ -924,8 +940,8 @@ function render2d.Initialize()
 
 	render2d.pipeline_dual_source = render2d.SupportsSubpixelText()
 	local config = {
-		name = "render2d",
-		dont_create_framebuffers = true,
+		Name = "render2d",
+		DontCreateFramebuffers = true,
 		ConstantPlacement = {
 			mode = "auto",
 			fallback = "uniform_buffer",
@@ -933,24 +949,24 @@ function render2d.Initialize()
 		RasterizationSamples = render.target:GetSamples(),
 		ColorFormat = render.target:GetColorFormat(),
 		DualSourceBlend = render2d.SupportsSubpixelText(),
-		vertex = {
-			constants = {
+		Vertex = {
+			Constants = {
 				{
-					name = "camera",
-					storage = "push",
-					block = vertex_push_constant_fields,
-					write = function(self, block)
+					Name = "camera",
+					Storage = "push",
+					Block = vertex_push_constant_fields,
+					Write = function(self, block)
 						render2d.GetMatrix():CopyToFloatPointer(block.projection_view_world)
 					end,
 				},
 			},
-			attributes = {
+			Attributes = {
 				{"pos", "vec3", "r32g32b32_sfloat"},
 				{"uv", "vec2", "r32g32_sfloat"},
 				{"sample_uv", "vec2", "r32g32_sfloat"},
 				{"color", "vec4", "r32g32b32a32_sfloat"},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					gl_Position = camera.projection_view_world * vec4(in_pos, 1.0);
 					out_uv = in_uv;
@@ -959,20 +975,20 @@ function render2d.Initialize()
 				}
 			]],
 		},
-		fragment = {
-			constants = {
+		Fragment = {
+			Constants = {
 				{
-					name = "draw",
-					storage = "auto",
-					prefer = "push",
-					priority = 100,
-					source = {
+					Name = "draw",
+					Storage = "auto",
+					Prefer = "push",
+					Priority = 100,
+					Source = {
 						get = get_render2d_fragment_constants_source,
 						ctype = RectDrawState,
 						field = "global_color",
 					},
-					block = fragment_draw_constant_fields,
-					write = function(self, block)
+					Block = fragment_draw_constant_fields,
+					Write = function(self, block)
 						block.global_color[3] = block.global_color[3] * render2d.state.render.fragment.alpha_multiplier
 						block.texture_index = render2d.state.render.textures.texture and
 							self:GetTextureIndex(render2d.state.render.textures.texture) or
@@ -984,17 +1000,17 @@ function render2d.Initialize()
 					end,
 				},
 				{
-					name = "shape",
-					storage = "auto",
-					prefer = "push",
-					priority = 50,
-					source = {
+					Name = "shape",
+					Storage = "auto",
+					Prefer = "push",
+					Priority = 50,
+					Source = {
 						get = get_render2d_fragment_constants_source,
 						ctype = RectDrawState,
 						field = "border_radius",
 					},
-					block = fragment_shape_constant_fields,
-					write = function(self, block)
+					Block = fragment_shape_constant_fields,
+					Write = function(self, block)
 						block.rect_size[0] = render2d.state.render.fragment.rect_size.w
 						block.rect_size[1] = render2d.state.render.fragment.rect_size.h
 						block.sdf_rect_size[0] = render2d.state.render.fragment.rect_size.lw
@@ -1003,19 +1019,19 @@ function render2d.Initialize()
 					end,
 				},
 				{
-					name = "nine_patch",
-					storage = "auto",
-					prefer = "uniform_buffer",
-					priority = 0,
-					source = {
+					Name = "nine_patch",
+					Storage = "auto",
+					Prefer = "uniform_buffer",
+					Priority = 0,
+					Source = {
 						get = get_render2d_fragment_constants_source,
 						ctype = RectDrawState,
 						field = "nine_patch_x_count",
 					},
-					block = fragment_patch_constant_fields,
+					Block = fragment_patch_constant_fields,
 				},
 			},
-			shader = render2d.BuildShaderFlags("draw.flags") .. "\n#define DUAL_SOURCE " .. (
+			Shader = render2d.BuildShaderFlags("draw.flags") .. "\n#define DUAL_SOURCE " .. (
 					render2d.SupportsSubpixelText() and
 					1 or
 					0
@@ -1511,13 +1527,13 @@ function render2d.Initialize()
 			batch_config[key] = value
 		end
 
-		batch_config.name = "render2d_rect_batch"
-		batch_config.vertex = {
-			bindings = {
+		batch_config.Name = "render2d_rect_batch"
+		batch_config.Vertex = {
+			Bindings = {
 				{
 					binding = 0,
 					input_rate = "vertex",
-					attributes = config.vertex.attributes,
+					attributes = config.Vertex.Attributes,
 				},
 				{
 					binding = 1,
@@ -1525,15 +1541,15 @@ function render2d.Initialize()
 					attributes = batch_instance_attributes,
 				},
 			},
-			outputs = batch_vertex_outputs,
-			passthrough = {
+			Outputs = batch_vertex_outputs,
+			Passthrough = {
 				position = "in_pvw * vec4(in_pos, 1.0)",
 			},
 		}
-		batch_config.fragment = {
-			constants = config.fragment.constants,
-			adapters = batch_fragment_adapters,
-			shader = config.fragment.shader,
+		batch_config.Fragment = {
+			Constants = config.Fragment.Constants,
+			Adapters = batch_fragment_adapters,
+			Shader = config.Fragment.Shader,
 		}
 		render2d.rect_batch_pipeline = EasyPipeline.New(batch_config)
 	end

@@ -260,17 +260,17 @@ local function get_compute(name, storage_count, declarations, shader)
 	end
 
 	compute[name] = EasyPipeline.Compute{
-		name = "frame_generation_" .. name,
+		Name = "frame_generation_" .. name,
 		DescriptorSetCount = MAX_FRAMES * SLOTS_PER_FRAME,
 		LocalSize = {x = 8, y = 8, z = 1},
-		storage_images = storage_images,
-		uniform_buffers = {
-			{name = "fi", block = FI_BLOCK, write = write_fi},
+		StorageImages = storage_images,
+		UniformBuffers = {
+			{Name = "fi", Block = FI_BLOCK, Write = write_fi},
 		},
-		block = PUSH_BLOCK,
-		write = write_push,
-		custom_declarations = declarations,
-		shader = FI_GLSL .. shader,
+		Block = PUSH_BLOCK,
+		Write = write_push,
+		CustomDeclarations = declarations,
+		Shader = FI_GLSL .. shader,
 	}
 	return compute[name]
 end
@@ -1041,30 +1041,30 @@ local function get_compose_pipeline(format)
 	if compose_pipelines[format] then return compose_pipelines[format] end
 
 	compose_pipelines[format] = EasyPipeline.New{
-		name = "frame_generation_compose",
-		dont_create_framebuffers = true,
+		Name = "frame_generation_compose",
+		DontCreateFramebuffers = true,
 		ColorFormat = {{format, {"color", "rgba"}}},
 		RasterizationSamples = "1",
 		Blend = false,
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
-		fragment = {
-			push_constants = {
+		Fragment = {
+			PushConstants = {
 				{
-					name = "compose_data",
-					block = {
+					Name = "compose_data",
+					Block = {
 						{"scene_tex", "int"},
 						{"ui_tex", "int"},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						block.scene_tex = self:GetTextureIndex(state.compose_source)
 						block.ui_tex = self:GetTextureIndex(state.ui)
 						return block
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 				void main() {
 					ivec2 pixel = ivec2(gl_FragCoord.xy);
 					vec3 scene = texelFetch(TEXTURE(compose_data.scene_tex), pixel, 0).rgb;

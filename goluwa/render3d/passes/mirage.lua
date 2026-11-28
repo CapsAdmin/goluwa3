@@ -15,24 +15,24 @@ local SCREEN_EDGE_BLEND = 0.03
 local TRACE_REACH = 16
 return {
 	{
-		name = "mirage_heat",
+		Name = "mirage_heat",
 		ComputePass = true,
-		is_enabled = mirage.IsActive,
+		IsEnabled = mirage.IsActive,
 		ColorFormat = {{"r16_sfloat", {"heat", "r"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = "heat", dst_stage = {"compute", "fragment"}}},
-		uniform_buffers = {
+		StorageImages = {{binding_index = 0, attachment = "heat", dst_stage = {"compute", "fragment"}}},
+		UniformBuffers = {
 			{
-				name = "heat_data",
-				block = {
+				Name = "heat_data",
+				Block = {
 					render3d.camera_block,
 					gbuffer_layout.block,
 					mirage.block,
 					{"water_distance_tex", "int"},
 					{"shadows", scene_lights.BuildShadowsBlockLayout()},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					render3d.WriteCameraBlock(self, block)
 					gbuffer_layout.WriteBlock(self, block)
 					mirage.WriteBlock(self, block)
@@ -42,7 +42,9 @@ return {
 						render3d.IsPassEnabled("water") and
 						render3d.pipelines.water.framebuffers
 					then
-						block.water_distance_tex = self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance"))
+						block.water_distance_tex = self:GetTextureIndex(
+							render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance")
+						)
 					else
 						block.water_distance_tex = -1
 					end
@@ -52,10 +54,10 @@ return {
 				end,
 			},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, r16f) uniform writeonly image2D out_heat;
 		]],
-		shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("heat_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("heat_data") .. glsl_common.GetSunHorizonVisibilityGLSL() .. directional_shadows.GetMediumDirectionalShadowGLSL("heat_data", "get_mirage_sun_visibility") .. [[
+		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("heat_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("heat_data") .. glsl_common.GetSunHorizonVisibilityGLSL() .. directional_shadows.GetMediumDirectionalShadowGLSL("heat_data", "get_mirage_sun_visibility") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(out_heat);
@@ -90,17 +92,17 @@ return {
 		]],
 	},
 	{
-		name = "mirage",
+		Name = "mirage",
 		ComputePass = true,
-		is_enabled = mirage.IsActive,
+		IsEnabled = mirage.IsActive,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
-		uniform_buffers = {
+		StorageImages = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
+		UniformBuffers = {
 			{
-				name = "mirage_data",
-				block = {
+				Name = "mirage_data",
+				Block = {
 					render3d.camera_block,
 					gbuffer_layout.block,
 					post_source.pre_exposure_block,
@@ -109,7 +111,7 @@ return {
 					{"heat_tex", "int"},
 					{"env_tex", "int"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					render3d.WriteCameraBlock(self, block)
 					gbuffer_layout.WriteBlock(self, block)
 					post_source.WritePreExposureBlock(self, block)
@@ -121,10 +123,10 @@ return {
 				end,
 			},
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 		]],
-		shader = glsl_common.GetConstantsGLSL() .. glsl_common.GetNoiseGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("mirage_data") .. post_source.GetPreExposureGLSL("mirage_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("mirage_data") .. screen_refraction.GetGLSL("mirage_data") .. ibl.GetEnvironmentGLSLCode() .. mirage.GetGLSL("mirage_data") .. [[
+		Shader = glsl_common.GetConstantsGLSL() .. glsl_common.GetNoiseGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("mirage_data") .. post_source.GetPreExposureGLSL("mirage_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("mirage_data") .. screen_refraction.GetGLSL("mirage_data") .. ibl.GetEnvironmentGLSLCode() .. mirage.GetGLSL("mirage_data") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(out_color);

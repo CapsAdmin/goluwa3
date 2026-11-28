@@ -88,8 +88,8 @@ local render_texel = 1 / 256
 local function get_uniform_buffers()
 	local buffers = {
 		{
-			name = "bake_data",
-			block = {
+			Name = "bake_data",
+			Block = {
 				{"camera_position", "vec3"},
 				{"terrain_only", "int"},
 				{"normal_map_strength", "float"},
@@ -105,7 +105,7 @@ local function get_uniform_buffers()
 				{"estimate_normal_strength", "float"},
 				{"estimate_normal_noise", "float"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				block.camera_position[0] = 0
 				block.camera_position[1] = 0
 				block.camera_position[2] = 0
@@ -301,8 +301,8 @@ end
 
 local function create_pipeline()
 	return EasyPipeline.New{
-		name = "material_bake",
-		dont_create_framebuffers = true,
+		Name = "material_bake",
+		DontCreateFramebuffers = true,
 		ColorFormat = {
 			{"r8g8b8a8_srgb", {"bake_albedo", "rgba"}},
 			{"r8g8b8a8_unorm", {"bake_normal", "rgba"}},
@@ -310,7 +310,7 @@ local function create_pipeline()
 			{"r8g8b8a8_srgb", {"bake_emissive", "rgba"}},
 		},
 		RasterizationSamples = "1",
-		vertex = model_pipeline.CreateVertexStage{
+		Vertex = model_pipeline.CreateVertexStage{
 			normal = true,
 			tangent = true,
 			uv = true,
@@ -319,16 +319,16 @@ local function create_pipeline()
 				return identity
 			end,
 		},
-		fragment = {
-			uniform_buffers = get_uniform_buffers(),
-			shader = get_fragment_source(),
+		Fragment = {
+			UniformBuffers = get_uniform_buffers(),
+			Shader = get_fragment_source(),
 		},
 		CullMode = "none",
 		DepthTest = false,
 		DepthWrite = false,
 		Blend = false,
 		ColorWriteMask = "rgba",
-		on_draw = function(self)
+		OnDraw = function(self)
 			self:UploadConstants()
 			get_quad():Draw()
 		end,

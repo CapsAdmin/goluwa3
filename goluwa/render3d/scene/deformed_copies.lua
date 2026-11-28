@@ -79,10 +79,10 @@ local function get_pipeline()
 	}
 	job_data = ffi.cast(JobPtr, jobs_buffer:Map())
 	pipeline = EasyPipeline.Compute{
-		name = "deformed_copies",
+		Name = "deformed_copies",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		descriptor_sets = {
+		DescriptorSets = {
 			{
 				type = "storage_buffer",
 				binding_index = 0,
@@ -93,14 +93,14 @@ local function get_pipeline()
 				end,
 			},
 		},
-		block = {
+		Block = {
 			{"camera_position", "vec4"},
 			{"pixel_scale", "float"},
 			{"job_base", "int"},
 			{"job_count", "int"},
 			{"group_count", "int"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			local position, pixel_scale = deformation.GetView()
 			block.camera_position[0] = position.x
 			block.camera_position[1] = position.y
@@ -111,7 +111,7 @@ local function get_pipeline()
 			block.group_count = group_count
 			return block
 		end,
-		shader = [[
+		Shader = [[
 			layout(buffer_reference, scalar) readonly buffer BendSource { float v[]; };
 			layout(buffer_reference, scalar) buffer BendDestination { float v[]; };
 			layout(buffer_reference, scalar) readonly buffer BendInstance { float m[12]; };

@@ -3,15 +3,15 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local ibl = import("goluwa/render3d/ibl.lua")
 local sizes = {{8, 6}, {9, 6}, {8, 7}, {9, 7}, {1, 1}, {801, 481}, {3440, 1369}}
 local mapping_pass = {
-	name = "reflection_mapping_test",
+	Name = "reflection_mapping_test",
 	ComputePass = true,
 	ColorFormat = {{"r32g32b32a32_sfloat", {"mapped", "rgba"}}},
 	FramebufferSize = {x = 9, y = #sizes * 4},
-	framebuffer_count = 1,
+	FramebufferCount = 1,
 	LocalSize = {x = 1, y = 1, z = 1},
-	storage_images = {{binding_index = 0, attachment = "mapped", dst_stage = "compute"}},
-	custom_declarations = [[layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_mapped;]],
-	shader = ibl.GetReflectionQuadGLSL() .. [[
+	StorageImages = {{binding_index = 0, attachment = "mapped", dst_stage = "compute"}},
+	CustomDeclarations = [[layout(set = 0, binding = 0, rgba32f) uniform writeonly image2D out_mapped;]],
+	Shader = ibl.GetReflectionQuadGLSL() .. [[
 		void main() {
 			ivec2 output_pos = ivec2(gl_GlobalInvocationID.xy);
 			const ivec2 sizes[7] = ivec2[7](ivec2(8,6), ivec2(9,6), ivec2(8,7), ivec2(9,7), ivec2(1,1), ivec2(801,481), ivec2(3440,1369));

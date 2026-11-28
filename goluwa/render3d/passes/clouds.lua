@@ -15,7 +15,6 @@ local BINDING_OUT4 = 6
 local VIEW_DISTANCE = 10000000
 local TRACE_BLEND = 0.5
 
-
 local function is_active()
 	return clouds.IsActive()
 end
@@ -99,14 +98,14 @@ local function scene_distance_glsl(block)
 end
 
 local noise_pass = {
-	name = "clouds_noise",
+	Name = "clouds_noise",
 	ComputePass = true,
-	compute_input = true,
+	ComputeInput = true,
 	LocalSize = {x = 4, y = 4, z = 4},
-	is_enabled = function()
+	IsEnabled = function()
 		return is_active() and not clouds.EnsureResources().noise_ready
 	end,
-	storage_images = {
+	StorageImages = {
 		{
 			binding_index = BINDING_OUT,
 			dst_stage = "compute",
@@ -136,19 +135,19 @@ local noise_pass = {
 			end,
 		},
 	},
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		local size = clouds.BASE_NOISE_SIZE
 		self.pipeline:DispatchForSize(cmd, size, size, size, desc, self.dynamic_offsets)
 		clouds.textures.noise_ready = true
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = ]] .. BINDING_OUT .. [[, rgba8) uniform writeonly image3D out_base;
 		layout(set = 0, binding = ]] .. BINDING_OUT2 .. [[, rgba8) uniform writeonly image3D out_detail;
 		layout(set = 0, binding = ]] .. BINDING_OUT3 .. [[, rgba8) uniform writeonly image2D out_weather;
 		layout(set = 0, binding = ]] .. BINDING_OUT4 .. [[, rgba8) uniform writeonly image2D out_region;
 	]],
-	shader = clouds.NOISE_GLSL .. [[
+	Shader = clouds.NOISE_GLSL .. [[
 		const int BASE_SIZE = ]] .. clouds.BASE_NOISE_SIZE .. [[;
 		const int DETAIL_SIZE = ]] .. clouds.DETAIL_NOISE_SIZE .. [[;
 		const int WEATHER_SIZE = ]] .. clouds.WEATHER_SIZE .. [[;
@@ -227,12 +226,12 @@ local noise_pass = {
 	]],
 }
 local shadow_pass = {
-	name = "clouds_shadow",
+	Name = "clouds_shadow",
 	ComputePass = true,
-	compute_input = true,
+	ComputeInput = true,
 	LocalSize = {x = 8, y = 8, z = 1},
-	is_enabled = is_active,
-	storage_images = {
+	IsEnabled = is_active,
+	StorageImages = {
 		{
 			binding_index = BINDING_OUT,
 			dst_stage = "fragment",
@@ -241,17 +240,17 @@ local shadow_pass = {
 			end,
 		},
 	},
-	sampled_images = noise_samplers,
-	uniform_buffers = {
+	SampledImages = noise_samplers,
+	UniformBuffers = {
 		{
-			name = "cloud_data",
-			block = cloud_block{
+			Name = "cloud_data",
+			Block = cloud_block{
 				{"shadow_right", "vec4"},
 				{"shadow_up", "vec4"},
 				{"shadow_dir", "vec4"},
 				{"shadow_center", "vec4"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				write_cloud_block(self, block)
 				local frame = clouds.UpdateShadowFrame(render3d.GetCamera():GetPosition())
 				frame.right:CopyToFloatPointer(block.shadow_right)
@@ -264,18 +263,18 @@ local shadow_pass = {
 			end,
 		},
 	},
-	on_pre_draw = function(self, cmd)
+	OnPreDraw = function(self, cmd)
 		clouds.GenerateNoiseMips(cmd)
 	end,
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(cmd, clouds.SHADOW_SIZE, clouds.SHADOW_SIZE, 1, desc, self.dynamic_offsets)
 		clouds.textures.shadow_ready = true
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = ]] .. BINDING_OUT .. [[, rgba16f) uniform writeonly image2D out_shadow;
 	]] .. NOISE_DECLARATIONS,
-	shader = cloud_glsl() .. [[
+	Shader = cloud_glsl() .. [[
 		void main() {
 			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
 			ivec2 size = imageSize(out_shadow);
@@ -300,11 +299,11 @@ local shadow_pass = {
 	]],
 }
 local sky_pass = {
-	name = "clouds_sky",
+	Name = "clouds_sky",
 	ComputePass = true,
 	LocalSize = {x = 8, y = 8, z = 1},
-	is_enabled = is_active,
-	storage_images = {
+	IsEnabled = is_active,
+	StorageImages = {
 		{
 			binding_index = BINDING_OUT,
 			dst_stage = "fragment",
@@ -313,26 +312,26 @@ local sky_pass = {
 			end,
 		},
 	},
-	sampled_images = noise_samplers,
-	uniform_buffers = {
+	SampledImages = noise_samplers,
+	UniformBuffers = {
 		{
-			name = "cloud_data",
-			block = cloud_block(),
-			write = function(self, block)
+			Name = "cloud_data",
+			Block = cloud_block(),
+			Write = function(self, block)
 				write_cloud_block(self, block)
 				return block
 			end,
 		},
 	},
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(cmd, clouds.SKY_WIDTH, clouds.SKY_HEIGHT, 1, desc, self.dynamic_offsets)
 		clouds.textures.sky_ready = true
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = ]] .. BINDING_OUT .. [[, rgba16f) uniform writeonly image2D out_sky;
 	]] .. NOISE_DECLARATIONS,
-	shader = cloud_glsl() .. [[
+	Shader = cloud_glsl() .. [[
 		void main() {
 			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
 			ivec2 size = imageSize(out_sky);
@@ -360,11 +359,11 @@ local sky_pass = {
 	]],
 }
 local trace_pass = {
-	name = "clouds_trace",
+	Name = "clouds_trace",
 	ComputePass = true,
 	LocalSize = {x = 8, y = 8, z = 1},
-	is_enabled = is_active,
-	storage_images = {
+	IsEnabled = is_active,
+	StorageImages = {
 		{
 			binding_index = BINDING_OUT,
 			dst_stage = "compute",
@@ -380,16 +379,16 @@ local trace_pass = {
 			end,
 		},
 	},
-	sampled_images = noise_samplers,
-	uniform_buffers = {
+	SampledImages = noise_samplers,
+	UniformBuffers = {
 		{
-			name = "cloud_data",
-			block = cloud_block{
+			Name = "cloud_data",
+			Block = cloud_block{
 				gbuffer_layout.block,
 				{"view_size", "vec2"},
 				{"trace_offset", "ivec2"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				write_cloud_block(self, block)
 				gbuffer_layout.WriteBlock(self, block)
 				local t = clouds.textures
@@ -402,19 +401,19 @@ local trace_pass = {
 			end,
 		},
 	},
-	on_pre_draw = function()
+	OnPreDraw = function()
 		clouds.frame = (clouds.frame or 0) + 1
 	end,
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		local t = clouds.textures
 		self.pipeline:DispatchForSize(cmd, t.trace_width, t.trace_height, 1, desc, self.dynamic_offsets)
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = ]] .. BINDING_OUT .. [[, rgba16f) uniform writeonly image2D out_trace;
 		layout(set = 0, binding = ]] .. BINDING_OUT2 .. [[, rg32f) uniform writeonly image2D out_depth;
 	]] .. NOISE_DECLARATIONS,
-	shader = cloud_glsl() .. scene_distance_glsl("cloud_data") .. [[
+	Shader = cloud_glsl() .. scene_distance_glsl("cloud_data") .. [[
 		void main() {
 			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
 
@@ -432,11 +431,11 @@ local trace_pass = {
 	]],
 }
 local reconstruct_pass = {
-	name = "clouds_reconstruct",
+	Name = "clouds_reconstruct",
 	ComputePass = true,
 	LocalSize = {x = 8, y = 8, z = 1},
-	is_enabled = is_active,
-	storage_images = {
+	IsEnabled = is_active,
+	StorageImages = {
 		{
 			binding_index = BINDING_OUT,
 			dst_stage = "fragment",
@@ -454,10 +453,10 @@ local reconstruct_pass = {
 			end,
 		},
 	},
-	uniform_buffers = {
+	UniformBuffers = {
 		{
-			name = "reconstruct_data",
-			block = {
+			Name = "reconstruct_data",
+			Block = {
 				render3d.camera_block,
 				render3d.prev_camera_block,
 				gbuffer_layout.block,
@@ -470,7 +469,7 @@ local reconstruct_pass = {
 				{"history_valid", "int"},
 				{"trace_blend", "float"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				render3d.WriteCameraBlock(self, block)
 				render3d.WritePreviousCameraBlock(self, block)
 				gbuffer_layout.WriteBlock(self, block)
@@ -491,21 +490,21 @@ local reconstruct_pass = {
 			end,
 		},
 	},
-	on_pre_draw = function()
+	OnPreDraw = function()
 		local t = clouds.textures
 		t.view_current = 3 - t.view_current
 	end,
-	on_draw = function(self, cmd, fb, frame, desc)
+	OnDraw = function(self, cmd, fb, frame, desc)
 		self:UploadConstants()
 		local t = clouds.textures
 		self.pipeline:DispatchForSize(cmd, t.view_width, t.view_height, 1, desc, self.dynamic_offsets)
 		t.view_valid = true
 	end,
-	custom_declarations = [[
+	CustomDeclarations = [[
 		layout(set = 0, binding = ]] .. BINDING_OUT .. [[, rgba16f) uniform writeonly image2D out_view;
 		layout(set = 0, binding = ]] .. BINDING_OUT2 .. [[, rg32f) uniform writeonly image2D out_depth;
 	]],
-	shader = scene_distance_glsl("reconstruct_data") .. [[
+	Shader = scene_distance_glsl("reconstruct_data") .. [[
 		vec4 sample_history(vec2 uv) {
 			vec2 size = reconstruct_data.view_size;
 			vec2 position = uv * size;

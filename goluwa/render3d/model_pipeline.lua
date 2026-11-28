@@ -365,12 +365,12 @@ local function get_vertex_stage_uniform_buffers(options)
 
 	if options.enable_vertex_animation ~= false then
 		uniform_buffers[#uniform_buffers + 1] = {
-			name = "vertex_animation",
-			upload_scope = "frame_keyed",
-			memo_key = model_pipeline.GetMaterialMemoKey,
-			upload_key = deformation.GetUploadKey,
-			block = deformation.GetBlock(),
-			write = deformation.WriteBlock,
+			Name = "vertex_animation",
+			UploadScope = "frame_keyed",
+			MemoKey = model_pipeline.GetMaterialMemoKey,
+			UploadKey = deformation.GetUploadKey,
+			Block = deformation.GetBlock(),
+			Write = deformation.WriteBlock,
 		}
 	end
 
@@ -391,13 +391,13 @@ function model_pipeline.CreateVertexStage(options)
 	if options.velocity then block[#block + 1] = {"prev_world", "mat4"} end
 
 	local stage = {
-		bindings = model_pipeline.GetVertexBindings(),
-		outputs = model_pipeline.GetVertexAttributes(),
-		push_constants = {
+		Bindings = model_pipeline.GetVertexBindings(),
+		Outputs = model_pipeline.GetVertexAttributes(),
+		PushConstants = {
 			{
-				name = "vertex",
-				block = block,
-				write = function(self, block)
+				Name = "vertex",
+				Block = block,
+				Write = function(self, block)
 					if not camera_block then
 						get_projection_view_world_matrix():CopyToFloatPointer(block.projection_view_world)
 					end
@@ -412,8 +412,8 @@ function model_pipeline.CreateVertexStage(options)
 				end,
 			},
 		},
-		uniform_buffers = get_vertex_stage_uniform_buffers(options),
-		shader = vertex_layout.PACKING_GLSL .. build_vertex_shader(
+		UniformBuffers = get_vertex_stage_uniform_buffers(options),
+		Shader = vertex_layout.PACKING_GLSL .. build_vertex_shader(
 				options,
 				"vertex.world",
 				"vertex.prev_world",
@@ -449,7 +449,7 @@ function model_pipeline.CreateVertexStage(options)
 			outputs[#outputs + 1] = {"effect_normal", "vec3"}
 		end
 
-		stage.outputs = outputs
+		stage.Outputs = outputs
 	end
 
 	return stage
@@ -475,10 +475,10 @@ function model_pipeline.CreateInstancedVertexStage(options)
 
 	bindings[#bindings + 1] = model_pipeline.GetVertexBindings()[2]
 	return {
-		bindings = bindings,
-		outputs = get_vertex_stage_outputs(options),
-		uniform_buffers = get_vertex_stage_uniform_buffers(options),
-		shader = vertex_layout.PACKING_GLSL .. build_vertex_shader(
+		Bindings = bindings,
+		Outputs = get_vertex_stage_outputs(options),
+		UniformBuffers = get_vertex_stage_uniform_buffers(options),
+		Shader = vertex_layout.PACKING_GLSL .. build_vertex_shader(
 				options,
 				INSTANCE_WORLD_EXPR,
 				INSTANCE_PREV_WORLD_EXPR,
@@ -506,12 +506,12 @@ do
 
 		for _, ubo in ipairs(model_pipeline.GetPBRUniformBuffers()) do
 			record_blocks[#record_blocks + 1] = {
-				name = ubo.name,
-				field = "m_" .. ubo.name,
-				block = ubo.block,
-				write = ubo.write,
-				param_group = ubo.param_group,
-				fields = ubo.fields,
+				name = ubo.Name,
+				field = "m_" .. ubo.Name,
+				block = ubo.Block,
+				write = ubo.Write,
+				param_group = ubo.ParamGroup,
+				fields = ubo.Fields,
 			}
 		end
 
@@ -754,10 +754,10 @@ do
 		options.instance_overlay_expr = "world[1][3]"
 		options.instance_dynamic_expr = "world[2][3]"
 		return {
-			outputs = outputs,
-			batch_location = batch_location,
-			uniform_buffers = options.uniform_buffers,
-			custom_declarations = model_pipeline.BuildPBRBatchRecordGlsl() .. [[
+			Outputs = outputs,
+			BatchLocation = batch_location,
+			UniformBuffers = options.uniform_buffers,
+			CustomDeclarations = model_pipeline.BuildPBRBatchRecordGlsl() .. [[
 layout(buffer_reference, scalar) readonly buffer PBRBatchVertexData { float v[]; };
 ]] .. vertex_layout.BuildGlslAccessors("pbr_vertex", "PBRBatchVertexData") .. [[
 layout(buffer_reference, scalar) readonly buffer PBRBatchInstanceData { mat4 worlds[]; };
@@ -781,7 +781,7 @@ mat4 multi_draw_instance_prev_world;
 PBRBatch_vertex_animation vertex_animation;
 
 ]],
-			shader = build_vertex_shader(
+			Shader = build_vertex_shader(
 				options,
 				"multi_draw_instance_world",
 				"multi_draw_instance_prev_world",
@@ -1215,12 +1215,12 @@ for _, feature in ipairs(surface_features.list) do
 		table.insert(
 			FEATURE_BLOCKS,
 			{
-				name = feature.name .. "_model",
-				param_group = shader_features.GetParamGroup(feature.name),
-				fields = FEATURE_BLOCK_FIELDS[feature],
-				upload_scope = "frame_keyed",
-				memo_key = model_pipeline.GetMaterialMemoKey,
-				upload_key = function()
+				Name = feature.name .. "_model",
+				ParamGroup = shader_features.GetParamGroup(feature.name),
+				Fields = FEATURE_BLOCK_FIELDS[feature],
+				UploadScope = "frame_keyed",
+				MemoKey = model_pipeline.GetMaterialMemoKey,
+				UploadKey = function()
 					local material = get_material()
 
 					if not material then return no_key end
@@ -1234,8 +1234,8 @@ for _, feature in ipairs(surface_features.list) do
 
 					return render3d.GetMaterialUploadKey()
 				end,
-				block = build_material_block(FEATURE_BLOCK_FIELDS[feature]),
-				write = function(self, block)
+				Block = build_material_block(FEATURE_BLOCK_FIELDS[feature]),
+				Write = function(self, block)
 					return write(self, block)
 				end,
 			}
@@ -1246,37 +1246,37 @@ end
 function model_pipeline.GetPBRUniformBuffers()
 	local buffers = {
 		{
-			name = "model",
-			memo_key = model_pipeline.GetMaterialMemoKey,
-			upload_scope = "persistent_keyed",
-			upload_key = render3d.GetMaterialUploadKey,
-			block = model_pipeline.GetPBRMaterialBlock(),
-			write = model_pipeline.WritePBRMaterialBlock,
+			Name = "model",
+			MemoKey = model_pipeline.GetMaterialMemoKey,
+			UploadScope = "persistent_keyed",
+			UploadKey = render3d.GetMaterialUploadKey,
+			Block = model_pipeline.GetPBRMaterialBlock(),
+			Write = model_pipeline.WritePBRMaterialBlock,
 		},
 		{
-			name = "color_model",
-			memo_key = model_pipeline.GetMaterialMemoKey,
-			upload_scope = "frame_keyed",
-			upload_key = model_pipeline.GetPBRColorUploadKey,
-			block = model_pipeline.GetPBRColorMaterialBlock(),
-			write = model_pipeline.WritePBRColorMaterialBlock,
+			Name = "color_model",
+			MemoKey = model_pipeline.GetMaterialMemoKey,
+			UploadScope = "frame_keyed",
+			UploadKey = model_pipeline.GetPBRColorUploadKey,
+			Block = model_pipeline.GetPBRColorMaterialBlock(),
+			Write = model_pipeline.WritePBRColorMaterialBlock,
 		},
 		{
-			name = "factor_model",
-			fields = PBR_FACTOR_FIELDS,
-			memo_key = model_pipeline.GetMaterialMemoKey,
-			upload_scope = "persistent_keyed",
-			upload_key = model_pipeline.GetPBRFactorUploadKey,
-			block = model_pipeline.GetPBRFactorMaterialBlock(),
-			write = model_pipeline.WritePBRFactorMaterialBlock,
+			Name = "factor_model",
+			Fields = PBR_FACTOR_FIELDS,
+			MemoKey = model_pipeline.GetMaterialMemoKey,
+			UploadScope = "persistent_keyed",
+			UploadKey = model_pipeline.GetPBRFactorUploadKey,
+			Block = model_pipeline.GetPBRFactorMaterialBlock(),
+			Write = model_pipeline.WritePBRFactorMaterialBlock,
 		},
 		{
-			name = "aux_model",
-			memo_key = model_pipeline.GetMaterialMemoKey,
-			upload_scope = "frame_keyed",
-			upload_key = model_pipeline.GetPBRAuxUploadKey,
-			block = model_pipeline.GetPBRAuxMaterialBlock(),
-			write = model_pipeline.WritePBRAuxMaterialBlock,
+			Name = "aux_model",
+			MemoKey = model_pipeline.GetMaterialMemoKey,
+			UploadScope = "frame_keyed",
+			UploadKey = model_pipeline.GetPBRAuxUploadKey,
+			Block = model_pipeline.GetPBRAuxMaterialBlock(),
+			Write = model_pipeline.WritePBRAuxMaterialBlock,
 		},
 	}
 

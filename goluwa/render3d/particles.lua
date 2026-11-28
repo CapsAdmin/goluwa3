@@ -572,13 +572,13 @@ function particles.BuildSimulationPasses()
 	local bvh_ready = false
 	local uniform_buffers = {
 		{
-			name = "radiance_cache_data",
-			block = gi.GetProbeBlockLayout(),
-			write = gi.WriteProbeBlock,
+			Name = "radiance_cache_data",
+			Block = gi.GetProbeBlockLayout(),
+			Write = gi.WriteProbeBlock,
 		},
 		{
-			name = "particle_data",
-			block = {
+			Name = "particle_data",
+			Block = {
 				render3d.camera_block,
 				{"frame", "int"},
 				{"dt", "float"},
@@ -594,7 +594,7 @@ function particles.BuildSimulationPasses()
 				{"bvh_ready", "int"},
 				pools_and_systems,
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				render3d.WriteCameraBlock(self, block)
 				block.frame = system.GetFrameNumber()
 				block.dt = particles.GetStepTime()
@@ -620,31 +620,31 @@ function particles.BuildSimulationPasses()
 
 	for i, def in ipairs(particles.systems) do
 		uniform_buffers[#uniform_buffers + 1] = {
-			name = def.name .. "_data",
-			block = def.block,
-			write = def.WriteBlock,
+			Name = def.name .. "_data",
+			Block = def.block,
+			Write = def.WriteBlock,
 		}
 	end
 
 	return {
 		{
-			name = "particles_simulate",
+			Name = "particles_simulate",
 			ComputePass = true,
 			LocalSize = {x = particles.LOCAL_SIZE, y = 1, z = 1},
-			sampled_images = {
+			SampledImages = {
 				{
 					binding_index = BINDING_OCCLUSION,
 					get_descriptor = light_occlusion.GetOcclusionDescriptor,
 				},
 			},
-			uniform_buffers = uniform_buffers,
-			storage_buffers = {
+			UniformBuffers = uniform_buffers,
+			StorageBuffers = {
 				{binding_index = BINDING_LIGHT_GRID},
 			},
-			descriptor_sets = hit.IsSupported() and
+			DescriptorSets = hit.IsSupported() and
 				hit.GetDescriptorSets(BINDING_HIT, "compute", BINDING_TLAS) or
 				nil,
-			on_pre_draw = function(self, cmd, frame, desc)
+			OnPreDraw = function(self, cmd, frame, desc)
 				light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
 				local wants_rays = false
 
@@ -665,7 +665,7 @@ function particles.BuildSimulationPasses()
 					if def.IsActive() then particles.GetPool(def, cmd) end
 				end
 			end,
-			on_draw = function(self, cmd, fb, frame, desc)
+			OnDraw = function(self, cmd, fb, frame, desc)
 				if not particles.IsActive() then return end
 
 				local widest = 0
@@ -696,13 +696,13 @@ function particles.BuildSimulationPasses()
 					bufferBarriers = pooled_after,
 				}
 			end,
-			custom_declarations = particles.GetParticleGLSL() .. light_occlusion.GetDeclarationGLSL(BINDING_OCCLUSION, 0) .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. (
+			CustomDeclarations = particles.GetParticleGLSL() .. light_occlusion.GetDeclarationGLSL(BINDING_OCCLUSION, 0) .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. (
 					hit.IsSupported() and
 					hit.GetSceneGLSL("particle_scene", BINDING_TLAS) .. hit.GetGLSL(BINDING_HIT)
 					or
 					""
 				),
-			shader = glsl_common.GetHashGLSL() .. exposure_compensation.GetGLSL() .. glsl_common.GetPhaseGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("particle_data") .. screen_reconstruct.GetViewDepthGLSL("particle_data") .. (
+			Shader = glsl_common.GetHashGLSL() .. exposure_compensation.GetGLSL() .. glsl_common.GetPhaseGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("particle_data") .. screen_reconstruct.GetViewDepthGLSL("particle_data") .. (
 					hit.IsSupported() and
 					hit.GetTraceGLSL("particle_scene") or
 					hit.GetStubTraceGLSL()
@@ -716,8 +716,8 @@ function particles.GetStepTime()
 end
 
 local draw_block = {
-	name = "particle_draw",
-	block = {
+	Name = "particle_draw",
+	Block = {
 		render3d.camera_block,
 		render3d.prev_camera_block,
 		post_source.pre_exposure_block,
@@ -730,7 +730,7 @@ local draw_block = {
 		{"sprite_grids", "vec4", particles.MAX_SPRITE_TEXTURES},
 		pools_and_systems,
 	},
-	write = function(self, block)
+	Write = function(self, block)
 		render3d.WriteCameraBlock(self, block)
 		render3d.WritePreviousCameraBlock(self, block)
 		block.layer_active = post_source.IsEffectLayerActive() and 1 or 0
@@ -751,7 +751,7 @@ local draw_block = {
 		particles.WriteSystems(block)
 		return block
 	end,
-	upload_scope = "frame",
+	UploadScope = "frame",
 }
 local vertex_outputs = {
 	{"position", "vec3"},
@@ -920,23 +920,23 @@ end
 function particles.BuildPasses()
 	return {
 		{
-			name = "particles_moments",
-			draw_in_prerender = false,
-			dont_create_framebuffers = true,
+			Name = "particles_moments",
+			DrawInPrerender = false,
+			DontCreateFramebuffers = true,
 			ColorFormat = {
 				{"r32_sfloat", {"b0", "r"}},
 				{"r32g32b32a32_sfloat", {"moments", "rgba"}},
 			},
 			DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 			Topology = "triangle_strip",
-			vertex = {
-				outputs = vertex_outputs,
-				uniform_buffers = {draw_block},
-				shader = get_vertex_glsl(0),
+			Vertex = {
+				Outputs = vertex_outputs,
+				UniformBuffers = {draw_block},
+				Shader = get_vertex_glsl(0),
 			},
-			fragment = {
-				uniform_buffers = {draw_block},
-				shader = translucent_moments.GLSL .. coverage_glsl .. [[
+			Fragment = {
+				UniformBuffers = {draw_block},
+				Shader = translucent_moments.GLSL .. coverage_glsl .. [[
 					void main() {
 						float absorbance = -log(max(1.0 - get_particle_alpha(), 1e-3));
 						float depth = moments_warp_depth(distance(in_position, particle_draw.camera_position), particle_draw.depth_warp);
@@ -954,15 +954,15 @@ function particles.BuildPasses()
 			SrcAlphaBlendFactor = "one",
 			DstAlphaBlendFactor = "one",
 			AlphaBlendOp = "add",
-			color_blend = {attachments = {{}, translucent_moments.ADDITIVE}},
+			ColorBlend = {attachments = {{}, translucent_moments.ADDITIVE}},
 			DepthTest = true,
 			DepthWrite = false,
 			DepthCompareOp = "greater_or_equal",
 		},
 		{
-			name = "particles_accumulate",
-			draw_in_prerender = false,
-			dont_create_framebuffers = true,
+			Name = "particles_accumulate",
+			DrawInPrerender = false,
+			DontCreateFramebuffers = true,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"color", "rgba"}},
 				{"r16g16b16a16_sfloat", {"motion", "rgba"}},
@@ -971,14 +971,14 @@ function particles.BuildPasses()
 			},
 			DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 			Topology = "triangle_strip",
-			vertex = {
-				outputs = vertex_outputs,
-				uniform_buffers = {draw_block},
-				shader = get_vertex_glsl(0),
+			Vertex = {
+				Outputs = vertex_outputs,
+				UniformBuffers = {draw_block},
+				Shader = get_vertex_glsl(0),
 			},
-			fragment = {
-				uniform_buffers = {draw_block},
-				shader = post_source.GetPreExposureGLSL("particle_draw") .. translucent_moments.GLSL .. coverage_glsl .. [[
+			Fragment = {
+				UniformBuffers = {draw_block},
+				Shader = post_source.GetPreExposureGLSL("particle_draw") .. translucent_moments.GLSL .. coverage_glsl .. [[
 					void main() {
 						ivec2 pixel = ivec2(gl_FragCoord.xy);
 						float transmittance = moments_transmittance(
@@ -1002,7 +1002,7 @@ function particles.BuildPasses()
 			SrcAlphaBlendFactor = "one",
 			DstAlphaBlendFactor = "one",
 			AlphaBlendOp = "add",
-			color_blend = {
+			ColorBlend = {
 				attachments = {
 					{},
 					translucent_moments.ADDITIVE,
@@ -1035,20 +1035,20 @@ end
 function particles.BuildPostPasses()
 	return {
 		{
-			name = "particles_post",
-			draw_in_prerender = false,
-			dont_create_framebuffers = true,
+			Name = "particles_post",
+			DrawInPrerender = false,
+			DontCreateFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 			Topology = "triangle_strip",
-			vertex = {
-				outputs = vertex_outputs,
-				uniform_buffers = {draw_block},
-				shader = get_vertex_glsl(1),
+			Vertex = {
+				Outputs = vertex_outputs,
+				UniformBuffers = {draw_block},
+				Shader = get_vertex_glsl(1),
 			},
-			fragment = {
-				uniform_buffers = {draw_block},
-				shader = post_source.GetPreExposureGLSL("particle_draw") .. coverage_glsl .. [[
+			Fragment = {
+				UniformBuffers = {draw_block},
+				Shader = post_source.GetPreExposureGLSL("particle_draw") .. coverage_glsl .. [[
 					void main() {
 						float alpha = get_particle_alpha();
 						set_color(vec4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), vec3(65504.0)), alpha));

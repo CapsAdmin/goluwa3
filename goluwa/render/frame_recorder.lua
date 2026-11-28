@@ -168,10 +168,10 @@ do
 		if pipelines[glsl] then return pipelines[glsl] end
 
 		pipelines[glsl] = EasyPipeline.Compute{
-			name = "frame_recorder_capture",
+			Name = "frame_recorder_capture",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 8, y = 8, z = 1},
-			block = {
+			Block = {
 				{"dst", "uint64_t"},
 				{"src_x", "int"},
 				{"src_y", "int"},
@@ -193,7 +193,7 @@ do
 				{"p2", "float"},
 				{"p3", "float"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				write_store_constants(block)
 				block.src_x, block.src_y = state.src_x, state.src_y
 				block.src_width, block.src_height = state.src_w, state.src_h
@@ -205,7 +205,7 @@ do
 				block.exposure = state.exposure
 				return block
 			end,
-			shader = COMMON .. [[
+			Shader = COMMON .. [[
 				ivec2 source_size() { return ivec2(compute.src_width, compute.src_height); }
 
 				vec4 recorder_fetch(int index, ivec2 p) {
@@ -675,10 +675,10 @@ do
 		if pipelines[key] then return pipelines[key] end
 
 		pipelines[key] = EasyPipeline.Compute{
-			name = "frame_recorder_map",
+			Name = "frame_recorder_map",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 8, y = 8, z = 1},
-			block = {
+			Block = {
 				{"dst", "uint64_t"},
 				{"channels", "uint64_t"},
 				{"meta", "uint64_t"},
@@ -694,7 +694,7 @@ do
 				{"p2", "float"},
 				{"p3", "float"},
 			},
-			write = function(self, block)
+			Write = function(self, block)
 				write_store_constants(block)
 				block.channels = state.channels
 				block.meta = state.meta
@@ -702,7 +702,7 @@ do
 				block.frame_count = state.frame_count
 				return block
 			end,
-			shader = COMMON .. table.concat(defines, "\n") .. [[
+			Shader = COMMON .. table.concat(defines, "\n") .. [[
 
 				ChannelInfo channel_info(int channel) { return ChannelInfos(compute.channels).c[channel]; }
 				ivec2 channel_size(int channel) { ChannelInfo c = channel_info(channel); return ivec2(c.width, c.height); }

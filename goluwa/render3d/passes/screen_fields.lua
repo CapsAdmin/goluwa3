@@ -9,14 +9,14 @@ local TAPS = 24
 local SKY_DISTANCE = 500
 return {
 	{
-		name = "screen_fields",
-		is_enabled = post_source.IsScreenFieldsActive,
+		Name = "screen_fields",
+		IsEnabled = post_source.IsScreenFieldsActive,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		fragment = {
-			uniform_buffers = {
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "sf_data",
-					block = {
+					Name = "sf_data",
+					Block = {
 						render3d.camera_block,
 						{"source_tex", "int"},
 						{"depth_tex", "int"},
@@ -28,7 +28,7 @@ return {
 						{"grade", "vec4", MAX},
 						{"dim", "vec4", MAX},
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("screen_fields"))
 						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
@@ -59,7 +59,7 @@ return {
 					end,
 				},
 			},
-			shader = post_source.GetCompressGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("sf_data") .. screen_reconstruct.GetWorldRayGLSL("sf_data") .. [[
+			Shader = post_source.GetCompressGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("sf_data") .. screen_reconstruct.GetWorldRayGLSL("sf_data") .. [[
 			const int TAPS = ]] .. TAPS .. [[;
 
 			float hash21(vec2 p) {

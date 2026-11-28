@@ -13,10 +13,10 @@ end
 
 return {
 	{
-		name = "terrain_shadow",
+		Name = "terrain_shadow",
 		ComputePass = true,
 		LocalSize = {x = 8, y = 8, z = 1},
-		is_enabled = function()
+		IsEnabled = function()
 			local field = terrain_shadow.field
 			return field ~= nil and
 				(
@@ -24,7 +24,7 @@ return {
 					sun_moved(directional_shadows.GetPrimarySunDirection(render3d.GetLights()))
 				)
 		end,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = BINDING_OUT,
 				dst_stage = "fragment",
@@ -33,7 +33,7 @@ return {
 				end,
 			},
 		},
-		sampled_images = {
+		SampledImages = {
 			{
 				binding_index = BINDING_HEIGHTS,
 				get_texture = function()
@@ -41,14 +41,14 @@ return {
 				end,
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "ts_data",
-				block = {
+				Name = "ts_data",
+				Block = {
 					{"sun_direction", "vec4"},
 					{"field", "vec4"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					local sun = directional_shadows.GetPrimarySunDirection(render3d.GetLights())
 					local field = terrain_shadow.field
 					block.sun_direction[0] = sun.x
@@ -63,7 +63,7 @@ return {
 				end,
 			},
 		},
-		on_draw = function(self, cmd, fb, frame, desc)
+		OnDraw = function(self, cmd, fb, frame, desc)
 			local sun = directional_shadows.GetPrimarySunDirection(render3d.GetLights())
 			self:UploadConstants()
 			local size = terrain_shadow.field.size
@@ -72,11 +72,11 @@ return {
 			terrain_shadow.dirty = false
 			terrain_shadow.ready = true
 		end,
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUT .. [[, r32f) uniform writeonly image2D out_shadow;
 			layout(set = 0, binding = ]] .. BINDING_HEIGHTS .. [[) uniform sampler2D terrain_heights;
 		]],
-		shader = [[
+		Shader = [[
 			const int MAX_STEPS = 600;
 			const float START_TEXELS = 2.0;
 			const float GROWTH_TEXELS = 48.0;

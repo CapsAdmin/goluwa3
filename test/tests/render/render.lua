@@ -53,7 +53,7 @@ T.Test3D("Graphics render multiple outputs", function()
 		CullMode = "none",
 		Blend = false,
 		ColorWriteMask = "rgba",
-		color_blend = {
+		ColorBlend = {
 			attachments = {
 				{},
 				{blend = false, color_write_mask = "rgba"},

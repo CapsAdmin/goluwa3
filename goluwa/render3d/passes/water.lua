@@ -197,7 +197,6 @@ local FFT_COMMON_GLSL = [[
 	}
 ]]
 
-
 for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 	local function textures()
 		return ocean_fft.textures[cascade_index]
@@ -206,10 +205,10 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 	list.insert(
 		passes,
 		{
-			name = "ocean_fft_rows_" .. cascade_index,
+			Name = "ocean_fft_rows_" .. cascade_index,
 			ComputePass = true,
 			LocalSize = {x = 128, y = 1, z = 1},
-			storage_images = {
+			StorageImages = {
 				{
 					binding_index = 0,
 					dst_stage = "compute",
@@ -240,27 +239,27 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 					end,
 				},
 			},
-			uniform_buffers = {
+			UniformBuffers = {
 				{
-					name = "fft_data",
-					block = {{"time_fraction", "float"}},
-					write = function(self, block)
+					Name = "fft_data",
+					Block = {{"time_fraction", "float"}},
+					Write = function(self, block)
 						block.time_fraction = water.GetWaveTime() / water.WAVE_PERIOD
 						return block
 					end,
 				},
 			},
-			on_draw = function(self, cmd, fb, frame, desc)
+			OnDraw = function(self, cmd, fb, frame, desc)
 				self:UploadConstants()
 				self.pipeline:DispatchForSize(cmd, 128 * water.FFT_SIZE, 1, 1, desc, self.dynamic_offsets)
 			end,
-			custom_declarations = [[
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba32f) uniform readonly image2D in_h0;
 				layout(set = 0, binding = 1, r32f) uniform readonly image2D in_omega;
 				layout(set = 0, binding = 2, rgba32f) uniform writeonly image2D out_temp0;
 				layout(set = 0, binding = 3, rgba32f) uniform writeonly image2D out_temp1;
 			]] .. FFT_COMMON_GLSL,
-			shader = [[
+			Shader = [[
 				const float TILE_SIZE = ]] .. fft_cascade.size .. [[;
 
 				vec2 times_i(vec2 a) {
@@ -324,10 +323,10 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 	list.insert(
 		passes,
 		{
-			name = "ocean_fft_columns_" .. cascade_index,
+			Name = "ocean_fft_columns_" .. cascade_index,
 			ComputePass = true,
 			LocalSize = {x = 128, y = 1, z = 1},
-			storage_images = {
+			StorageImages = {
 				{
 					binding_index = 0,
 					dst_stage = "compute",
@@ -357,17 +356,17 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 					end,
 				},
 			},
-			on_draw = function(self, cmd, fb, frame, desc)
+			OnDraw = function(self, cmd, fb, frame, desc)
 				self:UploadConstants()
 				self.pipeline:DispatchForSize(cmd, 128 * water.FFT_SIZE, 1, 1, desc, self.dynamic_offsets)
 			end,
-			custom_declarations = [[
+			CustomDeclarations = [[
 				layout(set = 0, binding = 0, rgba32f) uniform readonly image2D in_temp0;
 				layout(set = 0, binding = 1, rgba32f) uniform readonly image2D in_temp1;
 				layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D out_displacement;
 				layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D out_derivatives;
 			]] .. FFT_COMMON_GLSL,
-			shader = [[
+			Shader = [[
 				void main() {
 					uint tid = gl_LocalInvocationID.x;
 					uint column = gl_WorkGroupID.x;
@@ -473,19 +472,19 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 	list.insert(
 		passes,
 		{
-			name = get_foam_pipeline_name(cascade),
-			needs_water = true,
-			needs_ocean = true,
+			Name = get_foam_pipeline_name(cascade),
+			NeedsWater = true,
+			NeedsOcean = true,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"foam", "rgba"}},
 			},
 			FramebufferSize = {x = WAVE_TEX_SIZE, y = WAVE_TEX_SIZE},
-			framebuffer_count = 2,
-			fragment = {
-				uniform_buffers = {
+			FramebufferCount = 2,
+			Fragment = {
+				UniformBuffers = {
 					{
-						name = "wave_block",
-						block = {
+						Name = "wave_block",
+						Block = {
 							render3d.common_block,
 							{"wave_origin", "vec2"},
 							{"origin_shift", "vec2"},
@@ -494,7 +493,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 							{"dt", "float"},
 							unpack(fft_fields),
 						},
-						write = function(self, block)
+						Write = function(self, block)
 							write_wave_block(self, block)
 							local frame = system.GetFrameNumber()
 							local previous = previous_origins[cascade]
@@ -510,7 +509,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 						end,
 					},
 				},
-				shader = ocean_fft.GetGLSL("wave_block", math.min(cascade.fft_count, 2)) .. [[
+				Shader = ocean_fft.GetGLSL("wave_block", math.min(cascade.fft_count, 2)) .. [[
 				const float WAVE_TEX_WORLD_HALF = ]] .. cascade.world_half .. [[;
 				const float FOAM_BIAS = ]] .. FOAM_BIAS .. [[;
 				const float FOAM_WEIGHT = ]] .. cascade.foam_weight .. [[;
@@ -566,24 +565,24 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 	list.insert(
 		passes,
 		{
-			name = cascade.name,
-			needs_water = true,
-			needs_ocean = true,
+			Name = cascade.name,
+			NeedsWater = true,
+			NeedsOcean = true,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"wave_data", "rgba"}},
 			},
 			FramebufferSize = {x = WAVE_TEX_SIZE, y = WAVE_TEX_SIZE},
-			fragment = {
-				uniform_buffers = {
+			Fragment = {
+				UniformBuffers = {
 					{
-						name = "wave_block",
-						block = {
+						Name = "wave_block",
+						Block = {
 							render3d.common_block,
 							{"wave_origin", "vec2"},
 							{"foam_tex", "int"},
 							unpack(fft_fields),
 						},
-						write = function(self, block)
+						Write = function(self, block)
 							write_wave_block(self, block)
 							local pipeline = render3d.pipelines[get_foam_pipeline_name(cascade)]
 							block.foam_tex = self:GetTextureIndex(pipeline:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("foam"))
@@ -591,7 +590,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 						end,
 					},
 				},
-				shader = ocean_fft.GetGLSL("wave_block", cascade.fft_count) .. [[
+				Shader = ocean_fft.GetGLSL("wave_block", cascade.fft_count) .. [[
 				const float WAVE_TEX_WORLD_HALF = ]] .. cascade.world_half .. [[;
 				const float FOAM_BIAS = ]] .. FOAM_BIAS .. [[;
 				const float FOAM_WEIGHT = ]] .. cascade.foam_weight .. [[;
@@ -708,33 +707,37 @@ end
 list.insert(
 	passes,
 	{
-		name = "water",
-		needs_water = true,
+		Name = "water",
+		NeedsWater = true,
 		ComputePass = true,
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"color", "rgba"}},
 			{"r32g32b32a32_sfloat", {"water_distance", "rgba"}},
 		},
-		framebuffer_count = 2,
-		lazy_framebuffers = true,
+		FramebufferCount = 2,
+		LazyFramebuffers = true,
 		LocalSize = {x = 8, y = 8, z = 1},
-		ray_generation = RAY_QUERY and scene_hits.GetRayGeneration(reorder_pvar:Get()) or nil,
-		storage_images = {
+		RayGeneration = RAY_QUERY and scene_hits.GetRayGeneration(reorder_pvar:Get()) or nil,
+		StorageImages = {
 			{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}},
-			{binding_index = 1, attachment = "water_distance", dst_stage = {"compute", "fragment"}},
+			{
+				binding_index = 1,
+				attachment = "water_distance",
+				dst_stage = {"compute", "fragment"},
+			},
 		},
-		storage_buffers = not RAY_QUERY and {{binding_index = BINDING_OPTICAL}} or nil,
-		on_pre_draw = function(self, cmd, frame, desc)
+		StorageBuffers = not RAY_QUERY and {{binding_index = BINDING_OPTICAL}} or nil,
+		OnPreDraw = function(self, cmd, frame, desc)
 			if RAY_QUERY then
 				scene_hits.Bind(self, cmd, desc, REFLECTION_BINDINGS)
 			else
 				ray_materials.BindOpticalVolumes(self, desc, BINDING_OPTICAL)
 			end
 		end,
-		descriptor_sets = RAY_QUERY and
+		DescriptorSets = RAY_QUERY and
 			scene_hits.GetDescriptorSets(REFLECTION_BINDINGS, "compute") or
 			nil,
-		sampled_images = RAY_QUERY and
+		SampledImages = RAY_QUERY and
 			{
 				{
 					binding_index = BINDING_OCCLUSION,
@@ -742,7 +745,7 @@ list.insert(
 				},
 			} or
 			nil,
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 			layout(set = 0, binding = 1, rgba32f) uniform writeonly image2D out_water_distance;
 		]] .. (
@@ -751,10 +754,10 @@ list.insert(
 				or
 				ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL)
 			),
-		uniform_buffers = {
+		UniformBuffers = {
 			{
-				name = "water_data",
-				block = {
+				Name = "water_data",
+				Block = {
 					render3d.camera_block,
 					render3d.common_block,
 					gbuffer_layout.block,
@@ -805,7 +808,7 @@ list.insert(
 					RAY_QUERY and atmosphere.GetBlockLayout() or nil,
 					RAY_QUERY and light_occlusion.GetBlockLayout() or nil,
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					render3d.WriteCameraBlock(self, block)
 					render3d.WriteCommonBlock(self, block)
 					block.time = water.GetSurfaceTime()
@@ -888,7 +891,7 @@ list.insert(
 			},
 			RAY_QUERY and scene_hits.GetRadianceCacheUniformBuffer() or nil,
 		},
-		shader = medium_common.GetGLSL() .. [[
+		Shader = medium_common.GetGLSL() .. [[
 			ivec2 water_pixel;
 			vec2 in_uv;
 
@@ -2601,16 +2604,16 @@ if (w.volume >= 0) {
 list.insert(
 	passes,
 	{
-		name = "water_resolve",
-		needs_water = true,
+		Name = "water_resolve",
+		NeedsWater = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		framebuffer_count = 2,
-		lazy_framebuffers = true,
-		fragment = {
-			uniform_buffers = {
+		FramebufferCount = 2,
+		LazyFramebuffers = true,
+		Fragment = {
+			UniformBuffers = {
 				{
-					name = "water_resolve_data",
-					block = {
+					Name = "water_resolve_data",
+					Block = {
 						render3d.camera_block,
 						{"current_water_tex", "int"},
 						{"history_water_tex", "int"},
@@ -2621,7 +2624,7 @@ list.insert(
 						{"prev_projection", "mat4"},
 						post_source.pre_exposure_block,
 					},
-					write = function(self, block)
+					Write = function(self, block)
 						render3d.WriteCameraBlock(self, block)
 						post_source.WritePreExposureBlock(self, block)
 
@@ -2664,7 +2667,7 @@ list.insert(
 					end,
 				},
 			},
-			shader = [[
+			Shader = [[
 			vec4 get_current_water(vec2 uv) {
 				if (water_resolve_data.current_water_tex == -1) return vec4(0.0, 0.0, 0.0, -1.0);
 				return texture(TEXTURE(water_resolve_data.current_water_tex), uv);

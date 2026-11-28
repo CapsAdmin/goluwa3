@@ -228,23 +228,23 @@ local block = {
 
 local function build_pass(name, scale, shader, sampled_images, write)
 	return {
-		name = name,
-		timing_group = "bloom",
+		Name = name,
+		TimingGroup = "bloom",
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"bloom", "rgba"}}},
 		Scale = scale,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = "bloom", dst_stage = "compute"}},
-		sampled_images = sampled_images,
-		block = block,
-		write = function(self, block)
+		StorageImages = {{binding_index = 0, attachment = "bloom", dst_stage = "compute"}},
+		SampledImages = sampled_images,
+		Block = block,
+		Write = function(self, block)
 			block.has_source_tex = sampled_images[1].get_texture() and 1 or 0
 
 			if write then write(block) end
 
 			return block
 		end,
-		shader = shader,
+		Shader = shader,
 	}
 end
 

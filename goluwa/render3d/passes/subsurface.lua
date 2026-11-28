@@ -116,15 +116,15 @@ end
 
 local function get_block(source_texture_getter, combine)
 	return {
-		name = "sss_data",
-		block = {
+		Name = "sss_data",
+		Block = {
 			render3d.camera_block,
 			gbuffer_layout.block,
 			{"source_tex", "int"},
 			{"diffuse_tex", "int"},
 			{"width", "float"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			render3d.WriteCameraBlock(self, block)
 			gbuffer_layout.WriteBlock(self, block)
 			block.source_tex = self:GetTextureIndex(source_texture_getter())
@@ -137,31 +137,31 @@ end
 
 return {
 	{
-		name = "subsurface_blur",
+		Name = "subsurface_blur",
 		ComputePass = true,
-		is_enabled = is_lighting_enabled,
+		IsEnabled = is_lighting_enabled,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {{binding_index = 0, attachment = "color", dst_stage = "compute"}},
-		uniform_buffers = {
+		StorageImages = {{binding_index = 0, attachment = "color", dst_stage = "compute"}},
+		UniformBuffers = {
 			get_block(function()
 				return render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("subsurface_diffuse")
 			end),
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 		]],
-		shader = get_shader("horizontal", false),
+		Shader = get_shader("horizontal", false),
 	},
 	{
-		name = "subsurface",
+		Name = "subsurface",
 		ComputePass = true,
-		is_enabled = is_lighting_enabled,
+		IsEnabled = is_lighting_enabled,
 		ColorFormat = {{"r8_unorm", {"unused", "r"}}},
-		framebuffer_count = 1,
+		FramebufferCount = 1,
 		LocalSize = COMPUTE_LOCAL_SIZE,
-		storage_images = {
+		StorageImages = {
 			{
 				binding_index = 0,
 				dst_stage = "fragment",
@@ -170,14 +170,14 @@ return {
 				end,
 			},
 		},
-		uniform_buffers = {
+		UniformBuffers = {
 			get_block(function()
 				return render3d.pipelines.subsurface_blur:GetFramebuffer(1):GetAttachment("color")
 			end),
 		},
-		custom_declarations = [[
+		CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform image2D scene_color;
 		]],
-		shader = get_shader("vertical", true),
+		Shader = get_shader("vertical", true),
 	},
 }

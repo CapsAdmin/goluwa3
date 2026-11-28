@@ -523,13 +523,13 @@ function create_compute_passes()
 
 	compute_passes = {
 		tiles = EasyPipeline.Compute{
-			name = "scatter_tiles",
+			Name = "scatter_tiles",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 64, y = 1, z = 1},
-			descriptor_sets = descriptor_sets,
-			block = bake_block,
-			write = write_bake_block,
-			shader = COMPUTE_GLSL .. [[
+			DescriptorSets = descriptor_sets,
+			Block = bake_block,
+			Write = write_bake_block,
+			Shader = COMPUTE_GLSL .. [[
 				shared uint scatter_hit;
 
 				void main() {
@@ -657,13 +657,13 @@ function create_compute_passes()
 			]],
 		},
 		instances = EasyPipeline.Compute{
-			name = "scatter_instances",
+			Name = "scatter_instances",
 			DescriptorSetCount = render.GetSwapchainImageCount(),
 			LocalSize = {x = 64, y = 1, z = 1},
-			descriptor_sets = instance_descriptor_sets,
-			block = bake_block,
-			write = write_bake_block,
-			shader = (
+			DescriptorSets = instance_descriptor_sets,
+			Block = bake_block,
+			Write = write_bake_block,
+			Shader = (
 					RAY_QUERY and
 					[[
 
@@ -810,10 +810,10 @@ function create_compute_passes()
 		},
 		conform = RAY_QUERY and
 			EasyPipeline.Compute{
-				name = "scatter_conform",
+				Name = "scatter_conform",
 				DescriptorSetCount = render.GetSwapchainImageCount(),
 				LocalSize = {x = 64, y = 1, z = 1},
-				descriptor_sets = {
+				DescriptorSets = {
 					storage_buffer(BINDING_PROTOTYPES, "prototypes", "compute"),
 					storage_buffer(BINDING_INSTANCES, "baked", "compute"),
 					{
@@ -823,9 +823,9 @@ function create_compute_passes()
 						set_index = 0,
 					},
 				},
-				block = conform_block,
-				write = write_conform_block,
-				shader = [[
+				Block = conform_block,
+				Write = write_conform_block,
+				Shader = [[
 				#extension GL_EXT_ray_query : require
 				layout(set = 0, binding = ]] .. BINDING_SCENE .. [[) uniform accelerationStructureEXT scatter_scene;
 			]] .. COMMON_GLSL .. PROTOTYPES_GLSL .. CONFORM_GLSL .. [[
@@ -847,19 +847,19 @@ function create_compute_passes()
 			} or
 			nil,
 		cull = EasyPipeline.Compute{
-			name = "scatter_cull",
+			Name = "scatter_cull",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 64, y = 1, z = 1},
-			descriptor_sets = {
+			DescriptorSets = {
 				storage_buffer(BINDING_PROTOTYPES, "prototypes", "compute"),
 				storage_buffer(BINDING_INSTANCES, "baked", "compute"),
 				storage_buffer(BINDING_UNITS, "units", "compute"),
 				storage_buffer(BINDING_BLOCKS, "blocks", "compute"),
 				storage_buffer(BINDING_UNIT_COUNTS, "unit_counts", "compute"),
 			},
-			block = cull_block,
-			write = write_cull_block,
-			shader = COMMON_GLSL .. PROTOTYPES_GLSL .. scene_draw.STREAM_GLSL .. [[
+			Block = cull_block,
+			Write = write_cull_block,
+			Shader = COMMON_GLSL .. PROTOTYPES_GLSL .. scene_draw.STREAM_GLSL .. [[
 				layout(std430, set = 0, binding = ]] .. BINDING_INSTANCES .. [[) readonly buffer ScatterBaked {
 					mat4 scatter_baked[];
 				};

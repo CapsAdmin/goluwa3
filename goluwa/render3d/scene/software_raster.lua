@@ -233,10 +233,10 @@ local function get_raster_pipeline()
 	if raster_pipeline then return raster_pipeline end
 
 	raster_pipeline = EasyPipeline.Compute{
-		name = "software_raster",
+		Name = "software_raster",
 		LocalSize = {x = 128, y = 1, z = 1},
-		uniform_buffers = {camera_block},
-		block = {
+		UniformBuffers = {camera_block},
+		Block = {
 			{"records", "uint64_t"},
 			{"depth", "uint64_t"},
 			{"meshes", "uint64_t"},
@@ -244,7 +244,7 @@ local function get_raster_pipeline()
 			{"indices", "uint64_t"},
 			{"capacity", "int"},
 		},
-		write = function(self, block)
+		Write = function(self, block)
 			local b = get_buffers()
 			block.records = b.records_address
 			block.depth = depth_buffer:GetDeviceAddress()
@@ -253,7 +253,7 @@ local function get_raster_pipeline()
 			block.indices = index_pool.GetBuffer():GetDeviceAddress()
 			block.capacity = software_raster.CAPACITY
 		end,
-		shader = software_raster.RECORD_GLSL .. software_raster.RASTER_GLSL .. [[
+		Shader = software_raster.RECORD_GLSL .. software_raster.RASTER_GLSL .. [[
 			struct mesh_row {
 				uint64_t vertex_address;
 				uint64_t index_address;
@@ -393,30 +393,30 @@ end
 
 function software_raster.BuildEmitPass(base)
 	local pass = table.copy(base)
-	pass.name = "software_raster_emit"
-	pass.draw_in_prerender = false
-	pass.dont_create_framebuffers = true
-	pass.on_draw = nil
-	pass.on_pre_draw = nil
-	pass.vertex = nil
+	pass.Name = "software_raster_emit"
+	pass.DrawInPrerender = false
+	pass.DontCreateFramebuffers = true
+	pass.OnDraw = nil
+	pass.OnPreDraw = nil
+	pass.Vertex = nil
 	pass.CullMode = "none"
 	pass.DepthTest = true
 	pass.DepthWrite = true
 	pass.DepthCompareOp = "greater"
 	pass.ColorWriteMask = ""
-	pass.color_blend = {attachments = {}}
+	pass.ColorBlend = {attachments = {}}
 
 	for i = 1, #gbuffer_layout.color_format do
-		pass.color_blend.attachments[i] = {
+		pass.ColorBlend.attachments[i] = {
 			color_write_mask = i == gbuffer_layout.attachment_index.visibility and "rgba" or "",
 		}
 	end
 
-	pass.fragment = {
-		uniform_buffers = {
+	pass.Fragment = {
+		UniformBuffers = {
 			{
-				name = "software_emit",
-				block = {
+				Name = "software_emit",
+				Block = {
 					{"records", "uint64_t"},
 					{"depth", "uint64_t"},
 					{"contexts", "uint64_t"},
@@ -424,7 +424,7 @@ function software_raster.BuildEmitPass(base)
 					{"indices", "uint64_t"},
 					{"width", "int"},
 				},
-				write = function(self, block)
+				Write = function(self, block)
 					block.records = get_buffers().records_address
 					block.depth = depth_buffer:GetDeviceAddress()
 					block.contexts = visibility.GetSetContextsAddress()
@@ -435,7 +435,7 @@ function software_raster.BuildEmitPass(base)
 				end,
 			},
 		},
-		shader = software_raster.RECORD_GLSL .. [[
+		Shader = software_raster.RECORD_GLSL .. [[
 			layout(buffer_reference, scalar) readonly buffer SoftwareContexts { uint c[]; };
 			layout(buffer_reference, scalar) readonly buffer SoftwareEmitWords { uint v[]; };
 
