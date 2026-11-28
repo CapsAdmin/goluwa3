@@ -16,7 +16,7 @@ function particle_helpers.init()
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/particles.lua"),
 			import("goluwa/render3d/passes/translucent.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 end

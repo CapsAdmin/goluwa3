@@ -1,7 +1,7 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
-local local_adaptation = import("goluwa/render3d/local_adaptation.lua")
+local local_adaptation = import("goluwa/render3d/post/local_adaptation.lua")
 local GRID_X, GRID_Y, GRID_Z = local_adaptation.GRID_X, local_adaptation.GRID_Y, local_adaptation.GRID_Z
 
 local function is_enabled()

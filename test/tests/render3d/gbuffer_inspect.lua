@@ -14,7 +14,7 @@ local function inspect(draw, material, view)
 	local passes = {
 		import("goluwa/render3d/passes/gbuffer.lua"),
 		import("goluwa/render3d/passes/gbuffer_inspect.lua"),
-		import("goluwa/render3d/passes/blit.lua"),
+		import("goluwa/render3d/post/blit_pass.lua"),
 	}
 	render3d.Initialize{passes = passes}
 	local camera = render3d.GetCamera()
@@ -51,7 +51,7 @@ local function inspect(draw, material, view)
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 

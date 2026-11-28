@@ -73,7 +73,7 @@ T.Test3D("Graphics render3d particle emitter in the gbuffer is queued as instanc
 		passes = {
 			import("goluwa/render3d/passes/light_grid.lua"),
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 	local entity

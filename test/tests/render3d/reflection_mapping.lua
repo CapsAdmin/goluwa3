@@ -36,7 +36,7 @@ T.Test3D("Graphics render3d reflection sampling covers resized odd dimensions", 
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			RenderPass.New{Name = "test", Pipelines = {mapping_pass}},
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 	local ok, err = pcall(draw)
@@ -45,7 +45,7 @@ T.Test3D("Graphics render3d reflection sampling covers resized odd dimensions", 
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 

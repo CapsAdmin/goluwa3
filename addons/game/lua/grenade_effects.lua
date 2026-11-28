@@ -849,7 +849,7 @@ local function init()
 	if clips then return end
 
 	clips = import("goluwa/render3d/clips.lua")
-	screen_fields = import("goluwa/render3d/screen_fields.lua")
+	screen_fields = import("goluwa/render3d/post/screen_fields.lua")
 	vfx = import("goluwa/render3d/vfx.lua")
 	screen_shake = import("lua/screen_shake.lua")
 	sounds = import("lua/sounds.lua")

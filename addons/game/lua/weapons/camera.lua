@@ -37,8 +37,8 @@ return {
 local input = import("goluwa/input.lua")
 local render2d = RENDER_2D and import("goluwa/render2d/render2d.lua")
 local render = import("goluwa/render/render.lua")
-local exposure = import("goluwa/render3d/exposure.lua")
-local lens = import("goluwa/render3d/lens.lua")
+local exposure = import("goluwa/render3d/post/exposure.lua")
+local lens = import("goluwa/render3d/post/lens.lua")
 local META = objects.CreateTemplate("weapon_camera")
 local ZOOM_RATE = 10 / math.pi
 

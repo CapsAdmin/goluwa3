@@ -2,9 +2,9 @@ local RenderPass = import("goluwa/render3d/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
-local test_chart = import("goluwa/render3d/test_chart.lua")
+local test_chart = import("goluwa/render3d/post/test_chart.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-import("goluwa/render3d/passes/blit.lua")
+import("goluwa/render3d/post/blit_pass.lua")
 local patches = test_chart.GetPatches()
 
 local function linear_to_srgb(c)
@@ -71,7 +71,7 @@ T.Test3D("Graphics render3d test chart glsl returns each patch at its centre and
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			RenderPass.New{Name = "test", Pipelines = {reference_pass()}},
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 	local ok, err = pcall(function()
@@ -91,7 +91,7 @@ T.Test3D("Graphics render3d test chart glsl returns each patch at its centre and
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 
@@ -109,7 +109,7 @@ T.Test3D("Graphics render3d test chart reaches the display as exact scene values
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 	local ok, err = pcall(function()
@@ -164,7 +164,7 @@ T.Test3D("Graphics render3d test chart reaches the display as exact scene values
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 

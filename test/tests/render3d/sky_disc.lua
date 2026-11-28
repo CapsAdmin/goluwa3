@@ -7,7 +7,7 @@ local PASSES = {
 	"goluwa/render3d/passes/light_grid.lua",
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/passes/lighting.lua",
-	"goluwa/render3d/passes/blit.lua",
+	"goluwa/render3d/post/blit_pass.lua",
 }
 
 T.Test3D("Graphics render3d the sun disk is a filled disk far from the world origin", function(draw)

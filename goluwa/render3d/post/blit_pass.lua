@@ -2,20 +2,20 @@ local RenderPass = import("goluwa/render3d/render_pass.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
-local tonemappers = import("goluwa/render3d/tonemappers.lua")
-local test_chart = import("goluwa/render3d/test_chart.lua")
+local tonemappers = import("goluwa/render3d/post/tonemappers.lua")
+local test_chart = import("goluwa/render3d/post/test_chart.lua")
 local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
 local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local View = import("goluwa/render3d/view.lua")
-local exposure_model = import("goluwa/render3d/exposure.lua")
-local grade = import("goluwa/render3d/grade.lua")
-local local_adaptation = import("goluwa/render3d/local_adaptation.lua")
-local scopes = import("goluwa/render3d/scopes.lua")
-local afterimage = import("goluwa/render3d/passes/afterimage.lua")
-local lens_flare = import("goluwa/render3d/passes/lens_flare.lua")
-local lens = import("goluwa/render3d/lens.lua")
-import("goluwa/render3d/passes/bloom.lua")
+local exposure_model = import("goluwa/render3d/post/exposure.lua")
+local grade = import("goluwa/render3d/post/grade.lua")
+local local_adaptation = import("goluwa/render3d/post/local_adaptation.lua")
+local scopes = import("goluwa/render3d/post/scopes.lua")
+local afterimage = import("goluwa/render3d/post/afterimage.lua")
+local lens_flare = import("goluwa/render3d/post/lens_flare.lua")
+local lens = import("goluwa/render3d/post/lens.lua")
+import("goluwa/render3d/post/bloom.lua")
 local assets = import("goluwa/assets.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local hdr_output = import("goluwa/render/hdr_output.lua")
@@ -862,7 +862,7 @@ for _, pass in ipairs(lens_flare.bloom_passes) do
 	r[#r + 1] = pass
 end
 
-for _, pass in ipairs(import("goluwa/render3d/passes/bloom.lua")()) do
+for _, pass in ipairs(import("goluwa/render3d/post/bloom.lua")()) do
 	r[#r + 1] = pass
 end
 
@@ -870,7 +870,7 @@ for _, pass in ipairs(lens_flare.passes) do
 	r[#r + 1] = pass
 end
 
-for _, pass in ipairs(import("goluwa/render3d/passes/starburst.lua")) do
+for _, pass in ipairs(import("goluwa/render3d/post/starburst.lua")) do
 	r[#r + 1] = pass
 end
 
@@ -880,7 +880,7 @@ for _, pass in ipairs(afterimage.passes) do
 	r[#r + 1] = pass
 end
 
-for _, pass in ipairs(import("goluwa/render3d/passes/local_adaptation.lua")) do
+for _, pass in ipairs(import("goluwa/render3d/post/local_adaptation_pipelines.lua")) do
 	r[#r + 1] = pass
 end
 

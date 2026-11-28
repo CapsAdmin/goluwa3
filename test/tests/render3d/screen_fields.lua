@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local screen_fields = import("goluwa/render3d/screen_fields.lua")
+local screen_fields = import("goluwa/render3d/post/screen_fields.lua")
 local event = import("goluwa/event.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 

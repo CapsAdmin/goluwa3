@@ -3,7 +3,7 @@ local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
-local exposure = import("goluwa/render3d/exposure.lua")
+local exposure = import("goluwa/render3d/post/exposure.lua")
 local weather = import("goluwa/render3d/weather.lua")
 local foliage = import("lua/foliage/foliage.lua")
 

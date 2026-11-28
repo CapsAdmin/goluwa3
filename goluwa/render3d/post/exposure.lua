@@ -1,4 +1,4 @@
-local lens = import("goluwa/render3d/lens.lua")
+local lens = import("goluwa/render3d/post/lens.lua")
 local exposure = {}
 local KEY = 0.18
 local LOG2_10 = math.log(10) / math.log(2)

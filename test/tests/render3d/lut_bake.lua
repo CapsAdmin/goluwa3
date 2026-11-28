@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local fs = import("goluwa/filesystem/fs.lua")
-local lut_bake = import("goluwa/render3d/lut_bake.lua")
+local lut_bake = import("goluwa/render3d/post/lut_bake.lua")
 local lut = import("goluwa/codecs/lut.lua")
 
 local function linear_to_srgb(c)

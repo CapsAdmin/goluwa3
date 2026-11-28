@@ -1,10 +1,10 @@
 local RenderPass = import("goluwa/render3d/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local scopes = import("goluwa/render3d/scopes.lua")
+local scopes = import("goluwa/render3d/post/scopes.lua")
 local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-import("goluwa/render3d/passes/blit.lua")
+import("goluwa/render3d/post/blit_pass.lua")
 local SIZE = 8
 local LEFT = {0.25, 0.5, 0.75}
 local RIGHT = {1, 0, 0.5}
@@ -83,7 +83,7 @@ T.Test3D("Graphics render3d scopes waveform counts each channel by column and le
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 

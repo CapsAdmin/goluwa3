@@ -1,7 +1,7 @@
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
-local exposure = import("goluwa/render3d/exposure.lua")
+local exposure = import("goluwa/render3d/post/exposure.lua")
 local test_scene = import("goluwa/render3d/test_scene.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local PASSES = {
@@ -9,7 +9,7 @@ local PASSES = {
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/passes/taa.lua",
-	"goluwa/render3d/passes/blit.lua",
+	"goluwa/render3d/post/blit_pass.lua",
 }
 
 local function disc_light(texture)

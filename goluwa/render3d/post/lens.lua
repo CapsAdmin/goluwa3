@@ -1,7 +1,7 @@
 local ffi = require("ffi")
 local commands = import("goluwa/cli/commands.lua")
-local eye_glare = import("goluwa/render3d/eye_glare.lua")
-local eye_psf = import("goluwa/render3d/eye_psf.lua")
+local eye_glare = import("goluwa/render3d/post/eye_glare.lua")
+local eye_psf = import("goluwa/render3d/post/eye_psf.lua")
 local lens = {}
 lens.SENSOR_DIAGONAL = math.sqrt(36 * 36 + 24 * 24)
 lens.MAX_GHOSTS = 64

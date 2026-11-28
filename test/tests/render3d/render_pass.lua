@@ -151,7 +151,7 @@ T.Test3D("Graphics render3d a pass reads the scene color of the last earlier pas
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 end)

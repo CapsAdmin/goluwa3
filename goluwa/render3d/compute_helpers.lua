@@ -1,5 +1,5 @@
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
-local tonemappers = import("goluwa/render3d/tonemappers.lua")
+local tonemappers = import("goluwa/render3d/post/tonemappers.lua")
 local compute_helpers = {}
 
 function compute_helpers.GetScreenHelpersGLSL()

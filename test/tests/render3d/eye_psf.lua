@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
-local eye_psf = import("goluwa/render3d/eye_psf.lua")
-local eye_glare = import("goluwa/render3d/eye_glare.lua")
+local eye_psf = import("goluwa/render3d/post/eye_psf.lua")
+local eye_glare = import("goluwa/render3d/post/eye_glare.lua")
 
 T.Test("eye psf of a plain pupil has its first dark ring at the Airy radius", function()
 	local grid = eye_psf.GRID

@@ -15,7 +15,7 @@ local PASSES = {
 	"goluwa/render3d/passes/radiance.lua",
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/passes/path_trace.lua",
-	"goluwa/render3d/passes/blit.lua",
+	"goluwa/render3d/post/blit_pass.lua",
 }
 
 local function add_box(polygon3d, created, min, max, material)
@@ -121,7 +121,7 @@ local function measure(draw, roughness, metallic, frames, build)
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 	polygon3d:Remove()

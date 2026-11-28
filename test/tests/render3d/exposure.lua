@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local exposure = import("goluwa/render3d/exposure.lua")
+local exposure = import("goluwa/render3d/post/exposure.lua")
 
 local function reset()
 	for _, info in ipairs(exposure.fields) do

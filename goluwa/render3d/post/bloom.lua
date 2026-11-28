@@ -4,9 +4,9 @@ local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
-local exposure_model = import("goluwa/render3d/exposure.lua")
-local eye_glare = import("goluwa/render3d/eye_glare.lua")
-local lens_flare = import("goluwa/render3d/passes/lens_flare.lua")
+local exposure_model = import("goluwa/render3d/post/exposure.lua")
+local eye_glare = import("goluwa/render3d/post/eye_glare.lua")
+local lens_flare = import("goluwa/render3d/post/lens_flare.lua")
 local LEVELS = 10
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local ENERGY_PER_OCTAVE = 0.0191 * math.log(2)

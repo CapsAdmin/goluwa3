@@ -1,7 +1,7 @@
 local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local grade = import("goluwa/render3d/grade.lua")
+local grade = import("goluwa/render3d/post/grade.lua")
 local scopes = {}
 scopes.MAX_COLUMNS = 1024
 scopes.WAVEFORM_ROW_STRIDE = 2

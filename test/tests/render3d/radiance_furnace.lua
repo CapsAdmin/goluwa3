@@ -14,7 +14,7 @@ local PASSES = {
 	"goluwa/render3d/passes/radiance.lua",
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/passes/path_trace.lua",
-	"goluwa/render3d/passes/blit.lua",
+	"goluwa/render3d/post/blit_pass.lua",
 }
 local W, D, H, THICKNESS = 16, 12, 6, 0.2
 local ROUGHNESS = {0, 0.25, 0.5, 0.75, 1}
@@ -204,7 +204,7 @@ T.Test3DRayTracing("Graphics render3d radiance a white metal in a furnace of emi
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 	polygon3d:Remove()

@@ -5,7 +5,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local commands = import("goluwa/cli/commands.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
-local exposure = import("goluwa/render3d/exposure.lua")
+local exposure = import("goluwa/render3d/post/exposure.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 import("lua/saved_views.lua").SetScene()
 local root = Entity.New{Name = "calibration_room"}

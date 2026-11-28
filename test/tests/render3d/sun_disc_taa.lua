@@ -8,7 +8,7 @@ local PASSES = {
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/passes/taa.lua",
-	"goluwa/render3d/passes/blit.lua",
+	"goluwa/render3d/post/blit_pass.lua",
 }
 
 local function luminance(texture, x, y)

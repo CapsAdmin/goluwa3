@@ -60,7 +60,7 @@ local function decode(draw, material)
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			RenderPass.New{Name = "test", Pipelines = {decode_pass}},
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 	local camera = render3d.GetCamera()
@@ -94,7 +94,7 @@ local function decode(draw, material)
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 

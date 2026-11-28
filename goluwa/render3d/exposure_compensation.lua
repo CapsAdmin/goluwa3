@@ -1,4 +1,4 @@
-local exposure = import("goluwa/render3d/exposure.lua")
+local exposure = import("goluwa/render3d/post/exposure.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local exposure_compensation = {}
 exposure_compensation.REFERENCE_EV = 10

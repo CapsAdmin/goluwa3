@@ -95,7 +95,7 @@ local function with_ball(settings, passes, build, check)
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 
@@ -142,7 +142,7 @@ local PATH_PASSES = {
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/passes/path_trace.lua",
 	"goluwa/render3d/passes/translucent.lua",
-	"goluwa/render3d/passes/blit.lua",
+	"goluwa/render3d/post/blit_pass.lua",
 }
 local PATH_SETTINGS = {
 	r_pass_caustics = true,
@@ -196,7 +196,7 @@ T.Test3DRayTracing("Graphics render3d caustics show in a mirror through the worl
 			"goluwa/render3d/passes/radiance.lua",
 			"goluwa/render3d/passes/caustics.lua",
 			"goluwa/render3d/passes/lighting.lua",
-			"goluwa/render3d/passes/blit.lua",
+			"goluwa/render3d/post/blit_pass.lua",
 		},
 		function(created)
 			render3d.camera:SetPosition(Vec3(-1.2, 2.2, 0))

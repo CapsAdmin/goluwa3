@@ -25,7 +25,7 @@ local function use_passes()
 			import("goluwa/render3d/passes/translucent.lua"),
 			import("goluwa/render3d/passes/particles.lua"),
 			import("goluwa/render3d/passes/volumetric_fog.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 end
@@ -34,7 +34,7 @@ local function restore_passes()
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 end

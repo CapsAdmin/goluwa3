@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local fft = import("goluwa/math/fft.lua")
-local eye_glare = import("goluwa/render3d/eye_glare.lua")
+local eye_glare = import("goluwa/render3d/post/eye_glare.lua")
 local eye_psf = {}
 eye_psf.GRID = 2048
 eye_psf.SAMPLE_SPACING = 4e-6

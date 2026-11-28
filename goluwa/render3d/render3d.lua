@@ -424,14 +424,14 @@ local default_pass_paths = {
 	"goluwa/render3d/passes/ssaa.lua",
 	"goluwa/render3d/passes/fxaa.lua",
 	"goluwa/render3d/passes/easu.lua",
-	"goluwa/render3d/passes/effects_post.lua",
-	"goluwa/render3d/passes/dof.lua",
-	"goluwa/render3d/passes/motion_blur.lua",
+	"goluwa/render3d/post/effects_post_pass.lua",
+	"goluwa/render3d/post/dof_pass.lua",
+	"goluwa/render3d/post/motion_blur_pass.lua",
 	"goluwa/render3d/passes/mirage_shimmer.lua",
-	"goluwa/render3d/passes/screen_fields.lua",
+	"goluwa/render3d/post/screen_fields_pass.lua",
 	"goluwa/render3d/passes/ambient_occlusion_debug.lua",
 	"goluwa/render3d/passes/gbuffer_inspect.lua",
-	"goluwa/render3d/passes/blit.lua",
+	"goluwa/render3d/post/blit_pass.lua",
 }
 render3d.default_pass_paths = default_pass_paths
 render3d.bundles = render3d.bundles or table.weak("k")

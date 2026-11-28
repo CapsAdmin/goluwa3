@@ -6,7 +6,7 @@ local post_source = import("goluwa/render3d/post_source.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 local screen_reconstruct = import("goluwa/render3d/screen_reconstruct.lua")
 local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
-local exposure_model = import("goluwa/render3d/exposure.lua")
+local exposure_model = import("goluwa/render3d/post/exposure.lua")
 local afterimage = {}
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local HALF_BLEACH_LUMINANCE = 4000

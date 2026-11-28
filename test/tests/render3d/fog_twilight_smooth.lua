@@ -8,7 +8,7 @@ local PASSES = {
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/passes/volumetric_fog.lua",
-	"goluwa/render3d/passes/blit.lua",
+	"goluwa/render3d/post/blit_pass.lua",
 }
 local NODE_ELEVATION = math.deg(math.asin(-0.2 + 3 * 1.2 / 31))
 local STEP = 0.15

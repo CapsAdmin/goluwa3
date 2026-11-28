@@ -1,7 +1,7 @@
 local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
 local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-import("goluwa/render3d/passes/blit.lua")
+import("goluwa/render3d/post/blit_pass.lua")
 local view_resolve = {}
 local pipeline
 local source_texture

@@ -14,7 +14,7 @@ local function use_passes()
 			import("goluwa/render3d/passes/fluid_volumes.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/volumetric_fog.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 end

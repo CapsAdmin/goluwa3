@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local lens = import("goluwa/render3d/lens.lua")
+local lens = import("goluwa/render3d/post/lens.lua")
 
 local function build(design, coating, extra)
 	local options = {

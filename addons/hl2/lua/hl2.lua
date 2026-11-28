@@ -137,7 +137,7 @@ do
 						0,
 						function(p)
 							import("goluwa/render3d/vfx.lua").Flash(p.position, BALL_COLOR, 30000, 0.5, {Range = 10})
-							import("goluwa/render3d/screen_fields.lua").Add{
+							import("goluwa/render3d/post/screen_fields.lua").Add{
 								Position = p.position,
 								Duration = 0.5,
 								Radius = 3,

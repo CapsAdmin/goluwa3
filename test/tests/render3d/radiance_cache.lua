@@ -40,7 +40,7 @@ T.Test3DRayTracing("Graphics render3d radiance_cache builds its probe passes and
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/radiance_cache.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
-			import("goluwa/render3d/passes/blit.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
 
@@ -52,7 +52,7 @@ T.Test3DRayTracing("Graphics render3d radiance_cache builds its probe passes and
 		render3d.Initialize{
 			passes = {
 				import("goluwa/render3d/passes/gbuffer.lua"),
-				import("goluwa/render3d/passes/blit.lua"),
+				import("goluwa/render3d/post/blit_pass.lua"),
 			},
 		}
 		polygon3d:Remove()
@@ -105,7 +105,7 @@ do
 				import("goluwa/render3d/passes/radiance_cache.lua"),
 				import("goluwa/render3d/passes/radiance.lua"),
 				import("goluwa/render3d/passes/lighting.lua"),
-				import("goluwa/render3d/passes/blit.lua"),
+				import("goluwa/render3d/post/blit_pass.lua"),
 			},
 		}
 	end
@@ -114,7 +114,7 @@ do
 		render3d.Initialize{
 			passes = {
 				import("goluwa/render3d/passes/gbuffer.lua"),
-				import("goluwa/render3d/passes/blit.lua"),
+				import("goluwa/render3d/post/blit_pass.lua"),
 			},
 		}
 	end

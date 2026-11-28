@@ -5,12 +5,12 @@ local pvars = import("goluwa/cli/pvars.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local screen_reconstruct = import("goluwa/render3d/screen_reconstruct.lua")
 local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
-local exposure_model = import("goluwa/render3d/exposure.lua")
-local eye_glare = import("goluwa/render3d/eye_glare.lua")
-local eye_psf = import("goluwa/render3d/eye_psf.lua")
+local exposure_model = import("goluwa/render3d/post/exposure.lua")
+local eye_glare = import("goluwa/render3d/post/eye_glare.lua")
+local eye_psf = import("goluwa/render3d/post/eye_psf.lua")
 local Texture = import("goluwa/render/texture.lua")
-local lens = import("goluwa/render3d/lens.lua")
-local lens_flare = import("goluwa/render3d/passes/lens_flare.lua")
+local lens = import("goluwa/render3d/post/lens.lua")
+local lens_flare = import("goluwa/render3d/post/lens_flare.lua")
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local TILE_SCALE = 1 / 16
 local SPREAD_WINDOW = 16

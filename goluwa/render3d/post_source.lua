@@ -53,7 +53,7 @@ function post_source.IsEffectLayerActive()
 end
 
 function post_source.IsScreenFieldsActive()
-	return import("goluwa/render3d/screen_fields.lua").IsActive()
+	return import("goluwa/render3d/post/screen_fields.lua").IsActive()
 end
 
 function post_source.GetEffectLayerTexture()

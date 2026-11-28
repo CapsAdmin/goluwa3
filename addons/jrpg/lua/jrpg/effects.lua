@@ -88,7 +88,7 @@ local Material = import("goluwa/render3d/material.lua")
 local Beam = import("goluwa/render3d/beam.lua")
 local vfx = import("goluwa/render3d/vfx.lua")
 local clips = import("goluwa/render3d/clips.lua")
-local screen_fields = import("goluwa/render3d/screen_fields.lua")
+local screen_fields = import("goluwa/render3d/post/screen_fields.lua")
 local surface_overlays = import("goluwa/render3d/surface_overlays.lua")
 effects.vfx = vfx
 vfx.ClearBursts("jrpg_")
