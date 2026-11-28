@@ -632,6 +632,7 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		ray_reorder = ray_reorder,
 		opacity_micromap_supported = opacity_micromap_supported,
 		cluster_acceleration_structure_supported = cluster_acceleration_structure_supported,
+		buffer_int64_atomics_supported = availableVulkan12Features.shaderBufferInt64Atomics == 1,
 		visibility_buffer_supported = fragment_barycentric_supported and
 			compute_derivatives_supported and
 			availableVulkan12Features.shaderBufferInt64Atomics == 1,

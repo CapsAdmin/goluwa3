@@ -771,6 +771,37 @@ SURFACE_GLSL = SURFACE_GLSL .. [[
 
 	layout(buffer_reference, scalar) buffer RadianceExcessGrid { radiance_excess_entry e[]; };
 
+	#ifdef DEVICE_BUFFER_INT64_ATOMICS
+	#define radiance_excess_sum(grid, slot, field, value) atomicAdd(grid.e[slot].field, value)
+	#else
+	// without 64 bit buffer atomics the sums are added as two words with a carry, through the same layout as radiance_excess_entry
+	struct radiance_excess_words {
+		uint key;
+		uint count;
+		uint frame;
+		uint reset;
+		uvec2 sum_r;
+		uvec2 sum_g;
+		uvec2 sum_b;
+		uvec2 sum_local;
+		vec3 history;
+		float weight;
+		float history_local;
+		float pad;
+	};
+
+	layout(buffer_reference, scalar) buffer RadianceExcessWords { radiance_excess_words e[]; };
+
+	#define radiance_excess_sum(grid, slot, field, value) { \
+		RadianceExcessWords words = RadianceExcessWords(grid); \
+		uint64_t added = value; \
+		uint lo = uint(added); \
+		uint previous = atomicAdd(words.e[slot].field.x, lo); \
+		uint hi = uint(added >> 32u) + (previous + lo < previous ? 1u : 0u); \
+		if (hi != 0u) atomicAdd(words.e[slot].field.y, hi); \
+	}
+	#endif
+
 	// a plane on a cell boundary would flicker between two layers: the layer is taken half a cell off the surface
 	void radiance_excess_frame(vec3 P, vec3 N, out int axis, out int face, out vec3 p) {
 		vec3 a = abs(N);
@@ -821,13 +852,13 @@ SURFACE_GLSL = SURFACE_GLSL .. [[
 		// while a light near it is changing, how much of the light is above the clamp changes with the pixels' own history: the cell follows within a few frames, or it keeps the share of the moment it changed on top of what the reservoirs carry again
 		if (change_age < RESTIR_NO_CHANGE) atomicMin(grid.e[found].reset, uint(min(change_age, RADIANCE_EXCESS_CHANGE_HISTORY)));
 
-		atomicAdd(grid.e[found].sum_local, uint64_t(exposed_local * RADIANCE_EXCESS_SCALE));
+		radiance_excess_sum(grid, found, sum_local, uint64_t(exposed_local * RADIANCE_EXCESS_SCALE));
 
 		if (exposed.r + exposed.g + exposed.b <= 0.0) return;
 
-		atomicAdd(grid.e[found].sum_r, uint64_t(exposed.r * RADIANCE_EXCESS_SCALE));
-		atomicAdd(grid.e[found].sum_g, uint64_t(exposed.g * RADIANCE_EXCESS_SCALE));
-		atomicAdd(grid.e[found].sum_b, uint64_t(exposed.b * RADIANCE_EXCESS_SCALE));
+		radiance_excess_sum(grid, found, sum_r, uint64_t(exposed.r * RADIANCE_EXCESS_SCALE));
+		radiance_excess_sum(grid, found, sum_g, uint64_t(exposed.g * RADIANCE_EXCESS_SCALE));
+		radiance_excess_sum(grid, found, sum_b, uint64_t(exposed.b * RADIANCE_EXCESS_SCALE));
 	}
 
 	// a cell's light is spread over its pixels in proportion to the light they got below the clamp, so the cavities and contact shadows that light shows keep their darkness

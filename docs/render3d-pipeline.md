@@ -106,6 +106,7 @@ Height shells (`HeightShell`, `Polygon3D:AddHeightShell()` before upload) let re
 - **CPU reads of mapped gpu memory are very slow** unless the memory is `host_cached`; anything the cpu reads back must be cached readback memory. Never grow a mapped buffer by copying out of the old mapping; keep a cpu copy. `host_visible`+`device_local` allocations fail once BAR memory is full.
 - **Range pools** (`index_pool.lua` over `offset_allocator.lua`) bin requests, so a free block of exactly the requested size can fail (`Alloc` returns nil): grow by more than the request. Free through the returned node.
 - Meshes over 65536 vertices need 32 bit indices.
+- 64 bit buffer atomics are optional (Apple GPUs have none): the shader header defines `DEVICE_BUFFER_INT64_ATOMICS` when they exist. Without it, add to a 64 bit sum as two 32 bit words with a carry (`radiance_excess_sum`); a 64 bit `atomicMax` has no such fallback.
 - Compute pipelines hand out descriptor sets per command buffer object; `RenderNow` style code needs a fresh cmd per call.
 - A compute pipeline's `OnPreDraw` is called as `(self, cmd, frame, desc)`: a shared helper that takes `desc` third writes into another frame's descriptor set, so the pass silently traces or reads last frame's bindings. Indirect dispatches over per pixel lists need a 2D grid; a full resolution frame's rays exceed `maxComputeWorkGroupCount` in x.
 - glslang is located or fetched by `render/glslang_locator.lua` (hashes in `goluwa/bin_manifest.lua`).

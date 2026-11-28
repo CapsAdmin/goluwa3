@@ -647,6 +647,10 @@ local function build_device_defines(device)
 			device.opacity_micromap_supported and
 			"#define DEVICE_OPACITY_MICROMAP 1\n" or
 			""
+		) .. (
+			device.buffer_int64_atomics_supported and
+			"#define DEVICE_BUFFER_INT64_ATOMICS 1\n" or
+			""
 		)
 end
 
