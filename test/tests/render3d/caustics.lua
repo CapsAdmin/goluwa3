@@ -52,8 +52,8 @@ local function with_ball(settings, passes, build, check)
 
 	local modules = {}
 
-	for i, name in ipairs(passes) do
-		modules[i] = import("goluwa/render3d/passes/" .. name .. ".lua")
+	for i, path in ipairs(passes) do
+		modules[i] = import(path)
 	end
 
 	render3d.Initialize{passes = modules}
@@ -136,7 +136,14 @@ local function check_against_path(draw, open_tolerance)
 	T(raster_open / path_open)["~"](1, open_tolerance)
 end
 
-local PATH_PASSES = {"gbuffer", "caustics", "lighting", "path_trace", "translucent", "blit"}
+local PATH_PASSES = {
+	"goluwa/render3d/passes/gbuffer.lua",
+	"goluwa/render3d/passes/caustics.lua",
+	"goluwa/render3d/passes/lighting.lua",
+	"goluwa/render3d/passes/path_trace.lua",
+	"goluwa/render3d/passes/translucent.lua",
+	"goluwa/render3d/passes/blit.lua",
+}
 local PATH_SETTINGS = {
 	r_pass_caustics = true,
 	r_pass_path_trace = true,
@@ -183,7 +190,14 @@ end)
 T.Test3DRayTracing("Graphics render3d caustics show in a mirror through the world grid", function(draw)
 	with_ball(
 		{r_pass_caustics = true},
-		{"gbuffer", "radiance_cache", "radiance", "caustics", "lighting", "blit"},
+		{
+			"goluwa/render3d/passes/gbuffer.lua",
+			"goluwa/render3d/passes/radiance_cache.lua",
+			"goluwa/render3d/passes/radiance.lua",
+			"goluwa/render3d/passes/caustics.lua",
+			"goluwa/render3d/passes/lighting.lua",
+			"goluwa/render3d/passes/blit.lua",
+		},
 		function(created)
 			render3d.camera:SetPosition(Vec3(-1.2, 2.2, 0))
 			render3d.camera:SetAngles{x = math.rad(-89), y = 0, z = 0}

@@ -9,7 +9,14 @@ local path_trace = import("goluwa/render3d/path_trace.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local PASSES = {"gbuffer", "radiance_cache", "radiance", "lighting", "path_trace", "blit"}
+local PASSES = {
+	"goluwa/render3d/passes/gbuffer.lua",
+	"goluwa/render3d/passes/radiance_cache.lua",
+	"goluwa/render3d/passes/radiance.lua",
+	"goluwa/render3d/passes/lighting.lua",
+	"goluwa/render3d/passes/path_trace.lua",
+	"goluwa/render3d/passes/blit.lua",
+}
 
 local function add_box(polygon3d, created, min, max, material)
 	local ent = Entity.New{Name = "radiance_specular_box"}
@@ -47,8 +54,8 @@ local function measure(draw, roughness, metallic, frames, build)
 	local created = {}
 	local modules = {}
 
-	for i, name in ipairs(PASSES) do
-		modules[i] = import("goluwa/render3d/passes/" .. name .. ".lua")
+	for i, path in ipairs(PASSES) do
+		modules[i] = import(path)
 	end
 
 	render3d.Initialize{passes = modules}
