@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local test_scene = import("goluwa/render3d/test_scene.lua")
+local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 
 local function count_children()

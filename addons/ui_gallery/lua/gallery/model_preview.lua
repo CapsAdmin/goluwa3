@@ -262,7 +262,7 @@ return {
 					Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 					shapes = import("goluwa/render3d/model/shapes.lua")
 					Material = import("goluwa/render3d/material/material.lua")
-					ModelPreview = import("goluwa/render3d/model_preview.lua")
+					ModelPreview = import("goluwa/render3d/tools/model_preview.lua")
 					return build_definitions()
 				end,
 				{}

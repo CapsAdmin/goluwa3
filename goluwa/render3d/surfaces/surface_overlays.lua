@@ -197,7 +197,7 @@ do
 		local ok, err = pcall(surface_overlays.Register, name, data)
 
 		if ok and RENDER_3D and render.IsInitialized() then
-			local message = import("goluwa/render3d/surface_overlay_preview.lua").Check(name)
+			local message = import("goluwa/render3d/tools/surface_overlay_preview.lua").Check(name)
 
 			if message then ok, err = false, message end
 		end

@@ -1,5 +1,5 @@
 local event = import("goluwa/event.lua")
-local test_scene = import("goluwa/render3d/test_scene.lua")
+local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local vfx = import("goluwa/render3d/vfx/vfx.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 test_scene.Reset{sun = {elevation = 35, azimuth = 40}}

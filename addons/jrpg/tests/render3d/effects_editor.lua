@@ -681,7 +681,7 @@ end)
 
 T.Test3D("an overlay preview lasts until cleared and its fade slider holds the layers", function()
 	local Vec2 = import("goluwa/structs/vec2.lua")
-	local surface_overlay_preview = import("goluwa/render3d/surface_overlay_preview.lua")
+	local surface_overlay_preview = import("goluwa/render3d/tools/surface_overlay_preview.lua")
 	local effects_editor = import("lua/jrpg/effects_editor.lua")
 	local session = {
 		LoadId = 0,

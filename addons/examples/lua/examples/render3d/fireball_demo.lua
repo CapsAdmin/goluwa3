@@ -1,6 +1,6 @@
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
-local test_scene = import("goluwa/render3d/test_scene.lua")
+local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local vfx = import("goluwa/render3d/vfx/vfx.lua")
 local demo = {}
 local ORIGIN_Y = 1.6

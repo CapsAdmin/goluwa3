@@ -1,6 +1,6 @@
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
-local test_scene = import("goluwa/render3d/test_scene.lua")
+local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/surface_overlays.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")

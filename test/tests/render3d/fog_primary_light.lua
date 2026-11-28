@@ -3,7 +3,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
-local test_scene = import("goluwa/render3d/test_scene.lua")
+local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local PASSES = {
 	"goluwa/render3d/lighting/light_grid_pass.lua",

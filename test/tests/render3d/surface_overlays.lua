@@ -270,7 +270,7 @@ T.Test3D("an overlay edit is checked in the preview shader and a bad one is roll
 end)
 
 T.Test3D("the overlay preview draws each shape and follows the layer's fade", function()
-	local preview = import("goluwa/render3d/surface_overlay_preview.lua")
+	local preview = import("goluwa/render3d/tools/surface_overlay_preview.lua")
 	local sphere = shapes.Sphere{
 		Position = Vec3(0, 0, 0),
 		Radius = 1,
