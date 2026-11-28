@@ -1,5 +1,5 @@
 local ffi = require("ffi")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local hierarchy = import("goluwa/render3d/model/cluster_lod/hierarchy.lua")
 local format = import("goluwa/render3d/model/cluster_lod/format.lua")
 local floor, sqrt, max, min = math.floor, math.sqrt, math.max, math.min

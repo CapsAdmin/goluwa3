@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local gbuffer_inspect = import("goluwa/render3d/gbuffer_inspect.lua")
+local gbuffer_inspect = import("goluwa/render3d/gbuffer/gbuffer_inspect.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local Material = import("goluwa/render3d/material/material.lua")
@@ -12,8 +12,8 @@ local Color = import("goluwa/structs/color.lua")
 
 local function inspect(draw, material, view)
 	local passes = {
-		import("goluwa/render3d/passes/gbuffer.lua"),
-		import("goluwa/render3d/passes/gbuffer_inspect.lua"),
+		import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+		import("goluwa/render3d/gbuffer/gbuffer_inspect_pass.lua"),
 		import("goluwa/render3d/post/blit_pass.lua"),
 	}
 	render3d.Initialize{passes = passes}
@@ -50,7 +50,7 @@ local function inspect(draw, material, view)
 	polygon3d:Remove()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

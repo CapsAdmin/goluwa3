@@ -1,6 +1,6 @@
 local event = import("goluwa/event.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local translucent_moments = import("goluwa/render3d/translucent/translucent_moments.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")

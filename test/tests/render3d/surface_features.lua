@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
-local surface_features = import("goluwa/render3d/surface_features.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
+local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
 
 local function has(text, part)
 	return text:find(part, 1, true) ~= nil
@@ -256,8 +256,8 @@ end)
 
 T.Test("a material moving a param of a grouped feature asks for that group's variants", function()
 	local Material = import("goluwa/render3d/material/material.lua")
-	local model_pipeline = import("goluwa/render3d/model_pipeline.lua")
-	local shader_features = import("goluwa/render3d/shader_features.lua")
+	local model_pipeline = import("goluwa/render3d/gbuffer/model_pipeline.lua")
+	local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
 	local clearcoat = shader_features.GetParamGroup("clearcoat")
 	T(clearcoat ~= nil)["=="](true)
 	T(shader_features.GetParamGroup("transmission"))["=="](nil)

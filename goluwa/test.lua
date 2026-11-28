@@ -1055,7 +1055,7 @@ function test.Screenshot(path)
 end
 
 function test.ScreenshotAlbedo(path)
-	import("goluwa/render3d/gbuffer_layout.lua").GetTexture("albedo"):Save(path)
+	import("goluwa/render3d/gbuffer/gbuffer_layout.lua").GetTexture("albedo"):Save(path)
 end
 
 local function get_screen_texture()
@@ -1064,7 +1064,7 @@ local function get_screen_texture()
 end
 
 local function get_albedo_texture()
-	return import("goluwa/render3d/gbuffer_layout.lua").GetTexture("albedo")
+	return import("goluwa/render3d/gbuffer/gbuffer_layout.lua").GetTexture("albedo")
 end
 
 function test.GetScreenPixel(x, y)

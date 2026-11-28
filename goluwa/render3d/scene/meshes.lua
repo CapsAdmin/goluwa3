@@ -1,5 +1,5 @@
 local ffi = require("ffi")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local render = import("goluwa/render/render.lua")
 local checkpoints = import("goluwa/render/vulkan/internal/checkpoints.lua")
 local store = import("goluwa/render3d/scene/store.lua")

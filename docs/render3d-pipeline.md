@@ -44,7 +44,7 @@ How the 3D frame is put together and the invariants that are easy to break. Each
 
 ## Visibility buffer
 
-`r_visibility_buffer` (build time, set with `GOLUWA_PVARS`) lets dense geometry rasterize only a triangle id and shades each visible pixel once in compute. Source: `goluwa/render3d/visibility.lua`, hooks in `passes/gbuffer.lua`, `scene/draw.lua` and `render3d.lua`. It needs fragment shader barycentrics, compute shader derivatives and 64 bit buffer atomics (`visibility_buffer_supported`); otherwise everything draws classic.
+`r_visibility_buffer` (build time, set with `GOLUWA_PVARS`) lets dense geometry rasterize only a triangle id and shades each visible pixel once in compute. Source: `goluwa/render3d/gbuffer/visibility.lua`, hooks in `passes/gbuffer.lua`, `scene/draw.lua` and `render3d.lua`. It needs fragment shader barycentrics, compute shader derivatives and 64 bit buffer atomics (`visibility_buffer_supported`); otherwise everything draws classic.
 
 - Routing: the cull routes a group (and each cluster lod cluster, and scatter streams) to the id variants when its triangles per covered pixel reach `r_visibility_buffer_density`; tessellation always uses them. Everything else stays classic and writes visibility 0, so both kinds mix by depth in one pass. A variant draws ids only once its id and resolve pipelines are ready (`visibility.IsResolveReady`).
 - The resolve (classify into 2x2 quad jobs binned by material, then one pipeline per bin running the multi draw vertex stage for three vertices and the gbuffer fragment stage on derivative quads) is generated from the multi draw shader sources by text rewriting. Those stages may only use `gl_FragCoord.xy`, `gl_FrontFacing`, `gl_VertexIndex`, `gl_InstanceIndex`, `gl_DrawID` and `gl_Position`.

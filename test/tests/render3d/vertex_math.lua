@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local ffi = require("ffi")
-local vertex_math = import("goluwa/render3d/vertex_math.lua")
+local vertex_math = import("goluwa/render3d/gbuffer/vertex_math.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")

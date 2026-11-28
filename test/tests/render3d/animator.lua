@@ -9,7 +9,7 @@ local steam = import("goluwa/steam/steam.lua")
 local vfs = import("goluwa/vfs.lua")
 local render = import("goluwa/render/render.lua")
 local raycast = import("goluwa/render3d/core/raycast.lua")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local STRIDE = vertex_layout.CoreFloatStride
 local X = vertex_layout.GetFloatOffset("position")
 local Y = X + 1
@@ -137,7 +137,7 @@ end)
 
 T.Test3D("a skinned primitive has velocity while its pose changes and none once it rests", function(draw)
 	local render3d = import("goluwa/render3d/render3d.lua")
-	local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
+	local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
 	local Quat = import("goluwa/structs/quat.lua")
 	local camera = render3d.GetCamera()
 	camera:SetPosition(Vec3(0, 0.5, 4))

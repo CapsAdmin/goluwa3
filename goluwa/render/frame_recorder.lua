@@ -359,7 +359,7 @@ local function resolve_source(source)
 	end
 
 	if type(source) == "string" then
-		local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
+		local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
 
 		if source == "depth" then return gbuffer_layout.GetDepthTexture() end
 

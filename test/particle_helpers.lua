@@ -12,7 +12,7 @@ function particle_helpers.init()
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/lighting/light_grid_pass.lua"),
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/vfx/particles_pass.lua"),
 			import("goluwa/render3d/translucent/translucent_pass.lua"),

@@ -1,5 +1,5 @@
 local ffi = require("ffi")
-local shader_features = import("goluwa/render3d/shader_features.lua")
+local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
@@ -136,7 +136,7 @@ function surface_overlays.GetKindNames()
 end
 
 do
-	local PASS_PATHS = {"goluwa/render3d/passes/gbuffer.lua", "goluwa/render3d/translucent/translucent_pass.lua"}
+	local PASS_PATHS = {"goluwa/render3d/gbuffer/gbuffer_pass.lua", "goluwa/render3d/translucent/translucent_pass.lua"}
 	local REBUILD_DELAY = 1.5
 	local rebuild = {active = 0}
 

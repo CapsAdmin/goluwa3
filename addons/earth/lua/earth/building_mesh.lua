@@ -5,7 +5,7 @@ local math2d = import("goluwa/render2d/math2d.lua")
 local planet = import("goluwa/planet.lua")
 local geo = import("lua/earth/geo.lua")
 local tint_mesh = import("lua/earth/tint_mesh.lua")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local building_mesh = {}
 building_mesh.FLOOR_HEIGHT = 3.2
 -- a wall's uv has a whole number of bays about this wide across and a floor per unit up, the wall's bottom at -FOOTING

@@ -1,7 +1,7 @@
 local render = import("goluwa/render/render.lua")
 local meshes = import("goluwa/render3d/scene/meshes.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local hit = {}
 hit.BINDING_COUNT = 3
 

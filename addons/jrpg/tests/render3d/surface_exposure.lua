@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/surface_overlays.lua")
 local surface_conditions = import("goluwa/render3d/surfaces/surface_conditions.lua")

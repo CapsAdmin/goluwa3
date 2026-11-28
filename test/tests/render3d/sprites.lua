@@ -19,7 +19,7 @@ T.Test3D("A sprite batch keeps its world bounds on the sprites that moved", func
 end)
 
 T.Test3D("A sprite takes its uv from the atlas frame", function()
-	local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+	local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 	local uv = vertex_layout.GetFloatOffset("uv")
 	local stride = vertex_layout.FloatStride
 	local batch = sprites.GetBatch(nil, {Additive = true, IgnoreZ = true})

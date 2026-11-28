@@ -1,7 +1,7 @@
 local T = import("test/environment.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local model_pipeline = import("goluwa/render3d/model_pipeline.lua")
+local model_pipeline = import("goluwa/render3d/gbuffer/model_pipeline.lua")
 
 T.Test3D("model_pipeline upload keys follow the material as its properties change", function()
 	local material = Material.New()

@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local AABB = import("goluwa/structs/aabb.lua")
-local vertex_math = import("goluwa/render3d/vertex_math.lua")
+local vertex_math = import("goluwa/render3d/gbuffer/vertex_math.lua")
 local gltf_vertices = {}
 
 function gltf_vertices.Build(primitive, flip_v)

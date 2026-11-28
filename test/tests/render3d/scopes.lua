@@ -45,7 +45,7 @@ local source_pass = {
 T.Test3D("Graphics render3d scopes waveform counts each channel by column and level at every size while it is asked for", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			RenderPass.New{Name = "test", Pipelines = {source_pass, scopes.resolve_pass}},
 		},
 	}
@@ -82,7 +82,7 @@ T.Test3D("Graphics render3d scopes waveform counts each channel by column and le
 	pvars.SetSession("r_scope_columns", "512")
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

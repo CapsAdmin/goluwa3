@@ -8,7 +8,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local particle_emitter_gpu = import("goluwa/render3d/vfx/particle_emitter_gpu.lua")
 local particle_emitter_cpu = import("goluwa/render3d/vfx/particle_emitter_cpu.lua")
-local gbuffer_instancing = import("goluwa/render3d/gbuffer_instancing.lua")
+local gbuffer_instancing = import("goluwa/render3d/gbuffer/gbuffer_instancing.lua")
 local init = particle_helpers.init
 local restore = particle_helpers.restore
 local step = particle_helpers.step
@@ -72,7 +72,7 @@ T.Test3D("Graphics render3d particle emitter in the gbuffer is queued as instanc
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/lighting/light_grid_pass.lua"),
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

@@ -69,7 +69,7 @@ end)
 T.Test3D("Graphics render3d test chart glsl returns each patch at its centre and the surround elsewhere", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			RenderPass.New{Name = "test", Pipelines = {reference_pass()}},
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
@@ -90,7 +90,7 @@ T.Test3D("Graphics render3d test chart glsl returns each patch at its centre and
 	end)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -107,7 +107,7 @@ end
 T.Test3D("Graphics render3d test chart reaches the display as exact scene values through the blit pass", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
@@ -163,7 +163,7 @@ T.Test3D("Graphics render3d test chart reaches the display as exact scene values
 	pvars.SetSession("r_tonemapper", "neutral")
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

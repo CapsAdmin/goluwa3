@@ -46,7 +46,7 @@ function test_render.Init3D()
 	if not test_render.render3d_init then
 		render3d.Initialize{
 			passes = {
-				import("goluwa/render3d/passes/gbuffer.lua"),
+				import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 				import("goluwa/render3d/post/blit_pass.lua"),
 			},
 		}

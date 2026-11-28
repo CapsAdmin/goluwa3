@@ -1,5 +1,5 @@
 local ffi = require("ffi")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local vertex_math = {}
 vertex_math.VertexType = vertex_layout.ArrayType
 vertex_math.VertexPointer = vertex_layout.PointerType

@@ -979,7 +979,7 @@ do
 	local function get_pipeline()
 		if pipeline then return pipeline end
 
-		local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
+		local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
 		local render3d = import("goluwa/render3d/render3d.lua")
 		local shader = build_shader(gbuffer_layout)
 		local storage_images = {}

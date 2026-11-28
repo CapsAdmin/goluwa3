@@ -3,7 +3,7 @@ local mvt = import("goluwa/codecs/mvt.lua")
 local geo = import("lua/earth/geo.lua")
 local road_grid = import("lua/earth/road_grid.lua")
 local tint_mesh = import("lua/earth/tint_mesh.lua")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local road_mesh = {}
 -- the marking styles, one material each: none (tinted by the class), a centre line, edge lines and a centre line,
 -- edge lines and lanes

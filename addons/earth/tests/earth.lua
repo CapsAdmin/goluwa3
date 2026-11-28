@@ -12,7 +12,7 @@ local water_grid = import("lua/earth/water_grid.lua")
 local land_grid = import("lua/earth/land_grid.lua")
 local road_grid = import("lua/earth/road_grid.lua")
 local mvt = import("goluwa/codecs/mvt.lua")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local LAT, LON = 46.5935, 7.9091
 
 T.Test("earth world positions and latitudes, longitudes round trip", function()

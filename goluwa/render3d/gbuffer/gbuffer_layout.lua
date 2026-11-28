@@ -1,6 +1,6 @@
 local render = import("goluwa/render/render.lua")
 local gbuffer_layout = {}
-local surface_features = import("goluwa/render3d/surface_features.lua")
+local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 pvars.StartGroup("Rendering", "Visibility buffer", {store = false})
@@ -485,7 +485,7 @@ do
 	end
 end
 
-import.loaded["goluwa/render3d/gbuffer_layout.lua"] = gbuffer_layout
+import.loaded["goluwa/render3d/gbuffer/gbuffer_layout.lua"] = gbuffer_layout
 local render3d = import("goluwa/render3d/render3d.lua")
 
 function gbuffer_layout.GetTexture(name)

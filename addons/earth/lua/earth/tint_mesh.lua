@@ -1,5 +1,5 @@
 local ffi = require("ffi")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local tint_mesh = {}
 local VertexType = vertex_layout.ArrayType
 tint_mesh.VERTEX_SIZE = ffi.sizeof(VertexType(1))

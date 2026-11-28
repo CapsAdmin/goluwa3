@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
@@ -35,7 +35,7 @@ T.Test3D("Graphics render3d translucent materials draw forward over the lit scen
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/lighting/light_grid_pass.lua"),
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/media/volumetric_fog_pass.lua"),
 			import("goluwa/render3d/translucent/translucent_pass.lua"),
@@ -93,7 +93,7 @@ T.Test3D("Graphics render3d translucent materials draw forward over the lit scen
 	polygon3d:Remove()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -105,7 +105,7 @@ T.Test3D("Graphics render3d refractive materials transmit and blur what is behin
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/lighting/light_grid_pass.lua"),
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/media/volumetric_fog_pass.lua"),
 			import("goluwa/render3d/translucent/translucent_pass.lua"),
@@ -174,7 +174,7 @@ T.Test3D("Graphics render3d refractive materials transmit and blur what is behin
 	polygon3d:Remove()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -186,7 +186,7 @@ T.Test3D("Graphics render3d translucent surfaces blend in depth order, whatever 
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/lighting/light_grid_pass.lua"),
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/media/volumetric_fog_pass.lua"),
 			import("goluwa/render3d/translucent/translucent_pass.lua"),
@@ -240,7 +240,7 @@ T.Test3D("Graphics render3d translucent surfaces blend in depth order, whatever 
 	polygon3d:Remove()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

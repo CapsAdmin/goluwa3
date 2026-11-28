@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
-local vertex_math = import("goluwa/render3d/vertex_math.lua")
+local vertex_math = import("goluwa/render3d/gbuffer/vertex_math.lua")
 local vegetation_pivots = import("goluwa/render3d/scatter/vegetation_pivots.lua")
 local VertexType = vertex_math.VertexType
 local Index32Array = ffi.typeof("uint32_t[?]")

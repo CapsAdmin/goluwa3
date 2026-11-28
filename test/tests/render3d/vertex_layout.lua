@@ -1,9 +1,9 @@
 local T = import("test/environment.lua")
 local ffi = require("ffi")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local vegetation_pivots = import("goluwa/render3d/scatter/vegetation_pivots.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local model_pipeline = import("goluwa/render3d/model_pipeline.lua")
+local model_pipeline = import("goluwa/render3d/gbuffer/model_pipeline.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 
 T.Test("the vertex layout is tightly packed and every consumer reads it from there", function()

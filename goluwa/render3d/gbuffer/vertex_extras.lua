@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local VertexBuffer = import("goluwa/render/vertex_buffer.lua")
-local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local vertex_extras = {}
 local TIERS = {65536, 262144, 1048576}
 local ATTRIBUTES = vertex_layout.GetAttributes(vertex_layout.EXTRAS_BINDING, "extras")

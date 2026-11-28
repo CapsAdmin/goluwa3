@@ -1,7 +1,7 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
 local translucent_extras = import("goluwa/render3d/translucent/translucent_extras.lua")
 local passes = {
 	{
