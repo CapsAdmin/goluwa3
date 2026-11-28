@@ -5,7 +5,7 @@ local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local ibl = import("goluwa/render3d/ibl.lua")
-local dlss = import("goluwa/render3d/dlss.lua")
+local dlss = import("goluwa/render3d/aa/dlss.lua")
 local ngx = import("goluwa/bindings/ngx.lua")
 local inputs = {}
 

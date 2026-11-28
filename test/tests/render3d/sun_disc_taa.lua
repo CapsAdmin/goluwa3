@@ -7,7 +7,7 @@ local PASSES = {
 	"goluwa/render3d/passes/light_grid.lua",
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/passes/lighting.lua",
-	"goluwa/render3d/passes/taa.lua",
+	"goluwa/render3d/aa/taa_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
 

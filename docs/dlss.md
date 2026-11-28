@@ -1,6 +1,6 @@
 # DLSS
 
-NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi (`goluwa/bindings/ngx.lua`), driven by `goluwa/render3d/dlss.lua` and the passes in `goluwa/render3d/passes/dlss.lua`. It is optional: nothing loads until `r_aa` is `dlss` or `dlss_rr`, and it needs an NVIDIA gpu with the DLSS SDK feature libraries. Test: `test/tests/render3d/dlss.lua`.
+NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi (`goluwa/bindings/ngx.lua`), driven by `goluwa/render3d/aa/dlss.lua` and the passes in `goluwa/render3d/aa/dlss_pass.lua`. It is optional: nothing loads until `r_aa` is `dlss` or `dlss_rr`, and it needs an NVIDIA gpu with the DLSS SDK feature libraries. Test: `test/tests/render3d/dlss.lua`.
 
 ## Setup
 

@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local vfs = import("goluwa/vfs.lua")
-local dlss = import("goluwa/render3d/dlss.lua")
+local dlss = import("goluwa/render3d/aa/dlss.lua")
 local ngx = import("goluwa/bindings/ngx.lua")
 
 T.Test3D("Graphics render3d dlss features are available on nvidia gpus with the sdk libraries", function()

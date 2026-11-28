@@ -6,7 +6,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local screen_reconstruct = import("goluwa/render3d/screen_reconstruct.lua")
-local rcas = import("goluwa/render3d/rcas.lua")
+local rcas = import("goluwa/render3d/aa/rcas.lua")
 local halton
 
 do

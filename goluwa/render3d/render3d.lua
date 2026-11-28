@@ -418,12 +418,12 @@ local default_pass_paths = {
 	"goluwa/render3d/passes/particles.lua",
 	"goluwa/render3d/passes/translucent.lua",
 	"goluwa/render3d/passes/forward_overlay.lua",
-	"goluwa/render3d/passes/edge_aa.lua",
-	"goluwa/render3d/passes/taa.lua",
-	"goluwa/render3d/passes/dlss.lua",
-	"goluwa/render3d/passes/ssaa.lua",
-	"goluwa/render3d/passes/fxaa.lua",
-	"goluwa/render3d/passes/easu.lua",
+	"goluwa/render3d/aa/edge_aa_pass.lua",
+	"goluwa/render3d/aa/taa_pass.lua",
+	"goluwa/render3d/aa/dlss_pass.lua",
+	"goluwa/render3d/aa/ssaa_pass.lua",
+	"goluwa/render3d/aa/fxaa_pass.lua",
+	"goluwa/render3d/aa/easu_pass.lua",
 	"goluwa/render3d/post/effects_post_pass.lua",
 	"goluwa/render3d/post/dof_pass.lua",
 	"goluwa/render3d/post/motion_blur_pass.lua",
@@ -1306,7 +1306,7 @@ function render3d.Initialize(config)
 	end)
 
 	gpu_culling.Initialize()
-	import("goluwa/render3d/frame_generation.lua")
+	import("goluwa/render3d/aa/frame_generation.lua")
 	render3d.initializing = false
 	import("goluwa/render3d/model_loader.lua")
 	event.Call("Render3DInitialized")

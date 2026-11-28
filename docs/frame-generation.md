@@ -1,6 +1,6 @@
 # Frame generation
 
-`r_frame_generation` presents a generated frame between every two rendered ones (FSR3's design). Sources: `goluwa/render/frame_pacer.lua` (present thread), `goluwa/render/vulkan/image_rendertarget.lua` (frame generation mode), `goluwa/render3d/frame_generation.lua` (the composer), `goluwa/render3d/optical_flow.lua`.
+`r_frame_generation` presents a generated frame between every two rendered ones (FSR3's design). Sources: `goluwa/render/frame_pacer.lua` (present thread), `goluwa/render/vulkan/image_rendertarget.lua` (frame generation mode), `goluwa/render3d/aa/frame_generation.lua` (the composer), `goluwa/render3d/aa/optical_flow.lua`.
 
 ## Presentation
 
