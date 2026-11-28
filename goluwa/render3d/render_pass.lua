@@ -9,6 +9,7 @@ RenderPass:GetSet("Optional", false)
 RenderPass:GetSet("Requires", {})
 RenderPass:GetSet("After", {})
 RenderPass:GetSet("Pipelines", {})
+RenderPass:GetSet("EnabledVar", nil)
 local CONFIG_KEYS = {
 	"Name",
 	"Group",
@@ -16,6 +17,7 @@ local CONFIG_KEYS = {
 	"Requires",
 	"After",
 	"Pipelines",
+	"EnabledVar",
 	"ShouldBuild",
 	"ShouldDraw",
 }
@@ -71,6 +73,7 @@ end
 function RenderPass.New(config)
 	local self = RenderPass:CreateObject()
 	apply_config(self, config)
+	self.enabled_var = self.EnabledVar
 	return self
 end
 
@@ -79,6 +82,7 @@ function RenderPass.RegisterPass(config)
 
 	if self then
 		apply_config(self, config)
+		self.enabled_var = self.EnabledVar or self.pass_var
 		return self
 	end
 
@@ -87,8 +91,13 @@ function RenderPass.RegisterPass(config)
 	registered[self.Name] = self
 	registration_order[#registration_order + 1] = self.Name
 
+	if self.EnabledVar then
+		self.enabled_var = self.EnabledVar
+		return self
+	end
+
 	pvars.StartGroup("Rendering", "Passes", {store = false, prefix = "pass_"})
-	self.enabled_var = pvars.Setup2{
+	self.pass_var = pvars.Setup2{
 		key = "r_pass_" .. self.Name,
 		default = not self.Optional,
 		friendly = self.Name,
@@ -100,6 +109,7 @@ function RenderPass.RegisterPass(config)
 		end,
 	}
 	pvars.EndGroup()
+	self.enabled_var = self.pass_var
 	return self
 end
 

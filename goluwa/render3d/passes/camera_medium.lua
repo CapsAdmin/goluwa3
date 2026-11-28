@@ -38,12 +38,12 @@ local camera_inside = false
 local function probe_enabled()
 	return optical_rays.RAY_QUERY and
 		optical_rays.IsEnabled() and
-		enabled:Get() and
 		ray_materials.HasBodies()
 end
 
 return RenderPass.RegisterPass{
 	Name = "camera_medium",
+	EnabledVar = enabled,
 	Pipelines = {
 		{
 			Name = "camera_medium_probe",

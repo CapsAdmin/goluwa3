@@ -10,7 +10,7 @@ local MIN_SAMPLES = 8
 local MAX_SAMPLES = 48
 local TILE = 16
 pvars.StartGroup("Post", "Motion blur", {store = false, prefix = "motion_blur_"})
-render3d.motion_blur_enabled = pvars.Setup2{
+local enabled = pvars.Setup2{
 	key = "r_motion_blur",
 	default = true,
 	help = "blur along each pixel's screen motion, from the velocity buffer",
@@ -28,10 +28,6 @@ local trailing = pvars.Setup2{
 	help = "blur only behind what moves, like a shutter that closes on the frame, so the leading edge stays at its true position. Off blurs both ways around the frame, which stretches things ahead of where they are",
 }
 pvars.EndGroup()
-
-local function is_enabled()
-	return render3d.motion_blur_enabled:Get()
-end
 
 local function get_tile_texture(name)
 	return render3d.pipelines[name]:GetFramebuffer():GetAttachment("blur")
@@ -147,11 +143,11 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 return RenderPass.RegisterPass{
 	Name = "motion_blur",
 	Group = "motion blur",
+	EnabledVar = enabled,
 	Pipelines = {
 		{
 			-- the longest blur of each tile, so the blur pass finds what reaches a pixel in a few cached reads instead of probing the full res buffers
 			Name = "motion_blur_tiles",
-			IsEnabled = is_enabled,
 			ComputePass = true,
 			ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
 			FramebufferCount = 1,
@@ -208,7 +204,6 @@ return RenderPass.RegisterPass{
 		},
 		{
 			Name = "motion_blur_neighbors",
-			IsEnabled = is_enabled,
 			ComputePass = true,
 			ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
 			FramebufferCount = 1,
@@ -262,7 +257,6 @@ return RenderPass.RegisterPass{
 		},
 		{
 			Name = "motion_blur",
-			IsEnabled = is_enabled,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"color", "rgba"}},
 				{"r16g16_sfloat", {"blurred_motion", "rg"}},

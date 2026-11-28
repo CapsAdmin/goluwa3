@@ -18,7 +18,7 @@ local MIN_FOCUS = 0.3
 local FAR_FOCUS = 1000
 local FOCUS_SECONDS = 0.15
 pvars.StartGroup("Post", "Camera effects", {store = false, prefix = "dof_"})
-render3d.dof_enabled = pvars.Setup2{
+local enabled = pvars.Setup2{
 	key = "r_dof",
 	default = false,
 	help = "depth of field from the aperture the camera would pick for the exposure, focused on what the centre of the screen looks at",
@@ -53,12 +53,10 @@ end
 return RenderPass.RegisterPass{
 	Name = "dof",
 	Group = "post processing",
+	EnabledVar = enabled,
 	Pipelines = {
 		{
 			Name = "dof",
-			IsEnabled = function()
-				return render3d.dof_enabled:Get()
-			end,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			Fragment = {
 				UniformBuffers = {

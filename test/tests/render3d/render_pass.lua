@@ -70,6 +70,18 @@ T.Test3D("Graphics render3d a pass with an unknown key is an error", function()
 	end)
 end)
 
+T.Test3D("Graphics render3d a pass with an enabled var uses it as its only switch", function()
+	pvars.StartGroup("Rendering", "Passes", {store = false})
+	local var = pvars.Setup2{key = "r_render_pass_test_switch", default = true, help = "test switch"}
+	pvars.EndGroup()
+	local pass = RenderPass.RegisterPass{Name = "render_pass_test_switched", EnabledVar = var}
+	T(pvars.Get("r_pass_render_pass_test_switched"))["=="](nil)
+	T(pass:IsActive())["=="](true)
+	pvars.SetSession("r_render_pass_test_switch", false)
+	T(pass:IsActive())["=="](false)
+	pvars.SetSession("r_render_pass_test_switch", true)
+end)
+
 T.Test3D("Graphics render3d a pass's draw condition gates every pipeline it adds", function()
 	local drawn = false
 	local pass = RenderPass.New{

@@ -234,8 +234,7 @@ function post_source.GetSceneSourceTexture(name)
 		name ~= "dlss" and
 		name ~= "dof" and
 		name ~= "motion_blur" and
-		render3d.IsPassEnabled("motion_blur") and
-		render3d.motion_blur_enabled:Get()
+		render3d.IsPassEnabled("motion_blur")
 	then
 		return render3d.pipelines.motion_blur:GetFramebuffer():GetAttachment("color")
 	end
@@ -244,8 +243,7 @@ function post_source.GetSceneSourceTexture(name)
 		name ~= "taa" and
 		name ~= "dlss" and
 		name ~= "dof" and
-		render3d.IsPassEnabled("dof") and
-		render3d.dof_enabled:Get()
+		render3d.IsPassEnabled("dof")
 	then
 		return render3d.pipelines.dof:GetFramebuffer():GetAttachment("color")
 	end
