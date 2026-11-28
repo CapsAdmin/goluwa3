@@ -375,7 +375,7 @@ function META:AddDonorClips(skeleton)
 		local donor_path = female and ALYX_CLIP_DONORS.female or ALYX_CLIP_DONORS.male
 
 		if vfs.IsFile(donor_path .. ".mdl") then
-			local animation_retarget = import("goluwa/render3d/animation_retarget.lua")
+			local animation_retarget = import("goluwa/render3d/animation/animation_retarget.lua")
 			local donor = clip_donors[donor_path]
 
 			if not donor then
@@ -393,7 +393,7 @@ function META:AddDonorClips(skeleton)
 	local mdl_decoder = import("lua/model_decoders/mdl.lua")
 	mdl_decoder.AddAnimations(skeleton, donor, is_donor_clip, DONOR_BIND_BONES)
 	mdl_decoder.AddAnimations(skeleton, DONOR_GET_UP, is_get_up_clip, DONOR_BIND_BONES)
-	import("goluwa/render3d/animation_retarget.lua").AddBanks(skeleton)
+	import("goluwa/render3d/animation/animation_retarget.lua").AddBanks(skeleton)
 end
 
 function META:UpdatePlayer(animator, pose, dt)

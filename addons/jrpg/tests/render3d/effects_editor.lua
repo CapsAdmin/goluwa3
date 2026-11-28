@@ -5,7 +5,7 @@ local Color = import("goluwa/structs/color.lua")
 
 T.Test3D("the effects editor loads, edits, undoes and checks every effect definition", function()
 	local effects_editor = import("lua/jrpg/effects_editor.lua")
-	local clips = import("goluwa/render3d/clips.lua")
+	local clips = import("goluwa/render3d/animation/clips.lua")
 	local session = {LoadId = 0, SelectId = 0, Count = 24}
 	local changes = 0
 	local handlers = {

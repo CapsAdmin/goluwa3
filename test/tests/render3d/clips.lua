@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local clips = import("goluwa/render3d/clips.lua")
+local clips = import("goluwa/render3d/animation/clips.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 

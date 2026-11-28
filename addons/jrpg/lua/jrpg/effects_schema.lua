@@ -1,5 +1,5 @@
 local list = import("goluwa/list.lua")
-local clips = import("goluwa/render3d/clips.lua")
+local clips = import("goluwa/render3d/animation/clips.lua")
 local easing = import("goluwa/math/easing.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
 local status_effects = import("lua/jrpg/status_effects.lua")

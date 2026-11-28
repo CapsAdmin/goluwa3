@@ -24,7 +24,7 @@
 
 ## Clips
 
-`goluwa/render3d/clips.lua` is the animation layer (a tracker like GNU Rocket): `clips.Define(name, {Duration, Follow, Tracks, Events, Layers})` + `clips.Play(name, params)`. A clip runs on `vfx.AddTimed`, owns its layers and releases them at the end. Definitions can be pure data, see [data-driven-effects.md](data-driven-effects.md).
+`goluwa/render3d/animation/clips.lua` is the animation layer (a tracker like GNU Rocket): `clips.Define(name, {Duration, Follow, Tracks, Events, Layers})` + `clips.Play(name, params)`. A clip runs on `vfx.AddTimed`, owns its layers and releases them at the end. Definitions can be pure data, see [data-driven-effects.md](data-driven-effects.md).
 
 - `Tracks` are named eased curves over normalised time (`goluwa/math/track.lua`, easings in `goluwa/math/easing.lua`); each frame their values land in `v`.
 - `Events` fire once at a time: bursts, debris, emitters, flashes, scripts.

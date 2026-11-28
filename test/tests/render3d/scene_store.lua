@@ -467,7 +467,7 @@ end)
 T.Test3D("Graphics render3d scene store follows a skinned mesh in the ray traced scene", function(draw)
 	if not render.GetDevice().ray_query_supported then return end
 
-	local Skeleton = import("goluwa/render3d/skeleton.lua")
+	local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
 	local bind_local = ffi.new("float[14]", {0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1})
 	local inverse_bind = ffi.new(
 		"float[24]",

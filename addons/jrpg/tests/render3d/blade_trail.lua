@@ -5,7 +5,7 @@ T.Test3D("the blade trail clip follows the base and tip params and fades out whe
 	local Vec3 = import("goluwa/structs/vec3.lua")
 	local Color = import("goluwa/structs/color.lua")
 	local Entity = import("goluwa/entities/entity.lua")
-	local clips = import("goluwa/render3d/clips.lua")
+	local clips = import("goluwa/render3d/animation/clips.lua")
 	import("lua/jrpg/effects.lua")
 	local params = {
 		color = Color(1, 0.5, 0.2, 1),

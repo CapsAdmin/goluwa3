@@ -1,7 +1,7 @@
 local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
-local Skeleton = import("goluwa/render3d/skeleton.lua")
-local Rig = import("goluwa/render3d/rig.lua")
+local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
+local Rig = import("goluwa/render3d/animation/rig.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local META = objects.CreateTemplate("armature")
 META.Is3D = true

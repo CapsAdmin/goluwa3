@@ -105,7 +105,7 @@ do
 	local function init()
 		if clips then return end
 
-		clips = import("goluwa/render3d/clips.lua")
+		clips = import("goluwa/render3d/animation/clips.lua")
 		clips.Define(
 			"hl2_ball_explode",
 			{

@@ -17,7 +17,7 @@ local R = vfs.GetAbsolutePath
 local ffi = require("ffi")
 local bit = require("bit")
 local fs = import("goluwa/filesystem/fs.lua")
-local Skeleton = import("goluwa/render3d/skeleton.lua")
+local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
 local lod = import("goluwa/render3d/lod.lua")
 local half_to_float = mdl_codec.HalfToFloat
 

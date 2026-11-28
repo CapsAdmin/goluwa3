@@ -21,7 +21,7 @@ Trees, grass, rocks, flowers, bushes, ferns, mushrooms, logs and litter, made in
 
 ## Wind
 
-- Bending is shared engine code in `goluwa/render3d/deformation.lua`. Parts of a model share `BendHeight`; materials set `Bending` and `DetailBending`. Vertex colour: r flutter, g phase, b stiffness (1 rigid). Main bending sways the model about its root; detail bending moves vertices by `1 - b`, so b marks where the pivots are. See [crysis.md](crysis.md) for how this maps onto CryEngine's `_DetailBending`.
+- Bending is shared engine code in `goluwa/render3d/animation/deformation.lua`. Parts of a model share `BendHeight`; materials set `Bending` and `DetailBending`. Vertex colour: r flutter, g phase, b stiffness (1 rigid). Main bending sways the model about its root; detail bending moves vertices by `1 - b`, so b marks where the pivots are. See [crysis.md](crysis.md) for how this maps onto CryEngine's `_DetailBending`.
 - Trunks are rigid; branches lose stiffness with reach from their parent (`trees.Stiffness`, `trees.StiffnessAlong`). Small plants need their own amplitudes (`SMALL` in `materials.lua`); tree amplitudes on a small blade stretch it many times its length.
 - The clock is `atmosphere.GetWindTime()`/`GetWindDetailTime()`, scaled by `weather.SetWindTimeScale` (0 stops plants). Far plants blend to their rest pose (`r_wind_still_pixels`), identically in every pass so a plant and its shadow stop together.
 - Every consumer (raster, translucent, shadow maps, the visibility buffer's animate pass, ray traced copies) calls the one `deform()` in `deformation.lua`; deformed positions are not cached for the raster.

@@ -11,7 +11,7 @@ local meshes = import("goluwa/render3d/scene/meshes.lua")
 local opacity_micromaps = import("goluwa/render3d/scene/opacity_micromaps.lua")
 local deformed_copies, parts, tessellation
 local accel = import("goluwa/render3d/scene/accel.lua")
-local skinning = import("goluwa/render3d/skinning.lua")
+local skinning = import("goluwa/render3d/animation/skinning.lua")
 local cluster_rt = import("goluwa/render3d/scene/cluster_rt.lua")
 local instances = {}
 local TLASInstance = vulkan.vk.VkAccelerationStructureInstanceKHR

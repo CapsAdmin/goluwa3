@@ -52,7 +52,7 @@ local function init()
 	if clips then return end
 
 	vfx = import("goluwa/render3d/vfx/vfx.lua")
-	clips = import("goluwa/render3d/clips.lua")
+	clips = import("goluwa/render3d/animation/clips.lua")
 	sprites = import("goluwa/render3d/vfx/sprites.lua")
 	sounds = import("lua/sounds.lua")
 	sound_profiles = import("lua/sound_profiles.lua")

@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local Skeleton = import("goluwa/render3d/skeleton.lua")
+local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
 local ffi = require("ffi")
 
 local function join(...)
