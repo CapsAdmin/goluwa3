@@ -23,32 +23,34 @@ return RenderPass.RegisterPass{
 	Pipelines = {
 		{
 			Name = "mirage_shimmer",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "shimmer_data",
-						Block = {
-							render3d.camera_block,
-							gbuffer_layout.block,
-							mirage.block,
-							{"source_tex", "int"},
-							{"heat_tex", "int"},
-						},
-						Write = function(self, block)
-							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("mirage_shimmer"))
-							block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "shimmer_data",
+					Block = {
+						render3d.camera_block,
+						gbuffer_layout.block,
+						mirage.block,
+						{"source_tex", "int"},
+						{"heat_tex", "int"},
 					},
+					Write = function(self, block)
+						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("mirage_shimmer"))
+						block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
+						return block
+					end,
 				},
-				Shader = glsl_common.GetNoiseGLSL() .. gbuffer_layout.GetDecodeGLSL("shimmer_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shimmer_data") .. screen_reconstruct.GetViewRayFromUVGLSL("shimmer_data") .. screen_refraction.GetGLSL("shimmer_data") .. mirage.GetGLSL("shimmer_data") .. [[
+			},
+			Shader = glsl_common.GetNoiseGLSL() .. gbuffer_layout.GetDecodeGLSL("shimmer_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shimmer_data") .. screen_reconstruct.GetViewRayFromUVGLSL("shimmer_data") .. screen_refraction.GetGLSL("shimmer_data") .. mirage.GetGLSL("shimmer_data") .. [[
 				ivec2 render_pixel(vec2 uv) {
 					ivec2 size = textureSize(TEXTURE(shimmer_data.depth_tex), 0);
 					return clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
 				}
 
 				void main() {
+				if (!pass_init()) return;
 					vec2 uv = in_uv;
 					vec4 scene = texture(TEXTURE(shimmer_data.source_tex), uv);
 					ivec2 pixel = render_pixel(uv);
@@ -94,7 +96,6 @@ return RenderPass.RegisterPass{
 					set_color(texture(TEXTURE(shimmer_data.source_tex), uv + wobble * vec2(shimmer_data.projection[0][0], shimmer_data.projection[1][1]) * 0.5));
 				}
 			]],
-			},
 		},
 	},
 }

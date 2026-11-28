@@ -23,53 +23,54 @@ return RenderPass.RegisterPass{
 	Pipelines = {
 		{
 			Name = "screen_fields",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "sf_data",
-						Block = {
-							render3d.camera_block,
-							{"source_tex", "int"},
-							{"depth_tex", "int"},
-							{"count", "int"},
-							{"time", "float"},
-							post_source.pre_exposure_block,
-							{"shape", "vec4", MAX},
-							{"look", "vec4", MAX},
-							{"grade", "vec4", MAX},
-							{"dim", "vec4", MAX},
-						},
-						Write = function(self, block)
-							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("screen_fields"))
-							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
-							block.time = system.GetElapsedTime() % 1000
-							local fields = screen_fields.fields
-							block.count = #fields
-
-							for i, field in ipairs(fields) do
-								local slot = i - 1
-								local intensity = screen_fields.GetIntensity(field)
-								block.shape[slot][0] = field.position.x
-								block.shape[slot][1] = field.position.y
-								block.shape[slot][2] = field.position.z
-								block.shape[slot][3] = screen_fields.GetRadius(field)
-								block.look[slot][0] = field.Thickness
-								block.look[slot][1] = field.Blur
-								block.look[slot][2] = field.Ring
-								block.look[slot][3] = field.Aberration
-								block.grade[slot][0] = field.Darken
-								block.grade[slot][1] = field.Haze
-								block.grade[slot][2] = field.Zoom
-								block.grade[slot][3] = intensity
-								block.dim[slot][0] = field.Brightness
-							end
-
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "sf_data",
+					Block = {
+						render3d.camera_block,
+						{"source_tex", "int"},
+						{"depth_tex", "int"},
+						{"count", "int"},
+						{"time", "float"},
+						post_source.pre_exposure_block,
+						{"shape", "vec4", MAX},
+						{"look", "vec4", MAX},
+						{"grade", "vec4", MAX},
+						{"dim", "vec4", MAX},
 					},
+					Write = function(self, block)
+						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("screen_fields"))
+						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
+						block.time = system.GetElapsedTime() % 1000
+						local fields = screen_fields.fields
+						block.count = #fields
+
+						for i, field in ipairs(fields) do
+							local slot = i - 1
+							local intensity = screen_fields.GetIntensity(field)
+							block.shape[slot][0] = field.position.x
+							block.shape[slot][1] = field.position.y
+							block.shape[slot][2] = field.position.z
+							block.shape[slot][3] = screen_fields.GetRadius(field)
+							block.look[slot][0] = field.Thickness
+							block.look[slot][1] = field.Blur
+							block.look[slot][2] = field.Ring
+							block.look[slot][3] = field.Aberration
+							block.grade[slot][0] = field.Darken
+							block.grade[slot][1] = field.Haze
+							block.grade[slot][2] = field.Zoom
+							block.grade[slot][3] = intensity
+							block.dim[slot][0] = field.Brightness
+						end
+
+						return block
+					end,
 				},
-				Shader = post_source.GetCompressGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("sf_data") .. screen_reconstruct.GetWorldRayGLSL("sf_data") .. [[
+			},
+			Shader = post_source.GetCompressGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("sf_data") .. screen_reconstruct.GetWorldRayGLSL("sf_data") .. [[
 			const int TAPS = ]] .. TAPS .. [[;
 
 			float hash21(vec2 p) {
@@ -83,17 +84,18 @@ return RenderPass.RegisterPass{
 			}
 
 			void main() {
+				if (!pass_init()) return;
 				ivec2 size = textureSize(TEXTURE(sf_data.source_tex), 0);
 				vec2 uv = in_uv;
 				float aspect = float(size.x) / float(size.y);
-				float depth = texelFetch(TEXTURE(sf_data.depth_tex), ivec2(gl_FragCoord.xy * vec2(textureSize(TEXTURE(sf_data.depth_tex), 0)) / vec2(size)), 0).r;
+				float depth = texelFetch(TEXTURE(sf_data.depth_tex), ivec2(pass_coord * vec2(textureSize(TEXTURE(sf_data.depth_tex), 0)) / vec2(size)), 0).r;
 				vec3 world = depth > 0.0 ? get_world_pos(uv, depth) : sf_data.camera_position + get_world_ray() * (]] .. SKY_DISTANCE .. [[.0 * sf_data.view_scale);
 				vec2 offset = vec2(0.0);
 				vec2 blur = vec2(0.0);
 				vec2 chroma = vec2(0.0);
 				float darken = 0.0;
 				float brightness = 0.25;
-				float jitter = hash21(gl_FragCoord.xy);
+				float jitter = hash21(pass_coord);
 
 				for (int i = 0; i < sf_data.count; i++) {
 					vec4 shape = sf_data.shape[i];
@@ -147,7 +149,6 @@ return RenderPass.RegisterPass{
 				set_color(vec4(color, 1.0 - clamp(darken, 0.0, 1.0)));
 			}
 		]],
-			},
 		},
 	},
 }

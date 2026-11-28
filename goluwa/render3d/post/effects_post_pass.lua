@@ -30,33 +30,34 @@ table.insert(
 	passes,
 	{
 		Name = "effects_post",
+		ComputePass = true,
+		StorageImages = {{Attachment = "color"}},
 		LazyFramebuffers = true,
 		IsEnabled = translucent_extras.IsPostActive,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "effects_post_data",
-					Block = {
-						{"source_tex", "int"},
-						{"layer_tex", "int"},
-					},
-					Write = function(self, block)
-						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("effects_post"))
-						block.layer_tex = self:GetTextureIndex(post_source.GetEffectLayerTexture())
-						return block
-					end,
+		UniformBuffers = {
+			{
+				Name = "effects_post_data",
+				Block = {
+					{"source_tex", "int"},
+					{"layer_tex", "int"},
 				},
+				Write = function(self, block)
+					block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("effects_post"))
+					block.layer_tex = self:GetTextureIndex(post_source.GetEffectLayerTexture())
+					return block
+				end,
 			},
-			Shader = [[
+		},
+		Shader = [[
 				void main() {
-					ivec2 pixel = ivec2(gl_FragCoord.xy);
+				if (!pass_init()) return;
+					ivec2 pixel = pass_pixel;
 					vec4 scene = texelFetch(TEXTURE(effects_post_data.source_tex), pixel, 0);
-					vec4 layer = textureLod(TEXTURE(effects_post_data.layer_tex), gl_FragCoord.xy / vec2(textureSize(TEXTURE(effects_post_data.source_tex), 0)), 0.0);
+					vec4 layer = textureLod(TEXTURE(effects_post_data.layer_tex), pass_coord / vec2(textureSize(TEXTURE(effects_post_data.source_tex), 0)), 0.0);
 					set_color(vec4(scene.rgb * (1.0 - min(layer.a, 1.0)) + layer.rgb, scene.a));
 				}
 			]],
-		},
 	}
 )
 return RenderPass.RegisterPass{

@@ -834,63 +834,64 @@ local integrate_pass = {
 }
 local composite_pass = {
 	Name = "volumetric_fog",
+	ComputePass = true,
+	StorageImages = {{Attachment = "color"}},
 	ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-	Fragment = {
-		DescriptorSets = {
-			{
-				type = "combined_image_sampler",
-				binding_index = 0,
-				set_index = 2,
-				args = froxel_fog.GetVolumeDescriptor,
-			},
+	DescriptorSets = {
+		{
+			type = "combined_image_sampler",
+			binding_index = 0,
+			set_index = 2,
+			args = froxel_fog.GetVolumeDescriptor,
 		},
-		CustomDeclarations = [[
+	},
+	CustomDeclarations = [[
 			layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
 		]],
-		UniformBuffers = {
-			{
-				Name = "fog_data",
-				Block = {
-					render3d.camera_block,
-					gbuffer_layout.block,
-					{"source_tex", "int"},
-					{"water_distance_tex", "int"},
-					{"gi_screen_tex", "int"},
-					{"lights", "uint64_t"},
-					{"light_count", "int"},
-					{"shadows", scene_lights.BuildShadowsBlockLayout()},
-					atmosphere.GetBlockLayout(),
-					post_source.pre_exposure_block,
-					{"cloud_view_tex", "int"},
-					{"cloud_view_depth_tex", "int"},
-					{"frame", "int"},
-					{"fluid_scatter_tex", "int"},
-					{"fluid_transmittance_tex", "int"},
-				},
-				Write = function(self, block)
-					local cloud_view, cloud_view_depth = clouds.GetViewTextures()
-					block.cloud_view_tex = cloud_view and self:GetTextureIndex(cloud_view) or -1
-					block.cloud_view_depth_tex = cloud_view and self:GetTextureIndex(cloud_view_depth) or -1
-					block.frame = system.GetFrameNumber() % 64
-					block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("volumetric_fog"))
-
-					if fluid_volumes.HasRaymarched() then
-						local scatter, transmittance = fluid_volume_passes.GetViewTextures()
-						block.fluid_scatter_tex = self:GetTextureIndex(scatter)
-						block.fluid_transmittance_tex = self:GetTextureIndex(transmittance)
-					else
-						block.fluid_scatter_tex = -1
-						block.fluid_transmittance_tex = -1
-					end
-
-					write_water_distance_texture(self, block, "water_distance_tex")
-					write_gi_screen_texture(self, block, "gi_screen_tex")
-					medium_lighting.WriteLightsBlock(self, block)
-					return block
-				end,
+	UniformBuffers = {
+		{
+			Name = "fog_data",
+			Block = {
+				render3d.camera_block,
+				gbuffer_layout.block,
+				{"source_tex", "int"},
+				{"water_distance_tex", "int"},
+				{"gi_screen_tex", "int"},
+				{"lights", "uint64_t"},
+				{"light_count", "int"},
+				{"shadows", scene_lights.BuildShadowsBlockLayout()},
+				atmosphere.GetBlockLayout(),
+				post_source.pre_exposure_block,
+				{"cloud_view_tex", "int"},
+				{"cloud_view_depth_tex", "int"},
+				{"frame", "int"},
+				{"fluid_scatter_tex", "int"},
+				{"fluid_transmittance_tex", "int"},
 			},
+			Write = function(self, block)
+				local cloud_view, cloud_view_depth = clouds.GetViewTextures()
+				block.cloud_view_tex = cloud_view and self:GetTextureIndex(cloud_view) or -1
+				block.cloud_view_depth_tex = cloud_view and self:GetTextureIndex(cloud_view_depth) or -1
+				block.frame = system.GetFrameNumber() % 64
+				block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("volumetric_fog"))
+
+				if fluid_volumes.HasRaymarched() then
+					local scatter, transmittance = fluid_volume_passes.GetViewTextures()
+					block.fluid_scatter_tex = self:GetTextureIndex(scatter)
+					block.fluid_transmittance_tex = self:GetTextureIndex(transmittance)
+				else
+					block.fluid_scatter_tex = -1
+					block.fluid_transmittance_tex = -1
+				end
+
+				write_water_distance_texture(self, block, "water_distance_tex")
+				write_gi_screen_texture(self, block, "gi_screen_tex")
+				medium_lighting.WriteLightsBlock(self, block)
+				return block
+			end,
 		},
-		Shader = [[
+	},
+	Shader = [[
 			#define ATMOSPHERE_LOG_MARCH 1
 		]] .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("fog_data") .. [[
 
@@ -975,6 +976,7 @@ local composite_pass = {
 			}
 
 			void main() {
+				if (!pass_init()) return;
 				float pre_exposure = get_pre_exposure();
 				vec4 scene = texture(TEXTURE(fog_data.source_tex), in_uv);
 				scene.rgb /= pre_exposure;
@@ -996,7 +998,7 @@ local composite_pass = {
 				vec3 sun_dir = get_current_primary_sun_direction();
 				vec3 ray_dir = normalize(mat3(fog_data.inv_view) * view_dir);
 				skybox_feel = get_skybox_feel(ray_dir, fog_data.camera_position.xyz);
-				fog_jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * float(fog_data.frame), vec2(0.06711056, 0.00583715))));
+				fog_jitter = fract(52.9829189 * fract(dot(pass_coord + 5.588238 * float(fog_data.frame), vec2(0.06711056, 0.00583715))));
 				vec4 cloud = vec4(0.0, 0.0, 0.0, 1.0);
 				float cloud_depth = 1e30;
 				vec3 cloud_front = vec3(0.0);
@@ -1092,7 +1094,6 @@ local composite_pass = {
 				set_color(vec4(min(color * pre_exposure, vec3(65504.0)), scene.a));
 			}
 		]],
-	},
 	OnPreDraw = function(self, cmd, frame)
 		froxel_fog.BindVolume(self, frame)
 	end,

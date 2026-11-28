@@ -269,13 +269,14 @@ return RenderPass.RegisterPass{
 		},
 		{
 			Name = "motion_blur",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}, {Attachment = "blurred_motion"}},
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"color", "rgba"}},
 				{"r16g16_sfloat", {"blurred_motion", "rg"}},
 			},
-			Fragment = {
-				UniformBuffers = {uniform_buffer(true)},
-				Shader = post_source.GetCompressGLSL() .. BLUR_GLSL .. [[
+			UniformBuffers = {uniform_buffer(true)},
+			Shader = post_source.GetCompressGLSL() .. BLUR_GLSL .. [[
 			const int MIN_SAMPLES = ]] .. MIN_SAMPLES .. [[;
 			const int MAX_SAMPLES = ]] .. MAX_SAMPLES .. [[;
 
@@ -288,8 +289,9 @@ return RenderPass.RegisterPass{
 			}
 
 			void main() {
+				if (!pass_init()) return;
 				init_blur();
-				ivec2 pixel = ivec2(gl_FragCoord.xy);
+				ivec2 pixel = pass_pixel;
 				vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
 				exposure = mb_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 				vec4 center = texelFetch(TEXTURE(mb_data.source_tex), pixel, 0);
@@ -298,7 +300,7 @@ return RenderPass.RegisterPass{
 				vec2 center_blur = motion_to_blur(center_motion);
 				float center_z = get_view_depth(uv, center_depth);
 
-				float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)) + float(mb_data.frame % 8) * 0.618034));
+				float jitter = fract(52.9829189 * fract(dot(pass_coord, vec2(0.06711056, 0.00583715)) + float(mb_data.frame % 8) * 0.618034));
 				float reach_scale = mb_data.trailing != 0 ? 1.0 : 2.0;
 				vec2 direction = center_blur;
 				ivec2 tiles = textureSize(TEXTURE(mb_data.tiles_tex), 0);
@@ -360,7 +362,6 @@ return RenderPass.RegisterPass{
 				set_blurred_motion(motion_sum / total);
 			}
 		]],
-			},
 		},
 	},
 }
