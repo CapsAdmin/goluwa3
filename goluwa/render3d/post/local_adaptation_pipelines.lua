@@ -104,7 +104,6 @@ return {
 		ColorFormat = {{"r32g32b32a32_sfloat", {"grid", "rgba"}}},
 		FramebufferSize = {x = GRID_X * GRID_Z, y = GRID_Y},
 		FramebufferCount = 1,
-		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
 			{
 				Name = "out_grid",

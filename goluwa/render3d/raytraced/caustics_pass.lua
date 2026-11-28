@@ -23,7 +23,6 @@ if not optical_rays.RAY_QUERY then
 	}
 end
 
-local LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local PHOTON_LOCAL_SIZE = {x = 64, y = 1, z = 1}
 local PHOTON_ROW = 65536
 local BINDING_RAW = 2
@@ -66,7 +65,6 @@ local function filter_pass(name, vertical)
 				{"r16g16b16a16_sfloat", {name .. "_wide", "rgba"}},
 			},
 		FramebufferCount = 1,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = vertical and
 			{
 				{
@@ -363,7 +361,6 @@ return RenderPass.RegisterPass{
 				{"r16g16b16a16_sfloat", {"caustics_geometry", "rgba"}},
 			},
 			FramebufferCount = 2,
-			LocalSize = LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_caustics",

@@ -24,7 +24,6 @@ local post_source = import("goluwa/render3d/core/post_source.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
 local air_grid = import("goluwa/render3d/media/air_grid.lua")
-local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local BINDING_LIGHT_GRID = 5
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
 local SCREEN_SHADOW_MAX_STEPS = 64
@@ -309,7 +308,6 @@ return RenderPass.RegisterPass{
 				{"r16g16b16a16_sfloat", {"direct_specular", "rgba"}},
 			},
 			FramebufferCount = 1,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_direct_diffuse",
@@ -390,7 +388,6 @@ return RenderPass.RegisterPass{
 				{"r16g16b16a16_sfloat", {"subsurface_diffuse", "rgba"}},
 			},
 			FramebufferCount = 1,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_color",
@@ -730,7 +727,6 @@ return RenderPass.RegisterPass{
 				{"r16g16b16a16_sfloat", {"color", "rgba"}},
 			},
 			FramebufferCount = 1,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_color",

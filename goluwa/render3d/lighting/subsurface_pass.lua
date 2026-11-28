@@ -3,7 +3,6 @@ local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local TAPS = 10
 local EXTENT_MM = 24
 local MIN_EXTENT_PIXELS = 0.5
@@ -141,7 +140,6 @@ return RenderPass.RegisterPass{
 			ComputePass = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 1,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_color",
@@ -163,7 +161,6 @@ return RenderPass.RegisterPass{
 			ComputePass = true,
 			ColorFormat = {{"r8_unorm", {"unused", "r"}}},
 			FramebufferCount = 1,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "scene_color",

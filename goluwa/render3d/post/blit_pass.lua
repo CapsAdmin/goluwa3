@@ -19,7 +19,6 @@ import("goluwa/render3d/post/bloom.lua")
 local assets = import("goluwa/assets.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local hdr_output = import("goluwa/render/hdr_output.lua")
-local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local LOG_EXPOSURE_AT_EV0 = exposure_model.LOG_EXPOSURE_AT_EV0
 pvars.StartGroup("Post", "Camera effects", {store = false})
 local grain_enabled = pvars.Setup2{
@@ -491,7 +490,6 @@ glare_pass = {
 	TimingGroup = "bloom",
 	ComputePass = true,
 	ColorFormat = {{"r16g16b16a16_sfloat", {"glare", "rgba"}}},
-	LocalSize = COMPUTE_LOCAL_SIZE,
 	StorageImages = {
 		{
 			Name = "out_glare",
@@ -889,7 +887,6 @@ for _, pass in ipairs{
 		Name = "blit_compute",
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		LocalSize = COMPUTE_LOCAL_SIZE,
 		StorageBuffers = {{binding_index = 18}, {binding_index = 19}},
 		OnPreDraw = function(self, cmd, frame, desc)
 			local buffer = grade.GetHistogramBuffer()

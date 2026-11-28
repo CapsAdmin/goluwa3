@@ -27,7 +27,6 @@ if not optical_rays.RAY_QUERY then
 	}
 end
 
-local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local BINDING_LIGHT_GRID = 5
 local BINDING_PHOTONS = 10
 local PHOTON_LOCAL_SIZE = {x = 64, y = 1, z = 1}
@@ -935,7 +934,6 @@ return RenderPass.RegisterPass{
 				{"r16g16b16a16_sfloat", {"path_trace_view", "rgba"}},
 			},
 			FramebufferCount = 1,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "path_accum",

@@ -687,7 +687,6 @@ local function pass_probe_data()
 		ColorFormat = {{"r32g32b32a32_sfloat", {"radiance_cache_probe_data", "rgba"}}},
 		FramebufferSize = {x = P * P, y = P * CASCADES},
 		FramebufferCount = 1,
-		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
 			{
 				Name = "out_data",
@@ -841,7 +840,6 @@ local function pass_guide()
 			y = P * radiance_cache.GUIDE_TEXELS * CASCADES,
 		},
 		FramebufferCount = 1,
-		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
 			{
 				Name = "guide_atlas",
@@ -986,7 +984,6 @@ local function pass_probe_debug()
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"radiance_cache_probe_debug", "rgba"}}},
 		FramebufferCount = 1,
-		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
 			{
 				Name = "out_color",
@@ -1204,7 +1201,6 @@ local function pass_scene_debug()
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"radiance_cache_scene_debug", "rgba"}}},
 		FramebufferCount = 1,
-		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
 			{
 				Name = "out_color",

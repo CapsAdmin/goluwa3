@@ -719,7 +719,6 @@ list.insert(
 		},
 		FramebufferCount = 2,
 		LazyFramebuffers = true,
-		LocalSize = {x = 8, y = 8, z = 1},
 		RayGeneration = RAY_QUERY and scene_hits.GetRayGeneration(reorder_pvar:Get()) or nil,
 		StorageImages = {
 			{

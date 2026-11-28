@@ -1861,7 +1861,6 @@ void main() {
 			}
 			pipeline = render.CreateComputePipeline{
 				name = config.name or "shade_" .. debug.getinfo(2, "S").short_src:match("([^/]+)%.lua$"),
-				LocalSize = {x = 8, y = 8, z = 1},
 				shader_stages = {
 					{
 						type = "compute",

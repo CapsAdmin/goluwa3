@@ -257,7 +257,6 @@ local function get_compute(name, images, declarations, shader)
 	compute[name] = EasyPipelineCompute.New{
 		Name = "frame_generation_" .. name,
 		DescriptorSetCount = MAX_FRAMES * SLOTS_PER_FRAME,
-		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = images,
 		UniformBuffers = {
 			{Name = "fi", Block = FI_BLOCK, Write = write_fi},

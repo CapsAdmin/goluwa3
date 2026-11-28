@@ -130,7 +130,6 @@ return RenderPass.RegisterPass{
 			IsEnabled = is_enabled,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 1,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{
 					Name = "dlss_output",

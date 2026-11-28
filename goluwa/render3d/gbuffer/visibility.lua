@@ -620,7 +620,6 @@ do
 		classify = EasyPipelineCompute.New{
 			Name = "visibility_classify",
 			DescriptorSetCount = get_descriptor_count(),
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = get_storage_images(0),
 			Block = job_block,
 			Write = write_job_block,
@@ -805,7 +804,6 @@ do
 		resolves[bin] = EasyPipelineCompute.New{
 			Name = "visibility_resolve",
 			DescriptorSetCount = get_descriptor_count(),
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = get_storage_images(#gbuffer_layout.targets),
 			UniformBuffers = {camera.block},
 			Block = job_block,

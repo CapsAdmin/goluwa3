@@ -12,7 +12,6 @@ local light_occlusion = import("goluwa/render3d/lighting/light_occlusion.lua")
 local optical_rays = import("goluwa/render3d/raytraced/optical_rays.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
-local LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local BINDING_LIGHT_GRID = 5
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
 local FILTER_ITERATIONS = 3
@@ -90,7 +89,6 @@ local function pass_filter(iteration)
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {filter_name(iteration), "rgba"}}},
 		FramebufferCount = 1,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			{
 				Name = "out_visibility",
@@ -166,7 +164,6 @@ local passes = {
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"ray_shadow_raw", "rgba"}}},
 		FramebufferCount = 1,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			{
 				Name = "out_raw",
@@ -231,7 +228,6 @@ local passes = {
 			{"r16g16_sfloat", {"ray_shadow_normal", "rg"}},
 		},
 		FramebufferCount = 2,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			{
 				Name = "out_visibility",

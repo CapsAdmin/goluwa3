@@ -208,7 +208,6 @@ local function build_trace_pipeline()
 	return EasyPipelineCompute.New{
 		Name = "light_occlusion_trace",
 		DescriptorSetCount = get_frame_span(),
-		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
 			{
 				Name = "light_oct_map",
@@ -305,7 +304,6 @@ local function build_blur_pipeline(horizontal)
 	return EasyPipelineCompute.New{
 		Name = horizontal and "light_occlusion_blur_x" or "light_occlusion_blur_y",
 		DescriptorSetCount = get_frame_span(),
-		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
 			{Name = "blur_src", Format = "rg32f", Access = "readonly", Type = "image2DArray"},
 			{
@@ -401,7 +399,6 @@ local function build_mip_pipeline(levels)
 	return EasyPipelineCompute.New{
 		Name = "light_occlusion_mips",
 		DescriptorSetCount = get_frame_span(),
-		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = storage_images,
 		UniformBuffers = {
 			{

@@ -81,7 +81,6 @@ local function get_pipelines()
 	pipelines = {
 		clear = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{Name = "target", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
 			},
@@ -96,7 +95,6 @@ local function get_pipelines()
 		},
 		present = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{Name = "idx", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
 				{Name = "out_tex", Format = "rgba8", Access = "writeonly"},
@@ -148,7 +146,6 @@ local function get_pipelines()
 		},
 		snow = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{Name = "idx_out", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
 			},
@@ -200,7 +197,6 @@ local function get_pipelines()
 		},
 		burn = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{Name = "pt_in", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
 				{Name = "pt_out", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
@@ -316,7 +312,6 @@ local function get_pipelines()
 		},
 		smoke = EasyPipelineCompute.New{
 			DescriptorSetCount = 1024,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{Name = "fire_in", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
 				{Name = "fire_out", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
@@ -357,7 +352,6 @@ local function get_pipelines()
 		},
 		water = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{Name = "page_cur", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
 				{Name = "page_next", Format = "r32ui", Type = "uimage2D"},
@@ -424,7 +418,6 @@ local function get_pipelines()
 		},
 		water_blobs = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{Name = "page_cur", Format = "r32ui", Type = "uimage2D"},
 			},

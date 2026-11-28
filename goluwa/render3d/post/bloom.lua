@@ -8,7 +8,6 @@ local exposure_model = import("goluwa/render3d/post/exposure.lua")
 local eye_glare = import("goluwa/render3d/post/eye_glare.lua")
 local lens_flare = import("goluwa/render3d/post/lens_flare.lua")
 local LEVELS = 10
-local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local ENERGY_PER_OCTAVE = 0.0191 * math.log(2)
 local MIN_DEGREES = 0.1
 local MAX_DEGREES = 30
@@ -226,7 +225,6 @@ local function build_pass(name, scale, shader, sampled_images, write)
 		ComputePass = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"bloom", "rgba"}}},
 		Scale = scale,
-		LocalSize = COMPUTE_LOCAL_SIZE,
 		StorageImages = {
 			{
 				Name = "out_bloom",

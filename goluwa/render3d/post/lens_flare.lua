@@ -8,7 +8,6 @@ local eye_glare = import("goluwa/render3d/post/eye_glare.lua")
 local lens = import("goluwa/render3d/post/lens.lua")
 local Texture = import("goluwa/render/texture.lua")
 local ffi = require("ffi")
-local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local TILE_SCALE = 1 / 32
 local SOURCES = 16
 local SELECT_THREADS = 256
@@ -650,7 +649,6 @@ end
 lens_flare.psf_passes = {
 	psf_pass{
 		Name = "lens_vignette",
-		LocalSize = {x = 8, y = 8, z = 1},
 		IsEnabled = function()
 			local built = lens_flare.GetLens()
 			return built ~= nil and not lens_flare.IsVignetteReady(built)
@@ -757,7 +755,6 @@ lens_flare.psf_passes = {
 	},
 	psf_pass{
 		Name = "lens_psf_field",
-		LocalSize = {x = 8, y = 8, z = 1},
 		groups = function()
 			return eye_psf.GRID / 8, eye_psf.GRID / 8
 		end,
@@ -871,7 +868,6 @@ lens_flare.psf_passes = {
 	fft_pass("lens_psf_columns", true),
 	psf_pass{
 		Name = "lens_psf_polar",
-		LocalSize = {x = 8, y = 8, z = 1},
 		groups = function()
 			return eye_psf.ANGLES / 8, math.ceil(eye_psf.RADII / 8)
 		end,
@@ -1206,7 +1202,6 @@ lens_flare.passes = {
 		},
 		FramebufferCount = 1,
 		Scale = TILE_SCALE,
-		LocalSize = COMPUTE_LOCAL_SIZE,
 		StorageImages = {
 			{
 				Name = "out_sum",
@@ -1544,7 +1539,6 @@ lens_flare.passes = {
 		ColorFormat = {{"r16g16b16a16_sfloat", {"lens_ghosts", "rgba"}}},
 		FramebufferCount = 1,
 		Scale = 0.5,
-		LocalSize = COMPUTE_LOCAL_SIZE,
 		StorageImages = {
 			{
 				Name = "out_ghosts",

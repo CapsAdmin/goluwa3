@@ -120,7 +120,6 @@ scopes.resolve_pass = {
 	FramebufferSize = {x = scopes.MAX_COLUMNS, y = scopes.MAX_COLUMNS / 2},
 	IsEnabled = scopes.IsWaveformActive,
 	FramebufferCount = 1,
-	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
 			Name = "out_waveform",

@@ -24,7 +24,6 @@ return RenderPass.RegisterPass{
 		{
 			Name = "terrain_shadow",
 			ComputePass = true,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{
 					Name = "out_shadow",

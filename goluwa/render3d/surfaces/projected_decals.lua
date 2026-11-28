@@ -995,7 +995,6 @@ do
 		pipeline = EasyPipelineCompute.New{
 			Name = "projected_decals",
 			DescriptorSetCount = SLOTS,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = storage_images,
 			UniformBuffers = {
 				{

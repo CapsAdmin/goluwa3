@@ -23,7 +23,6 @@ local function get_pipeline()
 	state.pipeline = EasyPipelineCompute.New{
 		Name = "snow_cover",
 		DescriptorSetCount = SLOTS,
-		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {{Name = "snow_map", Format = "rg32f", Access = "writeonly"}},
 		SampledImages = {{Name = "shelter"}},
 		UniformBuffers = {
@@ -120,7 +119,6 @@ do
 		pipeline = EasyPipelineCompute.New{
 			Name = "snow_cover_edge",
 			DescriptorSetCount = SLOTS,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{Name = "edge_map", Format = "rg32f", Access = "writeonly"},
 				{Name = "raw_map", Format = "rg32f", Access = "readonly"},
@@ -196,7 +194,6 @@ do
 		pipelines[axis] = EasyPipelineCompute.New{
 			Name = "snow_cover_smooth_" .. axis,
 			DescriptorSetCount = SLOTS,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = axis == 1 and
 				{
 					{Name = "source_map", Format = "rg32f", Access = "readonly"},
@@ -286,7 +283,6 @@ do
 		pipelines[level] = EasyPipelineCompute.New{
 			Name = "snow_cover_tiles_" .. level,
 			DescriptorSetCount = SLOTS,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{Name = "tile_map", Format = "rg32f", Access = "writeonly"},
 				{Name = "source_map", Format = "rg32f", Access = "readonly"},

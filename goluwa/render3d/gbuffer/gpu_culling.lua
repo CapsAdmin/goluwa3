@@ -34,7 +34,6 @@ function gpu_culling.Initialize()
 		gpu_culling.main_view_hiz_build_pass = EasyPipelineCompute.New{
 			DescriptorSetCount = hiz_descriptor_set_count,
 			Name = "gpu_culling_main_view_hiz_copy",
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {{Name = "out_hiz", Format = "r32f", Access = "writeonly"}},
 			SampledImages = {{Name = "source_depth_tex"}},
 			Shader = [[
@@ -57,7 +56,6 @@ function gpu_culling.Initialize()
 		gpu_culling.main_view_hiz_reduce_pass = EasyPipelineCompute.New{
 			DescriptorSetCount = hiz_descriptor_set_count,
 			Name = "gpu_culling_main_view_hiz_reduce",
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
 				{Name = "source_hiz", Format = "r32f", Access = "readonly"},
 				{Name = "out_hiz", Format = "r32f", Access = "writeonly"},

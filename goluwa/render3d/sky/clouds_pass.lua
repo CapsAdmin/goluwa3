@@ -227,7 +227,6 @@ local shadow_pass = {
 	Name = "clouds_shadow",
 	ComputePass = true,
 	ComputeInput = true,
-	LocalSize = {x = 8, y = 8, z = 1},
 	IsEnabled = is_active,
 	StorageImages = {
 		{
@@ -300,7 +299,6 @@ local shadow_pass = {
 local sky_pass = {
 	Name = "clouds_sky",
 	ComputePass = true,
-	LocalSize = {x = 8, y = 8, z = 1},
 	IsEnabled = is_active,
 	StorageImages = {
 		{
@@ -361,7 +359,6 @@ local sky_pass = {
 local trace_pass = {
 	Name = "clouds_trace",
 	ComputePass = true,
-	LocalSize = {x = 8, y = 8, z = 1},
 	IsEnabled = is_active,
 	StorageImages = {
 		{
@@ -434,7 +431,6 @@ local trace_pass = {
 local reconstruct_pass = {
 	Name = "clouds_reconstruct",
 	ComputePass = true,
-	LocalSize = {x = 8, y = 8, z = 1},
 	IsEnabled = is_active,
 	StorageImages = {
 		{

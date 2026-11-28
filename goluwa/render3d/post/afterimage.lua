@@ -8,7 +8,6 @@ local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local exposure_model = import("goluwa/render3d/post/exposure.lua")
 local afterimage = {}
-local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local HALF_BLEACH_LUMINANCE = 4000
 local RECOVERY_SECONDS = 16
 local CYCLE_SECONDS = 8
@@ -165,7 +164,6 @@ afterimage.passes = {
 		},
 		FramebufferCount = 2,
 		Scale = 0.125,
-		LocalSize = COMPUTE_LOCAL_SIZE,
 		StorageImages = {
 			{
 				Name = "out_excitation",
@@ -340,7 +338,6 @@ afterimage.passes = {
 		},
 		FramebufferCount = 1,
 		Scale = 0.125,
-		LocalSize = COMPUTE_LOCAL_SIZE,
 		StorageImages = {
 			{
 				Name = "out_excitation",

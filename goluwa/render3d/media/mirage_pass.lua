@@ -11,7 +11,6 @@ local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.
 local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
 local ibl = import("goluwa/render3d/lighting/ibl.lua")
 local mirage = import("goluwa/render3d/media/mirage.lua")
-local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local SCREEN_EDGE_BLEND = 0.03
 local TRACE_REACH = 16
 return RenderPass.RegisterPass{
@@ -29,7 +28,6 @@ return RenderPass.RegisterPass{
 			ComputePass = true,
 			ColorFormat = {{"r16_sfloat", {"heat", "r"}}},
 			FramebufferCount = 1,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_heat",
@@ -106,7 +104,6 @@ return RenderPass.RegisterPass{
 			ComputePass = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 1,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_color",

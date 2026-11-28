@@ -17,7 +17,6 @@ local medium_common = import("goluwa/render3d/media/medium_common.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8, light_grid = 9}
 local SCREEN_EDGE_BLEND = 0.03
 local MAX_BOUNCES = 3
@@ -150,7 +149,6 @@ return RenderPass.RegisterPass{
 			end,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 1,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_color",

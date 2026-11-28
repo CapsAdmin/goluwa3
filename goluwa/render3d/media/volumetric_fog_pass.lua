@@ -61,7 +61,6 @@ end
 local depth_pass = {
 	Name = "volumetric_froxel_depth",
 	ComputePass = true,
-	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
 			Name = "out_depth",
@@ -129,7 +128,6 @@ local depth_pass = {
 local gi_pass = {
 	Name = "volumetric_froxel_gi",
 	ComputePass = true,
-	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
 			Name = "out_gi",
@@ -359,7 +357,6 @@ local gi_pass = {
 local scatter_pass = {
 	Name = "volumetric_froxel_scatter",
 	ComputePass = true,
-	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
 			Name = "out_scatter",
@@ -564,7 +561,6 @@ local scatter_pass = {
 local temporal_pass = {
 	Name = "volumetric_froxel_temporal",
 	ComputePass = true,
-	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
 			Name = "out_scatter",
@@ -735,7 +731,6 @@ local temporal_pass = {
 local integrate_pass = {
 	Name = "volumetric_froxel_integrate",
 	ComputePass = true,
-	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
 			Name = "out_integrated",

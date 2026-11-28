@@ -20,7 +20,6 @@ local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local radiance = import("goluwa/render3d/raytraced/radiance.lua")
 local BINDING_EMITTERS = 13
 local SCENE_BINDINGS = {scene = 10, hit = 30, materials = 11, light_grid = 12}
-local LOCAL_SIZE = {x = 8, y = 8, z = 1}
 -- decals float a hair above the surface they decorate, rays from that surface would hit their undersides
 local NO_DECALS_GLSL = string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES)
 
@@ -1069,7 +1068,6 @@ local function pass_pick()
 		ColorFormat = {{"r32_sfloat", {"restir_pick", "r", 1 / 16}}},
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = {output("out_pick", "r32f", "restir_pick", "writeonly")},
 		UniformBuffers = {restir_uniform(false)},
 		Shader = "#define RESTIR_PICK_PASS\n" .. SURFACE_GLSL .. [[
@@ -1434,7 +1432,6 @@ local function pass_rays()
 		ColorFormat = {{"r8_unorm", {"restir_traced", "r"}}},
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = {output("out_traced", "r8", "restir_traced", "writeonly")},
 		StorageBuffers = {{binding_index = BINDING_WORK_LIST}},
 		UniformBuffers = {restir_uniform(false)},
@@ -1646,7 +1643,6 @@ local function pass_trace()
 		},
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = trace_record_images("writeonly"),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {
@@ -1965,7 +1961,6 @@ local function pass_candidates()
 		},
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = list.extend(
 			{
 				output("out_a", "rgba32f", "restir_candidate_position", "writeonly"),
@@ -2234,7 +2229,6 @@ local function specular_emitter_pass(config)
 		},
 		FramebufferCount = config.FramebufferCount,
 		Scale = radiance.GetScale,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = list.extend(
 			{
 				output("out_sample", "rgba32f", config.Name .. "_sample", "writeonly"),
@@ -2481,7 +2475,6 @@ local function pass_temporal()
 		},
 		FramebufferCount = 2,
 		Scale = radiance.GetScale,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			output("out_a", "rgba32f", "restir_reservoir_position", "writeonly"),
 			output("out_b", "rgba32f", "restir_reservoir_radiance", "writeonly"),
@@ -2744,7 +2737,6 @@ local function pass_spatial()
 		},
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			output("out_raw", "rgba32f", "restir_raw", "writeonly"),
 			output("out_a", "rgba32f", "restir_spatial_position", "writeonly"),
@@ -2992,7 +2984,6 @@ local function pass_accumulate()
 		},
 		FramebufferCount = 2,
 		Scale = radiance.GetScale,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			output("out_color", "rgba32f", "restir_accumulated", "writeonly"),
 			output("out_moments", "rgba32f", "restir_history_length", "writeonly"),
@@ -3337,7 +3328,6 @@ local function pass_filter(iteration)
 		},
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
-		LocalSize = LOCAL_SIZE,
 		StorageImages = {
 			{
 				Name = "out_color",

@@ -406,7 +406,7 @@ do
 			}
 		end
 
-		local local_size = config.LocalSize
+		local local_size = config.LocalSize or {x = 8, y = 8, z = 1}
 		local local_size_glsl = ""
 		local uniform_buffer_glsl = ""
 
@@ -584,7 +584,6 @@ do
 
 		local expanded = table.shallow_copy(config)
 		expanded.StorageImages = images
-		expanded.LocalSize = config.LocalSize or {x = 8, y = 8, z = 1}
 		return expanded,
 		table.concat{
 			"ivec2 pass_pixel;\nivec2 pass_size;\nvec2 pass_coord;\nvec2 in_uv;\n",

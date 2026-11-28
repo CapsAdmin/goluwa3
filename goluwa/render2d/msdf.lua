@@ -14,7 +14,6 @@ local function get_pipelines()
 			Name = "msdf_combine",
 			DescriptorSetCount = COMPUTE_DESCRIPTOR_SET_COUNT,
 			Bindless = false,
-			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {{Name = "out_tex", Format = "rgba8", Access = "writeonly"}},
 			StorageBuffers = {{binding_index = 1}},
 			Block = {

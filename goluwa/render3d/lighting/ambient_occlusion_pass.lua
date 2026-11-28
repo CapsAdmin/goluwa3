@@ -9,7 +9,6 @@ local post_source = import("goluwa/render3d/core/post_source.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
-local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local RAY_COUNT = 32
 local SAMPLE_COUNT = ambient_occlusion.GetSamples()
 local SAMPLE_SKEW = 3.5
@@ -57,7 +56,6 @@ return RenderPass.RegisterPass{
 			},
 			FramebufferCount = 1,
 			Scale = SCALE,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_color",
@@ -347,7 +345,6 @@ return RenderPass.RegisterPass{
 			},
 			FramebufferCount = 2,
 			Scale = SCALE,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_color",
@@ -512,7 +509,6 @@ return RenderPass.RegisterPass{
 				{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 			},
 			FramebufferCount = 1,
-			LocalSize = COMPUTE_LOCAL_SIZE,
 			StorageImages = {
 				{
 					Name = "out_color",

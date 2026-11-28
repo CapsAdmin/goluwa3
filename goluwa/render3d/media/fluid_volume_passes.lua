@@ -155,7 +155,6 @@ fluid_volume_passes.view = {
 	Name = "fluid_volumes_view",
 	TimingGroup = "fluid volumes",
 	ComputePass = true,
-	LocalSize = {x = 8, y = 8, z = 1},
 	StorageImages = {
 		{
 			Name = "out_scatter",

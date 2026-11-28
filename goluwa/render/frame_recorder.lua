@@ -170,7 +170,6 @@ do
 		pipelines[glsl] = EasyPipelineCompute.New{
 			Name = "frame_recorder_capture",
 			DescriptorSetCount = 1,
-			LocalSize = {x = 8, y = 8, z = 1},
 			Block = {
 				{"dst", "uint64_t"},
 				{"src_x", "int"},
@@ -678,7 +677,6 @@ do
 		pipelines[key] = EasyPipelineCompute.New{
 			Name = "frame_recorder_map",
 			DescriptorSetCount = 1,
-			LocalSize = {x = 8, y = 8, z = 1},
 			Block = {
 				{"dst", "uint64_t"},
 				{"channels", "uint64_t"},
