@@ -1,5 +1,5 @@
 local RenderPass = import("goluwa/render3d/render_pass.lua")
-local media = import("goluwa/render3d/media.lua")
+local media = import("goluwa/render3d/media/media.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")

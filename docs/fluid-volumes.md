@@ -2,7 +2,7 @@
 
 Simulated or procedural gas in a box: smoke, fire, poison, steam, fog banks.
 
-Sources: `goluwa/render3d/fluid_volumes.lua` (registry, grid state, simulation kernels, light bake, atlas, shared GLSL), `fluid_volume_passes.lua` (the simulate pass, run through `passes/fluid_volumes.lua` before `lighting` so lighting reads this frame's atlas, and the raymarch view pass, spliced into `passes/volumetric_fog.lua`), components `fluid_volume` and `fluid_emitter`. Example: `addons/examples/lua/examples/render3d/fluid_scene.lua` (`CAM=fire|poison|steam|overview|buttons`; it exposes helpers such as `fluid_scene.Puff()`, `Drop()`, `Explode(pos)` to poke the volumes). Tests: `test/tests/render3d/fluid_volumes.lua`.
+Sources: `goluwa/render3d/media/fluid_volumes.lua` (registry, grid state, simulation kernels, light bake, atlas, shared GLSL), `fluid_volume_passes.lua` (the simulate pass, run through `passes/fluid_volumes.lua` before `lighting` so lighting reads this frame's atlas, and the raymarch view pass, spliced into `passes/volumetric_fog.lua`), components `fluid_volume` and `fluid_emitter`. Example: `addons/examples/lua/examples/render3d/fluid_scene.lua` (`CAM=fire|poison|steam|overview|buttons`; it exposes helpers such as `fluid_scene.Puff()`, `Drop()`, `Explode(pos)` to poke the volumes). Tests: `test/tests/render3d/fluid_volumes.lua`.
 
 ## Model
 

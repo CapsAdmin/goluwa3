@@ -1,5 +1,5 @@
 local RenderPass = import("goluwa/render3d/render_pass.lua")
-local fluid_volume_passes = import("goluwa/render3d/fluid_volume_passes.lua")
+local fluid_volume_passes = import("goluwa/render3d/media/fluid_volume_passes.lua")
 return RenderPass.RegisterPass{
 	Name = "fluid_volumes",
 	Group = "fluid volumes",

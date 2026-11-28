@@ -1,6 +1,6 @@
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local media = import("goluwa/render3d/media.lua")
+local media = import("goluwa/render3d/media/media.lua")
 local ibl = {}
 pvars.StartGroup("Lighting", "Reflections", {store = false, prefix = "reflection_"})
 local gi_threshold = pvars.Setup2{

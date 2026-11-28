@@ -5,7 +5,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local fluid_volumes = import("goluwa/render3d/fluid_volumes.lua")
+local fluid_volumes = import("goluwa/render3d/media/fluid_volumes.lua")
 local FRAMES = 4
 
 local function frames(draw)
@@ -24,7 +24,7 @@ local function use_passes()
 			import("goluwa/render3d/passes/radiance.lua"),
 			import("goluwa/render3d/translucent/translucent_pass.lua"),
 			import("goluwa/render3d/vfx/particles_pass.lua"),
-			import("goluwa/render3d/passes/volumetric_fog.lua"),
+			import("goluwa/render3d/media/volumetric_fog_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

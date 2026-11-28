@@ -1,4 +1,4 @@
-local medium_common = import("goluwa/render3d/medium_common.lua")
+local medium_common = import("goluwa/render3d/media/medium_common.lua")
 return {
 	name = "medium",
 	category = "Medium",

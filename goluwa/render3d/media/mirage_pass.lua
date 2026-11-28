@@ -10,7 +10,7 @@ local screen_refraction = import("goluwa/render3d/translucent/screen_refraction.
 local directional_shadows = import("goluwa/render3d/directional_shadows.lua")
 local scene_lights = import("goluwa/render3d/scene_lights.lua")
 local ibl = import("goluwa/render3d/ibl.lua")
-local mirage = import("goluwa/render3d/mirage.lua")
+local mirage = import("goluwa/render3d/media/mirage.lua")
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local SCREEN_EDGE_BLEND = 0.03
 local TRACE_REACH = 16

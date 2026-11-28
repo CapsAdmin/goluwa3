@@ -11,9 +11,9 @@ local function use_passes()
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/radiance_cache.lua"),
-			import("goluwa/render3d/passes/fluid_volumes.lua"),
+			import("goluwa/render3d/media/fluid_volumes_pass.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
-			import("goluwa/render3d/passes/volumetric_fog.lua"),
+			import("goluwa/render3d/media/volumetric_fog_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -55,7 +55,7 @@ local function with_scene(draw, build)
 	local ok, err = pcall(function()
 		weather.SetTimeScale(0)
 		setup_camera()
-		build(root, import("goluwa/render3d/fluid_volumes.lua"))
+		build(root, import("goluwa/render3d/media/fluid_volumes.lua"))
 	end)
 	root:Remove()
 	sun:Remove()

@@ -1,6 +1,6 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
-local media = import("goluwa/render3d/media.lua")
+local media = import("goluwa/render3d/media/media.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")

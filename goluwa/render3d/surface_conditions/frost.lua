@@ -1,5 +1,5 @@
 local Color = import("goluwa/structs/color.lua")
-local media = import("goluwa/render3d/media.lua")
+local media = import("goluwa/render3d/media/media.lua")
 local ice = media.presets.ice
 local frost_scattering = ice.Scattering + ice.PorousScattering
 local FROST_THIN_DEPTH = 0.01

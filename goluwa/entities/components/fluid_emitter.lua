@@ -1,6 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local fluid_volumes = import("goluwa/render3d/fluid_volumes.lua")
+local fluid_volumes = import("goluwa/render3d/media/fluid_volumes.lua")
 local FluidEmitter = objects.CreateTemplate("fluid_emitter")
 FluidEmitter:StartStorable()
 FluidEmitter:GetSet("Radius", 0.3, {validate = "number"})

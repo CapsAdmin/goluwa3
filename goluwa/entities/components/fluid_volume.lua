@@ -1,6 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local fluid_volumes = import("goluwa/render3d/fluid_volumes.lua")
+local fluid_volumes = import("goluwa/render3d/media/fluid_volumes.lua")
 local FluidVolume = objects.CreateTemplate("fluid_volume")
 FluidVolume:StartStorable()
 FluidVolume:GetSet("Size", Vec3(4, 6, 4))

@@ -171,7 +171,7 @@ end)
 
 T.Test("the medium feature takes its optical data from a media slot", function()
 	local ffi = require("ffi")
-	local media = import("goluwa/render3d/media.lua")
+	local media = import("goluwa/render3d/media/media.lua")
 	local Vec3 = import("goluwa/structs/vec3.lua")
 	media.presets.test_amber = {
 		Absorption = Vec3(0.01, 0.2, 1.5),
@@ -205,7 +205,7 @@ T.Test("the medium feature takes its optical data from a media slot", function()
 end)
 
 T.Test("a defined medium keeps its data in its name", function()
-	local media = import("goluwa/render3d/media.lua")
+	local media = import("goluwa/render3d/media/media.lua")
 	local Vec3 = import("goluwa/structs/vec3.lua")
 	local name = media.Define(Vec3(0.5, 0.11, 0.19), Vec3(0.025, 0.035, 0.03))
 	rawset(media.presets, name, nil)
@@ -219,7 +219,7 @@ T.Test("a defined medium keeps its data in its name", function()
 end)
 
 T.Test("a medium gives the subsurface tint and radius of its diffusion length", function()
-	local media = import("goluwa/render3d/media.lua")
+	local media = import("goluwa/render3d/media/media.lua")
 	local tint, radius = media.GetSubsurface("skin", 1)
 	T(radius)["~"](1, 1e-6)
 	T(tint.x)["~"](1.95, 0.15)
@@ -233,7 +233,7 @@ T.Test("a medium gives the subsurface tint and radius of its diffusion length", 
 end)
 
 T.Test("the surface condition media give the constants their shaders used to hard code", function()
-	local media = import("goluwa/render3d/media.lua")
+	local media = import("goluwa/render3d/media/media.lua")
 	T(media.GetOpacity("flame", 0.5))["~"](0.75, 0.005)
 	T(media.GetF0("rain"))["~"](0.02, 0.001)
 

@@ -1,5 +1,5 @@
 local Color = import("goluwa/structs/color.lua")
-local media = import("goluwa/render3d/media.lua")
+local media = import("goluwa/render3d/media/media.lua")
 local charcoal = media.presets.charcoal
 local ash = media.presets.ash
 local BURN_TIME = 40

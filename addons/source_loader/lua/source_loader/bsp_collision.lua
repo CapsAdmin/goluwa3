@@ -1,5 +1,5 @@
 local vdf = import("goluwa/codecs/vdf.lua")
-local media = import("goluwa/render3d/media.lua")
+local media = import("goluwa/render3d/media/media.lua")
 local vmt_loader = import("lua/source_loader/vmt.lua")
 local vfs = import("goluwa/vfs.lua")
 local render3d = import("goluwa/render3d/render3d.lua")

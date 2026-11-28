@@ -1,5 +1,5 @@
 local Color = import("goluwa/structs/color.lua")
-local media = import("goluwa/render3d/media.lua")
+local media = import("goluwa/render3d/media/media.lua")
 return {
 	name = "transmission",
 	category = "Transmission",

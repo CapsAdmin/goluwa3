@@ -1,6 +1,6 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local RenderPass = import("goluwa/render3d/render_pass.lua")
-local air_grid = import("goluwa/render3d/air_grid.lua")
+local air_grid = import("goluwa/render3d/media/air_grid.lua")
 local debug_block = {render3d.camera_block, air_grid.GetBlockLayout(), {"debug_view", "int"}}
 return RenderPass.RegisterPass{
 	Name = "air_grid",

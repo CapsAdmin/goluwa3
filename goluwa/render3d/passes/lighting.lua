@@ -18,12 +18,12 @@ local gi = import("goluwa/render3d/gi.lua")
 local scene_hits = import("goluwa/render3d/scene_hits.lua")
 local optical_rays = import("goluwa/render3d/optical_rays.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
-local fluid_volumes = import("goluwa/render3d/fluid_volumes.lua")
-local fluid_volume_passes = import("goluwa/render3d/fluid_volume_passes.lua")
+local fluid_volumes = import("goluwa/render3d/media/fluid_volumes.lua")
+local fluid_volume_passes = import("goluwa/render3d/media/fluid_volume_passes.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local quality = import("goluwa/render3d/quality.lua")
-local air_grid = import("goluwa/render3d/air_grid.lua")
+local air_grid = import("goluwa/render3d/media/air_grid.lua")
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local BINDING_LIGHT_GRID = 5
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
