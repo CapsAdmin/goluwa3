@@ -17,9 +17,6 @@ local function get_pipeline()
 		ColorFormat = {{"r8g8b8a8_srgb", {"color", "rgba"}}},
 		RasterizationSamples = "1",
 		Blend = false,
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 		OnPreDraw = function(self)
 			self:GetTextureIndex(source_texture)
 		end,

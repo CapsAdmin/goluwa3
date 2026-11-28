@@ -1103,9 +1103,6 @@ local function get_compose_pipeline(format)
 		ColorFormat = {{format, {"color", "rgba"}}},
 		RasterizationSamples = "1",
 		Blend = false,
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 		Fragment = {
 			PushConstants = {
 				{

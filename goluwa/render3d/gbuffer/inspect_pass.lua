@@ -170,9 +170,6 @@ return RenderPass.RegisterPass{
 				},
 				Shader = shader,
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		},
 	},
 }

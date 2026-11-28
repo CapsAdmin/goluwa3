@@ -564,9 +564,6 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 				}
 				]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		}
 	)
 	list.insert(
@@ -626,9 +623,6 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 				}
 				]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		}
 	)
 end
@@ -2791,9 +2785,6 @@ list.insert(
 			}
 		]],
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	}
 )
 return RenderPass.RegisterPass{

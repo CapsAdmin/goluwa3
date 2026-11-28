@@ -17,9 +17,6 @@ local passes = {
 			translucent_extras.DrawPost(cmd)
 		end,
 		Fragment = {Shader = "void main() { set_color(vec4(0.0)); }"},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 }
 
@@ -60,9 +57,6 @@ table.insert(
 				}
 			]],
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	}
 )
 return RenderPass.RegisterPass{

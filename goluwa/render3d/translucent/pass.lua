@@ -249,9 +249,6 @@ local passes = {
 			translucent_extras.Draw("moments", cmd)
 		end,
 		Fragment = {Shader = "void main() { set_b0(0.0); set_moments(vec4(0.0)); }"},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 	{
 		Name = "translucent_moments_surface",
@@ -326,9 +323,6 @@ local passes = {
 		Fragment = {
 			Shader = "void main() { set_color(vec4(0.0)); set_motion(vec4(0.0)); set_additive(vec4(0.0)); set_modulate(vec4(1.0)); }",
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 	{
 		Name = "translucent_surface",
@@ -1010,9 +1004,6 @@ local passes = {
 				}
 			]],
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 		Blend = true,
 		SrcColorBlendFactor = "zero",
 		DstColorBlendFactor = "src_color",
@@ -1065,9 +1056,6 @@ local passes = {
 				}
 			]],
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 		Blend = true,
 		SrcColorBlendFactor = "one",
 		DstColorBlendFactor = "src_alpha",

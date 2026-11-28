@@ -1167,9 +1167,6 @@ for _, pass in ipairs{
 				}
 			]],
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 	{
 		Name = "blit_scene",
@@ -1204,9 +1201,6 @@ for _, pass in ipairs{
 				}
 			]],
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 } do
 	r[#r + 1] = pass

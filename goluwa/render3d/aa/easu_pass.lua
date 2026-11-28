@@ -143,9 +143,6 @@ return RenderPass.RegisterPass{
 			}
 		]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		},
 		rcas.BuildPass{
 			name = "easu_sharpen",

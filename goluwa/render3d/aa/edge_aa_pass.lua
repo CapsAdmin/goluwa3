@@ -94,9 +94,6 @@ return RenderPass.RegisterPass{
 			}
 		]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		},
 		{
 			Name = "edge_aa_weights",
@@ -223,9 +220,6 @@ return RenderPass.RegisterPass{
 			}
 		]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		},
 		{
 			Name = "edge_aa",
@@ -295,9 +289,6 @@ return RenderPass.RegisterPass{
 			}
 		]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		},
 	},
 }

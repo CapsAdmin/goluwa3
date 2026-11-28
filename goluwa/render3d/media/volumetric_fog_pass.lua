@@ -1096,9 +1096,6 @@ local composite_pass = {
 	OnPreDraw = function(self, cmd, frame)
 		froxel_fog.BindVolume(self, frame)
 	end,
-	CullMode = "none",
-	DepthTest = false,
-	DepthWrite = false,
 }
 return RenderPass.RegisterPass{
 	Name = "volumetric_fog",

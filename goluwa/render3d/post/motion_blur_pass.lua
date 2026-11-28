@@ -361,9 +361,6 @@ return RenderPass.RegisterPass{
 			}
 		]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		},
 	},
 }

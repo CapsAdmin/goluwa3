@@ -864,9 +864,6 @@ function envprobe.CreatePipelines()
 	envprobe.capture_copy_pipeline = EasyPipeline.New{
 		ColorFormat = {{envprobe.FORMAT, {"color", "rgba"}}},
 		DontCreateFramebuffers = true,
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 		Fragment = {
 			PushConstants = {
 				{
@@ -896,9 +893,6 @@ function envprobe.CreatePipelines()
 	envprobe.capture_depth_pipeline = EasyPipeline.New{
 		ColorFormat = {{"r32_sfloat", {"linear_depth", "r"}}},
 		DontCreateFramebuffers = true,
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 		Fragment = {
 			UniformBuffers = {
 				{
@@ -939,9 +933,6 @@ function envprobe.CreatePipelines()
 	envprobe.equirect_depth_pipeline = EasyPipeline.New{
 		ColorFormat = {{"r32_sfloat", {"linear_depth", "r"}}},
 		DontCreateFramebuffers = true,
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 		Fragment = {
 			PushConstants = {
 				{
@@ -981,9 +972,6 @@ function envprobe.CreatePipelines()
 		},
 		ColorFormat = {{envprobe.FORMAT, {"color", "rgba"}}},
 		RasterizationSamples = "1",
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 		Fragment = {
 			Constants = {
 				{
@@ -1083,9 +1071,6 @@ function envprobe.CreatePipelines()
 	envprobe.irradiance_pipeline = EasyPipeline.New{
 		ColorFormat = {{envprobe.FORMAT, {"color", "rgba"}}},
 		RasterizationSamples = "1",
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 		Fragment = {
 			PushConstants = {
 				{

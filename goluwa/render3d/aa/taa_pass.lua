@@ -238,9 +238,6 @@ return RenderPass.RegisterPass{
 			}
 		]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		},
 		{
 			Name = "taa_reactivity",
@@ -360,9 +357,6 @@ return RenderPass.RegisterPass{
 			}
 		]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		},
 		{
 			Name = "taa_shading",
@@ -458,9 +452,6 @@ return RenderPass.RegisterPass{
 			}
 		]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		},
 		{
 			Name = "taa",
@@ -748,9 +739,6 @@ return RenderPass.RegisterPass{
 			}
 		]],
 			},
-			CullMode = "none",
-			DepthTest = false,
-			DepthWrite = false,
 		},
 		rcas.BuildPass{
 			name = "taa_sharpen",

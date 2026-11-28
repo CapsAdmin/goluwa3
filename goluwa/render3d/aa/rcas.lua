@@ -81,9 +81,6 @@ function rcas.BuildPass(options)
 			}
 		]],
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	}
 end
 

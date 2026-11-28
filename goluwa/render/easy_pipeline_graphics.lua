@@ -445,8 +445,9 @@ do
 		config.DepthFormat = depth_format
 		config.RasterizationSamples = rasterization_samples
 		config.DescriptorSetCount = descriptor_set_count
+		local fullscreen = not config.Vertex
 
-		if not config.Vertex then
+		if fullscreen then
 			config.Vertex = {
 				Shader = [[
 				layout(location = 0) out vec2 out_uv;
@@ -1102,7 +1103,7 @@ do
 			Topology = config.Topology or "triangle_list",
 			PatchControlPoints = config.PatchControlPoints or 3,
 			PolygonMode = config.PolygonMode or "fill",
-			CullMode = config.CullMode or "back",
+			CullMode = config.CullMode or (fullscreen and "none" or "back"),
 			FrontFace = config.FrontFace or "counter_clockwise",
 			DepthBias = config.DepthBias or false,
 			DepthBiasConstantFactor = config.DepthBiasConstantFactor or 0,
@@ -1160,9 +1161,13 @@ do
 			pipeline_config.StencilTest = false
 		end
 
-		if pipeline_config.DepthTest == nil then pipeline_config.DepthTest = true end
+		if pipeline_config.DepthTest == nil then
+			pipeline_config.DepthTest = not fullscreen
+		end
 
-		if pipeline_config.DepthWrite == nil then pipeline_config.DepthWrite = true end
+		if pipeline_config.DepthWrite == nil then
+			pipeline_config.DepthWrite = not fullscreen
+		end
 
 		self.pipeline = render.CreateGraphicsPipeline(pipeline_config)
 		self.vertex_attributes = logical_attributes
