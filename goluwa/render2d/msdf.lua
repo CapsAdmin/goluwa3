@@ -15,8 +15,8 @@ local function get_pipelines()
 			DescriptorSetCount = COMPUTE_DESCRIPTOR_SET_COUNT,
 			Bindless = false,
 			LocalSize = {x = 8, y = 8, z = 1},
-			storage_images = {{binding = 0}},
-			storage_buffers = {{binding = 1}},
+			storage_images = {{binding_index = 0}},
+			storage_buffers = {{binding_index = 1}},
 			block = {
 				{"max_dist", "float"},
 				{"num_edges", "int"},

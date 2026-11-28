@@ -83,7 +83,7 @@ local function get_pipelines()
 		local t = {}
 
 		for i = 1, count do
-			t[i] = {binding = i - 1}
+			t[i] = {binding_index = i - 1}
 		end
 
 		return t
@@ -159,8 +159,8 @@ local function get_pipelines()
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			storage_images = storage(1),
-			storage_buffers = {{binding = 1}},
-			sampled_images = {{binding = 8}},
+			storage_buffers = {{binding_index = 1}},
+			sampled_images = {{binding_index = 8}},
 			block = {{"santa_on", "int"}, {"santa_pos", "int"}, {"scene", "int"}},
 			write = function(self, block)
 				block.scene = scene_active
@@ -210,8 +210,8 @@ local function get_pipelines()
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			storage_images = storage(3),
-			storage_buffers = {{binding = 3}},
-			sampled_images = {{binding = 8}},
+			storage_buffers = {{binding_index = 3}},
+			sampled_images = {{binding_index = 8}},
 			block = {{"frame", "int"}, {"scene", "int"}},
 			write = function(self, block)
 				block.scene = scene_active
@@ -325,8 +325,8 @@ local function get_pipelines()
 			DescriptorSetCount = 1024,
 			LocalSize = {x = 8, y = 8, z = 1},
 			storage_images = storage(3),
-			storage_buffers = {{binding = 3}},
-			sampled_images = {{binding = 8}},
+			storage_buffers = {{binding_index = 3}},
+			sampled_images = {{binding_index = 8}},
 			block = {{"line_offset", "int"}, {"scene", "int"}},
 			write = function(self, block)
 				block.scene = scene_active
@@ -365,8 +365,8 @@ local function get_pipelines()
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			storage_images = storage(3),
-			storage_buffers = {{binding = 3}},
-			sampled_images = {{binding = 8}},
+			storage_buffers = {{binding_index = 3}},
+			sampled_images = {{binding_index = 8}},
 			block = {{"scene", "int"}},
 			write = function(self, block)
 				block.scene = scene_active
@@ -431,7 +431,7 @@ local function get_pipelines()
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			storage_images = storage(1),
-			storage_buffers = {{binding = 1}},
+			storage_buffers = {{binding_index = 1}},
 			shader = common .. [[
 				layout(set = 0, binding = 0, r32ui) uniform uimage2D page_cur;
 				layout(set = 0, binding = 1, std430) readonly buffer Aux { int aux[]; };
