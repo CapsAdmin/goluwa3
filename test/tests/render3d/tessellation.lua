@@ -117,7 +117,7 @@ T.Test3DRayTracing("Graphics render3d tessellated height maps are traced with th
 	end
 
 	local ffi = require("ffi")
-	local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+	local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 	local instances = import("goluwa/render3d/scene/instances.lua")
 	local hit = import("goluwa/render3d/scene/hit.lua")
 	local camera = render3d.GetCamera()
@@ -160,7 +160,7 @@ T.Test3DRayTracing("Graphics render3d tessellated height maps are traced with th
 		descriptor_sets[#descriptor_sets + 1] = set
 	end
 
-	local pipeline = EasyPipeline.Compute{
+	local pipeline = EasyPipelineCompute.Compute{
 		Name = "tessellation_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},

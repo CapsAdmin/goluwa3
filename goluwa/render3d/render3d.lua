@@ -3,7 +3,8 @@ local startup = import("goluwa/startup.lua")
 local render3d = {}
 import.loaded["goluwa/render3d/render3d.lua"] = render3d
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local event = import("goluwa/event.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
@@ -62,6 +63,8 @@ local function create_pipeline(config, internal_resolution)
 	local visibility_bits = config.VisibilityBits
 	local needs_water = config.NeedsWater
 	local needs_ocean = config.NeedsOcean
+	local compute_pass = config.ComputePass
+	config.ComputePass = nil
 	config.PreRender = nil
 	config.PostDraw = nil
 	config.DrawInPrerender = nil
@@ -75,7 +78,9 @@ local function create_pipeline(config, internal_resolution)
 	config.VisibilityBits = nil
 	config.NeedsWater = nil
 	config.NeedsOcean = nil
-	local pipeline = EasyPipeline.New(config)
+	local pipeline = compute_pass and
+		EasyPipelineCompute.ComputePass(config) or
+		EasyPipelineGraphics.New(config)
 	pipeline.name = config.Name
 
 	if is_gbuffer_pipeline(pipeline) and wireframe:Get() then

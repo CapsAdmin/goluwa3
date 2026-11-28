@@ -6,7 +6,7 @@ local render2d = import("goluwa/render2d/render2d.lua")
 local Texture = import("goluwa/render/texture.lua")
 local Buffer = import("goluwa/render/vulkan/internal/buffer.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local W, H = 288, 224
 local VIEW_W = 256
 local STEP_RATE = 60
@@ -79,7 +79,7 @@ local function get_pipelines()
 	if pipelines then return pipelines end
 
 	pipelines = {
-		clear = EasyPipeline.Compute{
+		clear = EasyPipelineCompute.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -94,7 +94,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		present = EasyPipeline.Compute{
+		present = EasyPipelineCompute.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -146,7 +146,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		snow = EasyPipeline.Compute{
+		snow = EasyPipelineCompute.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -198,7 +198,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		burn = EasyPipeline.Compute{
+		burn = EasyPipelineCompute.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -314,7 +314,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		smoke = EasyPipeline.Compute{
+		smoke = EasyPipelineCompute.Compute{
 			DescriptorSetCount = 1024,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -355,7 +355,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		water = EasyPipeline.Compute{
+		water = EasyPipelineCompute.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -422,7 +422,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		water_blobs = EasyPipeline.Compute{
+		water_blobs = EasyPipelineCompute.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {

@@ -2,7 +2,7 @@ local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local format = import("goluwa/render3d/model/cluster_lod/format.lua")
@@ -420,7 +420,7 @@ local select_pipeline
 local function get_select_pipeline()
 	if select_pipeline then return select_pipeline end
 
-	select_pipeline = EasyPipeline.Compute{
+	select_pipeline = EasyPipelineCompute.Compute{
 		Name = "cluster_rt_select",
 		LocalSize = {x = 64, y = 1, z = 1},
 		Block = compute_block,

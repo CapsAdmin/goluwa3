@@ -1,5 +1,5 @@
 local ffi = require("ffi")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 local Framebuffer = import("goluwa/render/framebuffer.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local model_pipeline = import("goluwa/render3d/gbuffer/model_pipeline.lua")
@@ -151,7 +151,7 @@ end
 local function create_pipeline(name)
 	local glsl, index = surface_overlays.GetPreviewGLSL(name)
 	local shader = "#define BLOCK preview_data\n" .. surface_features.GetSurfaceGLSL() .. surface_features.GetDefaultFunctionGLSL() .. glsl .. MAIN:gsub("KIND_INDEX", tostring(index)):gsub("EXPOSURE_GAIN_EV", string.format("%.1f", preview.EXPOSURE_GAIN_EV)):gsub("PREVIEW_EMISSIVE_SCALE", string.format("%.9f", preview.EMISSIVE_SCALE))
-	return EasyPipeline.New{
+	return EasyPipelineGraphics.New{
 		Name = "surface_overlay_preview",
 		DontCreateFramebuffers = true,
 		ColorFormat = {{"r8g8b8a8_srgb", {"color", "rgba"}}},

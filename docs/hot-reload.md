@@ -22,6 +22,5 @@ Limits: reads that happen only inside exported functions called by something els
 
 ## Known gaps
 
-- `render/easy_pipeline.lua` cannot reload alone (it calls `:Register()` on a meta made in another file).
 - render2d, entity components and other `if HOTRELOAD` blocks (atmosphere, clouds, envprobe) do their own cleanup; only render3d pipeline bundles are rebuilt by the graph.
 - Tests: `luajit glw test other/hotreload.lua`. For scratch checks call `import("goluwa/filesystem/watcher.lua").Reload(path)` from an Update listener under `--3d --hot-reload`.

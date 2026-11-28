@@ -1,7 +1,7 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local system = import("goluwa/system.lua")
@@ -522,7 +522,7 @@ function create_compute_passes()
 	end
 
 	compute_passes = {
-		tiles = EasyPipeline.Compute{
+		tiles = EasyPipelineCompute.Compute{
 			Name = "scatter_tiles",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 64, y = 1, z = 1},
@@ -656,7 +656,7 @@ function create_compute_passes()
 				}
 			]],
 		},
-		instances = EasyPipeline.Compute{
+		instances = EasyPipelineCompute.Compute{
 			Name = "scatter_instances",
 			DescriptorSetCount = render.GetSwapchainImageCount(),
 			LocalSize = {x = 64, y = 1, z = 1},
@@ -809,7 +809,7 @@ function create_compute_passes()
 			]],
 		},
 		conform = RAY_QUERY and
-			EasyPipeline.Compute{
+			EasyPipelineCompute.Compute{
 				Name = "scatter_conform",
 				DescriptorSetCount = render.GetSwapchainImageCount(),
 				LocalSize = {x = 64, y = 1, z = 1},
@@ -846,7 +846,7 @@ function create_compute_passes()
 			]],
 			} or
 			nil,
-		cull = EasyPipeline.Compute{
+		cull = EasyPipelineCompute.Compute{
 			Name = "scatter_cull",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 64, y = 1, z = 1},

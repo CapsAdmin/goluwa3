@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
 local draw = import("goluwa/render3d/scene/draw.lua")
@@ -12,7 +12,7 @@ local pipeline
 local function get_pipeline()
 	if pipeline then return pipeline end
 
-	pipeline = EasyPipeline.Compute{
+	pipeline = EasyPipelineCompute.Compute{
 		Name = "scene_visibility_rays",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 64, y = 1, z = 1},

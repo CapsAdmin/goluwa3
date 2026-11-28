@@ -3,7 +3,7 @@ local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
 local event = import("goluwa/event.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Micromap = import("goluwa/render/vulkan/internal/micromap.lua")
 local meshes = import("goluwa/render3d/scene/meshes.lua")
 local opacity_micromaps = {}
@@ -152,7 +152,7 @@ local function get_pipeline()
 		label = "opacity_micromap_cells",
 	}
 	ffi.copy(cell_buffer:Map(), cells, total * 4)
-	pipeline = EasyPipeline.Compute{
+	pipeline = EasyPipelineCompute.Compute{
 		Name = "opacity_micromap_generate",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = WORKGROUP, y = 1, z = 1},

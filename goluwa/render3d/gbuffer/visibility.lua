@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
@@ -617,7 +617,7 @@ do
 		end
 
 		merge_kinds = table.concat(merge_kinds, " || ")
-		classify = EasyPipeline.Compute{
+		classify = EasyPipelineCompute.Compute{
 			Name = "visibility_classify",
 			DescriptorSetCount = get_descriptor_count(),
 			LocalSize = {x = 8, y = 8, z = 1},
@@ -685,7 +685,7 @@ do
 					MATERIAL_BINS
 				),
 		}
-		bins = EasyPipeline.Compute{
+		bins = EasyPipelineCompute.Compute{
 			Name = "visibility_bins",
 			LocalSize = {x = SCAN_THREADS, y = 1, z = 1},
 			Block = job_block,
@@ -761,7 +761,7 @@ do
 					ANIMATE_LOCAL_SIZE
 				),
 		}
-		animate = EasyPipeline.Compute{
+		animate = EasyPipelineCompute.Compute{
 			Name = "visibility_animate",
 			DescriptorSetCount = get_descriptor_count(),
 			LocalSize = {x = ANIMATE_LOCAL_SIZE, y = 1, z = 1},
@@ -802,7 +802,7 @@ do
 	local function get_resolve_pipeline(bin)
 		if resolves[bin] then return resolves[bin] end
 
-		resolves[bin] = EasyPipeline.Compute{
+		resolves[bin] = EasyPipelineCompute.Compute{
 			Name = "visibility_resolve",
 			DescriptorSetCount = get_descriptor_count(),
 			LocalSize = {x = 8, y = 8, z = 1},

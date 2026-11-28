@@ -1,5 +1,5 @@
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 local module = {}
 
 function module.CreatePipeline(extra)
@@ -50,7 +50,7 @@ function module.CreateEasyPipeline(extra)
 		config[key] = value
 	end
 
-	return EasyPipeline.New(config)
+	return EasyPipelineGraphics.New(config)
 end
 
 return module

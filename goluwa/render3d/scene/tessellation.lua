@@ -1,7 +1,8 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local system = import("goluwa/system.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
@@ -518,7 +519,7 @@ local function get_compute_pipelines()
 	if compute_pipelines then return compute_pipelines end
 
 	compute_pipelines = {
-		worlds = EasyPipeline.Compute{
+		worlds = EasyPipelineCompute.Compute{
 			Name = "tessellation_worlds",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = compute_block,
@@ -540,7 +541,7 @@ local function get_compute_pipelines()
 				}
 			]=],
 		},
-		cull = EasyPipeline.Compute{
+		cull = EasyPipelineCompute.Compute{
 			Name = "tessellation_cull",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = compute_block,
@@ -1425,7 +1426,7 @@ do
 	local function get_software_pipeline()
 		if software_pipeline then return software_pipeline end
 
-		software_pipeline = EasyPipeline.Compute{
+		software_pipeline = EasyPipelineCompute.Compute{
 			Name = "software_raster_patches",
 			LocalSize = {x = SOFTWARE_LOCAL_SIZE, y = 1, z = 1},
 			UniformBuffers = {software_raster.GetCameraBlock()},
@@ -1643,7 +1644,7 @@ local function get_rt_pipelines()
 	if rt_pipelines then return rt_pipelines end
 
 	rt_pipelines = {
-		select = EasyPipeline.Compute{
+		select = EasyPipelineCompute.Compute{
 			Name = "tessellation_rt_select",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = rt_block,
@@ -1745,7 +1746,7 @@ local function get_rt_pipelines()
 				}
 			]=],
 		},
-		vertices = EasyPipeline.Compute{
+		vertices = EasyPipelineCompute.Compute{
 			Name = "tessellation_rt_vertices",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = rt_block,
@@ -1807,7 +1808,7 @@ local function get_rt_pipelines()
 				}
 			]=],
 		},
-		refs = EasyPipeline.Compute{
+		refs = EasyPipelineCompute.Compute{
 			Name = "tessellation_rt_refs",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = rt_block,
@@ -2333,7 +2334,7 @@ do
 	local function get_shadow_pipeline(format)
 		if shadow_pipelines[format] then return shadow_pipelines[format] end
 
-		shadow_pipelines[format] = EasyPipeline.New{
+		shadow_pipelines[format] = EasyPipelineGraphics.New{
 			Name = "tessellation_shadow",
 			DontCreateFramebuffers = true,
 			ColorFormat = {},

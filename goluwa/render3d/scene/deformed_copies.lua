@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
@@ -78,7 +78,7 @@ local function get_pipeline()
 		label = "vegetation bend jobs",
 	}
 	job_data = ffi.cast(JobPtr, jobs_buffer:Map())
-	pipeline = EasyPipeline.Compute{
+	pipeline = EasyPipelineCompute.Compute{
 		Name = "deformed_copies",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},

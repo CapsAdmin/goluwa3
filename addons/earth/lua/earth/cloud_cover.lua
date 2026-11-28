@@ -7,7 +7,7 @@ local timer = import("goluwa/timer.lua")
 local event = import("goluwa/event.lua")
 local Texture = import("goluwa/render/texture.lua")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local planet = import("goluwa/planet.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
@@ -291,7 +291,7 @@ end
 
 local function get_pipeline()
 	pipeline = pipeline or
-		EasyPipeline.Compute{
+		EasyPipelineCompute.Compute{
 			Name = "earth_cloud_cover",
 			DescriptorSetCount = get_frame_span(),
 			LocalSize = {x = GROUP, y = GROUP, z = 1},

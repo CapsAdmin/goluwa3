@@ -94,7 +94,7 @@ T.Test3D("texture_compress bc5 and bc4 round trip their channels", function()
 end)
 
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Texture = import("goluwa/render/texture.lua")
 
 -- what the gpu's own block decoder makes of the dds, as r8g8b8a8
@@ -102,7 +102,7 @@ local function decode_on_gpu(dds_data)
 	local info = assert(codec.DecodeData("x.dds", dds_data))
 	local texture = Texture.New{decoded = info}
 	local width, height = info.width, info.height
-	local pipeline = EasyPipeline.Compute{
+	local pipeline = EasyPipelineCompute.Compute{
 		Name = "texture_compress_test_decode",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 64, y = 1, z = 1},

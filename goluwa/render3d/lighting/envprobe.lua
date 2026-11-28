@@ -674,7 +674,7 @@ local fullscreen_direction_vertex = {
 }
 
 function envprobe.CreatePipelines()
-	local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+	local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 
 	for _, key in ipairs{
 		"sky_pipeline",
@@ -722,7 +722,7 @@ function envprobe.CreatePipelines()
 		return block
 	end
 
-	envprobe.sky_pipeline = EasyPipeline.New{
+	envprobe.sky_pipeline = EasyPipelineGraphics.New{
 		Name = "envprobe_sky",
 		ConstantPlacement = {
 			mode = "auto",
@@ -794,7 +794,7 @@ function envprobe.CreatePipelines()
 		DepthTest = false,
 		DepthWrite = false,
 	}
-	envprobe.environment_sky_pipeline = EasyPipeline.New{
+	envprobe.environment_sky_pipeline = EasyPipelineGraphics.New{
 		Name = "envprobe_environment_sky",
 		ColorFormat = {
 			{envprobe.FORMAT, {"color", "rgba"}},
@@ -861,7 +861,7 @@ function envprobe.CreatePipelines()
 		DepthTest = false,
 		DepthWrite = false,
 	}
-	envprobe.capture_copy_pipeline = EasyPipeline.New{
+	envprobe.capture_copy_pipeline = EasyPipelineGraphics.New{
 		ColorFormat = {{envprobe.FORMAT, {"color", "rgba"}}},
 		DontCreateFramebuffers = true,
 		Fragment = {
@@ -890,7 +890,7 @@ function envprobe.CreatePipelines()
 			]],
 		},
 	}
-	envprobe.capture_depth_pipeline = EasyPipeline.New{
+	envprobe.capture_depth_pipeline = EasyPipelineGraphics.New{
 		ColorFormat = {{"r32_sfloat", {"linear_depth", "r"}}},
 		DontCreateFramebuffers = true,
 		Fragment = {
@@ -930,7 +930,7 @@ function envprobe.CreatePipelines()
 			]],
 		},
 	}
-	envprobe.equirect_depth_pipeline = EasyPipeline.New{
+	envprobe.equirect_depth_pipeline = EasyPipelineGraphics.New{
 		ColorFormat = {{"r32_sfloat", {"linear_depth", "r"}}},
 		DontCreateFramebuffers = true,
 		Fragment = {
@@ -965,7 +965,7 @@ function envprobe.CreatePipelines()
 			]],
 		},
 	}
-	envprobe.prefilter_pipeline = EasyPipeline.New{
+	envprobe.prefilter_pipeline = EasyPipelineGraphics.New{
 		ConstantPlacement = {
 			mode = "auto",
 			fallback = "uniform_buffer",
@@ -1068,7 +1068,7 @@ function envprobe.CreatePipelines()
 			]],
 		},
 	}
-	envprobe.irradiance_pipeline = EasyPipeline.New{
+	envprobe.irradiance_pipeline = EasyPipelineGraphics.New{
 		ColorFormat = {{envprobe.FORMAT, {"color", "rgba"}}},
 		RasterizationSamples = "1",
 		Fragment = {

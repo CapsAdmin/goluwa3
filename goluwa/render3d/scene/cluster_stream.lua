@@ -2,7 +2,7 @@ local ffi = require("ffi")
 local bit = require("bit")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local system = import("goluwa/system.lua")
 local threads = import("goluwa/bindings/threads.lua")
@@ -1191,7 +1191,7 @@ local cull_pipeline
 
 local function get_cull_pipeline()
 	cull_pipeline = cull_pipeline or
-		EasyPipeline.Compute{
+		EasyPipelineCompute.Compute{
 			Name = "cluster_stream_cull",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = compute_block,

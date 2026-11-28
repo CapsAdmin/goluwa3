@@ -2,7 +2,9 @@ local ffi = require("ffi")
 local T = import("test/environment.lua")
 local render = import("goluwa/render/render.lua")
 local render_helpers = import("test/tests/render/helpers.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 
 local function expect_error(callback)
@@ -237,7 +239,7 @@ end)
 
 T.Test3D("EasyPipeline exposes push constant layout metadata", function()
 	local writes = 0
-	local pipeline = EasyPipeline.New{
+	local pipeline = EasyPipelineGraphics.New{
 		ColorFormat = render.target:GetColorFormat(),
 		Vertex = {
 			PushConstants = {
@@ -290,7 +292,7 @@ T.Test3D("EasyPipeline exposes push constant layout metadata", function()
 end)
 
 T.Test3D("EasyPipeline resolves constants storage automatically", function()
-	local pipeline = EasyPipeline.New{
+	local pipeline = EasyPipelineGraphics.New{
 		ColorFormat = render.target:GetColorFormat(),
 		ConstantPlacement = {
 			push_budget = 80,
@@ -343,7 +345,7 @@ end)
 
 T.Test2D("EasyPipeline runs uniform buffer constant write callbacks during upload", function()
 	local writes = 0
-	local pipeline = EasyPipeline.New{
+	local pipeline = EasyPipelineGraphics.New{
 		ColorFormat = render.target:GetColorFormat(),
 		Vertex = {
 			Shader = [[
@@ -384,7 +386,7 @@ T.Test2D("EasyPipeline runs uniform buffer constant write callbacks during uploa
 end)
 
 T.Test2D("EasyPipeline copies constant block source slices before upload", function()
-	local aggregate = EasyPipeline.BuildFFIType(
+	local aggregate = glsl_meta.build_ffi_type(
 		"scalar",
 		"GraphicsPipelinePropertiesAggregate",
 		{
@@ -396,7 +398,7 @@ T.Test2D("EasyPipeline copies constant block source slices before upload", funct
 	aggregate.value = 2
 	aggregate.uv[0] = 0.25
 	aggregate.uv[1] = 0.75
-	local pipeline = EasyPipeline.New{
+	local pipeline = EasyPipelineGraphics.New{
 		ColorFormat = render.target:GetColorFormat(),
 		Vertex = {
 			Shader = [[
@@ -444,7 +446,7 @@ T.Test2D("EasyPipeline copies constant block source slices before upload", funct
 end)
 
 T.Test3D("EasyPipeline auto constants coexist with explicit push constants", function()
-	local pipeline = EasyPipeline.New{
+	local pipeline = EasyPipelineGraphics.New{
 		ColorFormat = render.target:GetColorFormat(),
 		ConstantPlacement = {
 			push_budget = 96,
@@ -506,7 +508,7 @@ end)
 
 T.Test3D("EasyPipeline rejects push layouts that exceed the configured budget", function()
 	local ok, err = pcall(function()
-		EasyPipeline.New{
+		EasyPipelineGraphics.New{
 			ColorFormat = render.target:GetColorFormat(),
 			ConstantPlacement = {
 				push_budget = 64,
@@ -569,7 +571,7 @@ T.Test3D("EasyPipeline assigns uniform buffer bindings", function()
 	end)
 	T(ok)["=="](false)
 	assert(tostring(err):find("assigned automatically"))
-	local pipeline = EasyPipeline.Compute{
+	local pipeline = EasyPipelineCompute.Compute{
 		Name = "uniform_buffer_binding_test",
 		LocalSize = {x = 1, y = 1, z = 1},
 		StorageBuffers = {{binding_index = 0}, {binding_index = 3}},
@@ -595,10 +597,9 @@ end)
 
 T.Test3D("EasyPipeline compute passes declare their images and bind them after the explicit bindings", function()
 	local ok, err = pcall(
-		EasyPipeline.ComputePass,
+		EasyPipelineCompute.ComputePass,
 		{
 			Name = "image_binding_index_test",
-			ComputePass = true,
 			ColorFormat = {{"r8g8b8a8_unorm", {"color", "rgba"}}},
 			FramebufferSize = {x = 4, y = 4},
 			LocalSize = {x = 4, y = 4, z = 1},
@@ -609,9 +610,8 @@ T.Test3D("EasyPipeline compute passes declare their images and bind them after t
 	T(ok)["=="](false)
 	assert(tostring(err):find("unknown storage image key binding_index"))
 	local source = render.CreateBlankTexture(Vec2(4, 4))
-	local pipeline = EasyPipeline.ComputePass{
+	local pipeline = EasyPipelineCompute.ComputePass{
 		Name = "image_binding_test",
-		ComputePass = true,
 		ColorFormat = {{"r8g8b8a8_unorm", {"color", "rgba"}}},
 		FramebufferSize = {x = 4, y = 4},
 		LocalSize = {x = 4, y = 4, z = 1},
@@ -656,7 +656,7 @@ T.Test3D("EasyPipeline writes the block pieces nested in a uniform buffer before
 			block.a = 2
 		end,
 	}
-	local pipeline = EasyPipeline.Compute{
+	local pipeline = EasyPipelineCompute.Compute{
 		Name = "block_piece_test",
 		LocalSize = {x = 1, y = 1, z = 1},
 		StorageBuffers = {{binding_index = 0}},
@@ -689,7 +689,7 @@ T.Test3D("EasyPipeline writes the block pieces nested in a uniform buffer before
 end)
 
 T.Test3D("EasyPipeline compute pipelines bind their images by name", function()
-	local pipeline = EasyPipeline.Compute{
+	local pipeline = EasyPipelineCompute.Compute{
 		Name = "named_image_test",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 4, y = 4, z = 1},

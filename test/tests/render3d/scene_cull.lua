@@ -18,7 +18,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local event = import("goluwa/event.lua")
 local meshes = import("goluwa/render3d/scene/meshes.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local ffi = require("ffi")
 local cube
 
@@ -424,7 +424,7 @@ do
 			fades[i] = string.format("%f", STREAM_FADES[i])
 		end
 
-		producer = EasyPipeline.Compute{
+		producer = EasyPipelineCompute.Compute{
 			Name = "scene_cull_test_stream_producer",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 64, y = 1, z = 1},

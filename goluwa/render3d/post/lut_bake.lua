@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local crypto = import("goluwa/crypto.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
@@ -87,7 +87,7 @@ function lut_bake.Bake(config)
 
 	local size = config.size
 	local count = size * size * size
-	local pipeline = EasyPipeline.Compute{
+	local pipeline = EasyPipelineCompute.Compute{
 		Name = "lut_bake_" .. config.name,
 		DescriptorSetCount = 1,
 		LocalSize = {x = GROUP_SIZE, y = 1, z = 1},

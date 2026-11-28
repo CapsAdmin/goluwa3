@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local index_pool = import("goluwa/render3d/model/index_pool.lua")
@@ -232,7 +232,7 @@ local raster_pipeline
 local function get_raster_pipeline()
 	if raster_pipeline then return raster_pipeline end
 
-	raster_pipeline = EasyPipeline.Compute{
+	raster_pipeline = EasyPipelineCompute.Compute{
 		Name = "software_raster",
 		LocalSize = {x = 128, y = 1, z = 1},
 		UniformBuffers = {camera_block},

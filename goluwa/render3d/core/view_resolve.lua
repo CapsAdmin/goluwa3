@@ -1,4 +1,4 @@
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 import("goluwa/render3d/post/blit_pass.lua")
@@ -11,7 +11,7 @@ local source_exposure
 local function get_pipeline()
 	if pipeline then return pipeline end
 
-	pipeline = EasyPipeline.New{
+	pipeline = EasyPipelineGraphics.New{
 		Name = "view_resolve",
 		DontCreateFramebuffers = true,
 		ColorFormat = {{"r8g8b8a8_srgb", {"color", "rgba"}}},

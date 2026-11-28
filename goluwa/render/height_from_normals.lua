@@ -1,7 +1,7 @@
 local ffi = require("ffi")
 local bit = require("bit")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Texture = import("goluwa/render/texture.lua")
 local height_from_normals = {}
 local GROUP_SIZE = 64
@@ -121,7 +121,7 @@ shaders.finalize = {
 local function get_pipeline(name)
 	if not pipelines[name] then
 		local info = shaders[name]
-		pipelines[name] = EasyPipeline.Compute{
+		pipelines[name] = EasyPipelineCompute.Compute{
 			Name = "height_from_normals_" .. name,
 			DescriptorSetCount = 1,
 			LocalSize = {x = GROUP_SIZE, y = 1, z = 1},

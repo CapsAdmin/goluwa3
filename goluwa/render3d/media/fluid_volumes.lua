@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Texture = import("goluwa/render/texture.lua")
 local system = import("goluwa/system.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -267,7 +267,7 @@ local function create_pipeline(name, config)
 	config.Name = "fluid_" .. name
 	config.DescriptorSetCount = FRAME_SPAN * SLOTS_PER_FRAME
 	config.LocalSize = config.LocalSize or {x = LOCAL_SIZE, y = LOCAL_SIZE, z = LOCAL_SIZE}
-	return EasyPipeline.Compute(config)
+	return EasyPipelineCompute.Compute(config)
 end
 
 local pipelines = {}

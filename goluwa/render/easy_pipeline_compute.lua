@@ -201,7 +201,6 @@ do
 	}
 	local compute_pass_keys = table.merge(
 		list.to_set{
-			"ComputePass",
 			"TimingGroup",
 			"OnPreDraw",
 			"ColorFormat",

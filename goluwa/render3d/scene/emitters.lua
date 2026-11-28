@@ -1,7 +1,7 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local bridge = import("goluwa/render3d/scene/bridge.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
@@ -231,7 +231,7 @@ do
 				storage_buffers[#storage_buffers + 1] = {binding_index = BINDING_MATERIALS}
 			end
 
-			return EasyPipeline.Compute{
+			return EasyPipelineCompute.Compute{
 				Name = name,
 				DescriptorSetCount = slots,
 				LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},

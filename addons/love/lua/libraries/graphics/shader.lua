@@ -3,7 +3,7 @@ local render = import("goluwa/render/render.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local system = import("goluwa/system.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 local shared = import("addons/love/lua/libraries/graphics/shared.lua")
 local love_srgb_helper = [[
 vec3 love_srgb_to_linear(vec3 c) {
@@ -669,7 +669,7 @@ local function build_fragment_pipeline(obj, source)
 		BackStencilDepthFailOp = "keep",
 		BackStencilCompareOp = "always",
 	}
-	return EasyPipeline.New(config)
+	return EasyPipelineGraphics.New(config)
 end
 
 local function build_vertex_fragment_pipeline(obj, source)
@@ -740,7 +740,7 @@ local function build_vertex_fragment_pipeline(obj, source)
 	end
 
 	local compare_mode = render2d.GetDepthMode()
-	return EasyPipeline.New{
+	return EasyPipelineGraphics.New{
 		Name = "love_shader_vertex_fragment",
 		DontCreateFramebuffers = true,
 		RasterizationSamples = function()

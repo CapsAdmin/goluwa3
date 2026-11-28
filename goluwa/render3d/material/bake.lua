@@ -1,4 +1,4 @@
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 local Framebuffer = import("goluwa/render/framebuffer.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -300,7 +300,7 @@ do
 end
 
 local function create_pipeline()
-	return EasyPipeline.New{
+	return EasyPipelineGraphics.New{
 		Name = "material_bake",
 		DontCreateFramebuffers = true,
 		ColorFormat = {

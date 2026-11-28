@@ -1,7 +1,7 @@
 local ffi = require("ffi")
 local event = import("goluwa/event.lua")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local hit = import("goluwa/render3d/scene/hit.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
 local rt = import("goluwa/render3d/scene/rt.lua")
@@ -47,7 +47,7 @@ local function build_pipeline(slots)
 		frequencies[i] = ("%f"):format(f)
 	end
 
-	return EasyPipeline.Compute{
+	return EasyPipelineCompute.Compute{
 		Name = "audio_acoustics_trace",
 		DescriptorSetCount = slots,
 		LocalSize = {x = GROUP_SIZE, y = 1, z = 1},

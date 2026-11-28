@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local system = import("goluwa/system.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
@@ -64,7 +64,7 @@ end
 local function get_pipeline()
 	if pipeline then return pipeline end
 
-	pipeline = EasyPipeline.Compute{
+	pipeline = EasyPipelineCompute.Compute{
 		Name = "skinning",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},

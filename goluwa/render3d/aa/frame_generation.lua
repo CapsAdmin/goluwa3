@@ -1,4 +1,5 @@
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Texture = import("goluwa/render/texture.lua")
 local render = import("goluwa/render/render.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
@@ -253,7 +254,7 @@ end
 local function get_compute(name, images, declarations, shader)
 	if compute[name] then return compute[name] end
 
-	compute[name] = EasyPipeline.Compute{
+	compute[name] = EasyPipelineCompute.Compute{
 		Name = "frame_generation_" .. name,
 		DescriptorSetCount = MAX_FRAMES * SLOTS_PER_FRAME,
 		LocalSize = {x = 8, y = 8, z = 1},
@@ -1097,7 +1098,7 @@ end
 local function get_compose_pipeline(format)
 	if compose_pipelines[format] then return compose_pipelines[format] end
 
-	compose_pipelines[format] = EasyPipeline.New{
+	compose_pipelines[format] = EasyPipelineGraphics.New{
 		Name = "frame_generation_compose",
 		DontCreateFramebuffers = true,
 		ColorFormat = {{format, {"color", "rgba"}}},

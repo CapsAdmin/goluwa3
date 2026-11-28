@@ -3,7 +3,7 @@ local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local Texture = import("goluwa/render/texture.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local hit = import("goluwa/render3d/scene/hit.lua")
 local bridge = import("goluwa/render3d/scene/bridge.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
@@ -205,7 +205,7 @@ local function process_geometry_change(lights)
 end
 
 local function build_trace_pipeline()
-	return EasyPipeline.Compute{
+	return EasyPipelineCompute.Compute{
 		Name = "light_occlusion_trace",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},
@@ -302,7 +302,7 @@ local function build_trace_pipeline()
 end
 
 local function build_blur_pipeline(horizontal)
-	return EasyPipeline.Compute{
+	return EasyPipelineCompute.Compute{
 		Name = horizontal and "light_occlusion_blur_x" or "light_occlusion_blur_y",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},
@@ -398,7 +398,7 @@ local function build_mip_pipeline(levels)
 		):format(level, level)
 	end
 
-	return EasyPipeline.Compute{
+	return EasyPipelineCompute.Compute{
 		Name = "light_occlusion_mips",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},

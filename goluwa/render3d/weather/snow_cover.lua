@@ -1,5 +1,5 @@
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Texture = import("goluwa/render/texture.lua")
 local event = import("goluwa/event.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
@@ -20,7 +20,7 @@ local params = {}
 local function get_pipeline()
 	if state.pipeline then return state.pipeline end
 
-	state.pipeline = EasyPipeline.Compute{
+	state.pipeline = EasyPipelineCompute.Compute{
 		Name = "snow_cover",
 		DescriptorSetCount = SLOTS,
 		LocalSize = {x = 8, y = 8, z = 1},
@@ -117,7 +117,7 @@ do
 	function get_edge_pipeline()
 		if pipeline then return pipeline end
 
-		pipeline = EasyPipeline.Compute{
+		pipeline = EasyPipelineCompute.Compute{
 			Name = "snow_cover_edge",
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
@@ -193,7 +193,7 @@ do
 	function get_smooth_pipeline(axis)
 		if pipelines[axis] then return pipelines[axis] end
 
-		pipelines[axis] = EasyPipeline.Compute{
+		pipelines[axis] = EasyPipelineCompute.Compute{
 			Name = "snow_cover_smooth_" .. axis,
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
@@ -283,7 +283,7 @@ do
 		if pipelines[level] then return pipelines[level] end
 
 		local margin = level == 1 and 2 or 1
-		pipelines[level] = EasyPipeline.Compute{
+		pipelines[level] = EasyPipelineCompute.Compute{
 			Name = "snow_cover_tiles_" .. level,
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},

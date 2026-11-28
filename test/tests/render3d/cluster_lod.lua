@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local cluster_rt = import("goluwa/render3d/scene/cluster_rt.lua")
 local ffi = require("ffi")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
@@ -370,7 +370,7 @@ local function trace_hit_plane_distance()
 		descriptor_sets[#descriptor_sets + 1] = set
 	end
 
-	local pipeline = EasyPipeline.Compute{
+	local pipeline = EasyPipelineCompute.Compute{
 		Name = "cluster_lod_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},

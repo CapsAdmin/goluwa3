@@ -420,10 +420,6 @@ do
 	}
 
 	function EasyPipelineGraphics.New(config)
-		if config.ComputePass then
-			return EasyPipelineCompute.ComputePass(config)
-		end
-
 		base.check_config_keys(config, config_keys, "EasyPipeline.New")
 		local self = EasyPipelineGraphics:CreateObject()
 		self.on_pre_draw = config.OnPreDraw or nil

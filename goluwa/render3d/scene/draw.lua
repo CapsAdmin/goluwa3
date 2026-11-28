@@ -4,7 +4,7 @@ local pvars = import("goluwa/cli/pvars.lua")
 local render_stats = import("goluwa/render/stats.lua")
 local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local lod = import("goluwa/render3d/model/lod.lua")
 local gpu_culling = import("goluwa/render3d/gbuffer/gpu_culling.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
@@ -836,7 +836,7 @@ local function get_cull_pipeline()
 end
 
 function create_cull_pipeline()
-	cull_pipeline = EasyPipeline.Compute{
+	cull_pipeline = EasyPipelineCompute.Compute{
 		Name = "scene_draw_cull",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -960,7 +960,7 @@ local stream_cull_pipeline
 local function get_stream_cull_pipeline()
 	if stream_cull_pipeline then return stream_cull_pipeline end
 
-	stream_cull_pipeline = EasyPipeline.Compute{
+	stream_cull_pipeline = EasyPipelineCompute.Compute{
 		Name = "scene_stream_cull",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -1088,7 +1088,7 @@ end
 local function get_cluster_pipeline()
 	if cluster_pipeline then return cluster_pipeline end
 
-	cluster_pipeline = EasyPipeline.Compute{
+	cluster_pipeline = EasyPipelineCompute.Compute{
 		Name = "scene_cluster_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -1225,7 +1225,7 @@ local function get_cluster_pipeline()
 end
 
 local function create_finalize_pipeline(name, declarations, write)
-	return EasyPipeline.Compute{
+	return EasyPipelineCompute.Compute{
 		Name = name,
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -1926,7 +1926,7 @@ local ray_pipeline
 local function get_ray_pipeline()
 	if ray_pipeline then return ray_pipeline end
 
-	ray_pipeline = EasyPipeline.Compute{
+	ray_pipeline = EasyPipelineCompute.Compute{
 		Name = "scene_stream_rt",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -2568,7 +2568,7 @@ local SHADOW_ROW_GLSL = SHADOW_CULL_GLSL .. [[
 ]]
 
 function create_shadow_pipeline()
-	shadow_pipeline = EasyPipeline.Compute{
+	shadow_pipeline = EasyPipelineCompute.Compute{
 		Name = "scene_shadow_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -2602,7 +2602,7 @@ local shadow_cluster_pipeline
 local function get_shadow_cluster_pipeline()
 	if shadow_cluster_pipeline then return shadow_cluster_pipeline end
 
-	shadow_cluster_pipeline = EasyPipeline.Compute{
+	shadow_cluster_pipeline = EasyPipelineCompute.Compute{
 		Name = "scene_shadow_cluster_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -2665,7 +2665,7 @@ local shadow_stream_pipeline
 local function get_shadow_stream_pipeline()
 	if shadow_stream_pipeline then return shadow_stream_pipeline end
 
-	shadow_stream_pipeline = EasyPipeline.Compute{
+	shadow_stream_pipeline = EasyPipelineCompute.Compute{
 		Name = "scene_shadow_stream_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},

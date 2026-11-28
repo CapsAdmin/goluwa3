@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local dds = import("goluwa/codecs/dds.lua")
 local codec = import("goluwa/codec.lua")
 local Texture = import("goluwa/render/texture.lua")
@@ -404,7 +404,7 @@ local MAX_LEVELS = 16
 
 local function get_pipeline(name, declaration_code, shader)
 	if not pipelines[name] then
-		pipelines[name] = EasyPipeline.Compute{
+		pipelines[name] = EasyPipelineCompute.Compute{
 			Name = "texture_compress_" .. name,
 			DescriptorSetCount = MAX_LEVELS,
 			LocalSize = {x = GROUP_SIZE, y = 1, z = 1},
@@ -746,7 +746,7 @@ local function get_edit_pipeline(edit)
 			sampled[i] = {Name = "source_" .. (i - 1)}
 		end
 
-		pipeline = EasyPipeline.Compute{
+		pipeline = EasyPipelineCompute.Compute{
 			Name = "texture_compress_edit_" .. edit_pipeline_count,
 			DescriptorSetCount = 1,
 			LocalSize = {x = GROUP_SIZE, y = 1, z = 1},

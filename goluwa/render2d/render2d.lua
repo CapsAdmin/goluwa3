@@ -12,7 +12,8 @@ local event = import("goluwa/event.lua")
 local VertexBuffer = import("goluwa/render/vertex_buffer.lua")
 local Mesh = import("goluwa/render/mesh.lua")
 local Texture = import("goluwa/render/texture.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
+local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local Hash = import("goluwa/hash.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local render2d = {}
@@ -80,7 +81,7 @@ local fragment_constant_fields = concat_constant_fields(
 	fragment_shape_constant_fields,
 	fragment_patch_constant_fields
 )
-local RectDrawState = EasyPipeline.BuildFFIType(
+local RectDrawState = glsl_meta.build_ffi_type(
 	"scalar",
 	"Render2DRectDrawState",
 	concat_constant_fields(fragment_constant_fields, rect_draw_state_tail_fields)
@@ -1499,7 +1500,7 @@ function render2d.Initialize()
 		BackStencilDepthFailOp = "keep",
 		BackStencilCompareOp = "always",
 	}
-	render2d.pipeline = EasyPipeline.New(config)
+	render2d.pipeline = EasyPipelineGraphics.New(config)
 
 	do
 		local batch_instance_attributes = {
@@ -1551,7 +1552,7 @@ function render2d.Initialize()
 			Adapters = batch_fragment_adapters,
 			Shader = config.Fragment.Shader,
 		}
-		render2d.rect_batch_pipeline = EasyPipeline.New(batch_config)
+		render2d.rect_batch_pipeline = EasyPipelineGraphics.New(batch_config)
 	end
 
 	do

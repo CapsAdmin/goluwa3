@@ -1,7 +1,7 @@
 local T = import("test/environment.lua")
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
@@ -15,7 +15,7 @@ local pvars = import("goluwa/cli/pvars.lua")
 
 -- candidates are never confirmed, so only a micromap's opaque state can commit a hit on a non opaque instance
 local function trace_unconfirmed(tlas, results)
-	local pipeline = EasyPipeline.Compute{
+	local pipeline = EasyPipelineCompute.Compute{
 		Name = "opacity_micromap_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},

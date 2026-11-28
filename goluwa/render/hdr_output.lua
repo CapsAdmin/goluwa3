@@ -1,5 +1,5 @@
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local hdr_output = {}
@@ -45,7 +45,7 @@ do
 		if pipeline_format == format then return pipeline end
 
 		pipeline_format = format
-		pipeline = EasyPipeline.New{
+		pipeline = EasyPipelineGraphics.New{
 			Name = "hdr_output",
 			DontCreateFramebuffers = true,
 			ColorFormat = {{format, {"color", "rgba"}}},

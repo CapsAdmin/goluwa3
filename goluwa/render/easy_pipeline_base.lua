@@ -946,6 +946,7 @@ do
 	end
 end
 
+EasyPipeline:Register()
 return {
 	EasyPipeline = EasyPipeline,
 	resolve_constant_placement = resolve_constant_placement,

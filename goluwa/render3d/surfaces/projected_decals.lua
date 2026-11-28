@@ -837,7 +837,7 @@ function projected_decals.GetGLSL()
 end
 
 do
-	local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+	local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 	local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 	local gpu_timing = import("goluwa/render/gpu_timing.lua")
 	local STORAGE_FORMATS = {
@@ -992,7 +992,7 @@ do
 			)
 		end
 
-		pipeline = EasyPipeline.Compute{
+		pipeline = EasyPipelineCompute.Compute{
 			Name = "projected_decals",
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},

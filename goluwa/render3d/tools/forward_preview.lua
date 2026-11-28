@@ -1,5 +1,5 @@
 local objects = import("goluwa/objects/objects.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 local Framebuffer = import("goluwa/render/framebuffer.lua")
 local render = import("goluwa/render/render.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
@@ -57,7 +57,7 @@ local function upload_preview_constants(pipeline)
 end
 
 local function create_preview_pipeline()
-	return EasyPipeline.New{
+	return EasyPipelineGraphics.New{
 		Name = "forward_preview",
 		DontCreateFramebuffers = true,
 		ColorFormat = {{"r8g8b8a8_srgb", {"color", "rgba"}}},

@@ -8,7 +8,7 @@ local AABB = import("goluwa/structs/aabb.lua")
 local assets = import("goluwa/assets.lua")
 local Texture = RENDER_2D and import("goluwa/render/texture.lua")
 local VertexBuffer = RENDER_2D and import("goluwa/render/vertex_buffer.lua")
-local EasyPipeline = RENDER_2D and import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = RENDER_2D and import("goluwa/render/easy_pipeline_compute.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
 local tiles = {}
@@ -334,7 +334,7 @@ do
 	local function get_pipeline()
 		if pipeline then return pipeline end
 
-		pipeline = EasyPipeline.Compute{
+		pipeline = EasyPipelineCompute.Compute{
 			Name = "terrain_tile_vertices",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = {

@@ -5,7 +5,7 @@ local pvars = import("goluwa/cli/pvars.lua")
 local system = import("goluwa/system.lua")
 local lod = import("goluwa/render3d/model/lod.lua")
 local gpu_culling = import("goluwa/render3d/gbuffer/gpu_culling.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local store = import("goluwa/render3d/scene/store.lua")
 local meshes = import("goluwa/render3d/scene/meshes.lua")
 local opacity_micromaps = import("goluwa/render3d/scene/opacity_micromaps.lua")
@@ -515,7 +515,7 @@ do
 	end
 
 	function create_update_pipeline()
-		update_pipeline = EasyPipeline.Compute{
+		update_pipeline = EasyPipelineCompute.Compute{
 			Name = "scene_instance_update",
 			DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 			LocalSize = {x = UPDATE_LOCAL_SIZE, y = 1, z = 1},

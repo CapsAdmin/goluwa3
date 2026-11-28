@@ -2,7 +2,7 @@ local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local Texture = import("goluwa/render/texture.lua")
 local Buffer = import("goluwa/render/vulkan/internal/buffer.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local M = {}
 local COMPUTE_DESCRIPTOR_SET_COUNT = 1024
 
@@ -10,7 +10,7 @@ local function get_pipelines()
 	if M.pipelines then return M.pipelines end
 
 	M.pipelines = {
-		combine = EasyPipeline.Compute{
+		combine = EasyPipelineCompute.Compute{
 			Name = "msdf_combine",
 			DescriptorSetCount = COMPUTE_DESCRIPTOR_SET_COUNT,
 			Bindless = false,

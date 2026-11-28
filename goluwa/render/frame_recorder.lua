@@ -3,7 +3,7 @@ local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
 local Texture = import("goluwa/render/texture.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local png = import("goluwa/codecs/png.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local file_path = import("goluwa/filesystem/path.lua")
@@ -167,7 +167,7 @@ do
 	function get_capture_pipeline(glsl)
 		if pipelines[glsl] then return pipelines[glsl] end
 
-		pipelines[glsl] = EasyPipeline.Compute{
+		pipelines[glsl] = EasyPipelineCompute.Compute{
 			Name = "frame_recorder_capture",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 8, y = 8, z = 1},
@@ -675,7 +675,7 @@ do
 
 		if pipelines[key] then return pipelines[key] end
 
-		pipelines[key] = EasyPipeline.Compute{
+		pipelines[key] = EasyPipelineCompute.Compute{
 			Name = "frame_recorder_map",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 8, y = 8, z = 1},

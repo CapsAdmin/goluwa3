@@ -2,7 +2,7 @@ local ffi = require("ffi")
 local bit = require("bit")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
@@ -99,7 +99,7 @@ end
 
 local function build_pipeline(radius)
 	local D = air_grid.BRICK + 4 * radius
-	return EasyPipeline.Compute{
+	return EasyPipelineCompute.Compute{
 		Name = "air_grid_voxelize",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 256, y = 1, z = 1},
@@ -245,7 +245,7 @@ local function build_pipeline(radius)
 end
 
 local function build_field_pipeline()
-	return EasyPipeline.Compute{
+	return EasyPipelineCompute.Compute{
 		Name = "air_grid_field",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 64, y = 1, z = 1},

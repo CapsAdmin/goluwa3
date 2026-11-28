@@ -1,7 +1,7 @@
 local T = import("test/environment.lua")
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
@@ -20,7 +20,7 @@ local RESULT_COUNT = 8
 
 local function trace(tlas, cmd, results, origin)
 	origin = origin or {0, 0, 0}
-	local pipeline = EasyPipeline.Compute{
+	local pipeline = EasyPipelineCompute.Compute{
 		Name = "scene_store_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},
@@ -273,7 +273,7 @@ T.Test3D("Graphics render3d scene store traces what a stream draws only in the f
 		shadow_room = 4,
 		traced = true,
 	}
-	local producer = EasyPipeline.Compute{
+	local producer = EasyPipelineCompute.Compute{
 		Name = "scene_store_test_stream_producer",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},
