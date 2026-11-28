@@ -49,13 +49,108 @@ local function resolve_draw_framebuffer(self, framebuffer, frame_index)
 	return fb
 end
 
-local function check_config_keys(config, allowed, constructor)
-	for key in pairs(config) do
-		if not allowed[key] then
-			error(
-				constructor .. ": unknown config key " .. tostring(key) .. " in pipeline " .. tostring(config.Name),
-				3
-			)
+local check_config_keys
+
+do
+	local stage_names = {
+		"Vertex",
+		"Fragment",
+		"TessellationControl",
+		"TessellationEvaluation",
+		"Mesh",
+		"Task",
+	}
+	local stage_keys = list.to_set{
+		"Shader",
+		"CustomDeclarations",
+		"UniformBuffers",
+		"PushConstants",
+		"Constants",
+		"DescriptorSets",
+		"Adapters",
+		"Attributes",
+		"Bindings",
+		"BindingIndex",
+		"InputRate",
+		"Outputs",
+		"Passthrough",
+		"BatchLocation",
+	}
+	local entry_keys = list.to_set{
+		"Name",
+		"Block",
+		"Write",
+		"Source",
+		"Prefer",
+		"Priority",
+		"Storage",
+		"UploadScope",
+		"MemoKey",
+		"UploadKey",
+		"ParamGroup",
+		"Fields",
+		"binding_index",
+		"debug_name",
+		"field_descriptors",
+	}
+	local block_keys = list.to_set{"Write", "Source", "Name", "Block", "debug_name", "field_descriptors"}
+
+	local function check_keys(tbl, allowed, what, constructor, pipeline_name)
+		for key in pairs(tbl) do
+			if
+				not allowed[key] and
+				type(key) ~= "number" and
+				not (
+					type(key) == "string" and
+					key:sub(1, 1) == "_"
+				)
+			then
+				error(
+					constructor .. ": unknown " .. what .. " key " .. tostring(key) .. " in pipeline " .. tostring(pipeline_name),
+					4
+				)
+			end
+		end
+	end
+
+	local function check_entries(entries, constructor, pipeline_name)
+		for _, entry in ipairs(entries) do
+			check_keys(entry, entry_keys, "uniform buffer or constant", constructor, pipeline_name)
+
+			if type(entry.Block) == "table" then
+				check_keys(entry.Block, block_keys, "block", constructor, pipeline_name)
+			end
+		end
+	end
+
+	function check_config_keys(config, allowed, constructor)
+		for key in pairs(config) do
+			if not allowed[key] then
+				error(
+					constructor .. ": unknown config key " .. tostring(key) .. " in pipeline " .. tostring(config.Name),
+					3
+				)
+			end
+		end
+
+		if config.UniformBuffers then
+			check_entries(config.UniformBuffers, constructor, config.Name)
+		end
+
+		if type(config.Block) == "table" then
+			check_keys(config.Block, block_keys, "block", constructor, config.Name)
+		end
+
+		for _, stage_name in ipairs(stage_names) do
+			local stage = config[stage_name]
+
+			if stage then
+				check_keys(stage, stage_keys, stage_name .. " stage", constructor, config.Name)
+
+				for _, key in ipairs({"UniformBuffers", "PushConstants", "Constants"}) do
+					if stage[key] then check_entries(stage[key], constructor, config.Name) end
+				end
+			end
 		end
 	end
 end
