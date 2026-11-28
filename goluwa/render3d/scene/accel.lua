@@ -643,8 +643,9 @@ end
 
 local function create_emulated_tlas_slot(capacity)
 	local slot = {capacity = capacity}
+	slot.order_offset, slot.node_offset, slot.size = ray_query_emulation.GetTLASLayout(capacity)
 	slot.buffer = render.CreateBuffer{
-		byte_size = ray_query_emulation.TLAS_HEADER_BYTES + capacity * ray_query_emulation.INSTANCE_BYTES,
+		byte_size = slot.size,
 		buffer_usage = {"storage_buffer", "shader_device_address"},
 		memory_property = {"device_local"},
 		label = "scene_tlas_emulated",
@@ -658,51 +659,81 @@ local build_emulated_tlas
 
 do
 	local LOCAL_SIZE = 64
-	local pipeline
+	local SCAN_SIZE = 1024
+	local BUCKETS = 2 ^ (3 * ray_query_emulation.MORTON_BITS)
+	local BUCKET_BASE = 8
 	local current = {}
+	local pipelines = {}
+	local scratch
+	local DECLARATIONS = ray_query_emulation.STRUCTS_GLSL .. [[
+		#define RQ_NONE 0xFFFFFFFFu
+		#define RQ_BUCKETS ]] .. BUCKETS .. [[u
+		#define RQ_BUCKET_BASE ]] .. BUCKET_BASE .. [[u
+		#define RQ_KEY_BASE (RQ_BUCKET_BASE + RQ_BUCKETS)
+		#define RQ_LEAF_INSTANCES ]] .. ray_query_emulation.LEAF_INSTANCES .. [[u
 
-	local function get_pipeline()
-		if pipeline then return pipeline end
+		struct rq_source_instance {
+			float m[12];
+			uint custom_and_mask;
+			uint flags;
+			uint64_t blas;
+		};
 
-		pipeline = EasyPipelineCompute.New{
-			Name = "scene_tlas_emulated_build",
-			DescriptorSetCount = 1,
-			LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-			Block = {
-				{"source", "uint64_t"},
-				{"destination", "uint64_t"},
-				{"count", "int"},
-			},
-			Write = function(self, block)
-				block.source = current.source
-				block.destination = current.destination
-				block.count = current.count
-				return block
-			end,
-			CustomDeclarations = ray_query_emulation.STRUCTS_GLSL .. [[
-				struct rq_source_instance {
-					float m[12];
-					uint custom_and_mask;
-					uint flags;
-					uint64_t blas;
-				};
+		layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_source_rows { rq_source_instance rows[]; };
+		layout(buffer_reference, scalar, buffer_reference_align = 8) coherent buffer rq_tlas_out {
+			uint64_t self;
+			uint count;
+			uint live;
+			uint leaf_count;
+			uint order_offset;
+			uint node_offset;
+			uint pad;
+			rq_instance instances[];
+		};
+		layout(buffer_reference, scalar, buffer_reference_align = 4) coherent buffer rq_uints_out { uint v[]; };
+		layout(buffer_reference, scalar, buffer_reference_align = 4) coherent buffer rq_floats_out { float v[]; };
 
-				layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_source_rows { rq_source_instance rows[]; };
-				layout(buffer_reference, scalar, buffer_reference_align = 8) writeonly buffer rq_tlas_out {
-					uint64_t self;
-					uint count;
-					uint pad;
-					rq_instance instances[];
-				};
-			]],
-			Shader = [[
+		uint rq_order_float(float f) {
+			uint bits = floatBitsToUint(f);
+			return (bits & 0x80000000u) != 0u ? ~bits : bits | 0x80000000u;
+		}
+
+		float rq_unorder_float(uint u) {
+			return uintBitsToFloat((u & 0x80000000u) != 0u ? u & 0x7FFFFFFFu : ~u);
+		}
+	]]
+	local BLOCK = {
+		{"source", "uint64_t"},
+		{"tlas", "uint64_t"},
+		{"scratch", "uint64_t"},
+		{"count", "int"},
+		{"order_offset", "int"},
+		{"node_offset", "int"},
+	}
+
+	local function write(self, block)
+		block.source = current.source
+		block.tlas = current.tlas
+		block.scratch = current.scratch
+		block.count = current.count
+		block.order_offset = current.order_offset
+		block.node_offset = current.node_offset
+		return block
+	end
+
+	local SHADERS = {
+		rows = {
+			local_size = LOCAL_SIZE,
+			shader = [[
 				void main() {
 					uint i = gl_GlobalInvocationID.x;
-					rq_tlas_out tlas = rq_tlas_out(compute.destination);
+					rq_tlas_out tlas = rq_tlas_out(compute.tlas);
 
 					if (i == 0u) {
-						tlas.self = compute.destination;
+						tlas.self = compute.tlas;
 						tlas.count = uint(compute.count);
+						tlas.order_offset = uint(compute.order_offset);
+						tlas.node_offset = uint(compute.node_offset);
 						tlas.pad = 0u;
 					}
 
@@ -717,7 +748,7 @@ do
 					vec3 lo = vec3(1.0);
 					vec3 hi = vec3(-1.0);
 
-					if (source.blas != 0ul) {
+					if (source.blas != 0ul && (source.custom_and_mask >> 24u) != 0u) {
 						rq_blas_ref blas = rq_blas_ref(source.blas);
 						lo = vec3(blas.nodes[0], blas.nodes[1], blas.nodes[2]);
 						hi = vec3(blas.nodes[3], blas.nodes[4], blas.nodes[5]);
@@ -746,25 +777,237 @@ do
 							inv[0][1], inv[1][1], inv[2][1], inv_translation.y,
 							inv[0][2], inv[1][2], inv[2][2], inv_translation.z
 						);
+						rq_uints_out bounds = rq_uints_out(compute.scratch);
+						atomicMin(bounds.v[0], rq_order_float(center.x));
+						atomicMin(bounds.v[1], rq_order_float(center.y));
+						atomicMin(bounds.v[2], rq_order_float(center.z));
+						atomicMax(bounds.v[3], rq_order_float(center.x));
+						atomicMax(bounds.v[4], rq_order_float(center.y));
+						atomicMax(bounds.v[5], rq_order_float(center.z));
 					}
 
 					tlas.instances[i] = row;
 				}
 			]],
+		},
+		keys = {
+			local_size = LOCAL_SIZE,
+			shader = [[
+				uint rq_spread(uint x) {
+					uint r = 0u;
+
+					for (uint k = 0u; k < ]] .. ray_query_emulation.MORTON_BITS .. [[u; k++) {
+						r |= ((x >> k) & 1u) << (3u * k);
+					}
+
+					return r;
+				}
+
+				void main() {
+					uint i = gl_GlobalInvocationID.x;
+
+					if (i >= uint(compute.count)) return;
+
+					rq_tlas_out tlas = rq_tlas_out(compute.tlas);
+					rq_uints_out scratch = rq_uints_out(compute.scratch);
+
+					if ((tlas.instances[i].custom_and_mask >> 24u) == 0u) {
+						scratch.v[RQ_KEY_BASE + i] = RQ_NONE;
+						return;
+					}
+
+					vec3 lo = vec3(rq_unorder_float(scratch.v[0]), rq_unorder_float(scratch.v[1]), rq_unorder_float(scratch.v[2]));
+					vec3 hi = vec3(rq_unorder_float(scratch.v[3]), rq_unorder_float(scratch.v[4]), rq_unorder_float(scratch.v[5]));
+					vec3 center = (tlas.instances[i].box_min + tlas.instances[i].box_max) * 0.5;
+					float cells = float(1u << ]] .. ray_query_emulation.MORTON_BITS .. [[u);
+					uvec3 cell = uvec3(clamp((center - lo) / max(hi - lo, vec3(1e-20)) * cells, vec3(0.0), vec3(cells - 1.0)));
+					uint key = rq_spread(cell.x) | (rq_spread(cell.y) << 1u) | (rq_spread(cell.z) << 2u);
+					scratch.v[RQ_KEY_BASE + i] = key;
+					atomicAdd(scratch.v[RQ_BUCKET_BASE + key], 1u);
+				}
+			]],
+		},
+		scan = {
+			local_size = SCAN_SIZE,
+			shader = [[
+				shared uint rq_sums[]] .. SCAN_SIZE .. [[];
+
+				void main() {
+					uint lane = gl_LocalInvocationID.x;
+					uint per_lane = RQ_BUCKETS / ]] .. SCAN_SIZE .. [[u;
+					rq_uints_out scratch = rq_uints_out(compute.scratch);
+					uint sum = 0u;
+
+					for (uint k = 0u; k < per_lane; k++) {
+						sum += scratch.v[RQ_BUCKET_BASE + lane * per_lane + k];
+					}
+
+					rq_sums[lane] = sum;
+					barrier();
+
+					for (uint stride = 1u; stride < ]] .. SCAN_SIZE .. [[u; stride <<= 1u) {
+						uint add = lane >= stride ? rq_sums[lane - stride] : 0u;
+						barrier();
+						rq_sums[lane] += add;
+						barrier();
+					}
+
+					uint offset = rq_sums[lane] - sum;
+
+					for (uint k = 0u; k < per_lane; k++) {
+						uint at = RQ_BUCKET_BASE + lane * per_lane + k;
+						uint count = scratch.v[at];
+						scratch.v[at] = offset;
+						offset += count;
+					}
+
+					if (lane == ]] .. SCAN_SIZE - 1 .. [[u) {
+						rq_tlas_out tlas = rq_tlas_out(compute.tlas);
+						uint live = rq_sums[lane];
+						uint leaves = 1u;
+
+						while (leaves * RQ_LEAF_INSTANCES < live) leaves <<= 1u;
+
+						tlas.live = live;
+						tlas.leaf_count = leaves;
+					}
+				}
+			]],
+		},
+		scatter = {
+			local_size = LOCAL_SIZE,
+			shader = [[
+				void main() {
+					uint i = gl_GlobalInvocationID.x;
+
+					if (i >= uint(compute.count)) return;
+
+					rq_uints_out scratch = rq_uints_out(compute.scratch);
+					uint key = scratch.v[RQ_KEY_BASE + i];
+
+					if (key == RQ_NONE) return;
+
+					uint slot = atomicAdd(scratch.v[RQ_BUCKET_BASE + key], 1u);
+					rq_uints_out(compute.tlas + uint64_t(compute.order_offset)).v[slot] = i;
+				}
+			]],
+		},
+		tree = {
+			local_size = 256,
+			shader = [[
+				void rq_store_node(rq_floats_out nodes, uint node, vec3 lo, vec3 hi) {
+					uint at = node * 6u;
+					nodes.v[at] = lo.x;
+					nodes.v[at + 1u] = lo.y;
+					nodes.v[at + 2u] = lo.z;
+					nodes.v[at + 3u] = hi.x;
+					nodes.v[at + 4u] = hi.y;
+					nodes.v[at + 5u] = hi.z;
+				}
+
+				void main() {
+					uint lane = gl_LocalInvocationID.x;
+					rq_tlas_out tlas = rq_tlas_out(compute.tlas);
+					rq_uints_out order = rq_uints_out(compute.tlas + uint64_t(compute.order_offset));
+					rq_floats_out nodes = rq_floats_out(compute.tlas + uint64_t(compute.node_offset));
+					uint live = tlas.live;
+					uint leaves = tlas.leaf_count;
+					uint first_leaf = leaves - 1u;
+
+					for (uint leaf = lane; leaf < leaves; leaf += 256u) {
+						vec3 lo = vec3(1e30);
+						vec3 hi = vec3(-1e30);
+						uint end = min(live, (leaf + 1u) * RQ_LEAF_INSTANCES);
+
+						for (uint item = leaf * RQ_LEAF_INSTANCES; item < end; item++) {
+							uint index = order.v[item];
+							lo = min(lo, tlas.instances[index].box_min);
+							hi = max(hi, tlas.instances[index].box_max);
+						}
+
+						rq_store_node(nodes, first_leaf + leaf, lo, hi);
+					}
+
+					for (uint count = leaves >> 1u; count > 0u; count >>= 1u) {
+						memoryBarrierBuffer();
+						barrier();
+
+						for (uint j = lane; j < count; j += 256u) {
+							uint node = count - 1u + j;
+							uint left = (node * 2u + 1u) * 6u;
+							uint right = left + 6u;
+							vec3 lo = min(vec3(nodes.v[left], nodes.v[left + 1u], nodes.v[left + 2u]), vec3(nodes.v[right], nodes.v[right + 1u], nodes.v[right + 2u]));
+							vec3 hi = max(vec3(nodes.v[left + 3u], nodes.v[left + 4u], nodes.v[left + 5u]), vec3(nodes.v[right + 3u], nodes.v[right + 4u], nodes.v[right + 5u]));
+							rq_store_node(nodes, node, lo, hi);
+						}
+					}
+				}
+			]],
+		},
+	}
+
+	local function get_pipeline(name)
+		if pipelines[name] then return pipelines[name] end
+
+		local info = SHADERS[name]
+		pipelines[name] = EasyPipelineCompute.New{
+			Name = "scene_tlas_emulated_" .. name,
+			DescriptorSetCount = 1,
+			LocalSize = {x = info.local_size, y = 1, z = 1},
+			Block = BLOCK,
+			Write = write,
+			CustomDeclarations = DECLARATIONS,
+			Shader = info.shader,
 		}
-		return pipeline
+		return pipelines[name]
+	end
+
+	local function between_passes(cmd)
+		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	end
 
 	function build_emulated_tlas(cmd, slot, instance_buffer, count)
+		local scratch_size = (BUCKET_BASE + BUCKETS + slot.capacity) * 4
+
+		if not scratch or scratch:GetSize() < scratch_size then
+			if scratch then
+				render.GetDevice():WaitIdle()
+				scratch:Remove()
+			end
+
+			scratch = render.CreateBuffer{
+				byte_size = scratch_size,
+				buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+				memory_property = {"device_local"},
+				label = "scene_tlas_emulated_scratch",
+			}
+		end
+
+		current.source = instance_buffer and instance_buffer:GetDeviceAddress() or 0
+		current.tlas = slot.buffer:GetDeviceAddress()
+		current.scratch = scratch:GetDeviceAddress()
+		current.count = count
+		current.order_offset = slot.order_offset
+		current.node_offset = slot.node_offset
+		local groups = math.max(math.ceil(count / LOCAL_SIZE), 1)
 		cmd:PipelineBarrier{
 			srcStage = {"host", "compute", "transfer", "fragment"},
-			dstStage = "compute",
+			dstStage = {"compute", "transfer"},
 			memoryBarrier = true,
 		}
-		current.source = instance_buffer and instance_buffer:GetDeviceAddress() or 0
-		current.destination = slot.buffer:GetDeviceAddress()
-		current.count = count
-		get_pipeline():Dispatch(cmd, math.max(math.ceil(count / LOCAL_SIZE), 1), 1, 1, 1)
+		cmd:FillBuffer(scratch, 0, 12, 0xFFFFFFFF)
+		cmd:FillBuffer(scratch, 12, 12, 0)
+		cmd:FillBuffer(scratch, BUCKET_BASE * 4, BUCKETS * 4, 0)
+		cmd:PipelineBarrier{srcStage = "transfer", dstStage = "compute", memoryBarrier = true}
+		get_pipeline("rows"):Dispatch(cmd, groups, 1, 1, 1)
+		between_passes(cmd)
+		get_pipeline("keys"):Dispatch(cmd, groups, 1, 1, 1)
+		between_passes(cmd)
+		get_pipeline("scan"):Dispatch(cmd, 1, 1, 1, 1)
+		between_passes(cmd)
+		get_pipeline("scatter"):Dispatch(cmd, groups, 1, 1, 1)
+		between_passes(cmd)
+		get_pipeline("tree"):Dispatch(cmd, 1, 1, 1, 1)
 		cmd:PipelineBarrier{
 			srcStage = "compute",
 			dstStage = {"compute", "fragment", "vertex"},

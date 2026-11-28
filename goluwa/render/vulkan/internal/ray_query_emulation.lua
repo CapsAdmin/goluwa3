@@ -2,8 +2,10 @@ local ray_query_emulation = {}
 ray_query_emulation.LEAF_TRIANGLES = 4
 ray_query_emulation.BLAS_HEADER_BYTES = 32
 ray_query_emulation.NODE_BYTES = 24
-ray_query_emulation.TLAS_HEADER_BYTES = 16
+ray_query_emulation.TLAS_HEADER_BYTES = 32
 ray_query_emulation.INSTANCE_BYTES = 136
+ray_query_emulation.LEAF_INSTANCES = 4
+ray_query_emulation.MORTON_BITS = 5
 ray_query_emulation.INDEX_UINT16 = 0
 ray_query_emulation.INDEX_UINT32 = 1
 ray_query_emulation.INDEX_NONE = 2
@@ -16,6 +18,20 @@ function ray_query_emulation.GetLeafCount(triangle_count)
 	end
 
 	return leaves
+end
+
+function ray_query_emulation.GetTLASLayout(capacity)
+	local leaves = 1
+
+	while leaves * ray_query_emulation.LEAF_INSTANCES < capacity do
+		leaves = leaves * 2
+	end
+
+	local order_offset = ray_query_emulation.TLAS_HEADER_BYTES + capacity * ray_query_emulation.INSTANCE_BYTES
+	local node_offset = order_offset + capacity * 4
+	return order_offset,
+	node_offset,
+	node_offset + (2 * leaves - 1) * ray_query_emulation.NODE_BYTES
 end
 
 function ray_query_emulation.GetBLASSize(triangle_count)
@@ -98,9 +114,16 @@ const uint RQ_INSTANCE_FORCE_NO_OPAQUE = 8u;
 layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_tlas_ref {
 	uint64_t self;
 	uint count;
+	uint live;
+	uint leaf_count;
+	uint order_offset;
+	uint node_offset;
 	uint pad;
 	rq_instance instances[];
 };
+
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer rq_uints_ref { uint v[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer rq_floats_ref { float v[]; };
 
 ]] .. ray_query_emulation.TRIANGLE_GLSL .. [[
 
@@ -127,7 +150,12 @@ struct rq_query {
 	vec3 direction;
 	float tmin;
 	float tmax;
-	uint instance_count;
+	uint64_t order;
+	uint64_t tlas_nodes;
+	uint live;
+	uint tlas_first_leaf;
+	uint tlas_node;
+	uint leaf_item;
 	uint instance;
 	uint node;
 	uint triangle;
@@ -163,7 +191,13 @@ void rq_Initialize(inout rq_query q, uint64_t tlas, uint flags, uint cull_mask, 
 	q.direction = direction;
 	q.tmin = tmin;
 	q.tmax = tmax;
-	q.instance_count = rq_tlas_ref(tlas).count;
+	rq_tlas_ref scene = rq_tlas_ref(tlas);
+	q.live = scene.live;
+	q.tlas_first_leaf = scene.leaf_count - 1u;
+	q.order = tlas + uint64_t(scene.order_offset);
+	q.tlas_nodes = tlas + uint64_t(scene.node_offset);
+	q.tlas_node = q.live > 0u ? 0u : RQ_NONE;
+	q.leaf_item = RQ_NONE;
 	q.instance = RQ_NONE;
 	q.node = RQ_NONE;
 	q.triangle = RQ_NONE;
@@ -277,14 +311,53 @@ bool rq_triangle(rq_query q, uint primitive, float t_far, out float t, out vec2 
 	return true;
 }
 
-void rq_next_node(inout rq_query q) {
-	uint node = q.node;
-
+uint rq_next_in_tree(uint node) {
 	while (node != 0u && (node & 1u) == 0u) {
 		node = (node - 1u) >> 1u;
 	}
 
-	q.node = node == 0u ? RQ_NONE : node + 1u;
+	return node == 0u ? RQ_NONE : node + 1u;
+}
+
+void rq_next_node(inout rq_query q) {
+	q.node = rq_next_in_tree(q.node);
+}
+
+bool rq_next_instance(inout rq_query q, float t_far) {
+	while (q.tlas_node != RQ_NONE) {
+		if (q.leaf_item == RQ_NONE) {
+			rq_floats_ref nodes = rq_floats_ref(q.tlas_nodes);
+			uint at = q.tlas_node * 6u;
+			vec3 lo = vec3(nodes.v[at], nodes.v[at + 1u], nodes.v[at + 2u]);
+			vec3 hi = vec3(nodes.v[at + 3u], nodes.v[at + 4u], nodes.v[at + 5u]);
+
+			if (lo.x > hi.x || !rq_slab(lo, hi, q.origin, q.world_inverse_direction, q.tmin, t_far)) {
+				q.tlas_node = rq_next_in_tree(q.tlas_node);
+				continue;
+			}
+
+			if (q.tlas_node < q.tlas_first_leaf) {
+				q.tlas_node = q.tlas_node * 2u + 1u;
+				continue;
+			}
+
+			q.leaf_item = (q.tlas_node - q.tlas_first_leaf) * ]] .. ray_query_emulation.LEAF_INSTANCES .. [[u;
+		}
+
+		uint end = min(q.live, (q.tlas_node - q.tlas_first_leaf + 1u) * ]] .. ray_query_emulation.LEAF_INSTANCES .. [[u);
+
+		while (q.leaf_item < end) {
+			q.instance = rq_uints_ref(q.order).v[q.leaf_item];
+			q.leaf_item += 1u;
+
+			if (rq_enter_instance(q, t_far)) return true;
+		}
+
+		q.leaf_item = RQ_NONE;
+		q.tlas_node = rq_next_in_tree(q.tlas_node);
+	}
+
+	return false;
 }
 
 bool rq_Proceed(inout rq_query q) {
@@ -297,14 +370,10 @@ bool rq_Proceed(inout rq_query q) {
 
 	while (true) {
 		if (q.node == RQ_NONE) {
-			q.instance += 1u;
-
-			if (q.instance >= q.instance_count) {
+			if (!rq_next_instance(q, q.committed ? q.committed_t : q.tmax)) {
 				q.done = true;
 				return false;
 			}
-
-			if (!rq_enter_instance(q, q.committed ? q.committed_t : q.tmax)) continue;
 
 			q.node = 0u;
 			q.triangle = RQ_NONE;
