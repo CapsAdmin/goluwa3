@@ -179,6 +179,20 @@ do
 end
 
 local test_render = import("test/test_render.lua")
+
+-- render3d reads device features when it is imported, which a test file does before its tests create the device
+if has_rendering then
+	local path = import("goluwa/test.lua").GetLoadingPath()
+	local file = path and io.open(path, "rb")
+
+	if file then
+		local source = file:read("*a")
+		file:close()
+
+		if source:find("Test3D", 1, true) then test_render.Init() end
+	end
+end
+
 local T = import("goluwa/test.lua")
 local steam = import("goluwa/steam/steam.lua")
 local gmod_initialized_files = {}

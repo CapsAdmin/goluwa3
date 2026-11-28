@@ -23,6 +23,7 @@ local total_test_count = 0
 local coroutine = _G.coroutine
 local TEST_TIMEOUT = tonumber(os.getenv("GOLUWA_TEST_TIMEOUT")) or 20
 local current_test_name = ""
+local loading_path
 local current_running_test_name = ""
 local current_wait = nil
 local current_file_timeout_deadline = nil
@@ -776,10 +777,15 @@ do
 		return true
 	end
 
+	function test.GetLoadingPath()
+		return loading_path
+	end
+
 	function test.RunSingleTestSet(test_item)
 		if VERBOSE then logn("loading test: " .. test_item.path) end
 
 		current_test_name = test_item.name
+		loading_path = test_item.path
 		current_running_test_name = ""
 		current_test_start_time = system.GetTime()
 		test.ResetCurrentFileTimeout()
