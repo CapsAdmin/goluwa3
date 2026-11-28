@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local vfx = import("goluwa/render3d/vfx.lua")
+local vfx = import("goluwa/render3d/vfx/vfx.lua")
 
 T.Test3D("vfx textures and flipbooks come from data files and are edited in place", function()
 	T(table.has_value(vfx.GetTextureNames(), "glow") and true or false)["=="](true)

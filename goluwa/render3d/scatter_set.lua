@@ -437,7 +437,7 @@ local function finish_loading(proto, entries)
 		end
 
 		if proto.billboard_distance > 0 then
-			import("goluwa/render3d/billboard.lua").Request(proto.model, function(polygon, material)
+			import("goluwa/render3d/vfx/billboard.lua").Request(proto.model, function(polygon, material)
 				proto.billboard_part = {mesh = polygon:GetMesh(), polygon = polygon, material = material}
 				ScatterSet.version = ScatterSet.version + 1
 			end)

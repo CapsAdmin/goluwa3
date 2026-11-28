@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local sprites = import("goluwa/render3d/sprites.lua")
+local sprites = import("goluwa/render3d/vfx/sprites.lua")
 local event = import("goluwa/event.lua")
 
 T.Test3D("A sprite batch keeps its world bounds on the sprites that moved", function()

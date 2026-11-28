@@ -1,6 +1,6 @@
 local startup = import("goluwa/startup.lua")
 local billboard = {}
-import.loaded["goluwa/render3d/billboard.lua"] = billboard
+import.loaded["goluwa/render3d/vfx/billboard.lua"] = billboard
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local ffi = require("ffi")

@@ -1,7 +1,7 @@
 local objects = import("goluwa/objects/objects.lua")
 local ParticleEmitter = import("goluwa/entities/components/particle_emitter.lua")
-local particle_emitter = import("goluwa/render3d/particle_emitter.lua")
-import("goluwa/render3d/particle_emitter_gpu.lua")
+local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
+import("goluwa/render3d/vfx/particle_emitter_gpu.lua")
 local GPUEmitter = objects.CreateTemplate("particle_emitter_gpu")
 GPUEmitter.Base = ParticleEmitter
 GPUEmitter.ParticleBackend = "gpu"

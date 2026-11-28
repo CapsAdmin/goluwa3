@@ -1,6 +1,6 @@
 # VFX layer
 
-`goluwa/render3d/sprites.lua`, `vfx.lua`, `trails.lua`, `clips.lua`, `screen_fields.lua` and the ribbon path of `beam.lua` are the engine side of short lived effects; game code composes them (see [jrpg.md](jrpg.md), `addons/game/lua/grenade_effects.lua`, `weapon_effects.lua`). Gpu particles are in [particles.md](particles.md), data files and the effects editor in [data-driven-effects.md](data-driven-effects.md).
+`goluwa/render3d/vfx/sprites.lua`, `vfx.lua`, `trails.lua`, `clips.lua`, `screen_fields.lua` and the ribbon path of `beam.lua` are the engine side of short lived effects; game code composes them (see [jrpg.md](jrpg.md), `addons/game/lua/grenade_effects.lua`, `weapon_effects.lua`). Gpu particles are in [particles.md](particles.md), data files and the effects editor in [data-driven-effects.md](data-driven-effects.md).
 
 ## Building blocks
 

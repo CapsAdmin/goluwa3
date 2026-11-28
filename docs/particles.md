@@ -2,7 +2,7 @@
 
 GPU particle pools simulated by one compute pass and drawn through the translucent passes. Rain and snow are low level systems; `particle_emitter_gpu` and `particle_emitter_cpu` are the editor facing components.
 
-Start from `goluwa/render3d/particles.lua` (the system; the `Register{...}` fields are documented at its top), `passes/particles.lua`, `precipitation.lua` (rain and snow), `particle_emitter.lua` (shared emitter properties and their lists), `particle_emitter_gpu.lua`, `particle_emitter_cpu.lua`, `particle_shaders.lua`, `medium_lighting.lua`.
+Start from `goluwa/render3d/vfx/particles.lua` (the system; the `Register{...}` fields are documented at its top), `passes/particles.lua`, `precipitation.lua` (rain and snow), `particle_emitter.lua` (shared emitter properties and their lists), `particle_emitter_gpu.lua`, `particle_emitter_cpu.lua`, `particle_shaders.lua`, `medium_lighting.lua`.
 
 ## How it fits together
 
@@ -38,11 +38,11 @@ Plain `GetSet` properties (storable, prefab friendly). `particle_emitter.Step` d
 
 ## Shaders
 
-A gpu emitter has a `Shader` (default `glow`) and `ShaderParams`. `goluwa/render3d/particle_shaders.lua` is the registry: `Register(name, {Params, Sprite, Source})`. Numeric params are packed into a fixed number of floats per emitter (16); texture params are looked up by name (vfx textures and flipbooks, then asset paths).
+A gpu emitter has a `Shader` (default `glow`) and `ShaderParams`. `goluwa/render3d/vfx/particle_shaders.lua` is the registry: `Register(name, {Params, Sprite, Source})`. Numeric params are packed into a fixed number of floats per emitter (16); texture params are looked up by name (vfx textures and flipbooks, then asset paths).
 
 - `Source` is glsl with up to four optional functions, `spawn`, `update` (before drag and integration), `visibility` (multiplied into alpha) and `shade` (after the common shading), compiled into the shared `emitters` system after the common code. The compiler finds them by name, renames them per shader and dispatches by `e.shader`. Every param is a preprocessor name for its slot in `e.params`, so a function that reads a param needs `e` in scope and a local cannot reuse a param name.
 - `Sprite` names the texture param: those particles are textured camera facing quads instead of capsules. Flipbooks play at `FlipbookFps` (0 plays once over the life); `Stretch` draws a streak along screen space velocity; `Orientation = "ground"` lays sprites flat. The `sprite` shader draws any texture with no hooks; `puff` is the flipbook smoke and fire look.
-- A sprite texture may be a `.vtf` with a Source sprite sheet (`goluwa/render3d/sprite_sheets.lua`), drawn through a lookup of frame rectangles; the `Sequence` property picks each particle's sequence. Source images have row 0 on top, so their rectangles are flipped for the sprite quad's v.
+- A sprite texture may be a `.vtf` with a Source sprite sheet (`goluwa/render3d/vfx/sprite_sheets.lua`), drawn through a lookup of frame rectangles; the `Sequence` property picks each particle's sequence. Source images have row 0 on top, so their rectangles are flipped for the sprite quad's v.
 - The glsl is compiled when the passes are built. After registering or changing a shader call `particles.Recompile()`: it rebuilds only `particles_simulate` and throws the compile error while the old pipeline keeps running (`particle_shaders.ParseError` maps it to a source line). Undo a bad shader before recompiling again.
 - The game side is `addons/game/lua/particle_shader_library.lua` (data files in `addons/game/lua/particle_shaders/`), edited in the effects editor, see [data-driven-effects.md](data-driven-effects.md).
 

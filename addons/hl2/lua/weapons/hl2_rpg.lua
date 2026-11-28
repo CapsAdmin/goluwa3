@@ -106,8 +106,8 @@ function META:OnUpdate()
 
 	if not normal then return end
 
-	sprites = sprites or import("goluwa/render3d/sprites.lua")
-	local vfx = import("goluwa/render3d/vfx.lua")
+	sprites = sprites or import("goluwa/render3d/vfx/sprites.lua")
+	local vfx = import("goluwa/render3d/vfx/vfx.lua")
 	point = point + normal * 0.01
 	sprites.GetBatch(vfx.GetTexture("glow")):Add(point.x, point.y, point.z, 0.05, 60, 4, 2, 1)
 	sprites.GetBatch(vfx.GetTexture("glow")):Add(point.x, point.y, point.z, 0.015, 120, 60, 50, 1)

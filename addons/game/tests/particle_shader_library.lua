@@ -1,7 +1,7 @@
 local T = import("test/environment.lua")
 local list = import("goluwa/list.lua")
 local library = import("lua/particle_shader_library.lua")
-local shaders = import("goluwa/render3d/particle_shaders.lua")
+local shaders = import("goluwa/render3d/vfx/particle_shaders.lua")
 
 T.Test("particle shader library loads the shipped shaders, rejects bad updates and names duplicates", function()
 	library.Init()
@@ -58,7 +58,7 @@ T.Test("particle shader params pack into the emitter block in declaration order"
 end)
 
 T.Test("a particle shader source defines the hook functions it wants and the rest are left out", function()
-	local shader_module = import("goluwa/render3d/particle_shaders.lua")
+	local shader_module = import("goluwa/render3d/vfx/particle_shaders.lua")
 	local ok = pcall(shader_module.Register, "test_none", {Source = "float helper() { return 1.0; }"})
 	T(ok)["=="](false)
 	ok = pcall(

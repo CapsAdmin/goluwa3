@@ -23,7 +23,7 @@ local function use_passes()
 			import("goluwa/render3d/water/water_pass.lua"),
 			import("goluwa/render3d/passes/radiance.lua"),
 			import("goluwa/render3d/translucent/translucent_pass.lua"),
-			import("goluwa/render3d/passes/particles.lua"),
+			import("goluwa/render3d/vfx/particles_pass.lua"),
 			import("goluwa/render3d/passes/volumetric_fog.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},

@@ -1,6 +1,6 @@
 local vfs = import("goluwa/vfs.lua")
 local data_files = import("goluwa/data_files.lua")
-local emitter_data = import("goluwa/render3d/emitter_data.lua")
+local emitter_data = import("goluwa/render3d/vfx/emitter_data.lua")
 local emitters = {}
 emitters.Files = data_files.New("lua/emitters/")
 emitters.Names = {}

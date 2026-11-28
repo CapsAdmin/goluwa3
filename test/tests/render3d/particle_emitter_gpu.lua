@@ -1,13 +1,13 @@
 local T = import("test/environment.lua")
 local particle_helpers = import("test/particle_helpers.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local particles = import("goluwa/render3d/particles.lua")
+local particles = import("goluwa/render3d/vfx/particles.lua")
 local system = import("goluwa/system.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
-local particle_emitter_gpu = import("goluwa/render3d/particle_emitter_gpu.lua")
-local particle_shaders = import("goluwa/render3d/particle_shaders.lua")
+local particle_emitter_gpu = import("goluwa/render3d/vfx/particle_emitter_gpu.lua")
+local particle_shaders = import("goluwa/render3d/vfx/particle_shaders.lua")
 local STEP = particle_helpers.STEP
 local init = particle_helpers.init
 local restore = particle_helpers.restore
@@ -16,7 +16,7 @@ local add_emitter = particle_helpers.add_emitter
 local step_with_update = particle_helpers.step_with_update
 
 T.Test("size and color values take a constant, a range or a curve and reject malformed curves", function()
-	local particle_emitter = import("goluwa/render3d/particle_emitter.lua")
+	local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
 	particle_emitter.CheckProperties{
 		Size = 0.1,
 		Color = Color(1, 0, 0, 1),
@@ -64,7 +64,7 @@ end)
 
 T.Test("a curve bakes into the lookup table the shaders and the cpu sample", function()
 	local ffi = require("ffi")
-	local particle_emitter = import("goluwa/render3d/particle_emitter.lua")
+	local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
 	local samples = particle_emitter.CURVE_SAMPLES
 	local low, high = ffi.new("float[?]", samples), ffi.new("float[?]", samples)
 	particle_emitter.BakeScalar(0.25, low, high)
@@ -360,7 +360,7 @@ T.Test3D("Graphics render3d gpu emitter marks mirrored and ground oriented sprit
 end)
 
 T.Test("a one shot emitter still emits when its first step is longer than its duration", function()
-	local particle_emitter = import("goluwa/render3d/particle_emitter.lua")
+	local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
 	local emitter = {
 		Playing = true,
 		Loop = false,
@@ -380,7 +380,7 @@ end)
 
 T.Test3D("Graphics render3d gpu emitter picks a random sequence of a sprite sheet and animates inside it", function(draw)
 	init()
-	local sprite_sheets = import("goluwa/render3d/sprite_sheets.lua")
+	local sprite_sheets = import("goluwa/render3d/vfx/sprite_sheets.lua")
 	local sequences = {}
 
 	for s = 1, 4 do
@@ -393,7 +393,7 @@ T.Test3D("Graphics render3d gpu emitter picks a random sequence of a sprite shee
 
 	sprite_sheets.Define(
 		"test_sprite_sheet",
-		import("goluwa/render3d/vfx.lua").GetTexture("glow"),
+		import("goluwa/render3d/vfx/vfx.lua").GetTexture("glow"),
 		sequences
 	)
 	particle_shaders.Register(

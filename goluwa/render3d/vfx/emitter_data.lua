@@ -1,5 +1,5 @@
 local data_files = import("goluwa/data_files.lua")
-local particle_emitter = import("goluwa/render3d/particle_emitter.lua")
+local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
 local emitter_data = {}
 emitter_data.MAX_VARIANTS = 16
 local registry = {}
@@ -118,7 +118,7 @@ function emitter_data.GetBurstKey(name, inputs)
 end
 
 function emitter_data.DefineBurst(name, inputs)
-	vfx = vfx or import("goluwa/render3d/vfx.lua")
+	vfx = vfx or import("goluwa/render3d/vfx/vfx.lua")
 	local key = emitter_data.GetBurstKey(name, inputs)
 
 	if vfx.HasBurst(key) then return key end

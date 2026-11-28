@@ -415,7 +415,7 @@ local default_pass_paths = {
 	"goluwa/render3d/passes/volumetric_fog.lua",
 	"goluwa/render3d/passes/mirage.lua",
 	"goluwa/render3d/passes/camera_medium.lua",
-	"goluwa/render3d/passes/particles.lua",
+	"goluwa/render3d/vfx/particles_pass.lua",
 	"goluwa/render3d/translucent/translucent_pass.lua",
 	"goluwa/render3d/passes/forward_overlay.lua",
 	"goluwa/render3d/aa/edge_aa_pass.lua",

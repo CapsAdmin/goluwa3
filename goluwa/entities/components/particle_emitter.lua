@@ -1,5 +1,5 @@
 local objects = import("goluwa/objects/objects.lua")
-local particle_emitter = import("goluwa/render3d/particle_emitter.lua")
+local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
 local ParticleEmitter = objects.CreateTemplate("particle_emitter")
 ParticleEmitter.Is2D = false
 ParticleEmitter:StartStorable()

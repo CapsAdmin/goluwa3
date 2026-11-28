@@ -27,8 +27,8 @@ local sprites, vfx, sounds
 local function init_visuals()
 	if sprites then return end
 
-	sprites = import("goluwa/render3d/sprites.lua")
-	vfx = import("goluwa/render3d/vfx.lua")
+	sprites = import("goluwa/render3d/vfx/sprites.lua")
+	vfx = import("goluwa/render3d/vfx/vfx.lua")
 	sounds = import("lua/sounds.lua")
 end
 

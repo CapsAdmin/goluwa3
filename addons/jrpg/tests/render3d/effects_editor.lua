@@ -240,7 +240,7 @@ end)
 T.Test3D("the effects stage bursts one shot emitters and sweeps path emitters", function()
 	local Vec3 = import("goluwa/structs/vec3.lua")
 	local Entity = import("goluwa/entities/entity.lua")
-	local vfx = import("goluwa/render3d/vfx.lua")
+	local vfx = import("goluwa/render3d/vfx/vfx.lua")
 	local effects_stage = import("lua/jrpg/effects_stage.lua")
 	local effects_drive = import("lua/jrpg/effects_drive.lua")
 	local Color = import("goluwa/structs/color.lua")
@@ -768,7 +768,7 @@ end)
 
 T.Test3D("the vfx textures category edits a texture and keeps the last good one when the glsl is wrong", function()
 	local effects_editor = import("lua/jrpg/effects_editor.lua")
-	local vfx = import("goluwa/render3d/vfx.lua")
+	local vfx = import("goluwa/render3d/vfx/vfx.lua")
 	local session = {
 		LoadId = 0,
 		SelectId = 0,

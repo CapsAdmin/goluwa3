@@ -2,10 +2,10 @@ local ffi = require("ffi")
 local list = import("goluwa/list.lua")
 local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
-local particles = import("goluwa/render3d/particles.lua")
-local particle_emitter = import("goluwa/render3d/particle_emitter.lua")
+local particles = import("goluwa/render3d/vfx/particles.lua")
+local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
-local shaders = import("goluwa/render3d/particle_shaders.lua")
+local shaders = import("goluwa/render3d/vfx/particle_shaders.lua")
 local gpu = {}
 gpu.MAX_EMITTERS = 128
 gpu.POOL_SIZE = 65536
@@ -150,7 +150,7 @@ end
 local function resolve_sprite(name)
 	if type(name) ~= "string" then return name, 1, 1, nil, 1 end
 
-	local vfx = import("goluwa/render3d/vfx.lua")
+	local vfx = import("goluwa/render3d/vfx/vfx.lua")
 
 	if table.has_value(vfx.GetFlipbookNames(), name) then
 		local flipbook = vfx.GetFlipbook(name)
@@ -161,7 +161,7 @@ local function resolve_sprite(name)
 		return vfx.GetTexture(name), 1, 1, nil, 1
 	end
 
-	local sheet = import("goluwa/render3d/sprite_sheets.lua").Load(name)
+	local sheet = import("goluwa/render3d/vfx/sprite_sheets.lua").Load(name)
 
 	if sheet.Rects then
 		return sheet.Texture, sheet.Frames, 1, sheet.Rects, sheet.SequenceFrames

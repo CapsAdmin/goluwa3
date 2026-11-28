@@ -1,13 +1,13 @@
 local T = import("test/environment.lua")
 local particle_helpers = import("test/particle_helpers.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local particles = import("goluwa/render3d/particles.lua")
+local particles = import("goluwa/render3d/vfx/particles.lua")
 local system = import("goluwa/system.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local test_scene = import("goluwa/render3d/test_scene.lua")
-local particle_emitter_gpu = import("goluwa/render3d/particle_emitter_gpu.lua")
-local particle_emitter_cpu = import("goluwa/render3d/particle_emitter_cpu.lua")
+local particle_emitter_gpu = import("goluwa/render3d/vfx/particle_emitter_gpu.lua")
+local particle_emitter_cpu = import("goluwa/render3d/vfx/particle_emitter_cpu.lua")
 local gbuffer_instancing = import("goluwa/render3d/gbuffer_instancing.lua")
 local init = particle_helpers.init
 local restore = particle_helpers.restore
@@ -277,7 +277,7 @@ T.Test("Graphics render3d particle emitter properties accept a number or a min m
 	T(pcall(emitter.SetDrag, emitter, "x"))["=="](false)
 	T(pcall(emitter.SetDrag, emitter, {1}))["=="](false)
 	T(pcall(emitter.SetRate, emitter, {1, 2}))["=="](false)
-	local particle_emitter = import("goluwa/render3d/particle_emitter.lua")
+	local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
 	local low, high = particle_emitter.GetRange(4)
 	T(low)["=="](4)
 	T(high)["=="](4)
@@ -339,7 +339,7 @@ T.Test3D("Graphics render3d cpu emitter randomizes speed, lifetime, drag and siz
 end)
 
 T.Test("Graphics render3d a gpu emitter entity that fails to construct leaves no emitter behind", function()
-	local particle_emitter = import("goluwa/render3d/particle_emitter.lua")
+	local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
 	local before = #particle_emitter.instances
 	local ok, err = pcall(
 		Entity.New,

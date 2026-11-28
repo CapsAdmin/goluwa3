@@ -1,7 +1,7 @@
 local vfs = import("goluwa/vfs.lua")
 local list = import("goluwa/list.lua")
 local data_files = import("goluwa/data_files.lua")
-local shaders = import("goluwa/render3d/particle_shaders.lua")
+local shaders = import("goluwa/render3d/vfx/particle_shaders.lua")
 local library = {}
 library.Files = data_files.New(
 	"lua/particle_shaders/",
@@ -38,7 +38,7 @@ end
 
 local function recompile()
 	if RENDER_3D and import("goluwa/render/render.lua").IsInitialized() then
-		import("goluwa/render3d/particles.lua").Recompile()
+		import("goluwa/render3d/vfx/particles.lua").Recompile()
 	end
 end
 

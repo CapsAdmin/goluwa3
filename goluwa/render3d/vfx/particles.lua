@@ -1064,7 +1064,7 @@ function particles.BuildPostPasses()
 end
 
 function particles.Recompile()
-	local path = "goluwa/render3d/passes/particles.lua"
+	local path = "goluwa/render3d/vfx/particles_pass.lua"
 	import.loaded[path] = nil
 	import(path)
 

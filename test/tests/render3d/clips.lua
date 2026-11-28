@@ -96,7 +96,7 @@ T.Test3D("A sustained clip ends on Stop or when its entity is removed", function
 end)
 
 T.Test3D("A clip defines the bursts it lists", function()
-	local vfx = import("goluwa/render3d/vfx.lua")
+	local vfx = import("goluwa/render3d/vfx/vfx.lua")
 	clips.Define(
 		"test_burst",
 		{
@@ -150,8 +150,8 @@ end)
 
 T.Test3D("A clip plays emitters named from the registry or written inline, with inputs from its params", function()
 	local Entity = import("goluwa/entities/entity.lua")
-	local vfx = import("goluwa/render3d/vfx.lua")
-	local emitter_data = import("goluwa/render3d/emitter_data.lua")
+	local vfx = import("goluwa/render3d/vfx/vfx.lua")
+	local emitter_data = import("goluwa/render3d/vfx/emitter_data.lua")
 	emitter_data.Set(
 		"test_named_emitter",
 		{

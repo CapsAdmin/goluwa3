@@ -22,7 +22,7 @@ The `Effects editor` desktop program (`addons/jrpg/lua/jrpg/effects_editor.lua`,
 
 ## Emitters
 
-An emitter file (`addons/game/lua/emitters/<name>.lua`, loaded by `addons/game/lua/emitters.lua`, registry in `goluwa/render3d/emitter_data.lua`) is a sparse table of `particle_emitter_gpu` properties: a property equal to the component default is not stored. Code asks for it by name: `emitters.Get(name, inputs)` (a realized copy for `vfx.CreateEmitter`), `emitters.Burst(name, position, direction, count, inputs)`, `emitters.DefineBurst(name, inputs)`. A clip layer or event can name an emitter file or give properties inline.
+An emitter file (`addons/game/lua/emitters/<name>.lua`, loaded by `addons/game/lua/emitters.lua`, registry in `goluwa/render3d/vfx/emitter_data.lua`) is a sparse table of `particle_emitter_gpu` properties: a property equal to the component default is not stored. Code asks for it by name: `emitters.Get(name, inputs)` (a realized copy for `vfx.CreateEmitter`), `emitters.Burst(name, position, direction, count, inputs)`, `emitters.DefineBurst(name, inputs)`. A clip layer or event can name an emitter file or give properties inline.
 
 - Values a caller varies are declared as `Inputs` in the file, each with a default and target properties and a mode (`set`, `scale`, `add`, range and color variants). Passing an undeclared input is an error.
 - A burst is fixed when defined, so every distinct input set is its own gpu emitter, and emitter slots are shared and limited: round the values you pass.

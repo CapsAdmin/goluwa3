@@ -1,6 +1,6 @@
 local event = import("goluwa/event.lua")
 local test_scene = import("goluwa/render3d/test_scene.lua")
-local vfx = import("goluwa/render3d/vfx.lua")
+local vfx = import("goluwa/render3d/vfx/vfx.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 test_scene.Reset{sun = {elevation = 35, azimuth = 40}}
 test_scene.Ground{size = 60, material = test_scene.Matte(0.4), collision = false}

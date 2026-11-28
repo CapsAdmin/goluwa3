@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local pcf = import("lua/pcf.lua")
-local emitter_data = import("goluwa/render3d/emitter_data.lua")
+local emitter_data = import("goluwa/render3d/vfx/emitter_data.lua")
 
 local function build(operators, properties)
 	local strings, string_index = {}, {}

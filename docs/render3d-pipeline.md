@@ -78,7 +78,7 @@ Only surfaces whose material sets `DecalReceiver` (1 terrain, 2 static objects; 
 
 ## Beams
 
-`goluwa/render3d/beam.lua` draws tubes or camera facing ribbons along a point list (ropes, lasers, trails). `Beam.New{...}`, then `SetPoints` (or `SetRibbonPoints` every frame for ribbons). It is a dynamic Polygon3D without shadows, BVH or occlusion culling; glow is an emissive material plus bloom, not a light. Geometry rewritten in world space every frame must update its `LocalAABB` in place, since translucent draw bounds are cached per item. Test: `test/tests/render3d/beam.lua`.
+`goluwa/render3d/vfx/beam.lua` draws tubes or camera facing ribbons along a point list (ropes, lasers, trails). `Beam.New{...}`, then `SetPoints` (or `SetRibbonPoints` every frame for ribbons). It is a dynamic Polygon3D without shadows, BVH or occlusion culling; glow is an emissive material plus bloom, not a light. Geometry rewritten in world space every frame must update its `LocalAABB` in place, since translucent draw bounds are cached per item. Test: `test/tests/render3d/beam.lua`.
 
 `Visual:SetGroundHeight(y)` rests a loaded model's world AABB bottom on `y` (it shifts the local position, so rotated or scaled parents give the wrong offset).
 
