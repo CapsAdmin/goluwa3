@@ -11,7 +11,7 @@ local surface_types = import("lua/crysis_loader/surface_types.lua")
 local FOLIAGE_WIND_EMISSION = Vec3(0.3, 0.6, 0.8)
 local Material = import("goluwa/render3d/material.lua")
 local medium_common = import("goluwa/render3d/media/medium_common.lua")
-local projected_decals = import("goluwa/render3d/projected_decals.lua")
+local projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
 local mtl_material = {}
 -- CryEngine lights texels and colours as stored (gamma space values, never linearised), with
 -- material colours at about twice their value; a stored value times ALBEDO_SCALE is the albedo.

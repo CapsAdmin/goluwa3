@@ -1,6 +1,6 @@
 local system = import("goluwa/system.lua")
 local particles = import("goluwa/render3d/vfx/particles.lua")
-local surface_conditions = import("goluwa/render3d/surface_conditions.lua")
+local surface_conditions = import("goluwa/render3d/surfaces/surface_conditions.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local surface_condition_particles = {}

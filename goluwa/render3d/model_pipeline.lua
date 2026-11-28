@@ -8,7 +8,7 @@ local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
 local shader_features = import("goluwa/render3d/shader_features.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local deformation = import("goluwa/render3d/deformation.lua")
-local projected_decals = import("goluwa/render3d/projected_decals.lua")
+local projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
 local model_pipeline = {}
 local SURFACE_MATERIAL_FIELDS = {
 	{type = "flags", name = "Flags", getter = "GetFillFlags"},

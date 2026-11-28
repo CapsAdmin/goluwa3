@@ -4,7 +4,7 @@ local particles = import("goluwa/render3d/vfx/particles.lua")
 translucent_extras.list = {
 	particles,
 	import("goluwa/render3d/vfx/trails.lua"),
-	import("goluwa/render3d/surface_condition_sheets.lua"),
+	import("goluwa/render3d/surfaces/surface_condition_sheets.lua"),
 }
 translucent_extras.post_list = {particles}
 

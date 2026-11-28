@@ -1,6 +1,6 @@
 local system = import("goluwa/system.lua")
 local test_scene = import("goluwa/render3d/test_scene.lua")
-local surface_conditions = import("goluwa/render3d/surface_conditions.lua")
+local surface_conditions = import("goluwa/render3d/surfaces/surface_conditions.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")

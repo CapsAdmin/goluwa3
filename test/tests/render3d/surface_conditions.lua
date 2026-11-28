@@ -3,7 +3,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
-local surface_conditions = import("goluwa/render3d/surface_conditions.lua")
+local surface_conditions = import("goluwa/render3d/surfaces/surface_conditions.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
@@ -191,7 +191,7 @@ T.Test3D("surface conditions leave dynamic objects alone", function(draw)
 end)
 
 T.Test3D("surface conditions put overlays on entities that touch them", function(draw)
-	local surface_overlays = import("goluwa/render3d/surface_overlays.lua")
+	local surface_overlays = import("goluwa/render3d/surfaces/surface_overlays.lua")
 	local ground = slab(Vec3(0, -0.5, 0), Vec3(20, 1, 20), 1)
 	local crate = shapes.Box{
 		Position = Vec3(0, 0.5, 0),

@@ -2148,7 +2148,7 @@ function draw.Cull(
 	fit_stream_offset()
 	store.FlushStaged(cmd)
 	render3d = render3d or import("goluwa/render3d/render3d.lua")
-	surface_conditions = surface_conditions or import("goluwa/render3d/surface_conditions.lua")
+	surface_conditions = surface_conditions or import("goluwa/render3d/surfaces/surface_conditions.lua")
 	local pipeline = get_cull_pipeline()
 	local finalize = get_finalize_pipeline()
 	local group_count = #groups

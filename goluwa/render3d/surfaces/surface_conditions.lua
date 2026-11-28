@@ -30,9 +30,9 @@ surface_conditions.DYNAMIC_SCAN_TICKS = 30
 surface_conditions.WEATHER_WETNESS = 0.8
 surface_conditions.WARP_DISTANCE = 0.9
 surface_conditions.kinds = {
-	import("goluwa/render3d/surface_conditions/fire.lua"),
-	import("goluwa/render3d/surface_conditions/frost.lua"),
-	import("goluwa/render3d/surface_conditions/water.lua"),
+	import("goluwa/render3d/surfaces/surface_conditions/fire.lua"),
+	import("goluwa/render3d/surfaces/surface_conditions/frost.lua"),
+	import("goluwa/render3d/surfaces/surface_conditions/water.lua"),
 }
 
 for _, file in ipairs(vfs.Find("lua/surface_conditions/%.lua$")) do

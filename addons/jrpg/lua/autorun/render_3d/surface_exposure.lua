@@ -1,4 +1,4 @@
-local surface_conditions = import("goluwa/render3d/surface_conditions.lua")
+local surface_conditions = import("goluwa/render3d/surfaces/surface_conditions.lua")
 surface_conditions.SetExposure(
 	"fire",
 	{
