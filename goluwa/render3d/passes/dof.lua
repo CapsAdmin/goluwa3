@@ -54,6 +54,11 @@ return RenderPass.RegisterPass{
 	Name = "dof",
 	Group = "post processing",
 	EnabledVar = enabled,
+	SceneColorFramebuffer = function()
+		return render3d.IsPassEnabled("dof") and
+			render3d.pipelines.dof:GetFramebuffer() or
+			nil
+	end,
 	Pipelines = {
 		{
 			Name = "dof",
@@ -78,7 +83,7 @@ return RenderPass.RegisterPass{
 						},
 						Write = function(self, block)
 							render3d.WriteCameraBlock(self, block)
-							block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("dof"))
+							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("dof"))
 							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 							post_source.WritePreExposureBlock(self, block)
 							exposure_model.WriteCameraBlock(block)

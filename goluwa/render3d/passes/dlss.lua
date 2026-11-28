@@ -35,6 +35,18 @@ end
 return RenderPass.RegisterPass{
 	Name = "dlss",
 	Group = "anti aliasing",
+	SceneColorFramebuffer = function()
+		if
+			not render3d.IsAntiAliasingEnabled("dlss") and
+			not render3d.IsAntiAliasingEnabled("dlss_rr")
+			or
+			dlss.show_input:Get()
+		then
+			return nil
+		end
+
+		return render3d.pipelines.dlss:GetFramebuffer()
+	end,
 	Pipelines = {
 		{
 			Name = "dlss_guides",
@@ -136,7 +148,7 @@ return RenderPass.RegisterPass{
 				local camera = render3d.GetCamera()
 				local viewport = camera:GetViewport()
 				local jitter = camera:GetJitter()
-				local color = post_source.GetSceneSourceTexture(self.name)
+				local color = render3d.GetSceneColor("dlss")
 				local output = fb:GetAttachment("color")
 				local ray_reconstruction = is_ray_reconstruction()
 				inputs.render_width = color:GetWidth()

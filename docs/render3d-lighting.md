@@ -197,7 +197,7 @@ The world is a planet of radius `planet.RADIUS` (`goluwa/planet.lua`) touching t
 
 ## Measuring lighting
 
-- Control exposure: auto exposure brings a leaking room and a correct black room both to mid grey. Pin EV or read textures before exposure (`gi.GetScreenTexture`, `post_source.GetSceneSourceTexture`). Disable local exposure for absolute comparisons.
+- Control exposure: auto exposure brings a leaking room and a correct black room both to mid grey. Pin EV or read textures before exposure (`gi.GetScreenTexture`, `render3d.GetSceneColor`). Disable local exposure for absolute comparisons.
 - One frame after a camera move measures unconverged GI; hold the view with `Shot.Capture` (`settle` or `converge`) and avoid pitch of exactly ±90. See [screenshots-and-cameras.md](screenshots-and-cameras.md).
 - A converged mean says nothing about shimmer; compare captures far enough apart in time that history hysteresis does not correlate them.
 - Test scenes set `MetallicMultiplier = 0` explicitly for non-metals.

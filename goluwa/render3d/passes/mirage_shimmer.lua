@@ -14,6 +14,12 @@ return RenderPass.RegisterPass{
 	Name = "mirage_shimmer",
 	Group = "mirage",
 	ShouldDraw = post_source.IsMirageActive,
+	SceneColorFramebuffer = function()
+		return post_source.IsMirageActive() and
+			render3d.IsPassEnabled("mirage_shimmer") and
+			render3d.pipelines.mirage_shimmer:GetFramebuffer() or
+			nil
+	end,
 	Pipelines = {
 		{
 			Name = "mirage_shimmer",
@@ -33,7 +39,7 @@ return RenderPass.RegisterPass{
 							render3d.WriteCameraBlock(self, block)
 							gbuffer_layout.WriteBlock(self, block)
 							mirage.WriteBlock(self, block)
-							block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("mirage_shimmer"))
+							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("mirage_shimmer"))
 							block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
 							return block
 						end,

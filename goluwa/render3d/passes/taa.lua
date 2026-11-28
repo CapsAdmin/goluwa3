@@ -73,6 +73,15 @@ return RenderPass.RegisterPass{
 	Name = "taa",
 	Group = "anti aliasing",
 	ShouldDraw = is_enabled,
+	SceneColorFramebuffer = function()
+		if not render3d.IsAntiAliasingEnabled("taa") then return nil end
+
+		if render3d.pipelines.taa_sharpen.is_enabled() then
+			return render3d.pipelines.taa_sharpen:GetFramebuffer()
+		end
+
+		return render3d.pipelines.taa:GetFramebuffer(system.GetFrameNumber() % 2 + 1)
+	end,
 	Pipelines = {
 		{
 			Name = "taa_inputs",
@@ -121,7 +130,7 @@ return RenderPass.RegisterPass{
 							render3d.WriteCameraBlock(self, block)
 							render3d.WritePreviousCameraBlock(self, block)
 							local frame = system.GetFrameNumber()
-							block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("taa"))
+							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("taa"))
 							block.water_distance_tex = (
 									render3d.IsOceanEnabled() or
 									render3d.IsWaterEnabled()
@@ -484,7 +493,7 @@ return RenderPass.RegisterPass{
 						Write = function(self, block)
 							render3d.WriteCameraBlock(self, block)
 							block.jitter_phase_count = get_jitter_phase_count(render3d.GetRenderSize(), render3d.GetCamera():GetViewport())
-							block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("taa"))
+							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("taa"))
 							block.history_tex = self:GetTextureIndex(attachment("taa", true, "color"))
 							block.history_state_tex = self:GetTextureIndex(attachment("taa", true, "history_state"))
 							block.linear_history_tex = self:GetTextureIndex(attachment("taa", true, "linear_color"))

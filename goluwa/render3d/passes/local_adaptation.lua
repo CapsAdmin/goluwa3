@@ -30,7 +30,7 @@ return {
 			{
 				Name = "source_tex",
 				GetTexture = function()
-					return post_source.GetSceneSourceTexture("local_adaptation_grid")
+					return render3d.GetSceneColor("blit")
 				end,
 			},
 			{

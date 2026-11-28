@@ -60,7 +60,7 @@ end
 local state = RenderPass.GetState("translucent", {})
 
 local function update_refraction_source(cmd)
-	local scene = post_source.GetFoggedOpaqueSceneTexture()
+	local scene = post_source.GetRawSceneSourceTexture()
 	local width, height = scene:GetWidth(), scene:GetHeight()
 
 	if
@@ -991,7 +991,7 @@ local passes = {
 		Name = "translucent_modulate",
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		DontCreateFramebuffers = true,
-		TargetFramebuffer = post_source.GetFoggedOpaqueSceneFramebuffer,
+		TargetFramebuffer = post_source.GetRawSceneSourceFramebuffer,
 		OnDraw = function(self, cmd)
 			if render3d.translucent_depth_far == 0 then return end
 
@@ -1032,7 +1032,7 @@ local passes = {
 		Name = "translucent",
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		DontCreateFramebuffers = true,
-		TargetFramebuffer = post_source.GetFoggedOpaqueSceneFramebuffer,
+		TargetFramebuffer = post_source.GetRawSceneSourceFramebuffer,
 		OnDraw = function(self, cmd)
 			if render3d.translucent_depth_far == 0 then return end
 

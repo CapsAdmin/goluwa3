@@ -18,6 +18,11 @@ return RenderPass.RegisterPass{
 	Name = "mirage",
 	Group = "mirage",
 	ShouldDraw = mirage.IsActive,
+	SceneColorFramebuffer = function()
+		return post_source.IsMirageActive() and
+			render3d.pipelines.mirage:GetFramebuffer() or
+			nil
+	end,
 	Pipelines = {
 		{
 			Name = "mirage_heat",
@@ -132,7 +137,7 @@ return RenderPass.RegisterPass{
 						gbuffer_layout.WriteBlock(self, block)
 						post_source.WritePreExposureBlock(self, block)
 						mirage.WriteBlock(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetFogSourceTexture())
+						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("mirage"))
 						block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
 						block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
 						return block

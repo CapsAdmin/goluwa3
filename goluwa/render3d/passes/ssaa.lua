@@ -52,6 +52,11 @@ return RenderPass.RegisterPass{
 	ShouldDraw = function()
 		return render3d.IsAntiAliasingEnabled("ssaa")
 	end,
+	SceneColorFramebuffer = function()
+		return render3d.IsAntiAliasingEnabled("ssaa") and
+			render3d.pipelines.ssaa:GetFramebuffer(system.GetFrameNumber() % 2 + 1) or
+			nil
+	end,
 	Pipelines = {
 		{
 			Name = "ssaa",

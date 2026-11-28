@@ -887,7 +887,7 @@ local composite_pass = {
 					block.cloud_view_tex = cloud_view and self:GetTextureIndex(cloud_view) or -1
 					block.cloud_view_depth_tex = cloud_view and self:GetTextureIndex(cloud_view_depth) or -1
 					block.frame = system.GetFrameNumber() % 64
-					block.source_tex = self:GetTextureIndex(post_source.GetOpaqueSceneTexture())
+					block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("volumetric_fog"))
 
 					if fluid_volumes.HasRaymarched() then
 						local scatter, transmittance = fluid_volume_passes.GetViewTextures()
@@ -1118,6 +1118,11 @@ local composite_pass = {
 return RenderPass.RegisterPass{
 	Name = "volumetric_fog",
 	Group = "volumetrics",
+	SceneColorFramebuffer = function()
+		return render3d.IsPassEnabled("volumetric_fog") and
+			render3d.pipelines.volumetric_fog:GetFramebuffer() or
+			nil
+	end,
 	Pipelines = {
 		depth_pass,
 		gi_pass,

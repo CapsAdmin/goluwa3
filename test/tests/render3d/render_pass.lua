@@ -118,3 +118,40 @@ T.Test3D("Graphics render3d a pass's draw condition gates every pipeline it adds
 	T(bundle.pipelines.render_pass_test_drawn_b.is_enabled())["=="](true)
 	render3d.RemovePipelineBundle(bundle)
 end)
+
+T.Test3D("Graphics render3d a pass reads the scene color of the last earlier pass that produced it", function()
+	local produced = {}
+
+	local function producer(name, after)
+		return RenderPass.RegisterPass{
+			Name = name,
+			After = after and {after} or nil,
+			SceneColorFramebuffer = function()
+				return produced[name]
+			end,
+			Pipelines = {{
+				Name = name,
+				ComputePass = true,
+				OnDraw = function() end,
+			}},
+		}
+	end
+
+	local first = producer("render_pass_test_color_first")
+	local second = producer("render_pass_test_color_second", "render_pass_test_color_first")
+	local reader = producer("render_pass_test_color_reader", "render_pass_test_color_second")
+	render3d.Initialize{passes = {first, second, reader}}
+	produced.render_pass_test_color_first = "first framebuffer"
+	produced.render_pass_test_color_second = "second framebuffer"
+	T(render3d.GetSceneColorFramebuffer("render_pass_test_color_reader"))["=="]("second framebuffer")
+	T(render3d.GetSceneColorFramebuffer("render_pass_test_color_second"))["=="]("first framebuffer")
+	T(render3d.GetSceneColorFramebuffer("render_pass_test_color_second", true))["=="]("second framebuffer")
+	produced.render_pass_test_color_second = nil
+	T(render3d.GetSceneColorFramebuffer("render_pass_test_color_reader"))["=="]("first framebuffer")
+	render3d.Initialize{
+		passes = {
+			import("goluwa/render3d/passes/gbuffer.lua"),
+			import("goluwa/render3d/passes/blit.lua"),
+		},
+	}
+end)

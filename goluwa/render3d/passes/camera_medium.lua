@@ -43,6 +43,12 @@ end
 return RenderPass.RegisterPass{
 	Name = "camera_medium",
 	EnabledVar = enabled,
+	SceneColorFramebuffer = function()
+		return render3d.IsPassEnabled("camera_medium") and
+			render3d.pipelines.camera_medium.is_enabled() and
+			render3d.pipelines.camera_medium:GetFramebuffer() or
+			nil
+	end,
 	Pipelines = {
 		{
 			Name = "camera_medium_probe",
@@ -190,7 +196,7 @@ return RenderPass.RegisterPass{
 						medium_surface.WriteBlock(self, block)
 						gbuffer_layout.WriteBlock(self, block)
 						post_source.WritePreExposureBlock(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetMirageTexture())
+						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("camera_medium"))
 						block.env_irradiance_tex = self:GetTextureIndex(render3d.GetEnvironmentIrradianceTexture())
 						block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
 						local lights = render3d.GetLights()

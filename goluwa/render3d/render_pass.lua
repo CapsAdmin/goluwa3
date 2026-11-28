@@ -20,6 +20,7 @@ local CONFIG_KEYS = {
 	"EnabledVar",
 	"ShouldBuild",
 	"ShouldDraw",
+	"SceneColorFramebuffer",
 }
 local registered = {}
 local registration_order = {}

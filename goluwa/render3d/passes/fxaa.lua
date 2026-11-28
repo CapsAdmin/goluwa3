@@ -6,6 +6,11 @@ return RenderPass.RegisterPass{
 	ShouldDraw = function()
 		return render3d.IsAntiAliasingEnabled("fxaa")
 	end,
+	SceneColorFramebuffer = function()
+		return render3d.IsAntiAliasingEnabled("fxaa") and
+			render3d.pipelines.fxaa:GetFramebuffer() or
+			nil
+	end,
 	Pipelines = {
 		{
 			Name = "fxaa",

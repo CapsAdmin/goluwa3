@@ -857,7 +857,7 @@ list.insert(
 					block.rough_rays = math.max(1, math.floor(scene_hits.rough_rays:Get() / 4 + 0.5))
 					block.last_frame_tex = render3d.ShouldUseLastFrameHistory() and
 						render3d.IsPassEnabled("volumetric_fog") and
-						self:GetTextureIndex(post_source.GetFoggedOpaqueSceneTexture()) or
+						self:GetTextureIndex(post_source.GetRawSceneSourceTexture()) or
 						-1
 					local prev_view = render3d.GetPreviousViewMatrix() or render3d.GetCamera():BuildViewMatrix()
 					local prev_projection = render3d.GetPreviousProjectionMatrix() or
@@ -2809,5 +2809,20 @@ list.insert(
 return RenderPass.RegisterPass{
 	Name = "water",
 	Group = "water",
+	SceneColorFramebuffer = function()
+		if not render3d.IsWaterEnabled() or not render3d.IsPassEnabled("water") then
+			return nil
+		end
+
+		local frame = system.GetFrameNumber() % 2 + 1
+
+		if render3d.pipelines.water_resolve.framebuffers then
+			return render3d.pipelines.water_resolve:GetFramebuffer(frame)
+		end
+
+		if render3d.pipelines.water.framebuffers then
+			return render3d.pipelines.water:GetFramebuffer(frame)
+		end
+	end,
 	Pipelines = passes,
 }

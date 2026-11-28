@@ -11,6 +11,15 @@ local SKY_DISTANCE = 500
 return RenderPass.RegisterPass{
 	Name = "screen_fields",
 	ShouldDraw = post_source.IsScreenFieldsActive,
+	SceneColorFramebuffer = function()
+		if
+			render3d.IsPassEnabled("screen_fields") and
+			post_source.IsScreenFieldsActive() and
+			render3d.pipelines.screen_fields.framebuffers
+		then
+			return render3d.pipelines.screen_fields:GetFramebuffer()
+		end
+	end,
 	Pipelines = {
 		{
 			Name = "screen_fields",
@@ -33,7 +42,7 @@ return RenderPass.RegisterPass{
 						},
 						Write = function(self, block)
 							render3d.WriteCameraBlock(self, block)
-							block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("screen_fields"))
+							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("screen_fields"))
 							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 							block.time = system.GetElapsedTime() % 1000
 							post_source.WritePreExposureBlock(self, block)

@@ -35,7 +35,7 @@ T.Test3D("Graphics render3d taa keeps the sun disc filled and its surroundings f
 		draw()
 	end
 
-	local scene = post_source.GetAntiAliasedSceneTexture():Download()
+	local scene = render3d.GetSceneColor("effects_post"):Download()
 	local cx, cy = math.floor(scene.width / 2), math.floor(scene.height / 2)
 	local sky = luminance(scene, cx + 200, cy + 200)
 	local disc_max = 0

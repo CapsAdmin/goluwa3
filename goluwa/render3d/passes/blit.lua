@@ -106,7 +106,7 @@ end
 update_hdr_metadata()
 
 local function get_scene_source_texture()
-	return post_source.GetSceneSourceTexture("blit_compute")
+	return post_source.GetDebugTexture() or render3d.GetSceneColor("blit")
 end
 
 local state = RenderPass.GetState("blit", {})
@@ -416,7 +416,7 @@ local exposure_feedback_pass = {
 		{
 			Name = "source_tex",
 			GetTexture = function()
-				return post_source.GetSceneSourceTexture("exposure_feedback")
+				return render3d.GetSceneColor("blit")
 			end,
 		},
 		{
@@ -834,7 +834,7 @@ local white_balance_feedback_pass = {
 		{
 			Name = "source_tex",
 			GetTexture = function()
-				return post_source.GetSceneSourceTexture("white_balance_feedback")
+				return render3d.GetSceneColor("blit")
 			end,
 		},
 	},
@@ -1179,7 +1179,7 @@ for _, pass in ipairs{
 			return render.target.samples
 		end,
 		OnPreDraw = function(self)
-			self._scene_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("blit_scene"))
+			self._scene_tex = self:GetTextureIndex(post_source.GetDebugTexture() or render3d.GetSceneColor("blit"))
 		end,
 		Fragment = {
 			PushConstants = {

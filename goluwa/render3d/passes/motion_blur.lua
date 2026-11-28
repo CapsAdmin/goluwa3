@@ -55,7 +55,7 @@ local function uniform_buffer(tile_textures)
 		Write = function(self, block)
 			render3d.WriteCameraBlock(self, block)
 			render3d.WritePreviousCameraBlock(self, block)
-			block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("motion_blur"))
+			block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("motion_blur"))
 			block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 			block.velocity_tex = render3d.velocity_enabled:Get() and
 				self:GetTextureIndex(gbuffer_layout.GetTexture("velocity")) or
@@ -144,6 +144,11 @@ return RenderPass.RegisterPass{
 	Name = "motion_blur",
 	Group = "motion blur",
 	EnabledVar = enabled,
+	SceneColorFramebuffer = function()
+		return render3d.IsPassEnabled("motion_blur") and
+			render3d.pipelines.motion_blur:GetFramebuffer() or
+			nil
+	end,
 	Pipelines = {
 		{
 			-- the longest blur of each tile, so the blur pass finds what reaches a pixel in a few cached reads instead of probing the full res buffers

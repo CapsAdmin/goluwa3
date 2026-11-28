@@ -1,4 +1,5 @@
 local render3d = import("goluwa/render3d/render3d.lua")
+local system = import("goluwa/system.lua")
 local RenderPass = import("goluwa/render3d/render_pass.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -25,6 +26,16 @@ end
 return RenderPass.RegisterPass{
 	Name = "edge_aa",
 	ShouldDraw = is_enabled,
+	SceneColorFramebuffer = function()
+		if
+			not render3d.IsAntiAliasingEnabled("edge_aa") and
+			not render3d.IsAntiAliasingEnabled("edge_aa_t")
+		then
+			return nil
+		end
+
+		return render3d.pipelines.edge_aa:GetFramebuffer(system.GetFrameNumber() % 2 + 1)
+	end,
 	Pipelines = {
 		{
 			Name = "edge_aa_edges",

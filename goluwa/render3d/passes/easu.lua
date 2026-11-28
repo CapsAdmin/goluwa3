@@ -11,6 +11,15 @@ end
 return RenderPass.RegisterPass{
 	Name = "easu",
 	ShouldDraw = is_enabled,
+	SceneColorFramebuffer = function()
+		if not render3d.pipelines.easu.is_enabled() then return nil end
+
+		if render3d.pipelines.easu_sharpen.is_enabled() then
+			return render3d.pipelines.easu_sharpen:GetFramebuffer()
+		end
+
+		return render3d.pipelines.easu:GetFramebuffer()
+	end,
 	Pipelines = {
 		{
 			Name = "easu",
@@ -26,7 +35,7 @@ return RenderPass.RegisterPass{
 							post_source.pre_exposure_block,
 						},
 						Write = function(self, block)
-							block.source_tex = self:GetTextureIndex(post_source.GetPreUpscaleSceneTexture())
+							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("easu"))
 							local size = render.GetRenderImageSize()
 							block.output_size[0] = size.x
 							block.output_size[1] = size.y

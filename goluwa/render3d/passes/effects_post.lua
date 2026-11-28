@@ -45,7 +45,7 @@ table.insert(
 						{"layer_tex", "int"},
 					},
 					Write = function(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetAntiAliasedSceneTexture())
+						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("effects_post"))
 						block.layer_tex = self:GetTextureIndex(post_source.GetEffectLayerTexture())
 						return block
 					end,
@@ -67,5 +67,10 @@ table.insert(
 )
 return RenderPass.RegisterPass{
 	Name = "effects_post",
+	SceneColorFramebuffer = function()
+		return post_source.IsEffectLayerActive() and
+			render3d.pipelines.effects_post:GetFramebuffer() or
+			nil
+	end,
 	Pipelines = passes,
 }

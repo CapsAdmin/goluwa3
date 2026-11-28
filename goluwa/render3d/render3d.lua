@@ -487,6 +487,39 @@ function render3d.HasPass(name)
 	return bundle_of_pipelines[render3d.pipelines].passes[name] ~= nil
 end
 
+function render3d.GetSceneColorFramebuffer(name, inclusive)
+	local bundle = bundle_of_pipelines[render3d.pipelines]
+	local sorted = render3d.sorted_passes
+	local start
+
+	for i = #sorted, 1, -1 do
+		if sorted[i].Name == name then
+			start = inclusive and i or i - 1
+
+			break
+		end
+	end
+
+	if not start then
+		error("render3d.GetSceneColorFramebuffer: unknown pass " .. name, 2)
+	end
+
+	for i = start, 1, -1 do
+		local pass = sorted[i]
+
+		if pass.SceneColorFramebuffer and bundle.passes[pass.Name] then
+			local framebuffer = pass:SceneColorFramebuffer()
+
+			if framebuffer then return framebuffer end
+		end
+	end
+end
+
+function render3d.GetSceneColor(name, inclusive)
+	local framebuffer = render3d.GetSceneColorFramebuffer(name, inclusive)
+	return framebuffer and framebuffer:GetAttachment("color")
+end
+
 function render3d.IsPassEnabled(name)
 	return render3d.IsBundlePassEnabled(bundle_of_pipelines[render3d.pipelines], name) and
 		render3d.IsPipelineEnabled(name)
@@ -604,6 +637,7 @@ local function fill_pipeline_bundle(bundle)
 	local include_names = options.include_names
 	local exclude_names = options.exclude_names or {}
 	local sorted = get_sorted_passes()
+	render3d.sorted_passes = sorted
 	local output_pass_names = {}
 	bundle.variants = {}
 

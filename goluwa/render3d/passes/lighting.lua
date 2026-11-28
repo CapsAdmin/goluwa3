@@ -296,6 +296,13 @@ return RenderPass.RegisterPass{
 	Group = "lighting",
 	Requires = {"gbuffer"},
 	After = {"gbuffer"},
+	SceneColorFramebuffer = function()
+		if not render3d.IsPassEnabled("lighting") then
+			return render3d.pipelines.lighting_albedo:GetFramebuffer(1)
+		end
+
+		return render3d.pipelines.lighting:GetFramebuffer(1)
+	end,
 	Pipelines = {
 		{
 			Name = "lighting_direct",
