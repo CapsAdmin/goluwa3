@@ -11,13 +11,13 @@ local ibl = import("goluwa/render3d/ibl.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
-local scene_hits = import("goluwa/render3d/scene_hits.lua")
+local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local scene_hit = import("goluwa/render3d/scene/hit.lua")
 local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local surface_features = import("goluwa/render3d/surface_features.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
-local radiance = import("goluwa/render3d/radiance.lua")
+local radiance = import("goluwa/render3d/raytraced/radiance.lua")
 local BINDING_EMITTERS = 13
 local SCENE_BINDINGS = {scene = 10, hit = 30, materials = 11, light_grid = 12}
 local LOCAL_SIZE = {x = 8, y = 8, z = 1}

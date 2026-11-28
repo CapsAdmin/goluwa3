@@ -9,9 +9,9 @@ local screen_reconstruct = import("goluwa/render3d/screen_reconstruct.lua")
 local surface_lighting = import("goluwa/render3d/surface_lighting.lua")
 local light_grid = import("goluwa/render3d/light_grid.lua")
 local light_occlusion = import("goluwa/render3d/light_occlusion.lua")
-local optical_rays = import("goluwa/render3d/optical_rays.lua")
+local optical_rays = import("goluwa/render3d/raytraced/optical_rays.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
-local scene_hits = import("goluwa/render3d/scene_hits.lua")
+local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local BINDING_LIGHT_GRID = 5
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}

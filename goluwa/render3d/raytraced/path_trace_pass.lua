@@ -10,12 +10,12 @@ local light_grid = import("goluwa/render3d/light_grid.lua")
 local surface_lighting = import("goluwa/render3d/surface_lighting.lua")
 local surface_features = import("goluwa/render3d/surface_features.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
-local scene_hits = import("goluwa/render3d/scene_hits.lua")
+local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
-local optical_rays = import("goluwa/render3d/optical_rays.lua")
-local path_trace = import("goluwa/render3d/path_trace.lua")
-local caustics = import("goluwa/render3d/caustics.lua")
+local optical_rays = import("goluwa/render3d/raytraced/optical_rays.lua")
+local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
+local caustics = import("goluwa/render3d/raytraced/caustics.lua")
 
 if not optical_rays.RAY_QUERY then
 	return RenderPass.RegisterPass{

@@ -4,16 +4,16 @@ local Entity = import("goluwa/entities/entity.lua")
 local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
 local Material = import("goluwa/render3d/material.lua")
-local path_trace = import("goluwa/render3d/path_trace.lua")
+local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local PASSES = {
 	"goluwa/render3d/passes/gbuffer.lua",
-	"goluwa/render3d/passes/radiance_cache.lua",
-	"goluwa/render3d/passes/radiance.lua",
+	"goluwa/render3d/raytraced/radiance_cache_pass.lua",
+	"goluwa/render3d/raytraced/radiance_pass.lua",
 	"goluwa/render3d/passes/lighting.lua",
-	"goluwa/render3d/passes/path_trace.lua",
+	"goluwa/render3d/raytraced/path_trace_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
 local W, D, H, THICKNESS = 16, 12, 6, 0.2

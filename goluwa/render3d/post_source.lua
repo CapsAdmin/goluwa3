@@ -4,7 +4,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local ambient_occlusion = import("goluwa/render3d/ambient_occlusion.lua")
 local air_grid = import("goluwa/render3d/media/air_grid.lua")
 local gbuffer_inspect = import("goluwa/render3d/gbuffer_inspect.lua")
-local path_trace = import("goluwa/render3d/path_trace.lua")
+local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
 local post_source = {}
 
 function post_source.IsMirageActive()

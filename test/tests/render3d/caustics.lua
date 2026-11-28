@@ -3,7 +3,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
-local path_trace = import("goluwa/render3d/path_trace.lua")
+local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -138,9 +138,9 @@ end
 
 local PATH_PASSES = {
 	"goluwa/render3d/passes/gbuffer.lua",
-	"goluwa/render3d/passes/caustics.lua",
+	"goluwa/render3d/raytraced/caustics_pass.lua",
 	"goluwa/render3d/passes/lighting.lua",
-	"goluwa/render3d/passes/path_trace.lua",
+	"goluwa/render3d/raytraced/path_trace_pass.lua",
 	"goluwa/render3d/translucent/translucent_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
@@ -192,9 +192,9 @@ T.Test3DRayTracing("Graphics render3d caustics show in a mirror through the worl
 		{r_pass_caustics = true},
 		{
 			"goluwa/render3d/passes/gbuffer.lua",
-			"goluwa/render3d/passes/radiance_cache.lua",
-			"goluwa/render3d/passes/radiance.lua",
-			"goluwa/render3d/passes/caustics.lua",
+			"goluwa/render3d/raytraced/radiance_cache_pass.lua",
+			"goluwa/render3d/raytraced/radiance_pass.lua",
+			"goluwa/render3d/raytraced/caustics_pass.lua",
 			"goluwa/render3d/passes/lighting.lua",
 			"goluwa/render3d/post/blit_pass.lua",
 		},

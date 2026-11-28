@@ -7,7 +7,7 @@ local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
 local Material = import("goluwa/render3d/material.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
-local path_trace = import("goluwa/render3d/path_trace.lua")
+local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -47,7 +47,7 @@ local function with_scene(settings, build, check)
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
-			import("goluwa/render3d/passes/path_trace.lua"),
+			import("goluwa/render3d/raytraced/path_trace_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

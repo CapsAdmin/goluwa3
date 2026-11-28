@@ -25,7 +25,7 @@ local medium_common = import("goluwa/render3d/media/medium_common.lua")
 local media = import("goluwa/render3d/media/media.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local air_grid = import("goluwa/render3d/media/air_grid.lua")
-local radiance = import("goluwa/render3d/radiance.lua")
+local radiance = import("goluwa/render3d/raytraced/radiance.lua")
 local radiance_cache = {}
 pvars.StartGroup("Lighting", "DDGI", {store = false, prefix = "radiance_cache_"})
 
@@ -1575,7 +1575,7 @@ function radiance_cache.GetProbeBlockLayout()
 		clouds.GetShadowBlockLayout(),
 		air_grid.GetBlockLayout(),
 		-- imported here: caustics needs the render device, and this module loads before it exists
-		import("goluwa/render3d/caustics.lua").hit_block,
+		import("goluwa/render3d/raytraced/caustics.lua").hit_block,
 	}
 end
 

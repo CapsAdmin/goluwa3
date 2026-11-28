@@ -10,7 +10,7 @@ local light_occlusion = import("goluwa/render3d/light_occlusion.lua")
 local light_grid = import("goluwa/render3d/light_grid.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local gi = import("goluwa/render3d/gi.lua")
-local optical_rays = import("goluwa/render3d/optical_rays.lua")
+local optical_rays = import("goluwa/render3d/raytraced/optical_rays.lua")
 local surface_features = import("goluwa/render3d/surface_features.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local scene_hit = import("goluwa/render3d/scene/hit.lua")
@@ -20,7 +20,7 @@ local media = import("goluwa/render3d/media/media.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local indirect_look = import("goluwa/render3d/indirect_look.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
-local caustics = import("goluwa/render3d/caustics.lua")
+local caustics = import("goluwa/render3d/raytraced/caustics.lua")
 local surface_lighting = {}
 pvars.StartGroup("Lighting", "Ray traced shadows", {store = false, prefix = "r_ray_shadow_"})
 local ray_shadows = pvars.Setup2{
@@ -45,7 +45,7 @@ surface_lighting.PASS_PATHS = {
 	"goluwa/render3d/shadows/ray_shadows_pass.lua",
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/translucent/translucent_pass.lua",
-	"goluwa/render3d/passes/path_trace.lua",
+	"goluwa/render3d/raytraced/path_trace_pass.lua",
 }
 surface_lighting.block = {
 	render3d.camera_block,
