@@ -141,7 +141,7 @@ local PATH_PASSES = {
 	"goluwa/render3d/passes/caustics.lua",
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/passes/path_trace.lua",
-	"goluwa/render3d/passes/translucent.lua",
+	"goluwa/render3d/translucent/translucent_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
 local PATH_SETTINGS = {

@@ -38,7 +38,7 @@ T.Test3D("Graphics render3d translucent materials draw forward over the lit scen
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/volumetric_fog.lua"),
-			import("goluwa/render3d/passes/translucent.lua"),
+			import("goluwa/render3d/translucent/translucent_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -108,7 +108,7 @@ T.Test3D("Graphics render3d refractive materials transmit and blur what is behin
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/volumetric_fog.lua"),
-			import("goluwa/render3d/passes/translucent.lua"),
+			import("goluwa/render3d/translucent/translucent_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -189,7 +189,7 @@ T.Test3D("Graphics render3d translucent surfaces blend in depth order, whatever 
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/volumetric_fog.lua"),
-			import("goluwa/render3d/passes/translucent.lua"),
+			import("goluwa/render3d/translucent/translucent_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

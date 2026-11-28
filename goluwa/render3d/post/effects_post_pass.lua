@@ -2,7 +2,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local RenderPass = import("goluwa/render3d/render_pass.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
-local translucent_extras = import("goluwa/render3d/translucent_extras.lua")
+local translucent_extras = import("goluwa/render3d/translucent/translucent_extras.lua")
 local passes = {
 	{
 		Name = "effects_post_layer",

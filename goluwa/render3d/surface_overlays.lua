@@ -9,7 +9,7 @@ local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local surface_conditions = import("goluwa/render3d/surface_conditions.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local data_files = import("goluwa/data_files.lua")
-local exposure_compensation = import("goluwa/render3d/exposure_compensation.lua")
+local exposure_compensation = import("goluwa/render3d/translucent/exposure_compensation.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local surface_overlays = {}
 surface_overlays.MAX_SLOTS = 255
@@ -136,7 +136,7 @@ function surface_overlays.GetKindNames()
 end
 
 do
-	local PASS_PATHS = {"goluwa/render3d/passes/gbuffer.lua", "goluwa/render3d/passes/translucent.lua"}
+	local PASS_PATHS = {"goluwa/render3d/passes/gbuffer.lua", "goluwa/render3d/translucent/translucent_pass.lua"}
 	local REBUILD_DELAY = 1.5
 	local rebuild = {active = 0}
 

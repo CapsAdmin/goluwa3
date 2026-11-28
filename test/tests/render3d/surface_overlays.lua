@@ -70,7 +70,7 @@ T.Test3D("surface overlays shade translucent meshes", function(draw)
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/volumetric_fog.lua"),
-			import("goluwa/render3d/passes/translucent.lua"),
+			import("goluwa/render3d/translucent/translucent_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

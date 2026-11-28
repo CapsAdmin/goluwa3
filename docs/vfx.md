@@ -37,7 +37,7 @@
 
 ## Exposure compensation
 
-Emissive effects are in absolute units, so the same glow is blown out at night and invisible in daylight. `goluwa/render3d/exposure_compensation.lua` scales an effect's emission by the current camera EV relative to a reference, with an `amount` per effect (0 off, 1 follows the camera fully). It is per effect, never global: the `ExposureCompensation` material property and emitter property, the trail option, and `vfx.SetExposureCompensation(category, amount)` (console `vfx_exposure <category> <amount>`) for the defaults of `particles`, `sprites` and `trails`. Overlay kinds have `Daylight`. jrpg keeps its values in `addons/jrpg/lua/jrpg/effect_exposure.lua`.
+Emissive effects are in absolute units, so the same glow is blown out at night and invisible in daylight. `goluwa/render3d/translucent/exposure_compensation.lua` scales an effect's emission by the current camera EV relative to a reference, with an `amount` per effect (0 off, 1 follows the camera fully). It is per effect, never global: the `ExposureCompensation` material property and emitter property, the trail option, and `vfx.SetExposureCompensation(category, amount)` (console `vfx_exposure <category> <amount>`) for the defaults of `particles`, `sprites` and `trails`. Overlay kinds have `Daylight`. jrpg keeps its values in `addons/jrpg/lua/jrpg/effect_exposure.lua`.
 
 ## Effects after TAA
 

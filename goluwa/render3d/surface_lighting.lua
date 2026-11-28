@@ -44,7 +44,7 @@ pvars.EndGroup()
 surface_lighting.PASS_PATHS = {
 	"goluwa/render3d/passes/ray_shadows.lua",
 	"goluwa/render3d/passes/lighting.lua",
-	"goluwa/render3d/passes/translucent.lua",
+	"goluwa/render3d/translucent/translucent_pass.lua",
 	"goluwa/render3d/passes/path_trace.lua",
 }
 surface_lighting.block = {
