@@ -290,7 +290,9 @@ jobs:
       - name: fetch sources
         run: |
           git clone --depth 1 --branch "$LOADER_REF" https://github.com/KhronosGroup/Vulkan-Loader loader
-          git clone --depth 1 --branch "$MESA_REF" https://gitlab.freedesktop.org/mesa/mesa.git mesa
+          git init -q mesa
+          git -C mesa fetch --depth 1 https://gitlab.freedesktop.org/mesa/mesa.git "$MESA_REF"
+          git -C mesa checkout -q FETCH_HEAD
 
       - name: install dependencies
         run: |

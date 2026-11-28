@@ -41,22 +41,16 @@ return {
 	},
 	kosmickrisp = {
 		source = "https://gitlab.freedesktop.org/mesa/mesa",
-		ref = "mesa-26.2.4",
+		ref = "674c54fd70e3c9b969075da767601254f826a447",
 		loader_source = "https://github.com/KhronosGroup/Vulkan-Loader",
 		loader_ref = "v1.4.365",
 		spirv_tools_source = "https://github.com/KhronosGroup/SPIRV-Tools",
 		spirv_tools_ref = "v2026.4",
-		release = release_url .. "kosmickrisp-mesa-26.2.4/",
+		release = release_url .. "kosmickrisp-674c54fd70e3c9b969075da767601254f826a447/",
 		assets = {
 			["macos-arm64"] = {
-				loader = {
-					file = "libvulkan-macos-arm64.dylib",
-					sha256 = "c7a16e4d1f53d46f7fcb2a7991461cd777d00e175ebd4f2f495abd4d458f5152",
-				},
-				driver = {
-					file = "libvulkan_kosmickrisp-macos-arm64.dylib",
-					sha256 = "10c5a322b952e139f98dc9bef676d0c3c7bcda7f2bc7e9ec011e87148af13583",
-				},
+				loader = {file = "libvulkan-macos-arm64.dylib"},
+				driver = {file = "libvulkan_kosmickrisp-macos-arm64.dylib"},
 			},
 		},
 	},
