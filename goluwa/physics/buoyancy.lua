@@ -1,6 +1,6 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local fluid = import("goluwa/physics/fluid.lua")
-local water = import("goluwa/render3d/water.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local buoyancy = {}
 local CELLS_PER_AXIS = 5
 local ACTIVE_REGIONS = {}

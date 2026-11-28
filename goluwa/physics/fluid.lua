@@ -1,4 +1,4 @@
-local water = import("goluwa/render3d/water.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local fluid = {}
 fluid.OCEAN_DENSITY = 1025
 fluid.DRAG_COEFFICIENT = 1

@@ -1,5 +1,5 @@
 local Texture = import("goluwa/render/texture.lua")
-local water = import("goluwa/render3d/water.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local ocean_fft = {}
 local N = water.FFT_SIZE
 local HALF_TEXEL = 0.5 / N

@@ -1,6 +1,6 @@
 local event = import("goluwa/event.lua")
 local message = import("goluwa/network/message.lua")
-local water = import("goluwa/render3d/water.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local WAVE_KEYS = {
 	"WindSpeed",
 	"WindDirection",

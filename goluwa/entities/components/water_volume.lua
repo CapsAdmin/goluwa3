@@ -1,7 +1,7 @@
 local objects = import("goluwa/objects/objects.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local water = import("goluwa/render3d/water.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local fluid = import("goluwa/physics/fluid.lua")
 local WaterVolume = objects.CreateTemplate("water_volume")
 WaterVolume:StartStorable()

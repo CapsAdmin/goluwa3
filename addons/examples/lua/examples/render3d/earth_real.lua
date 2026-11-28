@@ -1,6 +1,6 @@
 local earth = import("lua/earth/earth.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local water = import("goluwa/render3d/water.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local weather = import("goluwa/render3d/weather.lua")
 local terrain_textures = import("lua/autorun/render_3d/terrain_textures.lua")
 local foliage_sets = import("lua/foliage/scatter_sets.lua")

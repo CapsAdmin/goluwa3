@@ -22,7 +22,7 @@ local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local cluster_lod = import("goluwa/render3d/cluster_lod/cluster_lod.lua")
 local skinning = import("goluwa/render3d/skinning.lua")
 local gpu_culling = import("goluwa/render3d/gpu_culling.lua")
-local water = import("goluwa/render3d/water.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local fluid = import("goluwa/physics/fluid.lua")
 local light_components = import("goluwa/entities/components/light.lua")
 local wireframe
@@ -411,7 +411,7 @@ local default_pass_paths = {
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/passes/path_trace.lua",
 	"goluwa/render3d/passes/subsurface.lua",
-	"goluwa/render3d/passes/water.lua",
+	"goluwa/render3d/water/water_pass.lua",
 	"goluwa/render3d/passes/volumetric_fog.lua",
 	"goluwa/render3d/passes/mirage.lua",
 	"goluwa/render3d/passes/camera_medium.lua",

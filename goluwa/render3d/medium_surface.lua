@@ -1,5 +1,5 @@
 local pvars = import("goluwa/cli/pvars.lua")
-local water = import("goluwa/render3d/water.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local medium_surface = {}
 pvars.StartGroup("Water", "Surface ripples", {store = false})
 local ripple_pairs = pvars.Setup2{

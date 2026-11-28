@@ -4,7 +4,7 @@ local weather = import("goluwa/render3d/weather.lua")
 local atmosphere = import("goluwa/render3d/atmosphere.lua")
 local climate = import("goluwa/render3d/climate.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local water = import("goluwa/render3d/water.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local META = objects.CreateTemplate("atmosphere_controller")
 META.Singleton = true
 

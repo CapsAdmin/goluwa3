@@ -5,7 +5,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local weather = import("goluwa/render3d/weather.lua")
-local water = import("goluwa/render3d/water.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local media = import("goluwa/render3d/media.lua")
 local MODE = os.getenv("MODE") or "all"
 local NIGHT = os.getenv("NIGHT") == "1"
