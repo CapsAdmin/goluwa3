@@ -1,6 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local Texture = import("goluwa/render/texture.lua")
-local envprobe = import("goluwa/render3d/envprobe.lua")
+local envprobe = import("goluwa/render3d/lighting/envprobe.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local META = objects.CreateTemplate("render3d_environment")
 local SAMPLER = {

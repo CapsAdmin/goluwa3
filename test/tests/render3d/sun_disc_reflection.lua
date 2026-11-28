@@ -6,17 +6,17 @@ local shapes = import("goluwa/render3d/shapes.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local FORWARD_PASSES = {
-	"goluwa/render3d/passes/light_grid.lua",
+	"goluwa/render3d/lighting/light_grid_pass.lua",
 	"goluwa/render3d/passes/gbuffer.lua",
-	"goluwa/render3d/passes/lighting.lua",
+	"goluwa/render3d/lighting/lighting_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
 local RADIANCE_PASSES = {
-	"goluwa/render3d/passes/light_grid.lua",
+	"goluwa/render3d/lighting/light_grid_pass.lua",
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/raytraced/radiance_cache_pass.lua",
 	"goluwa/render3d/raytraced/radiance_pass.lua",
-	"goluwa/render3d/passes/lighting.lua",
+	"goluwa/render3d/lighting/lighting_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
 

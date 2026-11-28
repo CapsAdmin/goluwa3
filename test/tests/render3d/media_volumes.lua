@@ -19,7 +19,7 @@ local function use_passes()
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/raytraced/radiance_cache_pass.lua"),
-			import("goluwa/render3d/passes/lighting.lua"),
+			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/water/water_pass.lua"),
 			import("goluwa/render3d/raytraced/radiance_pass.lua"),
 			import("goluwa/render3d/translucent/translucent_pass.lua"),

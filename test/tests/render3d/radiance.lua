@@ -7,7 +7,7 @@ local Material = import("goluwa/render3d/material.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local gi = import("goluwa/render3d/gi.lua")
+local gi = import("goluwa/render3d/lighting/gi.lua")
 
 local function gi_mean(texture)
 	local downloaded = (texture or gi.GetScreenTexture()):Download()
@@ -54,7 +54,7 @@ local function with_scene(build, check)
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/raytraced/radiance_cache_pass.lua"),
 			import("goluwa/render3d/raytraced/radiance_pass.lua"),
-			import("goluwa/render3d/passes/lighting.lua"),
+			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

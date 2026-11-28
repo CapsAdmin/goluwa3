@@ -1,7 +1,7 @@
 local RenderPass = import("goluwa/render3d/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local ibl = import("goluwa/render3d/ibl.lua")
+local ibl = import("goluwa/render3d/lighting/ibl.lua")
 local sizes = {{8, 6}, {9, 6}, {8, 7}, {9, 7}, {1, 1}, {801, 481}, {3440, 1369}}
 local mapping_pass = {
 	Name = "reflection_mapping_test",

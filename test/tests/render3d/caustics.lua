@@ -139,7 +139,7 @@ end
 local PATH_PASSES = {
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/raytraced/caustics_pass.lua",
-	"goluwa/render3d/passes/lighting.lua",
+	"goluwa/render3d/lighting/lighting_pass.lua",
 	"goluwa/render3d/raytraced/path_trace_pass.lua",
 	"goluwa/render3d/translucent/translucent_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
@@ -195,7 +195,7 @@ T.Test3DRayTracing("Graphics render3d caustics show in a mirror through the worl
 			"goluwa/render3d/raytraced/radiance_cache_pass.lua",
 			"goluwa/render3d/raytraced/radiance_pass.lua",
 			"goluwa/render3d/raytraced/caustics_pass.lua",
-			"goluwa/render3d/passes/lighting.lua",
+			"goluwa/render3d/lighting/lighting_pass.lua",
 			"goluwa/render3d/post/blit_pass.lua",
 		},
 		function(created)

@@ -12,7 +12,7 @@ local PASSES = {
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/raytraced/radiance_cache_pass.lua",
 	"goluwa/render3d/raytraced/radiance_pass.lua",
-	"goluwa/render3d/passes/lighting.lua",
+	"goluwa/render3d/lighting/lighting_pass.lua",
 	"goluwa/render3d/raytraced/path_trace_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }

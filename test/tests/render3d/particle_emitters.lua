@@ -71,7 +71,7 @@ end
 T.Test3D("Graphics render3d particle emitter in the gbuffer is queued as instances and bounces on rays", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/light_grid.lua"),
+			import("goluwa/render3d/lighting/light_grid_pass.lua"),
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},

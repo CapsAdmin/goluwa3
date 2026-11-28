@@ -6,7 +6,7 @@ local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
 local Material = import("goluwa/render3d/material.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local light_occlusion = import("goluwa/render3d/light_occlusion.lua")
+local light_occlusion = import("goluwa/render3d/lighting/light_occlusion.lua")
 local ffi = require("ffi")
 local mode = os.getenv("LIGHT_OCCLUSION_MODE") or "on"
 

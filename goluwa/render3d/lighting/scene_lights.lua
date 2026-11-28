@@ -9,8 +9,8 @@ local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local ffi = require("ffi")
 local scene_lights = {}
-import.loaded["goluwa/render3d/scene_lights.lua"] = scene_lights
-local light_occlusion = import("goluwa/render3d/light_occlusion.lua")
+import.loaded["goluwa/render3d/lighting/scene_lights.lua"] = scene_lights
+local light_occlusion = import("goluwa/render3d/lighting/light_occlusion.lua")
 local light_grid
 scene_lights.MIN_CAPACITY = 64
 scene_lights.capacity = scene_lights.MIN_CAPACITY
@@ -564,5 +564,5 @@ function scene_lights.GetPointShadowGLSL(data_block)
 end
 
 -- light_grid builds its pass from this module when it loads
-light_grid = import("goluwa/render3d/light_grid.lua")
+light_grid = import("goluwa/render3d/lighting/light_grid.lua")
 return scene_lights

@@ -16,7 +16,7 @@ local pvars = import("goluwa/cli/pvars.lua")
 local RenderPass = import("goluwa/render3d/render_pass.lua")
 local gbuffer_inspect = import("goluwa/render3d/gbuffer_inspect.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
-local envprobe = import("goluwa/render3d/envprobe.lua")
+local envprobe = import("goluwa/render3d/lighting/envprobe.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local cluster_lod = import("goluwa/render3d/cluster_lod/cluster_lod.lua")
@@ -397,20 +397,20 @@ function render3d.WithRenderContext(context, callback)
 end
 
 local default_pass_paths = {
-	"goluwa/render3d/passes/light_grid.lua",
+	"goluwa/render3d/lighting/light_grid_pass.lua",
 	"goluwa/render3d/media/air_grid_pass.lua",
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/sky/clouds_pass.lua",
 	"goluwa/render3d/shadows/terrain_shadow_pass.lua",
-	"goluwa/render3d/passes/ambient_occlusion.lua",
+	"goluwa/render3d/lighting/ambient_occlusion_pass.lua",
 	"goluwa/render3d/raytraced/radiance_cache_pass.lua",
 	"goluwa/render3d/raytraced/radiance_pass.lua",
 	"goluwa/render3d/media/fluid_volumes_pass.lua",
 	"goluwa/render3d/shadows/ray_shadows_pass.lua",
 	"goluwa/render3d/raytraced/caustics_pass.lua",
-	"goluwa/render3d/passes/lighting.lua",
+	"goluwa/render3d/lighting/lighting_pass.lua",
 	"goluwa/render3d/raytraced/path_trace_pass.lua",
-	"goluwa/render3d/passes/subsurface.lua",
+	"goluwa/render3d/lighting/subsurface_pass.lua",
 	"goluwa/render3d/water/water_pass.lua",
 	"goluwa/render3d/media/volumetric_fog_pass.lua",
 	"goluwa/render3d/media/mirage_pass.lua",
@@ -429,7 +429,7 @@ local default_pass_paths = {
 	"goluwa/render3d/post/motion_blur_pass.lua",
 	"goluwa/render3d/media/mirage_shimmer_pass.lua",
 	"goluwa/render3d/post/screen_fields_pass.lua",
-	"goluwa/render3d/passes/ambient_occlusion_debug.lua",
+	"goluwa/render3d/lighting/ambient_occlusion_debug_pass.lua",
 	"goluwa/render3d/passes/gbuffer_inspect.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
@@ -1230,7 +1230,7 @@ function render3d.Initialize(config)
 			scene_rt.PrepareScene(render.GetCommandBuffer())
 		end
 
-		import("goluwa/render3d/scene_lights.lua").Update(render.GetCommandBuffer())
+		import("goluwa/render3d/lighting/scene_lights.lua").Update(render.GetCommandBuffer())
 
 		if not (render3d.camera_stack and #render3d.camera_stack > 1) then
 			scene_draw.frustum_planes = scene_draw.frustum_planes or ffi.new("float[24]")

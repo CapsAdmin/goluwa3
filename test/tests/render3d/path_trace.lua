@@ -46,7 +46,7 @@ local function with_scene(settings, build, check)
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/lighting.lua"),
+			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/raytraced/path_trace_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},

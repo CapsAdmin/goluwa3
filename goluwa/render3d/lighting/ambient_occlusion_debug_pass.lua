@@ -1,6 +1,6 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local RenderPass = import("goluwa/render3d/render_pass.lua")
-local ambient_occlusion = import("goluwa/render3d/ambient_occlusion.lua")
+local ambient_occlusion = import("goluwa/render3d/lighting/ambient_occlusion.lua")
 local system = import("goluwa/system.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")

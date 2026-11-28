@@ -3,13 +3,13 @@ local assets = import("goluwa/assets.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
-local scene_lights = import("goluwa/render3d/scene_lights.lua")
-local ibl = import("goluwa/render3d/ibl.lua")
-local envprobe = import("goluwa/render3d/envprobe.lua")
-local light_occlusion = import("goluwa/render3d/light_occlusion.lua")
-local light_grid = import("goluwa/render3d/light_grid.lua")
+local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
+local ibl = import("goluwa/render3d/lighting/ibl.lua")
+local envprobe = import("goluwa/render3d/lighting/envprobe.lua")
+local light_occlusion = import("goluwa/render3d/lighting/light_occlusion.lua")
+local light_grid = import("goluwa/render3d/lighting/light_grid.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
-local gi = import("goluwa/render3d/gi.lua")
+local gi = import("goluwa/render3d/lighting/gi.lua")
 local optical_rays = import("goluwa/render3d/raytraced/optical_rays.lua")
 local surface_features = import("goluwa/render3d/surface_features.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
@@ -18,7 +18,7 @@ local RAY_ESCAPE = 0.1
 local medium_common = import("goluwa/render3d/media/medium_common.lua")
 local media = import("goluwa/render3d/media/media.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local indirect_look = import("goluwa/render3d/indirect_look.lua")
+local indirect_look = import("goluwa/render3d/lighting/indirect_look.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local caustics = import("goluwa/render3d/raytraced/caustics.lua")
 local surface_lighting = {}
@@ -43,7 +43,7 @@ local ray_shadow_samples = pvars.Setup2{
 pvars.EndGroup()
 surface_lighting.PASS_PATHS = {
 	"goluwa/render3d/shadows/ray_shadows_pass.lua",
-	"goluwa/render3d/passes/lighting.lua",
+	"goluwa/render3d/lighting/lighting_pass.lua",
 	"goluwa/render3d/translucent/translucent_pass.lua",
 	"goluwa/render3d/raytraced/path_trace_pass.lua",
 }

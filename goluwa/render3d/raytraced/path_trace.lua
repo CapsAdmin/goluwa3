@@ -4,7 +4,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local bridge = import("goluwa/render3d/scene/bridge.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
 local Material = import("goluwa/render3d/material.lua")
-local scene_lights = import("goluwa/render3d/scene_lights.lua")
+local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
 local path_trace = {}
 path_trace.VIEWS = {"path", "raster", "split", "difference"}
 pvars.StartGroup("Lighting", "Path tracer", {store = false, prefix = "path_trace_"})

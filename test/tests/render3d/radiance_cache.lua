@@ -9,7 +9,7 @@ local Material = import("goluwa/render3d/material.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local radiance_cache = import("goluwa/render3d/raytraced/radiance_cache.lua")
-local gi = import("goluwa/render3d/gi.lua")
+local gi = import("goluwa/render3d/lighting/gi.lua")
 local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 
@@ -39,7 +39,7 @@ T.Test3DRayTracing("Graphics render3d radiance_cache builds its probe passes and
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/raytraced/radiance_cache_pass.lua"),
-			import("goluwa/render3d/passes/lighting.lua"),
+			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -104,7 +104,7 @@ do
 				import("goluwa/render3d/passes/gbuffer.lua"),
 				import("goluwa/render3d/raytraced/radiance_cache_pass.lua"),
 				import("goluwa/render3d/raytraced/radiance_pass.lua"),
-				import("goluwa/render3d/passes/lighting.lua"),
+				import("goluwa/render3d/lighting/lighting_pass.lua"),
 				import("goluwa/render3d/post/blit_pass.lua"),
 			},
 		}

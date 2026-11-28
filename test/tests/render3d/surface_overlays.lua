@@ -66,9 +66,9 @@ T.Test3D("surface overlays shade translucent meshes", function(draw)
 	local Material = import("goluwa/render3d/material.lua")
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/passes/light_grid.lua"),
+			import("goluwa/render3d/lighting/light_grid_pass.lua"),
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/lighting.lua"),
+			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/media/volumetric_fog_pass.lua"),
 			import("goluwa/render3d/translucent/translucent_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),

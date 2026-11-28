@@ -1,7 +1,7 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
-local scene_lights = import("goluwa/render3d/scene_lights.lua")
+local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
 local medium_lighting = {}
 
 function medium_lighting.GetSunHelpersGLSL(data_block)

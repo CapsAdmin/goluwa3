@@ -1,7 +1,7 @@
 local objects = import("goluwa/objects/objects.lua")
 local event = import("goluwa/event.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local gi = import("goluwa/render3d/gi.lua")
+local gi = import("goluwa/render3d/lighting/gi.lua")
 local VisibilityGroup = objects.CreateTemplate("visibility_group")
 VisibilityGroup.has_boxes = false
 VisibilityGroup:StartStorable()

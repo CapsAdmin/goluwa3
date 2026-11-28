@@ -108,7 +108,7 @@ T.Test3D("Graphics render3d test chart reaches the display as exact scene values
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			import("goluwa/render3d/passes/lighting.lua"),
+			import("goluwa/render3d/lighting/lighting_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
