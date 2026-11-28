@@ -9,6 +9,7 @@ local Vec2 = import("goluwa/structs/vec2.lua")
 local Buffer = import("goluwa/render/vulkan/internal/buffer.lua")
 local CommandPool = import("goluwa/render/vulkan/internal/command_pool.lua")
 local Image = import("goluwa/render/vulkan/internal/image.lua")
+local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local codec = import("goluwa/codec.lua")
 local resource = import("goluwa/resource.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -1703,24 +1704,6 @@ end
 do
 	local DescriptorSetLayout = import("goluwa/render/vulkan/internal/descriptor_set_layout.lua")
 	local DescriptorPool = import("goluwa/render/vulkan/internal/descriptor_pool.lua")
-	local STORAGE_QUALIFIERS = {
-		r8_unorm = "r8",
-		r8g8_unorm = "rg8",
-		r8g8b8a8_unorm = "rgba8",
-		r8g8b8a8_srgb = "rgba8",
-		r8g8b8a8_snorm = "rgba8_snorm",
-		r16_unorm = "r16",
-		r16g16_unorm = "rg16",
-		r16g16b16a16_unorm = "rgba16",
-		r16_sfloat = "r16f",
-		r16g16_sfloat = "rg16f",
-		r16g16b16a16_sfloat = "rgba16f",
-		r32_sfloat = "r32f",
-		r32g32_sfloat = "rg32f",
-		r32g32b32a32_sfloat = "rgba32f",
-		a2b10g10r10_unorm_pack32 = "rgb10_a2",
-		b10g11r11_ufloat_pack32 = "r11f_g11f_b10f",
-	}
 	local supported = {}
 
 	local function get_storage_format(format)
@@ -1729,7 +1712,7 @@ do
 
 	function Texture.SupportsShade(format)
 		if supported[format] == nil then
-			supported[format] = STORAGE_QUALIFIERS[format] ~= nil and
+			supported[format] = glsl_meta.STORAGE_IMAGE_FORMATS[format] ~= nil and
 				bit.band(
 					tonumber(render.GetDevice().physical_device:GetFormatProperties(get_storage_format(format)).optimalTilingFeatures),
 					tonumber(vulkan.vk.VkFormatFeatureFlagBits.VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)
@@ -1810,7 +1793,7 @@ do
 			"",
 			"layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;\n",
 			"layout(set = 0, binding = 0, ",
-			STORAGE_QUALIFIERS[self.format],
+			glsl_meta.STORAGE_IMAGE_FORMATS[self.format],
 			") uniform writeonly image2DArray shade_target;\n",
 			string.format(
 				"layout(set = 1, binding = 0) uniform sampler2D textures[%d];\nlayout(set = 1, binding = 1) uniform samplerCube cubemaps[%d];\n",

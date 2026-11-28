@@ -937,6 +937,25 @@ local function build_fragment_shader(fragment_config)
 	return table.concat(declarations, "\n") .. "\n" .. shader
 end
 
+local STORAGE_IMAGE_FORMATS = {
+	r8_unorm = "r8",
+	r8g8_unorm = "rg8",
+	r8g8b8a8_unorm = "rgba8",
+	r8g8b8a8_srgb = "rgba8",
+	r8g8b8a8_snorm = "rgba8_snorm",
+	r16_unorm = "r16",
+	r16g16_unorm = "rg16",
+	r16g16b16a16_unorm = "rgba16",
+	r16_sfloat = "r16f",
+	r16g16_sfloat = "rg16f",
+	r16g16b16a16_sfloat = "rgba16f",
+	r32_sfloat = "r32f",
+	r32g32_sfloat = "rg32f",
+	r32g32b32a32_sfloat = "rgba32f",
+	a2b10g10r10_unorm_pack32 = "rgb10_a2",
+	b10g11r11_ufloat_pack32 = "r11f_g11f_b10f",
+}
+
 local function get_color_formats(config)
 	local formats = {}
 	local debug_views = {}
@@ -1010,6 +1029,7 @@ return {
 	get_constant_stage_config = get_constant_stage_config,
 	normalize_fragment_adapter = normalize_fragment_adapter,
 	get_color_formats = get_color_formats,
+	STORAGE_IMAGE_FORMATS = STORAGE_IMAGE_FORMATS,
 	build_shader_header = build_shader_header,
 	build_device_defines = build_device_defines,
 	build_base_descriptor_sets = build_base_descriptor_sets,
