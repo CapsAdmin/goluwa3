@@ -14,39 +14,41 @@ return RenderPass.RegisterPass{
 	Pipelines = {
 		{
 			Name = "ambient_occlusion_debug",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			Resolution = "internal",
 			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "debug_data",
-						Block = {
-							{"ao_tex", "int"},
-							{"bent_tex", "int"},
-							{"raw_tex", "int"},
-							{"temporal_tex", "int"},
-							{"view", "int"},
-							{"primary_sun_illuminance", "float"},
-							post_source.pre_exposure_block,
-						},
-						Write = function(self, block)
-							local framebuffer = render3d.pipelines.ambient_occlusion_blur:GetFramebuffer(1)
-							block.ao_tex = self:GetTextureIndex(framebuffer:GetAttachment("bounce_ao"))
-							block.bent_tex = self:GetTextureIndex(framebuffer:GetAttachment("bent_normal"))
-							block.raw_tex = self:GetTextureIndex(render3d.pipelines.ambient_occlusion:GetFramebuffer(1):GetAttachment("bounce_ao"))
-							block.temporal_tex = self:GetTextureIndex(
-								render3d.pipelines.ambient_occlusion_temporal:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("bounce_ao")
-							)
-							block.view = ambient_occlusion.GetDebugView()
-							block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(render3d.GetLights())
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "debug_data",
+					Block = {
+						{"ao_tex", "int"},
+						{"bent_tex", "int"},
+						{"raw_tex", "int"},
+						{"temporal_tex", "int"},
+						{"view", "int"},
+						{"primary_sun_illuminance", "float"},
+						post_source.pre_exposure_block,
 					},
+					Write = function(self, block)
+						local framebuffer = render3d.pipelines.ambient_occlusion_blur:GetFramebuffer(1)
+						block.ao_tex = self:GetTextureIndex(framebuffer:GetAttachment("bounce_ao"))
+						block.bent_tex = self:GetTextureIndex(framebuffer:GetAttachment("bent_normal"))
+						block.raw_tex = self:GetTextureIndex(render3d.pipelines.ambient_occlusion:GetFramebuffer(1):GetAttachment("bounce_ao"))
+						block.temporal_tex = self:GetTextureIndex(
+							render3d.pipelines.ambient_occlusion_temporal:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("bounce_ao")
+						)
+						block.view = ambient_occlusion.GetDebugView()
+						block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(render3d.GetLights())
+						return block
+					end,
 				},
-				Shader = post_source.GetPreExposureGLSL("debug_data") .. [[
+			},
+			Shader = post_source.GetPreExposureGLSL("debug_data") .. [[
 			void main() {
-				ivec2 pixel = ivec2(gl_FragCoord.xy);
+				if (!pass_init()) return;
+				ivec2 pixel = pass_pixel;
 				vec4 bounce_ao = texelFetch(TEXTURE(debug_data.ao_tex), pixel, 0);
 				float reference = 0.03 * debug_data.primary_sun_illuminance;
 				vec3 shown;
@@ -69,7 +71,6 @@ return RenderPass.RegisterPass{
 				set_color(vec4(shown, 1.0));
 			}
 		]],
-			},
 		},
 	},
 }

@@ -16,29 +16,31 @@ return RenderPass.RegisterPass{
 		},
 		{
 			Name = "air_grid_debug",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			Resolution = "internal",
 			LazyFramebuffers = true,
 			IsEnabled = function()
 				return air_grid.GetDebugView() ~= 0
 			end,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "debug_data",
-						Block = debug_block,
-						Write = function(self, block)
-							air_grid.WriteBlock(block)
-							block.debug_view = air_grid.GetDebugView()
-							return block
-						end,
-					},
+			UniformBuffers = {
+				{
+					Name = "debug_data",
+					Block = debug_block,
+					Write = function(self, block)
+						air_grid.WriteBlock(block)
+						block.debug_view = air_grid.GetDebugView()
+						return block
+					end,
 				},
-				Shader = air_grid.GetGLSL("debug_data") .. [[
+			},
+			Shader = air_grid.GetGLSL("debug_data") .. [[
 			const vec3 LEVEL_TINT[5] = vec3[](vec3(0.95, 0.92, 0.85), vec3(0.55, 0.8, 1.0), vec3(0.6, 1.0, 0.6), vec3(1.0, 0.85, 0.45), vec3(0.9, 0.6, 1.0));
 
 			void main() {
-				vec2 uv = gl_FragCoord.xy / debug_data.render_size;
+				if (!pass_init()) return;
+				vec2 uv = pass_coord / debug_data.render_size;
 				vec4 clip_pos = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
 				vec4 view_pos = debug_data.inv_projection * clip_pos;
 				vec3 dir = normalize(mat3(debug_data.inv_view) * (view_pos.xyz / view_pos.w));
@@ -149,7 +151,6 @@ return RenderPass.RegisterPass{
 				set_color(vec4(shown, 1.0));
 			}
 		]],
-			},
 		},
 	},
 }

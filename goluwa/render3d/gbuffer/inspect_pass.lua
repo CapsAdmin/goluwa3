@@ -68,7 +68,8 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 	}
 
 	void main() {
-		ivec2 pixel = ivec2(gl_FragCoord.xy);
+		if (!pass_init()) return;
+		ivec2 pixel = pass_pixel;
 		vec3 shown = vec3(0.0);
 
 		if (debug_data.mode == %d || debug_data.mode == %d) {
@@ -76,11 +77,11 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 			int columns = max(int(ceil(sqrt(float(count)))), 1);
 			int rows = (count + columns - 1) / columns;
 			vec2 cell = debug_data.render_size / vec2(float(columns), float(rows));
-			ivec2 tile = ivec2(gl_FragCoord.xy / cell);
+			ivec2 tile = ivec2(pass_coord / cell);
 			int index = tile.y * columns + tile.x;
 
 			if (index < count) {
-				vec2 local = (gl_FragCoord.xy - vec2(tile) * cell) / cell;
+				vec2 local = (pass_coord - vec2(tile) * cell) / cell;
 				ivec2 sample_pixel = ivec2(local * debug_data.render_size);
 
 				if (debug_data.mode == %d) {
@@ -98,7 +99,7 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 			if (inspect_is_normal(debug_data.index)) {
 				float radius = debug_data.render_size.y * 0.1;
 				vec2 offset = vec2(debug_data.render_size.x - radius * 1.4, debug_data.render_size.y - radius * 1.4);
-				vec2 d = (gl_FragCoord.xy - offset) / radius;
+				vec2 d = (pass_coord - offset) / radius;
 				d.y = -d.y;
 				float len = length(d);
 
@@ -138,38 +139,38 @@ return RenderPass.RegisterPass{
 	Pipelines = {
 		{
 			Name = "gbuffer_inspect",
+			ComputePass = true,
+			StorageImages = {{Attachment = "color"}},
 			Resolution = "internal",
 			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "debug_data",
-						Block = {
-							render3d.camera_block,
-							gbuffer_layout.block,
-							{"mode", "int"},
-							{"index", "int"},
-							{"channel", "int"},
-							{"normal_source", "int"},
-							{"mask_low", "int"},
-							{"mask_high", "int"},
-							{"count", "int"},
-						},
-						Write = function(self, block)
-							block.mode = gbuffer_inspect.GetMode()
-							block.index = gbuffer_inspect.GetMode() == gbuffer_inspect.TARGET and
-								gbuffer_inspect.GetTargetIndex() or
-								gbuffer_inspect.GetEntryIndex()
-							block.channel = gbuffer_inspect.GetChannelIndex()
-							block.normal_source = gbuffer_inspect.GetNormalSourceIndex()
-							block.mask_low, block.mask_high, block.count = gbuffer_inspect.GetTileMask()
-							return block
-						end,
+			UniformBuffers = {
+				{
+					Name = "debug_data",
+					Block = {
+						render3d.camera_block,
+						gbuffer_layout.block,
+						{"mode", "int"},
+						{"index", "int"},
+						{"channel", "int"},
+						{"normal_source", "int"},
+						{"mask_low", "int"},
+						{"mask_high", "int"},
+						{"count", "int"},
 					},
+					Write = function(self, block)
+						block.mode = gbuffer_inspect.GetMode()
+						block.index = gbuffer_inspect.GetMode() == gbuffer_inspect.TARGET and
+							gbuffer_inspect.GetTargetIndex() or
+							gbuffer_inspect.GetEntryIndex()
+						block.channel = gbuffer_inspect.GetChannelIndex()
+						block.normal_source = gbuffer_inspect.GetNormalSourceIndex()
+						block.mask_low, block.mask_high, block.count = gbuffer_inspect.GetTileMask()
+						return block
+					end,
 				},
-				Shader = shader,
 			},
+			Shader = shader,
 		},
 	},
 }
