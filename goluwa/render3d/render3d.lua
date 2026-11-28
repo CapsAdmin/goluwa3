@@ -819,9 +819,15 @@ function render3d.CreatePipelineBundle(options)
 		passes = {},
 		options = options or {},
 	}
+	local ok, err = xpcall(fill_pipeline_bundle, debug.traceback, bundle)
+
+	if not ok then
+		remove_pipeline_bundle(bundle)
+		error(err, 0)
+	end
+
 	bundle_of_pipelines[bundle.pipelines] = bundle
 	render3d.bundles[bundle] = true
-	fill_pipeline_bundle(bundle)
 	return bundle
 end
 
