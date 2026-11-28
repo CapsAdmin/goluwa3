@@ -3,7 +3,7 @@ ray_query_emulation.LEAF_TRIANGLES = 4
 ray_query_emulation.BLAS_HEADER_BYTES = 32
 ray_query_emulation.NODE_BYTES = 24
 ray_query_emulation.TLAS_HEADER_BYTES = 16
-ray_query_emulation.INSTANCE_BYTES = 64
+ray_query_emulation.INSTANCE_BYTES = 136
 ray_query_emulation.INDEX_UINT16 = 0
 ray_query_emulation.INDEX_UINT32 = 1
 ray_query_emulation.INDEX_NONE = 2
@@ -45,10 +45,32 @@ ray_query_emulation.TRIANGLE_GLSL = [[
 		v2 = rq_vec3_ref(vertices + uint64_t(rq_index(indices, kind, first + 2u)) * uint64_t(stride)).v;
 	}
 ]]
+ray_query_emulation.STRUCTS_GLSL = [[
+	struct rq_instance {
+		float m[12];
+		uint custom_and_mask;
+		uint flags;
+		uint64_t blas;
+		float inverse[12];
+		vec3 box_min;
+		vec3 box_max;
+	};
+
+	layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_blas_ref {
+		uint64_t vertices;
+		uint64_t indices;
+		uint stride;
+		uint index_kind;
+		uint triangle_count;
+		uint leaf_count;
+		float nodes[];
+	};
+]]
 ray_query_emulation.PRELUDE = [[
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+]] .. ray_query_emulation.STRUCTS_GLSL .. [[
 
 const uint rq_flags_None = 0u;
 const uint rq_flags_Opaque = 1u;
@@ -73,13 +95,6 @@ const uint RQ_INSTANCE_FLIP_FACING = 2u;
 const uint RQ_INSTANCE_FORCE_OPAQUE = 4u;
 const uint RQ_INSTANCE_FORCE_NO_OPAQUE = 8u;
 
-struct rq_instance {
-	float m[12];
-	uint custom_and_mask;
-	uint flags;
-	uint64_t blas;
-};
-
 layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_tlas_ref {
 	uint64_t self;
 	uint count;
@@ -87,17 +102,22 @@ layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_
 	rq_instance instances[];
 };
 
-layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_blas_ref {
-	uint64_t vertices;
-	uint64_t indices;
-	uint stride;
-	uint index_kind;
-	uint triangle_count;
-	uint leaf_count;
-	float nodes[];
-};
-
 ]] .. ray_query_emulation.TRIANGLE_GLSL .. [[
+
+bool rq_slab(vec3 lo, vec3 hi, vec3 origin, vec3 inverse_direction, float tmin, float t_far) {
+	vec3 t0 = (lo - origin) * inverse_direction;
+	vec3 t1 = (hi - origin) * inverse_direction;
+	vec3 near3 = min(t0, t1);
+	vec3 far3 = max(t0, t1);
+	float near = max(max(near3.x, near3.y), max(near3.z, tmin));
+	float far = min(min(far3.x, far3.y), min(far3.z, t_far));
+	// conservative so rays along a box face or edge are not lost to rounding
+	return near <= far * 1.0000004 + 1e-7;
+}
+
+vec3 rq_inverse_direction(vec3 d) {
+	return 1.0 / mix(d, mix(vec3(1e-30), vec3(-1e-30), lessThan(d, vec3(0.0))), lessThan(abs(d), vec3(1e-30)));
+}
 
 struct rq_query {
 	uint64_t tlas;
@@ -118,6 +138,7 @@ struct rq_query {
 	vec3 object_origin;
 	vec3 object_direction;
 	vec3 inverse_direction;
+	vec3 world_inverse_direction;
 	uvec3 axes;
 	vec3 shear;
 	bool done;
@@ -153,6 +174,7 @@ void rq_Initialize(inout rq_query q, uint64_t tlas, uint flags, uint cull_mask, 
 	q.object_origin = vec3(0.0);
 	q.object_direction = vec3(0.0);
 	q.inverse_direction = vec3(0.0);
+	q.world_inverse_direction = rq_inverse_direction(direction);
 	q.axes = uvec3(0u, 1u, 2u);
 	q.shear = vec3(0.0);
 	q.done = false;
@@ -169,26 +191,25 @@ void rq_Initialize(inout rq_query q, uint64_t tlas, uint flags, uint cull_mask, 
 	q.candidate_front = false;
 }
 
-mat3 rq_instance_basis(rq_instance inst) {
-	return mat3(inst.m[0], inst.m[4], inst.m[8], inst.m[1], inst.m[5], inst.m[9], inst.m[2], inst.m[6], inst.m[10]);
-}
+bool rq_enter_instance(inout rq_query q, float t_far) {
+	rq_tlas_ref tlas = rq_tlas_ref(q.tlas);
+	uint index = q.instance;
 
-bool rq_enter_instance(inout rq_query q) {
-	rq_instance inst = rq_tlas_ref(q.tlas).instances[q.instance];
+	if (((tlas.instances[index].custom_and_mask >> 24u) & q.cull_mask) == 0u) return false;
 
-	if (((inst.custom_and_mask >> 24u) & q.cull_mask) == 0u || inst.blas == 0ul) return false;
+	if (!rq_slab(tlas.instances[index].box_min, tlas.instances[index].box_max, q.origin, q.world_inverse_direction, q.tmin, t_far)) return false;
 
-	mat3 to_object = inverse(rq_instance_basis(inst));
+	float inv[12] = tlas.instances[index].inverse;
+	mat3 to_object = mat3(inv[0], inv[4], inv[8], inv[1], inv[5], inv[9], inv[2], inv[6], inv[10]);
 	vec3 d = to_object * q.direction;
-	q.object_origin = to_object * (q.origin - vec3(inst.m[3], inst.m[7], inst.m[11]));
+	q.object_origin = to_object * q.origin + vec3(inv[3], inv[7], inv[11]);
 	q.object_direction = d;
-	q.instance_flags = inst.flags >> 24u;
-	q.blas = inst.blas;
-	rq_blas_ref blas = rq_blas_ref(inst.blas);
+	q.instance_flags = tlas.instances[index].flags >> 24u;
+	q.blas = tlas.instances[index].blas;
+	rq_blas_ref blas = rq_blas_ref(q.blas);
 	q.first_leaf = blas.leaf_count - 1u;
 	q.triangle_count = blas.triangle_count;
-	vec3 safe = mix(d, mix(vec3(1e-30), vec3(-1e-30), lessThan(d, vec3(0.0))), lessThan(abs(d), vec3(1e-30)));
-	q.inverse_direction = 1.0 / safe;
+	q.inverse_direction = rq_inverse_direction(d);
 	vec3 a = abs(d);
 	uint kz = a.x > a.y ? (a.x > a.z ? 0u : 2u) : (a.y > a.z ? 1u : 2u);
 	uint kx = kz == 2u ? 0u : kz + 1u;
@@ -213,14 +234,7 @@ bool rq_box(rq_query q, float t_far) {
 
 	if (lo.x > hi.x) return false;
 
-	vec3 t0 = (lo - q.object_origin) * q.inverse_direction;
-	vec3 t1 = (hi - q.object_origin) * q.inverse_direction;
-	vec3 near3 = min(t0, t1);
-	vec3 far3 = max(t0, t1);
-	float near = max(max(near3.x, near3.y), max(near3.z, q.tmin));
-	float far = min(min(far3.x, far3.y), min(far3.z, t_far));
-	// conservative slab test so rays along a box face or edge are not lost to rounding
-	return near <= far * 1.0000004 + 1e-7;
+	return rq_slab(lo, hi, q.object_origin, q.inverse_direction, q.tmin, t_far);
 }
 
 bool rq_triangle(rq_query q, uint primitive, float t_far, out float t, out vec2 barycentrics, out bool front) {
@@ -290,7 +304,7 @@ bool rq_Proceed(inout rq_query q) {
 				return false;
 			}
 
-			if (!rq_enter_instance(q)) continue;
+			if (!rq_enter_instance(q, q.committed ? q.committed_t : q.tmax)) continue;
 
 			q.node = 0u;
 			q.triangle = RQ_NONE;
@@ -444,9 +458,13 @@ mat4x3 rq_GetIntersectionObjectToWorld(rq_query q, bool committed) {
 }
 
 mat4x3 rq_GetIntersectionWorldToObject(rq_query q, bool committed) {
-	rq_instance inst = rq_tlas_ref(q.tlas).instances[committed ? q.committed_instance : q.candidate_instance];
-	mat3 to_object = inverse(rq_instance_basis(inst));
-	return mat4x3(to_object[0], to_object[1], to_object[2], -(to_object * vec3(inst.m[3], inst.m[7], inst.m[11])));
+	float inv[12] = rq_tlas_ref(q.tlas).instances[committed ? q.committed_instance : q.candidate_instance].inverse;
+	return mat4x3(
+		inv[0], inv[4], inv[8],
+		inv[1], inv[5], inv[9],
+		inv[2], inv[6], inv[10],
+		inv[3], inv[7], inv[11]
+	);
 }
 
 vec3 rq_GetIntersectionObjectRayOrigin(rq_query q, bool committed) {

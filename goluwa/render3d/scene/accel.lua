@@ -644,39 +644,133 @@ end
 local function create_emulated_tlas_slot(capacity)
 	local slot = {capacity = capacity}
 	slot.buffer = render.CreateBuffer{
-		byte_size = ray_query_emulation.TLAS_HEADER_BYTES + capacity * accel.INSTANCE_BYTE_SIZE,
-		buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+		byte_size = ray_query_emulation.TLAS_HEADER_BYTES + capacity * ray_query_emulation.INSTANCE_BYTES,
+		buffer_usage = {"storage_buffer", "shader_device_address"},
 		memory_property = {"device_local"},
 		label = "scene_tlas_emulated",
 	}
 	slot.tlas = {buffer = slot.buffer, Remove = remove_nothing}
-	slot.header = ffi.new("uint64_t[2]")
-	slot.header[0] = slot.buffer:GetDeviceAddress()
-	slot.region = ffi.new(vk.VkBufferCopy)
-	slot.region.dstOffset = ray_query_emulation.TLAS_HEADER_BYTES
 	slot.last_used = -math.huge
 	return slot
 end
 
-local function build_emulated_tlas(cmd, slot, instance_buffer, count)
-	cmd:PipelineBarrier{
-		srcStage = {"host", "compute", "transfer", "fragment"},
-		dstStage = "transfer",
-		memoryBarrier = true,
-	}
+local build_emulated_tlas
 
-	if count > 0 then
-		slot.region.size = count * accel.INSTANCE_BYTE_SIZE
-		cmd:CopyBuffer(instance_buffer, slot.buffer, slot.region, 1)
+do
+	local LOCAL_SIZE = 64
+	local pipeline
+	local current = {}
+
+	local function get_pipeline()
+		if pipeline then return pipeline end
+
+		pipeline = EasyPipelineCompute.New{
+			Name = "scene_tlas_emulated_build",
+			DescriptorSetCount = 1,
+			LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
+			Block = {
+				{"source", "uint64_t"},
+				{"destination", "uint64_t"},
+				{"count", "int"},
+			},
+			Write = function(self, block)
+				block.source = current.source
+				block.destination = current.destination
+				block.count = current.count
+				return block
+			end,
+			CustomDeclarations = ray_query_emulation.STRUCTS_GLSL .. [[
+				struct rq_source_instance {
+					float m[12];
+					uint custom_and_mask;
+					uint flags;
+					uint64_t blas;
+				};
+
+				layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_source_rows { rq_source_instance rows[]; };
+				layout(buffer_reference, scalar, buffer_reference_align = 8) writeonly buffer rq_tlas_out {
+					uint64_t self;
+					uint count;
+					uint pad;
+					rq_instance instances[];
+				};
+			]],
+			Shader = [[
+				void main() {
+					uint i = gl_GlobalInvocationID.x;
+					rq_tlas_out tlas = rq_tlas_out(compute.destination);
+
+					if (i == 0u) {
+						tlas.self = compute.destination;
+						tlas.count = uint(compute.count);
+						tlas.pad = 0u;
+					}
+
+					if (i >= uint(compute.count)) return;
+
+					rq_source_instance source = rq_source_rows(compute.source).rows[i];
+					rq_instance row;
+					row.m = source.m;
+					row.custom_and_mask = source.custom_and_mask;
+					row.flags = source.flags;
+					row.blas = source.blas;
+					vec3 lo = vec3(1.0);
+					vec3 hi = vec3(-1.0);
+
+					if (source.blas != 0ul) {
+						rq_blas_ref blas = rq_blas_ref(source.blas);
+						lo = vec3(blas.nodes[0], blas.nodes[1], blas.nodes[2]);
+						hi = vec3(blas.nodes[3], blas.nodes[4], blas.nodes[5]);
+					}
+
+					float m[12] = source.m;
+					mat3 basis = mat3(m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]);
+					vec3 translation = vec3(m[3], m[7], m[11]);
+
+					if (lo.x > hi.x) {
+						row.custom_and_mask &= 0xFFFFFFu;
+						row.inverse = float[12](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+						row.box_min = vec3(1.0);
+						row.box_max = vec3(-1.0);
+					} else {
+						vec3 center = basis * ((lo + hi) * 0.5) + translation;
+						vec3 extent = (hi - lo) * 0.5;
+						extent = abs(basis[0]) * extent.x + abs(basis[1]) * extent.y + abs(basis[2]) * extent.z;
+						extent += (abs(center) + extent) * 1e-6 + 1e-6;
+						row.box_min = center - extent;
+						row.box_max = center + extent;
+						mat3 inv = inverse(basis);
+						vec3 inv_translation = -(inv * translation);
+						row.inverse = float[12](
+							inv[0][0], inv[1][0], inv[2][0], inv_translation.x,
+							inv[0][1], inv[1][1], inv[2][1], inv_translation.y,
+							inv[0][2], inv[1][2], inv[2][2], inv_translation.z
+						);
+					}
+
+					tlas.instances[i] = row;
+				}
+			]],
+		}
+		return pipeline
 	end
 
-	slot.header[1] = count
-	cmd:UpdateBuffer(slot.buffer, 0, ray_query_emulation.TLAS_HEADER_BYTES, slot.header)
-	cmd:PipelineBarrier{
-		srcStage = "transfer",
-		dstStage = {"compute", "fragment", "vertex"},
-		memoryBarrier = true,
-	}
+	function build_emulated_tlas(cmd, slot, instance_buffer, count)
+		cmd:PipelineBarrier{
+			srcStage = {"host", "compute", "transfer", "fragment"},
+			dstStage = "compute",
+			memoryBarrier = true,
+		}
+		current.source = instance_buffer and instance_buffer:GetDeviceAddress() or 0
+		current.destination = slot.buffer:GetDeviceAddress()
+		current.count = count
+		get_pipeline():Dispatch(cmd, math.max(math.ceil(count / LOCAL_SIZE), 1), 1, 1, 1)
+		cmd:PipelineBarrier{
+			srcStage = "compute",
+			dstStage = {"compute", "fragment", "vertex"},
+			memoryBarrier = true,
+		}
+	end
 end
 
 local function create_tlas_slot(capacity)
@@ -755,7 +849,6 @@ do
 				byte_size = compact_rows * accel.INSTANCE_BYTE_SIZE,
 				buffer_usage = {
 					"transfer_dst",
-					"transfer_src",
 					"shader_device_address",
 					"acceleration_structure_build_input_read_only_khr",
 				},
