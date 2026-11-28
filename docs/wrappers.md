@@ -1,6 +1,6 @@
 # macOS
 
-The kosmickrisp vulkan driver is the default (`goluwa/bin_manifest.lua` pins the bundled build).
+The kosmickrisp vulkan driver is the default (`goluwa/bin_manifest.lua` pins the bundled build). The Vulkan loader and driver in `storage/bin/vulkan/` are used when present, then a system loader, then the pinned build is downloaded there; `GOLUWA_VULKAN_BUNDLED=0` prefers the system loader and `=1` never uses it. To try a local Mesa build, copy its `libvulkan_kosmickrisp.dylib` over `storage/bin/vulkan/libvulkan_kosmickrisp-macos-arm64.dylib`.
 
 - Older KosmicKrisp builds can deadlock the queue (a fence never signals while the GPU is idle) under many indirect draws; suspect the driver version before the engine when a frame hangs. When several KosmicKrisp ICDs are installed the loader lists one device per ICD; pick one with `VK_DRIVER_FILES=<icd json>`.
 - `--hdr` presents scRGB floats. With HDR10 metadata set on the swapchain (`VK_EXT_hdr_metadata`) the layer reads 1.0 as 1 nit, so `goluwa/render/hdr_output.lua` writes plain nits; without metadata 1.0 is the display's SDR white and it divides by `r_hdr_paper_white`. A screen with no EDR headroom stays SDR.

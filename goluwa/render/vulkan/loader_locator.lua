@@ -150,19 +150,22 @@ function locator.Locate()
 		return assert(load_bundled())
 	end
 
-	if os.getenv("GOLUWA_VULKAN_BUNDLED") ~= "1" then
+	local bundled = os.getenv("GOLUWA_VULKAN_BUNDLED")
+
+	if bundled ~= "0" then
+		local lib = load_bundled()
+
+		if lib then return lib end
+	end
+
+	if bundled ~= "1" then
 		local lib = load_system_loader()
 
 		if lib then return lib end
 	end
 
-	local lib, err = load_bundled()
-
-	if lib then return lib end
-
 	download_bundled()
-	lib, err = load_bundled()
-	return assert(lib, err)
+	return assert(load_bundled())
 end
 
 return locator
