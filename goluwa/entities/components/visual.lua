@@ -1,5 +1,5 @@
 local event = import("goluwa/event.lua")
-local scene_loading = import("goluwa/render3d/scene_loading.lua")
+local scene_loading = import("goluwa/render3d/core/scene_loading.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local objects = import("goluwa/objects/objects.lua")
 local Visual = objects.CreateTemplate("visual")

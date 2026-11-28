@@ -1,5 +1,5 @@
 local render3d = import("goluwa/render3d/render3d.lua")
-local RenderPass = import("goluwa/render3d/render_pass.lua")
+local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 local gbuffer_inspect = import("goluwa/render3d/gbuffer_inspect.lua")
 local entries = gbuffer_inspect.GetEntries()

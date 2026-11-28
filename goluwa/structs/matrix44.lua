@@ -1,5 +1,5 @@
 local ffi = require("ffi")
-local orientation = import("goluwa/render3d/orientation.lua")
+local orientation = import("goluwa/render3d/core/orientation.lua")
 local matrix_template = import("goluwa/structs/matrix.lua").matrix_template
 local META = matrix_template(4, 4, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1})
 import.loaded["goluwa/structs/matrix44.lua"] = META.CType

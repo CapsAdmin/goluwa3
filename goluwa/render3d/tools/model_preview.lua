@@ -1,6 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
-local SceneView = import("goluwa/render3d/scene_view.lua")
+local SceneView = import("goluwa/render3d/core/scene_view.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local META = objects.CreateTemplate("render3d_model_preview")

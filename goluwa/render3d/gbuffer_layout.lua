@@ -1,7 +1,7 @@
 local render = import("goluwa/render/render.lua")
 local gbuffer_layout = {}
 local surface_features = import("goluwa/render3d/surface_features.lua")
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 pvars.StartGroup("Rendering", "Visibility buffer", {store = false})
 local visibility_enabled = pvars.Setup2{

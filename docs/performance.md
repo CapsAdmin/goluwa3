@@ -20,7 +20,7 @@ Freeze time-driven effects (`system.SetElapsedTime` from a high priority Update 
 ## Benchmarks
 
 - `luajit glw bench` lists `test/benchmarks/*.lua`; `luajit glw bench <name part|all>` runs those whose first line is `-- glw: <flags>`, one process each (`goluwa/cli/bench.lua`). A benchmark must end its own process (`--cli` scripts need `os.exit(0)`).
-- `goluwa/render3d/frame_benchmark.lua` `Run{...}` is the scene benchmark harness: it waits until the scene is ready and stable, measures phases (static, spin, move) and prints frame stats, allocation rate, `gpu_frame` and the top GPU scopes. New scene benchmarks should use it. It records draws per frame and warns when a run is in a different scene state than the baseline.
+- `goluwa/render3d/core/frame_benchmark.lua` `Run{...}` is the scene benchmark harness: it waits until the scene is ready and stable, measures phases (static, spin, move) and prints frame stats, allocation rate, `gpu_frame` and the top GPU scopes. New scene benchmarks should use it. It records draws per frame and warns when a run is in a different scene state than the baseline.
 - `goluwa/benchmark_results.lua` writes results with their noise to `storage/logs/bench/<name>/latest.json`; `--baseline` also saves `baseline.json`, later runs print `[COMPARE]` lines for moves beyond the noise, `--no-compare` skips that.
 - Micro benchmarks: `goluwa/benchmark.lua` (`Run`, `Compare` interleaved with a paired ratio, `Finish`).
 
@@ -40,7 +40,7 @@ Freeze time-driven effects (`system.SetElapsedTime` from a high priority Update 
 - `Remove()` what you create. Objects dropped without it are finalized in bulk by the collector, and Vulkan buffers keep their memory until then.
 - `assets.GetModel(path)` caches the model forever. `Texture.New{path = ...}` pins the decoded texture in `texture_cache` by config key: give previews a unique `cache_key` and `Remove()` them, and never remove a texture whose `image` is the fallback's.
 - Long hitches inside arbitrary passes are usually the collector. Its cost follows the number of live and dead objects (small tables, Vec3s, cdata), not their bytes. Read `log.gc()` from the jit.log fork per frame to tell a collector hitch from a slow frame, and `log.heap()` to see what is live and who holds it. The `alloc` sampler of jit.log lists the allocating lines.
-- During scene load `r_loading_gc_pause` (`goluwa/render3d/startup_ready.lua`) raises the GC pause. A new pause only applies when a cycle ends, so restoring it must be followed by `collectgarbage("restart")`.
+- During scene load `r_loading_gc_pause` (`goluwa/render3d/core/startup_ready.lua`) raises the GC pause. A new pause only applies when a cycle ends, so restoring it must be followed by `collectgarbage("restart")`.
 - Memory the collector cannot see piles up: `malloc`ed blobs wrapped in `ffi.gc` count as one pointer, and worker states allocate through big ffi buffers that do not trigger collector steps. Free decoded images once uploaded (`codec.ReleaseBlob(img)`). Check with `mallinfo2` and `/proc/self/smaps_rollup`.
 - `Polygon3D:GetVertices()` unpacks a packed (threaded decoder) mesh permanently; code that only needs positions uses `GetVertexCount`/`GetVertexPosition`.
 
@@ -79,7 +79,7 @@ Cold start: `rm -rf ~/.cache/nvidia/GLCache ~/.nv/ComputeCache storage/cache/sha
 ## Startup time
 
 - `goluwa/startup.lua` is imported first. `startup.Begin(name)`/`End(name)` record spans; `local t = startup.Start() ... startup.Add(name, t)` accumulates repeated work (`group: item` names group in the tab). Name tasks (`task:SetName`) or they show as `task: unknown`.
-- Readiness is decided by `goluwa/render3d/startup_ready.lua` (ray tracing scene built, nothing loading or spawning, the instance set unchanged for a quiet period). It does not wait for GI or exposure convergence. `GOLUWA_STARTUP_REPORT=1` prints the report; the STARTUP tab of PERF shows it.
+- Readiness is decided by `goluwa/render3d/core/startup_ready.lua` (ray tracing scene built, nothing loading or spawning, the instance set unchanged for a quiet period). It does not wait for GI or exposure convergence. `GOLUWA_STARTUP_REPORT=1` prints the report; the STARTUP tab of PERF shows it.
 - Measure by loading a map from a script, exiting when `startup.IsReady()` and printing `startup.GetReport()`; compare several runs.
 - Threaded model decoders: `model_loader.AddThreadedDecoder(id, {Gather, job, Finish})`. `Gather` and `Finish` run on the main thread (workers have no vfs mounts), `job` on a worker. Meshes made this way are packed until `GetVertices()`. `model_loader.Preload(paths)` starts jobs ahead of the loads that consume them. See animation-and-source.md "Threaded codecs" for `thread_pool`.
 

@@ -1,7 +1,7 @@
 local render3d = import("goluwa/render3d/render3d.lua")
-local RenderPass = import("goluwa/render3d/render_pass.lua")
+local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
-local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
+local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local TAPS = 10

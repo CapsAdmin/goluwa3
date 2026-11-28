@@ -11,20 +11,20 @@ end, {update_events = 3})
 
 ## 3D shots and the camera
 
-`Screenshot` captures whatever is being rendered. To capture the 3D scene from a chosen position use `Shot` (`goluwa/render3d/shot.lua`), which holds a view until GI, TAA and auto exposure have settled, then captures.
+`Screenshot` captures whatever is being rendered. To capture the 3D scene from a chosen position use `Shot` (`goluwa/render3d/core/shot.lua`), which holds a view until GI, TAA and auto exposure have settled, then captures.
 
 - CLI: `luajit glw --3d --background --exit-on-error shot tmp/out.png --setup tmp/scene.lua --pos 0,4,18 --ang -10,0,0 --fov 70 --ev 15 --settle 3 --converge 0.5`. Angles are degrees, `--ev` locks exposure at that EV100, `--setup` runs a Lua file first to build a scene. The command's flags are declared in `shot.lua`.
 - `Shot.Capture(view_properties, cb, opt)` calls `cb(texture, info)`. `opt.settle` is the minimum hold time, `opt.converge = n` keeps capturing until consecutive captures differ by at most n (or `opt.max_settle` passes), `opt.wait_loaded = true` first waits until loading has finished and the instance set is quiet (use it after loading a map, which returns before models and materials finish). `Shot.Sequence(list, cb, opt, done)` captures several views in turn.
 
 ```lua
-local Shot = import("goluwa/render3d/shot.lua")
+local Shot = import("goluwa/render3d/core/shot.lua")
 Shot.Capture({Position = Vec3(0, 5, 0), Rotation = QuatDeg3(-30, 0, 0), ExposureLock = 15}, function(texture, info)
     print(texture:SaveWithoutAlpha("tmp/shot.png"), info.seconds)
     system.ShutDown(0)
 end, {settle = 3, converge = 0.5})
 ```
 
-- To move the camera do not write to `render3d.GetCamera()` (the player's view overwrites it every frame). Activate a view above the player: `View.New{Priority = 100, Position = ..., Rotation = ..., ExposureLock = 15}:Activate()` with `View = import("goluwa/render3d/view.lua")`. Unset fields are copied from the current camera; `ExposureLock` is an EV100. A view hides the local player's body unless `HidePlayer` is false. `view:Remove()` gives control back.
+- To move the camera do not write to `render3d.GetCamera()` (the player's view overwrites it every frame). Activate a view above the player: `View.New{Priority = 100, Position = ..., Rotation = ..., ExposureLock = 15}:Activate()` with `View = import("goluwa/render3d/core/view.lua")`. Unset fields are copied from the current camera; `ExposureLock` is an EV100. A view hides the local player's body unless `HidePlayer` is false. `view:Remove()` gives control back.
 - A camera that jumps (a cut) calls `render3d.CutCamera()` in that frame so the jump makes no motion vectors and TAA drops its history.
 - For A/B comparisons freeze time-driven effects and lock exposure (see performance.md "Screenshot A/B"). After a camera change, let temporal history converge before capturing.
 

@@ -1,7 +1,7 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
-local RenderPass = import("goluwa/render3d/render_pass.lua")
-local post_source = import("goluwa/render3d/post_source.lua")
+local RenderPass = import("goluwa/render3d/core/render_pass.lua")
+local post_source = import("goluwa/render3d/core/post_source.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local MAX_SEARCH = 32
 pvars.StartGroup("Post", "Anti-aliasing", {store = false, prefix = "edge_aa_"})

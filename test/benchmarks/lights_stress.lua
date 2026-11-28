@@ -1,4 +1,4 @@
-local frame_benchmark = import("goluwa/render3d/frame_benchmark.lua")
+local frame_benchmark = import("goluwa/render3d/core/frame_benchmark.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local Entity = import("goluwa/entities/entity.lua")

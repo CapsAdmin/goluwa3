@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local orientation = import("goluwa/render3d/orientation.lua")
+local orientation = import("goluwa/render3d/core/orientation.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Ang3 = import("goluwa/structs/ang3.lua")
 local Quat = import("goluwa/structs/quat.lua")

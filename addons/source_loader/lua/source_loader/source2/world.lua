@@ -627,7 +627,7 @@ function world.Load(name, info)
 	scene.Clear()
 	local task = tasks.CreateTask()
 	task:SetName("source 2 map load")
-	local scene_loading = import("goluwa/render3d/scene_loading.lua")
+	local scene_loading = import("goluwa/render3d/core/scene_loading.lua")
 	scene_loading.HoldTask(task)
 
 	function task:OnStart()

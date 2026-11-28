@@ -1,7 +1,7 @@
 local nodes = import("lua/weapon_nodes.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local FORWARD = import("goluwa/render3d/orientation.lua").FORWARD_VECTOR
+local FORWARD = import("goluwa/render3d/core/orientation.lua").FORWARD_VECTOR
 local BULB = {
 	Color = Color(1, 0.92, 0.7, 1),
 	Roughness = 0.3,

@@ -1,4 +1,4 @@
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 return glsl_common.GetNoiseGLSL() .. glsl_common.GetLuminanceGLSL() .. [[
 
 	const float STAR_MAX_MAGNITUDE = 7.5;

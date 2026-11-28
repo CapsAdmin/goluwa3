@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
-local OrbitCamera = import("goluwa/render3d/orbit_camera.lua")
-local Camera3D = import("goluwa/render3d/camera3d.lua")
+local OrbitCamera = import("goluwa/render3d/core/orbit_camera.lua")
+local Camera3D = import("goluwa/render3d/core/camera3d.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 
 local function ndc(camera, point)

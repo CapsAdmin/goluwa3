@@ -1,7 +1,7 @@
 local nodes = import("lua/weapon_nodes.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local FORWARD = import("goluwa/render3d/orientation.lua").FORWARD_VECTOR
+local FORWARD = import("goluwa/render3d/core/orientation.lua").FORWARD_VECTOR
 local SILVER = {Color = Color(0.32, 0.34, 0.38, 1), Roughness = 0.35, Metallic = 1}
 local TRIM = {Color = Color(0.75, 0.6, 0.3, 1), Roughness = 0.3, Metallic = 1}
 local box = nodes.Box

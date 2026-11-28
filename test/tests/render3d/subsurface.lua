@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local post_source = import("goluwa/render3d/post_source.lua")
+local post_source = import("goluwa/render3d/core/post_source.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")

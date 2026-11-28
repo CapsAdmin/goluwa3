@@ -854,7 +854,7 @@ local function init()
 	screen_shake = import("lua/screen_shake.lua")
 	sounds = import("lua/sounds.lua")
 	render3d = import("goluwa/render3d/render3d.lua")
-	raycast = import("goluwa/render3d/raycast.lua")
+	raycast = import("goluwa/render3d/core/raycast.lua")
 	fluid_volumes = import("goluwa/render3d/media/fluid_volumes.lua")
 	event.AddListener("Update", "grenade_streamers", update_streamers)
 	clips.Define(

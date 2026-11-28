@@ -8,7 +8,7 @@ local Rect = import("goluwa/structs/rect.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local HostColor = import("goluwa/structs/color.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
-local math3d = import("goluwa/render3d/math3d.lua")
+local math3d = import("goluwa/render3d/core/math3d.lua")
 local render = import("goluwa/render/render.lua")
 local surface = gine.env.surface
 local previews

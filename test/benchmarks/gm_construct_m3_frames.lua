@@ -1,6 +1,6 @@
 -- glw: --3d --background
 local commands = import("goluwa/cli/commands.lua")
-local frame_benchmark = import("goluwa/render3d/frame_benchmark.lua")
+local frame_benchmark = import("goluwa/render3d/core/frame_benchmark.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local units = import("goluwa/static_world/units.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")

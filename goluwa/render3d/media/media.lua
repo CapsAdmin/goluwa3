@@ -1,5 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local media = {}
 media.MOLECULAR_SCATTERING = Vec3(0.00114, 0.00191, 0.00454)
 media.PARTICLE_PHASE_G = 0.92

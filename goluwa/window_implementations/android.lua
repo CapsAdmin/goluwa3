@@ -13,7 +13,7 @@ return function(META)
 
 		local full_width = lib.ANativeWindow_getWidth(app.window)
 		local full_height = lib.ANativeWindow_getHeight(app.window)
-		local target = import("goluwa/render3d/quality.lua").Get().android_render_height
+		local target = import("goluwa/render3d/core/quality.lua").Get().android_render_height
 		scale = 1
 
 		if target > 0 and target < full_height then

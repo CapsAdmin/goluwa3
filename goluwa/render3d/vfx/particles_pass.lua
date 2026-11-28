@@ -1,4 +1,4 @@
-local RenderPass = import("goluwa/render3d/render_pass.lua")
+local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local particles = import("goluwa/render3d/vfx/particles.lua")
 import("goluwa/render3d/weather/precipitation.lua")
 import("goluwa/render3d/vfx/particle_emitter_gpu.lua")

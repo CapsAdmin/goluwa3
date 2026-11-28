@@ -62,7 +62,7 @@ T.Test3D("surface overlays shade the gbuffer of one visual and expire", function
 end)
 
 T.Test3D("surface overlays shade translucent meshes", function(draw)
-	local post_source = import("goluwa/render3d/post_source.lua")
+	local post_source = import("goluwa/render3d/core/post_source.lua")
 	local Material = import("goluwa/render3d/material/material.lua")
 	render3d.Initialize{
 		passes = {

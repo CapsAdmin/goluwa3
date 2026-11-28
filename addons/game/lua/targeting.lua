@@ -1,7 +1,7 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local RigidBody = import("goluwa/physics/rigid_body.lua")
-local orientation = import("goluwa/render3d/orientation.lua")
-local raycast = RENDER_3D and import("goluwa/render3d/raycast.lua")
+local orientation = import("goluwa/render3d/core/orientation.lua")
+local raycast = RENDER_3D and import("goluwa/render3d/core/raycast.lua")
 local U = import("goluwa/static_world/units.lua").meters
 local FORWARD = orientation.FORWARD_VECTOR
 local RIGHT = orientation.RIGHT_VECTOR

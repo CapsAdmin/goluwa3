@@ -838,7 +838,7 @@ end
 
 do
 	local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
-	local glsl_common = import("goluwa/render3d/glsl_common.lua")
+	local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 	local gpu_timing = import("goluwa/render/gpu_timing.lua")
 	local STORAGE_FORMATS = {
 		r8g8b8a8_unorm = "rgba8",

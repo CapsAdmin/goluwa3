@@ -1,4 +1,4 @@
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local surface_features = {}
 surface_features.default_list = {
 	import("goluwa/render3d/material/features/core.lua"),

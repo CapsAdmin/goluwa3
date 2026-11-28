@@ -1,4 +1,4 @@
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local ambient_occlusion = import("goluwa/render3d/lighting/ambient_occlusion.lua")

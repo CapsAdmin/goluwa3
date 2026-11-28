@@ -1,6 +1,6 @@
 local structs = import("goluwa/structs/structs.lua")
 local ffi = require("ffi")
-local orientation = import("goluwa/render3d/orientation.lua")
+local orientation = import("goluwa/render3d/core/orientation.lua")
 local codegen = import("goluwa/codegen.lua")
 local MATRIX_TEMPLATE = [==[
 	local structs = ...

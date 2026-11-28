@@ -1,5 +1,5 @@
 local ffi = require("ffi")
-local orientation = import("goluwa/render3d/orientation.lua")
+local orientation = import("goluwa/render3d/core/orientation.lua")
 local matrix_template = import("goluwa/structs/matrix.lua").matrix_template
 local META = matrix_template(3, 3, {1, 0, 0, 0, 1, 0, 0, 0, 1})
 local Vec3 = import("goluwa/structs/vec3.lua")

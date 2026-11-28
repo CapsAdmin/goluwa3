@@ -1,4 +1,4 @@
-local RenderPass = import("goluwa/render3d/render_pass.lua")
+local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local ibl = import("goluwa/render3d/lighting/ibl.lua")

@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local post_source = import("goluwa/render3d/post_source.lua")
+local post_source = import("goluwa/render3d/core/post_source.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")

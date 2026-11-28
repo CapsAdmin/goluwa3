@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local ViewPriority = import("goluwa/render3d/view_priority.lua")
+local ViewPriority = import("goluwa/render3d/core/view_priority.lua")
 local HALF_ANGLE = math.rad(55)
 
 local function create(forward)

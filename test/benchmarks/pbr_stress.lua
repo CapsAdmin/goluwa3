@@ -1,5 +1,5 @@
 -- glw: --3d
-local frame_benchmark = import("goluwa/render3d/frame_benchmark.lua")
+local frame_benchmark = import("goluwa/render3d/core/frame_benchmark.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
@@ -297,7 +297,7 @@ config = {
 }
 
 if os.getenv("PBR_SHOTS") then
-	local Shot = import("goluwa/render3d/shot.lua")
+	local Shot = import("goluwa/render3d/core/shot.lua")
 	local system = import("goluwa/system.lua")
 	config.load()
 	local properties = {}

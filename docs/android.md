@@ -25,7 +25,7 @@ The Khronos profiles layer (`VK_LAYER_KHRONOS_profiles`, from KhronosGroup/Vulka
 - `libgoluwa.so` is linked with `-z global` so `ffi.C` resolves the LuaJIT API for worker thread states. NDK libraries other than libc (`android`, `aaudio`, `vulkan`) go through `ffi.load`. glslang is loaded from the APK's native library directory; shared libraries cannot be loaded from `/sdcard`.
 - Bionic differs from glibc in places that matter for ffi: `sysconf` constants, no `libpthread`, `backtrace` only from API 33.
 - The swapchain uses the identity transform when the surface allows it and lets the compositor rotate, so a landscape app on a portrait panel presents `VK_SUBOPTIMAL_KHR` every frame; the swapchain knows it chose that and does not rebuild.
-- The app renders into smaller buffers than the screen: the `r_quality` preset picks the height (`android_render_height` in `goluwa/render3d/quality.lua`), applied with `ANativeWindow_setBuffersGeometry`, and the compositor scales up; touch coordinates are scaled to match. Phone GPUs are fill rate bound, so resolution matters far more than the other quality settings. `r_quality` `auto` is `low` on Android.
+- The app renders into smaller buffers than the screen: the `r_quality` preset picks the height (`android_render_height` in `goluwa/render3d/core/quality.lua`), applied with `ANativeWindow_setBuffersGeometry`, and the compositor scales up; touch coordinates are scaled to match. Phone GPUs are fill rate bound, so resolution matters far more than the other quality settings. `r_quality` `auto` is `low` on Android.
 
 ## Adreno shader rules
 

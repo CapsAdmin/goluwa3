@@ -1,5 +1,5 @@
 local commands = import("goluwa/cli/commands.lua")
-local frame_benchmark = import("goluwa/render3d/frame_benchmark.lua")
+local frame_benchmark = import("goluwa/render3d/core/frame_benchmark.lua")
 local scene_bridge = import("goluwa/render3d/scene/bridge.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 frame_benchmark.Run{

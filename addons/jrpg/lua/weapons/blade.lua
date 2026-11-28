@@ -1,7 +1,7 @@
 local nodes = import("lua/weapon_nodes.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local FORWARD = import("goluwa/render3d/orientation.lua").FORWARD_VECTOR
+local FORWARD = import("goluwa/render3d/core/orientation.lua").FORWARD_VECTOR
 local blade = {}
 blade.StanceTilt = math.rad(65)
 

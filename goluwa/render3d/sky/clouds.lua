@@ -3,11 +3,11 @@ local Texture = import("goluwa/render/texture.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local media = import("goluwa/render3d/media/media.lua")
 local medium_common = import("goluwa/render3d/media/medium_common.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local quality = import("goluwa/render3d/quality.lua")
+local quality = import("goluwa/render3d/core/quality.lua")
 local clouds = {}
 pvars.StartGroup("Environment", "Clouds", {store = false, prefix = "cloud_"})
 local detail_min_mip = pvars.Setup2{

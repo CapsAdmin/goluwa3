@@ -1,4 +1,4 @@
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local screen_refraction = {}
 screen_refraction.WAVELENGTH_C = 0.6563
 screen_refraction.WAVELENGTH_D = 0.5876

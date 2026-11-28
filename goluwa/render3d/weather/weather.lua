@@ -15,7 +15,7 @@ local snow_cover = import("goluwa/render3d/weather/snow_cover.lua")
 import("goluwa/render3d/weather/snow_backdrop.lua")
 local precipitation = import("goluwa/render3d/weather/precipitation.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
-local quality = import("goluwa/render3d/quality.lua")
+local quality = import("goluwa/render3d/core/quality.lua")
 local weather = {}
 local SHADOW_CUTOFF_TRANSMITTANCE = 1e-5
 local EARTH_RADIUS_KM = 6371

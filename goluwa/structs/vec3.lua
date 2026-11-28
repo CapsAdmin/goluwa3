@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local structs = import("goluwa/structs/structs.lua")
-local math3d = import("goluwa/render3d/math3d.lua")
+local math3d = import("goluwa/render3d/core/math3d.lua")
 local META = structs.Template("Vec3")
 META.Args = {{"x", "y", "z"}, {"r", "g", "b"}, {"p", "y", "r"}, {"u", "v", "w"}}
 structs.AddAllOperators(META)

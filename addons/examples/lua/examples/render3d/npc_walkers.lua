@@ -1,7 +1,7 @@
 local commands = import("goluwa/cli/commands.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
-local scene_loading = import("goluwa/render3d/scene_loading.lua")
+local scene_loading = import("goluwa/render3d/core/scene_loading.lua")
 local SpawnPoint = import("goluwa/entities/components/spawn_point.lua")
 local npcs = import("lua/npcs.lua")
 local COUNT = tonumber(os.getenv("NPC_COUNT")) or 24

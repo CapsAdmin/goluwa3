@@ -3,7 +3,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Ang3 = import("goluwa/structs/ang3.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
-local orientation = import("goluwa/render3d/orientation.lua")
+local orientation = import("goluwa/render3d/core/orientation.lua")
 
 T.Test("Quat construction", function()
 	local q = Quat(1, 2, 3, 4)

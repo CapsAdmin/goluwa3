@@ -130,7 +130,7 @@ light_grid.pipeline = {
 			},
 			Write = function(self, block)
 				local lights = render3d.GetLights()
-				local exposure = import("goluwa/render3d/post_source.lua").GetExposureTexture(true)
+				local exposure = import("goluwa/render3d/core/post_source.lua").GetExposureTexture(true)
 				block.exposure_tex = exposure and self:GetTextureIndex(exposure) or -1
 				block.cull_luminance = cull_luminance:Get()
 				block.lights = scene_lights.GetAddress(lights)

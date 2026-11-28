@@ -1,7 +1,7 @@
 local render = import("goluwa/render/render.lua")
 local Texture = import("goluwa/render/texture.lua")
-local screen_reconstruct = import("goluwa/render3d/screen_reconstruct.lua")
-local quality = import("goluwa/render3d/quality.lua")
+local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
+local quality = import("goluwa/render3d/core/quality.lua")
 local froxel_fog = {}
 froxel_fog.MAX_WIDTH = 480
 froxel_fog.MAX_HEIGHT = 270

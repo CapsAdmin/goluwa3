@@ -354,7 +354,7 @@ local function resolve_source(source)
 	if type(source) == "function" then return source() end
 
 	if source == "scene" then
-		return import("goluwa/render3d/post_source.lua").GetDebugTexture() or
+		return import("goluwa/render3d/core/post_source.lua").GetDebugTexture() or
 			import("goluwa/render3d/render3d.lua").GetSceneColor("blit")
 	end
 

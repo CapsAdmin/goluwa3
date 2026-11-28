@@ -2,10 +2,10 @@ local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local post_source = import("goluwa/render3d/post_source.lua")
+local post_source = import("goluwa/render3d/core/post_source.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
-local screen_reconstruct = import("goluwa/render3d/screen_reconstruct.lua")
-local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
+local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
+local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local exposure_model = import("goluwa/render3d/post/exposure.lua")
 local afterimage = {}
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}

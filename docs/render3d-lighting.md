@@ -5,7 +5,7 @@ Physically based, absolute-unit lighting: scene radiance is in cd/m2 (daylight i
 Map:
 
 - Passes are in `goluwa/render3d/passes/`, each with an `r_pass_<name>` pvar. Shared lighting GLSL lives in `surface_lighting.lua`, `ibl.lua`, `atmosphere.lua`, `gi.lua`, `radiance_cache.lua`, `radiance.lua`, `scene_hits.lua`.
-- `r_quality` (`goluwa/render3d/quality.lua`) gates passes and scales grids, step counts and shadow map sizes; consumers read `quality.Get()`.
+- `r_quality` (`goluwa/render3d/core/quality.lua`) gates passes and scales grids, step counts and shadow map sizes; consumers read `quality.Get()`.
 - Ray traced consumers read the scene store ([gpu-scene.md](gpu-scene.md)). On hardware without ray queries they compile against stubs; test that path with `GOLUWA_NO_RAY_TRACING=1` (no GI passes, GI falls back to sky irradiance, no traced shadows or reflections, screen space paths remain).
 - Pvars that shaders are built from must be set through `GOLUWA_PVARS` in scratch scripts. Scratch scripts go in `./tmp/`.
 

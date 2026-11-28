@@ -12,7 +12,7 @@ local store = import("goluwa/render3d/scene/store.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local emitters = {}
 pvars.StartGroup("Lighting", "Emitters", {store = false, prefix = "gi_"})
 local enabled = pvars.Setup2{

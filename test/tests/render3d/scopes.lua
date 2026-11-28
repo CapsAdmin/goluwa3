@@ -1,8 +1,8 @@
-local RenderPass = import("goluwa/render3d/render_pass.lua")
+local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local scopes = import("goluwa/render3d/post/scopes.lua")
-local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
+local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 import("goluwa/render3d/post/blit_pass.lua")
 local SIZE = 8

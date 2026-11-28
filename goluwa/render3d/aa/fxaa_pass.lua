@@ -1,6 +1,6 @@
-local RenderPass = import("goluwa/render3d/render_pass.lua")
+local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local post_source = import("goluwa/render3d/post_source.lua")
+local post_source = import("goluwa/render3d/core/post_source.lua")
 return RenderPass.RegisterPass{
 	Name = "fxaa",
 	ShouldDraw = function()

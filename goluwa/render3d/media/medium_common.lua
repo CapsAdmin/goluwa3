@@ -1,4 +1,4 @@
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local medium_common = {}
 medium_common.assumed_thickness = 0
 medium_common.base_height = -1e9

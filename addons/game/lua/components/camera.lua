@@ -1,6 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local View = import("goluwa/render3d/view.lua")
+local View = import("goluwa/render3d/core/view.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local third_person = import("lua/third_person.lua")
 local camera_modes = import("lua/camera_modes.lua")

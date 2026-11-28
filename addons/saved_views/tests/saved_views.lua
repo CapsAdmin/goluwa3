@@ -3,7 +3,7 @@ local saved_views = import("lua/saved_views.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local climate = import("goluwa/render3d/sky/climate.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local View = import("goluwa/render3d/view.lua")
+local View = import("goluwa/render3d/core/view.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 

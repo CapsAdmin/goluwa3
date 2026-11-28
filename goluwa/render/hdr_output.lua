@@ -1,7 +1,7 @@
 local render = import("goluwa/render/render.lua")
 local EasyPipeline = import("goluwa/render/easy_pipeline.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local hdr_output = {}
 pvars.StartGroup("Engine", "HDR", {prefix = "hdr_"})
 local ui_white = pvars.Setup2{

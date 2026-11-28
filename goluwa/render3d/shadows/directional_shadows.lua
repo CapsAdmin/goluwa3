@@ -3,7 +3,7 @@ local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local ShadowMap = import("goluwa/render3d/shadows/shadow_map.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
 local terrain_shadow = import("goluwa/render3d/shadows/terrain_shadow.lua")
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local directional_shadows = {}
 directional_shadows.MAX_CASCADES = 4
 directional_shadows.bias = {normal = 1, light = 1, contact = 8}

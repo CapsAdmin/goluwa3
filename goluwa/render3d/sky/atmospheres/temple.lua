@@ -1,4 +1,4 @@
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 return glsl_common.GetConstantsGLSL() .. [[
 
     const int Iterations=14;

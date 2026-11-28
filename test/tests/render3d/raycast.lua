@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local raycast = import("goluwa/render3d/raycast.lua")
+local raycast = import("goluwa/render3d/core/raycast.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local Entity = import("goluwa/entities/entity.lua")

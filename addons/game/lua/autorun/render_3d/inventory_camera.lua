@@ -1,6 +1,6 @@
 local event = import("goluwa/event.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local View = import("goluwa/render3d/view.lua")
+local View = import("goluwa/render3d/core/view.lua")
 local screen_fields = import("goluwa/render3d/post/screen_fields.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")

@@ -1,4 +1,4 @@
-local glsl_common = import("goluwa/render3d/glsl_common.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local media = import("goluwa/render3d/media/media.lua")
 local ibl = {}

@@ -4,7 +4,7 @@ local system = import("goluwa/system.lua")
 local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 local bridge = import("goluwa/render3d/scene/bridge.lua")
 local materials = import("goluwa/render3d/scene/materials.lua")
-local quality = import("goluwa/render3d/quality.lua")
+local quality = import("goluwa/render3d/core/quality.lua")
 local event = import("goluwa/event.lua")
 local radiance = {}
 radiance.RESOLUTION_SCALES = {full = 1, half = 0.5, quarter = 0.25}
