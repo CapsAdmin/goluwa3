@@ -3,6 +3,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local pvars = import("goluwa/cli/pvars.lua")
 local FOG_PASSES = {
 	"goluwa/render3d/lighting/light_grid_pass.lua",
 	"goluwa/render3d/gbuffer/pass.lua",
@@ -59,9 +60,13 @@ local function render(draw, paths, sun_azimuth, box_x, box_width)
 	return values
 end
 
+-- the thresholds are for the full fog grid and shadow maps, which r_quality auto halves on devices without ray tracing hardware
 local function glow_ratio(draw, sun_azimuth, box_x, box_width)
+	local quality = pvars.Get("r_quality")
+	pvars.SetSession("r_quality", "high")
 	local lit = render(draw, FOG_PASSES, sun_azimuth, box_x, box_width)
 	local bare = render(draw, SKY_PASSES, sun_azimuth, box_x, box_width)
+	pvars.SetSession("r_quality", quality)
 	local ratio = (lit[0.29] - bare[0.29]) / lit[0.86]
 	return ratio
 end
