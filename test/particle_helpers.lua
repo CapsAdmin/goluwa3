@@ -11,7 +11,7 @@ particle_helpers.STEP = 1 / 30
 function particle_helpers.init()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/light_grid.lua").pass,
+			import("goluwa/render3d/passes/light_grid.lua"),
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/particles.lua"),

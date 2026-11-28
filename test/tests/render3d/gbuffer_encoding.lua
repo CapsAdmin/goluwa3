@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
@@ -56,7 +57,7 @@ local function decode(draw, material)
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			decode_pass,
+			RenderPass.New{Name = "test", Pipelines = {decode_pass}},
 			import("goluwa/render3d/passes/blit.lua"),
 		},
 	}

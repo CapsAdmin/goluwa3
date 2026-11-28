@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -49,64 +50,67 @@ local function update_focus()
 	return focus_distance
 end
 
-return {
-	{
-		Name = "dof",
-		IsEnabled = function()
-			return render3d.dof_enabled:Get()
-		end,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "dof_data",
-					Block = {
-						render3d.camera_block,
-						{"source_tex", "int"},
-						{"depth_tex", "int"},
-						post_source.pre_exposure_block,
-						exposure_model.camera_block,
-						{"focus", "float"},
-						{"coc_k", "float"},
-						{"max_radius", "float"},
-						{"frame", "int"},
-						lens.block,
-						{"lens_on", "int"},
-						{"focus_shift", "vec4"},
-					},
-					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("dof"))
-						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
-						post_source.WritePreExposureBlock(self, block)
-						exposure_model.WriteCameraBlock(block)
-						local focus = update_focus()
-						local size = render.GetRenderImageSize()
-						local built = not exposure_model.IsEye() and lens.GetBuilt()
-						local sensor_height = built and 2 * lens.GetFrameHalfHeight(built, size.x, size.y) or SENSOR_HEIGHT_MM
-						local focal_mm = sensor_height / 2 / math.tan(render3d.GetCamera():GetFOV() / 2)
-						block.focus = focus
-						block.coc_k = 0.5 * focal_mm * focal_mm / math.max(focus / render3d.GetViewScale() * 1000 - focal_mm, 1) * size.y / sensor_height
-						block.max_radius = max_radius:Get()
-						block.frame = system.GetFrameNumber()
-						block.lens_on = built and 1 or 0
+return RenderPass.RegisterPass{
+	Name = "dof",
+	Group = "post processing",
+	Pipelines = {
+		{
+			Name = "dof",
+			IsEnabled = function()
+				return render3d.dof_enabled:Get()
+			end,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "dof_data",
+						Block = {
+							render3d.camera_block,
+							{"source_tex", "int"},
+							{"depth_tex", "int"},
+							post_source.pre_exposure_block,
+							exposure_model.camera_block,
+							{"focus", "float"},
+							{"coc_k", "float"},
+							{"max_radius", "float"},
+							{"frame", "int"},
+							lens.block,
+							{"lens_on", "int"},
+							{"focus_shift", "vec4"},
+						},
+						Write = function(self, block)
+							render3d.WriteCameraBlock(self, block)
+							block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("dof"))
+							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
+							post_source.WritePreExposureBlock(self, block)
+							exposure_model.WriteCameraBlock(block)
+							local focus = update_focus()
+							local size = render.GetRenderImageSize()
+							local built = not exposure_model.IsEye() and lens.GetBuilt()
+							local sensor_height = built and 2 * lens.GetFrameHalfHeight(built, size.x, size.y) or SENSOR_HEIGHT_MM
+							local focal_mm = sensor_height / 2 / math.tan(render3d.GetCamera():GetFOV() / 2)
+							block.focus = focus
+							block.coc_k = 0.5 * focal_mm * focal_mm / math.max(focus / render3d.GetViewScale() * 1000 - focal_mm, 1) * size.y / sensor_height
+							block.max_radius = max_radius:Get()
+							block.frame = system.GetFrameNumber()
+							block.lens_on = built and 1 or 0
 
-						if built then
-							lens_flare.WriteLensBlock(self, block, built)
-							local amount = lens.Get("lens.longitudinal_color")
+							if built then
+								lens_flare.WriteLensBlock(self, block, built)
+								local amount = lens.Get("lens.longitudinal_color")
 
-							for channel = 1, 3 do
-								block.focus_shift[channel - 1] = 0.5 * built.focus_shift[channel] * amount * focal_mm / built.focal_length * size.y / sensor_height
+								for channel = 1, 3 do
+									block.focus_shift[channel - 1] = 0.5 * built.focus_shift[channel] * amount * focal_mm / built.focal_length * size.y / sensor_height
+								end
+							else
+								block.focus_shift[0], block.focus_shift[1], block.focus_shift[2] = 0, 0, 0
 							end
-						else
-							block.focus_shift[0], block.focus_shift[1], block.focus_shift[2] = 0, 0, 0
-						end
 
-						return block
-					end,
+							return block
+						end,
+					},
 				},
-			},
-			Shader = [[
+				Shader = [[
 ]] .. glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureGLSL("dof_data") .. exposure_model.GetCameraSettingsGLSL("dof_data") .. lens.GetGLSL("dof_data") .. screen_reconstruct.GetViewDepthGLSL("dof_data") .. [[
 
 			const int SAMPLES = ]] .. SAMPLES .. [[;
@@ -190,9 +194,10 @@ return {
 				set_color(vec4(decompress_rgb(sum / total), center.a));
 			}
 		]],
+			},
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 }

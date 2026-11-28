@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
@@ -143,26 +144,29 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 				blur_scale = mb_data.pre_exposure_tex != -1 ? camera_settings(get_exposure()).z / mb_data.frame_time : 1.0;
 			}
 ]]
-return {
-	{
-		-- the longest blur of each tile, so the blur pass finds what reaches a pixel in a few cached reads instead of probing the full res buffers
-		Name = "motion_blur_tiles",
-		IsEnabled = is_enabled,
-		ComputePass = true,
-		ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
-		FramebufferCount = 1,
-		Scale = 1 / TILE,
-		LocalSize = {x = TILE, y = TILE, z = 1},
-		StorageImages = {{binding_index = 0, attachment = "blur", dst_stage = {"compute", "fragment"}}},
-		UniformBuffers = {uniform_buffer(false)},
-		OnDraw = function(self, cmd, fb, frame, desc)
-			self:UploadConstants()
-			self.pipeline:DispatchForSize(cmd, fb.width * TILE, fb.height * TILE, 1, desc, self.dynamic_offsets)
-		end,
-		CustomDeclarations = [[
+return RenderPass.RegisterPass{
+	Name = "motion_blur",
+	Group = "motion blur",
+	Pipelines = {
+		{
+			-- the longest blur of each tile, so the blur pass finds what reaches a pixel in a few cached reads instead of probing the full res buffers
+			Name = "motion_blur_tiles",
+			IsEnabled = is_enabled,
+			ComputePass = true,
+			ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
+			FramebufferCount = 1,
+			Scale = 1 / TILE,
+			LocalSize = {x = TILE, y = TILE, z = 1},
+			StorageImages = {{binding_index = 0, attachment = "blur", dst_stage = {"compute", "fragment"}}},
+			UniformBuffers = {uniform_buffer(false)},
+			OnDraw = function(self, cmd, fb, frame, desc)
+				self:UploadConstants()
+				self.pipeline:DispatchForSize(cmd, fb.width * TILE, fb.height * TILE, 1, desc, self.dynamic_offsets)
+			end,
+			CustomDeclarations = [[
 			layout(set = 0, binding = 0, rg16f) uniform writeonly image2D out_tiles;
 		]],
-		Shader = BLUR_GLSL .. [[
+			Shader = BLUR_GLSL .. [[
 			shared vec2 s_blur[TILE * TILE];
 
 			void main() {
@@ -201,36 +205,36 @@ return {
 				if (index == 0u) imageStore(out_tiles, tile, vec4(s_blur[0], 0.0, 0.0));
 			}
 		]],
-	},
-	{
-		Name = "motion_blur_neighbors",
-		IsEnabled = is_enabled,
-		ComputePass = true,
-		ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
-		FramebufferCount = 1,
-		Scale = 1 / TILE,
-		LocalSize = {x = 8, y = 8, z = 1},
-		StorageImages = {{binding_index = 0, attachment = "blur", dst_stage = "fragment"}},
-		UniformBuffers = {
-			{
-				Name = "neighbor_data",
-				Block = {
-					{"tiles_tex", "int"},
-					{"max_length", "float"},
-					{"trailing", "int"},
-				},
-				Write = function(self, block)
-					block.tiles_tex = self:GetTextureIndex(get_tile_texture("motion_blur_tiles"))
-					block.max_length = max_length:Get()
-					block.trailing = trailing:Get() and 1 or 0
-					return block
-				end,
-			},
 		},
-		CustomDeclarations = [[
+		{
+			Name = "motion_blur_neighbors",
+			IsEnabled = is_enabled,
+			ComputePass = true,
+			ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
+			FramebufferCount = 1,
+			Scale = 1 / TILE,
+			LocalSize = {x = 8, y = 8, z = 1},
+			StorageImages = {{binding_index = 0, attachment = "blur", dst_stage = "fragment"}},
+			UniformBuffers = {
+				{
+					Name = "neighbor_data",
+					Block = {
+						{"tiles_tex", "int"},
+						{"max_length", "float"},
+						{"trailing", "int"},
+					},
+					Write = function(self, block)
+						block.tiles_tex = self:GetTextureIndex(get_tile_texture("motion_blur_tiles"))
+						block.max_length = max_length:Get()
+						block.trailing = trailing:Get() and 1 or 0
+						return block
+					end,
+				},
+			},
+			CustomDeclarations = [[
 			layout(set = 0, binding = 0, rg16f) uniform writeonly image2D out_neighbors;
 		]],
-		Shader = [[
+			Shader = [[
 			const int TILE = ]] .. TILE .. [[;
 
 			void main() {
@@ -255,17 +259,17 @@ return {
 				imageStore(out_neighbors, tile, vec4(best, 0.0, 0.0));
 			}
 		]],
-	},
-	{
-		Name = "motion_blur",
-		IsEnabled = is_enabled,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"color", "rgba"}},
-			{"r16g16_sfloat", {"blurred_motion", "rg"}},
 		},
-		Fragment = {
-			UniformBuffers = {uniform_buffer(true)},
-			Shader = post_source.GetCompressGLSL() .. BLUR_GLSL .. [[
+		{
+			Name = "motion_blur",
+			IsEnabled = is_enabled,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"color", "rgba"}},
+				{"r16g16_sfloat", {"blurred_motion", "rg"}},
+			},
+			Fragment = {
+				UniformBuffers = {uniform_buffer(true)},
+				Shader = post_source.GetCompressGLSL() .. BLUR_GLSL .. [[
 			const int MIN_SAMPLES = ]] .. MIN_SAMPLES .. [[;
 			const int MAX_SAMPLES = ]] .. MAX_SAMPLES .. [[;
 
@@ -350,9 +354,10 @@ return {
 				set_blurred_motion(motion_sum / total);
 			}
 		]],
+			},
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 }

@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local grade = import("goluwa/render3d/grade.lua")
@@ -315,7 +316,7 @@ T.Test3D("Graphics render3d grade shader grades the tonemapped colour like the r
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			grade_pass,
+			RenderPass.New{Name = "test", Pipelines = {grade_pass}},
 			import("goluwa/render3d/passes/blit.lua"),
 		},
 	}
@@ -405,7 +406,12 @@ histogram_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("
 ]]
 
 T.Test3D("Graphics render3d grade histogram counts the curve's input while it is asked for", function(draw)
-	render3d.Initialize{passes = {import("goluwa/render3d/passes/gbuffer.lua"), histogram_pass}}
+	render3d.Initialize{
+		passes = {
+			import("goluwa/render3d/passes/gbuffer.lua"),
+			RenderPass.New{Name = "test", Pipelines = {histogram_pass}},
+		},
+	}
 	reset()
 	local ok, err = pcall(function()
 		local histogram
@@ -602,7 +608,7 @@ T.Test3D("Graphics render3d grade shader applies a look up table like the refere
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			lut_pass,
+			RenderPass.New{Name = "test", Pipelines = {lut_pass}},
 			import("goluwa/render3d/passes/blit.lua"),
 		},
 	}
@@ -909,7 +915,7 @@ T.Test3D("Graphics render3d grade log encoders match the camera curves and gamut
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			encoder_pass,
+			RenderPass.New{Name = "test", Pipelines = {encoder_pass}},
 			import("goluwa/render3d/passes/blit.lua"),
 		},
 	}
@@ -952,7 +958,7 @@ T.Test3D("Graphics render3d grade log mode feeds the encoded scene to the table 
 			render3d.Initialize{
 				passes = {
 					import("goluwa/render3d/passes/gbuffer.lua"),
-					log_mode_pass(kind),
+					RenderPass.New{Name = "test", Pipelines = {log_mode_pass(kind)}},
 					import("goluwa/render3d/passes/blit.lua"),
 				},
 			}
@@ -1183,7 +1189,7 @@ T.Test3D("Graphics render3d grade look up table is interpolated tetrahedrally an
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			tetra_pass,
+			RenderPass.New{Name = "test", Pipelines = {tetra_pass}},
 			import("goluwa/render3d/passes/blit.lua"),
 		},
 	}

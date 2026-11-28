@@ -1,30 +1,33 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
-return {
-	{
-		Name = "fxaa",
-		Resolution = "internal",
-		LazyFramebuffers = true,
-		IsEnabled = function()
-			return render3d.IsAntiAliasingEnabled("fxaa")
-		end,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "fxaa_data",
-					Block = {
-						{"source_tex", "int"},
-						post_source.pre_exposure_block,
+return RenderPass.RegisterPass{
+	Name = "fxaa",
+	Pipelines = {
+		{
+			Name = "fxaa",
+			Resolution = "internal",
+			LazyFramebuffers = true,
+			IsEnabled = function()
+				return render3d.IsAntiAliasingEnabled("fxaa")
+			end,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "fxaa_data",
+						Block = {
+							{"source_tex", "int"},
+							post_source.pre_exposure_block,
+						},
+						Write = function(self, block)
+							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
+							post_source.WritePreExposureBlock(self, block)
+							return block
+						end,
 					},
-					Write = function(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
-						post_source.WritePreExposureBlock(self, block)
-						return block
-					end,
 				},
-			},
-			Shader = [[
+				Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("fxaa_data") .. [[
 
 			float exposure;
@@ -66,9 +69,10 @@ return {
 				set_color(vec4(decompress(result, exposure), center.a));
 			}
 		]],
+			},
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 }

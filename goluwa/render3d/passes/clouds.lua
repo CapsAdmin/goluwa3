@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
@@ -614,4 +615,7 @@ local reconstruct_pass = {
 		}
 	]],
 }
-return {noise_pass, shadow_pass, sky_pass, trace_pass, reconstruct_pass}
+return RenderPass.RegisterPass{
+	Name = "clouds",
+	Pipelines = {noise_pass, shadow_pass, sky_pass, trace_pass, reconstruct_pass},
+}

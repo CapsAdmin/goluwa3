@@ -1,4 +1,5 @@
 local render3d = import("goluwa/render3d/render3d.lua")
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
@@ -9,33 +10,36 @@ local GROUND_TAPS = 8
 local GROUND_SEARCH_START = 0.25
 local SKY_DISTANCE = 5000
 local CELL_PIXELS = 4
-return {
-	{
-		Name = "mirage_shimmer",
-		IsEnabled = post_source.IsMirageActive,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "shimmer_data",
-					Block = {
-						render3d.camera_block,
-						gbuffer_layout.block,
-						mirage.block,
-						{"source_tex", "int"},
-						{"heat_tex", "int"},
+return RenderPass.RegisterPass{
+	Name = "mirage_shimmer",
+	Group = "mirage",
+	Pipelines = {
+		{
+			Name = "mirage_shimmer",
+			IsEnabled = post_source.IsMirageActive,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "shimmer_data",
+						Block = {
+							render3d.camera_block,
+							gbuffer_layout.block,
+							mirage.block,
+							{"source_tex", "int"},
+							{"heat_tex", "int"},
+						},
+						Write = function(self, block)
+							render3d.WriteCameraBlock(self, block)
+							gbuffer_layout.WriteBlock(self, block)
+							mirage.WriteBlock(self, block)
+							block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("mirage_shimmer"))
+							block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
+							return block
+						end,
 					},
-					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						gbuffer_layout.WriteBlock(self, block)
-						mirage.WriteBlock(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("mirage_shimmer"))
-						block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
-						return block
-					end,
 				},
-			},
-			Shader = glsl_common.GetNoiseGLSL() .. gbuffer_layout.GetDecodeGLSL("shimmer_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shimmer_data") .. screen_reconstruct.GetViewRayFromUVGLSL("shimmer_data") .. screen_refraction.GetGLSL("shimmer_data") .. mirage.GetGLSL("shimmer_data") .. [[
+				Shader = glsl_common.GetNoiseGLSL() .. gbuffer_layout.GetDecodeGLSL("shimmer_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shimmer_data") .. screen_reconstruct.GetViewRayFromUVGLSL("shimmer_data") .. screen_refraction.GetGLSL("shimmer_data") .. mirage.GetGLSL("shimmer_data") .. [[
 				ivec2 render_pixel(vec2 uv) {
 					ivec2 size = textureSize(TEXTURE(shimmer_data.depth_tex), 0);
 					return clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
@@ -87,9 +91,10 @@ return {
 					set_color(texture(TEXTURE(shimmer_data.source_tex), uv + wobble * vec2(shimmer_data.projection[0][0], shimmer_data.projection[1][1]) * 0.5));
 				}
 			]],
+			},
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 }

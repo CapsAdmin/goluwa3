@@ -1,4 +1,5 @@
 local render3d = import("goluwa/render3d/render3d.lua")
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
@@ -16,7 +17,15 @@ local optical_rays = import("goluwa/render3d/optical_rays.lua")
 local path_trace = import("goluwa/render3d/path_trace.lua")
 local caustics = import("goluwa/render3d/caustics.lua")
 
-if not optical_rays.RAY_QUERY then return {} end
+if not optical_rays.RAY_QUERY then
+	return RenderPass.RegisterPass{
+		Name = "path_trace",
+		Optional = true,
+		Requires = {"lighting"},
+		After = {"lighting"},
+		Pipelines = {},
+	}
+end
 
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local BINDING_ACCUM = 0
@@ -845,10 +854,6 @@ local function bind_photons(self, cmd, desc)
 	self:UpdateDescriptorSet("storage_buffer", desc, BINDING_PHOTONS, 0, buffer, buffer:GetSize())
 end
 
-local function is_enabled()
-	return render3d.IsPassEnabled("lighting")
-end
-
 local occlusion_map = {
 	binding_index = BINDING_OCCLUSION_MAP,
 	get_texture = function()
@@ -856,50 +861,54 @@ local occlusion_map = {
 	end,
 }
 local declarations = surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS) .. caustics.GetBufferDeclarationGLSL(BINDING_PHOTONS)
-return {
-	{
-		Name = "path_trace_photons",
-		ComputePass = true,
-		IsEnabled = is_enabled,
-		LocalSize = PHOTON_LOCAL_SIZE,
-		StorageBuffers = {{binding_index = BINDING_LIGHT_GRID}, {binding_index = BINDING_PHOTONS}},
-		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
-		OnPreDraw = function(self, cmd, frame, desc)
-			light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
-			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
-			bind_photons(self, cmd, desc)
-		end,
-		OnDraw = function(self, cmd, fb, frame, desc)
-			caustics.Barrier(cmd, "path")
-			self:UploadConstants()
+return RenderPass.RegisterPass{
+	Name = "path_trace",
+	Optional = true,
+	Requires = {"lighting"},
+	After = {"lighting"},
+	Pipelines = {
+		{
+			Name = "path_trace_photons",
+			ComputePass = true,
+			LocalSize = PHOTON_LOCAL_SIZE,
+			StorageBuffers = {{binding_index = BINDING_LIGHT_GRID}, {binding_index = BINDING_PHOTONS}},
+			DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
+			OnPreDraw = function(self, cmd, frame, desc)
+				light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
+				scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
+				bind_photons(self, cmd, desc)
+			end,
+			OnDraw = function(self, cmd, fb, frame, desc)
+				caustics.Barrier(cmd, "path")
+				self:UploadConstants()
 
-			if self.photon_count > 0 then
-				self.pipeline:DispatchForSize(
-					cmd,
-					PHOTON_ROW,
-					math.ceil(self.photon_count / PHOTON_ROW),
-					1,
-					desc,
-					self.dynamic_offsets
-				)
-			end
+				if self.photon_count > 0 then
+					self.pipeline:DispatchForSize(
+						cmd,
+						PHOTON_ROW,
+						math.ceil(self.photon_count / PHOTON_ROW),
+						1,
+						desc,
+						self.dynamic_offsets
+					)
+				end
 
-			caustics.Barrier(cmd, "path")
-		end,
-		SampledImages = {occlusion_map},
-		UniformBuffers = {
-			{
-				-- the surface features' decode snippets read the block as lighting_data
-				Name = "lighting_data",
-				Block = uniform_block,
-				Write = function(self, block)
-					self.photon_count = write_block(self, block, true)
-					return block
-				end,
+				caustics.Barrier(cmd, "path")
+			end,
+			SampledImages = {occlusion_map},
+			UniformBuffers = {
+				{
+					-- the surface features' decode snippets read the block as lighting_data
+					Name = "lighting_data",
+					Block = uniform_block,
+					Write = function(self, block)
+						self.photon_count = write_block(self, block, true)
+						return block
+					end,
+				},
 			},
-		},
-		CustomDeclarations = declarations,
-		Shader = GLSL .. [[
+			CustomDeclarations = declarations,
+			Shader = GLSL .. [[
 			bool caustic_land(vec3 P, vec3 Ng, vec3 incoming, vec3 flux) {
 				ivec2 pixel = caustic_screen_pixel(P, Ng);
 
@@ -924,71 +933,70 @@ return {
 				caustic_run(id, lighting_data.caustic_bounces, lighting_data.caustic_dispersion_spread, lighting_data.view_scale);
 			}
 		]],
-	},
-	{
-		Name = "path_trace",
-		ComputePass = true,
-		IsEnabled = is_enabled,
-		ColorFormat = {
-			{"r32g32b32a32_sfloat", {"path_trace", "rgba"}},
-			{"r32g32b32a32_sfloat", {"path_trace_raster", "rgba"}},
-			{"r16g16b16a16_sfloat", {"path_trace_view", "rgba"}},
 		},
-		FramebufferCount = 1,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {
-			{binding_index = BINDING_ACCUM, attachment = "path_trace", dst_stage = "compute"},
-			{
-				binding_index = BINDING_RASTER,
-				attachment = "path_trace_raster",
-				dst_stage = "compute",
+		{
+			Name = "path_trace",
+			ComputePass = true,
+			ColorFormat = {
+				{"r32g32b32a32_sfloat", {"path_trace", "rgba"}},
+				{"r32g32b32a32_sfloat", {"path_trace_raster", "rgba"}},
+				{"r16g16b16a16_sfloat", {"path_trace_view", "rgba"}},
 			},
-			{
-				binding_index = BINDING_VIEW,
-				attachment = "path_trace_view",
-				dst_stage = "compute",
+			FramebufferCount = 1,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {
+				{binding_index = BINDING_ACCUM, attachment = "path_trace", dst_stage = "compute"},
+				{
+					binding_index = BINDING_RASTER,
+					attachment = "path_trace_raster",
+					dst_stage = "compute",
+				},
+				{
+					binding_index = BINDING_VIEW,
+					attachment = "path_trace_view",
+					dst_stage = "compute",
+				},
+				{
+					binding_index = BINDING_SCENE_COLOR,
+					dst_stage = {"compute", "fragment"},
+					get_texture = function()
+						return lighting_attachment(1)
+					end,
+				},
+				{
+					binding_index = BINDING_SUBSURFACE,
+					dst_stage = "compute",
+					get_texture = function()
+						return lighting_attachment(2)
+					end,
+				},
 			},
-			{
-				binding_index = BINDING_SCENE_COLOR,
-				dst_stage = {"compute", "fragment"},
-				get_texture = function()
-					return lighting_attachment(1)
-				end,
+			StorageBuffers = {{binding_index = BINDING_LIGHT_GRID}, {binding_index = BINDING_PHOTONS}},
+			DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
+			OnPreDraw = function(self, cmd, frame, desc)
+				light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
+				scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
+				bind_photons(self, cmd, desc)
+			end,
+			SampledImages = {occlusion_map},
+			UniformBuffers = {
+				{
+					Name = "lighting_data",
+					Block = uniform_block,
+					Write = function(self, block)
+						write_block(self, block, false)
+						return block
+					end,
+				},
 			},
-			{
-				binding_index = BINDING_SUBSURFACE,
-				dst_stage = "compute",
-				get_texture = function()
-					return lighting_attachment(2)
-				end,
-			},
-		},
-		StorageBuffers = {{binding_index = BINDING_LIGHT_GRID}, {binding_index = BINDING_PHOTONS}},
-		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
-		OnPreDraw = function(self, cmd, frame, desc)
-			light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
-			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
-			bind_photons(self, cmd, desc)
-		end,
-		SampledImages = {occlusion_map},
-		UniformBuffers = {
-			{
-				Name = "lighting_data",
-				Block = uniform_block,
-				Write = function(self, block)
-					write_block(self, block, false)
-					return block
-				end,
-			},
-		},
-		CustomDeclarations = [[
+			CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_ACCUM .. [[, rgba32f) uniform image2D path_accum;
 			layout(set = 0, binding = ]] .. BINDING_RASTER .. [[, rgba32f) uniform writeonly image2D path_raster;
 			layout(set = 0, binding = ]] .. BINDING_SCENE_COLOR .. [[, rgba16f) uniform image2D scene_color;
 			layout(set = 0, binding = ]] .. BINDING_SUBSURFACE .. [[, rgba16f) uniform writeonly image2D scene_subsurface_diffuse;
 			layout(set = 0, binding = ]] .. BINDING_VIEW .. [[, rgba16f) uniform writeonly image2D path_view;
 		]] .. declarations,
-		Shader = GLSL .. [[
+			Shader = GLSL .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(path_accum);
@@ -1066,5 +1074,6 @@ return {
 				imageStore(scene_subsurface_diffuse, pos, vec4(0.0));
 			}
 		]],
+		},
 	},
 }

@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
@@ -64,7 +65,7 @@ T.Test3D("Graphics render3d test chart glsl returns each patch at its centre and
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			reference_pass(),
+			RenderPass.New{Name = "test", Pipelines = {reference_pass()}},
 			import("goluwa/render3d/passes/blit.lua"),
 		},
 	}

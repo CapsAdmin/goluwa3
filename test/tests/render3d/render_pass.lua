@@ -1,0 +1,71 @@
+local T = import("test/environment.lua")
+local render3d = import("goluwa/render3d/render3d.lua")
+local RenderPass = import("goluwa/render3d/render_pass.lua")
+local pvars = import("goluwa/cli/pvars.lua")
+
+local function index_of(passes, name)
+	for i, pass in ipairs(passes) do
+		if pass:GetName() == name then return i end
+	end
+end
+
+local function expect_error(pattern, callback)
+	local ok, err = pcall(callback)
+	T(ok)["=="](false)
+	T(tostring(err):find(pattern, 1, true) ~= nil)["=="](true)
+end
+
+T.Test3D("Graphics render3d passes are drawn in the order of the default pass files", function()
+	local sorted = render3d.GetSortedPasses()
+	T(sorted[1]:GetName())["=="]("light_grid")
+	T(index_of(sorted, "gbuffer") < index_of(sorted, "lighting"))["=="](true)
+	T(index_of(sorted, "caustics") < index_of(sorted, "lighting"))["=="](true)
+	T(index_of(sorted, "lighting") < index_of(sorted, "taa"))["=="](true)
+	T(index_of(sorted, "blit"))["=="](#sorted)
+end)
+
+T.Test3D("Graphics render3d a pass registered before the pass it comes after is sorted behind it", function()
+	RenderPass.RegisterPass{Name = "render_pass_test_late", After = {"render_pass_test_early"}}
+	RenderPass.RegisterPass{Name = "render_pass_test_early"}
+	local sorted = RenderPass.GetSorted({})
+	T(
+		index_of(sorted, "render_pass_test_early") < index_of(sorted, "render_pass_test_late")
+	)["=="](true)
+end)
+
+T.Test3D("Graphics render3d passes that come after each other are an error", function()
+	RenderPass.RegisterPass{Name = "render_pass_test_cycle_a", After = {"render_pass_test_cycle_b"}}
+	RenderPass.RegisterPass{Name = "render_pass_test_cycle_b", After = {"render_pass_test_cycle_a"}}
+
+	expect_error("render_pass_test_cycle_a", function()
+		RenderPass.GetSorted({})
+	end)
+
+	RenderPass.RegisterPass{Name = "render_pass_test_cycle_b"}
+	RenderPass.GetSorted({})
+end)
+
+T.Test3D("Graphics render3d a bundle without a pass another one requires is an error", function()
+	local dependent = RenderPass.New{Name = "render_pass_test_dependent", Requires = {"lighting"}}
+
+	expect_error("lighting", function()
+		render3d.CreatePipelineBundle{passes = {dependent}}
+	end)
+end)
+
+T.Test3D("Graphics render3d a pass is inactive while a pass it requires is switched off", function()
+	local base = RenderPass.RegisterPass{Name = "render_pass_test_base"}
+	local dependent = RenderPass.RegisterPass{Name = "render_pass_test_needs_base", Requires = {"render_pass_test_base"}}
+	T(dependent:IsActive())["=="](true)
+	pvars.SetSession("r_pass_render_pass_test_base", false)
+	T(base:IsActive())["=="](false)
+	T(dependent:IsActive())["=="](false)
+	pvars.SetSession("r_pass_render_pass_test_base", true)
+	T(dependent:IsActive())["=="](true)
+end)
+
+T.Test3D("Graphics render3d a pass with an unknown key is an error", function()
+	expect_error("Bogus", function()
+		RenderPass.New{Name = "render_pass_test_unknown", Bogus = true}
+	end)
+end)

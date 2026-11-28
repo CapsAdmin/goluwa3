@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
@@ -48,7 +49,7 @@ if
 		denoise:Get()
 	)
 then
-	return {}
+	return RenderPass.RegisterPass{Name = "ray_shadows", Pipelines = {}}
 end
 
 local function filter_name(i)
@@ -423,4 +424,7 @@ for _, config in ipairs(passes) do
 	config.IsEnabled = is_enabled
 end
 
-return passes
+return RenderPass.RegisterPass{
+	Name = "ray_shadows",
+	Pipelines = passes,
+}

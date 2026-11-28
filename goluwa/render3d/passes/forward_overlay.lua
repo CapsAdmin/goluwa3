@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local event = import("goluwa/event.lua")
 local render = import("goluwa/render/render.lua")
 local orientation = import("goluwa/render3d/orientation.lua")
@@ -16,60 +17,63 @@ local function get_overlay_matrix()
 	return render3d.GetUnjitteredProjectionViewWorldMatrix():GetMultiplied(standard_depth, overlay_matrix)
 end
 
-return {
-	{
-		Name = "forward_overlay",
-		DrawInPrerender = false,
-		PostDraw = function(self, cmd)
-			self:Draw(cmd)
-		end,
-		OnDraw = function()
-			event.Call("Draw3DForwardOverlay")
-		end,
-		RasterizationSamples = function()
-			return render.target.samples
-		end,
-		Vertex = model_pipeline.CreateVertexStage{
-			uv = true,
-			texture_blend = true,
-			vertex_color = true,
-			get_projection_view_world_matrix = get_overlay_matrix,
-		},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "overlay_view",
-					Block = {render3d.camera_block, {"depth_tex", "int"}, {"screen_size", "vec2"}},
-					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
-						local size = render.GetRenderImageSize()
-						block.screen_size[0] = size.x
-						block.screen_size[1] = size.y
-						return block
-					end,
-				},
-				{
-					Name = "clip_plane",
-					Block = {
-						{"Enabled", "int"},
-						{"Origin", "vec3"},
-						{"Normal", "vec3"},
-					},
-					Write = function(self, block)
-						block.Enabled = render3d.IsForwardOverlayClipPlaneEnabled() and 1 or 0
-						render3d.GetForwardOverlayClipPlaneOrigin():CopyToFloatPointer(block.Origin)
-						render3d.GetForwardOverlayClipPlaneNormal():CopyToFloatPointer(block.Normal)
-						return block
-					end,
-				},
-				{
-					Name = "model",
-					Block = model_pipeline.GetSurfaceMaterialBlock(),
-					Write = model_pipeline.WriteSurfaceMaterialBlock,
-				},
+return RenderPass.RegisterPass{
+	Name = "forward_overlay",
+	Group = "post processing",
+	Pipelines = {
+		{
+			Name = "forward_overlay",
+			DrawInPrerender = false,
+			PostDraw = function(self, cmd)
+				self:Draw(cmd)
+			end,
+			OnDraw = function()
+				event.Call("Draw3DForwardOverlay")
+			end,
+			RasterizationSamples = function()
+				return render.target.samples
+			end,
+			Vertex = model_pipeline.CreateVertexStage{
+				uv = true,
+				texture_blend = true,
+				vertex_color = true,
+				get_projection_view_world_matrix = get_overlay_matrix,
 			},
-			Shader = [[
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "overlay_view",
+						Block = {render3d.camera_block, {"depth_tex", "int"}, {"screen_size", "vec2"}},
+						Write = function(self, block)
+							render3d.WriteCameraBlock(self, block)
+							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
+							local size = render.GetRenderImageSize()
+							block.screen_size[0] = size.x
+							block.screen_size[1] = size.y
+							return block
+						end,
+					},
+					{
+						Name = "clip_plane",
+						Block = {
+							{"Enabled", "int"},
+							{"Origin", "vec3"},
+							{"Normal", "vec3"},
+						},
+						Write = function(self, block)
+							block.Enabled = render3d.IsForwardOverlayClipPlaneEnabled() and 1 or 0
+							render3d.GetForwardOverlayClipPlaneOrigin():CopyToFloatPointer(block.Origin)
+							render3d.GetForwardOverlayClipPlaneNormal():CopyToFloatPointer(block.Normal)
+							return block
+						end,
+					},
+					{
+						Name = "model",
+						Block = model_pipeline.GetSurfaceMaterialBlock(),
+						Write = model_pipeline.WriteSurfaceMaterialBlock,
+					},
+				},
+				Shader = [[
 			]] .. model_pipeline.BuildSurfaceSamplingGlsl() .. screen_reconstruct.GetWorldPosFromUVGLSL("overlay_view", {function_name = "get_scene_pos"}) .. [[
 
 			layout(location = 0) out vec4 frag_color;
@@ -111,19 +115,20 @@ return {
 				frag_color = vec4(lit, color.a);
 			}
 		]],
+			},
+			CullMode = orientation.CULL_MODE,
+			FrontFace = orientation.FRONT_FACE,
+			DepthTest = true,
+			DepthWrite = true,
+			DepthCompareOp = "less_or_equal",
+			Blend = true,
+			SrcColorBlendFactor = "src_alpha",
+			DstColorBlendFactor = "one_minus_src_alpha",
+			ColorBlendOp = "add",
+			SrcAlphaBlendFactor = "one",
+			DstAlphaBlendFactor = "zero",
+			AlphaBlendOp = "add",
+			ColorWriteMask = "rgba",
 		},
-		CullMode = orientation.CULL_MODE,
-		FrontFace = orientation.FRONT_FACE,
-		DepthTest = true,
-		DepthWrite = true,
-		DepthCompareOp = "less_or_equal",
-		Blend = true,
-		SrcColorBlendFactor = "src_alpha",
-		DstColorBlendFactor = "one_minus_src_alpha",
-		ColorBlendOp = "add",
-		SrcAlphaBlendFactor = "one",
-		DstAlphaBlendFactor = "zero",
-		AlphaBlendOp = "add",
-		ColorWriteMask = "rgba",
 	},
 }

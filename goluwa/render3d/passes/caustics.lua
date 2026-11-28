@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -13,7 +14,14 @@ local scene_hits = import("goluwa/render3d/scene_hits.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local caustics = import("goluwa/render3d/caustics.lua")
 
-if not optical_rays.RAY_QUERY then return {} end
+if not optical_rays.RAY_QUERY then
+	return RenderPass.RegisterPass{
+		Name = "caustics",
+		Optional = true,
+		Requires = {"lighting"},
+		Pipelines = {},
+	}
+end
 
 local LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local PHOTON_LOCAL_SIZE = {x = 64, y = 1, z = 1}
@@ -45,7 +53,7 @@ local function dispatch_after_raw(self, cmd, fb, frame, desc)
 end
 
 local function is_enabled()
-	return render3d.IsPassEnabled("lighting") and caustics.HasCasters()
+	return caustics.HasCasters()
 end
 
 local function filter_pass(name, vertical)
@@ -198,61 +206,65 @@ local function filter_pass(name, vertical)
 	}
 end
 
-return {
-	{
-		Name = "caustics_photons",
-		ComputePass = true,
-		IsEnabled = is_enabled,
-		LocalSize = PHOTON_LOCAL_SIZE,
-		StorageBuffers = {{binding_index = BINDING_LIGHT_GRID}, {binding_index = BINDING_RAW}},
-		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
-		OnPreDraw = function(self, cmd, frame, desc)
-			light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
-			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
-			bind_raw(self, cmd, frame, desc)
+return RenderPass.RegisterPass{
+	Name = "caustics",
+	Optional = true,
+	Requires = {"lighting"},
+	Pipelines = {
+		{
+			Name = "caustics_photons",
+			ComputePass = true,
+			IsEnabled = is_enabled,
+			LocalSize = PHOTON_LOCAL_SIZE,
+			StorageBuffers = {{binding_index = BINDING_LIGHT_GRID}, {binding_index = BINDING_RAW}},
+			DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
+			OnPreDraw = function(self, cmd, frame, desc)
+				light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
+				scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
+				bind_raw(self, cmd, frame, desc)
 
-			if caustics.world:Get() then caustics.GetWorldGrid(cmd) end
-		end,
-		OnDraw = function(self, cmd, fb, frame, desc)
-			caustics.Barrier(cmd, "screen")
+				if caustics.world:Get() then caustics.GetWorldGrid(cmd) end
+			end,
+			OnDraw = function(self, cmd, fb, frame, desc)
+				caustics.Barrier(cmd, "screen")
 
-			if caustics.world:Get() then caustics.Barrier(cmd, "world") end
+				if caustics.world:Get() then caustics.Barrier(cmd, "world") end
 
-			self:UploadConstants()
+				self:UploadConstants()
 
-			if self.photon_count > 0 then
-				self.pipeline:DispatchForSize(
-					cmd,
-					PHOTON_ROW,
-					math.ceil(self.photon_count / PHOTON_ROW),
-					1,
-					desc,
-					self.dynamic_offsets
-				)
-			end
-		end,
-		SampledImages = {
-			{
-				binding_index = BINDING_OCCLUSION_MAP,
-				get_texture = function()
-					return light_occlusion.GetOcclusionTexture()
-				end,
+				if self.photon_count > 0 then
+					self.pipeline:DispatchForSize(
+						cmd,
+						PHOTON_ROW,
+						math.ceil(self.photon_count / PHOTON_ROW),
+						1,
+						desc,
+						self.dynamic_offsets
+					)
+				end
+			end,
+			SampledImages = {
+				{
+					binding_index = BINDING_OCCLUSION_MAP,
+					get_texture = function()
+						return light_occlusion.GetOcclusionTexture()
+					end,
+				},
 			},
-		},
-		UniformBuffers = {
-			{
-				Name = "lighting_data",
-				Block = {surface_lighting.block, gbuffer_layout.block, caustics.block},
-				Write = function(self, block)
-					surface_lighting.WriteBlock(self, block)
-					gbuffer_layout.WriteBlock(self, block)
-					self.photon_count = caustics.WriteBlock(self, block, caustics.photons:Get())
-					return block
-				end,
+			UniformBuffers = {
+				{
+					Name = "lighting_data",
+					Block = {surface_lighting.block, gbuffer_layout.block, caustics.block},
+					Write = function(self, block)
+						surface_lighting.WriteBlock(self, block)
+						gbuffer_layout.WriteBlock(self, block)
+						self.photon_count = caustics.WriteBlock(self, block, caustics.photons:Get())
+						return block
+					end,
+				},
 			},
-		},
-		CustomDeclarations = surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS) .. caustics.GetBufferDeclarationGLSL(BINDING_RAW),
-		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. "\n" .. optical_rays.GetGLSL() .. ray_materials.GetAlphaTestGLSL() .. surface_lighting.GetGLSL("lighting_data", true) .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data", {function_name = "get_world_pos_at"}) .. caustics.GetGLSL("lighting_data") .. [[
+			CustomDeclarations = surface_lighting.GetDeclarationGLSL(BINDING_LIGHT_GRID, BINDING_OCCLUSION_MAP) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS) .. caustics.GetBufferDeclarationGLSL(BINDING_RAW),
+			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. "\n" .. optical_rays.GetGLSL() .. ray_materials.GetAlphaTestGLSL() .. surface_lighting.GetGLSL("lighting_data", true) .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data", {function_name = "get_world_pos_at"}) .. caustics.GetGLSL("lighting_data") .. [[
 			bool caustic_land(vec3 P, vec3 Ng, vec3 incoming, vec3 flux) {
 				caustic_world_add(P, Ng, flux * get_pre_exposure());
 				ivec2 pixel = caustic_screen_pixel(P, Ng);
@@ -271,44 +283,44 @@ return {
 				caustic_run(id, lighting_data.caustic_bounces, lighting_data.caustic_dispersion_spread, lighting_data.view_scale);
 			}
 		]],
-	},
-	{
-		Name = "caustics_world",
-		ComputePass = true,
-		IsEnabled = function()
-			return is_enabled() and caustics.world:Get()
-		end,
-		LocalSize = PHOTON_LOCAL_SIZE,
-		OnDraw = function(self, cmd, fb, frame, desc)
-			caustics.GetWorldGrid(cmd)
-			caustics.Barrier(cmd, "world")
-			self:UploadConstants()
-			self.pipeline:DispatchForSize(cmd, caustics.WORLD_ENTRIES, 1, 1, desc, self.dynamic_offsets)
-			caustics.Barrier(
-				cmd,
-				"world",
-				{
-					"compute",
-					"fragment",
-					render.GetDevice().ray_tracing_supported and
-					"ray_tracing_shader_khr" or
-					nil,
-				}
-			)
-		end,
-		UniformBuffers = {
-			{
-				Name = "world_data",
-				Block = {caustics.world_block, post_source.pre_exposure_block, {"history", "float"}},
-				Write = function(self, block)
-					block.caustic_world_grid = caustics.GetWorldGridAddress()
-					block.history = caustics.world_history:Get()
-					post_source.WritePreExposureBlock(self, block)
-					return block
-				end,
-			},
 		},
-		Shader = post_source.GetPreExposureGLSL("world_data") .. caustics.GetWorldGLSL("world_data") .. [[
+		{
+			Name = "caustics_world",
+			ComputePass = true,
+			IsEnabled = function()
+				return is_enabled() and caustics.world:Get()
+			end,
+			LocalSize = PHOTON_LOCAL_SIZE,
+			OnDraw = function(self, cmd, fb, frame, desc)
+				caustics.GetWorldGrid(cmd)
+				caustics.Barrier(cmd, "world")
+				self:UploadConstants()
+				self.pipeline:DispatchForSize(cmd, caustics.WORLD_ENTRIES, 1, 1, desc, self.dynamic_offsets)
+				caustics.Barrier(
+					cmd,
+					"world",
+					{
+						"compute",
+						"fragment",
+						render.GetDevice().ray_tracing_supported and
+						"ray_tracing_shader_khr" or
+						nil,
+					}
+				)
+			end,
+			UniformBuffers = {
+				{
+					Name = "world_data",
+					Block = {caustics.world_block, post_source.pre_exposure_block, {"history", "float"}},
+					Write = function(self, block)
+						block.caustic_world_grid = caustics.GetWorldGridAddress()
+						block.history = caustics.world_history:Get()
+						post_source.WritePreExposureBlock(self, block)
+						return block
+					end,
+				},
+			},
+			Shader = post_source.GetPreExposureGLSL("world_data") .. caustics.GetWorldGLSL("world_data") .. [[
 			void main() {
 				uint id = gl_GlobalInvocationID.x;
 
@@ -338,78 +350,78 @@ return {
 				grid.v[slot + 7u] = uint(frames);
 			}
 		]],
-	},
-	filter_pass("caustics_filter_h", false),
-	filter_pass("caustics_filter_v", true),
-	{
-		Name = "caustics",
-		ComputePass = true,
-		IsEnabled = is_enabled,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"caustics", "rgba"}},
-			{"r16g16b16a16_sfloat", {"caustics_geometry", "rgba"}},
 		},
-		FramebufferCount = 2,
-		LocalSize = LOCAL_SIZE,
-		StorageImages = {
-			{binding_index = BINDING_OUTPUT, attachment = "caustics", dst_stage = "compute"},
-			{
-				binding_index = BINDING_OUTPUT + 1,
-				attachment = "caustics_geometry",
-				dst_stage = "compute",
+		filter_pass("caustics_filter_h", false),
+		filter_pass("caustics_filter_v", true),
+		{
+			Name = "caustics",
+			ComputePass = true,
+			IsEnabled = is_enabled,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"caustics", "rgba"}},
+				{"r16g16b16a16_sfloat", {"caustics_geometry", "rgba"}},
 			},
-		},
-		UniformBuffers = {
-			{
-				Name = "accumulate_data",
-				Block = {
-					gbuffer_layout.block,
-					render3d.camera_block,
-					post_source.pre_exposure_block,
-					{"current_tex", "int"},
-					{"history_tex", "int"},
-					{"history_geometry_tex", "int"},
-					{"max_history", "float"},
-					{"photons", "float"},
+			FramebufferCount = 2,
+			LocalSize = LOCAL_SIZE,
+			StorageImages = {
+				{binding_index = BINDING_OUTPUT, attachment = "caustics", dst_stage = "compute"},
+				{
+					binding_index = BINDING_OUTPUT + 1,
+					attachment = "caustics_geometry",
+					dst_stage = "compute",
 				},
-				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					gbuffer_layout.WriteBlock(self, block)
-					post_source.WritePreExposureBlock(self, block)
-					block.current_tex = self:GetTextureIndex(attachment("caustics_filter_v", 1, 1))
-					block.max_history = caustics.GetHistory()
-					block.photons = caustics.filter_photons:Get()
-					local frame = system.GetFrameNumber()
-
-					if self.history_framebuffers ~= self.framebuffers then
-						self.history_framebuffers = self.framebuffers
-						self.history_reset_frame = frame
-					end
-
-					if
-						frame > self.history_reset_frame and
-						render3d.ShouldUseLastFrameHistory() and
-						not render3d.IsDenoisingBypassed()
-					then
-						local history = self:GetFramebuffer((frame + 1) % 2 + 1)
-						block.history_tex = self:GetTextureIndex(history:GetAttachment("caustics"))
-						block.history_geometry_tex = self:GetTextureIndex(history:GetAttachment("caustics_geometry"))
-					else
-						block.history_tex = -1
-						block.history_geometry_tex = -1
-					end
-
-					return block
-				end,
 			},
-		},
-		CustomDeclarations = [[
+			UniformBuffers = {
+				{
+					Name = "accumulate_data",
+					Block = {
+						gbuffer_layout.block,
+						render3d.camera_block,
+						post_source.pre_exposure_block,
+						{"current_tex", "int"},
+						{"history_tex", "int"},
+						{"history_geometry_tex", "int"},
+						{"max_history", "float"},
+						{"photons", "float"},
+					},
+					Write = function(self, block)
+						render3d.WriteCameraBlock(self, block)
+						gbuffer_layout.WriteBlock(self, block)
+						post_source.WritePreExposureBlock(self, block)
+						block.current_tex = self:GetTextureIndex(attachment("caustics_filter_v", 1, 1))
+						block.max_history = caustics.GetHistory()
+						block.photons = caustics.filter_photons:Get()
+						local frame = system.GetFrameNumber()
+
+						if self.history_framebuffers ~= self.framebuffers then
+							self.history_framebuffers = self.framebuffers
+							self.history_reset_frame = frame
+						end
+
+						if
+							frame > self.history_reset_frame and
+							render3d.ShouldUseLastFrameHistory() and
+							not render3d.IsDenoisingBypassed()
+						then
+							local history = self:GetFramebuffer((frame + 1) % 2 + 1)
+							block.history_tex = self:GetTextureIndex(history:GetAttachment("caustics"))
+							block.history_geometry_tex = self:GetTextureIndex(history:GetAttachment("caustics_geometry"))
+						else
+							block.history_tex = -1
+							block.history_geometry_tex = -1
+						end
+
+						return block
+					end,
+				},
+			},
+			CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_caustics;
 			layout(set = 0, binding = ]] .. (
-				BINDING_OUTPUT + 1
-			) .. [[, rgba16f) uniform writeonly image2D out_geometry;
+					BINDING_OUTPUT + 1
+				) .. [[, rgba16f) uniform writeonly image2D out_geometry;
 		]],
-		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("accumulate_data") .. post_source.GetPreExposureGLSL("accumulate_data") .. [[
+			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("accumulate_data") .. post_source.GetPreExposureGLSL("accumulate_data") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(out_caustics);
@@ -486,5 +498,6 @@ return {
 				imageStore(out_geometry, pos, vec4(view_depth, oct_encode(N), 0.0));
 			}
 		]],
+		},
 	},
 }

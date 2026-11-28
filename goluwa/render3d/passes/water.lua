@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local assets = import("goluwa/assets.lua")
 local system = import("goluwa/system.lua")
@@ -2792,4 +2793,8 @@ list.insert(
 		DepthWrite = false,
 	}
 )
-return passes
+return RenderPass.RegisterPass{
+	Name = "water",
+	Group = "water",
+	Pipelines = passes,
+}

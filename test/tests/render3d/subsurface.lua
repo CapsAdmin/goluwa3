@@ -27,7 +27,7 @@ end
 T.Test3D("Graphics render3d subsurface pixels keep the light of a plain surface where it is even", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/light_grid.lua").pass,
+			import("goluwa/render3d/passes/light_grid.lua"),
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/subsurface.lua"),

@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
@@ -1117,12 +1118,16 @@ local composite_pass = {
 	DepthTest = false,
 	DepthWrite = false,
 }
-return {
-	depth_pass,
-	gi_pass,
-	scatter_pass,
-	temporal_pass,
-	integrate_pass,
-	fluid_volume_passes.view,
-	composite_pass,
+return RenderPass.RegisterPass{
+	Name = "volumetric_fog",
+	Group = "volumetrics",
+	Pipelines = {
+		depth_pass,
+		gi_pass,
+		scatter_pass,
+		temporal_pass,
+		integrate_pass,
+		fluid_volume_passes.view,
+		composite_pass,
+	},
 }

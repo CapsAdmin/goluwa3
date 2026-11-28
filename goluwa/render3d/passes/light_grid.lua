@@ -1,0 +1,7 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
+local light_grid = import("goluwa/render3d/light_grid.lua")
+return RenderPass.RegisterPass{
+	Name = "light_grid",
+	Group = "lighting",
+	Pipelines = {light_grid.pipeline},
+}

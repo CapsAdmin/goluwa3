@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local media = import("goluwa/render3d/media.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
@@ -1291,7 +1292,16 @@ local function pass_scene_debug()
 	}
 end
 
-if not radiance_cache.RTSupported() then return {} end
+if not radiance_cache.RTSupported() then
+	return RenderPass.RegisterPass{
+		Name = "radiance_cache",
+		Group = "global illumination",
+		ShouldBuild = function()
+			return render3d.GetRadianceCacheMode() == "probes"
+		end,
+		Pipelines = {},
+	}
+end
 
 local passes = {
 	pass_trace(),
@@ -1312,4 +1322,11 @@ end
 
 list.insert(passes, pass_probe_debug())
 list.insert(passes, pass_scene_debug())
-return passes
+return RenderPass.RegisterPass{
+	Name = "radiance_cache",
+	Group = "global illumination",
+	ShouldBuild = function()
+		return render3d.GetRadianceCacheMode() == "probes"
+	end,
+	Pipelines = passes,
+}

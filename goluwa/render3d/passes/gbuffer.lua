@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
 local event = import("goluwa/event.lua")
 local model_pipeline = import("goluwa/render3d/model_pipeline.lua")
@@ -1126,4 +1127,7 @@ if visibility.enabled then
 	list.insert(passes, software_raster.BuildEmitPass(build_base_pass("void main() {}", false)))
 end
 
-return passes
+return RenderPass.RegisterPass{
+	Name = "gbuffer",
+	Pipelines = passes,
+}

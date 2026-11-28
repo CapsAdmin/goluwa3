@@ -1,4 +1,5 @@
 local render3d = import("goluwa/render3d/render3d.lua")
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 local compute_helpers = import("goluwa/render3d/compute_helpers.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -15,10 +16,6 @@ local width = pvars.Setup2{
 }
 pvars.EndGroup()
 local DIRECTIONS = {horizontal = "ivec2(1, 0)", vertical = "ivec2(0, 1)"}
-
-local function is_lighting_enabled()
-	return render3d.IsPassEnabled("lighting")
-end
 
 local function get_shader(direction, combine)
 	return compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("sss_data") .. [[
@@ -135,49 +132,53 @@ local function get_block(source_texture_getter, combine)
 	}
 end
 
-return {
-	{
-		Name = "subsurface_blur",
-		ComputePass = true,
-		IsEnabled = is_lighting_enabled,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		FramebufferCount = 1,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {{binding_index = 0, attachment = "color", dst_stage = "compute"}},
-		UniformBuffers = {
-			get_block(function()
-				return render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("subsurface_diffuse")
-			end),
-		},
-		CustomDeclarations = [[
+return RenderPass.RegisterPass{
+	Name = "subsurface",
+	Group = "subsurface",
+	Requires = {"lighting"},
+	After = {"lighting"},
+	Pipelines = {
+		{
+			Name = "subsurface_blur",
+			ComputePass = true,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			FramebufferCount = 1,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {{binding_index = 0, attachment = "color", dst_stage = "compute"}},
+			UniformBuffers = {
+				get_block(function()
+					return render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("subsurface_diffuse")
+				end),
+			},
+			CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 		]],
-		Shader = get_shader("horizontal", false),
-	},
-	{
-		Name = "subsurface",
-		ComputePass = true,
-		IsEnabled = is_lighting_enabled,
-		ColorFormat = {{"r8_unorm", {"unused", "r"}}},
-		FramebufferCount = 1,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {
-			{
-				binding_index = 0,
-				dst_stage = "fragment",
-				get_texture = function()
-					return render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("color")
-				end,
+			Shader = get_shader("horizontal", false),
+		},
+		{
+			Name = "subsurface",
+			ComputePass = true,
+			ColorFormat = {{"r8_unorm", {"unused", "r"}}},
+			FramebufferCount = 1,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {
+				{
+					binding_index = 0,
+					dst_stage = "fragment",
+					get_texture = function()
+						return render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("color")
+					end,
+				},
 			},
-		},
-		UniformBuffers = {
-			get_block(function()
-				return render3d.pipelines.subsurface_blur:GetFramebuffer(1):GetAttachment("color")
-			end),
-		},
-		CustomDeclarations = [[
+			UniformBuffers = {
+				get_block(function()
+					return render3d.pipelines.subsurface_blur:GetFramebuffer(1):GetAttachment("color")
+				end),
+			},
+			CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform image2D scene_color;
 		]],
-		Shader = get_shader("vertical", true),
+			Shader = get_shader("vertical", true),
+		},
 	},
 }

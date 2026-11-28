@@ -1,4 +1,5 @@
 local render3d = import("goluwa/render3d/render3d.lua")
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 local gbuffer_inspect = import("goluwa/render3d/gbuffer_inspect.lua")
 local entries = gbuffer_inspect.GetEntries()
@@ -129,48 +130,51 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 		gbuffer_inspect.TARGETS,
 		gbuffer_inspect.FIELD
 	)
-return {
-	{
-		Name = "gbuffer_inspect",
-		Resolution = "internal",
-		LazyFramebuffers = true,
-		IsEnabled = function()
-			return gbuffer_inspect.IsActive()
-		end,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "debug_data",
-					Block = {
-						render3d.camera_block,
-						gbuffer_layout.block,
-						{"mode", "int"},
-						{"index", "int"},
-						{"channel", "int"},
-						{"normal_source", "int"},
-						{"mask_low", "int"},
-						{"mask_high", "int"},
-						{"count", "int"},
+return RenderPass.RegisterPass{
+	Name = "gbuffer_inspect",
+	Pipelines = {
+		{
+			Name = "gbuffer_inspect",
+			Resolution = "internal",
+			LazyFramebuffers = true,
+			IsEnabled = function()
+				return gbuffer_inspect.IsActive()
+			end,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "debug_data",
+						Block = {
+							render3d.camera_block,
+							gbuffer_layout.block,
+							{"mode", "int"},
+							{"index", "int"},
+							{"channel", "int"},
+							{"normal_source", "int"},
+							{"mask_low", "int"},
+							{"mask_high", "int"},
+							{"count", "int"},
+						},
+						Write = function(self, block)
+							render3d.WriteCameraBlock(self, block)
+							gbuffer_layout.WriteBlock(self, block)
+							block.mode = gbuffer_inspect.GetMode()
+							block.index = gbuffer_inspect.GetMode() == gbuffer_inspect.TARGET and
+								gbuffer_inspect.GetTargetIndex() or
+								gbuffer_inspect.GetEntryIndex()
+							block.channel = gbuffer_inspect.GetChannelIndex()
+							block.normal_source = gbuffer_inspect.GetNormalSourceIndex()
+							block.mask_low, block.mask_high, block.count = gbuffer_inspect.GetTileMask()
+							return block
+						end,
 					},
-					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						gbuffer_layout.WriteBlock(self, block)
-						block.mode = gbuffer_inspect.GetMode()
-						block.index = gbuffer_inspect.GetMode() == gbuffer_inspect.TARGET and
-							gbuffer_inspect.GetTargetIndex() or
-							gbuffer_inspect.GetEntryIndex()
-						block.channel = gbuffer_inspect.GetChannelIndex()
-						block.normal_source = gbuffer_inspect.GetNormalSourceIndex()
-						block.mask_low, block.mask_high, block.count = gbuffer_inspect.GetTileMask()
-						return block
-					end,
 				},
+				Shader = shader,
 			},
-			Shader = shader,
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 }

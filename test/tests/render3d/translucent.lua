@@ -34,7 +34,7 @@ end
 T.Test3D("Graphics render3d translucent materials draw forward over the lit scene", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/light_grid.lua").pass,
+			import("goluwa/render3d/passes/light_grid.lua"),
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/volumetric_fog.lua"),
@@ -104,7 +104,7 @@ end)
 T.Test3D("Graphics render3d refractive materials transmit and blur what is behind them", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/light_grid.lua").pass,
+			import("goluwa/render3d/passes/light_grid.lua"),
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/volumetric_fog.lua"),
@@ -185,7 +185,7 @@ end)
 T.Test3D("Graphics render3d translucent surfaces blend in depth order, whatever order they draw in", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/light_grid.lua").pass,
+			import("goluwa/render3d/passes/light_grid.lua"),
 			import("goluwa/render3d/passes/gbuffer.lua"),
 			import("goluwa/render3d/passes/lighting.lua"),
 			import("goluwa/render3d/passes/volumetric_fog.lua"),

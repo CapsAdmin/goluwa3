@@ -13,7 +13,7 @@ local Rect = import("goluwa/structs/rect.lua")
 local Camera3D = import("goluwa/render3d/camera3d.lua")
 local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local quality = import("goluwa/render3d/quality.lua")
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local gbuffer_inspect = import("goluwa/render3d/gbuffer_inspect.lua")
 local atmosphere = import("goluwa/render3d/atmosphere.lua")
 local envprobe = import("goluwa/render3d/envprobe.lua")
@@ -390,84 +390,59 @@ function render3d.WithRenderContext(context, callback)
 	return a, b, c, d
 end
 
-local default_passes = {
-	{"light_grid", "goluwa/render3d/light_grid.lua", group = "lighting"},
-	{
-		"air_grid",
-		"goluwa/render3d/passes/air_grid.lua",
-		group = "global illumination",
-	},
-	{"gbuffer", "goluwa/render3d/passes/gbuffer.lua"},
-	{"clouds", "goluwa/render3d/passes/clouds.lua"},
-	{"terrain_shadow", "goluwa/render3d/passes/terrain_shadow.lua"},
-	{
-		"ambient_occlusion",
-		"goluwa/render3d/passes/ambient_occlusion.lua",
-		group = "ambient occlusion",
-	},
-	{
-		"radiance_cache",
-		"goluwa/render3d/passes/radiance_cache.lua",
-		group = "global illumination",
-		gi = "probes",
-	},
-	{
-		"radiance",
-		"goluwa/render3d/passes/radiance.lua",
-		group = "global illumination",
-	},
-	{
-		"fluid_volumes",
-		"goluwa/render3d/passes/fluid_volumes.lua",
-		group = "fluid volumes",
-	},
-	{"ray_shadows", "goluwa/render3d/passes/ray_shadows.lua"},
-	{"caustics", "goluwa/render3d/passes/caustics.lua", optional = true},
-	{"lighting", "goluwa/render3d/passes/lighting.lua", group = "lighting"},
-	{"path_trace", "goluwa/render3d/passes/path_trace.lua", optional = true},
-	{"subsurface", "goluwa/render3d/passes/subsurface.lua", group = "subsurface"},
-	{"water", "goluwa/render3d/passes/water.lua", group = "water"},
-	{
-		"volumetric_fog",
-		"goluwa/render3d/passes/volumetric_fog.lua",
-		group = "volumetrics",
-	},
-	{"mirage", "goluwa/render3d/passes/mirage.lua", group = "mirage"},
-	{"camera_medium", "goluwa/render3d/passes/camera_medium.lua"},
-	{"particles", "goluwa/render3d/passes/particles.lua", group = "particles"},
-	{"translucent", "goluwa/render3d/passes/translucent.lua", group = "translucency"},
-	{
-		"forward_overlay",
-		"goluwa/render3d/passes/forward_overlay.lua",
-		group = "post processing",
-	},
-	{"edge_aa", "goluwa/render3d/passes/edge_aa.lua"},
-	{"taa", "goluwa/render3d/passes/taa.lua", group = "anti aliasing"},
-	{"dlss", "goluwa/render3d/passes/dlss.lua", group = "anti aliasing"},
-	{"ssaa", "goluwa/render3d/passes/ssaa.lua"},
-	{"fxaa", "goluwa/render3d/passes/fxaa.lua"},
-	{"easu", "goluwa/render3d/passes/easu.lua"},
-	{"effects_post", "goluwa/render3d/passes/effects_post.lua"},
-	{"dof", "goluwa/render3d/passes/dof.lua", group = "post processing"},
-	{"motion_blur", "goluwa/render3d/passes/motion_blur.lua", group = "motion blur"},
-	{
-		"mirage_shimmer",
-		"goluwa/render3d/passes/mirage_shimmer.lua",
-		group = "mirage",
-	},
-	{"screen_fields", "goluwa/render3d/passes/screen_fields.lua"},
-	{
-		"ambient_occlusion_debug",
-		"goluwa/render3d/passes/ambient_occlusion_debug.lua",
-	},
-	{"gbuffer_inspect", "goluwa/render3d/passes/gbuffer_inspect.lua"},
-	{"blit", "goluwa/render3d/passes/blit.lua", group = "post processing"},
+local default_pass_paths = {
+	"goluwa/render3d/passes/light_grid.lua",
+	"goluwa/render3d/passes/air_grid.lua",
+	"goluwa/render3d/passes/gbuffer.lua",
+	"goluwa/render3d/passes/clouds.lua",
+	"goluwa/render3d/passes/terrain_shadow.lua",
+	"goluwa/render3d/passes/ambient_occlusion.lua",
+	"goluwa/render3d/passes/radiance_cache.lua",
+	"goluwa/render3d/passes/radiance.lua",
+	"goluwa/render3d/passes/fluid_volumes.lua",
+	"goluwa/render3d/passes/ray_shadows.lua",
+	"goluwa/render3d/passes/caustics.lua",
+	"goluwa/render3d/passes/lighting.lua",
+	"goluwa/render3d/passes/path_trace.lua",
+	"goluwa/render3d/passes/subsurface.lua",
+	"goluwa/render3d/passes/water.lua",
+	"goluwa/render3d/passes/volumetric_fog.lua",
+	"goluwa/render3d/passes/mirage.lua",
+	"goluwa/render3d/passes/camera_medium.lua",
+	"goluwa/render3d/passes/particles.lua",
+	"goluwa/render3d/passes/translucent.lua",
+	"goluwa/render3d/passes/forward_overlay.lua",
+	"goluwa/render3d/passes/edge_aa.lua",
+	"goluwa/render3d/passes/taa.lua",
+	"goluwa/render3d/passes/dlss.lua",
+	"goluwa/render3d/passes/ssaa.lua",
+	"goluwa/render3d/passes/fxaa.lua",
+	"goluwa/render3d/passes/easu.lua",
+	"goluwa/render3d/passes/effects_post.lua",
+	"goluwa/render3d/passes/dof.lua",
+	"goluwa/render3d/passes/motion_blur.lua",
+	"goluwa/render3d/passes/mirage_shimmer.lua",
+	"goluwa/render3d/passes/screen_fields.lua",
+	"goluwa/render3d/passes/ambient_occlusion_debug.lua",
+	"goluwa/render3d/passes/gbuffer_inspect.lua",
+	"goluwa/render3d/passes/blit.lua",
 }
-local pass_vars = {}
+render3d.default_pass_paths = default_pass_paths
 render3d.bundles = render3d.bundles or table.weak("k")
 render3d.bundle_of_pipelines = render3d.bundle_of_pipelines or table.weak("k")
 local bundle_of_pipelines = render3d.bundle_of_pipelines
-pvars.StartGroup("Rendering", "Passes", {store = false, prefix = "pass_"})
+
+local function get_sorted_passes()
+	local names = {}
+
+	for i, path in ipairs(default_pass_paths) do
+		names[i] = import(path):GetName()
+	end
+
+	return RenderPass.GetSorted(names)
+end
+
+render3d.GetSortedPasses = get_sorted_passes
 
 local function rebuild_default_bundles()
 	for bundle in pairs(render3d.bundles) do
@@ -479,23 +454,12 @@ local function rebuild_default_bundles()
 	end
 end
 
-for _, entry in ipairs(default_passes) do
-	pass_vars[entry[1]] = pvars.Setup2{
-		key = "r_pass_" .. entry[1],
-		default = not entry.optional,
-		friendly = entry[1],
-		help = entry.optional and
-			"run the " .. entry[1] .. " pass, off skips every pipeline it adds. its pipelines are only built while it is on, so turning it on rebuilds the pipelines" or
-			"run the " .. entry[1] .. " pass, off skips every pipeline it adds",
-		callback = function(value, initial)
-			if entry.optional and not initial then rebuild_default_bundles() end
+event.AddListener("Render3DPassToggled", "render3d_optional_passes", function(name, value, initial)
+	if not initial and RenderPass.Get(name):GetOptional() then
+		rebuild_default_bundles()
+	end
+end)
 
-			event.Call("Render3DPassToggled", entry[1], value)
-		end,
-	}
-end
-
-pvars.EndGroup()
 pvars.StartGroup("Lighting", "Global illumination", {store = false})
 local radiance_cache = pvars.Setup2{
 	key = "r_radiance_cache",
@@ -510,18 +474,17 @@ local radiance_cache = pvars.Setup2{
 }
 pvars.EndGroup()
 
-local function is_gi_pass_wanted(name)
-	return name == radiance_cache:Get()
+function render3d.GetRadianceCacheMode()
+	return radiance_cache:Get()
 end
 
 function render3d.IsBundlePassEnabled(bundle, name)
-	return bundle.passes[name] == true and
-		pass_vars[name]:Get() and
-		not quality.Get().disabled_passes[name]
+	local pass = bundle.passes[name]
+	return pass ~= nil and pass:IsActive()
 end
 
 function render3d.HasPass(name)
-	return bundle_of_pipelines[render3d.pipelines].passes[name] == true
+	return bundle_of_pipelines[render3d.pipelines].passes[name] ~= nil
 end
 
 function render3d.IsPassEnabled(name)
@@ -640,115 +603,123 @@ local function fill_pipeline_bundle(bundle)
 	local filter = options.filter
 	local include_names = options.include_names
 	local exclude_names = options.exclude_names or {}
-	local pass_name_of_module = {}
+	local sorted = get_sorted_passes()
 	local output_pass_names = {}
 	bundle.variants = {}
 
-	for _, entry in ipairs(default_passes) do
-		local module = import(entry[2])
-		pass_name_of_module[entry[1] == "light_grid" and module.pass or module] = entry[1]
-
-		if entry[1] == "taa" or output_pass_names.taa then
-			output_pass_names[entry[1]] = true
+	for _, pass in ipairs(sorted) do
+		if pass:GetName() == "taa" or output_pass_names.taa then
+			output_pass_names[pass:GetName()] = true
 		end
-	end
-
-	local pass_of_config = {}
-	local pass_groups = {}
-
-	for _, entry in ipairs(default_passes) do
-		pass_groups[entry[1]] = entry.group
 	end
 
 	local passes = options.passes
 
-	if not passes then
-		passes = {}
+	if passes then
+		local present = {}
 
-		for _, entry in ipairs(default_passes) do
-			if
-				(
-					not entry.gi or
-					is_gi_pass_wanted(entry.gi)
-				) and
-				(
-					not entry.optional or
-					pass_vars[entry[1]]:Get()
-				)
-			then
-				local module = import(entry[2])
-				passes[#passes + 1] = entry[1] == "light_grid" and module.pass or module
-			end
+		for _, pass in ipairs(passes) do
+			present[pass:GetName()] = true
 		end
-	end
 
-	for _, module in ipairs(passes) do
-		local pass_name = pass_name_of_module[module]
-
-		if pass_name then
-			for _, config in ipairs(list.flatten({module})) do
-				pass_of_config[config] = pass_name
-			end
-		end
-	end
-
-	for _, source_config in ipairs(list.flatten(passes)) do
-		local name = source_config.Name
-
-		if
-			not exclude_names[name] and
-			(
-				not include_names or
-				include_names[name]
-			)
-			and
-			(
-				not filter or
-				filter(name, source_config) ~= false
-			)
-		then
-			local config = table.copy(source_config)
-			local pass_name = pass_of_config[source_config]
-
-			if pass_name then
-				local enabled_var = pass_vars[pass_name]
-				local is_enabled = config.IsEnabled
-				local is_fallback = config.Fallback == true
-				bundle.passes[pass_name] = true
-				config.TimingGroup = config.TimingGroup or pass_groups[pass_name]
-				config.IsEnabled = function()
-					return (
-							enabled_var:Get() and
-							not quality.Get().disabled_passes[pass_name]
-						) ~= is_fallback and
-						(
-							not is_enabled or
-							is_enabled()
-						)
+		for _, pass in ipairs(passes) do
+			for _, name in ipairs(pass:GetRequires()) do
+				if not present[name] then
+					error(
+						"render pass " .. pass:GetName() .. " requires the " .. name .. " pass, which is not in the bundle",
+						2
+					)
 				end
 			end
+		end
+	else
+		local built = {}
 
-			if framebuffer_size and not config.FramebufferSize then
-				config.FramebufferSize = {
-					x = framebuffer_size.x,
-					y = framebuffer_size.y,
-				}
+		for _, pass in ipairs(sorted) do
+			if pass:ShouldBuild() then built[pass:GetName()] = true end
+		end
+
+		local dropped = true
+
+		while dropped do
+			dropped = false
+
+			for _, pass in ipairs(sorted) do
+				if built[pass:GetName()] then
+					for _, name in ipairs(pass:GetRequires()) do
+						if not built[name] then
+							built[pass:GetName()] = nil
+							dropped = true
+
+							break
+						end
+					end
+				end
 			end
+		end
 
-			local internal_resolution = not config.FramebufferSize and
+		passes = {}
+
+		for _, pass in ipairs(sorted) do
+			if built[pass:GetName()] then passes[#passes + 1] = pass end
+		end
+	end
+
+	for _, pass in ipairs(passes) do
+		local pass_name = pass:GetName()
+
+		for _, source_config in ipairs(list.flatten(pass:GetPipelines())) do
+			local name = source_config.Name
+
+			if
+				not exclude_names[name] and
 				(
-					config.Resolution == "internal" or
-					config.Resolution == nil and
-					not output_pass_names[pass_name]
+					not include_names or
+					include_names[name]
 				)
+				and
+				(
+					not filter or
+					filter(name, source_config) ~= false
+				)
+			then
+				local config = table.copy(source_config)
+				local is_enabled = config.IsEnabled
+				local is_fallback = config.Fallback == true
+				config.TimingGroup = config.TimingGroup or
+					(
+						pass:GetGroup() ~= "" and
+						pass:GetGroup()
+					)
+					or
+					nil
+				config.IsEnabled = function()
+					return pass:IsActive() ~= is_fallback and (not is_enabled or is_enabled())
+				end
 
-			if internal_resolution then
-				config.FramebufferSize = render3d.GetInternalRenderSize
+				if framebuffer_size and not config.FramebufferSize then
+					config.FramebufferSize = {
+						x = framebuffer_size.x,
+						y = framebuffer_size.y,
+					}
+				end
+
+				local internal_resolution = not config.FramebufferSize and
+					(
+						config.Resolution == "internal" or
+						config.Resolution == nil and
+						not output_pass_names[pass_name]
+					)
+
+				if internal_resolution then
+					config.FramebufferSize = render3d.GetInternalRenderSize
+				end
+
+				local pipeline = create_pipeline(config, internal_resolution)
+				bundle.pipelines_i[#bundle.pipelines_i + 1] = pipeline
+				bundle.pipelines[name] = pipeline
+				bundle.passes[pass_name] = pass
 			end
-
-			local pipeline = create_pipeline(config, internal_resolution)
-			bundle.pipelines_i[#bundle.pipelines_i + 1] = pipeline
-			bundle.pipelines[name] = pipeline
 		end
 	end
 
@@ -897,22 +868,14 @@ function render3d.RebuildPipelineBundleAsync(bundle)
 end
 
 function render3d.ReloadPasses(paths)
-	local fresh = {}
-
 	for _, path in ipairs(paths) do
-		local old = import.loaded[path]
-
-		if old then
+		if import.loaded[path] then
 			import.loaded[path] = nil
-			fresh[old] = import(path)
+			import(path)
 		end
 	end
 
 	for bundle in pairs(render3d.bundles) do
-		for i, pass in ipairs(bundle.options.passes or {}) do
-			if fresh[pass] then bundle.options.passes[i] = fresh[pass] end
-		end
-
 		local ok, err = pcall(render3d.RebuildPipelineBundleAsync, bundle)
 
 		if not ok then logn("failed to rebuild pipelines: ", err) end
@@ -1052,14 +1015,10 @@ do
 end
 
 event.AddListener("ModulesReloaded", "render3d_pipelines", function(paths)
-	local pass_paths = {}
-
-	for _, entry in ipairs(default_passes) do
-		pass_paths[entry[2]] = true
-	end
-
 	for _, path in ipairs(paths) do
-		if pass_paths[path] then
+		local module = import.loaded[path]
+
+		if type(module) == "table" and module.Type == "render3d_pass" then
 			for bundle in pairs(render3d.bundles) do
 				local ok, err = pcall(render3d.RebuildPipelineBundle, bundle)
 

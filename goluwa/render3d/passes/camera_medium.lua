@@ -1,4 +1,5 @@
 local ffi = require("ffi")
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -41,71 +42,73 @@ local function probe_enabled()
 		ray_materials.HasBodies()
 end
 
-return {
-	{
-		Name = "camera_medium_probe",
-		ComputePass = true,
-		IsEnabled = function()
-			if probe_enabled() then return true end
+return RenderPass.RegisterPass{
+	Name = "camera_medium",
+	Pipelines = {
+		{
+			Name = "camera_medium_probe",
+			ComputePass = true,
+			IsEnabled = function()
+				if probe_enabled() then return true end
 
-			camera_inside = false
-			return false
-		end,
-		LocalSize = {x = 1, y = 1, z = 1},
-		DescriptorSets = optical_rays.RAY_QUERY and
-			scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute") or
-			nil,
-		StorageBuffers = {{binding_index = BINDING_PROBE}},
-		UniformBuffers = {
-			{
-				Name = "probe_data",
-				Block = {render3d.camera_block},
-				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					return block
-				end,
+				camera_inside = false
+				return false
+			end,
+			LocalSize = {x = 1, y = 1, z = 1},
+			DescriptorSets = optical_rays.RAY_QUERY and
+				scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute") or
+				nil,
+			StorageBuffers = {{binding_index = BINDING_PROBE}},
+			UniformBuffers = {
+				{
+					Name = "probe_data",
+					Block = {render3d.camera_block},
+					Write = function(self, block)
+						render3d.WriteCameraBlock(self, block)
+						return block
+					end,
+				},
 			},
-		},
-		OnPreDraw = function(self, cmd, frame, desc)
-			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
-			local slot = (
-					(
-						render.GetCurrentFrame() or
-						1
-					) - 1
-				) % math.max(render.GetSwapchainImageCount() or 1, 1) + 1
-			local buffer = probe_buffers[slot]
+			OnPreDraw = function(self, cmd, frame, desc)
+				scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
+				local slot = (
+						(
+							render.GetCurrentFrame() or
+							1
+						) - 1
+					) % math.max(render.GetSwapchainImageCount() or 1, 1) + 1
+				local buffer = probe_buffers[slot]
 
-			if buffer then
-				camera_inside = ffi.cast("uint32_t*", buffer:Map(0, 4))[0] ~= 0
-			else
-				buffer = render.CreateBuffer{
-					byte_size = 16,
-					buffer_usage = {"storage_buffer"},
-					memory_property = {"host_visible", "host_coherent"},
-					label = "camera_medium_probe",
-					data = ffi.new("uint8_t[16]"),
-				}
-				probe_buffers[slot] = buffer
-			end
+				if buffer then
+					camera_inside = ffi.cast("uint32_t*", buffer:Map(0, 4))[0] ~= 0
+				else
+					buffer = render.CreateBuffer{
+						byte_size = 16,
+						buffer_usage = {"storage_buffer"},
+						memory_property = {"host_visible", "host_coherent"},
+						label = "camera_medium_probe",
+						data = ffi.new("uint8_t[16]"),
+					}
+					probe_buffers[slot] = buffer
+				end
 
-			self:UpdateDescriptorSet("storage_buffer", desc, BINDING_PROBE, 0, buffer, buffer:GetSize())
-		end,
-		OnDraw = function(self, cmd, fb, frame, desc)
-			self:UploadConstants()
-			self.pipeline:Dispatch(cmd, 1, 1, 1, desc, self.dynamic_offsets)
-		end,
-		CustomDeclarations = [[
+				self:UpdateDescriptorSet("storage_buffer", desc, BINDING_PROBE, 0, buffer, buffer:GetSize())
+			end,
+			OnDraw = function(self, cmd, fb, frame, desc)
+				self:UploadConstants()
+				self.pipeline:Dispatch(cmd, 1, 1, 1, desc, self.dynamic_offsets)
+			end,
+			CustomDeclarations = [[
 			layout(std430, set = 0, binding = ]] .. BINDING_PROBE .. [[) buffer CameraMediumProbe {
 				uint probe_inside;
 			};
 		]] .. (
-				optical_rays.RAY_QUERY and
-				scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) or
-				""
-			),
-		Shader = optical_rays.RAY_QUERY and
-			[[
+					optical_rays.RAY_QUERY and
+					scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) or
+					""
+				),
+			Shader = optical_rays.RAY_QUERY and
+				[[
 			void main() {
 				uint inside = 1u;
 
@@ -134,90 +137,90 @@ return {
 				probe_inside = inside;
 			}
 		]] or
-			[[
+				[[
 			void main() {}
 		]],
-	},
-	{
-		Name = "camera_medium",
-		ComputePass = true,
-		IsEnabled = function()
-			return camera_inside and probe_enabled()
-		end,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		FramebufferCount = 1,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {{binding_index = BINDING_OUTPUT, attachment = "color", dst_stage = "fragment"}},
-		DescriptorSets = optical_rays.RAY_QUERY and
-			scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute") or
-			nil,
-		OnPreDraw = function(self, cmd, frame, desc)
-			if optical_rays.RAY_QUERY then
-				scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
-			end
-		end,
-		UniformBuffers = {
-			{
-				Name = "camera_medium_data",
-				Block = {
-					render3d.camera_block,
-					render3d.common_block,
-					gbuffer_layout.block,
-					post_source.pre_exposure_block,
-					medium_surface.block,
-					{"source_tex", "int"},
-					{"env_irradiance_tex", "int"},
-					{"env_tex", "int"},
-					{"sun_direction", "vec3"},
-					{"sun_radiance", "vec3"},
-					scene_hits.block,
-					atmosphere.GetBlockLayout(),
-					{"primary_sun_illuminance", "float"},
-				},
-				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					render3d.WriteCommonBlock(self, block)
-					medium_surface.WriteBlock(self, block)
-					gbuffer_layout.WriteBlock(self, block)
-					post_source.WritePreExposureBlock(self, block)
-					block.source_tex = self:GetTextureIndex(post_source.GetMirageTexture())
-					block.env_irradiance_tex = self:GetTextureIndex(render3d.GetEnvironmentIrradianceTexture())
-					block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
-					local lights = render3d.GetLights()
-					directional_shadows.GetPrimarySunDirection(lights):CopyToFloatPointer(block.sun_direction)
-					local color = directional_shadows.GetPrimarySunColor(lights) * directional_shadows.GetPrimarySunIlluminance(lights)
-					color:CopyToFloatPointer(block.sun_radiance)
-					scene_hits.WriteBlock(self, block)
-					atmosphere.WriteBlock(
-						self,
-						block,
-						render3d.GetCamera():GetPosition(),
-						directional_shadows.GetPrimarySunDirection(lights)
-					)
-					block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(lights)
-					return block
-				end,
-			},
-			scene_hits.GetRadianceCacheUniformBuffer(),
 		},
-		CustomDeclarations = [[
+		{
+			Name = "camera_medium",
+			ComputePass = true,
+			IsEnabled = function()
+				return camera_inside and probe_enabled()
+			end,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			FramebufferCount = 1,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {{binding_index = BINDING_OUTPUT, attachment = "color", dst_stage = "fragment"}},
+			DescriptorSets = optical_rays.RAY_QUERY and
+				scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute") or
+				nil,
+			OnPreDraw = function(self, cmd, frame, desc)
+				if optical_rays.RAY_QUERY then
+					scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
+				end
+			end,
+			UniformBuffers = {
+				{
+					Name = "camera_medium_data",
+					Block = {
+						render3d.camera_block,
+						render3d.common_block,
+						gbuffer_layout.block,
+						post_source.pre_exposure_block,
+						medium_surface.block,
+						{"source_tex", "int"},
+						{"env_irradiance_tex", "int"},
+						{"env_tex", "int"},
+						{"sun_direction", "vec3"},
+						{"sun_radiance", "vec3"},
+						scene_hits.block,
+						atmosphere.GetBlockLayout(),
+						{"primary_sun_illuminance", "float"},
+					},
+					Write = function(self, block)
+						render3d.WriteCameraBlock(self, block)
+						render3d.WriteCommonBlock(self, block)
+						medium_surface.WriteBlock(self, block)
+						gbuffer_layout.WriteBlock(self, block)
+						post_source.WritePreExposureBlock(self, block)
+						block.source_tex = self:GetTextureIndex(post_source.GetMirageTexture())
+						block.env_irradiance_tex = self:GetTextureIndex(render3d.GetEnvironmentIrradianceTexture())
+						block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
+						local lights = render3d.GetLights()
+						directional_shadows.GetPrimarySunDirection(lights):CopyToFloatPointer(block.sun_direction)
+						local color = directional_shadows.GetPrimarySunColor(lights) * directional_shadows.GetPrimarySunIlluminance(lights)
+						color:CopyToFloatPointer(block.sun_radiance)
+						scene_hits.WriteBlock(self, block)
+						atmosphere.WriteBlock(
+							self,
+							block,
+							render3d.GetCamera():GetPosition(),
+							directional_shadows.GetPrimarySunDirection(lights)
+						)
+						block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(lights)
+						return block
+					end,
+				},
+				scene_hits.GetRadianceCacheUniformBuffer(),
+			},
+			CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_color;
 			]] .. (
-				optical_rays.RAY_QUERY and
-				scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) or
-				""
-			) .. [[
-		]],
-		Shader = glsl_common.GetConstantsGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("camera_medium_data") .. post_source.GetPreExposureGLSL("camera_medium_data") .. screen_refraction.GetGLSL("camera_medium_data") .. ibl.GetEnvironmentGLSLCode() .. medium_common.GetGLSL() .. (
-				optical_rays.RAY_QUERY and
-				render3d.GetEmissiveGLSL() .. atmosphere.GetGLSLDefines("camera_medium_data", "camera_medium_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("camera_medium_data") .. medium_surface.GetGLSL("camera_medium_data") .. medium_surface.GetCausticGLSL(
-					"camera_medium_data",
-					{
-						name = "body_caustic",
-						params = "ray_material body",
-						gradient = "medium_surface_gradient(vec4(body.medium_wave_height, body.medium_wave_length, 0.0, 0.0), vec2(0.0), xz, filter_size, grad, hess);",
-					}
+					optical_rays.RAY_QUERY and
+					scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) or
+					""
 				) .. [[
+		]],
+			Shader = glsl_common.GetConstantsGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("camera_medium_data") .. post_source.GetPreExposureGLSL("camera_medium_data") .. screen_refraction.GetGLSL("camera_medium_data") .. ibl.GetEnvironmentGLSLCode() .. medium_common.GetGLSL() .. (
+					optical_rays.RAY_QUERY and
+					render3d.GetEmissiveGLSL() .. atmosphere.GetGLSLDefines("camera_medium_data", "camera_medium_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("camera_medium_data") .. medium_surface.GetGLSL("camera_medium_data") .. medium_surface.GetCausticGLSL(
+						"camera_medium_data",
+						{
+							name = "body_caustic",
+							params = "ray_material body",
+							gradient = "medium_surface_gradient(vec4(body.medium_wave_height, body.medium_wave_length, 0.0, 0.0), vec2(0.0), xz, filter_size, grad, hess);",
+						}
+					) .. [[
 			float get_pixel_footprint(float t) {
 				return t * 2.0 / (abs(camera_medium_data.projection[1][1]) * camera_medium_data.render_size.y);
 			}
@@ -242,10 +245,10 @@ return {
 			}
 
 			]] .. medium_common.GetShaftGLSL{
-					name = "camera_body_shaft",
-					params = "ray_material body, vec3 sun_dir, vec3 attenuation, float mu",
-					sample = "camera_body_shaft_sample(body, sun_dir, attenuation, mu, p)",
-				} .. [[
+						name = "camera_body_shaft",
+						params = "ray_material body, vec3 sun_dir, vec3 attenuation, float mu",
+						sample = "camera_body_shaft_sample(body, sun_dir, attenuation, mu, p)",
+					} .. [[
 
 		struct camera_body_view {
 			bool inside;
@@ -456,7 +459,7 @@ return {
 				imageStore(out_color, pos, vec4(seen, scene.a));
 			}
 		]] or
-				[[
+					[[
 			void main() {
 				ivec2 pos = get_screen_pos();
 
@@ -465,6 +468,7 @@ return {
 				imageStore(out_color, pos, texelFetch(TEXTURE(camera_medium_data.source_tex), pos, 0));
 			}
 		]]
-			),
+				),
+		},
 	},
 }

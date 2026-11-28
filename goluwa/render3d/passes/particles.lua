@@ -1,5 +1,10 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local particles = import("goluwa/render3d/particles.lua")
 import("goluwa/render3d/precipitation.lua")
 import("goluwa/render3d/particle_emitter_gpu.lua")
 import("goluwa/render3d/surface_condition_particles.lua")
-return particles.BuildSimulationPasses()
+return RenderPass.RegisterPass{
+	Name = "particles",
+	Group = "particles",
+	Pipelines = particles.BuildSimulationPasses(),
+}

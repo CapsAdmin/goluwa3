@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local glsl_common = import("goluwa/render3d/glsl_common.lua")
 local assets = import("goluwa/assets.lua")
 local system = import("goluwa/system.lua")
@@ -43,78 +44,81 @@ for i = 0, SAMPLE_COUNT - 1 do
 	SAMPLE_WEIGHT[i + 1] = string.format("%.7f", math.sqrt(outer * outer - inner * inner))
 end
 
-return {
-	{
-		Name = "ambient_occlusion",
-		ComputePass = true,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"bounce_ao", "rgba"}},
-			{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
-		},
-		FramebufferCount = 1,
-		Scale = SCALE,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {
-			{
-				binding_index = 0,
-				attachment = "bounce_ao",
-				dst_stage = "compute",
+return RenderPass.RegisterPass{
+	Name = "ambient_occlusion",
+	Group = "ambient occlusion",
+	Pipelines = {
+		{
+			Name = "ambient_occlusion",
+			ComputePass = true,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"bounce_ao", "rgba"}},
+				{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 			},
-			{
-				binding_index = 1,
-				attachment = "bent_normal",
-				dst_stage = "compute",
-			},
-		},
-		UniformBuffers = {
-			{
-				Name = "lighting_data",
-				Block = {
-					render3d.camera_block,
-					render3d.last_frame_block,
-					post_source.pre_exposure_block,
-					{"blue_noise_tex", "int"},
-					{"frame", "int"},
-					{"gi_enabled", "int"},
-					{"gi_strength", "float"},
-					{"radiance_cache_screen_tex", "int"},
-					{"radius", "float"},
-					{"screen_radius", "float"},
-					{"backface_threshold", "float"},
-					{"backface_boost", "float"},
-					{"inverse_max_slope", "float"},
-					gbuffer_layout.block,
+			FramebufferCount = 1,
+			Scale = SCALE,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {
+				{
+					binding_index = 0,
+					attachment = "bounce_ao",
+					dst_stage = "compute",
 				},
-				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					render3d.WriteLastFrameBlock(self, block)
-					post_source.WritePreExposureBlock(self, block)
-					block.blue_noise_tex = self:GetTextureIndex(
-						assert(
-							assets.GetTexture("textures/render/blue_noise.lua"),
-							"the blue noise texture is not registered"
-						)
-					)
-					block.frame = system.GetFrameNumber() % 4096
-					block.gi_enabled = ambient_occlusion.IsGIEnabled() and block.last_frame_tex ~= -1 and 1 or 0
-					block.gi_strength = ambient_occlusion.GetGIStrength()
-					local screen = gi.GetScreenTexture()
-					block.radiance_cache_screen_tex = screen and self:GetTextureIndex(screen) or -1
-					block.radius = ambient_occlusion.GetRadius()
-					block.screen_radius = ambient_occlusion.GetScreenRadius()
-					block.backface_threshold = ambient_occlusion.GetBackfaceThreshold()
-					block.backface_boost = ambient_occlusion.GetBackfaceBoost()
-					block.inverse_max_slope = 1 / ambient_occlusion.GetMaxSlopeCompensation()
-					gbuffer_layout.WriteBlock(self, block)
-					return block
-				end,
+				{
+					binding_index = 1,
+					attachment = "bent_normal",
+					dst_stage = "compute",
+				},
 			},
-		},
-		CustomDeclarations = [[
+			UniformBuffers = {
+				{
+					Name = "lighting_data",
+					Block = {
+						render3d.camera_block,
+						render3d.last_frame_block,
+						post_source.pre_exposure_block,
+						{"blue_noise_tex", "int"},
+						{"frame", "int"},
+						{"gi_enabled", "int"},
+						{"gi_strength", "float"},
+						{"radiance_cache_screen_tex", "int"},
+						{"radius", "float"},
+						{"screen_radius", "float"},
+						{"backface_threshold", "float"},
+						{"backface_boost", "float"},
+						{"inverse_max_slope", "float"},
+						gbuffer_layout.block,
+					},
+					Write = function(self, block)
+						render3d.WriteCameraBlock(self, block)
+						render3d.WriteLastFrameBlock(self, block)
+						post_source.WritePreExposureBlock(self, block)
+						block.blue_noise_tex = self:GetTextureIndex(
+							assert(
+								assets.GetTexture("textures/render/blue_noise.lua"),
+								"the blue noise texture is not registered"
+							)
+						)
+						block.frame = system.GetFrameNumber() % 4096
+						block.gi_enabled = ambient_occlusion.IsGIEnabled() and block.last_frame_tex ~= -1 and 1 or 0
+						block.gi_strength = ambient_occlusion.GetGIStrength()
+						local screen = gi.GetScreenTexture()
+						block.radiance_cache_screen_tex = screen and self:GetTextureIndex(screen) or -1
+						block.radius = ambient_occlusion.GetRadius()
+						block.screen_radius = ambient_occlusion.GetScreenRadius()
+						block.backface_threshold = ambient_occlusion.GetBackfaceThreshold()
+						block.backface_boost = ambient_occlusion.GetBackfaceBoost()
+						block.inverse_max_slope = 1 / ambient_occlusion.GetMaxSlopeCompensation()
+						gbuffer_layout.WriteBlock(self, block)
+						return block
+					end,
+				},
+			},
+			CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bent_normal;
 			]],
-		Shader = [[
+			Shader = [[
 			vec2 in_uv;
 
 			const int RAY_COUNT = ]] .. RAY_COUNT .. [[;
@@ -337,71 +341,71 @@ return {
 				set_color(bounce, ao, bent, -(lighting_data.view * vec4(world_pos, 1.0)).z);
 			}
 		]],
-	},
-	{
-		Name = "ambient_occlusion_temporal",
-		ComputePass = true,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"bounce_ao", "rgba"}},
-			{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 		},
-		FramebufferCount = 2,
-		Scale = SCALE,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {
-			{
-				binding_index = 0,
-				attachment = "bounce_ao",
-				dst_stage = "compute",
+		{
+			Name = "ambient_occlusion_temporal",
+			ComputePass = true,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"bounce_ao", "rgba"}},
+				{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 			},
-			{
-				binding_index = 1,
-				attachment = "bent_normal",
-				dst_stage = "compute",
-			},
-		},
-		UniformBuffers = {
-			{
-				Name = "temporal_data",
-				Block = {
-					gbuffer_layout.block,
-					post_source.pre_exposure_block,
-					{"raw_ao_tex", "int"},
-					{"raw_bent_tex", "int"},
-					{"history_ao_tex", "int"},
-					{"history_bent_tex", "int"},
+			FramebufferCount = 2,
+			Scale = SCALE,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {
+				{
+					binding_index = 0,
+					attachment = "bounce_ao",
+					dst_stage = "compute",
 				},
-				Write = function(self, block)
-					gbuffer_layout.WriteBlock(self, block)
-					post_source.WritePreExposureBlock(self, block)
-					local raw = render3d.pipelines.ambient_occlusion:GetFramebuffer(1)
-					block.raw_ao_tex = self:GetTextureIndex(raw:GetAttachment("bounce_ao"))
-					block.raw_bent_tex = self:GetTextureIndex(raw:GetAttachment("bent_normal"))
-					local frame = system.GetFrameNumber()
-
-					if self.history_framebuffers ~= self.framebuffers then
-						self.history_framebuffers = self.framebuffers
-						self.history_reset_frame = frame
-					end
-
-					if frame > self.history_reset_frame and render3d.ShouldUseLastFrameHistory() then
-						local history = self:GetFramebuffer((frame + 1) % 2 + 1)
-						block.history_ao_tex = self:GetTextureIndex(history:GetAttachment("bounce_ao"))
-						block.history_bent_tex = self:GetTextureIndex(history:GetAttachment("bent_normal"))
-					else
-						block.history_ao_tex = -1
-						block.history_bent_tex = -1
-					end
-
-					return block
-				end,
+				{
+					binding_index = 1,
+					attachment = "bent_normal",
+					dst_stage = "compute",
+				},
 			},
-		},
-		CustomDeclarations = [[
+			UniformBuffers = {
+				{
+					Name = "temporal_data",
+					Block = {
+						gbuffer_layout.block,
+						post_source.pre_exposure_block,
+						{"raw_ao_tex", "int"},
+						{"raw_bent_tex", "int"},
+						{"history_ao_tex", "int"},
+						{"history_bent_tex", "int"},
+					},
+					Write = function(self, block)
+						gbuffer_layout.WriteBlock(self, block)
+						post_source.WritePreExposureBlock(self, block)
+						local raw = render3d.pipelines.ambient_occlusion:GetFramebuffer(1)
+						block.raw_ao_tex = self:GetTextureIndex(raw:GetAttachment("bounce_ao"))
+						block.raw_bent_tex = self:GetTextureIndex(raw:GetAttachment("bent_normal"))
+						local frame = system.GetFrameNumber()
+
+						if self.history_framebuffers ~= self.framebuffers then
+							self.history_framebuffers = self.framebuffers
+							self.history_reset_frame = frame
+						end
+
+						if frame > self.history_reset_frame and render3d.ShouldUseLastFrameHistory() then
+							local history = self:GetFramebuffer((frame + 1) % 2 + 1)
+							block.history_ao_tex = self:GetTextureIndex(history:GetAttachment("bounce_ao"))
+							block.history_bent_tex = self:GetTextureIndex(history:GetAttachment("bent_normal"))
+						else
+							block.history_ao_tex = -1
+							block.history_bent_tex = -1
+						end
+
+						return block
+					end,
+				},
+			},
+			CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bent_normal;
 			]],
-		Shader = [[
+			Shader = [[
 			]] .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("temporal_data") .. post_source.GetPreExposureGLSL("temporal_data") .. [[
 
 			void main() {
@@ -505,52 +509,52 @@ return {
 				imageStore(out_bent_normal, pos, vec4(mix(current_bent.xyz, history_bent.xyz, history_weight), current_bent.w));
 			}
 		]],
-	},
-	{
-		Name = "ambient_occlusion_blur",
-		ComputePass = true,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"bounce_ao", "rgba"}},
-			{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 		},
-		FramebufferCount = 1,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {
-			{
-				binding_index = 0,
-				attachment = "bounce_ao",
-				dst_stage = "compute",
+		{
+			Name = "ambient_occlusion_blur",
+			ComputePass = true,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"bounce_ao", "rgba"}},
+				{"r16g16b16a16_sfloat", {"bent_normal", "rgba"}},
 			},
-			{
-				binding_index = 1,
-				attachment = "bent_normal",
-				dst_stage = "compute",
-			},
-		},
-		UniformBuffers = {
-			{
-				Name = "ao_blur_data",
-				Block = {
-					render3d.camera_block,
-					gbuffer_layout.block,
-					{"ao_tex", "int"},
-					{"bent_tex", "int"},
+			FramebufferCount = 1,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {
+				{
+					binding_index = 0,
+					attachment = "bounce_ao",
+					dst_stage = "compute",
 				},
-				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					gbuffer_layout.WriteBlock(self, block)
-					local framebuffer = render3d.pipelines.ambient_occlusion_temporal:GetFramebuffer(system.GetFrameNumber() % 2 + 1)
-					block.ao_tex = self:GetTextureIndex(framebuffer:GetAttachment("bounce_ao"))
-					block.bent_tex = self:GetTextureIndex(framebuffer:GetAttachment("bent_normal"))
-					return block
-				end,
+				{
+					binding_index = 1,
+					attachment = "bent_normal",
+					dst_stage = "compute",
+				},
 			},
-		},
-		CustomDeclarations = [[
+			UniformBuffers = {
+				{
+					Name = "ao_blur_data",
+					Block = {
+						render3d.camera_block,
+						gbuffer_layout.block,
+						{"ao_tex", "int"},
+						{"bent_tex", "int"},
+					},
+					Write = function(self, block)
+						render3d.WriteCameraBlock(self, block)
+						gbuffer_layout.WriteBlock(self, block)
+						local framebuffer = render3d.pipelines.ambient_occlusion_temporal:GetFramebuffer(system.GetFrameNumber() % 2 + 1)
+						block.ao_tex = self:GetTextureIndex(framebuffer:GetAttachment("bounce_ao"))
+						block.bent_tex = self:GetTextureIndex(framebuffer:GetAttachment("bent_normal"))
+						return block
+					end,
+				},
+			},
+			CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 			layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D out_bent_normal;
 			]],
-		Shader = [[
+			Shader = [[
 			]] .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("ao_blur_data") .. [[
 
 			void set_color(vec4 bounce_ao, vec3 bent) {
@@ -610,5 +614,6 @@ return {
 				}
 			}
 		]],
+		},
 	},
 }

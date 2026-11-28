@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
@@ -1225,4 +1226,8 @@ for _, pass in ipairs{
 	r[#r + 1] = pass
 end
 
-return r
+return RenderPass.RegisterPass{
+	Name = "blit",
+	Group = "post processing",
+	Pipelines = r,
+}

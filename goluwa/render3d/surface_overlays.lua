@@ -148,24 +148,17 @@ do
 		local render3d = import("goluwa/render3d/render3d.lua")
 		local passes = {}
 
-		for _, path in ipairs(PASS_PATHS) do
-			local old = import.loaded[path]
+		for i, path in ipairs(PASS_PATHS) do
 			import.loaded[path] = nil
-			passes[path] = {old = old, fresh = import(path)}
+			passes[i] = import(path)
 		end
 
 		for bundle in pairs(render3d.bundles) do
 			local names = {}
 
-			for _, path in ipairs(PASS_PATHS) do
-				local entry = passes[path]
-
-				for index, pass in ipairs(bundle.options.passes or {}) do
-					if pass == entry.old then bundle.options.passes[index] = entry.fresh end
-				end
-
-				for _, config in ipairs(entry.fresh) do
-					if bundle.pipelines[config.name] then names[#names + 1] = config.name end
+			for _, pass in ipairs(passes) do
+				for _, config in ipairs(list.flatten(pass:GetPipelines())) do
+					if bundle.pipelines[config.Name] then names[#names + 1] = config.Name end
 				end
 			end
 

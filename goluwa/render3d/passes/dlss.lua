@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local assets = import("goluwa/assets.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
@@ -31,41 +32,44 @@ local function guide_attachment(index)
 	return render3d.pipelines.dlss_guides:GetFramebuffer():GetAttachment(index)
 end
 
-return {
-	{
-		Name = "dlss_guides",
-		Resolution = "internal",
-		LazyFramebuffers = true,
-		IsEnabled = is_ray_reconstruction,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"diffuse_albedo", "rgba"}},
-			{"r16g16b16a16_sfloat", {"specular_albedo", "rgba"}},
-			{"r16g16b16a16_sfloat", {"normal_roughness", "rgba"}},
-			{"r16g16_sfloat", {"specular_motion", "rg"}},
-		},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "guide_data",
-					Block = {
-						render3d.camera_block,
-						render3d.prev_camera_block,
-						gbuffer_layout.block,
-						{"brdf_lut_tex", "int"},
-						{"hit_distance_tex", "int"},
-					},
-					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						render3d.WritePreviousCameraBlock(self, block)
-						gbuffer_layout.WriteBlock(self, block)
-						local hit_distance = get_hit_distance_texture()
-						block.hit_distance_tex = hit_distance and self:GetTextureIndex(hit_distance) or -1
-						block.brdf_lut_tex = self:GetTextureIndex(assert(assets.GetTexture("textures/render/brdf_lut.lua")))
-						return block
-					end,
-				},
+return RenderPass.RegisterPass{
+	Name = "dlss",
+	Group = "anti aliasing",
+	Pipelines = {
+		{
+			Name = "dlss_guides",
+			Resolution = "internal",
+			LazyFramebuffers = true,
+			IsEnabled = is_ray_reconstruction,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"diffuse_albedo", "rgba"}},
+				{"r16g16b16a16_sfloat", {"specular_albedo", "rgba"}},
+				{"r16g16b16a16_sfloat", {"normal_roughness", "rgba"}},
+				{"r16g16_sfloat", {"specular_motion", "rg"}},
 			},
-			Shader = glsl_common.GetLuminanceGLSL() .. ibl.GetBRDFGLSLCode() .. gbuffer_layout.GetDecodeGLSL("guide_data") .. [[
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "guide_data",
+						Block = {
+							render3d.camera_block,
+							render3d.prev_camera_block,
+							gbuffer_layout.block,
+							{"brdf_lut_tex", "int"},
+							{"hit_distance_tex", "int"},
+						},
+						Write = function(self, block)
+							render3d.WriteCameraBlock(self, block)
+							render3d.WritePreviousCameraBlock(self, block)
+							gbuffer_layout.WriteBlock(self, block)
+							local hit_distance = get_hit_distance_texture()
+							block.hit_distance_tex = hit_distance and self:GetTextureIndex(hit_distance) or -1
+							block.brdf_lut_tex = self:GetTextureIndex(assert(assets.GetTexture("textures/render/brdf_lut.lua")))
+							return block
+						end,
+					},
+				},
+				Shader = glsl_common.GetLuminanceGLSL() .. ibl.GetBRDFGLSLCode() .. gbuffer_layout.GetDecodeGLSL("guide_data") .. [[
 			void main() {
 				ivec2 pixel = ivec2(gl_FragCoord.xy);
 				float depth = gbuffer_depth(pixel);
@@ -103,60 +107,61 @@ return {
 				set_specular_motion(uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5));
 			}
 		]],
+			},
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
-	},
-	{
-		Name = "dlss",
-		ComputePass = true,
-		IsEnabled = is_enabled,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		FramebufferCount = 1,
-		LocalSize = {x = 8, y = 8, z = 1},
-		StorageImages = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
-		CustomDeclarations = [[
+		{
+			Name = "dlss",
+			ComputePass = true,
+			IsEnabled = is_enabled,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			FramebufferCount = 1,
+			LocalSize = {x = 8, y = 8, z = 1},
+			StorageImages = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
+			CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D dlss_output;
 		]],
-		Shader = [[
+			Shader = [[
 			void main() {
 			}
 		]],
-		OnDraw = function(self, cmd, fb, frame, desc)
-			local camera = render3d.GetCamera()
-			local viewport = camera:GetViewport()
-			local jitter = camera:GetJitter()
-			local color = post_source.GetSceneSourceTexture(self.name)
-			local output = fb:GetAttachment("color")
-			local ray_reconstruction = is_ray_reconstruction()
-			inputs.render_width = color:GetWidth()
-			inputs.render_height = color:GetHeight()
-			inputs.output_width = output:GetWidth()
-			inputs.output_height = output:GetHeight()
-			inputs.color = color
-			inputs.depth = gbuffer_layout.GetDepthTexture()
-			inputs.motion = gbuffer_layout.GetTexture("velocity")
-			inputs.output = output
-			inputs.jitter_x = jitter.x * inputs.render_width / viewport.w
-			inputs.jitter_y = jitter.y * inputs.render_height / viewport.h
-			inputs.reset = render3d.IsCameraCut()
-			inputs.motion_scale_x = -inputs.render_width
-			inputs.motion_scale_y = -inputs.render_height
+			OnDraw = function(self, cmd, fb, frame, desc)
+				local camera = render3d.GetCamera()
+				local viewport = camera:GetViewport()
+				local jitter = camera:GetJitter()
+				local color = post_source.GetSceneSourceTexture(self.name)
+				local output = fb:GetAttachment("color")
+				local ray_reconstruction = is_ray_reconstruction()
+				inputs.render_width = color:GetWidth()
+				inputs.render_height = color:GetHeight()
+				inputs.output_width = output:GetWidth()
+				inputs.output_height = output:GetHeight()
+				inputs.color = color
+				inputs.depth = gbuffer_layout.GetDepthTexture()
+				inputs.motion = gbuffer_layout.GetTexture("velocity")
+				inputs.output = output
+				inputs.jitter_x = jitter.x * inputs.render_width / viewport.w
+				inputs.jitter_y = jitter.y * inputs.render_height / viewport.h
+				inputs.reset = render3d.IsCameraCut()
+				inputs.motion_scale_x = -inputs.render_width
+				inputs.motion_scale_y = -inputs.render_height
 
-			if ray_reconstruction then
-				inputs.diffuse_albedo = guide_attachment(1)
-				inputs.specular_albedo = guide_attachment(2)
-				inputs.normals = guide_attachment(3)
-				inputs.specular_motion = guide_attachment(4)
-				inputs.hit_distance = get_hit_distance_texture()
-			end
+				if ray_reconstruction then
+					inputs.diffuse_albedo = guide_attachment(1)
+					inputs.specular_albedo = guide_attachment(2)
+					inputs.normals = guide_attachment(3)
+					inputs.specular_motion = guide_attachment(4)
+					inputs.hit_distance = get_hit_distance_texture()
+				end
 
-			dlss.Evaluate(
-				cmd,
-				ray_reconstruction and ngx.Feature.RayReconstruction or ngx.Feature.SuperSampling,
-				inputs
-			)
-		end,
+				dlss.Evaluate(
+					cmd,
+					ray_reconstruction and ngx.Feature.RayReconstruction or ngx.Feature.SuperSampling,
+					inputs
+				)
+			end,
+		},
 	},
 }

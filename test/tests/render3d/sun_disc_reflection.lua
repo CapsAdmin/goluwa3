@@ -6,13 +6,13 @@ local shapes = import("goluwa/render3d/shapes.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local FORWARD_PASSES = {
-	"goluwa/render3d/light_grid.lua",
+	"goluwa/render3d/passes/light_grid.lua",
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/passes/blit.lua",
 }
 local RADIANCE_PASSES = {
-	"goluwa/render3d/light_grid.lua",
+	"goluwa/render3d/passes/light_grid.lua",
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/passes/radiance_cache.lua",
 	"goluwa/render3d/passes/radiance.lua",
@@ -60,8 +60,7 @@ local function check_mirror(draw, pass_paths, frames)
 	local passes = {}
 
 	for i, path in ipairs(pass_paths) do
-		local module = import(path)
-		passes[i] = module.pass or module
+		passes[i] = import(path)
 	end
 
 	render3d.Initialize{passes = passes}
@@ -92,8 +91,7 @@ T.Test3DRayTracing("Graphics render3d a rough floor traced by the radiance pass 
 	local passes = {}
 
 	for i, path in ipairs(RADIANCE_PASSES) do
-		local module = import(path)
-		passes[i] = module.pass or module
+		passes[i] = import(path)
 	end
 
 	render3d.Initialize{passes = passes}

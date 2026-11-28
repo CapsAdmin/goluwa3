@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local event = import("goluwa/event.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -1250,4 +1251,8 @@ for _, extra in ipairs(translucent_extras.list) do
 	end
 end
 
-return passes
+return RenderPass.RegisterPass{
+	Name = "translucent",
+	Group = "translucency",
+	Pipelines = passes,
+}

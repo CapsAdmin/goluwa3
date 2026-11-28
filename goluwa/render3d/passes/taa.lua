@@ -1,4 +1,5 @@
 local Vec2 = import("goluwa/structs/vec2.lua")
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -68,97 +69,100 @@ local REPROJECT_GLSL = [[
 		return m > 0.0 ? min(a, b) / m : 0.0;
 	}
 ]]
-return {
-	{
-		Name = "taa_inputs",
-		Resolution = "internal",
-		IsEnabled = is_enabled,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"inputs", "rgba"}},
-			{"r16_sfloat", {"view_depth", "r"}},
-			{"r16g16_sfloat", {"translucency", "rg"}},
-		},
-		FramebufferCount = 2,
-		PreRender = function()
-			local camera = render3d.GetMainCamera()
-			render3d.previous_jitter = camera:GetJitter():Copy()
-
-			if not render3d.IsJitteredAntiAliasingEnabled() then
-				camera:SetJitter(ZERO)
-				return
-			end
-
-			local input = render3d.GetRenderSize()
-			local viewport = camera:GetViewport()
-			local i = system.GetFrameNumber() % get_jitter_phase_count(input, viewport) + 1
-			camera:SetJitter(
-				Vec2(
-					(halton(i, 2) - 0.5) * viewport.w / input.x,
-					(halton(i, 3) - 0.5) * viewport.h / input.y
-				)
-			)
-		end,
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "inputs_data",
-					Block = {
-						render3d.camera_block,
-						render3d.prev_camera_block,
-						{"source_tex", "int"},
-						{"water_distance_tex", "int"},
-						{"depth_tex", "int"},
-						{"velocity_tex", "int"},
-						{"translucent_motion_tex", "int"},
-						{"translucent_additive_tex", "int"},
-						post_source.pre_exposure_block,
-					},
-					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						render3d.WritePreviousCameraBlock(self, block)
-						local frame = system.GetFrameNumber()
-						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("taa"))
-						block.water_distance_tex = (
-								render3d.IsOceanEnabled() or
-								render3d.IsWaterEnabled()
-							) and
-							render3d.IsPassEnabled("water") and
-							render3d.pipelines.water.framebuffers and
-							self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(frame % 2 + 1):GetAttachment("water_distance")) or
-							-1
-						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
-						block.velocity_tex = render3d.velocity_enabled:Get() and
-							self:GetTextureIndex(gbuffer_layout.GetTexture("velocity")) or
-							-1
-						block.translucent_motion_tex = render3d.IsPassEnabled("translucent") and
-							self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("motion")) or
-							-1
-						block.translucent_additive_tex = render3d.IsPassEnabled("translucent") and
-							self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("additive")) or
-							-1
-						post_source.WritePreExposureBlock(self, block)
-						local size = render.GetRenderImageSize()
-						local input = render3d.GetRenderSize()
-						local state = frame_state
-						state.history_valid = (
-								not render3d.IsCameraCut() and
-								state.last_frame == frame - 1 and
-								state.last_width == size.x and
-								state.last_height == size.y and
-								state.last_input_width == input.x and
-								state.last_input_height == input.y
-							)
-							and
-							1 or
-							0
-						state.last_frame = frame
-						state.last_width, state.last_height = size.x, size.y
-						state.last_input_width, state.last_input_height = input.x, input.y
-						return block
-					end,
-				},
+return RenderPass.RegisterPass{
+	Name = "taa",
+	Group = "anti aliasing",
+	Pipelines = {
+		{
+			Name = "taa_inputs",
+			Resolution = "internal",
+			IsEnabled = is_enabled,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"inputs", "rgba"}},
+				{"r16_sfloat", {"view_depth", "r"}},
+				{"r16g16_sfloat", {"translucency", "rg"}},
 			},
-			Shader = REPROJECT_GLSL .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("inputs_data") .. EXPOSURE_GLSL .. screen_reconstruct.GetViewRayFromUVGLSL("inputs_data") .. screen_reconstruct.GetViewDepthGLSL("inputs_data") .. screen_reconstruct.GetViewPosGLSL("inputs_data") .. [[
+			FramebufferCount = 2,
+			PreRender = function()
+				local camera = render3d.GetMainCamera()
+				render3d.previous_jitter = camera:GetJitter():Copy()
+
+				if not render3d.IsJitteredAntiAliasingEnabled() then
+					camera:SetJitter(ZERO)
+					return
+				end
+
+				local input = render3d.GetRenderSize()
+				local viewport = camera:GetViewport()
+				local i = system.GetFrameNumber() % get_jitter_phase_count(input, viewport) + 1
+				camera:SetJitter(
+					Vec2(
+						(halton(i, 2) - 0.5) * viewport.w / input.x,
+						(halton(i, 3) - 0.5) * viewport.h / input.y
+					)
+				)
+			end,
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "inputs_data",
+						Block = {
+							render3d.camera_block,
+							render3d.prev_camera_block,
+							{"source_tex", "int"},
+							{"water_distance_tex", "int"},
+							{"depth_tex", "int"},
+							{"velocity_tex", "int"},
+							{"translucent_motion_tex", "int"},
+							{"translucent_additive_tex", "int"},
+							post_source.pre_exposure_block,
+						},
+						Write = function(self, block)
+							render3d.WriteCameraBlock(self, block)
+							render3d.WritePreviousCameraBlock(self, block)
+							local frame = system.GetFrameNumber()
+							block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("taa"))
+							block.water_distance_tex = (
+									render3d.IsOceanEnabled() or
+									render3d.IsWaterEnabled()
+								) and
+								render3d.IsPassEnabled("water") and
+								render3d.pipelines.water.framebuffers and
+								self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(frame % 2 + 1):GetAttachment("water_distance")) or
+								-1
+							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
+							block.velocity_tex = render3d.velocity_enabled:Get() and
+								self:GetTextureIndex(gbuffer_layout.GetTexture("velocity")) or
+								-1
+							block.translucent_motion_tex = render3d.IsPassEnabled("translucent") and
+								self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("motion")) or
+								-1
+							block.translucent_additive_tex = render3d.IsPassEnabled("translucent") and
+								self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("additive")) or
+								-1
+							post_source.WritePreExposureBlock(self, block)
+							local size = render.GetRenderImageSize()
+							local input = render3d.GetRenderSize()
+							local state = frame_state
+							state.history_valid = (
+									not render3d.IsCameraCut() and
+									state.last_frame == frame - 1 and
+									state.last_width == size.x and
+									state.last_height == size.y and
+									state.last_input_width == input.x and
+									state.last_input_height == input.y
+								)
+								and
+								1 or
+								0
+							state.last_frame = frame
+							state.last_width, state.last_height = size.x, size.y
+							state.last_input_width, state.last_input_height = input.x, input.y
+							return block
+						end,
+					},
+				},
+				Shader = REPROJECT_GLSL .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("inputs_data") .. EXPOSURE_GLSL .. screen_reconstruct.GetViewRayFromUVGLSL("inputs_data") .. screen_reconstruct.GetViewDepthGLSL("inputs_data") .. screen_reconstruct.GetViewPosGLSL("inputs_data") .. [[
 			void main() {
 				ivec2 size = textureSize(TEXTURE(inputs_data.depth_tex), 0);
 				ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -227,42 +231,42 @@ return {
 				set_translucency(vec2(reactive, transparency));
 			}
 		]],
-		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
-	},
-	{
-		Name = "taa_reactivity",
-		Resolution = "internal",
-		IsEnabled = is_enabled,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"masks", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "reactivity_data",
-					Block = {
-						{"jitter_delta", "vec2"},
-						{"inputs_tex", "int"},
-						{"view_depth_tex", "int"},
-						{"translucency_tex", "int"},
-						{"prev_inputs_tex", "int"},
-						{"prev_view_depth_tex", "int"},
-						{"history_valid", "int"},
-					},
-					Write = function(self, block)
-						write_jitter_delta(block)
-						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
-						block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
-						block.translucency_tex = self:GetTextureIndex(attachment("taa_inputs", false, "translucency"))
-						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
-						block.prev_view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", true, "view_depth"))
-						block.history_valid = frame_state.history_valid
-						return block
-					end,
-				},
 			},
-			Shader = REPROJECT_GLSL .. [[
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
+		},
+		{
+			Name = "taa_reactivity",
+			Resolution = "internal",
+			IsEnabled = is_enabled,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"masks", "rgba"}}},
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "reactivity_data",
+						Block = {
+							{"jitter_delta", "vec2"},
+							{"inputs_tex", "int"},
+							{"view_depth_tex", "int"},
+							{"translucency_tex", "int"},
+							{"prev_inputs_tex", "int"},
+							{"prev_view_depth_tex", "int"},
+							{"history_valid", "int"},
+						},
+						Write = function(self, block)
+							write_jitter_delta(block)
+							block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
+							block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
+							block.translucency_tex = self:GetTextureIndex(attachment("taa_inputs", false, "translucency"))
+							block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
+							block.prev_view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", true, "view_depth"))
+							block.history_valid = frame_state.history_valid
+							return block
+						end,
+					},
+				},
+				Shader = REPROJECT_GLSL .. [[
 			const ivec2 CROSS[5] = ivec2[5](ivec2(0, 0), ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
 
 			ivec2 size;
@@ -350,44 +354,44 @@ return {
 				set_masks(vec4(max(divergence, transparency), disocclusion, shading_difference, reactive_input));
 			}
 		]],
-		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
-	},
-	{
-		Name = "taa_shading",
-		Resolution = "internal",
-		IsEnabled = is_enabled,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"reactivity", "rgba"}},
-			{"r16g16b16a16_sfloat", {"luma_history", "rgba"}},
-		},
-		FramebufferCount = 2,
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "shading_data",
-					Block = {
-						{"jitter_delta", "vec2"},
-						{"masks_tex", "int"},
-						{"inputs_tex", "int"},
-						{"prev_inputs_tex", "int"},
-						{"prev_luma_history_tex", "int"},
-						{"history_valid", "int"},
-					},
-					Write = function(self, block)
-						write_jitter_delta(block)
-						block.masks_tex = self:GetTextureIndex(render3d.pipelines.taa_reactivity:GetFramebuffer():GetAttachment("masks"))
-						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
-						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
-						block.prev_luma_history_tex = self:GetTextureIndex(attachment("taa_shading", true, "luma_history"))
-						block.history_valid = frame_state.history_valid
-						return block
-					end,
-				},
 			},
-			Shader = REPROJECT_GLSL .. [[
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
+		},
+		{
+			Name = "taa_shading",
+			Resolution = "internal",
+			IsEnabled = is_enabled,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"reactivity", "rgba"}},
+				{"r16g16b16a16_sfloat", {"luma_history", "rgba"}},
+			},
+			FramebufferCount = 2,
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "shading_data",
+						Block = {
+							{"jitter_delta", "vec2"},
+							{"masks_tex", "int"},
+							{"inputs_tex", "int"},
+							{"prev_inputs_tex", "int"},
+							{"prev_luma_history_tex", "int"},
+							{"history_valid", "int"},
+						},
+						Write = function(self, block)
+							write_jitter_delta(block)
+							block.masks_tex = self:GetTextureIndex(render3d.pipelines.taa_reactivity:GetFramebuffer():GetAttachment("masks"))
+							block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
+							block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
+							block.prev_luma_history_tex = self:GetTextureIndex(attachment("taa_shading", true, "luma_history"))
+							block.history_valid = frame_state.history_valid
+							return block
+						end,
+					},
+				},
+				Shader = REPROJECT_GLSL .. [[
 			void main() {
 				ivec2 size = textureSize(TEXTURE(shading_data.masks_tex), 0);
 				ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -449,54 +453,54 @@ return {
 				set_luma_history(luma_history);
 			}
 		]],
-		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
-	},
-	{
-		Name = "taa",
-		IsEnabled = is_enabled,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"color", "rgba"}},
-			{"r16g16_sfloat", {"history_state", "rg"}},
-			{"r16g16b16a16_sfloat", {"linear_color", "rgba"}},
-		},
-		FramebufferCount = 2,
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "taa_data",
-					Block = {
-						render3d.camera_block,
-						{"jitter_phase_count", "float"},
-						{"source_tex", "int"},
-						{"history_tex", "int"},
-						{"history_state_tex", "int"},
-						{"linear_history_tex", "int"},
-						{"inputs_tex", "int"},
-						{"view_depth_tex", "int"},
-						{"reactivity_tex", "int"},
-						post_source.pre_exposure_block,
-						{"history_valid", "int"},
-					},
-					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						block.jitter_phase_count = get_jitter_phase_count(render3d.GetRenderSize(), render3d.GetCamera():GetViewport())
-						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("taa"))
-						block.history_tex = self:GetTextureIndex(attachment("taa", true, "color"))
-						block.history_state_tex = self:GetTextureIndex(attachment("taa", true, "history_state"))
-						block.linear_history_tex = self:GetTextureIndex(attachment("taa", true, "linear_color"))
-						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
-						block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
-						block.reactivity_tex = self:GetTextureIndex(attachment("taa_shading", false, "reactivity"))
-						post_source.WritePreExposureBlock(self, block)
-						block.history_valid = frame_state.history_valid
-						return block
-					end,
-				},
 			},
-			Shader = [[
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
+		},
+		{
+			Name = "taa",
+			IsEnabled = is_enabled,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"color", "rgba"}},
+				{"r16g16_sfloat", {"history_state", "rg"}},
+				{"r16g16b16a16_sfloat", {"linear_color", "rgba"}},
+			},
+			FramebufferCount = 2,
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "taa_data",
+						Block = {
+							render3d.camera_block,
+							{"jitter_phase_count", "float"},
+							{"source_tex", "int"},
+							{"history_tex", "int"},
+							{"history_state_tex", "int"},
+							{"linear_history_tex", "int"},
+							{"inputs_tex", "int"},
+							{"view_depth_tex", "int"},
+							{"reactivity_tex", "int"},
+							post_source.pre_exposure_block,
+							{"history_valid", "int"},
+						},
+						Write = function(self, block)
+							render3d.WriteCameraBlock(self, block)
+							block.jitter_phase_count = get_jitter_phase_count(render3d.GetRenderSize(), render3d.GetCamera():GetViewport())
+							block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("taa"))
+							block.history_tex = self:GetTextureIndex(attachment("taa", true, "color"))
+							block.history_state_tex = self:GetTextureIndex(attachment("taa", true, "history_state"))
+							block.linear_history_tex = self:GetTextureIndex(attachment("taa", true, "linear_color"))
+							block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
+							block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
+							block.reactivity_tex = self:GetTextureIndex(attachment("taa_shading", false, "reactivity"))
+							post_source.WritePreExposureBlock(self, block)
+							block.history_valid = frame_state.history_valid
+							return block
+						end,
+					},
+				},
+				Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("taa_data") .. EXPOSURE_GLSL .. screen_reconstruct.GetViewDepthGLSL("taa_data") .. REPROJECT_GLSL .. [[
 			const float AVERAGE_LANCZOS_WEIGHT_PER_FRAME = 0.74 / 16.0;
 			const float ACCUMULATION_ADDED_PER_FRAME = 1.0 / 3.0;
@@ -742,16 +746,17 @@ return {
 				set_linear_color(vec4(min(mix(linear_history, linear_center, linear_blend), vec3(FP16_MAX)), 1.0));
 			}
 		]],
+			},
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
-	},
-	rcas.BuildPass{
-		name = "taa_sharpen",
-		is_enabled = is_enabled,
-		get_source_texture = function()
-			return attachment("taa", false, "color")
-		end,
+		rcas.BuildPass{
+			name = "taa_sharpen",
+			is_enabled = is_enabled,
+			get_source_texture = function()
+				return attachment("taa", false, "color")
+			end,
+		},
 	},
 }

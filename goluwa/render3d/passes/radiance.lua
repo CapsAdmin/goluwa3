@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local render = import("goluwa/render/render.lua")
 local assets = import("goluwa/assets.lua")
 local system = import("goluwa/system.lua")
@@ -3487,23 +3488,33 @@ local function pass_filter(iteration)
 	}
 end
 
-if not render.GetDevice().ray_query_supported then return {} end
+if not render.GetDevice().ray_query_supported then
+	return RenderPass.RegisterPass{
+		Name = "radiance",
+		Group = "global illumination",
+		Pipelines = {},
+	}
+end
 
-return {
-	pass_pick(),
-	pass_rays(),
-	pass_trace(),
-	pass_hit_shade(),
-	pass_hit_probe_light(),
-	pass_candidates(),
-	pass_specular_emitters(),
-	pass_specular_emitters_spatial(),
-	pass_excess(),
-	pass_temporal(),
-	pass_spatial(),
-	pass_accumulate(),
-	pass_filter(0),
-	pass_filter(1),
-	pass_filter(2),
-	pass_filter(3),
+return RenderPass.RegisterPass{
+	Name = "radiance",
+	Group = "global illumination",
+	Pipelines = {
+		pass_pick(),
+		pass_rays(),
+		pass_trace(),
+		pass_hit_shade(),
+		pass_hit_probe_light(),
+		pass_candidates(),
+		pass_specular_emitters(),
+		pass_specular_emitters_spatial(),
+		pass_excess(),
+		pass_temporal(),
+		pass_spatial(),
+		pass_accumulate(),
+		pass_filter(0),
+		pass_filter(1),
+		pass_filter(2),
+		pass_filter(3),
+	},
 }

@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local ibl = import("goluwa/render3d/ibl.lua")
@@ -27,7 +28,7 @@ T.Test3D("Graphics render3d reflection sampling covers resized odd dimensions", 
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/passes/gbuffer.lua"),
-			mapping_pass,
+			RenderPass.New{Name = "test", Pipelines = {mapping_pass}},
 			import("goluwa/render3d/passes/blit.lua"),
 		},
 	}

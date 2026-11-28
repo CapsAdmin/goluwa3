@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
@@ -13,51 +14,54 @@ local mirage = import("goluwa/render3d/mirage.lua")
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}
 local SCREEN_EDGE_BLEND = 0.03
 local TRACE_REACH = 16
-return {
-	{
-		Name = "mirage_heat",
-		ComputePass = true,
-		IsEnabled = mirage.IsActive,
-		ColorFormat = {{"r16_sfloat", {"heat", "r"}}},
-		FramebufferCount = 1,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {{binding_index = 0, attachment = "heat", dst_stage = {"compute", "fragment"}}},
-		UniformBuffers = {
-			{
-				Name = "heat_data",
-				Block = {
-					render3d.camera_block,
-					gbuffer_layout.block,
-					mirage.block,
-					{"water_distance_tex", "int"},
-					{"shadows", scene_lights.BuildShadowsBlockLayout()},
+return RenderPass.RegisterPass{
+	Name = "mirage",
+	Group = "mirage",
+	Pipelines = {
+		{
+			Name = "mirage_heat",
+			ComputePass = true,
+			IsEnabled = mirage.IsActive,
+			ColorFormat = {{"r16_sfloat", {"heat", "r"}}},
+			FramebufferCount = 1,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {{binding_index = 0, attachment = "heat", dst_stage = {"compute", "fragment"}}},
+			UniformBuffers = {
+				{
+					Name = "heat_data",
+					Block = {
+						render3d.camera_block,
+						gbuffer_layout.block,
+						mirage.block,
+						{"water_distance_tex", "int"},
+						{"shadows", scene_lights.BuildShadowsBlockLayout()},
+					},
+					Write = function(self, block)
+						render3d.WriteCameraBlock(self, block)
+						gbuffer_layout.WriteBlock(self, block)
+						mirage.WriteBlock(self, block)
+
+						if
+							render3d.IsWaterEnabled() and
+							render3d.IsPassEnabled("water") and
+							render3d.pipelines.water.framebuffers
+						then
+							block.water_distance_tex = self:GetTextureIndex(
+								render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance")
+							)
+						else
+							block.water_distance_tex = -1
+						end
+
+						scene_lights.WriteShadowBlock(self, block.shadows, render3d.GetLights())
+						return block
+					end,
 				},
-				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					gbuffer_layout.WriteBlock(self, block)
-					mirage.WriteBlock(self, block)
-
-					if
-						render3d.IsWaterEnabled() and
-						render3d.IsPassEnabled("water") and
-						render3d.pipelines.water.framebuffers
-					then
-						block.water_distance_tex = self:GetTextureIndex(
-							render3d.pipelines.water:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("water_distance")
-						)
-					else
-						block.water_distance_tex = -1
-					end
-
-					scene_lights.WriteShadowBlock(self, block.shadows, render3d.GetLights())
-					return block
-				end,
 			},
-		},
-		CustomDeclarations = [[
+			CustomDeclarations = [[
 			layout(set = 0, binding = 0, r16f) uniform writeonly image2D out_heat;
 		]],
-		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("heat_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("heat_data") .. glsl_common.GetSunHorizonVisibilityGLSL() .. directional_shadows.GetMediumDirectionalShadowGLSL("heat_data", "get_mirage_sun_visibility") .. [[
+			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("heat_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("heat_data") .. glsl_common.GetSunHorizonVisibilityGLSL() .. directional_shadows.GetMediumDirectionalShadowGLSL("heat_data", "get_mirage_sun_visibility") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(out_heat);
@@ -90,43 +94,43 @@ return {
 				imageStore(out_heat, pos, vec4(absorbed * heat_data.mirage_dryness / heat_data.mirage_heat_loss));
 			}
 		]],
-	},
-	{
-		Name = "mirage",
-		ComputePass = true,
-		IsEnabled = mirage.IsActive,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		FramebufferCount = 1,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
-		UniformBuffers = {
-			{
-				Name = "mirage_data",
-				Block = {
-					render3d.camera_block,
-					gbuffer_layout.block,
-					post_source.pre_exposure_block,
-					mirage.block,
-					{"source_tex", "int"},
-					{"heat_tex", "int"},
-					{"env_tex", "int"},
-				},
-				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					gbuffer_layout.WriteBlock(self, block)
-					post_source.WritePreExposureBlock(self, block)
-					mirage.WriteBlock(self, block)
-					block.source_tex = self:GetTextureIndex(post_source.GetFogSourceTexture())
-					block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
-					block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
-					return block
-				end,
-			},
 		},
-		CustomDeclarations = [[
+		{
+			Name = "mirage",
+			ComputePass = true,
+			IsEnabled = mirage.IsActive,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			FramebufferCount = 1,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {{binding_index = 0, attachment = "color", dst_stage = {"compute", "fragment"}}},
+			UniformBuffers = {
+				{
+					Name = "mirage_data",
+					Block = {
+						render3d.camera_block,
+						gbuffer_layout.block,
+						post_source.pre_exposure_block,
+						mirage.block,
+						{"source_tex", "int"},
+						{"heat_tex", "int"},
+						{"env_tex", "int"},
+					},
+					Write = function(self, block)
+						render3d.WriteCameraBlock(self, block)
+						gbuffer_layout.WriteBlock(self, block)
+						post_source.WritePreExposureBlock(self, block)
+						mirage.WriteBlock(self, block)
+						block.source_tex = self:GetTextureIndex(post_source.GetFogSourceTexture())
+						block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
+						block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
+						return block
+					end,
+				},
+			},
+			CustomDeclarations = [[
 			layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D out_color;
 		]],
-		Shader = glsl_common.GetConstantsGLSL() .. glsl_common.GetNoiseGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("mirage_data") .. post_source.GetPreExposureGLSL("mirage_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("mirage_data") .. screen_refraction.GetGLSL("mirage_data") .. ibl.GetEnvironmentGLSLCode() .. mirage.GetGLSL("mirage_data") .. [[
+			Shader = glsl_common.GetConstantsGLSL() .. glsl_common.GetNoiseGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("mirage_data") .. post_source.GetPreExposureGLSL("mirage_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("mirage_data") .. screen_refraction.GetGLSL("mirage_data") .. ibl.GetEnvironmentGLSLCode() .. mirage.GetGLSL("mirage_data") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(out_color);
@@ -176,5 +180,6 @@ return {
 				imageStore(out_color, pos, vec4(mix(scene.rgb, seen, bent), scene.a));
 			}
 		]],
+		},
 	},
 }

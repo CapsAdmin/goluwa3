@@ -59,7 +59,7 @@ A LuaJIT fork in `local_stuff/LuaJIT-Profiler` adds `require("jit.log")`, which 
 
 - `goluwa/render2d/ui/desktop.lua` is the desktop (keys bound in `goluwa/main.lua`; hold `c` for program buttons and a free cursor). Extend it with `desktop.RegisterProgram`, `RegisterMenu`, `RegisterBackdrop`.
 - PERF (`h` toggles, `perf <tab>` opens a tab; `addons/debug/lua/autorun/render_2d/perf_window.lua`) is a tabbed window; features add tabs with `perf.RegisterTab(name, order, view)` (`addons/debug/lua/perf.lua`). Only the open tab is mounted, so a tab collects its data on mount. Polled tabs build rows with a plain function passed to `react.UsePoll` and a `StatTable`, so console dump commands (`vram_dump`, `physics_stats`, ...) print the same rows. `render.stats` counting is only on while PERF is open.
-- GPU tab: pass groups come from `TimingGroup` on a pipeline config, `group` on a `default_passes` entry or `gpu_timing.BeginScope(cmd, name, group)`. Async compute passes overlap the frame, so slices can add up to more than the frame. The TIMELINE tab draws every scope from its timestamps (`gpu_timing.GetTimeline()`).
+- GPU tab: pass groups come from `TimingGroup` on a pipeline config, `Group` on a `RenderPass` or `gpu_timing.BeginScope(cmd, name, group)`. Async compute passes overlap the frame, so slices can add up to more than the frame. The TIMELINE tab draws every scope from its timestamps (`gpu_timing.GetTimeline()`).
 - CPU tab: `goluwa/cpu_timing.lua` times event listeners, timers, thinkers and delays exclusively while enabled (`cpu_timing.Enable/Disable`).
 - RENDER VIEWS (`addons/debug/lua/autorun/render_3d/render_views.lua`, `gbuffer_view <field|sheet|targets|off>`) shows gbuffer fields and pass debug textures.
 

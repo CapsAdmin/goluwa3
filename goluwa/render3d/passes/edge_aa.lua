@@ -1,4 +1,5 @@
 local render3d = import("goluwa/render3d/render3d.lua")
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local MAX_SEARCH = 32
@@ -21,30 +22,32 @@ local function get_edges_texture(self)
 	return self:GetTextureIndex(render3d.pipelines.edge_aa_edges:GetFramebuffer():GetAttachment("color"))
 end
 
-return {
-	{
-		Name = "edge_aa_edges",
-		LazyFramebuffers = true,
-		IsEnabled = is_enabled,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "edge_data",
-					Block = {
-						{"source_tex", "int"},
-						{"threshold", "float"},
-						post_source.pre_exposure_block,
+return RenderPass.RegisterPass{
+	Name = "edge_aa",
+	Pipelines = {
+		{
+			Name = "edge_aa_edges",
+			LazyFramebuffers = true,
+			IsEnabled = is_enabled,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "edge_data",
+						Block = {
+							{"source_tex", "int"},
+							{"threshold", "float"},
+							post_source.pre_exposure_block,
+						},
+						Write = function(self, block)
+							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
+							block.threshold = threshold:Get()
+							post_source.WritePreExposureBlock(self, block)
+							return block
+						end,
 					},
-					Write = function(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
-						block.threshold = threshold:Get()
-						post_source.WritePreExposureBlock(self, block)
-						return block
-					end,
 				},
-			},
-			Shader = [[
+				Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("edge_data") .. [[
 
 			ivec2 size;
@@ -80,30 +83,30 @@ return {
 				set_color(vec4(edges, 0.0, 0.0));
 			}
 		]],
-		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
-	},
-	{
-		Name = "edge_aa_weights",
-		LazyFramebuffers = true,
-		IsEnabled = is_enabled,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "weights_data",
-					Block = {
-						{"edges_tex", "int"},
-					},
-					Write = function(self, block)
-						block.edges_tex = get_edges_texture(self)
-						return block
-					end,
-				},
 			},
-			Shader = [[
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
+		},
+		{
+			Name = "edge_aa_weights",
+			LazyFramebuffers = true,
+			IsEnabled = is_enabled,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "weights_data",
+						Block = {
+							{"edges_tex", "int"},
+						},
+						Write = function(self, block)
+							block.edges_tex = get_edges_texture(self)
+							return block
+						end,
+					},
+				},
+				Shader = [[
 			const int MAX_SEARCH = ]] .. MAX_SEARCH .. [[;
 			ivec2 size;
 
@@ -210,35 +213,35 @@ return {
 				set_color(weights);
 			}
 		]],
-		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
-	},
-	{
-		Name = "edge_aa",
-		LazyFramebuffers = true,
-		IsEnabled = is_enabled,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		FramebufferCount = 2,
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "blend_data",
-					Block = {
-						{"source_tex", "int"},
-						{"weights_tex", "int"},
-						post_source.pre_exposure_block,
-					},
-					Write = function(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
-						block.weights_tex = self:GetTextureIndex(render3d.pipelines.edge_aa_weights:GetFramebuffer():GetAttachment("color"))
-						post_source.WritePreExposureBlock(self, block)
-						return block
-					end,
-				},
 			},
-			Shader = [[
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
+		},
+		{
+			Name = "edge_aa",
+			LazyFramebuffers = true,
+			IsEnabled = is_enabled,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			FramebufferCount = 2,
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "blend_data",
+						Block = {
+							{"source_tex", "int"},
+							{"weights_tex", "int"},
+							post_source.pre_exposure_block,
+						},
+						Write = function(self, block)
+							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
+							block.weights_tex = self:GetTextureIndex(render3d.pipelines.edge_aa_weights:GetFramebuffer():GetAttachment("color"))
+							post_source.WritePreExposureBlock(self, block)
+							return block
+						end,
+					},
+				},
+				Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("blend_data") .. [[
 
 			ivec2 size;
@@ -284,9 +287,10 @@ return {
 				set_color(vec4(decompress(mixed, exposure), center.a));
 			}
 		]],
+			},
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 }

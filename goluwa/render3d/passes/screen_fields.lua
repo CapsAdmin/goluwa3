@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
@@ -7,59 +8,61 @@ local screen_reconstruct = import("goluwa/render3d/screen_reconstruct.lua")
 local MAX = screen_fields.MAX
 local TAPS = 24
 local SKY_DISTANCE = 500
-return {
-	{
-		Name = "screen_fields",
-		IsEnabled = post_source.IsScreenFieldsActive,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "sf_data",
-					Block = {
-						render3d.camera_block,
-						{"source_tex", "int"},
-						{"depth_tex", "int"},
-						{"count", "int"},
-						{"time", "float"},
-						post_source.pre_exposure_block,
-						{"shape", "vec4", MAX},
-						{"look", "vec4", MAX},
-						{"grade", "vec4", MAX},
-						{"dim", "vec4", MAX},
+return RenderPass.RegisterPass{
+	Name = "screen_fields",
+	Pipelines = {
+		{
+			Name = "screen_fields",
+			IsEnabled = post_source.IsScreenFieldsActive,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "sf_data",
+						Block = {
+							render3d.camera_block,
+							{"source_tex", "int"},
+							{"depth_tex", "int"},
+							{"count", "int"},
+							{"time", "float"},
+							post_source.pre_exposure_block,
+							{"shape", "vec4", MAX},
+							{"look", "vec4", MAX},
+							{"grade", "vec4", MAX},
+							{"dim", "vec4", MAX},
+						},
+						Write = function(self, block)
+							render3d.WriteCameraBlock(self, block)
+							block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("screen_fields"))
+							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
+							block.time = system.GetElapsedTime() % 1000
+							post_source.WritePreExposureBlock(self, block)
+							local fields = screen_fields.fields
+							block.count = #fields
+
+							for i, field in ipairs(fields) do
+								local slot = i - 1
+								local intensity = screen_fields.GetIntensity(field)
+								block.shape[slot][0] = field.position.x
+								block.shape[slot][1] = field.position.y
+								block.shape[slot][2] = field.position.z
+								block.shape[slot][3] = screen_fields.GetRadius(field)
+								block.look[slot][0] = field.Thickness
+								block.look[slot][1] = field.Blur
+								block.look[slot][2] = field.Ring
+								block.look[slot][3] = field.Aberration
+								block.grade[slot][0] = field.Darken
+								block.grade[slot][1] = field.Haze
+								block.grade[slot][2] = field.Zoom
+								block.grade[slot][3] = intensity
+								block.dim[slot][0] = field.Brightness
+							end
+
+							return block
+						end,
 					},
-					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetSceneSourceTexture("screen_fields"))
-						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
-						block.time = system.GetElapsedTime() % 1000
-						post_source.WritePreExposureBlock(self, block)
-						local fields = screen_fields.fields
-						block.count = #fields
-
-						for i, field in ipairs(fields) do
-							local slot = i - 1
-							local intensity = screen_fields.GetIntensity(field)
-							block.shape[slot][0] = field.position.x
-							block.shape[slot][1] = field.position.y
-							block.shape[slot][2] = field.position.z
-							block.shape[slot][3] = screen_fields.GetRadius(field)
-							block.look[slot][0] = field.Thickness
-							block.look[slot][1] = field.Blur
-							block.look[slot][2] = field.Ring
-							block.look[slot][3] = field.Aberration
-							block.grade[slot][0] = field.Darken
-							block.grade[slot][1] = field.Haze
-							block.grade[slot][2] = field.Zoom
-							block.grade[slot][3] = intensity
-							block.dim[slot][0] = field.Brightness
-						end
-
-						return block
-					end,
 				},
-			},
-			Shader = post_source.GetCompressGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("sf_data") .. screen_reconstruct.GetWorldRayGLSL("sf_data") .. [[
+				Shader = post_source.GetCompressGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("sf_data") .. screen_reconstruct.GetWorldRayGLSL("sf_data") .. [[
 			const int TAPS = ]] .. TAPS .. [[;
 
 			float hash21(vec2 p) {
@@ -137,9 +140,10 @@ return {
 				set_color(vec4(color, 1.0 - clamp(darken, 0.0, 1.0)));
 			}
 		]],
+			},
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
 	},
 }

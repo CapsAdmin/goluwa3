@@ -111,7 +111,7 @@ function light_grid.GetGLSL(binding)
 	]]
 end
 
-light_grid.pass = {
+light_grid.pipeline = {
 	Name = "light_grid",
 	ComputePass = true,
 	ComputeInput = true,

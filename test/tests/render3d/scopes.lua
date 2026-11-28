@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local scopes = import("goluwa/render3d/scopes.lua")
@@ -43,7 +44,10 @@ local source_pass = {
 
 T.Test3D("Graphics render3d scopes waveform counts each channel by column and level at every size while it is asked for", function(draw)
 	render3d.Initialize{
-		passes = {import("goluwa/render3d/passes/gbuffer.lua"), source_pass, scopes.resolve_pass},
+		passes = {
+			import("goluwa/render3d/passes/gbuffer.lua"),
+			RenderPass.New{Name = "test", Pipelines = {source_pass, scopes.resolve_pass}},
+		},
 	}
 	local ok, err = pcall(function()
 		for _, columns in ipairs{512, 128} do

@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
@@ -7,32 +8,34 @@ local function is_enabled()
 	return not render3d.IsJitteredAntiAliasingEnabled() and render3d.IsUpscaling()
 end
 
-return {
-	{
-		Name = "easu",
-		LazyFramebuffers = true,
-		IsEnabled = is_enabled,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "easu_data",
-					Block = {
-						{"source_tex", "int"},
-						{"output_size", "vec2"},
-						post_source.pre_exposure_block,
+return RenderPass.RegisterPass{
+	Name = "easu",
+	Pipelines = {
+		{
+			Name = "easu",
+			LazyFramebuffers = true,
+			IsEnabled = is_enabled,
+			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+			Fragment = {
+				UniformBuffers = {
+					{
+						Name = "easu_data",
+						Block = {
+							{"source_tex", "int"},
+							{"output_size", "vec2"},
+							post_source.pre_exposure_block,
+						},
+						Write = function(self, block)
+							block.source_tex = self:GetTextureIndex(post_source.GetPreUpscaleSceneTexture())
+							local size = render.GetRenderImageSize()
+							block.output_size[0] = size.x
+							block.output_size[1] = size.y
+							post_source.WritePreExposureBlock(self, block)
+							return block
+						end,
 					},
-					Write = function(self, block)
-						block.source_tex = self:GetTextureIndex(post_source.GetPreUpscaleSceneTexture())
-						local size = render.GetRenderImageSize()
-						block.output_size[0] = size.x
-						block.output_size[1] = size.y
-						post_source.WritePreExposureBlock(self, block)
-						return block
-					end,
 				},
-			},
-			Shader = post_source.GetPreExposureGLSL("easu_data") .. [[
+				Shader = post_source.GetPreExposureGLSL("easu_data") .. [[
 			ivec2 input_size;
 			float exposure;
 
@@ -131,16 +134,17 @@ return {
 				set_color(vec4(result / max(1.0 - max(result.r, max(result.g, result.b)), 1e-6) / exposure, alpha));
 			}
 		]],
+			},
+			CullMode = "none",
+			DepthTest = false,
+			DepthWrite = false,
 		},
-		CullMode = "none",
-		DepthTest = false,
-		DepthWrite = false,
-	},
-	rcas.BuildPass{
-		name = "easu_sharpen",
-		is_enabled = is_enabled,
-		get_source_texture = function()
-			return render3d.pipelines.easu:GetFramebuffer():GetAttachment("color")
-		end,
+		rcas.BuildPass{
+			name = "easu_sharpen",
+			is_enabled = is_enabled,
+			get_source_texture = function()
+				return render3d.pipelines.easu:GetFramebuffer():GetAttachment("color")
+			end,
+		},
 	},
 }

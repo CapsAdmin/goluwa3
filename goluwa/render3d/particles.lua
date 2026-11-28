@@ -1072,15 +1072,10 @@ end
 
 function particles.Recompile()
 	local path = "goluwa/render3d/passes/particles.lua"
-	local old = import.loaded[path]
 	import.loaded[path] = nil
-	local fresh = import(path)
+	import(path)
 
 	for bundle in pairs(render3d.bundles) do
-		for index, pass in ipairs(bundle.options.passes or {}) do
-			if pass == old then bundle.options.passes[index] = fresh end
-		end
-
 		render3d.RebuildPipeline(bundle, "particles_simulate")
 	end
 end

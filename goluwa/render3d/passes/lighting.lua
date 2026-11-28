@@ -1,3 +1,4 @@
+local RenderPass = import("goluwa/render3d/render_pass.lua")
 local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -292,42 +293,47 @@ local function bind_lights(self, cmd, desc)
 	end
 end
 
-return {
-	{
-		Name = "lighting_direct",
-		ComputePass = true,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"direct_diffuse", "rgba"}},
-			{"r16g16b16a16_sfloat", {"direct_specular", "rgba"}},
-		},
-		FramebufferCount = 1,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {
-			{
-				binding_index = BINDING_OUTPUT,
-				attachment = "direct_diffuse",
-				dst_stage = "compute",
+return RenderPass.RegisterPass{
+	Name = "lighting",
+	Group = "lighting",
+	Requires = {"gbuffer"},
+	After = {"gbuffer"},
+	Pipelines = {
+		{
+			Name = "lighting_direct",
+			ComputePass = true,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"direct_diffuse", "rgba"}},
+				{"r16g16b16a16_sfloat", {"direct_specular", "rgba"}},
 			},
-			{
-				binding_index = BINDING_OUTPUT_DIFFUSE,
-				attachment = "direct_specular",
-				dst_stage = "compute",
+			FramebufferCount = 1,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {
+				{
+					binding_index = BINDING_OUTPUT,
+					attachment = "direct_diffuse",
+					dst_stage = "compute",
+				},
+				{
+					binding_index = BINDING_OUTPUT_DIFFUSE,
+					attachment = "direct_specular",
+					dst_stage = "compute",
+				},
 			},
-		},
-		StorageBuffers = storage_buffers,
-		DescriptorSets = descriptor_sets,
-		OnPreDraw = function(self, cmd, frame, desc)
-			if not render3d.AreLightsOverridden() then light_occlusion.Draw(cmd) end
+			StorageBuffers = storage_buffers,
+			DescriptorSets = descriptor_sets,
+			OnPreDraw = function(self, cmd, frame, desc)
+				if not render3d.AreLightsOverridden() then light_occlusion.Draw(cmd) end
 
-			bind_lights(self, cmd, desc)
-		end,
-		SampledImages = sampled_images,
-		UniformBuffers = uniform_buffers,
-		CustomDeclarations = [[
+				bind_lights(self, cmd, desc)
+			end,
+			SampledImages = sampled_images,
+			UniformBuffers = uniform_buffers,
+			CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_direct_diffuse;
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT_DIFFUSE .. [[, rgba16f) uniform writeonly image2D out_direct_specular;
 			]] .. light_declarations,
-		Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
+			Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
 			vec2 in_uv;
 			ivec2 in_pixel;
 			float in_view_depth;
@@ -343,10 +349,10 @@ return {
 				in_uv = get_screen_uv(pos, size);
 				in_pixel = pos;
 				]] .. (
-				optical_rays.RAY_QUERY and
-				"ray_shadow_pixel = pos;" or
-				""
-			) .. [[
+					optical_rays.RAY_QUERY and
+					"ray_shadow_pixel = pos;" or
+					""
+				) .. [[
 
 				float depth = gbuffer_depth(in_uv);
 
@@ -371,40 +377,40 @@ return {
 				imageStore(out_direct_specular, pos, vec4(min(direct_specular * get_pre_exposure(), vec3(65504.0)), 0.0));
 			}
 		]],
-	},
-	{
-		Name = "lighting",
-		ComputePass = true,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"color", "rgba"}},
-			{"r16g16b16a16_sfloat", {"subsurface_diffuse", "rgba"}},
 		},
-		FramebufferCount = 1,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {
-			{
-				binding_index = BINDING_OUTPUT,
-				attachment = "color",
-				dst_stage = "fragment",
+		{
+			Name = "lighting",
+			ComputePass = true,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"color", "rgba"}},
+				{"r16g16b16a16_sfloat", {"subsurface_diffuse", "rgba"}},
 			},
-			{
-				binding_index = BINDING_OUTPUT_DIFFUSE,
-				attachment = "subsurface_diffuse",
-				dst_stage = "compute",
+			FramebufferCount = 1,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {
+				{
+					binding_index = BINDING_OUTPUT,
+					attachment = "color",
+					dst_stage = "fragment",
+				},
+				{
+					binding_index = BINDING_OUTPUT_DIFFUSE,
+					attachment = "subsurface_diffuse",
+					dst_stage = "compute",
+				},
 			},
-		},
-		StorageBuffers = storage_buffers,
-		DescriptorSets = descriptor_sets,
-		OnPreDraw = function(self, cmd, frame, desc)
-			bind_lights(self, cmd, desc)
-		end,
-		SampledImages = sampled_images,
-		UniformBuffers = uniform_buffers,
-		CustomDeclarations = [[
+			StorageBuffers = storage_buffers,
+			DescriptorSets = descriptor_sets,
+			OnPreDraw = function(self, cmd, frame, desc)
+				bind_lights(self, cmd, desc)
+			end,
+			SampledImages = sampled_images,
+			UniformBuffers = uniform_buffers,
+			CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_color;
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT_DIFFUSE .. [[, rgba16f) uniform writeonly image2D out_subsurface_diffuse;
 			]] .. light_declarations,
-		Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
+			Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
 			vec2 get_compute_uv() {
 				return get_screen_uv(get_screen_pos(), imageSize(out_color));
 			}
@@ -493,16 +499,16 @@ return {
 				}
 
 				]] .. atmosphere.GetGLSLMainCode(
-				"sky_dir",
-				"sun_dir",
-				"lighting_data.camera_position.xyz",
-				{
-					clouds = "lighting_data.sky_clouds != 0",
-					air = "lighting_data.sky_air != 0",
-					dir_dx = "sky_dir_dx",
-					dir_dy = "sky_dir_dy",
-				}
-			) .. [[
+					"sky_dir",
+					"sun_dir",
+					"lighting_data.camera_position.xyz",
+					{
+						clouds = "lighting_data.sky_clouds != 0",
+						air = "lighting_data.sky_air != 0",
+						dir_dx = "sky_dir_dx",
+						dir_dy = "sky_dir_dy",
+					}
+				) .. [[
 
 				return max(sky_color_output, vec3(0.0));
 			}
@@ -708,44 +714,44 @@ return {
 				set_color(vec4(min(color * get_pre_exposure(), vec3(65504.0)), alpha));
 			}
 		]],
-	},
-	{
-		Name = "lighting_albedo",
-		LazyFramebuffers = true,
-		Fallback = true,
-		ComputePass = true,
-		ColorFormat = {
-			{"r16g16b16a16_sfloat", {"color", "rgba"}},
 		},
-		FramebufferCount = 1,
-		LocalSize = COMPUTE_LOCAL_SIZE,
-		StorageImages = {
-			{
-				binding_index = BINDING_OUTPUT,
-				attachment = "color",
-				dst_stage = "fragment",
+		{
+			Name = "lighting_albedo",
+			LazyFramebuffers = true,
+			Fallback = true,
+			ComputePass = true,
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"color", "rgba"}},
 			},
-		},
-		UniformBuffers = {
-			{
-				Name = "fallback_data",
-				Block = {
-					gbuffer_layout.block,
-					post_source.pre_exposure_block,
-					{"unexposed_scale", "float"},
+			FramebufferCount = 1,
+			LocalSize = COMPUTE_LOCAL_SIZE,
+			StorageImages = {
+				{
+					binding_index = BINDING_OUTPUT,
+					attachment = "color",
+					dst_stage = "fragment",
 				},
-				Write = function(self, block)
-					block.unexposed_scale = post_source.UNEXPOSED_SDR_WHITE
-					gbuffer_layout.WriteBlock(self, block)
-					post_source.WritePreExposureBlock(self, block)
-					return block
-				end,
 			},
-		},
-		CustomDeclarations = [[
+			UniformBuffers = {
+				{
+					Name = "fallback_data",
+					Block = {
+						gbuffer_layout.block,
+						post_source.pre_exposure_block,
+						{"unexposed_scale", "float"},
+					},
+					Write = function(self, block)
+						block.unexposed_scale = post_source.UNEXPOSED_SDR_WHITE
+						gbuffer_layout.WriteBlock(self, block)
+						post_source.WritePreExposureBlock(self, block)
+						return block
+					end,
+				},
+			},
+			CustomDeclarations = [[
 			layout(set = 0, binding = ]] .. BINDING_OUTPUT .. [[, rgba16f) uniform writeonly image2D out_color;
 		]],
-		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fallback_data") .. post_source.GetPreExposureGLSL("fallback_data") .. [[
+			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fallback_data") .. post_source.GetPreExposureGLSL("fallback_data") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
 				ivec2 size = imageSize(out_color);
@@ -766,5 +772,6 @@ return {
 				imageStore(out_color, pos, vec4(min(color, vec3(65504.0)), alpha));
 			}
 		]],
+		},
 	},
 }

@@ -4,7 +4,7 @@ local post_source = import("goluwa/render3d/post_source.lua")
 local test_scene = import("goluwa/render3d/test_scene.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local PASSES = {
-	"goluwa/render3d/light_grid.lua",
+	"goluwa/render3d/passes/light_grid.lua",
 	"goluwa/render3d/passes/gbuffer.lua",
 	"goluwa/render3d/passes/lighting.lua",
 	"goluwa/render3d/passes/volumetric_fog.lua",
@@ -50,8 +50,7 @@ T.Test3D("Graphics render3d fog brightness has no kink where the sun crosses a n
 	local passes = {}
 
 	for i, path in ipairs(PASSES) do
-		local module = import(path)
-		passes[i] = module.pass or module
+		passes[i] = import(path)
 	end
 
 	render3d.Initialize{passes = passes}
