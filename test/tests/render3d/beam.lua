@@ -3,7 +3,7 @@ local Beam = import("goluwa/render3d/vfx/beam.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local vfx = import("goluwa/render3d/vfx/vfx.lua")
-local surface_overlays = import("goluwa/render3d/surfaces/surface_overlays.lua")
+local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 
 T.Test3D("A beam follows its points, bends and keeps its radius", function()
 	local beam = Beam.New{

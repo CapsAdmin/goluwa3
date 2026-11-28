@@ -106,7 +106,7 @@ end)
 T.Test("mdl ragdoll models report a solid per physics bone placed at its bone", function()
 	if not T.HasGmod() then return T.Unavailable("gmod content not mounted") end
 
-	local model_loader = import("goluwa/render3d/model/model_loader.lua")
+	local model_loader = import("goluwa/render3d/model/loader.lua")
 	local loaded
 
 	model_loader.LoadModel("models/props_junk/cardboard_box002a_gib01.mdl", function(data)
@@ -130,7 +130,7 @@ end)
 T.Test("mdl models without ragdoll constraints have no ragdoll data", function()
 	if not T.HasGmod() then return T.Unavailable("gmod content not mounted") end
 
-	local model_loader = import("goluwa/render3d/model/model_loader.lua")
+	local model_loader = import("goluwa/render3d/model/loader.lua")
 	local loaded
 
 	model_loader.LoadModel("models/props_c17/oildrum001.mdl", function(data)

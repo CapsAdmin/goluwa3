@@ -2,7 +2,7 @@ local T = import("test/environment.lua")
 local steam = import("goluwa/steam/steam.lua")
 local game = import("lua/source_loader/game.lua")
 local loaders = import("goluwa/loaders.lua")
-import("goluwa/render3d/model/model_loader.lua")
+import("goluwa/render3d/model/loader.lua")
 
 local function find_map(maps, name)
 	for _, map in ipairs(maps) do

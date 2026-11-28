@@ -4,8 +4,8 @@ local file_path = import("goluwa/filesystem/path.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Material = import("goluwa/render3d/material/material.lua")
-local model_loader = import("goluwa/render3d/model/model_loader.lua")
-local model_file = import("goluwa/render3d/model/model_file.lua")
+local model_loader = import("goluwa/render3d/model/loader.lua")
+local model_file = import("goluwa/render3d/model/file.lua")
 
 model_loader.AddModelDecoder("mesh", function(
 	path,
@@ -15,7 +15,7 @@ model_loader.AddModelDecoder("mesh", function(
 	skeleton_callback,
 	bounds_callback
 )
-	import("goluwa/render3d/material/material_file.lua")
+	import("goluwa/render3d/material/file.lua")
 	local header, reader = model_file.Read(assert(vfs.Read(full_path) or fs.read_file(full_path)))
 	local directory = file_path.GetFolderFromPath(full_path) or ""
 	local skins = {}

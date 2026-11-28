@@ -2,7 +2,7 @@
 
 Temporary, animated looks on one visual (magic: crystal, void, gilding, shields, runes, storms, status looks), with no simulation. A layer with `Duration` 0 lasts until removed, so an overlay can also be a lasting state such as `charred`. The conditions of the static world put overlays on things that touch them through exposure ([surface-conditions.md](surface-conditions.md)).
 
-`goluwa/render3d/surfaces/surface_overlays.lua`. The engine has no kinds of its own: they are files in any addon's `lua/surface_overlays/` (examples in `addons/examples/lua/surface_overlays/`, jrpg statuses in `addons/jrpg/lua/surface_overlays/`). Example scene: `addons/examples/lua/examples/render3d/surface_overlays_demo.lua`.
+`goluwa/render3d/surfaces/overlays.lua`. The engine has no kinds of its own: they are files in any addon's `lua/surface_overlays/` (examples in `addons/examples/lua/surface_overlays/`, jrpg statuses in `addons/jrpg/lua/surface_overlays/`). Example scene: `addons/examples/lua/examples/render3d/surface_overlays_demo.lua`.
 
 - `surface_overlays.Add(visual, kind, config)` returns a handle (config: duration, fades, intensity, scale, speed, colors, delay, `UVScale`, plus the kind's params by name). `handle:Remove(fade_out)`, `handle:SetIntensity(v)`, `handle:SetFade(v)` (hold the reveal, what the editor's slider scrubs), `surface_overlays.Clear(visual)`. A visual holds a limited number of layers (the oldest is replaced) and a limited number of visuals carry overlays at once.
 - `UVScale` makes a layer take its noise position from the mesh uv instead of object space, so the pattern follows the surface parameterisation (used on the sword trail ribbon, see [vfx.md](vfx.md)).

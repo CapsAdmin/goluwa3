@@ -28,8 +28,8 @@ T.Test3D("Graphics render3d subsurface pixels keep the light of a plain surface 
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/lighting/light_grid_pass.lua"),
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
-			import("goluwa/render3d/lighting/lighting_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
+			import("goluwa/render3d/lighting/pass.lua"),
 			import("goluwa/render3d/lighting/subsurface_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
@@ -82,7 +82,7 @@ T.Test3D("Graphics render3d subsurface pixels keep the light of a plain surface 
 	polygon3d:Remove()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

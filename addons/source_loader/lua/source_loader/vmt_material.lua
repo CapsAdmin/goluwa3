@@ -1355,7 +1355,7 @@ do
 	function on_load_vmt(self, vmt)
 		local private_prefix = self.private_prefix
 		local srgb, linear = SRGBTexture, LinearTexture
-		local defer = import("goluwa/render3d/material/material_bake.lua").enabled:Get()
+		local defer = import("goluwa/render3d/material/bake.lua").enabled:Get()
 		self.deferred_adjustments = defer and {} or nil
 
 		if private_prefix or defer then
@@ -1588,7 +1588,7 @@ do
 				)
 			)
 		then
-			self:SetScatterSet(import("goluwa/render3d/scatter/scatter_set.lua").GetGrass())
+			self:SetScatterSet(import("goluwa/render3d/scatter/set.lua").GetGrass())
 		end
 
 		local is_glass = FEATURES.glass_override and
@@ -1705,7 +1705,7 @@ do
 			surfaceprop = self.vmt_surfaceprop,
 			vmt = vmt.source_text:gsub("\r\n", "\n"),
 		}
-		import("goluwa/render3d/material/material_bake.lua").Request(self)
+		import("goluwa/render3d/material/bake.lua").Request(self)
 		local color = self.ColorMultiplier
 		local flags = {}
 

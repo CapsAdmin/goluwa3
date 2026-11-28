@@ -150,7 +150,7 @@ T.Test3D("Graphics render3d a pass reads the scene color of the last earlier pas
 	T(render3d.GetSceneColorFramebuffer("render_pass_test_color_reader"))["=="]("first framebuffer")
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

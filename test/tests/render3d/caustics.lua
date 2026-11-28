@@ -94,7 +94,7 @@ local function with_ball(settings, passes, build, check)
 
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -137,11 +137,11 @@ local function check_against_path(draw, open_tolerance)
 end
 
 local PATH_PASSES = {
-	"goluwa/render3d/gbuffer/gbuffer_pass.lua",
+	"goluwa/render3d/gbuffer/pass.lua",
 	"goluwa/render3d/raytraced/caustics_pass.lua",
-	"goluwa/render3d/lighting/lighting_pass.lua",
+	"goluwa/render3d/lighting/pass.lua",
 	"goluwa/render3d/raytraced/path_trace_pass.lua",
-	"goluwa/render3d/translucent/translucent_pass.lua",
+	"goluwa/render3d/translucent/pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
 local PATH_SETTINGS = {
@@ -191,11 +191,11 @@ T.Test3DRayTracing("Graphics render3d caustics show in a mirror through the worl
 	with_ball(
 		{r_pass_caustics = true},
 		{
-			"goluwa/render3d/gbuffer/gbuffer_pass.lua",
+			"goluwa/render3d/gbuffer/pass.lua",
 			"goluwa/render3d/raytraced/radiance_cache_pass.lua",
 			"goluwa/render3d/raytraced/radiance_pass.lua",
 			"goluwa/render3d/raytraced/caustics_pass.lua",
-			"goluwa/render3d/lighting/lighting_pass.lua",
+			"goluwa/render3d/lighting/pass.lua",
 			"goluwa/render3d/post/blit_pass.lua",
 		},
 		function(created)

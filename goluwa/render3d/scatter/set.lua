@@ -1,8 +1,8 @@
 local objects = import("goluwa/objects/objects.lua")
-local model_loader = import("goluwa/render3d/model/model_loader.lua")
+local model_loader = import("goluwa/render3d/model/loader.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Material = import("goluwa/render3d/material/material.lua")
-local scatter_grass_mesh = import("goluwa/render3d/scatter/scatter_grass_mesh.lua")
+local scatter_grass_mesh = import("goluwa/render3d/scatter/grass_mesh.lua")
 local ScatterSet = objects.CreateTemplate("render3d_scatter_set")
 ScatterSet.MAX_PROTOTYPES = 256
 ScatterSet.version = 0

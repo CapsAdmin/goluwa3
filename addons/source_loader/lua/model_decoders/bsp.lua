@@ -1,4 +1,4 @@
-local model_loader = import("goluwa/render3d/model/model_loader.lua")
+local model_loader = import("goluwa/render3d/model/loader.lua")
 local bsp = import("lua/source_loader/bsp.lua")
 local static_geometry = import("goluwa/static_world/static_geometry.lua")
 import("lua/source_loader/source_loader.lua")

@@ -1,7 +1,7 @@
 -- glw: --3d
 local frame_benchmark = import("goluwa/render3d/core/frame_benchmark.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local ScatterSet = import("goluwa/render3d/scatter/scatter_set.lua")
+local ScatterSet = import("goluwa/render3d/scatter/set.lua")
 local presets = import("lua/autorun/render_3d/scatter_presets.lua")
 local Terrain = import("goluwa/terrain/terrain.lua")
 local ShaderSource = import("goluwa/terrain/shader_source.lua")

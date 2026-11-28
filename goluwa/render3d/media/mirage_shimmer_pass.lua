@@ -1,6 +1,6 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")

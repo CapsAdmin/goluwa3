@@ -57,7 +57,7 @@ T.Test3D("the animation version follows the standing still setting", function()
 end)
 
 local render = import("goluwa/render/render.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local deformation = import("goluwa/render3d/animation/deformation.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Visual = import("goluwa/entities/components/visual.lua")

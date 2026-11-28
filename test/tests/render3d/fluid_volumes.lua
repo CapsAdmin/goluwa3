@@ -9,10 +9,10 @@ local Entity = import("goluwa/entities/entity.lua")
 local function use_passes()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/raytraced/radiance_cache_pass.lua"),
 			import("goluwa/render3d/media/fluid_volumes_pass.lua"),
-			import("goluwa/render3d/lighting/lighting_pass.lua"),
+			import("goluwa/render3d/lighting/pass.lua"),
 			import("goluwa/render3d/media/volumetric_fog_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},

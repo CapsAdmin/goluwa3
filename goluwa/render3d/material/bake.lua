@@ -14,7 +14,7 @@ local vfs = import("goluwa/vfs.lua")
 local codec = import("goluwa/codec.lua")
 local Texture = import("goluwa/render/texture.lua")
 local Material = import("goluwa/render3d/material/material.lua")
-local material_file = import("goluwa/render3d/material/material_file.lua")
+local material_file = import("goluwa/render3d/material/file.lua")
 local Color = import("goluwa/structs/color.lua")
 local event = import("goluwa/event.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -290,7 +290,7 @@ do
 		if not version then
 			version = "v" .. to_hex(
 					crypto.SHA1(
-						fs.read_file("goluwa/render3d/material/material_bake.lua") .. fs.read_file("goluwa/render3d/material/material_file.lua") .. fs.read_file("goluwa/render/texture_compress.lua") .. get_fragment_source()
+						fs.read_file("goluwa/render3d/material/bake.lua") .. fs.read_file("goluwa/render3d/material/file.lua") .. fs.read_file("goluwa/render/texture_compress.lua") .. get_fragment_source()
 					)
 				):sub(1, 10)
 		end

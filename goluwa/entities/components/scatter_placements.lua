@@ -1,7 +1,7 @@
 local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local timer = import("goluwa/timer.lua")
-local ScatterSet = import("goluwa/render3d/scatter/scatter_set.lua")
+local ScatterSet = import("goluwa/render3d/scatter/set.lua")
 local META = objects.CreateTemplate("scatter_placements")
 META:StartStorable()
 META:GetSet("Model", "", {asset = "models", callback = "Refresh"})

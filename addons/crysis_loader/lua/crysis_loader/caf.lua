@@ -1,6 +1,6 @@
 local ffi = require("ffi")
 local cgf = import("lua/crysis_loader/cgf.lua")
-local animation_bank = import("goluwa/render3d/animation/animation_bank.lua")
+local animation_bank = import("goluwa/render3d/animation/bank.lua")
 local caf = {}
 caf.CHUNK_CONTROLLER = 0xCCCC000D
 caf.CHUNK_TIMING = 0xCCCC000E

@@ -681,7 +681,7 @@ function mtl_material.FromCryMTL(path, sub_material)
 		self.bake_name = cache_key
 		self.bake_generation = 1
 		self.bake_estimators = {roughness = true}
-		import("goluwa/render3d/material/material_bake.lua").Request(self)
+		import("goluwa/render3d/material/bake.lua").Request(self)
 	end
 
 	Material.RecordCacheRequest("crymtl", cache_key, self)

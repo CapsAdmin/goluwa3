@@ -9,10 +9,10 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local PASSES = {
-	"goluwa/render3d/gbuffer/gbuffer_pass.lua",
+	"goluwa/render3d/gbuffer/pass.lua",
 	"goluwa/render3d/raytraced/radiance_cache_pass.lua",
 	"goluwa/render3d/raytraced/radiance_pass.lua",
-	"goluwa/render3d/lighting/lighting_pass.lua",
+	"goluwa/render3d/lighting/pass.lua",
 	"goluwa/render3d/raytraced/path_trace_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
@@ -203,7 +203,7 @@ T.Test3DRayTracing("Graphics render3d radiance a white metal in a furnace of emi
 
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

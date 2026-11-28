@@ -5,7 +5,7 @@ local vfs = import("goluwa/vfs.lua")
 local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
 local resource = import("lua/source_loader/source2/resource.lua")
 local mesh_pack = import("lua/source_loader/source2/mesh_pack.lua")
-import("goluwa/render3d/model/model_loader.lua")
+import("goluwa/render3d/model/loader.lua")
 local mdl_decoder = import("lua/model_decoders/mdl.lua")
 local rig_profiles = import("lua/rig_profiles.lua")
 

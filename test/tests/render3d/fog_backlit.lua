@@ -5,15 +5,15 @@ local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local FOG_PASSES = {
 	"goluwa/render3d/lighting/light_grid_pass.lua",
-	"goluwa/render3d/gbuffer/gbuffer_pass.lua",
-	"goluwa/render3d/lighting/lighting_pass.lua",
+	"goluwa/render3d/gbuffer/pass.lua",
+	"goluwa/render3d/lighting/pass.lua",
 	"goluwa/render3d/media/volumetric_fog_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
 local SKY_PASSES = {
 	"goluwa/render3d/lighting/light_grid_pass.lua",
-	"goluwa/render3d/gbuffer/gbuffer_pass.lua",
-	"goluwa/render3d/lighting/lighting_pass.lua",
+	"goluwa/render3d/gbuffer/pass.lua",
+	"goluwa/render3d/lighting/pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
 

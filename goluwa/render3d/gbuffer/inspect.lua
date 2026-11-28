@@ -15,7 +15,7 @@ local sheets
 function gbuffer_inspect.GetEntries()
 	if entries then return entries end
 
-	local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
+	local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 	entries = {
 		{name = "albedo", sheet = "albedo", glsl = "gbuffer_albedo(pixel)"},
 		{name = "alpha", sheet = "alpha", glsl = "vec3(gbuffer_alpha(pixel))"},
@@ -173,7 +173,7 @@ function gbuffer_inspect.GetTileMask()
 	if not rendered then return 0, 0, 0 end
 
 	if rendered.mode == "targets" then
-		return 0, 0, #import("goluwa/render3d/gbuffer/gbuffer_layout.lua").targets
+		return 0, 0, #import("goluwa/render3d/gbuffer/layout.lua").targets
 	end
 
 	local low, high, count = 0, 0, 0
@@ -212,7 +212,7 @@ function gbuffer_inspect.GetTargetIndex()
 
 	if not (rendered and rendered.mode == "target") then return 0 end
 
-	local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
+	local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 
 	for i, target in ipairs(gbuffer_layout.targets) do
 		if target.texture == rendered.target then return i - 1 end

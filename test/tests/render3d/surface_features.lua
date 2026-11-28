@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 
 local function has(text, part)
 	return text:find(part, 1, true) ~= nil

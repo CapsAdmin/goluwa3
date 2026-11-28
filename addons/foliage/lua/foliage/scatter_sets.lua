@@ -1,4 +1,4 @@
-local ScatterSet = import("goluwa/render3d/scatter/scatter_set.lua")
+local ScatterSet = import("goluwa/render3d/scatter/set.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local sets = {}
 local GREEN = {0.75, 1.1, 0.6}

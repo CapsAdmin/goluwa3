@@ -320,7 +320,7 @@ end
 T.Test3D("Graphics render3d grade shader grades the tonemapped colour like the reference", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			RenderPass.New{Name = "test", Pipelines = {grade_pass}},
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
@@ -385,7 +385,7 @@ T.Test3D("Graphics render3d grade shader grades the tonemapped colour like the r
 	reset()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -413,7 +413,7 @@ histogram_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("
 T.Test3D("Graphics render3d grade histogram counts the curve's input while it is asked for", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			RenderPass.New{Name = "test", Pipelines = {histogram_pass}},
 		},
 	}
@@ -450,7 +450,7 @@ T.Test3D("Graphics render3d grade histogram counts the curve's input while it is
 	end)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -612,7 +612,7 @@ end)
 T.Test3D("Graphics render3d grade shader applies a look up table like the reference", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			RenderPass.New{Name = "test", Pipelines = {lut_pass}},
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
@@ -697,7 +697,7 @@ T.Test3D("Graphics render3d grade shader applies a look up table like the refere
 
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -919,7 +919,7 @@ end
 T.Test3D("Graphics render3d grade log encoders match the camera curves and gamuts", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			RenderPass.New{Name = "test", Pipelines = {encoder_pass}},
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
@@ -946,7 +946,7 @@ T.Test3D("Graphics render3d grade log encoders match the camera curves and gamut
 	end)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -962,7 +962,7 @@ T.Test3D("Graphics render3d grade log mode feeds the encoded scene to the table 
 		for _, kind in ipairs{5, 6, 7} do
 			render3d.Initialize{
 				passes = {
-					import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+					import("goluwa/render3d/gbuffer/pass.lua"),
 					RenderPass.New{Name = "test", Pipelines = {log_mode_pass(kind)}},
 					import("goluwa/render3d/post/blit_pass.lua"),
 				},
@@ -1035,7 +1035,7 @@ T.Test3D("Graphics render3d grade log mode feeds the encoded scene to the table 
 	reset_lut()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -1193,7 +1193,7 @@ tetra_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grad
 T.Test3D("Graphics render3d grade look up table is interpolated tetrahedrally and keeps greys neutral", function(draw)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			RenderPass.New{Name = "test", Pipelines = {tetra_pass}},
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
@@ -1230,7 +1230,7 @@ T.Test3D("Graphics render3d grade look up table is interpolated tetrahedrally an
 	os.remove(path)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

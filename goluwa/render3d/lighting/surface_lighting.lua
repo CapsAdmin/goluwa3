@@ -43,8 +43,8 @@ local ray_shadow_samples = pvars.Setup2{
 pvars.EndGroup()
 surface_lighting.PASS_PATHS = {
 	"goluwa/render3d/shadows/ray_shadows_pass.lua",
-	"goluwa/render3d/lighting/lighting_pass.lua",
-	"goluwa/render3d/translucent/translucent_pass.lua",
+	"goluwa/render3d/lighting/pass.lua",
+	"goluwa/render3d/translucent/pass.lua",
 	"goluwa/render3d/raytraced/path_trace_pass.lua",
 }
 surface_lighting.block = {

@@ -6,7 +6,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local ambient_occlusion = import("goluwa/render3d/lighting/ambient_occlusion.lua")
 local gi = import("goluwa/render3d/lighting/gi.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local COMPUTE_LOCAL_SIZE = {x = 8, y = 8, z = 1}

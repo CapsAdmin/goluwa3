@@ -17,12 +17,12 @@ end
 local function use_passes()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/raytraced/radiance_cache_pass.lua"),
-			import("goluwa/render3d/lighting/lighting_pass.lua"),
-			import("goluwa/render3d/water/water_pass.lua"),
+			import("goluwa/render3d/lighting/pass.lua"),
+			import("goluwa/render3d/water/pass.lua"),
 			import("goluwa/render3d/raytraced/radiance_pass.lua"),
-			import("goluwa/render3d/translucent/translucent_pass.lua"),
+			import("goluwa/render3d/translucent/pass.lua"),
 			import("goluwa/render3d/vfx/particles_pass.lua"),
 			import("goluwa/render3d/media/volumetric_fog_pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
@@ -33,7 +33,7 @@ end
 local function restore_passes()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

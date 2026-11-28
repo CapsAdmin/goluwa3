@@ -1,7 +1,7 @@
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local Material = import("goluwa/render3d/material/material.lua")
@@ -58,7 +58,7 @@ local decode_pass = {
 local function decode(draw, material)
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			RenderPass.New{Name = "test", Pipelines = {decode_pass}},
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
@@ -93,7 +93,7 @@ local function decode(draw, material)
 	polygon3d:Remove()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

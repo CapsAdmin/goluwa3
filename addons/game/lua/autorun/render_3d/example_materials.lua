@@ -1,6 +1,6 @@
 local assets = import("goluwa/assets.lua")
 local Material = import("goluwa/render3d/material/material.lua")
-local ScatterSet = import("goluwa/render3d/scatter/scatter_set.lua")
+local ScatterSet = import("goluwa/render3d/scatter/set.lua")
 local Texture = import("goluwa/render/texture.lua")
 local DEFAULT_TEXTURE_WIDTH = 256
 local DEFAULT_TEXTURE_HEIGHT = 128

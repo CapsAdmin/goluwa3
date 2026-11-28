@@ -485,7 +485,7 @@ do
 	end
 end
 
-import.loaded["goluwa/render3d/gbuffer/gbuffer_layout.lua"] = gbuffer_layout
+import.loaded["goluwa/render3d/gbuffer/layout.lua"] = gbuffer_layout
 local render3d = import("goluwa/render3d/render3d.lua")
 
 function gbuffer_layout.GetTexture(name)

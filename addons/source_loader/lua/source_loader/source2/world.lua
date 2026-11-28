@@ -648,7 +648,7 @@ function world.Load(name, info)
 				end
 			end
 
-			import("goluwa/render3d/model/model_loader.lua").Preload(model_paths)
+			import("goluwa/render3d/model/loader.lua").Preload(model_paths)
 			scene.Deserialize(
 				scene_data,
 				Entity.World,

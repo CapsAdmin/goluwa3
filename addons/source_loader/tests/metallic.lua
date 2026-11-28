@@ -2,9 +2,9 @@ local T = import("test/environment.lua")
 local tasks = import("goluwa/tasks.lua")
 local steam = import("goluwa/steam/steam.lua")
 local Material = import("goluwa/render3d/material/material.lua")
-local model_loader = import("goluwa/render3d/model/model_loader.lua")
+local model_loader = import("goluwa/render3d/model/loader.lua")
 local vmt_material = import("lua/source_loader/vmt_material.lua")
-local material_bake = import("goluwa/render3d/material/material_bake.lua")
+local material_bake = import("goluwa/render3d/material/bake.lua")
 
 local function apply(vmt, path)
 	local material = Material.New{}

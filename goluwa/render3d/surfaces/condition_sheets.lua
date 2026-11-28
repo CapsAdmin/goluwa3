@@ -1,11 +1,11 @@
 local event = import("goluwa/event.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
-local translucent_moments = import("goluwa/render3d/translucent/translucent_moments.lua")
+local translucent_moments = import("goluwa/render3d/translucent/moments.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
-local surface_conditions = import("goluwa/render3d/surfaces/surface_conditions.lua")
+local surface_conditions = import("goluwa/render3d/surfaces/conditions.lua")
 local media = import("goluwa/render3d/media/media.lua")
 local sheets = {}
 sheets.name = "surface_condition_sheets"

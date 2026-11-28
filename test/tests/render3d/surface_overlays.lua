@@ -1,8 +1,8 @@
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer/gbuffer_layout.lua")
+local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
-local surface_overlays = import("goluwa/render3d/surfaces/surface_overlays.lua")
+local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
@@ -67,10 +67,10 @@ T.Test3D("surface overlays shade translucent meshes", function(draw)
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/lighting/light_grid_pass.lua"),
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
-			import("goluwa/render3d/lighting/lighting_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
+			import("goluwa/render3d/lighting/pass.lua"),
 			import("goluwa/render3d/media/volumetric_fog_pass.lua"),
-			import("goluwa/render3d/translucent/translucent_pass.lua"),
+			import("goluwa/render3d/translucent/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
@@ -126,7 +126,7 @@ T.Test3D("surface overlays shade translucent meshes", function(draw)
 	surface_overlays.ClearAll()
 	render3d.Initialize{
 		passes = {
-			import("goluwa/render3d/gbuffer/gbuffer_pass.lua"),
+			import("goluwa/render3d/gbuffer/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}

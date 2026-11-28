@@ -2,7 +2,7 @@
 
 Fire, frost and water (and game kinds such as poison) that cover patches of the static world: a sparse cell field simulated on the CPU, uploaded to the GPU and read by the gbuffer (char, embers, frost, wet film), plus particles (smoke, embers, mist, steam), procedural flame sheets and pooled point lights. Things that move are not part of the field; they react through exposure.
 
-Start from `goluwa/render3d/surfaces/surface_conditions.lua` (field, simulation, upload, gbuffer GLSL, lights), `surface_conditions/*.lua` (the engine kinds), `surface_condition_particles.lua` and `surface_condition_sheets.lua`. Example: `addons/examples/lua/examples/render3d/surface_conditions_demo.lua`.
+Start from `goluwa/render3d/surfaces/conditions.lua` (field, simulation, upload, gbuffer GLSL, lights), `surface_conditions/*.lua` (the engine kinds), `surface_condition_particles.lua` and `surface_condition_sheets.lua`. Example: `addons/examples/lua/examples/render3d/surface_conditions_demo.lua`.
 
 ## The field
 

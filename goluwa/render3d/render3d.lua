@@ -14,7 +14,7 @@ local Camera3D = import("goluwa/render3d/core/camera3d.lua")
 local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
-local gbuffer_inspect = import("goluwa/render3d/gbuffer/gbuffer_inspect.lua")
+local gbuffer_inspect = import("goluwa/render3d/gbuffer/inspect.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local envprobe = import("goluwa/render3d/lighting/envprobe.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
@@ -399,7 +399,7 @@ end
 local default_pass_paths = {
 	"goluwa/render3d/lighting/light_grid_pass.lua",
 	"goluwa/render3d/media/air_grid_pass.lua",
-	"goluwa/render3d/gbuffer/gbuffer_pass.lua",
+	"goluwa/render3d/gbuffer/pass.lua",
 	"goluwa/render3d/sky/clouds_pass.lua",
 	"goluwa/render3d/shadows/terrain_shadow_pass.lua",
 	"goluwa/render3d/lighting/ambient_occlusion_pass.lua",
@@ -408,15 +408,15 @@ local default_pass_paths = {
 	"goluwa/render3d/media/fluid_volumes_pass.lua",
 	"goluwa/render3d/shadows/ray_shadows_pass.lua",
 	"goluwa/render3d/raytraced/caustics_pass.lua",
-	"goluwa/render3d/lighting/lighting_pass.lua",
+	"goluwa/render3d/lighting/pass.lua",
 	"goluwa/render3d/raytraced/path_trace_pass.lua",
 	"goluwa/render3d/lighting/subsurface_pass.lua",
-	"goluwa/render3d/water/water_pass.lua",
+	"goluwa/render3d/water/pass.lua",
 	"goluwa/render3d/media/volumetric_fog_pass.lua",
 	"goluwa/render3d/media/mirage_pass.lua",
 	"goluwa/render3d/media/camera_medium_pass.lua",
 	"goluwa/render3d/vfx/particles_pass.lua",
-	"goluwa/render3d/translucent/translucent_pass.lua",
+	"goluwa/render3d/translucent/pass.lua",
 	"goluwa/render3d/gbuffer/forward_overlay_pass.lua",
 	"goluwa/render3d/aa/edge_aa_pass.lua",
 	"goluwa/render3d/aa/taa_pass.lua",
@@ -430,7 +430,7 @@ local default_pass_paths = {
 	"goluwa/render3d/media/mirage_shimmer_pass.lua",
 	"goluwa/render3d/post/screen_fields_pass.lua",
 	"goluwa/render3d/lighting/ambient_occlusion_debug_pass.lua",
-	"goluwa/render3d/gbuffer/gbuffer_inspect_pass.lua",
+	"goluwa/render3d/gbuffer/inspect_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
 render3d.default_pass_paths = default_pass_paths
@@ -1308,7 +1308,7 @@ function render3d.Initialize(config)
 	gpu_culling.Initialize()
 	import("goluwa/render3d/aa/frame_generation.lua")
 	render3d.initializing = false
-	import("goluwa/render3d/model/model_loader.lua")
+	import("goluwa/render3d/model/loader.lua")
 	event.Call("Render3DInitialized")
 	render3d.ready = true
 end
