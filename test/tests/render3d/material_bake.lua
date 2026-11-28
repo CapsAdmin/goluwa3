@@ -1,9 +1,9 @@
 local T = import("test/environment.lua")
 local ffi = require("ffi")
 local Texture = import("goluwa/render/texture.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Color = import("goluwa/structs/color.lua")
-local material_bake = import("goluwa/render3d/material_bake.lua")
+local material_bake = import("goluwa/render3d/material/material_bake.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local SIZE = 64
 

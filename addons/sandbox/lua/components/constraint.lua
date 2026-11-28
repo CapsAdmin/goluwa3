@@ -5,7 +5,7 @@ local constraints = import("goluwa/physics/constraints.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Beam = RENDER_3D and import("goluwa/render3d/vfx/beam.lua")
-local Material = RENDER_3D and import("goluwa/render3d/material.lua")
+local Material = RENDER_3D and import("goluwa/render3d/material/material.lua")
 local META = objects.CreateTemplate("constraint")
 META.Kinds = {
 	"weld",

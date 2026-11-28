@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Color = import("goluwa/structs/color.lua")
 
 T.Test3D("Material.New sets multipliers from colors and numbers, without textures", function()

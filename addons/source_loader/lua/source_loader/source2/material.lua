@@ -1,5 +1,5 @@
 local vfs = import("goluwa/vfs.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local surface_types = import("lua/source_loader/surface_types.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")

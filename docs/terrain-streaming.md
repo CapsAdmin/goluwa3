@@ -47,7 +47,7 @@ Sources work in local height (above the planet datum: `HeightGLSL`, map samples,
 
 ## Layers
 
-The splat texture says where a layer is allowed; per layer values in `tiles.CreateMaterial` decide the rest per pixel: slope rules, height blending, parallax or shell relief, distance scales and fades, anti-tiling and a covering layer (snow). Read `tiles.lua` and `goluwa/render3d/features/terrain.lua` for the full list.
+The splat texture says where a layer is allowed; per layer values in `tiles.CreateMaterial` decide the rest per pixel: slope rules, height blending, parallax or shell relief, distance scales and fades, anti-tiling and a covering layer (snow). Read `tiles.lua` and `goluwa/render3d/material/features/terrain.lua` for the full list.
 
 - Put slope rules in the layer values, not in the splat. Scatter includes the same glsl (`goluwa/render3d/scatter/terrain_layer_rules.lua`), so what grows on a layer is where the layer shows.
 - Distance fades sample the smallest mip, so layer textures need mips.

@@ -4,7 +4,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local event = import("goluwa/event.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local example_materials = import("lua/autorun/render_3d/example_materials.lua")
 local assets = import("goluwa/assets.lua")
 

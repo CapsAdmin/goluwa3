@@ -905,13 +905,13 @@ assets.RegisterCategory(
 				end
 
 				if material.Type ~= "render3d_material" then
-					material = import("goluwa/render3d/material.lua").New(material)
+					material = import("goluwa/render3d/material/material.lua").New(material)
 				end
 
 				return material
 			end
 
-			local slots, material = import("goluwa/render3d/material.lua").GetOverrideFromPath(path)
+			local slots, material = import("goluwa/render3d/material/material.lua").GetOverrideFromPath(path)
 			return material or slots[0]
 		end,
 	}

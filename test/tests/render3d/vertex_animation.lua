@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local ffi = require("ffi")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")

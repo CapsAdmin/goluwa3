@@ -3,10 +3,10 @@ local ffi = require("ffi")
 local fs = import("goluwa/filesystem/fs.lua")
 local codec = import("goluwa/codec.lua")
 local Texture = import("goluwa/render/texture.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Color = import("goluwa/structs/color.lua")
-local material_bake = import("goluwa/render3d/material_bake.lua")
-local material_file = import("goluwa/render3d/material_file.lua")
+local material_bake = import("goluwa/render3d/material/material_bake.lua")
+local material_file = import("goluwa/render3d/material/material_file.lua")
 local DIRECTORY = "storage/cache/test_material_file/"
 
 local function make_source()

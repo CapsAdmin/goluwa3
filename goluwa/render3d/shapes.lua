@@ -41,7 +41,7 @@ local function is_material(value)
 end
 
 function shapes.Texture(source, shared)
-	return import("goluwa/render3d/material.lua").ResolveTexture(source, shared)
+	return import("goluwa/render3d/material/material.lua").ResolveTexture(source, shared)
 end
 
 function shapes.Material(config)
@@ -50,7 +50,7 @@ function shapes.Material(config)
 	if is_material(config) then return config end
 
 	config = config or {}
-	local material = import("goluwa/render3d/material.lua").New(config)
+	local material = import("goluwa/render3d/material/material.lua").New(config)
 
 	if config.Metallic == nil and config.MetallicMultiplier == nil then
 		material:SetMetallicMultiplier(0)

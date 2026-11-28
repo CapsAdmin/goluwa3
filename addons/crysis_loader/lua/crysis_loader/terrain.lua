@@ -155,7 +155,7 @@ end
 local function get_or_create_cry_terrain_layers(terrain)
 	if terrain.detail_layers then return terrain.detail_layers end
 
-	local Material = import("goluwa/render3d/material.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
 	local layers = {}
 
 	for i, surface_type in ipairs(terrain.surface_types) do
@@ -286,7 +286,7 @@ function terrain.SpawnTerrain(level_data, parent)
 end
 
 function terrain.ApplyVegetationMaterialState(level_data)
-	local Material = import("goluwa/render3d/material.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
 	local terrain = level_data.terrain
 	local prototypes = level_data.vegetation_prototypes
 

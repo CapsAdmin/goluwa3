@@ -1,5 +1,5 @@
 local assets = import("goluwa/assets.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local textures = import("lua/foliage/textures.lua")
 local Random = import("lua/foliage/random.lua")
 local foliage = {}

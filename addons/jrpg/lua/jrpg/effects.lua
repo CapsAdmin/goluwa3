@@ -84,7 +84,7 @@ effects.Stagger = new_event(
 if not visual then return effects end
 
 local render3d = import("goluwa/render3d/render3d.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Beam = import("goluwa/render3d/vfx/beam.lua")
 local vfx = import("goluwa/render3d/vfx/vfx.lua")
 local clips = import("goluwa/render3d/animation/clips.lua")

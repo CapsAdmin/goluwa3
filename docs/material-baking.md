@@ -1,6 +1,6 @@
 # Material baking
 
-`goluwa/render3d/material_bake.lua` bakes what a material's flags derive (roughness, metallic, normals, tints, channel selection) into compressed textures once, so the shader samples them instead of evaluating the flags. Pvar: `r_bake_materials`.
+`goluwa/render3d/material/material_bake.lua` bakes what a material's flags derive (roughness, metallic, normals, tints, channel selection) into compressed textures once, so the shader samples them instead of evaluating the flags. Pvar: `r_bake_materials`.
 
 ## How it works
 

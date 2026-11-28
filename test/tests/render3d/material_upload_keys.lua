@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local model_pipeline = import("goluwa/render3d/model_pipeline.lua")
 

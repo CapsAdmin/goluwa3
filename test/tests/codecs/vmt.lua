@@ -2,7 +2,7 @@ local vmt_material = import("lua/source_loader/vmt_material.lua")
 local T = import("test/environment.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local steam = import("goluwa/steam/steam.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 
 T.Test2D("VMT render", function()
 	local games = steam.GetSourceGames()

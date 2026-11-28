@@ -1,6 +1,6 @@
 local mtl_material = import("lua/crysis_loader/mtl_material.lua")
 local T = import("test/environment.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Texture = import("goluwa/render/texture.lua")
 local vfs = import("goluwa/vfs.lua")
 local cgf = import("lua/crysis_loader/cgf.lua")

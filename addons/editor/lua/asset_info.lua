@@ -4,7 +4,7 @@ local assets = import("goluwa/assets.lua")
 local previews = import("goluwa/render3d/asset_preview.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local objects = import("goluwa/objects/objects.lua")
-local material_bake = import("goluwa/render3d/material_bake.lua")
+local material_bake = import("goluwa/render3d/material/material_bake.lua")
 local tostring_object = import("goluwa/tostring_object.lua").tostring_object
 local asset_info = {}
 

@@ -175,7 +175,7 @@ T.Test3D("Graphics render3d cpu emitter draws refractive materials through the t
 		emitter, entity = add_emitter("particle_emitter_cpu", Vec3(0, 0, -3), Vec3(0, 0, -1))
 		emitter:SetMesh("shard")
 		emitter:SetMaterial(
-			import("goluwa/render3d/material.lua").New{
+			import("goluwa/render3d/material/material.lua").New{
 				Refraction = 1,
 				IndexOfRefraction = 1.3,
 				RefractionThickness = 0.05,

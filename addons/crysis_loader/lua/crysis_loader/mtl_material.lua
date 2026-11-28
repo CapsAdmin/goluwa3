@@ -9,7 +9,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local bit = require("bit")
 local surface_types = import("lua/crysis_loader/surface_types.lua")
 local FOLIAGE_WIND_EMISSION = Vec3(0.3, 0.6, 0.8)
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local medium_common = import("goluwa/render3d/media/medium_common.lua")
 local projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
 local mtl_material = {}
@@ -681,7 +681,7 @@ function mtl_material.FromCryMTL(path, sub_material)
 		self.bake_name = cache_key
 		self.bake_generation = 1
 		self.bake_estimators = {roughness = true}
-		import("goluwa/render3d/material_bake.lua").Request(self)
+		import("goluwa/render3d/material/material_bake.lua").Request(self)
 	end
 
 	Material.RecordCacheRequest("crymtl", cache_key, self)

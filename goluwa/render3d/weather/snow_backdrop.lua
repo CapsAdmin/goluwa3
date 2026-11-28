@@ -1,5 +1,5 @@
 local event = import("goluwa/event.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
 local gbuffer_instancing = import("goluwa/render3d/gbuffer_instancing.lua")

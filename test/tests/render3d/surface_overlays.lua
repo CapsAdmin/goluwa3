@@ -63,7 +63,7 @@ end)
 
 T.Test3D("surface overlays shade translucent meshes", function(draw)
 	local post_source = import("goluwa/render3d/post_source.lua")
-	local Material = import("goluwa/render3d/material.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/lighting/light_grid_pass.lua"),

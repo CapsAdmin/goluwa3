@@ -1,5 +1,5 @@
 local Color = import("goluwa/structs/color.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local movesets = import("lua/movesets.lua")
 local move_stage = import("lua/jrpg/move_stage.lua")
 local move_preview = import("lua/jrpg/move_preview.lua")

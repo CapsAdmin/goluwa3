@@ -210,7 +210,7 @@ T.Test("xen foliage materials absorb their transmission colour through a medium"
 
 	steam.MountSourceGame(info)
 	local material = import("lua/source_loader/source2/material.lua")
-	local Material = import("goluwa/render3d/material.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
 	local media = import("goluwa/render3d/media/media.lua")
 	local foam = material.GetInfo("materials/models/props/xen/xen_foam_straight_anchor01_to_xen_cleanup.vmat")
 	T(foam.shader)["=="]("vr_xen_foliage.vfx")
@@ -229,7 +229,7 @@ T.Test3D("source 2 glass, bottles and liquids are refractive with their colour a
 
 	steam.MountSourceGame(info)
 	local material = import("lua/source_loader/source2/material.lua")
-	local Material = import("goluwa/render3d/material.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
 	local media = import("goluwa/render3d/media/media.lua")
 	local glass_info = material.GetInfo("materials/models/particle/combine_ball_glass.vmat")
 	T(glass_info.glass)["=="](true)
@@ -549,7 +549,7 @@ T.Test("source 2 material info", function()
 end)
 
 T.Test("visual tint multiplies the material color once per material", function()
-	local Material = import("goluwa/render3d/material.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
 	local Color = import("goluwa/structs/color.lua")
 	local Visual = import("goluwa/entities/components/visual.lua")
 	local base = Material.New()

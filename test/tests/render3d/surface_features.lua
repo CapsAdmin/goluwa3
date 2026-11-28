@@ -255,7 +255,7 @@ T.Test("the surface condition media give the constants their shaders used to har
 end)
 
 T.Test("a material moving a param of a grouped feature asks for that group's variants", function()
-	local Material = import("goluwa/render3d/material.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
 	local model_pipeline = import("goluwa/render3d/model_pipeline.lua")
 	local shader_features = import("goluwa/render3d/shader_features.lua")
 	local clearcoat = shader_features.GetParamGroup("clearcoat")

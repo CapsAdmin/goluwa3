@@ -1,6 +1,6 @@
 local startup = import("goluwa/startup.lua")
 local mtl_material = import("lua/crysis_loader/mtl_material.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local xml = import("goluwa/codecs/xml.lua")
 local vfs = import("goluwa/vfs.lua")
 local file_path = import("goluwa/filesystem/path.lua")
@@ -1105,7 +1105,7 @@ function level.IsVegetationPrototypeSupportedFirstPass(objects, terrain)
 end
 
 function level.IsVegetationFitToTerrain(material_paths)
-	local Material = import("goluwa/render3d/material.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
 
 	for _, material_path in ipairs(material_paths) do
 		if mtl_material.CryMTLHasGenFlag(material_path, "TERRAINHEIGHTADAPTION") then

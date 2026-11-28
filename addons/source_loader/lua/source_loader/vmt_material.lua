@@ -8,7 +8,7 @@ local Color = import("goluwa/structs/color.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec4 = import("goluwa/structs/vec4.lua")
-local Material = import("goluwa/render3d/material.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local acoustics = import("goluwa/audio/acoustics.lua")
 local material_proxies = import("lua/source_loader/material_proxies.lua")
 local surface_types = import("lua/source_loader/surface_types.lua")
@@ -1355,7 +1355,7 @@ do
 	function on_load_vmt(self, vmt)
 		local private_prefix = self.private_prefix
 		local srgb, linear = SRGBTexture, LinearTexture
-		local defer = import("goluwa/render3d/material_bake.lua").enabled:Get()
+		local defer = import("goluwa/render3d/material/material_bake.lua").enabled:Get()
 		self.deferred_adjustments = defer and {} or nil
 
 		if private_prefix or defer then
@@ -1705,7 +1705,7 @@ do
 			surfaceprop = self.vmt_surfaceprop,
 			vmt = vmt.source_text:gsub("\r\n", "\n"),
 		}
-		import("goluwa/render3d/material_bake.lua").Request(self)
+		import("goluwa/render3d/material/material_bake.lua").Request(self)
 		local color = self.ColorMultiplier
 		local flags = {}
 
