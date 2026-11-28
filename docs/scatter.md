@@ -2,8 +2,8 @@
 
 Models (grass, flowers, rocks, bushes, trees) grown over surfaces on the gpu.
 
-- `goluwa/render3d/scatter_set.lua`: sets are property objects like materials. Its header lists every key of a prototype's rules; unknown keys are errors.
-- `goluwa/render3d/scatter.lua`: baking placements and the per-frame cull.
+- `goluwa/render3d/scatter/scatter_set.lua`: sets are property objects like materials. Its header lists every key of a prototype's rules; unknown keys are errors.
+- `goluwa/render3d/scatter/scatter.lua`: baking placements and the per-frame cull.
 - Drawing and ray traced presence are the scene's draw streams (see [gpu-scene.md](gpu-scene.md)).
 - Presets: `addons/game/lua/autorun/render_3d/scatter_presets.lua` (Crysis classes, empty without Crysis installed) and `addons/foliage/lua/foliage/scatter_sets.lua` (procedural, see [foliage.md](foliage.md)). `ScatterSet.GetGrass()` is a builtin set that needs no assets.
 

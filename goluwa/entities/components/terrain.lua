@@ -32,7 +32,7 @@ end
 local function get_scatter_set_names()
 	local names = {""}
 
-	for _, name in ipairs(import("goluwa/render3d/scatter_set.lua").GetNames()) do
+	for _, name in ipairs(import("goluwa/render3d/scatter/scatter_set.lua").GetNames()) do
 		if not name:starts_with("placed ") then names[#names + 1] = name end
 	end
 
@@ -260,7 +260,7 @@ function META:Rebuild()
 			return
 		end
 
-		local ScatterSet = import("goluwa/render3d/scatter_set.lua")
+		local ScatterSet = import("goluwa/render3d/scatter/scatter_set.lua")
 		self:SetData(
 			self:CreateDataFromProperties(),
 			self.ScatterSet ~= "" and ScatterSet.Get(self.ScatterSet) or nil

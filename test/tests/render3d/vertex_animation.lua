@@ -243,7 +243,7 @@ T.Test3D("vertex animation pushes the parts of a plant a body is touching", func
 	if not ok then error(err, 0) end
 end)
 
-local vegetation_pushers = import("goluwa/render3d/vegetation_pushers.lua")
+local vegetation_pushers = import("goluwa/render3d/scatter/vegetation_pushers.lua")
 
 T.Test3D("vegetation pushers hand the shader the recent poses of a body, weighted like a spring", function()
 	vegetation_pushers.GetAddress()

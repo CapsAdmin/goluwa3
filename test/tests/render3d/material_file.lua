@@ -91,7 +91,7 @@ T.Test3D("a baked material serializes with relative texture references and lists
 		relative_paths[texture] = material_file.TextureFiles[slot]
 	end
 
-	material:SetScatterSet(import("goluwa/render3d/scatter_set.lua").GetGrass())
+	material:SetScatterSet(import("goluwa/render3d/scatter/scatter_set.lua").GetGrass())
 	local file = assert(
 		codec.Decode("luadata", material_file.Serialize(material, DIRECTORY, {}, relative_paths))
 	)
@@ -103,7 +103,7 @@ T.Test3D("a baked material serializes with relative texture references and lists
 	T(file.NormalTexture.path)["=="]("normal.dds")
 	T(file.ScatterSet.name)["=="]("grass")
 	T(#file.Meta.unserialized)["=="](0)
-	local ScatterSet = import("goluwa/render3d/scatter_set.lua")
+	local ScatterSet = import("goluwa/render3d/scatter/scatter_set.lua")
 	material:SetScatterSet(ScatterSet.New{Prototypes = ScatterSet.GetGrass().Prototypes})
 	file = assert(
 		codec.Decode("luadata", material_file.Serialize(material, DIRECTORY, {}, relative_paths))
@@ -113,7 +113,7 @@ T.Test3D("a baked material serializes with relative texture references and lists
 end)
 
 T.Test3D("material_file gives a material its scatter set back by name", function()
-	local ScatterSet = import("goluwa/render3d/scatter_set.lua")
+	local ScatterSet = import("goluwa/render3d/scatter/scatter_set.lua")
 	fs.remove_directory_recursive(DIRECTORY)
 	assert(fs.create_directory_recursive(DIRECTORY))
 	local source = Material.New{}

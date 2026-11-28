@@ -1,7 +1,7 @@
 local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local timer = import("goluwa/timer.lua")
-local ScatterSet = import("goluwa/render3d/scatter_set.lua")
+local ScatterSet = import("goluwa/render3d/scatter/scatter_set.lua")
 local META = objects.CreateTemplate("scatter_placements")
 META:StartStorable()
 META:GetSet("Model", "", {asset = "models", callback = "Refresh"})
@@ -23,7 +23,7 @@ function META:Place()
 
 	if self.handle or self.Model == "" or count == 0 then return end
 
-	local scatter = import("goluwa/render3d/scatter.lua")
+	local scatter = import("goluwa/render3d/scatter/scatter.lua")
 	local records = ffi.cast(RecordPtr, self.Records)
 	local matrices = FloatArray(count * 16)
 
@@ -54,7 +54,7 @@ end
 
 function META:RefreshHidden()
 	if self.handle then
-		import("goluwa/render3d/scatter.lua").SetPlacementsHidden(self.handle, self.Owner.visibility_hidden or false)
+		import("goluwa/render3d/scatter/scatter.lua").SetPlacementsHidden(self.handle, self.Owner.visibility_hidden or false)
 	end
 end
 
@@ -63,7 +63,7 @@ META.OnShow = META.RefreshHidden
 
 function META:Unplace()
 	if self.handle then
-		import("goluwa/render3d/scatter.lua").RemovePlacements(self.handle)
+		import("goluwa/render3d/scatter/scatter.lua").RemovePlacements(self.handle)
 		self.handle = nil
 	end
 

@@ -446,7 +446,7 @@ function cry_scene.Translate(data, level_name, level_path, options)
 		end
 
 		if physics_entries[1] then
-			local scatter = import("goluwa/render3d/scatter.lua")
+			local scatter = import("goluwa/render3d/scatter/scatter.lua")
 			local matrix = ffi.new("float[16]")
 			local rotation_matrix = Matrix44()
 			local folder = add_folder(level_guid, "Vegetation Physics")

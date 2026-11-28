@@ -1588,7 +1588,7 @@ do
 				)
 			)
 		then
-			self:SetScatterSet(import("goluwa/render3d/scatter_set.lua").GetGrass())
+			self:SetScatterSet(import("goluwa/render3d/scatter/scatter_set.lua").GetGrass())
 		end
 
 		local is_glass = FEATURES.glass_override and

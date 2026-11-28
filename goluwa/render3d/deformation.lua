@@ -3,7 +3,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local vegetation_pushers = import("goluwa/render3d/vegetation_pushers.lua")
+local vegetation_pushers = import("goluwa/render3d/scatter/vegetation_pushers.lua")
 local vertex_layout = import("goluwa/render3d/vertex_layout.lua")
 local deformation = {}
 

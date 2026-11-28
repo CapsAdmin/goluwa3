@@ -1,5 +1,5 @@
 import("lua/foliage/foliage.lua")
-local ScatterSet = import("goluwa/render3d/scatter_set.lua")
+local ScatterSet = import("goluwa/render3d/scatter/scatter_set.lua")
 
 for _, name in ipairs{
 	"foliage_meadow",

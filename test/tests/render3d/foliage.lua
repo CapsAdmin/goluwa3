@@ -376,7 +376,7 @@ T.Test("foliage scatter sets only grow registered foliage models", function()
 end)
 
 T.Test3D("foliage generators state the skeleton of every bending vertex themselves", function()
-	local vegetation_pivots = import("goluwa/render3d/vegetation_pivots.lua")
+	local vegetation_pivots = import("goluwa/render3d/scatter/vegetation_pivots.lua")
 	local compute = vegetation_pivots.ComputeArray
 	local names = {}
 

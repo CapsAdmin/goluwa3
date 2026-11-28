@@ -16,7 +16,7 @@ local Terrain = {}
 Terrain.__index = Terrain
 
 local function get_scatter()
-	return import("goluwa/render3d/scatter.lua")
+	return import("goluwa/render3d/scatter/scatter.lua")
 end
 
 local function build_chunk_key(request)

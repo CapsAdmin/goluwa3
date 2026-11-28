@@ -1,5 +1,5 @@
 local steam = import("goluwa/steam/steam.lua")
-local ScatterSet = import("goluwa/render3d/scatter_set.lua")
+local ScatterSet = import("goluwa/render3d/scatter/scatter_set.lua")
 local presets = {}
 local info = list.find(steam.GetGames(), function(game)
 	return game.appid == 17300
