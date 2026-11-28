@@ -78,7 +78,7 @@ local function get_pipeline()
 		label = "vegetation bend jobs",
 	}
 	job_data = ffi.cast(JobPtr, jobs_buffer:Map())
-	pipeline = EasyPipelineCompute.Compute{
+	pipeline = EasyPipelineCompute.New{
 		Name = "deformed_copies",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},

@@ -4,7 +4,7 @@ local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 test_render.Init()
 
 local function create_compute_pipeline()
-	return EasyPipelineCompute.ComputePass{
+	return EasyPipelineCompute.New{
 		Name = "pipeline_removal_test",
 		ColorFormat = {{"r8g8b8a8_unorm", {"color", "rgba"}}},
 		FramebufferSize = {x = 4, y = 4},

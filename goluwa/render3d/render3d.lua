@@ -79,7 +79,7 @@ local function create_pipeline(config, internal_resolution)
 	config.NeedsWater = nil
 	config.NeedsOcean = nil
 	local pipeline = compute_pass and
-		EasyPipelineCompute.ComputePass(config) or
+		EasyPipelineCompute.New(config) or
 		EasyPipelineGraphics.New(config)
 	pipeline.name = config.Name
 

@@ -370,7 +370,7 @@ local function trace_hit_plane_distance()
 		descriptor_sets[#descriptor_sets + 1] = set
 	end
 
-	local pipeline = EasyPipelineCompute.Compute{
+	local pipeline = EasyPipelineCompute.New{
 		Name = "cluster_lod_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},

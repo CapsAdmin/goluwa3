@@ -836,7 +836,7 @@ local function get_cull_pipeline()
 end
 
 function create_cull_pipeline()
-	cull_pipeline = EasyPipelineCompute.Compute{
+	cull_pipeline = EasyPipelineCompute.New{
 		Name = "scene_draw_cull",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -960,7 +960,7 @@ local stream_cull_pipeline
 local function get_stream_cull_pipeline()
 	if stream_cull_pipeline then return stream_cull_pipeline end
 
-	stream_cull_pipeline = EasyPipelineCompute.Compute{
+	stream_cull_pipeline = EasyPipelineCompute.New{
 		Name = "scene_stream_cull",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -1088,7 +1088,7 @@ end
 local function get_cluster_pipeline()
 	if cluster_pipeline then return cluster_pipeline end
 
-	cluster_pipeline = EasyPipelineCompute.Compute{
+	cluster_pipeline = EasyPipelineCompute.New{
 		Name = "scene_cluster_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -1225,7 +1225,7 @@ local function get_cluster_pipeline()
 end
 
 local function create_finalize_pipeline(name, declarations, write)
-	return EasyPipelineCompute.Compute{
+	return EasyPipelineCompute.New{
 		Name = name,
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -1926,7 +1926,7 @@ local ray_pipeline
 local function get_ray_pipeline()
 	if ray_pipeline then return ray_pipeline end
 
-	ray_pipeline = EasyPipelineCompute.Compute{
+	ray_pipeline = EasyPipelineCompute.New{
 		Name = "scene_stream_rt",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -2568,7 +2568,7 @@ local SHADOW_ROW_GLSL = SHADOW_CULL_GLSL .. [[
 ]]
 
 function create_shadow_pipeline()
-	shadow_pipeline = EasyPipelineCompute.Compute{
+	shadow_pipeline = EasyPipelineCompute.New{
 		Name = "scene_shadow_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -2602,7 +2602,7 @@ local shadow_cluster_pipeline
 local function get_shadow_cluster_pipeline()
 	if shadow_cluster_pipeline then return shadow_cluster_pipeline end
 
-	shadow_cluster_pipeline = EasyPipelineCompute.Compute{
+	shadow_cluster_pipeline = EasyPipelineCompute.New{
 		Name = "scene_shadow_cluster_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
@@ -2665,7 +2665,7 @@ local shadow_stream_pipeline
 local function get_shadow_stream_pipeline()
 	if shadow_stream_pipeline then return shadow_stream_pipeline end
 
-	shadow_stream_pipeline = EasyPipelineCompute.Compute{
+	shadow_stream_pipeline = EasyPipelineCompute.New{
 		Name = "scene_shadow_stream_cull",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},

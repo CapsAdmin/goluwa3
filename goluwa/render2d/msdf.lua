@@ -10,7 +10,7 @@ local function get_pipelines()
 	if M.pipelines then return M.pipelines end
 
 	M.pipelines = {
-		combine = EasyPipelineCompute.Compute{
+		combine = EasyPipelineCompute.New{
 			Name = "msdf_combine",
 			DescriptorSetCount = COMPUTE_DESCRIPTOR_SET_COUNT,
 			Bindless = false,

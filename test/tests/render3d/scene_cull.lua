@@ -424,7 +424,7 @@ do
 			fades[i] = string.format("%f", STREAM_FADES[i])
 		end
 
-		producer = EasyPipelineCompute.Compute{
+		producer = EasyPipelineCompute.New{
 			Name = "scene_cull_test_stream_producer",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 64, y = 1, z = 1},

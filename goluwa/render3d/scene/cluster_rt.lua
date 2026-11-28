@@ -420,7 +420,7 @@ local select_pipeline
 local function get_select_pipeline()
 	if select_pipeline then return select_pipeline end
 
-	select_pipeline = EasyPipelineCompute.Compute{
+	select_pipeline = EasyPipelineCompute.New{
 		Name = "cluster_rt_select",
 		LocalSize = {x = 64, y = 1, z = 1},
 		Block = compute_block,

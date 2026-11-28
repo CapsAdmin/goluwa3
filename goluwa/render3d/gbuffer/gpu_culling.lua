@@ -31,7 +31,7 @@ function gpu_culling.Initialize()
 	local hiz_descriptor_set_count = (math.max(render.GetSwapchainImageCount() or 1, 1) + 1) * 16
 
 	do
-		gpu_culling.main_view_hiz_build_pass = EasyPipelineCompute.Compute{
+		gpu_culling.main_view_hiz_build_pass = EasyPipelineCompute.New{
 			DescriptorSetCount = hiz_descriptor_set_count,
 			Name = "gpu_culling_main_view_hiz_copy",
 			LocalSize = {x = 8, y = 8, z = 1},
@@ -54,7 +54,7 @@ function gpu_culling.Initialize()
 	end
 
 	do
-		gpu_culling.main_view_hiz_reduce_pass = EasyPipelineCompute.Compute{
+		gpu_culling.main_view_hiz_reduce_pass = EasyPipelineCompute.New{
 			DescriptorSetCount = hiz_descriptor_set_count,
 			Name = "gpu_culling_main_view_hiz_reduce",
 			LocalSize = {x = 8, y = 8, z = 1},

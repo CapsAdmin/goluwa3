@@ -231,7 +231,7 @@ do
 				storage_buffers[#storage_buffers + 1] = {binding_index = BINDING_MATERIALS}
 			end
 
-			return EasyPipelineCompute.Compute{
+			return EasyPipelineCompute.New{
 				Name = name,
 				DescriptorSetCount = slots,
 				LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},

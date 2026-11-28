@@ -160,7 +160,7 @@ T.Test3DRayTracing("Graphics render3d tessellated height maps are traced with th
 		descriptor_sets[#descriptor_sets + 1] = set
 	end
 
-	local pipeline = EasyPipelineCompute.Compute{
+	local pipeline = EasyPipelineCompute.New{
 		Name = "tessellation_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},

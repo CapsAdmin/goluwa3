@@ -12,7 +12,7 @@ local pipeline
 local function get_pipeline()
 	if pipeline then return pipeline end
 
-	pipeline = EasyPipelineCompute.Compute{
+	pipeline = EasyPipelineCompute.New{
 		Name = "scene_visibility_rays",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 64, y = 1, z = 1},

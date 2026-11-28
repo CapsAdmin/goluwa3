@@ -99,7 +99,7 @@ end
 
 local function build_pipeline(radius)
 	local D = air_grid.BRICK + 4 * radius
-	return EasyPipelineCompute.Compute{
+	return EasyPipelineCompute.New{
 		Name = "air_grid_voxelize",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 256, y = 1, z = 1},
@@ -245,7 +245,7 @@ local function build_pipeline(radius)
 end
 
 local function build_field_pipeline()
-	return EasyPipelineCompute.Compute{
+	return EasyPipelineCompute.New{
 		Name = "air_grid_field",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 64, y = 1, z = 1},

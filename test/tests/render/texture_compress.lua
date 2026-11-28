@@ -102,7 +102,7 @@ local function decode_on_gpu(dds_data)
 	local info = assert(codec.DecodeData("x.dds", dds_data))
 	local texture = Texture.New{decoded = info}
 	local width, height = info.width, info.height
-	local pipeline = EasyPipelineCompute.Compute{
+	local pipeline = EasyPipelineCompute.New{
 		Name = "texture_compress_test_decode",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 64, y = 1, z = 1},

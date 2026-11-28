@@ -205,7 +205,7 @@ local function process_geometry_change(lights)
 end
 
 local function build_trace_pipeline()
-	return EasyPipelineCompute.Compute{
+	return EasyPipelineCompute.New{
 		Name = "light_occlusion_trace",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},
@@ -302,7 +302,7 @@ local function build_trace_pipeline()
 end
 
 local function build_blur_pipeline(horizontal)
-	return EasyPipelineCompute.Compute{
+	return EasyPipelineCompute.New{
 		Name = horizontal and "light_occlusion_blur_x" or "light_occlusion_blur_y",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},
@@ -398,7 +398,7 @@ local function build_mip_pipeline(levels)
 		):format(level, level)
 	end
 
-	return EasyPipelineCompute.Compute{
+	return EasyPipelineCompute.New{
 		Name = "light_occlusion_mips",
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},

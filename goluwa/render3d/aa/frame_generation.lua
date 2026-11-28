@@ -254,7 +254,7 @@ end
 local function get_compute(name, images, declarations, shader)
 	if compute[name] then return compute[name] end
 
-	compute[name] = EasyPipelineCompute.Compute{
+	compute[name] = EasyPipelineCompute.New{
 		Name = "frame_generation_" .. name,
 		DescriptorSetCount = MAX_FRAMES * SLOTS_PER_FRAME,
 		LocalSize = {x = 8, y = 8, z = 1},

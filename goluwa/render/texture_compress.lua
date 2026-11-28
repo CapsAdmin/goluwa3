@@ -404,7 +404,7 @@ local MAX_LEVELS = 16
 
 local function get_pipeline(name, declaration_code, shader)
 	if not pipelines[name] then
-		pipelines[name] = EasyPipelineCompute.Compute{
+		pipelines[name] = EasyPipelineCompute.New{
 			Name = "texture_compress_" .. name,
 			DescriptorSetCount = MAX_LEVELS,
 			LocalSize = {x = GROUP_SIZE, y = 1, z = 1},
@@ -746,7 +746,7 @@ local function get_edit_pipeline(edit)
 			sampled[i] = {Name = "source_" .. (i - 1)}
 		end
 
-		pipeline = EasyPipelineCompute.Compute{
+		pipeline = EasyPipelineCompute.New{
 			Name = "texture_compress_edit_" .. edit_pipeline_count,
 			DescriptorSetCount = 1,
 			LocalSize = {x = GROUP_SIZE, y = 1, z = 1},

@@ -267,7 +267,7 @@ local function create_pipeline(name, config)
 	config.Name = "fluid_" .. name
 	config.DescriptorSetCount = FRAME_SPAN * SLOTS_PER_FRAME
 	config.LocalSize = config.LocalSize or {x = LOCAL_SIZE, y = LOCAL_SIZE, z = LOCAL_SIZE}
-	return EasyPipelineCompute.Compute(config)
+	return EasyPipelineCompute.New(config)
 end
 
 local pipelines = {}

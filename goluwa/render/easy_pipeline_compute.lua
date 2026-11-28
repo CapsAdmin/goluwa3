@@ -181,7 +181,7 @@ do
 		return slot
 	end
 
-	local compute_keys = list.to_set{
+	local config_keys = list.to_set{
 		"Name",
 		"Write",
 		"Source",
@@ -198,10 +198,7 @@ do
 		"Bindless",
 		"LocalSize",
 		"DescriptorSetCount",
-	}
-	local compute_pass_keys = table.merge(
-		list.to_set{
-			"TimingGroup",
+		"TimingGroup",
 			"OnPreDraw",
 			"ColorFormat",
 			"DepthFormat",
@@ -216,9 +213,7 @@ do
 			"ClearColors",
 			"MipMapLevels",
 			"ColorImageUsage",
-		},
-		compute_keys
-	)
+	}
 
 	local function build_compute(config)
 		local write = config.Write
@@ -340,7 +335,7 @@ do
 
 		for _, block_info in ipairs(config.UniformBuffers or {}) do
 			if block_info.Name == nil then
-				error("EasyPipeline.Compute: uniform buffer is missing a name", 2)
+				error("EasyPipelineCompute.New: uniform buffer is missing a name", 2)
 			end
 
 			local info = {}
@@ -351,7 +346,7 @@ do
 
 			if info.binding_index ~= nil then
 				error(
-					"EasyPipeline.Compute: uniform buffer " .. info.Name .. " in pipeline " .. tostring(config.Name) .. " has a binding_index, uniform buffer bindings are assigned automatically",
+					"EasyPipelineCompute.New: uniform buffer " .. info.Name .. " in pipeline " .. tostring(config.Name) .. " has a binding_index, uniform buffer bindings are assigned automatically",
 					2
 				)
 			end
@@ -365,7 +360,7 @@ do
 
 			if not info.Block[1] then
 				error(
-					"EasyPipeline.Compute: uniform buffer " .. tostring(info.Name) .. " has no fields",
+					"EasyPipelineCompute.New: uniform buffer " .. tostring(info.Name) .. " has no fields",
 					2
 				)
 			end
@@ -606,19 +601,42 @@ do
 		return compute_config, storage_images, sampled_images, binding_of_name
 	end
 
-	local plain_storage_image_keys = list.to_set{"Name", "Format", "Access", "Type"}
-	local plain_sampled_image_keys = list.to_set{"Name", "Type"}
 	local storage_image_keys = list.to_set{"Name", "Format", "Access", "Type", "Attachment", "GetTexture", "DstStage"}
 	local sampled_image_keys = list.to_set{"Name", "Type", "GetTexture", "GetDescriptor"}
 
-	function EasyPipelineCompute.Compute(config)
-		base.check_config_keys(config, compute_keys, "EasyPipeline.Compute")
-		local compute_config, storage_images, sampled_images, binding_of_name = declare_images(
-			config,
-			plain_storage_image_keys,
-			plain_sampled_image_keys,
-			"EasyPipeline.Compute"
-		)
+	function EasyPipelineCompute.New(config)
+		base.check_config_keys(config, config_keys, "EasyPipelineCompute.New")
+		local frame_span = math.max(render.GetSwapchainImageCount() or 1, 1)
+		local slots_per_frame = config.DescriptorSetsPerFrame or 16
+
+		if not config.Shader then
+			if not config.OnDraw then
+				error(
+					"EasyPipelineCompute.New: " .. tostring(config.Name) .. " has neither a Shader nor an OnDraw",
+					2
+				)
+			end
+
+			local self = EasyPipelineCompute:CreateObject()
+			self.config = config
+			self.on_pre_draw = config.OnPreDraw
+			self.on_draw = config.OnDraw
+			self.uniform_buffer_types = {}
+			self.actual_color_formats = {}
+			self.debug_views = {}
+			self.attachment_index_of_name = {}
+			self.compute_pass_frame_span = frame_span
+			self.compute_pass_slots_per_frame = slots_per_frame
+			return self
+		end
+
+		local compute_config, storage_images, sampled_images, binding_of_name = declare_images(config, storage_image_keys, sampled_image_keys, "EasyPipelineCompute.New")
+		compute_config.OnDraw = nil
+
+		if compute_config.DescriptorSetCount == nil then
+			compute_config.DescriptorSetCount = math.max(frame_span * slots_per_frame, config.FramebufferCount or 1)
+		end
+
 		local self = build_compute(compute_config)
 		local storage_bindings = {}
 		local sampled_bindings = {}
@@ -632,71 +650,17 @@ do
 		end
 
 		self.config = config
-		self._storage_bindings = storage_bindings
-		self._sampled_bindings = sampled_bindings
-		self.binding_of_name = binding_of_name
-		return self
-	end
-
-	function EasyPipelineCompute.ComputePass(config)
-		base.check_config_keys(config, compute_pass_keys, "EasyPipeline.ComputePass")
-
-		if not config.Shader then
-			if not config.OnDraw then
-				error(
-					"EasyPipeline.ComputePass: " .. tostring(config.Name) .. " has neither a Shader nor an OnDraw",
-					2
-				)
-			end
-
-			local self = EasyPipelineCompute:CreateObject()
-			self.config = config
-			self.on_pre_draw = config.OnPreDraw
-			self.on_draw = config.OnDraw
-			self.uniform_buffer_types = {}
-			self.actual_color_formats = {}
-			self.debug_views = {}
-			self.attachment_index_of_name = {}
-			self.compute_pass_frame_span = math.max(render.GetSwapchainImageCount() or 1, 1)
-			self.compute_pass_slots_per_frame = config.DescriptorSetsPerFrame or 16
-			return self
-		end
-
-		local compute_config, storage_images, sampled_images, binding_of_name = declare_images(config, storage_image_keys, sampled_image_keys, "EasyPipeline.ComputePass")
-		local user_on_draw = config.OnDraw or nil
-
-		for _, info in ipairs(config.StorageImages or {}) do
-			if not info.GetTexture and type(info.Attachment) ~= "string" then
-				error(
-					"EasyPipeline.ComputePass: storage image " .. info.Name .. " in pipeline " .. tostring(config.Name) .. " needs GetTexture or the name of an attachment",
-					2
-				)
-			end
-		end
-
-		compute_config.OnDraw = nil
-		local compute_pass_frame_span = math.max(render.GetSwapchainImageCount() or 1, 1)
-		local compute_pass_slots_per_frame = config.DescriptorSetsPerFrame or 16
-
-		if compute_config.DescriptorSetCount == nil then
-			compute_config.DescriptorSetCount = math.max(
-				compute_pass_frame_span * compute_pass_slots_per_frame,
-				config.FramebufferCount or 1,
-				compute_pass_frame_span
-			)
-		end
-
-		local self = build_compute(compute_config)
-		self.config = config
 		self.actual_color_formats, self.debug_views = glsl_meta.get_color_formats(config)
 		self.attachment_index_of_name = base.get_attachment_index_of_name(self.debug_views)
 		self.on_pre_draw = config.OnPreDraw or nil
-		self.on_draw = user_on_draw
+		self.on_draw = config.OnDraw or nil
 		self.storage_images = storage_images
 		self.sampled_images = sampled_images
+		self._storage_bindings = storage_bindings
+		self._sampled_bindings = sampled_bindings
 		self.binding_of_name = binding_of_name
-		self.compute_pass_frame_span = compute_pass_frame_span
-		self.compute_pass_slots_per_frame = compute_pass_slots_per_frame
+		self.compute_pass_frame_span = frame_span
+		self.compute_pass_slots_per_frame = slots_per_frame
 
 		if
 			not config.DontCreateFramebuffers and
@@ -728,7 +692,7 @@ do
 
 		if not fb and not self.on_draw then
 			error(
-				"EasyPipeline.ComputePass: " .. tostring(self.name) .. " has no framebuffer to size its dispatch, give it a ColorFormat or an OnDraw",
+				"EasyPipelineCompute: " .. tostring(self.name) .. " has no framebuffer to size its dispatch, give it a ColorFormat or an OnDraw",
 				2
 			)
 		end
@@ -770,7 +734,7 @@ do
 		then
 			error(
 				string.format(
-					"EasyPipeline.ComputePass: %s descriptor set ring exhausted for frame %d (%d > %d)",
+					"EasyPipelineCompute: %s descriptor set ring exhausted for frame %d (%d > %d)",
 					tostring(self.name),
 					current_frame_index,
 					descriptor_frame_index,
@@ -802,6 +766,13 @@ do
 		end
 
 		for _, info in ipairs(self.storage_images) do
+			if not info.get_texture and type(info.attachment) ~= "string" then
+				error(
+					"EasyPipelineCompute: storage image binding " .. info.binding_index .. " in pipeline " .. tostring(self.name) .. " needs GetTexture or the name of an attachment to be drawn",
+					2
+				)
+			end
+
 			local texture = info.get_texture and
 				info.get_texture(self, fb, resolved_frame_index) or
 				fb:GetAttachment(info.attachment)

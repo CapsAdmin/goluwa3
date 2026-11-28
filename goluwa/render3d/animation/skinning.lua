@@ -64,7 +64,7 @@ end
 local function get_pipeline()
 	if pipeline then return pipeline end
 
-	pipeline = EasyPipelineCompute.Compute{
+	pipeline = EasyPipelineCompute.New{
 		Name = "skinning",
 		DescriptorSetCount = 1,
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},

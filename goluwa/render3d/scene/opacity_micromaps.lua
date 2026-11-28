@@ -152,7 +152,7 @@ local function get_pipeline()
 		label = "opacity_micromap_cells",
 	}
 	ffi.copy(cell_buffer:Map(), cells, total * 4)
-	pipeline = EasyPipelineCompute.Compute{
+	pipeline = EasyPipelineCompute.New{
 		Name = "opacity_micromap_generate",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = WORKGROUP, y = 1, z = 1},

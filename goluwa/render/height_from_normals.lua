@@ -121,7 +121,7 @@ shaders.finalize = {
 local function get_pipeline(name)
 	if not pipelines[name] then
 		local info = shaders[name]
-		pipelines[name] = EasyPipelineCompute.Compute{
+		pipelines[name] = EasyPipelineCompute.New{
 			Name = "height_from_normals_" .. name,
 			DescriptorSetCount = 1,
 			LocalSize = {x = GROUP_SIZE, y = 1, z = 1},

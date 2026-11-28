@@ -334,7 +334,7 @@ do
 	local function get_pipeline()
 		if pipeline then return pipeline end
 
-		pipeline = EasyPipelineCompute.Compute{
+		pipeline = EasyPipelineCompute.New{
 			Name = "terrain_tile_vertices",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = {

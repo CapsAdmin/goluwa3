@@ -167,7 +167,7 @@ do
 	function get_capture_pipeline(glsl)
 		if pipelines[glsl] then return pipelines[glsl] end
 
-		pipelines[glsl] = EasyPipelineCompute.Compute{
+		pipelines[glsl] = EasyPipelineCompute.New{
 			Name = "frame_recorder_capture",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 8, y = 8, z = 1},
@@ -675,7 +675,7 @@ do
 
 		if pipelines[key] then return pipelines[key] end
 
-		pipelines[key] = EasyPipelineCompute.Compute{
+		pipelines[key] = EasyPipelineCompute.New{
 			Name = "frame_recorder_map",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 8, y = 8, z = 1},

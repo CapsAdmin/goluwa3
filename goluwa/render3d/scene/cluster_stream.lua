@@ -1191,7 +1191,7 @@ local cull_pipeline
 
 local function get_cull_pipeline()
 	cull_pipeline = cull_pipeline or
-		EasyPipelineCompute.Compute{
+		EasyPipelineCompute.New{
 			Name = "cluster_stream_cull",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = compute_block,

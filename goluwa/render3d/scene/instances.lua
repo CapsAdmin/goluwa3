@@ -515,7 +515,7 @@ do
 	end
 
 	function create_update_pipeline()
-		update_pipeline = EasyPipelineCompute.Compute{
+		update_pipeline = EasyPipelineCompute.New{
 			Name = "scene_instance_update",
 			DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 			LocalSize = {x = UPDATE_LOCAL_SIZE, y = 1, z = 1},

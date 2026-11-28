@@ -20,7 +20,7 @@ local RESULT_COUNT = 8
 
 local function trace(tlas, cmd, results, origin)
 	origin = origin or {0, 0, 0}
-	local pipeline = EasyPipelineCompute.Compute{
+	local pipeline = EasyPipelineCompute.New{
 		Name = "scene_store_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},
@@ -273,7 +273,7 @@ T.Test3D("Graphics render3d scene store traces what a stream draws only in the f
 		shadow_room = 4,
 		traced = true,
 	}
-	local producer = EasyPipelineCompute.Compute{
+	local producer = EasyPipelineCompute.New{
 		Name = "scene_store_test_stream_producer",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},

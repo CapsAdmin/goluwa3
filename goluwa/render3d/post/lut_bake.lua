@@ -87,7 +87,7 @@ function lut_bake.Bake(config)
 
 	local size = config.size
 	local count = size * size * size
-	local pipeline = EasyPipelineCompute.Compute{
+	local pipeline = EasyPipelineCompute.New{
 		Name = "lut_bake_" .. config.name,
 		DescriptorSetCount = 1,
 		LocalSize = {x = GROUP_SIZE, y = 1, z = 1},

@@ -101,7 +101,7 @@ local COMMON_GLSL = [[
 local function get_pipeline(name, local_size, images, declarations, shader)
 	if pipelines[name] then return pipelines[name] end
 
-	pipelines[name] = EasyPipelineCompute.Compute{
+	pipelines[name] = EasyPipelineCompute.New{
 		Name = "optical_flow_" .. name,
 		DescriptorSetCount = MAX_FRAMES * SLOTS_PER_FRAME,
 		LocalSize = local_size,

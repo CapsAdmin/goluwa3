@@ -519,7 +519,7 @@ local function get_compute_pipelines()
 	if compute_pipelines then return compute_pipelines end
 
 	compute_pipelines = {
-		worlds = EasyPipelineCompute.Compute{
+		worlds = EasyPipelineCompute.New{
 			Name = "tessellation_worlds",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = compute_block,
@@ -541,7 +541,7 @@ local function get_compute_pipelines()
 				}
 			]=],
 		},
-		cull = EasyPipelineCompute.Compute{
+		cull = EasyPipelineCompute.New{
 			Name = "tessellation_cull",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = compute_block,
@@ -1426,7 +1426,7 @@ do
 	local function get_software_pipeline()
 		if software_pipeline then return software_pipeline end
 
-		software_pipeline = EasyPipelineCompute.Compute{
+		software_pipeline = EasyPipelineCompute.New{
 			Name = "software_raster_patches",
 			LocalSize = {x = SOFTWARE_LOCAL_SIZE, y = 1, z = 1},
 			UniformBuffers = {software_raster.GetCameraBlock()},
@@ -1644,7 +1644,7 @@ local function get_rt_pipelines()
 	if rt_pipelines then return rt_pipelines end
 
 	rt_pipelines = {
-		select = EasyPipelineCompute.Compute{
+		select = EasyPipelineCompute.New{
 			Name = "tessellation_rt_select",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = rt_block,
@@ -1746,7 +1746,7 @@ local function get_rt_pipelines()
 				}
 			]=],
 		},
-		vertices = EasyPipelineCompute.Compute{
+		vertices = EasyPipelineCompute.New{
 			Name = "tessellation_rt_vertices",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = rt_block,
@@ -1808,7 +1808,7 @@ local function get_rt_pipelines()
 				}
 			]=],
 		},
-		refs = EasyPipelineCompute.Compute{
+		refs = EasyPipelineCompute.New{
 			Name = "tessellation_rt_refs",
 			LocalSize = {x = 64, y = 1, z = 1},
 			Block = rt_block,

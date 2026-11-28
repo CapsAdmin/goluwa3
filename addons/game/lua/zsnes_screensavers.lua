@@ -79,7 +79,7 @@ local function get_pipelines()
 	if pipelines then return pipelines end
 
 	pipelines = {
-		clear = EasyPipelineCompute.Compute{
+		clear = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -94,7 +94,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		present = EasyPipelineCompute.Compute{
+		present = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -146,7 +146,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		snow = EasyPipelineCompute.Compute{
+		snow = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -198,7 +198,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		burn = EasyPipelineCompute.Compute{
+		burn = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -314,7 +314,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		smoke = EasyPipelineCompute.Compute{
+		smoke = EasyPipelineCompute.New{
 			DescriptorSetCount = 1024,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -355,7 +355,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		water = EasyPipelineCompute.Compute{
+		water = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {
@@ -422,7 +422,7 @@ local function get_pipelines()
 				}
 			]],
 		},
-		water_blobs = EasyPipelineCompute.Compute{
+		water_blobs = EasyPipelineCompute.New{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = {

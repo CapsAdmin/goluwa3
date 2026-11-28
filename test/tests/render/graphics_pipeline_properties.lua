@@ -571,7 +571,7 @@ T.Test3D("EasyPipeline assigns uniform buffer bindings", function()
 	end)
 	T(ok)["=="](false)
 	assert(tostring(err):find("assigned automatically"))
-	local pipeline = EasyPipelineCompute.Compute{
+	local pipeline = EasyPipelineCompute.New{
 		Name = "uniform_buffer_binding_test",
 		LocalSize = {x = 1, y = 1, z = 1},
 		StorageBuffers = {{binding_index = 0}, {binding_index = 3}},
@@ -597,7 +597,7 @@ end)
 
 T.Test3D("EasyPipeline compute passes declare their images and bind them after the explicit bindings", function()
 	local ok, err = pcall(
-		EasyPipelineCompute.ComputePass,
+		EasyPipelineCompute.New,
 		{
 			Name = "image_binding_index_test",
 			ColorFormat = {{"r8g8b8a8_unorm", {"color", "rgba"}}},
@@ -610,7 +610,7 @@ T.Test3D("EasyPipeline compute passes declare their images and bind them after t
 	T(ok)["=="](false)
 	assert(tostring(err):find("unknown storage image key binding_index"))
 	local source = render.CreateBlankTexture(Vec2(4, 4))
-	local pipeline = EasyPipelineCompute.ComputePass{
+	local pipeline = EasyPipelineCompute.New{
 		Name = "image_binding_test",
 		ColorFormat = {{"r8g8b8a8_unorm", {"color", "rgba"}}},
 		FramebufferSize = {x = 4, y = 4},
@@ -656,7 +656,7 @@ T.Test3D("EasyPipeline writes the block pieces nested in a uniform buffer before
 			block.a = 2
 		end,
 	}
-	local pipeline = EasyPipelineCompute.Compute{
+	local pipeline = EasyPipelineCompute.New{
 		Name = "block_piece_test",
 		LocalSize = {x = 1, y = 1, z = 1},
 		StorageBuffers = {{binding_index = 0}},
@@ -689,7 +689,7 @@ T.Test3D("EasyPipeline writes the block pieces nested in a uniform buffer before
 end)
 
 T.Test3D("EasyPipeline compute pipelines bind their images by name", function()
-	local pipeline = EasyPipelineCompute.Compute{
+	local pipeline = EasyPipelineCompute.New{
 		Name = "named_image_test",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 4, y = 4, z = 1},

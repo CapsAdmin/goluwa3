@@ -291,7 +291,7 @@ end
 
 local function get_pipeline()
 	pipeline = pipeline or
-		EasyPipelineCompute.Compute{
+		EasyPipelineCompute.New{
 			Name = "earth_cloud_cover",
 			DescriptorSetCount = get_frame_span(),
 			LocalSize = {x = GROUP, y = GROUP, z = 1},

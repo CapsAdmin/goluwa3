@@ -15,7 +15,7 @@ local pvars = import("goluwa/cli/pvars.lua")
 
 -- candidates are never confirmed, so only a micromap's opaque state can commit a hit on a non opaque instance
 local function trace_unconfirmed(tlas, results)
-	local pipeline = EasyPipelineCompute.Compute{
+	local pipeline = EasyPipelineCompute.New{
 		Name = "opacity_micromap_test_trace",
 		DescriptorSetCount = 1,
 		LocalSize = {x = 1, y = 1, z = 1},

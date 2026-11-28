@@ -232,7 +232,7 @@ local raster_pipeline
 local function get_raster_pipeline()
 	if raster_pipeline then return raster_pipeline end
 
-	raster_pipeline = EasyPipelineCompute.Compute{
+	raster_pipeline = EasyPipelineCompute.New{
 		Name = "software_raster",
 		LocalSize = {x = 128, y = 1, z = 1},
 		UniformBuffers = {camera_block},

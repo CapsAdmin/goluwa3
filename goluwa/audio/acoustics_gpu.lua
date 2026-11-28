@@ -47,7 +47,7 @@ local function build_pipeline(slots)
 		frequencies[i] = ("%f"):format(f)
 	end
 
-	return EasyPipelineCompute.Compute{
+	return EasyPipelineCompute.New{
 		Name = "audio_acoustics_trace",
 		DescriptorSetCount = slots,
 		LocalSize = {x = GROUP_SIZE, y = 1, z = 1},

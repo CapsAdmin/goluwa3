@@ -522,7 +522,7 @@ function create_compute_passes()
 	end
 
 	compute_passes = {
-		tiles = EasyPipelineCompute.Compute{
+		tiles = EasyPipelineCompute.New{
 			Name = "scatter_tiles",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 64, y = 1, z = 1},
@@ -656,7 +656,7 @@ function create_compute_passes()
 				}
 			]],
 		},
-		instances = EasyPipelineCompute.Compute{
+		instances = EasyPipelineCompute.New{
 			Name = "scatter_instances",
 			DescriptorSetCount = render.GetSwapchainImageCount(),
 			LocalSize = {x = 64, y = 1, z = 1},
@@ -809,7 +809,7 @@ function create_compute_passes()
 			]],
 		},
 		conform = RAY_QUERY and
-			EasyPipelineCompute.Compute{
+			EasyPipelineCompute.New{
 				Name = "scatter_conform",
 				DescriptorSetCount = render.GetSwapchainImageCount(),
 				LocalSize = {x = 64, y = 1, z = 1},
@@ -846,7 +846,7 @@ function create_compute_passes()
 			]],
 			} or
 			nil,
-		cull = EasyPipelineCompute.Compute{
+		cull = EasyPipelineCompute.New{
 			Name = "scatter_cull",
 			DescriptorSetCount = 1,
 			LocalSize = {x = 64, y = 1, z = 1},

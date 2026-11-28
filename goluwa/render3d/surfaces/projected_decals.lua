@@ -992,7 +992,7 @@ do
 			)
 		end
 
-		pipeline = EasyPipelineCompute.Compute{
+		pipeline = EasyPipelineCompute.New{
 			Name = "projected_decals",
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
