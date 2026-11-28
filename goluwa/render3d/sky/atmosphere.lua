@@ -1256,7 +1256,7 @@ local function create_transmittance_texture()
 		transmittance_glsl,
 		{
 			custom_declarations = AEROSOL_DECLARATIONS,
-			fragment_push_constants = get_aerosol_push_constants(),
+			push_constants = get_aerosol_push_constants(),
 		}
 	)
 	return tex
@@ -1764,15 +1764,15 @@ local function create_sky_view_texture(x, y, z, elevation)
 	local cos_e, sin_e = math.cos(elevation), math.sin(elevation)
 	local transmittance = atmosphere.GetTransmittanceTexture()
 	local scattering_table = atmosphere.GetScatteringTexture()
-	local views = tex:Shade(
+	tex:Shade(
 		sky_view_glsl,
 		{
 			cmd = cmd,
 			textures = {transmittance, scattering_table},
 			custom_declarations = SKY_VIEW_DECLARATIONS,
-			fragment_push_constants = {
+			push_constants = {
 				size = ffi.sizeof(SkyViewConstants),
-				get_data = function(_, _, pipeline)
+				get_data = function(pipeline)
 					return SkyViewConstants(
 						{x, y, z},
 						atmosphere.sun_illuminance or DEFAULT_SUN_ILLUMINANCE,
@@ -1786,10 +1786,8 @@ local function create_sky_view_texture(x, y, z, elevation)
 			},
 		}
 	)
-	-- Shade only orders it before later fragment shaders, compute passes read it too
-	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "all_commands", memoryBarrier = true}
 	cmd:End()
-	render.SubmitDetached(cmd, views)
+	render.SubmitDetached(cmd)
 	return tex
 end
 
@@ -1802,7 +1800,7 @@ function atmosphere.ShadeSkyRadiance(target, rays_glsl, direction)
 	local origin = get_shader_camera_position(Vec3(0, 0, 0))
 	local transmittance = atmosphere.GetTransmittanceTexture()
 	local scattering_table = atmosphere.GetScatteringTexture()
-	local views = target:Shade(
+	target:Shade(
 		build_atmosphere_shader_prelude(
 			rays_glsl .. [[
 			vec4 shade(vec2 uv, vec3 _cube_dir) {
@@ -1826,9 +1824,9 @@ function atmosphere.ShadeSkyRadiance(target, rays_glsl, direction)
 			cmd = cmd,
 			textures = {transmittance, scattering_table},
 			custom_declarations = SKY_VIEW_DECLARATIONS,
-			fragment_push_constants = {
+			push_constants = {
 				size = ffi.sizeof(SkyViewConstants),
-				get_data = function(_, _, pipeline)
+				get_data = function(pipeline)
 					return SkyViewConstants(
 						{origin.x, origin.y, origin.z},
 						atmosphere.sun_illuminance or DEFAULT_SUN_ILLUMINANCE,
@@ -1842,9 +1840,8 @@ function atmosphere.ShadeSkyRadiance(target, rays_glsl, direction)
 			},
 		}
 	)
-	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "all_commands", memoryBarrier = true}
 	cmd:End()
-	render.SubmitDetached(cmd, views)
+	render.SubmitDetached(cmd)
 end
 
 function atmosphere.GetTransmittanceTexture()

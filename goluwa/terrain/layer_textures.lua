@@ -179,7 +179,7 @@ local function make_texture()
 		format = "r8g8b8a8_unorm",
 		mip_map_levels = "auto",
 		image = {
-			usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"},
+			usage = {"storage", "sampled", "transfer_dst", "transfer_src", "color_attachment"},
 		},
 		sampler = {
 			min_filter = "linear",

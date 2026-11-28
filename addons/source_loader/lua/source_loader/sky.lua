@@ -156,7 +156,7 @@ function sky.Load(name, on_ready)
 			image = {
 				array_layers = 6,
 				flags = {"cube_compatible"},
-				usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"},
+				usage = {"storage", "sampled", "transfer_dst", "transfer_src", "color_attachment"},
 			},
 			view = {view_type = "cube", layer_count = 6},
 			sampler = SAMPLER,
@@ -166,9 +166,9 @@ function sky.Load(name, on_ready)
 			{
 				textures = loaded,
 				custom_declarations = DECLARATIONS,
-				fragment_push_constants = {
+				push_constants = {
 					size = ffi.sizeof(Constants),
-					get_data = function(_, _, pipeline)
+					get_data = function(pipeline)
 						local constants = Constants()
 
 						for i = 1, 6 do

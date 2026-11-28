@@ -80,7 +80,7 @@ float terrain_tile_step() {
 ]]
 local BAKE_HELPERS = [[
 vec2 terrain_bake_world_pos() {
-	vec2 pixel = gl_FragCoord.xy - vec2(0.5);
+	vec2 pixel = SHADE_PIXEL - vec2(0.5);
 	return vec2(terrain_bake.origin_x, terrain_bake.origin_z) + pixel * vec2(terrain_bake.step_x, terrain_bake.step_z);
 }
 
@@ -148,7 +148,7 @@ local function make_bake_texture(self, size, format, cmd, nearest)
 		mip_map_levels = 1,
 		cmd = cmd,
 		image = {
-			usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"},
+			usage = {"storage", "sampled", "transfer_dst", "transfer_src", "color_attachment"},
 		},
 		sampler = {
 			min_filter = nearest and "nearest" or "linear",
@@ -207,7 +207,7 @@ do
 	}
 	local shade_textures = {}
 
-	local function get_bake_constants(_, _, pipeline)
+	local function get_bake_constants(pipeline)
 		local textures = bake.textures
 		local layer_ids = bake.layer_ids
 		local field = bake.field
@@ -279,14 +279,14 @@ do
 			bake.field_size = field.image:GetWidth()
 		end
 
-		batch.refs[#batch.refs + 1] = texture:Shade(
+		texture:Shade(
 			glsl,
 			{
 				cmd = batch.cmd,
 				header = self.ShaderHeader,
 				custom_declarations = BAKE_DECLARATIONS,
 				textures = textures,
-				fragment_push_constants = push_constants,
+				push_constants = push_constants,
 			}
 		)
 		return texture
@@ -300,7 +300,6 @@ do
 			cmd:Begin()
 			batch = {
 				cmd = cmd,
-				refs = {},
 				chunks = {},
 				callbacks = {},
 				height_textures = {},

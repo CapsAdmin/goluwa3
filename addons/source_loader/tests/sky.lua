@@ -61,9 +61,9 @@ T.Test3D("source 1 skybox faces join without seams above the horizon", function(
 		{
 			textures = {cube},
 			custom_declarations = "layout(push_constant) uniform EdgeSamples { int cube; } edge_samples;",
-			fragment_push_constants = {
+			push_constants = {
 				size = ffi.sizeof(Constants),
-				get_data = function(_, _, pipeline)
+				get_data = function(pipeline)
 					return Constants(pipeline:GetCubeMapTextureIndex(cube))
 				end,
 			},

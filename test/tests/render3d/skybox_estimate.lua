@@ -14,7 +14,7 @@ local function new_cube(size, format)
 		image = {
 			array_layers = 6,
 			flags = {"cube_compatible"},
-			usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"},
+			usage = {"storage", "sampled", "transfer_dst", "transfer_src", "color_attachment"},
 		},
 		view = {view_type = "cube", layer_count = 6},
 		sampler = {min_filter = "linear", mag_filter = "linear"},
@@ -45,9 +45,9 @@ do
 			{
 				textures = {lut},
 				custom_declarations = "layout(push_constant) uniform SkyLut { int index; } sky_lut;",
-				fragment_push_constants = {
+				push_constants = {
 					size = ffi.sizeof(Constants),
-					get_data = function(_, _, pipeline)
+					get_data = function(pipeline)
 						return Constants(pipeline:GetTextureIndex(lut))
 					end,
 				},

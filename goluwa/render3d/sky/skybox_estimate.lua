@@ -134,9 +134,9 @@ local function sample_skybox(cube, lod)
 		{
 			textures = {cube},
 			custom_declarations = DECLARATIONS,
-			fragment_push_constants = {
+			push_constants = {
 				size = ffi.sizeof(Constants),
-				get_data = function(_, _, pipeline)
+				get_data = function(pipeline)
 					local yaw = atmosphere.GetSkyboxYaw()
 					return Constants(
 						{math.cos(yaw), math.sin(yaw)},
@@ -501,9 +501,9 @@ do
 				{
 					textures = {cube},
 					custom_declarations = DECLARATIONS,
-					fragment_push_constants = {
+					push_constants = {
 						size = ffi.sizeof(Constants),
-						get_data = function(_, _, pipeline)
+						get_data = function(pipeline)
 							local yaw = atmosphere.GetSkyboxYaw()
 							return Constants(
 								{sun_direction.x, sun_direction.y, sun_direction.z},

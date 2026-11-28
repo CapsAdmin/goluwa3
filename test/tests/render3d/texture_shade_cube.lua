@@ -10,7 +10,7 @@ local function new_cube(size, format)
 		image = {
 			array_layers = 6,
 			flags = {"cube_compatible"},
-			usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"},
+			usage = {"storage", "sampled", "transfer_dst", "transfer_src", "color_attachment"},
 		},
 		view = {view_type = "cube", layer_count = 6},
 		sampler = {min_filter = "linear", mag_filter = "linear"},

@@ -219,9 +219,9 @@ local function shade_spec_gloss_to_metallic_roughness(metallic_roughness_texture
 					int source_tex;
 				} spec_gloss;
 			]],
-			fragment_push_constants = {
+			push_constants = {
 				size = ffi.sizeof(spec_gloss_push_constant_t),
-				get_data = function(_, _, pipeline)
+				get_data = function(pipeline)
 					return spec_gloss_push_constant_t(pipeline:GetTextureIndex(spec_gloss_texture))
 				end,
 			},
@@ -241,7 +241,9 @@ local function build_metallic_roughness_from_spec_gloss(gltf_data, texture_ref)
 		height = spec_gloss_texture:GetHeight(),
 		format = "r8g8b8a8_unorm",
 		mip_map_levels = spec_gloss_texture:GetMipMapLevels() > 1 and "auto" or 1,
-		image = {usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"}},
+		image = {
+			usage = {"storage", "sampled", "transfer_dst", "transfer_src", "color_attachment"},
+		},
 	}
 	shade_spec_gloss_to_metallic_roughness(metallic_roughness_texture, spec_gloss_texture)
 	return metallic_roughness_texture

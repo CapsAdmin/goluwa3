@@ -8,7 +8,6 @@ local render = import("goluwa/render/render.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Buffer = import("goluwa/render/vulkan/internal/buffer.lua")
 local CommandPool = import("goluwa/render/vulkan/internal/command_pool.lua")
-local ImageView = import("goluwa/render/vulkan/internal/image_view.lua")
 local Image = import("goluwa/render/vulkan/internal/image.lua")
 local codec = import("goluwa/codec.lua")
 local resource = import("goluwa/resource.lua")
@@ -36,7 +35,6 @@ local streaming_enabled = pvars.Setup2{
 }
 pvars.EndGroup()
 local texture_cache = {}
-local shade_pipeline_cache = {}
 local DEFAULT_SAMPLER_ANISOTROPY = 16
 local sampler_config_keys = {
 	"min_filter",
@@ -622,6 +620,7 @@ function Texture.New(config)
 		end
 
 		local image
+		local sampled_view_usage
 		local file_cubemap = vulkan_info and vulkan_info.is_cubemap or nil
 
 		if config.image == false then
@@ -632,7 +631,11 @@ function Texture.New(config)
 			local image_config = config.image or {}
 			local default_usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"}
 
-			if is_compressed then default_usage = {"sampled", "transfer_dst"} end
+			if is_compressed then
+				default_usage = {"sampled", "transfer_dst"}
+			elseif not buffer_data and Texture.SupportsShade(format) then
+				default_usage[5] = "storage"
+			end
 
 			local image_format = image_config.format or format
 
@@ -648,11 +651,25 @@ function Texture.New(config)
 				return
 			end
 
+			local usage = image_config.usage or default_usage
+			local flags = image_config.flags or file_cubemap and {"cube_compatible"}
+
+			if image_format:ends_with("_srgb") and table.has_value(usage, "storage") then
+				flags = type(flags) == "table" and table.copy(flags) or {flags}
+				table.insert(flags, "mutable_format")
+				table.insert(flags, "extended_usage")
+				sampled_view_usage = {}
+
+				for _, v in ipairs(usage) do
+					if v ~= "storage" then table.insert(sampled_view_usage, v) end
+				end
+			end
+
 			image = render.CreateImage{
 				width = image_config.width or width,
 				height = image_config.height or height,
 				format = image_format,
-				usage = image_config.usage or default_usage,
+				usage = usage,
 				properties = image_config.properties or "device_local",
 				samples = image_config.samples,
 				mip_levels = image_config.mip_levels or mip_levels,
@@ -661,7 +678,7 @@ function Texture.New(config)
 				depth = image_config.depth,
 				array_layers = image_config.array_layers or file_cubemap and 6,
 				initial_layout = image_config.initial_layout,
-				flags = image_config.flags or file_cubemap and {"cube_compatible"},
+				flags = flags,
 			}
 		end
 
@@ -686,6 +703,7 @@ function Texture.New(config)
 				component_b = view_config.component_b,
 				component_a = view_config.component_a,
 				flags = view_config.flags,
+				usage = sampled_view_usage,
 			}
 		end
 
@@ -1485,6 +1503,7 @@ function Texture:OnRemove()
 	if fallback_cubemap == self then fallback_cubemap = NULL end
 
 	streamed_textures[self] = nil
+	self:ReleaseShadeTarget()
 
 	if self.image and not self:IsFallback() then self.image:Remove() end
 
@@ -1524,6 +1543,9 @@ function Texture:GenerateMipmaps(initial_layout, config)
 	elseif old_layout == "color_attachment_optimal" then
 		src_access = "color_attachment_write"
 		src_stage = "color_attachment_output"
+	elseif old_layout == "general" then
+		src_access = "shader_write"
+		src_stage = "compute"
 	end
 
 	local props = self.image.device.physical_device:GetFormatProperties(self.config.format)
@@ -1678,303 +1700,279 @@ function Texture:IsCubemap()
 		)
 end
 
-function Texture:Shade(glsl, extra_config)
-	if not self.image then error("Cannot shade: texture has no image") end
+do
+	local DescriptorSetLayout = import("goluwa/render/vulkan/internal/descriptor_set_layout.lua")
+	local DescriptorPool = import("goluwa/render/vulkan/internal/descriptor_pool.lua")
+	local STORAGE_QUALIFIERS = {
+		r8_unorm = "r8",
+		r8g8_unorm = "rg8",
+		r8g8b8a8_unorm = "rgba8",
+		r8g8b8a8_srgb = "rgba8",
+		r8g8b8a8_snorm = "rgba8_snorm",
+		r16_unorm = "r16",
+		r16g16_unorm = "rg16",
+		r16g16b16a16_unorm = "rgba16",
+		r16_sfloat = "r16f",
+		r16g16_sfloat = "rg16f",
+		r16g16b16a16_sfloat = "rgba16f",
+		r32_sfloat = "r32f",
+		r32g32_sfloat = "rg32f",
+		r32g32b32a32_sfloat = "rgba32f",
+		a2b10g10r10_unorm_pack32 = "rgb10_a2",
+		b10g11r11_ufloat_pack32 = "r11f_g11f_b10f",
+	}
+	local supported = {}
 
-	extra_config = extra_config or {}
-	local fragment_push_constants = extra_config.fragment_push_constants
-	local fragment_push_constant_size = fragment_push_constants and fragment_push_constants.size or 0
-	local face_push_constant_offset = fragment_push_constant_size > 0 and fragment_push_constant_size or 0
-
-	if glsl:find("vec4 shade") then
-
-	else
-		glsl = [[
-			vec4 shade(vec2 uv, vec3 _cube_dir) {
-				]] .. glsl .. [[
-			}
-		]]
+	local function get_storage_format(format)
+		return format:ends_with("_srgb") and format:sub(1, -6) .. "_unorm" or format
 	end
 
-	local header = extra_config.header or ""
-	local device = render.GetDevice()
-	local queue = render.GetQueue()
-	local is_cube = self:IsCubemap()
-	local layers = is_cube and 6 or 1
-	local views = {}
-
-	for i = 0, layers - 1 do
-		table.insert(
-			views,
-			ImageView.New{
-				device = device,
-				image = self.image,
-				format = self.format,
-				base_mip_level = 0,
-				level_count = 1,
-				base_array_layer = i,
-				layer_count = 1,
-				view_type = "2d",
-			}
-		)
-	end
-
-	local command_pool = render.GetCommandPool()
-	local owns_cmd = not extra_config.cmd
-	local cmd = extra_config.cmd or command_pool:AllocateCommandBuffer()
-	local vertex_code = (
-		[[
-		#version 450
-
-		vec2 positions[3] = vec2[](
-			vec2(-1.0, -1.0),
-			vec2( 3.0, -1.0),
-			vec2(-1.0,  3.0)
-		);
-
-		layout(location = 0) out vec2 frag_uv;
-		layout(location = 1) out vec3 frag_dir;
-
-		layout(push_constant) uniform Constants {
-			layout(offset = %d) int face;
-		} pc;
-
-		vec3 get_cube_dir(vec2 uv, int face) {
-			vec3 dir;
-			if (face == 0) dir = vec3(1.0, -uv.y, -uv.x);
-			else if (face == 1) dir = vec3(-1.0, -uv.y, uv.x);
-			else if (face == 2) dir = vec3(uv.x, 1.0, uv.y);
-			else if (face == 3) dir = vec3(uv.x, -1.0, -uv.y);
-			else if (face == 4) dir = vec3(uv.x, -uv.y, 1.0);
-			else if (face == 5) dir = vec3(-uv.x, -uv.y, -1.0);
-			// unnormalized so it interpolates exactly across the oversized triangle, the fragment stage normalizes
-			return dir;
-		}
-
-		void main() {
-			vec2 pos = positions[gl_VertexIndex];
-			gl_Position = vec4(pos, 0.0, 1.0);
-			frag_uv = pos * 0.5 + 0.5;
-			frag_dir = get_cube_dir(pos, pc.face);
-		}
-	]]
-	):format(face_push_constant_offset)
-	local bindless_descriptor_capacities = render.GetBindlessDescriptorCapacities()
-	local bindless_texture_capacity = bindless_descriptor_capacities.textures
-	local bindless_cubemap_capacity = bindless_descriptor_capacities.cubemaps
-	local scalar_layout_prelude = ""
-
-	if (extra_config.custom_declarations or ""):find("layout%(push_constant,%s*scalar%)") then
-		scalar_layout_prelude = "#extension GL_EXT_scalar_block_layout : require\n"
-	end
-
-	local bindless_shader_prelude = (
-		[[
-							#version 450
-							#extension GL_EXT_nonuniform_qualifier : require
-							%s
-
-							layout(set = 1, binding = 0) uniform sampler2D textures[%d];
-							layout(set = 1, binding = 1) uniform samplerCube cubemaps[%d];
-							#define TEXTURE(idx) textures[nonuniformEXT(max(idx, 0))]
-							#define CUBEMAP(idx) cubemaps[nonuniformEXT(max(idx, 0))]
-
-							layout(location = 0) in vec2 in_uv;
-							layout(location = 1) in vec3 in_dir;
-							layout(location = 0) out vec4 out_color;
-
-							]]
-	):format(scalar_layout_prelude, bindless_texture_capacity, bindless_cubemap_capacity)
-	local fragment_code = bindless_shader_prelude .. (
-			extra_config.custom_declarations or
-			""
-		) .. [[
-
-							]] .. header .. [[
-							]] .. glsl .. [[
-
-							void main() {
-								out_color = shade(in_uv, normalize(in_dir));
-							}
-						]]
-	local pipeline_key = table.concat(
-		{
-			self.format,
-			tostring(extra_config.blend or false),
-			tostring(fragment_push_constant_size),
-			tostring(face_push_constant_offset),
-			fragment_code,
-		},
-		"\30"
-	)
-	local pipeline = shade_pipeline_cache[pipeline_key]
-
-	if not pipeline then
-		local fragment_stage = {
-			type = "fragment",
-			code = fragment_code,
-			descriptor_sets = {
-				{
-					type = "combined_image_sampler",
-					binding_index = 0,
-					count = bindless_texture_capacity,
-					set_index = 1,
-				},
-				{
-					type = "combined_image_sampler",
-					binding_index = 1,
-					count = bindless_cubemap_capacity,
-					set_index = 1,
-				},
-			},
-		}
-
-		if fragment_push_constant_size > 0 then
-			fragment_stage.push_constants = {
-				size = fragment_push_constant_size,
-				offset = 0,
-			}
+	function Texture.SupportsShade(format)
+		if supported[format] == nil then
+			supported[format] = STORAGE_QUALIFIERS[format] ~= nil and
+				bit.band(
+					tonumber(render.GetDevice().physical_device:GetFormatProperties(get_storage_format(format)).optimalTilingFeatures),
+					tonumber(vulkan.vk.VkFormatFeatureFlagBits.VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)
+				) ~= 0
 		end
 
-		pipeline = render.CreateGraphicsPipeline{
-			name = extra_config.name or
-				"shade_" .. debug.getinfo(2, "S").short_src:match("([^/]+)%.lua$"),
-			ColorFormat = self.format,
-			RasterizationSamples = "1",
-			Topology = "triangle_list",
-			PrimitiveRestart = false,
-			shader_stages = {
-				{
-					type = "vertex",
-					code = vertex_code,
-					push_constants = {
-						size = 4,
-						offset = face_push_constant_offset,
+		return supported[format]
+	end
+
+	local TARGET_BINDING = {
+		{binding_index = 0, type = "storage_image", stageFlags = "compute", count = 1},
+	}
+	local SETS_PER_POOL = 256
+	local target_layout
+	local pools = {}
+
+	local function get_target_descriptor_set(self)
+		if self.shade_target_set then return self.shade_target_set end
+
+		local device = render.GetDevice()
+		target_layout = target_layout or DescriptorSetLayout.New(device, TARGET_BINDING)
+		local pool
+
+		for _, p in ipairs(pools) do
+			if p.available_sets > 0 then
+				pool = p
+
+				break
+			end
+		end
+
+		if not pool then
+			pool = DescriptorPool.New(device, {{type = "storage_image", count = SETS_PER_POOL}}, SETS_PER_POOL)
+			list.insert(pools, pool)
+		end
+
+		local set = pool:AllocateDescriptorSet(target_layout)
+		set.pool = pool
+		local view = self.image:CreateView{
+			view_type = "2d_array",
+			format = get_storage_format(self.format),
+			base_mip_level = 0,
+			level_count = 1,
+			layer_count = self:IsCubemap() and 6 or 1,
+			usage = "storage",
+		}
+		set.view = view
+		device:UpdateDescriptorSet("storage_image", set, 0, view)
+		self.shade_target_set = set
+		return set
+	end
+
+	function Texture:ReleaseShadeTarget()
+		local set = self.shade_target_set
+
+		if not set then return end
+
+		set.pool:FreeDescriptorSet(set)
+		set.view:Remove()
+		self.shade_target_set = nil
+	end
+
+	local pipeline_cache = {}
+	local bindless_capacities
+
+	local function build_shader(self, glsl, config)
+		local declarations = config.custom_declarations or ""
+		bindless_capacities = bindless_capacities or render.GetBindlessDescriptorCapacities()
+
+		if not glsl:find("vec4 shade") then
+			glsl = "vec4 shade(vec2 uv, vec3 _cube_dir) {\n" .. glsl .. "\n}\n"
+		end
+
+		return table.concat{
+			"#version 450\n#extension GL_EXT_nonuniform_qualifier : require\n",
+			declarations:find("layout%(push_constant,%s*scalar%)") and
+			"#extension GL_EXT_scalar_block_layout : require\n" or
+			"",
+			"layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;\n",
+			"layout(set = 0, binding = 0, ",
+			STORAGE_QUALIFIERS[self.format],
+			") uniform writeonly image2DArray shade_target;\n",
+			string.format(
+				"layout(set = 1, binding = 0) uniform sampler2D textures[%d];\nlayout(set = 1, binding = 1) uniform samplerCube cubemaps[%d];\n",
+				bindless_capacities.textures,
+				bindless_capacities.cubemaps
+			),
+			[[
+#define TEXTURE(idx) textures[nonuniformEXT(max(idx, 0))]
+#define CUBEMAP(idx) cubemaps[nonuniformEXT(max(idx, 0))]
+#define SHADE_PIXEL (vec2(gl_GlobalInvocationID.xy) + 0.5)
+bool shade_skipped = false;
+#define SHADE_SKIP { shade_skipped = true; return vec4(0.0); }
+]],
+			declarations,
+			"\n",
+			config.header or
+			"",
+			"\n",
+			glsl,
+			"\n",
+			[[
+vec3 shade_cube_dir(vec2 p, uint face) {
+	if (face == 0u) return vec3(1.0, -p.y, -p.x);
+	if (face == 1u) return vec3(-1.0, -p.y, p.x);
+	if (face == 2u) return vec3(p.x, 1.0, p.y);
+	if (face == 3u) return vec3(p.x, -1.0, -p.y);
+	if (face == 4u) return vec3(p.x, -p.y, 1.0);
+	return vec3(-p.x, -p.y, -1.0);
+}
+
+void main() {
+	ivec3 size = imageSize(shade_target);
+	ivec3 id = ivec3(gl_GlobalInvocationID);
+	if (id.x >= size.x || id.y >= size.y) return;
+	vec2 uv = SHADE_PIXEL / vec2(size.xy);
+	vec4 color = shade(uv, normalize(shade_cube_dir(uv * 2.0 - 1.0, gl_GlobalInvocationID.z)));
+]],
+			config.load_op == "load" and
+			"\tif (shade_skipped) return;\n" or
+			"\tif (shade_skipped) color = vec4(0.0);\n",
+			self.format:ends_with("_srgb") and
+			[[
+	vec3 c = clamp(color.rgb, 0.0, 1.0);
+	color.rgb = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+]] or
+			"",
+			"\timageStore(shade_target, id, color);\n}\n",
+		}
+	end
+
+	function Texture:Shade(glsl, config)
+		config = config or {}
+		local push_constants = config.push_constants
+		local push_constant_size = push_constants and push_constants.size or 0
+		local code = build_shader(self, glsl, config)
+		local key = push_constant_size .. "\30" .. code
+		local pipeline = pipeline_cache[key]
+
+		if not pipeline then
+			local bindless_set = {
+				type = "combined_image_sampler",
+				binding_index = 0,
+				count = bindless_capacities.textures,
+				set_index = 1,
+			}
+			pipeline = render.CreateComputePipeline{
+				name = config.name or "shade_" .. debug.getinfo(2, "S").short_src:match("([^/]+)%.lua$"),
+				LocalSize = {x = 8, y = 8, z = 1},
+				shader_stages = {
+					{
+						type = "compute",
+						code = code,
+						descriptor_sets = {
+							{type = "storage_image", binding_index = 0, count = 1, set_index = 0},
+							bindless_set,
+							{
+								type = "combined_image_sampler",
+								binding_index = 1,
+								count = bindless_capacities.cubemaps,
+								set_index = 1,
+							},
+						},
+						push_constants = push_constant_size > 0 and {size = push_constant_size, offset = 0} or nil,
 					},
 				},
-				fragment_stage,
-			},
-			DepthClamp = false,
-			Discard = false,
-			PolygonMode = "fill",
-			LineWidth = 1.0,
-			CullMode = "front",
-			FrontFace = "counter_clockwise",
-			DepthBias = false,
-			LogicOpEnabled = false,
-			LogicOp = "copy",
-			BlendConstants = {0.0, 0.0, 0.0, 0.0},
-			Blend = extra_config.blend or false,
-			SrcColorBlendFactor = "src_alpha",
-			DstColorBlendFactor = "one_minus_src_alpha",
-			ColorBlendOp = "add",
-			SrcAlphaBlendFactor = "one",
-			DstAlphaBlendFactor = "zero",
-			AlphaBlendOp = "add",
-			ColorWriteMask = "rgba",
-			DepthTest = false,
-			DepthWrite = false,
-			DepthCompareOp = "less",
-			DepthBoundsTest = false,
-			StencilTest = false,
-		}
-		shade_pipeline_cache[pipeline_key] = pipeline
-	end
-
-	if extra_config.textures then
-		for _, tex in ipairs(extra_config.textures) do
-			if tex and tex.IsCubemap and tex:IsCubemap() then
-				pipeline:GetCubeMapTextureIndex(tex)
-			else
-				pipeline:GetTextureIndex(tex)
-			end
+			}
+			pipeline_cache[key] = pipeline
 		end
-	end
 
-	if owns_cmd then
-		cmd:Reset()
-		cmd:Begin()
-	end
-
-	render.TransitionResourceTo(
-		self,
-		"color_attachment_optimal",
-		{
-			cmd = cmd,
-			srcStage = "top_of_pipe",
-			srcAccess = "none",
-			dstStage = "color_attachment_output",
-			dstAccess = "color_attachment_write",
-			oldLayout = (
-					extra_config.load_op == "load"
-				)
-				and
-				(
-					self.image.layout or
-					"undefined"
-				)
-				or
-				"undefined",
-			level_count = 1,
-			layer_count = layers,
-		}
-	)
-	pipeline:Bind(cmd)
-
-	for i = 0, layers - 1 do
-		local face_const = ffi.new("int[1]", i)
-
-		if fragment_push_constants then
-			local fragment_data = fragment_push_constants.get_data and
-				fragment_push_constants.get_data(i, self, pipeline) or
-				fragment_push_constants.data
-
-			if fragment_data then
-				pipeline:PushConstants(cmd, "fragment", 0, fragment_data)
+		if config.textures then
+			for _, tex in ipairs(config.textures) do
+				if tex:IsCubemap() then
+					pipeline:GetCubeMapTextureIndex(tex)
+				else
+					pipeline:GetTextureIndex(tex)
+				end
 			end
 		end
 
-		pipeline:PushConstants(cmd, "vertex", face_push_constant_offset, face_const)
-		cmd:BeginRendering{
-			color_image_view = views[i + 1],
-			w = self.image:GetWidth(),
-			h = self.image:GetHeight(),
-			clear_color = extra_config.clear_color or {0, 0, 0, 0},
-			load_op = extra_config.load_op or "clear",
-		}
-		cmd:SetViewport(0.0, 0.0, self.image:GetWidth(), self.image:GetHeight(), 0.0, 1.0)
-		cmd:SetScissor(0, 0, self.image:GetWidth(), self.image:GetHeight())
-		cmd:Draw(3, 1, 0, 0)
-		cmd:EndRendering()
-	end
+		local target_set = get_target_descriptor_set(self)
+		local owns_cmd = not config.cmd
+		local cmd = config.cmd or render.GetCommandPool():AllocateCommandBuffer()
 
-	if self.mip_map_levels > 1 then
-		render.PushCommandBuffer(cmd)
-		self:GenerateMipmaps("color_attachment_optimal")
-		render.PopCommandBuffer()
-	else
-		render.TransitionResourceFrom(
+		if owns_cmd then cmd:Begin() end
+
+		local layers = self:IsCubemap() and 6 or 1
+		render.TransitionResourceTo(
 			self,
-			"shader_read_only_optimal",
+			"general",
 			{
 				cmd = cmd,
-				srcStage = "color_attachment_output",
-				srcAccess = "color_attachment_write",
-				dstStage = "fragment",
-				dstAccess = "shader_read",
+				srcStage = "all_commands",
+				srcAccess = "none",
+				dstStage = "compute",
+				dstAccess = "shader_write",
+				oldLayout = config.load_op == "load" and self.image.layout or "undefined",
 				level_count = 1,
 				layer_count = layers,
 			}
 		)
+		pipeline:Bind(cmd)
+		cmd:BindDescriptorSets("compute", pipeline.pipeline_layout, {target_set}, nil, 0)
+
+		if push_constants then
+			pipeline:PushConstants(
+				cmd,
+				"compute",
+				0,
+				push_constants.get_data and
+					push_constants.get_data(pipeline) or
+					push_constants.data
+			)
+		end
+
+		local width = self.image:GetWidth()
+		local height = self.image:GetHeight()
+		cmd:Dispatch(math.ceil(width / 8), math.ceil(height / 8), layers)
+
+		if self.mip_map_levels > 1 then
+			self:GenerateMipmaps("general", {cmd = cmd, dst_stage = "all_commands"})
+		else
+			render.TransitionResourceFrom(
+				self,
+				"shader_read_only_optimal",
+				{
+					cmd = cmd,
+					srcStage = "compute",
+					srcAccess = "shader_write",
+					dstStage = "all_commands",
+					dstAccess = "shader_read",
+					level_count = 1,
+					layer_count = layers,
+				}
+			)
+		end
+
+		if owns_cmd then
+			cmd:End()
+			render.SubmitAndWait(cmd)
+			cmd:Remove()
+		end
 	end
-
-	if not owns_cmd then return views end
-
-	cmd:End()
-	self.refs = {cmd, views, command_pool, pipeline}
-	render.SubmitAndWait(cmd)
-	cmd:Remove()
-	self.refs = nil
 end
 
 do

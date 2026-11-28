@@ -28,7 +28,9 @@ do
 	local names = {textures = {}, flipbooks = {}}
 	local TEXTURE_CONFIG = {
 		format = "r8g8b8a8_unorm",
-		image = {usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"}},
+		image = {
+			usage = {"storage", "sampled", "transfer_dst", "transfer_src", "color_attachment"},
+		},
 		sampler = {
 			min_filter = "linear",
 			mag_filter = "linear",

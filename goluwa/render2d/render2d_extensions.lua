@@ -101,7 +101,7 @@ function render2d.CreateGradient(config)
 		ramp = ramp .. string.format(
 				[[
 				{
-					float dth = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+					float dth = fract(sin(dot(SHADE_PIXEL, vec2(12.9898, 78.233))) * 43758.5453);
 					res.rgb += (dth - 0.5) * (%.9f / 255.0);
 					res.rgb = clamp(res.rgb, vec3(0.0), vec3(1.0));
 				}

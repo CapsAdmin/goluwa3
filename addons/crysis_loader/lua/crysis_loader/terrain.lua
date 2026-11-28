@@ -62,7 +62,7 @@ do
 		const float ALBEDO_SCALE = ]] .. string.format("%.4f", mtl_material.ALBEDO_SCALE) .. [[;
 		vec2 cell = uv * float(atlas_node.span) - vec2(atlas_node.x, atlas_node.y);
 
-		if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, vec2(1.0)))) discard;
+		if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, vec2(1.0)))) SHADE_SKIP;
 
 		vec4 texel = texture(TEXTURE(atlas_node.source), cell);
 		float red = (texel.r + 0.001012) * (31.0 / 30.0);
@@ -74,7 +74,7 @@ do
 		const float ALBEDO_SCALE = ]] .. string.format("%.4f", mtl_material.ALBEDO_SCALE) .. [[;
 		vec2 cell = uv * float(atlas_node.span) - vec2(atlas_node.x, atlas_node.y);
 
-		if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, vec2(1.0)))) discard;
+		if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, vec2(1.0)))) SHADE_SKIP;
 
 		vec4 texel = texture(TEXTURE(atlas_node.source), cell);
 		return vec4(texel.rgb * ALBEDO_SCALE, 1.0);
@@ -100,7 +100,7 @@ do
 			format = "r8g8b8a8_srgb",
 			mip_map_levels = 1,
 			image = {
-				usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"},
+				usage = {"storage", "sampled", "transfer_dst", "transfer_src", "color_attachment"},
 			},
 			sampler = LINEAR_CLAMP,
 		}
@@ -135,9 +135,9 @@ do
 					textures = {source},
 					load_op = i == 1 and "clear" or "load",
 					custom_declarations = ATLAS_NODE_DECLARATIONS,
-					fragment_push_constants = {
+					push_constants = {
 						size = ffi.sizeof(AtlasNodeConstants),
-						get_data = function(_, _, pipeline)
+						get_data = function(pipeline)
 							constants.source = pipeline:GetTextureIndex(source)
 							return constants
 						end,

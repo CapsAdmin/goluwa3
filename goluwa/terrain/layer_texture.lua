@@ -9,7 +9,7 @@ local function make_texture(size)
 		format = "r8g8b8a8_unorm",
 		mip_map_levels = "auto",
 		image = {
-			usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"},
+			usage = {"storage", "sampled", "transfer_dst", "transfer_src", "color_attachment"},
 		},
 		anisotropy = 8,
 		sampler = {

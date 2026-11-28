@@ -361,9 +361,9 @@ function scattering.Create(build_prelude, transmittance_texture, aerosol_extinct
 			{
 				textures = textures,
 				custom_declarations = DECLARATIONS,
-				fragment_push_constants = {
+				push_constants = {
 					size = ffi.sizeof(Constants),
-					get_data = function(_, _, pipeline)
+					get_data = function(pipeline)
 						local data = Constants{aerosol_shape, aerosol_extinction, species or 0, order or 0, {}}
 
 						for i, texture in ipairs(textures) do
