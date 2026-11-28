@@ -1,5 +1,5 @@
 local render3d = import("goluwa/render3d/render3d.lua")
-local weather = import("goluwa/render3d/weather.lua")
+local weather = import("goluwa/render3d/weather/weather.lua")
 local system = import("goluwa/system.lua")
 local event = import("goluwa/event.lua")
 local Entity = import("goluwa/entities/entity.lua")

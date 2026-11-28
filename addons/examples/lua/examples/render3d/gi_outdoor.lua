@@ -4,7 +4,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local weather = import("goluwa/render3d/weather.lua")
+local weather = import("goluwa/render3d/weather/weather.lua")
 local View = import("goluwa/render3d/view.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
 local root = Entity.New{Name = "gi_outdoor"}

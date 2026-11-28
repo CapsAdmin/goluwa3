@@ -1,5 +1,5 @@
 local commands = import("goluwa/cli/commands.lua")
-local weather = import("goluwa/render3d/weather.lua")
+local weather = import("goluwa/render3d/weather/weather.lua")
 local atmosphere = import("goluwa/render3d/atmosphere.lua")
 local skybox_estimate = import("goluwa/render3d/skybox_estimate.lua")
 local sky = import("lua/source_loader/sky.lua")

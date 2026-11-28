@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local saved_views = import("lua/saved_views.lua")
-local weather = import("goluwa/render3d/weather.lua")
+local weather = import("goluwa/render3d/weather/weather.lua")
 local climate = import("goluwa/render3d/climate.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local View = import("goluwa/render3d/view.lua")

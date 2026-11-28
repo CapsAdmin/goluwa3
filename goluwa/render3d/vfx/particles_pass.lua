@@ -1,6 +1,6 @@
 local RenderPass = import("goluwa/render3d/render_pass.lua")
 local particles = import("goluwa/render3d/vfx/particles.lua")
-import("goluwa/render3d/precipitation.lua")
+import("goluwa/render3d/weather/precipitation.lua")
 import("goluwa/render3d/vfx/particle_emitter_gpu.lua")
 import("goluwa/render3d/surface_condition_particles.lua")
 return RenderPass.RegisterPass{

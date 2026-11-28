@@ -3,7 +3,7 @@ local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
-local weather = import("goluwa/render3d/weather.lua")
+local weather = import("goluwa/render3d/weather/weather.lua")
 local HALF = 4
 local HEIGHT = 5
 local grey = shapes.Material{Color = Color(0.7, 0.7, 0.7, 1), Roughness = 0.9, Metallic = 0}

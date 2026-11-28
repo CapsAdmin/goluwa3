@@ -16,7 +16,7 @@ local scene_hit = import("goluwa/render3d/scene/hit.lua")
 local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local surface_features = import("goluwa/render3d/surface_features.lua")
-local surface_weather = import("goluwa/render3d/surface_weather.lua")
+local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local radiance = import("goluwa/render3d/radiance.lua")
 local BINDING_EMITTERS = 13
 local SCENE_BINDINGS = {scene = 10, hit = 30, materials = 11, light_grid = 12}

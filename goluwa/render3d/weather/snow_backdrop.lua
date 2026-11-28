@@ -5,7 +5,7 @@ local Polygon3D = import("goluwa/render3d/polygon_3d.lua")
 local gbuffer_instancing = import("goluwa/render3d/gbuffer_instancing.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local shapes = import("goluwa/render3d/shapes.lua")
-local surface_weather = import("goluwa/render3d/surface_weather.lua")
+local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local snow_backdrop = {}
 snow_backdrop.RADIUS = 90
 local polygon

@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local attest = import("goluwa/attest.lua")
-local weather = import("goluwa/render3d/weather.lua")
+local weather = import("goluwa/render3d/weather/weather.lua")
 
 T.Test("render3d sun shadow settings are changed by category and handed out as copies", function()
 	weather.ResetSunShadow()

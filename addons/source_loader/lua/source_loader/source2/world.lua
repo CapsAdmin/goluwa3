@@ -200,7 +200,7 @@ function world.FindSkyTexture(name, sky_path)
 end
 
 function world.Translate(name, sky_path)
-	local weather = import("goluwa/render3d/weather.lua")
+	local weather = import("goluwa/render3d/weather/weather.lua")
 	local records = {}
 	local root = "source2:" .. name
 

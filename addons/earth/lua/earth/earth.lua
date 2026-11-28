@@ -23,7 +23,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local View = import("goluwa/render3d/view.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
-local weather = import("goluwa/render3d/weather.lua")
+local weather = import("goluwa/render3d/weather/weather.lua")
 local earth = {}
 earth.ATTRIBUTION = {
 	"Elevation: Mapterhorn (https://mapterhorn.com/attribution); sea floor: Terrain Tiles on AWS (Mapzen; ETOPO1, GEBCO, and others)",

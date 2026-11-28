@@ -260,7 +260,7 @@ T.Test3D("surface conditions put overlays on entities that touch them", function
 end)
 
 T.Test3D("surface conditions rain damps fires that are open to the sky", function()
-	local weather = import("goluwa/render3d/weather.lua")
+	local weather = import("goluwa/render3d/weather/weather.lua")
 	local ground = slab(Vec3(0, -0.5, 0), Vec3(16, 1, 8), 1)
 	local roof = slab(Vec3(5, 2.5, 0), Vec3(4, 0.2, 4), 0)
 	local enabled = atmosphere.IsEnabled()

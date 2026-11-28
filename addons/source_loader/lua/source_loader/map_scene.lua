@@ -325,7 +325,7 @@ function map_scene.Translate(data, map_name, map_path, offset)
 
 	startup.End("translate world geometry")
 	startup.Begin("translate classify entities")
-	local weather = import("goluwa/render3d/weather.lua")
+	local weather = import("goluwa/render3d/weather/weather.lua")
 	local best_sun_priority = 0
 	local entries = {}
 	local physics_models = {}
