@@ -236,8 +236,6 @@ afterimage.passes = {
 				Write = function(self, block)
 					local frame = system.GetFrameNumber()
 					local size = render.GetRenderImageSize()
-					render3d.WriteCameraBlock(self, block)
-					render3d.WritePreviousCameraBlock(self, block)
 					block.dt = math.clamp(system.GetUnscaledFrameTime(), 0, 0.1)
 					block.history_valid = last_frame == frame - 1 and
 						last_width == size.x and
@@ -372,9 +370,6 @@ afterimage.passes = {
 			{Name = "source_tex", GetTexture = get_current(3)},
 		},
 		Block = {{"unused", "int"}},
-		Write = function(self, block)
-			return block
-		end,
 		Shader = [[
 																				]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {

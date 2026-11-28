@@ -104,6 +104,8 @@ function post_source.WritePreExposureBlock(self, block)
 	return block
 end
 
+post_source.pre_exposure_block.Write = post_source.WritePreExposureBlock
+
 function post_source.GetPreExposureFromExposureGLSL()
 	return [[
 		float pre_exposure_from_exposure(float exposure) {

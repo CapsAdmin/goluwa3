@@ -141,6 +141,8 @@ function surface_weather.WriteBlock(self, block)
 	return block
 end
 
+surface_weather.block.Write = surface_weather.WriteBlock
+
 do
 	local AGITATION_SIZE = 0.05
 	local AGITATION_SLOPE = 0.06 * 1

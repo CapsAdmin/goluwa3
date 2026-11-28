@@ -50,10 +50,6 @@ return RenderPass.RegisterPass{
 						{"shadows", scene_lights.BuildShadowsBlockLayout()},
 					},
 					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						gbuffer_layout.WriteBlock(self, block)
-						mirage.WriteBlock(self, block)
-
 						if
 							render3d.IsWaterEnabled() and
 							render3d.IsPassEnabled("water") and
@@ -133,10 +129,6 @@ return RenderPass.RegisterPass{
 						{"env_tex", "int"},
 					},
 					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						gbuffer_layout.WriteBlock(self, block)
-						post_source.WritePreExposureBlock(self, block)
-						mirage.WriteBlock(self, block)
 						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("mirage"))
 						block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
 						block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())

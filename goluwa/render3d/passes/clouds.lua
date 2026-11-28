@@ -50,7 +50,6 @@ local function cloud_block(extra)
 end
 
 local function write_cloud_block(self, block)
-	render3d.WriteCameraBlock(self, block)
 	atmosphere.WriteBlock(
 		self,
 		block,
@@ -395,7 +394,6 @@ local trace_pass = {
 			},
 			Write = function(self, block)
 				write_cloud_block(self, block)
-				gbuffer_layout.WriteBlock(self, block)
 				local t = clouds.textures
 				block.view_size[0] = t.view_width
 				block.view_size[1] = t.view_height
@@ -477,9 +475,6 @@ local reconstruct_pass = {
 				{"trace_blend", "float"},
 			},
 			Write = function(self, block)
-				render3d.WriteCameraBlock(self, block)
-				render3d.WritePreviousCameraBlock(self, block)
-				gbuffer_layout.WriteBlock(self, block)
 				local t = clouds.textures
 				block.view_size[0] = t.view_width
 				block.view_size[1] = t.view_height

@@ -93,7 +93,6 @@ surface_lighting.block = {
 }
 
 function surface_lighting.WriteBlock(self, block)
-	render3d.WriteCameraBlock(self, block)
 	local lights = render3d.GetLights()
 	block.lights = scene_lights.GetAddress(lights)
 	block.light_count = #lights
@@ -105,7 +104,6 @@ function surface_lighting.WriteBlock(self, block)
 			"the brdf lut texture is not registered"
 		)
 	)
-	render3d.WriteCommonBlock(self, block)
 	light_occlusion.WriteOcclusionBlock(block)
 	local primary_sun = directional_shadows.GetPrimarySun(lights)
 	local sun_direction = directional_shadows.GetPrimarySunDirection(lights)
@@ -173,9 +171,10 @@ function surface_lighting.WriteBlock(self, block)
 	block.medium_noise_phase = render3d.GetNoisePhase()
 	block.medium_local_thickness = medium_common.local_thickness and 1 or 0
 	media.WriteSlots(block.medium_slots)
-	post_source.WritePreExposureBlock(self, block)
 	return block
 end
+
+surface_lighting.block.Write = surface_lighting.WriteBlock
 
 function surface_lighting.UsesRayShadows()
 	return ray_shadows:Get()

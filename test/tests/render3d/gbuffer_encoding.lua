@@ -30,9 +30,6 @@ local decode_pass = {
 		{
 			Name = "decode_data",
 			Block = {gbuffer_layout.block},
-			Write = function(self, block)
-				return gbuffer_layout.WriteBlock(self, block)
-			end,
 		},
 	},
 	Shader = gbuffer_layout.GetDecodeGLSL("decode_data") .. [[

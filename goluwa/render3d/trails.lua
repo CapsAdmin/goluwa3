@@ -209,9 +209,6 @@ local draw_block = {
 		{"motion_enabled", "int"},
 	},
 	Write = function(self, block)
-		render3d.WriteCameraBlock(self, block)
-		render3d.WritePreviousCameraBlock(self, block)
-		post_source.WritePreExposureBlock(self, block)
 		local b0, moments = translucent_moments.GetTextures()
 		block.b0_tex = self:GetTextureIndex(b0)
 		block.moments_tex = self:GetTextureIndex(moments)

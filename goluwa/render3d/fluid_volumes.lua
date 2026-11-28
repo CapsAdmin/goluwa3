@@ -884,7 +884,6 @@ local function get_pipelines()
 						unpack(light_occlusion.GetBlockLayout()),
 					},
 					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
 						medium_lighting.WriteLightsBlock(self, block)
 						light_occlusion.WriteOcclusionBlock(block)
 						return block

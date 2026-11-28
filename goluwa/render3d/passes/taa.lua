@@ -127,8 +127,6 @@ return RenderPass.RegisterPass{
 							post_source.pre_exposure_block,
 						},
 						Write = function(self, block)
-							render3d.WriteCameraBlock(self, block)
-							render3d.WritePreviousCameraBlock(self, block)
 							local frame = system.GetFrameNumber()
 							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("taa"))
 							block.water_distance_tex = (
@@ -149,7 +147,6 @@ return RenderPass.RegisterPass{
 							block.translucent_additive_tex = render3d.IsPassEnabled("translucent") and
 								self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("additive")) or
 								-1
-							post_source.WritePreExposureBlock(self, block)
 							local size = render.GetRenderImageSize()
 							local input = render3d.GetRenderSize()
 							local state = frame_state
@@ -491,7 +488,6 @@ return RenderPass.RegisterPass{
 							{"history_valid", "int"},
 						},
 						Write = function(self, block)
-							render3d.WriteCameraBlock(self, block)
 							block.jitter_phase_count = get_jitter_phase_count(render3d.GetRenderSize(), render3d.GetCamera():GetViewport())
 							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("taa"))
 							block.history_tex = self:GetTextureIndex(attachment("taa", true, "color"))
@@ -500,7 +496,6 @@ return RenderPass.RegisterPass{
 							block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
 							block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
 							block.reactivity_tex = self:GetTextureIndex(attachment("taa_shading", false, "reactivity"))
-							post_source.WritePreExposureBlock(self, block)
 							block.history_valid = frame_state.history_valid
 							return block
 						end,

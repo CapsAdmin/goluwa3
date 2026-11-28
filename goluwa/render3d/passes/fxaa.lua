@@ -27,7 +27,6 @@ return RenderPass.RegisterPass{
 						},
 						Write = function(self, block)
 							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
-							post_source.WritePreExposureBlock(self, block)
 							return block
 						end,
 					},

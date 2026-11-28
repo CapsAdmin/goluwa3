@@ -557,6 +557,8 @@ function surface_overlays.WriteBlock(self, block)
 	return block
 end
 
+surface_overlays.block.Write = surface_overlays.WriteBlock
+
 local function get_kind_glsl(kind)
 	local declarations = {}
 

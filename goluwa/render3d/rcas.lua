@@ -32,7 +32,6 @@ function rcas.BuildPass(options)
 					Write = function(self, block)
 						block.source_tex = self:GetTextureIndex(get_source_texture())
 						block.sharpness = sharpness:Get()
-						post_source.WritePreExposureBlock(self, block)
 						return block
 					end,
 				},

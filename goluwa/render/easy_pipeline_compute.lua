@@ -383,6 +383,7 @@ do
 			info.binding_index = next_uniform_binding[set_index] or 0
 			next_uniform_binding[set_index] = info.binding_index + 1
 			glsl_meta.hoist_inline_block_metadata(info)
+			info._writers = info._writers or glsl_meta.collect_block_writers(info.Block)
 			info.Block = glsl_meta.flatten_fields(info.Block)
 
 			if not info.Block[1] then

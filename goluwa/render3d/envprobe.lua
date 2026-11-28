@@ -908,7 +908,6 @@ function envprobe.CreatePipelines()
 						{"depth_tex", "int"},
 					},
 					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
 						block.depth_tex = self:GetTextureIndex(envprobe.current_capture_depth_texture)
 						return block
 					end,

@@ -153,10 +153,7 @@ local function restir_uniform(trace, filter_iteration)
 		Name = "restir_data",
 		Block = layout,
 		Write = function(self, block)
-			render3d.WriteCameraBlock(self, block)
-			gbuffer_layout.WriteBlock(self, block)
 			surface_weather.WriteRainSurfaceBlock(self, block)
-			post_source.WritePreExposureBlock(self, block)
 			local frame = system.GetFrameNumber()
 			local current = frame % 2 + 1
 			local previous = (frame + 1) % 2 + 1
@@ -301,7 +298,6 @@ local function restir_uniform(trace, filter_iteration)
 			end
 
 			if trace then
-				scene_hits.WriteBlock(self, block)
 				local lights = render3d.GetLights()
 				atmosphere.WriteBlock(
 					self,

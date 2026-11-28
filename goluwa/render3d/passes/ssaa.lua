@@ -127,7 +127,6 @@ return RenderPass.RegisterPass{
 							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
 							block.history_tex = self:GetTextureIndex(render3d.pipelines.ssaa:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment("color"))
 							block.weight = state.weight
-							post_source.WritePreExposureBlock(self, block)
 							return block
 						end,
 					},

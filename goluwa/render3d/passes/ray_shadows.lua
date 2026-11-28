@@ -70,8 +70,6 @@ local function filter_uniform(iteration)
 			{"deviations", "float"},
 		},
 		Write = function(self, block)
-			render3d.WriteCameraBlock(self, block)
-			gbuffer_layout.WriteBlock(self, block)
 			local current = system.GetFrameNumber() % 2 + 1
 			block.source_tex = self:GetTextureIndex(
 				iteration == 0 and
@@ -197,11 +195,6 @@ local passes = {
 			{
 				Name = "lighting_data",
 				Block = {surface_lighting.block, gbuffer_layout.block},
-				Write = function(self, block)
-					surface_lighting.WriteBlock(self, block)
-					gbuffer_layout.WriteBlock(self, block)
-					return block
-				end,
 			},
 			scene_hits.GetRadianceCacheUniformBuffer(),
 		},
@@ -275,8 +268,6 @@ local passes = {
 					{"max_history", "float"},
 				},
 				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					gbuffer_layout.WriteBlock(self, block)
 					block.raw_tex = self:GetTextureIndex(attachment("ray_shadow_trace", 1, "ray_shadow_raw"))
 					block.max_history = max_history:Get()
 					local frame = system.GetFrameNumber()

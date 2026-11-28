@@ -108,8 +108,6 @@ local function filter_pass(name, vertical)
 					{"photons", "float"},
 				},
 				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					gbuffer_layout.WriteBlock(self, block)
 					block.narrow_tex = vertical and self:GetTextureIndex(attachment("caustics_filter_h", 1, 1)) or -1
 					block.wide_tex = vertical and self:GetTextureIndex(attachment("caustics_filter_h", 1, 2)) or -1
 					block.radius = caustics.filter_radius:Get()
@@ -262,8 +260,6 @@ return RenderPass.RegisterPass{
 					Name = "lighting_data",
 					Block = {surface_lighting.block, gbuffer_layout.block, caustics.block},
 					Write = function(self, block)
-						surface_lighting.WriteBlock(self, block)
-						gbuffer_layout.WriteBlock(self, block)
 						self.photon_count = caustics.WriteBlock(self, block, caustics.photons:Get())
 						return block
 					end,
@@ -321,7 +317,6 @@ return RenderPass.RegisterPass{
 					Write = function(self, block)
 						block.caustic_world_grid = caustics.GetWorldGridAddress()
 						block.history = caustics.world_history:Get()
-						post_source.WritePreExposureBlock(self, block)
 						return block
 					end,
 				},
@@ -399,9 +394,6 @@ return RenderPass.RegisterPass{
 						{"photons", "float"},
 					},
 					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						gbuffer_layout.WriteBlock(self, block)
-						post_source.WritePreExposureBlock(self, block)
 						block.current_tex = self:GetTextureIndex(attachment("caustics_filter_v", 1, 1))
 						block.max_history = caustics.GetHistory()
 						block.photons = caustics.filter_photons:Get()

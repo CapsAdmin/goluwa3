@@ -646,3 +646,44 @@ T.Test3D("EasyPipeline compute passes declare their images and bind them after t
 	T(pipeline.sampled_images[1].binding_index)["=="](4)
 	pipeline:Remove()
 end)
+
+T.Test3D("EasyPipeline writes the block pieces nested in a uniform buffer before the buffer's own write", function()
+	local order = {}
+	local piece = {
+		{"a", "float"},
+		Write = function(self, block)
+			order[#order + 1] = "piece"
+			block.a = 2
+		end,
+	}
+	local pipeline = EasyPipeline.Compute{
+		Name = "block_piece_test",
+		LocalSize = {x = 1, y = 1, z = 1},
+		StorageBuffers = {{binding_index = 0}},
+		UniformBuffers = {
+			{
+				Name = "data",
+				Block = {piece, {"b", "float"}},
+				Write = function(self, block)
+					order[#order + 1] = "entry"
+					block.b = block.a + 1
+				end,
+			},
+		},
+		CustomDeclarations = [[
+			layout(set = 0, binding = 0, scalar) buffer Out { float values[]; } out_values;
+		]],
+		Shader = [[
+			void main() {
+				out_values.values[0] = data.a + data.b;
+			}
+		]],
+	}
+	pipeline:UploadConstants()
+	local data = pipeline.uniform_buffers.data:GetData()
+	T(data.a)["=="](2)
+	T(data.b)["=="](3)
+	T(order[1])["=="]("piece")
+	T(order[2])["=="]("entry")
+	pipeline:Remove()
+end)

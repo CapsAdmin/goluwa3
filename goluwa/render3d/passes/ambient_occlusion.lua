@@ -94,9 +94,6 @@ return RenderPass.RegisterPass{
 						gbuffer_layout.block,
 					},
 					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						render3d.WriteLastFrameBlock(self, block)
-						post_source.WritePreExposureBlock(self, block)
 						block.blue_noise_tex = self:GetTextureIndex(
 							assert(
 								assets.GetTexture("textures/render/blue_noise.lua"),
@@ -113,7 +110,6 @@ return RenderPass.RegisterPass{
 						block.backface_threshold = ambient_occlusion.GetBackfaceThreshold()
 						block.backface_boost = ambient_occlusion.GetBackfaceBoost()
 						block.inverse_max_slope = 1 / ambient_occlusion.GetMaxSlopeCompensation()
-						gbuffer_layout.WriteBlock(self, block)
 						return block
 					end,
 				},
@@ -380,8 +376,6 @@ return RenderPass.RegisterPass{
 						{"history_bent_tex", "int"},
 					},
 					Write = function(self, block)
-						gbuffer_layout.WriteBlock(self, block)
-						post_source.WritePreExposureBlock(self, block)
 						local raw = render3d.pipelines.ambient_occlusion:GetFramebuffer(1)
 						block.raw_ao_tex = self:GetTextureIndex(raw:GetAttachment("bounce_ao"))
 						block.raw_bent_tex = self:GetTextureIndex(raw:GetAttachment("bent_normal"))
@@ -545,8 +539,6 @@ return RenderPass.RegisterPass{
 						{"bent_tex", "int"},
 					},
 					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						gbuffer_layout.WriteBlock(self, block)
 						local framebuffer = render3d.pipelines.ambient_occlusion_temporal:GetFramebuffer(system.GetFrameNumber() % 2 + 1)
 						block.ao_tex = self:GetTextureIndex(framebuffer:GetAttachment("bounce_ao"))
 						block.bent_tex = self:GetTextureIndex(framebuffer:GetAttachment("bent_normal"))

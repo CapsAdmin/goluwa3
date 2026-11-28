@@ -1587,7 +1587,7 @@ function radiance_cache.GetBlockLayout()
 		{"light_count", "int"},
 	}
 	table.add(layout, radiance_cache.GetProbeBlockLayout())
-	table.add(layout, post_source.pre_exposure_block)
+	layout[#layout + 1] = post_source.pre_exposure_block
 	layout[#layout + 1] = {"light_transmittance", "int"}
 	layout[#layout + 1] = {"medium_gi", "int"}
 	return layout
@@ -1697,17 +1697,13 @@ function radiance_cache.WriteProbeBlock(self, block)
 	block.radiance_cache_bent_normal_tex = bent_normal and self:GetTextureIndex(bent_normal) or -1
 	clouds.WriteShadowBlock(self, block)
 	air_grid.WriteBlock(block)
-	import("goluwa/render3d/caustics.lua").WriteHitBlock(self, block)
 	return block
 end
 
 function radiance_cache.WriteBlock(self, block)
-	render3d.WriteCameraBlock(self, block)
-	gbuffer_layout.WriteBlock(self, block)
 	local lights = render3d.GetLights()
 	block.lights = scene_lights.GetAddress(lights)
 	block.light_count = #lights
-	post_source.WritePreExposureBlock(self, block)
 	block.light_transmittance = ray_materials.HasDirectTint() and 1 or 0
 	block.medium_gi = ray_materials.HasMedium() and 1 or 0
 	return radiance_cache.WriteProbeBlock(self, block)

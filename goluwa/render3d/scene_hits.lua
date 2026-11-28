@@ -223,6 +223,8 @@ function scene_hits.WriteBlock(self, block)
 	block.lights = scene_lights.GetAddress(lights)
 end
 
+scene_hits.block.Write = scene_hits.WriteBlock
+
 function scene_hits.WriteProbeBlock(self, block)
 	gi.WriteProbeBlock(self, block)
 

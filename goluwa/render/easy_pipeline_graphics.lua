@@ -652,6 +652,7 @@ do
 					end
 
 					glsl_meta.hoist_inline_block_metadata(block)
+					block._writers = block._writers or glsl_meta.collect_block_writers(block.Block)
 					block.Block = glsl_meta.pad_uniform_buffer_uint64(glsl_meta.flatten_fields(block.Block))
 
 					if not block.Block[1] then

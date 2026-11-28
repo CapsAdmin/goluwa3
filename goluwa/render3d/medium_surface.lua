@@ -25,6 +25,8 @@ function medium_surface.WriteBlock(self, block)
 	return block
 end
 
+medium_surface.block.Write = medium_surface.WriteBlock
+
 function medium_surface.GetGLSL(block_name)
 	return (
 		(

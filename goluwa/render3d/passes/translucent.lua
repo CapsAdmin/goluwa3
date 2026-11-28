@@ -106,12 +106,6 @@ local camera_block = {
 		surface_overlays.block,
 		exposure_compensation.block,
 	},
-	Write = function(self, block)
-		render3d.WriteCameraBlock(self, block)
-		surface_overlays.WriteBlock(self, block)
-		exposure_compensation.WriteBlock(self, block)
-		return render3d.WritePreviousCameraBlock(self, block)
-	end,
 	UploadScope = "frame",
 }
 local surface_uniform_buffers = model_pipeline.GetPBRUniformBuffers()
@@ -138,7 +132,6 @@ table.insert(
 			{"refraction_rays", "int"},
 		},
 		Write = function(self, block)
-			surface_lighting.WriteBlock(self, block)
 			block.refraction_rays = scene_hits.refraction:Get() and 1 or 0
 			block.reflection_screenspace_roughness = 0
 			block.reflection_gi_start, block.reflection_gi_end = ibl.GetReflectionGIRange()

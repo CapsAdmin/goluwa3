@@ -411,7 +411,6 @@ end
 
 for _, cascade in ipairs(WAVE_CASCADES) do
 	local function write_wave_block(self, block)
-		render3d.WriteCommonBlock(self, block)
 		block.time = water.GetWaveTime()
 		local waves = water.GetOceanWaves()
 		block.wave_choppiness = waves.choppiness
@@ -823,11 +822,7 @@ list.insert(
 					RAY_QUERY and light_occlusion.GetBlockLayout() or nil,
 				},
 				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					render3d.WriteCommonBlock(self, block)
 					block.time = water.GetSurfaceTime()
-					gbuffer_layout.WriteBlock(self, block)
-					post_source.WritePreExposureBlock(self, block)
 					local current_idx = system.GetFrameNumber() % 2 + 1
 
 					if not render3d.IsPassEnabled("lighting") then
@@ -875,7 +870,6 @@ list.insert(
 					water_field.WriteBlock(self, block, water.GetOcean().ShoalDepth)
 					surf.WriteBlock(self, block)
 					block.field_debug = field_debug_pvar:Get() and 1 or 0
-					medium_surface.WriteBlock(self, block)
 					caustics.WriteCoverageBlock(block)
 					block.photon_caustics = (
 							optical_rays.IsEnabled() and
@@ -890,7 +884,6 @@ list.insert(
 
 					if RAY_QUERY then
 						light_occlusion.WriteOcclusionBlock(block)
-						scene_hits.WriteBlock(self, block)
 						atmosphere.WriteBlock(
 							self,
 							block,
@@ -2639,9 +2632,6 @@ list.insert(
 						post_source.pre_exposure_block,
 					},
 					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						post_source.WritePreExposureBlock(self, block)
-
 						if not render3d.pipelines.water.framebuffers then
 							block.current_water_tex = -1
 							block.current_water_distance_tex = -1

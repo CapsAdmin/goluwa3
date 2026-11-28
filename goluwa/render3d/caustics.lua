@@ -501,6 +501,7 @@ function caustics.WriteHitBlock(self, block)
 	block.caustic_world_origin[0], block.caustic_world_origin[1], block.caustic_world_origin[2] = camera.x, camera.y, camera.z
 end
 
+caustics.hit_block.Write = caustics.WriteHitBlock
 local stats_ring = {}
 
 -- the counters this frame slot wrote when it last ran are complete once the slot comes around again
@@ -549,7 +550,6 @@ local function read_stats(state)
 end
 
 function caustics.WriteBlock(self, block, budget, exact)
-	medium_surface.WriteBlock(self, block)
 	block.caustic_photon_count = 0
 	block.caustic_stats = 0
 	block.caustic_frame = system.GetFrameNumber()

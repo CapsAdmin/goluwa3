@@ -161,6 +161,8 @@ function render3d.WriteCameraBlock(self, block)
 	return block
 end
 
+render3d.camera_block.Write = render3d.WriteCameraBlock
+
 function render3d.GetMaterialMipBias()
 	local bias = math.log(render3d.GetRenderSize().y / render.GetRenderImageSize().y) / math.log(2)
 
@@ -184,6 +186,7 @@ function render3d.WritePreviousCameraBlock(self, block)
 	return block
 end
 
+render3d.prev_camera_block.Write = render3d.WritePreviousCameraBlock
 render3d.common_block = {
 	{"time", "float"},
 }
@@ -193,6 +196,7 @@ function render3d.WriteCommonBlock(self, block)
 	return block
 end
 
+render3d.common_block.Write = render3d.WriteCommonBlock
 pvars.StartGroup("Rendering", "G-buffer", {store = false})
 render3d.velocity_enabled = pvars.Setup2{
 	key = "velocity_buffer",
@@ -230,6 +234,8 @@ function render3d.WriteLastFrameBlock(self, block)
 	block.last_frame_tex = self:GetTextureIndex(render3d.pipelines.lighting:GetFramebuffer(prev_idx):GetAttachment("color"))
 	return block
 end
+
+render3d.last_frame_block.Write = render3d.WriteLastFrameBlock
 
 function render3d.GetActiveRenderContext()
 	return render3d.active_render_context

@@ -45,7 +45,6 @@ return RenderPass.RegisterPass{
 						Name = "overlay_view",
 						Block = {render3d.camera_block, {"depth_tex", "int"}, {"screen_size", "vec2"}},
 						Write = function(self, block)
-							render3d.WriteCameraBlock(self, block)
 							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 							local size = render.GetRenderImageSize()
 							block.screen_size[0] = size.x

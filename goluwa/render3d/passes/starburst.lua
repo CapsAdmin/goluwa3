@@ -137,9 +137,6 @@ return {
 			},
 		},
 		Block = {{"unused", "int"}},
-		Write = function(self, block)
-			return block
-		end,
 		Shader = [[
 															const vec2 SPREAD_WINDOW = vec2(]] .. SPREAD_WINDOW .. [[.0);
 			const float COMPACT_SPREAD = ]] .. COMPACT_SPREAD .. [[.0;
@@ -293,8 +290,6 @@ return {
 				Write = function(self, block)
 					local frame = system.GetFrameNumber()
 					local size = render.GetRenderImageSize()
-					render3d.WriteCameraBlock(self, block)
-					render3d.WritePreviousCameraBlock(self, block)
 					block.history_weight = render3d.IsTemporalAntiAliasingEnabled() and
 						last_frame == frame - 1 and
 						last_width == size.x and

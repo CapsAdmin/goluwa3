@@ -176,6 +176,12 @@ local function upload_block(self, block, data, name)
 		ffi.copy(data, ffi.cast("uint8_t *", source_data) + block.Source.offset, ffi.sizeof(data))
 	end
 
+	local writers = block._writers
+
+	for i = 1, #writers do
+		writers[i](self, data)
+	end
+
 	if block.Write then block.Write(self, data, block) end
 end
 
@@ -280,6 +286,12 @@ local function upload_ubo(
 			)
 		end
 
+		local writers = info.block._writers
+
+		for i = 1, #writers do
+			writers[i](self, ubo_data)
+		end
+
 		if info.block.Write then info.block.Write(self, ubo_data, info.block) end
 
 		if
@@ -325,6 +337,12 @@ local function upload_ubo(
 				ffi.cast("uint8_t *", source_data) + info.block.Source.offset,
 				ffi.sizeof(ubo_data)
 			)
+		end
+
+		local writers = info.block._writers
+
+		for i = 1, #writers do
+			writers[i](self, ubo_data)
 		end
 
 		if info.block.Write then info.block.Write(self, ubo_data, info.block) end
@@ -431,6 +449,7 @@ local function resolve_constant_placement(config, possible_stages)
 				if not resolved then
 					constant_order = constant_order + 1
 					resolved = glsl_meta.clone_constant_block(block)
+					resolved._writers = resolved._writers or glsl_meta.collect_block_writers(resolved.Block)
 					resolved.Block = glsl_meta.flatten_fields(resolved.Block)
 					resolved._constant_order = constant_order
 					resolved._requested_storage = resolved.Storage or default_mode
@@ -533,6 +552,7 @@ local function build_push_constant_block(name, block)
 
 	if type(raw_block) ~= "table" or #raw_block == 0 then return nil, nil end
 
+	block._writers = block._writers or glsl_meta.collect_block_writers(raw_block)
 	local flat_block = glsl_meta.flatten_fields(raw_block)
 
 	if not flat_block[1] then

@@ -1023,7 +1023,6 @@ do
 						{"decals", "uint64_t"},
 					},
 					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
 						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 						block.decals = projected_decals.GetAddress(function(texture)
 							return self:GetTextureIndex(texture)

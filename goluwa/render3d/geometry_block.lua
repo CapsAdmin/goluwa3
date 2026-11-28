@@ -16,11 +16,7 @@ function geometry_block.New(name, fields, write_extra)
 			surface_overlays.block,
 		},
 		Write = function(self, block)
-			render3d.WriteCameraBlock(self, block)
-			render3d.WritePreviousCameraBlock(self, block)
-			surface_weather.WriteBlock(self, block)
 			surface_conditions.WriteBlock(self, block)
-			surface_overlays.WriteBlock(self, block)
 			write_extra(self, block)
 			return block
 		end,

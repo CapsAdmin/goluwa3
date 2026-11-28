@@ -515,4 +515,5 @@ function gbuffer_layout.WriteBlock(self, block)
 	return block
 end
 
+gbuffer_layout.block.Write = gbuffer_layout.WriteBlock
 return gbuffer_layout

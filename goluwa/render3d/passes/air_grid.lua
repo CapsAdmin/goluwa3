@@ -1,9 +1,7 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local RenderPass = import("goluwa/render3d/render_pass.lua")
 local air_grid = import("goluwa/render3d/air_grid.lua")
-local debug_block = table.copy(render3d.camera_block)
-table.add(debug_block, air_grid.GetBlockLayout())
-list.insert(debug_block, {"debug_view", "int"})
+local debug_block = {render3d.camera_block, air_grid.GetBlockLayout(), {"debug_view", "int"}}
 return RenderPass.RegisterPass{
 	Name = "air_grid",
 	Group = "global illumination",
@@ -30,7 +28,6 @@ return RenderPass.RegisterPass{
 						Name = "debug_data",
 						Block = debug_block,
 						Write = function(self, block)
-							render3d.WriteCameraBlock(self, block)
 							air_grid.WriteBlock(block)
 							block.debug_view = air_grid.GetDebugView()
 							return block

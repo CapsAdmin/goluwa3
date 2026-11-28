@@ -41,11 +41,9 @@ return RenderPass.RegisterPass{
 							{"dim", "vec4", MAX},
 						},
 						Write = function(self, block)
-							render3d.WriteCameraBlock(self, block)
 							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("screen_fields"))
 							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 							block.time = system.GetElapsedTime() % 1000
-							post_source.WritePreExposureBlock(self, block)
 							local fields = screen_fields.fields
 							block.count = #fields
 

@@ -53,8 +53,6 @@ local function uniform_buffer(tile_textures)
 			{"frame", "int"},
 		},
 		Write = function(self, block)
-			render3d.WriteCameraBlock(self, block)
-			render3d.WritePreviousCameraBlock(self, block)
 			block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("motion_blur"))
 			block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 			block.velocity_tex = render3d.velocity_enabled:Get() and
@@ -69,7 +67,6 @@ local function uniform_buffer(tile_textures)
 			block.neighbors_tex = tile_textures and
 				self:GetTextureIndex(get_tile_texture("motion_blur_neighbors")) or
 				-1
-			post_source.WritePreExposureBlock(self, block)
 			exposure_model.WriteCameraBlock(block)
 			block.frame_time = math.max(system.GetFrameTime(), 0.0001)
 			block.max_length = max_length:Get()

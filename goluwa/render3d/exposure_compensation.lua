@@ -12,6 +12,8 @@ function exposure_compensation.WriteBlock(self, block)
 	return block
 end
 
+exposure_compensation.block.Write = exposure_compensation.WriteBlock
+
 function exposure_compensation.GetGLSL()
 	return [[
 		#ifndef GOLUWA_EXPOSURE_COMPENSATION

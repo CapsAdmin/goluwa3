@@ -82,10 +82,8 @@ return RenderPass.RegisterPass{
 							{"focus_shift", "vec4"},
 						},
 						Write = function(self, block)
-							render3d.WriteCameraBlock(self, block)
 							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("dof"))
 							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
-							post_source.WritePreExposureBlock(self, block)
 							exposure_model.WriteCameraBlock(block)
 							local focus = update_focus()
 							local size = render.GetRenderImageSize()

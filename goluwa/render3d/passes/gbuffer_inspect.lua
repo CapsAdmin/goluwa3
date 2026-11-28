@@ -157,8 +157,6 @@ return RenderPass.RegisterPass{
 							{"count", "int"},
 						},
 						Write = function(self, block)
-							render3d.WriteCameraBlock(self, block)
-							gbuffer_layout.WriteBlock(self, block)
 							block.mode = gbuffer_inspect.GetMode()
 							block.index = gbuffer_inspect.GetMode() == gbuffer_inspect.TARGET and
 								gbuffer_inspect.GetTargetIndex() or

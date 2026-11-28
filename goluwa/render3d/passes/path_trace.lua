@@ -815,10 +815,7 @@ local uniform_block = {
 }
 
 local function write_block(self, block, photons)
-	surface_lighting.WriteBlock(self, block)
-	gbuffer_layout.WriteBlock(self, block)
 	surface_weather.WriteRainSurfaceBlock(self, block)
-	render3d.WriteLastFrameBlock(self, block)
 
 	if photons then path_trace.Update(render3d.GetLights()) end
 

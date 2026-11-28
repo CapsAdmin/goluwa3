@@ -39,7 +39,6 @@ return RenderPass.RegisterPass{
 							local size = render.GetRenderImageSize()
 							block.output_size[0] = size.x
 							block.output_size[1] = size.y
-							post_source.WritePreExposureBlock(self, block)
 							return block
 						end,
 					},

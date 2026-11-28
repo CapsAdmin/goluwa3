@@ -36,9 +36,6 @@ return RenderPass.RegisterPass{
 							{"heat_tex", "int"},
 						},
 						Write = function(self, block)
-							render3d.WriteCameraBlock(self, block)
-							gbuffer_layout.WriteBlock(self, block)
-							mirage.WriteBlock(self, block)
 							block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("mirage_shimmer"))
 							block.heat_tex = self:GetTextureIndex(post_source.GetMirageHeatTexture())
 							return block

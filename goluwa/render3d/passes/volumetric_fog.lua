@@ -82,8 +82,6 @@ local depth_pass = {
 				{"froxel_size", "vec2"},
 			},
 			Write = function(self, block)
-				render3d.WriteCameraBlock(self, block)
-				gbuffer_layout.WriteBlock(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
 				return block
@@ -184,15 +182,11 @@ local gi_pass = {
 				{"env_tex", "int"},
 			},
 			Write = function(self, block)
-				render3d.WriteCameraBlock(self, block)
-				gbuffer_layout.WriteBlock(self, block)
-				post_source.WritePreExposureBlock(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
 				block.frame = system.GetFrameNumber()
 				write_gi_screen_texture(self, block, "gi_screen_tex")
 				write_water_distance_texture(self, block, "water_distance_tex")
-				scene_hits.WriteBlock(self, block)
 				local lights = render3d.GetLights()
 				atmosphere.WriteBlock(
 					self,
@@ -422,8 +416,6 @@ local scatter_pass = {
 				unpack(light_occlusion.GetBlockLayout()),
 			},
 			Write = function(self, block)
-				render3d.WriteCameraBlock(self, block)
-				gbuffer_layout.WriteBlock(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
 				block.frame = system.GetFrameNumber()
@@ -621,13 +613,10 @@ local temporal_pass = {
 				{"sun_direction", "vec4"},
 			},
 			Write = function(self, block)
-				render3d.WriteCameraBlock(self, block)
-				render3d.WritePreviousCameraBlock(self, block)
 				local sun = directional_shadows.GetPrimarySunDirection(render3d.GetLights())
 				block.sun_direction[0] = sun.x
 				block.sun_direction[1] = sun.y
 				block.sun_direction[2] = sun.z
-				gbuffer_layout.WriteBlock(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
 				write_water_distance_texture(self, block, "water_distance_tex")
@@ -779,7 +768,6 @@ local integrate_pass = {
 				atmosphere.GetBlockLayout(),
 			},
 			Write = function(self, block)
-				render3d.WriteCameraBlock(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
 				atmosphere.WriteBlock(
@@ -880,9 +868,6 @@ local composite_pass = {
 					{"fluid_transmittance_tex", "int"},
 				},
 				Write = function(self, block)
-					render3d.WriteCameraBlock(self, block)
-					gbuffer_layout.WriteBlock(self, block)
-					post_source.WritePreExposureBlock(self, block)
 					local cloud_view, cloud_view_depth = clouds.GetViewTextures()
 					block.cloud_view_tex = cloud_view and self:GetTextureIndex(cloud_view) or -1
 					block.cloud_view_depth_tex = cloud_view and self:GetTextureIndex(cloud_view_depth) or -1

@@ -281,7 +281,6 @@ local function get_lens_texture(name)
 end
 
 local function write_lens_block(self, block)
-	render3d.WriteCameraBlock(self, block)
 	exposure_model.WriteCameraBlock(block)
 	lens_flare.WriteLensBlock(self, block, lens_flare.GetLens())
 	block.ghost_intensity = lens.Get("lens.ghost_intensity")
@@ -1233,9 +1232,6 @@ lens_flare.passes = {
 			},
 		},
 		Block = {{"unused", "int"}},
-		Write = function(self, block)
-			return block
-		end,
 		Shader = [[
 											]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {
@@ -1315,9 +1311,6 @@ lens_flare.passes = {
 			},
 		},
 		Block = {{"unused", "int"}},
-		Write = function(self, block)
-			return block
-		end,
 		Shader = [[
 																					const int SOURCES = ]] .. SOURCES .. [[;
 			const int THREADS = ]] .. SELECT_THREADS .. [[;

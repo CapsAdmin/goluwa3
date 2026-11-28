@@ -68,10 +68,6 @@ return RenderPass.RegisterPass{
 				{
 					Name = "probe_data",
 					Block = {render3d.camera_block},
-					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						return block
-					end,
 				},
 			},
 			OnPreDraw = function(self, cmd, frame, desc)
@@ -191,11 +187,6 @@ return RenderPass.RegisterPass{
 						{"primary_sun_illuminance", "float"},
 					},
 					Write = function(self, block)
-						render3d.WriteCameraBlock(self, block)
-						render3d.WriteCommonBlock(self, block)
-						medium_surface.WriteBlock(self, block)
-						gbuffer_layout.WriteBlock(self, block)
-						post_source.WritePreExposureBlock(self, block)
 						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("camera_medium"))
 						block.env_irradiance_tex = self:GetTextureIndex(render3d.GetEnvironmentIrradianceTexture())
 						block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
@@ -203,7 +194,6 @@ return RenderPass.RegisterPass{
 						directional_shadows.GetPrimarySunDirection(lights):CopyToFloatPointer(block.sun_direction)
 						local color = directional_shadows.GetPrimarySunColor(lights) * directional_shadows.GetPrimarySunIlluminance(lights)
 						color:CopyToFloatPointer(block.sun_radiance)
-						scene_hits.WriteBlock(self, block)
 						atmosphere.WriteBlock(
 							self,
 							block,

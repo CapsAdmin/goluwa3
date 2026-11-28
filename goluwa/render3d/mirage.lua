@@ -85,6 +85,8 @@ function mirage.WriteBlock(self, block)
 	return block
 end
 
+mirage.block.Write = mirage.WriteBlock
+
 function mirage.GetGLSL(block_name)
 	local function constant(value)
 		return string.format("%.9g", value)

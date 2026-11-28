@@ -40,7 +40,6 @@ return RenderPass.RegisterPass{
 							)
 							block.view = ambient_occlusion.GetDebugView()
 							block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(render3d.GetLights())
-							post_source.WritePreExposureBlock(self, block)
 							return block
 						end,
 					},

@@ -594,13 +594,9 @@ function particles.BuildSimulationPasses()
 				pools_and_systems,
 			},
 			Write = function(self, block)
-				render3d.WriteCameraBlock(self, block)
 				block.frame = system.GetFrameNumber()
 				block.dt = particles.GetStepTime()
 				block.env_irradiance_tex = self:GetTextureIndex(render3d.GetEnvironmentIrradianceTexture())
-				post_source.WritePreExposureBlock(self, block)
-				surface_weather.WriteBlock(self, block)
-				gbuffer_layout.WriteBlock(self, block)
 				block.bvh_ready = bvh_ready and 1 or 0
 				medium_lighting.WriteLightsBlock(self, block)
 				light_occlusion.WriteOcclusionBlock(block)
@@ -731,8 +727,6 @@ local draw_block = {
 		pools_and_systems,
 	},
 	Write = function(self, block)
-		render3d.WriteCameraBlock(self, block)
-		render3d.WritePreviousCameraBlock(self, block)
 		block.layer_active = post_source.IsEffectLayerActive() and 1 or 0
 
 		for index, texture in ipairs(sprite_textures) do
@@ -742,7 +736,6 @@ local draw_block = {
 			block.sprite_grids[index - 1][2] = sprite_grids[index][3] and self:GetTextureIndex(sprite_grids[index][3]) or -1
 		end
 
-		post_source.WritePreExposureBlock(self, block)
 		local b0, moments = translucent_moments.GetTextures()
 		block.b0_tex = self:GetTextureIndex(b0)
 		block.moments_tex = self:GetTextureIndex(moments)

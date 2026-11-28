@@ -209,10 +209,7 @@ local uniform_buffers = {
 			{"direct_specular_tex", "int"},
 		},
 		Write = function(self, block)
-			surface_lighting.WriteBlock(self, block)
-			gbuffer_layout.WriteBlock(self, block)
 			surface_weather.WriteRainSurfaceBlock(self, block)
-			render3d.WriteLastFrameBlock(self, block)
 			block.gi_debug = gi.IsDebugGI() and 1 or 0
 			block.direct_debug = debug_direct:Get() and 1 or 0
 			block.indirect_debug = debug_indirect:Get() and 1 or 0
@@ -753,8 +750,6 @@ return RenderPass.RegisterPass{
 					},
 					Write = function(self, block)
 						block.unexposed_scale = post_source.UNEXPOSED_SDR_WHITE
-						gbuffer_layout.WriteBlock(self, block)
-						post_source.WritePreExposureBlock(self, block)
 						return block
 					end,
 				},

@@ -71,9 +71,6 @@ return RenderPass.RegisterPass{
 							{"hit_distance_tex", "int"},
 						},
 						Write = function(self, block)
-							render3d.WriteCameraBlock(self, block)
-							render3d.WritePreviousCameraBlock(self, block)
-							gbuffer_layout.WriteBlock(self, block)
 							local hit_distance = get_hit_distance_texture()
 							block.hit_distance_tex = hit_distance and self:GetTextureIndex(hit_distance) or -1
 							block.brdf_lut_tex = self:GetTextureIndex(assert(assets.GetTexture("textures/render/brdf_lut.lua")))

@@ -193,9 +193,6 @@ fluid_volume_passes.view = {
 				atmosphere.GetBlockLayout(),
 			},
 			Write = function(self, block)
-				render3d.WriteCameraBlock(self, block)
-				gbuffer_layout.WriteBlock(self, block)
-				post_source.WritePreExposureBlock(self, block)
 				block.froxel_size[0] = froxel_fog.froxels.width
 				block.froxel_size[1] = froxel_fog.froxels.height
 				block.frame = system.GetFrameNumber()

@@ -53,7 +53,6 @@ return RenderPass.RegisterPass{
 						Write = function(self, block)
 							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
 							block.threshold = threshold:Get()
-							post_source.WritePreExposureBlock(self, block)
 							return block
 						end,
 					},
@@ -245,7 +244,6 @@ return RenderPass.RegisterPass{
 						Write = function(self, block)
 							block.source_tex = self:GetTextureIndex(post_source.GetRawSceneSourceTexture())
 							block.weights_tex = self:GetTextureIndex(render3d.pipelines.edge_aa_weights:GetFramebuffer():GetAttachment("color"))
-							post_source.WritePreExposureBlock(self, block)
 							return block
 						end,
 					},

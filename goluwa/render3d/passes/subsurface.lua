@@ -122,8 +122,6 @@ local function get_block(source_texture_getter, combine)
 			{"width", "float"},
 		},
 		Write = function(self, block)
-			render3d.WriteCameraBlock(self, block)
-			gbuffer_layout.WriteBlock(self, block)
 			block.source_tex = self:GetTextureIndex(source_texture_getter())
 			block.diffuse_tex = self:GetTextureIndex(render3d.pipelines.lighting:GetFramebuffer(1):GetAttachment("subsurface_diffuse"))
 			block.width = width:Get()

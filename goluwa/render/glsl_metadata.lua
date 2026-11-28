@@ -68,6 +68,24 @@ local function flatten_fields(fields, out)
 	return out
 end
 
+local function collect_block_writers(fields, out, seen)
+	out = out or {}
+	seen = seen or {}
+
+	for _, field in ipairs(fields) do
+		if type(field[1]) == "table" then
+			if field.Write and not seen[field.Write] then
+				seen[field.Write] = true
+				out[#out + 1] = field.Write
+			end
+
+			collect_block_writers(field, out, seen)
+		end
+	end
+
+	return out
+end
+
 local function get_field_info(field)
 	local glsl_type = field[2]
 	local array_size = type(field[3]) == "number" and field[3] or nil
@@ -973,6 +991,7 @@ return {
 	verify_layout = verify_layout,
 	build_ffi_struct = build_ffi_struct,
 	flatten_fields = flatten_fields,
+	collect_block_writers = collect_block_writers,
 	get_field_info = get_field_info,
 	get_layout_info = get_layout_info,
 	get_scalar_field_size = get_scalar_field_size,
