@@ -4,7 +4,7 @@ The kosmickrisp vulkan driver is the default (`goluwa/bin_manifest.lua` pins the
 
 - Older KosmicKrisp builds can deadlock the queue (a fence never signals while the GPU is idle) under many indirect draws; suspect the driver version before the engine when a frame hangs. When several KosmicKrisp ICDs are installed the loader lists one device per ICD; pick one with `VK_DRIVER_FILES=<icd json>`.
 - `--hdr` presents scRGB floats. With HDR10 metadata set on the swapchain (`VK_EXT_hdr_metadata`) the layer reads 1.0 as 1 nit, so `goluwa/render/hdr_output.lua` writes plain nits; without metadata 1.0 is the display's SDR white and it divides by `r_hdr_paper_white`. A screen with no EDR headroom stays SDR.
-- Apple GPUs have no ray tracing in Vulkan: DDGI is not built (lighting falls back to the sky irradiance), reflections are screen space, and `r_quality` `auto` resolves to `medium`.
+- Apple GPUs have no ray tracing in Vulkan: ray queries are emulated in compute (slow, see [vulkan-raytrace.md](vulkan-raytrace.md)), ray tracing pipelines are not, so the probe GI world cache is not built, and `r_quality` `auto` resolves to `medium`.
 - Only render pass GPU timestamps are meaningful; compute scopes read 0 or garbage. Measure passes by interleaved frame time A/B, and expect laptops to throttle during long runs.
 - Running many test files at once on the integrated GPU can trip the Metal command queue timeout (device lost); lower `--jobs`.
 
