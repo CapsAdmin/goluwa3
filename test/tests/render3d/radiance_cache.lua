@@ -29,7 +29,7 @@ local function gi_mean()
 	return sum[1] / count, sum[2] / count, sum[3] / count, sum[4] / count
 end
 
-T.Test3DRayTracing("Graphics render3d radiance_cache builds its probe passes and traces them", function(draw)
+T.Test3DHardwareRayTracing("Graphics render3d radiance_cache builds its probe passes and traces them", function(draw)
 	local polygon3d = Polygon3D.New()
 	shapes.BuildCube(polygon3d, 1)
 	polygon3d:BuildBoundingBox()
@@ -133,7 +133,7 @@ do
 		ent.visual:BuildAABB()
 	end
 
-	T.Test3DRayTracing("Graphics render3d radiance_cache rays hit scene geometry", function(draw)
+	T.Test3DHardwareRayTracing("Graphics render3d radiance_cache rays hit scene geometry", function(draw)
 		local polygon3d = Polygon3D.New()
 		shapes.BuildCube(polygon3d, 1)
 		polygon3d:BuildBoundingBox()
@@ -179,7 +179,7 @@ do
 		if not ok then error(err, 0) end
 	end)
 
-	T.Test3DRayTracing("Graphics render3d radiance_cache rays skip moving instances until they settle", function(draw)
+	T.Test3DHardwareRayTracing("Graphics render3d radiance_cache rays skip moving instances until they settle", function(draw)
 		local polygon3d = Polygon3D.New()
 		shapes.BuildCube(polygon3d, 1)
 		polygon3d:BuildBoundingBox()
@@ -255,7 +255,7 @@ do
 		if not ok then error(err, 0) end
 	end)
 
-	T.Slow(T.Test3DRayTracing, "Graphics render3d radiance_cache a room lit through a pinhole is as bright as its slow average", function(draw)
+	T.Slow(T.Test3DHardwareRayTracing, "Graphics render3d radiance_cache a room lit through a pinhole is as bright as its slow average", function(draw)
 		local polygon3d = Polygon3D.New()
 		shapes.BuildCube(polygon3d, 1)
 		polygon3d:BuildBoundingBox()
@@ -333,7 +333,7 @@ do
 		if not ok then error(err, 0) end
 	end)
 
-	T.Test3DRayTracing("Graphics render3d radiance_cache small emitter is registered in the emitter buffer", function(draw)
+	T.Test3DHardwareRayTracing("Graphics render3d radiance_cache small emitter is registered in the emitter buffer", function(draw)
 		local polygon3d = Polygon3D.New()
 		shapes.BuildCube(polygon3d, 1)
 		polygon3d:BuildBoundingBox()

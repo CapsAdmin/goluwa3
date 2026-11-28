@@ -60,7 +60,7 @@ local function disc_mean(texture, cx, cy, radius)
 	return sum / math.max(count, 1)
 end
 
-T.Test3DRayTracing("Graphics render3d radiance a white metal in a furnace of emitters keeps the light at every roughness", function(draw)
+T.Test3DHardwareRayTracing("Graphics render3d radiance a white metal in a furnace of emitters keeps the light at every roughness", function(draw)
 	local settings = {
 		r_pass_path_trace = true,
 		path_trace_bounces = 8,
