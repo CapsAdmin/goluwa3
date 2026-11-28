@@ -482,41 +482,42 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 			Name = get_foam_pipeline_name(cascade),
 			NeedsWater = true,
 			NeedsOcean = true,
+			ComputePass = true,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"foam", "rgba"}},
 			},
 			FramebufferSize = {x = WAVE_TEX_SIZE, y = WAVE_TEX_SIZE},
 			FramebufferCount = 2,
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "wave_block",
-						Block = {
-							render3d.common_block,
-							{"wave_origin", "vec2"},
-							{"origin_shift", "vec2"},
-							{"history_tex", "int"},
-							{"history_valid", "float"},
-							{"dt", "float"},
-							unpack(fft_fields),
-						},
-						Write = function(self, block)
-							write_wave_block(self, block)
-							local frame = system.GetFrameNumber()
-							local previous = previous_origins[cascade]
-							local ox, oz = block.wave_origin[0], block.wave_origin[1]
-							block.origin_shift[0] = previous and (ox - previous[1]) / (cascade.world_half * 2) or 0
-							block.origin_shift[1] = previous and (oz - previous[2]) / (cascade.world_half * 2) or 0
-							previous_origins[cascade] = {ox, oz}
-							local pipeline = render3d.pipelines[get_foam_pipeline_name(cascade)]
-							block.history_tex = self:GetTextureIndex(pipeline:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment("foam"))
-							block.history_valid = previous and 1 or 0
-							block.dt = water.GetStepTime()
-							return block
-						end,
+			StorageImages = {{Attachment = "foam"}},
+			UniformBuffers = {
+				{
+					Name = "wave_block",
+					Block = {
+						render3d.common_block,
+						{"wave_origin", "vec2"},
+						{"origin_shift", "vec2"},
+						{"history_tex", "int"},
+						{"history_valid", "float"},
+						{"dt", "float"},
+						unpack(fft_fields),
 					},
+					Write = function(self, block)
+						write_wave_block(self, block)
+						local frame = system.GetFrameNumber()
+						local previous = previous_origins[cascade]
+						local ox, oz = block.wave_origin[0], block.wave_origin[1]
+						block.origin_shift[0] = previous and (ox - previous[1]) / (cascade.world_half * 2) or 0
+						block.origin_shift[1] = previous and (oz - previous[2]) / (cascade.world_half * 2) or 0
+						previous_origins[cascade] = {ox, oz}
+						local pipeline = render3d.pipelines[get_foam_pipeline_name(cascade)]
+						block.history_tex = self:GetTextureIndex(pipeline:GetFramebuffer((frame + 1) % 2 + 1):GetAttachment("foam"))
+						block.history_valid = previous and 1 or 0
+						block.dt = water.GetStepTime()
+						return block
+					end,
 				},
-				Shader = ocean_fft.GetGLSL("wave_block", math.min(cascade.fft_count, 2)) .. [[
+			},
+			Shader = ocean_fft.GetGLSL("wave_block", math.min(cascade.fft_count, 2)) .. [[
 				const float WAVE_TEX_WORLD_HALF = ]] .. cascade.world_half .. [[;
 				const float FOAM_BIAS = ]] .. FOAM_BIAS .. [[;
 				const float FOAM_WEIGHT = ]] .. cascade.foam_weight .. [[;
@@ -527,6 +528,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 				]] .. glsl_common.GetNoiseGLSL() .. water_field.GetGLSL("wave_block") .. surf.GetGLSL("wave_block") .. field_surface_glsl .. [[
 
 				void main() {
+					if (!pass_init()) return;
 					vec2 world_xz = wave_block.wave_origin + (in_uv * 2.0 - 1.0) * WAVE_TEX_WORLD_HALF;
 					float height;
 					vec2 slope;
@@ -563,7 +565,6 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 					set_foam(vec4(foam, wet, 0.0, 1.0));
 				}
 				]],
-			},
 		}
 	)
 	list.insert(
@@ -572,29 +573,30 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 			Name = cascade.name,
 			NeedsWater = true,
 			NeedsOcean = true,
+			ComputePass = true,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"wave_data", "rgba"}},
 			},
 			FramebufferSize = {x = WAVE_TEX_SIZE, y = WAVE_TEX_SIZE},
-			Fragment = {
-				UniformBuffers = {
-					{
-						Name = "wave_block",
-						Block = {
-							render3d.common_block,
-							{"wave_origin", "vec2"},
-							{"foam_tex", "int"},
-							unpack(fft_fields),
-						},
-						Write = function(self, block)
-							write_wave_block(self, block)
-							local pipeline = render3d.pipelines[get_foam_pipeline_name(cascade)]
-							block.foam_tex = self:GetTextureIndex(pipeline:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("foam"))
-							return block
-						end,
+			StorageImages = {{Attachment = "wave_data"}},
+			UniformBuffers = {
+				{
+					Name = "wave_block",
+					Block = {
+						render3d.common_block,
+						{"wave_origin", "vec2"},
+						{"foam_tex", "int"},
+						unpack(fft_fields),
 					},
+					Write = function(self, block)
+						write_wave_block(self, block)
+						local pipeline = render3d.pipelines[get_foam_pipeline_name(cascade)]
+						block.foam_tex = self:GetTextureIndex(pipeline:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("foam"))
+						return block
+					end,
 				},
-				Shader = ocean_fft.GetGLSL("wave_block", cascade.fft_count) .. [[
+			},
+			Shader = ocean_fft.GetGLSL("wave_block", cascade.fft_count) .. [[
 				const float WAVE_TEX_WORLD_HALF = ]] .. cascade.world_half .. [[;
 				const float FOAM_BIAS = ]] .. FOAM_BIAS .. [[;
 				const float FOAM_WEIGHT = ]] .. cascade.foam_weight .. [[;
@@ -602,6 +604,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 				]] .. glsl_common.GetNoiseGLSL() .. water_field.GetGLSL("wave_block") .. surf.GetGLSL("wave_block") .. field_surface_glsl .. [[
 
 				void main() {
+					if (!pass_init()) return;
 					vec2 world_xz = wave_block.wave_origin + (in_uv * 2.0 - 1.0) * WAVE_TEX_WORLD_HALF;
 					float height;
 					vec2 slope;
@@ -622,7 +625,6 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 					set_wave_data(vec4(height * damping + surf_height, slope * damping + surf_slope, left_behind + fresh));
 				}
 				]],
-			},
 		}
 	)
 end
@@ -2606,66 +2608,67 @@ list.insert(
 	passes,
 	{
 		Name = "water_resolve",
+		ComputePass = true,
+		StorageImages = {{Attachment = "color"}},
 		NeedsWater = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		FramebufferCount = 2,
 		LazyFramebuffers = true,
-		Fragment = {
-			UniformBuffers = {
-				{
-					Name = "water_resolve_data",
-					Block = {
-						render3d.camera_block,
-						{"current_water_tex", "int"},
-						{"history_water_tex", "int"},
-						{"history_blend", "float"},
-						{"current_water_distance_tex", "int"},
-						{"filter_radius", "float"},
-						{"prev_view", "mat4"},
-						{"prev_projection", "mat4"},
-						post_source.pre_exposure_block,
-					},
-					Write = function(self, block)
-						if not render3d.pipelines.water.framebuffers then
-							block.current_water_tex = -1
-							block.current_water_distance_tex = -1
-						else
-							local current_idx = system.GetFrameNumber() % 2 + 1
-							local framebuffer = render3d.pipelines.water:GetFramebuffer(current_idx)
-							block.current_water_tex = self:GetTextureIndex(framebuffer:GetAttachment("color"))
-							block.current_water_distance_tex = self:GetTextureIndex(framebuffer:GetAttachment("water_distance"))
-						end
-
-						block.history_blend = render3d.IsTemporalAntiAliasingEnabled() and 0.7 or 0.9
-						block.filter_radius = scene_hits.filter_radius:Get()
-
-						if not render3d.pipelines.water_resolve.framebuffers then
-							block.history_water_tex = -1
-						else
-							local prev_idx = (system.GetFrameNumber() + 1) % 2 + 1
-							block.history_water_tex = self:GetTextureIndex(render3d.pipelines.water_resolve:GetFramebuffer(prev_idx):GetAttachment("color"))
-						end
-
-						local prev_view = render3d.GetPreviousViewMatrix()
-						local prev_projection = render3d.GetPreviousProjectionMatrix()
-
-						if prev_view then
-							prev_view:CopyToFloatPointer(block.prev_view)
-						else
-							render3d.GetCamera():BuildViewMatrix():CopyToFloatPointer(block.prev_view)
-						end
-
-						if prev_projection then
-							prev_projection:CopyToFloatPointer(block.prev_projection)
-						else
-							render3d.GetCamera():BuildProjectionMatrix():CopyToFloatPointer(block.prev_projection)
-						end
-
-						return block
-					end,
+		UniformBuffers = {
+			{
+				Name = "water_resolve_data",
+				Block = {
+					render3d.camera_block,
+					{"current_water_tex", "int"},
+					{"history_water_tex", "int"},
+					{"history_blend", "float"},
+					{"current_water_distance_tex", "int"},
+					{"filter_radius", "float"},
+					{"prev_view", "mat4"},
+					{"prev_projection", "mat4"},
+					post_source.pre_exposure_block,
 				},
+				Write = function(self, block)
+					if not render3d.pipelines.water.framebuffers then
+						block.current_water_tex = -1
+						block.current_water_distance_tex = -1
+					else
+						local current_idx = system.GetFrameNumber() % 2 + 1
+						local framebuffer = render3d.pipelines.water:GetFramebuffer(current_idx)
+						block.current_water_tex = self:GetTextureIndex(framebuffer:GetAttachment("color"))
+						block.current_water_distance_tex = self:GetTextureIndex(framebuffer:GetAttachment("water_distance"))
+					end
+
+					block.history_blend = render3d.IsTemporalAntiAliasingEnabled() and 0.7 or 0.9
+					block.filter_radius = scene_hits.filter_radius:Get()
+
+					if not render3d.pipelines.water_resolve.framebuffers then
+						block.history_water_tex = -1
+					else
+						local prev_idx = (system.GetFrameNumber() + 1) % 2 + 1
+						block.history_water_tex = self:GetTextureIndex(render3d.pipelines.water_resolve:GetFramebuffer(prev_idx):GetAttachment("color"))
+					end
+
+					local prev_view = render3d.GetPreviousViewMatrix()
+					local prev_projection = render3d.GetPreviousProjectionMatrix()
+
+					if prev_view then
+						prev_view:CopyToFloatPointer(block.prev_view)
+					else
+						render3d.GetCamera():BuildViewMatrix():CopyToFloatPointer(block.prev_view)
+					end
+
+					if prev_projection then
+						prev_projection:CopyToFloatPointer(block.prev_projection)
+					else
+						render3d.GetCamera():BuildProjectionMatrix():CopyToFloatPointer(block.prev_projection)
+					end
+
+					return block
+				end,
 			},
-			Shader = [[
+		},
+		Shader = [[
 			vec4 get_current_water(vec2 uv) {
 				if (water_resolve_data.current_water_tex == -1) return vec4(0.0, 0.0, 0.0, -1.0);
 				return texture(TEXTURE(water_resolve_data.current_water_tex), uv);
@@ -2691,7 +2694,7 @@ list.insert(
 				if (radius < 0.5) return center;
 
 				vec2 texel_size = 1.0 / vec2(textureSize(TEXTURE(water_resolve_data.current_water_tex), 0));
-				float spin = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.28318530718;
+				float spin = fract(sin(dot(pass_coord, vec2(12.9898, 78.233))) * 43758.5453) * 6.28318530718;
 				float limit = REFLECTION_MAX_HIT_LUMINANCE / ]] .. post_source.PRE_EXPOSURE_HEADROOM .. [[.0;
 				float center_weight = 1.0 / (1.0 + dot(center.rgb, vec3(0.2126, 0.7152, 0.0722)) / (limit * 0.1));
 				vec3 sum = center.rgb * center_weight;
@@ -2725,6 +2728,7 @@ list.insert(
 			]] .. screen_reconstruct.GetViewRayFromUVGLSL("water_resolve_data") .. [[
 
 			void main() {
+				if (!pass_init()) return;
 				vec4 current = get_current_water(in_uv);
 				float current_distance = get_current_water_distance(in_uv);
 
@@ -2784,7 +2788,6 @@ list.insert(
 				set_color(vec4(mix(current.rgb, clamped_rgb, blend), current.a));
 			}
 		]],
-		},
 	}
 )
 return RenderPass.RegisterPass{
