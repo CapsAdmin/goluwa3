@@ -693,8 +693,15 @@ local function fill_pipeline_bundle(bundle)
 					)
 					or
 					nil
-				config.IsEnabled = function()
-					return pass:IsActive() ~= is_fallback and (not is_enabled or is_enabled())
+
+				if is_fallback then
+					config.IsEnabled = function()
+						return not pass:IsActive() and (not is_enabled or is_enabled())
+					end
+				else
+					config.IsEnabled = function()
+						return pass:IsActive() and pass:ShouldDraw() and (not is_enabled or is_enabled())
+					end
 				end
 
 				if framebuffer_size and not config.FramebufferSize then

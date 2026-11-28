@@ -72,11 +72,11 @@ local REPROJECT_GLSL = [[
 return RenderPass.RegisterPass{
 	Name = "taa",
 	Group = "anti aliasing",
+	ShouldDraw = is_enabled,
 	Pipelines = {
 		{
 			Name = "taa_inputs",
 			Resolution = "internal",
-			IsEnabled = is_enabled,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"inputs", "rgba"}},
 				{"r16_sfloat", {"view_depth", "r"}},
@@ -239,7 +239,6 @@ return RenderPass.RegisterPass{
 		{
 			Name = "taa_reactivity",
 			Resolution = "internal",
-			IsEnabled = is_enabled,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"masks", "rgba"}}},
 			Fragment = {
 				UniformBuffers = {
@@ -362,7 +361,6 @@ return RenderPass.RegisterPass{
 		{
 			Name = "taa_shading",
 			Resolution = "internal",
-			IsEnabled = is_enabled,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"reactivity", "rgba"}},
 				{"r16g16b16a16_sfloat", {"luma_history", "rgba"}},
@@ -460,7 +458,6 @@ return RenderPass.RegisterPass{
 		},
 		{
 			Name = "taa",
-			IsEnabled = is_enabled,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"color", "rgba"}},
 				{"r16g16_sfloat", {"history_state", "rg"}},
@@ -753,7 +750,6 @@ return RenderPass.RegisterPass{
 		},
 		rcas.BuildPass{
 			name = "taa_sharpen",
-			is_enabled = is_enabled,
 			get_source_texture = function()
 				return attachment("taa", false, "color")
 			end,

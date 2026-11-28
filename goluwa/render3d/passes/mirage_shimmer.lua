@@ -13,10 +13,10 @@ local CELL_PIXELS = 4
 return RenderPass.RegisterPass{
 	Name = "mirage_shimmer",
 	Group = "mirage",
+	ShouldDraw = post_source.IsMirageActive,
 	Pipelines = {
 		{
 			Name = "mirage_shimmer",
-			IsEnabled = post_source.IsMirageActive,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			Fragment = {
 				UniformBuffers = {

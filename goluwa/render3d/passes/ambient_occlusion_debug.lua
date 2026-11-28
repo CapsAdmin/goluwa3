@@ -8,14 +8,14 @@ return RenderPass.RegisterPass{
 	Name = "ambient_occlusion_debug",
 	Requires = {"ambient_occlusion"},
 	After = {"ambient_occlusion"},
+	ShouldDraw = function()
+		return ambient_occlusion.GetDebugView() ~= 0
+	end,
 	Pipelines = {
 		{
 			Name = "ambient_occlusion_debug",
 			Resolution = "internal",
 			LazyFramebuffers = true,
-			IsEnabled = function()
-				return ambient_occlusion.GetDebugView() ~= 0
-			end,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			Fragment = {
 				UniformBuffers = {

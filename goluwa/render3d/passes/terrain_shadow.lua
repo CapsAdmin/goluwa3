@@ -14,19 +14,19 @@ end
 
 return RenderPass.RegisterPass{
 	Name = "terrain_shadow",
+	ShouldDraw = function()
+		local field = terrain_shadow.field
+		return field ~= nil and
+			(
+				terrain_shadow.dirty or
+				sun_moved(directional_shadows.GetPrimarySunDirection(render3d.GetLights()))
+			)
+	end,
 	Pipelines = {
 		{
 			Name = "terrain_shadow",
 			ComputePass = true,
 			LocalSize = {x = 8, y = 8, z = 1},
-			IsEnabled = function()
-				local field = terrain_shadow.field
-				return field ~= nil and
-					(
-						terrain_shadow.dirty or
-						sun_moved(directional_shadows.GetPrimarySunDirection(render3d.GetLights()))
-					)
-			end,
 			StorageImages = {
 				{
 					binding_index = BINDING_OUT,

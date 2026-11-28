@@ -17,11 +17,11 @@ local TRACE_REACH = 16
 return RenderPass.RegisterPass{
 	Name = "mirage",
 	Group = "mirage",
+	ShouldDraw = mirage.IsActive,
 	Pipelines = {
 		{
 			Name = "mirage_heat",
 			ComputePass = true,
-			IsEnabled = mirage.IsActive,
 			ColorFormat = {{"r16_sfloat", {"heat", "r"}}},
 			FramebufferCount = 1,
 			LocalSize = COMPUTE_LOCAL_SIZE,
@@ -98,7 +98,6 @@ return RenderPass.RegisterPass{
 		{
 			Name = "mirage",
 			ComputePass = true,
-			IsEnabled = mirage.IsActive,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 1,
 			LocalSize = COMPUTE_LOCAL_SIZE,

@@ -10,10 +10,10 @@ local TAPS = 24
 local SKY_DISTANCE = 500
 return RenderPass.RegisterPass{
 	Name = "screen_fields",
+	ShouldDraw = post_source.IsScreenFieldsActive,
 	Pipelines = {
 		{
 			Name = "screen_fields",
-			IsEnabled = post_source.IsScreenFieldsActive,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			Fragment = {
 				UniformBuffers = {

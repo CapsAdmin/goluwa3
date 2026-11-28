@@ -9,12 +9,25 @@ RenderPass:GetSet("Optional", false)
 RenderPass:GetSet("Requires", {})
 RenderPass:GetSet("After", {})
 RenderPass:GetSet("Pipelines", {})
-local CONFIG_KEYS = {"Name", "Group", "Optional", "Requires", "After", "Pipelines", "ShouldBuild"}
+local CONFIG_KEYS = {
+	"Name",
+	"Group",
+	"Optional",
+	"Requires",
+	"After",
+	"Pipelines",
+	"ShouldBuild",
+	"ShouldDraw",
+}
 local registered = {}
 local registration_order = {}
 
 function RenderPass:ShouldBuild()
 	return not self.Optional or self.enabled_var:Get()
+end
+
+function RenderPass:ShouldDraw()
+	return true
 end
 
 function RenderPass:IsSwitchedOn()
@@ -73,6 +86,7 @@ function RenderPass.RegisterPass(config)
 	apply_config(self, config)
 	registered[self.Name] = self
 	registration_order[#registration_order + 1] = self.Name
+
 	pvars.StartGroup("Rendering", "Passes", {store = false, prefix = "pass_"})
 	self.enabled_var = pvars.Setup2{
 		key = "r_pass_" .. self.Name,

@@ -24,11 +24,11 @@ end
 
 return RenderPass.RegisterPass{
 	Name = "edge_aa",
+	ShouldDraw = is_enabled,
 	Pipelines = {
 		{
 			Name = "edge_aa_edges",
 			LazyFramebuffers = true,
-			IsEnabled = is_enabled,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			Fragment = {
 				UniformBuffers = {
@@ -91,7 +91,6 @@ return RenderPass.RegisterPass{
 		{
 			Name = "edge_aa_weights",
 			LazyFramebuffers = true,
-			IsEnabled = is_enabled,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			Fragment = {
 				UniformBuffers = {
@@ -221,7 +220,6 @@ return RenderPass.RegisterPass{
 		{
 			Name = "edge_aa",
 			LazyFramebuffers = true,
-			IsEnabled = is_enabled,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 2,
 			Fragment = {

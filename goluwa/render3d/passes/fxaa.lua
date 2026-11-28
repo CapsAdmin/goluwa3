@@ -3,14 +3,14 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/post_source.lua")
 return RenderPass.RegisterPass{
 	Name = "fxaa",
+	ShouldDraw = function()
+		return render3d.IsAntiAliasingEnabled("fxaa")
+	end,
 	Pipelines = {
 		{
 			Name = "fxaa",
 			Resolution = "internal",
 			LazyFramebuffers = true,
-			IsEnabled = function()
-				return render3d.IsAntiAliasingEnabled("fxaa")
-			end,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			Fragment = {
 				UniformBuffers = {

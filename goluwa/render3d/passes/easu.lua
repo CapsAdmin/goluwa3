@@ -10,11 +10,11 @@ end
 
 return RenderPass.RegisterPass{
 	Name = "easu",
+	ShouldDraw = is_enabled,
 	Pipelines = {
 		{
 			Name = "easu",
 			LazyFramebuffers = true,
-			IsEnabled = is_enabled,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			Fragment = {
 				UniformBuffers = {
@@ -141,7 +141,6 @@ return RenderPass.RegisterPass{
 		},
 		rcas.BuildPass{
 			name = "easu_sharpen",
-			is_enabled = is_enabled,
 			get_source_texture = function()
 				return render3d.pipelines.easu:GetFramebuffer():GetAttachment("color")
 			end,

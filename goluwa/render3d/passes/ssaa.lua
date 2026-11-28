@@ -38,14 +38,14 @@ local last_width, last_height = 0, 0
 local weight = 1
 return RenderPass.RegisterPass{
 	Name = "ssaa",
+	ShouldDraw = function()
+		return render3d.IsAntiAliasingEnabled("ssaa")
+	end,
 	Pipelines = {
 		{
 			Name = "ssaa",
 			Resolution = "internal",
 			LazyFramebuffers = true,
-			IsEnabled = function()
-				return render3d.IsAntiAliasingEnabled("ssaa")
-			end,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 2,
 			PreRender = function()

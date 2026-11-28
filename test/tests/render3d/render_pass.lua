@@ -69,3 +69,32 @@ T.Test3D("Graphics render3d a pass with an unknown key is an error", function()
 		RenderPass.New{Name = "render_pass_test_unknown", Bogus = true}
 	end)
 end)
+
+T.Test3D("Graphics render3d a pass's draw condition gates every pipeline it adds", function()
+	local drawn = false
+	local pass = RenderPass.New{
+		Name = "render_pass_test_drawn",
+		ShouldDraw = function()
+			return drawn
+		end,
+		Pipelines = {
+			{
+				Name = "render_pass_test_drawn_a",
+				ComputePass = true,
+				OnDraw = function() end,
+			},
+			{
+				Name = "render_pass_test_drawn_b",
+				ComputePass = true,
+				OnDraw = function() end,
+			},
+		},
+	}
+	local bundle = render3d.CreatePipelineBundle{passes = {pass}}
+	T(bundle.pipelines.render_pass_test_drawn_a.is_enabled())["=="](false)
+	T(bundle.pipelines.render_pass_test_drawn_b.is_enabled())["=="](false)
+	drawn = true
+	T(bundle.pipelines.render_pass_test_drawn_a.is_enabled())["=="](true)
+	T(bundle.pipelines.render_pass_test_drawn_b.is_enabled())["=="](true)
+	render3d.RemovePipelineBundle(bundle)
+end)

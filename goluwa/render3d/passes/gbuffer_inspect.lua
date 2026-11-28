@@ -132,14 +132,14 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 	)
 return RenderPass.RegisterPass{
 	Name = "gbuffer_inspect",
+	ShouldDraw = function()
+		return gbuffer_inspect.IsActive()
+	end,
 	Pipelines = {
 		{
 			Name = "gbuffer_inspect",
 			Resolution = "internal",
 			LazyFramebuffers = true,
-			IsEnabled = function()
-				return gbuffer_inspect.IsActive()
-			end,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			Fragment = {
 				UniformBuffers = {

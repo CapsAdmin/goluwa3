@@ -15,13 +15,10 @@ function rcas.IsEnabled()
 end
 
 function rcas.BuildPass(options)
-	local is_enabled = options.is_enabled
 	local get_source_texture = options.get_source_texture
 	return {
 		Name = options.name,
-		IsEnabled = function()
-			return sharpness:Get() > 0 and is_enabled()
-		end,
+		IsEnabled = rcas.IsEnabled,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		Fragment = {
 			UniformBuffers = {

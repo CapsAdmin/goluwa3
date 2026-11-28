@@ -420,11 +420,8 @@ local function is_enabled()
 	return not render3d.IsDenoisingBypassed()
 end
 
-for _, config in ipairs(passes) do
-	config.IsEnabled = is_enabled
-end
-
 return RenderPass.RegisterPass{
 	Name = "ray_shadows",
+	ShouldDraw = is_enabled,
 	Pipelines = passes,
 }
