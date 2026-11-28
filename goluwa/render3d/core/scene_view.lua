@@ -20,6 +20,7 @@ local presets = {
 			ambient_occlusion = true,
 			ambient_occlusion_temporal = true,
 			ambient_occlusion_blur = true,
+			lighting_direct = true,
 			lighting = true,
 		},
 		context = {
