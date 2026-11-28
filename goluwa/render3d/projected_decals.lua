@@ -881,19 +881,6 @@ do
 		table.sort(used_targets)
 		local lines = {}
 
-		for _, i in ipairs(used_targets) do
-			local target = gbuffer_layout.targets[i]
-			list.insert(
-				lines,
-				string.format(
-					"layout(set = 0, binding = %d, %s) uniform image2D gbuffer_target_%d;",
-					i,
-					assert(STORAGE_FORMATS[target.format], target.format),
-					i
-				)
-			)
-		end
-
 		local function texel(f)
 			return "t" .. index[f.target.texture]
 		end
@@ -995,17 +982,13 @@ do
 		local gbuffer_layout = import("goluwa/render3d/gbuffer_layout.lua")
 		local render3d = import("goluwa/render3d/render3d.lua")
 		local shader = build_shader(gbuffer_layout)
-		local descriptor_sets = {}
+		local storage_images = {}
 
 		for _, i in ipairs(used_targets) do
+			local format = gbuffer_layout.targets[i].format
 			list.insert(
-				descriptor_sets,
-				{
-					type = "storage_image",
-					binding_index = i,
-					stageFlags = "compute",
-					set_index = 0,
-				}
+				storage_images,
+				{Name = "gbuffer_target_" .. i, Format = assert(STORAGE_FORMATS[format], format)}
 			)
 		end
 
@@ -1013,7 +996,7 @@ do
 			Name = "projected_decals",
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
-			DescriptorSets = descriptor_sets,
+			StorageImages = storage_images,
 			UniformBuffers = {
 				{
 					Name = "decal_resolve",
@@ -1045,7 +1028,7 @@ do
 		gpu_timing.BeginScope(cmd, "projected_decals")
 
 		for _, i in ipairs(used_targets) do
-			resolve:BindStorageImage(cmd, slot, i, framebuffer:GetAttachment(i))
+			resolve:BindStorageImage(cmd, slot, "gbuffer_target_" .. i, framebuffer:GetAttachment(i))
 		end
 
 		local size = framebuffer:GetAttachment(used_targets[1])

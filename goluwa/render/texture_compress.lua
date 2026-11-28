@@ -678,10 +678,6 @@ local EDIT_PARAM_COUNT = 16
 local edit_header = [[
 	layout(set = 0, binding = 0, std430) buffer Dest { vec4 dest[]; };
 	layout(set = 0, binding = 1, std430) buffer EditParams { float edit_params[]; };
-	layout(set = 0, binding = 2) uniform sampler2D source_0;
-	layout(set = 0, binding = 3) uniform sampler2D source_1;
-	layout(set = 0, binding = 4) uniform sampler2D source_2;
-	layout(set = 0, binding = 5) uniform sampler2D source_3;
 ]]
 local edit_helpers = [[
 	vec4 fetch(int index, ivec2 position) {
@@ -747,7 +743,7 @@ local function get_edit_pipeline(edit)
 		local sampled = {}
 
 		for i = 1, MAX_SOURCES do
-			sampled[i] = {binding_index = i + 1}
+			sampled[i] = {Name = "source_" .. (i - 1)}
 		end
 
 		pipeline = EasyPipeline.Compute{
@@ -816,7 +812,7 @@ function texture_compress.Recompress(config)
 	pipeline:UpdateDescriptorSet("storage_buffer", 1, 1, 0, param_buffer, param_buffer:GetSize())
 
 	for i = 1, MAX_SOURCES do
-		pipeline:BindSampledImage(cmd, 1, i + 1, source_textures[i] or source_textures[1])
+		pipeline:BindSampledImage(cmd, 1, "source_" .. (i - 1), source_textures[i] or source_textures[1])
 	end
 
 	pipeline.pipeline:Dispatch(cmd, math.ceil(width * height / GROUP_SIZE), 1, 1, 1)

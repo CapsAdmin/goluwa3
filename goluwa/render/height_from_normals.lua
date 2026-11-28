@@ -15,11 +15,10 @@ local complex_buffers = [[
 local shaders = {}
 shaders.gradient = {
 	StorageBuffers = {{binding_index = 0}, {binding_index = 1}},
-	SampledImages = {{binding_index = 2}},
+	SampledImages = {{Name = "normals"}},
 	declarations = [[
 		layout(set = 0, binding = 0, std430) buffer Dest { vec2 dest[]; };
 		layout(set = 0, binding = 1, std430) buffer Params { float params[]; };
-		layout(set = 0, binding = 2) uniform sampler2D normals;
 	]],
 	Shader = [[
 		void main() {
@@ -168,7 +167,7 @@ do
 
 		pipeline:UpdateDescriptorSet("storage_buffer", 1, #buffers, 0, param_buffer, param_buffer:GetSize())
 
-		if texture then pipeline:BindSampledImage(cmd, 1, 2, texture) end
+		if texture then pipeline:BindSampledImage(cmd, 1, "normals", texture) end
 
 		pipeline.pipeline:Dispatch(cmd, math.ceil(thread_count / GROUP_SIZE), 1, 1, 1)
 		cmd:PipelineBarrier{srcStage = "compute", dstStage = "host", memoryBarrier = true}

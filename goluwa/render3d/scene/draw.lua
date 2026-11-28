@@ -840,14 +840,7 @@ function create_cull_pipeline()
 		Name = "scene_draw_cull",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		DescriptorSets = {
-			{
-				type = "combined_image_sampler",
-				binding_index = 0,
-				stageFlags = "compute",
-				set_index = 0,
-			},
-		},
+		SampledImages = {{Name = "source_depth_tex"}},
 		Block = {
 			{"args", "uint64_t"},
 			{"camera_position", "vec3"},
@@ -879,7 +872,6 @@ function create_cull_pipeline()
 			return block
 		end,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0) uniform sampler2D source_depth_tex;
 		]] .. DRAW_DECLARATIONS,
 		Shader = VIEW_CULL_GLSL .. [[
 
@@ -972,14 +964,7 @@ local function get_stream_cull_pipeline()
 		Name = "scene_stream_cull",
 		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1),
 		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		DescriptorSets = {
-			{
-				type = "combined_image_sampler",
-				binding_index = 0,
-				stageFlags = "compute",
-				set_index = 0,
-			},
-		},
+		SampledImages = {{Name = "source_depth_tex"}},
 		Block = {
 			{"args", "uint64_t"},
 			{"camera_position", "vec3"},
@@ -997,7 +982,6 @@ local function get_stream_cull_pipeline()
 			return block
 		end,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0) uniform sampler2D source_depth_tex;
 		]] .. DRAW_DECLARATIONS .. draw.STREAM_GLSL,
 		Shader = OCCLUSION_GLSL .. VIEW_CULL_GLSL .. [[
 
@@ -2114,7 +2098,7 @@ local function bind_depth_pyramid(pipeline, slot, bound)
 		pipeline:UpdateDescriptorSet(
 			"combined_image_sampler",
 			slot,
-			0,
+			pipeline:GetBindingIndex("source_depth_tex"),
 			0,
 			bound.view,
 			bound.sampler,
@@ -2123,7 +2107,13 @@ local function bind_depth_pyramid(pipeline, slot, bound)
 			"general"
 		)
 	else
-		pipeline:UpdateDescriptorSet("combined_image_sampler", slot, 0, 0, render.GetErrorTexture())
+		pipeline:UpdateDescriptorSet(
+			"combined_image_sampler",
+			slot,
+			pipeline:GetBindingIndex("source_depth_tex"),
+			0,
+			render.GetErrorTexture()
+		)
 	end
 end
 

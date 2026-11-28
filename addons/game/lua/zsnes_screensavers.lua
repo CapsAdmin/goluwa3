@@ -36,7 +36,6 @@ local common = [[
 	}
 ]]
 local background_glsl = [[
-	layout(set = 0, binding = 8) uniform sampler2D scene_tex;
 
 	int background(ivec2 p) {
 		if (p.x < 16 || p.x >= 272 || p.y < 0 || p.y >= H) return 0;
@@ -79,23 +78,14 @@ local scene_texture
 local function get_pipelines()
 	if pipelines then return pipelines end
 
-	local function storage(count)
-		local t = {}
-
-		for i = 1, count do
-			t[i] = {binding_index = i - 1}
-		end
-
-		return t
-	end
-
 	pipelines = {
 		clear = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = storage(1),
+			StorageImages = {
+				{Name = "target", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+			},
 			Shader = [[
-				layout(set = 0, binding = 0, r32ui) uniform writeonly uimage2D target;
 
 				void main() {
 					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -107,10 +97,11 @@ local function get_pipelines()
 		present = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = storage(2),
+			StorageImages = {
+				{Name = "idx", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+				{Name = "out_tex", Format = "rgba8", Access = "writeonly"},
+			},
 			Shader = common .. [[
-				layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D idx;
-				layout(set = 0, binding = 1, rgba8) uniform writeonly image2D out_tex;
 
 				uint pal16(uint i) {
 					int r = 0, g = 0, b = 0;
@@ -158,9 +149,11 @@ local function get_pipelines()
 		snow = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = storage(1),
+			StorageImages = {
+				{Name = "idx_out", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+			},
 			StorageBuffers = {{binding_index = 1}},
-			SampledImages = {{binding_index = 8}},
+			SampledImages = {{Name = "scene_tex"}},
 			Block = {{"santa_on", "int"}, {"santa_pos", "int"}, {"scene", "int"}},
 			Write = function(self, block)
 				block.scene = scene_active
@@ -169,7 +162,6 @@ local function get_pipelines()
 				return block
 			end,
 			Shader = common .. background_glsl .. [[
-				layout(set = 0, binding = 0, r32ui) uniform writeonly uimage2D idx_out;
 				layout(set = 0, binding = 1, std430) readonly buffer Aux { uint aux[]; };
 
 				const int santa_data[128] = int[128](
@@ -209,9 +201,13 @@ local function get_pipelines()
 		burn = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = storage(3),
+			StorageImages = {
+				{Name = "pt_in", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+				{Name = "pt_out", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+				{Name = "idx_out", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+			},
 			StorageBuffers = {{binding_index = 3}},
-			SampledImages = {{binding_index = 8}},
+			SampledImages = {{Name = "scene_tex"}},
 			Block = {{"frame", "int"}, {"scene", "int"}},
 			Write = function(self, block)
 				block.scene = scene_active
@@ -219,9 +215,6 @@ local function get_pipelines()
 				return block
 			end,
 			Shader = common .. background_glsl .. [[
-				layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D pt_in;
-				layout(set = 0, binding = 1, r32ui) uniform writeonly uimage2D pt_out;
-				layout(set = 0, binding = 2, r32ui) uniform writeonly uimage2D idx_out;
 				layout(set = 0, binding = 3, std430) readonly buffer Aux { uint aux[]; };
 
 				// DrawBurn walks the columns left to right and each column bottom to top, every cell it visits copies its
@@ -324,9 +317,13 @@ local function get_pipelines()
 		smoke = EasyPipeline.Compute{
 			DescriptorSetCount = 1024,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = storage(3),
+			StorageImages = {
+				{Name = "fire_in", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+				{Name = "fire_out", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+				{Name = "idx_out", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+			},
 			StorageBuffers = {{binding_index = 3}},
-			SampledImages = {{binding_index = 8}},
+			SampledImages = {{Name = "scene_tex"}},
 			Block = {{"line_offset", "int"}, {"scene", "int"}},
 			Write = function(self, block)
 				block.scene = scene_active
@@ -334,9 +331,6 @@ local function get_pipelines()
 				return block
 			end,
 			Shader = common .. background_glsl .. [[
-				layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D fire_in;
-				layout(set = 0, binding = 1, r32ui) uniform writeonly uimage2D fire_out;
-				layout(set = 0, binding = 2, r32ui) uniform writeonly uimage2D idx_out;
 				layout(set = 0, binding = 3, std430) readonly buffer Aux { uint aux[]; };
 
 				void main() {
@@ -364,18 +358,19 @@ local function get_pipelines()
 		water = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = storage(3),
+			StorageImages = {
+				{Name = "page_cur", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+				{Name = "page_next", Format = "r32ui", Type = "uimage2D"},
+				{Name = "idx_out", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+			},
 			StorageBuffers = {{binding_index = 3}},
-			SampledImages = {{binding_index = 8}},
+			SampledImages = {{Name = "scene_tex"}},
 			Block = {{"scene", "int"}},
 			Write = function(self, block)
 				block.scene = scene_active
 				return block
 			end,
 			Shader = common .. background_glsl .. [[
-				layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D page_cur;
-				layout(set = 0, binding = 1, r32ui) uniform uimage2D page_next;
-				layout(set = 0, binding = 2, r32ui) uniform writeonly uimage2D idx_out;
 				layout(set = 0, binding = 3, std430) readonly buffer Aux { int aux[]; };
 
 				int blob(ivec2 q) {
@@ -430,10 +425,11 @@ local function get_pipelines()
 		water_blobs = EasyPipeline.Compute{
 			DescriptorSetCount = 64,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = storage(1),
+			StorageImages = {
+				{Name = "page_cur", Format = "r32ui", Type = "uimage2D"},
+			},
 			StorageBuffers = {{binding_index = 1}},
 			Shader = common .. [[
-				layout(set = 0, binding = 0, r32ui) uniform uimage2D page_cur;
 				layout(set = 0, binding = 1, std430) readonly buffer Aux { int aux[]; };
 
 				void main() {

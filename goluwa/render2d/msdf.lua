@@ -15,7 +15,7 @@ local function get_pipelines()
 			DescriptorSetCount = COMPUTE_DESCRIPTOR_SET_COUNT,
 			Bindless = false,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = {{binding_index = 0}},
+			StorageImages = {{Name = "out_tex", Format = "rgba8", Access = "writeonly"}},
 			StorageBuffers = {{binding_index = 1}},
 			Block = {
 				{"max_dist", "float"},
@@ -31,7 +31,6 @@ local function get_pipelines()
 				return block
 			end,
 			Shader = [[
-				layout(set = 0, binding = 0, rgba8) uniform writeonly image2D out_tex;
 
 				layout(set = 0, binding = 1, std430) coherent buffer EdgeBuffer {
 					float edges[];

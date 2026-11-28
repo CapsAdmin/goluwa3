@@ -81,13 +81,8 @@ pvars.EndGroup()
 local LIGHT_OCCL_MAX_TRACES_PER_FRAME = 4
 local LIGHT_OCCL_RETRACE_INTERVAL = 4
 local LIGHT_OCCL_MOVE_TOLERANCE_SQ = 0.02 * 0.02
-local BINDING_MAP = 1
 local BINDING_TLAS = 2
 local BINDING_HIT = 3
-local BINDING_BLUR_SRC = 1
-local BINDING_BLUR_DST = 2
-local BINDING_MIP_SRC = 1
-local BINDING_MIP_DST = 2
 local MAP_SAMPLER_CONFIG = {
 	min_filter = "linear",
 	mag_filter = "linear",
@@ -215,7 +210,12 @@ local function build_trace_pipeline()
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
-			{binding_index = BINDING_MAP},
+			{
+				Name = "light_oct_map",
+				Format = "rg32f",
+				Access = "writeonly",
+				Type = "image2DArray",
+			},
 		},
 		StorageBuffers = {},
 		DescriptorSets = hit.IsSupported() and
@@ -258,11 +258,7 @@ local function build_trace_pipeline()
 				hit.GetSceneGLSL("light_occlusion_scene", BINDING_TLAS) .. hit.GetGLSL(BINDING_HIT)
 				or
 				""
-			) .. (
-				[[
-			layout(set = 0, binding = %d, rg32f) uniform writeonly image2DArray light_oct_map;
-		]]
-			):format(BINDING_MAP),
+			),
 		Shader = (
 				[[
 			const float LIGHT_OCCL_T_MIN = 0.05;
@@ -311,8 +307,13 @@ local function build_blur_pipeline(horizontal)
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = {x = 8, y = 8, z = 1},
 		StorageImages = {
-			{binding_index = BINDING_BLUR_SRC},
-			{binding_index = BINDING_BLUR_DST},
+			{Name = "blur_src", Format = "rg32f", Access = "readonly", Type = "image2DArray"},
+			{
+				Name = "blur_dst",
+				Format = "rg32f",
+				Access = "writeonly",
+				Type = "image2DArray",
+			},
 		},
 		UniformBuffers = {
 			{
@@ -333,10 +334,6 @@ local function build_blur_pipeline(horizontal)
 				end,
 			},
 		},
-		CustomDeclarations = ([[
-			layout(set = 0, binding = %d, rg32f) uniform readonly image2DArray blur_src;
-			layout(set = 0, binding = %d, rg32f) uniform writeonly image2DArray blur_dst;
-		]]):format(BINDING_BLUR_SRC, BINDING_BLUR_DST),
 		Shader = [[
 			const bool HORIZONTAL = ]] .. tostring(horizontal) .. [[;
 			const float SIGMA = ]] .. string.format("%.4f", math.max(blur:Get(), 0.5) * 0.5 + 0.25) .. [[;
@@ -384,19 +381,18 @@ local function build_blur_pipeline(horizontal)
 end
 
 local function build_mip_pipeline(levels)
-	local storage_images = {{binding_index = BINDING_MIP_SRC}}
-	local declarations = {
-		(
-			"layout(set = 0, binding = %d, rg32f) uniform readonly image2DArray mip_src;"
-		):format(BINDING_MIP_SRC),
+	local storage_images = {
+		{Name = "mip_src", Format = "rg32f", Access = "readonly", Type = "image2DArray"},
 	}
 	local stores = {}
 
 	for level = 1, levels - 1 do
-		storage_images[#storage_images + 1] = {binding_index = BINDING_MIP_DST + level - 1}
-		declarations[#declarations + 1] = (
-			"layout(set = 0, binding = %d, rg32f) uniform writeonly image2DArray mip_%d;"
-		):format(BINDING_MIP_DST + level - 1, level)
+		storage_images[#storage_images + 1] = {
+			Name = "mip_" .. level,
+			Format = "rg32f",
+			Access = "writeonly",
+			Type = "image2DArray",
+		}
 		stores[#stores + 1] = (
 			"if (level == %d) imageStore(mip_%d, ivec3(p, slot), vec4(sum, 0.0, 0.0));"
 		):format(level, level)
@@ -424,7 +420,6 @@ local function build_mip_pipeline(levels)
 				end,
 			},
 		},
-		CustomDeclarations = table.concat(declarations, "\n"),
 		Shader = [[
 			void main() {
 				int level = int(gl_GlobalInvocationID.z) / mip_data.slot_count + 1;
@@ -672,7 +667,13 @@ function light_occlusion.Draw(cmd)
 		scratch_texture,
 		{cmd = cmd, base_array_layer = 0, layer_count = LIGHT_OCCL_MAX_TRACES_PER_FRAME}
 	)
-	pipeline:UpdateDescriptorSet("storage_image", slot, BINDING_MAP, 0, light_occlusion.mip_views[0])
+	pipeline:UpdateDescriptorSet(
+		"storage_image",
+		slot,
+		pipeline:GetBindingIndex("light_oct_map"),
+		0,
+		light_occlusion.mip_views[0]
+	)
 	pipeline:UpdateDescriptorSet("acceleration_structure_khr", slot, BINDING_TLAS, 0, tlas)
 	hit.Bind(pipeline, slot, BINDING_HIT)
 	pipeline:UploadConstants()
@@ -718,14 +719,14 @@ function light_occlusion.Draw(cmd)
 			blur:UpdateDescriptorSet(
 				"storage_image",
 				slot,
-				BINDING_BLUR_SRC,
+				blur:GetBindingIndex("blur_src"),
 				0,
 				src == map_texture and light_occlusion.mip_views[0] or src:GetView()
 			)
 			blur:UpdateDescriptorSet(
 				"storage_image",
 				slot,
-				BINDING_BLUR_DST,
+				blur:GetBindingIndex("blur_dst"),
 				0,
 				dst == map_texture and light_occlusion.mip_views[0] or dst:GetView()
 			)
@@ -755,13 +756,19 @@ function light_occlusion.Draw(cmd)
 		},
 	}
 	local mips = light_occlusion.mip_pipeline
-	mips:UpdateDescriptorSet("storage_image", slot, BINDING_MIP_SRC, 0, light_occlusion.mip_views[0])
+	mips:UpdateDescriptorSet(
+		"storage_image",
+		slot,
+		mips:GetBindingIndex("mip_src"),
+		0,
+		light_occlusion.mip_views[0]
+	)
 
 	for level = 1, light_occlusion.map_levels - 1 do
 		mips:UpdateDescriptorSet(
 			"storage_image",
 			slot,
-			BINDING_MIP_DST + level - 1,
+			mips:GetBindingIndex("mip_" .. level),
 			0,
 			light_occlusion.mip_views[level]
 		)

@@ -98,20 +98,14 @@ local COMMON_GLSL = [[
 	}
 ]]
 
-local function get_pipeline(name, local_size, declarations, shader)
+local function get_pipeline(name, local_size, images, declarations, shader)
 	if pipelines[name] then return pipelines[name] end
-
-	local storage_images = {}
-
-	for binding in declarations:gmatch("binding = (%d+)") do
-		storage_images[#storage_images + 1] = {binding_index = tonumber(binding)}
-	end
 
 	pipelines[name] = EasyPipeline.Compute{
 		Name = "optical_flow_" .. name,
 		DescriptorSetCount = MAX_FRAMES * SLOTS_PER_FRAME,
 		LocalSize = local_size,
-		StorageImages = storage_images,
+		StorageImages = images,
 		Block = PUSH_BLOCK,
 		Write = write_push,
 		CustomDeclarations = declarations,
@@ -120,16 +114,20 @@ local function get_pipeline(name, local_size, declarations, shader)
 	return pipelines[name]
 end
 
+local CLEAR_IMAGES = {
+	{Name = "histogram", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+}
 local CLEAR_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform writeonly uimage2D histogram;
 ]]
 local CLEAR_SHADER = [[
 	void main() {
 		imageStore(histogram, ivec2(gl_GlobalInvocationID.x, 0), uvec4(0u));
 	}
 ]]
+local LUMA_IMAGES = {
+	{Name = "luma", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+}
 local LUMA_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform writeonly uimage2D luma;
 ]]
 local LUMA_SHADER = [[
 	void main() {
@@ -141,9 +139,11 @@ local LUMA_SHADER = [[
 		imageStore(luma, p, uvec4(uint(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0) * 255.0)));
 	}
 ]]
+local PYRAMID_IMAGES = {
+	{Name = "source", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "target", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+}
 local PYRAMID_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D source;
-	layout(set = 0, binding = 1, r32ui) uniform writeonly uimage2D target;
 ]]
 local PYRAMID_SHADER = [[
 	void main() {
@@ -156,9 +156,11 @@ local PYRAMID_SHADER = [[
 		imageStore(target, p, uvec4(sum / 4u));
 	}
 ]]
+local HISTOGRAM_IMAGES = {
+	{Name = "current_luma", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "histogram", Format = "r32ui", Type = "uimage2D"},
+}
 local HISTOGRAM_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D current_luma;
-	layout(set = 0, binding = 1, r32ui) uniform uimage2D histogram;
 ]]
 local HISTOGRAM_SHADER = [[
 	const uint LBASE = 10u;
@@ -204,12 +206,14 @@ local HISTOGRAM_SHADER = [[
 		imageAtomicAdd(histogram, ivec2(256u * gl_GlobalInvocationID.z + local_index, 0), value);
 	}
 ]]
+local DIVERGENCE_IMAGES = {
+	{Name = "histogram", Format = "r32ui", Access = "coherent", Type = "uimage2D"},
+	{Name = "previous_histogram", Format = "r32f", Access = "readonly"},
+	{Name = "next_histogram", Format = "r32f", Access = "writeonly"},
+	{Name = "scd_temp", Format = "r32ui", Access = "coherent", Type = "uimage2D"},
+	{Name = "scd_output", Format = "r32ui", Access = "coherent", Type = "uimage2D"},
+}
 local DIVERGENCE_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform coherent uimage2D histogram;
-	layout(set = 0, binding = 1, r32f) uniform readonly image2D previous_histogram;
-	layout(set = 0, binding = 2, r32f) uniform writeonly image2D next_histogram;
-	layout(set = 0, binding = 3, r32ui) uniform coherent uimage2D scd_temp;
-	layout(set = 0, binding = 4, r32ui) uniform coherent uimage2D scd_output;
 ]]
 local DIVERGENCE_SHADER = [[
 	const float FACTOR = 1000000.0;
@@ -299,11 +303,18 @@ local DIVERGENCE_SHADER = [[
 		if (shift == 1) imageStore(next_histogram, ivec2(global_x, 0), vec4(current));
 	}
 ]]
+local SEARCH_IMAGES = {
+	{Name = "current_luma", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{
+		Name = "previous_luma",
+		Format = "r32ui",
+		Access = "readonly",
+		Type = "uimage2D",
+	},
+	{Name = "flow", Format = "rg32i", Type = "iimage2D"},
+	{Name = "scd_output", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+}
 local SEARCH_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D current_luma;
-	layout(set = 0, binding = 1, r32ui) uniform readonly uimage2D previous_luma;
-	layout(set = 0, binding = 2, rg32i) uniform iimage2D flow;
-	layout(set = 0, binding = 3, r32ui) uniform readonly uimage2D scd_output;
 ]]
 local SEARCH_SHADER = COMMON_GLSL .. [[
 	const int COMPARE_SIZE = 8;
@@ -409,9 +420,11 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 		}
 	}
 ]]
+local FILTER_IMAGES = {
+	{Name = "source_flow", Format = "rg32i", Access = "readonly", Type = "iimage2D"},
+	{Name = "target_flow", Format = "rg32i", Access = "writeonly", Type = "iimage2D"},
+}
 local FILTER_DECLARATIONS = [[
-	layout(set = 0, binding = 0, rg32i) uniform readonly iimage2D source_flow;
-	layout(set = 0, binding = 1, rg32i) uniform writeonly iimage2D target_flow;
 ]]
 local FILTER_SHADER = [[
 	void main() {
@@ -447,12 +460,19 @@ local FILTER_SHADER = [[
 		imageStore(target_flow, p, ivec4(vectors[best & 0xFu], 0, 0));
 	}
 ]]
+local SCALE_IMAGES = {
+	{Name = "current_luma", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{
+		Name = "previous_luma",
+		Format = "r32ui",
+		Access = "readonly",
+		Type = "uimage2D",
+	},
+	{Name = "source_flow", Format = "rg32i", Access = "readonly", Type = "iimage2D"},
+	{Name = "next_flow", Format = "rg32i", Access = "writeonly", Type = "iimage2D"},
+	{Name = "scd_output", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+}
 local SCALE_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D current_luma;
-	layout(set = 0, binding = 1, r32ui) uniform readonly uimage2D previous_luma;
-	layout(set = 0, binding = 2, rg32i) uniform readonly iimage2D source_flow;
-	layout(set = 0, binding = 3, rg32i) uniform writeonly iimage2D next_flow;
-	layout(set = 0, binding = 4, r32ui) uniform readonly uimage2D scd_output;
 ]]
 local SCALE_SHADER = COMMON_GLSL .. [[
 	shared ivec2 nearest_vectors[4][4][4];
@@ -574,8 +594,14 @@ local function barrier(cmd)
 end
 
 local function bind(cmd, pipeline, slot, images)
-	for binding, image in ipairs(images) do
-		pipeline:UpdateDescriptorSet("storage_image", slot, binding - 1, 0, image:GetView())
+	for i, image in ipairs(images) do
+		pipeline:UpdateDescriptorSet(
+			"storage_image",
+			slot,
+			pipeline:GetBindingIndex(pipeline.config.StorageImages[i].Name),
+			0,
+			image:GetView()
+		)
 	end
 
 	pipeline:UploadConstants()
@@ -654,16 +680,22 @@ function optical_flow.Dispatch(cmd, scene, reset)
 		return slot - 1
 	end
 
-	local p = get_pipeline("clear", {x = 64, y = 1, z = 1}, CLEAR_DECLARATIONS, CLEAR_SHADER)
+	local p = get_pipeline("clear", {x = 64, y = 1, z = 1}, CLEAR_IMAGES, CLEAR_DECLARATIONS, CLEAR_SHADER)
 	local s = next_slot()
 	bind(cmd, p, s, {r.histogram})
 	p.pipeline:Dispatch(cmd, HISTOGRAM_BINS * HISTOGRAMS / 64, 1, 1, s, p.dynamic_offsets)
-	p = get_pipeline("luma", {x = 8, y = 8, z = 1}, LUMA_DECLARATIONS, LUMA_SHADER)
+	p = get_pipeline("luma", {x = 8, y = 8, z = 1}, LUMA_IMAGES, LUMA_DECLARATIONS, LUMA_SHADER)
 	s = next_slot()
 	bind(cmd, p, s, {current[0]})
 	p.pipeline:DispatchForSize(cmd, size.x, size.y, 1, s, p.dynamic_offsets)
 	barrier(cmd)
-	p = get_pipeline("pyramid", {x = 8, y = 8, z = 1}, PYRAMID_DECLARATIONS, PYRAMID_SHADER)
+	p = get_pipeline(
+		"pyramid",
+		{x = 8, y = 8, z = 1},
+		PYRAMID_IMAGES,
+		PYRAMID_DECLARATIONS,
+		PYRAMID_SHADER
+	)
 
 	for level = 1, optical_flow.LEVELS - 1 do
 		s = next_slot()
@@ -679,7 +711,13 @@ function optical_flow.Dispatch(cmd, scene, reset)
 		barrier(cmd)
 	end
 
-	p = get_pipeline("histogram", {x = 32, y = 8, z = 1}, HISTOGRAM_DECLARATIONS, HISTOGRAM_SHADER)
+	p = get_pipeline(
+		"histogram",
+		{x = 32, y = 8, z = 1},
+		HISTOGRAM_IMAGES,
+		HISTOGRAM_DECLARATIONS,
+		HISTOGRAM_SHADER
+	)
 	s = next_slot()
 	bind(cmd, p, s, {current[0], r.histogram})
 	p.pipeline:Dispatch(
@@ -691,7 +729,13 @@ function optical_flow.Dispatch(cmd, scene, reset)
 		p.dynamic_offsets
 	)
 	barrier(cmd)
-	p = get_pipeline("divergence", {x = 256, y = 1, z = 1}, DIVERGENCE_DECLARATIONS, DIVERGENCE_SHADER)
+	p = get_pipeline(
+		"divergence",
+		{x = 256, y = 1, z = 1},
+		DIVERGENCE_IMAGES,
+		DIVERGENCE_DECLARATIONS,
+		DIVERGENCE_SHADER
+	)
 	s = next_slot()
 	bind(
 		cmd,
@@ -707,9 +751,21 @@ function optical_flow.Dispatch(cmd, scene, reset)
 	)
 	p.pipeline:Dispatch(cmd, HISTOGRAMS, 3, 1, s, p.dynamic_offsets)
 	barrier(cmd)
-	local search = get_pipeline("search", {x = 64, y = 1, z = 1}, SEARCH_DECLARATIONS, SEARCH_SHADER)
-	local filter = get_pipeline("filter", {x = 16, y = 4, z = 1}, FILTER_DECLARATIONS, FILTER_SHADER)
-	local scale = get_pipeline("scale", {x = 4, y = 4, z = 4}, SCALE_DECLARATIONS, SCALE_SHADER)
+	local search = get_pipeline(
+		"search",
+		{x = 64, y = 1, z = 1},
+		SEARCH_IMAGES,
+		SEARCH_DECLARATIONS,
+		SEARCH_SHADER
+	)
+	local filter = get_pipeline(
+		"filter",
+		{x = 16, y = 4, z = 1},
+		FILTER_IMAGES,
+		FILTER_DECLARATIONS,
+		FILTER_SHADER
+	)
+	local scale = get_pipeline("scale", {x = 4, y = 4, z = 4}, SCALE_IMAGES, SCALE_DECLARATIONS, SCALE_SHADER)
 
 	for level = optical_flow.LEVELS - 1, 0, -1 do
 		state.level = level

@@ -295,10 +295,9 @@ local function get_pipeline()
 			Name = "earth_cloud_cover",
 			DescriptorSetCount = get_frame_span(),
 			LocalSize = {x = GROUP, y = GROUP, z = 1},
-			StorageImages = {{binding_index = 0}},
+			StorageImages = {{Name = "out_map", Format = "rgba8", Access = "writeonly"}},
 			StorageBuffers = {{binding_index = 1}},
 			CustomDeclarations = [=[
-				layout(set = 0, binding = 0, rgba8) uniform writeonly image2D out_map;
 				layout(set = 0, binding = 1, std430) buffer Params { float params[]; };
 			]=],
 			Shader = SHADER,
@@ -361,7 +360,7 @@ local function draw_map()
 	local buffer = write_params(slot, time)
 	local texture = cloud_cover.texture
 	render.TransitionResourceToComputeStorage(texture, {cmd = cmd})
-	p:UpdateDescriptorSet("storage_image", slot, 0, 0, texture:GetView())
+	p:UpdateDescriptorSet("storage_image", slot, p:GetBindingIndex("out_map"), 0, texture:GetView())
 	p:UpdateDescriptorSet("storage_buffer", slot, 1, 0, buffer, buffer:GetSize())
 	p.pipeline:Dispatch(cmd, math.ceil(MAP_TEXELS / GROUP), math.ceil(MAP_TEXELS / GROUP), 1, slot)
 	render.TransitionResource(

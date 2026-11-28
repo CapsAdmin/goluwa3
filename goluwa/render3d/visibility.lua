@@ -175,8 +175,6 @@ do
 		b10g11r11_ufloat_pack32 = "r11f_g11f_b10f",
 		r16g16b16a16_sfloat = "rgba16f",
 	}
-	local IDS_BINDING = 10
-	local TARGET_BINDING = 11
 	local QUADS_PER_GROUP = 16
 	local ANIMATE_LOCAL_SIZE = 64
 	local VARIANTS = visibility.VARIANTS
@@ -206,7 +204,6 @@ do
 		local info = kinds[kind]
 		return string.format(
 			[[
-			layout(set = 0, binding = %d, rgba32ui) uniform readonly uimage2D visibility_ids;
 			layout(buffer_reference, scalar) readonly buffer VisibilityContexts { VisibilityContext c[]; };
 			layout(buffer_reference, scalar) buffer VisibilityOffsets { uint v[]; };
 
@@ -232,7 +229,6 @@ do
 				%s
 			}
 		]],
-			IDS_BINDING,
 			info.indexed and
 				"visibility_vertex_index = int(uint(packUint2x32(id.zw) >> (vertex * 21u)) & 0x1FFFFFu);" or
 				"visibility_vertex_index = int(id.z * 3u + vertex);",
@@ -356,17 +352,7 @@ do
 		local stores = {}
 
 		for i, target in ipairs(gbuffer_layout.targets) do
-			local storage_format = assert(STORAGE_FORMATS[target.format], "no storage format for gbuffer target " .. target.format)
-			table.insert(
-				lines,
-				string.format(
-					"layout(set = 0, binding = %d, %s) uniform writeonly image2D visibility_target_%d;\nvec4 out_%d = vec4(0.0);",
-					TARGET_BINDING + i - 1,
-					storage_format,
-					i - 1,
-					i - 1
-				)
-			)
+			table.insert(lines, string.format("vec4 out_%d = vec4(0.0);", i - 1))
 
 			for _, channel in ipairs(target.channels) do
 				local name, swizzle = channel[1], channel[2]
@@ -560,29 +546,26 @@ do
 
 	visibility.BuildResolveShader = build_resolve_shader
 
-	local function get_storage_descriptors(targets)
-		local storage = {
+	local function get_storage_images(targets)
+		local images = {
 			{
-				type = "storage_image",
-				binding_index = IDS_BINDING,
-				stageFlags = "compute",
-				set_index = 0,
+				Name = "visibility_ids",
+				Format = "rgba32ui",
+				Access = "readonly",
+				Type = "uimage2D",
 			},
 		}
 
 		for i = 1, targets do
-			table.insert(
-				storage,
-				{
-					type = "storage_image",
-					binding_index = TARGET_BINDING + i - 1,
-					stageFlags = "compute",
-					set_index = 0,
-				}
-			)
+			local format = gbuffer_layout.targets[i].format
+			images[#images + 1] = {
+				Name = "visibility_target_" .. (i - 1),
+				Format = assert(STORAGE_FORMATS[format], "no storage format for gbuffer target " .. format),
+				Access = "writeonly",
+			}
 		end
 
-		return storage
+		return images
 	end
 
 	local function get_descriptor_count()
@@ -638,12 +621,11 @@ do
 			Name = "visibility_classify",
 			DescriptorSetCount = get_descriptor_count(),
 			LocalSize = {x = 8, y = 8, z = 1},
-			DescriptorSets = get_storage_descriptors(0),
+			StorageImages = get_storage_images(0),
 			Block = job_block,
 			Write = write_job_block,
 			Shader = JOBS_HEADER .. visibility.CONTEXT_GLSL .. model_pipeline.BuildPBRBatchRecordGlsl() .. table.concat(classify_declarations, "\n") .. string.format(
 					[[
-				layout(set = 0, binding = %d, rgba32ui) uniform readonly uimage2D visibility_ids;
 				layout(buffer_reference, scalar) readonly buffer VisibilityContexts { VisibilityContext c[]; };
 				layout(buffer_reference, scalar) readonly buffer VisibilityDrawGroups { uint g[]; };
 
@@ -698,7 +680,6 @@ do
 					}
 				}
 			]],
-					IDS_BINDING,
 					VARIANTS,
 					MATERIAL_BINS,
 					MATERIAL_BINS
@@ -784,7 +765,7 @@ do
 			Name = "visibility_animate",
 			DescriptorSetCount = get_descriptor_count(),
 			LocalSize = {x = ANIMATE_LOCAL_SIZE, y = 1, z = 1},
-			DescriptorSets = get_storage_descriptors(0),
+			StorageImages = get_storage_images(0),
 			UniformBuffers = {camera.block},
 			Block = job_block,
 			Write = write_job_block,
@@ -825,7 +806,7 @@ do
 			Name = "visibility_resolve",
 			DescriptorSetCount = get_descriptor_count(),
 			LocalSize = {x = 8, y = 8, z = 1},
-			DescriptorSets = get_storage_descriptors(#gbuffer_layout.targets),
+			StorageImages = get_storage_images(#gbuffer_layout.targets),
 			UniformBuffers = {camera.block},
 			Block = job_block,
 			Write = write_job_block,
@@ -901,7 +882,7 @@ do
 		barrier(cmd, jobs, "compute", "transfer", "shader_read", "transfer_write")
 		cmd:FillBuffer(jobs, 0, HEADER_BYTES, 0)
 		barrier(cmd, jobs, "transfer", "compute", "transfer_write", "shader_read")
-		classify:BindStorageImage(cmd, slot, IDS_BINDING, ids)
+		classify:BindStorageImage(cmd, slot, "visibility_ids", ids)
 		classify_mode = 0
 		classify:DispatchForSize(cmd, math.ceil(width / 2), math.ceil(height / 2), 1, slot)
 		barrier(cmd, jobs, "compute", "compute", "shader_write", "shader_read")
@@ -919,7 +900,7 @@ do
 		)
 		gpu_timing.EndScope(cmd, "visibility_classify")
 		gpu_timing.BeginScope(cmd, "visibility_animate")
-		animate:BindStorageImage(cmd, slot + 1, IDS_BINDING, ids)
+		animate:BindStorageImage(cmd, slot + 1, "visibility_ids", ids)
 		animate:DispatchIndirect(cmd, jobs, ANIMATE_ARGS_OFFSET, slot + 1)
 		barrier(cmd, offsets, "compute", "compute", "shader_write", "shader_read")
 		gpu_timing.EndScope(cmd, "visibility_animate")
@@ -930,10 +911,10 @@ do
 
 			for bin = kind * VARIANTS * 2 + bits, kind * VARIANTS * 2 + (kinds[kind].second_bin_defines and VARIANTS or 0) + bits, VARIANTS do
 				local resolve = get_resolve_pipeline(bin)
-				resolve:BindStorageImage(cmd, slot + 2, IDS_BINDING, ids)
+				resolve:BindStorageImage(cmd, slot + 2, "visibility_ids", ids)
 
 				for i = 1, #gbuffer_layout.targets do
-					resolve:BindStorageImage(cmd, slot + 2, TARGET_BINDING + i - 1, framebuffer:GetAttachment(i))
+					resolve:BindStorageImage(cmd, slot + 2, "visibility_target_" .. (i - 1), framebuffer:GetAttachment(i))
 				end
 
 				resolve_bin = bin

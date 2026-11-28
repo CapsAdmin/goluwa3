@@ -687,3 +687,31 @@ T.Test3D("EasyPipeline writes the block pieces nested in a uniform buffer before
 	T(order[2])["=="]("entry")
 	pipeline:Remove()
 end)
+
+T.Test3D("EasyPipeline compute pipelines bind their images by name", function()
+	local pipeline = EasyPipeline.Compute{
+		Name = "named_image_test",
+		DescriptorSetCount = 1,
+		LocalSize = {x = 4, y = 4, z = 1},
+		StorageBuffers = {{binding_index = 0}},
+		StorageImages = {{Name = "out_color", Format = "rgba8", Access = "writeonly"}},
+		SampledImages = {{Name = "source_tex"}},
+		CustomDeclarations = [[
+			layout(set = 0, binding = 0, scalar) buffer Values { vec4 values[]; };
+		]],
+		Shader = [[
+			void main() {
+				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+				imageStore(out_color, pos, texelFetch(source_tex, pos, 0) + values[0]);
+			}
+		]],
+	}
+	T(pipeline:GetBindingIndex("out_color"))["=="](1)
+	T(pipeline:GetBindingIndex("source_tex"))["=="](2)
+	local ok, err = pcall(pipeline.GetBindingIndex, pipeline, "missing")
+	T(ok)["=="](false)
+	assert(tostring(err):find("has no image named missing"))
+	local texture = render.CreateBlankTexture(Vec2(4, 4))
+	pipeline:BindSampledImage(nil, 1, "source_tex", texture)
+	pipeline:Remove()
+end)

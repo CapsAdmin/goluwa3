@@ -35,23 +35,9 @@ function gpu_culling.Initialize()
 			DescriptorSetCount = hiz_descriptor_set_count,
 			Name = "gpu_culling_main_view_hiz_copy",
 			LocalSize = {x = 8, y = 8, z = 1},
-			DescriptorSets = {
-				{
-					type = "combined_image_sampler",
-					binding_index = 0,
-					stageFlags = "compute",
-					set_index = 0,
-				},
-				{
-					type = "storage_image",
-					binding_index = 1,
-					stageFlags = "compute",
-					set_index = 0,
-				},
-			},
+			StorageImages = {{Name = "out_hiz", Format = "r32f", Access = "writeonly"}},
+			SampledImages = {{Name = "source_depth_tex"}},
 			Shader = [[
-			layout(set = 0, binding = 0) uniform sampler2D source_depth_tex;
-			layout(set = 0, binding = 1, r32f) uniform writeonly image2D out_hiz;
 
 			void main() {
 				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
@@ -72,23 +58,11 @@ function gpu_culling.Initialize()
 			DescriptorSetCount = hiz_descriptor_set_count,
 			Name = "gpu_culling_main_view_hiz_reduce",
 			LocalSize = {x = 8, y = 8, z = 1},
-			DescriptorSets = {
-				{
-					type = "storage_image",
-					binding_index = 0,
-					stageFlags = "compute",
-					set_index = 0,
-				},
-				{
-					type = "storage_image",
-					binding_index = 1,
-					stageFlags = "compute",
-					set_index = 0,
-				},
+			StorageImages = {
+				{Name = "source_hiz", Format = "r32f", Access = "readonly"},
+				{Name = "out_hiz", Format = "r32f", Access = "writeonly"},
 			},
 			Shader = [[
-			layout(set = 0, binding = 0, r32f) uniform readonly image2D source_hiz;
-			layout(set = 0, binding = 1, r32f) uniform writeonly image2D out_hiz;
 
 			void main() {
 				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
@@ -268,8 +242,20 @@ function gpu_culling.PrepareMainViewHiZ(cmd)
 	local buffer = state.buffers[state.write_index]
 	local descriptor_base = math.max(render.GetCurrentFrame() or 1, 1) * 16
 	local copy_pass = gpu_culling.main_view_hiz_build_pass
-	copy_pass:UpdateDescriptorSet("combined_image_sampler", descriptor_base, 0, 0, depth_texture)
-	copy_pass:UpdateDescriptorSet("storage_image", descriptor_base, 1, 0, buffer.single_mip_views[1])
+	copy_pass:UpdateDescriptorSet(
+		"combined_image_sampler",
+		descriptor_base,
+		copy_pass:GetBindingIndex("source_depth_tex"),
+		0,
+		depth_texture
+	)
+	copy_pass:UpdateDescriptorSet(
+		"storage_image",
+		descriptor_base,
+		copy_pass:GetBindingIndex("out_hiz"),
+		0,
+		buffer.single_mip_views[1]
+	)
 	copy_pass:DispatchForSize(cmd, state.width, state.height, 1, descriptor_base)
 	cmd:PipelineBarrier(buffer.mip_barriers[1])
 	local reduce_pass = gpu_culling.main_view_hiz_reduce_pass
@@ -279,14 +265,14 @@ function gpu_culling.PrepareMainViewHiZ(cmd)
 		reduce_pass:UpdateDescriptorSet(
 			"storage_image",
 			reduce_descriptor_slot,
-			0,
+			reduce_pass:GetBindingIndex("source_hiz"),
 			0,
 			buffer.single_mip_views[mip_level]
 		)
 		reduce_pass:UpdateDescriptorSet(
 			"storage_image",
 			reduce_descriptor_slot,
-			1,
+			reduce_pass:GetBindingIndex("out_hiz"),
 			0,
 			buffer.single_mip_views[mip_level + 1]
 		)

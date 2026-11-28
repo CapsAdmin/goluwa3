@@ -107,10 +107,9 @@ local function decode_on_gpu(dds_data)
 		DescriptorSetCount = 1,
 		LocalSize = {x = 64, y = 1, z = 1},
 		StorageBuffers = {{binding_index = 0}},
-		SampledImages = {{binding_index = 1}},
+		SampledImages = {{Name = "test_texture"}},
 		CustomDeclarations = [[
 			layout(set = 0, binding = 0, std430) buffer Out { uint texels[]; };
-			layout(set = 0, binding = 1) uniform sampler2D test_texture;
 		]],
 		Shader = ([[
 			void main() {
@@ -134,7 +133,7 @@ local function decode_on_gpu(dds_data)
 	local cmd = render.GetCommandPool():AllocateCommandBuffer()
 	cmd:Begin()
 	pipeline:UpdateDescriptorSet("storage_buffer", 1, 0, 0, out, out:GetSize())
-	pipeline:BindSampledImage(cmd, 1, 1, texture)
+	pipeline:BindSampledImage(cmd, 1, "test_texture", texture)
 	pipeline.pipeline:Dispatch(cmd, math.ceil(width * height / 64), 1, 1, 1)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "host", memoryBarrier = true}
 	cmd:End()

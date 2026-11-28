@@ -24,8 +24,8 @@ local function get_pipeline()
 		Name = "snow_cover",
 		DescriptorSetCount = SLOTS,
 		LocalSize = {x = 8, y = 8, z = 1},
-		StorageImages = {{binding_index = 0}},
-		SampledImages = {{binding_index = 1}},
+		StorageImages = {{Name = "snow_map", Format = "rg32f", Access = "writeonly"}},
+		SampledImages = {{Name = "shelter"}},
 		UniformBuffers = {
 			{
 				Name = "snow_params",
@@ -51,8 +51,6 @@ local function get_pipeline()
 			},
 		},
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, rg32f) uniform writeonly image2D snow_map;
-			layout(set = 0, binding = 1) uniform sampler2D shelter;
 		]],
 		Shader = [[
 			float shelter_depth(ivec2 p) {
@@ -123,7 +121,10 @@ do
 			Name = "snow_cover_edge",
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = {{binding_index = 0}, {binding_index = 1}},
+			StorageImages = {
+				{Name = "edge_map", Format = "rg32f", Access = "writeonly"},
+				{Name = "raw_map", Format = "rg32f", Access = "readonly"},
+			},
 			UniformBuffers = {
 				{
 					Name = "edge_params",
@@ -141,8 +142,6 @@ do
 				},
 			},
 			CustomDeclarations = [[
-				layout(set = 0, binding = 0, rg32f) uniform writeonly image2D edge_map;
-				layout(set = 0, binding = 1, rg32f) uniform readonly image2D raw_map;
 			]],
 			Shader = [[
 				void main() {
@@ -199,8 +198,15 @@ do
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
 			StorageImages = axis == 1 and
-				{{binding_index = 0}, {binding_index = 1}, {binding_index = 3}} or
-				{{binding_index = 0}, {binding_index = 1}},
+				{
+					{Name = "source_map", Format = "rg32f", Access = "readonly"},
+					{Name = "target_map", Format = "rg32f", Access = "writeonly"},
+					{Name = "edge_map", Format = "rg32f", Access = "readonly"},
+				} or
+				{
+					{Name = "source_map", Format = "rg32f", Access = "readonly"},
+					{Name = "target_map", Format = "rg32f", Access = "writeonly"},
+				},
 			UniformBuffers = {
 				{
 					Name = "smooth_params",
@@ -219,22 +225,15 @@ do
 					end,
 				},
 			},
-			CustomDeclarations = [[
-				layout(set = 0, binding = 0, rg32f) uniform readonly image2D source_map;
-			]] .. (
-					axis == 1 and
-					[[
-				layout(set = 0, binding = 1, rg32f) uniform writeonly image2D target_map;
-				layout(set = 0, binding = 3, rg32f) uniform readonly image2D edge_map;
+			CustomDeclarations = axis == 1 and
+				[[
 				#define STORE_RESULT(p, value, center) imageStore(target_map, p, vec4(value, 0.0, 0.0))
 				#define EDGE_FADE(p) smoothstep(0.5, 0.92, imageLoad(edge_map, p).r)
 			]] or
-					[[
-				layout(set = 0, binding = 1, rg32f) uniform writeonly image2D target_map;
+				[[
 				#define STORE_RESULT(p, value, center) imageStore(target_map, p, vec4(value, 0.0, 0.0))
 				#define EDGE_FADE(p) 1.0
-			]]
-				),
+			]],
 			Shader = [[
 				void main() {
 					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -288,7 +287,10 @@ do
 			Name = "snow_cover_tiles_" .. level,
 			DescriptorSetCount = SLOTS,
 			LocalSize = {x = 8, y = 8, z = 1},
-			StorageImages = {{binding_index = 0}, {binding_index = 1}},
+			StorageImages = {
+				{Name = "tile_map", Format = "rg32f", Access = "writeonly"},
+				{Name = "source_map", Format = "rg32f", Access = "readonly"},
+			},
 			UniformBuffers = {
 				{
 					Name = "tile_params",
@@ -304,8 +306,6 @@ do
 				},
 			},
 			CustomDeclarations = [[
-				layout(set = 0, binding = 0, rg32f) uniform writeonly image2D tile_map;
-				layout(set = 0, binding = 1, rg32f) uniform readonly image2D source_map;
 			]],
 			Shader = [[
 				void main() {
@@ -416,20 +416,20 @@ function snow_cover.Build(map, cmd)
 	local slot = ((render.GetCurrentFrame() or 1) - 1) % SLOTS + 1
 	local groups = math.ceil(size / 8)
 	local pipeline = get_pipeline()
-	pipeline:BindStorageImage(cmd, slot, 0, state.raw)
-	pipeline:BindSampledImage(cmd, slot, 1, shelter)
+	pipeline:BindStorageImage(cmd, slot, "snow_map", state.raw)
+	pipeline:BindSampledImage(cmd, slot, "shelter", shelter)
 	pipeline:UploadConstants()
 	pipeline.pipeline:Dispatch(cmd, groups, groups, 1, slot, pipeline.dynamic_offsets)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	local edge = get_edge_pipeline()
-	edge:BindStorageImage(cmd, slot, 0, state.edge)
-	edge:BindStorageImage(cmd, slot, 1, state.raw)
+	edge:BindStorageImage(cmd, slot, "edge_map", state.edge)
+	edge:BindStorageImage(cmd, slot, "raw_map", state.raw)
 	edge:UploadConstants()
 	edge.pipeline:Dispatch(cmd, groups, groups, 1, slot, edge.dynamic_offsets)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	local horizontal = get_smooth_pipeline(0)
-	horizontal:BindStorageImage(cmd, slot, 0, state.raw)
-	horizontal:BindStorageImage(cmd, slot, 1, state.blurred)
+	horizontal:BindStorageImage(cmd, slot, "source_map", state.raw)
+	horizontal:BindStorageImage(cmd, slot, "target_map", state.blurred)
 	horizontal:UploadConstants()
 	horizontal.pipeline:Dispatch(
 		cmd,
@@ -441,15 +441,15 @@ function snow_cover.Build(map, cmd)
 	)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	local vertical = get_smooth_pipeline(1)
-	vertical:BindStorageImage(cmd, slot, 0, state.blurred)
-	vertical:BindStorageImage(cmd, slot, 1, state.texture)
-	vertical:BindStorageImage(cmd, slot, 3, state.edge)
+	vertical:BindStorageImage(cmd, slot, "source_map", state.blurred)
+	vertical:BindStorageImage(cmd, slot, "target_map", state.texture)
+	vertical:BindStorageImage(cmd, slot, "edge_map", state.edge)
 	vertical:UploadConstants()
 	vertical.pipeline:Dispatch(cmd, math.ceil(size / 8), math.ceil(size / 8), 1, slot, vertical.dynamic_offsets)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	local near_tiles = get_tile_pipeline(1)
-	near_tiles:BindStorageImage(cmd, slot, 0, state.near_tiles)
-	near_tiles:BindStorageImage(cmd, slot, 1, state.texture)
+	near_tiles:BindStorageImage(cmd, slot, "tile_map", state.near_tiles)
+	near_tiles:BindStorageImage(cmd, slot, "source_map", state.texture)
 	near_tiles:UploadConstants()
 	near_tiles.pipeline:Dispatch(
 		cmd,
@@ -461,8 +461,8 @@ function snow_cover.Build(map, cmd)
 	)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	local far_tiles = get_tile_pipeline(2)
-	far_tiles:BindStorageImage(cmd, slot, 0, state.far_tiles)
-	far_tiles:BindStorageImage(cmd, slot, 1, state.near_tiles)
+	far_tiles:BindStorageImage(cmd, slot, "tile_map", state.far_tiles)
+	far_tiles:BindStorageImage(cmd, slot, "source_map", state.near_tiles)
 	far_tiles:UploadConstants()
 	far_tiles.pipeline:Dispatch(
 		cmd,

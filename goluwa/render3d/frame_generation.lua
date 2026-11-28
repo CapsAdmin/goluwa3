@@ -250,20 +250,14 @@ local function write_push(self, block)
 	return block
 end
 
-local function get_compute(name, storage_count, declarations, shader)
+local function get_compute(name, images, declarations, shader)
 	if compute[name] then return compute[name] end
-
-	local storage_images = {}
-
-	for i = 0, storage_count - 1 do
-		storage_images[#storage_images + 1] = {binding_index = i}
-	end
 
 	compute[name] = EasyPipeline.Compute{
 		Name = "frame_generation_" .. name,
 		DescriptorSetCount = MAX_FRAMES * SLOTS_PER_FRAME,
 		LocalSize = {x = 8, y = 8, z = 1},
-		StorageImages = storage_images,
+		StorageImages = images,
 		UniformBuffers = {
 			{Name = "fi", Block = FI_BLOCK, Write = write_fi},
 		},
@@ -275,12 +269,19 @@ local function get_compute(name, storage_count, declarations, shader)
 	return compute[name]
 end
 
+local CLEAR_IMAGES = {
+	{Name = "prev_depth", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+	{
+		Name = "interp_depth",
+		Format = "r32ui",
+		Access = "writeonly",
+		Type = "uimage2D",
+	},
+	{Name = "game_x", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+	{Name = "game_y", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+	{Name = "disocclusion", Format = "rg16f", Access = "writeonly"},
+}
 local CLEAR_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform writeonly uimage2D prev_depth;
-	layout(set = 0, binding = 1, r32ui) uniform writeonly uimage2D interp_depth;
-	layout(set = 0, binding = 2, r32ui) uniform writeonly uimage2D game_x;
-	layout(set = 0, binding = 3, r32ui) uniform writeonly uimage2D game_y;
-	layout(set = 0, binding = 4, rg16f) uniform writeonly image2D disocclusion;
 ]]
 local CLEAR_SHADER = [[
 	void main() {
@@ -295,10 +296,12 @@ local CLEAR_SHADER = [[
 		imageStore(disocclusion, p, vec4(0.0));
 	}
 ]]
+local DILATE_IMAGES = {
+	{Name = "dilated_depth", Format = "r32f", Access = "writeonly"},
+	{Name = "dilated_motion", Format = "rg16f", Access = "writeonly"},
+	{Name = "prev_depth", Format = "r32ui", Type = "uimage2D"},
+}
 local DILATE_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32f) uniform writeonly image2D dilated_depth;
-	layout(set = 0, binding = 1, rg16f) uniform writeonly image2D dilated_motion;
-	layout(set = 0, binding = 2, r32ui) uniform uimage2D prev_depth;
 ]]
 local DILATE_SHADER = [[
 	const ivec2 NEIGHBOURS[9] = ivec2[9](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(0, -1), ivec2(-1, 0), ivec2(-1, 1), ivec2(1, 1), ivec2(-1, -1), ivec2(1, -1));
@@ -354,10 +357,12 @@ local DILATE_SHADER = [[
 		}
 	}
 ]]
+local INTERP_DEPTH_IMAGES = {
+	{Name = "dilated_depth", Format = "r32f", Access = "readonly"},
+	{Name = "dilated_motion", Format = "rg16f", Access = "readonly"},
+	{Name = "interp_depth", Format = "r32ui", Type = "uimage2D"},
+}
 local INTERP_DEPTH_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32f) uniform readonly image2D dilated_depth;
-	layout(set = 0, binding = 1, rg16f) uniform readonly image2D dilated_motion;
-	layout(set = 0, binding = 2, r32ui) uniform uimage2D interp_depth;
 ]]
 local INTERP_DEPTH_SHADER = [[
 	void main() {
@@ -376,11 +381,13 @@ local INTERP_DEPTH_SHADER = [[
 		}
 	}
 ]]
+local GAME_FIELD_IMAGES = {
+	{Name = "dilated_depth", Format = "r32f", Access = "readonly"},
+	{Name = "dilated_motion", Format = "rg16f", Access = "readonly"},
+	{Name = "game_x", Format = "r32ui", Type = "uimage2D"},
+	{Name = "game_y", Format = "r32ui", Type = "uimage2D"},
+}
 local GAME_FIELD_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32f) uniform readonly image2D dilated_depth;
-	layout(set = 0, binding = 1, rg16f) uniform readonly image2D dilated_motion;
-	layout(set = 0, binding = 2, r32ui) uniform uimage2D game_x;
-	layout(set = 0, binding = 3, r32ui) uniform uimage2D game_y;
 ]]
 local GAME_FIELD_SHADER = [[
 	uint priority_from_view_depth(float meters) {
@@ -441,11 +448,13 @@ local GAME_FIELD_SHADER = [[
 		}
 	}
 ]]
+local GAME_PYRAMID_IMAGES = {
+	{Name = "game_x", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "game_y", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "source_mip", Format = "rgba16f", Access = "readonly"},
+	{Name = "target_mip", Format = "rgba16f", Access = "writeonly"},
+}
 local GAME_PYRAMID_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D game_x;
-	layout(set = 0, binding = 1, r32ui) uniform readonly uimage2D game_y;
-	layout(set = 0, binding = 2, rgba16f) uniform readonly image2D source_mip;
-	layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D target_mip;
 ]]
 local GAME_PYRAMID_SHADER = [[
 	vec4 load_source(ivec2 p) {
@@ -479,13 +488,15 @@ local GAME_PYRAMID_SHADER = [[
 		imageStore(target_mip, p, sum / (weight > FI_EPSILON ? weight : 1.0));
 	}
 ]]
+local DISOCCLUSION_IMAGES = {
+	{Name = "dilated_depth", Format = "r32f", Access = "readonly"},
+	{Name = "prev_depth", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "interp_depth", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "game_x", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "game_y", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "disocclusion", Format = "rg16f", Access = "writeonly"},
+}
 local DISOCCLUSION_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32f) uniform readonly image2D dilated_depth;
-	layout(set = 0, binding = 1, r32ui) uniform readonly uimage2D prev_depth;
-	layout(set = 0, binding = 2, r32ui) uniform readonly uimage2D interp_depth;
-	layout(set = 0, binding = 3, r32ui) uniform readonly uimage2D game_x;
-	layout(set = 0, binding = 4, r32ui) uniform readonly uimage2D game_y;
-	layout(set = 0, binding = 5, rg16f) uniform writeonly image2D disocclusion;
 ]]
 local DISOCCLUSION_SHADER = GAME_FIELD_GLSL .. [[
 	float estimated_depth(int index, ivec2 p) {
@@ -534,11 +545,13 @@ local DISOCCLUSION_SHADER = GAME_FIELD_GLSL .. [[
 		imageStore(disocclusion, p, vec4(mask, 0.0, 0.0));
 	}
 ]]
+local SETUP_IMAGES = {
+	{Name = "counter", Format = "r32ui", Type = "uimage2D"},
+	{Name = "of_x", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+	{Name = "of_y", Format = "r32ui", Access = "writeonly", Type = "uimage2D"},
+	{Name = "scd_output", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+}
 local SETUP_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform uimage2D counter;
-	layout(set = 0, binding = 1, r32ui) uniform writeonly uimage2D of_x;
-	layout(set = 0, binding = 2, r32ui) uniform writeonly uimage2D of_y;
-	layout(set = 0, binding = 3, r32ui) uniform readonly uimage2D scd_output;
 ]]
 local SETUP_SHADER = [[
 	void main() {
@@ -556,10 +569,12 @@ local SETUP_SHADER = [[
 		imageStore(of_y, p, uvec4(0u));
 	}
 ]]
+local OF_VECTOR_FIELD_IMAGES = {
+	{Name = "flow", Format = "rg32i", Access = "readonly", Type = "iimage2D"},
+	{Name = "of_x", Format = "r32ui", Type = "uimage2D"},
+	{Name = "of_y", Format = "r32ui", Type = "uimage2D"},
+}
 local OF_VECTOR_FIELD_DECLARATIONS = [[
-	layout(set = 0, binding = 0, rg32i) uniform readonly iimage2D flow;
-	layout(set = 0, binding = 1, r32ui) uniform uimage2D of_x;
-	layout(set = 0, binding = 2, r32ui) uniform uimage2D of_y;
 ]]
 local OF_VECTOR_FIELD_SHADER = [[
 	vec2 load_flow(ivec2 q) {
@@ -624,13 +639,15 @@ local OF_VECTOR_FIELD_SHADER = [[
 		}
 	}
 ]]
+local INTERPOLATION_IMAGES = {
+	{Name = "game_x", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "game_y", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "interpolated", Format = "rgba16f", Access = "writeonly"},
+	{Name = "of_x", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "of_y", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+	{Name = "counter", Format = "r32ui", Access = "readonly", Type = "uimage2D"},
+}
 local INTERPOLATION_DECLARATIONS = [[
-	layout(set = 0, binding = 0, r32ui) uniform readonly uimage2D game_x;
-	layout(set = 0, binding = 1, r32ui) uniform readonly uimage2D game_y;
-	layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D interpolated;
-	layout(set = 0, binding = 3, r32ui) uniform readonly uimage2D of_x;
-	layout(set = 0, binding = 4, r32ui) uniform readonly uimage2D of_y;
-	layout(set = 0, binding = 5, r32ui) uniform readonly uimage2D counter;
 ]]
 local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
 	vec4 sample_source(bool current, vec2 uv) {
@@ -698,10 +715,12 @@ local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
 		imageStore(interpolated, p, vec4(color, inpainting));
 	}
 ]]
+local COLOR_PYRAMID_IMAGES = {
+	{Name = "interpolated", Format = "rgba16f", Access = "readonly"},
+	{Name = "source_mip", Format = "rgba16f", Access = "readonly"},
+	{Name = "target_mip", Format = "rgba16f", Access = "writeonly"},
+}
 local COLOR_PYRAMID_DECLARATIONS = [[
-	layout(set = 0, binding = 0, rgba16f) uniform readonly image2D interpolated;
-	layout(set = 0, binding = 1, rgba16f) uniform readonly image2D source_mip;
-	layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D target_mip;
 ]]
 local COLOR_PYRAMID_SHADER = [[
 	vec4 load_source(ivec2 p) {
@@ -733,8 +752,10 @@ local COLOR_PYRAMID_SHADER = [[
 		imageStore(target_mip, p, sum == 0.0 ? vec4(0.0) : (v[0] * v[0].w + v[1] * v[1].w + v[2] * v[2].w + v[3] * v[3].w) / sum);
 	}
 ]]
+local INPAINTING_IMAGES = {
+	{Name = "interpolated", Format = "rgba16f"},
+}
 local INPAINTING_DECLARATIONS = [[
-	layout(set = 0, binding = 0, rgba16f) uniform image2D interpolated;
 ]]
 local INPAINTING_SHADER = [[
 	vec4 inpainting_level(vec2 uv, int mip, ivec2 size) {
@@ -874,8 +895,14 @@ end
 local function dispatch(cmd, name, slot, images, width, height)
 	local pipeline = compute[name]
 
-	for binding, image in ipairs(images) do
-		pipeline:UpdateDescriptorSet("storage_image", slot, binding - 1, 0, image.GetView and image:GetView() or image)
+	for i, image in ipairs(images) do
+		pipeline:UpdateDescriptorSet(
+			"storage_image",
+			slot,
+			pipeline:GetBindingIndex(pipeline.config.StorageImages[i].Name),
+			0,
+			image.GetView and image:GetView() or image
+		)
 	end
 
 	pipeline:UploadConstants()
@@ -904,17 +931,47 @@ local function build_pyramid(cmd, name, slot, views, first_images)
 end
 
 local function interpolate(cmd, scene)
-	get_compute("clear", 5, CLEAR_DECLARATIONS, CLEAR_SHADER)
-	get_compute("dilate", 3, DILATE_DECLARATIONS, DILATE_SHADER)
-	get_compute("interp_depth", 3, INTERP_DEPTH_DECLARATIONS, INTERP_DEPTH_SHADER)
-	get_compute("game_field", 4, GAME_FIELD_DECLARATIONS, GAME_FIELD_SHADER)
-	get_compute("game_pyramid", 4, GAME_PYRAMID_DECLARATIONS, GAME_PYRAMID_SHADER)
-	get_compute("disocclusion", 6, DISOCCLUSION_DECLARATIONS, DISOCCLUSION_SHADER)
-	get_compute("setup", 4, SETUP_DECLARATIONS, SETUP_SHADER)
-	get_compute("of_vector_field", 3, OF_VECTOR_FIELD_DECLARATIONS, OF_VECTOR_FIELD_SHADER)
-	get_compute("interpolation", 6, INTERPOLATION_DECLARATIONS, INTERPOLATION_SHADER)
-	get_compute("color_pyramid", 3, COLOR_PYRAMID_DECLARATIONS, COLOR_PYRAMID_SHADER)
-	get_compute("inpainting", 1, INPAINTING_DECLARATIONS, INPAINTING_SHADER)
+	get_compute("clear", CLEAR_IMAGES, CLEAR_DECLARATIONS, CLEAR_SHADER)
+	get_compute("dilate", DILATE_IMAGES, DILATE_DECLARATIONS, DILATE_SHADER)
+	get_compute(
+		"interp_depth",
+		INTERP_DEPTH_IMAGES,
+		INTERP_DEPTH_DECLARATIONS,
+		INTERP_DEPTH_SHADER
+	)
+	get_compute("game_field", GAME_FIELD_IMAGES, GAME_FIELD_DECLARATIONS, GAME_FIELD_SHADER)
+	get_compute(
+		"game_pyramid",
+		GAME_PYRAMID_IMAGES,
+		GAME_PYRAMID_DECLARATIONS,
+		GAME_PYRAMID_SHADER
+	)
+	get_compute(
+		"disocclusion",
+		DISOCCLUSION_IMAGES,
+		DISOCCLUSION_DECLARATIONS,
+		DISOCCLUSION_SHADER
+	)
+	get_compute("setup", SETUP_IMAGES, SETUP_DECLARATIONS, SETUP_SHADER)
+	get_compute(
+		"of_vector_field",
+		OF_VECTOR_FIELD_IMAGES,
+		OF_VECTOR_FIELD_DECLARATIONS,
+		OF_VECTOR_FIELD_SHADER
+	)
+	get_compute(
+		"interpolation",
+		INTERPOLATION_IMAGES,
+		INTERPOLATION_DECLARATIONS,
+		INTERPOLATION_SHADER
+	)
+	get_compute(
+		"color_pyramid",
+		COLOR_PYRAMID_IMAGES,
+		COLOR_PYRAMID_DECLARATIONS,
+		COLOR_PYRAMID_SHADER
+	)
+	get_compute("inpainting", INPAINTING_IMAGES, INPAINTING_DECLARATIONS, INPAINTING_SHADER)
 	local r = resources
 	local base = ((render.GetCurrentFrame() or 1) - 1) % MAX_FRAMES * SLOTS_PER_FRAME + 1
 	local rw, rh, dw, dh = r.render_width, r.render_height, r.display_width, r.display_height
