@@ -30,7 +30,12 @@ function DescriptorPool.New(device, poolSizes, maxSets)
 		vulkan.lib.vkCreateDescriptorPool(device.ptr[0], poolInfo, nil, ptr),
 		"failed to create descriptor pool"
 	)
-	return DescriptorPool:CreateObject{device = device, ptr = ptr, poolSizeArray = poolSizeArray}
+	return DescriptorPool:CreateObject{
+		device = device,
+		ptr = ptr,
+		poolSizeArray = poolSizeArray,
+		available_sets = maxSets or 1,
+	}
 end
 
 function DescriptorPool:OnRemove()
@@ -64,7 +69,19 @@ function DescriptorPool:AllocateDescriptorSet(layout)
 		vulkan.lib.vkAllocateDescriptorSets(self.device.ptr[0], allocInfo, ptr),
 		"failed to allocate descriptor set"
 	)
+	self.available_sets = self.available_sets - 1
 	return {ptr = ptr, device = self.device}
+end
+
+function DescriptorPool:FreeDescriptorSet(set)
+	local device_ptr = self.device.ptr[0]
+	local pool_ptr = self.ptr[0]
+	local set_ptr = set.ptr
+
+	self.device:DeferRelease(function()
+		vulkan.lib.vkFreeDescriptorSets(device_ptr, pool_ptr, 1, set_ptr)
+		self.available_sets = self.available_sets + 1
+	end)
 end
 
 return DescriptorPool:Register()

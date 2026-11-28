@@ -166,6 +166,8 @@ function Image:CreateView(config)
 		component_g = config.component_g,
 		component_b = config.component_b,
 		component_a = config.component_a,
+		flags = config.flags,
+		usage = config.usage,
 	}
 end
 

@@ -11,10 +11,12 @@ function ImageView.New(config)
 	assert(config.image)
 	assert(config.format)
 	local ptr = VkImageViewBox()
+	local usage_info = config.usage and vulkan.vk.s.ImageViewUsageCreateInfo{usage = config.usage}
 	vulkan.assert(
 		vulkan.lib.vkCreateImageView(
 			config.device.ptr[0],
 			vulkan.vk.s.ImageViewCreateInfo{
+				pNext = usage_info,
 				flags = config.flags,
 				image = config.image.ptr[0],
 				viewType = config.view_type or "2d",
