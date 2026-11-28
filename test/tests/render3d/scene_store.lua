@@ -249,7 +249,7 @@ local function read_results(draw, tlas_getter, origin)
 end
 
 T.Test3D("Graphics render3d scene store traces what a stream draws only in the frames it is appended", function(draw)
-	if not render.GetDevice().ray_tracing_supported then return end
+	if not render.GetDevice().acceleration_structure_supported then return end
 
 	local event = import("goluwa/event.lua")
 	local scene_draw = import("goluwa/render3d/scene/draw.lua")

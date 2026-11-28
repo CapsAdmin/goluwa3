@@ -78,7 +78,7 @@ local function with_scene(build, check)
 	if not ok then error(err, 0) end
 end
 
-T.Test3DRayTracing("Graphics render3d restir gi produces a screen gi texture over the world cache", function(draw)
+T.Test3DHardwareRayTracing("Graphics render3d restir gi produces a screen gi texture over the world cache", function(draw)
 	with_scene(function(polygon3d, created)
 		render3d.camera:SetPosition(Vec3(0, 4, 10))
 		render3d.camera:SetAngles{x = -15, y = 0, z = 0}

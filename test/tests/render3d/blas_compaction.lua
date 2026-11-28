@@ -34,7 +34,7 @@ local function submit(fn)
 	cmd:Remove()
 end
 
-T.Test3DRayTracing("Graphics render3d blas compaction reads a batch's compacted sizes only after the gpu has run it", function()
+T.Test3DHardwareRayTracing("Graphics render3d blas compaction reads a batch's compacted sizes only after the gpu has run it", function()
 	pvars.SetSession("r_rt_blas_compaction", true)
 	local small = cube_job(1)
 	local big = cube_job(24)

@@ -237,8 +237,23 @@ T.Test3DRayTracing = function(name, cb)
 	return T.Test(name, function()
 		test_render.Init()
 
+		if not import("goluwa/render/render.lua").GetDevice().ray_query_supported then
+			return T.Unavailable("the device has no ray queries")
+		end
+
+		test_render.Draw3D(cb)
+	end)
+end
+T.Test3DHardwareRayTracing = function(name, cb)
+	if not has_rendering then
+		return T.Unavailable("Vulkan library not available, skipping render3d tests.")
+	end
+
+	return T.Test(name, function()
+		test_render.Init()
+
 		if not import("goluwa/render/render.lua").GetDevice().ray_tracing_supported then
-			return T.Unavailable("the device has no ray tracing")
+			return T.Unavailable("the device has no hardware ray tracing")
 		end
 
 		test_render.Draw3D(cb)
