@@ -1399,6 +1399,10 @@ commands.Add({
 		process.setenv("GOLUWA_VALIDATE", "1")
 	end
 
+	if not os.getenv("GOLUWA_RAY_QUERY_EMULATE") then
+		process.setenv("GOLUWA_RAY_QUERY_EMULATE", "auto")
+	end
+
 	if name_pattern == "" or name_pattern == "all" then name_pattern = nil end
 
 	path_pattern = flags["path-pattern"] or path_pattern

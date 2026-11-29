@@ -584,7 +584,12 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		end
 	end
 
-	local ray_query_emulated = not ray_tracing_supported and not no_ray_tracing and emulate_ray_query ~= "0"
+	local ray_query_emulated = not ray_tracing_supported and
+		not no_ray_tracing and
+		(
+			emulate_ray_query == "1" or
+			emulate_ray_query == "auto"
+		)
 
 	if ray_query_emulated then ray_query_supported = true end
 

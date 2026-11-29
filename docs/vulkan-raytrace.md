@@ -34,7 +34,7 @@ Hardware ray tracing (GI, reflections, shadows, glass light). The scene accelera
 
 ## Emulated ray queries
 
-A device without hardware ray tracing (Apple GPUs, or any device with `GOLUWA_RAY_QUERY_EMULATE=1`) traces ray queries in software, so the same passes and shaders run there. It is for correctness and testing, not speed. `GOLUWA_RAY_QUERY_EMULATE=0` turns it off.
+Ray queries can be traced in software, so the same passes and shaders run on a device without hardware ray tracing (Apple GPUs). It is for correctness and testing, not speed, so it is off by default: without it such a device runs the no ray tracing path. `GOLUWA_RAY_QUERY_EMULATE=auto` emulates only where hardware ray tracing is missing (the `test` command sets this unless the variable is already set), `1` emulates on any device.
 
 - Device flags: `ray_query_supported` and `acceleration_structure_supported` are true, `ray_query_emulated` marks the fallback, `ray_tracing_supported` stays false. Ray tracing pipelines (`traceRayEXT`, ray generation passes, the probe GI world cache) are not emulated. Gate code that builds or binds scene structures on `acceleration_structure_supported`, code that traces with queries on `ray_query_supported`, ray tracing pipelines on `ray_tracing_supported`.
 - Write shaders against the real `GL_EXT_ray_query` only. A shader module whose source names it is rewritten at compile (`render/vulkan/internal/ray_query_emulation.lua`): the `accelerationStructureEXT` uniform becomes a storage buffer holding the top level's address, `rayQuery*EXT` and the `gl_RayFlags*`/`gl_RayQuery*` constants become `rq_` functions and constants from a prelude. Calls the prelude does not define (cluster ids, position fetch, AABB geometry) fail to compile.
