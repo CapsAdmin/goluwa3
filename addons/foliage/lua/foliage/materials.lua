@@ -324,27 +324,51 @@ do
 			},
 		}
 	)
-	add(
-		"banana_leaf",
+	local GREEN = leaves{
+		DiffuseTransmission = 0.4,
+		TransmissionColor = Color(0.7, 1.2, 0.3, 1),
+		BentNormals = false,
+	}
+	local YELLOW = leaves{
+		DiffuseTransmission = 0.38,
+		TransmissionColor = Color(1, 1.05, 0.5, 1),
+		BentNormals = false,
+	}
+	local DRY = leaves{
+		DiffuseTransmission = 0.25,
+		TransmissionColor = Color(1.1, 0.95, 0.6, 1),
+		BentNormals = false,
+	}
+
+	for _, variant in ipairs{
 		{
-			textures = maps("banana_leaf", {seed = 44}, true),
-			material = leaves{DiffuseTransmission = 0.4, TransmissionColor = Color(0.7, 1.2, 0.3, 1), BentNormals = false},
-		}
-	)
-	add(
-		"banana_leaf_old",
+			"banana_leaf_fresh",
+			{seed = 47, color_leaf = {0.47, 0.54, 0.2}, color_light = {0.58, 0.63, 0.3}},
+			GREEN,
+		},
+		{"banana_leaf", {seed = 44}, GREEN},
 		{
-			textures = maps("banana_leaf", {seed = 45, yellowing = 0.45, margin = 0.08}, true),
-			material = leaves{DiffuseTransmission = 0.38, TransmissionColor = Color(1, 1.05, 0.5, 1), BentNormals = false},
-		}
-	)
-	add(
-		"banana_leaf_dry",
+			"banana_leaf_deep",
+			{seed = 48, color_leaf = {0.33, 0.4, 0.13}, color_light = {0.42, 0.48, 0.18}},
+			GREEN,
+		},
+		{"banana_leaf_old_light", {seed = 49, yellowing = 0.25, margin = 0.04}, YELLOW},
+		{"banana_leaf_old", {seed = 45, yellowing = 0.45, margin = 0.08}, YELLOW},
+		{"banana_leaf_old_heavy", {seed = 50, yellowing = 0.85, margin = 0.18}, YELLOW},
+		{"banana_leaf_dry", {seed = 46, dry = 1}, DRY},
 		{
-			textures = maps("banana_leaf", {seed = 46, dry = 1}, true),
-			material = leaves{DiffuseTransmission = 0.25, TransmissionColor = Color(1.1, 0.95, 0.6, 1), BentNormals = false},
-		}
-	)
+			"banana_leaf_dry_dark",
+			{
+				seed = 51,
+				dry = 1,
+				color_dry = {0.42, 0.34, 0.22},
+				color_dry_dark = {0.24, 0.18, 0.11},
+			},
+			DRY,
+		},
+	} do
+		add(variant[1], {textures = maps("banana_leaf", variant[2], true), material = variant[3]})
+	end
 end
 
 add(

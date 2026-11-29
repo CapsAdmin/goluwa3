@@ -273,9 +273,18 @@ function banana.BuildBanana(config, rng)
 	local stem_rng = rng:Fork("stem")
 	local stem = MeshBuilder.New()
 	local sheaths = MeshBuilder.New()
-	local leaves = MeshBuilder.New()
-	local old = MeshBuilder.New()
-	local dry = MeshBuilder.New()
+	local leaf_meshes = {}
+	local leaf_order = {}
+
+	local function leaf_mesh(material)
+		if not leaf_meshes[material] then
+			leaf_meshes[material] = MeshBuilder.New()
+			leaf_order[#leaf_order + 1] = material
+		end
+
+		return leaf_meshes[material]
+	end
+
 	local dead_sheaths = MeshBuilder.New()
 	local maturity = config.maturity
 	local size = 0.25 + 0.75 * maturity
@@ -351,6 +360,7 @@ function banana.BuildBanana(config, rng)
 	end
 
 	local function leaf_settings(leaf_length, age, wither)
+		local shred = leaf_rng:Next() ^ 2 * config.shred
 		return {
 			length = leaf_length,
 			width = config.leaf_width * (0.55 + 0.45 * maturity),
@@ -365,11 +375,17 @@ function banana.BuildBanana(config, rng)
 			edge_wave = config.edge_wave * size * (1 + 2 * wither),
 			wave_length = leaf_rng:Pick(config.wave_length) * size,
 			wave_tension = config.wave_tension,
-			tears = lerp_range(config.tears, age) * (1 + wither) * (0.2 + 0.8 * maturity),
-			tear_depth = config.tear_depth,
+			tears = lerp_range(config.tears, age) * (
+					1 + wither
+				) * (
+					0.2 + 0.8 * maturity
+				) * (
+					0.3 + shred
+				),
+			tear_depth = {min(config.tear_depth[1] + shred * 0.25, 0.95), config.tear_depth[2]},
 			tear_gap = config.tear_gap,
 			strip_droop = config.strip_droop,
-			strip_hang = config.strip_hang * (0.3 + age),
+			strip_hang = config.strip_hang * (0.3 + age) * (1 + shred),
 			strip_hang_angle = config.strip_hang_angle,
 			strip_flex = config.strip_flex,
 			vein_slant = config.vein_slant,
@@ -470,13 +486,23 @@ function banana.BuildBanana(config, rng)
 		add_petiole(spine, blade_start)
 		local leaf = leaf_settings(leaf_length, age, wither)
 		leaf.blade_start = blade_start
-		banana.AddLeaf(
-			wither > 0.5 and dry or age > config.old_age and old or leaves,
-			leaf_rng,
-			spine,
-			Vec3(-out.z, 0, out.x),
-			leaf
-		)
+		local material
+
+		if wither > 0.5 then
+			material = config.dry_materials[leaf_rng:Int(1, #config.dry_materials)]
+		elseif age > config.old_age then
+			local severity = math.clamp(
+				(age - config.old_age) / (1 - config.old_age) + leaf_rng:Range(-0.3, 0.3),
+				0,
+				0.999
+			)
+			material = config.old_leaf_materials[math.floor(severity * #config.old_leaf_materials) + 1]
+		else
+			local freshness = math.clamp(age / config.old_age + leaf_rng:Range(-0.35, 0.35), 0, 0.999)
+			material = config.leaf_materials[math.floor(freshness * #config.leaf_materials) + 1]
+		end
+
+		banana.AddLeaf(leaf_mesh(material), leaf_rng, spine, Vec3(-out.z, 0, out.x), leaf)
 	end
 
 	local dead = math.floor(
@@ -567,7 +593,13 @@ function banana.BuildBanana(config, rng)
 			leaf.curl = 0
 			leaf.twist = rad(leaf_rng:Range(-1, 1) * 120)
 			leaf.tears = config.tears[2] * 1.5
-			banana.AddLeaf(dry, leaf_rng, spine, Vec3(-out.z, 0, out.x), leaf)
+			banana.AddLeaf(
+				leaf_mesh(config.dry_materials[leaf_rng:Int(1, #config.dry_materials)]),
+				leaf_rng,
+				spine,
+				Vec3(-out.z, 0, out.x),
+				leaf
+			)
 		end
 	end
 
@@ -584,18 +616,18 @@ function banana.BuildBanana(config, rng)
 		},
 	}
 
-	for _, part in ipairs{
-		{leaves, "foliage_banana_leaves", config.leaf_material},
-		{old, "foliage_banana_old_leaves", config.old_leaf_material},
-		{dry, "foliage_banana_dry", config.dry_material},
-		{dead_sheaths, "foliage_banana_dead_sheaths", config.dead_sheath_material},
-	} do
-		if not part[1]:IsEmpty() then
-			parts[#parts + 1] = {
-				mesh = part[1]:Build{bend_height = height, name = part[2], root_chain = root},
-				material = foliage.GetMaterial(part[3]),
-			}
-		end
+	for _, material in ipairs(leaf_order) do
+		parts[#parts + 1] = {
+			mesh = leaf_meshes[material]:Build{bend_height = height, name = "foliage_" .. material, root_chain = root},
+			material = foliage.GetMaterial(material),
+		}
+	end
+
+	if not dead_sheaths:IsEmpty() then
+		parts[#parts + 1] = {
+			mesh = dead_sheaths:Build{bend_height = height, name = "foliage_banana_dead_sheaths", root_chain = root},
+			material = foliage.GetMaterial(config.dead_sheath_material),
+		}
 	end
 
 	return parts
@@ -648,8 +680,8 @@ foliage.AddGenerator(
 			leaf_rows = 18,
 			leaf_columns = 6,
 			leaf_flex = 0.35,
-			leaf_material = "banana_leaf",
-			old_leaf_material = "banana_leaf_old",
+			leaf_materials = {"banana_leaf_fresh", "banana_leaf", "banana_leaf_deep"},
+			old_leaf_materials = {"banana_leaf_old_light", "banana_leaf_old", "banana_leaf_old_heavy"},
 			old_age = 0.6,
 			dead_sheath_material = "banana_sheath_dry",
 			sheath_material = "banana_sheath",
@@ -662,7 +694,8 @@ foliage.AddGenerator(
 			peel = {0.3, 1},
 			hang = 0.35,
 			dead_blades = 0.6,
-			dry_material = "banana_leaf_dry",
+			dry_materials = {"banana_leaf_dry", "banana_leaf_dry_dark"},
+			shred = 3,
 		},
 		build = banana.BuildBanana,
 	}
