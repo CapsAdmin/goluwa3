@@ -186,6 +186,8 @@ local function sub_spine(spine, t_start, t_end, radius_start, radius_end)
 	return out
 end
 
+banana.SubSpine = sub_spine
+
 local function stem_frame(points, t)
 	local pos, dir, radius = trees.Sample(points, math.clamp(t, 0, 1))
 	local e1 = (Vec3(1, 0, 0) - dir * dir.x):GetNormalized()

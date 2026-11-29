@@ -229,5 +229,6 @@ import("lua/foliage/rocks.lua")
 import("lua/foliage/plants.lua")
 import("lua/foliage/banana.lua")
 import("lua/foliage/dong.lua")
+import("lua/foliage/ravenala.lua")
 foliage.RegisterAll()
 return foliage

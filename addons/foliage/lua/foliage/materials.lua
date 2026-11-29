@@ -114,6 +114,18 @@ add(
 	}
 )
 add(
+	"ravenala_bark",
+	bark{
+		seed = 66,
+		style = 3,
+		rings = 24,
+		color_crack = {0.25, 0.24, 0.22},
+		color_bark = {0.5, 0.49, 0.46},
+		color_ridge = {0.62, 0.61, 0.58},
+		lichen = 0.1,
+	}
+)
+add(
 	"willow_bark",
 	bark{
 		seed = 15,
@@ -392,6 +404,24 @@ do
 					rust = 0,
 					pale = 0.35,
 					color_base = {0.5, 0.64, 0.3},
+					roughness = 0.4,
+				}
+			),
+			material = BARK,
+		}
+	)
+	add(
+		"ravenala_stalk",
+		{
+			textures = maps(
+				"banana_sheath",
+				{
+					seed = 65,
+					blotch = -0.5,
+					rust = 0.05,
+					pale = 0.6,
+					color_base = {0.7, 0.7, 0.32},
+					color_pale = {0.8, 0.76, 0.42},
 					roughness = 0.4,
 				}
 			),
