@@ -202,6 +202,39 @@ local function build_layer_group(name, ui)
 	}
 end
 
+local function parse_zone_coordinate(sign, degrees, minutes, seconds)
+	local value = tonumber(degrees) + tonumber(minutes) / 60 + (tonumber(seconds) or 0) / 3600
+	return sign == "-" and -value or value
+end
+
+local function get_timezone_location()
+	local zone = os.getenv("TZ")
+
+	if not zone or zone == "" then
+		local pipe = assert(io.popen("readlink /etc/localtime"))
+		zone = pipe:read("*l") or ""
+		pipe:close()
+	end
+
+	zone = zone:gsub("^:", ""):match("zoneinfo/(.+)$") or zone
+	local file = assert(io.open("/usr/share/zoneinfo/zone.tab", "r"))
+
+	for line in file:lines() do
+		local coordinates, name = line:match("^%u%u\t(%S+)\t(%S+)")
+
+		if name == zone then
+			file:close()
+			local lat_sign, lat_deg, lat_min, lat_sec, lon_sign, lon_deg, lon_min, lon_sec = coordinates:match("^([+-])(%d%d)(%d%d)(%d*)([+-])(%d%d%d)(%d%d)(%d*)$")
+			return parse_zone_coordinate(lat_sign, lat_deg, lat_min, lat_sec),
+			parse_zone_coordinate(lon_sign, lon_deg, lon_min, lon_sec),
+			zone
+		end
+	end
+
+	file:close()
+	error("timezone " .. zone .. " is not in zone.tab")
+end
+
 local function build_items()
 	nodes = {}
 	local preset_options = {}
@@ -262,6 +295,19 @@ local function build_items()
 								llog("live weather failed: %s", err)
 							end
 						end)
+					end,
+				},
+				{
+					Type = "action",
+					Key = "weather/here_and_now",
+					Text = "here and now",
+					Description = "set the location from the system timezone and the time to now",
+					ButtonText = "Set",
+					OnAction = function()
+						local latitude, longitude, zone = get_timezone_location()
+						weather.SetLocation(latitude, longitude)
+						weather.SetTime(os.time())
+						llog("here and now: %s at %.2f, %.2f", zone, latitude, longitude)
 					end,
 				},
 			},
