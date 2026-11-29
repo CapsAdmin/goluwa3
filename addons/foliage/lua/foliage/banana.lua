@@ -73,6 +73,8 @@ function banana.AddLeaf(mesh, rng, spine, side0, leaf)
 		local cuts = cuts_for_half(rng, leaf)
 		local wave_phase = rng:Next() * math.pi * 2
 		local wave_phase2 = rng:Next() * math.pi * 2
+		local warp_phase = {rng:Next() * math.pi * 2, rng:Next() * math.pi * 2}
+		local swell_phase = {rng:Next() * math.pi * 2, rng:Next() * math.pi * 2}
 		local wave = leaf.edge_wave * (
 				1 + leaf.wave_tension * max(1 - (#cuts - 2) / 4, 0)
 			) / max(half_width, 0.01)
@@ -109,8 +111,16 @@ function banana.AddLeaf(mesh, rng, spine, side0, leaf)
 					local side = (side0 - dir * side0:GetDot(dir)):GetNormalized():GetRotated(dir, leaf.twist * t)
 					local up = side:GetCross(dir)
 					local h = half_width * blade_shape(t, leaf.blade_shape)
-					local y = arc_y[j] + wave * s * s * smoothstep(0, 0.15, t) * (
-							sin(t * wave_scale + wave_phase) + 0.4 * sin(t * wave_scale * 1.7 + wave_phase2)
+					local phase = t * wave_scale + wave_phase + leaf.wave_warp * (
+							sin(t * 5 + warp_phase[1]) + 0.5 * sin(t * 12 + warp_phase[2])
+						)
+					local swell = math.clamp(
+						0.55 + 0.5 * sin(t * 4.4 + swell_phase[1]) + 0.3 * sin(t * 10 + swell_phase[2]),
+						0.05,
+						1.4
+					)
+					local y = arc_y[j] + wave * s * s * smoothstep(0, 0.15, t) * swell * (
+							sin(phase) + 0.35 * sin(t * wave_scale * 0.55 + wave_phase2)
 						)
 					local offset = side * (sign * arc_x[j] * h) + up * (y * h)
 
@@ -375,6 +385,7 @@ function banana.BuildBanana(config, rng)
 			edge_wave = config.edge_wave * size * (1 + 2 * wither),
 			wave_length = leaf_rng:Pick(config.wave_length) * size,
 			wave_tension = config.wave_tension,
+			wave_warp = config.wave_warp,
 			tears = lerp_range(config.tears, age) * (
 					1 + wither
 				) * (
@@ -655,14 +666,15 @@ foliage.AddGenerator(
 			blade_shape = 2.4,
 			petiole_length = {0.5, 1},
 			petiole_radius = 0.035,
-			pitch = {5, 50},
-			droop = {0.1, 0.9},
-			fold = {-10, -25},
-			curl = {5, 30},
+			pitch = {14, 55},
+			droop = {0.3, 0.9},
+			fold = {-22, -30},
+			curl = {35, 55},
 			twist = 20,
 			edge_wave = 0.025,
 			wave_length = {0.3, 0.5},
 			wave_tension = 1.5,
+			wave_warp = 2.5,
 			age_noise = 0.15,
 			old_leaves = 0.1,
 			wither_age = 0.8,
