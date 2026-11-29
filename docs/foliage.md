@@ -34,6 +34,7 @@ Trees, grass, rocks, flowers, bushes, ferns, mushrooms, logs and litter, made in
 - Paint cutouts premultiplied and divide by coverage at the end; mixing over a background colour leaves a halo after dilation.
 - A cutout normal map must treat a clear neighbour as the texel's own height (`surface_normal`), or every leaf gets a bevel. Keep large-scale albedo noise out of a normal map's height when the mesh is displaced by a different noise.
 - Normal map orientation: x is +u, y is +v (the bitangent of `BuildTangents`), no green flip; check with a lit dome.
+- `BentNormals` is for cards whose vertex normals are bent away from the trunk: back faces mirror the normal across the per triangle face normal, so geometry with true normals (a modelled leaf blade) gets faceted undersides. Leave it off there.
 
 ## Verifying and looking at it
 

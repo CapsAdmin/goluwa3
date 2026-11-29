@@ -328,21 +328,21 @@ do
 		"banana_leaf",
 		{
 			textures = maps("banana_leaf", {seed = 44}, true),
-			material = leaves{DiffuseTransmission = 0.4, TransmissionColor = Color(0.7, 1.2, 0.3, 1)},
+			material = leaves{DiffuseTransmission = 0.4, TransmissionColor = Color(0.7, 1.2, 0.3, 1), BentNormals = false},
 		}
 	)
 	add(
 		"banana_leaf_old",
 		{
 			textures = maps("banana_leaf", {seed = 45, yellowing = 0.45, margin = 0.08}, true),
-			material = leaves{DiffuseTransmission = 0.38, TransmissionColor = Color(1, 1.05, 0.5, 1)},
+			material = leaves{DiffuseTransmission = 0.38, TransmissionColor = Color(1, 1.05, 0.5, 1), BentNormals = false},
 		}
 	)
 	add(
 		"banana_leaf_dry",
 		{
 			textures = maps("banana_leaf", {seed = 46, dry = 1}, true),
-			material = leaves{DiffuseTransmission = 0.25, TransmissionColor = Color(1.1, 0.95, 0.6, 1)},
+			material = leaves{DiffuseTransmission = 0.25, TransmissionColor = Color(1.1, 0.95, 0.6, 1), BentNormals = false},
 		}
 	)
 end
