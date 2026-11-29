@@ -281,6 +281,43 @@ add(
 		},
 	}
 )
+
+do
+	local function flat(config)
+		return {
+			albedo = {"flat", config},
+			normal = {"flat", config},
+			roughness = {"flat", config},
+		}
+	end
+
+	add(
+		"banana_stem",
+		{textures = flat{color = {0.42, 0.5, 0.25}, roughness = 0.7}, material = BARK}
+	)
+	add(
+		"banana_sheath",
+		{
+			textures = flat{color = {0.45, 0.52, 0.28}, roughness = 0.6},
+			material = leaves{DiffuseTransmission = 0.3},
+		}
+	)
+	add(
+		"banana_leaf",
+		{
+			textures = flat{color = {0.3, 0.52, 0.12}, roughness = 0.55},
+			material = leaves{DiffuseTransmission = 0.5},
+		}
+	)
+	add(
+		"banana_leaf_dry",
+		{
+			textures = flat{color = {0.5, 0.38, 0.2}, roughness = 0.8},
+			material = leaves{DiffuseTransmission = 0.2, TransmissionColor = Color(1.1, 0.95, 0.6, 1)},
+		}
+	)
+end
+
 add(
 	"palm_frond",
 	{
