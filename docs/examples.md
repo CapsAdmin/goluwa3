@@ -1,0 +1,10 @@
+# Examples and galleries
+
+`addons/examples/lua/examples/render3d/` holds galleries: one walkable world per topic (`lighting.lua`, ...) made of segments, small self contained scenes in `segments/<gallery>/<name>.lua`. Scenes that own the sky, terrain or weather stay standalone.
+
+- A segment returns `{title, lines, size, center?, build = function(seg) end}`. `size` is its footprint (and height) around `center` (default the origin). `build` uses local coordinates: everything is parented under the segment's root entity, which sits at `seg.origin`. Moving the segment (or setting a transform on a moved entity) works in local space.
+- Helpers on `seg` prefix names with the segment name: `Box`, `Sphere`, `Plane`, `Room`, `Entity`, `Shape(kind, config)` for any `shapes.*` call, `PointLight`/`SpotLight` (point shadow maps), `Station(name, local_pos, lines)`, `Update(name, fn)` (listener id `<segment>_<name>`, removed on rebuild), `DrawHUD(name, fn)` (only while the camera is in the segment), `IsCurrent()` (gate keys on it). Parent entities need a transform: a transform reads only its immediate parent, so a plain grouping entity drops the segment offset. Shared materials and colours are `gallery.materials`, `gallery.colors`, `gallery.Material`, `gallery.Emissive`.
+- `gallery.Build{name, directory, rows, ground?, gap?}` lays rows left to right along +x, rows going toward -z, fronts (doors) facing +z. Every segment gets an `entrance` station. Labels show near the camera, an overlay names the current segment (hidden with the HUD, so not in `Shot` captures).
+- `GALLERY_SEGMENT=a,b` in the environment builds only those segments. `gallery.Goto("segment")` or `gallery.Goto("segment/station")` teleports the player, `gallery.GetSegment(name).origin` gives a segment's position for harnesses.
+- Saved views in a gallery are anchored to their segment (see saved views in [screenshots-and-cameras.md](screenshots-and-cameras.md)), so reordering rows or loading one segment keeps them.
+- Segments never change global state (pvars, module constants, the weather time scale). Time, location and exposure belong in saved views.
