@@ -445,6 +445,120 @@ do
 	)
 end
 
+do
+	local shape = {
+		frond_width = 0.32,
+		leaflets = 120,
+		leaflet_length = 0.15,
+		leaflet_width = 0.005,
+		leaflet_slope = 0.35,
+		droop = 0.15,
+		base_gap = 0.14,
+		rachis_width = 0.006,
+		roughness = 0.3,
+	}
+	local green = merge(
+		shape,
+		{
+			seed = 71,
+			color_dark = {0.08, 0.2, 0.05},
+			color_light = {0.22, 0.38, 0.1},
+			color_rachis = {0.4, 0.42, 0.2},
+			tip_dry = 0.05,
+		}
+	)
+	local old = merge(
+		shape,
+		{
+			seed = 72,
+			color_dark = {0.16, 0.24, 0.06},
+			color_light = {0.36, 0.42, 0.14},
+			color_tip = {0.62, 0.38, 0.14},
+			color_rachis = {0.42, 0.4, 0.22},
+			tip_dry = 0.45,
+		}
+	)
+	local dry = merge(
+		shape,
+		{
+			seed = 73,
+			color_dark = {0.32, 0.22, 0.12},
+			color_light = {0.52, 0.4, 0.22},
+			color_tip = {0.45, 0.32, 0.18},
+			color_rachis = {0.45, 0.36, 0.22},
+			tip_dry = 0.8,
+			leaflet_width = 0.004,
+		}
+	)
+
+	for _, entry in ipairs{
+		{
+			"cycad_frond",
+			green,
+			leaves{DiffuseTransmission = 0.3, SpecularMultiplier = 0.9},
+		},
+		{
+			"cycad_frond_old",
+			old,
+			leaves{DiffuseTransmission = 0.3, TransmissionColor = Color(1, 1.05, 0.5, 1)},
+		},
+		{
+			"cycad_frond_dry",
+			dry,
+			leaves{DiffuseTransmission = 0.15, TransmissionColor = Color(1.1, 0.95, 0.6, 1)},
+		},
+	} do
+		add(
+			entry[1],
+			{
+				textures = {
+					albedo = {"frond", entry[2]},
+					normal = {"frond", entry[2]},
+					roughness = {"frond", entry[2]},
+				},
+				material = entry[3],
+			}
+		)
+	end
+end
+
+add(
+	"cycad_bark",
+	bark{
+		seed = 74,
+		style = 1,
+		plates_u = 20,
+		plates_v = 28,
+		warp = 0.5,
+		crack_width = 0.38,
+		color_crack = {0.07, 0.06, 0.05},
+		color_bark = {0.26, 0.23, 0.19},
+		color_ridge = {0.44, 0.4, 0.34},
+		lichen = 0.15,
+		roughness = 0.9,
+		bump = 0.03,
+	}
+)
+add(
+	"cycad_wool",
+	{
+		textures = {
+			albedo = {
+				"banana_sheath",
+				{
+					seed = 75,
+					dry = 1,
+					color_dry = {0.45, 0.3, 0.17},
+					color_dry_dark = {0.22, 0.13, 0.07},
+					color_pale = {0.55, 0.42, 0.28},
+				},
+			},
+			normal = {"banana_sheath", {seed = 75, dry = 1, bump = 0.006}},
+			roughness = {"banana_sheath", {seed = 75, dry = 1}},
+		},
+		material = BARK,
+	}
+)
 add(
 	"palm_frond",
 	{
