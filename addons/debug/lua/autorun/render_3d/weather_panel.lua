@@ -14,7 +14,7 @@ local DESKTOP_BAR = 104
 local nodes = {}
 local wind_direction = 0
 
-local function number_node(key, text, min, max, precision, get, set, help)
+local function number_node(key, text, min, max, precision, get, set, help, logarithmic)
 	local node = {
 		Key = key,
 		Text = text,
@@ -23,6 +23,7 @@ local function number_node(key, text, min, max, precision, get, set, help)
 		Min = min,
 		Max = max,
 		ShowSlider = true,
+		Logarithmic = logarithmic,
 		Precision = precision,
 		Value = get(),
 		GetValue = get,
@@ -407,31 +408,25 @@ local function build_items()
 				),
 				number_node(
 					"weather/aerosol",
-					"aerosol visibility",
-					1.5,
-					5.5,
-					2,
-					function()
-						return math.log10(weather.GetAerosolVisibility())
-					end,
-					function(value)
-						weather.SetAerosolVisibility(10 ^ value)
-					end,
-					"log10 of meters"
+					"aerosol visibility (m)",
+					100,
+					330000,
+					0,
+					weather.GetAerosolVisibility,
+					weather.SetAerosolVisibility,
+					"meteorological range in meters at ground level, the distance at which a black object fades to 2% contrast (3.912 / extinction at 550 nm, air included). Under 1000 fog, 1000-5000 mist and heavy haze, 5000-15000 hazy or humid air, 15000-40000 typical, 50000-100000 very clear, about 330000 clean air with no aerosol at all (the Rayleigh limit, higher changes nothing)",
+					true
 				),
 				number_node(
 					"weather/ground_fog",
-					"ground fog visibility",
-					1.5,
-					6.5,
-					2,
-					function()
-						return math.log10(weather.GetGroundFogVisibility())
-					end,
-					function(value)
-						weather.SetGroundFogVisibility(10 ^ value)
-					end,
-					"log10 of meters"
+					"ground fog visibility (m)",
+					30,
+					3000000,
+					0,
+					weather.GetGroundFogVisibility,
+					weather.SetGroundFogVisibility,
+					"meteorological range in meters inside the ground fog layer alone, on top of the aerosol: under 200 dense fog, 200-1000 fog, 1000-5000 mist, far above that no fog",
+					true
 				),
 			},
 		},
