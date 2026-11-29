@@ -1284,6 +1284,19 @@ Surface surface_at(vec2 uv) {
 	}
 )
 textures.AddKind(
+	"flat",
+	{
+		width = 16,
+		height = 16,
+		defaults = {color = {0.5, 0.5, 0.5}, roughness = 0.6, transmission = 0.5, bump = 0},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	return surface(COLOR, 1.0, 0.5, ROUGHNESS, TRANSMISSION);
+}
+]],
+	}
+)
+textures.AddKind(
 	"end_grain",
 	{
 		width = 512,
