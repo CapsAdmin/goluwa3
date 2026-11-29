@@ -3055,6 +3055,10 @@ function render2d.SetHudHidden(reason, hidden)
 	hud_hiders[reason] = hidden or nil
 end
 
+function render2d.IsHudHidden()
+	return next(hud_hiders) ~= nil
+end
+
 event.AddListener("PostDraw", "render2d", function(dt)
 	if not render2d.pipeline then return end
 
