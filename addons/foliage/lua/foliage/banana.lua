@@ -277,7 +277,11 @@ function banana.BuildBanana(config, rng)
 	local old = MeshBuilder.New()
 	local dry = MeshBuilder.New()
 	local dead_sheaths = MeshBuilder.New()
-	local stem_height = stem_rng:Pick(config.stem_height)
+	local maturity = config.maturity
+	local size = 0.25 + 0.75 * maturity
+	local petiole_radius = config.petiole_radius * size ^ 0.8
+	local sheath_layer = config.sheath_layer * size
+	local stem_height = stem_rng:Pick(config.stem_height) * size
 	local azimuth = stem_rng:Next() * math.pi * 2
 	local lean = rad(stem_rng:Pick(config.lean))
 	local points = trees.Grow(
@@ -285,7 +289,7 @@ function banana.BuildBanana(config, rng)
 		Vec3(0, -0.1, 0),
 		Vec3(sin(lean) * cos(azimuth), cos(lean), sin(lean) * sin(azimuth)),
 		stem_height,
-		config.stem_radius,
+		config.stem_radius * size ^ 0.8,
 		{taper = config.stem_taper, curve = stem_rng:Pick(config.curve), noise = 1},
 		12
 	)
@@ -308,12 +312,15 @@ function banana.BuildBanana(config, rng)
 
 	local top = points[#points]
 	local leaf_rng = rng:Fork("leaves")
-	local count = leaf_rng:Int(config.leaves[1], config.leaves[2])
+	local count = max(
+		3,
+		math.floor(leaf_rng:Int(config.leaves[1], config.leaves[2]) * (0.45 + 0.55 * maturity) + 0.5)
+	)
 	local spin = leaf_rng:Next() * math.pi * 2
 	local golden = rad(137.5)
 
 	if config.cigar[2] > 0 then
-		local cigar_length = leaf_rng:Pick(config.cigar)
+		local cigar_length = leaf_rng:Pick(config.cigar) * size
 		local cigar = trees.Grow(
 			leaf_rng,
 			top.pos - top.dir * 0.05,
@@ -346,7 +353,7 @@ function banana.BuildBanana(config, rng)
 	local function leaf_settings(leaf_length, age, wither)
 		return {
 			length = leaf_length,
-			width = config.leaf_width,
+			width = config.leaf_width * (0.55 + 0.45 * maturity),
 			blade_shape = config.blade_shape,
 			fold = rad(
 				lerp_range(config.fold, age) + (
@@ -355,10 +362,10 @@ function banana.BuildBanana(config, rng)
 			),
 			curl = rad(lerp_range(config.curl, age) + config.wither_curl * wither),
 			twist = rad(leaf_rng:Range(-1, 1) * config.twist),
-			edge_wave = config.edge_wave * (1 + 2 * wither),
-			wave_length = leaf_rng:Pick(config.wave_length),
+			edge_wave = config.edge_wave * size * (1 + 2 * wither),
+			wave_length = leaf_rng:Pick(config.wave_length) * size,
 			wave_tension = config.wave_tension,
-			tears = lerp_range(config.tears, age) * (1 + wither),
+			tears = lerp_range(config.tears, age) * (1 + wither) * (0.2 + 0.8 * maturity),
 			tear_depth = config.tear_depth,
 			tear_gap = config.tear_gap,
 			strip_droop = config.strip_droop,
@@ -377,8 +384,8 @@ function banana.BuildBanana(config, rng)
 		stem:SetChain(unpack(trees.Chain(spine)))
 
 		for _, piece in ipairs{
-			{0, blade_start, config.petiole_radius, config.petiole_radius * 0.55},
-			{blade_start, 0.98, config.petiole_radius * 0.55, config.petiole_radius * 0.08},
+			{0, blade_start, petiole_radius, petiole_radius * 0.55},
+			{blade_start, 0.98, petiole_radius * 0.55, petiole_radius * 0.08},
 		} do
 			trees.AddTube(
 				stem,
@@ -401,16 +408,24 @@ function banana.BuildBanana(config, rng)
 
 	for i = 1, count do
 		local k = (i - 1) / max(count - 1, 1)
-		local age = math.clamp(k + leaf_rng:Range(-config.age_noise, config.age_noise), 0, 1)
+		local age = math.clamp(
+			k * (
+					0.35 + 0.65 * maturity
+				) + leaf_rng:Range(-config.age_noise, config.age_noise),
+			0,
+			1
+		)
 
-		if leaf_rng:Next() < config.old_leaves then age = leaf_rng:Range(0.75, 1) end
+		if leaf_rng:Next() < config.old_leaves * maturity then
+			age = leaf_rng:Range(0.75, 1)
+		end
 
 		local wither = smoothstep(config.wither_age, 1, age)
 		local yaw = spin + i * golden + leaf_rng:Range(-0.2, 0.2)
 		local out = Vec3(cos(yaw), 0, sin(yaw))
-		local pitch = rad(lerp_range(config.pitch, k) + leaf_rng:Range(-6, 6))
-		local petiole = leaf_rng:Pick(config.petiole_length)
-		local leaf_length = leaf_rng:Pick(config.leaf_length) * (1 - 0.15 * k)
+		local pitch = rad((lerp_range(config.pitch, k) + leaf_rng:Range(-6, 6)) * (0.6 + 0.4 * maturity))
+		local petiole = leaf_rng:Pick(config.petiole_length) * size
+		local leaf_length = leaf_rng:Pick(config.leaf_length) * size * (1 - 0.15 * k)
 		local total = petiole + leaf_length
 		local t1 = 1 - config.crown_drop * k
 		local _, _, top_radius = trees.Sample(points, t1)
@@ -425,10 +440,10 @@ function banana.BuildBanana(config, rng)
 				span = rad(sheath_rng:Pick(config.sheath_span)),
 				t0 = sheath_rng:Range(0, 0.06),
 				t1 = t1,
-				layer = config.sheath_layer * i,
+				layer = sheath_layer * i,
 				flare = config.sheath_flare,
 				tile = config.stem_tile,
-				collar_span = 2.2 * config.petiole_radius / (top_radius + config.sheath_layer * i),
+				collar_span = 2.2 * petiole_radius / (top_radius + sheath_layer * i),
 				strips = 1,
 				columns = 10,
 				rows = 14,
@@ -464,7 +479,9 @@ function banana.BuildBanana(config, rng)
 		)
 	end
 
-	local dead = sheath_rng:Int(config.dead_sheaths[1], config.dead_sheaths[2])
+	local dead = math.floor(
+		sheath_rng:Int(config.dead_sheaths[1], config.dead_sheaths[2]) * maturity ^ 1.5 + 0.5
+	)
 	local highest = 1 - config.crown_drop - 0.05
 	local dead_tops = {}
 
@@ -490,7 +507,7 @@ function banana.BuildBanana(config, rng)
 				span = rad(sheath_rng:Pick(config.dead_sheath_span)),
 				t0 = sheath_rng:Range(0, 0.1),
 				t1 = t1,
-				layer = config.sheath_layer * (count + j),
+				layer = sheath_layer * (count + j),
 				flare = 0,
 				tile = config.stem_tile,
 				strips = sheath_rng:Int(config.dead_strips[1], config.dead_strips[2]),
@@ -502,9 +519,9 @@ function banana.BuildBanana(config, rng)
 		)
 		dead_sheaths:ClearChain()
 
-		if sheath_rng:Next() < config.dead_blades then
-			local petiole = leaf_rng:Pick(config.petiole_length) * 0.15
-			local leaf_length = min(leaf_rng:Pick(config.leaf_length) * 0.7, top.y * 0.85)
+		if sheath_rng:Next() < config.dead_blades * maturity then
+			local petiole = leaf_rng:Pick(config.petiole_length) * size * 0.15
+			local leaf_length = min(leaf_rng:Pick(config.leaf_length) * size * 0.7, top.y * 0.85)
 			local spine = {}
 			local bend = top + out * petiole + UP * (petiole * 0.3)
 			local hang = (out * 0.08 - UP):GetNormalized()
@@ -555,7 +572,7 @@ function banana.BuildBanana(config, rng)
 	end
 
 	local root = trees.RootChain(points)
-	local height = top.pos.y + config.leaf_length[2] * 0.5
+	local height = top.pos.y + config.leaf_length[2] * size * 0.5
 	local parts = {
 		{
 			mesh = stem:Build{bend_height = height, name = "foliage_banana_stem", root_chain = root},
@@ -589,6 +606,7 @@ foliage.AddGenerator(
 	{
 		category = "trees",
 		defaults = {
+			maturity = 1,
 			stem_height = {1.6, 2.4},
 			stem_radius = 0.09,
 			stem_taper = 0.25,
