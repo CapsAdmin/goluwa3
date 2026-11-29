@@ -12,14 +12,17 @@ local raycast = import("goluwa/render3d/core/raycast.lua")
 local View = import("goluwa/render3d/core/view.lua")
 local Shot = import("goluwa/render3d/core/shot.lua")
 local process = import("goluwa/bindings/process.lua")
+local Vec2 = import("goluwa/structs/vec2.lua")
 local saved_views = {}
 local scene_name
 local scene_args
+local scene_anchors = {}
 local active_view
 
 event.AddListener("SceneLoad", "saved_views", function()
 	scene_name = nil
 	scene_args = nil
+	scene_anchors = {}
 end)
 
 function saved_views.SetSceneName(name, args)
@@ -40,6 +43,42 @@ function saved_views.SetScene(args)
 	end
 
 	saved_views.SetSceneName(name, args)
+end
+
+function saved_views.SetAnchors(anchors)
+	scene_anchors = anchors
+end
+
+function saved_views.FindAnchor(position)
+	local nearest, nearest_distance
+
+	for _, anchor in ipairs(scene_anchors) do
+		if
+			position.x >= anchor.min.x and
+			position.x <= anchor.max.x and
+			position.z >= anchor.min.z and
+			position.z <= anchor.max.z
+		then
+			return anchor
+		end
+
+		local distance = (Vec2(anchor.origin.x, anchor.origin.z) - Vec2(position.x, position.z)):GetLength()
+
+		if not nearest_distance or distance < nearest_distance then
+			nearest = anchor
+			nearest_distance = distance
+		end
+	end
+
+	return nearest
+end
+
+function saved_views.GetAnchor(name)
+	for _, anchor in ipairs(scene_anchors) do
+		if anchor.name == name then return anchor end
+	end
+
+	error("anchor " .. name .. " is not in the current scene", 0)
 end
 
 function saved_views.GetScene()
@@ -138,8 +177,11 @@ end
 function saved_views.Capture()
 	local camera = render3d.GetMainCamera()
 	local latitude, longitude = weather.GetLocation()
+	local position = camera:GetPosition():Copy()
+	local anchor = saved_views.FindAnchor(position)
 	local out = {
-		pos = camera:GetPosition():Copy(),
+		pos = anchor and position - anchor.origin or position,
+		anchor = anchor and anchor.name,
 		rot = camera:GetRotation():Copy(),
 		fov = camera:GetFOV(),
 		time = weather.GetTime(),
@@ -213,7 +255,7 @@ end
 
 function saved_views.GetProperties(entry)
 	return {
-		Position = entry.pos,
+		Position = entry.anchor and entry.pos + saved_views.GetAnchor(entry.anchor).origin or entry.pos,
 		Rotation = entry.rot,
 		FOV = entry.fov,
 		ExposureLock = entry.ev or false,
@@ -265,6 +307,8 @@ function saved_views.Format()
 	if args then
 		str = str .. "args = " .. luadata.Encode(args, true):gsub("^return ", ""):trim() .. "\n"
 	end
+
+	if capture.anchor then str = str .. "anchor = " .. capture.anchor .. "\n" end
 
 	str = str .. "pos = " .. tostring(capture.pos) .. "\n"
 	str = str .. "rot = " .. tostring(capture.rot) .. "\n"

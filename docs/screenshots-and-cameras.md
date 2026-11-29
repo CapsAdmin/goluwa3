@@ -39,6 +39,7 @@ The `saved_views` addon keeps named views per scene in `addons/saved_views/lua/v
 - `view <map> <name>` (or `view <name>` for the current scene) loads the scene if needed, sets time, location and the full climate, freezes the time scale and holds the camera with an active `View`; `viewoff` releases it. `viewshot [map] <name|all> [--out path] [--settle s] [--converge d]` captures views through `Shot.Capture` (run it as `luajit glw --3d --background --exit-on-error viewshot ...`).
 - From a script: `import("lua/saved_views.lua").Apply(map, name, cb, quiet)` (`map` is the scene key or its short name) loads the scene, sets the world and calls `cb(view, entry)` once loading has settled. `view` is the active `View`, so move it with `SetPosition`/`SetRotation`/`SetFOV`; `view:SetExposureLock(false)` restores auto exposure. Call `saved_views.Release()` or `system.ShutDown(0)` when done.
 - A scene is `loaders.loaded_map` or, for a procedural scene script, whatever it passes to `saved_views.SetScene(...)` at the top of its script.
+- A scene can register anchors with `saved_views.SetAnchors{{name, origin, min, max}, ...}`. A view captured inside an anchor's xz bounds (or else nearest its origin) stores `anchor` and a position relative to it, so moving that part of the scene keeps the view. Galleries anchor every segment.
 - Views are not exact: randomness and animation do not reproduce pixel for pixel, and surface conditions, fluid volumes, overlays and the eye exposure mode are not part of a view.
 
 ## Recording frames
