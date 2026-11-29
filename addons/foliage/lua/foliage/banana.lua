@@ -15,8 +15,8 @@ local function smoothstep(a, b, x)
 	return t * t * (3 - 2 * t)
 end
 
-local function blade_shape(t, exponent)
-	return (1 - abs(2 * t - 1) ^ exponent) ^ (1 / exponent)
+local function blade_shape(t, exponent, bias)
+	return (1 - abs(2 * t ^ bias - 1) ^ exponent) ^ (1 / exponent)
 end
 
 local function cuts_for_half(rng, leaf)
@@ -110,7 +110,7 @@ function banana.AddLeaf(mesh, rng, spine, side0, leaf)
 					local pos, dir, _, reach = trees.Sample(spine, leaf.blade_start + t * (1 - leaf.blade_start))
 					local side = (side0 - dir * side0:GetDot(dir)):GetNormalized():GetRotated(dir, leaf.twist * t)
 					local up = side:GetCross(dir)
-					local h = half_width * blade_shape(t, leaf.blade_shape)
+					local h = half_width * blade_shape(t, leaf.blade_shape, leaf.blade_bias)
 					local phase = t * wave_scale + wave_phase + leaf.wave_warp * (
 							sin(t * 5 + warp_phase[1]) + 0.5 * sin(t * 12 + warp_phase[2])
 						)
@@ -375,6 +375,7 @@ function banana.BuildBanana(config, rng)
 			length = leaf_length,
 			width = config.leaf_width * (0.55 + 0.45 * maturity),
 			blade_shape = config.blade_shape,
+			blade_bias = 1,
 			fold = rad(
 				lerp_range(config.fold, age) + (
 						config.wither_fold - lerp_range(config.fold, age)
