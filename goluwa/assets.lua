@@ -1067,7 +1067,11 @@ function assets.Load(path, options)
 	local ok, result = xpcall(load, debug.traceback, resolved, options)
 
 	if not ok then
-		if options.on_error then options.on_error(result) end
+		if options.on_error then
+			options.on_error(result)
+		else
+			wlog("failed to load %s: %s", resolved, result)
+		end
 
 		return nil
 	end
