@@ -1284,14 +1284,140 @@ Surface surface_at(vec2 uv) {
 	}
 )
 textures.AddKind(
-	"flat",
+	"banana_leaf",
 	{
-		width = 16,
-		height = 16,
-		defaults = {color = {0.5, 0.5, 0.5}, roughness = 0.6, transmission = 0.5, bump = 0},
+		width = 512,
+		height = 2048,
+		defaults = {
+			color_leaf = {0.4, 0.45, 0.15},
+			color_light = {0.5, 0.53, 0.22},
+			color_streak = {0.6, 0.56, 0.36},
+			color_midrib = {0.62, 0.62, 0.32},
+			color_yellow = {0.62, 0.56, 0.2},
+			color_necrotic = {0.4, 0.3, 0.17},
+			color_dry = {0.52, 0.44, 0.3},
+			color_dry_dark = {0.3, 0.23, 0.15},
+			color_bleached = {0.66, 0.62, 0.52},
+			pleats = 110,
+			vein_slant = 0.05,
+			yellowing = 0,
+			margin = 0,
+			dry = 0,
+			roughness = 0.5,
+			transmission = 1,
+			bump = 0.0012,
+		},
 		glsl = [[
 Surface surface_at(vec2 uv) {
-	return surface(COLOR, 1.0, 0.5, ROUGHNESS, TRANSMISSION);
+	float across = min(abs(uv.x - 0.5) * 2.0, 1.0);
+	int side = uv.x < 0.5 ? 0 : 1;
+	float vein_v = uv.y - VEIN_SLANT * across - 0.03 * across * across * across;
+	vein_v += fbm(vec2(across * 3.0 + float(side) * 11.0, uv.y * 9.0), 3) * 0.003;
+	float q = vein_v * PLEATS;
+	float pleat = fract(q);
+	float pleat_id = hash1(ivec2(int(floor(q)), side));
+	float ridge = sin(pleat * PI);
+	float vein_line = 1.0 - smoothstep(0.0, 0.07, min(pleat, 1.0 - pleat));
+	float fine = 0.5 + 0.5 * cos(q * TAU * 3.0);
+	vec2 along_vein = vec2(across * 5.0 + float(side) * 17.0, vein_v * PLEATS * 0.35);
+	float mottle = fbm(vec2(across * 2.5 + float(side) * 7.0, vein_v * 7.0), 5) * 0.5 + 0.5;
+	float streak = smoothstep(0.62, 0.82, fbm(along_vein, 4) * 0.5 + 0.5) * smoothstep(0.1, 0.4, across);
+
+	vec3 green = mix(COLOR_LEAF, COLOR_LIGHT, smoothstep(0.25, 0.85, mottle) * 0.8);
+	green *= 0.93 + 0.07 * ridge + (pleat_id - 0.5) * 0.04;
+	green = mix(green, COLOR_LIGHT, vein_line * 0.25 + fine * 0.04);
+	green = mix(green, COLOR_STREAK, streak * 0.55);
+
+	float yellow_noise = fbm(vec2(across * 3.0 + float(side) * 5.0, vein_v * 5.0) + 3.0, 4) * 0.5 + 0.5;
+	float yellow = smoothstep(1.0 - YELLOWING, 1.0 - YELLOWING + 0.3, yellow_noise * 0.6 + across * 0.4 + uv.y * 0.2);
+	green = mix(green, COLOR_YELLOW * (0.9 + 0.1 * ridge), yellow * YELLOWING);
+
+	float lobes = fbm(vec2(vein_v * 4.0, float(side) * 9.0), 4) * 0.5 + 0.5;
+	float edge_noise = fbm(vec2(vein_v * 16.0, across * 3.0 + float(side) * 9.0), 4) * 0.5 + 0.5;
+	float edge = 1.0 - across;
+	float margin_width = MARGIN * (0.1 + 4.0 * pow(lobes, 3.0)) * (0.8 + 0.4 * edge_noise);
+	float necrotic = MARGIN > 0.0 ? 1.0 - smoothstep(margin_width * 0.9, margin_width, edge) : 0.0;
+	float halo = MARGIN > 0.0 ? (1.0 - smoothstep(margin_width, margin_width * 2.2 + 0.05, edge)) * (1.0 - necrotic) : 0.0;
+	float necrotic_tone = fbm(vec2(vein_v * 30.0, across * 8.0), 3) * 0.5 + 0.5;
+	green = mix(green, COLOR_YELLOW * (0.9 + 0.1 * ridge), halo * halo * 0.7);
+	green = mix(green, mix(COLOR_NECROTIC, COLOR_DRY_DARK, necrotic_tone * 0.6) * (0.9 + 0.1 * ridge), necrotic);
+
+	float dry_streak = fbm(along_vein * vec2(0.6, 1.0) + 4.0, 4) * 0.5 + 0.5;
+	float dry_patch = fbm(vec2(across * 2.0 + float(side) * 3.0, vein_v * 4.0) + 8.0, 5) * 0.5 + 0.5;
+	vec3 dry = mix(COLOR_DRY, COLOR_DRY_DARK, smoothstep(0.4, 0.85, dry_streak) * 0.5 + smoothstep(0.55, 0.8, dry_patch) * 0.45);
+	dry = mix(dry, COLOR_BLEACHED, smoothstep(0.6, 0.85, 1.0 - dry_patch) * 0.35);
+	dry *= 0.95 + 0.05 * ridge - vein_line * 0.06;
+
+	float midrib_width = 0.035 * (1.0 - uv.y * 0.75);
+	float midrib = 1.0 - smoothstep(midrib_width, midrib_width * 1.7, across);
+	vec3 albedo = mix(green, dry, DRY);
+	albedo = mix(albedo, mix(COLOR_MIDRIB, COLOR_DRY * 1.1, DRY), midrib * (0.85 + 0.15 * fine));
+
+	float crumple = fbm(vec2(across * 6.0 + float(side) * 13.0, vein_v * 18.0) + 6.0, 4);
+	float height = (ridge * 0.6 + fine * 0.08 - vein_line * 0.25) * (1.0 - 0.6 * DRY) + midrib * 0.8 + mottle * 0.05 + crumple * DRY * 1.5;
+	float dead = max(DRY, necrotic);
+	float roughness = mix(ROUGHNESS + (mottle - 0.5) * 0.06 + streak * 0.1, 0.76, dead);
+	float tissue = (1.0 - (1.0 - smoothstep(0.0, 0.12, min(pleat, 1.0 - pleat))) * 0.4) * (0.9 + 0.1 * ridge) * (0.92 + 0.16 * (mottle - 0.5)) * (1.0 - fine * 0.06);
+	float green_transmission = tissue * (1.0 - streak * 0.3) * (1.0 + halo * 0.15);
+	green_transmission = mix(green_transmission, 0.12 + 0.1 * necrotic_tone, necrotic);
+	float dry_transmission = (0.35 + 0.3 * (1.0 - smoothstep(0.4, 0.85, dry_streak))) * (1.0 - smoothstep(0.55, 0.8, dry_patch) * 0.5) * (1.0 - vein_line * 0.3);
+	float transmission = TRANSMISSION * mix(green_transmission, dry_transmission, DRY) * (1.0 - midrib * 0.7);
+	return surface(albedo, 1.0, height, roughness, transmission);
+}
+]],
+	}
+)
+textures.AddKind(
+	"banana_sheath",
+	{
+		wrap = true,
+		width = 512,
+		height = 512,
+		defaults = {
+			color_base = {0.47, 0.5, 0.24},
+			color_pale = {0.6, 0.57, 0.36},
+			color_blotch = {0.2, 0.19, 0.11},
+			color_rust = {0.47, 0.26, 0.12},
+			color_dry = {0.56, 0.48, 0.37},
+			color_dry_dark = {0.3, 0.23, 0.15},
+			blotch = 0.35,
+			rust = 0.3,
+			pale = 0.3,
+			dry = 0,
+			roughness = 0.45,
+			bump = 0.002,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	float fibres = gnoise(uv * vec2(160.0, 5.0), ivec2(160, 5)) * 0.5 + 0.5;
+	float fine = gnoise(uv * vec2(420.0, 12.0), ivec2(420, 12)) * 0.5 + 0.5;
+	float detail = fbm(uv * 24.0, ivec2(24), 4) * 0.5 + 0.5;
+	vec2 warp = vec2(fbm(uv * vec2(4.0, 2.0), ivec2(4, 2), 3), 0.0) * 0.05;
+	float blotch_noise = fbm((uv + warp) * vec2(6.0, 2.0), ivec2(6, 2), 6) * 0.5 + 0.5;
+	blotch_noise += (gnoise(uv * vec2(40.0, 3.0), ivec2(40, 3)) * 0.5 + 0.5 - 0.5) * 0.25;
+	float blotch = smoothstep(0.62 - BLOTCH * 0.35, 0.72 - BLOTCH * 0.35, blotch_noise);
+	float pale_noise = fbm(uv * vec2(3.0, 1.0) + 5.0, ivec2(3, 1), 4) * 0.5 + 0.5;
+	vec3 spots = voronoi(uv * vec2(64.0, 40.0), ivec2(64, 40), 1.0);
+	float cluster = smoothstep(0.55, 0.75, fbm(uv * vec2(5.0, 3.0) + 2.0, ivec2(5, 3), 4) * 0.5 + 0.5);
+	float spot_size = mix(0.06, 0.22, hash1(ivec2(int(spots.z * 9973.0), 3)));
+	float rust = (1.0 - smoothstep(spot_size * 0.6, spot_size, spots.x)) * step(1.0 - RUST, spots.z) * cluster;
+
+	vec3 live = mix(COLOR_BASE, COLOR_PALE, smoothstep(0.4, 0.8, pale_noise) * PALE);
+	live *= 0.9 + 0.12 * fibres + 0.05 * fine;
+	live = mix(live, COLOR_BLOTCH * (0.8 + 0.4 * detail), blotch * (0.75 + 0.25 * fibres));
+	live = mix(live, COLOR_RUST * (0.8 + 0.4 * detail), rust * 0.85);
+
+	float dry_streak = gnoise(uv * vec2(60.0, 3.0) + 9.0, ivec2(60, 3)) * 0.5 + 0.5;
+	vec3 dry = mix(COLOR_DRY, COLOR_DRY_DARK, smoothstep(0.45, 0.85, dry_streak) * 0.8 + blotch * 0.3);
+	dry *= 0.82 + 0.25 * fibres + 0.08 * fine;
+	dry = mix(dry, COLOR_PALE * 1.15, smoothstep(0.65, 0.9, pale_noise) * 0.35);
+
+	vec3 albedo = mix(live, dry, DRY);
+	float height = fibres * 0.5 + fine * 0.25 + detail * 0.15 - blotch * 0.1;
+	float roughness = mix(ROUGHNESS + blotch * 0.15 + rust * 0.1, 0.78, DRY);
+	float live_transmission = (0.75 + 0.25 * fibres) * (1.0 - blotch * 0.7) * (1.0 - rust * 0.8);
+	float dry_transmission = (0.45 + 0.55 * fibres * fine) * (1.0 - smoothstep(0.45, 0.85, dry_streak) * 0.6);
+	return surface(albedo, 1.0, height, roughness, mix(live_transmission, dry_transmission, DRY));
 }
 ]],
 	}

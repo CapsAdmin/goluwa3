@@ -196,6 +196,7 @@ function banana.AddSheath(mesh, rng, points, stem_length, sheath)
 		local hangs = rng:Next() < sheath.hang
 		local bend = sheath.peel * rng:Range(0.2, 1) * rad(hangs and 165 or 55)
 		local phase = rng:Next()
+		local u_offset, v_offset = rng:Next(), rng:Next()
 		local grid = {}
 		local radial_offset, height = 0, 0
 
@@ -239,7 +240,16 @@ function banana.AddSheath(mesh, rng, points, stem_length, sheath)
 				local a = a_center + (j / sheath.columns * 2 - 1) * width
 				local radial = e1 * cos(a) + e2 * sin(a)
 				local p = axis + radial * radius
-				row[j] = mesh:Vertex(p.x, p.y, p.z, radial.x, radial.y, radial.z, j / sheath.columns, v)
+				row[j] = mesh:Vertex(
+					p.x,
+					p.y,
+					p.z,
+					radial.x,
+					radial.y,
+					radial.z,
+					u_offset + (a - a_center) * radius / sheath.tile,
+					v_offset + height / sheath.tile
+				)
 			end
 		end
 
@@ -264,7 +274,9 @@ function banana.BuildBanana(config, rng)
 	local stem = MeshBuilder.New()
 	local sheaths = MeshBuilder.New()
 	local leaves = MeshBuilder.New()
+	local old = MeshBuilder.New()
 	local dry = MeshBuilder.New()
+	local dead_sheaths = MeshBuilder.New()
 	local stem_height = stem_rng:Pick(config.stem_height)
 	local azimuth = stem_rng:Next() * math.pi * 2
 	local lean = rad(stem_rng:Pick(config.lean))
@@ -415,6 +427,7 @@ function banana.BuildBanana(config, rng)
 				t1 = t1,
 				layer = config.sheath_layer * i,
 				flare = config.sheath_flare,
+				tile = config.stem_tile,
 				collar_span = 2.2 * config.petiole_radius / (top_radius + config.sheath_layer * i),
 				strips = 1,
 				columns = 10,
@@ -442,7 +455,13 @@ function banana.BuildBanana(config, rng)
 		add_petiole(spine, blade_start)
 		local leaf = leaf_settings(leaf_length, age, wither)
 		leaf.blade_start = blade_start
-		banana.AddLeaf(wither > 0.5 and dry or leaves, leaf_rng, spine, Vec3(-out.z, 0, out.x), leaf)
+		banana.AddLeaf(
+			wither > 0.5 and dry or age > config.old_age and old or leaves,
+			leaf_rng,
+			spine,
+			Vec3(-out.z, 0, out.x),
+			leaf
+		)
 	end
 
 	local dead = sheath_rng:Int(config.dead_sheaths[1], config.dead_sheaths[2])
@@ -460,9 +479,9 @@ function banana.BuildBanana(config, rng)
 	for j, t1 in ipairs(dead_tops) do
 		local yaw = sheath_rng:Next() * math.pi * 2
 		local out = Vec3(cos(yaw), 0, sin(yaw))
-		dry:SetChain(unpack(stem_chain))
+		dead_sheaths:SetChain(unpack(stem_chain))
 		local top = banana.AddSheath(
-			dry,
+			dead_sheaths,
 			sheath_rng,
 			points,
 			stem_height,
@@ -473,6 +492,7 @@ function banana.BuildBanana(config, rng)
 				t1 = t1,
 				layer = config.sheath_layer * (count + j),
 				flare = 0,
+				tile = config.stem_tile,
 				strips = sheath_rng:Int(config.dead_strips[1], config.dead_strips[2]),
 				columns = 3,
 				rows = 16,
@@ -480,7 +500,7 @@ function banana.BuildBanana(config, rng)
 				hang = config.hang,
 			}
 		)
-		dry:ClearChain()
+		dead_sheaths:ClearChain()
 
 		if sheath_rng:Next() < config.dead_blades then
 			local petiole = leaf_rng:Pick(config.petiole_length) * 0.15
@@ -545,17 +565,20 @@ function banana.BuildBanana(config, rng)
 			mesh = sheaths:Build{bend_height = height, name = "foliage_banana_sheaths", root_chain = root},
 			material = foliage.GetMaterial(config.sheath_material),
 		},
-		{
-			mesh = leaves:Build{bend_height = height, name = "foliage_banana_leaves", root_chain = root},
-			material = foliage.GetMaterial(config.leaf_material),
-		},
 	}
 
-	if not dry:IsEmpty() then
-		parts[#parts + 1] = {
-			mesh = dry:Build{bend_height = height, name = "foliage_banana_dry", root_chain = root},
-			material = foliage.GetMaterial(config.dry_material),
-		}
+	for _, part in ipairs{
+		{leaves, "foliage_banana_leaves", config.leaf_material},
+		{old, "foliage_banana_old_leaves", config.old_leaf_material},
+		{dry, "foliage_banana_dry", config.dry_material},
+		{dead_sheaths, "foliage_banana_dead_sheaths", config.dead_sheath_material},
+	} do
+		if not part[1]:IsEmpty() then
+			parts[#parts + 1] = {
+				mesh = part[1]:Build{bend_height = height, name = part[2], root_chain = root},
+				material = foliage.GetMaterial(part[3]),
+			}
+		end
 	end
 
 	return parts
@@ -608,6 +631,9 @@ foliage.AddGenerator(
 			leaf_columns = 6,
 			leaf_flex = 0.35,
 			leaf_material = "banana_leaf",
+			old_leaf_material = "banana_leaf_old",
+			old_age = 0.6,
+			dead_sheath_material = "banana_sheath_dry",
 			sheath_material = "banana_sheath",
 			sheath_span = {300, 350},
 			sheath_layer = 0.006,

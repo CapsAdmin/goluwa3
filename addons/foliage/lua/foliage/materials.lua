@@ -283,37 +283,66 @@ add(
 )
 
 do
-	local function flat(config)
+	local function maps(kind, config, transmission)
 		return {
-			albedo = {"flat", config},
-			normal = {"flat", config},
-			roughness = {"flat", config},
+			albedo = {kind, config},
+			normal = {kind, config},
+			roughness = {kind, config},
+			transmission = transmission and {kind, config} or nil,
 		}
 	end
 
+	local SHEATH = leaves{DiffuseTransmission = 0.12, BentNormals = false}
 	add(
 		"banana_stem",
-		{textures = flat{color = {0.42, 0.5, 0.25}, roughness = 0.7}, material = BARK}
+		{
+			textures = maps(
+				"banana_sheath",
+				{
+					seed = 41,
+					blotch = -0.4,
+					rust = 0.1,
+					pale = 0.5,
+					color_base = {0.5, 0.53, 0.22},
+				}
+			),
+			material = BARK,
+		}
 	)
 	add(
 		"banana_sheath",
+		{textures = maps("banana_sheath", {seed = 42}, true), material = SHEATH}
+	)
+	add(
+		"banana_sheath_dry",
 		{
-			textures = flat{color = {0.45, 0.52, 0.28}, roughness = 0.6},
-			material = leaves{DiffuseTransmission = 0.3},
+			textures = maps("banana_sheath", {seed = 43, dry = 1}, true),
+			material = leaves{
+				DiffuseTransmission = 0.3,
+				BentNormals = false,
+				TransmissionColor = Color(1.1, 0.95, 0.7, 1),
+			},
 		}
 	)
 	add(
 		"banana_leaf",
 		{
-			textures = flat{color = {0.3, 0.52, 0.12}, roughness = 0.55},
-			material = leaves{DiffuseTransmission = 0.5},
+			textures = maps("banana_leaf", {seed = 44}, true),
+			material = leaves{DiffuseTransmission = 0.4, TransmissionColor = Color(0.7, 1.2, 0.3, 1)},
+		}
+	)
+	add(
+		"banana_leaf_old",
+		{
+			textures = maps("banana_leaf", {seed = 45, yellowing = 0.45, margin = 0.08}, true),
+			material = leaves{DiffuseTransmission = 0.38, TransmissionColor = Color(1, 1.05, 0.5, 1)},
 		}
 	)
 	add(
 		"banana_leaf_dry",
 		{
-			textures = flat{color = {0.5, 0.38, 0.2}, roughness = 0.8},
-			material = leaves{DiffuseTransmission = 0.2, TransmissionColor = Color(1.1, 0.95, 0.6, 1)},
+			textures = maps("banana_leaf", {seed = 46, dry = 1}, true),
+			material = leaves{DiffuseTransmission = 0.25, TransmissionColor = Color(1.1, 0.95, 0.6, 1)},
 		}
 	)
 end
