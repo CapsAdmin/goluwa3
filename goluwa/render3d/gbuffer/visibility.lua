@@ -769,7 +769,7 @@ do
 			Block = job_block,
 			Write = write_job_block,
 			Shader = build_vertex_glsl(
-					kinds[visibility.KIND_MULTI_DRAW].build(0).vertex,
+					kinds[visibility.KIND_MULTI_DRAW].build(0).Vertex,
 					"#define VERTEX_ANIMATION_RECORD visibility_offset\n#define VERTEX_ANIMATION_PREVIOUS_RECORD visibility_previous_offset",
 					visibility.KIND_MULTI_DRAW
 				) .. string.format(
