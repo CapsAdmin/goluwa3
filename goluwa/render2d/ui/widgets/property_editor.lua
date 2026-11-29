@@ -766,6 +766,7 @@ function META:create_control(node, path, key)
 		shared.DragPrecisionBoost = node.DragPrecisionBoost
 		shared.ShowStepper = node.ShowStepper == true
 		shared.ShowSlider = node.ShowSlider == true
+		shared.Logarithmic = node.Logarithmic == true
 		shared.Cursor = node.Cursor or "vertical_resize"
 		shared.Size = size
 		shared.MinSize = size

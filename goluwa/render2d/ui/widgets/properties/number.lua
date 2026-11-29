@@ -22,6 +22,7 @@ META:GetSet("DragPrecisionBoost", 2)
 META:GetSet("ShowStepper", false)
 META:GetSet("StepperVertical", false)
 META:GetSet("ShowSlider", false)
+META:GetSet("Logarithmic", false)
 META:EndStorable()
 
 local function format_number(value, precision)
@@ -45,7 +46,9 @@ local function draw_slider_background(field, value)
 	local y = total_size.y - slider_height
 	local min = field:GetMin()
 	local max = field:GetMax()
-	local fraction = math.clamp((value - min) / (max - min), 0, 1)
+	local fraction = field.Logarithmic and
+		math.clamp(math.log(value / min) / math.log(max / min), 0, 1) or
+		math.clamp((value - min) / (max - min), 0, 1)
 	theme.active:DrawRoundRect(0, y, total_size.x, slider_height, 0, theme.active:GetColor("surface_alt"), 0.3)
 	theme.active:DrawRoundRect(
 		0,
@@ -173,6 +176,10 @@ do
 		local min = self:GetMin()
 		local max = self:GetMax()
 
+		if self.Logarithmic then
+			return math.log(max / min) / select(2, render2d.GetSize()), false
+		end
+
 		if min ~= -math.huge and max ~= math.huge then
 			local screen_rate = (max - min) / select(2, render2d.GetSize())
 
@@ -198,7 +205,9 @@ do
 
 		if input.IsShiftDown() then rate = rate * 10 end
 
-		local value = math.clamp(field._drag_value - frame_delta.y * rate, field:GetMin(), field:GetMax())
+		local value = field.Logarithmic and
+			math.clamp(field._drag_value * math.exp(-frame_delta.y * rate), field:GetMin(), field:GetMax()) or
+			math.clamp(field._drag_value - frame_delta.y * rate, field:GetMin(), field:GetMax())
 		field._drag_value = value
 
 		if input.IsControlDown() then

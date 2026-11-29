@@ -378,6 +378,21 @@ T.Test2D("property_number drag rate is bounded by the screen height and accelera
 	free:Remove()
 end)
 
+T.Test2D("logarithmic property_number drags by ratios and spans its range over the screen height", function()
+	local PropertyNumber = import("goluwa/render2d/ui/widgets/properties/number.lua")
+	local Vec2 = import("goluwa/structs/vec2.lua")
+	local height = select(2, import("goluwa/render2d/render2d.lua").GetSize())
+	local field = PropertyNumber{Value = 1000, Min = 100, Max = 100000, Precision = 3, Logarithmic = true}
+	field._drag_value = 100
+	T(PropertyNumber.OnDragValue(Vec2(0, -height), field))["~"](100000, 1e-3)
+	field._drag_value = 1000
+	local up = PropertyNumber.OnDragValue(Vec2(0, -height / 3), field)
+	T(up)["~"](10000, 1e-3)
+	field._drag_value = 1000
+	T(PropertyNumber.OnDragValue(Vec2(0, height / 3), field))["~"](100, 1e-3)
+	field:Remove()
+end)
+
 T.Test2D("vector component fields open the vector's context menu so reset restores the default", function()
 	local Vector = import("goluwa/render2d/ui/widgets/properties/vector.lua")
 	local vec = Vector{
