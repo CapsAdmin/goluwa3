@@ -369,6 +369,50 @@ do
 	} do
 		add(variant[1], {textures = maps("banana_leaf", variant[2], true), material = variant[3]})
 	end
+
+	local DONG = {
+		seed = 61,
+		color_leaf = {0.3, 0.48, 0.16},
+		color_light = {0.42, 0.6, 0.26},
+		color_streak = {0.4, 0.58, 0.25},
+		color_midrib = {0.66, 0.74, 0.46},
+		pleats = 90,
+		vein_slant = 0.35,
+		roughness = 0.35,
+		bump = 0.0008,
+	}
+	add(
+		"dong_stalk",
+		{
+			textures = maps(
+				"banana_sheath",
+				{
+					seed = 62,
+					blotch = -0.6,
+					rust = 0,
+					pale = 0.35,
+					color_base = {0.5, 0.64, 0.3},
+					roughness = 0.4,
+				}
+			),
+			material = BARK,
+		}
+	)
+	add("dong_leaf", {textures = maps("banana_leaf", DONG, true), material = GREEN})
+	add(
+		"dong_leaf_old",
+		{
+			textures = maps("banana_leaf", merge(DONG, {seed = 63, yellowing = 0.6, margin = 0.06}), true),
+			material = YELLOW,
+		}
+	)
+	add(
+		"dong_leaf_dry",
+		{
+			textures = maps("banana_leaf", merge(DONG, {seed = 64, dry = 1}), true),
+			material = DRY,
+		}
+	)
 end
 
 add(
