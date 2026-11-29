@@ -112,6 +112,10 @@ function MeshBuilder:GetVertexCount()
 	return self.vertex_count
 end
 
+function MeshBuilder:GetIndexCount()
+	return self.index_count
+end
+
 function MeshBuilder:IsEmpty()
 	return self.index_count == 0
 end
@@ -166,6 +170,39 @@ function MeshBuilder:BuildNormals(first_vertex, first_index)
 
 		if length > 0 then
 			n[0], n[1], n[2] = n[0] / length, n[1] / length, n[2] / length
+		end
+	end
+end
+
+function MeshBuilder:WeldNormals(first_vertex)
+	local vertices = self.vertices
+	local groups = {}
+
+	for i = first_vertex or 0, self.vertex_count - 1 do
+		local p = vertices[i].position
+		local key = math.floor(p[0] * 10000 + 0.5) .. "," .. math.floor(p[1] * 10000 + 0.5) .. "," .. math.floor(p[2] * 10000 + 0.5)
+		local group = groups[key]
+
+		if group then group[#group + 1] = i else groups[key] = {i} end
+	end
+
+	for _, group in pairs(groups) do
+		if group[2] then
+			local x, y, z = 0, 0, 0
+
+			for _, i in ipairs(group) do
+				local n = vertices[i].normal
+				x, y, z = x + n[0], y + n[1], z + n[2]
+			end
+
+			local length = sqrt(x * x + y * y + z * z)
+
+			if length > 0 then
+				for _, i in ipairs(group) do
+					local n = vertices[i].normal
+					n[0], n[1], n[2] = x / length, y / length, z / length
+				end
+			end
 		end
 	end
 end
@@ -330,6 +367,7 @@ function MeshBuilder:Build(options)
 	end
 
 	vertex_math.BuildTangents(vertices, vertex_count, indices, index_count)
+
 	if self.chain_vertices < vertex_count then
 		vegetation_pivots.ComputeArray(vertices, vertex_count, indices, index_count, true)
 	end
