@@ -22,6 +22,14 @@ local function build_default_sampler()
 	}
 end
 
+local EQUIRECT = [[
+	vec3 get_equirect_dir(vec2 uv) {
+		float phi = (0.75 - uv.x) * 2.0 * 3.14159265359;
+		float theta = uv.y * 3.14159265359;
+		return vec3(sin(theta) * sin(phi), cos(theta), sin(theta) * cos(phi));
+	}
+]]
+
 local function build_texture_paths(material_path)
 	local stem = material_path:match("([^/]+)%.lua$") or material_path:match("([^/]+)$")
 	local root = "textures/examples/material_showcase/" .. stem
@@ -64,7 +72,7 @@ local function register_material(entry)
 					srgb = get("srgb", channel.srgb),
 					sampler = get("sampler", build_default_sampler()),
 				}
-				texture:Shade(shader, {header = config.Shared})
+				texture:Shade("vec3 n = get_equirect_dir(uv);\nvec3 p = n * 3.0;\n" .. shader, {header = EQUIRECT .. config.Shared})
 				return texture
 			end)
 		end
@@ -177,13 +185,6 @@ local shared = [[
 			);
 		}
 
-		vec3 get_equirect_dir(vec2 uv) {
-			float phi = (0.75 - uv.x) * 2.0 * 3.14159265359;
-			float theta = uv.y * 3.14159265359;
-			return vec3(sin(theta) * sin(phi), cos(theta), sin(theta) * cos(phi));
-		}
-		#define p (get_equirect_dir(uv) * 3.0)
-		#define n get_equirect_dir(uv)
 ]]
 local grain_shared = [[
 	#define TEXELS 1024.0
@@ -636,14 +637,14 @@ local showcase_materials = {
 			Albedo = [[
 					float n1 = perlin_noise(p * 12.0) * 0.5 + 0.5;
 					float n2 = perlin_noise(p * 28.0 + vec3(7.0)) * 0.5 + 0.5;
-					float n = 0.6 * n1 + 0.4 * n2;
-					vec3 base = mix(vec3(0.18, 0.17, 0.16), vec3(0.50, 0.48, 0.45), n);
+					float g = 0.6 * n1 + 0.4 * n2;
+					vec3 base = mix(vec3(0.18, 0.17, 0.16), vec3(0.50, 0.48, 0.45), g);
 					return vec4(base, 1.0);
 				]],
 			Metallic = "return vec4(0.0);",
 			Roughness = [[
-					float n = 0.6 * (perlin_noise(p * 12.0) * 0.5 + 0.5) + 0.4 * (perlin_noise(p * 28.0 + vec3(7.0)) * 0.5 + 0.5);
-					return vec4(0.8 + 0.12 * n);
+					float g = 0.6 * (perlin_noise(p * 12.0) * 0.5 + 0.5) + 0.4 * (perlin_noise(p * 28.0 + vec3(7.0)) * 0.5 + 0.5);
+					return vec4(0.8 + 0.12 * g);
 				]],
 			Normal = "return vec4(getDetailNormal(p, n, 0.8) * 0.5 + 0.5, 1.0);",
 		},
