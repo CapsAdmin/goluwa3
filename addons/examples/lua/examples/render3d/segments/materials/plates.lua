@@ -1,12 +1,8 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
-local Entity = import("goluwa/entities/entity.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
-local weather = import("goluwa/render3d/weather/weather.lua")
-local root = Entity.New{Name = "reflection_plates"}
-local STATIC = {MotionType = "static"}
+local gallery = import("lua/examples/gallery.lua")
 local SPACING = 2.4
-weather.SetSunDirection(Vec3(0.8, 0.55, -0.25):GetNormalized())
 local shared = [[
 	#define TEXELS 1024.0
 
@@ -92,10 +88,7 @@ local plates = {
 	{name = "rough_0_5", config = {Roughness = 0.5}},
 	{name = "normal_clear", config = {Roughness = 0, Normal = normal}},
 	{name = "normal_rough_0_5", config = {Roughness = 0.5, Normal = normal}},
-	{
-		name = "normal_varying",
-		config = {Roughness = gradient_roughness, Normal = normal},
-	},
+	{name = "normal_varying", config = {Roughness = gradient_roughness, Normal = normal}},
 	{name = "varying", config = {Roughness = gradient_roughness}},
 	{
 		name = "dirty",
@@ -106,43 +99,6 @@ local plates = {
 		},
 	},
 }
-
-for index, plate in ipairs(plates) do
-	shapes.Box{
-		Name = "plate_" .. plate.name,
-		Parent = root,
-		Position = Vec3((index - (#plates + 1) / 2) * SPACING, 1.3, 0),
-		Rotation = QuatDeg3(22, 0, 0),
-		Size = Vec3(2, 2, 0.06),
-		Material = plate_material(plate.config),
-		RigidBody = STATIC,
-	}
-end
-
-shapes.Box{
-	Name = "floor",
-	Parent = root,
-	Position = Vec3(0, -0.5, 4),
-	Size = Vec3(40, 1, 40),
-	Material = shapes.Material{
-		Color = [[
-			vec2 cell = floor(uv * 40.0);
-			float checker = mod(cell.x + cell.y, 2.0);
-			return vec4(vec3(mix(0.05, 0.4, checker)), 1.0);
-		]],
-		Roughness = 0.7,
-		Metallic = 0,
-	},
-	RigidBody = STATIC,
-}
-shapes.Box{
-	Name = "dark_mat",
-	Parent = root,
-	Position = Vec3((6.5 - (#plates + 1) / 2) * SPACING, 0.005, 2.5),
-	Size = Vec3(SPACING * 2, 0.01, 4.5),
-	Material = shapes.Material{Color = Color(0.02, 0.02, 0.02, 1), Roughness = 0.9, Metallic = 0},
-	RigidBody = STATIC,
-}
 local ball_colors = {
 	Color(1, 0.1, 0.05, 1),
 	Color(0.95, 0.85, 0.1, 1),
@@ -151,18 +107,38 @@ local ball_colors = {
 	Color(0.6, 0.15, 1, 1),
 	Color(1, 0.1, 0.6, 1),
 }
+return {
+	title = "Reflection plates",
+	lines = {
+		"tilted metal plates: clear, rough, bumpy, roughness gradients and dirt",
+		"coloured balls and a black mat in front give them something to reflect",
+	},
+	size = Vec3(20, 3, 8),
+	center = Vec3(0, 0, 1.5),
+	build = function(seg)
+		seg:Box(
+			"floor",
+			Vec3(0, -0.09, 1.5),
+			Vec3(20, 0.2, 8),
+			shapes.Material{
+				Color = [[
+					vec2 cell = floor(uv * 40.0);
+					float checker = mod(cell.x + cell.y, 2.0);
+					return vec4(vec3(mix(0.05, 0.4, checker)), 1.0);
+				]],
+				Roughness = 0.7,
+				Metallic = 0,
+			}
+		)
 
-for index = 1, #ball_colors do
-	shapes.Sphere{
-		Name = "ball_" .. index,
-		Parent = root,
-		Position = Vec3((index - (#ball_colors + 1) / 2) * SPACING, 0.5, 2.2),
-		Radius = 0.5,
-		Material = shapes.Material{
-			Color = ball_colors[index],
-			Roughness = 0.5,
-			Metallic = 0,
-		},
-		RigidBody = STATIC,
-	}
-end
+		for index, plate in ipairs(plates) do
+			seg:Box("plate_" .. plate.name, Vec3((index - (#plates + 1) / 2) * SPACING, 1.3, 0), Vec3(2, 2, 0.06), plate_material(plate.config), QuatDeg3(22, 0, 0))
+		end
+
+		seg:Box("dark_mat", Vec3((6.5 - (#plates + 1) / 2) * SPACING, 0.015, 2.5), Vec3(SPACING * 2, 0.01, 4.5), gallery.Material(Color(0.02, 0.02, 0.02, 1), 0.9))
+
+		for index, color in ipairs(ball_colors) do
+			seg:Sphere("ball_" .. index, Vec3((index - (#ball_colors + 1) / 2) * SPACING, 0.5, 2.2), 0.5, gallery.Material(color, 0.5))
+		end
+	end,
+}
