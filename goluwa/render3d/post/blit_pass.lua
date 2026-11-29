@@ -195,6 +195,11 @@ local ADAPTATION_GLSL = [[
 	float adaptation_stops(float ev, float scotopic_ratio) {
 		return adaptation_monotone(clamp(ev, ADAPTATION_EV_MIN, ADAPTATION_EV_MAX), scotopic_ratio) - adaptation_monotone(ADAPTATION_ANCHOR_EV, scotopic_ratio);
 	}
+
+	float brightness_stops(float ev) {
+		float key = 1.03 - 2.0 / (2.0 + log10_of(exp2(ev - 3.0) + 1.0));
+		return max(log2(key / 0.18), 0.0);
+	}
 ]]
 local WHITE_BALANCE_GLSL = [[
 
@@ -362,11 +367,13 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 			log2_to_ev(log_sum / float(GRID_X * GRID_Y)) :
 			log2_to_ev(log2(max(light_sum / max(weight_sum, 1.0), 1e-6)));
 		float ev;
+		float lift = 1.0;
 
 		if (compute.eye != 0) {
 			float adapting_ev = clamp(metered_ev, compute.min_ev, compute.max_ev);
 			float scotopic_ratio = exp2((log_scotopic_sum - log_sum) / float(GRID_X * GRID_Y));
 			ev = adapting_ev - adaptation_stops(adapting_ev, scotopic_ratio) - compute.compensation;
+			lift = exp2(compute.brightness_boost * brightness_stops(adapting_ev));
 		} else {
 			ev = clamp(metered_ev - compute.compensation, compute.min_ev, compute.max_ev);
 		}
@@ -379,17 +386,20 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 		if (!(prev.r > 0.0)) prev.b = metered_ev;
 
 		if (compute.hold != 0 && prev.r > 0.0) {
-			imageStore(out_exposure, ivec2(0, 0), vec4(prev.r, metered_ev, prev.b, 1.0));
+			imageStore(out_exposure, ivec2(0, 0), vec4(prev.r, metered_ev, prev.b, prev.a));
 			return;
 		}
 
-		if (!(prev.r > 0.0) || compute.lock != 0) prev.r = exp2(log_target);
+		if (!(prev.r > 0.0) || compute.lock != 0) {
+			prev.r = exp2(log_target);
+			prev.a = lift;
+		}
 
 		float log_prev = log2(prev.r);
 		float tau = log_target > log_prev ? compute.tau_darken : compute.tau_brighten;
 		float k = 1.0 - exp(-compute.dt / tau);
 		float adapted_k = 1.0 - exp(-compute.dt / (metered_ev < prev.b ? compute.tau_darken : compute.tau_brighten));
-		imageStore(out_exposure, ivec2(0, 0), vec4(exp2(log_prev + (log_target - log_prev) * k), metered_ev, prev.b + (metered_ev - prev.b) * adapted_k, 1.0));
+		imageStore(out_exposure, ivec2(0, 0), vec4(exp2(log_prev + (log_target - log_prev) * k), metered_ev, prev.b + (metered_ev - prev.b) * adapted_k, prev.a + (lift - prev.a) * adapted_k));
 	}
 ]]
 local exposure_feedback_pass = {
@@ -432,6 +442,7 @@ local exposure_feedback_pass = {
 		{"hold", "int"},
 		{"compensation", "float"},
 		{"eye", "int"},
+		{"brightness_boost", "float"},
 		{"min_ev", "float"},
 		{"max_ev", "float"},
 		{"high_percent", "float"},
@@ -450,6 +461,7 @@ local exposure_feedback_pass = {
 		block.hold = view and view.ExposureHold and 1 or 0
 		block.compensation = view and view.ExposureCompensation or exposure_model.GetCompensation()
 		block.eye = eye and 1 or 0
+		block.brightness_boost = exposure_model.Get("eye.brightness_boost")
 		block.min_ev = min_ev
 		block.max_ev = max_ev
 		block.high_percent = meter.high_percent
@@ -718,6 +730,12 @@ local compute_shader = [[
 			uint h = pcg_hash(uint(pos.x) + pcg_hash(uint(pos.y) + pcg_hash(uint(compute.frame))));
 			float grain = float(h & 0xffffu) / 65535.0 + float(h >> 16) / 65535.0 - 1.0;
 			col *= 1.0 + 0.006 * sqrt(max(iso / 100.0 - 1.0, 0.0)) * grain;
+		}
+
+		if (compute.debug_passthrough == 0 && compute.has_exposure_tex != 0) {
+			float lift = texture(exposure_tex, vec2(0.5)).a;
+			float shown = max(luminance(col) * exposure, 0.0);
+			col *= lift * (1.0 + shown) / (1.0 + lift * shown);
 		}
 
 		if (compute.test_chart != 0) col = test_chart(uv) / exposure;

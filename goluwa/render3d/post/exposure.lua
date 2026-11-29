@@ -147,6 +147,16 @@ define(
 	}
 )
 define(
+	"eye.brightness_boost",
+	1,
+	{
+		group = "Eye",
+		min = 0,
+		max = 2,
+		help = "how much brighter bright scenes look: adaptation does not fully discount the light, so a sunlit scene looks brighter than a lamp lit room. It follows Krawczyk et al. (2005), whose key rises from 18% at about 1 cd/m2 to about 70% in daylight, shown through a Reinhard curve: in daylight shadows are lifted about 1.9 stops, middle grey about 1.4, and highlights less the brighter they are, so they do not clip. 0 shows every photopic scene's average at middle grey",
+	}
+)
+define(
 	"eye.viewer_adaptation",
 	0.33,
 	{
