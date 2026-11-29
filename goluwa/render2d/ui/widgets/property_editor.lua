@@ -452,8 +452,11 @@ function META:GetKeyWidth()
 end
 
 function META:SetKeyWidth(width)
+	self.KeyWidth = width
 	self._key_width = width
-	self:apply_shared_key_width()
+
+	if self._category_key_columns then self:apply_shared_key_width() end
+
 	return self
 end
 
