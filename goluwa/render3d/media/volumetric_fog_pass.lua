@@ -1089,8 +1089,8 @@ local composite_pass = {
 				set_color(vec4(min(color * pre_exposure, vec3(65504.0)), scene.a));
 			}
 		]],
-	OnPreDraw = function(self, cmd, frame)
-		froxel_fog.BindVolume(self, frame)
+	OnPreDraw = function(self, cmd, frame, desc)
+		froxel_fog.BindVolume(self, desc)
 	end,
 }
 return RenderPass.RegisterPass{
