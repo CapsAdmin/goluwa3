@@ -1,1 +1,1 @@
-return {dependencies = {"saved_views", "game", "foliage", "earth", "source_loader"}}
+return {dependencies = {"saved_views", "game", "foliage", "props", "earth", "source_loader"}}
