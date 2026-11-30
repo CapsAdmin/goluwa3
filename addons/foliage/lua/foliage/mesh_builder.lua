@@ -22,6 +22,7 @@ function MeshBuilder.New()
 			r = 0,
 			g = 0,
 			b = 1,
+			blend = 0,
 		},
 		MeshBuilder
 	)
@@ -29,6 +30,10 @@ end
 
 function MeshBuilder:SetColor(flutter, phase, stiffness)
 	self.r, self.g, self.b = flutter, phase, stiffness
+end
+
+function MeshBuilder:SetTextureBlend(blend)
+	self.blend = blend
 end
 
 function MeshBuilder:SetChain(px, py, pz, mx, my, mz, tx, ty, tz)
@@ -82,7 +87,7 @@ function MeshBuilder:Vertex(px, py, pz, nx, ny, nz, u, v)
 	normal[0], normal[1], normal[2] = nx, ny, nz
 	uv[0], uv[1] = u, v
 	color[0], color[1], color[2], color[3] = self.r, self.g, self.b, 1
-	vertex.texture_blend = 0
+	vertex.texture_blend = self.blend
 	self.vertex_count = count + 1
 	return count
 end
@@ -254,6 +259,7 @@ do
 			end
 
 			self:SetColor(point[5] or 0, point[6] or 0, point[7] or 1)
+			self:SetTextureBlend(point[8] or 0)
 			ring_first[i] = self.vertex_count
 
 			for side = 0, sides do
@@ -303,6 +309,7 @@ do
 			end
 		end
 
+		self:SetTextureBlend(0)
 		return v
 	end
 end

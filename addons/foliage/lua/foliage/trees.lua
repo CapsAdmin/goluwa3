@@ -161,6 +161,8 @@ function trees.AddTube(wood, points, sides, tile, phase, stiffness, cap, v_offse
 			0,
 			phase,
 			stiffness(point),
+			point.blend or
+			0,
 		}
 	end
 
@@ -539,6 +541,14 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 			end
 		end
 
+		if config.young_radius then
+			local young = config.young_radius
+
+			for _, point in ipairs(tube_points) do
+				point.blend = 1 - math.clamp((point.radius - young[1]) / (young[2] - young[1]), 0, 1)
+			end
+		end
+
 		if config.lod > 0 then
 			tube_points = every_other_point(tube_points)
 			sides = max(3, floor(sides * 0.45))
@@ -769,6 +779,7 @@ local function species(overrides)
 		flex = 0.1,
 		min_radius = 0.004,
 		collar = 0.5,
+		young_radius = false,
 		tip_start = 0.6,
 		tip_taper = 0.75,
 		sides_per_meter = 90,
@@ -1077,6 +1088,7 @@ add_species(
 		flex = 0.16,
 		bark = "birch_bark",
 		bark_tile = 0.5,
+		young_radius = {0.012, 0.03},
 		leaves = leaves{
 			material = "birch_leaves",
 			level = 2,

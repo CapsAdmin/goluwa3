@@ -88,6 +88,8 @@ do
 		normal = "NormalTexture",
 		roughness = "RoughnessTexture",
 		transmission = "TransmissionTexture",
+		albedo2 = "Albedo2Texture",
+		normal2 = "Normal2Texture",
 	}
 
 	function foliage.GetTexturePath(name, channel)
@@ -107,7 +109,7 @@ do
 
 		for channel, texture in pairs(definition.textures) do
 			assert(TEXTURE_KEYS[channel], "unknown texture channel " .. channel)
-			textures.Register(foliage.GetTexturePath(name, channel), texture[1], channel, texture[2])
+			textures.Register(foliage.GetTexturePath(name, channel), texture[1], (channel:gsub("2$", "")), texture[2])
 		end
 
 		local material

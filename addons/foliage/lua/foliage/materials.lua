@@ -98,9 +98,9 @@ add(
 		lichen = 0.1,
 	}
 )
-add(
-	"birch_bark",
-	bark{
+
+do
+	local birch = bark{
 		seed = 13,
 		style = 2,
 		color_bark = {0.86, 0.85, 0.8},
@@ -109,7 +109,23 @@ add(
 		lichen = 0,
 		roughness = 0.7,
 	}
-)
+	local young = {
+		seed = 24,
+		style = 5,
+		rings = 6,
+		dots = 70,
+		spots = 0,
+		color_bark = {0.3, 0.17, 0.12},
+		color_ridge = {0.4, 0.24, 0.17},
+		color_crack = {0.62, 0.55, 0.48},
+		lichen = 0,
+		roughness = 0.55,
+	}
+	birch.textures.albedo2 = {"bark", young}
+	birch.textures.normal2 = {"bark", young}
+	add("birch_bark", birch)
+end
+
 add(
 	"palm_bark",
 	bark{
