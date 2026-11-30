@@ -1223,10 +1223,13 @@ function ShadowMap:UpdateCascadeLightMatrices(light_rotation, cascade_update_mas
 		local reach = cascade_idx <= #self.cascade_fixed_splits and
 			split_far or
 			self.current_shadow_distance
-		local near_margin = math.max(receiver_depth_span * 0.5, reach * 0.5)
 		local cull_near_margin = self.mode == "sun" and
 			SUN_CASTER_REACH or
 			math.max(receiver_depth_span * 4.0, reach * 2)
+		-- depth clamp flattens casters past the near plane, and the soft filter reads blocker distance from depth; a float map has the precision to keep them all
+		local near_margin = self.cascade[cascade_idx].format ~= "d16_unorm" and
+			cull_near_margin or
+			math.max(receiver_depth_span * 0.5, reach * 0.5)
 		local caster_min_z = min_z - far_margin
 		local caster_max_z = max_z + near_margin
 		local projection = Matrix44()
