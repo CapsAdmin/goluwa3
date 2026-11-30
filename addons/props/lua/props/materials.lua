@@ -1,0 +1,38 @@
+local props = import("lua/props/props.lua")
+
+local function surface(kind, config, material)
+	props.AddMaterial(
+		material.name,
+		{
+			textures = {
+				albedo = {kind, config},
+				normal = {kind, config},
+				roughness = {kind, config},
+			},
+			material = material.config,
+		}
+	)
+end
+
+local PLAIN = {MetallicMultiplier = 0, SpecularMultiplier = 0.5}
+local METAL = {MetallicMultiplier = 1}
+surface("plastic", {seed = 1, color = {0.72, 0.07, 0.05}}, {name = "plastic_red", config = PLAIN})
+surface("plastic", {seed = 2, color = {0.05, 0.22, 0.6}}, {name = "plastic_blue", config = PLAIN})
+surface(
+	"plastic",
+	{seed = 3, color = {0.86, 0.85, 0.8}, scuffs = 0.15, dirt = 0.45},
+	{name = "plastic_white", config = PLAIN}
+)
+surface("wood", {seed = 4}, {name = "wood_varnished", config = PLAIN})
+surface(
+	"wood",
+	{seed = 5, grey = 0.85, knots = 0.35, rings = 18, roughness = 0.75},
+	{name = "wood_weathered", config = PLAIN}
+)
+surface("metal", {seed = 6}, {name = "metal_steel", config = METAL})
+surface(
+	"metal",
+	{seed = 7, color = {0.2, 0.36, 0.26}, brushed = 0, roughness = 0.5, scratches = 0.6, stains = 0.35},
+	{name = "metal_painted_green", config = PLAIN}
+)
+return props.materials

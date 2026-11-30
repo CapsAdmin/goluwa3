@@ -1,6 +1,6 @@
 # Procedural assets
 
-Shared core for assets made in Lua from a seed and a config, with textures drawn on the gpu: `addons/procedural/` (`lua/procedural/`). Libraries built on it: `foliage` ([foliage.md](foliage.md)). Nothing is built until an asset is loaded.
+Shared core for assets made in Lua from a seed and a config, with textures drawn on the gpu: `addons/procedural/` (`lua/procedural/`). Libraries built on it: `foliage` ([foliage.md](foliage.md)) and `props` (furniture, `addons/props/`). Nothing is built until an asset is loaded.
 
 ## Libraries
 
@@ -21,6 +21,10 @@ Shared core for assets made in Lua from a seed and a config, with textures drawn
 - Organic pieces: `Tube` (rings along a path, optional tip cap), `Card`, `BuildNormals`/`WeldNormals`, `Transform`.
 - Hard surface pieces: `Polygon(points, uv, inside)` is one flat face that orients itself away from the `inside` point, so solids are built without tracking winding; `Box(x, y, z, sx, sy, sz, bevel, tile)` is a chamfered box; `Extrude(outline, depth, bevel, tile)` turns a convex outline in xz into a slab with chamfered edges; `Lathe(profile, sides, tile)` spins `{radius, y}` points around y with smooth normals. Flat faces get box projected uvs in meters over `tile` (`MeshBuilder.BoxUV(1 / tile, grain_axis)`); a box puts its longest axis along u, so wood grain follows the plank.
 
+## Props
+
+`addons/props/`: kinds `plastic`, `wood` (grain along u, knots, weathering), `metal` (brushed or painted, scratches, stains) in `textures.lua`; materials in `materials.lua`; generators `plastic_stool`, `street_table`, `bench` in `furniture.lua`. Presets are `models/props/furniture/<preset>.lua`. Example: `addons/props/lua/examples/props_gallery.lua`; editor: the `Props` desktop program or `props_editor <generator>`. Props are visual only so far: they have no collision shapes.
+
 ## Tests
 
-`addons/procedural/tests/procedural.lua` (random streams, mesh builder chains, boxes), `addons/foliage/tests/foliage.lua`.
+`addons/procedural/tests/procedural.lua` (random streams, mesh builder chains, boxes), `addons/props/tests/props.lua` (every preset builds, stands at its height), `addons/foliage/tests/foliage.lua`.
