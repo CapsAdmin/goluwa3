@@ -631,6 +631,7 @@ textures.AddKind(
 			lobes = 0,
 			lobe_depth = 0,
 			lobe_sharpness = 6,
+			widest = 0,
 			lobe_stagger = 0,
 			auricle = 0,
 			vein_depth = 1,
@@ -656,6 +657,10 @@ textures.AddKind(
 			brightness_variation = 0.15,
 			berries = 0,
 			berry_size = 0.035,
+			catkins = 0,
+			catkin_length = 0.3,
+			catkin_width = 0.018,
+			color_catkin = {0.55, 0.6, 0.3},
 			color_berry = {0.7, 0.05, 0.08},
 			roughness = 0.55,
 			bump = 0.006,
@@ -670,6 +675,10 @@ float leaf_profile(float x, float lobe_phase) {
 	float norm = pow(SHAPE_BASE / (SHAPE_BASE + SHAPE_TIP), SHAPE_BASE) * pow(SHAPE_TIP / (SHAPE_BASE + SHAPE_TIP), SHAPE_TIP);
 	float w = LEAF_WIDTH * 0.5 * pow(clamp(x, 0.0, 1.0), SHAPE_BASE) * pow(clamp(1.0 - x, 0.0, 1.0), SHAPE_TIP) / norm;
 
+	if (WIDEST > 0.0) {
+		float k = clamp(x, 0.0, 1.0);
+		w = LEAF_WIDTH * 0.5 * (k < WIDEST ? pow(k / WIDEST, SHAPE_BASE) : pow((1.0 - k) / (1.0 - WIDEST), SHAPE_TIP));
+	}
 
 	if (LOBES > 0.0) {
 		float sinus = pow(0.5 + 0.5 * cos((x - 0.1 + lobe_phase) * LOBES * TAU), LOBE_SHARPNESS);
@@ -678,7 +687,7 @@ float leaf_profile(float x, float lobe_phase) {
 
 	if (AURICLE > 0.0) w += AURICLE * LEAF_WIDTH * exp(-pow((x - 0.06) / 0.045, 2.0));
 
-	if (TEETH > 0.0) w *= 1.0 - SERRATION * fract(x * TEETH);
+	if (TEETH > 0.0) w *= 1.0 - SERRATION * fract(x * TEETH) - SERRATION * 0.4 * fract(x * TEETH * 3.0);
 
 	return w;
 }
@@ -791,6 +800,27 @@ Surface surface_at(vec2 uv) {
 		vec2 base = attach + dir * PETIOLE;
 		draw_line(canvas, p, attach, base, TWIG_WIDTH * 0.5, TWIG_WIDTH * 0.35, mix(COLOR_TWIG, COLOR_VEIN, 0.5), pixel);
 		draw_leaf(canvas, p, base, dir, len, side, id, pixel);
+	}
+
+	for (int i = 0; i < int(CATKINS); i++) {
+		int id = stream + 300 + i * 5;
+		float t = mix(0.25, 0.9, rand(id, 0));
+		vec2 attach = bezier(a, b, c, t);
+		vec2 tangent = normalize(bezier(a, b, c, min(t + 0.01, 1.0)) - bezier(a, b, c, max(t - 0.01, 0.0)));
+		float angle = (rand(id, 1) < 0.5 ? -1.0 : 1.0) * mix(0.25, 0.9, rand(id, 2));
+		vec2 dir = vec2(tangent.x * cos(angle) - tangent.y * sin(angle), tangent.x * sin(angle) + tangent.y * cos(angle));
+		float len = CATKIN_LENGTH * mix(0.7, 1.1, rand(id, 3));
+		vec2 st = segment(p, attach, attach + dir * len);
+		float body = pow(max(sin(3.14159 * clamp(st.y * 1.1, 0.0, 1.0)), 0.0), 0.35);
+		float width = CATKIN_WIDTH * body;
+		float cover = coverage((width - st.x) / pixel);
+
+		if (cover > 0.0) {
+			float scale = abs(fract(st.y * len / (CATKIN_WIDTH * 0.9)) - 0.5) * 2.0;
+			float round_ = 1.0 - st.x * st.x / max(width * width, 1e-8);
+			vec3 color = COLOR_CATKIN * (0.75 + 0.25 * scale) * (0.85 + 0.3 * rand(id, 4)) * mix(1.15, 0.8, st.y);
+			paint(canvas, color, cover, 0.4 + 0.4 * round_ * (0.7 + 0.3 * scale), ROUGHNESS + 0.15, 0.3);
+		}
 	}
 
 	for (int i = 0; i < int(BERRIES); i++) {
