@@ -47,6 +47,15 @@ function trees.Grow(rng, start, dir, length, radius, spec, segments, floor_heigh
 	local gravity = (spec.gravity or 0) * step
 	local up = (spec.up or 0) * step
 	local reach = 0
+	local wander = rad(spec.wander or 0)
+	local keep = wander > 0 and math.exp(-step / spec.wander_length) or 0
+	local kick = wander * sqrt(1 - keep * keep)
+	local turn_a, turn_b = 0, 0
+
+	if wander > 0 then
+		turn_a, turn_b = rng:Gaussian() * wander, rng:Gaussian() * wander
+	end
+
 	for i = 0, segments do
 		local t = i / segments
 		points[i + 1] = {
@@ -65,6 +74,13 @@ function trees.Grow(rng, start, dir, length, radius, spec, segments, floor_heigh
 			if across:GetLength() < 0.01 then across = perpendicular(dir) end
 
 			dir = dir:GetRotated(across:GetNormalized(), curve)
+
+			if wander > 0 then
+				turn_a = turn_a * keep + rng:Gaussian() * kick
+				turn_b = turn_b * keep + rng:Gaussian() * kick
+				local side = perpendicular(dir)
+				dir = dir:GetRotated(side, turn_a * step):GetRotated(dir:GetCross(side):GetNormalized(), turn_b * step)
+			end
 
 			if noise > 0 then
 				dir = dir:GetRotated(
