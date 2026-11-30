@@ -129,6 +129,10 @@ do
 						config[TEXTURE_KEYS[channel]] = assets.GetTexture(foliage.GetTexturePath(name, channel))
 					end
 
+					if definition.back then
+						config.BackMaterial = foliage.GetMaterial(definition.back)
+					end
+
 					material = Material.New(config)
 					material:SetName("foliage/" .. name)
 					return material
