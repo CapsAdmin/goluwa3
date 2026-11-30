@@ -714,6 +714,12 @@ Surface surface_at(vec2 uv) {
 		return finish(canvas);
 	}
 
+	float leaf_reach = LEAF_LENGTH * 1.1 + PETIOLE;
+	float spray_height = TWIG_LENGTH + leaf_reach + LEAF_WIDTH * LEAF_LENGTH * 0.5;
+	float spray_half_width = TWIG_BEND + leaf_reach * sin(min(LEAF_ANGLE + LEAF_ANGLE_VARIATION, 1.5708)) + LEAF_LENGTH * (LEAF_WIDTH * 0.5 + CURL);
+	float fit = max(1.0, max(spray_height / 0.98, spray_half_width / 0.49));
+	p = vec2(0.5, 0.0) + (p - vec2(0.5, 0.0)) * fit;
+	pixel *= fit;
 	vec2 a = vec2(0.5, 0.0);
 	vec2 c = vec2(0.5 + (rand(stream, 2) - 0.5) * TWIG_BEND * 2.0, TWIG_LENGTH);
 	vec2 b = mix(a, c, 0.5) + vec2((rand(stream, 1) - 0.5) * TWIG_BEND, 0.0);
