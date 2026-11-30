@@ -10,6 +10,7 @@ function gallery.Spawn(library, blocks, parent, origin, skip_generators)
 	local z = origin.z
 
 	for _, block in ipairs(blocks) do
+		z = z - (block.gap or 0)
 		local paths = {}
 
 		for _, path in ipairs(library.GetModelPaths(block.category)) do
@@ -17,6 +18,7 @@ function gallery.Spawn(library, blocks, parent, origin, skip_generators)
 				paths[#paths + 1] = path
 			end
 		end
+
 		local columns = math.min(block.columns, #paths)
 		local rows = math.ceil(#paths / columns)
 
