@@ -41,17 +41,6 @@ function directional_shadows.GetPrimarySunColor(lights)
 	return Vec3(1, 1, 1)
 end
 
-do
-	local CLEAR_SUN_RADIUS_TAN = math.tan(atmosphere.SUN_ANGULAR_RADIUS)
-	local OVERCAST_SUN_RADIUS_TAN = math.tan(math.rad(6))
-	local FULL_SPREAD_DIFFUSION = 0.6
-
-	function directional_shadows.GetSunAngularRadiusTan()
-		local t = math.clamp(clouds.GetSunDiffusion() / FULL_SPREAD_DIFFUSION, 0, 1)
-		return math.lerp(t * t * (3 - 2 * t), CLEAR_SUN_RADIUS_TAN, OVERCAST_SUN_RADIUS_TAN)
-	end
-end
-
 function directional_shadows.BuildFogShadowBlockLayout()
 	local max_cascades = directional_shadows.MAX_CASCADES
 	local layout = {
@@ -60,7 +49,6 @@ function directional_shadows.BuildFogShadowBlockLayout()
 		{"cascade_texel_world_sizes", "float", max_cascades},
 		{"shadow_map_indices", "int", max_cascades},
 		{"cascade_count", "int"},
-		{"sun_angular_radius_tan", "float"},
 		unpack(clouds.GetShadowBlockLayout()),
 	}
 
@@ -82,7 +70,6 @@ function directional_shadows.WriteFogShadowBlock(self, shadow_block, lights)
 	end
 
 	shadow_block.cascade_count = 0
-	shadow_block.sun_angular_radius_tan = directional_shadows.GetSunAngularRadiusTan()
 	clouds.WriteShadowBlock(self, shadow_block)
 	terrain_shadow.WriteShadowBlock(self, shadow_block)
 
@@ -108,6 +95,11 @@ function directional_shadows.WriteFogShadowBlock(self, shadow_block, lights)
 	shadow_block.cascade_count = cascade_slot - 1
 end
 
+directional_shadows.SUN_DROPLET_DEPTH_GLSL = [[
+	float get_sun_droplet_depth(vec3 world_pos, vec3 sun_dir) {
+		return -log(max(get_cloud_shadow(world_pos), 1e-30)) - log(max(get_ground_fog_sun_transmittance(get_atmosphere_camera_origin(world_pos), sun_dir).g, 1e-30));
+	}
+]]
 local POISSON_DISK_VALUES = [==[
 				vec2(-0.326, -0.406),
 				vec2(-0.840, -0.074),
@@ -273,6 +265,7 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 
 			const float SOFT_SHADOW_MAX_BLOCKER_DISTANCE = 30.0;
 			const float SOFT_SHADOW_MAX_TEXELS = 32.0;
+			const float SOFT_SHADOW_WIDE_MAX_TEXELS = 128.0;
 
 			float sampleSoftShadowMap(
 				int shadow_map_idx,
@@ -284,9 +277,10 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 				vec3 world_pos,
 				float filter_radius_texels,
 				float sun_radius_tan,
+				float max_texels,
 				float noise_phase
 			) {
-				float search_texels = min(sun_radius_tan * SOFT_SHADOW_MAX_BLOCKER_DISTANCE / texel_world_size, SOFT_SHADOW_MAX_TEXELS);
+				float search_texels = min(sun_radius_tan * SOFT_SHADOW_MAX_BLOCKER_DISTANCE / texel_world_size, max_texels);
 
 				if (search_texels <= filter_radius_texels) return -1.0;
 
@@ -309,7 +303,7 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 				if (blocker_count <= 0.0) return -1.0;
 
 				float blocker_distance = (proj_coords.z - blocker_sum / blocker_count) / depth_per_meter;
-				float radius_texels = min(blocker_distance * sun_radius_tan / texel_world_size, SOFT_SHADOW_MAX_TEXELS);
+				float radius_texels = min(blocker_distance * sun_radius_tan / texel_world_size, max_texels);
 
 				if (radius_texels <= filter_radius_texels) return -1.0;
 
@@ -343,6 +337,7 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 				vec3 light_dir,
 				float filter_radius_texels,
 				float sun_radius_tan,
+				float max_texels,
 				float noise_phase,
 				float normal_bias,
 				float light_bias
@@ -358,7 +353,7 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 				vec3 proj_coords = light_space_pos.xyz / light_space_pos.w;
 				proj_coords.xy = proj_coords.xy * 0.5 + 0.5;
 				vec2 shadow_size = vec2(textureSize(TEXTURE(shadow_map_idx), 0));
-				float footprint_texels = sun_radius_tan > 0.0 ? SOFT_SHADOW_MAX_TEXELS : filter_radius_texels;
+				float footprint_texels = sun_radius_tan > 0.0 ? max_texels : filter_radius_texels;
 				vec2 edge = (footprint_texels + 1.0) / shadow_size;
 
 				if (
@@ -381,6 +376,7 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 						world_pos,
 						filter_radius_texels,
 						sun_radius_tan,
+						max_texels,
 						noise_phase
 					);
 
@@ -410,14 +406,15 @@ function directional_shadows.GetSurfaceDirectionalShadowGLSL(block_name, result_
 		)
 	local body = shadowSearchBodyGLSL(
 		"DIRECTIONAL_SHADOW_BLOCK",
-		"sampleShadowCascade(%s, world_pos, normal, light_dir)"
+		"sampleShadowCascade(%s, world_pos, normal, light_dir, sun_radius_tan, max_texels)"
 	)
 	return header .. clouds.GetShadowGLSL("DIRECTIONAL_SHADOW_BLOCK.shadows") .. terrain_shadow.GetShadowGLSL("DIRECTIONAL_SHADOW_BLOCK.shadows") .. getCascadeIndexGLSL("DIRECTIONAL_SHADOW_BLOCK") .. "\n" .. SHADOW_PROJECTION_GLSL .. [[
 
 			float shadow_texel_world_size = 0.0;
 
+			]] .. directional_shadows.SUN_DROPLET_DEPTH_GLSL .. [[
 
-			float sampleShadowCascade(int cascade_idx, vec3 world_pos, vec3 normal, vec3 light_dir) {
+			float sampleShadowCascade(int cascade_idx, vec3 world_pos, vec3 normal, vec3 light_dir, float sun_radius_tan, float max_texels) {
 				if (cascade_idx < 0 || cascade_idx >= DIRECTIONAL_SHADOW_BLOCK.shadows.cascade_count) return -1.0;
 
 				int shadow_map_idx = DIRECTIONAL_SHADOW_BLOCK.shadows.shadow_map_indices[cascade_idx];
@@ -432,23 +429,30 @@ function directional_shadows.GetSurfaceDirectionalShadowGLSL(block_name, result_
 					normal,
 					light_dir,
 					1.0,
-					DIRECTIONAL_SHADOW_BLOCK.shadows.sun_angular_radius_tan,
+					sun_radius_tan,
+					max_texels,
 					DIRECTIONAL_SHADOW_BLOCK.shadows.noise_phase,
 					DIRECTIONAL_SHADOW_BLOCK.shadows.sun_normal_bias,
 					DIRECTIONAL_SHADOW_BLOCK.shadows.sun_light_bias
 				);
 			}
 
-			float calculateShadowUnfaded(vec3 world_pos, vec3 normal, vec3 light_dir) {
+			float calculateShadowUnfaded(vec3 world_pos, vec3 normal, vec3 light_dir, float sun_radius_tan, float max_texels) {
 				]] .. body .. [[
 			}
 
 			float DIRECTIONAL_SHADOW_FN(vec3 world_pos, vec3 normal, vec3 light_dir) {
 				shadow_ray_reach = 0.0;
-				float shadow = calculateShadowUnfaded(world_pos, normal, light_dir);
+				float disc_share;
+				float cone_radius;
+				get_sun_spread(get_sun_droplet_depth(world_pos, light_dir), disc_share, cone_radius);
+				float wide = disc_share < 0.97 ? calculateShadowUnfaded(world_pos, normal, light_dir, tan(cone_radius), SOFT_SHADOW_WIDE_MAX_TEXELS) : 1.0;
+				// the contact ray is hard and multiplies the whole result, so only the disc's penumbra may lengthen it
+				shadow_ray_reach = 0.0;
 
+				if (disc_share < 0.03) return wide;
 
-				return shadow;
+				return mix(wide, calculateShadowUnfaded(world_pos, normal, light_dir, tan(SUN_ANGULAR_RADIUS), SOFT_SHADOW_MAX_TEXELS), disc_share < 0.97 ? disc_share : 1.0);
 			}
 
 				#undef DIRECTIONAL_SHADOW_FN
@@ -474,6 +478,7 @@ function directional_shadows.GetLocalDirectionalShadowGLSL(block_name)
 				light_dir,
 				2.0,
 				0.0,
+				SOFT_SHADOW_MAX_TEXELS,
 				0.0,
 				1.0,
 				1.0

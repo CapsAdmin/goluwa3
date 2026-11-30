@@ -221,6 +221,27 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return light.color.rgb * light.color.a * get_ground_fog_sun_transmittance(get_atmosphere_camera_origin(P), axis) * get_cloud_shadow(P);
 			}
 
+			struct pt_sun_spread {
+				vec3 axis;
+				float disc_share;
+				float cone_one_minus_cos;
+			};
+
+			pt_sun_spread pt_get_sun_spread(lights_t light, vec3 P) {
+				pt_sun_spread spread;
+				spread.axis = -get_light_direction(light);
+				float cone_radius;
+				get_sun_spread(get_sun_droplet_depth(P, spread.axis), spread.disc_share, cone_radius);
+				spread.cone_one_minus_cos = 1.0 - cos(cone_radius);
+				return spread;
+			}
+
+			float pt_sun_pdf(pt_sun_spread spread, vec3 dir) {
+				float one_minus_cos = 1.0 - dot(dir, spread.axis);
+				return (one_minus_cos <= PT_SUN_ONE_MINUS_COS ? spread.disc_share / PT_SUN_SOLID_ANGLE : 0.0) +
+					(one_minus_cos <= spread.cone_one_minus_cos ? (1.0 - spread.disc_share) / (2.0 * PT_PI * spread.cone_one_minus_cos) : 0.0);
+			}
+
 			vec3 pt_sample_cone(vec3 axis, float one_minus_cos_max) {
 				vec3 T;
 				vec3 B;
@@ -273,7 +294,9 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					int type = get_light_type(light);
 
 					if (type == 0) {
-						vec3 L = pt_sample_cone(-get_light_direction(light), PT_SUN_ONE_MINUS_COS);
+						pt_sun_spread spread = pt_get_sun_spread(light, v.P);
+						vec3 L = pt_sample_cone(spread.axis, pt_random() < spread.disc_share ? PT_SUN_ONE_MINUS_COS : spread.cone_one_minus_cos);
+						float sun_pdf = pt_sun_pdf(spread, L);
 						float bsdf_pdf;
 						vec3 f = pt_bsdf(v, L, bsdf_pdf);
 
@@ -289,7 +312,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 						if (lighting_data.light_transmittance != 0) contribution *= get_light_transmittance(origin, L, OPTICAL_SUN_DISTANCE, 0.0, false, lighting_data.pt_caustics != 0);
 
-						radiance += contribution * pt_power_heuristic(1.0 / PT_SUN_SOLID_ANGLE, bsdf_pdf);
+						radiance += contribution * pt_power_heuristic(sun_pdf, bsdf_pdf);
 						continue;
 					}
 
@@ -436,11 +459,15 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				for (int i = 0; i < lighting_data.light_count; i++) {
 					lights_t light = scene_light(lighting_data.lights, i);
 
-					if (get_light_type(light) != 0 || 1.0 - dot(dir, -get_light_direction(light)) > PT_SUN_ONE_MINUS_COS) continue;
+					if (get_light_type(light) != 0) continue;
+
+					float sun_pdf = pt_sun_pdf(pt_get_sun_spread(light, P), dir);
+
+					if (sun_pdf <= 0.0) continue;
 
 					// the photons carry the sun through glass and water tops to the first surface
-					float weight = bent ? (primary && caustic_covered(i, vec3(0.0), P) ? 0.0 : 1.0) : pt_power_heuristic(bsdf_pdf, 1.0 / PT_SUN_SOLID_ANGLE);
-					radiance += pt_sun_irradiance(light, P) / PT_SUN_SOLID_ANGLE * weight;
+					float weight = bent ? (primary && caustic_covered(i, vec3(0.0), P) ? 0.0 : 1.0) : pt_power_heuristic(bsdf_pdf, sun_pdf);
+					radiance += pt_sun_irradiance(light, P) * sun_pdf * weight;
 				}
 
 				return radiance;

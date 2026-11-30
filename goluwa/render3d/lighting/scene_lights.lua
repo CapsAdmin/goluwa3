@@ -57,7 +57,6 @@ function scene_lights.BuildShadowsBlockLayout()
 		{"directional_shadow_light_index", "int"},
 		{"local_directional_shadow_light_index", "int"},
 		{"cascade_count", "int"},
-		{"sun_angular_radius_tan", "float"},
 		{"noise_phase", "float"},
 		{"sun_normal_bias", "float"},
 		{"sun_light_bias", "float"},
@@ -375,7 +374,6 @@ function scene_lights.WriteShadowBlock(self, shadow_block, lights)
 	shadow_block.local_directional_shadow_light_index = -1
 	shadow_block.local_directional_shadow_texel_world_size = 0
 	shadow_block.cascade_count = 0
-	shadow_block.sun_angular_radius_tan = directional_shadows.GetSunAngularRadiusTan()
 	shadow_block.noise_phase = render3d.GetNoisePhase()
 	shadow_block.sun_normal_bias = directional_shadows.bias.normal
 	shadow_block.sun_light_bias = directional_shadows.bias.light

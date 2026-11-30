@@ -319,9 +319,14 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				vec3 axis = L;
 				float one_minus_cos = 0.0;
 				float center_distance = 0.0;
+				float disc_share = 1.0;
+				float spread_one_minus_cos = 0.0;
 
 				if (type == 0) {
 					one_minus_cos = 1.0 - cos(SUN_ANGULAR_RADIUS);
+					float cone_radius;
+					get_sun_spread(get_sun_droplet_depth(P, L), disc_share, cone_radius);
+					spread_one_minus_cos = 1.0 - cos(cone_radius);
 				} else if (type != 2) {
 					center_distance = distance(light.position.xyz, origin);
 					axis = (light.position.xyz - origin) / center_distance;
@@ -340,7 +345,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 				for (int k = 0; k < samples; k++) {
 					vec2 xi = blue_noise_r2(noise, float((i * samples + k) * 64));
-					float cone = xi.x * one_minus_cos;
+					float cone = xi.x * (pcg_unorm(pcg3d(uvec3(uvec2(pixel), uint(]] .. block_name .. [[.ray_shadow_frame * samples + k))).x) < disc_share ? one_minus_cos : spread_one_minus_cos);
 					float sin_theta = sqrt(max(cone * (2.0 - cone), 0.0));
 					float phi = 6.2831853 * xi.y;
 					vec3 dir = normalize(T * (sin_theta * cos(phi)) + B * (sin_theta * sin(phi)) + axis * (1.0 - cone));

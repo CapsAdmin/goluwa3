@@ -223,20 +223,6 @@ function clouds.GetMaxTransmittance(dir)
 	return t
 end
 
-function clouds.GetSunDiffusion()
-	local clear = 1
-
-	for _, layer in ipairs(clouds.layers) do
-		local od = get_optical_depth(layer)
-
-		if od < 4 then
-			clear = clear * (1 - layer.coverage * (1 - math.exp(-od * 2)))
-		end
-	end
-
-	return 1 - clear
-end
-
 function clouds.SetEnabled(enabled)
 	clouds.enabled = enabled
 	clouds.sky_version = clouds.sky_version + 1
