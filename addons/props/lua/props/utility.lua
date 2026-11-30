@@ -44,6 +44,7 @@ local function add_cable(mesh, a, b, config, sag, wobble, radius, phase)
 	)
 	mesh:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.5})
 	mesh:ClearChain()
+	return ring
 end
 
 props.AddGenerator(
@@ -60,6 +61,9 @@ props.AddGenerator(
 			cables = 30,
 			sag = 0.03,
 			sway = 0.9,
+			tied = 0.34,
+			tie_spacing = 0.12,
+			cut = {1, 4},
 			segment = 0.4,
 			face = {0, 0, -1},
 			boxes = {1, 3},
@@ -209,21 +213,171 @@ props.AddGenerator(
 				cables:Tube(coil, {sides = 4, u_repeat = 1, v_length = 0.5})
 			end
 
+			local span_rng = rng:Fork("spans")
+			local mean_height = 0
+
+			for _, line in ipairs(lines) do
+				mean_height = mean_height + line.height / #lines
+			end
+
 			for index = 1, #config.points - 1 do
 				local a, b = config.points[index], config.points[index + 1]
 				local span = sqrt((b[1] - a[1]) ^ 2 + (b[3] - a[3]) ^ 2)
+				local samples = {}
 
-				for _, line in ipairs(lines) do
-					add_cable(
-						cables,
-						anchor(a, line),
-						anchor(b, line),
-						config,
-						span * config.sag * line.slack,
-						line.wobble,
-						line.radius,
-						line.phase
+				if span_rng:Next() < config.tied then
+					local ca = {a[1], a[2] + mean_height, a[3]}
+					local cb = {b[1], b[2] + mean_height, b[3]}
+					local bundle_sag = span * config.sag * 1.3
+					local ties = {}
+
+					for t = config.tie_spacing, 1 - config.tie_spacing * 0.5, config.tie_spacing do
+						ties[#ties + 1] = t + span_rng:Range(-0.03, 0.03)
+					end
+
+					local steps = math.max(8, math.floor(span / config.segment))
+
+					local function center(t)
+						local bow = 4 * t * (1 - t)
+						return ca[1] + (cb[1] - ca[1]) * t,
+						ca[2] + (cb[2] - ca[2]) * t - bundle_sag * bow,
+						ca[3] + (cb[3] - ca[3]) * t
+					end
+
+					local function spread(t)
+						local d = math.min(t, 1 - t) * 4
+
+						for _, tie in ipairs(ties) do
+							d = math.min(d, math.abs(t - tie) / 0.05)
+						end
+
+						return 0.12 + 0.88 * math.min(d, 1) ^ 0.7
+					end
+
+					for k, line in ipairs(lines) do
+						local pa, pb = anchor(a, line), anchor(b, line)
+						local oa = {pa[1] - ca[1], pa[2] - ca[2], pa[3] - ca[3]}
+						local ob = {pb[1] - cb[1], pb[2] - cb[2], pb[3] - cb[3]}
+						local scale = 0.25
+						local ring = {}
+
+						for i = 0, steps do
+							local t = i / steps
+							local x, y, z = center(t)
+							local f = spread(t)
+							local near = math.min(t, 1 - t) < 0.12 and 1 or scale
+							local k2 = f * near
+							ring[#ring + 1] = {
+								x + (
+									oa[1] + (
+										ob[1] - oa[1]
+									) * t
+								) * k2,
+								y + (
+									oa[2] + (
+										ob[2] - oa[2]
+									) * t
+								) * k2,
+								z + (
+									oa[3] + (
+										ob[3] - oa[3]
+									) * t
+								) * k2,
+								line.radius,
+								0,
+								line.phase,
+								1 - config.sway * sin(pi * t),
+							}
+						end
+
+						cables:SetChain(
+							ca[1],
+							ca[2],
+							ca[3],
+							(ca[1] + cb[1]) / 2,
+							(ca[2] + cb[2]) / 2 - bundle_sag,
+							(ca[3] + cb[3]) / 2,
+							cb[1],
+							cb[2],
+							cb[3]
+						)
+						cables:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.5})
+						cables:ClearChain()
+						samples[k] = ring
+					end
+
+					for _, tie in ipairs(ties) do
+						local x, y, z = center(tie)
+						local dx, dz = cb[1] - ca[1], cb[3] - ca[3]
+						local l = sqrt(dx * dx + dz * dz)
+						local ux, uz = dx / l, dz / l
+						local band = {}
+
+						for i = 0, 10 do
+							local angle = i / 10 * pi * 2
+							band[#band + 1] = {
+								x - uz * cos(angle) * 0.035,
+								y + sin(angle) * 0.035,
+								z + ux * cos(angle) * 0.035,
+								0.004,
+								0,
+								0,
+								1 - config.sway * sin(pi * tie),
+							}
+						end
+
+						cables:Tube(band, {sides = 4, u_repeat = 1, v_length = 0.2})
+					end
+				else
+					for k, line in ipairs(lines) do
+						samples[k] = add_cable(
+							cables,
+							anchor(a, line),
+							anchor(b, line),
+							config,
+							span * config.sag * line.slack,
+							line.wobble,
+							line.radius,
+							line.phase
+						)
+					end
+				end
+
+				for _ = 1, span_rng:Int(config.cut[1], config.cut[2]) do
+					local ring = samples[span_rng:Int(1, #samples)]
+					local start = ring[span_rng:Int(2, #ring - 1)]
+					local length = span_rng:Range(0.8, 4)
+					local steps = math.max(6, math.floor(length / 0.2))
+					local drift_x, drift_z = span_rng:Range(-0.6, 0.6), span_rng:Range(-0.6, 0.6)
+					local curl = span_rng:Range(-0.3, 0.3)
+					local hang = {}
+
+					for i = 0, steps do
+						local t = i / steps
+						hang[#hang + 1] = {
+							start[1] + drift_x * t * t + curl * sin(t * pi * 2) * t,
+							start[2] - length * t,
+							start[3] + drift_z * t * t,
+							start[4],
+							0,
+							start[6],
+							1 - t,
+						}
+					end
+
+					cables:SetChain(
+						start[1],
+						start[2],
+						start[3],
+						start[1],
+						start[2] - length / 2,
+						start[3],
+						start[1] + drift_x,
+						start[2] - length,
+						start[3] + drift_z
 					)
+					cables:Tube(hang, {sides = 4, u_repeat = 1, v_length = 0.5, cap = true})
+					cables:ClearChain()
 				end
 			end
 
