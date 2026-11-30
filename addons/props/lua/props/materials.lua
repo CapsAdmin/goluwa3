@@ -5,6 +5,7 @@ local SURFACES = {
 	wood = "wood_furniture",
 	metal = "metal",
 	terrazzo = "concrete",
+	weave = "wood_box",
 }
 
 local function surface(kind, config, material)
@@ -62,6 +63,35 @@ surface(
 		stains = 0.08,
 	},
 	{name = "metal_polished", config = METAL}
+)
+surface(
+	"plastic",
+	{
+		seed = 60,
+		color = {0.42, 0.5, 0.86},
+		roughness = 0.38,
+		scuffs = 0.25,
+		dirt = 0.2,
+	},
+	{name = "plastic_periwinkle", config = PLAIN}
+)
+surface(
+	"plastic",
+	{
+		seed = 60,
+		color = {0.42, 0.5, 0.86},
+		roughness = 0.38,
+		scuffs = 0.25,
+		dirt = 0.2,
+		emboss = 4,
+	},
+	{name = "plastic_periwinkle_embossed", config = PLAIN}
+)
+surface("weave", {seed = 61}, {name = "rattan_yellow", config = PLAIN})
+surface(
+	"weave",
+	{seed = 62, twill = 1, color_stake = {0.78, 0.55, 0.2}},
+	{name = "rattan_yellow_twill", config = PLAIN}
 )
 surface(
 	"metal",

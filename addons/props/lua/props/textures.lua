@@ -21,10 +21,19 @@ textures.AddKind(
 			scuffs = 0.35,
 			dirt = 0.25,
 			color_dirt = {0.3, 0.26, 0.2},
+			emboss = 0,
 		},
 		glsl = [[
 Surface surface_at(vec2 uv) {
 	float peel = gnoise(uv * 120.0, ivec2(120)) * 0.5 + 0.5;
+	float raised = 0.0;
+
+	if (EMBOSS > 0.0) {
+		vec2 cell = abs(fract(uv * EMBOSS) - 0.5);
+		vec2 diamond = abs(fract(vec2(uv.x + uv.y, uv.x - uv.y) * EMBOSS) - 0.5);
+		raised = (1.0 - smoothstep(0.015, 0.035, 0.5 - max(cell.x, cell.y))) + (1.0 - smoothstep(0.01, 0.03, abs(min(diamond.x, diamond.y)))) * step(max(cell.x, cell.y), 0.42) * 0.6;
+	}
+
 	float tone = fbm(uv * 3.0, ivec2(3), 4);
 	vec3 albedo = COLOR * (1.0 + tone * 0.06);
 	float scratch = 0.0;
@@ -40,7 +49,7 @@ Surface surface_at(vec2 uv) {
 	albedo = mix(albedo, min(albedo * 1.35 + 0.06, vec3(1.0)), scratch);
 	float grime = smoothstep(0.2, 0.7, fbm(uv * 5.0 + 7.0, ivec2(5), 5) * 0.5 + 0.5) * DIRT;
 	albedo = mix(albedo, COLOR_DIRT * (albedo + 0.3), grime * 0.5);
-	return surface(albedo, 1.0, 0.5 + peel * 0.03 - scratch * 0.08, ROUGHNESS + scratch * 0.2 + grime * 0.25 + (1.0 - peel) * 0.04, 0.0);
+	return surface(albedo, 1.0, 0.5 + peel * 0.03 - scratch * 0.08 + raised * 0.25, ROUGHNESS + scratch * 0.2 + grime * 0.25 + (1.0 - peel) * 0.04, 0.0);
 }
 ]],
 	}
@@ -416,6 +425,51 @@ Surface surface_at(vec2 uv) {
 	float dome = smoothstep(0.0, 0.03, cell.x) * 0.06;
 	float height = 0.2 + (0.7 + tile_tone * 0.12) * top + dome + max(small_chip, large_chip) * 0.01 * top;
 	return surface(albedo, 1.0, height, mix(0.92, ROUGHNESS + dirt * 0.2, top), 0.0);
+}
+]],
+	}
+)
+textures.AddKind(
+	"weave",
+	{
+		wrap = true,
+		defaults = {
+			rows = 8,
+			stakes = 8,
+			twill = 0,
+			color = {0.82, 0.58, 0.22},
+			color_stake = {0.2, 0.13, 0.08},
+			roughness = 0.6,
+			bump = 0.01,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	vec2 g = vec2(uv.x * STAKES, uv.y * ROWS);
+	vec2 cell = floor(g);
+	vec2 f = fract(g);
+	bool over = TWILL > 0.5 ? mod(cell.x + cell.y, 4.0) < 2.0 : mod(cell.x + cell.y, 2.0) < 1.0;
+
+	float strand = smoothstep(0.0, 0.12, f.y) * smoothstep(1.0, 0.88, f.y);
+	float stake = smoothstep(0.25, 0.35, f.x) * smoothstep(0.75, 0.65, f.x);
+	float round_y = sqrt(max(1.0 - pow(f.y * 2.0 - 1.0, 2.0), 0.0));
+	float round_x = sqrt(max(1.0 - pow((f.x - 0.5) * 4.0, 2.0), 0.0));
+	float fibre = gnoise(vec2(uv.x * 160.0, uv.y * ROWS * 3.0), ivec2(160, int(ROWS) * 3)) * 0.5 + 0.5;
+	float tone = rand(int(cell.y) * 31 + int(cell.x), 7) - 0.5;
+	vec3 weft = COLOR * (0.88 + 0.16 * fibre + 0.1 * tone) * (0.75 + 0.25 * round_y);
+	vec3 warp = COLOR_STAKE * (0.85 + 0.3 * round_x);
+	vec3 gap = COLOR_STAKE * 0.35;
+	vec3 albedo;
+	float height;
+
+	if (over) {
+		albedo = mix(gap, weft, strand);
+		height = 0.55 + 0.35 * round_y * strand;
+	} else {
+		albedo = mix(mix(gap, weft * 0.8, strand), warp, stake);
+		height = mix(0.35 + 0.25 * round_y * strand, 0.6 + 0.2 * round_x, stake);
+	}
+
+	return surface(albedo, 1.0, height, ROUGHNESS + (1.0 - strand) * 0.2, 0.0);
 }
 ]],
 	}
