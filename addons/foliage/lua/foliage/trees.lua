@@ -47,7 +47,6 @@ function trees.Grow(rng, start, dir, length, radius, spec, segments, floor_heigh
 	local gravity = (spec.gravity or 0) * step
 	local up = (spec.up or 0) * step
 	local reach = 0
-
 	for i = 0, segments do
 		local t = i / segments
 		points[i + 1] = {
@@ -498,27 +497,37 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 
 	if level == 0 then state.trunk[#state.trunk + 1] = points end
 
-	if
-		radius >= config.min_radius and
-		not (
-			config.lod > 0 and
-			level > 1 and
-			level >= #config.levels
-		)
-	then
+	if not (config.lod > 0 and level > 1 and level >= #config.levels) then
 		local tube_points, sides = points, spec.sides
 
+		if not root then
+			tube_points = {}
+
+			for i, point in ipairs(points) do
+				local t = point.t
+				local ending = math.clamp((t - config.tip_start) / (1 - config.tip_start), 0, 1)
+				tube_points[i] = {
+					pos = point.pos,
+					dir = point.dir,
+					t = t,
+					reach = point.reach,
+					radius = max(
+						point.radius * (
+								1 + config.collar * math.exp(-t * length / (radius * 3))
+							) * (
+								1 - config.tip_taper * ending * ending
+							),
+						config.min_radius
+					),
+				}
+			end
+		end
+
 		if config.lod > 0 then
-			tube_points = every_other_point(points)
+			tube_points = every_other_point(tube_points)
 			sides = max(3, floor(sides * 0.45))
 		elseif level >= 1 then
-			sides = max(3, min(sides, 4))
-
-			if level >= 2 then
-				tube_points = {points[1], points[#points]}
-			elseif #points > 4 then
-				tube_points = every_other_point(points)
-			end
+			sides = max(3, min(sides, math.ceil(radius * config.sides_per_meter)))
 		end
 
 		trees.AddTube(state.wood, tube_points, sides, config.bark_tile, phase, stiffness, true)
@@ -531,8 +540,9 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 		local rng = state.rng
 		local count = floor(length * leaves.density + rng:Next())
 
-		for _ = 1, count do
-			local t = leaves.start + (1 - leaves.start) * rng:Next()
+		for i = 0, count do
+			local tip = i == 0
+			local t = tip and 1 or leaves.start + (1 - leaves.start) * rng:Next()
 			local pos, branch_dir, _, along = trees.Sample(points, t)
 			local outward = Vec3(pos.x - state.center.x, 0, pos.z - state.center.z)
 			outward = outward:GetLength() > 0.01 and
@@ -546,6 +556,9 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 			elseif leaves.orientation == "flat" then
 				up = (branch_dir + outward * 0.3):GetNormalized()
 				facing = UP
+			elseif tip then
+				up = (branch_dir + UP * leaves.lift * 0.5):GetNormalized()
+				facing = (outward + UP * 0.6):GetNormalized()
 			else
 				up = (
 					branch_dir * 0.6 + outward * 0.5 + UP * leaves.lift + perpendicular(branch_dir):GetRotated(branch_dir, rng:Next() * 6.28) * 0.5
@@ -739,6 +752,10 @@ local function species(overrides)
 		lod = 0,
 		flex = 0.1,
 		min_radius = 0.004,
+		collar = 0.5,
+		tip_start = 0.6,
+		tip_taper = 0.75,
+		sides_per_meter = 90,
 		bark = "oak_bark",
 		bark_tile = 0.8,
 		leaves = false,
