@@ -93,7 +93,7 @@ T.Test3D("every props preset has compound collision that stands on the ground in
 			local parts = props.Build(entry.generator, entry.config)
 			local physics = parts.physics
 			T(#physics.children > 1)["=="](true)
-			T(physics.body.Mass > 0)["=="](true)
+			T(physics.body.MotionType == "static" or physics.body.Mass > 0)["=="](true)
 			T(physics.body.SurfaceType ~= nil)["=="](true)
 			local mesh_high = -math.huge
 

@@ -4,9 +4,11 @@ import.loaded["lua/props/props.lua"] = props
 import("lua/props/materials.lua")
 import("lua/props/furniture.lua")
 import("lua/props/household.lua")
+import("lua/props/street.lua")
 props.gallery_blocks = {
 	{category = "furniture", spacing = 2.4, columns = 8},
 	{category = "household", spacing = 0.8, columns = 8},
+	{category = "street", spacing = 14, columns = 1, gap = 6},
 }
 props.RegisterAll()
 return props

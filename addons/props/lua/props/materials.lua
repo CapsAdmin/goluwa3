@@ -199,6 +199,23 @@ surface(
 	},
 	{name = "concrete", config = PLAIN}
 )
+surface(
+	"terrazzo",
+	{
+		seed = 27,
+		color = {0.56, 0.57, 0.58},
+		color_chip = {0.5, 0.51, 0.52},
+		color_chip2 = {0.66, 0.66, 0.67},
+		color_chip3 = {0.36, 0.36, 0.37},
+		color_grime = {0.36, 0.37, 0.38},
+		chips = 0.3,
+		small = 240,
+		large = 90,
+		roughness = 0.82,
+		grime = 0.5,
+	},
+	{name = "concrete_grey", config = PLAIN}
+)
 props.paving = {}
 local TILE_SIZE = {paving_square_grey = 0.15, paving_bluestone = 0.6}
 
