@@ -51,6 +51,22 @@ surface(
 	{name = "metal_polished", config = METAL}
 )
 surface(
+	"metal",
+	{
+		seed = 10,
+		color = {0.75, 0.75, 0.74},
+		brushed = 0.2,
+		roughness = 0.16,
+		scratches = 0.25,
+		stains = 0.08,
+		knurl = 66,
+		bump = 0.006,
+		width = 1024,
+		height = 1024,
+	},
+	{name = "metal_knurled", config = METAL}
+)
+surface(
 	"plastic",
 	{
 		seed = 9,

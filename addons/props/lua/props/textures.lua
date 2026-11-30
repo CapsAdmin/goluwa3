@@ -79,6 +79,8 @@ textures.AddKind(
 			scratches = 0.4,
 			stains = 0.2,
 			color_stain = {0.35, 0.3, 0.25},
+			knurl = 0,
+			knurl_center = 0.12,
 		},
 		glsl = [[
 Surface surface_at(vec2 uv) {
@@ -97,7 +99,20 @@ Surface surface_at(vec2 uv) {
 	albedo = mix(albedo, albedo * COLOR_STAIN * 1.6, stain);
 	albedo = mix(albedo, min(albedo * 1.15, vec3(1.0)), scratch);
 	float roughness = ROUGHNESS + (brush - 0.5) * 0.15 * BRUSHED + stain * 0.25 - scratch * 0.1;
-	return surface(albedo, 1.0, 0.5 + (brush - 0.5) * 0.05 * BRUSHED - scratch * 0.1, roughness, 0.0);
+	float height = 0.5 + (brush - 0.5) * 0.05 * BRUSHED - scratch * 0.1;
+
+	if (KNURL > 0.0) {
+		vec2 diamond = vec2(uv.x + uv.y, uv.x - uv.y) * KNURL;
+		vec2 cell = abs(fract(diamond) - 0.5);
+		float bump = smoothstep(0.42, 0.12, max(cell.x, cell.y));
+		float r = length(uv - floor(uv + 0.5));
+		float plain = smoothstep(KNURL_CENTER, KNURL_CENTER + 0.01, r);
+		float groove = 1.0 - smoothstep(0.0, 0.006, abs(r - KNURL_CENTER + 0.012));
+		height += (bump * 0.6 * plain - groove * 0.4) * 1.0;
+		roughness += bump * plain * 0.08;
+	}
+
+	return surface(albedo, 1.0, height, roughness, 0.0);
 }
 ]],
 	}
