@@ -1006,6 +1006,10 @@ function banyan.BuildBanyan(config, rng)
 	end
 
 	if ctx.cards[1] then
+		if config.leaves.sky_facing > 0 then
+			trees.OrientCardsToSky(ctx.cards, rng:Fork("sky"), config.leaves)
+		end
+
 		parts[#parts + 1] = {
 			mesh = trees.BuildCards(ctx.cards, config.leaves.bend, lines, false, true):Build{bend_height = height, name = "foliage_banyan_leaves", root_chain = root},
 			material = foliage.GetMaterial(config.leaves.material),
@@ -1198,6 +1202,12 @@ foliage.AddGenerator(
 				atlas = 4,
 				aspect = 1,
 				bend = 0.6,
+				sky_facing = 0.8,
+				sky_outward = 1.2,
+				sky_spread = 22,
+				sky_tilt = 35,
+				sun_bias = 0.15,
+				sun_azimuth = 180,
 			},
 		},
 		build = banyan.BuildBanyan,

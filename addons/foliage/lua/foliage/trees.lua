@@ -204,8 +204,74 @@ function trees.AddCard(
 		phase = phase,
 		stiffness = stiffness,
 		top_stiffness = trees.StiffnessAlong(stiffness, up * size, flex),
+		flex = flex,
 		chain = chain,
 	}
+end
+
+-- leaves face roughly where their light comes from: up, leaning out of the crown the further out and lower they sit, with a little lean toward the sun's side of the sky
+function trees.OrientCardsToSky(cards, rng, leaves)
+	local amount = leaves.sky_facing
+	local min_x, min_y, min_z = math.huge, math.huge, math.huge
+	local max_x, max_y, max_z = -math.huge, -math.huge, -math.huge
+
+	for _, card in ipairs(cards) do
+		local c = card.center
+		min_x, max_x = min(min_x, c.x), max(max_x, c.x)
+		min_y, max_y = min(min_y, c.y), max(max_y, c.y)
+		min_z, max_z = min(min_z, c.z), max(max_z, c.z)
+	end
+
+	local cx, cz = (min_x + max_x) * 0.5, (min_z + max_z) * 0.5
+	local radius = max(max_x - min_x, max_z - min_z, 0.02) * 0.5
+	local height = max(max_y - min_y, 0.01)
+	local azimuth = rad(leaves.sun_azimuth)
+	local sun = Vec3(-sin(azimuth), 0, -cos(azimuth)) * leaves.sun_bias
+	local spread = rad(leaves.sky_spread)
+	local max_tilt = rad(leaves.sky_tilt)
+
+	for _, card in ipairs(cards) do
+		local c = card.center
+		local length = card.up:GetLength()
+		local width = card.side:GetLength()
+		local up = card.up * (1 / length)
+		local base = c - card.up
+		local out = Vec3(c.x - cx, 0, c.z - cz)
+		local distance = out:GetLength()
+		out = distance > 0.001 and out * (1 / distance) or out
+		local lean = leaves.sky_outward * min(distance / radius, 1) * (
+				1.5 - math.clamp((c.y - min_y) / height, 0, 1)
+			)
+		local light = (UP + out * lean + sun):GetNormalized()
+		light = light:GetRotated(
+			perpendicular(light):GetRotated(light, rng:Next() * math.pi * 2),
+			rng:Gaussian() * spread
+		)
+		local flat = up - light * up:GetDot(light)
+		flat = flat:GetLength() > 0.001 and flat:GetNormalized() or perpendicular(light)
+		local axis = up:GetCross(flat)
+
+		if axis:GetLength() > 0.0001 then
+			local angle = math.acos(math.clamp(up:GetDot(flat), -1, 1))
+			up = up:GetRotated(axis:GetNormalized(), min(angle * amount, max_tilt))
+		end
+
+		local facing = light - up * light:GetDot(up)
+		facing = facing:GetLength() > 0.001 and facing:GetNormalized() or perpendicular(up)
+		local old = card.normal - up * card.normal:GetDot(up)
+		old = old:GetLength() > 0.001 and old:GetNormalized() or facing
+
+		if old:GetDot(facing) < 0 then old = old * -1 end
+
+		local normal = (old * (1 - amount) + facing * amount):GetNormalized()
+		card.up = up * length
+		card.side = up:GetCross(normal) * width
+		card.normal = normal
+		card.center = base + card.up
+		card.top_stiffness = trees.StiffnessAlong(card.stiffness, card.up * 2, card.flex)
+		card.light = light
+		card.light_weight = amount
+	end
 end
 
 do
@@ -273,6 +339,11 @@ do
 				local p = c + r * sx + u * sy
 				local out = p - nearest_on(segments, p)
 				out = out:GetLength() > 0.001 and out:GetNormalized() or n
+
+				if card.light then
+					out = (out * (1 - card.light_weight) + card.light * card.light_weight):GetNormalized()
+				end
+
 				local normal = n * (1 - bend) + out * bend
 				mesh:SetColor(sy > 0 and 1 or 0, card.phase, sy > 0 and card.top_stiffness or card.stiffness)
 				mesh:Vertex(
@@ -621,8 +692,14 @@ function trees.BuildTree(config, rng)
 	end
 
 	if state.cards[1] then
+		local sky_facing = config.leaves.sky_facing > 0
+
+		if sky_facing then
+			trees.OrientCardsToSky(state.cards, rng:Fork("sky"), config.leaves)
+		end
+
 		parts[#parts + 1] = {
-			mesh = trees.BuildCards(state.cards, config.leaves.bend, state.trunk, lod_level > 0):Build{
+			mesh = trees.BuildCards(state.cards, config.leaves.bend, state.trunk, lod_level > 0, sky_facing):Build{
 				bend_height = top,
 				name = "foliage_leaves",
 				root_chain = root,
@@ -717,6 +794,12 @@ local function leaves(overrides)
 		atlas = 4,
 		aspect = 1,
 		bend = 0.55,
+		sky_facing = 0,
+		sky_outward = 1,
+		sky_spread = 20,
+		sky_tilt = 35,
+		sun_bias = 0.15,
+		sun_azimuth = 180,
 	}
 
 	for key, value in pairs(overrides) do
@@ -805,6 +888,7 @@ add_species(
 			density = 2.2,
 			start = 0.45,
 			size = {0.6, 0.85},
+			sky_facing = 0.85,
 		},
 	}
 )

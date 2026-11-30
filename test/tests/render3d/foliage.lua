@@ -424,3 +424,58 @@ T.Test3D("foliage generators state the skeleton of every bending vertex themselv
 	T(bending)[">"](20)
 	T(rooted)[">"](10)
 end)
+
+T.Test("foliage leaf cards turn toward the sky", function()
+	local trees = import("lua/foliage/trees.lua")
+	local Vec3 = import("goluwa/structs/vec3.lua")
+	local rng = Random.New(1)
+	local cards = trees.NewCards()
+
+	for i = 1, 200 do
+		local angle = i * 2.4
+		local out = Vec3(math.cos(angle), 0, math.sin(angle))
+		trees.AddCard(
+			cards,
+			rng,
+			out * 2 + Vec3(0, 3 + i % 5, 0),
+			(out + Vec3(0, rng:Range(-0.5, 0.5), 0)):GetNormalized(),
+			Vec3(-out.z, 0, out.x),
+			0.6,
+			35,
+			0,
+			1,
+			0.1,
+			4,
+			1
+		)
+	end
+
+	local function mean_up()
+		local sum = 0
+
+		for _, card in ipairs(cards) do
+			sum = sum + math.abs(card.normal.y)
+		end
+
+		return sum / #cards
+	end
+
+	local before = mean_up()
+	trees.OrientCardsToSky(
+		cards,
+		Random.New(2),
+		{
+			sky_facing = 1,
+			sky_outward = 1,
+			sky_spread = 10,
+			sky_tilt = 35,
+			sun_bias = 0,
+			sun_azimuth = 180,
+		}
+	)
+	T(mean_up())[">"](before + 0.25)
+
+	for _, card in ipairs(cards) do
+		T(math.abs(card.normal:GetDot(card.up:GetNormalized())))["<"](1e-4)
+	end
+end)
