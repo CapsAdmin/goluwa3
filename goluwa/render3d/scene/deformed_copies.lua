@@ -11,6 +11,9 @@ local store = import("goluwa/render3d/scene/store.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local vegetation_pushers = import("goluwa/render3d/scatter/vegetation_pushers.lua")
 local deformation = import("goluwa/render3d/animation/deformation.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local Buffer = import("goluwa/render/vulkan/internal/buffer.lua")
+local objects = import("goluwa/objects/objects.lua")
 local deformed_copies = {}
 pvars.StartGroup("Rendering", "Ray traced scene", {store = false})
 local enabled = pvars.Setup2{
@@ -50,23 +53,53 @@ for i, field in ipairs(deformation.GetBlock()) do
 end
 
 local Animation = ffi.typeof("struct { " .. table.concat(animation_fields, " ") .. " }")
-local Job = ffi.typeof(
+local ANIMATION_SIZE = ffi.sizeof(Animation)
+local Pool = ffi.typeof(
 	[[struct {
+	uint32_t first_slot;
+	uint32_t used;
+	float motion;
+	uint32_t vertex_count;
 	uint32_t source[2];
-	uint32_t destination[2];
-	uint32_t instance[2];
-	uint32_t count;
-	uint32_t group_start;
 	$ animation;
 }]],
 	Animation
 )
+local BendSlot = ffi.typeof([[struct {
+	float m[12];
+	uint64_t blas;
+	uint64_t positions;
+}]])
+local Job = ffi.typeof([[struct {
+	uint32_t pool;
+	uint32_t group_start;
+}]])
 local JobPtr = ffi.typeof("$ *", Job)
 local uint64_ptr = ffi.typeof("uint64_t *")
+local BEND_POOL_GLSL = [[
+	struct bend_pool_animation {
+		]] .. table.concat(animation_glsl, "\n\t\t") .. [[
+	};
+
+	struct bend_pool {
+		uint first_slot;
+		uint used;
+		float motion;
+		uint vertex_count;
+		uvec2 source;
+		bend_pool_animation animation;
+	};
+
+	struct bend_slot {
+		float m[12];
+		uint64_t blas;
+		uint64_t positions;
+	};
+]]
 local jobs_buffer, job_data
 local pipeline
+local pools_table, slots_table
 local job_base, job_count, group_count = 0, 0, 0
-local bent = {}
 
 local function get_pipeline()
 	if pipeline then return pipeline end
@@ -95,7 +128,13 @@ local function get_pipeline()
 		},
 		Block = {
 			{"camera_position", "vec4"},
+			{"pools", "uint64_t"},
+			{"slots", "uint64_t"},
 			{"pixel_scale", "float"},
+			{"time", "float"},
+			{"prev_time", "float"},
+			{"detail_time", "float"},
+			{"prev_detail_time", "float"},
 			{"job_base", "int"},
 			{"job_count", "int"},
 			{"group_count", "int"},
@@ -105,7 +144,13 @@ local function get_pipeline()
 			block.camera_position[0] = position.x
 			block.camera_position[1] = position.y
 			block.camera_position[2] = position.z
+			block.pools = pools_table:GetAddress()
+			block.slots = slots_table:GetAddress()
 			block.pixel_scale = pixel_scale
+			block.time = atmosphere.GetWindTime()
+			block.prev_time = atmosphere.GetPreviousWindTime()
+			block.detail_time = atmosphere.GetWindDetailTime()
+			block.prev_detail_time = atmosphere.GetPreviousWindDetailTime()
 			block.job_base = job_base
 			block.job_count = job_count
 			block.group_count = group_count
@@ -114,17 +159,12 @@ local function get_pipeline()
 		Shader = [[
 			layout(buffer_reference, scalar) readonly buffer BendSource { float v[]; };
 			layout(buffer_reference, scalar) buffer BendDestination { float v[]; };
-			layout(buffer_reference, scalar) readonly buffer BendInstance { float m[12]; };
-			struct BendAnimation {
-				]] .. table.concat(animation_glsl, "\n\t\t\t\t") .. [[
-			};
+			]] .. BEND_POOL_GLSL .. [[
+			layout(buffer_reference, scalar) readonly buffer BendPools { bend_pool p[]; };
+			layout(buffer_reference, scalar) readonly buffer BendSlots { bend_slot s[]; };
 			struct BendJob {
-				uvec2 source;
-				uvec2 destination;
-				uvec2 instance;
-				uint count;
+				uint pool;
 				uint group_start;
-				BendAnimation animation;
 			};
 			layout(scalar, set = 0, binding = 0) readonly buffer BendJobs {
 				BendJob jobs[];
@@ -132,7 +172,7 @@ local function get_pipeline()
 
 			]] .. vertex_layout.BuildGlslAccessors("bend_source", "BendSource") .. [[
 
-			BendAnimation vertex_animation;
+			bend_pool_animation vertex_animation;
 			mat4 bend_world;
 
 			]] .. deformation.BuildGlsl("bend_world", "compute.camera_position.xyz", "compute.pixel_scale") .. [[
@@ -152,22 +192,32 @@ local function get_pipeline()
 				}
 
 				BendJob job = jobs[uint(compute.job_base) + low];
-				uint i = (flat_group - job.group_start) * ]] .. LOCAL_SIZE .. [[u + gl_LocalInvocationID.x;
+				bend_pool pool = BendPools(compute.pools).p[job.pool];
+				uint groups_per_copy = (pool.vertex_count + ]] .. (
+				LOCAL_SIZE - 1
+			) .. [[u) / ]] .. LOCAL_SIZE .. [[u;
+				uint copy_group = flat_group - job.group_start;
+				uint copy = copy_group / groups_per_copy;
+				uint i = (copy_group - copy * groups_per_copy) * ]] .. LOCAL_SIZE .. [[u + gl_LocalInvocationID.x;
 
-				if (i >= job.count) return;
+				if (i >= pool.vertex_count) return;
 
-				vertex_animation = job.animation;
-				BendInstance instance = BendInstance(packUint2x32(job.instance));
+				vertex_animation = pool.animation;
+				vertex_animation.Time = compute.time;
+				vertex_animation.PrevTime = compute.prev_time;
+				vertex_animation.DetailTime = compute.detail_time;
+				vertex_animation.PrevDetailTime = compute.prev_detail_time;
+				bend_slot slot = BendSlots(compute.slots).s[pool.first_slot + copy];
 				bend_world = mat4(
-					vec4(instance.m[0], instance.m[4], instance.m[8], 0.0),
-					vec4(instance.m[1], instance.m[5], instance.m[9], 0.0),
-					vec4(instance.m[2], instance.m[6], instance.m[10], 0.0),
-					vec4(instance.m[3], instance.m[7], instance.m[11], 1.0)
+					vec4(slot.m[0], slot.m[4], slot.m[8], 0.0),
+					vec4(slot.m[1], slot.m[5], slot.m[9], 0.0),
+					vec4(slot.m[2], slot.m[6], slot.m[10], 0.0),
+					vec4(slot.m[3], slot.m[7], slot.m[11], 1.0)
 				);
-				BendSource source = BendSource(packUint2x32(job.source));
+				BendSource source = BendSource(packUint2x32(pool.source));
 				vec3 position = bend_source_position(source, i);
 				position += inverse(mat3(bend_world)) * deform(position, bend_source_normal(source, i), i, bend_world, false).offset;
-				BendDestination destination = BendDestination(packUint2x32(job.destination));
+				BendDestination destination = BendDestination(slot.positions);
 				destination.v[i * 3u] = position.x;
 				destination.v[i * 3u + 1u] = position.y;
 				destination.v[i * 3u + 2u] = position.z;
@@ -215,93 +265,23 @@ function deformed_copies.ReleaseRecord(record)
 	record.positions:Remove()
 end
 
-local function animates(animation)
-	return animation.MainBending > 0 or
-		animation.DetailBending ~= 0 and
-		animation.BendSpeed > 0 or
-		animation.PushBending > 0 and
-		vegetation_pushers.GetData()[0] > 0
-end
-
-local scratch_animation = Animation()
 local MIN_PIXELS = 1
 
-function deformed_copies.GetRange(material, polygon)
-	deformation.Fill(scratch_animation, material, polygon)
-
-	if not animates(scratch_animation) then return 0 end
-
+function deformed_copies.GetAssignConstants()
 	local _, pixel_scale = deformation.GetView()
-	return math.min(
-		max_distance:Get(),
-		deformation.GetMotion(scratch_animation) * pixel_scale / MIN_PIXELS
-	)
+	return pixel_scale / MIN_PIXELS,
+	enabled:Get() and max_distance:Get() or 0,
+	vegetation_pushers.GetData()[0] > 0 and 1 or 0
 end
 
-local frame_stamp, frame_used = -1, 0
-local queued, queued_groups = 0, 0
-local queued_records = {}
-
-function deformed_copies.Queue(record, source_address, matrix_address, material, polygon)
-	local frame = system.GetFrameNumber()
-
-	if frame ~= frame_stamp then
-		frame_stamp = frame
-		frame_used = 0
-	end
-
-	if frame_used + queued >= MAX_JOBS then return false end
-
-	get_pipeline()
-	local job = job_data[(frame % RING) * MAX_JOBS + frame_used + queued]
-	deformation.Fill(job.animation, material, polygon)
-	ffi.cast(uint64_ptr, job.source)[0] = source_address
-	ffi.cast(uint64_ptr, job.destination)[0] = record.positions_address
-	ffi.cast(uint64_ptr, job.instance)[0] = matrix_address
-	job.count = record.mesh.vertex_count
-	job.group_start = queued_groups
-	queued_groups = queued_groups + math.ceil(record.mesh.vertex_count / LOCAL_SIZE)
-	queued = queued + 1
-	queued_records[queued] = record.blas_record
-	return true
-end
-
-local function dispatch_queued(cmd)
-	if queued == 0 then return end
-
-	job_base = (system.GetFrameNumber() % RING) * MAX_JOBS + frame_used
-	job_count = queued
-	group_count = queued_groups
-	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
-	gpu_timing.BeginScope(cmd, "deformed_copies")
-	pipeline:Dispatch(cmd, math.min(queued_groups, ROW), math.ceil(queued_groups / ROW), 1, 1)
-	gpu_timing.EndScope(cmd, "deformed_copies")
-
-	for i = 1, queued do
-		accel.QueueRefit(queued_records[i])
-		queued_records[i] = nil
-	end
-
-	frame_used = frame_used + queued
-	queued, queued_groups = 0, 0
-end
-
-local Pool = ffi.typeof([[struct {
-	uint32_t first_slot;
-	uint32_t used;
-	float range;
-	uint32_t pad;
-}]])
-local BendSlot = ffi.typeof([[struct {
-	float m[12];
-	uint64_t blas;
-}]])
 local BufferCopy = ffi.typeof("$[1]", vulkan.vk.VkBufferCopy)
 local READBACK_RING = 4
-local pools_table, slots_table
 local counters_buffer, readback_buffer, readback
 local readback_copy = BufferCopy()
 local active = {}
+local pools_by_id = {}
+local live, live_count = {}, 0
+local unfilled = false
 local pool_keys = {}
 
 local function get_tables()
@@ -335,7 +315,7 @@ local function ensure_counters()
 	readback_buffer = render.CreateBuffer{
 		byte_size = pools.capacity * 4 * READBACK_RING,
 		buffer_usage = {"transfer_dst"},
-		memory_property = {"host_visible", "host_coherent"},
+		memory_property = {"host_visible", "host_coherent", "host_cached"},
 		label = "deformed_copies_readback",
 	}
 	readback = ffi.cast("uint32_t *", readback_buffer:Map())
@@ -355,34 +335,27 @@ end
 
 function deformed_copies.GetAssignGLSL(pools_binding, slots_binding, counters_binding)
 	return [[
-		struct bend_pool {
-			uint first_slot;
-			uint used;
-			float range;
-			uint pad;
-		};
-
-		struct bend_slot {
-			float m[12];
-			uint64_t blas;
-		};
+]] .. BEND_POOL_GLSL .. [[
 
 		layout(scalar, set = 0, binding = ]] .. pools_binding .. [[) readonly buffer BendPools { bend_pool bend_pools[]; };
 		layout(scalar, set = 0, binding = ]] .. slots_binding .. [[) buffer BendSlots { bend_slot bend_slots[]; };
 		layout(std430, set = 0, binding = ]] .. counters_binding .. [[) buffer BendCounters { uint bend_counters[]; };
 
-		uint64_t bend_assign(uint pool, float distance_to_camera, in float m[12]) {
+		uint64_t bend_assign(uint pool, float distance_to_camera, in float m[12], float pixel_scale, float max_range, bool pushing) {
 			if (pool == 0u) return 0ul;
 
-			bend_pool p = bend_pools[pool];
+			bend_pool_animation a = bend_pools[pool].animation;
+			bool moves = a.MainBending > 0.0 || (a.DetailBending != 0 && a.BendSpeed > 0.0) || (a.PushBending > 0.0 && pushing);
 
-			if (p.range <= 0.0 || distance_to_camera > p.range) return 0ul;
+			float range = moves ? min(max_range, bend_pools[pool].motion * pixel_scale) : 0.0;
+
+			if (range <= 0.0 || distance_to_camera > range) return 0ul;
 
 			uint k = atomicAdd(bend_counters[pool], 1u);
 
-			if (k >= p.used) return 0ul;
+			if (k >= bend_pools[pool].used) return 0ul;
 
-			uint b = p.first_slot + k;
+			uint b = bend_pools[pool].first_slot + k;
 
 			for (uint c = 0u; c < 12u; c++) {
 				bend_slots[b].m[c] = m[c];
@@ -427,10 +400,16 @@ function deformed_copies.GetPool(mesh_row, material, polygon, max_copies)
 		slot_rows[i].m[0], slot_rows[i].m[5], slot_rows[i].m[10] = 1, 1, 1
 	end
 
+	local row = pools:Get()[pool.id]
+	row.first_slot = pool.first
+	row.used = 0
+	row.vertex_count = mesh.vertex_count
 	pool_keys[mesh_row] = by_material or {}
 	pool_keys[mesh_row][material] = by_polygon or {}
 	pool_keys[mesh_row][material][polygon] = pool
 	active[pool] = true
+	pools_by_id[pool.id] = pool
+	unfilled = true
 	return pool
 end
 
@@ -452,48 +431,77 @@ function deformed_copies.UnrefPool(pool)
 	pools:Free(pool.id)
 	pool_keys[pool.row][pool.material][pool.polygon] = nil
 	active[pool] = nil
+	pools_by_id[pool.id] = nil
 end
 
+local filled_version, filled_serial, filled_objects = -1, -1, -1
+local scratch_animation = Animation()
+
 function deformed_copies.Prepare(cmd)
+	live_count = 0
+
 	if not next(active) then return end
 
 	ensure_counters()
 	local pools, slots = get_tables()
 	local pool_rows, slot_rows = pools:Get(), slots:Get()
-	local frame = system.GetFrameNumber()
-	local asked = readback + ((frame + 1) % READBACK_RING) * pools.capacity
-	local animating = enabled:Get()
+	local version, serial = deformation.GetVersion(), Buffer.mesh_address_release_serial
+	local refill = version ~= filled_version or serial ~= filled_serial
 
-	for pool in pairs(active) do
-		local range = animating and deformed_copies.GetRange(pool.material, pool.polygon) or 0
-		local wanted = asked[pool.id]
-		pool.used = range > 0 and
-			wanted > 0 and
-			math.min(pool.copies, wanted + 2 + math.floor(wanted / 4)) or
-			0
-		local variant = pool.trace_row ~= pool.row and meshes.GetRecord(pool.trace_row)
-		local omm = variant and variant.omm.micromap and variant.omm or nil
-		local records = pool.records
-
-		for k = 1, #records do
-			if records[k].blas_record.omm ~= omm then
-				deformed_copies.ReleaseRecord(records[k])
-				records[k] = deformed_copies.NewRecord(pool.mesh, omm)
+	if refill or unfilled or objects.version_counter ~= filled_objects then
+		for pool in pairs(active) do
+			if refill or pool.material_version ~= pool.material.property_version then
+				pool.material_version = pool.material.property_version
+				deformation.Fill(scratch_animation, pool.material, pool.polygon)
+				local row = pool_rows[pool.id]
+				ffi.copy(row.animation, scratch_animation, ANIMATION_SIZE)
+				row.motion = deformation.GetMotion(scratch_animation)
 			end
 		end
 
-		for k = #records + 1, pool.used do
-			records[k] = deformed_copies.NewRecord(pool.mesh, omm)
-		end
+		filled_version, filled_serial, filled_objects = version, serial, objects.version_counter
+		unfilled = false
+	end
 
-		for k = 1, #records do
-			slot_rows[pool.first + k - 1].blas = records[k].blas_record.address
-		end
+	local mesh_rows = meshes.GetTable():Get()
+	local asked = readback + ((system.GetFrameNumber() + 1) % READBACK_RING) * pools.capacity
 
-		local row = pool_rows[pool.id]
-		row.first_slot = pool.first
-		row.used = pool.used
-		row.range = range
+	for id = 1, pools.count - 1 do
+		local pool = pools_by_id[id]
+
+		if pool and (asked[id] > 0 or pool.used > 0) then
+			local wanted = asked[id]
+			pool.used = wanted > 0 and math.min(pool.copies, wanted + 2 + math.floor(wanted / 4)) or 0
+			local variant = pool.trace_row ~= pool.row and meshes.GetRecord(pool.trace_row)
+			local omm = variant and variant.omm.micromap and variant.omm or nil
+			local records = pool.records
+
+			for k = 1, #records do
+				if records[k].blas_record.omm ~= omm then
+					deformed_copies.ReleaseRecord(records[k])
+					records[k] = deformed_copies.NewRecord(pool.mesh, omm)
+				end
+			end
+
+			for k = #records + 1, pool.used do
+				records[k] = deformed_copies.NewRecord(pool.mesh, omm)
+			end
+
+			for k = 1, pool.used do
+				local slot = slot_rows[pool.first + k - 1]
+				slot.blas = records[k].blas_record.address
+				slot.positions = records[k].positions_address
+			end
+
+			local row = pool_rows[id]
+			row.used = pool.used
+			ffi.cast(uint64_ptr, row.source)[0] = mesh_rows[pool.row].vertex_address
+
+			if pool.used > 0 then
+				live_count = live_count + 1
+				live[live_count] = pool
+			end
+		end
 	end
 
 	cmd:FillBuffer(counters_buffer, 0, counters_buffer:GetSize(), 0)
@@ -507,23 +515,34 @@ end
 function deformed_copies.Dispatch(cmd)
 	if not next(active) then return end
 
-	local _, slots = get_tables()
-	local mesh_rows = meshes.GetTable():Get()
-	local slots_address = slots:GetAddress()
+	get_pipeline()
+	local base = (system.GetFrameNumber() % RING) * MAX_JOBS
+	assert(live_count <= MAX_JOBS, "more than " .. MAX_JOBS .. " deformed copy pools in use")
+	local groups = 0
 
-	for pool in pairs(active) do
+	for i = 1, live_count do
+		local pool = live[i]
+		local job = job_data[base + i - 1]
+		job.pool = pool.id
+		job.group_start = groups
+		groups = groups + pool.used * math.ceil(pool.mesh.vertex_count / LOCAL_SIZE)
+		local records = pool.records
+
 		for k = 1, pool.used do
-			deformed_copies.Queue(
-				pool.records[k],
-				mesh_rows[pool.row].vertex_address,
-				slots_address + (pool.first + k - 1) * ffi.sizeof(BendSlot),
-				pool.material,
-				pool.polygon
-			)
+			accel.QueueRefit(records[k].blas_record)
 		end
+
+		live[i] = nil
 	end
 
-	dispatch_queued(cmd)
+	if live_count > 0 then
+		job_base, job_count, group_count = base, live_count, groups
+		cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+		gpu_timing.BeginScope(cmd, "deformed_copies")
+		pipeline:Dispatch(cmd, math.min(groups, ROW), math.ceil(groups / ROW), 1, 1)
+		gpu_timing.EndScope(cmd, "deformed_copies")
+	end
+
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "transfer", memoryBarrier = true}
 	local frame = system.GetFrameNumber()
 	local size = get_tables().capacity * 4
