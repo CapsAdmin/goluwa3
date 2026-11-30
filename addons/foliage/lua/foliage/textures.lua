@@ -746,6 +746,87 @@ Surface surface_at(vec2 uv) {
 	}
 )
 textures.AddKind(
+	"root_fuzz",
+	{
+		cutout = true,
+		width = 512,
+		height = 1024,
+		defaults = {
+			atlas = 2,
+			strands = 48,
+			length_min = 0.4,
+			kink = 0.35,
+			strand_width = 0.0025,
+			twigs = 0.1,
+			color_dark = {0.18, 0.1, 0.06},
+			color_light = {0.42, 0.25, 0.15},
+			color_tip = {0.55, 0.38, 0.24},
+			roughness = 0.8,
+			bump = 0.004,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	float aspect = SIZE.x / ATLAS / SIZE.y;
+	int tile = int(floor(uv.x * ATLAS));
+	vec2 q = vec2(fract(uv.x * ATLAS) * aspect, uv.y);
+	float pixel = 1.0 / SIZE.y;
+	Canvas canvas = canvas();
+
+	for (int i = 0; i < int(STRANDS); i++) {
+		int id = tile * 977 + i * 13;
+		float len = mix(LENGTH_MIN, 1.0, rand(id, 1));
+		float top = rand(id, 6) < 0.35 ? 1.0 : 1.0 - rand(id, 2) * 0.6;
+		float step_length = len / 16.0;
+		float x = mix(0.15, 0.85, rand(id, 0)) * aspect;
+		float slope = (rand(id, 5) - 0.5) * KINK;
+
+		if (abs(q.x - x) > KINK * len * 0.5 + 0.1 || q.y > top + 0.01 || q.y < top - len - 0.06) continue;
+
+		float width = STRAND_WIDTH * mix(0.5, 1.4, rand(id, 3));
+		vec3 color = mix(COLOR_DARK, COLOR_LIGHT, rand(id, 4));
+		vec2 a = vec2(x, top);
+
+		for (int j = 0; j < 16; j++) {
+			slope = slope * 0.5 + (rand(id, 10 + j) - 0.5) * KINK + (aspect * 0.5 - a.x) * 0.5;
+
+			vec2 b = a + vec2(slope * step_length, -step_length);
+			vec2 st = segment(q, a, b);
+			float t = (float(j) + st.y) / 16.0;
+			float w = width * (1.0 - 0.6 * t);
+			float cover = coverage((w - st.x) / pixel);
+
+			if (cover > 0.0) {
+				vec3 c = mix(color, COLOR_TIP, smoothstep(0.7, 1.0, t)) * (0.85 + 0.3 * rand(id, 30 + j));
+				paint(canvas, c, cover, 0.6 - st.x * st.x / (w * w) * 0.4, ROUGHNESS, 0.0);
+			}
+
+			if (rand(id, 50 + j) < TWIGS) {
+				float side = rand(id, 70 + j) < 0.5 ? -1.0 : 1.0;
+				vec2 twig = b + vec2(side * mix(0.02, 0.07, rand(id, 90 + j)), -mix(0.02, 0.08, rand(id, 110 + j)));
+				vec2 twig_st = segment(q, b, twig);
+				float twig_cover = coverage((w * 0.5 * (1.0 - twig_st.y * 0.5) - twig_st.x) / pixel);
+
+				if (twig_cover > 0.0) paint(canvas, mix(color, COLOR_TIP, 0.5), twig_cover, 0.5, ROUGHNESS, 0.0);
+			}
+
+			a = b;
+		}
+
+		for (int k = 0; k < 4; k++) {
+			vec2 hair = a + vec2((rand(id, 130 + k) - 0.5) * 0.04, -mix(0.01, 0.04, rand(id, 140 + k)));
+			vec2 hair_st = segment(q, a, hair);
+			float hair_cover = coverage((width * 0.3 - hair_st.x) / pixel);
+
+			if (hair_cover > 0.0) paint(canvas, COLOR_TIP, hair_cover, 0.5, ROUGHNESS, 0.0);
+		}
+	}
+
+	return finish(canvas);
+}
+]],
+	}
+)
+textures.AddKind(
 	"needles",
 	{
 		cutout = true,
