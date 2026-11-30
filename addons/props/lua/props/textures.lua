@@ -102,4 +102,51 @@ Surface surface_at(vec2 uv) {
 ]],
 	}
 )
+textures.AddKind(
+	"terrazzo",
+	{
+		wrap = true,
+		defaults = {
+			color = {0.55, 0.2, 0.15},
+			color_chip = {0.92, 0.9, 0.85},
+			color_chip2 = {0.75, 0.72, 0.66},
+			color_chip3 = {0.25, 0.22, 0.2},
+			chips = 0.55,
+			small = 150,
+			large = 55,
+			roughness = 0.42,
+			bump = 0.004,
+			grime = 0.25,
+			color_grime = {0.35, 0.32, 0.28},
+		},
+		glsl = [[
+float chip_layer(vec2 uv, float cells, float fill, float seed, out float pick) {
+	ivec2 period = ivec2(int(cells));
+	vec2 q = uv * cells + vec2(fbm(uv * 6.0 + seed, ivec2(6), 3), fbm(uv * 6.0 + seed + 9.0, ivec2(6), 3)) * 0.35;
+	vec3 cell = voronoi(q, period, 0.95);
+	pick = fract(cell.z * 17.31 + seed);
+	float size = mix(0.18, 0.42, fract(cell.z * 5.7 + seed * 0.3));
+	float edge = size * (0.85 + 0.3 * gnoise(q * 3.0 + seed, period * 3));
+	return step(1.0 - fill, cell.z) * (1.0 - smoothstep(edge - 0.04, edge, cell.x));
+}
+
+Surface surface_at(vec2 uv) {
+	float tone = fbm(uv * 4.0, ivec2(4), 4);
+	vec3 albedo = COLOR * (0.94 + 0.1 * tone);
+	float pick_small, pick_large;
+	float small_chip = chip_layer(uv, SMALL, CHIPS, 3.0, pick_small);
+	float large_chip = chip_layer(uv, LARGE, CHIPS * 0.35, 11.0, pick_large);
+	vec3 chip_small = pick_small < 0.85 ? COLOR_CHIP : (pick_small < 0.97 ? COLOR_CHIP2 : COLOR_CHIP3);
+	vec3 chip_large = pick_large < 0.75 ? COLOR_CHIP : (pick_large < 0.95 ? COLOR_CHIP2 : COLOR_CHIP3);
+	albedo = mix(albedo, chip_small * (0.92 + 0.12 * tone), small_chip);
+	albedo = mix(albedo, chip_large * (0.9 + 0.14 * tone), large_chip);
+	float chip = max(small_chip, large_chip);
+	float dirt = smoothstep(0.25, 0.75, fbm(uv * 3.0 + 5.0, ivec2(3), 5) * 0.5 + 0.5) * GRIME;
+	albedo = mix(albedo, albedo * COLOR_GRIME * 1.8, dirt * 0.6);
+	float pits = smoothstep(0.75, 0.95, gnoise(uv * 140.0, ivec2(140)) * 0.5 + 0.5);
+	return surface(albedo, 1.0, 0.5 + chip * 0.02 - pits * 0.05, ROUGHNESS - chip * 0.08 + dirt * 0.25 + pits * 0.2, 0.0);
+}
+]],
+	}
+)
 return textures

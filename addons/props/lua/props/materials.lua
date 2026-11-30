@@ -73,4 +73,27 @@ surface(
 	},
 	{name = "metal_painted_green", config = PLAIN}
 )
+
+for name, terrazzo in pairs{
+	terrazzo_red = {seed = 21, color = {0.56, 0.17, 0.12}},
+	terrazzo_yellow = {seed = 22, color = {0.86, 0.66, 0.2}},
+	terrazzo_green = {seed = 23, color = {0.12, 0.4, 0.33}},
+	terrazzo_white = {
+		seed = 24,
+		color = {0.86, 0.85, 0.8},
+		color_chip = {0.65, 0.64, 0.62},
+		color_chip2 = {0.95, 0.94, 0.9},
+		chips = 0.4,
+	},
+	terrazzo_grey = {
+		seed = 25,
+		color = {0.62, 0.62, 0.62},
+		chips = 0.5,
+		roughness = 0.55,
+		grime = 0.4,
+	},
+} do
+	surface("terrazzo", terrazzo, {name = name, config = PLAIN})
+end
+
 return props.materials

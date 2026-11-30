@@ -585,4 +585,23 @@ props.AddPreset(
 	"bench",
 	{seed = 2, material = "wood_weathered", length = 1.8}
 )
+props.AddPreset("furniture", "stone_bench_red", "stone_bench", {seed = 1})
+props.AddPreset(
+	"furniture",
+	"stone_bench_green",
+	"stone_bench",
+	{seed = 2, main_material = "terrazzo_green"}
+)
+props.AddPreset(
+	"furniture",
+	"stone_bench_square",
+	"stone_bench",
+	{
+		seed = 3,
+		main_material = "terrazzo_green",
+		end_material = "terrazzo_white",
+		legs = "square",
+		leg_material = "terrazzo_white",
+	}
+)
 return furniture
