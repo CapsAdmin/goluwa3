@@ -17,9 +17,10 @@ Shared core for assets made in Lua from a seed and a config, with textures drawn
 
 ## Meshes
 
-- `mesh_builder.lua` writes the packed vertex layout. Give triangles counter clockwise from the side the normal faces; the builder converts to the engine winding.
+- `mesh_builder.lua` writes the packed vertex layout. Give triangles counter clockwise from the side the normal faces; the builder converts to the engine winding. `Build{static = true}` skips the vegetation skeleton pass for things that never bend.
 - Organic pieces: `Tube` (rings along a path, optional tip cap), `Card`, `BuildNormals`/`WeldNormals`, `Transform`.
+- Hard surface pieces: `Polygon(points, uv, inside)` is one flat face that orients itself away from the `inside` point, so solids are built without tracking winding; `Box(x, y, z, sx, sy, sz, bevel, tile)` is a chamfered box; `Extrude(outline, depth, bevel, tile)` turns a convex outline in xz into a slab with chamfered edges; `Lathe(profile, sides, tile)` spins `{radius, y}` points around y with smooth normals. Flat faces get box projected uvs in meters over `tile` (`MeshBuilder.BoxUV(1 / tile, grain_axis)`); a box puts its longest axis along u, so wood grain follows the plank.
 
 ## Tests
 
-`addons/procedural/tests/procedural.lua` (random streams, mesh builder chains), `addons/foliage/tests/foliage.lua`.
+`addons/procedural/tests/procedural.lua` (random streams, mesh builder chains, boxes), `addons/foliage/tests/foliage.lua`.

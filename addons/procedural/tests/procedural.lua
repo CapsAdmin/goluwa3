@@ -49,3 +49,23 @@ T.Test3D("a mesh builder writes the chain it was given into every vertex and the
 	T(builder.chain_vertices)["=="](3)
 	T(vertices[3].pivot[3])["=="](1)
 end)
+
+T.Test3D("a bevelled box has its size and every face points away from its centre", function()
+	local builder = MeshBuilder.New()
+	builder:Box(1, 2, 3, 0.4, 0.2, 0.6, 0.02, 1)
+	local min_x, max_x, min_y, max_y, min_z, max_z = math.huge, -math.huge, math.huge, -math.huge, math.huge, -math.huge
+
+	for i = 0, builder:GetVertexCount() - 1 do
+		local x, y, z = builder:GetPosition(i)
+		local nx, ny, nz = builder:GetNormal(i)
+		T((x - 1) * nx + (y - 2) * ny + (z - 3) * nz > 0)["=="](true)
+		min_x, max_x = math.min(min_x, x), math.max(max_x, x)
+		min_y, max_y = math.min(min_y, y), math.max(max_y, y)
+		min_z, max_z = math.min(min_z, z), math.max(max_z, z)
+	end
+
+	T(math.abs(max_x - min_x - 0.4) < 1e-6)["=="](true)
+	T(math.abs(max_y - min_y - 0.2) < 1e-6)["=="](true)
+	T(math.abs(max_z - min_z - 0.6) < 1e-6)["=="](true)
+	T(builder:GetIndexCount() / 3)["=="](6 * 2 + 12 * 2 + 8)
+end)

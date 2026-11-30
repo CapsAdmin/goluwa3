@@ -327,6 +327,235 @@ function MeshBuilder:Card(cx, cy, cz, rx, ry, rz, ux, uy, uz, nx, ny, nz, uv)
 	return a
 end
 
+function MeshBuilder:Polygon(points, uv, inside)
+	local nx, ny, nz = 0, 0, 0
+
+	for i = 1, #points do
+		local a, b = points[i], points[i % #points + 1]
+		nx = nx + (a[2] - b[2]) * (a[3] + b[3])
+		ny = ny + (a[3] - b[3]) * (a[1] + b[1])
+		nz = nz + (a[1] - b[1]) * (a[2] + b[2])
+	end
+
+	local p = points[1]
+
+	if nx * (p[1] - inside[1]) + ny * (p[2] - inside[2]) + nz * (p[3] - inside[3]) < 0 then
+		local reversed = {}
+
+		for i = #points, 1, -1 do
+			reversed[#reversed + 1] = points[i]
+		end
+
+		points, nx, ny, nz = reversed, -nx, -ny, -nz
+	end
+
+	local first
+
+	for _, p in ipairs(points) do
+		local u, v = uv(p[1], p[2], p[3], nx, ny, nz)
+		local index = self:Vertex(p[1], p[2], p[3], nx, ny, nz, u, v)
+		first = first or index
+	end
+
+	for i = 1, #points - 2 do
+		self:Triangle(first, first + i, first + i + 1)
+	end
+
+	return first
+end
+
+do
+	local abs = math.abs
+	local INSIDE_ORIGIN = {0, 0, 0}
+
+	local function box_uv(scale, grain)
+		return function(x, y, z, nx, ny, nz)
+			local ax, ay, az = abs(nx), abs(ny), abs(nz)
+			local c = {x, y, z}
+			local a, b
+
+			if ax >= ay and ax >= az then
+				a, b = 2, 3
+			elseif ay >= az then
+				a, b = 1, 3
+			else
+				a, b = 1, 2
+			end
+
+			if b == grain then a, b = b, a end
+
+			return c[a] * scale, c[b] * scale
+		end
+	end
+
+	MeshBuilder.BoxUV = box_uv
+
+	function MeshBuilder:Box(x, y, z, sx, sy, sz, bevel, scale)
+		local hx, hy, hz = sx / 2, sy / 2, sz / 2
+		local b = math.min(bevel, hx, hy, hz)
+		local grain = sx >= sy and sx >= sz and 1 or sy >= sz and 2 or 3
+		local uv = box_uv(1 / scale, grain)
+		local first = self.vertex_count
+		local ix, iy, iz = hx - b, hy - b, hz - b
+
+		for _, s in ipairs{-1, 1} do
+			self:Polygon({{s * hx, -iy, -iz}, {s * hx, iy, -iz}, {s * hx, iy, iz}, {s * hx, -iy, iz}}, uv, INSIDE_ORIGIN)
+			self:Polygon({{-ix, s * hy, -iz}, {-ix, s * hy, iz}, {ix, s * hy, iz}, {ix, s * hy, -iz}}, uv, INSIDE_ORIGIN)
+			self:Polygon({{-ix, -iy, s * hz}, {ix, -iy, s * hz}, {ix, iy, s * hz}, {-ix, iy, s * hz}}, uv, INSIDE_ORIGIN)
+		end
+
+		if b > 0 then
+			for _, s in ipairs{-1, 1} do
+				for _, t in ipairs{-1, 1} do
+					self:Polygon(
+						{
+							{s * hx, t * iy, -iz},
+							{s * ix, t * hy, -iz},
+							{s * ix, t * hy, iz},
+							{s * hx, t * iy, iz},
+						},
+						uv, INSIDE_ORIGIN
+					)
+					self:Polygon(
+						{
+							{-ix, s * hy, t * iz},
+							{-ix, s * iy, t * hz},
+							{ix, s * iy, t * hz},
+							{ix, s * hy, t * iz},
+						},
+						uv, INSIDE_ORIGIN
+					)
+					self:Polygon(
+						{
+							{s * hx, -iy, t * iz},
+							{s * hx, iy, t * iz},
+							{s * ix, iy, t * hz},
+							{s * ix, -iy, t * hz},
+						},
+						uv, INSIDE_ORIGIN
+					)
+
+					for _, r in ipairs{-1, 1} do
+						self:Polygon(
+							{{s * hx, t * iy, r * iz}, {s * ix, t * hy, r * iz}, {s * ix, t * iy, r * hz}},
+							uv, INSIDE_ORIGIN
+						)
+					end
+				end
+			end
+		end
+
+		self:Transform(first, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {x, y, z})
+		return first
+	end
+
+	function MeshBuilder:Extrude(outline, depth, bevel, scale)
+		local count = #outline
+		local uv = box_uv(1 / scale, 0)
+		local first = self.vertex_count
+		local inset = {}
+		local cx, cz = 0, 0
+
+		for _, p in ipairs(outline) do
+			cx, cz = cx + p[1] / count, cz + p[2] / count
+		end
+
+		for i, p in ipairs(outline) do
+			local dx, dz = p[1] - cx, p[2] - cz
+			local length = math.sqrt(dx * dx + dz * dz)
+			inset[i] = {p[1] - dx / length * bevel, p[2] - dz / length * bevel}
+		end
+
+		local center = {cx, depth / 2, cz}
+		local top, bottom = {}, {}
+
+		for i = 1, count do
+			top[i] = {inset[i][1], depth, inset[i][2]}
+			bottom[i] = {inset[count + 1 - i][1], 0, inset[count + 1 - i][2]}
+		end
+
+		self:Polygon(top, uv, center)
+		self:Polygon(bottom, uv, center)
+
+		for i = 1, count do
+			local j = i % count + 1
+			local a, b = outline[i], outline[j]
+			local ia, ib = inset[i], inset[j]
+			self:Polygon(
+				{
+					{a[1], bevel, a[2]},
+					{b[1], bevel, b[2]},
+					{b[1], depth - bevel, b[2]},
+					{a[1], depth - bevel, a[2]},
+				},
+				uv, center
+			)
+
+			if bevel > 0 then
+				self:Polygon(
+					{
+						{a[1], depth - bevel, a[2]},
+						{b[1], depth - bevel, b[2]},
+						{ib[1], depth, ib[2]},
+						{ia[1], depth, ia[2]},
+					},
+					uv, center
+				)
+				self:Polygon(
+					{{ia[1], 0, ia[2]}, {ib[1], 0, ib[2]}, {b[1], bevel, b[2]}, {a[1], bevel, a[2]}},
+					uv, center
+				)
+			end
+		end
+
+		return first
+	end
+end
+
+function MeshBuilder:Lathe(profile, sides, scale)
+	local first = self.vertex_count
+	local count = #profile
+	local length = 0
+
+	for i = 1, count do
+		if i > 1 then
+			local a, b = profile[i - 1], profile[i]
+			length = length + math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+		end
+
+		local p = profile[i]
+		local prev, next_point = profile[math.max(i - 1, 1)], profile[math.min(i + 1, count)]
+		local dr, dy = next_point[1] - prev[1], next_point[2] - prev[2]
+		local nl = math.sqrt(dr * dr + dy * dy)
+		local nr, ny = dy / nl, -dr / nl
+
+		for side = 0, sides do
+			local angle = side / sides * pi * 2
+			local c, s = cos(angle), sin(angle)
+			self:Vertex(
+				c * p[1],
+				p[2],
+				s * p[1],
+				c * nr,
+				ny,
+				s * nr,
+				side / sides * pi * 2 * p[1] / scale,
+				length / scale
+			)
+		end
+	end
+
+	for i = 0, count - 2 do
+		local a, b = first + i * (sides + 1), first + (i + 1) * (sides + 1)
+
+		for side = 0, sides - 1 do
+			self:Quad(a + side, b + side, b + side + 1, a + side + 1)
+		end
+	end
+
+	return first
+end
+
 local function transform_point(point, ax, ay, az, o)
 	local x, y, z = point[0], point[1], point[2]
 	point[0] = x * ax[1] + y * ay[1] + z * az[1] + o[1]
@@ -379,7 +608,7 @@ function MeshBuilder:Build(options)
 
 	vertex_math.BuildTangents(vertices, vertex_count, indices, index_count)
 
-	if self.chain_vertices < vertex_count then
+	if not options.static and self.chain_vertices < vertex_count then
 		vegetation_pivots.ComputeArray(vertices, vertex_count, indices, index_count, true)
 	end
 
