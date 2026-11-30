@@ -27,16 +27,6 @@ function furniture.RoundedRect(half_x, half_z, radius, steps)
 	return outline
 end
 
-function furniture.Leg(mesh, top, bottom, radius, sides, tile)
-	mesh:Tube(
-		{
-			{top[1], top[2], top[3], radius, 0, 0, 1},
-			{bottom[1], bottom[2], bottom[3], radius, 0, 0, 1},
-		},
-		{sides = sides, u_repeat = 1, v_length = tile, cap = true}
-	)
-end
-
 props.AddGenerator(
 	"plastic_stool",
 	{
@@ -248,61 +238,231 @@ props.AddGenerator(
 	}
 )
 props.AddGenerator(
-	"street_table",
+	"folding_table",
 	{
 		category = "furniture",
 		defaults = {
-			width = 0.7,
-			depth = 0.7,
-			height = 0.6,
-			top_thickness = 0.025,
-			leg_radius = 0.0125,
-			inset = 0.05,
-			rail = 0.12,
-			stretcher = 0.15,
-			top_material = "metal_steel",
-			frame_material = "metal_steel",
+			length = 1.2,
+			width = 0.62,
+			height = 0.62,
+			apron = 0.035,
+			sheet = 0.0012,
+			corner_cap = 0.07,
+			tube = 0.016,
+			bar = 0.0095,
+			top_spread = 0.17,
+			foot_spread = 0.34,
+			knee = 0.13,
+			foot_lift = 0.035,
+			rib_spacing = 0.3,
+			top_material = "metal_polished",
+			frame_material = "metal_polished",
+			foot_material = "rubber_black",
 			tile = 0.5,
 		},
 		build = function(config)
-			local top, frame = MeshBuilder.New(), MeshBuilder.New()
-			local h = config.height - config.top_thickness
-			top:Box(
-				0,
-				h + config.top_thickness / 2,
-				0,
-				config.width,
-				config.top_thickness,
-				config.depth,
-				0.004,
-				config.tile
-			)
-			local hx, hz = config.width / 2 - config.inset, config.depth / 2 - config.inset
-			local r = config.leg_radius
-			local corners = {{hx, hz}, {-hx, hz}, {-hx, -hz}, {hx, -hz}}
+			local top, frame, feet = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
+			local hl, hw, h = config.length / 2, config.width / 2, config.height
+			local sheet, apron = config.sheet, config.apron
+			top:Box(0, h - sheet / 2, 0, config.length, sheet, config.width, 0.0006, config.tile)
 
-			for i, a in ipairs(corners) do
-				local b = corners[i % 4 + 1]
-				furniture.Leg(frame, {a[1], h, a[2]}, {a[1], r, a[2]}, r, 10, config.tile)
-				furniture.Leg(
-					frame,
-					{a[1], h - config.rail, a[2]},
-					{b[1], h - config.rail, b[2]},
-					r * 0.8,
-					8,
+			for _, s in ipairs{-1, 1} do
+				top:Box(
+					s * (hl - sheet / 2),
+					h - apron / 2,
+					0,
+					sheet,
+					apron,
+					config.width,
+					0,
 					config.tile
 				)
+				top:Box(
+					0,
+					h - apron / 2,
+					s * (hw - sheet / 2),
+					config.length,
+					apron,
+					sheet,
+					0,
+					config.tile
+				)
+				top:Box(
+					s * (hl - 0.008),
+					h - apron + sheet / 2,
+					0,
+					0.016,
+					sheet,
+					config.width,
+					0,
+					config.tile
+				)
+				top:Box(
+					0,
+					h - apron + sheet / 2,
+					s * (hw - 0.008),
+					config.length,
+					sheet,
+					0.016,
+					0,
+					config.tile
+				)
+				top:Box(
+					0,
+					h - apron / 2,
+					s * hw * 0.35,
+					config.length - 0.02,
+					apron - 0.004,
+					0.025,
+					0.001,
+					config.tile
+				)
+			end
 
-				if i % 2 == 1 then
-					furniture.Leg(
-						frame,
-						{a[1], config.stretcher, a[2]},
-						{b[1], config.stretcher, b[2]},
-						r * 0.8,
-						8,
+			local ribs = math.max(1, math.floor(config.length / config.rib_spacing))
+
+			for i = 1, ribs - 1 do
+				local x = -hl + i * config.length / ribs
+				top:Box(
+					x,
+					h - apron / 2,
+					0,
+					0.025,
+					apron - 0.004,
+					config.width - 0.02,
+					0.001,
+					config.tile
+				)
+			end
+
+			local cap = config.corner_cap
+
+			for _, sx in ipairs{-1, 1} do
+				for _, sz in ipairs{-1, 1} do
+					local first = top:Extrude({{0, 0}, {-sx * cap, 0}, {0, -sz * cap}}, 0.003, 0.001, config.tile)
+					top:Transform(first, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {sx * (hl + 0.002), h, sz * (hw + 0.002)})
+					top:Box(
+						sx * (hl + 0.001),
+						h - apron / 2,
+						sz * (hw - 0.025),
+						0.004,
+						apron + 0.004,
+						0.05,
+						0.001,
+						config.tile
+					)
+					top:Box(
+						sx * (hl - 0.025),
+						h - apron / 2,
+						sz * (hw + 0.001),
+						0.05,
+						apron + 0.004,
+						0.004,
+						0.001,
 						config.tile
 					)
 				end
+			end
+
+			local r = config.tube
+			local attach = h - apron - r
+			local za, zb = hw - 0.09, hw - 0.09 + 2 * r + 0.004
+			local x_top, x_foot = config.top_spread, config.foot_spread
+
+			local function pipe(mesh, path, radius, sides, cap_end)
+				local ring = {}
+
+				for i, p in ipairs(path) do
+					ring[i] = {p[1], p[2], p[3], radius, 0, 0, 1}
+				end
+
+				mesh:Tube(ring, {sides = sides, u_repeat = 1, v_length = config.tile, cap = cap_end})
+			end
+
+			local function leg_x(top_x, foot_x, y)
+				local k = (attach - y) / (attach - config.knee)
+				return top_x + (foot_x - top_x) * k * (attach - config.knee) / attach
+			end
+
+			local function leg(top_x, foot_x, z)
+				local knee_x = leg_x(top_x, foot_x, config.knee)
+				local foot_x2 = knee_x + (foot_x - top_x) * 0.18
+				return {
+					{top_x, attach, z},
+					{knee_x, config.knee, z},
+					{foot_x2, config.knee * 0.45, z},
+					{foot_x2, config.foot_lift, z},
+				},
+				foot_x2
+			end
+
+			local left, foot_a = leg(x_top, -x_foot, -za)
+			local arch_path = {}
+
+			for i = #left, 1, -1 do
+				arch_path[#arch_path + 1] = left[i]
+			end
+
+			for i = 1, 11 do
+				local theta = i / 12 * pi
+				arch_path[#arch_path + 1] = {x_top + sin(theta) * za * 0.9, attach, -cos(theta) * za}
+			end
+
+			for _, p in ipairs((leg(x_top, -x_foot, za))) do
+				arch_path[#arch_path + 1] = p
+			end
+
+			pipe(frame, MeshBuilder.RoundCorners(arch_path, 0.07, 6), r, 12, false)
+			local foot_b
+
+			for _, sz in ipairs{-1, 1} do
+				local points
+				points, foot_b = leg(-x_top, x_foot, sz * zb)
+				pipe(frame, MeshBuilder.RoundCorners(points, 0.07, 6), r, 12, false)
+				frame:Box(-x_top, attach + r * 0.5, sz * zb, 0.05, apron * 0.5, 0.045, 0.002, config.tile)
+			end
+
+			for _, y in ipairs{config.knee + 0.02, config.knee + 0.1} do
+				local x = leg_x(-x_top, x_foot, y)
+				pipe(frame, {{x, y, -zb}, {x, y, zb}}, config.bar, 10, false)
+			end
+
+			local xa = leg_x(x_top, -x_foot, config.knee + 0.05)
+			pipe(
+				frame,
+				{{xa, config.knee + 0.05, -za}, {xa, config.knee + 0.05, za}},
+				config.bar,
+				10,
+				false
+			)
+			local cross_y = attach * (1 - x_top / (x_top + x_foot))
+
+			for _, sz in ipairs{-1, 1} do
+				pipe(
+					frame,
+					{{0, cross_y, sz * (za - r)}, {0, cross_y, sz * (zb + r + 0.004)}},
+					0.006,
+					8,
+					true
+				)
+			end
+
+			local fr, fh = r + 0.003, config.foot_lift + 0.012
+
+			for _, foot in ipairs{{foot_a, -za}, {foot_a, za}, {foot_b, -zb}, {foot_b, zb}} do
+				local first = feet:Lathe(
+					{
+						{0, 0},
+						{fr - 0.003, 0},
+						{fr, 0.003},
+						{fr, fh - 0.004},
+						{fr - 0.004, fh},
+						{r - 0.001, fh},
+					},
+					12,
+					config.tile
+				)
+				feet:Transform(first, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {foot[1], 0, foot[2]})
 			end
 
 			return {
@@ -313,6 +473,10 @@ props.AddGenerator(
 				{
 					mesh = frame:Build{name = "props_table_frame", static = true},
 					material = props.GetMaterial(config.frame_material),
+				},
+				{
+					mesh = feet:Build{name = "props_table_feet", static = true},
+					material = props.GetMaterial(config.foot_material),
 				},
 			}
 		end,
@@ -407,30 +571,12 @@ props.AddPreset(
 		rail = 0.04,
 	}
 )
-props.AddPreset("furniture", "table_steel", "street_table", {seed = 1})
+props.AddPreset("furniture", "table_inox_120", "folding_table", {seed = 1})
 props.AddPreset(
 	"furniture",
-	"table_wood_top",
-	"street_table",
-	{
-		seed = 2,
-		width = 1.0,
-		depth = 0.6,
-		height = 0.72,
-		top_material = "wood_varnished",
-		frame_material = "metal_painted_green",
-	}
-)
-props.AddPreset(
-	"furniture",
-	"table_plastic_low",
-	"street_table",
-	{
-		seed = 3,
-		height = 0.45,
-		top_material = "plastic_white",
-		frame_material = "metal_steel",
-	}
+	"table_inox_140",
+	"folding_table",
+	{seed = 2, length = 1.4, width = 0.7}
 )
 props.AddPreset("furniture", "bench_wood", "bench", {seed = 1})
 props.AddPreset(

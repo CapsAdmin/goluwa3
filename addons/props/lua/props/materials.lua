@@ -16,8 +16,16 @@ end
 
 local PLAIN = {MetallicMultiplier = 0, SpecularMultiplier = 0.5}
 local METAL = {MetallicMultiplier = 1}
-surface("plastic", {seed = 1, color = {0.72, 0.07, 0.05}}, {name = "plastic_red", config = PLAIN})
-surface("plastic", {seed = 2, color = {0.05, 0.22, 0.6}}, {name = "plastic_blue", config = PLAIN})
+surface(
+	"plastic",
+	{seed = 1, color = {0.72, 0.07, 0.05}},
+	{name = "plastic_red", config = PLAIN}
+)
+surface(
+	"plastic",
+	{seed = 2, color = {0.05, 0.22, 0.6}},
+	{name = "plastic_blue", config = PLAIN}
+)
 surface(
 	"plastic",
 	{seed = 3, color = {0.86, 0.85, 0.8}, scuffs = 0.15, dirt = 0.45},
@@ -32,7 +40,37 @@ surface(
 surface("metal", {seed = 6}, {name = "metal_steel", config = METAL})
 surface(
 	"metal",
-	{seed = 7, color = {0.2, 0.36, 0.26}, brushed = 0, roughness = 0.5, scratches = 0.6, stains = 0.35},
+	{
+		seed = 8,
+		color = {0.75, 0.75, 0.74},
+		brushed = 0.35,
+		roughness = 0.12,
+		scratches = 0.3,
+		stains = 0.08,
+	},
+	{name = "metal_polished", config = METAL}
+)
+surface(
+	"plastic",
+	{
+		seed = 9,
+		color = {0.03, 0.03, 0.03},
+		roughness = 0.85,
+		scuffs = 0.1,
+		dirt = 0.4,
+	},
+	{name = "rubber_black", config = PLAIN}
+)
+surface(
+	"metal",
+	{
+		seed = 7,
+		color = {0.2, 0.36, 0.26},
+		brushed = 0,
+		roughness = 0.5,
+		scratches = 0.6,
+		stains = 0.35,
+	},
 	{name = "metal_painted_green", config = PLAIN}
 )
 return props.materials
