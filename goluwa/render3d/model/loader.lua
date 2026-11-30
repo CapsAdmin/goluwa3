@@ -172,13 +172,15 @@ function model_loader.LoadModel(path, callback, callback2, on_fail)
 		local ok, err = xpcall(
 			function()
 				local out = {}
+				local primitives = entry.value.create_primitives({})
 
-				for _, primitive in ipairs(entry.value.create_primitives({})) do
+				for _, primitive in ipairs(primitives) do
 					local ext = {mesh = primitive.mesh, material = primitive.material}
 					loads:Emit(path, "mesh", ext)
 					list.insert(out, ext)
 				end
 
+				out.physics = primitives.physics
 				loads:Finish(path, out)
 			end,
 			debug.traceback
