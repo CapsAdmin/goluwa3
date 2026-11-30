@@ -103,13 +103,16 @@ function prop_data.Get(model_path)
 
 	if cache[key] ~= nil then return cache[key] or nil end
 
-	if not entries then load_entries() end
-
 	cache[key] = false
+
+	if not key:find("%.mdl$") then return nil end
+
 	local mdl = vfs.Read(model_path)
 	local block = mdl and mdl:match("prop_data%s*(%b{})")
 
 	if not block then return nil end
+
+	if not entries then load_entries() end
 
 	local overrides = {}
 
