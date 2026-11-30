@@ -20,7 +20,7 @@ local BLUR_SPACING = 1.2
 pvars.StartGroup("Post", "Eye effects", {store = false})
 render3d.afterimage_enabled = pvars.Setup2{
 	key = "r_eye_afterimage",
-	default = true,
+	default = false,
 	help = "in eye mode bright lights leave an afterimage on the retina: a coloured glow that changes hue over time (green, blue, purple, then red, as the three cone types fall silent at different speeds) with a darker, complementary tinted patch under it. It sits on the screen like a real afterimage, so it follows the view, and a light sweeping across it leaves a streak",
 }
 pvars.EndGroup()
