@@ -399,9 +399,21 @@ do
 		local ix, iy, iz = hx - b, hy - b, hz - b
 
 		for _, s in ipairs{-1, 1} do
-			self:Polygon({{s * hx, -iy, -iz}, {s * hx, iy, -iz}, {s * hx, iy, iz}, {s * hx, -iy, iz}}, uv, INSIDE_ORIGIN)
-			self:Polygon({{-ix, s * hy, -iz}, {-ix, s * hy, iz}, {ix, s * hy, iz}, {ix, s * hy, -iz}}, uv, INSIDE_ORIGIN)
-			self:Polygon({{-ix, -iy, s * hz}, {ix, -iy, s * hz}, {ix, iy, s * hz}, {-ix, iy, s * hz}}, uv, INSIDE_ORIGIN)
+			self:Polygon(
+				{{s * hx, -iy, -iz}, {s * hx, iy, -iz}, {s * hx, iy, iz}, {s * hx, -iy, iz}},
+				uv,
+				INSIDE_ORIGIN
+			)
+			self:Polygon(
+				{{-ix, s * hy, -iz}, {-ix, s * hy, iz}, {ix, s * hy, iz}, {ix, s * hy, -iz}},
+				uv,
+				INSIDE_ORIGIN
+			)
+			self:Polygon(
+				{{-ix, -iy, s * hz}, {ix, -iy, s * hz}, {ix, iy, s * hz}, {-ix, iy, s * hz}},
+				uv,
+				INSIDE_ORIGIN
+			)
 		end
 
 		if b > 0 then
@@ -414,7 +426,8 @@ do
 							{s * ix, t * hy, iz},
 							{s * hx, t * iy, iz},
 						},
-						uv, INSIDE_ORIGIN
+						uv,
+						INSIDE_ORIGIN
 					)
 					self:Polygon(
 						{
@@ -423,7 +436,8 @@ do
 							{ix, s * iy, t * hz},
 							{ix, s * hy, t * iz},
 						},
-						uv, INSIDE_ORIGIN
+						uv,
+						INSIDE_ORIGIN
 					)
 					self:Polygon(
 						{
@@ -432,13 +446,15 @@ do
 							{s * ix, iy, t * hz},
 							{s * ix, -iy, t * hz},
 						},
-						uv, INSIDE_ORIGIN
+						uv,
+						INSIDE_ORIGIN
 					)
 
 					for _, r in ipairs{-1, 1} do
 						self:Polygon(
 							{{s * hx, t * iy, r * iz}, {s * ix, t * hy, r * iz}, {s * ix, t * iy, r * hz}},
-							uv, INSIDE_ORIGIN
+							uv,
+							INSIDE_ORIGIN
 						)
 					end
 				end
@@ -488,7 +504,8 @@ do
 					{b[1], depth - bevel, b[2]},
 					{a[1], depth - bevel, a[2]},
 				},
-				uv, center
+				uv,
+				center
 			)
 
 			if bevel > 0 then
@@ -499,17 +516,461 @@ do
 						{ib[1], depth, ib[2]},
 						{ia[1], depth, ia[2]},
 					},
-					uv, center
+					uv,
+					center
 				)
 				self:Polygon(
 					{{ia[1], 0, ia[2]}, {ib[1], 0, ib[2]}, {b[1], bevel, b[2]}, {a[1], bevel, a[2]}},
-					uv, center
+					uv,
+					center
 				)
 			end
 		end
 
 		return first
 	end
+end
+
+function MeshBuilder.Subdivide(contour, max_length)
+	local out = {}
+
+	for i, a in ipairs(contour) do
+		local b = contour[i % #contour + 1]
+		local length = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+		local steps = math.max(1, math.ceil(length / max_length))
+
+		for k = 0, steps - 1 do
+			local t = k / steps
+			out[#out + 1] = {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t}
+		end
+	end
+
+	return out
+end
+
+do
+	local function area(ring, points)
+		local sum = 0
+
+		for i = 1, #ring do
+			local a, b = points[ring[i]], points[ring[i % #ring + 1]]
+			sum = sum + a[1] * b[2] - b[1] * a[2]
+		end
+
+		return sum / 2
+	end
+
+	local function cross(a, b, c)
+		return (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])
+	end
+
+	local function same(a, b)
+		return a[1] == b[1] and a[2] == b[2]
+	end
+
+	local function crosses(a, b, c, d)
+		if same(a, c) or same(a, d) or same(b, c) or same(b, d) then return false end
+
+		local d1, d2 = cross(a, b, c), cross(a, b, d)
+		local d3, d4 = cross(c, d, a), cross(c, d, b)
+		return (d1 > 0) ~= (d2 > 0) and (d3 > 0) ~= (d4 > 0)
+	end
+
+	local function inside_triangle(p, a, b, c)
+		return cross(a, b, p) >= 0 and cross(b, c, p) >= 0 and cross(c, a, p) >= 0
+	end
+
+	function MeshBuilder.Triangulate(contours)
+		local points, rings = {}, {}
+
+		for r, contour in ipairs(contours) do
+			local ring = {}
+
+			for _, p in ipairs(contour) do
+				points[#points + 1] = p
+				ring[#ring + 1] = #points
+			end
+
+			local a = area(ring, points)
+
+			if (r == 1) ~= (a > 0) then
+				local reversed = {}
+
+				for i = #ring, 1, -1 do
+					reversed[#reversed + 1] = ring[i]
+				end
+
+				ring = reversed
+			end
+
+			rings[r] = ring
+		end
+
+		local merged = {}
+
+		for i, index in ipairs(rings[1]) do
+			merged[i] = index
+		end
+
+		local holes = {}
+
+		for r = 2, #rings do
+			holes[#holes + 1] = rings[r]
+		end
+
+		local function rightmost(ring)
+			local best = 1
+
+			for i = 2, #ring do
+				if points[ring[i]][1] > points[ring[best]][1] then best = i end
+			end
+
+			return best
+		end
+
+		table.sort(holes, function(a, b)
+			return points[a[rightmost(a)]][1] > points[b[rightmost(b)]][1]
+		end)
+
+		for h, hole in ipairs(holes) do
+			local m = rightmost(hole)
+			local pm = points[hole[m]]
+			local best, best_distance
+
+			for i, index in ipairs(merged) do
+				local pv = points[index]
+				local distance = (pv[1] - pm[1]) ^ 2 + (pv[2] - pm[2]) ^ 2
+
+				if not best_distance or distance < best_distance then
+					local clear = true
+
+					for k = 1, #merged do
+						if crosses(pm, pv, points[merged[k]], points[merged[k % #merged + 1]]) then
+							clear = false
+
+							break
+						end
+					end
+
+					for other = h, #holes do
+						local ring = holes[other]
+
+						for k = 1, clear and #ring or 0 do
+							if crosses(pm, pv, points[ring[k]], points[ring[k % #ring + 1]]) then
+								clear = false
+
+								break
+							end
+						end
+					end
+
+					if clear then best, best_distance = i, distance end
+				end
+			end
+
+			local spliced = {}
+
+			for i = 1, best do
+				spliced[#spliced + 1] = merged[i]
+			end
+
+			for k = 0, #hole do
+				spliced[#spliced + 1] = hole[(m - 1 + k) % #hole + 1]
+			end
+
+			for i = best, #merged do
+				spliced[#spliced + 1] = merged[i]
+			end
+
+			merged = spliced
+		end
+
+		local triangles = {}
+		local ring = merged
+
+		while #ring > 3 do
+			local clipped = false
+
+			for i = 1, #ring do
+				local ia, ib, ic = ring[(i - 2) % #ring + 1], ring[i], ring[i % #ring + 1]
+				local a, b, c = points[ia], points[ib], points[ic]
+
+				if cross(a, b, c) > 1e-12 then
+					local ear = true
+
+					for k = 1, #ring do
+						local p = points[ring[k]]
+
+						if
+							not same(p, a) and
+							not same(p, b)
+							and
+							not same(p, c)
+							and
+							inside_triangle(p, a, b, c)
+						then
+							ear = false
+
+							break
+						end
+					end
+
+					if ear then
+						triangles[#triangles + 1] = {ia, ib, ic}
+						table.remove(ring, i)
+						clipped = true
+
+						break
+					end
+				end
+			end
+
+			if not clipped then
+				local ia, ib, ic = ring[#ring], ring[1], ring[2]
+				triangles[#triangles + 1] = {ia, ib, ic}
+				table.remove(ring, 1)
+			end
+		end
+
+		triangles[#triangles + 1] = {ring[1], ring[2], ring[3]}
+		local fixed = {}
+
+		for _, r in ipairs(rings) do
+			for i = 1, #r do
+				local a, b = r[i], r[i % #r + 1]
+				fixed[math.min(a, b) * 1048576 + math.max(a, b)] = true
+			end
+		end
+
+		for _ = 1, 64 do
+			local edges = {}
+
+			for t, tri in ipairs(triangles) do
+				for k = 1, 3 do
+					local a, b = tri[k], tri[k % 3 + 1]
+					local key = math.min(a, b) * 1048576 + math.max(a, b)
+					local list = edges[key]
+
+					if list then list[#list + 1] = t else edges[key] = {t} end
+				end
+			end
+
+			local flipped = false
+			local touched = {}
+
+			for key, list in pairs(edges) do
+				if #list == 2 and not fixed[key] and not touched[list[1]] and not touched[list[2]] then
+					local t1, t2 = triangles[list[1]], triangles[list[2]]
+					local a, b, c, d
+
+					for k = 1, 3 do
+						local x, y = t1[k], t1[k % 3 + 1]
+
+						if math.min(x, y) * 1048576 + math.max(x, y) == key then
+							a, b, c = x, y, t1[(k + 1) % 3 + 1]
+						end
+					end
+
+					for k = 1, 3 do
+						if t2[k] ~= a and t2[k] ~= b then d = t2[k] end
+					end
+
+					local pa, pb, pc, pd = points[a], points[b], points[c], points[d]
+
+					if cross(pa, pd, pc) > 1e-12 and cross(pd, pb, pc) > 1e-12 then
+						local ax, ay = pa[1] - pd[1], pa[2] - pd[2]
+						local bx, by = pb[1] - pd[1], pb[2] - pd[2]
+						local cx, cy = pc[1] - pd[1], pc[2] - pd[2]
+						local det = (
+								ax * ax + ay * ay
+							) * (
+								bx * cy - cx * by
+							) - (
+								bx * bx + by * by
+							) * (
+								ax * cy - cx * ay
+							) + (
+								cx * cx + cy * cy
+							) * (
+								ax * by - bx * ay
+							)
+
+						if det > 1e-18 then
+							triangles[list[1]] = {a, d, c}
+							triangles[list[2]] = {d, b, c}
+							touched[list[1]], touched[list[2]] = true, true
+							flipped = true
+						end
+					end
+				end
+			end
+
+			if not flipped then break end
+		end
+
+		return points, triangles, rings
+	end
+end
+
+function MeshBuilder:OrientedTriangle(a, b, c, nx, ny, nz)
+	local pa, pb, pc = self.vertices[a].position, self.vertices[b].position, self.vertices[c].position
+	local x1, y1, z1 = pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]
+	local x2, y2, z2 = pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]
+
+	if (y1 * z2 - z1 * y2) * nx + (z1 * x2 - x1 * z2) * ny + (x1 * y2 - y1 * x2) * nz < 0 then
+		self:Triangle(a, c, b)
+	else
+		self:Triangle(a, b, c)
+	end
+end
+
+do
+	local SHARP = math.cos(math.rad(50))
+	local EPSILON = 1e-4
+
+	local function mapped_direction(map, u, v, w, du, dv)
+		local x0, y0, z0 = map(u, v, w)
+		local x1, y1, z1 = map(u + du * EPSILON, v + dv * EPSILON, w)
+		local x, y, z = x1 - x0, y1 - y0, z1 - z0
+		local length = math.sqrt(x * x + y * y + z * z)
+		return x / length, y / length, z / length
+	end
+
+	function MeshBuilder:Slab(contours, depth, map, tile, options)
+		local points, triangles, rings = MeshBuilder.Triangulate(contours)
+		local first = self.vertex_count
+		local joined = options and options.joined
+		local u_offset = options and options.u_offset or 0
+
+		for face = 0, 1 do
+			local w = face * depth
+			local base = self.vertex_count
+
+			for _, p in ipairs(points) do
+				local u, v = p[1], p[2]
+				local x, y, z = map(u, v, w)
+				local ux, uy, uz = map(u + EPSILON, v, w)
+				local vx, vy, vz = map(u, v + EPSILON, w)
+				ux, uy, uz, vx, vy, vz = ux - x, uy - y, uz - z, vx - x, vy - y, vz - z
+				local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+				local ox, oy, oz = map(u, v, depth - w)
+				local length = math.sqrt(nx * nx + ny * ny + nz * nz)
+
+				if nx * (x - ox) + ny * (y - oy) + nz * (z - oz) < 0 then length = -length end
+
+				self:Vertex(x, y, z, nx / length, ny / length, nz / length, (u + u_offset) / tile, v / tile)
+			end
+
+			for _, t in ipairs(triangles) do
+				local a, b, c = points[t[1]], points[t[2]], points[t[3]]
+				local u, v = (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3
+				local fx, fy, fz = map(u, v, 0)
+				local bx, by, bz = map(u, v, depth)
+				local s = face == 0 and 1 or -1
+				self:OrientedTriangle(
+					base + t[1] - 1,
+					base + t[2] - 1,
+					base + t[3] - 1,
+					(fx - bx) * s,
+					(fy - by) * s,
+					(fz - bz) * s
+				)
+			end
+		end
+
+		for _, ring in ipairs(rings) do
+			local count = #ring
+			local edge_normals = {}
+
+			for i = 1, count do
+				local a, b = points[ring[i]], points[ring[i % count + 1]]
+				local du, dv = b[1] - a[1], b[2] - a[2]
+				local length = math.sqrt(du * du + dv * dv)
+				edge_normals[i] = {dv / length, -du / length, length}
+			end
+
+			local travelled = 0
+
+			for i = 1, count do
+				local j = i % count + 1
+				local a, b = points[ring[i]], points[ring[j]]
+				local n = edge_normals[i]
+				local corner_normals = {}
+
+				for side, k in ipairs{i, j} do
+					local other = edge_normals[side == 1 and ((i - 2) % count + 1) or j]
+					local nu, nv = n[1], n[2]
+
+					if nu * other[1] + nv * other[2] > SHARP then
+						nu, nv = nu + other[1], nv + other[2]
+						local length = math.sqrt(nu * nu + nv * nv)
+						nu, nv = nu / length, nv / length
+					end
+
+					corner_normals[side] = {nu, nv}
+				end
+
+				if not (joined and joined(a, b)) then
+					local quad = {}
+
+					for corner, spec in ipairs{
+						{a, 0, 1, travelled},
+						{b, 0, 2, travelled + n[3]},
+						{b, depth, 2, travelled + n[3]},
+						{a, depth, 1, travelled},
+					} do
+						local p, w, which, along = spec[1], spec[2], spec[3], spec[4]
+						local x, y, z = map(p[1], p[2], w)
+						local cn = corner_normals[which]
+						local nx, ny, nz = mapped_direction(map, p[1], p[2], w, cn[1], cn[2])
+						quad[corner] = self:Vertex(x, y, z, nx, ny, nz, along / tile, w / tile)
+					end
+
+					local nx, ny, nz = mapped_direction(map, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, depth / 2, n[1], n[2])
+					self:OrientedTriangle(quad[1], quad[2], quad[3], nx, ny, nz)
+					self:OrientedTriangle(quad[1], quad[3], quad[4], nx, ny, nz)
+				end
+
+				travelled = travelled + n[3]
+			end
+		end
+
+		return first
+	end
+end
+
+function MeshBuilder:Patch(columns, rows, surface)
+	local first = self.vertex_count
+	local e = 1e-4
+
+	for j = 0, rows do
+		for i = 0, columns do
+			local s, t = i / columns, j / rows
+			local x, y, z, u, v = surface(s, t)
+			local s0, s1, t0, t1 = math.max(s - e, 0), math.min(s + e, 1), math.max(t - e, 0), math.min(t + e, 1)
+			local ax, ay, az = surface(s1, t)
+			local bx, by, bz = surface(s0, t)
+			local cx, cy, cz = surface(s, t1)
+			local dx, dy, dz = surface(s, t0)
+			ax, ay, az, cx, cy, cz = ax - bx, ay - by, az - bz, cx - dx, cy - dy, cz - dz
+			local nx, ny, nz = ay * cz - az * cy, az * cx - ax * cz, ax * cy - ay * cx
+			local length = math.sqrt(nx * nx + ny * ny + nz * nz)
+
+			if length > 0 then nx, ny, nz = nx / length, ny / length, nz / length end
+
+			self:Vertex(x, y, z, nx, ny, nz, u, v)
+		end
+	end
+
+	for j = 0, rows - 1 do
+		for i = 0, columns - 1 do
+			local a = first + j * (columns + 1) + i
+			local b = a + columns + 1
+			self:Quad(a, a + 1, b + 1, b)
+		end
+	end
+
+	return first
 end
 
 function MeshBuilder:Lathe(profile, sides, scale)

@@ -69,3 +69,22 @@ T.Test3D("a bevelled box has its size and every face points away from its centre
 	T(math.abs(max_z - min_z - 0.6) < 1e-6)["=="](true)
 	T(builder:GetIndexCount() / 3)["=="](6 * 2 + 12 * 2 + 8)
 end)
+
+T.Test("triangulating an outline with holes covers exactly the area between them", function()
+	local outer = MeshBuilder.Subdivide({{0, 0}, {1, 0}, {1, 1}, {0, 1}}, 0.25)
+	local holes = {
+		{{0.2, 0.2}, {0.2, 0.4}, {0.4, 0.4}, {0.4, 0.2}},
+		{{0.6, 0.6}, {0.8, 0.6}, {0.8, 0.8}, {0.6, 0.8}},
+	}
+	local points, triangles = MeshBuilder.Triangulate{outer, holes[1], holes[2]}
+	local total = 0
+
+	for _, t in ipairs(triangles) do
+		local a, b, c = points[t[1]], points[t[2]], points[t[3]]
+		local area = ((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])) / 2
+		T(area >= -1e-9)["=="](true)
+		total = total + area
+	end
+
+	T(math.abs(total - (1 - 0.04 - 0.04)) < 1e-9)["=="](true)
+end)
