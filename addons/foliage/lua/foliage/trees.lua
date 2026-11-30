@@ -200,22 +200,36 @@ function trees.AddCard(
 end
 
 do
-	local function nearest_on(lines, p)
-		local best, nearest = math.huge, nil
+	local function segments_of(lines)
+		local out = {}
 
 		for _, line in ipairs(lines) do
 			for i = 1, #line - 1 do
 				local a, b = line[i].pos, line[i + 1].pos
-				local ab = b - a
-				local t = math.clamp((p - a):GetDot(ab) / max(ab:GetDot(ab), 1e-8), 0, 1)
-				local q = a + ab * t
-				local d = (p - q):GetLength()
-
-				if d < best then best, nearest = d, q end
+				local x, y, z = b.x - a.x, b.y - a.y, b.z - a.z
+				out[#out + 1] = {a.x, a.y, a.z, x, y, z, 1 / max(x * x + y * y + z * z, 1e-8)}
 			end
 		end
 
-		return nearest
+		return out
+	end
+
+	local function nearest_on(segments, p)
+		local px, py, pz = p.x, p.y, p.z
+		local best, bx, by, bz = math.huge, 0, 0, 0
+
+		for i = 1, #segments do
+			local s = segments[i]
+			local ax, ay, az, x, y, z = s[1], s[2], s[3], s[4], s[5], s[6]
+			local t = math.clamp(((px - ax) * x + (py - ay) * y + (pz - az) * z) * s[7], 0, 1)
+			local qx, qy, qz = ax + x * t, ay + y * t, az + z * t
+			local dx, dy, dz = px - qx, py - qy, pz - qz
+			local d = dx * dx + dy * dy + dz * dz
+
+			if d < best then best, bx, by, bz = d, qx, qy, qz end
+		end
+
+		return Vec3(bx, by, bz)
 	end
 
 	local LOD_CARD_KEEP = 4
@@ -223,6 +237,7 @@ do
 
 	function trees.BuildCards(cards, bend, trunk, coarse)
 		local mesh = MeshBuilder.New()
+		local segments = segments_of(trunk)
 
 		for i, card in ipairs(cards) do
 			if coarse and i % LOD_CARD_KEEP ~= 0 then goto skip end
@@ -239,7 +254,7 @@ do
 			end
 
 			local uv = card.uv
-			local out = c - nearest_on(trunk, c)
+			local out = c - nearest_on(segments, c)
 
 			if n:GetDot(out) < 0 then r, n = -r, -n end
 
@@ -247,7 +262,7 @@ do
 				local sx = (k == 1 or k == 2) and 1 or -1
 				local sy = k >= 2 and 1 or -1
 				local p = c + r * sx + u * sy
-				local out = p - nearest_on(trunk, p)
+				local out = p - nearest_on(segments, p)
 				out = out:GetLength() > 0.001 and out:GetNormalized() or n
 				local normal = n * (1 - bend) + out * bend
 				mesh:SetColor(sy > 0 and 1 or 0, card.phase, sy > 0 and card.top_stiffness or card.stiffness)
