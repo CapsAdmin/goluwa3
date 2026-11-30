@@ -200,7 +200,7 @@ surface(
 	{name = "concrete", config = PLAIN}
 )
 props.paving = {}
-local TILE_SIZE = {paving_square_grey = 0.15}
+local TILE_SIZE = {paving_square_grey = 0.15, paving_bluestone = 0.6}
 
 for name, paving in pairs{
 	paving_fan_grey = {seed = 41},
@@ -301,6 +301,23 @@ for name, paving in pairs{
 		variation = 2,
 		roughness = 0.95,
 		grime = 0.45,
+	},
+	paving_bluestone = {
+		seed = 53,
+		style = 1,
+		tiles = 4,
+		rows = 6,
+		bond = 0.5,
+		color = {0.43, 0.46, 0.49},
+		color_grout = {0.36, 0.37, 0.38},
+		color_grime = {0.34, 0.35, 0.36},
+		chips = 0,
+		grout = 1,
+		joint = 0.006,
+		variation = 2.2,
+		veins = 0.7,
+		roughness = 0.7,
+		grime = 0.3,
 	},
 	paving_square_grey = {
 		seed = 45,

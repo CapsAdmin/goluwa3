@@ -234,6 +234,9 @@ textures.AddKind(
 			cell = 0.13,
 			grid = 0.135,
 			grout = 0,
+			rows = 0,
+			bond = 0,
+			veins = 0,
 			color_grout = {0.76, 0.74, 0.7},
 			variation = 1,
 			paver = {0.25, 0.125, 0.012},
@@ -391,8 +394,11 @@ Surface surface_at(vec2 uv) {
 	vec2 cell = circle_cell(p);
 #endif
 #else
-	vec2 tile = floor(uv * TILES);
-	vec2 p = fract(uv * TILES);
+	vec2 grid = vec2(TILES, ROWS > 0.0 ? ROWS : TILES);
+	vec2 g = uv * grid;
+	g.x += BOND * floor(g.y);
+	vec2 tile = floor(g);
+	vec2 p = fract(g);
 
 	if (MIRROR) p = mix(p, 1.0 - p, mod(tile, 2.0));
 
@@ -412,6 +418,15 @@ Surface surface_at(vec2 uv) {
 	float cell_tone = rand(int(cell.y) + int(tile.x * 7.0 + tile.y * 13.0) * 1000, 5) - 0.5;
 	float tone = fbm(uv * 4.0, ivec2(4), 4);
 	vec3 albedo = COLOR * (1.0 + 0.05 * tone + (0.06 * cell_tone + 0.05 * tile_tone) * VARIATION);
+
+	if (VEINS > 0.0) {
+		vec2 q = uv * 3.0 + tile * 1.7;
+		float warp = fbm(q * 1.5 + 4.0, ivec2(1 << 20), 4);
+		float vein = 1.0 - smoothstep(0.0, 0.08, abs(fbm(q + warp * 0.8, ivec2(1 << 20), 4)));
+		float cloud = fbm(q * 1.2 + 9.0, ivec2(1 << 20), 5);
+		albedo *= 1.0 + cloud * 0.18 * VEINS;
+		albedo = mix(albedo, albedo * 1.15 + 0.015, vein * VEINS * 0.35);
+	}
 	float pick_small, pick_large;
 	float small_chip = chip_layer(uv, SMALL, CHIPS, 3.0, CHIP_SIZE, pick_small);
 	float large_chip = chip_layer(uv, LARGE, CHIPS * 0.35, 11.0, CHIP_SIZE, pick_large);
