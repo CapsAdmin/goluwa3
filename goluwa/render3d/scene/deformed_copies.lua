@@ -14,6 +14,7 @@ local deformation = import("goluwa/render3d/animation/deformation.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local Buffer = import("goluwa/render/vulkan/internal/buffer.lua")
 local objects = import("goluwa/objects/objects.lua")
+local deformed_clusters = import("goluwa/render3d/scene/deformed_clusters.lua")
 local deformed_copies = {}
 pvars.StartGroup("Rendering", "Ray traced scene", {store = false})
 local enabled = pvars.Setup2{
@@ -61,6 +62,12 @@ local Pool = ffi.typeof(
 	float motion;
 	uint32_t vertex_count;
 	uint32_t source[2];
+	uint32_t remap[2];
+	uint32_t clusters[2];
+	uint32_t templates[2];
+	uint32_t omm[2];
+	uint32_t cluster_count;
+	uint32_t blas_stride;
 	$ animation;
 }]],
 	Animation
@@ -73,6 +80,8 @@ local BendSlot = ffi.typeof([[struct {
 local Job = ffi.typeof([[struct {
 	uint32_t pool;
 	uint32_t group_start;
+	uint32_t cluster_start;
+	uint32_t copy_start;
 }]])
 local JobPtr = ffi.typeof("$ *", Job)
 local uint64_ptr = ffi.typeof("uint64_t *")
@@ -87,6 +96,12 @@ local BEND_POOL_GLSL = [[
 		float motion;
 		uint vertex_count;
 		uvec2 source;
+		uvec2 remap;
+		uvec2 clusters;
+		uvec2 templates;
+		uvec2 omm;
+		uint cluster_count;
+		uint blas_stride;
 		bend_pool_animation animation;
 	};
 
@@ -162,9 +177,12 @@ local function get_pipeline()
 			]] .. BEND_POOL_GLSL .. [[
 			layout(buffer_reference, scalar) readonly buffer BendPools { bend_pool p[]; };
 			layout(buffer_reference, scalar) readonly buffer BendSlots { bend_slot s[]; };
+			layout(buffer_reference, scalar) readonly buffer BendRemap { uint r[]; };
 			struct BendJob {
 				uint pool;
 				uint group_start;
+				uint cluster_start;
+				uint copy_start;
 			};
 			layout(scalar, set = 0, binding = 0) readonly buffer BendJobs {
 				BendJob jobs[];
@@ -215,8 +233,9 @@ local function get_pipeline()
 					vec4(slot.m[3], slot.m[7], slot.m[11], 1.0)
 				);
 				BendSource source = BendSource(packUint2x32(pool.source));
-				vec3 position = bend_source_position(source, i);
-				position += inverse(mat3(bend_world)) * deform(position, bend_source_normal(source, i), i, bend_world, false).offset;
+				uint vertex = pool.remap == uvec2(0u) ? i : BendRemap(packUint2x32(pool.remap)).r[i];
+				vec3 position = bend_source_position(source, vertex);
+				position += inverse(mat3(bend_world)) * deform(position, bend_source_normal(source, vertex), vertex, bend_world, false).offset;
 				BendDestination destination = BendDestination(slot.positions);
 				destination.v[i * 3u] = position.x;
 				destination.v[i * 3u + 1u] = position.y;
@@ -261,6 +280,8 @@ function deformed_copies.NewRecord(mesh, omm)
 end
 
 function deformed_copies.ReleaseRecord(record)
+	if not record.blas_record then return deformed_clusters.ReleaseRecord(record) end
+
 	accel.ReleaseBLAS(record.blas_record)
 	record.positions:Remove()
 end
@@ -271,7 +292,8 @@ function deformed_copies.GetAssignConstants()
 	local _, pixel_scale = deformation.GetView()
 	return pixel_scale / MIN_PIXELS,
 	enabled:Get() and max_distance:Get() or 0,
-	vegetation_pushers.GetData()[0] > 0 and 1 or 0
+	vegetation_pushers.GetData()[0] > 0 and 1 or 0,
+	deformed_clusters.GetRing()
 end
 
 local BufferCopy = ffi.typeof("$[1]", vulkan.vk.VkBufferCopy)
@@ -282,6 +304,7 @@ local active = {}
 local pools_by_id = {}
 local live, live_count = {}, 0
 local unfilled = false
+local unclustered = {}
 local pool_keys = {}
 
 local function get_tables()
@@ -341,7 +364,7 @@ function deformed_copies.GetAssignGLSL(pools_binding, slots_binding, counters_bi
 		layout(scalar, set = 0, binding = ]] .. slots_binding .. [[) buffer BendSlots { bend_slot bend_slots[]; };
 		layout(std430, set = 0, binding = ]] .. counters_binding .. [[) buffer BendCounters { uint bend_counters[]; };
 
-		uint64_t bend_assign(uint pool, float distance_to_camera, in float m[12], float pixel_scale, float max_range, bool pushing) {
+		uint64_t bend_assign(uint pool, float distance_to_camera, in float m[12], float pixel_scale, float max_range, bool pushing, uint ring) {
 			if (pool == 0u) return 0ul;
 
 			bend_pool_animation a = bend_pools[pool].animation;
@@ -361,7 +384,7 @@ function deformed_copies.GetAssignGLSL(pools_binding, slots_binding, counters_bi
 				bend_slots[b].m[c] = m[c];
 			}
 
-			return bend_slots[b].blas;
+			return bend_slots[b].blas + uint64_t(ring) * uint64_t(bend_pools[pool].blas_stride);
 		}
 	]]
 end
@@ -412,6 +435,9 @@ function deformed_copies.GetPool(mesh_row, material, polygon, max_copies)
 	active[pool] = true
 	pools_by_id[pool.id] = pool
 	unfilled = true
+
+	if deformed_clusters.IsEnabled() then unclustered[#unclustered + 1] = pool end
+
 	return pool
 end
 
@@ -427,6 +453,8 @@ function deformed_copies.UnrefPool(pool)
 	for _, record in ipairs(pool.records) do
 		deformed_copies.ReleaseRecord(record)
 	end
+
+	if pool.templates then deformed_clusters.ReleaseTemplates(pool.templates) end
 
 	local pools, slots = get_tables()
 	slots:FreeRange(pool.first, pool.copies)
@@ -449,6 +477,7 @@ end
 
 local filled_version, filled_serial, filled_objects = -1, -1, -1
 local scratch_animation = Animation()
+local records_clustered = false
 
 function deformed_copies.Prepare(cmd)
 	live_count = 0
@@ -477,6 +506,37 @@ function deformed_copies.Prepare(cmd)
 		unfilled = false
 	end
 
+	local clustered = deformed_clusters.IsEnabled()
+
+	if clustered ~= records_clustered then
+		for pool in pairs(active) do
+			for _, record in ipairs(pool.records) do
+				deformed_copies.ReleaseRecord(record)
+			end
+
+			pool.records = {}
+			pool.used = 0
+			pool_rows[pool.id].used = 0
+
+			if pool.templates then
+				deformed_clusters.ReleaseTemplates(pool.templates)
+				pool.templates = nil
+			end
+
+			pools:Touch(pool.id)
+		end
+
+		records_clustered = clustered
+	end
+
+	if clustered then
+		for i = #unclustered, 1, -1 do
+			if not active[unclustered[i]] or deformed_clusters.Get(unclustered[i].mesh, cmd) then
+				table.remove(unclustered, i)
+			end
+		end
+	end
+
 	local mesh_rows = meshes.GetTable():Get()
 	local asked = readback + ((system.GetFrameNumber() + 1) % READBACK_RING) * pools.capacity
 
@@ -485,33 +545,81 @@ function deformed_copies.Prepare(cmd)
 
 		if pool and (asked[id] > 0 or pool.used > 0) then
 			local wanted = asked[id]
-			pool.used = wanted > 0 and math.min(pool.copies, wanted + 2 + math.floor(wanted / 4)) or 0
 			local variant = pool.trace_row ~= pool.row and meshes.GetRecord(pool.trace_row)
 			local omm = variant and variant.omm.micromap and variant.omm or nil
 			local records = pool.records
+			local row = pool_rows[id]
 
-			for k = 1, #records do
-				if records[k].blas_record.omm ~= omm then
-					deformed_copies.ReleaseRecord(records[k])
+			if clustered then
+				local clusters = deformed_clusters.Get(pool.mesh, cmd)
+				pool.used = clusters and
+					wanted > 0 and
+					math.min(pool.copies, wanted + 2 + math.floor(wanted / 4)) or
+					0
+
+				for k = #records + 1, pool.used do
+					records[k] = deformed_clusters.NewRecord(clusters)
+				end
+
+				for k = 1, pool.used do
+					set_slot(
+						slots,
+						slot_rows,
+						pool.first + k - 1,
+						records[k].blas_address,
+						records[k].positions_address
+					)
+				end
+
+				if clusters then
+					pool.clusters = clusters
+					pool.deform_vertex_count = clusters.vertex_total
+					row.vertex_count = clusters.vertex_total
+					row.cluster_count = clusters.count
+					row.blas_stride = clusters.blas_stride
+					ffi.cast(uint64_ptr, row.remap)[0] = clusters.remap_address
+					ffi.cast(uint64_ptr, row.clusters)[0] = clusters.clusters_address
+					local omm_address = deformed_clusters.GetOMMAddress(omm)
+
+					if not pool.templates or pool.templates.omm_address ~= omm_address then
+						if pool.templates then deformed_clusters.ReleaseTemplates(pool.templates) end
+
+						pool.templates = deformed_clusters.AcquireTemplates(clusters, omm_address)
+					end
+
+					ffi.cast(uint64_ptr, row.templates)[0] = pool.templates.addresses_address
+					ffi.cast(uint64_ptr, row.omm)[0] = omm_address
+				end
+			else
+				pool.used = wanted > 0 and math.min(pool.copies, wanted + 2 + math.floor(wanted / 4)) or 0
+
+				for k = 1, #records do
+					if records[k].blas_record.omm ~= omm then
+						deformed_copies.ReleaseRecord(records[k])
+						records[k] = deformed_copies.NewRecord(pool.mesh, omm)
+					end
+				end
+
+				for k = #records + 1, pool.used do
 					records[k] = deformed_copies.NewRecord(pool.mesh, omm)
 				end
+
+				for k = 1, pool.used do
+					set_slot(
+						slots,
+						slot_rows,
+						pool.first + k - 1,
+						records[k].blas_record.address,
+						records[k].positions_address
+					)
+				end
+
+				pool.deform_vertex_count = pool.mesh.vertex_count
+				row.vertex_count = pool.mesh.vertex_count
+				row.blas_stride = 0
+				ffi.cast(uint64_ptr, row.remap)[0] = 0
 			end
 
-			for k = #records + 1, pool.used do
-				records[k] = deformed_copies.NewRecord(pool.mesh, omm)
-			end
-
-			for k = 1, pool.used do
-				set_slot(
-					slots,
-					slot_rows,
-					pool.first + k - 1,
-					records[k].blas_record.address,
-					records[k].positions_address
-				)
-			end
-
-			local row = pool_rows[id]
 			row.used = pool.used
 			ffi.cast(uint64_ptr, row.source)[0] = mesh_rows[pool.row].vertex_address
 			pools:Touch(id)
@@ -537,18 +645,33 @@ function deformed_copies.Dispatch(cmd)
 	get_pipeline()
 	local base = (system.GetFrameNumber() % RING) * MAX_JOBS
 	assert(live_count <= MAX_JOBS, "more than " .. MAX_JOBS .. " deformed copy pools in use")
-	local groups = 0
+	local groups, clusters, copies, triangles, vertices = 0, 0, 0, 0, 0
+	local per_blas, max_triangles, max_vertices = 0, 0, 0
 
 	for i = 1, live_count do
 		local pool = live[i]
 		local job = job_data[base + i - 1]
 		job.pool = pool.id
 		job.group_start = groups
-		groups = groups + pool.used * math.ceil(pool.mesh.vertex_count / LOCAL_SIZE)
-		local records = pool.records
+		job.cluster_start = clusters
+		job.copy_start = copies
+		groups = groups + pool.used * math.ceil(pool.deform_vertex_count / LOCAL_SIZE)
+		copies = copies + pool.used
 
-		for k = 1, pool.used do
-			accel.QueueRefit(records[k].blas_record)
+		if records_clustered then
+			local mesh_clusters = pool.clusters
+			clusters = clusters + pool.used * mesh_clusters.count
+			triangles = triangles + pool.used * mesh_clusters.triangle_count
+			vertices = vertices + pool.used * mesh_clusters.vertex_total
+			per_blas = math.max(per_blas, mesh_clusters.count)
+			max_triangles = math.max(max_triangles, mesh_clusters.max_cluster_triangles)
+			max_vertices = math.max(max_vertices, mesh_clusters.max_cluster_vertices)
+		else
+			local records = pool.records
+
+			for k = 1, pool.used do
+				accel.QueueRefit(records[k].blas_record)
+			end
 		end
 
 		live[i] = nil
@@ -560,6 +683,25 @@ function deformed_copies.Dispatch(cmd)
 		gpu_timing.BeginScope(cmd, "deformed_copies")
 		pipeline:Dispatch(cmd, math.min(groups, ROW), math.ceil(groups / ROW), 1, 1)
 		gpu_timing.EndScope(cmd, "deformed_copies")
+
+		if records_clustered then
+			deformed_clusters.Build(
+				cmd,
+				BEND_POOL_GLSL,
+				jobs_buffer,
+				base,
+				live_count,
+				pools_table:GetAddress(),
+				slots_table:GetAddress(),
+				clusters,
+				copies,
+				triangles,
+				vertices,
+				per_blas,
+				max_triangles,
+				max_vertices
+			)
+		end
 	end
 
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "transfer", memoryBarrier = true}
@@ -579,7 +721,11 @@ function deformed_copies.GetStats()
 			count = count + 1
 			triangles = triangles + pool.mesh.triangle_count
 
-			if pool.records[k].blas_record.omm then micromapped = micromapped + 1 end
+			if records_clustered then
+				if pools_table:Get()[pool.id].omm[0] ~= 0 then micromapped = micromapped + 1 end
+			elseif pool.records[k].blas_record.omm then
+				micromapped = micromapped + 1
+			end
 		end
 	end
 

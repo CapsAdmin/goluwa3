@@ -551,6 +551,7 @@ do
 						{"bend_pixel_scale", "float"},
 						{"bend_max_distance", "float"},
 						{"bend_pushing", "int"},
+						{"bend_ring", "int"},
 					},
 					Write = function(self, block)
 						local position = import("goluwa/render3d/render3d.lua").GetCamera():GetPosition()
@@ -567,7 +568,7 @@ do
 						block.cluster_job_of, block.cluster_blas, block.cluster_capacity = cluster_rt.GetTLASOverride()
 						tessellation = tessellation or import("goluwa/render3d/scene/tessellation.lua")
 						block.tessellation_job_of, block.tessellation_blas, block.tessellation_capacity = tessellation.GetTLASOverride()
-						block.bend_pixel_scale, block.bend_max_distance, block.bend_pushing = deformed_copies.GetAssignConstants()
+						block.bend_pixel_scale, block.bend_max_distance, block.bend_pushing, block.bend_ring = deformed_copies.GetAssignConstants()
 						return block
 					end,
 				},
@@ -671,7 +672,8 @@ do
 								tlas[id].m,
 								update_data.bend_pixel_scale,
 								update_data.bend_max_distance,
-								update_data.bend_pushing != 0
+								update_data.bend_pushing != 0,
+								uint(update_data.bend_ring)
 							);
 
 							if (copy != 0ul) blas = copy;
