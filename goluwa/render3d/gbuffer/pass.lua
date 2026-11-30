@@ -270,7 +270,7 @@ local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vert
 			pass.Vertex.BatchLocation,
 			pass.Vertex.BatchLocation + 1,
 			pass.Vertex.BatchLocation + 2
-		) .. model_pipeline.BuildPBRBatchRecordGlsl("PBRBatchData(gbuffer_draw.batches).b[in_batch]") .. [[
+		) .. model_pipeline.BuildPBRBatchRecordGlsl("gbuffer_draw.batches", "in_batch") .. [[
 layout(buffer_reference, scalar) readonly buffer PrismVertexData { float v[]; };
 layout(buffer_reference, scalar) readonly buffer PrismIndexData { uint i[]; };
 layout(buffer_reference, scalar) readonly buffer PrismInstanceData { mat4 worlds[]; };

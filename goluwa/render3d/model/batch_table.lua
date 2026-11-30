@@ -43,6 +43,9 @@ function BatchTable.New(config)
 		record_size = ffi.sizeof(config.record_type),
 		write_record = config.write_record,
 		shared_records = config.shared_records,
+		back_records = config.back_records,
+		back_slots = {},
+		back_list = {},
 		changes = config.changes,
 		per_frame = config.per_frame,
 		capacity = 0,
@@ -116,6 +119,11 @@ local function write_batch_record(self, pipeline, context, index, batch, serial)
 		addresses[1] = mesh:GetIndexBufferAddress()
 		addresses[2] = mesh:GetExtrasBufferAddress()
 		record.index_is_32 = mesh.index_buffer and mesh.index_buffer:GetIndexType() == "uint32" and 1 or 0
+
+		if self.back_records then
+			local slot = material and material.BackMaterial and self.back_slots[material.BackMaterial]
+			record.back_index = slot and slot - 1 or 0
+		end
 	else
 		addresses[0] = 0
 		addresses[1] = 0
@@ -162,6 +170,37 @@ local function forget_batch_record(self, index)
 	self.animated_batches[index] = nil
 end
 
+-- a front material's back material gets a record of its own after the batches, which no draw uses; the front record points at it
+local function collect_back_batches(self, batches, count)
+	local slots, list = {}, {}
+
+	for i = 1, count do
+		local batch = batches[i]
+		local material = batch.material
+		local back = material and material.BackMaterial
+
+		if back and not slots[back] then
+			list[#list + 1] = {
+				mesh = batch.mesh,
+				material = back,
+				first_polygon3d = batch.first_polygon3d,
+			}
+			slots[back] = count + #list
+		end
+	end
+
+	local old = self.back_slots
+	local moved = #list ~= #self.back_list
+
+	for back, index in pairs(slots) do
+		if old[back] ~= index then moved = true end
+	end
+
+	self.back_slots = slots
+	self.back_list = list
+	return moved
+end
+
 function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 	local slot = self.per_frame and render.GetCurrentFrame() or 1
 	local version = objects.version_counter
@@ -181,11 +220,14 @@ function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 	end
 
 	local count = #batches
+	local back_moved = self.back_records and collect_back_batches(self, batches, count)
+	local back_list = self.back_list
+	local total = count + #back_list
 	local grown = false
 
-	if self.capacity < count then
+	if self.capacity < total then
 		self:RemoveBuffers()
-		local capacity = math.max(math.ceil(count * 1.5), 1)
+		local capacity = math.max(math.ceil(total * 1.5), 1)
 		local records = memory.NewArray(self.record_type, capacity)
 
 		if self.records then
@@ -222,7 +264,7 @@ function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 			end
 		end
 
-		self.written_count = count
+		self.written_count = total
 	elseif resync then
 		local started = startup.Start()
 		local batch_at = self.batch_at
@@ -243,11 +285,11 @@ function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 			if stale then write_batch_record(self, pipeline, context, i, batch, serial) end
 		end
 
-		for i = count + 1, self.written_count do
+		for i = total + 1, self.written_count do
 			forget_batch_record(self, i)
 		end
 
-		self.written_count = count
+		self.written_count = total
 
 		if grown and not startup.ready_time then
 			startup.Add("render pass: gbuffer batch rewrite", started)
@@ -273,10 +315,33 @@ function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 
 			if set then
 				for i in pairs(set) do
-					if self.versions[i] ~= material.property_version then
+					if i <= count and self.versions[i] ~= material.property_version then
 						write_batch_record(self, pipeline, context, i, batches[i], serial)
 					end
 				end
+			end
+		end
+	end
+
+	for j, back in ipairs(back_list) do
+		local i = count + j
+
+		if
+			self.material_at[i] ~= back.material or
+			self.versions[i] ~= back.material.property_version or
+			grown or
+			resync
+		then
+			write_batch_record(self, pipeline, context, i, back, serial)
+		end
+	end
+
+	if back_moved then
+		for i = 1, count do
+			local material = batches[i].material
+
+			if material and material.BackMaterial then
+				write_batch_record(self, pipeline, context, i, batches[i], serial)
 			end
 		end
 	end
@@ -297,13 +362,15 @@ function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 		local write_animated = self.write_animated
 
 		for i in pairs(self.animated_batches) do
-			if write_animated then
-				write_animated(context, pipeline, self.records[i - 1], batches[i])
-			else
-				write_batch_record(self, pipeline, context, i, batches[i], serial)
-			end
+			if i <= count then
+				if write_animated then
+					write_animated(context, pipeline, self.records[i - 1], batches[i])
+				else
+					write_batch_record(self, pipeline, context, i, batches[i], serial)
+				end
 
-			self.written[i] = serial
+				self.written[i] = serial
+			end
 		end
 
 		self.written_animation_version = animation_version
@@ -330,8 +397,8 @@ function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 	local run_start = nil
 	local uploaded = 0
 
-	for i = 1, count + 1 do
-		if i <= count and (written[i] or 0) > synced then
+	for i = 1, total + 1 do
+		if i <= total and (written[i] or 0) > synced then
 			run_start = run_start or i
 		elseif run_start then
 			local offset = (run_start - 1) * record_size

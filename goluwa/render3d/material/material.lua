@@ -137,6 +137,9 @@ Material:GetSet("Unlit", false, {callback = "InvalidateFlags"})
 Material:StartCategory("Rendering")
 Material:GetSet("DoubleSided", false, {callback = "InvalidateFlags"})
 Material:GetSet("BentNormals", false, {callback = "InvalidateFlags", requires = "DoubleSided"})
+Material:EndStorable()
+Material:GetSet("BackMaterial", nil, {requires = "DoubleSided"})
+Material:StartStorable({versioned = true})
 Material:GetSet("IgnoreZ", false, {callback = "InvalidateSceneKey"})
 Material:GetSet("NoDraw", false, {callback = "InvalidateSceneKey"})
 Material:StartCategory("Channel Packing")
@@ -212,7 +215,13 @@ do
 	end
 
 	function Material:GetSurfaceParamBits()
-		if self.param_bits_version == self.property_version then
+		local back = self.BackMaterial
+		local back_version = back and back.property_version or -1
+
+		if
+			self.param_bits_version == self.property_version and
+			self.param_bits_back_version == back_version
+		then
 			return self.param_bits
 		end
 
@@ -238,7 +247,10 @@ do
 			end
 		end
 
+		if back then bits = bit.bor(bits, back:GetSurfaceParamBits()) end
+
 		self.param_bits_version = self.property_version
+		self.param_bits_back_version = back_version
 		self.param_bits = bits
 		return bits
 	end

@@ -271,9 +271,22 @@ T.Test("a material moving a param of a grouped feature asks for that group's var
 	T(material:GetSurfaceParamBits())["=="](clearcoat.bit)
 	material:SetClearcoat(0)
 	T(material:GetSurfaceParamBits())["=="](0)
-	local glsl = model_pipeline.BuildPBRBatchRecordGlsl("batch")
+	local back = Material.New()
+	material:SetDoubleSided(true)
+	material:SetBackMaterial(back)
+	back:SetClearcoat(0.5)
+	T(material:GetSurfaceParamBits())["=="](clearcoat.bit)
+	back:SetClearcoat(0)
+	T(material:GetSurfaceParamBits())["=="](0)
+	local glsl = model_pipeline.BuildPBRBatchRecordGlsl("batches", "index")
+	local record = "PBRBatchData(batches).b[PBR_RECORD_INDEX]"
 	T(has(glsl, "#define detail_model detail_model_default"))["=="](true)
 	T(has(glsl, "#if " .. clearcoat.define .. " == 0\n\tf.Clearcoat = "))["=="](true)
-	T(has(glsl, "#define factor_model factor_model_grouped((batch).m_factor_model)"))["=="](true)
-	T(has(glsl, "#define transmission_model (batch).m_transmission_model"))["=="](true)
+	T(
+		has(
+			glsl,
+			"#define factor_model factor_model_grouped(" .. record .. ".m_factor_model)"
+		)
+	)["=="](true)
+	T(has(glsl, "#define transmission_model " .. record .. ".m_transmission_model"))["=="](true)
 end)

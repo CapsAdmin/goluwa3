@@ -48,7 +48,7 @@ local function spawn(polygon3d, material)
 	return entity
 end
 
-local function draw_center_red(draw, double_sided, count, from_store)
+local function draw_center(draw, double_sided, count, from_store, back_material)
 	local camera = render3d.GetCamera()
 	camera:SetFOV(math.rad(90))
 	camera:SetNearZ(0.1)
@@ -59,6 +59,7 @@ local function draw_center_red(draw, double_sided, count, from_store)
 	local material = Material.New{
 		ColorMultiplier = Color(1, 0, 0, 1),
 		DoubleSided = double_sided,
+		BackMaterial = back_material,
 	}
 	local entities = {}
 
@@ -83,9 +84,17 @@ local function draw_center_red(draw, double_sided, count, from_store)
 	if not ok then error(err, 0) end
 
 	local size = render.GetRenderImageSize()
-	return (
-		gbuffer_layout.GetTexture("albedo"):GetPixel(math.floor(size.x / 2), math.floor(size.y / 2))
-	)
+	return gbuffer_layout.GetTexture("albedo"):GetPixel(math.floor(size.x / 2), math.floor(size.y / 2))
+end
+
+local function draw_center_red(draw, double_sided, count, from_store)
+	return (draw_center(draw, double_sided, count, from_store))
+end
+
+local function draw_back_material(draw, count, from_store)
+	local back = Material.New{ColorMultiplier = Color(0, 0, 1, 1), DoubleSided = true}
+	local r, _, b = draw_center(draw, true, count, from_store, back)
+	return r, b
 end
 
 T.Test3D("Graphics render3d double sided materials draw back faces in single draws", function(draw)
@@ -103,4 +112,12 @@ end)
 T.Test3D("Graphics render3d double sided materials draw back faces in draws from the scene store", function(draw)
 	T(draw_center_red(draw, false, 1, true))["<"](10)
 	T(draw_center_red(draw, true, 1, true))[">"](200)
+end)
+
+T.Test3D("Graphics render3d double sided materials shade back faces with their back material", function(draw)
+	for _, case in ipairs{{1, false}, {2, false}, {1, true}} do
+		local r, b = draw_back_material(draw, case[1], case[2])
+		T(r)["<"](10)
+		T(b)[">"](200)
+	end
 end)

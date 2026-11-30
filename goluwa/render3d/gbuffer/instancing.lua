@@ -18,18 +18,34 @@ local last_stats = {
 	frame = 0,
 }
 
+-- per draw constants hold one material, so a material with a back material draws twice: its own front faces, then the back faces in the back material
 local function draw_single(_, batch)
 	render3d.SetWorldMatrix(batch.world_matrices[1], batch.prev_world_matrices[1])
 	render3d.SetCurrentPolygon3D(batch.polygon3d)
 	render3d.SetMaterial(batch.material)
 	render3d.UploadGBufferConstants()
+	local back = batch.material.BackMaterial
+
+	if back then render.GetCommandBuffer():SetCullMode(orientation.CULL_MODE) end
+
 	batch.polygon3d:Draw()
+
+	if back then
+		render3d.SetMaterial(back)
+		render3d.UploadGBufferConstants()
+		render.GetCommandBuffer():SetCullMode(orientation.BACK_ONLY_CULL_MODE)
+		batch.polygon3d:Draw()
+	end
 end
 
 local function draw_instanced(_, batch, instance_buffers, first_instance)
 	render3d.SetCurrentPolygon3D(batch.polygon3d)
 	render3d.SetMaterial(batch.material)
 	render3d.UploadInstancedGBufferConstants()
+	local back = batch.material.BackMaterial
+
+	if back then render.GetCommandBuffer():SetCullMode(orientation.CULL_MODE) end
+
 	batch.mesh:DrawInstanced(
 		render.GetCommandBuffer(),
 		batch.count,
@@ -39,6 +55,21 @@ local function draw_instanced(_, batch, instance_buffers, first_instance)
 		0,
 		first_instance
 	)
+
+	if back then
+		render3d.SetMaterial(back)
+		render3d.UploadInstancedGBufferConstants()
+		render.GetCommandBuffer():SetCullMode(orientation.BACK_ONLY_CULL_MODE)
+		batch.mesh:DrawInstanced(
+			render.GetCommandBuffer(),
+			batch.count,
+			instance_buffers,
+			nil,
+			0,
+			0,
+			first_instance
+		)
+	end
 end
 
 local batcher = InstanceBatcher.New{
@@ -109,6 +140,7 @@ do
 			label = label,
 			record_type = model_pipeline.GetPBRBatchRecordType(),
 			shared_records = true,
+			back_records = true,
 			changes = changes,
 			write_record = write_record,
 			write_animated = write_animated,

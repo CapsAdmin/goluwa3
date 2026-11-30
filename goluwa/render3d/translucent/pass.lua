@@ -1140,7 +1140,7 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 	fragment.CustomDeclarations = (
 			source.Fragment.CustomDeclarations or
 			""
-		) .. shader_features.GetDefines(bits) .. string.format("layout(location = %d) flat in uint in_batch;\n", pass.Vertex.BatchLocation) .. model_pipeline.BuildPBRBatchRecordGlsl("PBRBatchData(translucent_draw.batches).b[in_batch]")
+		) .. shader_features.GetDefines(bits) .. string.format("layout(location = %d) flat in uint in_batch;\n", pass.Vertex.BatchLocation) .. model_pipeline.BuildPBRBatchRecordGlsl("translucent_draw.batches", "in_batch")
 
 	if with_thickness then
 		fragment.CustomDeclarations = fragment.CustomDeclarations .. [[

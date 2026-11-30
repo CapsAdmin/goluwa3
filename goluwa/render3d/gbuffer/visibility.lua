@@ -323,7 +323,7 @@ do
 					"#define VERTEX_ANIMATION_STATIC",
 				kind
 			),
-			"vec4 visibility_frag_coord;\nbool visibility_front_facing;",
+			"vec4 visibility_frag_coord;\nbool visibility_front_facing;\n#define PBR_BACK_FACE visibility_front_facing",
 		}
 		local vertex_fields = {"vec4 clip;"}
 		local store = {"\t\t\tv.clip = visibility_clip;"}

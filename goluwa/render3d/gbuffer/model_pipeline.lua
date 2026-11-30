@@ -546,9 +546,15 @@ do
 			"uint32_t addresses[4];",
 			"uint32_t extras_address[2];",
 			"uint32_t index_is_32;",
+			"uint32_t back_index;",
 		}
 		local glsl = {}
-		local glsl_fields = {"\tuvec4 addresses;", "\tuvec2 extras_address;", "\tuint index_is_32;"}
+		local glsl_fields = {
+			"\tuvec4 addresses;",
+			"\tuvec2 extras_address;",
+			"\tuint index_is_32;",
+			"\tuint back_index;",
+		}
 
 		for _, info in ipairs(get_record_blocks()) do
 			local c_fields = {}
@@ -647,16 +653,26 @@ do
 		return defaults_glsl
 	end
 
-	function model_pipeline.BuildPBRBatchRecordGlsl(batch_expr)
+	function model_pipeline.BuildPBRBatchRecordGlsl(batches_expr, index_expr)
 		model_pipeline.GetPBRBatchRecordType()
 
-		if not batch_expr then return record_glsl end
+		if not batches_expr then return record_glsl end
 
-		local defines = {}
+		local front = "PBRBatchData(" .. batches_expr .. ").b[" .. index_expr .. "]"
+		-- the engine's winding makes a rasterized front facing fragment the back of a double sided surface
+		local defines = {
+			"#ifndef PBR_BACK_FACE\n#define PBR_BACK_FACE gl_FrontFacing\n#endif",
+			string.format(
+				"#define PBR_RECORD_INDEX ((PBR_BACK_FACE && %s.back_index != 0u) ? %s.back_index : (%s))",
+				front,
+				front,
+				index_expr
+			),
+		}
 
 		for _, info in ipairs(get_record_blocks()) do
 			if info.name ~= "vertex_animation" then
-				local source = "(" .. batch_expr .. ")." .. info.field
+				local source = "PBRBatchData(" .. batches_expr .. ").b[PBR_RECORD_INDEX]." .. info.field
 
 				if info.param_group then
 					defines[#defines + 1] = string.format(
