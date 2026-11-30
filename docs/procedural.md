@@ -23,7 +23,7 @@ Shared core for assets made in Lua from a seed and a config, with textures drawn
 
 ## Props
 
-`addons/props/`: kinds `plastic`, `wood` (grain along u, knots, weathering), `metal` (brushed or painted, scratches, stains) in `textures.lua`; materials in `materials.lua`; generators `plastic_stool`, `street_table`, `bench` in `furniture.lua`. Presets are `models/props/furniture/<preset>.lua`. Example: `addons/props/lua/examples/props_gallery.lua`; editor: the `Props` desktop program or `props_editor <generator>`. Props are visual only so far: they have no collision shapes.
+`addons/props/`: kinds `plastic`, `wood` (grain along u, knots, weathering), `metal` (brushed or painted, scratches, stains) in `textures.lua`; materials in `materials.lua`; generators `plastic_stool` (tapered walls with rounded windows, rails and floor openings, rounded corners with flared feet, a sagging seat with holes, a split back window), `street_table`, `bench` in `furniture.lua`. Presets are `models/props/furniture/<preset>.lua`. Example: `addons/props/lua/examples/props_gallery.lua`; editor: the `Props` desktop program or `props_editor <generator>`. Props are visual only so far: they have no collision shapes.
 
 ## Tests
 

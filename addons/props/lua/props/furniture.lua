@@ -42,76 +42,202 @@ props.AddGenerator(
 	{
 		category = "furniture",
 		defaults = {
-			height = 0.27,
-			seat = 0.27,
-			base = 0.33,
-			seat_thickness = 0.02,
-			wall = 0.012,
-			leg = 0.3,
-			arch = 0.62,
-			corner = 0.035,
-			columns = 24,
+			height = 0.3,
+			seat = 0.285,
+			base = 0.35,
+			seat_thickness = 0.0055,
+			wall = 0.004,
+			corner = 0.028,
+			leg = 0.028,
+			band = 0.058,
+			rail = 0.028,
+			gap = 0.055,
+			window_radius = 0.022,
+			gap_radius = 0.016,
+			foot = 0.006,
+			foot_height = 0.03,
+			sag = 0.012,
+			holes = 5,
+			hole_size = {0.006, 0.017},
+			back_bar = 0.035,
 			material = "plastic_red",
 			tile = 0.25,
 		},
-		build = function(config)
+		build = function(config, rng)
 			local mesh = MeshBuilder.New()
-			local uv = MeshBuilder.BoxUV(1 / config.tile, 0)
-			local h = config.height - config.seat_thickness
-			local top_half, base_half = config.seat / 2 - config.wall, config.base / 2
-			local span = 1 - config.leg
-			local columns = config.columns
+			local wall_top = config.height - config.seat_thickness
+			local top_half, base_half = config.seat / 2 - 0.004, config.base / 2
+			local r = config.corner
+			local mid_half = (top_half + base_half) / 2
+			local half_length = mid_half - r
+			local leg = config.leg
+			local window_bottom = config.gap + config.rail
+			local window_top = wall_top - config.band
 
-			local function outer(side, s, y)
-				local k = y / h
-				local half = base_half + (top_half - base_half) * k
-				local c, sn = cos(side * pi / 2), sin(side * pi / 2)
-				local along, out = s * half, half
-				return {c * out - sn * along, y, sn * out + c * along}
+			local function half(y)
+				return base_half + (top_half - base_half) * y / wall_top
 			end
 
-			local function bottom(s)
-				local a = math.abs(s)
-
-				if a >= span then return 0 end
-
-				return h * config.arch * sqrt(1 - (a / span) ^ 2)
+			local function flare(y)
+				return config.foot * math.max(0, 1 - y / config.foot_height) ^ 2
 			end
+
+			local function rounded(x0, y0, x1, y1, radius, steps)
+				local out = {}
+				local corners = {
+					{x1 - radius, y0 + radius, -pi / 2},
+					{x1 - radius, y1 - radius, 0},
+					{x0 + radius, y1 - radius, pi / 2},
+					{x0 + radius, y0 + radius, pi},
+				}
+
+				for _, c in ipairs(corners) do
+					for i = 0, steps do
+						local angle = c[3] + i / steps * pi / 2
+						out[#out + 1] = {c[1] + cos(angle) * radius, c[2] + sin(angle) * radius}
+					end
+				end
+
+				return out
+			end
+
+			local outline = {{-half_length, 0}, {-half_length + leg, 0}}
+			local gr = config.gap_radius
+
+			for i = 0, 8 do
+				local angle = pi - i / 8 * pi / 2
+				outline[#outline + 1] = {-half_length + leg + gr + cos(angle) * gr, config.gap - gr + sin(angle) * gr}
+			end
+
+			for i = 0, 8 do
+				local angle = pi / 2 - i / 8 * pi / 2
+				outline[#outline + 1] = {half_length - leg - gr + cos(angle) * gr, config.gap - gr + sin(angle) * gr}
+			end
+
+			outline[#outline + 1] = {half_length - leg, 0}
+			outline[#outline + 1] = {half_length, 0}
+			outline[#outline + 1] = {half_length, wall_top}
+			outline[#outline + 1] = {-half_length, wall_top}
+			local step = wall_top / math.ceil(wall_top / 0.01)
+			outline = MeshBuilder.Subdivide(outline, step * 1.0001)
+			local wr = config.window_radius
+			local window = MeshBuilder.Subdivide(
+				rounded(-half_length + leg, window_bottom, half_length - leg, window_top, wr, 8),
+				0.02
+			)
+			local bar = config.back_bar / 2
+			local split = {
+				MeshBuilder.Subdivide(rounded(-half_length + leg, window_bottom, -bar, window_top, wr, 8), 0.02),
+				MeshBuilder.Subdivide(rounded(bar, window_bottom, half_length - leg, window_top, wr, 8), 0.02),
+			}
+			local quarter = 2 * half_length + r * pi / 2
+			local tile = 4 * quarter / math.max(1, math.floor(4 * quarter / config.tile + 0.5))
 
 			for side = 0, 3 do
 				local c, sn = cos(side * pi / 2), sin(side * pi / 2)
-				local ox, oz = c * config.wall, sn * config.wall
-				local prev_o_b, prev_o_t, prev_i_b, prev_i_t
 
-				for i = 0, columns do
-					local s = i / columns * 2 - 1
-					local y0 = bottom(s)
-					local o_b, o_t = outer(side, s, y0), outer(side, s, h)
-					local i_b = {o_b[1] - ox, o_b[2], o_b[3] - oz}
-					local i_t = {o_t[1] - ox, o_t[2], o_t[3] - oz}
+				local function map(u, v, w)
+					local along = u * (half(v) - r) / half_length
+					local out = half(v) + flare(v) - w
+					return c * out - sn * along, v, sn * out + c * along
+				end
 
-					if prev_o_b then
-						local mid = {(o_b[1] + prev_o_b[1]) / 2, (y0 + h) / 2, (o_b[3] + prev_o_b[3]) / 2}
-						mesh:Polygon({prev_o_b, o_b, o_t, prev_o_t}, uv, {mid[1] - c, mid[2], mid[3] - sn})
-						mesh:Polygon({prev_i_b, i_b, i_t, prev_i_t}, uv, {mid[1] + c, mid[2], mid[3] + sn})
-						mesh:Polygon(
-							{prev_o_b, o_b, i_b, prev_i_b},
-							uv,
-							{
-								mid[1] - c * 0.5 * config.wall,
-								math.max(prev_o_b[2], o_b[2]) + 0.05,
-								mid[3] - sn * 0.5 * config.wall,
-							}
-						)
+				local contours = {outline}
+
+				if side == 2 and config.back_bar > 0 then
+					contours[2], contours[3] = split[1], split[2]
+				else
+					contours[2] = window
+				end
+
+				mesh:Slab(
+					contours,
+					config.wall,
+					map,
+					tile,
+					{
+						u_offset = side * quarter + half_length,
+						joined = function(a, b)
+							return math.abs(a[1]) == half_length and math.abs(b[1]) == half_length
+						end,
+					}
+				)
+				local ac, as = -sn, c
+
+				local function corner(theta, y, w)
+					local inset = half(y) - r
+					local radius = r + flare(y) - w
+					local dx, dz = c * cos(theta) + ac * sin(theta), sn * cos(theta) + as * sin(theta)
+					return (c + ac) * inset + dx * radius, y, (sn + as) * inset + dz * radius
+				end
+
+				local steps = 12
+				local rows = math.floor(wall_top / step + 0.5)
+
+				mesh:Patch(rows, steps, function(t, s)
+					local x, y, z = corner(s * pi / 2, t * wall_top, 0)
+					return x,
+					y,
+					z,
+					(side * quarter + 2 * half_length + s * r * pi / 2) / tile,
+					t * wall_top / tile
+				end)
+
+				mesh:Patch(steps, rows, function(s, t)
+					local x, y, z = corner(s * pi / 2, t * wall_top, config.wall)
+					return x,
+					y,
+					z,
+					(side * quarter + 2 * half_length + s * r * pi / 2) / tile,
+					t * wall_top / tile
+				end)
+
+				mesh:Patch(steps, 1, function(s, t)
+					local x, y, z = corner(s * pi / 2, 0, t * config.wall)
+					return x,
+					y,
+					z,
+					(side * quarter + 2 * half_length + s * r * pi / 2) / tile,
+					t * config.wall / tile
+				end)
+			end
+
+			local seat_half = config.seat / 2
+			local seat = {
+				MeshBuilder.Subdivide(furniture.RoundedRect(seat_half, seat_half, r + 0.004, 6), 0.02),
+			}
+			local inner = seat_half - 0.035
+			local cell = inner * 2 / config.holes
+			local hole_rng = rng:Fork("holes")
+
+			for i = 0, config.holes - 1 do
+				for j = 0, config.holes - 1 do
+					if hole_rng:Next() < 0.85 then
+						local radius = hole_rng:Pick(config.hole_size)
+						local room = math.max(cell / 2 - radius - 0.004, 0)
+						local cx = -inner + (i + 0.5) * cell + hole_rng:Range(-room, room)
+						local cz = -inner + (j + 0.5) * cell + hole_rng:Range(-room, room)
+						local circle = {}
+
+						for k = 0, 19 do
+							local angle = k / 20 * pi * 2
+							circle[#circle + 1] = {cx + cos(angle) * radius, cz + sin(angle) * radius}
+						end
+
+						seat[#seat + 1] = circle
 					end
-
-					prev_o_b, prev_o_t, prev_i_b, prev_i_t = o_b, o_t, i_b, i_t
 				end
 			end
 
-			local seat = furniture.RoundedRect(config.seat / 2, config.seat / 2, config.corner, 4)
-			local first = mesh:Extrude(seat, config.seat_thickness, 0.004, config.tile)
-			mesh:Transform(first, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, h, 0})
+			mesh:Slab(
+				seat,
+				config.seat_thickness,
+				function(u, v, w)
+					return u, config.height - config.sag * (1 - (u / seat_half) ^ 2) - w, v
+				end,
+				config.tile
+			)
+
 			return {
 				{
 					mesh = mesh:Build{name = "props_stool", static = true},
@@ -271,7 +397,15 @@ props.AddPreset(
 	"furniture",
 	"stool_red_tall",
 	"plastic_stool",
-	{seed = 3, height = 0.45, seat = 0.29, base = 0.36, arch = 0.7}
+	{
+		seed = 3,
+		height = 0.45,
+		seat = 0.3,
+		base = 0.38,
+		band = 0.07,
+		gap = 0.09,
+		rail = 0.04,
+	}
 )
 props.AddPreset("furniture", "table_steel", "street_table", {seed = 1})
 props.AddPreset(
