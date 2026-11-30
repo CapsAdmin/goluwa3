@@ -244,7 +244,7 @@ do
 	local LOD_CARD_KEEP = 4
 	local LOD_CARD_GROW = 2
 
-	function trees.BuildCards(cards, bend, trunk, coarse)
+	function trees.BuildCards(cards, bend, trunk, coarse, front_up)
 		local mesh = MeshBuilder.New()
 		local segments = segments_of(trunk)
 
@@ -265,7 +265,7 @@ do
 			local uv = card.uv
 			local out = c - nearest_on(segments, c)
 
-			if n:GetDot(out) < 0 then r, n = -r, -n end
+			if (front_up and n.y or n:GetDot(out)) < 0 then r, n = -r, -n end
 
 			for k = 0, 3 do
 				local sx = (k == 1 or k == 2) and 1 or -1
