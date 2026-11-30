@@ -470,6 +470,9 @@ textures.AddKind(
 			lichen = 0.25,
 			roughness = 0.85,
 			bump = 0.02,
+			dots = 48,
+			spots = 0.3,
+			color_spot = {0.62, 0.66, 0.6},
 		},
 		glsl = [[
 Surface surface_at(vec2 uv) {
@@ -545,6 +548,24 @@ Surface surface_at(vec2 uv) {
 	height = (1.0 - groove) * (0.6 + 0.25 * fibres) - scar * 0.15 + detail * 0.05;
 	albedo = mix(COLOR_CRACK, mix(COLOR_BARK, COLOR_RIDGE, fibres * 0.6 + scar * 0.3), 1.0 - groove * 0.85);
 	roughness = mix(ROUGHNESS, 1.0, groove);
+#elif STYLE == 5
+	float mottle = fbm(uv * vec2(3.0, 5.0), ivec2(3, 5), 5) * 0.5 + 0.5;
+	ivec2 dot_period = ivec2(int(DOTS), int(DOTS * 1.5));
+	vec3 lenticel = voronoi(uv * vec2(dot_period), dot_period, 0.9);
+	float dot_radius = mix(0.06, 0.2, lenticel.z * lenticel.z);
+	float lenticels = 1.0 - smoothstep(dot_radius * 0.5, dot_radius, lenticel.x);
+	ivec2 spot_period = ivec2(int(DOTS * 0.25), int(DOTS * 0.4));
+	vec2 spot_p = uv * vec2(spot_period) + vec2(fbm(uv * vec2(10.0, 16.0), ivec2(10, 16), 3), fbm(uv * vec2(10.0, 16.0) + 4.0, ivec2(10, 16), 3)) * 0.12;
+	vec3 spot_cells = voronoi(spot_p, spot_period, 0.9);
+	float spot_radius = mix(0.1, 0.4, fract(spot_cells.z * 7.13)) * step(1.0 - SPOTS, spot_cells.z);
+	float spot = 1.0 - smoothstep(spot_radius * 0.75, spot_radius, spot_cells.x);
+	float ring_coord = uv.y * RINGS + fbm(uv * vec2(3.0, 2.0), ivec2(3, 2), 3) * 0.3;
+	float ring = (1.0 - smoothstep(0.0, 0.025, abs(fract(ring_coord + 0.5) - 0.5))) * smoothstep(0.0, 0.4, gnoise(vec2(uv.x * 4.0, floor(ring_coord) * 1.7), ivec2(4, 1 << 20)));
+	albedo = mix(COLOR_BARK, COLOR_RIDGE, mottle) * (0.95 + 0.05 * detail);
+	albedo = mix(albedo, COLOR_CRACK, lenticels * 0.6 + ring * 0.5);
+	albedo = mix(albedo, COLOR_SPOT * (0.9 + 0.2 * mottle), spot * 0.85);
+	height = 0.5 + detail * 0.04 + lenticels * 0.08 - ring * 0.12 + spot * 0.03;
+	roughness = ROUGHNESS + (mottle - 0.5) * 0.1 + spot * 0.1;
 #else
 	float mottle = fbm(uv * vec2(4.0, 6.0), ivec2(4, 6), 5) * 0.5 + 0.5;
 	float line = smoothstep(0.92, 1.0, abs(gnoise(vec2(uv.x * 3.0, uv.y * 30.0), ivec2(3, 30))));
