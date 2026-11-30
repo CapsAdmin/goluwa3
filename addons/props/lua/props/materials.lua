@@ -124,4 +124,50 @@ for name, terrazzo in pairs{
 	surface("terrazzo", terrazzo, {name = name, config = PLAIN})
 end
 
+do
+	local function bleach(color, amount, lift)
+		local lum = color[1] * 0.3 + color[2] * 0.59 + color[3] * 0.11
+		local out = {}
+
+		for i = 1, 3 do
+			out[i] = math.min(color[i] + (lum * lift - color[i]) * amount, 1)
+		end
+
+		return out
+	end
+
+	local function get(config, defaults, key)
+		if config[key] == nil then return defaults[key] end
+
+		return config[key]
+	end
+
+	props.AddAging("plastic", function(config, age, defaults)
+		config.color = bleach(get(config, defaults, "color"), age * 0.35, 1.2)
+		config.scuffs = get(config, defaults, "scuffs") + age * 0.5
+		config.dirt = get(config, defaults, "dirt") + age * 0.6
+		config.roughness = get(config, defaults, "roughness") + age * 0.2
+		return config
+	end)
+
+	props.AddAging("metal", function(config, age, defaults)
+		config.scratches = get(config, defaults, "scratches") + age * 0.5
+		config.stains = get(config, defaults, "stains") + age * 0.5
+		config.roughness = get(config, defaults, "roughness") + age * 0.25
+		return config
+	end)
+
+	props.AddAging("wood", function(config, age, defaults)
+		config.grey = math.max(get(config, defaults, "grey"), age * 0.8)
+		config.roughness = get(config, defaults, "roughness") + age * 0.15
+		return config
+	end)
+
+	props.AddAging("terrazzo", function(config, age, defaults)
+		config.grime = get(config, defaults, "grime") + age * 0.5
+		config.roughness = get(config, defaults, "roughness") + age * 0.15
+		return config
+	end)
+end
+
 return props.materials

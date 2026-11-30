@@ -34,6 +34,7 @@ props.AddGenerator(
 	{
 		category = "furniture",
 		defaults = {
+			age = 0,
 			height = 0.3,
 			seat = 0.285,
 			base = 0.35,
@@ -270,7 +271,7 @@ props.AddGenerator(
 			return {
 				{
 					mesh = mesh:Build{name = "props_stool", static = true},
-					material = props.GetMaterial(config.material),
+					material = props.GetMaterial(config.material, config.age),
 				},
 				physics = collision:Build{
 					Mass = config.mass,
@@ -289,6 +290,7 @@ props.AddGenerator(
 	{
 		category = "furniture",
 		defaults = {
+			age = 0,
 			length = 1.2,
 			width = 0.62,
 			height = 0.62,
@@ -532,15 +534,15 @@ props.AddGenerator(
 			return {
 				{
 					mesh = top:Build{name = "props_table_top", static = true},
-					material = props.GetMaterial(config.top_material),
+					material = props.GetMaterial(config.top_material, config.age),
 				},
 				{
 					mesh = frame:Build{name = "props_table_frame", static = true},
-					material = props.GetMaterial(config.frame_material),
+					material = props.GetMaterial(config.frame_material, config.age),
 				},
 				{
 					mesh = feet:Build{name = "props_table_feet", static = true},
-					material = props.GetMaterial(config.foot_material),
+					material = props.GetMaterial(config.foot_material, config.age),
 				},
 				physics = collision:Build{
 					Mass = 7.5 * config.length,
@@ -559,6 +561,7 @@ props.AddGenerator(
 	{
 		category = "furniture",
 		defaults = {
+			age = 0,
 			length = 1.4,
 			depth = 0.36,
 			height = 0.45,
@@ -620,7 +623,7 @@ props.AddGenerator(
 			return {
 				{
 					mesh = mesh:Build{name = "props_bench", static = true},
-					material = props.GetMaterial(config.material),
+					material = props.GetMaterial(config.material, config.age),
 				},
 				physics = collision:Build{
 					Mass = 18,
@@ -639,6 +642,7 @@ props.AddGenerator(
 	{
 		category = "furniture",
 		defaults = {
+			age = 0,
 			length = 1.3,
 			depth = 0.38,
 			seat_height = 0.42,
@@ -865,7 +869,7 @@ props.AddGenerator(
 			for _, material in ipairs(order) do
 				parts[#parts + 1] = {
 					mesh = builders[material]:Build{name = "props_stone_bench", static = true},
-					material = props.GetMaterial(material),
+					material = props.GetMaterial(material, config.age),
 				}
 			end
 
@@ -886,6 +890,7 @@ props.AddGenerator(
 	{
 		category = "furniture",
 		defaults = {
+			age = 0,
 			height = 0.45,
 			radius = 0.15,
 			rim = 0.032,
@@ -1026,15 +1031,15 @@ props.AddGenerator(
 			return {
 				{
 					mesh = top:Build{name = "props_round_stool_top", static = true},
-					material = props.GetMaterial(config.top_material),
+					material = props.GetMaterial(config.top_material, config.age),
 				},
 				{
 					mesh = steel:Build{name = "props_round_stool", static = true},
-					material = props.GetMaterial(config.material),
+					material = props.GetMaterial(config.material, config.age),
 				},
 				{
 					mesh = feet:Build{name = "props_round_stool_feet", static = true},
-					material = props.GetMaterial(config.foot_material),
+					material = props.GetMaterial(config.foot_material, config.age),
 				},
 				physics = collision:Build{
 					Mass = config.mass,
