@@ -244,6 +244,7 @@ textures.AddKind(
 			bump = 0.0035,
 		},
 		glsl = CHIPS .. [[
+#if STYLE == 0
 vec2 fan_cell(vec2 p) {
 	float r = length(p);
 	float a = atan(p.y, p.x);
@@ -269,7 +270,9 @@ vec2 fan_cell(vec2 p) {
 	float d = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * GRID;
 	return vec2(min(d, r - outer), 500.0 + floor(g.x) * 13.0 + floor(g.y));
 }
+#endif
 
+#if STYLE == 2
 vec2 circle_cell(vec2 p) {
 	vec2 center = vec2(0.5);
 	vec2 inner_center = center - normalize(vec2(1.0)) * (CIRCLE_RADIUS - INNER_RADIUS);
@@ -284,7 +287,9 @@ vec2 circle_cell(vec2 p) {
 	float d = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * GRID;
 	return vec2(min(d, big), 500.0 + floor(g.x) * 13.0 + floor(g.y));
 }
+#endif
 
+#if STYLE == 3
 vec2 petal_cell(vec2 q) {
 	vec2 a = abs(q - 0.5) * 2.0;
 	float d = min(min(a.x, a.y), min(abs(a.x - PETAL), abs(a.y - PETAL)));
@@ -298,7 +303,9 @@ vec2 petal_cell(vec2 q) {
 	float id = step(PETAL, a.x) + 2.0 * step(PETAL, a.y) + 4.0 * step(PETAL_ARM, a.x) + 8.0 * step(PETAL_ARM, a.y) + 16.0 * step(PETAL_ARM - PETAL, petal) + 32.0 * step(0.5, q.x) + 64.0 * step(0.5, q.y);
 	return vec2(d * 0.5, id);
 }
+#endif
 
+#if STYLE == 4
 vec2 arc_cell(vec2 q) {
 	vec2 v = q - ARC_CENTER;
 	float r = length(v);
@@ -323,7 +330,9 @@ vec2 arc_cell(vec2 q) {
 
 	return vec2(d, 500.0 + floor(g.x) * 13.0 + floor(g.y));
 }
+#endif
 
+#if STYLE == 5
 vec2 octagon_cell(vec2 q) {
 	vec2 v = abs(q - 0.5);
 	float k = (2.0 * OCTAGON - OCTAGON_CUT) * 0.70710678;
@@ -336,7 +345,9 @@ vec2 octagon_cell(vec2 q) {
 	float d = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) / 3.0;
 	return vec2(min(d, sd), 10.0 + floor(g.x) + floor(g.y) * 3.0);
 }
+#endif
 
+#if STYLE == 6
 vec3 paver_cell(vec2 uv) {
 	float length_ = PAVER.x;
 	float height = PAVER.y;
@@ -354,6 +365,7 @@ vec3 paver_cell(vec2 uv) {
 	float along = min(fx, length_ - fx);
 	return vec3(min(across, along), col, row);
 }
+#endif
 
 Surface surface_at(vec2 uv) {
 #if STYLE == 6
