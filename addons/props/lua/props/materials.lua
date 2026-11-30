@@ -219,6 +219,28 @@ surface(
 )
 surface(
 	"metal",
+	{seed = 83, color = {0.78, 0.78, 0.76}, brushed = 0.1, roughness = 0.45, scratches = 0.2, stains = 0.3},
+	{name = "shutter_metal", config = METAL}
+)
+surface(
+	"metal",
+	{seed = 84, color = {0.5, 0.48, 0.45}, brushed = 0, roughness = 0.75, scratches = 0.3, stains = 0.9, color_stain = {0.6, 0.32, 0.15}},
+	{name = "metal_rusty", config = PLAIN}
+)
+surface(
+	"metal",
+	{seed = 85, color = {0.86, 0.87, 0.87}, brushed = 0.2, roughness = 0.35, scratches = 0.15, stains = 0.15},
+	{name = "aluminium_white", config = PLAIN}
+)
+props.AddMaterial(
+	"glass_dark",
+	{
+		textures = {},
+		material = {Color = Color(0.06, 0.08, 0.09, 1), Roughness = 0.05, MetallicMultiplier = 0, SpecularMultiplier = 1, SurfaceType = "glass"},
+	}
+)
+surface(
+	"metal",
 	{
 		seed = 80,
 		color = {0.3, 0.31, 0.32},
