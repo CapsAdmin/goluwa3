@@ -55,6 +55,21 @@ local function merge(a, b)
 	return out
 end
 
+local function whitewashed(definition, paint)
+	local config = definition.textures.albedo[2]
+	local layer = merge(merge(config, {whitewash = true}), paint)
+	local out = {textures = {}, material = definition.material}
+
+	for channel, texture in pairs(definition.textures) do
+		out.textures[channel] = texture
+	end
+
+	out.textures.albedo2 = {"bark", layer}
+	out.textures.normal2 = {"bark", layer}
+	out.textures.blend = {"bark", layer}
+	return out
+end
+
 local function bark(config)
 	return {
 		textures = {
@@ -66,9 +81,8 @@ local function bark(config)
 	}
 end
 
-add(
-	"oak_bark",
-	bark{
+do
+	local oak = bark{
 		seed = 11,
 		style = 6,
 		plates_u = 34,
@@ -84,7 +98,10 @@ add(
 		roughness = 0.85,
 		bump = 0.02,
 	}
-)
+	add("oak_bark", oak)
+	add("oak_bark_whitewash", whitewashed(oak, {whitewash_relief = 0.6}))
+end
+
 add(
 	"pine_bark",
 	bark{
@@ -205,6 +222,10 @@ do
 	}
 	trunk.material = bend
 	add("banyan_bark", trunk)
+	add(
+		"banyan_bark_whitewash",
+		whitewashed(trunk, {whitewash_relief = 2, whitewash_keep = 0.7})
+	)
 	local root = bark{
 		seed = 19,
 		style = 5,

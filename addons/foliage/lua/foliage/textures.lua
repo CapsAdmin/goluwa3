@@ -251,6 +251,11 @@ vec4 shade(vec2 uv, vec3 dir) {
 	return vec4(clamp(s.alpha > 0.0 ? s.roughness : ROUGHNESS, 0.0, 1.0), 0.0, 0.0, 1.0);
 }
 ]],
+	blend = [[
+vec4 shade(vec2 uv, vec3 dir) {
+	return vec4(blend_at(uv), 0.0, 1.0);
+}
+]],
 	transmission = [[
 vec4 shade(vec2 uv, vec3 dir) {
 	return vec4(vec3(clamp(surface_at(uv).transmission, 0.0, 1.0)), 1.0);
@@ -361,6 +366,7 @@ do
 		normal = {format = "bc5", kind = "normal"},
 		roughness = {format = "bc4", kind = "linear"},
 		transmission = {format = "bc7", kind = "linear"},
+		blend = {format = "bc5", kind = "linear"},
 	}
 	local version
 
@@ -473,9 +479,14 @@ textures.AddKind(
 			dots = 48,
 			spots = 0.3,
 			color_spot = {0.62, 0.66, 0.6},
+			whitewash = false,
+			color_whitewash = {0.92, 0.92, 0.88},
+			whitewash_keep = 0.5,
+			whitewash_relief = 1,
+			whitewash_soft = 0.04,
 		},
 		glsl = [[
-Surface surface_at(vec2 uv) {
+Surface bark_at(vec2 uv) {
 	float detail = fbm(uv * 16.0, ivec2(16), 4);
 	vec3 albedo;
 	float height;
@@ -609,6 +620,39 @@ Surface surface_at(vec2 uv) {
 	albedo = mix(albedo, COLOR_LICHEN * (0.8 + 0.4 * (detail * 0.5 + 0.5)), lichen);
 	height += lichen * 0.08;
 	return surface(albedo, 1.0, height, mix(roughness, 0.95, lichen), 0.0);
+}
+
+float whitewash_strokes(vec2 uv) {
+	float column = floor(uv.x * 90.0 + fbm(uv * vec2(6.0, 3.0), ivec2(6, 3), 3) * 4.0);
+	float stroke = hash1(wrap(ivec2(int(column), 0), ivec2(90, 1)));
+	return stroke * 0.7 + (fbm(vec2(uv.x * 60.0, uv.y * 4.0) + 31.0, ivec2(60, 4), 4) * 0.5 + 0.5) * 0.3;
+}
+
+Surface surface_at(vec2 uv) {
+	Surface s = bark_at(uv);
+
+	if (!WHITEWASH) return s;
+
+	float strokes = fbm(vec2(uv.x * 40.0, uv.y * 5.0) + 7.0, ivec2(40, 5), 4) * 0.5 + 0.5;
+	float grain = gnoise(uv * 160.0, ivec2(160)) * 0.5 + 0.5;
+	float sunk = 1.0 - smoothstep(0.2, 0.55, s.height);
+	float tone = fbm(uv * vec2(3.0, 2.0) + 13.0, ivec2(3, 2), 4);
+	vec3 paint = COLOR_WHITEWASH * (0.9 + 0.12 * strokes + 0.12 * tone) * (0.95 + 0.08 * grain);
+	paint = mix(paint, paint * vec3(0.93, 0.9, 0.82), smoothstep(0.0, 0.5, tone));
+	paint *= 1.0 - sunk * 0.35;
+	float rain = smoothstep(0.55, 0.85, fbm(vec2(uv.x * 30.0, uv.y * 2.0) + 3.0, ivec2(30, 2), 3) * 0.5 + 0.5);
+	paint *= 1.0 - rain * 0.18;
+	float worn = smoothstep(0.62, 0.78, fbm(uv * vec2(14.0, 10.0) + 41.0, ivec2(14, 10), 5) * 0.5 + 0.5 + (s.height - 0.5) * WHITEWASH_RELIEF * 0.3);
+	float thin = smoothstep(0.5, 0.8, strokes) * 0.3 + worn * 0.85;
+	paint = mix(paint, s.albedo, thin);
+	float height = mix(mix(0.5, s.height, WHITEWASH_KEEP), s.height, worn) + strokes * 0.03 + grain * 0.01;
+	return surface(paint, 1.0, height, mix(0.95, s.roughness, worn), 0.0);
+}
+
+vec2 blend_at(vec2 uv) {
+	float speck = step(0.985, hash1(ivec2(floor(uv * vec2(256.0, 512.0))))) * 0.6;
+	float threshold = whitewash_strokes(uv) - (bark_at(uv).height - 0.5) * WHITEWASH_RELIEF * 0.3 - speck;
+	return vec2(WHITEWASH_SOFT, clamp(threshold, 0.0, 1.0));
 }
 ]],
 	}

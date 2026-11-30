@@ -90,6 +90,7 @@ do
 		transmission = "TransmissionTexture",
 		albedo2 = "Albedo2Texture",
 		normal2 = "Normal2Texture",
+		blend = "BlendTexture",
 	}
 
 	function foliage.GetTexturePath(name, channel)
