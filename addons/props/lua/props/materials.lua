@@ -324,6 +324,42 @@ for name, paving in pairs{
 	props.paving[name] = (paving.tiles or 2) * (TILE_SIZE[name] or 0.4)
 end
 
+for name, asphalt in pairs{
+	asphalt_fresh = {seed = 70, wear = 0.05, dust = 0.05, mottle = 0.3},
+	asphalt_worn = {seed = 71, wear = 0.55, dust = 0.3},
+	asphalt_ravelled = {seed = 72, wear = 0.95, dust = 0.55, mottle = 0.7},
+	asphalt_patch = {seed = 73, color = {0.12, 0.12, 0.12}, wear = 0.15, dust = 0.1, mottle = 0.3},
+} do
+	surface("asphalt", asphalt, {name = name, config = PLAIN, surface = "asphalt"})
+	props.paving[name] = 2
+	local dust = {}
+
+	for key, value in pairs(asphalt) do
+		dust[key] = value
+	end
+
+	dust.seed = asphalt.seed + 100
+	dust.wear = 0.85
+	dust.dust = 0.9
+	dust.mottle = 0.8
+	dust.color_dust = {0.5, 0.5, 0.48}
+	dust.roughness = 0.95
+	props.AddMaterial(
+		name .. "_dusted",
+		{
+			textures = {
+				albedo = {"asphalt", asphalt},
+				normal = {"asphalt", asphalt},
+				roughness = {"asphalt", asphalt},
+				albedo2 = {"asphalt", dust},
+				normal2 = {"asphalt", dust},
+				blend = {"asphalt", asphalt},
+			},
+			material = {MetallicMultiplier = 0, SpecularMultiplier = 0.5, SurfaceType = "asphalt"},
+		}
+	)
+end
+
 do
 	local function bleach(color, amount, lift)
 		local lum = color[1] * 0.3 + color[2] * 0.59 + color[3] * 0.11
@@ -367,6 +403,12 @@ do
 	props.AddAging("wood", function(config, age, defaults)
 		config.grey = math.max(get(config, defaults, "grey"), age * 0.8)
 		config.roughness = get(config, defaults, "roughness") + age * 0.15
+		return config
+	end)
+
+	props.AddAging("asphalt", function(config, age, defaults)
+		config.wear = math.min(get(config, defaults, "wear") + age * 0.4, 1)
+		config.dust = get(config, defaults, "dust") + age * 0.35
 		return config
 	end)
 

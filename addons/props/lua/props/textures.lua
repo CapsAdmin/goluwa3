@@ -474,4 +474,68 @@ Surface surface_at(vec2 uv) {
 ]],
 	}
 )
+textures.AddKind(
+	"asphalt",
+	{
+		wrap = true,
+		width = 2048,
+		height = 2048,
+		defaults = {
+			color = {0.16, 0.16, 0.16},
+			color_oxidized = {0.33, 0.33, 0.33},
+			color_chip = {0.47, 0.47, 0.46},
+			color_chip2 = {0.36, 0.36, 0.36},
+			color_chip3 = {0.2, 0.2, 0.2},
+			color_dust = {0.52, 0.52, 0.5},
+			chips = 0.75,
+			chip_size = 1.0,
+			small = 800,
+			large = 260,
+			wear = 0.5,
+			dust = 0.3,
+			mottle = 0.5,
+			dust_soft = 0.35,
+			roughness = 0.88,
+			bump = 0.003,
+		},
+		glsl = CHIPS .. [[
+float asphalt_stones(vec2 uv) {
+	float pick;
+	return max(chip_layer(uv, SMALL, CHIPS, 3.0, CHIP_SIZE, pick), chip_layer(uv, LARGE, CHIPS * 0.3, 11.0, CHIP_SIZE, pick));
+}
+
+vec2 blend_at(vec2 uv) {
+	float drift = fbm(uv * 5.0 + 21.0, ivec2(5), 4);
+	float grit = gnoise(uv * 1400.0, ivec2(1400)) * 0.5 + 0.5;
+	return vec2(DUST_SOFT, clamp(0.5 + asphalt_stones(uv) * 0.2 + drift * 0.1 + (grit - 0.5) * 0.12, 0.0, 1.0));
+}
+
+Surface surface_at(vec2 uv) {
+	float broad = fbm(uv * 2.0 + 3.0, ivec2(2), 5);
+	float blotch = fbm(uv * 6.0 + 11.0, ivec2(6), 4);
+	float wear = clamp(WEAR + broad * 0.35 * MOTTLE, 0.0, 1.0);
+	vec3 binder = mix(COLOR, COLOR_OXIDIZED, wear) * (1.0 + blotch * 0.12 * MOTTLE);
+	float pick_small, pick_large;
+	float exposed = mix(0.35, 1.0, wear);
+	float small_chip = chip_layer(uv, SMALL, CHIPS, 3.0, CHIP_SIZE, pick_small) * exposed;
+	float large_chip = chip_layer(uv, LARGE, CHIPS * 0.3, 11.0, CHIP_SIZE, pick_large) * exposed;
+	vec3 chip_small = pick_small < 0.4 ? COLOR_CHIP : (pick_small < 0.8 ? COLOR_CHIP2 : COLOR_CHIP3);
+	vec3 chip_large = pick_large < 0.5 ? COLOR_CHIP : (pick_large < 0.85 ? COLOR_CHIP2 : COLOR_CHIP3);
+	float coat = mix(0.6, 0.0, wear);
+	float grit = gnoise(uv * 1400.0, ivec2(1400)) * 0.5 + 0.5;
+	vec3 albedo = binder * (0.9 + 0.2 * grit);
+	albedo = mix(albedo, mix(chip_small, binder, coat), small_chip);
+	albedo = mix(albedo, mix(chip_large, binder, coat), large_chip);
+	float chip = max(small_chip, large_chip);
+	float pores = smoothstep(0.62, 0.9, gnoise(uv * 700.0, ivec2(700)) * 0.5 + 0.5) * (1.0 - chip) * wear;
+	float low = 1.0 - chip;
+	float dust_field = smoothstep(0.2, 0.8, fbm(uv * 4.0 + 7.0, ivec2(4), 5) * 0.5 + 0.5 + DUST - 0.5);
+	float dust = clamp(dust_field * DUST * 1.2, 0.0, 1.0) * mix(0.35, 1.0, low);
+	albedo = mix(albedo * (1.0 - pores * 0.5), COLOR_DUST * (0.92 + 0.12 * blotch) * (0.9 + 0.2 * grit), dust * 0.6);
+	float height = 0.45 + chip * mix(0.15, 0.5, wear) + grit * 0.12 - pores * 0.3 + dust * 0.05;
+	return surface(albedo, 1.0, height, ROUGHNESS + dust * 0.08 - chip * 0.05 * (1.0 - wear), 0.0);
+}
+]],
+	}
+)
 return textures
