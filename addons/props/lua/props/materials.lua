@@ -202,6 +202,54 @@ surface(
 surface(
 	"terrazzo",
 	{
+		seed = 82,
+		color = {0.66, 0.67, 0.68},
+		color_chip = {0.32, 0.32, 0.33},
+		color_chip2 = {0.55, 0.55, 0.55},
+		color_chip3 = {0.88, 0.88, 0.87},
+		color_grime = {0.42, 0.42, 0.4},
+		chips = 0.55,
+		chip_size = 0.8,
+		small = 300,
+		large = 110,
+		roughness = 0.7,
+		grime = 0.35,
+	},
+	{name = "granite_light", config = PLAIN, surface = "rock"}
+)
+surface(
+	"metal",
+	{
+		seed = 80,
+		color = {0.3, 0.31, 0.32},
+		brushed = 0,
+		roughness = 0.72,
+		scratches = 0.25,
+		stains = 0.4,
+		color_stain = {0.3, 0.26, 0.22},
+	},
+	{name = "cast_iron", config = PLAIN}
+)
+surface(
+	"terrazzo",
+	{
+		seed = 81,
+		color = {0.24, 0.18, 0.13},
+		color_chip = {0.42, 0.37, 0.32},
+		color_chip2 = {0.32, 0.26, 0.2},
+		color_chip3 = {0.15, 0.12, 0.09},
+		color_grime = {0.3, 0.24, 0.17},
+		chips = 0.6,
+		small = 160,
+		large = 50,
+		roughness = 0.97,
+		grime = 0.6,
+	},
+	{name = "soil", config = PLAIN, surface = "dirt"}
+)
+surface(
+	"terrazzo",
+	{
 		seed = 27,
 		color = {0.56, 0.57, 0.58},
 		color_chip = {0.5, 0.51, 0.52},

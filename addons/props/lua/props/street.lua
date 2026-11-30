@@ -214,6 +214,241 @@ props.AddGenerator(
 		end,
 	}
 )
+props.AddGenerator(
+	"tree_grate",
+	{
+		category = "street",
+		defaults = {
+			age = 0,
+			size = 1,
+			thickness = 0.03,
+			opening = 0.24,
+			band = 0.045,
+			border = 0.06,
+			slots = 36,
+			slot_width = 0.62,
+			slot_max = 0.032,
+			corner_hole = 0.032,
+			material = "cast_iron",
+			soil_material = "soil",
+		},
+		build = function(config)
+			local grate, soil = MeshBuilder.New(), MeshBuilder.New()
+			local collision = Collision.New()
+			local half = config.size / 2
+			local t = config.thickness
+			local inner = half - config.border
+			local contours = {
+				MeshBuilder.Subdivide({{-half, -half}, {half, -half}, {half, half}, {-half, half}}, 0.05),
+			}
+			local opening = {}
+
+			for i = 0, 47 do
+				local angle = i / 48 * pi * 2
+				opening[#opening + 1] = {cos(angle) * config.opening, sin(angle) * config.opening}
+			end
+
+			contours[2] = opening
+			local corner_distance = (inner - config.corner_hole - 0.01) * math.sqrt(2)
+
+			for k = 0, 3 do
+				local angle = pi / 4 + k * pi / 2
+				local cx, cz = cos(angle) * corner_distance, sin(angle) * corner_distance
+				local hole = {}
+
+				for i = 0, 15 do
+					local a = i / 16 * pi * 2
+					hole[#hole + 1] = {cx + cos(a) * config.corner_hole, cz + sin(a) * config.corner_hole}
+				end
+
+				contours[#contours + 1] = hole
+			end
+
+			local r_in = config.opening + config.band
+			local stop = corner_distance - config.corner_hole - 0.025
+
+			for k = 0, config.slots - 1 do
+				local angle = (k + 0.5) / config.slots * pi * 2
+				local c, s = cos(angle), sin(angle)
+				local r_out = math.min(inner / math.max(math.abs(c), math.abs(s)), stop)
+				local spacing = pi * 2 / config.slots
+				local w_in = math.min(spacing * r_in * config.slot_width, config.slot_max) / 2
+				local w_out = math.min(spacing * r_out * config.slot_width, config.slot_max) / 2
+				local a, b = r_in + w_in, r_out - w_out
+				local slot = {}
+
+				for i = 0, 6 do
+					local phi = -pi / 2 + i / 6 * pi
+					local along, across = b + cos(phi) * w_out, sin(phi) * w_out
+					slot[#slot + 1] = {c * along - s * across, s * along + c * across}
+				end
+
+				for i = 0, 6 do
+					local phi = pi / 2 + i / 6 * pi
+					local along, across = a + cos(phi) * w_in, sin(phi) * w_in
+					slot[#slot + 1] = {c * along - s * across, s * along + c * across}
+				end
+
+				contours[#contours + 1] = slot
+			end
+
+			grate:Slab(contours, t, function(u, v, w)
+				return u, t - w, v
+			end, 0.4)
+
+			soil:Patch(16, 16, function(a, b)
+				local x, z = (b - 0.5) * (config.size - 0.02), (a - 0.5) * (config.size - 0.02)
+				local r = math.sqrt(x * x + z * z)
+				local mound = math.max(0, 1 - r / config.opening) ^ 2 * 0.025
+				return x, 0.004 + mound, z, x / 0.5, z / 0.5
+			end)
+
+			for _, side in ipairs{-1, 1} do
+				collision:Box(0, t / 2, side * half / 2, config.size, t, half)
+			end
+
+			return {
+				{
+					mesh = grate:Build{name = "props_tree_grate", static = true},
+					material = props.GetMaterial(config.material, config.age),
+				},
+				{
+					mesh = soil:Build{name = "props_tree_grate_soil", static = true},
+					material = props.GetMaterial(config.soil_material, config.age),
+				},
+				physics = collision:Build{
+					MotionType = "static",
+					CollisionMargin = furniture.MARGIN,
+					Friction = 0.8,
+					SurfaceType = "metal",
+				},
+			}
+		end,
+	}
+)
+props.AddGenerator(
+	"tree_planter",
+	{
+		category = "street",
+		defaults = {
+			age = 0,
+			width = 1.2,
+			depth = 1.2,
+			height = 0.2,
+			stone_width = 0.12,
+			stone_length = 0.6,
+			soil = 0.06,
+			material = "granite_light",
+			soil_material = "soil",
+		},
+		build = function(config, rng)
+			local border, soil = MeshBuilder.New(), MeshBuilder.New()
+			local collision = Collision.New()
+			local hw, hd, h, sw = config.width / 2, config.depth / 2, config.height, config.stone_width
+			local jitter = rng:Fork("stones")
+
+			local function run(from, to, fixed, along_x)
+				local length = to - from
+				local count = math.max(1, floor(length / config.stone_length + 0.5))
+				local each = length / count
+
+				for k = 0, count - 1 do
+					local mid = from + (k + 0.5) * each
+					local lift = jitter:Range(-0.004, 0.004)
+					local size = each - 0.008
+
+					if along_x then
+						border:Box(mid, (h + lift) / 2, fixed, size, h + lift, sw, 0.008, 0.5)
+					else
+						border:Box(fixed, (h + lift) / 2, mid, sw, h + lift, size, 0.008, 0.5)
+					end
+				end
+
+				if along_x then
+					collision:Box((from + to) / 2, h / 2, fixed, length, h, sw)
+				else
+					collision:Box(fixed, h / 2, (from + to) / 2, sw, h, length)
+				end
+			end
+
+			run(-hw, hw, -hd + sw / 2, true)
+			run(-hw, hw, hd - sw / 2, true)
+			run(-hd + sw, hd - sw, -hw + sw / 2, false)
+			run(-hd + sw, hd - sw, hw - sw / 2, false)
+			local iw, id = hw - sw, hd - sw
+			local top = h - config.soil
+
+			soil:Patch(12, 12, function(a, b)
+				local x, z = (b * 2 - 1) * iw, (a * 2 - 1) * id
+				local mound = (1 - (x / iw) ^ 2) * (1 - (z / id) ^ 2) * 0.03
+				return x, top + mound, z, x / 0.5, z / 0.5
+			end)
+
+			collision:Box(0, top / 2, 0, iw * 2, top, id * 2)
+			return {
+				{
+					mesh = border:Build{name = "props_tree_planter", static = true},
+					material = props.GetMaterial(config.material, config.age),
+				},
+				{
+					mesh = soil:Build{name = "props_tree_planter_soil", static = true},
+					material = props.GetMaterial(config.soil_material, config.age),
+				},
+				physics = collision:Build{
+					MotionType = "static",
+					CollisionMargin = furniture.MARGIN,
+					Friction = 0.8,
+					SurfaceType = "rock",
+				},
+			}
+		end,
+	}
+)
+props.AddGenerator(
+	"ramp",
+	{
+		category = "street",
+		defaults = {
+			age = 0,
+			width = 1.1,
+			depth = 0.9,
+			height = 0.3,
+			lip = 0.012,
+			material = "concrete_grey",
+		},
+		build = function(config)
+			local mesh = MeshBuilder.New()
+			local collision = Collision.New()
+			local d, h, lip = config.depth, config.height, config.lip
+			local profile = {{0, 0}, {0, lip}, {d, h}, {d, 0}}
+			local hw = config.width / 2
+
+			local function map(u, v, w)
+				return -hw + w, v, u - d
+			end
+
+			mesh:Slab({profile}, config.width, map, 0.5)
+			local points = {}
+
+			for _, p in ipairs(profile) do
+				for _, w in ipairs{0, config.width} do
+					points[#points + 1] = {map(p[1], p[2], w)}
+				end
+			end
+
+			collision:Points(points)
+			return {
+				{mesh = mesh:Build{name = "props_ramp", static = true}, material = props.GetMaterial(config.material, config.age)},
+				physics = collision:Build{
+					MotionType = "static",
+					CollisionMargin = furniture.MARGIN,
+					Friction = 0.8,
+					SurfaceType = "concrete",
+				},
+			}
+		end,
+	}
+)
 props.AddPreset("street", "street_worn", "street_strip", {seed = 1})
 props.AddPreset(
 	"street",
@@ -238,4 +473,9 @@ props.AddPreset(
 		dust_variation = 0.2,
 	}
 )
+props.AddPreset("street", "tree_grate", "tree_grate", {seed = 1})
+props.AddPreset("street", "tree_planter", "tree_planter", {seed = 1})
+props.AddPreset("street", "tree_planter_long", "tree_planter", {seed = 2, width = 2.4})
+props.AddPreset("street", "ramp_house", "ramp", {seed = 1})
+props.AddPreset("street", "ramp_curb", "ramp", {seed = 2, width = 1.4, depth = 0.6, height = 0.14})
 return street

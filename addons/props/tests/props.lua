@@ -87,12 +87,12 @@ T.Test3D("every props preset builds, is the same for the same seed and stands on
 	end
 end)
 
-T.Test3D("every props preset has compound collision that stands on the ground inside the model", function()
+T.Test3D("every props preset has collision that stands on the ground inside the model", function()
 	for _, presets in pairs(props.presets) do
 		for _, entry in pairs(presets) do
 			local parts = props.Build(entry.generator, entry.config)
 			local physics = parts.physics
-			T(#physics.children > 1)["=="](true)
+			T(#physics.children >= 1)["=="](true)
 			T(physics.body.MotionType == "static" or physics.body.Mass > 0)["=="](true)
 			T(physics.body.SurfaceType ~= nil)["=="](true)
 			local mesh_high = -math.huge
