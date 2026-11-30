@@ -843,6 +843,10 @@ do
 		local u_offset = options and options.u_offset or 0
 
 		for face = 0, 1 do
+			if face == 0 and options and options.start_cap == false then goto skip_face end
+
+			if face == 1 and options and options.end_cap == false then goto skip_face end
+
 			local w = face * depth
 			local base = self.vertex_count
 
@@ -876,6 +880,8 @@ do
 					(fz - bz) * s
 				)
 			end
+
+			::skip_face::
 		end
 
 		for _, ring in ipairs(rings) do
