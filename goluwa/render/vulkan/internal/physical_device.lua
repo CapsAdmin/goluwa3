@@ -20,9 +20,13 @@ local VkPhysicalDeviceRayTracingPipelineFeaturesBox = ffi.typeof("$[1]", vulkan.
 local VkPhysicalDeviceOpacityMicromapFeaturesEXTBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceOpacityMicromapFeaturesEXT)
 local VkPhysicalDeviceClusterAccelerationStructureFeaturesNVBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceClusterAccelerationStructureFeaturesNV)
 local VkPhysicalDeviceClusterAccelerationStructurePropertiesNVBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceClusterAccelerationStructurePropertiesNV)
+local VkRayTracingInvocationReorderFeatures = {
+	ext = vulkan.vk.VkPhysicalDeviceRayTracingInvocationReorderFeaturesEXT,
+	nv = vulkan.vk.VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV,
+}
 local VkRayTracingInvocationReorderFeaturesBoxes = {
-	ext = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceRayTracingInvocationReorderFeaturesEXT),
-	nv = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV),
+	ext = ffi.typeof("$[1]", VkRayTracingInvocationReorderFeatures.ext),
+	nv = ffi.typeof("$[1]", VkRayTracingInvocationReorderFeatures.nv),
 }
 local VkPhysicalDeviceAccelerationStructurePropertiesBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceAccelerationStructurePropertiesKHR)
 local VkPhysicalDeviceRayTracingPipelinePropertiesBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceRayTracingPipelinePropertiesKHR)
@@ -222,7 +226,7 @@ end
 function PhysicalDevice:GetProperties()
 	local properties = VkPhysicalDevicePropertiesBox()
 	vulkan.lib.vkGetPhysicalDeviceProperties(self.ptr[0], properties)
-	return properties[0]
+	return vulkan.vk.VkPhysicalDeviceProperties(properties[0])
 end
 
 function PhysicalDevice:GetFormatProperties(format)
@@ -235,7 +239,7 @@ end
 function PhysicalDevice:GetFeatures()
 	local features = VkPhysicalDeviceFeaturesBox()
 	vulkan.lib.vkGetPhysicalDeviceFeatures(self.ptr[0], features)
-	return features[0]
+	return vulkan.vk.VkPhysicalDeviceFeatures(features[0])
 end
 
 function PhysicalDevice:GetVulkan11Features()
@@ -263,7 +267,7 @@ function PhysicalDevice:GetVulkan11Features()
 		features = vulkan.vk.VkPhysicalDeviceFeatures(),
 	}
 	vulkan.lib.vkGetPhysicalDeviceFeatures2(self.ptr[0], queryDeviceFeatures)
-	return vulkan11Features[0]
+	return vulkan.vk.VkPhysicalDeviceVulkan11Features(vulkan11Features[0])
 end
 
 function PhysicalDevice:GetVulkan12Features()
@@ -326,7 +330,7 @@ function PhysicalDevice:GetVulkan12Features()
 		features = vulkan.vk.VkPhysicalDeviceFeatures(),
 	}
 	vulkan.lib.vkGetPhysicalDeviceFeatures2(self.ptr[0], queryDeviceFeatures)
-	return vulkan12Features[0]
+	return vulkan.vk.VkPhysicalDeviceVulkan12Features(vulkan12Features[0])
 end
 
 function PhysicalDevice:GetAccelerationStructureFeatures()
@@ -347,7 +351,7 @@ function PhysicalDevice:GetAccelerationStructureFeatures()
 		features = vulkan.vk.VkPhysicalDeviceFeatures(),
 	}
 	vulkan.lib.vkGetPhysicalDeviceFeatures2(self.ptr[0], query)
-	return features[0]
+	return vulkan.vk.VkPhysicalDeviceAccelerationStructureFeaturesKHR(features[0])
 end
 
 function PhysicalDevice:GetRayTracingPipelineFeatures()
@@ -368,7 +372,7 @@ function PhysicalDevice:GetRayTracingPipelineFeatures()
 		features = vulkan.vk.VkPhysicalDeviceFeatures(),
 	}
 	vulkan.lib.vkGetPhysicalDeviceFeatures2(self.ptr[0], query)
-	return features[0]
+	return vulkan.vk.VkPhysicalDeviceRayTracingPipelineFeaturesKHR(features[0])
 end
 
 function PhysicalDevice:GetRayTracingInvocationReorderFeatures(vendor)
@@ -381,7 +385,7 @@ function PhysicalDevice:GetRayTracingInvocationReorderFeatures(vendor)
 		features = vulkan.vk.VkPhysicalDeviceFeatures(),
 	}
 	vulkan.lib.vkGetPhysicalDeviceFeatures2(self.ptr[0], query)
-	return features[0]
+	return VkRayTracingInvocationReorderFeatures[vendor](features[0])
 end
 
 function PhysicalDevice:GetOpacityMicromapFeatures()
@@ -394,7 +398,7 @@ function PhysicalDevice:GetOpacityMicromapFeatures()
 		features = vulkan.vk.VkPhysicalDeviceFeatures(),
 	}
 	vulkan.lib.vkGetPhysicalDeviceFeatures2(self.ptr[0], query)
-	return features[0]
+	return vulkan.vk.VkPhysicalDeviceOpacityMicromapFeaturesEXT(features[0])
 end
 
 function PhysicalDevice:GetClusterAccelerationStructureFeatures()
@@ -406,7 +410,7 @@ function PhysicalDevice:GetClusterAccelerationStructureFeatures()
 		features = vulkan.vk.VkPhysicalDeviceFeatures(),
 	}
 	vulkan.lib.vkGetPhysicalDeviceFeatures2(self.ptr[0], query)
-	return features[0]
+	return vulkan.vk.VkPhysicalDeviceClusterAccelerationStructureFeaturesNV(features[0])
 end
 
 function PhysicalDevice:GetClusterAccelerationStructureProperties()
@@ -417,7 +421,7 @@ function PhysicalDevice:GetClusterAccelerationStructureProperties()
 		pNext = properties,
 	}
 	vulkan.lib.vkGetPhysicalDeviceProperties2(self.ptr[0], query)
-	return properties[0]
+	return vulkan.vk.VkPhysicalDeviceClusterAccelerationStructurePropertiesNV(properties[0])
 end
 
 function PhysicalDevice:GetAccelerationStructureProperties()
@@ -439,7 +443,7 @@ function PhysicalDevice:GetAccelerationStructureProperties()
 	query.sType = vulkan.vk.VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
 	query.pNext = properties
 	vulkan.lib.vkGetPhysicalDeviceProperties2(self.ptr[0], query)
-	return properties[0]
+	return vulkan.vk.VkPhysicalDeviceAccelerationStructurePropertiesKHR(properties[0])
 end
 
 function PhysicalDevice:GetRayTracingPipelineProperties()
@@ -465,7 +469,7 @@ function PhysicalDevice:GetRayTracingPipelineProperties()
 			properties = vulkan.vk.VkPhysicalDeviceProperties(),
 		}
 	)
-	return properties[0]
+	return vulkan.vk.VkPhysicalDeviceRayTracingPipelinePropertiesKHR(properties[0])
 end
 
 function PhysicalDevice:GetRobustness2Features()
@@ -484,7 +488,7 @@ function PhysicalDevice:GetRobustness2Features()
 		features = vulkan.vk.VkPhysicalDeviceFeatures(),
 	}
 	vulkan.lib.vkGetPhysicalDeviceFeatures2(self.ptr[0], queryDeviceFeatures)
-	return robustness2Features[0]
+	return vulkan.vk.VkPhysicalDeviceRobustness2FeaturesEXT(robustness2Features[0])
 end
 
 function PhysicalDevice:GetExtendedDynamicStateFeatures()
