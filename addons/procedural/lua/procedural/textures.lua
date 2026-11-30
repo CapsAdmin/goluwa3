@@ -337,9 +337,64 @@ function textures.Resolve(kind_name, config)
 	return out, kind
 end
 
+do
+	local function evaluate(condition, style)
+		local expression = condition:gsub("STYLE", tostring(style)):gsub("||", " or "):gsub("&&", " and "):gsub("!=", "~=")
+		return assert(loadstring("return " .. expression))()
+	end
+
+	local function is_style_condition(condition)
+		return condition:find("STYLE", 1, true) and condition:find("^[%sSTYLE%d=!|&()]+$")
+	end
+
+	function textures.PruneStyle(glsl, style)
+		local out, stack = {}, {}
+
+		local function active()
+			for i = 1, #stack do
+				if not stack[i].active then return false end
+			end
+
+			return true
+		end
+
+		for line in (glsl .. "\n"):gmatch("(.-)\n") do
+			local directive, rest = line:match("^%s*#(%a+)%s*(.-)%s*$")
+			local top = stack[#stack]
+
+			if directive == "if" and is_style_condition(rest) then
+				local value = evaluate(rest, style)
+				stack[#stack + 1] = {style = true, active = value, taken = value}
+			elseif directive == "elif" and top and top.style then
+				top.active = not top.taken and evaluate(rest, style)
+				top.taken = top.taken or top.active
+			elseif directive == "else" and top and top.style then
+				top.active = not top.taken
+				top.taken = true
+			elseif directive == "endif" and top and top.style then
+				stack[#stack] = nil
+			else
+				if directive == "endif" then stack[#stack] = nil end
+
+				if active() then out[#out + 1] = line end
+
+				if directive == "if" or directive == "ifdef" or directive == "ifndef" then
+					stack[#stack + 1] = {style = false, active = true}
+				end
+			end
+		end
+
+		return table.concat(out, "\n")
+	end
+end
+
+local function kind_source(kind, resolved)
+	return resolved.style and textures.PruneStyle(kind.glsl, resolved.style) or kind.glsl
+end
+
 function textures.GetSource(kind_name, config)
 	local resolved, kind = textures.Resolve(kind_name, config)
-	return build_constants(kind_name, kind, resolved) .. COMMON .. kind.glsl .. NORMAL,
+	return build_constants(kind_name, kind, resolved) .. COMMON .. kind_source(kind, resolved) .. NORMAL,
 	resolved
 end
 
@@ -373,19 +428,20 @@ do
 	function textures.BuildData(kind_name, channel, config)
 		local resolved, kind = textures.Resolve(kind_name, config)
 		local main = assert(MAIN[channel], "unknown texture channel " .. tostring(channel))
-		local glsl = build_constants(kind_name, kind, resolved) .. COMMON .. kind.glsl .. NORMAL .. main
+		local glsl = build_constants(kind_name, kind, resolved) .. COMMON .. kind_source(kind, resolved) .. NORMAL .. main
 		local width, height = resolved.width, resolved.height
 		local cutout = kind.cutout and channel == "albedo"
 		local compression = COMPRESSION[channel]
 
 		if not version then
+			-- the compressors' code decides the bytes of every file, so it is hashed whole; this file's share is the glsl and settings below
 			version = crypto.SHA1(
-				fs.read_file("addons/procedural/lua/procedural/textures.lua") .. fs.read_file("goluwa/render/cutout_texture.lua") .. fs.read_file("goluwa/render/texture_compress.lua")
+				fs.read_file("goluwa/render/cutout_texture.lua") .. fs.read_file("goluwa/render/texture_compress.lua")
 			)
 		end
 
 		local key = crypto.SHA1(
-			version .. glsl .. channel .. tostring(kind.wrap) .. tostring(cutout and resolved.atlas or 1)
+			version .. glsl .. channel .. compression.format .. compression.kind .. tostring(kind.wrap) .. tostring(cutout and resolved.atlas or 1)
 		):gsub(".", function(c)
 			return ("%02x"):format(c:byte())
 		end)

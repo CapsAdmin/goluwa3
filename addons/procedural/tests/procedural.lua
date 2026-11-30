@@ -88,3 +88,27 @@ T.Test("triangulating an outline with holes covers exactly the area between them
 
 	T(math.abs(total - (1 - 0.04 - 0.04)) < 1e-9)["=="](true)
 end)
+
+T.Test("texture sources keep only the branches of their own style", function()
+	local textures = import("lua/procedural/textures.lua")
+	local glsl = table.concat(
+		{
+			"common",
+			"#if STYLE == 0 || STYLE == 2",
+			"zero or two",
+			"#elif STYLE == 1",
+			"one",
+			"#ifndef KEEP",
+			"nested",
+			"#endif",
+			"#else",
+			"other",
+			"#endif",
+			"tail",
+		},
+		"\n"
+	)
+	T(textures.PruneStyle(glsl, 2))["=="]("common\nzero or two\ntail")
+	T(textures.PruneStyle(glsl, 1))["=="]("common\none\n#ifndef KEEP\nnested\n#endif\ntail")
+	T(textures.PruneStyle(glsl, 5))["=="]("common\nother\ntail")
+end)
