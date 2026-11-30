@@ -137,7 +137,16 @@ function trees.AddTube(wood, points, sides, tile, phase, stiffness, cap, v_offse
 	if u_repeat >= 1 then u_repeat = floor(u_repeat + 0.5) end
 
 	for i, point in ipairs(points) do
-		ring[i] = {point.pos.x, point.pos.y, point.pos.z, point.radius, 0, phase, stiffness(point)}
+		ring[i] = {
+			point.pos.x,
+			point.pos.y,
+			point.pos.z,
+			point.radius,
+			point.flutter or
+			0,
+			phase,
+			stiffness(point),
+		}
 	end
 
 	local outer = wood:GetChain()
