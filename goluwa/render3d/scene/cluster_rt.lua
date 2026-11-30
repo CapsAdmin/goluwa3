@@ -16,9 +16,19 @@ local MODE_IMPLICIT = 0
 local FORMAT_R32G32B32_SFLOAT = 106
 local INDEX_FORMAT_8BIT = 1
 local BUILD_PREFER_FAST_TRACE = 4
+cluster_rt.OP_BUILD_CLUSTERS_BOTTOM_LEVEL = OP_BUILD_CLUSTERS_BOTTOM_LEVEL
+cluster_rt.OP_BUILD_TRIANGLE_CLUSTER = OP_BUILD_TRIANGLE_CLUSTER
+cluster_rt.OP_BUILD_TRIANGLE_CLUSTER_TEMPLATE = 3
+cluster_rt.OP_INSTANTIATE_TRIANGLE_CLUSTER = 4
+cluster_rt.MODE_IMPLICIT = MODE_IMPLICIT
+cluster_rt.MODE_EXPLICIT_DESTINATIONS = 1
+cluster_rt.FORMAT_R32G32B32_SFLOAT = FORMAT_R32G32B32_SFLOAT
+cluster_rt.INDEX_FORMAT_8BIT = INDEX_FORMAT_8BIT
+cluster_rt.INDEX_FORMAT_32BIT = 4
 local NO_JOB = 0xFFFFFFFF
 local RING = 3
 local BLAS_INFO_BYTES = 16
+cluster_rt.BLAS_INFO_BYTES = BLAS_INFO_BYTES
 local TriangleClusterArgs = ffi.typeof([[struct {
 	uint32_t cluster_id;
 	uint32_t cluster_flags;
@@ -36,6 +46,23 @@ local TriangleClusterArgs = ffi.typeof([[struct {
 }]])
 assert(ffi.sizeof(TriangleClusterArgs) == 64)
 local TriangleClusterArgsPointer = ffi.typeof("$ *", TriangleClusterArgs)
+cluster_rt.TriangleClusterArgs = TriangleClusterArgs
+cluster_rt.TRIANGLE_CLUSTER_ARGS_BYTES = 64
+cluster_rt.TRIANGLE_CLUSTER_ARGS_GLSL = [[
+	struct cluster_triangle_args {
+		uint cluster_id;
+		uint cluster_flags;
+		uint counts;
+		uint geometry;
+		uint index_and_vertex_stride;
+		uint geometry_and_micromap_index_stride;
+		uint64_t index_buffer;
+		uint64_t vertex_buffer;
+		uint64_t geometry_buffer;
+		uint64_t micromap_array;
+		uint64_t micromap_index_buffer;
+	};
+]]
 local JobType = ffi.typeof([[struct {
 	uint32_t instance;
 	uint32_t record_base;
@@ -54,6 +81,8 @@ local SizesInfo = ffi.typeof("$[1]", vk.VkAccelerationStructureBuildSizesInfoKHR
 local TriangleInput = ffi.typeof("$[1]", vk.VkClusterAccelerationStructureTriangleClusterInputNV)
 local BottomLevelInput = ffi.typeof("$[1]", vk.VkClusterAccelerationStructureClustersBottomLevelInputNV)
 local CommandsInfo = ffi.typeof("$[1]", vk.VkClusterAccelerationStructureCommandsInfoNV)
+cluster_rt.TriangleInput = TriangleInput
+cluster_rt.BottomLevelInput = BottomLevelInput
 
 local function invalidate_scene()
 	import("goluwa/entities/components/visual.lua").Library.InvalidateSceneAcceleration()
@@ -74,7 +103,7 @@ end
 
 local properties
 
-local function get_properties()
+function cluster_rt.GetProperties()
 	properties = properties or
 		render.GetPhysicalDevice():GetClusterAccelerationStructureProperties()
 	return properties
@@ -89,7 +118,7 @@ local function create_buffer(byte_size, usage, label, host)
 	}
 end
 
-local function build_sizes(input)
+function cluster_rt.GetBuildSizes(input)
 	local sizes = SizesInfo()
 	sizes[0].sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR
 	local device = render.GetDevice()
@@ -98,7 +127,7 @@ local function build_sizes(input)
 	tonumber(sizes[0].buildScratchSize)
 end
 
-local function new_input(op, count)
+function cluster_rt.NewCommands(op, count, mode)
 	local commands = CommandsInfo()
 	commands[0].sType = vk.VkStructureType.VK_STRUCTURE_TYPE_CLUSTER_ACCELERATION_STRUCTURE_COMMANDS_INFO_NV
 	local input = commands[0].input
@@ -106,7 +135,7 @@ local function new_input(op, count)
 	input.maxAccelerationStructureCount = count
 	input.flags = BUILD_PREFER_FAST_TRACE
 	input.opType = op
-	input.opMode = MODE_IMPLICIT
+	input.opMode = mode or MODE_IMPLICIT
 	return commands
 end
 
@@ -152,7 +181,7 @@ end
 local function bake(polygon3d, state, records, indices, pool_first)
 	local packed = polygon3d.packed
 	local vertices = packed.vertices
-	local props = get_properties()
+	local props = cluster_rt.GetProperties()
 	local max_vertices = math.min(props.maxVerticesPerCluster, 256)
 	local max_triangles = math.min(props.maxTrianglesPerCluster, 511)
 	local sub_ranges = ffi.new("uint32_t[?]", state.count * 2)
@@ -282,7 +311,7 @@ local function bake(polygon3d, state, records, indices, pool_first)
 	ffi.copy(mapped + indices_offset, local_indices, index_total)
 	ffi.cast("uint32_t *", mapped + count_offset)[0] = sub_count
 	ffi.copy(mapped + ranges_offset, sub_ranges, state.count * 8)
-	local commands = new_input(OP_BUILD_TRIANGLE_CLUSTER, sub_count)
+	local commands = cluster_rt.NewCommands(OP_BUILD_TRIANGLE_CLUSTER, sub_count)
 	local triangle_input = TriangleInput()
 	triangle_input[0].sType = vk.VkStructureType.VK_STRUCTURE_TYPE_CLUSTER_ACCELERATION_STRUCTURE_TRIANGLE_CLUSTER_INPUT_NV
 	triangle_input[0].vertexFormat = FORMAT_R32G32B32_SFLOAT
@@ -294,7 +323,7 @@ local function bake(polygon3d, state, records, indices, pool_first)
 	triangle_input[0].maxTotalVertexCount = position_total
 	triangle_input[0].minPositionTruncateBitCount = 0
 	commands[0].input.opInput.pTriangleClusters = triangle_input
-	local storage_size, scratch_size = build_sizes(commands[0].input)
+	local storage_size, scratch_size = cluster_rt.GetBuildSizes(commands[0].input)
 	local storage = create_buffer(
 		storage_size,
 		{"acceleration_structure_storage_khr", "shader_device_address"},
@@ -579,13 +608,13 @@ local function ensure_capacity(job_count, ref_count, max_refs, instance_capacity
 	state.infos_cpu = ffi.new("uint8_t[?]", state.job_capacity * BLAS_INFO_BYTES + 16)
 	state.job_of_cpu = ffi.new("uint32_t[?]", state.instance_capacity)
 	state.job_of_dirty = true
-	local commands = new_input(OP_BUILD_CLUSTERS_BOTTOM_LEVEL, state.job_capacity)
+	local commands = cluster_rt.NewCommands(OP_BUILD_CLUSTERS_BOTTOM_LEVEL, state.job_capacity)
 	local bottom = BottomLevelInput()
 	bottom[0].sType = vk.VkStructureType.VK_STRUCTURE_TYPE_CLUSTER_ACCELERATION_STRUCTURE_CLUSTERS_BOTTOM_LEVEL_INPUT_NV
 	bottom[0].maxTotalClusterCount = state.ref_capacity
 	bottom[0].maxClusterCountPerAccelerationStructure = state.max_refs
 	commands[0].input.opInput.pClustersBottomLevel = bottom
-	local storage_size, scratch_size = build_sizes(commands[0].input)
+	local storage_size, scratch_size = cluster_rt.GetBuildSizes(commands[0].input)
 	state.blas_commands = commands
 	state.blas_bottom = bottom
 	state.blas_scratch_size = scratch_size
