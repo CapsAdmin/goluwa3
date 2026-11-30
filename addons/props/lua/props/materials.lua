@@ -1,3 +1,4 @@
+local Color = import("goluwa/structs/color.lua")
 local props = import("lua/props/props.lua")
 local SURFACES = {
 	plastic = "plastic",
@@ -124,6 +125,51 @@ for name, terrazzo in pairs{
 	surface("terrazzo", terrazzo, {name = name, config = PLAIN})
 end
 
+for name, canvas in pairs{
+	canvas_white = {seed = 31, color = {0.82, 0.82, 0.8}, stains = 0.5},
+	canvas_magenta = {seed = 36, color = {0.62, 0.16, 0.42}},
+	canvas_rose = {seed = 37, color = {0.78, 0.36, 0.36}},
+	canvas_olive = {seed = 38, color = {0.36, 0.38, 0.2}},
+	canvas_dark_green = {seed = 39, color = {0.16, 0.26, 0.16}},
+	canvas_red = {seed = 32, color = {0.68, 0.1, 0.08}},
+	canvas_blue = {seed = 33, color = {0.1, 0.3, 0.62}},
+	canvas_green = {seed = 34, color = {0.15, 0.45, 0.22}},
+	canvas_yellow = {seed = 35, color = {0.9, 0.7, 0.15}},
+} do
+	surface(
+		"canvas",
+		canvas,
+		{
+			name = name,
+			config = {
+				MetallicMultiplier = 0,
+				SpecularMultiplier = 0.3,
+				DoubleSided = true,
+				DiffuseTransmission = 0.35,
+				TransmissionColor = Color(canvas.color[1], canvas.color[2], canvas.color[3], 1),
+			},
+			surface = "carpet",
+		}
+	)
+end
+
+surface(
+	"terrazzo",
+	{
+		seed = 26,
+		color = {0.58, 0.57, 0.54},
+		color_chip = {0.5, 0.49, 0.46},
+		color_chip2 = {0.68, 0.67, 0.64},
+		color_chip3 = {0.35, 0.34, 0.32},
+		chips = 0.35,
+		small = 220,
+		large = 90,
+		roughness = 0.88,
+		grime = 0.45,
+	},
+	{name = "concrete", config = PLAIN}
+)
+
 do
 	local function bleach(color, amount, lift)
 		local lum = color[1] * 0.3 + color[2] * 0.59 + color[3] * 0.11
@@ -141,6 +187,13 @@ do
 
 		return config[key]
 	end
+
+	props.AddAging("canvas", function(config, age, defaults)
+		config.color = bleach(get(config, defaults, "color"), age * 0.6, 1.3)
+		config.fade = math.max(get(config, defaults, "fade"), age)
+		config.stains = get(config, defaults, "stains") + age * 0.4
+		return config
+	end)
 
 	props.AddAging("plastic", function(config, age, defaults)
 		config.color = bleach(get(config, defaults, "color"), age * 0.35, 1.2)

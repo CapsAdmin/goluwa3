@@ -164,4 +164,39 @@ Surface surface_at(vec2 uv) {
 ]],
 	}
 )
+textures.AddKind(
+	"canvas",
+	{
+		wrap = true,
+		defaults = {
+			color = {0.86, 0.85, 0.82},
+			fade = 0.3,
+			stains = 0.35,
+			color_stain = {0.45, 0.42, 0.36},
+			roughness = 0.82,
+			bump = 0.004,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	vec2 p = fract(uv);
+	float warp = abs(fract(uv.x * 260.0) - 0.5);
+	float weft = abs(fract(uv.y * 260.0) - 0.5);
+	float weave = mix(warp, weft, step(0.5, fract(floor(uv.x * 260.0) * 0.5 + floor(uv.y * 260.0) * 0.5)));
+	float tone = fbm(uv * vec2(3.0, 5.0), ivec2(3, 5), 4);
+	vec3 albedo = COLOR * (0.95 + 0.08 * tone) * (0.96 + 0.06 * weave);
+	float fade = smoothstep(0.2, 0.9, 1.0 - p.y + tone * 0.3) * FADE;
+	albedo = mix(albedo, vec3(dot(albedo, vec3(0.33))) * 1.15, fade * 0.6);
+	float runs = smoothstep(0.55, 0.85, fbm(vec2(uv.x * 14.0, uv.y * 2.0) + 7.0, ivec2(14, 2), 4) * 0.5 + 0.5);
+	float blotch = smoothstep(0.62, 0.8, fbm(uv * 6.0 + 3.0, ivec2(6), 5) * 0.5 + 0.5);
+	float stain = max(runs * smoothstep(0.3, 1.0, p.y), blotch) * STAINS;
+	albedo = mix(albedo, albedo * COLOR_STAIN * 1.4, stain);
+	float seam = 1.0 - smoothstep(0.004, 0.012, min(p.x, 1.0 - p.x));
+	float hem = smoothstep(0.955, 0.965, p.y) * (1.0 - smoothstep(0.985, 0.995, p.y));
+	albedo *= 1.0 - (seam + hem) * 0.18;
+	float height = 0.5 + weave * 0.15 - seam * 0.2 + hem * 0.1;
+	return surface(albedo, 1.0, height, ROUGHNESS + stain * 0.1 - seam * 0.1, 0.0);
+}
+]],
+	}
+)
 return textures
