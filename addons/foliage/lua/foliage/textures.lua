@@ -601,6 +601,12 @@ textures.AddKind(
 			shape_tip = 0.9,
 			lobes = 0,
 			lobe_depth = 0,
+			lobe_sharpness = 6,
+			lobe_stagger = 0,
+			auricle = 0,
+			vein_depth = 1,
+			dome = 0.3,
+			cluster = 0,
 			teeth = 0,
 			serration = 0,
 			curl = 0.1,
@@ -631,14 +637,17 @@ textures.AddKind(
 			underside_net = 45,
 		},
 		glsl = [[
-float leaf_profile(float x) {
+float leaf_profile(float x, float lobe_phase) {
 	float norm = pow(SHAPE_BASE / (SHAPE_BASE + SHAPE_TIP), SHAPE_BASE) * pow(SHAPE_TIP / (SHAPE_BASE + SHAPE_TIP), SHAPE_TIP);
 	float w = LEAF_WIDTH * 0.5 * pow(clamp(x, 0.0, 1.0), SHAPE_BASE) * pow(clamp(1.0 - x, 0.0, 1.0), SHAPE_TIP) / norm;
 
+
 	if (LOBES > 0.0) {
-		float sinus = pow(0.5 + 0.5 * cos((x - 0.1) * LOBES * TAU), 6.0);
+		float sinus = pow(0.5 + 0.5 * cos((x - 0.1 + lobe_phase) * LOBES * TAU), LOBE_SHARPNESS);
 		w *= 1.0 - LOBE_DEPTH * sinus * smoothstep(0.1, 0.3, x) * smoothstep(1.0, 0.75, x);
 	}
+
+	if (AURICLE > 0.0) w += AURICLE * LEAF_WIDTH * exp(-pow((x - 0.06) / 0.045, 2.0));
 
 	if (TEETH > 0.0) w *= 1.0 - SERRATION * fract(x * TEETH);
 
@@ -654,7 +663,7 @@ void draw_leaf(inout Canvas canvas, vec2 p, vec2 base, vec2 dir, float len, floa
 
 	if (x < -0.05 || x > 1.05) return;
 
-	float w = leaf_profile(x);
+	float w = leaf_profile(x, (y > 0.0 ? 0.5 : -0.5) * LOBE_STAGGER / max(LOBES, 1.0) + (rand(id, 9) - 0.5) * 0.15 / max(LOBES, 1.0));
 	float inside = coverage((w - abs(y)) * len / pixel) * step(0.0, x) * step(x, 1.0);
 
 	if (inside <= 0.0) return;
@@ -685,7 +694,7 @@ void draw_leaf(inout Canvas canvas, vec2 p, vec2 base, vec2 dir, float len, floa
 
 	c = mix(c, COLOR_VEIN, max(midrib * 0.75, vein * 0.3));
 	c *= mix(1.0, 0.8, smoothstep(0.85, 1.0, rel));
-	float h = 0.6 - rel * rel * 0.3 - midrib * 0.25 - vein * 0.08 + mottle * 0.03;
+	float h = 0.6 - rel * rel * DOME - (midrib * 0.25 + vein * 0.08) * VEIN_DEPTH + mottle * 0.03;
 	paint(canvas, c, inside, h, ROUGHNESS + max(midrib, vein) * 0.2 + (1.0 - mottle) * 0.05, 1.0 - midrib * 0.5 - vein * 0.2);
 }
 
@@ -737,10 +746,17 @@ Surface surface_at(vec2 uv) {
 		int id = stream + i * 7 + 1;
 		bool terminal = i == count - 1;
 		float t = terminal ? 1.0 : mix(0.22, 0.95, float(i) / max(float(count - 1), 1.0));
-		vec2 attach = bezier(a, b, c, t);
-		vec2 tangent = normalize(bezier(a, b, c, min(t + 0.01, 1.0)) - bezier(a, b, c, max(t - 0.01, 0.0)));
 		float side = (i % 2 == 0) ? 1.0 : -1.0;
 		float angle = terminal ? (rand(id, 0) - 0.5) * 0.3 : side * (LEAF_ANGLE + (rand(id, 0) - 0.5) * 2.0 * LEAF_ANGLE_VARIATION);
+
+		if (CLUSTER > 0.0) {
+			t = terminal ? 1.0 : 1.0 - CLUSTER * rand(id, 6);
+			angle = terminal ? (rand(id, 0) - 0.5) * 0.3 : (float(i) / max(float(count - 2), 1.0) * 2.0 - 1.0) * LEAF_ANGLE + (rand(id, 0) - 0.5) * 2.0 * LEAF_ANGLE_VARIATION;
+			side = angle >= 0.0 ? 1.0 : -1.0;
+		}
+
+		vec2 attach = bezier(a, b, c, t);
+		vec2 tangent = normalize(bezier(a, b, c, min(t + 0.01, 1.0)) - bezier(a, b, c, max(t - 0.01, 0.0)));
 		vec2 dir = vec2(tangent.x * cos(angle) - tangent.y * sin(angle), tangent.x * sin(angle) + tangent.y * cos(angle));
 		float len = LEAF_LENGTH * mix(0.75, 1.0, t) * mix(0.85, 1.1, rand(id, 1));
 		vec2 base = attach + dir * PETIOLE;
