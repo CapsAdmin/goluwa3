@@ -9,6 +9,7 @@ local weather = import("goluwa/render3d/weather/weather.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local gallery = import("lua/foliage/gallery.lua")
+local fairy_lights = import("lua/foliage/fairy_lights.lua")
 import("lua/saved_views.lua").SetScene()
 local UP = Vec3(0, 1, 0)
 local GOLDEN = math.rad(137.5)
@@ -25,7 +26,21 @@ local WHITEWASH = {
 	reach = 0.9,
 	falloff = 3,
 }
-local state = {seed = 1, wind = 4, elevation = 40, azimuth = 150, whitewash = true}
+local LIGHTS = fairy_lights.Config{
+	material = "fairy_bulb_warm",
+	hug = 1.1,
+	top = 3.4,
+	wire_length = 110,
+	pitch = 0.26,
+}
+local state = {
+	seed = 1,
+	wind = 4,
+	elevation = 40,
+	azimuth = 150,
+	whitewash = true,
+	lights = false,
+}
 
 if _G.foliage_gallery then _G.foliage_gallery:Remove() end
 
@@ -127,10 +142,14 @@ local function apply()
 	banyan.visual:SetModelPath(
 		foliage.RegisterModel(
 			(
-				"models/foliage/trees/banyan_gallery_%d_%s.lua"
-			):format(state.seed, tostring(state.whitewash)),
+				"models/foliage/trees/banyan_gallery_%d_%s_%s.lua"
+			):format(state.seed, tostring(state.whitewash), tostring(state.lights)),
 			"banyan",
-			{seed = state.seed, whitewash = state.whitewash and WHITEWASH}
+			{
+				seed = state.seed,
+				whitewash = state.whitewash and WHITEWASH,
+				lights = state.lights and LIGHTS,
+			}
 		)
 	)
 	weather.SetWind(Vec3(state.wind, 0, state.wind * 0.3))
@@ -163,6 +182,8 @@ event.AddListener("KeyInput", "foliage_gallery", function(key, press)
 		state.elevation = math.max(state.elevation - SUN_STEP, 0)
 	elseif key == "p" then
 		state.whitewash = not state.whitewash
+	elseif key == "l" then
+		state.lights = not state.lights
 	elseif key == "insert" then
 		state.azimuth = (state.azimuth + SUN_STEP * 3) % 360
 	else
@@ -210,6 +231,9 @@ event.AddListener("Draw2D", "foliage_gallery", function()
 			(
 				"whitewash %s   p"
 			):format(state.whitewash and "on" or "off"),
+			(
+				"fairy lights %s   l"
+			):format(state.lights and "on" or "off"),
 		},
 		16,
 		16,

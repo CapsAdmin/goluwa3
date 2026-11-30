@@ -2,6 +2,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local MeshBuilder = import("lua/foliage/mesh_builder.lua")
 local lod = import("goluwa/render3d/model/lod.lua")
 local foliage = import("lua/foliage/foliage.lua")
+local fairy_lights = import("lua/foliage/fairy_lights.lua")
 local trees = {}
 local cos, sin, rad, sqrt, abs, max, min, floor = math.cos, math.sin, math.rad, math.sqrt, math.abs, math.max, math.min, math.floor
 local UP = Vec3(0, 1, 0)
@@ -737,6 +738,24 @@ function trees.BuildTree(config, rng)
 		}
 	end
 
+	if config.lights then
+		fairy_lights.AddParts(
+			parts,
+			state.wood,
+			state.trunk[1],
+			trees.Chain(state.trunk[1]),
+			config.lights,
+			rng:Fork("lights"),
+			{
+				bend_height = top,
+				name = "foliage_lights",
+				root_chain = root,
+				lod_level = lod_level,
+				lod_distance = lod_distance,
+			}
+		)
+	end
+
 	if state.cards[1] then
 		local sky_facing = config.leaves.sky_facing > 0
 
@@ -788,6 +807,7 @@ local function species(overrides)
 		collar = 0.5,
 		young_radius = false,
 		whitewash = false,
+		lights = false,
 		tip_start = 0.6,
 		tip_taper = 0.75,
 		sides_per_meter = 90,
@@ -1694,6 +1714,25 @@ foliage.AddPreset(
 			fade = 0.3,
 			wave = 0.12,
 			falloff = 0,
+		},
+	}
+)
+foliage.AddPreset("trees", "oak_fairy_lights", "oak", {seed = 5, lights = fairy_lights.Config{}})
+foliage.AddPreset(
+	"trees",
+	"oak_rope_lights",
+	"oak",
+	{
+		seed = 6,
+		lights = fairy_lights.Config{
+			style = "rope",
+			material = "fairy_rope_warm",
+			pitch = 0.07,
+			pitch_jitter = 0.2,
+			loops = 0,
+			wire_radius = 0.006,
+			wire_length = 60,
+			top = 3.2,
 		},
 	}
 )

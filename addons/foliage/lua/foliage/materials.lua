@@ -1346,4 +1346,37 @@ add(
 		material = merge(STONE, {Bending = 1}),
 	}
 )
+add(
+	"fairy_plastic",
+	{
+		textures = {},
+		material = merge(BARK, {Color = Color(0.72, 0.71, 0.66, 1), Roughness = 0.4}),
+	}
+)
+
+for name, color in pairs{
+	bulb_cool = Color(0.82, 0.9, 1, 1),
+	bulb_warm = Color(1, 0.8, 0.5, 1),
+	bulb_lime = Color(0.8, 1, 0.35, 1),
+	rope_warm = Color(1, 0.78, 0.45, 1),
+	rope_purple = Color(0.85, 0.25, 1, 1),
+	rope_green = Color(0.3, 1, 0.35, 1),
+} do
+	add(
+		"fairy_" .. name,
+		{
+			textures = {},
+			material = merge(
+				BARK,
+				{
+					Color = color,
+					Roughness = 0.3,
+					AlbedoAlphaIsEmissive = true,
+					EmissiveMultiplier = Color(1, 1, 1, name:starts_with("rope") and 0.6 or 1.5),
+				}
+			),
+		}
+	)
+end
+
 return foliage.materials
