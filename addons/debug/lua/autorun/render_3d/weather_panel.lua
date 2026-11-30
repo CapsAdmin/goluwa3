@@ -217,8 +217,10 @@ local function get_timezone_location()
 		pipe:close()
 	end
 
-	zone = zone:gsub("^:", ""):match("zoneinfo/(.+)$") or zone
-	local file = assert(io.open("/usr/share/zoneinfo/zone.tab", "r"))
+	zone = zone:gsub("^:", "")
+	local zoneinfo_dir = zone:match("^(.*zoneinfo)/") or os.getenv("TZDIR") or "/usr/share/zoneinfo"
+	zone = zone:match("zoneinfo/(.+)$") or zone
+	local file = assert(io.open(zoneinfo_dir .. "/zone.tab", "r"))
 
 	for line in file:lines() do
 		local coordinates, name = line:match("^%u%u\t(%S+)\t(%S+)")
