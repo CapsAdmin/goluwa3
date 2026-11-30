@@ -1027,6 +1027,8 @@ add_species(
 			orientation = "hang",
 			droop = 0.6,
 			bend = 0.5,
+			sky_facing = 0.6,
+			sky_tilt = 15,
 		},
 	}
 )
@@ -1208,6 +1210,8 @@ add_species(
 			size = {0.3, 0.42},
 			bend = 0.6,
 			lift = 0.4,
+			sky_facing = 0.7,
+			sky_outward = 1.4,
 		},
 	}
 )
@@ -1268,6 +1272,8 @@ add_species(
 			size = {0.28, 0.38},
 			bend = 0.6,
 			lift = 0.4,
+			sky_facing = 0.7,
+			sky_outward = 1.4,
 		},
 	}
 )
