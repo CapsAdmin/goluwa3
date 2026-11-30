@@ -169,6 +169,130 @@ surface(
 	},
 	{name = "concrete", config = PLAIN}
 )
+props.paving = {}
+local TILE_SIZE = {paving_square_grey = 0.15}
+
+for name, paving in pairs{
+	paving_fan_grey = {seed = 41},
+	paving_fan_red = {seed = 42, color = {0.56, 0.27, 0.18}},
+	paving_fan_orange = {seed = 43, color = {0.72, 0.38, 0.18}},
+	paving_fan_yellow = {seed = 44, color = {0.74, 0.6, 0.3}},
+	paving_circle_grey = {
+		seed = 46,
+		style = 2,
+		color = {0.4, 0.4, 0.4},
+		color_chip = {0.86, 0.85, 0.82},
+		color_chip2 = {0.62, 0.6, 0.58},
+		color_chip3 = {0.18, 0.18, 0.18},
+		color_grime = {0.34, 0.34, 0.33},
+		chips = 0.8,
+		chip_size = 1.1,
+		grid = 1 / 7,
+	},
+	paving_petal_green = {
+		seed = 47,
+		style = 3,
+		tiles = 2,
+		color = {0.17, 0.25, 0.19},
+		color_chip = {0.84, 0.78, 0.76},
+		color_grime = {0.33, 0.34, 0.32},
+		color_chip2 = {0.58, 0.52, 0.52},
+		color_chip3 = {0.12, 0.12, 0.12},
+		chips = 0.7,
+		chip_size = 1.35,
+		small = 220,
+		large = 70,
+	},
+	paving_arc_grey = {
+		seed = 48,
+		style = 4,
+		tiles = 2,
+		grid = 1 / 7,
+		color = {0.6, 0.61, 0.62},
+		color_chip = {0.9, 0.9, 0.9},
+		color_grime = {0.36, 0.36, 0.36},
+		color_chip2 = {0.42, 0.41, 0.4},
+		color_chip3 = {0.15, 0.15, 0.15},
+		chips = 0.85,
+	},
+	paving_octagon_dark = {
+		seed = 49,
+		style = 5,
+		tiles = 2,
+		color = {0.22, 0.22, 0.22},
+		color_chip = {0.86, 0.85, 0.82},
+		color_grime = {0.3, 0.3, 0.3},
+		color_chip2 = {0.55, 0.54, 0.52},
+		color_chip3 = {0.1, 0.1, 0.1},
+		chips = 0.9,
+		chip_size = 1.25,
+	},
+	paving_terracotta = {
+		seed = 50,
+		style = 1,
+		tiles = 4,
+		color = {0.74, 0.32, 0.15},
+		color_grime = {0.4, 0.34, 0.3},
+		chips = 0,
+		grout = 1,
+		joint = 0.008,
+		variation = 2.5,
+		roughness = 0.38,
+		grime = 0.12,
+	},
+	paving_terracotta_red = {
+		seed = 51,
+		style = 1,
+		tiles = 4,
+		color = {0.56, 0.2, 0.13},
+		color_grime = {0.36, 0.3, 0.28},
+		chips = 0,
+		grout = 1,
+		joint = 0.006,
+		variation = 0.8,
+		roughness = 0.5,
+		grime = 0.1,
+	},
+	paving_paver = {
+		seed = 52,
+		style = 6,
+		color = {0.58, 0.56, 0.54},
+		color_chip = {0.66, 0.64, 0.61},
+		color_chip2 = {0.5, 0.48, 0.46},
+		color_chip3 = {0.42, 0.4, 0.38},
+		color_grout = {0.46, 0.43, 0.38},
+		color_grime = {0.38, 0.37, 0.35},
+		chips = 0.7,
+		chip_size = 0.8,
+		small = 400,
+		large = 140,
+		grout = 1,
+		groove = 0.008,
+		variation = 2,
+		roughness = 0.95,
+		grime = 0.45,
+	},
+	paving_square_grey = {
+		seed = 45,
+		style = 1,
+		tiles = 8,
+		color = {0.6, 0.6, 0.59},
+		color_chip = {0.34, 0.33, 0.32},
+		color_chip2 = {0.47, 0.46, 0.45},
+		color_chip3 = {0.78, 0.77, 0.74},
+		color_grime = {0.38, 0.37, 0.36},
+		chips = 0.3,
+		chip_size = 1.1,
+		small = 300,
+		large = 110,
+		joint = 0.012,
+		grime = 0.5,
+		roughness = 0.75,
+	},
+} do
+	surface("paving", paving, {name = name, config = PLAIN, surface = "tile"})
+	props.paving[name] = (paving.tiles or 2) * (TILE_SIZE[name] or 0.4)
+end
 
 do
 	local function bleach(color, amount, lift)
@@ -213,6 +337,13 @@ do
 	props.AddAging("wood", function(config, age, defaults)
 		config.grey = math.max(get(config, defaults, "grey"), age * 0.8)
 		config.roughness = get(config, defaults, "roughness") + age * 0.15
+		return config
+	end)
+
+	props.AddAging("paving", function(config, age, defaults)
+		config.color = bleach(get(config, defaults, "color"), age * 0.4, 1.1)
+		config.grime = get(config, defaults, "grime") + age * 0.6
+		config.roughness = get(config, defaults, "roughness") + age * 0.2
 		return config
 	end)
 

@@ -1,4 +1,15 @@
 local textures = import("lua/procedural/textures.lua")
+local CHIPS = [[
+float chip_layer(vec2 uv, float cells, float fill, float seed, float scale, out float pick) {
+	ivec2 period = ivec2(int(cells));
+	vec2 q = uv * cells + vec2(fbm(uv * 6.0 + seed, ivec2(6), 3), fbm(uv * 6.0 + seed + 9.0, ivec2(6), 3)) * 0.35;
+	vec3 cell = voronoi(q, period, 0.95);
+	pick = fract(cell.z * 17.31 + seed);
+	float size = mix(0.18, 0.42, fract(cell.z * 5.7 + seed * 0.3)) * scale;
+	float edge = size * (0.85 + 0.3 * gnoise(q * 3.0 + seed, period * 3));
+	return step(1.0 - fill, cell.z) * (1.0 - smoothstep(edge - 0.04, edge, cell.x));
+}
+]]
 textures.AddKind(
 	"plastic",
 	{
@@ -127,6 +138,7 @@ textures.AddKind(
 			color_chip2 = {0.75, 0.72, 0.66},
 			color_chip3 = {0.25, 0.22, 0.2},
 			chips = 0.55,
+			chip_size = 1,
 			small = 150,
 			large = 55,
 			roughness = 0.42,
@@ -134,23 +146,13 @@ textures.AddKind(
 			grime = 0.25,
 			color_grime = {0.35, 0.32, 0.28},
 		},
-		glsl = [[
-float chip_layer(vec2 uv, float cells, float fill, float seed, out float pick) {
-	ivec2 period = ivec2(int(cells));
-	vec2 q = uv * cells + vec2(fbm(uv * 6.0 + seed, ivec2(6), 3), fbm(uv * 6.0 + seed + 9.0, ivec2(6), 3)) * 0.35;
-	vec3 cell = voronoi(q, period, 0.95);
-	pick = fract(cell.z * 17.31 + seed);
-	float size = mix(0.18, 0.42, fract(cell.z * 5.7 + seed * 0.3));
-	float edge = size * (0.85 + 0.3 * gnoise(q * 3.0 + seed, period * 3));
-	return step(1.0 - fill, cell.z) * (1.0 - smoothstep(edge - 0.04, edge, cell.x));
-}
-
+		glsl = CHIPS .. [[
 Surface surface_at(vec2 uv) {
 	float tone = fbm(uv * 4.0, ivec2(4), 4);
 	vec3 albedo = COLOR * (0.94 + 0.1 * tone);
 	float pick_small, pick_large;
-	float small_chip = chip_layer(uv, SMALL, CHIPS, 3.0, pick_small);
-	float large_chip = chip_layer(uv, LARGE, CHIPS * 0.35, 11.0, pick_large);
+	float small_chip = chip_layer(uv, SMALL, CHIPS, 3.0, CHIP_SIZE, pick_small);
+	float large_chip = chip_layer(uv, LARGE, CHIPS * 0.35, 11.0, CHIP_SIZE, pick_large);
 	vec3 chip_small = pick_small < 0.85 ? COLOR_CHIP : (pick_small < 0.97 ? COLOR_CHIP2 : COLOR_CHIP3);
 	vec3 chip_large = pick_large < 0.75 ? COLOR_CHIP : (pick_large < 0.95 ? COLOR_CHIP2 : COLOR_CHIP3);
 	albedo = mix(albedo, chip_small * (0.92 + 0.12 * tone), small_chip);
@@ -195,6 +197,213 @@ Surface surface_at(vec2 uv) {
 	albedo *= 1.0 - (seam + hem) * 0.18;
 	float height = 0.5 + weave * 0.15 - seam * 0.2 + hem * 0.1;
 	return surface(albedo, 1.0, height, ROUGHNESS + stain * 0.1 - seam * 0.1, 0.0);
+}
+]],
+	}
+)
+textures.AddKind(
+	"paving",
+	{
+		wrap = true,
+		width = 2048,
+		height = 2048,
+		defaults = {
+			style = 0,
+			tiles = 4,
+			mirror = true,
+			color = {0.58, 0.57, 0.55},
+			color_chip = {0.9, 0.89, 0.85},
+			color_chip2 = {0.7, 0.68, 0.64},
+			color_chip3 = {0.3, 0.28, 0.26},
+			chips = 0.85,
+			chip_size = 1.25,
+			small = 280,
+			large = 95,
+			ring_start = 0.13,
+			ring_width = 0.135,
+			rings = 6,
+			cell = 0.13,
+			grid = 0.135,
+			grout = 0,
+			color_grout = {0.76, 0.74, 0.7},
+			variation = 1,
+			paver = {0.25, 0.125, 0.012},
+			circle_radius = 0.4,
+			inner_radius = 0.24,
+			petal = 0.24,
+			petal_arm = 0.74,
+			arc_center = 0.6,
+			arc_radii = {0.13, 0.29, 0.45},
+			octagon = 0.23,
+			octagon_cut = 0.06,
+			groove = 0.011,
+			joint = 0.006,
+			grime = 0.3,
+			color_grime = {0.3, 0.27, 0.23},
+			roughness = 0.62,
+			bump = 0.0035,
+		},
+		glsl = CHIPS .. [[
+vec2 fan_cell(vec2 p) {
+	float r = length(p);
+	float a = atan(p.y, p.x);
+	float outer = RING_START + RINGS * RING_WIDTH;
+
+	if (r < RING_START) {
+		return vec2(RING_START - r, 1.0);
+	}
+
+	if (r < outer) {
+		float ring = floor((r - RING_START) / RING_WIDTH);
+		float r0 = RING_START + ring * RING_WIDTH;
+		float n = max(2.0, floor(PI * 0.5 * (r0 + RING_WIDTH * 0.5) / CELL + 0.5));
+		float seg = a / (PI * 0.5) * n;
+		float k = floor(seg);
+		float along = min(fract(seg), 1.0 - fract(seg)) * (PI * 0.5 / n) * r;
+		float across = min(r - r0, r0 + RING_WIDTH - r);
+		return vec2(min(along, across), 10.0 + ring * 50.0 + k);
+	}
+
+	vec2 g = (vec2(1.0) - p) / GRID;
+	vec2 f = fract(g);
+	float d = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * GRID;
+	return vec2(min(d, r - outer), 500.0 + floor(g.x) * 13.0 + floor(g.y));
+}
+
+vec2 circle_cell(vec2 p) {
+	vec2 center = vec2(0.5);
+	vec2 inner_center = center - normalize(vec2(1.0)) * (CIRCLE_RADIUS - INNER_RADIUS);
+	float r = length(p - center);
+	float ri = length(p - inner_center);
+	float big = abs(r - CIRCLE_RADIUS);
+
+	if (r < CIRCLE_RADIUS) return vec2(min(big, abs(ri - INNER_RADIUS)), ri < INNER_RADIUS ? 2.0 : 1.0);
+
+	vec2 g = p / GRID;
+	vec2 f = fract(g);
+	float d = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * GRID;
+	return vec2(min(d, big), 500.0 + floor(g.x) * 13.0 + floor(g.y));
+}
+
+vec2 petal_cell(vec2 q) {
+	vec2 a = abs(q - 0.5) * 2.0;
+	float d = min(min(a.x, a.y), min(abs(a.x - PETAL), abs(a.y - PETAL)));
+	d = min(d, segment(a, vec2(0.0, PETAL_ARM), vec2(PETAL, PETAL_ARM)).x);
+	d = min(d, segment(a, vec2(PETAL_ARM, 0.0), vec2(PETAL_ARM, PETAL)).x);
+	vec2 c = a - PETAL;
+	float petal = length(max(c, 0.0));
+
+	if (c.x >= 0.0 && c.y >= 0.0) d = min(d, abs(petal - (PETAL_ARM - PETAL)));
+
+	float id = step(PETAL, a.x) + 2.0 * step(PETAL, a.y) + 4.0 * step(PETAL_ARM, a.x) + 8.0 * step(PETAL_ARM, a.y) + 16.0 * step(PETAL_ARM - PETAL, petal) + 32.0 * step(0.5, q.x) + 64.0 * step(0.5, q.y);
+	return vec2(d * 0.5, id);
+}
+
+vec2 arc_cell(vec2 q) {
+	vec2 v = q - ARC_CENTER;
+	float r = length(v);
+	bool open_side = v.x > 0.0 && v.y > 0.0;
+	float radial = min(abs(v.x), abs(v.y));
+
+	if (r < ARC_RADII.x) return vec2(ARC_RADII.x - r, 1.0);
+
+	if (!open_side && r < ARC_RADII.z) {
+		float d = min(min(r - ARC_RADII.x, abs(r - ARC_RADII.y)), min(ARC_RADII.z - r, radial));
+		return vec2(d, 2.0 + step(ARC_RADII.y, r) + 2.0 * step(0.0, v.x) + 4.0 * step(0.0, v.y));
+	}
+
+	vec2 g = q / GRID;
+	vec2 f = fract(g);
+	float d = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * GRID;
+	d = min(d, r - ARC_RADII.x);
+
+	if (open_side && r < ARC_RADII.z) d = min(d, radial);
+
+	if (!open_side) d = min(d, r - ARC_RADII.z);
+
+	return vec2(d, 500.0 + floor(g.x) * 13.0 + floor(g.y));
+}
+
+vec2 octagon_cell(vec2 q) {
+	vec2 v = abs(q - 0.5);
+	float k = (2.0 * OCTAGON - OCTAGON_CUT) * 0.70710678;
+	float sd = max(max(v.x, v.y) - OCTAGON, (v.x + v.y) * 0.70710678 - k);
+
+	if (sd < 0.0) return vec2(-sd, 1.0);
+
+	vec2 g = q * 3.0;
+	vec2 f = fract(g);
+	float d = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) / 3.0;
+	return vec2(min(d, sd), 10.0 + floor(g.x) + floor(g.y) * 3.0);
+}
+
+vec3 paver_cell(vec2 uv) {
+	float length_ = PAVER.x;
+	float height = PAVER.y;
+	float wave = PAVER.z;
+	float k = TAU / (length_ * 0.5);
+	float shift = wave * sin(uv.x * k);
+	float slope = wave * k * cos(uv.x * k);
+	float y = uv.y - shift;
+	float row = floor(y / height);
+	float fy = y - row * height;
+	float across = min(fy, height - fy) / sqrt(1.0 + slope * slope);
+	float x = uv.x + mod(row, 2.0) * length_ * 0.5;
+	float col = floor(x / length_);
+	float fx = x - col * length_;
+	float along = min(fx, length_ - fx);
+	return vec3(min(across, along), col, row);
+}
+
+Surface surface_at(vec2 uv) {
+#if STYLE == 6
+	vec3 paver = paver_cell(uv);
+	vec2 tile = paver.yz;
+	vec2 p = vec2(0.5);
+	vec2 cell = vec2(paver.x, paver.y * 31.0 + paver.z);
+#elif STYLE == 0 || STYLE == 2
+	vec2 p = MIRROR ? abs(uv - 0.5) * 2.0 : fract(uv);
+	vec2 tile = MIRROR ? step(vec2(0.5), uv) : vec2(0.0);
+#if STYLE == 0
+	vec2 cell = fan_cell(p);
+#else
+	vec2 cell = circle_cell(p);
+#endif
+#else
+	vec2 tile = floor(uv * TILES);
+	vec2 p = fract(uv * TILES);
+
+	if (MIRROR) p = mix(p, 1.0 - p, mod(tile, 2.0));
+
+#if STYLE == 1
+	vec2 cell = vec2(1.0, 0.0);
+#elif STYLE == 3
+	vec2 cell = petal_cell(p);
+#elif STYLE == 4
+	vec2 cell = arc_cell(p);
+#else
+	vec2 cell = octagon_cell(p);
+#endif
+#endif
+	float tile_tone = rand(int(tile.x + tile.y * 17.0), 3) - 0.5;
+	float joint = min(min(p.x, p.y), min(1.0 - p.x, 1.0 - p.y));
+	float top = smoothstep(GROOVE * 0.35, GROOVE * 1.1, cell.x) * smoothstep(JOINT * 0.5, JOINT * 1.6, joint);
+	float cell_tone = rand(int(cell.y) + int(tile.x * 7.0 + tile.y * 13.0) * 1000, 5) - 0.5;
+	float tone = fbm(uv * 4.0, ivec2(4), 4);
+	vec3 albedo = COLOR * (1.0 + 0.05 * tone + (0.06 * cell_tone + 0.05 * tile_tone) * VARIATION);
+	float pick_small, pick_large;
+	float small_chip = chip_layer(uv, SMALL, CHIPS, 3.0, CHIP_SIZE, pick_small);
+	float large_chip = chip_layer(uv, LARGE, CHIPS * 0.35, 11.0, CHIP_SIZE, pick_large);
+	vec3 chip_small = pick_small < 0.85 ? COLOR_CHIP : (pick_small < 0.97 ? COLOR_CHIP2 : COLOR_CHIP3);
+	vec3 chip_large = pick_large < 0.75 ? COLOR_CHIP : (pick_large < 0.95 ? COLOR_CHIP2 : COLOR_CHIP3);
+	albedo = mix(albedo, chip_small * (0.92 + 0.1 * tone), small_chip * top);
+	albedo = mix(albedo, chip_large * (0.9 + 0.12 * tone), large_chip * top);
+	float dirt = smoothstep(0.3, 0.8, fbm(uv * 3.0 + 5.0, ivec2(3), 5) * 0.5 + 0.5) * GRIME;
+	albedo = mix(mix(albedo * 0.55, COLOR_GROUT * (0.95 + 0.1 * tone), GROUT), albedo, top);
+	albedo = mix(albedo, albedo * COLOR_GRIME * 1.6, max(dirt * 0.5, (1.0 - top) * min(GRIME * 1.5, 1.0) * 0.7));
+	float dome = smoothstep(0.0, 0.03, cell.x) * 0.06;
+	float height = 0.2 + (0.7 + tile_tone * 0.12) * top + dome + max(small_chip, large_chip) * 0.01 * top;
+	return surface(albedo, 1.0, height, mix(0.92, ROUGHNESS + dirt * 0.2, top), 0.0);
 }
 ]],
 	}
