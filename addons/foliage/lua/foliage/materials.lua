@@ -153,6 +153,61 @@ add(
 		color_lichen = {0.55, 0.62, 0.45},
 	}
 )
+
+do
+	local bend = merge(
+		BARK,
+		{
+			BendDetailFrequency = 0.6,
+			BendDetailBranchAmplitude = 0.3,
+			BendDetailLeafAmplitude = 0,
+			BendDetailPhase = 0.3,
+		}
+	)
+	local trunk = bark{
+		seed = 18,
+		style = 5,
+		rings = 10,
+		color_bark = {0.4, 0.37, 0.33},
+		color_ridge = {0.5, 0.47, 0.42},
+		color_crack = {0.22, 0.19, 0.16},
+		lichen = 0.15,
+		color_lichen = {0.4, 0.46, 0.34},
+		dots = 120,
+		spots = 0.3,
+		color_spot = {0.5, 0.53, 0.48},
+		roughness = 0.75,
+	}
+	trunk.material = bend
+	add("banyan_bark", trunk)
+	local root = bark{
+		seed = 19,
+		style = 5,
+		rings = 20,
+		dots = 120,
+		spots = 0.15,
+		color_bark = {0.32, 0.28, 0.24},
+		color_ridge = {0.4, 0.36, 0.31},
+		color_crack = {0.19, 0.16, 0.13},
+		lichen = 0,
+		roughness = 0.85,
+	}
+	root.material = merge(bend, {DetailBending = "threads"})
+	add("banyan_root", root)
+	local fuzz = {seed = 32}
+	add(
+		"banyan_fuzz",
+		{
+			textures = {
+				albedo = {"root_fuzz", fuzz},
+				normal = {"root_fuzz", fuzz},
+				roughness = {"root_fuzz", fuzz},
+			},
+			material = merge(root.material, {AlphaTest = true, DoubleSided = true, SpecularMultiplier = 0.4}),
+		}
+	)
+end
+
 add(
 	"twig_bark",
 	bark{
@@ -630,6 +685,75 @@ do
 				BendDetailLeafAmplitude = 0.03,
 				BendDetailBranchAmplitude = 0.1,
 			},
+		}
+	)
+end
+
+do
+	local shape = {
+		seed = 31,
+		leaf_count = 7,
+		leaf_length = 0.3,
+		leaf_width = 0.38,
+		shape_base = 0.7,
+		shape_tip = 0.85,
+		leaf_angle = 0.75,
+		leaf_angle_variation = 0.25,
+		petiole = 0.035,
+		twig_length = 0.75,
+		twig_width = 0.01,
+		twig_bend = 0.2,
+		curl = 0.05,
+		veins = 9,
+		vein_slope = 1.3,
+		vein_width = 0.035,
+		roughness = 0.3,
+	}
+	add(
+		"banyan_leaves",
+		{
+			textures = {
+				albedo = {
+					"leaves",
+					merge(
+						shape,
+						{
+							color_dark = {0.04, 0.12, 0.04},
+							color_light = {0.11, 0.24, 0.07},
+							color_vein = {0.45, 0.52, 0.25},
+							color_twig = {0.36, 0.32, 0.27},
+							color_variation = {0.3, 0.38, 0.1},
+							variation = 0.06,
+						}
+					),
+				},
+				normal = {"leaves", shape},
+				roughness = {"leaves", shape},
+				transmission = {"leaves", shape},
+			},
+			material = leaves{DiffuseTransmission = 0.35},
+			back = "banyan_leaves_back",
+		}
+	)
+	local underside = merge(
+		shape,
+		{
+			underside = 1,
+			color_underside = {0.36, 0.45, 0.24},
+			color_underside_vein = {0.62, 0.64, 0.4},
+			underside_roughness = 0.75,
+		}
+	)
+	add(
+		"banyan_leaves_back",
+		{
+			textures = {
+				albedo = {"leaves", merge(underside, {color_twig = {0.36, 0.32, 0.27}})},
+				normal = {"leaves", underside},
+				roughness = {"leaves", underside},
+				transmission = {"leaves", underside},
+			},
+			material = leaves{DiffuseTransmission = 0.35},
 		}
 	)
 end
