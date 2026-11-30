@@ -511,10 +511,11 @@ local function mark_dirty_box(box)
 		local info = state.levels[level]
 		local size = level_brick_size(level)
 		local apron = size / air_grid.BRICK * 2 * close_radius:Get()
+		local ox, oy, oz = info.origin[1], info.origin[2], info.origin[3]
 
-		for z = math.floor((box[3] - apron) / size), math.floor((box[6] + apron) / size) do
-			for y = math.floor((box[2] - apron) / size), math.floor((box[5] + apron) / size) do
-				for x = math.floor((box[1] - apron) / size), math.floor((box[4] + apron) / size) do
+		for z = math.max(math.floor((box[3] - apron) / size), oz), math.min(math.floor((box[6] + apron) / size), oz + 7) do
+			for y = math.max(math.floor((box[2] - apron) / size), oy), math.min(math.floor((box[5] + apron) / size), oy + 7) do
+				for x = math.max(math.floor((box[1] - apron) / size), ox), math.min(math.floor((box[4] + apron) / size), ox + 7) do
 					local key = info.keys[slot_index(x, y, z)]
 
 					if key and key[1] == x and key[2] == y and key[3] == z then
@@ -537,6 +538,15 @@ function air_grid.Update(cmd)
 
 	local s = get_state()
 	local cam = render3d.GetCamera():GetPosition()
+
+	for level = 0, air_grid.LEVELS - 1 do
+		local info = s.levels[level]
+		local size = level_brick_size(level)
+		info.origin[1] = math.floor(cam.x / size + 0.5) - 4
+		info.origin[2] = math.floor(cam.y / size + 0.5) - 4
+		info.origin[3] = math.floor(cam.z / size + 0.5) - 4
+	end
+
 	local all, boxes = bridge.ConsumeDirty(s.dirty_queue)
 
 	if all then
@@ -555,14 +565,6 @@ function air_grid.Update(cmd)
 	local job_ptr = ffi.cast(int32_ptr_t, s.jobs[ring]:Map())
 	local budget = math.min(bricks_per_frame:Get(), MAX_JOBS)
 	local count = 0
-
-	for level = 0, air_grid.LEVELS - 1 do
-		local info = s.levels[level]
-		local size = level_brick_size(level)
-		info.origin[1] = math.floor(cam.x / size + 0.5) - 4
-		info.origin[2] = math.floor(cam.y / size + 0.5) - 4
-		info.origin[3] = math.floor(cam.z / size + 0.5) - 4
-	end
 
 	-- missing bricks are holes and come before dirty ones, which still hold usable cells. levels take turns
 	-- so a camera jump or a busy finest level does not starve the coarse ones
