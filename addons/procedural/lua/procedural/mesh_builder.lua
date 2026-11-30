@@ -939,6 +939,46 @@ do
 	end
 end
 
+function MeshBuilder.RoundCorners(points, radius, steps)
+	local out = {points[1]}
+
+	for i = 2, #points - 1 do
+		local prev, p, next_point = points[i - 1], points[i], points[i + 1]
+
+		local function toward(q)
+			local dx, dy, dz = q[1] - p[1], q[2] - p[2], q[3] - p[3]
+			local length = math.sqrt(dx * dx + dy * dy + dz * dz)
+			local k = math.min(radius, length / 2) / length
+			return {p[1] + dx * k, p[2] + dy * k, p[3] + dz * k}
+		end
+
+		local a, b = toward(prev), toward(next_point)
+
+		for k = 0, steps do
+			local t = k / steps
+			local s = 1 - t
+			out[#out + 1] = {
+				s * s * a[1] + 2 * s * t * p[1] + t * t * b[1],
+				s * s * a[2] + 2 * s * t * p[2] + t * t * b[2],
+				s * s * a[3] + 2 * s * t * p[3] + t * t * b[3],
+			}
+		end
+	end
+
+	out[#out + 1] = points[#points]
+	local unique = {out[1]}
+
+	for i = 2, #out do
+		local p, q = out[i], unique[#unique]
+
+		if (p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2 + (p[3] - q[3]) ^ 2 > 1e-12 then
+			unique[#unique + 1] = p
+		end
+	end
+
+	return unique
+end
+
 function MeshBuilder:Patch(columns, rows, surface)
 	local first = self.vertex_count
 	local e = 1e-4
