@@ -348,197 +348,216 @@ do
 	end
 end
 
-function accel.BuildBLASes(cmd, jobs, count)
-	if render.GetDevice().ray_query_emulated then
-		return accel.BuildEmulatedBLASes(cmd, jobs, count)
-	end
+do
+	local GEOMETRY_SIZE = ffi.sizeof(vk.VkAccelerationStructureGeometryKHR)
+	local MICROMAP_INFO_SIZE = ffi.sizeof(vk.VkAccelerationStructureTrianglesOpacityMicromapEXT)
+	local BUILD_INFO_SIZE = ffi.sizeof(vk.VkAccelerationStructureBuildGeometryInfoKHR)
+	local RANGE_SIZE = ffi.sizeof(vk.VkAccelerationStructureBuildRangeInfoKHR)
+	local capacity = 0
+	local geometries, micromap_infos, infos, ranges, range_pointers
 
-	local device = render.GetDevice()
-	scratch_alignment = scratch_alignment or
-		math.max(
-			tonumber(device.physical_device:GetAccelerationStructureProperties().minAccelerationStructureScratchOffsetAlignment),
-			1
-		)
-	local geometries = VkGeometryArray(count)
-	local micromap_infos = VkOpacityMicromapArray(count)
-	local infos = VkBuildInfoArray(count)
-	local ranges = VkRangeInfoArray(count)
-	local range_pointers = VkRangePointerArray(count)
-	local scratch_sizes = {}
-	local total = 0
-	local largest = 0
-	local compact_this_batch = compaction:Get()
-	local compact_jobs = {}
-
-	for i = 1, count do
-		local job = jobs[i]
-		local geometry = geometries[i - 1]
-		geometry.sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
-		geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES
-		local triangles = geometry.geometry.triangles
-		triangles.sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
-		triangles.vertexFormat = vk.e.VkFormat(POSITION_FIELD.format)
-		triangles.vertexData = job.vertex_address + POSITION_FIELD.offset
-		triangles.vertexStride = job.vertex_stride
-		triangles.maxVertex = job.vertex_count - 1
-		triangles.pNext = nil
-
-		if job.omm and job.omm.micromap then
-			local info = micromap_infos[i - 1]
-			info.sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_TRIANGLES_OPACITY_MICROMAP_EXT
-			info.pNext = nil
-			info.indexType = VK_INDEX_TYPE_NONE
-			info.indexStride = 0
-			info.baseTriangle = 0
-			info.usageCountsCount = 1
-			info.pUsageCounts = job.omm.usage
-			info.ppUsageCounts = nil
-			info.micromap = job.omm.micromap.ptr[0]
-			triangles.pNext = info
-			job.omm.attached = true
+	function accel.BuildBLASes(cmd, jobs, count)
+		if render.GetDevice().ray_query_emulated then
+			return accel.BuildEmulatedBLASes(cmd, jobs, count)
 		end
 
-		if job.index_address ~= 0 then
-			triangles.indexType = job.index_is_32 and VK_INDEX_TYPE_UINT32 or VK_INDEX_TYPE_UINT16
-			triangles.indexData = job.index_address
-		else
-			triangles.indexType = VK_INDEX_TYPE_NONE
-		end
-
-		local flags = job.allow_update and
-			BUILD_PREFER_FAST_TRACE + BUILD_ALLOW_UPDATE or
-			BUILD_PREFER_FAST_TRACE
-		local compact = not job.allow_update and
-			compact_this_batch and
-			job.blas == nil and
-			#compact_jobs < QUERY_CAPACITY
-
-		if compact then flags = flags + BUILD_ALLOW_COMPACTION end
-
-		local update = job.blas ~= nil
-		local scratch_size
-
-		if compact then compact_jobs[#compact_jobs + 1] = job end
-
-		if update then
-			scratch_size = job.scratch_size
-		else
-			local storage_size, build_scratch, update_scratch = AccelerationStructure.QueryBuildSize(
-				device,
-				{
-					type = "bottom_level_khr",
-					flags = flags,
-					geometryCount = 1,
-					pGeometries = geometry,
-					maxPrimitiveCount = job.triangle_count,
-				}
+		local device = render.GetDevice()
+		scratch_alignment = scratch_alignment or
+			math.max(
+				tonumber(device.physical_device:GetAccelerationStructureProperties().minAccelerationStructureScratchOffsetAlignment),
+				1
 			)
-			scratch_size = job.allow_update and math.max(build_scratch, update_scratch) or build_scratch
-			job.scratch_size = scratch_size
-			local pool, offset, units = pool_alloc(storage_size)
-			job.pool = pool
-			job.offset = offset
-			job.units = units
-			job.blas = AccelerationStructure.New(
-				device,
-				"bottom_level_khr",
-				pool.buffer,
-				offset * BLAS_ALIGN,
-				units * BLAS_ALIGN
-			)
-			job.address = job.blas:Data()
+
+		if count > capacity then
+			capacity = math.max(count, capacity * 2)
+			geometries = VkGeometryArray(capacity)
+			micromap_infos = VkOpacityMicromapArray(capacity)
+			infos = VkBuildInfoArray(capacity)
+			ranges = VkRangeInfoArray(capacity)
+			range_pointers = VkRangePointerArray(capacity)
+		else
+			ffi.fill(geometries, GEOMETRY_SIZE * count)
+			ffi.fill(micromap_infos, MICROMAP_INFO_SIZE * count)
+			ffi.fill(infos, BUILD_INFO_SIZE * count)
+			ffi.fill(ranges, RANGE_SIZE * count)
 		end
 
-		scratch_size = math.ceil(scratch_size / scratch_alignment) * scratch_alignment
-		scratch_sizes[i] = scratch_size
-		total = total + scratch_size
-		largest = math.max(largest, scratch_size)
-		local info = infos[i - 1]
-		info.sType = 1000150000
-		info.type = 1
-		info.flags = flags
-		info.mode = update and BUILD_MODE_UPDATE or 0
+		local scratch_sizes = {}
+		local total = 0
+		local largest = 0
+		local compact_this_batch = compaction:Get()
+		local compact_jobs = {}
 
-		if update then info.srcAccelerationStructure = job.blas.ptr[0] end
+		for i = 1, count do
+			local job = jobs[i]
+			local geometry = geometries[i - 1]
+			geometry.sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
+			geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES
+			local triangles = geometry.geometry.triangles
+			triangles.sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
+			triangles.vertexFormat = vk.e.VkFormat(POSITION_FIELD.format)
+			triangles.vertexData = job.vertex_address + POSITION_FIELD.offset
+			triangles.vertexStride = job.vertex_stride
+			triangles.maxVertex = job.vertex_count - 1
+			triangles.pNext = nil
 
-		info.dstAccelerationStructure = job.blas.ptr[0]
-		info.geometryCount = 1
-		info.pGeometries = geometry
-		ranges[i - 1].primitiveCount = job.triangle_count
-		range_pointers[i - 1] = ranges + (i - 1)
-	end
+			if job.omm and job.omm.micromap then
+				local info = micromap_infos[i - 1]
+				info.sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_TRIANGLES_OPACITY_MICROMAP_EXT
+				info.pNext = nil
+				info.indexType = VK_INDEX_TYPE_NONE
+				info.indexStride = 0
+				info.baseTriangle = 0
+				info.usageCountsCount = 1
+				info.pUsageCounts = job.omm.usage
+				info.ppUsageCounts = nil
+				info.micromap = job.omm.micromap.ptr[0]
+				triangles.pNext = info
+				job.omm.attached = true
+			end
 
-	ensure_scratch(math.max(math.min(SCRATCH_BUDGET, total), largest))
-	local capacity = scratch:GetSize()
-	local cmd_build = device:GetExtension("vkCmdBuildAccelerationStructuresKHR")
-	cmd:PipelineBarrier{
-		srcStage = "all_commands",
-		dstStage = "acceleration_structure_build_khr",
-		memoryBarrier = true,
-	}
-	local first = 0
+			if job.index_address ~= 0 then
+				triangles.indexType = job.index_is_32 and VK_INDEX_TYPE_UINT32 or VK_INDEX_TYPE_UINT16
+				triangles.indexData = job.index_address
+			else
+				triangles.indexType = VK_INDEX_TYPE_NONE
+			end
 
-	while first < count do
-		local used = 0
-		local n = 0
+			local flags = job.allow_update and
+				BUILD_PREFER_FAST_TRACE + BUILD_ALLOW_UPDATE or
+				BUILD_PREFER_FAST_TRACE
+			local compact = not job.allow_update and
+				compact_this_batch and
+				job.blas == nil and
+				#compact_jobs < QUERY_CAPACITY
 
-		while first + n < count do
-			local size = scratch_sizes[first + n + 1]
+			if compact then flags = flags + BUILD_ALLOW_COMPACTION end
 
-			if used + size > capacity and n > 0 then break end
+			local update = job.blas ~= nil
+			local scratch_size
 
-			infos[first + n].scratchData.deviceAddress = scratch_address + used
-			used = used + size
-			n = n + 1
+			if compact then compact_jobs[#compact_jobs + 1] = job end
+
+			if update then
+				scratch_size = job.scratch_size
+			else
+				local storage_size, build_scratch, update_scratch = AccelerationStructure.QueryBuildSize(
+					device,
+					{
+						type = "bottom_level_khr",
+						flags = flags,
+						geometryCount = 1,
+						pGeometries = geometry,
+						maxPrimitiveCount = job.triangle_count,
+					}
+				)
+				scratch_size = job.allow_update and math.max(build_scratch, update_scratch) or build_scratch
+				job.scratch_size = scratch_size
+				local pool, offset, units = pool_alloc(storage_size)
+				job.pool = pool
+				job.offset = offset
+				job.units = units
+				job.blas = AccelerationStructure.New(
+					device,
+					"bottom_level_khr",
+					pool.buffer,
+					offset * BLAS_ALIGN,
+					units * BLAS_ALIGN
+				)
+				job.address = job.blas:Data()
+			end
+
+			scratch_size = math.ceil(scratch_size / scratch_alignment) * scratch_alignment
+			scratch_sizes[i] = scratch_size
+			total = total + scratch_size
+			largest = math.max(largest, scratch_size)
+			local info = infos[i - 1]
+			info.sType = 1000150000
+			info.type = 1
+			info.flags = flags
+			info.mode = update and BUILD_MODE_UPDATE or 0
+
+			if update then info.srcAccelerationStructure = job.blas.ptr[0] end
+
+			info.dstAccelerationStructure = job.blas.ptr[0]
+			info.geometryCount = 1
+			info.pGeometries = geometry
+			ranges[i - 1].primitiveCount = job.triangle_count
+			range_pointers[i - 1] = ranges + (i - 1)
 		end
 
-		if checkpoints.enabled then checkpoints.Set(cmd, "build blas") end
-
-		cmd_build(cmd.ptr[0], n, infos + first, range_pointers + first)
-		first = first + n
-
-		if first < count then barrier_between_builds(cmd) end
-	end
-
-	cmd:PipelineBarrier{
-		srcStage = "acceleration_structure_build_khr",
-		dstStage = {
-			"acceleration_structure_build_khr",
-			"ray_tracing_shader_khr",
-			"compute",
-			"fragment",
-		},
-		memoryBarrier = true,
-	}
-
-	if compact_jobs[1] then
-		local n = #compact_jobs
-		local query_pool = table.remove(query_pools) or
-			QueryPool.New(device, "acceleration_structure_compacted_size_khr", QUERY_CAPACITY)
-		local handles = VkAccelerationStructureArray(n)
-		local blases = {}
-
-		for i = 1, n do
-			handles[i - 1] = compact_jobs[i].blas.ptr[0]
-			blases[i] = compact_jobs[i].blas
-		end
-
-		query_pool:Reset(cmd, 0, n)
-		device:GetExtension("vkCmdWriteAccelerationStructuresPropertiesKHR")(
-			cmd.ptr[0],
-			n,
-			handles,
-			vk.e.VkQueryType("acceleration_structure_compacted_size_khr"),
-			query_pool.ptr[0],
-			0
-		)
-		compact_batches[#compact_batches + 1] = {
-			pool = query_pool,
-			jobs = compact_jobs,
-			blases = blases,
-			count = n,
-			frame = system.GetFrameNumber(),
+		ensure_scratch(math.max(math.min(SCRATCH_BUDGET, total), largest))
+		local capacity = scratch:GetSize()
+		local cmd_build = device:GetExtension("vkCmdBuildAccelerationStructuresKHR")
+		cmd:PipelineBarrier{
+			srcStage = "all_commands",
+			dstStage = "acceleration_structure_build_khr",
+			memoryBarrier = true,
 		}
+		local first = 0
+
+		while first < count do
+			local used = 0
+			local n = 0
+
+			while first + n < count do
+				local size = scratch_sizes[first + n + 1]
+
+				if used + size > capacity and n > 0 then break end
+
+				infos[first + n].scratchData.deviceAddress = scratch_address + used
+				used = used + size
+				n = n + 1
+			end
+
+			if checkpoints.enabled then checkpoints.Set(cmd, "build blas") end
+
+			cmd_build(cmd.ptr[0], n, infos + first, range_pointers + first)
+			first = first + n
+
+			if first < count then barrier_between_builds(cmd) end
+		end
+
+		cmd:PipelineBarrier{
+			srcStage = "acceleration_structure_build_khr",
+			dstStage = {
+				"acceleration_structure_build_khr",
+				"ray_tracing_shader_khr",
+				"compute",
+				"fragment",
+			},
+			memoryBarrier = true,
+		}
+
+		if compact_jobs[1] then
+			local n = #compact_jobs
+			local query_pool = table.remove(query_pools) or
+				QueryPool.New(device, "acceleration_structure_compacted_size_khr", QUERY_CAPACITY)
+			local handles = VkAccelerationStructureArray(n)
+			local blases = {}
+
+			for i = 1, n do
+				handles[i - 1] = compact_jobs[i].blas.ptr[0]
+				blases[i] = compact_jobs[i].blas
+			end
+
+			query_pool:Reset(cmd, 0, n)
+			device:GetExtension("vkCmdWriteAccelerationStructuresPropertiesKHR")(
+				cmd.ptr[0],
+				n,
+				handles,
+				vk.e.VkQueryType("acceleration_structure_compacted_size_khr"),
+				query_pool.ptr[0],
+				0
+			)
+			compact_batches[#compact_batches + 1] = {
+				pool = query_pool,
+				jobs = compact_jobs,
+				blases = blases,
+				count = n,
+				frame = system.GetFrameNumber(),
+			}
+		end
 	end
 end
 
