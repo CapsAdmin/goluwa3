@@ -496,7 +496,7 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 		radius,
 		spec,
 		segments,
-		level > 0 and min(0.4, state.height * 0.15) or nil
+		not root and min(0.4, state.height * 0.15) or nil
 	)
 	local flex = level == 0 and 0 or config.flex
 
@@ -640,9 +640,10 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 
 		for i = 1, count do
 			local azimuth = offset + (i - 1) / count * math.pi * 2 + (state.rng:Next() - 0.5) * 0.5
-			local out = perpendicular(tip.dir):GetRotated(tip.dir, azimuth)
+			local axis = (tip.dir + UP):GetNormalized()
+			local out = perpendicular(axis):GetRotated(axis, azimuth)
 			local angle = rad(state.rng:Pick(split.angle))
-			local limb_dir = (tip.dir * cos(angle) + out * sin(angle)):GetNormalized()
+			local limb_dir = (axis * cos(angle) + out * sin(angle)):GetNormalized()
 			local limb_length = state.height * state.rng:Pick(split.length)
 			add_branch(
 				state,
@@ -899,10 +900,10 @@ add_species(
 			taper = 0.3,
 			curve = 0,
 			noise = 2,
-			wander = 18,
+			wander = 12,
 			wander_length = 1.5,
 			gravity = 0,
-			up = 0.02,
+			up = 0.1,
 		},
 		levels = {
 			level{
