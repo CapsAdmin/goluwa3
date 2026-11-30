@@ -149,8 +149,47 @@ function library.New(namespace)
 		)
 	end
 
-	function self.GetMaterial(name)
+	self.aging = {}
+
+	function self.AddAging(kind, age_config)
+		self.aging[kind] = age_config
+	end
+
+	function self.GetAgedMaterialName(name, age)
+		local step = math.floor(age * 4 + 0.5) / 4
+
+		if step == 0 then return name end
+
+		local variant = ("%s_age%d"):format(name, step * 100)
+
+		if self.materials[variant] then return variant end
+
+		local definition = self.materials[name]
+		local aged = {}
+		local out = {textures = {}, material = definition.material, back = definition.back}
+
+		for channel, texture in pairs(definition.textures) do
+			local kind, config = texture[1], texture[2]
+
+			if not aged[config] then
+				local age_config = self.aging[kind]
+				aged[config] = age_config and
+					age_config(table.copy(config), step, textures.kinds[kind].defaults) or
+					config
+			end
+
+			out.textures[channel] = {kind, aged[config]}
+		end
+
+		self.AddMaterial(variant, out)
+		return variant
+	end
+
+	function self.GetMaterial(name, age)
 		assert(self.materials[name], ("unknown %s material %s"):format(namespace, tostring(name)))
+
+		if age and age > 0 then name = self.GetAgedMaterialName(name, age) end
+
 		return assets.GetMaterial(self.GetMaterialPath(name))
 	end
 
