@@ -104,8 +104,10 @@ do
 	function foliage.AddMaterial(name, definition)
 		foliage.materials[name] = definition
 
-		for _, channel in ipairs{"albedo", "normal", "roughness"} do
-			assert(definition.textures[channel], name .. " has no " .. channel .. " map")
+		if next(definition.textures) then
+			for _, channel in ipairs{"albedo", "normal", "roughness"} do
+				assert(definition.textures[channel], name .. " has no " .. channel .. " map")
+			end
 		end
 
 		for channel, texture in pairs(definition.textures) do

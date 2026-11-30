@@ -281,7 +281,7 @@ T.Test3D("foliage textures and materials are assets and draw the same from the s
 	end
 
 	for name, definition in pairs(foliage.materials) do
-		T(definition.textures.roughness ~= nil)["=="](true)
+		T(next(definition.textures) == nil or definition.textures.roughness ~= nil)["=="](true)
 	end
 
 	local path = foliage.GetTexturePath("oak_bark", "albedo")
