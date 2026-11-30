@@ -718,6 +718,12 @@ function trees.BuildTree(config, rng)
 	local lod_distance = lod_level > 0 and lod.CRY_RADII_PER_LEVEL * lod_level or 0
 
 	if not state.wood:IsEmpty() then
+		local whitewash = config.whitewash
+
+		if whitewash then
+			state.wood:Whitewash(whitewash, rng:Fork("whitewash"):Next() * math.pi * 2, {{0, 0, math.huge}})
+		end
+
 		parts[#parts + 1] = {
 			mesh = state.wood:Build{
 				bend_height = top,
@@ -726,7 +732,7 @@ function trees.BuildTree(config, rng)
 				lod_level = lod_level,
 				lod_distance = lod_distance,
 			},
-			material = foliage.GetMaterial(config.bark),
+			material = foliage.GetMaterial(whitewash and whitewash.material or config.bark),
 		}
 	end
 
@@ -780,6 +786,7 @@ local function species(overrides)
 		min_radius = 0.004,
 		collar = 0.5,
 		young_radius = false,
+		whitewash = false,
 		tip_start = 0.6,
 		tip_taper = 0.75,
 		sides_per_meter = 90,
@@ -1674,6 +1681,21 @@ foliage.AddGenerator(
 foliage.AddPreset("trees", "oak_a", "oak", {seed = 1})
 foliage.AddPreset("trees", "oak_b", "oak", {seed = 2})
 foliage.AddPreset("trees", "oak_c", "oak", {seed = 3})
+foliage.AddPreset(
+	"trees",
+	"oak_whitewash",
+	"oak",
+	{
+		seed = 4,
+		whitewash = {
+			material = "oak_bark_whitewash",
+			height = 1.1,
+			fade = 0.3,
+			wave = 0.12,
+			falloff = 0,
+		},
+	}
+)
 foliage.AddPreset("trees", "pine_a", "pine", {seed = 1})
 foliage.AddPreset("trees", "pine_b", "pine", {seed = 2})
 foliage.AddPreset("trees", "pine_c", "pine", {seed = 3})

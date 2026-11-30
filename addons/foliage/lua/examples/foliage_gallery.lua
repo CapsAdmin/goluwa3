@@ -17,7 +17,15 @@ local WIND_STEP = 1
 local SUN_STEP = 10
 local GROVE_DEPTH = 26
 local BANYAN_DEPTH = 34
-local state = {seed = 1, wind = 4, elevation = 40, azimuth = 150}
+local WHITEWASH = {
+	material = "banyan_bark_whitewash",
+	height = 1.4,
+	fade = 0.35,
+	wave = 0.15,
+	reach = 0.9,
+	falloff = 3,
+}
+local state = {seed = 1, wind = 4, elevation = 40, azimuth = 150, whitewash = true}
 
 if _G.foliage_gallery then _G.foliage_gallery:Remove() end
 
@@ -118,9 +126,11 @@ shapes.Box{
 local function apply()
 	banyan.visual:SetModelPath(
 		foliage.RegisterModel(
-			("models/foliage/trees/banyan_gallery_%d.lua"):format(state.seed),
+			(
+				"models/foliage/trees/banyan_gallery_%d_%s.lua"
+			):format(state.seed, tostring(state.whitewash)),
 			"banyan",
-			{seed = state.seed}
+			{seed = state.seed, whitewash = state.whitewash and WHITEWASH}
 		)
 	)
 	weather.SetWind(Vec3(state.wind, 0, state.wind * 0.3))
@@ -151,6 +161,8 @@ event.AddListener("KeyInput", "foliage_gallery", function(key, press)
 		state.elevation = math.min(state.elevation + SUN_STEP, 90)
 	elseif key == "end" then
 		state.elevation = math.max(state.elevation - SUN_STEP, 0)
+	elseif key == "p" then
+		state.whitewash = not state.whitewash
 	elseif key == "insert" then
 		state.azimuth = (state.azimuth + SUN_STEP * 3) % 360
 	else
@@ -195,6 +207,9 @@ event.AddListener("Draw2D", "foliage_gallery", function()
 			(
 				"sun %d° up, %d°   home/end, insert turns"
 			):format(state.elevation, state.azimuth),
+			(
+				"whitewash %s   p"
+			):format(state.whitewash and "on" or "off"),
 		},
 		16,
 		16,

@@ -984,10 +984,22 @@ function banyan.BuildBanyan(config, rng)
 
 	local root = trees.RootChain(trunk_axis)
 	local height = top + 6
+	local whitewash = config.whitewash
+
+	if whitewash then
+		local centers = {{0, 0, trunk_radius + whitewash.reach}}
+
+		for _, attach in ipairs(ctx.pillars) do
+			centers[#centers + 1] = {attach.x, attach.z, config.pillar_radius[2] + whitewash.reach}
+		end
+
+		wood:Whitewash(whitewash, rng:Fork("whitewash"):Next() * math.pi * 2, centers)
+	end
+
 	local parts = {
 		{
 			mesh = wood:Build{bend_height = height, name = "foliage_banyan_wood", root_chain = root},
-			material = foliage.GetMaterial(config.bark),
+			material = foliage.GetMaterial(whitewash and whitewash.material or config.bark),
 		},
 	}
 
@@ -1150,6 +1162,7 @@ foliage.AddGenerator(
 			flex = 0.05,
 			min_radius = 0.01,
 			bark = "banyan_bark",
+			whitewash = false,
 			bark_tile = 1.2,
 			root_material = "banyan_root",
 			root_tile = 0.5,
@@ -1214,4 +1227,20 @@ foliage.AddGenerator(
 	}
 )
 foliage.AddPreset("trees", "banyan_a", "banyan", {seed = 1})
+foliage.AddPreset(
+	"trees",
+	"banyan_whitewash",
+	"banyan",
+	{
+		seed = 2,
+		whitewash = {
+			material = "banyan_bark_whitewash",
+			height = 1.4,
+			fade = 0.35,
+			wave = 0.15,
+			reach = 0.9,
+			falloff = 3,
+		},
+	}
+)
 return banyan
