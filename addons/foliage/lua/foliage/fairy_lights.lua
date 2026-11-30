@@ -1,4 +1,4 @@
-local MeshBuilder = import("lua/foliage/mesh_builder.lua")
+local MeshBuilder = import("lua/procedural/mesh_builder.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local fairy_lights = {}
 fairy_lights.DEFAULTS = {

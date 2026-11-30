@@ -4,10 +4,10 @@ desktop.RegisterProgram{
 	Name = "Foliage",
 	Icon = "tree",
 	Create = function()
-		return import("lua/foliage/editor.lua")()
+		return import("lua/procedural/editor.lua")(import("lua/foliage/foliage.lua"), "banana")
 	end,
 }
 
 commands.Add("foliage_editor=string|nil", function(generator)
-	import("lua/foliage/editor.lua")(generator)
+	import("lua/procedural/editor.lua")(import("lua/foliage/foliage.lua"), generator or "banana")
 end)

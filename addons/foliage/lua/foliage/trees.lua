@@ -1,5 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
-local MeshBuilder = import("lua/foliage/mesh_builder.lua")
+local MeshBuilder = import("lua/procedural/mesh_builder.lua")
 local lod = import("goluwa/render3d/model/lod.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local fairy_lights = import("lua/foliage/fairy_lights.lua")
@@ -37,6 +37,27 @@ local CROWN_SHAPES = {
 	end,
 }
 trees.CROWN_SHAPES = CROWN_SHAPES
+
+function trees.Whitewash(mesh, whitewash, phase, centers)
+	local height, fade, wave, falloff = whitewash.height, whitewash.fade, whitewash.wave, whitewash.falloff
+
+	for i = 0, mesh:GetVertexCount() - 1 do
+		local x, y, z = mesh:GetPosition(i)
+		local best, angle = math.huge, 0
+
+		for _, center in ipairs(centers) do
+			local dx, dz = x - center[1], z - center[2]
+			local excess = math.sqrt(dx * dx + dz * dz) - center[3]
+
+			if excess < best then best, angle = excess, math.atan2(dz, dx) end
+		end
+
+		local line = height + wave * (
+				0.5 * math.sin(angle + phase) + 0.35 * math.sin(angle * 2 + phase * 1.7) + 0.25 * math.sin(angle * 5 + phase * 3.1) + 0.15 * math.sin(angle * 11 + phase * 5.3)
+			) - math.max(best, 0) * falloff
+		mesh:SetVertexTextureBlend(i, (line - y) / fade + 0.5)
+	end
+end
 
 function trees.Grow(rng, start, dir, length, radius, spec, segments, floor_height)
 	local points = {}
@@ -723,7 +744,7 @@ function trees.BuildTree(config, rng)
 		local whitewash = config.whitewash
 
 		if whitewash then
-			state.wood:Whitewash(whitewash, rng:Fork("whitewash"):Next() * math.pi * 2, {{0, 0, math.huge}})
+			trees.Whitewash(state.wood, whitewash, rng:Fork("whitewash"):Next() * math.pi * 2, {{0, 0, math.huge}})
 		end
 
 		parts[#parts + 1] = {

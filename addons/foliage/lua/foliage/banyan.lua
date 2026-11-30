@@ -1,5 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
-local MeshBuilder = import("lua/foliage/mesh_builder.lua")
+local MeshBuilder = import("lua/procedural/mesh_builder.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local trees = import("lua/foliage/trees.lua")
 local fairy_lights = import("lua/foliage/fairy_lights.lua")
@@ -994,7 +994,7 @@ function banyan.BuildBanyan(config, rng)
 			centers[#centers + 1] = {attach.x, attach.z, config.pillar_radius[2] + whitewash.reach}
 		end
 
-		wood:Whitewash(whitewash, rng:Fork("whitewash"):Next() * math.pi * 2, centers)
+		trees.Whitewash(wood, whitewash, rng:Fork("whitewash"):Next() * math.pi * 2, centers)
 	end
 
 	local parts = {

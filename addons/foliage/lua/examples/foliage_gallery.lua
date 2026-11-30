@@ -8,7 +8,7 @@ local shapes = import("goluwa/render3d/model/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local foliage = import("lua/foliage/foliage.lua")
-local gallery = import("lua/foliage/gallery.lua")
+local gallery = import("lua/procedural/gallery.lua")
 local fairy_lights = import("lua/foliage/fairy_lights.lua")
 import("lua/saved_views.lua").SetScene()
 local UP = Vec3(0, 1, 0)
@@ -48,7 +48,7 @@ local root = Entity.New{Name = "foliage_gallery", Parent = Entity.World}
 root:AddComponent("transform")
 _G.foliage_gallery = root
 local labels = {}
-local _, placements, far_z = gallery.Spawn(root, Vec3(0, 0, -6), {banana = true, banyan = true})
+local _, placements, far_z = gallery.Spawn(foliage, foliage.gallery_blocks, root, Vec3(0, 0, -6), {banana = true, banyan = true})
 
 do
 	local seen = {}

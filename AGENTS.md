@@ -132,6 +132,7 @@ System specific notes live in `docs/`. Read the relevant file before working in 
 - [docs/fluid-volumes.md](docs/fluid-volumes.md): simulated and procedural gas volumes (smoke, fire, poison, steam, fog banks): the grid solver, combustion and blackbody emission, emitters and splats, the light atlas, raymarched versus froxel rendering, stats readback
 - [docs/surface-overlays.md](docs/surface-overlays.md): timed, animated or lasting looks on one visual (magic looks, status looks, charred): layers, kinds, the gpu evaluation
 - [docs/scatter.md](docs/scatter.md): scatter sets, models (grass, rocks, trees) grown on surfaces on the gpu: set rules, passes, pitfalls
+- [docs/procedural.md](docs/procedural.md): the procedural asset core (addons/procedural: libraries, gpu texture kinds, mesh builder, editor, gallery)
 - [docs/foliage.md](docs/foliage.md): procedural trees, grass, rocks and plants (addons/foliage), their textures, model assets and scatter sets
 - [docs/terrain-streaming.md](docs/terrain-streaming.md): the Limcore Terrain project (heightmap clipmap, tessellation) and what was taken from it for tiles
 - [docs/crysis.md](docs/crysis.md): Crysis level loading, terrain, vegetation, water, performance

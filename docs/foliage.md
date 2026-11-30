@@ -1,16 +1,10 @@
 # Procedural foliage
 
-Trees, grass, rocks, flowers, bushes, ferns, mushrooms, logs and litter, made in Lua from a seed and a config, with textures drawn on the gpu. Nothing needs to be installed. Addon: `addons/foliage/`; modules in `lua/foliage/`, registered as assets at startup by `lua/autorun/render_3d/foliage.lua` (nothing is built until loaded).
+Trees, grass, rocks, flowers, bushes, ferns, mushrooms, logs and litter, made in Lua from a seed and a config, with textures drawn on the gpu. Nothing needs to be installed. Addon: `addons/foliage/` (depends on `procedural`); modules in `lua/foliage/`, registered as assets at startup by `lua/autorun/render_3d/foliage.lua` (nothing is built until loaded).
 
 ## How it fits together
 
-- `foliage.lua` is the registry. A generator (`AddGenerator(name, {category, defaults, build})`) makes one kind of thing from a config; `foliage.Build(name, config)` returns parts `{mesh, material}` and caches per config. A config only holds keys that differ from the defaults; unknown keys are errors. `AddPreset` registers a model asset `models/foliage/<category>/<preset>.lua`; `RegisterModel` adds more.
-- **Model assets** are `procedural_model` descriptors loaded through `assets.GetModel`/`model_loader.LoadModel`, so the paths work wherever a model path does (visuals, the model component, scatter prototypes, billboards).
-- **Reproducible**: all randomness comes from `random.lua` (exact 32 bit hashing). A part of an asset takes a named fork (`rng:Fork("leaves")`) so adding a draw to one part does not move the others. Texture glsl uses integer hashes, never `fract(sin())`, so every gpu draws the same picture.
-- **Materials and textures**: `materials.lua` lists every material (`AddMaterial`; each needs albedo, normal and roughness). `textures.lua` kinds are glsl defining `Surface surface_at(vec2 uv)`; config keys are shader constants, so a config is a shader compiled once and cached. A request's config merges over the registered one (`assets.GetTexture(path, {config = {...}})`).
-- **Cutouts** (leaves, needles, fronds, heads) are painted premultiplied and made into textures by `goluwa/render/cutout_texture.lua`: colours are dilated into clear texels and every mip keeps the alpha-test coverage of mip 0 so cards do not thin out. Billboards bake through the same code.
-- **Storage**: every foliage texture is block compressed (see [texture-compression.md](texture-compression.md)) and cached as dds under `storage/cache/foliage_textures/`, keyed by a hash of the glsl, the channel and the generating sources. Compression matters for alpha tested passes, which fetch albedo alpha per fragment. Cutout mips are the coverage preserving ones, encoded level by level (`texture_compress.CompressLevels`). A compressed texture cannot be `Download`ed; `textures.BuildData` returns the dds for tests.
-- **Meshes** (`mesh_builder.lua`) are written in the packed vertex layout. Give triangles counter clockwise from the side the normal faces; the builder converts to the engine winding.
+- `foliage.lua` is a library of the procedural core ([procedural.md](procedural.md)): registry, model assets, reproducible randomness, texture framework, storage and the mesh builder are described there. Foliage adds its generators, texture kinds (`lua/foliage/textures.lua`) and materials (`materials.lua`), and `foliage.gallery_blocks` for the gallery layout.
 - **Light through leaves**: leaf-like materials set `DiffuseTransmission` and related keys; leaf materials set `BentNormals`.
 
 ## Generators

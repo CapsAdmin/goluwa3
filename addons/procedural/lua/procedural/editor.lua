@@ -21,7 +21,6 @@ local theme = import("goluwa/render2d/ui/theme.lua")
 local SceneView = import("goluwa/render3d/core/scene_view.lua")
 local Environment = import("goluwa/render3d/sky/environment.lua")
 local OrbitCamera = import("goluwa/render3d/core/orbit_camera.lua")
-local foliage = import("lua/foliage/foliage.lua")
 local SCREEN_FRACTION = 0.9
 local SIZE_STEP = 16
 local DEFAULT_ENVIRONMENT = "Studio"
@@ -59,7 +58,7 @@ local function number_step(value)
 	return math.max(10 ^ math.floor(math.log10(value)) / 10, 0.001)
 end
 
-local function build_nodes(children, tbl, path, keys, on_change)
+local function build_nodes(library, children, tbl, path, keys, on_change)
 	for _, key in ipairs(keys) do
 		local value = tbl[key]
 		local node_key = path .. "/" .. tostring(key)
@@ -92,12 +91,12 @@ local function build_nodes(children, tbl, path, keys, on_change)
 					on_change()
 				end,
 			}
-		elseif kind == "string" and foliage.materials[value] then
+		elseif kind == "string" and library.materials[value] then
 			children[#children + 1] = {
 				Key = node_key,
 				Text = tostring(key),
 				Type = "enum",
-				Options = sorted_keys(foliage.materials),
+				Options = sorted_keys(library.materials),
 				Value = value,
 				OnChange = function(_, new_value)
 					tbl[key] = new_value
@@ -137,13 +136,13 @@ local function build_nodes(children, tbl, path, keys, on_change)
 			}
 		elseif kind == "table" then
 			local group = {Key = node_key, Text = tostring(key), Children = {}}
-			build_nodes(group.Children, value, node_key, sorted_keys(value), on_change)
+			build_nodes(library, group.Children, value, node_key, sorted_keys(value), on_change)
 			children[#children + 1] = group
 		end
 	end
 end
 
-local function build_items(config, on_change)
+local function build_items(library, config, on_change)
 	local prefixes = {}
 
 	for key in pairs(config) do
@@ -175,7 +174,7 @@ local function build_items(config, on_change)
 
 	local items = {}
 	local children = {}
-	build_nodes(children, config, "general", general, on_change)
+	build_nodes(library, children, config, "general", general, on_change)
 	items[1] = {Key = "general", Text = "General", Children = children}
 
 	for _, name in ipairs(sorted_keys(groups)) do
@@ -187,9 +186,9 @@ local function build_items(config, on_change)
 			type(config[keys[1]]) == "table" and
 			not is_number_list(config[keys[1]])
 		then
-			build_nodes(group_children, config[keys[1]], name, sorted_keys(config[keys[1]]), on_change)
+			build_nodes(library, group_children, config[keys[1]], name, sorted_keys(config[keys[1]]), on_change)
 		else
-			build_nodes(group_children, config, name, keys, on_change)
+			build_nodes(library, group_children, config, name, keys, on_change)
 		end
 
 		items[#items + 1] = {
@@ -227,9 +226,9 @@ local function fit(state)
 end
 
 local function rebuild(state)
-	local generator = foliage.generators[state.generator]
+	local generator = state.library.generators[state.generator]
 	local started = system.GetTime()
-	local ok, parts = pcall(generator.build, state.config, foliage.Random.New(state.config.seed))
+	local ok, parts = pcall(generator.build, state.config, state.library.Random.New(state.config.seed))
 
 	if not ok then return false, tostring(parts) end
 
@@ -239,7 +238,7 @@ local function rebuild(state)
 	local vertices = 0
 
 	for index, part in ipairs(parts) do
-		local child = Entity.New{Name = "foliage_editor_part_" .. index, Parent = entity}
+		local child = Entity.New{Name = "procedural_editor_part_" .. index, Parent = entity}
 		child:AddComponent("transform")
 		local primitive = child:AddComponent("visual_primitive")
 		primitive:SetPolygon3D(part.mesh)
@@ -255,15 +254,15 @@ local function rebuild(state)
 	):format(#parts, vertices, seconds * 1000)
 end
 
-local FoliageEditor = react.Component(function(props)
-	local generator_name, set_generator_name = react.UseState(props.Generator or "banana")
+local ProceduralEditor = react.Component(function(props)
+	local generator_name, set_generator_name = react.UseState(props.Generator or next(props.Library.generators))
 	local version, set_version = react.UseState(0)
 	local status, set_status = react.UseState(HELP)
 	local canvas = react.UseRef()
 	local editor = react.UseRef()
 	local state = react.UseResource(
 		function()
-			local entity = Entity.New{Name = "foliage_editor_plant", Transient = true}
+			local entity = Entity.New{Name = "procedural_editor_model", Transient = true}
 			entity:AddComponent("transform")
 			entity:AddComponent("visual")
 			entity.visual:SetVisible(false)
@@ -276,6 +275,7 @@ local FoliageEditor = react.Component(function(props)
 			end
 
 			return {
+				library = props.Library,
 				entity = entity,
 				view = view,
 				orbit = OrbitCamera.New(view:GetCamera()),
@@ -294,9 +294,9 @@ local FoliageEditor = react.Component(function(props)
 	local items = react.UseMemo(
 		function()
 			state.generator = generator_name
-			state.config = table.copy(foliage.generators[generator_name].defaults)
+			state.config = table.copy(props.Library.generators[generator_name].defaults)
 			state.dirty = true
-			return build_items(state.config, function()
+			return build_items(state.library, state.config, function()
 				state.dirty = true
 			end)
 		end,
@@ -407,7 +407,7 @@ local FoliageEditor = react.Component(function(props)
 	local screen = Panel.World.transform:GetSize()
 	local size = screen * SCREEN_FRACTION
 	return Window{
-		Title = "FOLIAGE EDITOR",
+		Title = props.Library.namespace:upper() .. " EDITOR",
 		Size = size,
 		Padding = "none",
 		Position = (screen - size) / 2,
@@ -426,7 +426,7 @@ local FoliageEditor = react.Component(function(props)
 			}{
 				Row{layout = {GrowWidth = 1, AlignmentY = "center", ChildGap = 6}}{
 					Dropdown{
-						Options = sorted_keys(foliage.generators),
+						Options = sorted_keys(props.Library.generators),
 						Value = generator_name,
 						Padding = "XS",
 						Searchable = true,
@@ -502,7 +502,7 @@ local FoliageEditor = react.Component(function(props)
 					},
 				},
 				PanelElement{
-					Name = "FoliageEditorCanvas",
+					Name = "ProceduralEditorCanvas",
 					Ref = canvas,
 					transform = true,
 					layout = {GrowWidth = 1, GrowHeight = 1},
@@ -517,6 +517,6 @@ local FoliageEditor = react.Component(function(props)
 		},
 	}
 end)
-return function(generator)
-	return react.OpenWindow("FoliageEditor", FoliageEditor, {Generator = generator})
+return function(library, generator)
+	return react.OpenWindow("ProceduralEditor_" .. library.namespace, ProceduralEditor, {Library = library, Generator = generator})
 end

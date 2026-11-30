@@ -10,8 +10,9 @@ local View = import("goluwa/render3d/core/view.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local terrain_textures = import("lua/autorun/render_3d/terrain_textures.lua")
+local foliage = import("lua/foliage/foliage.lua")
 local sets = import("lua/foliage/scatter_sets.lua")
-local gallery = import("lua/foliage/gallery.lua")
+local gallery = import("lua/procedural/gallery.lua")
 local world = {}
 local MESA = Vec3(0, 62, 0)
 local MESA_HALF_X, MESA_HALF_Z = 70, 38
@@ -189,7 +190,7 @@ render3d.SetOceanEnabled(true)
 render3d.SetOceanLevel(0)
 world.root = Entity.New{Name = "foliage_world", Parent = Entity.World}
 world.root:AddComponent("transform")
-local _, placements = gallery.Spawn(world.root, Vec3(MESA.x, MESA.y, MESA.z + 20))
+local _, placements = gallery.Spawn(foliage, foliage.gallery_blocks, world.root, Vec3(MESA.x, MESA.y, MESA.z + 20))
 world.placements = placements
 local spawn = Entity.New{Name = "foliage_world_spawn", Parent = world.root}
 spawn:AddComponent("transform"):SetPosition(Vec3(MESA.x, MESA.y, MESA.z + 30))

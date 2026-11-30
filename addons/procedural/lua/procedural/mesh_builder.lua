@@ -135,6 +135,10 @@ function MeshBuilder:SetPosition(index, x, y, z)
 	p[0], p[1], p[2] = x, y, z
 end
 
+function MeshBuilder:SetVertexTextureBlend(index, blend)
+	self.vertices[index].texture_blend = blend
+end
+
 function MeshBuilder:SetNormal(index, x, y, z)
 	local length = sqrt(x * x + y * y + z * z)
 	local n = self.vertices[index].normal
@@ -351,29 +355,6 @@ function MeshBuilder:Transform(first_vertex, ax, ay, az, o)
 			transform_point(vertices[i].chain_mid, ax, ay, az, o)
 			transform_point(vertices[i].chain_tip, ax, ay, az, o)
 		end
-	end
-end
-
-function MeshBuilder:Whitewash(whitewash, phase, centers)
-	local vertices = self.vertices
-	local atan2 = math.atan2
-	local height, fade, wave, falloff = whitewash.height, whitewash.fade, whitewash.wave, whitewash.falloff
-
-	for i = 0, self.vertex_count - 1 do
-		local p = vertices[i].position
-		local best, angle = math.huge, 0
-
-		for _, center in ipairs(centers) do
-			local dx, dz = p[0] - center[1], p[2] - center[2]
-			local excess = sqrt(dx * dx + dz * dz) - center[3]
-
-			if excess < best then best, angle = excess, atan2(dz, dx) end
-		end
-
-		local line = height + wave * (
-				0.5 * sin(angle + phase) + 0.35 * sin(angle * 2 + phase * 1.7) + 0.25 * sin(angle * 5 + phase * 3.1) + 0.15 * sin(angle * 11 + phase * 5.3)
-			) - math.max(best, 0) * falloff
-		vertices[i].texture_blend = (line - p[1]) / fade + 0.5
 	end
 end
 
