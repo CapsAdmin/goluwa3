@@ -13,7 +13,6 @@ end
 
 local function get_previous_positions(polygon)
 	local mesh = polygon and polygon.mesh
-
 	return mesh and mesh ~= NULL and mesh.vertex_buffer.previous_positions
 end
 
@@ -60,7 +59,7 @@ do
 		{"ExtrasLow", "int", "int ExtrasLow;"},
 		{"ExtrasHigh", "int", "int ExtrasHigh;"},
 	}
-	local DETAIL_BENDING_MODES = {none = 0, leaves = 1, grass = 2}
+	local DETAIL_BENDING_MODES = {none = 0, leaves = 1, grass = 2, threads = 3}
 	local MAIN_MOTION = 0.015 * 12 * 0.45
 	local DETAIL_MOTION = 2
 	local BEND_RESPONSE = 0.25
@@ -123,6 +122,10 @@ do
 
 			local amplitude = strength < 0.5 and strength * 2 or math.sqrt(strength * 2)
 			motion = motion + DETAIL_MOTION * amplitude * math.max(block.DetailLeafAmplitude, block.DetailBranchAmplitude)
+
+			if block.DetailBending == 3 then
+				motion = motion + amplitude * block.DetailBranchAmplitude * block.BendHeight
+			end
 		end
 
 		return motion
@@ -219,7 +222,10 @@ function deformation.GetUploadKey()
 
 	if not material then return render3d.GetDefaultMaterial() end
 
-	if material:HasVertexAnimation() or get_previous_positions(render3d.GetCurrentPolygon3D()) then
+	if
+		material:HasVertexAnimation() or
+		get_previous_positions(render3d.GetCurrentPolygon3D())
+	then
 		return nil
 	end
 
@@ -428,8 +434,9 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 
 				if (vertex_animation.DetailBending != 0) {
 					vec4 color = clamp(vertex_color, 0.0, 1.0);
-					float edge_atten = color.r;
-					float branch_atten = 1.0 - color.b;
+					bool threads = vertex_animation.DetailBending == 3;
+					float edge_atten = threads ? 0.0 : color.r;
+					float branch_atten = threads ? color.r : 1.0 - color.b;
 					float detail_speed = speed;
 					if (vertex_animation.DetailBending == 2) detail_speed *= pos.y;
 
@@ -445,6 +452,19 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 					pos.xz += facing * (waves_sum.x + dot(facing, bend_dir) * (amplitude + waves_sum.y) * 0.5) * edge_atten * vertex_animation.DetailLeafAmplitude;
 					pos.y += waves_sum.y * branch_atten * vertex_animation.DetailBranchAmplitude;
 					pos.xz += bend_dir * ((amplitude + waves_sum.y) * 0.5 * branch_atten * vertex_animation.DetailBranchAmplitude);
+
+					if (threads && vertex_chain.pivot.w > 0.5) {
+						float thread_length = max(vertex_chain.pivot.y - vertex_chain.tip.y, 0.2);
+						float along_thread = clamp((vertex_chain.pivot.y - start_pos.y) / thread_length, 0.0, 1.0);
+						float thread_phase = fract(sin(dot(vertex_chain.pivot.xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2832 + instance_phase * 6.2832;
+						float swing = detail_time * 3.1416 / sqrt(thread_length) + thread_phase - along_thread * 1.8;
+						float angle = amplitude * vertex_animation.DetailBranchAmplitude;
+						float swing_along = angle * (0.6 + 0.5 * sin(swing) + 0.2 * sin(swing * 2.3 + 1.1));
+						float swing_across = angle * 0.35 * sin(swing * 0.77 + 2.0);
+						float reach = thread_length * (1.0 - color.b);
+						pos.xz += (bend_dir * swing_along + vec2(-bend_dir.y, bend_dir.x) * swing_across) * reach;
+						pos.y += 0.5 * (swing_along * swing_along + swing_across * swing_across) * reach;
+					}
 				}
 
 				if (vertex_animation.MainBending > 0.0) {
@@ -554,6 +574,5 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 			}
 	]]
 end
-
 
 return deformation
