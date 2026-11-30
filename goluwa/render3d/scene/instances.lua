@@ -700,6 +700,7 @@ do
 		opacity_micromaps.Build(cmd)
 		parts.Update()
 		deformed_copies.Prepare(cmd)
+		store.FlushStaged(cmd)
 		row_count = tlas_table.count
 		data_table.count = row_count
 		raster_table.count = row_count

@@ -38,6 +38,7 @@ Visuals with `InSceneBVH = false` are drawn but not traced; `RaysOnly` visuals a
 - A mesh whose vertices change in place needs `dynamic` and an update signal (`skinning.updated`). Procedural deformation (wind) traces against deformed copies chosen on the gpu; all deformed BLAS refits go through `accel.QueueRefit`.
 - Buffer references assume 16 byte aligned bases; a misaligned table reads garbage, not an error.
 - Rotate gpu-read per-frame resources by `render.frame_serial`, not the frame number.
+- A host visible table is read by frames still in flight with whatever the cpu wrote since; rows whose values must belong to the frame that wrote them (counts, addresses of things built that frame) go in a staged table, flushed after they are written.
 - Blocking gpu waits (`render.SubmitAndWait`) only exist outside the per frame path.
 
 ## Verifying

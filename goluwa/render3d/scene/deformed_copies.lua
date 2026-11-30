@@ -286,8 +286,8 @@ local pool_keys = {}
 
 local function get_tables()
 	if not pools_table then
-		pools_table = store.CreateTable{name = "bend_pools", ctype = Pool, capacity = 256}
-		slots_table = store.CreateTable{name = "bend_slots", ctype = BendSlot, capacity = 256}
+		pools_table = store.CreateTable{name = "bend_pools", ctype = Pool, capacity = 256, staged = true}
+		slots_table = store.CreateTable{name = "bend_slots", ctype = BendSlot, capacity = 256, staged = true}
 		pools_table:Alloc()
 	end
 
@@ -400,10 +400,12 @@ function deformed_copies.GetPool(mesh_row, material, polygon, max_copies)
 		slot_rows[i].m[0], slot_rows[i].m[5], slot_rows[i].m[10] = 1, 1, 1
 	end
 
+	slots:TouchRange(pool.first, copies)
 	local row = pools:Get()[pool.id]
 	row.first_slot = pool.first
 	row.used = 0
 	row.vertex_count = mesh.vertex_count
+	pools:Touch(pool.id)
 	pool_keys[mesh_row] = by_material or {}
 	pool_keys[mesh_row][material] = by_polygon or {}
 	pool_keys[mesh_row][material][polygon] = pool
@@ -434,6 +436,17 @@ function deformed_copies.UnrefPool(pool)
 	pools_by_id[pool.id] = nil
 end
 
+-- the gpu writes the matrices of these rows, so a row is only uploaded again when one of its addresses changes
+local function set_slot(slots, slot_rows, index, blas, positions)
+	local slot = slot_rows[index]
+
+	if slot.blas ~= blas or slot.positions ~= positions then
+		slot.blas = blas
+		slot.positions = positions
+		slots:Touch(index)
+	end
+end
+
 local filled_version, filled_serial, filled_objects = -1, -1, -1
 local scratch_animation = Animation()
 
@@ -456,6 +469,7 @@ function deformed_copies.Prepare(cmd)
 				local row = pool_rows[pool.id]
 				ffi.copy(row.animation, scratch_animation, ANIMATION_SIZE)
 				row.motion = deformation.GetMotion(scratch_animation)
+				pools:Touch(pool.id)
 			end
 		end
 
@@ -488,14 +502,19 @@ function deformed_copies.Prepare(cmd)
 			end
 
 			for k = 1, pool.used do
-				local slot = slot_rows[pool.first + k - 1]
-				slot.blas = records[k].blas_record.address
-				slot.positions = records[k].positions_address
+				set_slot(
+					slots,
+					slot_rows,
+					pool.first + k - 1,
+					records[k].blas_record.address,
+					records[k].positions_address
+				)
 			end
 
 			local row = pool_rows[id]
 			row.used = pool.used
 			ffi.cast(uint64_ptr, row.source)[0] = mesh_rows[pool.row].vertex_address
+			pools:Touch(id)
 
 			if pool.used > 0 then
 				live_count = live_count + 1
