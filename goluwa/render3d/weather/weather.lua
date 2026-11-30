@@ -321,6 +321,7 @@ end
 
 function weather.SetAerosolVisibility(meters)
 	atmosphere.SetAerosolVisibility(meters)
+	weather.UpdateSky()
 end
 
 function weather.GetAerosolVisibility()
@@ -329,6 +330,7 @@ end
 
 function weather.SetAerosol(params)
 	atmosphere.SetAerosol(params)
+	weather.UpdateSky()
 end
 
 function weather.GetAerosol()
