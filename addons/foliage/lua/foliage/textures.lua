@@ -624,6 +624,11 @@ textures.AddKind(
 			color_berry = {0.7, 0.05, 0.08},
 			roughness = 0.55,
 			bump = 0.006,
+			underside = 0,
+			color_underside = {0.3, 0.4, 0.2},
+			color_underside_vein = {0.55, 0.6, 0.35},
+			underside_roughness = 0.75,
+			underside_net = 45,
 		},
 		glsl = [[
 float leaf_profile(float x) {
@@ -667,6 +672,17 @@ void draw_leaf(inout Canvas canvas, vec2 p, vec2 base, vec2 dir, float len, floa
 	float vein_dist = min(fract(vein_coord), 1.0 - fract(vein_coord));
 	float vein = (1.0 - smoothstep(0.0, 0.07, vein_dist)) * step(0.0, vein_coord);
 	vein *= smoothstep(1.0, 0.7, rel) * smoothstep(1.0, 0.85, x);
+	if (UNDERSIDE > 0.5) {
+		vec3 net_cell = voronoi(vec2(x, y) * UNDERSIDE_NET + vec2(float(id) * 7.3), ivec2(1 << 16), 0.9);
+		float net = (1.0 - smoothstep(0.02, 0.07, net_cell.y - net_cell.x)) * smoothstep(1.0, 0.8, rel);
+		c = vary(COLOR_UNDERSIDE * (0.9 + 0.2 * mottle), BRIGHTNESS_VARIATION * 0.5, r);
+		c = mix(c, COLOR_UNDERSIDE_VEIN, max(midrib, max(vein * 0.8, net * 0.35)));
+		c *= mix(1.0, 0.85, smoothstep(0.85, 1.0, rel));
+		float h = 0.5 - rel * rel * 0.2 + midrib * 0.4 + vein * 0.15 + net * 0.04 + mottle * 0.02;
+		paint(canvas, c, inside, h, UNDERSIDE_ROUGHNESS - max(midrib, vein) * 0.1 + (1.0 - mottle) * 0.05, 1.0 - midrib * 0.5 - vein * 0.2);
+		return;
+	}
+
 	c = mix(c, COLOR_VEIN, max(midrib * 0.75, vein * 0.3));
 	c *= mix(1.0, 0.8, smoothstep(0.85, 1.0, rel));
 	float h = 0.6 - rel * rel * 0.3 - midrib * 0.25 - vein * 0.08 + mottle * 0.03;
