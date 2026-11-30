@@ -1,0 +1,288 @@
+local MeshBuilder = import("lua/procedural/mesh_builder.lua")
+local Collision = import("lua/procedural/collision.lua")
+local props = import("lua/props/props.lua")
+local furniture = import("lua/props/furniture.lua")
+local utility = {}
+local sin, cos, pi, sqrt = math.sin, math.cos, math.pi, math.sqrt
+
+local function add_cable(mesh, a, b, config, sag, wobble, radius, phase)
+	local dx, dy, dz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+	local span = sqrt(dx * dx + dy * dy + dz * dz)
+	local hx, hz = dx, dz
+	local hl = sqrt(hx * hx + hz * hz)
+	local sx, sz = 0, 0
+
+	if hl > 0.001 then sx, sz = -hz / hl, hx / hl end
+
+	local steps = math.max(6, math.floor(span / config.segment))
+	local ring = {}
+
+	for i = 0, steps do
+		local t = i / steps
+		local bow = 4 * t * (1 - t)
+		ring[#ring + 1] = {
+			a[1] + dx * t + sx * wobble * bow,
+			a[2] + dy * t - sag * bow,
+			a[3] + dz * t + sz * wobble * bow,
+			radius,
+			0,
+			phase,
+			1 - config.sway * sin(pi * t),
+		}
+	end
+
+	mesh:SetChain(
+		a[1],
+		a[2],
+		a[3],
+		(a[1] + b[1]) / 2,
+		(a[2] + b[2]) / 2 - sag,
+		(a[3] + b[3]) / 2,
+		b[1],
+		b[2],
+		b[3]
+	)
+	mesh:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.5})
+	mesh:ClearChain()
+end
+
+props.AddGenerator(
+	"power_line",
+	{
+		category = "street",
+		defaults = {
+			age = 0,
+			points = {{-6, 0, 0}, {6, 0, 0}},
+			drops = {},
+			height = 8.5,
+			base_radius = 0.16,
+			top_radius = 0.095,
+			cables = 30,
+			sag = 0.03,
+			sway = 0.9,
+			segment = 0.4,
+			face = {0, 0, -1},
+			boxes = {1, 3},
+			material = "concrete_grey",
+			arm_material = "metal_rusty",
+			box_material = "plastic_white",
+			cable_material = "cable_black",
+		},
+		build = function(config, rng)
+			local pole, arms, boxes, cables = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
+			local collision = Collision.New()
+			local h = config.height
+			local fx, fz = config.face[1], config.face[3]
+			local lines = {}
+			local line_rng = rng:Fork("lines")
+
+			for k = 1, config.cables do
+				lines[k] = {
+					angle = line_rng:Range(0, pi * 2),
+					reach = line_rng:Range(0.12, 0.32),
+					height = line_rng:Range(h - 2.4, h - 0.5),
+					slack = line_rng:Range(0.4, 3.2),
+					radius = line_rng:Range(0.004, 0.011),
+					wobble = line_rng:Range(-0.35, 0.35),
+					phase = line_rng:Next(),
+				}
+			end
+
+			local function anchor(p, line)
+				return {
+					p[1] + cos(line.angle) * line.reach,
+					p[2] + line.height,
+					p[3] + sin(line.angle) * line.reach,
+				}
+			end
+
+			for index, p in ipairs(config.points) do
+				local x, y, z = p[1], p[2], p[3]
+				local first = pole:Lathe(
+					{
+						{0, 0},
+						{config.base_radius, 0},
+						{config.top_radius, h - 0.03},
+						{config.top_radius - 0.02, h},
+						{0, h},
+					},
+					12,
+					0.6
+				)
+				pole:Transform(first, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {x, y, z})
+				collision:Tube({x, y, z}, {x, y + h, z}, config.base_radius)
+				local px, pz = -fz, fx
+
+				for _, arm_y in ipairs{h - 0.35, h - 0.9} do
+					arms:Box(
+						x,
+						y + arm_y,
+						z,
+						0.06 + math.abs(px) * 1.1,
+						0.06,
+						0.06 + math.abs(pz) * 1.1,
+						0.004,
+						0.5
+					)
+
+					for _, side in ipairs{-0.45, -0.15, 0.15, 0.45} do
+						local first_insulator = boxes:Lathe(
+							{{0, 0}, {0.035, 0.01}, {0.02, 0.05}, {0.035, 0.07}, {0.015, 0.1}, {0, 0.1}},
+							8,
+							0.3
+						)
+						boxes:Transform(
+							first_insulator,
+							{1, 0, 0},
+							{0, 1, 0},
+							{0, 0, 1},
+							{x + px * side, y + arm_y + 0.03, z + pz * side}
+						)
+					end
+				end
+
+				local box_rng = rng:Fork("boxes" .. index)
+
+				for b = 1, box_rng:Int(config.boxes[1], config.boxes[2]) do
+					local by = y + 3.4 + (b - 1) * 0.65 + box_rng:Range(-0.1, 0.1)
+					local side = box_rng:Range(-0.6, 0.6)
+					local ox, oz = cos(side) * fx - sin(side) * fz, sin(side) * fx + cos(side) * fz
+					local r = config.base_radius + (
+							config.top_radius - config.base_radius
+						) * (
+							by - y
+						) / h + 0.09
+					local bx, bz = x + ox * r, z + oz * r
+					boxes:Box(bx, by, bz, 0.26, 0.44, 0.26, 0.012, 0.3)
+					add_cable(
+						cables,
+						{bx, by + 0.22, bz},
+						{x + ox * 0.15, y + h - 2.2, z + oz * 0.15},
+						config,
+						0.05,
+						0.02,
+						0.006,
+						box_rng:Next()
+					)
+
+					for _, sy in ipairs{-0.15, 0.15} do
+						local ring = {}
+
+						for i = 0, 12 do
+							local angle = i / 12 * pi * 2
+							ring[#ring + 1] = {
+								x + cos(angle) * (
+									r - 0.05
+								),
+								by + sy,
+								z + sin(angle) * (
+									r - 0.05
+								),
+								0.006,
+								0,
+								0,
+								1,
+							}
+						end
+
+						arms:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.3})
+					end
+				end
+
+				local coil_y = y + 5.2
+				local coil = {}
+
+				for i = 0, 40 do
+					local angle = i / 40 * pi * 2 * 2.6
+					local r = 0.28 + i / 40 * 0.04
+					coil[#coil + 1] = {
+						x + fx * 0.25 + px * cos(angle) * r,
+						coil_y + sin(angle) * r,
+						z + fz * 0.25 + pz * cos(angle) * r,
+						0.007,
+						0,
+						0,
+						1,
+					}
+				end
+
+				cables:Tube(coil, {sides = 4, u_repeat = 1, v_length = 0.5})
+			end
+
+			for index = 1, #config.points - 1 do
+				local a, b = config.points[index], config.points[index + 1]
+				local span = sqrt((b[1] - a[1]) ^ 2 + (b[3] - a[3]) ^ 2)
+
+				for _, line in ipairs(lines) do
+					add_cable(
+						cables,
+						anchor(a, line),
+						anchor(b, line),
+						config,
+						span * config.sag * line.slack,
+						line.wobble,
+						line.radius,
+						line.phase
+					)
+				end
+			end
+
+			local drop_rng = rng:Fork("drops")
+
+			for _, drop in ipairs(config.drops) do
+				local p = config.points[drop[1]]
+
+				for _ = 1, drop_rng:Int(2, 5) do
+					local from = {
+						p[1] + drop_rng:Range(-0.15, 0.15),
+						p[2] + h - drop_rng:Range(1.4, 2.4),
+						p[3] + drop_rng:Range(-0.15, 0.15),
+					}
+					local to = {
+						drop[2] + drop_rng:Range(-0.3, 0.3),
+						drop[3] + drop_rng:Range(-0.2, 0.2),
+						drop[4],
+					}
+					local span = sqrt((to[1] - from[1]) ^ 2 + (to[3] - from[3]) ^ 2)
+					add_cable(
+						cables,
+						from,
+						to,
+						config,
+						span * config.sag * drop_rng:Range(1, 3),
+						drop_rng:Range(-0.2, 0.2),
+						0.006,
+						drop_rng:Next()
+					)
+				end
+			end
+
+			return {
+				{
+					mesh = pole:Build{name = "props_power_pole", static = true},
+					material = props.GetMaterial(config.material, config.age),
+				},
+				{
+					mesh = arms:Build{name = "props_power_arms", static = true},
+					material = props.GetMaterial(config.arm_material, config.age),
+				},
+				{
+					mesh = boxes:Build{name = "props_power_boxes", static = true},
+					material = props.GetMaterial(config.box_material, config.age),
+				},
+				{
+					mesh = cables:Build{name = "props_power_cables"},
+					material = props.GetMaterial(config.cable_material, config.age),
+				},
+				physics = collision:Build{
+					MotionType = "static",
+					CollisionMargin = furniture.MARGIN,
+					Friction = 0.6,
+					SurfaceType = "concrete",
+				},
+			}
+		end,
+	}
+)
+props.AddPreset("street", "power_line", "power_line", {seed = 1})
+return utility
