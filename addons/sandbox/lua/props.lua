@@ -63,6 +63,8 @@ prefab.Register(
 local CLEARANCE = 0.02
 local BOX_DENSITY = 150
 local MIN_BOX_EXTENT = 0.05
+local DEFAULT_FRICTION = 0.8
+local DEFAULT_RESTITUTION = 0.25
 
 local function get_lowest(physics, rotation)
 	local lowest = math.huge
@@ -138,7 +140,6 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 					lowest = math.min(lowest, rotation:VecMul(center + vertex).y)
 				end
 
-				local surface = surface_properties.Get("default")
 				local entity = Entity.New{
 					Transient = false,
 					Name = model_path:match("([^/]+)%.%w+$") or model_path,
@@ -153,8 +154,8 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 						CollideWorldOnly = vegetation,
 						Mass = math.max(size.x * size.y * size.z, MIN_BOX_EXTENT ^ 3) * BOX_DENSITY,
 						AutomaticMass = false,
-						Friction = surface.friction,
-						Restitution = surface.elasticity,
+						Friction = DEFAULT_FRICTION,
+						Restitution = DEFAULT_RESTITUTION,
 						FrictionCombineMode = "multiply",
 						RestitutionCombineMode = "multiply",
 					},
@@ -178,7 +179,6 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 					volume = volume + size.x * size.y * size.z
 				end
 
-				local surface = surface_properties.Get("default")
 				local entity = Entity.New{
 					Transient = false,
 					Name = model_path:match("([^/]+)%.%w+$") or model_path,
@@ -192,8 +192,8 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 						MotionType = "dynamic",
 						Mass = math.max(volume, MIN_BOX_EXTENT ^ 3) * BOX_DENSITY,
 						AutomaticMass = false,
-						Friction = surface.friction,
-						Restitution = surface.elasticity,
+						Friction = DEFAULT_FRICTION,
+						Restitution = DEFAULT_RESTITUTION,
 						FrictionCombineMode = "multiply",
 						RestitutionCombineMode = "multiply",
 					},
