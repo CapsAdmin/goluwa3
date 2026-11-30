@@ -8,6 +8,7 @@ local model_loader = import("goluwa/render3d/model/loader.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local textures = import("lua/foliage/textures.lua")
 local Random = import("lua/foliage/random.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
 
 local function raises(fn, text)
 	local ok, err = pcall(fn)
@@ -127,7 +128,6 @@ end)
 
 T.Test("foliage branches measure how far out they reach", function()
 	local trees = import("lua/foliage/trees.lua")
-	local Vec3 = import("goluwa/structs/vec3.lua")
 	local spec = {taper = 0.5}
 	local up = trees.Grow(Random.New(1), Vec3(0, 0, 0), Vec3(0, 1, 0), 4, 0.1, spec, 8)
 	local out = trees.Grow(Random.New(1), Vec3(0, 0, 0), Vec3(1, 0, 0), 4, 0.1, spec, 8)
@@ -427,7 +427,6 @@ end)
 
 T.Test("foliage leaf cards turn toward the sky", function()
 	local trees = import("lua/foliage/trees.lua")
-	local Vec3 = import("goluwa/structs/vec3.lua")
 	local rng = Random.New(1)
 	local cards = trees.NewCards()
 
@@ -477,5 +476,78 @@ T.Test("foliage leaf cards turn toward the sky", function()
 
 	for _, card in ipairs(cards) do
 		T(math.abs(card.normal:GetDot(card.up:GetNormalized())))["<"](1e-4)
+	end
+end)
+
+T.Test3D("a mesh builder writes the chain it was given into every vertex and the root into the mesh", function()
+	local MeshBuilder = import("lua/foliage/mesh_builder.lua")
+	local builder = MeshBuilder.New()
+	builder:SetChain(0, 1, 0, 0.5, 1, 0, 1, 1, 0)
+	builder:SetColor(0, 0, 1)
+	local a = builder:Vertex(0, 1, 0, 0, 1, 0, 0, 0)
+	local b = builder:Vertex(1, 1, 0, 0, 1, 0, 1, 0)
+	local c = builder:Vertex(1, 2, 0, 0, 1, 0, 1, 1)
+	builder:ClearChain()
+	local loose = builder:Vertex(5, 5, 5, 0, 1, 0, 0, 0)
+	builder:Triangle(a, b, c)
+	builder:Triangle(a, c, loose)
+	local root = {pivot = {0, 0, 0}, mid = {0, 1, 0}, tip = {0, 2, 0}, flex = 0.2}
+	local polygon = builder:Build{root_chain = root}
+	T(polygon:GetRootChain())["=="](root)
+	local vertices = polygon.packed.vertices
+
+	for i = 0, 2 do
+		T(vertices[i].pivot[3])["=="](1)
+		T(vertices[i].pivot[1])["=="](1)
+		T(vertices[i].chain_mid[0])["=="](0.5)
+		T(vertices[i].chain_tip[0])["=="](1)
+	end
+
+	T(builder.chain_vertices)["=="](3)
+	T(vertices[3].pivot[3])["=="](1)
+end)
+
+T.Test3D("grass blades and crossed cards state their own skeleton unless the caller already has one", function()
+	import("lua/foliage/foliage.lua")
+	local MeshBuilder = import("lua/foliage/mesh_builder.lua")
+	local grass = import("lua/foliage/grass.lua")
+	local builder = MeshBuilder.New()
+	local root = Vec3(1, 0.5, 2)
+	grass.AddBlade(builder, root, Vec3(1, 0, 0), 1, 0.05, 0.3, 0.1, 0, 4, 0, 1, 0)
+	T(builder:GetChain())["=="](nil)
+	local blade_vertices = builder:GetVertexCount()
+	grass.AddCrossedCards(builder, Vec3(-1, 0, 0), Vec3(0, 1, 0), 0.6, 1, 0, 1, 0, 1, Random.New(1))
+	T(builder:GetChain())["=="](nil)
+	local polygon = builder:Build{}
+	local vertices = polygon.packed.vertices
+	T(builder.chain_vertices)["=="](builder:GetVertexCount())
+
+	for i = 0, blade_vertices - 1 do
+		T(vertices[i].pivot[3])["=="](1)
+		T(math.abs(vertices[i].pivot[0] - 1) < 1e-5)["=="](true)
+		T(math.abs(vertices[i].pivot[1] - 0.5) < 1e-5)["=="](true)
+		T(math.abs(vertices[i].pivot[2] - 2) < 1e-5)["=="](true)
+		T(math.abs(vertices[i].chain_tip[0] - 1.3) < 1e-5)["=="](true)
+		T(math.abs(vertices[i].chain_tip[1] - 1.4) < 1e-5)["=="](true)
+		T(vertices[i].chain_mid[1] > 0.5 and vertices[i].chain_mid[1] < 1.4)["=="](true)
+	end
+
+	for i = blade_vertices, builder:GetVertexCount() - 1 do
+		T(vertices[i].pivot[1])["=="](0)
+		T(math.abs(vertices[i].chain_tip[1] - 0.6) < 1e-5)["=="](true)
+		T(math.abs(vertices[i].chain_mid[1] - 0.3) < 1e-5)["=="](true)
+	end
+
+	local owned = MeshBuilder.New()
+	owned:SetChain(9, 9, 9, 8, 8, 8, 7, 7, 7)
+	local outer = owned:GetChain()
+	grass.AddBlade(owned, root, Vec3(1, 0, 0), 1, 0.05, 0.3, 0.1, 0, 4, 0, 1, 0)
+	grass.AddCrossedCards(owned, Vec3(-1, 0, 0), Vec3(0, 1, 0), 0.6, 1, 0, 1, 0, 1, Random.New(1))
+	T(owned:GetChain())["=="](outer)
+	local owned_vertices = owned:Build{}.packed.vertices
+
+	for i = 0, owned:GetVertexCount() - 1 do
+		T(owned_vertices[i].pivot[0])["=="](9)
+		T(owned_vertices[i].chain_tip[0])["=="](7)
 	end
 end)

@@ -41,6 +41,6 @@ Trees, grass, rocks, flowers, bushes, ferns, mushrooms, logs and litter, made in
 
 ## Verifying and looking at it
 
-- Tests: `test/tests/render3d/foliage.lua` (determinism, chains), `test/tests/render3d/vertex_animation.lua`.
+- Tests: `addons/foliage/tests/foliage.lua` (determinism, chains, mesh builder skeletons; `luajit glw test foliage`), `test/tests/render3d/vertex_animation.lua`.
 - Examples in `addons/examples/lua/examples/render3d/`: `foliage_world.lua` (a landscape using every preset; `foliage_world_view N`, `foliage_world_labels`), `foliage_showcase.lua` (every preset on flat ground), `vegetation_debug.lua` (bending and pushers on flat coloured debug plants; hold Q for pusher controls; judge pushers here rather than on real assets).
 - Right after a camera jump, terrain can show holes while its tiles swap; settle longer before shots.
