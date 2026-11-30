@@ -1,6 +1,8 @@
 local MeshBuilder = import("lua/procedural/mesh_builder.lua")
+local Collision = import("lua/procedural/collision.lua")
 local props = import("lua/props/props.lua")
 local furniture = {}
+furniture.MARGIN = 0.004
 local sin, cos, sqrt, pi = math.sin, math.cos, math.sqrt, math.pi
 
 function furniture.RoundedRect(half_x, half_z, radius, steps)
@@ -50,6 +52,7 @@ props.AddGenerator(
 			holes = 5,
 			hole_size = {0.006, 0.017},
 			back_bar = 0.035,
+			mass = 0.9,
 			material = "plastic_red",
 			tile = 0.25,
 		},
@@ -121,6 +124,8 @@ props.AddGenerator(
 				MeshBuilder.Subdivide(rounded(bar, window_bottom, half_length - leg, window_top, wr, 8), 0.02),
 			}
 			local quarter = 2 * half_length + r * pi / 2
+			local collision = Collision.New()
+			local maps, corners = {}, {}
 			local tile = 4 * quarter / math.max(1, math.floor(4 * quarter / config.tile + 0.5))
 
 			for side = 0, 3 do
@@ -161,6 +166,9 @@ props.AddGenerator(
 					return (c + ac) * inset + dx * radius, y, (sn + as) * inset + dz * radius
 				end
 
+				collision:Region(map, -half_length, half_length, window_top, wall_top, config.wall)
+				collision:Region(map, -half_length, half_length, config.gap, window_bottom, config.wall)
+				maps[side], corners[side] = map, corner
 				local steps = 12
 				local rows = math.floor(wall_top / step + 0.5)
 
@@ -190,6 +198,29 @@ props.AddGenerator(
 					(side * quarter + 2 * half_length + s * r * pi / 2) / tile,
 					t * config.wall / tile
 				end)
+			end
+
+			for side = 0, 3 do
+				local here, nxt = maps[side], maps[(side + 1) % 4]
+				local column = {}
+
+				for _, y in ipairs{0, wall_top} do
+					for _, w in ipairs{0, config.wall} do
+						for _, u in ipairs{half_length - leg, half_length} do
+							column[#column + 1] = {here(u, y, w)}
+						end
+
+						for _, u in ipairs{-half_length, -half_length + leg} do
+							column[#column + 1] = {nxt(u, y, w)}
+						end
+
+						for _, theta in ipairs{pi / 6, pi / 3} do
+							column[#column + 1] = {corners[side](theta, y, w)}
+						end
+					end
+				end
+
+				collision:Points(column)
 			end
 
 			local seat_half = config.seat / 2
@@ -228,10 +259,26 @@ props.AddGenerator(
 				config.tile
 			)
 
+			collision:Box(
+				0,
+				config.height - (config.seat_thickness + config.sag) / 2,
+				0,
+				config.seat,
+				config.seat_thickness + config.sag,
+				config.seat
+			)
 			return {
 				{
 					mesh = mesh:Build{name = "props_stool", static = true},
 					material = props.GetMaterial(config.material),
+				},
+				physics = collision:Build{
+					Mass = config.mass,
+					AutomaticMass = false,
+					CollisionMargin = furniture.MARGIN,
+					Friction = 0.6,
+					Restitution = 0.1,
+					SurfaceType = "plastic",
 				},
 			}
 		end,
@@ -413,18 +460,34 @@ props.AddGenerator(
 			end
 
 			pipe(frame, MeshBuilder.RoundCorners(arch_path, 0.07, 6), r, 12, false)
+			local collision = Collision.New()
+			collision:Box(0, h - apron / 2, 0, config.length, apron, config.width)
+			collision:Path(left, r)
+			collision:Path((leg(x_top, -x_foot, za)), r)
+			local arch_hull = {}
+
+			for i = 0, 6 do
+				local theta = i / 6 * pi
+				local x, z = x_top + sin(theta) * za * 0.9, -cos(theta) * za
+				arch_hull[#arch_hull + 1] = {x, attach - r, z}
+				arch_hull[#arch_hull + 1] = {x, attach + r, z}
+			end
+
+			collision:Points(arch_hull)
 			local foot_b
 
 			for _, sz in ipairs{-1, 1} do
 				local points
 				points, foot_b = leg(-x_top, x_foot, sz * zb)
 				pipe(frame, MeshBuilder.RoundCorners(points, 0.07, 6), r, 12, false)
+				collision:Path(points, r)
 				frame:Box(-x_top, attach + r * 0.5, sz * zb, 0.05, apron * 0.5, 0.045, 0.002, config.tile)
 			end
 
 			for _, y in ipairs{config.knee + 0.02, config.knee + 0.1} do
 				local x = leg_x(-x_top, x_foot, y)
 				pipe(frame, {{x, y, -zb}, {x, y, zb}}, config.bar, 10, false)
+				collision:Tube({x, y, -zb}, {x, y, zb}, config.bar)
 			end
 
 			local xa = leg_x(x_top, -x_foot, config.knee + 0.05)
@@ -463,6 +526,7 @@ props.AddGenerator(
 					config.tile
 				)
 				feet:Transform(first, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {foot[1], 0, foot[2]})
+				collision:Tube({foot[1], 0, foot[2]}, {foot[1], fh, foot[2]}, fr)
 			end
 
 			return {
@@ -477,6 +541,14 @@ props.AddGenerator(
 				{
 					mesh = feet:Build{name = "props_table_feet", static = true},
 					material = props.GetMaterial(config.foot_material),
+				},
+				physics = collision:Build{
+					Mass = 7.5 * config.length,
+					AutomaticMass = false,
+					CollisionMargin = furniture.MARGIN,
+					Friction = 0.6,
+					Restitution = 0.1,
+					SurfaceType = "metal",
 				},
 			}
 		end,
@@ -499,7 +571,13 @@ props.AddGenerator(
 			tile = 0.9,
 		},
 		build = function(config, rng)
-			local mesh = MeshBuilder.New()
+			local mesh, collision = MeshBuilder.New(), Collision.New()
+
+			local function box(x, y, z, sx, sy, sz, bevel)
+				mesh:Box(x, y, z, sx, sy, sz, bevel, config.tile)
+				collision:Box(x, y, z, sx, sy, sz)
+			end
+
 			local h = config.height - config.plank_thickness
 			local plank_depth = (config.depth - config.gap * (config.planks - 1)) / config.planks
 			local leg = config.leg
@@ -507,15 +585,14 @@ props.AddGenerator(
 			for i = 0, config.planks - 1 do
 				local z = -config.depth / 2 + plank_depth / 2 + i * (plank_depth + config.gap)
 				local sag = rng:Range(-0.002, 0.002)
-				mesh:Box(
+				box(
 					rng:Range(-0.01, 0.01),
 					h + config.plank_thickness / 2 + sag,
 					z,
 					config.length - rng:Range(0, 0.015),
 					config.plank_thickness,
 					plank_depth,
-					0.003,
-					config.tile
+					0.003
 				)
 			end
 
@@ -524,27 +601,34 @@ props.AddGenerator(
 
 			for _, sx in ipairs{-1, 1} do
 				for _, sz in ipairs{-1, 1} do
-					mesh:Box(sx * x, h / 2, sz * leg_z, leg, h, leg, 0.004, config.tile)
+					box(sx * x, h / 2, sz * leg_z, leg, h, leg, 0.004)
 				end
 
-				mesh:Box(
+				box(
 					sx * x,
 					h - leg * 0.6,
 					0,
 					leg * 0.8,
 					leg * 1.2,
 					config.depth - 0.02,
-					0.003,
-					config.tile
+					0.003
 				)
-				mesh:Box(sx * x, 0.1, 0, leg * 0.6, leg * 0.8, leg_z * 2, 0.003, config.tile)
+				box(sx * x, 0.1, 0, leg * 0.6, leg * 0.8, leg_z * 2, 0.003)
 			end
 
-			mesh:Box(0, 0.1, 0, x * 2, leg * 0.8, leg * 0.6, 0.003, config.tile)
+			box(0, 0.1, 0, x * 2, leg * 0.8, leg * 0.6, 0.003)
 			return {
 				{
 					mesh = mesh:Build{name = "props_bench", static = true},
 					material = props.GetMaterial(config.material),
+				},
+				physics = collision:Build{
+					Mass = 18,
+					AutomaticMass = false,
+					CollisionMargin = furniture.MARGIN,
+					Friction = 0.6,
+					Restitution = 0.1,
+					SurfaceType = "wood_furniture",
 				},
 			}
 		end,
@@ -579,6 +663,7 @@ props.AddGenerator(
 			end_material = "terrazzo_yellow",
 			stripe_material = "terrazzo_white",
 			leg_material = "terrazzo_grey",
+			mass = 120,
 			tile = 0.6,
 		},
 		build = function(config)
@@ -676,6 +761,22 @@ props.AddGenerator(
 				x = x + section[1]
 			end
 
+			local collision = Collision.New()
+
+			local function outline_hull(outline, map, depth)
+				local points = {}
+
+				for _, p in ipairs(outline) do
+					for _, w in ipairs{0, depth} do
+						points[#points + 1] = {map(p[1], p[2], w)}
+					end
+				end
+
+				collision:Points(points)
+			end
+
+			outline_hull(seat, seat_map(-half_length), config.length)
+			outline_hull(back, back_map(-half_length), config.length)
 			local legs = builder(config.leg_material)
 			local w, lt = config.leg_width, config.leg_thickness
 			local under = top - t
@@ -703,6 +804,7 @@ props.AddGenerator(
 					)
 					front[#front + 1] = {front_z, under}
 					legs:Slab({front}, lt, map, config.tile)
+					outline_hull(front, map, lt)
 					local rear = {
 						{post_z, 0},
 						{post_z, top},
@@ -721,6 +823,15 @@ props.AddGenerator(
 						6
 					)
 					legs:Slab({rear}, lt, map, config.tile)
+					local lower = {{post_z, 0}, {post_z, top}, {post_z - w, top}}
+
+					for k = 6, #rear do
+						lower[#lower + 1] = rear[k]
+					end
+
+					outline_hull(lower, map, lt)
+					outline_hull({rear[2], rear[3], rear[4], rear[5]}, map, lt)
+					collision:Box(x0 + lt / 2, under - 0.03, (post_z + front_z) / 2, lt, 0.06, front_z - post_z)
 					legs:Box(
 						x0 + lt / 2,
 						under - 0.03,
@@ -734,6 +845,7 @@ props.AddGenerator(
 				else
 					local front_z = half_depth - config.lip_depth - 0.05
 					legs:Box(x0 + lt / 2, under / 2, front_z, lt, under, lt, 0.005, config.tile)
+					collision:Box(x0 + lt / 2, under / 2, front_z, lt, under, lt)
 					local rear = {
 						{post_z, 0},
 						{post_z, top},
@@ -743,6 +855,8 @@ props.AddGenerator(
 						{post_z - lt, 0},
 					}
 					legs:Slab({rear}, lt, map, config.tile)
+					outline_hull({rear[1], rear[2], rear[5], rear[6]}, map, lt)
+					outline_hull({rear[2], rear[3], rear[4], rear[5]}, map, lt)
 				end
 			end
 
@@ -755,6 +869,14 @@ props.AddGenerator(
 				}
 			end
 
+			parts.physics = collision:Build{
+				Mass = config.mass,
+				AutomaticMass = false,
+				CollisionMargin = furniture.MARGIN,
+				Friction = 0.6,
+				Restitution = 0.1,
+				SurfaceType = "concrete",
+			}
 			return parts
 		end,
 	}
@@ -773,6 +895,7 @@ props.AddGenerator(
 			ring_out = 0.035,
 			sleeves = 0.05,
 			sides = 48,
+			mass = 1.6,
 			top_material = "metal_knurled",
 			material = "metal_polished",
 			foot_material = "rubber_black",
@@ -834,23 +957,36 @@ props.AddGenerator(
 				mesh:Tube(ring, {sides = sides, u_repeat = 1, v_length = config.tile})
 			end
 
+			local collision = Collision.New()
+			local seat_hull = {}
+
+			for i = 0, 15 do
+				local angle = i / 16 * pi * 2
+				seat_hull[#seat_hull + 1] = {cos(angle) * R, h, sin(angle) * R}
+				seat_hull[#seat_hull + 1] = {cos(angle) * R, h - rim, sin(angle) * R}
+			end
+
+			collision:Points(seat_hull)
+
 			for k = 0, 3 do
 				local angle = k * pi / 2 + pi / 4
 				local c, s = cos(angle), sin(angle)
-				pipe(
-					steel,
-					MeshBuilder.RoundCorners(
-						{
-							{c * leg_top, h - sheet - 0.004, s * leg_top},
-							{c * leg_top, h - rim - 0.01, s * leg_top},
-							{c * leg_foot, ring_y, s * leg_foot},
-							{c * ring_radius, ring_y, s * ring_radius},
-						},
-						0.04,
-						8
-					),
-					r,
-					12
+				local points = {
+					{c * leg_top, h - sheet - 0.004, s * leg_top},
+					{c * leg_top, h - rim - 0.01, s * leg_top},
+					{c * leg_foot, ring_y, s * leg_foot},
+					{c * ring_radius, ring_y, s * ring_radius},
+				}
+				pipe(steel, MeshBuilder.RoundCorners(points, 0.04, 8), r, 12)
+				collision:Path({points[1], points[2], points[3]}, r)
+			end
+
+			for k = 0, 7 do
+				local a0, a1 = k * pi / 4, (k + 1) * pi / 4
+				collision:Tube(
+					{cos(a0) * ring_radius, ring_y, sin(a0) * ring_radius},
+					{cos(a1) * ring_radius, ring_y, sin(a1) * ring_radius},
+					sleeve
 				)
 			end
 
@@ -900,6 +1036,14 @@ props.AddGenerator(
 					mesh = feet:Build{name = "props_round_stool_feet", static = true},
 					material = props.GetMaterial(config.foot_material),
 				},
+				physics = collision:Build{
+					Mass = config.mass,
+					AutomaticMass = false,
+					CollisionMargin = furniture.MARGIN,
+					Friction = 0.6,
+					Restitution = 0.1,
+					SurfaceType = "metal",
+				},
 			}
 		end,
 	}
@@ -923,6 +1067,7 @@ props.AddPreset(
 		band = 0.07,
 		gap = 0.09,
 		rail = 0.04,
+		mass = 1.3,
 	}
 )
 props.AddPreset("furniture", "table_inox_120", "folding_table", {seed = 1})
@@ -959,5 +1104,10 @@ props.AddPreset(
 	}
 )
 props.AddPreset("furniture", "stool_inox", "round_stool", {seed = 1})
-props.AddPreset("furniture", "stool_inox_low", "round_stool", {seed = 2, height = 0.32})
+props.AddPreset(
+	"furniture",
+	"stool_inox_low",
+	"round_stool",
+	{seed = 2, height = 0.32, mass = 1.3}
+)
 return furniture
