@@ -70,10 +70,19 @@ add(
 	"oak_bark",
 	bark{
 		seed = 11,
-		style = 0,
-		color_crack = {0.09, 0.08, 0.06},
-		color_bark = {0.3, 0.27, 0.23},
-		color_ridge = {0.47, 0.44, 0.39},
+		style = 6,
+		plates_u = 34,
+		plates_v = 7,
+		warp = 0.8,
+		crack_width = 0.25,
+		color_crack = {0.08, 0.08, 0.075},
+		color_bark = {0.24, 0.24, 0.23},
+		color_ridge = {0.52, 0.52, 0.5},
+		color_spot = {0.62, 0.62, 0.58},
+		lichen = 0.3,
+		color_lichen = {0.42, 0.47, 0.3},
+		roughness = 0.85,
+		bump = 0.02,
 	}
 )
 add(
@@ -223,15 +232,27 @@ add(
 do
 	local shape = {
 		seed = 21,
-		lobes = 4.5,
-		lobe_depth = 0.55,
-		shape_base = 0.9,
-		shape_tip = 0.45,
-		leaf_width = 0.55,
-		leaf_count = 6,
-		leaf_length = 0.4,
-		petiole = 0.02,
+		lobes = 4,
+		lobe_depth = 0.7,
+		lobe_sharpness = 2.2,
+		lobe_stagger = 0.5,
+		auricle = 0.12,
+		shape_base = 1.3,
+		shape_tip = 0.55,
+		leaf_width = 0.46,
+		leaf_count = 5,
+		leaf_length = 0.5,
+		leaf_angle = 1.05,
+		leaf_angle_variation = 0.15,
+		petiole = 0.015,
+		twig_length = 0.3,
+		cluster = 0.12,
 		veins = 5,
+		vein_depth = 0.4,
+		dome = 0.7,
+		variation = 0.03,
+		brightness_variation = 0.14,
+		roughness = 0.72,
 	}
 	add(
 		"oak_leaves",
@@ -239,7 +260,14 @@ do
 			textures = {
 				albedo = {
 					"leaves",
-					merge(shape, {color_dark = {0.1, 0.2, 0.05}, color_light = {0.25, 0.38, 0.09}}),
+					merge(
+						shape,
+						{
+							color_dark = {0.13, 0.22, 0.05},
+							color_light = {0.3, 0.42, 0.1},
+							color_vein = {0.3, 0.4, 0.14},
+						}
+					),
 				},
 				normal = {"leaves", shape},
 				roughness = {"leaves", shape},

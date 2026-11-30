@@ -548,6 +548,35 @@ Surface surface_at(vec2 uv) {
 	height = (1.0 - groove) * (0.6 + 0.25 * fibres) - scar * 0.15 + detail * 0.05;
 	albedo = mix(COLOR_CRACK, mix(COLOR_BARK, COLOR_RIDGE, fibres * 0.6 + scar * 0.3), 1.0 - groove * 0.85);
 	roughness = mix(ROUGHNESS, 1.0, groove);
+#elif STYLE == 6
+	ivec2 grid = ivec2(int(PLATES_U), int(PLATES_V));
+	vec2 warp = vec2(fbm(uv * vec2(4.0, 3.0), ivec2(4, 3), 4), fbm(uv * vec2(3.0, 4.0) + 5.0, ivec2(3, 4), 3) * 0.3) * WARP;
+	vec2 q = uv * vec2(grid) + warp + vec2(fbm(uv * vec2(24.0, 12.0) + 2.0, ivec2(24, 12), 3), 0.0) * 0.25;
+	vec3 flakes = voronoi(q, grid, 0.95);
+	float tear = fbm(uv * vec2(70.0, 40.0) + 13.0, ivec2(70, 40), 4);
+	float flake_edge = flakes.y - flakes.x + tear * 0.18 + max(fbm(uv * vec2(20.0, 8.0) + 6.0, ivec2(20, 8), 3), 0.0) * 0.35;
+	float flake = smoothstep(0.0, CRACK_WIDTH, flake_edge);
+	float fibers = 1.0 - abs(gnoise(vec2(uv.x * 110.0 + warp.x * 6.0, uv.y * 18.0), ivec2(110, 18)));
+	fibers = fibers * fibers * (0.6 + 0.4 * (1.0 - abs(gnoise(vec2(uv.x * 45.0, uv.y * 9.0) + 3.0, ivec2(45, 9)))));
+	float mottle = fbm(uv * vec2(3.0, 4.0) + 17.0, ivec2(3, 4), 4);
+	float lift = hash1(wrap(ivec2(floor(q + 0.5)), grid));
+	ivec2 deep_grid = ivec2(grid.x / 3, 1);
+	float deep_x = uv.x * float(deep_grid.x) + warp.x * 0.6 + fbm(uv * vec2(8.0, 6.0) + 9.0, ivec2(8, 6), 3) * 0.2;
+	float deep = 1.0 - smoothstep(0.0, 0.09, min(fract(deep_x), 1.0 - fract(deep_x)));
+	float crust = fbm(uv * vec2(64.0, 48.0), ivec2(64, 48), 5) * 0.5 + 0.5;
+	float grain = gnoise(uv * vec2(220.0, 120.0), ivec2(220, 120)) * 0.5 + 0.5;
+	height = flake * (0.35 + 0.25 * flakes.z + 0.1 * lift) + fibers * 0.25 + crust * 0.2 + grain * 0.05 - deep * 0.3 + detail * 0.03;
+	height = clamp(height, 0.0, 1.0);
+	float top = smoothstep(0.35, 0.85, height);
+	float relief = clamp(flake * (0.4 + 0.3 * flakes.z) - deep * 0.4 + crust * 0.35 + fibers * 0.15 + tear * 0.15, 0.0, 1.0);
+	albedo = mix(COLOR_CRACK, COLOR_BARK, smoothstep(0.08, 0.45, relief));
+	albedo = mix(albedo, COLOR_RIDGE, smoothstep(0.5, 0.95, relief + (crust - 0.5) * 0.7 + (fibers - 0.5) * 0.4) * 0.85);
+	albedo *= (0.85 + 0.3 * grain) * (1.0 + 0.18 * mottle);
+	float moss = smoothstep(0.1, 0.5, fbm(uv * vec2(5.0, 9.0) + 21.0, ivec2(5, 9), 4)) * (1.0 - top);
+	albedo = mix(albedo, COLOR_LICHEN * 0.55, moss * 0.45);
+	float pale = smoothstep(0.72, 0.9, fbm(uv * vec2(30.0, 20.0) + 4.0, ivec2(30, 20), 3) * 0.5 + 0.5) * top;
+	albedo = mix(albedo, COLOR_SPOT, pale * 0.7);
+	roughness = mix(ROUGHNESS, 1.0, (1.0 - height) * 0.3);
 #elif STYLE == 5
 	float mottle = fbm(uv * vec2(3.0, 5.0), ivec2(3, 5), 5) * 0.5 + 0.5;
 	ivec2 dot_period = ivec2(int(DOTS), int(DOTS * 1.5));

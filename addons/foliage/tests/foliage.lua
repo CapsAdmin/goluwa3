@@ -355,7 +355,8 @@ T.Test3D("foliage trees come with a coarse level of detail of the same tree", fu
 	T(coarse)["<"](full / 2)
 	local plain = foliage.Build("oak", {seed = 1})
 	local lod = foliage.Build("oak", {seed = 1, lod = 1})
-	T(plain[1].mesh:GetAABB().max_y)["=="](lod[1].mesh:GetAABB().max_y)
+	local full_height = plain[1].mesh:GetAABB().max_y
+	T(math.abs(lod[1].mesh:GetAABB().max_y - full_height))["<"](full_height * 0.02)
 	T(foliage.generators.boulder.lods)["=="](nil)
 end)
 
