@@ -1,6 +1,18 @@
 local props = import("lua/props/props.lua")
+local SURFACES = {
+	plastic = "plastic",
+	wood = "wood_furniture",
+	metal = "metal",
+	terrazzo = "concrete",
+}
 
 local function surface(kind, config, material)
+	local settings = {SurfaceType = material.surface or SURFACES[kind]}
+
+	for key, value in pairs(material.config) do
+		settings[key] = value
+	end
+
 	props.AddMaterial(
 		material.name,
 		{
@@ -9,7 +21,7 @@ local function surface(kind, config, material)
 				normal = {kind, config},
 				roughness = {kind, config},
 			},
-			material = material.config,
+			material = settings,
 		}
 	)
 end
@@ -75,7 +87,7 @@ surface(
 		scuffs = 0.1,
 		dirt = 0.4,
 	},
-	{name = "rubber_black", config = PLAIN}
+	{name = "rubber_black", config = PLAIN, surface = "rubber"}
 )
 surface(
 	"metal",
