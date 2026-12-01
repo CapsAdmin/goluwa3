@@ -99,17 +99,7 @@ local STREET = {
 	sidewalk = SIDEWALK,
 	sidewalk_material = "paving_bluestone",
 	tiled = true,
-	settle = 0.045,
 	heave = heave,
-	tile_tilt = 0.02,
-	tile_jitter = 0.005,
-	tile_gap = 0.006,
-	tile_cracked = 0.08,
-	tile_missing = 0.03,
-	stone_tilt = 0.012,
-	stone_sink = 0.01,
-	rut_depth = 0.005,
-	dip_depth = 0.004,
 	age = 0.4,
 }
 local street_config = props.Resolve("street_strip", STREET)

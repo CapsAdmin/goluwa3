@@ -154,8 +154,15 @@ textures.AddKind(
 			bump = 0.004,
 			grime = 0.25,
 			color_grime = {0.35, 0.32, 0.28},
+			blend_soft = 0.25,
 		},
 		glsl = CHIPS .. [[
+vec2 blend_at(vec2 uv) {
+	float clumps = fbm(uv * 6.0 + 31.0, ivec2(6), 4);
+	float grit = gnoise(uv * 300.0, ivec2(300));
+	return vec2(BLEND_SOFT, clamp(0.5 + clumps * 0.3 + grit * 0.08, 0.0, 1.0));
+}
+
 Surface surface_at(vec2 uv) {
 	float tone = fbm(uv * 4.0, ivec2(4), 4);
 	vec3 albedo = COLOR * (0.94 + 0.1 * tone);

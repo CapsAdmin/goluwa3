@@ -258,7 +258,7 @@ end
 -- patches and each heave ({x, z, radius, height}, roots under a tree) lifts a dome
 function street.SettleLift(config, x, z)
 	local n = street.Noise(x / config.settle_size, z / config.settle_size, config.seed + 17) * 0.5 + 0.5
-	local lift = -config.settle * math.max(n * 1.6 - 0.6, 0) ^ 2
+	local lift = -config.settle * config.age * math.max(n * 1.6 - 0.6, 0) ^ 2
 
 	for _, heave in ipairs(config.heave) do
 		local distance = math.sqrt((x - heave[1]) ^ 2 + (z - heave[2]) ^ 2)
@@ -321,23 +321,28 @@ props.AddGenerator(
 			gutter_material = "concrete_grey",
 			sidewalk_material = "paving_paver",
 			tiled = false,
-			tile_gap = 0.005,
+			tile_gap = 0.007,
 			tile_depth = 0.04,
-			tile_jitter = 0.003,
+			tile_jitter = 0.004,
 			tile_tilt = 0.012,
-			tile_cracked = 0,
-			tile_missing = 0,
-			settle = 0.03,
+			tile_cracked = 0.15,
+			tile_missing = 0.05,
+			settle = 0.04,
 			settle_size = 3,
 			heave = {},
-			bed_material = "soil",
-			stone_tilt = 0,
-			stone_sink = 0,
-			rut_depth = 0,
-			dip_depth = 0,
+			joint_material = "joint_fill",
+			joint_depth = 0.005,
+			joint_wash = 0.008,
+			joint_hole = 0.02,
+			joint_dirt = 0.2,
+			joint_cell = 0.2,
+			stone_tilt = 0.02,
+			stone_sink = 0.02,
+			rut_depth = 0.012,
+			dip_depth = 0.01,
 		},
 		build = function(config, rng)
-			local road, curbs, gutter, walk, bed = MeshBuilder.New(),
+			local road, curbs, gutter, walk, joint = MeshBuilder.New(),
 			MeshBuilder.New(),
 			MeshBuilder.New(),
 			MeshBuilder.New(),
@@ -363,7 +368,9 @@ props.AddGenerator(
 				local dip = math.max(street.Noise(x / config.patch_size, z / config.patch_size, seed + 5), 0)
 				local edge = math.min((W / 2 - math.abs(d)) / 0.3, 1)
 				return x,
-				road_y - (config.rut_depth * math.min(tracks, 1) + config.dip_depth * dip) * edge,
+				road_y - (
+						config.rut_depth * math.min(tracks, 1) + config.dip_depth * dip
+					) * edge * config.age,
 				z,
 				x / tile,
 				z / tile
@@ -442,9 +449,9 @@ props.AddGenerator(
 				local ax, az = path:Point(sa, side * offset)
 				local bx, bz = path:Point(sb, side * offset)
 				local length = math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
-				local sink = rng:Next() * config.stone_sink
-				local tilt_along = (rng:Next() * 2 - 1) * config.stone_tilt
-				local tilt_across = (rng:Next() * 2 - 1) * config.stone_tilt
+				local sink = rng:Next() * config.stone_sink * config.age
+				local tilt_along = (rng:Next() * 2 - 1) * config.stone_tilt * config.age
+				local tilt_across = (rng:Next() * 2 - 1) * config.stone_tilt * config.age
 
 				mesh:Slab(
 					{contour},
@@ -493,8 +500,21 @@ props.AddGenerator(
 					return reaches[s]
 				end
 
-				local gap = config.tile_gap / 2
 				local depth = config.tile_depth + config.settle + 0.02
+				local holes = {}
+
+				-- grout washes out where water runs and pools, and sinks there
+				local function wash(x, z)
+					return math.max(street.Noise(x / 2.5, z / 2.5, seed + 51) * 1.8 - 0.6, 0) * config.age
+				end
+
+				-- how soiled the grout is, which blends it from cement toward dark dirt and moss: more with age, in washed out and
+				-- wet places (under the trees, in sunk patches, along the property line), less where people walk near the curb
+				local function soiled(x, z, s, d)
+					local lift = street.SettleLift(config, x, z)
+					local dirt = config.joint_dirt + config.age * 0.6 + street.Noise(x / 4, z / 4, seed + 29) * 0.35 + wash(x, z) * 0.5 + math.max(lift, 0) * 12 + math.max(-lift, 0) * 6 + math.max(1 - (reach(s) - d) / 0.8, 0) * 0.3 - math.max(1 - (d - back_d) / 0.8, 0) * 0.2
+					return math.min(math.max(dirt, 0), 1)
+				end
 
 				for _, heave in ipairs(config.heave) do
 					depth = math.max(depth, config.tile_depth + config.settle + 0.02 + heave[4])
@@ -529,15 +549,14 @@ props.AddGenerator(
 							local top_b = math.min(d0 + cell_v, reach(sb)) - d0
 							local sn0, sn1 = segment.s0 + t0 * segment.length, segment.s0 + t1 * segment.length
 							local cx, cz = path:Point((sn0 + sn1) / 2, side * dc)
-							local sunk = -street.SettleLift(config, cx, cz) / math.max(config.settle, 1e-6)
+							local sunk = -street.SettleLift(config, cx, cz) / math.max(config.settle * config.age, 1e-6)
+							local gap = config.tile_gap * (0.6 + rng:Next() * 0.8) / 2
+							local missing = rng:Next() < config.tile_missing * config.age * (0.3 + sunk)
+							local laid = tb > ta + 1e-6 and math.max(top_a, top_b) > 2 * gap
 
-							if
-								tb > ta + 1e-6 and
-								math.max(top_a, top_b) > 2 * gap and
-								rng:Next() >= config.tile_missing * (
-									0.3 + sunk
-								)
-							then
+							if laid and missing then
+								holes[#holes + 1] = {sn0, sn1, d0, d0 + cell_v}
+							elseif laid then
 								local tile_length = (t1 - t0) * length
 								local stone_row = floor(rng:Next() * grid.rows)
 								local u0 = (floor(rng:Next() * grid.tiles) + grid.bond * stone_row) * cell_u
@@ -554,7 +573,7 @@ props.AddGenerator(
 
 								local pieces = {outline}
 
-								if rng:Next() < config.tile_cracked then
+								if rng:Next() < config.tile_cracked * config.age then
 									local pu, pv = u0 + (0.25 + rng:Next() * 0.5) * cell_u, v0
 									local qu, qv = u0 + (0.25 + rng:Next() * 0.5) * cell_u, v0 + cell_v
 									local nu, nv = qv - pv, pu - qu
@@ -564,15 +583,16 @@ props.AddGenerator(
 									pieces = {clip(outline, nu, nv, c - gap * 0.5), clip(outline, -nu, -nv, -c - gap * 0.5)}
 								end
 
-								local offset = (rng:Next() * 2 - 1) * config.tile_jitter
-								local tilt_s = (rng:Next() * 2 - 1) * config.tile_tilt
-								local tilt_d = (rng:Next() * 2 - 1) * config.tile_tilt
+								local jitter, tilt = config.tile_jitter * config.age, config.tile_tilt * config.age
+								local offset = (rng:Next() * 2 - 1) * jitter
+								local tilt_s = (rng:Next() * 2 - 1) * tilt
+								local tilt_d = (rng:Next() * 2 - 1) * tilt
 
 								for _, piece in ipairs(pieces) do
 									if #piece >= 3 then
-										local piece_offset = offset + (#pieces > 1 and (rng:Next() * 2 - 1) * config.tile_jitter * 2 or 0)
-										local piece_s = tilt_s + (#pieces > 1 and (rng:Next() * 2 - 1) * config.tile_tilt or 0)
-										local piece_d = tilt_d + (#pieces > 1 and (rng:Next() * 2 - 1) * config.tile_tilt or 0)
+										local piece_offset = offset + (#pieces > 1 and (rng:Next() * 2 - 1) * jitter or 0)
+										local piece_s = tilt_s + (#pieces > 1 and (rng:Next() * 2 - 1) * tilt * 0.5 or 0)
+										local piece_d = tilt_d + (#pieces > 1 and (rng:Next() * 2 - 1) * tilt * 0.5 or 0)
 										local first = walk:GetVertexCount()
 
 										walk:Slab(
@@ -604,10 +624,86 @@ props.AddGenerator(
 						row = row + 1
 					end
 				end
+
+				-- the grout follows the ground just below the slabs, so the joints read filled; it sinks where it washed out and
+				-- further in missing slab holes, and soils from cement toward dark dirt and moss
+				local function hole(s, d)
+					for _, h in ipairs(holes) do
+						if s >= h[1] and s <= h[2] and d >= h[3] and d <= h[4] then
+							return config.joint_hole
+						end
+					end
+
+					return 0
+				end
+
+				local function fill_point(segment, u, t)
+					local s = segment.s0 + u * segment.length
+					local d = back_d + (side > 0 and 1 - t or t) * (reach(s) - back_d)
+					local x, z = path:Point(s, side * d)
+					return x, z, s, d
+				end
+
+				for _, segment in ipairs(path.segments) do
+					local far = 0
+
+					for k = 0, 32 do
+						far = math.max(far, reach(segment.s0 + k / 32 * segment.length))
+					end
+
+					local length = segment.radius and
+						math.abs(segment.angle) * (
+							segment.radius - segment.sign * side * (
+								back_d + far
+							) / 2
+						)
+						or
+						segment.length
+					local columns = math.max(floor(length / config.joint_cell + 0.5), 1)
+					local rows = math.max(math.ceil((far - back_d) / config.joint_cell), 1)
+					local first = joint:Patch(columns, rows, function(u, t)
+						local x, z, s, d = fill_point(segment, u, t)
+						return x,
+						top + street.SettleLift(config, x, z) - config.joint_depth - wash(x, z) * config.joint_wash - hole(s, d),
+						z,
+						x,
+						z
+					end)
+
+					for j = 0, rows do
+						for i = 0, columns do
+							local x, z, s, d = fill_point(segment, i / columns, j / rows)
+							joint:SetVertexTextureBlend(first + j * (columns + 1) + i, soiled(x, z, s, d))
+						end
+					end
+				end
 			end
 
 			for _, side in ipairs{-1, 1} do
 				local stones = path:Breaks(config.curb_length, side * curb_d, config.curb_arc_length, math.huge)
+				-- a strip of joint fill under the gutter stones, below the lowest a settled stone sits, shows in the seams
+				-- against the road and the curb and between the stones; gutters stay wet, so it is mossier
+				local seam_y = math.min(road_y, gh - (config.stone_sink + config.stone_tilt * gw) * config.age) - 0.002
+				local seam_columns = math.max(floor(L / 0.5 + 0.5), 1)
+				local seam_first = joint:Patch(seam_columns, 1, function(u, t)
+					local x, z = path:Point(u * L, side * (W / 2 - 0.005 + (side > 0 and 1 - t or t) * (gw + 0.01)))
+					return x, seam_y, z, x, z
+				end)
+
+				for i = seam_first, joint:GetVertexCount() - 1 do
+					local position = joint.vertices[i].position
+					local x, z = position[0], position[2]
+					joint:SetVertexTextureBlend(
+						i,
+						math.min(
+							math.max(
+								config.joint_dirt + config.age * 0.6 + 0.25 + street.Noise(x / 3, z / 3, seed + 31) * 0.4,
+								0
+							),
+							1
+						)
+					)
+				end
 
 				for k = 1, #stones - 1 do
 					local a, b = stones[k], stones[k + 1]
@@ -656,18 +752,6 @@ props.AddGenerator(
 					end
 
 					if breaks == stones and config.tiled then
-						local bed_top = top - config.tile_depth - config.settle
-
-						bed:Slab(
-							{outline},
-							bed_top,
-							function(u, v, w)
-								return u, bed_top - w, v
-							end,
-							2,
-							{end_cap = false}
-						)
-
 						lay_tiles(side, property)
 					elseif breaks == stones then
 						local walk_first = walk:GetVertexCount()
@@ -723,12 +807,10 @@ props.AddGenerator(
 					mesh = walk:Build{name = "props_street_sidewalk", static = true},
 					material = props.GetMaterial(config.sidewalk_material, config.age),
 				},
-				config.tiled and
 				{
-					mesh = bed:Build{name = "props_street_bed", static = true},
-					material = props.GetMaterial(config.bed_material, config.age),
-				} or
-				nil,
+					mesh = joint:Build{name = "props_street_joints", static = true},
+					material = props.GetMaterial(config.joint_material, config.age),
+				},
 				physics = collision:Build{
 					MotionType = "static",
 					CollisionMargin = furniture.MARGIN,

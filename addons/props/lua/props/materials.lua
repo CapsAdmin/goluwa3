@@ -622,6 +622,58 @@ for name, paving in pairs{
 	end
 end
 
+do
+	-- cement grout in the joints between slabs and stones; the second layer is what it soils toward with age, dark dirt with moss in it
+	local grout = {
+		seed = 84,
+		color = {0.46, 0.45, 0.42},
+		color_chip = {0.58, 0.57, 0.54},
+		color_chip2 = {0.38, 0.37, 0.35},
+		color_chip3 = {0.25, 0.24, 0.22},
+		color_grime = {0.3, 0.29, 0.26},
+		chips = 0.5,
+		small = 400,
+		large = 120,
+		roughness = 0.95,
+		grime = 0.4,
+	}
+	local soiled = {
+		seed = 85,
+		color = {0.08, 0.085, 0.065},
+		color_chip = {0.14, 0.18, 0.07},
+		color_chip2 = {0.1, 0.11, 0.08},
+		color_chip3 = {0.04, 0.045, 0.035},
+		color_grime = {0.12, 0.14, 0.08},
+		chips = 0.8,
+		small = 500,
+		large = 160,
+		roughness = 0.95,
+		grime = 0.4,
+	}
+	props.AddMaterial(
+		"joint_fill",
+		{
+			textures = {
+				albedo = {"terrazzo", grout},
+				normal = {"terrazzo", grout},
+				roughness = {"terrazzo", grout},
+				albedo2 = {"terrazzo", soiled},
+				normal2 = {"terrazzo", soiled},
+				blend = {"terrazzo", grout},
+			},
+			material = {
+				MetallicMultiplier = 0,
+				SpecularMultiplier = 0.5,
+				SurfaceType = "dirt",
+				Grime = 1,
+				Porosity = 1,
+				Moss = 1,
+				TextureCavity = 1,
+			},
+		}
+	)
+end
+
 for name, asphalt in pairs{
 	asphalt_fresh = {seed = 70, wear = 0.05, dust = 0.05, mottle = 0.3},
 	asphalt_worn = {seed = 71, wear = 0.55, dust = 0.3},
