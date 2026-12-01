@@ -7,6 +7,6 @@ return gallery.Build{
 	ground = gallery.Material(Color(0.4, 0.4, 0.38, 1), 0.9),
 	rows = {
 		{"wall_base", "ledges", "contact", "placed"},
-		{"edges", "shelter", "ground"},
+		{"edges", "shelter", "ground", "tiles"},
 	},
 }
