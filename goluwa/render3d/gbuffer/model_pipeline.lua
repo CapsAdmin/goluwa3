@@ -323,7 +323,7 @@ local function get_vertex_stage_outputs(options)
 
 	if options.texture_blend then
 		outputs[#outputs + 1] = {"texture_blend", "float"}
-		outputs[#outputs + 1] = {"weathering", "vec2"}
+		outputs[#outputs + 1] = {"weathering", "vec4"}
 	end
 
 	if options.vertex_color then outputs[#outputs + 1] = {"vertex_color", "vec4"} end

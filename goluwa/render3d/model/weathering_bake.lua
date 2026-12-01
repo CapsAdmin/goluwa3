@@ -14,18 +14,67 @@ local FloatPointer = ffi.typeof("float *")
 local U32Pointer = ffi.typeof("const uint32_t *")
 local FNV_PRIME = 1099511628211ULL
 local SOURCE_HASH
-local directions = {}
+local SKY_RAYS = 8
+local LEDGE_RAYS = 5
 
-for i = 0, RAYS - 1 do
-	local u = (i + 0.5) / RAYS
-	local r, phi = sqrt(u), i * 2.39996323
-	directions[#directions + 1] = ("vec3(%.8f, %.8f, %.8f)"):format(r * cos(phi), r * sin(phi), sqrt(1 - u))
+local function vec3_list(list)
+	local out = {}
+
+	for i, v in ipairs(list) do
+		out[i] = ("vec3(%.8f, %.8f, %.8f)"):format(v[1], v[2], v[3])
+	end
+
+	return table.concat(out, ", ")
 end
 
--- one thread per query point (a welded position with one normal): RAYS short rays into its hemisphere against every
--- triangle of the mesh, a triangle further than the reach from the point skipped by its bounds
+-- cosine weighted around +z (turned onto the normal for cavity) and around +y for the sky
+local function hemisphere(count, up_axis)
+	local out = {}
+
+	for i = 0, count - 1 do
+		local u = (i + 0.5) / count
+		local r, phi = sqrt(u), i * 2.39996323
+		local a, b, c = r * cos(phi), r * sin(phi), sqrt(1 - u)
+		out[#out + 1] = up_axis == "y" and {a, c, b} or {a, b, c}
+	end
+
+	return out
+end
+
+local ledge = {{0, 1, 0}}
+
+for i = 0, LEDGE_RAYS - 2 do
+	local angle = i / (LEDGE_RAYS - 1) * math.pi * 2
+	ledge[#ledge + 1] = {cos(angle) * 0.2, 1, sin(angle) * 0.2}
+end
+
+for _, d in ipairs(ledge) do
+	local l = sqrt(d[1] ^ 2 + d[2] ^ 2 + d[3] ^ 2)
+	d[1], d[2], d[3] = d[1] / l, d[2] / l, d[3] / l
+end
+
+-- one thread per query point (a welded position with one normal) against every triangle of the mesh, with three ray
+-- sets of their own reach: cavity rays into its hemisphere, a narrow cone straight up that finds a ledge above a
+-- wall, and rays over the sky; a triangle further than a set's reach from the point is skipped for that set
 local SHADER = [[
-	const vec3 DIRECTIONS[]] .. RAYS .. [[] = vec3[]] .. RAYS .. [[](]] .. table.concat(directions, ", ") .. [[);
+	const vec3 CAVITY[]] .. RAYS .. [[] = vec3[]] .. RAYS .. [[](]] .. vec3_list(hemisphere(RAYS, "z")) .. [[);
+	const vec3 LEDGE[]] .. LEDGE_RAYS .. [[] = vec3[]] .. LEDGE_RAYS .. [[](]] .. vec3_list(ledge) .. [[);
+	const vec3 SKY[]] .. SKY_RAYS .. [[] = vec3[]] .. SKY_RAYS .. [[](]] .. vec3_list(hemisphere(SKY_RAYS, "y")) .. [[);
+
+	float ray_hit(vec3 r, vec3 w, vec3 e1, vec3 e2, vec3 d) {
+		vec3 q = cross(d, e2);
+		float det = dot(e1, q);
+
+		if (abs(det) < 1e-20) return 1e30;
+
+		float inv = 1.0 / det;
+		float u = dot(r, q) * inv;
+		float v = dot(d, w) * inv;
+
+		if (u < 0.0 || v < 0.0 || u + v > 1.0) return 1e30;
+
+		return dot(e2, w) * inv;
+	}
 
 	void main() {
 		uint id = gl_GlobalInvocationID.x;
@@ -33,6 +82,8 @@ local SHADER = [[
 		uint query_count = uint(params[1]);
 		float reach = params[2];
 		float eps = params[3];
+		float ledge_reach = params[4];
+		float sky_reach = params[5];
 
 		if (id >= query_count) return;
 
@@ -43,9 +94,15 @@ local SHADER = [[
 		vec3 t1 = normalize(cross(n, axis));
 		vec3 t2 = cross(n, t1);
 		vec3 origin = point.xyz + n * eps * 4.0;
-		float best[]] .. RAYS .. [[];
+		float cavity_best[]] .. RAYS .. [[];
+		float ledge_best[]] .. LEDGE_RAYS .. [[];
+		float sky_best[]] .. SKY_RAYS .. [[];
 
-		for (int k = 0; k < ]] .. RAYS .. [[; k++) best[k] = reach;
+		for (int k = 0; k < ]] .. RAYS .. [[; k++) cavity_best[k] = reach;
+
+		for (int k = 0; k < ]] .. LEDGE_RAYS .. [[; k++) ledge_best[k] = ledge_reach;
+
+		for (int k = 0; k < ]] .. SKY_RAYS .. [[; k++) sky_best[k] = sky_reach;
 
 		for (uint t = 0u; t < tri_count; t++) {
 			vec4 a4 = tris[t * 3u];
@@ -61,36 +118,58 @@ local SHADER = [[
 			vec3 lo = min(a, min(a + e1, a + e2));
 			vec3 hi = max(a, max(a + e1, a + e2));
 			vec3 gap = max(max(lo - origin, origin - hi), vec3(0.0));
+			float gap2 = dot(gap, gap);
 
-			if (dot(gap, gap) > reach * reach) continue;
+			if (gap2 > sky_reach * sky_reach && gap2 > ledge_reach * ledge_reach && gap2 > reach * reach) continue;
 
 			vec3 r = origin - a;
 			vec3 w = cross(r, e1);
 
-			for (int k = 0; k < ]] .. RAYS .. [[; k++) {
-				vec3 d = t1 * DIRECTIONS[k].x + t2 * DIRECTIONS[k].y + n * DIRECTIONS[k].z;
-				vec3 q = cross(d, e2);
-				float det = dot(e1, q);
+			if (gap2 <= reach * reach) {
+				for (int k = 0; k < ]] .. RAYS .. [[; k++) {
+					float dist = ray_hit(r, w, e1, e2, t1 * CAVITY[k].x + t2 * CAVITY[k].y + n * CAVITY[k].z);
 
-				if (abs(det) < 1e-20) continue;
+					if (dist > -eps && dist < cavity_best[k]) cavity_best[k] = max(dist, 0.0);
+				}
+			}
 
-				float inv = 1.0 / det;
-				float u = dot(r, q) * inv;
-				float v = dot(d, w) * inv;
+			if (gap2 <= ledge_reach * ledge_reach) {
+				for (int k = 0; k < ]] .. LEDGE_RAYS .. [[; k++) {
+					float dist = ray_hit(r, w, e1, e2, normalize(LEDGE[k] - n * dot(LEDGE[k], n) + n * 0.15));
 
-				if (u < 0.0 || v < 0.0 || u + v > 1.0) continue;
+					if (dist > -eps && dist < ledge_best[k]) ledge_best[k] = max(dist, 0.0);
+				}
+			}
 
-				float dist = dot(e2, w) * inv;
+			if (gap2 <= sky_reach * sky_reach) {
+				for (int k = 0; k < ]] .. SKY_RAYS .. [[; k++) {
+					float dist = ray_hit(r, w, e1, e2, SKY[k]);
 
-				if (dist > -eps && dist < best[k]) best[k] = max(dist, 0.0);
+					if (dist > -eps && dist < sky_best[k]) sky_best[k] = max(dist, 0.0);
+				}
 			}
 		}
 
 		float occlusion = 0.0;
 
-		for (int k = 0; k < ]] .. RAYS .. [[; k++) occlusion += 1.0 - best[k] / reach;
+		for (int k = 0; k < ]] .. RAYS .. [[; k++) occlusion += 1.0 - cavity_best[k] / reach;
 
-		result[id] = min(occlusion / float(]] .. RAYS .. [[) * 2.0, 1.0);
+		float ledge = 0.0;
+
+		for (int k = 0; k < ]] .. LEDGE_RAYS .. [[; k++) ledge = max(ledge, 1.0 - ledge_best[k] / ledge_reach);
+
+		// only sky rays leaving the surface count, a wall sees half the sky
+		float open = 0.0;
+		float counted = 0.0;
+
+		for (int k = 0; k < ]] .. SKY_RAYS .. [[; k++) {
+			if (dot(SKY[k], n) > 0.0) {
+				counted += 1.0;
+				open += sky_best[k] >= sky_reach ? 1.0 : 0.0;
+			}
+		}
+
+		result[id] = vec4(min(occlusion / float(]] .. RAYS .. [[) * 2.0, 1.0), ledge, counted > 0.0 ? 1.0 - open / counted : 1.0, 0.0);
 	}
 ]]
 local pipeline, param_buffer
@@ -112,7 +191,7 @@ local function upload(values, count)
 	return buffer
 end
 
-local function trace_occlusion(tris, tri_count, queries, query_count, reach, eps)
+local function trace_occlusion(tris, tri_count, queries, query_count, reach, eps, ledge_reach, sky_reach)
 	pipeline = pipeline or
 		EasyPipelineCompute.New{
 			Name = "weathering_bake",
@@ -127,18 +206,19 @@ local function trace_occlusion(tris, tri_count, queries, query_count, reach, eps
 			CustomDeclarations = [[
 				layout(set = 0, binding = 0, std430) buffer Tris { vec4 tris[]; };
 				layout(set = 0, binding = 1, std430) buffer Queries { vec4 queries[]; };
-				layout(set = 0, binding = 2, std430) buffer Result { float result[]; };
+				layout(set = 0, binding = 2, std430) buffer Result { vec4 result[]; };
 				layout(set = 0, binding = 3, std430) buffer Params { float params[]; };
 			]],
 			Shader = SHADER,
 		}
-	param_buffer = param_buffer or create_buffer(16)
+	param_buffer = param_buffer or create_buffer(32)
 	local params = ffi.cast(FloatPointer, param_buffer:Map())
 	params[0], params[1], params[2], params[3] = tri_count, query_count, reach, eps
+	params[4], params[5] = ledge_reach, sky_reach
 	local buffers = {
 		upload(tris, tri_count * 12),
 		upload(queries, query_count * 8),
-		create_buffer(max(query_count, 4) * 4, true),
+		create_buffer(max(query_count, 4) * 16, true),
 		param_buffer,
 	}
 	local cmd = render.GetCommandPool():AllocateCommandBuffer()
@@ -152,8 +232,8 @@ local function trace_occlusion(tris, tri_count, queries, query_count, reach, eps
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "host", memoryBarrier = true}
 	cmd:End()
 	render.SubmitAndWait(cmd)
-	local out = Floats(query_count)
-	ffi.copy(out, buffers[3]:Map(), query_count * 4)
+	local out = Floats(query_count * 4)
+	ffi.copy(out, buffers[3]:Map(), query_count * 16)
 
 	for i = 1, 3 do
 		buffers[i]:Remove()
@@ -253,17 +333,28 @@ local function bake(vertices, vertex_count, indices, index_count, radius)
 		end
 	end
 
-	local cavity = query_count > 0 and
-		trace_occlusion(tris, tri_count, queries, query_count, R, eps)
+	-- a ledge counts up to a few meters above a wall, the sky further out, both capped by the size of the mesh
+	local traced = query_count > 0 and
+		trace_occlusion(
+			tris,
+			tri_count,
+			queries,
+			query_count,
+			R,
+			eps,
+			min(3, diagonal * 0.5),
+			min(8, diagonal)
+		)
 	-- a vertex of a triangle spanning a wide face would paint the whole face with its edge
 	local local_area = (max(R, 0.1) * 1.5) ^ 2
 
 	for i = 0, vertex_count - 1 do
 		local w = vertices[i].weathering
-		w[0], w[1] = 0, 0
+		w[0], w[1], w[2], w[3] = 0, 0, 0, 0
 
 		if query_of[i] >= 0 then
-			w[0] = cavity[query_of[i]]
+			local q = query_of[i] * 4
+			w[0], w[2], w[3] = traced[q], traced[q + 1], traced[q + 2]
 			local id = weld_of[i]
 			local around = neighbours[id]
 
@@ -318,27 +409,27 @@ function weathering_bake.Bake(vertices, vertex_count, indices, index_count, radi
 	local path = CACHE_DIRECTORY .. cache_key(vertices, vertex_count, indices, index_count, radius) .. ".bin"
 	local data = fs.read_file(path)
 
-	if data and #data == vertex_count * 8 then
+	if data and #data == vertex_count * 16 then
 		local values = ffi.cast("const float *", data)
 
 		for i = 0, vertex_count - 1 do
-			local w = vertices[i].weathering
-			w[0], w[1] = values[i * 2], values[i * 2 + 1]
+			local w, o = vertices[i].weathering, i * 4
+			w[0], w[1], w[2], w[3] = values[o], values[o + 1], values[o + 2], values[o + 3]
 		end
 
 		return
 	end
 
 	bake(vertices, vertex_count, indices, index_count, radius)
-	local values = Floats(vertex_count * 2)
+	local values = Floats(vertex_count * 4)
 
 	for i = 0, vertex_count - 1 do
-		local w = vertices[i].weathering
-		values[i * 2], values[i * 2 + 1] = w[0], w[1]
+		local w, o = vertices[i].weathering, i * 4
+		values[o], values[o + 1], values[o + 2], values[o + 3] = w[0], w[1], w[2], w[3]
 	end
 
 	assert(fs.create_directory_recursive(CACHE_DIRECTORY))
-	assert(fs.write_file(path, ffi.string(values, vertex_count * 8)))
+	assert(fs.write_file(path, ffi.string(values, vertex_count * 16)))
 end
 
 return weathering_bake
