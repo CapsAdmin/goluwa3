@@ -897,7 +897,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			if (VertexTint) surface.albedo *= in_vertex_color.rgb;
 			surface.N = dot(displacement.normal, displacement.normal) > 0.0 ? displacement.normal : get_normal(displacement.uv, tbn);
 			#if SURFACE_PARAMS_GRIME
-			apply_surface_grime(surface, in_weathering, in_instance_weathering);
+			apply_surface_grime(surface, in_weathering, in_instance_weathering, surface.texture_cavity > 0.0 ? get_texture_cavity(displacement.uv) * surface.texture_cavity : 0.0);
 			#endif
 			apply_ground_dust(surface, gbuffer_data.ground_dust, in_instance_weathering.y);
 			SurfaceWeather weather;

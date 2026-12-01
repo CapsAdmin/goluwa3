@@ -245,10 +245,26 @@ vec4 shade(vec2 uv, vec3 dir) {
 	return vec4(surface_normal(uv) * 0.5 + 0.5, 1.0);
 }
 ]],
+	-- green is how far each texel sits below its surroundings (grooves, joints, pits) at a fine and a broad radius, so
+	-- grime and moss can settle into the relief at render time without the height map
 	roughness = [[
 vec4 shade(vec2 uv, vec3 dir) {
 	Surface s = surface_at(uv);
-	return vec4(clamp(s.alpha > 0.0 ? s.roughness : ROUGHNESS, 0.0, 1.0), 0.0, 0.0, 1.0);
+	float cavity = 0.0;
+
+	for (int ring = 0; ring < 2; ring++) {
+		float radius = (ring == 0 ? 3.0 : 10.0) / SIZE.x;
+		float around = 0.0;
+
+		for (int i = 0; i < 4; i++) {
+			float angle = float(i) * 1.5707963 + float(ring) * 0.7853982;
+			around += surface_at(uv + vec2(cos(angle), sin(angle)) * radius).height;
+		}
+
+		cavity = max(cavity, (around / 4.0 - s.height) * BUMP / radius * 2.0);
+	}
+
+	return vec4(clamp(s.alpha > 0.0 ? s.roughness : ROUGHNESS, 0.0, 1.0), clamp(cavity, 0.0, 1.0), 0.0, 1.0);
 }
 ]],
 	blend = [[
@@ -419,7 +435,7 @@ do
 	local COMPRESSION = {
 		albedo = {format = "bc7", kind = "srgb"},
 		normal = {format = "bc5", kind = "normal"},
-		roughness = {format = "bc4", kind = "linear"},
+		roughness = {format = "bc5", kind = "linear"},
 		transmission = {format = "bc7", kind = "linear"},
 		blend = {format = "bc5", kind = "linear"},
 	}

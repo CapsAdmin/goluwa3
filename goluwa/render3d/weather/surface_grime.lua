@@ -70,8 +70,9 @@ function surface_grime.GetGLSL()
 
 		// baked per vertex: cavity (x), convexity (y), how close a ledge is above a wall (z) and how much of the sky is
 		// blocked (w); everything else is world space so it follows gravity and never repeats with the texture
-		// instance.x is the instance's weathering age, instance.y the height of its origin (where a wall meets the ground)
-		void apply_surface_grime(inout Surface s, vec4 weathering, vec2 instance) {
+		// instance.x is the instance's weathering age, instance.y the height of its origin (where a wall meets the ground);
+		// texture_cavity is how recessed this point of the texture's relief is (grooves, joints, pits)
+		void apply_surface_grime(inout Surface s, vec4 weathering, vec2 instance, float texture_cavity) {
 			float age = s.grime * instance.x;
 
 			if (age <= 0.0) return;
@@ -79,7 +80,7 @@ function surface_grime.GetGLSL()
 			vec3 P = s.world_pos;
 			vec3 N = s.geometric_N;
 			float hold = mix(0.2, 1.0, clamp(s.porosity_scale, 0.0, 1.0)) * age;
-			float cavity = clamp(weathering.x, 0.0, 1.0);
+			float cavity = clamp(max(weathering.x, texture_cavity), 0.0, 1.0);
 			float edge = clamp(weathering.y, 0.0, 1.0);
 			float ledge = clamp(weathering.z, 0.0, 1.0);
 			float shelter = clamp(weathering.w, 0.0, 1.0);

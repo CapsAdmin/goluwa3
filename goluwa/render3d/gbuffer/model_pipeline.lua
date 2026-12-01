@@ -2202,6 +2202,10 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias)
 				return 1.0;
 			}
 
+			float get_texture_cavity(vec2 uv) {
+				return aux_model.RoughnessTexture != -1 ? texture(TEXTURE(aux_model.RoughnessTexture), uv).g : 0.0;
+			}
+
 			float get_roughness_texel(vec2 uv) {
 				if (model.AlbedoTexture != -1 && AlbedoTextureAlphaIsRoughness) {
 					return texture(TEXTURE(model.AlbedoTexture), base_uv(uv)).a;

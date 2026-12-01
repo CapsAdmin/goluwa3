@@ -38,6 +38,7 @@ local function surface(kind, config, material)
 		ChipColor = CHIP_COLOR[kind] or CHIP_COLOR.default,
 		Chipping = CHIPPING[kind] or 0,
 		Moss = MOSS[kind] or 0,
+		TextureCavity = 1,
 	}
 
 	for key, value in pairs(material.config) do
