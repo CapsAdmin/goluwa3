@@ -290,6 +290,12 @@ function surface_grime.GetGLSL(block_name)
 			return smoothstep(soft * 0.5 - width * 0.5, soft * 0.5 + width * 0.5, x);
 		}
 
+		// how deep inside a layer a point is, 0 at its border to 1 reach further in, so a growth can be thin and pale at
+		// its edge and dense and dark where it has had the most to grow on
+		float grime_cover_depth(float amount, float m, float soft, float reach) {
+			return clamp((amount * (1.0 + soft) - (1.0 - m) - soft) / reach, 0.0, 1.0);
+		}
+
 		// how fast grime_cover changes with the mask; it flattens as the border widens far away, which is what filters
 		// the relief of a cut out layer
 		float grime_cover_slope(float amount, float m, float soft) {
@@ -404,9 +410,14 @@ function surface_grime.GetGLSL(block_name)
 			// patchy at every age: the paint shows between blotches and streaks, more of it is covered the older the wall
 			float blotches = grime_fbm(P * 1.7 + 83.0) - 0.5;
 			float mould_mask = mix(stain, streak, wall * 0.6);
-			float mould = min(s.moss * 1.7, 1.0) * side * grime_cover(stained * (0.35 + 0.65 * age) + blotches * 0.5 - 0.05, mould_mask, 0.2) * mix(0.55, 0.95, patches) * (0.8 + 0.2 * grain);
+			float mould_amount = stained * (0.35 + 0.65 * age) + blotches * 0.5 - 0.05;
+			float foot_amount = clamp(damp, 0.0, 1.0) * age * 2.0 - 0.3;
+			float mould = min(s.moss * 1.7, 1.0) * side * grime_cover(mould_amount, mould_mask, 0.2) * mix(0.55, 0.95, patches) * (0.8 + 0.2 * grain);
 			// where the foot of a wall stays wet the mould is solid, only its ragged top shows the wall
-			mould = max(mould, min(s.moss * 1.7, 1.0) * side * grime_cover(clamp(damp, 0.0, 1.0) * age * 2.0 - 0.3, mould_mask, 0.2) * (0.85 + 0.15 * grain));
+			mould = max(mould, min(s.moss * 1.7, 1.0) * side * grime_cover(foot_amount, mould_mask, 0.2) * (0.85 + 0.15 * grain));
+			float mould_density = max(grime_cover_depth(mould_amount, mould_mask, 0.2, 0.45), grime_cover_depth(foot_amount, mould_mask, 0.2, 0.45));
+			// its border thins out into the wall rather than stopping
+			mould *= mix(0.55, 1.0, mould_density);
 			// green moss needs standing water and light from above: the ground, gutters, ledge tops and the corner where a
 			// wall meets the floor; a dark green algae stain spreads around it
 			float level_ground = smoothstep(0.0, 0.7, N.y);
@@ -415,6 +426,8 @@ function surface_grime.GetGLSL(block_name)
 			float growth = grime_fbm(P * 1.3 + 61.0) * 0.6 + stain * 0.4;
 			float spread = wet * (0.5 + instance_age) * 0.8 + growth * 0.6;
 			float moss = s.moss * level_ground * grime_cover((spread - 0.55) * 1.6, mix(lumps, stain, 0.35), 0.1);
+			float moss_density = grime_cover_depth((spread - 0.55) * 1.6, mix(lumps, stain, 0.35), 0.1, 0.35);
+			moss *= mix(0.8, 1.0, moss_density);
 			float algae = s.moss * level_ground * grime_cover((spread - 0.4) * 1.4, stain, 0.25) * 0.55;
 			// moss is a pile of tiny fronds: a much finer grain over the cushions, tips paler than the gaps, and thinner
 			// toward its border so it rises out of the ground instead of standing on it
@@ -422,8 +435,17 @@ function surface_grime.GetGLSL(block_name)
 			float fuzz = texture(TEXTURE(BLOCK.grime_detail_tex), P.xz * (6.0 / GRIME_DETAIL_TILE) + 0.13).z;
 			vec2 fuzz_uv_slope = texture(TEXTURE(BLOCK.grime_grain_slope_tex), P.xz * (6.0 / GRIME_DETAIL_TILE) + 0.13).xy * (6.0 / GRIME_DETAIL_TILE);
 			float moss_rise = s.moss * level_ground * grime_cover((spread - 0.55) * 1.6, mix(lumps, stain, 0.35), 0.45);
-			vec3 moss_color = mix(GRIME_MOSS_DARK, GRIME_MOSS_LIGHT * vec3(1.15, 1.1, 0.8), clamp(lumps * 0.45 + fuzz * 0.45 + growth * 0.2 - 0.1, 0.0, 1.0));
-			vec3 mould_color = mix(GRIME_MOULD_COLOR, GRIME_MOULD_COLOR * 2.4 + vec3(0.02, 0.02, 0.0), grain * 0.6 + patches * 0.4);
+			// growth differs from place to place: moss from deep green to olive, yellowing where the sun dries it and browning
+			// in dead patches; mould from green black to brown black and grey; the densest is the darkest
+			vec2 hue = grime_noise2(P * 0.6 + 7.3);
+			vec3 moss_dense = mix(GRIME_MOSS_DARK, vec3(0.08, 0.085, 0.035), hue.x);
+			moss_dense = mix(moss_dense, vec3(0.11, 0.085, 0.05), smoothstep(0.62, 0.9, hue.y) * 0.7 * (1.0 - shelter * 0.6));
+			moss_dense = mix(moss_dense, GRIME_MOSS_LIGHT * vec3(1.2, 1.15, 0.7), (1.0 - shelter) * 0.35);
+			// thin moss is a scatter of young pale shoots over the ground, cushions grow dark and deep; tips catch the light
+			vec3 moss_color = mix(GRIME_MOSS_LIGHT * vec3(1.3, 1.3, 0.75), moss_dense, smoothstep(0.0, 1.0, moss_density));
+			moss_color *= 0.65 + 0.55 * clamp(lumps * 0.45 + fuzz * 0.55, 0.0, 1.0);
+			vec3 mould_color = mix(mix(GRIME_MOULD_COLOR, vec3(0.06, 0.045, 0.032), hue.x), vec3(0.055), smoothstep(0.55, 0.85, hue.y) * 0.6);
+			mould_color *= mix(2.0, 0.85, mould_density) * (0.8 + 0.4 * grain);
 			// dirt is a speckled stain that yellows where it is heaviest
 			vec3 dirty = mix(s.albedo * GRIME_COLOR * 2.2, GRIME_COLOR, 0.35) * (0.8 + 0.4 * grain);
 			dirty = mix(dirty, dirty * vec3(1.1, 0.95, 0.75), smoothstep(0.6, 0.9, stain) * 0.5);
@@ -436,8 +458,10 @@ function surface_grime.GetGLSL(block_name)
 			// the moss on the ground climbs the foot of a wall and turns to black mould above it, so the colour changes with
 			// height rather than at the corner; how far it climbs is ragged and longer on slanted faces
 			float green = s.moss * (1.0 - smoothstep(0.02, 0.18 + growth * 0.25 + up * 0.3, height + fine * 0.1)) * smoothstep(-0.05, 0.0, height);
-			vec3 growth_color = mix(mould_color, moss_color, clamp(green, 0.0, 1.0));
-			s.albedo = mix(s.albedo, mix(vec3(dot(s.albedo, vec3(0.3, 0.59, 0.11))) * 0.3, growth_color, 0.8 + green * 0.2), mould);
+			vec3 growth_color = mix(mould_color, moss_dense * (0.7 + 0.5 * fuzz), clamp(green, 0.0, 1.0));
+			// thin mould darkens the wall's own colour like a stain, dense mould covers it
+			vec3 thin_mould = s.albedo * mix(vec3(0.55, 0.56, 0.5), vec3(0.5, 0.58, 0.4), clamp(green, 0.0, 1.0));
+			s.albedo = mix(s.albedo, mix(thin_mould, growth_color, smoothstep(0.0, 1.0, mould_density)), mould);
 			s.albedo = mix(s.albedo, s.albedo * vec3(0.5, 0.6, 0.42), algae);
 			s.albedo = mix(s.albedo, moss_color, moss);
 			s.metallic *= 1.0 - max(max(max(max(dirt, dust), chip), splash), max(max(moss, algae), mould)) * 0.85;
