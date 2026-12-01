@@ -11,11 +11,12 @@ local system = import("goluwa/system.lua")
 local grime_cache = {}
 grime_cache.CAPACITY = 2 ^ 21
 grime_cache.MAX_REQUESTS = 131072
-grime_cache.LEVELS = 5
+grime_cache.LEVELS = 10
 local SWEEP = grime_cache.CAPACITY / 128
 local DATA_STRIDE = ffi.sizeof(instances.InstanceData) / 4
 local DATA_WEATHERING = ffi.offsetof(instances.InstanceData, "weathering") / 4
 local GROUP = 64
+local MAX_BOXES = 64
 pvars.StartGroup("Rendering", "Grime", {store = false, prefix = "grime_"})
 grime_cache.enabled = pvars.Setup2{
 	key = "grime_cache",
@@ -74,6 +75,8 @@ function grime_cache.Reset()
 		for _, buffer in ipairs(state.buffers) do
 			buffer:Remove()
 		end
+
+		state.box_buffer:Remove()
 	end
 
 	state = nil
@@ -90,13 +93,16 @@ end
 
 -- the hash, its check and the cell key are shared by the gbuffer, which looks cells up and claims missing ones, and
 -- the fill pass; a cell is a world cell of a level and the axis its surface faces; a slot is the key, the packed value
--- (ready once its lowest bit is set) and how far below the cell's centre the ground is
+-- (ready once its lowest bit is set), how far below the cell's centre the ground is (low 16 bits) and where the cell is
+-- (the rest, half metres, so a change in the scene only clears the cells near it)
 local COMMON_GLSL = [[
 	#define GRIME_EMPTY 0u
 	#define GRIME_TOMB 1u
 	#define GRIME_LEVELS ]] .. grime_cache.LEVELS .. [[
 
 	#define GRIME_MAX_REQUESTS ]] .. grime_cache.MAX_REQUESTS .. [[u
+	#define GRIME_STALE 24u
+	#define GRIME_STRIDE 4u
 	layout(buffer_reference, scalar) buffer GrimeEntries { uint e[]; };
 	layout(buffer_reference, scalar) buffer GrimeUsed { uint f[]; };
 	layout(buffer_reference, scalar) buffer GrimeRequests { uint count; uint pad0; uint pad1; uint pad2; ivec4 r[]; };
@@ -114,9 +120,20 @@ local COMMON_GLSL = [[
 		return grime_mix(uint(c.x) * 73856093u ^ grime_mix(uint(c.y) * 19349663u ^ grime_mix(uint(c.z) * 83492791u ^ meta * 2654435761u ^ seed)));
 	}
 
-	// how far below a cell's centre the ground is, -1 to 8 metres in 16 bits
+	// how far below a cell's centre the ground is, -1 to 8 metres in the low 16 bits
 	uint grime_pack_drop(float drop) {
 		return packUnorm2x16(vec2((drop + 1.0) / 9.0, 0.0));
+	}
+
+	// where a cell is to within half a metre, 16 bits per axis (32 km across), in the high half of the drop word and a
+	// word of its own
+	uvec2 grime_pack_place(vec3 p, uint drop) {
+		uvec3 q = uvec3(clamp(round(p * 2.0) + 32768.0, 0.0, 65535.0));
+		return uvec2(drop | (q.x << 16u), q.y | (q.z << 16u));
+	}
+
+	vec3 grime_unpack_place(uint a, uint b) {
+		return (vec3(float(a >> 16u), float(b & 0xFFFFu), float(b >> 16u)) - 32768.0) * 0.5;
 	}
 
 	float grime_unpack_drop(uint packed) {
@@ -141,48 +158,61 @@ function grime_cache.GetGLSL(block_name)
 			uint slot = grime_hash(c, meta, 0u) & mask;
 			GrimeEntries entries = GrimeEntries($B.grime_entries);
 
+			GrimeUsed used = GrimeUsed($B.grime_used);
 			int free_slot = -1;
 			uint free_found = 0u;
+			int stale_slot = -1;
+			uint stale_found = 0u;
+			uint stale_used = uint($B.grime_frame);
 
 			for (uint i = 0u; i < 16u; i++) {
 				uint s = (slot + i) & mask;
-				uint found = entries.e[s * 3u];
+				uint found = entries.e[s * GRIME_STRIDE];
 
 				if (found == check) {
-					GrimeUsed used = GrimeUsed($B.grime_used);
+					if (used.f[s] + 8u < uint($B.grime_frame)) used.f[s] = uint($B.grime_frame);
 
-					if (used.f[s] + 32u < uint($B.grime_frame)) used.f[s] = uint($B.grime_frame);
-
-					return uvec2(entries.e[s * 3u + 1u], entries.e[s * 3u + 2u]);
+					return uvec2(entries.e[s * GRIME_STRIDE + 1u], entries.e[s * GRIME_STRIDE + 2u]);
 				}
 
 				if ((found == GRIME_EMPTY || found == GRIME_TOMB) && free_slot < 0) {
 					free_slot = int(s);
 					free_found = found;
+				} else if (found > GRIME_TOMB && used.f[s] < stale_used) {
+					stale_slot = int(s);
+					stale_found = found;
+					stale_used = used.f[s];
 				}
 
 				// past an empty slot nothing of this cell can follow; a freed one can still have it further on
 				if (found == GRIME_EMPTY) break;
 			}
 
-			if (free_slot < 0) return uvec2(0u);
+			// a full chain gives up the cell it saw longest ago, so the cache follows the camera instead of waiting for
+			// the sweep; a cell in view refreshes its frame every 8 frames, so only ones out of view for a while go
+			if (free_slot < 0) {
+				if (stale_slot < 0 || stale_used + GRIME_STALE > uint($B.grime_frame)) return uvec2(0u);
+
+				free_slot = stale_slot;
+				free_found = stale_found;
+			}
 
 			uint s = uint(free_slot);
-			uint claimed = atomicCompSwap(entries.e[s * 3u], free_found, check);
+			uint claimed = atomicCompSwap(entries.e[s * GRIME_STRIDE], free_found, check);
 
 			// every pixel that sees a new cell tries to claim it in the same frame; the losers wait for the winner,
 			// and one that lost the slot to another cell tries again next frame rather than spreading copies
 			if (claimed != free_found) return uvec2(0u);
 
-			entries.e[s * 3u + 1u] = 0u;
-			GrimeUsed($B.grime_used).f[s] = uint($B.grime_frame);
+			entries.e[s * GRIME_STRIDE + 1u] = 0u;
+			used.f[s] = uint($B.grime_frame);
 			GrimeRequests requests = GrimeRequests($B.grime_requests);
 			uint index = atomicAdd(requests.count, 1u);
 
 			if (index < GRIME_MAX_REQUESTS) {
 				requests.r[index] = ivec4(c, int(s | (meta << 24u)));
 			} else {
-				entries.e[s * 3u] = GRIME_TOMB;
+				entries.e[s * GRIME_STRIDE] = GRIME_TOMB;
 			}
 
 			return uvec2(0u);
@@ -211,12 +241,19 @@ function grime_cache.GetGLSL(block_name)
 			ivec3 base = ivec3(floor(g));
 			vec3 f = g - vec3(base);
 			f = f * f * (3.0 - 2.0 * f);
+			// along the axis the surface faces only the layer of cells it lies in: the fill finds the surface along that
+			// axis anyway, so blending two layers would only double the cells a view needs
+			uint along = axis >> 1u;
+			base[along] = int(floor(g[along] + 0.5));
+			f[along] = 0.0;
 			vec4 sum = vec4(0.0);
 			float ground = 0.0;
 			float weight = 0.0;
 
-			for (int k = 0; k < 8; k++) {
-				ivec3 o = ivec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+			for (int k = 0; k < 4; k++) {
+				ivec3 o = ivec3(0);
+				o[(along + 1u) % 3u] = k & 1;
+				o[(along + 2u) % 3u] = k >> 1;
 				vec3 w3 = mix(1.0 - f, f, vec3(o));
 				uvec2 v = grime_cache_cell(base + o, meta);
 
@@ -291,6 +328,8 @@ local function build_pipeline()
 			{"keep", "int"},
 			{"sweep", "int"},
 			{"age", "float"},
+			{"boxes", "uint64_t"},
+			{"box_count", "int"},
 		},
 		Write = function(self, block)
 			for key, value in pairs(state.params) do
@@ -308,6 +347,7 @@ local function build_pipeline()
 
 			#define CAPACITY ]] .. grime_cache.CAPACITY .. [[u
 			layout(buffer_reference, scalar) readonly buffer GrimeInstanceData { float f[]; };
+			layout(buffer_reference, scalar) readonly buffer GrimeBoxes { vec3 b[]; };
 			#define SWEEP ]] .. SWEEP .. [[u
 			const vec3 CAVITY[]] .. RAYS .. [[] = vec3[]] .. RAYS .. [[](]] .. vec3_list(hemisphere(RAYS, "z")) .. [[);
 			const vec3 LEDGE[]] .. LEDGE_RAYS .. [[] = vec3[]] .. LEDGE_RAYS .. [[](]] .. vec3_list(ledge) .. [[);
@@ -339,11 +379,30 @@ local function build_pipeline()
 				// a slice of the table per frame: cells nobody looked at for a while make room
 				if (id < SWEEP) {
 					uint s = (uint(compute.sweep) + id) % CAPACITY;
-					uint key = GrimeEntries(compute.entries).e[s * 3u];
+					uint key = GrimeEntries(compute.entries).e[s * GRIME_STRIDE];
 
 					if (key > GRIME_TOMB && uint(compute.frame) - GrimeUsed(compute.used).f[s] > uint(compute.keep)) {
-						GrimeEntries(compute.entries).e[s * 3u] = GRIME_TOMB;
-						GrimeEntries(compute.entries).e[s * 3u + 1u] = 0u;
+						GrimeEntries(compute.entries).e[s * GRIME_STRIDE] = GRIME_TOMB;
+						GrimeEntries(compute.entries).e[s * GRIME_STRIDE + 1u] = 0u;
+					}
+				}
+
+				// after the scene changed in places, every cell within reach of a ray of a changed box (8 m, the sky rays)
+				// is cleared, so the rest of the cache stays; a cleared cell is claimed and filled again when seen
+				if (compute.box_count > 0 && id < CAPACITY) {
+					uint key = GrimeEntries(compute.entries).e[id * GRIME_STRIDE];
+
+					if (key > GRIME_TOMB) {
+						vec3 p = grime_unpack_place(GrimeEntries(compute.entries).e[id * GRIME_STRIDE + 2u], GrimeEntries(compute.entries).e[id * GRIME_STRIDE + 3u]);
+						GrimeBoxes boxes = GrimeBoxes(compute.boxes);
+
+						for (int k = 0; k < compute.box_count; k++) {
+							if (all(greaterThan(p, boxes.b[k * 2] - 9.0)) && all(lessThan(p, boxes.b[k * 2 + 1] + 9.0))) {
+								GrimeEntries(compute.entries).e[id * GRIME_STRIDE] = GRIME_TOMB;
+								GrimeEntries(compute.entries).e[id * GRIME_STRIDE + 1u] = 0u;
+								break;
+							}
+						}
 					}
 				}
 
@@ -417,9 +476,11 @@ local function build_pipeline()
 				// not a narrow sill or trim, which the second ray falls past
 				vec3 out_front = vec3(n.x, 0.0, n.z) * 0.3;
 				float ground_y = origin.y - max(trace(origin, vec3(0.0, -1.0, 0.0), 7.0), trace(origin + out_front, vec3(0.0, -1.0, 0.0), 7.0));
-				GrimeEntries(compute.entries).e[slot * 3u + 2u] = grime_pack_drop(center.y - ground_y);
+				uvec2 place = grime_pack_place(center, grime_pack_drop(center.y - ground_y));
+				GrimeEntries(compute.entries).e[slot * GRIME_STRIDE + 2u] = place.x;
+				GrimeEntries(compute.entries).e[slot * GRIME_STRIDE + 3u] = place.y;
 				// the lowest bit marks a filled value, 0 is a cell still waiting
-				GrimeEntries(compute.entries).e[slot * 3u + 1u] = packUnorm4x8(vec4(cavity, convex, ledge, shelter)) | 1u;
+				GrimeEntries(compute.entries).e[slot * GRIME_STRIDE + 1u] = packUnorm4x8(vec4(cavity, convex, ledge, shelter)) | 1u;
 			}
 		]],
 	}
@@ -428,7 +489,7 @@ end
 local function get_state()
 	if state then return state end
 
-	local entries = create_buffer(grime_cache.CAPACITY * 12, "grime_cache_entries")
+	local entries = create_buffer(grime_cache.CAPACITY * 16, "grime_cache_entries")
 	local used = create_buffer(grime_cache.CAPACITY * 4, "grime_cache_used")
 	local requests = {
 		create_buffer(16 + grime_cache.MAX_REQUESTS * 16, "grime_cache_requests_a"),
@@ -449,6 +510,13 @@ local function get_state()
 		pipeline = build_pipeline(),
 		dirty_queue = bridge.CreateDirtyQueue(true),
 		params = {},
+		pending_boxes = {},
+		box_buffer = render.CreateBuffer{
+			byte_size = MAX_BOXES * 24,
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent"},
+			label = "grime_cache_boxes",
+		},
 		sweep = 0,
 		frame = 1,
 	}
@@ -469,23 +537,56 @@ function grime_cache.Update(cmd)
 
 	local s = get_state()
 	-- what a cell holds depends on everything static around it and how long it has stood there, so once the static
-	-- scene or an age changed and has been still for a moment the cache starts over
+	-- scene or an age changed and has been still for a moment, the cells near what changed are cleared, or all of them
+	-- when the whole scene or an age changed
 	local all, boxes = bridge.ConsumeDirty(s.dirty_queue)
 
 	if
 		all or
-		boxes[1] or
 		s.weathering_serial ~= instances.weathering_serial or
 		s.age ~= grime_cache.age:Get()
 	then
 		s.weathering_serial = instances.weathering_serial
 		s.age = grime_cache.age:Get()
+		s.wipe = true
 		s.changed = system.GetElapsedTime()
 	end
 
+	if boxes[1] then
+		for _, box in ipairs(boxes) do
+			if #s.pending_boxes >= MAX_BOXES then
+				s.wipe = true
+
+				break
+			end
+
+			s.pending_boxes[#s.pending_boxes + 1] = box
+		end
+
+		s.changed = system.GetElapsedTime()
+	end
+
+	local box_count = 0
+
 	if s.changed and system.GetElapsedTime() - s.changed > 0.5 then
 		s.changed = nil
-		cmd:FillBuffer(s.buffers[1], 0, s.buffers[1].size, 0)
+
+		if s.wipe then
+			cmd:FillBuffer(s.buffers[1], 0, s.buffers[1].size, 0)
+		else
+			local out = ffi.cast("float *", s.box_buffer:Map())
+
+			for i, box in ipairs(s.pending_boxes) do
+				for k = 1, 6 do
+					out[(i - 1) * 6 + k - 1] = box[k]
+				end
+			end
+
+			box_count = #s.pending_boxes
+		end
+
+		s.wipe = false
+		table.clear(s.pending_boxes)
 	end
 
 	s.frame = s.frame + 1
@@ -499,6 +600,8 @@ function grime_cache.Update(cmd)
 	params.keep = keep_frames:Get()
 	params.sweep = s.sweep
 	params.age = s.age
+	params.boxes = s.box_buffer:GetDeviceAddress()
+	params.box_count = box_count
 	s.sweep = (s.sweep + SWEEP) % grime_cache.CAPACITY
 	local slot = (
 			(
@@ -509,7 +612,13 @@ function grime_cache.Update(cmd)
 	s.pipeline:UpdateDescriptorSet("acceleration_structure_khr", slot, 0, 0, tlas)
 	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
 	gpu_timing.BeginScope(cmd, "grime_cache", "lighting")
-	s.pipeline:Dispatch(cmd, math.max(grime_cache.MAX_REQUESTS, SWEEP) / GROUP, 1, 1, slot)
+	s.pipeline:Dispatch(
+		cmd,
+		math.max(grime_cache.MAX_REQUESTS, SWEEP, box_count > 0 and grime_cache.CAPACITY or 0) / GROUP,
+		1,
+		1,
+		slot
+	)
 	gpu_timing.EndScope(cmd, "grime_cache")
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
 	s.ready = true
