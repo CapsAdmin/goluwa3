@@ -261,6 +261,8 @@ local S = {
 	vic = ffi.new("uint8_t[?]", MAXV),
 	udev = ffi.new("double[?]", MAXV),
 	bdev = ffi.new("double[?]", MAXV),
+	wdev = ffi.new("double[?]", MAXV),
+	bwx = ffi.new("double[16]"),
 	bb = ffi.new("double[24]"),
 	ndev = ffi.new("double[?]", MAXV),
 	bd = ffi.new("double[4]"),
@@ -283,9 +285,12 @@ local local_of
 local UV_TOL = 0.01
 local NORMAL_TOL = 0.35
 local BEND_TOL = 0.15
+-- baked weathering masks (cavity, convexity, ledge, shelter) a collapse may move; seams between parts live on vertices
+-- of flat faces, which cost no position error to remove
+local WEATHERING_TOL = 0.1
 local BEND_VALUES = 6
 local SWEEP_STEPS = 4
-local vuv, vuv_new, vnd, vnd_new, vbd, vbd_new
+local vuv, vuv_new, vnd, vnd_new, vbd, vbd_new, vwd, vwd_new
 local vshared, vowner
 
 local function simplify(mesh, tris, isl, nt, target, stats, mode)
@@ -307,6 +312,7 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 	local tisl, vi, vw, vic, udev, ndev = S.tisl, S.vi, S.vw, S.vic, S.udev, S.ndev
 	local bd, bu, bv, bnx, bny, bnz, bok = S.bd, S.bu, S.bv, S.bnx, S.bny, S.bnz, S.bok
 	local bdev, bb, wbend = S.bdev, S.bb, mesh.wbend
+	local wdev, bwx, wweathering = S.wdev, S.bwx, mesh.wweathering
 	local nv = 0
 	local slots = 0
 
@@ -345,6 +351,7 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 				dev[l] = vdev[g]
 				udev[l] = vuv[g]
 				bdev[l] = vbd[g]
+				wdev[l] = vwd[g]
 				ndev[l] = vnd[g]
 				vic[l] = 0
 
@@ -607,6 +614,12 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 							bb[j * BEND_VALUES + k] = u0 * wbend[wa * BEND_VALUES + k] + u1 * wbend[wb * BEND_VALUES + k] + w1 * wbend[wc * BEND_VALUES + k]
 						end
 					end
+
+					if wweathering then
+						for k = 0, 3 do
+							bwx[j * 4 + k] = u0 * wweathering[wa * 4 + k] + u1 * wweathering[wb * 4 + k] + w1 * wweathering[wc * 4 + k]
+						end
+					end
 				else
 					bok[j] = 0
 				end
@@ -794,7 +807,7 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 				end
 			end
 
-			local new_dev, new_u, new_n, new_b = 0, 0, 0, 0
+			local new_dev, new_u, new_n, new_b, new_w = 0, 0, 0, 0, 0
 
 			if ok then
 				pe_d2, pe_from = math.huge, from
@@ -836,7 +849,7 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 				end
 
 				if attrs then
-					local worst_uv, worst_n, worst_b = 0, 0, 0
+					local worst_uv, worst_n, worst_b, worst_w = 0, 0, 0, 0
 
 					for j = 0, vic[from] - 1 do
 						local w = vw[from * 4 + j]
@@ -857,12 +870,29 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 									worst_b = max(worst_b, abs(wbend[w * BEND_VALUES + k] - bb[j * BEND_VALUES + k]))
 								end
 							end
+
+							if wweathering then
+								for k = 0, 3 do
+									worst_w = max(worst_w, abs(wweathering[w * 4 + k] - bwx[j * 4 + k]))
+								end
+							end
 						end
 					end
 
-					new_u, new_n, new_b = udev[from] + worst_uv, ndev[from] + worst_n, bdev[from] + worst_b
+					new_u, new_n, new_b, new_w = udev[from] + worst_uv,
+					ndev[from] + worst_n,
+					bdev[from] + worst_b,
+					wdev[from] + worst_w
 
-					if mode < 2 and (new_u > uv_tol or new_n > normal_tol or new_b > BEND_TOL) then
+					if
+						mode < 2 and
+						(
+							new_u > uv_tol or
+							new_n > normal_tol or
+							new_b > BEND_TOL or
+							new_w > WEATHERING_TOL
+						)
+					then
 						ok = false
 						attr_rejected = attr_rejected + 1
 					end
@@ -911,6 +941,8 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 				if new_n > ndev[to] then ndev[to] = new_n end
 
 				if new_b > bdev[to] then bdev[to] = new_b end
+
+				if new_w > wdev[to] then wdev[to] = new_w end
 
 				stamp = stamp + 1
 				local count = gather(to, scratch)
@@ -961,6 +993,8 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 			if ndev[l] > vnd_new[g] then vnd_new[g] = ndev[l] end
 
 			if bdev[l] > vbd_new[g] then vbd_new[g] = bdev[l] end
+
+			if wdev[l] > vwd_new[g] then vwd_new[g] = wdev[l] end
 		end
 
 		local_of[gid[l]] = -1
@@ -1208,6 +1242,7 @@ function hierarchy.Build(mesh)
 	vuv, vuv_new = ffi.new("double[?]", mesh.nv), ffi.new("double[?]", mesh.nv)
 	vnd, vnd_new = ffi.new("double[?]", mesh.nv), ffi.new("double[?]", mesh.nv)
 	vbd, vbd_new = ffi.new("double[?]", mesh.nv), ffi.new("double[?]", mesh.nv)
+	vwd, vwd_new = ffi.new("double[?]", mesh.nv), ffi.new("double[?]", mesh.nv)
 	vshared, vowner = ffi.new("uint8_t[?]", mesh.nv), ffi.new("int32_t[?]", mesh.nv)
 	local vfrozen = ffi.new("uint8_t[?]", mesh.nv)
 	local clusters = {}
@@ -1362,6 +1397,8 @@ function hierarchy.Build(mesh)
 		ffi.copy(vnd_new, vnd, mesh.nv * 8)
 		vbd, vbd_new = vbd_new, vbd
 		ffi.copy(vbd_new, vbd, mesh.nv * 8)
+		vwd, vwd_new = vwd_new, vwd
+		ffi.copy(vwd_new, vwd, mesh.nv * 8)
 		current = next_level
 
 		if #next_level == 0 then break end

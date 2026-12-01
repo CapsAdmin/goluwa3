@@ -2,7 +2,6 @@ local ffi = require("ffi")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local vertex_math = import("goluwa/render3d/gbuffer/vertex_math.lua")
 local vegetation_pivots = import("goluwa/render3d/scatter/vegetation_pivots.lua")
-local weathering_bake = import("goluwa/render3d/model/weathering_bake.lua")
 local VertexType = vertex_math.VertexType
 local Index32Array = ffi.typeof("uint32_t[?]")
 local Index16Array = ffi.typeof("uint16_t[?]")
@@ -1183,10 +1182,6 @@ function MeshBuilder:Build(options)
 
 	if not options.static and self.chain_vertices < vertex_count then
 		vegetation_pivots.ComputeArray(vertices, vertex_count, indices, index_count, true)
-	end
-
-	if options.static then
-		weathering_bake.Bake(vertices, vertex_count, indices, index_count)
 	end
 
 	local polygon = Polygon3D.New()
