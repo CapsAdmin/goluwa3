@@ -17,6 +17,7 @@ Every widget under `goluwa/render2d/ui` (`elements/`, `widgets/`, `widgets/prope
 - Escape is bound to `toggle_desktop` in `goluwa/main.lua`, so `event.Call("KeyInput", "escape")` is swallowed in tests; call the handler directly.
 - Framebuffer color textures are sampled upside down by render2d, and image decoders differ in row order (`render2d.DrawTextureCover(..., flip_y)`). Check orientation with an asymmetric shape.
 - `render2d.PushColor(r,g,b)` keeps the current alpha: pass alpha explicitly after a translucent fill.
+- `render2d.DrawToTexture(w, h, draw)` runs `draw()` into a new texture of render2d's own format (the pipeline is built for the window target, so no other format or sample count) with blocking submit; the texture starts transparent and alpha blended fills leave premultiplied colour. It resets render2d state, so scissor and screen size are the target's. The format is half float with `--hdr` (still display encoded, marked `gamma_encoded`), so read it back with `Download():ToRGBA8()`, never by assuming 8 bit bgra.
 
 ## Notable widgets
 

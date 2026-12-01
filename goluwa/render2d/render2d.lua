@@ -3087,4 +3087,52 @@ if HOTRELOAD then
 	render2d.Initialize()
 end
 
+function render2d.DrawToTexture(width, height, draw)
+	local fb = render.CreateFrameBuffer(
+		nil,
+		{
+			width = width,
+			height = height,
+			format = render.target:GetColorFormat(),
+			clear_color = {0, 0, 0, 0},
+			wrap_s = "clamp_to_edge",
+			wrap_t = "clamp_to_edge",
+			name = "render2d draw to texture",
+		}
+	)
+	local cmd = render.GetCommandPool():AllocateCommandBuffer()
+	cmd:Begin()
+	local saved_batch = render2d.SaveBatchState()
+	render2d.ClearPending()
+	render.PushCommandBuffer(cmd)
+	fb:Begin(cmd)
+	local r, g, b, a = render2d.GetColor()
+	local blend_mode = render2d.GetBlendMode()
+	render2d.ResetState()
+	render2d.SetColor(1, 1, 1, 1)
+	render2d.SetBlendPreset("alpha")
+	render2d.PushSwizzleMode(render2d.GetSwizzleMode())
+	render2d.PushScreenSize(width, height)
+	render2d.SetScissor(0, 0, width, height)
+	render2d.BindPipeline()
+	render2d.SetSwizzleMode("none")
+	render2d.PushMatrix()
+	render2d.LoadIdentity()
+	draw()
+	render2d.FlushBatches("draw_to_texture")
+	render2d.PopMatrix()
+	render2d.PopSwizzleMode()
+	render2d.SetBlendMode(blend_mode, true)
+	render2d.SetColor(r, g, b, a)
+	render2d.RestoreBatchState(saved_batch)
+	fb:End(cmd)
+	render.PopCommandBuffer()
+	render2d.PopScreenSize()
+	cmd:End()
+	render.SubmitAndWait(cmd)
+	cmd:Remove()
+	fb.color_texture.gamma_encoded = true
+	return fb.color_texture
+end
+
 return render2d
