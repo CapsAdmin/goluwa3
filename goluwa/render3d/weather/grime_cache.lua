@@ -55,6 +55,9 @@ grime_cache.block = {
 	{"grime_frame", "int"},
 	{"grime_mask", "int"},
 	{"grime_debug", "int"},
+	{"grime_detail_tex", "int"},
+	{"grime_slope_tex", "int"},
+	{"grime_grain_slope_tex", "int"},
 }
 local state
 

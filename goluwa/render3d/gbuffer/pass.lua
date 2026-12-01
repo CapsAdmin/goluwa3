@@ -104,7 +104,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation)
 		ColorImageUsage = {"storage"},
 		Fragment = {
 			UniformBuffers = uniform_buffers,
-			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true) .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL() .. grime_cache.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
+			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true) .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. grime_cache.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
 					vec3 get_screen_velocity(vec3 world_pos, vec3 prev_world_pos) {
 						vec4 clip = gbuffer_data.projection * gbuffer_data.view * vec4(world_pos, 1.0);

@@ -3,6 +3,7 @@ local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local surface_conditions = import("goluwa/render3d/surfaces/conditions.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local grime_cache = import("goluwa/render3d/weather/grime_cache.lua")
+local surface_grime = import("goluwa/render3d/weather/surface_grime.lua")
 local geometry_block = {}
 
 function geometry_block.New(name, fields, write_extra)
@@ -20,6 +21,7 @@ function geometry_block.New(name, fields, write_extra)
 		Write = function(self, block)
 			surface_conditions.WriteBlock(self, block)
 			grime_cache.WriteBlock(block)
+			surface_grime.WriteBlock(self, block)
 			write_extra(self, block)
 			return block
 		end,
