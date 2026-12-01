@@ -1,5 +1,14 @@
+local ffi = require("ffi")
 local assets = import("goluwa/assets.lua")
+local fs = import("goluwa/filesystem/fs.lua")
+local crypto = import("goluwa/crypto.lua")
+local codec = import("goluwa/codec.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
 local Material = import("goluwa/render3d/material/material.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+local convex_hull = import("goluwa/physics/convex_hull.lua")
+local lz4 = import("goluwa/codecs/lz4.lua")
 local textures = import("lua/procedural/textures.lua")
 local Random = import("lua/procedural/random.lua")
 local library = {}
@@ -36,6 +45,107 @@ local function serialize(value)
 end
 
 library.Serialize = serialize
+local MODEL_CACHE = "storage/cache/procedural_models/"
+-- engine code that decides the vertex data a generator ends up with, besides the generators themselves
+local ENGINE_SOURCES = {
+	"goluwa/render3d/gbuffer/vertex_layout.lua",
+	"goluwa/render3d/gbuffer/vertex_math.lua",
+	"goluwa/render3d/scatter/vegetation_pivots.lua",
+	"goluwa/render3d/model/weathering_bake.lua",
+	"goluwa/physics/convex_hull.lua",
+}
+local PART_KEYS = {mesh = true, material = true}
+
+local function u32(value)
+	return string.char(
+		value % 256,
+		math.floor(value / 256) % 256,
+		math.floor(value / 65536) % 256,
+		math.floor(value / 16777216) % 256
+	)
+end
+
+local function source_hash(namespace)
+	local paths = {}
+
+	for _, root in ipairs{"addons/procedural/lua/", "addons/" .. namespace .. "/lua/"} do
+		for _, path in ipairs(assert(fs.get_files_recursive(root))) do
+			if path:sub(-4) == ".lua" then paths[#paths + 1] = path end
+		end
+	end
+
+	table.sort(paths)
+
+	for _, path in ipairs(ENGINE_SOURCES) do
+		paths[#paths + 1] = path
+	end
+
+	local text = {}
+
+	for i, path in ipairs(paths) do
+		text[i] = path .. "\0" .. assert(fs.read_file(path))
+	end
+
+	return crypto.SHA1(table.concat(text, "\0"))
+end
+
+-- a built model as its packed vertex and index arrays, polygon settings, material names and collision hulls; nil when
+-- a part holds something else (the model is then rebuilt every time)
+local function encode_model(namespace, parts)
+	local header = {parts = {}}
+	local blobs, size = {}, 0
+
+	local function add(pointer, bytes)
+		local offset = size
+		blobs[#blobs + 1] = ffi.string(pointer, bytes)
+		size = size + bytes
+		return offset
+	end
+
+	for i, part in ipairs(parts) do
+		for key in pairs(part) do
+			if not PART_KEYS[key] then return nil end
+		end
+
+		local polygon, material = part.mesh, part.material:GetName()
+		local packed = polygon.packed
+
+		if not packed or material:sub(1, #namespace + 1) ~= namespace .. "/" then
+			return nil
+		end
+
+		local index_size = ffi.sizeof(packed.indices) / packed.index_count
+		header.parts[i] = {
+			material = material:sub(#namespace + 2),
+			name = polygon:GetName(),
+			vertex_count = packed.vertex_count,
+			index_count = packed.index_count,
+			index_type = index_size == 2 and "uint16_t" or "uint32_t",
+			vertex_offset = add(packed.vertices, packed.vertex_count * vertex_layout.Stride),
+			index_offset = add(packed.indices, packed.index_count * index_size),
+			bend_height = polygon:GetBendHeight(),
+			root_chain = polygon:GetRootChain(),
+			lod_level = polygon:GetLODLevel(),
+			lod_distance = polygon:GetLODDistance(),
+		}
+	end
+
+	if parts.physics then
+		local children = {}
+
+		for i, child in ipairs(parts.physics.children) do
+			local p = child.Position
+			children[i] = {hull = convex_hull.ToPlain(child.ConvexHull), position = {p.x, p.y, p.z}}
+		end
+
+		header.physics = {body = parts.physics.body, children = children}
+	end
+
+	local text = codec.Encode("luadata", header, true)
+	local raw = u32(#text) .. text .. table.concat(blobs)
+	local compressed, size = lz4.EncodeBlock(ffi.cast("const uint8_t *", raw), #raw)
+	return u32(#raw) .. ffi.string(compressed, size)
+end
 
 function library.New(namespace)
 	local self = {
@@ -83,6 +193,63 @@ function library.New(namespace)
 		return out, generator
 	end
 
+	local function decode_model(file)
+		local s1, s2, s3, s4 = file:byte(1, 4)
+		local data = lz4.DecodeBlock(
+			ffi.cast("const uint8_t *", file) + 4,
+			0,
+			#file - 4,
+			s1 + s2 * 256 + s3 * 65536 + s4 * 16777216
+		)
+		local length = data[0] + data[1] * 256 + data[2] * 65536 + data[3] * 16777216
+		local header = assert(codec.Decode("luadata", ffi.string(data + 4, length)))
+		local blob = data + 4 + length
+		local parts = {}
+
+		for i, info in ipairs(header.parts) do
+			local vertices = vertex_layout.ArrayType(info.vertex_count)
+			ffi.copy(vertices, blob + info.vertex_offset, info.vertex_count * vertex_layout.Stride)
+			local indices = ffi.new(info.index_type .. "[?]", info.index_count)
+			ffi.copy(indices, blob + info.index_offset, ffi.sizeof(indices))
+			local polygon = Polygon3D.New()
+			polygon:UploadVertexArray(vertices, info.vertex_count, indices, info.index_count, true)
+			polygon:SetBendHeight(info.bend_height)
+			polygon:SetRootChain(info.root_chain)
+			polygon:SetLODLevel(info.lod_level)
+			polygon:SetLODDistance(info.lod_distance)
+
+			if info.name then polygon:SetName(info.name) end
+
+			local material = info.material
+			local base, percent = material:match("^(.*)_age(%d+)$")
+
+			if not self.materials[material] and base then
+				material = self.GetMaterial(base, tonumber(percent) / 100)
+			else
+				material = self.GetMaterial(material)
+			end
+
+			parts[i] = {mesh = polygon, material = material}
+		end
+
+		if header.physics then
+			local children = {}
+
+			for i, child in ipairs(header.physics.children) do
+				local p = child.position
+				children[i] = {
+					ConvexHull = convex_hull.FromPlain(child.hull),
+					Position = Vec3(p[1], p[2], p[3]),
+				}
+			end
+
+			parts.physics = {children = children, body = header.physics.body}
+		end
+
+		return parts
+	end
+
+	-- built models are cached on disk under the generator, its resolved config and the sources that build it
 	function self.Build(name, config)
 		local resolved, generator = self.Resolve(name, config)
 		local key = name .. serialize(resolved)
@@ -90,8 +257,26 @@ function library.New(namespace)
 
 		if parts then return parts end
 
-		parts = generator.build(resolved, Random.New(resolved.seed))
-		assert(parts[1], name .. " made nothing")
+		self.source_hash = self.source_hash or source_hash(namespace)
+		local hash = crypto.SHA1(self.source_hash .. key):gsub(".", function(c)
+			return ("%02x"):format(c:byte())
+		end)
+		local path = MODEL_CACHE .. namespace .. "/" .. hash .. ".bin"
+		local data = fs.read_file(path)
+
+		if data then
+			parts = decode_model(data)
+		else
+			parts = generator.build(resolved, Random.New(resolved.seed))
+			assert(parts[1], name .. " made nothing")
+			local encoded = encode_model(namespace, parts)
+
+			if encoded then
+				assert(fs.create_directory_recursive(MODEL_CACHE .. namespace))
+				assert(fs.write_file(path, encoded))
+			end
+		end
+
 		self.cache[key] = parts
 		return parts
 	end
