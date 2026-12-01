@@ -22,6 +22,10 @@ shader_features.param_groups = {
 			"derived_roughness",
 		},
 	},
+	{
+		name = "grime",
+		features = {"weathering"},
+	},
 }
 shader_features.PARAMS = 0
 local group_of_feature = {}

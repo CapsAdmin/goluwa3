@@ -1266,12 +1266,18 @@ end
 local function get_pipeline()
 	local pipeline = render3d.GetPipelineVariant(
 		cluster_stream.name,
-		draw.GetVariant(draw.SHAPE_PLAIN, bit.bor(draw.GetGlobalBits(0), shader_features.PARAMS))
+		draw.GetVariant(
+			draw.SHAPE_PLAIN,
+			bit.bor(draw.GetGlobalBits(0), shader_features.PARAMS - shader_features.GRIME)
+		)
 	)
 
 	if render3d.IsPipelineReady(pipeline) then return pipeline end
 
-	pipeline = render3d.GetPipelineVariant(cluster_stream.name, draw.GetVariant(draw.SHAPE_PLAIN, shader_features.PARAMS))
+	pipeline = render3d.GetPipelineVariant(
+		cluster_stream.name,
+		draw.GetVariant(draw.SHAPE_PLAIN, shader_features.PARAMS - shader_features.GRIME)
+	)
 
 	if render3d.IsPipelineReady(pipeline) then return pipeline end
 end

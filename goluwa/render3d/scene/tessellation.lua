@@ -1306,7 +1306,7 @@ local function get_pipeline()
 	if not render3d.HasPipelineVariants(tessellation.name) then return end
 
 	if visibility.enabled then
-		local bits = bit.bor(draw.GetGlobalBits(0), shader_features.PARAMS)
+		local bits = bit.bor(draw.GetGlobalBits(0), shader_features.PARAMS - shader_features.GRIME)
 		local ids = render3d.GetPipelineVariant(tessellation.name, draw.GetVariant(draw.SHAPE_IDS, bits))
 
 		if
@@ -1317,18 +1317,28 @@ local function get_pipeline()
 		end
 	end
 
-	local plain = draw.GetVariant(draw.SHAPE_PLAIN, bit.bor(draw.GetGlobalBits(0), shader_features.PARAMS))
+	local plain = draw.GetVariant(
+		draw.SHAPE_PLAIN,
+		bit.bor(draw.GetGlobalBits(0), shader_features.PARAMS - shader_features.GRIME)
+	)
 	local pipeline = render3d.GetPipelineVariant(tessellation.name, plain)
 
 	if render3d.IsPipelineReady(pipeline) then return pipeline end
 
-	pipeline = render3d.GetPipelineVariant(tessellation.name, draw.GetVariant(draw.SHAPE_PLAIN, shader_features.PARAMS))
+	pipeline = render3d.GetPipelineVariant(
+		tessellation.name,
+		draw.GetVariant(draw.SHAPE_PLAIN, shader_features.PARAMS - shader_features.GRIME)
+	)
 
 	if render3d.IsPipelineReady(pipeline) then return pipeline end
 end
 
 local function get_terrain_pipeline(pipeline)
-	local bits = bit.bor(draw.GetGlobalBits(0), shader_features.TERRAIN, shader_features.PARAMS)
+	local bits = bit.bor(
+		draw.GetGlobalBits(0),
+		shader_features.TERRAIN,
+		shader_features.PARAMS - shader_features.GRIME
+	)
 
 	if pipeline.visibility then
 		local ids = render3d.GetPipelineVariant(tessellation.name, draw.GetVariant(draw.SHAPE_IDS, bits))

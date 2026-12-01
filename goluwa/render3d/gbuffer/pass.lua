@@ -13,6 +13,7 @@ local tessellation = import("goluwa/render3d/scene/tessellation.lua")
 local cluster_stream = import("goluwa/render3d/scene/cluster_stream.lua")
 local geometry_block = import("goluwa/render3d/gbuffer/geometry_block.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
+local surface_grime = import("goluwa/render3d/weather/surface_grime.lua")
 local surface_conditions = import("goluwa/render3d/surfaces/conditions.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
@@ -32,7 +33,7 @@ end)
 local function get_extra_pipeline(extra)
 	local param_bits = extra.GetSurfaceParamBits and
 		extra.GetSurfaceParamBits() or
-		shader_features.PARAMS
+		shader_features.PARAMS - shader_features.GRIME
 	local bits = bit.bor(scene_draw.GetGlobalBits(0), param_bits)
 
 	if visibility.enabled and extra.visibility_kind then
@@ -102,7 +103,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation)
 		ColorImageUsage = {"storage"},
 		Fragment = {
 			UniformBuffers = uniform_buffers,
-			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true) .. surface_weather.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
+			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true) .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL() .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
 					vec3 get_screen_velocity(vec3 world_pos, vec3 prev_world_pos) {
 						vec4 clip = gbuffer_data.projection * gbuffer_data.view * vec4(world_pos, 1.0);
@@ -895,6 +896,9 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 
 			if (VertexTint) surface.albedo *= in_vertex_color.rgb;
 			surface.N = dot(displacement.normal, displacement.normal) > 0.0 ? displacement.normal : get_normal(displacement.uv, tbn);
+			#if SURFACE_PARAMS_GRIME
+			apply_surface_grime(surface, in_weathering);
+			#endif
 			SurfaceWeather weather;
 			prepare_surface_weather(surface, weather);
 			SurfaceConditions conditions;
@@ -977,8 +981,8 @@ do
 	local prewarm = {
 		scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, 0),
 		scene_draw.GetVariant(scene_draw.SHAPE_RELIEF, 0),
-		scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, shader_features.PARAMS),
-		scene_draw.GetVariant(scene_draw.SHAPE_RELIEF, shader_features.PARAMS),
+		scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, shader_features.EXTRA),
+		scene_draw.GetVariant(scene_draw.SHAPE_RELIEF, shader_features.EXTRA),
 		scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, TERRAIN),
 		scene_draw.GetVariant(scene_draw.SHAPE_RELIEF, TERRAIN),
 		scene_draw.GetVariant(scene_draw.SHAPE_NEARER, FEATURES),
@@ -986,7 +990,7 @@ do
 
 	if visibility.enabled then
 		list.insert(prewarm, scene_draw.GetVariant(scene_draw.SHAPE_IDS, 0))
-		list.insert(prewarm, scene_draw.GetVariant(scene_draw.SHAPE_IDS, shader_features.PARAMS))
+		list.insert(prewarm, scene_draw.GetVariant(scene_draw.SHAPE_IDS, shader_features.EXTRA))
 	end
 
 	render3d.RegisterPipelineVariants(

@@ -18,6 +18,7 @@ surface_features.default_list = {
 	import("goluwa/render3d/material/features/displacement.lua"),
 	import("goluwa/render3d/material/features/refraction.lua"),
 	import("goluwa/render3d/material/features/weather_response.lua"),
+	import("goluwa/render3d/material/features/weathering.lua"),
 	import("goluwa/render3d/material/features/effect_response.lua"),
 	import("goluwa/render3d/material/features/acoustics.lua"),
 	import("goluwa/render3d/material/features/surface_type.lua"),

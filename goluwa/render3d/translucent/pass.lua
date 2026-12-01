@@ -1176,7 +1176,7 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 end
 
 do
-	local FEATURES = shader_features.TERRAIN + shader_features.OVERLAYS + shader_features.PARAMS + shader_features.REFRACTION
+	local FEATURES = shader_features.TERRAIN + shader_features.OVERLAYS + shader_features.PARAMS - shader_features.GRIME + shader_features.REFRACTION
 	local sources = {}
 
 	for _, pass in ipairs(passes) do
