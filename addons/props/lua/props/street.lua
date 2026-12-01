@@ -165,6 +165,62 @@ do
 		return out
 	end
 
+	-- the path coordinates of a world point: the segment whose span holds it with the smallest offset, the ends extended
+	function Path:Project(x, z)
+		local best_s, best_d
+
+		for i, segment in ipairs(self.segments) do
+			local h, t, d = segment.heading
+
+			if segment.radius then
+				local r, sign = segment.radius, segment.sign
+				local cx, cz = segment.x - sin(h) * r * sign, segment.z + cos(h) * r * sign
+				local k = sign * math.sqrt((x - cx) ^ 2 + (z - cz) ^ 2)
+				local now = math.atan2((x - cx) / k, -(z - cz) / k)
+				local turn = (now - h + pi) % (2 * pi) - pi
+				t = turn * r * sign
+				d = r * sign - k
+			else
+				local dx, dz = x - segment.x, z - segment.z
+				t = dx * cos(h) + dz * sin(h)
+				d = -dx * sin(h) + dz * cos(h)
+			end
+
+			local from = i == 1 and -math.huge or 0
+			local to = i == #self.segments and math.huge or segment.length
+
+			if t >= from and t <= to and (not best_d or math.abs(d) < math.abs(best_d)) then
+				best_s, best_d = segment.s0 + t, d
+			end
+		end
+
+		return best_s, best_d
+	end
+
+	-- how far a ray from the path at s toward a side travels before it crosses a polyline, or fallback when it never does
+	function Path:Reach(s, side, polyline, fallback)
+		local ox, oz = self:Point(s, 0)
+		local rx, rz = self:Point(s, side)
+		rx, rz = rx - ox, rz - oz
+		local best = math.huge
+
+		for i = 1, #polyline - 1 do
+			local a, b = polyline[i], polyline[i + 1]
+			local ex, ez = b[1] - a[1], b[2] - a[2]
+			local den = rx * ez - rz * ex
+
+			if math.abs(den) > 1e-9 then
+				local ax, az = a[1] - ox, a[2] - oz
+				local t = (ax * ez - az * ex) / den
+				local u = (ax * rz - az * rx) / den
+
+				if t > 0 and u >= 0 and u <= 1 then best = math.min(best, t) end
+			end
+		end
+
+		return best == math.huge and fallback or best
+	end
+
 	function Path:Breaks(spacing, d, arc_spacing, arc_step)
 		local out = {}
 
@@ -188,6 +244,47 @@ do
 		out[#out + 1] = self.length
 		return out
 	end
+end
+
+function street.SidewalkBounds(config)
+	local back = config.curb == "slanted" and
+		config.curb_run + config.curb_top or
+		config.curb_width
+	local back_d = config.width / 2 + config.gutter + back
+	return back_d, back_d + config.sidewalk
+end
+
+-- the height a resolved street_strip config gives its sidewalk at a world point relative to the flat top: the settle field sinks broad
+-- patches and each heave ({x, z, radius, height}, roots under a tree) lifts a dome
+function street.SettleLift(config, x, z)
+	local n = street.Noise(x / config.settle_size, z / config.settle_size, config.seed + 17) * 0.5 + 0.5
+	local lift = -config.settle * math.max(n * 1.6 - 0.6, 0) ^ 2
+
+	for _, heave in ipairs(config.heave) do
+		local distance = math.sqrt((x - heave[1]) ^ 2 + (z - heave[2]) ^ 2)
+
+		if distance < heave[3] then
+			lift = lift + heave[4] * (1 - distance / heave[3]) ^ 2
+		end
+	end
+
+	return lift
+end
+
+-- SettleLift where a point lies on a sidewalk of the street, 0 on the road and past the property lines
+function street.GroundLift(config, path, x, z)
+	local s, d = path:Project(x, z)
+	local back_d, walk_d = street.SidewalkBounds(config)
+	local side = d < 0 and -1 or 1
+
+	if
+		math.abs(d) < back_d or
+		math.abs(d) > path:Reach(s, side, path:Offset(side * walk_d), walk_d)
+	then
+		return 0
+	end
+
+	return street.SettleLift(config, x, z)
 end
 
 props.AddGenerator(
@@ -228,9 +325,16 @@ props.AddGenerator(
 			tile_depth = 0.04,
 			tile_jitter = 0.003,
 			tile_tilt = 0.012,
+			tile_cracked = 0,
+			tile_missing = 0,
 			settle = 0.03,
 			settle_size = 3,
+			heave = {},
 			bed_material = "soil",
+			stone_tilt = 0,
+			stone_sink = 0,
+			rut_depth = 0,
+			dip_depth = 0,
 		},
 		build = function(config, rng)
 			local road, curbs, gutter, walk, bed = MeshBuilder.New(),
@@ -246,8 +350,23 @@ props.AddGenerator(
 			local road_y = 0.01
 			local tile = props.paving[config.road_material:gsub("_dusted$", "")]
 			local first = road:Patch(across, along, function(t, s)
-				local x, z = path:Point(s * L, (t - 0.5) * W)
-				return x, road_y, z, x / tile, z / tile
+				local d = (t - 0.5) * W
+				local x, z = path:Point(s * L, d)
+				local tracks = 0
+
+				for _, lane in ipairs(config.lanes) do
+					for _, wheel in ipairs{-1, 1} do
+						tracks = tracks + exp(-((d - lane - wheel * config.track_gauge / 2) / config.track_width) ^ 2)
+					end
+				end
+
+				local dip = math.max(street.Noise(x / config.patch_size, z / config.patch_size, seed + 5), 0)
+				local edge = math.min((W / 2 - math.abs(d)) / 0.3, 1)
+				return x,
+				road_y - (config.rut_depth * math.min(tracks, 1) + config.dip_depth * dip) * edge,
+				z,
+				x / tile,
+				z / tile
 			end)
 
 			for j = 0, along do
@@ -308,8 +427,7 @@ props.AddGenerator(
 				{gw - 0.0035, 0},
 			}
 			local curb_d = W / 2 + gw
-			local back_d = curb_d + profile[#profile][1]
-			local walk_d = back_d + config.sidewalk
+			local back_d, walk_d = street.SidewalkBounds(config)
 			local walk_tile = props.paving[config.sidewalk_material]
 			local top = h - 0.005
 
@@ -324,6 +442,9 @@ props.AddGenerator(
 				local ax, az = path:Point(sa, side * offset)
 				local bx, bz = path:Point(sb, side * offset)
 				local length = math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
+				local sink = rng:Next() * config.stone_sink
+				local tilt_along = (rng:Next() * 2 - 1) * config.stone_tilt
+				local tilt_across = (rng:Next() * 2 - 1) * config.stone_tilt
 
 				mesh:Slab(
 					{contour},
@@ -332,12 +453,31 @@ props.AddGenerator(
 						local x0, z0 = path:Point(sa, side * (offset + u))
 						local x1, z1 = path:Point(sb, side * (offset + u))
 						local t = w / length
-						return x0 + (x1 - x0) * t, v, z0 + (z1 - z0) * t
+						local y = v - sink + tilt_along * (w - length / 2) + tilt_across * u
+						return x0 + (x1 - x0) * t, y, z0 + (z1 - z0) * t
 					end,
 					tile_size
 				)
 
 				return length
+			end
+
+			local function clip(polygon, nu, nv, c)
+				local out = {}
+
+				for i, a in ipairs(polygon) do
+					local b = polygon[i % #polygon + 1]
+					local da, db = a[1] * nu + a[2] * nv - c, b[1] * nu + b[2] * nv - c
+
+					if da <= 0 then out[#out + 1] = a end
+
+					if (da < 0) ~= (db < 0) and da ~= db then
+						local t = da / (da - db)
+						out[#out + 1] = {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t}
+					end
+				end
+
+				return out
 			end
 
 			-- each sidewalk tile is its own slab laid in rows along the path, showing one stone of the texture, so it can sink and tilt on its own.
@@ -349,37 +489,16 @@ props.AddGenerator(
 				local reaches = {}
 
 				local function reach(s)
-					if reaches[s] then return reaches[s] end
-
-					local ox, oz = path:Point(s, 0)
-					local rx, rz = path:Point(s, side)
-					rx, rz = rx - ox, rz - oz
-					local best = math.huge
-
-					for i = 1, #property - 1 do
-						local a, b = property[i], property[i + 1]
-						local ex, ez = b[1] - a[1], b[2] - a[2]
-						local den = rx * ez - rz * ex
-
-						if math.abs(den) > 1e-9 then
-							local ax, az = a[1] - ox, a[2] - oz
-							local t = (ax * ez - az * ex) / den
-							local u = (ax * rz - az * rx) / den
-
-							if t > 0 and u >= 0 and u <= 1 then best = math.min(best, t) end
-						end
-					end
-
-					reaches[s] = best == math.huge and walk_d or best
+					reaches[s] = reaches[s] or path:Reach(s, side, property, walk_d)
 					return reaches[s]
 				end
 
-				local function sag(x, z)
-					local n = street.Noise(x / config.settle_size, z / config.settle_size, seed + 17) * 0.5 + 0.5
-					return math.max(n * 1.6 - 0.6, 0) ^ 2
-				end
-
 				local gap = config.tile_gap / 2
+				local depth = config.tile_depth + config.settle + 0.02
+
+				for _, heave in ipairs(config.heave) do
+					depth = math.max(depth, config.tile_depth + config.settle + 0.02 + heave[4])
+				end
 
 				for _, segment in ipairs(path.segments) do
 					local far = 0
@@ -408,10 +527,18 @@ props.AddGenerator(
 							local sa, sb = segment.s0 + ta * segment.length, segment.s0 + tb * segment.length
 							local top_a = math.min(d0 + cell_v, reach(sa)) - d0
 							local top_b = math.min(d0 + cell_v, reach(sb)) - d0
+							local sn0, sn1 = segment.s0 + t0 * segment.length, segment.s0 + t1 * segment.length
+							local cx, cz = path:Point((sn0 + sn1) / 2, side * dc)
+							local sunk = -street.SettleLift(config, cx, cz) / math.max(config.settle, 1e-6)
 
-							if tb > ta + 1e-6 and math.max(top_a, top_b) > 2 * gap then
+							if
+								tb > ta + 1e-6 and
+								math.max(top_a, top_b) > 2 * gap and
+								rng:Next() >= config.tile_missing * (
+									0.3 + sunk
+								)
+							then
 								local tile_length = (t1 - t0) * length
-								local sn0, sn1 = segment.s0 + t0 * segment.length, segment.s0 + t1 * segment.length
 								local stone_row = floor(rng:Next() * grid.rows)
 								local u0 = (floor(rng:Next() * grid.tiles) + grid.bond * stone_row) * cell_u
 								local v0 = stone_row * cell_v
@@ -425,30 +552,50 @@ props.AddGenerator(
 									end
 								end
 
+								local pieces = {outline}
+
+								if rng:Next() < config.tile_cracked then
+									local pu, pv = u0 + (0.25 + rng:Next() * 0.5) * cell_u, v0
+									local qu, qv = u0 + (0.25 + rng:Next() * 0.5) * cell_u, v0 + cell_v
+									local nu, nv = qv - pv, pu - qu
+									local norm = math.sqrt(nu * nu + nv * nv)
+									nu, nv = nu / norm, nv / norm
+									local c = pu * nu + pv * nv
+									pieces = {clip(outline, nu, nv, c - gap * 0.5), clip(outline, -nu, -nv, -c - gap * 0.5)}
+								end
+
 								local offset = (rng:Next() * 2 - 1) * config.tile_jitter
 								local tilt_s = (rng:Next() * 2 - 1) * config.tile_tilt
 								local tilt_d = (rng:Next() * 2 - 1) * config.tile_tilt
-								local first = walk:GetVertexCount()
 
-								walk:Slab(
-									{outline},
-									config.tile_depth + config.settle + 0.02,
-									function(u, v, w)
-										local fs, fd = (u - u0) / cell_u, (v - v0) / cell_v
-										local x, z = path:Point(sn0 + fs * (sn1 - sn0), side * (d0 + fd * cell_v))
-										local y = top - config.settle * sag(x, z) + offset + tilt_s * (
-												fs - 0.5
-											) * tile_length + tilt_d * (
-												fd - 0.5
-											) * cell_v
-										return x, y - w, z
-									end,
-									repeat_size,
-									{end_cap = false}
-								)
+								for _, piece in ipairs(pieces) do
+									if #piece >= 3 then
+										local piece_offset = offset + (#pieces > 1 and (rng:Next() * 2 - 1) * config.tile_jitter * 2 or 0)
+										local piece_s = tilt_s + (#pieces > 1 and (rng:Next() * 2 - 1) * config.tile_tilt or 0)
+										local piece_d = tilt_d + (#pieces > 1 and (rng:Next() * 2 - 1) * config.tile_tilt or 0)
+										local first = walk:GetVertexCount()
 
-								for i = first, walk:GetVertexCount() - 1 do
-									walk:SetVertexTextureBlend(i, 0)
+										walk:Slab(
+											{piece},
+											depth,
+											function(u, v, w)
+												local fs, fd = (u - u0) / cell_u, (v - v0) / cell_v
+												local x, z = path:Point(sn0 + fs * (sn1 - sn0), side * (d0 + fd * cell_v))
+												local y = top + street.SettleLift(config, x, z) + piece_offset + piece_s * (
+														fs - 0.5
+													) * tile_length + piece_d * (
+														fd - 0.5
+													) * cell_v
+												return x, y - w, z
+											end,
+											repeat_size,
+											{end_cap = false}
+										)
+
+										for i = first, walk:GetVertexCount() - 1 do
+											walk:SetVertexTextureBlend(i, 0)
+										end
+									end
 								end
 							end
 						end
