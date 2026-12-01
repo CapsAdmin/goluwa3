@@ -62,6 +62,13 @@ local FIELDS = {
 		glsl = "vec3",
 		format = "r32g32b32_sfloat",
 	},
+	{
+		name = "weathering",
+		alias = "WEATHERING",
+		count = 2,
+		glsl = "vec2",
+		format = "r32g32_sfloat",
+	},
 }
 local declarations = {}
 
