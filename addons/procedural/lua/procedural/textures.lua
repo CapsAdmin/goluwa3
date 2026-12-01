@@ -438,8 +438,23 @@ do
 		roughness = {format = "bc5", kind = "linear"},
 		transmission = {format = "bc7", kind = "linear"},
 		blend = {format = "bc5", kind = "linear"},
+		emissive = {format = "bc7", kind = "srgb"},
+		metallic = {format = "bc5", kind = "linear"},
 	}
 	local version
+
+	local function cache_path(text)
+		if not version then
+			-- the compressors' code decides the bytes of every file, so it is hashed whole; this file's share is the glsl and settings below
+			version = crypto.SHA1(
+				fs.read_file("goluwa/render/cutout_texture.lua") .. fs.read_file("goluwa/render/texture_compress.lua")
+			)
+		end
+
+		return CACHE_DIRECTORY .. crypto.SHA1(version .. text):gsub(".", function(c)
+				return ("%02x"):format(c:byte())
+			end) .. ".dds"
+	end
 
 	function textures.BuildData(kind_name, channel, config)
 		local resolved, kind = textures.Resolve(kind_name, config)
@@ -448,20 +463,9 @@ do
 		local width, height = resolved.width, resolved.height
 		local cutout = kind.cutout and channel == "albedo"
 		local compression = COMPRESSION[channel]
-
-		if not version then
-			-- the compressors' code decides the bytes of every file, so it is hashed whole; this file's share is the glsl and settings below
-			version = crypto.SHA1(
-				fs.read_file("goluwa/render/cutout_texture.lua") .. fs.read_file("goluwa/render/texture_compress.lua")
-			)
-		end
-
-		local key = crypto.SHA1(
-			version .. glsl .. channel .. compression.format .. compression.kind .. tostring(kind.wrap) .. tostring(cutout and resolved.atlas or 1)
-		):gsub(".", function(c)
-			return ("%02x"):format(c:byte())
-		end)
-		local path = CACHE_DIRECTORY .. key .. ".dds"
+		local path = cache_path(
+			glsl .. channel .. compression.format .. compression.kind .. tostring(kind.wrap) .. tostring(cutout and resolved.atlas or 1)
+		)
 		local data = fs.read_file(path)
 
 		if not data then
@@ -496,6 +500,50 @@ do
 		end
 
 		return data
+	end
+
+	-- textures drawn some other way than a kind's glsl (signs drawn with render2d): `draw()` returns {channel = rgba8
+	-- pixels} and only runs when a channel is not cached under `key`
+	function textures.Cache(key, channels, width, height, draw)
+		local paths, data = {}, {}
+		local missing = false
+
+		for _, channel in ipairs(channels) do
+			local compression = COMPRESSION[channel]
+			paths[channel] = cache_path(key .. channel .. compression.format .. compression.kind)
+			data[channel] = fs.read_file(paths[channel])
+			missing = missing or not data[channel]
+		end
+
+		if missing then
+			local pixels = draw()
+			assert(fs.create_directory_recursive(CACHE_DIRECTORY))
+
+			for _, channel in ipairs(channels) do
+				local compression = COMPRESSION[channel]
+				data[channel] = texture_compress.Compress{
+					pixels = assert(pixels[channel], "no " .. channel .. " pixels"),
+					width = width,
+					height = height,
+					format = compression.format,
+					kind = compression.kind,
+					wrap = false,
+				}
+				assert(fs.write_file(paths[channel], data[channel]))
+			end
+		end
+
+		local out = {}
+
+		for _, channel in ipairs(channels) do
+			out[channel] = Texture.New{
+				decoded = assert(codec.DecodeData("procedural.dds", data[channel])),
+				srgb = COMPRESSION[channel].kind == "srgb",
+				sampler = CLAMP,
+			}
+		end
+
+		return out
 	end
 
 	function textures.Build(kind_name, channel, config)
