@@ -30,6 +30,7 @@ local InstanceData = ffi.typeof([[struct {
 	float overlay;
 	float weathering;
 }]])
+instances.InstanceData = InstanceData
 instances.MASK_SOLID = 0x01
 instances.MASK_SEE_THROUGH = 0x02
 instances.MASK_DECAL = 0x04
@@ -387,6 +388,7 @@ function instances.SetWeathering(id, weathering)
 
 	data.weathering = weathering
 	data_table:Touch(id)
+	instances.weathering_serial = (instances.weathering_serial or 0) + 1
 end
 
 function instances.SetMask(id, mask, flags)

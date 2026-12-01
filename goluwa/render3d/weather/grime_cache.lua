@@ -6,11 +6,15 @@ local pvars = import("goluwa/cli/pvars.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
+local bridge = import("goluwa/render3d/scene/bridge.lua")
+local system = import("goluwa/system.lua")
 local grime_cache = {}
 grime_cache.CAPACITY = 2 ^ 21
 grime_cache.MAX_REQUESTS = 131072
 grime_cache.LEVELS = 5
 local SWEEP = grime_cache.CAPACITY / 128
+local DATA_STRIDE = ffi.sizeof(instances.InstanceData) / 4
+local DATA_WEATHERING = ffi.offsetof(instances.InstanceData, "weathering") / 4
 local GROUP = 64
 pvars.StartGroup("Rendering", "Grime", {store = false, prefix = "grime_"})
 grime_cache.enabled = pvars.Setup2{
@@ -257,6 +261,7 @@ local function build_pipeline()
 			{"used", "uint64_t"},
 			{"requests", "uint64_t"},
 			{"clear", "uint64_t"},
+			{"data", "uint64_t"},
 			{"cell", "float"},
 			{"frame", "int"},
 			{"keep", "int"},
@@ -277,18 +282,30 @@ local function build_pipeline()
 			#define MASK ]] .. string.format("0x%02Xu", instances.MASK_GI_SOLID) .. [[
 
 			#define CAPACITY ]] .. grime_cache.CAPACITY .. [[u
+			layout(buffer_reference, scalar) readonly buffer GrimeInstanceData { float f[]; };
 			#define SWEEP ]] .. SWEEP .. [[u
 			const vec3 CAVITY[]] .. RAYS .. [[] = vec3[]] .. RAYS .. [[](]] .. vec3_list(hemisphere(RAYS, "z")) .. [[);
 			const vec3 LEDGE[]] .. LEDGE_RAYS .. [[] = vec3[]] .. LEDGE_RAYS .. [[](]] .. vec3_list(ledge) .. [[);
 			const vec3 SKY[]] .. SKY_RAYS .. [[] = vec3[]] .. SKY_RAYS .. [[](]] .. vec3_list(hemisphere(SKY_RAYS, "y")) .. [[);
 
+			float hit_age;
+
+			// distance to the first hit within reach, or reach; hit_age is how long what it hit has stood there (its
+			// weathering age), so grime only gathers against things that have been in place a while
 			float trace(vec3 origin, vec3 dir, float reach) {
 				rayQueryEXT query;
 				rayQueryInitializeEXT(query, grime_tlas, gl_RayFlagsOpaqueEXT, MASK, origin, 0.0, dir, reach);
 
 				while (rayQueryProceedEXT(query)) {}
 
-				return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? reach : rayQueryGetIntersectionTEXT(query, true);
+				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+					hit_age = 0.0;
+					return reach;
+				}
+
+				uint id = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+				hit_age = clamp(GrimeInstanceData(compute.data).f[id * ]] .. DATA_STRIDE .. [[u + ]] .. DATA_WEATHERING .. [[u], 0.0, 1.0);
+				return rayQueryGetIntersectionTEXT(query, true);
 			}
 
 			void main() {
@@ -330,9 +347,9 @@ local function build_pipeline()
 				float far_occlusion = 0.0;
 
 				for (int k = 0; k < ]] .. RAYS .. [[; k++) {
-					float t = trace(origin, t1 * CAVITY[k].x + t2 * CAVITY[k].y + n * CAVITY[k].z, 0.5);
-					near_occlusion += 1.0 - min(t, 0.12) / 0.12;
-					far_occlusion += 1.0 - t / 0.5;
+					float t = trace(origin, t1 * CAVITY[k].x + t2 * CAVITY[k].y + n * CAVITY[k].z, 0.35);
+					near_occlusion += (1.0 - min(t, 0.12) / 0.12) * hit_age;
+					far_occlusion += (1.0 - t / 0.35) * hit_age;
 				}
 
 				float cavity = min(max(near_occlusion, far_occlusion) / float(]] .. RAYS .. [[) * 2.0, 1.0);
@@ -340,7 +357,7 @@ local function build_pipeline()
 
 				for (int k = 0; k < ]] .. LEDGE_RAYS .. [[; k++) {
 					vec3 dir = normalize(LEDGE[k] - n * dot(LEDGE[k], n) + n * 0.15);
-					ledge = max(ledge, 1.0 - trace(origin, dir, 3.0) / 3.0);
+					ledge = max(ledge, (1.0 - trace(origin, dir, 3.0) / 3.0) * hit_age);
 				}
 
 				float open = 0.0;
@@ -399,6 +416,7 @@ local function get_state()
 		used = used:GetDeviceAddress(),
 		requests = {requests[1]:GetDeviceAddress(), requests[2]:GetDeviceAddress()},
 		pipeline = build_pipeline(),
+		dirty_queue = bridge.CreateDirtyQueue(true),
 		params = {},
 		sweep = 0,
 		frame = 1,
@@ -419,11 +437,26 @@ function grime_cache.Update(cmd)
 	if not tlas then return end
 
 	local s = get_state()
+	-- what a cell holds depends on everything static around it and how long it has stood there, so once the static
+	-- scene or an age changed and has been still for a moment the cache starts over
+	local all, boxes = bridge.ConsumeDirty(s.dirty_queue)
+
+	if all or boxes[1] or s.weathering_serial ~= instances.weathering_serial then
+		s.weathering_serial = instances.weathering_serial
+		s.changed = system.GetElapsedTime()
+	end
+
+	if s.changed and system.GetElapsedTime() - s.changed > 0.5 then
+		s.changed = nil
+		cmd:FillBuffer(s.buffers[1], 0, s.buffers[1].size, 0)
+	end
+
 	s.frame = s.frame + 1
 	local params = s.params
 	params.entries, params.used = s.entries, s.used
 	params.requests = s.requests[(s.frame - 1) % 2 + 1]
 	params.clear = s.requests[s.frame % 2 + 1]
+	params.data = instances.GetDataTable():GetAddress()
 	params.cell = cell:Get()
 	params.frame = s.frame
 	params.keep = keep_frames:Get()
