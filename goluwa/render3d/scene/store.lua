@@ -39,33 +39,6 @@ function store.CreateTable(config)
 	return self
 end
 
-local record_grow_copy, copy_grown
-
-do
-	local region = BufferCopy(1)
-
-	function record_grow_copy(cmd, old, new, old_size, new_size)
-		region[0].srcOffset = 0
-		region[0].dstOffset = 0
-		region[0].size = old_size
-		cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "transfer", memoryBarrier = true}
-		cmd:CopyBuffer(old, new, region, 1)
-		cmd:FillBuffer(new, old_size, new_size - old_size, 0)
-		cmd:PipelineBarrier{srcStage = "transfer", dstStage = "all_commands", memoryBarrier = true}
-	end
-
-	-- rows the gpu writes (scatter's) and uploads recorded earlier this frame exist only in the old buffer, so the grown one is copied from it on the gpu
-	function copy_grown(self, old, new, old_size, new_size)
-		local cmd = render.GetCommandBuffer()
-
-		if cmd and not cmd.is_rendering and not self.grown_from then
-			record_grow_copy(cmd, old, new, old_size, new_size)
-		else
-			self.grown_from = self.grown_from or {buffer = old, size = old_size}
-		end
-	end
-end
-
 function Table:Reserve(capacity)
 	if capacity <= self.capacity then return end
 
@@ -91,14 +64,10 @@ function Table:Reserve(capacity)
 		render.GetDevice():WaitIdle()
 		ffi.copy(ptr, self.ptr, self.capacity * self.row_size)
 
+		-- rows the gpu writes (scatter's) and uploads already recorded exist only in the old buffer, so it is copied on the gpu. a table can grow from
+		-- anywhere (a thread pool job finishing inside pipeline creation), so the copy waits for the next flush, which records into the command buffer that reads the table
 		if self.staged then
-			copy_grown(
-				self,
-				self.buffer,
-				buffer,
-				self.capacity * self.row_size,
-				capacity * self.row_size
-			)
+			self.grown_from = self.grown_from or {buffer = self.buffer, size = self.capacity * self.row_size}
 		end
 
 		retired[#retired + 1] = {buffer = self.buffer, frame = system.GetFrameNumber()}
@@ -248,7 +217,14 @@ do
 
 		for rows in pairs(staged_tables) do
 			if rows.grown_from then
-				record_grow_copy(cmd, rows.grown_from.buffer, rows.buffer, rows.grown_from.size, rows:GetSize())
+				local old_size = rows.grown_from.size
+				regions[0].srcOffset = 0
+				regions[0].dstOffset = 0
+				regions[0].size = old_size
+				cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "transfer", memoryBarrier = true}
+				cmd:CopyBuffer(rows.grown_from.buffer, rows.buffer, regions, 1)
+				cmd:FillBuffer(rows.buffer, old_size, rows:GetSize() - old_size, 0)
+				cmd:PipelineBarrier{srcStage = "transfer", dstStage = "all_commands", memoryBarrier = true}
 				rows.grown_from = nil
 			end
 
