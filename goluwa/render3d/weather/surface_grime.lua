@@ -428,6 +428,9 @@ function surface_grime.GetGLSL(block_name)
 			float moss = s.moss * level_ground * grime_cover((spread - 0.55) * 1.6, mix(lumps, stain, 0.35), 0.1);
 			float moss_density = grime_cover_depth((spread - 0.55) * 1.6, mix(lumps, stain, 0.35), 0.1, 0.35);
 			moss *= mix(0.8, 1.0, moss_density);
+			// years of dirt, rotted leaves and roots turn the seams and the foot of walls into dark soil, which is what the
+			// bigger weeds and grass of the weathering scatter set grow out of
+			float humus = s.moss * level_ground * smoothstep(0.4, 0.9, instance_age) * grime_cover((cavity * 1.6 + low * 0.6) * mix(0.7, 1.3, shelter) - 0.45, mix(stain, grain, 0.4), 0.25);
 			float algae = s.moss * level_ground * grime_cover((spread - 0.4) * 1.4, stain, 0.25) * 0.55;
 			// moss is a pile of tiny fronds: a much finer grain over the cushions, tips paler than the gaps, and thinner
 			// toward its border so it rises out of the ground instead of standing on it
@@ -463,6 +466,7 @@ function surface_grime.GetGLSL(block_name)
 			vec3 thin_mould = s.albedo * mix(vec3(0.55, 0.56, 0.5), vec3(0.5, 0.58, 0.4), clamp(green, 0.0, 1.0));
 			s.albedo = mix(s.albedo, mix(thin_mould, growth_color, smoothstep(0.0, 1.0, mould_density)), mould);
 			s.albedo = mix(s.albedo, s.albedo * vec3(0.5, 0.6, 0.42), algae);
+			s.albedo = mix(s.albedo, vec3(0.05, 0.042, 0.034) * (0.75 + 0.5 * grain), humus * 0.85);
 			s.albedo = mix(s.albedo, moss_color, moss);
 			s.metallic *= 1.0 - max(max(max(max(dirt, dust), chip), splash), max(max(moss, algae), mould)) * 0.85;
 			// thin stains keep the relief and roughness of what they cover and only add to it; dust, mud and moss bury them
@@ -471,7 +475,7 @@ function surface_grime.GetGLSL(block_name)
 			rough = mix(rough, max(rough, 0.75), chip * 0.8);
 			rough = mix(rough, mix(0.7, 0.95, grain), mould * 0.8);
 			rough = mix(rough, 0.82 + 0.15 * grain, max(dust, splash) * 0.9);
-			rough = mix(rough, 1.0, max(moss, algae * 0.5));
+			rough = mix(rough, 1.0, max(max(moss, algae * 0.5), humus * 0.9));
 			s.roughness_alpha = rough * rough;
 			// organic growth and caked dirt are matte: they would otherwise mirror the bright ground at grazing angles
 			s.specular *= 1.0 - max(max(mould, moss), dirt * 0.5) * 0.8;
