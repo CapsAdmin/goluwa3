@@ -10,7 +10,7 @@ import("lua/props/utility.lua")
 props.gallery_blocks = {
 	{category = "furniture", spacing = 2.4, columns = 8},
 	{category = "household", spacing = 0.8, columns = 8},
-	{category = "street", spacing = 14, columns = 1, gap = 6},
+	{category = "street", spacing = 20, columns = 1, gap = 6},
 	{category = "building", spacing = 4, columns = 6},
 }
 props.RegisterAll()

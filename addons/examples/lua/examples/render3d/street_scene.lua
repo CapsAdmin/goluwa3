@@ -74,7 +74,7 @@ local street = props.RegisterModel(
 	"street_strip",
 	{
 		seed = 4,
-		length = LENGTH,
+		path = {start = {-LENGTH / 2, 0}, heading = 0, {length = LENGTH}},
 		width = ROAD,
 		sidewalk = SIDEWALK,
 		sidewalk_material = "paving_bluestone",

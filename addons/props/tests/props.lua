@@ -119,3 +119,31 @@ T.Test3D("every props preset has collision that stands on the ground inside the 
 		end
 	end
 end)
+
+T.Test3D("a street path chains straights and arcs and offsets its sharp corners", function()
+	local street = import("lua/props/street.lua")
+	local path = street.Path{
+		start = {0, 0},
+		heading = 0,
+		{length = 10},
+		{radius = 5, angle = 90},
+		{length = 10},
+	}
+	T(path.length)["~"](20 + 5 * math.pi / 2, 1e-9)
+	local x, z, heading = path:Frame(path.length)
+	T(x)["~"](15, 1e-9)
+	T(z)["~"](15, 1e-9)
+	T(heading)["~"](math.pi / 2, 1e-9)
+	x, z = path:Frame(10 + 5 * math.pi / 4)
+	T(math.sqrt((x - 10) ^ 2 + (z - 5) ^ 2))["~"](5, 1e-9)
+	x, z = path:Point(5, 2)
+	T(x)["~"](5, 1e-9)
+	T(z)["~"](2, 1e-9)
+	local offset = path:Offset(2)
+	T(#offset)["=="](3)
+
+	for i, expected in ipairs{{0, 2}, {13, 2}, {13, 15}} do
+		T(offset[i][1])["~"](expected[1], 1e-9)
+		T(offset[i][2])["~"](expected[2], 1e-9)
+	end
+end)

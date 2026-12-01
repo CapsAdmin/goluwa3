@@ -49,13 +49,143 @@ function street.Dust(config, seed, x, z, edges)
 	return config.dust + edge * config.edge_dust + broad * config.dust_variation - tracks * config.track_clean
 end
 
+do
+	local Path = {}
+	Path.__index = Path
+
+	function street.Path(definition)
+		local self = setmetatable({segments = {}, length = 0}, Path)
+		local x, z, heading = definition.start[1], definition.start[2], math.rad(definition.heading)
+
+		for _, piece in ipairs(definition) do
+			local segment = {s0 = self.length, x = x, z = z, heading = heading}
+
+			if piece.radius then
+				assert(math.abs(piece.angle) < 180, "a path arc turns less than 180 degrees")
+				segment.radius = piece.radius
+				segment.angle = math.rad(piece.angle)
+				segment.sign = piece.angle > 0 and 1 or -1
+				segment.length = piece.radius * math.abs(segment.angle)
+			else
+				segment.length = piece.length
+			end
+
+			self.segments[#self.segments + 1] = segment
+			self.length = self.length + segment.length
+			x, z, heading = self:Frame(self.length)
+		end
+
+		return self
+	end
+
+	function Path:Segment(s)
+		for _, segment in ipairs(self.segments) do
+			if s <= segment.s0 + segment.length then return segment end
+		end
+
+		return self.segments[#self.segments]
+	end
+
+	function Path:Frame(s)
+		local segment = self:Segment(s)
+		local t = s - segment.s0
+		local h = segment.heading
+
+		if not segment.radius then
+			return segment.x + cos(h) * t, segment.z + sin(h) * t, h
+		end
+
+		local r, sign = segment.radius, segment.sign
+		local cx, cz = segment.x - sin(h) * r * sign, segment.z + cos(h) * r * sign
+		local now = h + sign * t / r
+		return cx + sin(now) * r * sign, cz - cos(now) * r * sign, now
+	end
+
+	function Path:Point(s, d)
+		local x, z, h = self:Frame(s)
+		return x - sin(h) * d, z + cos(h) * d, h
+	end
+
+	function Path:Corners()
+		local out = {{self.segments[1].x, self.segments[1].z}}
+
+		for _, segment in ipairs(self.segments) do
+			if segment.radius then
+				local reach = segment.radius * math.tan(math.abs(segment.angle) / 2)
+				out[#out + 1] = {
+					segment.x + cos(segment.heading) * reach,
+					segment.z + sin(segment.heading) * reach,
+				}
+			end
+		end
+
+		local x, z = self:Frame(self.length)
+		out[#out + 1] = {x, z}
+		return out
+	end
+
+	function Path:Offset(d)
+		local corners = self:Corners()
+		local out = {}
+
+		for i, p in ipairs(corners) do
+			local a, b = corners[math.max(i - 1, 1)], corners[math.min(i + 1, #corners)]
+			local nx, nz = 0, 0
+
+			for _, edge in ipairs{{a, p}, {p, b}} do
+				local dx, dz = edge[2][1] - edge[1][1], edge[2][2] - edge[1][2]
+				local length = math.sqrt(dx * dx + dz * dz)
+
+				if length > 0 then
+					local ex, ez = -dz / length, dx / length
+
+					if nx == 0 and nz == 0 then
+						nx, nz = ex, ez
+					else
+						local k = 1 / (1 + nx * ex + nz * ez)
+						nx, nz = (nx + ex) * k, (nz + ez) * k
+					end
+				end
+			end
+
+			out[i] = {p[1] + nx * d, p[2] + nz * d}
+		end
+
+		return out
+	end
+
+	function Path:Breaks(spacing, d, arc_spacing, arc_step)
+		local out = {}
+
+		for _, segment in ipairs(self.segments) do
+			local count
+
+			if segment.radius then
+				local length = math.abs(segment.angle) * (segment.radius - segment.sign * d)
+				count = math.max(floor(length / arc_spacing + 0.5), math.ceil(math.abs(segment.angle) / arc_step))
+			else
+				count = floor(segment.length / spacing + 0.5)
+			end
+
+			count = math.max(count, 1)
+
+			for k = 0, count - 1 do
+				out[#out + 1] = segment.s0 + k / count * segment.length
+			end
+		end
+
+		out[#out + 1] = self.length
+		return out
+	end
+end
+
 props.AddGenerator(
 	"street_strip",
 	{
 		category = "street",
 		defaults = {
 			age = 0,
-			length = 20,
+			path = {start = {-10, 0}, heading = 0, {length = 20}},
 			width = 6,
 			cell = 0.25,
 			curb = "slanted",
@@ -64,6 +194,7 @@ props.AddGenerator(
 			curb_top = 0.2,
 			curb_run = 0.07,
 			curb_length = 1,
+			curb_arc_length = 0.5,
 			gutter = 0.26,
 			gutter_length = 0.5,
 			gutter_height = 0.02,
@@ -83,24 +214,49 @@ props.AddGenerator(
 			sidewalk_material = "paving_paver",
 		},
 		build = function(config, rng)
-			local road, curbs, walk = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
+			local road, curbs, gutter, walk = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
 			local collision = Collision.New()
-			local L, W = config.length, config.width
+			local path = street.Path(config.path)
+			local L, W = path.length, config.width
 			local seed = rng:Next() * 1000
-			local columns, rows = floor(L / config.cell + 0.5), floor(W / config.cell + 0.5)
+			local across, along = floor(W / config.cell + 0.5), floor(L / config.cell + 0.5)
 			local road_y = 0.01
 			local tile = props.paving[config.road_material:gsub("_dusted$", "")]
-			local first = road:Patch(rows, columns, function(t, s)
-				local x, z = (s - 0.5) * L, (t - 0.5) * W
+			local first = road:Patch(across, along, function(t, s)
+				local x, z = path:Point(s * L, (t - 0.5) * W)
 				return x, road_y, z, x / tile, z / tile
 			end)
 
-			for i = first, road:GetVertexCount() - 1 do
-				local x, _, z = road:GetPosition(i)
-				road:SetVertexTextureBlend(i, street.Dust(config, seed, x, z, {z + W / 2, W / 2 - z}))
+			for j = 0, along do
+				for i = 0, across do
+					local d = (i / across - 0.5) * W
+					road:SetVertexTextureBlend(
+						first + j * (across + 1) + i,
+						street.Dust(config, seed, j / along * L, d, {d + W / 2, W / 2 - d})
+					)
+				end
 			end
 
-			collision:Box(0, road_y / 2, 0, L, road_y, W)
+			local pieces = path:Breaks(math.huge, 0, math.huge, math.rad(10))
+
+			local function region(s0, s1, d0, d1, y0, y1)
+				local points = {}
+
+				for _, s in ipairs{s0, s1} do
+					for _, d in ipairs{d0, d1} do
+						local x, z = path:Point(s, d)
+						points[#points + 1] = {x, y0, z}
+						points[#points + 1] = {x, y1, z}
+					end
+				end
+
+				collision:Points(points)
+			end
+
+			for k = 1, #pieces - 1 do
+				region(pieces[k], pieces[k + 1], -W / 2, W / 2, 0, road_y)
+			end
+
 			local h, gh, gw = config.curb_height, config.gutter_height, config.gutter
 			local profile
 
@@ -120,71 +276,131 @@ props.AddGenerator(
 				profile = {{0, 0}, {0, h - 0.012}, {0.012, h}, {cw - 0.012, h}, {cw, h - 0.012}, {cw, 0}}
 			end
 
-			local cw = profile[#profile][1]
-			local count = floor(L / config.curb_length + 0.5)
-			local stone = L / count
-			local per_stone = math.max(1, floor(stone / config.gutter_length + 0.5))
-			local slab = stone / per_stone
-			local gutter = MeshBuilder.New()
+			local gutter_profile = {
+				{0.0035, 0},
+				{0.0035, gh - 0.003},
+				{0.0065, gh},
+				{gw - 0.0065, gh},
+				{gw - 0.0035, gh - 0.003},
+				{gw - 0.0035, 0},
+			}
+			local curb_d = W / 2 + gw
+			local back_d = curb_d + profile[#profile][1]
+			local walk_d = back_d + config.sidewalk
+			local walk_tile = props.paving[config.sidewalk_material]
+			local top = h - 0.005
+
+			for _, segment in ipairs(path.segments) do
+				assert(
+					not segment.radius or segment.radius > back_d,
+					"street arcs need a radius beyond the curbs"
+				)
+			end
+
+			local function stone(mesh, contour, sa, sb, offset, side, tile_size)
+				local ax, az = path:Point(sa, side * offset)
+				local bx, bz = path:Point(sb, side * offset)
+				local length = math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
+
+				mesh:Slab(
+					{contour},
+					length,
+					function(u, v, w)
+						local x0, z0 = path:Point(sa, side * (offset + u))
+						local x1, z1 = path:Point(sb, side * (offset + u))
+						local t = w / length
+						return x0 + (x1 - x0) * t, v, z0 + (z1 - z0) * t
+					end,
+					tile_size
+				)
+
+				return length
+			end
 
 			for _, side in ipairs{-1, 1} do
-				local z1 = W / 2 + gw
-				local edges = {}
+				local stones = path:Breaks(config.curb_length, side * curb_d, config.curb_arc_length, math.huge)
 
-				for k = 0, count * per_stone do
-					edges[#edges + 1] = -L / 2 + k * slab
-				end
+				for k = 1, #stones - 1 do
+					local a, b = stones[k], stones[k + 1]
+					local length = stone(curbs, profile, a + 0.003, b - 0.003, curb_d, side, 0.5)
+					local count = math.max(1, floor(length / config.gutter_length + 0.5))
 
-				for k = 1, #edges - 1 do
-					local a, b = edges[k], edges[k + 1]
-					gutter:Box(
-						(a + b) / 2,
-						gh / 2,
-						side * (W / 2 + gw / 2),
-						b - a - 0.007,
-						gh,
-						gw - 0.007,
-						0.004,
-						0.5
-					)
-				end
-
-				collision:Box(0, gh / 2, side * (W / 2 + gw / 2), L, gh, gw)
-
-				for k = 0, count - 1 do
-					local x0 = -L / 2 + k * stone + 0.003
-
-					curbs:Slab(
-						{profile},
-						stone - 0.006,
-						function(u, v, w)
-							return x0 + w, v, side * (z1 + u)
-						end,
-						0.5
-					)
-				end
-
-				local hull = {}
-
-				for _, p in ipairs(profile) do
-					for _, x in ipairs{-L / 2, L / 2} do
-						hull[#hull + 1] = {x, p[2], side * (z1 + p[1])}
+					for i = 0, count - 1 do
+						stone(
+							gutter,
+							gutter_profile,
+							a + (b - a) * i / count + 0.0035,
+							a + (b - a) * (i + 1) / count - 0.0035,
+							W / 2,
+							side,
+							0.5
+						)
 					end
 				end
 
-				collision:Points(hull)
-				local walk_z = side * (W / 2 + gw + cw + config.sidewalk / 2)
-				local walk_tile = props.paving[config.sidewalk_material]
-				local walk_first = walk:Patch(4, columns, function(t, s)
-					local x, zz = (s - 0.5) * L, walk_z + (t - 0.5) * config.sidewalk
-					return x, h - 0.005, zz, x / walk_tile, zz / walk_tile
-				end)
+				for k = 1, #pieces - 1 do
+					local hull = {}
 
-				for i = walk_first, walk:GetVertexCount() - 1 do
-					walk:SetVertexTextureBlend(i, 0)
+					for _, p in ipairs(profile) do
+						for _, s in ipairs{pieces[k], pieces[k + 1]} do
+							local x, z = path:Point(s, side * (curb_d + p[1]))
+							hull[#hull + 1] = {x, p[2], z}
+						end
+					end
+
+					collision:Points(hull)
+					region(pieces[k], pieces[k + 1], side * W / 2, side * curb_d, 0, gh)
 				end
 
-				collision:Box(0, (h - 0.005) / 2, walk_z, L, h - 0.005, config.sidewalk)
+				local property = path:Offset(side * walk_d)
+
+				for _, breaks in ipairs{stones, pieces} do
+					local outline = {}
+
+					for _, s in ipairs(breaks) do
+						local x, z = path:Point(s, side * back_d)
+						outline[#outline + 1] = {x, z}
+					end
+
+					for i = #property, 1, -1 do
+						outline[#outline + 1] = property[i]
+					end
+
+					if breaks == stones then
+						local walk_first = walk:GetVertexCount()
+
+						walk:Slab(
+							{outline},
+							top,
+							function(u, v, w)
+								return u, top - w, v
+							end,
+							walk_tile,
+							{end_cap = false}
+						)
+
+						for i = walk_first, walk:GetVertexCount() - 1 do
+							walk:SetVertexTextureBlend(i, 0)
+						end
+					else
+						local points, triangles = MeshBuilder.Triangulate({outline})
+
+						for _, t in ipairs(triangles) do
+							local a, b, c = points[t[1]], points[t[2]], points[t[3]]
+
+							if math.abs((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])) > 1e-3 then
+								local prism = {}
+
+								for _, p in ipairs{a, b, c} do
+									prism[#prism + 1] = {p[1], 0, p[2]}
+									prism[#prism + 1] = {p[1], top, p[2]}
+								end
+
+								collision:Points(prism)
+							end
+						end
+					end
+				end
 			end
 
 			return {
@@ -438,7 +654,10 @@ props.AddGenerator(
 
 			collision:Points(points)
 			return {
-				{mesh = mesh:Build{name = "props_ramp", static = true}, material = props.GetMaterial(config.material, config.age)},
+				{
+					mesh = mesh:Build{name = "props_ramp", static = true},
+					material = props.GetMaterial(config.material, config.age),
+				},
 				physics = collision:Build{
 					MotionType = "static",
 					CollisionMargin = furniture.MARGIN,
@@ -473,9 +692,30 @@ props.AddPreset(
 		dust_variation = 0.2,
 	}
 )
+props.AddPreset(
+	"street",
+	"street_bend",
+	"street_strip",
+	{
+		seed = 5,
+		path = {
+			start = {-8, -4},
+			heading = 0,
+			{length = 5},
+			{radius = 9, angle = 50},
+			{length = 4},
+		},
+		sidewalk_material = "paving_bluestone",
+	}
+)
 props.AddPreset("street", "tree_grate", "tree_grate", {seed = 1})
 props.AddPreset("street", "tree_planter", "tree_planter", {seed = 1})
 props.AddPreset("street", "tree_planter_long", "tree_planter", {seed = 2, width = 2.4})
 props.AddPreset("street", "ramp_house", "ramp", {seed = 1})
-props.AddPreset("street", "ramp_curb", "ramp", {seed = 2, width = 1.4, depth = 0.6, height = 0.14})
+props.AddPreset(
+	"street",
+	"ramp_curb",
+	"ramp",
+	{seed = 2, width = 1.4, depth = 0.6, height = 0.14}
+)
 return street
