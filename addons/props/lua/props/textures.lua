@@ -587,4 +587,38 @@ Surface surface_at(vec2 uv) {
 ]],
 	}
 )
+textures.AddKind(
+	"ceramic",
+	{
+		wrap = true,
+		defaults = {
+			color = {0.9, 0.9, 0.88},
+			color_paint = {0.12, 0.22, 0.55},
+			paint = 1,
+			bands = 3,
+			roughness = 0.1,
+			bump = 0.002,
+			dirt = 0.2,
+			color_dirt = {0.35, 0.3, 0.24},
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	float tone = fbm(uv * 3.0, ivec2(3), 4);
+	vec3 albedo = COLOR * (0.97 + 0.05 * tone);
+	float band = fract(uv.y * BANDS);
+	float rings = 1.0 - smoothstep(0.012, 0.025, min(abs(band - 0.08), abs(band - 0.14)));
+	float field = smoothstep(0.2, 0.24, band) * (1.0 - smoothstep(0.9, 0.94, band));
+	vec2 warp = vec2(fbm(uv * 4.0 + 3.0, ivec2(4), 3), fbm(uv * 4.0 + 8.0, ivec2(4), 3)) * 0.12;
+	float petals = smoothstep(0.08, 0.22, fbm(uv * 10.0 + warp * 10.0, ivec2(10), 4));
+	float strokes = 1.0 - smoothstep(0.02, 0.06, abs(fbm(uv * 6.0 + warp * 6.0 + 17.0, ivec2(6), 4)));
+	float motif = max(petals, strokes * 0.8) * field;
+	float paint = clamp(max(rings, motif), 0.0, 1.0) * PAINT;
+	albedo = mix(albedo, COLOR_PAINT * (0.75 + 0.4 * tone), paint);
+	float dirt = smoothstep(0.35, 0.9, fbm(uv * 5.0 + 21.0, ivec2(5), 5) * 0.5 + 0.5) * DIRT;
+	albedo = mix(albedo, albedo * COLOR_DIRT * 1.8, dirt * 0.6);
+	return surface(albedo, 1.0, 0.5 + paint * 0.04, ROUGHNESS + dirt * 0.4, 0.0);
+}
+]],
+	}
+)
 return textures

@@ -351,6 +351,68 @@ for name, plaster in pairs{
 	surface("plaster", plaster, {name = name, config = PLAIN, surface = "concrete"})
 end
 
+for name, ceramic in pairs{
+	ceramic_blue_white = {seed = 100},
+	ceramic_celadon = {
+		seed = 101,
+		color = {0.55, 0.68, 0.58},
+		color_paint = {0.3, 0.42, 0.34},
+		paint = 0.6,
+		bands = 2,
+	},
+	ceramic_brown = {
+		seed = 102,
+		color = {0.3, 0.16, 0.08},
+		color_paint = {0.62, 0.42, 0.2},
+		paint = 0.5,
+		roughness = 0.18,
+	},
+	ceramic_cobalt = {
+		seed = 103,
+		color = {0.1, 0.2, 0.5},
+		color_paint = {0.85, 0.85, 0.82},
+		paint = 0.7,
+		bands = 2,
+	},
+} do
+	surface("ceramic", ceramic, {name = name, config = PLAIN, surface = "porcelain"})
+end
+
+for name, clay in pairs{
+	terracotta = {
+		seed = 104,
+		color = {0.6, 0.31, 0.19},
+		color_chip = {0.7, 0.42, 0.28},
+		color_chip2 = {0.5, 0.24, 0.15},
+		color_chip3 = {0.35, 0.18, 0.12},
+		color_grime = {0.62, 0.6, 0.55},
+		chips = 0.25,
+		small = 260,
+		large = 120,
+		roughness = 0.9,
+		grime = 0.35,
+	},
+	brick = {
+		seed = 105,
+		color = {0.52, 0.22, 0.15},
+		color_chip = {0.62, 0.34, 0.24},
+		color_chip2 = {0.4, 0.17, 0.12},
+		color_chip3 = {0.25, 0.12, 0.09},
+		color_grime = {0.4, 0.36, 0.32},
+		chips = 0.4,
+		small = 220,
+		large = 90,
+		roughness = 0.92,
+		grime = 0.45,
+	},
+} do
+	surface(
+		"terrazzo",
+		clay,
+		{name = name, config = PLAIN, surface = name == "brick" and "brick" or "pottery"}
+	)
+end
+
 props.paving = {}
 local TILE_SIZE = {paving_square_grey = 0.15, paving_bluestone = 0.6}
 
@@ -593,6 +655,12 @@ do
 		config.grime = get(config, defaults, "grime") + age * 0.6
 		config.mould = get(config, defaults, "mould") + age * 0.5
 		config.cracks = get(config, defaults, "cracks") + age * 0.4
+		return config
+	end)
+
+	props.AddAging("ceramic", function(config, age, defaults)
+		config.dirt = get(config, defaults, "dirt") + age * 0.6
+		config.roughness = get(config, defaults, "roughness") + age * 0.2
 		return config
 	end)
 
