@@ -169,7 +169,7 @@ local function sort_contour_info(a, b)
 	return math.abs(a.area) > math.abs(b.area)
 end
 
-function math2d.TriangulateContoursEvenOdd(contours)
+function math2d.GroupContoursEvenOdd(contours)
 	local contour_info = {}
 
 	for _, contour in ipairs(contours) do
@@ -233,6 +233,11 @@ function math2d.TriangulateContoursEvenOdd(contours)
 		end
 	end
 
+	return shells
+end
+
+function math2d.TriangulateContoursEvenOdd(contours)
+	local shells = math2d.GroupContoursEvenOdd(contours)
 	local final_triangles = {}
 
 	for _, shell_info in ipairs(shells) do

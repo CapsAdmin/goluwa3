@@ -315,6 +315,7 @@ local function build_glyph(font_obj, ascent, inv_upem, char_code)
 			y_max = 0,
 			glyph_data = glyph_data,
 			poly = nil,
+			contours = {},
 			points = nil,
 			end_pts_of_contours = nil,
 		}
@@ -401,6 +402,7 @@ local function build_glyph(font_obj, ascent, inv_upem, char_code)
 		y_max = y_max,
 		glyph_data = glyph_data,
 		poly = poly,
+		contours = unique_contours,
 		points = glyph_data and glyph_data.points,
 		end_pts_of_contours = glyph_data and glyph_data.end_pts_of_contours,
 	}
