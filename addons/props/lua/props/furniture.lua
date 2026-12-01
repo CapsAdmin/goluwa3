@@ -1703,4 +1703,187 @@ props.AddPreset(
 	{seed = 8, canopy = false, age = 0.75}
 )
 props.AddPreset("furniture", "table_plastic_blue", "plastic_table", {seed = 1})
+props.AddGenerator(
+	"plastic_chair",
+	{
+		category = "furniture",
+		defaults = {
+			age = 0,
+			seat_height = 0.44,
+			seat_width = 0.42,
+			seat_depth = 0.4,
+			seat_thickness = 0.022,
+			skirt = 0.045,
+			back_height = 0.8,
+			back_panel = 0.28,
+			recline = 12,
+			curve = 0.45,
+			slots = 2,
+			leg = 0.018,
+			splay = 0.025,
+			stretcher = 0.13,
+			mass = 1.1,
+			material = "plastic_blue",
+			tile = 0.25,
+		},
+		build = function(config)
+			local mesh = MeshBuilder.New()
+			local collision = Collision.New()
+			local sh, hw, hd = config.seat_height, config.seat_width / 2, config.seat_depth / 2
+			local t, leg = config.seat_thickness, config.leg
+			local outline = MeshBuilder.Subdivide(furniture.RoundedRect(hw, hd, 0.05, 4), 0.03)
+
+			mesh:Slab({outline}, t, function(u, v, w)
+				return u, sh - w, v
+			end, config.tile)
+
+			mesh:Slab(
+				{outline, furniture.RoundedRect(hw - 0.01, hd - 0.01, 0.04, 4)},
+				config.skirt,
+				function(u, v, w)
+					return u, sh - t - w, v
+				end,
+				config.tile
+			)
+
+			collision:Box(0, sh - (t + config.skirt) / 2, 0, hw * 2, t + config.skirt, hd * 2)
+			local lean = math.tan(math.rad(config.recline))
+			local inset = 0.035
+			local feet, tops = {}, {}
+
+			for _, sx in ipairs{-1, 1} do
+				for _, sz in ipairs{-1, 1} do
+					local top = {sx * (hw - inset), sh - t, sz * (hd - inset)}
+					local foot = {sx * (hw - inset + config.splay), 0, sz * (hd - inset + config.splay)}
+					feet[#feet + 1] = foot
+					tops[#tops + 1] = top
+					mesh:Tube(
+						{
+							{top[1], top[2], top[3], leg, 0, 0, 1},
+							{foot[1], leg * 0.7 + 0.004, foot[3], leg * 0.8, 0, 0, 1},
+							{foot[1], leg * 0.7, foot[3], leg * 0.7, 0, 0, 1},
+						},
+						{sides = 8, u_repeat = 1, v_length = config.tile, cap = true}
+					)
+					collision:Tube({foot[1], leg * 0.1, foot[3]}, top, leg)
+
+					if sz > 0 then
+						local post_top = {
+							sx * (
+								hw - inset - 0.01
+							),
+							config.back_height,
+							hd - inset + (
+								config.back_height - sh
+							) * lean,
+						}
+						mesh:Tube(
+							{
+								{top[1], sh - t, top[3], leg, 0, 0, 1},
+								{post_top[1], post_top[2] - 0.01, post_top[3], leg * 0.85, 0, 0, 1},
+							},
+							{sides = 8, u_repeat = 1, v_length = config.tile, cap = true}
+						)
+					end
+				end
+			end
+
+			for _, pair in ipairs{{1, 2}, {3, 4}, {1, 3}} do
+				local ring = {}
+
+				for _, index in ipairs(pair) do
+					local foot, top = feet[index], tops[index]
+					local k = config.stretcher / top[2]
+					ring[#ring + 1] = {
+						foot[1] + (
+							top[1] - foot[1]
+						) * k,
+						config.stretcher,
+						foot[3] + (
+							top[3] - foot[3]
+						) * k,
+						leg * 0.6,
+						0,
+						0,
+						1,
+					}
+				end
+
+				mesh:Tube(ring, {sides = 6, u_repeat = 1, v_length = config.tile, cap = true})
+			end
+
+			local panel = config.back_panel
+			local half = hw - inset + 0.01
+			local contours = {MeshBuilder.Subdivide(furniture.RoundedRect(half, panel / 2, 0.04, 4), 0.025)}
+			local slot_h = panel * 0.12
+
+			for i = 1, config.slots do
+				local center = -panel / 2 + panel * i / (config.slots + 1)
+				local slot = {}
+
+				for _, p in ipairs(furniture.RoundedRect(half * 0.62, slot_h / 2, slot_h / 2 - 0.001, 4)) do
+					slot[#slot + 1] = {p[1], p[2] + center}
+				end
+
+				contours[#contours + 1] = slot
+			end
+
+			local y0 = config.back_height - panel / 2
+			local radius = config.curve
+
+			local function back(u, v, w)
+				local y = y0 + v
+				local z = hd - inset + (y - sh) * lean - leg + w
+				local angle = u / radius
+				return sin(angle) * radius, y, z - (1 - cos(angle)) * radius
+			end
+
+			mesh:Slab(contours, 0.012, back, config.tile)
+			local hull = {}
+
+			for _, u in ipairs{-half, 0, half} do
+				for _, v in ipairs{-panel / 2, panel / 2} do
+					for _, w in ipairs{0, 0.012} do
+						hull[#hull + 1] = {back(u, v, w)}
+					end
+				end
+			end
+
+			collision:Points(hull)
+			return {
+				{
+					mesh = mesh:Build{name = "props_plastic_chair", static = true},
+					material = props.GetMaterial(config.material, config.age),
+				},
+				physics = collision:Build{
+					Mass = config.mass,
+					AutomaticMass = false,
+					CollisionMargin = furniture.MARGIN,
+					Friction = 0.6,
+					Restitution = 0.1,
+					SurfaceType = "plastic",
+				},
+			}
+		end,
+	}
+)
+props.AddPreset("furniture", "chair_plastic_blue", "plastic_chair", {seed = 1})
+props.AddPreset(
+	"furniture",
+	"chair_plastic_red",
+	"plastic_chair",
+	{seed = 2, material = "plastic_red", age = 0.5}
+)
+props.AddPreset(
+	"furniture",
+	"chair_plastic_periwinkle",
+	"plastic_chair",
+	{
+		seed = 3,
+		material = "plastic_periwinkle",
+		slots = 3,
+		back_height = 0.76,
+		age = 0.25,
+	}
+)
 return furniture
