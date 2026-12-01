@@ -336,6 +336,21 @@ surface(
 	},
 	{name = "concrete_grey", config = PLAIN}
 )
+
+for name, plaster in pairs{
+	plaster_cream = {seed = 90, color = {0.86, 0.8, 0.62}},
+	plaster_yellow = {seed = 91, color = {0.92, 0.75, 0.38}},
+	plaster_white = {seed = 92, color = {0.88, 0.87, 0.84}, grime = 0.25},
+	plaster_grey = {seed = 93, color = {0.68, 0.69, 0.68}, grime = 0.45},
+	plaster_blue = {seed = 94, color = {0.6, 0.72, 0.8}},
+	plaster_pink = {seed = 95, color = {0.86, 0.64, 0.58}},
+	plaster_green = {seed = 96, color = {0.66, 0.79, 0.66}},
+	plaster_ochre = {seed = 97, color = {0.8, 0.58, 0.3}},
+	plaster_brown = {seed = 98, color = {0.42, 0.3, 0.24}, grime = 0.2},
+} do
+	surface("plaster", plaster, {name = name, config = PLAIN, surface = "concrete"})
+end
+
 props.paving = {}
 local TILE_SIZE = {paving_square_grey = 0.15, paving_bluestone = 0.6}
 
@@ -570,6 +585,14 @@ do
 		config.color = bleach(get(config, defaults, "color"), age * 0.4, 1.1)
 		config.grime = get(config, defaults, "grime") + age * 0.6
 		config.roughness = get(config, defaults, "roughness") + age * 0.2
+		return config
+	end)
+
+	props.AddAging("plaster", function(config, age, defaults)
+		config.color = bleach(get(config, defaults, "color"), age * 0.3, 1.05)
+		config.grime = get(config, defaults, "grime") + age * 0.6
+		config.mould = get(config, defaults, "mould") + age * 0.5
+		config.cracks = get(config, defaults, "cracks") + age * 0.4
 		return config
 	end)
 

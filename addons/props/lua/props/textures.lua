@@ -553,4 +553,38 @@ Surface surface_at(vec2 uv) {
 ]],
 	}
 )
+textures.AddKind(
+	"plaster",
+	{
+		wrap = true,
+		defaults = {
+			color = {0.86, 0.8, 0.62},
+			color_grime = {0.4, 0.37, 0.32},
+			color_mould = {0.22, 0.24, 0.2},
+			patches = 0.5,
+			grime = 0.35,
+			mould = 0.1,
+			cracks = 0.15,
+			roughness = 0.86,
+			bump = 0.003,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	float tone = fbm(uv * 3.0, ivec2(3), 4);
+	vec3 albedo = COLOR * (0.95 + 0.08 * tone);
+	float patches = smoothstep(0.56, 0.62, fbm(uv * 2.0 + 4.0, ivec2(2), 4) * 0.5 + 0.5) * PATCHES;
+	albedo = mix(albedo, min(albedo * 1.05 + 0.015, vec3(1.0)), patches);
+	float grime = smoothstep(0.3, 0.85, fbm(uv * 5.0 + 9.0, ivec2(5), 5) * 0.5 + 0.5) * GRIME;
+	albedo = mix(albedo, albedo * COLOR_GRIME * 1.7, grime * 0.7);
+	float mould = smoothstep(0.62, 0.85, fbm(uv * 7.0 + 2.0, ivec2(7), 5) * 0.5 + 0.5) * MOULD;
+	albedo = mix(albedo, COLOR_MOULD, mould * 0.7);
+	float crack = (1.0 - smoothstep(0.0, 0.012, abs(fbm(uv * 4.0 + 13.0, ivec2(4), 4)))) * smoothstep(0.5, 0.7, fbm(uv * 3.0 + 31.0, ivec2(3), 3) * 0.5 + 0.5) * CRACKS;
+	albedo *= 1.0 - crack * 0.35;
+	float grain = gnoise(uv * 380.0, ivec2(380)) * 0.5 + 0.5;
+	float edge = patches * (1.0 - smoothstep(0.0, 0.06, abs(fbm(uv * 2.0 + 4.0, ivec2(2), 4) * 0.5 + 0.5 - 0.59)));
+	return surface(albedo, 1.0, 0.5 + grain * 0.06 - crack * 0.25 + edge * 0.08, ROUGHNESS + grime * 0.06 - patches * 0.04, 0.0);
+}
+]],
+	}
+)
 return textures
