@@ -17,6 +17,17 @@ local CHIP_COLOR = {
 	plastic = Color(0.9, 0.9, 0.88, 1),
 }
 local CHIPPING = {plaster = 1, wood = 0.5, plastic = 0.05, terrazzo = 0.3}
+-- rough mineral surfaces hold water and grow moss; glaze, paint and plastic barely do
+local MOSS = {
+	terrazzo = 0.9,
+	paving = 0.8,
+	plaster = 0.6,
+	wood = 0.5,
+	asphalt = 0.35,
+	ceramic = 0.35,
+	weave = 0.2,
+	canvas = 0.2,
+}
 local PAINTED_METAL = {MetallicMultiplier = 0, SpecularMultiplier = 0.5, Chipping = 0.8}
 
 local function surface(kind, config, material)
@@ -26,6 +37,7 @@ local function surface(kind, config, material)
 		Grime = 1,
 		ChipColor = CHIP_COLOR[kind] or CHIP_COLOR.default,
 		Chipping = CHIPPING[kind] or 0,
+		Moss = MOSS[kind] or 0,
 	}
 
 	for key, value in pairs(material.config) do

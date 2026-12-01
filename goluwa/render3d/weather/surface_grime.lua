@@ -10,6 +10,8 @@ function surface_grime.GetGLSL()
 		const vec3 GRIME_DUST_COLOR = vec3(%f, %f, %f);
 		const vec3 GRIME_MOULD_COLOR = vec3(0.12, 0.14, 0.1);
 		const vec3 GRIME_SOIL_COLOR = vec3(0.56, 0.49, 0.4);
+		const vec3 GRIME_MOSS_DARK = vec3(0.045, 0.06, 0.03);
+		const vec3 GRIME_MOSS_LIGHT = vec3(0.12, 0.15, 0.06);
 
 		float grime_hash(vec3 p) {
 			uvec3 v = uvec3(ivec3(p) + 32768) * uvec3(1664525u, 1013904223u, 2654435761u);
@@ -115,6 +117,15 @@ function surface_grime.GetGLSL()
 			// mud sticks to glaze too, so this follows age and shelter rather than porosity
 			float splash_amount = age * mix(0.8, 1.2, shelter) * (0.8 + cavity * 0.6);
 			float splash = smoothstep(0.15, 0.45, rise * rise * splash_amount * 1.4 + (grime_fbm(P * 14.0 + 31.0) - 0.5) * 0.5) * splash_amount;
+			// moss and algae hold where water stays: down in joints and inside corners, at the foot of walls and on low faces
+			// near the ground, more in the shade; a dark green stain spreads around the patches, and both grow with age
+			float low = (1.0 - smoothstep(0.05, 0.6, height)) * smoothstep(-0.1, 0.0, height);
+			float wet = (cavity * 1.8 + clamp(damp, 0.0, 1.0) * 0.8 + low * (0.15 + wall * 0.45)) * mix(0.7, 1.4, shelter);
+			float growth = grime_fbm(P * 1.3 + 61.0) * 0.6 + grime_fbm(P * 9.0 + 13.0) * 0.4;
+			float spread = wet * (0.5 + instance.x) * 0.8 + growth * 0.6;
+			float moss = s.moss * smoothstep(0.7, 0.95, spread);
+			float algae = s.moss * smoothstep(0.5, 0.8, spread) * 0.55;
+			vec3 moss_color = mix(GRIME_MOSS_DARK, GRIME_MOSS_LIGHT, grime_noise(P * 45.0) * 0.7 + growth * 0.3);
 			vec3 dirty = mix(s.albedo * GRIME_COLOR * 2.2, GRIME_COLOR, 0.35);
 			s.albedo = mix(s.albedo, dirty, dirt * 0.85);
 			s.albedo = mix(s.albedo, GRIME_DUST_COLOR * (0.85 + 0.3 * patches), dust * 0.6);
@@ -122,9 +133,11 @@ function surface_grime.GetGLSL()
 			s.albedo = mix(s.albedo, s.chip_color * (0.75 + 0.5 * grime_noise(P * 60.0)), chip);
 			s.albedo = mix(s.albedo, GRIME_SOIL_COLOR * (0.85 + 0.3 * broad), splash * 0.85);
 			s.albedo = mix(s.albedo, mix(s.albedo * 0.55, GRIME_MOULD_COLOR, smoothstep(0.5, 0.8, patches) * 0.6), clamp(damp, 0.0, 1.0) * 0.8);
-			float rough = max(max(max(dirt * 0.7, dust * 0.9), chip * 0.8), splash * 0.9);
+			s.albedo = mix(s.albedo, s.albedo * vec3(0.5, 0.6, 0.42), algae);
+			s.albedo = mix(s.albedo, moss_color, moss);
+			float rough = max(max(max(max(dirt * 0.7, dust * 0.9), chip * 0.8), splash * 0.9), moss);
 			s.roughness_alpha = mix(s.roughness_alpha, 0.85, rough);
-			s.metallic *= 1.0 - max(max(max(dirt, dust), chip), splash) * 0.85;
+			s.metallic *= 1.0 - max(max(max(max(dirt, dust), chip), splash), max(moss, algae)) * 0.85;
 		}
 	]]
 	):format(g[1], g[2], g[3], d[1], d[2], d[3])
