@@ -2201,6 +2201,8 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias)
 			}
 
 			float get_texture_cavity(vec2 uv) {
+				if (MetallicRoughnessAlphaIsCavity && aux_model.MetallicRoughnessTexture != -1) return texture(TEXTURE(aux_model.MetallicRoughnessTexture), uv).a;
+
 				return aux_model.RoughnessTexture != -1 ? texture(TEXTURE(aux_model.RoughnessTexture), uv).g : 0.0;
 			}
 

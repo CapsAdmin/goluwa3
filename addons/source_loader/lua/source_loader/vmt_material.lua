@@ -1427,6 +1427,7 @@ do
 		end
 
 		self:SetSurfaceType(surface_types.Translate(self.model_surfaceprop or class or "default"))
+		vmt_material.ApplyWeathering(self)
 		local override = Material.GetTextureOverride(self.vmt_path, vmt, self)
 		local replaced = override and override.textures
 
@@ -1818,11 +1819,55 @@ function vmt_material.Apply(material, vmt)
 	on_load_vmt(material, track_vmt(vmt))
 end
 
+do
+	-- how each surface class weathers: grime is how readily it takes dirt (glazed, metal and glass surfaces hold little),
+	-- moss how readily growth takes hold, chipping how much paint flakes off it; classes not listed (flesh, foliage,
+	-- water, snow, ice, weapons) stay clean
+	local WEATHERING = {
+		concrete = {grime = 1, moss = 1},
+		brick = {grime = 1, moss = 1},
+		rock = {grime = 1, moss = 1},
+		boulder = {grime = 1, moss = 1},
+		asphalt = {grime = 0.9, moss = 0.6},
+		dirt = {grime = 1, moss = 1},
+		mud = {grime = 1, moss = 1},
+		sand = {grime = 0.6, moss = 0.3},
+		gravel = {grime = 1, moss = 0.8},
+		grass = {grime = 0.6, moss = 1},
+		drywall = {grime = 0.9, moss = 0.5, chipping = 0.6},
+		ceiling_tile = {grime = 0.7, moss = 0.2},
+		tile = {grime = 0.5, moss = 0.6},
+		pottery = {grime = 0.5, moss = 0.4},
+		porcelain = {grime = 0.3, moss = 0.1},
+		wood = {grime = 0.8, moss = 0.5, chipping = 0.3},
+		metal = {grime = 0.5, moss = 0, chipping = 0.4},
+		chainlink = {grime = 0.4, moss = 0},
+		ladder = {grime = 0.5, moss = 0, chipping = 0.4},
+		carpet = {grime = 0.9, moss = 0},
+		cardboard = {grime = 0.9, moss = 0.2},
+		plastic = {grime = 0.3, moss = 0},
+		rubber = {grime = 0.5, moss = 0},
+		glass = {grime = 0.2, moss = 0},
+	}
+	local CLEAN = {grime = 0, moss = 0}
+
+	-- the cavity the grime settles in comes from the material bake (it sets TextureCavity when it applies), since
+	-- source roughness textures hold no depth
+	function vmt_material.ApplyWeathering(material)
+		local surface = material:GetSurfaceType()
+		local weathering = WEATHERING[surface] or WEATHERING[surface:match("^(%a+)_")] or CLEAN
+		material:SetGrime(weathering.grime)
+		material:SetMoss(weathering.moss)
+		material:SetChipping(weathering.chipping or 0)
+	end
+end
+
 function vmt_material.SetModelSurfaceProperty(material, name)
 	if not name or material.model_surfaceprop then return end
 
 	material.model_surfaceprop = name:lower()
 	material:SetSurfaceType(surface_types.Translate(material.model_surfaceprop))
+	vmt_material.ApplyWeathering(material)
 
 	if material.vmt and not material.vmt_has_own_class then
 		vmt_material.Apply(material, material.vmt)

@@ -180,6 +180,11 @@ Material:GetSet(
 	{callback = "InvalidateFlags", requires = "MetallicRoughnessTexture"}
 )
 Material:GetSet(
+	"MetallicRoughnessAlphaIsCavity",
+	false,
+	{callback = "InvalidateFlags", requires = "MetallicRoughnessTexture"}
+)
+Material:GetSet(
 	"HeightTextureIsAlpha",
 	false,
 	{callback = "InvalidateFlags", requires = "HeightTexture"}
@@ -624,6 +629,7 @@ local FLAGS = {
 	"SnowBackdrop",
 	"BentNormals",
 	"MetallicRoughnessIsMR",
+	"MetallicRoughnessAlphaIsCavity",
 	"HeightTextureIsAlpha",
 	"VertexTint",
 	"Unlit",

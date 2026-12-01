@@ -242,6 +242,26 @@ local BAKE_FRAGMENT = [[
 				return clamp(sqrt(alpha) + 0.35 * clamp(contrast - 0.2, -0.1, 0.5), 0.04, 1.0);
 			}
 
+			// how recessed a point of the texture's relief is (grooves, joints, pits), for grime to settle in: from the
+			// normal map, the normals around a point leaning toward it; without one, from albedo shading like the normal
+			// estimate (a spot darker than its surroundings is recessed)
+			float estimate_cavity(vec2 uv) {
+				if (model.NormalTexture == -1) {
+					return model.AlbedoTexture != -1 ? clamp(-shading_height(uv) * 2.5, 0.0, 1.0) : 0.0;
+				}
+
+				float cavity = 0.0;
+
+				for (int i = 0; i < 16; i++) {
+					float angle = float(i % 8) * 0.7853982 + float(i / 8) * 0.3926991;
+					vec2 dir = vec2(cos(angle), sin(angle));
+					float radius = bake_data.estimate_texel * (i < 8 ? 2.0 : 6.0);
+					cavity -= dot(dir, get_normal_map(uv + dir * radius).xy) * (i < 8 ? 0.6 : 0.4);
+				}
+
+				return clamp(cavity * 0.5, 0.0, 1.0);
+			}
+
 			void main() {
 				vec2 uv = in_uv;
 				Surface s;
@@ -262,7 +282,7 @@ local BAKE_FRAGMENT = [[
 				}
 				set_bake_albedo(vec4(albedo, alpha));
 				set_bake_normal(vec4(n.xy * 0.5 + 0.5, 0.0, 1.0));
-				set_bake_mr(vec4(s.metallic, sqrt(s.roughness_alpha), clamp(s.specular * 0.5, 0.0, 1.0), 0.0));
+				set_bake_mr(vec4(s.metallic, sqrt(s.roughness_alpha), clamp(s.specular * 0.5, 0.0, 1.0), estimate_cavity(uv)));
 				set_bake_emissive(vec4(get_emissive(uv) / EMISSIVE_REFERENCE_LUMINANCE, 1.0));
 			}
 ]]
@@ -608,6 +628,8 @@ function material_bake.Apply(material, textures)
 	material:SetNormalTexture(textures.Normal)
 	material:SetMetallicRoughnessTexture(textures.MetallicRoughness)
 	material:SetMetallicRoughnessIsMR(true)
+	material:SetMetallicRoughnessAlphaIsCavity(true)
+	material:SetTextureCavity(1)
 	material:SetPackedSpecularScale(2)
 	material:SetAlbedo2Texture(textures.Albedo2)
 	material:SetNormal2Texture(textures.Normal2)
