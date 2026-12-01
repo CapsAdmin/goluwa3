@@ -20,6 +20,8 @@ local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local ScatterSet = import("goluwa/render3d/scatter/set.lua")
 local ViewPriority = import("goluwa/render3d/core/view_priority.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
+local grime_cache = import("goluwa/render3d/weather/grime_cache.lua")
+local bridge = import("goluwa/render3d/scene/bridge.lua")
 local scatter = {}
 scatter.MAX_SURFACES = 512
 scatter.SURFACE_RING = 4
@@ -93,6 +95,8 @@ local ScatterSurface = ffi.typeof([[struct {
 	int32_t blend[4];
 	int32_t set[4];
 	float params[4];
+	float weathering[4];
+	int32_t cavity[4];
 }]])
 local ScatterPrototype = ffi.typeof([[struct {
 	float placement[4];
@@ -106,6 +110,8 @@ local ScatterPrototype = ffi.typeof([[struct {
 	uint32_t info[4];
 	uint32_t info2[4];
 	float limits[4];
+	float weathering[4];
+	float weathering2[4];
 }]])
 local uint64_ptr = ffi.typeof("uint64_t *")
 local int32_ptr = ffi.typeof("int32_t *")
@@ -229,6 +235,8 @@ local COMMON_GLSL = glsl_common.GetNoiseGLSL() .. [[
 		ivec4 blend;
 		ivec4 set;
 		vec4 params;
+		vec4 weathering;
+		ivec4 cavity;
 	};
 
 	struct ScatterPrototype {
@@ -243,6 +251,8 @@ local COMMON_GLSL = glsl_common.GetNoiseGLSL() .. [[
 		uvec4 info;
 		uvec4 info2;
 		vec4 limits;
+		vec4 weathering;
+		vec4 weathering2;
 	};
 
 	uint scatter_pcg(uint v) {
@@ -337,6 +347,111 @@ local CONFORM_GLSL = RAY_QUERY and
 	}
 ]] or
 	""
+-- how much a weathering prototype grows at a point: how far the surface has weathered past the prototype's start age,
+-- times where it is: a nook (horizontal rays at the prototype's wall height find a wall foot or a corner), a low spot (the
+-- ground around is higher: the foot of a step or wall, a sunken joint, a gap), a crevice of the texture's relief or
+-- anywhere, gated by how much sky it sees; 1 for other prototypes
+local WEATHERING_GLSL = [[
+	float scatter_weathering(ScatterSurface s, ScatterPrototype proto, vec3 root, vec3 normal, vec2 uv) {
+		if (proto.weathering.x < 0.0) return 1.0;
+
+		float age = smoothstep(proto.weathering2.y, min(proto.weathering2.y + 0.3, 1.0), s.weathering.x) * s.weathering.x;
+
+		if (age <= 0.0) return 0.0;
+
+		float place = proto.weathering.z;
+
+		if (proto.weathering.y > 0.0 && s.cavity.x >= 0 && s.weathering.z > 0.0) {
+			// only where the relief is a visible crack or joint, so growth comes out of it rather than the surface beside it
+			float cavity = textureLod(TEXTURE(s.cavity.x), uv, 1.0)[s.cavity.y] * s.weathering.z;
+			place = max(place, smoothstep(0.1, 0.3, cavity) * proto.weathering.y);
+		}
+]] .. (
+		RAY_QUERY and
+		[[
+
+		vec3 b1, b2;
+		scatter_basis(normal, b1, b2);
+
+		if (proto.weathering.x > 0.0) {
+			const float REACH = 0.45;
+			float nearest = 0.0;
+			float second = 0.0;
+
+			for (int i = 0; i < 6; i++) {
+				float angle = float(i) * 1.0471976;
+				vec3 dir = b1 * cos(angle) + b2 * sin(angle);
+				rayQueryEXT side;
+				rayQueryInitializeEXT(side, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, root + normal * max(proto.weathering2.w, 0.04), 0.0, dir, REACH);
+
+				while (rayQueryProceedEXT(side)) {}
+
+				if (rayQueryGetIntersectionTypeEXT(side, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+					float close = 1.0 - rayQueryGetIntersectionTEXT(side, true) / REACH;
+					close *= close;
+					second = max(second, min(nearest, close));
+					nearest = max(nearest, close);
+				}
+			}
+
+			// a wall close by is a nook, a corner (two walls) a deeper one
+			place = max(place, clamp(nearest * 0.8 + second * 0.4, 0.0, 1.0) * proto.weathering.x);
+		}
+
+		if (proto.weathering2.x > 0.0) {
+			// dirt and seeds collect where the ground around is higher: ray down onto a ring around the point, a side is
+			// raised when it is more than a centimetre above it; raised on opposite sides is a trough (a gap, a joint)
+			const float RING = 0.06;
+			const float ABOVE = 0.1;
+			float raised[8];
+
+			for (int i = 0; i < 8; i++) {
+				float angle = float(i) * 0.7853982;
+				vec3 from = root + (b1 * cos(angle) + b2 * sin(angle)) * RING + normal * ABOVE;
+				rayQueryEXT down;
+				rayQueryInitializeEXT(down, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, from, 0.0, -normal, ABOVE * 2.0);
+
+				while (rayQueryProceedEXT(down)) {}
+
+				bool hit = rayQueryGetIntersectionTypeEXT(down, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+				raised[i] = hit ? smoothstep(0.008, 0.03, ABOVE - rayQueryGetIntersectionTEXT(down, true)) : 0.0;
+			}
+
+			float low = 0.0;
+			float trough = 0.0;
+
+			for (int i = 0; i < 4; i++) {
+				low = max(low, max(raised[i], raised[i + 4]));
+				trough = max(trough, min(raised[i], raised[i + 4]));
+			}
+
+			place = max(place, max(trough, low * 0.6) * proto.weathering2.x);
+		}
+
+		if (proto.weathering2.z > 0.0 && place > 0.0) {
+			// plants need light: indoors, under a canopy or a bridge they do not grow
+			float open = 0.0;
+
+			for (int i = 0; i < 5; i++) {
+				float angle = float(i) * 1.2566371;
+				vec3 dir = i == 0 ? vec3(0.0, 1.0, 0.0) : normalize(vec3(cos(angle), 1.4, sin(angle)));
+				rayQueryEXT sky;
+				rayQueryInitializeEXT(sky, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, root + normal * 0.05, 0.0, dir, 40.0);
+
+				while (rayQueryProceedEXT(sky)) {}
+
+				open += rayQueryGetIntersectionTypeEXT(sky, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 0.2 : 0.0;
+			}
+
+			place *= mix(1.0, smoothstep(0.15, 0.7, open), proto.weathering2.z);
+		}
+]] or
+		""
+	) .. [[
+
+		return age * clamp(place, 0.0, 1.0) * mix(1.0, min(s.weathering.y * 1.5, 1.0), proto.weathering.w);
+	}
+]]
 local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
 	layout(std430, set = 0, binding = ]] .. BINDING_SURFACES .. [[) readonly buffer ScatterSurfaces {
 		ScatterSurface scatter_surfaces[];
@@ -595,7 +710,7 @@ function create_compute_passes()
 						float reach = cell * float(1 << max_level);
 						float keep = scatter_keep(proto, compute.band_distance);
 
-						if (keep <= 0.0) continue;
+						if (keep <= 0.0 || (proto.weathering.x >= 0.0 && s.weathering.x <= 0.0)) continue;
 
 						vec2 lo = max(bmin.xz - reach, compute.unit_min);
 						vec2 hi = min(bmax.xz, compute.unit_max);
@@ -671,7 +786,7 @@ function create_compute_passes()
 				layout(set = 0, binding = ]] .. BINDING_SCENE .. [[) uniform accelerationStructureEXT scatter_scene;
 			]] or
 					""
-				) .. COMPUTE_GLSL .. CONFORM_GLSL .. [[
+				) .. COMPUTE_GLSL .. CONFORM_GLSL .. WEATHERING_GLSL .. [[
 
 				layout(std430, set = 0, binding = ]] .. BINDING_INSTANCES .. [[) writeonly buffer ScatterBaked {
 					mat4 scatter_baked[];
@@ -743,7 +858,7 @@ function create_compute_passes()
 						vec2 uv = t.uv0 * w0 + t.uv1 * w1 + t.uv2 * w2;
 						vec4 layer_weights = mask_texture >= 0 ? scatter_layer_weights(s, mask_texture, uv, ground_normal, root.y) : vec4(0.0);
 						float amount = (mask_texture >= 0 ? dot(layer_weights, layer_amounts) : 1.0) * scatter_blend_amount(s, uv, dot(t.blend, vec3(w0, w1, w2)));
-						float ground_amount = clustering * terrain_amount * amount;
+						float ground_amount = clustering * terrain_amount * amount * scatter_weathering(s, proto, root, ground_normal, uv);
 						float keep = lod_keep * ground_amount;
 
 						if (priority >= keep) continue;
@@ -975,7 +1090,12 @@ local function collect_surfaces()
 	local have = {}
 
 	for material, components in pairs(Visual.Library.GetSceneMaterialUsers()) do
-		local set = material:GetScatterSet()
+		local set = material:GetScatterSet() or
+			(
+				material:GetGrime() > 0 and
+				ScatterSet.GetWeathering() or
+				nil
+			)
 
 		if set then
 			set:Use()
@@ -1032,6 +1152,22 @@ local function get_surfaces()
 	return surfaces
 end
 
+-- how weathered a surface is: its material's Grime times its visual's weathering age (or grime_age for all)
+function scatter.GetSurfaceWeathering(surface)
+	local grime = surface.material:GetGrime()
+
+	if grime <= 0 then return 0 end
+
+	local age = grime_cache.age:Get()
+
+	if age < 0 then
+		local component = surface.component
+		age = component:GetWeathering() or component.ModelWeathering or 0
+	end
+
+	return grime * math.min(age, 1)
+end
+
 local function write_surface(out, surface, pipeline)
 	local component = surface.component
 	local entry = surface.entry
@@ -1074,6 +1210,14 @@ local function write_surface(out, surface, pipeline)
 	out.set[0] = surface.set.protos[1].index
 	out.set[1] = #surface.set.protos
 	out.params[0] = material:GetScatterDensity()
+	out.weathering[0] = scatter.GetSurfaceWeathering(surface)
+	out.weathering[1] = material:GetMoss()
+	out.weathering[2] = material:GetTextureCavity()
+	local cavity_texture = material:GetMetallicRoughnessAlphaIsCavity() and
+		material:GetMetallicRoughnessTexture() or
+		material:GetRoughnessTexture()
+	out.cavity[0] = cavity_texture and pipeline:GetTextureIndex(cavity_texture) or -1
+	out.cavity[1] = material:GetMetallicRoughnessAlphaIsCavity() and 3 or 1
 end
 
 local function write_prototype(out, proto)
@@ -1123,6 +1267,15 @@ local function write_prototype(out, proto)
 		0
 	out.info[2] = model and 1 or 0
 	out.info[3] = proto.shadow and 1 or 0
+	local weathering = proto.weathering
+	out.weathering[0] = weathering and weathering.nook or -1
+	out.weathering[1] = weathering and weathering.crevice or 0
+	out.weathering[2] = weathering and weathering.open or 0
+	out.weathering[3] = weathering and weathering.moss or 0
+	out.weathering2[0] = weathering and weathering.gap or 0
+	out.weathering2[1] = weathering and weathering.age or 0
+	out.weathering2[2] = weathering and weathering.sky or 0
+	out.weathering2[3] = weathering and weathering.wall or 0
 end
 
 local draw_version = nil
@@ -2224,6 +2377,28 @@ local function update_placed(cmd, b, passes, frame, camera)
 	end
 end
 
+-- weathering prototypes look around with rays at bake time (nooks, low spots, sky), so what they baked is stale once the
+-- static scene around them changed, or was baked before that geometry reached the ray traced scene; their surfaces are
+-- baked again half a second after the static scene stops changing
+local weathering_epoch = 0
+
+do
+	local dirty_queue
+	local changed_at
+
+	function scatter.UpdateWeatheringEpoch()
+		dirty_queue = dirty_queue or bridge.CreateDirtyQueue(true)
+		local all, boxes = bridge.ConsumeDirty(dirty_queue)
+
+		if all or boxes[1] then changed_at = system.GetElapsedTime() end
+
+		if changed_at and system.GetElapsedTime() - changed_at > 0.5 then
+			changed_at = nil
+			weathering_epoch = weathering_epoch + 1
+		end
+	end
+end
+
 local function collect_bakes(candidates, camera, reach, frame)
 	bake.count, bake.total, bake.new, bake.nearer, bake.farther = 0, 0, 0, 0, 0
 
@@ -2253,7 +2428,11 @@ local function collect_bakes(candidates, camera, reach, frame)
 				camera.y > aabb.min_y - reach and
 				camera.y < aabb.max_y + reach
 			then
-				local signature = aabb.min_x + aabb.max_x * 3 + aabb.min_z * 7 + aabb.max_z * 11 + aabb.min_y * 13 + aabb.max_y * 17 + surface.material:GetScatterDensity() * 19
+				local signature = aabb.min_x + aabb.max_x * 3 + aabb.min_z * 7 + aabb.max_z * 11 + aabb.min_y * 13 + aabb.max_y * 17 + surface.material:GetScatterDensity() * 19 + scatter.GetSurfaceWeathering(surface) * 23 + (
+						surface.set.has_weathering and
+						weathering_epoch * 29 or
+						0
+					)
 
 				if state.signature ~= signature then
 					state.signature = signature
@@ -2486,6 +2665,7 @@ end
 
 event.AddListener("PreSceneBuild", "scatter", function(cmd)
 	if render3d.HasPipelineVariants("gbuffer_multi_draw") then
+		scatter.UpdateWeatheringEpoch()
 		gpu_timing.BeginScope(cmd, "scatter")
 		pre_draw(cmd)
 		gpu_timing.EndScope(cmd, "scatter")

@@ -18,6 +18,17 @@ Models (grass, flowers, rocks, bushes, trees) grown over surfaces on the gpu.
 - **Ray traced scene**: prototypes with `shadow` and `bvh` are traced through the stream rows (`r_rt_streams`, `r_rt_stream_distance`). `bvh = false` / `shadow = false` keep a prototype out of rays / shadow maps.
 - **Rooms**: each stream's room follows what the gpu counted (`scene_draw.GetStreamDemand`). `scatter.GetPoolStatus()` shows where the bake pool went; check it before assuming it is full.
 
+## Weathering
+
+A prototype with `weathering = {nook, gap, crevice, open, moss, sky, age, wall}` grows only on weathered surfaces (`scatter.GetSurfaceWeathering`: the material's `Grime` times the visual's weathering age, or the `grime_age` pvar for all), fading in above its own start `age`, and only where its rule finds a place at bake time:
+
+- `nook`: six horizontal rays from `wall` metres up find a wall or corner within 45 cm, so a tall plant needs a wall at least that high and the back of a low step does not count.
+- `gap`: eight rays down onto a ring 6 cm around the point; the ground there being higher on one side is a low spot (the foot of a step or curb), on opposite sides a trough (a gap or sunken joint), where dirt and seeds collect.
+- `crevice`: the material's texture cavity (see the grime section of [render3d-lighting.md](render3d-lighting.md)), thresholded so only visible cracks and joints count. Texture relief is paint deep, so only the tiny tier uses it fully.
+- `open`: anywhere. `moss` scales toward the material's `Moss` (no growth on metal), `sky` gates by five upward rays (nothing grows indoors or under a canopy).
+
+A grimy material without a set of its own grows `ScatterSet.GetWeathering()` (meshes in `scatter/litter_mesh.lua` and `grass_mesh.lua`; clear plastic is a separate dark glossy part and bags transmit light instead of being see through, since scatter draws are opaque): grass creeping along joints and tiny weeds in cracks from the start; dead leaves and pebbles in nooks and low spots; street litter (single cigarette butts, a drink carton with its straw, crumpled film, a crushed cup, a face mask, a clamshell box, a crumpled tissue; `BuildTrash`, which also builds a crumpled carrier bag that the set leaves out for now) mostly against walls and in gaps with a little in the open, from age 0.1; grass clumps and broad rosettes at wall feet and gaps from age 0.45; tall grass and leggy weeds against real walls from 0.75. Nothing big grows out in the open, where feet would go. Surfaces with no weathering make no jobs. Rules that cast rays see the scene as it was when they baked, so surfaces of a set with weathering prototypes rebake half a second after the static scene stops changing (`scatter.UpdateWeatheringEpoch`), and when their weathering changes.
+
 ## Placed instances
 
 Prototypes with `placed = true` have no placement rules; they stand where they were put (a level's painted vegetation, earth objects) and go through the same cull, tiers, shadows, conform and ray traced scene. `scatter.AddPlacements(proto, matrices, count)` returns a handle for `RemovePlacements` / `SetPlacementsHidden`. The `scatter_placements` component (`goluwa/entities/components/scatter_placements.lua`) is the normal way to use it; its records are a hidden property, and the editor's scatter brush (`addons/editor/lua/terrain_editor.lua`) paints and erases them on any surface. Placed instances are conformed again periodically, so ground that streams in later is found.

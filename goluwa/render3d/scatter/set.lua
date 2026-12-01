@@ -33,6 +33,7 @@ local DEFAULTS = {
 	align_steep = 1,
 	tilt = 0,
 	sink = {0, 0},
+	weathering = false,
 	color = {
 		surface = 0,
 		saturation = 1,
@@ -54,6 +55,16 @@ local COLOR_KEYS = {
 }
 local CLUSTER_KEYS = {scale = true, amount = true}
 local LOD_KEYS = {distance = true, fade = true}
+local WEATHERING_KEYS = {
+	nook = true,
+	crevice = true,
+	open = true,
+	moss = true,
+	gap = true,
+	age = true,
+	sky = true,
+	wall = true,
+}
 
 local function to_range(value, name)
 	if type(value) == "number" then return {value, value} end
@@ -99,6 +110,10 @@ local function normalize_prototype(definition, set_name, index)
 
 		return value
 	end
+
+	local weathering = get("weathering")
+
+	if weathering then check_keys(weathering, WEATHERING_KEYS, "weathering") end
 
 	local cluster = get("cluster")
 	check_keys(cluster, CLUSTER_KEYS, "cluster")
@@ -168,6 +183,20 @@ local function normalize_prototype(definition, set_name, index)
 		tint_b = tint[2],
 		tint_scale = field(color, "tint_scale"),
 		tint_amount = field(color, "tint_amount"),
+		-- only grows on weathered surfaces, as much as they have weathered past age, where they are: in a nook (a wall at
+		-- least wall metres high close by), a low spot (gap: the ground around is higher), a crevice of the texture's relief,
+		-- anywhere (open); scaled toward the material's Moss by moss and by how much sky it sees by sky
+		weathering = weathering and
+			{
+				nook = weathering.nook or 0,
+				crevice = weathering.crevice or 0,
+				open = weathering.open or 0,
+				moss = weathering.moss or 0,
+				gap = weathering.gap or 0,
+				age = weathering.age or 0,
+				sky = weathering.sky or 0,
+				wall = weathering.wall or 0,
+			},
 	}
 	local billboard = get("billboard")
 
@@ -313,6 +342,11 @@ function ScatterSet:BuildPrototypes()
 
 	assert(built[1], "scatter set " .. name .. " has no prototypes")
 	self.protos = built
+	self.has_weathering = false
+
+	for _, proto in ipairs(built) do
+		if proto.weathering then self.has_weathering = true end
+	end
 
 	for _, proto in ipairs(built) do
 		proto.set = self
@@ -606,4 +640,229 @@ function ScatterSet.GetGrass()
 end
 
 ScatterSet.AddFactory("grass", ScatterSet.GetGrass)
+
+do
+	local weathering
+
+	-- what grows on any weathered surface that has no set of its own: grass creeping along joints, small weeds out of
+	-- cracks and the foot of
+	-- walls, and dead leaves blown into corners and against walls
+	function ScatterSet.GetWeathering()
+		if weathering then return weathering end
+
+		local scatter_litter_mesh = import("goluwa/render3d/scatter/litter_mesh.lua")
+		local creeping = {}
+
+		for i = 1, 3 do
+			creeping[i] = function()
+				return scatter_litter_mesh.BuildCreeping{blades = 6 + i * 4, length = 0.035 + i * 0.015, seed = 40 + i}
+			end
+		end
+
+		local weeds = {}
+
+		for i = 1, 4 do
+			weeds[i] = function()
+				return scatter_litter_mesh.BuildWeed{
+					sprig = i > 2,
+					leaves = i > 2 and 2 + i or 4 + i * 2,
+					size = i > 2 and 0.018 + i * 0.004 or 0.008 + i * 0.005,
+					seed = 50 + i,
+				}
+			end
+		end
+
+		local litter = {}
+
+		for i = 1, 3 do
+			litter[i] = function()
+				return scatter_litter_mesh.Build{leaves = 2 + i * 2, radius = 0.05 + i * 0.04, seed = 60 + i}
+			end
+		end
+
+		local pebbles = {}
+
+		for i = 1, 3 do
+			pebbles[i] = function()
+				return scatter_litter_mesh.BuildPebbles{
+					stones = 2 + i * 2,
+					radius = 0.02 + i * 0.03,
+					size = 0.012 + i * 0.008,
+					seed = 70 + i,
+				}
+			end
+		end
+
+		-- litter drops anywhere people pass and drifts against walls and into gaps; one prototype per kind and how common
+		local trash = {}
+
+		for i, kind in ipairs{"butts", "carton", "film", "cup", "mask", "clamshell", "tissue"} do
+			trash[i] = function()
+				return scatter_litter_mesh.BuildTrash{kind = kind, seed = 100 + i}
+			end
+		end
+
+		-- bigger growth needs years undisturbed: clumps of grass and broad rosettes, then tall grass and leggy weeds
+		local clumps = {
+			function()
+				return scatter_grass_mesh.Build{blades = 28, height = 0.18, width = 0.006, radius = 0.05, lean = 0.6, seed = 81}
+			end,
+			function()
+				return scatter_litter_mesh.BuildWeed{leaves = 11, size = 0.09, seed = 82}
+			end,
+			function()
+				return scatter_litter_mesh.BuildWeed{leaves = 9, size = 0.06, seed = 83}
+			end,
+		}
+		local tall = {
+			function()
+				return scatter_grass_mesh.Build{blades = 50, height = 0.5, width = 0.008, radius = 0.09, lean = 0.7, seed = 91}
+			end,
+			function()
+				return scatter_litter_mesh.BuildWeed{sprig = true, leaves = 7, size = 0.38, seed = 92}
+			end,
+		}
+		local green = {
+			surface = 0,
+			saturation = 1,
+			variation = 0.3,
+			tint = {{1.25, 1.1, 0.6}, {1, 1, 1}},
+			tint_scale = 3,
+			tint_amount = 0.5,
+		}
+		local prototypes = {}
+
+		-- creeping grass needs a sharp joint and lies in it closely, so the tufts join into runs along it
+		for i, model in ipairs(creeping) do
+			prototypes[#prototypes + 1] = {
+				model = model,
+				density = ({500, 250, 80})[i],
+				max_distance = 18,
+				full_density_distance = 4,
+				cluster = {scale = 1.2, amount = 0.7},
+				slope = {0, 30, 10},
+				scale = {0.7, 1.3},
+				align = 1,
+				shadow = false,
+				bvh = false,
+				weathering = {crevice = 1, moss = 1, sky = 1},
+				color = green,
+			}
+		end
+
+		for i, model in ipairs(weeds) do
+			prototypes[#prototypes + 1] = {
+				model = model,
+				density = ({20, 10, 8, 5})[i],
+				max_distance = 15,
+				full_density_distance = 4,
+				cluster = {scale = 2, amount = 0.6},
+				slope = {0, 30, 10},
+				scale = {0.7, 1.3},
+				align = 1,
+				shadow = false,
+				bvh = false,
+				weathering = {nook = 0.35, crevice = 0.8, gap = 0.5, moss = 1, sky = 1},
+				color = green,
+			}
+		end
+
+		for i, model in ipairs(litter) do
+			prototypes[#prototypes + 1] = {
+				model = model,
+				density = ({50, 20, 6})[i],
+				max_distance = 20,
+				full_density_distance = 4,
+				cluster = {scale = 2, amount = 0.6},
+				slope = {0, 35, 10},
+				scale = {0.7, 1.3},
+				align = 1,
+				shadow = false,
+				bvh = false,
+				weathering = {nook = 1, crevice = 0.08, open = 0.015, gap = 0.5, sky = 0.5},
+				color = {surface = 0, variation = 0.35},
+			}
+		end
+
+		for i, model in ipairs(trash) do
+			prototypes[#prototypes + 1] = {
+				model = model,
+				density = ({6, 0.6, 0.8, 0.5, 0.3, 0.25, 0.6})[i],
+				max_distance = 25,
+				full_density_distance = 6,
+				cluster = {scale = 4, amount = 0.4},
+				slope = {0, 30, 10},
+				scale = {0.85, 1.15},
+				align = 1,
+				shadow = true,
+				bvh = false,
+				weathering = {nook = 1, gap = 0.7, open = 0.15, age = 0.1},
+				color = {surface = 0, saturation = 1.4, variation = 0.15},
+			}
+		end
+
+		-- grit and crumbs of the surface itself roll into low spots and against walls
+		for i, model in ipairs(pebbles) do
+			prototypes[#prototypes + 1] = {
+				model = model,
+				density = ({150, 60, 20})[i],
+				max_distance = 15,
+				full_density_distance = 4,
+				cluster = {scale = 1.5, amount = 0.5},
+				slope = {0, 35, 10},
+				scale = {0.7, 1.4},
+				yaw = 360,
+				align = 1,
+				shadow = false,
+				bvh = false,
+				weathering = {nook = 0.6, gap = 1, crevice = 0.2, open = 0.01},
+				color = {surface = 0.3, variation = 0.3},
+			}
+		end
+
+		-- at the foot of walls and curbs and in gaps wide enough to hold soil, never out in the open where feet go
+		for i, model in ipairs(clumps) do
+			prototypes[#prototypes + 1] = {
+				model = model,
+				density = ({30, 15, 15})[i],
+				max_distance = 30,
+				full_density_distance = 6,
+				cluster = {scale = 3, amount = 0.35},
+				slope = {0, 30, 10},
+				scale = {0.6, 1.3},
+				height = {0.7, 1.3},
+				align = 0.6,
+				tilt = 8,
+				shadow = true,
+				bvh = false,
+				weathering = {nook = 1, gap = 0.8, moss = 1, sky = 1, age = 0.45, wall = 0.08},
+				color = green,
+			}
+		end
+
+		for i, model in ipairs(tall) do
+			prototypes[#prototypes + 1] = {
+				model = model,
+				density = ({10, 6})[i],
+				max_distance = 40,
+				full_density_distance = 8,
+				cluster = {scale = 4, amount = 0.7},
+				slope = {0, 30, 10},
+				scale = {0.6, 1.3},
+				height = {0.6, 1.4},
+				align = 0.3,
+				tilt = 10,
+				shadow = true,
+				bvh = false,
+				weathering = {nook = 1, gap = 0.5, moss = 1, sky = 1, age = 0.75, wall = 0.25},
+				color = green,
+			}
+		end
+
+		weathering = ScatterSet.New{Name = "weathering", Prototypes = prototypes}
+		return weathering
+	end
+end
+
+ScatterSet.AddFactory("weathering", ScatterSet.GetWeathering)
 return ScatterSet:Register()
