@@ -298,10 +298,11 @@ function surface_grime.GetGLSL(block_name)
 
 		// from the grime cache: cavity (x), convexity (y), how close a ledge is above a wall (z) and how much of the sky is
 		// blocked (w); everything else is world space so it follows gravity and never repeats with the texture
-		// instance.x is the instance's weathering age, instance.y the height of its origin (where a wall meets the ground);
+		// instance.x is the instance's weathering age (grime_age overrides it for every instance), instance.y the height of its origin (where a wall meets the ground);
 		// texture_cavity is how recessed this point of the texture's relief is (grooves, joints, pits)
 		void apply_surface_grime(inout Surface s, vec4 weathering, vec2 instance, float texture_cavity) {
-			float age = s.grime * instance.x;
+			float instance_age = BLOCK.grime_age >= 0.0 ? BLOCK.grime_age : instance.x;
+			float age = s.grime * instance_age;
 
 			if (age <= 0.0) return;
 
@@ -378,7 +379,7 @@ function surface_grime.GetGLSL(block_name)
 			float low = (1.0 - smoothstep(0.05, 0.6, height)) * smoothstep(-0.1, 0.0, height);
 			float wet = (cavity * 1.8 + low * 0.35) * mix(0.7, 1.4, shelter);
 			float growth = grime_fbm(P * 1.3 + 61.0) * 0.6 + stain * 0.4;
-			float spread = wet * (0.5 + instance.x) * 0.8 + growth * 0.6;
+			float spread = wet * (0.5 + instance_age) * 0.8 + growth * 0.6;
 			float moss = s.moss * level_ground * grime_cover((spread - 0.55) * 1.6, mix(lumps, stain, 0.35), 0.1);
 			float algae = s.moss * level_ground * grime_cover((spread - 0.4) * 1.4, stain, 0.25) * 0.55;
 			// moss is a pile of tiny fronds: a much finer grain over the cushions, tips paler than the gaps, and thinner

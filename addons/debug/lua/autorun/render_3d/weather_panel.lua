@@ -8,6 +8,7 @@ local weather = import("goluwa/render3d/weather/weather.lua")
 local live_weather = import("lua/live_weather.lua")
 local climate = import("goluwa/render3d/sky/climate.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
+local grime_cache = import("goluwa/render3d/weather/grime_cache.lua")
 local WIDTH = 460
 local POLL_INTERVAL = 0.1
 local DESKTOP_BAR = 104
@@ -545,6 +546,39 @@ local function build_items()
 					weather.SetSnowDepth,
 					"meters"
 				),
+			},
+		},
+		{
+			Key = "weather/grime",
+			Text = "Grime",
+			Tab = "Ground",
+			Children = {
+				(function()
+					local function get()
+						return grime_cache.age:Get()
+					end
+
+					local node = {
+						Key = "weather/grime_age",
+						Text = "age",
+						Description = grime_cache.age:GetHelp(),
+						Type = "number",
+						Min = -1,
+						Max = 1,
+						ShowSlider = true,
+						Precision = 2,
+						Value = get(),
+						GetValue = get,
+					}
+
+					function node.OnChange(_, value)
+						grime_cache.age:SetSession(value)
+						node.Value = get()
+					end
+
+					nodes[#nodes + 1] = node
+					return node
+				end)(),
 			},
 		},
 	}

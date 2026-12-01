@@ -40,6 +40,11 @@ grime_cache.debug = pvars.Setup2{
 	default = false,
 	help = "show what the cache holds instead of the surface: red cavity, green ledge, blue shelter, white convex edges, magenta where nothing is cached yet",
 }
+grime_cache.age = pvars.Setup2{
+	key = "grime_age",
+	default = -1,
+	help = "every object's weathering age at once (0 new to 1 old), for looking at grime; below 0 each object keeps its own",
+}
 local keep_frames = pvars.Setup2{
 	key = "grime_cache_keep_frames",
 	default = 600,
@@ -55,6 +60,7 @@ grime_cache.block = {
 	{"grime_frame", "int"},
 	{"grime_mask", "int"},
 	{"grime_debug", "int"},
+	{"grime_age", "float"},
 	{"grime_detail_tex", "int"},
 	{"grime_slope_tex", "int"},
 	{"grime_grain_slope_tex", "int"},
@@ -269,6 +275,7 @@ local function build_pipeline()
 			{"frame", "int"},
 			{"keep", "int"},
 			{"sweep", "int"},
+			{"age", "float"},
 		},
 		Write = function(self, block)
 			for key, value in pairs(state.params) do
@@ -307,7 +314,7 @@ local function build_pipeline()
 				}
 
 				uint id = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
-				hit_age = clamp(GrimeInstanceData(compute.data).f[id * ]] .. DATA_STRIDE .. [[u + ]] .. DATA_WEATHERING .. [[u], 0.0, 1.0);
+				hit_age = compute.age >= 0.0 ? min(compute.age, 1.0) : clamp(GrimeInstanceData(compute.data).f[id * ]] .. DATA_STRIDE .. [[u + ]] .. DATA_WEATHERING .. [[u], 0.0, 1.0);
 				return rayQueryGetIntersectionTEXT(query, true);
 			}
 
@@ -444,8 +451,14 @@ function grime_cache.Update(cmd)
 	-- scene or an age changed and has been still for a moment the cache starts over
 	local all, boxes = bridge.ConsumeDirty(s.dirty_queue)
 
-	if all or boxes[1] or s.weathering_serial ~= instances.weathering_serial then
+	if
+		all or
+		boxes[1] or
+		s.weathering_serial ~= instances.weathering_serial or
+		s.age ~= grime_cache.age:Get()
+	then
 		s.weathering_serial = instances.weathering_serial
+		s.age = grime_cache.age:Get()
 		s.changed = system.GetElapsedTime()
 	end
 
@@ -464,6 +477,7 @@ function grime_cache.Update(cmd)
 	params.frame = s.frame
 	params.keep = keep_frames:Get()
 	params.sweep = s.sweep
+	params.age = s.age
 	s.sweep = (s.sweep + SWEEP) % grime_cache.CAPACITY
 	local slot = (
 			(
@@ -482,6 +496,8 @@ end
 
 function grime_cache.WriteBlock(block)
 	local s = state
+
+	block.grime_age = grime_cache.age:Get()
 
 	if not (s and s.ready and available()) then
 		block.grime_mask = -1
