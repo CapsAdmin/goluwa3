@@ -6,16 +6,27 @@ local shapes = import("goluwa/render3d/model/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local props = import("lua/props/props.lua")
+local street = import("lua/props/street.lua")
 import("lua/saved_views.lua").SetScene()
 local UP = Vec3(0, 1, 0)
-local LENGTH = 40
 local ROAD = 7
 local SIDEWALK = 4.2
 local CURB = 0.26 + 0.27
 local WALK_Y = 0.145
 local FRONT = ROAD / 2 + CURB + SIDEWALK
-local OPENING = 3.2
-local STEP = 0.15
+local TREE_D = ROAD / 2 + CURB + 0.9
+local POLE_D = ROAD / 2 + CURB + 0.35
+local DEPTH = 12
+local PATH = {
+	start = {-40, 0},
+	heading = 0,
+	{length = 56},
+	{radius = 11, angle = -90},
+	{length = 40},
+}
+local path = street.Path(PATH)
+local rng = props.Random.New(7)
+local sin, cos, rad = math.sin, math.cos, math.rad
 
 if _G.street_scene then _G.street_scene:Remove() end
 
@@ -23,9 +34,9 @@ local root = Entity.New{Name = "street_scene", Parent = Entity.World}
 root:AddComponent("transform")
 _G.street_scene = root
 
-local function place(path, x, y, z, yaw, scale, config)
+local function place(model, x, y, z, yaw, scale, config)
 	if config then
-		local entry = props.models[path]
+		local entry = props.models[model]
 		local merged = {}
 
 		for key, value in pairs(entry.config) do
@@ -36,45 +47,58 @@ local function place(path, x, y, z, yaw, scale, config)
 			merged[key] = value
 		end
 
-		path = props.RegisterModel(
-			path:gsub("%.lua$", "") .. "_" .. props.Serialize(config):gsub("[^%w]", "_") .. ".lua",
+		model = props.RegisterModel(
+			model:gsub("%.lua$", "") .. "_" .. props.Serialize(config):gsub("[^%w]", "_") .. ".lua",
 			entry.generator,
 			merged
 		)
 	end
 
-	local ent = Entity.New{Name = path, Parent = root}
+	local ent = Entity.New{Name = model, Parent = root}
 	local transform = ent:AddComponent("transform")
 	transform:SetPosition(Vec3(x, y, z))
-	transform:SetRotation(QuatFromAxis(math.rad(yaw or 0), UP))
+	transform:SetRotation(QuatFromAxis(rad(yaw or 0), UP))
 
 	if scale then transform:SetScale(Vec3(scale, scale, scale)) end
 
-	ent:AddComponent("visual"):SetModelPath(path)
+	ent:AddComponent("visual"):SetModelPath(model)
 	return ent
 end
 
-local function prop(category, preset, x, z, yaw, y)
-	return place(props.GetModelPath(category, preset), x, y or WALK_Y, z, yaw)
+local function to_world(frame, lx, lz)
+	local a = rad(frame.yaw)
+	return frame.x + lx * cos(a) + lz * sin(a), frame.z - lx * sin(a) + lz * cos(a)
 end
 
-local function block(name, position, size, color, roughness)
-	return shapes.Box{
-		Name = "street_scene_" .. name,
-		Parent = root,
-		Position = position,
-		Size = size,
-		Material = shapes.Material{Color = color, Roughness = roughness or 0.9, Metallic = 0},
-		RigidBody = {MotionType = "static", Friction = 0.8},
-	}
+local function prop(frame, category, preset, lx, lz, yaw, y, config)
+	local x, z = to_world(frame, lx, lz)
+	return place(
+		props.GetModelPath(category, preset),
+		x,
+		y or WALK_Y,
+		z,
+		frame.yaw + (yaw or 0),
+		nil,
+		config
+	)
 end
 
-local street = props.RegisterModel(
+local function plant(frame, preset, lx, lz, yaw, y, scale)
+	local x, z = to_world(frame, lx, lz)
+	return place(foliage.GetModelPath("plants", preset), x, y or WALK_Y, z, frame.yaw + (yaw or 0), scale)
+end
+
+local function along(s, d, side)
+	local x, z, h = path:Point(s, d)
+	return {x = x, z = z, yaw = -math.deg(h) + (side < 0 and 180 or 0)}
+end
+
+local street_model = props.RegisterModel(
 	"models/props/street/street_scene.lua",
 	"street_strip",
 	{
 		seed = 4,
-		path = {start = {-LENGTH / 2, 0}, heading = 0, {length = LENGTH}},
+		path = PATH,
 		width = ROAD,
 		sidewalk = SIDEWALK,
 		sidewalk_material = "paving_bluestone",
@@ -82,233 +106,463 @@ local street = props.RegisterModel(
 	}
 )
 local road = Entity.New{
-	Name = street,
+	Name = street_model,
 	Parent = root,
 	transform = {Position = Vec3(0, 0, 0)},
-	rigid_body = {ShapeModelPath = street, MotionType = "static"},
+	rigid_body = {ShapeModelPath = street_model, MotionType = "static"},
 }
-road:AddComponent("visual"):SetModelPath(street)
-block("ground", Vec3(0, -0.5, 0), Vec3(LENGTH + 40, 1, 80), Color(0.32, 0.31, 0.29, 1))
-local HOUSES = {
-	{
-		width = 4.2,
-		height = 7.5,
-		color = Color(0.78, 0.74, 0.62, 1),
-		sign = Color(0.92, 0.82, 0.25, 1),
-		door = "door_bars_inox",
-	},
-	{
-		width = 4.8,
-		height = 10,
-		color = Color(0.62, 0.66, 0.68, 1),
-		sign = Color(0.85, 0.2, 0.15, 1),
-		door = "door_shutter_half",
-	},
-	{
-		width = 3.8,
-		height = 6.8,
-		color = Color(0.72, 0.68, 0.64, 1),
-		door = "door_glass",
-	},
-	{
-		width = 5.2,
-		height = 11.5,
-		color = Color(0.85, 0.83, 0.78, 1),
-		sign = Color(0.2, 0.45, 0.75, 1),
-		door = "door_shutter",
-	},
-	{
-		width = 4.4,
-		height = 8.5,
-		color = Color(0.6, 0.58, 0.52, 1),
-		door = "door_scissor",
-	},
+road:AddComponent("visual"):SetModelPath(street_model)
+shapes.Box{
+	Name = "street_scene_ground",
+	Parent = root,
+	Position = Vec3(0, -0.5, -10),
+	Size = Vec3(160, 1, 140),
+	Material = shapes.Material{Color = Color(0.32, 0.31, 0.29, 1), Roughness = 0.9, Metallic = 0},
+	RigidBody = {MotionType = "static", Friction = 0.8},
 }
-local x = -LENGTH / 2 + 3
+local WALLS = {
+	"plaster_cream",
+	"plaster_yellow",
+	"plaster_white",
+	"plaster_grey",
+	"plaster_blue",
+	"plaster_pink",
+	"plaster_green",
+	"plaster_ochre",
+}
+local SIGNS = {
+	"plastic_red",
+	"plastic_blue",
+	"plastic_white",
+	"canvas_yellow",
+	"canvas_green",
+	"plastic_periwinkle",
+}
+local DOORS = {
+	"door_bars_inox",
+	"door_bars_painted",
+	"door_shutter",
+	"door_shutter_half",
+	"door_scissor",
+	"door_glass",
+}
+local houses = {}
 
-for i, house in ipairs(HOUSES) do
-	local w, h = house.width, house.height
-	local cx = x + w / 2
-	local depth = 12
-	local interior = Color(house.color.r * 0.35, house.color.g * 0.35, house.color.b * 0.35, 1)
-	block(
-		i .. "_upper",
-		Vec3(cx, (OPENING + h) / 2, FRONT + depth / 2),
-		Vec3(w, h - OPENING, depth),
-		house.color
-	)
-	block(
-		i .. "_back",
-		Vec3(cx, OPENING / 2, FRONT + depth - 0.5),
-		Vec3(w, OPENING, 1),
-		interior
-	)
+local function frontage(side, edge, from, trim)
+	local property = path:Offset(side * FRONT)
+	local p, q = property[edge], property[edge + 1]
+	local dx, dz = q[1] - p[1], q[2] - p[2]
+	local length = math.sqrt(dx * dx + dz * dz)
+	local to = length - trim
+	dx, dz = dx / length, dz / length
+	local yaw = -math.deg(math.atan2(dz, dx)) + (side < 0 and 180 or 0)
+	local at = from
 
-	for _, side in ipairs{-1, 1} do
-		block(
-			i .. "_pillar" .. side,
-			Vec3(cx + side * (w / 2 - 0.15), OPENING / 2, FRONT + depth / 2),
-			Vec3(0.3, OPENING, depth),
-			house.color
-		)
+	while to - at > 2.5 do
+		local width = math.min(rng:Range(3.6, 5.4), to - at)
+
+		if to - at - width < 3.2 then width = to - at end
+
+		local center = at + width / 2
+		local house = {
+			x = p[1] + dx * center,
+			z = p[2] + dz * center,
+			yaw = yaw,
+			width = width,
+			side = side,
+			config = {
+				seed = #houses + 1,
+				width = width - 0.02,
+				floors = rng:Int(3, 6),
+				material = rng:Choose(WALLS),
+				roof = rng:Choose{"flat", "flat", "gable", "setback"},
+				railing = rng:Choose{"bars", "bars", "wall"},
+				balconies = rng:Range(0.4, 1),
+				louvers = rng:Range(0, 0.7),
+				sign = rng:Next() < 0.65,
+				sign_material = rng:Choose(SIGNS),
+				frame_material = rng:Choose{"wood_varnished", "wood_varnished", "aluminium_white"},
+				rail_material = rng:Choose{"metal_polished", "metal_polished", "metal_painted_green"},
+				floor_material = rng:Choose{"terrazzo_white", "terrazzo_red", "paving_terracotta"},
+				age = rng:Choose{0, 0.25, 0.5, 0.75},
+			},
+		}
+		houses[#houses + 1] = house
+		at = at + width
 	end
+end
 
-	block(
-		i .. "_floor",
-		Vec3(cx, (WALK_Y + STEP * 2) / 2, FRONT + depth / 2),
-		Vec3(w - 0.6, WALK_Y + STEP * 2, depth),
-		Color(0.5, 0.48, 0.45, 1),
-		0.6
-	)
-	local ramp = 1.1
-	local steps_left, steps_right = cx - w / 2 + 0.3, cx + w / 2 - 0.3 - ramp
+frontage(1, 1, 0, 0)
+frontage(1, 2, 0, 0)
+frontage(-1, 1, 0, DEPTH)
+frontage(-1, 2, 0, 0)
+local POTS = {
+	pot_urn_blue = {
+		{"trees", "cycad_b", 0.42},
+		{"plants", "dong_a", 0.3},
+		{"plants", "fern_a", 0.4},
+	},
+	pot_urn_celadon = {
+		{"plants", "dong_b", 0.4},
+		{"trees", "cycad_b", 0.55},
+		{"plants", "bush_b", 0.3},
+	},
+	pot_urn_brown = {{"plants", "fern_b", 0.35}, {"plants", "lupines_a", 0.9}},
+	pot_terracotta = {
+		{"plants", "daisies_a", 1},
+		{"plants", "poppies_a", 1},
+		{"plants", "fern_a", 0.3},
+	},
+	pot_terracotta_large = {
+		{"plants", "bush_a", 0.3},
+		{"plants", "juniper_a", 0.5},
+		{"trees", "banana_c", 0.22},
+	},
+	pot_bowl_bonsai = {{"plants", "juniper_a", 0.32}},
+	pot_bowl_terracotta = {{"plants", "lupines_b", 1}, {"plants", "daisies_b", 1.2}},
+	pot_plastic_black = {{"plants", "poppies_b", 1}, {"plants", "daisies_a", 1}},
+	planter_square_concrete = {{"plants", "fern_b", 0.45}, {"plants", "bush_b", 0.28}},
+}
+local POT_NAMES = {}
 
-	for k = 1, 2 do
-		block(
-			i .. "_step" .. k,
-			Vec3(
-				(steps_left + steps_right) / 2,
-				(WALK_Y + STEP * k) / 2,
-				FRONT - (3 - k) * 0.3 + 0.15
-			),
-			Vec3(steps_right - steps_left, WALK_Y + STEP * k, 0.3),
-			Color(0.55, 0.53, 0.5, 1),
-			0.7
-		)
-	end
+for name in pairs(POTS) do
+	POT_NAMES[#POT_NAMES + 1] = name
+end
 
-	prop("street", "ramp_house", steps_right + ramp / 2, FRONT, 0)
+table.sort(POT_NAMES)
+
+local function potted(frame, lx, lz, name)
+	name = name or rng:Choose(POT_NAMES)
+	prop(frame, "garden", name, lx, lz, rng:Range(0, 360))
+	local entry = props.presets.garden[name]
+	local config = props.Resolve(entry.generator, entry.config)
+	local choice = rng:Choose(POTS[name])
+	local x, z = to_world(frame, lx, lz)
+	local scale = choice[3] * rng:Range(0.85, 1.15)
 	place(
-		props.GetModelPath("building", house.door),
-		cx,
-		WALK_Y + STEP * 2,
-		FRONT + 0.05,
-		0,
+		foliage.GetModelPath(choice[1], choice[2]),
+		x,
+		WALK_Y + config.height - config.soil + 0.005,
+		z,
+		rng:Range(0, 360),
+		scale
+	)
+end
+
+local SHEETS = {"awning_sheet_red", "awning_sheet_blue"}
+local CANVAS = {"awning_red_stripes", "awning_green_stripes"}
+
+for _, house in ipairs(houses) do
+	local config = house.config
+	place(
+		props.GetModelPath("building", "house_cream"),
+		house.x,
+		WALK_Y,
+		house.z,
+		house.yaw,
 		nil,
-		{width = w - 0.6, height = OPENING - STEP * 2}
+		config
+	)
+	local resolved = props.Resolve("tube_house", config)
+	local inner = resolved.width - 2 * resolved.pier
+	house.inner = inner
+	house.top = resolved.ground + (resolved.floors - 1) * resolved.floor_height
+	house.ground = resolved.ground
+	prop(house, "street", "ramp_house", inner / 2 - resolved.ramp / 2, 0, 0)
+	prop(
+		house,
+		"building",
+		rng:Choose(DOORS),
+		0,
+		0.05,
+		0,
+		WALK_Y + resolved.plinth,
+		{width = inner, height = resolved.opening - resolved.plinth}
 	)
 
-	if house.sign then
-		block(
-			i .. "_sign",
-			Vec3(cx, OPENING + 0.55, FRONT - 0.04),
-			Vec3(w - 0.2, 0.9, 0.08),
-			house.sign,
-			0.5
+	for k = 1, resolved.floors - 1 do
+		if rng:Next() < 0.4 then
+			prop(
+				house,
+				"building",
+				rng:Choose{"ac_unit", "ac_unit", "ac_unit_old"},
+				rng:Sign() * (inner / 2 - 0.5),
+				0,
+				0,
+				WALK_Y + resolved.ground + (k - 1) * resolved.floor_height + 2.62
+			)
+		end
+	end
+
+	local roof = WALK_Y + house.top + (config.roof == "setback" and resolved.floor_height or 0)
+
+	if rng:Next() < 0.7 then
+		prop(
+			house,
+			"building",
+			rng:Choose{"water_tank", "water_tank", "water_tank_upright"},
+			rng:Range(-0.4, 0.4),
+			resolved.depth - rng:Range(4.5, 6.5),
+			90,
+			roof
 		)
 	end
 
-	block(
-		i .. "_balcony",
-		Vec3(cx, OPENING + 1.6, FRONT - 0.4),
-		Vec3(w - 0.4, 0.12, 0.8),
-		house.color
-	)
-	x = x + w + 0.05
+	if config.sign and rng:Next() < 0.35 then
+		prop(
+			house,
+			"building",
+			rng:Choose(CANVAS),
+			0,
+			-0.1,
+			0,
+			WALK_Y + resolved.opening - 0.85,
+			{width = inner}
+		)
+	elseif not config.sign and rng:Next() < 0.4 then
+		prop(house, "building", rng:Choose(SHEETS), 0, 0, 0, WALK_Y, {width = resolved.width})
+	end
 end
 
-block(
-	"brick_wall",
-	Vec3(x + 3, 1.1, FRONT + 0.15),
-	Vec3(6, 2.2, 0.3),
-	Color(0.52, 0.27, 0.2, 1)
-)
-block(
-	"brick_wall_cap",
-	Vec3(x + 3, 2.25, FRONT + 0.15),
-	Vec3(6.1, 0.1, 0.36),
-	Color(0.6, 0.58, 0.54, 1)
-)
-block("lot_wall", Vec3(x + 6, 3, FRONT + 6), Vec3(0.3, 6, 12), Color(0.6, 0.6, 0.57, 1))
-local TREE_Z = ROAD / 2 + CURB + 0.9
-local POLE_Z = ROAD / 2 + CURB + 0.35
-local drops = {}
-local house_x = -LENGTH / 2 + 3
-
-for i, house in ipairs(HOUSES) do
-	local center = house_x + house.width / 2
-	drops[#drops + 1] = {
-		center < -6 and
-		1 or
-		center < 7 and
-		2 or
-		3,
-		center,
-		OPENING + 2.2 + (
-			i % 2
-		) * 0.8,
-		FRONT,
-	}
-	house_x = house_x + house.width + 0.05
+local function cafe_inox(house)
+	local z = -2
+	prop(house, "furniture", "umbrella_white", -1.2, z, 90)
+	prop(house, "furniture", "table_inox_120", 0.2, z, 5)
+	prop(house, "furniture", "stool_inox", -0.7, z + 0.6, 0)
+	prop(house, "furniture", "stool_inox_low", 1.0, z + 0.55, 0)
+	prop(house, "furniture", "stool_inox", 0.9, z - 0.65, 0)
+	prop(house, "household", "tissue_box_rattan", 0.4, z - 0.05, 15, WALK_Y + 0.62)
+	prop(house, "household", "bin_red", -0.2, z + 0.35, 30)
 end
 
-local power = props.RegisterModel(
-	"models/props/street/street_scene_power.lua",
-	"power_line",
-	{
-		seed = 2,
-		points = {{-20.5, 0, POLE_Z}, {-6.5, 0, POLE_Z}, {7.5, 0, POLE_Z}, {21, 0, POLE_Z}},
-		drops = drops,
-		age = 0.6,
-	}
-)
-place(power, 0, WALK_Y, 0)
+local function chairs_around(frame, lx, lz, count, chair)
+	prop(frame, "furniture", "table_plastic_blue", lx, lz, rng:Range(-8, 8))
 
-for i, tree_x in ipairs{-17, 0.5, 11} do
-	prop("street", "tree_planter", tree_x, TREE_Z, 0)
+	for i = 1, count do
+		local angle = (i - 1) / count * math.pi * 2 + rng:Range(-0.3, 0.3)
+		local reach = rng:Range(0.55, 0.7)
+		local dx, dz = math.sin(angle), math.cos(angle)
+		prop(
+			frame,
+			"furniture",
+			chair or "chair_plastic_blue",
+			lx + dx * reach,
+			lz + dz * reach,
+			math.deg(angle) + rng:Range(-15, 15)
+		)
+	end
+end
+
+local function cafe_plastic(house)
+	local z = -2.2
+	prop(house, "furniture", "umbrella_red_stripes", -1.3, z - 0.5, -60)
+	chairs_around(house, 0.4, z + 0.2, 4, rng:Choose{"chair_plastic_blue", "chair_plastic_red"})
+	prop(house, "household", "tissue_box_rattan", 0.5, z + 0.15, -10, WALK_Y + 0.5)
+	prop(house, "household", "bin_blue", 1.8, z + 1.1, 80)
+end
+
+local function stall(house)
+	prop(house, "furniture", "umbrella_magenta", 0.5, -2.2, 100)
+	prop(house, "furniture", "stool_red_tall", -0.1, -1.7, 12)
+	prop(house, "furniture", "stool_red_low", 1.1, -1.5, -20)
+	prop(house, "furniture", "umbrella_base_bucket", -1.2, -1.1, 0)
+	prop(house, "household", "crate_black", 1.6, -1.0, 8)
+	prop(house, "household", "crate_red", 1.6, -1.0, -5, WALK_Y + 0.28)
+end
+
+local function bench(house)
+	prop(house, "furniture", "stone_bench_red", 0, -1.1, 0)
+	prop(house, "furniture", "umbrella_base_cast", -1.6, -1.2, 0)
+end
+
+local function garden(house)
+	local half = house.inner / 2
+
+	for i = 1, rng:Int(2, 4) do
+		potted(house, -half + 0.3 + (i - 1) * 0.55, -0.95)
+	end
+
+	potted(house, half - 0.35, -0.95)
+end
+
+local function chores(house)
+	prop(house, "household", "basin_red", -0.6, -1.0, rng:Range(0, 360))
+	prop(house, "household", "bucket_white", -1.1, -0.9, rng:Range(0, 360))
+	potted(house, house.inner / 2 - 0.3, -0.9)
+end
+
+local KITS = {cafe_inox, cafe_plastic, stall, bench, garden, garden, chores}
+
+for _, house in ipairs(houses) do
+	if rng:Next() < 0.75 then rng:Choose(KITS)(house) end
+
+	if house.config.sign and rng:Next() < 0.3 then
+		prop(
+			house,
+			"furniture",
+			rng:Choose{"sign_stand_red", "sign_stand_blue"},
+			rng:Sign() * (house.width / 2 - 0.4),
+			-1.6,
+			90 + rng:Range(-10, 10)
+		)
+	end
+
+	if rng:Next() < 0.12 then
+		prop(house, "household", "brick", rng:Range(-1, 1), -1.8, rng:Range(0, 360))
+	end
+end
+
+do
+	local cx, cz = 15, -11
+
+	for _, spot in ipairs{
+		{18, 37},
+		{18, 52},
+		{20.6, 30},
+		{20.6, 45},
+		{20.6, 60},
+		{23.2, 37},
+		{23.2, 53},
+	} do
+		local angle = rad(spot[2])
+		local frame = {
+			x = cx + math.cos(angle) * spot[1],
+			z = cz + math.sin(angle) * spot[1],
+			yaw = rng:Range(0, 360),
+		}
+		chairs_around(frame, 0, 0, rng:Int(3, 5))
+	end
+
+	for _, spot in ipairs{{19.3, 33}, {19.3, 56}, {22, 45}} do
+		local angle = rad(spot[2])
+		place(
+			props.GetModelPath("furniture", rng:Choose{"umbrella_blue", "umbrella_white"}),
+			cx + math.cos(angle) * spot[1],
+			WALK_Y,
+			cz + math.sin(angle) * spot[1],
+			rng:Range(0, 360)
+		)
+	end
+end
+
+for _, bed in ipairs{{1, 32.5}, {1, 46.5}, {-1, 14}, {-1, 29}, {-1, 97.5}} do
+	local frame = along(bed[2], bed[1] * TREE_D, bed[1])
+	prop(frame, "garden", "bed_brick", 0, 0, 0)
+
+	for i = 1, 6 do
+		local x = -0.95 + (i - 1) * 0.38 + rng:Range(-0.08, 0.08)
+		local z = rng:Range(-0.2, 0.2)
+		local x_world, z_world = to_world(frame, x, z)
+		local choice = rng:Choose{
+			{"fern_a", 0.3, 0.45},
+			{"fern_b", 0.3, 0.4},
+			{"daisies_a", 0.9, 1.3},
+			{"lupines_a", 0.8, 1.1},
+			{"dong_b", 0.22, 0.32},
+		}
+		place(
+			foliage.GetModelPath("plants", choice[1]),
+			x_world,
+			WALK_Y + 0.11,
+			z_world,
+			rng:Range(0, 360),
+			rng:Range(choice[2], choice[3])
+		)
+	end
+end
+
+for _, station in ipairs{
+	{1, 8},
+	{1, 22},
+	{1, 36},
+	{1, 50},
+	{1, 69},
+	{1, 82},
+	{1, 96},
+	{1, 109},
+	{-1, 10},
+	{-1, 25},
+	{-1, 40},
+	{-1, 87},
+	{-1, 101},
+} do
+	local side, s = station[1], station[2]
+	local frame = along(s, side * TREE_D, side)
+	prop(frame, "street", "tree_planter", 0, 0, 0)
 	place(
 		foliage.GetModelPath("trees", "oak_whitewash"),
-		tree_x,
+		frame.x,
 		WALK_Y + 0.14,
-		TREE_Z,
-		i * 70,
-		0.7
+		frame.z,
+		s * 37,
+		0.6 + (s % 3) * 0.06
 	)
-	prop(
-		"furniture",
-		i == 2 and "stone_bench_square" or "stone_bench_red",
-		tree_x + 1.45,
-		TREE_Z,
-		180
+
+	if s % 2 == 0 then
+		prop(
+			frame,
+			"furniture",
+			rng:Choose{"stone_bench_red", "stone_bench_green", "stone_bench_square"},
+			1.45,
+			0,
+			180
+		)
+	end
+end
+
+for _, s in ipairs{19, 100} do
+	local frame = along(s, -(ROAD / 2 + 0.33), -1)
+	prop(frame, "street", "ramp_curb", 0, 0, 0, 0.004)
+end
+
+local function power_line(side, stations, drop_side, name)
+	local points = {}
+
+	for _, s in ipairs(stations) do
+		local x, z = path:Point(s, side * POLE_D)
+		points[#points + 1] = {x, 0, z}
+	end
+
+	local drops = {}
+
+	for _, house in ipairs(houses) do
+		if house.side == drop_side then
+			local best, nearest = math.huge, 1
+
+			for index, p in ipairs(points) do
+				local d = (p[1] - house.x) ^ 2 + (p[3] - house.z) ^ 2
+
+				if d < best then best, nearest = d, index end
+			end
+
+			if best < 14 ^ 2 then
+				local x, z = to_world(house, rng:Range(-1, 1), 0)
+				drops[#drops + 1] = {nearest, x, house.ground + rng:Range(0.4, 1.4), z}
+			end
+		end
+	end
+
+	place(
+		props.RegisterModel(
+			"models/props/street/street_scene_" .. name .. ".lua",
+			"power_line",
+			{
+				seed = side > 0 and 2 or 3,
+				points = points,
+				drops = drops,
+				face = side,
+				cables = side > 0 and 30 or 14,
+				age = 0.6,
+			}
+		),
+		0,
+		WALK_Y,
+		0
 	)
 end
 
-prop("street", "tree_grate", 17, TREE_Z, 0)
-prop("furniture", "stone_bench_green", 15.5, TREE_Z, 180)
-prop("street", "ramp_curb", -12.5, ROAD / 2 + 0.33, 0, 0.004)
-place(foliage.GetModelPath("trees", "oak_whitewash"), 17, WALK_Y + 0.03, TREE_Z, 200, 0.6)
-local SHOP = -LENGTH / 2 + 3 + 4.2 + 0.05 + 2.4
-local z = FRONT - 2.0
-prop("furniture", "umbrella_white", SHOP - 1.2, z, 90)
-prop("furniture", "table_inox_120", SHOP + 0.2, z, 5)
-prop("furniture", "stool_inox", SHOP - 0.7, z + 0.6, 0)
-prop("furniture", "stool_inox_low", SHOP + 1.0, z + 0.55, 0)
-prop("furniture", "stool_inox", SHOP + 0.9, z - 0.65, 0)
-prop("household", "tissue_box_rattan", SHOP + 0.4, z - 0.05, 15, WALK_Y + 0.62)
-prop("household", "bin_red", SHOP - 0.2, z + 0.35, 30)
-local CAFE = SHOP + 5.5
-prop("furniture", "umbrella_red_stripes", CAFE - 0.9, z - 0.5, -60)
-prop("furniture", "table_plastic_blue", CAFE + 0.4, z + 0.2, 2)
-prop("household", "tissue_box_rattan", CAFE + 0.5, z + 0.15, -10, WALK_Y + 0.5)
-
-for i, offset in ipairs{{-0.25, -0.45}, {1.05, 0.3}, {0.2, 0.85}, {-0.4, 0.55}} do
-	prop(
-		"furniture",
-		i % 2 == 0 and "stool_red_low" or "stool_blue_low",
-		CAFE + 0.4 + offset[1],
-		z + 0.2 + offset[2],
-		i * 23
-	)
-end
-
-prop("household", "bin_blue", CAFE + 1.8, z + 1.1, 80)
-prop("household", "bin_red", CAFE + 2.15, z + 0.9, 10)
-prop("furniture", "umbrella_base_bucket", CAFE - 1.6, z + 1.2, 0)
-prop("furniture", "umbrella_magenta", CAFE + 7, z + 0.2, 100)
-prop("furniture", "stool_red_tall", CAFE + 6.4, z + 0.7, 12)
-prop("furniture", "stool_red_low", CAFE + 7.6, z + 0.9, -20)
-prop("furniture", "stone_bench_red", 12, FRONT - 0.5, 180)
-prop("furniture", "umbrella_base_cast", 14.5, FRONT - 0.8, 0)
+power_line(1, {1, 15, 29, 43, 57, 64.6, 75, 89, 103}, 1, "power")
+power_line(-1, {3, 18, 33, 48, 60, 69, 80, 94, 108}, -1, "power_far")
 weather.SetSunDirection(Vec3(-0.45, 0.75, -0.48):GetNormalized())
 weather.SetWind(Vec3(2, 0, 0.6))
 local cam = render3d.GetCamera()
