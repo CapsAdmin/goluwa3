@@ -413,6 +413,30 @@ for name, clay in pairs{
 	)
 end
 
+for name, sheet in pairs{
+	metal_sheet_red = {seed = 110, color = {0.55, 0.13, 0.1}},
+	metal_sheet_blue = {seed = 111, color = {0.12, 0.28, 0.55}},
+	metal_sheet_zinc = {seed = 112, color = {0.62, 0.64, 0.64}, brushed = 0.2, roughness = 0.45},
+} do
+	sheet.brushed = sheet.brushed or 0
+	sheet.roughness = sheet.roughness or 0.55
+	sheet.scratches = 0.3
+	sheet.stains = 0.45
+	sheet.color_stain = {0.42, 0.28, 0.18}
+	surface(
+		"metal",
+		sheet,
+		{
+			name = name,
+			config = {
+				MetallicMultiplier = name == "metal_sheet_zinc" and 1 or 0,
+				SpecularMultiplier = 0.5,
+				DoubleSided = true,
+			},
+		}
+	)
+end
+
 props.paving = {}
 local TILE_SIZE = {paving_square_grey = 0.15, paving_bluestone = 0.6}
 

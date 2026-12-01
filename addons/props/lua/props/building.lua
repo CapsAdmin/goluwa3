@@ -3,7 +3,7 @@ local Collision = import("lua/procedural/collision.lua")
 local props = import("lua/props/props.lua")
 local furniture = import("lua/props/furniture.lua")
 local building = {}
-local sin, pi, floor = math.sin, math.pi, math.floor
+local sin, cos, pi, floor = math.sin, math.cos, math.pi, math.floor
 
 local function pipe(mesh, a, b, radius, sides)
 	mesh:Tube(
@@ -587,4 +587,396 @@ props.AddPreset(
 	}
 )
 
+local function wall_body(surface)
+	return {
+		MotionType = "static",
+		CollisionMargin = furniture.MARGIN,
+		Friction = 0.6,
+		SurfaceType = surface,
+	}
+end
+
+local function collect(entries, name, age)
+	local parts = {}
+
+	for _, entry in ipairs(entries) do
+		if not entry[1]:IsEmpty() then
+			parts[#parts + 1] = {
+				mesh = entry[1]:Build{name = name, static = true},
+				material = props.GetMaterial(entry[2], age),
+			}
+		end
+	end
+
+	return parts
+end
+
+props.AddGenerator(
+	"ac_unit",
+	{
+		category = "building",
+		defaults = {
+			age = 0,
+			width = 0.78,
+			tall = 0.54,
+			deep = 0.26,
+			gap = 0.06,
+			fan = 0.2,
+			material = "plastic_white",
+			grille_material = "metal_steel",
+			bracket_material = "metal_rusty",
+			pipe_material = "rubber_black",
+		},
+		build = function(config)
+			local body, grille, brackets, pipes = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
+			local collision = Collision.New()
+			local w, h, d, gap = config.width, config.tall, config.deep, config.gap
+			local y0, front = 0.06, -(gap + d)
+			body:Box(0, y0 + h / 2, -gap - d / 2, w, h, d, 0.015, 0.3)
+			collision:Box(0, y0 + h / 2, -gap - d / 2, w, h, d)
+			local fx, fy, r = -w * 0.14, y0 + h / 2, config.fan
+			local first = grille:Lathe({{r + 0.01, 0}, {r + 0.01, 0.012}, {0, 0.004}}, 24, 0.3)
+			grille:Transform(first, {1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {fx, fy, front - 0.001})
+
+			for ring = 0.05, r, 0.035 do
+				local loop = {}
+
+				for i = 0, 24 do
+					local angle = i / 24 * pi * 2
+					loop[#loop + 1] = {fx + cos(angle) * ring, fy + sin(angle) * ring, front - 0.014, 0.0025, 0, 0, 1}
+				end
+
+				grille:Tube(loop, {sides = 4, u_repeat = 1, v_length = 0.3})
+			end
+
+			for _, angle in ipairs{0, pi / 2} do
+				pipe(
+					grille,
+					{fx - cos(angle) * r, fy - sin(angle) * r, front - 0.014},
+					{fx + cos(angle) * r, fy + sin(angle) * r, front - 0.014},
+					0.003,
+					4
+				)
+			end
+
+			for y = y0 + 0.08, y0 + h - 0.08, 0.035 do
+				grille:Box(w * 0.3, y, front - 0.004, w * 0.28, 0.012, 0.008, 0.002, 0.3)
+			end
+
+			for _, side in ipairs{-1, 1} do
+				local x = side * w * 0.36
+				brackets:Box(x, 0.2, -0.015, 0.035, 0.4, 0.03, 0.003, 0.3)
+				brackets:Box(x, y0 - 0.015, -(gap + d + 0.04) / 2, 0.035, 0.03, gap + d + 0.04, 0.003, 0.3)
+				pipe(brackets, {x, 0.36, -0.03}, {x, y0 - 0.015, -(gap + d) * 0.8}, 0.01, 4)
+				collision:Box(x, y0 / 2, -(gap + d + 0.04) / 2, 0.035, y0, gap + d + 0.04)
+			end
+
+			local px = w / 2 + 0.04
+			pipes:Tube(
+				{
+					{w / 2 - 0.02, y0 + 0.1, -gap - d * 0.3, 0.012, 0, 0, 1},
+					{px, y0 + 0.1, -gap - d * 0.3, 0.012, 0, 0, 1},
+					{px, y0 + 0.14, -gap * 0.5, 0.012, 0, 0, 1},
+					{px, y0 + 0.5, -0.015, 0.012, 0, 0, 1},
+					{px, y0 + 1.2, -0.015, 0.012, 0, 0, 1},
+				},
+				{sides = 6, u_repeat = 1, v_length = 0.3}
+			)
+			local parts = collect(
+				{
+					{body, config.material},
+					{grille, config.grille_material},
+					{brackets, config.bracket_material},
+					{pipes, config.pipe_material},
+				},
+				"props_ac_unit",
+				config.age
+			)
+			parts.physics = collision:Build(wall_body("plastic"))
+			return parts
+		end,
+	}
+)
+props.AddGenerator(
+	"water_tank",
+	{
+		category = "building",
+		defaults = {
+			age = 0,
+			style = "horizontal",
+			radius = 0.45,
+			length = 1.5,
+			stand = 0.25,
+			material = "metal_polished",
+			stand_material = "metal_rusty",
+		},
+		build = function(config)
+			local tank, stand = MeshBuilder.New(), MeshBuilder.New()
+			local collision = Collision.New()
+			local R, L = config.radius, config.length
+			local profile = {
+				{0, 0},
+				{R * 0.55, 0.03},
+				{R * 0.9, 0.1},
+				{R, 0.18},
+				{R, L - 0.18},
+				{R * 0.9, L - 0.1},
+				{R * 0.55, L - 0.03},
+				{0, L},
+			}
+
+			if config.style == "horizontal" then
+				local cy = config.stand + R
+				local first = tank:Lathe(profile, 32, 1)
+				tank:Transform(first, {0, 1, 0}, {1, 0, 0}, {0, 0, -1}, {-L / 2, cy, 0})
+
+				for _, x in ipairs{-L / 3, L / 3} do
+					local loop = {}
+
+					for i = 0, 32 do
+						local angle = i / 32 * pi * 2
+						loop[#loop + 1] = {x, cy + cos(angle) * (R + 0.006), sin(angle) * (R + 0.006), 0.012, 0, 0, 1}
+					end
+
+					tank:Tube(loop, {sides = 4, u_repeat = 1, v_length = 0.5})
+					stand:Box(x, config.stand - 0.02, 0, 0.05, 0.05, R * 1.6, 0.004, 0.5)
+
+					for _, z in ipairs{-R * 0.75, R * 0.75} do
+						stand:Box(x, (config.stand - 0.02) / 2, z, 0.05, config.stand - 0.02, 0.05, 0.004, 0.5)
+					end
+				end
+
+				first = tank:Lathe({{0.04, 0}, {0.04, 0.12}, {0.06, 0.12}, {0.06, 0.18}, {0, 0.18}}, 12, 0.3)
+				tank:Transform(first, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {L * 0.2, cy + R - 0.02, 0})
+				pipe(stand, {-L * 0.3, cy - R + 0.02, 0}, {-L * 0.3, 0.05, 0}, 0.02, 8)
+				collision:Box(0, cy, 0, L, R * 2, R * 2)
+				collision:Box(0, config.stand / 2, 0, L * 0.7, config.stand, R * 1.6)
+			else
+				local first = tank:Lathe(
+					{
+						{0, 0},
+						{R * 0.97, 0},
+						{R, 0.04},
+						{R, L - 0.08},
+						{R * 0.7, L},
+						{0.18, L + 0.04},
+						{0.18, L + 0.1},
+						{0, L + 0.11},
+					},
+					32,
+					1
+				)
+				tank:Transform(first, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, config.stand, 0})
+
+				for _, y in ipairs{L * 0.3, L * 0.7} do
+					local loop = {}
+
+					for i = 0, 32 do
+						local angle = i / 32 * pi * 2
+						loop[#loop + 1] = {
+							cos(angle) * (
+								R + 0.006
+							),
+							config.stand + y,
+							sin(angle) * (
+								R + 0.006
+							),
+							0.012,
+							0,
+							0,
+							1,
+						}
+					end
+
+					tank:Tube(loop, {sides = 4, u_repeat = 1, v_length = 0.5})
+				end
+
+				for i = 0, 3 do
+					local angle = i / 4 * pi * 2 + pi / 4
+					local x, z = cos(angle) * R * 0.75, sin(angle) * R * 0.75
+					stand:Box(x, config.stand / 2, z, 0.05, config.stand, 0.05, 0.004, 0.5)
+				end
+
+				stand:Box(0, config.stand - 0.025, 0, R * 1.3, 0.05, 0.05, 0.004, 0.5)
+				stand:Box(0, config.stand - 0.025, 0, 0.05, 0.05, R * 1.3, 0.004, 0.5)
+				collision:Box(0, config.stand + (L + 0.11) / 2, 0, R * 2, L + 0.11, R * 2)
+				collision:Box(0, config.stand / 2, 0, R * 1.5, config.stand, R * 1.5)
+			end
+
+			local parts = collect(
+				{{tank, config.material}, {stand, config.stand_material}},
+				"props_water_tank",
+				config.age
+			)
+			parts.physics = collision:Build(wall_body("metal"))
+			return parts
+		end,
+	}
+)
+props.AddGenerator(
+	"awning",
+	{
+		category = "building",
+		defaults = {
+			age = 0,
+			style = "canvas",
+			width = 3.6,
+			projection = 1.6,
+			slope = 0.6,
+			valance = 0.25,
+			front = 2.5,
+			stripe = 0.3,
+			wave = 0.076,
+			material = "canvas_red",
+			material2 = "canvas_white",
+			frame_material = "aluminium_white",
+		},
+		build = function(config, rng)
+			local fabric, fabric2, frame = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
+			local collision = Collision.New()
+			local W, P, S = config.width, config.projection, config.slope
+			local edge = config.style == "canvas" and config.valance or config.front
+			local back = edge + S
+			local hull = {}
+
+			for _, x in ipairs{-W / 2, W / 2} do
+				for _, p in ipairs{{back, 0}, {edge, -P}} do
+					hull[#hull + 1] = {x, p[1], p[2]}
+					hull[#hull + 1] = {x, p[1] - 0.03, p[2]}
+				end
+
+				if config.style == "canvas" then hull[#hull + 1] = {x, 0, -P} end
+			end
+
+			collision:Points(hull)
+
+			if config.style == "canvas" then
+				local count = math.max(1, floor(W / config.stripe + 0.5))
+				local stripe = W / count
+				local sag = rng:Range(0.02, 0.05)
+
+				for i = 0, count - 1 do
+					local mesh = i % 2 == 0 and fabric or fabric2
+					local x0 = -W / 2 + i * stripe
+
+					mesh:Patch(2, 8, function(s, t)
+						local x = x0 + s * stripe
+						return x,
+						back + (edge - back) * t - sag * math.sin(pi * t),
+						-P * t,
+						x / 1.5,
+						t * P / 1.5
+					end)
+
+					mesh:Patch(2, 3, function(s, t)
+						local x = x0 + s * stripe
+						local scallop = 0.05 * math.abs(sin((x + W / 2) / stripe * pi))
+						return x, edge - (edge - scallop) * t, -P, x / 1.5, t * edge / 1.5
+					end)
+				end
+
+				frame:Box(0, back + 0.07, -0.07, W + 0.06, 0.14, 0.14, 0.02, 0.5)
+				pipe(frame, {-W / 2, edge, -P + 0.02}, {W / 2, edge, -P + 0.02}, 0.02, 8)
+
+				for _, side in ipairs{-1, 1} do
+					local x = side * (W / 2 - 0.15)
+					pipe(frame, {x, back - 0.7, -0.01}, {x, edge + 0.01, -P + 0.03}, 0.015, 6)
+					frame:Box(x, back - 0.7, -0.02, 0.08, 0.12, 0.04, 0.005, 0.5)
+				end
+			else
+				local columns = floor(W / config.wave * 4 + 0.5)
+				local wave = config.wave
+
+				fabric:Patch(columns, 4, function(s, t)
+					local x = (s - 0.5) * W
+					return x,
+					back + (edge - back) * t + sin(x / wave * pi * 2) * 0.009,
+					-P * t - 0.05 * t,
+					x / 2,
+					t * P / 2
+				end)
+
+				local count = math.max(2, floor(W / 1.2) + 1)
+
+				for i = 0, count - 1 do
+					local x = -W / 2 + 0.05 + i * (W - 0.1) / (count - 1)
+					pipe(frame, {x, back - 0.035, 0}, {x, edge - 0.035, -P}, 0.025, 4)
+				end
+
+				pipe(frame, {-W / 2, edge - 0.06, -P + 0.03}, {W / 2, edge - 0.06, -P + 0.03}, 0.03, 4)
+
+				for _, side in ipairs{-1, 1} do
+					local x = side * (W / 2 - 0.05)
+					pipe(frame, {x, 0, -P + 0.03}, {x, edge - 0.05, -P + 0.03}, 0.03, 8)
+					collision:Tube({x, 0, -P + 0.03}, {x, edge - 0.05, -P + 0.03}, 0.03)
+				end
+			end
+
+			local parts = collect(
+				{
+					{fabric, config.material},
+					{
+						fabric2,
+						config.style == "canvas" and
+						config.material2 or
+						config.material,
+					},
+					{frame, config.frame_material},
+				},
+				"props_awning",
+				config.age
+			)
+			parts.physics = collision:Build(wall_body(config.style == "canvas" and "carpet" or "metal"))
+			return parts
+		end,
+	}
+)
+props.AddPreset("building", "ac_unit", "ac_unit", {seed = 1})
+props.AddPreset(
+	"building",
+	"ac_unit_old",
+	"ac_unit",
+	{seed = 2, age = 1, width = 0.7, tall = 0.5}
+)
+props.AddPreset("building", "water_tank", "water_tank", {seed = 1})
+props.AddPreset(
+	"building",
+	"water_tank_upright",
+	"water_tank",
+	{seed = 2, style = "vertical", radius = 0.5, length = 1.3, age = 0.5}
+)
+props.AddPreset("building", "awning_red_stripes", "awning", {seed = 1})
+props.AddPreset(
+	"building",
+	"awning_green_stripes",
+	"awning",
+	{seed = 2, material = "canvas_green", age = 0.5, width = 3}
+)
+props.AddPreset(
+	"building",
+	"awning_sheet_red",
+	"awning",
+	{
+		seed = 3,
+		style = "sheet",
+		projection = 2.6,
+		slope = 0.5,
+		material = "metal_sheet_red",
+		frame_material = "metal_rusty",
+		age = 0.5,
+	}
+)
+props.AddPreset(
+	"building",
+	"awning_sheet_blue",
+	"awning",
+	{
+		seed = 4,
+		style = "sheet",
+		projection = 2.2,
+		material = "metal_sheet_blue",
+		frame_material = "metal_painted_green",
+		age = 0.25,
+	}
+)
 return building
