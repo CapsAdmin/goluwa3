@@ -16,6 +16,8 @@ end
 function Queue:OnRemove() end
 
 function Queue:TrackSubmission(commandBuffer, fence, submissionResources)
+	if commandBuffer.on_submit then commandBuffer.on_submit(commandBuffer) end
+
 	local serial = self.device:AllocateSubmissionSerial()
 	local keepalive_resources = commandBuffer.keepalive_resources
 	commandBuffer.keepalive_resources = nil

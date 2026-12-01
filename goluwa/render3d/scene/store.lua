@@ -212,11 +212,34 @@ do
 		return count
 	end
 
+	-- a command buffer that is submitted after one holding newer uploads (a shadow batch stays open while other work submits) would write
+	-- its older rows over theirs, so the rows it uploaded are touched again and the next flush writes the current ones after it
+	local flush_serial, submitted_serial = 0, 0
+
+	local function on_staged_submit(cmd)
+		if cmd.staged_first < submitted_serial then
+			local writes = cmd.staged_writes
+
+			for i = 1, #writes, 3 do
+				writes[i]:TouchRange(writes[i + 1], writes[i + 2])
+			end
+		end
+
+		submitted_serial = math.max(submitted_serial, cmd.staged_last)
+		cmd.staged_writes = nil
+		cmd.staged_first = nil
+		cmd.on_submit = nil
+	end
+
 	function store.FlushStaged(cmd)
 		local barriered = false
+		local writes = cmd.staged_writes or {}
 
 		for rows in pairs(staged_tables) do
 			if rows.grown_from then
+				writes[#writes + 1] = rows
+				writes[#writes + 1] = 0
+				writes[#writes + 1] = rows.grown_from.size / rows.row_size
 				local old_size = rows.grown_from.size
 				regions[0].srcOffset = 0
 				regions[0].dstOffset = 0
@@ -260,6 +283,9 @@ do
 						regions[i].dstOffset = first * row_size
 						regions[i].size = size
 						written = written + size
+						writes[#writes + 1] = rows
+						writes[#writes + 1] = first
+						writes[#writes + 1] = runs[i * 2 + 1]
 					end
 
 					cmd:CopyBuffer(buffer, rows.buffer, regions, count)
@@ -269,6 +295,14 @@ do
 
 		if barriered then
 			cmd:PipelineBarrier{srcStage = "transfer", dstStage = "all_commands", memoryBarrier = true}
+		end
+
+		if writes[1] then
+			flush_serial = flush_serial + 1
+			cmd.staged_writes = writes
+			cmd.staged_first = cmd.staged_first or flush_serial
+			cmd.staged_last = flush_serial
+			cmd.on_submit = on_staged_submit
 		end
 	end
 end
