@@ -2155,73 +2155,54 @@ do
 	local system = import("goluwa/system.lua")
 	local png = import("goluwa/codecs/png.lua")
 
-	function TextureDownloaded:ToPNG(without_alpha)
+	function TextureDownloaded:ToRGBA8()
 		self:Resolve()
 		local w, h = self.width, self.height
-		local bpp = without_alpha and 3 or 4
-		local pixel_buffer = ffi.new("uint8_t[?]", w * h * bpp)
+		local pixel_buffer = ffi.new("uint8_t[?]", w * h * 4)
 		local format = self.format
 
 		if format == "r8g8b8a8_unorm" or format == "r8g8b8a8_srgb" then
-			if without_alpha then
-				for i = 0, w * h - 1 do
-					pixel_buffer[i * 3 + 0] = self.pixels[i * 4 + 0]
-					pixel_buffer[i * 3 + 1] = self.pixels[i * 4 + 1]
-					pixel_buffer[i * 3 + 2] = self.pixels[i * 4 + 2]
-				end
-			else
-				for i = 0, self.size - 1 do
-					pixel_buffer[i] = self.pixels[i]
-				end
-			end
+			ffi.copy(pixel_buffer, self.pixels, w * h * 4)
 		elseif format == "b8g8r8a8_unorm" or format == "b8g8r8a8_srgb" then
 			for i = 0, w * h - 1 do
-				pixel_buffer[i * bpp + 0] = self.pixels[i * 4 + 2]
-				pixel_buffer[i * bpp + 1] = self.pixels[i * 4 + 1]
-				pixel_buffer[i * bpp + 2] = self.pixels[i * 4 + 0]
-
-				if not without_alpha then
-					pixel_buffer[i * bpp + 3] = self.pixels[i * 4 + 3]
-				end
+				pixel_buffer[i * 4 + 0] = self.pixels[i * 4 + 2]
+				pixel_buffer[i * 4 + 1] = self.pixels[i * 4 + 1]
+				pixel_buffer[i * 4 + 2] = self.pixels[i * 4 + 0]
+				pixel_buffer[i * 4 + 3] = self.pixels[i * 4 + 3]
 			end
 		elseif format == "r8_unorm" then
 			for i = 0, w * h - 1 do
 				local r = self.pixels[i]
-				pixel_buffer[i * bpp + 0] = r
-				pixel_buffer[i * bpp + 1] = r
-				pixel_buffer[i * bpp + 2] = r
-
-				if not without_alpha then pixel_buffer[i * bpp + 3] = 255 end
+				pixel_buffer[i * 4 + 0] = r
+				pixel_buffer[i * 4 + 1] = r
+				pixel_buffer[i * 4 + 2] = r
+				pixel_buffer[i * 4 + 3] = 255
 			end
 		elseif format == "r32_sfloat" then
 			local fpixels = ffi.cast("float*", self.pixels)
 
 			for i = 0, w * h - 1 do
 				local val = math.clamp(math.floor(fpixels[i] * 255), 0, 255)
-				pixel_buffer[i * bpp + 0] = val
-				pixel_buffer[i * bpp + 1] = val
-				pixel_buffer[i * bpp + 2] = val
-
-				if not without_alpha then pixel_buffer[i * bpp + 3] = 255 end
+				pixel_buffer[i * 4 + 0] = val
+				pixel_buffer[i * 4 + 1] = val
+				pixel_buffer[i * 4 + 2] = val
+				pixel_buffer[i * 4 + 3] = 255
 			end
 		elseif format == "r32g32_sfloat" then
 			local fpixels = ffi.cast("float*", self.pixels)
 
 			for i = 0, w * h - 1 do
-				local r = math.clamp(math.floor(fpixels[i * 2 + 0] * 255), 0, 255)
-				local g = math.clamp(math.floor(fpixels[i * 2 + 1] * 255), 0, 255)
-				pixel_buffer[i * bpp + 0] = r
-				pixel_buffer[i * bpp + 1] = g
-				pixel_buffer[i * bpp + 2] = 0
-
-				if not without_alpha then pixel_buffer[i * bpp + 3] = 255 end
+				pixel_buffer[i * 4 + 0] = math.clamp(math.floor(fpixels[i * 2 + 0] * 255), 0, 255)
+				pixel_buffer[i * 4 + 1] = math.clamp(math.floor(fpixels[i * 2 + 1] * 255), 0, 255)
+				pixel_buffer[i * 4 + 2] = 0
+				pixel_buffer[i * 4 + 3] = 255
 			end
 		elseif format == "r32g32b32a32_sfloat" or format == "r16g16b16a16_sfloat" then
 			local half = format == "r16g16b16a16_sfloat"
 			local fpixels = ffi.cast(half and "uint16_t*" or "float*", self.pixels)
 
 			for i = 0, w * h - 1 do
-				for c = 0, without_alpha and 2 or 3 do
+				for c = 0, 3 do
 					local v = fpixels[i * 4 + c]
 
 					if half then v = math.half2float(v) end
@@ -2232,20 +2213,36 @@ do
 						v = v <= 0.0031308 and v * 12.92 or 1.055 * v ^ (1 / 2.4) - 0.055
 					end
 
-					pixel_buffer[i * bpp + c] = math.floor(v * 255 + 0.5)
+					pixel_buffer[i * 4 + c] = math.floor(v * 255 + 0.5)
 				end
 			end
 		elseif format == "r16g16b16a16_unorm" then
 			local upixels = ffi.cast("uint16_t*", self.pixels)
 
-			for i = 0, w * h - 1 do
-				for c = 0, without_alpha and 2 or 3 do
-					local val = math.clamp(math.floor(upixels[i * 4 + c] / 65535 * 255), 0, 255)
-					pixel_buffer[i * bpp + c] = val
-				end
+			for i = 0, w * h * 4 - 1 do
+				pixel_buffer[i] = math.clamp(math.floor(upixels[i] / 65535 * 255), 0, 255)
 			end
 		else
-			error(string.format("TextureDownloaded:ToPNG: unsupported format '%s'", tostring(format)))
+			error(string.format("TextureDownloaded:ToRGBA8: unsupported format '%s'", tostring(format)))
+		end
+
+		return pixel_buffer
+	end
+
+	function TextureDownloaded:ToPNG(without_alpha)
+		local w, h = self.width, self.height
+		local pixel_buffer = self:ToRGBA8()
+
+		if without_alpha then
+			local rgb = ffi.new("uint8_t[?]", w * h * 3)
+
+			for i = 0, w * h - 1 do
+				rgb[i * 3 + 0] = pixel_buffer[i * 4 + 0]
+				rgb[i * 3 + 1] = pixel_buffer[i * 4 + 1]
+				rgb[i * 3 + 2] = pixel_buffer[i * 4 + 2]
+			end
+
+			pixel_buffer = rgb
 		end
 
 		local png_file = png.Encode(w, h, without_alpha and "rgb" or "rgba")
