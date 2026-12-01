@@ -753,3 +753,93 @@ T.Test3D("Graphics render3d cluster lod takes alpha tested bending plants too", 
 	T(record.count > 0)["=="](true)
 	entity:Remove()
 end)
+
+T.Test("cluster lod never spreads a simplified sheet over its holes by more than the error it claims", function()
+	local N, thickness = 48, 0.004
+
+	local function hole(i, j)
+		return i % 6 >= 2 and i % 6 < 4 and j % 6 >= 2 and j % 6 < 4
+	end
+
+	local side_count = (N + 1) * (N + 1)
+	local vertices = vertex_layout.ArrayType(side_count * 2)
+	local faces = {}
+
+	for side = 0, 1 do
+		for j = 0, N do
+			for i = 0, N do
+				local v = vertices[side * side_count + j * (N + 1) + i]
+				v.position[0], v.position[1], v.position[2] = i / N, side == 0 and thickness or 0, j / N
+				v.normal[1] = side == 0 and 1 or -1
+				v.uv[0], v.uv[1] = i / N, j / N
+			end
+		end
+
+		for j = 0, N - 1 do
+			for i = 0, N - 1 do
+				if not hole(i, j) then
+					local a = side * side_count + j * (N + 1) + i
+					local b, c, d = a + 1, a + N + 1, a + N + 2
+
+					for _, v in ipairs(side == 0 and {a, c, b, b, c, d} or {a, b, c, b, d, c}) do
+						faces[#faces + 1] = v
+					end
+				end
+			end
+		end
+	end
+
+	local indices = ffi.new("uint32_t[?]", #faces)
+
+	for i = 1, #faces do
+		indices[i - 1] = faces[i]
+	end
+
+	local meta, blob = build.Build{
+		vertices = ffi.string(vertices, side_count * 2 * vertex_layout.Stride),
+		vertex_count = side_count * 2,
+		indices = ffi.string(indices, #faces * 4),
+		index_count = #faces,
+		index_size = 4,
+	}
+	local records = ffi.cast(Record, blob)
+	local out = ffi.cast("uint32_t *", blob + meta.cluster_count * format.RECORD_SIZE)
+	local spread = 0
+
+	for i = 0, meta.cluster_count - 1 do
+		local r = records[i]
+
+		for t = 0, r.index_count / 3 - 1 do
+			local corners = {}
+
+			for k = 0, 2 do
+				local p = vertices[out[r.first_index + t * 3 + k]].position
+				corners[k + 1] = {p[0] * N, p[2] * N}
+			end
+
+			for _, w in ipairs{{1 / 3, 1 / 3}, {0.5, 0.5}, {0.5, 0}, {0, 0.5}} do
+				local u = corners[1][1] + (
+						corners[2][1] - corners[1][1]
+					) * w[1] + (
+						corners[3][1] - corners[1][1]
+					) * w[2]
+				local v = corners[1][2] + (
+						corners[2][2] - corners[1][2]
+					) * w[1] + (
+						corners[3][2] - corners[1][2]
+					) * w[2]
+				local ci, cj = math.floor(u), math.floor(v)
+
+				if ci >= 0 and cj >= 0 and ci < N and cj < N and hole(ci, cj) then
+					local a, b = ci - ci % 6 + 2, cj - cj % 6 + 2
+					local depth = math.min(u - a, a + 2 - u, v - b, b + 2 - v) / N
+
+					if depth > r.error + 1e-6 then spread = spread + 1 end
+				end
+			end
+		end
+	end
+
+	T(spread)["=="](0)
+	T(meta.levels > 2)["=="](true)
+end)

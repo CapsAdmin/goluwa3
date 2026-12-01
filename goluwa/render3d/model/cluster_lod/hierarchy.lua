@@ -284,6 +284,7 @@ local UV_TOL = 0.01
 local NORMAL_TOL = 0.35
 local BEND_TOL = 0.15
 local BEND_VALUES = 6
+local SWEEP_STEPS = 4
 local vuv, vuv_new, vnd, vnd_new, vbd, vbd_new
 local vshared, vowner
 
@@ -613,6 +614,82 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 		end
 	end
 
+	local function nearest_old(px, py, pz, count_from, count_to, enough)
+		local best = math.huge
+
+		for list = 1, 2 do
+			local tris_of, count = list == 1 and scratch or scratch2, list == 1 and count_from or count_to
+
+			for i = 0, count - 1 do
+				local t = tris_of[i]
+				local p0, p1, p2 = gid[ta[t]], gid[tb[t]], gid[tc[t]]
+				local d = point_tri_dist2(
+					px,
+					py,
+					pz,
+					mx[p0],
+					my[p0],
+					mz[p0],
+					mx[p1],
+					my[p1],
+					mz[p1],
+					mx[p2],
+					my[p2],
+					mz[p2]
+				)
+
+				if d < best then
+					best = d
+
+					if best <= enough then return best end
+				end
+			end
+		end
+
+		return best
+	end
+
+	-- points of the moved triangles can cross what the old surface left open (a hole, a gap), which the removed vertex's own distance never sees
+	local function sweep(count_from, count_to, to, from)
+		local worst = 0
+		local tx, ty, tz = mx[gid[to]], my[gid[to]], mz[gid[to]]
+
+		for i = 0, count_from - 1 do
+			local t = scratch[i]
+			local a, b, c = ta[t], tb[t], tc[t]
+
+			if a ~= to and b ~= to and c ~= to then
+				local o1, o2 = b, c
+
+				if b == from then o1, o2 = c, a elseif c == from then o1, o2 = a, b end
+
+				local p1, p2 = gid[o1], gid[o2]
+				local x1, y1, z1, x2, y2, z2 = mx[p1], my[p1], mz[p1], mx[p2], my[p2], mz[p2]
+
+				for s1 = 0, SWEEP_STEPS do
+					for s2 = 0, SWEEP_STEPS - s1 do
+						local w1, w2 = s1 / SWEEP_STEPS, s2 / SWEEP_STEPS
+						local w0 = 1 - w1 - w2
+
+						if w0 > 0 and w0 < 1 then
+							local px, py, pz = tx * w0 + x1 * w1 + x2 * w2,
+							ty * w0 + y1 * w1 + y2 * w2,
+							tz * w0 + z1 * w1 + z2 * w2
+
+							if point_tri_dist2(px, py, pz, fx, fy, fz, x1, y1, z1, x2, y2, z2) > worst then
+								local d = nearest_old(px, py, pz, count_from, count_to, worst)
+
+								if d > worst then worst = d end
+							end
+						end
+					end
+				end
+			end
+		end
+
+		return worst
+	end
+
 	for t = 0, nt - 1 do
 		local a, b, c = ta[t], tb[t], tc[t]
 
@@ -751,7 +828,7 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 					pe_d2 = dx * dx + dy * dy + dz * dz
 				end
 
-				new_dev = dev[from] + sqrt(pe_d2)
+				new_dev = dev[from] + sqrt(max(pe_d2, sweep(count_from, count_to, to, from)))
 
 				if new_dev > 0.5 * min(clearance[gid[from]], clearance[gid[to]]) then
 					ok = false
@@ -974,14 +1051,24 @@ local function compute_clearance(mesh)
 	if max(sx, max(sy, sz)) <= 0 then return clearance end
 
 	-- cells about two triangles wide, but never more than a few per triangle
-	local h = max(2 * sqrt(area / nt), ((sx + 1e-9) * (sy + 1e-9) * (sz + 1e-9) / (4 * nt)) ^ (1 / 3))
-	local gx, gy, gz = floor((max_x - min_x) / h) + 1, floor((max_y - min_y) / h) + 1, floor((max_z - min_z) / h) + 1
+	local h = max(
+		2 * sqrt(area / nt),
+		((sx + 1e-9) * (sy + 1e-9) * (sz + 1e-9) / (4 * nt)) ^ (1 / 3)
+	)
+	local gx, gy, gz = floor((max_x - min_x) / h) + 1,
+	floor((max_y - min_y) / h) + 1,
+	floor((max_z - min_z) / h) + 1
 	local cell_count = gx * gy * gz
 	local starts = ffi.new("int32_t[?]", cell_count + 1)
 
 	local function cell_range(t)
 		local a, b, c = tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]
-		return floor((min(mx[a], mx[b], mx[c]) - min_x) / h), floor((min(my[a], my[b], my[c]) - min_y) / h), floor((min(mz[a], mz[b], mz[c]) - min_z) / h), floor((max(mx[a], mx[b], mx[c]) - min_x) / h), floor((max(my[a], my[b], my[c]) - min_y) / h), floor((max(mz[a], mz[b], mz[c]) - min_z) / h)
+		return floor((min(mx[a], mx[b], mx[c]) - min_x) / h),
+		floor((min(my[a], my[b], my[c]) - min_y) / h),
+		floor((min(mz[a], mz[b], mz[c]) - min_z) / h),
+		floor((max(mx[a], mx[b], mx[c]) - min_x) / h),
+		floor((max(my[a], my[b], my[c]) - min_y) / h),
+		floor((max(mz[a], mz[b], mz[c]) - min_z) / h)
 	end
 
 	for t = 0, nt - 1 do
@@ -1036,13 +1123,23 @@ local function compute_clearance(mesh)
 				ray = ray + 1
 				local cx, cy, cz = floor((ox - min_x) / h), floor((oy - min_y) / h), floor((oz - min_z) / h)
 				local sx, sy, sz = dx > 0 and 1 or -1, dy > 0 and 1 or -1, dz > 0 and 1 or -1
-				local tdx, tdy, tdz = dx ~= 0 and h / abs(dx) or math.huge, dy ~= 0 and h / abs(dy) or math.huge, dz ~= 0 and h / abs(dz) or math.huge
+				local tdx, tdy, tdz = dx ~= 0 and h / abs(dx) or math.huge,
+				dy ~= 0 and h / abs(dy) or math.huge,
+				dz ~= 0 and h / abs(dz) or math.huge
 				local tx = dx ~= 0 and ((min_x + (cx + (sx > 0 and 1 or 0)) * h) - ox) / dx or math.huge
 				local ty = dy ~= 0 and ((min_y + (cy + (sy > 0 and 1 or 0)) * h) - oy) / dy or math.huge
 				local tz = dz ~= 0 and ((min_z + (cz + (sz > 0 and 1 or 0)) * h) - oz) / dz or math.huge
 				local entered = 0
 
-				while cx >= 0 and cy >= 0 and cz >= 0 and cx < gx and cy < gy and cz < gz and entered < best do
+				while
+					cx >= 0 and
+					cy >= 0 and
+					cz >= 0 and
+					cx < gx and
+					cy < gy and
+					cz < gz and
+					entered < best
+				do
 					local cell = (cz * gy + cy) * gx + cx
 
 					for i = starts[cell], starts[cell + 1] - 1 do
