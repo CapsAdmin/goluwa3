@@ -37,6 +37,7 @@ surface_weather.rain_impact_rate = 0
 surface_weather.splash_rate = 0
 surface_weather.AGITATION_MIN_DIAMETER = 0.5
 surface_weather.SPLASH_MIN_DIAMETER = 3
+surface_weather.ground_dust = 0
 surface_weather.block = {
 	{"surface_wetness", "float"},
 	{"surface_snow_depth", "float"},
@@ -55,6 +56,7 @@ surface_weather.block = {
 	{"snow_texture_scale", "float"},
 	{"rain_clearcoat", "float"},
 	{"rain_clearcoat_roughness", "float"},
+	{"ground_dust", "float"},
 	{"precipitation_direction", "vec3"},
 	{"shelter_matrix", "mat4"},
 }
@@ -105,6 +107,7 @@ function surface_weather.WriteBlock(self, block)
 	end
 
 	block.precipitation_spread = surface_weather.precipitation_spread
+	block.ground_dust = surface_weather.ground_dust
 	block.surface_frame = system.GetFrameNumber() % 64
 
 	if block.surface_snow_depth > 0 and surface_weather.snow_material == nil then

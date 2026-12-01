@@ -899,6 +899,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			#if SURFACE_PARAMS_GRIME
 			apply_surface_grime(surface, in_weathering, in_instance_weathering);
 			#endif
+			apply_ground_dust(surface, gbuffer_data.ground_dust, in_instance_weathering.y);
 			SurfaceWeather weather;
 			prepare_surface_weather(surface, weather);
 			SurfaceConditions conditions;

@@ -35,6 +35,37 @@ function surface_grime.GetGLSL()
 			return (grime_noise(p) * 0.65 + grime_noise(p * 2.37 + 5.1) * 0.35);
 		}
 
+		// a dusty place leaves a film on open floors (lighter, flatter, rougher; nothing settles where something covers
+		// it, which the shelter map sees across objects) and a faint pale band on the sides of everything near the
+		// ground, whatever its material; the band's height is above the instance origin, so it follows the object
+		void apply_ground_dust(inout Surface s, float amount, float origin_y) {
+			if (amount <= 0.0) return;
+
+			vec3 P = s.world_pos;
+			float height = P.y - origin_y;
+			// floors are up facing surfaces at the base of their object; furniture tops and canopies get wiped or blown clean
+			float up = smoothstep(0.6, 0.9, s.geometric_N.y) * (1.0 - smoothstep(0.15, 0.3, height));
+
+			if (up > 0.0) {
+				float open = get_precipitation_exposure(P, s.geometric_N);
+				float film = up * open * amount * mix(0.35, 0.75, grime_fbm(P * 0.35 + 41.0)) * (0.85 + 0.3 * grime_fbm(P * 4.0));
+				float flat_tone = dot(s.albedo, vec3(0.3, 0.59, 0.11));
+				s.albedo = mix(s.albedo, mix(vec3(flat_tone), GRIME_DUST_COLOR, 0.6), film);
+				s.roughness_alpha = mix(s.roughness_alpha, 0.9, film);
+				s.metallic *= 1.0 - film;
+			}
+
+			if (height > 0.9 || height < -0.05) return;
+
+			float sides = 1.0 - smoothstep(0.4, 0.85, s.geometric_N.y);
+			float top = 0.12 + grime_fbm(P * 0.45) * 0.4 + grime_noise(vec3(P.x * 5.0, 0.0, P.z * 5.0)) * 0.15;
+			float rise = clamp(1.0 - height / top, 0.0, 1.0);
+			float cover = smoothstep(0.1, 0.55, rise * rise * amount * 1.3 + (grime_fbm(P * 12.0 + 17.0) - 0.5) * 0.45) * sides * amount * 0.45;
+			s.albedo = mix(s.albedo, GRIME_SOIL_COLOR * (0.9 + 0.2 * rise), cover);
+			s.roughness_alpha = mix(s.roughness_alpha, 0.85, cover);
+			s.metallic *= 1.0 - cover;
+		}
+
 		// baked per vertex: cavity (x), convexity (y), how close a ledge is above a wall (z) and how much of the sky is
 		// blocked (w); everything else is world space so it follows gravity and never repeats with the texture
 		// instance.x is the instance's weathering age, instance.y the height of its origin (where a wall meets the ground)

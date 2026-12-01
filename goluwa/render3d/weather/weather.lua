@@ -407,6 +407,15 @@ function weather.SetSnowDepth(meters)
 	surface_weather.snow_depth = meters
 end
 
+-- how dusty the place is (0 clean to 1 very): a pale band of dust on the lower sides of every object near the ground
+function weather.SetGroundDust(amount)
+	surface_weather.ground_dust = amount
+end
+
+function weather.GetGroundDust()
+	return surface_weather.ground_dust
+end
+
 function weather.GetSnowDepth()
 	return surface_weather.snow_depth
 end
@@ -715,7 +724,8 @@ function weather.Initialize()
 				enabled:Get() and
 				(
 					surface_weather.wetness > 0 or
-					surface_weather.snow_depth > 0
+					surface_weather.snow_depth > 0 or
+					surface_weather.ground_dust > 0
 				)
 		)
 
