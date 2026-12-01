@@ -7,9 +7,13 @@ local SURFACES = {
 	terrazzo = "concrete",
 	weave = "wood_box",
 }
+local POROSITY = {plastic = 0.5, metal = 0.4, ceramic = 0.2, canvas = 0.8}
 
 local function surface(kind, config, material)
-	local settings = {SurfaceType = material.surface or SURFACES[kind]}
+	local settings = {
+		SurfaceType = material.surface or SURFACES[kind],
+		Porosity = POROSITY[kind] or 1,
+	}
 
 	for key, value in pairs(material.config) do
 		settings[key] = value
@@ -636,21 +640,19 @@ do
 	props.AddAging("canvas", function(config, age, defaults)
 		config.color = bleach(get(config, defaults, "color"), age * 0.6, 1.3)
 		config.fade = math.max(get(config, defaults, "fade"), age)
-		config.stains = get(config, defaults, "stains") + age * 0.4
 		return config
 	end)
 
 	props.AddAging("plastic", function(config, age, defaults)
 		config.color = bleach(get(config, defaults, "color"), age * 0.35, 1.2)
 		config.scuffs = get(config, defaults, "scuffs") + age * 0.5
-		config.dirt = get(config, defaults, "dirt") + age * 0.6
 		config.roughness = get(config, defaults, "roughness") + age * 0.2
 		return config
 	end)
 
 	props.AddAging("metal", function(config, age, defaults)
 		config.scratches = get(config, defaults, "scratches") + age * 0.5
-		config.stains = get(config, defaults, "stains") + age * 0.5
+		config.stains = get(config, defaults, "stains") + age * 0.3
 		config.roughness = get(config, defaults, "roughness") + age * 0.25
 		return config
 	end)
@@ -676,20 +678,16 @@ do
 
 	props.AddAging("plaster", function(config, age, defaults)
 		config.color = bleach(get(config, defaults, "color"), age * 0.3, 1.05)
-		config.grime = get(config, defaults, "grime") + age * 0.6
-		config.mould = get(config, defaults, "mould") + age * 0.5
 		config.cracks = get(config, defaults, "cracks") + age * 0.4
 		return config
 	end)
 
 	props.AddAging("ceramic", function(config, age, defaults)
-		config.dirt = get(config, defaults, "dirt") + age * 0.6
 		config.roughness = get(config, defaults, "roughness") + age * 0.2
 		return config
 	end)
 
 	props.AddAging("terrazzo", function(config, age, defaults)
-		config.grime = get(config, defaults, "grime") + age * 0.5
 		config.roughness = get(config, defaults, "roughness") + age * 0.15
 		return config
 	end)

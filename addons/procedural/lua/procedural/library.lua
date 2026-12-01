@@ -166,7 +166,12 @@ function library.New(namespace)
 
 		local definition = self.materials[name]
 		local aged = {}
-		local out = {textures = {}, material = definition.material, back = definition.back}
+		local out = {
+			textures = {},
+			material = table.copy(definition.material),
+			back = definition.back,
+		}
+		out.material.Grime = step
 
 		for channel, texture in pairs(definition.textures) do
 			local kind, config = texture[1], texture[2]
