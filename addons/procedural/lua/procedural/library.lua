@@ -9,7 +9,6 @@ local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local convex_hull = import("goluwa/physics/convex_hull.lua")
 local lz4 = import("goluwa/codecs/lz4.lua")
-local weathering_bake = import("goluwa/render3d/model/weathering_bake.lua")
 local textures = import("lua/procedural/textures.lua")
 local Random = import("lua/procedural/random.lua")
 local library = {}
@@ -52,7 +51,6 @@ local ENGINE_SOURCES = {
 	"goluwa/render3d/gbuffer/vertex_layout.lua",
 	"goluwa/render3d/gbuffer/vertex_math.lua",
 	"goluwa/render3d/scatter/vegetation_pivots.lua",
-	"goluwa/render3d/model/weathering_bake.lua",
 	"goluwa/physics/convex_hull.lua",
 }
 local PART_KEYS = {mesh = true, material = true}
@@ -270,36 +268,6 @@ function library.New(namespace)
 		else
 			parts = generator.build(resolved, Random.New(resolved.seed))
 			assert(parts[1], name .. " made nothing")
-			-- the parts that weather are baked together, so seams between them collect grime, then uploaded again
-			local weathering = {}
-
-			for _, part in ipairs(parts) do
-				if part.mesh.packed and part.material.Grime > 0 then
-					weathering[#weathering + 1] = part.mesh
-				end
-			end
-
-			if weathering[1] then
-				local packed = {}
-
-				for i, polygon in ipairs(weathering) do
-					local p = polygon.packed
-					packed[i] = {
-						vertices = p.vertices,
-						vertex_count = p.vertex_count,
-						indices = p.indices,
-						index_count = p.index_count,
-					}
-				end
-
-				weathering_bake.BakeModel(packed)
-
-				for i, polygon in ipairs(weathering) do
-					local p = packed[i]
-					polygon:UploadVertexArray(p.vertices, p.vertex_count, p.indices, p.index_count, true)
-				end
-			end
-
 			local encoded = encode_model(namespace, parts)
 
 			if encoded then

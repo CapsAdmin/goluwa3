@@ -305,7 +305,6 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 
 	if options.texture_blend then
 		lines[#lines + 1] = "\tout_texture_blend = in_texture_blend;"
-		lines[#lines + 1] = "\tout_weathering = in_weathering;"
 	end
 
 	if options.vertex_color then
@@ -327,7 +326,6 @@ local function get_vertex_stage_outputs(options)
 
 	if options.texture_blend then
 		outputs[#outputs + 1] = {"texture_blend", "float"}
-		outputs[#outputs + 1] = {"weathering", "vec4"}
 	end
 
 	if options.vertex_color then outputs[#outputs + 1] = {"vertex_color", "vec4"} end

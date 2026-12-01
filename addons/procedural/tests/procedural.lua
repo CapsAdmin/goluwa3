@@ -1,7 +1,6 @@
 local T = import("test/environment.lua")
 local Random = import("lua/procedural/random.lua")
 local MeshBuilder = import("lua/procedural/mesh_builder.lua")
-local weathering_bake = import("goluwa/render3d/model/weathering_bake.lua")
 
 T.Test("procedural random numbers come from the seed alone", function()
 	local a, b, c = Random.New(7), Random.New(7), Random.New(8)
@@ -112,83 +111,4 @@ T.Test("texture sources keep only the branches of their own style", function()
 	T(textures.PruneStyle(glsl, 2))["=="]("common\nzero or two\ntail")
 	T(textures.PruneStyle(glsl, 1))["=="]("common\none\n#ifndef KEEP\nnested\n#endif\ntail")
 	T(textures.PruneStyle(glsl, 5))["=="]("common\nother\ntail")
-end)
-
-T.Test3D("the weathering bake puts cavity into corners and convexity onto edges, not onto open faces", function()
-	local builder = MeshBuilder.New()
-	builder:Box(0, 0.05, 0, 2, 0.1, 2, 0, 1)
-	builder:Box(0, 0.35, 0, 0.5, 0.5, 0.5, 0, 1)
-	local packed = builder:Build{static = true}.packed
-	local mesh = {
-		vertices = packed.vertices,
-		vertex_count = packed.vertex_count,
-		indices = packed.indices,
-		index_count = packed.index_count,
-	}
-	weathering_bake.BakeModel({mesh})
-	local vertices = mesh.vertices
-	local corner_cavity, open_cavity, edge_convex = 0, 1, 0
-
-	for i = 0, mesh.vertex_count - 1 do
-		local p, n, w = vertices[i].position, vertices[i].normal, vertices[i].weathering
-
-		if math.abs(n[0]) > 0.9 and math.abs(p[0]) < 0.26 and math.abs(p[1] - 0.1) < 1e-4 then
-			corner_cavity = math.max(corner_cavity, w[0])
-		end
-
-		if
-			n[1] > 0.9 and
-			math.abs(p[1] - 0.1) < 1e-4 and
-			math.abs(p[0]) > 0.85 and
-			math.abs(p[2]) > 0.85
-		then
-			open_cavity = math.min(open_cavity, 1 - w[0])
-		end
-
-		if n[1] > 0.9 and math.abs(p[1] - 0.6) < 1e-4 then
-			if math.abs(p[0]) > 0.24 and math.abs(p[2]) > 0.24 then
-				edge_convex = math.max(edge_convex, w[1])
-			end
-		end
-	end
-
-	T(corner_cavity > 0.2)["=="](true)
-	T(open_cavity > 0.95)["=="](true)
-	T(edge_convex > 0.3)["=="](true)
-end)
-
-T.Test3D("the weathering bake finds the seam where one part stands on another part's wide face", function()
-	local meshes = {}
-
-	for i, box in ipairs{{0, 0.05, 0, 4, 0.1, 4}, {0, 0.6, 0, 0.2, 1, 3}} do
-		local builder = MeshBuilder.New()
-		builder:Box(box[1], box[2], box[3], box[4], box[5], box[6], 0, 1)
-		local packed = builder:Build{static = true}.packed
-		meshes[i] = {
-			vertices = packed.vertices,
-			vertex_count = packed.vertex_count,
-			indices = packed.indices,
-			index_count = packed.index_count,
-		}
-	end
-
-	local slab_vertices = meshes[1].vertex_count
-	weathering_bake.BakeModel(meshes)
-	T(meshes[1].vertex_count > slab_vertices)["=="](true)
-	local seam, open = 0, 1
-
-	for i = 0, meshes[1].vertex_count - 1 do
-		local p, n, w = meshes[1].vertices[i].position, meshes[1].vertices[i].normal, meshes[1].vertices[i].weathering
-
-		if n[1] > 0.9 and math.abs(p[1] - 0.1) < 1e-4 then
-			if math.abs(math.abs(p[0]) - 0.1) < 0.15 and math.abs(p[2]) < 1.2 then
-				seam = math.max(seam, w[0])
-			end
-
-			if math.abs(p[0]) > 1.5 then open = math.min(open, 1 - w[0]) end
-		end
-	end
-
-	T(seam > 0.2)["=="](true)
-	T(open > 0.9)["=="](true)
 end)

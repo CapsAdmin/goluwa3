@@ -16,7 +16,7 @@ pvars.StartGroup("Rendering", "Grime", {store = false, prefix = "grime_"})
 grime_cache.enabled = pvars.Setup2{
 	key = "grime_cache",
 	default = true,
-	help = "trace where grime goes (cavity, ledges above walls, shelter from the sky) per world cell against the whole ray traced scene, so seams between separate objects collect it; off uses only what each model baked into its vertices",
+	help = "trace where grime goes (cavity, convex edges, ledges above walls, shelter from the sky) per world cell against the whole ray traced scene, so seams between separate objects collect it; off leaves surfaces without grime placement",
 }
 local cell = pvars.Setup2{
 	key = "grime_cache_cell",
@@ -34,7 +34,7 @@ local near = pvars.Setup2{
 grime_cache.debug = pvars.Setup2{
 	key = "grime_cache_debug",
 	default = false,
-	help = "show what the cache holds instead of the surface: red cavity, green ledge, blue shelter, magenta where nothing is cached yet",
+	help = "show what the cache holds instead of the surface: red cavity, green ledge, blue shelter, white convex edges, magenta where nothing is cached yet",
 }
 local keep_frames = pvars.Setup2{
 	key = "grime_cache_keep_frames",
@@ -80,7 +80,6 @@ end
 local COMMON_GLSL = [[
 	#define GRIME_EMPTY 0u
 	#define GRIME_TOMB 1u
-	#define GRIME_READY 0x80000000u
 	#define GRIME_LEVELS ]] .. grime_cache.LEVELS .. [[
 
 	#define GRIME_MAX_REQUESTS ]] .. grime_cache.MAX_REQUESTS .. [[u
@@ -112,8 +111,8 @@ function grime_cache.GetGLSL(block_name)
 	return (
 		COMMON_GLSL .. [[
 		// the cell holding a surface point at level, looked up and claimed (queued for the fill pass) when missing;
-		// x cavity, y ledge, z shelter, w 1 when ready
-		vec4 grime_cache_cell(ivec3 c, uint meta) {
+		// the packed value is 0 until it is filled
+		uint grime_cache_cell(ivec3 c, uint meta) {
 			uint mask = uint($B.grime_mask);
 			uint check = grime_hash(c, meta, 0x9e3779b9u) | 2u;
 			uint slot = grime_hash(c, meta, 0u) & mask;
@@ -131,11 +130,7 @@ function grime_cache.GetGLSL(block_name)
 
 					if (used.f[s] + 32u < uint($B.grime_frame)) used.f[s] = uint($B.grime_frame);
 
-					uint v = entries.e[s * 2u + 1u];
-
-					if ((v & GRIME_READY) == 0u) return vec4(0.0);
-
-					return vec4(unpackUnorm4x8(v).xyz, 1.0);
+					return entries.e[s * 2u + 1u];
 				}
 
 				if ((found == GRIME_EMPTY || found == GRIME_TOMB) && free_slot < 0) {
@@ -147,14 +142,14 @@ function grime_cache.GetGLSL(block_name)
 				if (found == GRIME_EMPTY) break;
 			}
 
-			if (free_slot < 0) return vec4(0.0);
+			if (free_slot < 0) return 0u;
 
 			uint s = uint(free_slot);
 			uint claimed = atomicCompSwap(entries.e[s * 2u], free_found, check);
 
 			// every pixel that sees a new cell tries to claim it in the same frame; the losers wait for the winner,
 			// and one that lost the slot to another cell tries again next frame rather than spreading copies
-			if (claimed != free_found) return vec4(0.0);
+			if (claimed != free_found) return 0u;
 
 			entries.e[s * 2u + 1u] = 0u;
 			GrimeUsed($B.grime_used).f[s] = uint($B.grime_frame);
@@ -167,13 +162,14 @@ function grime_cache.GetGLSL(block_name)
 				entries.e[s * 2u] = GRIME_TOMB;
 			}
 
-			return vec4(0.0);
+			return 0u;
 		}
 
-		// cavity, ledge and shelter at a surface point from the cells around it, blended across positions; w is how
-		// much of that is known, the rest falls back to what the model baked
+		// cavity (x), convexity (y), how close a ledge is above (z) and how much of the sky is blocked (w) at a surface
+		// point, from the cells around it that are filled
 		vec4 grime_cache_sample(vec3 P, vec3 N, vec3 camera) {
 			if ($B.grime_mask < 0) return vec4(0.0);
+
 
 			float distance_to = distance(P, camera);
 			int level = clamp(int(floor(log2(max(distance_to / $B.grime_near, 1.0)))) + (distance_to > $B.grime_near ? 1 : 0), 0, GRIME_LEVELS - 1);
@@ -192,16 +188,21 @@ function grime_cache.GetGLSL(block_name)
 			vec3 f = g - vec3(base);
 			f = f * f * (3.0 - 2.0 * f);
 			vec4 sum = vec4(0.0);
+			float weight = 0.0;
 
 			for (int k = 0; k < 8; k++) {
 				ivec3 o = ivec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
 				vec3 w3 = mix(1.0 - f, f, vec3(o));
-				float w = w3.x * w3.y * w3.z;
-				vec4 v = grime_cache_cell(base + o, meta);
-				sum += vec4(v.xyz * v.w, v.w) * w;
+				uint v = grime_cache_cell(base + o, meta);
+
+				if (v != 0u) {
+					float w = w3.x * w3.y * w3.z;
+					sum += unpackUnorm4x8(v) * w;
+					weight += w;
+				}
 			}
 
-			return sum.w > 0.001 ? vec4(sum.xyz / sum.w, sum.w) : vec4(0.0);
+			return weight > 0.001 ? sum / weight : vec4(0.0);
 		}
 	]]
 	):gsub("%$B", block_name)
@@ -353,7 +354,24 @@ local function build_pipeline()
 				}
 
 				float shelter = counted > 0.0 ? 1.0 - open / counted : 1.0;
-				GrimeEntries(compute.entries).e[slot * 2u + 1u] = packUnorm4x8(vec4(cavity, ledge, shelter, 0.0)) | GRIME_READY;
+				// a convex edge: beside the point, along the surface, the surface falls away under where it would continue
+				float convex = 0.0;
+
+				if (found < cs * 2.0) {
+					float d = cs * 1.5;
+					float misses = 0.0;
+
+					for (int k = 0; k < 8; k++) {
+						float angle = float(k) * 0.7853982;
+						vec3 beside = origin + n * d + (t1 * cos(angle) + t2 * sin(angle)) * d;
+						misses += trace(beside, -n, d * 2.0) >= d * 2.0 ? 1.0 : 0.0;
+					}
+
+					convex = clamp(misses / 8.0 * 2.5, 0.0, 1.0);
+				}
+
+				// the lowest bit marks a filled value, 0 is a cell still waiting
+				GrimeEntries(compute.entries).e[slot * 2u + 1u] = packUnorm4x8(vec4(cavity, convex, ledge, shelter)) | 1u;
 			}
 		]],
 	}

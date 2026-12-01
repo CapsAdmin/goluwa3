@@ -13,7 +13,6 @@ local NORMAL = vertex_layout.GetFloatOffset("normal")
 local UV = vertex_layout.GetFloatOffset("uv")
 local COLOR = vertex_layout.GetFloatOffset("vertex_color")
 local PIVOT = vertex_layout.GetFloatOffset("pivot")
-local WEATHERING = vertex_layout.GetFloatOffset("weathering")
 local BEND_VALUES = 6
 local PIVOT_SCALE = 10
 local PIVOT_STEP = 1e-4
@@ -47,18 +46,6 @@ function build.PrepareMesh(input)
 	for v = 0, vertex_count - 1 do
 		if floats[v * FLOAT_STRIDE + PIVOT + 3] > 0.5 then
 			has_bend = true
-
-			break
-		end
-	end
-
-	local has_weathering = false
-
-	for v = 0, vertex_count - 1 do
-		local o = v * FLOAT_STRIDE + WEATHERING
-
-		if floats[o] ~= 0 or floats[o + 1] ~= 0 or floats[o + 2] ~= 0 or floats[o + 3] ~= 0 then
-			has_weathering = true
 
 			break
 		end
@@ -274,7 +261,6 @@ function build.PrepareMesh(input)
 		wny = ffi.new("double[?]", wedge_count),
 		wnz = ffi.new("double[?]", wedge_count),
 		wbend = has_bend and ffi.new("double[?]", wedge_count * BEND_VALUES) or nil,
-		wweathering = has_weathering and ffi.new("double[?]", wedge_count * 4) or nil,
 	}
 
 	for i = 1, position_count do
@@ -299,12 +285,6 @@ function build.PrepareMesh(input)
 		end
 
 		mesh.wnx[w], mesh.wny[w], mesh.wnz[w] = nx, ny, nz
-
-		if has_weathering then
-			for k = 0, 3 do
-				mesh.wweathering[w * 4 + k] = floats[o + WEATHERING + k]
-			end
-		end
 	end
 
 	return mesh,

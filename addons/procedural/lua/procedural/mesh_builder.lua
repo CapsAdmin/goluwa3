@@ -364,71 +364,6 @@ function MeshBuilder:Polygon(points, uv, inside)
 	return first
 end
 
-MeshBuilder.SUPPORT_LOOP = 0.1
-MeshBuilder.FACE_CELL = 2.5
-
--- a large quad gets a ring of quads SUPPORT_LOOP wide along its border and a grid of FACE_CELL inside, so values
--- baked per vertex (weathering) stay near the edges instead of spreading over the whole face
-function MeshBuilder:Face(points, uv, inside)
-	local a, b, c, d = points[1], points[2], points[3], points[4]
-	local loop = MeshBuilder.SUPPORT_LOOP
-	local lu = sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2 + (b[3] - a[3]) ^ 2)
-	local lv = sqrt((d[1] - a[1]) ^ 2 + (d[2] - a[2]) ^ 2 + (d[3] - a[3]) ^ 2)
-
-	if lu < loop * 3 and lv < loop * 3 then
-		return self:Polygon(points, uv, inside)
-	end
-
-	local function splits(length)
-		if length < loop * 3 then return {0, 1} end
-
-		local out = {0, loop / length}
-		local cells = math.ceil((length - loop * 2) / MeshBuilder.FACE_CELL)
-
-		for i = 1, cells - 1 do
-			out[#out + 1] = (loop + (length - loop * 2) * i / cells) / length
-		end
-
-		out[#out + 1] = 1 - loop / length
-		out[#out + 1] = 1
-		return out
-	end
-
-	local us, vs = splits(lu), splits(lv)
-
-	local function at(u, v)
-		local out = {}
-
-		for k = 1, 3 do
-			local bottom = a[k] + (b[k] - a[k]) * u
-			local top = d[k] + (c[k] - d[k]) * u
-			out[k] = bottom + (top - bottom) * v
-		end
-
-		return out
-	end
-
-	local first
-
-	for j = 1, #vs - 1 do
-		for i = 1, #us - 1 do
-			local index = self:Polygon(
-				{
-					at(us[i], vs[j]),
-					at(us[i + 1], vs[j]),
-					at(us[i + 1], vs[j + 1]),
-					at(us[i], vs[j + 1]),
-				},
-				uv,
-				inside
-			)
-			first = first or index
-		end
-	end
-
-	return first
-end
-
 do
 	local abs = math.abs
 	local INSIDE_ORIGIN = {0, 0, 0}
@@ -464,17 +399,17 @@ do
 		local ix, iy, iz = hx - b, hy - b, hz - b
 
 		for _, s in ipairs{-1, 1} do
-			self:Face(
+			self:Polygon(
 				{{s * hx, -iy, -iz}, {s * hx, iy, -iz}, {s * hx, iy, iz}, {s * hx, -iy, iz}},
 				uv,
 				INSIDE_ORIGIN
 			)
-			self:Face(
+			self:Polygon(
 				{{-ix, s * hy, -iz}, {-ix, s * hy, iz}, {ix, s * hy, iz}, {ix, s * hy, -iz}},
 				uv,
 				INSIDE_ORIGIN
 			)
-			self:Face(
+			self:Polygon(
 				{{-ix, -iy, s * hz}, {ix, -iy, s * hz}, {ix, iy, s * hz}, {-ix, iy, s * hz}},
 				uv,
 				INSIDE_ORIGIN

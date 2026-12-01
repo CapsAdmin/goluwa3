@@ -1531,7 +1531,6 @@ local VERTEX_MAIN = [=[
 		out_tangent = vec4(normalize(mat3(world) * tangent.xyz), determinant(mat3(world)) < 0.0 ? -tangent.w : tangent.w);
 		out_uv = uv;
 		out_texture_blend = 0.0;
-		out_weathering = vec4(0.0);
 		out_vertex_color = vec4(1.0);
 		out_prev_position = prev_world_position.xyz;
 		out_lod_fade = 0.0;

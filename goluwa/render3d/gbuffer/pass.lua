@@ -898,13 +898,10 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			if (VertexTint) surface.albedo *= in_vertex_color.rgb;
 			surface.N = dot(displacement.normal, displacement.normal) > 0.0 ? displacement.normal : get_normal(displacement.uv, tbn);
 			#if SURFACE_PARAMS_GRIME
-			vec4 weathering = in_weathering;
+			vec4 weathering = surface.grime > 0.0 ? grime_cache_sample(surface.world_pos, surface.geometric_N, gbuffer_data.camera_position.xyz) : vec4(0.0);
 
-			if (surface.grime > 0.0) {
-				vec4 cached = grime_cache_sample(surface.world_pos, surface.geometric_N, gbuffer_data.camera_position.xyz);
-				weathering.xzw = mix(weathering.xzw, cached.xyz, cached.w);
-
-				if (gbuffer_data.grime_debug != 0) surface.albedo = cached.w > 0.0 ? cached.xyz : vec3(1.0, 0.0, 1.0);
+			if (gbuffer_data.grime_debug != 0 && surface.grime > 0.0) {
+				surface.albedo = weathering == vec4(0.0) ? vec3(1.0, 0.0, 1.0) : max(vec3(weathering.x, weathering.z, weathering.w), vec3(weathering.y));
 			}
 
 			apply_surface_grime(surface, weathering, in_instance_weathering, surface.texture_cavity > 0.0 ? get_texture_cavity(displacement.uv) * surface.texture_cavity : 0.0);
