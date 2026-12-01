@@ -298,7 +298,7 @@ function surface_grime.GetGLSL(block_name)
 
 		// from the grime cache: cavity (x), convexity (y), how close a ledge is above a wall (z) and how much of the sky is
 		// blocked (w); everything else is world space so it follows gravity and never repeats with the texture
-		// instance.x is the instance's weathering age (grime_age overrides it for every instance), instance.y the height of its origin (where a wall meets the ground);
+		// instance.x is the instance's weathering age (grime_age overrides it for every instance), instance.y the height of the ground below the point (from the grime cache, the instance origin without it);
 		// texture_cavity is how recessed this point of the texture's relief is (grooves, joints, pits)
 		void apply_surface_grime(inout Surface s, vec4 weathering, vec2 instance, float texture_cavity) {
 			float instance_age = BLOCK.grime_age >= 0.0 ? BLOCK.grime_age : instance.x;
