@@ -132,6 +132,21 @@ do
 		if textures then return textures end
 
 		textures = {
+			noise = Texture.New{
+				width = 256,
+				height = 256,
+				format = "r8g8b8a8_unorm",
+				mip_map_levels = 1,
+				image = {
+					usage = {"storage", "sampled", "transfer_dst", "transfer_src", "color_attachment"},
+				},
+				sampler = {
+					min_filter = "linear",
+					mag_filter = "linear",
+					wrap_s = "repeat",
+					wrap_t = "repeat",
+				},
+			},
 			mask = make(
 				"r8g8b8a8_unorm",
 				"vec4 shade(vec2 uv, vec3 _cube_dir) { return detail_mask(uv); }"
@@ -161,6 +176,15 @@ do
 				):format(SIZE)
 			),
 		}
+		textures.noise:Shade(
+			glsl_common.GetHashGLSL() .. [[
+			vec4 shade(vec2 uv, vec3 _cube_dir) {
+				uvec2 p = uvec2(SHADE_PIXEL);
+				uvec2 q = (p + uvec2(37u, 17u)) & 255u;
+				return vec4(pcg_unorm(pcg3d(uvec3(p, 1u)).x), pcg_unorm(pcg3d(uvec3(q, 1u)).x), pcg_unorm(pcg3d(uvec3(p, 2u)).x), pcg_unorm(pcg3d(uvec3(q, 2u)).x));
+			}
+		]]
+		)
 		return textures
 	end
 end
@@ -170,6 +194,7 @@ function surface_grime.WriteBlock(self, block)
 	block.grime_detail_tex = self:GetTextureIndex(detail.mask)
 	block.grime_slope_tex = self:GetTextureIndex(detail.slope)
 	block.grime_grain_slope_tex = self:GetTextureIndex(detail.grain_slope)
+	block.grime_noise_tex = self:GetTextureIndex(detail.noise)
 	return block
 end
 
@@ -184,24 +209,25 @@ function surface_grime.GetGLSL(block_name)
 		const vec3 GRIME_MOSS_DARK = vec3(0.045, 0.06, 0.03);
 		const vec3 GRIME_MOSS_LIGHT = vec3(0.12, 0.15, 0.06);
 
-		float grime_hash(vec3 p) {
-			uvec3 v = uvec3(ivec3(p) + 32768) * uvec3(1664525u, 1013904223u, 2654435761u);
-			uint h = v.x ^ (v.y * 2246822519u) ^ (v.z * 3266489917u);
-			h ^= h >> 15u;
-			h *= 2246822519u;
-			h ^= h >> 13u;
-			return float(h) * (1.0 / 4294967296.0);
-		}
-
+		// smooth value noise in 3d from one fetch: the noise texture's green is its red 37, 17 texels on, so the
+		// next z slice of the lattice, and the hardware blends x and y (lod 0, so it is fine in any branch)
 		float grime_noise(vec3 p) {
 			vec3 i = floor(p);
 			vec3 f = fract(p);
 			f = f * f * (3.0 - 2.0 * f);
-			float a = mix(grime_hash(i), grime_hash(i + vec3(1, 0, 0)), f.x);
-			float b = mix(grime_hash(i + vec3(0, 1, 0)), grime_hash(i + vec3(1, 1, 0)), f.x);
-			float c = mix(grime_hash(i + vec3(0, 0, 1)), grime_hash(i + vec3(1, 0, 1)), f.x);
-			float d = mix(grime_hash(i + vec3(0, 1, 1)), grime_hash(i + vec3(1, 1, 1)), f.x);
-			return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
+			vec2 uv = mod(i.xy + vec2(37.0, 17.0) * i.z, 256.0) + f.xy;
+			vec2 slices = textureLod(TEXTURE(BLOCK.grime_noise_tex), (uv + 0.5) / 256.0, 0.0).rg;
+			return mix(slices.x, slices.y, f.z);
+		}
+
+		// two independent noises at the same point for the price of one fetch
+		vec2 grime_noise2(vec3 p) {
+			vec3 i = floor(p);
+			vec3 f = fract(p);
+			f = f * f * (3.0 - 2.0 * f);
+			vec2 uv = mod(i.xy + vec2(37.0, 17.0) * i.z, 256.0) + f.xy;
+			vec4 slices = textureLod(TEXTURE(BLOCK.grime_noise_tex), (uv + 0.5) / 256.0, 0.0);
+			return mix(slices.xz, slices.yw, f.z);
 		}
 
 		float grime_fbm(vec3 p) {
@@ -213,13 +239,21 @@ function surface_grime.GetGLSL(block_name)
 		// the detail mask projected along the three axes; v runs down a wall so streaks hang along gravity,
 		// which a floor has none of, so it takes the stains there instead
 		vec4 grime_detail(vec3 P, vec3 N) {
-			vec3 w = pow(abs(N), vec3(4.0));
+			vec3 w = max(pow(abs(N), vec3(4.0)) - 0.004, 0.0);
 			w /= w.x + w.y + w.z;
 			vec3 p = P / GRIME_DETAIL_TILE;
-			vec4 x = texture(TEXTURE(BLOCK.grime_detail_tex), vec2(p.z, -p.y));
-			vec4 y = texture(TEXTURE(BLOCK.grime_detail_tex), p.xz + 0.37);
-			vec4 z = texture(TEXTURE(BLOCK.grime_detail_tex), vec2(p.x + 0.61, -p.y));
-			vec4 d = x * w.x + y * w.y + z * w.z;
+			// planes the surface barely faces are skipped, which on axis aligned walls and floors is two of the three; their
+			// gradients come from outside the branches so a quad split by them still picks the right mip
+			vec3 dx = dFdx(p);
+			vec3 dy = dFdy(p);
+			vec4 d = vec4(0.0);
+
+			if (w.x > 0.0) d += textureGrad(TEXTURE(BLOCK.grime_detail_tex), vec2(p.z, -p.y), vec2(dx.z, -dx.y), vec2(dy.z, -dy.y)) * w.x;
+
+			if (w.y > 0.0) d += textureGrad(TEXTURE(BLOCK.grime_detail_tex), p.xz + 0.37, dx.xz, dy.xz) * w.y;
+
+			if (w.z > 0.0) d += textureGrad(TEXTURE(BLOCK.grime_detail_tex), vec2(p.x + 0.61, -p.y), vec2(dx.x, -dx.y), vec2(dy.x, -dy.y)) * w.z;
+
 			d.y = mix(d.y, d.x, w.y);
 			// a finer copy on the facing plane breaks up the mask below its texel size, or up close the threshold cuts the
 			// bilinear texel grid into squares; far away it averages out in the mips

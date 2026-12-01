@@ -65,6 +65,7 @@ grime_cache.block = {
 	{"grime_detail_tex", "int"},
 	{"grime_slope_tex", "int"},
 	{"grime_grain_slope_tex", "int"},
+	{"grime_noise_tex", "int"},
 }
 local state
 
@@ -101,7 +102,7 @@ local COMMON_GLSL = [[
 	#define GRIME_LEVELS ]] .. grime_cache.LEVELS .. [[
 
 	#define GRIME_MAX_REQUESTS ]] .. grime_cache.MAX_REQUESTS .. [[u
-	#define GRIME_STALE 24u
+	#define GRIME_STALE 48u
 	#define GRIME_STRIDE 4u
 	layout(buffer_reference, scalar) buffer GrimeEntries { uint e[]; };
 	layout(buffer_reference, scalar) buffer GrimeUsed { uint f[]; };
@@ -154,11 +155,14 @@ function grime_cache.GetGLSL(block_name)
 		// the packed value (x) is 0 until it is filled, y is the packed drop to the ground
 		uvec2 grime_cache_cell(ivec3 c, uint meta) {
 			uint mask = uint($B.grime_mask);
-			uint check = grime_hash(c, meta, 0x9e3779b9u) | 2u;
-			uint slot = grime_hash(c, meta, 0u) & mask;
+			uint h = grime_hash(c, meta, 0u);
+			uint slot = h & mask;
+			uint check = grime_mix(h ^ 0x9e3779b9u) | 2u;
 			GrimeEntries entries = GrimeEntries($B.grime_entries);
 
 			GrimeUsed used = GrimeUsed($B.grime_used);
+			uvec2 pixel = uvec2(gl_FragCoord.xy) + uvec2($B.grime_frame, $B.grime_frame >> 2);
+			bool refresh = (pixel.x & 3u) == 0u && (pixel.y & 3u) == 0u;
 			int free_slot = -1;
 			uint free_found = 0u;
 			int stale_slot = -1;
@@ -170,7 +174,9 @@ function grime_cache.GetGLSL(block_name)
 				uint found = entries.e[s * GRIME_STRIDE];
 
 				if (found == check) {
-					if (used.f[s] + 8u < uint($B.grime_frame)) used.f[s] = uint($B.grime_frame);
+					// a rotating sixteenth of the pixels stamps the frame without reading it first, so a cell in view is
+					// stamped at least every 16 frames and no lookup waits on the read
+					if (refresh) used.f[s] = uint($B.grime_frame);
 
 					return uvec2(entries.e[s * GRIME_STRIDE + 1u], entries.e[s * GRIME_STRIDE + 2u]);
 				}
@@ -189,7 +195,7 @@ function grime_cache.GetGLSL(block_name)
 			}
 
 			// a full chain gives up the cell it saw longest ago, so the cache follows the camera instead of waiting for
-			// the sweep; a cell in view refreshes its frame every 8 frames, so only ones out of view for a while go
+			// the sweep; a cell in view is stamped at least every 16 frames, so only ones out of view for a while go
 			if (free_slot < 0) {
 				if (stale_slot < 0 || stale_used + GRIME_STALE > uint($B.grime_frame)) return uvec2(0u);
 
@@ -234,8 +240,10 @@ function grime_cache.GetGLSL(block_name)
 			// the cells are pushed around along the surface by noise about their own size, and blended with smooth
 			// weights, so the grid reads as ragged patches rather than soft squares
 			vec3 q = P / cs;
-			vec3 warp = vec3(grime_noise(q * 0.7 + 3.1), grime_noise(q * 0.7 + 17.3), grime_noise(q * 0.7 + 41.7)) - 0.5;
-			warp += (vec3(grime_noise(q * 2.3 + 7.9), grime_noise(q * 2.3 + 23.1), grime_noise(q * 2.3 + 59.3)) - 0.5) * 0.5;
+			vec2 coarse = grime_noise2(q * 0.7 + 3.1);
+			vec2 fine = grime_noise2(q * 2.3 + 7.9);
+			vec2 last = grime_noise2(vec3(q.xy * 0.7, q.z * 2.3) + 41.7);
+			vec3 warp = vec3(coarse, last.x) - 0.5 + (vec3(fine, last.y) - 0.5) * 0.5;
 			warp -= N * dot(warp, N);
 			vec3 g = (P + warp * cs * 1.6 + N * cs * 0.5) / cs - 0.5;
 			ivec3 base = ivec3(floor(g));
