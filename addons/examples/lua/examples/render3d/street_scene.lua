@@ -70,6 +70,54 @@ local function to_world(frame, lx, lz)
 	return frame.x + lx * cos(a) + lz * sin(a), frame.z - lx * sin(a) + lz * cos(a)
 end
 
+local TREE_STATIONS = {
+	{1, 8},
+	{1, 22},
+	{1, 36},
+	{1, 50},
+	{1, 69},
+	{1, 82},
+	{1, 96},
+	{1, 109},
+	{-1, 10},
+	{-1, 25},
+	{-1, 40},
+	{-1, 87},
+	{-1, 101},
+}
+local heave = {}
+
+for _, station in ipairs(TREE_STATIONS) do
+	local x, z = path:Point(station[2], station[1] * TREE_D)
+	heave[#heave + 1] = {x, z, 1.8, 0.015 + station[2] % 3 * 0.012}
+end
+
+local STREET = {
+	seed = 4,
+	path = PATH,
+	width = ROAD,
+	sidewalk = SIDEWALK,
+	sidewalk_material = "paving_bluestone",
+	tiled = true,
+	settle = 0.045,
+	heave = heave,
+	tile_tilt = 0.02,
+	tile_jitter = 0.005,
+	tile_gap = 0.006,
+	tile_cracked = 0.08,
+	tile_missing = 0.03,
+	stone_tilt = 0.012,
+	stone_sink = 0.01,
+	rut_depth = 0.005,
+	dip_depth = 0.004,
+	age = 0.4,
+}
+local street_config = props.Resolve("street_strip", STREET)
+
+local function ground(x, z)
+	return WALK_Y + street.GroundLift(street_config, path, x, z)
+end
+
 local age_rng = props.Random.New(11)
 
 local function prop(frame, category, preset, lx, lz, yaw, y, config)
@@ -77,7 +125,7 @@ local function prop(frame, category, preset, lx, lz, yaw, y, config)
 	local ent = place(
 		props.GetModelPath(category, preset),
 		x,
-		y or WALK_Y,
+		y or ground(x, z),
 		z,
 		frame.yaw + (yaw or 0),
 		nil,
@@ -89,7 +137,14 @@ end
 
 local function plant(frame, preset, lx, lz, yaw, y, scale)
 	local x, z = to_world(frame, lx, lz)
-	return place(foliage.GetModelPath("plants", preset), x, y or WALK_Y, z, frame.yaw + (yaw or 0), scale)
+	return place(
+		foliage.GetModelPath("plants", preset),
+		x,
+		y or ground(x, z),
+		z,
+		frame.yaw + (yaw or 0),
+		scale
+	)
 end
 
 local function along(s, d, side)
@@ -97,23 +152,7 @@ local function along(s, d, side)
 	return {x = x, z = z, yaw = -math.deg(h) + (side < 0 and 180 or 0)}
 end
 
-local street_model = props.RegisterModel(
-	"models/props/street/street_scene.lua",
-	"street_strip",
-	{
-		seed = 4,
-		path = PATH,
-		width = ROAD,
-		sidewalk = SIDEWALK,
-		sidewalk_material = "paving_bluestone",
-		tiled = true,
-		settle = 0.045,
-		tile_tilt = 0.02,
-		tile_jitter = 0.005,
-		tile_gap = 0.006,
-		age = 0.4,
-	}
-)
+local street_model = props.RegisterModel("models/props/street/street_scene.lua", "street_strip", STREET)
 local road = Entity.New{
 	Name = street_model,
 	Parent = root,
@@ -444,11 +483,12 @@ do
 
 	for _, spot in ipairs{{19.3, 33}, {19.3, 56}, {22, 45}} do
 		local angle = rad(spot[2])
+		local x, z = cx + math.cos(angle) * spot[1], cz + math.sin(angle) * spot[1]
 		place(
 			props.GetModelPath("furniture", rng:Choose{"umbrella_blue", "umbrella_white"}),
-			cx + math.cos(angle) * spot[1],
-			WALK_Y,
-			cz + math.sin(angle) * spot[1],
+			x,
+			ground(x, z),
+			z,
 			rng:Range(0, 360)
 		)
 	end
@@ -472,7 +512,7 @@ for _, bed in ipairs{{1, 32.5}, {1, 46.5}, {-1, 14}, {-1, 29}, {-1, 97.5}} do
 		place(
 			foliage.GetModelPath("plants", choice[1]),
 			x_world,
-			WALK_Y + 0.11,
+			ground(x_world, z_world) + 0.11,
 			z_world,
 			rng:Range(0, 360),
 			rng:Range(choice[2], choice[3])
@@ -480,28 +520,14 @@ for _, bed in ipairs{{1, 32.5}, {1, 46.5}, {-1, 14}, {-1, 29}, {-1, 97.5}} do
 	end
 end
 
-for _, station in ipairs{
-	{1, 8},
-	{1, 22},
-	{1, 36},
-	{1, 50},
-	{1, 69},
-	{1, 82},
-	{1, 96},
-	{1, 109},
-	{-1, 10},
-	{-1, 25},
-	{-1, 40},
-	{-1, 87},
-	{-1, 101},
-} do
+for _, station in ipairs(TREE_STATIONS) do
 	local side, s = station[1], station[2]
 	local frame = along(s, side * TREE_D, side)
 	prop(frame, "street", "tree_planter", 0, 0, 0)
 	place(
 		foliage.GetModelPath("trees", "oak_whitewash"),
 		frame.x,
-		WALK_Y + 0.14,
+		ground(frame.x, frame.z) + 0.14,
 		frame.z,
 		s * 37,
 		0.6 + (s % 3) * 0.06
