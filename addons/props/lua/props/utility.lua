@@ -65,7 +65,7 @@ props.AddGenerator(
 			tie_spacing = 0.12,
 			cut = {1, 4},
 			segment = 0.4,
-			face = {0, 0, -1},
+			face = 1,
 			boxes = {1, 3},
 			material = "concrete_grey",
 			arm_material = "metal_rusty",
@@ -76,7 +76,6 @@ props.AddGenerator(
 			local pole, arms, boxes, cables = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
 			local collision = Collision.New()
 			local h = config.height
-			local fx, fz = config.face[1], config.face[3]
 			local lines = {}
 			local line_rng = rng:Fork("lines")
 
@@ -115,18 +114,19 @@ props.AddGenerator(
 				)
 				pole:Transform(first, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {x, y, z})
 				collision:Tube({x, y, z}, {x, y + h, z}, config.base_radius)
-				local px, pz = -fz, fx
+				local before, after = config.points[math.max(index - 1, 1)], config.points[math.min(index + 1, #config.points)]
+				local dx, dz = after[1] - before[1], after[3] - before[3]
+				local length = sqrt(dx * dx + dz * dz)
+				local px, pz = dx / length, dz / length
+				local fx, fz = config.face * pz, -config.face * px
 
 				for _, arm_y in ipairs{h - 0.35, h - 0.9} do
-					arms:Box(
-						x,
-						y + arm_y,
-						z,
-						0.06 + math.abs(px) * 1.1,
-						0.06,
-						0.06 + math.abs(pz) * 1.1,
-						0.004,
-						0.5
+					arms:Tube(
+						{
+							{x - px * 0.58, y + arm_y, z - pz * 0.58, 0.042, 0, 0, 1},
+							{x + px * 0.58, y + arm_y, z + pz * 0.58, 0.042, 0, 0, 1},
+						},
+						{sides = 4, u_repeat = 1, v_length = 0.5, cap = true}
 					)
 
 					for _, side in ipairs{-0.45, -0.15, 0.15, 0.45} do
