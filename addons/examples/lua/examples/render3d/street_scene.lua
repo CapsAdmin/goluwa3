@@ -106,6 +106,11 @@ local street_model = props.RegisterModel(
 		width = ROAD,
 		sidewalk = SIDEWALK,
 		sidewalk_material = "paving_bluestone",
+		tiled = true,
+		settle = 0.045,
+		tile_tilt = 0.02,
+		tile_jitter = 0.005,
+		tile_gap = 0.006,
 		age = 0.4,
 	}
 )

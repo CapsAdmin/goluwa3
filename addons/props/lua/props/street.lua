@@ -223,9 +223,21 @@ props.AddGenerator(
 			curb_material = "concrete_grey",
 			gutter_material = "concrete_grey",
 			sidewalk_material = "paving_paver",
+			tiled = false,
+			tile_gap = 0.005,
+			tile_depth = 0.04,
+			tile_jitter = 0.003,
+			tile_tilt = 0.012,
+			settle = 0.03,
+			settle_size = 3,
+			bed_material = "soil",
 		},
 		build = function(config, rng)
-			local road, curbs, gutter, walk = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
+			local road, curbs, gutter, walk, bed = MeshBuilder.New(),
+			MeshBuilder.New(),
+			MeshBuilder.New(),
+			MeshBuilder.New(),
+			MeshBuilder.New()
 			local collision = Collision.New()
 			local path = street.Path(config.path)
 			local L, W = path.length, config.width
@@ -328,6 +340,125 @@ props.AddGenerator(
 				return length
 			end
 
+			-- each sidewalk tile is its own slab laid in rows along the path, showing one stone of the texture, so it can sink and tilt on its own.
+			-- rows on arcs get as many tiles as fit their own radius, and a ray from the path to the property line clips the rows that reach it
+			local function lay_tiles(side, property)
+				local grid = assert(props.paving_grid[config.sidewalk_material], config.sidewalk_material .. " is not a tile grid")
+				local cell_u, cell_v = grid.length, grid.width
+				local repeat_size = props.paving[config.sidewalk_material]
+				local reaches = {}
+
+				local function reach(s)
+					if reaches[s] then return reaches[s] end
+
+					local ox, oz = path:Point(s, 0)
+					local rx, rz = path:Point(s, side)
+					rx, rz = rx - ox, rz - oz
+					local best = math.huge
+
+					for i = 1, #property - 1 do
+						local a, b = property[i], property[i + 1]
+						local ex, ez = b[1] - a[1], b[2] - a[2]
+						local den = rx * ez - rz * ex
+
+						if math.abs(den) > 1e-9 then
+							local ax, az = a[1] - ox, a[2] - oz
+							local t = (ax * ez - az * ex) / den
+							local u = (ax * rz - az * rx) / den
+
+							if t > 0 and u >= 0 and u <= 1 then best = math.min(best, t) end
+						end
+					end
+
+					reaches[s] = best == math.huge and walk_d or best
+					return reaches[s]
+				end
+
+				local function sag(x, z)
+					local n = street.Noise(x / config.settle_size, z / config.settle_size, seed + 17) * 0.5 + 0.5
+					return math.max(n * 1.6 - 0.6, 0) ^ 2
+				end
+
+				local gap = config.tile_gap / 2
+
+				for _, segment in ipairs(path.segments) do
+					local far = 0
+
+					for k = 0, 32 do
+						far = math.max(far, reach(segment.s0 + k / 32 * segment.length))
+					end
+
+					local row = 0
+					local d0 = back_d
+
+					while d0 < far do
+						local dc = d0 + cell_v / 2
+						local length = segment.radius and
+							math.abs(segment.angle) * (
+								segment.radius - segment.sign * side * dc
+							)
+							or
+							segment.length
+						local n = math.max(floor(length / cell_u + 0.5), 1)
+						local shift = row % 2 * 0.5
+
+						for k = shift > 0 and -1 or 0, n - 1 do
+							local t0, t1 = (k + shift) / n, (k + 1 + shift) / n
+							local ta, tb = math.max(t0, 0), math.min(t1, 1)
+							local sa, sb = segment.s0 + ta * segment.length, segment.s0 + tb * segment.length
+							local top_a = math.min(d0 + cell_v, reach(sa)) - d0
+							local top_b = math.min(d0 + cell_v, reach(sb)) - d0
+
+							if tb > ta + 1e-6 and math.max(top_a, top_b) > 2 * gap then
+								local tile_length = (t1 - t0) * length
+								local sn0, sn1 = segment.s0 + t0 * segment.length, segment.s0 + t1 * segment.length
+								local stone_row = floor(rng:Next() * grid.rows)
+								local u0 = (floor(rng:Next() * grid.tiles) + grid.bond * stone_row) * cell_u
+								local v0 = stone_row * cell_v
+								local gs, gd = gap / tile_length, gap / cell_v
+								local fa, fb = (ta - t0) / (t1 - t0) + gs, (tb - t0) / (t1 - t0) - gs
+								local outline = {{u0 + fa * cell_u, v0 + gd * cell_v}, {u0 + fb * cell_u, v0 + gd * cell_v}}
+
+								for _, corner in ipairs{{fb, top_b}, {fa, top_a}} do
+									if corner[2] > 2 * gap then
+										outline[#outline + 1] = {u0 + corner[1] * cell_u, v0 + (corner[2] - gap)}
+									end
+								end
+
+								local offset = (rng:Next() * 2 - 1) * config.tile_jitter
+								local tilt_s = (rng:Next() * 2 - 1) * config.tile_tilt
+								local tilt_d = (rng:Next() * 2 - 1) * config.tile_tilt
+								local first = walk:GetVertexCount()
+
+								walk:Slab(
+									{outline},
+									config.tile_depth + config.settle + 0.02,
+									function(u, v, w)
+										local fs, fd = (u - u0) / cell_u, (v - v0) / cell_v
+										local x, z = path:Point(sn0 + fs * (sn1 - sn0), side * (d0 + fd * cell_v))
+										local y = top - config.settle * sag(x, z) + offset + tilt_s * (
+												fs - 0.5
+											) * tile_length + tilt_d * (
+												fd - 0.5
+											) * cell_v
+										return x, y - w, z
+									end,
+									repeat_size,
+									{end_cap = false}
+								)
+
+								for i = first, walk:GetVertexCount() - 1 do
+									walk:SetVertexTextureBlend(i, 0)
+								end
+							end
+						end
+
+						d0 = d0 + cell_v
+						row = row + 1
+					end
+				end
+			end
+
 			for _, side in ipairs{-1, 1} do
 				local stones = path:Breaks(config.curb_length, side * curb_d, config.curb_arc_length, math.huge)
 
@@ -377,7 +508,21 @@ props.AddGenerator(
 						outline[#outline + 1] = property[i]
 					end
 
-					if breaks == stones then
+					if breaks == stones and config.tiled then
+						local bed_top = top - config.tile_depth - config.settle
+
+						bed:Slab(
+							{outline},
+							bed_top,
+							function(u, v, w)
+								return u, bed_top - w, v
+							end,
+							2,
+							{end_cap = false}
+						)
+
+						lay_tiles(side, property)
+					elseif breaks == stones then
 						local walk_first = walk:GetVertexCount()
 
 						walk:Slab(
@@ -431,6 +576,12 @@ props.AddGenerator(
 					mesh = walk:Build{name = "props_street_sidewalk", static = true},
 					material = props.GetMaterial(config.sidewalk_material, config.age),
 				},
+				config.tiled and
+				{
+					mesh = bed:Build{name = "props_street_bed", static = true},
+					material = props.GetMaterial(config.bed_material, config.age),
+				} or
+				nil,
 				physics = collision:Build{
 					MotionType = "static",
 					CollisionMargin = furniture.MARGIN,

@@ -456,6 +456,7 @@ for name, sheet in pairs{
 end
 
 props.paving = {}
+props.paving_grid = {}
 local TILE_SIZE = {paving_square_grey = 0.15, paving_bluestone = 0.6}
 
 for name, paving in pairs{
@@ -595,6 +596,17 @@ for name, paving in pairs{
 } do
 	surface("paving", paving, {name = name, config = PLAIN, surface = "tile"})
 	props.paving[name] = (paving.tiles or 2) * (TILE_SIZE[name] or 0.4)
+
+	if paving.style == 1 then
+		local rows = paving.rows or paving.tiles
+		props.paving_grid[name] = {
+			length = props.paving[name] / paving.tiles,
+			width = props.paving[name] / rows,
+			tiles = paving.tiles,
+			rows = rows,
+			bond = paving.bond or 0,
+		}
+	end
 end
 
 for name, asphalt in pairs{
