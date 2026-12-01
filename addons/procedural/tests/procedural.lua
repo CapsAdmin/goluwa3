@@ -52,7 +52,7 @@ end)
 
 T.Test3D("a bevelled box has its size and every face points away from its centre", function()
 	local builder = MeshBuilder.New()
-	builder:Box(1, 2, 3, 0.4, 0.2, 0.6, 0.02, 1)
+	builder:Box(1, 2, 3, 0.2, 0.1, 0.25, 0.02, 1)
 	local min_x, max_x, min_y, max_y, min_z, max_z = math.huge, -math.huge, math.huge, -math.huge, math.huge, -math.huge
 
 	for i = 0, builder:GetVertexCount() - 1 do
@@ -64,9 +64,9 @@ T.Test3D("a bevelled box has its size and every face points away from its centre
 		min_z, max_z = math.min(min_z, z), math.max(max_z, z)
 	end
 
-	T(math.abs(max_x - min_x - 0.4) < 1e-6)["=="](true)
-	T(math.abs(max_y - min_y - 0.2) < 1e-6)["=="](true)
-	T(math.abs(max_z - min_z - 0.6) < 1e-6)["=="](true)
+	T(math.abs(max_x - min_x - 0.2) < 1e-6)["=="](true)
+	T(math.abs(max_y - min_y - 0.1) < 1e-6)["=="](true)
+	T(math.abs(max_z - min_z - 0.25) < 1e-6)["=="](true)
 	T(builder:GetIndexCount() / 3)["=="](6 * 2 + 12 * 2 + 8)
 end)
 
@@ -111,4 +111,40 @@ T.Test("texture sources keep only the branches of their own style", function()
 	T(textures.PruneStyle(glsl, 2))["=="]("common\nzero or two\ntail")
 	T(textures.PruneStyle(glsl, 1))["=="]("common\none\n#ifndef KEEP\nnested\n#endif\ntail")
 	T(textures.PruneStyle(glsl, 5))["=="]("common\nother\ntail")
+end)
+
+T.Test3D("static builds bake cavity into corners and convexity onto edges, not onto open faces", function()
+	local builder = MeshBuilder.New()
+	builder:Box(0, 0.05, 0, 2, 0.1, 2, 0, 1)
+	builder:Box(0, 0.35, 0, 0.5, 0.5, 0.5, 0, 1)
+	local polygon = builder:Build{static = true}
+	local vertices = polygon.packed.vertices
+	local corner_cavity, open_cavity, edge_convex = 0, 1, 0
+
+	for i = 0, polygon.packed.vertex_count - 1 do
+		local p, n, w = vertices[i].position, vertices[i].normal, vertices[i].weathering
+
+		if math.abs(n[0]) > 0.9 and math.abs(p[0]) < 0.26 and math.abs(p[1] - 0.1) < 1e-4 then
+			corner_cavity = math.max(corner_cavity, w[0])
+		end
+
+		if
+			n[1] > 0.9 and
+			math.abs(p[1] - 0.1) < 1e-4 and
+			math.abs(p[0]) > 0.85 and
+			math.abs(p[2]) > 0.85
+		then
+			open_cavity = math.min(open_cavity, 1 - w[0])
+		end
+
+		if n[1] > 0.9 and math.abs(p[1] - 0.6) < 1e-4 then
+			if math.abs(p[0]) > 0.24 and math.abs(p[2]) > 0.24 then
+				edge_convex = math.max(edge_convex, w[1])
+			end
+		end
+	end
+
+	T(corner_cavity > 0.2)["=="](true)
+	T(open_cavity > 0.95)["=="](true)
+	T(edge_convex > 0.3)["=="](true)
 end)
