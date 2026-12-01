@@ -14,6 +14,7 @@ local cluster_stream = import("goluwa/render3d/scene/cluster_stream.lua")
 local geometry_block = import("goluwa/render3d/gbuffer/geometry_block.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local surface_grime = import("goluwa/render3d/weather/surface_grime.lua")
+local grime_cache = import("goluwa/render3d/weather/grime_cache.lua")
 local surface_conditions = import("goluwa/render3d/surfaces/conditions.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
@@ -103,7 +104,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation)
 		ColorImageUsage = {"storage"},
 		Fragment = {
 			UniformBuffers = uniform_buffers,
-			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true) .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL() .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
+			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true) .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL() .. grime_cache.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
 					vec3 get_screen_velocity(vec3 world_pos, vec3 prev_world_pos) {
 						vec4 clip = gbuffer_data.projection * gbuffer_data.view * vec4(world_pos, 1.0);
@@ -897,7 +898,16 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			if (VertexTint) surface.albedo *= in_vertex_color.rgb;
 			surface.N = dot(displacement.normal, displacement.normal) > 0.0 ? displacement.normal : get_normal(displacement.uv, tbn);
 			#if SURFACE_PARAMS_GRIME
-			apply_surface_grime(surface, in_weathering, in_instance_weathering, surface.texture_cavity > 0.0 ? get_texture_cavity(displacement.uv) * surface.texture_cavity : 0.0);
+			vec4 weathering = in_weathering;
+
+			if (surface.grime > 0.0) {
+				vec4 cached = grime_cache_sample(surface.world_pos, surface.geometric_N, gbuffer_data.camera_position.xyz);
+				weathering.xzw = mix(weathering.xzw, cached.xyz, cached.w);
+
+				if (gbuffer_data.grime_debug != 0) surface.albedo = cached.w > 0.0 ? cached.xyz : vec3(1.0, 0.0, 1.0);
+			}
+
+			apply_surface_grime(surface, weathering, in_instance_weathering, surface.texture_cavity > 0.0 ? get_texture_cavity(displacement.uv) * surface.texture_cavity : 0.0);
 			#endif
 			apply_ground_dust(surface, gbuffer_data.ground_dust, in_instance_weathering.y);
 			SurfaceWeather weather;

@@ -328,6 +328,10 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		enabled_features[0].depthBiasClamp = 1
 	end
 
+	if physical_features.fragmentStoresAndAtomics == 1 then
+		enabled_features[0].fragmentStoresAndAtomics = 1
+	end
+
 	if physical_features.independentBlend == 1 then
 		enabled_features[0].independentBlend = 1
 	end

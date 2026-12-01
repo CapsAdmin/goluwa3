@@ -1,0 +1,448 @@
+local ffi = require("ffi")
+local render = import("goluwa/render/render.lua")
+local render3d = import("goluwa/render3d/render3d.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pvars = import("goluwa/cli/pvars.lua")
+local gpu_timing = import("goluwa/render/gpu_timing.lua")
+local scene_rt = import("goluwa/render3d/scene/rt.lua")
+local instances = import("goluwa/render3d/scene/instances.lua")
+local grime_cache = {}
+grime_cache.CAPACITY = 2 ^ 21
+grime_cache.MAX_REQUESTS = 131072
+grime_cache.LEVELS = 5
+local SWEEP = grime_cache.CAPACITY / 128
+local GROUP = 64
+pvars.StartGroup("Rendering", "Grime", {store = false, prefix = "grime_"})
+grime_cache.enabled = pvars.Setup2{
+	key = "grime_cache",
+	default = true,
+	help = "trace where grime goes (cavity, ledges above walls, shelter from the sky) per world cell against the whole ray traced scene, so seams between separate objects collect it; off uses only what each model baked into its vertices",
+}
+local cell = pvars.Setup2{
+	key = "grime_cache_cell",
+	default = 0.05,
+	help = "meters per cell near the camera, every level further out doubles it",
+	callback = function(_, is_init)
+		if not is_init then grime_cache.Reset() end
+	end,
+}
+local near = pvars.Setup2{
+	key = "grime_cache_near",
+	default = 6,
+	help = "meters from the camera the finest cells reach, every level further out reaches twice as far",
+}
+grime_cache.debug = pvars.Setup2{
+	key = "grime_cache_debug",
+	default = false,
+	help = "show what the cache holds instead of the surface: red cavity, green ledge, blue shelter, magenta where nothing is cached yet",
+}
+local keep_frames = pvars.Setup2{
+	key = "grime_cache_keep_frames",
+	default = 600,
+	help = "frames a cell nobody looked at stays in the cache",
+}
+pvars.EndGroup()
+grime_cache.block = {
+	{"grime_entries", "uint64_t"},
+	{"grime_used", "uint64_t"},
+	{"grime_requests", "uint64_t"},
+	{"grime_cell", "float"},
+	{"grime_near", "float"},
+	{"grime_frame", "int"},
+	{"grime_mask", "int"},
+	{"grime_debug", "int"},
+}
+local state
+
+function grime_cache.Reset()
+	if state then
+		state.pipeline:Remove()
+
+		for _, buffer in ipairs(state.buffers) do
+			buffer:Remove()
+		end
+	end
+
+	state = nil
+end
+
+local function create_buffer(size, label)
+	return render.CreateBuffer{
+		byte_size = size,
+		buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+		memory_property = {"device_local"},
+		label = label,
+	}
+end
+
+-- the hash, its check and the cell key are shared by the gbuffer, which looks cells up and claims missing ones, and
+-- the fill pass; a cell is a world cell of a level and the axis its surface faces, its value is ready once bit 31 is set
+local COMMON_GLSL = [[
+	#define GRIME_EMPTY 0u
+	#define GRIME_TOMB 1u
+	#define GRIME_READY 0x80000000u
+	#define GRIME_LEVELS ]] .. grime_cache.LEVELS .. [[
+
+	#define GRIME_MAX_REQUESTS ]] .. grime_cache.MAX_REQUESTS .. [[u
+	layout(buffer_reference, scalar) buffer GrimeEntries { uint e[]; };
+	layout(buffer_reference, scalar) buffer GrimeUsed { uint f[]; };
+	layout(buffer_reference, scalar) buffer GrimeRequests { uint count; uint pad0; uint pad1; uint pad2; ivec4 r[]; };
+
+	uint grime_mix(uint h) {
+		h ^= h >> 16u;
+		h *= 0x7feb352du;
+		h ^= h >> 15u;
+		h *= 0x846ca68bu;
+		h ^= h >> 16u;
+		return h;
+	}
+
+	uint grime_hash(ivec3 c, uint meta, uint seed) {
+		return grime_mix(uint(c.x) * 73856093u ^ grime_mix(uint(c.y) * 19349663u ^ grime_mix(uint(c.z) * 83492791u ^ meta * 2654435761u ^ seed)));
+	}
+
+	vec3 grime_axis(uint axis) {
+		vec3 n = vec3(0.0);
+		n[axis >> 1u] = (axis & 1u) == 0u ? 1.0 : -1.0;
+		return n;
+	}
+]]
+
+function grime_cache.GetGLSL(block_name)
+	return (
+		COMMON_GLSL .. [[
+		// the cell holding a surface point at level, looked up and claimed (queued for the fill pass) when missing;
+		// x cavity, y ledge, z shelter, w 1 when ready
+		vec4 grime_cache_cell(ivec3 c, uint meta) {
+			uint mask = uint($B.grime_mask);
+			uint check = grime_hash(c, meta, 0x9e3779b9u) | 2u;
+			uint slot = grime_hash(c, meta, 0u) & mask;
+			GrimeEntries entries = GrimeEntries($B.grime_entries);
+
+			int free_slot = -1;
+			uint free_found = 0u;
+
+			for (uint i = 0u; i < 16u; i++) {
+				uint s = (slot + i) & mask;
+				uint found = entries.e[s * 2u];
+
+				if (found == check) {
+					GrimeUsed used = GrimeUsed($B.grime_used);
+
+					if (used.f[s] + 32u < uint($B.grime_frame)) used.f[s] = uint($B.grime_frame);
+
+					uint v = entries.e[s * 2u + 1u];
+
+					if ((v & GRIME_READY) == 0u) return vec4(0.0);
+
+					return vec4(unpackUnorm4x8(v).xyz, 1.0);
+				}
+
+				if ((found == GRIME_EMPTY || found == GRIME_TOMB) && free_slot < 0) {
+					free_slot = int(s);
+					free_found = found;
+				}
+
+				// past an empty slot nothing of this cell can follow; a freed one can still have it further on
+				if (found == GRIME_EMPTY) break;
+			}
+
+			if (free_slot < 0) return vec4(0.0);
+
+			uint s = uint(free_slot);
+			uint claimed = atomicCompSwap(entries.e[s * 2u], free_found, check);
+
+			// every pixel that sees a new cell tries to claim it in the same frame; the losers wait for the winner,
+			// and one that lost the slot to another cell tries again next frame rather than spreading copies
+			if (claimed != free_found) return vec4(0.0);
+
+			entries.e[s * 2u + 1u] = 0u;
+			GrimeUsed($B.grime_used).f[s] = uint($B.grime_frame);
+			GrimeRequests requests = GrimeRequests($B.grime_requests);
+			uint index = atomicAdd(requests.count, 1u);
+
+			if (index < GRIME_MAX_REQUESTS) {
+				requests.r[index] = ivec4(c, int(s | (meta << 24u)));
+			} else {
+				entries.e[s * 2u] = GRIME_TOMB;
+			}
+
+			return vec4(0.0);
+		}
+
+		// cavity, ledge and shelter at a surface point from the cells around it, blended across positions; w is how
+		// much of that is known, the rest falls back to what the model baked
+		vec4 grime_cache_sample(vec3 P, vec3 N, vec3 camera) {
+			if ($B.grime_mask < 0) return vec4(0.0);
+
+			float distance_to = distance(P, camera);
+			int level = clamp(int(floor(log2(max(distance_to / $B.grime_near, 1.0)))) + (distance_to > $B.grime_near ? 1 : 0), 0, GRIME_LEVELS - 1);
+			float cs = $B.grime_cell * float(1 << level);
+			vec3 a = abs(N);
+			uint axis = a.x > a.y && a.x > a.z ? (N.x > 0.0 ? 0u : 1u) : a.y > a.z ? (N.y > 0.0 ? 2u : 3u) : (N.z > 0.0 ? 4u : 5u);
+			uint meta = uint(level) | (axis << 4u);
+			// the cells are pushed around along the surface by noise about their own size, and blended with smooth
+			// weights, so the grid reads as ragged patches rather than soft squares
+			vec3 q = P / cs;
+			vec3 warp = vec3(grime_noise(q * 0.7 + 3.1), grime_noise(q * 0.7 + 17.3), grime_noise(q * 0.7 + 41.7)) - 0.5;
+			warp += (vec3(grime_noise(q * 2.3 + 7.9), grime_noise(q * 2.3 + 23.1), grime_noise(q * 2.3 + 59.3)) - 0.5) * 0.5;
+			warp -= N * dot(warp, N);
+			vec3 g = (P + warp * cs * 1.6 + N * cs * 0.5) / cs - 0.5;
+			ivec3 base = ivec3(floor(g));
+			vec3 f = g - vec3(base);
+			f = f * f * (3.0 - 2.0 * f);
+			vec4 sum = vec4(0.0);
+
+			for (int k = 0; k < 8; k++) {
+				ivec3 o = ivec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+				vec3 w3 = mix(1.0 - f, f, vec3(o));
+				float w = w3.x * w3.y * w3.z;
+				vec4 v = grime_cache_cell(base + o, meta);
+				sum += vec4(v.xyz * v.w, v.w) * w;
+			}
+
+			return sum.w > 0.001 ? vec4(sum.xyz / sum.w, sum.w) : vec4(0.0);
+		}
+	]]
+	):gsub("%$B", block_name)
+end
+
+local RAYS = 10
+local LEDGE_RAYS = 5
+local SKY_RAYS = 8
+
+local function vec3_list(list)
+	local out = {}
+
+	for i, v in ipairs(list) do
+		out[i] = ("vec3(%.8f, %.8f, %.8f)"):format(v[1], v[2], v[3])
+	end
+
+	return table.concat(out, ", ")
+end
+
+local function hemisphere(count, up_axis)
+	local out = {}
+
+	for i = 0, count - 1 do
+		local u = (i + 0.5) / count
+		local r, phi = math.sqrt(u), i * 2.39996323
+		local a, b, c = r * math.cos(phi), r * math.sin(phi), math.sqrt(1 - u)
+		out[#out + 1] = up_axis == "y" and {a, c, b} or {a, b, c}
+	end
+
+	return out
+end
+
+local ledge = {{0, 1, 0}}
+
+for i = 0, LEDGE_RAYS - 2 do
+	local angle = i / (LEDGE_RAYS - 1) * math.pi * 2
+	local x, z = math.cos(angle) * 0.2, math.sin(angle) * 0.2
+	local l = math.sqrt(x * x + 1 + z * z)
+	ledge[#ledge + 1] = {x / l, 1 / l, z / l}
+end
+
+local function build_pipeline()
+	return EasyPipelineCompute.New{
+		Name = "grime_cache_fill",
+		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1) + 1,
+		LocalSize = {x = GROUP, y = 1, z = 1},
+		DescriptorSets = {
+			{type = "acceleration_structure_khr", binding_index = 0, stageFlags = "compute"},
+		},
+		Block = {
+			{"entries", "uint64_t"},
+			{"used", "uint64_t"},
+			{"requests", "uint64_t"},
+			{"clear", "uint64_t"},
+			{"cell", "float"},
+			{"frame", "int"},
+			{"keep", "int"},
+			{"sweep", "int"},
+		},
+		Write = function(self, block)
+			for key, value in pairs(state.params) do
+				block[key] = value
+			end
+
+			return block
+		end,
+		CustomDeclarations = [[
+			#extension GL_EXT_ray_query : require
+			layout(set = 0, binding = 0) uniform accelerationStructureEXT grime_tlas;
+		]],
+		Shader = COMMON_GLSL .. [[
+			#define MASK ]] .. string.format("0x%02Xu", instances.MASK_GI_SOLID) .. [[
+
+			#define CAPACITY ]] .. grime_cache.CAPACITY .. [[u
+			#define SWEEP ]] .. SWEEP .. [[u
+			const vec3 CAVITY[]] .. RAYS .. [[] = vec3[]] .. RAYS .. [[](]] .. vec3_list(hemisphere(RAYS, "z")) .. [[);
+			const vec3 LEDGE[]] .. LEDGE_RAYS .. [[] = vec3[]] .. LEDGE_RAYS .. [[](]] .. vec3_list(ledge) .. [[);
+			const vec3 SKY[]] .. SKY_RAYS .. [[] = vec3[]] .. SKY_RAYS .. [[](]] .. vec3_list(hemisphere(SKY_RAYS, "y")) .. [[);
+
+			float trace(vec3 origin, vec3 dir, float reach) {
+				rayQueryEXT query;
+				rayQueryInitializeEXT(query, grime_tlas, gl_RayFlagsOpaqueEXT, MASK, origin, 0.0, dir, reach);
+
+				while (rayQueryProceedEXT(query)) {}
+
+				return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? reach : rayQueryGetIntersectionTEXT(query, true);
+			}
+
+			void main() {
+				uint id = gl_GlobalInvocationID.x;
+
+				// a slice of the table per frame: cells nobody looked at for a while make room
+				if (id < SWEEP) {
+					uint s = (uint(compute.sweep) + id) % CAPACITY;
+					uint key = GrimeEntries(compute.entries).e[s * 2u];
+
+					if (key > GRIME_TOMB && uint(compute.frame) - GrimeUsed(compute.used).f[s] > uint(compute.keep)) {
+						GrimeEntries(compute.entries).e[s * 2u] = GRIME_TOMB;
+						GrimeEntries(compute.entries).e[s * 2u + 1u] = 0u;
+					}
+				}
+
+				if (id == 0u) GrimeRequests(compute.clear).count = 0u;
+
+				GrimeRequests requests = GrimeRequests(compute.requests);
+
+				if (id >= min(requests.count, GRIME_MAX_REQUESTS)) return;
+
+				ivec4 request = requests.r[id];
+				uint slot = uint(request.w) & 0xFFFFFFu;
+				uint meta = uint(request.w) >> 24u;
+				uint level = meta & 15u;
+				vec3 n = grime_axis(meta >> 4u);
+				float cs = compute.cell * float(1u << level);
+				vec3 center = (vec3(request.xyz) + 0.5) * cs;
+				// the surface the cell is about lies somewhere across it along its axis; the rays start just off it
+				float found = trace(center + n * cs, -n, cs * 2.0);
+				float eps = max(cs * 0.1, 0.004);
+				vec3 origin = found < cs * 2.0 ? center + n * (cs - found + eps) : center;
+				vec3 axis = abs(n.x) > 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+				vec3 t1 = normalize(cross(n, axis));
+				vec3 t2 = cross(n, t1);
+				// enclosed within a hand's width and within half a meter, so both a joint and a corner of a room count
+				float near_occlusion = 0.0;
+				float far_occlusion = 0.0;
+
+				for (int k = 0; k < ]] .. RAYS .. [[; k++) {
+					float t = trace(origin, t1 * CAVITY[k].x + t2 * CAVITY[k].y + n * CAVITY[k].z, 0.5);
+					near_occlusion += 1.0 - min(t, 0.12) / 0.12;
+					far_occlusion += 1.0 - t / 0.5;
+				}
+
+				float cavity = min(max(near_occlusion, far_occlusion) / float(]] .. RAYS .. [[) * 2.0, 1.0);
+				float ledge = 0.0;
+
+				for (int k = 0; k < ]] .. LEDGE_RAYS .. [[; k++) {
+					vec3 dir = normalize(LEDGE[k] - n * dot(LEDGE[k], n) + n * 0.15);
+					ledge = max(ledge, 1.0 - trace(origin, dir, 3.0) / 3.0);
+				}
+
+				float open = 0.0;
+				float counted = 0.0;
+
+				for (int k = 0; k < ]] .. SKY_RAYS .. [[; k++) {
+					if (dot(SKY[k], n) > 0.0) {
+						counted += 1.0;
+						open += trace(origin, SKY[k], 8.0) >= 8.0 ? 1.0 : 0.0;
+					}
+				}
+
+				float shelter = counted > 0.0 ? 1.0 - open / counted : 1.0;
+				GrimeEntries(compute.entries).e[slot * 2u + 1u] = packUnorm4x8(vec4(cavity, ledge, shelter, 0.0)) | GRIME_READY;
+			}
+		]],
+	}
+end
+
+local function get_state()
+	if state then return state end
+
+	local entries = create_buffer(grime_cache.CAPACITY * 8, "grime_cache_entries")
+	local used = create_buffer(grime_cache.CAPACITY * 4, "grime_cache_used")
+	local requests = {
+		create_buffer(16 + grime_cache.MAX_REQUESTS * 16, "grime_cache_requests_a"),
+		create_buffer(16 + grime_cache.MAX_REQUESTS * 16, "grime_cache_requests_b"),
+	}
+
+	render.ExecuteCommand(function(cmd)
+		for _, buffer in ipairs{entries, used, requests[1], requests[2]} do
+			cmd:FillBuffer(buffer, 0, buffer.size, 0)
+		end
+	end)
+
+	state = {
+		buffers = {entries, used, requests[1], requests[2]},
+		entries = entries:GetDeviceAddress(),
+		used = used:GetDeviceAddress(),
+		requests = {requests[1]:GetDeviceAddress(), requests[2]:GetDeviceAddress()},
+		pipeline = build_pipeline(),
+		params = {},
+		sweep = 0,
+		frame = 1,
+	}
+	return state
+end
+
+local function available()
+	return grime_cache.enabled:Get() and render.GetDevice().ray_query_supported
+end
+
+-- runs before the gbuffer: fills the cells the last frame asked for and empties the queue this frame's gbuffer writes
+function grime_cache.Update(cmd)
+	if not available() then return end
+
+	local tlas = scene_rt.GetTLAS(cmd)
+
+	if not tlas then return end
+
+	local s = get_state()
+	s.frame = s.frame + 1
+	local params = s.params
+	params.entries, params.used = s.entries, s.used
+	params.requests = s.requests[(s.frame - 1) % 2 + 1]
+	params.clear = s.requests[s.frame % 2 + 1]
+	params.cell = cell:Get()
+	params.frame = s.frame
+	params.keep = keep_frames:Get()
+	params.sweep = s.sweep
+	s.sweep = (s.sweep + SWEEP) % grime_cache.CAPACITY
+	local slot = (
+			(
+				render.GetCurrentFrame() or
+				1
+			) - 1
+		) % math.max(render.GetSwapchainImageCount() or 1, 1) + 1
+	s.pipeline:UpdateDescriptorSet("acceleration_structure_khr", slot, 0, 0, tlas)
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+	gpu_timing.BeginScope(cmd, "grime_cache", "lighting")
+	s.pipeline:Dispatch(cmd, math.max(grime_cache.MAX_REQUESTS, SWEEP) / GROUP, 1, 1, slot)
+	gpu_timing.EndScope(cmd, "grime_cache")
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+	s.ready = true
+end
+
+function grime_cache.WriteBlock(block)
+	local s = state
+
+	if not (s and s.ready and available()) then
+		block.grime_mask = -1
+		return block
+	end
+
+	block.grime_entries = s.entries
+	block.grime_used = s.used
+	block.grime_requests = s.requests[s.frame % 2 + 1]
+	block.grime_cell = cell:Get()
+	block.grime_near = near:Get()
+	block.grime_frame = s.frame
+	block.grime_mask = grime_cache.CAPACITY - 1
+	block.grime_debug = grime_cache.debug:Get() and 1 or 0
+	return block
+end
+
+return grime_cache
