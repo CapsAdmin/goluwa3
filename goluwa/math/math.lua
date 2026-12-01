@@ -57,6 +57,12 @@ function math.srgb_to_linear(channel)
 	return ((channel + 0.055) / 1.055) ^ 2.4
 end
 
+function math.linear_to_srgb(channel)
+	if channel <= 0.0031308 then return channel * 12.92 end
+
+	return 1.055 * channel ^ (1 / 2.4) - 0.055
+end
+
 function math.randomf(min, max)
 	min = min or -1
 	max = max or 1
