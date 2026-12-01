@@ -8,11 +8,24 @@ local SURFACES = {
 	weave = "wood_box",
 }
 local POROSITY = {plastic = 0.5, metal = 0.4, ceramic = 0.2, canvas = 0.8}
+-- what shows where the surface chips: cement under render, rust under paint, raw wood, pale stressed plastic
+local CHIP_COLOR = {
+	default = Color(0.4, 0.4, 0.39, 1),
+	plaster = Color(0.33, 0.33, 0.32, 1),
+	metal = Color(0.33, 0.2, 0.12, 1),
+	wood = Color(0.62, 0.5, 0.36, 1),
+	plastic = Color(0.9, 0.9, 0.88, 1),
+}
+local CHIPPING = {plaster = 1, wood = 0.5, plastic = 0.05, terrazzo = 0.3}
+local PAINTED_METAL = {MetallicMultiplier = 0, SpecularMultiplier = 0.5, Chipping = 0.8}
 
 local function surface(kind, config, material)
 	local settings = {
 		SurfaceType = material.surface or SURFACES[kind],
 		Porosity = POROSITY[kind] or 1,
+		Grime = 1,
+		ChipColor = CHIP_COLOR[kind] or CHIP_COLOR.default,
+		Chipping = CHIPPING[kind] or 0,
 	}
 
 	for key, value in pairs(material.config) do
@@ -134,7 +147,7 @@ surface(
 		scratches = 0.6,
 		stains = 0.35,
 	},
-	{name = "metal_painted_green", config = PLAIN}
+	{name = "metal_painted_green", config = PAINTED_METAL}
 )
 
 for name, terrazzo in pairs{
@@ -436,6 +449,7 @@ for name, sheet in pairs{
 				MetallicMultiplier = name == "metal_sheet_zinc" and 1 or 0,
 				SpecularMultiplier = 0.5,
 				DoubleSided = true,
+				Chipping = name == "metal_sheet_zinc" and 0 or 0.8,
 			},
 		}
 	)

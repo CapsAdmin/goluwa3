@@ -70,9 +70,11 @@ local function to_world(frame, lx, lz)
 	return frame.x + lx * cos(a) + lz * sin(a), frame.z - lx * sin(a) + lz * cos(a)
 end
 
+local age_rng = props.Random.New(11)
+
 local function prop(frame, category, preset, lx, lz, yaw, y, config)
 	local x, z = to_world(frame, lx, lz)
-	return place(
+	local ent = place(
 		props.GetModelPath(category, preset),
 		x,
 		y or WALK_Y,
@@ -81,6 +83,8 @@ local function prop(frame, category, preset, lx, lz, yaw, y, config)
 		nil,
 		config
 	)
+	ent.visual:SetWeathering(age_rng:Range(0.1, 0.7))
+	return ent
 end
 
 local function plant(frame, preset, lx, lz, yaw, y, scale)

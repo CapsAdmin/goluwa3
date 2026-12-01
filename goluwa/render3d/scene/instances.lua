@@ -28,6 +28,7 @@ local InstanceData = ffi.typeof([[struct {
 	float lod_far;
 	float dynamic;
 	float overlay;
+	float weathering;
 }]])
 instances.MASK_SOLID = 0x01
 instances.MASK_SEE_THROUGH = 0x02
@@ -97,6 +98,7 @@ instances.INSTANCE_DATA_GLSL = [[
 		vec2 lod;
 		float dynamic;
 		float overlay;
+		float weathering;
 	};
 ]]
 instances.RASTER_DATA_GLSL = [[
@@ -277,6 +279,7 @@ function instances.Add(mesh_row, material_row, matrix, mask, flags, level, last,
 	data.lod_near = near or 0
 	data.lod_far = far or 0
 	data.radius = 0
+	data.weathering = 0
 	write_matrix(record, matrix)
 	write_flags(record, data, mask, flags)
 	instances.version = instances.version + 1
@@ -374,6 +377,15 @@ function instances.SetOverlay(id, slot)
 	if data.overlay == slot then return end
 
 	data.overlay = slot
+	data_table:Touch(id)
+end
+
+function instances.SetWeathering(id, weathering)
+	local data = data_table:Get()[id]
+
+	if data.weathering == weathering then return end
+
+	data.weathering = weathering
 	data_table:Touch(id)
 end
 

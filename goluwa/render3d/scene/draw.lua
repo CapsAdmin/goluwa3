@@ -747,6 +747,8 @@ local SELECT_LOD_GLSL = [[
 			}
 
 ]]
+-- the spare row of a world matrix carries per instance values to the vertex stage: lod fade, overlay slot and dynamic
+-- in the current matrix; in the previous one, which only moves positions, the history slot and the weathering age
 draw.WORLD_FROM_GLSL = [[
 			mat4 world_from(float m[12], float fade, float dynamic, float overlay) {
 				return mat4(
@@ -935,7 +937,7 @@ function create_cull_pipeline()
 
 				tlas_instance t = TLASArray(ARGS.tlas).t[id];
 				// a previous world's [0][3] only reaches w, which the vertex stage drops, so it carries the slot for ReadBackCull
-				uint at = place(group_id, view_area(radius_pixels), world_from(t.m, fade, inst.dynamic, inst.overlay), world_from(raster.prev, float(slot), inst.dynamic, inst.overlay));
+				uint at = place(group_id, view_area(radius_pixels), world_from(t.m, fade, inst.dynamic, inst.overlay), world_from(raster.prev, float(slot), inst.dynamic, inst.weathering));
 
 				if (at != 0xFFFFFFFFu && compute.kind != 0) {
 					float thickness = raster.thickness;
@@ -1179,7 +1181,7 @@ local function get_cluster_pipeline()
 				float depth = view_depth(center);
 				float radius_pixels = depth > radius ? view_pixels(center, radius) : 1e18;
 				float area = view_area(radius_pixels);
-				uint at = place(group_id, area, world_from(t.m, fade, inst.dynamic, inst.overlay), world_from(RasterArray(ARGS.raster).r[id].prev, float(slot), inst.dynamic, inst.overlay));
+				uint at = place(group_id, area, world_from(t.m, fade, inst.dynamic, inst.overlay), world_from(RasterArray(ARGS.raster).r[id].prev, float(slot), inst.dynamic, inst.weathering));
 
 				if (at == 0xFFFFFFFFu) return;
 
@@ -1972,6 +1974,7 @@ local function get_ray_pipeline()
 				vec2 lod;
 				float dynamic;
 				float overlay;
+				float weathering;
 			};
 
 			struct ray_part {

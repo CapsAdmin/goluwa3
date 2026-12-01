@@ -223,6 +223,10 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 
 	if options.instance_overlay then
 		lines[#lines + 1] = "\tout_instance_overlay = " .. (options.instance_overlay_expr or "0.0") .. ";"
+		lines[#lines + 1] = "\tout_instance_weathering = vec2(" .. (
+				options.instance_weathering_expr or
+				"0.0"
+			) .. ", world[3].y);"
 	end
 
 	if options.instance_dynamic then
@@ -334,6 +338,7 @@ local function get_vertex_stage_outputs(options)
 
 	if options.instance_overlay then
 		outputs[#outputs + 1] = {"instance_overlay", "float"}
+		outputs[#outputs + 1] = {"instance_weathering", "vec2"}
 	end
 
 	if options.instance_dynamic then
@@ -440,6 +445,7 @@ function model_pipeline.CreateVertexStage(options)
 
 		if options.instance_overlay then
 			outputs[#outputs + 1] = {"instance_overlay", "float"}
+			outputs[#outputs + 1] = {"instance_weathering", "vec2"}
 		end
 
 		if options.instance_dynamic then
@@ -770,6 +776,7 @@ do
 	vertex_animation.PrevDetailTime = ]] .. options.prev_detail_time_expr .. [[;
 ]]
 		options.instance_overlay_expr = "world[1][3]"
+		options.instance_weathering_expr = "multi_draw_instance_prev_world[1][3]"
 		options.instance_dynamic_expr = "world[2][3]"
 		return {
 			Outputs = outputs,

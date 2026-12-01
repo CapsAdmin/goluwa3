@@ -181,6 +181,7 @@ function model_loader.LoadModel(path, callback, callback2, on_fail)
 				end
 
 				out.physics = primitives.physics
+				out.weathering = entry.value.weathering
 				loads:Finish(path, out)
 			end,
 			debug.traceback

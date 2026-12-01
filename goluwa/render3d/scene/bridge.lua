@@ -672,6 +672,11 @@ function bridge.UpdateVisual(visual, is_dynamic)
 
 	visual.scene_instances = list
 	dynamic[visual] = is_dynamic or nil
+	local weathering = visual:GetWeathering() or visual.ModelWeathering or 0
+
+	for i = 1, #list do
+		instances.SetWeathering(list[i].id, weathering)
+	end
 
 	if changed then
 		mark_dirty(visual.scene_aabb)

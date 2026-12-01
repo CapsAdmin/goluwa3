@@ -351,12 +351,7 @@ function library.New(namespace)
 
 		local definition = self.materials[name]
 		local aged = {}
-		local out = {
-			textures = {},
-			material = table.copy(definition.material),
-			back = definition.back,
-		}
-		out.material.Grime = step
+		local out = {textures = {}, material = definition.material, back = definition.back}
 
 		for channel, texture in pairs(definition.textures) do
 			local kind, config = texture[1], texture[2]
@@ -396,6 +391,7 @@ function library.New(namespace)
 						name = path:match("([^/]+)%.lua$"),
 						kind = "procedural_model",
 						generator = name,
+						weathering = self.Resolve(name, config).age,
 						create_primitives = function(options)
 							local merged = {}
 

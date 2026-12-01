@@ -1063,6 +1063,7 @@ local VERTEX_MAIN = [=[
 		out_prev_position = prev_world_position.xyz;
 		out_lod_fade = world[0][3];
 		out_instance_overlay = world[1][3];
+		out_instance_weathering = vec2(0.0, world[3].y);
 		out_instance_dynamic = world[2][3];
 		bool local_effect = world[1][3] > 0.0;
 		out_effect_position = local_effect ? local_position : world_position.xyz;

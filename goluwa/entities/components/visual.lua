@@ -673,6 +673,8 @@ Visual:GetSet("Billboard", false)
 Visual:GetSet("ClipBounds", nil, {type = "table"})
 Visual:GetSet("ClipKeepInside", false)
 Visual:GetSet("Tint", nil, {type = "table", callback = "InvalidateRenderEntries"})
+-- how old the surface looks (0 new to 1 old) for materials with Grime; nil takes the model's own age
+Visual:GetSet("Weathering", nil, {type = "number", callback = "InvalidateRenderEntries"})
 Visual:GetSet("ModelPath", "", {asset = "models"})
 Visual:GetSet(
 	"MaterialOverridePath",
@@ -1056,6 +1058,12 @@ function Visual:SetModelPath(path)
 			end
 
 			self.Skeleton = data.skeleton
+
+			if self.ModelWeathering ~= data.weathering then
+				self.ModelWeathering = data.weathering
+				self:InvalidateRenderEntries()
+			end
+
 			self:SetLoading(false)
 			self:BuildAABB()
 			self:SnapToGround()

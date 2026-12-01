@@ -147,6 +147,7 @@ function hit.GetCoreGLSL()
 			vec2 lod;
 			float dynamic;
 			float overlay;
+			float weathering;
 		};
 
 		struct scene_tlas_instance {

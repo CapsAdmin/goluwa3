@@ -8,6 +8,8 @@ function surface_grime.GetGLSL()
 		[[
 		const vec3 GRIME_COLOR = vec3(%f, %f, %f);
 		const vec3 GRIME_DUST_COLOR = vec3(%f, %f, %f);
+		const vec3 GRIME_MOULD_COLOR = vec3(0.12, 0.14, 0.1);
+		const vec3 GRIME_SOIL_COLOR = vec3(0.56, 0.49, 0.4);
 
 		float grime_hash(vec3 p) {
 			uvec3 v = uvec3(ivec3(p) + 32768) * uvec3(1664525u, 1013904223u, 2654435761u);
@@ -35,8 +37,9 @@ function surface_grime.GetGLSL()
 
 		// baked per vertex: cavity (x), convexity (y), how close a ledge is above a wall (z) and how much of the sky is
 		// blocked (w); everything else is world space so it follows gravity and never repeats with the texture
-		void apply_surface_grime(inout Surface s, vec4 weathering) {
-			float age = s.grime;
+		// instance.x is the instance's weathering age, instance.y the height of its origin (where a wall meets the ground)
+		void apply_surface_grime(inout Surface s, vec4 weathering, vec2 instance) {
+			float age = s.grime * instance.x;
 
 			if (age <= 0.0) return;
 
@@ -66,13 +69,31 @@ function surface_grime.GetGLSL()
 			dirt = clamp(dirt * hold * (1.0 - edge * 0.8), 0.0, 1.0);
 			float dust = clamp(up * up * smoothstep(0.35, 0.7, patches * 0.5 + broad * 0.6) * hold * (1.0 - cavity * 0.5) * mix(0.7, 1.2, shelter), 0.0, 1.0);
 			float wear = edge * smoothstep(0.45, 0.75, grime_noise(P * 14.0)) * age;
+			// paint and render flake off worn edges first, then in scattered patches over walls
+			// ragged blotches: a broad field with fine noise eating its border, so pieces break off around each patch
+			float flakes = grime_fbm(P * 3.0 + 23.0) + (grime_fbm(P * 28.0 + 3.0) - 0.5) * 0.35;
+			float threshold = 0.82 - age * 0.1;
+			float chip = s.chipping * clamp(edge * smoothstep(0.42, 0.5, flakes) * age * 1.5 + wall * step(threshold, flakes) * age * 1.5, 0.0, 1.0);
+			// the bottom of a wall wicks water from the ground and grows dark damp and mould
+			float height = P.y - instance.y;
+			float damp = wall * (1.0 - smoothstep(0.1, 0.45 + broad * 0.9, height)) * hold * smoothstep(-0.05, 0.05, height);
+			// rain splashes soil and dust onto everything near the ground: thickest at the base, a ragged top at its own
+			// height around the object, caught in relief and recesses
+			float splash_top = 0.15 + broad * 0.35 + grime_noise(vec3(P.x * 6.0, 0.0, P.z * 6.0)) * 0.2;
+			float rise = clamp(1.0 - height / splash_top, 0.0, 1.0) * smoothstep(-0.05, 0.02, height) * smoothstep(-0.6, 0.0, N.y);
+			// mud sticks to glaze too, so this follows age and shelter rather than porosity
+			float splash_amount = age * mix(0.8, 1.2, shelter) * (0.8 + cavity * 0.6);
+			float splash = smoothstep(0.15, 0.45, rise * rise * splash_amount * 1.4 + (grime_fbm(P * 14.0 + 31.0) - 0.5) * 0.5) * splash_amount;
 			vec3 dirty = mix(s.albedo * GRIME_COLOR * 2.2, GRIME_COLOR, 0.35);
 			s.albedo = mix(s.albedo, dirty, dirt * 0.85);
 			s.albedo = mix(s.albedo, GRIME_DUST_COLOR * (0.85 + 0.3 * patches), dust * 0.6);
 			s.albedo = mix(s.albedo, min(s.albedo * 1.3 + 0.05, vec3(1.0)), wear * 0.5);
-			float rough = max(dirt * 0.7, dust * 0.9);
+			s.albedo = mix(s.albedo, s.chip_color * (0.75 + 0.5 * grime_noise(P * 60.0)), chip);
+			s.albedo = mix(s.albedo, GRIME_SOIL_COLOR * (0.85 + 0.3 * broad), splash * 0.85);
+			s.albedo = mix(s.albedo, mix(s.albedo * 0.55, GRIME_MOULD_COLOR, smoothstep(0.5, 0.8, patches) * 0.6), clamp(damp, 0.0, 1.0) * 0.8);
+			float rough = max(max(max(dirt * 0.7, dust * 0.9), chip * 0.8), splash * 0.9);
 			s.roughness_alpha = mix(s.roughness_alpha, 0.85, rough);
-			s.metallic *= 1.0 - max(dirt, dust) * 0.85;
+			s.metallic *= 1.0 - max(max(max(dirt, dust), chip), splash) * 0.85;
 		}
 	]]
 	):format(g[1], g[2], g[3], d[1], d[2], d[3])
