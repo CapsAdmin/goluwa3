@@ -252,6 +252,19 @@ function cgf.ReadDataStreamChunk(file, chunk)
 		for index = 1, stream.count do
 			stream.values[index] = read_vec3(file)
 		end
+	elseif stream.stream_type == 6 and stream.element_size == 16 then
+		stream.values = {}
+
+		for index = 1, stream.count do
+			local tx, ty, tz, tw = file:ReadI16(), file:ReadI16(), file:ReadI16(), file:ReadI16()
+			local bx, by, bz = file:ReadI16(), file:ReadI16(), file:ReadI16()
+			file:Advance(2)
+			local normal = Vec3(ty * bz - tz * by, tz * bx - tx * bz, tx * by - ty * bx)
+
+			if tw < 0 then normal = -normal end
+
+			stream.values[index] = normal:GetNormalized()
+		end
 	elseif stream.stream_type == 2 then
 		stream.values = {}
 
@@ -596,6 +609,66 @@ do
 	end
 end
 
+do
+	local function count_facing(normals, face_normals, indices)
+		local count = 0
+
+		for index, face_normal in pairs(face_normals) do
+			for corner = index, index + 2 do
+				local normal = normals[indices[corner]]
+
+				if normal and normal:Dot(face_normal) > 0.5 then count = count + 1 end
+			end
+		end
+
+		return count
+	end
+
+	-- some compiled cgfs (cafe.cgf) carry a stream 1 that is rotated off its faces, others a tangent stream that is; keep whichever follows the geometry
+	function cgf.PickVertexNormals(positions, indices, normals, tangent_normals)
+		local face_normals = {}
+		local corners = 0
+
+		for index = 1, #indices - 2, 3 do
+			local a = positions[indices[index]]
+			local face_normal = (positions[indices[index + 1]] - a):Cross(positions[indices[index + 2]] - a)
+
+			if face_normal:GetLength() > 1e-12 then
+				face_normals[index] = face_normal:GetNormalized()
+				corners = corners + 3
+			end
+		end
+
+		local best, best_count = normals, count_facing(normals, face_normals, indices)
+
+		if tangent_normals then
+			local count = count_facing(tangent_normals, face_normals, indices)
+
+			if count > best_count then best, best_count = tangent_normals, count end
+		end
+
+		if best_count * 2 >= corners then return best end
+
+		local accumulated = {}
+
+		for index = 1, #indices - 2, 3 do
+			local a = positions[indices[index]]
+			local area_normal = (positions[indices[index + 1]] - a):Cross(positions[indices[index + 2]] - a)
+
+			for corner = index, index + 2 do
+				local vertex_index = indices[corner]
+				accumulated[vertex_index] = (accumulated[vertex_index] or Vec3(0, 0, 0)) + area_normal
+			end
+		end
+
+		for vertex_index, normal in pairs(accumulated) do
+			accumulated[vertex_index] = normal:GetNormalized()
+		end
+
+		return accumulated
+	end
+end
+
 function cgf.ExtractStaticMeshData(parsed, skip_physics, skip_visuals)
 	local entries = {}
 	local physics = {}
@@ -686,10 +759,18 @@ function cgf.ExtractStaticMeshData(parsed, skip_physics, skip_visuals)
 				end
 
 				local positions = streams_by_type[0] and streams_by_type[0].values or {}
-				local normals = streams_by_type[1] and streams_by_type[1].values or {}
 				local uvs = streams_by_type[2] and streams_by_type[2].values or {}
 				local colors = not skin and streams_by_type[3] and streams_by_type[3].values or {}
 				local indices = streams_by_type[5] and streams_by_type[5].values or {}
+				local normals = skip_visuals and
+					{} or
+					cgf.PickVertexNormals(
+						positions,
+						indices,
+						streams_by_type[1] and streams_by_type[1].values or {},
+						streams_by_type[6] and streams_by_type[6].values or nil
+					)
+
 				local base_vertices = {}
 				local physics_chunk_id = mesh.physics_data_chunk_ids[1]
 				local physics_chunk = physics_chunk_id > 0 and parsed.chunks_by_id[physics_chunk_id]
