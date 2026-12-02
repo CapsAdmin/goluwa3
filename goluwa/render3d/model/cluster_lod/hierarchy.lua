@@ -1024,6 +1024,306 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 	return result, result_isl, #out / 3, err_max
 end
 
+-- a group of separate small pieces (leaf cards, petals, crossed strips) has no edges between them to collapse; it is
+-- reduced by leaving pieces out instead, smallest loss first, where the loss of a piece is how far its points lie from
+-- the nearest piece that stays. pieces holding a vertex another group shares stay, so cuts stay watertight
+local remove_pieces
+
+do
+	local GRID = 12
+
+	local function find(parent, v)
+		while parent[v] ~= v do
+			parent[v] = parent[parent[v]]
+			v = parent[v]
+		end
+
+		return v
+	end
+
+	function remove_pieces(mesh, tris, isl, nt, target)
+		local mx, my, mz = mesh.x, mesh.y, mesh.z
+		local hardlock = mesh.hardlock
+		local parent = {}
+
+		for k = 0, nt * 3 - 1 do
+			local g = tris[k]
+			parent[g] = parent[g] or g
+		end
+
+		for t = 0, nt - 1 do
+			local a, b, c = find(parent, tris[t * 3]),
+			find(parent, tris[t * 3 + 1]),
+			find(parent, tris[t * 3 + 2])
+
+			if a ~= b then parent[b] = a end
+
+			c = find(parent, c)
+			a = find(parent, a)
+
+			if a ~= c then parent[c] = a end
+		end
+
+		local pieces, piece_of_root = {}, {}
+		local x0, y0, z0, x1, y1, z1 = math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge
+
+		for t = 0, nt - 1 do
+			local root = find(parent, tris[t * 3])
+			local piece = piece_of_root[root]
+
+			if not piece then
+				piece = {tris = {}, points = {}, seen = {}, keep = false, err = 0, alive = true}
+				piece_of_root[root] = piece
+				pieces[#pieces + 1] = piece
+			end
+
+			piece.tris[#piece.tris + 1] = t
+
+			for k = 0, 2 do
+				local g = tris[t * 3 + k]
+
+				if not piece.seen[g] then
+					piece.seen[g] = true
+					piece.points[#piece.points + 1] = g
+					x0, y0, z0 = min(x0, mx[g]), min(y0, my[g]), min(z0, mz[g])
+					x1, y1, z1 = max(x1, mx[g]), max(y1, my[g]), max(z1, mz[g])
+
+					if vshared[g] == 1 or hardlock and hardlock[g] == 1 then piece.keep = true end
+
+					if vdev[g] > piece.err then piece.err = vdev[g] end
+				end
+			end
+		end
+
+		if #pieces < 2 then return nil end
+
+		for _, piece in ipairs(pieces) do
+			local points = piece.points
+
+			if #points > 6 then
+				local picks = {}
+
+				for axis = 1, 3 do
+					local coordinate = axis == 1 and mx or axis == 2 and my or mz
+					local lo, hi = points[1], points[1]
+
+					for _, g in ipairs(points) do
+						if coordinate[g] < coordinate[lo] then lo = g end
+
+						if coordinate[g] > coordinate[hi] then hi = g end
+					end
+
+					picks[lo], picks[hi] = true, true
+				end
+
+				local reduced = {}
+
+				for g in pairs(picks) do
+					reduced[#reduced + 1] = g
+				end
+
+				piece.points = reduced
+			end
+		end
+
+		local cell = max(x1 - x0, y1 - y0, z1 - z0) / GRID + 1e-9
+		local grid = {}
+
+		for i, piece in ipairs(pieces) do
+			for _, t in ipairs(piece.tris) do
+				local a, b, c = tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]
+				local cx0, cy0, cz0 = floor((min(mx[a], mx[b], mx[c]) - x0) / cell),
+				floor((min(my[a], my[b], my[c]) - y0) / cell),
+				floor((min(mz[a], mz[b], mz[c]) - z0) / cell)
+				local cx1, cy1, cz1 = floor((max(mx[a], mx[b], mx[c]) - x0) / cell),
+				floor((max(my[a], my[b], my[c]) - y0) / cell),
+				floor((max(mz[a], mz[b], mz[c]) - z0) / cell)
+
+				for gx = cx0, cx1 do
+					for gy = cy0, cy1 do
+						for gz = cz0, cz1 do
+							local k = (gx * 64 + gy) * 64 + gz
+							local list = grid[k]
+
+							if not list then
+								list = {}
+								grid[k] = list
+							end
+
+							list[#list + 1] = t
+							list[#list + 1] = i
+						end
+					end
+				end
+			end
+		end
+
+		local tsx, tsy, tsz, tsr = {}, {}, {}, {}
+
+		for t = 0, nt - 1 do
+			local a, b, c = tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]
+			local cx, cy, cz = (mx[a] + mx[b] + mx[c]) / 3,
+			(my[a] + my[b] + my[c]) / 3,
+			(mz[a] + mz[b] + mz[c]) / 3
+			tsx[t], tsy[t], tsz[t] = cx, cy, cz
+			tsr[t] = sqrt(
+				max(
+					(mx[a] - cx) ^ 2 + (my[a] - cy) ^ 2 + (mz[a] - cz) ^ 2,
+					(mx[b] - cx) ^ 2 + (my[b] - cy) ^ 2 + (mz[b] - cz) ^ 2,
+					(mx[c] - cx) ^ 2 + (my[c] - cy) ^ 2 + (mz[c] - cz) ^ 2
+				)
+			)
+		end
+
+		local stamp, visited = 0, {}
+
+		-- the farthest the piece's points are from every other living piece, searching a few cells around each point;
+		-- a point stops looking once it finds something nearer than the farthest point so far, which cannot raise it
+		local function loss(index)
+			local piece = pieces[index]
+			local worst = 0
+
+			for _, g in ipairs(piece.points) do
+				local px, py, pz = mx[g], my[g], mz[g]
+				local gx, gy, gz = floor((px - x0) / cell), floor((py - y0) / cell), floor((pz - z0) / cell)
+				local best = math.huge
+				stamp = stamp + 1
+
+				for ring = 0, 2 do
+					for dx = -ring, ring do
+						for dy = -ring, ring do
+							for dz = -ring, ring do
+								if best > worst and max(abs(dx), abs(dy), abs(dz)) == ring then
+									local list = grid[((gx + dx) * 64 + gy + dy) * 64 + gz + dz]
+
+									if list then
+										for j = 1, #list, 2 do
+											local t, owner = list[j], list[j + 1]
+
+											if owner ~= index and pieces[owner].alive and visited[t] ~= stamp then
+												visited[t] = stamp
+												local reach = sqrt((px - tsx[t]) ^ 2 + (py - tsy[t]) ^ 2 + (pz - tsz[t]) ^ 2) - tsr[t]
+
+												if reach <= 0 or reach * reach < best then
+													local a, b, c = tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]
+													local d = point_tri_dist2(px, py, pz, mx[a], my[a], mz[a], mx[b], my[b], mz[b], mx[c], my[c], mz[c])
+
+													if d < best then
+														best = d
+
+														if best <= worst then break end
+													end
+												end
+											end
+										end
+									end
+								end
+							end
+						end
+					end
+
+					-- a nearer point than this could only lie past cell * ring
+					if best <= worst or best <= (cell * ring) ^ 2 then break end
+				end
+
+				if best == math.huge then return math.huge end
+
+				if best > worst then worst = best end
+			end
+
+			return sqrt(worst) + piece.err
+		end
+
+		local remaining = nt
+		local heap_loss, heap_piece, size = {}, {}, 0
+
+		local function push(value, index)
+			size = size + 1
+			local i = size
+
+			while i > 1 do
+				local up = floor(i / 2)
+
+				if heap_loss[up] <= value then break end
+
+				heap_loss[i], heap_piece[i] = heap_loss[up], heap_piece[up]
+				i = up
+			end
+
+			heap_loss[i], heap_piece[i] = value, index
+		end
+
+		local function pop()
+			local value, index = heap_loss[1], heap_piece[1]
+			local last_loss, last_piece = heap_loss[size], heap_piece[size]
+			heap_loss[size], heap_piece[size] = nil, nil
+			size = size - 1
+			local i = 1
+
+			while true do
+				local child = i * 2
+
+				if child > size then break end
+
+				if child < size and heap_loss[child + 1] < heap_loss[child] then
+					child = child + 1
+				end
+
+				if heap_loss[child] >= last_loss then break end
+
+				heap_loss[i], heap_piece[i] = heap_loss[child], heap_piece[child]
+				i = child
+			end
+
+			if size > 0 then heap_loss[i], heap_piece[i] = last_loss, last_piece end
+
+			return value, index
+		end
+
+		for i, piece in ipairs(pieces) do
+			if not piece.keep then
+				local value = loss(i)
+
+				if value < math.huge then push(value, i) end
+			end
+		end
+
+		local err_max = 0
+
+		while remaining > target and size > 0 do
+			local measured, index = pop()
+			local fresh = loss(index)
+
+			-- what it lies near may have been left out since its loss was measured
+			if fresh > measured then
+				if fresh < math.huge then push(fresh, index) end
+			else
+				pieces[index].alive = false
+				remaining = remaining - #pieces[index].tris
+				err_max = max(err_max, fresh)
+			end
+		end
+
+		if remaining > nt * 0.9 then return nil end
+
+		local out = ffi.new("uint32_t[?]", remaining * 3)
+		local out_isl = ffi.new("uint32_t[?]", remaining)
+		local n = 0
+
+		for _, piece in ipairs(pieces) do
+			if piece.alive then
+				for _, t in ipairs(piece.tris) do
+					out[n * 3], out[n * 3 + 1], out[n * 3 + 2] = tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]
+					out_isl[n] = isl[t]
+					n = n + 1
+				end
+			end
+		end
+
+		return out, out_isl, n, err_max
+	end
+end
+
 local function union_sphere(spheres)
 	table.sort(spheres, function(a, b)
 		return a[4] > b[4]
@@ -1339,11 +1639,32 @@ function hierarchy.Build(mesh)
 
 			local t2 = clock()
 			local out, out_isl, out_n, local_err
+			local saved = {}
+
+			for k = 0, total * 3 - 1 do
+				local g = flat[k]
+
+				if not saved[g] then
+					saved[g] = {vdev_new[g], vuv_new[g], vnd_new[g], vbd_new[g]}
+				end
+			end
 
 			for mode = 0, 2 do
 				out, out_isl, out_n, local_err = simplify(mesh, flat, flat_isl, total, floor(total / 2), stats, mode)
 
 				if out_n <= total * 0.9 then break end
+			end
+
+			local piece_out, piece_isl, piece_n, piece_err = remove_pieces(mesh, flat, flat_isl, total, floor(total / 2))
+
+			if piece_out and (out_n > total * 0.9 or piece_err < local_err) then
+				out, out_isl, out_n, local_err = piece_out, piece_isl, piece_n, piece_err
+				stats.piece_groups = (stats.piece_groups or 0) + 1
+
+				-- the survivors did not move, so they keep what they carried before the collapse attempts
+				for g, values in pairs(saved) do
+					vdev_new[g], vuv_new[g], vnd_new[g], vbd_new[g] = values[1], values[2], values[3], values[4]
+				end
 			end
 
 			simplify_time = simplify_time + clock() - t2
