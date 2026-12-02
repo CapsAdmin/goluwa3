@@ -174,6 +174,25 @@ surface(
 	},
 	{name = "metal_painted_black", config = PAINTED_METAL}
 )
+
+for name, color in pairs{
+	metal_painted_red = {0.72, 0.08, 0.06},
+	metal_painted_white = {0.88, 0.88, 0.86},
+} do
+	surface(
+		"metal",
+		{
+			seed = 94,
+			color = color,
+			brushed = 0,
+			roughness = 0.4,
+			scratches = 0.4,
+			stains = 0.25,
+		},
+		{name = name, config = PAINTED_METAL}
+	)
+end
+
 surface(
 	"plastic",
 	{seed = 71, color = {0.03, 0.03, 0.03}, roughness = 0.35},

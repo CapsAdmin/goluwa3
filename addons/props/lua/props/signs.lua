@@ -271,6 +271,7 @@ local function sign_paints(config, shapes, outlines)
 		local border = config.border
 
 		if border then
+			local field = border.indent or 0
 			add(
 				{plate_contour(config, border.margin)},
 				border.color,
@@ -282,7 +283,7 @@ local function sign_paints(config, shapes, outlines)
 			add(
 				{plate_contour(config, border.margin + border.width)},
 				config.color,
-				0,
+				field,
 				config.roughness,
 				config.metallic,
 				config.glow
@@ -292,7 +293,7 @@ local function sign_paints(config, shapes, outlines)
 				add(
 					{plate_contour(config, 0), plate_contour(config, border.margin)},
 					config.color,
-					0,
+					field,
 					config.roughness,
 					config.metallic,
 					config.glow
@@ -813,6 +814,7 @@ props.AddGenerator(
 			post = 0,
 			post_radius = 0.03,
 			post_material = "metal_steel",
+			post_stripes = false,
 		},
 		build = function(config)
 			local w, h = config.size[1], config.size[2]
@@ -910,10 +912,26 @@ props.AddGenerator(
 				local post = MeshBuilder.New()
 				local top = center_y + h / 2 + 0.05
 				local r = config.post_radius
-				post:Tube(
-					{{0, 0, 0, r, 0, 0, 1}, {0, top, 0, r, 0, 0, 1}},
-					{sides = 14, u_repeat = 1, v_length = 0.5, cap = true}
-				)
+				local stripes = config.post_stripes
+				local band = stripes and stripes[2] or top
+				local second = stripes and MeshBuilder.New()
+				local k = 0
+
+				for y = 0, top - 1e-3, band do
+					local builder = (stripes and k % 2 == 1) and second or post
+					builder:Tube(
+						{{0, y, 0, r, 0, 0, 1}, {0, math.min(y + band, top), 0, r, 0, 0, 1}},
+						{sides = 14, u_repeat = 1, v_length = 0.5, cap = y + band >= top}
+					)
+					k = k + 1
+				end
+
+				if second then
+					parts[#parts + 1] = {
+						mesh = second:Build{name = "props_sign_post_stripes", static = true},
+						material = props.GetMaterial(stripes[1], config.age),
+					}
+				end
 
 				for _, y in ipairs{center_y - h / 3, center_y + h / 3} do
 					post:Box(0, y, base_z / 2, r * 1.2, 0.03, base_z, 0.002, 0.5)
