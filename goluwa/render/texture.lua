@@ -979,11 +979,20 @@ function Texture:Crop(x, y, w, h)
 	return new_tex
 end
 
+function Texture.CreateStagingBuffer(size, name)
+	return Buffer.New{
+		device = render.GetDevice(),
+		size = size,
+		usage = "transfer_src",
+		properties = {"host_visible", "host_coherent"},
+		name = name,
+	}
+end
+
 -- records copying data (as Upload takes it) into the texture into cmd; the returned staging buffer must live until cmd has run
-function Texture:RecordUpload(cmd, data, keep_in_transfer_dst)
+function Texture:RecordUpload(cmd, data, keep_in_transfer_dst, staging_buffer)
 	if not self.image then error("Cannot upload: texture has no image") end
 
-	local device = render.GetDevice()
 	local width, height, x, y, buffer
 	local layer_count = type(data) == "table" and data.layer_count or 1
 
@@ -1005,15 +1014,16 @@ function Texture:RecordUpload(cmd, data, keep_in_transfer_dst)
 
 	local pixel_count = width * height * layer_count
 	local bytes_per_pixel = render.GetVulkanFormatSize(self.format)
-	local staging_buffer = Buffer.New{
-		device = device,
-		size = pixel_count * bytes_per_pixel,
-		usage = "transfer_src",
-		properties = {"host_visible", "host_coherent"},
-		name = build_texture_debug_name(self.debug_name or self.config.path or "texture", "upload staging"),
-	}
+
+	if not staging_buffer then
+		staging_buffer = Texture.CreateStagingBuffer(
+			pixel_count * bytes_per_pixel,
+			build_texture_debug_name(self.debug_name or self.config.path or "texture", "upload staging")
+		)
+		render.KeepCommandBufferResource(staging_buffer, cmd)
+	end
+
 	staging_buffer:CopyData(buffer, pixel_count * bytes_per_pixel)
-	render.KeepCommandBufferResource(staging_buffer, cmd)
 	render.TransitionResourceTo(
 		self,
 		"transfer_dst_optimal",
