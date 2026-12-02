@@ -19,6 +19,7 @@ local FRONT = ROAD / 2 + CURB + SIDEWALK
 local TREE_D = ROAD / 2 + CURB + 0.9
 local POLE_D = ROAD / 2 + CURB + 0.35
 local DEPTH = 12
+local LED_PITCH = 0.01
 local PATH = {
 	start = {-40, 0},
 	heading = 0,
@@ -756,14 +757,50 @@ shop_signs.LoadFonts(function(F)
 		local x, z = to_world(house, 0, -0.01)
 
 		if b then
+			local strip = b.led and not b.led.stand and b.led.rows * LED_PITCH + 0.07 or 0
 			sign(
 				"shop_" .. house.number,
-				shop_signs.Design(b, F, resolved.width - 0.12, y1 - y0 - 0.04, info),
+				shop_signs.Design(b, F, resolved.width - 0.12, y1 - y0 - 0.04 - strip, info),
 				x,
-				WALK_Y + (y0 + y1) / 2,
+				WALK_Y + (y0 + strip + y1) / 2,
 				z,
 				house.yaw + 180
 			)
+
+			if b.led then
+				local columns, lx, lz, y = b.led.columns, 0, -0.05, WALK_Y + y0 + strip / 2
+
+				if b.led.stand then
+					lx, lz, y = rng:Sign() * (resolved.width / 2 - 0.6), -1.7, WALK_Y + 1.05
+					local bx, bz = to_world(house, lx, lz + 0.05)
+					shapes.Box{
+						Name = "street_scene_led_stand_" .. house.number,
+						Parent = root,
+						Position = Vec3(bx, WALK_Y + 0.45, bz),
+						Rotation = QuatFromAxis(rad(house.yaw), UP),
+						Size = Vec3(0.05, 0.9, 0.05),
+						Material = {Color = Color(0.2, 0.2, 0.21, 1), Roughness = 0.45, Metallic = 1},
+					}
+				else
+					columns = math.floor((resolved.width - 0.4) / LED_PITCH / 16) * 16
+				end
+
+				local ex, ez = to_world(house, lx, lz)
+				local ent = Entity.New{Name = "street_scene_led_" .. house.number, Parent = root}
+				ent:AddComponent("transform")
+				ent.transform:SetPosition(Vec3(ex, y, ez))
+				ent.transform:SetRotation(QuatFromAxis(rad(house.yaw + 180), UP))
+				ent:AddComponent(
+					"led_screen",
+					{
+						Columns = columns,
+						Rows = b.led.rows,
+						ColorMode = b.led.mode or "full",
+						MonoColor = Color(1, 0.08, 0.02, 1),
+						Brightness = 8000,
+					}
+				):SetLayers(shop_signs.LedLayers(b.led, F, info))
+			end
 
 			if b.blade then
 				local bx, bz = to_world(house, -(resolved.width / 2 - 0.15), -0.45)

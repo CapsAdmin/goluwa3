@@ -1,6 +1,7 @@
 local fonts = import("goluwa/render2d/fonts.lua")
 import("lua/props/props.lua")
 local signs = import("lua/props/signs.lua")
+local layers = import("lua/led_screen/layers.lua")
 local shop_signs = {}
 local WEIGHT = {
 	heavy = 0.03,
@@ -206,6 +207,12 @@ shop_signs.BUSINESSES = {
 		accent = YELLOW,
 		font = "heavy",
 		kind = "phone",
+		led = {
+			rows = 16,
+			text = "TRẢ GÓP 0%  •  THU CŨ ĐỔI MỚI  •  ÉP KÍNH LẤY NGAY  •  ĐT: {phone}",
+			color = "rainbow",
+			border = "traffic",
+		},
 	},
 	{
 		name = "VĂN PHÒNG PHẨM HOA MAI",
@@ -252,6 +259,14 @@ shop_signs.BUSINESSES = {
 		font = "display",
 		kind = "beer",
 		old = true,
+		led = {
+			stand = true,
+			columns = 64,
+			rows = 32,
+			mode = "rgb7",
+			lines = {"BIA HƠI", "15K/CỐC"},
+			border = "candy",
+		},
 	},
 	{
 		name = "Linh Nail & Spa",
@@ -334,6 +349,11 @@ shop_signs.BUSINESSES = {
 		font = "display",
 		kind = "repair",
 		old = true,
+		led = {
+			rows = 16,
+			mode = "mono",
+			text = "ĐÁNH CHÌA KHÓA - MỞ KHÓA 24/24  •  {phone}",
+		},
 	},
 	{
 		name = "CHÈ BÀ TƯ",
@@ -391,6 +411,14 @@ shop_signs.BUSINESSES = {
 		font = "display",
 		kind = "none",
 		glow = 2,
+		led = {
+			rows = 32,
+			text = "KARAOKE ÁNH SAO  •  PHÒNG VIP  •  GIẢM 20% TRƯỚC 18H",
+			color = {1, 1, 1},
+			outline = {0.3, 0, 0.25},
+			border = "rainbow",
+			background = "Ripples",
+		},
 	},
 	{
 		name = "Bánh Kem Hạnh Phúc",
@@ -427,6 +455,46 @@ local function phone(rng)
 end
 
 shop_signs.Phone = phone
+
+function shop_signs.LedLayers(led, F, info)
+	local list = {}
+
+	if led.background then
+		list[#list + 1] = layers[led.background]{brightness = 0.35}
+	end
+
+	if led.lines then
+		for i, line in ipairs(led.lines) do
+			list[#list + 1] = layers.Text{
+				text = line,
+				size = 13,
+				direction = "static",
+				y = (i - 0.5) * 32 / #led.lines,
+				color = i == 1 and {1, 1, 0} or {0, 1, 1},
+				font_path = F.condensed,
+			}
+		end
+	else
+		list[#list + 1] = layers.Text{
+			text = led.text:gsub("{phone}", info.phone),
+			size = led.rows - 4,
+			speed = 24,
+			color = led.color or {1, 1, 1},
+			outline = led.outline,
+			font_path = F.heavy,
+		}
+	end
+
+	if led.border then
+		list[#list + 1] = layers.Border{
+			pattern = led.border,
+			mode = led.mode == "mono" and "blink" or "clockwise",
+			speed = 24,
+		}
+	end
+
+	return list
+end
 
 function shop_signs.Address(number)
 	return ("Số %d %s, %s"):format(number, shop_signs.STREET, shop_signs.CITY)
