@@ -1176,6 +1176,7 @@ function render3d.Initialize(config)
 	local function draw_pass(pipeline)
 		local pass_started = startup.Start()
 		pipeline:Draw()
+		event.Call("Render3DPassDrawn", pipeline, pipeline.name == "gbuffer" and "raster" or "draw")
 
 		if not startup.ready_time then
 			local pass_name = startup_pass_names[pipeline]
@@ -1196,6 +1197,7 @@ function render3d.Initialize(config)
 			end
 
 			import("goluwa/render3d/surfaces/projected_decals.lua").Resolve(render.GetCommandBuffer(), pipeline:GetFramebuffer())
+			event.Call("Render3DPassDrawn", pipeline, "resolve")
 			gpu_culling.PrepareMainViewHiZ(render.GetCommandBuffer())
 		end
 	end

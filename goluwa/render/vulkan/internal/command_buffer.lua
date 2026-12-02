@@ -1347,7 +1347,7 @@ function CommandBuffer:CopyImageToBuffer(config)
 				baseArrayLayer = config.base_array_layer or 0,
 				layerCount = config.layer_count or 1,
 			},
-			imageOffset = {x = 0, y = 0, z = 0},
+			imageOffset = {x = config.x or 0, y = config.y or 0, z = 0},
 			imageExtent = {
 				width = config.width,
 				height = config.height,

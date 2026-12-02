@@ -28,6 +28,14 @@ Temporary print logging and code edits are fine for finding causes; remove them 
 4. Rule out lifetimes and inputs with experiments that cannot be wrong: hold every deferred release forever, give a buffer its own memory, read GPU written address tables back and validate them against live buffers.
 5. Take an Aftermath dump; for a page fault on a destroyed resource, find every place that stores that resource's address and when it is refreshed.
 
+# Pixel history
+
+`goluwa/render3d/core/pixel_history.lua` records what every render3d pass leaves at a few pixels, frame after frame: `pixel_history.Start{pixels = {{x, y}, ...}, frames = n, passes = {"gbuffer", ...}, textures = {name = texture or function}, callback = function(history) end}`. After each pass (the `Render3DPassDrawn` event; the gbuffer fires `raster` after its draw and `resolve` after the visibility resolve, every other pass `draw`) it copies the pixel from each attachment of the framebuffer the pass drew into, and from the extra `textures`, into a host buffer inside the frame's command buffer; nothing stalls until the recording ends. Pixels are in render resolution (`render3d.GetInternalRenderSize()`).
+
+- Each sample has `frame`, `pass`, `stage`, `name` (gbuffer targets by their layout name, otherwise `color<i>` and `depth`), `x`, `y`, `format`, `raw` bytes and a decoded `value` (8/16/32 bit unorm, float and uint channels, `b10g11r11`).
+- `history:Format(filter)` lists samples; `history:Changes(period)` and `FormatChanges(period)` return the samples whose bytes differ from the same pixel, pass, stage and target `period` frames earlier. With a still camera and the jitter sequence length as the period, these are the values that are not deterministic, and the first pass in frame order that changes is where a flicker starts.
+- Through MCP: start it with `run_lua` in a running game and read the result from a global set in the callback; the pass event exists only in processes started with this code.
+
 # Native crashes (PANIC, bad callback, SIGSEGV)
 
 - `PANIC: unprotected error in call to Lua API (bad callback)` is usually a masked crash: `crash_trace`'s signal handler is an FFI callback, so a SIGSEGV on a worker thread or in JIT code re-enters a busy Lua state. Look for the first fault.

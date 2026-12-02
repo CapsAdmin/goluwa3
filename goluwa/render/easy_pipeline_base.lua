@@ -860,6 +860,10 @@ do
 		return data
 	end
 
+	function EasyPipeline:GetDrawFramebuffer()
+		return resolve_draw_framebuffer(self)
+	end
+
 	function EasyPipeline:GetFramebuffer(index)
 		if self.lazy_framebuffers and not self.framebuffers then
 			self:RecreateFramebuffers()
