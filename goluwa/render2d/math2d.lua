@@ -48,6 +48,72 @@ function math2d.GetPolygonArea(points)
 	return area / 2
 end
 
+function math2d.GetInteriorPoint(points)
+	local n = #points / 2
+	local sign = math2d.GetPolygonArea(points) > 0 and 1 or -1
+
+	for i = 0, n - 1 do
+		local ia, ic = (i - 1) % n, (i + 1) % n
+		local ax, ay = points[ia * 2 + 1], points[ia * 2 + 2]
+		local bx, by = points[i * 2 + 1], points[i * 2 + 2]
+		local cx, cy = points[ic * 2 + 1], points[ic * 2 + 2]
+
+		if ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) * sign > 1e-12 then
+			local ear = true
+
+			for j = 0, n - 1 do
+				if j ~= ia and j ~= i and j ~= ic then
+					local px, py = points[j * 2 + 1], points[j * 2 + 2]
+
+					if
+						(
+							(
+								bx - ax
+							) * (
+								py - ay
+							) - (
+								by - ay
+							) * (
+								px - ax
+							)
+						) * sign >= 0 and
+						(
+							(
+								cx - bx
+							) * (
+								py - by
+							) - (
+								cy - by
+							) * (
+								px - bx
+							)
+						) * sign >= 0 and
+						(
+							(
+								ax - cx
+							) * (
+								py - cy
+							) - (
+								ay - cy
+							) * (
+								px - cx
+							)
+						) * sign >= 0
+					then
+						ear = false
+
+						break
+					end
+				end
+			end
+
+			if ear then return (ax + bx + cx) / 3, (ay + by + cy) / 3 end
+		end
+	end
+
+	return points[1], points[2]
+end
+
 function math2d.IsPolygonCCW(points)
 	return math2d.GetPolygonArea(points) > 0
 end
@@ -176,15 +242,7 @@ function math2d.GroupContoursEvenOdd(contours)
 		local area = math2d.GetPolygonArea(contour)
 
 		if math.abs(area) > 1e-12 then
-			local tx, ty
-			local tris = math2d.TriangulateCoordinates(contour)
-
-			if #tris > 0 then
-				tx, ty = (tris[1] + tris[3] + tris[5]) / 3, (tris[2] + tris[4] + tris[6]) / 3
-			else
-				tx, ty = contour[1], contour[2]
-			end
-
+			local tx, ty = math2d.GetInteriorPoint(contour)
 			table.insert(
 				contour_info,
 				{
@@ -1232,40 +1290,96 @@ do
 		return out
 	end
 
+	local NO_SEGMENTS = {}
+
+	local function segment_cells(out, m, cell, x0, y0, p)
+		local q = (p + 1) % m
+		local ax, ay, bx, by = out[2 * p + 1], out[2 * p + 2], out[2 * q + 1], out[2 * q + 2]
+		return math.floor((math.min(ax, bx) - x0) / cell),
+		math.floor((math.min(ay, by) - y0) / cell),
+		math.floor((math.max(ax, bx) - x0) / cell),
+		math.floor((math.max(ay, by) - y0) / cell)
+	end
+
 	local function remove_loop(out)
 		local m = #out / 2
+		local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+		local length = 0
+
+		for p = 0, m - 1 do
+			local q = (p + 1) % m
+			local x, y = out[2 * p + 1], out[2 * p + 2]
+			x0, y0, x1, y1 = math.min(x0, x), math.min(y0, y), math.max(x1, x), math.max(y1, y)
+			length = length + math.abs(out[2 * q + 1] - x) + math.abs(out[2 * q + 2] - y)
+		end
+
+		local cell = math.max(length / m * 2, (x1 - x0 + y1 - y0) / 1024, 1e-9)
+		local columns = math.floor((x1 - x0) / cell) + 1
+		local grid = {}
+
+		for p = 0, m - 1 do
+			local cx0, cy0, cx1, cy1 = segment_cells(out, m, cell, x0, y0, p)
+
+			for cy = cy0, cy1 do
+				for cx = cx0, cx1 do
+					local key = cy * columns + cx
+					local list = grid[key]
+
+					if not list then
+						list = {}
+						grid[key] = list
+					end
+
+					list[#list + 1] = p
+				end
+			end
+		end
 
 		for p = 0, m - 1 do
 			local q = (p + 1) % m
 			local x1, y1, x2, y2 = out[2 * p + 1], out[2 * p + 2], out[2 * q + 1], out[2 * q + 2]
+			local best_step, best_t, best_r
+			local cx0, cy0, cx1, cy1 = segment_cells(out, m, cell, x0, y0, p)
 
-			for step = 2, m - 2 do
-				local r = (p + step) % m
-				local s = (r + 1) % m
-				local x3, y3, x4, y4 = out[2 * r + 1], out[2 * r + 2], out[2 * s + 1], out[2 * s + 2]
-				local d = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3)
+			for cy = cy0, cy1 do
+				for cx = cx0, cx1 do
+					for _, r in ipairs(grid[cy * columns + cx] or NO_SEGMENTS) do
+						local step = (r - p) % m
 
-				if math.abs(d) > 1e-12 then
-					local t = ((x3 - x1) * (y4 - y3) - (y3 - y1) * (x4 - x3)) / d
-					local u = ((x3 - x1) * (y2 - y1) - (y3 - y1) * (x2 - x1)) / d
+						if step >= 2 and step <= m - 2 and (not best_step or step < best_step) then
+							local s = (r + 1) % m
+							local x3, y3, x4, y4 = out[2 * r + 1], out[2 * r + 2], out[2 * s + 1], out[2 * s + 2]
+							local d = (x2 - x1) * (y4 - y3) - (y2 - y1) * (x4 - x3)
 
-					if t > 1e-6 and t < 1 - 1e-6 and u > 1e-6 and u < 1 - 1e-6 then
-						local result = {x1 + t * (x2 - x1), y1 + t * (y2 - y1)}
-						local k, last = s, p
+							if math.abs(d) > 1e-12 then
+								local t = ((x3 - x1) * (y4 - y3) - (y3 - y1) * (x4 - x3)) / d
+								local u = ((x3 - x1) * (y2 - y1) - (y3 - y1) * (x2 - x1)) / d
 
-						if step > m / 2 then k, last = q, r end
-
-						while true do
-							push(result, out[2 * k + 1], out[2 * k + 2])
-
-							if k == last then break end
-
-							k = (k + 1) % m
+								if t > 1e-6 and t < 1 - 1e-6 and u > 1e-6 and u < 1 - 1e-6 then
+									best_step, best_t, best_r = step, t, r
+								end
+							end
 						end
-
-						return result
 					end
 				end
+			end
+
+			if best_step then
+				local r, s = best_r, (best_r + 1) % m
+				local result = {x1 + best_t * (x2 - x1), y1 + best_t * (y2 - y1)}
+				local k, last = s, p
+
+				if best_step > m / 2 then k, last = q, r end
+
+				while true do
+					push(result, out[2 * k + 1], out[2 * k + 2])
+
+					if k == last then break end
+
+					k = (k + 1) % m
+				end
+
+				return result
 			end
 		end
 	end
