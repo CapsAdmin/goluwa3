@@ -176,7 +176,7 @@ function frame_benchmark.Run(config)
 		local sorted = {}
 
 		for name, gpu in pairs(summary.gpu) do
-			if name ~= "gpu_frame" and not name:find("^shadow_") then
+			if name ~= "gpu_frame" and name ~= "gpu_total" and not name:find("^shadow_") then
 				sorted[#sorted + 1] = {name, gpu}
 			end
 		end
@@ -395,7 +395,7 @@ function frame_benchmark.Run(config)
 
 		for i = 1, #names do
 			local name = names[i]
-			local ms = gpu_timing.GetRawMilliseconds(name)
+			local ms = gpu_timing.GetMilliseconds(name)
 
 			if gpu_previous[name] ~= ms then
 				gpu_previous[name] = ms

@@ -23,7 +23,6 @@ local sequence_seen = {}
 local sequence_frame
 local positions = {}
 local pools = {}
-local last_ms = {}
 local timestamp_period_ns
 local timestamps_supported
 local MAX_PLAUSIBLE_MS = 1000
@@ -276,7 +275,6 @@ local function read_back_pool(pool)
 			pool.gpu_timing_frames[name] = pool.gpu_timing_recorded_frame
 			pool.gpu_timing_begin[name] = tonumber(begin_value) * period / 1e6
 			pool.gpu_timing_end[name] = tonumber(end_value) * period / 1e6
-			last_ms[name] = ms
 		end
 
 		::continue::
@@ -353,10 +351,6 @@ end
 
 function gpu_timing.GetMilliseconds(name)
 	return get_total_ms(name) or 0
-end
-
-function gpu_timing.GetRawMilliseconds(name)
-	return last_ms[name] or 0
 end
 
 function gpu_timing.GetScopeNames()
