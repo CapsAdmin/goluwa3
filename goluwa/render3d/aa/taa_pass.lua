@@ -247,9 +247,13 @@ return RenderPass.RegisterPass{
 		{
 			Name = "taa_reactivity",
 			ComputePass = true,
-			StorageImages = {{Attachment = "masks"}},
+			StorageImages = {{Attachment = "masks"}, {Attachment = "luma_envelope"}},
 			Resolution = "internal",
-			ColorFormat = {{"r16g16b16a16_sfloat", {"masks", "rgba"}}},
+			ColorFormat = {
+				{"r16g16b16a16_sfloat", {"masks", "rgba"}},
+				{"r16g16_sfloat", {"luma_envelope", "rg"}},
+			},
+			FramebufferCount = 2,
 			UniformBuffers = {
 				{
 					Name = "reactivity_data",
@@ -260,6 +264,7 @@ return RenderPass.RegisterPass{
 						{"translucency_tex", "int"},
 						{"prev_inputs_tex", "int"},
 						{"prev_view_depth_tex", "int"},
+						{"prev_luma_envelope_tex", "int"},
 						{"history_valid", "int"},
 					},
 					Write = function(self, block)
@@ -269,35 +274,29 @@ return RenderPass.RegisterPass{
 						block.translucency_tex = self:GetTextureIndex(attachment("taa_inputs", false, "translucency"))
 						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
 						block.prev_view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", true, "view_depth"))
+						block.prev_luma_envelope_tex = self:GetTextureIndex(attachment("taa_reactivity", true, "luma_envelope"))
 						block.history_valid = frame_state.history_valid
 						return block
 					end,
 				},
 			},
 			Shader = REPROJECT_GLSL .. [[
+			const float LUMA_ENVELOPE_BLEND = 0.125;
 			const ivec2 CROSS[5] = ivec2[5](ivec2(0, 0), ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
 
 			ivec2 size;
 
-			float minimum_difference(float current_set[5], float previous_set[9]) {
-				float current_max = 0.0;
-				float previous_max = 0.0;
-
-				for (int i = 0; i < 5; i++) current_max = max(current_max, current_set[i]);
-
-				for (int j = 0; j < 9; j++) previous_max = max(previous_max, previous_set[j]);
-
-				if (min(current_max, previous_max) <= 1.175494351e-38) return 0.0;
-
+			float minimum_difference(float current_set[5], vec2 previous_ranges[9]) {
 				float min_diff = FP16_MAX;
 
 				for (int i = 0; i < 5; i++) {
 					for (int j = 0; j < 9; j++) {
-						float diff = current_set[i] - previous_set[j];
+						float nearest = clamp(current_set[i], previous_ranges[j].x, previous_ranges[j].y);
+						float diff = current_set[i] - nearest;
 
 						if (abs(diff) <= FP16_MIN) return 0.0;
 
-						diff = sign(diff) * (1.0 - min_divided_by_max(current_set[i], previous_set[j]));
+						diff = sign(diff) * (1.0 - min_divided_by_max(current_set[i], max(nearest, FP16_MIN)));
 						min_diff = abs(diff) < abs(min_diff) ? diff : min_diff;
 					}
 				}
@@ -317,19 +316,22 @@ return RenderPass.RegisterPass{
 				bool inside = reactivity_data.history_valid != 0 && is_uv_inside(prev_uv);
 				float disocclusion = 0.0;
 				float shading_difference = 0.0;
+				ivec2 reprojected_pixel = clamp(ivec2((uv - motion) * vec2(size)), ivec2(0), size - 1);
+				float luma = max(inputs.w, FP16_MIN);
+				vec2 luma_envelope = vec2(luma);
 
 				if (inside) {
 					ivec2 prev_base = ivec2(floor(prev_uv * vec2(size)));
 					float relative_motion = 0.0;
 					float current_set[5];
-					float previous_set[9];
+					vec2 previous_ranges[9];
 
 					for (int y = -1; y <= 1; y++) {
 						for (int x = -1; x <= 1; x++) {
 							ivec2 p = clamp(prev_base + ivec2(x, y), ivec2(0), size - 1);
 							vec4 previous = texelFetch(TEXTURE(reactivity_data.prev_inputs_tex), p, 0);
 							relative_motion = max(relative_motion, length((previous.xy - motion) * vec2(size)));
-							previous_set[(y + 1) * 3 + x + 1] = max(previous.w, FP16_MIN);
+							previous_ranges[(y + 1) * 3 + x + 1] = texelFetch(TEXTURE(reactivity_data.prev_luma_envelope_tex), clamp(reprojected_pixel + ivec2(x, y), ivec2(0), size - 1), 0).rg;
 						}
 					}
 
@@ -342,10 +344,11 @@ return RenderPass.RegisterPass{
 						current_set[i] = max(texelFetch(TEXTURE(reactivity_data.inputs_tex), clamp(pixel + CROSS[i], ivec2(0), size - 1), 0).w, FP16_MIN);
 					}
 
-					shading_difference = minimum_difference(current_set, previous_set);
+					shading_difference = minimum_difference(current_set, previous_ranges);
+					vec2 previous_envelope = previous_ranges[4];
+					luma_envelope = disocclusion > 0.5 ? luma_envelope : vec2(min(luma, mix(previous_envelope.x, luma, LUMA_ENVELOPE_BLEND)), max(luma, mix(previous_envelope.y, luma, LUMA_ENVELOPE_BLEND)));
 				}
 
-				ivec2 reprojected_pixel = clamp(ivec2((uv - motion) * vec2(size)), ivec2(0), size - 1);
 				float velocity_4k = length(motion * vec2(3840.0, 2160.0));
 				float reprojected_velocity_4k = length(texelFetch(TEXTURE(reactivity_data.inputs_tex), reprojected_pixel, 0).xy * vec2(3840.0, 2160.0));
 				float divergence = velocity_4k > 0.0 ?
@@ -363,6 +366,7 @@ return RenderPass.RegisterPass{
 
 				float transparency = texelFetch(TEXTURE(reactivity_data.translucency_tex), pixel, 0).g;
 				set_masks(vec4(max(divergence, transparency), disocclusion, shading_difference, reactive_input));
+				set_luma_envelope(luma_envelope);
 			}
 		]],
 		},
@@ -389,7 +393,7 @@ return RenderPass.RegisterPass{
 					},
 					Write = function(self, block)
 						write_jitter_delta(block)
-						block.masks_tex = self:GetTextureIndex(render3d.pipelines.taa_reactivity:GetFramebuffer():GetAttachment("masks"))
+						block.masks_tex = self:GetTextureIndex(attachment("taa_reactivity", false, "masks"))
 						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
 						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
 						block.prev_luma_history_tex = self:GetTextureIndex(attachment("taa_shading", true, "luma_history"))
