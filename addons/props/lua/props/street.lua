@@ -2,6 +2,7 @@ local MeshBuilder = import("lua/procedural/mesh_builder.lua")
 local Collision = import("lua/procedural/collision.lua")
 local props = import("lua/props/props.lua")
 local furniture = import("lua/props/furniture.lua")
+local signs = import("lua/props/signs.lua")
 local street = {}
 
 local function pipe(mesh, a, b, radius, sides)
@@ -1070,6 +1071,7 @@ props.AddGenerator(
 			deep = 0.16,
 			lift = 0.35,
 			band = 0.35,
+			face = false,
 			mass = 9,
 			material = "plastic_red",
 			material2 = "canvas_yellow",
@@ -1082,7 +1084,25 @@ props.AddGenerator(
 			local w, p, d, lift = config.width, config.panel, config.deep, config.lift
 			local cy = lift + p / 2
 			face:Box(0, cy, 0, w, p, d, 0.004, 1)
-			band:Box(0, lift + p * 0.68, 0, w * 0.82, p * config.band, d + 0.004, 0.002, 1)
+			local printed
+
+			if config.face then
+				printed = MeshBuilder.New()
+
+				for _, side in ipairs{-1, 1} do
+					printed:Slab(
+						{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}},
+						0.001,
+						function(u, v, t)
+							return side * (u - 0.5) * w, lift + p - v * p, side * (d / 2 + 0.001 + t)
+						end,
+						1
+					)
+				end
+			else
+				band:Box(0, lift + p * 0.68, 0, w * 0.82, p * config.band, d + 0.004, 0.002, 1)
+			end
+
 			frame:Box(0, lift + p + 0.015, 0, w + 0.02, 0.03, d + 0.02, 0.005, 0.5)
 			frame:Box(0, lift - 0.015, 0, w + 0.02, 0.03, d + 0.02, 0.005, 0.5)
 
@@ -1105,9 +1125,20 @@ props.AddGenerator(
 				{frame, config.frame_material},
 				{legs, config.leg_material},
 			} do
+				if not entry[1]:IsEmpty() then
+					parts[#parts + 1] = {
+						mesh = entry[1]:Build{name = "props_sign_stand", static = true},
+						material = props.GetMaterial(entry[2], config.age),
+					}
+				end
+			end
+
+			if printed then
+				local design = table.copy(config.face)
+				design.size = {w, p}
 				parts[#parts + 1] = {
-					mesh = entry[1]:Build{name = "props_sign_stand", static = true},
-					material = props.GetMaterial(entry[2], config.age),
+					mesh = printed:Build{name = "props_sign_stand_face", static = true},
+					material = signs.Material(design),
 				}
 			end
 
