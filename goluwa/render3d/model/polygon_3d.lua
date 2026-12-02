@@ -348,6 +348,37 @@ function Polygon3D:UploadVertexArray(
 	self:SetAABB(aabb)
 	self.indices = nil
 
+	if not mode and indices and index_count >= 3 then
+		local step = math.max(1, math.floor(index_count / 3 / 1024)) * 3
+		local off, total = 0, 0
+
+		for i = 0, index_count - 3, step do
+			local a, b, c = vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]]
+			local ap, bp, cp = a.position, b.position, c.position
+			local x1, y1, z1 = bp[0] - ap[0], bp[1] - ap[1], bp[2] - ap[2]
+			local x2, y2, z2 = cp[0] - ap[0], cp[1] - ap[1], cp[2] - ap[2]
+			local fx, fy, fz = y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2
+			local face_length = math.sqrt(fx * fx + fy * fy + fz * fz)
+
+			if face_length > 1e-12 then
+				for k = 0, 2 do
+					local n = vertices[indices[i + k]].normal
+					local normal_length = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+
+					if normal_length > 0 then
+						total = total + 1
+
+						if math.abs(n[0] * fx + n[1] * fy + n[2] * fz) < 0.25 * face_length * normal_length then
+							off = off + 1
+						end
+					end
+				end
+			end
+		end
+
+		self.normals_off_faces = total > 0 and off / total or nil
+	end
+
 	if keep_packed then
 		self.packed = {
 			vertices = vertices,
@@ -691,7 +722,6 @@ function Polygon3D:CloneDynamic(vertex_buffer)
 	clone.Skin = self.Skin
 	clone.SkinSource = self
 	clone.Dynamic = true
-
 	clone.mesh = self.mesh:CloneDynamic(vertex_buffer)
 
 	if not vertex_buffer then

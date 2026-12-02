@@ -194,8 +194,13 @@ function model_loader.LoadModel(path, callback, callback2, on_fail)
 
 	resource.Download(path, nil, path:ends_with(".mdl")):Then(function(full_path)
 		local out = {}
+		local bad_normal_meshes = 0
 
 		local function mesh_callback(mesh, material)
+			if mesh.normals_off_faces and mesh.normals_off_faces > 0.5 then
+				bad_normal_meshes = bad_normal_meshes + 1
+			end
+
 			local ext = {mesh = mesh, material = material}
 			loads:Emit(path, "mesh", ext)
 			list.insert(out, ext)
@@ -232,6 +237,16 @@ function model_loader.LoadModel(path, callback, callback2, on_fail)
 					skeleton_callback,
 					bounds_callback
 				)
+
+				if bad_normal_meshes > 0 then
+					wlog(
+						"%s: %d of %d meshes have vertex normals that do not follow their faces",
+						path,
+						bad_normal_meshes,
+						#out
+					)
+				end
+
 				loads:Finish(path, out)
 			end
 
