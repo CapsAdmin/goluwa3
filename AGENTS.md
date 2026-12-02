@@ -130,6 +130,7 @@ System specific notes live in `docs/`. Read the relevant file before working in 
 - [docs/vfx.md](docs/vfx.md): sprite batches, ribbon trails, bursts, flash lights and timelines (the engine side of effects)
 - [docs/surface-conditions.md](docs/surface-conditions.md): fire, frost, water (and game kinds like poison) on patches of the static world: the CPU cell field and simulation, the GPU field read by the gbuffer, flame sheets, smoke/ember particles, adding a kind, exposure (what touching a condition does to a moving thing)
 - [docs/fluid-volumes.md](docs/fluid-volumes.md): simulated and procedural gas volumes (smoke, fire, poison, steam, fog banks): the grid solver, combustion and blackbody emission, emitters and splats, the light atlas, raymarched versus froxel rendering, stats readback
+- [docs/led-screens.md](docs/led-screens.md): animated LED matrix signs (`led_screen` component): render2d layers drawn live into a small framebuffer, quantized and expanded into an emissive dot texture that lights the scene
 - [docs/surface-overlays.md](docs/surface-overlays.md): timed, animated or lasting looks on one visual (magic looks, status looks, charred): layers, kinds, the gpu evaluation
 - [docs/scatter.md](docs/scatter.md): scatter sets, models (grass, rocks, trees) grown on surfaces on the gpu: set rules, passes, pitfalls
 - [docs/procedural.md](docs/procedural.md): the procedural asset core (addons/procedural: libraries, gpu texture kinds, mesh builder with hard surface pieces, editor, gallery) and the props addon (furniture)
