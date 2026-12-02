@@ -94,8 +94,9 @@ end
 
 -- the hash, its check and the cell key are shared by the gbuffer, which looks cells up and claims missing ones, and
 -- the fill pass; a cell is a world cell of a level and the axis its surface faces; a slot is the key, the packed value
--- (ready once its lowest bit is set), how far below the cell's centre the ground is (low 16 bits) and where the cell is
--- (the rest, half metres, so a change in the scene only clears the cells near it)
+-- (ready once its lowest bit is set), how far below the cell's centre the ground is (low 16 bits, the lowest of them set
+-- while the value is stale) and where the cell is (the rest, half metres, so a change in the scene only refills the
+-- cells near it)
 local COMMON_GLSL = [[
 	#define GRIME_EMPTY 0u
 	#define GRIME_TOMB 1u
@@ -121,9 +122,9 @@ local COMMON_GLSL = [[
 		return grime_mix(uint(c.x) * 73856093u ^ grime_mix(uint(c.y) * 19349663u ^ grime_mix(uint(c.z) * 83492791u ^ meta * 2654435761u ^ seed)));
 	}
 
-	// how far below a cell's centre the ground is, -1 to 8 metres in the low 16 bits
+	// how far below a cell's centre the ground is, -1 to 8 metres in the low 16 bits; the lowest is the stale flag
 	uint grime_pack_drop(float drop) {
-		return packUnorm2x16(vec2((drop + 1.0) / 9.0, 0.0));
+		return packUnorm2x16(vec2((drop + 1.0) / 9.0, 0.0)) & 0xFFFEu;
 	}
 
 	// where a cell is to within half a metre, 16 bits per axis (32 km across), in the high half of the drop word and a
@@ -178,7 +179,22 @@ function grime_cache.GetGLSL(block_name)
 					// stamped at least every 16 frames and no lookup waits on the read
 					if (refresh) used.f[s] = uint($B.grime_frame);
 
-					return uvec2(entries.e[s * GRIME_STRIDE + 1u], entries.e[s * GRIME_STRIDE + 2u]);
+					uvec2 v = uvec2(entries.e[s * GRIME_STRIDE + 1u], entries.e[s * GRIME_STRIDE + 2u]);
+
+					// a cell near a change in the scene keeps showing its old value while the one pixel that clears the
+					// stale flag queues it to be filled again
+					if ((v.y & 1u) != 0u && v.x != 0u && (atomicAnd(entries.e[s * GRIME_STRIDE + 2u], ~1u) & 1u) != 0u) {
+						GrimeRequests requests = GrimeRequests($B.grime_requests);
+						uint index = atomicAdd(requests.count, 1u);
+
+						if (index < GRIME_MAX_REQUESTS) {
+							requests.r[index] = ivec4(c, int(s | (meta << 24u)));
+						} else {
+							atomicOr(entries.e[s * GRIME_STRIDE + 2u], 1u);
+						}
+					}
+
+					return v;
 				}
 
 				if ((found == GRIME_EMPTY || found == GRIME_TOMB) && free_slot < 0) {
@@ -396,7 +412,8 @@ local function build_pipeline()
 				}
 
 				// after the scene changed in places, every cell within reach of a ray of a changed box (8 m, the sky rays)
-				// is cleared, so the rest of the cache stays; a cleared cell is claimed and filled again when seen
+				// is marked stale, so the rest of the cache stays; a stale cell keeps its value until it is seen and filled
+				// again, or the surface would lose its grime for the frames in between
 				if (compute.box_count > 0 && id < CAPACITY) {
 					uint key = GrimeEntries(compute.entries).e[id * GRIME_STRIDE];
 
@@ -406,8 +423,7 @@ local function build_pipeline()
 
 						for (int k = 0; k < compute.box_count; k++) {
 							if (all(greaterThan(p, boxes.b[k * 2] - 9.0)) && all(lessThan(p, boxes.b[k * 2 + 1] + 9.0))) {
-								GrimeEntries(compute.entries).e[id * GRIME_STRIDE] = GRIME_TOMB;
-								GrimeEntries(compute.entries).e[id * GRIME_STRIDE + 1u] = 0u;
+								GrimeEntries(compute.entries).e[id * GRIME_STRIDE + 2u] |= 1u;
 								break;
 							}
 						}
@@ -545,8 +561,8 @@ function grime_cache.Update(cmd)
 
 	local s = get_state()
 	-- what a cell holds depends on everything static around it and how long it has stood there, so once the static
-	-- scene or an age changed and has been still for a moment, the cells near what changed are cleared, or all of them
-	-- when the whole scene or an age changed
+	-- scene or an age changed and has been still for a moment, the cells near what changed are marked stale, or all of
+	-- them when the whole scene or an age changed
 	local all, boxes = bridge.ConsumeDirty(s.dirty_queue)
 
 	if
@@ -578,12 +594,12 @@ function grime_cache.Update(cmd)
 
 	if s.changed and system.GetElapsedTime() - s.changed > 0.5 then
 		s.changed = nil
+		local out = ffi.cast("float *", s.box_buffer:Map())
 
 		if s.wipe then
-			cmd:FillBuffer(s.buffers[1], 0, s.buffers[1].size, 0)
+			out[0], out[1], out[2], out[3], out[4], out[5] = -1e30, -1e30, -1e30, 1e30, 1e30, 1e30
+			box_count = 1
 		else
-			local out = ffi.cast("float *", s.box_buffer:Map())
-
 			for i, box in ipairs(s.pending_boxes) do
 				for k = 1, 6 do
 					out[(i - 1) * 6 + k - 1] = box[k]
