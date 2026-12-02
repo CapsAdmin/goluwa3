@@ -11,6 +11,7 @@ import("lua/props/signs.lua")
 import("lua/props/garden.lua")
 import("lua/props/appliance.lua")
 import("lua/props/flags.lua")
+import("lua/props/stalls.lua")
 props.gallery_blocks = {
 	{category = "furniture", spacing = 2.4, columns = 8},
 	{category = "household", spacing = 0.8, columns = 8},

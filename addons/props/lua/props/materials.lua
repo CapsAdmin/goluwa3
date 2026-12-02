@@ -447,6 +447,22 @@ surface(
 )
 
 props.AddMaterial(
+	"glass_clear",
+	{
+		textures = {},
+		material = {
+			Color = Color(0.96, 0.98, 0.97, 1),
+			Roughness = 0.02,
+			MetallicMultiplier = 0,
+			SpecularMultiplier = 1,
+			Refraction = 1,
+			IndexOfRefraction = 1.52,
+			RefractionThickness = 0.004,
+			SurfaceType = "glass",
+		},
+	}
+)
+props.AddMaterial(
 	"glass_dark",
 	{
 		textures = {},

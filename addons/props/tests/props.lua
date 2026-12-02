@@ -1,5 +1,6 @@
 local T = import("test/environment.lua")
 local props = import("lua/props/props.lua")
+local test_render = import("test/test_render.lua")
 
 do
 	local Entity = import("goluwa/entities/entity.lua")
@@ -58,6 +59,8 @@ do
 end
 
 T.Test3D("every props preset builds, is the same for the same seed and stands on the ground (at its height when it has one)", function()
+	test_render.Init2D()
+
 	for category, presets in pairs(props.presets) do
 		for name, entry in pairs(presets) do
 			local parts = props.Build(entry.generator, entry.config)
@@ -90,6 +93,8 @@ T.Test3D("every props preset builds, is the same for the same seed and stands on
 end)
 
 T.Test3D("every props preset has collision that stands on the ground inside the model", function()
+	test_render.Init2D()
+
 	for _, presets in pairs(props.presets) do
 		for _, entry in pairs(presets) do
 			local parts = props.Build(entry.generator, entry.config)

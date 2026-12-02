@@ -753,6 +753,19 @@ local function always()
 	return true
 end
 
+function signs.Material(design)
+	local config = props.Resolve("sign", design)
+	local shapes, outlines = {}, {}
+
+	for i, layer in ipairs(config.layers) do
+		shapes[i] = layer_contours(layer)
+		outlines[i] = layer.outline and outline_bands(shapes[i], layer.outline.width) or {}
+	end
+
+	local frame = frame_of(config, shapes, outlines)
+	return face_material(config, shapes, outlines, frame), frame
+end
+
 function signs.Checker(width, height, inset, rows, cell, on, off)
 	local w, h = width - inset * 2, height - inset * 2
 	local columns, lines = math.floor(w / cell + 0.5), math.floor(h / cell + 0.5)
