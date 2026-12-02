@@ -14,7 +14,6 @@ local Collision = import("lua/procedural/collision.lua")
 local textures = import("lua/procedural/textures.lua")
 local props = import("lua/props/props.lua")
 local signs = {}
-local TEXELS_PER_METER = 1024
 local MAX_TEXELS = 2048
 local SUPERSAMPLE = 2
 local HEIGHT_RANGE = 0.006
@@ -257,8 +256,8 @@ local function layer_roughness(config, layer)
 	return layer.roughness or config.roughness
 end
 
-local function texture_size(meters)
-	return math.min(math.max(math.pow2ceil(meters * TEXELS_PER_METER), 64), MAX_TEXELS)
+local function texture_size(meters, density)
+	return math.min(math.max(math.pow2ceil(meters * density), 64), MAX_TEXELS)
 end
 
 local function sign_paints(config, shapes, outlines)
@@ -470,7 +469,7 @@ local function fill_uncovered(maps, width, height)
 	end
 end
 
-local function build_pixels(paints, glow, metallic, bevel_m, frame, width, height)
+local function build_pixels(paints, glow, metallic, bevel_m, fade, frame, width, height)
 	local maps = draw_maps(paints, glow, metallic, frame, width, height)
 	fill_uncovered(maps, width, height)
 	local count = width * height
@@ -493,6 +492,8 @@ local function build_pixels(paints, glow, metallic, bevel_m, frame, width, heigh
 			local i = y * width + x
 			local o = i * 4
 			local r, g, b = maps[1][i] / 255, maps[2][i] / 255, maps[3][i] / 255
+			local pale = (r + g + b) / 3 * 0.6 + 0.35
+			r, g, b = r + (pale - r) * fade, g + (pale - g) * fade, b + (pale - b) * fade
 			albedo[o], albedo[o + 1], albedo[o + 2], albedo[o + 3] = byte(r), byte(g), byte(b), 255
 			local h = heights[i]
 			local nx = (h - heights[y * width + math.min(x + 1, width - 1)]) / meters_x
@@ -564,6 +565,8 @@ local function face_material(config, shapes, outlines, frame)
 				glow = config.glow,
 				border = config.border,
 				bevel = config.bevel,
+				density = config.density,
+				fade = config.fade,
 				layers = config.layers,
 				font = font_path({}),
 			}
@@ -573,7 +576,7 @@ local function face_material(config, shapes, outlines, frame)
 
 	if materials[key] then return materials[key] end
 
-	local width, height = texture_size(frame.w), texture_size(frame.h)
+	local width, height = texture_size(frame.w, config.density), texture_size(frame.h, config.density)
 	local channels = {"albedo", "normal", "roughness"}
 
 	if glow > 0 then channels[#channels + 1] = "emissive" end
@@ -586,7 +589,7 @@ local function face_material(config, shapes, outlines, frame)
 		width,
 		height,
 		function()
-			return build_pixels(paints, glow, metallic, config.bevel, frame, width, height)
+			return build_pixels(paints, glow, metallic, config.bevel, config.fade, frame, width, height)
 		end
 	)
 	local settings = {
@@ -761,6 +764,8 @@ props.AddGenerator(
 			glow = 0,
 			border = false,
 			bevel = 0.0015,
+			density = 1024,
+			fade = 0,
 			layers = {},
 			back_material = "aluminium_white",
 			post = 0,
