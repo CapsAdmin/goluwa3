@@ -153,7 +153,7 @@ do
 		props.RegisterModel(
 			"models/props/street/tree_attachments_flags.lua",
 			"flag_string",
-			{seed = 2, points = {{a.x, a.y, a.z}, {b.x, b.y, b.z}}, sag = 0.35}
+			{seed = 2, points = {{a.x, a.y, a.z}, {b.x, b.y, b.z}}, sag = 0.1}
 		),
 		Vec3(0, 0, 0)
 	)
