@@ -3086,51 +3086,83 @@ if HOTRELOAD then
 	render2d.Initialize()
 end
 
+function render2d.CreateFramebuffer(width, height, config)
+	config = config or {}
+	config.width = width
+	config.height = height
+	config.format = render.target:GetColorFormat()
+	config.clear_color = config.clear_color or {0, 0, 0, 0}
+	config.wrap_s = config.wrap_s or "clamp_to_edge"
+	config.wrap_t = config.wrap_t or "clamp_to_edge"
+	config.name = config.name or "render2d framebuffer"
+	local fb = render.CreateFrameBuffer(nil, config)
+	fb.color_texture.gamma_encoded = true
+	return fb
+end
+
+do
+	local saved_constants = RectDrawState()
+
+	function render2d.DrawToFramebuffer(cmd, fb, draw)
+		local width, height = fb.width, fb.height
+		local state = render2d.state.render
+		local scissor = state.pipeline.scissor
+		local saved_batch = render2d.SaveBatchState()
+		ffi.copy(saved_constants, state.fragment.constants, constants_size)
+		local alpha_multiplier = state.fragment.alpha_multiplier
+		local texture, sdf_texture = state.textures.texture, state.textures.sdf_texture
+		local blend_mode = render2d.GetBlendMode()
+		local depth_mode, depth_write = state.pipeline.depth.mode, state.pipeline.depth.write
+		local stencil_mode, stencil_ref = state.pipeline.stencil.mode, state.pipeline.stencil.ref
+		local stencil_level = render2d.stencil_level
+		local batch_mode = render2d.GetRectBatchMode()
+		local x, y, w, h = scissor.x, scissor.y, scissor.w, scissor.h
+		render2d.ClearPending()
+		render.PushCommandBuffer(cmd)
+		fb:Begin(cmd)
+		render2d.ResetState()
+		render2d.SetColor(1, 1, 1, 1)
+		render2d.SetBlendPreset("alpha")
+		render2d.PushSwizzleMode(render2d.GetSwizzleMode())
+		render2d.PushScreenSize(width, height)
+		render2d.SetScissor(0, 0, width, height)
+		render2d.BindPipeline()
+		render2d.SetSwizzleMode("none")
+		render2d.PushMatrix()
+		render2d.LoadIdentity()
+		draw()
+		render2d.FlushBatches("draw_to_texture")
+		render2d.PopMatrix()
+		render2d.PopSwizzleMode()
+		render2d.RestoreBatchState(saved_batch)
+		fb:End(cmd)
+		render.PopCommandBuffer()
+		render2d.PopScreenSize()
+		ffi.copy(state.fragment.constants, saved_constants, constants_size)
+		state.fragment.alpha_multiplier = alpha_multiplier
+		state.textures.texture, state.textures.sdf_texture = texture, sdf_texture
+		render2d.SetBlendMode(blend_mode, true)
+		state.pipeline.depth.mode, state.pipeline.depth.write = depth_mode, depth_write
+		state.pipeline.stencil.mode, state.pipeline.stencil.ref = stencil_mode, stencil_ref
+		render2d.stencil_level = stencil_level
+		render2d.SetRectBatchMode(batch_mode)
+		scissor.x, scissor.y, scissor.w, scissor.h = x, y, w, h
+		state.options.computed_margin_dirty = true
+		render2d.MarkPipelineStateDirty()
+		render2d.state.runtime.mesh.last_bound = nil
+	end
+end
+
 function render2d.DrawToTexture(width, height, draw)
-	local fb = render.CreateFrameBuffer(
-		nil,
-		{
-			width = width,
-			height = height,
-			format = render.target:GetColorFormat(),
-			clear_color = {0, 0, 0, 0},
-			wrap_s = "clamp_to_edge",
-			wrap_t = "clamp_to_edge",
-			name = "render2d draw to texture",
-		}
-	)
+	local fb = render2d.CreateFramebuffer(width, height, {name = "render2d draw to texture"})
 	local cmd = render.GetCommandPool():AllocateCommandBuffer()
+	local slot = render2d.state.runtime.frame.next_rect_batch_instance_buffer_slot
 	cmd:Begin()
-	local saved_batch = render2d.SaveBatchState()
-	render2d.ClearPending()
-	render.PushCommandBuffer(cmd)
-	fb:Begin(cmd)
-	local r, g, b, a = render2d.GetColor()
-	local blend_mode = render2d.GetBlendMode()
-	render2d.ResetState()
-	render2d.SetColor(1, 1, 1, 1)
-	render2d.SetBlendPreset("alpha")
-	render2d.PushSwizzleMode(render2d.GetSwizzleMode())
-	render2d.PushScreenSize(width, height)
-	render2d.SetScissor(0, 0, width, height)
-	render2d.BindPipeline()
-	render2d.SetSwizzleMode("none")
-	render2d.PushMatrix()
-	render2d.LoadIdentity()
-	draw()
-	render2d.FlushBatches("draw_to_texture")
-	render2d.PopMatrix()
-	render2d.PopSwizzleMode()
-	render2d.SetBlendMode(blend_mode, true)
-	render2d.SetColor(r, g, b, a)
-	render2d.RestoreBatchState(saved_batch)
-	fb:End(cmd)
-	render.PopCommandBuffer()
-	render2d.PopScreenSize()
+	render2d.DrawToFramebuffer(cmd, fb, draw)
 	cmd:End()
 	render.SubmitAndWait(cmd)
 	cmd:Remove()
-	fb.color_texture.gamma_encoded = true
+	render2d.state.runtime.frame.next_rect_batch_instance_buffer_slot = slot
 	return fb.color_texture
 end
 
