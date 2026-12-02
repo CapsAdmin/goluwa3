@@ -35,19 +35,26 @@ function shop_signs.LoadFonts(callback)
 		left = left + 1
 	end
 
-	for key, font in pairs(FONTS) do
+	-- the Google Fonts request fails now and then (ssl eof); an error thrown here would stop every other download in flight
+	local function load(key, font, tries)
 		fonts.DownloadGoogleFont{name = font[1], weight = font[2], subset = "latin,vietnamese"}:Then(function(path)
 			paths[key] = path
 			left = left - 1
 
 			if left == 0 then callback(paths) end
 		end):Catch(function(err)
+			if tries < 5 then return load(key, font, tries + 1) end
+
 			error(
 				(
 					"loading sign font %s %d or building with it: %s"
 				):format(font[1], font[2], tostring(err))
 			)
 		end)
+	end
+
+	for key, font in pairs(FONTS) do
+		load(key, font, 1)
 	end
 end
 

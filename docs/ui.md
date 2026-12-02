@@ -45,7 +45,7 @@ All icons are defined in `goluwa/render2d/ui/themes/icons.lua` as stroked line d
 
 ## Fonts
 
-Every distinct (font, size, weight) is its own font object whose glyphs are rasterized and uploaded with a blocking GPU submit the first time a string needs them. Animate text size with `DrawText{scale = ...}` at a fixed `size`, never by changing `size` per frame. `fonts.DownloadGoogleFont{name, weight, subset}` resolves to a local ttf path; without `subset` Google serves only the latin subset, so text with Vietnamese (or other) letters needs `subset = "latin,vietnamese"`. Bitmap fonts: `glyphs.RegisterBitmapFont` plus a font path `"bitmap:name:scale"` (`render2d/fonts/bitmap.lua`).
+Every distinct (font, size, weight) is its own font object whose glyphs are rasterized and uploaded with a blocking GPU submit the first time a string needs them. Animate text size with `DrawText{scale = ...}` at a fixed `size`, never by changing `size` per frame. `fonts.DownloadGoogleFont{name, weight, subset}` resolves to a local ttf path; without `subset` Google serves only the latin subset, so text with Vietnamese (or other) letters needs `subset = "latin,vietnamese"`. Each resolved font is recorded in `storage/cache/google_fonts.txt` and later runs resolve from disk without a request, so a font changed upstream is only picked up after deleting that entry. Bitmap fonts: `glyphs.RegisterBitmapFont` plus a font path `"bitmap:name:scale"` (`render2d/fonts/bitmap.lua`).
 
 ## Desktop, HUD, menus
 

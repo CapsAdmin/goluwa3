@@ -289,7 +289,46 @@ do
 		extrabold = 800,
 		black = 900,
 	}
+	-- the file each font resolved to, so later runs skip the Google Fonts CSS request; a font that changes upstream is not noticed
+	local INDEX = "storage/cache/google_fonts.txt"
+	local known
+
+	local function load_index()
+		if known then return known end
+
+		known = {}
+		local text = fs.read_file(INDEX)
+
+		for line in (text or ""):gmatch("[^\n]+") do
+			local key, path = line:match("^(.-)\t(.+)$")
+
+			if key then known[key] = path end
+		end
+
+		return known
+	end
+
+	local function remember(key, path)
+		load_index()[key] = path
+		local lines = {}
+
+		for k, v in pairs(known) do
+			lines[#lines + 1] = k .. "\t" .. v
+		end
+
+		table.sort(lines)
+		assert(fs.create_directory_recursive("storage/cache"))
+		assert(fs.write_file(INDEX, table.concat(lines, "\n") .. "\n"))
+	end
+
 	local _Download = callback.WrapKeyedTask(function(self, key, options)
+		local cached = load_index()[key]
+
+		if cached and fs.is_file(cached) then
+			self.callbacks.resolve(cached, false)
+			return
+		end
+
 		local name = options.name
 		local weight = options.weight or "regular"
 
@@ -338,6 +377,7 @@ do
 				end
 
 				resource.Download(ttf_url):Then(function(full_path, changed)
+					remember(key, full_path)
 					resolve(full_path, changed)
 				end):Catch(function(err)
 					reject(("Failed to download font file: %s"):format(err or "unknown error"))
