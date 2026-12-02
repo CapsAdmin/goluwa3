@@ -192,6 +192,10 @@ do
 	end
 end
 
+function deformation.GetStillPixels()
+	return still_pixels:Get()
+end
+
 function deformation.GetVersion()
 	return atmosphere.GetWindVersion() + still_version
 end

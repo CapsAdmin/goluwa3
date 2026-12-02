@@ -25,7 +25,7 @@ local enabled = pvars.Setup2{
 local max_distance = pvars.Setup2{
 	key = "r_rt_deform_distance",
 	default = 80,
-	help = "the farthest, in meters, a mesh the wind moves gets a deformed copy in the ray traced scene. nearer it gets one while the wind moves it by at least a pixel (a blade of grass only close by, a tree much farther), beyond that it is traced at rest",
+	help = "the farthest, in meters, a mesh the wind moves gets a deformed copy in the ray traced scene. nearer it gets one while the wind moves it by at least r_wind_still_pixels on screen, where the raster stops bending it (a blade of grass only close by, a tree much farther), beyond that it is traced at rest",
 }
 local bend_triangles = pvars.Setup2{
 	key = "r_rt_deform_triangles",
@@ -286,11 +286,9 @@ function deformed_copies.ReleaseRecord(record)
 	record.positions:Remove()
 end
 
-local MIN_PIXELS = 1
-
 function deformed_copies.GetAssignConstants()
 	local _, pixel_scale = deformation.GetView()
-	return pixel_scale / MIN_PIXELS,
+	return pixel_scale / deformation.GetStillPixels(),
 	enabled:Get() and max_distance:Get() or 0,
 	vegetation_pushers.GetData()[0] > 0 and 1 or 0,
 	deformed_clusters.GetRing()
