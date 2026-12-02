@@ -4,6 +4,15 @@ local props = import("lua/props/props.lua")
 local furniture = import("lua/props/furniture.lua")
 local utility = {}
 local sin, cos, pi, sqrt = math.sin, math.cos, math.pi, math.sqrt
+local CABLE_TOLERANCE = 0.002
+local CABLE_SEGMENT = 1
+
+local function cable_tube(mesh, points, cap, v_length)
+	return mesh:Tube(
+		MeshBuilder.SimplifyPath(points, CABLE_TOLERANCE, CABLE_SEGMENT),
+		{sides = 3, u_repeat = 1, v_length = v_length or 0.5, cap = cap}
+	)
+end
 
 local function add_cable(mesh, a, b, config, sag, wobble, radius, phase, pinned)
 	local dx, dy, dz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
@@ -46,7 +55,7 @@ local function add_cable(mesh, a, b, config, sag, wobble, radius, phase, pinned)
 		b[2],
 		b[3]
 	)
-	mesh:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.5})
+	cable_tube(mesh, ring)
 	mesh:ClearChain()
 	return ring
 end
@@ -88,7 +97,19 @@ props.AddGenerator(
 			cable_material = "cable_black",
 		},
 		build = function(config, rng)
-			local pole, arms, boxes, cables = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
+			local pole, arms, boxes = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
+			local cable_builders, cable_order = {}, {}
+
+			-- one mesh per pole and per span, so each gets its own tight bounds in the ray traced scene
+			local function cable_builder(key)
+				if not cable_builders[key] then
+					cable_builders[key] = MeshBuilder.New()
+					cable_order[#cable_order + 1] = key
+				end
+
+				return cable_builders[key]
+			end
+
 			local meter_mesh, windows, bands = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
 			local lamps, lens = MeshBuilder.New(), MeshBuilder.New()
 			local meters_at = {}
@@ -132,6 +153,7 @@ props.AddGenerator(
 			end
 
 			for index, p in ipairs(config.points) do
+				local cables = cable_builder("pole" .. index)
 				local x, y, z = p[1], p[2], p[3]
 				local first = pole:Lathe(
 					{
@@ -265,7 +287,7 @@ props.AddGenerator(
 						end
 
 						path[#path][4] = line.radius * 0.6
-						cables:Tube(path, {sides = 4, u_repeat = 1, v_length = 0.5, cap = true})
+						cable_tube(cables, path, true)
 						tail_low = math.min(tail_low, line.height - length)
 					end
 				end
@@ -503,7 +525,7 @@ props.AddGenerator(
 						p[4], p[5], p[6], p[7] = thickness, 0, 0, 1
 					end
 
-					cables:Tube(smooth, {sides = 4, u_repeat = 1, v_length = 0.5})
+					cable_tube(cables, smooth)
 				end
 
 				for _ = 1, config.bundle[2] > 0 and gear:Int(4, 10) or 0 do
@@ -524,7 +546,7 @@ props.AddGenerator(
 						p[4], p[5], p[6], p[7] = thickness, 0, 0, 1
 					end
 
-					cables:Tube(smooth, {sides = 4, u_repeat = 1, v_length = 0.5})
+					cable_tube(cables, smooth)
 				end
 
 				for _ = 1, gear:Int(config.flyers[1], config.flyers[2]) do
@@ -605,7 +627,7 @@ props.AddGenerator(
 						end
 					end
 
-					cables:Tube(coil, {sides = 4, u_repeat = 1, v_length = 0.5})
+					cable_tube(cables, coil)
 				end
 			end
 
@@ -617,6 +639,7 @@ props.AddGenerator(
 			end
 
 			for index = 1, #config.points - 1 do
+				local cables = cable_builder("span" .. index)
 				local a, b = config.points[index], config.points[index + 1]
 				local span = sqrt((b[1] - a[1]) ^ 2 + (b[3] - a[3]) ^ 2)
 				local samples = {}
@@ -724,7 +747,7 @@ props.AddGenerator(
 							cb[2],
 							cb[3]
 						)
-						cables:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.5})
+						cable_tube(cables, ring)
 						cables:ClearChain()
 						samples[k] = ring
 					end
@@ -749,7 +772,7 @@ props.AddGenerator(
 							}
 						end
 
-						cables:Tube(band, {sides = 4, u_repeat = 1, v_length = 0.2})
+						cable_tube(cables, band, false, 0.2)
 					end
 				else
 					for k, line in ipairs(lines) do
@@ -799,7 +822,7 @@ props.AddGenerator(
 						start[2] - length,
 						start[3] + drift_z
 					)
-					cables:Tube(hang, {sides = 4, u_repeat = 1, v_length = 0.5, cap = true})
+					cable_tube(cables, hang, true)
 					cables:ClearChain()
 				end
 			end
@@ -808,6 +831,7 @@ props.AddGenerator(
 
 			for _, drop in ipairs(config.drops) do
 				local p = config.points[drop[1]]
+				local cables = cable_builder("pole" .. drop[1])
 				local meters = meters_at[drop[1]]
 
 				for _ = 1, drop_rng:Int(config.drop_cables[1], config.drop_cables[2]) do
@@ -862,7 +886,7 @@ props.AddGenerator(
 							0,
 							1,
 						}
-						cables:Tube(lashing, {sides = 4, u_repeat = 1, v_length = 0.5, cap = true})
+						cable_tube(cables, lashing, true)
 					else
 						to = {
 							drop[2] + drop_rng:Range(-0.3, 0.3),
@@ -897,12 +921,20 @@ props.AddGenerator(
 				{bands, "props_power_bands", config.band_material, true},
 				{lamps, "props_power_lamps", config.lamp_material, true},
 				{lens, "props_power_lens", config.lens_material, true},
-				{cables, "props_power_cables", config.cable_material, false},
 			} do
 				if not entry[1]:IsEmpty() then
 					parts[#parts + 1] = {
 						mesh = entry[1]:Build{name = entry[2], static = entry[4]},
 						material = props.GetMaterial(entry[3], config.age),
+					}
+				end
+			end
+
+			for _, key in ipairs(cable_order) do
+				if not cable_builders[key]:IsEmpty() then
+					parts[#parts + 1] = {
+						mesh = cable_builders[key]:Build{name = "props_power_cables", static = false},
+						material = props.GetMaterial(config.cable_material, config.age),
 					}
 				end
 			end

@@ -531,6 +531,54 @@ do
 	end
 end
 
+do
+	local function distance_to_segment(p, a, b)
+		local abx, aby, abz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+		local apx, apy, apz = p[1] - a[1], p[2] - a[2], p[3] - a[3]
+		local length_squared = abx * abx + aby * aby + abz * abz
+		local t = length_squared > 0 and
+			math.clamp((apx * abx + apy * aby + apz * abz) / length_squared, 0, 1) or
+			0
+		local dx, dy, dz = apx - abx * t, apy - aby * t, apz - abz * t
+		return math.sqrt(dx * dx + dy * dy + dz * dz)
+	end
+
+	local function split(points, keep, first, last, tolerance, max_length)
+		if last - first < 2 then return end
+
+		local a, b = points[first], points[last]
+		local worst, worst_index = 0, nil
+
+		for i = first + 1, last - 1 do
+			local d = distance_to_segment(points[i], a, b)
+
+			if d > worst then worst, worst_index = d, i end
+		end
+
+		local chord = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2 + (b[3] - a[3]) ^ 2)
+
+		if worst <= tolerance and chord <= max_length then return end
+
+		local at = worst > tolerance and worst_index or math.floor((first + last) / 2)
+		keep[at] = true
+		split(points, keep, first, at, tolerance, max_length)
+		split(points, keep, at, last, tolerance, max_length)
+	end
+
+	-- the points of a polyline that keep it within `tolerance` of the original, no two kept neighbours further apart than `max_length`
+	function MeshBuilder.SimplifyPath(points, tolerance, max_length)
+		local keep = {[1] = true, [#points] = true}
+		split(points, keep, 1, #points, tolerance, max_length)
+		local out = {}
+
+		for i = 1, #points do
+			if keep[i] then out[#out + 1] = points[i] end
+		end
+
+		return out
+	end
+end
+
 function MeshBuilder.Subdivide(contour, max_length)
 	local out = {}
 
