@@ -1054,7 +1054,7 @@ function MeshBuilder.RoundCorners(points, radius, steps)
 	return unique
 end
 
-function MeshBuilder:Patch(columns, rows, surface)
+function MeshBuilder:Patch(columns, rows, surface, color)
 	local first = self.vertex_count
 	local e = 1e-4
 
@@ -1073,6 +1073,8 @@ function MeshBuilder:Patch(columns, rows, surface)
 
 			if length > 0 then nx, ny, nz = nx / length, ny / length, nz / length end
 
+			if color then self:SetColor(color(s, t)) end
+
 			self:Vertex(x, y, z, nx, ny, nz, u, v)
 		end
 	end
@@ -1084,6 +1086,8 @@ function MeshBuilder:Patch(columns, rows, surface)
 			self:Quad(a, a + 1, b + 1, b)
 		end
 	end
+
+	if color then self:SetColor(0, 0, 1) end
 
 	return first
 end

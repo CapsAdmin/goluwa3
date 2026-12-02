@@ -196,6 +196,42 @@ surface(
 )
 
 do
+	local FLAG = {
+		MetallicMultiplier = 0,
+		SpecularMultiplier = 0.3,
+		DoubleSided = true,
+		DiffuseTransmission = 0.35,
+		DetailBending = "leaves",
+		BendDetailFrequency = 1,
+		BendDetailLeafAmplitude = 0.08,
+		BendDetailBranchAmplitude = 0.15,
+		BendDetailPhase = 3,
+	}
+	surface("flag", {seed = 80}, {name = "flag_vietnam", config = FLAG, surface = "carpet"})
+	surface(
+		"flag",
+		{seed = 81, style = 1},
+		{name = "flag_party", config = FLAG, surface = "carpet"}
+	)
+	local TALL = {aspect = 2 / 3, width = 512, height = 768}
+	surface(
+		"flag",
+		table.merge({seed = 83}, TALL),
+		{name = "flag_vietnam_tall", config = FLAG, surface = "carpet"}
+	)
+	surface(
+		"flag",
+		table.merge({seed = 84, style = 1}, TALL),
+		{name = "flag_party_tall", config = FLAG, surface = "carpet"}
+	)
+	surface(
+		"plastic",
+		{seed = 82, color = {0.85, 0.84, 0.8}, roughness = 0.6, dirt = 0.3},
+		{name = "rope_flags", config = FLAG, surface = "carpet"}
+	)
+end
+
+do
 	local GUARD = {
 		MetallicMultiplier = 0,
 		SpecularMultiplier = 0.5,

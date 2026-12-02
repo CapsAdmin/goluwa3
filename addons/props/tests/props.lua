@@ -74,7 +74,9 @@ T.Test3D("every props preset builds, is the same for the same seed and stands on
 				end
 			end
 
-			T(math.abs(low) < 1e-4)["=="](true)
+			if not props.generators[entry.generator].hangs then
+				T(math.abs(low) < 1e-4)["=="](true)
+			end
 
 			if resolved.height then
 				T(math.abs(high - resolved.height) < 0.01)["=="](true)
@@ -114,7 +116,10 @@ T.Test3D("every props preset has collision that stands on the ground inside the 
 				end
 			end
 
-			T(math.abs(low) < 0.002)["=="](true)
+			if not props.generators[entry.generator].hangs then
+				T(math.abs(low) < 0.002)["=="](true)
+			end
+
 			T(high < mesh_high + 0.01)["=="](true)
 		end
 	end
