@@ -739,7 +739,7 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 		state.split_done = true
 		local split = state.split
 		local tip = points[#points]
-		local count = split.count
+		local count = state.split_count
 		local offset = state.rng:Next() * math.pi * 2
 
 		for i = 1, count do
@@ -797,13 +797,18 @@ function trees.BuildTree(config, rng)
 	local trunk_rng = rng:Fork("trunk")
 	local stems = config.stems
 
-	if config.split then state.split = config.split end
+	if config.split then
+		local split_rng = rng:Fork("split")
+		state.split = config.split
+		state.split_count = split_rng:Int(config.split.count[1], config.split.count[2])
+		state.split_height = split_rng:Pick(config.split.height)
+	end
 
 	for i = 1, stems do
 		local azimuth = (i - 1) / stems * math.pi * 2 + trunk_rng:Next()
 		local lean = rad(trunk_rng:Pick(config.lean))
 		local dir = Vec3(sin(lean) * cos(azimuth), cos(lean), sin(lean) * sin(azimuth))
-		local length = config.split and height * config.split.height or height
+		local length = config.split and height * state.split_height or height
 		local offset = stems > 1 and
 			Vec3(cos(azimuth), 0, sin(azimuth)) * config.stem_spread or
 			Vec3(0, 0, 0)
@@ -1170,7 +1175,7 @@ add_species(
 		flare = 0.7,
 		split = {
 			height = 0.38,
-			count = 4,
+			count = {4, 4},
 			angle = {30, 50},
 			length = {0.45, 0.58},
 			radius = 0.72,
@@ -1402,7 +1407,13 @@ add_species(
 		trunk_radius = 0.045,
 		flare = 0.5,
 		lean = {0, 5},
-		split = {height = 0.3, count = 4, angle = {30, 50}, length = {0.45, 0.55}, radius = 0.68},
+		split = {
+			height = 0.3,
+			count = {4, 4},
+			angle = {30, 50},
+			length = {0.45, 0.55},
+			radius = 0.68,
+		},
 		crown_start = 0.3,
 		crown_shape = "dome",
 		trunk = {
@@ -1469,7 +1480,7 @@ add_species(
 		lean = {2, 9},
 		split = {
 			height = 0.32,
-			count = 3,
+			count = {3, 3},
 			angle = {25, 45},
 			length = {0.45, 0.55},
 			radius = 0.72,
@@ -1566,7 +1577,7 @@ add_species(
 		lean = {0, 5},
 		split = {
 			height = 0.28,
-			count = 4,
+			count = {4, 4},
 			angle = {28, 48},
 			length = {0.4, 0.5},
 			radius = 0.68,
