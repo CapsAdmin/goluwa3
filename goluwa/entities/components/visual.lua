@@ -32,7 +32,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local memcmp = import("goluwa/bindings/memory.lua").memcmp
 local visual = {}
 visual.scene_dirty_components = {}
-visual.scene_version = 0
+visual.material_users_version = 0
 
 local function registry_insert(registry, index_field, component)
 	if component[index_field] then return end
@@ -369,6 +369,7 @@ end
 
 local function refresh_material_users(component, in_scene)
 	local users = visual.material_users
+	visual.material_users_version = visual.material_users_version + 1
 
 	if component.scene_material_users == users then
 		for _, material in ipairs(component.scene_materials) do
@@ -489,6 +490,7 @@ local function rebuild_scene_acceleration()
 	visual.scene_dirty_components = {}
 	table.clear(Material.scene_dirty_materials)
 	visual.material_users = setmetatable({}, {__mode = "k"})
+	visual.material_users_version = visual.material_users_version + 1
 	local acceleration = {
 		pending = {},
 		shadow_pending = {},
@@ -511,7 +513,6 @@ local function rebuild_scene_acceleration()
 	acceleration.pending = {}
 	acceleration.shadow_pending = {}
 	visual.scene_acceleration = acceleration
-	visual.scene_version = visual.scene_version + 1
 	return acceleration
 end
 
@@ -547,7 +548,6 @@ local function patch_scene_acceleration(acceleration)
 	rebuild_scene_tree_if_stale(acceleration, "tree", "pending", "dead_count", false)
 	rebuild_scene_tree_if_stale(acceleration, "shadow_tree", "shadow_pending", "shadow_dead_count", true)
 	reset_visible_caches(acceleration)
-	visual.scene_version = visual.scene_version + 1
 	return acceleration
 end
 
@@ -2296,9 +2296,9 @@ do
 		return ensure_scene_acceleration()
 	end
 
-	function visual.GetSceneVersion()
+	function visual.GetMaterialUsersVersion()
 		ensure_scene_acceleration()
-		return visual.scene_version
+		return visual.material_users_version
 	end
 
 	function visual.GetSceneMaterialUsers()

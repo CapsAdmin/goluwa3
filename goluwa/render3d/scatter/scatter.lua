@@ -1142,7 +1142,7 @@ local function collect_surfaces()
 end
 
 local function get_surfaces()
-	local key = Visual.Library.GetSceneVersion() .. ":" .. Material.flags_generation .. ":" .. ScatterSet.version .. ":" .. scatter.preload_version
+	local key = Visual.Library.GetMaterialUsersVersion() .. ":" .. Material.flags_generation .. ":" .. ScatterSet.version .. ":" .. scatter.preload_version
 
 	if key ~= surfaces_key then
 		surfaces = collect_surfaces()
