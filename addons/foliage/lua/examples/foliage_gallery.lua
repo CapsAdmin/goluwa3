@@ -36,6 +36,7 @@ local LIGHTS = {
 local STREET_NAMES = {
 	barringtonia = "CÂY LỘC VỪNG",
 	peltophorum = "CÂY LIM XẸT",
+	delonix = "CÂY PHƯỢNG",
 	banyan = "CÂY ĐA",
 }
 local SIGN_HEIGHT = 1.9

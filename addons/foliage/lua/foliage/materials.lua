@@ -254,9 +254,8 @@ do
 	)
 end
 
-add(
-	"barringtonia_bark",
-	bark{
+do
+	local trunk = bark{
 		seed = 33,
 		style = 1,
 		plates_u = 18,
@@ -272,7 +271,9 @@ add(
 		color_spot = {0.58, 0.58, 0.54},
 		roughness = 0.82,
 	}
-)
+	add("barringtonia_bark", trunk)
+	add("barringtonia_bark_whitewash", whitewashed(trunk, {whitewash_relief = 1}))
+end
 
 do
 	local shape = {
@@ -433,6 +434,113 @@ do
 	}
 	add(
 		"peltophorum_litter",
+		{
+			textures = {
+				albedo = {"flower_litter", litter},
+				normal = {"flower_litter", litter},
+				roughness = {"flower_litter", litter},
+			},
+			material = {MetallicMultiplier = 0, SpecularMultiplier = 0.5, AlphaTest = true},
+		}
+	)
+end
+
+do
+	add(
+		"delonix_bark",
+		bark{
+			seed = 53,
+			style = 5,
+			rings = 14,
+			dots = 140,
+			spots = 0.2,
+			color_bark = {0.5, 0.46, 0.4},
+			color_ridge = {0.58, 0.54, 0.47},
+			color_crack = {0.3, 0.26, 0.21},
+			lichen = 0.15,
+			color_lichen = {0.52, 0.55, 0.46},
+			color_spot = {0.62, 0.6, 0.55},
+			roughness = 0.78,
+		}
+	)
+	local shape = {
+		seed = 50,
+		leaves = 3,
+		leaf_length = 0.85,
+		pinnae = 12,
+		pinna_length = 0.2,
+		pinnule_spacing = 0.008,
+		pinnule_length = 0.018,
+		pinnule_width = 0.0065,
+		pinna_angle = 1.25,
+		color_dark = {0.13, 0.3, 0.05},
+		color_light = {0.28, 0.48, 0.09},
+	}
+	add(
+		"delonix_leaves",
+		{
+			textures = {
+				albedo = {"bipinnate", shape},
+				normal = {"bipinnate", shape},
+				roughness = {"bipinnate", shape},
+				transmission = {"bipinnate", shape},
+			},
+			material = leaves{DiffuseTransmission = 0.5},
+		}
+	)
+	local flowers = {
+		seed = 51,
+		branches = 6,
+		branch_length = 0.3,
+		node_spacing = 0.05,
+		flower_radius = 0.07,
+		bloom = 0.85,
+		bud_radius = 0.016,
+		color_petal = {0.72, 0.035, 0.015},
+		color_petal_edge = {0.85, 0.09, 0.03},
+		color_center = {0.45, 0.03, 0.02},
+		standard = 0.6,
+		color_standard = {0.95, 0.72, 0.35},
+		stamens = 8,
+		color_bud = {0.32, 0.3, 0.12},
+		color_stem = {0.3, 0.22, 0.1},
+	}
+	add(
+		"delonix_flowers",
+		{
+			textures = {
+				albedo = {"panicle", flowers},
+				normal = {"panicle", flowers},
+				roughness = {"panicle", flowers},
+				transmission = {"panicle", flowers},
+			},
+			material = leaves{DiffuseTransmission = 0.5, TransmissionColor = Color(1.2, 0.35, 0.15, 1)},
+		}
+	)
+	local pods = {seed = 52}
+	add(
+		"delonix_pods",
+		{
+			textures = {
+				albedo = {"pod", pods},
+				normal = {"pod", pods},
+				roughness = {"pod", pods},
+			},
+			material = leaves{DetailBending = "threads", BentNormals = false, DiffuseTransmission = 0},
+		}
+	)
+	local litter = {
+		seed = 54,
+		petals = 5,
+		stamens = 0,
+		density = 0.7,
+		flower_radius = 0.022,
+		color_fresh = {0.82, 0.08, 0.03},
+		color_faded = {0.9, 0.35, 0.15},
+		color_old = {0.4, 0.1, 0.05},
+	}
+	add(
+		"delonix_litter",
 		{
 			textures = {
 				albedo = {"flower_litter", litter},

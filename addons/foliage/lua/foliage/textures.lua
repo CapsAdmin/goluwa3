@@ -560,6 +560,61 @@ Surface surface_at(vec2 uv) {
 	}
 )
 textures.AddKind(
+	"pod",
+	{
+		cutout = true,
+		width = 512,
+		height = 1024,
+		defaults = {
+			atlas = 4,
+			pod_width = 0.05,
+			pod_top = 0.9,
+			stalk_width = 0.005,
+			curve = 0.03,
+			seeds = 18,
+			color_pod = {0.2, 0.12, 0.07},
+			color_edge = {0.12, 0.07, 0.04},
+			color_stalk = {0.28, 0.2, 0.12},
+			roughness = 0.6,
+			bump = 0.006,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	float aspect = SIZE.x / ATLAS / SIZE.y;
+	int tile = int(floor(uv.x * ATLAS));
+	vec2 q = vec2(fract(uv.x * ATLAS) * aspect, uv.y);
+	float pixel = 1.0 / SIZE.y;
+	Canvas canvas = canvas();
+	float bend = (rand(tile, 1) - 0.5) * 2.0 * CURVE;
+	float center = aspect * 0.5 + bend * sin(3.14159 * q.y) + sin(q.y * 11.0 + float(tile)) * 0.003;
+	float x = q.x - center;
+
+	if (q.y > POD_TOP) {
+		float stalk = coverage((STALK_WIDTH - abs(x)) / pixel);
+
+		if (stalk > 0.0) paint(canvas, COLOR_STALK, stalk, 0.6, ROUGHNESS, 0.0);
+
+		return finish(canvas);
+	}
+
+	float t = q.y / POD_TOP;
+	float half_width = POD_WIDTH * 0.5 * mix(0.85, 1.05, rand(tile, 2)) * pow(clamp(t * 12.0, 0.0, 1.0), 0.5) * pow(clamp((1.0 - t) * 10.0, 0.0, 1.0), 0.6);
+	float inside = coverage((half_width - abs(x)) / pixel);
+
+	if (inside > 0.0) {
+		float rel = abs(x) / max(half_width, 1e-5);
+		float seed = pow(abs(sin(t * SEEDS * 3.14159)), 2.0);
+		float grain = gnoise(vec2(x * 400.0, q.y * 60.0)) * 0.5 + 0.5;
+		vec3 c = mix(COLOR_POD, COLOR_EDGE, smoothstep(0.65, 1.0, rel)) * (0.8 + 0.25 * grain + 0.15 * seed * (1.0 - rel));
+		paint(canvas, c, inside, 0.5 + 0.25 * seed * (1.0 - rel) - rel * rel * 0.2, ROUGHNESS, 0.0);
+	}
+
+	return finish(canvas);
+}
+]],
+	}
+)
+textures.AddKind(
 	"flower_litter",
 	{
 		cutout = true,
@@ -772,6 +827,11 @@ textures.AddKind(
 			color_petal = {0.98, 0.84, 0.12},
 			color_petal_edge = {0.98, 0.9, 0.35},
 			color_center = {0.7, 0.35, 0.05},
+			standard = 0,
+			color_standard = {0.98, 0.92, 0.7},
+			color_streak = {0.75, 0.08, 0.05},
+			stamens = 0,
+			color_stamen = {0.8, 0.1, 0.06},
 			roughness = 0.55,
 			bump = 0.004,
 		},
@@ -814,10 +874,25 @@ void draw_raceme(inout Canvas canvas, vec2 q, vec2 start, vec2 dir, float len, i
 			if (inside > 0.0) {
 				float crinkle = gnoise(d * 7.0 + float(nid)) * 0.5 + 0.5;
 				vec3 c = mix(COLOR_PETAL, COLOR_PETAL_EDGE, smoothstep(0.5, 1.0, r / edge) * 0.5) * (0.8 + 0.3 * crinkle);
+				float lobe = mod(theta + 0.6283, TAU);
+
+				if (STANDARD > 0.0 && lobe < 1.2566) {
+					float streak = pow(abs(sin(lobe * 11.0 + crinkle * 2.0)), 3.0) * smoothstep(0.85, 0.15, r);
+					c = mix(c, mix(COLOR_STANDARD, COLOR_STREAK, streak), STANDARD);
+				}
+
 				c = mix(c, COLOR_CENTER, (1.0 - smoothstep(0.1, 0.3, r)) * 0.7);
 				paint(canvas, c, inside, 0.4 + 0.3 * crinkle + 0.3 * (1.0 - r), ROUGHNESS, 0.7);
 			}
 
+			for (int m = 0; m < int(STAMENS); m++) {
+				float angle = rand(nid, 20 + m) * TAU;
+				vec2 end = c + vec2(cos(angle), sin(angle)) * radius * mix(0.7, 1.15, rand(nid, 40 + m));
+				vec2 fs = segment(q, c, end);
+				float filament = coverage((pixel * 0.9 - fs.x) / pixel);
+
+				if (filament > 0.0) paint(canvas, COLOR_STAMEN * (0.8 + 0.3 * fs.y), filament, 0.8, ROUGHNESS, 0.5);
+			}
 		} else {
 			float fade = (t - bloom) / max(1.0 - bloom, 0.01);
 			float radius = BUD_RADIUS * (1.0 - 0.55 * fade) * mix(0.85, 1.15, rand(nid, 3));
