@@ -8,5 +8,6 @@ return gallery.Build{
 	rows = {
 		{"wall_base", "ledges", "contact", "placed"},
 		{"edges", "shelter", "ground", "tiles"},
+		{"lod"},
 	},
 }
