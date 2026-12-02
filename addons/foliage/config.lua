@@ -1,1 +1,1 @@
-return {dependencies = {"procedural", "saved_views"}}
+return {dependencies = {"procedural", "props", "saved_views"}}

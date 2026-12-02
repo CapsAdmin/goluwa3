@@ -8,7 +8,9 @@ local shapes = import("goluwa/render3d/model/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local foliage = import("lua/foliage/foliage.lua")
+local anchors = import("lua/foliage/anchors.lua")
 local gallery = import("lua/procedural/gallery.lua")
+local props = import("lua/props/props.lua")
 import("lua/saved_views.lua").SetScene()
 local UP = Vec3(0, 1, 0)
 local GOLDEN = math.rad(137.5)
@@ -31,6 +33,13 @@ local LIGHTS = {
 	wire_length = 110,
 	pitch = 0.26,
 }
+local STREET_NAMES = {
+	barringtonia = "CÂY LỘC VỪNG",
+	peltophorum = "CÂY LIM XẸT",
+	banyan = "CÂY ĐA",
+}
+local SIGN_HEIGHT = 1.9
+local SIGN_WHITE = {0.9, 0.93, 0.88}
 local state = {
 	seed = 1,
 	wind = 4,
@@ -62,6 +71,55 @@ do
 			seen[placement.category] = true
 			labels[#labels + 1] = {title = placement.category, position = Vec3(0, 0, placement.position.z + 3)}
 		end
+	end
+end
+
+local street_signs = 0
+
+-- the numbered green plate nailed to Vietnamese street trees, on the trunk side facing +z
+local function street_sign(parent, generator, config, position)
+	street_signs = street_signs + 1
+	local trunk = foliage.Build(generator, config).anchors.trunk
+	local point = anchors.TrunkPoint(trunk, SIGN_HEIGHT, 0, 1, 0.01)
+	local ent = Entity.New{Name = "foliage_gallery_sign", Parent = parent}
+	ent:AddComponent("transform"):SetPosition(position + point)
+	ent:AddComponent("visual"):SetModelPath(
+		props.RegisterModel(
+			("models/props/signs/foliage_gallery_%s_%d.lua"):format(generator, street_signs),
+			"sign",
+			{
+				size = {0.3, 0.22},
+				radius = 0.012,
+				color = {0.03, 0.3, 0.17},
+				age = 0.45,
+				border = {margin = 0.008, width = 0.005, color = SIGN_WHITE},
+				layers = {
+					{
+						text = STREET_NAMES[generator],
+						y = 0.058,
+						size = 0.032,
+						fit = 0.24,
+						color = SIGN_WHITE,
+					},
+					{
+						shape = "line",
+						points = {-0.135, 0.026, 0.135, 0.026},
+						width = 0.005,
+						color = SIGN_WHITE,
+					},
+					{text = tostring(street_signs), y = -0.038, size = 0.085, color = SIGN_WHITE},
+				},
+			}
+		)
+	)
+	return ent
+end
+
+for _, placement in ipairs(placements) do
+	local model = foliage.models[placement.path]
+
+	if STREET_NAMES[model.generator] then
+		street_sign(root, model.generator, model.config, placement.position)
 	end
 end
 
@@ -144,15 +202,21 @@ shapes.Box{
 	Material = shapes.Material{Color = Color(0.3, 0.3, 0.3, 1), Roughness = 0.9, Metallic = 0},
 	RigidBody = {MotionType = "static", Friction = 0.8, Restitution = 0},
 }
+local banyan_sign
 
 local function apply()
+	local banyan_config = {seed = state.seed, whitewash = state.whitewash and WHITEWASH}
+
+	if banyan_sign then banyan_sign:Remove() end
+
+	banyan_sign = street_sign(banyan, "banyan", banyan_config, Vec3(0, 0, 0))
 	banyan.visual:SetModelPath(
 		foliage.RegisterModel(
 			(
 				"models/foliage/trees/banyan_gallery_%d_%s.lua"
 			):format(state.seed, tostring(state.whitewash)),
 			"banyan",
-			{seed = state.seed, whitewash = state.whitewash and WHITEWASH}
+			banyan_config
 		)
 	)
 
