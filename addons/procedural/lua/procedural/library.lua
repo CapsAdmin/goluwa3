@@ -140,6 +140,7 @@ local function encode_model(namespace, parts)
 		header.physics = {body = parts.physics.body, children = children}
 	end
 
+	header.anchors = parts.anchors
 	local text = codec.Encode("luadata", header, true)
 	local raw = u32(#text) .. text .. table.concat(blobs)
 	local compressed, size = lz4.EncodeBlock(ffi.cast("const uint8_t *", raw), #raw)
@@ -204,6 +205,15 @@ function library.New(namespace)
 		local header = assert(codec.Decode("luadata", ffi.string(data + 4, length)))
 		local blob = data + 4 + length
 		local parts = {}
+		local chains = {}
+
+		local function shared_chain(chain)
+			if not chain then return nil end
+
+			local key = serialize(chain)
+			chains[key] = chains[key] or chain
+			return chains[key]
+		end
 
 		for i, info in ipairs(header.parts) do
 			local vertices = vertex_layout.ArrayType(info.vertex_count)
@@ -213,7 +223,7 @@ function library.New(namespace)
 			local polygon = Polygon3D.New()
 			polygon:UploadVertexArray(vertices, info.vertex_count, indices, info.index_count, true)
 			polygon:SetBendHeight(info.bend_height)
-			polygon:SetRootChain(info.root_chain)
+			polygon:SetRootChain(shared_chain(info.root_chain))
 			polygon:SetLODLevel(info.lod_level)
 			polygon:SetLODDistance(info.lod_distance)
 
@@ -243,6 +253,11 @@ function library.New(namespace)
 			end
 
 			parts.physics = {children = children, body = header.physics.body}
+		end
+
+		if header.anchors then
+			header.anchors.root_chain = shared_chain(header.anchors.root_chain)
+			parts.anchors = header.anchors
 		end
 
 		return parts
