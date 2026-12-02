@@ -108,14 +108,19 @@ local camera_block = {
 	},
 	UploadScope = "frame",
 }
+-- the surface pass takes its camera from the lighting block, as a separate camera block would put it one dynamic
+-- uniform buffer over the 15 a pipeline layout may have on nvidia
 local surface_uniform_buffers = model_pipeline.GetPBRUniformBuffers()
-table.insert(surface_uniform_buffers, 1, camera_block)
 table.insert(
 	surface_uniform_buffers,
+	1,
 	{
 		Name = "lighting_data",
 		Block = {
 			surface_lighting.block,
+			render3d.prev_camera_block,
+			surface_overlays.block,
+			exposure_compensation.block,
 			{"reflection_screenspace_roughness", "float"},
 			{"reflection_gi_start", "float"},
 			{"reflection_gi_end", "float"},
@@ -345,8 +350,8 @@ local passes = {
 			velocity = true,
 			instance_overlay = true,
 			effect_space = true,
-			camera_block_name = "translucent_camera",
-			uniform_buffers = {camera_block},
+			camera_block_name = "lighting_data",
+			uniform_buffers = {surface_uniform_buffers[1]},
 		},
 		Fragment = {
 			PushConstants = {
@@ -377,7 +382,7 @@ local passes = {
 				) .. [[
 				layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
 			]],
-			Shader = medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetFresnelGLSL() .. model_pipeline.BuildPBRSurfaceGlsl("translucent_camera", true) .. surface_overlays.GetGLSL("translucent_camera") .. exposure_compensation.GetGLSL() .. (
+			Shader = medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetFresnelGLSL() .. model_pipeline.BuildPBRSurfaceGlsl("lighting_data", true) .. surface_overlays.GetGLSL("lighting_data") .. exposure_compensation.GetGLSL() .. (
 					scene_hits.RAY_QUERY and
 					optical_rays.GetGLSL() or
 					""
@@ -415,8 +420,8 @@ local passes = {
 				}
 
 				vec2 get_screen_motion(vec3 world_pos, vec3 prev_world_pos) {
-					vec4 clip = translucent_camera.projection * translucent_camera.view * vec4(world_pos, 1.0);
-					vec4 prev_clip = translucent_camera.prev_projection * translucent_camera.prev_view * vec4(prev_world_pos, 1.0);
+					vec4 clip = lighting_data.projection * lighting_data.view * vec4(world_pos, 1.0);
+					vec4 prev_clip = lighting_data.prev_projection * lighting_data.prev_view * vec4(prev_world_pos, 1.0);
 
 					if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) return vec2(0.0);
 
@@ -597,7 +602,7 @@ local passes = {
 							unlit_emission = DisplayReferred ? unlit_emission * in_vertex_color.rgb * in_vertex_color.a : min(get_emissive(in_uv) * in_vertex_color.rgb, vec3(EMISSIVE_MAX_LUMINANCE)) * in_vertex_color.a * get_pre_exposure();
 						}
 
-						if (!DisplayReferred) unlit_emission *= effect_exposure_gain(translucent_camera.exposure_compensation_tex, color_model.ExposureCompensation);
+						if (!DisplayReferred) unlit_emission *= effect_exposure_gain(lighting_data.exposure_compensation_tex, color_model.ExposureCompensation);
 
 						unlit_emission += overlay_emissive * alpha * (VertexTint ? in_vertex_color.a : 1.0) * get_pre_exposure();
 						set_color(vec4(0.0));
@@ -895,7 +900,7 @@ local passes = {
 						if (VertexTint) {
 							emission = DisplayReferred ? emission * in_vertex_color.rgb * in_vertex_color.a : min(get_emissive(in_uv) * in_vertex_color.rgb, vec3(EMISSIVE_MAX_LUMINANCE)) * in_vertex_color.a * get_pre_exposure();
 						}
-						if (!DisplayReferred) emission *= effect_exposure_gain(translucent_camera.exposure_compensation_tex, color_model.ExposureCompensation);
+						if (!DisplayReferred) emission *= effect_exposure_gain(lighting_data.exposure_compensation_tex, color_model.ExposureCompensation);
 
 						vec3 specular = (direct_specular + ambient_specular) * specular_coverage * get_pre_exposure();
 
@@ -1109,8 +1114,8 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 		velocity = true,
 		instance_overlay = with_thickness or nil,
 		effect_space = with_thickness or nil,
-		camera_block_name = "translucent_camera",
-		uniform_buffers = {camera_block, multi_draw_block},
+		camera_block_name = uniform_buffers[1].Name,
+		uniform_buffers = {uniform_buffers[1], multi_draw_block},
 		batches_expr = "translucent_draw.batches",
 		instances_expr = "translucent_draw.instances",
 		prev_instances_expr = "translucent_draw.prev_instances",
@@ -1213,11 +1218,7 @@ do
 	register(SURFACE_VARIANTS, function(variant)
 		return build_multi_draw_pass(
 			sources.translucent_surface,
-			{
-				camera_block,
-				surface_uniform_buffers[#surface_uniform_buffers - 1],
-				surface_uniform_buffers[#surface_uniform_buffers],
-			},
+			{surface_uniform_buffers[1], surface_uniform_buffers[#surface_uniform_buffers]},
 			true,
 			scene_draw.GetVariantBits(variant)
 		)
