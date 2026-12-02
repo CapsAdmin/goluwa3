@@ -5,7 +5,7 @@ local furniture = import("lua/props/furniture.lua")
 local utility = {}
 local sin, cos, pi, sqrt = math.sin, math.cos, math.pi, math.sqrt
 
-local function add_cable(mesh, a, b, config, sag, wobble, radius, phase)
+local function add_cable(mesh, a, b, config, sag, wobble, radius, phase, pinned)
 	local dx, dy, dz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
 	local span = sqrt(dx * dx + dy * dy + dz * dz)
 	local hx, hz = dx, dz
@@ -27,7 +27,11 @@ local function add_cable(mesh, a, b, config, sag, wobble, radius, phase)
 			radius,
 			0,
 			phase,
-			1 - config.sway * sin(pi * t),
+			1 - config.sway * sin(pi * t) * (
+				pinned and
+				math.min(1, (1 - t) * 4) or
+				1
+			),
 		}
 	end
 
@@ -814,11 +818,59 @@ props.AddGenerator(
 							p[2] + h - drop_rng:Range(1.4, 2.4),
 							p[3] + drop_rng:Range(-0.15, 0.15),
 						}
-					local to = {
-						drop[2] + drop_rng:Range(-0.3, 0.3),
-						drop[3] + drop_rng:Range(-0.2, 0.2),
-						drop[4],
-					}
+					local wrap = drop[5]
+					local to
+
+					if wrap then
+						local angle = math.atan2(from[3] - wrap[2], from[1] - wrap[1]) + drop_rng:Range(-0.5, 0.5)
+						local rr = wrap[3] + 0.008
+						to = {
+							wrap[1] + cos(angle) * rr,
+							drop[3] + drop_rng:Range(-0.1, 0.1),
+							wrap[2] + sin(angle) * rr,
+						}
+						local turns = drop_rng:Range(1.2, 2.6)
+						local spin = drop_rng:Sign()
+						local lashing = {}
+						local steps = math.floor(turns * 24)
+
+						for k = 0, steps do
+							local a = angle + spin * k / steps * pi * 2 * turns
+							lashing[#lashing + 1] = {
+								wrap[1] + cos(a) * rr,
+								to[2] - k / steps * drop_rng:Range(0.03, 0.05) * turns,
+								wrap[2] + sin(a) * rr,
+								0.006,
+								0,
+								0,
+								1,
+							}
+						end
+
+						local last = lashing[#lashing]
+						local a = angle + spin * pi * 2 * turns + spin * 0.3
+						lashing[#lashing + 1] = {
+							wrap[1] + cos(a) * (
+								rr + 0.04
+							),
+							last[2] - 0.08,
+							wrap[2] + sin(a) * (
+								rr + 0.04
+							),
+							0.006,
+							0,
+							0,
+							1,
+						}
+						cables:Tube(lashing, {sides = 4, u_repeat = 1, v_length = 0.5, cap = true})
+					else
+						to = {
+							drop[2] + drop_rng:Range(-0.3, 0.3),
+							drop[3] + drop_rng:Range(-0.2, 0.2),
+							drop[4],
+						}
+					end
+
 					local span = sqrt((to[1] - from[1]) ^ 2 + (to[3] - from[3]) ^ 2)
 					add_cable(
 						cables,
@@ -828,7 +880,8 @@ props.AddGenerator(
 						span * config.sag * drop_rng:Range(1, 3),
 						drop_rng:Range(-0.2, 0.2),
 						0.006,
-						drop_rng:Next()
+						drop_rng:Next(),
+						wrap and 1
 					)
 				end
 			end
