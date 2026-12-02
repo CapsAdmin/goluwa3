@@ -20,6 +20,7 @@ How the 3D frame is put together and the invariants that are easy to break. `gol
 - Every pass sorted before `taa` is internal sized (`render3d.GetInternalRenderSize`, recreated by `UpdateInternalRenderSize`); passes from `taa` on are window sized. A pass can force `Resolution = "internal"`. `render3d.GetRenderSize()` is the internal size, `render.GetRenderImageSize()` the window.
 - A post pass that reads gbuffer textures must map its pixel into them (`(pixel + 0.5) * gbuffer_size / size`) or sample by uv, never `texelFetch` with its own pixel.
 - Material textures use a negative mip bias for the upscale ratio (`render3d.GetMaterialMipBias`, the camera block's `mip_bias`).
+- A surface whose look changes without moving (an animated emissive texture: LED screens, video) sets the material's `Reactive` (0..1). It reaches `taa_inputs` through a gbuffer field and joins the reactive mask that translucent emission feeds, so TAA keeps no history there; without it TAA takes the flipping pixels for jitter aliasing, keeps their history and smears them.
 - The camera's `Jitter` is in window pixels. `render3d.GetPreviousProjectionMatrix()` re-applies the current jitter, so velocities carry no jitter and must not be corrected for it. Previous frame textures at internal resolution are sampled at `uv - motion + (previous jitter - jitter) / viewport`.
 
 ## Conventions

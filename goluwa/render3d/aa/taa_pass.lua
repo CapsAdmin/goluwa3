@@ -123,10 +123,9 @@ return RenderPass.RegisterPass{
 					Block = {
 						render3d.camera_block,
 						render3d.prev_camera_block,
+						gbuffer_layout.block,
 						{"source_tex", "int"},
 						{"water_distance_tex", "int"},
-						{"depth_tex", "int"},
-						{"velocity_tex", "int"},
 						{"translucent_motion_tex", "int"},
 						{"translucent_additive_tex", "int"},
 						post_source.pre_exposure_block,
@@ -141,10 +140,6 @@ return RenderPass.RegisterPass{
 							render3d.IsPassEnabled("water") and
 							render3d.pipelines.water.framebuffers and
 							self:GetTextureIndex(render3d.pipelines.water:GetFramebuffer(frame % 2 + 1):GetAttachment("water_distance")) or
-							-1
-						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
-						block.velocity_tex = render3d.velocity_enabled:Get() and
-							self:GetTextureIndex(gbuffer_layout.GetTexture("velocity")) or
 							-1
 						block.translucent_motion_tex = render3d.IsPassEnabled("translucent") and
 							self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("motion")) or
@@ -173,7 +168,7 @@ return RenderPass.RegisterPass{
 					end,
 				},
 			},
-			Shader = REPROJECT_GLSL .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("inputs_data") .. EXPOSURE_GLSL .. screen_reconstruct.GetViewRayFromUVGLSL("inputs_data") .. screen_reconstruct.GetViewDepthGLSL("inputs_data") .. screen_reconstruct.GetViewPosGLSL("inputs_data") .. [[
+			Shader = REPROJECT_GLSL .. gbuffer_layout.GetDecodeGLSL("inputs_data") .. "\n" .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("inputs_data") .. EXPOSURE_GLSL .. screen_reconstruct.GetViewRayFromUVGLSL("inputs_data") .. screen_reconstruct.GetViewDepthGLSL("inputs_data") .. screen_reconstruct.GetViewPosGLSL("inputs_data") .. [[
 			void main() {
 				if (!pass_init()) return;
 				ivec2 size = textureSize(TEXTURE(inputs_data.depth_tex), 0);
@@ -216,14 +211,14 @@ return RenderPass.RegisterPass{
 					expected_depth = -1.0;
 				}
 
-				float reactive = 0.0;
+				float reactive = depth > 0.0 ? gbuffer_reactive(pixel) : 0.0;
 				float transparency = 0.0;
 
 				if (inputs_data.translucent_motion_tex != -1) {
 					vec4 translucent = texelFetch(TEXTURE(inputs_data.translucent_motion_tex), pixel, 0);
 					float coverage = min(translucent.b, 1.0);
 					float emission = dot(texelFetch(TEXTURE(inputs_data.translucent_additive_tex), pixel, 0).rgb, vec3(1.0));
-					reactive = max(smoothstep(0.0, 0.02, emission), 0.6 * smoothstep(0.0, 0.2, coverage));
+					reactive = max(reactive, max(smoothstep(0.0, 0.02, emission), 0.6 * smoothstep(0.0, 0.2, coverage)));
 
 					if (coverage > 0.0) {
 						vec2 translucent_motion = translucent.rg / translucent.b;

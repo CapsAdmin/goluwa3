@@ -58,3 +58,49 @@ T.Test3D("Graphics render3d taa keeps the sun disc filled and its surroundings f
 	T(dark)["=="](0)
 	T(hot)["=="](0)
 end)
+
+T.Test3D("Graphics render3d taa follows a reactive surface whose emission flips every frame", function(draw)
+	local shapes = import("goluwa/render3d/model/shapes.lua")
+	local Color = import("goluwa/structs/color.lua")
+	local passes = {}
+
+	for i, path in ipairs(PASSES) do
+		passes[i] = import(path)
+	end
+
+	render3d.Initialize{passes = passes}
+	test_scene.Reset{sun = {elevation = 30, azimuth = 0}}
+	local material = shapes.Material{
+		Color = Color(1, 1, 1, 1),
+		AlbedoAlphaIsEmissive = true,
+		EmissiveMultiplier = Color(1, 1, 1, 50),
+		Reactive = 1,
+	}
+	test_scene.Box{
+		name = "reactive_panel",
+		pos = Vec3(0, 3, -4),
+		size = Vec3(4, 4, 0.1),
+		material = material,
+	}
+	local camera = render3d.GetCamera()
+	camera:SetFOV(math.rad(40))
+	camera:SetPosition(Vec3(0, 3, 0))
+	camera:SetAngles{x = 0, y = 0, z = 0}
+	local bright, dark
+
+	for i = 1, 40 do
+		local lit = i % 2 == 0
+		material:SetEmissiveMultiplier(Color(1, 1, 1, lit and 50 or 0))
+		draw()
+
+		if i > 36 then
+			local scene = render3d.GetSceneColor("effects_post"):Download()
+			local value = luminance(scene, math.floor(scene.width / 2), math.floor(scene.height / 2))
+
+			if lit then bright = value else dark = value end
+		end
+	end
+
+	test_scene.Reset()
+	T(dark < bright * 0.1)["=="](true)
+end)
