@@ -12,7 +12,6 @@ local cluster_stream = import("goluwa/render3d/scene/cluster_stream.lua")
 local cluster_rt = import("goluwa/render3d/scene/cluster_rt.lua")
 local index_pool = import("goluwa/render3d/model/index_pool.lua")
 local lod = import("goluwa/render3d/model/lod.lua")
-local pvars = import("goluwa/cli/pvars.lua")
 local bridge = {}
 
 local function clear_row(id)
@@ -576,10 +575,6 @@ function bridge.UpdateVisual(visual, is_dynamic)
 						local scale = get_matrix_scale(entry.transform:GetWorldMatrix())
 						local previous = 0
 
-						if cut_material:HasVertexAnimation() then
-							previous = (pvars.Get("r_rt_deform_distance") + radius) / radius
-						end
-
 						for i = 1, #cuts do
 							previous = math.max(previous, cluster_lod.GetCutDistance(cuts[i], scale) / radius)
 							ratios[i] = previous
@@ -629,7 +624,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 					local cut = cuts[i]
 					cut.row = cut.row or meshes.GetCut(mesh_row, cut.index_buffer, cut.triangles)
 					count = count + 1
-					local _, _, cut_changed, cut_emitter_changed = sync_entry(
+					local cut_item, _, cut_changed, cut_emitter_changed = sync_entry(
 						visual,
 						list,
 						count,
@@ -647,6 +642,8 @@ function bridge.UpdateVisual(visual, is_dynamic)
 					)
 					changed = cut_changed or changed
 					emitter_changed = cut_emitter_changed or emitter_changed
+					-- a bending cut gets its own bent copies, so the ray traced shape follows the cut like the raster's
+					set_part(cut_item, cut.row, material, polygon3d)
 				end
 			end
 		else
