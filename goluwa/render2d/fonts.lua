@@ -300,8 +300,12 @@ do
 		local resolve = self.callbacks.resolve
 		local reject = self.callbacks.reject
 		local url = (
-			"https://fonts.googleapis.com/css?family=%s:%d"
-		):format(name:gsub(" ", "+"), weight)
+				"https://fonts.googleapis.com/css?family=%s:%d"
+			):format(name:gsub(" ", "+"), weight) .. (
+				options.subset and
+				"&subset=" .. options.subset or
+				""
+			)
 		local headers = {
 			["User-Agent"] = "Mozilla/5.0 (Linux; U; Android 2.2; en-us; Nexus One Build/FRF91) AppleWebKit/533.1 (KHTML, like Gecko) Version/4.0 Mobile Safari/533.1",
 		}
@@ -346,7 +350,13 @@ do
 	end)
 
 	function fonts.DownloadGoogleFont(options)
-		local key = options.name .. ":" .. (options.weight or "regular")
+		local key = options.name .. ":" .. (
+				options.weight or
+				"regular"
+			) .. ":" .. (
+				options.subset or
+				""
+			)
 		return _Download(key, options)
 	end
 end
