@@ -51,6 +51,11 @@ radiance.specular_emitter_roughness = pvars.Setup2{
 	default = 0.2,
 	help = "perceptual roughness from which the specular rays leave emissive surfaces to emitter samples (the light tree, as the diffuse rays sample them), each weighed by the specular lobe. a ray finds a small emitter rarely, and a sample reaches it directly",
 }
+radiance.emitter_cutoff = pvars.Setup2{
+	key = "radiance_emitter_cutoff",
+	default = 64,
+	help = "a diffuse ray draws emitter samples with the probability bound / (this x the light its pixel already has, direct and indirect), at most 1, and counts the ones it draws that much more, so the mean holds. the bound sums the top of the light tree and overstates emitters near their boxes many times, so useful values are well above 1: in daylight most pixels skip the light tree, at night they still draw it near lamps. 0 always draws them",
+}
 radiance.RAY_SHARES = {every = 1, half = 2, quarter = 4}
 radiance.rays = pvars.Setup2{
 	key = "radiance_rays",

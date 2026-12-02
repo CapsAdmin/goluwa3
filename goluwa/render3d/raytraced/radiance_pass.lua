@@ -133,6 +133,8 @@ local function restir_uniform(trace, filter_iteration)
 		{"specular_tracking", "int"},
 		{"brdf_lut_tex", "int"},
 		{"specular_emitter_roughness", "float"},
+		{"emitter_cutoff", "float"},
+		{"direct_light_tex", "int"},
 		{"specular_history_a_tex", "int"},
 		{"specular_history_b_tex", "int"},
 		{"specular_history_c_tex", "int"},
@@ -269,6 +271,9 @@ local function restir_uniform(trace, filter_iteration)
 			block.candidate_hit_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 5))
 			block.specular_tracking = radiance.specular_tracking:Get() and 1 or 0
 			block.specular_emitter_roughness = radiance.specular_emitter_roughness:Get()
+			block.emitter_cutoff = radiance.emitter_cutoff:Get()
+			local direct = render3d.pipelines.lighting_direct
+			block.direct_light_tex = direct and self:GetTextureIndex(direct:GetFramebuffer(1):GetAttachment(2)) or -1
 			block.specular_history_a_tex = self:GetTextureIndex(attachment("radiance_specular_emitters_spatial", previous, 1))
 			block.specular_history_b_tex = self:GetTextureIndex(attachment("radiance_specular_emitters_spatial", previous, 2))
 			block.specular_history_c_tex = self:GetTextureIndex(attachment("radiance_specular_emitters_spatial", previous, 3))
@@ -2060,7 +2065,17 @@ local function pass_candidates()
 				int emitter_count = radiance_cache_data.radiance_cache_emitter_count;
 				int emitter_triangles[EMITTER_CANDIDATES];
 				float emitter_weights[EMITTER_CANDIDATES];
-				bool have_emitters = emitter_count > 0 && emitter_candidates(uint(pos.y * size.x + pos.x), frame, origin, N, 0.05, emitter_triangles, emitter_weights);
+				float emitter_share = 1.0;
+
+				if (emitter_count > 0 && restir_data.emitter_cutoff > 0.0) {
+					float history = luminance(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb);
+
+					if (restir_data.direct_light_tex != -1) history += texelFetch(TEXTURE(restir_data.direct_light_tex), gpos, 0).a / get_previous_pre_exposure();
+
+					if (history > 0.0) emitter_share = min(emitter_bound(origin, N, 0.05) / (restir_data.emitter_cutoff * RESTIR_PI * history), 1.0);
+				}
+
+				bool have_emitters = emitter_count > 0 && restir_random(pos, 53u) < emitter_share && emitter_candidates(uint(pos.y * size.x + pos.x), frame, origin, N, 0.05, emitter_triangles, emitter_weights);
 
 				if ((flags & RADIANCE_RAY_DIFFUSE) != 0u) {
 					uvec4 diffuse_b = imageLoad(diffuse_ray, pos);
@@ -2143,7 +2158,7 @@ local function pass_candidates()
 							if (restir_data.light_transmittance != 0) L *= get_light_transmittance(origin, L_dir, dist, 0.0, true, false);
 
 							float target = luminance(L) * cosine;
-							float w = target * weight / (max(emitter_luminance(e, tri), 1e-6) * max(cosine, 1e-3));
+							float w = target * weight / (max(emitter_luminance(e, tri), 1e-6) * max(cosine, 1e-3) * emitter_share);
 
 							if (w > 0.0 && !isinf(w)) {
 								w_sum += w;

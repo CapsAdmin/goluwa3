@@ -901,6 +901,18 @@ function emitters.GetGLSL()
 			return 0.5 * (path.x + path.y);
 		}
 
+		// about what every emitter together sends to origin, from a few levels down the light tree where the boxes start to fit the emitters
+		float emitter_bound(vec3 origin, vec3 normal, float radius) {
+			uint first = min(16u, emitter_words[2]);
+			float sum = 0.0;
+
+			for (uint node = first; node < first * 2u; node++) {
+				sum += emitter_node_importance(node, origin, normal, radius).x;
+			}
+
+			return sum;
+		}
+
 		bool emitter_candidates(uint index, uint frame, vec3 origin, vec3 normal, float radius, out int triangles[EMITTER_CANDIDATES], out float weights[EMITTER_CANDIDATES]) {
 			bool found = false;
 

@@ -376,7 +376,8 @@ return RenderPass.RegisterPass{
 				vec3 direct_specular;
 				vec3 direct_diffuse = get_direct_light(surface, direct_specular);
 				imageStore(out_direct_diffuse, pos, vec4(min(direct_diffuse * get_pre_exposure(), vec3(65504.0)), screen_shadow_term));
-				imageStore(out_direct_specular, pos, vec4(min(direct_specular * get_pre_exposure(), vec3(65504.0)), 0.0));
+				// alpha: the direct diffuse light without the albedo, which the next frame's gi weighs emitters against
+				imageStore(out_direct_specular, pos, vec4(min(direct_specular * get_pre_exposure(), vec3(65504.0)), min(luminance(direct_diffuse) / max(luminance(surface.albedo), 0.04) * get_pre_exposure(), 65504.0)));
 			}
 		]],
 		},
