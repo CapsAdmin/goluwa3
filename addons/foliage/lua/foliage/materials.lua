@@ -379,6 +379,71 @@ do
 	)
 end
 
+do
+	local trunk = bark{
+		seed = 43,
+		style = 5,
+		rings = 12,
+		dots = 90,
+		spots = 0.25,
+		color_bark = {0.36, 0.33, 0.29},
+		color_ridge = {0.45, 0.42, 0.37},
+		color_crack = {0.18, 0.16, 0.13},
+		lichen = 0.2,
+		color_lichen = {0.48, 0.5, 0.42},
+		color_spot = {0.52, 0.52, 0.48},
+		roughness = 0.8,
+	}
+	add("peltophorum_bark", trunk)
+	add("peltophorum_bark_whitewash", whitewashed(trunk, {whitewash_relief = 0.8}))
+	local shape = {seed = 40}
+	add(
+		"peltophorum_leaves",
+		{
+			textures = {
+				albedo = {"bipinnate", shape},
+				normal = {"bipinnate", shape},
+				roughness = {"bipinnate", shape},
+				transmission = {"bipinnate", shape},
+			},
+			material = leaves{DiffuseTransmission = 0.4},
+		}
+	)
+	local panicle = {seed = 41}
+	add(
+		"peltophorum_flowers",
+		{
+			textures = {
+				albedo = {"panicle", panicle},
+				normal = {"panicle", panicle},
+				roughness = {"panicle", panicle},
+				transmission = {"panicle", panicle},
+			},
+			material = leaves{DiffuseTransmission = 0.5, TransmissionColor = Color(1.1, 0.9, 0.3, 1)},
+		}
+	)
+	local litter = {
+		seed = 42,
+		petals = 5,
+		stamens = 0,
+		density = 0.6,
+		color_fresh = {0.95, 0.72, 0.04},
+		color_faded = {0.88, 0.7, 0.25},
+		color_old = {0.5, 0.33, 0.1},
+	}
+	add(
+		"peltophorum_litter",
+		{
+			textures = {
+				albedo = {"flower_litter", litter},
+				normal = {"flower_litter", litter},
+				roughness = {"flower_litter", litter},
+			},
+			material = {MetallicMultiplier = 0, SpecularMultiplier = 0.5, AlphaTest = true},
+		}
+	)
+end
+
 add(
 	"twig_bark",
 	bark{

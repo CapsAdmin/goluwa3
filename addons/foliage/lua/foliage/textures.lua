@@ -572,6 +572,7 @@ textures.AddKind(
 			clumping = 0.5,
 			flower_radius = 0.018,
 			stamens = 16,
+			petals = 0,
 			color_fresh = {0.72, 0.04, 0.08},
 			color_faded = {0.86, 0.42, 0.48},
 			color_old = {0.36, 0.1, 0.07},
@@ -603,6 +604,16 @@ Surface surface_at(vec2 uv) {
 
 			if (length(p - center) > radius * 1.1) continue;
 
+			for (int k = 0; k < int(PETALS); k++) {
+				float angle = (float(k) + rand(id, 90 + k) * 0.4) / PETALS * TAU + rand(id, 6) * TAU;
+				vec2 out_dir = vec2(cos(angle), sin(angle));
+				vec2 d = p - center - out_dir * radius * 0.5;
+				float r = length(vec2(dot(d, out_dir) / 0.5, dot(d, vec2(-out_dir.y, out_dir.x)) / 0.4)) / radius;
+				float cover = coverage((1.0 - r) * radius * 0.4 / pixel);
+
+				if (cover > 0.0) paint(canvas, color * (0.8 + 0.3 * (1.0 - r)), cover, 0.5 + 0.3 * (1.0 - r), ROUGHNESS, 0.2);
+			}
+
 			for (int k = 0; k < int(STAMENS); k++) {
 				float angle = rand(id, 10 + k) * TAU;
 				vec2 end = center + vec2(cos(angle), sin(angle)) * radius * mix(0.5, 1.0, rand(id, 40 + k));
@@ -618,6 +629,234 @@ Surface surface_at(vec2 uv) {
 		}
 	}
 
+	return finish(canvas);
+}
+]],
+	}
+)
+textures.AddKind(
+	"bipinnate",
+	{
+		cutout = true,
+		width = 2048,
+		height = 512,
+		defaults = {
+			atlas = 4,
+			leaves = 3,
+			leaf_length = 0.8,
+			leaf_spread = 0.7,
+			twig_length = 0.1,
+			pinnae = 8,
+			pinna_length = 0.17,
+			pinna_angle = 1.1,
+			pinnule_spacing = 0.012,
+			pinnule_length = 0.024,
+			pinnule_width = 0.009,
+			pinnule_slope = 0.35,
+			rachis_width = 0.004,
+			color_dark = {0.08, 0.2, 0.05},
+			color_light = {0.2, 0.36, 0.1},
+			color_rachis = {0.3, 0.32, 0.14},
+			color_twig = {0.3, 0.24, 0.17},
+			roughness = 0.5,
+			bump = 0.004,
+		},
+		glsl = [[
+vec2 rotate(vec2 v, float a) {
+	return vec2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a));
+}
+
+void draw_pinna(inout Canvas canvas, vec2 p, vec2 base, vec2 dir, float len, int id, float pixel) {
+	vec2 d = p - base;
+	vec2 across = vec2(-dir.y, dir.x);
+	float s = dot(d, dir);
+	float a = dot(d, across);
+
+	if (s < -PINNULE_LENGTH || s > len + PINNULE_LENGTH || abs(a) > PINNULE_LENGTH * 1.2) return;
+
+	float axis = coverage((RACHIS_WIDTH * 0.5 - abs(a)) / pixel) * step(0.0, s) * step(s, len);
+
+	if (axis > 0.0) paint(canvas, COLOR_RACHIS, axis, 0.6, ROUGHNESS + 0.1, 0.3);
+
+	float side = a < 0.0 ? -1.0 : 1.0;
+	vec2 pdir = normalize(across * side + dir * PINNULE_SLOPE);
+	float l = abs(a) / dot(pdir, across * side);
+	float k0 = floor((s - l * dot(pdir, dir)) / PINNULE_SPACING - 0.5);
+	float count = floor(len / PINNULE_SPACING);
+
+	for (int j = -1; j <= 1; j++) {
+		float k = k0 + float(j);
+
+		if (k < 0.0 || k >= count) continue;
+
+		float sk = (k + 0.5) * PINNULE_SPACING;
+		int pid = id * 97 + int(k) * 2 + (side > 0.0 ? 1 : 0);
+		float plen = PINNULE_LENGTH * mix(0.85, 1.05, rand(pid, 1)) * (1.0 - 0.5 * smoothstep(0.55, 1.0, sk / len));
+		vec2 q = d - dir * sk;
+		float x = dot(q, pdir) / plen;
+		float y = dot(q, vec2(-pdir.y, pdir.x));
+		float w = PINNULE_WIDTH * 0.5 * pow(clamp(x * (1.0 - x) * 4.0, 0.0, 1.0), 0.3) * (x < 0.5 ? 1.0 : 1.0 - 0.3 * (x - 0.5));
+		float inside = coverage((w - abs(y)) / pixel) * step(0.0, x) * step(x, 1.0);
+
+		if (inside > 0.0) {
+			float rel = abs(y) / max(w, 1e-5);
+			vec3 c = mix(COLOR_DARK, COLOR_LIGHT, 0.3 + 0.5 * rand(pid, 2) + 0.2 * x);
+			c = mix(c, COLOR_RACHIS, (1.0 - smoothstep(0.0, 0.2, rel)) * 0.3);
+			paint(canvas, c * mix(1.0, 0.85, rel * rel), inside, 0.6 - rel * rel * 0.3, ROUGHNESS, 1.0);
+		}
+	}
+}
+
+Surface surface_at(vec2 uv) {
+	int tile = int(floor(uv.x * ATLAS));
+	vec2 p = vec2(fract(uv.x * ATLAS), uv.y);
+	float pixel = 1.0 / SIZE.y;
+	int stream = tile * 211;
+	Canvas canvas = canvas();
+	vec2 base = vec2(0.5, 0.0);
+	vec2 top = vec2(0.5 + (rand(stream, 0) - 0.5) * 0.04, TWIG_LENGTH);
+	vec2 twig = segment(p, base, top);
+	float twig_cover = coverage((RACHIS_WIDTH * 1.4 - twig.x) / pixel);
+
+	if (twig_cover > 0.0) paint(canvas, COLOR_TWIG, twig_cover, 0.7, ROUGHNESS + 0.2, 0.0);
+
+	for (int i = 0; i < int(LEAVES); i++) {
+		int id = stream + i * 17 + 1;
+		float spread = LEAVES > 1.0 ? float(i) / (LEAVES - 1.0) * 2.0 - 1.0 : 0.0;
+		vec2 dir = rotate(vec2(0.0, 1.0), spread * LEAF_SPREAD + (rand(id, 0) - 0.5) * 0.2);
+		vec2 start = mix(base, top, mix(0.4, 1.0, rand(id, 1)));
+		float len = LEAF_LENGTH * mix(0.8, 1.0, rand(id, 2)) * (1.0 - 0.25 * abs(spread));
+		vec2 rachis = segment(p, start, start + dir * len);
+
+		if (rachis.x > PINNA_LENGTH * len + PINNULE_LENGTH + 0.01) continue;
+
+		float rachis_cover = coverage((RACHIS_WIDTH * (1.0 - 0.5 * rachis.y) - rachis.x) / pixel);
+
+		if (rachis_cover > 0.0) paint(canvas, COLOR_RACHIS, rachis_cover, 0.7, ROUGHNESS + 0.1, 0.3);
+
+		for (int k = 0; k < int(PINNAE); k++) {
+			float t = mix(0.14, 0.96, (float(k) + 0.5) / PINNAE);
+			float plen = PINNA_LENGTH * len * (0.55 + 0.45 * sin(3.14159 * mix(0.2, 0.9, t)));
+
+			for (int side = 0; side < 2; side++) {
+				float sign_ = side == 0 ? -1.0 : 1.0;
+				int pin = id * 31 + k * 2 + side;
+				vec2 pdir = rotate(dir, sign_ * (PINNA_ANGLE + (rand(pin, 0) - 0.5) * 0.2));
+				draw_pinna(canvas, p, start + dir * len * (t + (side == 0 ? 0.0 : 0.02)), pdir, plen, pin, pixel);
+			}
+		}
+	}
+
+	return finish(canvas);
+}
+]],
+	}
+)
+textures.AddKind(
+	"panicle",
+	{
+		cutout = true,
+		width = 1024,
+		height = 1024,
+		defaults = {
+			atlas = 2,
+			branches = 9,
+			branch_length = 0.42,
+			axis_width = 0.005,
+			node_spacing = 0.032,
+			flower_radius = 0.036,
+			bud_radius = 0.013,
+			bloom = 0.4,
+			color_stem = {0.36, 0.22, 0.12},
+			color_bud = {0.42, 0.22, 0.09},
+			color_petal = {0.98, 0.84, 0.12},
+			color_petal_edge = {0.98, 0.9, 0.35},
+			color_center = {0.7, 0.35, 0.05},
+			roughness = 0.55,
+			bump = 0.004,
+		},
+		glsl = [[
+void draw_raceme(inout Canvas canvas, vec2 q, vec2 start, vec2 dir, float len, int id, float bloom, float pixel) {
+	vec2 st = segment(q, start, start + dir * len);
+
+	if (st.x > FLOWER_RADIUS * 1.6) return;
+
+	float stem = coverage((AXIS_WIDTH * 0.6 * (1.0 - 0.6 * st.y) - st.x) / pixel);
+
+	if (stem > 0.0) paint(canvas, COLOR_STEM, stem, 0.6, ROUGHNESS + 0.1, 0.1);
+
+	float s = st.y * len;
+	float k0 = floor(s / NODE_SPACING);
+	float count = floor(len / NODE_SPACING);
+	vec2 across = vec2(-dir.y, dir.x);
+
+	for (int j = -3; j <= 3; j++) {
+		float k = k0 + float(j);
+
+		if (k < 0.0 || k >= count) continue;
+
+		int nid = id * 53 + int(k);
+		float t = (k + 0.5) / count;
+		float side = mod(k, 2.0) < 1.0 ? -1.0 : 1.0;
+
+		if (t < bloom) {
+			float radius = FLOWER_RADIUS * mix(0.75, 1.1, rand(nid, 0));
+			vec2 c = start + dir * (k + 0.5) * NODE_SPACING + across * side * radius * mix(0.2, 0.7, rand(nid, 1));
+			vec2 d = (q - c) / radius;
+			float r = length(d);
+
+			if (r > 1.2) continue;
+
+			float theta = atan(d.y, d.x) + rand(nid, 2) * TAU;
+			float edge = (0.62 + 0.38 * pow(abs(cos(theta * 2.5)), 0.6)) * (1.0 + 0.07 * sin(theta * 23.0 + float(nid)));
+			float inside = coverage((edge - r) * radius / pixel);
+
+			if (inside > 0.0) {
+				float crinkle = gnoise(d * 7.0 + float(nid)) * 0.5 + 0.5;
+				vec3 c = mix(COLOR_PETAL, COLOR_PETAL_EDGE, smoothstep(0.5, 1.0, r / edge) * 0.5) * (0.8 + 0.3 * crinkle);
+				c = mix(c, COLOR_CENTER, (1.0 - smoothstep(0.1, 0.3, r)) * 0.7);
+				paint(canvas, c, inside, 0.4 + 0.3 * crinkle + 0.3 * (1.0 - r), ROUGHNESS, 0.7);
+			}
+
+		} else {
+			float fade = (t - bloom) / max(1.0 - bloom, 0.01);
+			float radius = BUD_RADIUS * (1.0 - 0.55 * fade) * mix(0.85, 1.15, rand(nid, 3));
+			vec2 c = start + dir * (k + 0.5) * NODE_SPACING + across * side * radius * 0.8;
+			float r = length(q - c) / radius;
+			float inside = coverage((1.0 - r) * radius / pixel);
+
+			if (inside > 0.0) paint(canvas, COLOR_BUD * (0.7 + 0.45 * (1.0 - r)), inside, 1.0 - r * r * 0.5, ROUGHNESS + 0.2, 0.1);
+		}
+	}
+}
+
+Surface surface_at(vec2 uv) {
+	float aspect = SIZE.x / ATLAS / SIZE.y;
+	int tile = int(floor(uv.x * ATLAS));
+	vec2 q = vec2(fract(uv.x * ATLAS) * aspect, uv.y);
+	float pixel = 1.0 / SIZE.y;
+	int stream = tile * 997;
+	Canvas canvas = canvas();
+	vec2 a0 = vec2(aspect * 0.5, 0.0);
+	vec2 a1 = vec2(aspect * 0.5 + (rand(stream, 1) - 0.5) * 0.06, 0.97);
+	vec2 axis_dir = normalize(a1 - a0);
+	vec2 axis = segment(q, a0, mix(a0, a1, 0.72));
+	float axis_cover = coverage((AXIS_WIDTH * (1.0 - 0.4 * axis.y) - axis.x) / pixel);
+
+	if (axis_cover > 0.0) paint(canvas, COLOR_STEM, axis_cover, 0.6, ROUGHNESS + 0.1, 0.1);
+
+	for (int b = 0; b < int(BRANCHES); b++) {
+		int id = stream + b * 13 + 1;
+		float t = mix(0.06, 0.66, (float(b) + rand(id, 0) * 0.6) / BRANCHES);
+		float side = b % 2 == 0 ? 1.0 : -1.0;
+		float angle = side * mix(0.6, 1.0, rand(id, 1));
+		vec2 dir = vec2(axis_dir.x * cos(angle) - axis_dir.y * sin(angle), axis_dir.x * sin(angle) + axis_dir.y * cos(angle));
+		float len = BRANCH_LENGTH * (1.0 - t * 0.7) * mix(0.75, 1.1, rand(id, 2));
+		len = min(len, (side > 0.0 ? aspect - a0.x : a0.x) / max(abs(dir.x), 0.2) - FLOWER_RADIUS);
+		draw_raceme(canvas, q, mix(a0, a1, t), dir, len, id, BLOOM * mix(0.6, 1.3, rand(id, 3)), pixel);
+	}
+
+	draw_raceme(canvas, q, mix(a0, a1, 0.66), axis_dir, 0.97 * 0.34, stream + 500, BLOOM * 0.6, pixel);
 	return finish(canvas);
 }
 ]],
