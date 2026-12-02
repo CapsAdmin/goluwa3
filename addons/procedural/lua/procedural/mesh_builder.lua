@@ -580,7 +580,7 @@ do
 		return cross(a, b, p) >= 0 and cross(b, c, p) >= 0 and cross(c, a, p) >= 0
 	end
 
-	function MeshBuilder.Triangulate(contours)
+	function MeshBuilder.Rings(contours)
 		local points, rings = {}, {}
 
 		for r, contour in ipairs(contours) do
@@ -606,6 +606,11 @@ do
 			rings[r] = ring
 		end
 
+		return points, rings
+	end
+
+	function MeshBuilder.Triangulate(contours)
+		local points, rings = MeshBuilder.Rings(contours)
 		local merged = {}
 
 		for i, index in ipairs(rings[1]) do
@@ -837,7 +842,15 @@ do
 	end
 
 	function MeshBuilder:Slab(contours, depth, map, tile, options)
-		local points, triangles, rings = MeshBuilder.Triangulate(contours)
+		local capped = not (options and options.start_cap == false and options.end_cap == false)
+		local points, triangles, rings
+
+		if capped then
+			points, triangles, rings = MeshBuilder.Triangulate(contours)
+		else
+			points, rings = MeshBuilder.Rings(contours)
+		end
+
 		local first = self.vertex_count
 		local joined = options and options.joined
 		local u_offset = options and options.u_offset or 0
