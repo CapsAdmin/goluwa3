@@ -130,7 +130,8 @@ do
 		end
 
 		if self.is_resolved then
-			return list.pack(on_resolve(unpack(self.resolved_values)))[1]
+			on_resolve(unpack(self.resolved_values))
+			return child
 		end
 
 		list.insert(self.funcs.resolved, on_resolve)
