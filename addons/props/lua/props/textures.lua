@@ -628,4 +628,64 @@ Surface surface_at(vec2 uv) {
 ]],
 	}
 )
+textures.AddKind(
+	"wire_guard",
+	{
+		cutout = true,
+		width = 1024,
+		height = 1024,
+		defaults = {
+			style = 0,
+			color = {0.05, 0.05, 0.05},
+			roughness = 0.45,
+			bump = 0.002,
+			rings = 18,
+			twist = 5,
+			spokes = 12,
+			spoke_curve = 1,
+			wire = 0.0075,
+			spoke_wire = 0.009,
+			hole = 0.17,
+			soft = 0.002,
+		},
+		glsl = [[
+float wire_cover(float d, float half_width) {
+	return 1.0 - smoothstep(half_width - SOFT, half_width + SOFT, d);
+}
+
+float wire_height(float d, float half_width) {
+	return sqrt(max(0.0, 1.0 - (d * d) / (half_width * half_width)));
+}
+
+Surface surface_at(vec2 uv) {
+	vec2 p = (uv - 0.5) * 2.0;
+	float r = length(p);
+	float theta = atan(p.y, p.x);
+	float span = 1.0 - HOLE;
+	float ring_d;
+#if STYLE == 0
+	ring_d = abs(fract((r - HOLE) / span * RINGS + 0.5) - 0.5) * span / RINGS;
+#else
+	ring_d = 1e9;
+	float g = TWIST / 6.2831853;
+
+	for (int k = -1; k <= 1; k += 2) {
+		float f = (r - HOLE) / span * RINGS + float(k) * theta * g;
+		float grad = sqrt(pow(RINGS / span, 2.0) + pow(g / max(r, 1e-3), 2.0));
+		ring_d = min(ring_d, abs(fract(f + 0.5) - 0.5) / grad);
+	}
+#endif
+	float inner_d = abs(r - HOLE);
+	float spoke_d = abs(fract((theta + SPOKE_CURVE * r) * SPOKES / 6.2831853 + 0.5) - 0.5) * 6.2831853 / SPOKES * r;
+	float inside = step(HOLE, r) * step(r, 1.0);
+	float ring = wire_cover(ring_d, WIRE * 0.5) * inside;
+	float spoke = wire_cover(spoke_d, SPOKE_WIRE * 0.5) * step(HOLE * 0.8, r) * step(r, 1.0);
+	float inner = wire_cover(inner_d, SPOKE_WIRE * 0.6) * step(r, 1.0);
+	float height = max(max(ring * wire_height(ring_d, WIRE * 0.5), spoke * wire_height(spoke_d, SPOKE_WIRE * 0.5)), inner * wire_height(inner_d, SPOKE_WIRE * 0.6));
+	float alpha = max(max(ring, spoke), inner);
+	return surface(COLOR * (0.8 + 0.3 * height), alpha, 0.5 + height * 0.5, ROUGHNESS - height * 0.1, 0.0);
+}
+]],
+	}
+)
 return textures

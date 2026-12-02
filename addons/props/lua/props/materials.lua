@@ -162,6 +162,106 @@ surface(
 	},
 	{name = "metal_painted_green", config = PAINTED_METAL}
 )
+surface(
+	"metal",
+	{
+		seed = 70,
+		color = {0.04, 0.04, 0.04},
+		brushed = 0,
+		roughness = 0.45,
+		scratches = 0.3,
+		stains = 0.15,
+	},
+	{name = "metal_painted_black", config = PAINTED_METAL}
+)
+surface(
+	"plastic",
+	{seed = 71, color = {0.03, 0.03, 0.03}, roughness = 0.35},
+	{name = "plastic_black", config = PLAIN}
+)
+surface(
+	"plastic",
+	{seed = 72, color = {0.95, 0.4, 0.04}, roughness = 0.35, dirt = 0.15},
+	{name = "plastic_orange", config = PLAIN}
+)
+surface(
+	"plastic",
+	{seed = 73, color = {0.58, 0.6, 0.62}, roughness = 0.28, dirt = 0.15},
+	{name = "plastic_silver", config = PLAIN}
+)
+surface(
+	"plastic",
+	{seed = 74, color = {0.35, 0.18, 0.08}, roughness = 0.3, scuffs = 0.1},
+	{name = "plastic_brown", config = PLAIN}
+)
+
+do
+	local GUARD = {
+		MetallicMultiplier = 0,
+		SpecularMultiplier = 0.5,
+		Chipping = 0.8,
+		AlphaTest = true,
+		DoubleSided = true,
+	}
+
+	for _, guard in ipairs{
+		{
+			"fan_guard_weave_black",
+			{
+				seed = 75,
+				style = 1,
+				rings = 28,
+				twist = 7,
+				spokes = 12,
+				spoke_curve = 1.2,
+				hole = 0.17,
+			},
+		},
+		{
+			"fan_guard_back_black",
+			{seed = 76, rings = 16, spokes = 12, spoke_curve = 0, hole = 0.3},
+		},
+		{
+			"fan_guard_rings_black",
+			{
+				seed = 77,
+				rings = 15,
+				spokes = 12,
+				spoke_curve = 1.4,
+				wire = 0.01,
+				spoke_wire = 0.012,
+				hole = 0.22,
+			},
+		},
+		{
+			"fan_guard_back_rings_black",
+			{
+				seed = 78,
+				rings = 13,
+				spokes = 12,
+				spoke_curve = 0,
+				wire = 0.01,
+				spoke_wire = 0.012,
+				hole = 0.36,
+			},
+		},
+		{
+			"fan_guard_net_black",
+			{
+				seed = 79,
+				style = 1,
+				rings = 30,
+				twist = 9,
+				spokes = 6,
+				spoke_curve = 1.8,
+				wire = 0.006,
+				hole = 0.17,
+			},
+		},
+	} do
+		surface("wire_guard", guard[2], {name = guard[1], config = GUARD, surface = "metal"})
+	end
+end
 
 for name, terrazzo in pairs{
 	terrazzo_red = {seed = 21, color = {0.56, 0.17, 0.12}},
