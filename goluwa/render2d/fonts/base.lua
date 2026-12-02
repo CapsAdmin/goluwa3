@@ -304,7 +304,6 @@ local function build_glyph_metrics(self, g, code)
 		bitmap_left = g.x_min * scale,
 		bitmap_top = self:GetAscent() - (g.y_max * scale),
 		glyph_data = g,
-		poly = g.poly,
 		font_path = self.FontPath,
 		char_code = code,
 		units_per_em = g.units_per_em,

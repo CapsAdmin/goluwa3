@@ -365,14 +365,12 @@ local function build_glyph(font_obj, ascent, inv_upem, char_code)
 		if not dominated then table.insert(unique_contours, c) end
 	end
 
-	local poly = nil
+	local triangles = nil
 
 	if #unique_contours > 0 then
-		local final_triangles = math2d.TriangulateContoursEvenOdd(unique_contours)
+		triangles = math2d.TriangulateContoursEvenOdd(unique_contours)
 
-		if #final_triangles > 0 then
-			poly = Polygon2D.FromTriangleCoordinates(final_triangles)
-		end
+		if #triangles == 0 then triangles = nil end
 	end
 
 	local w = 0
@@ -401,7 +399,7 @@ local function build_glyph(font_obj, ascent, inv_upem, char_code)
 		y_min = y_min,
 		y_max = y_max,
 		glyph_data = glyph_data,
-		poly = poly,
+		triangles = triangles,
 		contours = unique_contours,
 		points = glyph_data and glyph_data.points,
 		end_pts_of_contours = glyph_data and glyph_data.end_pts_of_contours,
@@ -540,7 +538,7 @@ function glyphs.GetGlyph(path, char_code)
 		g.h = g.h * inv_upem
 		g.font_path = path
 		g.char_code = char_code
-		g.is_visual = g.poly or g.texture or (g.points and #g.points > 0)
+		g.is_visual = g.triangles or g.texture or (g.points and #g.points > 0)
 		g.units_per_em = state.units_per_em
 	end
 
@@ -648,7 +646,8 @@ function glyphs.DrawGlyph(path, char_code, x, y, size)
 
 	if not glyph then return end
 
-	if glyph.poly then
+	if glyph.triangles then
+		glyph.poly = glyph.poly or Polygon2D.FromTriangleCoordinates(glyph.triangles)
 		render2d.PushMatrixf(x, y, size, size)
 		glyph.poly:Draw()
 		render2d.PopMatrix()
