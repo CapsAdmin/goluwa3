@@ -9,7 +9,6 @@ local weather = import("goluwa/render3d/weather/weather.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local gallery = import("lua/procedural/gallery.lua")
-local fairy_lights = import("lua/foliage/fairy_lights.lua")
 import("lua/saved_views.lua").SetScene()
 local UP = Vec3(0, 1, 0)
 local GOLDEN = math.rad(137.5)
@@ -26,9 +25,8 @@ local WHITEWASH = {
 	reach = 0.9,
 	falloff = 3,
 }
-local LIGHTS = fairy_lights.Config{
+local LIGHTS = {
 	material = "fairy_bulb_warm",
-	hug = 1.1,
 	top = 3.4,
 	wire_length = 110,
 	pitch = 0.26,
@@ -48,7 +46,13 @@ local root = Entity.New{Name = "foliage_gallery", Parent = Entity.World}
 root:AddComponent("transform")
 _G.foliage_gallery = root
 local labels = {}
-local _, placements, far_z = gallery.Spawn(foliage, foliage.gallery_blocks, root, Vec3(0, 0, -6), {banana = true, banyan = true})
+local _, placements, far_z = gallery.Spawn(
+	foliage,
+	foliage.gallery_blocks,
+	root,
+	Vec3(0, 0, -6),
+	{banana = true, banyan = true}
+)
 
 do
 	local seen = {}
@@ -128,6 +132,9 @@ labels[#labels + 1] = {title = "cây đa (banyan)", position = Vec3(0, 0, banyan
 local banyan = Entity.New{Name = "foliage_gallery_banyan", Parent = root}
 banyan:AddComponent("transform"):SetPosition(Vec3(0, 0, banyan_z))
 banyan:AddComponent("visual")
+local banyan_lights = Entity.New{Name = "foliage_gallery_banyan_lights", Parent = banyan}
+banyan_lights:AddComponent("transform")
+banyan_lights:AddComponent("visual")
 local far_edge = banyan_z - BANYAN_DEPTH / 2
 shapes.Box{
 	Name = "foliage_gallery_ground",
@@ -142,16 +149,24 @@ local function apply()
 	banyan.visual:SetModelPath(
 		foliage.RegisterModel(
 			(
-				"models/foliage/trees/banyan_gallery_%d_%s_%s.lua"
-			):format(state.seed, tostring(state.whitewash), tostring(state.lights)),
+				"models/foliage/trees/banyan_gallery_%d_%s.lua"
+			):format(state.seed, tostring(state.whitewash)),
 			"banyan",
-			{
-				seed = state.seed,
-				whitewash = state.whitewash and WHITEWASH,
-				lights = state.lights and LIGHTS,
-			}
+			{seed = state.seed, whitewash = state.whitewash and WHITEWASH}
 		)
 	)
+
+	if state.lights then
+		banyan_lights.visual:SetModelPath(
+			foliage.RegisterModel(
+				("models/foliage/lights/banyan_gallery_%d.lua"):format(state.seed),
+				"tree_lights",
+				table.merge({seed = state.seed, tree = {"banyan", {seed = state.seed}}}, LIGHTS)
+			)
+		)
+	end
+
+	banyan_lights.visual:SetVisible(state.lights)
 	weather.SetWind(Vec3(state.wind, 0, state.wind * 0.3))
 	local elevation, azimuth = math.rad(state.elevation), math.rad(state.azimuth)
 	weather.SetSunDirection(

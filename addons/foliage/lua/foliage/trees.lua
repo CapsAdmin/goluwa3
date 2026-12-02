@@ -2,7 +2,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local MeshBuilder = import("lua/procedural/mesh_builder.lua")
 local lod = import("goluwa/render3d/model/lod.lua")
 local foliage = import("lua/foliage/foliage.lua")
-local fairy_lights = import("lua/foliage/fairy_lights.lua")
+local anchors = import("lua/foliage/anchors.lua")
 local trees = {}
 local cos, sin, rad, sqrt, abs, max, min, floor = math.cos, math.sin, math.rad, math.sqrt, math.abs, math.max, math.min, math.floor
 local UP = Vec3(0, 1, 0)
@@ -537,6 +537,10 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 
 	if level == 0 then state.trunk[#state.trunk + 1] = points end
 
+	if level == 1 then
+		state.limbs[#state.limbs + 1] = {points = points, reach = reach, flex = flex}
+	end
+
 	if not (config.lod > 0 and level > 1 and level >= #config.levels) then
 		local tube_points, sides = points, spec.sides
 
@@ -706,6 +710,7 @@ function trees.BuildTree(config, rng)
 		reference = build_references(config, height),
 		center = Vec3(0, 0, 0),
 		trunk = {},
+		limbs = {},
 	}
 	local trunk_rng = rng:Fork("trunk")
 	local stems = config.stems
@@ -741,6 +746,31 @@ function trees.BuildTree(config, rng)
 	local lod_distance = lod_level > 0 and lod.CRY_RADII_PER_LEVEL * lod_level or 0
 
 	if not state.wood:IsEmpty() then
+		local limbs = {}
+
+		for _, limb in ipairs(state.limbs) do
+			for _, t in ipairs{0.15, 0.3, 0.45} do
+				local pos, dir, radius, along = trees.Sample(limb.points, t)
+				limbs[#limbs + 1] = {
+					pos.x,
+					pos.y,
+					pos.z,
+					dir.x,
+					dir.y,
+					dir.z,
+					radius,
+					trees.Stiffness(limb.reach + along, limb.flex),
+				}
+			end
+		end
+
+		parts.anchors = {
+			height = top,
+			root_chain = root,
+			trunk = anchors.Trunk(state.wood, state.trunk[1], config.hug),
+			trunk_chain = trees.Chain(state.trunk[1]),
+			limbs = limbs,
+		}
 		local whitewash = config.whitewash
 
 		if whitewash then
@@ -757,24 +787,6 @@ function trees.BuildTree(config, rng)
 			},
 			material = foliage.GetMaterial(whitewash and whitewash.material or config.bark),
 		}
-	end
-
-	if config.lights then
-		fairy_lights.AddParts(
-			parts,
-			state.wood,
-			state.trunk[1],
-			trees.Chain(state.trunk[1]),
-			config.lights,
-			rng:Fork("lights"),
-			{
-				bend_height = top,
-				name = "foliage_lights",
-				root_chain = root,
-				lod_level = lod_level,
-				lod_distance = lod_distance,
-			}
-		)
 	end
 
 	if state.cards[1] then
@@ -828,7 +840,7 @@ local function species(overrides)
 		collar = 0.5,
 		young_radius = false,
 		whitewash = false,
-		lights = false,
+		hug = 1.4,
 		tip_start = 0.6,
 		tip_taper = 0.75,
 		sides_per_meter = 90,
@@ -1735,25 +1747,6 @@ foliage.AddPreset(
 			fade = 0.3,
 			wave = 0.12,
 			falloff = 0,
-		},
-	}
-)
-foliage.AddPreset("trees", "oak_fairy_lights", "oak", {seed = 5, lights = fairy_lights.Config{}})
-foliage.AddPreset(
-	"trees",
-	"oak_rope_lights",
-	"oak",
-	{
-		seed = 6,
-		lights = fairy_lights.Config{
-			style = "rope",
-			material = "fairy_rope_warm",
-			pitch = 0.07,
-			pitch_jitter = 0.2,
-			loops = 0,
-			wire_radius = 0.006,
-			wire_length = 60,
-			top = 3.2,
 		},
 	}
 )

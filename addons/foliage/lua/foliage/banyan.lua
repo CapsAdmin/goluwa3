@@ -2,7 +2,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local MeshBuilder = import("lua/procedural/mesh_builder.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local trees = import("lua/foliage/trees.lua")
-local fairy_lights = import("lua/foliage/fairy_lights.lua")
+local anchors = import("lua/foliage/anchors.lua")
 local banyan = {}
 local cos, sin, rad, max, min, sqrt, exp, log, abs, floor, ceil, pi = math.cos,
 math.sin,
@@ -1003,18 +1003,13 @@ function banyan.BuildBanyan(config, rng)
 			material = foliage.GetMaterial(whitewash and whitewash.material or config.bark),
 		},
 	}
-
-	if config.lights then
-		fairy_lights.AddParts(
-			parts,
-			wood,
-			trunk_axis,
-			trees.Chain(trunk_axis),
-			config.lights,
-			rng:Fork("lights"),
-			{bend_height = height, name = "foliage_banyan_lights", root_chain = root}
-		)
-	end
+	parts.anchors = {
+		height = height,
+		root_chain = root,
+		trunk = anchors.Trunk(wood, trunk_axis, config.hug),
+		trunk_chain = trees.Chain(trunk_axis),
+		limbs = {},
+	}
 
 	if not roots:IsEmpty() then
 		parts[#parts + 1] = {
@@ -1176,7 +1171,7 @@ foliage.AddGenerator(
 			min_radius = 0.01,
 			bark = "banyan_bark",
 			whitewash = false,
-			lights = false,
+			hug = 1.1,
 			bark_tile = 1.2,
 			root_material = "banyan_root",
 			root_tile = 0.5,
@@ -1241,21 +1236,6 @@ foliage.AddGenerator(
 	}
 )
 foliage.AddPreset("trees", "banyan_a", "banyan", {seed = 1})
-foliage.AddPreset(
-	"trees",
-	"banyan_fairy_lights",
-	"banyan",
-	{
-		seed = 3,
-		lights = fairy_lights.Config{
-			material = "fairy_bulb_warm",
-			hug = 1.1,
-			top = 3.4,
-			wire_length = 110,
-			pitch = 0.26,
-		},
-	}
-)
 foliage.AddPreset(
 	"trees",
 	"banyan_whitewash",

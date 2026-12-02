@@ -11,6 +11,7 @@ import("lua/foliage/dong.lua")
 import("lua/foliage/ravenala.lua")
 import("lua/foliage/cycad.lua")
 import("lua/foliage/banyan.lua")
+import("lua/foliage/fairy_lights.lua")
 foliage.gallery_blocks = {
 	{category = "grass", spacing = 1.6, columns = 10},
 	{category = "plants", spacing = 3, columns = 11},
