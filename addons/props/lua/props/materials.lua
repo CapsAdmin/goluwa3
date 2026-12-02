@@ -194,6 +194,31 @@ surface(
 	{seed = 74, color = {0.35, 0.18, 0.08}, roughness = 0.3, scuffs = 0.1},
 	{name = "plastic_brown", config = PLAIN}
 )
+surface("foam", {seed = 85}, {name = "foam_white", config = PLAIN, surface = "plastic"})
+
+for name, color in pairs{
+	tape_yellow = {0.95, 0.72, 0.04},
+	tape_orange = {0.95, 0.42, 0.04},
+	tape_red = {0.78, 0.06, 0.05},
+	tape_blue = {0.08, 0.28, 0.82},
+	tape_green = {0.1, 0.58, 0.2},
+} do
+	surface(
+		"tape",
+		{seed = 86, color = color},
+		{
+			name = name,
+			config = {
+				MetallicMultiplier = 0,
+				SpecularMultiplier = 0.6,
+				Decal = true,
+				Translucent = true,
+				Dithered = true,
+			},
+			surface = "plastic",
+		}
+	)
+end
 
 do
 	local FLAG = {
@@ -420,6 +445,7 @@ surface(
 	},
 	{name = "aluminium_white", config = PLAIN}
 )
+
 props.AddMaterial(
 	"glass_dark",
 	{
@@ -867,6 +893,19 @@ do
 	props.AddAging("canvas", function(config, age, defaults)
 		config.color = bleach(get(config, defaults, "color"), age * 0.6, 1.3)
 		config.fade = math.max(get(config, defaults, "fade"), age)
+		return config
+	end)
+
+	props.AddAging("foam", function(config, age, defaults)
+		config.dirt = get(config, defaults, "dirt") + age * 0.7
+		config.yellow = math.max(get(config, defaults, "yellow"), age * 0.6)
+		return config
+	end)
+
+	props.AddAging("tape", function(config, age, defaults)
+		config.color = bleach(get(config, defaults, "color"), age * 0.3, 1.1)
+		config.roughness = get(config, defaults, "roughness") + age * 0.3
+		config.wrinkles = get(config, defaults, "wrinkles") + age * 0.6
 		return config
 	end)
 

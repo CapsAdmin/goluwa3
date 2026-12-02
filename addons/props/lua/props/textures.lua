@@ -763,4 +763,58 @@ Surface surface_at(vec2 uv) {
 ]],
 	}
 )
+textures.AddKind(
+	"foam",
+	{
+		wrap = true,
+		defaults = {
+			color = {0.93, 0.93, 0.91},
+			color_dirt = {0.42, 0.38, 0.32},
+			color_yellow = {0.86, 0.8, 0.62},
+			beads = 70,
+			roughness = 0.85,
+			bump = 0.0025,
+			dirt = 0.12,
+			yellow = 0,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	vec3 cell = voronoi(uv * BEADS, ivec2(BEADS), 0.85);
+	float edge = cell.y - cell.x;
+	float bead = sqrt(clamp(edge * 3.0, 0.0, 1.0));
+	float groove = 1.0 - smoothstep(0.0, 0.12, edge);
+	float tone = fbm(uv * 4.0, ivec2(4), 4);
+	float grime = smoothstep(0.25, 0.8, fbm(uv * 3.0 + 9.0, ivec2(3), 5) * 0.5 + 0.5 + tone * 0.2) * DIRT;
+	vec3 albedo = mix(COLOR, COLOR_YELLOW, YELLOW * (0.7 + 0.3 * tone)) * (0.96 + 0.05 * cell.z);
+	albedo = mix(albedo, COLOR_DIRT, clamp(grime * (0.5 + groove * 0.8), 0.0, 1.0));
+	return surface(albedo, 1.0, 0.5 + bead * 0.35 + cell.z * 0.05, ROUGHNESS + groove * 0.1, 0.15);
+}
+]],
+	}
+)
+textures.AddKind(
+	"tape",
+	{
+		wrap = true,
+		defaults = {
+			color = {0.95, 0.72, 0.04},
+			opacity = 0.72,
+			roughness = 0.1,
+			bump = 0.0015,
+			wrinkles = 0.6,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	float crease = gnoise(vec2(uv.x * 6.0, uv.y * 60.0), ivec2(6, 60)) * 0.5 + 0.5;
+	vec3 bubble = voronoi(uv * 30.0, ivec2(30), 1.0);
+	float spot = (1.0 - smoothstep(0.0, 0.18, bubble.x)) * step(0.8, bubble.z);
+	float tone = fbm(uv * 5.0, ivec2(5), 3);
+	float alpha = clamp(OPACITY * (0.9 + 0.2 * tone) - spot * 0.15, 0.0, 1.0);
+	vec3 albedo = COLOR * (0.95 + 0.08 * crease + spot * 0.1);
+	float height = 0.5 + (crease - 0.5) * WRINKLES * 0.5 + spot * 0.2;
+	return surface(albedo, alpha, height, ROUGHNESS + (1.0 - crease) * 0.08, 0.0);
+}
+]],
+	}
+)
 return textures
