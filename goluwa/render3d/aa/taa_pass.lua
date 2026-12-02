@@ -764,8 +764,9 @@ return RenderPass.RegisterPass{
 				}
 
 				float envelope_reset = max(max(ENVELOPE_BLEND, smoothstep(0.25, 1.0, relative_motion)), max(disocclusion, max(shading_change, reactive)));
-				vec3 envelope_min = min(upsampled, mix(previous_envelope_min, upsampled, envelope_reset));
-				vec3 envelope_max = max(upsampled, mix(previous_envelope_max, upsampled, envelope_reset));
+				bool has_sample = upsampled_weight > 0.0;
+				vec3 envelope_min = has_sample ? min(upsampled, mix(previous_envelope_min, upsampled, envelope_reset)) : envelope_reset > 0.5 ? vec3(FP16_MAX) : previous_envelope_min;
+				vec3 envelope_max = has_sample ? max(upsampled, mix(previous_envelope_max, upsampled, envelope_reset)) : envelope_reset > 0.5 ? vec3(-FP16_MAX) : previous_envelope_max;
 				vec3 box_low = min(max(box_center - scaled_box_vec, aabb_min), envelope_min);
 				vec3 box_high = max(min(box_center + scaled_box_vec, aabb_max), envelope_max);
 				box_center = (box_low + box_high) * 0.5;
