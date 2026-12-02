@@ -1688,7 +1688,6 @@ function render2d.ResetState()
 	render2d.ClearPendingBatches()
 	render2d.stencil_level = 0
 	render2d.SetRectBatchMode("instanced")
-	reset_rect_batch_instance_frame_state()
 	render2d.SetTexture()
 	render2d.SetSDFTexture()
 	render2d.SetColor(1, 1, 1, 1)
