@@ -240,6 +240,14 @@ function hit.GetGLSL(binding)
 			return scene_instances[instance].mesh_row;
 		}
 
+		bool scene_hit_exists(uint instance, uint primitive) {
+			if (instance >= uint(scene_instances.length()) || (scene_instances[instance].flags & ]] .. instances.FLAG_REMOVED .. [[u) != 0u) return false;
+
+			if ((primitive & 0x80000000u) != 0u) return true;
+
+			return primitive < scene_meshes[scene_instances[instance].mesh_row].triangle_count;
+		}
+
 		scene_triangle scene_hit_tri(uint instance, uint primitive) {
 			scene_instance_data data = scene_instances[instance];
 			uint triangle = primitive;

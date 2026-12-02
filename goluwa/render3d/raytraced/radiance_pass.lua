@@ -969,6 +969,9 @@ local RESOLVE_GLSL = [[
 	restir_sample restir_resolve(restir_sample s) {
 		if (s.kind != RESTIR_EMITTER) return s;
 
+		// the instance and primitive were stored in an earlier frame, the id may have gone to another mesh since
+		if (!scene_hit_exists(uint(s.id.x), uint(s.id.y))) return restir_sample(vec3(0.0), vec3(0.0), vec3(0.0), RESTIR_EMPTY, vec3(0.0));
+
 		uint packed = uint(s.id.z);
 		vec2 uv = vec2(float(packed & 2047u), float((packed >> 11u) & 2047u)) / 2047.0;
 		scene_triangle tri = scene_hit_tri(uint(s.id.x), uint(s.id.y));
@@ -2220,7 +2223,7 @@ local SPECULAR_EMITTER_GLSL = [[
 		for (int i = 0; i < count; i++) {
 			total_M += receivers[i].M;
 
-			if (!(Ws[i] > 0.0)) continue;
+			if (!(Ws[i] > 0.0) || !scene_hit_exists(uint(ids[i].x), uint(ids[i].y))) continue;
 
 			restir_sample s = restir_resolve(restir_sample(vec3(0.0), vec3(0.0), vec3(0.0), RESTIR_EMITTER, ids[i]));
 			scene_triangle tri = scene_hit_tri(uint(ids[i].x), uint(ids[i].y));
