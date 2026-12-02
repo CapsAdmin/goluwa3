@@ -3,7 +3,10 @@ local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
+local event = import("goluwa/event.lua")
+local system = import("goluwa/system.lua")
 local layers = import("lua/led_screen/layers.lua")
+local traffic_light = import("lua/led_screen/traffic_light.lua")
 import("lua/saved_views.lua").SetScene()
 
 if _G.led_screens then _G.led_screens:Remove() end
@@ -201,6 +204,76 @@ sign(
 		},
 	}
 )
+box("signal_pole", Vec3(-7, 2.9, -1.5), Vec3(0.16, 5.8, 0.16), metal)
+box("signal_arm", Vec3(-4.75, 5.5, -1.5), Vec3(4.5, 0.1, 0.1), metal)
+
+local function head(name, position, slots, horizontal)
+	return traffic_light.Head{
+		name = "led_screens_" .. name,
+		parent = root,
+		position = position,
+		horizontal = horizontal,
+		slots = slots,
+	}
+end
+
+local straight = {
+	head("main_countdown", Vec3(-6.3, 5.5, -1.35), {{countdown = true}}),
+	head(
+		"main",
+		Vec3(-5.3, 5.5, -1.35),
+		{{color = "red"}, {color = "yellow"}, {color = "green"}},
+		true
+	),
+	head(
+		"pole",
+		Vec3(-6.75, 2.6, -1.35),
+		{{countdown = true}, {color = "red"}, {color = "yellow"}, {color = "green"}}
+	),
+}
+local left = {
+	head(
+		"left",
+		Vec3(-3.8, 5.5, -1.35),
+		{
+			{color = "red", arrow = "left"},
+			{color = "yellow", arrow = "left"},
+			{color = "green", arrow = "left"},
+		},
+		true
+	),
+	head("left_countdown", Vec3(-2.9, 5.5, -1.35), {{countdown = true}}),
+}
+local CYCLE = {{"green", 20}, {"yellow", 3}, {"red", 25}}
+local CYCLE_LENGTH = 48
+
+local function phase_at(t)
+	t = t % CYCLE_LENGTH
+
+	for _, phase in ipairs(CYCLE) do
+		if t < phase[2] then return phase[1], phase[2] - t end
+
+		t = t - phase[2]
+	end
+end
+
+local function drive(heads, t)
+	local color, remaining = phase_at(t)
+
+	for _, h in ipairs(heads) do
+		h:Set(color)
+		h:SetCountdown(color ~= "yellow" and math.ceil(remaining) or nil, color)
+	end
+end
+
+event.AddListener("Update", "led_screens_signals", function()
+	if not root:IsValid() then return event.destroy_tag end
+
+	local t = system.GetElapsedTime() + tonumber(os.getenv("LED_SIGNAL_OFFSET") or "0")
+	drive(straight, t)
+	drive(left, t + 23)
+end)
+
 weather.SetSolarHours(5.95)
 weather.SetTimeScale(0)
 return root
