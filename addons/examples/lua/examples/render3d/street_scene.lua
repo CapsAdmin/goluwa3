@@ -310,6 +310,7 @@ for _, house in ipairs(houses) do
 	house.inner = inner
 	house.top = resolved.ground + (resolved.floors - 1) * resolved.floor_height
 	house.ground = resolved.ground
+	house.opening = resolved.opening
 	prop(house, "street", "ramp_house", inner / 2 - resolved.ramp / 2, 0, 0)
 	prop(
 		house,
@@ -351,6 +352,7 @@ for _, house in ipairs(houses) do
 	end
 
 	if house.shop and rng:Next() < 0.35 then
+		house.awning = true
 		prop(
 			house,
 			"building",
@@ -364,6 +366,101 @@ for _, house in ipairs(houses) do
 	elseif not house.shop and rng:Next() < 0.4 then
 		prop(house, "building", rng:Choose(SHEETS), 0, 0, 0, WALK_Y, {width = resolved.width})
 	end
+end
+
+local FOLIAGE_IN_FOAM = {
+	{"plants", "dong_a", 0.3},
+	{"plants", "fern_a", 0.35},
+	{"plants", "bush_b", 0.25},
+	{"trees", "banana_c", 0.16},
+}
+
+local function foam_planter(frame, lx, lz)
+	prop(frame, "household", "foam_box_planter", lx, lz, rng:Range(-20, 20))
+	local choice = rng:Choose(FOLIAGE_IN_FOAM)
+	local config = props.Resolve("foam_box", props.presets.household.foam_box_planter.config)
+	local x, z = to_world(frame, lx, lz)
+	place(
+		foliage.GetModelPath(choice[1], choice[2]),
+		x,
+		ground(x, z) + config.size[2] - config.soil + 0.005,
+		z,
+		rng:Range(0, 360),
+		choice[3] * rng:Range(0.85, 1.15)
+	)
+end
+
+local function foam_boxes(frame, lx, lz, count)
+	for i = 1, count do
+		prop(
+			frame,
+			"household",
+			rng:Choose{
+				"foam_box",
+				"foam_box_taped",
+				"foam_box_small",
+				"foam_box_loose_lid",
+				"foam_box_open",
+			},
+			lx + (i - 1) * 0.6,
+			lz + rng:Range(-0.1, 0.1),
+			rng:Range(-15, 15)
+		)
+	end
+end
+
+local function wall_fan(house)
+	local side = rng:Sign()
+	prop(
+		house,
+		"appliance",
+		"fan_wall_orange",
+		side * (house.inner / 2 - 0.27),
+		rng:Range(0.8, 1.6),
+		side * 90,
+		WALK_Y + house.opening - 0.95
+	)
+end
+
+local function stand_fan(house, lz)
+	prop(
+		house,
+		"appliance",
+		rng:Choose{"fan_stand_industrial", "fan_stand_industrial", "fan_floor"},
+		rng:Sign() * (house.inner / 2 - 0.45),
+		lz,
+		rng:Range(-25, 25)
+	)
+end
+
+local CARTS = {"stall_banh_mi", "stall_tra_chanh", "stall_an_vat", "stall_ga_ran"}
+local CART_UMBRELLAS = {"umbrella_red_stripes", "umbrella_rose", "umbrella_white", "umbrella_blue"}
+
+local function cart(house)
+	local name = rng:Choose(CARTS)
+	local x = rng:Range(-0.5, 0.5)
+	prop(house, "street", name, x, -1.6, rng:Range(-4, 4))
+	prop(
+		house,
+		"furniture",
+		"stool_red_tall",
+		x + rng:Range(-0.3, 0.3),
+		-0.85,
+		rng:Range(0, 360)
+	)
+
+	if name ~= "stall_an_vat" then
+		prop(
+			house,
+			"furniture",
+			rng:Choose(CART_UMBRELLAS),
+			x + 0.55,
+			-0.75,
+			rng:Range(0, 360)
+		)
+	end
+
+	if rng:Next() < 0.6 then foam_boxes(house, x + 1.1, -1.5, 1) end
 end
 
 local function cafe_inox(house)
@@ -401,6 +498,8 @@ local function cafe_plastic(house)
 	chairs_around(house, 0.4, z + 0.2, 4, rng:Choose{"chair_plastic_blue", "chair_plastic_red"})
 	prop(house, "household", "tissue_box_rattan", 0.5, z + 0.15, -10, WALK_Y + 0.5)
 	prop(house, "household", "bin_blue", 1.8, z + 1.1, 80)
+
+	if rng:Next() < 0.6 then stand_fan(house, -0.7) end
 end
 
 local function stall(house)
@@ -430,7 +529,12 @@ end
 local function chores(house)
 	prop(house, "household", "basin_red", -0.6, -1.0, rng:Range(0, 360))
 	prop(house, "household", "bucket_white", -1.1, -0.9, rng:Range(0, 360))
-	potted(house, house.inner / 2 - 0.3, -0.9)
+
+	if rng:Next() < 0.5 then
+		foam_planter(house, house.inner / 2 - 0.4, -0.9)
+	else
+		potted(house, house.inner / 2 - 0.3, -0.9)
+	end
 end
 
 local function sign_stand(house)
@@ -472,6 +576,7 @@ local function grocery(house)
 	end
 
 	prop(house, "furniture", "stool_blue_low", half - 0.6, -1.0, rng:Range(0, 360))
+	foam_boxes(house, half - 1.6, -1.25, rng:Int(1, 2))
 	sign_stand(house)
 end
 
@@ -486,6 +591,14 @@ local function repair(house)
 		rng:Range(0, 40)
 	)
 	prop(house, "furniture", "stool_red_low", -0.2, -1.6, rng:Range(0, 360))
+	prop(
+		house,
+		"household",
+		"foam_box_open",
+		-house.inner / 2 + 0.4,
+		-0.8,
+		rng:Range(-20, 20)
+	)
 
 	for _ = 1, rng:Int(1, 3) do
 		prop(
@@ -513,14 +626,25 @@ end
 
 local function beer(house)
 	cafe_plastic(house)
+	stand_fan(house, -0.6)
 	prop(house, "household", "crate_red", house.inner / 2 - 0.4, -0.8, 5)
 	prop(house, "household", "crate_red", house.inner / 2 - 0.4, -0.8, -4, WALK_Y + 0.28)
 	prop(house, "household", "crate_black", house.inner / 2 - 0.9, -0.8, 12)
 end
 
+local function garden_foam(house)
+	local half = house.inner / 2
+
+	for i = 1, rng:Int(1, 3) do
+		foam_planter(house, -half + 0.35 + (i - 1) * 0.6, -0.95)
+	end
+
+	potted(house, half - 0.35, -0.95)
+end
+
 local KIND_KITS = {
-	food = {cafe_plastic, stall},
-	stall = {stall},
+	food = {cafe_plastic, stall, cart, cart},
+	stall = {stall, cart},
 	cafe = {cafe_inox, cafe_plastic},
 	beer = {beer},
 	grocery = {grocery},
@@ -533,7 +657,7 @@ local KIND_KITS = {
 	phone = {sign_stand},
 	shop = {sign_stand, flanked},
 	none = {},
-	home = {garden, garden, chores, bench},
+	home = {garden, garden_foam, chores, bench},
 }
 local sign_rng = props.Random.New(23)
 local businesses = {}
@@ -564,7 +688,55 @@ do
 		if rng:Next() < 0.12 then
 			prop(house, "household", "brick", rng:Range(-1, 1), -1.8, rng:Range(0, 360))
 		end
+
+		if house.business and house.business.kind ~= "none" and rng:Next() < 0.3 then
+			wall_fan(house)
+		end
+
+		if not house.awning and rng:Next() < 0.35 then
+			local count = math.max(1, math.floor(house.inner / 1.3))
+
+			for i = 1, count do
+				prop(
+					house,
+					"street",
+					(
+							i % 2 == 0 and
+							rng:Next() < 0.5
+						)
+						and
+						"flag_party_hanging" or
+						"flag_vietnam_hanging",
+					(i - (count + 1) / 2) * 1.3,
+					-0.06,
+					0,
+					WALK_Y + house.opening - 0.85
+				)
+			end
+		end
 	end
+end
+
+for i, s in ipairs{9, 23, 37, 51, 66, 81, 95} do
+	local ax, az = path:Point(s, FRONT - 0.15)
+	local bx, bz = path:Point(s + rng:Range(-4, 4), -(FRONT - 0.15))
+	place(
+		props.RegisterModel(
+			"models/props/street/street_scene_flags_" .. i .. ".lua",
+			"flag_string",
+			{
+				seed = i,
+				points = {
+					{ax, WALK_Y + rng:Range(4.3, 4.9), az},
+					{bx, WALK_Y + rng:Range(4.3, 4.9), bz},
+				},
+				sag = rng:Range(0.4, 0.8),
+			}
+		),
+		0,
+		0,
+		0
+	)
 end
 
 do
@@ -694,6 +866,13 @@ local function power_line(side, stations, drop_side, name)
 				drops = drops,
 				face = side,
 				cables = side > 0 and 30 or 14,
+				meters = {2, 8},
+				boxes = {0, 2},
+				bundle = {16, 40},
+				lamp = 0.4,
+				flyers = {1, 5},
+				coils = {1, 3},
+				drop_cables = {3, 7},
 				age = 0.6,
 			}
 		),
