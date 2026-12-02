@@ -279,37 +279,30 @@ return RenderPass.RegisterPass{
 
 			ivec2 size;
 
-			void sort5(inout float s[5]) {
-				float t;
-				#define SWAP(i, j) t = min(s[i], s[j]); s[j] = max(s[i], s[j]); s[i] = t;
-				SWAP(0, 3) SWAP(1, 4) SWAP(0, 2) SWAP(1, 3) SWAP(0, 1) SWAP(2, 4) SWAP(1, 2) SWAP(3, 4) SWAP(2, 3)
-				#undef SWAP
-			}
+			float minimum_difference(float current_set[5], float previous_set[9]) {
+				float current_max = 0.0;
+				float previous_max = 0.0;
 
-			float minimum_difference(float a_set[5], float b_set[5]) {
-				sort5(a_set);
-				sort5(b_set);
-				float min_diff = FP16_MAX - 1.0;
+				for (int i = 0; i < 5; i++) current_max = max(current_max, current_set[i]);
 
-				if (min(a_set[4], b_set[4]) <= 1.175494351e-38) return 0.0;
+				for (int j = 0; j < 9; j++) previous_max = max(previous_max, previous_set[j]);
 
-				int a = 0;
-				int b = 0;
+				if (min(current_max, previous_max) <= 1.175494351e-38) return 0.0;
 
-				for (int i = 0; i < 5 && min_diff < FP16_MAX; i++) {
-					float diff = a_set[a] - b_set[b];
+				float min_diff = FP16_MAX;
 
-					if (abs(diff) > FP16_MIN) {
-						diff = sign(diff) * (1.0 - min_divided_by_max(a_set[a], b_set[b]));
+				for (int i = 0; i < 5; i++) {
+					for (int j = 0; j < 9; j++) {
+						float diff = current_set[i] - previous_set[j];
+
+						if (abs(diff) <= FP16_MIN) return 0.0;
+
+						diff = sign(diff) * (1.0 - min_divided_by_max(current_set[i], previous_set[j]));
 						min_diff = abs(diff) < abs(min_diff) ? diff : min_diff;
-						a = min(a + int(a_set[a] < b_set[b]), 4);
-						b = min(b + int(a_set[a] >= b_set[b]), 4);
-					} else {
-						min_diff = FP16_MAX;
 					}
 				}
 
-				return min_diff * float(min_diff < FP16_MAX - 1.0);
+				return min_diff;
 			}
 
 			void main() {
@@ -326,18 +319,27 @@ return RenderPass.RegisterPass{
 				float shading_difference = 0.0;
 
 				if (inside) {
-					if (expected_depth > 0.0) {
-						vec4 previous = textureGather(TEXTURE(reactivity_data.prev_view_depth_tex), prev_uv, 0);
-						disocclusion = smoothstep(0.02, 0.1, (expected_depth - max(max(previous.x, previous.y), max(previous.z, previous.w))) / expected_depth);
+					ivec2 prev_base = ivec2(floor(prev_uv * vec2(size)));
+					float relative_motion = 0.0;
+					float current_set[5];
+					float previous_set[9];
+
+					for (int y = -1; y <= 1; y++) {
+						for (int x = -1; x <= 1; x++) {
+							ivec2 p = clamp(prev_base + ivec2(x, y), ivec2(0), size - 1);
+							vec4 previous = texelFetch(TEXTURE(reactivity_data.prev_inputs_tex), p, 0);
+							relative_motion = max(relative_motion, length((previous.xy - motion) * vec2(size)));
+							previous_set[(y + 1) * 3 + x + 1] = max(previous.w, FP16_MIN);
+						}
 					}
 
-					ivec2 prev_base = ivec2(floor(prev_uv * vec2(size)));
-					float current_set[5];
-					float previous_set[5];
+					if (expected_depth > 0.0) {
+						vec4 previous_depth = textureGather(TEXTURE(reactivity_data.prev_view_depth_tex), prev_uv, 0);
+						disocclusion = smoothstep(0.02, 0.1, (expected_depth - max(max(previous_depth.x, previous_depth.y), max(previous_depth.z, previous_depth.w))) / expected_depth) * smoothstep(0.25, 1.0, relative_motion);
+					}
 
 					for (int i = 0; i < 5; i++) {
 						current_set[i] = max(texelFetch(TEXTURE(reactivity_data.inputs_tex), clamp(pixel + CROSS[i], ivec2(0), size - 1), 0).w, FP16_MIN);
-						previous_set[i] = max(texelFetch(TEXTURE(reactivity_data.prev_inputs_tex), clamp(prev_base + CROSS[i], ivec2(0), size - 1), 0).w, FP16_MIN);
 					}
 
 					shading_difference = minimum_difference(current_set, previous_set);
