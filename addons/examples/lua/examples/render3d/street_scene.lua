@@ -1,12 +1,14 @@
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Entity = import("goluwa/entities/entity.lua")
+local event = import("goluwa/event.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local props = import("lua/props/props.lua")
 local street = import("lua/props/street.lua")
+local shop_signs = import("lua/examples/render3d/street_scene/shop_signs.lua")
 import("lua/saved_views.lua").SetScene()
 local UP = Vec3(0, 1, 0)
 local ROAD = 7
@@ -222,9 +224,10 @@ local function frontage(side, edge, from, trim)
 				frame_material = rng:Choose{"wood_varnished", "wood_varnished", "aluminium_white"},
 				rail_material = rng:Choose{"metal_polished", "metal_polished", "metal_painted_green"},
 				floor_material = rng:Choose{"terrazzo_white", "terrazzo_red", "paving_terracotta"},
-				age = rng:Choose{0, 0.25, 0.5, 0.75},
+				age = rng:Choose{0, 0.25, 0.5, 0.75, 1},
 			},
 		}
+		house.shop, house.config.sign = house.config.sign, false
 		houses[#houses + 1] = house
 		at = at + width
 	end
@@ -346,7 +349,7 @@ for _, house in ipairs(houses) do
 		)
 	end
 
-	if config.sign and rng:Next() < 0.35 then
+	if house.shop and rng:Next() < 0.35 then
 		prop(
 			house,
 			"building",
@@ -357,7 +360,7 @@ for _, house in ipairs(houses) do
 			WALK_Y + resolved.opening - 0.85,
 			{width = inner}
 		)
-	elseif not config.sign and rng:Next() < 0.4 then
+	elseif not house.shop and rng:Next() < 0.4 then
 		prop(house, "building", rng:Choose(SHEETS), 0, 0, 0, WALK_Y, {width = resolved.width})
 	end
 end
@@ -429,24 +432,137 @@ local function chores(house)
 	potted(house, house.inner / 2 - 0.3, -0.9)
 end
 
-local KITS = {cafe_inox, cafe_plastic, stall, bench, garden, garden, chores}
+local function sign_stand(house)
+	prop(
+		house,
+		"furniture",
+		rng:Choose{"sign_stand_red", "sign_stand_blue"},
+		rng:Sign() * (house.width / 2 - 0.4),
+		-1.6,
+		90 + rng:Range(-10, 10)
+	)
+end
 
-for _, house in ipairs(houses) do
-	if rng:Next() < 0.75 then rng:Choose(KITS)(house) end
+local function grocery(house)
+	local half = house.inner / 2
 
-	if house.config.sign and rng:Next() < 0.3 then
+	for i = 0, rng:Int(1, 3) do
+		local x = -half + 0.35 + i * 0.48
 		prop(
 			house,
-			"furniture",
-			rng:Choose{"sign_stand_red", "sign_stand_blue"},
-			rng:Sign() * (house.width / 2 - 0.4),
-			-1.6,
-			90 + rng:Range(-10, 10)
+			"household",
+			rng:Choose{"crate_red", "crate_black"},
+			x,
+			-0.75,
+			rng:Range(-6, 6)
 		)
+
+		if rng:Next() < 0.6 then
+			prop(
+				house,
+				"household",
+				rng:Choose{"crate_red", "crate_black"},
+				x,
+				-0.75,
+				rng:Range(-6, 6),
+				WALK_Y + 0.28
+			)
+		end
 	end
 
-	if rng:Next() < 0.12 then
-		prop(house, "household", "brick", rng:Range(-1, 1), -1.8, rng:Range(0, 360))
+	prop(house, "furniture", "stool_blue_low", half - 0.6, -1.0, rng:Range(0, 360))
+	sign_stand(house)
+end
+
+local function repair(house)
+	chores(house)
+	prop(
+		house,
+		"household",
+		rng:Choose{"crate_black", "crate_red"},
+		house.inner / 2 - 0.9,
+		-1.3,
+		rng:Range(0, 40)
+	)
+	prop(house, "furniture", "stool_red_low", -0.2, -1.6, rng:Range(0, 360))
+
+	for _ = 1, rng:Int(1, 3) do
+		prop(
+			house,
+			"household",
+			"brick",
+			rng:Range(-1.2, 1.2),
+			rng:Range(-2, -1.2),
+			rng:Range(0, 360)
+		)
+	end
+end
+
+local function flanked(house)
+	local half = house.inner / 2
+	local name = rng:Choose{
+		"pot_urn_blue",
+		"pot_urn_celadon",
+		"pot_terracotta_large",
+		"planter_square_concrete",
+	}
+	potted(house, -half + 0.3, -0.85, name)
+	potted(house, half - 1.45, -0.85, name)
+end
+
+local function beer(house)
+	cafe_plastic(house)
+	prop(house, "household", "crate_red", house.inner / 2 - 0.4, -0.8, 5)
+	prop(house, "household", "crate_red", house.inner / 2 - 0.4, -0.8, -4, WALK_Y + 0.28)
+	prop(house, "household", "crate_black", house.inner / 2 - 0.9, -0.8, 12)
+end
+
+local KIND_KITS = {
+	food = {cafe_plastic, stall},
+	stall = {stall},
+	cafe = {cafe_inox, cafe_plastic},
+	beer = {beer},
+	grocery = {grocery},
+	repair = {repair},
+	clinic = {flanked, garden},
+	salon = {flanked, garden},
+	flowers = {garden},
+	gold = {flanked},
+	school = {bench, flanked},
+	phone = {sign_stand},
+	shop = {sign_stand, flanked},
+	none = {},
+	home = {garden, garden, chores, bench},
+}
+local sign_rng = props.Random.New(23)
+local businesses = {}
+
+for i, b in ipairs(shop_signs.BUSINESSES) do
+	businesses[i] = b
+end
+
+for i = #businesses, 2, -1 do
+	local j = sign_rng:Int(1, i)
+	businesses[i], businesses[j] = businesses[j], businesses[i]
+end
+
+do
+	local numbers = {[1] = -1, [-1] = 0}
+
+	for _, house in ipairs(houses) do
+		numbers[house.side] = numbers[house.side] + 2
+		house.number = numbers[house.side]
+		house.phone = shop_signs.Phone(sign_rng)
+		house.business = house.shop and table.remove(businesses) or nil
+		local kits = KIND_KITS[house.business and house.business.kind or "home"]
+
+		if kits[1] and (house.business or rng:Next() < 0.6) then
+			rng:Choose(kits)(house)
+		end
+
+		if rng:Next() < 0.12 then
+			prop(house, "household", "brick", rng:Range(-1, 1), -1.8, rng:Range(0, 360))
+		end
 	end
 end
 
@@ -588,6 +704,140 @@ end
 
 power_line(1, {1, 15, 29, 43, 57, 64.6, 75, 89, 103}, 1, "power")
 power_line(-1, {3, 18, 33, 48, 60, 69, 80, 94, 108}, -1, "power_far")
+local pending_signs = {}
+
+local function sign(name, config, x, y, z, yaw)
+	pending_signs[#pending_signs + 1] = {
+		props.RegisterModel("models/props/signs/street_scene_" .. name .. ".lua", "sign", config),
+		x,
+		y,
+		z,
+		yaw,
+	}
+end
+
+-- each sign draws its textures with render2d, whose uniform rings only hold so many uploads per frame
+event.AddListener("Update", "street_scene_signs", function()
+	if not root:IsValid() then return event.destroy_tag end
+
+	for _ = 1, 4 do
+		local entry = table.remove(pending_signs, 1)
+
+		if not entry then return end
+
+		place(entry[1], entry[2], entry[3], entry[4], entry[5])
+	end
+end)
+
+local POLE_SIGNS = {
+	{8, 1, "street_name", 2.6},
+	{36, 1, "crossing", 2.3},
+	{82, 1, "curve_left", 2.3},
+	{96, 1, "speed", 2.3},
+	{12, -1, "no_parking", 2.3, "hours"},
+	{26, -1, "bus", 2.4},
+	{45, -1, "curve_right", 2.3},
+	{86, -1, "no_stopping", 2.3},
+	{104, -1, "street_name", 2.6},
+}
+
+shop_signs.LoadFonts(function(F)
+	if not root:IsValid() then return end
+
+	for _, house in ipairs(houses) do
+		local resolved = props.Resolve("tube_house", house.config)
+		local y0, y1 = resolved.opening + 0.06, resolved.ground - 0.1
+		local info = {
+			age = house.config.age,
+			phone = house.phone,
+			address = shop_signs.Address(house.number),
+		}
+		local b = house.business
+		local x, z = to_world(house, 0, -0.01)
+
+		if b then
+			sign(
+				"shop_" .. house.number,
+				shop_signs.Design(b, F, resolved.width - 0.12, y1 - y0 - 0.04, info),
+				x,
+				WALK_Y + (y0 + y1) / 2,
+				z,
+				house.yaw + 180
+			)
+
+			if b.blade then
+				local bx, bz = to_world(house, -(resolved.width / 2 - 0.15), -0.45)
+				local blade = shop_signs.Blade(b, F, info)
+
+				for _, turn in ipairs{90, -90} do
+					sign(
+						"blade_" .. house.number,
+						blade,
+						bx,
+						WALK_Y + resolved.ground + 1.1,
+						bz,
+						house.yaw + turn
+					)
+				end
+			end
+		elseif sign_rng:Next() < 0.25 then
+			sign(
+				"notice_" .. house.number,
+				shop_signs.ForRent(sign_rng:Choose{"rent", "rent", "sale"}, info, F),
+				x,
+				WALK_Y + 1.55,
+				z,
+				house.yaw + 180
+			)
+		end
+
+		local px, pz = to_world(house, resolved.width / 2 - resolved.pier / 2, -0.005)
+		sign(
+			"number_" .. house.number,
+			shop_signs.HouseNumber(house.number, F),
+			px,
+			WALK_Y + 2.3,
+			pz,
+			house.yaw + 180
+		)
+	end
+
+	local designs = shop_signs.StreetSigns(F)
+	designs.curve_left = table.copy(designs.curve)
+	designs.curve_right = designs.curve
+
+	for _, layer in ipairs(designs.curve_left.layers) do
+		for i = 1, #layer.points, 2 do
+			layer.points[i] = -layer.points[i]
+		end
+	end
+
+	for i, entry in ipairs(POLE_SIGNS) do
+		local s, side = entry[1], entry[2]
+		local x, z = path:Point(s, side * POLE_D)
+		local nx, nz = path:Point(s + 0.5, side * POLE_D)
+		local dx, dz = (nx - x) * side, (nz - z) * side
+		local length = math.sqrt(dx * dx + dz * dz)
+		dx, dz = dx / length, dz / length
+		local config = table.copy(designs[entry[3]])
+		config.post = entry[4]
+		config.age = 0.5
+		sign("pole_" .. i, config, x, ground(x, z), z, math.deg(math.atan2(dx, dz)))
+
+		if entry[5] then
+			local plate = designs[entry[5]]
+			sign(
+				"pole_" .. i .. "_" .. entry[5],
+				plate,
+				x + dx * 0.04,
+				ground(x, z) + entry[4] - 0.45,
+				z + dz * 0.04,
+				math.deg(math.atan2(dx, dz))
+			)
+		end
+	end
+end)
+
 weather.SetSunDirection(Vec3(-0.45, 0.75, -0.48):GetNormalized())
 weather.SetWind(Vec3(2, 0, 0.6))
 weather.SetGroundDust(0.6)
