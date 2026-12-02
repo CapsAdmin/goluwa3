@@ -52,7 +52,7 @@ How the 3D frame is put together and the invariants that are easy to break. `gol
 - Vertex animation must stay inside `deform()` (`deformation.lua`), which records or replays its offsets for the resolve.
 - Avoid `gl_PrimitiveID` in fragment stages (expensive on NVIDIA); indexed draws pack the three vertex indices from `pervertexEXT`, which limits id meshes to 2^21 vertices (`CLASSIC_ONLY`).
 - Storage images cannot be sRGB, so the albedo target is unorm with manual sRGB encoding.
-- Software raster (`scene/software_raster.lua`, `r_visibility_raster*`) rasterizes small dense clusters and tessellated patches in compute with 64 bit `atomicMax`, producing the same ids the hardware pass would.
+- Software raster (`scene/software_raster.lua`, `r_visibility_raster*`) rasterizes small dense clusters and tessellated patches in compute with 64 bit `atomicMax`, producing the same ids the hardware pass would. Hardware draws write their draw context into the id directly; software raster records carry a set and the emit pass looks the context up in the per frame set table (`visibility.AddContext(..., set)`), so every set index (mesh sets are `visibility.MESH_SETS`, tessellation's come after them) must fit `visibility.MAX_SETS`. An out of range set lands in the next frame's ring slot and gives software pixels another draw's material, normals and velocity on some frames.
 - Measuring: compare the `gbuffer` scope against `gbuffer` plus the `visibility_*` scopes; `gbuffer` already contains the software raster and extras' compute. Synthetic scene: `examples/render3d/micro_triangles.lua` with its saved views. Test: `GOLUWA_PVARS="r_visibility_buffer=1" luajit glw test render3d/gbuffer_encoding.lua`.
 
 ## Projected decals

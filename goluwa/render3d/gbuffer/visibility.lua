@@ -28,8 +28,10 @@ visibility.VARIANTS = shader_features.ALL + 1
 visibility.KIND_MULTI_DRAW = 0
 visibility.KIND_TESSELLATION = 1
 visibility.KINDS = 2
-visibility.MAX_SETS = 256
-visibility.TESSELLATION_SET = 128
+visibility.MESH_SHAPES = 4
+visibility.MESH_SETS = visibility.MESH_SHAPES * shader_features.COUNT * 2
+visibility.TESSELLATION_SET = visibility.MESH_SETS
+visibility.MAX_SETS = visibility.MESH_SETS + 2
 visibility.RING = 4
 visibility.CONTEXT_GLSL = [[
 	struct VisibilityContext {
@@ -153,7 +155,10 @@ function visibility.AddContext(
 	used_variants[record.kind * visibility.VARIANTS + record.variant] = true
 	count = count + 1
 
-	if set then set_contexts[get_ring() * visibility.MAX_SETS + set] = count end
+	if set then
+		assert(set < visibility.MAX_SETS, "visibility set out of range")
+		set_contexts[get_ring() * visibility.MAX_SETS + set] = count
+	end
 
 	pipeline.draw_context = count
 	return count
