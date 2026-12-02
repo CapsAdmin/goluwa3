@@ -38,7 +38,8 @@ local function write(part)
 	if part.pool then part.pool.trace_row = trace_row end
 end
 
-function parts.Acquire(mesh_row, material, polygon, max_copies)
+-- `produced` parts are drawn by gpu streams, whose instance count the cpu does not know
+function parts.Acquire(mesh_row, material, polygon, max_copies, produced)
 	local bends = material:HasVertexAnimation()
 	polygon = bends and polygon or false
 	local by_material = keys[mesh_row]
@@ -65,11 +66,13 @@ function parts.Acquire(mesh_row, material, polygon, max_copies)
 			material = material,
 			polygon = polygon,
 			refs = 0,
+			produced_refs = 0,
 		}
 
 		if bends then
 			part.pool = deformed_copies.GetPool(mesh_row, material, polygon, max_copies)
 			deformed_copies.RefPool(part.pool)
+			part.pool.part = part
 		end
 
 		by_polygon[polygon] = part
@@ -78,11 +81,16 @@ function parts.Acquire(mesh_row, material, polygon, max_copies)
 	end
 
 	part.refs = part.refs + 1
+
+	if produced then part.produced_refs = part.produced_refs + 1 end
+
 	return part
 end
 
-function parts.Release(part)
+function parts.Release(part, produced)
 	part.refs = part.refs - 1
+
+	if produced then part.produced_refs = part.produced_refs - 1 end
 
 	if part.refs > 0 then return end
 

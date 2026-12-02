@@ -543,6 +543,10 @@ function deformed_copies.Prepare(cmd)
 
 		if pool and (asked[id] > 0 or pool.used > 0) then
 			local wanted = asked[id]
+			-- the asked count arrives frames late, so a pool keeps spare copies for instances coming into range, never more than it has instances
+			local limit = pool.part.produced_refs > 0 and
+				pool.copies or
+				math.min(pool.copies, pool.part.refs)
 			local variant = pool.trace_row ~= pool.row and meshes.GetRecord(pool.trace_row)
 			local omm = variant and variant.omm.micromap and variant.omm or nil
 			local records = pool.records
@@ -552,7 +556,7 @@ function deformed_copies.Prepare(cmd)
 				local clusters = deformed_clusters.Get(pool.mesh, cmd)
 				pool.used = clusters and
 					wanted > 0 and
-					math.min(pool.copies, wanted + 2 + math.floor(wanted / 4)) or
+					math.min(limit, wanted + 2 + math.floor(wanted / 4)) or
 					0
 
 				for k = #records + 1, pool.used do
@@ -589,7 +593,7 @@ function deformed_copies.Prepare(cmd)
 					ffi.cast(uint64_ptr, row.omm)[0] = omm_address
 				end
 			else
-				pool.used = wanted > 0 and math.min(pool.copies, wanted + 2 + math.floor(wanted / 4)) or 0
+				pool.used = wanted > 0 and math.min(limit, wanted + 2 + math.floor(wanted / 4)) or 0
 
 				for k = 1, #records do
 					if records[k].blas_record.omm ~= omm then

@@ -1695,7 +1695,7 @@ function draw.CreateStream(config)
 			scene_parts = scene_parts or import("goluwa/render3d/scene/parts.lua")
 			materials = materials or import("goluwa/render3d/scene/materials.lua")
 			local flags, mask = instances.GetMaterialFlags(part.material)
-			stream.parts[i].scene_part = scene_parts.Acquire(part.mesh_row, part.material, part.polygon3d)
+			stream.parts[i].scene_part = scene_parts.Acquire(part.mesh_row, part.material, part.polygon3d, nil, true)
 			stream.parts[i].material_row = materials.GetID(part.material)
 			stream.parts[i].record_flags = instances.GetRecordFlags(flags)
 			stream.parts[i].mask_flags = mask + flags * 256
@@ -1723,7 +1723,7 @@ function draw.RemoveStream(stream)
 		release_stream_group(part.group, part.variant)
 		part.group = nil
 
-		if part.scene_part then scene_parts.Release(part.scene_part) end
+		if part.scene_part then scene_parts.Release(part.scene_part, true) end
 	end
 
 	free_ray_rows(stream)
