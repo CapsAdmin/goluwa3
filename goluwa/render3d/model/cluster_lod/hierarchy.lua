@@ -393,7 +393,7 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 		end
 	end
 
-	local edges = {}
+	local edges, edge_tri = {}, {}
 
 	for t = 0, nt - 1 do
 		local a, b, c = ta[t], tb[t], tc[t]
@@ -430,6 +430,44 @@ local function simplify(mesh, tris, isl, nt, target, stats, mode)
 			local w = k == 0 and b or (k == 1 and c or a)
 			local key = min(u, w) * 8192 + max(u, w)
 			edges[key] = (edges[key] or 0) + 1
+			edge_tri[key] = t
+		end
+	end
+
+	-- an open edge adds the plane through it at a right angle to its triangle, so sliding along the edge is free and
+	-- pulling it inward costs: without it the plane quadrics let a strip fold across its width at no cost
+	for key, count in pairs(edges) do
+		if count == 1 then
+			local u, w = floor(key / 8192), key % 8192
+			local t = edge_tri[key]
+			local pa, pb, pc = gid[ta[t]], gid[tb[t]], gid[tc[t]]
+			local e1x, e1y, e1z = mx[pb] - mx[pa], my[pb] - my[pa], mz[pb] - mz[pa]
+			local e2x, e2y, e2z = mx[pc] - mx[pa], my[pc] - my[pa], mz[pc] - mz[pa]
+			local nx, ny, nz = e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x
+			local pu, pw = gid[u], gid[w]
+			local ex, ey, ez = mx[pw] - mx[pu], my[pw] - my[pu], mz[pw] - mz[pu]
+			local bx, by, bz = ey * nz - ez * ny, ez * nx - ex * nz, ex * ny - ey * nx
+			local len = sqrt(bx * bx + by * by + bz * bz)
+
+			if len > 0 then
+				bx, by, bz = bx / len, by / len, bz / len
+				local d = -(bx * mx[pu] + by * my[pu] + bz * mz[pu])
+				local weight = ex * ex + ey * ey + ez * ez
+
+				for _, v in ipairs{u, w} do
+					local o = v * 10
+					q[o] = q[o] + weight * bx * bx
+					q[o + 1] = q[o + 1] + weight * bx * by
+					q[o + 2] = q[o + 2] + weight * bx * bz
+					q[o + 3] = q[o + 3] + weight * by * by
+					q[o + 4] = q[o + 4] + weight * by * bz
+					q[o + 5] = q[o + 5] + weight * bz * bz
+					q[o + 6] = q[o + 6] + weight * d * bx
+					q[o + 7] = q[o + 7] + weight * d * by
+					q[o + 8] = q[o + 8] + weight * d * bz
+					q[o + 9] = q[o + 9] + weight * d * d
+				end
+			end
 		end
 	end
 
