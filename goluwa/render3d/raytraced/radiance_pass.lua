@@ -1078,6 +1078,17 @@ local SPECULAR_LOBE_GLSL = scene_hits.CONSTANTS_GLSL .. surface_weather.GetRainS
 		return l > limit ? s.L * (1.0 - limit / l) : vec3(0.0);
 	}
 
+	// the mean of a ray's weight over the lobe (radiance_specular_finish), the integral of D G2 / (4 NoV)
+	float radiance_specular_mean_weight(vec3 N, vec3 V, float roughness) {
+		vec2 dfg = textureLod(TEXTURE(restir_data.brdf_lut_tex), vec2(max(dot(N, V), 1e-4), roughness), 0.0).rg;
+		return mix(1.0, dfg.x + dfg.y, smoothstep(REFLECTION_MIRROR_THRESHOLD, REFLECTION_MIRROR_THRESHOLD * 3.0, roughness));
+	}
+
+	// an estimate of the light over the lobe enters the ray's weighted sum scaled by this frame's ray weight over its mean: added unweighted it lands on a weight sum near zero wherever the rays leave the surface (a grazing view, where most of the lobe lies below), and the resolved light is a dot that never settles on foliage and wires
+	vec3 radiance_specular_weighted_estimate(vec3 estimate, float ray_weight, vec3 N, vec3 V, float roughness) {
+		return estimate * (ray_weight / max(radiance_specular_mean_weight(N, V, roughness), 1e-4));
+	}
+
 	// what a weighted ray averages to per solid angle of light: the visible normal density of the reflected direction times its masking weight, D G2 / (4 NoV)
 	float radiance_specular_lobe(vec3 N, vec3 V, float roughness, vec3 L) {
 		if (dot(N, L) <= 0.0) return 0.0;
@@ -2484,7 +2495,7 @@ local function pass_specular_emitters_spatial()
 				if (any(isnan(estimate)) || any(isinf(estimate))) return;
 
 				vec4 result = imageLoad(candidate_specular, pos);
-				imageStore(candidate_specular, pos, vec4(result.rgb + estimate, result.a));
+				imageStore(candidate_specular, pos, vec4(result.rgb + radiance_specular_weighted_estimate(estimate, result.a, specular.N, specular.V, specular.roughness), result.a));
 ]],
 	}
 end
@@ -2968,7 +2979,7 @@ local function pass_spatial()
 				// the ray's weight stays the denominator: its weighted light and the reservoirs' estimate both average to the light over the lobe times that weight's mean
 				vec4 ray_specular = texelFetch(TEXTURE(restir_data.candidate_specular_tex), pos, 0);
 
-				if (!any(isnan(specular_excess)) && !any(isinf(specular_excess))) ray_specular.rgb += specular_excess;
+				if (!any(isnan(specular_excess)) && !any(isinf(specular_excess))) ray_specular.rgb += radiance_specular_weighted_estimate(specular_excess, ray_specular.a, specular_N, V, specular_roughness);
 
 				imageStore(out_specular, pos, ray_specular);
 
