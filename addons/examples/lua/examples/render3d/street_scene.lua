@@ -6,6 +6,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local foliage = import("lua/foliage/foliage.lua")
+local anchors = import("lua/foliage/anchors.lua")
 local props = import("lua/props/props.lua")
 local street = import("lua/props/street.lua")
 local shop_signs = import("lua/examples/render3d/street_scene/shop_signs.lua")
@@ -75,18 +76,30 @@ end
 
 local TREE_STATIONS = {
 	{1, 8},
+	{1, 12},
 	{1, 22},
+	{1, 26},
 	{1, 36},
+	{1, 40},
 	{1, 50},
+	{1, 59.5},
 	{1, 69},
+	{1, 78.5},
 	{1, 82},
+	{1, 92.5},
 	{1, 96},
 	{1, 109},
 	{-1, 10},
+	{-1, 21},
 	{-1, 25},
+	{-1, 36},
 	{-1, 40},
+	{-1, 52},
+	{-1, 77},
 	{-1, 87},
+	{-1, 91},
 	{-1, 101},
+	{-1, 105},
 }
 local heave = {}
 
@@ -188,6 +201,47 @@ local DOORS = {
 	"door_glass",
 }
 local houses = {}
+local HOUSE_STYLES = {
+	{
+		name = "plain",
+		floors = {3, 6},
+		roofs = {"flat", "flat", "gable", "setback", "frame"},
+		overhang = 0.4,
+	},
+	{
+		name = "plain",
+		floors = {4, 6},
+		roofs = {"flat", "setback", "terrace"},
+		overhang = 0.6,
+	},
+	{
+		name = "french",
+		floors = {4, 7},
+		roofs = {"terrace", "flat", "setback", "hip"},
+		overhang = 0.5,
+		walls = {"plaster_white", "plaster_cream", "plaster_yellow", "plaster_pink"},
+	},
+	{
+		name = "glass",
+		floors = {5, 7},
+		roofs = {"frame", "flat", "terrace"},
+		overhang = 0.5,
+		walls = {"plaster_grey", "plaster_white"},
+	},
+	{
+		name = "old",
+		floors = {3, 5},
+		roofs = {"hip", "gable", "flat"},
+		overhang = 0.3,
+		walls = {"plaster_yellow", "plaster_ochre", "plaster_cream"},
+	},
+	{
+		name = "iron",
+		floors = {4, 6},
+		roofs = {"flat", "terrace", "setback"},
+		overhang = 0.6,
+	},
+}
 
 local function frontage(side, edge, from, trim)
 	local property = path:Offset(side * FRONT)
@@ -217,7 +271,6 @@ local function frontage(side, edge, from, trim)
 				floors = rng:Int(3, 6),
 				material = rng:Choose(WALLS),
 				roof = rng:Choose{"flat", "flat", "gable", "setback"},
-				railing = rng:Choose{"bars", "bars", "wall"},
 				balconies = rng:Range(0.4, 1),
 				louvers = rng:Range(0, 0.7),
 				sign = rng:Next() < 0.65,
@@ -229,6 +282,26 @@ local function frontage(side, edge, from, trim)
 			},
 		}
 		house.shop, house.config.sign = house.config.sign, false
+		local style = HOUSE_STYLES[rng:Int(1, #HOUSE_STYLES)]
+
+		while
+			houses[#houses] and
+			houses[#houses].config.style == style.name and
+			rng:Next() < 0.7
+		do
+			style = HOUSE_STYLES[rng:Int(1, #HOUSE_STYLES)]
+		end
+
+		house.config.style = style.name
+		house.config.floors = rng:Int(style.floors[1], style.floors[2])
+		house.config.roof = rng:Choose(style.roofs)
+		house.config.material = rng:Choose(style.walls or WALLS)
+		house.config.overhang = rng:Next() < style.overhang and rng:Range(0.4, 1) or 0
+
+		if style.name == "plain" then
+			house.config.railing = rng:Choose{"bars", "bars", "wall", "screen"}
+		end
+
 		houses[#houses + 1] = house
 		at = at + width
 	end
@@ -322,33 +395,56 @@ for _, house in ipairs(houses) do
 		WALK_Y + resolved.plinth,
 		{width = inner, height = resolved.opening - resolved.plinth}
 	)
+	local attach = props.Build("tube_house", config).anchors
+	house.attach = attach
 
-	for k = 1, resolved.floors - 1 do
-		if rng:Next() < 0.4 then
-			prop(
-				house,
-				"building",
-				rng:Choose{"ac_unit", "ac_unit", "ac_unit_old"},
-				rng:Sign() * (inner / 2 - 0.5),
-				0,
-				0,
-				WALK_Y + resolved.ground + (k - 1) * resolved.floor_height + 2.62
-			)
+	for _, ledge in ipairs(attach.ledges) do
+		if rng:Next() < 0.55 then
+			local count = rng:Next() < 0.3 and 2 or 1
+
+			for i = 1, count do
+				prop(
+					house,
+					"building",
+					rng:Choose{"ac_unit", "ac_unit", "ac_unit_old"},
+					ledge[1] - (i - 1) * (ledge[1] > 0 and 0.85 or -0.85),
+					ledge[3],
+					0,
+					WALK_Y + ledge[2]
+				)
+			end
 		end
 	end
 
-	local roof = WALK_Y + house.top + (config.roof == "setback" and resolved.floor_height or 0)
-
-	if rng:Next() < 0.7 then
+	if rng:Next() < 0.7 and attach.roof.z1 > attach.roof.z0 then
 		prop(
 			house,
 			"building",
 			rng:Choose{"water_tank", "water_tank", "water_tank_upright"},
 			rng:Range(-0.4, 0.4),
-			resolved.depth - rng:Range(4.5, 6.5),
+			rng:Range(attach.roof.z0, attach.roof.z1),
 			90,
-			roof
+			WALK_Y + attach.roof.y
 		)
+	end
+
+	if rng:Next() < 0.4 then
+		prop(
+			house,
+			"building",
+			"drain_pipe",
+			0,
+			0,
+			0,
+			WALK_Y,
+			{points = rng:Choose(attach.pipes)}
+		)
+	end
+
+	if house.shop and rng:Next() < 0.55 then
+		for _, light in ipairs(attach.lights) do
+			prop(house, "building", "sign_light", light[1], light[3], 0, WALK_Y + light[2])
+		end
 	end
 
 	if house.shop and rng:Next() < 0.35 then
@@ -538,14 +634,7 @@ local function chores(house)
 end
 
 local function sign_stand(house)
-	prop(
-		house,
-		"furniture",
-		rng:Choose{"sign_stand_red", "sign_stand_blue"},
-		rng:Sign() * (house.width / 2 - 0.4),
-		-1.6,
-		90 + rng:Range(-10, 10)
-	)
+	house.stand = {rng:Sign() * (house.width / 2 - 0.4), -1.6, 90 + rng:Range(-10, 10)}
 end
 
 local function grocery(house)
@@ -693,50 +782,19 @@ do
 			wall_fan(house)
 		end
 
-		if not house.awning and rng:Next() < 0.35 then
-			local count = math.max(1, math.floor(house.inner / 1.3))
-
-			for i = 1, count do
-				prop(
-					house,
-					"street",
-					(
-							i % 2 == 0 and
-							rng:Next() < 0.5
-						)
-						and
-						"flag_party_hanging" or
-						"flag_vietnam_hanging",
-					(i - (count + 1) / 2) * 1.3,
-					-0.06,
-					0,
-					WALK_Y + house.opening - 0.85
-				)
-			end
+		if rng:Next() < 0.45 then
+			local side = rng:Sign()
+			prop(
+				house,
+				"street",
+				"flag_pole_vietnam",
+				side * (house.width / 2 - 0.12),
+				-0.01,
+				-side * rng:Range(5, 20),
+				WALK_Y + house.opening - rng:Range(0.3, 0.5)
+			)
 		end
 	end
-end
-
-for i, s in ipairs{9, 23, 37, 51, 66, 81, 95} do
-	local ax, az = path:Point(s, FRONT - 0.15)
-	local bx, bz = path:Point(s + rng:Range(-4, 4), -(FRONT - 0.15))
-	place(
-		props.RegisterModel(
-			"models/props/street/street_scene_flags_" .. i .. ".lua",
-			"flag_string",
-			{
-				seed = i,
-				points = {
-					{ax, WALK_Y + rng:Range(4.3, 4.9), az},
-					{bx, WALK_Y + rng:Range(4.3, 4.9), bz},
-				},
-				sag = rng:Range(0.4, 0.8),
-			}
-		),
-		0,
-		0,
-		0
-	)
 end
 
 do
@@ -799,18 +857,126 @@ for _, bed in ipairs{{1, 32.5}, {1, 46.5}, {-1, 14}, {-1, 29}, {-1, 97.5}} do
 	end
 end
 
-for _, station in ipairs(TREE_STATIONS) do
+local street_trees = {}
+
+-- a point on a street tree's trunk `height` meters above its base, on the side facing the world point `toward`
+local function trunk_point(tree, height, toward, standoff)
+	local c, sn = math.cos(tree.yaw), math.sin(tree.yaw)
+	local dx, dz = toward.x - tree.position.x, toward.z - tree.position.z
+	local point, center, radius = anchors.TrunkPoint(
+		tree.anchors.trunk,
+		math.min(height, tree.reach) / tree.scale,
+		dx * c - dz * sn,
+		dx * sn + dz * c,
+		standoff
+	)
+
+	local function world(v)
+		return Vec3(
+			tree.position.x + (v.x * c + v.z * sn) * tree.scale,
+			tree.position.y + v.y * tree.scale,
+			tree.position.z + (-v.x * sn + v.z * c) * tree.scale
+		)
+	end
+
+	return world(point), world(center), radius * tree.scale
+end
+
+-- trimmed street trees: taller, with a clear trunk up to the first floor and a thinner crown above it
+local STREET_TREES = {
+	{
+		preset = "barringtonia_whitewash",
+		height = {10, 12},
+		split = 0.42,
+		crown_start = 0.58,
+		density = 3.2,
+	},
+	{
+		preset = "peltophorum_whitewash",
+		height = {12, 14},
+		split = 0.4,
+		crown_start = 0.55,
+		density = 3.8,
+	},
+}
+local street_tree_models = {}
+
+for kind, spec in ipairs(STREET_TREES) do
+	local entry = foliage.presets.trees[spec.preset]
+	local defaults = foliage.generators[entry.generator].defaults
+
+	for variant = 1, 3 do
+		local config = table.copy(entry.config)
+		config.seed = entry.config.seed * 10 + variant
+		config.height = spec.height
+		config.crown_start = spec.crown_start
+		config.split = table.merge(table.copy(defaults.split), {height = spec.split})
+		config.leaves = table.merge(table.copy(defaults.leaves), {density = spec.density})
+		street_tree_models[#street_tree_models + 1] = {
+			generator = entry.generator,
+			config = config,
+			path = foliage.RegisterModel(
+				"models/foliage/trees/street_scene_" .. kind .. "_" .. variant .. ".lua",
+				entry.generator,
+				config
+			),
+		}
+	end
+end
+
+for index, station in ipairs(TREE_STATIONS) do
 	local side, s = station[1], station[2]
 	local frame = along(s, side * TREE_D, side)
 	prop(frame, "street", "tree_planter", 0, 0, 0)
+	local model = street_tree_models[(index % 2) * 3 + math.floor(index / 2) % 3 + 1]
+	local tree = {
+		side = side,
+		s = s,
+		generator = model.generator,
+		config = model.config,
+		position = Vec3(frame.x, ground(frame.x, frame.z) + 0.14, frame.z),
+		yaw = rad(s * 37),
+		scale = 0.82 + (s % 3) * 0.05,
+		anchors = foliage.Build(model.generator, model.config).anchors,
+	}
+	local length = 0
+
+	for i = 2, #tree.anchors.trunk.axis do
+		local a, b = tree.anchors.trunk.axis[i - 1], tree.anchors.trunk.axis[i]
+		length = length + math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2 + (b[3] - a[3]) ^ 2)
+	end
+
+	tree.reach = (length - tree.anchors.trunk.from) * tree.scale - 0.15
+	street_trees[#street_trees + 1] = tree
 	place(
-		foliage.GetModelPath("trees", "oak_whitewash"),
-		frame.x,
-		ground(frame.x, frame.z) + 0.14,
-		frame.z,
+		model.path,
+		tree.position.x,
+		tree.position.y,
+		tree.position.z,
 		s * 37,
-		0.6 + (s % 3) * 0.06
+		tree.scale
 	)
+
+	if index % 3 == 1 then
+		place(
+			foliage.RegisterModel(
+				"models/foliage/lights/street_scene_" .. index .. ".lua",
+				"tree_lights",
+				{
+					seed = index,
+					tree = {model.generator, model.config},
+					material = rng:Choose{"fairy_bulb_warm", "fairy_bulb_cool", "fairy_bulb_lime"},
+					top = math.min(tree.reach - 0.2, 3.2) / tree.scale,
+					wire_length = 30,
+				}
+			),
+			tree.position.x,
+			tree.position.y,
+			tree.position.z,
+			s * 37,
+			tree.scale
+		)
+	end
 
 	if s % 2 == 0 then
 		prop(
@@ -820,6 +986,114 @@ for _, station in ipairs(TREE_STATIONS) do
 			1.45,
 			0,
 			180
+		)
+	end
+end
+
+local ordered = {}
+
+for i, tree in ipairs(street_trees) do
+	ordered[i] = tree
+end
+
+table.sort(ordered, function(a, b)
+	return a.side > b.side or (a.side == b.side and a.s < b.s)
+end)
+
+for i = 2, #ordered do
+	local a, b = ordered[i - 1], ordered[i]
+
+	if a.side == b.side and math.abs(a.s - b.s) < 16 and rng:Next() < 0.45 then
+		local sag = rng:Range(0.08, 0.14)
+		local lift = sag * (a.position - b.position):GetLength()
+		local pa = trunk_point(a, rng:Range(2, 2.6) + lift, b.position, 0.01)
+		local pb = trunk_point(b, rng:Range(2, 2.6) + lift, a.position, 0.01)
+		place(
+			props.RegisterModel(
+				"models/props/street/street_scene_tree_flags_" .. i .. ".lua",
+				"flag_string",
+				{
+					seed = 40 + i,
+					points = {{pa.x, pa.y, pa.z}, {pb.x, pb.y, pb.z}},
+					sag = sag,
+				}
+			),
+			0,
+			0,
+			0
+		)
+	end
+end
+
+local function flag_string(name, a, b, sag)
+	place(
+		props.RegisterModel(
+			"models/props/street/street_scene_" .. name .. ".lua",
+			"flag_string",
+			{
+				seed = #name + math.floor(a.x * 7),
+				points = {{a.x, a.y, a.z}, {b.x, b.y, b.z}},
+				sag = sag,
+			}
+		),
+		0,
+		0,
+		0
+	)
+end
+
+for index, tree in ipairs(street_trees) do
+	if rng:Next() < 0.3 then
+		local best, nearest, local_x
+
+		for _, house in ipairs(houses) do
+			if house.side == tree.side then
+				local a = rad(house.yaw)
+				local dx, dz = tree.position.x - house.x, tree.position.z - house.z
+				local lx = dx * cos(a) - dz * sin(a)
+
+				if math.abs(lx) < house.width / 2 and (not best or math.abs(lx) < best) then
+					best, nearest, local_x = math.abs(lx), house, lx
+				end
+			end
+		end
+
+		if nearest then
+			local half = nearest.width / 2 - 0.2
+			local fx, fz = to_world(nearest, math.clamp(local_x, -half, half), -0.03)
+
+			if (fx - tree.position.x) ^ 2 + (fz - tree.position.z) ^ 2 > 7 ^ 2 then
+				nearest = nil
+			end
+		end
+
+		if nearest then
+			local half = nearest.width / 2 - 0.2
+			local fx, fz = to_world(nearest, math.clamp(local_x + rng:Range(-1.5, 1.5), -half, half), -0.03)
+			local sag = rng:Range(0.08, 0.14)
+			local lift = sag * math.sqrt((fx - tree.position.x) ^ 2 + (fz - tree.position.z) ^ 2)
+			local facade = Vec3(fx, WALK_Y + nearest.opening + rng:Range(0.1, 0.3) + lift, fz)
+			flag_string(
+				"tree_facade_flags_" .. index,
+				trunk_point(tree, rng:Range(2.6, 3) + lift, facade, 0.01),
+				facade,
+				sag
+			)
+		end
+	end
+end
+
+for _, house in ipairs(houses) do
+	if house.business and not house.awning and rng:Next() < 0.3 then
+		local sag = rng:Range(0.08, 0.14)
+		local y = WALK_Y + house.opening - rng:Range(0.05, 0.25) + sag * (house.width - 0.3)
+		local ax, az = to_world(house, -(house.width / 2 - 0.15), -0.13)
+		local bx, bz = to_world(house, house.width / 2 - 0.15, -0.13)
+		flag_string(
+			"shop_flags_" .. house.number,
+			Vec3(ax, y + rng:Range(-0.05, 0.05), az),
+			Vec3(bx, y + rng:Range(-0.05, 0.05), bz),
+			sag
 		)
 	end
 end
@@ -853,6 +1127,22 @@ local function power_line(side, stations, drop_side, name)
 				local x, z = to_world(house, rng:Range(-1, 1), 0)
 				drops[#drops + 1] = {nearest, x, house.ground + rng:Range(0.4, 1.4), z}
 			end
+		end
+	end
+
+	for _, tree in ipairs(street_trees) do
+		if tree.side == side and rng:Next() < 0.5 then
+			local best, nearest = math.huge, 1
+
+			for index, p in ipairs(points) do
+				local d = (p[1] - tree.position.x) ^ 2 + (p[3] - tree.position.z) ^ 2
+
+				if d < best then best, nearest = d, index end
+			end
+
+			local pole = points[nearest]
+			local _, center, radius = trunk_point(tree, rng:Range(2, 2.6), Vec3(pole[1], 0, pole[3]))
+			drops[#drops + 1] = {nearest, center.x, center.y - WALK_Y, center.z, {center.x, center.z, radius}}
 		end
 	end
 
@@ -915,7 +1205,7 @@ local POLE_SIGNS = {
 	{82, 1, "curve_left", 2.3},
 	{96, 1, "speed", 2.3},
 	{12, -1, "no_parking", 2.3, "hours"},
-	{26, -1, "bus", 2.4},
+	{26, -1, "bus", 2.4, nil, 180},
 	{45, -1, "curve_right", 2.3},
 	{86, -1, "no_stopping", 2.3},
 	{104, -1, "street_name", 2.6},
@@ -1007,6 +1297,25 @@ shop_signs.LoadFonts(function(F)
 			)
 		end
 
+		if b and house.stand then
+			local x, z = to_world(house, house.stand[1], house.stand[2])
+			pending_signs[#pending_signs + 1] = {
+				props.RegisterModel(
+					"models/props/furniture/street_scene_stand_" .. house.number .. ".lua",
+					"sign_stand",
+					{
+						seed = house.number,
+						face = shop_signs.Stand(b, F, info),
+						age = house.config.age,
+					}
+				),
+				x,
+				ground(x, z),
+				z,
+				house.yaw + house.stand[3],
+			}
+		end
+
 		local px, pz = to_world(house, resolved.width / 2 - resolved.pier / 2, -0.005)
 		sign(
 			"number_" .. house.number,
@@ -1030,13 +1339,26 @@ shop_signs.LoadFonts(function(F)
 
 	for i, entry in ipairs(POLE_SIGNS) do
 		local s, side = entry[1], entry[2]
+
+		for _, station in ipairs(TREE_STATIONS) do
+			if station[1] == side and math.abs(station[2] - s) < 1.6 then
+				s = station[2] + (s >= station[2] and 1.6 or -1.6)
+			end
+		end
+
 		local x, z = path:Point(s, side * POLE_D)
 		local nx, nz = path:Point(s + 0.5, side * POLE_D)
 		local dx, dz = (nx - x) * side, (nz - z) * side
 		local length = math.sqrt(dx * dx + dz * dz)
 		dx, dz = dx / length, dz / length
+
+		if entry[6] then dx, dz = -dx, -dz end
+
 		local config = table.copy(designs[entry[3]])
 		config.post = entry[4]
+		config.post_radius = 0.045
+		config.post_material = "metal_painted_white"
+		config.post_stripes = {"metal_painted_red", 0.45}
 		config.age = 0.5
 		sign("pole_" .. i, config, x, ground(x, z), z, math.deg(math.atan2(dx, dz)))
 

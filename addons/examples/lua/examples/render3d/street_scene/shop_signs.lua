@@ -769,6 +769,48 @@ function shop_signs.Blade(b, F, info)
 	return config
 end
 
+function shop_signs.Stand(b, F, info)
+	local w, h = 0.6, 1.3
+	local layers = {
+		{shape = "rect", x = 0, y = h / 2 - 0.2, w = w, h = 0.4, color = b.accent},
+		bold(
+			text(b.name, 0.085, 0, h / 2 - 0.2, b.bg, F[b.font], {fit = w - 0.08}),
+			WEIGHT[b.font]
+		),
+	}
+	local items = {}
+
+	for item in ((b.services or "") .. " - " .. (b.tagline or "")):gmatch("[^%-]+") do
+		item = item:match("^%s*(.-)%s*$")
+
+		if item ~= "" and #items < 6 then items[#items + 1] = item end
+	end
+
+	for i, item in ipairs(items) do
+		layers[#layers + 1] = text(
+			"• " .. item,
+			0.05,
+			-w / 2 + 0.05,
+			h / 2 - 0.5 - (i - 1) * 0.1,
+			b.fg,
+			F.body,
+			{align = "left", fit = w - 0.1}
+		)
+	end
+
+	layers[#layers + 1] = {shape = "rect", x = 0, y = -h / 2 + 0.09, w = w, h = 0.18, color = b.fg}
+	layers[#layers + 1] = bold(text(info.phone, 0.065, 0, -h / 2 + 0.09, b.bg, F.heavy, {fit = w - 0.08}), 0.03)
+	return {
+		size = {w, h},
+		color = b.bg,
+		roughness = 0.45,
+		density = 420,
+		age = info.age,
+		fade = b.old and 0.3 + info.age * 0.3 or info.age * 0.15,
+		layers = layers,
+	}
+end
+
 function shop_signs.HouseNumber(number, F)
 	return {
 		size = {0.3, 0.2},
@@ -828,7 +870,7 @@ function shop_signs.StreetSigns(F)
 			size = {0.95, 0.3},
 			radius = 0.02,
 			color = BLUE,
-			border = {margin = 0.012, width = 0.01, color = white},
+			border = {margin = 0.012, width = 0.01, color = white, indent = 0.0015},
 			layers = {
 				bold(
 					text(
@@ -873,7 +915,7 @@ function shop_signs.StreetSigns(F)
 			size = {0.6, 0.6},
 			radius = 0.03,
 			color = BLUE,
-			border = {margin = 0.01, width = 0.012, color = white},
+			border = {margin = 0.01, width = 0.012, color = white, indent = 0.0015},
 			layers = {
 				{shape = "polygon", points = {0, 0.24, 0.24, -0.18, -0.24, -0.18}, color = white},
 				{shape = "circle", radius = 0.028, x = 0.01, y = 0.08, color = BLACK},
@@ -902,7 +944,7 @@ function shop_signs.StreetSigns(F)
 			size = {0.6, 0.75},
 			radius = 0.02,
 			color = BLUE,
-			border = {margin = 0.01, width = 0.012, color = white},
+			border = {margin = 0.01, width = 0.012, color = white, indent = 0.0015},
 			layers = {
 				{shape = "rect", w = 0.38, h = 0.22, radius = 0.03, y = 0.14, color = white},
 				{shape = "rect", w = 0.3, h = 0.08, y = 0.17, color = BLUE},
