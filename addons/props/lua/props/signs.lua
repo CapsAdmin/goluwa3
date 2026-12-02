@@ -229,7 +229,7 @@ local function layer_contours(layer)
 	return out
 end
 
-local function draw_contours(contours, scale_x, scale_y, frame, polys)
+local function contour_polygon(contours, scale_x, scale_y, frame)
 	local pixels = {}
 
 	for i, contour in ipairs(contours) do
@@ -245,11 +245,9 @@ local function draw_contours(contours, scale_x, scale_y, frame, polys)
 
 	local triangles = math2d.TriangulateContoursEvenOdd(pixels)
 
-	if #triangles == 0 then return end
+	if #triangles == 0 then return false end
 
-	local poly = Polygon2D.FromTriangleCoordinates(triangles)
-	poly:Draw()
-	polys[#polys + 1] = poly
+	return Polygon2D.FromTriangleCoordinates(triangles)
 end
 
 local function layer_roughness(config, layer)
@@ -350,11 +348,15 @@ local function draw_maps(paints, glow, metallic, frame, width, height)
 	end
 
 	local samples = SUPERSAMPLE * SUPERSAMPLE
+	local polys = {}
+
+	for i, paint in ipairs(paints) do
+		polys[i] = contour_polygon(paint[1], scale_x, scale_y, frame)
+	end
 
 	for pass = 1, metallic > 0 and 3 or 2 do
-		local polys = {}
 		local texture = render2d.DrawToTexture(big_w, big_h, function()
-			for _, paint in ipairs(paints) do
+			for i, paint in ipairs(paints) do
 				if pass == 1 then
 					render2d.SetColor(paint[2][1], paint[2][2], paint[2][3], paint[7])
 				elseif pass == 2 then
@@ -363,16 +365,11 @@ local function draw_maps(paints, glow, metallic, frame, width, height)
 					render2d.SetColor(paint[5], 0, 0, paint[7])
 				end
 
-				draw_contours(paint[1], scale_x, scale_y, frame, polys)
+				if polys[i] then polys[i]:Draw() end
 			end
 		end)
 		local px = texture:Download():ToRGBA8()
 		texture:Remove()
-
-		for _, poly in ipairs(polys) do
-			poly:Remove()
-		end
-
 		local a_out, b_out, c_out = maps[pass == 1 and 1 or pass == 2 and 5 or 8],
 		maps[pass == 1 and 2 or 6],
 		maps[pass == 1 and 3 or 7]
@@ -403,6 +400,10 @@ local function draw_maps(paints, glow, metallic, frame, width, height)
 		end
 	end
 
+	for _, poly in pairs(polys) do
+		if poly then poly:Remove() end
+	end
+
 	for i = 0, count - 1 do
 		maps[5][i] = maps[5][i] * HEIGHT_RANGE
 	end
@@ -414,27 +415,23 @@ local function blur(source, width, height, radius)
 	local tmp, out = ffi.new("float[?]", width * height), ffi.new("float[?]", width * height)
 	local norm = 1 / (radius * 2 + 1)
 
-	for y = 0, height - 1 do
-		for x = 0, width - 1 do
-			local sum = 0
+	for pass = 1, 2 do
+		local from, to = pass == 1 and source or tmp, pass == 1 and tmp or out
+		local lines, length = pass == 1 and height or width, pass == 1 and width or height
+		local step = pass == 1 and 1 or width
 
-			for k = -radius, radius do
-				sum = sum + source[y * width + math.min(math.max(x + k, 0), width - 1)]
+		for line = 0, lines - 1 do
+			local base = pass == 1 and line * width or line
+			local sum = from[base] * (radius + 1)
+
+			for k = 1, radius do
+				sum = sum + from[base + math.min(k, length - 1) * step]
 			end
 
-			tmp[y * width + x] = sum * norm
-		end
-	end
-
-	for y = 0, height - 1 do
-		for x = 0, width - 1 do
-			local sum = 0
-
-			for k = -radius, radius do
-				sum = sum + tmp[math.min(math.max(y + k, 0), height - 1) * width + x]
+			for k = 0, length - 1 do
+				to[base + k * step] = sum * norm
+				sum = sum + from[base + math.min(k + radius + 1, length - 1) * step] - from[base + math.max(k - radius, 0) * step]
 			end
-
-			out[y * width + x] = sum * norm
 		end
 	end
 
