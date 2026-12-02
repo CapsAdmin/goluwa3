@@ -2298,7 +2298,7 @@ do
 			device = device,
 			size = width * height * bytes_per_pixel,
 			usage = "transfer_dst",
-			properties = {"host_visible", "host_coherent"},
+			properties = {"host_visible", "host_coherent", "host_cached"},
 			name = build_texture_debug_name(self.debug_name or self.config.path or "texture", "download staging"),
 		}
 		local use_current_cmd = image.frame_target and render.GetCommandBuffer() ~= nil
