@@ -469,11 +469,15 @@ return RenderPass.RegisterPass{
 				{Attachment = "color"},
 				{Attachment = "history_state"},
 				{Attachment = "linear_color"},
+				{Attachment = "envelope_min"},
+				{Attachment = "envelope_max"},
 			},
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"color", "rgba"}},
 				{"r16g16_sfloat", {"history_state", "rg"}},
 				{"r16g16b16a16_sfloat", {"linear_color", "rgba"}},
+				{"r16g16b16a16_sfloat", {"envelope_min", "rgba"}},
+				{"r16g16b16a16_sfloat", {"envelope_max", "rgba"}},
 			},
 			FramebufferCount = 2,
 			UniformBuffers = {
@@ -482,11 +486,15 @@ return RenderPass.RegisterPass{
 					Block = {
 						render3d.camera_block,
 						{"jitter_phase_count", "float"},
+						{"jitter_delta", "vec2"},
 						{"source_tex", "int"},
 						{"history_tex", "int"},
 						{"history_state_tex", "int"},
 						{"linear_history_tex", "int"},
+						{"envelope_min_history_tex", "int"},
+						{"envelope_max_history_tex", "int"},
 						{"inputs_tex", "int"},
+						{"prev_inputs_tex", "int"},
 						{"view_depth_tex", "int"},
 						{"reactivity_tex", "int"},
 						post_source.pre_exposure_block,
@@ -494,11 +502,15 @@ return RenderPass.RegisterPass{
 					},
 					Write = function(self, block)
 						block.jitter_phase_count = get_jitter_phase_count(render3d.GetRenderSize(), render3d.GetCamera():GetViewport())
+						write_jitter_delta(block)
 						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("taa"))
 						block.history_tex = self:GetTextureIndex(attachment("taa", true, "color"))
 						block.history_state_tex = self:GetTextureIndex(attachment("taa", true, "history_state"))
 						block.linear_history_tex = self:GetTextureIndex(attachment("taa", true, "linear_color"))
+						block.envelope_min_history_tex = self:GetTextureIndex(attachment("taa", true, "envelope_min"))
+						block.envelope_max_history_tex = self:GetTextureIndex(attachment("taa", true, "envelope_max"))
 						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
+						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
 						block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
 						block.reactivity_tex = self:GetTextureIndex(attachment("taa_shading", false, "reactivity"))
 						block.history_valid = frame_state.history_valid
@@ -513,6 +525,7 @@ return RenderPass.RegisterPass{
 			const float MIN_DISOCCLUSION_ACCUMULATION = -1.0 / 3.0;
 			const float LOCK_THRESHOLD = 1.0;
 			const float LOCK_MAX = 2.0;
+			const float ENVELOPE_BLEND = 0.125;
 
 			ivec2 input_size;
 			float exposure;
@@ -648,8 +661,12 @@ return RenderPass.RegisterPass{
 
 				vec3 history = vec3(0.0);
 				vec3 linear_history = vec3(0.0);
+				vec3 previous_envelope_min = vec3(FP16_MAX);
+				vec3 previous_envelope_max = vec3(-FP16_MAX);
 
 				if (existing_sample && !initial_sample) {
+					previous_envelope_min = textureLod(TEXTURE(taa_data.envelope_min_history_tex), clamp_uv(reprojected_uv, output_size), 0.0).rgb;
+					previous_envelope_max = textureLod(TEXTURE(taa_data.envelope_max_history_tex), clamp_uv(reprojected_uv, output_size), 0.0).rgb;
 					float history_scale = get_pre_exposure() / get_previous_pre_exposure();
 					history = sample_history(taa_data.history_tex, reprojected_uv, output_size, history_scale, true);
 					linear_history = sample_history(taa_data.linear_history_tex, reprojected_uv, output_size, history_scale, false);
@@ -735,8 +752,22 @@ return RenderPass.RegisterPass{
 					)
 				);
 				vec3 scaled_box_vec = box_vec * vec3(1.7, 1.0, 1.0) * mix(3.0, 1.0, box_t);
-				vec3 box_low = max(box_center - scaled_box_vec, aabb_min);
-				vec3 box_high = min(box_center + scaled_box_vec, aabb_max);
+				float relative_motion = 0.0;
+				ivec2 previous_nucleus = clamp(ivec2((reprojected_uv + taa_data.jitter_delta) * vec2(input_size)), ivec2(0), input_size - 1);
+
+				for (int y = -1; y <= 1; y++) {
+					for (int x = -1; x <= 1; x++) {
+						vec2 neighbour_motion = texelFetch(TEXTURE(taa_data.inputs_tex), clamp(nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).xy;
+						vec2 previous_motion = texelFetch(TEXTURE(taa_data.prev_inputs_tex), clamp(previous_nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).xy;
+						relative_motion = max(relative_motion, max(length((neighbour_motion - motion) * vec2(input_size)), length((previous_motion - motion) * vec2(input_size))));
+					}
+				}
+
+				float envelope_reset = max(max(ENVELOPE_BLEND, smoothstep(0.25, 1.0, relative_motion)), max(disocclusion, max(shading_change, reactive)));
+				vec3 envelope_min = min(upsampled, mix(previous_envelope_min, upsampled, envelope_reset));
+				vec3 envelope_max = max(upsampled, mix(previous_envelope_max, upsampled, envelope_reset));
+				vec3 box_low = min(max(box_center - scaled_box_vec, aabb_min), envelope_min);
+				vec3 box_high = max(min(box_center + scaled_box_vec, aabb_max), envelope_max);
 				box_center = (box_low + box_high) * 0.5;
 				scaled_box_vec = (box_high - box_low) * 0.5;
 				vec3 transformed_history = (history - box_center) / max(scaled_box_vec, vec3(1.193e-7));
@@ -755,6 +786,9 @@ return RenderPass.RegisterPass{
 				set_color(vec4(decompress(result, exposure), view_depth));
 				set_history_state(vec2(stored_accumulation, lock));
 				set_linear_color(vec4(min(mix(linear_history, linear_center, linear_blend), vec3(FP16_MAX)), 1.0));
+				// a reset frame's sample still blends in the surface that just left, so the envelope restarts from the next frame
+				set_envelope_min(vec4(envelope_reset > 0.5 ? vec3(FP16_MAX) : envelope_min, 0.0));
+				set_envelope_max(vec4(envelope_reset > 0.5 ? vec3(-FP16_MAX) : envelope_max, 0.0));
 			}
 		]],
 		},
