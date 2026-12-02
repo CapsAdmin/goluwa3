@@ -137,7 +137,7 @@ local function text_contours(layer, out)
 	end
 end
 
-local function stroke(points, width)
+local function stroke(points, width, join)
 	local scaled = {}
 
 	-- stroked in tenths of a millimeter, StrokePolylines welds vertices closer than a thousandth of a unit
@@ -145,7 +145,7 @@ local function stroke(points, width)
 		scaled[j] = points[j] * 10000
 	end
 
-	local contours = math2d.StrokePolylines({scaled}, width * 10000, "round", "round")
+	local contours = math2d.StrokePolylines({scaled}, width * 10000, "round", join or "round", 4)
 
 	for _, c in ipairs(contours) do
 		for j = 1, #c do
@@ -644,21 +644,53 @@ local function flat_material(color, roughness, metallic)
 	return material
 end
 
+local function closed_contour(contour)
+	local closed = {}
+
+	for j = 1, #contour do
+		closed[j] = contour[j]
+	end
+
+	closed[#closed + 1], closed[#closed + 2] = contour[1], contour[2]
+	return closed
+end
+
 local function outline_bands(contours, width)
 	local bands = {}
 
 	for i, contour in ipairs(contours) do
-		local closed = {}
-
-		for j = 1, #contour do
-			closed[j] = contour[j]
-		end
-
-		closed[#closed + 1], closed[#closed + 2] = contour[1], contour[2]
-		bands[i] = stroke(closed, width * 2)
+		bands[i] = stroke(closed_contour(contour), width * 2)
 	end
 
 	return bands
+end
+
+local function grown_contours(contours, width)
+	local out = {}
+
+	for i, contour in ipairs(contours) do
+		local depth = 0
+
+		for j, other in ipairs(contours) do
+			if j ~= i and math2d.IsPointInPolygon(contour[1], contour[2], other) then
+				depth = depth + 1
+			end
+		end
+
+		local pick, pick_area
+
+		for _, ring in ipairs(stroke(closed_contour(contour), width * 2, "miter")) do
+			local area = math.abs(math2d.GetPolygonArea(ring))
+
+			if not pick or (depth % 2 == 0) == (area > pick_area) then
+				pick, pick_area = ring, area
+			end
+		end
+
+		out[i] = pick
+	end
+
+	return out
 end
 
 local function frame_of(config, shapes, outlines)
@@ -819,17 +851,11 @@ props.AddGenerator(
 							mesh = MeshBuilder.New(),
 							material = flat_material(side_color, side_roughness, side_metallic),
 						}
-					local solids = {shapes[i]}
+					local solid = layer.outline and grown_contours(shapes[i], layer.outline.width) or shapes[i]
 
-					for _, band in ipairs(outlines[i]) do
-						solids[#solids + 1] = band
-					end
-
-					for _, contours in ipairs(solids) do
-						for _, rings in ipairs(slab_contours(contours, frame)) do
-							face:Slab(rings, layer.depth, map_at(front_z), 1, {joined = always, start_cap = false})
-							sides[key].mesh:Slab(rings, layer.depth, map_at(front_z), 1, {start_cap = false, end_cap = false})
-						end
+					for _, rings in ipairs(slab_contours(solid, frame)) do
+						face:Slab(rings, layer.depth, map_at(front_z), 1, {joined = always, start_cap = false})
+						sides[key].mesh:Slab(rings, layer.depth, map_at(front_z), 1, {start_cap = false, end_cap = false})
 					end
 
 					relief = math.max(relief, layer.depth)
