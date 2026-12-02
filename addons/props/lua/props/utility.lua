@@ -66,14 +66,39 @@ props.AddGenerator(
 			cut = {1, 4},
 			segment = 0.4,
 			face = 1,
-			boxes = {1, 3},
+			boxes = {0, 2},
+			meters = {0, 9},
+			bundle = {0, 0},
+			lamp = 0,
+			flyers = {0, 0},
+			coils = {1, 3},
+			drop_cables = {2, 5},
 			material = "concrete_grey",
 			arm_material = "metal_rusty",
 			box_material = "plastic_white",
+			meter_material = "plastic_meter",
+			band_material = "metal_polished",
+			lamp_material = "aluminium_white",
+			lens_material = "lamp_lens",
+			window_material = "glass_dark",
 			cable_material = "cable_black",
 		},
 		build = function(config, rng)
 			local pole, arms, boxes, cables = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
+			local meter_mesh, windows, bands = MeshBuilder.New(), MeshBuilder.New(), MeshBuilder.New()
+			local lamps, lens = MeshBuilder.New(), MeshBuilder.New()
+			local meters_at = {}
+			local flyers, flyer_order = {}, {}
+
+			local function flyer(material)
+				if not flyers[material] then
+					flyers[material] = MeshBuilder.New()
+					flyer_order[#flyer_order + 1] = material
+				end
+
+				return flyers[material]
+			end
+
 			local collision = Collision.New()
 			local h = config.height
 			local lines = {}
@@ -82,7 +107,8 @@ props.AddGenerator(
 			for k = 1, config.cables do
 				lines[k] = {
 					angle = line_rng:Range(0, pi * 2),
-					reach = line_rng:Range(0.12, 0.32),
+					spread = line_rng:Range(-1.3, 1.3),
+					tail = line_rng:Range(0.25, 0.9),
 					height = line_rng:Range(h - 2.4, h - 0.5),
 					slack = line_rng:Range(0.4, 3.2),
 					radius = line_rng:Range(0.004, 0.011),
@@ -91,12 +117,14 @@ props.AddGenerator(
 				}
 			end
 
-			local function anchor(p, line)
-				return {
-					p[1] + cos(line.angle) * line.reach,
-					p[2] + line.height,
-					p[3] + sin(line.angle) * line.reach,
-				}
+			local function surface_radius(height)
+				return config.base_radius + (config.top_radius - config.base_radius) * height / h
+			end
+
+			local function anchor(p, line, other)
+				local angle = math.atan2(other[3] - p[3], other[1] - p[1]) + line.spread
+				local rr = surface_radius(line.height) + line.radius + 0.004
+				return {p[1] + cos(angle) * rr, p[2] + line.height, p[3] + sin(angle) * rr}
 			end
 
 			for index, p in ipairs(config.points) do
@@ -119,98 +147,462 @@ props.AddGenerator(
 				local length = sqrt(dx * dx + dz * dz)
 				local px, pz = dx / length, dz / length
 				local fx, fz = config.face * pz, -config.face * px
+				local lamp_rng = rng:Fork("lamp" .. index)
 
-				for _, arm_y in ipairs{h - 0.35, h - 0.9} do
-					arms:Tube(
+				if lamp_rng:Next() < config.lamp then
+					local base = h - lamp_rng:Range(2.2, 2.8)
+					local reach = lamp_rng:Range(1.2, 1.7)
+					local r0 = config.base_radius + (config.top_radius - config.base_radius) * base / h + 0.03
+
+					local function out(d, up)
+						return {x + fx * d, y + up, z + fz * d}
+					end
+
+					local path = MeshBuilder.RoundCorners(
 						{
-							{x - px * 0.58, y + arm_y, z - pz * 0.58, 0.042, 0, 0, 1},
-							{x + px * 0.58, y + arm_y, z + pz * 0.58, 0.042, 0, 0, 1},
+							out(r0, base),
+							out(r0 - 0.012, h - 0.9),
+							out(r0 + reach * 0.3, h - 0.26),
+							out(r0 + reach, h - 0.16),
 						},
-						{sides = 4, u_repeat = 1, v_length = 0.5, cap = true}
+						0.5,
+						8
 					)
 
-					for _, side in ipairs{-0.45, -0.15, 0.15, 0.45} do
-						local first_insulator = boxes:Lathe(
-							{{0, 0}, {0.035, 0.01}, {0.02, 0.05}, {0.035, 0.07}, {0.015, 0.1}, {0, 0.1}},
-							8,
-							0.3
+					for _, point in ipairs(path) do
+						point[4], point[5], point[6], point[7] = 0.028, 0, 0, 1
+					end
+
+					lamps:Tube(path, {sides = 10, u_repeat = 1, v_length = 0.5, cap = true})
+
+					for _, clamp_y in ipairs{base + 0.1, base + 0.7, h - 1.0} do
+						local ring = {}
+
+						for i = 0, 14 do
+							local angle = i / 14 * pi * 2
+							local rr = config.base_radius + (
+									config.top_radius - config.base_radius
+								) * clamp_y / h + 0.01
+							ring[#ring + 1] = {x + cos(angle) * rr, y + clamp_y, z + sin(angle) * rr, 0.012, 0, 0, 1}
+						end
+
+						arms:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.3})
+						arms:Tube(
+							{
+								{
+									x + fx * (
+										r0 - 0.03
+									),
+									y + clamp_y,
+									z + fz * (
+										r0 - 0.03
+									),
+									0.02,
+									0,
+									0,
+									1,
+								},
+								{
+									x + fx * (
+										r0 + 0.02
+									),
+									y + clamp_y,
+									z + fz * (
+										r0 + 0.02
+									),
+									0.02,
+									0,
+									0,
+									1,
+								},
+							},
+							{sides = 6, u_repeat = 1, v_length = 0.3}
 						)
-						boxes:Transform(
-							first_insulator,
-							{1, 0, 0},
-							{0, 1, 0},
-							{0, 0, 1},
-							{x + px * side, y + arm_y + 0.03, z + pz * side}
-						)
+					end
+
+					local tip = out(r0 + reach, h - 0.16)
+					local tilt = math.rad(lamp_rng:Range(8, 16))
+					local ax = {fx * cos(tilt), -sin(tilt), fz * cos(tilt)}
+					local ay = {fx * sin(tilt), cos(tilt), fz * sin(tilt)}
+					local az = {-fz, 0, fx}
+					local first = lamps.vertex_count
+					lamps:Box(0.2, 0.02, 0, 0.52, 0.11, 0.24, 0.04, 0.3)
+					lamps:Box(0.24, 0.085, 0, 0.36, 0.04, 0.16, 0.02, 0.3)
+					lamps:Transform(first, ax, ay, az, tip)
+					first = lens.vertex_count
+					lens:Box(0.24, -0.04, 0, 0.36, 0.02, 0.17, 0.008, 0.3)
+					lens:Transform(first, ax, ay, az, tip)
+					collision:Tube(out(r0, base), out(r0, h - 0.9), 0.03)
+					collision:Tube(out(r0, h - 0.9), tip, 0.03)
+					collision:Tube(tip, {tip[1] + fx * 0.45, tip[2] - 0.05, tip[3] + fz * 0.45}, 0.06)
+				end
+
+				local function radius_at(at)
+					return config.base_radius + (config.top_radius - config.base_radius) * (at - y) / h
+				end
+
+				local tail_rng = rng:Fork("tails" .. index)
+				local tail_low = h
+
+				for _, other in ipairs{config.points[index - 1], config.points[index + 1]} do
+					for _, line in ipairs(lines) do
+						local start = anchor(p, line, other)
+						local angle = math.atan2(start[3] - z, start[1] - x)
+						local twist = tail_rng:Range(-0.6, 0.6)
+						local length = line.tail * tail_rng:Range(0.7, 1.3)
+						local path = {}
+
+						for k = 0, 8 do
+							local t = k / 8
+							local height = line.height - length * t
+							local a = angle + twist * t * t
+							local rr = surface_radius(height) + line.radius + 0.004
+							path[#path + 1] = {x + cos(a) * rr, y + height, z + sin(a) * rr, line.radius, 0, 0, 1}
+						end
+
+						path[#path][4] = line.radius * 0.6
+						cables:Tube(path, {sides = 4, u_repeat = 1, v_length = 0.5, cap = true})
+						tail_low = math.min(tail_low, line.height - length)
 					end
 				end
 
-				local box_rng = rng:Fork("boxes" .. index)
+				for band_y = tail_low + 0.15, h - 0.4, tail_rng:Range(0.35, 0.55) do
+					local ring = {}
+					local rr = radius_at(y + band_y) + 0.016
 
-				for b = 1, box_rng:Int(config.boxes[1], config.boxes[2]) do
-					local by = y + 3.4 + (b - 1) * 0.65 + box_rng:Range(-0.1, 0.1)
-					local side = box_rng:Range(-0.6, 0.6)
-					local ox, oz = cos(side) * fx - sin(side) * fz, sin(side) * fx + cos(side) * fz
-					local r = config.base_radius + (
-							config.top_radius - config.base_radius
-						) * (
-							by - y
-						) / h + 0.09
-					local bx, bz = x + ox * r, z + oz * r
-					boxes:Box(bx, by, bz, 0.26, 0.44, 0.26, 0.012, 0.3)
-					add_cable(
-						cables,
-						{bx, by + 0.22, bz},
-						{x + ox * 0.15, y + h - 2.2, z + oz * 0.15},
-						config,
-						0.05,
-						0.02,
-						0.006,
-						box_rng:Next()
+					for i = 0, 14 do
+						local angle = i / 14 * pi * 2
+						ring[#ring + 1] = {x + cos(angle) * rr, y + band_y, z + sin(angle) * rr, 0.004, 0, 0, 1}
+					end
+
+					bands:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.3})
+				end
+
+				local gear = rng:Fork("gear" .. index)
+				local hx, hz = -fx, -fz
+				meters_at[index] = {}
+				local items = {}
+
+				for _ = 1, gear:Int(config.boxes[1], config.boxes[2]) do
+					items[#items + 1] = "cabinet"
+				end
+
+				for _ = 1, gear:Int(config.meters[1], config.meters[2]) do
+					local pick = gear:Next()
+					items[#items + 1] = pick < 0.5 and "single" or pick < 0.75 and "quad" or "splice"
+				end
+
+				local SIZES = {
+					single = {0.2, 0.42, 0.12},
+					quad = {0.3, 0.46, 0.13},
+					splice = {0.22, 0.3, 0.08},
+					cabinet = {0.4, 0.52, 0.26},
+				}
+				local sectors = {
+					{0, y + gear:Range(1.7, 2.1)},
+					{-1.35, y + gear:Range(1.9, 2.5)},
+					{1.35, y + gear:Range(1.9, 2.5)},
+				}
+				local cabinet_y = y + gear:Range(4.1, 4.6)
+				local band_heights = {}
+
+				for _, kind in ipairs(items) do
+					local size = SIZES[kind]
+					local w, bh, d = size[1] * gear:Range(0.9, 1.1), size[2] * gear:Range(0.9, 1.1), size[3]
+					local angle, by
+
+					if kind == "cabinet" then
+						angle, by = gear:Range(-0.5, 0.5), cabinet_y
+						cabinet_y = cabinet_y + bh + 0.15
+					else
+						local sector = sectors[gear:Int(1, #sectors)]
+
+						if sector[2] + bh > y + 3.95 then sector = sectors[1] end
+
+						angle, by = sector[1] + gear:Range(-0.2, 0.2), sector[2]
+						sector[2] = sector[2] + bh + gear:Range(0.02, 0.12)
+					end
+
+					if by + bh < y + h - 2.6 then
+						local ox, oz = cos(angle) * hx - sin(angle) * hz, sin(angle) * hx + cos(angle) * hz
+						local tx, tz = oz, -ox
+						local out = radius_at(by) + (kind == "cabinet" and 0.12 or 0.06)
+						local origin = {x + ox * out, by, z + oz * out}
+						local ax, ay, az = {tx, 0, tz}, {0, 1, 0}, {ox, 0, oz}
+						local lean = gear:Range(-0.04, 0.04)
+
+						local function place(builder, first)
+							builder:Transform(first, ax, {tx * lean, 1, tz * lean}, az, origin)
+						end
+
+						local function point(lx, ly, lz)
+							return {
+								origin[1] + tx * (
+									lx + ly * lean
+								) + ox * lz,
+								origin[2] + ly,
+								origin[3] + tz * (
+									lx + ly * lean
+								) + oz * lz,
+							}
+						end
+
+						local body = kind == "cabinet" and boxes or meter_mesh
+						local first = body.vertex_count
+						body:Box(0, bh / 2, d / 2, w, bh, d, 0.008, 0.3)
+						place(body, first)
+						first = windows.vertex_count
+
+						if kind == "single" then
+							windows:Box(0, bh * 0.8, d + 0.001, w * 0.45, bh * 0.14, 0.004, 0.002, 0.3)
+							windows:Box(0, bh * 0.3, d + 0.001, w * 0.9, 0.004, 0.003, 0, 0.3)
+						elseif kind == "quad" then
+							for _, wx in ipairs{-w * 0.22, w * 0.22} do
+								for _, wy in ipairs{bh * 0.82, bh * 0.55} do
+									windows:Box(wx, wy, d + 0.001, w * 0.3, bh * 0.1, 0.004, 0.002, 0.3)
+								end
+							end
+
+							windows:Box(0, bh * 0.3, d + 0.001, w * 0.92, 0.004, 0.003, 0, 0.3)
+						elseif kind == "cabinet" then
+							for k = 0, 3 do
+								windows:Box(w * 0.25, bh * (0.55 + k * 0.08), d + 0.001, w * 0.3, 0.012, 0.003, 0, 0.3)
+							end
+
+							windows:Box(-w * 0.38, bh * 0.5, d + 0.004, 0.02, 0.05, 0.008, 0.002, 0.3)
+						end
+
+						place(windows, first)
+
+						if kind ~= "cabinet" and gear:Next() < 0.35 then
+							local open = gear:Range(1.6, 2.3)
+							local hinge = point(-w / 2, 0, d)
+							local lx, lz = cos(open), sin(open)
+							local dx, dz = tx * lx + ox * lz, tz * lx + oz * lz
+							first = meter_mesh.vertex_count
+							meter_mesh:Box(w / 2, bh * 0.15, 0, w, bh * 0.3, 0.008, 0.002, 0.3)
+							meter_mesh:Transform(first, {dx, 0, dz}, {0, 1, 0}, {-dz, 0, dx}, hinge)
+						end
+
+						if kind == "cabinet" then
+							for _, side in ipairs{-1, 1} do
+								local inner = point(side * w * 0.4, -0.02, -0.1)
+								local outer = point(side * w * 0.4, -0.02, d)
+								arms:Tube(
+									{
+										{inner[1], inner[2], inner[3], 0.015, 0, 0, 1},
+										{outer[1], outer[2], outer[3], 0.015, 0, 0, 1},
+									},
+									{sides = 4, u_repeat = 1, v_length = 0.3, cap = true}
+								)
+							end
+						end
+
+						collision:Points{
+							point(-w / 2, 0, 0),
+							point(w / 2, 0, 0),
+							point(-w / 2, bh, 0),
+							point(w / 2, bh, d),
+							point(-w / 2, 0, d),
+							point(w / 2, bh, 0),
+						}
+						band_heights[#band_heights + 1] = by + bh * gear:Range(0.3, 0.7)
+						meters_at[index][#meters_at[index] + 1] = point(0, 0.01, d / 2)
+						meters_at[index][#meters_at[index]].top = point(0, bh, d * 0.3)
+					end
+				end
+
+				for band_y = y + 1.1, y + h - 2.2, gear:Range(0.8, 1.1) do
+					band_heights[#band_heights + 1] = band_y + gear:Range(-0.08, 0.08)
+				end
+
+				table.sort(band_heights)
+				local last_band = -math.huge
+
+				for _, band_y in ipairs(band_heights) do
+					if band_y - last_band < 0.25 then goto next_band end
+
+					last_band = band_y
+					local ring = {}
+					local rr = radius_at(band_y) + 0.036
+
+					for i = 0, 14 do
+						local angle = i / 14 * pi * 2
+						ring[#ring + 1] = {x + cos(angle) * rr, band_y, z + sin(angle) * rr, 0.004, 0, 0, 1}
+					end
+
+					bands:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.3})
+
+					::next_band::
+				end
+
+				local top_y = y + h - 2.1
+				local face_angle = math.atan2(hz, hx)
+
+				for _ = 1, gear:Int(config.bundle[1], config.bundle[2]) do
+					local a0 = gear:Range(0, pi * 2)
+					local drift, drift_phase = gear:Range(-0.6, 0.6), gear:Range(0, pi * 2)
+					local lift = gear:Range(0.002, 0.018)
+					local thickness = gear:Range(0.006, 0.012)
+					local ending = gear:Next()
+					local target = meters_at[index][1] and ending < 0.55 and gear:Choose(meters_at[index])
+					local bottom = target and
+						(
+							gear:Next() < 0.5 and
+							target.top[2] + 0.05 or
+							target[2] - 0.05
+						)
+						or
+						ending < 0.8 and
+						y + 0.02 or
+						y + gear:Range(1.2, 3)
+					local loop_from, loop_to, loop_out, loop_drop
+
+					if gear:Next() < 0.3 then
+						loop_from = gear:Range(bottom + 0.2, top_y - 0.8)
+						loop_to = loop_from + gear:Range(0.3, 0.9)
+						loop_out, loop_drop = gear:Range(0.08, 0.3), gear:Range(0.05, 0.3)
+					end
+
+					local path = {}
+					local count = math.max(4, math.floor((top_y - bottom) / 0.12))
+
+					for i = 0, count do
+						local py = top_y - (top_y - bottom) * i / count
+						local angle = a0 + drift * sin((py - y) * 0.6 + drift_phase)
+						local rr = radius_at(py) + 0.012 + lift * math.abs(sin((py - y) * 5.5 + drift_phase))
+						local sag = 0
+
+						if loop_from and py >= loop_from and py <= loop_to then
+							local u = (py - loop_from) / (loop_to - loop_from)
+							rr = rr + loop_out * sin(pi * u)
+							sag = loop_drop * sin(pi * u)
+						end
+
+						path[#path + 1] = {x + cos(angle) * rr, py - sag, z + sin(angle) * rr, thickness, 0, 0, 1}
+					end
+
+					table.insert(
+						path,
+						1,
+						{x + cos(a0) * 0.22, top_y + 0.15, z + sin(a0) * 0.22, thickness, 0, 0, 1}
 					)
 
-					for _, sy in ipairs{-0.15, 0.15} do
-						local ring = {}
+					if target then
+						local goal = bottom > target[2] and target.top or target
+						path[#path + 1] = {goal[1], goal[2], goal[3], thickness, 0, 0, 1}
+					end
 
-						for i = 0, 12 do
-							local angle = i / 12 * pi * 2
-							ring[#ring + 1] = {
-								x + cos(angle) * (
-									r - 0.05
-								),
-								by + sy,
-								z + sin(angle) * (
-									r - 0.05
-								),
-								0.006,
+					local smooth = MeshBuilder.RoundCorners(path, 0.05, 2)
+
+					for _, p in ipairs(smooth) do
+						p[4], p[5], p[6], p[7] = thickness, 0, 0, 1
+					end
+
+					cables:Tube(smooth, {sides = 4, u_repeat = 1, v_length = 0.5})
+				end
+
+				for _ = 1, config.bundle[2] > 0 and gear:Int(4, 10) or 0 do
+					local around = {}
+					local start = gear:Range(0, pi * 2)
+					local thickness = gear:Range(0.004, 0.008)
+					local level = y + h - gear:Range(1.5, 2.4)
+
+					for k = 0, gear:Int(5, 10) do
+						local angle = start + k * gear:Range(0.4, 1.6)
+						local rr = gear:Range(0.1, 0.45)
+						around[#around + 1] = {x + cos(angle) * rr, level + gear:Range(-0.35, 0.35), z + sin(angle) * rr}
+					end
+
+					local smooth = MeshBuilder.RoundCorners(around, 0.2, 6)
+
+					for _, p in ipairs(smooth) do
+						p[4], p[5], p[6], p[7] = thickness, 0, 0, 1
+					end
+
+					cables:Tube(smooth, {sides = 4, u_repeat = 1, v_length = 0.5})
+				end
+
+				for _ = 1, gear:Int(config.flyers[1], config.flyers[2]) do
+					local strip = gear:Next() < 0.3
+					local fw, fh = strip and 0.22 or gear:Range(0.15, 0.21), strip and 0.07 or gear:Range(0.2, 0.3)
+					local fy = y + gear:Range(0.8, 1.6)
+					local angle = face_angle + gear:Range(-1.6, 1.6)
+					local material = strip and
+						"flyer_yellow" or
+						gear:Choose{"flyer_white", "flyer_orange", "flyer_red", "flyer_yellow"}
+					local builder = flyer(material)
+					local tilt = gear:Range(-0.06, 0.06)
+					local torn = gear:Next() < 0.3 and gear:Range(0.4, 0.8) or 1
+					local offset = gear:Range(0.0015, 0.004)
+
+					builder:Patch(6, 4, function(s, t)
+						local rr = radius_at(fy) + offset
+						local a = angle + (s - 0.5) * fw / rr
+						local ty = fy + (0.5 - t) * fh * torn + (s - 0.5) * fw * tilt
+						return x + cos(a) * rr, ty, z + sin(a) * rr, 1 - s, t * torn
+					end)
+				end
+
+				local coil_rng = rng:Fork("coils" .. index)
+
+				for _ = 1, coil_rng:Int(config.coils[1], config.coils[2]) do
+					local coil_y = y + coil_rng:Range(3.8, h - 2.6)
+					local turns = coil_rng:Range(1.5, 4)
+					local steps = math.floor(turns * 18)
+					local coil = {}
+					local thickness = coil_rng:Range(0.005, 0.009)
+
+					if coil_rng:Next() < 0.5 then
+						local rr = radius_at(coil_y) + coil_rng:Range(0.03, 0.18)
+						local tilt = coil_rng:Range(-0.25, 0.25)
+						local phase = coil_rng:Range(0, pi * 2)
+
+						for i = 0, steps do
+							local angle = phase + i / steps * pi * 2 * turns
+							local wobble = rr + coil_rng:Range(-0.04, 0.04)
+							local cx, cz = cos(angle) * wobble, sin(angle) * wobble
+							coil[#coil + 1] = {
+								x + cx,
+								coil_y + (
+									cx * px + cz * pz
+								) * tilt + i / steps * 0.12 + coil_rng:Range(-0.02, 0.02),
+								z + cz,
+								thickness,
 								0,
 								0,
 								1,
 							}
 						end
+					else
+						local side = coil_rng:Sign()
+						local rr = coil_rng:Range(0.15, 0.35)
+						local cx, cz = x + fx * (radius_at(coil_y) + 0.05) + px * side * 0.1,
+						z + fz * (radius_at(coil_y) + 0.05) + pz * side * 0.1
+						local droop = coil_rng:Range(0.1, 0.5)
 
-						arms:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.3})
+						for i = 0, steps do
+							local angle = i / steps * pi * 2 * turns
+							local rk = rr * (0.9 + 0.2 * i / steps) + coil_rng:Range(-0.01, 0.01)
+							local lift = math.max(0, sin(angle))
+							coil[#coil + 1] = {
+								cx + px * cos(angle) * rk + fx * i / steps * 0.04,
+								coil_y - rk + sin(angle) * rk * (
+									1 - droop * (
+										1 - lift
+									)
+								) - droop * rk * 0.5,
+								cz + pz * cos(angle) * rk + fz * i / steps * 0.04,
+								thickness,
+								0,
+								0,
+								1,
+							}
+						end
 					end
+
+					cables:Tube(coil, {sides = 4, u_repeat = 1, v_length = 0.5})
 				end
-
-				local coil_y = y + 5.2
-				local coil = {}
-
-				for i = 0, 40 do
-					local angle = i / 40 * pi * 2 * 2.6
-					local r = 0.28 + i / 40 * 0.04
-					coil[#coil + 1] = {
-						x + fx * 0.25 + px * cos(angle) * r,
-						coil_y + sin(angle) * r,
-						z + fz * 0.25 + pz * cos(angle) * r,
-						0.007,
-						0,
-						0,
-						1,
-					}
-				end
-
-				cables:Tube(coil, {sides = 4, u_repeat = 1, v_length = 0.5})
 			end
 
 			local span_rng = rng:Fork("spans")
@@ -251,21 +643,48 @@ props.AddGenerator(
 							d = math.min(d, math.abs(t - tie) / 0.05)
 						end
 
-						return 0.12 + 0.88 * math.min(d, 1) ^ 0.7
+						d = math.min(d, 1)
+						return 0.12 + 0.88 * d * d * (3 - 2 * d)
+					end
+
+					local samples_t = {}
+
+					for i = 0, steps do
+						samples_t[#samples_t + 1] = i / steps
+					end
+
+					for _, tie in ipairs(ties) do
+						for k = -8, 8 do
+							samples_t[#samples_t + 1] = tie + k * 0.008
+						end
+					end
+
+					for k = 1, 16 do
+						samples_t[#samples_t + 1] = k * 0.01
+						samples_t[#samples_t + 1] = 1 - k * 0.01
+					end
+
+					table.sort(samples_t)
+					local unique_t = {}
+
+					for _, t in ipairs(samples_t) do
+						if t >= 0 and t <= 1 and (not unique_t[1] or t - unique_t[#unique_t] > 0.002) then
+							unique_t[#unique_t + 1] = t
+						end
 					end
 
 					for k, line in ipairs(lines) do
-						local pa, pb = anchor(a, line), anchor(b, line)
+						local pa, pb = anchor(a, line, b), anchor(b, line, a)
 						local oa = {pa[1] - ca[1], pa[2] - ca[2], pa[3] - ca[3]}
 						local ob = {pb[1] - cb[1], pb[2] - cb[2], pb[3] - cb[3]}
 						local scale = 0.25
 						local ring = {}
 
-						for i = 0, steps do
-							local t = i / steps
+						for _, t in ipairs(unique_t) do
 							local x, y, z = center(t)
 							local f = spread(t)
-							local near = math.min(t, 1 - t) < 0.12 and 1 or scale
+							local e = math.min(math.min(t, 1 - t) / 0.12, 1)
+							local near = 1 + (scale - 1) * e * e * (3 - 2 * e)
 							local k2 = f * near
 							ring[#ring + 1] = {
 								x + (
@@ -332,8 +751,8 @@ props.AddGenerator(
 					for k, line in ipairs(lines) do
 						samples[k] = add_cable(
 							cables,
-							anchor(a, line),
-							anchor(b, line),
+							anchor(a, line, b),
+							anchor(b, line, a),
 							config,
 							span * config.sag * line.slack,
 							line.wobble,
@@ -385,13 +804,16 @@ props.AddGenerator(
 
 			for _, drop in ipairs(config.drops) do
 				local p = config.points[drop[1]]
+				local meters = meters_at[drop[1]]
 
-				for _ = 1, drop_rng:Int(2, 5) do
-					local from = {
-						p[1] + drop_rng:Range(-0.15, 0.15),
-						p[2] + h - drop_rng:Range(1.4, 2.4),
-						p[3] + drop_rng:Range(-0.15, 0.15),
-					}
+				for _ = 1, drop_rng:Int(config.drop_cables[1], config.drop_cables[2]) do
+					local from = meters[1] and
+						drop_rng:Choose(meters) or
+						{
+							p[1] + drop_rng:Range(-0.15, 0.15),
+							p[2] + h - drop_rng:Range(1.4, 2.4),
+							p[3] + drop_rng:Range(-0.15, 0.15),
+						}
 					local to = {
 						drop[2] + drop_rng:Range(-0.3, 0.3),
 						drop[3] + drop_rng:Range(-0.2, 0.2),
@@ -411,32 +833,61 @@ props.AddGenerator(
 				end
 			end
 
-			return {
-				{
-					mesh = pole:Build{name = "props_power_pole", static = true},
-					material = props.GetMaterial(config.material, config.age),
-				},
-				{
-					mesh = arms:Build{name = "props_power_arms", static = true},
-					material = props.GetMaterial(config.arm_material, config.age),
-				},
-				{
-					mesh = boxes:Build{name = "props_power_boxes", static = true},
-					material = props.GetMaterial(config.box_material, config.age),
-				},
-				{
-					mesh = cables:Build{name = "props_power_cables"},
-					material = props.GetMaterial(config.cable_material, config.age),
-				},
-				physics = collision:Build{
-					MotionType = "static",
-					CollisionMargin = furniture.MARGIN,
-					Friction = 0.6,
-					SurfaceType = "concrete",
-				},
+			local parts = {}
+
+			for _, entry in ipairs{
+				{pole, "props_power_pole", config.material, true},
+				{arms, "props_power_arms", config.arm_material, true},
+				{boxes, "props_power_boxes", config.box_material, true},
+				{meter_mesh, "props_power_meters", config.meter_material, true},
+				{windows, "props_power_meter_windows", config.window_material, true},
+				{bands, "props_power_bands", config.band_material, true},
+				{lamps, "props_power_lamps", config.lamp_material, true},
+				{lens, "props_power_lens", config.lens_material, true},
+				{cables, "props_power_cables", config.cable_material, false},
+			} do
+				if not entry[1]:IsEmpty() then
+					parts[#parts + 1] = {
+						mesh = entry[1]:Build{name = entry[2], static = entry[4]},
+						material = props.GetMaterial(entry[3], config.age),
+					}
+				end
+			end
+
+			for _, material in ipairs(flyer_order) do
+				parts[#parts + 1] = {
+					mesh = flyers[material]:Build{name = "props_power_flyers", static = true},
+					material = props.GetMaterial(material, config.age),
+				}
+			end
+
+			parts.physics = collision:Build{
+				MotionType = "static",
+				CollisionMargin = furniture.MARGIN,
+				Friction = 0.6,
+				SurfaceType = "concrete",
 			}
+			return parts
 		end,
 	}
 )
 props.AddPreset("street", "power_line", "power_line", {seed = 1})
+props.AddPreset(
+	"street",
+	"power_pole_meters",
+	"power_line",
+	{
+		seed = 4,
+		points = {{0, 0, 0}, {12, 0, 0}},
+		meters = {5, 8},
+		boxes = {1, 2},
+		bundle = {24, 40},
+		lamp = 1,
+		flyers = {2, 5},
+		coils = {1, 3},
+		drops = {{1, 3, 4, 4}, {1, -2, 3.5, 5}},
+		drop_cables = {4, 7},
+		age = 0.6,
+	}
+)
 return utility

@@ -817,4 +817,43 @@ Surface surface_at(vec2 uv) {
 ]],
 	}
 )
+textures.AddKind(
+	"flyer",
+	{
+		width = 256,
+		height = 384,
+		defaults = {
+			color = {0.95, 0.94, 0.9},
+			color_ink = {0.1, 0.1, 0.1},
+			color_accent = {0.85, 0.12, 0.08},
+			roughness = 0.75,
+			bump = 0.001,
+			wear = 0.4,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	vec3 albedo = COLOR;
+	float header = step(uv.y, 0.16);
+	albedo = mix(albedo, COLOR_ACCENT, header);
+	float row = floor((uv.y - 0.2) / 0.055);
+	float in_row = fract((uv.y - 0.2) / 0.055);
+	float words = step(0.5, gnoise(vec2(uv.x * 14.0, row * 3.7), ivec2(14, 1 << 20)) + 0.6);
+	float line_end = 0.6 + 0.35 * hash1(ivec2(int(row), 3));
+	float text = step(0.2, uv.y) * step(uv.y, 0.78) * step(0.3, in_row) * step(in_row, 0.75) * words * step(0.08, uv.x) * step(uv.x, line_end);
+	float picture = step(0.82, uv.y) * step(uv.y, 0.95) * step(0.1, uv.x) * step(uv.x, 0.45);
+	vec3 photo = mix(vec3(0.35, 0.45, 0.25), vec3(0.6, 0.5, 0.3), fbm(uv * 20.0, ivec2(20), 3) * 0.5 + 0.5);
+	float phone = step(0.82, uv.y) * step(uv.y, 0.92) * step(0.5, uv.x) * step(uv.x, 0.92);
+	float header_text = header * step(0.05, uv.y) * step(uv.y, 0.11) * step(0.1, uv.x) * step(uv.x, 0.9) * step(0.45, gnoise(vec2(uv.x * 10.0, 7.0), ivec2(10, 1 << 20)) + 0.6);
+	albedo = mix(albedo, COLOR_INK, text);
+	albedo = mix(albedo, photo, picture);
+	albedo = mix(albedo, COLOR_ACCENT, phone);
+	albedo = mix(albedo, vec3(1.0), header_text);
+	float age = smoothstep(0.3, 0.9, fbm(uv * 4.0 + 3.0, ivec2(4), 4) * 0.5 + 0.5) * WEAR;
+	albedo = mix(albedo, albedo * vec3(0.85, 0.8, 0.68), age);
+	float crease = 1.0 - smoothstep(0.0, 0.02, abs(uv.y - 0.5));
+	return surface(albedo, 1.0, 0.5 - crease * 0.2 + gnoise(uv * 40.0, ivec2(40)) * 0.05, ROUGHNESS, 0.3);
+}
+]],
+	}
+)
 return textures

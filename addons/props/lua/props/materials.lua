@@ -194,6 +194,32 @@ surface(
 	{seed = 74, color = {0.35, 0.18, 0.08}, roughness = 0.3, scuffs = 0.1},
 	{name = "plastic_brown", config = PLAIN}
 )
+surface(
+	"plastic",
+	{
+		seed = 87,
+		color = {0.86, 0.85, 0.79},
+		roughness = 0.5,
+		scuffs = 0.3,
+		dirt = 0.55,
+	},
+	{name = "plastic_meter", config = PLAIN}
+)
+
+for name, flyer in pairs{
+	flyer_white = {seed = 88},
+	flyer_orange = {seed = 89, color = {0.98, 0.55, 0.12}, color_accent = {0.75, 0.08, 0.05}},
+	flyer_red = {
+		seed = 90,
+		color = {0.85, 0.12, 0.08},
+		color_ink = {0.98, 0.9, 0.3},
+		color_accent = {0.98, 0.85, 0.2},
+	},
+	flyer_yellow = {seed = 91, color = {0.98, 0.85, 0.15}, color_accent = {0.1, 0.25, 0.6}},
+} do
+	surface("flyer", flyer, {name = name, config = PLAIN, surface = "carpet"})
+end
+
 surface("foam", {seed = 85}, {name = "foam_white", config = PLAIN, surface = "plastic"})
 
 for name, color in pairs{
@@ -445,6 +471,24 @@ surface(
 	},
 	{name = "aluminium_white", config = PLAIN}
 )
+
+for name, strength in pairs{lamp_lens = 0, lamp_lens_lit = 40} do
+	props.AddMaterial(
+		name,
+		{
+			textures = {},
+			material = {
+				Color = Color(0.95, 0.88, 0.75, 1),
+				Roughness = 0.15,
+				MetallicMultiplier = 0,
+				SpecularMultiplier = 1,
+				AlbedoAlphaIsEmissive = strength > 0,
+				EmissiveMultiplier = Color(1, 0.85, 0.62, strength),
+				SurfaceType = "glass",
+			},
+		}
+	)
+end
 
 props.AddMaterial(
 	"glass_clear",
