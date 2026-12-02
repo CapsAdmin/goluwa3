@@ -324,18 +324,23 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				vec3 chain = tip - pivot;
 				vec3 chain_direction = dot(chain, chain) > 0.0001 ? normalize(chain) : vec3(0.0, 1.0, 0.0);
 				vec3 turn = vec3(0.0);
+				vec3 chain_center = (pivot + tip) * 0.5;
+				float chain_radius = max(distance(chain_center, pivot), distance(chain_center, mid));
 
 				for (int i = 0; i < pusher_count; i++) {
 					int base = 1 + i * ]] .. vegetation_pushers.STRIDE .. [[;
 					float rounding = pushers.p[base].w;
 					vec3 half_size = pushers.p[base + 1].xyz;
 					float reach = (0.4 + 0.5 * min(max(half_size.x, half_size.z), 1.5)) * pushers.p[0].z;
-				
+					float contact_reach = length(max(half_size - vec3(rounding), vec3(0.0))) + rounding + reach + chain_radius;
+
+					if (distance(chain_center, pushers.p[base].xyz) > contact_reach + pushers.p[base + 1].w) continue;
+
 					for (int j = 0; j < ]] .. vegetation_pushers.POSES .. [[; j++) {
 						vec4 pose = pushers.p[base + 2 + j];
 						vec4 shape = vec4(pose.xyz, rounding);
-				
-						if (pose.w == 0.0 || distance(origin, shape.xyz) > plant_bound + reach + length(half_size)) continue;
+
+						if (pose.w == 0.0 || distance(chain_center, shape.xyz) > contact_reach || distance(origin, shape.xyz) > plant_bound + reach + length(half_size)) continue;
 
 						// a dynamic plant's own collision body would otherwise push it: skip a body of about the plant's height that holds the plant's root
 						vec3 root_offset = origin - shape.xyz;

@@ -167,7 +167,7 @@ event.AddListener("LateUpdate", "vegetation_pushers", function()
 		data[o + 4] = half.x
 		data[o + 5] = half.y
 		data[o + 6] = half.z
-		data[o + 7] = 0
+		local spread = 0
 
 		for j = 0, POSES - 1 do
 			local target = now - j * interval
@@ -198,8 +198,13 @@ event.AddListener("LateUpdate", "vegetation_pushers", function()
 			data[q + 1] = y
 			data[q + 2] = z
 			data[q + 3] = weights[j] / total
+			spread = math.max(
+				spread,
+				math.sqrt((x - position.x) ^ 2 + (y - position.y) ^ 2 + (z - position.z) ^ 2)
+			)
 		end
 
+		data[o + 7] = spread
 		picked[i] = nil
 	end
 
