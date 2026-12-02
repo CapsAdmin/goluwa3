@@ -428,6 +428,202 @@ Surface surface_at(vec2 uv) {
 	}
 )
 textures.AddKind(
+	"raceme",
+	{
+		cutout = true,
+		width = 512,
+		height = 1024,
+		defaults = {
+			atlas = 4,
+			spacing = 0.007,
+			stem_width = 0.0018,
+			pedicel = 0.005,
+			bud_min = 0.0018,
+			bud_max = 0.004,
+			bud_top = 0.65,
+			flowers = 0,
+			stamens = 26,
+			stamen_length = 0.016,
+			fruits = 0.12,
+			fruit_length = 0.028,
+			fruit_width = 0.011,
+			color_stem = {0.42, 0.45, 0.22},
+			color_bud = {0.62, 0.68, 0.32},
+			color_bud_tip = {0.72, 0.5, 0.36},
+			color_stamen = {0.78, 0.05, 0.1},
+			color_stamen_base = {0.95, 0.82, 0.8},
+			color_anther = {0.95, 0.8, 0.35},
+			color_fruit = {0.36, 0.48, 0.16},
+			color_calyx = {0.45, 0.16, 0.1},
+			roughness = 0.5,
+			bump = 0.004,
+		},
+		glsl = [[
+float stem_x(float y, int tile) {
+	return 0.5 * SIZE.x / ATLAS / SIZE.y + sin(y * 7.0 + float(tile) * 1.7) * 0.005 + sin(y * 19.0 + float(tile)) * 0.0015;
+}
+
+Surface surface_at(vec2 uv) {
+	float aspect = SIZE.x / ATLAS / SIZE.y;
+	int tile = int(floor(uv.x * ATLAS));
+	vec2 q = vec2(fract(uv.x * ATLAS) * aspect, uv.y);
+	float pixel = 1.0 / SIZE.y;
+	Canvas canvas = canvas();
+	vec3 stem_color = COLOR_STEM * (0.85 + 0.15 * gnoise(q * 300.0));
+	float stem_width = STEM_WIDTH * mix(0.6, 1.0, q.y);
+	float stem = coverage((stem_width - abs(q.x - stem_x(q.y, tile))) / pixel) * step(0.002, q.y);
+
+	if (stem > 0.0) paint(canvas, stem_color, stem, 0.6 - abs(q.x - stem_x(q.y, tile)) / stem_width * 0.3, ROUGHNESS + 0.1, 0.3);
+
+	int node = int(floor(q.y / SPACING));
+
+	for (int j = -4; j <= 4; j++) {
+		int n = node + j;
+
+		if (n < 0) continue;
+
+		int id = tile * 4099 + n * 7;
+		float y = (float(n) + 0.5 + (rand(id, 0) - 0.5) * 0.5) * SPACING;
+		float side = (n % 2 == 0 ? 1.0 : -1.0);
+		float droop = mix(0.6, 1.3, rand(id, 1));
+		vec2 dir = normalize(vec2(side, -droop));
+		vec2 attach = vec2(stem_x(y, tile), y);
+		vec2 tip = attach + dir * PEDICEL * mix(0.7, 1.2, rand(id, 2));
+		float stage = y + (rand(id, 3) - 0.5) * 0.12;
+		vec2 st = segment(q, attach, tip);
+		float pedicel = coverage((stem_width * 0.45 - st.x) / pixel);
+
+		if (pedicel > 0.0) paint(canvas, stem_color, pedicel, 0.5, ROUGHNESS + 0.1, 0.3);
+
+		if (stage > BUD_TOP && rand(id, 4) < FLOWERS && stage < BUD_TOP + 0.2) {
+			vec2 center = tip + dir * 0.002;
+
+			for (int k = 0; k < int(STAMENS); k++) {
+				float angle = rand(id, 10 + k) * TAU;
+				vec2 out_dir = normalize(vec2(cos(angle), sin(angle)) + dir * 0.6);
+				float len = STAMEN_LENGTH * mix(0.6, 1.05, rand(id, 40 + k));
+				vec2 end = center + out_dir * len;
+				vec2 fs = segment(q, center, end);
+				float filament = coverage((pixel * 0.9 - fs.x) / pixel);
+
+				if (filament > 0.0) {
+					vec3 c = mix(COLOR_STAMEN_BASE, COLOR_STAMEN, smoothstep(0.1, 0.5, fs.y)) * (0.85 + 0.3 * rand(id, 70 + k));
+					paint(canvas, c, filament, 0.55 + fs.y * 0.2, ROUGHNESS, 0.6);
+				}
+
+				float anther = coverage((pixel * 1.3 - length(q - end)) / pixel);
+
+				if (anther > 0.0) paint(canvas, COLOR_ANTHER, anther, 0.8, ROUGHNESS, 0.3);
+			}
+
+			float calyx = coverage((STAMEN_LENGTH * 0.15 - length(q - center)) / pixel);
+
+			if (calyx > 0.0) paint(canvas, COLOR_STEM, calyx, 0.7, ROUGHNESS, 0.2);
+		} else if (stage > BUD_TOP) {
+			if (rand(id, 5) < FRUITS) {
+				vec2 down = normalize(vec2(side * 0.25, -1.0));
+				vec2 across = vec2(-down.y, down.x);
+				float len = FRUIT_LENGTH * mix(0.7, 1.1, rand(id, 6));
+				vec2 d = q - tip;
+				float x = dot(d, down) / len;
+				float w = FRUIT_WIDTH * 0.5 * mix(0.8, 1.1, rand(id, 7)) * pow(clamp(x, 0.0, 1.0), 0.45) * pow(clamp(1.0 - x, 0.0, 1.0), 0.7) * 2.2;
+				float a = dot(d, across);
+				float inside = coverage((w - abs(a)) / pixel) * step(0.0, x) * step(x, 1.0);
+
+				if (inside > 0.0) {
+					float rel = abs(a) / max(w, 1e-5);
+					float ridge = 1.0 - smoothstep(0.0, 0.25, abs(rel - 0.45));
+					vec3 c = COLOR_FRUIT * (0.75 + 0.3 * (1.0 - rel) + 0.15 * ridge) * (0.9 + 0.2 * rand(id, 8));
+					c = mix(c, COLOR_CALYX, smoothstep(0.85, 0.97, x));
+					paint(canvas, c, inside, 0.8 - rel * rel * 0.5 + ridge * 0.1, ROUGHNESS - 0.15, 0.15);
+				}
+			}
+		} else {
+			float size = mix(BUD_MIN, BUD_MAX, smoothstep(0.0, BUD_TOP, y)) * mix(0.8, 1.15, rand(id, 9));
+			vec2 center = tip + dir * size;
+			vec2 d = q - center;
+			float x = dot(d, dir) / (size * 1.35);
+			float a = dot(d, vec2(-dir.y, dir.x)) / size;
+			float r = length(vec2(x, a));
+			float inside = coverage((1.0 - r) * size / pixel);
+
+			if (inside > 0.0) {
+				vec3 c = mix(COLOR_BUD, COLOR_BUD_TIP, smoothstep(0.2, 1.0, x) * rand(id, 11)) * (0.8 + 0.25 * (1.0 - r));
+				paint(canvas, c, inside, 1.0 - r * r * 0.5, ROUGHNESS, 0.4);
+			}
+		}
+	}
+
+	return finish(canvas);
+}
+]],
+	}
+)
+textures.AddKind(
+	"flower_litter",
+	{
+		cutout = true,
+		width = 1024,
+		height = 512,
+		defaults = {
+			atlas = 2,
+			cell = 0.035,
+			density = 0.55,
+			clumping = 0.5,
+			flower_radius = 0.018,
+			stamens = 16,
+			color_fresh = {0.72, 0.04, 0.08},
+			color_faded = {0.86, 0.42, 0.48},
+			color_old = {0.36, 0.1, 0.07},
+			roughness = 0.6,
+			bump = 0.003,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	int tile = int(floor(uv.x * ATLAS));
+	vec2 p = vec2(fract(uv.x * ATLAS), uv.y);
+	float pixel = 1.0 / SIZE.y;
+	Canvas canvas = canvas();
+	ivec2 cell = ivec2(floor(p / CELL));
+
+	for (int cy = -1; cy <= 1; cy++) {
+		for (int cx = -1; cx <= 1; cx++) {
+			ivec2 c = cell + ivec2(cx, cy);
+			int id = tile * 7919 + c.x * 131 + c.y * 977;
+			vec2 center = (vec2(c) + vec2(rand(id, 0), rand(id, 1))) * CELL;
+			float edge = smoothstep(0.5, 0.3, length(center - 0.5) + gnoise(center * 6.0 + float(tile) * 9.0) * 0.08);
+			float clump = mix(1.0, smoothstep(-0.3, 0.4, fbm(center * 5.0 + float(tile) * 4.0, 3)), CLUMPING);
+
+			if (rand(id, 2) > DENSITY * clump * edge * 1.6) continue;
+
+			float radius = FLOWER_RADIUS * mix(0.6, 1.1, rand(id, 3));
+			float age = rand(id, 4);
+			vec3 color = age < 0.55 ? COLOR_FRESH : age < 0.85 ? COLOR_FADED : COLOR_OLD;
+			color = vary(color, 0.12, rand(id, 5));
+
+			if (length(p - center) > radius * 1.1) continue;
+
+			for (int k = 0; k < int(STAMENS); k++) {
+				float angle = rand(id, 10 + k) * TAU;
+				vec2 end = center + vec2(cos(angle), sin(angle)) * radius * mix(0.5, 1.0, rand(id, 40 + k));
+				vec2 st = segment(p, center, end);
+				float cover = coverage((pixel * 0.8 - st.x) / pixel);
+
+				if (cover > 0.0) paint(canvas, color * mix(1.2, 0.85, st.y), cover, 0.5 + 0.2 * rand(id, 70 + k), ROUGHNESS, 0.2);
+			}
+
+			float core = coverage((radius * 0.2 - length(p - center)) / pixel);
+
+			if (core > 0.0) paint(canvas, mix(color, vec3(0.95, 0.85, 0.8), 0.4), core, 0.7, ROUGHNESS, 0.2);
+		}
+	}
+
+	return finish(canvas);
+}
+]],
+	}
+)
+textures.AddKind(
 	"root_fuzz",
 	{
 		cutout = true,

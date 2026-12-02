@@ -255,6 +255,131 @@ do
 end
 
 add(
+	"barringtonia_bark",
+	bark{
+		seed = 33,
+		style = 1,
+		plates_u = 18,
+		plates_v = 3,
+		warp = 0.7,
+		crack_width = 0.24,
+		color_crack = {0.06, 0.05, 0.04},
+		color_bark = {0.2, 0.17, 0.14},
+		color_ridge = {0.33, 0.3, 0.27},
+		lichen = 0.25,
+		color_lichen = {0.5, 0.53, 0.46},
+		spots = 0.35,
+		color_spot = {0.58, 0.58, 0.54},
+		roughness = 0.82,
+	}
+)
+
+do
+	local shape = {
+		seed = 34,
+		leaf_count = 7,
+		leaf_length = 0.4,
+		leaf_width = 0.42,
+		widest = 0.68,
+		shape_base = 1.1,
+		shape_tip = 0.45,
+		teeth = 26,
+		serration = 0.035,
+		leaf_angle = 0.85,
+		leaf_angle_variation = 0.2,
+		cluster = 0.35,
+		petiole = 0.012,
+		twig_length = 0.45,
+		twig_width = 0.01,
+		twig_bend = 0.12,
+		curl = 0.04,
+		dome = 0.45,
+		veins = 10,
+		vein_slope = 1.0,
+		vein_width = 0.03,
+		roughness = 0.38,
+	}
+	add(
+		"barringtonia_leaves",
+		{
+			textures = {
+				albedo = {
+					"leaves",
+					merge(
+						shape,
+						{
+							color_dark = {0.05, 0.15, 0.03},
+							color_light = {0.15, 0.3, 0.06},
+							color_vein = {0.35, 0.45, 0.16},
+							color_twig = {0.34, 0.27, 0.2},
+							variation = 0,
+						}
+					),
+				},
+				normal = {"leaves", shape},
+				roughness = {"leaves", shape},
+				transmission = {"leaves", shape},
+			},
+			material = leaves{DiffuseTransmission = 0.35},
+			back = "barringtonia_leaves_back",
+		}
+	)
+	local underside = merge(
+		shape,
+		{
+			underside = 1,
+			color_underside = {0.3, 0.42, 0.18},
+			color_underside_vein = {0.52, 0.58, 0.32},
+			underside_roughness = 0.7,
+		}
+	)
+	add(
+		"barringtonia_leaves_back",
+		{
+			textures = {
+				albedo = {"leaves", merge(underside, {color_twig = {0.34, 0.27, 0.2}})},
+				normal = {"leaves", underside},
+				roughness = {"leaves", underside},
+				transmission = {"leaves", underside},
+			},
+			material = leaves{DiffuseTransmission = 0.35},
+		}
+	)
+	local thread = leaves{DetailBending = "threads", BentNormals = false, DiffuseTransmission = 0.4}
+
+	for name, config in pairs{
+		barringtonia_raceme = {seed = 35},
+		barringtonia_raceme_bloom = {seed = 36, flowers = 0.55, fruits = 0.2},
+	} do
+		add(
+			name,
+			{
+				textures = {
+					albedo = {"raceme", config},
+					normal = {"raceme", config},
+					roughness = {"raceme", config},
+					transmission = {"raceme", config},
+				},
+				material = thread,
+			}
+		)
+	end
+
+	local litter = {seed = 37, density = 0.8}
+	add(
+		"barringtonia_litter",
+		{
+			textures = {
+				albedo = {"flower_litter", litter},
+				normal = {"flower_litter", litter},
+				roughness = {"flower_litter", litter},
+			},
+			material = {MetallicMultiplier = 0, SpecularMultiplier = 0.5, AlphaTest = true},
+		}
+	)
+end
+
+add(
 	"twig_bark",
 	bark{
 		seed = 17,

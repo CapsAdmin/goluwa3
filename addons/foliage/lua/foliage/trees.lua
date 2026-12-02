@@ -657,6 +657,34 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 		end
 	end
 
+	local hanging = config.hanging
+
+	if hanging and level >= hanging.level then
+		local rng = state.hanging_rng
+		local tip = points[#points]
+
+		if rng:Next() < hanging.chance then
+			local held = trees.Stiffness(reach + tip.reach, flex)
+
+			for _ = 1, rng:Int(hanging.count[1], hanging.count[2]) do
+				local length = min(rng:Pick(hanging.length), tip.pos.y - hanging.clearance)
+
+				if length > hanging.min_length then
+					state.hanging[#state.hanging + 1] = {
+						top = tip.pos - tip.dir * (rng:Next() * hanging.spread),
+						dir = tip.dir,
+						length = length,
+						held = held,
+						phase = phase,
+						yaw = rng:Next() * math.pi,
+						tile = rng:Int(0, hanging.atlas - 1),
+						sway = Vec3(rng:Gaussian(), 0, rng:Gaussian()) * hanging.sway,
+					}
+				end
+			end
+		end
+	end
+
 	if level == 0 and state.split and not state.split_done then
 		state.split_done = true
 		local split = state.split
@@ -711,6 +739,8 @@ function trees.BuildTree(config, rng)
 		center = Vec3(0, 0, 0),
 		trunk = {},
 		limbs = {},
+		hanging = {},
+		hanging_rng = rng:Fork("hanging"),
 	}
 	local trunk_rng = rng:Fork("trunk")
 	local stems = config.stems
@@ -808,7 +838,139 @@ function trees.BuildTree(config, rng)
 		}
 	end
 
+	if state.hanging[1] then
+		parts[#parts + 1] = {
+			mesh = trees.BuildHanging(state.hanging, config.hanging, lod_level > 0):Build{
+				bend_height = top,
+				name = "foliage_hanging",
+				root_chain = root,
+				lod_level = lod_level,
+				lod_distance = lod_distance,
+			},
+			material = foliage.GetMaterial(config.hanging.material),
+		}
+	end
+
+	if config.litter and lod_level == 0 and state.cards[1] then
+		parts[#parts + 1] = {
+			mesh = trees.BuildLitter(state.cards, config.litter, rng:Fork("litter")):Build{name = "foliage_litter"},
+			material = foliage.GetMaterial(config.litter.material),
+		}
+	end
+
 	return parts
+end
+
+do
+	local SEGMENTS = 8
+
+	function trees.BuildHanging(threads, hanging, coarse)
+		local mesh = MeshBuilder.New()
+		local half_width = hanging.width * 0.5
+		local atlas = hanging.atlas
+
+		for i, thread in ipairs(threads) do
+			if coarse and i % 2 ~= 0 then goto skip end
+
+			local top, length = thread.top, thread.length
+			local out = Vec3(thread.dir.x, 0, thread.dir.z)
+			out = out:GetLength() > 0.01 and
+				out:GetNormalized() * (
+					hanging.flare * length
+				)
+				or
+				Vec3(0, 0, 0)
+			local points = {}
+
+			for row = 0, SEGMENTS do
+				local k = row / SEGMENTS
+				local leave = 1 - (1 - min(k * 4, 1)) ^ 2
+				points[row + 1] = {pos = top + out * leave + thread.sway * (k * k * length) - UP * (length * k)}
+			end
+
+			mesh:SetChain(unpack(trees.Chain(points)))
+			local v_top = length / hanging.length[2]
+
+			for cross = 0, 1 do
+				local angle = thread.yaw + cross * math.pi * 0.5
+				local side = Vec3(cos(angle), 0, sin(angle)) * half_width
+				local normal = Vec3(-sin(angle), 0, cos(angle))
+				local first = mesh:GetVertexCount()
+
+				for row = 0, SEGMENTS do
+					local k = row / SEGMENTS
+					local center = points[row + 1].pos
+					mesh:SetColor(1 - thread.held, thread.phase, 1 - k)
+
+					for column = 0, 1 do
+						local p = center + side * (column * 2 - 1)
+						mesh:Vertex(
+							p.x,
+							p.y,
+							p.z,
+							normal.x,
+							normal.y,
+							normal.z,
+							(thread.tile + column) / atlas,
+							(1 - k) * v_top
+						)
+					end
+				end
+
+				for row = 0, SEGMENTS - 1 do
+					local a = first + row * 2
+					mesh:Quad(a, a + 1, a + 3, a + 2)
+				end
+			end
+
+			::skip::
+		end
+
+		mesh:ClearChain()
+		return mesh
+	end
+end
+
+function trees.BuildLitter(cards, litter, rng)
+	local mesh = MeshBuilder.New()
+	local distances = {}
+
+	for i, card in ipairs(cards) do
+		distances[i] = sqrt(card.center.x * card.center.x + card.center.z * card.center.z)
+	end
+
+	table.sort(distances)
+	local radius = distances[floor(#distances * 0.9) + 1] * litter.reach
+	local atlas = litter.atlas
+	mesh:SetColor(0, 0, 1)
+
+	for i = 1, litter.count do
+		local r = radius * sqrt(rng:Next())
+		local a = rng:Next() * math.pi * 2
+		local yaw = rng:Next() * math.pi * 2
+		local half = rng:Pick(litter.size) * 0.5
+		local cx, cz = cos(a) * r, sin(a) * r
+		local y = litter.lift + (i % 8) * 0.002
+		local sx, sz = cos(yaw) * half, sin(yaw) * half
+		local tile = rng:Int(0, atlas - 1)
+		mesh:Card(
+			cx,
+			y,
+			cz,
+			sx,
+			0,
+			sz,
+			sz,
+			0,
+			-sx,
+			0,
+			1,
+			0,
+			{tile / atlas, 0, (tile + 1) / atlas, 1}
+		)
+	end
+
+	return mesh
 end
 
 local function species(overrides)
@@ -847,6 +1009,8 @@ local function species(overrides)
 		bark = "oak_bark",
 		bark_tile = 0.8,
 		leaves = false,
+		hanging = false,
+		litter = false,
 	}
 
 	for key, value in pairs(overrides) do
@@ -1226,6 +1390,103 @@ add_species(
 			droop = 2,
 			bend = 0.4,
 			roll = 60,
+		},
+	}
+)
+add_species(
+	"barringtonia",
+	"trees",
+	species{
+		height = {6.5, 8.5},
+		trunk_radius = 0.036,
+		flare = 0.6,
+		lean = {2, 9},
+		split = {
+			height = 0.32,
+			count = 3,
+			angle = {25, 45},
+			length = {0.45, 0.55},
+			radius = 0.72,
+		},
+		crown_start = 0.42,
+		crown_shape = "dome",
+		trunk = {
+			segments = 20,
+			sides = 20,
+			taper = 0.35,
+			curve = 0,
+			noise = 2,
+			wander = 10,
+			wander_length = 1.2,
+			gravity = 0,
+			up = 0.08,
+		},
+		levels = {
+			level{
+				count = 8,
+				start = 0.3,
+				length = {0.42, 0.55},
+				angle = {40, 65},
+				noise = 2,
+				wander = 30,
+				wander_length = 1.2,
+				up = 0.16,
+				radius = 0.55,
+				segments = 16,
+				sides = 12,
+			},
+			level{
+				count = 13,
+				start = 0.15,
+				length = {0.4, 0.6},
+				angle = {40, 70},
+				noise = 4,
+				wander = 50,
+				wander_length = 0.6,
+				up = 0.12,
+				radius = 0.55,
+				segments = 9,
+				sides = 7,
+			},
+			level{
+				count = 8,
+				start = 0.2,
+				length = {0.4, 0.6},
+				angle = {35, 60},
+				noise = 6,
+				wander = 60,
+				wander_length = 0.3,
+				up = 0.1,
+				radius = 0.6,
+				segments = 5,
+				sides = 4,
+			},
+		},
+		sides_per_meter = 150,
+		bark = "barringtonia_bark",
+		bark_tile = 1.2,
+		leaves = leaves{
+			material = "barringtonia_leaves",
+			level = 2,
+			density = 5,
+			start = 0.35,
+			size = {0.8, 1.0},
+			sky_facing = 0.85,
+			sky_outward = 1.1,
+		},
+		hanging = {
+			material = "barringtonia_raceme",
+			level = 2,
+			chance = 0.9,
+			count = {3, 7},
+			length = {0.35, 0.9},
+			min_length = 0.15,
+			clearance = 1.6,
+			spread = 0.15,
+			flare = 0.08,
+			sway = 0.04,
+			width = 0.13,
+			atlas = 4,
 		},
 	}
 )
@@ -1761,6 +2022,28 @@ foliage.AddPreset("trees", "willow_b", "willow", {seed = 2})
 foliage.AddPreset("trees", "palm_a", "palm", {seed = 1})
 foliage.AddPreset("trees", "palm_b", "palm", {seed = 2})
 foliage.AddPreset("trees", "palm_c", "palm", {seed = 3, fruit = {0, 0}})
+foliage.AddPreset("trees", "barringtonia_a", "barringtonia", {seed = 1})
+foliage.AddPreset("trees", "barringtonia_b", "barringtonia", {seed = 2})
+foliage.AddPreset(
+	"trees",
+	"barringtonia_bloom",
+	"barringtonia",
+	{
+		seed = 3,
+		hanging = table.merge(
+			table.shallow_copy(foliage.generators.barringtonia.defaults.hanging),
+			{material = "barringtonia_raceme_bloom", chance = 0.7}
+		),
+		litter = {
+			material = "barringtonia_litter",
+			count = 120,
+			reach = 0.75,
+			size = {0.8, 1.3},
+			lift = 0.01,
+			atlas = 2,
+		},
+	}
+)
 foliage.AddPreset("trees", "dead_tree_a", "dead_tree", {seed = 1})
 foliage.AddPreset("trees", "dead_tree_b", "dead_tree", {seed = 2})
 foliage.AddPreset("plants", "bush_a", "bush", {seed = 1})
