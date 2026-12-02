@@ -240,18 +240,9 @@ function grime_cache.GetGLSL(block_name)
 			return uvec2(0u);
 		}
 
-		// cavity (x), convexity (y), how close a ledge is above (z) and how much of the sky is blocked (w) at a surface
-		// point, from the cells around it that are filled; ground_y becomes the height of the ground below the point
-		// (what it stands on, whatever object that is), and is left alone without the cache
-		vec4 grime_cache_sample(vec3 P, vec3 N, vec3 camera, inout float ground_y) {
-			if ($B.grime_mask < 0) return vec4(0.0);
-
-
-			float distance_to = distance(P, camera);
-			int level = clamp(int(floor(log2(max(distance_to / $B.grime_near, 1.0)))) + (distance_to > $B.grime_near ? 1 : 0), 0, GRIME_LEVELS - 1);
+		// the cells of one level around a surface point, weighted by scale, added to ground and weight
+		vec4 grime_cache_level(vec3 P, vec3 N, uint axis, int level, float scale, inout float ground, inout float weight) {
 			float cs = $B.grime_cell * float(1 << level);
-			vec3 a = abs(N);
-			uint axis = a.x > a.y && a.x > a.z ? (N.x > 0.0 ? 0u : 1u) : a.y > a.z ? (N.y > 0.0 ? 2u : 3u) : (N.z > 0.0 ? 4u : 5u);
 			uint meta = uint(level) | (axis << 4u);
 			// the cells are pushed around along the surface by noise about their own size, and blended with smooth
 			// weights, so the grid reads as ragged patches rather than soft squares
@@ -271,8 +262,6 @@ function grime_cache.GetGLSL(block_name)
 			base[along] = int(floor(g[along] + 0.5));
 			f[along] = 0.0;
 			vec4 sum = vec4(0.0);
-			float ground = 0.0;
-			float weight = 0.0;
 
 			for (int k = 0; k < 4; k++) {
 				ivec3 o = ivec3(0);
@@ -282,12 +271,36 @@ function grime_cache.GetGLSL(block_name)
 				uvec2 v = grime_cache_cell(base + o, meta);
 
 				if (v.x != 0u) {
-					float w = w3.x * w3.y * w3.z;
+					float w = w3.x * w3.y * w3.z * scale;
 					sum += unpackUnorm4x8(v.x) * w;
 					ground += ((float(base.y + o.y) + 0.5) * cs - grime_unpack_drop(v.y)) * w;
 					weight += w;
 				}
 			}
+
+			return sum;
+		}
+
+		// cavity (x), convexity (y), how close a ledge is above (z) and how much of the sky is blocked (w) at a surface
+		// point, from the cells around it that are filled; ground_y becomes the height of the ground below the point
+		// (what it stands on, whatever object that is), and is left alone without the cache
+		vec4 grime_cache_sample(vec3 P, vec3 N, vec3 camera, inout float ground_y) {
+			if ($B.grime_mask < 0) return vec4(0.0);
+
+			// level 0 reaches grime_near and every level after it twice as far; over the outer half of a level's range
+			// (in log2 distance) the next level fades in, so the coarser cells never start at a hard ring
+			float level_f = log2(max(distance(P, camera) / $B.grime_near, 1e-6)) + 1.0;
+			int level = clamp(int(floor(level_f)), 0, GRIME_LEVELS - 1);
+			float blend = level < GRIME_LEVELS - 1 ? smoothstep(0.5, 1.0, level_f - float(level)) : 0.0;
+			vec3 a = abs(N);
+			uint axis = a.x > a.y && a.x > a.z ? (N.x > 0.0 ? 0u : 1u) : a.y > a.z ? (N.y > 0.0 ? 2u : 3u) : (N.z > 0.0 ? 4u : 5u);
+			vec4 sum = vec4(0.0);
+			float ground = 0.0;
+			float weight = 0.0;
+
+			if (blend < 1.0) sum += grime_cache_level(P, N, axis, level, 1.0 - blend, ground, weight);
+
+			if (blend > 0.0) sum += grime_cache_level(P, N, axis, level + 1, blend, ground, weight);
 
 			// until a cell is filled nothing knows where the ground is, so nothing grows from it
 			ground_y = weight > 0.001 ? ground / weight : -1e9;
