@@ -609,7 +609,7 @@ do
 		return points, rings
 	end
 
-	function MeshBuilder.Triangulate(contours)
+	function MeshBuilder.Triangulate(contours, grid)
 		local points, rings = MeshBuilder.Rings(contours)
 		local merged = {}
 
@@ -738,6 +738,62 @@ do
 		end
 
 		triangles[#triangles + 1] = {ring[1], ring[2], ring[3]}
+
+		if grid then
+			local du, dv = grid, grid
+
+			if type(grid) == "table" then du, dv = grid[1], grid[2] end
+
+			local clearance = math.min(du, dv) * 0.4
+			local min_u, min_v, max_u, max_v = math.huge, math.huge, -math.huge, -math.huge
+
+			for _, p in ipairs(points) do
+				min_u, max_u = math.min(min_u, p[1]), math.max(max_u, p[1])
+				min_v, max_v = math.min(min_v, p[2]), math.max(max_v, p[2])
+			end
+
+			local columns, rows = math.floor((max_u - min_u) / du), math.floor((max_v - min_v) / dv)
+			local u0, v0 = (min_u + max_u - (columns - 1) * du) / 2, (min_v + max_v - (rows - 1) * dv) / 2
+
+			for i = 0, columns - 1 do
+				for j = 0, rows - 1 do
+					local p = {u0 + i * du, v0 + j * dv}
+					local clear = true
+
+					for _, r in ipairs(rings) do
+						for k = 1, #r do
+							local a, b = points[r[k]], points[r[k % #r + 1]]
+							local ex, ey = b[1] - a[1], b[2] - a[2]
+							local t = math.clamp(((p[1] - a[1]) * ex + (p[2] - a[2]) * ey) / (ex * ex + ey * ey), 0, 1)
+
+							if (a[1] + ex * t - p[1]) ^ 2 + (a[2] + ey * t - p[2]) ^ 2 < clearance * clearance then
+								clear = false
+
+								break
+							end
+						end
+
+						if not clear then break end
+					end
+
+					if clear then
+						for t, tri in ipairs(triangles) do
+							local a, b, c = points[tri[1]], points[tri[2]], points[tri[3]]
+
+							if cross(a, b, p) > 1e-12 and cross(b, c, p) > 1e-12 and cross(c, a, p) > 1e-12 then
+								points[#points + 1] = p
+								triangles[t] = {tri[1], tri[2], #points}
+								triangles[#triangles + 1] = {tri[2], tri[3], #points}
+								triangles[#triangles + 1] = {tri[3], tri[1], #points}
+
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+
 		local fixed = {}
 
 		for _, r in ipairs(rings) do
@@ -747,7 +803,7 @@ do
 			end
 		end
 
-		for _ = 1, 64 do
+		for _ = 1, 1000 do
 			local edges = {}
 
 			for t, tri in ipairs(triangles) do
@@ -846,7 +902,7 @@ do
 		local points, triangles, rings
 
 		if capped then
-			points, triangles, rings = MeshBuilder.Triangulate(contours)
+			points, triangles, rings = MeshBuilder.Triangulate(contours, options and options.grid)
 		else
 			points, rings = MeshBuilder.Rings(contours)
 		end
