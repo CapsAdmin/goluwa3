@@ -640,6 +640,7 @@ do
 		end
 
 		local best, best_count = normals, count_facing(normals, face_normals, indices)
+		local normals_bad = best_count * 2 < corners
 
 		if tangent_normals then
 			local count = count_facing(tangent_normals, face_normals, indices)
@@ -647,7 +648,7 @@ do
 			if count > best_count then best, best_count = tangent_normals, count end
 		end
 
-		if best_count * 2 >= corners then return best end
+		if best_count * 2 >= corners then return best, normals_bad end
 
 		local accumulated = {}
 
@@ -665,12 +666,13 @@ do
 			accumulated[vertex_index] = normal:GetNormalized()
 		end
 
-		return accumulated
+		return accumulated, normals_bad
 	end
 end
 
 function cgf.ExtractStaticMeshData(parsed, skip_physics, skip_visuals)
 	local entries = {}
+	local bad_normal_nodes = {}
 	local physics = {}
 	local has_physics = false
 	local file = parsed.file
@@ -762,14 +764,21 @@ function cgf.ExtractStaticMeshData(parsed, skip_physics, skip_visuals)
 				local uvs = streams_by_type[2] and streams_by_type[2].values or {}
 				local colors = not skin and streams_by_type[3] and streams_by_type[3].values or {}
 				local indices = streams_by_type[5] and streams_by_type[5].values or {}
-				local normals = skip_visuals and
-					{} or
-					cgf.PickVertexNormals(
+				local normals = {}
+
+				if not skip_visuals then
+					local normals_bad
+					normals, normals_bad = cgf.PickVertexNormals(
 						positions,
 						indices,
 						streams_by_type[1] and streams_by_type[1].values or {},
 						streams_by_type[6] and streams_by_type[6].values or nil
 					)
+
+					if normals_bad and not is_proxy then
+						bad_normal_nodes[#bad_normal_nodes + 1] = node.name
+					end
+				end
 
 				local base_vertices = {}
 				local physics_chunk_id = mesh.physics_data_chunk_ids[1]
@@ -921,7 +930,7 @@ function cgf.ExtractStaticMeshData(parsed, skip_physics, skip_visuals)
 		::continue_node::
 	end
 
-	return entries, physics, has_physics
+	return entries, physics, has_physics, bad_normal_nodes
 end
 
 function cgf.ResolveMaterialPath(model_path, material_name)
@@ -1058,8 +1067,16 @@ function cgf.Decoder.Gather(path, full_path)
 end
 
 function cgf.PackModel(input)
-	local entries, _, has_physics = cgf.ExtractStaticMeshData(cgf.OpenData(input.data), true, not input.meshes)
+	local entries, _, has_physics, bad_normal_nodes = cgf.ExtractStaticMeshData(cgf.OpenData(input.data), true, not input.meshes)
 	local meta = {has_physics = has_physics}
+
+	if bad_normal_nodes[1] then
+		wlog(
+			"%s: the normals stream of %s does not follow the faces, using the tangent stream or face normals",
+			input.model_path,
+			table.concat(bad_normal_nodes, ", ")
+		)
+	end
 
 	if not input.meshes then return meta end
 
