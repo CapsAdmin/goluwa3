@@ -735,6 +735,10 @@ return RenderPass.RegisterPass{
 					)
 				);
 				vec3 scaled_box_vec = box_vec * vec3(1.7, 1.0, 1.0) * mix(3.0, 1.0, box_t);
+				vec3 box_low = max(box_center - scaled_box_vec, aabb_min);
+				vec3 box_high = min(box_center + scaled_box_vec, aabb_max);
+				box_center = (box_low + box_high) * 0.5;
+				scaled_box_vec = (box_high - box_low) * 0.5;
 				vec3 transformed_history = (history - box_center) / max(scaled_box_vec, vec3(1.193e-7));
 
 				if (length(transformed_history) > 1.0) {
