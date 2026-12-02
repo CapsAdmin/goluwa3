@@ -507,6 +507,36 @@ props.AddMaterial(
 	}
 )
 props.AddMaterial(
+	"glass_curtain",
+	{
+		textures = {},
+		material = {
+			Color = Color(0.1, 0.24, 0.21, 1),
+			Roughness = 0.04,
+			MetallicMultiplier = 0.25,
+			SpecularMultiplier = 1,
+			SurfaceType = "glass",
+		},
+	}
+)
+surface(
+	"roof_tiles",
+	{seed = 92},
+	{name = "roof_tiles_red", config = PLAIN, surface = "pottery"}
+)
+surface(
+	"metal",
+	{
+		seed = 93,
+		color = {0.03, 0.03, 0.03},
+		brushed = 0,
+		roughness = 0.5,
+		scratches = 0.4,
+		stains = 0.3,
+	},
+	{name = "metal_iron_black", config = PAINTED_METAL}
+)
+props.AddMaterial(
 	"glass_dark",
 	{
 		textures = {},

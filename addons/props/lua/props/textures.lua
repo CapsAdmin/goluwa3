@@ -856,4 +856,34 @@ Surface surface_at(vec2 uv) {
 ]],
 	}
 )
+textures.AddKind(
+	"roof_tiles",
+	{
+		wrap = true,
+		defaults = {
+			color = {0.62, 0.24, 0.13},
+			color_dark = {0.38, 0.14, 0.08},
+			columns = 8,
+			rows = 6,
+			roughness = 0.7,
+			bump = 0.008,
+			grime = 0.3,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv) {
+	vec2 p = uv * vec2(COLUMNS, ROWS);
+	float row = floor(p.y);
+	float u = fract(p.x + 0.5 * mod(row, 2.0));
+	float v = fract(p.y);
+	float curve = sin(u * 3.14159);
+	float overlap = smoothstep(0.0, 0.12, v) * (0.55 + 0.45 * v);
+	float pick = hash1(ivec2(int(floor(p.x + 0.5 * mod(row, 2.0))), int(row)));
+	vec3 albedo = mix(COLOR_DARK, COLOR, 0.55 + 0.45 * pick) * (0.75 + 0.25 * curve);
+	float dirt = smoothstep(0.3, 0.8, fbm(uv * 3.0, ivec2(3), 4) * 0.5 + 0.5) * GRIME;
+	albedo = mix(albedo, albedo * vec3(0.45, 0.42, 0.36), dirt * (1.0 - curve * 0.5));
+	return surface(albedo, 1.0, curve * 0.6 * overlap + v * 0.2, ROUGHNESS + dirt * 0.2, 0.0);
+}
+]],
+	}
+)
 return textures
