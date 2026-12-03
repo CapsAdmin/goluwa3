@@ -11,7 +11,8 @@ local Entity = import("goluwa/entities/entity.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local terrain_textures = import("lua/autorun/render_3d/terrain_textures.lua")
 local LIFT = 8
 local LAND_HEIGHT = 3 + LIFT
@@ -161,7 +162,7 @@ local function track(ent)
 end
 
 local function mat(color, roughness, metallic)
-	return shapes.Material{Color = color, Roughness = roughness, Metallic = metallic or 0}
+	return Material.FromConfig{Color = color, Roughness = roughness, Metallic = metallic or 0}
 end
 
 local function box(name, position, size, material, rotation, decoration)
@@ -235,7 +236,7 @@ local function preset(name, config)
 end
 
 local function tile_material(width, height, tile_size, color, grout)
-	return shapes.Material{
+	return Material.FromConfig{
 		Albedo = string.format(
 			[[
 				vec2 cell = uv * vec2(%f, %f);

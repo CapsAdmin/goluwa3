@@ -1,7 +1,8 @@
 local T = import("test/environment.lua")
 local raycast = import("goluwa/render3d/core/raycast.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
@@ -72,7 +73,7 @@ do
 		if position then ent.transform:SetPosition(position) end
 
 		local poly = Polygon3D.New()
-		shapes.BuildCube(poly, 0.5, 1)
+		shape_meshes.BuildCube(poly, 0.5, 1)
 		poly:BuildBoundingBox()
 		return ent, poly
 	end
@@ -106,7 +107,7 @@ do
 		local ent = Entity.New({Name = "test_cube"})
 		ent:AddComponent("transform")
 		local poly = Polygon3D.New()
-		shapes.BuildCube(poly, 1, 1)
+		shape_meshes.BuildCube(poly, 1, 1)
 		poly:BuildBoundingBox()
 		local source = make_source{make_model(ent, poly)}
 		local tests = {
@@ -187,7 +188,7 @@ do
 		local ent = Entity.New({Name = "test_cube"})
 		ent:AddComponent("transform")
 		local poly = Polygon3D.New()
-		shapes.BuildCube(poly, 1, 1)
+		shape_meshes.BuildCube(poly, 1, 1)
 		poly:BuildBoundingBox()
 		local source = make_source{make_model(ent, poly)}
 		local hit = raycast.CastClosestFromSource(source, Vec3(0, 0, -5), Vec3(0, 0, 1), 10)
@@ -200,7 +201,7 @@ do
 		local ent = Entity.New({Name = "test_cube"})
 		ent:AddComponent("transform")
 		local poly = Polygon3D.New()
-		shapes.BuildCube(poly, 1, 1)
+		shape_meshes.BuildCube(poly, 1, 1)
 		poly:BuildBoundingBox()
 		local source = make_source{make_model(ent, poly)}
 		local hit = raycast.CastClosestFromSource(source, Vec3(0, 0, -5), Vec3(0, 0, 1), 10)

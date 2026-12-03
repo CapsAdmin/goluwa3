@@ -1,7 +1,8 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
@@ -21,7 +22,7 @@ shapes.Polygon{
 	Material = {Color = Color(0.42, 0.42, 0.4, 1), Roughness = 0.28},
 	RigidBody = static_body,
 	Polygon = function(poly)
-		shapes.BuildPlane(poly, Vec3(0, 0, 0), Vec3(0, 1, 0), 600, 600)
+		shape_meshes.BuildPlane(poly, Vec3(0, 0, 0), Vec3(0, 1, 0), 600, 600)
 	end,
 }
 local metal = {Color = Color(0.25, 0.25, 0.26, 1), Roughness = 0.4, Metallic = 1}

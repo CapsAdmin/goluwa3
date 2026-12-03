@@ -2,7 +2,8 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ORIGIN = Vec3(70, 0, -8)
 
 local function make_rotation(pitch, yaw, roll)
@@ -56,7 +57,7 @@ local function spawn_dynamic_box(def)
 	local position = def.position or ORIGIN
 	local size = def.size or Vec3(1, 1, 1)
 	local material = def.material or
-		shapes.Material{Color = Color(0.8, 0.8, 0.8, 1), Roughness = 0.65, Metallic = 0}
+		Material.FromConfig{Color = Color(0.8, 0.8, 0.8, 1), Roughness = 0.65, Metallic = 0}
 	local rotation = def.rotation or make_rotation()
 	local options = def.options or {}
 	options = options or {}
@@ -109,12 +110,12 @@ local function spawn_dynamic_convex_cube(position, size, material, rotation, opt
 	}
 end
 
-local ground_material = shapes.Material{Color = Color(0.20, 0.18, 0.16, 1), Roughness = 0.92, Metallic = 0}
-local steel_material = shapes.Material{Color = Color(0.72, 0.77, 0.84, 1), Roughness = 0.22, Metallic = 1}
-local payload_material = shapes.Material{Color = Color(0.94, 0.44, 0.20, 1), Roughness = 0.38, Metallic = 0}
-local accent_material = shapes.Material{Color = Color(0.20, 0.72, 1.00, 1), Roughness = 0.18, Metallic = 0.1}
-local wood_material = shapes.Material{Color = Color(0.49, 0.31, 0.16, 1), Roughness = 0.88, Metallic = 0}
-local triangle_material = shapes.Material{Color = Color(0.92, 0.18, 0.16, 1), Roughness = 0.8, Metallic = 0}
+local ground_material = Material.FromConfig{Color = Color(0.20, 0.18, 0.16, 1), Roughness = 0.92, Metallic = 0}
+local steel_material = Material.FromConfig{Color = Color(0.72, 0.77, 0.84, 1), Roughness = 0.22, Metallic = 1}
+local payload_material = Material.FromConfig{Color = Color(0.94, 0.44, 0.20, 1), Roughness = 0.38, Metallic = 0}
+local accent_material = Material.FromConfig{Color = Color(0.20, 0.72, 1.00, 1), Roughness = 0.18, Metallic = 0.1}
+local wood_material = Material.FromConfig{Color = Color(0.49, 0.31, 0.16, 1), Roughness = 0.88, Metallic = 0}
+local triangle_material = Material.FromConfig{Color = Color(0.92, 0.18, 0.16, 1), Roughness = 0.8, Metallic = 0}
 spawn_static_box(ORIGIN + Vec3(0, -0.75, 0), Vec3(20, 1.5, 12), ground_material)
 spawn_triangle_platform(ORIGIN + Vec3(0, 0.02, -10), triangle_material)
 spawn_dynamic_box{

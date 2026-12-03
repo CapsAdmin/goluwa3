@@ -4,7 +4,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local View = import("goluwa/render3d/core/view.lua")
 local commands = import("goluwa/cli/commands.lua")
 local input = import("goluwa/input.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local gallery = import("lua/examples/gallery.lua")
 local LIFT = 4
 local PLATE = 10
@@ -18,7 +18,7 @@ local VIEWS = {
 }
 
 local function material(r, g, b, extra)
-	return shapes.Material(table.merge({Color = Color(r, g, b, 1), Roughness = 0.8, Metallic = 0}, extra or {}))
+	return Material.FromConfig(table.merge({Color = Color(r, g, b, 1), Roughness = 0.8, Metallic = 0}, extra or {}))
 end
 
 return {
@@ -33,8 +33,18 @@ return {
 		local panel = material(0.02, 0.03, 0.05)
 		local line_material = material(0.1, 0.8, 0.9)
 		local stone = material(0.5, 0.45, 0.35)
-		seg:Box("plinth", Vec3((PLATE_X.mirror + PLATE_X.glass) / 2, (LIFT - 1.3) / 2, 0), Vec3(PLATE * 2 + 2, LIFT - 1.3, PLATE), material(0.04, 0.04, 0.05))
-		seg:Box("pool_floor", Vec3(PLATE_X.water, LIFT - 3.7, 0), Vec3(PLATE + 0.4, 0.2, PLATE + 0.4), stone)
+		seg:Box(
+			"plinth",
+			Vec3((PLATE_X.mirror + PLATE_X.glass) / 2, (LIFT - 1.3) / 2, 0),
+			Vec3(PLATE * 2 + 2, LIFT - 1.3, PLATE),
+			material(0.04, 0.04, 0.05)
+		)
+		seg:Box(
+			"pool_floor",
+			Vec3(PLATE_X.water, LIFT - 3.7, 0),
+			Vec3(PLATE + 0.4, 0.2, PLATE + 0.4),
+			stone
+		)
 
 		for i, wall in ipairs{
 			{Vec3(0, 0, -PLATE / 2 - 0.1), Vec3(PLATE + 0.4, LIFT, 0.2)},
@@ -42,13 +52,38 @@ return {
 			{Vec3(-PLATE / 2 - 0.1, 0, 0), Vec3(0.2, LIFT, PLATE)},
 			{Vec3(PLATE / 2 + 0.1, 0, 0), Vec3(0.2, LIFT, PLATE)},
 		} do
-			seg:Box("pool_wall_" .. i, Vec3(PLATE_X.water, LIFT / 2 - 0.05, 0) + wall[1], wall[2], stone)
+			seg:Box(
+				"pool_wall_" .. i,
+				Vec3(PLATE_X.water, LIFT / 2 - 0.05, 0) + wall[1],
+				wall[2],
+				stone
+			)
 		end
 
 		local mirror_material = material(0.95, 0.95, 1, {Metallic = 1, Roughness = 1})
-		local glass_material = material(1, 1, 1, {Roughness = 1, Refraction = 1, IndexOfRefraction = 1.5, RefractionThickness = 0.02})
-		seg:Box("glass_floor", Vec3(PLATE_X.glass, LIFT - 1.2, 0), Vec3(PLATE, 0.2, PLATE), material(0.04, 0.04, 0.05))
-		seg:Box("mirror", Vec3(PLATE_X.mirror, LIFT - 0.1, 0), Vec3(PLATE, 0.2, PLATE), mirror_material)
+		local glass_material = material(
+			1,
+			1,
+			1,
+			{
+				Roughness = 1,
+				Refraction = 1,
+				IndexOfRefraction = 1.5,
+				RefractionThickness = 0.02,
+			}
+		)
+		seg:Box(
+			"glass_floor",
+			Vec3(PLATE_X.glass, LIFT - 1.2, 0),
+			Vec3(PLATE, 0.2, PLATE),
+			material(0.04, 0.04, 0.05)
+		)
+		seg:Box(
+			"mirror",
+			Vec3(PLATE_X.mirror, LIFT - 0.1, 0),
+			Vec3(PLATE, 0.2, PLATE),
+			mirror_material
+		)
 		seg:Shape(
 			"Box",
 			{
@@ -72,20 +107,40 @@ return {
 			},
 		}
 		local near_z, half_width, height = -14, 17, 4
-		seg:Box("grid_panel", Vec3(0, (LIFT + height) / 2, near_z - 0.08), Vec3(half_width * 2, LIFT + height, 0.08), panel)
+		seg:Box(
+			"grid_panel",
+			Vec3(0, (LIFT + height) / 2, near_z - 0.08),
+			Vec3(half_width * 2, LIFT + height, 0.08),
+			panel
+		)
 
 		for x = -half_width, half_width do
-			seg:Box("grid_v" .. x, Vec3(x, LIFT + height / 2, near_z), Vec3(0.08, height, 0.08), line_material)
+			seg:Box(
+				"grid_v" .. x,
+				Vec3(x, LIFT + height / 2, near_z),
+				Vec3(0.08, height, 0.08),
+				line_material
+			)
 		end
 
 		for y = 0, height do
-			seg:Box("grid_h" .. y, Vec3(0, LIFT + y, near_z), Vec3(half_width * 2, 0.08, 0.08), line_material)
+			seg:Box(
+				"grid_h" .. y,
+				Vec3(0, LIFT + y, near_z),
+				Vec3(half_width * 2, 0.08, 0.08),
+				line_material
+			)
 		end
 
 		local strip_material = material(0.15, 0.3, 0.1)
 
 		for i = -14, 14 do
-			seg:Box("strip_" .. i, Vec3(i * 1.1 + 0.3 * math.sin(i * 1.7), LIFT + 6, 12), Vec3(0.03 + 0.015 * (i % 3), 7, 0.02), strip_material)
+			seg:Box(
+				"strip_" .. i,
+				Vec3(i * 1.1 + 0.3 * math.sin(i * 1.7), LIFT + 6, 12),
+				Vec3(0.03 + 0.015 * (i % 3), 7, 0.02),
+				strip_material
+			)
 		end
 
 		local roughness = 0.1
@@ -140,6 +195,10 @@ return {
 			was_up, was_down = up, down
 		end)
 
-		seg:Station("front", Vec3(0, 0, 13), {"fly up to look across the plates, or use reflection_compare_view"})
+		seg:Station(
+			"front",
+			Vec3(0, 0, 13),
+			{"fly up to look across the plates, or use reflection_compare_view"}
+		)
 	end,
 }

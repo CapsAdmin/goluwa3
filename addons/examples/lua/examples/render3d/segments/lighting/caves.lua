@@ -1,7 +1,7 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local gallery = import("lua/examples/gallery.lua")
 local RADIUS, RINGS, SEGMENTS, SPIKES = 14, 64, 128, 70
 
@@ -100,10 +100,13 @@ end
 
 return {
 	title = "Caves",
-	lines = {"three sealed spiky caves floating above the ground", "left: unlit, middle: unshadowed point light, right: shadowed point light"},
+	lines = {
+		"three sealed spiky caves floating above the ground",
+		"left: unlit, middle: unshadowed point light, right: shadowed point light",
+	},
 	size = Vec3(112, 36, 32),
 	build = function(seg)
-		local rock = shapes.Material{
+		local rock = Material.FromConfig{
 			Color = Color(0.35, 0.55, 0.6, 1),
 			Roughness = 0.8,
 			Metallic = 0,

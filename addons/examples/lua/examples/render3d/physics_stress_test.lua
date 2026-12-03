@@ -1,15 +1,16 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ORIGIN = Vec3(0, 0, 0)
 
 local function make_rotation(pitch, yaw, roll)
 	return Quat():SetAngles(Deg3(pitch or 0, yaw or 0, roll or 0))
 end
 
-local ground_material = shapes.Material{Color = Color(0.22, 0.22, 0.25, 1), Roughness = 0.95, Metallic = 0}
-local steel_material = shapes.Material{Color = Color(0.72, 0.77, 0.84, 1), Roughness = 0.22, Metallic = 1}
+local ground_material = Material.FromConfig{Color = Color(0.22, 0.22, 0.25, 1), Roughness = 0.95, Metallic = 0}
+local steel_material = Material.FromConfig{Color = Color(0.72, 0.77, 0.84, 1), Roughness = 0.22, Metallic = 1}
 
 local function spawn_static_box(position, size, material, rotation)
 	return shapes.Box{

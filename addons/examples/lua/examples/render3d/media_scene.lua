@@ -2,7 +2,8 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local water = import("goluwa/render3d/water/water.lua")
@@ -63,13 +64,13 @@ local function ice(config)
 	config.Metallic = 0
 	config.SpecularMultiplier = 0.45
 	config.Medium = config.Medium or "ice"
-	return shapes.Material(config)
+	return Material.FromConfig(config)
 end
 
 local root = Entity.New{Name = "media_scene"}
-local concrete = shapes.Material{Color = Color(0.55, 0.55, 0.57, 1), Roughness = 0.8, Metallic = 0}
-local grey = shapes.Material{Color = Color(0.85, 0.85, 0.85, 1), Roughness = 0.5, Metallic = 0}
-local red = shapes.Material{Color = Color(0.8, 0.1, 0.08, 1), Roughness = 0.5, Metallic = 0}
+local concrete = Material.FromConfig{Color = Color(0.55, 0.55, 0.57, 1), Roughness = 0.8, Metallic = 0}
+local grey = Material.FromConfig{Color = Color(0.85, 0.85, 0.85, 1), Roughness = 0.5, Metallic = 0}
+local red = Material.FromConfig{Color = Color(0.8, 0.1, 0.08, 1), Roughness = 0.5, Metallic = 0}
 local cameras = {}
 
 local function camera(name, position, angles)
@@ -140,7 +141,7 @@ else
 			"glass_medium_" .. i,
 			Vec3(-16 + i * 1.6, 0.6, -12),
 			0.6,
-			shapes.Material{
+			Material.FromConfig{
 				Color = Color(1, 1, 1, 1),
 				Roughness = 0.02,
 				Metallic = 0,
@@ -156,7 +157,7 @@ else
 		"glass_plain",
 		Vec3(-16 + 6 * 1.6, 0.6, -12),
 		0.6,
-		shapes.Material{
+		Material.FromConfig{
 			Color = Color(0.3, 0.65, 0.35, 1),
 			Roughness = 0.02,
 			Metallic = 0,
@@ -276,7 +277,17 @@ else
 			Name = "fog",
 			Parent = zone,
 			transform = {Position = Vec3(x, 1.8, z)},
-			fluid_volume = {Simulation = "procedural", Fill = 1, Resolution = 32, Floor = false, Obstacles = false, Size = Vec3(3.6, 3.6, 3.6), Medium = medium_name, Density = 0.35, EdgeSoftness = 0.6},
+			fluid_volume = {
+				Simulation = "procedural",
+				Fill = 1,
+				Resolution = 32,
+				Floor = false,
+				Obstacles = false,
+				Size = Vec3(3.6, 3.6, 3.6),
+				Medium = medium_name,
+				Density = 0.35,
+				EdgeSoftness = 0.6,
+			},
 		}
 		sphere("inside", Vec3(x, 0.5, z), 0.5, grey, zone)
 		lamp("lamp", Vec3(x + 1.2, 1.4, z), Color(1, 0.95, 0.85, 1), 5000, zone)
@@ -287,7 +298,17 @@ else
 		Name = "fog",
 		Parent = shaded,
 		transform = {Position = Vec3(6, 2, 18)},
-		fluid_volume = {Simulation = "procedural", Fill = 1, Resolution = 32, Floor = false, Obstacles = false, Size = Vec3(7, 4, 4), Medium = "smoke", Density = 0.25, EdgeSoftness = 0.8},
+		fluid_volume = {
+			Simulation = "procedural",
+			Fill = 1,
+			Resolution = 32,
+			Floor = false,
+			Obstacles = false,
+			Size = Vec3(7, 4, 4),
+			Medium = "smoke",
+			Density = 0.25,
+			EdgeSoftness = 0.8,
+		},
 	}
 	box("plate", Vec3(6, 3.6, 18), Vec3(3, 0.15, 4), concrete, shaded)
 	lamp("above", Vec3(6, 6, 18), Color(1, 1, 1, 1), 40000, shaded)
@@ -295,10 +316,20 @@ else
 		Name = "mist",
 		Parent = fogs,
 		transform = {Position = Vec3(0, 1.5, 8)},
-		fluid_volume = {Simulation = "procedural", Fill = 1, Resolution = 32, Floor = false, Obstacles = false, Size = Vec3(28, 3, 8), Medium = "steam", Density = 0.12, HeightFalloff = 0.8, EdgeSoftness = 1.5},
+		fluid_volume = {
+			Simulation = "procedural",
+			Fill = 1,
+			Resolution = 32,
+			Floor = false,
+			Obstacles = false,
+			Size = Vec3(28, 3, 8),
+			Medium = "steam",
+			Density = 0.12,
+			HeightFalloff = 0.8,
+			EdgeSoftness = 1.5,
+		},
 	}
 	camera("fog", Vec3(-4, 2.6, 28), Vec3(-8, 0, 0))
-
 	local deep = Entity.New{Name = "deep_pool", Parent = tanks}
 	Entity.New{
 		Name = "water",
@@ -326,12 +357,61 @@ else
 	end
 
 	inside_body("inside_ice", -26, "sphere", ice{MediumDensity = 1.4}, 3.5)
-	inside_body("inside_glass", -16, "sphere", shapes.Material{Color = Color(0.45, 0.9, 0.6, 1), Roughness = 0, Metallic = 0, Refraction = 1, IndexOfRefraction = 1.52}, 3.5)
-	inside_body("inside_clear", -6, "sphere", ice{Medium = clear, MediumDensity = 1, Roughness = 0.02}, 3.5)
-	inside_body("inside_milk", 4, "sphere", ice{Medium = milk, MediumDensity = 1, Roughness = 0.05}, 3.5)
-	inside_body("inside_amber", 14, "sphere", ice{Medium = amber, MediumDensity = 1, Roughness = 0.03}, 3.5)
-	inside_body("inside_waves", 25, "box", ice{Medium = clear, MediumDensity = 1, Roughness = 0.02, MediumWaveHeight = 0.25, MediumWaveLength = 3, MediumCaustics = 1}, Vec3(8, 5, 8))
-	inside_body("inside_flat", 36, "box", ice{Medium = clear, MediumDensity = 1, Roughness = 0.02}, Vec3(8, 5, 8))
+	inside_body(
+		"inside_glass",
+		-16,
+		"sphere",
+		Material.FromConfig{
+			Color = Color(0.45, 0.9, 0.6, 1),
+			Roughness = 0,
+			Metallic = 0,
+			Refraction = 1,
+			IndexOfRefraction = 1.52,
+		},
+		3.5
+	)
+	inside_body(
+		"inside_clear",
+		-6,
+		"sphere",
+		ice{Medium = clear, MediumDensity = 1, Roughness = 0.02},
+		3.5
+	)
+	inside_body(
+		"inside_milk",
+		4,
+		"sphere",
+		ice{Medium = milk, MediumDensity = 1, Roughness = 0.05},
+		3.5
+	)
+	inside_body(
+		"inside_amber",
+		14,
+		"sphere",
+		ice{Medium = amber, MediumDensity = 1, Roughness = 0.03},
+		3.5
+	)
+	inside_body(
+		"inside_waves",
+		25,
+		"box",
+		ice{
+			Medium = clear,
+			MediumDensity = 1,
+			Roughness = 0.02,
+			MediumWaveHeight = 0.25,
+			MediumWaveLength = 3,
+			MediumCaustics = 1,
+		},
+		Vec3(8, 5, 8)
+	)
+	inside_body(
+		"inside_flat",
+		36,
+		"box",
+		ice{Medium = clear, MediumDensity = 1, Roughness = 0.02},
+		Vec3(8, 5, 8)
+	)
 	lamp("inside_lamp", Vec3(-6, 1.2, INSIDE_Z + 1), Color(1, 0.7, 0.4, 1), 60000, inside)
 	camera("inside_row", Vec3(5, 4, INSIDE_Z + 22), Vec3(-8, 0, 0))
 	camera("inside_ice", Vec3(-26.8, 2.2, INSIDE_Z + 1.2), Vec3(5, 20, 0))

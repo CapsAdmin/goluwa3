@@ -5,7 +5,7 @@ local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local prefab = import("goluwa/entities/prefab.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
 prefab.Register(
 	"glow_box",
 	{

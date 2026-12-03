@@ -3,7 +3,9 @@ local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local steam = import("goluwa/steam/steam.lua")
 local event = import("goluwa/event.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local View = import("goluwa/render3d/core/view.lua")
 steam.MountSourceGame("gmod")
 local npcs = import("lua/npcs.lua")
@@ -39,8 +41,8 @@ for _, name in ipairs(npcs.GetNames()) do
 end
 
 local root = Entity.New{Name = "npc_arena"}
-local floor = shapes.Material{Color = Color(0.35, 0.33, 0.3, 1), Roughness = 0.8, Metallic = 0}
-local walls = shapes.Material{Color = Color(0.6, 0.6, 0.62, 1), Roughness = 0.9, Metallic = 0}
+local floor = Material.FromConfig{Color = Color(0.35, 0.33, 0.3, 1), Roughness = 0.8, Metallic = 0}
+local walls = Material.FromConfig{Color = Color(0.6, 0.6, 0.62, 1), Roughness = 0.9, Metallic = 0}
 
 local function plane(name, position, normal, size_x, size_y, material)
 	shapes.Polygon{
@@ -49,7 +51,7 @@ local function plane(name, position, normal, size_x, size_y, material)
 		Material = material,
 		RigidBody = {MotionType = "static", WorldGeometry = true, Friction = 0.85},
 		Polygon = function(poly)
-			shapes.BuildPlane(poly, position, normal, size_x, size_y, 1, 12, 12)
+			shape_meshes.BuildPlane(poly, position, normal, size_x, size_y, 1, 12, 12)
 		end,
 	}
 end

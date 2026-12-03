@@ -16,7 +16,8 @@ end
 local DistanceConstraint = import("goluwa/physics/constraints/distance.lua")
 local ConvexShape = import("goluwa/physics/shapes/convex.lua")
 local convex_hull = import("goluwa/physics/convex_hull.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ORIGIN = Vec3(-34, -1.5, -8)
 local GROUND = ORIGIN
 
@@ -170,13 +171,13 @@ local wall_material = example_material("rock")
 local ground_material = example_material("gravel")
 local steel_material = example_material("galvanized_steel")
 local rope_material = example_material("leather")
-local payload_material = shapes.Material{Color = Color(0.94, 0.44, 0.2, 1), Roughness = 0.38, Metallic = 0}
-local accent_material = shapes.Material{Color = Color(0.2, 0.72, 1.0, 1), Roughness = 0.18, Metallic = 0.1}
-local ice_material = shapes.Material{Color = Color(0.72, 0.9, 0.96, 1), Roughness = 0.06, Metallic = 0.1}
+local payload_material = Material.FromConfig{Color = Color(0.94, 0.44, 0.2, 1), Roughness = 0.38, Metallic = 0}
+local accent_material = Material.FromConfig{Color = Color(0.2, 0.72, 1.0, 1), Roughness = 0.18, Metallic = 0.1}
+local ice_material = Material.FromConfig{Color = Color(0.72, 0.9, 0.96, 1), Roughness = 0.06, Metallic = 0.1}
 local rubber_material = example_material("black_rubber")
-local glass_material = shapes.Material{Color = Color(0.7, 0.82, 0.88, 1), Roughness = 0.12, Metallic = 0.3}
-local gem_material = shapes.Material{Color = Color(0.65, 0.45, 0.95, 1), Roughness = 0.15, Metallic = 0.4}
-local phase_material = shapes.Material{Color = Color(0.9, 0.4, 0.85, 1), Roughness = 0.3, Metallic = 0}
+local glass_material = Material.FromConfig{Color = Color(0.7, 0.82, 0.88, 1), Roughness = 0.12, Metallic = 0.3}
+local gem_material = Material.FromConfig{Color = Color(0.65, 0.45, 0.95, 1), Roughness = 0.15, Metallic = 0.4}
+local phase_material = Material.FromConfig{Color = Color(0.9, 0.4, 0.85, 1), Roughness = 0.3, Metallic = 0}
 local wood_material = example_material("wood_oak")
 spawn_static_box(ORIGIN + Vec3(0, -0.75, 0), Vec3(48, 1.5, 32), floor_material)
 spawn_static_box(ORIGIN + Vec3(-22, 5.75, 0), Vec3(2, 13, 28), wall_material)
@@ -712,7 +713,7 @@ do
 			spawn_dynamic_box(
 				GROUND + Vec3(18 + (i - 3) * 0.95, 0.4, 10 + (j - 3) * 0.95),
 				Vec3(0.7, 0.7, 0.7),
-				shapes.Material{
+				Material.FromConfig{
 					Color = base:GetLerped(restitution, bouncy),
 					Roughness = math.lerp(friction, 0.06, 0.85) * math.lerp(restitution, 1, 0.45),
 					Metallic = 0,

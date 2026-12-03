@@ -3,7 +3,8 @@ local Vec2 = import("goluwa/structs/vec2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local View = import("goluwa/render3d/core/view.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local fluid_volumes = import("goluwa/render3d/media/fluid_volumes.lua")
 local event = import("goluwa/event.lua")
@@ -14,8 +15,8 @@ local fluid_scene = {}
 _G.fluid_scene = fluid_scene
 render3d.SetOceanEnabled(false)
 local root = Entity.New{Name = "fluid_scene"}
-local concrete = shapes.Material{Color = Color(0.55, 0.55, 0.57, 1), Roughness = 0.8, Metallic = 0}
-local grey = shapes.Material{Color = Color(0.85, 0.85, 0.85, 1), Roughness = 0.5, Metallic = 0}
+local concrete = Material.FromConfig{Color = Color(0.55, 0.55, 0.57, 1), Roughness = 0.8, Metallic = 0}
+local grey = Material.FromConfig{Color = Color(0.85, 0.85, 0.85, 1), Roughness = 0.5, Metallic = 0}
 
 local function box(name, position, size, material)
 	return shapes.Box{
@@ -228,7 +229,7 @@ local function button(name, x, prompt, color, press)
 		Parent = root,
 		Position = Vec3(x, 1.05, 21),
 		Size = Vec3(0.3, 0.1, 0.3),
-		Material = shapes.Material{Color = color, Roughness = 0.4, Metallic = 0},
+		Material = Material.FromConfig{Color = color, Roughness = 0.4, Metallic = 0},
 		RigidBody = {MotionType = "static"},
 	}
 	cap:AddComponent("usable", {Prompt = prompt})

@@ -2,7 +2,8 @@ local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -75,7 +76,7 @@ T.Test3DHardwareRayTracing("Graphics render3d radiance a white metal in a furnac
 	end
 
 	local polygon3d = Polygon3D.New()
-	shapes.BuildCube(polygon3d, 1)
+	shape_meshes.BuildCube(polygon3d, 1)
 	polygon3d:BuildBoundingBox()
 	polygon3d:Upload()
 	local created = {}

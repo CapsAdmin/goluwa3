@@ -2,7 +2,7 @@ local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local FORWARD_PASSES = {
@@ -70,7 +70,7 @@ local function check_mirror(draw, pass_paths, frames)
 		name = "mirror",
 		pos = Vec3(0, -0.1, 0),
 		size = Vec3(4000, 0.2, 4000),
-		material = shapes.Material{Color = Color(1, 1, 1, 1), Roughness = 0, Metallic = 1},
+		material = Material.FromConfig{Color = Color(1, 1, 1, 1), Roughness = 0, Metallic = 1},
 	}
 	local sky_peak, sky_area = disc_stats(draw, elevation, frames)
 	local mirror_peak, mirror_area = disc_stats(draw, -elevation, frames)
@@ -101,7 +101,7 @@ T.Test3DRayTracing("Graphics render3d a rough floor traced by the radiance pass 
 		name = "floor",
 		pos = Vec3(0, -0.1, 0),
 		size = Vec3(4000, 0.2, 4000),
-		material = shapes.Material{Color = Color(0.8, 0.8, 0.8, 1), Roughness = 0.3, Metallic = 0},
+		material = Material.FromConfig{Color = Color(0.8, 0.8, 0.8, 1), Roughness = 0.3, Metallic = 0},
 	}
 	local camera = render3d.GetCamera()
 	camera:SetFOV(math.rad(40))

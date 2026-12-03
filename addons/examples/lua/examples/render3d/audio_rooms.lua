@@ -6,7 +6,8 @@ local acoustics = import("goluwa/audio/acoustics.lua")
 local event = import("goluwa/event.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local FLOOR = -1.7
 local WALL = 0.2
 local DOOR_WIDTH = 1.2
@@ -152,7 +153,7 @@ local render_materials = {}
 
 for name, info in pairs(MATERIALS) do
 	local a = info.absorption
-	render_materials[name] = shapes.Material{
+	render_materials[name] = Material.FromConfig{
 		Color = info.color,
 		Roughness = 0.9,
 		Metallic = 0,

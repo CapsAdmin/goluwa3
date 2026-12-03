@@ -6,7 +6,9 @@ local Color = import("goluwa/structs/color.lua")
 local event = import("goluwa/event.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local ConvexShape = import("goluwa/physics/shapes/convex.lua")
 local convex_hull = import("goluwa/physics/convex_hull.lua")
@@ -51,7 +53,7 @@ end
 
 local function scaled_cube(size)
 	local poly = Polygon3D.New()
-	shapes.BuildCube(poly, 1)
+	shape_meshes.BuildCube(poly, 1)
 
 	for _, vertex in ipairs(poly.Vertices) do
 		vertex.pos.x = vertex.pos.x * size.x / 2
@@ -62,14 +64,14 @@ local function scaled_cube(size)
 	return poly
 end
 
-local floor_material = shapes.Material{Color = Color(0.45, 0.47, 0.5, 1), Roughness = 0.9}
-local step_material = shapes.Material{Color = Color(0.8, 0.55, 0.35, 1), Roughness = 0.7}
-local convex_material = shapes.Material{Color = Color(0.35, 0.6, 0.8, 1), Roughness = 0.7}
-local mesh_material = shapes.Material{Color = Color(0.55, 0.75, 0.45, 1), Roughness = 0.7}
-local ramp_material = shapes.Material{Color = Color(0.85, 0.8, 0.45, 1), Roughness = 0.8}
-local hazard_material = shapes.Material{Color = Color(0.85, 0.35, 0.3, 1), Roughness = 0.7}
-local prop_material = shapes.Material{Color = Color(0.7, 0.5, 0.3, 1), Roughness = 0.6}
-local mover_material = shapes.Material{Color = Color(0.4, 0.85, 0.9, 1), Roughness = 0.4}
+local floor_material = Material.FromConfig{Color = Color(0.45, 0.47, 0.5, 1), Roughness = 0.9}
+local step_material = Material.FromConfig{Color = Color(0.8, 0.55, 0.35, 1), Roughness = 0.7}
+local convex_material = Material.FromConfig{Color = Color(0.35, 0.6, 0.8, 1), Roughness = 0.7}
+local mesh_material = Material.FromConfig{Color = Color(0.55, 0.75, 0.45, 1), Roughness = 0.7}
+local ramp_material = Material.FromConfig{Color = Color(0.85, 0.8, 0.45, 1), Roughness = 0.8}
+local hazard_material = Material.FromConfig{Color = Color(0.85, 0.35, 0.3, 1), Roughness = 0.7}
+local prop_material = Material.FromConfig{Color = Color(0.7, 0.5, 0.3, 1), Roughness = 0.6}
+local mover_material = Material.FromConfig{Color = Color(0.4, 0.85, 0.9, 1), Roughness = 0.4}
 
 local function box(name, position, size, material, rotation, friction)
 	return track(

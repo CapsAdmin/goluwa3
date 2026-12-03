@@ -995,4 +995,25 @@ do
 	end
 end
 
+function Material.FromConfig(config)
+	if not RENDER_3D then return end
+
+	if type(config) == "table" and config.Type == "render3d_material" then
+		return config
+	end
+
+	config = config or {}
+	local material = Material.New(config)
+
+	if config.Metallic == nil and config.MetallicMultiplier == nil then
+		material:SetMetallicMultiplier(0)
+	end
+
+	if config.Roughness == nil and config.RoughnessMultiplier == nil then
+		material:SetRoughnessMultiplier(0.6)
+	end
+
+	return material
+end
+
 return Material:Register()

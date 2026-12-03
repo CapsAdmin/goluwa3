@@ -3,7 +3,8 @@ local system = import("goluwa/system.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local screen_fields = import("goluwa/render3d/post/screen_fields.lua")
 local vfx = import("goluwa/render3d/vfx/vfx.lua")
 local View = import("goluwa/render3d/core/view.lua")
@@ -84,7 +85,7 @@ shapes.Box{
 	Parent = root,
 	Position = Vec3(0, -0.5, 0),
 	Size = Vec3(80, 1, 80),
-	Material = shapes.Material{Color = Color(0.4, 0.4, 0.42, 1), Roughness = 0.7},
+	Material = Material.FromConfig{Color = Color(0.4, 0.4, 0.42, 1), Roughness = 0.7},
 	RigidBody = {MotionType = "static"},
 }
 local COLORS = {
@@ -102,7 +103,7 @@ for i = 1, 11 do
 		Parent = root,
 		Position = Vec3(math.sin(angle) * distance, 1.5, -math.cos(angle) * distance),
 		Size = Vec3(0.8, 3, 0.8),
-		Material = shapes.Material{Color = COLORS[i % #COLORS + 1], Roughness = 0.5},
+		Material = Material.FromConfig{Color = COLORS[i % #COLORS + 1], Roughness = 0.5},
 		RigidBody = {MotionType = "static"},
 	}
 end
@@ -111,7 +112,7 @@ shapes.Capsule{
 	Name = "screen_fields_hero",
 	Parent = root,
 	Position = Vec3(0, 0.9, 0),
-	Material = shapes.Material{Color = Color(0.95, 0.95, 0.95, 1), Roughness = 0.4},
+	Material = Material.FromConfig{Color = Color(0.95, 0.95, 0.95, 1), Roughness = 0.4},
 	RigidBody = {MotionType = "static"},
 }
 local from = Vec3(0, 2.2, 8)

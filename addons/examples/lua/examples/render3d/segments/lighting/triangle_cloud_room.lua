@@ -1,7 +1,7 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Color = import("goluwa/structs/color.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local gallery = import("lua/examples/gallery.lua")
 local m = gallery.materials
 return {
@@ -27,8 +27,13 @@ return {
 		seg:Box("right", Vec3(w / 2, h / 2, 0), Vec3(t, h, d), m.green)
 		seg:Box("front_left", Vec3(-w / 2 + side / 2, h / 2, d / 2), Vec3(side, h, t), m.white)
 		seg:Box("front_right", Vec3(w / 2 - side / 2, h / 2, d / 2), Vec3(side, h, t), m.white)
-		seg:Box("front_top", Vec3(0, (h + door_h) / 2, d / 2), Vec3(door_w, h - door_h, t), m.white)
-		local cloud_material = shapes.Material{
+		seg:Box(
+			"front_top",
+			Vec3(0, (h + door_h) / 2, d / 2),
+			Vec3(door_w, h - door_h, t),
+			m.white
+		)
+		local cloud_material = Material.FromConfig{
 			Color = Color(0.85, 0.55, 0.3, 1),
 			Roughness = 0.7,
 			DoubleSided = true,

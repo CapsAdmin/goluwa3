@@ -2,7 +2,8 @@ local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local surface_conditions = import("goluwa/render3d/surfaces/conditions.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -13,7 +14,7 @@ local function slab(position, size, flammability)
 	return shapes.Box{
 		Position = position,
 		Size = size,
-		Material = shapes.Material{
+		Material = Material.FromConfig{
 			Color = Color(0.6, 0.5, 0.4, 1),
 			Roughness = 0.8,
 			Metallic = 0,
@@ -146,7 +147,7 @@ T.Test3D("surface conditions leave dynamic objects alone", function(draw)
 	local plate = shapes.Box{
 		Position = Vec3(0, 0.03, 0),
 		Size = Vec3(4, 0.05, 4),
-		Material = shapes.Material{
+		Material = Material.FromConfig{
 			Color = Color(0.6, 0.5, 0.4, 1),
 			Roughness = 0.8,
 			Metallic = 0,
@@ -196,7 +197,7 @@ T.Test3D("surface conditions put overlays on entities that touch them", function
 	local crate = shapes.Box{
 		Position = Vec3(0, 0.5, 0),
 		Size = Vec3(1, 1, 1),
-		Material = shapes.Material{Color = Color(0.6, 0.5, 0.4, 1), Roughness = 0.8, Metallic = 0},
+		Material = Material.FromConfig{Color = Color(0.6, 0.5, 0.4, 1), Roughness = 0.8, Metallic = 0},
 		Collision = false,
 		RigidBody = false,
 	}

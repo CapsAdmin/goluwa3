@@ -1,7 +1,8 @@
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local surface_conditions = import("goluwa/render3d/surfaces/conditions.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -30,7 +31,7 @@ T.Test3D("the charred overlay darkens a visual and the jrpg conditions name over
 	local sphere = shapes.Sphere{
 		Position = Vec3(0, 0, 0),
 		Radius = 1,
-		Material = shapes.Material{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
+		Material = Material.FromConfig{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
 		Collision = false,
 		RigidBody = false,
 	}

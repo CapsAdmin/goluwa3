@@ -5,7 +5,8 @@ local event = import("goluwa/event.lua")
 local input = import("goluwa/input.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local HingeConstraint = import("goluwa/physics/constraints/hinge.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local SLOPE = math.rad(16)
 local RAMP_LENGTH = 26
 local WHEEL_RADIUS = 0.45
@@ -33,12 +34,12 @@ end
 
 local function spawn()
 	clear()
-	local ground_material = shapes.Material{Color = Color(0.55, 0.57, 0.6, 1), Roughness = 0.9}
-	local ramp_material = shapes.Material{Color = Color(0.35, 0.4, 0.5, 1), Roughness = 0.8}
-	local crate_material = shapes.Material{Color = Color(0.85, 0.55, 0.2, 1), Roughness = 0.7}
-	local body_material = shapes.Material{Color = Color(0.8, 0.12, 0.1, 1), Roughness = 0.35, Metallic = 0.3}
-	local wheel_material = shapes.Material{Color = Color(0.08, 0.08, 0.09, 1), Roughness = 0.6}
-	local spoke_material = shapes.Material{Color = Color(0.9, 0.9, 0.9, 1), Roughness = 0.5}
+	local ground_material = Material.FromConfig{Color = Color(0.55, 0.57, 0.6, 1), Roughness = 0.9}
+	local ramp_material = Material.FromConfig{Color = Color(0.35, 0.4, 0.5, 1), Roughness = 0.8}
+	local crate_material = Material.FromConfig{Color = Color(0.85, 0.55, 0.2, 1), Roughness = 0.7}
+	local body_material = Material.FromConfig{Color = Color(0.8, 0.12, 0.1, 1), Roughness = 0.35, Metallic = 0.3}
+	local wheel_material = Material.FromConfig{Color = Color(0.08, 0.08, 0.09, 1), Roughness = 0.6}
+	local spoke_material = Material.FromConfig{Color = Color(0.9, 0.9, 0.9, 1), Roughness = 0.5}
 	local rotation = Quat(0, 0, math.sin(-SLOPE / 2), math.cos(-SLOPE / 2))
 	local normal = Vec3(math.sin(SLOPE), math.cos(SLOPE), 0)
 	local top_center = Vec3(-RAMP_LENGTH / 2 * math.cos(SLOPE), RAMP_LENGTH / 2 * math.sin(SLOPE), 0)

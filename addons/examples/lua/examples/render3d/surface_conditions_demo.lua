@@ -1,29 +1,29 @@
 local system = import("goluwa/system.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local surface_conditions = import("goluwa/render3d/surfaces/conditions.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local demo = {}
-local WOOD = shapes.Material{
+local WOOD = Material.FromConfig{
 	Color = Color(0.42, 0.28, 0.16, 1),
 	Roughness = 0.75,
 	Metallic = 0,
 	Flammability = 1,
 }
-local PLANKS = shapes.Material{
+local PLANKS = Material.FromConfig{
 	Color = Color(0.55, 0.4, 0.25, 1),
 	Roughness = 0.6,
 	Metallic = 0,
 	Flammability = 1,
 }
-local GRASS = shapes.Material{
+local GRASS = Material.FromConfig{
 	Color = Color(0.18, 0.3, 0.07, 1),
 	Roughness = 0.95,
 	Metallic = 0,
 	Flammability = 0.7,
 }
-local STONE = shapes.Material{
+local STONE = Material.FromConfig{
 	Color = Color(0.42, 0.41, 0.4, 1),
 	Roughness = 0.8,
 	Metallic = 0,

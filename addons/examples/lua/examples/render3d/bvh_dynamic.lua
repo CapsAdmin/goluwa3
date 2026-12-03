@@ -4,14 +4,15 @@ local Entity = import("goluwa/entities/entity.lua")
 local Event = import("goluwa/event.lua")
 local System = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 
 local function mat(color, roughness, metallic)
-	return shapes.Material{Color = color, Roughness = roughness, Metallic = metallic or 0}
+	return Material.FromConfig{Color = color, Roughness = roughness, Metallic = metallic or 0}
 end
 
 local function emissive_mat(color, strength)
-	return shapes.Material{
+	return Material.FromConfig{
 		Color = color,
 		Roughness = 0.8,
 		Metallic = 0,

@@ -4,7 +4,8 @@ local Color = import("goluwa/structs/color.lua")
 local audio = import("goluwa/audio.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local CENTER = Vec3(0, 0, 0)
 local EYE_HEIGHT = 1.7
 local RADIUS = 2
@@ -52,14 +53,14 @@ scene.ground = shapes.Box{
 	Name = "audio_spatial_bee_ground",
 	Position = CENTER + Vec3(0, -EYE_HEIGHT - 0.5, 0),
 	Size = Vec3(40, 1, 40),
-	Material = shapes.Material{Color = Color(0.35, 0.33, 0.3, 1), Roughness = 0.9, Metallic = 0},
+	Material = Material.FromConfig{Color = Color(0.35, 0.33, 0.3, 1), Roughness = 0.9, Metallic = 0},
 	RigidBody = {MotionType = "static"},
 }
 scene.bee = shapes.Sphere{
 	Name = "audio_spatial_bee",
 	Position = CENTER + Vec3(RADIUS, 0, 0),
 	Radius = 0.06,
-	Material = shapes.Material{Color = Color(0.95, 0.75, 0.15, 1), Roughness = 0.5, Metallic = 0},
+	Material = Material.FromConfig{Color = Color(0.95, 0.75, 0.15, 1), Roughness = 0.5, Metallic = 0},
 	Collision = false,
 }
 scene.source = audio.CreateSource{data = samples, samples = SAMPLE_RATE, channels = 1, sample_rate = SAMPLE_RATE}

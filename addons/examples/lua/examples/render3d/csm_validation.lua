@@ -3,7 +3,8 @@ local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ROOT_KEY = "csm_validation_scene"
 local LAYOUT = rawget(_G, "CSM_VALIDATION_LAYOUT") or "float"
 local CAMERA_POSITION = Vec3(0, 30, -40)
@@ -19,9 +20,9 @@ for _, light in ipairs(render3d.GetLights()) do
 	end
 end
 
-local ground_material = shapes.Material{Color = Color(0.7, 0.7, 0.7, 1), Roughness = 1, Metallic = 0}
-local caster_material = shapes.Material{Color = Color(0.8, 0.3, 0.2, 1), Roughness = 0.9, Metallic = 0}
-local receiver_material = shapes.Material{Color = Color(0.75, 0.75, 0.75, 1), Roughness = 1, Metallic = 0}
+local ground_material = Material.FromConfig{Color = Color(0.7, 0.7, 0.7, 1), Roughness = 1, Metallic = 0}
+local caster_material = Material.FromConfig{Color = Color(0.8, 0.3, 0.2, 1), Roughness = 0.9, Metallic = 0}
+local receiver_material = Material.FromConfig{Color = Color(0.75, 0.75, 0.75, 1), Roughness = 1, Metallic = 0}
 
 local function box(config)
 	local ent = shapes.Box(config)

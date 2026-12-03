@@ -2,7 +2,8 @@ local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local anchors = import("lua/foliage/anchors.lua")
@@ -20,7 +21,7 @@ shapes.Box{
 	Parent = root,
 	Position = Vec3(0, -0.5, 0),
 	Size = Vec3(60, 1, 60),
-	Material = shapes.Material{Color = Color(0.32, 0.3, 0.27, 1), Roughness = 0.9, Metallic = 0},
+	Material = Material.FromConfig{Color = Color(0.32, 0.3, 0.27, 1), Roughness = 0.9, Metallic = 0},
 	RigidBody = {MotionType = "static", Friction = 0.8, Restitution = 0},
 }
 

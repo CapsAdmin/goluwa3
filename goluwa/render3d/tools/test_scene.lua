@@ -5,7 +5,9 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local climate = import("goluwa/render3d/sky/climate.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Shot = import("goluwa/render3d/core/shot.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -70,7 +72,7 @@ end
 function test_scene.Matte(value, roughness)
 	if type(value) == "number" then value = Color(value, value, value, 1) end
 
-	return shapes.Material{Color = value, Roughness = roughness or 0.9, Metallic = 0}
+	return Material.FromConfig{Color = value, Roughness = roughness or 0.9, Metallic = 0}
 end
 
 function test_scene.Box(config)
@@ -178,7 +180,7 @@ function test_scene.Mirror(config)
 		Name = config.name or "mirror",
 		Position = config.pos,
 		Polygon = function(poly)
-			shapes.BuildPlane(poly, Vec3(0, 0, 0), normal, size[1] / 2, size[2] / 2)
+			shape_meshes.BuildPlane(poly, Vec3(0, 0, 0), normal, size[1] / 2, size[2] / 2)
 		end,
 		Material = {
 			Color = Color(1, 1, 1, 1),

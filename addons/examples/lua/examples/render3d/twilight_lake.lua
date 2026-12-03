@@ -3,7 +3,9 @@ local ShaderSource = import("goluwa/terrain/shader_source.lua")
 local noise = import("goluwa/terrain/noise.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local ScatterSet = import("goluwa/render3d/scatter/set.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local exposure = import("goluwa/render3d/post/exposure.lua")
@@ -391,21 +393,21 @@ local function wood_textures(rows, length_units, dark, light, roughness)
 	]=]
 	):format(rows, length_units, rows, length_units, rows, length_units)
 	return {
-		Albedo = shapes.Texture(albedo, WOOD_HEADER),
-		Normal = shapes.Texture(normal, WOOD_HEADER),
-		Roughness = shapes.Texture(
+		Albedo = Material.ResolveTexture(albedo, WOOD_HEADER),
+		Normal = Material.ResolveTexture(normal, WOOD_HEADER),
+		Roughness = Material.ResolveTexture(
 			(
 				"float s = boards(uv, %f, %f).x; return vec4(mix(1.0, %f, s));"
 			):format(rows, length_units, roughness),
 			WOOD_HEADER
 		),
-		Height = shapes.Texture(height, WOOD_HEADER),
+		Height = Material.ResolveTexture(height, WOOD_HEADER),
 	}
 end
 
 local function wood(rows, length_units, dark, light, roughness)
 	local textures = wood_textures(rows, length_units, dark, light, roughness)
-	local material = shapes.Material{Albedo = textures.Albedo, Roughness = textures.Roughness, Metallic = 0}
+	local material = Material.FromConfig{Albedo = textures.Albedo, Roughness = textures.Roughness, Metallic = 0}
 	material:SetNormalTexture(textures.Normal)
 	return material
 end
@@ -415,24 +417,24 @@ local materials = {
 	floor = wood(32, 1, {0.09, 0.06, 0.035}, {0.28, 0.19, 0.11}, 0.55),
 	frame = wood(3, 1, {0.05, 0.03, 0.02}, {0.12, 0.08, 0.05}, 0.62),
 	roof = wood(30, 3, {0.035, 0.032, 0.03}, {0.1, 0.085, 0.07}, 0.85),
-	iron = shapes.Material{Color = Color(0.03, 0.03, 0.032, 1), Metallic = 1, Roughness = 0.45},
-	stone = shapes.Material{Color = Color(0.32, 0.3, 0.27, 1), Metallic = 0, Roughness = 0.9},
-	gold = shapes.Material{Color = Color(1.0, 0.76, 0.33, 1), Metallic = 1, Roughness = 0.07},
-	red_lacquer = shapes.Material{
+	iron = Material.FromConfig{Color = Color(0.03, 0.03, 0.032, 1), Metallic = 1, Roughness = 0.45},
+	stone = Material.FromConfig{Color = Color(0.32, 0.3, 0.27, 1), Metallic = 0, Roughness = 0.9},
+	gold = Material.FromConfig{Color = Color(1.0, 0.76, 0.33, 1), Metallic = 1, Roughness = 0.07},
+	red_lacquer = Material.FromConfig{
 		Color = Color(0.5, 0.035, 0.025, 1),
 		Metallic = 0,
 		Roughness = 0.45,
 		Clearcoat = 1,
 		ClearcoatRoughness = 0.04,
 	},
-	black_lacquer = shapes.Material{
+	black_lacquer = Material.FromConfig{
 		Color = Color(0.012, 0.011, 0.012, 1),
 		Metallic = 0,
 		Roughness = 0.4,
 		Clearcoat = 1,
 		ClearcoatRoughness = 0.03,
 	},
-	glass = shapes.Material{
+	glass = Material.FromConfig{
 		Color = Color(0.9, 0.97, 1, 1),
 		Metallic = 0,
 		Roughness = 0.02,
@@ -440,14 +442,14 @@ local materials = {
 		IndexOfRefraction = 1.5,
 		RefractionThickness = 0.02,
 	},
-	glass_orb = shapes.Material{
+	glass_orb = Material.FromConfig{
 		Color = Color(1, 1, 1, 1),
 		Metallic = 0,
 		Roughness = 0.0,
 		Refraction = 1,
 		IndexOfRefraction = 1.52,
 	},
-	cloth = shapes.Material{
+	cloth = Material.FromConfig{
 		Color = Color(0.55, 0.32, 0.17, 1),
 		Metallic = 0,
 		Roughness = 0.85,
@@ -460,7 +462,7 @@ local materials = {
 }
 
 local function emissive(color, strength)
-	return shapes.Material{
+	return Material.FromConfig{
 		Color = color,
 		Metallic = 0,
 		Roughness = 0.5,
@@ -470,7 +472,7 @@ local function emissive(color, strength)
 end
 
 materials.lantern = emissive(Color(1, 0.62, 0.26, 1), 4)
-materials.crystal = shapes.Material{
+materials.crystal = Material.FromConfig{
 	Color = Color(0.25, 0.5, 1, 1),
 	Metallic = 0,
 	Roughness = 0.08,
@@ -478,7 +480,7 @@ materials.crystal = shapes.Material{
 	AlbedoAlphaIsEmissive = true,
 	EmissiveMultiplier = Color(1, 1, 1, 2.2),
 }
-materials.paper = shapes.Material{
+materials.paper = Material.FromConfig{
 	Color = Color(1, 0.72, 0.4, 1),
 	Metallic = 0,
 	Roughness = 0.9,
@@ -507,7 +509,7 @@ local function lathe(name, position, profile, material, segments, texture_scale)
 		Parent = root,
 		Position = position,
 		Polygon = function(poly)
-			shapes.BuildLathe(poly, profile, segments or 24, texture_scale)
+			shape_meshes.BuildLathe(poly, profile, segments or 24, texture_scale)
 		end,
 		Material = material,
 		Collision = false,
@@ -923,7 +925,7 @@ do
 		Parent = root,
 		Position = Vec3(2.45, 0.2, -90),
 		Polygon = function(poly)
-			shapes.BuildLathe(poly, profile, 28, 1, Vec3(0.62, 0.5, 2.3))
+			shape_meshes.BuildLathe(poly, profile, 28, 1, Vec3(0.62, 0.5, 2.3))
 		end,
 		Material = materials.floor,
 		Collision = false,
@@ -1016,7 +1018,7 @@ float cobble_height(vec2 uv) {
 	return edge * (0.55 + 0.35 * (1.0 - c.x * 0.8)) * (0.9 + 0.1 * fbm(uv * 70.0));
 }
 ]=]
-	local albedo = shapes.Texture(
+	local albedo = Material.ResolveTexture(
 		[=[
 		vec4 c = cells(uv * 7.0, 7.0);
 		float edge = smoothstep(0.0, 0.2, c.y - c.x);
@@ -1029,7 +1031,7 @@ float cobble_height(vec2 uv) {
 	]=],
 		COBBLE_HEADER
 	)
-	local normal = shapes.Texture(
+	local normal = Material.ResolveTexture(
 		[=[
 		float e = 1.0 / 1024.0;
 		float h0 = cobble_height(uv);
@@ -1040,8 +1042,8 @@ float cobble_height(vec2 uv) {
 	]=],
 		COBBLE_HEADER
 	)
-	local height = shapes.Texture("return vec4(cobble_height(uv));", COBBLE_HEADER)
-	local cobbles = shapes.Material{
+	local height = Material.ResolveTexture("return vec4(cobble_height(uv));", COBBLE_HEADER)
+	local cobbles = Material.FromConfig{
 		Albedo = albedo,
 		Roughness = 0.82,
 		Metallic = 0,

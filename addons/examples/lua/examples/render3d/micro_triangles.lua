@@ -4,7 +4,9 @@ local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 import("lua/saved_views.lua").SetScene{
 	MICRO_GRID = os.getenv("MICRO_GRID") or "24",
 	MICRO_SUBDIVISIONS = os.getenv("MICRO_SUBDIVISIONS") or "6",
@@ -171,11 +173,11 @@ end
 
 if os.getenv("MICRO_ROCKS") ~= "0" then
 	local rock = build_rock(SUBDIVISIONS)
-	local material = shapes.Material{
+	local material = Material.FromConfig{
 		Color = Color(0.62, 0.58, 0.52, 1),
 		Roughness = 0.85,
 		Metallic = 0,
-		AlbedoTexture = shapes.Texture([[
+		AlbedoTexture = Material.ResolveTexture([[
 			float n = fract(sin(dot(floor(uv * vec2(64.0, 32.0)), vec2(12.9898, 78.233))) * 43758.5453);
 			float veins = smoothstep(0.45, 0.5, abs(fract(uv.x * 7.0 + uv.y * 3.0) - 0.5));
 			return vec4(vec3(0.75 + 0.25 * n) * (1.0 - 0.35 * veins), 1.0);
@@ -216,15 +218,15 @@ if os.getenv("MICRO_GROUND") ~= "0" then
 	shapes.Polygon{
 		Name = "micro_ground",
 		Parent = root,
-		Material = shapes.Material{
+		Material = Material.FromConfig{
 			Color = Color(0.45, 0.42, 0.36, 1),
 			Roughness = 0.9,
 			Metallic = 0,
-			AlbedoTexture = shapes.Texture([[
+			AlbedoTexture = Material.ResolveTexture([[
 				float n = fract(sin(dot(floor(uv * 16.0), vec2(12.9898, 78.233))) * 43758.5453);
 				return vec4(vec3(0.8 + 0.2 * n), 1.0);
 			]]),
-			HeightTexture = shapes.Texture([[
+			HeightTexture = Material.ResolveTexture([[
 				vec2 p = uv * 6.2831853;
 				float h = 0.5 + 0.25 * sin(p.x * 1.3) * sin(p.y * 1.1) + 0.15 * sin(p.x * 4.7 + p.y * 3.1) + 0.1 * sin(p.x * 13.0) * sin(p.y * 11.0);
 				return vec4(clamp(h, 0.0, 1.0));
@@ -234,7 +236,7 @@ if os.getenv("MICRO_GROUND") ~= "0" then
 		},
 		RigidBody = {MotionType = "static", Friction = 0.8, Restitution = 0},
 		Polygon = function(poly)
-			shapes.BuildPlane(poly, Vec3(0, 0, -90), Vec3(0, 1, 0), 240, 240, 24, 96, 96)
+			shape_meshes.BuildPlane(poly, Vec3(0, 0, -90), Vec3(0, 1, 0), 240, 240, 24, 96, 96)
 		end,
 	}
 end

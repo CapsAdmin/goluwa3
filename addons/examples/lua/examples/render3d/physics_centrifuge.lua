@@ -5,7 +5,8 @@ local Color = import("goluwa/structs/color.lua")
 local event = import("goluwa/event.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local SphereShape = import("goluwa/physics/shapes/sphere.lua")
 local ConvexShape = import("goluwa/physics/shapes/convex.lua")
@@ -32,19 +33,19 @@ local function yaw_quat(angle)
 	return Quat(0, math.sin(angle * 0.5), 0, math.cos(angle * 0.5))
 end
 
-local ground_material = shapes.Material{Color = Color(0.22, 0.22, 0.25, 1), Roughness = 0.95, Metallic = 0}
-local drum_material = shapes.Material{
+local ground_material = Material.FromConfig{Color = Color(0.22, 0.22, 0.25, 1), Roughness = 0.95, Metallic = 0}
+local drum_material = Material.FromConfig{
 	Color = Color(0.7, 0.82, 0.9, 0.25),
 	Roughness = 0.1,
 	Metallic = 0.2,
 	Translucent = true,
 }
 local materials = {
-	box = shapes.Material{Color = Color(0.94, 0.44, 0.2, 1), Roughness = 0.4, Metallic = 0},
-	sphere = shapes.Material{Color = Color(0.2, 0.72, 1.0, 1), Roughness = 0.2, Metallic = 0.1},
-	capsule = shapes.Material{Color = Color(0.4, 0.85, 0.45, 1), Roughness = 0.35, Metallic = 0},
-	convex = shapes.Material{Color = Color(0.65, 0.45, 0.95, 1), Roughness = 0.2, Metallic = 0.3},
-	compound = shapes.Material{Color = Color(1, 0.85, 0.25, 1), Roughness = 0.3, Metallic = 0.4},
+	box = Material.FromConfig{Color = Color(0.94, 0.44, 0.2, 1), Roughness = 0.4, Metallic = 0},
+	sphere = Material.FromConfig{Color = Color(0.2, 0.72, 1.0, 1), Roughness = 0.2, Metallic = 0.1},
+	capsule = Material.FromConfig{Color = Color(0.4, 0.85, 0.45, 1), Roughness = 0.35, Metallic = 0},
+	convex = Material.FromConfig{Color = Color(0.65, 0.45, 0.95, 1), Roughness = 0.2, Metallic = 0.3},
+	compound = Material.FromConfig{Color = Color(1, 0.85, 0.25, 1), Roughness = 0.3, Metallic = 0.4},
 }
 shapes.Box{
 	Name = "centrifuge_ground",

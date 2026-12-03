@@ -6,7 +6,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local assets = import("goluwa/assets.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local ShadowMap = import("goluwa/render3d/shadows/map.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ROOT_KEY = "local_light_shadows_validation_scene"
 local VALIDATION_MODE = rawget(_G, "LOCAL_LIGHT_SHADOWS_VALIDATION_MODE") or "combined"
 local BOX_MODEL_PATH = "models/box.lua"
@@ -245,12 +245,12 @@ for _, light in ipairs(render3d.GetLights()) do
 	end
 end
 
-local floor_material = shapes.Material{Color = Color(0.14, 0.15, 0.17, 1), Roughness = 0.94, Metallic = 0}
-local wall_material = shapes.Material{Color = Color(0.50, 0.50, 0.54, 1), Roughness = 0.82, Metallic = 0.01}
-local warm_material = shapes.Material{Color = Color(0.63, 0.42, 0.28, 1), Roughness = 0.66, Metallic = 0.02}
-local cool_material = shapes.Material{Color = Color(0.24, 0.46, 0.70, 1), Roughness = 0.44, Metallic = 0.08}
-local metal_material = shapes.Material{Color = Color(0.78, 0.80, 0.84, 1), Roughness = 0.24, Metallic = 1.0}
-local accent_material = shapes.Material{Color = Color(0.25, 0.68, 0.62, 1), Roughness = 0.36, Metallic = 0.04}
+local floor_material = Material.FromConfig{Color = Color(0.14, 0.15, 0.17, 1), Roughness = 0.94, Metallic = 0}
+local wall_material = Material.FromConfig{Color = Color(0.50, 0.50, 0.54, 1), Roughness = 0.82, Metallic = 0.01}
+local warm_material = Material.FromConfig{Color = Color(0.63, 0.42, 0.28, 1), Roughness = 0.66, Metallic = 0.02}
+local cool_material = Material.FromConfig{Color = Color(0.24, 0.46, 0.70, 1), Roughness = 0.44, Metallic = 0.08}
+local metal_material = Material.FromConfig{Color = Color(0.78, 0.80, 0.84, 1), Roughness = 0.24, Metallic = 1.0}
+local accent_material = Material.FromConfig{Color = Color(0.25, 0.68, 0.62, 1), Roughness = 0.36, Metallic = 0.04}
 local directional_center = Vec3(-42, 0, 2)
 local warm_center = Vec3(0, 0, -12)
 local cool_center = Vec3(48, 0, -12)

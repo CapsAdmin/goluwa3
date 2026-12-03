@@ -3,7 +3,8 @@ local Color = import("goluwa/structs/color.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local media = import("goluwa/render3d/media/media.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local assets = import("goluwa/assets.lua")
 local gallery = import("lua/examples/gallery.lua")
 return {
@@ -141,7 +142,7 @@ return {
 
 		local function material(config)
 			config.Shared = shared
-			return shapes.Material(config)
+			return Material.FromConfig(config)
 		end
 
 		local grid = material{
@@ -1123,7 +1124,12 @@ return {
 				Name = "fog",
 				Parent = volume,
 				transform = {Position = Vec3(x, 1.6, FOG_Z)},
-				fluid_volume = {Simulation = "procedural", Fill = 1, Resolution = 32, Floor = false, Obstacles = false, 
+				fluid_volume = {
+					Simulation = "procedural",
+					Fill = 1,
+					Resolution = 32,
+					Floor = false,
+					Obstacles = false,
 					Size = Vec3(3.4, 3.2, 3.4),
 					Medium = medium_name,
 					Density = 0.35,
@@ -1355,15 +1361,27 @@ return {
 		for _, station in ipairs{
 			{"swatches", -9, "texture swatches: panels and spheres"},
 			{"sweeps", 0, "roughness, metallic, specular and clearcoat sweeps"},
-			{"features", FEATURES_Z, "normal maps, height, anisotropy and other surface features"},
+			{
+				"features",
+				FEATURES_Z,
+				"normal maps, height, anisotropy and other surface features",
+			},
 			{"refraction", REFRACTION_Z, "glass panes, gems and refraction sweeps"},
-			{"transmission", TRANSMISSION_Z, "rings of thin sheets with diffuse transmission"},
+			{
+				"transmission",
+				TRANSMISSION_Z,
+				"rings of thin sheets with diffuse transmission",
+			},
 			{"subsurface", SUBSURFACE_Z, "skin, wax and other subsurface sweeps"},
 			{"medium", MEDIUM_Z, "participating media inside closed shapes"},
 			{"ice", BOX_Z, "ice boxes"},
 			{"water", TANK_Z, "water tanks of different media"},
 			{"fog", FOG_Z, "fog volumes"},
-			{"aliasing", 2, "tiny bearings, thin pipes, corrugated metal and fine bumps (to the right)"},
+			{
+				"aliasing",
+				2,
+				"tiny bearings, thin pipes, corrugated metal and fine bumps (to the right)",
+			},
 		} do
 			seg:Station(station[1], Vec3(-13, 0, station[2]), {station[3]})
 		end

@@ -2,7 +2,8 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local exposure = import("goluwa/render3d/post/exposure.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local foliage = import("lua/foliage/foliage.lua")
@@ -32,11 +33,11 @@ local function box(name, position, size, material, rotation)
 end
 
 local function matte(color, roughness)
-	return shapes.Material{Color = color, Roughness = roughness or 0.9, Metallic = 0}
+	return Material.FromConfig{Color = color, Roughness = roughness or 0.9, Metallic = 0}
 end
 
 local function emissive(color, luminance)
-	local material = shapes.Material{Color = color, Roughness = 0.9, Metallic = 0, AlbedoAlphaIsEmissive = true}
+	local material = Material.FromConfig{Color = color, Roughness = 0.9, Metallic = 0, AlbedoAlphaIsEmissive = true}
 	material:SetEmissiveMultiplier(
 		Color(
 			1,

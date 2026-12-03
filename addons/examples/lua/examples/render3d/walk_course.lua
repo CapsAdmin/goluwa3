@@ -1,6 +1,7 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 
 local function make_rotation(pitch, yaw, roll)
 	return Quat():SetAngles(Deg3(pitch or 0, yaw or 0, roll or 0))
@@ -44,7 +45,7 @@ local function spawn_stairs(base_center, step_count, step_size, material)
 	end
 end
 
-local walk_material = shapes.Material{
+local walk_material = Material.FromConfig{
 	Albedo = "return vec4(0.22, 0.20, 0.18, 1.0);",
 	Metallic = "return vec4(0.0);",
 	Roughness = "return vec4(0.88);",

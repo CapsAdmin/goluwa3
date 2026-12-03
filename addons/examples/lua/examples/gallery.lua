@@ -6,7 +6,9 @@ local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ShadowMap = import("goluwa/render3d/shadows/map.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local players = import("goluwa/network/players.lua")
@@ -17,11 +19,11 @@ local static_body = {MotionType = "static", Friction = 0.8, Restitution = 0}
 gallery.static_body = static_body
 
 function gallery.Material(color, roughness, metallic)
-	return shapes.Material{Color = color, Roughness = roughness, Metallic = metallic or 0}
+	return Material.FromConfig{Color = color, Roughness = roughness, Metallic = metallic or 0}
 end
 
 function gallery.Emissive(color, strength)
-	return shapes.Material{
+	return Material.FromConfig{
 		Color = color,
 		Roughness = 0.8,
 		Metallic = 0,
@@ -94,9 +96,9 @@ function Segment:Plane(suffix, position, normal, size_x, size_y, material, subdi
 		RigidBody = static_body,
 		Polygon = function(poly)
 			if subdivisions then
-				shapes.BuildPlane(poly, position, normal, size_x, size_y, 1, subdivisions, subdivisions)
+				shape_meshes.BuildPlane(poly, position, normal, size_x, size_y, 1, subdivisions, subdivisions)
 			else
-				shapes.BuildPlane(poly, position, normal, size_x, size_y)
+				shape_meshes.BuildPlane(poly, position, normal, size_x, size_y)
 			end
 		end,
 	}
@@ -118,7 +120,12 @@ function Segment:Room(w, h, d, material)
 	self:Box("right", Vec3(w / 2, h / 2, 0), Vec3(t, h, d), material)
 	self:Box("front_left", Vec3(-w / 2 + side / 2, h / 2, d / 2), Vec3(side, h, t), material)
 	self:Box("front_right", Vec3(w / 2 - side / 2, h / 2, d / 2), Vec3(side, h, t), material)
-	self:Box("front_top", Vec3(0, (h + door_h) / 2, d / 2), Vec3(door_w, h - door_h, t), material)
+	self:Box(
+		"front_top",
+		Vec3(0, (h + door_h) / 2, d / 2),
+		Vec3(door_w, h - door_h, t),
+		material
+	)
 end
 
 function Segment:Light(kind, suffix, position, rotation, color, lumen, range)

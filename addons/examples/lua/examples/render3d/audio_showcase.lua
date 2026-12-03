@@ -11,7 +11,8 @@ local system = import("goluwa/system.lua")
 local commands = import("goluwa/cli/commands.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local SAMPLE_RATE = 48000
 local EYE = 1.7
 local previous = _G.audio_showcase
@@ -38,7 +39,7 @@ local function add(ent)
 end
 
 local function material(color, absorption, scattering, density, surface_mass)
-	return shapes.Material{
+	return Material.FromConfig{
 		Color = color,
 		Roughness = 0.9,
 		Metallic = 0,
@@ -58,9 +59,9 @@ local MATERIALS = {
 	metal = material(Color(0.55, 0.57, 0.6, 1), {0.02, 0.02, 0.03}, {0.05, 0.05, 0.1}, 300, 15),
 }
 local MARKERS = {
-	car = shapes.Material{Color = Color(0.9, 0.1, 0.1, 1), Roughness = 0.4, Metallic = 0},
-	source = shapes.Material{Color = Color(1, 0.8, 0.2, 1), Roughness = 0.4, Metallic = 0},
-	ambulance = shapes.Material{Color = Color(0.95, 0.95, 0.95, 1), Roughness = 0.5, Metallic = 0},
+	car = Material.FromConfig{Color = Color(0.9, 0.1, 0.1, 1), Roughness = 0.4, Metallic = 0},
+	source = Material.FromConfig{Color = Color(1, 0.8, 0.2, 1), Roughness = 0.4, Metallic = 0},
+	ambulance = Material.FromConfig{Color = Color(0.95, 0.95, 0.95, 1), Roughness = 0.5, Metallic = 0},
 }
 
 local function box(name, position, size, mat, rotation)

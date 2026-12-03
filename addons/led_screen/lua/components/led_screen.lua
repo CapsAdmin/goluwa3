@@ -8,7 +8,8 @@ local render2d = import("goluwa/render2d/render2d.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Texture = import("goluwa/render/texture.lua")
 local Material = import("goluwa/render3d/material/material.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Canvas = import("lua/led_screen/canvas.lua")
@@ -263,7 +264,7 @@ function META:Build()
 		Material = self.material,
 		Collision = false,
 		Polygon = function(poly)
-			shapes.BuildPlane(
+			shape_meshes.BuildPlane(
 				poly,
 				Vec3(0, 0, self.CaseDepth / 2 + 0.001),
 				Vec3(0, 0, 1),

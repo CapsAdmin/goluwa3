@@ -3,7 +3,8 @@ local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local meshes = import("goluwa/render3d/scene/meshes.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
@@ -71,7 +72,7 @@ T.Test3D("Graphics render3d scene store traces an instance of a mesh through its
 	if not render.GetDevice().ray_query_supported then return end
 
 	local cube = Polygon3D.New()
-	shapes.BuildCube(cube, 1)
+	shape_meshes.BuildCube(cube, 1)
 	cube:BuildBoundingBox()
 	cube:Upload()
 	local row = meshes.Get(cube.mesh)
@@ -199,7 +200,7 @@ T.Test3D("Graphics render3d scene store traces a structure built around a hole i
 	if not render.GetDevice().ray_query_supported then return end
 
 	local cube = Polygon3D.New()
-	shapes.BuildCube(cube, 1)
+	shape_meshes.BuildCube(cube, 1)
 	cube:BuildBoundingBox()
 	cube:Upload()
 	local row = meshes.Get(cube.mesh)
@@ -254,7 +255,7 @@ T.Test3D("Graphics render3d scene store traces what a stream draws only in the f
 	local event = import("goluwa/event.lua")
 	local scene_draw = import("goluwa/render3d/scene/draw.lua")
 	local cube = Polygon3D.New()
-	shapes.BuildCube(cube, 1)
+	shape_meshes.BuildCube(cube, 1)
 	cube:BuildBoundingBox()
 	cube:Upload()
 	local mesh_row = meshes.Get(cube.mesh)
@@ -323,7 +324,7 @@ T.Test3D("Graphics render3d scene store follows a visual that moves, hides and i
 	if not render.GetDevice().ray_query_supported then return end
 
 	local cube = Polygon3D.New()
-	shapes.BuildCube(cube, 1)
+	shape_meshes.BuildCube(cube, 1)
 	cube:BuildBoundingBox()
 	cube:Upload()
 	local entity = Entity.New{Name = "scene_store_cube"}
@@ -366,11 +367,11 @@ T.Test3D("Graphics render3d scene store shows rays the level of detail of the di
 	local render3d = import("goluwa/render3d/render3d.lua")
 	render3d.GetCamera():SetPosition(Vec3(0, 0, 0))
 	local fine = Polygon3D.New()
-	shapes.BuildCube(fine, 2)
+	shape_meshes.BuildCube(fine, 2)
 	fine:BuildBoundingBox()
 	fine:Upload()
 	local coarse = Polygon3D.New()
-	shapes.BuildCube(coarse, 4)
+	shape_meshes.BuildCube(coarse, 4)
 	coarse:BuildBoundingBox()
 	coarse:Upload()
 	coarse:SetLODLevel(1)
@@ -415,11 +416,11 @@ T.Test3D("Graphics render3d scene store shows rays a coarser level for what the 
 	camera:SetPosition(Vec3(0, 0, 0))
 	camera:SetRotation(QuatDeg3(0, 180, 0))
 	local fine = Polygon3D.New()
-	shapes.BuildCube(fine, 2)
+	shape_meshes.BuildCube(fine, 2)
 	fine:BuildBoundingBox()
 	fine:Upload()
 	local coarse = Polygon3D.New()
-	shapes.BuildCube(coarse, 4)
+	shape_meshes.BuildCube(coarse, 4)
 	coarse:BuildBoundingBox()
 	coarse:Upload()
 	coarse:SetLODLevel(1)
@@ -491,7 +492,7 @@ T.Test3D("Graphics render3d scene store follows a skinned mesh in the ray traced
 		end,
 	}
 	local poly = Polygon3D.New()
-	shapes.BuildCube(poly, 0.5, 1.0)
+	shape_meshes.BuildCube(poly, 0.5, 1.0)
 	poly:Upload()
 	local count = poly.mesh.vertex_buffer:GetVertexCount()
 	poly.Skin = {
@@ -562,7 +563,7 @@ T.Test3D("Graphics render3d scene store keeps moving instances out of the gi ray
 	local gear_primitive = Entity.New{Name = "scene_store_gi_gear_primitive", Parent = gear}
 	gear_primitive:AddComponent("transform")
 	local cube = Polygon3D.New()
-	shapes.BuildCube(cube, 1)
+	shape_meshes.BuildCube(cube, 1)
 	cube:BuildBoundingBox()
 	cube:Upload()
 	gear_primitive:AddComponent("visual_primitive"):SetPolygon3D(cube)
@@ -597,7 +598,7 @@ T.Test3D("Graphics render3d scene store bends a plant in the ray traced scene th
 	local time_scale = atmosphere.GetWindTimeScale()
 	local still_pixels = pvars.Get("r_wind_still_pixels")
 	local pole = Polygon3D.New()
-	shapes.BuildCube(pole, 1)
+	shape_meshes.BuildCube(pole, 1)
 	pole:SetBendHeight(0.5)
 	pole:BuildBoundingBox()
 	pole:Upload()

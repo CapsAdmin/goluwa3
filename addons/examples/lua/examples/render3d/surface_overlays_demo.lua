@@ -2,7 +2,8 @@ local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
@@ -26,7 +27,7 @@ local KINDS = {
 test_scene.Reset{sun = {elevation = test_scene.GetNumber("OVERLAYS_SUN", -6), azimuth = 200}}
 test_scene.Ground{
 	size = 60,
-	material = shapes.Material{Color = Color(0.16, 0.16, 0.18, 1), Roughness = 0.85},
+	material = Material.FromConfig{Color = Color(0.16, 0.16, 0.18, 1), Roughness = 0.85},
 }
 local key = Entity.New{Name = "overlay_key_light", Parent = test_scene.GetRoot()}
 key:AddComponent("transform")
@@ -38,12 +39,12 @@ local MATERIALS = {
 	{
 		name = "opaque",
 		x = -3.2,
-		material = shapes.Material{Color = Color(0.55, 0.56, 0.6, 1), Roughness = 0.5, Metallic = 0},
+		material = Material.FromConfig{Color = Color(0.55, 0.56, 0.6, 1), Roughness = 0.5, Metallic = 0},
 	},
 	{
 		name = "glass",
 		x = 3.2,
-		material = shapes.Material{
+		material = Material.FromConfig{
 			Color = Color(1, 1, 1, 1),
 			Roughness = 0.02,
 			Metallic = 0,

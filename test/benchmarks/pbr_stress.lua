@@ -1,7 +1,8 @@
 -- glw: --3d
 local frame_benchmark = import("goluwa/render3d/core/frame_benchmark.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
@@ -15,7 +16,7 @@ local lights = {}
 local shared = ""
 
 local function material(config)
-	return shapes.Material(config)
+	return Material.FromConfig(config)
 end
 
 local function quad(name, center, yaw, width, height, mat)

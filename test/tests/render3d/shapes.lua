@@ -1,12 +1,11 @@
 local T = import("test/environment.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 
 local function winding_dot(poly, first)
-	local a, b, c = poly.Vertices[first].pos,
-	poly.Vertices[first + 1].pos,
-	poly.Vertices[first + 2].pos
+	local a, b, c = poly.Vertices[first].pos, poly.Vertices[first + 1].pos, poly.Vertices[first + 2].pos
 	local geometric = (c - a):GetCross(b - a):GetNormalized()
 	return geometric:GetDot(poly.Vertices[first].normal)
 end
@@ -51,9 +50,7 @@ local function check_lathe(poly, scale)
 	local checked = 0
 
 	for first = 1, #poly.Vertices - 2, 3 do
-		local a, b, c = poly.Vertices[first].pos,
-		poly.Vertices[first + 1].pos,
-		poly.Vertices[first + 2].pos
+		local a, b, c = poly.Vertices[first].pos, poly.Vertices[first + 1].pos, poly.Vertices[first + 2].pos
 		local geometric = (c - a):GetCross(b - a)
 
 		if geometric:GetLength() > 1e-6 then
@@ -106,10 +103,10 @@ T.Test("shapes lathe keeps normals right when it is stretched", function()
 end)
 
 T.Test3D("shapes materials default to a dull dielectric", function()
-	local plain = shapes.Material()
+	local plain = Material.FromConfig()
 	T(plain:GetMetallicMultiplier())["=="](0)
 	T(plain:GetRoughnessMultiplier())["=="](0.6)
-	local explicit = shapes.Material{MetallicMultiplier = 1, RoughnessMultiplier = 0.1}
+	local explicit = Material.FromConfig{MetallicMultiplier = 1, RoughnessMultiplier = 0.1}
 	T(explicit:GetMetallicMultiplier())["=="](1)
 	T(explicit:GetRoughnessMultiplier())["=="](0.1)
 end)

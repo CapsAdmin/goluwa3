@@ -3,7 +3,8 @@ local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local steam = import("goluwa/steam/steam.lua")
 local vfs = import("goluwa/vfs.lua")
 local ALYX_APP_ID = 546560
@@ -167,7 +168,7 @@ local rows = {
 		},
 	},
 }
-local ground_material = shapes.Material{Color = Color(0.35, 0.35, 0.35, 1), Roughness = 0.9, Metallic = 0}
+local ground_material = Material.FromConfig{Color = Color(0.35, 0.35, 0.35, 1), Roughness = 0.9, Metallic = 0}
 shapes.Box{
 	Name = "model_showcase_ground",
 	Position = Vec3(0, -0.5, -ROW_SPACING * (#rows - 1) / 2),

@@ -4,7 +4,8 @@ local Entity = import("goluwa/entities/entity.lua")
 local event = import("goluwa/event.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local props = import("lua/props/props.lua")
@@ -56,7 +57,7 @@ shapes.Box{
 	Parent = root,
 	Position = Vec3(0, -0.5, -depth / 2),
 	Size = Vec3(width + 8, 1, depth + 6),
-	Material = shapes.Material{Color = Color(0.3, 0.3, 0.3, 1), Roughness = 0.9, Metallic = 0},
+	Material = Material.FromConfig{Color = Color(0.3, 0.3, 0.3, 1), Roughness = 0.9, Metallic = 0},
 	RigidBody = {MotionType = "static", Friction = 0.8, Restitution = 0},
 }
 

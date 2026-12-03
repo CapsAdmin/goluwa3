@@ -1,7 +1,9 @@
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -62,7 +64,7 @@ local function with_ball(settings, passes, build, check)
 			Name = "caustics_ground",
 			Position = Vec3(0, -0.5, 0),
 			Size = Vec3(40, 1, 40),
-			Material = shapes.Material{Color = Color(0.7, 0.7, 0.7, 1), Roughness = 0.9, Metallic = 0},
+			Material = Material.FromConfig{Color = Color(0.7, 0.7, 0.7, 1), Roughness = 0.9, Metallic = 0},
 			Collision = false,
 			RigidBody = false,
 		},
@@ -71,7 +73,7 @@ local function with_ball(settings, passes, build, check)
 				Name = "caustics_ball",
 				Position = Vec3(0, 0.5, 0),
 				Radius = 0.5,
-				Material = shapes.Material{
+				Material = Material.FromConfig{
 					Color = Color(1, 1, 1, 1),
 					Roughness = 0,
 					Metallic = 0,
@@ -207,9 +209,9 @@ T.Test3DRayTracing("Graphics render3d caustics show in a mirror through the worl
 					Name = "caustics_mirror",
 					Position = Vec3(-1.2, 0.6, 0),
 					Polygon = function(poly)
-						shapes.BuildPlane(poly, Vec3(0, 0, 0), Vec3(0.92, 0.38, 0), 0.4, 0.4)
+						shape_meshes.BuildPlane(poly, Vec3(0, 0, 0), Vec3(0.92, 0.38, 0), 0.4, 0.4)
 					end,
-					Material = shapes.Material{Color = Color(1, 1, 1, 1), Metallic = 1, Roughness = 0.02, DoubleSided = true},
+					Material = Material.FromConfig{Color = Color(1, 1, 1, 1), Metallic = 1, Roughness = 0.02, DoubleSided = true},
 					Collision = false,
 					RigidBody = false,
 				}

@@ -5,7 +5,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local assets = import("goluwa/assets.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local ShadowMap = import("goluwa/render3d/shadows/map.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ROOT_KEY = "ground_boxes_shadow_example_scene"
 local BOX_MODEL_PATH = "models/box.lua"
 local SCENE_OFFSET = Vec3(0, 0, 0)
@@ -157,37 +157,37 @@ local root = Entity.World:Ensure{
 }
 root:RemoveChildren()
 disable_non_sun_lights(root)
-local ground_material = shapes.Material{
+local ground_material = Material.FromConfig{
 	Color = Color(0.17, 0.18, 0.20, 1),
 	Roughness = 0.96,
 	Metallic = 0.01,
 }
-local tiny_material = shapes.Material{
+local tiny_material = Material.FromConfig{
 	Color = Color(0.74, 0.79, 0.84, 1),
 	Roughness = 0.90,
 	Metallic = 0.02,
 }
-local small_material = shapes.Material{
+local small_material = Material.FromConfig{
 	Color = Color(0.49, 0.64, 0.83, 1),
 	Roughness = 0.74,
 	Metallic = 0.06,
 }
-local medium_material = shapes.Material{
+local medium_material = Material.FromConfig{
 	Color = Color(0.72, 0.58, 0.34, 1),
 	Roughness = 0.62,
 	Metallic = 0.05,
 }
-local large_material = shapes.Material{
+local large_material = Material.FromConfig{
 	Color = Color(0.69, 0.43, 0.31, 1),
 	Roughness = 0.58,
 	Metallic = 0.04,
 }
-local accent_material = shapes.Material{
+local accent_material = Material.FromConfig{
 	Color = Color(0.28, 0.66, 0.55, 1),
 	Roughness = 0.48,
 	Metallic = 0.08,
 }
-local hero_material = shapes.Material{
+local hero_material = Material.FromConfig{
 	Color = Color(0.86, 0.88, 0.92, 1),
 	Roughness = 0.26,
 	Metallic = 0.92,

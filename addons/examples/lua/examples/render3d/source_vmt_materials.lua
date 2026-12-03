@@ -3,7 +3,8 @@ local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local timer = import("goluwa/timer.lua")
 local steam = import("goluwa/steam/steam.lua")
 local vmt_material = import("lua/source_loader/vmt_material.lua")
@@ -107,7 +108,7 @@ local ground = shapes.Box{
 	Name = "source_vmt_ground",
 	Position = Vec3(0, -0.65, -ROW_SPACING * (#rows + 2) / 2 + ROW_SPACING / 2),
 	Size = Vec3(40, 1, ROW_SPACING * (#rows + 2) + 8),
-	Material = shapes.Material{Color = Color(0.45, 0.45, 0.45, 1), Roughness = 0.9, Metallic = 0},
+	Material = Material.FromConfig{Color = Color(0.45, 0.45, 0.45, 1), Roughness = 0.9, Metallic = 0},
 	RigidBody = false,
 }
 weather.SetSunRotation(QuatDeg3(-38, 35, 0))

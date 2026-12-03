@@ -4,14 +4,15 @@ local media = import("goluwa/render3d/media/media.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 weather.SetTimeScale(0)
 weather.SetSunDirection(Vec3(0.3, 0.6, -0.5):GetNormalized())
 render3d.SetOceanEnabled(false)
 local W, L, D = 40, 40, tonumber(os.getenv("DEPTH") or "12")
 
 local function mat(r, g, b, rough)
-	return shapes.Material{Color = Color(r, g, b, 1), Roughness = rough or 0.8, Metallic = 0}
+	return Material.FromConfig{Color = Color(r, g, b, 1), Roughness = rough or 0.8, Metallic = 0}
 end
 
 local stone = mat(0.55, 0.52, 0.48)

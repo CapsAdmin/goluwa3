@@ -45,7 +45,7 @@ T.Test2D("Entity tree without grouping lists children directly", function()
 end)
 
 T.Test3D("Entity tree lists the material of a shape under it", function()
-	local shapes = import("goluwa/render3d/model/shapes.lua")
+	local shapes = import("goluwa/entities/shapes.lua")
 	local root = Entity.New{Name = "tree_material_root"}
 	local sphere = shapes.Sphere{
 		Name = "ball",

@@ -3,6 +3,7 @@ local Vec2 = import("goluwa/structs/vec2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local gallery = import("lua/examples/gallery.lua")
 local PRISM_SUN = Vec3(0.35, 0.8, -0.45):GetNormalized()
 
@@ -15,16 +16,36 @@ local function glass(config)
 	config.Roughness = 0
 	config.Metallic = 0
 	config.Refraction = 1
-	return shapes.Material(config)
+	return Material.FromConfig(config)
 end
 
 local function pool(seg, name, center, size_x, size_z, depth, tiles, stone)
 	local wall = 0.2
 	seg:Box(name .. "_floor", center + Vec3(0, 0.01, 0), Vec3(size_x, 0.02, size_z), tiles)
-	seg:Box(name .. "_wall_n", center + Vec3(0, 0.6, -size_z / 2 - wall / 2), Vec3(size_x + wall * 2, 1.2, wall), stone)
-	seg:Box(name .. "_wall_s", center + Vec3(0, 0.6, size_z / 2 + wall / 2), Vec3(size_x + wall * 2, 1.2, wall), stone)
-	seg:Box(name .. "_wall_e", center + Vec3(size_x / 2 + wall / 2, 0.6, 0), Vec3(wall, 1.2, size_z), stone)
-	seg:Box(name .. "_wall_w", center + Vec3(-size_x / 2 - wall / 2, 0.6, 0), Vec3(wall, 1.2, size_z), stone)
+	seg:Box(
+		name .. "_wall_n",
+		center + Vec3(0, 0.6, -size_z / 2 - wall / 2),
+		Vec3(size_x + wall * 2, 1.2, wall),
+		stone
+	)
+	seg:Box(
+		name .. "_wall_s",
+		center + Vec3(0, 0.6, size_z / 2 + wall / 2),
+		Vec3(size_x + wall * 2, 1.2, wall),
+		stone
+	)
+	seg:Box(
+		name .. "_wall_e",
+		center + Vec3(size_x / 2 + wall / 2, 0.6, 0),
+		Vec3(wall, 1.2, size_z),
+		stone
+	)
+	seg:Box(
+		name .. "_wall_w",
+		center + Vec3(-size_x / 2 - wall / 2, 0.6, 0),
+		Vec3(wall, 1.2, size_z),
+		stone
+	)
 	Entity.New{
 		Name = seg:Name(name .. "_water"),
 		Parent = seg.root,
@@ -69,7 +90,12 @@ return {
 		seg:Sphere("pool_ball", Vec3(1.5, 0.3, 0.6), 0.3, matte(0.75))
 		seg:Box("pool_step", Vec3(-1.6, 0.2, -0.8), Vec3(1.2, 0.4, 0.8), stone)
 		seg:Sphere("ball_crown", Vec3(-6, 0.6, 2.5), 0.6, glass{IndexOfRefraction = 1.52})
-		seg:Sphere("ball_flint", Vec3(-6, 0.6, -1), 0.6, glass{IndexOfRefraction = 1.62, AbbeNumber = 18})
+		seg:Sphere(
+			"ball_flint",
+			Vec3(-6, 0.6, -1),
+			0.6,
+			glass{IndexOfRefraction = 1.62, AbbeNumber = 18}
+		)
 		local prism_position = Vec3(6, 1.3, 1)
 		local across = Vec3(-PRISM_SUN.x, 0, -PRISM_SUN.z):GetNormalized()
 		local along = Vec3(across.z, 0, -across.x)
@@ -79,7 +105,11 @@ return {
 		local c, s = math.cos(math.rad(52)), math.sin(math.rad(52))
 		local corners = {}
 
-		for i, corner in ipairs{Vec2(-side / 2, -height / 3), Vec2(side / 2, -height / 3), Vec2(0, height * 2 / 3)} do
+		for i, corner in ipairs{
+			Vec2(-side / 2, -height / 3),
+			Vec2(side / 2, -height / 3),
+			Vec2(0, height * 2 / 3),
+		} do
 			corners[i] = across * (corner.x * c - corner.y * s) + up * (corner.x * s + corner.y * c)
 		end
 
@@ -112,14 +142,25 @@ return {
 					end
 
 					for _, sign in ipairs{-1, 1} do
-						triangle(poly, corners[1] + half * sign, corners[2] + half * sign, corners[3] + half * sign, along * sign)
+						triangle(
+							poly,
+							corners[1] + half * sign,
+							corners[2] + half * sign,
+							corners[3] + half * sign,
+							along * sign
+						)
 					end
 				end,
 			}
 		)
 
 		for i, sign in ipairs{-1, 1} do
-			seg:Box("prism_post_" .. i, prism_position + along * (sign * 0.68) - Vec3(0, 0.67, 0), Vec3(0.08, 1.26, 0.08), stone)
+			seg:Box(
+				"prism_post_" .. i,
+				prism_position + along * (sign * 0.68) - Vec3(0, 0.67, 0),
+				Vec3(0.08, 1.26, 0.08),
+				stone
+			)
 		end
 
 		seg:Shape(
@@ -130,27 +171,67 @@ return {
 				Polygon = function(poly)
 					shapes.BuildPlane(poly, Vec3(0, 0, 0), Vec3(0.92, -0.09, 0.39), 0.6, 0.9)
 				end,
-				Material = shapes.Material{Color = Color(1, 1, 1, 1), Metallic = 1, Roughness = 0.02, DoubleSided = true},
+				Material = Material.FromConfig{Color = Color(1, 1, 1, 1), Metallic = 1, Roughness = 0.02, DoubleSided = true},
 				Collision = false,
 				RigidBody = false,
 			}
 		)
 		local hall = Vec3(0, 0, -16)
 		local hall_x, hall_z, hall_y = 9, 9, 4
-		seg:Box("hall_ceiling", hall + Vec3(0, hall_y + 0.15, 0), Vec3(hall_x + 0.6, 0.3, hall_z + 0.6), tiles)
-		seg:Box("hall_wall_n", hall + Vec3(0, hall_y / 2 + 0.15, -hall_z / 2 - 0.15), Vec3(hall_x + 0.6, hall_y + 0.3, 0.3), stone)
-		seg:Box("hall_wall_s", hall + Vec3(0, hall_y / 2 + 0.15, hall_z / 2 + 0.15), Vec3(hall_x + 0.6, hall_y + 0.3, 0.3), stone)
-		seg:Box("hall_wall_e", hall + Vec3(hall_x / 2 + 0.15, hall_y / 2 + 0.15, 0), Vec3(0.3, hall_y + 0.3, hall_z), stone)
-		seg:Box("hall_wall_w", hall + Vec3(-hall_x / 2 - 0.15, hall_y / 2 + 0.15, 0), Vec3(0.3, hall_y + 0.3, hall_z), stone)
+		seg:Box(
+			"hall_ceiling",
+			hall + Vec3(0, hall_y + 0.15, 0),
+			Vec3(hall_x + 0.6, 0.3, hall_z + 0.6),
+			tiles
+		)
+		seg:Box(
+			"hall_wall_n",
+			hall + Vec3(0, hall_y / 2 + 0.15, -hall_z / 2 - 0.15),
+			Vec3(hall_x + 0.6, hall_y + 0.3, 0.3),
+			stone
+		)
+		seg:Box(
+			"hall_wall_s",
+			hall + Vec3(0, hall_y / 2 + 0.15, hall_z / 2 + 0.15),
+			Vec3(hall_x + 0.6, hall_y + 0.3, 0.3),
+			stone
+		)
+		seg:Box(
+			"hall_wall_e",
+			hall + Vec3(hall_x / 2 + 0.15, hall_y / 2 + 0.15, 0),
+			Vec3(0.3, hall_y + 0.3, hall_z),
+			stone
+		)
+		seg:Box(
+			"hall_wall_w",
+			hall + Vec3(-hall_x / 2 - 0.15, hall_y / 2 + 0.15, 0),
+			Vec3(0.3, hall_y + 0.3, hall_z),
+			stone
+		)
 		pool(seg, "hall_pool", hall, 4, 3, 1, tiles, stone)
-		lamp(seg, "hall_underwater_lamp", hall + Vec3(0, 0.15, 0), 12000, Color(0.85, 0.95, 1, 1), {25, 40, 90})
+		lamp(
+			seg,
+			"hall_underwater_lamp",
+			hall + Vec3(0, 0.15, 0),
+			12000,
+			Color(0.85, 0.95, 1, 1),
+			{25, 40, 90}
+		)
 		lamp(seg, "pool_lamp", Vec3(0.5, 2.6, 0.3), 30000, Color(1, 0.92, 0.8, 1))
 		lamp(seg, "ball_spot", Vec3(-6, 2.6, 2.5), 20000, Color(1, 1, 1, 1), {12, 20})
 		lamp(seg, "prism_lamp", Vec3(6.6, 2.6, 0.4), 15000, Color(1, 1, 1, 1))
 		seg:Station("pool", Vec3(0, 0, 4), {"the pool floor under moving waves"})
-		seg:Station("balls", Vec3(-6, 0, 5), {"crown glass (front) and flint glass (back) focus the light"})
+		seg:Station(
+			"balls",
+			Vec3(-6, 0, 5),
+			{"crown glass (front) and flint glass (back) focus the light"}
+		)
 		seg:Station("prism", Vec3(6.5, 0, 4), {"flint glass prism, splits light into colours"})
 		seg:Station("mirror", Vec3(-5, 0, 5.5), {"a tilted mirror throws a patch onto the ground"})
-		seg:Station("hall", hall + Vec3(3.4, 0, 3.4), {"sealed hall: ceiling caustics from the underwater lamp"})
+		seg:Station(
+			"hall",
+			hall + Vec3(3.4, 0, 3.4),
+			{"sealed hall: ceiling caustics from the underwater lamp"}
+		)
 	end,
 }

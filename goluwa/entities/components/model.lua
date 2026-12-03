@@ -36,7 +36,7 @@ function META:Rebuild()
 	local visual = self.Owner:AddComponent("visual")
 
 	if self.ModelPath:ends_with(".lua") then
-		self.material = import("goluwa/render3d/model/shapes.lua").Material(self.Material or self.MaterialConfig)
+		self.material = import("goluwa/render3d/material/material.lua").FromConfig(self.Material or self.MaterialConfig)
 		visual:SetDefaultMaterial(self.material)
 		visual:SetModelConfig(self.ModelOptions)
 	end
@@ -47,7 +47,7 @@ end
 function META:OnMaterialChanged()
 	if not (self.initialized and self.material) then return end
 
-	self.material = import("goluwa/render3d/model/shapes.lua").Material(self.Material or self.MaterialConfig)
+	self.material = import("goluwa/render3d/material/material.lua").FromConfig(self.Material or self.MaterialConfig)
 	self.Owner.visual:SetDefaultMaterial(self.material)
 end
 

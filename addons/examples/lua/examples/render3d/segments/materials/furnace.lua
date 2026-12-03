@@ -1,6 +1,6 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 return {
 	title = "White furnace",
 	lines = {
@@ -10,7 +10,7 @@ return {
 	size = Vec3(16.4, 6.4, 12.4),
 	build = function(seg)
 		local w, d, h, t = 16, 12, 6, 0.2
-		local wall = shapes.Material{
+		local wall = Material.FromConfig{
 			Roughness = 1,
 			Metallic = 0,
 			SpecularMultiplier = 0,
@@ -33,7 +33,7 @@ return {
 						Name = "sphere_" .. column .. "_" .. row,
 						Position = Vec3((2 - column) * 2.6, 3.6 - row * 2.2, -3),
 						Radius = 0.9,
-						Material = shapes.Material{Roughness = column / 4, Metallic = row == 0 and 1 or 0},
+						Material = Material.FromConfig{Roughness = column / 4, Metallic = row == 0 and 1 or 0},
 						Collision = false,
 						RigidBody = false,
 					}

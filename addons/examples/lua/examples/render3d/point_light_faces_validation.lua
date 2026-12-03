@@ -8,7 +8,7 @@ local timer = import("goluwa/timer.lua")
 local assets = import("goluwa/assets.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local ShadowMap = import("goluwa/render3d/shadows/map.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ROOT_KEY = "point_light_faces_validation_scene"
 local BOX_MODEL_PATH = "models/box.lua"
 local SCENE_OFFSET = Vec3(0, 8, 0)
@@ -161,12 +161,12 @@ for _, light in ipairs(render3d.GetLights()) do
 	end
 end
 
-local floor_material = shapes.Material{Color = Color(0.18, 0.19, 0.21, 1), Roughness = 0.95, Metallic = 0}
-local wall_material = shapes.Material{Color = Color(0.58, 0.59, 0.62, 1), Roughness = 0.86, Metallic = 0.01}
-local ceiling_material = shapes.Material{Color = Color(0.50, 0.50, 0.52, 1), Roughness = 0.88, Metallic = 0.01}
-local occluder_x_material = shapes.Material{Color = Color(0.66, 0.38, 0.30, 1), Roughness = 0.60, Metallic = 0.03}
-local occluder_y_material = shapes.Material{Color = Color(0.28, 0.56, 0.72, 1), Roughness = 0.52, Metallic = 0.05}
-local occluder_z_material = shapes.Material{Color = Color(0.34, 0.72, 0.54, 1), Roughness = 0.48, Metallic = 0.04}
+local floor_material = Material.FromConfig{Color = Color(0.18, 0.19, 0.21, 1), Roughness = 0.95, Metallic = 0}
+local wall_material = Material.FromConfig{Color = Color(0.58, 0.59, 0.62, 1), Roughness = 0.86, Metallic = 0.01}
+local ceiling_material = Material.FromConfig{Color = Color(0.50, 0.50, 0.52, 1), Roughness = 0.88, Metallic = 0.01}
+local occluder_x_material = Material.FromConfig{Color = Color(0.66, 0.38, 0.30, 1), Roughness = 0.60, Metallic = 0.03}
+local occluder_y_material = Material.FromConfig{Color = Color(0.28, 0.56, 0.72, 1), Roughness = 0.52, Metallic = 0.05}
+local occluder_z_material = Material.FromConfig{Color = Color(0.34, 0.72, 0.54, 1), Roughness = 0.48, Metallic = 0.04}
 local room_center = Vec3(0, 12, 0)
 local room_half_size = Vec3(28, 12, 28)
 local light_position = room_center

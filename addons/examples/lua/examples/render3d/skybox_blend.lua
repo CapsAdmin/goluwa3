@@ -5,7 +5,8 @@ local Entity = import("goluwa/entities/entity.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local steam = import("goluwa/steam/steam.lua")
 local vfs = import("goluwa/vfs.lua")
 local material = import("lua/source_loader/source2/material.lua")
@@ -196,7 +197,7 @@ shapes.Box{
 	Parent = root,
 	Position = Vec3(0, -0.15, 0),
 	Size = Vec3(40, 0.3, 40),
-	Material = shapes.Material{Color = Color(0.5, 0.5, 0.5, 1), Roughness = 0.8, Metallic = 0},
+	Material = Material.FromConfig{Color = Color(0.5, 0.5, 0.5, 1), Roughness = 0.8, Metallic = 0},
 	RigidBody = false,
 }
 shapes.Sphere{
@@ -204,7 +205,7 @@ shapes.Sphere{
 	Parent = root,
 	Position = Vec3(-1.5, 1, 0),
 	Radius = 1,
-	Material = shapes.Material{Color = Color(1, 1, 1, 1), Roughness = 0.02, Metallic = 1},
+	Material = Material.FromConfig{Color = Color(1, 1, 1, 1), Roughness = 0.02, Metallic = 1},
 	RigidBody = false,
 }
 shapes.Sphere{
@@ -212,7 +213,7 @@ shapes.Sphere{
 	Parent = root,
 	Position = Vec3(1.5, 1, 0),
 	Radius = 1,
-	Material = shapes.Material{Color = Color(0.8, 0.8, 0.8, 1), Roughness = 0.9, Metallic = 0},
+	Material = Material.FromConfig{Color = Color(0.8, 0.8, 0.8, 1), Roughness = 0.9, Metallic = 0},
 	RigidBody = false,
 }
 local Knob = react.Component(

@@ -6,7 +6,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local assets = import("goluwa/assets.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local ShadowMap = import("goluwa/render3d/shadows/map.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ROOT_KEY = "directional_shadow_validation_scene"
 local VALIDATION_MODE = rawget(_G, "DIRECTIONAL_SHADOW_VALIDATION_MODE") or "perspective"
 local BOX_MODEL_PATH = "models/box.lua"
@@ -158,12 +158,12 @@ for _, light in ipairs(render3d.GetLights()) do
 	end
 end
 
-local floor_material = shapes.Material{Color = Color(0.36, 0.36, 0.38, 1), Roughness = 0.9, Metallic = 0}
-local wall_material = shapes.Material{Color = Color(0.52, 0.52, 0.55, 1), Roughness = 0.85, Metallic = 0.01}
-local warm_material = shapes.Material{Color = Color(0.72, 0.44, 0.26, 1), Roughness = 0.6, Metallic = 0.02}
-local cool_material = shapes.Material{Color = Color(0.26, 0.48, 0.74, 1), Roughness = 0.5, Metallic = 0.05}
-local accent_material = shapes.Material{Color = Color(0.30, 0.72, 0.60, 1), Roughness = 0.4, Metallic = 0.03}
-local metal_material = shapes.Material{Color = Color(0.78, 0.80, 0.84, 1), Roughness = 0.24, Metallic = 1.0}
+local floor_material = Material.FromConfig{Color = Color(0.36, 0.36, 0.38, 1), Roughness = 0.9, Metallic = 0}
+local wall_material = Material.FromConfig{Color = Color(0.52, 0.52, 0.55, 1), Roughness = 0.85, Metallic = 0.01}
+local warm_material = Material.FromConfig{Color = Color(0.72, 0.44, 0.26, 1), Roughness = 0.6, Metallic = 0.02}
+local cool_material = Material.FromConfig{Color = Color(0.26, 0.48, 0.74, 1), Roughness = 0.5, Metallic = 0.05}
+local accent_material = Material.FromConfig{Color = Color(0.30, 0.72, 0.60, 1), Roughness = 0.4, Metallic = 0.03}
+local metal_material = Material.FromConfig{Color = Color(0.78, 0.80, 0.84, 1), Roughness = 0.24, Metallic = 1.0}
 spawn_box(root, "floor", Vec3(0, -1, 8), Vec3(90, 2, 90), floor_material)
 
 if VALIDATION_MODE == "point" then

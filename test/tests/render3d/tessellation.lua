@@ -59,7 +59,7 @@ local function draw_center(draw, tessellate)
 	local polygon3d = create_facing_quad()
 	local raised = Material.New{
 		ColorMultiplier = Color(1, 0, 0, 1),
-		HeightTexture = shapes.Texture("return vec4(1.0);"),
+		HeightTexture = Material.ResolveTexture("return vec4(1.0);"),
 		HeightScale = 0.5,
 		HeightTessellate = tessellate,
 	}
@@ -127,7 +127,7 @@ T.Test3DRayTracing("Graphics render3d tessellated height maps are traced with th
 	camera:SetPosition(Vec3(0, 0, 0))
 	camera:SetRotation(Quat():Identity())
 	local raised = Material.New{
-		HeightTexture = shapes.Texture("return vec4(1.0);"),
+		HeightTexture = Material.ResolveTexture("return vec4(1.0);"),
 		HeightScale = 0.5,
 		HeightTessellate = true,
 	}

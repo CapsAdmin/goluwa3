@@ -4,7 +4,7 @@ local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local assets = import("goluwa/assets.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ROOT_KEY = "culling_stress_10k_scene"
 local BOX_MODEL_PATH = "models/box.lua"
 local ENTITY_COUNT = 40000
@@ -92,7 +92,7 @@ local root = Entity.World:Ensure{
 	Name = ROOT_KEY,
 }
 root:RemoveChildren()
-local box_material = shapes.Material{
+local box_material = Material.FromConfig{
 	Color = Color(0.72, 0.74, 0.78, 1),
 	Roughness = 0.88,
 	Metallic = 0.02,

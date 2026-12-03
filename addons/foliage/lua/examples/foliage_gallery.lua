@@ -4,7 +4,8 @@ local Entity = import("goluwa/entities/entity.lua")
 local event = import("goluwa/event.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local foliage = import("lua/foliage/foliage.lua")
@@ -200,7 +201,7 @@ shapes.Box{
 	Parent = root,
 	Position = Vec3(0, -1, far_edge / 2),
 	Size = Vec3(160, 2, -far_edge + 40),
-	Material = shapes.Material{Color = Color(0.3, 0.3, 0.3, 1), Roughness = 0.9, Metallic = 0},
+	Material = Material.FromConfig{Color = Color(0.3, 0.3, 0.3, 1), Roughness = 0.9, Metallic = 0},
 	RigidBody = {MotionType = "static", Friction = 0.8, Restitution = 0},
 }
 local banyan_sign

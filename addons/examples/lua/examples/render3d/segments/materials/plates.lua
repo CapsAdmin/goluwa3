@@ -1,6 +1,6 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local gallery = import("lua/examples/gallery.lua")
 local SPACING = 2.4
 local shared = [[
@@ -80,7 +80,7 @@ local function plate_material(config)
 	config.Shared = shared
 	config.Color = config.Color or Color(0.9, 0.9, 0.92, 1)
 	config.Metallic = config.Metallic or 1
-	return shapes.Material(config)
+	return Material.FromConfig(config)
 end
 
 local plates = {
@@ -88,7 +88,10 @@ local plates = {
 	{name = "rough_0_5", config = {Roughness = 0.5}},
 	{name = "normal_clear", config = {Roughness = 0, Normal = normal}},
 	{name = "normal_rough_0_5", config = {Roughness = 0.5, Normal = normal}},
-	{name = "normal_varying", config = {Roughness = gradient_roughness, Normal = normal}},
+	{
+		name = "normal_varying",
+		config = {Roughness = gradient_roughness, Normal = normal},
+	},
 	{name = "varying", config = {Roughness = gradient_roughness}},
 	{
 		name = "dirty",
@@ -120,7 +123,7 @@ return {
 			"floor",
 			Vec3(0, -0.09, 1.5),
 			Vec3(20, 0.2, 8),
-			shapes.Material{
+			Material.FromConfig{
 				Color = [[
 					vec2 cell = floor(uv * 40.0);
 					float checker = mod(cell.x + cell.y, 2.0);
@@ -132,13 +135,29 @@ return {
 		)
 
 		for index, plate in ipairs(plates) do
-			seg:Box("plate_" .. plate.name, Vec3((index - (#plates + 1) / 2) * SPACING, 1.3, 0), Vec3(2, 2, 0.06), plate_material(plate.config), QuatDeg3(22, 0, 0))
+			seg:Box(
+				"plate_" .. plate.name,
+				Vec3((index - (#plates + 1) / 2) * SPACING, 1.3, 0),
+				Vec3(2, 2, 0.06),
+				plate_material(plate.config),
+				QuatDeg3(22, 0, 0)
+			)
 		end
 
-		seg:Box("dark_mat", Vec3((6.5 - (#plates + 1) / 2) * SPACING, 0.015, 2.5), Vec3(SPACING * 2, 0.01, 4.5), gallery.Material(Color(0.02, 0.02, 0.02, 1), 0.9))
+		seg:Box(
+			"dark_mat",
+			Vec3((6.5 - (#plates + 1) / 2) * SPACING, 0.015, 2.5),
+			Vec3(SPACING * 2, 0.01, 4.5),
+			gallery.Material(Color(0.02, 0.02, 0.02, 1), 0.9)
+		)
 
 		for index, color in ipairs(ball_colors) do
-			seg:Sphere("ball_" .. index, Vec3((index - (#ball_colors + 1) / 2) * SPACING, 0.5, 2.2), 0.5, gallery.Material(color, 0.5))
+			seg:Sphere(
+				"ball_" .. index,
+				Vec3((index - (#ball_colors + 1) / 2) * SPACING, 0.5, 2.2),
+				0.5,
+				gallery.Material(color, 0.5)
+			)
 		end
 	end,
 }

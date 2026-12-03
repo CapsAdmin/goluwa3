@@ -60,7 +60,7 @@ T.Test3D("Graphics render3d taa keeps the sun disc filled and its surroundings f
 end)
 
 T.Test3D("Graphics render3d taa follows a reactive surface whose emission flips every frame", function(draw)
-	local shapes = import("goluwa/render3d/model/shapes.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
 	local Color = import("goluwa/structs/color.lua")
 	local passes = {}
 
@@ -70,7 +70,7 @@ T.Test3D("Graphics render3d taa follows a reactive surface whose emission flips 
 
 	render3d.Initialize{passes = passes}
 	test_scene.Reset{sun = {elevation = 30, azimuth = 0}}
-	local material = shapes.Material{
+	local material = Material.FromConfig{
 		Color = Color(1, 1, 1, 1),
 		AlbedoAlphaIsEmissive = true,
 		EmissiveMultiplier = Color(1, 1, 1, 50),

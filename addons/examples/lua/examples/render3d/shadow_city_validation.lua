@@ -7,7 +7,6 @@ local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local assets = import("goluwa/assets.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
 local ROOT_KEY = "shadow_city_validation_scene"
 local BOX_MODEL_PATH = "models/box.lua"
 local SPHERE_MODEL_PATH = "models/sphere.lua"
@@ -138,18 +137,18 @@ local root = Entity.World:Ensure{
 	Name = ROOT_KEY,
 }
 root:RemoveChildren()
-local ground_material = shapes.Material{Color = Color(0.18, 0.18, 0.19, 1), Roughness = 0.96, Metallic = 0}
-local road_material = shapes.Material{Color = Color(0.10, 0.10, 0.11, 1), Roughness = 0.92, Metallic = 0}
-local tower_material = shapes.Material{Color = Color(0.46, 0.48, 0.52, 1), Roughness = 0.78, Metallic = 0.02}
-local tower_alt_material = shapes.Material{Color = Color(0.56, 0.52, 0.46, 1), Roughness = 0.82, Metallic = 0.01}
-local accent_material = shapes.Material{Color = Color(0.70, 0.28, 0.18, 1), Roughness = 0.62, Metallic = 0.0}
-local small_prop_material = shapes.Material{Color = Color(0.74, 0.76, 0.80, 1), Roughness = 0.36, Metallic = 1.0}
-local small_prop_alt_material = shapes.Material{Color = Color(0.20, 0.63, 0.88, 1), Roughness = 0.24, Metallic = 0.08}
-local fence_frame_material = shapes.Material{Color = Color(0.30, 0.22, 0.16, 1), Roughness = 0.88, Metallic = 0.0}
+local ground_material = Material.FromConfig{Color = Color(0.18, 0.18, 0.19, 1), Roughness = 0.96, Metallic = 0}
+local road_material = Material.FromConfig{Color = Color(0.10, 0.10, 0.11, 1), Roughness = 0.92, Metallic = 0}
+local tower_material = Material.FromConfig{Color = Color(0.46, 0.48, 0.52, 1), Roughness = 0.78, Metallic = 0.02}
+local tower_alt_material = Material.FromConfig{Color = Color(0.56, 0.52, 0.46, 1), Roughness = 0.82, Metallic = 0.01}
+local accent_material = Material.FromConfig{Color = Color(0.70, 0.28, 0.18, 1), Roughness = 0.62, Metallic = 0.0}
+local small_prop_material = Material.FromConfig{Color = Color(0.74, 0.76, 0.80, 1), Roughness = 0.36, Metallic = 1.0}
+local small_prop_alt_material = Material.FromConfig{Color = Color(0.20, 0.63, 0.88, 1), Roughness = 0.24, Metallic = 0.08}
+local fence_frame_material = Material.FromConfig{Color = Color(0.30, 0.22, 0.16, 1), Roughness = 0.88, Metallic = 0.0}
 local fence_material = Material.New()
 local coarse_fence_material = Material.New()
 fence_material:SetAlbedoTexture(
-	shapes.Texture([[
+	Material.ResolveTexture([[
 			vec2 tiled = uv * vec2(20.0, 12.0);
 			vec2 local = abs(fract(tiled) - 0.5);
 			float wire = 1.0 - step(0.055, min(local.x, local.y));
@@ -157,13 +156,13 @@ fence_material:SetAlbedoTexture(
 			return vec4(wire_color, wire);
 		]])
 )
-fence_material:SetRoughnessTexture(shapes.Texture("return vec4(0.78);"))
-fence_material:SetMetallicTexture(shapes.Texture("return vec4(0.12);"))
+fence_material:SetRoughnessTexture(Material.ResolveTexture("return vec4(0.78);"))
+fence_material:SetMetallicTexture(Material.ResolveTexture("return vec4(0.12);"))
 fence_material:SetAlphaTest(true)
 fence_material:SetAlphaCutoff(0.5)
 fence_material:SetDoubleSided(true)
 coarse_fence_material:SetAlbedoTexture(
-	shapes.Texture([[
+	Material.ResolveTexture([[
 			vec2 tiled = uv * vec2(4.0, 2.0);
 			vec2 local = fract(tiled);
 			float vertical_bar = step(0.34, local.x);
@@ -173,8 +172,8 @@ coarse_fence_material:SetAlbedoTexture(
 			return vec4(bar_color, alpha);
 		]])
 )
-coarse_fence_material:SetRoughnessTexture(shapes.Texture("return vec4(0.78);"))
-coarse_fence_material:SetMetallicTexture(shapes.Texture("return vec4(0.12);"))
+coarse_fence_material:SetRoughnessTexture(Material.ResolveTexture("return vec4(0.78);"))
+coarse_fence_material:SetMetallicTexture(Material.ResolveTexture("return vec4(0.12);"))
 coarse_fence_material:SetAlphaTest(true)
 coarse_fence_material:SetAlphaCutoff(0.5)
 coarse_fence_material:SetDoubleSided(true)

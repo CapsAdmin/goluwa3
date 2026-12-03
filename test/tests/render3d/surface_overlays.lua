@@ -1,7 +1,7 @@
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -11,14 +11,14 @@ T.Test3D("surface overlays shade the gbuffer of one visual and expire", function
 	local sphere = shapes.Sphere{
 		Position = Vec3(0, 0, 0),
 		Radius = 1,
-		Material = shapes.Material{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
+		Material = Material.FromConfig{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
 		Collision = false,
 		RigidBody = false,
 	}
 	local other = shapes.Sphere{
 		Position = Vec3(4, 0, 0),
 		Radius = 1,
-		Material = shapes.Material{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
+		Material = Material.FromConfig{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
 		Collision = false,
 		RigidBody = false,
 	}
@@ -77,7 +77,7 @@ T.Test3D("surface overlays shade translucent meshes", function(draw)
 	local wall = shapes.Box{
 		Position = Vec3(0, 0, -10),
 		Size = Vec3(12, 12, 0.2),
-		Material = shapes.Material{Color = Color(0.9, 0.9, 0.9, 1), Roughness = 1},
+		Material = Material.FromConfig{Color = Color(0.9, 0.9, 0.9, 1), Roughness = 1},
 		Collision = false,
 		RigidBody = false,
 	}
@@ -138,7 +138,7 @@ T.Test3D("a surface overlay layer can take its noise position from the uv", func
 	local sphere = shapes.Sphere{
 		Position = Vec3(0, 0, 0),
 		Radius = 1,
-		Material = shapes.Material{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
+		Material = Material.FromConfig{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
 		Collision = false,
 		RigidBody = false,
 	}
@@ -156,7 +156,7 @@ T.Test3D("surface overlay params are named per kind and a config overrides the d
 	local sphere = shapes.Sphere{
 		Position = Vec3(0, 0, 0),
 		Radius = 1,
-		Material = shapes.Material{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
+		Material = Material.FromConfig{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
 		Collision = false,
 		RigidBody = false,
 	}
@@ -177,7 +177,7 @@ T.Test3D("a surface overlay fade can be held, read and resumed", function()
 	local sphere = shapes.Sphere{
 		Position = Vec3(0, 0, 0),
 		Radius = 1,
-		Material = shapes.Material{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
+		Material = Material.FromConfig{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
 		Collision = false,
 		RigidBody = false,
 	}
@@ -274,7 +274,7 @@ T.Test3D("the overlay preview draws each shape and follows the layer's fade", fu
 	local sphere = shapes.Sphere{
 		Position = Vec3(0, 0, 0),
 		Radius = 1,
-		Material = shapes.Material{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
+		Material = Material.FromConfig{Color = Color(1, 1, 1, 1), Roughness = 0.5, Metallic = 0},
 		Collision = false,
 		RigidBody = false,
 	}

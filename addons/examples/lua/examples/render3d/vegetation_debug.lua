@@ -4,7 +4,8 @@ local debug_draw = import("goluwa/debug_draw.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local ScatterSet = import("goluwa/render3d/scatter/set.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local MeshShape = import("goluwa/physics/shapes/mesh.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
@@ -382,7 +383,12 @@ local function spawn(name, parts, position, yaw, scale, label)
 		if part.collide then
 			child:AddComponent(
 				"rigid_body",
-				{Shape = MeshShape.New(part.mesh), MotionType = "static", WorldGeometry = true, Friction = 0.8}
+				{
+					Shape = MeshShape.New(part.mesh),
+					MotionType = "static",
+					WorldGeometry = true,
+					Friction = 0.8,
+				}
 			)
 		end
 	end
@@ -394,7 +400,7 @@ end
 
 do
 	local polygon = Polygon3D.New()
-	shapes.BuildPlane(polygon, Vec3(0, 0, 0), Vec3(0, 1, 0), 120, 120, 10, 12, 12, Vec3(0, 0, -1))
+	shape_meshes.BuildPlane(polygon, Vec3(0, 0, 0), Vec3(0, 1, 0), 120, 120, 10, 12, 12, Vec3(0, 0, -1))
 	polygon:BuildBoundingBox()
 	polygon:Upload()
 	polygon:SetName("vegetation_debug_ground")
@@ -429,7 +435,14 @@ spawn(
 	1.5,
 	"6 m x1.5, turned 120"
 )
-spawn("vegetation_debug_tree_small", tree_6, Vec3(6, 0, 6), -30, 0.6, "6 m x0.6, turned -30")
+spawn(
+	"vegetation_debug_tree_small",
+	tree_6,
+	Vec3(6, 0, 6),
+	-30,
+	0.6,
+	"6 m x0.6, turned -30"
+)
 spawn("vegetation_debug_tree_short", build_tree(3), Vec3(-15, 0, 0), 0, 1, "3 m")
 spawn("vegetation_debug_tree_tall", build_tree(12), Vec3(15, 0, 0), 0, 1, "12 m")
 spawn(
@@ -511,7 +524,10 @@ shapes.Sphere{
 	Position = ball_position,
 	Material = pusher_material,
 }
-scene.labels[#scene.labels + 1] = {position = ball_position + Vec3(0, 1, 0), text = "dynamic sphere, pick it up with the physgun"}
+scene.labels[#scene.labels + 1] = {
+	position = ball_position + Vec3(0, 1, 0),
+	text = "dynamic sphere, pick it up with the physgun",
+}
 scene.pending = {}
 
 do
@@ -542,7 +558,14 @@ end
 
 local grass_patch = build_grass(1.5, 120, 1)
 spawn("vegetation_debug_grass", grass_patch, Vec3(-3, 0, 14), 0, 1, "grass")
-spawn("vegetation_debug_grass_turned", grass_patch, Vec3(0, 0, 14), 60, 1, "grass, turned 60")
+spawn(
+	"vegetation_debug_grass_turned",
+	grass_patch,
+	Vec3(0, 0, 14),
+	60,
+	1,
+	"grass, turned 60"
+)
 spawn("vegetation_debug_grass_scaled", grass_patch, Vec3(3, 0, 14), 0, 2, "grass x2")
 scene.scatter_set = ScatterSet.New{
 	Name = "vegetation_debug",

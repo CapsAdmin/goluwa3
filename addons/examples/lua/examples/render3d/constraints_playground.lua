@@ -6,7 +6,8 @@ local input = import("goluwa/input.lua")
 local physics = import("goluwa/physics.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local constraints = import("goluwa/physics/constraints.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local ORIGIN = Vec3(34, -1.5, -8)
 local SPACING = 14
 local SCENE = {breakables = {}}
@@ -25,7 +26,7 @@ local function rotation(pitch, yaw, roll)
 end
 
 local function mat(r, g, b, roughness, metallic)
-	return shapes.Material{
+	return Material.FromConfig{
 		Color = Color(r, g, b, 1),
 		Roughness = roughness or 0.6,
 		Metallic = metallic or 0,
@@ -713,9 +714,7 @@ local function build_winch()
 	)
 	local anchor = crate_position + direction * 0.5 + normal * 0.2
 	local length = (post_top - anchor):GetLength()
-	SCENE.winch = joint(
-		constraints.Winch(nil, crate, post_top, anchor, {Length = length, MaxForce = 1500})
-	)
+	SCENE.winch = joint(constraints.Winch(nil, crate, post_top, anchor, {Length = length, MaxForce = 1500}))
 	SCENE.winch_length = length
 
 	every(

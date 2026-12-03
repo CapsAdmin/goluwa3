@@ -6,12 +6,13 @@ local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local View = import("goluwa/render3d/core/view.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local root = Entity.New{Name = "gi_outdoor"}
 local night = os.getenv("GI_NIGHT") ~= nil
 
 local function mat(color, roughness)
-	return shapes.Material{Color = color, Roughness = roughness or 0.9, Metallic = 0}
+	return Material.FromConfig{Color = color, Roughness = roughness or 0.9, Metallic = 0}
 end
 
 local function box(name, position, size, material, rotation)

@@ -2,7 +2,8 @@ local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local weapons = import("lua/weapons.lua")
 local vfs = import("goluwa/vfs.lua")
 local steam = import("goluwa/steam/steam.lua")
@@ -38,7 +39,7 @@ shapes.Box{
 	Parent = test_scene.GetRoot(),
 	Position = Vec3(0, -0.5, 0),
 	Size = Vec3(60, 1, 60),
-	Material = shapes.Material{Color = Color(0.16, 0.16, 0.18, 1), Roughness = 0.85},
+	Material = Material.FromConfig{Color = Color(0.16, 0.16, 0.18, 1), Roughness = 0.85},
 	RigidBody = {MotionType = "static"},
 }
 local key = Entity.New{Name = "overlays_key_light", Parent = test_scene.GetRoot()}
@@ -47,7 +48,7 @@ key.transform:SetPosition(Vec3(0, 3.5, 2.5))
 local key_light = key:AddComponent("light_point")
 key_light:SetColor(Color(0.75, 0.82, 1, 1))
 key_light:SetLumen(900)
-local base = shapes.Material{Color = Color(0.55, 0.56, 0.6, 1), Roughness = 0.5, Metallic = 0}
+local base = Material.FromConfig{Color = Color(0.55, 0.56, 0.6, 1), Roughness = 0.5, Metallic = 0}
 local targets = {}
 
 local function add_target(entity, item, index)
