@@ -136,6 +136,32 @@ local function colors(part)
 	return out
 end
 
+local function cards(part)
+	local packed = part.mesh.packed
+	local starts = {}
+
+	for i = 0, packed.index_count - 1, 3 do
+		local a, b, c = packed.indices[i], packed.indices[i + 1], packed.indices[i + 2]
+		starts[math.min(a, b, c) + 1] = true
+	end
+
+	local out = {}
+
+	for start in pairs(starts) do
+		out[#out + 1] = {start}
+	end
+
+	table.sort(out, function(a, b)
+		return a[1] < b[1]
+	end)
+
+	for i, card in ipairs(out) do
+		card[2] = out[i + 1] and out[i + 1][1] - 1 or packed.vertex_count
+	end
+
+	return out
+end
+
 T.Test3D("foliage trunks only sway in the wind and what grows on them turns about where it is held", function()
 	for _, name in ipairs{"pine", "oak", "birch", "willow", "bush"} do
 		for _, v in ipairs(colors(build(name, {seed = 1, levels = {}})[1])) do
@@ -150,13 +176,21 @@ T.Test3D("foliage trunks only sway in the wind and what grows on them turns abou
 	end
 
 	for _, name in ipairs{"pine", "oak", "birch", "willow"} do
-		local parts = build(name, {seed = 1})
-		local leaves = colors(parts[2])
+		local part = build(name, {seed = 1})[2]
+		local leaves = colors(part)
 
-		for i = 1, #leaves, 4 do
-			T(leaves[i].r)["=="](0)
-			T(leaves[i + 1].r)["=="](0)
-			T(leaves[i + 2].b <= leaves[i].b + 1e-6)["=="](true)
+		for _, card in ipairs(cards(part)) do
+			local base = leaves[card[1]]
+
+			for i = card[1], card[2] do
+				if leaves[i].r < base.r then base = leaves[i] end
+			end
+
+			T(base.r)["=="](0)
+
+			for i = card[1], card[2] do
+				T(leaves[i].b <= base.b + 1e-6)["=="](true)
+			end
 		end
 	end
 
@@ -476,4 +510,30 @@ T.Test3D("grass blades and crossed cards state their own skeleton unless the cal
 		T(owned_vertices[i].pivot[0])["=="](9)
 		T(owned_vertices[i].chain_tip[0])["=="](7)
 	end
+end)
+
+T.Test3D("foliage hull leaf cards follow the outline of their leaves instead of the whole tile", function()
+	local function card_area(hull)
+		local leaves = table.merge(table.copy(foliage.generators.oak.defaults.leaves), {hull = hull})
+		local part = build("oak", {seed = 1, leaves = leaves})[2]
+		local packed = part.mesh.packed
+		local area = 0
+
+		for i = 0, packed.index_count - 1, 3 do
+			local a = packed.vertices[packed.indices[i]].position
+			local b = packed.vertices[packed.indices[i + 1]].position
+			local c = packed.vertices[packed.indices[i + 2]].position
+			local ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+			local vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+			area = area + math.sqrt((uy * vz - uz * vy) ^ 2 + (uz * vx - ux * vz) ^ 2 + (ux * vy - uy * vx) ^ 2) / 2
+		end
+
+		return area, #cards(part), packed.vertex_count
+	end
+
+	local quad_area, quad_cards, quad_vertices = card_area(false)
+	local hull_area, hull_cards, hull_vertices = card_area(true)
+	T(hull_cards)["=="](quad_cards)
+	T(hull_vertices > quad_vertices)["=="](true)
+	T(hull_area < quad_area * 0.3)["=="](true)
 end)

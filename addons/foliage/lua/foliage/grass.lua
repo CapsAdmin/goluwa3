@@ -71,78 +71,52 @@ function grass.AddBlade(mesh, root, facing, height, width, lean, arch, twist, se
 	return stiffness
 end
 
-function grass.AddCrossedCards(mesh, base, up, size, aspect, tile, atlas, phase, stiffness, rng)
-	local top_stiffness = trees.StiffnessAlong(stiffness, up * size, grass.FLEX)
-	local yaw = rng:Next() * math.pi
-	local u0, u1 = tile / atlas, (tile + 1) / atlas
-	local outer_chain = mesh:GetChain()
+do
+	local QUAD = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}
 
-	if not outer_chain then
-		local top = base + up * size
-		local middle = base + up * (size * 0.5)
-		mesh:SetChain(base.x, base.y, base.z, middle.x, middle.y, middle.z, top.x, top.y, top.z)
+	function grass.AddCrossedCards(mesh, base, up, size, aspect, tile, atlas, phase, stiffness, rng, outline)
+		local top_stiffness = trees.StiffnessAlong(stiffness, up * size, grass.FLEX)
+		local yaw = rng:Next() * math.pi
+		local u0, u1 = tile / atlas, (tile + 1) / atlas
+		local polygon = outline and outline[tile + 1] or QUAD
+		local outer_chain = mesh:GetChain()
+
+		if not outer_chain then
+			local top = base + up * size
+			local middle = base + up * (size * 0.5)
+			mesh:SetChain(base.x, base.y, base.z, middle.x, middle.y, middle.z, top.x, top.y, top.z)
+		end
+
+		for k = 0, 1 do
+			local angle = yaw + k * math.pi * 0.5
+			local side = Vec3(cos(angle), 0, sin(angle))
+			side = (side - up * side:GetDot(up)):GetNormalized()
+			local normal = side:GetCross(up):GetNormalized()
+			local center = base + up * (size * 0.5)
+			local r = side * (size * 0.5 * aspect)
+			local u = up * (size * 0.5)
+			local first = mesh:GetVertexCount()
+
+			for _, point in ipairs(polygon) do
+				local s, t = point[1], point[2]
+				local p = center + r * (s * 2 - 1) + u * (t * 2 - 1)
+				mesh:SetColor(0.8 * t, phase, stiffness + (top_stiffness - stiffness) * t)
+				mesh:Vertex(p.x, p.y, p.z, normal.x, normal.y, normal.z, u0 + (u1 - u0) * s, t)
+			end
+
+			for i = 2, #polygon - 1 do
+				mesh:Triangle(first, first + i - 1, first + i)
+			end
+		end
+
+		mesh:RestoreChain(outer_chain)
 	end
-
-	for k = 0, 1 do
-		local angle = yaw + k * math.pi * 0.5
-		local side = Vec3(cos(angle), 0, sin(angle))
-		side = (side - up * side:GetDot(up)):GetNormalized()
-		local normal = side:GetCross(up):GetNormalized()
-		local center = base + up * (size * 0.5)
-		local r = side * (size * 0.5 * aspect)
-		local u = up * (size * 0.5)
-		local first = mesh:GetVertexCount()
-		mesh:SetColor(0, phase, stiffness)
-		mesh:Vertex(
-			center.x - r.x - u.x,
-			center.y - r.y - u.y,
-			center.z - r.z - u.z,
-			normal.x,
-			normal.y,
-			normal.z,
-			u0,
-			0
-		)
-		mesh:Vertex(
-			center.x + r.x - u.x,
-			center.y + r.y - u.y,
-			center.z + r.z - u.z,
-			normal.x,
-			normal.y,
-			normal.z,
-			u1,
-			0
-		)
-		mesh:SetColor(0.8, phase, top_stiffness)
-		mesh:Vertex(
-			center.x + r.x + u.x,
-			center.y + r.y + u.y,
-			center.z + r.z + u.z,
-			normal.x,
-			normal.y,
-			normal.z,
-			u1,
-			1
-		)
-		mesh:Vertex(
-			center.x - r.x + u.x,
-			center.y - r.y + u.y,
-			center.z - r.z + u.z,
-			normal.x,
-			normal.y,
-			normal.z,
-			u0,
-			1
-		)
-		mesh:Quad(first, first + 1, first + 2, first + 3)
-	end
-
-	mesh:RestoreChain(outer_chain)
 end
 
 function grass.BuildPatch(config, rng)
 	local blades = MeshBuilder.New()
 	local heads = MeshBuilder.New()
+	local head_outline
 	local blade_rng = rng:Fork("blades")
 	local tufts = {}
 
@@ -212,7 +186,22 @@ function grass.BuildPatch(config, rng)
 				1 / config.atlas,
 				phase
 			)
-			grass.AddCrossedCards(heads, stem_top, dir, size, 0.5, stem_rng:Int(0, 1), 2, phase, held, stem_rng)
+			head_outline = head_outline or
+				config.head_hull and
+				foliage.GetCardOutline(config.head_material, 2)
+			grass.AddCrossedCards(
+				heads,
+				stem_top,
+				dir,
+				size,
+				0.5,
+				stem_rng:Int(0, 1),
+				2,
+				phase,
+				held,
+				stem_rng,
+				head_outline or nil
+			)
 		end
 	end
 
@@ -252,6 +241,7 @@ local DEFAULTS = {
 	stem_width = 0.004,
 	head_size = {0.16, 0.22},
 	head_material = "seed_oat",
+	head_hull = false,
 }
 
 function grass.PatchDefaults(overrides)

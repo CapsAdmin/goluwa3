@@ -1031,7 +1031,14 @@ function banyan.BuildBanyan(config, rng)
 		end
 
 		parts[#parts + 1] = {
-			mesh = trees.BuildCards(ctx.cards, config.leaves.bend, lines, true):Build{bend_height = height, name = "foliage_banyan_leaves", root_chain = root},
+			mesh = trees.BuildCards(
+				ctx.cards,
+				config.leaves.bend,
+				lines,
+				true,
+				config.leaves.hull and
+					foliage.GetCardOutline(config.leaves.material, config.leaves.atlas)
+			):Build{bend_height = height, name = "foliage_banyan_leaves", root_chain = root},
 			material = foliage.GetMaterial(config.leaves.material),
 		}
 	end
@@ -1230,6 +1237,7 @@ foliage.AddGenerator(
 				sky_tilt = 35,
 				sun_bias = 0.15,
 				sun_azimuth = 180,
+				hull = false,
 			},
 		},
 		build = banyan.BuildBanyan,

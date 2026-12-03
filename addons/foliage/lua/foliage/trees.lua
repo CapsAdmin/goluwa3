@@ -239,6 +239,7 @@ function trees.AddCard(
 		up = up * (size * 0.5),
 		normal = normal,
 		uv = {tile / atlas, 0, (tile + 1) / atlas, 1},
+		tile = tile,
 		phase = phase,
 		stiffness = stiffness,
 		top_stiffness = trees.StiffnessAlong(stiffness, up * size, flex),
@@ -345,7 +346,9 @@ do
 		return Vec3(bx, by, bz)
 	end
 
-	function trees.BuildCards(cards, bend, trunk, front_up)
+	local QUAD = {{0, 0}, {1, 0}, {1, 1}, {0, 1}}
+
+	function trees.BuildCards(cards, bend, trunk, front_up, outline)
 		local mesh = MeshBuilder.New()
 		local segments = segments_of(trunk)
 
@@ -360,10 +363,11 @@ do
 
 			if (front_up and n.y or n:GetDot(out)) < 0 then r, n = -r, -n end
 
-			for k = 0, 3 do
-				local sx = (k == 1 or k == 2) and 1 or -1
-				local sy = k >= 2 and 1 or -1
-				local p = c + r * sx + u * sy
+			local polygon = outline and outline[card.tile + 1] or QUAD
+
+			for _, point in ipairs(polygon) do
+				local s, t = point[1], point[2]
+				local p = c + r * (s * 2 - 1) + u * (t * 2 - 1)
 				local out = p - nearest_on(segments, p)
 				out = out:GetLength() > 0.001 and out:GetNormalized() or n
 
@@ -372,7 +376,7 @@ do
 				end
 
 				local normal = n * (1 - bend) + out * bend
-				mesh:SetColor(sy > 0 and 1 or 0, card.phase, sy > 0 and card.top_stiffness or card.stiffness)
+				mesh:SetColor(t, card.phase, card.stiffness + (card.top_stiffness - card.stiffness) * t)
 				mesh:Vertex(
 					p.x,
 					p.y,
@@ -380,12 +384,14 @@ do
 					normal.x,
 					normal.y,
 					normal.z,
-					sx > 0 and uv[3] or uv[1],
-					sy > 0 and uv[4] or uv[2]
+					uv[1] + (uv[3] - uv[1]) * s,
+					uv[2] + (uv[4] - uv[2]) * t
 				)
 			end
 
-			mesh:Quad(first, first + 1, first + 2, first + 3)
+			for i = 2, #polygon - 1 do
+				mesh:Triangle(first, first + i - 1, first + i)
+			end
 		end
 
 		return mesh
@@ -851,7 +857,14 @@ function trees.BuildTree(config, rng)
 		end
 
 		parts[#parts + 1] = {
-			mesh = trees.BuildCards(state.cards, config.leaves.bend, state.trunk, sky_facing):Build{
+			mesh = trees.BuildCards(
+				state.cards,
+				config.leaves.bend,
+				state.trunk,
+				sky_facing,
+				config.leaves.hull and
+					foliage.GetCardOutline(config.leaves.material, config.leaves.atlas)
+			):Build{
 				bend_height = top,
 				name = "foliage_leaves",
 				root_chain = root,
@@ -1096,6 +1109,7 @@ local function leaves(overrides)
 		sky_tilt = 35,
 		sun_bias = 0.15,
 		sun_azimuth = 180,
+		hull = false,
 	}
 
 	for key, value in pairs(overrides) do
