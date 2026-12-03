@@ -31,13 +31,7 @@ local function shape(model_path, inputs)
 end
 
 return {
-	box = shape(
-		"models/box.lua",
-		{
-			model_input("Size", "vec3", Vec3(1, 1, 1), "size"),
-			model_input("Subdivisions", "number", 1, "subdivisions", {Min = 1}),
-		}
-	),
+	box = shape("models/box.lua", {model_input("Size", "vec3", Vec3(1, 1, 1), "size")}),
 	sphere = shape("models/sphere.lua", {model_input("Radius", "number", 0.5, "radius", {Min = 0})}),
 	cone = shape(
 		"models/cone.lua",

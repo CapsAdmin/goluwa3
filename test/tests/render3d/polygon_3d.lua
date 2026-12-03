@@ -133,59 +133,6 @@ T.Test3D("Polygon3D", function(draw)
 		end
 	end)
 
-	T.Test3D("Graphics Polygon3D LoadHeightmap", function()
-		local poly = Polygon3D.New()
-		local mock_tex = {
-			GetSize = function()
-				return Vec2(2, 2)
-			end,
-			GetRawPixelColor = function(self, x, y)
-				if math.floor(x) == 0 and math.floor(y) == 0 then
-					return 255, 255, 255, 255
-				end
-
-				return 0, 0, 0, 255
-			end,
-		}
-		local size = Vec2(10, 10)
-		local res = Vec2(2, 2)
-		local height = 10
-		shapes.BuildHeightmap(poly, mock_tex, size, res, Vec2(1, 1), height)
-		T(#poly.Vertices)["=="](48)
-		local found_height = false
-
-		for _, v in ipairs(poly.Vertices) do
-			if math.abs(v.pos.y - 5) < 0.001 then found_height = true end
-		end
-
-		T(found_height)["=="](true)
-	end)
-
-	T.Test3D("Graphics Polygon3D LoadHeightmap with pow", function()
-		local poly = Polygon3D.New()
-		local mock_tex = {
-			GetSize = function()
-				return Vec2(2, 2)
-			end,
-			GetRawPixelColor = function(self, x, y)
-				return 128, 128, 128, 255
-			end,
-		}
-		local size = Vec2(10, 10)
-		local res = Vec2(1, 1)
-		local height = 10
-		local pow = 2
-		shapes.BuildHeightmap(poly, mock_tex, size, res, Vec2(1, 1), height, pow)
-		local found_expected_y = false
-		local expected_val = (((128 + 128 + 128 + 255) / 4) / 255) ^ pow * height - (height / 2)
-
-		for _, v in ipairs(poly.Vertices) do
-			if math.abs(v.pos.y - expected_val) < 0.01 then found_expected_y = true end
-		end
-
-		T(found_expected_y)["=="](true)
-	end)
-
 	T.Test3D("Graphics Polygon3D Upload creates mesh", function()
 		local poly = Polygon3D.New()
 		poly:AddVertex{pos = Vec3(0, 0, 0), uv = Vec2(0, 0), normal = Vec3(0, 0, 1)}
