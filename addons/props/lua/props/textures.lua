@@ -103,6 +103,7 @@ textures.AddKind(
 			knurl_center = 0.12,
 			waves = 0,
 			wave_slope = 0,
+			wave_axis = 0,
 		},
 		glsl = [[
 Surface surface_at(vec2 uv) {
@@ -134,7 +135,7 @@ Surface surface_at(vec2 uv) {
 		roughness += bump * plain * 0.08;
 	}
 
-	if (WAVES > 0.0) height += WAVE_SLOPE / (TAU * WAVES * BUMP) * sin(uv.x * WAVES * TAU);
+	if (WAVES > 0.0) height += WAVE_SLOPE / (TAU * WAVES * BUMP) * sin((WAVE_AXIS > 0.5 ? uv.y : uv.x) * WAVES * TAU);
 
 	return surface(albedo, 1.0, height, roughness, 0.0);
 }

@@ -87,7 +87,7 @@ function roofs.Add(h, kind)
 
 		h.anchors.sheets[#h.anchors.sheets + 1] = {
 			x = 0,
-			y = top + height + 0.06 - props.CORRUGATION.depth,
+			y = top + height + 0.06 - props.corrugations[h.config.sheet_material].depth,
 			z = (z0 + z1) / 2 - 0.1,
 			width = W - 0.2,
 			length = z1 - z0 + 0.6,

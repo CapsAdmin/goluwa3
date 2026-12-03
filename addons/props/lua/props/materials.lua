@@ -58,6 +58,27 @@ local function surface(kind, config, material)
 	)
 end
 
+props.corrugations = {}
+
+local function corrugated(kind, config, material, corrugation)
+	surface(kind, config, material)
+	local normal = table.copy(config)
+	normal.waves = corrugation.tile / corrugation.wavelength
+	normal.wave_slope = corrugation.depth * 2 * math.pi / corrugation.wavelength
+	normal.wave_axis = corrugation.axis
+	surface(
+		kind,
+		config,
+		{
+			name = material.name .. "_corrugated",
+			config = material.config,
+			surface = material.surface,
+			normal = normal,
+		}
+	)
+	props.corrugations[material.name] = corrugation
+end
+
 local PLAIN = {MetallicMultiplier = 0, SpecularMultiplier = 0.5}
 local METAL = {MetallicMultiplier = 1}
 surface(
@@ -453,7 +474,7 @@ surface(
 	},
 	{name = "granite_light", config = PLAIN, surface = "rock"}
 )
-surface(
+corrugated(
 	"metal",
 	{
 		seed = 83,
@@ -463,7 +484,8 @@ surface(
 		scratches = 0.2,
 		stains = 0.3,
 	},
-	{name = "shutter_metal", config = METAL}
+	{name = "shutter_metal", config = METAL},
+	{tile = 0.5, wavelength = 0.5 / 7, depth = 0.008, axis = 1}
 )
 surface(
 	"metal",
@@ -714,7 +736,7 @@ for name, clay in pairs{
 	)
 end
 
-props.CORRUGATION = {tile = 2, wavelength = 2 / 26, depth = 0.009}
+local SHEET_CORRUGATION = {tile = 2, wavelength = 2 / 26, depth = 0.009, axis = 0}
 
 for name, sheet in pairs{
 	metal_sheet_red = {seed = 110, color = {0.55, 0.13, 0.1}},
@@ -726,20 +748,19 @@ for name, sheet in pairs{
 	sheet.scratches = 0.3
 	sheet.stains = 0.45
 	sheet.color_stain = {0.42, 0.28, 0.18}
-	local settings = {
-		MetallicMultiplier = name == "metal_sheet_zinc" and 1 or 0,
-		SpecularMultiplier = 0.5,
-		DoubleSided = true,
-		Chipping = name == "metal_sheet_zinc" and 0 or 0.8,
-	}
-	surface("metal", sheet, {name = name, config = settings})
-	local corrugated = table.copy(sheet)
-	corrugated.waves = props.CORRUGATION.tile / props.CORRUGATION.wavelength
-	corrugated.wave_slope = props.CORRUGATION.depth * 2 * math.pi / props.CORRUGATION.wavelength
-	surface(
+	corrugated(
 		"metal",
 		sheet,
-		{name = name .. "_corrugated", config = settings, normal = corrugated}
+		{
+			name = name,
+			config = {
+				MetallicMultiplier = name == "metal_sheet_zinc" and 1 or 0,
+				SpecularMultiplier = 0.5,
+				DoubleSided = true,
+				Chipping = name == "metal_sheet_zinc" and 0 or 0.8,
+			},
+		},
+		SHEET_CORRUGATION
 	)
 end
 

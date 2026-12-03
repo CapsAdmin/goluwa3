@@ -66,24 +66,21 @@ local function bars(config, meshes)
 end
 
 local function shutter(config, meshes)
-	local curtain, trim = meshes.main, meshes.second
+	local trim = meshes.second
 	local w, h = config.width, config.height
 	local box = 0.3
-	local open = config.open
-	local bottom = (h - box) * open
-	local pitch = config.rib
-
-	curtain:Patch(floor((h - box - bottom) / pitch * 4), 1, function(v, u)
-		local y = bottom + v * (h - box - bottom)
-		local z = 0.008 * sin(y / pitch * pi * 2)
-		return (u - 0.5) * (w - 0.08), y, z, (u - 0.5) * w / 0.5, y / 0.5
-	end)
-
+	local bottom = (h - box) * config.open
 	trim:Box(0, bottom + 0.025, -0.01, w - 0.08, 0.05, 0.035, 0.004, 0.5)
 	trim:Box(0, h - box / 2, -0.12, w + 0.04, box, 0.3, 0.01, 0.5)
 
 	for _, side in ipairs{-1, 1} do
 		trim:Box(side * (w / 2 - 0.025), (h - box) / 2, 0, 0.05, h - box, 0.08, 0.004, 0.5)
+	end
+
+	return h - box - bottom,
+	function(s, t)
+		local x, y = (t - 0.5) * (w - 0.08), bottom + s * (h - box - bottom)
+		return x, y, 0, y, x
 	end
 end
 
@@ -173,7 +170,6 @@ props.AddGenerator(
 			leaves = 4,
 			bar_spacing = 0.075,
 			transom = 0.15,
-			rib = 0.075,
 			open = 0,
 			material = "metal_polished",
 			material2 = "wood_varnished",
@@ -181,7 +177,7 @@ props.AddGenerator(
 		},
 		build = function(config)
 			local meshes = {main = MeshBuilder.New(), second = MeshBuilder.New(), third = MeshBuilder.New()}
-			STYLES[config.style](config, meshes)
+			local sheet_width, sheet_surface = STYLES[config.style](config, meshes)
 			local collision = Collision.New()
 			local closed = config.style == "shutter" and (config.height - 0.3) * config.open or 0
 			collision:Box(0, (closed + config.height) / 2, 0.03, config.width, config.height - closed, 0.06)
@@ -214,6 +210,17 @@ props.AddGenerator(
 						material = props.GetMaterial(entry[2], config.age),
 					}
 				end
+			end
+
+			if sheet_surface then
+				props.AddCorrugatedSheet(
+					parts,
+					"props_shop_door_shutter",
+					config.material,
+					config.age,
+					sheet_width,
+					sheet_surface
+				)
 			end
 
 			parts.physics = collision:Build{
@@ -294,6 +301,65 @@ local function wall_body(surface)
 		Friction = 0.6,
 		SurfaceType = surface,
 	}
+end
+
+function props.AddCorrugatedSheet(parts, name, material, age, width, surface)
+	local corrugation = assert(props.corrugations[material], material .. " has no corrugated variant")
+	local depth, wavelength, tile = corrugation.depth, corrugation.wavelength, corrugation.tile
+
+	local function flat_surface(s, t)
+		local x, y, z, across, along = surface(s, t)
+
+		if corrugation.axis == 0 then return x, y, z, across / tile, along / tile end
+
+		return x, y, z, along / tile, across / tile
+	end
+
+	local sheet, flat = MeshBuilder.New(), MeshBuilder.New()
+	local e = 1e-4
+
+	sheet:Patch(floor(width / wavelength * 4 + 0.5), 4, function(s, t)
+		local x, y, z, u, v = flat_surface(s, t)
+		local ax, ay, az = flat_surface(math.min(s + e, 1), t)
+		local bx, by, bz = flat_surface(math.max(s - e, 0), t)
+		local cx, cy, cz = flat_surface(s, math.min(t + e, 1))
+		local dx, dy, dz = flat_surface(s, math.max(t - e, 0))
+		ax, ay, az, cx, cy, cz = ax - bx, ay - by, az - bz, cx - dx, cy - dy, cz - dz
+		local nx, ny, nz = ay * cz - az * cy, az * cx - ax * cz, ax * cy - ay * cx
+		local h = sin((corrugation.axis == 0 and u or v) * tile / wavelength * pi * 2) * depth / math.sqrt(nx * nx + ny * ny + nz * nz)
+		return x + nx * h, y + ny * h, z + nz * h, u, v
+	end)
+
+	flat:Patch(1, 1, flat_surface)
+
+	for _, part in ipairs(parts) do
+		part.mesh:SetLODKeep(true)
+	end
+
+	parts[#parts + 1] = {
+		mesh = sheet:Build{name = name, static = true},
+		material = props.GetMaterial(material, age),
+	}
+	local min_x, min_y, min_z = math.huge, math.huge, math.huge
+	local max_x, max_y, max_z = -math.huge, -math.huge, -math.huge
+
+	for _, part in ipairs(parts) do
+		local aabb = part.mesh:GetAABB()
+		min_x, min_y, min_z = math.min(min_x, aabb.min_x), math.min(min_y, aabb.min_y), math.min(min_z, aabb.min_z)
+		max_x, max_y, max_z = math.max(max_x, aabb.max_x), math.max(max_y, aabb.max_y), math.max(max_z, aabb.max_z)
+	end
+
+	local radius = math.sqrt((max_x - min_x) ^ 2 + (max_y - min_y) ^ 2 + (max_z - min_z) ^ 2) / 2
+	parts[#parts + 1] = {
+		mesh = flat:Build{
+			name = name .. "_flat",
+			static = true,
+			lod_level = 1,
+			lod_distance = 2 * depth * cluster_lod.REFERENCE_PIXELS_PER_RADIAN / radius,
+		},
+		material = props.GetMaterial(material .. "_corrugated", age),
+	}
+	return parts
 end
 
 local function collect(entries, name, age)
@@ -526,7 +592,6 @@ props.AddGenerator(
 			valance = 0.25,
 			front = 2.5,
 			stripe = 0.3,
-			wave = 0.076,
 			material = "canvas_red",
 			material2 = "canvas_white",
 			frame_material = "aluminium_white",
@@ -584,18 +649,6 @@ props.AddGenerator(
 					frame:Box(x, back - 0.7, -0.02, 0.08, 0.12, 0.04, 0.005, 0.5)
 				end
 			else
-				local columns = floor(W / config.wave * 4 + 0.5)
-				local wave = config.wave
-
-				fabric:Patch(columns, 4, function(s, t)
-					local x = (s - 0.5) * W
-					return x,
-					back + (edge - back) * t + sin(x / wave * pi * 2) * 0.009,
-					-P * t - 0.05 * t,
-					x / 2,
-					t * P / 2
-				end)
-
 				local count = math.max(2, floor(W / 1.2) + 1)
 
 				for i = 0, count - 1 do
@@ -626,6 +679,25 @@ props.AddGenerator(
 				"props_awning",
 				config.age
 			)
+
+			if config.style == "sheet" then
+				props.AddCorrugatedSheet(
+					parts,
+					"props_awning_sheet",
+					config.material,
+					config.age,
+					W,
+					function(s, t)
+						local x = (s - 0.5) * W
+						return x,
+						back + (edge - back) * t,
+						-P * t - 0.05 * t,
+						x,
+						t * P
+					end
+				)
+			end
+
 			parts.physics = collision:Build(wall_body(config.style == "canvas" and "carpet" or "metal"))
 			return parts
 		end,
@@ -757,45 +829,27 @@ props.AddGenerator(
 		defaults = {age = 0, width = 3, length = 4, rise = 0.25, material = "metal_sheet_zinc"},
 		build = function(config)
 			local W, L, rise = config.width, config.length, config.rise
-			local corrugation = props.CORRUGATION
-			local A, wavelength, tile = corrugation.depth, corrugation.wavelength, corrugation.tile
-			local sheet, flat = MeshBuilder.New(), MeshBuilder.New()
-
-			sheet:Patch(floor(W / wavelength * 4 + 0.5), 4, function(s, t)
-				local x, z = (s - 0.5) * W, (0.5 - t) * L
-				return x, A + t * rise + sin(x / wavelength * pi * 2) * A, z, x / tile, z / tile
-			end)
-
-			flat:Patch(1, 1, function(s, t)
-				local x, z = (s - 0.5) * W, (0.5 - t) * L
-				return x, A + t * rise, z, x / tile, z / tile
-			end)
-
+			local depth = props.corrugations[config.material].depth
+			local parts = props.AddCorrugatedSheet(
+				{},
+				"props_corrugated_sheet",
+				config.material,
+				config.age,
+				W,
+				function(s, t)
+					local x, z = (s - 0.5) * W, (0.5 - t) * L
+					return x, depth + t * rise, z, x, z
+				end
+			)
 			local collision = Collision.New()
-			collision:Box(0, A + rise / 2, 0, W, rise + 2 * A, L)
-			return {
-				{
-					mesh = sheet:Build{name = "props_corrugated_sheet", static = true},
-					material = props.GetMaterial(config.material, config.age),
-				},
-				{
-					mesh = flat:Build{
-						name = "props_corrugated_sheet_flat",
-						static = true,
-						lod_level = 1,
-						lod_distance = 2 * A * cluster_lod.REFERENCE_PIXELS_PER_RADIAN / (
-								math.sqrt(W * W + L * L + rise * rise) / 2
-							),
-					},
-					material = props.GetMaterial(config.material .. "_corrugated", config.age),
-				},
-				physics = collision:Build{
-					MotionType = "static",
-					CollisionMargin = furniture.MARGIN,
-					Friction = 0.6,
-					SurfaceType = "metal",
-				},
+			collision:Box(0, depth + rise / 2, 0, W, rise + 2 * depth, L)
+			parts.physics = collision:Build{
+				MotionType = "static",
+				CollisionMargin = furniture.MARGIN,
+				Friction = 0.6,
+				SurfaceType = "metal",
 			}
+			return parts
 		end,
 	}
 )

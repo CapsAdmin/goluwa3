@@ -429,8 +429,9 @@ props.AddGenerator(
 				end
 			end
 
+			local roof_width, roof_surface
+
 			if config.roof == "sheet" then
-				local roof = part(config.roof_material)
 				local high, low = config.roof_height, config.roof_height - 0.18
 
 				for _, sx in ipairs{-1, 1} do
@@ -471,14 +472,14 @@ props.AddGenerator(
 
 				local over = 0.18
 				local rw, rd = w + over * 2, d + over * 2
-				local columns = math.floor(rw / 0.076 * 4 + 0.5)
+				roof_width = rw
 
-				roof:Patch(columns, 4, function(a, b)
+				function roof_surface(a, b)
 					local x = (a - 0.5) * rw
 					local z = (0.5 - b) * rd
-					local y = low + (high - low) * (z + rd / 2) / rd + sin(x / 0.076 * pi * 2) * 0.009 + 0.012
-					return x, y, z, x / tile, z / tile
-				end)
+					local y = low + (high - low) * (z + rd / 2) / rd + 0.012
+					return x, y, z, x, z
+				end
 
 				collision:Box(0, (high + low) / 2 + 0.01, 0, rw, high - low + 0.02, rd)
 			end
@@ -494,6 +495,17 @@ props.AddGenerator(
 						material = builder.material or props.GetMaterial(id, config.age),
 					}
 				end
+			end
+
+			if roof_surface then
+				props.AddCorrugatedSheet(
+					parts,
+					"props_food_stall_roof",
+					config.roof_material,
+					config.age,
+					roof_width,
+					roof_surface
+				)
 			end
 
 			parts.physics = collision:Build{
