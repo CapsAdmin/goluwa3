@@ -1137,7 +1137,7 @@ end
 
 local BINDING_HIT_LIST = 14
 local BINDING_HIT_PROBE_LIGHT = 24
-local HIT_PROBE_LIGHT_RECORD_BYTES = 32
+local HIT_PROBE_LIGHT_RECORD_BYTES = 48
 local HIT_LIST_HEADER_BYTES = 16
 local HIT_SHADE_LOCAL_SIZE = 64
 -- the hit list is dispatched as rows of this many groups, one row can not hold a full resolution frame's hits
@@ -1916,7 +1916,7 @@ local function pass_hit_shade()
 		end,
 		OnDraw = dispatch_hit_list,
 		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_probe_light_glsl("writeonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
-		Shader = "#define SCENE_HIT_DEFER_PROBE_LIGHT\n" .. candidate_glsl(2) .. [[
+		Shader = "#define SCENE_HIT_DEFER_PROBE_LIGHT\n#define SCENE_HIT_DEFER_SUN_SHADOW\n" .. candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
 				vec3 L = shade_scene_hit(origin, dir, reflected ? offset_z_roughness.y : 1.0, t, instance, primitive, barycentrics);
@@ -1933,8 +1933,10 @@ local function pass_hit_shade()
 
 				vec3 diffuse = scene_hit_deferred_diffuse_albedo;
 				vec3 specular = scene_hit_deferred_specular_albedo;
-				radiance_hit_probe_light.records[index * 2u] = uvec4(packSnorm2x16(oct_encode(scene_hit_deferred_specular_direction)), packHalf2x16(diffuse.rg), packHalf2x16(vec2(diffuse.b, specular.r)), packHalf2x16(specular.gb));
-				radiance_hit_probe_light.records[index * 2u + 1u] = uvec4(packHalf2x16(tint.rg), packHalf2x16(vec2(tint.b, 0.0)), scene_hit_probe_light_deferred ? 1u : 0u, 0u);
+				vec3 sun_offset = scene_hit_deferred_sun_origin - (origin + dir * t);
+				radiance_hit_probe_light.records[index * 3u] = uvec4(packSnorm2x16(oct_encode(scene_hit_deferred_specular_direction)), packHalf2x16(diffuse.rg), packHalf2x16(vec2(diffuse.b, specular.r)), packHalf2x16(specular.gb));
+				radiance_hit_probe_light.records[index * 3u + 1u] = uvec4(packHalf2x16(tint.rg), packHalf2x16(vec2(tint.b, sun_offset.z)), scene_hit_probe_light_deferred ? 1u : 0u, packHalf2x16(sun_offset.xy));
+				radiance_hit_probe_light.records[index * 3u + 2u] = uvec4(floatBitsToUint(scene_hit_deferred_sun), 0u);
 			}
 		]],
 	}
@@ -1968,11 +1970,11 @@ local function pass_hit_probe_light()
 		Shader = candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
-				uvec4 r1 = radiance_hit_probe_light.records[index * 2u + 1u];
+				uvec4 r1 = radiance_hit_probe_light.records[index * 3u + 1u];
 
 				if (r1.z == 0u) return;
 
-				uvec4 r0 = radiance_hit_probe_light.records[index * 2u];
+				uvec4 r0 = radiance_hit_probe_light.records[index * 3u];
 				vec2 diffuse_rg = unpackHalf2x16(r0.y);
 				vec2 diffuse_b_specular_r = unpackHalf2x16(r0.z);
 				vec2 specular_gb = unpackHalf2x16(r0.w);
@@ -1987,6 +1989,55 @@ local function pass_hit_probe_light()
 
 				vec3 tint = vec3(unpackHalf2x16(r1.x), unpackHalf2x16(r1.y).x);
 				imageStore(out_b, pos, vec4(min(max(imageLoad(out_b, pos).rgb + tint * light, vec3(0.0)), vec3(1e9)), 0.0));
+			}
+		]],
+	}
+end
+
+local function pass_hit_sun_shadow()
+	return {
+		Name = "radiance_hit_sun_shadow",
+		ComputePass = true,
+		LocalSize = {x = HIT_SHADE_LOCAL_SIZE, y = 1, z = 1},
+		StorageImages = list.extend(
+			trace_record_images("readonly"),
+			{
+				input("out_b", "rgba32f", "radiance_candidates", "restir_candidate_radiance"),
+				input("out_d", "rgba32f", "radiance_candidates", "restir_candidate_specular"),
+			}
+		),
+		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
+		StorageBuffers = {
+			{binding_index = BINDING_EMITTERS},
+			{binding_index = BINDING_HIT_LIST},
+			{binding_index = BINDING_HIT_PROBE_LIGHT},
+		},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
+		OnPreDraw = function(self, cmd, frame, desc)
+			bind_scene(self, cmd, frame, desc)
+			bind_hit_list(self, desc)
+		end,
+		OnDraw = dispatch_hit_list,
+		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_probe_light_glsl("readonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		Shader = candidate_glsl(2) .. [[
+			void main() {
+				]] .. HIT_RECORD_GLSL .. [[
+				vec3 sun = uintBitsToFloat(radiance_hit_probe_light.records[index * 3u + 2u].xyz);
+
+				if (sun == vec3(0.0)) return;
+
+				uvec4 r1 = radiance_hit_probe_light.records[index * 3u + 1u];
+				vec3 sun_origin = origin + dir * t + vec3(unpackHalf2x16(r1.w), unpackHalf2x16(r1.y).y);
+
+				if (!scene_hit_visible(sun_origin, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), SCENE_HIT_MAX_DISTANCE)) return;
+
+				if (reflected) {
+					imageStore(out_d, pos, vec4(imageLoad(out_d, pos).rgb + sun, 0.0));
+					return;
+				}
+
+				vec3 tint = vec3(unpackHalf2x16(r1.x), unpackHalf2x16(r1.y).x);
+				imageStore(out_b, pos, vec4(min(max(imageLoad(out_b, pos).rgb + tint * sun, vec3(0.0)), vec3(1e9)), 0.0));
 			}
 		]],
 	}
@@ -3561,6 +3612,7 @@ return RenderPass.RegisterPass{
 		pass_trace(),
 		pass_hit_shade(),
 		pass_hit_probe_light(),
+		pass_hit_sun_shadow(),
 		pass_candidates(),
 		pass_specular_emitters(),
 		pass_specular_emitters_spatial(),

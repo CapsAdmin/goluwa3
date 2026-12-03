@@ -412,6 +412,11 @@ function scene_hits.GetGLSL(block_name, shared)
 			return diffuse_albedo * gi.rgb + specular_albedo * specular_gi.rgb;
 		}
 
+		#ifdef SCENE_HIT_DEFER_SUN_SHADOW
+		vec3 scene_hit_deferred_sun = vec3(0.0);
+		vec3 scene_hit_deferred_sun_origin = vec3(0.0);
+		#endif
+
 		#ifdef SCENE_HIT_DEFER_PROBE_LIGHT
 		bool scene_hit_probe_light_deferred = false;
 		vec3 scene_hit_deferred_specular_direction;
@@ -499,13 +504,23 @@ function scene_hits.GetGLSL(block_name, shared)
 
 			if (sun_NoL <= 0.0 && transmission > 0.0) sun_through = scene_hit_back_light_origin(material, P, hit_N, sun_L, back_surface, body_depth, body_walled, sun_surface);
 
-			if (RT_HIT_SUN != 0 && (sun_NoL > 0.0 || (transmission > 0.0 && sun_through != vec3(0.0))) && !air_grid_ray_crosses_wall(sun_surface, sun_NoL > 0.0 ? hit_N : -hit_N, -dir, sun_L, SCENE_HIT_MAX_DISTANCE) && (RT_HIT_SHADOWS == 0 || scene_hit_visible(sun_surface, sun_L, SCENE_HIT_MAX_DISTANCE))) {
+			if (RT_HIT_SUN != 0 && (sun_NoL > 0.0 || (transmission > 0.0 && sun_through != vec3(0.0))) && !air_grid_ray_crosses_wall(sun_surface, sun_NoL > 0.0 ? hit_N : -hit_N, -dir, sun_L, SCENE_HIT_MAX_DISTANCE)
+				#ifndef SCENE_HIT_DEFER_SUN_SHADOW
+				&& (RT_HIT_SHADOWS == 0 || scene_hit_visible(sun_surface, sun_L, SCENE_HIT_MAX_DISTANCE))
+				#endif
+			) {
 				float fog_altitude = ]] .. string.format("%.17g", atmosphere.SEA_LEVEL_HEIGHT) .. [[ + P.y * ]] .. string.format("%.17g", atmosphere.METERS_TO_UNITS) .. [[;
 				vec3 response = sun_NoL > 0.0 ? hit_brdf_light(brdf, hit_N, -dir, sun_L, brdf.alpha + ]] .. string.format("%.9e", atmosphere.SUN_ANGULAR_RADIUS * 0.5) .. [[) : transmitted * sun_through * transmission_phase(-dir, sun_L, -sun_NoL, material.transmission_scattering) * -sun_NoL;
 				vec3 sun_radiance = response * radiance_cache_data.radiance_cache_sun_radiance.rgb * get_cloud_shadow(P) * radiance_cache_ground_fog_sun_transmittance(fog_altitude, sun_L.y, radiance_cache_data.radiance_cache_ground_fog.x, radiance_cache_data.radiance_cache_ground_fog.y, radiance_cache_data.radiance_cache_ground_fog.z, radiance_cache_data.radiance_cache_ground_fog_range.x, radiance_cache_data.radiance_cache_ground_fog_range.y);
 
 				if (]] .. block_name .. [[.light_transmittance != 0) sun_radiance *= get_light_transmittance(sun_surface, sun_L, OPTICAL_SUN_DISTANCE, 0.0, false, caustic_hit_covered(int(radiance_cache_data.caustic_sun.w), vec3(0.0), P));
 
+				#ifdef SCENE_HIT_DEFER_SUN_SHADOW
+				if (RT_HIT_SHADOWS != 0) {
+					scene_hit_deferred_sun = sun_radiance;
+					scene_hit_deferred_sun_origin = sun_surface;
+				} else
+				#endif
 				radiance += sun_radiance;
 			}
 
