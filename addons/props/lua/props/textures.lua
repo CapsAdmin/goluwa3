@@ -101,6 +101,8 @@ textures.AddKind(
 			color_stain = {0.35, 0.3, 0.25},
 			knurl = 0,
 			knurl_center = 0.12,
+			waves = 0,
+			wave_slope = 0,
 		},
 		glsl = [[
 Surface surface_at(vec2 uv) {
@@ -131,6 +133,8 @@ Surface surface_at(vec2 uv) {
 		height += (bump * 0.6 * plain - groove * 0.4) * 1.0;
 		roughness += bump * plain * 0.08;
 	}
+
+	if (WAVES > 0.0) height += WAVE_SLOPE / (TAU * WAVES * BUMP) * sin(uv.x * WAVES * TAU);
 
 	return surface(albedo, 1.0, height, roughness, 0.0);
 }

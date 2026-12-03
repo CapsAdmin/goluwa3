@@ -1,6 +1,6 @@
 local railings = import("lua/props/house/railings.lua")
+local props = import("lua/props/props.lua")
 local roofs = {}
-local sin, cos, pi = math.sin, math.cos, math.pi
 
 local function parapet(h, height)
 	local m, W, D, zf, top, tile = h.m, h.W, h.D, h.zf, h.top, h.config.tile
@@ -85,19 +85,15 @@ function roofs.Add(h, kind)
 			h.m.iron:Box(0, top + height, z, W - 0.4, 0.1, 0.08, 0.005, 0.5)
 		end
 
-		local columns = math.floor(W / 0.076 * 4 + 0.5)
-
-		h.m.sheet:Patch(columns, 4, function(a, b)
-			local x = (a - 0.5) * (W - 0.2)
-			local z = z1 + 0.2 - (z1 - z0 + 0.6) * b
-			return x,
-			top + height + 0.06 + b * 0.25 + sin(x / 0.076 * pi * 2) * 0.009,
-			z,
-			x / tile,
-			z / tile
-		end)
-
-		h.collision:Box(0, top + height + 0.15, (z0 + z1) / 2, W, 0.3, z1 - z0)
+		h.anchors.sheets[#h.anchors.sheets + 1] = {
+			x = 0,
+			y = top + height + 0.06 - props.CORRUGATION.depth,
+			z = (z0 + z1) / 2 - 0.1,
+			width = W - 0.2,
+			length = z1 - z0 + 0.6,
+			rise = 0.25,
+			material = h.config.sheet_material,
+		}
 		stair_house(h)
 		return {y = top, z0 = z1 + 0.6, z1 = D - 3.5}
 	elseif kind == "hip" then

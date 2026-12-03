@@ -439,6 +439,24 @@ for _, house in ipairs(houses) do
 		).transform:SetScale(Vec3(louver.width, 1, 1))
 	end
 
+	for _, sheet in ipairs(attach.sheets) do
+		prop(
+			house,
+			"building",
+			"corrugated_sheet",
+			sheet.x,
+			sheet.z,
+			0,
+			WALK_Y + sheet.y,
+			{
+				width = sheet.width,
+				length = sheet.length,
+				rise = sheet.rise,
+				material = sheet.material,
+			}
+		)
+	end
+
 	for _, ledge in ipairs(attach.ledges) do
 		if rng:Next() < 0.55 then
 			local count = rng:Next() < 0.3 and 2 or 1

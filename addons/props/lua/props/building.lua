@@ -3,6 +3,7 @@ local Collision = import("lua/procedural/collision.lua")
 local props = import("lua/props/props.lua")
 local furniture = import("lua/props/furniture.lua")
 local railings = import("lua/props/house/railings.lua")
+local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local building = {}
 local sin, cos, pi, floor = math.sin, math.cos, math.pi, math.floor
 
@@ -749,4 +750,54 @@ props.AddGenerator(
 	}
 )
 props.AddPreset("building", "louver_panel", "louver_panel", {})
+props.AddGenerator(
+	"corrugated_sheet",
+	{
+		category = "building",
+		defaults = {age = 0, width = 3, length = 4, rise = 0.25, material = "metal_sheet_zinc"},
+		build = function(config)
+			local W, L, rise = config.width, config.length, config.rise
+			local corrugation = props.CORRUGATION
+			local A, wavelength, tile = corrugation.depth, corrugation.wavelength, corrugation.tile
+			local sheet, flat = MeshBuilder.New(), MeshBuilder.New()
+
+			sheet:Patch(floor(W / wavelength * 4 + 0.5), 4, function(s, t)
+				local x, z = (s - 0.5) * W, (0.5 - t) * L
+				return x, A + t * rise + sin(x / wavelength * pi * 2) * A, z, x / tile, z / tile
+			end)
+
+			flat:Patch(1, 1, function(s, t)
+				local x, z = (s - 0.5) * W, (0.5 - t) * L
+				return x, A + t * rise, z, x / tile, z / tile
+			end)
+
+			local collision = Collision.New()
+			collision:Box(0, A + rise / 2, 0, W, rise + 2 * A, L)
+			return {
+				{
+					mesh = sheet:Build{name = "props_corrugated_sheet", static = true},
+					material = props.GetMaterial(config.material, config.age),
+				},
+				{
+					mesh = flat:Build{
+						name = "props_corrugated_sheet_flat",
+						static = true,
+						lod_level = 1,
+						lod_distance = 2 * A * cluster_lod.REFERENCE_PIXELS_PER_RADIAN / (
+								math.sqrt(W * W + L * L + rise * rise) / 2
+							),
+					},
+					material = props.GetMaterial(config.material .. "_corrugated", config.age),
+				},
+				physics = collision:Build{
+					MotionType = "static",
+					CollisionMargin = furniture.MARGIN,
+					Friction = 0.6,
+					SurfaceType = "metal",
+				},
+			}
+		end,
+	}
+)
+props.AddPreset("building", "corrugated_sheet", "corrugated_sheet", {})
 return building

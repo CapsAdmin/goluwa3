@@ -50,7 +50,7 @@ local function surface(kind, config, material)
 		{
 			textures = {
 				albedo = {kind, config},
-				normal = {kind, config},
+				normal = {kind, material.normal or config},
 				roughness = {kind, config},
 			},
 			material = settings,
@@ -714,6 +714,8 @@ for name, clay in pairs{
 	)
 end
 
+props.CORRUGATION = {tile = 2, wavelength = 2 / 26, depth = 0.009}
+
 for name, sheet in pairs{
 	metal_sheet_red = {seed = 110, color = {0.55, 0.13, 0.1}},
 	metal_sheet_blue = {seed = 111, color = {0.12, 0.28, 0.55}},
@@ -724,18 +726,20 @@ for name, sheet in pairs{
 	sheet.scratches = 0.3
 	sheet.stains = 0.45
 	sheet.color_stain = {0.42, 0.28, 0.18}
+	local settings = {
+		MetallicMultiplier = name == "metal_sheet_zinc" and 1 or 0,
+		SpecularMultiplier = 0.5,
+		DoubleSided = true,
+		Chipping = name == "metal_sheet_zinc" and 0 or 0.8,
+	}
+	surface("metal", sheet, {name = name, config = settings})
+	local corrugated = table.copy(sheet)
+	corrugated.waves = props.CORRUGATION.tile / props.CORRUGATION.wavelength
+	corrugated.wave_slope = props.CORRUGATION.depth * 2 * math.pi / props.CORRUGATION.wavelength
 	surface(
 		"metal",
 		sheet,
-		{
-			name = name,
-			config = {
-				MetallicMultiplier = name == "metal_sheet_zinc" and 1 or 0,
-				SpecularMultiplier = 0.5,
-				DoubleSided = true,
-				Chipping = name == "metal_sheet_zinc" and 0 or 0.8,
-			},
-		}
+		{name = name .. "_corrugated", config = settings, normal = corrugated}
 	)
 end
 

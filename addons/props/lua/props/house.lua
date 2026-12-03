@@ -129,7 +129,7 @@ props.AddGenerator(
 				railing = config.railing or style.railing,
 			}
 			local collision = h.collision
-			local anchors = {ledges = {}, lights = {}, pipes = {}, railings = {}, louvers = {}}
+			local anchors = {ledges = {}, lights = {}, pipes = {}, railings = {}, louvers = {}, sheets = {}}
 			h.anchors = anchors
 
 			for _, side in ipairs{-1, 1} do
