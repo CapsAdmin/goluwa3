@@ -402,6 +402,12 @@ do
 	end
 end
 
+function crypto.SHA1Hex(msg)
+	return (crypto.SHA1(msg):gsub(".", function(c)
+		return ("%02x"):format(c:byte())
+	end))
+end
+
 do
 	local ffi = require("ffi")
 	local bit = require("bit")
