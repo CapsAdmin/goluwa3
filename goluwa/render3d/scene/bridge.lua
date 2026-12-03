@@ -547,10 +547,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 					state.ready and
 					cluster_rt.IsReady(polygon3d) and
 					cluster_lod.IsMaterialEligible(cut_material) and
-					(
-						not cut_material:HasVertexAnimation() or
-						cluster_rt.CanBend()
-					)
+					not cut_material:HasVertexAnimation()
 					and
 					emissive_r + emissive_g + emissive_b == 0
 				then
@@ -609,13 +606,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 			set_raster(visual, item, entry, material, mesh, mesh_row, entry.transform:GetWorldMatrix())
 
 			if clustered then
-				local pool = item.part.pool
-				cluster_rt.SetInstance(
-					item.id,
-					polygon3d,
-					pool and {pool = pool.id, source = meshes.GetRecord(mesh_row).vertex_address},
-					item.part.trace_row
-				)
+				cluster_rt.SetInstance(item.id, polygon3d, item.part.trace_row)
 			else
 				cluster_rt.ClearInstance(item.id)
 			end
