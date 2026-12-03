@@ -35,6 +35,9 @@ function IndexBuffer.New(indices, index_type, name)
 	self.index_count = #indices
 	local index_data, byte_size = indices_to_array(indices, self.index_type)
 	self.byte_size = byte_size
+
+	if not render.IsReady() then return self end
+
 	self.buffer = render.CreateBuffer{
 		buffer_usage = {"index_buffer", "storage_buffer", "shader_device_address"},
 		data_type = self.index_type,
@@ -54,7 +57,7 @@ function IndexBuffer.FromPointer(ptr, len, index_type, name, host_only)
 	local byte_size = ffi.sizeof(self:GetIndexTypeFFI()) * len
 	self.byte_size = byte_size
 
-	if host_only then return self end
+	if host_only or not render.IsReady() then return self end
 
 	self.buffer = render.CreateBuffer{
 		buffer_usage = {"index_buffer", "storage_buffer", "shader_device_address"},
