@@ -111,6 +111,7 @@ local BEND_POOL_GLSL = [[
 		uint64_t positions;
 	};
 ]]
+deformed_copies.POOL_GLSL = BEND_POOL_GLSL
 local jobs_buffer, job_data
 local pipeline
 local pools_table, slots_table
@@ -341,6 +342,14 @@ local function ensure_counters()
 	}
 	readback = ffi.cast("uint32_t *", readback_buffer:Map())
 	ffi.fill(readback, pools.capacity * 4 * READBACK_RING)
+end
+
+function deformed_copies.GetPoolsAddress()
+	return (get_tables()):GetAddress()
+end
+
+function deformed_copies.GetMaxDistance()
+	return enabled:Get() and max_distance:Get() or 0
 end
 
 function deformed_copies.GetBindings()

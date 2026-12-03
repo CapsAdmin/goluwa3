@@ -8,6 +8,8 @@ local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local format = import("goluwa/render3d/model/cluster_lod/format.lua")
 local meshes = import("goluwa/render3d/scene/meshes.lua")
 local index_pool = import("goluwa/render3d/model/index_pool.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+local deformation, atmosphere, deformed_copies
 local vk = vulkan.vk
 local cluster_rt = {}
 local OP_BUILD_CLUSTERS_BOTTOM_LEVEL = 1
@@ -16,6 +18,8 @@ local MODE_IMPLICIT = 0
 local FORMAT_R32G32B32_SFLOAT = 106
 local INDEX_FORMAT_8BIT = 1
 local BUILD_PREFER_FAST_TRACE = 4
+local BUILD_ALLOW_CLUSTER_OPACITY_MICROMAPS = 0x1000
+local OMM_INDEX_32BIT = 268435456 * 4
 cluster_rt.OP_BUILD_CLUSTERS_BOTTOM_LEVEL = OP_BUILD_CLUSTERS_BOTTOM_LEVEL
 cluster_rt.OP_BUILD_TRIANGLE_CLUSTER = OP_BUILD_TRIANGLE_CLUSTER
 cluster_rt.OP_BUILD_TRIANGLE_CLUSTER_TEMPLATE = 3
@@ -71,8 +75,39 @@ local JobType = ffi.typeof([[struct {
 	uint64_t sub_ranges;
 	uint64_t clas_addresses;
 	uint32_t ref_base;
-	uint32_t pad;
+	uint32_t bend_pool;
+	uint64_t args;
+	uint64_t templates;
+	uint64_t vertex_ids;
+	uint64_t positions;
+	uint64_t source;
 }]])
+local JOB_GLSL = [[
+	struct cluster_job {
+		uint instance;
+		uint record_base;
+		uint record_count;
+		uint pair_base;
+		uint64_t sub_ranges;
+		uint64_t clas_addresses;
+		uint ref_base;
+		uint bend_pool;
+		uint64_t args;
+		uint64_t templates;
+		uint64_t vertex_ids;
+		uint64_t positions;
+		uint64_t source;
+	};
+]]
+local TemplateArgs = ffi.typeof(
+	"struct { $ cluster; uint64_t instantiation_bounding_box_limit; }",
+	TriangleClusterArgs
+)
+local TemplateArgsPointer = ffi.typeof("$ *", TemplateArgs)
+local INSTANTIATE_ARGS_BYTES = 32
+local BENT_ITEM_BYTES = 16
+local BEND_LOCAL_SIZE = 64
+local ROW = 65535
 local JobPointer = ffi.typeof("$ *", JobType)
 local BLASInfo = ffi.typeof("struct { uint32_t count; uint32_t stride; uint64_t address; }")
 assert(ffi.sizeof(BLASInfo) == BLAS_INFO_BYTES)
@@ -95,10 +130,20 @@ local enabled = pvars.Setup2{
 	callback = invalidate_scene,
 	help = "trace cluster lod models through cluster acceleration structures, one bottom level structure per instance built every frame from a cut picked on the gpu, instead of the fixed cuts",
 }
+local bend_cuts = pvars.Setup2{
+	key = "r_rt_bend_cuts",
+	default = false,
+	callback = invalidate_scene,
+	help = "cluster lod models the wind bends trace the raster's cut too: an instance near enough for its bending to show bends only the clusters of its cut each frame and builds them from templates, further ones trace their resting clusters. off, they trace whole meshes with bent copies",
+}
 pvars.EndGroup()
 
 function cluster_rt.IsEnabled()
 	return enabled:Get() and render.GetDevice().cluster_acceleration_structure_supported
+end
+
+function cluster_rt.CanBend()
+	return cluster_rt.IsEnabled() and bend_cuts:Get()
 end
 
 local properties
@@ -193,6 +238,17 @@ local function bake(polygon3d, state, records, indices, pool_first)
 
 	local sub_vertices = ffi.new("uint32_t[?]", reference_capacity)
 	local local_indices = ffi.new("uint8_t[?]", reference_capacity)
+	-- each cluster triangle's triangle in the mesh, for its opacity micromap entry; a simplified one has none
+	local triangle_ids = ffi.new("uint32_t[?]", reference_capacity / 3)
+	local original = {}
+	local source_indices = packed.indices
+
+	for t = 0, packed.index_count / 3 - 1 do
+		local a, b, c = source_indices[t * 3], source_indices[t * 3 + 1], source_indices[t * 3 + 2]
+		local lo, hi = math.min(a, b, c), math.max(a, b, c)
+		original[(lo * 262144 + (a + b + c - lo - hi)) * 262144 + hi] = t
+	end
+
 	local slot_stamps = ffi.new("int32_t[?]", packed.vertex_count)
 	local slot_indices = ffi.new("uint8_t[?]", packed.vertex_count)
 	local sub_cluster_ids, sub_triangle_counts, sub_vertex_counts = {}, {}, {}
@@ -242,6 +298,9 @@ local function bake(polygon3d, state, records, indices, pool_first)
 
 			if t < triangles then
 				local index_at = index_total + (t - first_triangle) * 3
+				local a, b, c = indices[at], indices[at + 1], indices[at + 2]
+				local lo, hi = math.min(a, b, c), math.max(a, b, c)
+				triangle_ids[index_at / 3] = original[(lo * 262144 + (a + b + c - lo - hi)) * 262144 + hi] or 0xFFFFFFFD
 
 				for k = 0, 2 do
 					local index = indices[at + k]
@@ -266,8 +325,10 @@ local function bake(polygon3d, state, records, indices, pool_first)
 	local args_offset = math.ceil((indices_offset + index_total) / 64) * 64
 	local count_offset = args_offset + sub_count * 64
 	local ranges_offset = count_offset + 16
+	local vertex_ids_offset = ranges_offset + state.count * 8
+	local triangle_ids_offset = vertex_ids_offset + position_total * 4
 	local input = create_buffer(
-		ranges_offset + state.count * 8,
+		triangle_ids_offset + index_total / 3 * 4,
 		{
 			"shader_device_address",
 			"storage_buffer",
@@ -311,6 +372,8 @@ local function bake(polygon3d, state, records, indices, pool_first)
 	ffi.copy(mapped + indices_offset, local_indices, index_total)
 	ffi.cast("uint32_t *", mapped + count_offset)[0] = sub_count
 	ffi.copy(mapped + ranges_offset, sub_ranges, state.count * 8)
+	ffi.copy(mapped + vertex_ids_offset, sub_vertices, position_total * 4)
+	ffi.copy(mapped + triangle_ids_offset, triangle_ids, index_total / 3 * 4)
 	local commands = cluster_rt.NewCommands(OP_BUILD_TRIANGLE_CLUSTER, sub_count)
 	local triangle_input = TriangleInput()
 	triangle_input[0].sType = vk.VkStructureType.VK_STRUCTURE_TYPE_CLUSTER_ACCELERATION_STRUCTURE_TRIANGLE_CLUSTER_INPUT_NV
@@ -334,7 +397,10 @@ local function bake(polygon3d, state, records, indices, pool_first)
 		{"shader_device_address", "storage_buffer", "transfer_src"},
 		"cluster_rt_clas_addresses"
 	)
+	local template_buffers = {}
 	local hierarchy = {
+		template_buffers = template_buffers,
+		sets = {},
 		record_base = state.base,
 		record_count = state.count,
 		sub_count = sub_count,
@@ -349,8 +415,19 @@ local function bake(polygon3d, state, records, indices, pool_first)
 		scratch_size = scratch_size,
 		args_address = base + args_offset,
 		count_address = base + count_offset,
+		vertex_ids_address = base + vertex_ids_offset,
+		triangle_ids_address = base + triangle_ids_offset,
+		indices_address = base + indices_offset,
+		positions_address = base + positions_offset,
+		mapped_args = args,
+		max_cluster_triangles = max_cluster_triangles,
+		max_cluster_vertices = max_cluster_vertices,
+		position_total = position_total,
+		triangle_total = index_total / 3,
 		guard = ffi.gc(ffi.new("char[1]"), function()
 			retire({input, storage, addresses})
+
+			if template_buffers[1] then retire(template_buffers) end
 		end),
 	}
 	hierarchies[polygon3d] = hierarchy
@@ -401,12 +478,169 @@ local function build_pending(cmd)
 	}
 end
 
+-- a cluster's args with an opacity micromap: its triangles' entries in the mesh's micromap, simplified ones unknown so the alpha test decides
+local function fill_args(hierarchy, destination, i, omm)
+	ffi.copy(destination, hierarchy.mapped_args[i], ffi.sizeof(TriangleClusterArgs))
+
+	if omm ~= 0 then
+		local first_triangle = tonumber(destination.index_buffer - hierarchy.indices_address) / 3
+		destination.counts = destination.counts + OMM_INDEX_32BIT
+		destination.micromap_index_stride = 4
+		destination.micromap_array = omm
+		destination.micromap_index_buffer = hierarchy.triangle_ids_address + first_triangle * 4
+	end
+end
+
+local function new_triangle_input(hierarchy)
+	local triangle_input = TriangleInput()
+	triangle_input[0].sType = vk.VkStructureType.VK_STRUCTURE_TYPE_CLUSTER_ACCELERATION_STRUCTURE_TRIANGLE_CLUSTER_INPUT_NV
+	triangle_input[0].vertexFormat = FORMAT_R32G32B32_SFLOAT
+	triangle_input[0].maxGeometryIndexValue = 0
+	triangle_input[0].maxClusterUniqueGeometryCount = 1
+	triangle_input[0].maxClusterTriangleCount = hierarchy.max_cluster_triangles
+	triangle_input[0].maxClusterVertexCount = hierarchy.max_cluster_vertices
+	triangle_input[0].maxTotalTriangleCount = hierarchy.triangle_total
+	triangle_input[0].maxTotalVertexCount = hierarchy.position_total
+	triangle_input[0].minPositionTruncateBitCount = 0
+	return triangle_input
+end
+
+local pending_templates = {}
+
+-- built once per micromap: the resting clusters (op build), or templates a bent instance instantiates each frame (op template)
+local function acquire_built(hierarchy, omm, op)
+	local key = (
+			op == cluster_rt.OP_BUILD_TRIANGLE_CLUSTER_TEMPLATE and
+			"templates" or
+			"clas"
+		) .. omm
+	local built = hierarchy.sets[key]
+
+	if built then return built end
+
+	local count = hierarchy.sub_count
+	local templates = op == cluster_rt.OP_BUILD_TRIANGLE_CLUSTER_TEMPLATE
+	local stride = templates and ffi.sizeof(TemplateArgs) or ffi.sizeof(TriangleClusterArgs)
+	local args = create_buffer(
+		count * stride + 16,
+		{
+			"shader_device_address",
+			"storage_buffer",
+			"acceleration_structure_build_input_read_only_khr",
+		},
+		"cluster_rt_set_args",
+		true
+	)
+	local mapped = ffi.cast("uint8_t *", args:Map())
+
+	for i = 0, count - 1 do
+		if templates then
+			local arg = ffi.cast(TemplateArgsPointer, mapped)[i]
+			fill_args(hierarchy, arg.cluster, i, omm)
+			arg.instantiation_bounding_box_limit = 0
+		else
+			fill_args(hierarchy, ffi.cast(TriangleClusterArgsPointer, mapped)[i], i, omm)
+		end
+	end
+
+	ffi.cast("uint32_t *", mapped + count * stride)[0] = count
+	local commands = cluster_rt.NewCommands(op, count)
+	commands[0].input.flags = BUILD_PREFER_FAST_TRACE + BUILD_ALLOW_CLUSTER_OPACITY_MICROMAPS
+	local triangle_input = new_triangle_input(hierarchy)
+	commands[0].input.opInput.pTriangleClusters = triangle_input
+	local size, scratch_size = cluster_rt.GetBuildSizes(commands[0].input)
+	local storage = create_buffer(
+		size,
+		{"acceleration_structure_storage_khr", "shader_device_address"},
+		"cluster_rt_set"
+	)
+	local addresses = create_buffer(
+		count * 8,
+		{"shader_device_address", "storage_buffer"},
+		"cluster_rt_set_addresses"
+	)
+	local buffers = hierarchy.template_buffers
+	buffers[#buffers + 1] = args
+	buffers[#buffers + 1] = storage
+	buffers[#buffers + 1] = addresses
+	built = {address = addresses:GetDeviceAddress(), built = false}
+	hierarchy.sets[key] = built
+	pending_templates[#pending_templates + 1] = {
+		set = built,
+		count = count,
+		stride = stride,
+		commands = commands,
+		triangle_input = triangle_input,
+		scratch_size = scratch_size,
+		storage = storage,
+		args_address = args:GetDeviceAddress(),
+	}
+	return built
+end
+
+local function build_pending_templates(cmd)
+	if not pending_templates[1] then return false end
+
+	local cmd_build = render.GetDevice():GetExtension("vkCmdBuildClusterAccelerationStructureIndirectNV")
+
+	for _, pending in ipairs(pending_templates) do
+		local commands = pending.commands
+		commands[0].input.opInput.pTriangleClusters = pending.triangle_input
+		commands[0].dstImplicitData = pending.storage:GetDeviceAddress()
+		commands[0].scratchData = ensure_scratch(pending.scratch_size):GetDeviceAddress()
+		commands[0].dstAddressesArray.deviceAddress = pending.set.address
+		commands[0].dstAddressesArray.stride = 8
+		commands[0].dstAddressesArray.size = pending.count * 8
+		commands[0].srcInfosArray.deviceAddress = pending.args_address
+		commands[0].srcInfosArray.stride = pending.stride
+		commands[0].srcInfosArray.size = pending.count * pending.stride
+		commands[0].srcInfosCount = pending.args_address + pending.count * pending.stride
+		cmd:PipelineBarrier{
+			srcStage = {"acceleration_structure_build_khr", "compute", "host"},
+			dstStage = "acceleration_structure_build_khr",
+			memoryBarrier = true,
+		}
+		cmd_build(cmd.ptr[0], commands)
+		pending.set.built = true
+	end
+
+	pending_templates = {}
+	cmd:PipelineBarrier{
+		srcStage = "acceleration_structure_build_khr",
+		dstStage = {"compute", "acceleration_structure_build_khr"},
+		memoryBarrier = true,
+	}
+	return true
+end
+
 local rows = {}
+local bends = {}
+local trace_rows = {}
+local micromaps = {}
 local row_serial = 0
 
-function cluster_rt.SetInstance(id, polygon3d)
-	if rows[id] ~= polygon3d then
+-- bend is nil for a mesh the wind does not move, else {pool = its bend pool id, source = its vertex buffer address};
+-- trace_row is the mesh row the instance traces, whose opacity micromap its clusters take
+function cluster_rt.SetInstance(id, polygon3d, bend, trace_row)
+	local previous = bends[id]
+	local previous_pool, previous_source = previous and previous.pool, previous and previous.source
+
+	if
+		rows[id] ~= polygon3d or
+		trace_rows[id] ~= trace_row or
+		previous_pool ~= (
+			bend and
+			bend.pool
+		)
+		or
+		previous_source ~= (
+			bend and
+			bend.source
+		)
+	then
 		rows[id] = polygon3d
+		bends[id] = bend
+		trace_rows[id] = trace_row
 		row_serial = row_serial + 1
 	end
 end
@@ -414,7 +648,28 @@ end
 function cluster_rt.ClearInstance(id)
 	if rows[id] then
 		rows[id] = nil
+		bends[id] = nil
+		trace_rows[id] = nil
+		micromaps[id] = nil
 		row_serial = row_serial + 1
+	end
+end
+
+local function get_micromap(id)
+	local record = trace_rows[id] and meshes.GetRecord(trace_rows[id])
+	local omm = record and record.omm
+	return omm and omm.micromap and tonumber(omm.micromap.buffer:GetDeviceAddress()) or 0
+end
+
+-- a micromap is built a few frames after its row appears and rebuilt when its texture streams in
+local function check_micromaps()
+	for id in pairs(rows) do
+		local address = get_micromap(id)
+
+		if micromaps[id] ~= address then
+			micromaps[id] = address
+			row_serial = row_serial + 1
+		end
 	end
 end
 
@@ -442,6 +697,11 @@ local compute_block = {
 	{"tlas", "uint64_t"},
 	{"refs", "uint64_t"},
 	{"infos", "uint64_t"},
+	{"pools", "uint64_t"},
+	{"bent_items", "uint64_t"},
+	{"counters", "uint64_t"},
+	{"bend_pixel_scale", "float"},
+	{"bend_max_distance", "float"},
 	unpack(cluster_lod.VIEW_BLOCK),
 }
 local select_pipeline
@@ -449,6 +709,7 @@ local select_pipeline
 local function get_select_pipeline()
 	if select_pipeline then return select_pipeline end
 
+	deformed_copies = deformed_copies or import("goluwa/render3d/scene/deformed_copies.lua")
 	select_pipeline = EasyPipelineCompute.New{
 		Name = "cluster_rt_select",
 		LocalSize = {x = 64, y = 1, z = 1},
@@ -462,21 +723,20 @@ local function get_select_pipeline()
 			block.tlas = import("goluwa/render3d/scene/instances.lua").GetTables():GetAddress()
 			block.refs = state.refs_address
 			block.infos = state.infos_address
+			block.pools = deformed_copies.GetPoolsAddress()
+			block.bent_items = state.bent_items and state.bent_items:GetDeviceAddress() or 0
+			block.counters = state.bent_counters and state.bent_counters:GetDeviceAddress() or 0
+			block.bend_pixel_scale = (deformed_copies.GetAssignConstants())
+			block.bend_max_distance = deformed_copies.GetMaxDistance()
 			return block
 		end,
 		Shader = [[
 			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
-			]] .. format.CLUSTER_GLSL .. [[
-			struct cluster_job {
-				uint instance;
-				uint record_base;
-				uint record_count;
-				uint pair_base;
-				uint64_t sub_ranges;
-				uint64_t clas_addresses;
-				uint ref_base;
-				uint pad;
-			};
+			]] .. format.CLUSTER_GLSL .. JOB_GLSL .. cluster_rt.TRIANGLE_CLUSTER_ARGS_GLSL .. deformed_copies.POOL_GLSL .. [[
+			layout(buffer_reference, scalar) readonly buffer StaticArgs { cluster_triangle_args a[]; };
+			layout(buffer_reference, scalar) readonly buffer BendPools { bend_pool p[]; };
+			layout(buffer_reference, scalar) writeonly buffer BentItems { uvec4 i[]; };
+			layout(buffer_reference, scalar) buffer Counters { uint c[]; };
 
 			struct tlas_instance {
 				float m[12];
@@ -532,6 +792,33 @@ local function get_select_pipeline()
 
 				uvec2 range = RangeArray(job.sub_ranges).r[r];
 				uint at = atomicAdd(InfoArray(compute.infos).i[lo].x, range.y);
+
+				// near enough for its bending to show: its clusters are bent and built this frame, the scatter pass fills these refs
+				if (job.bend_pool != 0u) {
+					float reach = min(BendPools(compute.pools).p[job.bend_pool].motion * compute.bend_pixel_scale, compute.bend_max_distance);
+
+					if (reach > 0.0 && distance(compute.cluster_camera, vec3(t.m[3], t.m[7], t.m[11])) <= reach) {
+						StaticArgs args = StaticArgs(job.args);
+						uint vertices = 0u;
+
+						for (uint s = 0u; s < range.y; s++) {
+							vertices += (args.a[range.x + s].counts >> 9u) & 511u;
+						}
+
+						Counters counters = Counters(compute.counters);
+						uint item = atomicAdd(counters.c[0], range.y);
+						uint offset = atomicAdd(counters.c[1], vertices);
+						BentItems items = BentItems(compute.bent_items);
+
+						for (uint s = 0u; s < range.y; s++) {
+							items.i[item + s] = uvec4(lo, range.x + s, job.ref_base + at + s, offset);
+							offset += (args.a[range.x + s].counts >> 9u) & 511u;
+						}
+
+						return;
+					}
+				}
+
 				AddressArray clas = AddressArray(job.clas_addresses);
 				RefArray refs = RefArray(compute.refs);
 
@@ -542,6 +829,177 @@ local function get_select_pipeline()
 		]],
 	}
 	return select_pipeline
+end
+
+local bend_pipeline, scatter_pipeline
+
+local function get_bend_pipeline()
+	if bend_pipeline then return bend_pipeline end
+
+	deformation = deformation or import("goluwa/render3d/animation/deformation.lua")
+	atmosphere = atmosphere or import("goluwa/render3d/sky/atmosphere.lua")
+	bend_pipeline = EasyPipelineCompute.New{
+		Name = "cluster_rt_bend",
+		LocalSize = {x = BEND_LOCAL_SIZE, y = 1, z = 1},
+		Block = {
+			{"jobs", "uint64_t"},
+			{"tlas", "uint64_t"},
+			{"pools", "uint64_t"},
+			{"bent_items", "uint64_t"},
+			{"counters", "uint64_t"},
+			{"bent_positions", "uint64_t"},
+			{"bent_args", "uint64_t"},
+			{"camera_position", "vec4"},
+			{"pixel_scale", "float"},
+			{"time", "float"},
+			{"prev_time", "float"},
+			{"detail_time", "float"},
+			{"prev_detail_time", "float"},
+		},
+		Write = function(self, block)
+			local position, pixel_scale = deformation.GetView()
+			block.jobs = state.jobs_address
+			block.tlas = import("goluwa/render3d/scene/instances.lua").GetTables():GetAddress()
+			block.pools = deformed_copies.GetPoolsAddress()
+			block.bent_items = state.bent_items:GetDeviceAddress()
+			block.counters = state.bent_counters:GetDeviceAddress()
+			block.bent_positions = state.bent_positions:GetDeviceAddress()
+			block.bent_args = state.bent_args:GetDeviceAddress()
+			block.camera_position[0] = position.x
+			block.camera_position[1] = position.y
+			block.camera_position[2] = position.z
+			block.pixel_scale = pixel_scale
+			block.time = atmosphere.GetWindTime()
+			block.prev_time = atmosphere.GetPreviousWindTime()
+			block.detail_time = atmosphere.GetWindDetailTime()
+			block.prev_detail_time = atmosphere.GetPreviousWindDetailTime()
+			return block
+		end,
+		Shader = [[
+			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+			]] .. JOB_GLSL .. cluster_rt.TRIANGLE_CLUSTER_ARGS_GLSL .. deformed_copies.POOL_GLSL .. [[
+			struct tlas_instance {
+				float m[12];
+				uint custom_and_mask;
+				uint flags;
+				uint64_t blas;
+			};
+			struct cluster_instantiate_args {
+				uint cluster_id_offset;
+				uint geometry_index_offset;
+				uint64_t template_address;
+				uint64_t vertex_buffer;
+				uint64_t vertex_stride;
+			};
+
+			layout(buffer_reference, scalar) readonly buffer JobArray { cluster_job j[]; };
+			layout(buffer_reference, scalar) readonly buffer TLASArray { tlas_instance t[]; };
+			layout(buffer_reference, scalar) readonly buffer BendPools { bend_pool p[]; };
+			layout(buffer_reference, scalar) readonly buffer BentItems { uvec4 i[]; };
+			layout(buffer_reference, scalar) readonly buffer Counters { uint c[]; };
+			layout(buffer_reference, scalar) readonly buffer StaticArgs { cluster_triangle_args a[]; };
+			layout(buffer_reference, scalar) readonly buffer TemplateArray { uint64_t a[]; };
+			layout(buffer_reference, scalar) readonly buffer VertexIds { uint v[]; };
+			layout(buffer_reference, scalar) writeonly buffer BentPositions { float v[]; };
+			layout(buffer_reference, scalar) writeonly buffer InstantiateArgs { cluster_instantiate_args a[]; };
+			layout(buffer_reference, scalar) readonly buffer BendSource { float v[]; };
+
+			]] .. vertex_layout.BuildGlslAccessors("bend_source", "BendSource") .. [[
+
+			bend_pool_animation vertex_animation;
+			mat4 bend_world;
+
+			]] .. deformation.BuildGlsl("bend_world", "compute.camera_position.xyz", "compute.pixel_scale") .. [[
+
+			void main() {
+				uint g = gl_WorkGroupID.y * ]] .. ROW .. [[u + gl_WorkGroupID.x;
+
+				if (g >= Counters(compute.counters).c[0]) return;
+
+				uvec4 item = BentItems(compute.bent_items).i[g];
+				cluster_job job = JobArray(compute.jobs).j[item.x];
+				cluster_triangle_args arg = StaticArgs(job.args).a[item.y];
+				uint count = (arg.counts >> 9u) & 511u;
+				uint first = uint((arg.vertex_buffer - job.positions) / 12ul);
+
+				if (gl_LocalInvocationID.x == 0u) {
+					cluster_instantiate_args a;
+					a.cluster_id_offset = 0u;
+					a.geometry_index_offset = 0u;
+					a.template_address = TemplateArray(job.templates).a[item.y];
+					a.vertex_buffer = compute.bent_positions + uint64_t(item.w) * 12ul;
+					a.vertex_stride = 12ul;
+					InstantiateArgs(compute.bent_args).a[g] = a;
+				}
+
+				vertex_animation = BendPools(compute.pools).p[job.bend_pool].animation;
+				vertex_animation.Time = compute.time;
+				vertex_animation.PrevTime = compute.prev_time;
+				vertex_animation.DetailTime = compute.detail_time;
+				vertex_animation.PrevDetailTime = compute.prev_detail_time;
+				tlas_instance t = TLASArray(compute.tlas).t[job.instance];
+				bend_world = mat4(
+					vec4(t.m[0], t.m[4], t.m[8], 0.0),
+					vec4(t.m[1], t.m[5], t.m[9], 0.0),
+					vec4(t.m[2], t.m[6], t.m[10], 0.0),
+					vec4(t.m[3], t.m[7], t.m[11], 1.0)
+				);
+				mat3 to_local = inverse(mat3(bend_world));
+				BendSource source = BendSource(job.source);
+				VertexIds ids = VertexIds(job.vertex_ids);
+				BentPositions positions = BentPositions(compute.bent_positions);
+
+				for (uint v = gl_LocalInvocationID.x; v < count; v += ]] .. BEND_LOCAL_SIZE .. [[u) {
+					uint vertex = ids.v[first + v];
+					vec3 position = bend_source_position(source, vertex);
+					position += to_local * deform(position, bend_source_normal(source, vertex), vertex, bend_world, false).offset;
+					uint at = (item.w + v) * 3u;
+					positions.v[at] = position.x;
+					positions.v[at + 1u] = position.y;
+					positions.v[at + 2u] = position.z;
+				}
+			}
+		]],
+	}
+	return bend_pipeline
+end
+
+local function get_scatter_pipeline()
+	if scatter_pipeline then return scatter_pipeline end
+
+	scatter_pipeline = EasyPipelineCompute.New{
+		Name = "cluster_rt_bent_refs",
+		LocalSize = {x = 64, y = 1, z = 1},
+		Block = {
+			{"bent_items", "uint64_t"},
+			{"counters", "uint64_t"},
+			{"bent_clas", "uint64_t"},
+			{"refs", "uint64_t"},
+		},
+		Write = function(self, block)
+			block.bent_items = state.bent_items:GetDeviceAddress()
+			block.counters = state.bent_counters:GetDeviceAddress()
+			block.bent_clas = state.bent_clas_addresses:GetDeviceAddress()
+			block.refs = state.refs_address
+			return block
+		end,
+		Shader = [[
+			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+			layout(buffer_reference, scalar) readonly buffer BentItems { uvec4 i[]; };
+			layout(buffer_reference, scalar) readonly buffer Counters { uint c[]; };
+			layout(buffer_reference, scalar) readonly buffer AddressArray { uint64_t a[]; };
+			layout(buffer_reference, scalar) writeonly buffer RefArray { uint64_t a[]; };
+
+			void main() {
+				uint g = gl_GlobalInvocationID.x;
+
+				if (g >= Counters(compute.counters).c[0]) return;
+
+				RefArray(compute.refs).a[BentItems(compute.bent_items).i[g].z] = AddressArray(compute.bent_clas).a[g];
+			}
+		]],
+	}
+	return scatter_pipeline
 end
 
 local function power_of_two(value, minimum)
@@ -636,6 +1094,92 @@ local function ensure_capacity(job_count, ref_count, max_refs, instance_capacity
 	end
 end
 
+-- every cluster of every bending job could be in its cut, so the bent buffers hold that many and the gpu never runs out
+local function ensure_bent_capacity(items, vertices, triangles, max_triangles, max_vertices)
+	if items == 0 then return end
+
+	if
+		items <= (
+			state.bent_capacity or
+			0
+		)
+		and
+		vertices <= state.bent_vertex_capacity and
+		triangles <= state.bent_triangle_capacity and
+		max_triangles <= state.bent_max_triangles and
+		max_vertices <= state.bent_max_vertices
+	then
+		return
+	end
+
+	render.GetDevice():WaitIdle()
+	state.bent_capacity = math.max(state.bent_capacity or 0, power_of_two(items, 256))
+	state.bent_vertex_capacity = math.max(state.bent_vertex_capacity or 0, power_of_two(vertices, 4096))
+	state.bent_triangle_capacity = math.max(state.bent_triangle_capacity or 0, power_of_two(triangles, 4096))
+	state.bent_max_triangles = math.max(state.bent_max_triangles or 0, max_triangles)
+	state.bent_max_vertices = math.max(state.bent_max_vertices or 0, max_vertices)
+
+	for _, key in ipairs{
+		"bent_items",
+		"bent_positions",
+		"bent_args",
+		"bent_clas_addresses",
+		"bent_counters",
+	} do
+		if state[key] then state[key]:Remove() end
+	end
+
+	for _, buffer in ipairs(state.bent_clas or {}) do
+		buffer:Remove()
+	end
+
+	local addressed = {
+		"shader_device_address",
+		"storage_buffer",
+		"acceleration_structure_build_input_read_only_khr",
+	}
+	state.bent_items = create_buffer(state.bent_capacity * BENT_ITEM_BYTES, addressed, "cluster_rt_bent_items")
+	state.bent_positions = create_buffer(state.bent_vertex_capacity * 12, addressed, "cluster_rt_bent_positions")
+	state.bent_args = create_buffer(state.bent_capacity * INSTANTIATE_ARGS_BYTES, addressed, "cluster_rt_bent_args")
+	state.bent_clas_addresses = create_buffer(state.bent_capacity * 8, addressed, "cluster_rt_bent_clas_addresses")
+	state.bent_counters = create_buffer(
+		16,
+		{
+			"shader_device_address",
+			"storage_buffer",
+			"transfer_dst",
+			"acceleration_structure_build_input_read_only_khr",
+		},
+		"cluster_rt_bent_counters"
+	)
+	local commands = cluster_rt.NewCommands(cluster_rt.OP_INSTANTIATE_TRIANGLE_CLUSTER, state.bent_capacity)
+	commands[0].input.flags = BUILD_PREFER_FAST_TRACE + BUILD_ALLOW_CLUSTER_OPACITY_MICROMAPS
+	local triangle_input = TriangleInput()
+	triangle_input[0].sType = vk.VkStructureType.VK_STRUCTURE_TYPE_CLUSTER_ACCELERATION_STRUCTURE_TRIANGLE_CLUSTER_INPUT_NV
+	triangle_input[0].vertexFormat = FORMAT_R32G32B32_SFLOAT
+	triangle_input[0].maxGeometryIndexValue = 0
+	triangle_input[0].maxClusterUniqueGeometryCount = 1
+	triangle_input[0].maxClusterTriangleCount = state.bent_max_triangles
+	triangle_input[0].maxClusterVertexCount = state.bent_max_vertices
+	triangle_input[0].maxTotalTriangleCount = state.bent_triangle_capacity
+	triangle_input[0].maxTotalVertexCount = state.bent_vertex_capacity
+	triangle_input[0].minPositionTruncateBitCount = 0
+	commands[0].input.opInput.pTriangleClusters = triangle_input
+	local size, scratch_size = cluster_rt.GetBuildSizes(commands[0].input)
+	state.bent_commands = commands
+	state.bent_triangle_input = triangle_input
+	state.bent_scratch_size = scratch_size
+	state.bent_clas = {}
+
+	for i = 1, RING do
+		state.bent_clas[i] = create_buffer(
+			size,
+			{"acceleration_structure_storage_khr", "shader_device_address"},
+			"cluster_rt_bent_clas"
+		)
+	end
+end
+
 local function build_jobs()
 	local instances = import("goluwa/render3d/scene/instances.lua")
 	local tlas_table = instances.GetTables()
@@ -649,19 +1193,32 @@ local function build_jobs()
 
 	local list = {}
 	local pairs_total, refs_total, max_refs = 0, 0, 0
+	local bent_items, bent_vertices, bent_triangles = 0, 0, 0
+	local max_triangles, max_vertices = 0, 0
 
 	for id, polygon3d in pairs(rows) do
 		local hierarchy = hierarchies[polygon3d]
 
 		if hierarchy and hierarchy.built then
-			list[#list + 1] = {id = id, hierarchy = hierarchy}
+			local bend = bends[id]
+			list[#list + 1] = {id = id, hierarchy = hierarchy, bend = bend}
 			pairs_total = pairs_total + hierarchy.record_count
 			refs_total = refs_total + hierarchy.sub_count
 			max_refs = math.max(max_refs, hierarchy.sub_count)
+
+			if bend then
+				bent_items = bent_items + hierarchy.sub_count
+				bent_vertices = bent_vertices + hierarchy.position_total
+				bent_triangles = bent_triangles + hierarchy.triangle_total
+				max_triangles = math.max(max_triangles, hierarchy.max_cluster_triangles)
+				max_vertices = math.max(max_vertices, hierarchy.max_cluster_vertices)
+			end
 		end
 	end
 
 	ensure_capacity(#list, refs_total, max_refs, tlas_table.capacity)
+	ensure_bent_capacity(bent_items, bent_vertices, bent_triangles, max_triangles, max_vertices)
+	state.has_bent = bent_items > 0
 
 	table.sort(list, function(a, b)
 		return a.id < b.id
@@ -684,6 +1241,22 @@ local function build_jobs()
 		job.sub_ranges = hierarchy.sub_ranges_address
 		job.clas_addresses = hierarchy.clas_addresses_address
 		job.ref_base = ref_base
+		local omm = micromaps[item.id] or 0
+
+		if omm ~= 0 then
+			local set = acquire_built(hierarchy, omm, OP_BUILD_TRIANGLE_CLUSTER)
+
+			if set.built then job.clas_addresses = set.address end
+		end
+
+		job.bend_pool = item.bend and item.bend.pool or 0
+		job.args = hierarchy.args_address
+		job.templates = item.bend and
+			acquire_built(hierarchy, omm, cluster_rt.OP_BUILD_TRIANGLE_CLUSTER_TEMPLATE).address or
+			0
+		job.vertex_ids = hierarchy.vertex_ids_address
+		job.positions = hierarchy.positions_address
+		job.source = item.bend and item.bend.source or 0
 		infos[i - 1].count = 0
 		infos[i - 1].stride = 8
 		infos[i - 1].address = state.refs_address + ref_base * 8
@@ -719,9 +1292,13 @@ function cluster_rt.Build(cmd)
 
 	if not next(rows) then return end
 
+	check_micromaps()
 	build_jobs()
 
 	if state.job_count == 0 then return end
+
+	-- jobs made before a set was built point at the plain one
+	if build_pending_templates(cmd) then row_serial = row_serial + 1 end
 
 	local slot = state.slots[system.GetFrameNumber() % RING + 1]
 	cmd:PipelineBarrier{
@@ -744,17 +1321,51 @@ function cluster_rt.Build(cmd)
 		state.job_of_dirty = false
 	end
 
+	if state.has_bent then cmd:FillBuffer(state.bent_counters, 0, 16, 0) end
+
 	cmd:PipelineBarrier{srcStage = "transfer", dstStage = "compute", memoryBarrier = true}
 	get_select_pipeline():Dispatch(cmd, math.ceil(state.pair_count / 64), 1, 1, 1)
+
+	if state.has_bent then
+		local cmd_build = render.GetDevice():GetExtension("vkCmdBuildClusterAccelerationStructureIndirectNV")
+		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
+		local groups = state.bent_capacity
+		get_bend_pipeline():Dispatch(cmd, math.min(groups, ROW), math.ceil(groups / ROW), 1, 1)
+		cmd:PipelineBarrier{
+			srcStage = "compute",
+			dstStage = "acceleration_structure_build_khr",
+			memoryBarrier = true,
+		}
+		local bent = state.bent_commands
+		bent[0].input.opInput.pTriangleClusters = state.bent_triangle_input
+		bent[0].dstImplicitData = state.bent_clas[system.GetFrameNumber() % RING + 1]:GetDeviceAddress()
+		bent[0].scratchData = ensure_scratch(math.max(state.bent_scratch_size, state.blas_scratch_size)):GetDeviceAddress()
+		bent[0].dstAddressesArray.deviceAddress = state.bent_clas_addresses:GetDeviceAddress()
+		bent[0].dstAddressesArray.stride = 8
+		bent[0].dstAddressesArray.size = state.bent_capacity * 8
+		bent[0].srcInfosArray.deviceAddress = state.bent_args:GetDeviceAddress()
+		bent[0].srcInfosArray.stride = INSTANTIATE_ARGS_BYTES
+		bent[0].srcInfosArray.size = state.bent_capacity * INSTANTIATE_ARGS_BYTES
+		bent[0].srcInfosCount = state.bent_counters:GetDeviceAddress()
+		cmd_build(cmd.ptr[0], bent)
+		cmd:PipelineBarrier{
+			srcStage = "acceleration_structure_build_khr",
+			dstStage = "compute",
+			memoryBarrier = true,
+		}
+		get_scatter_pipeline():Dispatch(cmd, math.ceil(state.bent_capacity / 64), 1, 1, 1)
+	end
+
+	-- the bottom level build reuses the scratch the instantiation just wrote
 	cmd:PipelineBarrier{
-		srcStage = "compute",
+		srcStage = {"compute", "acceleration_structure_build_khr"},
 		dstStage = "acceleration_structure_build_khr",
 		memoryBarrier = true,
 	}
 	local commands = state.blas_commands
 	commands[0].input.opInput.pClustersBottomLevel = state.blas_bottom
 	commands[0].dstImplicitData = slot.storage:GetDeviceAddress()
-	commands[0].scratchData = ensure_scratch(state.blas_scratch_size):GetDeviceAddress()
+	commands[0].scratchData = ensure_scratch(math.max(state.blas_scratch_size, state.bent_scratch_size or 0)):GetDeviceAddress()
 	commands[0].dstAddressesArray.deviceAddress = slot.addresses:GetDeviceAddress()
 	commands[0].dstAddressesArray.stride = 8
 	commands[0].dstAddressesArray.size = state.job_capacity * 8
