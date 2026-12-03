@@ -23,6 +23,8 @@ local meshes = import("goluwa/render3d/scene/meshes.lua")
 local index_pool = import("goluwa/render3d/model/index_pool.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
+local Matrix44 = import("goluwa/structs/matrix44.lua")
+local event = import("goluwa/event.lua")
 local PIXELS_PER_RADIAN = 1080 / (2 * math.tan(math.rad(60) / 2))
 
 local function icosphere(subdivisions, bend)
@@ -924,6 +926,142 @@ T.Test3D("Graphics render3d cluster lod draws the grown pieces of a coarse cut",
 	T(result.commands > 0)["=="](true)
 	T(result.triangles < index_count / 3)["=="](true)
 	entity:Remove()
+end)
+
+T.Test3D("Graphics render3d cluster lod draws and casts the cut of every gpu written stream instance", function(draw)
+	local DISTANCES = {10, 30, 90, 270}
+	local camera = render3d.GetCamera()
+	camera:SetFOV(math.rad(60))
+	camera:SetNearZ(0.1)
+	camera:SetFarZ(1000)
+	camera:SetPosition(Vec3(0, 0, 0))
+	camera:SetRotation(Quat():Identity())
+	local vertices, vertex_count, indices, index_count = card_field(3000)
+	local polygon = Polygon3D.New()
+	polygon:UploadVertexArray(vertices, vertex_count, indices, index_count, true)
+	local material = Material.New()
+	material:SetAlphaTest(true)
+	local mesh_row = meshes.Get(polygon.mesh)
+	meshes.EnsureRaster(mesh_row)
+	local stream = scene_draw.CreateStream{
+		parts = {
+			{
+				mesh = polygon.mesh,
+				material = material,
+				polygon3d = polygon,
+				mesh_row = mesh_row,
+			},
+		},
+		bounds = {0, 4, 0, 7},
+		room = 16,
+		shadow_room = 16,
+	}
+	local positions = {}
+
+	for i, d in ipairs(DISTANCES) do
+		positions[i] = string.format("vec3(0.0, -4.0, %f)", -d)
+	end
+
+	local producer = EasyPipelineCompute.New{
+		Name = "cluster_lod_test_stream_producer",
+		DescriptorSetCount = 1,
+		LocalSize = {x = 64, y = 1, z = 1},
+		Block = {
+			{"streams", "uint64_t"},
+			{"stream", "int"},
+		},
+		Write = function(self, block)
+			block.streams = self.streams
+			block.stream = self.stream
+			return block
+		end,
+		CustomDeclarations = [[
+			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+			#extension GL_EXT_buffer_reference : require
+			#extension GL_EXT_scalar_block_layout : require
+		]] .. scene_draw.STREAM_GLSL,
+		Shader = [[
+			const vec3 positions[]] .. #positions .. [[] = vec3[](]] .. table.concat(positions, ", ") .. [[);
+
+			void main() {
+				uint i = gl_GlobalInvocationID.x;
+
+				if (i >= ]] .. #positions .. [[u) return;
+
+				mat4 world = mat4(1.0);
+				world[3] = vec4(positions[i], 1.0);
+				scene_stream_append(compute.streams, uint(compute.stream), 0u, world);
+				scene_stream_append(compute.streams, uint(compute.stream), 1u, world);
+			}
+		]],
+	}
+
+	event.AddListener("PreSceneBuild", "cluster_lod_test_stream", function(cmd)
+		producer.streams = scene_draw.BeginStreams(cmd)
+		producer.stream = stream.index
+		producer:Dispatch(cmd, 1, 1, 1, 1)
+	end)
+
+	local started = system.GetTime()
+
+	while not cluster_lod.GetState(polygon) do
+		thread_pool.Update()
+		draw()
+		threads.sleep(5)
+		T(system.GetTime() - started < 25)["=="](true)
+	end
+
+	for _ = 1, 4 do
+		draw()
+	end
+
+	T(stream.parts[1].cluster ~= nil)["=="](true)
+	T(stream.parts[1].mesh)["=="](polygon.mesh)
+	local result = scene_draw.ReadBackCull(0)
+	local triangles_at = {}
+	local commands = 0
+
+	for _, entry in ipairs(result.by_group[stream.parts[1].group.id] or {}) do
+		local z = math.floor(-entry.world[12] + 0.5)
+		triangles_at[z] = (triangles_at[z] or 0) + entry.index_count / 3
+		commands = commands + 1
+	end
+
+	T(commands > #DISTANCES)["=="](true)
+
+	for i, d in ipairs(DISTANCES) do
+		T((triangles_at[d] or 0) > 0)["=="](true)
+		T(triangles_at[d] <= index_count / 3)["=="](true)
+
+		if i > 1 then T(triangles_at[d] < triangles_at[DISTANCES[i - 1]])["=="](true) end
+	end
+
+	local planes = ffi.new("float[24]")
+
+	local function set(i, x, y, z, d)
+		planes[i * 4], planes[i * 4 + 1], planes[i * 4 + 2], planes[i * 4 + 3] = x, y, z, d
+	end
+
+	set(0, 1, 0, 0, 100)
+	set(1, -1, 0, 0, 100)
+	set(2, 0, 1, 0, 100)
+	set(3, 0, -1, 0, 100)
+	set(4, 0, 0, -1, 1000)
+	set(5, 0, 0, 1, 1000)
+	local buffers = scene_draw.NewShadowBuffers()
+	local cmd = render.GetCommandPool():AllocateCommandBuffer()
+	cmd:Begin()
+	local count = scene_draw.CullShadow(cmd, buffers, planes, Vec3(0, 0, 0), 0, Matrix44())
+	cmd:End()
+	render.SubmitAndWait(cmd)
+	local shadow = scene_draw.ReadBackShadowCull(buffers, count)
+	T(shadow.streamed > #DISTANCES)["=="](true)
+	scene_draw.RemoveShadowBuffers(buffers)
+	cmd:Remove()
+	event.RemoveListener("PreSceneBuild", "cluster_lod_test_stream")
+	draw()
+	scene_draw.RemoveStream(stream)
+	draw()
 end)
 
 T.Test("cluster lod never spreads a simplified sheet over its holes by more than the error it claims", function()

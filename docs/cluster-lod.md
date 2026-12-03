@@ -30,6 +30,8 @@ A related path, cluster streaming (`scene/cluster_stream.lua`, `cluster_stream/`
 - `scene/draw.lua`: a polygon in cluster mode has one group that the row cull skips; `scene_cluster_cull` (one thread per row and cluster) writes one indirect command per visible cluster into the buffers the multi draw already reads. It follows the row cull because it needs the row's seen stamp, and it repeats the row's discrete LOD choice.
 - Command space per set is `group_capacity + CLUSTER_COMMANDS`; the cluster pass undoes its count on overflow so the finalize pass cannot write out of its region.
 - Shadow maps cast the same cut (`scene_shadow_cluster_cull`, after the shadow finalize, one command per cluster), not the whole mesh. Clusters behind the camera, which only cast shadows or get traced, take the cut by distance. Cascades that are not redrawn every frame keep the cut of the frame they were drawn in.
+- Draw streams (scatter) take the same path for parts whose polygon is clustered: the part draws the polygon's own mesh and gets a clustered group. The stream cull places each instance once, as for any part, and lists `(slot, part)` for each clustered part in a list sized by the stream's room (an exact bound). `scene_stream_cluster_cull` runs one workgroup per listed instance over the part's clusters and writes one command per cluster of the cut, all pointing at that one slot, so no matrix is copied. Shadows do the same per cascade (`scene_shadow_stream_cluster_cull`) with the camera's cut. Parts are re-synced in `BeginStreams` when a hierarchy finishes (its mesh may have grown).
+- Stream commands share the `CLUSTER_COMMANDS` space with rows; past it clusters are dropped for the frame.
 
 ## Ray tracing
 
@@ -37,6 +39,7 @@ A related path, cluster streaming (`scene/cluster_stream.lua`, `cluster_stream/`
 - The cluster id is the cluster's first triangle in the index pool, so `scene_query_primitive` (`hit.lua`) turns a hit into a pool triangle and the instance's cluster mesh row (`meshes.GetClusterRow`). Every place that reads a hit's primitive must use `scene_query_primitive`.
 - Without the extension, `cluster_lod.BuildCuts` makes a few uniform-error cuts as index buffers over the same vertices, and `bridge.UpdateVisual` adds a ray only row per cut (`meshes.GetCut`) beside the full detail row, which gets `FLAG_RT_LOD` so raster passes ignore the ray-only level fields. These cuts switch by distance at a reference projection, so they only approximate the raster's cut.
 - Bending materials keep the fixed cuts, since their BLAS copies are bent per frame.
+- Traced stream rows of a clustered part pick the coarsest fixed cut whose error at the instance's distance is under the budget (the ray part carries the cuts' mesh rows, scene parts and errors), so rays never see a finer surface than the raster draws.
 
 ## Inspecting
 

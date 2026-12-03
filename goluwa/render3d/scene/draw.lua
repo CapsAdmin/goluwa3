@@ -256,6 +256,7 @@ local function acquire_stream_group(part)
 			first_polygon3d = part.polygon3d,
 			mesh_row = part.mesh_row,
 			set = part.set,
+			cluster = part.cluster,
 			stream = true,
 			rows = 0,
 			room = 0,
@@ -959,9 +960,14 @@ local function get_stream_cull_pipeline()
 			{"viewport_height", "float"},
 			{"occlusion_max_mip", "int"},
 			{"occlusion_depth_bias", "float"},
+			{"cluster_list", "uint64_t"},
+			{"cluster_list_capacity", "int"},
 		},
 		Write = function(self, block)
 			write_view(block, true)
+			local cluster_list = state.stream_cluster_list
+			block.cluster_list = cluster_list and cluster_list.address or 0
+			block.cluster_list_capacity = cluster_list and cluster_list.list_capacity or 0
 			return block
 		end,
 		CustomDeclarations = [[
@@ -996,7 +1002,17 @@ local function get_stream_cull_pipeline()
 				world[2][3] = 0.0;
 				mat4 prev = world;
 				prev[0][3] = -1.0;
-				place(SceneStreamParts(h.parts).p[s.first_part], view_area(radius_pixels), world, prev);
+				uint at = place(SceneStreamParts(h.parts).p[s.first_part], view_area(radius_pixels), world, prev);
+
+				if (at == 0xFFFFFFFFu || compute.cluster_list_capacity == 0) return;
+
+				for (uint j = 0u; j < s.part_count; j++) {
+					if (SceneStreamPartClusters(h.part_clusters).c[s.first_part + j].y == 0u) continue;
+
+					uint e = atomicAdd(SceneStreamClusterList(compute.cluster_list).n, 1u);
+
+					if (e < uint(compute.cluster_list_capacity)) SceneStreamClusterList(compute.cluster_list).e[e] = uvec2(at, s.first_part + j);
+				}
 			}
 		]],
 	}
@@ -1205,6 +1221,99 @@ local function get_cluster_pipeline()
 		]],
 	}
 	return cluster_pipeline
+end
+
+local STREAM_CLUSTER_GLSL = [[
+			layout(buffer_reference, std430) readonly buffer WorldReadArray { mat4 w[]; };
+
+			float stream_world_scale(mat4 world) {
+				return sqrt(max(dot(world[0].xyz, world[0].xyz), max(dot(world[1].xyz, world[1].xyz), dot(world[2].xyz, world[2].xyz))));
+			}
+
+			bool stream_cluster_in_cut(cluster_record c, mat3 basis, vec3 origin, float scale) {
+				if (!cluster_lod_fine_enough(c.error * scale, basis * c.lod.xyz + origin, c.lod.w * scale)) return false;
+
+				return c.parent_error >= 1e29 || !cluster_lod_fine_enough(c.parent_error * scale, basis * c.parent.xyz + origin, c.parent.w * scale);
+			}
+]]
+local stream_cluster_pipeline
+
+-- each listed stream instance of a clustered part draws the clusters of its cut, all from the one slot the stream cull gave it
+local function get_stream_cluster_pipeline()
+	if stream_cluster_pipeline then return stream_cluster_pipeline end
+
+	stream_cluster_pipeline = EasyPipelineCompute.New{
+		Name = "scene_stream_cluster_cull",
+		DescriptorSetCount = 1,
+		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
+		Block = {
+			{"args", "uint64_t"},
+			{"camera_position", "vec3"},
+			{"capacity", "int"},
+			{"cluster_capacity", "int"},
+			{"frustum_planes", "vec4", 6},
+			{"view_w_row", "vec4"},
+			{"view_y_row", "vec4"},
+			{"viewport_height", "float"},
+			{"culling_enabled", "int"},
+			{"cluster_list", "uint64_t"},
+			{"cluster_list_capacity", "int"},
+			unpack(cluster_lod.VIEW_BLOCK),
+		},
+		Write = function(self, block)
+			write_view(block)
+			block.capacity = state.command_capacity
+			block.cluster_capacity = CLUSTER_COMMANDS
+			block.cluster_list = state.stream_cluster_list.address
+			block.cluster_list_capacity = state.stream_cluster_list.list_capacity
+			cluster_lod.WriteView(block)
+			return block
+		end,
+		CustomDeclarations = DRAW_DECLARATIONS .. draw.STREAM_GLSL,
+		Shader = VIEW_CULL_GLSL .. cluster_lod.GetViewGLSL("compute") .. STREAM_CLUSTER_GLSL .. [[
+			void main() {
+				uint e = gl_WorkGroupID.x;
+
+				if (e >= min(SceneStreamClusterList(compute.cluster_list).n, uint(compute.cluster_list_capacity))) return;
+
+				scene_stream_header h = SceneStreamHeader(ARGS.streams).h;
+				uvec2 entry = SceneStreamClusterList(compute.cluster_list).e[e];
+				uvec2 range = SceneStreamPartClusters(h.part_clusters).c[entry.y];
+				uint group_id = SceneStreamParts(h.parts).p[entry.y];
+				group_record group = GroupArray(ARGS.group_table).g[group_id];
+				mat4 world = WorldReadArray(ARGS.worlds).w[entry.x];
+				mat3 basis = mat3(world);
+				vec3 origin = world[3].xyz;
+				float scale = stream_world_scale(world);
+
+				for (uint k = gl_LocalInvocationID.x; k < range.y; k += ]] .. LOCAL_SIZE .. [[u) {
+					cluster_record c = ClusterArray(ARGS.clusters).c[range.x + k];
+					vec3 center = basis * c.bounds.xyz + origin;
+					float radius = c.bounds.w * scale;
+
+					if (compute.culling_enabled != 0 && outside_view(center, radius)) continue;
+
+					if (!stream_cluster_in_cut(c, basis, origin, scale)) continue;
+
+					float depth = view_depth(center);
+					float area = view_area(depth > radius ? view_pixels(center, radius) : 1e18);
+					float density = float(c.index_count / 3u) / area;
+					uint variant = density >= ARGS.ids_density && (group.set & GROUP_CLASSIC_ONLY) == 0u ? ARGS.ids_remap[GROUP_VARIANT(group)] : ARGS.remap[GROUP_VARIANT(group)];
+					uint set = variant * 2u + (group.set & 1u);
+					uint index = atomicAdd(CountArray(ARGS.counts).n[set], 1u);
+
+					if (index >= uint(compute.cluster_capacity)) {
+						atomicAdd(CountArray(ARGS.counts).n[set], 0xFFFFFFFFu);
+						continue;
+					}
+
+					CommandArray(ARGS.commands).c[uint(compute.capacity) * set + index] = draw_command(c.index_count, 1u, c.first_index, 0, entry.x);
+					GroupIdArray(ARGS.draw_groups).g[uint(compute.capacity) * set + index] = group_id;
+				}
+			}
+		]],
+	}
+	return stream_cluster_pipeline
 end
 
 local function create_finalize_pipeline(name, declarations, write)
@@ -1468,17 +1577,22 @@ local MAX_STREAM_PARTS = 16384
 local STREAM_RING = 4
 local NO_SLOT = 0xFFFFFFFF
 local StreamHeader = ffi.typeof([[struct {
-	uint64_t inputs, counts, records, parts, view_blocks, shadow_blocks, ray_parts;
-	uint32_t view_block_count, shadow_block_count, pad[4];
+	uint64_t inputs, counts, records, parts, view_blocks, shadow_blocks, ray_parts, part_clusters;
+	uint32_t view_block_count, shadow_block_count, pad[2];
 }]])
 local StreamRecord = ffi.typeof([[struct {
 	uint32_t first, room, shadow_first, shadow_room, first_part, part_count, flags, rows, pad[4];
 	float bounds[4];
 }]])
-local RayPart = ffi.typeof([[struct {
-	uint32_t mesh_row, material_row, record_flags, mask_flags, part;
-}]])
-local STREAM_RING_BYTES = ffi.sizeof(StreamHeader) + ffi.sizeof(StreamRecord) * MAX_STREAMS + 4 * MAX_STREAM_PARTS + ffi.sizeof(RayPart) * MAX_STREAM_PARTS
+local STREAM_RAY_CUTS = 3
+local RayPart = ffi.typeof(
+	[[struct {
+	uint32_t mesh_row, material_row, record_flags, mask_flags, part, cut_count;
+	uint32_t cut_rows[]] .. STREAM_RAY_CUTS .. [[], cut_parts[]] .. STREAM_RAY_CUTS .. [[];
+	float cut_errors[]] .. STREAM_RAY_CUTS .. [[];
+}]]
+)
+local STREAM_RING_BYTES = ffi.sizeof(StreamHeader) + ffi.sizeof(StreamRecord) * MAX_STREAMS + 4 * MAX_STREAM_PARTS + ffi.sizeof(RayPart) * MAX_STREAM_PARTS + 8 * MAX_STREAM_PARTS
 pvars.StartGroup("Rendering", "Ray traced scene", {store = false})
 local rays_enabled = pvars.Setup2{
 	key = "r_rt_streams",
@@ -1501,9 +1615,10 @@ draw.STREAM_GLSL = [[
 		uint64_t view_blocks;
 		uint64_t shadow_blocks;
 		uint64_t ray_parts;
+		uint64_t part_clusters;
 		uint view_block_count;
 		uint shadow_block_count;
-		uvec4 pad;
+		uvec2 pad;
 	};
 
 	struct scene_stream_record {
@@ -1522,6 +1637,8 @@ draw.STREAM_GLSL = [[
 	layout(buffer_reference, scalar) readonly buffer SceneStreamHeader { scene_stream_header h; };
 	layout(buffer_reference, scalar) readonly buffer SceneStreamRecords { scene_stream_record s[]; };
 	layout(buffer_reference, scalar) readonly buffer SceneStreamParts { uint p[]; };
+	layout(buffer_reference, scalar) readonly buffer SceneStreamPartClusters { uvec2 c[]; };
+	layout(buffer_reference, scalar) buffer SceneStreamClusterList { uint n; uint pad[3]; uvec2 e[]; };
 	layout(buffer_reference, scalar) readonly buffer SceneStreamBlocks { uvec2 b[]; };
 	layout(buffer_reference, std430) buffer SceneStreamInputs { mat4 w[]; };
 	layout(buffer_reference, scalar) buffer SceneStreamCounts { uint n[]; };
@@ -1603,14 +1720,23 @@ local function free_ray_rows(stream)
 end
 
 local scene_parts, materials
-
 -- stream inputs and slots are rewritten every frame, so a layout change packs them all again instead of keeping free rooms
+local stream_cluster_room, stream_shadow_cluster_room = 0, 0
+
 local function pack_streams()
 	if packed_serial == stream_layout_serial then return end
 
 	input_space, stream_space, stream_shadow_space = 0, 0, 0
+	stream_cluster_room, stream_shadow_cluster_room = 0, 0
 
 	for _, stream in pairs(streams) do
+		for _, part in ipairs(stream.parts) do
+			if part.cluster then
+				stream_cluster_room = stream_cluster_room + stream.room
+				stream_shadow_cluster_room = stream_shadow_cluster_room + stream.shadow_room
+			end
+		end
+
 		stream.first = input_space
 		stream.shadow_first = input_space + stream.room
 		input_space = input_space + stream.room + stream.shadow_room
@@ -1639,6 +1765,47 @@ local function pack_streams()
 	packed_serial = stream_layout_serial
 end
 
+local function release_stream_ray_cuts(part)
+	for _, cut in ipairs(part.ray_cuts or {}) do
+		scene_parts.Release(cut.scene_part, true)
+	end
+
+	part.ray_cuts = nil
+end
+
+-- rays trace a clustered part through the uniform cuts, picked by distance, so they never see a finer surface than the raster draws
+local function acquire_stream_ray_cuts(part)
+	if not part.scene_part or not part.cluster then return end
+
+	part.ray_cuts = {}
+
+	for i, cut in ipairs(part.cluster.cuts) do
+		if i > STREAM_RAY_CUTS then break end
+
+		cut.row = cut.row or meshes.GetCut(part.mesh_row, cut.index_buffer, cut.triangles)
+		part.ray_cuts[i] = {
+			error = cut.error,
+			row = cut.row,
+			scene_part = scene_parts.Acquire(cut.row, part.material, part.polygon3d, nil, true),
+		}
+	end
+end
+
+-- a clustered part draws the polygon's own mesh, which the hierarchy may have given vertices of its own
+local function get_stream_part_cluster(part)
+	local cluster = get_cluster_state(part.material, part.polygon3d, true, false)
+
+	if not cluster then return nil, part.mesh, part.mesh_row end
+
+	local mesh = part.polygon3d.mesh
+
+	if mesh == part.mesh then return cluster, mesh, part.mesh_row end
+
+	local mesh_row = meshes.Get(mesh)
+	meshes.EnsureRaster(mesh_row)
+	return cluster, mesh, mesh_row
+end
+
 function draw.CreateStream(config)
 	layout_changed()
 	assert(stream_count < MAX_STREAMS, "too many draw streams")
@@ -1662,7 +1829,7 @@ function draw.CreateStream(config)
 			"stream meshes are limited to " .. 2 ^ visibility.VERTEX_INDEX_BITS .. " vertices"
 		)
 		local set, variant = get_set(part.material)
-		stream.parts[i] = {
+		local stream_part = {
 			mesh = part.mesh,
 			material = part.material,
 			polygon3d = part.polygon3d,
@@ -1670,13 +1837,16 @@ function draw.CreateStream(config)
 			set = set,
 			variant = variant,
 		}
-		stream.parts[i].group = acquire_stream_group(stream.parts[i])
+		stream_part.cluster, stream_part.mesh, stream_part.mesh_row = get_stream_part_cluster(stream_part)
+		stream.parts[i] = stream_part
+		stream_part.group = acquire_stream_group(stream_part)
 
 		if stream.traced then
 			scene_parts = scene_parts or import("goluwa/render3d/scene/parts.lua")
 			materials = materials or import("goluwa/render3d/scene/materials.lua")
 			local flags, mask = instances.GetMaterialFlags(part.material)
-			stream.parts[i].scene_part = scene_parts.Acquire(part.mesh_row, part.material, part.polygon3d, nil, true)
+			stream.parts[i].scene_part = scene_parts.Acquire(stream_part.mesh_row, part.material, part.polygon3d, nil, true)
+			acquire_stream_ray_cuts(stream_part)
 			stream.parts[i].material_row = materials.GetID(part.material)
 			stream.parts[i].record_flags = instances.GetRecordFlags(flags)
 			stream.parts[i].mask_flags = mask + flags * 256
@@ -1705,6 +1875,8 @@ function draw.RemoveStream(stream)
 		part.group = nil
 
 		if part.scene_part then scene_parts.Release(part.scene_part, true) end
+
+		release_stream_ray_cuts(part)
 	end
 
 	free_ray_rows(stream)
@@ -1720,10 +1892,21 @@ local function refresh_stream_sets()
 	for _, stream in pairs(streams) do
 		for _, part in ipairs(stream.parts) do
 			local set, variant = get_set(part.material)
+			local cluster, mesh, mesh_row = get_stream_part_cluster(part)
 
-			if set ~= part.set then
+			if set ~= part.set or cluster ~= part.cluster or mesh ~= part.mesh then
 				release_stream_group(part.group, part.variant)
 				part.set, part.variant = set, variant
+				part.cluster, part.mesh = cluster, mesh
+
+				if part.scene_part and mesh_row ~= part.mesh_row then
+					scene_parts.Release(part.scene_part, true)
+					part.scene_part = scene_parts.Acquire(mesh_row, part.material, part.polygon3d, nil, true)
+				end
+
+				part.mesh_row = mesh_row
+				release_stream_ray_cuts(part)
+				acquire_stream_ray_cuts(part)
 				part.group = acquire_stream_group(part)
 				stream_layout_serial = stream_layout_serial + 1
 			end
@@ -1731,7 +1914,34 @@ local function refresh_stream_sets()
 	end
 end
 
+local STREAM_CLUSTER_LIST_HEADER = 16
+local stream_cluster_list
+
+local function create_stream_cluster_list(capacity, label)
+	local buffer = render.CreateBuffer{
+		byte_size = STREAM_CLUSTER_LIST_HEADER + math.max(math.ceil(capacity * 1.5), 64) * 8,
+		buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+		memory_property = {"device_local"},
+		label = label,
+	}
+	buffer.list_capacity = (buffer.size - STREAM_CLUSTER_LIST_HEADER) / 8
+	buffer.address = tonumber(buffer:GetDeviceAddress())
+	return buffer
+end
+
 local function ensure_stream_buffers()
+	if
+		stream_cluster_room > 0 and
+		(
+			not stream_cluster_list or
+			stream_cluster_list.list_capacity < stream_cluster_room
+		)
+	then
+		if stream_cluster_list then stream_cluster_list:Remove() end
+
+		stream_cluster_list = create_stream_cluster_list(stream_cluster_room, "scene_draw.stream_cluster_list")
+	end
+
 	if not counts_buffer then
 		counts_buffer = render.CreateBuffer{
 			byte_size = MAX_STREAMS * 8,
@@ -1789,6 +1999,10 @@ function draw.BeginStreams(cmd)
 				ffi.typeof("$ *", RayPart),
 				pointer + ffi.sizeof(StreamHeader) + ffi.sizeof(StreamRecord) * MAX_STREAMS + 4 * MAX_STREAM_PARTS
 			),
+			part_clusters = ffi.cast(
+				"uint32_t *",
+				pointer + ffi.sizeof(StreamHeader) + ffi.sizeof(StreamRecord) * MAX_STREAMS + 4 * MAX_STREAM_PARTS + ffi.sizeof(RayPart) * MAX_STREAM_PARTS
+			),
 			serial = -1,
 		}
 		stream_ring[slot] = ring
@@ -1816,6 +2030,8 @@ function draw.BeginStreams(cmd)
 			for _, part in ipairs(stream.parts) do
 				assert(part_at < MAX_STREAM_PARTS, "too many draw stream parts")
 				ring.parts[part_at] = part.group.id - 1
+				ring.part_clusters[part_at * 2] = part.cluster and part.cluster.base or 0
+				ring.part_clusters[part_at * 2 + 1] = part.cluster and part.cluster.count or 0
 
 				if part.scene_part then
 					local ray_part = ring.ray_parts[part_at]
@@ -1824,6 +2040,14 @@ function draw.BeginStreams(cmd)
 					ray_part.record_flags = part.record_flags
 					ray_part.mask_flags = part.mask_flags
 					ray_part.part = part.scene_part.id
+					local cuts = part.ray_cuts or {}
+					ray_part.cut_count = #cuts
+
+					for c, cut in ipairs(cuts) do
+						ray_part.cut_rows[c - 1] = cut.row
+						ray_part.cut_parts[c - 1] = cut.scene_part.id
+						ray_part.cut_errors[c - 1] = cut.error
+					end
 				end
 
 				part_at = part_at + 1
@@ -1859,6 +2083,7 @@ function draw.BeginStreams(cmd)
 		header.records = ring.address + ffi.sizeof(StreamHeader)
 		header.parts = header.records + ffi.sizeof(StreamRecord) * MAX_STREAMS
 		header.ray_parts = header.parts + 4 * MAX_STREAM_PARTS
+		header.part_clusters = header.ray_parts + ffi.sizeof(RayPart) * MAX_STREAM_PARTS
 		header.view_blocks = ring.blocks_address
 		header.shadow_blocks = ring.blocks_address + #view_blocks * 4
 		header.view_block_count = view_block_count
@@ -1873,6 +2098,11 @@ function draw.BeginStreams(cmd)
 		memoryBarrier = true,
 	}
 	cmd:FillBuffer(counts_buffer, 0, MAX_STREAMS * 8, 0)
+
+	if stream_cluster_room > 0 then
+		cmd:FillBuffer(stream_cluster_list, 0, STREAM_CLUSTER_LIST_HEADER, 0)
+	end
+
 	cmd:PipelineBarrier{srcStage = "transfer", dstStage = "compute", memoryBarrier = true}
 	stream_frame = render.frame_serial
 	last_snapshot = {
@@ -1880,6 +2110,9 @@ function draw.BeginStreams(cmd)
 		address = ring.address,
 		view_block_count = ring.header.view_block_count,
 		shadow_block_count = ring.header.shadow_block_count,
+		cluster_list = stream_cluster_room > 0 and stream_cluster_list or nil,
+		cluster_room = stream_cluster_room,
+		shadow_cluster_room = stream_shadow_cluster_room,
 	}
 	return ring.address
 end
@@ -1921,8 +2154,10 @@ local function get_ray_pipeline()
 			{"camera_position", "vec3"},
 			{"distance", "float"},
 			{"frame", "int"},
+			{"cut_scale", "float"},
 		},
 		Write = function(self, block)
+			block.cut_scale = cluster_lod.GetPixelsPerUnit() / cluster_lod.GetPixelError()
 			block.streams = last_snapshot.address
 			block.tlas, block.data, block.part_of = instances.GetProducedAddresses()
 			local camera = render3d.GetCamera():GetPosition()
@@ -1964,6 +2199,10 @@ local function get_ray_pipeline()
 				uint record_flags;
 				uint mask_flags;
 				uint part;
+				uint cut_count;
+				uint cut_rows[]] .. STREAM_RAY_CUTS .. [[];
+				uint cut_parts[]] .. STREAM_RAY_CUTS .. [[];
+				float cut_errors[]] .. STREAM_RAY_CUTS .. [[];
 			};
 
 			layout(buffer_reference, scalar) buffer RayTlasRows { ray_tlas_row t[]; };
@@ -1989,11 +2228,19 @@ local function get_ray_pipeline()
 				RayTlasRows tlas = RayTlasRows(compute.tlas);
 				RayDataRows data = RayDataRows(compute.data);
 				RayPartOf part_of = RayPartOf(compute.part_of);
+				float reach = distance(world[3].xyz, compute.camera_position) / (compute.cut_scale * sqrt(max(dot(world[0].xyz, world[0].xyz), max(dot(world[1].xyz, world[1].xyz), dot(world[2].xyz, world[2].xyz)))));
 
 				for (uint j = 0u; j < s.part_count; j++) {
 					ray_part p = RayParts(h.ray_parts).p[s.first_part + j];
 					uint row = s.rows + i * s.part_count + j;
 					uint mask = p.mask_flags & 0xFFu;
+
+					for (uint c = 0u; c < p.cut_count; c++) {
+						if (p.cut_errors[c] <= reach) {
+							p.mesh_row = p.cut_rows[c];
+							p.part = p.cut_parts[c];
+						}
+					}
 
 					for (uint k = 0u; k < 4u; k++) {
 						tlas.t[row].m[k] = world[k][0];
@@ -2220,6 +2467,7 @@ function draw.Cull(
 		state.culling = culling_enabled
 		state.occlusion_max_mip = hiz and hiz.max_mip or nil
 		state.occlusion_view_projection = hiz and hiz.view_projection or nil
+		state.stream_cluster_list = kind == 0 and streaming and last_snapshot.cluster_list or nil
 		cmd:FillBuffer(buffers.counts, 0, buffers.counts.size, 0)
 		cmd:FillBuffer(buffers.group_counts, 0, buffers.group_counts.size, 0)
 		cmd:FillBuffer(buffers.group_areas, 0, buffers.group_areas.size, 0)
@@ -2245,6 +2493,11 @@ function draw.Cull(
 		if kind == 0 and pair_total > 0 then
 			state.cluster_pairs = pair_total
 			get_cluster_pipeline():Dispatch(cmd, math.ceil(pair_total / LOCAL_SIZE), 1, 1, 1)
+			cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
+		end
+
+		if state.stream_cluster_list then
+			get_stream_cluster_pipeline():Dispatch(cmd, last_snapshot.cluster_room, 1, 1, 1)
 			cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 		end
 
@@ -2658,6 +2911,8 @@ local function get_shadow_stream_pipeline()
 			{"planes", "vec4", 5},
 			{"min_caster_extent", "float"},
 			{"culling_enabled", "int"},
+			{"cluster_list", "uint64_t"},
+			{"cluster_list_capacity", "int"},
 		},
 		Write = function(self, block)
 			local v = self.shadow_state
@@ -2671,6 +2926,8 @@ local function get_shadow_stream_pipeline()
 
 			block.min_caster_extent = v.min_caster_extent
 			block.culling_enabled = gpu_culling.culling_enabled and 1 or 0
+			block.cluster_list = v.cluster_list and v.cluster_list.address or 0
+			block.cluster_list_capacity = v.cluster_list and v.cluster_list.list_capacity or 0
 			return block
 		end,
 		CustomDeclarations = SHADOW_DECLARATIONS .. draw.STREAM_GLSL,
@@ -2700,11 +2957,79 @@ local function get_shadow_stream_pipeline()
 				world[0][3] = 0.0;
 				world[1][3] = -1.0;
 				world[2][3] = 0.0;
-				place_shadow(SceneStreamParts(h.parts).p[s.first_part], world);
+				uint at = place_shadow(SceneStreamParts(h.parts).p[s.first_part], world);
+
+				if (at == 0xFFFFFFFFu || compute.cluster_list_capacity == 0) return;
+
+				for (uint j = 0u; j < s.part_count; j++) {
+					if (SceneStreamPartClusters(h.part_clusters).c[s.first_part + j].y == 0u) continue;
+
+					uint e = atomicAdd(SceneStreamClusterList(compute.cluster_list).n, 1u);
+
+					if (e < uint(compute.cluster_list_capacity)) SceneStreamClusterList(compute.cluster_list).e[e] = uvec2(at, s.first_part + j);
+				}
 			}
 		]],
 	}
 	return shadow_stream_pipeline
+end
+
+local shadow_stream_cluster_pipeline
+local SHADOW_STREAM_CLUSTER_BLOCK = table.shallow_copy(SHADOW_BLOCK)
+list.insert(SHADOW_STREAM_CLUSTER_BLOCK, {"cluster_list", "uint64_t"})
+list.insert(SHADOW_STREAM_CLUSTER_BLOCK, {"cluster_list_capacity", "int"})
+
+-- stream instances cast the cut the camera draws, like clustered rows
+local function get_shadow_stream_cluster_pipeline()
+	if shadow_stream_cluster_pipeline then return shadow_stream_cluster_pipeline end
+
+	shadow_stream_cluster_pipeline = EasyPipelineCompute.New{
+		Name = "scene_shadow_stream_cluster_cull",
+		DescriptorSetCount = 1,
+		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
+		Block = SHADOW_STREAM_CLUSTER_BLOCK,
+		Write = function(self, block)
+			write_shadow_block(self, block)
+			block.cluster_list = self.shadow_state.cluster_list.address
+			block.cluster_list_capacity = self.shadow_state.cluster_list.list_capacity
+			return block
+		end,
+		CustomDeclarations = SHADOW_DECLARATIONS .. draw.STREAM_GLSL,
+		Shader = SHADOW_CULL_GLSL .. cluster_lod.GetViewGLSL("compute") .. STREAM_CLUSTER_GLSL .. [[
+			void main() {
+				uint e = gl_WorkGroupID.x;
+
+				if (e >= min(SceneStreamClusterList(compute.cluster_list).n, uint(compute.cluster_list_capacity))) return;
+
+				scene_stream_header h = SceneStreamHeader(ARGS.streams).h;
+				uvec2 entry = SceneStreamClusterList(compute.cluster_list).e[e];
+				uvec2 range = SceneStreamPartClusters(h.part_clusters).c[entry.y];
+				uint group_id = SceneStreamParts(h.parts).p[entry.y];
+				mat4 world = WorldReadArray(ARGS.worlds).w[entry.x];
+				mat3 basis = mat3(world);
+				vec3 origin = world[3].xyz;
+				float scale = stream_world_scale(world);
+
+				for (uint k = gl_LocalInvocationID.x; k < range.y; k += ]] .. LOCAL_SIZE .. [[u) {
+					cluster_record c = ClusterArray(ARGS.clusters).c[range.x + k];
+
+					if (!stream_cluster_in_cut(c, basis, origin, scale)) continue;
+					if (compute.culling_enabled != 0 && outside_shadow(basis * c.bounds.xyz + origin, c.bounds.w * scale)) continue;
+
+					uint index = atomicAdd(CountArray(ARGS.counts).n[0], 1u);
+
+					if (index >= uint(compute.command_capacity)) {
+						atomicAdd(CountArray(ARGS.counts).n[0], 0xFFFFFFFFu);
+						continue;
+					}
+
+					CommandArray(ARGS.commands).c[index] = draw_command(c.index_count, 1u, c.first_index, 0, entry.x);
+					GroupIdArray(ARGS.draw_groups).g[index] = group_id;
+				}
+			}
+		]],
+	}
+	return shadow_stream_cluster_pipeline
 end
 
 local function get_shadow_finalize_pipeline()
@@ -2724,6 +3049,11 @@ function draw.NewShadowBuffers()
 end
 
 function draw.RemoveShadowBuffers(buffers)
+	if buffers.cluster_list then
+		buffers.cluster_list:Remove()
+		buffers.cluster_list = nil
+	end
+
 	if not buffers.commands then return end
 
 	for _, name in ipairs(SHADOW_BUFFERS) do
@@ -2805,6 +3135,25 @@ function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_exten
 		buffers.args_address = tonumber(buffers.args:GetDeviceAddress())
 	end
 
+	local shadow_cluster_room = snapshot and snapshot.shadow_cluster_room or 0
+
+	if
+		shadow_cluster_room > 0 and
+		(
+			not buffers.cluster_list or
+			buffers.cluster_list.list_capacity < shadow_cluster_room
+		)
+	then
+		if buffers.cluster_list then
+			list.insert(
+				retired_shadow_buffers,
+				{buffer = buffers.cluster_list, frame = system.GetFrameNumber()}
+			)
+		end
+
+		buffers.cluster_list = create_stream_cluster_list(shadow_cluster_room, "scene_draw.shadow_stream_cluster_list")
+	end
+
 	local pointer = buffers.args_pointer
 	pointer[0] = tlas_table:GetAddress()
 	pointer[1] = data_table:GetAddress()
@@ -2844,6 +3193,7 @@ function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_exten
 	end
 
 	v.min_caster_extent = min_caster_extent or 0
+	v.cluster_list = shadow_cluster_room > 0 and buffers.cluster_list or nil
 
 	if light_view then
 		v.axis_x[1], v.axis_x[2], v.axis_x[3] = light_view.m00, light_view.m10, light_view.m20
@@ -2857,6 +3207,11 @@ function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_exten
 	}
 	cmd:FillBuffer(buffers.counts, 0, 4, 0)
 	cmd:FillBuffer(buffers.group_counts, 0, group_count * 4, 0)
+
+	if v.cluster_list then
+		cmd:FillBuffer(v.cluster_list, 0, STREAM_CLUSTER_LIST_HEADER, 0)
+	end
+
 	cmd:PipelineBarrier{
 		srcStage = {"host", "transfer"},
 		dstStage = "compute",
@@ -2891,6 +3246,13 @@ function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_exten
 		cluster_state.command_capacity = v.command_capacity
 		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 		clusters:Dispatch(cmd, math.ceil(pair_total / LOCAL_SIZE), 1, 1, 1)
+	end
+
+	if v.cluster_list then
+		local stream_clusters = get_shadow_stream_cluster_pipeline()
+		stream_clusters.shadow_state = v
+		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
+		stream_clusters:Dispatch(cmd, shadow_cluster_room, 1, 1, 1)
 	end
 
 	cmd:PipelineBarrier{
