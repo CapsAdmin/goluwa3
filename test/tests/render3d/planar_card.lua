@@ -3,6 +3,9 @@ local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local planar_card = import("goluwa/render3d/vfx/planar_card.lua")
+local thread_pool = import("goluwa/thread_pool.lua")
+local codec = import("goluwa/codec.lua")
+local bc = import("goluwa/codecs/bc.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -48,7 +51,16 @@ end
 
 T.Test3D("Planar card bake draws a flat lattice into an alpha tested quad per face in its plane", function()
 	local entity = create_strips()
-	local polygon, material = planar_card.Bake(entity.visual)
+	local polygon, material, files
+
+	planar_card.Bake(entity.visual, function(baked_polygon, baked_material, baked_files)
+		polygon, material, files = baked_polygon, baked_material, baked_files
+	end)
+
+	while not polygon do
+		thread_pool.Update()
+	end
+
 	T(#polygon.Vertices)["=="](8)
 
 	for _, vertex in ipairs(polygon.Vertices) do
@@ -62,18 +74,22 @@ T.Test3D("Planar card bake draws a flat lattice into an alpha tested quad per fa
 	T(polygon.LODBillboard)["=="](false)
 	T(material:GetAlphaTest())["=="](true)
 	T(material:GetNormalTexture() ~= nil)["=="](true)
-	local downloaded = material:GetAlbedoTexture():Download()
-	local width, height = downloaded:GetWidth() / 2, downloaded:GetHeight()
+	local info = assert(codec.DecodeData("card.dds", files.albedo))
+	local mip = info.mip_info[1]
+	local pixels = bc.Decode("bc7", info.data + mip.offset, mip.width, mip.height)
+	local width, height = mip.width / 2, mip.height
+	T(assert(codec.DecodeData("card.dds", files.normal)).vulkan_format)["=="]("bc5_unorm_block")
 	local extent = ((STRIPS - 1) * SPACING + STRIP_WIDTH) * planar_card.PADDING
 	local strip_x = math.floor(width / 2 + (SPACING / 2) / extent * width)
 	local gap_x = math.floor(width / 2 + SPACING / extent * width)
 
 	for side = 0, 1 do
-		local r, _, _, covered = downloaded:GetPixel(side * width + strip_x, math.floor(height / 2))
-		local _, _, _, open = downloaded:GetPixel(side * width + gap_x, math.floor(height / 2))
-		T(covered)["=="](255)
-		T(r)[">"](200)
-		T(open)["=="](0)
+		local row = math.floor(height / 2) * mip.width
+		local strip = (row + side * width + strip_x) * 4
+		local gap = (row + side * width + gap_x) * 4
+		T(pixels[strip + 3])[">="](250)
+		T(pixels[strip])[">"](200)
+		T(pixels[gap + 3])["<="](5)
 	end
 
 	entity:Remove()

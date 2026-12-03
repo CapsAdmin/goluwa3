@@ -8,6 +8,8 @@ local Entity = import("goluwa/entities/entity.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local cutout_texture = import("goluwa/render/cutout_texture.lua")
+local Texture = import("goluwa/render/texture.lua")
+local codec = import("goluwa/codec.lua")
 local lod = import("goluwa/render3d/model/lod.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Rect = import("goluwa/structs/rect.lua")
@@ -20,10 +22,19 @@ planar_card.TEXELS_PER_PIXEL = 2
 planar_card.DILATE_PASSES = 8
 planar_card.BAKE_TIMEOUT_FRAMES = 600
 planar_card.BAKE_BUDGET = 0.1
+planar_card.ALPHA_CUTOFF = 0.5
+planar_card.baked_listeners = planar_card.baked_listeners or {}
 local cache = {}
 local pending = {}
 local uint8_ptr_t = ffi.typeof("uint8_t *")
 local AXES = {Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1)}
+local SAMPLER = {
+	min_filter = "linear",
+	mag_filter = "linear",
+	mipmap_mode = "linear",
+	wrap_s = "clamp_to_edge",
+	wrap_t = "clamp_to_edge",
+}
 
 local function configure_camera(self)
 	local view = self.view
@@ -55,7 +66,7 @@ local function are_textures_ready(visual)
 	return true
 end
 
-function planar_card.Bake(visual)
+function planar_card.Bake(visual, callback)
 	local aabb = visual:BuildAABB()
 	local min = Vec3(aabb.min_x, aabb.min_y, aabb.min_z)
 	local max = Vec3(aabb.max_x, aabb.max_y, aabb.max_z)
@@ -143,36 +154,6 @@ function planar_card.Bake(visual)
 		end
 	end
 
-	local material = Material.New{
-		AlphaTest = true,
-		MetallicMultiplier = 0,
-		RoughnessMultiplier = 0.9,
-	}
-	material:SetAlbedoTexture(
-		cutout_texture.New(
-			albedo,
-			atlas_width,
-			height,
-			{
-				tile_width = width,
-				dilate_passes = planar_card.DILATE_PASSES,
-				cutoff = material:GetAlphaCutoff(),
-			}
-		)
-	)
-	material:SetNormalTexture(
-		cutout_texture.New(
-			normals,
-			atlas_width,
-			height,
-			{
-				tile_width = width,
-				dilate_passes = planar_card.DILATE_PASSES,
-				cutoff = material:GetAlphaCutoff(),
-				srgb = false,
-			}
-		)
-	)
 	local polygon = Polygon3D.New()
 	local indices = {}
 
@@ -207,7 +188,81 @@ function planar_card.Bake(visual)
 	local switch = texel * planar_card.TEXELS_PER_PIXEL * import("goluwa/render3d/model/cluster_lod/cluster_lod.lua").REFERENCE_PIXELS_PER_RADIAN
 	polygon:SetLODLevel(last_level + 1)
 	polygon:SetLODDistance(switch / (size:GetLength() * 0.5))
-	return polygon, material
+	local files = {}
+	local remaining = 2
+
+	local function done()
+		remaining = remaining - 1
+
+		if remaining == 0 then
+			callback(
+				polygon,
+				planar_card.CreateMaterial(
+					planar_card.CreateTexture(files.albedo, true),
+					planar_card.CreateTexture(files.normal, false)
+				),
+				files
+			)
+		end
+	end
+
+	cutout_texture.CompressAsync(
+		albedo,
+		atlas_width,
+		height,
+		{
+			tile_width = width,
+			dilate_passes = planar_card.DILATE_PASSES,
+			cutoff = planar_card.ALPHA_CUTOFF,
+		},
+		function(dds)
+			files.albedo = dds
+			done()
+		end
+	)
+
+	cutout_texture.CompressAsync(
+		normals,
+		atlas_width,
+		height,
+		{
+			tile_width = width,
+			dilate_passes = planar_card.DILATE_PASSES,
+			format = "bc5",
+			kind = "normal",
+		},
+		function(dds)
+			files.normal = dds
+			done()
+		end
+	)
+end
+
+function planar_card.CreateTexture(dds, srgb)
+	return Texture.New{
+		decoded = assert(codec.DecodeData("planar_card.dds", dds)),
+		srgb = srgb,
+		sampler = SAMPLER,
+	}
+end
+
+function planar_card.LoadTexture(path, srgb)
+	return Texture.New{path = path, srgb = srgb, sampler = SAMPLER}
+end
+
+function planar_card.CreateMaterial(albedo, normal)
+	return Material.New{
+		AlphaTest = true,
+		AlphaCutoff = planar_card.ALPHA_CUTOFF,
+		MetallicMultiplier = 0,
+		RoughnessMultiplier = 0.9,
+		AlbedoTexture = albedo,
+		NormalTexture = normal,
+	}
+end
+
+function planar_card.OnBaked(listener)
+	planar_card.baked_listeners[#planar_card.baked_listeners + 1] = listener
 end
 
 local function update()
@@ -227,20 +282,30 @@ local function update()
 		then
 			pending[path] = nil
 			local started = startup.Start()
-			local ok, polygon, material = xpcall(planar_card.Bake, debug.traceback, visual)
+			local ok, err = xpcall(
+				planar_card.Bake,
+				debug.traceback,
+				visual,
+				function(polygon, material, files)
+					request.polygon, request.material = polygon, material
+					local callbacks = request.callbacks
+					request.callbacks = nil
+
+					for _, listener in ipairs(planar_card.baked_listeners) do
+						listener(path, polygon, material, files)
+					end
+
+					for _, callback in ipairs(callbacks) do
+						callback(polygon, material)
+					end
+				end
+			)
 			startup.Add("planar card bake", started)
 			request.entity:Remove()
-			local callbacks = request.callbacks
-			request.callbacks = nil
 
-			if ok then
-				request.polygon, request.material = polygon, material
-
-				for _, callback in ipairs(callbacks) do
-					callback(polygon, material)
-				end
-			else
-				logf("planar card bake failed for %q: %s\n", path, polygon)
+			if not ok then
+				request.callbacks = nil
+				logf("planar card bake failed for %q: %s\n", path, err)
 			end
 
 			if system.GetTime() > deadline then break end
