@@ -32,7 +32,8 @@ meshes.TESSELLATION_ROW = 0
 
 function meshes.GetTable()
 	if not table_rows then
-		table_rows = store.CreateTable{name = "meshes", ctype = MeshRow, capacity = 16384}
+		-- staged: frames still in flight must not see a blas address built after them
+		table_rows = store.CreateTable{name = "meshes", ctype = MeshRow, capacity = 16384, staged = true}
 		assert(table_rows:Alloc() == meshes.TESSELLATION_ROW)
 	end
 
@@ -47,6 +48,7 @@ function meshes.SetTessellationRow(vertex_address, extras_address, index_address
 	data.blas_address = 0
 	data.vertex_stride = vertex_layout.CoreStride
 	data.flags = meshes.FLAG_HAS_INDICES + meshes.FLAG_INDEX_32
+	meshes.GetTable():Touch(meshes.TESSELLATION_ROW)
 end
 
 function meshes.Get(mesh, dynamic)
@@ -85,6 +87,7 @@ function meshes.Get(mesh, dynamic)
 			)
 	end
 
+	rows:Touch(row)
 	by_mesh[mesh] = row
 	mesh_of_row[row] = mesh
 	local record = {
@@ -123,6 +126,7 @@ function meshes.GetVariant(row)
 	local data = rows:Get() + variant
 	ffi.copy(data, rows:Get() + row, ffi.sizeof(MeshRow))
 	data.blas_address = 0
+	rows:Touch(variant)
 	mesh_of_row[variant] = mesh_of_row[row]
 	local record = {
 		row = variant,
@@ -151,6 +155,7 @@ function meshes.GetCut(row, index_buffer, triangle_count)
 	data.triangle_count = triangle_count
 	data.index_address = index_buffer:GetBuffer():GetDeviceAddress()
 	data.flags = meshes.FLAG_HAS_INDICES + meshes.FLAG_INDEX_32
+	rows:Touch(cut)
 	mesh_of_row[cut] = mesh_of_row[row]
 	local record = {
 		row = cut,
@@ -187,6 +192,7 @@ do
 		data.blas_address = 0
 		data.index_address = index_address
 		data.flags = meshes.FLAG_HAS_INDICES + meshes.FLAG_INDEX_32
+		rows:Touch(cluster_row)
 		mesh_of_row[cluster_row] = mesh_of_row[row]
 		cluster_rows[row] = cluster_row
 		return cluster_row
@@ -200,13 +206,17 @@ do
 
 		for _, cluster_row in pairs(cluster_rows) do
 			rows:Get()[cluster_row].index_address = index_address
+			rows:Touch(cluster_row)
 		end
 	end
 end
 
+-- the row stops tracing until the rebuild lands: the old blas is freed after a few frames, and the rebuild waits behind the per frame budget
 function meshes.RebuildBLAS(record)
 	if record.blas then
 		accel.ReleaseBLAS(record)
+		meshes.GetTable():Get()[record.row].blas_address = 0
+		meshes.GetTable():Touch(record.row)
 		pending[#pending + 1] = record
 	end
 end
@@ -241,9 +251,11 @@ function meshes.EnsureRaster(row)
 	local first_index = index_pool.GetFirstIndex(mesh.index_buffer)
 	local data = meshes.GetTable():Get()
 	data[row].pool_first_index = first_index
+	meshes.GetTable():Touch(row)
 
 	if cluster_rows[row] then
 		data[cluster_rows[row]].pool_first_index = first_index
+		meshes.GetTable():Touch(cluster_rows[row])
 	end
 
 	record.raster_ready = true
@@ -381,6 +393,7 @@ function meshes.Build(cmd, updated)
 
 		for i = 1, compacted_count do
 			rows[compacted[i].row].blas_address = compacted[i].address
+			meshes.GetTable():Touch(compacted[i].row)
 		end
 	end
 
@@ -423,6 +436,7 @@ function meshes.Build(cmd, updated)
 
 	for i = 1, count do
 		rows[jobs[i].row].blas_address = jobs[i].address
+		meshes.GetTable():Touch(jobs[i].row)
 	end
 
 	return true
