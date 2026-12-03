@@ -87,7 +87,7 @@ Only surfaces whose material sets `DecalReceiver` (1 terrain, 2 static objects; 
 
 ## LOD
 
-`goluwa/render3d/model/lod.lua` and the `lod_*` pvars (`lod_level` -1 auto or a forced level, `lod_scale`, `lod_fade`). Polygon3D carries `LODLevel`, `LODDistance` (in bounding radii) and `LODBillboard`. `RenderEntries` holds LOD 0 (raycast, translucent and cpu draws see only that); `GetLODRenderEntries()` holds every level for the scene store. The gpu picks the level by distance and crossfades with complementary dither (`discard_lod_fade()`); shadows hard switch. Billboards (`billboard.lua`, `Visual:SetBillboard(true)`) are baked atlases; material overrides must not apply to `LODBillboard` polygons. Large static models use [cluster-lod.md](cluster-lod.md) instead.
+`goluwa/render3d/model/lod.lua` and the `lod_*` pvars (`lod_level` -1 auto or a forced level, `lod_scale`, `lod_fade`). Polygon3D carries `LODLevel`, `LODDistance` (in bounding radii), `LODBillboard` and `LODKeep`. A level replaces the whole model, except `LODKeep` parts: they are drawn with every mesh level (level 0 with no last level, so no fade) and give way only to a billboard, so a model can swap one part (a corrugated sheet for a flat one) without repeating the rest at each level. `RenderEntries` holds LOD 0 (raycast, translucent and cpu draws see only that); `GetLODRenderEntries()` holds every level for the scene store. The gpu picks the level by distance and crossfades with complementary dither (`discard_lod_fade()`); shadows hard switch. Billboards (`billboard.lua`, `Visual:SetBillboard(true)`) are baked atlases; material overrides must not apply to `LODBillboard` polygons. Large static models use [cluster-lod.md](cluster-lod.md) instead.
 
 ## Parallax and height shells
 

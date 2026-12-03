@@ -115,6 +115,7 @@ function model_file.Serialize(model)
 			lod_level = polygon.LODLevel,
 			lod_distance = polygon.LODDistance,
 			lod_billboard = polygon.LODBillboard,
+			lod_keep = polygon.LODKeep,
 		}
 
 		if geometry.index_count > 0 then

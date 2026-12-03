@@ -1246,6 +1246,7 @@ function MeshBuilder:Build(options)
 	polygon:SetRootChain(options.root_chain)
 	polygon:SetLODLevel(options.lod_level or 0)
 	polygon:SetLODDistance(options.lod_distance or 0)
+	polygon:SetLODKeep(options.lod_keep or false)
 
 	if options.name then polygon:SetName(options.name) end
 

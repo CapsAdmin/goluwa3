@@ -32,6 +32,7 @@ Polygon3D:GetSet("MaterialSlot", nil)
 Polygon3D:GetSet("LODLevel", 0)
 Polygon3D:GetSet("LODDistance", 0)
 Polygon3D:GetSet("LODBillboard", false)
+Polygon3D:GetSet("LODKeep", false)
 Polygon3D:GetSet("GridCells", nil)
 Polygon3D:GetSet(
 	"AABB",
@@ -549,6 +550,7 @@ function Polygon3D:ClipToWorldAABB(world_matrix, aabb, keep_inside)
 	copy:SetLODLevel(self.LODLevel)
 	copy:SetLODDistance(self.LODDistance)
 	copy:SetLODBillboard(self.LODBillboard)
+	copy:SetLODKeep(self.LODKeep)
 	copy:Upload()
 	return copy
 end
@@ -735,6 +737,7 @@ function Polygon3D:CloneDynamic(vertex_buffer)
 	clone:SetLODLevel(self.LODLevel)
 	clone:SetLODDistance(self.LODDistance)
 	clone:SetLODBillboard(self.LODBillboard)
+	clone:SetLODKeep(self.LODKeep)
 	clone.indices = self.indices
 	clone.Skin = self.Skin
 	clone.SkinSource = self

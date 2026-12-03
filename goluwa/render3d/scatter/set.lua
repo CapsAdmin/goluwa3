@@ -373,6 +373,7 @@ local function finish_loading(proto, entries)
 	local max_x, max_y, max_z = -math.huge, -math.huge, -math.huge
 	proto.parts = {}
 	local lod_parts
+	local kept_parts = {}
 	local lod_level = 0
 	local override_slots, override_material
 
@@ -406,6 +407,10 @@ local function finish_loading(proto, entries)
 			if proto.bending then material:SetBending(proto.bending) end
 
 			proto.parts[#proto.parts + 1] = {mesh = mesh, polygon = polygon, material = material}
+
+			if polygon:GetLODKeep() then
+				kept_parts[#kept_parts + 1] = proto.parts[#proto.parts]
+			end
 		elseif mesh:IsValid() and not polygon:GetLODBillboard() and mesh.index_buffer then
 			local level = polygon:GetLODLevel()
 
@@ -431,6 +436,8 @@ local function finish_loading(proto, entries)
 		if proto.mid then proto.mid.state = "failed" end
 	else
 		proto.state = "ready"
+
+		if lod_parts then list.extend(lod_parts, kept_parts) end
 
 		if proto.mid then
 			proto.mid.parts = lod_parts or {}

@@ -251,6 +251,70 @@ T.Test3D("Graphics render3d the main view cull picks one level of detail and fad
 	entity:Remove()
 end)
 
+T.Test3D("Graphics render3d a kept part is drawn beside every level of detail", function(draw)
+	configure_camera()
+	local entity = Entity.New{Name = "scene_cull_keep"}
+	entity:AddComponent("transform")
+	entity.transform:SetPosition(Vec3(0, 0, -8))
+	local visual = entity:AddComponent("visual")
+	local coarse = Polygon3D.New()
+	shapes.BuildCube(coarse, 1)
+	coarse:BuildBoundingBox()
+	coarse:Upload()
+	coarse:SetLODLevel(1)
+	coarse:SetLODDistance(10)
+	local kept = Polygon3D.New()
+	shapes.BuildCube(kept, 1)
+	kept:BuildBoundingBox()
+	kept:Upload()
+	kept:SetLODKeep(true)
+	local primitives = {}
+
+	for i, polygon in ipairs{get_cube(), coarse, kept} do
+		local primitive = Entity.New{Name = "scene_cull_keep_primitive" .. i, Parent = entity}
+		primitive:AddComponent("transform")
+		primitives[i] = primitive:AddComponent("visual_primitive")
+		primitives[i]:SetPolygon3D(polygon)
+		primitives[i]:SetMaterial(Material.New())
+	end
+
+	visual:BuildAABB()
+	visual:SetUseOcclusionCulling(false)
+
+	local function drawn()
+		local result = scene_draw.ReadBackCull(0)
+		local out = {}
+
+		for _, item in ipairs(visual.scene_instances) do
+			if result.by_id[item.id] then
+				out[item.entry.polygon3d == kept and "kept" or item.level] = true
+			end
+		end
+
+		return out
+	end
+
+	draw_frames(draw)
+	local near = drawn()
+	T(near.kept)["=="](true)
+	T(near[0])["=="](true)
+	T(near[1])["=="](nil)
+	entity.transform:SetPosition(Vec3(0, 0, -40))
+	draw_frames(draw)
+	local far = drawn()
+	T(far.kept)["=="](true)
+	T(far[1])["=="](true)
+	T(far[0])["=="](nil)
+	pvars.SetSession("lod_level", 1)
+	draw_frames(draw)
+	local forced = drawn()
+	pvars.SetSession("lod_level", -1)
+	T(forced.kept)["=="](true)
+	T(forced[1])["=="](true)
+	T(#visual:GetLODEntriesAt(Vec3(0, 0, 0)))["=="](2)
+	entity:Remove()
+end)
+
 T.Test3D("Graphics render3d the main view cull hides what the depth of the last frame hides", function(draw)
 	configure_camera()
 	Visual.Library.SetOcclusionCulling(true)

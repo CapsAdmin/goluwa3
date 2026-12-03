@@ -126,6 +126,7 @@ local function encode_model(namespace, parts)
 			root_chain = polygon:GetRootChain(),
 			lod_level = polygon:GetLODLevel(),
 			lod_distance = polygon:GetLODDistance(),
+			lod_keep = polygon:GetLODKeep(),
 		}
 	end
 
@@ -226,6 +227,7 @@ function library.New(namespace)
 			polygon:SetRootChain(shared_chain(info.root_chain))
 			polygon:SetLODLevel(info.lod_level)
 			polygon:SetLODDistance(info.lod_distance)
+			polygon:SetLODKeep(info.lod_keep)
 
 			if info.name then polygon:SetName(info.name) end
 

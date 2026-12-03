@@ -43,6 +43,7 @@ model_loader.AddModelDecoder("mesh", function(
 		polygon:SetLODLevel(info.lod_level)
 		polygon:SetLODDistance(info.lod_distance)
 		polygon:SetLODBillboard(info.lod_billboard)
+		polygon:SetLODKeep(info.lod_keep)
 		polygon:SetName(path)
 
 		if info.skin then

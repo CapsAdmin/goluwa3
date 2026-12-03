@@ -1262,6 +1262,18 @@ function Visual:RebuildRenderEntries()
 			entry.lod_level = rank - 1
 			entry.lod_near = levels[sorted[rank]]
 			entry.lod_far = sorted[rank + 1] and levels[sorted[rank + 1]] or lod.NEVER
+			entry.lod_last = #sorted - 1
+			entry.lod_billboard = entry.polygon3d.LODBillboard
+			entry.lod_before_billboard = has_billboard and rank == #sorted - 1
+			entry.lod_keep = entry.polygon3d.LODKeep
+
+			if entry.lod_keep then
+				entry.lod_level = 0
+				entry.lod_near = 0
+				entry.lod_far = has_billboard and levels[sorted[#sorted]] or lod.NEVER
+				entry.lod_last = has_billboard and #sorted - 1 or 0
+				entry.lod_before_billboard = false
+			end
 
 			if
 				rank == 1 and
@@ -1271,10 +1283,6 @@ function Visual:RebuildRenderEntries()
 			then
 				entry.lod_far = lod.NEVER
 			end
-
-			entry.lod_last = #sorted - 1
-			entry.lod_billboard = entry.polygon3d.LODBillboard
-			entry.lod_before_billboard = has_billboard and rank == #sorted - 1
 		end
 
 		self.LODRenderEntries = lod_entries
@@ -1417,7 +1425,7 @@ function Visual:GetBVHRenderEntries()
 	local list = {}
 
 	for _, entry in ipairs(entries) do
-		if not entry.lod_billboard and entry.lod_level == target then
+		if not entry.lod_billboard and (entry.lod_keep or entry.lod_level == target) then
 			list[#list + 1] = entry
 		end
 	end
@@ -1442,14 +1450,20 @@ function Visual:GetLODEntriesAt(camera_position)
 			math.max(radius, 0.001) * lod.GetScale()
 		)
 	local forced = lod.GetForcedLevel()
-	local first = entries[1]
-	local target = first.lod_last
+	local last = 0
+
+	for _, entry in ipairs(entries) do
+		if entry.lod_last > last then last = entry.lod_last end
+	end
+
+	local target = last
 
 	if forced >= 0 then
-		target = math.min(forced, first.lod_last)
+		target = math.min(forced, last)
 	else
 		for _, entry in ipairs(entries) do
 			if
+				not entry.lod_keep and
 				(
 					entry.lod_level == 0 or
 					ratio >= entry.lod_near
@@ -1481,6 +1495,13 @@ function Visual:GetLODEntriesAt(camera_position)
 
 		for _, entry in ipairs(entries) do
 			if
+				entry.lod_keep and
+				(
+					entry.lod_last == 0 or
+					target < entry.lod_last
+				)
+				or
+				not entry.lod_keep and
 				entry.lod_level == target and
 				not entry.lod_billboard or
 				entry.lod_before_billboard and
