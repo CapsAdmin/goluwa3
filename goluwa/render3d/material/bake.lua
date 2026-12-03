@@ -20,6 +20,7 @@ local event = import("goluwa/event.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local crypto = import("goluwa/crypto.lua")
+local source_version = import("goluwa/source_version.lua")
 local objects = import("goluwa/objects/objects.lua")
 local material_bake = {}
 material_bake.estimators = {albedo = true, roughness = true, normal = true}
@@ -297,22 +298,18 @@ do
 	end
 end
 
-local function to_hex(raw)
-	return (raw:gsub(".", function(c)
-		return string.format("%02x", c:byte())
-	end))
-end
-
 do
 	local version
 
 	function material_bake.GetVersion()
 		if not version then
-			version = "v" .. to_hex(
-					crypto.SHA1(
-						fs.read_file("goluwa/render3d/material/bake.lua") .. fs.read_file("goluwa/render3d/material/file.lua") .. fs.read_file("goluwa/render/texture_compress.lua") .. get_fragment_source()
-					)
-				):sub(1, 10)
+			version = "v" .. crypto.CRC32(
+					source_version.Get{
+						"goluwa/render3d/material/bake.lua",
+						"goluwa/render3d/material/file.lua",
+						"goluwa/render/texture_compress.lua",
+					} .. get_fragment_source()
+				)
 		end
 
 		return version
@@ -711,7 +708,7 @@ function material_bake.GetKey(material)
 	end
 
 	table.sort(parts)
-	local hash = to_hex(crypto.SHA1(table.concat(parts, "\n")))
+	local hash = crypto.SHA1Hex(table.concat(parts, "\n"))
 	local name = material.bake_name:gsub("^materials/maps/[^/]+/", ""):gsub("^materials/", ""):gsub("%.vmt$", ""):gsub("_%-?%d+_%-?%d+_%-?%d+$", ""):gsub("[^%w]+", "_"):sub(1, 80)
 	return name .. "_" .. hash
 end

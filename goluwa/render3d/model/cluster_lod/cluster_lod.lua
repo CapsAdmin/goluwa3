@@ -9,8 +9,7 @@ local format = import("goluwa/render3d/model/cluster_lod/format.lua")
 local IndexBuffer = import("goluwa/render/index_buffer.lua")
 local commands = import("goluwa/cli/commands.lua")
 local event = import("goluwa/event.lua")
-local fs = import("goluwa/filesystem/fs.lua")
-local crypto = import("goluwa/crypto.lua")
+local source_version = import("goluwa/source_version.lua")
 local cluster_lod = {}
 local RecordPointer = ffi.typeof("$ *", format.ClusterRecord)
 local JOB = [=[
@@ -226,27 +225,13 @@ function cluster_lod.BuildCuts(records, indices, count, cut_errors)
 	return cuts
 end
 
-do
-	local version
-
-	function cluster_lod.GetBuildVersion()
-		if not version then
-			local text = {}
-
-			for i, path in ipairs{
-				"goluwa/render3d/model/cluster_lod/build.lua",
-				"goluwa/render3d/model/cluster_lod/hierarchy.lua",
-				"goluwa/render3d/model/cluster_lod/format.lua",
-				"goluwa/render3d/gbuffer/vertex_layout.lua",
-			} do
-				text[i] = assert(fs.read_file(path))
-			end
-
-			version = crypto.CRC32(table.concat(text, "\0"))
-		end
-
-		return version
-	end
+function cluster_lod.GetBuildVersion()
+	return source_version.Get{
+		"goluwa/render3d/model/cluster_lod/build.lua",
+		"goluwa/render3d/model/cluster_lod/hierarchy.lua",
+		"goluwa/render3d/model/cluster_lod/format.lua",
+		"goluwa/render3d/gbuffer/vertex_layout.lua",
+	}
 end
 
 function cluster_lod.OnBuilt(listener)
