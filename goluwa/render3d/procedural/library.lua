@@ -19,6 +19,7 @@ local TEXTURE_KEYS = {
 	blend = "BlendTexture",
 }
 
+
 local MODEL_CACHE = "storage/cache/procedural_models/"
 local BASE_SOURCES = {
 	"goluwa/render3d/procedural/library.lua",
@@ -89,10 +90,10 @@ cluster_lod.OnBuilt(function(polygon)
 	end
 end)
 
-planar_card.OnBaked(function(model_path, polygon, material, files)
+planar_card.OnBaked(function(model_path, config, polygon, material, files)
 	for _, owner in pairs(libraries) do
 		if owner.models[model_path] then
-			owner.StoreCard(model_path, polygon, material, files)
+			owner.StoreCard(model_path, config, polygon, material, files)
 			return
 		end
 	end
@@ -203,9 +204,8 @@ function library.New(namespace)
 		return crypto.CRC32(table.concat(versions, ","))
 	end
 
-	function self.StoreCard(model_path, polygon, material, files)
-		local model = self.models[model_path]
-		local parts = self.Build(model.generator, model.config)
+	function self.StoreCard(model_path, config, polygon, material, files)
+		local parts = self.Build(self.models[model_path].generator, self.GetModelConfig(model_path, config))
 		local entry = cache_files[parts[1].mesh]
 
 		if not entry or parts.has_planar_card then return end
@@ -492,6 +492,20 @@ function library.New(namespace)
 		return assets.GetMaterial(self.GetMaterialPath(name))
 	end
 
+	function self.GetModelConfig(path, options)
+		local merged = {}
+
+		for key, value in pairs(self.models[path].config) do
+			merged[key] = value
+		end
+
+		for key, value in pairs(options or {}) do
+			merged[key] = value
+		end
+
+		return merged
+	end
+
 	function self.RegisterModel(path, name, config)
 		self.Resolve(name, config)
 		self.models[path] = {generator = name, config = config}
@@ -505,27 +519,23 @@ function library.New(namespace)
 						name = path:match("([^/]+)%.lua$"),
 						kind = "procedural_model",
 						generator = name,
-						weathering = self.Resolve(name, config).age,
-						planar_card = self.generators[name].planar_card and
-							self.generators[name].planar_card(self.Resolve(name, config)),
 						create_primitives = function(options)
-							local merged = {}
-
-							for key, value in pairs(config) do
-								merged[key] = value
-							end
-
-							for key, value in pairs(options or {}) do
-								merged[key] = value
-							end
-
-							return self.Build(name, merged)
+							local merged = self.GetModelConfig(path, options)
+							local parts = self.Build(name, merged)
+							local resolved, generator = self.Resolve(name, merged)
+							parts.weathering = resolved.age
+							parts.planar_card = generator.planar_card and generator.planar_card(resolved) or false
+							return parts
 						end,
 					}
 				end,
 			}
 		)
 		return path
+	end
+
+	function self.GetGeneratorPath(name)
+		return "models/" .. namespace .. "/generators/" .. name .. ".lua"
 	end
 
 	function self.GetModelPath(category, preset)
@@ -538,6 +548,10 @@ function library.New(namespace)
 	end
 
 	function self.RegisterAll()
+		for name in pairs(self.generators) do
+			self.RegisterModel(self.GetGeneratorPath(name), name, {})
+		end
+
 		for category, presets in pairs(self.presets) do
 			for preset, entry in pairs(presets) do
 				self.RegisterModel(self.GetModelPath(category, preset), entry.generator, entry.config)

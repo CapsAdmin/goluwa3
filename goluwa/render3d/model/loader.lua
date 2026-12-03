@@ -133,14 +133,15 @@ local function fail_model_load(loads, path, reason)
 	return message
 end
 
-function model_loader.LoadModel(path, callback, callback2, on_fail)
+function model_loader.LoadModel(path, callback, callback2, on_fail, config)
 	local loads = model_loader.model_loads
+	local key = config and path .. "|" .. table.serialize_sorted(config) or path
 
-	if loads:Join(path, callback, {mesh = callback2, on_fail = on_fail}) then
+	if loads:Join(key, callback, {mesh = callback2, on_fail = on_fail}) then
 		return true
 	end
 
-	local data = loads:Get(path)
+	local data = loads:Get(key)
 
 	if data then
 		if callback2 then
@@ -154,45 +155,46 @@ function model_loader.LoadModel(path, callback, callback2, on_fail)
 	end
 
 	event.Call("PreLoad3DModel", path)
-	loads:Begin(path, callback, {mesh = callback2, on_fail = on_fail})
+	loads:Begin(key, callback, {mesh = callback2, on_fail = on_fail})
 
 	if path:ends_with(".lua") then
 		local entry = assets.GetModel(path)
 
 		if not entry then
-			fail_model_load(loads, path, "unable to resolve model asset")
+			fail_model_load(loads, key, "unable to resolve model asset")
 			return true
 		end
 
 		if entry.error then
-			fail_model_load(loads, path, entry.error)
+			fail_model_load(loads, key, entry.error)
 			return true
 		end
 
 		local ok, err = xpcall(
 			function()
 				local out = {}
-				local primitives = entry.value.create_primitives({})
+				local primitives = entry.value.create_primitives(config or {})
 
 				for _, primitive in ipairs(primitives) do
 					local ext = {mesh = primitive.mesh, material = primitive.material}
-					loads:Emit(path, "mesh", ext)
+					loads:Emit(key, "mesh", ext)
 					list.insert(out, ext)
 				end
 
 				out.physics = primitives.physics
-				out.weathering = entry.value.weathering
-				out.planar_card = entry.value.planar_card and not primitives.has_planar_card
-				loads:Finish(path, out)
+				out.weathering = primitives.weathering
+				out.planar_card = primitives.planar_card and not primitives.has_planar_card
+				loads:Finish(key, out)
 			end,
 			debug.traceback
 		)
 
-		if not ok then fail_model_load(loads, path, err) end
+		if not ok then fail_model_load(loads, key, err) end
 
 		return true
 	end
 
+	assert(not config, "only lua models take a config")
 	resource.Download(path, nil, path:ends_with(".mdl")):Then(function(full_path)
 		local out = {}
 		local bad_normal_meshes = 0

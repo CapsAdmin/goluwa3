@@ -676,6 +676,7 @@ Visual:GetSet("ClipKeepInside", false)
 Visual:GetSet("Tint", nil, {type = "table", callback = "InvalidateRenderEntries"})
 -- how old the surface looks (0 new to 1 old) for materials with Grime; nil takes the model's own age
 Visual:GetSet("Weathering", nil, {type = "number", callback = "InvalidateRenderEntries"})
+Visual:GetSet("ModelConfig", nil, {type = "table"})
 Visual:GetSet("ModelPath", "", {asset = "models"})
 Visual:GetSet(
 	"MaterialOverridePath",
@@ -985,7 +986,7 @@ function Visual:AddBillboard()
 	local load_generation = self.LoadGeneration
 	self.billboard_pending = true
 
-	billboard.Request(self.ModelPath, function(polygon, material)
+	billboard.Request(self.ModelPath, self.ModelConfig, function(polygon, material)
 		if not self:IsValid() or self.LoadGeneration ~= load_generation then return end
 
 		self.billboard_pending = false
@@ -1020,7 +1021,7 @@ function Visual:AddPlanarCard()
 	local load_generation = self.LoadGeneration
 	self.planar_card_pending = true
 
-	planar_card.Request(self.ModelPath, function(polygon, material)
+	planar_card.Request(self.ModelPath, self.ModelConfig, function(polygon, material)
 		if not self:IsValid() or self.LoadGeneration ~= load_generation then return end
 
 		self.planar_card_pending = false
@@ -1139,8 +1140,15 @@ function Visual:SetModelPath(path)
 			logf("%s failed to load model %q: %s\n", self, path, err)
 			self:MakeError()
 			failed_models[self] = true
-		end
+		end,
+		self.ModelConfig
 	)
+end
+
+function Visual:SetModelConfig(config)
+	objects.CommitProperty(self, "ModelConfig", config)
+
+	if self.ModelPath ~= "" then self:SetModelPath(self.ModelPath) end
 end
 
 function Visual:RebuildRenderEntries()
@@ -2966,6 +2974,7 @@ Visual.FieldLayout = {
 	"LoadGeneration",
 	"Loading",
 	"ModelPath",
+	"ModelConfig",
 	"ModelWeathering",
 	"RenderEntries",
 	"RenderEntriesDirty",

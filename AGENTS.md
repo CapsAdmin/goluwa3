@@ -133,7 +133,7 @@ System specific notes live in `docs/`. Read the relevant file before working in 
 - [docs/led-screens.md](docs/led-screens.md): animated LED matrix signs (`led_screen` component): render2d layers drawn live into a small framebuffer, quantized and expanded into an emissive dot texture that lights the scene
 - [docs/surface-overlays.md](docs/surface-overlays.md): timed, animated or lasting looks on one visual (magic looks, status looks, charred): layers, kinds, the gpu evaluation
 - [docs/scatter.md](docs/scatter.md): scatter sets, models (grass, rocks, trees) grown on surfaces on the gpu: set rules, passes, pitfalls
-- [docs/procedural.md](docs/procedural.md): the procedural asset core (engine: libraries, gpu texture kinds, mesh builder with hard surface pieces; addon: editor, gallery) and the props addon (furniture)
+- [docs/procedural.md](docs/procedural.md): the procedural asset core (engine: libraries, gpu texture kinds, mesh builder with hard surface pieces, model configs; addon: editor, gallery) and the props addon (furniture)
 - [docs/foliage.md](docs/foliage.md): procedural trees, grass, rocks and plants (addons/foliage), their textures, model assets and scatter sets
 - [docs/terrain-streaming.md](docs/terrain-streaming.md): the Limcore Terrain project (heightmap clipmap, tessellation) and what was taken from it for tiles
 - [docs/crysis.md](docs/crysis.md): Crysis level loading, terrain, vegetation, water, performance

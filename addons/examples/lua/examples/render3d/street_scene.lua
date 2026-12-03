@@ -39,25 +39,6 @@ root:AddComponent("transform")
 _G.street_scene = root
 
 local function place(model, x, y, z, yaw, scale, config)
-	if config then
-		local entry = props.models[model]
-		local merged = {}
-
-		for key, value in pairs(entry.config) do
-			merged[key] = value
-		end
-
-		for key, value in pairs(config) do
-			merged[key] = value
-		end
-
-		model = props.RegisterModel(
-			model:gsub("%.lua$", "") .. "_" .. table.serialize_sorted(config):gsub("[^%w]", "_") .. ".lua",
-			entry.generator,
-			merged
-		)
-	end
-
 	local ent = Entity.New{Name = model, Parent = root}
 	local transform = ent:AddComponent("transform")
 	transform:SetPosition(Vec3(x, y, z))
@@ -65,7 +46,9 @@ local function place(model, x, y, z, yaw, scale, config)
 
 	if scale then transform:SetScale(Vec3(scale, scale, scale)) end
 
-	ent:AddComponent("visual"):SetModelPath(model)
+	local visual = ent:AddComponent("visual")
+	visual:SetModelConfig(config)
+	visual:SetModelPath(model)
 	return ent
 end
 
@@ -971,15 +954,7 @@ for kind, spec in ipairs(STREET_TREES) do
 		config.crown_start = spec.crown_start
 		config.split = table.merge(table.copy(defaults.split), {height = spec.split})
 		config.leaves = table.merge(table.copy(defaults.leaves), {density = spec.density})
-		street_tree_models[#street_tree_models + 1] = {
-			generator = entry.generator,
-			config = config,
-			path = foliage.RegisterModel(
-				"models/foliage/trees/street_scene_" .. kind .. "_" .. variant .. ".lua",
-				entry.generator,
-				config
-			),
-		}
+		street_tree_models[#street_tree_models + 1] = {generator = entry.generator, config = config}
 	end
 end
 
@@ -1008,32 +983,30 @@ for index, station in ipairs(TREE_STATIONS) do
 	tree.reach = (length - tree.anchors.trunk.from) * tree.scale - 0.15
 	street_trees[#street_trees + 1] = tree
 	place(
-		model.path,
+		foliage.GetGeneratorPath(model.generator),
 		tree.position.x,
 		tree.position.y,
 		tree.position.z,
 		s * 37,
-		tree.scale
+		tree.scale,
+		model.config
 	)
 
 	if index % 3 == 1 then
 		place(
-			foliage.RegisterModel(
-				"models/foliage/lights/street_scene_" .. index .. ".lua",
-				"tree_lights",
-				{
-					seed = index,
-					tree = {model.generator, model.config},
-					material = rng:Choose{"fairy_bulb_warm", "fairy_bulb_cool", "fairy_bulb_lime"},
-					top = math.min(tree.reach - 0.2, 3.2) / tree.scale,
-					wire_length = 30,
-				}
-			),
+			foliage.GetGeneratorPath("tree_lights"),
 			tree.position.x,
 			tree.position.y,
 			tree.position.z,
 			s * 37,
-			tree.scale
+			tree.scale,
+			{
+				seed = index,
+				tree = {model.generator, model.config},
+				material = rng:Choose{"fairy_bulb_warm", "fairy_bulb_cool", "fairy_bulb_lime"},
+				top = math.min(tree.reach - 0.2, 3.2) / tree.scale,
+				wire_length = 30,
+			}
 		)
 	end
 
@@ -1068,36 +1041,34 @@ for i = 2, #ordered do
 		local pa = trunk_point(a, rng:Range(2, 2.6) + lift, b.position, 0.01)
 		local pb = trunk_point(b, rng:Range(2, 2.6) + lift, a.position, 0.01)
 		place(
-			props.RegisterModel(
-				"models/props/street/street_scene_tree_flags_" .. i .. ".lua",
-				"flag_string",
-				{
-					seed = 40 + i,
-					points = {{pa.x, pa.y, pa.z}, {pb.x, pb.y, pb.z}},
-					sag = sag,
-				}
-			),
+			props.GetGeneratorPath("flag_string"),
 			0,
 			0,
-			0
+			0,
+			nil,
+			nil,
+			{
+				seed = 40 + i,
+				points = {{pa.x, pa.y, pa.z}, {pb.x, pb.y, pb.z}},
+				sag = sag,
+			}
 		)
 	end
 end
 
 local function flag_string(name, a, b, sag)
 	place(
-		props.RegisterModel(
-			"models/props/street/street_scene_" .. name .. ".lua",
-			"flag_string",
-			{
-				seed = #name + math.floor(a.x * 7),
-				points = {{a.x, a.y, a.z}, {b.x, b.y, b.z}},
-				sag = sag,
-			}
-		),
+		props.GetGeneratorPath("flag_string"),
 		0,
 		0,
-		0
+		0,
+		nil,
+		nil,
+		{
+			seed = #name + math.floor(a.x * 7),
+			points = {{a.x, a.y, a.z}, {b.x, b.y, b.z}},
+			sag = sag,
+		}
 	)
 end
 
@@ -1206,28 +1177,28 @@ local function power_line(side, stations, drop_side, name)
 	end
 
 	place(
-		props.RegisterModel(
-			"models/props/street/street_scene_" .. name .. ".lua",
-			"power_line",
-			{
-				seed = side > 0 and 2 or 3,
-				points = points,
-				drops = drops,
-				face = side,
-				cables = side > 0 and 30 or 14,
-				meters = {2, 8},
-				boxes = {0, 2},
-				bundle = {16, 40},
-				lamp = 0.4,
-				flyers = {1, 5},
-				coils = {1, 3},
-				drop_cables = {3, 7},
-				age = 0.6,
-			}
-		),
+		props.GetGeneratorPath("power_line"),
 		0,
 		WALK_Y,
-		0
+		0,
+		nil,
+		nil,
+		{
+			seed = side > 0 and 2 or 3,
+			points = points,
+			drops = drops,
+			face = side,
+			cables = side > 0 and 30 or 14,
+			meters = {2, 8},
+			boxes = {0, 2},
+			bundle = {16, 40},
+			lamp = 0.4,
+			flyers = {1, 5},
+			coils = {1, 3},
+			drop_cables = {3, 7},
+			age = 0.6,
+		}
+
 	)
 end
 
@@ -1236,13 +1207,7 @@ power_line(-1, {3, 18, 33, 48, 60, 69, 80, 94, 108}, -1, "power_far")
 local pending_signs = {}
 
 local function sign(name, config, x, y, z, yaw)
-	pending_signs[#pending_signs + 1] = {
-		props.RegisterModel("models/props/signs/street_scene_" .. name .. ".lua", "sign", config),
-		x,
-		y,
-		z,
-		yaw,
-	}
+	pending_signs[#pending_signs + 1] = {props.GetGeneratorPath("sign"), x, y, z, yaw, config}
 end
 
 -- each sign draws its textures with render2d, whose uniform rings only hold so many uploads per frame
@@ -1254,7 +1219,7 @@ event.AddListener("Update", "street_scene_signs", function()
 
 		if not entry then return end
 
-		place(entry[1], entry[2], entry[3], entry[4], entry[5])
+		place(entry[1], entry[2], entry[3], entry[4], entry[5], nil, entry[6])
 	end
 end)
 
@@ -1359,19 +1324,16 @@ shop_signs.LoadFonts(function(F)
 		if b and house.stand then
 			local x, z = to_world(house, house.stand[1], house.stand[2])
 			pending_signs[#pending_signs + 1] = {
-				props.RegisterModel(
-					"models/props/furniture/street_scene_stand_" .. house.number .. ".lua",
-					"sign_stand",
-					{
-						seed = house.number,
-						face = shop_signs.Stand(b, F, info),
-						age = house.config.age,
-					}
-				),
+				props.GetGeneratorPath("sign_stand"),
 				x,
 				ground(x, z),
 				z,
 				house.yaw + house.stand[3],
+				{
+					seed = house.number,
+					face = shop_signs.Stand(b, F, info),
+					age = house.config.age,
+				},
 			}
 		end
 

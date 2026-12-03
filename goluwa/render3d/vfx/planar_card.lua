@@ -292,7 +292,7 @@ local function update()
 					request.callbacks = nil
 
 					for _, listener in ipairs(planar_card.baked_listeners) do
-						listener(path, polygon, material, files)
+						listener(request.model_path, request.config, polygon, material, files)
 					end
 
 					for _, callback in ipairs(callbacks) do
@@ -315,8 +315,9 @@ local function update()
 	if not next(pending) then event.RemoveListener("Update", "planar_card_bake") end
 end
 
-function planar_card.Request(model_path, callback)
-	local request = cache[model_path]
+function planar_card.Request(model_path, config, callback)
+	local key = config and model_path .. "|" .. table.serialize_sorted(config) or model_path
+	local request = cache[key]
 
 	if request then
 		if request.callbacks then
@@ -335,10 +336,11 @@ function planar_card.Request(model_path, callback)
 	entity.visual.NoPlanarCard = true
 	entity.visual:SetVisible(false)
 	entity.visual:SetCastShadows(false)
+	entity.visual:SetModelConfig(config)
 	entity.visual:SetModelPath(model_path)
-	request = {callbacks = {callback}, entity = entity, frames = 0}
-	cache[model_path] = request
-	pending[model_path] = request
+	request = {callbacks = {callback}, entity = entity, frames = 0, model_path = model_path, config = config}
+	cache[key] = request
+	pending[key] = request
 	event.AddListener("Update", "planar_card_bake", update)
 end
 
