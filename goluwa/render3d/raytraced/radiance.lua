@@ -3,6 +3,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
 local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 local bridge = import("goluwa/render3d/scene/bridge.lua")
+local objects = import("goluwa/objects/objects.lua")
 local materials = import("goluwa/render3d/scene/materials.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
 local event = import("goluwa/event.lua")
@@ -272,8 +273,11 @@ do
 	local CHANGE_FRAMES = 60
 	radiance.MAX_CHANGED_LIGHTS = 8
 	local tracked = setmetatable({}, {__mode = "k"})
+	local active = setmetatable({}, {__mode = "k"})
 	local changed = {}
 	local last_frame = -1
+	local changed_visuals
+	local seen_emitter_version, seen_object_version = -1, -1
 
 	local function track(key, x, y, z, size, intensity, rotation, frame)
 		local t = tracked[key]
@@ -308,8 +312,12 @@ do
 			table.remove(t.path, 1)
 		end
 
-		if not t.until_frame or t.until_frame < frame then return end
+		if not t.until_frame or t.until_frame < frame then
+			active[key] = nil
+			return
+		end
 
+		active[key] = true
 		local lo_x, lo_y, lo_z, hi_x, hi_y, hi_z, strongest = x, y, z, x, y, z, intensity
 
 		for _, p in ipairs(t.path) do
@@ -332,6 +340,33 @@ do
 		return a.intensity > b.intensity
 	end
 
+	local function track_visual(visual, frame)
+		local aabb = visual.Visible and visual:GetWorldAABB()
+
+		if not aabb then return end
+
+		local luminance = 0
+
+		for _, item in ipairs(visual.scene_instances) do
+			if item.material:GetEmitsLight() then
+				local r, g, b = materials.GetEmissive(item.material)
+				luminance = math.max(luminance, 0.2126 * r + 0.7152 * g + 0.0722 * b)
+			end
+		end
+
+		local sx, sy, sz = aabb.max_x - aabb.min_x, aabb.max_y - aabb.min_y, aabb.max_z - aabb.min_z
+		track(
+			visual,
+			(aabb.min_x + aabb.max_x) * 0.5,
+			(aabb.min_y + aabb.max_y) * 0.5,
+			(aabb.min_z + aabb.max_z) * 0.5,
+			0.5 * math.sqrt(sx * sx + sy * sy + sz * sz),
+			luminance * render3d.EMISSIVE_REFERENCE_LUMINANCE * math.max(sx * sy, sy * sz, sx * sz),
+			false,
+			frame
+		)
+	end
+
 	function radiance.GetChangedLights()
 		local frame = system.GetFrameNumber()
 
@@ -339,33 +374,29 @@ do
 
 		last_frame = frame
 		table.clear(changed)
+		changed_visuals = changed_visuals or bridge.CreateVisualQueue()
+		local emissive = bridge.GetEmissiveVisuals()
 
-		for visual in pairs(bridge.GetEmissiveVisuals()) do
-			local aabb = visual.Visible and visual:GetWorldAABB()
+		if
+			bridge.emitter_version ~= seen_emitter_version or
+			objects.version_counter ~= seen_object_version
+		then
+			seen_emitter_version, seen_object_version = bridge.emitter_version, objects.version_counter
 
-			if aabb then
-				local luminance = 0
+			for visual in pairs(emissive) do
+				track_visual(visual, frame)
+			end
+		else
+			for visual in pairs(changed_visuals) do
+				if emissive[visual] then track_visual(visual, frame) end
+			end
 
-				for _, item in ipairs(visual.scene_instances) do
-					if item.material:GetEmitsLight() then
-						local r, g, b = materials.GetEmissive(item.material)
-						luminance = math.max(luminance, 0.2126 * r + 0.7152 * g + 0.0722 * b)
-					end
-				end
-
-				local sx, sy, sz = aabb.max_x - aabb.min_x, aabb.max_y - aabb.min_y, aabb.max_z - aabb.min_z
-				track(
-					visual,
-					(aabb.min_x + aabb.max_x) * 0.5,
-					(aabb.min_y + aabb.max_y) * 0.5,
-					(aabb.min_z + aabb.max_z) * 0.5,
-					0.5 * math.sqrt(sx * sx + sy * sy + sz * sz),
-					luminance * render3d.EMISSIVE_REFERENCE_LUMINANCE * math.max(sx * sy, sy * sz, sx * sz),
-					false,
-					frame
-				)
+			for key in pairs(active) do
+				if emissive[key] and not changed_visuals[key] then track_visual(key, frame) end
 			end
 		end
+
+		table.clear(changed_visuals)
 
 		for _, light in ipairs(render3d.GetLights()) do
 			if light.Type ~= "light_sun" and light.Type ~= "light_directional" then

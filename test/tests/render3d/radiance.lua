@@ -195,3 +195,41 @@ T.Slow(T.Test3DRayTracing, "Graphics render3d restir gi reuse adds no light and 
 		pvars.SetSession(key, saved[key])
 	end
 end)
+
+T.Test3DRayTracing("Graphics render3d restir gi reports an emitter that moved and nothing while it stays", function(draw)
+	local radiance = import("goluwa/render3d/raytraced/radiance.lua")
+	local emitter
+
+	with_scene(function(polygon3d, created)
+		render3d.camera:SetPosition(Vec3(0, 3, 6))
+		add_slab(polygon3d, created, Vec3(-6, -1, -6), Vec3(6, 0, 6))
+		emitter = add_slab(
+			polygon3d,
+			created,
+			Vec3(-0.25, 1, -0.25),
+			Vec3(0.25, 1.5, 0.25),
+			Material.New{
+				ColorMultiplier = Color(1, 1, 1, 1),
+				MetallicMultiplier = 0,
+				AlbedoAlphaIsEmissive = true,
+				EmissiveMultiplier = Color(1, 1, 1, 30),
+			}
+		)
+	end, function()
+		for _ = 1, 4 do
+			draw()
+		end
+
+		T(#radiance.GetChangedLights())["=="](0)
+		emitter.transform:SetPosition(Vec3(3, 1.25, 0))
+
+		for _ = 1, 3 do
+			draw()
+		end
+
+		local changed = radiance.GetChangedLights()
+		T(#changed)[">="](1)
+		local dx, dy, dz = changed[1].x - 3, changed[1].y - 1.25, changed[1].z
+		T(math.sqrt(dx * dx + dy * dy + dz * dz))["<="](changed[1].radius)
+	end)
+end)
