@@ -90,8 +90,7 @@ local classes = {
 	},
 	tree = {
 		distance_response = 1,
-		billboard = {distance = 150},
-		lod = {distance = 45},
+		billboard = {distance = 200},
 		shadow = true,
 		bvh = true,
 		max_distance = 450,

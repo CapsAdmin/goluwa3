@@ -1031,7 +1031,7 @@ function banyan.BuildBanyan(config, rng)
 		end
 
 		parts[#parts + 1] = {
-			mesh = trees.BuildCards(ctx.cards, config.leaves.bend, lines, false, true):Build{bend_height = height, name = "foliage_banyan_leaves", root_chain = root},
+			mesh = trees.BuildCards(ctx.cards, config.leaves.bend, lines, true):Build{bend_height = height, name = "foliage_banyan_leaves", root_chain = root},
 			material = foliage.GetMaterial(config.leaves.material),
 		}
 	end

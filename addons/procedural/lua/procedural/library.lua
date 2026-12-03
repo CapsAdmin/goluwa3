@@ -417,22 +417,7 @@ function library.New(namespace)
 								merged[key] = value
 							end
 
-							local parts = self.Build(name, merged)
-							local lods = self.generators[name].lods
-
-							if not lods then return parts end
-
-							parts = table.shallow_copy(parts)
-
-							for level = 1, lods do
-								merged.lod = level
-
-								for _, part in ipairs(self.Build(name, merged)) do
-									parts[#parts + 1] = part
-								end
-							end
-
-							return parts
+							return self.Build(name, merged)
 						end,
 					}
 				end,

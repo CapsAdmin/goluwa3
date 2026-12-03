@@ -1,6 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local MeshBuilder = import("lua/procedural/mesh_builder.lua")
-local lod = import("goluwa/render3d/model/lod.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local anchors = import("lua/foliage/anchors.lua")
 local trees = {}
@@ -346,27 +345,16 @@ do
 		return Vec3(bx, by, bz)
 	end
 
-	local LOD_CARD_KEEP = 4
-	local LOD_CARD_GROW = 2
-
-	function trees.BuildCards(cards, bend, trunk, coarse, front_up)
+	function trees.BuildCards(cards, bend, trunk, front_up)
 		local mesh = MeshBuilder.New()
 		local segments = segments_of(trunk)
 
-		for i, card in ipairs(cards) do
-			if coarse and i % LOD_CARD_KEEP ~= 0 then goto skip end
-
+		for _, card in ipairs(cards) do
 			local first = mesh:GetVertexCount()
 
 			if card.chain then mesh:SetChain(unpack(card.chain)) else mesh:ClearChain() end
 
 			local c, r, u, n = card.center, card.side, card.up, card.normal
-
-			if coarse then
-				c = c + u * (LOD_CARD_GROW - 1)
-				r, u = r * LOD_CARD_GROW, u * LOD_CARD_GROW
-			end
-
 			local uv = card.uv
 			local out = c - nearest_on(segments, c)
 
@@ -398,8 +386,6 @@ do
 			end
 
 			mesh:Quad(first, first + 1, first + 2, first + 3)
-
-			::skip::
 		end
 
 		return mesh
@@ -416,18 +402,6 @@ local function shape_ratio(state, y)
 end
 
 local add_branch
-
-local function every_other_point(points)
-	local out = {}
-
-	for i = 1, #points, 2 do
-		out[#out + 1] = points[i]
-	end
-
-	if out[#out] ~= points[#points] then out[#out + 1] = points[#points] end
-
-	return out
-end
 
 local function add_children(state, level, points, length, phase, reach)
 	local spec = state.config.levels[level + 1]
@@ -541,7 +515,7 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 		state.limbs[#state.limbs + 1] = {points = points, reach = reach, flex = flex}
 	end
 
-	if not (config.lod > 0 and level > 1 and level >= #config.levels) then
+	do
 		local tube_points, sides = points, spec.sides
 
 		if not root then
@@ -575,10 +549,7 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 			end
 		end
 
-		if config.lod > 0 then
-			tube_points = every_other_point(tube_points)
-			sides = max(3, floor(sides * 0.45))
-		elseif level >= 1 then
+		if level >= 1 then
 			sides = max(3, min(sides, math.ceil(radius * config.sides_per_meter)))
 		end
 
@@ -829,8 +800,6 @@ function trees.BuildTree(config, rng)
 	local parts = {}
 	local top = height
 	local root = trees.RootChain(state.trunk[1])
-	local lod_level = config.lod
-	local lod_distance = lod_level > 0 and lod.CRY_RADII_PER_LEVEL * lod_level or 0
 
 	if not state.wood:IsEmpty() then
 		local limbs = {}
@@ -869,8 +838,6 @@ function trees.BuildTree(config, rng)
 				bend_height = top,
 				name = "foliage_wood",
 				root_chain = root,
-				lod_level = lod_level,
-				lod_distance = lod_distance,
 			},
 			material = foliage.GetMaterial(whitewash and whitewash.material or config.bark),
 		}
@@ -884,12 +851,10 @@ function trees.BuildTree(config, rng)
 		end
 
 		parts[#parts + 1] = {
-			mesh = trees.BuildCards(state.cards, config.leaves.bend, state.trunk, lod_level > 0, sky_facing):Build{
+			mesh = trees.BuildCards(state.cards, config.leaves.bend, state.trunk, sky_facing):Build{
 				bend_height = top,
 				name = "foliage_leaves",
 				root_chain = root,
-				lod_level = lod_level,
-				lod_distance = lod_distance,
 			},
 			material = foliage.GetMaterial(config.leaves.material),
 		}
@@ -897,12 +862,10 @@ function trees.BuildTree(config, rng)
 
 	if state.blossoms[1] then
 		parts[#parts + 1] = {
-			mesh = trees.BuildCards(state.blossoms, config.blossoms.bend, state.trunk, lod_level > 0):Build{
+			mesh = trees.BuildCards(state.blossoms, config.blossoms.bend, state.trunk):Build{
 				bend_height = top,
 				name = "foliage_blossoms",
 				root_chain = root,
-				lod_level = lod_level,
-				lod_distance = lod_distance,
 			},
 			material = foliage.GetMaterial(config.blossoms.material),
 		}
@@ -910,18 +873,16 @@ function trees.BuildTree(config, rng)
 
 	if state.hanging[1] then
 		parts[#parts + 1] = {
-			mesh = trees.BuildHanging(state.hanging, config.hanging, lod_level > 0):Build{
+			mesh = trees.BuildHanging(state.hanging, config.hanging):Build{
 				bend_height = top,
 				name = "foliage_hanging",
 				root_chain = root,
-				lod_level = lod_level,
-				lod_distance = lod_distance,
 			},
 			material = foliage.GetMaterial(config.hanging.material),
 		}
 	end
 
-	if config.litter and lod_level == 0 and state.cards[1] then
+	if config.litter and state.cards[1] then
 		parts[#parts + 1] = {
 			mesh = trees.BuildLitter(state.cards, config.litter, rng:Fork("litter")):Build{name = "foliage_litter"},
 			material = foliage.GetMaterial(config.litter.material),
@@ -934,14 +895,12 @@ end
 do
 	local SEGMENTS = 8
 
-	function trees.BuildHanging(threads, hanging, coarse)
+	function trees.BuildHanging(threads, hanging)
 		local mesh = MeshBuilder.New()
 		local half_width = hanging.width * 0.5
 		local atlas = hanging.atlas
 
-		for i, thread in ipairs(threads) do
-			if coarse and i % 2 ~= 0 then goto skip end
-
+		for _, thread in ipairs(threads) do
 			local top, length = thread.top, thread.length
 			local out = Vec3(thread.dir.x, 0, thread.dir.z)
 			out = out:GetLength() > 0.01 and
@@ -992,8 +951,6 @@ do
 					mesh:Quad(a, a + 1, a + 3, a + 2)
 				end
 			end
-
-			::skip::
 		end
 
 		mesh:ClearChain()
@@ -1066,7 +1023,6 @@ local function species(overrides)
 			up = 0,
 		},
 		levels = {},
-		lod = 0,
 		flex = 0.1,
 		min_radius = 0.004,
 		collar = 0.5,
@@ -1160,7 +1116,6 @@ local function add_species(name, category, defaults)
 			category = category,
 			defaults = defaults,
 			build = trees.BuildTree,
-			lods = 1,
 		}
 	)
 end
