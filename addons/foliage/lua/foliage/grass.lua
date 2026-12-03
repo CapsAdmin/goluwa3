@@ -254,7 +254,7 @@ local DEFAULTS = {
 	head_material = "seed_oat",
 }
 
-local function patch(name, overrides)
+function grass.PatchDefaults(overrides)
 	local defaults = {}
 
 	for key, value in pairs(DEFAULTS) do
@@ -265,115 +265,7 @@ local function patch(name, overrides)
 		defaults[key] = value
 	end
 
-	foliage.AddGenerator(name, {category = "grass", defaults = defaults, build = grass.BuildPatch})
+	return defaults
 end
 
-patch(
-	"grass_lawn",
-	{
-		radius = 0.3,
-		tufts = 4,
-		blades = 140,
-		clump = 0.5,
-		height = {0.07, 0.15},
-		width = {0.006, 0.01},
-		lean = {0.05, 0.3},
-		material = "grass_lawn",
-	}
-)
-patch(
-	"grass_meadow",
-	{
-		radius = 0.45,
-		tufts = 3,
-		blades = 90,
-		height = {0.25, 0.5},
-		width = {0.009, 0.015},
-		lean = {0.2, 0.6},
-		arch = {0, 0.2},
-		material = "grass_meadow",
-	}
-)
-patch(
-	"grass_wild",
-	{
-		radius = 0.5,
-		tufts = 2,
-		blades = 60,
-		height = {0.4, 0.75},
-		width = {0.008, 0.013},
-		lean = {0.25, 0.8},
-		arch = {0.05, 0.3},
-		material = "grass_wild",
-		stems = 9,
-		stem_height = {0.75, 1.05},
-		head_size = {0.24, 0.32},
-		head_material = "seed_oat",
-	}
-)
-patch(
-	"grass_dry",
-	{
-		radius = 0.45,
-		tufts = 3,
-		blades = 70,
-		height = {0.25, 0.55},
-		width = {0.007, 0.011},
-		lean = {0.4, 1.0},
-		arch = {0.1, 0.5},
-		twist = 120,
-		material = "grass_dry",
-		stems = 5,
-		stem_height = {0.5, 0.8},
-		head_size = {0.18, 0.24},
-		head_material = "seed_timothy",
-	}
-)
-patch(
-	"grass_tussock",
-	{
-		radius = 0.18,
-		tufts = 1,
-		blades = 110,
-		clump = 1.5,
-		spread = 0.6,
-		height = {0.45, 0.8},
-		width = {0.007, 0.012},
-		lean = {0.5, 1.1},
-		arch = {0.3, 0.75},
-		twist = 40,
-		segments = 6,
-		material = "grass_sedge",
-	}
-)
-patch(
-	"reeds",
-	{
-		radius = 0.35,
-		tufts = 2,
-		blades = 36,
-		clump = 1,
-		spread = 0.8,
-		height = {1.2, 1.8},
-		width = {0.014, 0.022},
-		lean = {0.05, 0.3},
-		arch = {0, 0.1},
-		twist = 30,
-		segments = 5,
-		material = "grass_reed",
-		stems = 6,
-		stem_height = {1.6, 2.1},
-		stem_width = 0.006,
-		head_size = {0.4, 0.5},
-		head_material = "seed_plume",
-	}
-)
-
-for _, name in ipairs{"grass_lawn", "grass_meadow", "grass_wild", "grass_dry", "grass_tussock"} do
-	foliage.AddPreset("grass", name:gsub("^grass_", "") .. "_a", name, {seed = 1})
-	foliage.AddPreset("grass", name:gsub("^grass_", "") .. "_b", name, {seed = 2})
-end
-
-foliage.AddPreset("plants", "reeds_a", "reeds", {seed = 1})
-foliage.AddPreset("plants", "reeds_b", "reeds", {seed = 2})
 return grass
