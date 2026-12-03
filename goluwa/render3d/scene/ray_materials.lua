@@ -1062,9 +1062,7 @@ do
 			end
 		end
 
-		local decals_address = 0ULL + projected_decals.GetAddress(function(texture)
-				return self:GetTextureIndex(texture)
-			end)
+		local decals_address = 0ULL + projected_decals.GetAddress(self)
 		local generation = Material.ray_material_generation
 		local releases = self:GetTextureIndexReleases()
 		local glass_enabled = not Material.GlassCastsShadow()

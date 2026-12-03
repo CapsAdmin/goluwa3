@@ -338,13 +338,7 @@ local function finish(polygon3d, state, job)
 	state.packed, state.vertices, state.extra_sources = nil, nil, nil
 end
 
-function cluster_lod.Request(polygon3d, grow_pieces)
-	local state = states[polygon3d]
-
-	if state ~= nil then return state end
-
-	if not enabled:Get() then return nil end
-
+local function start_job(polygon3d, grow_pieces)
 	local packed = polygon3d.packed
 
 	if
@@ -388,6 +382,16 @@ function cluster_lod.Request(polygon3d, grow_pieces)
 	end)
 
 	return state
+end
+
+function cluster_lod.Request(polygon3d, grow_pieces)
+	local state = states[polygon3d]
+
+	if state ~= nil then return state end
+
+	if not enabled:Get() then return nil end
+
+	return start_job(polygon3d, grow_pieces)
 end
 
 function cluster_lod.GetStats()

@@ -239,11 +239,11 @@ do
 	end
 end
 
-local function write_material(record, material, texture_index)
+local function write_material(record, material, pipeline)
 	local color = material:GetColorMultiplier()
 	record.color[0], record.color[1], record.color[2], record.color[3] = color.r, color.g, color.b, color.a
 	local albedo = material:GetAlbedoTexture()
-	record.albedo_tex = albedo and albedo:IsValid() and texture_index(albedo) or -1
+	record.albedo_tex = albedo and albedo:IsValid() and pipeline:GetTextureIndex(albedo) or -1
 	-- punch through bc1 decodes transparent texels to black, so filtering returns colour times alpha
 	record.premultiplied = albedo and
 		albedo:IsValid() and
@@ -251,7 +251,7 @@ local function write_material(record, material, texture_index)
 		1 or
 		0
 	local normal = material:GetNormalTexture()
-	record.normal_tex = normal and normal:IsValid() and texture_index(normal) or -1
+	record.normal_tex = normal and normal:IsValid() and pipeline:GetTextureIndex(normal) or -1
 	local roughness = material:GetRoughnessTexture()
 	record.roughness_channel = 0
 
@@ -260,7 +260,7 @@ local function write_material(record, material, texture_index)
 		record.roughness_channel = 1
 	end
 
-	record.roughness_tex = roughness and roughness:IsValid() and texture_index(roughness) or -1
+	record.roughness_tex = roughness and roughness:IsValid() and pipeline:GetTextureIndex(roughness) or -1
 	record.roughness = material:GetRoughnessMultiplier()
 	record.roughness_min = material:GetRoughnessMin()
 	record.roughness_max = material:GetRoughnessMax()
@@ -272,7 +272,7 @@ local function write_material(record, material, texture_index)
 		record.metallic_channel = material:GetMetallicRoughnessIsMR() and 0 or 2
 	end
 
-	record.metallic_tex = metallic and metallic:IsValid() and texture_index(metallic) or -1
+	record.metallic_tex = metallic and metallic:IsValid() and pipeline:GetTextureIndex(metallic) or -1
 	record.metallic = material:GetMetallicMultiplier()
 end
 
@@ -465,16 +465,16 @@ local function collect()
 	return out
 end
 
-local function fill_record(record, item, texture_index)
+local function fill_record(record, item, pipeline)
 	local decal = item.decal
 	ffi.fill(record, RECORD_SIZE)
 	record.kind = item.kind
 	record.receivers = item.receivers
 	record.border = decal.UVBorder and 1 or 0
 	local material = resolve_material(decal)
-	write_material(record, material, texture_index)
+	write_material(record, material, pipeline)
 	local height = material:HasHeightMap() and material:GetHeightTexture()
-	record.height_tex = height and height:IsValid() and texture_index(height) or -1
+	record.height_tex = height and height:IsValid() and pipeline:GetTextureIndex(height) or -1
 	record.relief = record.height_tex >= 0 and get_relief(decal, material) or 0
 
 	if item.kind == projected_decals.KIND_QUAD then
@@ -519,7 +519,7 @@ local function free_retired()
 	end
 end
 
-local function build(texture_index)
+local function build(pipeline)
 	retire_buffer()
 	local items = projected_decals.IsEnabled() and collect() or {}
 
@@ -600,18 +600,18 @@ local function build(texture_index)
 	local records = ffi.cast(ffi.typeof("$ *", Record), ffi.cast("uint8_t *", base) + record_offset)
 
 	for i, item in ipairs(items) do
-		fill_record(records[i - 1], item, texture_index)
+		fill_record(records[i - 1], item, pipeline)
 	end
 
 	projected_decals.record_count = #items
 end
 
-function projected_decals.GetAddress(texture_index)
+function projected_decals.GetAddress(pipeline)
 	free_retired()
 
 	if dirty then
 		dirty = false
-		build(texture_index)
+		build(pipeline)
 		projected_decals.generation = projected_decals.generation + 1
 		projected_decals.SetTerrainAddress(buffer and buffer:GetDeviceAddress() or 0)
 	end
@@ -1006,9 +1006,7 @@ do
 					},
 					Write = function(self, block)
 						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
-						block.decals = projected_decals.GetAddress(function(texture)
-							return self:GetTextureIndex(texture)
-						end)
+						block.decals = projected_decals.GetAddress(self)
 						return block
 					end,
 				},
