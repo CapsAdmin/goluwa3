@@ -196,10 +196,14 @@ local function set_part(item, mesh_row, material, polygon)
 	instances.SetPart(item.id, part.id)
 end
 
+local entry_items = setmetatable({}, {__mode = "k"})
+
 local function release(visual)
 	local list = visual.scene_instances
 
 	if not list then return end
+
+	entry_items[list] = nil
 
 	if not instances.IsAlive() then
 		visual.scene_instances = nil
@@ -680,6 +684,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 	end
 
 	visual.scene_instances = list
+	entry_items[list] = nil
 	dynamic[visual] = is_dynamic or nil
 	local weathering = visual:GetWeathering() or visual.ModelWeathering or 0
 
@@ -735,11 +740,20 @@ function bridge.IsRasterEntry(visual, entry)
 
 	if not list then return false end
 
-	for i = 1, #list do
-		if list[i].entry == entry then return list[i].raster == true end
+	local items = entry_items[list]
+
+	if not items then
+		items = {}
+
+		for i = #list, 1, -1 do
+			items[list[i].entry] = list[i]
+		end
+
+		entry_items[list] = items
 	end
 
-	return false
+	local item = items[entry]
+	return item ~= nil and item.raster == true
 end
 
 function bridge.RemoveVisual(visual)
