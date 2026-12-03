@@ -361,6 +361,11 @@ function meshes.GetRecord(row)
 	return records[row]
 end
 
+function meshes.IsLive(record)
+	local mesh = mesh_of_row[record.row]
+	return records[record.row] == record and mesh ~= nil and mesh:IsValid()
+end
+
 function meshes.Build(cmd, updated)
 	if not render.GetDevice().acceleration_structure_supported then
 		table.clear(pending)
@@ -407,11 +412,7 @@ function meshes.Build(cmd, updated)
 	for i = 1, #pending do
 		local record = pending[i]
 
-		if
-			records[record.row] == record and
-			mesh_of_row[record.row] and
-			mesh_of_row[record.row]:IsValid()
-		then
+		if meshes.IsLive(record) then
 			if count > 0 and budget < record.triangle_count then break end
 
 			budget = budget - record.triangle_count

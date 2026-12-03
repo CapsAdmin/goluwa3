@@ -462,7 +462,7 @@ function opacity_micromaps.Build(cmd)
 		local record = waiting[i]
 		local state = record.omm
 
-		if state and (not state.micromap or state.stale) then
+		if state and (not state.micromap or state.stale) and meshes.IsLive(record) then
 			if
 				is_texture_settled(state.texture) and
 				#jobs < BATCH_JOBS and
