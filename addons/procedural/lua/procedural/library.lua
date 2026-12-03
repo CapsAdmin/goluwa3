@@ -275,8 +275,17 @@ function library.New(namespace)
 		for id, version in pairs(extra.versions) do
 			local namespace, name = id:match("^(.-):(.+)$")
 			local owner = libraries[namespace]
+			local outline = name:match("^outline/(.+)$")
 
-			if not owner or not owner.generators[name] or owner.GetVersion(name) ~= version then
+			if outline then
+				if
+					not owner or
+					not owner.materials[outline] or
+					owner.GetOutlineVersion(outline) ~= version
+				then
+					return false
+				end
+			elseif not owner or not owner.generators[name] or owner.GetVersion(name) ~= version then
 				return false
 			end
 		end
@@ -383,6 +392,22 @@ function library.New(namespace)
 
 		self.cache[memory_key] = parts
 		return parts
+	end
+
+	function self.GetOutlineVersion(material)
+		local albedo = self.materials[material].textures.albedo
+		return textures.GetOutlineVersion(albedo[1], albedo[2])
+	end
+
+	function self.GetCardOutline(material, atlas)
+		local albedo = self.materials[material].textures.albedo
+		note_use(namespace .. ":outline/" .. material, self.GetOutlineVersion(material))
+		local outline = textures.GetOutline(albedo[1], albedo[2])
+		assert(
+			#outline == atlas,
+			material .. " has " .. #outline .. " atlas tiles, its cards use " .. atlas
+		)
+		return outline
 	end
 
 	function self.GetTexturePath(name, channel)

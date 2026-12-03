@@ -2,6 +2,7 @@ local ffi = require("ffi")
 local assets = import("goluwa/assets.lua")
 local Texture = import("goluwa/render/texture.lua")
 local cutout_texture = import("goluwa/render/cutout_texture.lua")
+local cutout_pixels = import("goluwa/render/cutout_pixels.lua")
 local texture_compress = import("goluwa/render/texture_compress.lua")
 local codec = import("goluwa/codec.lua")
 local fs = import("goluwa/filesystem/fs.lua")
@@ -283,6 +284,7 @@ local KIND_SOURCES = {
 	"addons/procedural/lua/procedural/textures.lua",
 	"goluwa/render3d/core/glsl_common.lua",
 	"goluwa/render/cutout_texture.lua",
+	"goluwa/render/cutout_pixels.lua",
 	"goluwa/render/texture_compress.lua",
 }
 
@@ -476,9 +478,61 @@ do
 		stem
 	end
 
+	local function draw_pixels(kind_name, kind, resolved, channel)
+		local width, height = resolved.width, resolved.height
+		local main = assert(MAIN[channel], "unknown texture channel " .. tostring(channel))
+		local canvas = Texture.New{
+			width = width,
+			height = height,
+			format = channel == "albedo" and "r8g8b8a8_srgb" or "r8g8b8a8_unorm",
+			mip_map_levels = 1,
+			sampler = CLAMP,
+		}
+		canvas:Shade(
+			build_constants(kind_name, kind, resolved) .. COMMON .. kind_source(kind, resolved) .. NORMAL .. main
+		)
+		local downloaded = canvas:Download()
+		canvas:Remove()
+		local pixels = ffi.new("uint8_t[?]", width * height * 4)
+		ffi.copy(pixels, downloaded.pixels, width * height * 4)
+		return pixels
+	end
+
+	local OUTLINE_VERTICES = 8
+	local OUTLINE_PADDING = 4
+
+	local function outline_path(kind_name, config)
+		local resolved, kind = textures.Resolve(kind_name, config)
+		assert(kind.cutout, kind_name .. " is not a cutout texture")
+		local path, directory, stem = entry_path(kind_name, kind, resolved, "outline")
+		return path:gsub("%.dds$", ".lua"), directory, stem, resolved, kind
+	end
+
+	function textures.GetOutlineVersion(kind_name, config)
+		return (outline_path(kind_name, config))
+	end
+
+	function textures.GetOutline(kind_name, config)
+		local path, directory, stem, resolved, kind = outline_path(kind_name, config)
+		local data = fs.read_file(path)
+
+		if data then return assert(codec.Decode("luadata", data)) end
+
+		local outline = cutout_pixels.Outline(
+			draw_pixels(kind_name, kind, resolved, "albedo"),
+			resolved.width,
+			resolved.height,
+			resolved.width / (resolved.atlas or 1),
+			OUTLINE_VERTICES,
+			OUTLINE_PADDING
+		)
+		write_entry(directory, stem, path, codec.Encode("luadata", outline))
+		return outline
+	end
+
 	function textures.BuildData(kind_name, channel, config)
 		local resolved, kind = textures.Resolve(kind_name, config)
-		local main = assert(MAIN[channel], "unknown texture channel " .. tostring(channel))
+		assert(MAIN[channel], "unknown texture channel " .. tostring(channel))
 		local width, height = resolved.width, resolved.height
 		local cutout = kind.cutout and channel == "albedo"
 		local compression = COMPRESSION[channel]
@@ -486,19 +540,7 @@ do
 		local data = fs.read_file(path)
 
 		if not data then
-			local glsl = build_constants(kind_name, kind, resolved) .. COMMON .. kind_source(kind, resolved) .. NORMAL .. main
-			local canvas = Texture.New{
-				width = width,
-				height = height,
-				format = channel == "albedo" and "r8g8b8a8_srgb" or "r8g8b8a8_unorm",
-				mip_map_levels = 1,
-				sampler = CLAMP,
-			}
-			canvas:Shade(glsl)
-			local downloaded = canvas:Download()
-			canvas:Remove()
-			local pixels = ffi.new("uint8_t[?]", width * height * 4)
-			ffi.copy(pixels, downloaded.pixels, width * height * 4)
+			local pixels = draw_pixels(kind_name, kind, resolved, channel)
 
 			if cutout then
 				data = cutout_texture.Compress(pixels, width, height, {tile_width = width / (resolved.atlas or 1)})
