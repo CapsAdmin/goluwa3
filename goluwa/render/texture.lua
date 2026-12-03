@@ -522,7 +522,7 @@ function Texture.New(config)
 
 		local stream
 
-		if config.path and can_crop(vulkan_info, is_compressed) then
+		if (config.path or config.decoded) and can_crop(vulkan_info, is_compressed) then
 			local mip_info = vulkan_info.mip_info
 			local last = vulkan_info.mip_count - 1
 			local limit = max_texture_size:Get()
