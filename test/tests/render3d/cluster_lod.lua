@@ -7,6 +7,7 @@ local build = import("goluwa/render3d/model/cluster_lod/build.lua")
 local format = import("goluwa/render3d/model/cluster_lod/format.lua")
 local Record = ffi.typeof("$ *", format.ClusterRecord)
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
+local model_file = import("goluwa/render3d/model/file.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
@@ -741,6 +742,37 @@ T.Test3D("Graphics render3d cluster rows made after the index pool moved still l
 	T(tonumber(rows[second].index_address))["=="](8192)
 	meshes.SetClusterIndexAddress(index_pool.GetBuffer():GetDeviceAddress())
 	T(polygon_a ~= polygon_b)["=="](true)
+end)
+
+T.Test3D("a cluster hierarchy saved in a model file is used again without building it", function()
+	local vertices, vertex_count, indices, index_count = icosphere(4)
+	local polygon = Polygon3D.New()
+	polygon:UploadVertexArray(vertices, vertex_count, indices, index_count, true)
+	cluster_lod.Request(polygon, false)
+
+	while not cluster_lod.GetState(polygon) do
+		thread_pool.Update()
+	end
+
+	local built = cluster_lod.GetState(polygon)
+	T(polygon.ClusterHierarchy ~= nil)["=="](true)
+	local header, reader = model_file.Read(model_file.Serialize{meshes = {{polygon = polygon}}})
+	local loaded = reader.Polygon(header.meshes[1])
+	T(loaded.ClusterHierarchy.data == polygon.ClusterHierarchy.data)["=="](true)
+	local run = thread_pool.Run
+	local jobs = 0
+	thread_pool.Run = function(...)
+		jobs = jobs + 1
+		return run(...)
+	end
+	local state = cluster_lod.Request(loaded, false)
+	T(state.ready)["=="](false)
+	event.Call("Update")
+	thread_pool.Run = run
+	T(jobs)["=="](0)
+	T(cluster_lod.GetState(loaded) ~= nil)["=="](true)
+	T(state.count)["=="](built.count)
+	T(#state.cuts)["=="](#built.cuts)
 end)
 
 T.Test3D("Graphics render3d cluster lod takes alpha tested bending plants too", function(draw)

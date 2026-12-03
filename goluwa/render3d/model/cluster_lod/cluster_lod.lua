@@ -8,6 +8,9 @@ local store = import("goluwa/render3d/scene/store.lua")
 local format = import("goluwa/render3d/model/cluster_lod/format.lua")
 local IndexBuffer = import("goluwa/render/index_buffer.lua")
 local commands = import("goluwa/cli/commands.lua")
+local event = import("goluwa/event.lua")
+local fs = import("goluwa/filesystem/fs.lua")
+local crypto = import("goluwa/crypto.lua")
 local cluster_lod = {}
 local RecordPointer = ffi.typeof("$ *", format.ClusterRecord)
 local JOB = [=[
@@ -53,6 +56,7 @@ local states = setmetatable({}, {__mode = "k"})
 cluster_lod.listeners = {}
 cluster_lod.error_listeners = {}
 cluster_lod.debug_listeners = {}
+cluster_lod.built_listeners = {}
 local BEND_BOUNDS = 0.3
 local REFERENCE_PIXELS_PER_RADIAN = 1080 / (2 * math.tan(math.rad(60) / 2))
 cluster_lod.REFERENCE_PIXELS_PER_RADIAN = REFERENCE_PIXELS_PER_RADIAN
@@ -222,24 +226,35 @@ function cluster_lod.BuildCuts(records, indices, count, cut_errors)
 	return cuts
 end
 
-local function finish(polygon3d, state, job)
+do
+	local version
+
+	function cluster_lod.GetBuildVersion()
+		if not version then
+			local text = {}
+
+			for i, path in ipairs{
+				"goluwa/render3d/model/cluster_lod/build.lua",
+				"goluwa/render3d/model/cluster_lod/hierarchy.lua",
+				"goluwa/render3d/model/cluster_lod/format.lua",
+				"goluwa/render3d/gbuffer/vertex_layout.lua",
+			} do
+				text[i] = assert(fs.read_file(path))
+			end
+
+			version = crypto.CRC32(table.concat(text, "\0"))
+		end
+
+		return version
+	end
+end
+
+function cluster_lod.OnBuilt(listener)
+	cluster_lod.built_listeners[#cluster_lod.built_listeners + 1] = listener
+end
+
+local function finish(polygon3d, state, meta, blob)
 	local packed = state.packed
-
-	if job.err then
-		wlog("cluster lod: %s", tostring(job.err))
-		state.failed = true
-		state.packed = nil
-		return
-	end
-
-	local meta, blob = job.meta, job.blob
-
-	if not meta or not polygon3d then
-		state.failed = true
-		state.packed = nil
-		return
-	end
-
 	local count, index_count = meta.cluster_count, meta.index_count
 	local records = ffi.cast(RecordPointer, blob.ptr)
 	state.vertices, state.vertex_count = packed.vertices, packed.vertex_count
@@ -288,7 +303,7 @@ local function finish(polygon3d, state, job)
 	state.count = count
 	state.leaf_count = meta.leaf_count
 	state.levels = meta.levels
-	state.seconds = meta.seconds
+	state.seconds = meta.seconds or 0
 	state.grown_groups = meta.grown_groups
 	state.guard = ffi.gc(ffi.new("char[1]"), function()
 		rows:FreeRange(base, count)
@@ -313,7 +328,9 @@ local function finish(polygon3d, state, job)
 	state.packed, state.vertices, state.extra_sources = nil, nil, nil
 end
 
-local function start_job(polygon3d, grow_pieces)
+local stored_queue = {}
+
+local function eligible(polygon3d)
 	local packed = polygon3d.packed
 
 	if
@@ -322,17 +339,16 @@ local function start_job(polygon3d, grow_pieces)
 		packed.index_count < min_triangles:Get() * 3 or
 		packed.vertex_count == 0
 	then
-		states[polygon3d] = false
 		return false
 	end
 
 	local index_size = ffi.sizeof(packed.indices) / packed.index_count
+	return index_size == 2 or index_size == 4
+end
 
-	if index_size ~= 2 and index_size ~= 4 then
-		states[polygon3d] = false
-		return false
-	end
-
+local function start_job(polygon3d, grow_pieces)
+	local packed = polygon3d.packed
+	local index_size = ffi.sizeof(packed.indices) / packed.index_count
 	local vertices = ffi.string(packed.vertices, packed.vertex_count * vertex_layout.Stride)
 	local indices = ffi.string(packed.indices, packed.index_count * index_size)
 	local state = {ready = false, packed = packed}
@@ -353,7 +369,28 @@ local function start_job(polygon3d, grow_pieces)
 
 	state.job:OnDone(function(job)
 		state.job = nil
-		finish(weak[1], state, job)
+		local polygon3d = weak[1]
+
+		if job.err or not job.meta or not polygon3d then
+			if job.err then wlog("cluster lod: %s", tostring(job.err)) end
+
+			state.failed = true
+			state.packed = nil
+			return
+		end
+
+		local blob = job.blob
+		polygon3d.ClusterHierarchy = {
+			version = cluster_lod.GetBuildVersion(),
+			grow_pieces = grow_pieces,
+			meta = job.meta,
+			data = ffi.string(blob.ptr, blob.len),
+		}
+		finish(polygon3d, state, job.meta, blob)
+
+		for _, listener in ipairs(cluster_lod.built_listeners) do
+			listener(polygon3d)
+		end
 	end)
 
 	return state
@@ -366,8 +403,47 @@ function cluster_lod.Request(polygon3d, grow_pieces)
 
 	if not enabled:Get() then return nil end
 
+	if not eligible(polygon3d) then
+		states[polygon3d] = false
+		return false
+	end
+
+	local stored = polygon3d.ClusterHierarchy
+
+	if
+		stored and
+		stored.grow_pieces == grow_pieces and
+		stored.version == cluster_lod.GetBuildVersion()
+	then
+		state = {ready = false, packed = polygon3d.packed}
+		states[polygon3d] = state
+		stored_queue[#stored_queue + 1] = {polygon3d = polygon3d, state = state}
+		return state
+	end
+
 	return start_job(polygon3d, grow_pieces)
 end
+
+event.AddListener("Update", "cluster_lod_stored", function()
+	if not stored_queue[1] then return end
+
+	local queue = stored_queue
+	stored_queue = {}
+
+	for _, entry in ipairs(queue) do
+		local stored = entry.polygon3d.ClusterHierarchy
+		finish(
+			entry.polygon3d,
+			entry.state,
+			stored.meta,
+			{
+				ptr = ffi.cast("const uint8_t *", stored.data),
+				len = #stored.data,
+				owner = stored.data,
+			}
+		)
+	end
+end)
 
 function cluster_lod.GetStats()
 	local stats = {

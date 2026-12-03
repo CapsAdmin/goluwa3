@@ -6,11 +6,13 @@ local convex_hull = import("goluwa/physics/convex_hull.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
+local AABB = import("goluwa/structs/aabb.lua")
+local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local model_file = {}
 model_file.Extension = ".mesh"
 model_file.FileName = "model.mesh"
 local MAGIC = "GLWM"
-local VERSION = 3
+local VERSION = 4
 
 local function u32(value)
 	return string.char(
@@ -22,6 +24,25 @@ local function u32(value)
 end
 
 function model_file.GetGeometry(polygon)
+	local packed = polygon.packed
+
+	if packed then
+		return {
+			vertices = packed.vertices,
+			vertex_count = packed.vertex_count,
+			indices = packed.indices,
+			index_count = packed.index_count,
+			index_type = packed.index_count > 0 and
+				(
+					ffi.sizeof(packed.indices) / packed.index_count == 2 and
+					"uint16_t" or
+					"uint32_t"
+				)
+				or
+				nil,
+		}
+	end
+
 	local mesh = polygon.mesh
 
 	if not mesh or not mesh:IsValid() then return nil, "no mesh" end
@@ -85,6 +106,7 @@ function model_file.Serialize(model)
 		version = VERSION,
 		vertex_stride = vertex_layout.Stride,
 		source = model.source,
+		extra = model.extra,
 		meshes = {},
 	}
 	local blobs, size = {}, 0
@@ -103,6 +125,7 @@ function model_file.Serialize(model)
 		local geometry = assert(model_file.GetGeometry(polygon))
 		local aabb = polygon.AABB
 		local info = {
+			name = polygon:GetName() ~= "" and polygon:GetName() or nil,
 			material = entry.material,
 			vertex_count = geometry.vertex_count,
 			vertex_offset = add(geometry.vertices, geometry.vertex_count * vertex_layout.Stride),
@@ -120,6 +143,18 @@ function model_file.Serialize(model)
 
 		if geometry.index_count > 0 then
 			info.index_offset = add(geometry.indices, geometry.index_count * ffi.sizeof(geometry.index_type))
+		end
+
+		local clusters = polygon.ClusterHierarchy
+
+		if clusters then
+			info.clusters = {
+				version = clusters.version,
+				grow_pieces = clusters.grow_pieces,
+				meta = clusters.meta,
+				offset = add(clusters.data, #clusters.data),
+				bytes = #clusters.data,
+			}
 		end
 
 		local skin = polygon.Skin
@@ -166,6 +201,7 @@ function model_file.Serialize(model)
 
 	if physics then
 		local out = {
+			body = physics.body,
 			mass = physics.mass,
 			surface_property = physics.surface_property,
 			center_of_mass = physics.center_of_mass,
@@ -245,6 +281,43 @@ function model_file.Read(data)
 		return vertices, indices
 	end
 
+	function reader.Polygon(info)
+		local vertices, indices = reader.Mesh(info)
+		local polygon = Polygon3D.New()
+		local aabb = info.aabb
+		polygon:UploadVertexArray(
+			vertices,
+			info.vertex_count,
+			indices,
+			info.index_count,
+			true,
+			nil,
+			AABB(aabb[1], aabb[2], aabb[3], aabb[4], aabb[5], aabb[6])
+		)
+		polygon:SetBendHeight(info.bend_height)
+		polygon:SetRootChain(info.root_chain)
+		polygon:SetMaterialSlot(info.material_slot)
+		polygon:SetLODLevel(info.lod_level)
+		polygon:SetLODDistance(info.lod_distance)
+		polygon:SetLODBillboard(info.lod_billboard)
+		polygon:SetLODKeep(info.lod_keep)
+
+		if info.name then polygon:SetName(info.name) end
+
+		local clusters = info.clusters
+
+		if clusters and clusters.version == cluster_lod.GetBuildVersion() then
+			polygon.ClusterHierarchy = {
+				version = clusters.version,
+				grow_pieces = clusters.grow_pieces,
+				meta = clusters.meta,
+				data = ffi.string(blob + clusters.offset, clusters.bytes),
+			}
+		end
+
+		return polygon
+	end
+
 	function reader.Skin(info)
 		return {
 			BoneIndices = copy(
@@ -297,6 +370,7 @@ function model_file.Read(data)
 
 		return {
 			children = children,
+			body = info.body,
 			mass = info.mass,
 			surface_property = info.surface_property,
 			center_of_mass = info.center_of_mass,
