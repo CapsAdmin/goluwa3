@@ -151,6 +151,21 @@ local function set_lod_bounds(visual, list)
 	end
 end
 
+local visual_queues = {}
+
+-- visuals whose scene box was replaced (added, removed, hidden, moved), as keys of the returned table; the reader clears it
+function bridge.CreateVisualQueue()
+	local queue = setmetatable({}, {__mode = "k"})
+	visual_queues[#visual_queues + 1] = queue
+	return queue
+end
+
+local function note_visual(visual)
+	for i = 1, #visual_queues do
+		visual_queues[i][visual] = true
+	end
+end
+
 function bridge.ConsumeDirty(queue)
 	local all = queue.all
 	local boxes = queue.boxes
@@ -202,6 +217,7 @@ local function release(visual)
 	end
 
 	mark_dirty(visual.scene_aabb)
+	note_visual(visual)
 	visual.scene_instances = nil
 	visual.scene_aabb = nil
 	dynamic[visual] = nil
@@ -674,6 +690,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 	if changed then
 		mark_dirty(visual.scene_aabb)
 		visual.scene_aabb = snapshot(visual)
+		note_visual(visual)
 		mark_dirty(visual.scene_aabb)
 		tracked[visual] = true
 		grow_bounds(visual.scene_aabb)
@@ -813,6 +830,7 @@ function bridge.RefreshDynamic()
 			if not (previous and aabb and not moved(previous, aabb)) then
 				mark_dirty(previous, true)
 				visual.scene_aabb = aabb
+				note_visual(visual)
 				mark_dirty(aabb, true)
 				grow_bounds(aabb)
 			end

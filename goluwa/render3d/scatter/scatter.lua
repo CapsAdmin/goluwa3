@@ -1085,6 +1085,27 @@ end
 -- the scene changes almost every frame while things stream in, so a surface keeps its record between collections
 local surface_records = setmetatable({}, {__mode = "k"})
 
+local function new_surface(component, entry, material, set)
+	return {
+		component = component,
+		entry = entry,
+		material = material,
+		set = set,
+		index = false,
+		index_frame = false,
+		refreshed = false,
+		live = false,
+		visible = false,
+		min_x = 0,
+		min_y = 0,
+		min_z = 0,
+		max_x = 0,
+		max_y = 0,
+		max_z = 0,
+		signature = 0,
+	}
+end
+
 local function collect_surfaces()
 	local out = {}
 	local have = {}
@@ -1112,7 +1133,7 @@ local function collect_surfaces()
 							record.material ~= material or
 							record.set ~= set
 						then
-							record = {component = component, entry = entry, material = material, set = set}
+							record = new_surface(component, entry, material, set)
 							surface_records[entry] = record
 						end
 
@@ -1132,7 +1153,7 @@ local function collect_surfaces()
 				if set and not have[entry] then
 					set:Use()
 					have[entry] = true
-					out[#out + 1] = {component = component, entry = entry, material = material, set = set}
+					out[#out + 1] = new_surface(component, entry, material, set)
 				end
 			end
 		end
@@ -2399,36 +2420,75 @@ do
 	end
 end
 
+-- what a surface needs from its visual (alive, box, signature) is read again only when the scene bridge replaced the
+-- visual's scene box (added, removed, hidden, moved), plus a rotating slice per frame for changes the bridge does not see
+-- (material and weathering edits)
+local SURFACE_REFRESH_SLICES = 16
+local changed_visuals
+
+local function refresh_surface(surface)
+	local component = surface.component
+	local visible = component:GetVisible()
+	local aabb = component:GetWorldAABB()
+	surface.refreshed = true
+	surface.visible = visible
+	surface.live = aabb ~= nil and
+		surface.entry.polygon3d:GetMesh():IsValid() and
+		(
+			visible or
+			scatter.preloaded[component] ~= nil
+		)
+
+	if not aabb then return end
+
+	surface.min_x, surface.min_y, surface.min_z = aabb.min_x, aabb.min_y, aabb.min_z
+	surface.max_x, surface.max_y, surface.max_z = aabb.max_x, aabb.max_y, aabb.max_z
+
+	if surface.live then
+		surface.signature = aabb.min_x + aabb.max_x * 3 + aabb.min_z * 7 + aabb.max_z * 11 + aabb.min_y * 13 + aabb.max_y * 17 + surface.material:GetScatterDensity() * 19 + scatter.GetSurfaceWeathering(surface) * 23
+	end
+end
+
 local function collect_bakes(candidates, camera, reach, frame)
 	bake.count, bake.total, bake.new, bake.nearer, bake.farther = 0, 0, 0, 0, 0
+	changed_visuals = changed_visuals or bridge.CreateVisualQueue()
+	local any_changed = next(changed_visuals) ~= nil
+	local slice = frame % SURFACE_REFRESH_SLICES
 
-	for _, surface in ipairs(candidates) do
-		local mesh = surface.entry.polygon3d:GetMesh()
-		local visible = surface.component:GetVisible()
+	for i, surface in ipairs(candidates) do
+		if
+			not surface.refreshed or
+			(
+				any_changed and
+				changed_visuals[surface.component]
+			) or
+			i % SURFACE_REFRESH_SLICES == slice
+		then
+			refresh_surface(surface)
+		end
 
-		if mesh:IsValid() and (visible or scatter.preloaded[surface.component]) then
-			local aabb = surface.component:GetWorldAABB()
-			local min_x, max_x = math.max(aabb.min_x, camera.x - reach), math.min(aabb.max_x, camera.x + reach)
-			local min_z, max_z = math.max(aabb.min_z, camera.z - reach), math.min(aabb.max_z, camera.z + reach)
-			local state = surface_states[surface.entry]
-
-			if not state then
-				state = {units = {}, stamp = 0}
-				surface_states[surface.entry] = state
-			end
-
-			state.wanted, state.baked, state.frame = 0, 0, frame
-			state.preload = not visible
-			state.retiring = scatter.retiring[surface.component]
-			state.min_y, state.max_y = aabb.min_y, aabb.max_y
+		if surface.live then
+			local min_x, max_x = math.max(surface.min_x, camera.x - reach), math.min(surface.max_x, camera.x + reach)
+			local min_z, max_z = math.max(surface.min_z, camera.z - reach), math.min(surface.max_z, camera.z + reach)
 
 			if
 				min_x <= max_x and
 				min_z <= max_z and
-				camera.y > aabb.min_y - reach and
-				camera.y < aabb.max_y + reach
+				camera.y > surface.min_y - reach and
+				camera.y < surface.max_y + reach
 			then
-				local signature = aabb.min_x + aabb.max_x * 3 + aabb.min_z * 7 + aabb.max_z * 11 + aabb.min_y * 13 + aabb.max_y * 17 + surface.material:GetScatterDensity() * 19 + scatter.GetSurfaceWeathering(surface) * 23 + (
+				local state = surface_states[surface.entry]
+
+				if not state then
+					state = {units = {}, stamp = 0}
+					surface_states[surface.entry] = state
+				end
+
+				state.wanted, state.baked, state.frame = 0, 0, frame
+				state.preload = not surface.visible
+				state.retiring = scatter.retiring[surface.component]
+				state.min_y, state.max_y = surface.min_y, surface.max_y
+				local signature = surface.signature + (
 						surface.set.has_weathering and
 						weathering_epoch * 29 or
 						0
@@ -2440,7 +2500,7 @@ local function collect_bakes(candidates, camera, reach, frame)
 				end
 
 				visit_surface, visit_state, visit_frame = surface, state, frame
-				visit_dy = math.max(aabb.min_y - camera.y, 0, camera.y - aabb.max_y)
+				visit_dy = math.max(surface.min_y - camera.y, 0, camera.y - surface.max_y)
 				visit_camera_x, visit_camera_z, visit_reach = camera.x, camera.z, reach
 				visit_min_x, visit_max_x, visit_min_z, visit_max_z = min_x, max_x, min_z, max_z
 				local top = scatter.BAKE_CELLS[#scatter.BAKE_CELLS]
@@ -2453,6 +2513,8 @@ local function collect_bakes(candidates, camera, reach, frame)
 			end
 		end
 	end
+
+	if any_changed then table.clear(changed_visuals) end
 end
 
 local function write_cull_tables(b, ring, frame)

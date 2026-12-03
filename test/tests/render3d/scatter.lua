@@ -315,21 +315,17 @@ local function create_red_cubes(overrides)
 	return ScatterSet.New{Name = "test_cubes_" .. cube_count, Prototypes = {definition}}
 end
 
-local function draw_color_share(draw, set, tilt, is_color)
+local function look_down()
 	local camera = render3d.GetCamera()
 	camera:SetFOV(math.rad(60))
 	camera:SetNearZ(0.1)
 	camera:SetFarZ(100)
 	camera:SetPosition(Vec3(0, 6, 0))
 	camera:SetRotation(Quat():SetAngles(Deg3(-90, 0, 0)))
-	local ground = create_ground(Material.New{ColorMultiplier = Color(1, 1, 1, 1), ScatterSet = set}, tilt)
-	local ok, err = pcall(function()
-		-- a test body gets 16 draws in all, and the first ones find the surface and load the set
-		for _ = 1, 4 do
-			draw()
-		end
-	end)
-	local red, total = 0, 0
+end
+
+local function sample_share(is_color)
+	local found, total = 0, 0
 	local image = gbuffer_layout.GetTexture("albedo"):Download()
 	local size = render.GetRenderImageSize()
 
@@ -338,15 +334,28 @@ local function draw_color_share(draw, set, tilt, is_color)
 			local r, g = image:GetPixel(math.floor(size.x / 2) + x * 8, math.floor(size.y / 2) + y * 8)
 			total = total + 1
 
-			if is_color(r, g) then red = red + 1 end
+			if is_color(r, g) then found = found + 1 end
 		end
 	end
 
+	return found / total
+end
+
+local function draw_color_share(draw, set, tilt, is_color)
+	look_down()
+	local ground = create_ground(Material.New{ColorMultiplier = Color(1, 1, 1, 1), ScatterSet = set}, tilt)
+	local ok, err = pcall(function()
+		-- a test body gets 16 draws in all, and the first ones find the surface and load the set
+		for _ = 1, 4 do
+			draw()
+		end
+	end)
+	local share = sample_share(is_color)
 	ground:Remove()
 
 	if not ok then error(err, 0) end
 
-	return red / total
+	return share
 end
 
 local function is_red(r, g)
@@ -365,6 +374,50 @@ T.Test3D("Graphics render3d scatter grows a set on a surface", function(draw)
 	local set = create_red_cubes()
 	T(draw_red_share(draw, set))[">"](0.15)
 	set:Remove()
+end)
+
+T.Test3D("Graphics render3d scatter follows its surface when it is hidden, shown and moved", function(draw)
+	local set = create_red_cubes()
+	look_down()
+	local ground = create_ground(Material.New{ColorMultiplier = Color(1, 1, 1, 1), ScatterSet = set})
+	local shares = {}
+	local ok, err = pcall(function()
+		for _ = 1, 4 do
+			draw()
+		end
+
+		shares.grown = sample_share(is_red)
+		ground.visual:SetVisible(false)
+
+		for _ = 1, 3 do
+			draw()
+		end
+
+		shares.hidden = sample_share(is_red)
+		ground.visual:SetVisible(true)
+
+		for _ = 1, 3 do
+			draw()
+		end
+
+		shares.shown = sample_share(is_red)
+		ground.transform:SetPosition(Vec3(40, 0, 0))
+
+		for _ = 1, 3 do
+			draw()
+		end
+
+		shares.moved = sample_share(is_red)
+	end)
+	ground:Remove()
+	set:Remove()
+
+	if not ok then error(err, 0) end
+
+	T(shares.grown)[">"](0.15)
+	T(shares.hidden)["=="](0)
+	T(shares.shown)[">"](0.15)
+	T(shares.moved)["=="](0)
 end)
 
 T.Test3D("Graphics render3d scatter swaps a model for its coarse lod past the lod distance", function(draw)
