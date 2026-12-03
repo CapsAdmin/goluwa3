@@ -1,0 +1,562 @@
+local assets = import("goluwa/assets.lua")
+local fs = import("goluwa/filesystem/fs.lua")
+local crypto = import("goluwa/crypto.lua")
+local Material = import("goluwa/render3d/material/material.lua")
+local model_file = import("goluwa/render3d/model/file.lua")
+local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
+local planar_card = import("goluwa/render3d/vfx/planar_card.lua")
+local textures = import("goluwa/render3d/procedural/textures.lua")
+local source_version = import("goluwa/source_version.lua")
+local Random = import("goluwa/math/random.lua")
+local library = {}
+local TEXTURE_KEYS = {
+	albedo = "AlbedoTexture",
+	normal = "NormalTexture",
+	roughness = "RoughnessTexture",
+	transmission = "TransmissionTexture",
+	albedo2 = "Albedo2Texture",
+	normal2 = "Normal2Texture",
+	blend = "BlendTexture",
+}
+
+local MODEL_CACHE = "storage/cache/procedural_models/"
+local BASE_SOURCES = {
+	"goluwa/render3d/procedural/library.lua",
+	"goluwa/render3d/model/mesh_builder.lua",
+	"goluwa/physics/collision_builder.lua",
+	"goluwa/math/random.lua",
+	"goluwa/render3d/model/file.lua",
+	"goluwa/render3d/gbuffer/vertex_layout.lua",
+	"goluwa/render3d/gbuffer/vertex_math.lua",
+	"goluwa/render3d/scatter/vegetation_pivots.lua",
+	"goluwa/physics/convex_hull.lua",
+}
+local CARD_SOURCES = {
+	"goluwa/render3d/vfx/planar_card.lua",
+	"goluwa/render3d/tools/forward_preview.lua",
+	"goluwa/render/cutout_texture.lua",
+	"goluwa/render/cutout_pixels.lua",
+	"goluwa/render/texture_compress.lua",
+}
+local PART_KEYS = {mesh = true, material = true, planar_card = true}
+local libraries = {}
+local building = {}
+local cache_files = setmetatable({}, {__mode = "k"})
+
+local function write_model(namespace, path, parts, extra)
+	local meshes = {}
+
+	for i, part in ipairs(parts) do
+		for key in pairs(part) do
+			if not PART_KEYS[key] then return false end
+		end
+
+		local polygon, material = part.mesh, part.material
+
+		if not model_file.GetGeometry(polygon) then return false end
+
+		local name = material:GetName()
+
+		if material.procedural_recipe then
+			meshes[i] = {polygon = polygon, material = material.procedural_recipe}
+		elseif name:sub(1, #namespace + 1) == namespace .. "/" then
+			meshes[i] = {polygon = polygon, material = name:sub(#namespace + 2)}
+		else
+			return false
+		end
+	end
+
+	assert(fs.create_directory_recursive(path:match("^(.*/)")))
+	assert(
+		fs.write_file(
+			path,
+			model_file.Serialize{meshes = meshes, physics = parts.physics, extra = extra}
+		)
+	)
+
+	for _, part in ipairs(parts) do
+		cache_files[part.mesh] = {namespace = namespace, path = path, parts = parts, extra = extra}
+	end
+
+	return true
+end
+
+cluster_lod.OnBuilt(function(polygon)
+	local entry = cache_files[polygon]
+
+	if entry then
+		write_model(entry.namespace, entry.path, entry.parts, entry.extra)
+	end
+end)
+
+planar_card.OnBaked(function(model_path, polygon, material, files)
+	for _, owner in pairs(libraries) do
+		if owner.models[model_path] then
+			owner.StoreCard(model_path, polygon, material, files)
+			return
+		end
+	end
+end)
+
+function library.New(namespace)
+	local self = {
+		namespace = namespace,
+		generators = {},
+		materials = {},
+		material_kinds = {},
+		models = {},
+		presets = {},
+		cache = {},
+		Random = Random,
+		textures = textures,
+	}
+	libraries[namespace] = self
+
+	function self.AddGenerator(name, generator)
+		assert(
+			generator.category and generator.defaults and generator.build,
+			name .. " needs a category, defaults and build"
+		)
+		generator.defaults.seed = generator.defaults.seed or 1
+		generator.sources = {}
+
+		for i, path in ipairs(BASE_SOURCES) do
+			generator.sources[i] = path
+		end
+
+		generator.sources[#generator.sources + 1] = import.SourceToPath(debug.getinfo(generator.build, "S").source)
+		self.generators[name] = generator
+	end
+
+	function self.Resolve(name, config)
+		local generator = self.generators[name]
+
+		if not generator then
+			error(("unknown %s generator %s"):format(namespace, tostring(name)), 3)
+		end
+
+		local out = {}
+
+		for key, value in pairs(generator.defaults) do
+			out[key] = value
+		end
+
+		for key, value in pairs(config or {}) do
+			if generator.defaults[key] == nil then
+				error(("unknown %s key %s"):format(name, tostring(key)), 3)
+			end
+
+			out[key] = value
+		end
+
+		return out, generator
+	end
+
+	function self.GetVersion(name)
+		return source_version.Get(self.generators[name].sources)
+	end
+
+	function self.AddMaterialKind(kind, build)
+		local sources = {}
+
+		for i, path in ipairs(BASE_SOURCES) do
+			sources[i] = path
+		end
+
+		sources[#sources + 1] = source_version.GetCaller(2)
+		self.material_kinds[kind] = {build = build, made = {}, sources = sources}
+	end
+
+	self.AddMaterialKind("planar_card", function(data)
+		return planar_card.CreateMaterial(planar_card.LoadTexture(data.albedo, true), planar_card.LoadTexture(data.normal, false))
+	end)
+
+	local function material_version(material)
+		local recipe = material.procedural_recipe
+
+		if recipe then
+			return source_version.Get(self.material_kinds[recipe.kind].sources)
+		end
+
+		local definition = self.materials[material:GetName():sub(#namespace + 2)]
+		local paths = {definition.source}
+
+		for _, texture in pairs(definition.textures) do
+			for _, path in ipairs(textures.kinds[texture[1]].sources) do
+				paths[#paths + 1] = path
+			end
+		end
+
+		return source_version.Get(paths)
+	end
+
+	local function card_version(parts)
+		local versions = {source_version.Get(CARD_SOURCES)}
+
+		for _, part in ipairs(parts) do
+			if not part.planar_card then
+				versions[#versions + 1] = material_version(part.material)
+			end
+		end
+
+		table.sort(versions)
+		return crypto.CRC32(table.concat(versions, ","))
+	end
+
+	function self.StoreCard(model_path, polygon, material, files)
+		local model = self.models[model_path]
+		local parts = self.Build(model.generator, model.config)
+		local entry = cache_files[parts[1].mesh]
+
+		if not entry or parts.has_planar_card then return end
+
+		local base = entry.path:gsub("%.mesh$", "")
+		local data = {albedo = base .. "_card_albedo.dds", normal = base .. "_card_normal.dds"}
+		assert(fs.write_file(data.albedo, files.albedo))
+		assert(fs.write_file(data.normal, files.normal))
+		material.procedural_recipe = {kind = "planar_card", data = data}
+		parts[#parts + 1] = {mesh = polygon, material = material, planar_card = true}
+		parts.has_planar_card = true
+		entry.extra.card_version = card_version(parts)
+		write_model(namespace, entry.path, parts, entry.extra)
+	end
+
+	function self.MakeMaterial(kind, data)
+		local entry = self.material_kinds[kind]
+		local key = table.serialize_sorted(data)
+
+		if not entry.made[key] then
+			local material = entry.build(data)
+			material.procedural_recipe = {kind = kind, data = data}
+			entry.made[key] = material
+		end
+
+		return entry.made[key]
+	end
+
+	local function read_material(material)
+		if type(material) == "table" then
+			return self.MakeMaterial(material.kind, material.data)
+		end
+
+		local base, percent = material:match("^(.*)_age(%d+)$")
+
+		if not self.materials[material] and base then
+			return self.GetMaterial(base, tonumber(percent) / 100)
+		end
+
+		return self.GetMaterial(material)
+	end
+
+	local function is_current(extra, key)
+		if not extra or extra.key ~= key then return false end
+
+		for id, version in pairs(extra.versions) do
+			local namespace, name = id:match("^(.-):(.+)$")
+			local owner = libraries[namespace]
+			local outline = name:match("^outline/(.+)$")
+
+			if outline then
+				if
+					not owner or
+					not owner.materials[outline] or
+					owner.GetOutlineVersion(outline) ~= version
+				then
+					return false
+				end
+			elseif not owner or not owner.generators[name] or owner.GetVersion(name) ~= version then
+				return false
+			end
+		end
+
+		return true
+	end
+
+	local function read_model(data, key)
+		local header, reader = model_file.Read(data)
+
+		if not is_current(header.extra, key) then return nil end
+
+		local parts = {}
+		local chains = {}
+		local card
+
+		for _, info in ipairs(header.meshes) do
+			if type(info.material) == "table" and info.material.kind == "planar_card" then
+				card = info
+			else
+				local polygon = reader.Polygon(info)
+				local chain = polygon:GetRootChain()
+
+				if chain then
+					local chain_key = table.serialize_sorted(chain)
+					chains[chain_key] = chains[chain_key] or chain
+					polygon:SetRootChain(chains[chain_key])
+				end
+
+				parts[#parts + 1] = {mesh = polygon, material = read_material(info.material)}
+			end
+		end
+
+		if
+			card and
+			header.extra.card_version == card_version(parts)
+			and
+			fs.is_file(card.material.data.albedo) and
+			fs.is_file(card.material.data.normal)
+		then
+			parts[#parts + 1] = {
+				mesh = reader.Polygon(card),
+				material = read_material(card.material),
+				planar_card = true,
+			}
+			parts.has_planar_card = true
+		end
+
+		if header.physics then parts.physics = reader.Physics(header.physics) end
+
+		local anchors = header.extra.anchors
+
+		if anchors then
+			if anchors.root_chain then
+				local chain_key = table.serialize_sorted(anchors.root_chain)
+				anchors.root_chain = chains[chain_key] or anchors.root_chain
+			end
+
+			parts.anchors = anchors
+		end
+
+		return parts, header.extra
+	end
+
+	local function note_use(id, version)
+		for _, used in ipairs(building) do
+			used[id] = version
+		end
+	end
+
+	function self.Build(name, config)
+		local resolved, generator = self.Resolve(name, config)
+		local key = table.serialize_sorted(resolved)
+		local memory_key = name .. key
+		local id = namespace .. ":" .. name
+		local version = self.GetVersion(name)
+		note_use(id, version)
+		local parts = self.cache[memory_key]
+
+		if parts then return parts end
+
+		local path = MODEL_CACHE .. namespace .. "/" .. name .. "/" .. crypto.SHA1Hex(key) .. model_file.Extension
+		local data = fs.read_file(path)
+		local extra
+
+		if data then parts, extra = read_model(data, key) end
+
+		if parts then
+			for _, part in ipairs(parts) do
+				cache_files[part.mesh] = {namespace = namespace, path = path, parts = parts, extra = extra}
+			end
+		else
+			local used = {[id] = version}
+			building[#building + 1] = used
+			local ok, result = xpcall(generator.build, debug.traceback, resolved, Random.New(resolved.seed))
+			building[#building] = nil
+
+			if not ok then error(result, 0) end
+
+			parts = result
+			assert(parts[1], name .. " made nothing")
+			write_model(namespace, path, parts, {key = key, versions = used, anchors = parts.anchors})
+		end
+
+		self.cache[memory_key] = parts
+		return parts
+	end
+
+	function self.GetOutlineVersion(material)
+		local albedo = self.materials[material].textures.albedo
+		return textures.GetOutlineVersion(albedo[1], albedo[2])
+	end
+
+	function self.GetCardOutline(material, atlas)
+		local albedo = self.materials[material].textures.albedo
+		note_use(namespace .. ":outline/" .. material, self.GetOutlineVersion(material))
+		local outline = textures.GetOutline(albedo[1], albedo[2])
+		assert(
+			#outline == atlas,
+			material .. " has " .. #outline .. " atlas tiles, its cards use " .. atlas
+		)
+		return outline
+	end
+
+	function self.GetTexturePath(name, channel)
+		return "textures/" .. namespace .. "/" .. name .. "_" .. channel .. ".lua"
+	end
+
+	function self.GetMaterialPath(name)
+		return "materials/" .. namespace .. "/" .. name .. ".lua"
+	end
+
+	function self.AddMaterial(name, definition)
+		definition.source = definition.source or source_version.GetCaller(2)
+		self.materials[name] = definition
+
+		if next(definition.textures) then
+			for _, channel in ipairs{"albedo", "normal", "roughness"} do
+				assert(definition.textures[channel], name .. " has no " .. channel .. " map")
+			end
+		end
+
+		for channel, texture in pairs(definition.textures) do
+			assert(TEXTURE_KEYS[channel], "unknown texture channel " .. channel)
+			textures.Register(self.GetTexturePath(name, channel), texture[1], (channel:gsub("2$", "")), texture[2])
+		end
+
+		local material
+		assets.RegisterVirtualAsset(
+			self.GetMaterialPath(name),
+			{
+				category = "materials",
+				kind = "lua",
+				load = function()
+					if material then return material end
+
+					local config = {}
+
+					for key, value in pairs(definition.material) do
+						config[key] = value
+					end
+
+					for channel in pairs(definition.textures) do
+						config[TEXTURE_KEYS[channel]] = assets.GetTexture(self.GetTexturePath(name, channel))
+					end
+
+					if definition.back then
+						config.BackMaterial = self.GetMaterial(definition.back)
+					end
+
+					material = Material.New(config)
+					material:SetName(namespace .. "/" .. name)
+					return material
+				end,
+			}
+		)
+	end
+
+	self.aging = {}
+
+	function self.AddAging(kind, age_config)
+		self.aging[kind] = age_config
+	end
+
+	function self.GetAgedMaterialName(name, age)
+		local step = math.floor(age * 4 + 0.5) / 4
+
+		if step == 0 then return name end
+
+		local variant = ("%s_age%d"):format(name, step * 100)
+
+		if self.materials[variant] then return variant end
+
+		local definition = self.materials[name]
+		local aged = {}
+		local out = {
+			textures = {},
+			material = definition.material,
+			back = definition.back,
+			source = definition.source,
+		}
+
+		for channel, texture in pairs(definition.textures) do
+			local kind, config = texture[1], texture[2]
+
+			if not aged[config] then
+				local age_config = self.aging[kind]
+				aged[config] = age_config and
+					age_config(table.copy(config), step, textures.kinds[kind].defaults) or
+					config
+			end
+
+			out.textures[channel] = {kind, aged[config]}
+		end
+
+		self.AddMaterial(variant, out)
+		return variant
+	end
+
+	function self.GetMaterial(name, age)
+		assert(self.materials[name], ("unknown %s material %s"):format(namespace, tostring(name)))
+
+		if age and age > 0 then name = self.GetAgedMaterialName(name, age) end
+
+		return assets.GetMaterial(self.GetMaterialPath(name))
+	end
+
+	function self.RegisterModel(path, name, config)
+		self.Resolve(name, config)
+		self.models[path] = {generator = name, config = config}
+		assets.RegisterVirtualAsset(
+			path,
+			{
+				category = "models",
+				kind = "lua",
+				load = function()
+					return {
+						name = path:match("([^/]+)%.lua$"),
+						kind = "procedural_model",
+						generator = name,
+						weathering = self.Resolve(name, config).age,
+						planar_card = self.generators[name].planar_card and
+							self.generators[name].planar_card(self.Resolve(name, config)),
+						create_primitives = function(options)
+							local merged = {}
+
+							for key, value in pairs(config) do
+								merged[key] = value
+							end
+
+							for key, value in pairs(options or {}) do
+								merged[key] = value
+							end
+
+							return self.Build(name, merged)
+						end,
+					}
+				end,
+			}
+		)
+		return path
+	end
+
+	function self.GetModelPath(category, preset)
+		return "models/" .. namespace .. "/" .. category .. "/" .. preset .. ".lua"
+	end
+
+	function self.AddPreset(category, preset, generator, config)
+		self.presets[category] = self.presets[category] or {}
+		self.presets[category][preset] = {generator = generator, config = config or {}}
+	end
+
+	function self.RegisterAll()
+		for category, presets in pairs(self.presets) do
+			for preset, entry in pairs(presets) do
+				self.RegisterModel(self.GetModelPath(category, preset), entry.generator, entry.config)
+			end
+		end
+	end
+
+	function self.GetModelPaths(category)
+		local out = {}
+
+		for preset in pairs(self.presets[category] or {}) do
+			out[#out + 1] = self.GetModelPath(category, preset)
+		end
+
+		table.sort(out)
+		return out
+	end
+
+	return self
+end
+
+return library

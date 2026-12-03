@@ -1,5 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
-local MeshBuilder = import("lua/procedural/mesh_builder.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local props = import("lua/props/props.lua")
 local common = {}
 common.AGES = {0, 0.33, 0.66, 1}

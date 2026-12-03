@@ -1,4 +1,4 @@
-local MeshBuilder = import("lua/procedural/mesh_builder.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local railings = {}
 local sin, cos, pi, floor = math.sin, math.cos, math.pi, math.floor
 local HEIGHT = 1

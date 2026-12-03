@@ -1,5 +1,5 @@
-local MeshBuilder = import("lua/procedural/mesh_builder.lua")
-local Collision = import("lua/procedural/collision.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
+local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local building = import("lua/props/building.lua")
 local sin, cos, pi = math.sin, math.cos, math.pi

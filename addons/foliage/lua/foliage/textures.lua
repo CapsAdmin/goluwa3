@@ -1,4 +1,4 @@
-local textures = import("lua/procedural/textures.lua")
+local textures = import("goluwa/render3d/procedural/textures.lua")
 textures.AddKind(
 	"bark",
 	{

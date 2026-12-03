@@ -1,5 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
-local MeshBuilder = import("lua/procedural/mesh_builder.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local trees = import("lua/foliage/trees.lua")
 local banana = import("lua/foliage/banana.lua")

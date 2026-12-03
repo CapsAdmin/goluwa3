@@ -1,4 +1,4 @@
-local textures = import("lua/procedural/textures.lua")
+local textures = import("goluwa/render3d/procedural/textures.lua")
 local CHIPS = [[
 float chip_layer(vec2 uv, float cells, float fill, float seed, float scale, out float pick) {
 	ivec2 period = ivec2(int(cells));

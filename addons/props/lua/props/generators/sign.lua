@@ -1,6 +1,6 @@
 local math2d = import("goluwa/render2d/math2d.lua")
-local MeshBuilder = import("lua/procedural/mesh_builder.lua")
-local Collision = import("lua/procedural/collision.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
+local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local signs = import("lua/props/signs.lua")
 

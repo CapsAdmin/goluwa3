@@ -1,4 +1,4 @@
-local Collision = import("lua/procedural/collision.lua")
+local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local furniture = import("lua/props/furniture.lua")
 local building = import("lua/props/building.lua")

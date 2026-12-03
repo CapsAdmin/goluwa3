@@ -1,5 +1,5 @@
 import("lua/props/textures.lua")
-local props = import("lua/procedural/library.lua").New("props")
+local props = import("goluwa/render3d/procedural/library.lua").New("props")
 import.loaded["lua/props/props.lua"] = props
 import("lua/props/materials.lua")
 import("lua/props/generators/ac_unit.lua")

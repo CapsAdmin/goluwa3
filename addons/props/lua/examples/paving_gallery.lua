@@ -6,7 +6,7 @@ local render2d = import("goluwa/render2d/render2d.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
-local MeshBuilder = import("lua/procedural/mesh_builder.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local props = import("lua/props/props.lua")
 import("lua/saved_views.lua").SetScene()
 local PATCH = 2.4

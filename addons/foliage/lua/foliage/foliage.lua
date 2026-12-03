@@ -1,5 +1,5 @@
 import("lua/foliage/textures.lua")
-local foliage = import("lua/procedural/library.lua").New("foliage")
+local foliage = import("goluwa/render3d/procedural/library.lua").New("foliage")
 import.loaded["lua/foliage/foliage.lua"] = foliage
 import("lua/foliage/materials.lua")
 import("lua/foliage/generators/banana.lua")

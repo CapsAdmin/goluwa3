@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
-local Random = import("lua/procedural/random.lua")
-local MeshBuilder = import("lua/procedural/mesh_builder.lua")
+local Random = import("goluwa/math/random.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 
 T.Test("procedural random numbers come from the seed alone", function()
 	local a, b, c = Random.New(7), Random.New(7), Random.New(8)
@@ -90,7 +90,7 @@ T.Test("triangulating an outline with holes covers exactly the area between them
 end)
 
 T.Test("texture sources keep only the branches of their own style", function()
-	local textures = import("lua/procedural/textures.lua")
+	local textures = import("goluwa/render3d/procedural/textures.lua")
 	local glsl = table.concat(
 		{
 			"common",
@@ -114,7 +114,7 @@ T.Test("texture sources keep only the branches of their own style", function()
 end)
 
 T.Test3D("a built procedural model is read back from the disk cache until a generator it used changes", function()
-	local library = import("lua/procedural/library.lua")
+	local library = import("goluwa/render3d/procedural/library.lua")
 	local Material = import("goluwa/render3d/material/material.lua")
 	local fs = import("goluwa/filesystem/fs.lua")
 	local lib = library.New("procedural_test")

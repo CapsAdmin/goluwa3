@@ -1,6 +1,6 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
-local MeshBuilder = import("lua/procedural/mesh_builder.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local props = import("lua/props/props.lua")
 local system = import("goluwa/system.lua")
 local LENGTH = 64

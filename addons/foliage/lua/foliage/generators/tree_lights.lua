@@ -1,4 +1,4 @@
-local MeshBuilder = import("lua/procedural/mesh_builder.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local foliage = import("lua/foliage/foliage.lua")
 local anchors = import("lua/foliage/anchors.lua")
 local fairy_lights = {}
