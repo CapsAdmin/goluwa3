@@ -567,6 +567,9 @@ function material_proxies.Update(time)
 		end
 
 		if changed then material:Touch() end
+
+		-- proxies are frozen on their first frame: animating them rewrites every batch record of the material each frame
+		animated[material] = nil
 	end
 end
 
