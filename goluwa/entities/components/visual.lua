@@ -1878,11 +1878,7 @@ do
 			return nil
 		end
 
-		for i = 1, #acceleration.visible_components do
-			if acceleration.visible_components[i] == component then return true end
-		end
-
-		return false
+		return acceleration.visible_set[component] == true
 	end
 
 	local function scan_component(component, signatures, boxes, components, tolerance)
@@ -2256,6 +2252,14 @@ do
 			append_visible_component(out, component, frustum_planes)
 		end
 
+		local set = acceleration.visible_set or {}
+		table.clear(set)
+
+		for i = 1, #out do
+			set[out[i]] = true
+		end
+
+		acceleration.visible_set = set
 		acceleration.visible_frame = current_frame
 		acceleration.visible_camera = camera
 		acceleration.visible_components = out
