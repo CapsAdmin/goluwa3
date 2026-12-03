@@ -465,20 +465,20 @@ end
 function META:GetWorldMatrix()
 	if self.FrozenWorldMatrix then return self.FrozenWorldMatrix end
 
-	local frame = system.GetFrameNumber()
 	local dynamic = self:IsFrameDynamic()
+
+	if self.WorldMatrix and not self.WorldMatrixDirty and not dynamic then
+		return self.WorldMatrix
+	end
+
+	local frame = system.GetFrameNumber()
 	local bone = self:GetAttachedBone()
 
 	if
 		self.WorldMatrix and
 		not self.WorldMatrixDirty and
-		(
-			not dynamic or
-			(
-				self.WorldMatrixFrame == frame and
-				self.WorldMatrixBone == bone
-			)
-		)
+		self.WorldMatrixFrame == frame and
+		self.WorldMatrixBone == bone
 	then
 		return self.WorldMatrix
 	end
@@ -607,4 +607,27 @@ do
 	end
 end
 
+META.FieldLayout = {
+	"__gc_proxy",
+	"Owner",
+	"temp_scale",
+	"AABB",
+	"LocalMatrix",
+	"LocalMatrixDirty",
+	"LocalMatrixVersion",
+	"LocalMatrixFrame",
+	"WorldMatrix",
+	"WorldMatrixDirty",
+	"WorldMatrixVersion",
+	"WorldMatrixFrame",
+	"WorldMatrixBone",
+	"IsFrameDynamicFrame",
+	"IsFrameDynamicCached",
+	"ShouldUseInterpolatedPhysicsTransformFrame",
+	"ShouldUseInterpolatedPhysicsTransformCached",
+	"RenderWorldMatrix",
+	"RenderWorldMatrixFrame",
+	"SpareRenderWorldMatrix",
+	"PreviousRenderWorldMatrix",
+}
 return META:Register()

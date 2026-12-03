@@ -2,17 +2,20 @@ local objects = import("goluwa/objects/objects.lua")
 local Entity = objects.CreateTemplate("entity")
 Entity.Base = import("goluwa/entities/base.lua")
 local vfs = import("goluwa/vfs.lua")
-local valid_components = setmetatable({}, {
-	__index = function(self, name)
-		local module = vfs.GetAddonModules("components")[name]
+local valid_components = setmetatable(
+	{},
+	{
+		__index = function(self, name)
+			local module = vfs.GetAddonModules("components")[name]
 
-		if module then
-			local meta = import(module)
-			rawset(self, name, meta)
-			return meta
-		end
-	end,
-})
+			if module then
+				local meta = import(module)
+				rawset(self, name, meta)
+				return meta
+			end
+		end,
+	}
+)
 
 function Entity.RegisterComponent(name, meta)
 	valid_components[name] = meta
@@ -71,6 +74,32 @@ function Entity:OnConstruct(config)
 	Entity.BaseClass.OnConstruct(self, config)
 end
 
+Entity.FieldLayout = {
+	"__gc_proxy",
+	"sub_objects",
+	"local_events",
+	"local_event_removers",
+	"call_on_remove",
+	"Children",
+	"ChildrenMap",
+	"children_list",
+	"children_traversal_cache",
+	"_child_insert_order",
+	"_child_insert_serial",
+	"parent_list",
+	"component_map",
+	"component_list",
+	"World",
+	"transform",
+	"visual",
+	"visual_primitive",
+	"VisualOwner",
+	"model",
+	"rigid_body",
+	"prefab_node",
+	"prefab_owner",
+	"visibility_hidden",
+}
 Entity:Register()
 Entity.World = Entity.New()
 Entity.World:SetName("3d world")

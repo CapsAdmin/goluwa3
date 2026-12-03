@@ -2940,4 +2940,37 @@ function Visual:OnLastRemoved()
 	event.RemoveListener("PrimeAllShadowMaterials", "visual_shadow_prime")
 end
 
+Visual.FieldLayout = {
+	"__gc_proxy",
+	"Owner",
+	"AABB",
+	"initialized",
+	"LoadGeneration",
+	"Loading",
+	"ModelPath",
+	"ModelWeathering",
+	"RenderEntries",
+	"RenderEntriesDirty",
+	"LODRenderEntries",
+	"HasOpaqueRenderEntries",
+	"HasTranslucentRenderEntries",
+	"HasIgnoreZRenderEntries",
+	"using_conditional_rendering",
+	"WorldAABBCache",
+	"WorldAABBCacheVersion",
+	"WorldAABBCacheSource",
+	"shadow_change_version",
+	"shadow_registry_index",
+	"scene_instances",
+	"scene_removed",
+	"scene_aabb",
+	"scene_materials",
+	"scene_material_users",
+	"scene_acceleration_owner",
+	"scene_acceleration_item",
+	"scene_shadow_acceleration_item",
+	"billboard_pending",
+	"planar_card_pending",
+	"planar_card_entity",
+}
 return Visual:Register()
