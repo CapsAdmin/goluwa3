@@ -116,6 +116,7 @@ end
 local SOFTWARE_RASTER = 0x80000000
 local CLASSIC_ONLY = 0x40000000
 local CLUSTERED = 0x20000000
+local ALWAYS_IDS = 0x10000000
 
 local function is_software_rasterizable(material)
 	return not (
@@ -131,6 +132,11 @@ local function is_software_rasterizable(material)
 	)
 end
 
+local function shades_hidden_fragments(material)
+	return material.AlphaTest or
+		bit.band(material:GetSurfaceParamBits(), shader_features.GRIME) ~= 0
+end
+
 local function write_group(group)
 	local record = group_table:Get()[group.id - 1]
 	record.mesh_row = group.mesh_row
@@ -142,6 +148,10 @@ local function write_group(group)
 	record.set = group.set + (
 			group.mesh.vertex_buffer:GetVertexCount() > 2 ^ visibility.VERTEX_INDEX_BITS and
 			CLASSIC_ONLY or
+			0
+		) + (
+			shades_hidden_fragments(group.material) and
+			ALWAYS_IDS or
 			0
 		) + (
 			group.cluster and
@@ -534,7 +544,8 @@ local TABLE_DECLARATIONS = [[
 			#define GROUP_SOFTWARE_RASTER 0x80000000u
 			#define GROUP_CLASSIC_ONLY 0x40000000u
 			#define GROUP_CLUSTERED 0x20000000u
-			#define GROUP_VARIANT(group) (((group).set & 0x1FFFFFFFu) >> 1u)
+			#define GROUP_ALWAYS_IDS 0x10000000u
+			#define GROUP_VARIANT(group) (((group).set & 0x0FFFFFFFu) >> 1u)
 
 			struct draw_command {
 				uint index_count;
@@ -1184,7 +1195,7 @@ local function get_cluster_pipeline()
 
 				group_record group = GroupArray(ARGS.group_table).g[group_id];
 				float density = float(c.index_count / 3u) / area;
-				uint variant = density >= ARGS.ids_density && (group.set & GROUP_CLASSIC_ONLY) == 0u ? ARGS.ids_remap[GROUP_VARIANT(group)] : ARGS.remap[GROUP_VARIANT(group)];
+				uint variant = (density >= ARGS.ids_density || (group.set & GROUP_ALWAYS_IDS) != 0u) && (group.set & GROUP_CLASSIC_ONLY) == 0u ? ARGS.ids_remap[GROUP_VARIANT(group)] : ARGS.remap[GROUP_VARIANT(group)];
 				uint set = variant * 2u + (group.set & 1u);
 				uint index = atomicAdd(CountArray(ARGS.counts).n[set], 1u);
 
@@ -1298,7 +1309,7 @@ local function get_stream_cluster_pipeline()
 					float depth = view_depth(center);
 					float area = view_area(depth > radius ? view_pixels(center, radius) : 1e18);
 					float density = float(c.index_count / 3u) / area;
-					uint variant = density >= ARGS.ids_density && (group.set & GROUP_CLASSIC_ONLY) == 0u ? ARGS.ids_remap[GROUP_VARIANT(group)] : ARGS.remap[GROUP_VARIANT(group)];
+					uint variant = (density >= ARGS.ids_density || (group.set & GROUP_ALWAYS_IDS) != 0u) && (group.set & GROUP_CLASSIC_ONLY) == 0u ? ARGS.ids_remap[GROUP_VARIANT(group)] : ARGS.remap[GROUP_VARIANT(group)];
 					uint set = variant * 2u + (group.set & 1u);
 					uint index = atomicAdd(CountArray(ARGS.counts).n[set], 1u);
 
@@ -1353,7 +1364,7 @@ local function create_finalize_pipeline(name, declarations, write)
 				uint at = atomicAdd(CountArray(ARGS.counts).n[0], 1u);
 			#else
 				float density = float(instance_count) * float(mesh.triangle_count) / max(float(CountArray(ARGS.group_areas).n[group.owner]), 1.0);
-				uint variant = density >= ARGS.ids_density && (group.set & GROUP_CLASSIC_ONLY) == 0u ? ARGS.ids_remap[GROUP_VARIANT(group)] : ARGS.remap[GROUP_VARIANT(group)];
+				uint variant = (density >= ARGS.ids_density || (group.set & GROUP_ALWAYS_IDS) != 0u) && (group.set & GROUP_CLASSIC_ONLY) == 0u ? ARGS.ids_remap[GROUP_VARIANT(group)] : ARGS.remap[GROUP_VARIANT(group)];
 				uint set = variant * 2u + (group.set & 1u);
 				uint at = uint(compute.capacity) * set + atomicAdd(CountArray(ARGS.counts).n[set], 1u);
 			#endif
