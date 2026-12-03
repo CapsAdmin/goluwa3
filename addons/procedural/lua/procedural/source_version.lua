@@ -1,0 +1,63 @@
+local fs = import("goluwa/filesystem/fs.lua")
+local vfs = import("goluwa/vfs.lua")
+local crypto = import("goluwa/crypto.lua")
+local source_version = {}
+local files = {}
+local versions = {}
+
+local function get_file(path)
+	if not files[path] then
+		local text = assert(path:sub(1, 4) == "lua/" and vfs.Read(path) or fs.read_file(path), path)
+		local imports = {}
+
+		for imported in text:gmatch("import%(\"(lua/[^\"]+)\"%)") do
+			local namespace, file = imported:match("^lua/([^/]+)/([^/]+)%.lua$")
+
+			if namespace ~= file then imports[#imports + 1] = imported end
+		end
+
+		files[path] = {crc = crypto.CRC32(text), imports = imports}
+	end
+
+	return files[path]
+end
+
+local function collect(path, out)
+	if out[path] then return end
+
+	local file = get_file(path)
+	out[path] = file.crc
+
+	for _, imported in ipairs(file.imports) do
+		collect(imported, out)
+	end
+end
+
+function source_version.Get(paths)
+	local key = table.concat(paths, "\0")
+
+	if not versions[key] then
+		local crcs = {}
+
+		for _, path in ipairs(paths) do
+			collect(path, crcs)
+		end
+
+		local sorted = {}
+
+		for path, crc in pairs(crcs) do
+			sorted[#sorted + 1] = path .. "=" .. crc
+		end
+
+		table.sort(sorted)
+		versions[key] = crypto.CRC32(table.concat(sorted, "\0"))
+	end
+
+	return versions[key]
+end
+
+function source_version.GetCaller(level)
+	return import.SourceToPath(debug.getinfo(level + 1, "S").source)
+end
+
+return source_version

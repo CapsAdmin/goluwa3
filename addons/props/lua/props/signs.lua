@@ -1,7 +1,6 @@
 local ffi = require("ffi")
 local Color = import("goluwa/structs/color.lua")
 local crypto = import("goluwa/crypto.lua")
-local fs = import("goluwa/filesystem/fs.lua")
 local utf8 = import("goluwa/string/utf8.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local Polygon2D = import("goluwa/render2d/polygon_2d.lua")
@@ -9,9 +8,9 @@ local math2d = import("goluwa/render2d/math2d.lua")
 local glyphs = import("goluwa/render2d/glyphs.lua")
 local fonts = import("goluwa/render2d/fonts.lua")
 local Material = import("goluwa/render3d/material/material.lua")
+local textures = import("lua/procedural/textures.lua")
 local MeshBuilder = import("lua/procedural/mesh_builder.lua")
 local Collision = import("lua/procedural/collision.lua")
-local textures = import("lua/procedural/textures.lua")
 local props = import("lua/props/props.lua")
 local signs = {}
 local MAX_TEXELS = 2048
@@ -68,7 +67,7 @@ local function rounded_rect(cx, cy, w, h, r)
 	return out
 end
 
-local function plate_contour(config, inset)
+function signs.PlateContour(config, inset)
 	local w, h = config.size[1], config.size[2]
 	local shape = config.shape
 
@@ -250,7 +249,7 @@ local function contour_polygon(contours, scale_x, scale_y, frame)
 	return Polygon2D.FromTriangleCoordinates(triangles)
 end
 
-local function layer_roughness(config, layer)
+function signs.LayerRoughness(config, layer)
 	return layer.roughness or config.roughness
 end
 
@@ -273,7 +272,7 @@ local function sign_paints(config, shapes, outlines)
 		if border then
 			local field = border.indent or 0
 			add(
-				{plate_contour(config, border.margin)},
+				{signs.PlateContour(config, border.margin)},
 				border.color,
 				border.height or 0,
 				border.roughness or config.roughness,
@@ -281,7 +280,7 @@ local function sign_paints(config, shapes, outlines)
 				config.glow
 			)
 			add(
-				{plate_contour(config, border.margin + border.width)},
+				{signs.PlateContour(config, border.margin + border.width)},
 				config.color,
 				field,
 				config.roughness,
@@ -291,7 +290,7 @@ local function sign_paints(config, shapes, outlines)
 
 			if border.margin > 0 then
 				add(
-					{plate_contour(config, 0), plate_contour(config, border.margin)},
+					{signs.PlateContour(config, 0), signs.PlateContour(config, border.margin)},
 					config.color,
 					field,
 					config.roughness,
@@ -301,7 +300,7 @@ local function sign_paints(config, shapes, outlines)
 			end
 		else
 			add(
-				{plate_contour(config, 0)},
+				{signs.PlateContour(config, 0)},
 				config.color,
 				0,
 				config.roughness,
@@ -313,7 +312,7 @@ local function sign_paints(config, shapes, outlines)
 
 	for i, layer in ipairs(config.layers) do
 		local height = layer.mode == "emboss" and layer.depth or 0
-		local roughness = layer_roughness(config, layer)
+		local roughness = signs.LayerRoughness(config, layer)
 		local metal = layer.metallic or 0
 		local emission = layer.emissive or 0
 		local outline = layer.outline
@@ -528,52 +527,45 @@ local function linear(c)
 	return Color(math.srgb_to_linear(c[1]), math.srgb_to_linear(c[2]), math.srgb_to_linear(c[3]), 1)
 end
 
-local DRAW_SOURCES = {
-	"addons/props/lua/props/signs.lua",
-	"goluwa/render2d/render2d.lua",
-	"goluwa/render2d/polygon_2d.lua",
-	"goluwa/render2d/math2d.lua",
-	"goluwa/render2d/glyphs.lua",
+local draw_sources
+local FACE_KEYS = {
+	"shape",
+	"size",
+	"radius",
+	"color",
+	"roughness",
+	"metallic",
+	"material",
+	"glow",
+	"border",
+	"bevel",
+	"density",
+	"fade",
+	"layers",
 }
-local source_version
-local materials = {}
 
-local function face_material(config, shapes, outlines, frame)
-	local paints, glow, metallic = sign_paints(config, shapes, outlines)
+local function face_design(config)
+	local design = {}
 
-	if not source_version then
-		local text = {assert(fs.read_file(font_path({})))}
-
-		for _, path in ipairs(DRAW_SOURCES) do
-			text[#text + 1] = assert(fs.read_file(path))
-		end
-
-		source_version = crypto.SHA1(table.concat(text, "\0"))
+	for _, key in ipairs(FACE_KEYS) do
+		design[key] = config[key]
 	end
 
-	local key = crypto.SHA1(
-		source_version .. props.Serialize{
-				shape = config.shape,
-				size = config.size,
-				radius = config.radius,
-				color = config.color,
-				roughness = config.roughness,
-				metallic = config.metallic,
-				material = config.material,
-				glow = config.glow,
-				border = config.border,
-				bevel = config.bevel,
-				density = config.density,
-				fade = config.fade,
-				layers = config.layers,
-				font = font_path({}),
-			}
-	):gsub(".", function(c)
-		return ("%02x"):format(c:byte())
-	end)
+	return design
+end
 
-	if materials[key] then return materials[key] end
-
+local function face_material(config, face, get_paints)
+	local frame, glow, metallic = face.frame, face.glow, face.metallic
+	draw_sources = draw_sources or
+		{
+			"addons/props/lua/props/signs.lua",
+			"goluwa/render2d/render2d.lua",
+			"goluwa/render2d/polygon_2d.lua",
+			"goluwa/render2d/math2d.lua",
+			"goluwa/render2d/glyphs.lua",
+			font_path({}),
+		}
+	local key = crypto.SHA1Hex(props.Serialize(face.design) .. font_path({}))
 	local width, height = texture_size(frame.w, config.density), texture_size(frame.h, config.density)
 	local channels = {"albedo", "normal", "roughness"}
 
@@ -582,12 +574,14 @@ local function face_material(config, shapes, outlines, frame)
 	if metallic > 0 then channels[#channels + 1] = "metallic" end
 
 	local maps = textures.Cache(
-		"sign" .. key,
+		"signs",
+		key,
+		draw_sources,
 		channels,
 		width,
 		height,
 		function()
-			return build_pixels(paints, glow, metallic, config.bevel, config.fade, frame, width, height)
+			return build_pixels(get_paints(), glow, metallic, config.bevel, config.fade, frame, width, height)
 		end
 	)
 	local settings = {
@@ -620,27 +614,21 @@ local function face_material(config, shapes, outlines, frame)
 
 	local material = Material.New(settings)
 	material:SetName("signs/" .. key)
-	materials[key] = material
 	return material
 end
 
-local function flat_material(color, roughness, metallic)
-	local key = props.Serialize{color, roughness, metallic}
-
-	if materials[key] then return materials[key] end
-
+props.AddMaterialKind("sign_flat", function(data)
 	local material = Material.New{
-		Color = linear(color),
-		Roughness = roughness,
-		Metallic = metallic,
+		Color = linear(data[1]),
+		Roughness = data[2],
+		Metallic = data[3],
 		SurfaceType = "metal",
 		Porosity = 0.4,
 		Grime = 1,
 	}
-	material:SetName("signs/flat_" .. key)
-	materials[key] = material
+	material:SetName("signs/flat_" .. props.Serialize(data))
 	return material
-end
+end)
 
 local function closed_contour(contour)
 	local closed = {}
@@ -663,7 +651,7 @@ local function outline_bands(contours, width)
 	return bands
 end
 
-local function grown_contours(contours, width)
+function signs.GrownContours(contours, width)
 	local out = {}
 
 	for i, contour in ipairs(contours) do
@@ -715,6 +703,60 @@ local function frame_of(config, shapes, outlines)
 	return {x = x0, y = y1, w = x1 - x0, h = y1 - y0}
 end
 
+function signs.FaceLayout(config)
+	local shapes, outlines = {}, {}
+
+	for i, layer in ipairs(config.layers) do
+		shapes[i] = layer_contours(layer)
+		outlines[i] = layer.outline and outline_bands(shapes[i], layer.outline.width) or {}
+	end
+
+	return shapes, outlines, frame_of(config, shapes, outlines)
+end
+
+function signs.FaceData(config, shapes, outlines, frame)
+	local _, glow, metallic = sign_paints(config, shapes, outlines)
+	return {design = face_design(config), frame = frame, glow = glow, metallic = metallic}
+end
+
+props.AddMaterialKind("sign_face", function(face)
+	local config = props.Resolve("sign", face.design)
+	return face_material(config, face, function()
+		local shapes, outlines = signs.FaceLayout(config)
+		return (sign_paints(config, shapes, outlines))
+	end)
+end)
+
+function signs.Material(design)
+	local config = props.Resolve("sign", design)
+	local shapes, outlines, frame = signs.FaceLayout(config)
+	return props.MakeMaterial("sign_face", signs.FaceData(config, shapes, outlines, frame)),
+	frame
+end
+
+function signs.Checker(width, height, inset, rows, cell, on, off)
+	local w, h = width - inset * 2, height - inset * 2
+	local columns, lines = math.floor(w / cell + 0.5), math.floor(h / cell + 0.5)
+	local cw, ch = w / columns, h / lines
+	local lit, dark = {}, {}
+
+	for i = 0, columns - 1 do
+		for j = 0, lines - 1 do
+			if i < rows or j < rows or i >= columns - rows or j >= lines - rows then
+				local list = (i + j) % 2 == 0 and lit or dark
+				list[#list + 1] = -w / 2 + (i + 0.5) * cw
+				list[#list + 1] = -h / 2 + (j + 0.5) * ch
+				list[#list + 1] = cw
+				list[#list + 1] = ch
+			end
+		end
+	end
+
+	on.shape, on.rects = "rects", lit
+	off.shape, off.rects = "rects", dark
+	return off, on
+end
+
 local function slab_contours(contours, frame)
 	local uv = {}
 
@@ -754,42 +796,6 @@ local function always()
 	return true
 end
 
-function signs.Material(design)
-	local config = props.Resolve("sign", design)
-	local shapes, outlines = {}, {}
-
-	for i, layer in ipairs(config.layers) do
-		shapes[i] = layer_contours(layer)
-		outlines[i] = layer.outline and outline_bands(shapes[i], layer.outline.width) or {}
-	end
-
-	local frame = frame_of(config, shapes, outlines)
-	return face_material(config, shapes, outlines, frame), frame
-end
-
-function signs.Checker(width, height, inset, rows, cell, on, off)
-	local w, h = width - inset * 2, height - inset * 2
-	local columns, lines = math.floor(w / cell + 0.5), math.floor(h / cell + 0.5)
-	local cw, ch = w / columns, h / lines
-	local lit, dark = {}, {}
-
-	for i = 0, columns - 1 do
-		for j = 0, lines - 1 do
-			if i < rows or j < rows or i >= columns - rows or j >= lines - rows then
-				local list = (i + j) % 2 == 0 and lit or dark
-				list[#list + 1] = -w / 2 + (i + 0.5) * cw
-				list[#list + 1] = -h / 2 + (j + 0.5) * ch
-				list[#list + 1] = cw
-				list[#list + 1] = ch
-			end
-		end
-	end
-
-	on.shape, on.rects = "rects", lit
-	off.shape, off.rects = "rects", dark
-	return off, on
-end
-
 props.AddGenerator(
 	"sign",
 	{
@@ -822,15 +828,7 @@ props.AddGenerator(
 			local center_y = config.post > 0 and config.post or 0
 			local base_z = config.post > 0 and config.post_radius + 0.01 or 0
 			local front_z = plated and base_z + config.thickness or base_z
-			local shapes = {}
-			local outlines = {}
-
-			for i, layer in ipairs(config.layers) do
-				shapes[i] = layer_contours(layer)
-				outlines[i] = layer.outline and outline_bands(shapes[i], layer.outline.width) or {}
-			end
-
-			local frame = frame_of(config, shapes, outlines)
+			local shapes, outlines, frame = signs.FaceLayout(config)
 			local face = MeshBuilder.New()
 			local back = MeshBuilder.New()
 			local sides = {}
@@ -844,7 +842,7 @@ props.AddGenerator(
 			end
 
 			if plated then
-				for _, rings in ipairs(slab_contours({plate_contour(config, 0)}, frame)) do
+				for _, rings in ipairs(slab_contours({signs.PlateContour(config, 0)}, frame)) do
 					face:Slab(rings, config.thickness, map_at(base_z), 1, {joined = always, start_cap = false})
 					back:Slab(rings, config.thickness, map_at(base_z), 1, {end_cap = false})
 				end
@@ -855,15 +853,15 @@ props.AddGenerator(
 			for i, layer in ipairs(config.layers) do
 				if layer.mode == "extrude" then
 					local side_color = layer.side or layer.color
-					local side_roughness = layer.side_roughness or layer_roughness(config, layer)
+					local side_roughness = layer.side_roughness or signs.LayerRoughness(config, layer)
 					local side_metallic = layer.side_metallic or layer.metallic or 0
 					local key = props.Serialize{side_color, side_roughness, side_metallic}
 					sides[key] = sides[key] or
 						{
 							mesh = MeshBuilder.New(),
-							material = flat_material(side_color, side_roughness, side_metallic),
+							material = props.MakeMaterial("sign_flat", {side_color, side_roughness, side_metallic}),
 						}
-					local solid = layer.outline and grown_contours(shapes[i], layer.outline.width) or shapes[i]
+					local solid = layer.outline and signs.GrownContours(shapes[i], layer.outline.width) or shapes[i]
 
 					for _, rings in ipairs(slab_contours(solid, frame)) do
 						face:Slab(rings, layer.depth, map_at(front_z), 1, {joined = always, start_cap = false})
@@ -890,7 +888,7 @@ props.AddGenerator(
 			if not face:IsEmpty() then
 				parts[#parts + 1] = {
 					mesh = face:Build{name = "props_sign", static = true},
-					material = face_material(config, shapes, outlines, frame),
+					material = props.MakeMaterial("sign_face", signs.FaceData(config, shapes, outlines, frame)),
 				}
 			end
 
@@ -949,4 +947,5 @@ props.AddGenerator(
 		end,
 	}
 )
+
 return signs

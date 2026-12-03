@@ -112,3 +112,55 @@ T.Test("texture sources keep only the branches of their own style", function()
 	T(textures.PruneStyle(glsl, 1))["=="]("common\none\n#ifndef KEEP\nnested\n#endif\ntail")
 	T(textures.PruneStyle(glsl, 5))["=="]("common\nother\ntail")
 end)
+
+T.Test3D("a built procedural model is read back from the disk cache until a generator it used changes", function()
+	local library = import("lua/procedural/library.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
+	local fs = import("goluwa/filesystem/fs.lua")
+	local lib = library.New("procedural_test")
+	local builds = 0
+
+	lib.AddMaterialKind("tint", function(data)
+		local material = Material.New{RoughnessMultiplier = data.roughness}
+		material:SetName("procedural_test/tint")
+		return material
+	end)
+
+	lib.AddGenerator(
+		"slab",
+		{
+			category = "test",
+			defaults = {size = 1},
+			build = function(config)
+				builds = builds + 1
+				local builder = MeshBuilder.New()
+				builder:Box(0, 0, 0, config.size, 0.1, config.size, 0, 1)
+				return {
+					{
+						mesh = builder:Build{name = "slab"},
+						material = lib.MakeMaterial("tint", {roughness = 0.25}),
+					},
+					anchors = {top = {0, 0.05, 0}},
+				}
+			end,
+		}
+	)
+	local config = {size = 1 + os.clock() % 1}
+	lib.Build("slab", config)
+	T(builds)["=="](1)
+	lib.cache = {}
+	local parts = lib.Build("slab", config)
+	T(builds)["=="](1)
+	T(parts[1].material:GetRoughnessMultiplier())["=="](0.25)
+	T(parts[1].mesh:GetName())["=="]("slab")
+	T(parts.anchors.top[2])["=="](0.05)
+	local get_version = lib.GetVersion
+	lib.GetVersion = function()
+		return "changed"
+	end
+	lib.cache = {}
+	lib.Build("slab", config)
+	lib.GetVersion = get_version
+	T(builds)["=="](2)
+	fs.remove_directory_recursive("storage/cache/procedural_models/procedural_test")
+end)

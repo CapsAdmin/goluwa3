@@ -1,15 +1,11 @@
-local ffi = require("ffi")
 local assets = import("goluwa/assets.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local crypto = import("goluwa/crypto.lua")
-local codec = import("goluwa/codec.lua")
-local Vec3 = import("goluwa/structs/vec3.lua")
 local Material = import("goluwa/render3d/material/material.lua")
-local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
-local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
-local convex_hull = import("goluwa/physics/convex_hull.lua")
-local lz4 = import("goluwa/codecs/lz4.lua")
+local model_file = import("goluwa/render3d/model/file.lua")
+local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local textures = import("lua/procedural/textures.lua")
+local source_version = import("lua/procedural/source_version.lua")
 local Random = import("lua/procedural/random.lua")
 local library = {}
 local TEXTURE_KEYS = {
@@ -46,113 +42,71 @@ end
 
 library.Serialize = serialize
 local MODEL_CACHE = "storage/cache/procedural_models/"
--- engine code that decides the vertex data a generator ends up with, besides the generators themselves
-local ENGINE_SOURCES = {
+local BASE_SOURCES = {
+	"addons/procedural/lua/procedural/library.lua",
+	"goluwa/render3d/model/file.lua",
 	"goluwa/render3d/gbuffer/vertex_layout.lua",
 	"goluwa/render3d/gbuffer/vertex_math.lua",
 	"goluwa/render3d/scatter/vegetation_pivots.lua",
 	"goluwa/physics/convex_hull.lua",
 }
 local PART_KEYS = {mesh = true, material = true}
+local libraries = {}
+local building = {}
+local cache_files = setmetatable({}, {__mode = "k"})
 
-local function u32(value)
-	return string.char(
-		value % 256,
-		math.floor(value / 256) % 256,
-		math.floor(value / 65536) % 256,
-		math.floor(value / 16777216) % 256
-	)
-end
-
-local function source_hash(namespace)
-	local paths = {}
-
-	for _, root in ipairs{"addons/procedural/lua/", "addons/" .. namespace .. "/lua/"} do
-		for _, path in ipairs(assert(fs.get_files_recursive(root))) do
-			if path:sub(-4) == ".lua" then paths[#paths + 1] = path end
-		end
-	end
-
-	table.sort(paths)
-
-	for _, path in ipairs(ENGINE_SOURCES) do
-		paths[#paths + 1] = path
-	end
-
-	local text = {}
-
-	for i, path in ipairs(paths) do
-		text[i] = path .. "\0" .. assert(fs.read_file(path))
-	end
-
-	return crypto.SHA1(table.concat(text, "\0"))
-end
-
--- a built model as its packed vertex and index arrays, polygon settings, material names and collision hulls; nil when
--- a part holds something else (the model is then rebuilt every time)
-local function encode_model(namespace, parts)
-	local header = {parts = {}}
-	local blobs, size = {}, 0
-
-	local function add(pointer, bytes)
-		local offset = size
-		blobs[#blobs + 1] = ffi.string(pointer, bytes)
-		size = size + bytes
-		return offset
-	end
+local function write_model(namespace, path, parts, extra)
+	local meshes = {}
 
 	for i, part in ipairs(parts) do
 		for key in pairs(part) do
-			if not PART_KEYS[key] then return nil end
+			if not PART_KEYS[key] then return false end
 		end
 
-		local polygon, material = part.mesh, part.material:GetName()
-		local packed = polygon.packed
+		local polygon, material = part.mesh, part.material
 
-		if not packed or material:sub(1, #namespace + 1) ~= namespace .. "/" then
-			return nil
+		if not polygon.packed then return false end
+
+		local name = material:GetName()
+
+		if material.procedural_recipe then
+			meshes[i] = {polygon = polygon, material = material.procedural_recipe}
+		elseif name:sub(1, #namespace + 1) == namespace .. "/" then
+			meshes[i] = {polygon = polygon, material = name:sub(#namespace + 2)}
+		else
+			return false
 		end
-
-		local index_size = ffi.sizeof(packed.indices) / packed.index_count
-		header.parts[i] = {
-			material = material:sub(#namespace + 2),
-			name = polygon:GetName(),
-			vertex_count = packed.vertex_count,
-			index_count = packed.index_count,
-			index_type = index_size == 2 and "uint16_t" or "uint32_t",
-			vertex_offset = add(packed.vertices, packed.vertex_count * vertex_layout.Stride),
-			index_offset = add(packed.indices, packed.index_count * index_size),
-			bend_height = polygon:GetBendHeight(),
-			root_chain = polygon:GetRootChain(),
-			lod_level = polygon:GetLODLevel(),
-			lod_distance = polygon:GetLODDistance(),
-			lod_keep = polygon:GetLODKeep(),
-		}
 	end
 
-	if parts.physics then
-		local children = {}
+	assert(fs.create_directory_recursive(path:match("^(.*/)")))
+	assert(
+		fs.write_file(
+			path,
+			model_file.Serialize{meshes = meshes, physics = parts.physics, extra = extra}
+		)
+	)
 
-		for i, child in ipairs(parts.physics.children) do
-			local p = child.Position
-			children[i] = {hull = convex_hull.ToPlain(child.ConvexHull), position = {p.x, p.y, p.z}}
-		end
-
-		header.physics = {body = parts.physics.body, children = children}
+	for _, part in ipairs(parts) do
+		cache_files[part.mesh] = {namespace = namespace, path = path, parts = parts, extra = extra}
 	end
 
-	header.anchors = parts.anchors
-	local text = codec.Encode("luadata", header, true)
-	local raw = u32(#text) .. text .. table.concat(blobs)
-	local compressed, size = lz4.EncodeBlock(ffi.cast("const uint8_t *", raw), #raw)
-	return u32(#raw) .. ffi.string(compressed, size)
+	return true
 end
+
+cluster_lod.OnBuilt(function(polygon)
+	local entry = cache_files[polygon]
+
+	if entry then
+		write_model(entry.namespace, entry.path, entry.parts, entry.extra)
+	end
+end)
 
 function library.New(namespace)
 	local self = {
 		namespace = namespace,
 		generators = {},
 		materials = {},
+		material_kinds = {},
 		models = {},
 		presets = {},
 		cache = {},
@@ -160,6 +114,7 @@ function library.New(namespace)
 		textures = textures,
 		Serialize = serialize,
 	}
+	libraries[namespace] = self
 
 	function self.AddGenerator(name, generator)
 		assert(
@@ -167,6 +122,13 @@ function library.New(namespace)
 			name .. " needs a category, defaults and build"
 		)
 		generator.defaults.seed = generator.defaults.seed or 1
+		generator.sources = {}
+
+		for i, path in ipairs(BASE_SOURCES) do
+			generator.sources[i] = path
+		end
+
+		generator.sources[#generator.sources + 1] = import.SourceToPath(debug.getinfo(generator.build, "S").source)
 		self.generators[name] = generator
 	end
 
@@ -194,106 +156,141 @@ function library.New(namespace)
 		return out, generator
 	end
 
-	local function decode_model(file)
-		local s1, s2, s3, s4 = file:byte(1, 4)
-		local data = lz4.DecodeBlock(
-			ffi.cast("const uint8_t *", file) + 4,
-			0,
-			#file - 4,
-			s1 + s2 * 256 + s3 * 65536 + s4 * 16777216
-		)
-		local length = data[0] + data[1] * 256 + data[2] * 65536 + data[3] * 16777216
-		local header = assert(codec.Decode("luadata", ffi.string(data + 4, length)))
-		local blob = data + 4 + length
+	function self.GetVersion(name)
+		return source_version.Get(self.generators[name].sources)
+	end
+
+	function self.AddMaterialKind(kind, build)
+		local sources = {}
+
+		for i, path in ipairs(BASE_SOURCES) do
+			sources[i] = path
+		end
+
+		sources[#sources + 1] = source_version.GetCaller(2)
+		self.material_kinds[kind] = {build = build, made = {}, sources = sources}
+	end
+
+	function self.MakeMaterial(kind, data)
+		local entry = self.material_kinds[kind]
+		local key = serialize(data)
+
+		if not entry.made[key] then
+			local material = entry.build(data)
+			material.procedural_recipe = {kind = kind, data = data}
+			entry.made[key] = material
+		end
+
+		return entry.made[key]
+	end
+
+	local function read_material(material)
+		if type(material) == "table" then
+			return self.MakeMaterial(material.kind, material.data)
+		end
+
+		local base, percent = material:match("^(.*)_age(%d+)$")
+
+		if not self.materials[material] and base then
+			return self.GetMaterial(base, tonumber(percent) / 100)
+		end
+
+		return self.GetMaterial(material)
+	end
+
+	local function is_current(extra, key)
+		if not extra or extra.key ~= key then return false end
+
+		for id, version in pairs(extra.versions) do
+			local namespace, name = id:match("^(.-):(.+)$")
+			local owner = libraries[namespace]
+
+			if not owner or not owner.generators[name] or owner.GetVersion(name) ~= version then
+				return false
+			end
+		end
+
+		return true
+	end
+
+	local function read_model(data, key)
+		local header, reader = model_file.Read(data)
+
+		if not is_current(header.extra, key) then return nil end
+
 		local parts = {}
 		local chains = {}
 
-		local function shared_chain(chain)
-			if not chain then return nil end
+		for i, info in ipairs(header.meshes) do
+			local polygon = reader.Polygon(info)
+			local chain = polygon:GetRootChain()
 
-			local key = serialize(chain)
-			chains[key] = chains[key] or chain
-			return chains[key]
-		end
-
-		for i, info in ipairs(header.parts) do
-			local vertices = vertex_layout.ArrayType(info.vertex_count)
-			ffi.copy(vertices, blob + info.vertex_offset, info.vertex_count * vertex_layout.Stride)
-			local indices = ffi.new(info.index_type .. "[?]", info.index_count)
-			ffi.copy(indices, blob + info.index_offset, ffi.sizeof(indices))
-			local polygon = Polygon3D.New()
-			polygon:UploadVertexArray(vertices, info.vertex_count, indices, info.index_count, true)
-			polygon:SetBendHeight(info.bend_height)
-			polygon:SetRootChain(shared_chain(info.root_chain))
-			polygon:SetLODLevel(info.lod_level)
-			polygon:SetLODDistance(info.lod_distance)
-			polygon:SetLODKeep(info.lod_keep)
-
-			if info.name then polygon:SetName(info.name) end
-
-			local material = info.material
-			local base, percent = material:match("^(.*)_age(%d+)$")
-
-			if not self.materials[material] and base then
-				material = self.GetMaterial(base, tonumber(percent) / 100)
-			else
-				material = self.GetMaterial(material)
+			if chain then
+				local chain_key = serialize(chain)
+				chains[chain_key] = chains[chain_key] or chain
+				polygon:SetRootChain(chains[chain_key])
 			end
 
-			parts[i] = {mesh = polygon, material = material}
+			parts[i] = {mesh = polygon, material = read_material(info.material)}
 		end
 
-		if header.physics then
-			local children = {}
+		if header.physics then parts.physics = reader.Physics(header.physics) end
 
-			for i, child in ipairs(header.physics.children) do
-				local p = child.position
-				children[i] = {
-					ConvexHull = convex_hull.FromPlain(child.hull),
-					Position = Vec3(p[1], p[2], p[3]),
-				}
+		local anchors = header.extra.anchors
+
+		if anchors then
+			if anchors.root_chain then
+				local chain_key = serialize(anchors.root_chain)
+				anchors.root_chain = chains[chain_key] or anchors.root_chain
 			end
 
-			parts.physics = {children = children, body = header.physics.body}
+			parts.anchors = anchors
 		end
 
-		if header.anchors then
-			header.anchors.root_chain = shared_chain(header.anchors.root_chain)
-			parts.anchors = header.anchors
-		end
-
-		return parts
+		return parts, header.extra
 	end
 
-	-- built models are cached on disk under the generator, its resolved config and the sources that build it
+	local function note_use(id, version)
+		for _, used in ipairs(building) do
+			used[id] = version
+		end
+	end
+
 	function self.Build(name, config)
 		local resolved, generator = self.Resolve(name, config)
-		local key = name .. serialize(resolved)
-		local parts = self.cache[key]
+		local key = serialize(resolved)
+		local memory_key = name .. key
+		local id = namespace .. ":" .. name
+		local version = self.GetVersion(name)
+		note_use(id, version)
+		local parts = self.cache[memory_key]
 
 		if parts then return parts end
 
-		self.source_hash = self.source_hash or source_hash(namespace)
-		local hash = crypto.SHA1(self.source_hash .. key):gsub(".", function(c)
-			return ("%02x"):format(c:byte())
-		end)
-		local path = MODEL_CACHE .. namespace .. "/" .. hash .. ".bin"
+		local path = MODEL_CACHE .. namespace .. "/" .. name .. "/" .. crypto.SHA1Hex(key) .. model_file.Extension
 		local data = fs.read_file(path)
+		local extra
 
-		if data then
-			parts = decode_model(data)
-		else
-			parts = generator.build(resolved, Random.New(resolved.seed))
-			assert(parts[1], name .. " made nothing")
-			local encoded = encode_model(namespace, parts)
+		if data then parts, extra = read_model(data, key) end
 
-			if encoded then
-				assert(fs.create_directory_recursive(MODEL_CACHE .. namespace))
-				assert(fs.write_file(path, encoded))
+		if parts then
+			for _, part in ipairs(parts) do
+				cache_files[part.mesh] = {namespace = namespace, path = path, parts = parts, extra = extra}
 			end
+		else
+			local used = {[id] = version}
+			building[#building + 1] = used
+			local ok, result = xpcall(generator.build, debug.traceback, resolved, Random.New(resolved.seed))
+			building[#building] = nil
+
+			if not ok then error(result, 0) end
+
+			parts = result
+			assert(parts[1], name .. " made nothing")
+			write_model(namespace, path, parts, {key = key, versions = used, anchors = parts.anchors})
 		end
 
-		self.cache[key] = parts
+		self.cache[memory_key] = parts
 		return parts
 	end
 
@@ -367,7 +364,11 @@ function library.New(namespace)
 
 		local definition = self.materials[name]
 		local aged = {}
-		local out = {textures = {}, material = definition.material, back = definition.back}
+		local out = {
+			textures = {},
+			material = definition.material,
+			back = definition.back,
+		}
 
 		for channel, texture in pairs(definition.textures) do
 			local kind, config = texture[1], texture[2]

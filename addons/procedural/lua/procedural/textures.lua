@@ -6,6 +6,7 @@ local texture_compress = import("goluwa/render/texture_compress.lua")
 local codec = import("goluwa/codec.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local crypto = import("goluwa/crypto.lua")
+local source_version = import("lua/procedural/source_version.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local textures = {}
 textures.kinds = {}
@@ -278,9 +279,22 @@ vec4 shade(vec2 uv, vec3 dir) {
 }
 ]],
 }
+local KIND_SOURCES = {
+	"addons/procedural/lua/procedural/textures.lua",
+	"goluwa/render3d/core/glsl_common.lua",
+	"goluwa/render/cutout_texture.lua",
+	"goluwa/render/texture_compress.lua",
+}
 
 function textures.AddKind(name, kind)
 	assert(kind.glsl and kind.defaults, name .. " needs glsl and defaults")
+	kind.sources = {}
+
+	for i, path in ipairs(KIND_SOURCES) do
+		kind.sources[i] = path
+	end
+
+	kind.sources[#kind.sources + 1] = source_version.GetCaller(2)
 	textures.kinds[name] = kind
 end
 
@@ -441,34 +455,38 @@ do
 		emissive = {format = "bc7", kind = "srgb"},
 		metallic = {format = "bc5", kind = "linear"},
 	}
-	local version
 
-	local function cache_path(text)
-		if not version then
-			-- the compressors' code decides the bytes of every file, so it is hashed whole; this file's share is the glsl and settings below
-			version = crypto.SHA1(
-				fs.read_file("goluwa/render/cutout_texture.lua") .. fs.read_file("goluwa/render/texture_compress.lua")
-			)
+	local function write_entry(directory, stem, path, data)
+		assert(fs.create_directory_recursive(directory))
+
+		for _, file in ipairs(fs.get_files(directory) or {}) do
+			if file:sub(1, #stem + 1) == stem .. "_" then
+				fs.remove_file(directory .. file)
+			end
 		end
 
-		return CACHE_DIRECTORY .. crypto.SHA1(version .. text):gsub(".", function(c)
-				return ("%02x"):format(c:byte())
-			end) .. ".dds"
+		assert(fs.write_file(path, data))
+	end
+
+	local function entry_path(kind_name, kind, resolved, channel)
+		local directory = CACHE_DIRECTORY .. kind_name .. "/"
+		local stem = crypto.SHA1Hex(codec.Encode("luadata", resolved) .. channel)
+		return directory .. stem .. "_" .. source_version.Get(kind.sources) .. ".dds",
+		directory,
+		stem
 	end
 
 	function textures.BuildData(kind_name, channel, config)
 		local resolved, kind = textures.Resolve(kind_name, config)
 		local main = assert(MAIN[channel], "unknown texture channel " .. tostring(channel))
-		local glsl = build_constants(kind_name, kind, resolved) .. COMMON .. kind_source(kind, resolved) .. NORMAL .. main
 		local width, height = resolved.width, resolved.height
 		local cutout = kind.cutout and channel == "albedo"
 		local compression = COMPRESSION[channel]
-		local path = cache_path(
-			glsl .. channel .. compression.format .. compression.kind .. tostring(kind.wrap) .. tostring(cutout and resolved.atlas or 1)
-		)
+		local path, directory, stem = entry_path(kind_name, kind, resolved, channel)
 		local data = fs.read_file(path)
 
 		if not data then
+			local glsl = build_constants(kind_name, kind, resolved) .. COMMON .. kind_source(kind, resolved) .. NORMAL .. main
 			local canvas = Texture.New{
 				width = width,
 				height = height,
@@ -495,33 +513,41 @@ do
 				}
 			end
 
-			assert(fs.create_directory_recursive(CACHE_DIRECTORY))
-			assert(fs.write_file(path, data))
+			write_entry(directory, stem, path, data)
 		end
 
 		return data
 	end
 
 	-- textures drawn some other way than a kind's glsl (signs drawn with render2d): `draw()` returns {channel = rgba8
-	-- pixels} and only runs when a channel is not cached under `key`
-	function textures.Cache(key, channels, width, height, draw)
-		local paths, data = {}, {}
-		local missing = false
+	-- pixels} and only runs when a channel of `key` is not cached for the current version of `sources`
+	function textures.Cache(name, key, sources, channels, width, height, draw)
+		local directory = CACHE_DIRECTORY .. name .. "/"
+		local all_sources = {}
 
-		for _, channel in ipairs(channels) do
-			local compression = COMPRESSION[channel]
-			paths[channel] = cache_path(key .. channel .. compression.format .. compression.kind)
-			data[channel] = fs.read_file(paths[channel])
-			missing = missing or not data[channel]
+		for i, path in ipairs(KIND_SOURCES) do
+			all_sources[i] = path
 		end
 
-		if missing then
-			local pixels = draw()
-			assert(fs.create_directory_recursive(CACHE_DIRECTORY))
+		for _, path in ipairs(sources) do
+			all_sources[#all_sources + 1] = path
+		end
 
-			for _, channel in ipairs(channels) do
+		local version = source_version.Get(all_sources)
+		local out = {}
+		local pixels
+
+		for _, channel in ipairs(channels) do
+			local stem = key .. "_" .. channel
+			local path = directory .. stem .. "_" .. version .. ".dds"
+			local srgb = COMPRESSION[channel].kind == "srgb"
+
+			if fs.is_file(path) then
+				out[channel] = Texture.New{path = path, srgb = srgb, sampler = CLAMP}
+			else
+				pixels = pixels or draw()
 				local compression = COMPRESSION[channel]
-				data[channel] = texture_compress.Compress{
+				local data = texture_compress.Compress{
 					pixels = assert(pixels[channel], "no " .. channel .. " pixels"),
 					width = width,
 					height = height,
@@ -529,28 +555,31 @@ do
 					kind = compression.kind,
 					wrap = false,
 				}
-				assert(fs.write_file(paths[channel], data[channel]))
+				write_entry(directory, stem, path, data)
+				out[channel] = Texture.New{
+					decoded = assert(codec.DecodeData("procedural.dds", data)),
+					srgb = srgb,
+					sampler = CLAMP,
+				}
 			end
-		end
-
-		local out = {}
-
-		for _, channel in ipairs(channels) do
-			out[channel] = Texture.New{
-				decoded = assert(codec.DecodeData("procedural.dds", data[channel])),
-				srgb = COMPRESSION[channel].kind == "srgb",
-				sampler = CLAMP,
-			}
 		end
 
 		return out
 	end
 
 	function textures.Build(kind_name, channel, config)
+		local resolved, kind = textures.Resolve(kind_name, config)
+		local path = entry_path(kind_name, kind, resolved, channel)
+		local srgb, sampler = channel == "albedo", kind.wrap and REPEAT or CLAMP
+
+		if fs.is_file(path) then
+			return Texture.New{path = path, srgb = srgb, sampler = sampler}
+		end
+
 		return Texture.New{
 			decoded = assert(codec.DecodeData("procedural.dds", textures.BuildData(kind_name, channel, config))),
-			srgb = channel == "albedo",
-			sampler = select(2, textures.Resolve(kind_name, config)).wrap and REPEAT or CLAMP,
+			srgb = srgb,
+			sampler = sampler,
 		}
 	end
 end
