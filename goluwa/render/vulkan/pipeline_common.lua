@@ -342,12 +342,117 @@ function pipeline_common.bind_texture_registry(META)
 	META.GetSamplerIndex = get_sampler_index
 end
 
+-- the last write of each binding of a descriptor set, so a pass that binds the same resources every frame writes nothing
+local last_writes = setmetatable({}, {__mode = "k"})
+
+local function forget_write(descriptor_set, binding_index)
+	local writes = last_writes[descriptor_set]
+
+	if writes then writes[binding_index] = nil end
+end
+
+local function is_same_write(descriptor_set, binding_index, descriptor_type, count, a, b, c, d)
+	local writes = last_writes[descriptor_set]
+
+	if not writes then
+		writes = {}
+		last_writes[descriptor_set] = writes
+	end
+
+	local write = writes[binding_index]
+
+	if
+		write and
+		write.descriptor_type == descriptor_type and
+		write.count == count and
+		write[1] == a and
+		write[2] == b and
+		write[3] == c and
+		write[4] == d
+	then
+		return true
+	end
+
+	write = write or {}
+	writes[binding_index] = write
+	write.descriptor_type, write.count = descriptor_type, count
+	write[1], write[2], write[3], write[4] = a, b, c, d
+	return false
+end
+
 function pipeline_common.update_descriptor_set(self, descriptor_type, index, binding_index, set_index, ...)
 	if _G.type(set_index) ~= "number" then
 		return self:update_descriptor_set(descriptor_type, index, binding_index, 0, set_index, ...)
 	end
 
 	local count = select("#", ...)
+	local descriptor_set = self.descriptor_sets[index][set_index + 1]
+
+	if
+		count <= 4 and
+		descriptor_type ~= "uniform_buffer_dynamic" and
+		descriptor_type ~= "combined_image_sampler"
+	then
+		local a, b, c, d = ...
+
+		if is_same_write(descriptor_set, binding_index, descriptor_type, count, a, b, c, d) then
+			return
+		end
+
+		if render.stats then render_stats.AddDescriptorWrites(1) end
+
+		local device = self.vulkan_instance.device
+		local fallback_view, fallback_sampler = self:GetFallbackView(), self:GetFallbackSampler()
+
+		if count == 0 then
+			device:UpdateDescriptorSet(descriptor_type, descriptor_set, binding_index, fallback_view, fallback_sampler)
+		elseif count == 1 then
+			device:UpdateDescriptorSet(
+				descriptor_type,
+				descriptor_set,
+				binding_index,
+				a,
+				fallback_view,
+				fallback_sampler
+			)
+		elseif count == 2 then
+			device:UpdateDescriptorSet(
+				descriptor_type,
+				descriptor_set,
+				binding_index,
+				a,
+				b,
+				fallback_view,
+				fallback_sampler
+			)
+		elseif count == 3 then
+			device:UpdateDescriptorSet(
+				descriptor_type,
+				descriptor_set,
+				binding_index,
+				a,
+				b,
+				c,
+				fallback_view,
+				fallback_sampler
+			)
+		else
+			device:UpdateDescriptorSet(
+				descriptor_type,
+				descriptor_set,
+				binding_index,
+				a,
+				b,
+				c,
+				d,
+				fallback_view,
+				fallback_sampler
+			)
+		end
+
+		return
+	end
+
 	local args = {...}
 
 	if descriptor_type == "uniform_buffer_dynamic" then
@@ -379,6 +484,20 @@ function pipeline_common.update_descriptor_set(self, descriptor_type, index, bin
 			local tex = args[1]
 			local entry = self:BuildTextureDescriptorEntry(tex)
 
+			if
+				is_same_write(
+					descriptor_set,
+					binding_index,
+					descriptor_type,
+					1,
+					entry.view,
+					entry.sampler,
+					entry.layout
+				)
+			then
+				return
+			end
+
 			if render.stats then render_stats.AddDescriptorWrites(1) end
 
 			self.vulkan_instance.device:UpdateDescriptorSet(
@@ -393,6 +512,25 @@ function pipeline_common.update_descriptor_set(self, descriptor_type, index, bin
 			)
 			return
 		end
+	end
+
+	if count <= 4 and descriptor_type ~= "uniform_buffer_dynamic" then
+		if
+			is_same_write(
+				descriptor_set,
+				binding_index,
+				descriptor_type,
+				count,
+				args[1],
+				args[2],
+				args[3],
+				args[4]
+			)
+		then
+			return
+		end
+	else
+		forget_write(descriptor_set, binding_index)
 	end
 
 	args[count + 1] = self:GetFallbackView()
@@ -431,6 +569,7 @@ function pipeline_common.update_descriptor_set_array(self, frame_index, binding_
 
 	if render.stats then render_stats.AddDescriptorWrites(count) end
 
+	forget_write(self.descriptor_sets[frame_index][set_index + 1], binding_index)
 	self.vulkan_instance.device:UpdateDescriptorSetArray(
 		self.descriptor_sets[frame_index][set_index + 1],
 		binding_index,
@@ -463,6 +602,7 @@ function pipeline_common.update_storage_buffer_array(self, frame_index, binding_
 
 	if render.stats then render_stats.AddDescriptorWrites(count) end
 
+	forget_write(self.descriptor_sets[frame_index][set_index + 1], binding_index)
 	self.vulkan_instance.device:UpdateDescriptorSetBufferArray(self.descriptor_sets[frame_index][set_index + 1], binding_index, buffer_infos, count)
 end
 
@@ -476,6 +616,7 @@ function pipeline_common.update_sampled_image_descriptor_set_array(self, frame_i
 
 	if render.stats then render_stats.AddDescriptorWrites(count) end
 
+	forget_write(self.descriptor_sets[frame_index][set_index + 1], binding_index)
 	self.vulkan_instance.device:UpdateSampledImageDescriptorSetArray(
 		self.descriptor_sets[frame_index][set_index + 1],
 		binding_index,
@@ -495,6 +636,7 @@ function pipeline_common.update_sampler_descriptor_set_array(self, frame_index, 
 
 	if render.stats then render_stats.AddDescriptorWrites(count) end
 
+	forget_write(self.descriptor_sets[frame_index][set_index + 1], binding_index)
 	self.vulkan_instance.device:UpdateSamplerDescriptorSetArray(
 		self.descriptor_sets[frame_index][set_index + 1],
 		binding_index,
