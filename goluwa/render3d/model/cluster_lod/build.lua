@@ -261,6 +261,7 @@ function build.PrepareMesh(input)
 		wny = ffi.new("double[?]", wedge_count),
 		wnz = ffi.new("double[?]", wedge_count),
 		wbend = has_bend and ffi.new("double[?]", wedge_count * BEND_VALUES) or nil,
+		first_wedge = first_wedge,
 	}
 
 	for i = 1, position_count do
@@ -290,16 +291,52 @@ function build.PrepareMesh(input)
 	return mesh,
 	{
 		wedge_rep = wedge_rep,
-		first_wedge = first_wedge,
 		island_count = island_count,
 		has_bend = has_bend,
+		vertex_count = vertex_count,
+		position_count = position_count,
+		wedge_count = wedge_count,
+		extra_of = {},
+		extra_positions = {},
+		extra_sources = {},
 	}
 end
 
 function build.CornerVertex(mesh, prepared, position, island)
 	local w = mesh.wlookup[position * prepared.island_count + island] or
-		prepared.first_wedge[position]
-	return prepared.wedge_rep[w]
+		mesh.first_wedge[position]
+
+	if position < prepared.position_count then return prepared.wedge_rep[w] end
+
+	local key = position * prepared.wedge_count + w
+	local vertex = prepared.extra_of[key]
+
+	if not vertex then
+		local sources = prepared.extra_sources
+		vertex = prepared.vertex_count + #sources
+		prepared.extra_of[key] = vertex
+		sources[#sources + 1] = prepared.wedge_rep[w]
+		prepared.extra_positions[#sources] = position
+	end
+
+	return vertex
+end
+
+function build.ExtraVertices(mesh, prepared, vertices)
+	local sources, positions = prepared.extra_sources, prepared.extra_positions
+	local count = #sources
+	local extra = vertex_layout.ArrayType(count)
+	local source_of = ffi.new("int32_t[?]", count)
+
+	for i = 0, count - 1 do
+		local source = sources[i + 1]
+		local position = positions[i + 1]
+		extra[i] = vertices[source]
+		extra[i].position[0], extra[i].position[1], extra[i].position[2] = mesh.x[position], mesh.y[position], mesh.z[position]
+		source_of[i] = source
+	end
+
+	return extra, count, source_of
 end
 
 function build.Build(input)
@@ -307,8 +344,6 @@ function build.Build(input)
 
 	if not mesh then return nil end
 
-	local wedge_rep, first_wedge, island_count, has_bend = prepared.wedge_rep, prepared.first_wedge, prepared.island_count, prepared.has_bend
-	local wlookup = mesh.wlookup
 	local started = os.clock()
 	local result = hierarchy.Build(mesh)
 	local clusters = result.clusters
@@ -319,11 +354,37 @@ function build.Build(input)
 		total = total + clusters[i].n * 3
 	end
 
-	local record_bytes = cluster_count * format.RECORD_SIZE
-	local blob = ffi.new("uint8_t[?]", record_bytes + total * 4)
-	local records = ffi.cast(ffi.typeof("$ *", format.ClusterRecord), blob)
-	local out = ffi.cast("uint32_t *", blob + record_bytes)
+	local out = ffi.new("uint32_t[?]", total)
 	local at = 0
+
+	for i = 1, cluster_count do
+		local c = clusters[i]
+
+		for t = 0, c.n - 1 do
+			local isl = c.isl[t]
+
+			for k = 0, 2 do
+				out[at] = build.CornerVertex(mesh, prepared, c.tris[t * 3 + k], isl)
+				at = at + 1
+			end
+		end
+	end
+
+	local extra, extra_count, source_of = build.ExtraVertices(mesh, prepared, ffi.cast(vertex_layout.PointerType, input.vertices))
+	local record_bytes = cluster_count * format.RECORD_SIZE
+	local blob = ffi.new(
+		"uint8_t[?]",
+		record_bytes + total * 4 + extra_count * (vertex_layout.Stride + 4)
+	)
+	local records = ffi.cast(ffi.typeof("$ *", format.ClusterRecord), blob)
+	ffi.copy(blob + record_bytes, out, total * 4)
+	ffi.copy(blob + record_bytes + total * 4, extra, extra_count * vertex_layout.Stride)
+	ffi.copy(
+		blob + record_bytes + total * 4 + extra_count * vertex_layout.Stride,
+		source_of,
+		extra_count * 4
+	)
+	at = 0
 	local leaf_count = 0
 
 	for i = 1, cluster_count do
@@ -349,28 +410,20 @@ function build.Build(input)
 		r.error = c.err_self
 		r.first_index = at
 		r.index_count = c.n * 3
+		at = at + c.n * 3
 
 		if c.level == 0 then leaf_count = leaf_count + 1 end
-
-		for t = 0, c.n - 1 do
-			local isl = c.isl[t]
-
-			for k = 0, 2 do
-				local p = c.tris[t * 3 + k]
-				local w = wlookup[p * island_count + isl] or first_wedge[p]
-				out[at] = wedge_rep[w]
-				at = at + 1
-			end
-		end
 	end
 
 	return {
 		cluster_count = cluster_count,
 		index_count = total,
+		extra_vertex_count = extra_count,
 		leaf_count = leaf_count,
 		levels = #result.levels,
-		bend = has_bend,
+		bend = prepared.has_bend,
 		stuck_groups = result.stuck_groups,
+		grown_groups = result.stats.grown_groups or 0,
 		groups = result.groups,
 		seconds = os.clock() - started,
 	},

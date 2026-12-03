@@ -181,8 +181,9 @@ local function collect_retired()
 end
 
 local function bake(polygon3d, state, records, indices, pool_first)
-	local packed = polygon3d.packed
-	local vertices = packed.vertices
+	local packed = state.packed
+	local vertices = state.vertices
+	local source_count, extra_sources = state.source_count, state.extra_sources
 	local props = cluster_rt.GetProperties()
 	local max_vertices = math.min(props.maxVerticesPerCluster, 256)
 	local max_triangles = math.min(props.maxTrianglesPerCluster, 511)
@@ -206,8 +207,8 @@ local function bake(polygon3d, state, records, indices, pool_first)
 		original[(lo * 262144 + (a + b + c - lo - hi)) * 262144 + hi] = t
 	end
 
-	local slot_stamps = ffi.new("int32_t[?]", packed.vertex_count)
-	local slot_indices = ffi.new("uint8_t[?]", packed.vertex_count)
+	local slot_stamps = ffi.new("int32_t[?]", state.vertex_count)
+	local slot_indices = ffi.new("uint8_t[?]", state.vertex_count)
 	local sub_cluster_ids, sub_triangle_counts, sub_vertex_counts = {}, {}, {}
 	local sub_count, position_total, index_total = 0, 0, 0
 	local max_cluster_vertices, max_cluster_triangles = 0, 0
@@ -256,6 +257,14 @@ local function bake(polygon3d, state, records, indices, pool_first)
 			if t < triangles then
 				local index_at = index_total + (t - first_triangle) * 3
 				local a, b, c = indices[at], indices[at + 1], indices[at + 2]
+
+				-- a grown piece keeps its source triangle's barycentrics, so its micromap entry still fits
+				if a >= source_count then a = extra_sources[a - source_count] end
+
+				if b >= source_count then b = extra_sources[b - source_count] end
+
+				if c >= source_count then c = extra_sources[c - source_count] end
+
 				local lo, hi = math.min(a, b, c), math.max(a, b, c)
 				triangle_ids[index_at / 3] = original[(lo * 262144 + (a + b + c - lo - hi)) * 262144 + hi] or 0xFFFFFFFD
 
@@ -388,9 +397,7 @@ local function bake(polygon3d, state, records, indices, pool_first)
 end
 
 cluster_lod.listeners[#cluster_lod.listeners + 1] = function(polygon3d, state, records, indices, pool_first)
-	if not cluster_rt.IsEnabled() or not polygon3d or not polygon3d.packed then
-		return
-	end
+	if not cluster_rt.IsEnabled() then return end
 
 	bake(polygon3d, state, records, indices, pool_first)
 end

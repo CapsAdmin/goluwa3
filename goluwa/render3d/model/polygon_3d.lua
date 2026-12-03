@@ -403,6 +403,23 @@ function Polygon3D:UploadVertexArray(
 	end
 end
 
+function Polygon3D:AppendClusterVertices(vertices, vertex_count, indices, index_count)
+	local index_type = ffi.sizeof(indices) / index_count == 4 and "uint32_t" or "uint16_t"
+
+	if index_type == "uint16_t" and vertex_count > 65535 then
+		index_type = "uint32_t"
+		local wide = ffi.new("uint32_t[?]", index_count)
+
+		for i = 0, index_count - 1 do
+			wide[i] = indices[i]
+		end
+
+		indices = wide
+	end
+
+	build_mesh(self, vertices, vertex_count, indices, index_type, index_count, nil, true)
+end
+
 -- draws vertices that a gpu pass writes into vertex_buffer (core layout, kept by the caller), every vertex with the
 -- same extras (a vertex_layout.GetUniformExtras string)
 function Polygon3D:UseVertexBuffer(vertex_buffer, index_buffer, aabb, uniform_extras)

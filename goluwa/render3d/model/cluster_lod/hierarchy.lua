@@ -286,7 +286,7 @@ local BEND_TOL = 0.15
 local BEND_VALUES = 6
 local SWEEP_STEPS = 4
 local vuv, vuv_new, vnd, vnd_new, vbd, vbd_new
-local vshared, vowner
+local vshared, vowner, vfrozen
 
 local function simplify(mesh, tris, isl, nt, target, stats, mode)
 	assert(nt <= MAXT, "group too big")
@@ -1031,6 +1031,10 @@ local remove_pieces
 
 do
 	local GRID = 12
+	local GROWTH_AREA_LIMIT = 4
+	local MAX_GROWTH_SCALE = sqrt(1 + GROWTH_AREA_LIMIT)
+	local COVERED_REACH = 0.1
+	local COVERED_FACING = -0.9
 
 	local function find(parent, v)
 		while parent[v] ~= v do
@@ -1099,6 +1103,7 @@ do
 
 		for _, piece in ipairs(pieces) do
 			local points = piece.points
+			piece.all = points
 
 			if #points > 6 then
 				local picks = {}
@@ -1159,6 +1164,7 @@ do
 		end
 
 		local tsx, tsy, tsz, tsr = {}, {}, {}, {}
+		local tnx, tny, tnz, tarea = {}, {}, {}, {}
 
 		for t = 0, nt - 1 do
 			local a, b, c = tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]
@@ -1166,6 +1172,18 @@ do
 			(my[a] + my[b] + my[c]) / 3,
 			(mz[a] + mz[b] + mz[c]) / 3
 			tsx[t], tsy[t], tsz[t] = cx, cy, cz
+			local e1x, e1y, e1z = mx[b] - mx[a], my[b] - my[a], mz[b] - mz[a]
+			local e2x, e2y, e2z = mx[c] - mx[a], my[c] - my[a], mz[c] - mz[a]
+			local nx, ny, nz = e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x
+			local length = sqrt(nx * nx + ny * ny + nz * nz)
+			tarea[t] = 0.5 * length
+
+			if length > 0 then
+				tnx[t], tny[t], tnz[t] = nx / length, ny / length, nz / length
+			else
+				tnx[t], tny[t], tnz[t] = 0, 0, 0
+			end
+
 			tsr[t] = sqrt(
 				max(
 					(mx[a] - cx) ^ 2 + (my[a] - cy) ^ 2 + (mz[a] - cz) ^ 2,
@@ -1173,6 +1191,21 @@ do
 					(mx[c] - cx) ^ 2 + (my[c] - cy) ^ 2 + (mz[c] - cz) ^ 2
 				)
 			)
+		end
+
+		for _, piece in ipairs(pieces) do
+			local area, cx, cy, cz = 0, 0, 0, 0
+
+			for _, t in ipairs(piece.tris) do
+				area = area + tarea[t]
+				cx, cy, cz = cx + tarea[t] * tsx[t], cy + tarea[t] * tsy[t], cz + tarea[t] * tsz[t]
+			end
+
+			piece.area = area
+
+			if area > 0 then
+				piece.cx, piece.cy, piece.cz = cx / area, cy / area, cz / area
+			end
 		end
 
 		local stamp, visited = 0, {}
@@ -1306,6 +1339,118 @@ do
 
 		if remaining > nt * 0.9 then return nil end
 
+		local function covered(t, index, reach)
+			local px, py, pz = tsx[t], tsy[t], tsz[t]
+			local nx, ny, nz = tnx[t], tny[t], tnz[t]
+			local gx, gy, gz = floor((px - x0) / cell), floor((py - y0) / cell), floor((pz - z0) / cell)
+			local rings = min(2, ceil(reach / cell))
+
+			for dx = -rings, rings do
+				for dy = -rings, rings do
+					for dz = -rings, rings do
+						local list = grid[((gx + dx) * 64 + gy + dy) * 64 + gz + dz]
+
+						if list then
+							for j = 1, #list, 2 do
+								local u, owner = list[j], list[j + 1]
+
+								if
+									owner ~= index and
+									pieces[owner].alive and
+									nx * tnx[u] + ny * tny[u] + nz * tnz[u] <= COVERED_FACING and
+									sqrt((px - tsx[u]) ^ 2 + (py - tsy[u]) ^ 2 + (pz - tsz[u]) ^ 2) - tsr[u] <= reach
+								then
+									local a, b, c = tris[u * 3], tris[u * 3 + 1], tris[u * 3 + 2]
+									local d = point_tri_dist2(px, py, pz, mx[a], my[a], mz[a], mx[b], my[b], mz[b], mx[c], my[c], mz[c])
+
+									if d <= reach * reach then return true end
+								end
+							end
+						end
+					end
+				end
+			end
+
+			return false
+		end
+
+		local removed_area, alive_area = 0, 0
+
+		for index, piece in ipairs(pieces) do
+			if piece.alive then
+				alive_area = alive_area + piece.area
+			elseif piece.area > 0 then
+				local cx, cy, cz = piece.cx, piece.cy, piece.cz
+				local radius = 0
+
+				for _, g in ipairs(piece.all) do
+					radius = max(radius, sqrt((mx[g] - cx) ^ 2 + (my[g] - cy) ^ 2 + (mz[g] - cz) ^ 2))
+				end
+
+				for _, t in ipairs(piece.tris) do
+					if not covered(t, index, COVERED_REACH * radius) then
+						removed_area = removed_area + tarea[t]
+					end
+				end
+			end
+		end
+
+		local grown
+
+		if removed_area > 0 and removed_area <= GROWTH_AREA_LIMIT * alive_area then
+			local pinned = {}
+			grown = {pieces = {}, pinned = pinned}
+
+			for _, piece in ipairs(pieces) do
+				if piece.alive and piece.area > 0 then
+					if piece.keep then
+						for _, g in ipairs(piece.all) do
+							if vshared[g] == 1 or hardlock and hardlock[g] == 1 then pinned[g] = true end
+						end
+					end
+
+					grown.pieces[#grown.pieces + 1] = piece
+				end
+			end
+
+			local target = alive_area + removed_area
+			local scale = sqrt(target / alive_area)
+
+			for _ = 1, 4 do
+				local area = 0
+
+				for _, piece in ipairs(grown.pieces) do
+					local cx, cy, cz = piece.cx, piece.cy, piece.cz
+
+					for _, t in ipairs(piece.tris) do
+						local a, b, c = tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]
+						local ax, ay, az, bx, by, bz, qx, qy, qz = mx[a], my[a], mz[a], mx[b], my[b], mz[b], mx[c], my[c], mz[c]
+
+						if not pinned[a] then
+							ax, ay, az = cx + (ax - cx) * scale, cy + (ay - cy) * scale, cz + (az - cz) * scale
+						end
+
+						if not pinned[b] then
+							bx, by, bz = cx + (bx - cx) * scale, cy + (by - cy) * scale, cz + (bz - cz) * scale
+						end
+
+						if not pinned[c] then
+							qx, qy, qz = cx + (qx - cx) * scale, cy + (qy - cy) * scale, cz + (qz - cz) * scale
+						end
+
+						local e1x, e1y, e1z = bx - ax, by - ay, bz - az
+						local e2x, e2y, e2z = qx - ax, qy - ay, qz - az
+						local nx, ny, nz = e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x
+						area = area + 0.5 * sqrt(nx * nx + ny * ny + nz * nz)
+					end
+				end
+
+				scale = min(scale * sqrt(target / area), MAX_GROWTH_SCALE)
+			end
+
+			grown.scale = scale
+		end
+
 		local out = ffi.new("uint32_t[?]", remaining * 3)
 		local out_isl = ffi.new("uint32_t[?]", remaining)
 		local n = 0
@@ -1320,7 +1465,7 @@ do
 			end
 		end
 
-		return out, out_isl, n, err_max
+		return out, out_isl, n, err_max, grown
 	end
 end
 
@@ -1534,8 +1679,108 @@ local function compute_clearance(mesh)
 	return clearance
 end
 
+local function reserve_positions(mesh, count)
+	if count <= mesh.capacity then return end
+
+	local capacity = max(count, floor(mesh.capacity * 1.5))
+	local nv = mesh.nv
+
+	local function resize(array, ctype, size)
+		local resized = ffi.new(ctype, capacity)
+		ffi.copy(resized, array, nv * size)
+		return resized
+	end
+
+	mesh.x = resize(mesh.x, "double[?]", 8)
+	mesh.y = resize(mesh.y, "double[?]", 8)
+	mesh.z = resize(mesh.z, "double[?]", 8)
+	mesh.clearance = resize(mesh.clearance, "double[?]", 8)
+
+	if mesh.hardlock then mesh.hardlock = resize(mesh.hardlock, "uint8_t[?]", 1) end
+
+	if mesh.first_wedge then
+		mesh.first_wedge = resize(mesh.first_wedge, "int32_t[?]", 4)
+	end
+
+	local_of = resize(local_of, "int32_t[?]", 4)
+	vdev, vdev_new = resize(vdev, "double[?]", 8), resize(vdev_new, "double[?]", 8)
+	vuv, vuv_new = resize(vuv, "double[?]", 8), resize(vuv_new, "double[?]", 8)
+	vnd, vnd_new = resize(vnd, "double[?]", 8), resize(vnd_new, "double[?]", 8)
+	vbd, vbd_new = resize(vbd, "double[?]", 8), resize(vbd_new, "double[?]", 8)
+	vshared, vowner = resize(vshared, "uint8_t[?]", 1), resize(vowner, "int32_t[?]", 4)
+	vfrozen = resize(vfrozen, "uint8_t[?]", 1)
+	mesh.capacity = capacity
+end
+
+local function grow_pieces(mesh, out, out_isl, out_n, grown)
+	local total = mesh.nv
+
+	for _, piece in ipairs(grown.pieces) do
+		total = total + #piece.all
+	end
+
+	reserve_positions(mesh, total)
+	local mx, my, mz = mesh.x, mesh.y, mesh.z
+	local clearance, hardlock, lockpos = mesh.clearance, mesh.hardlock, mesh.lockpos
+	local scale, pinned = grown.scale, grown.pinned
+	local moved = {}
+
+	for _, piece in ipairs(grown.pieces) do
+		local cx, cy, cz = piece.cx, piece.cy, piece.cz
+
+		for _, g in ipairs(piece.all) do
+			if pinned[g] then goto continue end
+
+			local n = mesh.nv
+			mesh.nv = n + 1
+			moved[g] = n
+			mx[n], my[n], mz[n] = cx + (mx[g] - cx) * scale, cy + (my[g] - cy) * scale, cz + (mz[g] - cz) * scale
+			clearance[n] = clearance[g]
+
+			if hardlock then hardlock[n] = 0 end
+
+			if lockpos then lockpos[n] = lockpos[g] end
+
+			local_of[n] = -1
+			-- a grown piece stands in for the ones left out, so its growth is not counted as deviation
+			vdev[n], vdev_new[n] = vdev_new[g], vdev_new[g]
+			vuv[n], vuv_new[n] = vuv_new[g], vuv_new[g]
+			vnd[n], vnd_new[n] = vnd_new[g], vnd_new[g]
+			vbd[n], vbd_new[n] = vbd_new[g], vbd_new[g]
+			vshared[n], vowner[n], vfrozen[n] = 0, -1, 0
+
+			::continue::
+		end
+	end
+
+	local wlookup, first_wedge, nisl = mesh.wlookup, mesh.first_wedge, mesh.nisl
+
+	if wlookup then
+		for g, n in pairs(moved) do
+			first_wedge[n] = first_wedge[g]
+		end
+	end
+
+	for t = 0, out_n - 1 do
+		for k = t * 3, t * 3 + 2 do
+			local g = out[k]
+			local n = moved[g]
+
+			if n then
+				out[k] = n
+
+				if wlookup then
+					local island = out_isl[t]
+					wlookup[n * nisl + island] = wlookup[g * nisl + island] or first_wedge[g]
+				end
+			end
+		end
+	end
+end
+
 function hierarchy.Build(mesh)
 	mesh.clearance = compute_clearance(mesh)
+	mesh.capacity = mesh.nv
 	local_of = ffi.new("int32_t[?]", mesh.nv)
 
 	for i = 0, mesh.nv - 1 do
@@ -1547,7 +1792,7 @@ function hierarchy.Build(mesh)
 	vnd, vnd_new = ffi.new("double[?]", mesh.nv), ffi.new("double[?]", mesh.nv)
 	vbd, vbd_new = ffi.new("double[?]", mesh.nv), ffi.new("double[?]", mesh.nv)
 	vshared, vowner = ffi.new("uint8_t[?]", mesh.nv), ffi.new("int32_t[?]", mesh.nv)
-	local vfrozen = ffi.new("uint8_t[?]", mesh.nv)
+	vfrozen = ffi.new("uint8_t[?]", mesh.nv)
 	local clusters = {}
 	local group_list = {}
 	local result = {
@@ -1655,7 +1900,8 @@ function hierarchy.Build(mesh)
 				if out_n <= total * 0.9 then break end
 			end
 
-			local piece_out, piece_isl, piece_n, piece_err = remove_pieces(mesh, flat, flat_isl, total, floor(total / 2))
+			local piece_out, piece_isl, piece_n, piece_err, grown = remove_pieces(mesh, flat, flat_isl, total, floor(total / 2))
+			local grew = false
 
 			if piece_out and (out_n > total * 0.9 or piece_err < local_err) then
 				out, out_isl, out_n, local_err = piece_out, piece_isl, piece_n, piece_err
@@ -1664,6 +1910,12 @@ function hierarchy.Build(mesh)
 				-- the survivors did not move, so they keep what they carried before the collapse attempts
 				for g, values in pairs(saved) do
 					vdev_new[g], vuv_new[g], vnd_new[g], vbd_new[g] = values[1], values[2], values[3], values[4]
+				end
+
+				if grown then
+					grow_pieces(mesh, out, out_isl, out_n, grown)
+					grew = true
+					stats.grown_groups = (stats.grown_groups or 0) + 1
 				end
 			end
 
@@ -1681,6 +1933,9 @@ function hierarchy.Build(mesh)
 			end
 
 			spheres[#spheres + 1] = bounding_sphere(mesh, flat, total)
+
+			if grew then spheres[#spheres + 1] = bounding_sphere(mesh, out, out_n) end
+
 			local sphere = union_sphere(spheres)
 			local err = max(local_err * ERROR_SCALE, child_err) + 1e-7
 			local group = {members = members, level = level - 1, stuck = stuck, err = err, sphere = sphere}

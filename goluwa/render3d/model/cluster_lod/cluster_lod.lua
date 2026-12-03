@@ -249,9 +249,12 @@ function cluster_lod.BuildCuts(records, indices, count)
 end
 
 local function finish(polygon3d, state, job)
+	local packed = state.packed
+
 	if job.err then
 		wlog("cluster lod: %s", tostring(job.err))
 		state.failed = true
+		state.packed = nil
 		return
 	end
 
@@ -259,11 +262,29 @@ local function finish(polygon3d, state, job)
 
 	if not meta or not polygon3d then
 		state.failed = true
+		state.packed = nil
 		return
 	end
 
 	local count, index_count = meta.cluster_count, meta.index_count
 	local records = ffi.cast(RecordPointer, blob.ptr)
+	state.vertices, state.vertex_count = packed.vertices, packed.vertex_count
+	state.source_count = packed.vertex_count
+
+	if meta.extra_vertex_count > 0 then
+		local extra_at = blob.ptr + count * format.RECORD_SIZE + index_count * 4
+		local extra_bytes = meta.extra_vertex_count * vertex_layout.Stride
+		local vertex_count = packed.vertex_count + meta.extra_vertex_count
+		local vertices = vertex_layout.ArrayType(vertex_count)
+		ffi.copy(vertices, packed.vertices, packed.vertex_count * vertex_layout.Stride)
+		ffi.copy(vertices + packed.vertex_count, extra_at, extra_bytes)
+		local sources = ffi.new("int32_t[?]", meta.extra_vertex_count)
+		ffi.copy(sources, extra_at + extra_bytes, meta.extra_vertex_count * 4)
+		polygon3d:AppendClusterVertices(vertices, vertex_count, packed.indices, packed.index_count)
+		state.vertices, state.vertex_count = vertices, vertex_count
+		state.extra_sources = sources
+	end
+
 	local first_index = index_pool.AllocateRange(
 		polygon3d,
 		ffi.cast("const uint32_t *", blob.ptr + count * format.RECORD_SIZE),
@@ -294,6 +315,7 @@ local function finish(polygon3d, state, job)
 	state.leaf_count = meta.leaf_count
 	state.levels = meta.levels
 	state.seconds = meta.seconds
+	state.grown_groups = meta.grown_groups
 	state.guard = ffi.gc(ffi.new("char[1]"), function()
 		rows:FreeRange(base, count)
 	end)
@@ -312,6 +334,8 @@ local function finish(polygon3d, state, job)
 			first_index
 		)
 	end
+
+	state.packed, state.vertices, state.extra_sources = nil, nil, nil
 end
 
 function cluster_lod.Request(polygon3d)
@@ -342,7 +366,7 @@ function cluster_lod.Request(polygon3d)
 
 	local vertices = ffi.string(packed.vertices, packed.vertex_count * vertex_layout.Stride)
 	local indices = ffi.string(packed.indices, packed.index_count * index_size)
-	local state = {ready = false}
+	local state = {ready = false, packed = packed}
 	states[polygon3d] = state
 	local weak = setmetatable({polygon3d}, {__mode = "v"})
 	state.job = thread_pool.Run(

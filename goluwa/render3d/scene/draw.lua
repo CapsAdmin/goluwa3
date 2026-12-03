@@ -489,25 +489,6 @@ cluster_lod.OnDebugChanged(function()
 	end
 end)
 
-cluster_lod.OnReady(function(polygon3d)
-	for slot = 0, #rows - 1 do
-		local row = rows[slot + 1]
-
-		if row.first_polygon3d == polygon3d and row.group then
-			draw.SetRow(
-				slot_rows:Get()[slot],
-				row.mesh,
-				row.material,
-				polygon3d,
-				row.drawn,
-				row.translucent,
-				row.group.mesh_row,
-				true
-			)
-		end
-	end
-end)
-
 local PLANE_GLSL = [[
 			bool outside_box(vec4 plane, raster_data raster) {
 				vec3 p = vec3(plane.x > 0.0 ? raster.box_max.x : raster.box_min.x, plane.y > 0.0 ? raster.box_max.y : raster.box_min.y, plane.z > 0.0 ? raster.box_max.z : raster.box_min.z);

@@ -150,6 +150,45 @@ local function icosphere(subdivisions, bend)
 	return vertices, #px, indices, #faces
 end
 
+local function card_field(count, bend)
+	local vertices = vertex_layout.ArrayType(count * 4)
+	local indices = ffi.new("uint32_t[?]", count * 6)
+
+	local function noise(i, k)
+		local x = math.sin(i * 12.9898 + k * 78.233) * 43758.5453
+		return x - math.floor(x)
+	end
+
+	for i = 0, count - 1 do
+		local cx, cy, cz = noise(i, 1) * 8 - 4, noise(i, 2) * 8, noise(i, 3) * 8 - 4
+		local yaw, pitch = noise(i, 4) * math.pi * 2, (noise(i, 5) - 0.5) * 1.5
+		local ux, uy, uz = math.cos(yaw), 0, math.sin(yaw)
+		local vx, vy, vz = -math.sin(yaw) * math.sin(pitch),
+		math.cos(pitch),
+		math.cos(yaw) * math.sin(pitch)
+		local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+
+		for k = 0, 3 do
+			local su, sv = (k == 1 or k == 2) and 0.15 or -0.15, k >= 2 and 0.15 or -0.15
+			local v = vertices[i * 4 + k]
+			v.position[0], v.position[1], v.position[2] = cx + ux * su + vx * sv, cy + uy * su + vy * sv, cz + uz * su + vz * sv
+			v.normal[0], v.normal[1], v.normal[2] = nx, ny, nz
+			v.uv[0], v.uv[1] = su > 0 and 1 or 0, sv > 0 and 1 or 0
+
+			if bend then
+				v.vertex_color[0], v.vertex_color[1], v.vertex_color[2], v.vertex_color[3] = 0.5, 0.5, 0.5, 1
+				v.pivot[0], v.pivot[1], v.pivot[2], v.pivot[3] = 0, 0, 0, 1
+			end
+		end
+
+		for k, corner in ipairs{0, 1, 2, 0, 2, 3} do
+			indices[i * 6 + k - 1] = i * 4 + corner
+		end
+	end
+
+	return vertices, count * 4, indices, count * 6
+end
+
 local function run_build(subdivisions, bend)
 	local vertices, vertex_count, indices, index_count = icosphere(subdivisions, bend)
 	local meta, blob = build.Build{
@@ -751,6 +790,139 @@ T.Test3D("Graphics render3d cluster lod takes alpha tested bending plants too", 
 	T(result.triangles < index_count / 3)["=="](true)
 	local record = cluster_lod.GetState(polygon)
 	T(record.count > 0)["=="](true)
+	entity:Remove()
+end)
+
+T.Test("cluster lod grows the pieces it keeps so a coarse cut covers what the left out ones did", function()
+	local vertices, vertex_count, indices, index_count = card_field(6000)
+	local meta, blob = build.Build{
+		vertices = ffi.string(vertices, vertex_count * vertex_layout.Stride),
+		vertex_count = vertex_count,
+		indices = ffi.string(indices, index_count * 4),
+		index_count = index_count,
+		index_size = 4,
+	}
+	local records = ffi.cast(Record, blob)
+	local cluster_indices = ffi.cast("uint32_t *", blob + meta.cluster_count * format.RECORD_SIZE)
+	local extra = ffi.cast(
+		vertex_layout.PointerType,
+		blob + meta.cluster_count * format.RECORD_SIZE + meta.index_count * 4
+	)
+	local sources = ffi.cast(
+		"int32_t *",
+		ffi.cast("uint8_t *", extra) + meta.extra_vertex_count * vertex_layout.Stride
+	)
+	T(meta.extra_vertex_count > 0)["=="](true)
+	T(meta.grown_groups > 0)["=="](true)
+
+	for i = 0, meta.extra_vertex_count - 1 do
+		local source = vertices[sources[i]]
+		T(sources[i] < vertex_count)["=="](true)
+		T(extra[i].uv[0])["=="](source.uv[0])
+		T(extra[i].uv[1])["=="](source.uv[1])
+		T(extra[i].normal[1])["=="](source.normal[1])
+	end
+
+	local function position(index)
+		local v = index < vertex_count and vertices[index] or extra[index - vertex_count]
+		return v.position[0], v.position[1], v.position[2]
+	end
+
+	local function cut_area(error)
+		local area, triangles = 0, 0
+
+		for c = 0, meta.cluster_count - 1 do
+			local r = records[c]
+
+			if r.error <= error and error < r.parent_error then
+				for t = 0, r.index_count / 3 - 1 do
+					local at = r.first_index + t * 3
+					T(cluster_indices[at] < vertex_count + meta.extra_vertex_count)["=="](true)
+					local ax, ay, az = position(cluster_indices[at])
+					local bx, by, bz = position(cluster_indices[at + 1])
+					local cx, cy, cz = position(cluster_indices[at + 2])
+					local e1x, e1y, e1z = bx - ax, by - ay, bz - az
+					local e2x, e2y, e2z = cx - ax, cy - ay, cz - az
+					area = area + 0.5 * math.sqrt(
+							(
+									e1y * e2z - e1z * e2y
+								) ^ 2 + (
+									e1z * e2x - e1x * e2z
+								) ^ 2 + (
+									e1x * e2y - e1y * e2x
+								) ^ 2
+						)
+					triangles = triangles + 1
+				end
+			end
+		end
+
+		return area, triangles
+	end
+
+	local full_area, full_triangles = cut_area(0)
+	T(full_triangles)["=="](index_count / 3)
+	local coarse
+
+	for c = 0, meta.cluster_count - 1 do
+		local error = records[c].error
+		local _, triangles = cut_area(error)
+
+		if triangles <= full_triangles / 4 and (not coarse or error < coarse) then
+			coarse = error
+		end
+	end
+
+	local area, triangles = cut_area(coarse)
+	T(triangles <= full_triangles / 4)["=="](true)
+	T(math.abs(area / full_area - 1) < 0.05)["=="](true)
+end)
+
+T.Test3D("Graphics render3d cluster lod draws the grown pieces of a coarse cut", function(draw)
+	local camera = render3d.GetCamera()
+	camera:SetFOV(math.rad(60))
+	camera:SetNearZ(0.1)
+	camera:SetFarZ(1000)
+	camera:SetPosition(Vec3(0, 4, 60))
+	camera:SetRotation(Quat():Identity())
+	local vertices, vertex_count, indices, index_count = card_field(3000, true)
+	local polygon = Polygon3D.New()
+	polygon:UploadVertexArray(vertices, vertex_count, indices, index_count, true)
+	polygon:SetBendHeight(8)
+	local material = Material.New()
+	material:SetAlphaTest(true)
+	material:SetBending(1)
+	local entity = Entity.New{Name = "cluster_lod_cards"}
+	entity:AddComponent("transform")
+	local visual = entity:AddComponent("visual")
+	visual:SetUseOcclusionCulling(false)
+	local primitive = Entity.New{Name = "cluster_lod_cards_primitive", Parent = entity}
+	primitive:AddComponent("transform")
+	primitive:AddComponent("visual_primitive"):SetPolygon3D(polygon)
+	primitive.visual_primitive:SetMaterial(material)
+	visual:BuildAABB()
+	local started = system.GetTime()
+
+	while not cluster_lod.GetState(polygon) do
+		thread_pool.Update()
+		draw()
+		threads.sleep(5)
+		T(system.GetTime() - started < 25)["=="](true)
+	end
+
+	local state = cluster_lod.GetState(polygon)
+	T(state.vertex_count > vertex_count)["=="](true)
+	T(polygon.mesh.vertex_buffer:GetVertexCount())["=="](state.vertex_count)
+	T(polygon.packed.vertex_count)["=="](vertex_count)
+
+	for _ = 1, 4 do
+		draw()
+	end
+
+	T(scene_draw.GetClusterStats().rows)["=="](1)
+	local result = scene_draw.ReadBackCull(0)
+	T(result.commands > 0)["=="](true)
+	T(result.triangles < index_count / 3)["=="](true)
 	entity:Remove()
 end)
 

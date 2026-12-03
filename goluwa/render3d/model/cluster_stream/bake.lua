@@ -441,9 +441,26 @@ function bake.Bake(input)
 				end
 			end
 
-			scratch.local_of = int32_array_t(vertex_count)
+			for _, c in ipairs(chunk_clusters) do
+				for t = 0, c.n - 1 do
+					for k = 0, 2 do
+						build.CornerVertex(mesh, prepared, c.tris[t * 3 + k], c.isl[t])
+					end
+				end
+			end
 
-			for v = 0, vertex_count - 1 do
+			local extra, extra_count = build.ExtraVertices(mesh, prepared, vertices)
+
+			if extra_count > 0 then
+				local extended = vertex_layout.ArrayType(vertex_count + extra_count)
+				ffi.copy(extended, vertices, vertex_count * vertex_layout.Stride)
+				ffi.copy(extended + vertex_count, extra, extra_count * vertex_layout.Stride)
+				vertices = extended
+			end
+
+			scratch.local_of = int32_array_t(vertex_count + extra_count)
+
+			for v = 0, vertex_count + extra_count - 1 do
 				scratch.local_of[v] = -1
 			end
 
