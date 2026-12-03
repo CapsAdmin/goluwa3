@@ -102,7 +102,7 @@ props.AddGenerator(
 					local side_color = layer.side or layer.color
 					local side_roughness = layer.side_roughness or signs.LayerRoughness(config, layer)
 					local side_metallic = layer.side_metallic or layer.metallic or 0
-					local key = props.Serialize{side_color, side_roughness, side_metallic}
+					local key = table.serialize_sorted{side_color, side_roughness, side_metallic}
 					sides[key] = sides[key] or
 						{
 							mesh = MeshBuilder.New(),

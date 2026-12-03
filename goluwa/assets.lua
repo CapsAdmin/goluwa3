@@ -54,49 +54,6 @@ local function starts_with_any_root(path, roots)
 	return nil
 end
 
-local function sort_config_keys(a, b)
-	local a_type = type(a)
-	local b_type = type(b)
-
-	if a_type ~= b_type then return a_type < b_type end
-
-	return tostring(a) < tostring(b)
-end
-
-local function serialize_config_value(value, seen)
-	local value_type = type(value)
-
-	if value_type == "nil" then return "nil" end
-
-	if value_type == "boolean" or value_type == "number" then
-		return value_type .. ":" .. tostring(value)
-	end
-
-	if value_type == "string" then return "string:" .. value end
-
-	if value_type == "table" then
-		assert(not seen[value], "asset config cannot contain cycles")
-		seen[value] = true
-		local keys = {}
-
-		for key in pairs(value) do
-			keys[#keys + 1] = key
-		end
-
-		table.sort(keys, sort_config_keys)
-		local parts = {}
-
-		for i, key in ipairs(keys) do
-			parts[i] = "[" .. serialize_config_value(key, seen) .. "]=" .. serialize_config_value(value[key], seen)
-		end
-
-		seen[value] = nil
-		return "table:{" .. table.concat(parts, ",") .. "}"
-	end
-
-	return value_type .. ":" .. tostring(value)
-end
-
 local function get_request_config(options)
 	return options and options.config or nil
 end
@@ -106,7 +63,7 @@ local function build_config_cache_suffix(options)
 
 	if config == nil then return "nil" end
 
-	return serialize_config_value(config, {})
+	return table.serialize_sorted(config)
 end
 
 local function default_cache_key(path, options)

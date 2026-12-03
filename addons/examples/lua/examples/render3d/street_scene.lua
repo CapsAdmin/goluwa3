@@ -52,7 +52,7 @@ local function place(model, x, y, z, yaw, scale, config)
 		end
 
 		model = props.RegisterModel(
-			model:gsub("%.lua$", "") .. "_" .. props.Serialize(config):gsub("[^%w]", "_") .. ".lua",
+			model:gsub("%.lua$", "") .. "_" .. table.serialize_sorted(config):gsub("[^%w]", "_") .. ".lua",
 			entry.generator,
 			merged
 		)

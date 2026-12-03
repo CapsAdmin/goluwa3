@@ -563,7 +563,7 @@ local function face_material(config, face, get_paints)
 			"goluwa/render2d/glyphs.lua",
 			font_path({}),
 		}
-	local key = crypto.SHA1Hex(props.Serialize(face.design) .. font_path({}))
+	local key = crypto.SHA1Hex(table.serialize_sorted(face.design) .. font_path({}))
 	local width, height = texture_size(frame.w, config.density), texture_size(frame.h, config.density)
 	local channels = {"albedo", "normal", "roughness"}
 
@@ -624,7 +624,7 @@ props.AddMaterialKind("sign_flat", function(data)
 		Porosity = 0.4,
 		Grime = 1,
 	}
-	material:SetName("signs/flat_" .. props.Serialize(data))
+	material:SetName("signs/flat_" .. table.serialize_sorted(data))
 	return material
 end)
 

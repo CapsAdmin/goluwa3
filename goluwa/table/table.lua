@@ -71,6 +71,46 @@ function table.count(tbl)
 	return i
 end
 
+do
+	local function sort_keys(a, b)
+		local a_type, b_type = type(a), type(b)
+
+		if a_type ~= b_type then return a_type < b_type end
+
+		return tostring(a) < tostring(b)
+	end
+
+	local function serialize(value, seen)
+		local value_type = type(value)
+
+		if value_type == "string" then return "string:" .. value end
+
+		if value_type ~= "table" then return value_type .. ":" .. tostring(value) end
+
+		assert(not seen[value], "cannot serialize a table that contains itself")
+		seen[value] = true
+		local keys = {}
+
+		for key in pairs(value) do
+			keys[#keys + 1] = key
+		end
+
+		table.sort(keys, sort_keys)
+		local parts = {}
+
+		for i, key in ipairs(keys) do
+			parts[i] = "[" .. serialize(key, seen) .. "]=" .. serialize(value[key], seen)
+		end
+
+		seen[value] = nil
+		return "table:{" .. table.concat(parts, ",") .. "}"
+	end
+
+	function table.serialize_sorted(value)
+		return serialize(value, {})
+	end
+end
+
 function table.merge_many(...)
 	local args = {...}
 	local result = {}

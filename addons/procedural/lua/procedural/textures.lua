@@ -472,7 +472,7 @@ do
 
 	local function entry_path(kind_name, kind, resolved, channel)
 		local directory = CACHE_DIRECTORY .. kind_name .. "/"
-		local stem = crypto.SHA1Hex(codec.Encode("luadata", resolved) .. channel)
+		local stem = crypto.SHA1Hex(table.serialize_sorted(resolved) .. channel)
 		return directory .. stem .. "_" .. source_version.Get(kind.sources) .. ".dds",
 		directory,
 		stem

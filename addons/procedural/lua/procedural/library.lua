@@ -19,29 +19,6 @@ local TEXTURE_KEYS = {
 	blend = "BlendTexture",
 }
 
-local function serialize(value)
-	if type(value) ~= "table" then return tostring(value) end
-
-	local keys = {}
-
-	for key in pairs(value) do
-		keys[#keys + 1] = key
-	end
-
-	table.sort(keys, function(a, b)
-		return tostring(a) < tostring(b)
-	end)
-
-	local out = {}
-
-	for i, key in ipairs(keys) do
-		out[i] = tostring(key) .. "=" .. serialize(value[key])
-	end
-
-	return "{" .. table.concat(out, ",") .. "}"
-end
-
-library.Serialize = serialize
 local MODEL_CACHE = "storage/cache/procedural_models/"
 local BASE_SOURCES = {
 	"addons/procedural/lua/procedural/library.lua",
@@ -129,7 +106,6 @@ function library.New(namespace)
 		cache = {},
 		Random = Random,
 		textures = textures,
-		Serialize = serialize,
 	}
 	libraries[namespace] = self
 
@@ -244,7 +220,7 @@ function library.New(namespace)
 
 	function self.MakeMaterial(kind, data)
 		local entry = self.material_kinds[kind]
-		local key = serialize(data)
+		local key = table.serialize_sorted(data)
 
 		if not entry.made[key] then
 			local material = entry.build(data)
@@ -310,7 +286,7 @@ function library.New(namespace)
 				local chain = polygon:GetRootChain()
 
 				if chain then
-					local chain_key = serialize(chain)
+					local chain_key = table.serialize_sorted(chain)
 					chains[chain_key] = chains[chain_key] or chain
 					polygon:SetRootChain(chains[chain_key])
 				end
@@ -340,7 +316,7 @@ function library.New(namespace)
 
 		if anchors then
 			if anchors.root_chain then
-				local chain_key = serialize(anchors.root_chain)
+				local chain_key = table.serialize_sorted(anchors.root_chain)
 				anchors.root_chain = chains[chain_key] or anchors.root_chain
 			end
 
@@ -358,7 +334,7 @@ function library.New(namespace)
 
 	function self.Build(name, config)
 		local resolved, generator = self.Resolve(name, config)
-		local key = serialize(resolved)
+		local key = table.serialize_sorted(resolved)
 		local memory_key = name .. key
 		local id = namespace .. ":" .. name
 		local version = self.GetVersion(name)
