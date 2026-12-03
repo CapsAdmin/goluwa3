@@ -69,6 +69,7 @@ foliage.AddGenerator(
 				droop = 2,
 				bend = 0.4,
 				roll = 60,
+				hull = true,
 			},
 		},
 		build = function(config, rng)

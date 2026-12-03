@@ -1237,7 +1237,7 @@ foliage.AddGenerator(
 				sky_tilt = 35,
 				sun_bias = 0.15,
 				sun_azimuth = 180,
-				hull = false,
+				hull = true,
 			},
 		},
 		build = banyan.BuildBanyan,

@@ -22,6 +22,7 @@ foliage.AddGenerator(
 			stem_width = 0.006,
 			head_size = {0.4, 0.5},
 			head_material = "seed_plume",
+			head_hull = true,
 		},
 		build = function(config, rng)
 			return grass.BuildPatch(config, rng)

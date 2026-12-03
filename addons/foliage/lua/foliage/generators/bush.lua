@@ -61,6 +61,7 @@ foliage.AddGenerator(
 				lift = 0.4,
 				sky_facing = 0.7,
 				sky_outward = 1.4,
+				hull = true,
 			},
 		},
 		build = function(config, rng)

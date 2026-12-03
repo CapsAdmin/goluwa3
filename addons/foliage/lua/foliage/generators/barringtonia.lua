@@ -81,6 +81,7 @@ foliage.AddGenerator(
 				size = {0.8, 1.0},
 				sky_facing = 0.85,
 				sky_outward = 1.1,
+				hull = true,
 			},
 			hanging = {
 				material = "barringtonia_raceme",

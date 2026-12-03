@@ -17,6 +17,7 @@ foliage.AddGenerator(
 			stem_height = {0.75, 1.05},
 			head_size = {0.24, 0.32},
 			head_material = "seed_oat",
+			head_hull = true,
 		},
 		build = function(config, rng)
 			return grass.BuildPatch(config, rng)
