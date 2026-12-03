@@ -406,6 +406,8 @@ function library.New(namespace)
 						kind = "procedural_model",
 						generator = name,
 						weathering = self.Resolve(name, config).age,
+						planar_card = self.generators[name].planar_card and
+							self.generators[name].planar_card(self.Resolve(name, config)),
 						create_primitives = function(options)
 							local merged = {}
 

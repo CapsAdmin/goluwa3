@@ -160,6 +160,9 @@ props.AddGenerator(
 	"shop_door",
 	{
 		category = "building",
+		planar_card = function(config)
+			return config.style == "bars" or config.style == "scissor"
+		end,
 		defaults = {
 			age = 0,
 			style = "bars",

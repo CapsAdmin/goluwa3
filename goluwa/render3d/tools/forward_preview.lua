@@ -32,6 +32,7 @@ META:GetSet("Height", 256, {callback = "InvalidateFramebuffer"})
 META:GetSet("Padding", 1.1)
 META:GetSet("AmbientStrength", 0.3)
 META:GetSet("LightStrength", 0.9)
+META:GetSet("OutputNormals", false)
 META:GetSet("ViewOffset", DEFAULT_VIEW_OFFSET)
 META:GetSet("LightDirection", DEFAULT_LIGHT_DIRECTION)
 
@@ -84,7 +85,7 @@ local function create_preview_pipeline()
 						block.LightDirectionStrength[2] = direction.z
 						block.LightDirectionStrength[3] = active_preview:GetLightStrength()
 						block.LightingParams[0] = active_preview:GetAmbientStrength()
-						block.LightingParams[1] = 0
+						block.LightingParams[1] = active_preview:GetOutputNormals() and 1 or 0
 						block.LightingParams[2] = 0
 						block.LightingParams[3] = 0
 						local view = active_preview:GetViewOffset():GetNormalized()
@@ -108,8 +109,17 @@ local function create_preview_pipeline()
 				vec4 albedo = get_surface_color();
 
 				discard_surface_alpha(albedo);
+				// opaque materials may keep roughness or a mask in albedo alpha, which is not coverage
+				float coverage = AlphaTest ? albedo.a : 1.0;
 
 				vec3 normal = get_surface_normal(in_normal, in_tangent, in_uv);
+
+				// the target is srgb, so this stores normal * 0.5 + 0.5 as plain bytes
+				if (preview_data.LightingParams.y > 0.5) {
+					vec3 c = normal * 0.5 + 0.5;
+					set_color(vec4(mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)), coverage));
+					return;
+				}
 				vec3 light_dir = normalize(preview_data.LightDirectionStrength.xyz);
 				vec3 view_dir = normalize(preview_data.ViewDirection.xyz);
 				float metallic = clamp(model.MetallicMultiplier, 0.0, 1.0);
@@ -122,7 +132,7 @@ local function create_preview_pipeline()
 				vec3 lit = albedo.rgb * (preview_data.LightingParams.x + diffuse);
 				lit += specular_color * highlight * preview_data.LightDirectionStrength.w;
 				lit += get_surface_emissive(albedo.rgb);
-				set_color(vec4(lit, albedo.a));
+				set_color(vec4(lit, coverage));
 			}
 		]],
 		},

@@ -20,6 +20,7 @@ local scene_bridge = import("goluwa/render3d/scene/bridge.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local lod = import("goluwa/render3d/model/lod.lua")
 local billboard = import("goluwa/render3d/vfx/billboard.lua")
+local planar_card = import("goluwa/render3d/vfx/planar_card.lua")
 local gbuffer_instancing = import("goluwa/render3d/gbuffer/instancing.lua")
 local terrain_shadow = import("goluwa/render3d/shadows/terrain_shadow.lua")
 local model_loader = import("goluwa/render3d/model/loader.lua")
@@ -934,6 +935,8 @@ end
 function Visual:RemovePrimitives()
 	self.billboard_entity = nil
 	self.billboard_pending = false
+	self.planar_card_entity = nil
+	self.planar_card_pending = false
 	local to_remove = {}
 
 	for _, child in ipairs(self.Owner:GetChildren()) do
@@ -1004,6 +1007,31 @@ function Visual:RemoveBillboard()
 	end
 end
 
+function Visual:AddPlanarCard()
+	if
+		self.NoPlanarCard or
+		self.planar_card_entity or
+		self.planar_card_pending or
+		not render.IsInitialized()
+	then
+		return
+	end
+
+	local load_generation = self.LoadGeneration
+	self.planar_card_pending = true
+
+	planar_card.Request(self.ModelPath, function(polygon, material)
+		if not self:IsValid() or self.LoadGeneration ~= load_generation then return end
+
+		self.planar_card_pending = false
+		self.planar_card_entity = self:CreatePrimitiveEntity(
+			polygon,
+			material,
+			((self.Owner and self.Owner.Name) or "visual") .. "_planar_card"
+		)
+	end)
+end
+
 function Visual:SetBillboard(enabled)
 	objects.CommitProperty(self, "Billboard", enabled)
 
@@ -1069,6 +1097,8 @@ function Visual:SetModelPath(path)
 			self:SnapToGround()
 
 			if self:WantsBillboard() then self:AddBillboard() end
+
+			if data.planar_card then self:AddPlanarCard() end
 		end,
 		function(data)
 			if not self:IsValid() or self.LoadGeneration ~= load_generation then
