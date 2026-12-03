@@ -72,6 +72,7 @@ function static_geometry.GetBatch(state, texname, group, kind, material)
 		batch.is_new = true
 	end
 
+	batch.mesh:GetVertices()
 	return batch
 end
 
@@ -480,7 +481,7 @@ function static_geometry.UploadBatch(batch)
 		end
 	end
 
-	batch.mesh:Upload(nil)
+	batch.mesh:Upload(nil, true)
 	batch.is_new = nil
 end
 

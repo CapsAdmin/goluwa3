@@ -99,3 +99,63 @@ T.Test3D("carving a door into a wall replaces the wall with the pieces around th
 
 	entity:Remove()
 end)
+
+T.Test3D("a built static world keeps its batches packed and unpacks them for an edit", function()
+	local static_geometry = import("goluwa/static_world/static_geometry.lua")
+	local Material = import("goluwa/render3d/material/material.lua")
+	local previous_source = static_geometry.material_source
+	static_geometry.material_source = previous_source or
+		{
+			FromTexture = function(texname)
+				return Material.New{Name = texname}
+			end,
+			UpdateHeightShell = function() end,
+		}
+	local entity, world = create_world()
+
+	T.WaitUntil(function()
+		return world.built
+	end)
+
+	local Brush = import("goluwa/entities/components/brush.lua")
+	local brush_entity = Brush.CreateBox(entity, Vec3(-32, -32, 0), Vec3(32, 32, 64), "dev/dev_measuregeneric01")
+	local brush = brush_entity.brush
+
+	local function batch_mesh()
+		local record = world.records[brush]
+		local span = record and record.spans[1]
+		return span and span.entry.mesh
+	end
+
+	local function packed_extent(mesh)
+		local min_x, max_x = math.huge, -math.huge
+
+		for i = 1, mesh:GetVertexCount() do
+			local x = mesh:GetVertexPosition(i)
+			min_x, max_x = math.min(min_x, x), math.max(max_x, x)
+		end
+
+		return max_x - min_x
+	end
+
+	T.WaitUntil(function()
+		local mesh = batch_mesh()
+		return mesh and mesh.packed ~= nil and next(world.edits) == nil
+	end)
+
+	local mesh = batch_mesh()
+	T(#mesh.Vertices)["=="](0)
+	local before = packed_extent(mesh)
+	T(brush:SetSize(Vec3(3, 2, 1)))["=="](true)
+
+	T.WaitUntil(function()
+		local current = batch_mesh()
+		return current and current.packed ~= nil and next(world.edits) == nil
+	end)
+
+	mesh = batch_mesh()
+	T(#mesh.Vertices)["=="](0)
+	T(math.abs(packed_extent(mesh) - before))[">"](0.1)
+	entity:Remove()
+	static_geometry.material_source = previous_source
+end)

@@ -445,6 +445,8 @@ function Polygon3D:UpdateVertexArray(vertices, vertex_count)
 	mesh.extras:Upload()
 end
 
+local CHAIN_FIELDS = {"chain_mid", "chain_tip"}
+
 function Polygon3D:GetVertices()
 	local packed = self.packed
 
@@ -455,22 +457,49 @@ function Polygon3D:GetVertices()
 
 		for i = 1, packed.vertex_count do
 			local v = packed_vertices[i - 1]
-			vertices[i] = {
+			local vertex = {
 				pos = Vec3(v.position[0], v.position[1], v.position[2]),
 				normal = Vec3(v.normal[0], v.normal[1], v.normal[2]),
 				uv = Vec2(v.uv[0], v.uv[1]),
 				tangent = {x = v.tangent[0], y = v.tangent[1], z = v.tangent[2], w = v.tangent[3]},
+				texture_blend = v.texture_blend,
 			}
+			local color = v.vertex_color
+
+			if color[0] ~= 0 or color[1] ~= 0 or color[2] ~= 0 or color[3] ~= 0 then
+				vertex.vertex_color = {r = color[0], g = color[1], b = color[2], a = color[3]}
+			end
+
+			local pivot = v.pivot
+
+			if pivot[0] ~= 0 or pivot[1] ~= 0 or pivot[2] ~= 0 or pivot[3] ~= 0 then
+				vertex.pivot = {x = pivot[0], y = pivot[1], z = pivot[2], w = pivot[3]}
+			end
+
+			for field = 1, #CHAIN_FIELDS do
+				local name = CHAIN_FIELDS[field]
+				local point = v[name]
+
+				if point[0] ~= 0 or point[1] ~= 0 or point[2] ~= 0 then
+					vertex[name] = {x = point[0], y = point[1], z = point[2]}
+				end
+			end
+
+			vertices[i] = vertex
 		end
 
-		local indices = {}
+		if packed.indices then
+			local indices = {}
 
-		for i = 1, packed.index_count do
-			indices[i] = packed.indices[i - 1] + 1
+			for i = 1, packed.index_count do
+				indices[i] = packed.indices[i - 1] + 1
+			end
+
+			self.indices = indices
 		end
 
 		self.Vertices = vertices
-		self.indices = indices
+		self.i = packed.vertex_count + 1
 	end
 
 	return self.Vertices
@@ -559,8 +588,6 @@ function Polygon3D:GetIndices()
 	self:GetVertices()
 	return self.indices
 end
-
-local CHAIN_FIELDS = {"chain_mid", "chain_tip"}
 
 local function pack_vertices(polygon, vertex_count)
 	local vertices = VertexType(vertex_count)
@@ -667,7 +694,7 @@ function Polygon3D:PackVertices()
 	return pack_vertices(self, vertex_count), vertex_count
 end
 
-function Polygon3D:Upload(indices)
+function Polygon3D:Upload(indices, keep_packed)
 	self.indices = indices
 
 	if indices and type(indices) == "table" then
@@ -683,6 +710,12 @@ function Polygon3D:Upload(indices)
 	local vertices, vertex_count = self:PackVertices()
 
 	if not vertices then return end
+
+	if keep_packed then
+		assert(not indices, "Upload keeps only non indexed vertices packed")
+		self.packed = {vertices = vertices, vertex_count = vertex_count, index_count = 0}
+		self.Vertices = {}
+	end
 
 	local index_type = "uint16_t"
 

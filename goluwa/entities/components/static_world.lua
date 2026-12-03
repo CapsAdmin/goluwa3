@@ -424,7 +424,7 @@ function META:ReleaseSpans(spans, touched)
 	for i = #spans, 1, -1 do
 		local span = spans[i]
 		local mesh = span.entry.mesh
-		local vertices = mesh.Vertices
+		local vertices = mesh:GetVertices()
 		local last = span.first + span.count - 1
 
 		if last + 1 == mesh.i and span.first > 1 then
@@ -456,7 +456,7 @@ function META:RefreshBatches(touched)
 				new_visuals[self:GetBatchVisual(batch)] = true
 			end
 		else
-			batch.mesh:Upload(nil)
+			batch.mesh:Upload(nil, true)
 			self.batch_primitives[batch].visual_primitive:SetPolygon3D(batch.mesh)
 		end
 	end
