@@ -1582,6 +1582,7 @@ do
 	end)
 
 	visual.shadow_prime_versions = setmetatable({}, {__mode = "k"})
+	visual.shadow_prime_texture_serials = setmetatable({}, {__mode = "k"})
 	visual.shadow_visible_list_version = 0
 	visual.shadow_change_version_counter = 0
 	visual.shadow_casters = visual.shadow_casters or {}
@@ -2220,7 +2221,10 @@ do
 
 	function visual.InvalidateSceneAcceleration(component)
 		if component then
-			mark_scene_component_dirty(component)
+			-- a visual without static scene items (dynamic, or outside the scene) is followed by the per frame dynamic walk
+			if component.scene_acceleration_item or component.scene_shadow_acceleration_item then
+				mark_scene_component_dirty(component)
+			end
 		else
 			invalidate_scene_acceleration()
 		end
@@ -2901,13 +2905,10 @@ function Visual:OnFirstCreated()
 	event.AddListener("PrimeAllShadowMaterials", "visual_shadow_prime", function(shadow_map)
 		local prime_versions = visual.shadow_prime_versions
 		local current_visible_list_version = visual.shadow_visible_list_version or 0
-		local current_shadow_change_version = visual.shadow_change_version_counter or 0
-		local cache = prime_versions[shadow_map]
 
 		if
-			cache and
-			cache.shadow_visible_list_version == current_visible_list_version and
-			cache.shadow_change_version == current_shadow_change_version
+			prime_versions[shadow_map] == current_visible_list_version and
+			visual.shadow_prime_texture_serials[shadow_map] == Texture.binding_serial
 		then
 			return
 		end
@@ -2924,10 +2925,8 @@ function Visual:OnFirstCreated()
 			end
 		end
 
-		prime_versions[shadow_map] = {
-			shadow_visible_list_version = current_visible_list_version,
-			shadow_change_version = current_shadow_change_version,
-		}
+		prime_versions[shadow_map] = current_visible_list_version
+		visual.shadow_prime_texture_serials[shadow_map] = Texture.binding_serial
 	end)
 
 	event.AddListener("DrawAllShadows", "visual_shadow_draw", function(shadow_map, cascade_idx)
