@@ -1581,7 +1581,7 @@ local StreamHeader = ffi.typeof([[struct {
 	uint32_t view_block_count, shadow_block_count, pad[2];
 }]])
 local StreamRecord = ffi.typeof([[struct {
-	uint32_t first, room, shadow_first, shadow_room, first_part, part_count, flags, rows, pad[4];
+	uint32_t first, room, shadow_first, shadow_room, first_part, part_count, flags, rows, ray_room, pad[3];
 	float bounds[4];
 }]])
 local STREAM_RAY_CUTS = 3
@@ -1630,7 +1630,8 @@ draw.STREAM_GLSL = [[
 		uint part_count;
 		uint flags;
 		uint rows;
-		uvec4 pad;
+		uint ray_room;
+		uvec3 pad;
 		vec4 bounds;
 	};
 
@@ -1722,6 +1723,30 @@ end
 local scene_parts, materials
 -- stream inputs and slots are rewritten every frame, so a layout change packs them all again instead of keeping free rooms
 local stream_cluster_room, stream_shadow_cluster_room = 0, 0
+local RAY_ROOM_MIN = 1024
+local RAY_ROOM_MARGIN = 1.5
+
+-- produced rows are appended for the instances rays reach, so a traced stream holds rows for what the gpu counted, not its whole shadow room
+local function fit_ray_rooms()
+	local entry = demand_ring[render.frame_serial % STREAM_RING + 1]
+
+	if not entry or entry.serial ~= stream_layout_serial then return end
+
+	for _, stream in pairs(streams) do
+		if stream.traced then
+			local demand = entry.counts[MAX_STREAMS * 2 + stream.index]
+
+			if demand > stream.ray_room or demand * 3 < stream.ray_room then
+				local room = math.min(math.max(math.ceil(demand * RAY_ROOM_MARGIN), RAY_ROOM_MIN), stream.shadow_room)
+
+				if room ~= stream.ray_room then
+					stream.ray_room = room
+					stream_layout_serial = stream_layout_serial + 1
+				end
+			end
+		end
+	end
+end
 
 local function pack_streams()
 	if packed_serial == stream_layout_serial then return end
@@ -1752,9 +1777,9 @@ local function pack_streams()
 		stream_space = stream_space + stream.room
 		stream_shadow_space = stream_shadow_space + stream.shadow_room
 
-		if stream.traced and stream.row_count ~= stream.shadow_room * #stream.parts then
+		if stream.traced and stream.row_count ~= stream.ray_room * #stream.parts then
 			free_ray_rows(stream)
-			stream.row_count = stream.shadow_room * #stream.parts
+			stream.row_count = stream.ray_room * #stream.parts
 
 			if stream.row_count > 0 then
 				stream.rows = instances.AllocRange(stream.row_count)
@@ -1821,6 +1846,7 @@ function draw.CreateStream(config)
 		shadow_room = config.shadow_room or 0,
 		traced = config.traced and render.GetDevice().acceleration_structure_supported or nil,
 		row_count = 0,
+		ray_room = math.min(config.shadow_room or 0, RAY_ROOM_MIN),
 	}
 
 	for i, part in ipairs(config.parts) do
@@ -1865,6 +1891,7 @@ function draw.ResizeStream(stream, room, shadow_room)
 	layout_changed()
 	stream.room = room
 	stream.shadow_room = shadow_room
+	stream.ray_room = math.min(stream.ray_room, shadow_room)
 end
 
 function draw.RemoveStream(stream)
@@ -1944,7 +1971,7 @@ local function ensure_stream_buffers()
 
 	if not counts_buffer then
 		counts_buffer = render.CreateBuffer{
-			byte_size = MAX_STREAMS * 8,
+			byte_size = MAX_STREAMS * 12,
 			buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst", "transfer_src"},
 			memory_property = {"device_local"},
 			label = "scene_draw.stream_counts",
@@ -1967,6 +1994,7 @@ function draw.BeginStreams(cmd)
 	if stream_frame == render.frame_serial then return last_snapshot.address end
 
 	refresh_stream_sets()
+	fit_ray_rooms()
 	pack_streams()
 
 	for i = #ray_frees, 1, -1 do
@@ -2022,6 +2050,7 @@ function draw.BeginStreams(cmd)
 			record.part_count = #stream.parts
 			record.flags = stream.flags
 			record.rows = stream.rows or NO_SLOT
+			record.ray_room = stream.ray_room or 0
 
 			for k = 0, 3 do
 				record.bounds[k] = stream.bounds[k + 1]
@@ -2097,7 +2126,7 @@ function draw.BeginStreams(cmd)
 		dstStage = {"transfer", "compute"},
 		memoryBarrier = true,
 	}
-	cmd:FillBuffer(counts_buffer, 0, MAX_STREAMS * 8, 0)
+	cmd:FillBuffer(counts_buffer, 0, MAX_STREAMS * 12, 0)
 
 	if stream_cluster_room > 0 then
 		cmd:FillBuffer(stream_cluster_list, 0, STREAM_CLUSTER_LIST_HEADER, 0)
@@ -2225,6 +2254,10 @@ local function get_ray_pipeline()
 
 				if (distance(world[3].xyz, compute.camera_position) > compute.distance) return;
 
+				uint slot = atomicAdd(SceneStreamCounts(h.counts).n[]] .. MAX_STREAMS * 2 .. [[u + b.x], 1u);
+
+				if (slot >= s.ray_room) return;
+
 				RayTlasRows tlas = RayTlasRows(compute.tlas);
 				RayDataRows data = RayDataRows(compute.data);
 				RayPartOf part_of = RayPartOf(compute.part_of);
@@ -2232,7 +2265,7 @@ local function get_ray_pipeline()
 
 				for (uint j = 0u; j < s.part_count; j++) {
 					ray_part p = RayParts(h.ray_parts).p[s.first_part + j];
-					uint row = s.rows + i * s.part_count + j;
+					uint row = s.rows + slot * s.part_count + j;
 					uint mask = p.mask_flags & 0xFFu;
 
 					for (uint c = 0u; c < p.cut_count; c++) {
@@ -2295,7 +2328,7 @@ do
 
 		if not entry then
 			local buffer = render.CreateBuffer{
-				byte_size = MAX_STREAMS * 8,
+				byte_size = MAX_STREAMS * 12,
 				buffer_usage = {"transfer_dst"},
 				memory_property = {"host_visible", "host_coherent"},
 				label = "scene_draw.stream_demand",
@@ -2305,7 +2338,7 @@ do
 		end
 
 		cmd:PipelineBarrier{srcStage = "compute", dstStage = "transfer", memoryBarrier = true}
-		copy[0].size = MAX_STREAMS * 8
+		copy[0].size = MAX_STREAMS * 12
 		cmd:CopyBuffer(counts_buffer, entry.buffer, copy, 1)
 		entry.serial = stream_layout_serial
 	end
