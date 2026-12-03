@@ -775,6 +775,9 @@ do
 		self:CreateOwnedFramebuffers({color_image_usage = {"storage"}})
 	end
 
+	local storage_transition = {}
+	local read_transition = {srcAccess = "shader_write", dstAccess = "shader_read"}
+
 	function EasyPipelineCompute:Draw(cmd, framebuffer, frame_index)
 		cmd = cmd or render.GetCommandBuffer()
 		local resolved_frame_index = resolve_draw_frame_index(self, frame_index)
@@ -849,7 +852,10 @@ do
 			return
 		end
 
-		local transitioned = {}
+		local transitioned_textures = self.transitioned_textures or {}
+		local transitioned_stages = self.transitioned_stages or {}
+		self.transitioned_textures, self.transitioned_stages = transitioned_textures, transitioned_stages
+		local transitioned_count = 0
 
 		if self.on_pre_draw then
 			self.on_pre_draw(self, cmd, resolved_frame_index, descriptor_frame_index)
@@ -870,7 +876,8 @@ do
 				texture,
 				self.name .. " is missing compute output texture for binding " .. tostring(info.binding_index)
 			)
-			render.TransitionResourceToComputeStorage(texture, {cmd = cmd})
+			storage_transition.cmd = cmd
+			render.TransitionResourceToComputeStorage(texture, storage_transition)
 			self:UpdateDescriptorSet(
 				"storage_image",
 				descriptor_frame_index,
@@ -878,10 +885,9 @@ do
 				info.set_index,
 				texture:GetView()
 			)
-			transitioned[#transitioned + 1] = {
-				texture = texture,
-				dst_stage = info.dst_stage,
-			}
+			transitioned_count = transitioned_count + 1
+			transitioned_textures[transitioned_count] = texture
+			transitioned_stages[transitioned_count] = info.dst_stage or "fragment"
 		end
 
 		for _, info in ipairs(self.sampled_images) do
@@ -937,18 +943,13 @@ do
 			)
 		end
 
-		for _, info in ipairs(transitioned) do
-			render.TransitionResourceFrom(
-				info.texture,
-				"shader_read_only_optimal",
-				{
-					cmd = cmd,
-					srcStage = self.config.RayGeneration and "ray_tracing_shader_khr" or "compute",
-					srcAccess = "shader_write",
-					dstStage = info.dst_stage or "fragment",
-					dstAccess = "shader_read",
-				}
-			)
+		read_transition.cmd = cmd
+		read_transition.srcStage = self.config.RayGeneration and "ray_tracing_shader_khr" or "compute"
+
+		for i = 1, transitioned_count do
+			read_transition.dstStage = transitioned_stages[i]
+			render.TransitionResourceFrom(transitioned_textures[i], "shader_read_only_optimal", read_transition)
+			transitioned_textures[i] = nil
 		end
 
 		render.PopCommandBuffer()
