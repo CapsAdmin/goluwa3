@@ -16,7 +16,7 @@ do
 	META:GetSet("OrthoMode", false, {callback = "InvalidateProjectionMatrix"})
 	META:GetSet("OrthoHalfHeight", 100 * math.rad(90), {callback = "InvalidateProjectionMatrix"})
 	META:GetSet("FOV", math.rad(90), {callback = "InvalidateProjectionMatrix"})
-	META:GetSet("NearZ", 0.001, {callback = "InvalidateProjectionMatrix"})
+	META:GetSet("NearZ", 0.1, {callback = "InvalidateProjectionMatrix"})
 	META:GetSet("FarZ", 100000000, {callback = "InvalidateProjectionMatrix"})
 	META:GetSet("Scale", 1)
 	META:GetSet("Viewport", Rect(0, 0, 1000, 1000), {callback = "InvalidateProjectionMatrix"})
@@ -207,13 +207,7 @@ do
 	end
 
 	function META:WorldLineToScreenUnjittered(from, to, screen_width, screen_height)
-		return self:ProjectLineToScreen(
-			from,
-			to,
-			screen_width,
-			screen_height,
-			self:BuildUnjitteredProjectionMatrix()
-		)
+		return self:ProjectLineToScreen(from, to, screen_width, screen_height, self:BuildUnjitteredProjectionMatrix())
 	end
 
 	function META:ScreenToWorldDirection(screen_pos, screen_width, screen_height)
