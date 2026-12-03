@@ -458,6 +458,7 @@ do
 
 		objects.created_objects[self] = self
 		list.insert(meta.Instances, self)
+		self.__instance_index = #meta.Instances
 
 		if DEBUG then
 			self:SetDebugTrace(debug.traceback())

@@ -155,7 +155,8 @@ do
 		local removed = false
 
 		if instances then
-			for i = #instances, 1, -1 do
+			-- removals only move an instance towards the front, so it is at or below the index it was inserted at
+			for i = math.min(obj.__instance_index or #instances, #instances), 1, -1 do
 				if instances[i] == obj then
 					list.remove(instances, i)
 					removed = true
