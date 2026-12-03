@@ -79,7 +79,8 @@ function PipelineCache:RunCreate(create, info, out, ray_tracing)
 			out = address(out),
 			ray_tracing = ray_tracing,
 		},
-		math.huge
+		math.huge,
+		true
 	)
 	self:AddJob(job)
 	return job

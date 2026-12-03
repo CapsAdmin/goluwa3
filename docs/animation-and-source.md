@@ -47,7 +47,7 @@ Format-neutral: an `animator` component (`goluwa/entities/components/animator.lu
 
 ## Threaded codecs
 
-`goluwa/thread_pool.lua` runs a Lua source string as a job on persistent worker states (pvar `r_codec_threads`, 0 = inline). `thread_pool.Run(source, input, size)` returns a job; `job:Await()` gives `meta, blob` (a plain table plus an optional string or `uint8_t[?]`). Small inputs run inline (`thread_pool.inline_threshold`), and nested `Run` inside a job stays inline. Codecs export `thread_job` and `ThreadCost(str)` for `codec.DecodeFileAsync`; model decoders use `model_loader.AddThreadedDecoder` (see performance.md).
+`goluwa/thread_pool.lua` runs a Lua source string as a job on persistent worker states (pvar `r_codec_threads`, 0 = inline). `thread_pool.Run(source, input, size, urgent)` returns a job (jobs run first come first served; `urgent` puts one at the front of the queue, for work the main thread is about to block on such as pipeline creation); `job:Await()` gives `meta, blob` (a plain table plus an optional string or `uint8_t[?]`). Small inputs run inline (`thread_pool.inline_threshold`), and nested `Run` inside a job stays inline. Codecs export `thread_job` and `ThreadCost(str)` for `codec.DecodeFileAsync`; model decoders use `model_loader.AddThreadedDecoder` (see performance.md).
 
 - `string.buffer` serializes only strings, numbers, plain tables and int64, not cdata (Vec3, Color). Worker-side decoders (`addons/source_loader/lua/codecs/`) return plain tables plus offsets into one blob, and loaders convert at the boundary.
 - `structs/buffer.lua` reads are not bounds checked: truncated data segfaults. Codecs read through `ffi.cast` with checked offsets.

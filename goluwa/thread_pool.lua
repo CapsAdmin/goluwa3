@@ -163,7 +163,7 @@ function thread_pool.Update()
 	end
 end
 
-function thread_pool.Run(source, input, size)
+function thread_pool.Run(source, input, size, urgent)
 	assert(type(source) == "string", "thread_pool.Run requires a job source string")
 	local job = setmetatable({source = source, input = input, done = false}, job_meta)
 	local max_threads = thread_pool.GetMaxThreads()
@@ -181,8 +181,14 @@ function thread_pool.Run(source, input, size)
 		thread_pool.pool = pool
 	end
 
-	thread_pool.queue_tail = thread_pool.queue_tail + 1
-	thread_pool.queue[thread_pool.queue_tail] = job
+	if urgent then
+		thread_pool.queue_head = thread_pool.queue_head - 1
+		thread_pool.queue[thread_pool.queue_head] = job
+	else
+		thread_pool.queue_tail = thread_pool.queue_tail + 1
+		thread_pool.queue[thread_pool.queue_tail] = job
+	end
+
 	thread_pool.Update()
 	return job
 end
