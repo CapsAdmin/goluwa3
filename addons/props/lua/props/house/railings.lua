@@ -2,12 +2,71 @@ local MeshBuilder = import("lua/procedural/mesh_builder.lua")
 local railings = {}
 local sin, cos, pi, floor = math.sin, math.cos, math.pi, math.floor
 local HEIGHT = 1
+railings.HEIGHT = HEIGHT
 
 local function pipe(mesh, a, b, radius, sides)
 	mesh:Tube(
 		{{a[1], a[2], a[3], radius, 0, 0, 1}, {b[1], b[2], b[3], radius, 0, 0, 1}},
 		{sides = sides, u_repeat = 1, v_length = 0.5}
 	)
+end
+
+-- a thin metal run from (x0, z0) to (x1, z1) standing on y: "iron" with scrolls, anything else plain bars
+function railings.Metal(mesh, kind, x0, z0, x1, z1, y)
+	local dx, dz = x1 - x0, z1 - z0
+	local length = math.sqrt(dx * dx + dz * dz)
+
+	if kind == "iron" then
+		pipe(mesh, {x0, y + HEIGHT, z0}, {x1, y + HEIGHT, z1}, 0.018, 6)
+		pipe(mesh, {x0, y + 0.08, z0}, {x1, y + 0.08, z1}, 0.012, 6)
+		pipe(mesh, {x0, y + HEIGHT - 0.12, z0}, {x1, y + HEIGHT - 0.12, z1}, 0.008, 6)
+
+		for k = 0, floor(length / 0.11) do
+			local t = k / floor(length / 0.11)
+			local x, zz = x0 + dx * t, z0 + dz * t
+			pipe(mesh, {x, y + 0.08, zz}, {x, y + HEIGHT, zz}, 0.007, 4)
+		end
+
+		local panels = math.max(1, floor(length / 0.55))
+		local ux, uz = dx / length, dz / length
+
+		for k = 0, panels - 1 do
+			local t = (k + 0.5) / panels
+			local cx, cz = x0 + dx * t, z0 + dz * t
+
+			for _, spec in ipairs{{0.4, 0.09, 1}, {0.62, 0.07, -1}} do
+				local ring = {}
+
+				for i = 0, 16 do
+					local angle = i / 16 * pi * 1.7 * spec[3]
+					local r = spec[2] * (1 - i / 40)
+					ring[#ring + 1] = {
+						cx + ux * cos(angle) * r,
+						y + spec[1] + sin(angle) * r,
+						cz + uz * cos(angle) * r,
+						0.007,
+						0,
+						0,
+						1,
+					}
+				end
+
+				mesh:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.3})
+			end
+		end
+
+		return
+	end
+
+	pipe(mesh, {x0, y + HEIGHT, z0}, {x1, y + HEIGHT, z1}, 0.025, 8)
+	pipe(mesh, {x0, y + 0.1, z0}, {x1, y + 0.1, z1}, 0.015, 6)
+	local count = floor(length / 0.11)
+
+	for i = 0, count do
+		local t = i / count
+		local w = (i == 0 or i == count) and 0.04 or 0.016
+		mesh:Box(x0 + dx * t, y + HEIGHT / 2, z0 + dz * t, w, HEIGHT, w, 0.002, 0.5)
+	end
 end
 
 -- a run of railing along x at `z`, `width` wide, standing on `y`; `depth` > 0 adds returns toward +z at both ends
@@ -103,57 +162,6 @@ function railings.Add(h, kind, y, z, width, depth)
 				)
 			end
 		end
-	elseif kind == "iron" then
-		local metal = m.iron
-
-		for _, run in ipairs(runs) do
-			local a, b = {run[1], y + HEIGHT, run[2]}, {run[3], y + HEIGHT, run[4]}
-			pipe(metal, a, b, 0.018, 6)
-			pipe(metal, {run[1], y + 0.08, run[2]}, {run[3], y + 0.08, run[4]}, 0.012, 6)
-			pipe(
-				metal,
-				{run[1], y + HEIGHT - 0.12, run[2]},
-				{run[3], y + HEIGHT - 0.12, run[4]},
-				0.008,
-				6
-			)
-			local dx, dz = run[3] - run[1], run[4] - run[2]
-			local length = math.sqrt(dx * dx + dz * dz)
-
-			for k = 0, floor(length / 0.11) do
-				local t = k / floor(length / 0.11)
-				local x, zz = run[1] + dx * t, run[2] + dz * t
-				pipe(metal, {x, y + 0.08, zz}, {x, y + HEIGHT, zz}, 0.007, 4)
-			end
-
-			local panels = math.max(1, floor(length / 0.55))
-
-			for k = 0, panels - 1 do
-				local t = (k + 0.5) / panels
-				local cx, cz = run[1] + dx * t, run[2] + dz * t
-				local ux, uz = dx / length, dz / length
-
-				for _, spec in ipairs{{0.4, 0.09, 1}, {0.62, 0.07, -1}} do
-					local ring = {}
-
-					for i = 0, 16 do
-						local angle = i / 16 * pi * 1.7 * spec[3]
-						local r = spec[2] * (1 - i / 40)
-						ring[#ring + 1] = {
-							cx + ux * cos(angle) * r,
-							y + spec[1] + sin(angle) * r,
-							cz + uz * cos(angle) * r,
-							0.007,
-							0,
-							0,
-							1,
-						}
-					end
-
-					metal:Tube(ring, {sides = 4, u_repeat = 1, v_length = 0.3})
-				end
-			end
-		end
 	elseif kind == "glass" then
 		for _, run in ipairs(runs) do
 			local dx, dz = run[3] - run[1], run[4] - run[2]
@@ -179,18 +187,10 @@ function railings.Add(h, kind, y, z, width, depth)
 			end
 		end
 	else
-		for _, run in ipairs(runs) do
-			local dx, dz = run[3] - run[1], run[4] - run[2]
-			local length = math.sqrt(dx * dx + dz * dz)
-			pipe(m.rails, {run[1], y + HEIGHT, run[2]}, {run[3], y + HEIGHT, run[4]}, 0.025, 8)
-			pipe(m.rails, {run[1], y + 0.1, run[2]}, {run[3], y + 0.1, run[4]}, 0.015, 6)
-			local count = floor(length / 0.11)
+		local material = kind == "iron" and h.config.iron_material or h.config.rail_material
 
-			for i = 0, count do
-				local t = i / count
-				local w = (i == 0 or i == count) and 0.04 or 0.016
-				m.rails:Box(run[1] + dx * t, y + HEIGHT / 2, run[2] + dz * t, w, HEIGHT, w, 0.002, 0.5)
-			end
+		for _, run in ipairs(runs) do
+			h.anchors.railings[#h.anchors.railings + 1] = {run[1], run[2], run[3], run[4], y, kind, material}
 		end
 	end
 

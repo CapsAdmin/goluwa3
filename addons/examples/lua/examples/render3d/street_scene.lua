@@ -125,6 +125,7 @@ local function ground(x, z)
 end
 
 local age_rng = props.Random.New(11)
+local RAILING_SEGMENT = 1.1
 
 local function prop(frame, category, preset, lx, lz, yaw, y, config)
 	local x, z = to_world(frame, lx, lz)
@@ -397,6 +398,46 @@ for _, house in ipairs(houses) do
 	)
 	local attach = props.Build("tube_house", config).anchors
 	house.attach = attach
+
+	for _, run in ipairs(attach.railings) do
+		local dx, dz = run[3] - run[1], run[4] - run[2]
+		local length = math.sqrt(dx * dx + dz * dz)
+		local count = math.max(1, math.floor(length / RAILING_SEGMENT + 0.5))
+		local yaw = math.deg(math.atan2(-dz, dx))
+
+		for i = 0, count - 1 do
+			local t = (i + 0.5) / count
+			prop(
+				house,
+				"building",
+				"railing_segment",
+				run[1] + dx * t,
+				run[2] + dz * t,
+				yaw,
+				WALK_Y + run[5],
+				{kind = run[6], material = run[7], length = RAILING_SEGMENT}
+			).transform:SetScale(Vec3(length / count / RAILING_SEGMENT, 1, 1))
+		end
+	end
+
+	for _, louver in ipairs(attach.louvers) do
+		prop(
+			house,
+			"building",
+			"louver_panel",
+			louver.x,
+			louver.z,
+			0,
+			WALK_Y + louver.y,
+			{
+				count = louver.count,
+				spacing = louver.spacing,
+				slat = louver.slat,
+				depth = louver.depth,
+				material = louver.material,
+			}
+		).transform:SetScale(Vec3(louver.width, 1, 1))
+	end
 
 	for _, ledge in ipairs(attach.ledges) do
 		if rng:Next() < 0.55 then

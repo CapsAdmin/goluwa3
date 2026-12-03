@@ -129,7 +129,8 @@ props.AddGenerator(
 				railing = config.railing or style.railing,
 			}
 			local collision = h.collision
-			local anchors = {ledges = {}, lights = {}, pipes = {}}
+			local anchors = {ledges = {}, lights = {}, pipes = {}, railings = {}, louvers = {}}
+			h.anchors = anchors
 
 			for _, side in ipairs{-1, 1} do
 				m.walls:Box(side * (W / 2 - pier / 2), top / 2, D / 2, pier, top, D, 0.01, tile)

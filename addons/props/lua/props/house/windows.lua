@@ -71,13 +71,20 @@ function windows.Add(h, kind, y0, sill, head, width, z, louvered)
 
 	if louvered then
 		local leaf = (width - t) / leaves
+		local first = y0 + sill + t + 0.03
 
 		for i = 0, leaves - 1 do
-			local x = x0 + t / 2 + (i + 0.5) * leaf
-
-			for y = y0 + sill + t + 0.03, y0 + transom - 0.05, 0.055 do
-				m.frames:Box(x, y, z + 0.005, leaf - t, 0.012, 0.05, 0.002, 0.5)
-			end
+			h.anchors.louvers[#h.anchors.louvers + 1] = {
+				x = x0 + t / 2 + (i + 0.5) * leaf,
+				y = first,
+				z = z + 0.005,
+				width = leaf - t,
+				count = floor((y0 + transom - 0.05 - first) / 0.055) + 1,
+				spacing = 0.055,
+				slat = 0.012,
+				depth = 0.05,
+				material = h.config.frame_material,
+			}
 		end
 	end
 end
@@ -122,10 +129,17 @@ function windows.Surround(h, y0, sill, head, width, z, shutters)
 		for _, side in ipairs{-1, 1} do
 			local cx = side * (width / 2 + band + leaf / 2 + 0.02)
 			m.frames:Box(cx, y0 + (sill + head) / 2, z - out - 0.02, leaf, head - sill, 0.03, 0.004, 0.5)
-
-			for y = y0 + sill + 0.08, y0 + head - 0.08, 0.06 do
-				m.frames:Box(cx, y, z - out - 0.04, leaf - 0.08, 0.015, 0.025, 0.002, 0.5)
-			end
+			h.anchors.louvers[#h.anchors.louvers + 1] = {
+				x = cx,
+				y = y0 + sill + 0.08,
+				z = z - out - 0.04,
+				width = leaf - 0.08,
+				count = floor((head - sill - 0.16) / 0.06) + 1,
+				spacing = 0.06,
+				slat = 0.015,
+				depth = 0.025,
+				material = h.config.frame_material,
+			}
 		end
 	end
 end
