@@ -325,7 +325,7 @@ local function get_cluster_state(material, polygon3d, drawn, translucent)
 		return nil
 	end
 
-	local state = cluster_lod.Request(polygon3d)
+	local state = cluster_lod.Request(polygon3d, material:GetAlphaTest())
 	return state and state.ready and state or nil
 end
 

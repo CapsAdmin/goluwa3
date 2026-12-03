@@ -1339,6 +1339,9 @@ do
 
 		if remaining > nt * 0.9 then return nil end
 
+		local grown
+
+		if mesh.grow_pieces then
 		local function covered(t, index, reach)
 			local px, py, pz = tsx[t], tsy[t], tsz[t]
 			local nx, ny, nz = tnx[t], tny[t], tnz[t]
@@ -1395,8 +1398,6 @@ do
 			end
 		end
 
-		local grown
-
 		if removed_area > 0 and removed_area <= GROWTH_AREA_LIMIT * alive_area then
 			local pinned = {}
 			grown = {pieces = {}, pinned = pinned}
@@ -1449,6 +1450,7 @@ do
 			end
 
 			grown.scale = scale
+		end
 		end
 
 		local out = ffi.new("uint32_t[?]", remaining * 3)

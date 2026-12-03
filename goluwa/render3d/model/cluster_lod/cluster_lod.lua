@@ -338,7 +338,7 @@ local function finish(polygon3d, state, job)
 	state.packed, state.vertices, state.extra_sources = nil, nil, nil
 end
 
-function cluster_lod.Request(polygon3d)
+function cluster_lod.Request(polygon3d, grow_pieces)
 	local state = states[polygon3d]
 
 	if state ~= nil then return state end
@@ -377,6 +377,7 @@ function cluster_lod.Request(polygon3d)
 			indices = indices,
 			index_count = packed.index_count,
 			index_size = index_size,
+			grow_pieces = grow_pieces,
 		},
 		#vertices + #indices
 	)

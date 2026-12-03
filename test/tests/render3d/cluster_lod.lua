@@ -803,6 +803,7 @@ T.Test("cluster lod grows the pieces it keeps so a coarse cut covers what the le
 		indices = ffi.string(indices, index_count * 4),
 		index_count = index_count,
 		index_size = 4,
+		grow_pieces = true,
 	}
 	local records = ffi.cast(Record, blob)
 	local cluster_indices = ffi.cast("uint32_t *", blob + meta.cluster_count * format.RECORD_SIZE)
@@ -878,6 +879,20 @@ T.Test("cluster lod grows the pieces it keeps so a coarse cut covers what the le
 	local area, triangles = cut_area(coarse)
 	T(triangles <= full_triangles / 4)["=="](true)
 	T(math.abs(area / full_area - 1) < 0.05)["=="](true)
+end)
+
+T.Test("cluster lod only grows the pieces of meshes that ask for it", function()
+	local vertices, vertex_count, indices, index_count = card_field(3000)
+	local meta = build.Build{
+		vertices = ffi.string(vertices, vertex_count * vertex_layout.Stride),
+		vertex_count = vertex_count,
+		indices = ffi.string(indices, index_count * 4),
+		index_count = index_count,
+		index_size = 4,
+	}
+	T(meta.grown_groups)["=="](0)
+	T(meta.extra_vertex_count)["=="](0)
+	T(meta.levels > 1)["=="](true)
 end)
 
 T.Test3D("Graphics render3d cluster lod draws the grown pieces of a coarse cut", function(draw)

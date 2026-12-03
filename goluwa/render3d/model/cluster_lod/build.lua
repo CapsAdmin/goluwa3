@@ -345,6 +345,7 @@ function build.Build(input)
 	if not mesh then return nil end
 
 	local started = os.clock()
+	mesh.grow_pieces = input.grow_pieces
 	local result = hierarchy.Build(mesh)
 	local clusters = result.clusters
 	local cluster_count = #clusters
