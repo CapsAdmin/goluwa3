@@ -1358,7 +1358,7 @@ local batch_table
 
 local function update_batches(pipeline)
 	batch_table = batch_table or gbuffer_instancing.NewBatchTable("tessellation_batches")
-	state.batches_address = batch_table:Update(pipeline, state.batches, state.batch_serial, system.GetFrameNumber())
+	state.batches_address = batch_table:Update(pipeline, state.batches, state.batch_serial)
 	return state.batches_address
 end
 

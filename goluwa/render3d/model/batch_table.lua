@@ -3,6 +3,7 @@ local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local render = import("goluwa/render/render.lua")
 local Buffer = import("goluwa/render/vulkan/internal/buffer.lua")
+local Texture = import("goluwa/render/texture.lua")
 local memory = import("goluwa/bindings/memory.lua")
 local render_stats = import("goluwa/render/stats.lua")
 local BatchTable = objects.CreateTemplate("render3d_batch_table")
@@ -53,6 +54,9 @@ function BatchTable.New(config)
 		synced = {},
 		written = {},
 		write_serial = 0,
+		latest_written = 0,
+		texture_serial = false,
+		refresh_left = 0,
 		write_animated = config.write_animated,
 		animation_version = config.animation_version,
 		versions = {},
@@ -155,6 +159,7 @@ local function write_batch_record(self, pipeline, context, index, batch, serial)
 	self.batch_at[index] = batch
 	self.versions[index] = material and material.property_version or -1
 	self.written[index] = serial
+	self.latest_written = serial
 	self.animated_batches[index] = material ~= nil and material:HasVertexAnimation() or nil
 end
 
@@ -201,7 +206,7 @@ local function collect_back_batches(self, batches, count)
 	return moved
 end
 
-function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
+function BatchTable:Update(pipeline, batches, batch_serial, context)
 	local slot = self.per_frame and render.GetCurrentFrame() or 1
 	local version = objects.version_counter
 	local animation_version = self.animation_version()
@@ -209,18 +214,32 @@ function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 	local resync = self.batch_serial ~= batch_serial or
 		self.address_release_serial ~= release_serial
 
+	-- records hold texture indices that can change as textures become ready, a change sweeps every record once
+	if self.texture_serial ~= Texture.binding_serial then
+		if self.texture_serial then self.refresh_left = #batches end
+
+		self.texture_serial = Texture.binding_serial
+	end
+
 	if
 		not resync and
-		self.submission == submission and
 		self.material_version == version and
 		self.written_animation_version == animation_version and
-		self.buffers[slot]
+		self.refresh_left <= 0 and
+		self.buffers[slot] and
+		self.synced[slot] >= self.latest_written
 	then
 		return self.buffers[slot]:GetDeviceAddress()
 	end
 
 	local count = #batches
-	local back_moved = self.back_records and collect_back_batches(self, batches, count)
+	local back_moved = self.back_records and
+		(
+			resync or
+			self.material_version ~= version
+		)
+		and
+		collect_back_batches(self, batches, count)
 	local back_list = self.back_list
 	local total = count + #back_list
 	local grown = false
@@ -346,7 +365,7 @@ function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 		end
 	end
 
-	if not grown then
+	if not grown and self.refresh_left > 0 then
 		local cursor = self.cursor
 
 		if cursor > count then cursor = 1 end
@@ -356,6 +375,7 @@ function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 		end
 
 		self.cursor = cursor + REFRESH_WINDOW
+		self.refresh_left = self.refresh_left - REFRESH_WINDOW
 	end
 
 	if self.written_animation_version ~= animation_version then
@@ -412,7 +432,6 @@ function BatchTable:Update(pipeline, batches, batch_serial, submission, context)
 	if render.stats and uploaded > 0 then render_stats.AddUploadedBytes(uploaded) end
 
 	self.synced[slot] = serial
-	self.submission = submission
 	self.material_version = version
 	self.batch_serial = batch_serial
 	self.address_release_serial = release_serial

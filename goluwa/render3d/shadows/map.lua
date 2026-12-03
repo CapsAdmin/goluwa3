@@ -1538,7 +1538,7 @@ function ShadowMap:DrawBatches(
 	push_constants.time = atmosphere.GetWindTime()
 	push_constants.prev_time = atmosphere.GetPreviousWindTime()
 	push_constants.detail_time = atmosphere.GetWindDetailTime()
-	push_constants.batches = batch_table:Update(pipeline, batches, batch_serial, self.batch_serial, self)
+	push_constants.batches = batch_table:Update(pipeline, batches, batch_serial, self)
 	push_constants.instances = instances_address
 	push_constants.draw_groups = draw_groups_address or 0
 	pipeline:Bind(self.cmd, render.GetCurrentFrame())

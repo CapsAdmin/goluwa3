@@ -6,6 +6,7 @@ local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local BatchTable = import("goluwa/render3d/model/batch_table.lua")
 local objects = import("goluwa/objects/objects.lua")
+local Texture = import("goluwa/render/texture.lua")
 local Record = ffi.typeof([[struct {
 	uint32_t addresses[4];
 	uint32_t extras_address[2];
@@ -72,7 +73,7 @@ T.Test3D("Graphics render3d batch table writes mesh addresses and records", func
 	local batch_table = create_table()
 	local batches = create_batches(3)
 	local context = {writes = 0}
-	local address = batch_table:Update(pipeline, batches, 1, 1, context)
+	local address = batch_table:Update(pipeline, batches, 1, context)
 	local buffer = batch_table.buffers[1]
 	local mesh = batches[1].mesh
 	T(mesh.index_buffer)["=="](nil)
@@ -101,7 +102,7 @@ T.Test3D("Graphics render3d batch table zeroes the addresses of removed meshes",
 	batches[2] = {mesh = removed:GetMesh(), first_polygon3d = removed, value = 2}
 	removed:GetMesh():Remove()
 	local context = {writes = 0}
-	batch_table:Update(pipeline, batches, 1, 1, context)
+	batch_table:Update(pipeline, batches, 1, context)
 	local record = read_record(batch_table.buffers[1], 2)
 	local addresses = ffi.cast(UInt64Ptr, record.addresses)
 	T(context.writes)["=="](1)
@@ -143,7 +144,7 @@ T.Test3D("Graphics render3d batch table copies the record of rows with the same 
 		batches[i].value = 7
 	end
 
-	batch_table:Update(pipeline, batches, 1, 1, context)
+	batch_table:Update(pipeline, batches, 1, context)
 	T(context.writes)["=="](1)
 
 	for i = 1, 20 do
@@ -162,7 +163,7 @@ T.Test3D("Graphics render3d batch table copies the record of rows with the same 
 	end
 
 	context.writes = 0
-	batch_table:Update(pipeline, more, 2, 2, context)
+	batch_table:Update(pipeline, more, 2, context)
 	T(context.writes)["<="](5)
 	T(read_record(batch_table.buffers[1], 40).value)["=="](7)
 	batch_table:Remove()
@@ -177,43 +178,52 @@ T.Test3D("Graphics render3d batch table rewrites records when needed", function(
 	batches[200].material = create_material()
 	local context = {writes = 0}
 
-	local function update(batch_serial, submission)
+	local function update(batch_serial)
 		context.writes = 0
-		batch_table:Update(pipeline, batches, batch_serial, submission, context)
+		batch_table:Update(pipeline, batches, batch_serial, context)
 		return context.writes
 	end
 
-	T(update(1, 1))["=="](300)
-	T(update(1, 1))["=="](0)
-	T(update(1, 2))["=="](4)
-	T(update(1, 3))["=="](4)
-	T(update(2, 4))["=="](4)
+	T(update(1))["=="](300)
+	T(update(1))["=="](0)
+	T(update(1))["=="](0)
+	T(update(2))["=="](0)
+	Texture.binding_serial = Texture.binding_serial + 1
+	T(update(2))["=="](4)
+	T(update(2))["=="](4)
+	local sweeps = 2
+
+	while update(2) > 0 do
+		sweeps = sweeps + 1
+	end
+
+	T(sweeps)["=="](300 / 4)
 	batches[50] = {
 		mesh = batches[50].mesh,
 		first_polygon3d = batches[50].first_polygon3d,
 		value = 5000,
 	}
-	T(update(3, 5))["=="](1 + 4)
+	T(update(3))["=="](1)
 	T(read_record(batch_table.buffers[1], 50).value)["=="](5000)
 	local release_serial = Buffer.mesh_address_release_serial
 	release_a_buffer({"storage_buffer", "shader_device_address"})
 	T(Buffer.mesh_address_release_serial)["=="](release_serial)
-	T(update(3, 5))["=="](0)
+	T(update(3))["=="](0)
 	release_a_buffer({"vertex_buffer", "storage_buffer", "shader_device_address"})
 	T(Buffer.mesh_address_release_serial > release_serial)["=="](true)
-	T(update(3, 6))["=="](4)
+	update(3)
 	batches[100].value = 1000
-	T(update(3, 7))["=="](4)
+	T(update(3))["=="](0)
 	T(read_record(batch_table.buffers[1], 100).value)["=="](100)
 	material:SetOther(1)
-	T(update(3, 8))["=="](2 + 4)
+	T(update(3))["=="](2)
 	T(read_record(batch_table.buffers[1], 100).value)["=="](1000)
 	batches[101].value = 2000
 	material:SetOther(1)
-	T(update(3, 9))["=="](4)
+	T(update(3))["=="](0)
 	T(read_record(batch_table.buffers[1], 101).value)["=="](101)
 	material:SetOther(2)
-	T(update(3, 10))["=="](2 + 4)
+	T(update(3))["=="](2)
 	T(read_record(batch_table.buffers[1], 101).value)["=="](2000)
 	local other = create_material()
 	batches[101] = {
@@ -222,24 +232,24 @@ T.Test3D("Graphics render3d batch table rewrites records when needed", function(
 		material = other,
 		value = 3000,
 	}
-	T(update(4, 11))["=="](1 + 4)
+	T(update(4))["=="](1)
 	batches[101].value = 3500
 	material:SetOther(3)
-	T(update(4, 12))["=="](1 + 4)
+	T(update(4))["=="](1)
 	T(read_record(batch_table.buffers[1], 101).value)["=="](3000)
 	other:SetOther(1)
-	T(update(4, 13))["=="](1 + 4)
+	T(update(4))["=="](1)
 	T(read_record(batch_table.buffers[1], 101).value)["=="](3500)
 	local doomed = Polygon3D.New()
 	shapes.BuildCube(doomed, 3)
 	doomed:Upload()
 	batches[60] = {mesh = doomed:GetMesh(), first_polygon3d = doomed, value = 60}
-	T(update(5, 14))["=="](1 + 4)
+	T(update(5))["=="](1)
 	local addresses = ffi.cast(UInt64Ptr, read_record(batch_table.buffers[1], 60).addresses)
 	T(addresses[0] == doomed:GetMesh():GetVertexBufferAddress())["=="](true)
 	doomed:GetMesh():Remove()
 	release_a_buffer({"vertex_buffer", "storage_buffer", "shader_device_address"})
-	T(update(5, 15))["=="](4)
+	T(update(5))["=="](0)
 	addresses = ffi.cast(UInt64Ptr, read_record(batch_table.buffers[1], 60).addresses)
 	T(addresses[0] == 0)["=="](true)
 	T(addresses[1] == 0)["=="](true)
@@ -261,11 +271,11 @@ T.Test3D("Graphics render3d batch table drops what it kept of batches past the e
 	batches[9].material = create_material()
 	batches[9].material:SetAnimated(true)
 	local context = {writes = 0}
-	batch_table:Update(pipeline, batches, 1, 1, context)
+	batch_table:Update(pipeline, batches, 1, context)
 	batches[9] = nil
 	batches[10] = nil
 	animation_version = animation_version + 1
-	batch_table:Update(pipeline, batches, 2, 2, context)
+	batch_table:Update(pipeline, batches, 2, context)
 	T(batch_table.animated_batches[9])["=="](nil)
 	T(batch_table.batch_at[9])["=="](nil)
 	batch_table:Remove()
@@ -287,20 +297,20 @@ T.Test3D("Graphics render3d batch table writes the animated part of animated bat
 	batches[8].material = create_material()
 	batches[8].material:SetAnimated(true)
 	local context = {writes = 0}
-	batch_table:Update(pipeline, batches, 1, 1, context)
+	batch_table:Update(pipeline, batches, 1, context)
 	T(context.writes)["=="](10)
 	T(animated_writes)["=="](1)
 	T(read_record(batch_table.buffers[1], 8).value)["=="](8.5)
 	context.writes = 0
 	batches[8].value = 80
-	batch_table:Update(pipeline, batches, 1, 2, context)
-	T(context.writes)["=="](4)
+	batch_table:Update(pipeline, batches, 1, context)
+	T(context.writes)["=="](0)
 	T(animated_writes)["=="](1)
 	T(read_record(batch_table.buffers[1], 8).value)["=="](8.5)
 	animation_version = animation_version + 1
 	context.writes = 0
-	batch_table:Update(pipeline, batches, 1, 3, context)
-	T(context.writes)["=="](4)
+	batch_table:Update(pipeline, batches, 1, context)
+	T(context.writes)["=="](0)
 	T(animated_writes)["=="](2)
 	T(read_record(batch_table.buffers[1], 8).value)["=="](80.5)
 	batch_table:Remove()
@@ -318,17 +328,17 @@ T.Test3D("Graphics render3d batch table only copies the records a frame's buffer
 		local material = create_material()
 		batches[8].material = material
 		local context = {writes = 0}
-		batch_table:Update(pipeline, batches, 1, 1, context)
+		batch_table:Update(pipeline, batches, 1, context)
 		frame = 2
-		batch_table:Update(pipeline, batches, 1, 2, context)
+		batch_table:Update(pipeline, batches, 1, context)
 		batches[8].value = 80
 		material:SetOther(1)
 		frame = 1
-		batch_table:Update(pipeline, batches, 1, 3, context)
+		batch_table:Update(pipeline, batches, 1, context)
 		T(read_record(batch_table.buffers[1], 8).value)["=="](80)
 		T(read_record(batch_table.buffers[2], 8).value)["=="](8)
 		frame = 2
-		batch_table:Update(pipeline, batches, 1, 4, context)
+		batch_table:Update(pipeline, batches, 1, context)
 		T(read_record(batch_table.buffers[2], 8).value)["=="](80)
 		batch_table:Remove()
 	end)
@@ -343,7 +353,7 @@ T.Test3D("Graphics render3d batch table follows every material when the log was 
 	local material = create_material()
 	batches[15].material = material
 	local context = {writes = 0}
-	batch_table:Update(pipeline, batches, 1, 1, context)
+	batch_table:Update(pipeline, batches, 1, context)
 	batches[15].value = 150
 	local other = create_material()
 
@@ -353,7 +363,7 @@ T.Test3D("Graphics render3d batch table follows every material when the log was 
 
 	material:SetOther(5)
 	context.writes = 0
-	batch_table:Update(pipeline, batches, 1, 2, context)
+	batch_table:Update(pipeline, batches, 1, context)
 	T(read_record(batch_table.buffers[1], 15).value)["=="](150)
 	batch_table:Remove()
 end)
@@ -369,11 +379,11 @@ T.Test3D("Graphics render3d batch table grows and keeps a buffer per frame in fl
 		local single = create_table(false)
 		local batches = create_batches(4)
 		local context = {writes = 0}
-		per_frame:Update(pipeline, batches, 1, 1, context)
-		single:Update(pipeline, batches, 1, 1, context)
+		per_frame:Update(pipeline, batches, 1, context)
+		single:Update(pipeline, batches, 1, context)
 		frame = 2
-		per_frame:Update(pipeline, batches, 1, 2, context)
-		single:Update(pipeline, batches, 1, 2, context)
+		per_frame:Update(pipeline, batches, 1, context)
+		single:Update(pipeline, batches, 1, context)
 		T(per_frame.buffers[1] ~= per_frame.buffers[2])["=="](true)
 		T(single.buffers[2])["=="](nil)
 		T(read_record(per_frame.buffers[1], 4).value)["=="](4)
@@ -381,7 +391,7 @@ T.Test3D("Graphics render3d batch table grows and keeps a buffer per frame in fl
 		local old = single.buffers[1]
 		batches = create_batches(100)
 		context.writes = 0
-		single:Update(pipeline, batches, 1, 3, context)
+		single:Update(pipeline, batches, 2, context)
 		T(context.writes)["=="](100)
 		T(old:IsValid())["=="](false)
 		T(single.capacity >= 100)["=="](true)

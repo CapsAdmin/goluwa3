@@ -1579,7 +1579,7 @@ function cluster_stream.Draw(pipeline, cmd)
 	if not state.ready or not render3d.IsPipelineReady(pipeline) then return end
 
 	batch_table = batch_table or gbuffer_instancing.NewBatchTable("cluster_stream_batches")
-	pipeline.draw_batches_address = batch_table:Update(pipeline, batch_list, batch_serial, system.GetFrameNumber())
+	pipeline.draw_batches_address = batch_table:Update(pipeline, batch_list, batch_serial)
 	pipeline.draw_instances_address = 0
 	pipeline.draw_prev_instances_address = 0
 	pipeline.draw_groups_address = 0

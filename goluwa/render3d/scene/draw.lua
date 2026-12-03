@@ -2700,7 +2700,7 @@ local function draw_variants(gbuffer_instancing, kind, name, displaced)
 				batch_tables[pipeline] = batch_table
 			end
 
-			pipeline.draw_batches_address = batch_table:Update(pipeline, groups, draw.group_serial, system.GetFrameNumber())
+			pipeline.draw_batches_address = batch_table:Update(pipeline, groups, draw.group_serial)
 			pipeline.draw_instances_address = buffers.worlds_address
 			pipeline.draw_prev_instances_address = buffers.prev_worlds_address
 			pipeline.draw_thicknesses_address = buffers.thicknesses_address

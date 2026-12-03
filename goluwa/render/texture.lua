@@ -2,6 +2,7 @@ local startup = import("goluwa/startup.lua")
 local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local Texture = objects.CreateTemplate("render_texture")
+Texture.binding_serial = 0
 import.loaded["goluwa/render/texture.lua"] = Texture
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local render = import("goluwa/render/render.lua")
@@ -809,6 +810,7 @@ function Texture.New(config)
 						if not self.animated_image then codec.ReleaseBlob(img) end
 
 						startup.Add("texture upload", started)
+						Texture.binding_serial = Texture.binding_serial + 1
 						import("goluwa/event.lua").Call("TextureViewChanged", self)
 					else
 						print("Warning: Failed to load texture:", config.path, err)
@@ -1272,6 +1274,7 @@ do
 					texture.mip_map_levels = upload.mip_levels
 					stream.drop = upload.drop
 					stream.bytes = stream.bytes_from[upload.drop + 1]
+					Texture.binding_serial = Texture.binding_serial + 1
 					import("goluwa/event.lua").Call("TextureViewChanged", texture)
 				else
 					retired[#retired + 1] = {image = upload.image, view = upload.view, frame = frame}
@@ -1486,6 +1489,7 @@ end
 
 function Texture:MakeReady()
 	self.is_ready = true
+	Texture.binding_serial = Texture.binding_serial + 1
 
 	if self.OnReady then self:OnReady() end
 
