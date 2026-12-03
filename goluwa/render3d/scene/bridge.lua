@@ -542,14 +542,10 @@ function bridge.UpdateVisual(visual, is_dynamic)
 				local emissive_r, emissive_g, emissive_b = materials.GetEmissive(cut_material)
 
 				-- emitters sample the triangles of the mesh row an instance traces, which a cluster row does not number like the mesh
+				-- each discrete level traces its own cut; the level fields still pick which level is shown
 				if
 					state.ready and
 					cluster_rt.IsReady(polygon3d) and
-					(
-						not entry.lod_last or
-						entry.lod_last == 0
-					)
-					and
 					cluster_lod.IsMaterialEligible(cut_material) and
 					not cut_material:HasVertexAnimation()
 					and
