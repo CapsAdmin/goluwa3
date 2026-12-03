@@ -21,17 +21,7 @@ function META:Initialize()
 end
 
 function META:Clear()
-	local owner = self.Owner
-
-	if self.children then
-		for _, child in ipairs(self.children) do
-			child:Remove()
-		end
-
-		self.children = nil
-	end
-
-	if owner.visual then owner:RemoveComponent("visual") end
+	if self.Owner.visual then self.Owner:RemoveComponent("visual") end
 
 	self.material = nil
 end
@@ -43,30 +33,22 @@ function META:Rebuild()
 
 	if not RENDER_3D or self.ModelPath == "" then return end
 
-	local owner = self.Owner
+	local visual = self.Owner:AddComponent("visual")
 
 	if self.ModelPath:ends_with(".lua") then
-		self.material, self.children = import("goluwa/render3d/model/shapes.lua").BuildModelAsset(
-			owner,
-			self.ModelPath,
-			self.Material or self.MaterialConfig,
-			self.ModelOptions
-		)
-	else
-		owner:AddComponent("visual"):SetModelPath(self.ModelPath)
+		self.material = import("goluwa/render3d/model/shapes.lua").Material(self.Material or self.MaterialConfig)
+		visual:SetDefaultMaterial(self.material)
+		visual:SetModelConfig(self.ModelOptions)
 	end
+
+	visual:SetModelPath(self.ModelPath)
 end
 
 function META:OnMaterialChanged()
-	if not (self.initialized and self.children) then return end
+	if not (self.initialized and self.material) then return end
 
 	self.material = import("goluwa/render3d/model/shapes.lua").Material(self.Material or self.MaterialConfig)
-
-	for _, child in ipairs(self.children) do
-		if child.uses_model_material then
-			child.visual_primitive:SetMaterial(self.material)
-		end
-	end
+	self.Owner.visual:SetDefaultMaterial(self.material)
 end
 
 function META:OnRemove()

@@ -1,7 +1,6 @@
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
-local assets = import("goluwa/assets.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local SphereShape = import("goluwa/physics/shapes/sphere.lua")
@@ -539,58 +538,6 @@ local function add_model(ent, polygon, material)
 	end
 
 	return material
-end
-
-local function create_model_asset_primitives(model_asset, asset_options)
-	if type(model_asset) ~= "table" or type(model_asset.create_primitives) ~= "function" then
-		error("model asset must return a descriptor with create_primitives()", 2)
-	end
-
-	local primitives = model_asset.create_primitives(asset_options or {})
-	assert(
-		type(primitives) == "table",
-		"model asset create_primitives() must return a table"
-	)
-	return primitives
-end
-
-function shapes.BuildModelAsset(ent, path, material, asset_options)
-	local entry = assets.GetModel(path)
-	assert(entry and entry.value, ("failed to load model asset %q"):format(path))
-	local shared_material = shapes.Material(material)
-	local children = {}
-	ent:AddComponent("visual")
-
-	for index, primitive in ipairs(create_model_asset_primitives(entry.value, asset_options)) do
-		local polygon = primitive.mesh or primitive.polygon3d or primitive
-		local primitive_material = primitive.material ~= nil and primitive.material or shared_material
-		local primitive_entity = Entity.New{
-			Name = (ent.Name or "shape") .. "_primitive_" .. index,
-			Parent = ent,
-		}
-		primitive_entity:AddComponent("transform")
-		primitive_entity.uses_model_material = primitive.material == nil
-
-		if primitive.position then
-			primitive_entity.transform:SetPosition(primitive.position)
-		end
-
-		if primitive.rotation then
-			primitive_entity.transform:SetRotation(primitive.rotation)
-		end
-
-		if primitive.scale then
-			primitive_entity.transform:SetScale(primitive.scale)
-		end
-
-		local visual_primitive = primitive_entity:AddComponent("visual_primitive")
-		visual_primitive:SetPolygon3D(polygon)
-		visual_primitive:SetMaterial(shapes.Material(primitive_material))
-		children[index] = primitive_entity
-	end
-
-	ent.visual:BuildAABB()
-	return shared_material, children
 end
 
 local function create_shape(config, prefab_name, inputs)

@@ -1,29 +1,28 @@
-local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
-local shapes = import("goluwa/render3d/model/shapes.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local meshes = {}
+
 return {
 	name = "sphere",
 	kind = "procedural_model",
-	bounds = {radius = 0.5},
 	create_primitives = function(options)
-		options = options or {}
-		local segments = options.segments or 64
-		local rings = options.rings or 32
+		local segments, rings = options.segments or 64, options.rings or 32
 		local key = segments .. "x" .. rings
-		local poly = meshes[key]
 
-		if not poly then
-			poly = Polygon3D.New()
-			shapes.BuildSphere(poly, 0.5, segments, rings)
-			poly:BuildBoundingBox()
-			poly:Upload()
-			meshes[key] = poly
+		if not meshes[key] then
+			local profile = {}
+
+			for ring = 0, rings do
+				local angle = ring / rings * math.pi
+				profile[ring + 1] = {math.sin(angle) * 0.5, -math.cos(angle) * 0.5}
+			end
+
+			local builder = MeshBuilder.New()
+			builder:Lathe(profile, segments, 1)
+			meshes[key] = builder:Build{name = "sphere", static = true}
 		end
 
 		local diameter = (options.radius or 0.5) * 2
-		return {
-			{mesh = poly, scale = Vec3(diameter, diameter, diameter)},
-		}
+		return {{mesh = meshes[key], scale = Vec3(diameter, diameter, diameter)}}
 	end,
 }

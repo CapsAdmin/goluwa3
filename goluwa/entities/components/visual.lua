@@ -685,6 +685,7 @@ Visual:GetSet(
 )
 Visual:EndStorable()
 Visual:GetSet("MaterialOverride", nil)
+Visual:GetSet("DefaultMaterial", nil, {callback = "InvalidateRenderEntries"})
 Visual:GetSet("OverlayMaterial", nil)
 Visual:GetSet("MaterialSlotOverrides", nil)
 Visual:GetSet("AABB", create_empty_aabb())
@@ -1126,11 +1127,17 @@ function Visual:SetModelPath(path)
 				if not mesh then return end
 			end
 
-			self:CreatePrimitiveEntity(
+			local primitive_entity = self:CreatePrimitiveEntity(
 				mesh,
 				data.material,
 				((self.Owner and self.Owner.Name) or "visual") .. "_primitive_" .. primitive_index
 			)
+
+			if data.position then primitive_entity.transform:SetPosition(data.position) end
+
+			if data.rotation then primitive_entity.transform:SetRotation(data.rotation) end
+
+			if data.scale then primitive_entity.transform:SetScale(data.scale) end
 		end,
 		function(err)
 			if not self:IsValid() or self.LoadGeneration ~= load_generation then
@@ -1169,7 +1176,7 @@ function Visual:RebuildRenderEntries()
 			if polygon3d then
 				local source_aabb = primitive:GetLocalAABB()
 				local transform = child.transform
-				local material = primitive:GetMaterial()
+				local material = primitive:GetMaterial() or self.DefaultMaterial
 
 				if self.MaterialSlotOverrides and not polygon3d.LODBillboard then
 					material = self.MaterialSlotOverrides[polygon3d:GetMaterialSlot()] or material

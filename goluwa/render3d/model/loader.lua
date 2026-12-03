@@ -146,7 +146,7 @@ function model_loader.LoadModel(path, callback, callback2, on_fail, config)
 	if data then
 		if callback2 then
 			for _, entry in ipairs(data) do
-				callback2{mesh = entry.mesh, material = entry.material}
+				callback2(entry)
 			end
 		end
 
@@ -176,7 +176,13 @@ function model_loader.LoadModel(path, callback, callback2, on_fail, config)
 				local primitives = entry.value.create_primitives(config or {})
 
 				for _, primitive in ipairs(primitives) do
-					local ext = {mesh = primitive.mesh, material = primitive.material}
+					local ext = {
+						mesh = primitive.mesh,
+						material = primitive.material,
+						position = primitive.position,
+						rotation = primitive.rotation,
+						scale = primitive.scale,
+					}
 					loads:Emit(key, "mesh", ext)
 					list.insert(out, ext)
 				end

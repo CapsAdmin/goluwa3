@@ -115,14 +115,14 @@ local function is_transient_entity(entity, own_flag_only)
 end
 
 local function get_generated_children(entity)
-	local model = entity.model
+	local visual = entity.visual
 
-	if not (model and model.children) then return nil end
+	if not visual then return nil end
 
 	local generated = {}
 
-	for _, child in ipairs(model.children) do
-		generated[child] = true
+	for _, child in ipairs(entity:GetChildren()) do
+		if child.VisualOwner == visual then generated[child] = true end
 	end
 
 	return generated
