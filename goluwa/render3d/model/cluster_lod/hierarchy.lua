@@ -1034,6 +1034,7 @@ do
 	local GROWTH_AREA_LIMIT = 4
 	local MAX_GROWTH_SCALE = sqrt(1 + GROWTH_AREA_LIMIT)
 	local COVERED_REACH = 0.1
+	local LOSS_POINTS = 32
 	local COVERED_FACING = -0.9
 
 	local function find(parent, v)
@@ -1105,7 +1106,7 @@ do
 			local points = piece.points
 			piece.all = points
 
-			if #points > 6 then
+			if #points > LOSS_POINTS then
 				local picks = {}
 
 				for axis = 1, 3 do
@@ -1119,6 +1120,13 @@ do
 					end
 
 					picks[lo], picks[hi] = true, true
+				end
+
+				-- the extremes alone miss a long piece whose ends touch others while its middle stands free (a lattice strand)
+				local step = #points / (LOSS_POINTS - 6)
+
+				for k = 0, LOSS_POINTS - 7 do
+					picks[points[floor(k * step) + 1]] = true
 				end
 
 				local reduced = {}
@@ -1202,10 +1210,17 @@ do
 			end
 
 			piece.area = area
+			local radius = 0
 
 			if area > 0 then
 				piece.cx, piece.cy, piece.cz = cx / area, cy / area, cz / area
+
+				for _, g in ipairs(piece.all) do
+					radius = max(radius, (mx[g] - piece.cx) ^ 2 + (my[g] - piece.cy) ^ 2 + (mz[g] - piece.cz) ^ 2)
+				end
 			end
+
+			piece.radius = sqrt(radius)
 		end
 
 		local stamp, visited = 0, {}
@@ -1263,6 +1278,9 @@ do
 
 				if best > worst then worst = best end
 			end
+
+			-- a piece that nothing grows to replace vanishes, which is a deviation of its own size whatever lies near it
+			if not mesh.grow_pieces then worst = max(worst, piece.radius * piece.radius) end
 
 			return sqrt(worst) + piece.err
 		end
@@ -1342,115 +1360,108 @@ do
 		local grown
 
 		if mesh.grow_pieces then
-		local function covered(t, index, reach)
-			local px, py, pz = tsx[t], tsy[t], tsz[t]
-			local nx, ny, nz = tnx[t], tny[t], tnz[t]
-			local gx, gy, gz = floor((px - x0) / cell), floor((py - y0) / cell), floor((pz - z0) / cell)
-			local rings = min(2, ceil(reach / cell))
+			local function covered(t, index, reach)
+				local px, py, pz = tsx[t], tsy[t], tsz[t]
+				local nx, ny, nz = tnx[t], tny[t], tnz[t]
+				local gx, gy, gz = floor((px - x0) / cell), floor((py - y0) / cell), floor((pz - z0) / cell)
+				local rings = min(2, ceil(reach / cell))
 
-			for dx = -rings, rings do
-				for dy = -rings, rings do
-					for dz = -rings, rings do
-						local list = grid[((gx + dx) * 64 + gy + dy) * 64 + gz + dz]
+				for dx = -rings, rings do
+					for dy = -rings, rings do
+						for dz = -rings, rings do
+							local list = grid[((gx + dx) * 64 + gy + dy) * 64 + gz + dz]
 
-						if list then
-							for j = 1, #list, 2 do
-								local u, owner = list[j], list[j + 1]
+							if list then
+								for j = 1, #list, 2 do
+									local u, owner = list[j], list[j + 1]
 
-								if
-									owner ~= index and
-									pieces[owner].alive and
-									nx * tnx[u] + ny * tny[u] + nz * tnz[u] <= COVERED_FACING and
-									sqrt((px - tsx[u]) ^ 2 + (py - tsy[u]) ^ 2 + (pz - tsz[u]) ^ 2) - tsr[u] <= reach
-								then
-									local a, b, c = tris[u * 3], tris[u * 3 + 1], tris[u * 3 + 2]
-									local d = point_tri_dist2(px, py, pz, mx[a], my[a], mz[a], mx[b], my[b], mz[b], mx[c], my[c], mz[c])
+									if
+										owner ~= index and
+										pieces[owner].alive and
+										nx * tnx[u] + ny * tny[u] + nz * tnz[u] <= COVERED_FACING and
+										sqrt((px - tsx[u]) ^ 2 + (py - tsy[u]) ^ 2 + (pz - tsz[u]) ^ 2) - tsr[u] <= reach
+									then
+										local a, b, c = tris[u * 3], tris[u * 3 + 1], tris[u * 3 + 2]
+										local d = point_tri_dist2(px, py, pz, mx[a], my[a], mz[a], mx[b], my[b], mz[b], mx[c], my[c], mz[c])
 
-									if d <= reach * reach then return true end
+										if d <= reach * reach then return true end
+									end
 								end
 							end
 						end
 					end
 				end
+
+				return false
 			end
 
-			return false
-		end
+			local removed_area, alive_area = 0, 0
 
-		local removed_area, alive_area = 0, 0
-
-		for index, piece in ipairs(pieces) do
-			if piece.alive then
-				alive_area = alive_area + piece.area
-			elseif piece.area > 0 then
-				local cx, cy, cz = piece.cx, piece.cy, piece.cz
-				local radius = 0
-
-				for _, g in ipairs(piece.all) do
-					radius = max(radius, sqrt((mx[g] - cx) ^ 2 + (my[g] - cy) ^ 2 + (mz[g] - cz) ^ 2))
-				end
-
-				for _, t in ipairs(piece.tris) do
-					if not covered(t, index, COVERED_REACH * radius) then
-						removed_area = removed_area + tarea[t]
-					end
-				end
-			end
-		end
-
-		if removed_area > 0 and removed_area <= GROWTH_AREA_LIMIT * alive_area then
-			local pinned = {}
-			grown = {pieces = {}, pinned = pinned}
-
-			for _, piece in ipairs(pieces) do
-				if piece.alive and piece.area > 0 then
-					if piece.keep then
-						for _, g in ipairs(piece.all) do
-							if vshared[g] == 1 or hardlock and hardlock[g] == 1 then pinned[g] = true end
-						end
-					end
-
-					grown.pieces[#grown.pieces + 1] = piece
-				end
-			end
-
-			local target = alive_area + removed_area
-			local scale = sqrt(target / alive_area)
-
-			for _ = 1, 4 do
-				local area = 0
-
-				for _, piece in ipairs(grown.pieces) do
-					local cx, cy, cz = piece.cx, piece.cy, piece.cz
-
+			for index, piece in ipairs(pieces) do
+				if piece.alive then
+					alive_area = alive_area + piece.area
+				elseif piece.area > 0 then
 					for _, t in ipairs(piece.tris) do
-						local a, b, c = tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]
-						local ax, ay, az, bx, by, bz, qx, qy, qz = mx[a], my[a], mz[a], mx[b], my[b], mz[b], mx[c], my[c], mz[c]
+						if not covered(t, index, COVERED_REACH * piece.radius) then
+							removed_area = removed_area + tarea[t]
+						end
+					end
+				end
+			end
 
-						if not pinned[a] then
-							ax, ay, az = cx + (ax - cx) * scale, cy + (ay - cy) * scale, cz + (az - cz) * scale
+			if removed_area > 0 and removed_area <= GROWTH_AREA_LIMIT * alive_area then
+				local pinned = {}
+				grown = {pieces = {}, pinned = pinned}
+
+				for _, piece in ipairs(pieces) do
+					if piece.alive and piece.area > 0 then
+						if piece.keep then
+							for _, g in ipairs(piece.all) do
+								if vshared[g] == 1 or hardlock and hardlock[g] == 1 then pinned[g] = true end
+							end
 						end
 
-						if not pinned[b] then
-							bx, by, bz = cx + (bx - cx) * scale, cy + (by - cy) * scale, cz + (bz - cz) * scale
-						end
-
-						if not pinned[c] then
-							qx, qy, qz = cx + (qx - cx) * scale, cy + (qy - cy) * scale, cz + (qz - cz) * scale
-						end
-
-						local e1x, e1y, e1z = bx - ax, by - ay, bz - az
-						local e2x, e2y, e2z = qx - ax, qy - ay, qz - az
-						local nx, ny, nz = e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x
-						area = area + 0.5 * sqrt(nx * nx + ny * ny + nz * nz)
+						grown.pieces[#grown.pieces + 1] = piece
 					end
 				end
 
-				scale = min(scale * sqrt(target / area), MAX_GROWTH_SCALE)
-			end
+				local target = alive_area + removed_area
+				local scale = sqrt(target / alive_area)
 
-			grown.scale = scale
-		end
+				for _ = 1, 4 do
+					local area = 0
+
+					for _, piece in ipairs(grown.pieces) do
+						local cx, cy, cz = piece.cx, piece.cy, piece.cz
+
+						for _, t in ipairs(piece.tris) do
+							local a, b, c = tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]
+							local ax, ay, az, bx, by, bz, qx, qy, qz = mx[a], my[a], mz[a], mx[b], my[b], mz[b], mx[c], my[c], mz[c]
+
+							if not pinned[a] then
+								ax, ay, az = cx + (ax - cx) * scale, cy + (ay - cy) * scale, cz + (az - cz) * scale
+							end
+
+							if not pinned[b] then
+								bx, by, bz = cx + (bx - cx) * scale, cy + (by - cy) * scale, cz + (bz - cz) * scale
+							end
+
+							if not pinned[c] then
+								qx, qy, qz = cx + (qx - cx) * scale, cy + (qy - cy) * scale, cz + (qz - cz) * scale
+							end
+
+							local e1x, e1y, e1z = bx - ax, by - ay, bz - az
+							local e2x, e2y, e2z = qx - ax, qy - ay, qz - az
+							local nx, ny, nz = e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x
+							area = area + 0.5 * sqrt(nx * nx + ny * ny + nz * nz)
+						end
+					end
+
+					scale = min(scale * sqrt(target / area), MAX_GROWTH_SCALE)
+				end
+
+				grown.scale = scale
+			end
 		end
 
 		local out = ffi.new("uint32_t[?]", remaining * 3)
