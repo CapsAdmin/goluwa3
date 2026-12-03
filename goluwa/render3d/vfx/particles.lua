@@ -719,7 +719,8 @@ local draw_block = {
 		post_source.pre_exposure_block,
 		{"b0_tex", "int"},
 		{"moments_tex", "int"},
-		{"depth_warp", "vec2"},
+		{"depth_range", "uint64_t"},
+		{"depth_limits", "vec4"},
 		{"dt", "float"},
 		{"layer_active", "int"},
 		{"sprite_textures", "int", particles.MAX_SPRITE_TEXTURES},
@@ -739,7 +740,7 @@ local draw_block = {
 		local b0, moments = translucent_moments.GetTextures()
 		block.b0_tex = self:GetTextureIndex(b0)
 		block.moments_tex = self:GetTextureIndex(moments)
-		translucent_moments.WriteDepthWarp(block.depth_warp)
+		translucent_moments.WriteDepthRange(block)
 		block.dt = system.GetElapsedTime() - render3d.GetPreviousElapsedTime()
 		particles.WriteSystems(block)
 		return block
@@ -932,7 +933,7 @@ function particles.BuildPasses()
 				Shader = translucent_moments.GLSL .. coverage_glsl .. [[
 					void main() {
 						float absorbance = -log(max(1.0 - get_particle_alpha(), 1e-3));
-						float depth = moments_warp_depth(distance(in_position, particle_draw.camera_position), particle_draw.depth_warp);
+						float depth = moments_warp_depth(distance(in_position, particle_draw.camera_position), moments_depth_warp(particle_draw.depth_range, particle_draw.depth_limits));
 						float depth2 = depth * depth;
 						set_b0(absorbance);
 						set_moments(vec4(depth, depth2, depth2 * depth, depth2 * depth2) * absorbance);
@@ -977,7 +978,7 @@ function particles.BuildPasses()
 						float transmittance = moments_transmittance(
 							texelFetch(TEXTURE(particle_draw.b0_tex), pixel, 0).r,
 							texelFetch(TEXTURE(particle_draw.moments_tex), pixel, 0),
-							moments_warp_depth(distance(in_position, particle_draw.camera_position), particle_draw.depth_warp)
+							moments_warp_depth(distance(in_position, particle_draw.camera_position), moments_depth_warp(particle_draw.depth_range, particle_draw.depth_limits))
 						);
 						float alpha = get_particle_alpha();
 						set_color(vec4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), vec3(65504.0)), alpha) * transmittance);

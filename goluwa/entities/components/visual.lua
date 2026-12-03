@@ -2831,6 +2831,50 @@ function Visual:OnFirstCreated()
 			return world_matrix
 		end
 
+		local function collect_component(component, in_store, camera_x, camera_y, camera_z)
+			if not component.Visible or component:IsCulled() then return end
+
+			local items = get_items(component)
+
+			for i = 1, #items do
+				local item = items[i]
+				local entry = item.entry
+
+				if
+					item.translucent and
+					not (
+						component.ViewHidden or
+						entry.primitive.ViewHidden
+					)
+					and
+					not (
+						in_store and
+						scene_bridge.IsRasterEntry(component, entry)
+					)
+				then
+					local world_matrix = get_item_matrix(component, item)
+
+					if world_matrix then
+						local x, y, z = item.center_x - camera_x, item.center_y - camera_y, item.center_z - camera_z
+						local distance = math.sqrt(x * x + y * y + z * z)
+						render3d.ExtendTranslucentDepthRange(distance - item.radius, distance + item.radius)
+
+						if item.refractive then render3d.RequestRefractionSource() end
+
+						draw_count = draw_count + 1
+						draw_entries[draw_count] = entry
+						draw_materials[draw_count] = item.material
+						draw_world_matrices[draw_count] = world_matrix
+						draw_prev_world_matrices[draw_count] = entry.transform and
+							entry.transform:GetPreviousWorldMatrix() or
+							component:GetPreviousWorldMatrix()
+						draw_thicknesses[draw_count] = item.thickness
+					end
+				end
+			end
+		end
+
+		-- what the scene store draws extends the translucent depth range on the gpu (scene_draw), only the rest is walked
 		event.AddListener("PreDraw3DTranslucent", "visual_translucent_collect", function()
 			local camera_position = render3d.GetCamera():GetPosition()
 			local camera_x, camera_y, camera_z = camera_position.x, camera_position.y, camera_position.z
@@ -2838,44 +2882,15 @@ function Visual:OnFirstCreated()
 			local in_store = scene_draw.IsCulled()
 			draw_count = 0
 
-			for _, component in ipairs(visual.translucent_components) do
-				if component.Visible and not component:IsCulled() then
-					local items = get_items(component)
-
-					for i = 1, #items do
-						local item = items[i]
-
-						if
-							item.translucent and
-							not (
-								component.ViewHidden or
-								item.entry.primitive.ViewHidden
-							)
-						then
-							local world_matrix = get_item_matrix(component, item)
-
-							if world_matrix then
-								local x, y, z = item.center_x - camera_x, item.center_y - camera_y, item.center_z - camera_z
-								local distance = math.sqrt(x * x + y * y + z * z)
-								render3d.ExtendTranslucentDepthRange(distance - item.radius, distance + item.radius)
-
-								if item.refractive then render3d.RequestRefractionSource() end
-
-								local entry = item.entry
-
-								if not (in_store and scene_bridge.IsRasterEntry(component, entry)) then
-									draw_count = draw_count + 1
-									draw_entries[draw_count] = entry
-									draw_materials[draw_count] = item.material
-									draw_world_matrices[draw_count] = world_matrix
-									draw_prev_world_matrices[draw_count] = entry.transform and
-										entry.transform:GetPreviousWorldMatrix() or
-										component:GetPreviousWorldMatrix()
-									draw_thicknesses[draw_count] = item.thickness
-								end
-							end
-						end
+			if in_store then
+				for component in pairs(scene_bridge.GetCPUDrawnVisuals()) do
+					if component.translucent_registry_index then
+						collect_component(component, true, camera_x, camera_y, camera_z)
 					end
+				end
+			else
+				for _, component in ipairs(visual.translucent_components) do
+					collect_component(component, false, camera_x, camera_y, camera_z)
 				end
 			end
 

@@ -32,7 +32,8 @@ local draw_block = {
 		post_source.pre_exposure_block,
 		{"b0_tex", "int"},
 		{"moments_tex", "int"},
-		{"depth_warp", "vec2"},
+		{"depth_range", "uint64_t"},
+		{"depth_limits", "vec4"},
 		{"depth_tex", "int"},
 		{"noise_tex", "int"},
 		{"sites", "uint64_t"},
@@ -55,7 +56,7 @@ local draw_block = {
 		local b0, moments = translucent_moments.GetTextures()
 		block.b0_tex = self:GetTextureIndex(b0)
 		block.moments_tex = self:GetTextureIndex(moments)
-		translucent_moments.WriteDepthWarp(block.depth_warp)
+		translucent_moments.WriteDepthRange(block)
 		block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 		block.noise_tex = self:GetTextureIndex(surface_conditions.GetNoiseTexture())
 		block.sites = surface_conditions.GetSitesAddress()
@@ -235,7 +236,7 @@ function sheets.BuildPasses()
 							if (sheet.a <= 0.001) discard;
 
 							float absorbance = -log(1.0 - sheet.a);
-							float depth = moments_warp_depth(distance_to_fragment, sheet_draw.depth_warp);
+							float depth = moments_warp_depth(distance_to_fragment, moments_depth_warp(sheet_draw.depth_range, sheet_draw.depth_limits));
 							float depth2 = depth * depth;
 							set_b0(absorbance);
 							set_moments(vec4(depth, depth2, depth2 * depth, depth2 * depth2) * absorbance);
@@ -273,7 +274,7 @@ function sheets.BuildPasses()
 							float transmittance = moments_transmittance(
 								texelFetch(TEXTURE(sheet_draw.b0_tex), pixel, 0).r,
 								texelFetch(TEXTURE(sheet_draw.moments_tex), pixel, 0),
-								moments_warp_depth(distance_to_fragment, sheet_draw.depth_warp)
+								moments_warp_depth(distance_to_fragment, moments_depth_warp(sheet_draw.depth_range, sheet_draw.depth_limits))
 							);
 							vec3 radiance = sheet.rgb / max(sheet.a, 1e-3);
 							set_color(vec4(min(radiance * sheet.a * get_pre_exposure(), vec3(65504.0)), sheet.a) * transmittance);

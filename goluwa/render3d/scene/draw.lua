@@ -32,7 +32,7 @@ draw.SHAPE_IDS = 3
 local SHAPES = visibility.MESH_SHAPES
 local VARIANTS = SHAPES * shader_features.COUNT
 local GROUPS = VARIANTS * 2
-local ARGS_REMAP = 23
+local ARGS_REMAP = 24
 local CLUSTER_COMMANDS = 32768
 draw.VARIANTS = VARIANTS
 local DEAD_MESH = {
@@ -48,6 +48,8 @@ local free_slots = {}
 local slot_rows
 local translucent_ids = {}
 local translucent_count = 0
+local refractive_ids = {}
+local refractive_count = 0
 local height_shell_ids = {}
 local overlay_ids = {}
 local variant_rows = {[0] = {}, [1] = {}}
@@ -374,6 +376,13 @@ function draw.SetRow(id, mesh, material, polygon3d, drawn, translucent, mesh_row
 		translucent_count = translucent_count + (translucent and 1 or -1)
 	end
 
+	local refractive = translucent and material:GetRefraction() > 0 or nil
+
+	if (refractive_ids[id] or false) ~= (refractive or false) then
+		refractive_ids[id] = refractive
+		refractive_count = refractive_count + (refractive and 1 or -1)
+	end
+
 	local cluster = get_cluster_state(material, polygon3d, drawn, translucent)
 
 	if slot then
@@ -473,6 +482,11 @@ function draw.ClearRow(id)
 		translucent_count = translucent_count - 1
 	end
 
+	if refractive_ids[id] then
+		refractive_ids[id] = nil
+		refractive_count = refractive_count - 1
+	end
+
 	local row = rows[slot + 1]
 	count_row(row, -1)
 
@@ -567,6 +581,7 @@ local TABLE_DECLARATIONS = [[
 			layout(buffer_reference, scalar) readonly buffer SlotArray { uint r[]; };
 			layout(buffer_reference, scalar) writeonly buffer ThicknessArray { float t[]; };
 			layout(buffer_reference, scalar) buffer SeenArray { uint s[]; };
+			layout(buffer_reference, scalar) buffer DepthRangeArray { uint r[]; };
 ]]
 local DRAW_DECLARATIONS = TABLE_DECLARATIONS .. [[
 			struct draw_args {
@@ -595,6 +610,7 @@ local DRAW_DECLARATIONS = TABLE_DECLARATIONS .. [[
 				float software_density;
 				float software_radius;
 				uint64_t streams;
+				uint64_t translucent_range;
 				uint remap[]] .. VARIANTS .. [[];
 				uint ids_remap[]] .. VARIANTS .. [[];
 			};
@@ -933,6 +949,9 @@ function create_cull_pipeline()
 				uint at = place(group_id, view_area(radius_pixels), world_from(t.m, fade, inst.dynamic, inst.overlay), world_from(raster.prev, float(slot), inst.dynamic, inst.weathering));
 
 				if (at != 0xFFFFFFFFu && compute.kind != 0) {
+					float center = distance(compute.camera_position, inst.bounds.xyz);
+					atomicMin(DepthRangeArray(ARGS.translucent_range).r[0], floatBitsToUint(max(center - inst.bounds.w, 0.0)));
+					atomicMax(DepthRangeArray(ARGS.translucent_range).r[1], floatBitsToUint(center + inst.bounds.w));
 					float thickness = raster.thickness;
 
 					if (thickness < 0.0) {
@@ -1497,6 +1516,7 @@ end
 local frame_state = {
 	frame = -1,
 	counts = {[0] = 0, 0},
+	translucent_range = 0,
 	group_counts = {[0] = 0, 0},
 	drawn = {[0] = {}, {}},
 	global_bits = {[0] = 0, 0},
@@ -2392,6 +2412,27 @@ local function bind_depth_pyramid(pipeline, slot, bound)
 	end
 end
 
+local FLOAT_INFINITY_BITS = 0x7F800000
+local translucent_ranges = {}
+
+-- nearest and farthest distance (float bits, so atomic min and max order them) of the visible translucent instances
+local function get_translucent_range(ring_slot)
+	local range = translucent_ranges[ring_slot]
+
+	if not range then
+		local buffer = render.CreateBuffer{
+			byte_size = 8,
+			buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+			memory_property = {"device_local"},
+			label = "scene_draw.translucent_range",
+		}
+		range = {buffer = buffer, address = tonumber(buffer:GetDeviceAddress())}
+		translucent_ranges[ring_slot] = range
+	end
+
+	return range
+end
+
 function draw.Cull(
 	cmd,
 	view_projection,
@@ -2406,6 +2447,7 @@ function draw.Cull(
 	frame_state.frame = system.GetFrameNumber()
 	frame_state.counts[0] = 0
 	frame_state.counts[1] = 0
+	frame_state.translucent_range = 0
 	frame_state.group_counts[0] = 0
 	frame_state.group_counts[1] = 0
 
@@ -2496,6 +2538,8 @@ function draw.Cull(
 		args.software[0] = software_density
 		args.software[1] = software_radius
 		args.pointer[22] = kind == 0 and streaming and last_snapshot.address or 0
+		local range = kind == 1 and get_translucent_range(ring_slot) or nil
+		args.pointer[23] = range and range.address or 0
 		resolve_variants(kind, args.remap, args.ids_remap)
 		state.kind = kind
 		state.args_address = args.address
@@ -2515,6 +2559,12 @@ function draw.Cull(
 		cmd:FillBuffer(buffers.counts, 0, buffers.counts.size, 0)
 		cmd:FillBuffer(buffers.group_counts, 0, buffers.group_counts.size, 0)
 		cmd:FillBuffer(buffers.group_areas, 0, buffers.group_areas.size, 0)
+
+		if range then
+			cmd:FillBuffer(range.buffer, 0, 4, FLOAT_INFINITY_BITS)
+			cmd:FillBuffer(range.buffer, 4, 4, 0)
+			frame_state.translucent_range = range.address
+		end
 
 		if kind == 0 then software_raster.Reset(cmd, buffers.worlds_address) end
 
@@ -2548,7 +2598,9 @@ function draw.Cull(
 		finalize:Dispatch(cmd, math.ceil(group_count / LOCAL_SIZE), 1, 1, 1)
 		cmd:PipelineBarrier{
 			srcStage = "compute",
-			dstStage = {"draw_indirect", "vertex_shader", "vertex_input"},
+			dstStage = kind == 1 and
+				{"draw_indirect", "vertex_shader", "vertex_input", "fragment", "compute"} or
+				{"draw_indirect", "vertex_shader", "vertex_input"},
 			memoryBarrier = true,
 		}
 		frame_state.counts[kind] = count
@@ -2736,6 +2788,18 @@ function draw.Draw(gbuffer_instancing, name, displaced)
 	gpu_culling.MarkMainViewDrawn()
 	draw_variants(gbuffer_instancing, 0, name, displaced)
 	return true
+end
+
+function draw.GetTranslucentRangeAddress()
+	if frame_state.frame ~= system.GetFrameNumber() or frame_state.counts[1] == 0 then
+		return 0
+	end
+
+	return frame_state.translucent_range
+end
+
+function draw.HasRefractiveRows()
+	return refractive_count > 0
 end
 
 function draw.DrawTranslucent(gbuffer_instancing, name)

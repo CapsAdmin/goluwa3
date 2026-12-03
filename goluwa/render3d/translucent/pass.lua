@@ -132,7 +132,8 @@ table.insert(
 			{"refraction_tex", "int"},
 			{"b0_tex", "int"},
 			{"moments_tex", "int"},
-			{"depth_warp", "vec2"},
+			{"depth_range", "uint64_t"},
+			{"depth_limits", "vec4"},
 			{"fog", "int"},
 			{"refraction_rays", "int"},
 		},
@@ -149,7 +150,7 @@ table.insert(
 			local b0, moments = translucent_moments.GetTextures()
 			block.b0_tex = self:GetTextureIndex(b0)
 			block.moments_tex = self:GetTextureIndex(moments)
-			translucent_moments.WriteDepthWarp(block.depth_warp)
+			translucent_moments.WriteDepthRange(block)
 			block.refraction_tex = render3d.refraction_source_requested and
 				self:GetTextureIndex(state.refraction_source) or
 				-1
@@ -174,10 +175,11 @@ table.insert(
 	{
 		Name = "moments_data",
 		Block = {
-			{"depth_warp", "vec2"},
+			{"depth_range", "uint64_t"},
+			{"depth_limits", "vec4"},
 		},
 		Write = function(self, block)
-			translucent_moments.WriteDepthWarp(block.depth_warp)
+			translucent_moments.WriteDepthRange(block)
 			return block
 		end,
 		UploadScope = "frame",
@@ -242,10 +244,14 @@ local passes = {
 			render3d.translucent_depth_far = 0
 			event.Call("PreDraw3DTranslucent")
 
+			if scene_draw.GetTranslucentRangeAddress() ~= 0 and scene_draw.HasRefractiveRows() then
+				render3d.RequestRefractionSource()
+			end
+
 			if render3d.refraction_source_requested then update_refraction_source(cmd) end
 		end,
 		OnDraw = function(self, cmd)
-			if render3d.translucent_depth_far == 0 then return end
+			if not translucent_moments.HasWork() then return end
 
 			render3d.translucent_pipeline = render3d.pipelines.translucent_moments_surface
 			render3d.translucent_scope = "translucent_moments"
@@ -284,7 +290,7 @@ local passes = {
 					if (VertexTint && !Unlit) alpha *= in_vertex_color.a;
 
 					float absorbance = (Additive || Modulate) ? 0.0 : -log(max(1.0 - alpha, 1e-3));
-					float depth = moments_warp_depth(distance(in_position, translucent_camera.camera_position), moments_data.depth_warp);
+					float depth = moments_warp_depth(distance(in_position, translucent_camera.camera_position), moments_depth_warp(moments_data.depth_range, moments_data.depth_limits));
 					float depth2 = depth * depth;
 					set_b0(absorbance);
 					set_moments(vec4(depth, depth2, depth2 * depth, depth2 * depth2) * absorbance);
@@ -317,7 +323,7 @@ local passes = {
 		ReadOnlyDepth = gbuffer_layout.GetDepthTexture,
 		ClearColors = {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {1, 1, 1, 1}},
 		OnDraw = function(self, cmd)
-			if render3d.translucent_depth_far == 0 then return end
+			if not translucent_moments.HasWork() then return end
 
 			render3d.translucent_pipeline = render3d.pipelines.translucent_surface
 			render3d.translucent_scope = "translucent_accumulate"
@@ -553,7 +559,7 @@ local passes = {
 					float transmittance = moments_transmittance(
 						texelFetch(TEXTURE(lighting_data.b0_tex), pixel, 0).r,
 						texelFetch(TEXTURE(lighting_data.moments_tex), pixel, 0),
-						moments_warp_depth(distance(world_pos, lighting_data.camera_position.xyz), lighting_data.depth_warp)
+						moments_warp_depth(distance(world_pos, lighting_data.camera_position.xyz), moments_depth_warp(lighting_data.depth_range, lighting_data.depth_limits))
 					);
 					vec3 fog_transmittance = vec3(1.0);
 					vec3 fog_scattered = lighting_data.fog != 0 ? get_volumetric_fog(screen_uv, distance(world_pos, lighting_data.camera_position.xyz), fog_transmittance) : vec3(0.0);
@@ -985,7 +991,7 @@ local passes = {
 		DontCreateFramebuffers = true,
 		TargetFramebuffer = post_source.GetRawSceneSourceFramebuffer,
 		OnDraw = function(self, cmd)
-			if render3d.translucent_depth_far == 0 then return end
+			if not translucent_moments.HasWork() then return end
 
 			self:UploadConstants()
 			cmd:Draw(3, 1, 0, 0)
@@ -1023,7 +1029,7 @@ local passes = {
 		DontCreateFramebuffers = true,
 		TargetFramebuffer = post_source.GetRawSceneSourceFramebuffer,
 		OnDraw = function(self, cmd)
-			if render3d.translucent_depth_far == 0 then return end
+			if not translucent_moments.HasWork() then return end
 
 			self:UploadConstants()
 			cmd:Draw(3, 1, 0, 0)

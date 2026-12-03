@@ -1,6 +1,27 @@
 local render3d = import("goluwa/render3d/render3d.lua")
+local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local translucent_moments = {}
 translucent_moments.GLSL = [[
+	#ifndef TRANSLUCENT_MOMENTS_GLSL
+	#define TRANSLUCENT_MOMENTS_GLSL
+	layout(buffer_reference, scalar) readonly buffer TranslucentDepthRange { uint bits[2]; };
+
+	vec2 moments_depth_warp(uint64_t range, vec4 limits) {
+		float near = limits.x;
+		float far = limits.y;
+
+		if (range != 0ul) {
+			TranslucentDepthRange gpu = TranslucentDepthRange(range);
+			near = min(near, uintBitsToFloat(gpu.bits[0]));
+			far = max(far, uintBitsToFloat(gpu.bits[1]));
+		}
+
+		near = clamp(near, limits.z, limits.w);
+		far = max(min(far, limits.w), near * 1.01);
+		float scale = 2.0 / (log(far) - log(near));
+		return vec2(scale, -log(near) * scale - 1.0);
+	}
+
 	float moments_warp_depth(float distance, vec2 warp) {
 		return clamp(log(max(distance, 1e-4)) * warp.x + warp.y, -1.0, 1.0);
 	}
@@ -34,15 +55,21 @@ translucent_moments.GLSL = [[
 		p0 = f.x - p0 * z.x;
 		return clamp(exp(-b0 * (p0 + b.x * p1 + b.y * f012)), 0.0, 1.0);
 	}
+	#endif
 ]]
 
-function translucent_moments.WriteDepthWarp(warp)
+function translucent_moments.WriteDepthRange(block)
 	local camera = render3d.GetCamera()
-	local near = math.clamp(render3d.translucent_depth_near, camera:GetNearZ(), camera:GetFarZ())
-	local far = math.max(math.min(render3d.translucent_depth_far, camera:GetFarZ()), near * 1.01)
-	local scale = 2 / (math.log(far) - math.log(near))
-	warp[0] = scale
-	warp[1] = -math.log(near) * scale - 1
+	block.depth_range = scene_draw.GetTranslucentRangeAddress()
+	block.depth_limits[0] = render3d.translucent_depth_near
+	block.depth_limits[1] = render3d.translucent_depth_far
+	block.depth_limits[2] = camera:GetNearZ()
+	block.depth_limits[3] = camera:GetFarZ()
+end
+
+function translucent_moments.HasWork()
+	return render3d.translucent_depth_far > 0 or
+		scene_draw.GetTranslucentRangeAddress() ~= 0
 end
 
 function translucent_moments.GetTextures()

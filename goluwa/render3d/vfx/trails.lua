@@ -200,7 +200,8 @@ local draw_block = {
 		post_source.pre_exposure_block,
 		{"b0_tex", "int"},
 		{"moments_tex", "int"},
-		{"depth_warp", "vec2"},
+		{"depth_range", "uint64_t"},
+		{"depth_limits", "vec4"},
 		{"headers", "uint64_t"},
 		{"points", "uint64_t"},
 		{"textures", "int", trails.MAX_TEXTURES},
@@ -212,7 +213,7 @@ local draw_block = {
 		local b0, moments = translucent_moments.GetTextures()
 		block.b0_tex = self:GetTextureIndex(b0)
 		block.moments_tex = self:GetTextureIndex(moments)
-		translucent_moments.WriteDepthWarp(block.depth_warp)
+		translucent_moments.WriteDepthRange(block)
 		local address = current_buffer:GetDeviceAddress()
 		block.headers = address
 		block.points = address + HEADER_BYTES
@@ -370,7 +371,7 @@ function trails.BuildPasses()
 						float transmittance = moments_transmittance(
 							texelFetch(TEXTURE(trail_draw.b0_tex), pixel, 0).r,
 							texelFetch(TEXTURE(trail_draw.moments_tex), pixel, 0),
-							moments_warp_depth(distance(in_position, trail_draw.camera_position), trail_draw.depth_warp)
+							moments_warp_depth(distance(in_position, trail_draw.camera_position), moments_depth_warp(trail_draw.depth_range, trail_draw.depth_limits))
 						);
 						vec3 texel = texture(TEXTURE(trail_draw.textures[int(in_texture_slot + 0.5)]), in_uv).rgb;
 						float n0 = fract(sin(floor(in_uv.y * 48.0 - trail_draw.time * 9.0) * 12.9898) * 43758.5453);
