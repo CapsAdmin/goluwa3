@@ -339,6 +339,55 @@ function build.ExtraVertices(mesh, prepared, vertices)
 	return extra, count, source_of
 end
 
+do
+	local MAX_CUTS = 3
+	local CUT_REDUCTION = 2
+	local MIN_CUT_TRIANGLES = 128
+
+	function build.CutErrors(records, count)
+		local events = {}
+		local leaf_triangles = 0
+
+		for i = 0, count - 1 do
+			local r = records[i]
+			local triangles = r.index_count / 3
+
+			if r.error == 0 then leaf_triangles = leaf_triangles + triangles end
+
+			events[#events + 1] = {r.error, triangles}
+
+			if r.parent_error < format.NO_PARENT_ERROR then
+				events[#events + 1] = {r.parent_error, -triangles}
+			end
+		end
+
+		table.sort(events, function(a, b)
+			return a[1] < b[1]
+		end)
+
+		local errors = {}
+		local target = leaf_triangles / CUT_REDUCTION
+		local running = 0
+		local i = 1
+
+		while i <= #events and #errors < MAX_CUTS do
+			local error = events[i][1]
+
+			while i <= #events and events[i][1] == error do
+				running = running + events[i][2]
+				i = i + 1
+			end
+
+			if error > 0 and running <= target and running >= MIN_CUT_TRIANGLES then
+				errors[#errors + 1] = error
+				target = running / CUT_REDUCTION
+			end
+		end
+
+		return errors
+	end
+end
+
 function build.Build(input)
 	local mesh, prepared = build.PrepareMesh(input)
 
@@ -417,6 +466,7 @@ function build.Build(input)
 	end
 
 	return {
+		cut_errors = build.CutErrors(records, cluster_count),
 		cluster_count = cluster_count,
 		index_count = total,
 		extra_vertex_count = extra_count,

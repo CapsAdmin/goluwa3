@@ -53,10 +53,7 @@ local states = setmetatable({}, {__mode = "k"})
 cluster_lod.listeners = {}
 cluster_lod.error_listeners = {}
 cluster_lod.debug_listeners = {}
-local MAX_CUTS = 3
 local BEND_BOUNDS = 0.3
-local CUT_REDUCTION = 2
-local MIN_CUT_TRIANGLES = 128
 local REFERENCE_PIXELS_PER_RADIAN = 1080 / (2 * math.tan(math.rad(60) / 2))
 cluster_lod.REFERENCE_PIXELS_PER_RADIAN = REFERENCE_PIXELS_PER_RADIAN
 
@@ -189,60 +186,37 @@ function cluster_lod.GetTable()
 	return record_table
 end
 
-function cluster_lod.BuildCuts(records, indices, count)
-	local events = {}
-	local leaf_triangles = 0
-
-	for i = 0, count - 1 do
-		local r = records[i]
-		local triangles = r.index_count / 3
-
-		if r.error == 0 then leaf_triangles = leaf_triangles + triangles end
-
-		events[#events + 1] = {r.error, triangles}
-
-		if r.parent_error < format.NO_PARENT_ERROR then
-			events[#events + 1] = {r.parent_error, -triangles}
-		end
-	end
-
-	table.sort(events, function(a, b)
-		return a[1] < b[1]
-	end)
-
+function cluster_lod.BuildCuts(records, indices, count, cut_errors)
 	local cuts = {}
-	local target = leaf_triangles / CUT_REDUCTION
-	local running = 0
-	local i = 1
 
-	while i <= #events and #cuts < MAX_CUTS do
-		local error = events[i][1]
+	for _, error in ipairs(cut_errors) do
+		local triangles = 0
 
-		while i <= #events and events[i][1] == error do
-			running = running + events[i][2]
-			i = i + 1
-		end
+		for c = 0, count - 1 do
+			local r = records[c]
 
-		if error > 0 and running <= target and running >= MIN_CUT_TRIANGLES then
-			local data = ffi.new("uint32_t[?]", running * 3)
-			local at = 0
-
-			for c = 0, count - 1 do
-				local r = records[c]
-
-				if r.error <= error and error < r.parent_error then
-					ffi.copy(data + at, indices + r.first_index, r.index_count * 4)
-					at = at + r.index_count
-				end
+			if r.error <= error and error < r.parent_error then
+				triangles = triangles + r.index_count / 3
 			end
-
-			cuts[#cuts + 1] = {
-				error = error,
-				triangles = running,
-				index_buffer = IndexBuffer.FromPointer(data, running * 3, "uint32_t", "cluster_cut"),
-			}
-			target = running / CUT_REDUCTION
 		end
+
+		local data = ffi.new("uint32_t[?]", triangles * 3)
+		local at = 0
+
+		for c = 0, count - 1 do
+			local r = records[c]
+
+			if r.error <= error and error < r.parent_error then
+				ffi.copy(data + at, indices + r.first_index, r.index_count * 4)
+				at = at + r.index_count
+			end
+		end
+
+		cuts[#cuts + 1] = {
+			error = error,
+			triangles = triangles,
+			index_buffer = IndexBuffer.FromPointer(data, triangles * 3, "uint32_t", "cluster_cut"),
+		}
 	end
 
 	return cuts
@@ -322,7 +296,8 @@ local function finish(polygon3d, state, job)
 	state.cuts = cluster_lod.BuildCuts(
 		records,
 		ffi.cast("const uint32_t *", blob.ptr + count * format.RECORD_SIZE),
-		count
+		count,
+		meta.cut_errors
 	)
 
 	for _, listener in ipairs(cluster_lod.listeners) do
