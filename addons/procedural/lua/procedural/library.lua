@@ -4,6 +4,7 @@ local crypto = import("goluwa/crypto.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local model_file = import("goluwa/render3d/model/file.lua")
 local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
+local planar_card = import("goluwa/render3d/vfx/planar_card.lua")
 local textures = import("lua/procedural/textures.lua")
 local source_version = import("lua/procedural/source_version.lua")
 local Random = import("lua/procedural/random.lua")
@@ -50,7 +51,14 @@ local BASE_SOURCES = {
 	"goluwa/render3d/scatter/vegetation_pivots.lua",
 	"goluwa/physics/convex_hull.lua",
 }
-local PART_KEYS = {mesh = true, material = true}
+local CARD_SOURCES = {
+	"goluwa/render3d/vfx/planar_card.lua",
+	"goluwa/render3d/tools/forward_preview.lua",
+	"goluwa/render/cutout_texture.lua",
+	"goluwa/render/cutout_pixels.lua",
+	"goluwa/render/texture_compress.lua",
+}
+local PART_KEYS = {mesh = true, material = true, planar_card = true}
 local libraries = {}
 local building = {}
 local cache_files = setmetatable({}, {__mode = "k"})
@@ -65,7 +73,7 @@ local function write_model(namespace, path, parts, extra)
 
 		local polygon, material = part.mesh, part.material
 
-		if not polygon.packed then return false end
+		if not model_file.GetGeometry(polygon) then return false end
 
 		local name = material:GetName()
 
@@ -98,6 +106,15 @@ cluster_lod.OnBuilt(function(polygon)
 
 	if entry then
 		write_model(entry.namespace, entry.path, entry.parts, entry.extra)
+	end
+end)
+
+planar_card.OnBaked(function(model_path, polygon, material, files)
+	for _, owner in pairs(libraries) do
+		if owner.models[model_path] then
+			owner.StoreCard(model_path, polygon, material, files)
+			return
+		end
 	end
 end)
 
@@ -171,6 +188,60 @@ function library.New(namespace)
 		self.material_kinds[kind] = {build = build, made = {}, sources = sources}
 	end
 
+	self.AddMaterialKind("planar_card", function(data)
+		return planar_card.CreateMaterial(planar_card.LoadTexture(data.albedo, true), planar_card.LoadTexture(data.normal, false))
+	end)
+
+	local function material_version(material)
+		local recipe = material.procedural_recipe
+
+		if recipe then
+			return source_version.Get(self.material_kinds[recipe.kind].sources)
+		end
+
+		local definition = self.materials[material:GetName():sub(#namespace + 2)]
+		local paths = {definition.source}
+
+		for _, texture in pairs(definition.textures) do
+			for _, path in ipairs(textures.kinds[texture[1]].sources) do
+				paths[#paths + 1] = path
+			end
+		end
+
+		return source_version.Get(paths)
+	end
+
+	local function card_version(parts)
+		local versions = {source_version.Get(CARD_SOURCES)}
+
+		for _, part in ipairs(parts) do
+			if not part.planar_card then
+				versions[#versions + 1] = material_version(part.material)
+			end
+		end
+
+		table.sort(versions)
+		return crypto.CRC32(table.concat(versions, ","))
+	end
+
+	function self.StoreCard(model_path, polygon, material, files)
+		local model = self.models[model_path]
+		local parts = self.Build(model.generator, model.config)
+		local entry = cache_files[parts[1].mesh]
+
+		if not entry or parts.has_planar_card then return end
+
+		local base = entry.path:gsub("%.mesh$", "")
+		local data = {albedo = base .. "_card_albedo.dds", normal = base .. "_card_normal.dds"}
+		assert(fs.write_file(data.albedo, files.albedo))
+		assert(fs.write_file(data.normal, files.normal))
+		material.procedural_recipe = {kind = "planar_card", data = data}
+		parts[#parts + 1] = {mesh = polygon, material = material, planar_card = true}
+		parts.has_planar_card = true
+		entry.extra.card_version = card_version(parts)
+		write_model(namespace, entry.path, parts, entry.extra)
+	end
+
 	function self.MakeMaterial(kind, data)
 		local entry = self.material_kinds[kind]
 		local key = serialize(data)
@@ -220,18 +291,38 @@ function library.New(namespace)
 
 		local parts = {}
 		local chains = {}
+		local card
 
-		for i, info in ipairs(header.meshes) do
-			local polygon = reader.Polygon(info)
-			local chain = polygon:GetRootChain()
+		for _, info in ipairs(header.meshes) do
+			if type(info.material) == "table" and info.material.kind == "planar_card" then
+				card = info
+			else
+				local polygon = reader.Polygon(info)
+				local chain = polygon:GetRootChain()
 
-			if chain then
-				local chain_key = serialize(chain)
-				chains[chain_key] = chains[chain_key] or chain
-				polygon:SetRootChain(chains[chain_key])
+				if chain then
+					local chain_key = serialize(chain)
+					chains[chain_key] = chains[chain_key] or chain
+					polygon:SetRootChain(chains[chain_key])
+				end
+
+				parts[#parts + 1] = {mesh = polygon, material = read_material(info.material)}
 			end
+		end
 
-			parts[i] = {mesh = polygon, material = read_material(info.material)}
+		if
+			card and
+			header.extra.card_version == card_version(parts)
+			and
+			fs.is_file(card.material.data.albedo) and
+			fs.is_file(card.material.data.normal)
+		then
+			parts[#parts + 1] = {
+				mesh = reader.Polygon(card),
+				material = read_material(card.material),
+				planar_card = true,
+			}
+			parts.has_planar_card = true
 		end
 
 		if header.physics then parts.physics = reader.Physics(header.physics) end
@@ -303,6 +394,7 @@ function library.New(namespace)
 	end
 
 	function self.AddMaterial(name, definition)
+		definition.source = definition.source or source_version.GetCaller(2)
 		self.materials[name] = definition
 
 		if next(definition.textures) then
@@ -368,6 +460,7 @@ function library.New(namespace)
 			textures = {},
 			material = definition.material,
 			back = definition.back,
+			source = definition.source,
 		}
 
 		for channel, texture in pairs(definition.textures) do

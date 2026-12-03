@@ -70,10 +70,13 @@ T.Test3D("every props preset builds, is the same for the same seed and stands on
 
 			for _, part in ipairs(parts) do
 				T(part.material ~= nil)["=="](true)
-				local vertices = part.mesh.packed.vertices
 
-				for i = 0, part.mesh:GetVertexCount() - 1 do
-					low, high = math.min(low, vertices[i].position[1]), math.max(high, vertices[i].position[1])
+				if not part.planar_card then
+					local vertices = part.mesh.packed.vertices
+
+					for i = 0, part.mesh:GetVertexCount() - 1 do
+						low, high = math.min(low, vertices[i].position[1]), math.max(high, vertices[i].position[1])
+					end
 				end
 			end
 

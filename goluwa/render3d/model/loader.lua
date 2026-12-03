@@ -182,7 +182,7 @@ function model_loader.LoadModel(path, callback, callback2, on_fail)
 
 				out.physics = primitives.physics
 				out.weathering = entry.value.weathering
-				out.planar_card = entry.value.planar_card
+				out.planar_card = entry.value.planar_card and not primitives.has_planar_card
 				loads:Finish(path, out)
 			end,
 			debug.traceback
