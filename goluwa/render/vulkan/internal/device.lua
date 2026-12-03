@@ -336,6 +336,10 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		enabled_features[0].independentBlend = 1
 	end
 
+	if physical_features.pipelineStatisticsQuery == 1 then
+		enabled_features[0].pipelineStatisticsQuery = 1
+	end
+
 	local availableVulkan12Features = physical_device:GetVulkan12Features()
 	local vulkan12Features = VkPhysicalDeviceVulkan12FeaturesBox(
 		vulkan.vk.s.PhysicalDeviceVulkan12Features{
