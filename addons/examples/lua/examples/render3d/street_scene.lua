@@ -803,6 +803,44 @@ for kind, spec in ipairs(STREET_TREES) do
 	end
 end
 
+local function facade_obstacles(x, z, yaw, scale, reach)
+	local c, sn = math.cos(rad(yaw)), math.sin(rad(yaw))
+	local by_angle = {}
+
+	for _, house in ipairs(houses) do
+		local a = rad(house.yaw)
+		local nx, nz = sin(a), cos(a)
+		local dx, dz = house.x - x, house.z - z
+		local distance = dx * nx + dz * nz - house.attach.layout.projection
+		local gap = math.abs(dx * cos(a) - dz * sin(a)) - house.width / 2
+
+		if distance > 0 and distance < reach and gap < reach then
+			local angle = math.floor(math.deg(math.atan2(nx * sn + nz * c, nx * c - nz * sn)) / 5 + 0.5) * 5 % 360
+			local wall = by_angle[angle]
+			distance = math.floor(distance / scale * 4) / 4
+			local top = math.ceil((house.top + 1.5) / scale * 2) / 2
+
+			if not wall then
+				by_angle[angle] = {angle, distance, top}
+			else
+				wall[2], wall[3] = math.min(wall[2], distance), math.max(wall[3], top)
+			end
+		end
+	end
+
+	local out = {}
+
+	for _, wall in pairs(by_angle) do
+		out[#out + 1] = wall
+	end
+
+	table.sort(out, function(a, b)
+		return a[1] < b[1]
+	end)
+
+	return out[1] and out or false
+end
+
 do
 	local x, z = 15 + math.cos(rad(45)) * 23.5, -11 + math.sin(rad(45)) * 23.5
 	local preset = foliage.presets.trees.banyan_whitewash
@@ -813,7 +851,7 @@ do
 		z,
 		200,
 		0.5,
-		preset.config
+		table.merge(table.copy(preset.config), {obstacles = facade_obstacles(x, z, 200, 0.5, 12)})
 	)
 end
 
@@ -822,15 +860,17 @@ for index, station in ipairs(TREE_STATIONS) do
 	local frame = along(s, side * TREE_D, side)
 	prop(frame, "street", "tree_planter", 0, 0, 0)
 	local model = street_tree_models[(index % 3) * 3 + (index + math.floor(index / 3)) % 3 + 1]
+	local config = table.copy(model.config)
+	config.obstacles = facade_obstacles(frame.x, frame.z, s * 37, 1, 8)
 	local tree = {
 		side = side,
 		s = s,
 		generator = model.generator,
-		config = model.config,
+		config = config,
 		position = Vec3(frame.x, ground(frame.x, frame.z) + 0.14, frame.z),
 		yaw = rad(s * 37),
 		scale = 1,
-		anchors = foliage.Build(model.generator, model.config).anchors,
+		anchors = foliage.Build(model.generator, config).anchors,
 	}
 	local length = 0
 
@@ -848,7 +888,7 @@ for index, station in ipairs(TREE_STATIONS) do
 		tree.position.z,
 		s * 37,
 		tree.scale,
-		model.config
+		config
 	)
 
 	if index % 3 == 1 then
@@ -861,7 +901,7 @@ for index, station in ipairs(TREE_STATIONS) do
 			tree.scale,
 			{
 				seed = index,
-				tree = {model.generator, model.config},
+				tree = {model.generator, config},
 				material = rng:Choose{"fairy_bulb_warm", "fairy_bulb_cool", "fairy_bulb_lime"},
 				top = math.min(tree.reach - 0.2, 3.2) / tree.scale,
 				wire_length = 30,
