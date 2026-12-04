@@ -953,6 +953,10 @@ function Device:SetObjectStringTag(handle, object_type, tag_name, value)
 	return self:SetObjectTag(handle, object_type, tag_name, value, #value)
 end
 
+local descriptor_buffer_info = VkDescriptorBufferInfoArray(1)
+local descriptor_image_info = VkDescriptorImageInfoArray(1)
+local descriptor_write = VkWriteDescriptorSetArray(1)
+
 function Device:UpdateDescriptorSet(type, descriptorSet, binding_index, ...)
 	if type == "acceleration_structure_khr" and self.ray_query_emulated then
 		local buffer = (...).buffer
@@ -975,7 +979,7 @@ function Device:UpdateDescriptorSet(type, descriptorSet, binding_index, ...)
 			logn("DEBUG: BUFFER UPDATE WITH NIL RANGE for " .. tostring(buffer))
 		end
 
-		local info = VkDescriptorBufferInfoArray(1)
+		local info = descriptor_buffer_info
 		info[0].buffer = buffer.ptr[0]
 		info[0].offset = 0
 		info[0].range = range or buffer.size
@@ -986,7 +990,7 @@ function Device:UpdateDescriptorSet(type, descriptorSet, binding_index, ...)
 		type == "sampled_image" or
 		type == "combined_image_sampler"
 	then
-		local info = VkDescriptorImageInfoArray(1)
+		local info = descriptor_image_info
 
 		if type == "storage_image" then
 			local imageView = assert(...)
@@ -1036,7 +1040,7 @@ function Device:UpdateDescriptorSet(type, descriptorSet, binding_index, ...)
 		descriptor_info = info
 		pImageInfo = info
 	elseif type == "sampler" then
-		local info = VkDescriptorImageInfoArray(1)
+		local info = descriptor_image_info
 		local sampler, fallback_sampler = ...
 		local sampler_handle = (sampler and sampler:IsValid() and sampler.ptr) and sampler.ptr[0] or nil
 
@@ -1070,7 +1074,7 @@ function Device:UpdateDescriptorSet(type, descriptorSet, binding_index, ...)
 		error("unsupported descriptor type: " .. tostring(type))
 	end
 
-	local descriptorWrites = VkWriteDescriptorSetArray(1)
+	local descriptorWrites = descriptor_write
 	descriptorWrites[0].sType = vulkan.vk.e.VkStructureType("write_descriptor_set")
 	descriptorWrites[0].dstSet = descriptorSet.ptr[0]
 	descriptorWrites[0].dstBinding = binding_index

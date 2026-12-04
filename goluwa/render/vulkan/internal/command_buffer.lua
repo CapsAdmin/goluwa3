@@ -23,16 +23,22 @@ local function normalize_bool(value)
 	return value ~= nil and value ~= false and value ~= 0
 end
 
-local function clone_state_value(value)
+local function copy_state_value(target, value)
 	if type(value) ~= "table" then return value end
 
-	local copy = {}
-
-	for key, entry in pairs(value) do
-		copy[key] = clone_state_value(entry)
+	if type(target) ~= "table" then
+		target = {}
+	else
+		for key in pairs(target) do
+			if value[key] == nil then target[key] = nil end
+		end
 	end
 
-	return copy
+	for key, entry in pairs(value) do
+		target[key] = copy_state_value(target[key], entry)
+	end
+
+	return target
 end
 
 local function state_value_equals(a, b)
@@ -81,7 +87,7 @@ local function should_apply_dynamic_state(self, key, value)
 
 	if cached ~= nil and state_value_equals(cached, value) then return false end
 
-	self.dynamic_state_cache[key] = clone_state_value(value)
+	self.dynamic_state_cache[key] = copy_state_value(cached or (self.dynamic_state_spare and self.dynamic_state_spare[key]), value)
 	return true
 end
 
@@ -327,6 +333,7 @@ function CommandBuffer:Begin(reusable)
 	self.bound_descriptor_sets = {}
 	self.bound_vertex_buffers = {}
 	self.bound_index_buffer = nil
+	self.dynamic_state_spare = self.dynamic_state_cache
 	self.dynamic_state_cache = {}
 	self.keepalive_resources = nil
 	self.recording_serial = (self.recording_serial or 0) + 1

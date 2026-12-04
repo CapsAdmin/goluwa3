@@ -224,7 +224,13 @@ local function read_back_pool(pool)
 	if scope_count == 0 then return end
 
 	local query_count = scope_count * 2
-	local data = ffi.new("uint64_t[?]", query_count * 2)
+
+	if not pool.gpu_timing_results or pool.gpu_timing_result_count < query_count * 2 then
+		pool.gpu_timing_results = ffi.new("uint64_t[?]", query_count * 2)
+		pool.gpu_timing_result_count = query_count * 2
+	end
+
+	local data = pool.gpu_timing_results
 	vulkan.lib.vkGetQueryPoolResults(
 		pool.device.ptr[0],
 		pool.ptr[0],
