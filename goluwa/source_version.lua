@@ -13,7 +13,7 @@ local function get_file(path)
 		for imported in text:gmatch("import%(\"(lua/[^\"]+)\"%)") do
 			local namespace, file = imported:match("^lua/([^/]+)/([^/]+)%.lua$")
 
-			if namespace ~= file then imports[#imports + 1] = imported end
+			if not namespace or namespace ~= file then imports[#imports + 1] = imported end
 		end
 
 		files[path] = {crc = crypto.CRC32(text), imports = imports}
