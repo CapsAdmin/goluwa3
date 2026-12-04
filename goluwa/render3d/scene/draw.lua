@@ -2361,7 +2361,7 @@ do
 			local buffer = render.CreateBuffer{
 				byte_size = MAX_STREAMS * 12,
 				buffer_usage = {"transfer_dst"},
-				memory_property = {"host_visible", "host_coherent"},
+				memory_property = {"host_visible", "host_coherent", "host_cached"},
 				label = "scene_draw.stream_demand",
 			}
 			entry = {buffer = buffer, counts = ffi.cast("uint32_t *", buffer:Map())}

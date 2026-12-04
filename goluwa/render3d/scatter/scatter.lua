@@ -155,7 +155,7 @@ local function get_buffers()
 		unit_counts_readback = render.CreateBuffer{
 			byte_size = 4 * scatter.MAX_UNITS * scatter.SURFACE_RING,
 			buffer_usage = {"transfer_dst"},
-			memory_property = {"host_visible", "host_coherent"},
+			memory_property = {"host_visible", "host_coherent", "host_cached"},
 			label = "scatter unit counts readback",
 		},
 		units = render.CreateBuffer{
@@ -2461,7 +2461,8 @@ local function collect_bakes(candidates, camera, reach, frame)
 			(
 				any_changed and
 				changed_visuals[surface.component]
-			) or
+			)
+			or
 			i % SURFACE_REFRESH_SLICES == slice
 		then
 			refresh_surface(surface)
