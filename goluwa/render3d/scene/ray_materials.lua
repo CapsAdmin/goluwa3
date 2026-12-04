@@ -40,7 +40,7 @@ local hit_lights = pvars.Setup2{
 }
 local hit_light_samples = pvars.Setup2{
 	key = "r_rt_hit_light_samples",
-	default = 2,
+	default = 1,
 	integer = true,
 	min = 0,
 	max = 8,

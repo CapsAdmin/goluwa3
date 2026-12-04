@@ -394,11 +394,11 @@ function scene_hits.GetGLSL(block_name, shared)
 			return open_sky;
 		}
 
-		vec3 scene_hit_probe_light(vec3 P, vec3 hit_N, vec3 specular_direction, vec3 dir, bool alpha_tested, vec3 diffuse_albedo, vec3 specular_albedo) {
+		vec3 scene_hit_probe_light(vec3 P, vec3 hit_N, vec3 specular_direction, vec3 dir, vec3 diffuse_albedo, vec3 specular_albedo) {
 			float weight;
 			vec4 specular_gi;
 			radiance_cache_lookup_at_hit = true;
-			vec4 gi = gi_sample_irradiance_pair(P, hit_N, hit_N, specular_direction, -dir, false, alpha_tested ? RADIANCE_CACHE_NO_VISIBILITY_RAYS : RADIANCE_CACHE_CONTRAST_VISIBILITY_RAYS, weight, specular_gi);
+			vec4 gi = gi_sample_irradiance_pair(P, hit_N, hit_N, specular_direction, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, weight, specular_gi);
 			radiance_cache_lookup_at_hit = false;
 
 			if (!gi_covers(P, weight)) {
@@ -420,12 +420,6 @@ function scene_hits.GetGLSL(block_name, shared)
 		vec3 scene_hit_deferred_sun_origin = vec3(0.0);
 		#endif
 
-		#ifdef SCENE_HIT_DEFER_PROBE_LIGHT
-		bool scene_hit_probe_light_deferred = false;
-		vec3 scene_hit_deferred_specular_direction;
-		vec3 scene_hit_deferred_diffuse_albedo;
-		vec3 scene_hit_deferred_specular_albedo;
-		#endif
 
 		// light from behind a transmissive hit enters its back face and, through a medium body, leaves its far side; a bounce takes the body's depth along the normal for every direction
 		vec3 scene_hit_back_light_origin(ray_material material, vec3 P, vec3 N, vec3 L, vec3 back_surface, float body_depth, bool body_walled, out vec3 light_origin) {
@@ -669,17 +663,7 @@ function scene_hits.GetGLSL(block_name, shared)
 			if (SCENE_HIT_GI_SHARE <= 0.0) return radiance;
 			#endif
 
-			vec3 specular_direction = hit_brdf_specular_direction(brdf, hit_N, -dir);
-
-			#ifdef SCENE_HIT_DEFER_PROBE_LIGHT
-			scene_hit_probe_light_deferred = true;
-			scene_hit_deferred_specular_direction = specular_direction;
-			scene_hit_deferred_diffuse_albedo = hit_brdf_ambient_diffuse(brdf);
-			scene_hit_deferred_specular_albedo = brdf.specular_albedo;
-			return radiance;
-			#else
-			return radiance + scene_hit_probe_light(P, hit_N, specular_direction, dir, scene_instance_alpha_tested(hit_instance), hit_brdf_ambient_diffuse(brdf), brdf.specular_albedo);
-			#endif
+			return radiance + scene_hit_probe_light(P, hit_N, hit_brdf_specular_direction(brdf, hit_N, -dir), dir, hit_brdf_ambient_diffuse(brdf), brdf.specular_albedo);
 		}
 
 		vec3 scene_radiance_through_air(vec3 radiance, vec3 origin, vec3 dir, float hit_t, float max_distance, float segment_pick) {

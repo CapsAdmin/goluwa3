@@ -221,12 +221,6 @@ local visibility_rays = pvars.Setup2{
 	enums = {"none", "relocated", "all"},
 	help = "probes checked with a ray: none, only the relocated ones, or all",
 }
-local contrast_ratio = pvars.Setup2{
-	key = "radiance_cache_contrast_ratio",
-	default = 4,
-	min = 0,
-	help = "the lookups of the probe rays' hits and of reflections trace a ray to the probes that are this many times brighter than the dimmest one that counts, the ones a thin wall can leak through. 0 traces all, a large number none",
-}
 local visibility_front_faces_only = pvars.Setup2{
 	key = "radiance_cache_visibility_front_faces_only",
 	default = false,
@@ -1033,12 +1027,9 @@ function radiance_cache.GetCommonGLSL()
 		#define RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT 0.02
 		#define RADIANCE_CACHE_VISIBILITY_MIN_SHARE 0.02
 		#define RADIANCE_CACHE_NO_VISIBILITY_RAYS 1e30
-		#define RADIANCE_CACHE_CONTRAST_VISIBILITY_RAYS 1e29
-		#define RADIANCE_CACHE_CONTRAST_SHARE 0.002
 		#define RADIANCE_CACHE_HIDDEN_LEAK_SHARE 0.5
 		#define RADIANCE_CACHE_HIDDEN_LEAK_RATIO 2.0
 		#define RADIANCE_CACHE_LOW_WEIGHT_FLOOR 0.4
-		float radiance_cache_contrast_reference = 0.0;
 		bool radiance_cache_all_hidden = false;
 
 		#ifdef RADIANCE_CACHE_VISIBILITY_RAYS
@@ -1133,9 +1124,7 @@ function radiance_cache.GetCommonGLSL()
 		#endif
 
 		bool radiance_cache_probe_needs_trace(float w, float luma, vec4 sum, float visibility_min_weight) {
-			return visibility_min_weight == RADIANCE_CACHE_CONTRAST_VISIBILITY_RAYS ?
-				luma > radiance_cache_data.radiance_cache_contrast_ratio * radiance_cache_contrast_reference && w * luma > RADIANCE_CACHE_CONTRAST_SHARE * luminance(sum.rgb) :
-				visibility_min_weight < RADIANCE_CACHE_NO_VISIBILITY_RAYS && (w >= visibility_min_weight || w * luma > RADIANCE_CACHE_VISIBILITY_MIN_SHARE * luminance(sum.rgb));
+			return visibility_min_weight < RADIANCE_CACHE_NO_VISIBILITY_RAYS && (w >= visibility_min_weight || w * luma > RADIANCE_CACHE_VISIBILITY_MIN_SHARE * luminance(sum.rgb));
 		}
 
 		vec4 radiance_cache_sample_cascade_pair(int c, vec3 P, vec3 N, vec3 L, vec3 L2, vec3 V, bool smooth_blend, float visibility_min_weight, out float weight, out vec4 second) {
@@ -1544,7 +1533,6 @@ function radiance_cache.GetProbeBlockLayout()
 		{"radiance_cache_strength", "float"},
 		{"radiance_cache_light_radius", "float"},
 		{"radiance_cache_cascade_blend", "float"},
-		{"radiance_cache_contrast_ratio", "float"},
 		{"radiance_cache_change_power", "float"},
 		{"radiance_cache_debug_scale", "float"},
 		{"radiance_cache_debug_probes", "int"},
@@ -1657,7 +1645,6 @@ function radiance_cache.WriteProbeBlock(self, block)
 	block.radiance_cache_strength = strength:Get()
 	block.radiance_cache_light_radius = light_radius:Get()
 	block.radiance_cache_cascade_blend = radiance_cache.CASCADE_BLEND
-	block.radiance_cache_contrast_ratio = contrast_ratio:Get()
 	block.radiance_cache_change_power = change_power:Get()
 	block.radiance_cache_debug_scale = debug_scale:Get()
 	block.radiance_cache_debug_probes = DEBUG_PROBES[debug_probes:Get()]

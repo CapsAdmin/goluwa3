@@ -998,8 +998,8 @@ local function pass_pick()
 end
 
 local BINDING_HIT_LIST = 14
-local BINDING_HIT_PROBE_LIGHT = 24
-local HIT_PROBE_LIGHT_RECORD_BYTES = 48
+local BINDING_HIT_SUN = 24
+local HIT_SUN_RECORD_BYTES = 32
 local HIT_LIST_HEADER_BYTES = 16
 local HIT_SHADE_LOCAL_SIZE = 64
 -- the hit list is dispatched as rows of this many groups, one row can not hold a full resolution frame's hits
@@ -1024,7 +1024,7 @@ local function get_hit_list(rays)
 			list.insert(
 				hit_list.retired,
 				{
-					buffer = hit_list.probe_light,
+					buffer = hit_list.sun,
 					frame = render.frame_serial + HIT_LIST_RETIRE_FRAMES,
 				}
 			)
@@ -1037,11 +1037,11 @@ local function get_hit_list(rays)
 			memory_property = {"device_local"},
 			label = "radiance_hit_list",
 		}
-		hit_list.probe_light = render.CreateBuffer{
-			byte_size = rays * HIT_PROBE_LIGHT_RECORD_BYTES,
+		hit_list.sun = render.CreateBuffer{
+			byte_size = rays * HIT_SUN_RECORD_BYTES,
 			buffer_usage = {"storage_buffer"},
 			memory_property = {"device_local"},
-			label = "radiance_hit_probe_light",
+			label = "radiance_hit_sun",
 		}
 	end
 
@@ -1089,16 +1089,16 @@ local HIT_LIST_GLSL = string.format(
 	BINDING_HIT_LIST
 )
 
-local function hit_probe_light_glsl(access)
+local function hit_sun_glsl(access)
 	return string.format(
-			[[
-	layout(std430, set = 0, binding = %d) %s buffer RadianceHitProbeLight {
+		[[
+	layout(std430, set = 0, binding = %d) %s buffer RadianceHitSun {
 		uvec4 records[];
-	} radiance_hit_probe_light;
+	} radiance_hit_sun;
 ]],
-			BINDING_HIT_PROBE_LIGHT,
-			access
-		) .. glsl_common.GetOctahedralGLSL()
+		BINDING_HIT_SUN,
+		access
+	)
 end
 
 local function bind_hit_list(self, desc)
@@ -1113,10 +1113,10 @@ local function bind_hit_list(self, desc)
 	self:UpdateDescriptorSet(
 		"storage_buffer",
 		desc,
-		BINDING_HIT_PROBE_LIGHT,
+		BINDING_HIT_SUN,
 		0,
-		hit_list.probe_light,
-		hit_list.probe_light:GetSize()
+		hit_list.sun,
+		hit_list.sun:GetSize()
 	)
 end
 
@@ -1698,7 +1698,7 @@ local function pass_hit_shade()
 		StorageBuffers = {
 			{binding_index = BINDING_EMITTERS},
 			{binding_index = BINDING_HIT_LIST},
-			{binding_index = BINDING_HIT_PROBE_LIGHT},
+			{binding_index = BINDING_HIT_SUN},
 		},
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		OnPreDraw = function(self, cmd, frame, desc)
@@ -1706,8 +1706,8 @@ local function pass_hit_shade()
 			bind_hit_list(self, desc)
 		end,
 		OnDraw = dispatch_hit_list,
-		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_probe_light_glsl("writeonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
-		Shader = "#define SCENE_HIT_DEFER_PROBE_LIGHT\n#define SCENE_HIT_DEFER_SUN_SHADOW\n" .. candidate_glsl(2) .. [[
+		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_sun_glsl("writeonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		Shader = "#define SCENE_HIT_DEFER_SUN_SHADOW\n" .. candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
 				vec3 L = shade_scene_hit(origin, dir, reflected ? offset_z_roughness.y : 1.0, t, instance, primitive, barycentrics);
@@ -1722,64 +1722,9 @@ local function pass_hit_shade()
 					tint = restir_hit_tint;
 				}
 
-				vec3 diffuse = scene_hit_deferred_diffuse_albedo;
-				vec3 specular = scene_hit_deferred_specular_albedo;
 				vec3 sun_offset = scene_hit_deferred_sun_origin - (origin + dir * t);
-				radiance_hit_probe_light.records[index * 3u] = uvec4(packSnorm2x16(oct_encode(scene_hit_deferred_specular_direction)), packHalf2x16(diffuse.rg), packHalf2x16(vec2(diffuse.b, specular.r)), packHalf2x16(specular.gb));
-				radiance_hit_probe_light.records[index * 3u + 1u] = uvec4(packHalf2x16(tint.rg), packHalf2x16(vec2(tint.b, sun_offset.z)), scene_hit_probe_light_deferred ? 1u : 0u, packHalf2x16(sun_offset.xy));
-				radiance_hit_probe_light.records[index * 3u + 2u] = uvec4(floatBitsToUint(scene_hit_deferred_sun), 0u);
-			}
-		]],
-	}
-end
-
-local function pass_hit_probe_light()
-	return {
-		Name = "radiance_hit_probe_light",
-		ComputePass = true,
-		LocalSize = {x = HIT_SHADE_LOCAL_SIZE, y = 1, z = 1},
-		StorageImages = list.extend(
-			trace_record_images("readonly"),
-			{
-				input("out_b", "rgba16f", "radiance_candidates", "restir_candidate_radiance"),
-				input("out_d", "rgba16f", "radiance_candidates", "restir_candidate_specular"),
-			}
-		),
-		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
-		StorageBuffers = {
-			{binding_index = BINDING_EMITTERS},
-			{binding_index = BINDING_HIT_LIST},
-			{binding_index = BINDING_HIT_PROBE_LIGHT},
-		},
-		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
-		OnPreDraw = function(self, cmd, frame, desc)
-			bind_scene(self, cmd, frame, desc)
-			bind_hit_list(self, desc)
-		end,
-		OnDraw = dispatch_hit_list,
-		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_probe_light_glsl("readonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
-		Shader = candidate_glsl(2) .. [[
-			void main() {
-				]] .. HIT_RECORD_GLSL .. [[
-				uvec4 r1 = radiance_hit_probe_light.records[index * 3u + 1u];
-
-				if (r1.z == 0u) return;
-
-				uvec4 r0 = radiance_hit_probe_light.records[index * 3u];
-				vec2 diffuse_rg = unpackHalf2x16(r0.y);
-				vec2 diffuse_b_specular_r = unpackHalf2x16(r0.z);
-				vec2 specular_gb = unpackHalf2x16(r0.w);
-				scene_triangle tri = scene_hit_tri(instance, primitive);
-				vec3 hit_N = dot(dir, -tri.normal) > 0.0 ? tri.normal : -tri.normal;
-				vec3 light = scene_hit_probe_light(origin + dir * t, hit_N, oct_decode(unpackSnorm2x16(r0.x)), dir, scene_instance_alpha_tested(instance), vec3(diffuse_rg, diffuse_b_specular_r.x), vec3(diffuse_b_specular_r.y, specular_gb));
-
-				if (reflected) {
-					imageStore(out_d, pos, vec4(radiance_store(radiance_load(imageLoad(out_d, pos).rgb) + light), 0.0));
-					return;
-				}
-
-				vec3 tint = vec3(unpackHalf2x16(r1.x), unpackHalf2x16(r1.y).x);
-				imageStore(out_b, pos, vec4(radiance_store(max(radiance_load(imageLoad(out_b, pos).rgb) + tint * light, vec3(0.0))), 0.0));
+				radiance_hit_sun.records[index * 2u] = uvec4(packHalf2x16(tint.rg), packHalf2x16(vec2(tint.b, sun_offset.z)), packHalf2x16(sun_offset.xy), 0u);
+				radiance_hit_sun.records[index * 2u + 1u] = uvec4(floatBitsToUint(scene_hit_deferred_sun), 0u);
 			}
 		]],
 	}
@@ -1801,7 +1746,7 @@ local function pass_hit_sun_shadow()
 		StorageBuffers = {
 			{binding_index = BINDING_EMITTERS},
 			{binding_index = BINDING_HIT_LIST},
-			{binding_index = BINDING_HIT_PROBE_LIGHT},
+			{binding_index = BINDING_HIT_SUN},
 		},
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
 		OnPreDraw = function(self, cmd, frame, desc)
@@ -1809,16 +1754,16 @@ local function pass_hit_sun_shadow()
 			bind_hit_list(self, desc)
 		end,
 		OnDraw = dispatch_hit_list,
-		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_probe_light_glsl("readonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_sun_glsl("readonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
-				vec3 sun = uintBitsToFloat(radiance_hit_probe_light.records[index * 3u + 2u].xyz);
+				vec3 sun = uintBitsToFloat(radiance_hit_sun.records[index * 2u + 1u].xyz);
 
 				if (sun == vec3(0.0)) return;
 
-				uvec4 r1 = radiance_hit_probe_light.records[index * 3u + 1u];
-				vec3 sun_origin = origin + dir * t + vec3(unpackHalf2x16(r1.w), unpackHalf2x16(r1.y).y);
+				uvec4 r1 = radiance_hit_sun.records[index * 2u];
+				vec3 sun_origin = origin + dir * t + vec3(unpackHalf2x16(r1.z), unpackHalf2x16(r1.y).y);
 
 				if (!scene_hit_visible(sun_origin, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), SCENE_HIT_MAX_DISTANCE)) return;
 
@@ -3399,7 +3344,6 @@ return RenderPass.RegisterPass{
 		pass_rays(),
 		pass_trace(),
 		pass_hit_shade(),
-		pass_hit_probe_light(),
 		pass_hit_sun_shadow(),
 		pass_candidates(),
 		pass_specular_emitters(),
