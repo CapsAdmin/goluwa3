@@ -5,6 +5,7 @@ local furniture = import("lua/props/furniture.lua")
 local bays = import("lua/props/house/bays.lua")
 local ornament = import("lua/props/house/ornament.lua")
 local roofs = import("lua/props/house/roofs.lua")
+local entrance = import("lua/props/house/entrance.lua")
 -- the solid core of the upper floors starts this far behind the street front, so loggias and windows have room in front of it
 local CORE = 1.3
 local RETURN = 0.3
@@ -175,6 +176,32 @@ local STYLES = {
 		ornament = {surrounds = 1, shutters = 1, cornices = 1},
 	},
 }
+local ENTRANCES = {
+	"steps",
+	"steps",
+	"steps_gap",
+	"steps_gap",
+	"ramp_steps",
+	"ramp_steps",
+	"apron",
+	"platform",
+}
+local FINISHES = {
+	{{"terrazzo_white", 1}},
+	{{"granite_light", 1}},
+	{{"granite_black", 1}},
+	{{"granite_pink", 1}},
+	{{"tile_red", 1}},
+	{{"granite_black", 0.3}, {"tile_red", 0.4}, {"granite_black", 0.3}},
+	{
+		{"granite_black", 0.28},
+		{"terrazzo_yellow", 0.04},
+		{"tile_red", 0.36},
+		{"terrazzo_yellow", 0.04},
+		{"granite_black", 0.28},
+	},
+	{{"tile_red", 0.3}, {"granite_black", 0.4}, {"tile_red", 0.3}},
+}
 local ORNAMENT = {
 	"surrounds",
 	"shutters",
@@ -218,6 +245,14 @@ local function resolve(config, rng)
 	c.openings = c.openings or openings
 	c.overhang = c.overhang or overhang
 	c.strip = c.strip or strip
+	local door = rng:Fork("entrance_style")
+	local entrance_kind = door:Choose(ENTRANCES)
+	local finish = door:Choose(FINISHES)
+
+	if c.ramp == 0 and entrance_kind == "steps_gap" then entrance_kind = "steps" end
+
+	c.entrance = c.entrance or entrance_kind
+	c.step_finish = c.step_finish or finish
 
 	if not c.fronts then
 		c.fronts = {}
@@ -266,6 +301,8 @@ props.AddGenerator(
 			parapet = 0.9,
 			roof = false,
 			sign = true,
+			entrance = false,
+			step_finish = false,
 			material = false,
 			trim_material = false,
 			accent_material = false,
@@ -333,6 +370,17 @@ props.AddGenerator(
 				rng = rng,
 				m = m,
 				collision = Collision.New(),
+				Mesh = function(material)
+					local key = "finish:" .. material
+
+					if not m[key] then
+						m[key] = MeshBuilder.New()
+						order[#order + 1] = key
+						materials[key] = material
+					end
+
+					return m[key]
+				end,
 				W = W,
 				D = D,
 				CORE = CORE,
@@ -382,15 +430,7 @@ props.AddGenerator(
 			m.walls:Box(0, (plinth + G) / 2, D - 0.15, inner, G - plinth, 0.3, 0, tile)
 			collision:Box(0, (config.opening + G) / 2, D / 2, inner, G - config.opening, D)
 			collision:Box(0, (plinth + G) / 2, D - 0.15, inner, G - plinth, 0.3)
-			local step_h = plinth / config.steps
-			local left, right = -inner / 2, inner / 2 - config.ramp
-
-			for k = 1, config.steps do
-				local z = -(config.steps - k + 0.5) * 0.3
-				m.floor:Box((left + right) / 2, k * step_h / 2, z, right - left, k * step_h, 0.3, 0.004, tile)
-				collision:Box((left + right) / 2, k * step_h / 2, z, right - left, k * step_h, 0.3)
-			end
-
+			anchors.entrance = entrance.Add(h, config.entrance, config.step_finish)
 			local y0, y1 = config.opening + 0.06, G - 0.1
 			anchors.sign = {y0 = y0, y1 = y1, width = W - 0.1, z = -0.1}
 
@@ -486,7 +526,6 @@ props.AddGenerator(
 				pier = pier,
 				inner = inner,
 				width = W,
-				ramp = config.ramp,
 			}
 			local parts = {}
 

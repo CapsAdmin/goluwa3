@@ -17,7 +17,31 @@ function house_dressing.Dress(config, place, rng)
 	local attach = props.Build("tube_house", config).anchors
 	local layout = attach.layout
 
-	place("street", "ramp_house", layout.inner / 2 - layout.ramp / 2, nil, 0, 0)
+	for _, spot in ipairs(attach.entrance) do
+		if spot[5] == "gap" then
+			place(
+				"street",
+				"ramp_house",
+				spot[1],
+				nil,
+				spot[6],
+				0,
+				{width = spot[2], depth = spot[3], height = spot[4]}
+			)
+		elseif rng:Next() < 0.65 then
+			local kind = rng:Choose{"plank", "grate"}
+			place(
+				"street",
+				"step_ramp_" .. kind,
+				spot[1],
+				nil,
+				spot[6],
+				rng:Range(-4, 4),
+				{kind = kind, width = spot[2], run = spot[3], rise = spot[4]}
+			)
+		end
+	end
+
 	place(
 		"building",
 		rng:Choose(DOORS),

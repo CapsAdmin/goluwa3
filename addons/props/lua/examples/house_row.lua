@@ -17,19 +17,47 @@ local LENGTH = 64
 local PATH = {start = {-LENGTH / 2, 0}, heading = 0, {length = LENGTH}}
 local path = street.Path(PATH)
 local rad = math.rad
+local BANDED = {{"granite_black", 0.3}, {"tile_red", 0.4}, {"granite_black", 0.3}}
+local STRIPED = {
+	{"granite_black", 0.28},
+	{"terrazzo_yellow", 0.04},
+	{"tile_red", 0.36},
+	{"terrazzo_yellow", 0.04},
+	{"granite_black", 0.28},
+}
 local LINEUP = {
-	{style = "box", material = "plaster_blue"},
-	{style = "neoclassic"},
-	{style = "tower"},
-	{style = "brick"},
-	{style = "spire", width = 3.6},
-	{style = "aframe", width = 5},
-	{style = "plain"},
-	{style = "french"},
-	{style = "iron"},
-	{style = "old"},
-	{style = "glass"},
-	{style = "plain", roof = "setback_gable"},
+	{
+		style = "box",
+		material = "plaster_blue",
+		entrance = "steps",
+		step_finish = BANDED,
+	},
+	{style = "neoclassic", entrance = "ramp_steps", step_finish = STRIPED},
+	{style = "tower", entrance = "apron", step_finish = {{"tile_red", 1}}},
+	{style = "brick", entrance = "platform", step_finish = {{"granite_black", 1}}},
+	{
+		style = "spire",
+		width = 3.6,
+		entrance = "steps_gap",
+		step_finish = {{"granite_pink", 1}},
+	},
+	{
+		style = "aframe",
+		width = 5,
+		entrance = "steps",
+		step_finish = {{"terrazzo_white", 1}},
+	},
+	{style = "plain", entrance = "ramp_steps", step_finish = {{"granite_light", 1}}},
+	{style = "french", entrance = "platform", step_finish = BANDED},
+	{style = "iron", entrance = "apron", step_finish = STRIPED},
+	{style = "old", entrance = "steps_gap", step_finish = {{"tile_red", 1}}},
+	{style = "glass", entrance = "steps", step_finish = {{"granite_black", 1}}},
+	{
+		style = "plain",
+		roof = "setback_gable",
+		entrance = "steps",
+		step_finish = STRIPED,
+	},
 }
 
 if _G.house_row then _G.house_row:Remove() end
