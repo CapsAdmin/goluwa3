@@ -2716,100 +2716,115 @@ function draw.IsEyeNearHeightShell(eye)
 	return false
 end
 
-local batch_tables = setmetatable({}, {__mode = "k"})
-
 function draw.IsCulled()
 	return frame_state.frame == system.GetFrameNumber()
 end
 
-local function draw_variants(gbuffer_instancing, kind, name, displaced)
-	local buffers = buffer_sets[kind]
-	local cmd = render.GetCommandBuffer()
-	local group_size = buffers.command_capacity * COMMAND_SIZE
-	local count = frame_state.group_counts[kind] + (kind == 0 and CLUSTER_COMMANDS or 0)
-	local drawn = frame_state.drawn[kind]
+do
+	local pipeline_common = import("goluwa/render/vulkan/pipeline_common.lua")
+	local batch_tables = setmetatable({}, {__mode = "k"})
+	local sampler_batch_tables = {}
+	local DEFAULT_SAMPLER_KEY = {}
 
-	for variant = 0, VARIANTS - 1 do
-		if
-			drawn[variant] and
-			(
-				displaced == nil or
+	local function draw_variants(gbuffer_instancing, kind, name, displaced)
+		local buffers = buffer_sets[kind]
+		local cmd = render.GetCommandBuffer()
+		local group_size = buffers.command_capacity * COMMAND_SIZE
+		local count = frame_state.group_counts[kind] + (kind == 0 and CLUSTER_COMMANDS or 0)
+		local drawn = frame_state.drawn[kind]
+
+		for variant = 0, VARIANTS - 1 do
+			if
+				drawn[variant] and
 				(
+					displaced == nil or
 					(
-						draw.GetVariantShape(variant) ~= draw.SHAPE_PLAIN and
-						draw.GetVariantShape(variant) ~= draw.SHAPE_IDS
-					)
-					or
-					bit.band(draw.GetVariantBits(variant), shader_features.TERRAIN) ~= 0
-				) == displaced
-			)
-		then
-			local pipeline = render3d.GetPipelineVariant(name, variant)
-			local batch_table = batch_tables[pipeline]
+						(
+							draw.GetVariantShape(variant) ~= draw.SHAPE_PLAIN and
+							draw.GetVariantShape(variant) ~= draw.SHAPE_IDS
+						)
+						or
+						bit.band(draw.GetVariantBits(variant), shader_features.TERRAIN) ~= 0
+					) == displaced
+				)
+			then
+				local pipeline = render3d.GetPipelineVariant(name, variant)
+				local batch_table = batch_tables[pipeline]
 
-			if not batch_table then
-				batch_table = gbuffer_instancing.NewBatchTable(pipeline.name .. "_scene_groups", group_changes)
-				batch_tables[pipeline] = batch_table
-			end
+				if not batch_table then
+					local key = pipeline_common.get_sampler_config_hash(pipeline.sampler_config)
 
-			pipeline.draw_batches_address = batch_table:Update(pipeline, groups, draw.group_serial)
-			pipeline.draw_instances_address = buffers.worlds_address
-			pipeline.draw_prev_instances_address = buffers.prev_worlds_address
-			pipeline.draw_thicknesses_address = buffers.thicknesses_address
-			cmd:BindIndexBuffer(index_pool.GetBuffer(), 0, "uint32")
+					if key == nil then key = DEFAULT_SAMPLER_KEY end
 
-			for sided = 0, 1 do
-				local set = variant * 2 + sided
-				pipeline.draw_groups_address = buffers.draw_groups_address + set * buffers.command_capacity * 4
+					batch_table = sampler_batch_tables[key]
 
-				if pipeline.visibility then
-					visibility.AddContext(pipeline, buffers.commands_address + set * group_size, set)
+					if not batch_table then
+						batch_table = gbuffer_instancing.NewBatchTable(name .. "_scene_groups", group_changes)
+						sampler_batch_tables[key] = batch_table
+					end
+
+					batch_tables[pipeline] = batch_table
 				end
 
-				pipeline:UploadConstants()
-				cmd:SetCullMode(sided == 0 and orientation.CULL_MODE or "none")
-				cmd:DrawIndexedIndirectCount(buffers.commands, set * group_size, buffers.counts, set * 4, count, COMMAND_SIZE)
+				pipeline.draw_batches_address = batch_table:Update(pipeline, groups, draw.group_serial)
+				pipeline.draw_instances_address = buffers.worlds_address
+				pipeline.draw_prev_instances_address = buffers.prev_worlds_address
+				pipeline.draw_thicknesses_address = buffers.thicknesses_address
+				cmd:BindIndexBuffer(index_pool.GetBuffer(), 0, "uint32")
+
+				for sided = 0, 1 do
+					local set = variant * 2 + sided
+					pipeline.draw_groups_address = buffers.draw_groups_address + set * buffers.command_capacity * 4
+
+					if pipeline.visibility then
+						visibility.AddContext(pipeline, buffers.commands_address + set * group_size, set)
+					end
+
+					pipeline:UploadConstants()
+					cmd:SetCullMode(sided == 0 and orientation.CULL_MODE or "none")
+					cmd:DrawIndexedIndirectCount(buffers.commands, set * group_size, buffers.counts, set * 4, count, COMMAND_SIZE)
+				end
 			end
 		end
 	end
-end
 
-function draw.Draw(gbuffer_instancing, name, displaced)
-	if
-		frame_state.frame ~= system.GetFrameNumber() or
-		(
-			frame_state.counts[0] == 0 and
-			not frame_state.streaming
-		)
-	then
-		return false
+	function draw.Draw(gbuffer_instancing, name, displaced)
+		if
+			frame_state.frame ~= system.GetFrameNumber() or
+			(
+				frame_state.counts[0] == 0 and
+				not frame_state.streaming
+			)
+		then
+			return false
+		end
+
+		gpu_culling.MarkMainViewDrawn()
+		draw_variants(gbuffer_instancing, 0, name, displaced)
+		return true
 	end
 
-	gpu_culling.MarkMainViewDrawn()
-	draw_variants(gbuffer_instancing, 0, name, displaced)
-	return true
-end
+	function draw.GetTranslucentRangeAddress()
+		if frame_state.frame ~= system.GetFrameNumber() or frame_state.counts[1] == 0 then
+			return 0
+		end
 
-function draw.GetTranslucentRangeAddress()
-	if frame_state.frame ~= system.GetFrameNumber() or frame_state.counts[1] == 0 then
-		return 0
+		return frame_state.translucent_range
 	end
 
-	return frame_state.translucent_range
-end
-
-function draw.HasRefractiveRows()
-	return refractive_count > 0
-end
-
-function draw.DrawTranslucent(gbuffer_instancing, name)
-	if frame_state.frame ~= system.GetFrameNumber() or frame_state.counts[1] == 0 then
-		return false
+	function draw.HasRefractiveRows()
+		return refractive_count > 0
 	end
 
-	gpu_timing.SetInfo(render3d.translucent_scope, "store_slots", frame_state.counts[1])
-	draw_variants(gbuffer_instancing, 1, name, nil)
-	return true
+	function draw.DrawTranslucent(gbuffer_instancing, name)
+		if frame_state.frame ~= system.GetFrameNumber() or frame_state.counts[1] == 0 then
+			return false
+		end
+
+		gpu_timing.SetInfo(render3d.translucent_scope, "store_slots", frame_state.counts[1])
+		draw_variants(gbuffer_instancing, 1, name, nil)
+		return true
+	end
 end
 
 local shadow_pipeline
