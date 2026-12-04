@@ -977,7 +977,6 @@ end
 local function pass_probe_debug()
 	return {
 		Name = "radiance_cache_probe_debug",
-		LazyFramebuffers = true,
 		IsEnabled = function()
 			return radiance_cache.GetDebugProbes() ~= 0
 		end,
@@ -1194,7 +1193,6 @@ local function pass_scene_debug()
 
 	return {
 		Name = "radiance_cache_scene_debug",
-		LazyFramebuffers = true,
 		IsEnabled = function()
 			return radiance_cache.GetDebugSceneMode() ~= 0
 		end,

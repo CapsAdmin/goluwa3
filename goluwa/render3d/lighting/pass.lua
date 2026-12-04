@@ -721,7 +721,6 @@ return RenderPass.RegisterPass{
 		},
 		{
 			Name = "lighting_albedo",
-			LazyFramebuffers = true,
 			Fallback = true,
 			ComputePass = true,
 			ColorFormat = {

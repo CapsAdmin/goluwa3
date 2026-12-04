@@ -7,7 +7,6 @@ local passes = {
 	{
 		Name = "effects_post_layer",
 		Resolution = "internal",
-		LazyFramebuffers = true,
 		IsEnabled = translucent_extras.IsPostActive,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		DepthFormat = gbuffer_layout.DEPTH_FORMAT,
@@ -32,7 +31,6 @@ table.insert(
 		Name = "effects_post",
 		ComputePass = true,
 		StorageImages = {{Attachment = "color"}},
-		LazyFramebuffers = true,
 		IsEnabled = translucent_extras.IsPostActive,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		UniformBuffers = {

@@ -718,7 +718,6 @@ list.insert(
 			{"r32g32b32a32_sfloat", {"water_distance", "rgba"}},
 		},
 		FramebufferCount = 2,
-		LazyFramebuffers = true,
 		RayGeneration = RAY_QUERY and scene_hits.GetRayGeneration(reorder_pvar:Get()) or nil,
 		StorageImages = {
 			{
@@ -2612,7 +2611,6 @@ list.insert(
 		NeedsWater = true,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		FramebufferCount = 2,
-		LazyFramebuffers = true,
 		UniformBuffers = {
 			{
 				Name = "water_resolve_data",

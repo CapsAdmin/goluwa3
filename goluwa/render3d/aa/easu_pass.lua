@@ -25,7 +25,6 @@ return RenderPass.RegisterPass{
 			Name = "easu",
 			ComputePass = true,
 			StorageImages = {{Attachment = "color"}},
-			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			UniformBuffers = {
 				{

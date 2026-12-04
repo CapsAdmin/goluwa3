@@ -78,6 +78,7 @@ local function create_pipeline(config, internal_resolution)
 	config.VisibilityBits = nil
 	config.NeedsWater = nil
 	config.NeedsOcean = nil
+	config.LazyFramebuffers = true
 	local pipeline = compute_pass and
 		EasyPipelineCompute.New(config) or
 		EasyPipelineGraphics.New(config)

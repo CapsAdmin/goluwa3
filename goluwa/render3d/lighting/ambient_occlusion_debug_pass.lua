@@ -17,7 +17,6 @@ return RenderPass.RegisterPass{
 			ComputePass = true,
 			StorageImages = {{Attachment = "color"}},
 			Resolution = "internal",
-			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			UniformBuffers = {
 				{

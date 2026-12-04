@@ -19,7 +19,6 @@ return RenderPass.RegisterPass{
 			ComputePass = true,
 			StorageImages = {{Attachment = "color"}},
 			Resolution = "internal",
-			LazyFramebuffers = true,
 			IsEnabled = function()
 				return air_grid.GetDebugView() ~= 0
 			end,

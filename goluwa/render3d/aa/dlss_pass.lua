@@ -58,7 +58,6 @@ return RenderPass.RegisterPass{
 				{Attachment = "specular_motion"},
 			},
 			Resolution = "internal",
-			LazyFramebuffers = true,
 			IsEnabled = is_ray_reconstruction,
 			ColorFormat = {
 				{"r16g16b16a16_sfloat", {"diffuse_albedo", "rgba"}},

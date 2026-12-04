@@ -41,7 +41,6 @@ return RenderPass.RegisterPass{
 			Name = "edge_aa_edges",
 			ComputePass = true,
 			StorageImages = {{Attachment = "color"}},
-			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			UniformBuffers = {
 				{
@@ -100,7 +99,6 @@ return RenderPass.RegisterPass{
 			Name = "edge_aa_weights",
 			ComputePass = true,
 			StorageImages = {{Attachment = "color"}},
-			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			UniformBuffers = {
 				{
@@ -227,7 +225,6 @@ return RenderPass.RegisterPass{
 			Name = "edge_aa",
 			ComputePass = true,
 			StorageImages = {{Attachment = "color"}},
-			LazyFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 			FramebufferCount = 2,
 			UniformBuffers = {
