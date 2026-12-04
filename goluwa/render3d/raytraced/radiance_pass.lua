@@ -18,6 +18,7 @@ local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local radiance = import("goluwa/render3d/raytraced/radiance.lua")
+local shared_block = import("goluwa/render3d/core/shared_block.lua")
 local BINDING_EMITTERS = 13
 local SCENE_BINDINGS = {scene = 10, hit = 30, materials = 11, light_grid = 12}
 -- decals float a hair above the surface they decorate, rays from that surface would hit their undersides
@@ -51,6 +52,181 @@ local function get_excess_grid()
 
 	return state.excess_grid
 end
+
+local function write_restir_filter(self, block, filter_iteration)
+	if not filter_iteration then return end
+
+	local current = system.GetFrameNumber() % 2 + 1
+	block.filter_step = 2 ^ filter_iteration
+	block.filter_source_tex = self:GetTextureIndex(
+		filter_iteration == 0 and
+			attachment("radiance_accumulate", current, 1) or
+			attachment(filter_name(filter_iteration - 1), 1, 1)
+	)
+	block.filter_specular_source_tex = self:GetTextureIndex(
+		filter_iteration == 0 and
+			attachment("radiance_accumulate", current, 4) or
+			attachment(filter_name(filter_iteration - 1), 1, 3)
+	)
+end
+
+local function write_restir(self, block, trace)
+	local frame = system.GetFrameNumber()
+	surface_weather.WriteRainSurfaceBlock(self, block)
+	local current = frame % 2 + 1
+	local previous = (frame + 1) % 2 + 1
+	block.blue_noise_tex = self:GetTextureIndex(
+		assert(
+			assets.GetTexture("textures/render/blue_noise.lua"),
+			"the blue noise texture is not registered"
+		)
+	)
+	block.frame = frame % 65536
+	local trace_pipeline = render3d.pipelines.radiance_temporal
+	local accumulate_pipeline = render3d.pipelines.radiance_accumulate
+
+	if
+		trace_pipeline.restir_framebuffers ~= trace_pipeline.framebuffers or
+		accumulate_pipeline.restir_framebuffers ~= accumulate_pipeline.framebuffers
+	then
+		trace_pipeline.restir_framebuffers = trace_pipeline.framebuffers
+		accumulate_pipeline.restir_framebuffers = accumulate_pipeline.framebuffers
+		radiance.ResetHistory()
+	end
+
+	block.history_valid = render3d.ShouldUseLastFrameHistory() and
+		frame > radiance.GetResetFrame()
+		and
+		1 or
+		0
+	local camera = render3d.GetCamera()
+	local viewport = camera:GetViewport()
+	block.jitter_shift[0] = (render3d.previous_jitter.x - camera:GetJitter().x) / viewport.w
+	block.jitter_shift[1] = (render3d.previous_jitter.y - camera:GetJitter().y) / viewport.h
+	local prev_view = render3d.GetPreviousViewMatrix() or camera:BuildViewMatrix()
+	local prev_projection = render3d.GetPreviousProjectionMatrix() or camera:BuildProjectionMatrix()
+	prev_view:CopyToFloatPointer(block.prev_view)
+	prev_projection:CopyToFloatPointer(block.prev_projection)
+	block.temporal = radiance.temporal:Get() and not render3d.IsDenoisingBypassed() and 1 or 0
+	block.max_history = radiance.max_history:Get()
+	block.permutation = radiance.permutation:Get() and 1 or 0
+	block.history_cap = radiance.GetHistoryCap()
+	local changed = radiance.GetChangedLights()
+	block.changed_light_count = #changed
+
+	for i, light in ipairs(changed) do
+		block.changed_lights[i - 1][0] = light.x
+		block.changed_lights[i - 1][1] = light.y
+		block.changed_lights[i - 1][2] = light.z
+		block.changed_lights[i - 1][3] = light.radius
+		block.changed_light_intensities[i - 1][0] = light.intensity
+		block.changed_light_intensities[i - 1][1] = light.age
+	end
+
+	block.filter_luminance = radiance.filter_luminance:Get()
+	block.hit_gi_share = radiance.hit_gi_share:Get()
+	block.guided = radiance.guided:Get()
+	block.clamp = radiance.clamp:Get()
+	block.excess_accumulation = radiance.excess_accumulation:Get()
+	block.excess_cell = radiance.excess_cell:Get()
+	block.excess_grid = get_excess_grid():GetDeviceAddress()
+	assert(block.excess_accumulation > 0, "radiance_excess_accumulation must be above 0")
+	assert(block.excess_cell > 0, "radiance_excess_cell must be above 0")
+	block.ray_share = radiance.GetRayShare()
+	block.traced_tex = self:GetTextureIndex(attachment("radiance_rays", 1, 1))
+	block.rays_smooth = radiance.rays_smooth:Get()
+	block.rays_disocclusion = radiance.rays_disocclusion:Get() and 1 or 0
+	block.rays_edges = radiance.rays_edges:Get()
+	block.boiling_filter = radiance.boiling_filter:Get()
+	block.spatial = radiance.spatial:Get() and 1 or 0
+	block.spatial_samples = radiance.spatial_samples:Get()
+	block.spatial_radius = radiance.spatial_radius:Get()
+	block.visibility = radiance.visibility:Get() and 1 or 0
+	block.temporal_search = radiance.temporal_search:Get() and 1 or 0
+	block.disocclusion_samples = radiance.disocclusion_samples:Get()
+	block.spatial_retries = radiance.spatial_retries:Get()
+	block.validation = radiance.validation:Get() and 1 or 0
+	block.accumulation = render3d.IsDenoisingBypassed() and 1 or radiance.accumulation:Get()
+	block.edge_accumulation = render3d.IsDenoisingBypassed() and 1 or radiance.edge_accumulation:Get()
+	block.sticky_pick = radiance.sticky_pick:Get() and 1 or 0
+	block.pick_tex = self:GetTextureIndex(attachment("radiance_pick", 1, 1))
+	assert(block.edge_accumulation > 0, "radiance_edge_accumulation must be above 0")
+	block.filter_enabled = radiance.filter:Get() and not render3d.IsDenoisingBypassed() and 1 or 0
+	block.reservoir_a_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 1))
+	block.reservoir_b_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 2))
+	block.reservoir_c_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 3))
+	block.geometry_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 4))
+	block.receiver_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 5))
+	-- the history is last frame's spatial output, read before the spatial pass rewrites it: a sample one pixel found spreads to its neighbours and stays
+	block.history_a_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 2))
+	block.history_b_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 3))
+	block.history_c_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 4))
+	block.history_geometry_tex = self:GetTextureIndex(attachment("radiance_temporal", previous, 4))
+	block.history_geometric_normal_tex = self:GetTextureIndex(attachment("radiance_temporal", previous, 6))
+	block.history_receiver_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 5))
+	-- last frame's raw estimate, read before the spatial pass rewrites it: feeding back the denoised output makes every bounce wait on its history
+	block.screen_gi_tex = block.history_valid == 1 and
+		self:GetTextureIndex(attachment("radiance_spatial", 1, 1)) or
+		-1
+	block.screen_geometry_tex = self:GetTextureIndex(attachment("radiance_temporal", previous, 4))
+	block.candidate_a_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 1))
+	block.candidate_b_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 2))
+	block.candidate_c_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 3))
+	block.raw_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 1))
+	block.raw_effective_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 6))
+	block.accum_tex = self:GetTextureIndex(attachment("radiance_accumulate", current, 1))
+	block.accum_moments_tex = self:GetTextureIndex(attachment("radiance_accumulate", current, 2))
+	block.accum_history_tex = self:GetTextureIndex(attachment("radiance_accumulate", previous, 1))
+	block.accum_history_moments_tex = self:GetTextureIndex(attachment("radiance_accumulate", previous, 2))
+	block.accum_history_irradiance_tex = self:GetTextureIndex(attachment("radiance_accumulate", previous, 3))
+	block.raw_specular_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 7))
+	block.candidate_specular_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 4))
+	block.specular_reuse = radiance.specular_reuse:Get() and 1 or 0
+	block.accum_history_specular_tex = self:GetTextureIndex(attachment("radiance_accumulate", previous, 4))
+	block.accum_tracking_tex = self:GetTextureIndex(attachment("radiance_accumulate", current, 5))
+	block.accum_history_tracking_tex = self:GetTextureIndex(attachment("radiance_accumulate", previous, 5))
+	block.candidate_hit_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 5))
+	block.specular_tracking = radiance.specular_tracking:Get() and 1 or 0
+	block.specular_emitter_roughness = radiance.specular_emitter_roughness:Get()
+	block.emitter_cutoff = radiance.emitter_cutoff:Get()
+	local direct = render3d.pipelines.lighting_direct
+	block.direct_light_tex = direct and self:GetTextureIndex(direct:GetFramebuffer(1):GetAttachment(2)) or -1
+	block.specular_history_a_tex = self:GetTextureIndex(attachment("radiance_specular_emitters_spatial", previous, 1))
+	block.specular_history_b_tex = self:GetTextureIndex(attachment("radiance_specular_emitters_spatial", previous, 2))
+	block.specular_history_c_tex = self:GetTextureIndex(attachment("radiance_specular_emitters_spatial", previous, 3))
+	block.specular_emitters_a_tex = self:GetTextureIndex(attachment("radiance_specular_emitters", 1, 1))
+	block.specular_emitters_b_tex = self:GetTextureIndex(attachment("radiance_specular_emitters", 1, 2))
+	block.specular_emitters_c_tex = self:GetTextureIndex(attachment("radiance_specular_emitters", 1, 3))
+	block.brdf_lut_tex = self:GetTextureIndex(
+		assert(
+			assets.GetTexture("textures/render/brdf_lut.lua"),
+			"the brdf lut texture is not registered"
+		)
+	)
+
+	if trace then
+		local lights = render3d.GetLights()
+		atmosphere.WriteBlock(
+			self,
+			block,
+			camera:GetPosition(),
+			directional_shadows.GetPrimarySunDirection(lights)
+		)
+		block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(lights)
+		block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
+	end
+
+	return block
+end
+
+local write_shared_restir = {
+	[true] = shared_block.Writer(function(self, block)
+		return write_restir(self, block, true)
+	end),
+	[false] = shared_block.Writer(function(self, block)
+		return write_restir(self, block, false)
+	end),
+}
 
 local function restir_uniform(trace, filter_iteration)
 	local layout = {
@@ -154,165 +330,8 @@ local function restir_uniform(trace, filter_iteration)
 		Name = "restir_data",
 		Block = layout,
 		Write = function(self, block)
-			surface_weather.WriteRainSurfaceBlock(self, block)
-			local frame = system.GetFrameNumber()
-			local current = frame % 2 + 1
-			local previous = (frame + 1) % 2 + 1
-			block.blue_noise_tex = self:GetTextureIndex(
-				assert(
-					assets.GetTexture("textures/render/blue_noise.lua"),
-					"the blue noise texture is not registered"
-				)
-			)
-			block.frame = frame % 65536
-			local trace_pipeline = render3d.pipelines.radiance_temporal
-			local accumulate_pipeline = render3d.pipelines.radiance_accumulate
-
-			if
-				trace_pipeline.restir_framebuffers ~= trace_pipeline.framebuffers or
-				accumulate_pipeline.restir_framebuffers ~= accumulate_pipeline.framebuffers
-			then
-				trace_pipeline.restir_framebuffers = trace_pipeline.framebuffers
-				accumulate_pipeline.restir_framebuffers = accumulate_pipeline.framebuffers
-				radiance.ResetHistory()
-			end
-
-			block.history_valid = render3d.ShouldUseLastFrameHistory() and
-				frame > radiance.GetResetFrame()
-				and
-				1 or
-				0
-			local camera = render3d.GetCamera()
-			local viewport = camera:GetViewport()
-			block.jitter_shift[0] = (render3d.previous_jitter.x - camera:GetJitter().x) / viewport.w
-			block.jitter_shift[1] = (render3d.previous_jitter.y - camera:GetJitter().y) / viewport.h
-			local prev_view = render3d.GetPreviousViewMatrix() or camera:BuildViewMatrix()
-			local prev_projection = render3d.GetPreviousProjectionMatrix() or camera:BuildProjectionMatrix()
-			prev_view:CopyToFloatPointer(block.prev_view)
-			prev_projection:CopyToFloatPointer(block.prev_projection)
-			block.temporal = radiance.temporal:Get() and not render3d.IsDenoisingBypassed() and 1 or 0
-			block.max_history = radiance.max_history:Get()
-			block.permutation = radiance.permutation:Get() and 1 or 0
-			block.history_cap = radiance.GetHistoryCap()
-			local changed = radiance.GetChangedLights()
-			block.changed_light_count = #changed
-
-			for i, light in ipairs(changed) do
-				block.changed_lights[i - 1][0] = light.x
-				block.changed_lights[i - 1][1] = light.y
-				block.changed_lights[i - 1][2] = light.z
-				block.changed_lights[i - 1][3] = light.radius
-				block.changed_light_intensities[i - 1][0] = light.intensity
-				block.changed_light_intensities[i - 1][1] = light.age
-			end
-
-			block.filter_luminance = radiance.filter_luminance:Get()
-			block.hit_gi_share = radiance.hit_gi_share:Get()
-			block.guided = radiance.guided:Get()
-			block.clamp = radiance.clamp:Get()
-			block.excess_accumulation = radiance.excess_accumulation:Get()
-			block.excess_cell = radiance.excess_cell:Get()
-			block.excess_grid = get_excess_grid():GetDeviceAddress()
-			assert(block.excess_accumulation > 0, "radiance_excess_accumulation must be above 0")
-			assert(block.excess_cell > 0, "radiance_excess_cell must be above 0")
-			block.ray_share = radiance.GetRayShare()
-			block.traced_tex = self:GetTextureIndex(attachment("radiance_rays", 1, 1))
-			block.rays_smooth = radiance.rays_smooth:Get()
-			block.rays_disocclusion = radiance.rays_disocclusion:Get() and 1 or 0
-			block.rays_edges = radiance.rays_edges:Get()
-			block.boiling_filter = radiance.boiling_filter:Get()
-			block.spatial = radiance.spatial:Get() and 1 or 0
-			block.spatial_samples = radiance.spatial_samples:Get()
-			block.spatial_radius = radiance.spatial_radius:Get()
-			block.visibility = radiance.visibility:Get() and 1 or 0
-			block.temporal_search = radiance.temporal_search:Get() and 1 or 0
-			block.disocclusion_samples = radiance.disocclusion_samples:Get()
-			block.spatial_retries = radiance.spatial_retries:Get()
-			block.validation = radiance.validation:Get() and 1 or 0
-			block.accumulation = render3d.IsDenoisingBypassed() and 1 or radiance.accumulation:Get()
-			block.edge_accumulation = render3d.IsDenoisingBypassed() and 1 or radiance.edge_accumulation:Get()
-			block.sticky_pick = radiance.sticky_pick:Get() and 1 or 0
-			block.pick_tex = self:GetTextureIndex(attachment("radiance_pick", 1, 1))
-			assert(block.edge_accumulation > 0, "radiance_edge_accumulation must be above 0")
-			block.filter_enabled = radiance.filter:Get() and not render3d.IsDenoisingBypassed() and 1 or 0
-			block.reservoir_a_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 1))
-			block.reservoir_b_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 2))
-			block.reservoir_c_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 3))
-			block.geometry_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 4))
-			block.receiver_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 5))
-			-- the history is last frame's spatial output, read before the spatial pass rewrites it: a sample one pixel found spreads to its neighbours and stays
-			block.history_a_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 2))
-			block.history_b_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 3))
-			block.history_c_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 4))
-			block.history_geometry_tex = self:GetTextureIndex(attachment("radiance_temporal", previous, 4))
-			block.history_geometric_normal_tex = self:GetTextureIndex(attachment("radiance_temporal", previous, 6))
-			block.history_receiver_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 5))
-			-- last frame's raw estimate, read before the spatial pass rewrites it: feeding back the denoised output makes every bounce wait on its history
-			block.screen_gi_tex = block.history_valid == 1 and
-				self:GetTextureIndex(attachment("radiance_spatial", 1, 1)) or
-				-1
-			block.screen_geometry_tex = self:GetTextureIndex(attachment("radiance_temporal", previous, 4))
-			block.candidate_a_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 1))
-			block.candidate_b_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 2))
-			block.candidate_c_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 3))
-			block.raw_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 1))
-			block.raw_effective_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 6))
-			block.accum_tex = self:GetTextureIndex(attachment("radiance_accumulate", current, 1))
-			block.accum_moments_tex = self:GetTextureIndex(attachment("radiance_accumulate", current, 2))
-			block.accum_history_tex = self:GetTextureIndex(attachment("radiance_accumulate", previous, 1))
-			block.accum_history_moments_tex = self:GetTextureIndex(attachment("radiance_accumulate", previous, 2))
-			block.accum_history_irradiance_tex = self:GetTextureIndex(attachment("radiance_accumulate", previous, 3))
-			block.raw_specular_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 7))
-			block.candidate_specular_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 4))
-			block.specular_reuse = radiance.specular_reuse:Get() and 1 or 0
-			block.accum_history_specular_tex = self:GetTextureIndex(attachment("radiance_accumulate", previous, 4))
-			block.accum_tracking_tex = self:GetTextureIndex(attachment("radiance_accumulate", current, 5))
-			block.accum_history_tracking_tex = self:GetTextureIndex(attachment("radiance_accumulate", previous, 5))
-			block.candidate_hit_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 5))
-			block.specular_tracking = radiance.specular_tracking:Get() and 1 or 0
-			block.specular_emitter_roughness = radiance.specular_emitter_roughness:Get()
-			block.emitter_cutoff = radiance.emitter_cutoff:Get()
-			local direct = render3d.pipelines.lighting_direct
-			block.direct_light_tex = direct and self:GetTextureIndex(direct:GetFramebuffer(1):GetAttachment(2)) or -1
-			block.specular_history_a_tex = self:GetTextureIndex(attachment("radiance_specular_emitters_spatial", previous, 1))
-			block.specular_history_b_tex = self:GetTextureIndex(attachment("radiance_specular_emitters_spatial", previous, 2))
-			block.specular_history_c_tex = self:GetTextureIndex(attachment("radiance_specular_emitters_spatial", previous, 3))
-			block.specular_emitters_a_tex = self:GetTextureIndex(attachment("radiance_specular_emitters", 1, 1))
-			block.specular_emitters_b_tex = self:GetTextureIndex(attachment("radiance_specular_emitters", 1, 2))
-			block.specular_emitters_c_tex = self:GetTextureIndex(attachment("radiance_specular_emitters", 1, 3))
-			block.brdf_lut_tex = self:GetTextureIndex(
-				assert(
-					assets.GetTexture("textures/render/brdf_lut.lua"),
-					"the brdf lut texture is not registered"
-				)
-			)
-
-			if filter_iteration then
-				block.filter_step = 2 ^ filter_iteration
-				block.filter_source_tex = self:GetTextureIndex(
-					filter_iteration == 0 and
-						attachment("radiance_accumulate", current, 1) or
-						attachment(filter_name(filter_iteration - 1), 1, 1)
-				)
-				block.filter_specular_source_tex = self:GetTextureIndex(
-					filter_iteration == 0 and
-						attachment("radiance_accumulate", current, 4) or
-						attachment(filter_name(filter_iteration - 1), 1, 3)
-				)
-			end
-
-			if trace then
-				local lights = render3d.GetLights()
-				atmosphere.WriteBlock(
-					self,
-					block,
-					camera:GetPosition(),
-					directional_shadows.GetPrimarySunDirection(lights)
-				)
-				block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(lights)
-				block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
-			end
-
+			write_shared_restir[trace and true or false](self, block)
+			write_restir_filter(self, block, filter_iteration)
 			return block
 		end,
 	}

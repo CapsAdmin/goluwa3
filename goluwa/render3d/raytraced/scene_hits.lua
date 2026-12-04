@@ -2,6 +2,7 @@ local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local render = import("goluwa/render/render.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
+local shared_block = import("goluwa/render3d/core/shared_block.lua")
 local gi = import("goluwa/render3d/lighting/gi.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
@@ -233,11 +234,13 @@ function scene_hits.WriteProbeBlock(self, block)
 	return block
 end
 
+scene_hits.WriteSharedProbeBlock = shared_block.Writer(scene_hits.WriteProbeBlock)
+
 function scene_hits.GetRadianceCacheUniformBuffer()
 	return {
 		Name = "radiance_cache_data",
 		Block = gi.GetProbeBlockLayout(),
-		Write = scene_hits.WriteProbeBlock,
+		Write = scene_hits.WriteSharedProbeBlock,
 	}
 end
 

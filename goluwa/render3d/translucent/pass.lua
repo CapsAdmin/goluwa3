@@ -164,7 +164,7 @@ table.insert(
 	{
 		Name = "radiance_cache_data",
 		Block = gi.GetProbeBlockLayout(),
-		Write = scene_hits.WriteProbeBlock,
+		Write = scene_hits.WriteSharedProbeBlock,
 		UploadScope = "frame",
 	}
 )
