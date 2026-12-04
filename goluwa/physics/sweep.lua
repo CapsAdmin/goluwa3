@@ -560,8 +560,7 @@ local function test_rigid_body_sweep_untimed(origin, movement, radius, body, ign
 	if not body:GetColliders() then return nil end
 
 	local movement_length = movement:GetLength()
-	local target_state = sweep_helpers.BuildTargetMotionState(body)
-	local relative_movement = movement - target_state.movement
+	local relative_movement = movement - (body:GetPosition() - body:GetPreviousPosition())
 	local end_position = origin + relative_movement * best_fraction
 	local world_aabb = build_swept_aabb(origin, end_position, radius)
 	local body_bounds = get_rigid_body_candidate_aabb(body)
@@ -583,7 +582,14 @@ local function test_rigid_body_sweep_untimed(origin, movement, radius, body, ign
 			local hit = nil
 
 			if shape and shape.SweepPointAgainstBody then
-				hit = shape:SweepPointAgainstBody(collider, origin, movement, radius, target_state, best_fraction)
+				hit = shape:SweepPointAgainstBody(
+					collider,
+					origin,
+					movement,
+					radius,
+					sweep_helpers.BuildTargetMotionState(collider),
+					best_fraction
+				)
 			end
 
 			if not hit and shape_type == "mesh" and radius > 0.001 then
@@ -671,8 +677,6 @@ local function test_rigid_body_collider_sweep_untimed(
 		return nil
 	end
 
-	local target_state = sweep_helpers.BuildTargetMotionState(body)
-	local query_shape_type = collider:GetShapeType()
 	local best_hit
 	local target_colliders, target_count = collider_index.Query(body, world_aabb, SWEEP_COLLIDER_TARGETS)
 
@@ -692,7 +696,7 @@ local function test_rigid_body_collider_sweep_untimed(
 					start_position,
 					rotation,
 					movement,
-					target_state,
+					sweep_helpers.BuildTargetMotionState(target_collider),
 					best_fraction
 				)
 			end

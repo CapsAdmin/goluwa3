@@ -11,6 +11,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local sweep_helpers = import("goluwa/physics/shapes/sweep_helpers.lua")
+local Collision = import("goluwa/physics/collision_builder.lua")
 
 local function create_brush_box_body(name, mins, maxs)
 	local ent = Entity.New({Name = name or "sweep_world_brush"})
@@ -314,6 +315,35 @@ T.TestPhysics("Physics sweep collider capsule hits rigid body sphere", function(
 	T(hit)["~="](nil)
 	T(hit.rigid_body)["~="](nil)
 	T(hit.normal.x)[">"](0.9)
+	query:Remove()
+	target:Remove()
+end)
+
+T.TestPhysics("Physics sweeps hit compound hulls away from the body origin", function()
+	local collision = Collision.New()
+	collision:Box(5, 0.1, 3, 2, 0.2, 2)
+	local target = Entity.New{
+		Name = "sweep_target_compound",
+		transform = {Position = Vec3(0, 0, 0)},
+		rigid_body = {MotionType = "static", Shapes = collision:Build().children},
+	}
+	local query = Entity.New{
+		Name = "sweep_query_capsule",
+		transform = {Position = Vec3(5, 2, 3)},
+		rigid_body = {Shape = CapsuleShape.New(0.3, 1.2), GravityScale = 0},
+	}
+	local options = {IncludeRigidBodies = true}
+	local hit = physics.SweepCollider(query.rigid_body, Vec3(5, 2, 3), Vec3(0, -3, 0), query, nil, options)
+	T(hit)["~="](nil)
+	T(hit.rigid_body == target.rigid_body)["=="](true)
+	T(hit.position.y)["~"](0.2, 0.01)
+	local sphere_hit = physics.Sweep(Vec3(5, 2, 3), Vec3(0, -3, 0), 0.25, query, nil, options)
+	T(sphere_hit)["~="](nil)
+	T(sphere_hit.rigid_body == target.rigid_body)["=="](true)
+	T(sphere_hit.position.y)["~"](0.2, 0.01)
+	T(
+		physics.SweepCollider(query.rigid_body, Vec3(0, 2, 0), Vec3(0, -3, 0), query, nil, options)
+	)["=="](nil)
 	query:Remove()
 	target:Remove()
 end)
