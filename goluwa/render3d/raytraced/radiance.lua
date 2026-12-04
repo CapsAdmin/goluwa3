@@ -219,6 +219,14 @@ radiance.filter_radius = pvars.Setup2{
 		assert(value > 0, "radiance_filter_radius must be above 0")
 	end,
 }
+radiance.ray_clamp = pvars.Setup2{
+	key = "radiance_ray_clamp",
+	default = 8,
+	help = "most exposed light one gi ray brings into the reservoirs (1 is about display white): a rare very bright find (a distant small emitter, a glint) is cut down to it instead of standing out of its neighbours and being spread into a disc by the reuse and the filter. biased: it darkens light that arrives only in rare bright rays (small gaps, small emitters). 0 is off",
+	callback = function(value)
+		assert(value >= 0, "radiance_ray_clamp must be 0 or more")
+	end,
+}
 radiance.filter_luminance = pvars.Setup2{
 	key = "radiance_filter_luminance",
 	default = 4,

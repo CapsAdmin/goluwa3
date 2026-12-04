@@ -107,6 +107,7 @@ local function write_restir(self, block, trace)
 	end
 
 	block.filter_radius = radiance.filter_radius:Get()
+	block.ray_clamp = radiance.ray_clamp:Get()
 	block.filter_luminance = radiance.filter_luminance:Get()
 	block.hit_gi_share = radiance.hit_gi_share:Get()
 	block.guided = radiance.guided:Get()
@@ -246,6 +247,7 @@ local function restir_uniform(trace, filter_iteration)
 		{"changed_lights", "vec4", radiance.MAX_CHANGED_LIGHTS},
 		{"changed_light_intensities", "vec4", radiance.MAX_CHANGED_LIGHTS},
 		{"filter_radius", "float"},
+		{"ray_clamp", "float"},
 		{"filter_luminance", "float"},
 		{"filter_source_tex", "int"},
 		{"filter_specular_source_tex", "int"},
@@ -1972,6 +1974,16 @@ local function pass_candidates()
 							}
 						}
 					}
+
+				// one ray's light is capped in exposed units, so a rare very bright find (a distant small emitter, a glint) cannot stand out of its neighbours and be spread into a disc by the reuse and the filter. scaling the light, its target and the weight sum together keeps the reservoir's weight
+				float ray_estimate = w_sum / RESTIR_PI * get_exposure();
+
+				if (restir_data.ray_clamp > 0.0 && ray_estimate > restir_data.ray_clamp) {
+					float kept = restir_data.ray_clamp / ray_estimate;
+					chosen.L *= kept;
+					chosen_target *= kept;
+					w_sum *= kept;
+				}
 
 				imageStore(out_a, pos, vec4(restir_stored_x(chosen), w_sum));
 				imageStore(out_b, pos, vec4(radiance_store(chosen.L), radiance_store(vec3(chosen_target)).x));
