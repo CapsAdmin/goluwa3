@@ -912,6 +912,10 @@ function radiance_cache.GetCommonGLSL()
 			return radiance_cache_tile_from_index(radiance_cache_probe_index(slot, c), c);
 		}
 
+		ivec2 radiance_cache_medium_texel(ivec2 tile, int k) {
+			return ivec2(tile.x * 3 + k, tile.y);
+		}
+
 		bool radiance_cache_in_volume(vec3 P) {
 			if (radiance_cache_data.radiance_cache_cascade_count == 0) return false;
 
@@ -979,6 +983,43 @@ function radiance_cache.GetCommonGLSL()
 
 		float radiance_cache_probe_backfaces(vec4 data) {
 			return data.w - 1.0 - 2.0 * float(radiance_cache_probe_flags(data));
+		}
+
+		vec3 radiance_cache_local_share(vec3 P) {
+			if (radiance_cache_data.radiance_cache_medium_tex < 0) return vec3(0.0);
+
+			for (int c = 0; c < radiance_cache_data.radiance_cache_cascade_count; c++) {
+				vec3 grid = P / radiance_cache_spacing(c);
+				ivec3 base_world = ivec3(floor(grid));
+				vec3 alpha = grid - vec3(base_world);
+				ivec3 volume_min = radiance_cache_volume_base(c);
+				ivec3 volume_max = volume_min + radiance_cache_volume_size(c) - 1;
+
+				if (any(lessThan(base_world, volume_min)) || any(greaterThan(base_world + 1, volume_max))) continue;
+
+				vec3 local = vec3(0.0);
+				vec3 total = vec3(0.0);
+
+				for (int i = 0; i < 8; i++) {
+					ivec3 offset = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+					ivec3 world = base_world + offset;
+					ivec3 slot = radiance_cache_slot(world, c);
+					vec4 data = radiance_cache_probe_data(slot, c);
+
+					if (!radiance_cache_probe_is_current(data, world) || radiance_cache_probe_disabled(data)) continue;
+
+					vec3 kernel = mix(1.0 - alpha, alpha, vec3(offset));
+					float w = kernel.x * kernel.y * kernel.z;
+					ivec2 tile = radiance_cache_tile(slot, c);
+					vec3 emitters = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 2), 0).rgb;
+					local += (texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).rgb + emitters) * w;
+					total += (texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).rgb + emitters) * w;
+				}
+
+				return clamp(local / max(total, vec3(1e-6)), 0.0, 1.0);
+			}
+
+			return vec3(0.0);
 		}
 
 		float radiance_cache_change_age(vec3 P, float mean_luminance) {
@@ -1400,8 +1441,9 @@ end
 
 function radiance_cache.GetMediumGLSL()
 	return [[
-		vec4 radiance_cache_medium_cascade(int c, vec3 P, out float weight) {
+		vec4 radiance_cache_medium_cascade(int c, vec3 P, out float weight, out vec3 local) {
 			weight = 0.0;
+			local = vec3(0.0);
 
 			if (radiance_cache_cascade_reset(c)) return vec4(0.0);
 
@@ -1459,8 +1501,9 @@ function radiance_cache.GetMediumGLSL()
 
 				if (w <= 0.0) continue;
 
+				ivec2 tile = radiance_cache_tile(slot, c);
 				vec4 lit = vec4(
-					PI * texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_tile(slot, c), 0).rgb,
+					PI * texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).rgb,
 					textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, vec3(0.0, 1.0, 0.0), RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0).a
 				);
 				bool trace = w >= RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT || w * luminance(lit.rgb) > RADIANCE_CACHE_VISIBILITY_MIN_SHARE * luminance(sum.rgb);
@@ -1472,14 +1515,17 @@ function radiance_cache.GetMediumGLSL()
 				}
 
 				sum += lit * w;
+				local += PI * texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).rgb * w;
 				weight += w;
 			}
 
+			local /= max(weight, ]] .. MIN_WEIGHT .. [[);
 			return sum / max(weight, ]] .. MIN_WEIGHT .. [[);
 		}
 
-		vec4 radiance_cache_sample_medium(vec3 P, out float weight) {
+		vec4 radiance_cache_sample_medium(vec3 P, out float weight, out vec3 local) {
 			weight = 0.0;
+			local = vec3(0.0);
 			int count = radiance_cache_data.radiance_cache_cascade_count;
 			vec4 result = vec4(0.0);
 
@@ -1488,7 +1534,7 @@ function radiance_cache.GetMediumGLSL()
 
 				if (fine <= 0.0) continue;
 
-				result = radiance_cache_medium_cascade(c, P, weight);
+				result = radiance_cache_medium_cascade(c, P, weight, local);
 
 				if (c == count - 1) break;
 
@@ -1501,11 +1547,13 @@ function radiance_cache.GetMediumGLSL()
 				if (keep >= 1.0) break;
 
 				float coarse_weight;
-				vec4 coarse = radiance_cache_medium_cascade(c + 1, P, coarse_weight);
+				vec3 coarse_local;
+				vec4 coarse = radiance_cache_medium_cascade(c + 1, P, coarse_weight, coarse_local);
 
 				if (coarse_weight > 0.0) {
 					weight = mix(coarse_weight, weight, keep);
 					result = mix(coarse, result, keep);
+					local = mix(coarse_local, local, keep);
 				}
 
 				break;
@@ -1513,6 +1561,7 @@ function radiance_cache.GetMediumGLSL()
 
 			#ifndef RADIANCE_CACHE_UNSCALED
 			result.rgb *= radiance_cache_data.radiance_cache_strength;
+			local *= radiance_cache_data.radiance_cache_strength;
 			#endif
 			return result;
 		}
@@ -1565,6 +1614,7 @@ function radiance_cache.GetProbeBlockLayout()
 		{"radiance_cache_ray_tex", "int"},
 		{"radiance_cache_irradiance_tex", "int"},
 		{"radiance_cache_medium_tex", "int"},
+		{"radiance_cache_ray_local_tex", "int"},
 		{"radiance_cache_distance_tex", "int"},
 		{"radiance_cache_probe_data_tex", "int"},
 		{"radiance_cache_emitter_count", "int"},
@@ -1685,6 +1735,7 @@ function radiance_cache.WriteProbeBlock(self, block)
 	block.radiance_cache_env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
 	block.radiance_cache_env_irradiance_tex = self:GetTextureIndex(render3d.GetEnvironmentIrradianceTexture())
 	block.radiance_cache_ray_tex = pipeline_texture_index(self, "radiance_cache_shade", "radiance_cache_ray_radiance")
+	block.radiance_cache_ray_local_tex = pipeline_texture_index(self, "radiance_cache_shade", "radiance_cache_ray_local")
 	block.radiance_cache_irradiance_tex = pipeline_texture_index(self, "radiance_cache_irradiance", "radiance_cache_irradiance")
 	local irradiance = render3d.pipelines.radiance_cache_irradiance
 	block.radiance_cache_medium_tex = irradiance and

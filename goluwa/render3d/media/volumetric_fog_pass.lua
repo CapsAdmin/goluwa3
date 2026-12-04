@@ -329,6 +329,9 @@ local gi_pass = {
 			float glow_screen_visibility = screen_sun_visibility(P, glow_dir, jitter.x + 0.5);
 			imageStore(out_gi_emitter, quad, vec4(sun_visibility, glow_screen_visibility, 0.0, -1.0));
 
+			vec3 medium_direct = vec3(0.0);
+			vec3 medium_isotropic = vec3(0.0);
+
 			#ifdef SCENE_HITS
 			{
 				other_visibility = scene_hit_visible(P, glow_dir, SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
@@ -340,6 +343,7 @@ local gi_pass = {
 				vec3 fog_scatter = get_ground_fog_lit_scatter(medium_point, vec3(per_meter));
 				vec3 mie_scatter = MIE_BETA * mie_density(medium_point) * per_meter;
 				vec3 rayleigh_scatter = RAYLEIGH_BETA * rayleigh_density(medium_point) * per_meter;
+				medium_isotropic = fog_scatter + mie_scatter + rayleigh_scatter;
 
 				if (radiance_cache_data.radiance_cache_emitter_count > 0) {
 					vec3 view_ray = normalize(mat3(froxel_data.inv_view) * get_view_dir(uv));
@@ -357,7 +361,8 @@ local gi_pass = {
 						direct += light * get_medium_volume_tint(P, L, dist, true, true, false) * (fog_scatter * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + mie_scatter * mie_phase(mu) + rayleigh_scatter * phase_rayleigh(mu));
 					}
 
-					imageStore(out_gi_direct, quad, vec4(direct / float(FROXEL_EMITTER_SAMPLES), 0.0));
+					medium_direct = direct / float(FROXEL_EMITTER_SAMPLES);
+					imageStore(out_gi_direct, quad, vec4(medium_direct, 0.0));
 				}
 			}
 			#endif
@@ -369,10 +374,12 @@ local gi_pass = {
 				}
 
 				float weight;
-				vec4 gi = gi_sample_medium(P, weight);
+				vec3 local;
+				vec4 gi = gi_sample_medium(P, weight, local);
 
 				if (weight > 0.0) {
-					imageStore(out_gi, quad, vec4(gi.rgb / PI, saturate(gi.a)));
+					imageStore(out_gi, quad, vec4(max(gi.rgb - local, vec3(0.0)) / PI, saturate(gi.a)));
+					imageStore(out_gi_direct, quad, vec4(medium_direct + local / PI * medium_isotropic, 0.0));
 					return;
 				}
 			}

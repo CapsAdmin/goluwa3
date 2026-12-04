@@ -167,6 +167,10 @@ local function pass_shade()
 				radiance_cache.HALF_PRECISION_RAYS and "r16g16b16a16_sfloat" or "r32g32b32a32_sfloat",
 				{"radiance_cache_ray_radiance", "rgba"},
 			},
+			{
+				radiance_cache.HALF_PRECISION_RAYS and "r16g16b16a16_sfloat" or "r32g32b32a32_sfloat",
+				{"radiance_cache_ray_local", "rgba"},
+			},
 		},
 		FramebufferSize = {
 			x = (radiance_cache.RAYS_PER_PROBE + radiance_cache.EMITTER_SAMPLES) * CASCADES,
@@ -185,6 +189,13 @@ local function pass_shade()
 				Format = radiance_cache.HALF_PRECISION_RAYS and "rgba16f" or "rgba32f",
 				Access = "writeonly",
 				Attachment = "radiance_cache_ray_radiance",
+				DstStage = "compute",
+			},
+			{
+				Name = "out_ray_local",
+				Format = radiance_cache.HALF_PRECISION_RAYS and "rgba16f" or "rgba32f",
+				Access = "writeonly",
+				Attachment = "radiance_cache_ray_local",
 				DstStage = "compute",
 			},
 		},
@@ -231,11 +242,13 @@ local function pass_shade()
 				optical_rays.GetStubGLSL()
 			) .. caustics.GetHitGLSL() .. [[
 
-			void store_ray(ivec2 pos, vec4 ray) {
+			void store_ray(ivec2 pos, vec4 ray, vec3 local) {
 				imageStore(out_ray, pos, vec4(min(ray.rgb, vec3(RADIANCE_CACHE_RAY_MAX)), ray.a));
+				imageStore(out_ray_local, pos, vec4(min(local, vec3(RADIANCE_CACHE_RAY_MAX)), 0.0));
 			}
 
-			vec3 radiance_cache_direct_light(vec3 P, vec3 N, vec3 V, hit_brdf brdf, vec3 transmitted, float transmission_scattering, bool sun_visible, float radius, vec4 u) {
+			vec3 radiance_cache_direct_light(vec3 P, vec3 N, vec3 V, hit_brdf brdf, vec3 transmitted, float transmission_scattering, bool sun_visible, float radius, vec4 u, out vec3 local) {
+				local = vec3(0.0);
 				vec3 L = normalize(radiance_cache_data.radiance_cache_sun_direction.xyz);
 				float sun_NoL = dot(N, L);
 				vec3 direct = vec3(0.0);
@@ -335,11 +348,11 @@ local function pass_shade()
 
 						if (radiance_cache_data.light_transmittance != 0) sample_light *= get_light_transmittance(P, picked_ray[k].xyz, shadow_distance, 0.0, true, caustic_hit_covered(picked_index[k], scene_light(radiance_cache_data.lights, picked_index[k]).position.xyz, P));
 
-						direct += sample_light * (total / (picked_weight[k] * float(RADIANCE_CACHE_LIGHT_SAMPLES)));
+						local += sample_light * (total / (picked_weight[k] * float(RADIANCE_CACHE_LIGHT_SAMPLES)));
 					}
 				}
 
-				return direct;
+				return direct + local;
 			}
 
 			void main() {
@@ -383,7 +396,7 @@ local function pass_shade()
 						result = vec4(estimate / (float(RADIANCE_CACHE_EMITTER_SAMPLES) * 3.14159265359), radiance_cache_pack_direction(dir));
 					}
 
-					store_ray(pos, result);
+					store_ray(pos, result, result.rgb);
 					return;
 				}
 
@@ -391,7 +404,7 @@ local function pass_shade()
 				vec3 dir = radiance_cache_ray(ray, tile, radiance_cache_guide_valid(tile, world, c));
 
 				if (radiance_cache_data.radiance_cache_rt_ready == 0) {
-					store_ray(pos, vec4(radiance_cache_sky(dir), RADIANCE_CACHE_MISS_DISTANCE));
+					store_ray(pos, vec4(radiance_cache_sky(dir), RADIANCE_CACHE_MISS_DISTANCE), vec3(0.0));
 					return;
 				}
 
@@ -404,12 +417,12 @@ local function pass_shade()
 				float wall = air_grid_ray_wall_distance(origin, vec3(0.0), vec3(0.0), dir, t < 0.0 ? radiance_cache_data.radiance_cache_max_distance : t);
 
 				if (wall >= 0.0) {
-					store_ray(pos, vec4(0.0, 0.0, 0.0, wall));
+					store_ray(pos, vec4(0.0, 0.0, 0.0, wall), vec3(0.0));
 					return;
 				}
 
 				if (t < 0.0) {
-					store_ray(pos, vec4(radiance_cache_sky(dir) * glass, RADIANCE_CACHE_MISS_DISTANCE * mix(0.5, 1.0, luminance(glass))));
+					store_ray(pos, vec4(radiance_cache_sky(dir) * glass, RADIANCE_CACHE_MISS_DISTANCE * mix(0.5, 1.0, luminance(glass))), vec3(0.0));
 					return;
 				}
 
@@ -419,7 +432,7 @@ local function pass_shade()
 
 				if (dot(dir, N) > 0.0) {
 					if (material.double_sided == 0) {
-						store_ray(pos, vec4(0.0, 0.0, 0.0, -RADIANCE_CACHE_BACKFACE_SCALE * t));
+						store_ray(pos, vec4(0.0, 0.0, 0.0, -RADIANCE_CACHE_BACKFACE_SCALE * t), vec3(0.0));
 						return;
 					}
 
@@ -435,22 +448,26 @@ local function pass_shade()
 				hit_brdf brdf = hit_brdf_prepare(albedo, metallic, material.specular, clamp(ray_hit_roughness(material, P, hit.y, hit.z), 0.045, 1.0), material.diffuse_roughness, dot(N, -dir));
 				vec3 transmitted = ray_hit_transmission(material, P, hit.y, hit.z) * material.transmission_color * albedo * (1.0 - metallic);
 				bool sun_visible = hit.w != 0u && !air_grid_ray_crosses_wall(surface, N, -dir, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), 1e5);
-				vec3 radiance = radiance_cache_direct_light(surface, N, -dir, brdf, transmitted, material.transmission_scattering, sun_visible, light_radius, u);
+				vec3 local;
+				vec3 radiance = radiance_cache_direct_light(surface, N, -dir, brdf, transmitted, material.transmission_scattering, sun_visible, light_radius, u, local);
 
 				float weight;
 				#if RT_HIT_PROBES
 				vec4 specular_irradiance;
 				radiance_cache_lookup_at_hit = true;
 				vec4 diffuse_irradiance = radiance_cache_sample_irradiance_pair(P, N, N, hit_brdf_specular_direction(brdf, N, -dir), -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, weight, specular_irradiance);
-				radiance += hit_brdf_ambient_diffuse(brdf) * diffuse_irradiance.rgb + brdf.specular_albedo * specular_irradiance.rgb;
+				vec3 indirect = hit_brdf_ambient_diffuse(brdf) * diffuse_irradiance.rgb + brdf.specular_albedo * specular_irradiance.rgb;
 
 				if (material.transmission > 0.0) {
 					float back_weight;
-					radiance += transmitted * radiance_cache_sample_irradiance(P, -N, -N, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, back_weight).rgb;
+					indirect += transmitted * radiance_cache_sample_irradiance(P, -N, -N, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, back_weight).rgb;
 				}
+
+				radiance += indirect;
+				local += indirect * radiance_cache_local_share(P);
 				#endif
 
-				store_ray(pos, vec4(radiance * glass + optical_inscatter_lit(origin, dir, t, radiance_cache_fog_ambient(), radiance_cache_data.radiance_cache_sun_radiance.rgb, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), true, emitter_random(hit_index, uint(radiance_cache_data.radiance_cache_frame), 1u).x), t));
+				store_ray(pos, vec4(radiance * glass + optical_inscatter_lit(origin, dir, t, radiance_cache_fog_ambient(), radiance_cache_data.radiance_cache_sun_radiance.rgb, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), true, emitter_random(hit_index, uint(radiance_cache_data.radiance_cache_frame), 1u).x), t), local * glass);
 			}
 		]],
 	}
@@ -485,6 +502,7 @@ local function pass_update(name, texels, integrate)
 			DstStage = "compute",
 		},
 	}
+
 	if integrate.probe then
 		list.insert(
 			storage_images,
@@ -494,7 +512,7 @@ local function pass_update(name, texels, integrate)
 				GetTexture = function(self)
 					if not self.owned_probe_texture then
 						self.owned_probe_texture = Texture.New{
-							width = P * P,
+							width = P * P * 3,
 							height = P * CASCADES,
 							format = "r16g16b16a16_sfloat",
 							image = {usage = {"storage", "sampled"}},
@@ -684,23 +702,43 @@ local IRRADIANCE_INTEGRATE = {
 	]],
 	probe = [[
 		vec3 medium_sum = vec3(0.0);
+		vec3 medium_local_sum = vec3(0.0);
 		float medium_weight = 0.0;
 
 		for (int r = 0; r < RADIANCE_CACHE_RAYS; r++) {
 			if (s_ray[r].a < 0.0) continue;
 
 			vec3 radiance = s_ray[r].rgb;
+			vec3 local = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_local_tex), radiance_cache_ray_texel(uint(r), slot, c), 0).rgb;
 			float contribution = luminance(radiance) * s_q[r] / ray_q_mean;
 
-			if (contribution > ray_cap) radiance *= ray_cap / contribution;
+			if (contribution > ray_cap) {
+				radiance *= ray_cap / contribution;
+				local *= ray_cap / contribution;
+			}
 
 			medium_sum += radiance * s_q[r];
+			medium_local_sum += min(local, radiance) * s_q[r];
 			medium_weight += s_q[r];
 		}
 
-		vec4 medium = vec4(medium_weight > 0.0 ? medium_sum / medium_weight : vec3(0.0), 0.0);
-		// the texture starts undefined, a NaN there survives a mix weighted 0
-		imageStore(probe_atlas, tile, s_keep > 0.0 ? mix(medium, imageLoad(probe_atlas, tile), s_keep) : medium);
+		vec3 emitters = vec3(0.0);
+
+		for (int k = 0; k < RADIANCE_CACHE_EMITTER_SAMPLES; k++) {
+			emitters += texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(RADIANCE_CACHE_RAYS + k), slot, c), 0).rgb * 0.25;
+		}
+
+		vec4 medium[3] = vec4[3](
+			vec4(medium_weight > 0.0 ? medium_sum / medium_weight : vec3(0.0), 0.0),
+			vec4(medium_weight > 0.0 ? medium_local_sum / medium_weight : vec3(0.0), 0.0),
+			vec4(emitters, 0.0)
+		);
+
+		for (int k = 0; k < 3; k++) {
+			ivec2 texel = radiance_cache_medium_texel(tile, k);
+			// the texture starts undefined, a NaN there survives a mix weighted 0
+			imageStore(probe_atlas, texel, s_keep > 0.0 ? mix(medium[k], imageLoad(probe_atlas, texel), s_keep) : medium[k]);
+		}
 	]],
 	result = [[
 		for (int k = 0; k < RADIANCE_CACHE_EMITTER_SAMPLES; k++) {
