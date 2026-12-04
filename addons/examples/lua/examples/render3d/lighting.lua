@@ -6,7 +6,15 @@ return gallery.Build{
 	directory = "lua/examples/render3d/segments/lighting/",
 	ground = gallery.Material(Color(0.9, 0.9, 0.9, 1), 1, 1),
 	rows = {
-		{"cornell_box", "tunnel", "metal_stage", "colour_bleed", "partition", "lamp_hall", "tower"},
+		{
+			"cornell_box",
+			"tunnel",
+			"metal_stage",
+			"colour_bleed",
+			"partition",
+			"lamp_hall",
+			"tower",
+		},
 		{
 			"lamp_room",
 			"spot_room",
@@ -27,8 +35,15 @@ return gallery.Build{
 			"spot_mover_room",
 			"flicker_room",
 		},
-		{"textured_room", "height_room", "foliage_court", "bars_room", "glossy_room", "triangle_cloud_room"},
-		{"emissive_doorway", "candle_room", "lumen_scale", "caustics"},
+		{
+			"textured_room",
+			"height_room",
+			"foliage_court",
+			"bars_room",
+			"glossy_room",
+			"triangle_cloud_room",
+		},
+		{"emissive_doorway", "candle_room", "lumen_scale", "caustics", "pole_room"},
 		{"caves"},
 	},
 }
