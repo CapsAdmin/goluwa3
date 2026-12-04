@@ -485,6 +485,30 @@ local function pass_update(name, texels, integrate)
 			DstStage = "compute",
 		},
 	}
+	if integrate.probe then
+		list.insert(
+			storage_images,
+			{
+				Name = "probe_atlas",
+				Format = "rgba16f",
+				GetTexture = function(self)
+					if not self.owned_probe_texture then
+						self.owned_probe_texture = Texture.New{
+							width = P * P,
+							height = P * CASCADES,
+							format = "r16g16b16a16_sfloat",
+							image = {usage = {"storage", "sampled"}},
+						}
+						self.owned_probe_texture:SetDebugName(name .. " probe")
+					end
+
+					return self.owned_probe_texture
+				end,
+				DstStage = "compute",
+			}
+		)
+	end
+
 	return {
 		Name = name,
 		ComputePass = true,
@@ -598,6 +622,10 @@ local function pass_update(name, texels, integrate)
 					s_keep = min(keep, state.x / (state.x + 1.0));
 					state.x = min(state.x + 1.0, 1024.0);
 					imageStore(state_atlas, tile, state);
+					]] .. (
+				integrate.probe or
+				""
+			) .. [[
 				}
 
 				barrier();
@@ -653,6 +681,26 @@ local IRRADIANCE_INTEGRATE = {
 
 		sum += vec4(radiance * w, ray.a >= RADIANCE_CACHE_MISS_DISTANCE * 0.5 ? w * (ray.a / RADIANCE_CACHE_MISS_DISTANCE * 2.0 - 1.0) : 0.0);
 		weight_sum += w;
+	]],
+	probe = [[
+		vec3 medium_sum = vec3(0.0);
+		float medium_weight = 0.0;
+
+		for (int r = 0; r < RADIANCE_CACHE_RAYS; r++) {
+			if (s_ray[r].a < 0.0) continue;
+
+			vec3 radiance = s_ray[r].rgb;
+			float contribution = luminance(radiance) * s_q[r] / ray_q_mean;
+
+			if (contribution > ray_cap) radiance *= ray_cap / contribution;
+
+			medium_sum += radiance * s_q[r];
+			medium_weight += s_q[r];
+		}
+
+		vec4 medium = vec4(medium_weight > 0.0 ? medium_sum / medium_weight : vec3(0.0), 0.0);
+		// the texture starts undefined, a NaN there survives a mix weighted 0
+		imageStore(probe_atlas, tile, s_keep > 0.0 ? mix(medium, imageLoad(probe_atlas, tile), s_keep) : medium);
 	]],
 	result = [[
 		for (int k = 0; k < RADIANCE_CACHE_EMITTER_SAMPLES; k++) {

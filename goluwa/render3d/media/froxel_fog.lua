@@ -62,7 +62,7 @@ function froxel_fog.EnsureResources()
 	froxels.depth:SetDebugName("render3d froxels depth")
 	froxels.depth_sampler = render.CreateSampler(froxels.depth:GetSamplerConfig())
 
-	for _, key in ipairs{"gi", "gi_emitter"} do
+	for _, key in ipairs{"gi", "gi_emitter", "gi_direct"} do
 		if froxels[key] then froxels[key]:Remove() end
 
 		froxels[key] = Texture.New{

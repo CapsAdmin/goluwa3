@@ -149,6 +149,16 @@ local gi_pass = {
 				return froxels.gi_emitter
 			end,
 		},
+		{
+			Name = "out_gi_direct",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
+				return froxels.gi_direct
+			end,
+		},
 	},
 	SampledImages = {
 		{
@@ -241,6 +251,8 @@ local gi_pass = {
 		}
 
 		const int SCREEN_SUN_STEPS = 24;
+		const int FROXEL_EMITTER_SAMPLES = 2;
+		const float FROXEL_EMITTER_RADIUS = 0.1;
 		const float SCREEN_SUN_NEAR = 100.0;
 		const float SCREEN_SUN_FAR = 150000.0;
 
@@ -279,6 +291,7 @@ local gi_pass = {
 			if (any(greaterThanEqual(quad.xy * 2, size))) return;
 
 			imageStore(out_gi_emitter, quad, vec4(-1.0, -1.0, 0.0, -1.0));
+			imageStore(out_gi_direct, quad, vec4(0.0));
 
 			uint start = froxel_hash(uvec3(quad.xy, uint(quad.z) + uint(froxel_data.frame) * 128u));
 			ivec3 id = ivec3(-1);
@@ -321,6 +334,31 @@ local gi_pass = {
 				other_visibility = scene_hit_visible(P, glow_dir, SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
 				sun_visibility *= scene_hit_visible(P, normalize(glow_body + cone.zxy * 0.005), SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
 				imageStore(out_gi_emitter, quad, vec4(sun_visibility, glow_screen_visibility, 0.0, other_visibility));
+
+				vec3 medium_point = get_atmosphere_camera_origin(P);
+				float per_meter = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
+				vec3 fog_scatter = get_ground_fog_lit_scatter(medium_point, vec3(per_meter));
+				vec3 mie_scatter = MIE_BETA * mie_density(medium_point) * per_meter;
+				vec3 rayleigh_scatter = RAYLEIGH_BETA * rayleigh_density(medium_point) * per_meter;
+
+				if (radiance_cache_data.radiance_cache_emitter_count > 0) {
+					vec3 view_ray = normalize(mat3(froxel_data.inv_view) * get_view_dir(uv));
+					uint emitter_index = (uint(quad.z) * uint(size.y) + uint(quad.y)) * uint(size.x) + uint(quad.x);
+					vec3 direct = vec3(0.0);
+
+					for (int k = 0; k < FROXEL_EMITTER_SAMPLES; k++) {
+						vec3 L;
+						float dist;
+						vec3 light = emitter_sample_light(emitter_index * uint(FROXEL_EMITTER_SAMPLES) + uint(k), uint(froxel_data.frame), P, vec3(0.0), FROXEL_EMITTER_RADIUS * froxel_data.view_scale, L, dist);
+
+						if (dot(light, light) <= 0.0 || !scene_hit_visible(P, L, dist * 0.995)) continue;
+
+						float mu = dot(view_ray, L);
+						direct += light * get_medium_volume_tint(P, L, dist, true, true, false) * (fog_scatter * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + mie_scatter * mie_phase(mu) + rayleigh_scatter * phase_rayleigh(mu));
+					}
+
+					imageStore(out_gi_direct, quad, vec4(direct / float(FROXEL_EMITTER_SAMPLES), 0.0));
+				}
 			}
 			#endif
 
@@ -330,13 +368,8 @@ local gi_pass = {
 					return;
 				}
 
-				uint n = froxel_hash(uvec3(seed, id.z, 7u));
-				float z = float(n & 0xffffu) / 32768.0 - 1.0;
-				float phi = float(n >> 16u) * (6.28318530718 / 65536.0);
-				vec3 dir = vec3(sqrt(max(1.0 - z * z, 0.0)) * vec2(cos(phi), sin(phi)), z);
-
 				float weight;
-				vec4 gi = gi_sample_medium(P, dir, weight);
+				vec4 gi = gi_sample_medium(P, weight);
 
 				if (weight > 0.0) {
 					imageStore(out_gi, quad, vec4(gi.rgb / PI, saturate(gi.a)));
@@ -393,6 +426,13 @@ local scatter_pass = {
 			Type = "sampler3D",
 			GetDescriptor = function()
 				return {froxels.gi_emitter:GetView(), froxels.gi_emitter_sampler}
+			end,
+		},
+		{
+			Name = "froxel_gi_direct",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				return {froxels.gi_direct:GetView(), froxels.gi_direct_sampler}
 			end,
 		},
 		unpack(fluid_volume_passes.GetSampledImages()),
@@ -538,6 +578,7 @@ local scatter_pass = {
 			scattering += mix(probe_ambient * air_scattering, sky_multi, open_sky * glow_visibility);
 
 			scattering += get_local_light_scattering(ray_dir, world_pos, fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO, MIE_BETA * density_m * per_meter, RAYLEIGH_BETA * density_r * per_meter, (MIE_BETA_EXT * density_m + RAYLEIGH_BETA * density_r) * per_meter);
+			scattering += texelFetch(froxel_gi_direct, ivec3(id.xy >> 1, id.z), 0).rgb;
 
 			for (int i = 0; i < fluid_counts.x; i++) {
 				fluid_record v = fluid_records[i];

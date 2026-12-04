@@ -1400,7 +1400,7 @@ end
 
 function radiance_cache.GetMediumGLSL()
 	return [[
-		vec4 radiance_cache_medium_cascade(int c, vec3 P, vec3 N, out float weight) {
+		vec4 radiance_cache_medium_cascade(int c, vec3 P, out float weight) {
 			weight = 0.0;
 
 			if (radiance_cache_cascade_reset(c)) return vec4(0.0);
@@ -1460,10 +1460,7 @@ function radiance_cache.GetMediumGLSL()
 				if (w <= 0.0) continue;
 
 				vec4 lit = vec4(
-					0.5 * (
-						textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, N, RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0).rgb +
-						textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, -N, RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0).rgb
-					),
+					PI * texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_tile(slot, c), 0).rgb,
 					textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, vec3(0.0, 1.0, 0.0), RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0).a
 				);
 				bool trace = w >= RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT || w * luminance(lit.rgb) > RADIANCE_CACHE_VISIBILITY_MIN_SHARE * luminance(sum.rgb);
@@ -1481,7 +1478,7 @@ function radiance_cache.GetMediumGLSL()
 			return sum / max(weight, ]] .. MIN_WEIGHT .. [[);
 		}
 
-		vec4 radiance_cache_sample_medium(vec3 P, vec3 N, out float weight) {
+		vec4 radiance_cache_sample_medium(vec3 P, out float weight) {
 			weight = 0.0;
 			int count = radiance_cache_data.radiance_cache_cascade_count;
 			vec4 result = vec4(0.0);
@@ -1491,7 +1488,7 @@ function radiance_cache.GetMediumGLSL()
 
 				if (fine <= 0.0) continue;
 
-				result = radiance_cache_medium_cascade(c, P, N, weight);
+				result = radiance_cache_medium_cascade(c, P, weight);
 
 				if (c == count - 1) break;
 
@@ -1504,7 +1501,7 @@ function radiance_cache.GetMediumGLSL()
 				if (keep >= 1.0) break;
 
 				float coarse_weight;
-				vec4 coarse = radiance_cache_medium_cascade(c + 1, P, N, coarse_weight);
+				vec4 coarse = radiance_cache_medium_cascade(c + 1, P, coarse_weight);
 
 				if (coarse_weight > 0.0) {
 					weight = mix(coarse_weight, weight, keep);
@@ -1567,6 +1564,7 @@ function radiance_cache.GetProbeBlockLayout()
 		{"radiance_cache_env_irradiance_tex", "int"},
 		{"radiance_cache_ray_tex", "int"},
 		{"radiance_cache_irradiance_tex", "int"},
+		{"radiance_cache_medium_tex", "int"},
 		{"radiance_cache_distance_tex", "int"},
 		{"radiance_cache_probe_data_tex", "int"},
 		{"radiance_cache_emitter_count", "int"},
@@ -1688,6 +1686,11 @@ function radiance_cache.WriteProbeBlock(self, block)
 	block.radiance_cache_env_irradiance_tex = self:GetTextureIndex(render3d.GetEnvironmentIrradianceTexture())
 	block.radiance_cache_ray_tex = pipeline_texture_index(self, "radiance_cache_shade", "radiance_cache_ray_radiance")
 	block.radiance_cache_irradiance_tex = pipeline_texture_index(self, "radiance_cache_irradiance", "radiance_cache_irradiance")
+	local irradiance = render3d.pipelines.radiance_cache_irradiance
+	block.radiance_cache_medium_tex = irradiance and
+		irradiance.owned_probe_texture and
+		self:GetTextureIndex(irradiance.owned_probe_texture) or
+		-1
 	block.radiance_cache_distance_tex = pipeline_texture_index(self, "radiance_cache_distance", "radiance_cache_distance")
 	block.radiance_cache_probe_data_tex = pipeline_texture_index(self, "radiance_cache_probe_data", "radiance_cache_probe_data")
 	block.radiance_cache_emitter_count = scene_emitters.GetActiveCount()
