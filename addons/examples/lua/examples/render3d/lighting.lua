@@ -43,7 +43,15 @@ return gallery.Build{
 			"glossy_room",
 			"triangle_cloud_room",
 		},
-		{"emissive_doorway", "candle_room", "lumen_scale", "caustics", "pole_room"},
+		{
+			"emissive_doorway",
+			"candle_room",
+			"lumen_scale",
+			"caustics",
+			"pole_room",
+			"grid_gap_room",
+			"grid_tiny_room",
+		},
 		{"caves"},
 	},
 }
