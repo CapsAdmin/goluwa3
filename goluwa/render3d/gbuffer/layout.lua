@@ -183,16 +183,20 @@ end
 gbuffer_layout.color_format = {}
 gbuffer_layout.block = {{"depth_tex", "int"}}
 gbuffer_layout.attachment_index = {}
+local target_block_fields = {}
+local alpha_block_fields = {}
 
 for i, target in ipairs(gbuffer_layout.targets) do
 	gbuffer_layout.color_format[i] = {target.format, unpack(target.channels)}
-	gbuffer_layout.block[i + 1] = {target.texture .. "_tex", "int"}
+	target_block_fields[i] = target.texture .. "_tex"
+	gbuffer_layout.block[i + 1] = {target_block_fields[i], "int"}
 	gbuffer_layout.attachment_index[target.texture] = i
 end
 
 for _, field in ipairs(gbuffer_layout.fields) do
 	if field.kind == "velocity_alpha" then
-		table.insert(gbuffer_layout.block, {field.name .. "_tex", "int"})
+		alpha_block_fields[#alpha_block_fields + 1] = field.name .. "_tex"
+		table.insert(gbuffer_layout.block, {alpha_block_fields[#alpha_block_fields], "int"})
 	end
 end
 
@@ -500,14 +504,12 @@ function gbuffer_layout.WriteBlock(self, block)
 	local framebuffer = render3d.pipelines.gbuffer:GetFramebuffer()
 	block.depth_tex = self:GetTextureIndex(framebuffer:GetDepthTexture())
 
-	for i, target in ipairs(gbuffer_layout.targets) do
-		block[target.texture .. "_tex"] = self:GetTextureIndex(framebuffer:GetAttachment(i))
+	for i = 1, #target_block_fields do
+		block[target_block_fields[i]] = self:GetTextureIndex(framebuffer:GetAttachment(i))
 	end
 
-	for _, field in ipairs(gbuffer_layout.fields) do
-		if field.kind == "velocity_alpha" then
-			block[field.name .. "_tex"] = self:GetTextureIndex(framebuffer:GetAttachment(gbuffer_layout.attachment_index.velocity))
-		end
+	for i = 1, #alpha_block_fields do
+		block[alpha_block_fields[i]] = self:GetTextureIndex(framebuffer:GetAttachment(gbuffer_layout.attachment_index.velocity))
 	end
 
 	if not render3d.velocity_enabled:Get() then block.velocity_tex = -1 end
