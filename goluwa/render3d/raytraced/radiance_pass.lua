@@ -149,7 +149,9 @@ local function write_restir(self, block, trace)
 	block.accumulation = render3d.IsDenoisingBypassed() and 1 or radiance.accumulation:Get()
 	block.edge_accumulation = render3d.IsDenoisingBypassed() and 1 or radiance.edge_accumulation:Get()
 	block.sticky_pick = radiance.sticky_pick:Get() and 1 or 0
-	block.pick_tex = self:GetTextureIndex(attachment("radiance_pick", 1, 1))
+	block.pick_tex = radiance.GetScale() < 1 and
+		self:GetTextureIndex(attachment("radiance_pick", 1, 1)) or
+		-1
 	assert(block.edge_accumulation > 0, "radiance_edge_accumulation must be above 0")
 	block.filter_enabled = radiance.filter:Get() and not render3d.IsDenoisingBypassed() and 1 or 0
 	block.reservoir_a_tex = self:GetTextureIndex(attachment("radiance_temporal", current, 1))
