@@ -188,9 +188,105 @@ local function remove_overflow_hit(hits, id)
 	ordered[#ordered] = nil
 end
 
+local OVERFLOW_CELL_SCALE = 32
+
+local function unindex_overflow_entry(self, entry)
+	if entry.loose_index then
+		local loose = self.LooseOverflowEntries
+		local last = loose[#loose]
+		loose[entry.loose_index] = last
+		loose[#loose] = nil
+
+		if last ~= entry then last.loose_index = entry.loose_index end
+
+		entry.loose_index = nil
+		return
+	end
+
+	local keys = entry.overflow_cell_keys
+
+	for i = 1, #keys do
+		local cell = self.OverflowCells[keys[i]]
+		local index = cell.indices[entry.id]
+		local last = cell.entries[#cell.entries]
+		cell.entries[index] = last
+		cell.entries[#cell.entries] = nil
+		cell.indices[entry.id] = nil
+
+		if last ~= entry then cell.indices[last.id] = index end
+
+		if #cell.entries == 0 then self.OverflowCells[keys[i]] = nil end
+
+		keys[i] = nil
+	end
+end
+
+-- queries find static overflow entries through a coarse grid, moving and huge ones are scanned
+local function index_overflow_entry(self, entry, bounds)
+	local min_x, min_y, min_z, max_x, max_y, max_z = get_cell_range(bounds, self.CellSize * OVERFLOW_CELL_SCALE)
+	entry.overflow_min_x, entry.overflow_min_y, entry.overflow_min_z = min_x, min_y, min_z
+	entry.overflow_max_x, entry.overflow_max_y, entry.overflow_max_z = max_x, max_y, max_z
+
+	if
+		not entry.static or
+		get_cell_span_count(min_x, min_y, min_z, max_x, max_y, max_z) > self.MaxCellsPerEntry
+	then
+		local loose = self.LooseOverflowEntries
+		entry.loose_index = #loose + 1
+		loose[entry.loose_index] = entry
+		return
+	end
+
+	entry.overflow_cell_keys = entry.overflow_cell_keys or {}
+	local keys = entry.overflow_cell_keys
+
+	for cell_x = min_x, max_x do
+		for cell_y = min_y, max_y do
+			for cell_z = min_z, max_z do
+				local key = get_cell_key(cell_x, cell_y, cell_z)
+				local cell = self.OverflowCells[key]
+
+				if not cell then
+					cell = {entries = {}, indices = {}}
+					self.OverflowCells[key] = cell
+				end
+
+				cell.indices[entry.id] = #cell.entries + 1
+				cell.entries[#cell.entries + 1] = entry
+				keys[#keys + 1] = key
+			end
+		end
+	end
+end
+
+local function reindex_overflow_entry(self, entry, bounds)
+	if not entry.is_overflow then return end
+
+	if entry.static and not entry.loose_index then
+		local min_x, min_y, min_z, max_x, max_y, max_z = get_cell_range(bounds, self.CellSize * OVERFLOW_CELL_SCALE)
+
+		if
+			entry.overflow_min_x == min_x and
+			entry.overflow_min_y == min_y and
+			entry.overflow_min_z == min_z and
+			entry.overflow_max_x == max_x and
+			entry.overflow_max_y == max_y and
+			entry.overflow_max_z == max_z
+		then
+			return
+		end
+	elseif not entry.static and entry.loose_index then
+		return
+	end
+
+	unindex_overflow_entry(self, entry)
+	index_overflow_entry(self, entry, bounds)
+end
+
 local function remove_entry_from_overflow(self, entry)
 	if not entry.is_overflow then return end
 
+	unindex_overflow_entry(self, entry)
 	local index = entry.overflow_index
 	local last = self.OverflowEntries[#self.OverflowEntries]
 	self.OverflowEntries[index] = last
@@ -338,11 +434,12 @@ local function remove_entry_from_spatial_index(self, entry)
 	end
 end
 
-local function add_entry_to_overflow(self, entry)
+local function add_entry_to_overflow(self, entry, bounds)
 	remove_entry_from_cells(self, entry)
 	entry.is_overflow = true
 	entry.overflow_index = #self.OverflowEntries + 1
 	self.OverflowEntries[entry.overflow_index] = entry
+	index_overflow_entry(self, entry, bounds)
 end
 
 local function assign_entry_cells(self, entry, bounds)
@@ -359,7 +456,7 @@ local function assign_entry_cells(self, entry, bounds)
 	entry.cell_count = cell_count
 
 	if cell_count > self.MaxCellsPerEntry then
-		add_entry_to_overflow(self, entry)
+		add_entry_to_overflow(self, entry, bounds)
 		return
 	end
 
@@ -442,6 +539,8 @@ function broadphase.New(config)
 			MaxCellsPerEntry = math.max(config.max_cells_per_entry or DEFAULT_MAX_CELLS_PER_ENTRY, 1),
 			Entries = {},
 			OverflowEntries = {},
+			OverflowCells = {},
+			LooseOverflowEntries = {},
 			BodyEntries = table.weak("k"),
 			Cells = {},
 			Pairs = {},
@@ -460,6 +559,8 @@ end
 function Broadphase:ResetState()
 	self.Entries = {}
 	self.OverflowEntries = {}
+	self.OverflowCells = {}
+	self.LooseOverflowEntries = {}
 	self.BodyEntries = table.weak("k")
 	self.Cells = {}
 	self.Pairs = {}
@@ -572,6 +673,39 @@ function Broadphase:QueryAABB(aabb, out)
 	return out
 end
 
+function Broadphase:QueryOverflowAABB(aabb, out)
+	self.QueryStamp = self.QueryStamp + 1
+	local stamp = self.QueryStamp
+	local cells = self.OverflowCells
+	local min_x, min_y, min_z, max_x, max_y, max_z = get_cell_range(aabb, self.CellSize * OVERFLOW_CELL_SCALE)
+	local count = 0
+
+	if
+		get_cell_span_count(min_x, min_y, min_z, max_x, max_y, max_z) > #self.OverflowEntries
+	then
+		local entries = self.OverflowEntries
+
+		for i = 1, #entries do
+			count = count + 1
+			out[count] = entries[i]
+		end
+	else
+		count = query_cell_range(cells, stamp, out, count, min_x, min_y, min_z, max_x, max_y, max_z)
+		local loose = self.LooseOverflowEntries
+
+		for i = 1, #loose do
+			count = count + 1
+			out[count] = loose[i]
+		end
+	end
+
+	for i = count + 1, #out do
+		out[i] = nil
+	end
+
+	return out
+end
+
 function Broadphase:RemoveBody(body)
 	local entry = self.BodyEntries[body]
 
@@ -614,6 +748,7 @@ function Broadphase:TrackBodies(bodies, physics_override, incremental)
 				entry.static = not entry.static
 				entry.overflow_dirty = true
 				changed[#changed + 1] = entry
+				reindex_overflow_entry(self, entry, entry.bounds)
 			end
 
 			if entry and entry.pairless ~= (body.CollisionMask == 0) then
@@ -646,6 +781,8 @@ function Broadphase:TrackBodies(bodies, physics_override, incremental)
 						if not is_same_spatial_assignment(self, entry, bounds) then
 							assign_entry_cells(self, entry, bounds)
 							stats:Count("broadphase_invalidations")
+						else
+							reindex_overflow_entry(self, entry, bounds)
 						end
 					end
 				else

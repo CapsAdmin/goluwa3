@@ -427,6 +427,7 @@ local function get_untracked_bodies(broadphase)
 end
 
 local candidate_query = {}
+local overflow_entry_cache = {}
 
 -- the bounds test comes before the filter: it rejects nearly every overflow entry, and filters can be slow
 local function append_rigid_body_candidate(entry)
@@ -491,7 +492,7 @@ local function collect_rigid_body_candidates(physics, world_aabb, ignore_entity,
 			append_rigid_body_candidate(entries[i])
 		end
 
-		local overflow_entries = broadphase.OverflowEntries
+		local overflow_entries = broadphase:QueryOverflowAABB(world_aabb, overflow_entry_cache)
 
 		for i = 1, #overflow_entries do
 			append_rigid_body_candidate(overflow_entries[i])

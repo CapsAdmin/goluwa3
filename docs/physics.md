@@ -34,6 +34,7 @@ The rigid body solver lives in `goluwa/physics/` (`physics.lua` the world and it
 - Never iterate `pairs()` in order-sensitive code: body keyed tables follow ASLR and string keys a per-process hash seed. Use ordered arrays (`island.bodies`, `dynamic_bodies`, a list of names).
 - Kinematic bodies: use `HasSolverMass()`, not `not IsStatic()`, for CCD pair decisions.
 - `RigidBody.ActivityEpoch` changes when a non-static body wakes, sleeps, changes motion type or is added or removed; static bodies streaming in and out (terrain colliders) do not change it. Code that walks bodies every frame uses `RigidBody.GetMovableBodies()` (cached per epoch and instance count) instead of `RigidBody.Instances`, which holds every static prop.
+- Big bodies that span too many broadphase cells go to the overflow list; queries find the static ones through a coarse grid (`Broadphase:QueryOverflowAABB`), so never scan `OverflowEntries` per query.
 - Per-tick queries must go through the broadphase (`sweep_candidates.CollectRigidBodyCandidates`, `collider_index` for big static bodies), never loop all bodies and colliders. Many rays in one region can share a candidate list (`physics.CollectRayCandidates`, passed as `options.Candidates`). Broadphase entry bounds are fat, so `entry.bounds` includes a margin.
 - Rays use each shape's `TraceAgainstBody`; a shape without it can only be hit by sweeps. `body.TraceOwner` makes a trace that ignores an entity ignore the body too.
 - Sampled sweeps alias on long distances and step over thin geometry; thin shapes need an analytic point sweep.
