@@ -429,15 +429,15 @@ do
 		q.w = b * math.cos(u3)
 	end
 
-	local function fit_region(axis, camera, bounds_min, bounds_max)
+	local function fit_region(axis, camera, bounds_min, bounds_max, medium_pad)
 		local view_scale = render3d.GetSnappedViewScale()
 		local min_reach = min_coverage:Get() * view_scale
 		local max_reach = max_coverage:Get() * view_scale
 		local lo, hi = camera - min_reach, camera + min_reach
 
 		if bounds_min then
-			lo = math.max(bounds_min[axis], camera - max_reach)
-			hi = math.min(bounds_max[axis], camera + max_reach)
+			lo = math.max(bounds_min[axis] - medium_pad, camera - max_reach)
+			hi = math.min(bounds_max[axis] + medium_pad, camera + max_reach)
 
 			if hi < lo then lo, hi = camera - min_reach, camera + min_reach end
 		end
@@ -510,9 +510,15 @@ do
 		local position = render3d.GetCamera():GetPosition()
 		local bounds_min, bounds_max = scene_bridge.GetBounds()
 		local region = state.region
-		region.min_x, region.max_x = fit_region(0, position.x, bounds_min, bounds_max)
-		region.min_y, region.max_y = fit_region(1, position.y, bounds_min, bounds_max)
-		region.min_z, region.max_z = fit_region(2, position.z, bounds_min, bounds_max)
+		local medium_pad = 3 * atmosphere.GetVisibility() / -math.log(0.02)
+
+		if medium_pad > max_coverage:Get() * render3d.GetSnappedViewScale() then
+			medium_pad = 0
+		end
+
+		region.min_x, region.max_x = fit_region(0, position.x, bounds_min, bounds_max, medium_pad)
+		region.min_y, region.max_y = fit_region(1, position.y, bounds_min, bounds_max, medium_pad)
+		region.min_z, region.max_z = fit_region(2, position.z, bounds_min, bounds_max, medium_pad)
 		local frame_time = system.GetUnscaledFrameTime()
 		local irradiance = render3d.pipelines.radiance_cache_irradiance
 		local framebuffers = irradiance and irradiance.framebuffers
