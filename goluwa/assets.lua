@@ -1043,18 +1043,37 @@ local srgb_image_extensions = {
 	jpeg = true,
 }
 
-function assets.GetTexture(path, options)
-	options = options or {}
-	options.category = "textures"
-	local config = options.config or {}
+do
+	local plain_keys = {}
 
-	if config.srgb == nil then
-		local ext = path:lower():match("%.(%w+)$")
-		config.srgb = srgb_image_extensions[ext] or false
+	function assets.GetTexture(path, options)
+		local plain = not options
+
+		if plain then
+			local key = plain_keys[path]
+			local cached = key and assets.cache[key]
+
+			if cached then return cached end
+		end
+
+		options = options or {}
+		options.category = "textures"
+		local config = options.config or {}
+
+		if config.srgb == nil then
+			local ext = path:lower():match("%.(%w+)$")
+			config.srgb = srgb_image_extensions[ext] or false
+		end
+
+		options.config = config
+		local result = assets.Load(path, options)
+
+		if plain and result then
+			plain_keys[path] = assets.categories.textures.build_cache_key(assets.ResolvePath(path, "textures"), options)
+		end
+
+		return result
 	end
-
-	options.config = config
-	return assets.Load(path, options)
 end
 
 function assets.GetMaterial(path, options)
