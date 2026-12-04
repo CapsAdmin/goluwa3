@@ -58,6 +58,91 @@ function trees.Whitewash(mesh, whitewash, phase, centers)
 	end
 end
 
+function trees.Walls(config)
+	if not config.obstacles then return nil end
+
+	local walls = {}
+
+	for i, obstacle in ipairs(config.obstacles) do
+		local angle = rad(obstacle[1])
+		walls[i] = {
+			x = cos(angle),
+			z = sin(angle),
+			limit = obstacle[2] - config.obstacle_clearance,
+			top = obstacle[3],
+		}
+	end
+
+	return walls
+end
+
+function trees.BlockingWall(walls, pos, slack)
+	for _, wall in ipairs(walls) do
+		if pos.y < wall.top and pos.x * wall.x + pos.z * wall.z > wall.limit - slack then
+			return wall
+		end
+	end
+end
+
+function trees.AwayFromWalls(walls, rng, pos, dir, length)
+	for _, wall in ipairs(walls) do
+		local toward = dir.x * wall.x + dir.z * wall.z
+
+		if toward > 0 and pos.y < wall.top then
+			if rng:Next() < toward then
+				dir = Vec3(dir.x - wall.x * 2 * toward, dir.y, dir.z - wall.z * 2 * toward)
+			else
+				length = min(
+					length,
+					max(wall.limit - pos.x * wall.x - pos.z * wall.z, 0) / toward * rng:Range(0.6, 1)
+				)
+			end
+		end
+	end
+
+	return dir, length
+end
+
+function trees.PruneAtWalls(walls, rng, points)
+	local slack = rng:Range(0, 0.6)
+
+	for i = 2, #points do
+		local wall = trees.BlockingWall(walls, points[i].pos, slack)
+
+		if wall then
+			if points[i].t < 0.5 then return 1, wall end
+
+			return max(2, floor((i - 1) * rng:Range(0.6, 1) + 0.5)), wall
+		end
+	end
+end
+
+function trees.DropCardsAtWalls(walls, cards, rng, overgrowth)
+	local kept = 0
+
+	for i = 1, #cards do
+		local card = cards[i]
+		local c, side, up = card.center, card.side, card.up
+		local slack = -overgrowth * rng:Next() ^ 2
+
+		if
+			not (
+				trees.BlockingWall(walls, c + side + up, slack) or
+				trees.BlockingWall(walls, c - side + up, slack) or
+				trees.BlockingWall(walls, c + side - up, slack) or
+				trees.BlockingWall(walls, c - side - up, slack)
+			)
+		then
+			kept = kept + 1
+			cards[kept] = card
+		end
+	end
+
+	for i = #cards, kept + 1, -1 do
+		cards[i] = nil
+	end
+end
+
 function trees.Grow(rng, start, dir, length, radius, spec, segments, floor_height)
 	local points = {}
 	local pos = start
@@ -491,16 +576,23 @@ local function add_children(state, level, points, length, phase, reach)
 
 			local child_dir = (dir * cos(angle) + out * sin(angle)):GetNormalized()
 			local child_phase = level == 0 and rng:Next() or phase
-			add_branch(
-				state,
-				level + 1,
-				pos,
-				child_dir,
-				child_length,
-				radius * spec.radius,
-				child_phase,
-				level == 0 and 0 or reach + along
-			)
+
+			if state.walls then
+				child_dir, child_length = trees.AwayFromWalls(state.walls, state.prune_rng, pos, child_dir, child_length)
+			end
+
+			if child_length > (spec.min_length or 0.05) then
+				add_branch(
+					state,
+					level + 1,
+					pos,
+					child_dir,
+					child_length,
+					radius * spec.radius,
+					child_phase,
+					level == 0 and 0 or reach + along
+				)
+			end
 		end
 	end
 end
@@ -528,6 +620,37 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 		return trees.Stiffness(reach + point.reach, flex)
 	end
 
+	local keep, wall
+
+	if state.walls and not root then
+		keep, wall = trees.PruneAtWalls(state.walls, state.prune_rng, points)
+	end
+
+	if keep == 1 then
+		local stubs = config.stubs
+
+		if stubs and level <= stubs.level + 1 then
+			local tip = start + dir * (radius * 1.8 + state.stub_rng:Pick(stubs.length))
+
+			if not trees.BlockingWall(state.walls, tip, 0) then
+				add_stub(state, start, tip, radius, radius * 1.8, spec.sides, phase, stiffness, 0)
+			end
+		end
+
+		return
+	end
+
+	local cut = keep ~= nil
+	local lost_length = 0
+
+	if cut then
+		lost_length = length * (1 - points[keep].t)
+
+		for j = #points, keep + 1, -1 do
+			points[j] = nil
+		end
+	end
+
 	if root and config.flare > 0 then
 		for _, point in ipairs(points) do
 			local y = point.pos.y - start.y
@@ -551,7 +674,7 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 
 			for i, point in ipairs(points) do
 				local t = point.t
-				local ending = math.clamp((t - config.tip_start) / (1 - config.tip_start), 0, 1)
+				local ending = cut and 0 or math.clamp((t - config.tip_start) / (1 - config.tip_start), 0, 1)
 				tube_points[i] = {
 					pos = point.pos,
 					dir = point.dir,
@@ -584,6 +707,8 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 		trees.AddTube(state.wood, tube_points, sides, config.bark_tile, phase, stiffness, true)
 	end
 
+	if cut then length = length * points[#points].t end
+
 	local stubs = config.stubs
 
 	if stubs and level <= stubs.level then
@@ -598,7 +723,9 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 			local stub_radius = max(parent_radius * rng:Pick(stubs.radius), config.min_radius)
 			local tip = pos + stub_dir * (parent_radius + rng:Pick(stubs.length))
 
-			add_stub(state, pos, tip, stub_radius, parent_radius, child_sides, phase, stiffness, along)
+			if not (state.walls and trees.BlockingWall(state.walls, tip, 0)) then
+				add_stub(state, pos, tip, stub_radius, parent_radius, child_sides, phase, stiffness, along)
+			end
 		end
 	end
 
@@ -609,7 +736,7 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 		local rng = state.rng
 		local count = floor(length * leaves.density + rng:Next())
 
-		for i = 0, count do
+		for i = cut and 1 or 0, count do
 			local tip = i == 0
 			local t = tip and 1 or leaves.start + (1 - leaves.start) * rng:Next()
 			local pos, branch_dir, _, along = trees.Sample(points, t)
@@ -676,7 +803,7 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 
 	local blossoms = config.blossoms
 
-	if blossoms and level >= blossoms.level then
+	if blossoms and level >= blossoms.level and not cut then
 		local rng = state.blossom_rng
 		local tip = points[#points]
 
@@ -726,7 +853,7 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 
 	local hanging = config.hanging
 
-	if hanging and level >= hanging.level then
+	if hanging and level >= hanging.level and not cut then
 		local rng = state.hanging_rng
 		local tip = points[#points]
 
@@ -767,6 +894,10 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 			local limb_dir = (axis * cos(angle) + out * sin(angle)):GetNormalized()
 			local limb_length = state.height * state.rng:Pick(split.length)
 
+			if state.walls then
+				limb_dir, limb_length = trees.AwayFromWalls(state.walls, state.prune_rng, tip.pos, limb_dir, limb_length)
+			end
+
 			add_branch(
 				state,
 				0,
@@ -778,6 +909,21 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 				0
 			)
 		end
+	end
+
+	if cut then
+		local tip = points[#points]
+		local toward = tip.dir.x * wall.x + tip.dir.z * wall.z
+		add_branch(
+			state,
+			level,
+			tip.pos - tip.dir * (tip.radius * 0.5),
+			(tip.dir - Vec3(wall.x, 0, wall.z) * (2 * max(toward, 0)) + UP * 0.3):GetNormalized(),
+			lost_length * state.prune_rng:Range(0.4, 0.7),
+			tip.radius * 0.8,
+			phase,
+			reach + tip.reach
+		)
 	end
 
 	add_children(state, level, points, length, phase, reach)
@@ -812,6 +958,8 @@ function trees.BuildTree(config, rng)
 		blossoms = trees.NewCards(),
 		blossom_rng = rng:Fork("blossoms"),
 		stub_rng = rng:Fork("stubs"),
+		prune_rng = rng:Fork("pruning"),
+		walls = trees.Walls(config),
 	}
 	local trunk_rng = rng:Fork("trunk")
 	local stems = config.stems
@@ -826,7 +974,19 @@ function trees.BuildTree(config, rng)
 	for i = 1, stems do
 		local azimuth = (i - 1) / stems * math.pi * 2 + trunk_rng:Next()
 		local lean = rad(trunk_rng:Pick(config.lean))
-		local dir = Vec3(sin(lean) * cos(azimuth), cos(lean), sin(lean) * sin(azimuth))
+		local lean_azimuth = azimuth
+
+		if state.walls then
+			local x, z = 0, 0
+
+			for _, wall in ipairs(state.walls) do
+				x, z = x - wall.x, z - wall.z
+			end
+
+			lean_azimuth = math.atan2(z, x) + state.prune_rng:Range(-0.4, 0.4)
+		end
+
+		local dir = Vec3(sin(lean) * cos(lean_azimuth), cos(lean), sin(lean) * sin(lean_azimuth))
 		local length = config.split and height * state.split_height or height
 		local offset = stems > 1 and
 			Vec3(cos(azimuth), 0, sin(azimuth)) * config.stem_spread or
@@ -898,6 +1058,10 @@ function trees.BuildTree(config, rng)
 			trees.OrientCardsToSky(state.cards, rng:Fork("sky"), config.leaves)
 		end
 
+		if state.walls then
+			trees.DropCardsAtWalls(state.walls, state.cards, rng:Fork("overgrowth"), config.obstacle_clearance * 0.9)
+		end
+
 		parts[#parts + 1] = {
 			mesh = trees.BuildCards(
 				state.cards,
@@ -913,6 +1077,15 @@ function trees.BuildTree(config, rng)
 			},
 			material = foliage.GetMaterial(config.leaves.material),
 		}
+	end
+
+	if state.walls then
+		trees.DropCardsAtWalls(
+			state.walls,
+			state.blossoms,
+			rng:Fork("overgrowth_blossoms"),
+			config.obstacle_clearance * 0.9
+		)
 	end
 
 	if state.blossoms[1] then
@@ -1103,6 +1276,8 @@ local function species(overrides)
 			angle = {50, 85},
 			droop = 0.15,
 		},
+		obstacles = false,
+		obstacle_clearance = 0.4,
 	}
 
 	for key, value in pairs(overrides) do

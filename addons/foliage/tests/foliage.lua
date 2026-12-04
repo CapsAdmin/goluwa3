@@ -538,6 +538,26 @@ T.Test3D("foliage hull leaf cards follow the outline of their leaves instead of 
 	T(hull_area < quad_area * 0.3)["=="](true)
 end)
 
+T.Test3D("foliage trees keep wood behind the clearance of the walls they are given and leaves and flowers out of them", function()
+	for _, name in ipairs{"barringtonia", "peltophorum", "delonix"} do
+		local free = build(name, {seed = 4})
+		local walled = build(name, {seed = 4, obstacles = {{90, 2, 40}}})
+		local limit = 2 - foliage.generators[name].defaults.obstacle_clearance
+
+		for i, part in ipairs(walled) do
+			local packed = part.mesh.packed
+			local reach = -math.huge
+
+			for v = 0, packed.vertex_count - 1 do
+				reach = math.max(reach, packed.vertices[v].position[2])
+			end
+
+			T(reach <= (i == 1 and limit + 0.05 or 2))["=="](true)
+			T(free[i].mesh.packed.vertex_count > 0)["=="](true)
+		end
+	end
+end)
+
 T.Test3D("foliage trees carry stubs of lost branches on the trunk and limbs", function()
 	local with = build("peltophorum", {seed = 1})[1].mesh.packed.vertex_count
 	local without = build("peltophorum", {seed = 1, stubs = false})[1].mesh.packed.vertex_count

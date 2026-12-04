@@ -470,6 +470,17 @@ local function add_branch(ctx, level, start, dir, length, radius, phase, reach)
 	local segments = max(2, ceil(length / spec.segment_length))
 	local points = trees.Grow(rng, start, dir, length, radius, spec, segments, ctx.floor)
 	local flex = level == 1 and config.limb_flex or config.flex
+	local keep = ctx.walls and trees.PruneAtWalls(ctx.walls, ctx.prune_rng, points)
+
+	if keep == 1 then return end
+
+	if keep then
+		length = length * points[keep].t
+
+		for j = #points, keep + 1, -1 do
+			points[j] = nil
+		end
+	end
 
 	local function stiffness(point)
 		return trees.Stiffness(reach + point.reach, flex)
@@ -561,6 +572,11 @@ local function add_branch(ctx, level, start, dir, length, radius, phase, reach)
 		end
 
 		local child_length = length * rng:Pick(child.length) * (1 - child.shorten * t)
+
+		if ctx.walls then
+			child_dir, child_length = trees.AwayFromWalls(ctx.walls, ctx.prune_rng, pos, child_dir, child_length)
+		end
+
 		add_branch(
 			ctx,
 			level + 1,
@@ -918,21 +934,21 @@ function banyan.BuildBanyan(config, rng)
 		limbs = {},
 		pillars = {},
 		floor = config.limb_floor,
+		walls = trees.Walls(config),
+		prune_rng = rng:Fork("pruning"),
 	}
 
 	for _, limb in ipairs(limbs) do
 		local x, z = axis_at(axis, fork)
 		local out = Vec3(cos(limb.azimuth), 0, sin(limb.azimuth))
-		add_branch(
-			ctx,
-			1,
-			Vec3(x, fork - trunk_radius * 0.6, z) + out * (trunk_radius * 0.2),
-			(UP * cos(limb.angle) + out * sin(limb.angle)):GetNormalized(),
-			limb.length,
-			limb.radius,
-			ctx.rng:Next(),
-			0
-		)
+		local start = Vec3(x, fork - trunk_radius * 0.6, z) + out * (trunk_radius * 0.2)
+		local dir, length = (UP * cos(limb.angle) + out * sin(limb.angle)):GetNormalized(), limb.length
+
+		if ctx.walls then
+			dir, length = trees.AwayFromWalls(ctx.walls, ctx.prune_rng, start, dir, length)
+		end
+
+		add_branch(ctx, 1, start, dir, length, limb.radius, ctx.rng:Next(), 0)
 	end
 
 	local pillar_rng = ctx.root_rng
@@ -1028,6 +1044,10 @@ function banyan.BuildBanyan(config, rng)
 	if ctx.cards[1] then
 		if config.leaves.sky_facing > 0 then
 			trees.OrientCardsToSky(ctx.cards, rng:Fork("sky"), config.leaves)
+		end
+
+		if ctx.walls then
+			trees.DropCardsAtWalls(ctx.walls, ctx.cards, rng:Fork("overgrowth"), config.obstacle_clearance * 0.9)
 		end
 
 		parts[#parts + 1] = {
@@ -1178,6 +1198,8 @@ foliage.AddGenerator(
 			min_radius = 0.01,
 			bark = "banyan_bark",
 			whitewash = false,
+			obstacles = false,
+			obstacle_clearance = 0.4,
 			hug = 1.1,
 			bark_tile = 1.2,
 			root_material = "banyan_root",
