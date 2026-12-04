@@ -16,6 +16,10 @@ local LIGHT = {
 	"plaster_blue",
 	"plaster_pink",
 	"plaster_green",
+	"plaster_sky",
+	"plaster_turquoise",
+	"plaster_rose",
+	"plaster_lilac",
 }
 local WALLS = {
 	"plaster_cream",
@@ -26,7 +30,24 @@ local WALLS = {
 	"plaster_pink",
 	"plaster_green",
 	"plaster_ochre",
+	"plaster_sky",
+	"plaster_turquoise",
+	"plaster_rose",
+	"plaster_lilac",
 }
+local FRAMES = {
+	"metal_painted_white",
+	"metal_painted_white",
+	"metal_painted_white",
+	"metal_matte_black",
+	"metal_matte_black",
+	"metal_matte_black",
+	"wood_varnished",
+	"wood_varnished",
+	"accent",
+}
+local ACCENT_FRAMES = {"metal_painted_teal", "metal_painted_blue", "metal_painted_green"}
+local GLASS = {"glass_dark", "glass_dark", "glass_dark", "glass_blue"}
 -- what each style picks from when the config leaves a key false: lists repeat entries to weight them, numbers are chances
 local STYLES = {
 	plain = {
@@ -155,6 +176,7 @@ local STYLES = {
 		floors = {3, 5},
 		roofs = {"hip", "gable", "flat"},
 		walls = {"plaster_yellow", "plaster_ochre", "plaster_cream", "plaster_green"},
+		frames = {"wood_varnished", "wood_varnished", "metal_painted_green", "metal_painted_teal"},
 		window = {"grid"},
 		railing = {"screen", "screen", "wall"},
 		fronts = {"window", "balcony", "balcony", "balcony", "loggia"},
@@ -167,6 +189,7 @@ local STYLES = {
 		floors = {4, 6},
 		roofs = {"flat", "terrace", "setback"},
 		walls = WALLS,
+		frames = {"wood_varnished", "metal_matte_black"},
 		window = {"french"},
 		railing = {"iron"},
 		fronts = {"window", "balcony", "balcony", "loggia"},
@@ -245,6 +268,12 @@ local function resolve(config, rng)
 	c.openings = c.openings or openings
 	c.overhang = c.overhang or overhang
 	c.strip = c.strip or strip
+	local look = rng:Fork("look")
+	local frames = look:Choose(style.frames or FRAMES)
+	local accent_frames = look:Choose(ACCENT_FRAMES)
+	local glass = look:Choose(GLASS)
+	c.frame_material = c.frame_material or frames == "accent" and accent_frames or frames
+	c.glass_material = c.glass_material or glass
 	local door = rng:Fork("entrance_style")
 	local entrance_kind = door:Choose(ENTRANCES)
 	local finish = door:Choose(FINISHES)
@@ -307,9 +336,9 @@ props.AddGenerator(
 			trim_material = false,
 			accent_material = false,
 			side_material = false,
-			frame_material = "wood_varnished",
+			frame_material = false,
 			alu_material = "aluminium_white",
-			glass_material = "glass_dark",
+			glass_material = false,
 			curtain_material = "glass_curtain",
 			rail_material = "metal_polished",
 			iron_material = "metal_iron_black",
