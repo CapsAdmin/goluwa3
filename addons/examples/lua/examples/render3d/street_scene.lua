@@ -769,17 +769,18 @@ end
 local STREET_TREES = {
 	{
 		preset = "barringtonia_whitewash",
-		height = {10, 12},
+		heights = {6.5, 9, 11.5},
 		split = 0.42,
 		crown_start = 0.58,
-		density = 3.2,
+		density = 1.1,
 	},
 	{
 		preset = "peltophorum_whitewash",
-		height = {12, 14},
+		heights = {8.5, 11.5, 14.5},
 		split = 0.4,
 		crown_start = 0.55,
-		density = 3.8,
+		density = 1.2,
+		blossoms = {chance = 0.45},
 	},
 }
 local street_tree_models = {}
@@ -788,13 +789,18 @@ for kind, spec in ipairs(STREET_TREES) do
 	local entry = foliage.presets.trees[spec.preset]
 	local defaults = foliage.generators[entry.generator].defaults
 
-	for variant = 1, 3 do
+	for variant, height in ipairs(spec.heights) do
 		local config = table.copy(entry.config)
 		config.seed = entry.config.seed * 10 + variant
-		config.height = spec.height
+		config.height = height
 		config.crown_start = spec.crown_start
 		config.split = table.merge(table.copy(defaults.split), {height = spec.split})
 		config.leaves = table.merge(table.copy(defaults.leaves), {density = spec.density})
+
+		if spec.blossoms then
+			config.blossoms = table.merge(table.copy(defaults.blossoms), spec.blossoms)
+		end
+
 		street_tree_models[#street_tree_models + 1] = {generator = entry.generator, config = config}
 	end
 end
@@ -811,7 +817,7 @@ for index, station in ipairs(TREE_STATIONS) do
 		config = model.config,
 		position = Vec3(frame.x, ground(frame.x, frame.z) + 0.14, frame.z),
 		yaw = rad(s * 37),
-		scale = 0.82 + (s % 3) * 0.05,
+		scale = 1,
 		anchors = foliage.Build(model.generator, model.config).anchors,
 	}
 	local length = 0
