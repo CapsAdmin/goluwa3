@@ -199,6 +199,30 @@ surface(
 	"metal",
 	{
 		seed = 71,
+		color = {0.86, 0.85, 0.82},
+		brushed = 0,
+		roughness = 0.6,
+		scratches = 0.2,
+		stains = 0.5,
+	},
+	{name = "paint_lighthouse_white", config = PAINTED_METAL}
+)
+surface(
+	"metal",
+	{
+		seed = 72,
+		color = {0.55, 0.07, 0.05},
+		brushed = 0,
+		roughness = 0.55,
+		scratches = 0.25,
+		stains = 0.4,
+	},
+	{name = "paint_lighthouse_red", config = PAINTED_METAL}
+)
+surface(
+	"metal",
+	{
+		seed = 71,
 		color = {0.035, 0.035, 0.037},
 		brushed = 0,
 		roughness = 0.78,
