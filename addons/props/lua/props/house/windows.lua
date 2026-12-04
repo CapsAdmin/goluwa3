@@ -1,18 +1,107 @@
 local windows = {}
-local floor = math.floor
+local floor, sin, cos, pi = math.floor, math.sin, math.cos, math.pi
 
--- a window filling the opening from `sill` to `head` above `y0`, `width` wide, its frame plane at `z`
-function windows.Add(h, kind, y0, sill, head, width, z, louvered)
-	local m = h.m
-	local x0 = -width / 2
-	m.panes:Box(0, y0 + (sill + head) / 2, z + 0.03, width, head - sill, 0.02, 0, 1)
+-- the outline of an opening in wall plane coordinates (x, y), arched openings get a half circle head
+function windows.Outline(o)
+	local x0, x1, y0 = o.x - o.width / 2, o.x + o.width / 2, o.y + o.sill
+
+	if not o.arch then
+		return {{x0, y0}, {x1, y0}, {x1, o.y + o.head}, {x0, o.y + o.head}}
+	end
+
+	local r, spring = o.width / 2, o.y + o.head - o.width / 2
+	local outline = {{x0, y0}, {x1, y0}}
+
+	for i = 0, 12 do
+		local angle = i / 12 * pi
+		outline[#outline + 1] = {o.x + cos(angle) * r, spring + sin(angle) * r}
+	end
+
+	return outline
+end
+
+local function arc(cx, cy, r0, r1, steps)
+	local ring = {}
+
+	if r0 == 0 then
+		for i = 0, steps do
+			local angle = i / steps * pi
+			ring[#ring + 1] = {cx + cos(angle) * r1, cy + sin(angle) * r1}
+		end
+
+		return ring
+	end
+
+	for i = 0, steps do
+		local angle = i / steps * pi
+		ring[#ring + 1] = {cx + cos(angle) * r1, cy + sin(angle) * r1}
+	end
+
+	for i = steps, 0, -1 do
+		local angle = i / steps * pi
+		ring[#ring + 1] = {cx + cos(angle) * r0, cy + sin(angle) * r0}
+	end
+
+	return ring
+end
+
+local function plane(z)
+	return function(u, v, w)
+		return u, v, z + w
+	end
+end
+
+-- a frame, glazing bars and panes in the opening `o`, the frame plane at `z`
+function windows.Add(h, o, z, louvered)
+	local m, kind, x, y0, sill, width = h.m, o.kind, o.x, o.y, o.sill, o.width
+	local x0 = x - width / 2
+	local head = o.arch and o.head - width / 2 or o.head
+	m.panes:Box(x, y0 + (sill + head) / 2, z + 0.03, width, head - sill, 0.02, 0, 1)
+
+	if o.arch then
+		local r = width / 2
+		m.panes:Slab({arc(x, y0 + head, 0, r, 12)}, 0.02, plane(z + 0.02), 1)
+		m.frames:Slab({arc(x, y0 + head, r - 0.07, r, 12)}, 0.08, plane(z - 0.04), 0.5)
+
+		for _, angle in ipairs{pi / 4, pi / 2, pi * 3 / 4} do
+			local c, s = cos(angle), sin(angle)
+			local nx, ny = -s * 0.02, c * 0.02
+			m.frames:Slab(
+				{
+					{
+						{x + nx, y0 + head + ny},
+						{
+							x + c * (
+								r - 0.05
+							) + nx,
+							y0 + head + s * (
+								r - 0.05
+							) + ny,
+						},
+						{
+							x + c * (
+								r - 0.05
+							) - nx,
+							y0 + head + s * (
+								r - 0.05
+							) - ny,
+						},
+						{x - nx, y0 + head - ny},
+					},
+				},
+				0.05,
+				plane(z - 0.025),
+				0.5
+			)
+		end
+	end
 
 	if kind == "sliding" then
 		local t = 0.035
 		local panels = width > 1.6 and 4 or 2
 
 		for _, y in ipairs{y0 + sill + t / 2, y0 + head - t / 2} do
-			m.alu:Box(0, y, z, width, t, 0.06, 0.003, 0.5)
+			m.alu:Box(x, y, z, width, t, 0.06, 0.003, 0.5)
 		end
 
 		for i = 0, panels do
@@ -31,14 +120,28 @@ function windows.Add(h, kind, y0, sill, head, width, z, louvered)
 		return
 	end
 
-	local t = kind == "french" and 0.08 or 0.06
-	local transom = kind == "french" and head - 0.5 or head - 0.55
+	local t = kind == "grid" and 0.06 or 0.08
+	local transom = o.arch and
+		head or
+		kind == "door" and
+		head - 0.4 or
+		kind == "french" and
+		head - 0.5 or
+		head - 0.55
+	local leaves = kind == "grid" and
+		h.config.leaves or
+		kind == "door" and
+		(
+			width > 1.2 and
+			2 or
+			1
+		)
+		or
+		2
 
 	for _, y in ipairs{y0 + sill + t / 2, y0 + head - t / 2, y0 + transom} do
-		m.frames:Box(0, y, z, width, t, 0.08, 0.005, 0.5)
+		m.frames:Box(x, y, z, width, t, 0.08, 0.005, 0.5)
 	end
-
-	local leaves = kind == "french" and 2 or h.config.leaves
 
 	for i = 0, leaves do
 		m.frames:Box(
@@ -53,23 +156,21 @@ function windows.Add(h, kind, y0, sill, head, width, z, louvered)
 		)
 	end
 
-	if kind == "french" then
+	if kind ~= "grid" then
 		for i = 0, leaves - 1 do
 			local cx = x0 + t / 2 + (i + 0.5) * (width - t) / leaves
-			m.frames:Box(
-				cx,
-				y0 + sill + (transom - sill) * 0.55,
-				z,
-				(width - t) / leaves - t,
-				0.04,
-				0.06,
-				0.003,
-				0.5
-			)
+			local leaf = (width - t) / leaves - t
+
+			if kind == "door" then
+				m.frames:Box(cx, y0 + sill + 0.55, z + 0.01, leaf, 1, 0.05, 0.005, 0.5)
+				m.frames:Box(cx, y0 + sill + 0.55, z - 0.02, leaf - 0.16, 0.8, 0.02, 0.003, 0.5)
+			else
+				m.frames:Box(cx, y0 + sill + (transom - sill) * 0.55, z, leaf, 0.04, 0.06, 0.003, 0.5)
+			end
 		end
 	end
 
-	if louvered then
+	if louvered and kind ~= "door" then
 		local leaf = (width - t) / leaves
 		local first = y0 + sill + t + 0.03
 
@@ -89,26 +190,33 @@ function windows.Add(h, kind, y0, sill, head, width, z, louvered)
 	end
 end
 
--- a moulded surround around an opening, standing `out` proud of the wall plane `z`, with a keystone
-function windows.Surround(h, y0, sill, head, width, z, shutters)
-	local m, tile = h.m, h.config.tile
+-- a moulded surround around the opening `o`, standing proud of the wall plane `z`: a keystone, or an archivolt on arched openings
+function windows.Surround(h, o, z, shutters)
+	local m, tile, x, y0, sill, width = h.m, h.config.tile, o.x, o.y, o.sill, o.width
 	local band, out = 0.12, 0.05
-	m.trim:Box(0, y0 + head + band / 2, z - out / 2, width + band * 2, band, out, 0.01, tile)
-	m.trim:Box(
-		0,
-		y0 + head + band + 0.04,
-		z - out,
-		width + band * 2 + 0.1,
-		0.08,
-		out * 2,
-		0.01,
-		tile
-	)
-	m.trim:Box(0, y0 + head + 0.06, z - out - 0.02, 0.16, 0.22, out, 0.01, tile)
+	local head = o.arch and o.head - width / 2 or o.head
+
+	if o.arch then
+		m.trim:Slab({arc(x, y0 + head, width / 2, width / 2 + band, 12)}, out, plane(z - out), tile)
+		m.trim:Box(x, y0 + o.head + band / 2, z - out - 0.01, 0.16, band + 0.1, out, 0.01, tile)
+	else
+		m.trim:Box(x, y0 + head + band / 2, z - out / 2, width + band * 2, band, out, 0.01, tile)
+		m.trim:Box(
+			x,
+			y0 + head + band + 0.04,
+			z - out,
+			width + band * 2 + 0.1,
+			0.08,
+			out * 2,
+			0.01,
+			tile
+		)
+		m.trim:Box(x, y0 + head + 0.06, z - out - 0.02, 0.16, 0.22, out, 0.01, tile)
+	end
 
 	for _, side in ipairs{-1, 1} do
 		m.trim:Box(
-			side * (width / 2 + band / 2),
+			x + side * (width / 2 + band / 2),
 			y0 + (sill + head) / 2,
 			z - out / 2,
 			band,
@@ -120,14 +228,14 @@ function windows.Surround(h, y0, sill, head, width, z, shutters)
 	end
 
 	if sill > 0.3 then
-		m.trim:Box(0, y0 + sill - 0.04, z - out, width + band * 2 + 0.06, 0.08, out * 2, 0.01, tile)
+		m.trim:Box(x, y0 + sill - 0.04, z - out, width + band * 2 + 0.06, 0.08, out * 2, 0.01, tile)
 	end
 
 	if shutters then
 		local leaf = width / 2
 
 		for _, side in ipairs{-1, 1} do
-			local cx = side * (width / 2 + band + leaf / 2 + 0.02)
+			local cx = x + side * (width / 2 + band + leaf / 2 + 0.02)
 			m.frames:Box(cx, y0 + (sill + head) / 2, z - out - 0.02, leaf, head - sill, 0.03, 0.004, 0.5)
 			h.anchors.louvers[#h.anchors.louvers + 1] = {
 				x = cx,

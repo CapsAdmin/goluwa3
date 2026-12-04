@@ -11,6 +11,7 @@ local anchors = import("lua/foliage/anchors.lua")
 local props = import("lua/props/props.lua")
 local street = import("lua/props/street.lua")
 local shop_signs = import("lua/examples/render3d/street_scene/shop_signs.lua")
+local house_dressing = import("lua/props/house_dressing.lua")
 import("lua/saved_views.lua").SetScene()
 local UP = Vec3(0, 1, 0)
 local ROAD = 7
@@ -117,7 +118,6 @@ local function ground(x, z)
 end
 
 local age_rng = props.Random.New(11)
-local RAILING_SEGMENT = 1.1
 
 local function prop(frame, category, preset, lx, lz, yaw, y, config)
 	local x, z = to_world(frame, lx, lz)
@@ -167,16 +167,6 @@ shapes.Box{
 	Material = Material.FromConfig{Color = Color(0.32, 0.31, 0.29, 1), Roughness = 0.9, Metallic = 0},
 	RigidBody = {MotionType = "static", Friction = 0.8},
 }
-local WALLS = {
-	"plaster_cream",
-	"plaster_yellow",
-	"plaster_white",
-	"plaster_grey",
-	"plaster_blue",
-	"plaster_pink",
-	"plaster_green",
-	"plaster_ochre",
-}
 local SIGNS = {
 	"plastic_red",
 	"plastic_blue",
@@ -185,55 +175,20 @@ local SIGNS = {
 	"canvas_green",
 	"plastic_periwinkle",
 }
-local DOORS = {
-	"door_bars_inox",
-	"door_bars_painted",
-	"door_shutter",
-	"door_shutter_half",
-	"door_scissor",
-	"door_glass",
-}
 local houses = {}
 local HOUSE_STYLES = {
-	{
-		name = "plain",
-		floors = {3, 6},
-		roofs = {"flat", "flat", "gable", "setback", "frame"},
-		overhang = 0.4,
-	},
-	{
-		name = "plain",
-		floors = {4, 6},
-		roofs = {"flat", "setback", "terrace"},
-		overhang = 0.6,
-	},
-	{
-		name = "french",
-		floors = {4, 7},
-		roofs = {"terrace", "flat", "setback", "hip"},
-		overhang = 0.5,
-		walls = {"plaster_white", "plaster_cream", "plaster_yellow", "plaster_pink"},
-	},
-	{
-		name = "glass",
-		floors = {5, 7},
-		roofs = {"frame", "flat", "terrace"},
-		overhang = 0.5,
-		walls = {"plaster_grey", "plaster_white"},
-	},
-	{
-		name = "old",
-		floors = {3, 5},
-		roofs = {"hip", "gable", "flat"},
-		overhang = 0.3,
-		walls = {"plaster_yellow", "plaster_ochre", "plaster_cream"},
-	},
-	{
-		name = "iron",
-		floors = {4, 6},
-		roofs = {"flat", "terrace", "setback"},
-		overhang = 0.6,
-	},
+	"plain",
+	"plain",
+	"french",
+	"neoclassic",
+	"box",
+	"tower",
+	"brick",
+	"spire",
+	"aframe",
+	"glass",
+	"old",
+	"iron",
 }
 
 local function frontage(side, edge, from, trim)
@@ -261,10 +216,6 @@ local function frontage(side, edge, from, trim)
 			config = {
 				seed = #houses + 1,
 				width = width - 0.02,
-				floors = rng:Int(3, 6),
-				material = rng:Choose(WALLS),
-				roof = rng:Choose{"flat", "flat", "gable", "setback"},
-				balconies = rng:Range(0.4, 1),
 				louvers = rng:Range(0, 0.7),
 				sign = rng:Next() < 0.65,
 				sign_material = rng:Choose(SIGNS),
@@ -275,26 +226,13 @@ local function frontage(side, edge, from, trim)
 			},
 		}
 		house.shop, house.config.sign = house.config.sign, false
-		local style = HOUSE_STYLES[rng:Int(1, #HOUSE_STYLES)]
+		local style = rng:Choose(HOUSE_STYLES)
 
-		while
-			houses[#houses] and
-			houses[#houses].config.style == style.name and
-			rng:Next() < 0.7
-		do
-			style = HOUSE_STYLES[rng:Int(1, #HOUSE_STYLES)]
+		while houses[#houses] and houses[#houses].config.style == style and rng:Next() < 0.7 do
+			style = rng:Choose(HOUSE_STYLES)
 		end
 
-		house.config.style = style.name
-		house.config.floors = rng:Int(style.floors[1], style.floors[2])
-		house.config.roof = rng:Choose(style.roofs)
-		house.config.material = rng:Choose(style.walls or WALLS)
-		house.config.overhang = rng:Next() < style.overhang and rng:Range(0.4, 1) or 0
-
-		if style.name == "plain" then
-			house.config.railing = rng:Choose{"bars", "bars", "wall", "screen"}
-		end
-
+		house.config.style = style
 		houses[#houses + 1] = house
 		at = at + width
 	end
@@ -363,7 +301,7 @@ local CANVAS = {"awning_red_stripes", "awning_green_stripes"}
 for _, house in ipairs(houses) do
 	local config = house.config
 	place(
-		props.GetModelPath("building", "house_cream"),
+		props.GetGeneratorPath("tube_house"),
 		house.x,
 		WALK_Y,
 		house.z,
@@ -371,126 +309,20 @@ for _, house in ipairs(houses) do
 		nil,
 		config
 	)
-	local resolved = props.Resolve("tube_house", config)
-	local inner = resolved.width - 2 * resolved.pier
-	house.inner = inner
-	house.top = resolved.ground + (resolved.floors - 1) * resolved.floor_height
-	house.ground = resolved.ground
-	house.opening = resolved.opening
-	prop(house, "street", "ramp_house", inner / 2 - resolved.ramp / 2, 0, 0)
-	prop(
-		house,
-		"building",
-		rng:Choose(DOORS),
-		0,
-		0.05,
-		0,
-		WALK_Y + resolved.plinth,
-		{width = inner, height = resolved.opening - resolved.plinth}
+	local attach = house_dressing.Dress(
+		config,
+		function(category, preset, lx, y, lz, yaw, prop_config)
+			return prop(house, category, preset, lx, lz, yaw, y and WALK_Y + y, prop_config)
+		end,
+		rng
 	)
-	local attach = props.Build("tube_house", config).anchors
+	local layout = attach.layout
 	house.attach = attach
-
-	for _, run in ipairs(attach.railings) do
-		local dx, dz = run[3] - run[1], run[4] - run[2]
-		local length = math.sqrt(dx * dx + dz * dz)
-		local count = math.max(1, math.floor(length / RAILING_SEGMENT + 0.5))
-		local yaw = math.deg(math.atan2(-dz, dx))
-
-		for i = 0, count - 1 do
-			local t = (i + 0.5) / count
-			prop(
-				house,
-				"building",
-				"railing_segment",
-				run[1] + dx * t,
-				run[2] + dz * t,
-				yaw,
-				WALK_Y + run[5],
-				{kind = run[6], material = run[7], length = RAILING_SEGMENT}
-			).transform:SetScale(Vec3(length / count / RAILING_SEGMENT, 1, 1))
-		end
-	end
-
-	for _, louver in ipairs(attach.louvers) do
-		prop(
-			house,
-			"building",
-			"louver_panel",
-			louver.x,
-			louver.z,
-			0,
-			WALK_Y + louver.y,
-			{
-				count = louver.count,
-				spacing = louver.spacing,
-				slat = louver.slat,
-				depth = louver.depth,
-				material = louver.material,
-			}
-		).transform:SetScale(Vec3(louver.width, 1, 1))
-	end
-
-	for _, sheet in ipairs(attach.sheets) do
-		prop(
-			house,
-			"building",
-			"corrugated_sheet",
-			sheet.x,
-			sheet.z,
-			0,
-			WALK_Y + sheet.y,
-			{
-				width = sheet.width,
-				length = sheet.length,
-				rise = sheet.rise,
-				material = sheet.material,
-			}
-		)
-	end
-
-	for _, ledge in ipairs(attach.ledges) do
-		if rng:Next() < 0.55 then
-			local count = rng:Next() < 0.3 and 2 or 1
-
-			for i = 1, count do
-				prop(
-					house,
-					"building",
-					rng:Choose{"ac_unit", "ac_unit", "ac_unit_old"},
-					ledge[1] - (i - 1) * (ledge[1] > 0 and 0.85 or -0.85),
-					ledge[3],
-					0,
-					WALK_Y + ledge[2]
-				)
-			end
-		end
-	end
-
-	if rng:Next() < 0.7 and attach.roof.z1 > attach.roof.z0 then
-		prop(
-			house,
-			"building",
-			rng:Choose{"water_tank", "water_tank", "water_tank_upright"},
-			rng:Range(-0.4, 0.4),
-			rng:Range(attach.roof.z0, attach.roof.z1),
-			90,
-			WALK_Y + attach.roof.y
-		)
-	end
-
-	if rng:Next() < 0.4 then
-		prop(
-			house,
-			"building",
-			"drain_pipe",
-			0,
-			0,
-			0,
-			WALK_Y,
-			{points = rng:Choose(attach.pipes)}
-		)
-	end
+	house.inner = layout.inner
+	house.top = layout.top
+	house.ground = layout.ground
+	house.opening = layout.opening
+	local inner = layout.inner
 
 	if house.shop and rng:Next() < 0.55 then
 		for _, light in ipairs(attach.lights) do
@@ -507,11 +339,11 @@ for _, house in ipairs(houses) do
 			0,
 			-0.1,
 			0,
-			WALK_Y + resolved.opening - 0.85,
+			WALK_Y + layout.opening - 0.85,
 			{width = inner}
 		)
 	elseif not house.shop and rng:Next() < 0.4 then
-		prop(house, "building", rng:Choose(SHEETS), 0, 0, 0, WALK_Y, {width = resolved.width})
+		prop(house, "building", rng:Choose(SHEETS), 0, 0, 0, WALK_Y, {width = layout.width})
 	end
 end
 
