@@ -462,10 +462,4 @@ function radiance.GetSpecularTexture()
 	return radiance.GetOutputTexture(3)
 end
 
-function radiance.GetHitIrradianceTextures()
-	local current = system.GetFrameNumber() % 2 + 1
-	return render3d.pipelines.radiance_accumulate:GetFramebuffer(current):GetAttachment("restir_accumulated_irradiance"),
-	render3d.pipelines.radiance_temporal:GetFramebuffer(current):GetAttachment("restir_geometry")
-end
-
 return radiance

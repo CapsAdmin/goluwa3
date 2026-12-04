@@ -369,6 +369,23 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 	#define RESTIR_CONE_MIN_PEAK 8.0
 	#define RESTIR_CONE_NEIGHBOUR_RADIUS 8.0
 
+	float radiance_store_scale(int exposure_tex) {
+		float exposure = exposure_tex == -1 ? 0.0 : texture(TEXTURE(exposure_tex), vec2(0.5)).r;
+		return exposure > 0.0 ? exposure / ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
+	}
+
+	vec3 radiance_store(vec3 L) {
+		return min(L * radiance_store_scale(restir_data.pre_exposure_tex), vec3(65000.0));
+	}
+
+	vec3 radiance_load(vec3 stored) {
+		return stored / radiance_store_scale(restir_data.pre_exposure_tex);
+	}
+
+	vec3 radiance_load_history(vec3 stored) {
+		return stored / radiance_store_scale(restir_data.prev_pre_exposure_tex);
+	}
+
 	struct restir_sample {
 		vec3 x;
 		vec3 n;
@@ -588,9 +605,10 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		return restir_crease_ray_origin(gpos, P, N, view_depth, depth, crease);
 	}
 
-	restir_sample restir_load(int a_tex, int b_tex, int c_tex, ivec2 pos, out float W, out float M, out int flags) {
+	restir_sample restir_load(int a_tex, int b_tex, int c_tex, ivec2 pos, bool history, out float W, out float M, out int flags) {
 		vec4 a = texelFetch(TEXTURE(a_tex), pos, 0);
 		vec4 b = texelFetch(TEXTURE(b_tex), pos, 0);
+		b.rgb = history ? radiance_load_history(b.rgb) : radiance_load(b.rgb);
 		vec4 c = texelFetch(TEXTURE(c_tex), pos, 0);
 		flags = int(c.w + 0.5);
 		W = a.w;
@@ -957,8 +975,8 @@ local SCREEN_GI_GLSL = [[
 
 		if (dot(geometry.xyz, N) < 0.8 || abs(geometry.w - view_depth) > 0.02 * view_depth + 0.02) return false;
 
-		irradiance = texelFetch(TEXTURE(t < 0.05 * view_depth ? restir_data.accum_history_irradiance_tex : restir_data.screen_gi_tex), texel, 0).rgb;
-		irradiance += radiance_excess(P, N, luminance(texelFetch(TEXTURE(restir_data.accum_history_tex), texel, 0).rgb));
+		irradiance = radiance_load_history(texelFetch(TEXTURE(t < 0.05 * view_depth ? restir_data.accum_history_irradiance_tex : restir_data.screen_gi_tex), texel, 0).rgb);
+		irradiance += radiance_excess(P, N, luminance(radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_tex), texel, 0).rgb)));
 		return !any(isnan(irradiance));
 	}
 ]]
@@ -1805,7 +1823,7 @@ local function pass_trace()
 						float h_W;
 						float h_M;
 						int h_flags;
-						restir_sample h = restir_load(restir_data.history_a_tex, restir_data.history_b_tex, restir_data.history_c_tex, taps[k], h_W, h_M, h_flags);
+						restir_sample h = restir_load(restir_data.history_a_tex, restir_data.history_b_tex, restir_data.history_c_tex, taps[k], true, h_W, h_M, h_flags);
 
 						if ((h.kind == RESTIR_SURFACE || h.kind == RESTIR_SKY) && h_W > 0.0) {
 							cone_axes[k] = h.kind == RESTIR_SKY ? h.x : normalize(h.x - origin);
@@ -1907,7 +1925,7 @@ local function pass_hit_shade()
 			{
 				input(
 					"out_b",
-					"rgba32f",
+					"rgba16f",
 					"radiance_candidates",
 					"restir_candidate_radiance",
 					"writeonly"
@@ -1915,7 +1933,7 @@ local function pass_hit_shade()
 				input("out_c", "rgba16f", "radiance_candidates", "restir_candidate_normal", "writeonly"),
 				input(
 					"out_d",
-					"rgba32f",
+					"rgba16f",
 					"radiance_candidates",
 					"restir_candidate_specular",
 					"writeonly"
@@ -1942,10 +1960,10 @@ local function pass_hit_shade()
 				vec3 tint = vec3(1.0);
 
 				if (reflected) {
-					imageStore(out_d, pos, vec4(L, 0.0));
+					imageStore(out_d, pos, vec4(radiance_store(L), 0.0));
 				} else {
 					scene_triangle tri = scene_hit_tri(instance, primitive);
-					imageStore(out_b, pos, vec4(restir_hit_sample(origin, dir, true, t, instance, primitive, barycentrics, false, L).L, 0.0));
+					imageStore(out_b, pos, vec4(radiance_store(restir_hit_sample(origin, dir, true, t, instance, primitive, barycentrics, false, L).L), 0.0));
 					imageStore(out_c, pos, vec4(dot(tri.normal, dir) > 0.0 ? -tri.normal : tri.normal, 0.0));
 					tint = restir_hit_tint;
 				}
@@ -1969,8 +1987,8 @@ local function pass_hit_probe_light()
 		StorageImages = list.extend(
 			trace_record_images("readonly"),
 			{
-				input("out_b", "rgba32f", "radiance_candidates", "restir_candidate_radiance"),
-				input("out_d", "rgba32f", "radiance_candidates", "restir_candidate_specular"),
+				input("out_b", "rgba16f", "radiance_candidates", "restir_candidate_radiance"),
+				input("out_d", "rgba16f", "radiance_candidates", "restir_candidate_specular"),
 			}
 		),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
@@ -2002,12 +2020,12 @@ local function pass_hit_probe_light()
 				vec3 light = scene_hit_probe_light(origin + dir * t, hit_N, oct_decode(unpackSnorm2x16(r0.x)), dir, scene_instance_alpha_tested(instance), vec3(diffuse_rg, diffuse_b_specular_r.x), vec3(diffuse_b_specular_r.y, specular_gb));
 
 				if (reflected) {
-					imageStore(out_d, pos, vec4(imageLoad(out_d, pos).rgb + light, 0.0));
+					imageStore(out_d, pos, vec4(radiance_store(radiance_load(imageLoad(out_d, pos).rgb) + light), 0.0));
 					return;
 				}
 
 				vec3 tint = vec3(unpackHalf2x16(r1.x), unpackHalf2x16(r1.y).x);
-				imageStore(out_b, pos, vec4(min(max(imageLoad(out_b, pos).rgb + tint * light, vec3(0.0)), vec3(1e9)), 0.0));
+				imageStore(out_b, pos, vec4(radiance_store(max(radiance_load(imageLoad(out_b, pos).rgb) + tint * light, vec3(0.0))), 0.0));
 			}
 		]],
 	}
@@ -2021,8 +2039,8 @@ local function pass_hit_sun_shadow()
 		StorageImages = list.extend(
 			trace_record_images("readonly"),
 			{
-				input("out_b", "rgba32f", "radiance_candidates", "restir_candidate_radiance"),
-				input("out_d", "rgba32f", "radiance_candidates", "restir_candidate_specular"),
+				input("out_b", "rgba16f", "radiance_candidates", "restir_candidate_radiance"),
+				input("out_d", "rgba16f", "radiance_candidates", "restir_candidate_specular"),
 			}
 		),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
@@ -2051,12 +2069,12 @@ local function pass_hit_sun_shadow()
 				if (!scene_hit_visible(sun_origin, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), SCENE_HIT_MAX_DISTANCE)) return;
 
 				if (reflected) {
-					imageStore(out_d, pos, vec4(imageLoad(out_d, pos).rgb + sun, 0.0));
+					imageStore(out_d, pos, vec4(radiance_store(radiance_load(imageLoad(out_d, pos).rgb) + sun), 0.0));
 					return;
 				}
 
 				vec3 tint = vec3(unpackHalf2x16(r1.x), unpackHalf2x16(r1.y).x);
-				imageStore(out_b, pos, vec4(min(max(imageLoad(out_b, pos).rgb + tint * sun, vec3(0.0)), vec3(1e9)), 0.0));
+				imageStore(out_b, pos, vec4(radiance_store(max(radiance_load(imageLoad(out_b, pos).rgb) + tint * sun, vec3(0.0))), 0.0));
 			}
 		]],
 	}
@@ -2069,13 +2087,13 @@ local function pass_candidates()
 		ColorFormat = {
 			{"r32g32b32a32_sfloat", {"restir_candidate_position", "rgb", 0.01}},
 			{
-				"r32g32b32a32_sfloat",
-				{"restir_candidate_radiance", "rgb", 1 / post_source.UNEXPOSED_SDR_WHITE},
+				"r16g16b16a16_sfloat",
+				{"restir_candidate_radiance", "rgb", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{"r16g16b16a16_sfloat", {"restir_candidate_normal", "rgb"}},
 			{
-				"r32g32b32a32_sfloat",
-				{"restir_candidate_specular", "rgba", 1 / post_source.UNEXPOSED_SDR_WHITE},
+				"r16g16b16a16_sfloat",
+				{"restir_candidate_specular", "rgba", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{"r32_sfloat", {"restir_candidate_specular_distance", "r"}},
 		},
@@ -2084,9 +2102,9 @@ local function pass_candidates()
 		StorageImages = list.extend(
 			{
 				output("out_a", "rgba32f", "restir_candidate_position", "writeonly"),
-				output("out_b", "rgba32f", "restir_candidate_radiance"),
+				output("out_b", "rgba16f", "restir_candidate_radiance"),
 				output("out_c", "rgba16f", "restir_candidate_normal"),
-				output("out_d", "rgba32f", "restir_candidate_specular"),
+				output("out_d", "rgba16f", "restir_candidate_specular"),
 				output("out_e", "r32f", "restir_candidate_specular_distance", "writeonly"),
 			},
 			trace_record_images("readonly")
@@ -2138,7 +2156,7 @@ local function pass_candidates()
 				float emitter_share = 1.0;
 
 				if (emitter_count > 0 && restir_data.emitter_cutoff > 0.0) {
-					float history = luminance(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb);
+					float history = luminance(radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb));
 
 					if (restir_data.direct_light_tex != -1) history += texelFetch(TEXTURE(restir_data.direct_light_tex), gpos, 0).a / get_previous_pre_exposure();
 
@@ -2157,12 +2175,12 @@ local function pass_candidates()
 					if (miss) {
 						chosen = restir_hit_sample(origin, dir, false, t, 0u, 0u, vec2(0.0), false, vec3(0.0));
 					} else {
-						chosen = restir_sample(origin + dir * t, imageLoad(out_c, pos).xyz, imageLoad(out_b, pos).rgb, RESTIR_SURFACE, vec3(0.0));
+						chosen = restir_sample(origin + dir * t, imageLoad(out_c, pos).xyz, radiance_load(imageLoad(out_b, pos).rgb), RESTIR_SURFACE, vec3(0.0));
 					}
 
 					chosen_target = luminance(chosen.L) * max(dot(N, dir), 1e-4);
 					w_sum = chosen_target / uintBitsToFloat(diffuse_c.z);
-					float cap = restir_data.clamp * luminance(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb);
+					float cap = restir_data.clamp * luminance(radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb));
 
 					if (restir_data.clamp > 0.0 && cap > 0.0 && w_sum / RESTIR_PI > cap) {
 						float kept = cap / (w_sum / RESTIR_PI);
@@ -2175,8 +2193,8 @@ local function pass_candidates()
 
 				// every traced pixel counts toward its cell's average, the ones with nothing above the clamp too
 				if (restir_data.clamp > 0.0) {
-					float change_age = restir_data.changed_light_count > 0 ? restir_light_change_age(restir_ray_origin(gpos, P, N, view_depth, depth), luminance(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb)) : RESTIR_NO_CHANGE;
-					radiance_excess_add(P, restir_geometric_normal(gpos, P), clipped, luminance(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb) * get_exposure(), change_age);
+					float change_age = restir_data.changed_light_count > 0 ? restir_light_change_age(restir_ray_origin(gpos, P, N, view_depth, depth), luminance(radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb))) : RESTIR_NO_CHANGE;
+					radiance_excess_add(P, restir_geometric_normal(gpos, P), clipped, luminance(radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb)) * get_exposure(), change_age);
 				}
 
 				miss = miss && (flags & RADIANCE_RAY_GUIDED) == 0u;
@@ -2186,7 +2204,7 @@ local function pass_candidates()
 				bool specular_found = (specular_d.w & RADIANCE_RAY_HIT) != 0u;
 				float specular_t = specular_found ? uintBitsToFloat(imageLoad(specular_ray, pos).w) : SCENE_HIT_MAX_DISTANCE;
 				bool specular_blocked = !specular_found && uintBitsToFloat(imageLoad(specular_ray, pos).w) < 0.0;
-				vec3 specular_L = specular_found ? imageLoad(out_d, pos).rgb : specular_blocked ? vec3(0.0) : sample_environment_specular_lod(restir_data.env_tex, specular.R, specular.N, specular.environment_roughness, specular.roughness > REFLECTION_MIRROR_THRESHOLD ? 1.0 : 0.0);
+				vec3 specular_L = specular_found ? radiance_load(imageLoad(out_d, pos).rgb) : specular_blocked ? vec3(0.0) : sample_environment_specular_lod(restir_data.env_tex, specular.R, specular.N, specular.environment_roughness, specular.roughness > REFLECTION_MIRROR_THRESHOLD ? 1.0 : 0.0);
 					if (have_emitters) {
 							float sum = 0.0;
 
@@ -2246,9 +2264,10 @@ local function pass_candidates()
 					}
 
 				imageStore(out_a, pos, vec4(restir_stored_x(chosen), w_sum));
-				imageStore(out_b, pos, vec4(chosen.L, chosen_target));
+				imageStore(out_b, pos, vec4(radiance_store(chosen.L), radiance_store(vec3(chosen_target)).x));
 				imageStore(out_c, pos, vec4(chosen.n, float(chosen.kind | (miss ? RESTIR_FLAG_MISS : 0) | ((flags & RADIANCE_RAY_GUIDE_MIX) != 0u ? RESTIR_FLAG_GUIDE_MIX : 0))));
-				imageStore(out_d, pos, radiance_specular_finish(specular, specular_L, specular_t));
+				vec4 specular_result = radiance_specular_finish(specular, specular_L, specular_t);
+				imageStore(out_d, pos, vec4(radiance_store(specular_result.rgb), specular_result.a));
 				imageStore(out_e, pos, vec4(specular_t));
 			}
 		]],
@@ -2535,7 +2554,7 @@ local function pass_specular_emitters_spatial()
 		StorageImages = {
 			input(
 				"candidate_specular",
-				"rgba32f",
+				"rgba16f",
 				"radiance_candidates",
 				"restir_candidate_specular"
 			),
@@ -2583,7 +2602,7 @@ local function pass_specular_emitters_spatial()
 				if (any(isnan(estimate)) || any(isinf(estimate))) return;
 
 				vec4 result = imageLoad(candidate_specular, pos);
-				imageStore(candidate_specular, pos, vec4(result.rgb + radiance_specular_weighted_estimate(estimate, result.a, specular.N, specular.V, specular.roughness), result.a));
+				imageStore(candidate_specular, pos, vec4(radiance_store(radiance_load(result.rgb) + radiance_specular_weighted_estimate(estimate, result.a, specular.N, specular.V, specular.roughness)), result.a));
 ]],
 	}
 end
@@ -2595,8 +2614,8 @@ local function pass_temporal()
 		ColorFormat = {
 			{"r32g32b32a32_sfloat", {"restir_reservoir_position", "rgb", 0.01}},
 			{
-				"r32g32b32a32_sfloat",
-				{"restir_reservoir_radiance", "rgb", 1 / post_source.UNEXPOSED_SDR_WHITE},
+				"r16g16b16a16_sfloat",
+				{"restir_reservoir_radiance", "rgb", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{"r16g16b16a16_sfloat", {"restir_reservoir_normal", "rgb"}},
 			{"r16g16b16a16_sfloat", {"restir_geometry", "rgb"}},
@@ -2607,7 +2626,7 @@ local function pass_temporal()
 		Scale = radiance.GetScale,
 		StorageImages = {
 			output("out_a", "rgba32f", "restir_reservoir_position", "writeonly"),
-			output("out_b", "rgba32f", "restir_reservoir_radiance", "writeonly"),
+			output("out_b", "rgba16f", "restir_reservoir_radiance", "writeonly"),
 			output("out_c", "rgba16f", "restir_reservoir_normal", "writeonly"),
 			output("out_geometry", "rgba16f", "restir_geometry", "writeonly"),
 			output("out_receiver", "rgba32f", "restir_receiver", "writeonly"),
@@ -2660,9 +2679,9 @@ local function pass_temporal()
 						vec4 candidate_b = texelFetch(TEXTURE(restir_data.candidate_b_tex), pos, 0);
 						vec4 candidate_c = texelFetch(TEXTURE(restir_data.candidate_c_tex), pos, 0);
 						candidate_flags = int(candidate_c.w + 0.5);
-						chosen = restir_resolve(restir_sample(candidate_a.xyz, candidate_c.xyz, candidate_b.rgb, candidate_flags & 3, candidate_a.xyz));
+						chosen = restir_resolve(restir_sample(candidate_a.xyz, candidate_c.xyz, radiance_load(candidate_b.rgb), candidate_flags & 3, candidate_a.xyz));
 						w_sum = candidate_a.w;
-						chosen_target = candidate_b.w;
+						chosen_target = radiance_load(vec3(candidate_b.w)).x;
 						miss = (candidate_flags & RESTIR_FLAG_MISS) != 0;
 					}
 
@@ -2680,7 +2699,7 @@ local function pass_temporal()
 					// a pixel that traced nothing this frame enters the resampling with no confidence, its history keeps all the weight
 					M = traces ? 1.0 : 0.0;
 					flags = traces ? RESTIR_FLAG_TRACED | (miss ? RESTIR_FLAG_MISS : 0) | (candidate_flags & RESTIR_FLAG_GUIDE_MIX) : 0;
-					float change_age = restir_data.changed_light_count > 0 ? restir_light_change_age(restir_ray_origin(gpos, P, N, view_depth, depth), luminance(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb)) : RESTIR_NO_CHANGE;
+					float change_age = restir_data.changed_light_count > 0 ? restir_light_change_age(restir_ray_origin(gpos, P, N, view_depth, depth), luminance(radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb))) : RESTIR_NO_CHANGE;
 					bool light_changed = change_age < RESTIR_NO_CHANGE;
 
 					// the age rides above the flags in the half float channel, which holds integers up to 2048 exactly
@@ -2728,7 +2747,7 @@ local function pass_temporal()
 						float h_W;
 						float h_M;
 						int h_flags;
-						restir_sample h = restir_resolve(restir_load(restir_data.history_a_tex, restir_data.history_b_tex, restir_data.history_c_tex, q, h_W, h_M, h_flags));
+						restir_sample h = restir_resolve(restir_load(restir_data.history_a_tex, restir_data.history_b_tex, restir_data.history_c_tex, q, true, h_W, h_M, h_flags));
 						// a sample carried along with the motion for its whole history draws a streak, so a moving pixel keeps a shorter one
 						h_M = min(h_M, restir_data.max_history / (1.0 + moved));
 						vec3 h_dir;
@@ -2829,7 +2848,7 @@ local function pass_temporal()
 				}
 
 				imageStore(out_a, pos, vec4(restir_stored_x(chosen), W));
-				imageStore(out_b, pos, vec4(chosen.L, M));
+				imageStore(out_b, pos, vec4(radiance_store(chosen.L), M));
 				imageStore(out_c, pos, vec4(chosen.n, float(chosen.kind | flags)));
 				imageStore(out_geometry, pos, vec4(N, view_depth));
 				// w: whether the pixel had a history to resample, which a short one from moving fast still is
@@ -2846,35 +2865,35 @@ local function pass_spatial()
 		ComputePass = true,
 		ColorFormat = {
 			{
-				"r32g32b32a32_sfloat",
-				{"restir_raw", "rgb", 1 / post_source.UNEXPOSED_SDR_WHITE},
+				"r16g16b16a16_sfloat",
+				{"restir_raw", "rgb", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{"r32g32b32a32_sfloat", {"restir_spatial_position", "rgb", 0.01}},
 			{
-				"r32g32b32a32_sfloat",
-				{"restir_spatial_radiance", "rgb", 1 / post_source.UNEXPOSED_SDR_WHITE},
+				"r16g16b16a16_sfloat",
+				{"restir_spatial_radiance", "rgb", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{"r16g16b16a16_sfloat", {"restir_spatial_normal", "rgb"}},
 			{"r32g32b32a32_sfloat", {"restir_spatial_receiver", "rgb", 0.01}},
 			{
-				"r32g32b32a32_sfloat",
-				{"restir_raw_effective", "rgb", 1 / post_source.UNEXPOSED_SDR_WHITE},
+				"r16g16b16a16_sfloat",
+				{"restir_raw_effective", "rgb", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{
-				"r32g32b32a32_sfloat",
-				{"restir_raw_specular", "rgba", 1 / post_source.UNEXPOSED_SDR_WHITE},
+				"r16g16b16a16_sfloat",
+				{"restir_raw_specular", "rgba", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 		},
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
 		StorageImages = {
-			output("out_raw", "rgba32f", "restir_raw", "writeonly"),
+			output("out_raw", "rgba16f", "restir_raw", "writeonly"),
 			output("out_a", "rgba32f", "restir_spatial_position", "writeonly"),
-			output("out_b", "rgba32f", "restir_spatial_radiance", "writeonly"),
+			output("out_b", "rgba16f", "restir_spatial_radiance", "writeonly"),
 			output("out_c", "rgba16f", "restir_spatial_normal", "writeonly"),
 			output("out_receiver", "rgba32f", "restir_spatial_receiver", "writeonly"),
-			output("out_effective", "rgba32f", "restir_raw_effective", "writeonly"),
-			output("out_specular", "rgba32f", "restir_raw_specular", "writeonly"),
+			output("out_effective", "rgba16f", "restir_raw_effective", "writeonly"),
+			output("out_specular", "rgba16f", "restir_raw_specular", "writeonly"),
 		},
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
@@ -2911,7 +2930,7 @@ local function pass_spatial()
 				float W;
 				float M;
 				int flags;
-				restir_sample own = restir_resolve(restir_load(restir_data.reservoir_a_tex, restir_data.reservoir_b_tex, restir_data.reservoir_c_tex, pos, W, M, flags));
+				restir_sample own = restir_resolve(restir_load(restir_data.reservoir_a_tex, restir_data.reservoir_b_tex, restir_data.reservoir_c_tex, pos, false, W, M, flags));
 				vec3 dir;
 				float dist;
 				float own_cosine = restir_receiver_cosine(own, P, N, dir, dist);
@@ -2985,7 +3004,7 @@ local function pass_spatial()
 							q = pos + ivec2(round(vec2(cos(angle), sin(angle)) * radius));
 
 							if (q != pos && all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, size)) && restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth) && dot(N, q_N) >= 0.9 && abs(dot(N, q_P - P)) <= plane_tolerance) {
-								s = restir_resolve(restir_load(restir_data.reservoir_a_tex, restir_data.reservoir_b_tex, restir_data.reservoir_c_tex, q, q_W, q_M, q_flags));
+								s = restir_resolve(restir_load(restir_data.reservoir_a_tex, restir_data.reservoir_b_tex, restir_data.reservoir_c_tex, q, false, q_W, q_M, q_flags));
 							}
 						}
 
@@ -3062,14 +3081,15 @@ local function pass_spatial()
 				}
 
 				float sky = (sky_flags & RESTIR_FLAG_MISS) == 0 ? 0.0 : (sky_flags & RESTIR_FLAG_GUIDE_MIX) != 0 ? 1.0 / max(1.0 - restir_data.guided, 0.05) : 1.0;
-				imageStore(out_raw, pos, vec4(irradiance, sky));
-				imageStore(out_effective, pos, vec4(effective, sky));
+				imageStore(out_raw, pos, vec4(radiance_store(irradiance), sky));
+				imageStore(out_effective, pos, vec4(radiance_store(effective), sky));
 				// the ray's weight stays the denominator: its weighted light and the reservoirs' estimate both average to the light over the lobe times that weight's mean
 				vec4 ray_specular = texelFetch(TEXTURE(restir_data.candidate_specular_tex), pos, 0);
+				ray_specular.rgb = radiance_load(ray_specular.rgb);
 
 				if (!any(isnan(specular_excess)) && !any(isinf(specular_excess))) ray_specular.rgb += radiance_specular_weighted_estimate(specular_excess, ray_specular.a, specular_N, V, specular_roughness);
 
-				imageStore(out_specular, pos, ray_specular);
+				imageStore(out_specular, pos, vec4(radiance_store(ray_specular.rgb), ray_specular.a));
 
 				if (!(picked_W >= 0.0 && picked_W < 1e30)) {
 					picked_W = 0.0;
@@ -3084,7 +3104,7 @@ local function pass_spatial()
 				}
 
 				imageStore(out_a, pos, vec4(restir_stored_x(picked), picked_W));
-				imageStore(out_b, pos, vec4(picked.L, picked_M));
+				imageStore(out_b, pos, vec4(radiance_store(picked.L), picked_M));
 				imageStore(out_c, pos, vec4(picked.n, float(picked.kind | (flags & ~3))));
 				imageStore(out_receiver, pos, vec4(picked_receiver, 0.0));
 			}
@@ -3098,27 +3118,27 @@ local function pass_accumulate()
 		ComputePass = true,
 		ColorFormat = {
 			{
-				"r32g32b32a32_sfloat",
-				{"restir_accumulated", "rgb", 1 / post_source.UNEXPOSED_SDR_WHITE},
+				"r16g16b16a16_sfloat",
+				{"restir_accumulated", "rgb", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{"r32g32b32a32_sfloat", {"restir_history_length", "r", 1 / 16}},
 			{
-				"r32g32b32a32_sfloat",
-				{"restir_accumulated_irradiance", "rgb", 1 / post_source.UNEXPOSED_SDR_WHITE},
+				"r16g16b16a16_sfloat",
+				{"restir_accumulated_irradiance", "rgb", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{
-				"r32g32b32a32_sfloat",
-				{"restir_accumulated_specular", "rgb", 1 / post_source.UNEXPOSED_SDR_WHITE},
+				"r16g16b16a16_sfloat",
+				{"restir_accumulated_specular", "rgb", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{"r32g32b32a32_sfloat", {"restir_specular_tracking", "r", 0.1}},
 		},
 		FramebufferCount = 2,
 		Scale = radiance.GetScale,
 		StorageImages = {
-			output("out_color", "rgba32f", "restir_accumulated", "writeonly"),
+			output("out_color", "rgba16f", "restir_accumulated", "writeonly"),
 			output("out_moments", "rgba32f", "restir_history_length", "writeonly"),
-			output("out_irradiance", "rgba32f", "restir_accumulated_irradiance", "writeonly"),
-			output("out_specular", "rgba32f", "restir_accumulated_specular", "writeonly"),
+			output("out_irradiance", "rgba16f", "restir_accumulated_irradiance", "writeonly"),
+			output("out_specular", "rgba16f", "restir_accumulated_specular", "writeonly"),
 			output("out_tracking", "rgba32f", "restir_specular_tracking", "writeonly"),
 		},
 		UniformBuffers = {restir_uniform(false)},
@@ -3199,6 +3219,7 @@ local function pass_accumulate()
 
 				vec3 G = restir_geometric_normal(gpos, P);
 				vec4 current = texelFetch(TEXTURE(restir_data.raw_effective_tex), pos, 0);
+				current.rgb = radiance_load(current.rgb);
 				float current_luminance = luminance(current.rgb);
 				vec4 history = vec4(0.0);
 				vec4 history_moments = vec4(0.0);
@@ -3249,9 +3270,11 @@ local function pass_accumulate()
 
 						ivec2 q = base + ivec2(i & 1, i >> 1);
 						vec4 value = texelFetch(TEXTURE(restir_data.accum_history_tex), q, 0);
+						value.rgb = radiance_load_history(value.rgb);
 						vec4 moments = texelFetch(TEXTURE(restir_data.accum_history_moments_tex), q, 0);
-						vec3 plain = texelFetch(TEXTURE(restir_data.accum_history_irradiance_tex), q, 0).rgb;
+						vec3 plain = radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_irradiance_tex), q, 0).rgb);
 						vec4 specular = texelFetch(TEXTURE(restir_data.accum_history_specular_tex), q, 0);
+						specular.rgb = radiance_load_history(specular.rgb);
 						vec4 tracking = texelFetch(TEXTURE(restir_data.accum_history_tracking_tex), q, 0);
 
 						if (any(isnan(value)) || any(isnan(moments)) || any(isnan(plain)) || any(isnan(specular)) || any(isnan(tracking))) continue;
@@ -3321,6 +3344,7 @@ local function pass_accumulate()
 				float surface_distance = distance(restir_data.camera_position, P);
 				float raw_inverse = traced ? 1.0 / (surface_distance + max(texelFetch(TEXTURE(restir_data.candidate_hit_tex), pos, 0).r, 0.0)) : 0.0;
 				vec4 ray_specular = texelFetch(TEXTURE(restir_data.candidate_specular_tex), pos, 0);
+				ray_specular.rgb = radiance_load(ray_specular.rgb);
 				float raw_weight = traced ? luminance(ray_specular.rgb) + 1e-6 : 0.0;
 				float history_inverse = history_tracking.y > 0.0 ? history_tracking.x / history_tracking.y : 0.0;
 				float history_inverse_spread = history_tracking.y > 0.0 ? sqrt(max(history_tracking.z / history_tracking.y - history_inverse * history_inverse, 0.0)) : 0.0;
@@ -3367,6 +3391,7 @@ local function pass_accumulate()
 
 						ivec2 q = virtual_base + ivec2(i & 1, i >> 1);
 						vec4 specular = texelFetch(TEXTURE(restir_data.accum_history_specular_tex), q, 0);
+						specular.rgb = radiance_load_history(specular.rgb);
 						vec4 tracking = texelFetch(TEXTURE(restir_data.accum_history_tracking_tex), q, 0);
 						float tracked_length = texelFetch(TEXTURE(restir_data.accum_history_moments_tex), q, 0).w;
 
@@ -3398,7 +3423,8 @@ local function pass_accumulate()
 					}
 				}
 
-				imageStore(out_color, pos, mix(history, current, alpha));
+				vec4 accumulated = mix(history, current, alpha);
+				imageStore(out_color, pos, vec4(radiance_store(accumulated.rgb), accumulated.a));
 				imageStore(out_moments, pos, vec4(history_length, moments, specular_length));
 				vec3 tracking = history_tracking.xyz;
 				vec3 raw_tracking = vec3(raw_inverse * raw_weight, raw_weight, raw_inverse * raw_inverse * raw_weight);
@@ -3406,7 +3432,7 @@ local function pass_accumulate()
 				if (raw_inverse > 0.0) tracking = history_tracking.y > 0.0 ? mix(history_tracking.xyz, raw_tracking, max(1.0 / specular_length, 0.1)) : raw_tracking;
 
 				imageStore(out_tracking, pos, vec4(tracking, history_tracking.w));
-				imageStore(out_irradiance, pos, vec4(mix(history_irradiance, texelFetch(TEXTURE(restir_data.raw_tex), pos, 0).rgb, alpha), 1.0));
+				imageStore(out_irradiance, pos, vec4(radiance_store(mix(history_irradiance, radiance_load(texelFetch(TEXTURE(restir_data.raw_tex), pos, 0).rgb), alpha)), 1.0));
 				vec4 accumulated_specular = history_specular;
 
 				if (traced) {
@@ -3415,7 +3441,7 @@ local function pass_accumulate()
 
 					for (int y = -1; y <= 1; y++) {
 						for (int x = -1; x <= 1; x++) {
-							vec3 value = texelFetch(TEXTURE(restir_data.raw_specular_tex), clamp(pos + ivec2(x, y), ivec2(0), size - 1), 0).rgb;
+							vec3 value = radiance_load(texelFetch(TEXTURE(restir_data.raw_specular_tex), clamp(pos + ivec2(x, y), ivec2(0), size - 1), 0).rgb);
 							specular_mean += value;
 							specular_squared += value * value;
 						}
@@ -3427,10 +3453,11 @@ local function pass_accumulate()
 					// a rough lobe is its own noise and a clamp to the neighbourhood of heavy tailed samples (an emitter sample) darkens it: only a smooth surface holds its history
 					specular_spread = mix(specular_spread, vec3(1e30), smoothstep(0.1, 0.3, sqrt(lobe_width)));
 					vec4 raw_specular = texelFetch(TEXTURE(restir_data.raw_specular_tex), pos, 0);
+					raw_specular.rgb = radiance_load(raw_specular.rgb);
 					accumulated_specular = mix(vec4(clamp(history_specular.rgb, specular_mean - specular_spread, specular_mean + specular_spread), history_specular.a), raw_specular, 1.0 / specular_length);
 				}
 
-				imageStore(out_specular, pos, accumulated_specular);
+				imageStore(out_specular, pos, vec4(radiance_store(accumulated_specular.rgb), accumulated_specular.a));
 			}
 		]],
 	}
@@ -3496,13 +3523,17 @@ local function pass_filter(iteration)
 			) .. [[
 
 			vec4 restir_filter_specular(ivec2 q) {
-				vec4 specular = texelFetch(TEXTURE(restir_data.filter_specular_source_tex), q, 0);
+				return texelFetch(TEXTURE(restir_data.filter_specular_source_tex), q, 0);
+			}
+
+			vec4 restir_filter_color(ivec2 q) {
+				vec4 color = texelFetch(TEXTURE(restir_data.filter_source_tex), q, 0);
 
 				#if RESTIR_FILTER_FIRST
-				specular.rgb *= get_pre_exposure();
+				color.rgb = radiance_load(color.rgb);
 				#endif
 
-				return specular;
+				return color;
 			}
 
 			float restir_filter_deviation(ivec2 q, vec4 value) {
@@ -3538,7 +3569,7 @@ local function pass_filter(iteration)
 					return;
 				}
 
-				vec4 center = texelFetch(TEXTURE(restir_data.filter_source_tex), pos, 0);
+				vec4 center = restir_filter_color(pos);
 				vec4 specular = restir_filter_specular(pos);
 				// a smooth surface keeps its reflection sharp: the specular is only averaged out as far as its lobe is wide
 				float specular_reach = 9.0 * smoothstep(0.04, 0.6, sqrt(gbuffer_roughness(gpos)));
@@ -3576,7 +3607,7 @@ local function pass_filter(iteration)
 
 								if (!restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth)) continue;
 
-								value = texelFetch(TEXTURE(restir_data.filter_source_tex), q, 0);
+								value = restir_filter_color(q);
 								q_specular = restir_filter_specular(q);
 
 								if (any(isnan(value)) || any(isnan(q_specular))) continue;
