@@ -10,6 +10,7 @@ local tables = setmetatable({}, {__mode = "k"})
 local RETIRE_FRAMES = 4
 local BufferCopy = ffi.typeof("$[?]", vk.VkBufferCopy)
 local staged_tables = setmetatable({}, {__mode = "k"})
+local DIRTY_LIST_MAX = 4096
 
 function store.CreateTable(config)
 	local self = setmetatable({}, Table)
@@ -24,6 +25,8 @@ function store.CreateTable(config)
 		self.usage[#self.usage + 1] = "transfer_dst"
 		self.usage[#self.usage + 1] = "transfer_src"
 		self.ptr_ctype = ffi.typeof("$*", self.ctype)
+		self.dirty_list = {}
+		self.dirty_count = 0
 		staged_tables[self] = true
 	end
 
@@ -82,6 +85,7 @@ function Table:Reserve(capacity)
 			ffi.fill(dirty_flags, capacity, 1)
 			self.dirty_min = 0
 			self.dirty_max = capacity - 1
+			self.dirty_count = DIRTY_LIST_MAX + 1
 		end
 
 		self.dirty_flags = dirty_flags
@@ -105,6 +109,11 @@ function Table:Touch(row)
 		if row < self.dirty_min then self.dirty_min = row end
 
 		if row > self.dirty_max then self.dirty_max = row end
+
+		local count = self.dirty_count + 1
+		self.dirty_count = count
+
+		if count <= DIRTY_LIST_MAX then self.dirty_list[count] = row end
 	end
 end
 
@@ -177,7 +186,65 @@ do
 		end
 	end
 
+	local function grow_runs(count)
+		if count + 1 > run_capacity then
+			local grown = ffi.new("uint32_t[?]", run_capacity * 4)
+			ffi.copy(grown, runs, run_capacity * 2 * 4)
+			runs = grown
+			run_capacity = run_capacity * 2
+		end
+	end
+
+	-- few rows touched far apart are sorted instead of scanning every row between them
+	local function collect_listed_runs(rows)
+		local flags = rows.dirty_flags
+		local list = rows.dirty_list
+		local listed = rows.dirty_count
+		local capacity = rows.capacity
+
+		for i = listed + 1, #list do
+			list[i] = nil
+		end
+
+		table.sort(list)
+		local count = 0
+		local i = 1
+
+		while i <= listed do
+			local first = list[i]
+			local last = first
+
+			while i < listed and list[i + 1] == last + 1 do
+				i = i + 1
+				last = last + 1
+			end
+
+			i = i + 1
+
+			if first < capacity then
+				last = math.min(last, capacity - 1)
+				ffi.fill(flags + first, last - first + 1)
+				grow_runs(count)
+				runs[count * 2] = first
+				runs[count * 2 + 1] = last - first + 1
+				count = count + 1
+			end
+		end
+
+		rows.dirty_min = capacity
+		rows.dirty_max = -1
+		rows.dirty_count = 0
+		return count
+	end
+
 	local function collect_runs(rows)
+		if
+			rows.dirty_count <= DIRTY_LIST_MAX and
+			rows.dirty_count * 32 < rows.dirty_max - rows.dirty_min
+		then
+			return collect_listed_runs(rows)
+		end
+
 		local flags = rows.dirty_flags
 		local row = rows.dirty_min
 		local last = math.min(rows.dirty_max, rows.capacity - 1)
@@ -209,6 +276,7 @@ do
 
 		rows.dirty_min = rows.capacity
 		rows.dirty_max = -1
+		rows.dirty_count = 0
 		return count
 	end
 
@@ -494,6 +562,7 @@ function Table:Clear()
 		ffi.fill(self.dirty_flags, self.capacity, 1)
 		self.dirty_min = 0
 		self.dirty_max = self.capacity - 1
+		self.dirty_count = DIRTY_LIST_MAX + 1
 	end
 
 	self.count = 0
