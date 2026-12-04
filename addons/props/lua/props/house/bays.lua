@@ -223,6 +223,12 @@ function bays.Add(h, bay, col, k, rng)
 		end
 	end
 
+	if h.hood ~= "none" then
+		for _, o in ipairs(list) do
+			if o.kind ~= "slot" and not o.arch then windows.Hood(h, o, zw, h.hood) end
+		end
+	end
+
 	if front == "balcony" then
 		m.walls:Box(cx, fy + 0.075, zf - B / 2, col.e1 - col.e0, 0.15, B, 0.01, tile)
 		m.trim:Box(cx, fy + 0.075, zf - B - 0.02, col.e1 - col.e0 + 0.04, 0.17, 0.04, 0.005, tile)

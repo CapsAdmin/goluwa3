@@ -252,4 +252,44 @@ function windows.Surround(h, o, z, shutters)
 	end
 end
 
+-- a hood over the opening `o` on the wall whose front is at `z`: "tile" a red tile pent roof on two brackets, "slab" a
+-- concrete shelf with a fascia
+function windows.Hood(h, o, z, kind)
+	local m, tile = h.m, h.config.tile
+	local x0, x1 = o.x - o.width / 2 - 0.15, o.x + o.width / 2 + 0.15
+	local y = o.y + o.head + (h.ornament.surrounds and 0.3 or 0.12)
+
+	if kind == "tile" then
+		local reach, drop = 0.55, 0.3
+
+		m.tiles:Slab(
+			{{{x0, 0}, {x1, 0}, {x1, 1}, {x0, 1}}},
+			0.04,
+			function(u, v, w)
+				return u, y + drop - v * drop + w, z - v * reach
+			end,
+			1.5
+		)
+
+		m.trim:Box(o.x, y + drop + 0.05, z - 0.03, x1 - x0, 0.08, 0.06, 0.005, tile)
+
+		for _, x in ipairs{x0 + 0.1, x1 - 0.1} do
+			local out = reach - 0.1
+
+			m.trim:Slab(
+				{{{0, drop}, {out, drop - out / reach * drop}, {0, 0}}},
+				0.05,
+				function(u, v, w)
+					return x - 0.025 + w, y + v, z - u
+				end,
+				tile
+			)
+		end
+	else
+		assert(kind == "slab", "unknown hood " .. tostring(kind))
+		m.walls:Box(o.x, y + 0.05, z - 0.2, x1 - x0, 0.1, 0.4, 0.01, tile)
+		m.trim:Box(o.x, y + 0.03, z - 0.41, x1 - x0 + 0.02, 0.1, 0.04, 0.005, tile)
+	end
+end
+
 return windows

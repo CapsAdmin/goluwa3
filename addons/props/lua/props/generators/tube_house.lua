@@ -48,6 +48,7 @@ local FRAMES = {
 }
 local ACCENT_FRAMES = {"metal_painted_teal", "metal_painted_blue", "metal_painted_green"}
 local GLASS = {"glass_dark", "glass_dark", "glass_dark", "glass_blue"}
+local HOODS = {"none", "none", "none", "tile", "slab"}
 -- what each style picks from when the config leaves a key false: lists repeat entries to weight them, numbers are chances
 local STYLES = {
 	plain = {
@@ -79,6 +80,7 @@ local STYLES = {
 	neoclassic = {
 		floors = {4, 6},
 		roofs = {"pediment", "pediment", "flat", "terrace"},
+		hoods = {"none", "none", "slab"},
 		walls = {"plaster_cream", "plaster_yellow", "plaster_white", "plaster_pink"},
 		trims = {"plaster_white", "plaster_cream"},
 		accents = {"plaster_terracotta", "plaster_ochre", "plaster_white"},
@@ -93,6 +95,7 @@ local STYLES = {
 	box = {
 		floors = {4, 6},
 		roofs = {"hat", "hat", "flat", "setback"},
+		hoods = {"none", "slab"},
 		walls = {
 			"plaster_blue",
 			"plaster_grey",
@@ -177,6 +180,7 @@ local STYLES = {
 		roofs = {"hip", "gable", "flat"},
 		walls = {"plaster_yellow", "plaster_ochre", "plaster_cream", "plaster_green"},
 		frames = {"wood_varnished", "wood_varnished", "metal_painted_green", "metal_painted_teal"},
+		hoods = {"tile", "tile", "slab", "none"},
 		window = {"grid"},
 		railing = {"screen", "screen", "wall"},
 		fronts = {"window", "balcony", "balcony", "balcony", "loggia"},
@@ -272,8 +276,10 @@ local function resolve(config, rng)
 	local frames = look:Choose(style.frames or FRAMES)
 	local accent_frames = look:Choose(ACCENT_FRAMES)
 	local glass = look:Choose(GLASS)
+	local hood = look:Choose(style.hoods or HOODS)
 	c.frame_material = c.frame_material or frames == "accent" and accent_frames or frames
 	c.glass_material = c.glass_material or glass
+	c.hood = c.hood or hood
 	local door = rng:Fork("entrance_style")
 	local entrance_kind = door:Choose(ENTRANCES)
 	local finish = door:Choose(FINISHES)
@@ -340,6 +346,7 @@ props.AddGenerator(
 			alu_material = "aluminium_white",
 			glass_material = false,
 			curtain_material = "glass_curtain",
+			hood = false,
 			rail_material = "metal_polished",
 			iron_material = "metal_iron_black",
 			tile_material = "roof_tiles_red",
@@ -423,6 +430,7 @@ props.AddGenerator(
 				zf = zf,
 				railing = config.railing,
 				window = config.window,
+				hood = config.hood,
 				ornament = config.ornament,
 				slabs = {},
 				stair_side = layout:Sign(),
