@@ -23,6 +23,7 @@ local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local fluid_volumes = import("goluwa/render3d/media/fluid_volumes.lua")
 local fluid_volume_passes = import("goluwa/render3d/media/fluid_volume_passes.lua")
+local fog_restir = import("goluwa/render3d/media/fog_restir.lua")
 local FROXEL_HISTORY = 0.9
 local LOCAL_LIGHT_LIMIT = 8
 local BINDING_LIGHT_GRID = 7
@@ -198,6 +199,7 @@ local gi_pass = {
 				atmosphere.GetBlockLayout(),
 				{"primary_sun_illuminance", "float"},
 				{"env_tex", "int"},
+				{"fog_restir", "int"},
 			},
 			Write = function(self, block)
 				block.froxel_size[0] = froxels.width
@@ -213,6 +215,7 @@ local gi_pass = {
 					directional_shadows.GetPrimarySunDirection(lights)
 				)
 				block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(lights)
+				block.fog_restir = fog_restir.IsActive() and 1 or 0
 				block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
 				return block
 			end,
@@ -311,7 +314,7 @@ local gi_pass = {
 				vec3 direct = vec3(0.0);
 
 				#ifdef SCENE_HITS
-				if (radiance_cache_data.radiance_cache_emitter_count > 0 && !froxel_is_hidden(child, texelFetch(tile_depth, child.xy, 0).r)) {
+				if (froxel_data.fog_restir == 0 && radiance_cache_data.radiance_cache_emitter_count > 0 && !froxel_is_hidden(child, texelFetch(tile_depth, child.xy, 0).r)) {
 					uint child_seed = froxel_hash(uvec3(child.xy, uint(child.z) + uint(froxel_data.frame) * 128u));
 					vec3 child_jitter = vec3(uvec3(child_seed, child_seed >> 10u, child_seed >> 20u) & 1023u) / 1023.0 - 0.5;
 					vec2 child_uv = (vec2(child.xy) + 0.5 + child_jitter.xy) / froxel_data.froxel_size;
@@ -484,6 +487,7 @@ local scatter_pass = {
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
 				{"emitter_count", "int"},
+				{"fog_restir", "int"},
 				{"shadows", scene_lights.BuildShadowsBlockLayout()},
 				atmosphere.GetBlockLayout(),
 				unpack(light_occlusion.GetBlockLayout()),
@@ -493,6 +497,7 @@ local scatter_pass = {
 				block.froxel_size[1] = froxels.height
 				block.frame = system.GetFrameNumber()
 				write_water_distance_texture(self, block, "water_distance_tex")
+				block.fog_restir = fog_restir.IsActive() and 1 or 0
 				block.emitter_count = scene_emitters.GetActiveCount()
 				medium_lighting.WriteLightsBlock(self, block)
 				light_occlusion.WriteOcclusionBlock(block)
@@ -615,11 +620,11 @@ local scatter_pass = {
 
 			scattering += mix(probe_ambient * air_scattering, sky_multi, open_sky * glow_visibility) + local_ambient * air_scattering;
 
-			scattering += get_local_light_scattering(ray_dir, world_pos, fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO, MIE_BETA * density_m * per_meter, RAYLEIGH_BETA * density_r * per_meter, (MIE_BETA_EXT * density_m + RAYLEIGH_BETA * density_r) * per_meter);
+			if (froxel_data.fog_restir == 0) scattering += get_local_light_scattering(ray_dir, world_pos, fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO, MIE_BETA * density_m * per_meter, RAYLEIGH_BETA * density_r * per_meter, (MIE_BETA_EXT * density_m + RAYLEIGH_BETA * density_r) * per_meter);
 			vec3 direct_sum = vec3(0.0);
 			float direct_weight = 0.0;
 
-			for (int i = 0; i < (froxel_data.emitter_count > 0 ? 27 : 0); i++) {
+			for (int i = 0; i < (froxel_data.emitter_count > 0 && froxel_data.fog_restir == 0 ? 27 : 0); i++) {
 				ivec3 offset = ivec3(i % 3, (i / 3) % 3, i / 9) - 1;
 				ivec3 neighbor = id + offset;
 
@@ -957,8 +962,10 @@ local composite_pass = {
 				{"frame", "int"},
 				{"fluid_scatter_tex", "int"},
 				{"fluid_transmittance_tex", "int"},
+				{"fog_restir_tex", "int"},
 			},
 			Write = function(self, block)
+				fog_restir.WriteCompositeBlock(self, block, "fog_restir_tex")
 				local cloud_view, cloud_view_depth = clouds.GetViewTextures()
 				block.cloud_view_tex = cloud_view and self:GetTextureIndex(cloud_view) or -1
 				block.cloud_view_depth_tex = cloud_view and self:GetTextureIndex(cloud_view_depth) or -1
@@ -1000,7 +1007,7 @@ local composite_pass = {
 				float t = ray_sphere_intersect(get_atmosphere_camera_origin(fog_data.camera_position.xyz), dir, PLANET_RADIUS).x;
 				return t > 0.0 ? t : 1e30;
 			}
-		]] .. froxel_fog.GetSliceGLSL("fog_data") .. froxel_fog.GetViewDirGLSL("fog_data") .. screen_reconstruct.GetViewDepthGLSL("fog_data") .. froxel_fog.GetGLSL("fog_data") .. post_source.GetPreExposureGLSL("fog_data") .. [[
+		]] .. froxel_fog.GetSliceGLSL("fog_data") .. froxel_fog.GetViewDirGLSL("fog_data") .. screen_reconstruct.GetViewDepthGLSL("fog_data") .. froxel_fog.GetGLSL("fog_data") .. post_source.GetPreExposureGLSL("fog_data") .. fog_restir.GetCompositeGLSL("fog_data") .. [[
 			vec3 integrate_air(vec3 origin, vec3 dir, float t_near, float t_far, vec3 primary_dir, int steps, out vec3 view_transmittance) {
 				vec3 scattered = integrate_scattering(origin, dir, t_near, t_far, primary_dir, steps, vec2(1.0), 1.0, view_transmittance);
 
@@ -1135,7 +1142,7 @@ local composite_pass = {
 						behind_scattered = front_transmittance * integrate_air(origin, sky_dir, cloud_km, edge, sun_dir, 24, after_transmittance);
 					}
 
-					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb;
+					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb + fog_restir_inscatter(in_uv, hit_distance) / pre_exposure;
 				} else {
 					float froxel_distance = hit_distance;
 
@@ -1161,7 +1168,7 @@ local composite_pass = {
 
 					vec3 fog_transmittance;
 					vec3 fog_scattered = get_volumetric_fog(in_uv, froxel_distance, fog_transmittance);
-					color = scene.rgb * fog_transmittance + fog_scattered * skybox_feel;
+					color = scene.rgb * fog_transmittance + fog_scattered * skybox_feel + fog_restir_inscatter(in_uv, hit_distance) / pre_exposure;
 
 					if (fog_data.cloud_view_tex >= 0 && cloud.a < 1.0) {
 						vec3 front_transmittance;
@@ -1202,6 +1209,10 @@ return RenderPass.RegisterPass{
 		scatter_pass,
 		temporal_pass,
 		integrate_pass,
+		fog_restir.pipelines[1],
+		fog_restir.pipelines[2],
+		fog_restir.pipelines[3],
+		fog_restir.pipelines[4],
 		fluid_volume_passes.view,
 		composite_pass,
 	},
