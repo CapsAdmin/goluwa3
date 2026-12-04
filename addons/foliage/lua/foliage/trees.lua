@@ -407,6 +407,28 @@ local function shape_ratio(state, y)
 	return state.crown_shape(min(r, 1))
 end
 
+local function add_stub(state, base, tip, radius, inset, max_sides, phase, stiffness, along)
+	local config = state.config
+	local dir = (tip - base):GetNormalized()
+	trees.AddTube(
+		state.wood,
+		{
+			{pos = base, radius = radius * (1 + config.collar), reach = along},
+			{
+				pos = base + dir * inset,
+				radius = radius * (1 + config.collar * 0.3),
+				reach = along,
+			},
+			{pos = tip, radius = radius, reach = along},
+		},
+		max(3, min(max_sides, math.ceil(radius * config.sides_per_meter))),
+		config.bark_tile,
+		phase,
+		stiffness,
+		true
+	)
+end
+
 local add_branch
 
 local function add_children(state, level, points, length, phase, reach)
@@ -560,6 +582,24 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 		end
 
 		trees.AddTube(state.wood, tube_points, sides, config.bark_tile, phase, stiffness, true)
+	end
+
+	local stubs = config.stubs
+
+	if stubs and level <= stubs.level then
+		local rng = state.stub_rng
+		local child_sides = config.levels[level + 1] and config.levels[level + 1].sides or spec.sides
+
+		for _ = 1, floor(length * stubs.density + rng:Next()) do
+			local pos, axis, parent_radius, along = trees.Sample(points, stubs.start + (stubs.stop - stubs.start) * rng:Next())
+			local angle = rad(rng:Pick(stubs.angle))
+			local out = perpendicular(axis):GetRotated(axis, rng:Next() * math.pi * 2)
+			local stub_dir = (axis * cos(angle) + out * sin(angle) - UP * stubs.droop):GetNormalized()
+			local stub_radius = max(parent_radius * rng:Pick(stubs.radius), config.min_radius)
+			local tip = pos + stub_dir * (parent_radius + rng:Pick(stubs.length))
+
+			add_stub(state, pos, tip, stub_radius, parent_radius, child_sides, phase, stiffness, along)
+		end
 	end
 
 	local leaves = config.leaves
@@ -726,6 +766,7 @@ function add_branch(state, level, start, dir, length, radius, phase, reach, root
 			local angle = rad(state.rng:Pick(split.angle))
 			local limb_dir = (axis * cos(angle) + out * sin(angle)):GetNormalized()
 			local limb_length = state.height * state.rng:Pick(split.length)
+
 			add_branch(
 				state,
 				0,
@@ -770,6 +811,7 @@ function trees.BuildTree(config, rng)
 		hanging_rng = rng:Fork("hanging"),
 		blossoms = trees.NewCards(),
 		blossom_rng = rng:Fork("blossoms"),
+		stub_rng = rng:Fork("stubs"),
 	}
 	local trunk_rng = rng:Fork("trunk")
 	local stems = config.stems
@@ -1051,6 +1093,16 @@ local function species(overrides)
 		hanging = false,
 		blossoms = false,
 		litter = false,
+		stubs = {
+			level = 1,
+			density = 0.5,
+			start = 0.2,
+			stop = 0.9,
+			length = {0.06, 0.25},
+			radius = {0.25, 0.5},
+			angle = {50, 85},
+			droop = 0.15,
+		},
 	}
 
 	for key, value in pairs(overrides) do

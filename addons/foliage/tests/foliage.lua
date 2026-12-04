@@ -537,3 +537,9 @@ T.Test3D("foliage hull leaf cards follow the outline of their leaves instead of 
 	T(hull_vertices > quad_vertices)["=="](true)
 	T(hull_area < quad_area * 0.3)["=="](true)
 end)
+
+T.Test3D("foliage trees carry stubs of lost branches on the trunk and limbs", function()
+	local with = build("peltophorum", {seed = 1})[1].mesh.packed.vertex_count
+	local without = build("peltophorum", {seed = 1, stubs = false})[1].mesh.packed.vertex_count
+	T(with > without)["=="](true)
+end)
