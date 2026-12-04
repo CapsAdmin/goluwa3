@@ -446,23 +446,22 @@ do
 end
 
 do
-	add(
-		"delonix_bark",
-		bark{
-			seed = 53,
-			style = 5,
-			rings = 14,
-			dots = 140,
-			spots = 0.2,
-			color_bark = {0.5, 0.46, 0.4},
-			color_ridge = {0.58, 0.54, 0.47},
-			color_crack = {0.3, 0.26, 0.21},
-			lichen = 0.15,
-			color_lichen = {0.52, 0.55, 0.46},
-			color_spot = {0.62, 0.6, 0.55},
-			roughness = 0.78,
-		}
-	)
+	local trunk = bark{
+		seed = 53,
+		style = 5,
+		rings = 14,
+		dots = 140,
+		spots = 0.2,
+		color_bark = {0.5, 0.46, 0.4},
+		color_ridge = {0.58, 0.54, 0.47},
+		color_crack = {0.3, 0.26, 0.21},
+		lichen = 0.15,
+		color_lichen = {0.52, 0.55, 0.46},
+		color_spot = {0.62, 0.6, 0.55},
+		roughness = 0.78,
+	}
+	add("delonix_bark", trunk)
+	add("delonix_bark_whitewash", whitewashed(trunk, {whitewash_relief = 0.8}))
 	local shape = {
 		seed = 50,
 		leaves = 3,

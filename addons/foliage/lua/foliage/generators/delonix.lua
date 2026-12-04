@@ -135,6 +135,21 @@ foliage.AddPreset(
 )
 foliage.AddPreset(
 	"trees",
+	"delonix_whitewash",
+	"delonix",
+	{
+		seed = 5,
+		whitewash = {
+			material = "delonix_bark_whitewash",
+			height = 1.3,
+			fade = 0.3,
+			wave = 0.12,
+			falloff = 0,
+		},
+	}
+)
+foliage.AddPreset(
+	"trees",
 	"delonix_green",
 	"delonix",
 	{
