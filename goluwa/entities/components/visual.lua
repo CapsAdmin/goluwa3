@@ -175,6 +175,7 @@ local function is_visual_dynamic(component)
 end
 
 visual.IsVisualDynamic = is_visual_dynamic
+visual.WakeDynamic = scene_bridge.WakeDynamic
 
 local function add_scene_acceleration_item(items, component, bounds)
 	if not bounds or bounds.min_x > bounds.max_x then return nil end
@@ -2236,6 +2237,8 @@ do
 			if component.scene_acceleration_item or component.scene_shadow_acceleration_item then
 				mark_scene_component_dirty(component)
 			end
+
+			scene_bridge.WakeDynamic(component)
 		else
 			invalidate_scene_acceleration()
 		end

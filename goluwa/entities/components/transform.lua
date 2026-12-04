@@ -239,6 +239,9 @@ function META:InvalidateChildWorldMatrices()
 	for _, child in ipairs(self.Owner:GetChildrenList()) do
 		if child.transform then
 			child.transform.WorldMatrixDirty = true
+
+			if child.visual then child.visual.Library.WakeDynamic(child.visual) end
+
 			child.transform:InvalidateChildWorldMatrices()
 		end
 	end

@@ -22,6 +22,8 @@ local function clear_row(id)
 end
 
 local dynamic = setmetatable({}, {__mode = "k"})
+local awake = setmetatable({}, {__mode = "k"})
+local awake_epoch = -1
 local cpu_drawn = setmetatable({}, {__mode = "k"})
 local tracked = setmetatable({}, {__mode = "k"})
 local bounds_min, bounds_max = {[0] = 0, 0, 0}, {[0] = 0, 0, 0}
@@ -208,6 +210,7 @@ local function release(visual)
 	if not instances.IsAlive() then
 		visual.scene_instances = nil
 		dynamic[visual] = nil
+		awake[visual] = nil
 		tracked[visual] = nil
 		emissive_visuals[visual] = nil
 		return
@@ -225,6 +228,7 @@ local function release(visual)
 	visual.scene_instances = nil
 	visual.scene_aabb = nil
 	dynamic[visual] = nil
+	awake[visual] = nil
 	tracked[visual] = nil
 	bounds_dirty = true
 
@@ -686,6 +690,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 	visual.scene_instances = list
 	entry_items[list] = nil
 	dynamic[visual] = is_dynamic or nil
+	awake[visual] = is_dynamic or nil
 	local weathering = visual:GetWeathering() or visual.ModelWeathering or 0
 
 	for i = 1, #list do
@@ -765,13 +770,25 @@ function bridge.GetCPUDrawnVisuals()
 	return cpu_drawn
 end
 
+function bridge.WakeDynamic(visual)
+	if dynamic[visual] then awake[visual] = true end
+end
+
 function bridge.RefreshDynamic()
 	local frame = system.GetFrameNumber()
+	local walked = awake
 
-	for visual in pairs(dynamic) do
+	-- a body waking or sleeping moves no transform version, so every dynamic visual is checked once
+	if awake_epoch ~= RigidBody.ActivityEpoch then
+		awake_epoch = RigidBody.ActivityEpoch
+		walked = dynamic
+	end
+
+	for visual in pairs(walked) do
 		local list = visual.scene_instances
 		local changed = false
 		local gi_changed = false
+		local quiet = true
 
 		for i = 1, #list do
 			local item = list[i]
@@ -791,6 +808,7 @@ function bridge.RefreshDynamic()
 				end
 			end
 
+			quiet = false
 			local matrix = transform:GetWorldMatrix()
 			local matrix_version = transform:GetWorldMatrixVersion()
 			-- called every frame even when the row is not written: it rolls the transform's render history
@@ -834,6 +852,8 @@ function bridge.RefreshDynamic()
 
 			::continue_item::
 		end
+
+		awake[visual] = not quiet or nil
 
 		if gi_changed then mark_dirty(visual.scene_aabb) end
 
