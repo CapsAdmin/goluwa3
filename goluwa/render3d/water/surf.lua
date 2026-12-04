@@ -283,8 +283,20 @@ local function finish_solve(state)
 				wrap_s = "clamp_to_edge",
 				wrap_t = "clamp_to_edge",
 			}
-			textures[i] = Texture.New{width = SIZE, height = SIZE, format = "r32g32b32a32_sfloat", buffer = packed, sampler = sampler}
-			path_textures[i] = Texture.New{width = SIZE, height = SIZE, format = "r32g32_sfloat", buffer = path, sampler = sampler}
+			textures[i] = Texture.New{
+				width = SIZE,
+				height = SIZE,
+				format = "r32g32b32a32_sfloat",
+				buffer = packed,
+				sampler = sampler,
+			}
+			path_textures[i] = Texture.New{
+				width = SIZE,
+				height = SIZE,
+				format = "r32g32_sfloat",
+				buffer = path,
+				sampler = sampler,
+			}
 		end
 	else
 		set = 3 - active_set
@@ -293,6 +305,8 @@ local function finish_solve(state)
 	end
 
 	local event_cells = {}
+	local event_xs = {}
+	local event_zs = {}
 
 	for row = 1, SIZE - 2 do
 		if row % ROWS_PER_STEP == ROWS_PER_STEP - 1 then coroutine.yield() end
@@ -323,10 +337,14 @@ local function finish_solve(state)
 				end
 
 				if kind then
+					local x = state.origin_x + ((column + 0.5) / SIZE * 2 - 1) * state.half
+					local z = state.origin_z + ((row + 0.5) / SIZE * 2 - 1) * state.half
+					event_xs[#event_cells + 1] = x
+					event_zs[#event_cells + 1] = z
 					event_cells[#event_cells + 1] = {
 						kind = kind,
-						x = state.origin_x + ((column + 0.5) / SIZE * 2 - 1) * state.half,
-						z = state.origin_z + ((row + 0.5) / SIZE * 2 - 1) * state.half,
+						x = x,
+						z = z,
 						arrival = t,
 						depth = state.depths[i],
 						travel_x = packed[i * 4 + 1],
@@ -360,6 +378,8 @@ local function finish_solve(state)
 		wave_dir_z = state.wave_dir_z,
 		wavelength = state.wavelength,
 		event_cells = event_cells,
+		event_xs = event_xs,
+		event_zs = event_zs,
 		valid = true,
 	}
 end
@@ -578,12 +598,16 @@ do
 		local frequency = active.frequency
 		local radius2 = EVENT_RADIUS * EVENT_RADIUS
 		local count = 0
+		local xs, zs = active.event_xs, active.event_zs
+		local cx, cz = camera.x, camera.z
+		local dy = active.level - camera.y
+		local horizontal2 = radius2 - dy * dy
 
-		for i = 1, #active.event_cells do
-			local cell = active.event_cells[i]
-			local dx, dy, dz = cell.x - camera.x, active.level - camera.y, cell.z - camera.z
+		for i = 1, #xs do
+			local dx, dz = xs[i] - cx, zs[i] - cz
 
-			if dx * dx + dy * dy + dz * dz < radius2 then
+			if dx * dx + dz * dz < horizontal2 then
+				local cell = active.event_cells[i]
 				local before = math.floor((previous_time - cell.arrival) * frequency)
 				local now = math.floor((time - cell.arrival) * frequency)
 
