@@ -273,6 +273,7 @@ function scene_hits.GetGLSL(block_name, shared)
 		#ifndef SCENE_HIT_EMISSION
 		#define SCENE_HIT_EMISSION true
 		#endif
+		#define SCENE_HIT_BOUNCE_MIN_ROUGHNESS 0.5
 		#ifndef SCENE_HIT_BOUNCE
 		#define SCENE_HIT_BOUNCE false
 		#endif
@@ -489,7 +490,8 @@ function scene_hits.GetGLSL(block_name, shared)
 			if (SCENE_HIT_BOUNCE) albedo = radiance_cache_bounce_albedo(albedo);
 
 			metallic = saturate(metallic);
-			hit_brdf brdf = hit_brdf_prepare(albedo, metallic, material.specular, clamp(hit_roughness, 0.045, 1.0), material.diffuse_roughness, dot(hit_N, -dir));
+			// a gi bounce sees a smooth hit's sun glint only in the rare ray that lines up with it, a firefly the reuse then spreads: bounces light hits as at least this rough
+			hit_brdf brdf = hit_brdf_prepare(albedo, metallic, material.specular, clamp(hit_roughness, SCENE_HIT_BOUNCE ? SCENE_HIT_BOUNCE_MIN_ROUGHNESS : 0.045, 1.0), material.diffuse_roughness, dot(hit_N, -dir));
 			vec3 sun_L = normalize(radiance_cache_data.radiance_cache_sun_direction.xyz);
 			float sun_NoL = dot(hit_N, sun_L);
 			vec3 transmitted = transmission * material.transmission_color * albedo * (1.0 - metallic);
