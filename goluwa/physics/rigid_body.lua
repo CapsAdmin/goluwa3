@@ -42,6 +42,7 @@ RigidBody:GetSet("Shape", nil, {callback = "OnGeometryChanged"})
 RigidBody:GetSet("Shapes", nil, {callback = "OnGeometryChanged"})
 RigidBody:StartStorable()
 RigidBody:GetSet("ShapeModelPath", "", {callback = "LoadShapeModel", asset = "models"})
+RigidBody:GetSet("ShapeModelConfig", nil, {type = "table", callback = "LoadShapeModel"})
 -- map placed props whose model has no collision get none instead of the default box, which would start them stuck in what they were placed on
 RigidBody:GetSet("RequireShapeModel", false, {callback = "OnRequireShapeModelChanged"})
 RigidBody:GetSet(
@@ -716,7 +717,8 @@ function RigidBody:LoadShapeModel()
 		nil,
 		function(err)
 			wlog("rigid_body: failed to load collision model %s: %s", path, tostring(err))
-		end
+		end,
+		self.ShapeModelConfig
 	)
 end
 
