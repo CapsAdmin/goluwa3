@@ -474,6 +474,59 @@ surface(
 	},
 	{name = "granite_light", config = PLAIN, surface = "rock"}
 )
+
+for name, granite in pairs{
+	granite_black = {
+		seed = 110,
+		color = {0.07, 0.07, 0.075},
+		color_chip = {0.42, 0.42, 0.43},
+		color_chip2 = {0.2, 0.2, 0.21},
+		color_chip3 = {0.65, 0.64, 0.62},
+		color_grime = {0.3, 0.29, 0.27},
+		chips = 0.6,
+		chip_size = 0.7,
+		small = 340,
+		large = 120,
+		roughness = 0.25,
+		grime = 0.3,
+	},
+	granite_pink = {
+		seed = 111,
+		color = {0.62, 0.46, 0.42},
+		color_chip = {0.25, 0.2, 0.2},
+		color_chip2 = {0.82, 0.74, 0.7},
+		color_chip3 = {0.1, 0.1, 0.1},
+		color_grime = {0.36, 0.32, 0.3},
+		chips = 0.75,
+		chip_size = 0.8,
+		small = 320,
+		large = 120,
+		roughness = 0.3,
+		grime = 0.3,
+	},
+} do
+	surface("terrazzo", granite, {name = name, config = PLAIN, surface = "rock"})
+end
+
+surface(
+	"paving",
+	{
+		seed = 112,
+		style = 1,
+		tiles = 4,
+		mirror = false,
+		color = {0.5, 0.14, 0.1},
+		color_grout = {0.4, 0.3, 0.26},
+		color_grime = {0.3, 0.24, 0.2},
+		chips = 0,
+		grout = 1,
+		joint = 0.01,
+		variation = 0.6,
+		roughness = 0.22,
+		grime = 0.2,
+	},
+	{name = "tile_red", config = PLAIN, surface = "tile"}
+)
 corrugated(
 	"metal",
 	{
@@ -670,9 +723,44 @@ for name, plaster in pairs{
 	plaster_green = {seed = 96, color = {0.66, 0.79, 0.66}},
 	plaster_ochre = {seed = 97, color = {0.8, 0.58, 0.3}},
 	plaster_brown = {seed = 98, color = {0.42, 0.3, 0.24}, grime = 0.2},
+	plaster_raw = {
+		seed = 99,
+		color = {0.56, 0.56, 0.54},
+		color_grime = {0.3, 0.3, 0.29},
+		patches = 1,
+		grime = 0.7,
+		mould = 0.3,
+		cracks = 0.4,
+		roughness = 0.92,
+	},
+	plaster_teal = {seed = 106, color = {0.32, 0.66, 0.6}},
+	plaster_terracotta = {seed = 107, color = {0.74, 0.44, 0.28}},
+	plaster_slate = {seed = 108, color = {0.38, 0.47, 0.58}},
 } do
 	surface("plaster", plaster, {name = name, config = PLAIN, surface = "concrete"})
 end
+
+surface(
+	"paving",
+	{
+		seed = 109,
+		style = 1,
+		tiles = 8,
+		rows = 32,
+		bond = 0.5,
+		mirror = false,
+		color = {0.6, 0.3, 0.19},
+		color_grout = {0.74, 0.7, 0.62},
+		color_grime = {0.36, 0.3, 0.26},
+		chips = 0,
+		grout = 1,
+		joint = 0.07,
+		variation = 2.5,
+		roughness = 0.85,
+		grime = 0.25,
+	},
+	{name = "cladding_brick", config = PLAIN, surface = "brick"}
+)
 
 for name, ceramic in pairs{
 	ceramic_blue_white = {seed = 100},
