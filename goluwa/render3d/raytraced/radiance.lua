@@ -8,7 +8,6 @@ local materials = import("goluwa/render3d/scene/materials.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
 local event = import("goluwa/event.lua")
 local radiance = {}
-radiance.RESOLUTION_SCALES = {full = 1, half = 0.5, quarter = 0.25}
 pvars.StartGroup("Lighting", "ReSTIR GI", {store = false, prefix = "radiance_"})
 
 local function recreate_framebuffers()
@@ -36,16 +35,19 @@ local function recreate_framebuffers()
 	end
 end
 
-event.AddListener("RenderQualityChanged", "radiance_resolution", function()
-	if radiance.resolution:Get() == "auto" then recreate_framebuffers() end
+event.AddListener("RenderQualityChanged", "radiance_height", function()
+	if radiance.height:Get() == -1 then recreate_framebuffers() end
 end)
 
-radiance.resolution = pvars.Setup2{
-	key = "radiance_resolution",
-	default = "auto",
-	enums = {"auto", "full", "half", "quarter"},
-	help = "the resolution the gi reservoirs are kept, resampled and denoised at, relative to the screen. auto follows r_quality (high full, medium half, low quarter). below full a gi pixel stands for one of the 2x2 screen pixels below it, a different one each frame, and loses its history where those pixels are different surfaces (foliage). radiance_rays sets how many of them trace",
-	callback = recreate_framebuffers,
+radiance.height = pvars.Setup2{
+	key = "radiance_height",
+	default = -1,
+	integer = true,
+	help = "the most rows the gi reservoirs are kept, resampled and denoised at, whatever the window size: the gi runs at the render size divided by the smallest whole number that fits, so a gi pixel stands for a block of 1x1, 2x2, 3x3... screen pixels. -1 follows r_quality (high 720, medium 540, low 360). below full a gi pixel stands for one of the screen pixels under it and loses its history where those pixels are different surfaces (foliage). radiance_rays sets how many of them trace",
+	callback = function(value)
+		assert(value == -1 or value > 0, "radiance_height must be -1 or more than 0")
+		recreate_framebuffers()
+	end,
 }
 radiance.specular_emitter_roughness = pvars.Setup2{
 	key = "radiance_specular_emitter_roughness",
@@ -416,10 +418,12 @@ function radiance.GetRayShare()
 end
 
 function radiance.GetScale()
-	local resolution = radiance.resolution:Get()
-	return radiance.RESOLUTION_SCALES[resolution == "auto" and
-	quality.Get().gi_resolution or
-	resolution]
+	local height = radiance.height:Get()
+	return 1 / math.ceil(render3d.GetInternalRenderSize().y / (
+				height == -1 and
+				quality.Get().gi_height or
+				height
+			))
 end
 
 do
