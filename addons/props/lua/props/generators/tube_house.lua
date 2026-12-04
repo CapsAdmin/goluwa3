@@ -577,6 +577,7 @@ props.AddGenerator(
 				pier = pier,
 				inner = inner,
 				width = W,
+				projection = config.overhang + config.balcony,
 			}
 			local parts = {}
 
