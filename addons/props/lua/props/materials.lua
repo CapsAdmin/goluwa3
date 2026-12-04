@@ -195,10 +195,24 @@ surface(
 	},
 	{name = "metal_painted_black", config = PAINTED_METAL}
 )
+surface(
+	"metal",
+	{
+		seed = 71,
+		color = {0.035, 0.035, 0.037},
+		brushed = 0,
+		roughness = 0.78,
+		scratches = 0.15,
+		stains = 0.2,
+	},
+	{name = "metal_matte_black", config = PAINTED_METAL}
+)
 
 for name, color in pairs{
 	metal_painted_red = {0.72, 0.08, 0.06},
 	metal_painted_white = {0.88, 0.88, 0.86},
+	metal_painted_teal = {0.1, 0.52, 0.5},
+	metal_painted_blue = {0.14, 0.32, 0.6},
 } do
 	surface(
 		"metal",
@@ -601,6 +615,36 @@ props.AddMaterial(
 	}
 )
 props.AddMaterial(
+	"glass_blue",
+	{
+		textures = {},
+		material = {
+			Color = Color(0.07, 0.15, 0.24, 1),
+			Roughness = 0.04,
+			MetallicMultiplier = 0,
+			SpecularMultiplier = 1,
+			SurfaceType = "glass",
+		},
+	}
+)
+props.AddMaterial(
+	"glass_roof_blue",
+	{
+		textures = {},
+		material = {
+			Color = Color(0.1, 0.48, 0.95, 1),
+			Roughness = 0.05,
+			MetallicMultiplier = 0,
+			SpecularMultiplier = 1,
+			DoubleSided = true,
+			Refraction = 1,
+			IndexOfRefraction = 1.52,
+			RefractionThickness = 0.006,
+			SurfaceType = "glass",
+		},
+	}
+)
+props.AddMaterial(
 	"glass_curtain",
 	{
 		textures = {},
@@ -736,6 +780,10 @@ for name, plaster in pairs{
 	plaster_teal = {seed = 106, color = {0.32, 0.66, 0.6}},
 	plaster_terracotta = {seed = 107, color = {0.74, 0.44, 0.28}},
 	plaster_slate = {seed = 108, color = {0.38, 0.47, 0.58}},
+	plaster_sky = {seed = 113, color = {0.68, 0.84, 0.92}},
+	plaster_turquoise = {seed = 114, color = {0.16, 0.7, 0.66}},
+	plaster_rose = {seed = 115, color = {0.88, 0.58, 0.72}},
+	plaster_lilac = {seed = 116, color = {0.8, 0.64, 0.84}},
 } do
 	surface("plaster", plaster, {name = name, config = PLAIN, surface = "concrete"})
 end
