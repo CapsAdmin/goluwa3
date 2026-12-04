@@ -1641,9 +1641,9 @@ local function pool_release(unit)
 	if not unit.offset then return end
 
 	pool_pending[#pool_pending + 1] = {offset = unit.offset, class = unit.class, frame = system.GetFrameNumber()}
+	free_slots[#free_slots + 1] = unit.slot
 	unit.offset = nil
-	unit.baked_band = nil
-	unit.count = nil
+	unit.slot = nil
 end
 
 local function pool_collect()
@@ -1696,7 +1696,6 @@ end
 local function release_unit(unit)
 	pool_release(unit)
 	unit.state.units[unit.key] = nil
-	free_slots[#free_slots + 1] = unit.slot
 	unit.dead = true
 end
 
@@ -1720,7 +1719,9 @@ local function apply_unit_counts(b, slot)
 			unit.count_for = unit.bake_frame
 			unit.count = counts[unit.slot]
 
-			if unit.count > 2 ^ unit.class then
+			if unit.count == 0 then
+				pool_release(unit)
+			elseif unit.count > 2 ^ unit.class then
 				unit.hint = unit.class < MAX_CLASS and unit.count * 1.25 or nil
 			elseif unit.class > 8 and unit.count * 4 < 2 ^ unit.class then
 				unit.hint = math.max(unit.count * 1.5, 64)
@@ -1793,6 +1794,7 @@ local function bake_unit(cmd, b, passes, unit, surface, surface_index, band)
 
 	pool_release(unit)
 	unit.offset = offset
+	unit.slot = acquire_slot()
 	unit.class = class
 	unit.hint = nil
 	unit.baked_band = band
@@ -1961,7 +1963,6 @@ do
 				size = size,
 				min_x = x0,
 				min_z = z0,
-				slot = acquire_slot(),
 			}
 			scatter.units_created = (scatter.units_created or 0) + 1
 			state.units[key] = unit
@@ -1993,10 +1994,11 @@ do
 		unit.seen = visit_frame
 		unit.dist = distance
 		state.wanted = state.wanted + 1
+		local baked = unit.offset or unit.count == 0
 
-		if unit.offset then state.baked = state.baked + 1 end
+		if baked then state.baked = state.baked + 1 end
 
-		if not unit.offset then
+		if not baked then
 			for _, other in ipairs(unit.fallbacks) do
 				if other.offset and not other.dead then other.seen = visit_frame end
 			end
@@ -2007,7 +2009,7 @@ do
 		local rank = scatter.view_priority:Rank(x0, state.min_y, z0, x0 + size, state.max_y, z0 + size)
 
 		if
-			not unit.offset or
+			not baked or
 			unit.epoch ~= bake_epoch or
 			unit.stamp ~= state.stamp or
 			unit.hint
@@ -2154,10 +2156,7 @@ function scatter.RemovePlacements(handle)
 
 		if unit.source then unit.source:Remove() end
 
-		if unit.slot then
-			pool_release(unit)
-			free_slots[#free_slots + 1] = unit.slot
-		end
+		pool_release(unit)
 	end
 
 	local kept = 0
@@ -2243,7 +2242,7 @@ local function upload_placed(cmd, b, unit, proto, frame)
 
 		unit.offset = offset
 		unit.class = class
-		unit.slot = unit.slot or acquire_slot()
+		unit.slot = acquire_slot()
 	end
 
 	for i = 0, unit.n - 1 do
