@@ -88,7 +88,7 @@ radiance.temporal = pvars.Setup2{
 }
 radiance.max_history = pvars.Setup2{
 	key = "radiance_max_history",
-	default = 12,
+	default = 8,
 	integer = true,
 	min = 1,
 	max = 100,
@@ -101,7 +101,7 @@ radiance.permutation = pvars.Setup2{
 }
 radiance.boiling_filter = pvars.Setup2{
 	key = "radiance_boiling_filter",
-	default = 0,
+	default = 40,
 	min = 0,
 	max = 100,
 	help = "a reservoir whose light is more than this many times the mean of its 8x8 pixel group drops its history for this frame's sample. it darkens shade lit through small gaps, where the few reservoirs that found the gap are rightly far brighter than the rest. 0 is off",
