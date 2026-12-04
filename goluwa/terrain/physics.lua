@@ -18,23 +18,9 @@ function TerrainPhysics.New(terrain, config)
 	self.Colliders = {}
 	self.Root = Entity.New{Name = terrain.Name .. "_physics", Parent = terrain.Root}
 	self.Root:AddComponent("transform")
-	self.anchors = {}
+	self.center_count = 0
 	foliage_field.SetTerrain(terrain.Source.Data)
 	return self
-end
-
-function TerrainPhysics:GatherAnchors(camera_position)
-	local anchors = self.anchors
-	list.clear(anchors)
-
-	if camera_position then anchors[1] = camera_position end
-
-	-- sleeping bodies too: one wakes when the collider under it goes, and falls before it is built again
-	for _, body in ipairs(RigidBody.Instances) do
-		if body:IsDynamic() then anchors[#anchors + 1] = body:GetPosition() end
-	end
-
-	return anchors
 end
 
 function TerrainPhysics:BuildRequest(chunk_x, chunk_z)
@@ -73,59 +59,105 @@ function TerrainPhysics:CreateCollider(key, chunk_x, chunk_z, chunk)
 	return entity
 end
 
-function TerrainPhysics:Update(camera_position)
-	local anchors = self:GatherAnchors(camera_position)
-	local desired = {}
-	local radius = self.Radius
-	local chunk_size = self.ChunkSize
+do
+	local CELL_OFFSET = 2 ^ 19
+	local CELL_STRIDE = 2 ^ 20
 
-	for i = 1, #anchors do
-		local anchor = anchors[i]
-		local center_x = math.floor(anchor.x / chunk_size)
-		local center_z = math.floor(anchor.z / chunk_size)
+	local function add_center(centers, position, chunk_size)
+		local key = (
+				math.floor(position.x / chunk_size) + CELL_OFFSET
+			) * CELL_STRIDE + math.floor(position.z / chunk_size) + CELL_OFFSET
 
-		for dz = -radius, radius do
-			for dx = -radius, radius do
-				local chunk_x = center_x + dx
-				local chunk_z = center_z + dz
-				local key = chunk_x .. ":" .. chunk_z
+		if centers[key] then return 0 end
 
-				if not desired[key] then
-					desired[key] = {
-						chunk_x = chunk_x,
-						chunk_z = chunk_z,
-						distance = math.max(math.abs(dx), math.abs(dz)),
-					}
+		centers[key] = true
+		return 1
+	end
+
+	local function same_centers(a, b)
+		for key in pairs(a) do
+			if not b[key] then return false end
+		end
+
+		return true
+	end
+
+	function TerrainPhysics:Update(camera_position)
+		local chunk_size = self.ChunkSize
+		local centers = {}
+		local count = 0
+
+		if camera_position then
+			count = count + add_center(centers, camera_position, chunk_size)
+		end
+
+		-- sleeping bodies too: one wakes when the collider under it goes, and falls before it is built again
+		for _, body in ipairs(RigidBody.GetMovableBodies()) do
+			if body:IsDynamic() then
+				count = count + add_center(centers, body:GetPosition(), chunk_size)
+			end
+		end
+
+		if
+			self.centers and
+			count == self.center_count and
+			same_centers(centers, self.centers)
+		then
+			return
+		end
+
+		self.centers = centers
+		self.center_count = count
+		local desired = {}
+		local radius = self.Radius
+
+		for key in pairs(centers) do
+			local center_z = key % CELL_STRIDE - CELL_OFFSET
+			local center_x = (key - center_z - CELL_OFFSET) / CELL_STRIDE - CELL_OFFSET
+
+			for dz = -radius, radius do
+				for dx = -radius, radius do
+					local chunk_x = center_x + dx
+					local chunk_z = center_z + dz
+					local chunk_key = chunk_x .. ":" .. chunk_z
+					local distance = math.max(math.abs(dx), math.abs(dz))
+					local want = desired[chunk_key]
+
+					if not want then
+						desired[chunk_key] = {chunk_x = chunk_x, chunk_z = chunk_z, distance = distance}
+					elseif distance < want.distance then
+						want.distance = distance
+					end
 				end
 			end
 		end
-	end
 
-	for key, collider in pairs(self.Colliders) do
-		if not desired[key] then
-			if collider.entity then collider.entity:Remove() end
+		for key, collider in pairs(self.Colliders) do
+			if not desired[key] then
+				if collider.entity then collider.entity:Remove() end
 
-			if collider.chunk_key then self.Terrain:ReleaseChunk(collider.chunk_key) end
+				if collider.chunk_key then self.Terrain:ReleaseChunk(collider.chunk_key) end
 
-			if collider.rebuild_key then self.Terrain:ReleaseChunk(collider.rebuild_key) end
+				if collider.rebuild_key then self.Terrain:ReleaseChunk(collider.rebuild_key) end
 
-			self.Colliders[key] = nil
+				self.Colliders[key] = nil
+			end
 		end
-	end
 
-	for key, want in pairs(desired) do
-		if not self.Colliders[key] then
-			local collider = {chunk_x = want.chunk_x, chunk_z = want.chunk_z}
-			self.Colliders[key] = collider
-			collider.chunk_key = self.Terrain:AcquireChunk(
-				self:BuildRequest(want.chunk_x, want.chunk_z),
-				function(chunk)
-					if self.Colliders[key] ~= collider then return end
+		for key, want in pairs(desired) do
+			if not self.Colliders[key] then
+				local collider = {chunk_x = want.chunk_x, chunk_z = want.chunk_z}
+				self.Colliders[key] = collider
+				collider.chunk_key = self.Terrain:AcquireChunk(
+					self:BuildRequest(want.chunk_x, want.chunk_z),
+					function(chunk)
+						if self.Colliders[key] ~= collider then return end
 
-					collider.entity = self:CreateCollider(key, want.chunk_x, want.chunk_z, chunk)
-				end,
-				want.distance
-			)
+						collider.entity = self:CreateCollider(key, want.chunk_x, want.chunk_z, chunk)
+					end,
+					want.distance
+				)
+			end
 		end
 	end
 end
