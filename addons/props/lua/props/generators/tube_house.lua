@@ -53,7 +53,18 @@ local HOODS = {"none", "none", "none", "tile", "slab"}
 local STYLES = {
 	plain = {
 		floors = {3, 6},
-		roofs = {"flat", "flat", "gable", "setback", "frame", "terrace", "hat", "setback_gable"},
+		roofs = {
+			"flat",
+			"flat",
+			"gable",
+			"setback",
+			"frame",
+			"terrace",
+			"hat",
+			"setback_gable",
+			"canopy",
+			"cage",
+		},
 		walls = WALLS,
 		sides = {"plaster_raw", "plaster_raw", "walls"},
 		window = {"grid"},
@@ -94,7 +105,7 @@ local STYLES = {
 	},
 	box = {
 		floors = {4, 6},
-		roofs = {"hat", "hat", "flat", "setback"},
+		roofs = {"hat", "hat", "flat", "setback", "canopy"},
 		hoods = {"none", "slab"},
 		walls = {
 			"plaster_blue",
@@ -113,7 +124,7 @@ local STYLES = {
 	},
 	tower = {
 		floors = {4, 6},
-		roofs = {"flat", "terrace", "frame", "setback_gable"},
+		roofs = {"flat", "terrace", "frame", "setback_gable", "cage"},
 		walls = {"plaster_yellow", "plaster_cream", "plaster_ochre", "plaster_white"},
 		accents = {"plaster_ochre", "plaster_terracotta", "plaster_white", "plaster_brown"},
 		window = {"grid"},
@@ -177,7 +188,7 @@ local STYLES = {
 	},
 	old = {
 		floors = {3, 5},
-		roofs = {"hip", "gable", "flat"},
+		roofs = {"hip", "gable", "flat", "cage"},
 		walls = {"plaster_yellow", "plaster_ochre", "plaster_cream", "plaster_green"},
 		frames = {"wood_varnished", "wood_varnished", "metal_painted_green", "metal_painted_teal"},
 		hoods = {"tile", "tile", "slab", "none"},
@@ -346,6 +357,7 @@ props.AddGenerator(
 			alu_material = "aluminium_white",
 			glass_material = false,
 			curtain_material = "glass_curtain",
+			canopy_material = "glass_roof_blue",
 			hood = false,
 			rail_material = "metal_polished",
 			iron_material = "metal_iron_black",
@@ -366,6 +378,7 @@ props.AddGenerator(
 				alu = config.alu_material,
 				panes = config.glass_material,
 				curtain = config.curtain_material,
+				canopy = config.canopy_material,
 				rails = config.rail_material,
 				iron = config.iron_material,
 				tiles = config.tile_material,
@@ -382,6 +395,7 @@ props.AddGenerator(
 				"alu",
 				"panes",
 				"curtain",
+				"canopy",
 				"rails",
 				"iron",
 				"tiles",

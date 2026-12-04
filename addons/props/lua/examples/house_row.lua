@@ -13,7 +13,7 @@ local ROAD = 7
 local SIDEWALK = 3.2
 local WALK_Y = 0.145
 local FRONT = ROAD / 2 + 0.53 + SIDEWALK
-local LENGTH = 64
+local LENGTH = 84
 local PATH = {start = {-LENGTH / 2, 0}, heading = 0, {length = LENGTH}}
 local path = street.Path(PATH)
 local rad = math.rad
@@ -57,6 +57,33 @@ local LINEUP = {
 		roof = "setback_gable",
 		entrance = "steps",
 		step_finish = STRIPED,
+	},
+	{
+		style = "plain",
+		roof = "canopy",
+		hood = "tile",
+		material = "plaster_rose",
+		frame_material = "metal_painted_white",
+	},
+	{
+		style = "box",
+		roof = "canopy",
+		material = "plaster_sky",
+		glass_material = "glass_blue",
+		frame_material = "metal_matte_black",
+	},
+	{
+		style = "plain",
+		roof = "cage",
+		hood = "slab",
+		material = "plaster_turquoise",
+		frame_material = "metal_painted_white",
+	},
+	{
+		style = "old",
+		hood = "tile",
+		material = "plaster_lilac",
+		frame_material = "metal_painted_teal",
 	},
 }
 
