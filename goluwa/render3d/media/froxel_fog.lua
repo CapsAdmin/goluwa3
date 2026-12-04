@@ -62,7 +62,30 @@ function froxel_fog.EnsureResources()
 	froxels.depth:SetDebugName("render3d froxels depth")
 	froxels.depth_sampler = render.CreateSampler(froxels.depth:GetSamplerConfig())
 
-	for _, key in ipairs{"gi", "gi_emitter", "gi_direct"} do
+	if froxels.gi_direct then froxels.gi_direct:Remove() end
+
+	froxels.gi_direct = Texture.New{
+		width = width,
+		height = height,
+		format = "b10g11r11_ufloat_pack32",
+		image = {
+			image_type = "3d",
+			depth = froxel_fog.SLICES,
+			usage = {"storage", "sampled"},
+		},
+		view = {view_type = "3d"},
+		sampler = {
+			min_filter = "nearest",
+			mag_filter = "nearest",
+			wrap_s = "clamp_to_edge",
+			wrap_t = "clamp_to_edge",
+			wrap_r = "clamp_to_edge",
+		},
+	}
+	froxels.gi_direct:SetDebugName("render3d froxels gi_direct")
+	froxels.gi_direct_sampler = render.CreateSampler(froxels.gi_direct:GetSamplerConfig())
+
+	for _, key in ipairs{"gi", "gi_emitter", "gi_local"} do
 		if froxels[key] then froxels[key]:Remove() end
 
 		froxels[key] = Texture.New{

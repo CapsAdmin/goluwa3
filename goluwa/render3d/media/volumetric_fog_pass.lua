@@ -151,12 +151,22 @@ local gi_pass = {
 		},
 		{
 			Name = "out_gi_direct",
-			Format = "rgba16f",
+			Format = "r11f_g11f_b10f",
 			Access = "writeonly",
 			Type = "image3D",
 			DstStage = "compute",
 			GetTexture = function()
 				return froxels.gi_direct
+			end,
+		},
+		{
+			Name = "out_gi_local",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
+				return froxels.gi_local
 			end,
 		},
 	},
@@ -251,7 +261,7 @@ local gi_pass = {
 		}
 
 		const int SCREEN_SUN_STEPS = 24;
-		const int FROXEL_EMITTER_SAMPLES = 2;
+		const int FROXEL_EMITTER_SAMPLES = 1;
 		const float FROXEL_EMITTER_RADIUS = 0.1;
 		const float SCREEN_SUN_NEAR = 100.0;
 		const float SCREEN_SUN_FAR = 150000.0;
@@ -291,7 +301,48 @@ local gi_pass = {
 			if (any(greaterThanEqual(quad.xy * 2, size))) return;
 
 			imageStore(out_gi_emitter, quad, vec4(-1.0, -1.0, 0.0, -1.0));
-			imageStore(out_gi_direct, quad, vec4(0.0));
+			imageStore(out_gi_local, quad, vec4(0.0));
+
+			for (int k = 0; k < 4; k++) {
+				ivec3 child = ivec3(quad.xy * 2 + ivec2(k & 1, k >> 1), quad.z);
+
+				if (any(greaterThanEqual(child.xy, size))) continue;
+
+				vec3 direct = vec3(0.0);
+
+				#ifdef SCENE_HITS
+				if (radiance_cache_data.radiance_cache_emitter_count > 0 && !froxel_is_hidden(child, texelFetch(tile_depth, child.xy, 0).r)) {
+					uint child_seed = froxel_hash(uvec3(child.xy, uint(child.z) + uint(froxel_data.frame) * 128u));
+					vec3 child_jitter = vec3(uvec3(child_seed, child_seed >> 10u, child_seed >> 20u) & 1023u) / 1023.0 - 0.5;
+					vec2 child_uv = (vec2(child.xy) + 0.5 + child_jitter.xy) / froxel_data.froxel_size;
+					bool child_covered;
+					vec3 view_dir = get_view_dir(child_uv);
+					vec3 C = (froxel_data.inv_view * vec4(view_dir * froxel_point(child, child_uv, froxel_slice_depth(float(child.z) + 0.5 + child_jitter.z), child_covered), 1.0)).xyz;
+					vec3 view_ray = normalize(mat3(froxel_data.inv_view) * view_dir);
+					vec3 medium_point = get_atmosphere_camera_origin(C);
+					float per_meter = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
+					vec3 fog_scatter = get_ground_fog_lit_scatter(medium_point, vec3(per_meter));
+					vec3 mie_scatter = MIE_BETA * mie_density(medium_point) * per_meter;
+					vec3 rayleigh_scatter = RAYLEIGH_BETA * rayleigh_density(medium_point) * per_meter;
+					uint emitter_index = (uint(child.z) * uint(size.y) + uint(child.y)) * uint(size.x) + uint(child.x);
+
+					for (int n = 0; n < FROXEL_EMITTER_SAMPLES; n++) {
+						vec3 L;
+						float dist;
+						vec3 light = emitter_sample_light(emitter_index * uint(FROXEL_EMITTER_SAMPLES) + uint(n), uint(froxel_data.frame), C, vec3(0.0), FROXEL_EMITTER_RADIUS * froxel_data.view_scale, L, dist);
+
+						if (dot(light, light) <= 0.0 || !scene_hit_visible(C, L, dist * 0.995)) continue;
+
+						float mu = dot(view_ray, L);
+						direct += light * get_medium_volume_tint(C, L, dist, true, true, false) * (fog_scatter * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + mie_scatter * mie_phase(mu) + rayleigh_scatter * phase_rayleigh(mu));
+					}
+
+					direct /= float(FROXEL_EMITTER_SAMPLES);
+				}
+				#endif
+
+				imageStore(out_gi_direct, child, vec4(direct, 0.0));
+			}
 
 			uint start = froxel_hash(uvec3(quad.xy, uint(quad.z) + uint(froxel_data.frame) * 128u));
 			ivec3 id = ivec3(-1);
@@ -329,41 +380,11 @@ local gi_pass = {
 			float glow_screen_visibility = screen_sun_visibility(P, glow_dir, jitter.x + 0.5);
 			imageStore(out_gi_emitter, quad, vec4(sun_visibility, glow_screen_visibility, 0.0, -1.0));
 
-			vec3 medium_direct = vec3(0.0);
-			vec3 medium_isotropic = vec3(0.0);
-
 			#ifdef SCENE_HITS
 			{
 				other_visibility = scene_hit_visible(P, glow_dir, SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
 				sun_visibility *= scene_hit_visible(P, normalize(glow_body + cone.zxy * 0.005), SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
 				imageStore(out_gi_emitter, quad, vec4(sun_visibility, glow_screen_visibility, 0.0, other_visibility));
-
-				vec3 medium_point = get_atmosphere_camera_origin(P);
-				float per_meter = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
-				vec3 fog_scatter = get_ground_fog_lit_scatter(medium_point, vec3(per_meter));
-				vec3 mie_scatter = MIE_BETA * mie_density(medium_point) * per_meter;
-				vec3 rayleigh_scatter = RAYLEIGH_BETA * rayleigh_density(medium_point) * per_meter;
-				medium_isotropic = fog_scatter + mie_scatter + rayleigh_scatter;
-
-				if (radiance_cache_data.radiance_cache_emitter_count > 0) {
-					vec3 view_ray = normalize(mat3(froxel_data.inv_view) * get_view_dir(uv));
-					uint emitter_index = (uint(quad.z) * uint(size.y) + uint(quad.y)) * uint(size.x) + uint(quad.x);
-					vec3 direct = vec3(0.0);
-
-					for (int k = 0; k < FROXEL_EMITTER_SAMPLES; k++) {
-						vec3 L;
-						float dist;
-						vec3 light = emitter_sample_light(emitter_index * uint(FROXEL_EMITTER_SAMPLES) + uint(k), uint(froxel_data.frame), P, vec3(0.0), FROXEL_EMITTER_RADIUS * froxel_data.view_scale, L, dist);
-
-						if (dot(light, light) <= 0.0 || !scene_hit_visible(P, L, dist * 0.995)) continue;
-
-						float mu = dot(view_ray, L);
-						direct += light * get_medium_volume_tint(P, L, dist, true, true, false) * (fog_scatter * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + mie_scatter * mie_phase(mu) + rayleigh_scatter * phase_rayleigh(mu));
-					}
-
-					medium_direct = direct / float(FROXEL_EMITTER_SAMPLES);
-					imageStore(out_gi_direct, quad, vec4(medium_direct, 0.0));
-				}
 			}
 			#endif
 
@@ -379,7 +400,7 @@ local gi_pass = {
 
 				if (weight > 0.0) {
 					imageStore(out_gi, quad, vec4(max(gi.rgb - local, vec3(0.0)) / PI, saturate(gi.a)));
-					imageStore(out_gi_direct, quad, vec4(medium_direct + local / PI * medium_isotropic, 0.0));
+					imageStore(out_gi_local, quad, vec4(local / PI, 0.0));
 					return;
 				}
 			}
@@ -436,6 +457,13 @@ local scatter_pass = {
 			end,
 		},
 		{
+			Name = "froxel_gi_local",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				return {froxels.gi_local:GetView(), froxels.gi_local_sampler}
+			end,
+		},
+		{
 			Name = "froxel_gi_direct",
 			Type = "sampler3D",
 			GetDescriptor = function()
@@ -455,6 +483,7 @@ local scatter_pass = {
 				{"water_distance_tex", "int"},
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
+				{"emitter_count", "int"},
 				{"shadows", scene_lights.BuildShadowsBlockLayout()},
 				atmosphere.GetBlockLayout(),
 				unpack(light_occlusion.GetBlockLayout()),
@@ -464,6 +493,7 @@ local scatter_pass = {
 				block.froxel_size[1] = froxels.height
 				block.frame = system.GetFrameNumber()
 				write_water_distance_texture(self, block, "water_distance_tex")
+				block.emitter_count = scene_emitters.GetActiveCount()
 				medium_lighting.WriteLightsBlock(self, block)
 				light_occlusion.WriteOcclusionBlock(block)
 				return block
@@ -558,7 +588,8 @@ local scatter_pass = {
 			vec4 gi = texelFetch(froxel_gi, ivec3(id.xy >> 1, id.z), 0);
 			float open_sky = gi.a < 0.0 ? 1.0 : gi.a;
 			vec3 probe_ambient = gi.a < 0.0 ? shared_sky_ambient : gi.rgb;
-			vec3 ambient = mix(probe_ambient, shared_sky_ambient, open_sky);
+			vec3 local_ambient = texelFetch(froxel_gi_local, ivec3(id.xy >> 1, id.z), 0).rgb;
+			vec3 ambient = mix(probe_ambient, shared_sky_ambient, open_sky) + local_ambient;
 			vec3 scattering = get_ground_fog_lit_scatter(fog_point, ambient) * per_meter;
 			vec3 air_up = fog_point / length(fog_point);
 			float glow_visibility = (gi_emitter.a >= 0.0 ? gi_emitter.a : 1.0) * mix(0.15, 1.0, get_terrain_shadow(world_pos)) * (gi_emitter.g < 0.0 ? 1.0 : gi_emitter.g);
@@ -582,10 +613,24 @@ local scatter_pass = {
 
 			if (ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX == -1) sky_multi = ambient * air_scattering;
 
-			scattering += mix(probe_ambient * air_scattering, sky_multi, open_sky * glow_visibility);
+			scattering += mix(probe_ambient * air_scattering, sky_multi, open_sky * glow_visibility) + local_ambient * air_scattering;
 
 			scattering += get_local_light_scattering(ray_dir, world_pos, fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO, MIE_BETA * density_m * per_meter, RAYLEIGH_BETA * density_r * per_meter, (MIE_BETA_EXT * density_m + RAYLEIGH_BETA * density_r) * per_meter);
-			scattering += texelFetch(froxel_gi_direct, ivec3(id.xy >> 1, id.z), 0).rgb;
+			vec3 direct_sum = vec3(0.0);
+			float direct_weight = 0.0;
+
+			for (int i = 0; i < (froxel_data.emitter_count > 0 ? 27 : 0); i++) {
+				ivec3 offset = ivec3(i % 3, (i / 3) % 3, i / 9) - 1;
+				ivec3 neighbor = id + offset;
+
+				if (any(lessThan(neighbor, ivec3(0))) || any(greaterThanEqual(neighbor.xy, ivec2(froxel_data.froxel_size))) || neighbor.z >= int(FROXEL_SLICES) || froxel_is_hidden(neighbor, texelFetch(tile_depth, neighbor.xy, 0).r)) continue;
+
+				float w = exp2(-float(abs(offset.x) + abs(offset.y) + abs(offset.z)));
+				direct_sum += texelFetch(froxel_gi_direct, neighbor, 0).rgb * w;
+				direct_weight += w;
+			}
+
+			scattering += direct_sum / max(direct_weight, 1e-6);
 
 			for (int i = 0; i < fluid_counts.x; i++) {
 				fluid_record v = fluid_records[i];
