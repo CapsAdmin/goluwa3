@@ -735,6 +735,9 @@ local function build_shadow_cascade_update_mask(self)
 	local camera_forward = camera:GetRotation():GetForward()
 	local camera_turned = not farthest_cascade.last_camera_forward or
 		camera_forward:Dot(farthest_cascade.last_camera_forward) < math.cos(math.rad(policy.farthest_cascade_camera_rotation_threshold or 5))
+
+	if camera_moved or camera_turned then return mask end
+
 	local shadow_volume_change_version = get_shadow_volume_change_version(self, farthest_cascade_idx)
 	local world_changed = shadow_volume_change_version == nil or
 		shadow_volume_change_version > (
@@ -742,9 +745,7 @@ local function build_shadow_cascade_update_mask(self)
 			0
 		)
 
-	if not camera_moved and not camera_turned and not world_changed then
-		mask[farthest_cascade_idx] = false
-	end
+	if not world_changed then mask[farthest_cascade_idx] = false end
 
 	return mask
 end
@@ -758,7 +759,10 @@ local function render_shadow_map_pass(self, cascade_index, is_first_in_batch, is
 	local camera = render3d.GetCamera()
 	self:MarkCascadeRendered(
 		cascade_index,
-		get_shadow_volume_change_version(self, cascade_index),
+		cascade_index == self:GetCascadeCount() and
+			self.policy.farthest_cascade_update_mode == "world_changed" and
+			get_shadow_volume_change_version(self, cascade_index) or
+			nil,
 		camera and camera:GetPosition() or nil,
 		camera and camera:GetRotation():GetForward() or nil
 	)
