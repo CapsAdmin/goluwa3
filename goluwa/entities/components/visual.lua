@@ -146,9 +146,12 @@ local function next_shadow_change_version()
 	return visual.shadow_change_version_counter
 end
 
+visual.shadow_changed_components = setmetatable({}, {__mode = "k"})
+
 local function mark_shadow_change(component)
 	if not component then return end
 
+	visual.shadow_changed_components[component] = true
 	component.shadow_change_version = next_shadow_change_version()
 end
 
@@ -357,6 +360,11 @@ local function set_component_scene_items(acceleration, component, main_kind, sha
 		component.scene_shadow_acceleration_item = nil
 	end
 
+	local previous_shadow_kind = component.scene_dynamic_shadow_index and
+		"dynamic" or
+		component.scene_non_aabb_shadow_index and
+		"non_aabb" or
+		false
 	registry_remove(acceleration.dynamic_shadow_components, "scene_dynamic_shadow_index", component)
 	registry_remove(acceleration.non_aabb_shadow_components, "scene_non_aabb_shadow_index", component)
 
@@ -366,6 +374,12 @@ local function set_component_scene_items(acceleration, component, main_kind, sha
 		registry_insert(acceleration.dynamic_shadow_components, "scene_dynamic_shadow_index", component)
 	elseif shadow_kind == "non_aabb" then
 		registry_insert(acceleration.non_aabb_shadow_components, "scene_non_aabb_shadow_index", component)
+	end
+
+	if shadow_kind and shadow_kind == previous_shadow_kind then
+		visual.shadow_changed_components[component] = true
+	else
+		acceleration.shadow_caster_aabb = nil
 	end
 end
 
@@ -1659,32 +1673,24 @@ do
 		mark_shadow_change(component)
 	end
 
-	local function get_dynamic_shadow_aabb_cache()
-		visual.dynamic_shadow_aabb_cache = visual.dynamic_shadow_aabb_cache or setmetatable({}, {__mode = "k"})
-		return visual.dynamic_shadow_aabb_cache
-	end
-
-	local function get_cached_component_world_aabb(aabb_cache, component, version)
-		local cached = aabb_cache[component]
-
-		if not cached or cached.version ~= version then
-			cached = {version = version, aabb = component:GetWorldAABB()}
-			aabb_cache[component] = cached
+	local function get_cached_component_world_aabb(component, version)
+		if component.shadow_volume_aabb_version ~= version then
+			component.shadow_volume_aabb_version = version
+			component.shadow_volume_aabb = component:GetWorldAABB() or false
 		end
 
-		return cached.aabb
+		return component.shadow_volume_aabb or nil
 	end
 
 	function visual.GetShadowVolumeChangeVersion(query_aabb)
 		local acceleration = ensure_scene_acceleration()
 		local max_version = get_shadow_tree_volume_change_version(query_aabb)
-		local aabb_cache = get_dynamic_shadow_aabb_cache()
 
 		for _, component in ipairs(acceleration.dynamic_shadow_components or {}) do
 			local version = component.shadow_change_version or 0
 
 			if
-				is_aabb_intersecting(get_cached_component_world_aabb(aabb_cache, component, version), query_aabb)
+				is_aabb_intersecting(get_cached_component_world_aabb(component, version), query_aabb)
 			then
 				max_version = math.max(max_version, version)
 			end
@@ -1692,7 +1698,7 @@ do
 
 		for _, component in ipairs(acceleration.non_aabb_shadow_components or {}) do
 			local version = component.shadow_change_version or 0
-			local world_aabb = get_cached_component_world_aabb(aabb_cache, component, version)
+			local world_aabb = get_cached_component_world_aabb(component, version)
 
 			if not world_aabb or is_aabb_intersecting(world_aabb, query_aabb) then
 				max_version = math.max(max_version, version)
@@ -2345,7 +2351,32 @@ do
 
 	function visual.GetShadowCasterWorldAABB()
 		local acceleration = ensure_scene_acceleration()
-		local out = AABB(math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge)
+		local changed = visual.shadow_changed_components
+		local out = acceleration.shadow_caster_aabb
+
+		-- only bounds the shadow distance, so a caster moving inward may leave it larger until the scene changes
+		if out then
+			for component in pairs(changed) do
+				if
+					component.scene_acceleration_owner == acceleration and
+					(
+						component.scene_dynamic_shadow_index or
+						component.scene_non_aabb_shadow_index
+					)
+				then
+					local box = component:GetWorldAABB()
+
+					if box then AABB.Expand(out, box) end
+				end
+			end
+
+			table.clear(changed)
+			return out.min_x <= out.max_x and out or nil
+		end
+
+		table.clear(changed)
+		out = AABB(math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge)
+		acceleration.shadow_caster_aabb = out
 		local tree = acceleration.shadow_tree
 
 		if tree then AABB.Expand(out, tree.root.aabb) end
@@ -2997,6 +3028,8 @@ Visual.FieldLayout = {
 	"WorldAABBCacheVersion",
 	"WorldAABBCacheSource",
 	"shadow_change_version",
+	"shadow_volume_aabb",
+	"shadow_volume_aabb_version",
 	"shadow_registry_index",
 	"scene_instances",
 	"scene_removed",
