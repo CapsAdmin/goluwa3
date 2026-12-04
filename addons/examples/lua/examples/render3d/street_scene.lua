@@ -69,30 +69,20 @@ end
 
 local TREE_STATIONS = {
 	{1, 8},
-	{1, 12},
 	{1, 22},
-	{1, 26},
 	{1, 36},
-	{1, 40},
 	{1, 50},
-	{1, 59.5},
 	{1, 69},
-	{1, 78.5},
-	{1, 82},
-	{1, 92.5},
-	{1, 96},
+	{1, 80},
+	{1, 94},
 	{1, 109},
 	{-1, 10},
-	{-1, 21},
-	{-1, 25},
-	{-1, 36},
-	{-1, 40},
+	{-1, 23},
+	{-1, 38},
 	{-1, 52},
 	{-1, 77},
-	{-1, 87},
-	{-1, 91},
-	{-1, 101},
-	{-1, 105},
+	{-1, 89},
+	{-1, 103},
 }
 local heave = {}
 
@@ -701,7 +691,7 @@ do
 		chairs_around(frame, 0, 0, rng:Int(3, 5))
 	end
 
-	for _, spot in ipairs{{19.3, 33}, {19.3, 56}, {22, 45}} do
+	for _, spot in ipairs{{19.3, 33}, {19.3, 56}} do
 		local angle = rad(spot[2])
 		local x, z = cx + math.cos(angle) * spot[1], cz + math.sin(angle) * spot[1]
 		place(
@@ -782,6 +772,14 @@ local STREET_TREES = {
 		density = 1.2,
 		blossoms = {chance = 0.45},
 	},
+	{
+		preset = "delonix_whitewash",
+		heights = {7, 10, 13},
+		split = 0.4,
+		crown_start = 0.55,
+		density = 1.1,
+		blossoms = {chance = 0.5},
+	},
 }
 local street_tree_models = {}
 
@@ -805,11 +803,25 @@ for kind, spec in ipairs(STREET_TREES) do
 	end
 end
 
+do
+	local x, z = 15 + math.cos(rad(45)) * 23.5, -11 + math.sin(rad(45)) * 23.5
+	local preset = foliage.presets.trees.banyan_whitewash
+	place(
+		foliage.GetGeneratorPath(preset.generator),
+		x,
+		ground(x, z),
+		z,
+		200,
+		0.5,
+		preset.config
+	)
+end
+
 for index, station in ipairs(TREE_STATIONS) do
 	local side, s = station[1], station[2]
 	local frame = along(s, side * TREE_D, side)
 	prop(frame, "street", "tree_planter", 0, 0, 0)
-	local model = street_tree_models[(index % 2) * 3 + math.floor(index / 2) % 3 + 1]
+	local model = street_tree_models[(index % 3) * 3 + (index + math.floor(index / 3)) % 3 + 1]
 	local tree = {
 		side = side,
 		s = s,
