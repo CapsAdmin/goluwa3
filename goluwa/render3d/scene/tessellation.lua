@@ -120,7 +120,12 @@ function tessellation.SetRow(id, mesh, material, polygon3d)
 		return
 	end
 
-	rows[id] = {mesh = mesh, material = material, polygon3d = polygon3d}
+	rows[id] = {
+		mesh = mesh,
+		material = material,
+		polygon3d = polygon3d,
+		first_polygon3d = polygon3d,
+	}
 	row_serial = row_serial + 1
 end
 
@@ -468,6 +473,7 @@ local state = {
 	built_serial = -1,
 	job_count = 0,
 	job_rows = {},
+	job_positions = {},
 	triangle_count = 0,
 	stats = {jobs = 0, triangles = 0},
 }
@@ -1220,34 +1226,50 @@ end
 local function build_jobs()
 	if state.built_serial ~= row_serial then
 		state.built_serial = row_serial
-		local job_rows = {}
-		local batches = {}
+		local job_rows = state.job_rows
+		local batches = state.batches
+		local positions = state.job_positions
 		local triangles = 0
+		local i = 1
 
-		for id, row in pairs(rows) do
-			local topology = tessellation.GetTopology(row.polygon3d)
+		while job_rows[i] do
+			local job = job_rows[i]
+			local row = rows[job.id]
+			local topology = row and tessellation.GetTopology(row.polygon3d)
 
-			if topology.triangle_count > 0 then
-				job_rows[#job_rows + 1] = {id = id, row = row, topology = topology}
+			if topology and topology.triangle_count > 0 then
+				job.row = row
+				job.topology = topology
+				batches[i] = row
+				triangles = triangles + topology.triangle_count
+				i = i + 1
+			else
+				local last = #job_rows
+				local moved = job_rows[last]
+				job_rows[i] = moved
+				batches[i] = batches[last]
+				positions[moved.id] = i
+				job_rows[last] = nil
+				batches[last] = nil
+				positions[job.id] = nil
 			end
 		end
 
-		table.sort(job_rows, function(a, b)
-			return a.id < b.id
-		end)
+		for id, row in pairs(rows) do
+			if not positions[id] then
+				local topology = tessellation.GetTopology(row.polygon3d)
 
-		for i, job in ipairs(job_rows) do
-			batches[i] = {
-				mesh = job.row.mesh,
-				material = job.row.material,
-				first_polygon3d = job.row.polygon3d,
-			}
-			triangles = triangles + job.topology.triangle_count
+				if topology.triangle_count > 0 then
+					local index = #job_rows + 1
+					job_rows[index] = {id = id, row = row, topology = topology}
+					batches[index] = row
+					positions[id] = index
+					triangles = triangles + topology.triangle_count
+				end
+			end
 		end
 
 		ensure_capacity(#job_rows, triangles)
-		state.job_rows = job_rows
-		state.batches = batches
 		state.batch_serial = state.batch_serial + 1
 		state.job_count = #job_rows
 		state.triangle_count = triangles
