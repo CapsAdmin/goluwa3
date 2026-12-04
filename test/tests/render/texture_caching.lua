@@ -153,7 +153,7 @@ T.Test3D("Texture decoding is rerun after texture cache clear", function()
 	end)
 end)
 
-T.Test2D("Pipeline descriptors follow an async texture's view once it loads", function()
+T.Test2D("An async texture keeps its bindless index and gets its view once it loads", function()
 	local render2d = import("goluwa/render2d/render2d.lua")
 	local pipeline = render2d.pipeline.pipeline
 	local pending = callback.Create()
@@ -170,6 +170,6 @@ T.Test2D("Pipeline descriptors follow an async texture's view once it loads", fu
 		pending:Resolve("os:fake/pipeline_view_refresh.png")
 		T(tex:GetView() ~= fallback_view)["=="](true)
 		T(pipeline.bindless.textures.entries[index + 1].view == tex:GetView())["=="](true)
-		T(pipeline.bindless.textures.entries[pipeline:GetTextureIndex(tex) + 1].view == tex:GetView())["=="](true)
+		T(pipeline:GetTextureIndex(tex))["=="](index)
 	end)
 end)

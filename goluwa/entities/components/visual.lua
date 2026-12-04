@@ -1612,7 +1612,6 @@ do
 	end)
 
 	visual.shadow_prime_versions = setmetatable({}, {__mode = "k"})
-	visual.shadow_prime_texture_serials = setmetatable({}, {__mode = "k"})
 	visual.shadow_visible_list_version = 0
 	visual.shadow_change_version_counter = 0
 	visual.shadow_casters = visual.shadow_casters or {}
@@ -2974,12 +2973,7 @@ function Visual:OnFirstCreated()
 		local prime_versions = visual.shadow_prime_versions
 		local current_visible_list_version = visual.shadow_visible_list_version or 0
 
-		if
-			prime_versions[shadow_map] == current_visible_list_version and
-			visual.shadow_prime_texture_serials[shadow_map] == Texture.binding_serial
-		then
-			return
-		end
+		if prime_versions[shadow_map] == current_visible_list_version then return end
 
 		ensure_scene_acceleration()
 
@@ -2994,7 +2988,6 @@ function Visual:OnFirstCreated()
 		end
 
 		prime_versions[shadow_map] = current_visible_list_version
-		visual.shadow_prime_texture_serials[shadow_map] = Texture.binding_serial
 	end)
 
 	event.AddListener("DrawAllShadows", "visual_shadow_draw", function(shadow_map, cascade_idx)

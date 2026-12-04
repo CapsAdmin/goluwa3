@@ -2,7 +2,6 @@ local startup = import("goluwa/startup.lua")
 local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local Texture = objects.CreateTemplate("render_texture")
-Texture.binding_serial = 0
 import.loaded["goluwa/render/texture.lua"] = Texture
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local render = import("goluwa/render/render.lua")
@@ -75,7 +74,7 @@ Texture:GetSet(
 	"repeat",
 	{enums = {"repeat", "mirrored_repeat", "clamp_to_edge", "clamp_to_border"}}
 )
-Texture:GetSet("MaxLod", 1)
+Texture:GetSet("MaxLod", 1000)
 Texture:GetSet("MinLod", 0)
 Texture:GetSet("MipLodBias", 0)
 Texture:GetSet("Anisotropy", DEFAULT_SAMPLER_ANISOTROPY)
@@ -178,7 +177,7 @@ function Texture:SetAnisotropy(value)
 	return self:RefreshSampler()
 end
 
-local function apply_sampler_state(self, sampler_config, mip_levels)
+local function apply_sampler_state(self, sampler_config)
 	sampler_config = sampler_config or {}
 
 	if sampler_config.min_filter ~= nil then
@@ -199,11 +198,7 @@ local function apply_sampler_state(self, sampler_config, mip_levels)
 
 	if sampler_config.wrap_r ~= nil then self.WrapR = sampler_config.wrap_r end
 
-	if sampler_config.max_lod ~= nil then
-		self.MaxLod = sampler_config.max_lod
-	else
-		self.MaxLod = mip_levels
-	end
+	if sampler_config.max_lod ~= nil then self.MaxLod = sampler_config.max_lod end
 
 	if sampler_config.min_lod ~= nil then self.MinLod = sampler_config.min_lod end
 
@@ -495,6 +490,20 @@ function Texture.New(config)
 		sampled_layout = config.sampled_layout or "shader_read_only_optimal",
 	}
 
+	if config.sampler == false then
+		self.SamplerEnabled = false
+	elseif config.sampler and config.sampler.ptr then
+		if type(config.sampler.config) ~= "table" then
+			error("Texture.New: sampler objects must provide sampler config", 2)
+		end
+
+		apply_sampler_state(self, config.sampler.config)
+		sync_sampler_config(self)
+	else
+		apply_sampler_state(self, config.sampler)
+		sync_sampler_config(self)
+	end
+
 	local function load(img_or_err)
 		local reflectivity = nil
 		local buffer_data = nil
@@ -710,29 +719,6 @@ function Texture.New(config)
 		end
 
 		self.mip_map_levels = mip_levels
-		local sampler_config = config.sampler
-
-		if stream and sampler_config == nil then sampler_config = {max_lod = 16} end
-
-		if config.sampler == false then
-			self.SamplerEnabled = false
-			config.sampler = false
-		elseif config.sampler and config.sampler.ptr then
-			self.SamplerEnabled = true
-			local legacy_config = config.sampler.config
-
-			if type(legacy_config) ~= "table" then
-				error("Texture.New: sampler objects must provide sampler config", 2)
-			end
-
-			apply_sampler_state(self, legacy_config, mip_levels)
-			sync_sampler_config(self)
-		else
-			self.SamplerEnabled = true
-			apply_sampler_state(self, sampler_config, mip_levels)
-			sync_sampler_config(self)
-		end
-
 		self.image = image
 		self.view = view
 		self.format = format
@@ -810,7 +796,6 @@ function Texture.New(config)
 						if not self.animated_image then codec.ReleaseBlob(img) end
 
 						startup.Add("texture upload", started)
-						Texture.binding_serial = Texture.binding_serial + 1
 						import("goluwa/event.lua").Call("TextureViewChanged", self)
 					else
 						print("Warning: Failed to load texture:", config.path, err)
@@ -1274,7 +1259,6 @@ do
 					texture.mip_map_levels = upload.mip_levels
 					stream.drop = upload.drop
 					stream.bytes = stream.bytes_from[upload.drop + 1]
-					Texture.binding_serial = Texture.binding_serial + 1
 					import("goluwa/event.lua").Call("TextureViewChanged", texture)
 				else
 					retired[#retired + 1] = {image = upload.image, view = upload.view, frame = frame}
@@ -1489,7 +1473,6 @@ end
 
 function Texture:MakeReady()
 	self.is_ready = true
-	Texture.binding_serial = Texture.binding_serial + 1
 
 	if self.OnReady then self:OnReady() end
 

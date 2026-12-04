@@ -6,7 +6,6 @@ local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local shapes = import("goluwa/render3d/model/shapes.lua")
 local BatchTable = import("goluwa/render3d/model/batch_table.lua")
 local objects = import("goluwa/objects/objects.lua")
-local Texture = import("goluwa/render/texture.lua")
 local Record = ffi.typeof([[struct {
 	uint32_t addresses[4];
 	uint32_t extras_address[2];
@@ -188,16 +187,6 @@ T.Test3D("Graphics render3d batch table rewrites records when needed", function(
 	T(update(1))["=="](0)
 	T(update(1))["=="](0)
 	T(update(2))["=="](0)
-	Texture.binding_serial = Texture.binding_serial + 1
-	T(update(2))["=="](4)
-	T(update(2))["=="](4)
-	local sweeps = 2
-
-	while update(2) > 0 do
-		sweeps = sweeps + 1
-	end
-
-	T(sweeps)["=="](300 / 4)
 	batches[50] = {
 		mesh = batches[50].mesh,
 		first_polygon3d = batches[50].first_polygon3d,

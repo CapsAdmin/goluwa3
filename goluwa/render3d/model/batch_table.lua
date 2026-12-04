@@ -3,12 +3,10 @@ local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local render = import("goluwa/render/render.lua")
 local Buffer = import("goluwa/render/vulkan/internal/buffer.lua")
-local Texture = import("goluwa/render/texture.lua")
 local memory = import("goluwa/bindings/memory.lua")
 local render_stats = import("goluwa/render/stats.lua")
 local BatchTable = objects.CreateTemplate("render3d_batch_table")
 local UInt64Ptr = ffi.typeof("uint64_t *")
-local REFRESH_WINDOW = 4
 local WEAK_VALUES = {__mode = "v"}
 local WEAK_KEYS = {__mode = "k"}
 -- a mesh's addresses as of a release serial, shared by every table checking its records after the same release
@@ -55,8 +53,6 @@ function BatchTable.New(config)
 		written = {},
 		write_serial = 0,
 		latest_written = 0,
-		texture_serial = false,
-		refresh_left = 0,
 		write_animated = config.write_animated,
 		animation_version = config.animation_version,
 		versions = {},
@@ -67,7 +63,6 @@ function BatchTable.New(config)
 		copy_sources = setmetatable({}, WEAK_KEYS),
 		animated_batches = {},
 		material_version = objects.version_counter,
-		cursor = 1,
 	}
 end
 
@@ -214,18 +209,10 @@ function BatchTable:Update(pipeline, batches, batch_serial, context)
 	local resync = self.batch_serial ~= batch_serial or
 		self.address_release_serial ~= release_serial
 
-	-- records hold texture indices that can change as textures become ready, a change sweeps every record once
-	if self.texture_serial ~= Texture.binding_serial then
-		if self.texture_serial then self.refresh_left = #batches end
-
-		self.texture_serial = Texture.binding_serial
-	end
-
 	if
 		not resync and
 		self.material_version == version and
 		self.written_animation_version == animation_version and
-		self.refresh_left <= 0 and
 		self.buffers[slot] and
 		self.synced[slot] >= self.latest_written
 	then
@@ -363,19 +350,6 @@ function BatchTable:Update(pipeline, batches, batch_serial, context)
 				write_batch_record(self, pipeline, context, i, batches[i], serial)
 			end
 		end
-	end
-
-	if not grown and self.refresh_left > 0 then
-		local cursor = self.cursor
-
-		if cursor > count then cursor = 1 end
-
-		for i = cursor, math.min(cursor + REFRESH_WINDOW - 1, count) do
-			write_batch_record(self, pipeline, context, i, batches[i], serial)
-		end
-
-		self.cursor = cursor + REFRESH_WINDOW
-		self.refresh_left = self.refresh_left - REFRESH_WINDOW
 	end
 
 	if self.written_animation_version ~= animation_version then
