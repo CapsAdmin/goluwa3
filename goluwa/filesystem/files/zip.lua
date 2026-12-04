@@ -221,44 +221,52 @@ function CONTEXT:Open(path_info, mode, ...)
 			return true
 		end
 
-		local archive_path = self:TranslateArchivePath(file_info, archive_path)
-		local file, err = vfs.Open(archive_path)
+		local method = file_info.compressionMethod
 
-		if not file then return false, err end
-
-		file:SetPosition(file_info.offset)
-		local compressed_data = file:ReadBytes(file_info.compressedSize)
-		file:Close()
-
-		if file_info.compressionMethod == 6 then
-			compressed_data = assert(
-				event.Call("ZipDecrypt", file_info.compressionMethod, compressed_data, file_info.crc32),
-				"no addon decrypts zip compression method 6"
-			)
+		if method ~= 0 and method ~= 6 and method ~= 8 then
+			return false, "Unsupported compression method: " .. method
 		end
 
-		if file_info.compressionMethod == 8 or file_info.compressionMethod == 6 then
-			local started = startup.Start()
-			local decompressed = deflate.Decode(
-				compressed_data,
-				"raw",
-				Buffer.New(ffi.new("uint8_t[?]", file_info.size), file_info.size):MakeWritable()
-			)
-			self.data = decompressed:ReadBytes(file_info.size)
-			startup.Add("pak inflate (zip)", started)
-		elseif file_info.compressionMethod == 0 then
-			self.data = compressed_data
-		else
-			return false, "Unsupported compression method: " .. file_info.compressionMethod
-		end
-
+		-- the entry is read on the first read, so opening a file for its size does not inflate it
+		self.data = nil
+		self.entry_archive_path = self:TranslateArchivePath(file_info, archive_path)
 		return true
 	end
 
 	return false, "mode " .. self:GetMode() .. " not supported"
 end
 
+local function load_data(self)
+	local file_info = self.file_info
+	local file = assert(vfs.Open(self.entry_archive_path))
+	file:SetPosition(file_info.offset)
+	local compressed_data = file:ReadBytes(file_info.compressedSize)
+	file:Close()
+
+	if file_info.compressionMethod == 6 then
+		compressed_data = assert(
+			event.Call("ZipDecrypt", file_info.compressionMethod, compressed_data, file_info.crc32),
+			"no addon decrypts zip compression method 6"
+		)
+	end
+
+	if file_info.compressionMethod == 8 or file_info.compressionMethod == 6 then
+		local started = startup.Start()
+		local decompressed = deflate.Decode(
+			compressed_data,
+			"raw",
+			Buffer.New(ffi.new("uint8_t[?]", file_info.size), file_info.size):MakeWritable()
+		)
+		self.data = decompressed:ReadBytes(file_info.size)
+		startup.Add("pak inflate (zip)", started)
+	else
+		self.data = compressed_data
+	end
+end
+
 function CONTEXT:ReadByte()
+	if not self.data then load_data(self) end
+
 	if self.data then
 		local char = self.data:sub(self.position + 1, self.position + 1)
 		self.position = math.clamp(self.position + 1, 0, self.file_info.size)
@@ -271,6 +279,8 @@ end
 
 function CONTEXT:ReadBytes(bytes)
 	if bytes == math.huge then bytes = self:GetSize() end
+
+	if not self.data then load_data(self) end
 
 	if self.data then
 		local remaining = self.file_info.size - self.position
