@@ -71,35 +71,32 @@ event.AddListener("LateUpdate", "vegetation_pushers", function()
 
 	local camera = render3d.GetCamera():GetPosition()
 	local cx, cy, cz = camera.x, camera.y, camera.z
-	local bodies = RigidBody.Instances
+	local bodies = RigidBody.GetMovableBodies()
 	local min_radius = vegetation_pushers.MIN_RADIUS
 	local count = 0
 
 	for i = 1, #bodies do
 		local body = bodies[i]
+		local position = body.Position
+		local dx, dy, dz = position.x - cx, position.y - cy, position.z - cz
+		local distance = dx * dx + dy * dy + dz * dz
 
-		if body.MotionType ~= "static" then
-			local position = body.Position
-			local dx, dy, dz = position.x - cx, position.y - cy, position.z - cz
-			local distance = dx * dx + dy * dy + dz * dz
+		if distance < RANGE_SQUARED and (count < MAX or distance < distances[count]) then
+			local half = body:GetHalfExtents()
 
-			if distance < RANGE_SQUARED and (count < MAX or distance < distances[count]) then
-				local half = body:GetHalfExtents()
+			if math.max(half.x, half.z) >= min_radius then
+				local at = count < MAX and count + 1 or MAX
 
-				if math.max(half.x, half.z) >= min_radius then
-					local at = count < MAX and count + 1 or MAX
-
-					while at > 1 and distances[at - 1] > distance do
-						distances[at] = distances[at - 1]
-						picked[at] = picked[at - 1]
-						at = at - 1
-					end
-
-					distances[at] = distance
-					picked[at] = body
-
-					if count < MAX then count = count + 1 end
+				while at > 1 and distances[at - 1] > distance do
+					distances[at] = distances[at - 1]
+					picked[at] = picked[at - 1]
+					at = at - 1
 				end
+
+				distances[at] = distance
+				picked[at] = body
+
+				if count < MAX then count = count + 1 end
 			end
 		end
 	end

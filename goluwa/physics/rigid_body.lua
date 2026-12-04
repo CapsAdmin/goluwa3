@@ -113,6 +113,29 @@ function RigidBody:OnActivityChanged()
 	changes[#changes + 1] = self
 end
 
+do
+	local movable = {}
+	local movable_epoch, movable_instances = -1, -1
+
+	function RigidBody.GetMovableBodies()
+		local instances = RigidBody.Instances
+
+		if movable_epoch ~= RigidBody.ActivityEpoch or movable_instances ~= #instances then
+			movable_epoch = RigidBody.ActivityEpoch
+			movable_instances = #instances
+			table.clear(movable)
+
+			for i = 1, #instances do
+				local body = instances[i]
+
+				if body.MotionType ~= "static" then movable[#movable + 1] = body end
+			end
+		end
+
+		return movable
+	end
+end
+
 function RigidBody:OnCollisionEnabledChanged()
 	self:MarkTransformDirty()
 end
@@ -304,7 +327,8 @@ function RigidBody:Initialize()
 	end
 
 	self:MarkTransformDirty()
-	self:OnActivityChanged()
+
+	if self.MotionType ~= "static" then self:OnActivityChanged() end
 end
 
 function RigidBody:OnMotionTypeChanged()
@@ -568,7 +592,9 @@ end
 function RigidBody:OnRemove()
 	local removed = RigidBody.RemovedBodies
 	removed[#removed + 1] = self
-	self:OnActivityChanged()
+
+	if self.MotionType ~= "static" then self:OnActivityChanged() end
+
 	islands.RemoveBody(self)
 	remove_world_geometry_body(self)
 end
@@ -738,7 +764,8 @@ end
 
 function RigidBody:RefreshMassProperties()
 	self:ComputeMassProperties()
-	self:OnActivityChanged()
+
+	if self.MotionType ~= "static" then self:OnActivityChanged() end
 
 	if self.LockRotation then self.InverseInertiaTensor = new_zero_matrix() end
 end
