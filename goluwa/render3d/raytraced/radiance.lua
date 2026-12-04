@@ -27,8 +27,6 @@ local function recreate_framebuffers()
 		"radiance_spatial",
 		"radiance_accumulate",
 		"radiance_filter_0",
-		"radiance_filter_1",
-		"radiance_filter_2",
 		"radiance_filter",
 	} do
 		pipelines[name]:RecreateFramebuffers()
@@ -206,12 +204,20 @@ radiance.light_change = pvars.Setup2{
 radiance.filter = pvars.Setup2{
 	key = "radiance_filter",
 	default = true,
-	help = "the denoiser's spatial filter: a-trous passes stopped by plane, normal and a luminance difference beyond the pixel's noise, so a noisy pixel blurs wide and a settled one keeps its detail",
+	help = "the denoiser's spatial filter: two passes of sparse taps turned per pixel and frame, stopped by plane and normal, and on settled pixels by a light difference beyond their noise (radiance_filter_luminance). the second pass reaches twice as far and stops at smaller plane and normal changes",
+}
+radiance.filter_radius = pvars.Setup2{
+	key = "radiance_filter_radius",
+	default = 16,
+	help = "gi pixels the first filter pass reaches for a pixel with one frame of history, shrinking with the square root of its history length",
+	callback = function(value)
+		assert(value > 0, "radiance_filter_radius must be above 0")
+	end,
 }
 radiance.filter_luminance = pvars.Setup2{
 	key = "radiance_filter_luminance",
 	default = 4,
-	help = "how many standard deviations of a pixel's estimate a neighbour may differ by and still be blurred in, higher blurs noisy areas wider and loses more contrast",
+	help = "how many standard deviations of its temporal noise a settled pixel's neighbour may differ by in light and still be blurred in. lower keeps the soft shadows of small things sharper and leaves more noise. pixels with under 4 frames of history blur by plane and normal only",
 }
 radiance.debug = pvars.Setup2{
 	key = "radiance_debug",

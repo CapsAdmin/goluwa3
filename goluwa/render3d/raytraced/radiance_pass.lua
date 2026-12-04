@@ -28,7 +28,7 @@ local function attachment(pipeline_name, framebuffer, index)
 	return render3d.pipelines[pipeline_name]:GetFramebuffer(framebuffer):GetAttachment(index)
 end
 
-local FILTER_ITERATIONS = 4
+local FILTER_ITERATIONS = 2
 
 local function filter_name(iteration)
 	return iteration == FILTER_ITERATIONS - 1 and
@@ -106,6 +106,7 @@ local function write_restir(self, block, trace)
 		block.changed_light_intensities[i - 1][1] = light.age
 	end
 
+	block.filter_radius = radiance.filter_radius:Get()
 	block.filter_luminance = radiance.filter_luminance:Get()
 	block.hit_gi_share = radiance.hit_gi_share:Get()
 	block.guided = radiance.guided:Get()
@@ -226,6 +227,7 @@ local function restir_uniform(trace, filter_iteration)
 		{"changed_light_count", "int"},
 		{"changed_lights", "vec4", radiance.MAX_CHANGED_LIGHTS},
 		{"changed_light_intensities", "vec4", radiance.MAX_CHANGED_LIGHTS},
+		{"filter_radius", "float"},
 		{"filter_luminance", "float"},
 		{"filter_source_tex", "int"},
 		{"filter_specular_source_tex", "int"},
@@ -2804,7 +2806,7 @@ local function pass_accumulate()
 				"r16g16b16a16_sfloat",
 				{"restir_accumulated", "rgb", post_source.PRE_EXPOSURE_HEADROOM},
 			},
-			{"r32g32b32a32_sfloat", {"restir_history_length", "r", 1 / 16}},
+			{"r16g16b16a16_sfloat", {"restir_history_length", "r", 1 / 16}},
 			{
 				"r16g16b16a16_sfloat",
 				{"restir_accumulated_irradiance", "rgb", post_source.PRE_EXPOSURE_HEADROOM},
@@ -2819,7 +2821,7 @@ local function pass_accumulate()
 		Scale = radiance.GetScale,
 		StorageImages = {
 			output("out_color", "rgba16f", "restir_accumulated", "writeonly"),
-			output("out_moments", "rgba32f", "restir_history_length", "writeonly"),
+			output("out_moments", "rgba16f", "restir_history_length", "writeonly"),
 			output("out_irradiance", "rgba16f", "restir_accumulated_irradiance", "writeonly"),
 			output("out_specular", "rgba16f", "restir_accumulated_specular", "writeonly"),
 			output("out_tracking", "rgba32f", "restir_specular_tracking", "writeonly"),
@@ -2903,7 +2905,6 @@ local function pass_accumulate()
 				vec3 G = restir_geometric_normal(gpos, P);
 				vec4 current = texelFetch(TEXTURE(restir_data.raw_effective_tex), pos, 0);
 				current.rgb = radiance_load(current.rgb);
-				float current_luminance = luminance(current.rgb);
 				vec4 history = vec4(0.0);
 				vec4 history_moments = vec4(0.0);
 				vec3 history_irradiance = vec3(0.0);
@@ -3017,11 +3018,14 @@ local function pass_accumulate()
 
 				history_length = min(history_length + 1.0, min(accumulation, restir_data.history_cap));
 				float alpha = 1.0 / history_length;
-				vec2 moments = mix(history_moments.yz, vec2(current_luminance, current_luminance * current_luminance), alpha);
+				// the luminance moments are kept pre-exposed like the light, last frame's under last frame's exposure
+				float exposure_change = radiance_store_scale(restir_data.pre_exposure_tex) / radiance_store_scale(restir_data.prev_pre_exposure_tex);
+				float stored_luminance = luminance(current.rgb) * radiance_store_scale(restir_data.pre_exposure_tex);
+				vec2 moments = mix(history_moments.zw * vec2(exposure_change, exposure_change * exposure_change), vec2(stored_luminance, stored_luminance * stored_luminance), alpha);
 				vec3 previous_camera = -(transpose(mat3(restir_data.prev_view)) * restir_data.prev_view[3].xyz);
 				float view_turn = acos(clamp(dot(normalize(restir_data.camera_position - P), normalize(previous_camera - P)), -1.0, 1.0));
 				float lobe_width = max(gbuffer_roughness(gpos), 0.001);
-				float specular_length = min(min(history_moments.w, view_turn > 0.0 ? 0.5 * lobe_width / view_turn : history_length) + 1.0, history_length);
+				float specular_length = min(min(history_moments.y, view_turn > 0.0 ? 0.5 * lobe_width / view_turn : history_length) + 1.0, history_length);
 				bool traced = (int(texelFetch(TEXTURE(restir_data.reservoir_c_tex), pos, 0).w + 0.5) & RESTIR_FLAG_TRACED) != 0;
 				float wander = (1.0 - exp2(-200.0 * lobe_width)) * pow(sqrt(lobe_width), 0.25);
 				float surface_distance = distance(restir_data.camera_position, P);
@@ -3076,7 +3080,7 @@ local function pass_accumulate()
 						vec4 specular = texelFetch(TEXTURE(restir_data.accum_history_specular_tex), q, 0);
 						specular.rgb = radiance_load_history(specular.rgb);
 						vec4 tracking = texelFetch(TEXTURE(restir_data.accum_history_tracking_tex), q, 0);
-						float tracked_length = texelFetch(TEXTURE(restir_data.accum_history_moments_tex), q, 0).w;
+						float tracked_length = texelFetch(TEXTURE(restir_data.accum_history_moments_tex), q, 0).y;
 
 						if (any(isnan(specular)) || any(isnan(tracking)) || isnan(tracked_length)) continue;
 
@@ -3108,7 +3112,7 @@ local function pass_accumulate()
 
 				vec4 accumulated = mix(history, current, alpha);
 				imageStore(out_color, pos, vec4(radiance_store(accumulated.rgb), accumulated.a));
-				imageStore(out_moments, pos, vec4(history_length, moments, specular_length));
+				imageStore(out_moments, pos, vec4(history_length, specular_length, moments));
 				vec3 tracking = history_tracking.xyz;
 				vec3 raw_tracking = vec3(raw_inverse * raw_weight, raw_weight, raw_inverse * raw_inverse * raw_weight);
 
@@ -3147,7 +3151,6 @@ local function pass_accumulate()
 end
 
 local function pass_filter(iteration)
-	local last = iteration == FILTER_ITERATIONS - 1
 	return {
 		Name = filter_name(iteration),
 		ComputePass = true,
@@ -3199,12 +3202,6 @@ local function pass_filter(iteration)
 				"0"
 			) .. [[
 
-			#define RESTIR_FILTER_LAST ]] .. (
-				last and
-				"1" or
-				"0"
-			) .. [[
-
 			vec4 restir_filter_specular(ivec2 q) {
 				return texelFetch(TEXTURE(restir_data.filter_specular_source_tex), q, 0);
 			}
@@ -3219,19 +3216,7 @@ local function pass_filter(iteration)
 				return color;
 			}
 
-			float restir_filter_deviation(ivec2 q, vec4 value) {
-				#if RESTIR_FILTER_FIRST
-				vec3 moments = texelFetch(TEXTURE(restir_data.accum_moments_tex), q, 0).xyz;
-				float history_length = max(moments.x, 1.0);
-
-				// the temporal variance means little with a few frames of history, and the pixel's own luminance is no stand in: most single samples of a light that rare rays find are dark, a dark pixel would then turn away its brighter neighbours and the whole newly seen area comes out dark. it blurs by plane and normal only
-				if (history_length < 4.0) return 65000.0;
-
-				return sqrt(max(moments.z - moments.y * moments.y, 0.0) / history_length);
-				#else
-				return value.a;
-				#endif
-			}
+			const vec2 RESTIR_FILTER_TAPS[8] = vec2[8](vec2(-0.613, 0.617), vec2(0.170, -0.040), vec2(-0.299, 0.791), vec2(0.645, 0.493), vec2(-0.651, -0.717), vec2(0.421, 0.027), vec2(-0.817, 0.035), vec2(0.977, -0.168));
 
 			void main() {
 				ivec2 pos = get_screen_pos();
@@ -3256,71 +3241,77 @@ local function pass_filter(iteration)
 				vec4 specular = restir_filter_specular(pos);
 				// a smooth surface keeps its reflection sharp: the specular is only averaged out as far as its lobe is wide
 				float specular_reach = 9.0 * smoothstep(0.04, 0.6, sqrt(gbuffer_roughness(gpos)));
-												float specular_gate = clamp(specular_reach - float(restir_data.filter_step) + 1.0, 0.0, 1.0);
-				float deviation = restir_filter_deviation(pos, center);
 				vec3 result = center.rgb;
-				float result_deviation = deviation;
 
 				if (restir_data.filter_enabled != 0) {
+					// a settled pixel blurs little and keeps its detail, a fresh one (disoccluded, light just changed) blurs wide. the taps turn every pixel and frame, so what one pass leaves moves around and averages out over time instead of printing a fixed pattern
+					vec4 moments = texelFetch(TEXTURE(restir_data.accum_moments_tex), pos, 0);
+					float frames = max(moments.x, 1.0);
 					float center_luminance = luminance(center.rgb);
-					float luminance_tolerance = restir_data.filter_luminance * deviation + 0.01 * center_luminance + 1e-6;
-					float plane_tolerance = 0.01 + 0.01 * view_depth;
-					vec3 sum = vec3(0.0);
-					vec4 specular_sum = vec4(0.0);
-					float specular_total = 0.0;
-					float total = 0.0;
-					float variance = 0.0;
+					// a settled pixel turns away neighbours further off its light than its noise, which keeps the soft shadows of small things. a pixel with a few frames has no noise estimate worth trusting and blurs by plane and normal only, or its own heavy tailed sample would turn every neighbour away and stay a blotch
+					float luminance_tolerance = frames < 4.0 ? 1e30 : restir_data.filter_luminance * radiance_load(vec3(sqrt(max(moments.w - moments.z * moments.z, 0.0) / frames))).x + 0.01 * center_luminance + 1e-6;
+					float radius = restir_data.filter_radius * float(restir_data.filter_step) / sqrt(frames);
+					float angle = 6.28318530718 * restir_random(pos, 91u + uint(restir_data.filter_step));
+					mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+					float plane_tolerance = (0.01 + 0.01 * view_depth) / float(restir_data.filter_step);
+					float normal_power = 16.0 * float(restir_data.filter_step * restir_data.filter_step);
+					vec4 specular_sum = specular;
+					float specular_total = 1.0;
+					vec3 tap_values[8];
+					float tap_weights[8];
+					vec3 geometric_sum = center.rgb;
+					float geometric_total = 1.0;
 
-					for (int y = -1; y <= 1; y++) {
-						for (int x = -1; x <= 1; x++) {
-							ivec2 q = pos + ivec2(x, y) * restir_data.filter_step;
+					for (int i = 0; i < 8; i++) {
+						tap_weights[i] = 0.0;
+						vec2 offset = rotation * RESTIR_FILTER_TAPS[i] * radius;
+						ivec2 q = pos + ivec2(round(offset));
 
-							if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+						if (q == pos || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
 
-							float w = (x == 0 ? 0.5 : 0.25) * (y == 0 ? 0.5 : 0.25);
-							vec4 value = center;
-							vec4 q_specular = specular;
+						ivec2 q_gpos;
+						vec3 q_P;
+						vec3 q_N;
+						float q_view_depth;
+						float q_depth;
 
-							if (q != pos) {
-								ivec2 q_gpos;
-								vec3 q_P;
-								vec3 q_N;
-								float q_view_depth;
-								float q_depth;
+						if (!restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth)) continue;
 
-								if (!restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth)) continue;
+						vec4 value = restir_filter_color(q);
+						vec4 q_specular = restir_filter_specular(q);
 
-								value = restir_filter_color(q);
-								q_specular = restir_filter_specular(q);
+						if (any(isnan(value)) || any(isnan(q_specular))) continue;
 
-								if (any(isnan(value)) || any(isnan(q_specular))) continue;
+						float w = exp(-abs(dot(N, q_P - P)) / plane_tolerance) * pow(max(dot(N, q_N), 0.0), normal_power);
+						float specular_w = w * clamp(specular_reach - length(offset) + 1.0, 0.0, 1.0);
+						specular_sum += q_specular * specular_w;
+						specular_total += specular_w;
+						tap_values[i] = value.rgb;
+						tap_weights[i] = w;
+						geometric_sum += value.rgb * w;
+						geometric_total += w;
+					}
 
-								w *= exp(-abs(dot(N, q_P - P)) / plane_tolerance - abs(luminance(value.rgb) - center_luminance) / luminance_tolerance) * pow(max(dot(N, q_N), 0.0), 16.0);
+					// the light is compared with the taps' mean on this surface, not with the pixel's own value: a pixel holding one rare bright sample would turn every neighbour away and stay a speckle, while across a shadow's edge most taps still differ from the mean and are turned away
+					float mean_luminance = luminance(geometric_sum / geometric_total);
+					float center_w = max(exp(-abs(center_luminance - mean_luminance) / luminance_tolerance), 0.05);
+					vec3 sum = center.rgb * center_w;
+					float total = center_w;
 
-								if (w <= 1e-5) continue;
-							}
+					for (int i = 0; i < 8; i++) {
+						if (tap_weights[i] <= 0.0) continue;
 
-							float q_deviation = q == pos ? deviation : restir_filter_deviation(q, value);
-							sum += value.rgb * w;
-							float specular_w = q == pos ? w : w * specular_gate;
-							specular_sum += q_specular * specular_w;
-							specular_total += specular_w;
-							variance += w * w * q_deviation * q_deviation;
-							total += w;
-						}
+						float w = tap_weights[i] * exp(-abs(luminance(tap_values[i]) - mean_luminance) / luminance_tolerance);
+						sum += tap_values[i] * w;
+						total += w;
 					}
 
 					result = sum / total;
 					specular = specular_sum / specular_total;
-					result_deviation = sqrt(variance) / total;
 				}
 
-				// the last pass hands the lighting the accumulated alpha (sky visibility), the others carry the deviation in it
-				#if RESTIR_FILTER_LAST
-				imageStore(out_color, pos, min(vec4(result, texelFetch(TEXTURE(restir_data.accum_tex), pos, 0).a), vec4(65000.0)));
-				#else
-				imageStore(out_color, pos, min(vec4(result, result_deviation), vec4(65000.0)));
-				#endif
+				// the alpha is the accumulated sky visibility, carried through unfiltered
+				imageStore(out_color, pos, min(vec4(result, center.a), vec4(65000.0)));
 				imageStore(out_geometry, pos, vec4(N, view_depth));
 				imageStore(out_specular, pos, min(specular, vec4(65000.0)));
 			}
@@ -3353,7 +3344,5 @@ return RenderPass.RegisterPass{
 		pass_accumulate(),
 		pass_filter(0),
 		pass_filter(1),
-		pass_filter(2),
-		pass_filter(3),
 	},
 }
