@@ -1570,10 +1570,12 @@ do
 
 	event.AddListener("CullingSettingsChanged", "visual_culling_settings", function()
 		visual.shadow_visible_list_version = (visual.shadow_visible_list_version or 0) + 1
+		table.clear(visual.shadow_prime_versions)
 	end)
 
 	event.AddListener("LODSettingsChanged", "visual_lod_settings", function()
 		visual.shadow_visible_list_version = (visual.shadow_visible_list_version or 0) + 1
+		table.clear(visual.shadow_prime_versions)
 
 		if visual.bvh_level ~= lod.GetBVHLevel() then
 			visual.bvh_level = lod.GetBVHLevel()
@@ -2970,12 +2972,10 @@ function Visual:OnFirstCreated()
 	end
 
 	event.AddListener("PrimeAllShadowMaterials", "visual_shadow_prime", function(shadow_map)
-		local prime_versions = visual.shadow_prime_versions
-		local current_visible_list_version = visual.shadow_visible_list_version or 0
-
-		if prime_versions[shadow_map] == current_visible_list_version then return end
-
 		ensure_scene_acceleration()
+		local prime_versions = visual.shadow_prime_versions
+
+		if prime_versions[shadow_map] == visual.material_users_version then return end
 
 		for material, users in pairs(visual.material_users) do
 			for component in pairs(users) do
@@ -2987,7 +2987,7 @@ function Visual:OnFirstCreated()
 			end
 		end
 
-		prime_versions[shadow_map] = current_visible_list_version
+		prime_versions[shadow_map] = visual.material_users_version
 	end)
 
 	event.AddListener("DrawAllShadows", "visual_shadow_draw", function(shadow_map, cascade_idx)
