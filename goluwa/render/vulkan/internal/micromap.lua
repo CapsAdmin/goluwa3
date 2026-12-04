@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
+local checkpoints = import("goluwa/render/vulkan/internal/checkpoints.lua")
 local vk = vulkan.vk
 local Micromap = objects.CreateTemplate("vulkan_micromap")
 local MicromapBox = ffi.typeof("$[1]", vk.VkMicromapEXT)
@@ -77,6 +78,8 @@ function Micromap.New(device, buffer, size)
 end
 
 function Micromap:Build(cmd, usage, scratch_address, data_address, triangle_address)
+	if checkpoints.enabled then checkpoints.Set(cmd, "build micromap") end
+
 	self.device:GetExtension("vkCmdBuildMicromapsEXT")(
 		cmd.ptr[0],
 		1,
