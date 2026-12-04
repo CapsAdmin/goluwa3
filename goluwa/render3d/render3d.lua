@@ -546,12 +546,12 @@ local anti_aliasing = pvars.Setup2{
 }
 local upscale_height = pvars.Setup2{
 	key = "r_upscale_height",
-	default = 1080,
+	default = -1,
 	integer = true,
 	store = true,
-	help = "the height in pixels the 3d scene is rendered at before it is upscaled to the window, the width follows the window's aspect. taa upscales temporally (fsr3), the other anti-aliasing modes spatially (fsr1's easu). 0, or a height at or above the window's, renders at the window size",
+	help = "the height in pixels the 3d scene is rendered at before it is upscaled to the window, the width follows the window's aspect. taa upscales temporally (fsr3), the other anti-aliasing modes spatially (fsr1's easu). -1, or a height at or above the window's, renders at the window size",
 	callback = function(value)
-		assert(value >= 0, "r_upscale_height must be 0 or more")
+		assert(value == -1 or value > 0, "r_upscale_height must be -1 or more than 0")
 	end,
 }
 pvars.EndGroup()
@@ -563,7 +563,7 @@ do
 		local size = render.GetRenderImageSize()
 		local height = upscale_height:Get()
 
-		if height == 0 or height >= size.y then return size end
+		if height == -1 or height >= size.y then return size end
 
 		local width = math.max(1, math.floor(size.x * height / size.y + 0.5))
 

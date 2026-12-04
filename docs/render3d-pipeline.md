@@ -16,7 +16,7 @@ How the 3D frame is put together and the invariants that are easy to break. `gol
 
 ## Resolution, upscaling and TAA
 
-- The scene renders at `r_upscale_height` (0, or at least the window height, is native). `r_aa` picks the anti-aliasing: `taa` (an FSR3 style upsample and accumulate, split into `taa_inputs`, `taa_reactivity`, `taa_shading` at internal resolution and `taa` at window size), `fxaa`/`ssaa` at internal resolution followed by `easu` (FSR1) upscaling, or DLSS ([dlss.md](dlss.md)). RCAS (`rcas.lua`, `r_sharpen`) follows.
+- The scene renders at `r_upscale_height` (-1, the default, or at least the window height, is native). `r_aa` picks the anti-aliasing: `taa` (an FSR3 style upsample and accumulate, split into `taa_inputs`, `taa_reactivity`, `taa_shading` at internal resolution and `taa` at window size), `fxaa`/`ssaa` at internal resolution followed by `easu` (FSR1) upscaling, or DLSS ([dlss.md](dlss.md)). RCAS (`rcas.lua`, `r_sharpen`) follows.
 - Every pass sorted before `taa` is internal sized (`render3d.GetInternalRenderSize`, recreated by `UpdateInternalRenderSize`); passes from `taa` on are window sized. A pass can force `Resolution = "internal"`. `render3d.GetRenderSize()` is the internal size, `render.GetRenderImageSize()` the window.
 - A post pass that reads gbuffer textures must map its pixel into them (`(pixel + 0.5) * gbuffer_size / size`) or sample by uv, never `texelFetch` with its own pixel.
 - Material textures use a negative mip bias for the upscale ratio (`render3d.GetMaterialMipBias`, the camera block's `mip_bias`).
