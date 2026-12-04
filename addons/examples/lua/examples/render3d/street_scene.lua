@@ -50,6 +50,14 @@ local function place(model, x, y, z, yaw, scale, config)
 	local visual = ent:AddComponent("visual")
 	visual:SetModelConfig(config)
 	visual:SetModelPath(model)
+
+	if model:starts_with("models/props/") then
+		local body = ent:AddComponent("rigid_body")
+		body:SetMotionType("static")
+		body:SetShapeModelConfig(config)
+		body:SetShapeModelPath(model)
+	end
+
 	return ent
 end
 
