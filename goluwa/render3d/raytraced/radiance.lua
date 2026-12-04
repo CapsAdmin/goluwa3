@@ -47,6 +47,11 @@ radiance.height = pvars.Setup2{
 		recreate_framebuffers()
 	end,
 }
+radiance.reflection_roughness = pvars.Setup2{
+	key = "radiance_reflection_roughness",
+	default = 0.3,
+	help = "below full gi resolution, surfaces smoother than this perceptual roughness trace their reflection per screen pixel and accumulate it along the reflected image, so glossy edges do not take the reflection of the surface next to them. 0 upsamples every reflection from the gi resolution",
+}
 radiance.specular_emitter_roughness = pvars.Setup2{
 	key = "radiance_specular_emitter_roughness",
 	default = 0.2,
@@ -454,6 +459,16 @@ end
 
 function radiance.GetSpecularTexture()
 	return radiance.GetOutputTexture(3)
+end
+
+function radiance.IsReflectionActive()
+	return radiance.GetScale() < 1 and radiance.reflection_roughness:Get() > 0
+end
+
+function radiance.GetReflectionTexture()
+	if not radiance.IsReflectionActive() then return nil end
+
+	return render3d.pipelines.radiance_reflection_filter:GetFramebuffer(1):GetAttachment(1)
 end
 
 return radiance

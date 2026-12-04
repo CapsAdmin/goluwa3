@@ -359,9 +359,23 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 		}
 
 		vec4 radiance_cache_screen_specular_sample(vec2 uv, vec3 N, float view_depth, float perceptual_roughness) {
+			float limit = ]] .. block_name .. [[.gi_screen_reflection_roughness;
+			vec4 reflection = vec4(0.0);
+
+			if (]] .. block_name .. [[.gi_screen_reflection_tex >= 0 && perceptual_roughness < limit) {
+				ivec2 size = textureSize(TEXTURE(]] .. block_name .. [[.gi_screen_reflection_tex), 0);
+				reflection = texelFetch(TEXTURE(]] .. block_name .. [[.gi_screen_reflection_tex), min(ivec2(uv * vec2(size)), size - 1), 0);
+
+				if (reflection.a > 1e-4 && perceptual_roughness < 0.75 * limit) return vec4(reflection.rgb / reflection.a, 1.0);
+			}
+
 			float a = max(perceptual_roughness * perceptual_roughness, 0.02);
 			vec4 weighted = radiance_cache_screen_sample_texture(]] .. block_name .. [[.gi_screen_specular_tex, uv, N, view_depth, 2.0 / (a * a));
-			return vec4(weighted.rgb / max(weighted.a, 1e-4), 1.0);
+			vec3 upsampled = weighted.rgb / max(weighted.a, 1e-4);
+
+			if (reflection.a > 1e-4) upsampled = mix(reflection.rgb / reflection.a, upsampled, smoothstep(0.75 * limit, limit, perceptual_roughness));
+
+			return vec4(upsampled, 1.0);
 		}
 	]]
 end

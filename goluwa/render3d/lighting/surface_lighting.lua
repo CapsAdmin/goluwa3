@@ -66,6 +66,8 @@ surface_lighting.block = {
 	{"gi_screen_tex", "int"},
 	{"gi_screen_geometry_tex", "int"},
 	{"gi_screen_specular_tex", "int"},
+	{"gi_screen_reflection_tex", "int"},
+	{"gi_screen_reflection_roughness", "float"},
 	{"gi_gain", "float"},
 	{"gi_contrast", "float"},
 	{"gi_contrast_pivot", "float"},
@@ -136,6 +138,9 @@ function surface_lighting.WriteBlock(self, block)
 	block.gi_screen_geometry_tex = gi_geometry_texture and self:GetTextureIndex(gi_geometry_texture) or -1
 	local gi_specular_texture = gi.GetScreenSpecularTexture()
 	block.gi_screen_specular_tex = gi_specular_texture and self:GetTextureIndex(gi_specular_texture) or -1
+	local gi_reflection_texture = gi.GetScreenReflectionTexture()
+	block.gi_screen_reflection_tex = gi_reflection_texture and self:GetTextureIndex(gi_reflection_texture) or -1
+	block.gi_screen_reflection_roughness = gi.GetScreenReflectionRoughness()
 	block.gi_gain = indirect_look.gain:Get()
 	block.gi_contrast = indirect_look.contrast:Get()
 	block.gi_contrast_pivot = indirect_look.contrast_pivot:Get()

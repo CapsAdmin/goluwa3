@@ -34,6 +34,16 @@ function gi.GetScreenSpecularTexture()
 	return nil
 end
 
+function gi.GetScreenReflectionTexture()
+	if gi.IsPerPixel() then return radiance.GetReflectionTexture() end
+
+	return nil
+end
+
+function gi.GetScreenReflectionRoughness()
+	return radiance.reflection_roughness:Get()
+end
+
 function gi.IsDebugGI()
 	if gi.IsPerPixel() then return radiance.IsDebugGI() end
 

@@ -168,6 +168,24 @@ local function write_restir(self, block, trace)
 	block.candidate_hit_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 5))
 	block.specular_tracking = radiance.specular_tracking:Get() and 1 or 0
 	block.specular_emitter_roughness = radiance.specular_emitter_roughness:Get()
+	block.reflection_roughness = radiance.reflection_roughness:Get()
+
+	if radiance.IsReflectionActive() then
+		block.reflection_raw_tex = self:GetTextureIndex(attachment("radiance_reflection_trace", 1, 1))
+		block.reflection_hit_tex = self:GetTextureIndex(attachment("radiance_reflection_trace", 1, 2))
+		block.reflection_accum_tex = self:GetTextureIndex(attachment("radiance_reflection_accumulate", current, 1))
+		block.reflection_state_tex = self:GetTextureIndex(attachment("radiance_reflection_accumulate", current, 2))
+		block.reflection_history_tex = self:GetTextureIndex(attachment("radiance_reflection_accumulate", previous, 1))
+		block.reflection_history_state_tex = self:GetTextureIndex(attachment("radiance_reflection_accumulate", previous, 2))
+	else
+		block.reflection_raw_tex = -1
+		block.reflection_hit_tex = -1
+		block.reflection_accum_tex = -1
+		block.reflection_state_tex = -1
+		block.reflection_history_tex = -1
+		block.reflection_history_state_tex = -1
+	end
+
 	block.emitter_cutoff = radiance.emitter_cutoff:Get()
 	local direct = render3d.pipelines.lighting_direct
 	block.direct_light_tex = direct and self:GetTextureIndex(direct:GetFramebuffer(1):GetAttachment(2)) or -1
@@ -286,6 +304,13 @@ local function restir_uniform(trace, filter_iteration)
 		{"specular_tracking", "int"},
 		{"brdf_lut_tex", "int"},
 		{"specular_emitter_roughness", "float"},
+		{"reflection_roughness", "float"},
+		{"reflection_raw_tex", "int"},
+		{"reflection_hit_tex", "int"},
+		{"reflection_accum_tex", "int"},
+		{"reflection_state_tex", "int"},
+		{"reflection_history_tex", "int"},
+		{"reflection_history_state_tex", "int"},
 		{"emitter_cutoff", "float"},
 		{"direct_light_tex", "int"},
 		{"specular_history_a_tex", "int"},
@@ -3319,6 +3344,288 @@ local function pass_filter(iteration)
 	}
 end
 
+local function pass_reflection_trace()
+	return {
+		Name = "radiance_reflection_trace",
+		ComputePass = true,
+		IsEnabled = radiance.IsReflectionActive,
+		ColorFormat = {
+			{
+				"r16g16b16a16_sfloat",
+				{"restir_reflection_raw", "rgba", post_source.PRE_EXPOSURE_HEADROOM},
+			},
+			{"r32_sfloat", {"restir_reflection_hit", "r", 0.1}},
+		},
+		FramebufferCount = 1,
+		StorageImages = {
+			output("out_raw", "rgba16f", "restir_reflection_raw", "writeonly"),
+			output("out_hit", "r32f", "restir_reflection_hit", "writeonly"),
+		},
+		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
+		StorageBuffers = {{binding_index = BINDING_EMITTERS}},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
+		OnPreDraw = bind_scene,
+		CustomDeclarations = TRACE_RECORD_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		Shader = candidate_glsl(2) .. [[
+			void main() {
+				ivec2 pos = get_screen_pos();
+				ivec2 size = imageSize(out_raw);
+
+				if (!is_screen_pos_in_bounds(pos, size)) return;
+
+				ivec2 gpos;
+				vec3 P;
+				vec3 N;
+				float view_depth;
+				float depth;
+
+				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || sqrt(gbuffer_roughness(gpos)) >= restir_data.reflection_roughness || !scene_hits_ready()) {
+					imageStore(out_raw, pos, vec4(0.0));
+					imageStore(out_hit, pos, vec4(-1.0));
+					return;
+				}
+
+				restir_pick_hit_gi(pos >> 4);
+				radiance_hit_emission = true;
+				radiance_hit_bounce = false;
+				radiance_specular_ray specular = radiance_specular_setup(pos, gpos, P, N, view_depth, depth);
+				bool crease;
+				vec3 origin = restir_crease_ray_origin(gpos, P, N, view_depth, depth, crease);
+				specular.origin = crease ? origin : radiance_specular_origin(P, specular.geometric_N, view_depth);
+				scene_hit_coarse_alpha = specular.roughness > REFLECTION_MIRROR_THRESHOLD * 3.0;
+				float t = SCENE_HIT_MAX_DISTANCE;
+				uint instance = 0u;
+				uint primitive = 0u;
+				vec2 barycentrics = vec2(0.0);
+				bool found = trace_scene_hit(specular.origin, specular.R, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
+				vec3 L;
+
+				if (air_grid_ray_crosses_wall(specular.origin, specular.geometric_N, normalize(restir_data.camera_position - P), specular.R, t)) {
+					found = false;
+					t = SCENE_HIT_MAX_DISTANCE;
+					L = vec3(0.0);
+				} else if (found) {
+					L = shade_scene_hit(specular.origin, specular.R, specular.environment_roughness, t, instance, primitive, barycentrics);
+				} else {
+					L = sample_environment_specular_lod(restir_data.env_tex, specular.R, specular.N, specular.environment_roughness, specular.roughness > REFLECTION_MIRROR_THRESHOLD ? 1.0 : 0.0);
+				}
+
+				vec4 result = radiance_specular_finish(specular, L, t);
+				imageStore(out_raw, pos, vec4(radiance_store(result.rgb), result.a));
+				imageStore(out_hit, pos, vec4(found ? t : SCENE_HIT_MAX_DISTANCE));
+			}
+		]],
+	}
+end
+
+local function pass_reflection_accumulate()
+	return {
+		Name = "radiance_reflection_accumulate",
+		ComputePass = true,
+		IsEnabled = radiance.IsReflectionActive,
+		ColorFormat = {
+			{
+				"r16g16b16a16_sfloat",
+				{"restir_reflection_accumulated", "rgba", post_source.PRE_EXPOSURE_HEADROOM},
+			},
+			{"r16g16b16a16_sfloat", {"restir_reflection_state", "a", 1 / 32}},
+		},
+		FramebufferCount = 2,
+		StorageImages = {
+			output("out_color", "rgba16f", "restir_reflection_accumulated", "writeonly"),
+			output("out_state", "rgba16f", "restir_reflection_state", "writeonly"),
+		},
+		UniformBuffers = {restir_uniform(false)},
+		Shader = SURFACE_GLSL .. glsl_common.GetOctahedralGLSL() .. [[
+			void main() {
+				ivec2 pos = get_screen_pos();
+				ivec2 size = imageSize(out_color);
+
+				if (!is_screen_pos_in_bounds(pos, size)) return;
+
+				ivec2 gpos;
+				vec3 P;
+				vec3 N;
+				float view_depth;
+				float depth;
+
+				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || sqrt(gbuffer_roughness(gpos)) >= restir_data.reflection_roughness) {
+					imageStore(out_color, pos, vec4(0.0));
+					imageStore(out_state, pos, vec4(0.0));
+					return;
+				}
+
+				float roughness = sqrt(gbuffer_roughness(gpos));
+				vec4 raw = texelFetch(TEXTURE(restir_data.reflection_raw_tex), pos, 0);
+				raw.rgb = radiance_load(raw.rgb);
+				vec3 m1 = vec3(0.0);
+				vec3 m2 = vec3(0.0);
+				float count = 0.0;
+				float tracked = 1e30;
+
+				for (int y = -1; y <= 1; y++) {
+					for (int x = -1; x <= 1; x++) {
+						ivec2 q = clamp(pos + ivec2(x, y), ivec2(0), size - 1);
+						vec4 r = texelFetch(TEXTURE(restir_data.reflection_raw_tex), q, 0);
+
+						if (r.a > 1e-4) {
+							vec3 c = radiance_load(r.rgb) / r.a;
+							m1 += c;
+							m2 += c * c;
+							count += 1.0;
+						}
+
+						float h = texelFetch(TEXTURE(restir_data.reflection_hit_tex), q, 0).r;
+
+						if (h > 0.0) tracked = min(tracked, h);
+					}
+				}
+
+				vec3 mean = m1 / max(count, 1.0);
+				vec3 spread = sqrt(max(m2 / max(count, 1.0) - mean * mean, vec3(0.0)));
+				// the reflected image moves with the point a hit distance behind the surface, a rough lobe's less so
+				float a = roughness * roughness;
+				float behind = tracked < 1e30 ? tracked * (1.0 - a) * (sqrt(1.0 - a) + a) : 0.0;
+				vec3 V = normalize(restir_data.camera_position - P);
+				mat4 to_clip = restir_data.prev_projection * restir_data.prev_view;
+				vec4 clip = (to_clip * vec4(P, 1.0)) / (1.0 + behind) + (to_clip * vec4(-V, 0.0)) * (behind / (1.0 + behind));
+				vec3 plane_point = (restir_data.prev_view * vec4(P, 1.0)).xyz;
+				vec3 plane_normal = mat3(restir_data.prev_view) * N;
+				float tolerance = 0.01 + 0.01 * view_depth;
+				vec4 history = vec4(0.0);
+				float history_length = 0.0;
+				float total = 0.0;
+
+				if (restir_data.history_valid != 0 && clip.w > 1e-9) {
+					vec2 position = (clip.xy / clip.w * 0.5 + 0.5) * vec2(size) - 0.5;
+					ivec2 base = ivec2(floor(position));
+					vec2 f = position - vec2(base);
+
+					for (int i = 0; i < 4; i++) {
+						ivec2 q = base + ivec2(i & 1, i >> 1);
+
+						if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+
+						vec4 state = texelFetch(TEXTURE(restir_data.reflection_history_state_tex), q, 0);
+
+						if (state.w <= 0.0 || dot(oct_decode(state.xy), N) < 0.9) continue;
+
+						vec3 previous_point = restir_previous_view_ray((vec2(q) + 0.5) / vec2(size) - restir_data.jitter_shift) * state.z;
+
+						if (abs(dot(plane_normal, previous_point - plane_point)) > tolerance) continue;
+
+						float w = ((i & 1) == 1 ? f.x : 1.0 - f.x) * ((i >> 1) == 1 ? f.y : 1.0 - f.y) + 1e-4;
+						vec4 value = texelFetch(TEXTURE(restir_data.reflection_history_tex), q, 0);
+						value.rgb = radiance_load_history(value.rgb);
+
+						if (any(isnan(value))) continue;
+
+						history += value * w;
+						history_length += state.w * w;
+						total += w;
+					}
+				}
+
+				vec4 result = raw;
+				float frames = 1.0;
+
+				if (total > 0.0) {
+					history /= total;
+					history_length /= total;
+					frames = min(history_length + 1.0, mix(4.0, 32.0, smoothstep(0.02, restir_data.reflection_roughness, roughness)));
+
+					if (history.a > 1e-4 && count > 0.0) history.rgb = clamp(history.rgb / history.a, mean - 2.0 * spread - 0.02 * mean, mean + 2.0 * spread + 0.02 * mean) * history.a;
+
+					result = raw.a > 1e-4 ? mix(history, raw, 1.0 / frames) : history;
+				}
+
+				imageStore(out_color, pos, vec4(radiance_store(result.rgb), result.a));
+				imageStore(out_state, pos, vec4(oct_encode(N), view_depth, frames));
+			}
+		]],
+	}
+end
+
+local function pass_reflection_filter()
+	return {
+		Name = "radiance_reflection_filter",
+		ComputePass = true,
+		IsEnabled = radiance.IsReflectionActive,
+		ColorFormat = {
+			{
+				"r16g16b16a16_sfloat",
+				{"restir_reflection", "rgba", post_source.PRE_EXPOSURE_HEADROOM},
+			},
+		},
+		FramebufferCount = 1,
+		StorageImages = {output("out_color", "rgba16f", "restir_reflection", "writeonly")},
+		UniformBuffers = {restir_uniform(false)},
+		Shader = scene_hits.CONSTANTS_GLSL .. SURFACE_GLSL .. [[
+			const vec2 REFLECTION_TAPS[8] = vec2[8](vec2(-0.613, 0.617), vec2(0.170, -0.040), vec2(-0.299, 0.791), vec2(0.645, 0.493), vec2(-0.651, -0.717), vec2(0.421, 0.027), vec2(-0.817, 0.035), vec2(0.977, -0.168));
+
+			void main() {
+				ivec2 pos = get_screen_pos();
+				ivec2 size = imageSize(out_color);
+
+				if (!is_screen_pos_in_bounds(pos, size)) return;
+
+				ivec2 gpos;
+				vec3 P;
+				vec3 N;
+				float view_depth;
+				float depth;
+				float roughness = 1.0;
+
+				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || (roughness = sqrt(gbuffer_roughness(gpos))) >= restir_data.reflection_roughness) {
+					imageStore(out_color, pos, vec4(0.0));
+					return;
+				}
+
+				vec4 center = texelFetch(TEXTURE(restir_data.reflection_accum_tex), pos, 0);
+				float reach = smoothstep(REFLECTION_MIRROR_THRESHOLD, restir_data.reflection_roughness, roughness);
+
+				if (reach <= 0.0) {
+					imageStore(out_color, pos, center);
+					return;
+				}
+
+				float frames = max(texelFetch(TEXTURE(restir_data.reflection_state_tex), pos, 0).w, 1.0);
+				float radius = 1.0 + 6.0 * reach / sqrt(frames);
+				float angle = 6.28318530718 * restir_random(pos, 90u);
+				mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+				float tolerance = 0.01 + 0.01 * view_depth;
+				vec4 sum = center;
+				float total = 1.0;
+
+				for (int i = 0; i < 8; i++) {
+					ivec2 q = pos + ivec2(round(rotation * REFLECTION_TAPS[i] * radius));
+
+					if (q == pos || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+
+					ivec2 q_gpos;
+					vec3 q_P;
+					vec3 q_N;
+					float q_view_depth;
+					float q_depth;
+
+					if (!restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth)) continue;
+
+					float q_roughness = sqrt(gbuffer_roughness(q_gpos));
+					vec4 value = texelFetch(TEXTURE(restir_data.reflection_accum_tex), q, 0);
+
+					if (value.a <= 1e-4 || any(isnan(value))) continue;
+
+					float w = exp(-abs(dot(N, q_P - P)) / tolerance) * pow(max(dot(N, q_N), 0.0), 32.0) * max(1.0 - abs(q_roughness - roughness) / max(0.5 * roughness, 0.02), 0.0);
+					sum += value * w;
+					total += w;
+				}
+
+				imageStore(out_color, pos, sum / total);
+			}
+		]],
+	}
+end
+
 if not render.GetDevice().ray_query_supported then
 	return RenderPass.RegisterPass{
 		Name = "radiance",
@@ -3344,5 +3651,8 @@ return RenderPass.RegisterPass{
 		pass_accumulate(),
 		pass_filter(0),
 		pass_filter(1),
+		pass_reflection_trace(),
+		pass_reflection_accumulate(),
+		pass_reflection_filter(),
 	},
 }
