@@ -444,7 +444,9 @@ local scatter_pass = {
 			"froxel_data",
 			LOCAL_LIGHT_LIMIT,
 			{
-				attenuation = "(optical_layer >= 0 ? optical_volume_tint(optical_layer, world_pos, L, max(dist, 0.0), true, true, false) : vec3(1.0))",
+				params = "vec3 fog_scatter, vec3 mie_scatter, vec3 rayleigh_scatter, vec3 air_extinction",
+				phase = "(fog_scatter * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + mie_scatter * mie_phase(mu) + rayleigh_scatter * phase_rayleigh(mu))",
+				attenuation = "exp(-air_extinction * max(dist, 0.0)) * (optical_layer >= 0 ? optical_volume_tint(optical_layer, world_pos, L, max(dist, 0.0), true, true, false) : vec3(1.0))",
 			}
 		) .. medium_lighting.GetLocalLightsGLSL(
 			"froxel_data",
@@ -535,7 +537,7 @@ local scatter_pass = {
 
 			scattering += mix(probe_ambient * air_scattering, sky_multi, open_sky * glow_visibility);
 
-			if (fog_extinction > 0.0) scattering += get_local_light_scattering(ray_dir, world_pos, GROUND_FOG_MIE_G) * fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO;
+			scattering += get_local_light_scattering(ray_dir, world_pos, fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO, MIE_BETA * density_m * per_meter, RAYLEIGH_BETA * density_r * per_meter, (MIE_BETA_EXT * density_m + RAYLEIGH_BETA * density_r) * per_meter);
 
 			for (int i = 0; i < fluid_counts.x; i++) {
 				fluid_record v = fluid_records[i];
