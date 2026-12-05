@@ -248,7 +248,7 @@ local function matrix_template(X, Y, identity)
 	for x = 0, X - 1 do
 		for y = 0, Y - 1 do
 			identity_lines[i] = "m." .. fields[i] .. " = " .. identity[i]
-			copyto_lines[i] = "b." .. fields[i] .. " = a." .. fields[i]
+			copyto_lines[i] = "a." .. fields[i] .. " = b." .. fields[i]
 			transpose_lines[i] = "o." .. fields[i] .. " = m.m" .. y .. x
 			local term = "a.m" .. x .. "0 * b.m0" .. y
 

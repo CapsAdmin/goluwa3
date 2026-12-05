@@ -2594,7 +2594,7 @@ do
 		if dont_multiply then
 			mat:Identity()
 		else
-			Matrix44.CopyFrom(render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos - 1], mat)
+			Matrix44.CopyFrom(mat, render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos - 1])
 		end
 	end
 
@@ -2711,7 +2711,7 @@ function render2d.CaptureRectDrawState(world_matrix)
 		render2d.state.render.pipeline.blend = blend_mode
 	end
 
-	Matrix44.CopyFrom(render2d.GetWorldMatrix(), resolved_world_matrix)
+	Matrix44.CopyFrom(resolved_world_matrix, render2d.GetWorldMatrix())
 	local state = next_pooled_item(render2d.rect_batch_draw_states, "next_rect_draw_state_slot", new_table)
 	state.rect_state_snapshot = rect_state_snapshot
 	state.world_matrix = resolved_world_matrix
@@ -2745,7 +2745,7 @@ function render2d.RestoreRectDrawState(state)
 	scissor.x, scissor.y, scissor.w, scissor.h = snapshot.scissor[0], snapshot.scissor[1], snapshot.scissor[2], snapshot.scissor[3]
 	render2d.MarkPipelineStateDirty()
 	apply_scissor_to_command_buffer(snapshot.scissor[0], snapshot.scissor[1], snapshot.scissor[2], snapshot.scissor[3])
-	Matrix44.CopyFrom(state.world_matrix, render2d.GetWorldMatrix())
+	Matrix44.CopyFrom(render2d.GetWorldMatrix(), state.world_matrix)
 end
 
 do
@@ -2833,7 +2833,7 @@ local function queue_rect_draw(use_float, x, y, w, h, a, ox, oy, max_m)
 	local projected = next_pooled_item(render2d.rect_batch_draw_matrices, "next_draw_matrix_slot", Matrix44)
 	local qw = w + margin * 2
 	local qh = h + margin * 2
-	Matrix44.CopyFrom(state.world_matrix, projected)
+	Matrix44.CopyFrom(projected, state.world_matrix)
 
 	if x and y then
 		if a then

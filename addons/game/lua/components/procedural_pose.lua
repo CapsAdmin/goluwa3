@@ -48,7 +48,7 @@ end
 
 function META:CopyDisplay()
 	for name, matrix in pairs(self.bones) do
-		matrix:CopyFrom(self.display[name])
+		self.display[name]:CopyFrom(matrix)
 	end
 end
 
