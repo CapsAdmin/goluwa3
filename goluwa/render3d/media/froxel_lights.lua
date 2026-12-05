@@ -671,6 +671,7 @@ local FROXEL_GLSL = [[
 			return p.xyz / -p.z;
 		}
 
+		// the grid's own size, not the froxels': the textures span the screen at ceil(froxels / divisor) cells, and every lookup by screen position reads them that way
 		vec2 froxel_uv(ivec3 cell, vec3 jitter) {
 			return (vec2(cell.xy) + 0.5 + jitter.xy) / ceil(froxel_lights_data.froxel_size / froxel_lights_data.divisor);
 		}
@@ -1030,9 +1031,12 @@ froxel_lights.pass = {
 						vec3 incident_h = froxel_incident(x, hr.s, true);
 						float pc_h = luminance(incident_h);
 						float ph_c = c.p > 0.0 ? luminance(froxel_incident(prev_x, c.s, true)) : 0.0;
-						// last frame's sample where it was, under this frame's lights: a light that moved, turned or changed shows as a difference, and the accumulated light forgets it
-						float ph_h = luminance(froxel_incident(prev_x, hr.s, true));
-						change = max(change, abs(ph_h - hr.p) / max(max(ph_h, hr.p), 1e-30));
+						// how much the sample's emitter changed: its power, and how far it moved against how far it is, the light falling off with the square of the distance. the sample's own point is not evaluated again: a swaying bulb turns its triangles and an animated screen changes its texels while the light they give here stays the same
+						int history_emitter = int(hr.s.code & ~FROXEL_LIGHTS_EMITTER);
+
+						if (history_emitter < froxel_lights_data.emitter_count) {
+							change = max(change, emitter_power_change(history_emitter, x) + 2.0 * emitter_moved(history_emitter) / max(distance(emitter_centroid(history_emitter), x), FROXEL_LIGHTS_EMITTER_RADIUS));
+						}
 						float m_h = hr.M * hr.p / max(hr.M * hr.p + c.M * pc_h, 1e-30);
 						float m_c = c.p > 0.0 ? c.M * c.p / max(hr.M * ph_c + c.M * c.p, 1e-30) : 0.0;
 						w_sum = 0.0;

@@ -28,8 +28,8 @@ local additive = pvars.Setup2{
 pvars.EndGroup()
 emitters.DOUBLE_SIDED = 0x80000000
 local HEADER_WORDS = 6
-local EMITTER_WORDS = 4
-local NODE_WORDS = 12
+local EMITTER_WORDS = 8
+local NODE_WORDS = 13
 local LOCAL_SIZE = 256
 local BINDING_MATERIALS = 6
 local list = {count = 0, version = -1}
@@ -130,6 +130,7 @@ do
 		local slots = math.max(render.GetSwapchainImageCount() or 1, 1)
 		local declarations = hit.GetGLSL(0) .. [[
 			#define EMITTER_HEADER ]] .. HEADER_WORDS .. [[u
+			#define EMITTER_WORDS ]] .. EMITTER_WORDS .. [[u
 			#define EMITTER_NODE_WORDS ]] .. NODE_WORDS .. [[u
 			#define EMITTER_DOUBLE_SIDED 0x80000000u
 			#define EMITTER_PI 3.14159265359
@@ -184,7 +185,7 @@ do
 				return uint(compute.node_base) + node * EMITTER_NODE_WORDS;
 			}
 
-			void write_node(uint node, vec3 lo, vec3 hi, float power, vec3 axis, float cos_o, uint triangle) {
+			void write_node(uint node, vec3 lo, vec3 hi, float power, vec3 axis, float cos_o, uint triangle, float power_change) {
 				uint at = node_at(node);
 				words[at] = floatBitsToUint(lo.x);
 				words[at + 1u] = floatBitsToUint(lo.y);
@@ -198,6 +199,7 @@ do
 				words[at + 9u] = floatBitsToUint(axis.y);
 				words[at + 10u] = floatBitsToUint(axis.z);
 				words[at + 11u] = triangle;
+				words[at + 12u] = floatBitsToUint(power_change);
 			}
 
 			void read_node(uint node, out vec3 lo, out vec3 hi, out float power, out vec3 axis, out float cos_o) {
@@ -377,7 +379,7 @@ do
 					uint node = uint(compute.leaf_count) + j;
 
 					if (t >= uint(compute.triangle_count)) {
-						write_node(node, vec3(0.0), vec3(0.0), 0.0, vec3(0.0, 0.0, 1.0), 1.0, 0u);
+						write_node(node, vec3(0.0), vec3(0.0), 0.0, vec3(0.0, 0.0, 1.0), 1.0, 0u, 0.0);
 						return;
 					}
 
@@ -392,15 +394,25 @@ do
 						if (!(power > 0.0) || isinf(power)) power = 0.0;
 					}
 
-					uint at = EMITTER_HEADER + t * 4u;
+					uint at = EMITTER_HEADER + t * EMITTER_WORDS;
+					// how far the triangle moved and how much its power changed since the last build, read from what that build left here: a fresh or reordered list reads as a change once
+					vec3 middle = tri.v0 + (tri.e1 + tri.e2) / 3.0;
+					float moved = length(middle - vec3(uintBitsToFloat(words[at + 4u]), uintBitsToFloat(words[at + 5u]), uintBitsToFloat(words[at + 6u])));
+					float power_change = power - uintBitsToFloat(words[at + 3u]);
+
+					if (isnan(power_change) || isinf(power_change)) power_change = power;
 					words[at] = source.instance;
 					words[at + 1u] = (t - source.first) | source.flags;
 					words[at + 2u] = node;
 					words[at + 3u] = floatBitsToUint(power);
+					words[at + 4u] = floatBitsToUint(middle.x);
+					words[at + 5u] = floatBitsToUint(middle.y);
+					words[at + 6u] = floatBitsToUint(middle.z);
+					words[at + 7u] = floatBitsToUint(moved < 1e30 ? moved : 1e30);
 					vec3 a = tri.v0 + tri.e1;
 					vec3 b = tri.v0 + tri.e2;
 					// cross(e1, e2) points into the mesh, the light leaves the other side; a leaf keeps its plane offset where nodes keep the cone angle
-					write_node(node, min(tri.v0, min(a, b)), max(tri.v0, max(a, b)), power, -tri.normal, dot(-tri.normal, tri.v0), t | (source.flags & EMITTER_DOUBLE_SIDED));
+					write_node(node, min(tri.v0, min(a, b)), max(tri.v0, max(a, b)), power, -tri.normal, dot(-tri.normal, tri.v0), t | (source.flags & EMITTER_DOUBLE_SIDED), power_change);
 				}
 			]],
 				ray_materials.GetMaterialDeclarationsGLSL(BINDING_MATERIALS) .. glsl_common.GetLuminanceGLSL() .. render3d.GetEmissiveGLSL() .. ray_materials.GetMaterialGLSL() .. [[
@@ -435,6 +447,7 @@ do
 					float power_a, cos_a, power_b, cos_b;
 					read_node(node * 2u, lo_a, hi_a, power_a, axis_a, cos_a);
 					read_node(node * 2u + 1u, lo_b, hi_b, power_b, axis_b, cos_b);
+					float power_change = uintBitsToFloat(words[node_at(node * 2u) + 12u]) + uintBitsToFloat(words[node_at(node * 2u + 1u) + 12u]);
 
 					if (node * 2u >= uint(compute.leaf_count)) {
 						cos_a = (words[node_at(node * 2u) + 11u] & EMITTER_DOUBLE_SIDED) != 0u ? -1.0 : 1.0;
@@ -442,9 +455,9 @@ do
 					}
 
 					if (!(power_b > 0.0)) {
-						write_node(node, lo_a, hi_a, power_a, axis_a, cos_a, 0u);
+						write_node(node, lo_a, hi_a, power_a, axis_a, cos_a, 0u, power_change);
 					} else if (!(power_a > 0.0)) {
-						write_node(node, lo_b, hi_b, power_b, axis_b, cos_b, 0u);
+						write_node(node, lo_b, hi_b, power_b, axis_b, cos_b, 0u, power_change);
 					} else {
 						float theta_a = acos(clamp(cos_a, -1.0, 1.0));
 						float theta_b = acos(clamp(cos_b, -1.0, 1.0));
@@ -475,7 +488,7 @@ do
 							}
 						}
 
-						write_node(node, min(lo_a, lo_b), max(hi_a, hi_b), power_a + power_b, axis, cos(theta_o), 0u);
+						write_node(node, min(lo_a, lo_b), max(hi_a, hi_b), power_a + power_b, axis, cos(theta_o), 0u, power_change);
 					}
 
 					if (node == 1u) {
@@ -696,11 +709,13 @@ end
 function emitters.GetGLSL()
 	return glsl_common.GetHashGLSL() .. [[
 		#define EMITTER_HEADER ]] .. HEADER_WORDS .. [[u
+		#define EMITTER_WORDS ]] .. EMITTER_WORDS .. [[u
 		#define EMITTER_NODE_WORDS ]] .. NODE_WORDS .. [[u
 		#ifndef EMITTER_CANDIDATES
 		#define EMITTER_CANDIDATES 4
 		#endif
 		#define EMITTER_CLUSTER 16
+		#define EMITTER_SMALL_SEEN 0.5
 		#define EMITTER_DOUBLE_SIDED 0x80000000u
 
 		vec4 emitter_random(uint index, uint frame, uint candidate) {
@@ -708,15 +723,45 @@ function emitters.GetGLSL()
 		}
 
 		uint emitter_instance(int e) {
-			return emitter_words[EMITTER_HEADER + uint(e) * 4u];
+			return emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS];
 		}
 
 		uint emitter_triangle(int e) {
-			return emitter_words[EMITTER_HEADER + uint(e) * 4u + 1u];
+			return emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 1u];
 		}
 
 		float emitter_power(int e) {
-			return uintBitsToFloat(emitter_words[EMITTER_HEADER + uint(e) * 4u + 3u]);
+			return uintBitsToFloat(emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 3u]);
+		}
+
+		vec3 emitter_centroid(int e) {
+			uint at = EMITTER_HEADER + uint(e) * EMITTER_WORDS;
+			return vec3(uintBitsToFloat(emitter_words[at + 4u]), uintBitsToFloat(emitter_words[at + 5u]), uintBitsToFloat(emitter_words[at + 6u]));
+		}
+
+		// how far e moved since the last frame
+		float emitter_moved(int e) {
+			return uintBitsToFloat(emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 7u]);
+		}
+
+		// how much the light that e and the emitters around it give at x changed since the last frame, relatively: the highest node above e's leaf that is still small seen from x gives x light in proportion to its power, and it sums its emitters' changes with their signs, so a screen whose picture moves across it or a bulb whose triangles turn reads as the little change of their whole light
+		float emitter_power_change(int e, vec3 x) {
+			uint node = emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 2u];
+
+			while (node > 1u) {
+				uint at = emitter_words[3] + (node >> 1u) * EMITTER_NODE_WORDS;
+				vec3 lo = vec3(uintBitsToFloat(emitter_words[at]), uintBitsToFloat(emitter_words[at + 1u]), uintBitsToFloat(emitter_words[at + 2u]));
+				vec3 hi = vec3(uintBitsToFloat(emitter_words[at + 4u]), uintBitsToFloat(emitter_words[at + 5u]), uintBitsToFloat(emitter_words[at + 6u]));
+
+				if (length(hi - lo) > EMITTER_SMALL_SEEN * distance((lo + hi) * 0.5, x)) break;
+
+				node >>= 1u;
+			}
+
+			uint at = emitter_words[3] + node * EMITTER_NODE_WORDS;
+			float power = uintBitsToFloat(emitter_words[at + 3u]);
+			float change = uintBitsToFloat(emitter_words[at + 12u]);
+			return change == 0.0 ? 0.0 : abs(change) / max(max(power, power - change), 1e-30);
 		}
 
 		float emitter_luminance(int e, scene_triangle tri) {
@@ -877,7 +922,7 @@ function emitters.GetGLSL()
 		// the pdf emitter_tree_pick gives e, by its walk read from the leaf up
 		float emitter_tree_pdf(int e, vec3 origin, vec3 normal, float radius) {
 			uint span = min(uint(EMITTER_CLUSTER), emitter_words[2]);
-			uint leaf = emitter_words[EMITTER_HEADER + uint(e) * 4u + 2u];
+			uint leaf = emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 2u];
 			uint node = leaf / span;
 			vec2 chosen = emitter_node_importance(leaf, origin, normal, radius);
 
