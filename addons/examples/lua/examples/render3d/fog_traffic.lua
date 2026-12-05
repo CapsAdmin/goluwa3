@@ -29,6 +29,7 @@ local concrete = shell.Matte(0.2)
 local facade = shell.Matte(0.12)
 local metal = Material.FromConfig{Color = Color(0.3, 0.3, 0.31, 1), Roughness = 0.5, Metallic = 1}
 local paint = Material.FromConfig{Color = Color(0.05, 0.05, 0.05, 1), Roughness = 0.6, Metallic = 0}
+local lines = shell.Matte(0.7)
 
 local function box(parent, name, position, size, material, rotation)
 	return shapes.Box{
@@ -61,8 +62,8 @@ for _, sx in ipairs{-1, 1} do
 		shell.Box(
 			root,
 			"sidewalk",
-			Vec3(sx * (x0 + LENGTH / 4), CURB / 2, sz * (z0 + LENGTH / 4)),
-			Vec3(LENGTH / 2 - CROSS / 2, CURB, LENGTH / 2 - MAIN / 2),
+			Vec3(sx * (x0 + LENGTH / 2) / 2, CURB / 2, sz * (z0 + LENGTH / 2) / 2),
+			Vec3(LENGTH / 2 - x0, CURB, LENGTH / 2 - z0),
 			concrete
 		)
 
@@ -198,7 +199,7 @@ local function signal(axis, time)
 end
 
 local function right_of(direction)
-	return direction:Cross(UP)
+	return direction:GetCross(UP)
 end
 
 local LANES = {}
@@ -235,22 +236,36 @@ for _, info in ipairs{
 } do
 	local right = right_of(info.direction)
 	local stop = -(info.cross_width / 2 + 2.5)
-	local yaw = yaw_of(-info.direction)
-	local pole = info.direction * stop + right * (info.width / 2 + 0.9) + UP * CURB
+	local yaw = yaw_of(info.direction)
+	local pole = info.direction * (
+			info.cross_width / 2 + 1
+		) + right * (
+			info.width / 2 + 1
+		) + UP * CURB
+	local reach = info.width / 4 + 1
+	local arm = reach + 0.4
+	box(
+		root,
+		"stop_line",
+		info.direction * stop + right * (info.width / 4) + UP * 0.005,
+		Vec3(0.4, 0.01, info.width / 2),
+		lines,
+		QuatDeg3(0, yaw_of(right), 0)
+	)
 	box(root, "signal_pole", pole + UP * 3, Vec3(0.2, 6, 0.2), paint)
 	box(
 		root,
 		"signal_arm",
-		pole + UP * 5.8 - right * (info.width / 4),
-		Vec3(0.1, 0.1, info.width / 2),
+		pole + UP * 5.8 - right * (arm / 2),
+		Vec3(0.1, 0.1, arm),
 		paint,
-		QuatDeg3(0, yaw + 90, 0)
+		QuatDeg3(0, yaw_of(right), 0)
 	)
 	local heads = {
 		traffic_light.Head{
 			name = "fog_traffic_signal",
 			parent = root,
-			position = pole + UP * 5.5 - right * (info.width / 4),
+			position = pole + UP * 5.5 - right * reach,
 			yaw = yaw,
 			horizontal = true,
 			slots = {{color = "red"}, {color = "yellow"}, {color = "green"}},
