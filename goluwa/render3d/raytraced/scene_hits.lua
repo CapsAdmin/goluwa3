@@ -316,6 +316,17 @@ function scene_hits.GetGLSL(block_name, shared)
 			return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT;
 		}
 
+		// whether the first surface along the ray is met from behind: the origin lies inside the scene's surfaces
+		bool scene_hit_inside(vec3 origin, vec3 dir, float max_distance) {
+			rayQueryEXT query;
+			rayQueryInitializeEXT(query, scene_tlas, SCENE_HIT_FLAGS, SCENE_HIT_MASK, origin, 0.0, dir, max_distance);
+
+			SCENE_HIT_PROCEED(query)
+
+			// ray queries call clockwise triangles front facing, the meshes wind their outsides counter clockwise
+			return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT && rayQueryGetIntersectionFrontFaceEXT(query, true);
+		}
+
 		float scene_hit_distance(vec3 origin, vec3 dir, float max_distance) {
 			rayQueryEXT query;
 			rayQueryInitializeEXT(query, scene_tlas, SCENE_HIT_FLAGS, SCENE_HIT_MASK, origin, 0.0, dir, max_distance);

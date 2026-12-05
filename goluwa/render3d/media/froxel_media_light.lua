@@ -29,8 +29,9 @@ function froxel_media_light.Publish(
 end
 
 -- the multiply scattered light in the world space volume around the camera, when the froxel lights spread it
-function froxel_media_light.PublishSpread(texture, grid, size)
+function froxel_media_light.PublishSpread(texture, toward, grid, size)
 	published.spread = texture
+	published.spread_toward = toward
 	published.spread_grid = grid
 	published.spread_size = size
 	published.spread_frame = system.GetFrameNumber()
@@ -43,6 +44,7 @@ function froxel_media_light.GetBlockLayout()
 		{"local_tex", "int"},
 		{"direction_tex", "int"},
 		{"spread_tex", "int"},
+		{"spread_toward_tex", "int"},
 		{"spread_size", "int"},
 		{"spread_grid", "vec4"},
 		{"emitter_count", "int"},
@@ -54,12 +56,16 @@ function froxel_media_light.GetBlockLayout()
 end
 
 local function write_spread(self, block)
-	if not published.spread_frame or system.GetFrameNumber() - published.spread_frame > 1 then
+	if
+		not published.spread_frame or
+		system.GetFrameNumber() - published.spread_frame > 1
+	then
 		block.spread_tex = -1
 		return
 	end
 
 	block.spread_tex = self:GetTextureIndex(published.spread)
+	block.spread_toward_tex = self:GetTextureIndex(published.spread_toward)
 	block.spread_size = published.spread_size
 	local grid = published.spread_grid
 	block.spread_grid[0], block.spread_grid[1], block.spread_grid[2], block.spread_grid[3] = grid.x, grid.y, grid.z, grid.w
@@ -135,8 +141,10 @@ function froxel_media_light.GetGLSL(block)
 			return v.y > 0.5 ? v.x / v.y : -1.0;
 		}
 
-		// light that scattered more than once arriving here from all around, from the world space volume around the camera; nothing outside it or when it is not spread
-		vec3 froxel_multiple_scattering(vec3 world_pos) {
+		// light that scattered more than once arriving here, from the world space volume around the camera, and where it comes from summed by its luminance (its length over the light's luminance is how one sided it is); nothing outside it or when it is not spread
+		vec3 froxel_multiple_scattering(vec3 world_pos, out vec3 toward) {
+			toward = vec3(0.0);
+
 			if (@B.spread_tex < 0) return vec3(0.0);
 
 			float n = float(@B.spread_size);
@@ -148,7 +156,28 @@ function froxel_media_light.GetGLSL(block)
 			float z0 = floor(c.z - 0.5);
 			float z1 = min(z0 + 1.0, n - 1.0);
 			vec2 size = vec2(n * n, n);
-			return mix(textureLod(TEXTURE(@B.spread_tex), vec2(z0 * n + c.x, c.y) / size, 0.0).rgb, textureLod(TEXTURE(@B.spread_tex), vec2(z1 * n + c.x, c.y) / size, 0.0).rgb, clamp(c.z - 0.5 - z0, 0.0, 1.0));
+			vec2 uv0 = vec2(z0 * n + c.x, c.y) / size;
+			vec2 uv1 = vec2(z1 * n + c.x, c.y) / size;
+			float t = clamp(c.z - 0.5 - z0, 0.0, 1.0);
+			// stored times how open each cell is (outside the scene's surfaces), its alpha
+			vec4 field = mix(textureLod(TEXTURE(@B.spread_tex), uv0, 0.0), textureLod(TEXTURE(@B.spread_tex), uv1, 0.0), t);
+
+			if (!(field.a > 1e-3)) return vec3(0.0);
+
+			toward = mix(textureLod(TEXTURE(@B.spread_toward_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.spread_toward_tex), uv1, 0.0).xyz, t) / field.a;
+			return field.rgb / field.a;
+		}
+
+		// the light that scattered more than once that a medium with the Henyey-Greenstein phase g scatters into direction out, per unit of its scattering: the light's own spread of directions taken as a Henyey-Greenstein lobe as one sided as it is, and the two lobes combined by multiplying their g
+		vec3 froxel_multiple_scattering(vec3 world_pos, vec3 out_dir, float g) {
+			vec3 toward;
+			vec3 light = froxel_multiple_scattering(world_pos, toward);
+			float length_toward = length(toward);
+
+			if (length_toward <= 0.0) return light / (4.0 * PI);
+
+			float one_sided = clamp(length_toward / max(dot(light, vec3(0.2126, 0.7152, 0.0722)), 1e-30), 0.0, 1.0);
+			return light * phase_henyey_greenstein(dot(out_dir, -toward / length_toward), g * one_sided);
 		}
 
 		// the emitters' light arriving here before any medium scatters it, and with local lights the local lights' light too (shadowed by the scene), the mean direction toward all of it, and how much it comes from that direction (1) rather than from all around (0)
@@ -167,9 +196,13 @@ function froxel_media_light.GetGLSL(block)
 
 			vec3 light = mix(textureLod(TEXTURE(@B.incident_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.incident_tex), uv1, 0.0).rgb, t) / valid;
 
-			if (local_lights) light += mix(textureLod(TEXTURE(@B.local_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.local_tex), uv1, 0.0).rgb, t) / valid + froxel_multiple_scattering(world_pos);
-
 			vec3 summed = mix(textureLod(TEXTURE(@B.direction_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.direction_tex), uv1, 0.0).xyz, t) / valid;
+
+			if (local_lights) {
+				vec3 spread_toward;
+				light += mix(textureLod(TEXTURE(@B.local_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.local_tex), uv1, 0.0).rgb, t) / valid + froxel_multiple_scattering(world_pos, spread_toward);
+				summed += spread_toward;
+			}
 			float length_summed = length(summed);
 
 			if (length_summed > 0.0) {

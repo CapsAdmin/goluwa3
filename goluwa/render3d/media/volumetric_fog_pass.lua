@@ -654,8 +654,7 @@ local scatter_pass = {
 				scattering += lights.rgb / max(lights.a, 1e-3);
 			}
 
-			// light that scattered more than once arrives from all around: the fog scatters it isotropically
-			if (froxel_data.froxel_lights_spread != 0) scattering += froxel_multiple_scattering(world_pos) * fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO / (4.0 * PI);
+			if (froxel_data.froxel_lights_spread != 0) scattering += froxel_multiple_scattering(world_pos, -ray_dir, GROUND_FOG_MIE_G) * fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO;
 
 			for (int i = 0; i < fluid_counts.x; i++) {
 				fluid_record v = fluid_records[i];
