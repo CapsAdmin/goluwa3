@@ -67,6 +67,24 @@ froxel_lights.filter = pvars.Setup2{
 	integer = true,
 	help = "steps each way a froxel's light is filtered along the line to its light: a shaft's edge and a spot's cone run along that line and do not blur, and each step's light is carried to the froxel by the exact unshadowed light of that light at both points (its falloff, cone, phase and the medium), so only how much gets through is averaged. 0 turns the filter off",
 }
+froxel_lights.spread_shells = pvars.Setup2{
+	key = "fog_lights_spread_shells",
+	default = 7,
+	integer = true,
+	help = "shells around a froxel the spread multiple scattering gathers from, each twice as far as the last: how far scattered light carries",
+	callback = function(value)
+		assert(value > 0, "fog_lights_spread_shells must be more than 0")
+	end,
+}
+froxel_lights.spread_directions = pvars.Setup2{
+	key = "fog_lights_spread_directions",
+	default = 4,
+	integer = true,
+	help = "directions per shell the spread multiple scattering samples per froxel and frame, turned at random every frame and averaged over frames: fewer is cheaper and noisier",
+	callback = function(value)
+		assert(value > 0, "fog_lights_spread_directions must be more than 0")
+	end,
+}
 froxel_lights.emitter_candidates = pvars.Setup2{
 	key = "fog_lights_emitter_candidates",
 	default = 4,
@@ -78,8 +96,9 @@ froxel_lights.emitter_candidates = pvars.Setup2{
 }
 froxel_lights.multiple_scattering = pvars.Setup2{
 	key = "fog_lights_multiple_scattering",
-	default = true,
-	help = "local lights and emitters also light the ground fog by multiple scattering, approximated by octaves (weaker isotropic copies with less extinction along the path to the light and the camera) fitted to a path traced reference, so a light seen through thick fog keeps more of its glow instead of fading. no glow inside shadow and no halo spread between pixels",
+	default = "octaves",
+	enums = {"off", "octaves", "spread"},
+	help = "how local lights and emitters light the ground fog by light that scattered more than once. octaves: weaker isotropic copies of the single scattering with less extinction along the path to the light and the camera, fitted to the path traced reference (no glow inside shadow, no halo spread between pixels). spread: a light field in the froxel grid for scattered light, gathered from neighbouring froxels each frame, one more scattering per frame (glow reaches into shadow and around the light; follows changes over a few frames)",
 }
 pvars.EndGroup()
 local state = {}
@@ -114,6 +133,8 @@ function froxel_lights.EnsureResources()
 		{"direction1", "r16g16b16a16_sfloat", "nearest"},
 		{"direction2", "r16g16b16a16_sfloat", "nearest"},
 		{"local_incident", "r16g16b16a16_sfloat", "nearest"},
+		{"spread1", "r16g16b16a16_sfloat", "linear"},
+		{"spread2", "r16g16b16a16_sfloat", "linear"},
 		{"local_direction", "r16g16b16a16_sfloat", "nearest"},
 		{"totals1", "r32g32_sfloat", "nearest"},
 		{"totals2", "r32g32_sfloat", "nearest"},
@@ -240,6 +261,8 @@ local function uniform()
 			{"accumulate", "float"},
 			{"response", "float"},
 			{"filter_steps", "int"},
+			{"spread_shells", "int"},
+			{"spread_directions", "int"},
 			{"unjittered_inv_projection", "mat4"},
 			{"prev_unjittered_inv_projection", "mat4"},
 			scene_hits.block,
@@ -251,7 +274,7 @@ local function uniform()
 			block.frame = system.GetFrameNumber() % 65536
 			block.emitter_count = scene_emitters.GetActiveCount()
 			block.emitter_candidates = froxel_lights.emitter_candidates:Get()
-			block.multiple_scattering = froxel_lights.multiple_scattering:Get() and 1 or 0
+			block.multiple_scattering = froxel_lights.multiple_scattering:Get() == "octaves" and 1 or 0
 			block.froxel_size[0] = froxels.width
 			block.froxel_size[1] = froxels.height
 			block.history = froxel_lights.history:Get()
@@ -259,6 +282,8 @@ local function uniform()
 			block.accumulate = froxel_lights.accumulate:Get()
 			block.response = froxel_lights.response:Get()
 			block.filter_steps = froxel_lights.filter:Get()
+			block.spread_shells = froxel_lights.spread_shells:Get()
+			block.spread_directions = froxel_lights.spread_directions:Get()
 			write_unjittered_projections(block)
 			-- history alternates between two textures, so it is valid once both were written: the other one is uninitialized memory before that, and a NaN there never leaves the history
 			block.history_valid = (state.frames or 0) >= 2 and render3d.ShouldUseLastFrameHistory() and 1 or 0
@@ -1275,6 +1300,187 @@ froxel_lights.filter_pass = {
 	]],
 }
 
+function froxel_lights.IsSpreading()
+	return froxel_lights.IsActive() and froxel_lights.multiple_scattering:Get() == "spread"
+end
+
+-- the light that scattered more than once arriving at each froxel, before any medium scatters it again
+function froxel_lights.GetSpreadDescriptor()
+	return froxel_lights.GetHistoryDescriptor("spread", false)
+end
+
+-- multiple scattering as a light field: every froxel gathers the light its neighbours scatter (once scattered light and last frame's field), carried by exp(-extinction * d) / (4 pi d^2) times their volume, and its own by the closed form over a sphere of its volume. one more scattering per frame, reprojected through world positions
+froxel_lights.spread_pass = {
+	Name = "froxel_lights_spread",
+	ComputePass = true,
+	IsEnabled = froxel_lights.IsSpreading,
+	StorageImages = {
+		{
+			Name = "out_spread",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
+				return state["spread" .. current_index()]
+			end,
+		},
+	},
+	SampledImages = {
+		{
+			Name = "history_spread",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				return froxel_lights.GetHistoryDescriptor("spread", true)
+			end,
+		},
+		{
+			Name = "emitter_incident",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				return froxel_lights.GetHistoryDescriptor("incident", false)
+			end,
+		},
+		{
+			Name = "local_incident_volume",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				froxel_lights.EnsureResources()
+				return {state.local_incident:GetView(), state.sampler}
+			end,
+		},
+		{
+			Name = "local_volume",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				froxel_lights.EnsureResources()
+				return {state.local_light:GetView(), state.sampler}
+			end,
+		},
+	},
+	UniformBuffers = {uniform(), scene_hits.GetRadianceCacheUniformBuffer()},
+	DescriptorSets = descriptor_sets(),
+	StorageBuffers = {{binding_index = BINDING_EMITTERS}},
+	OnPreDraw = pre_draw,
+	OnDraw = function(self, cmd, fb, frame, desc)
+		self:UploadConstants()
+		self.pipeline:DispatchForSize(
+			cmd,
+			state.light:GetWidth(),
+			state.light:GetHeight(),
+			froxel_fog.SLICES,
+			desc,
+			self.dynamic_offsets
+		)
+	end,
+	CustomDeclarations = DECLARATIONS,
+	Shader = COMMON_GLSL .. FROXEL_GLSL .. [[
+		vec3 spread_point(vec3 cell) {
+			vec2 uv = (cell.xy + 0.5) * froxel_lights_data.divisor / froxel_lights_data.froxel_size;
+			return (froxel_lights_data.inv_view * vec4(froxel_view_dir(uv, froxel_lights_data.unjittered_inv_projection) * froxel_slice_depth(cell.z + 0.5), 1.0)).xyz;
+		}
+
+		// the fog's scattering and extinction per meter at p
+		void spread_medium(vec3 p, out float scatter, out float extinction) {
+			vec3 fog_s;
+			vec3 mie_s;
+			vec3 rayleigh_s;
+			vec3 air_extinction;
+			fog_media(p, fog_s, mie_s, rayleigh_s, air_extinction);
+			scatter = luminance(fog_s + mie_s + rayleigh_s);
+			extinction = luminance(air_extinction) + ground_fog_extinction(get_atmosphere_camera_origin(p)) * CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER * luminance(GROUND_FOG_TINT);
+		}
+
+		// what scatters again at a (fractional) cell: the once scattered light arriving there and last frame's field there, -1 behind a surface
+		vec3 spread_source(vec3 cell, vec3 p, ivec3 size) {
+			vec3 coord = (cell + 0.5) / vec3(size);
+			vec4 local = textureLod(local_volume, coord, 0.0);
+
+			if (local.a < 0.0) return vec3(-1.0);
+
+			vec3 single = textureLod(emitter_incident, coord, 0.0).rgb + textureLod(local_incident_volume, coord, 0.0).rgb * max(local.a, 0.0);
+			vec3 previous = vec3(0.0);
+
+			if (froxel_lights_data.history_valid != 0) {
+				vec4 clip = froxel_lights_data.prev_projection * froxel_lights_data.prev_view * vec4(p, 1.0);
+				vec3 history = vec3(clip.xy / clip.w * 0.5 + 0.5, froxel_slice_coord(clip.w) / FROXEL_SLICES);
+
+				if (clip.w > 0.0 && all(greaterThanEqual(history, vec3(0.0))) && all(lessThanEqual(history, vec3(1.0)))) previous = textureLod(history_spread, history, 0.0).rgb;
+			}
+
+			return single + previous;
+		}
+
+		void main() {
+			ivec3 cell = ivec3(gl_GlobalInvocationID);
+			ivec3 size = imageSize(out_spread);
+
+			if (any(greaterThanEqual(cell, size))) return;
+
+			vec3 cell_f = vec3(cell);
+			vec3 x = spread_point(cell_f);
+			vec3 here = spread_source(cell_f, x, size);
+
+			if (here.r < 0.0) {
+				imageStore(out_spread, cell, vec4(0.0));
+				return;
+			}
+
+			uvec3 h = pcg3d(uvec3(uvec2(cell.xy), uint(cell.z) + uint(froxel_lights_data.frame) * 128u + 91u));
+			fog_rng = h.x ^ h.y ^ h.z;
+			float scatter_x;
+			float extinction_x;
+			spread_medium(x, scatter_x, extinction_x);
+			vec3 cell_size = vec3(distance(spread_point(cell_f + vec3(1.0, 0.0, 0.0)), x), distance(spread_point(cell_f + vec3(0.0, 1.0, 0.0)), x), distance(spread_point(cell_f + vec3(0.0, 0.0, 1.0)), x));
+			float cell_volume = cell_size.x * cell_size.y * cell_size.z;
+			// its own light over a sphere of its volume: the integral of exp(-extinction * r) / (4 pi r^2) over it is (1 - exp(-extinction * R)) / extinction
+			float radius = pow(3.0 * cell_volume / (4.0 * PI), 1.0 / 3.0);
+			vec3 field = here * scatter_x * (extinction_x > 1e-9 ? (1.0 - exp(-extinction_x * radius)) / extinction_x : radius);
+			// shells around it in world space, R to 2R, 4R ..., in directions on a spiral turned at random each frame: scattered light travels metres between scatterings, many froxels. per sample the integral over its share of the shell, (4 pi / n) r^2 dr times exp(-extinction * r) / (4 pi r^2), at a random r
+			vec3 axis = normalize(vec3(fog_random(), fog_random(), fog_random()) * 2.0 - 1.0 + 1e-4);
+			float angle = 6.28318530718 * fog_random();
+			mat3 turn = mat3(cos(angle)) + sin(angle) * mat3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0) + (1.0 - cos(angle)) * outerProduct(axis, axis);
+			mat4 view_projection = froxel_lights_data.projection * froxel_lights_data.view;
+			vec2 grid = froxel_lights_data.froxel_size / froxel_lights_data.divisor;
+			float directions = float(froxel_lights_data.spread_directions);
+			float inner = radius;
+
+			for (int shell = 0; shell < froxel_lights_data.spread_shells; shell++) {
+				float outer = inner * 2.0;
+
+				for (int i = 0; i < froxel_lights_data.spread_directions; i++) {
+					float z = 1.0 - (2.0 * float(i) + 1.0) / directions;
+					float phi = 2.39996323 * float(i + shell * 7);
+					vec3 direction = turn * vec3(sqrt(max(1.0 - z * z, 0.0)) * vec2(cos(phi), sin(phi)), z);
+					float r = mix(inner, outer, fog_random());
+					vec3 y = x + direction * r;
+					vec4 clip = view_projection * vec4(y, 1.0);
+
+					if (!(clip.w > 0.0)) continue;
+
+					vec3 other = vec3((clip.xy / clip.w * 0.5 + 0.5) * grid - 0.5, froxel_slice_coord(clip.w) - 0.5);
+
+					if (any(lessThan(other, vec3(-0.5))) || any(greaterThan(other, vec3(size) - 0.5))) continue;
+
+					vec3 source = spread_source(other, y, size);
+
+					if (source.r < 0.0) continue;
+
+					float scatter_y;
+					float extinction_y;
+					spread_medium(y, scatter_y, extinction_y);
+					field += source * scatter_y * (outer - inner) / directions * exp(-0.5 * (extinction_x + extinction_y) * r);
+				}
+
+				inner = outer;
+			}
+
+			if (any(isnan(field)) || any(isinf(field))) field = vec3(0.0);
+
+			imageStore(out_spread, cell, vec4(min(field, vec3(65000.0)), 1.0));
+		}
+	]],
+}
 -- what another pass needs to trace the same lights and media, such as media_reference
 froxel_lights.shared = {
 	uniform = uniform,

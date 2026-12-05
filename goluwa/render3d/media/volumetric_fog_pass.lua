@@ -480,6 +480,13 @@ local scatter_pass = {
 				return froxel_lights.GetLightDescriptor()
 			end,
 		},
+		{
+			Name = "froxel_lights_spread",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				return froxel_lights.GetSpreadDescriptor()
+			end,
+		},
 		unpack(fluid_volume_passes.GetSampledImages()),
 	},
 	UniformBuffers = {
@@ -495,6 +502,7 @@ local scatter_pass = {
 				{"light_count", "int"},
 				{"emitter_count", "int"},
 				{"froxel_lights", "int"},
+				{"froxel_lights_spread", "int"},
 				{"shadows", scene_lights.BuildShadowsBlockLayout()},
 				medium_lighting.GetFroxelLightBlockField(),
 				atmosphere.GetBlockLayout(),
@@ -506,6 +514,7 @@ local scatter_pass = {
 				block.frame = system.GetFrameNumber()
 				write_water_distance_texture(self, block, "water_distance_tex")
 				block.froxel_lights = media_reference.IsShown() and 2 or froxel_lights.IsActive() and 1 or 0
+				block.froxel_lights_spread = froxel_lights.IsSpreading() and not media_reference.IsShown() and 1 or 0
 				block.emitter_count = scene_emitters.GetActiveCount()
 				medium_lighting.WriteLightsBlock(self, block)
 				light_occlusion.WriteOcclusionBlock(block)
@@ -652,6 +661,8 @@ local scatter_pass = {
 				scattering += lights.rgb / max(lights.a, 1e-3);
 			}
 
+			// light that scattered more than once arrives from all around: the fog scatters it isotropically
+			if (froxel_data.froxel_lights_spread != 0) scattering += textureLod(froxel_lights_spread, vec3(uv, (float(id.z) + 0.5 + jitter.z) / FROXEL_SLICES), 0.0).rgb * fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO / (4.0 * PI);
 
 			for (int i = 0; i < fluid_counts.x; i++) {
 				fluid_record v = fluid_records[i];
@@ -1224,6 +1235,7 @@ return RenderPass.RegisterPass{
 		gi_pass,
 		froxel_lights.pass,
 		froxel_lights.filter_pass,
+		froxel_lights.spread_pass,
 		media_reference.pass,
 		scatter_pass,
 		temporal_pass,
