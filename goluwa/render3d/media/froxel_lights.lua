@@ -68,6 +68,11 @@ froxel_lights.filter = pvars.Setup2{
 	integer = true,
 	help = "steps each way a froxel's light is filtered along the line to its light: a shaft's edge and a spot's cone run along that line and do not blur, and each step's light is carried to the froxel by the exact unshadowed light of that light at both points (its falloff, cone, phase and the medium), so only how much gets through is averaged. 0 turns the filter off",
 }
+froxel_lights.halo = pvars.Setup2{
+	key = "fog_lights_halo",
+	default = false,
+	help = "the froxel lights' light that scattered forward on its way to the camera reaches it from near where it came from: a glow around lights in dense fog, as wide as the fog between them and the camera is thick. made for fog_lights_multiple_scattering spread or off; the octaves were fitted with part of it in them",
+}
 froxel_lights.spread_size = pvars.Setup2{
 	key = "fog_lights_spread_size",
 	default = 64,
@@ -300,7 +305,9 @@ local function update_spread_grid()
 		cell
 	)
 
-	if not spread.prev_grid or spread.prev_grid.w ~= cell then spread.prev_grid = spread.grid end
+	if not spread.prev_grid or spread.prev_grid.w ~= cell then
+		spread.prev_grid = spread.grid
+	end
 end
 
 local function uniform()
@@ -1565,7 +1572,6 @@ froxel_lights.spread_pass = {
 		}
 	]],
 }
-
 -- what another pass needs to trace the same lights and media, such as media_reference
 froxel_lights.shared = {
 	uniform = uniform,

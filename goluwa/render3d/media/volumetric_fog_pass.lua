@@ -861,6 +861,16 @@ local integrate_pass = {
 				return froxels.integrated
 			end,
 		},
+		{
+			Name = "out_halo",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image2D",
+			DstStage = "compute",
+			GetTexture = function()
+				return froxels.halo
+			end,
+		},
 	},
 	SampledImages = {
 		{
@@ -871,6 +881,13 @@ local integrate_pass = {
 				return {texture:GetView(), sampler}
 			end,
 		},
+		{
+			Name = "froxel_lights_volume",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				return froxel_lights.GetLightDescriptor()
+			end,
+		},
 		unpack(fluid_volume_passes.GetSampledImages()),
 	},
 	UniformBuffers = {
@@ -879,11 +896,18 @@ local integrate_pass = {
 			Block = {
 				render3d.camera_block,
 				{"froxel_size", "vec2"},
+				{"halo", "int"},
 				atmosphere.GetBlockLayout(),
 			},
 			Write = function(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
+				block.halo = froxel_lights.IsActive() and
+					froxel_lights.halo:Get() and
+					not media_reference.IsShown()
+					and
+					1 or
+					0
 				atmosphere.WriteBlock(
 					self,
 					block,
@@ -922,6 +946,11 @@ local integrate_pass = {
 			float layer_transmittance = 1.0;
 			vec3 ray_origin = froxel_data.camera_position.xyz;
 			vec3 ray_dir = normalize(mat3(froxel_data.inv_view) * view_dir);
+			vec2 lights_uv = (vec2(id) + 0.5) / froxel_data.froxel_size;
+			// the froxel lights' light that the fog toward the camera scatters again: neighbouring rays scatter as much into this one, from around where it came from, so the composite spreads it over the screen by the fog's phase. alpha holds the scatterings on the way, weighed by the light
+			float halo_albedo = dot(GROUND_FOG_ALBEDO, vec3(0.2126, 0.7152, 0.0722));
+			vec3 halo = vec3(0.0);
+			float halo_scatterings = 0.0;
 
 			for (int k = 0; k < int(FROXEL_SLICES); k++) {
 				vec4 froxel = texelFetch(scatter, ivec3(id, k), 0);
@@ -938,11 +967,126 @@ local integrate_pass = {
 				vec3 step_transmittance = exp(-extinction * step_length);
 				vec3 weight = mix(vec3(step_length), (1.0 - step_transmittance) / max(extinction, vec3(1e-12)), greaterThan(extinction, vec3(1e-9)));
 				scattered += transmittance * froxel.rgb * weight;
+
+				if (froxel_data.halo != 0) {
+					vec4 lights = textureLod(froxel_lights_volume, vec3(lights_uv, (float(k) + 0.5) / FROXEL_SLICES), 0.0);
+					float tau = -log(max(layer_transmittance, 1e-6)) + 0.5 * layer_extinction * step_length;
+					vec3 h = lights.rgb / max(lights.a, 1e-3) * weight * transmittance * (exp(tau * halo_albedo) - 1.0);
+
+					if (all(greaterThanEqual(h, vec3(0.0))) && !any(isinf(h))) {
+						halo += h;
+						halo_scatterings += dot(h, vec3(0.2126, 0.7152, 0.0722)) * tau * halo_albedo;
+					}
+				}
+
 				transmittance *= step_transmittance;
 				layer_transmittance *= exp(-(layer_extinction + dot(volume_extinction, vec3(1.0 / 3.0))) * step_length);
 				imageStore(out_integrated, ivec3(id, k), vec4(scattered, froxel.a));
 				imageStore(out_integrated, ivec3(id, k + int(FROXEL_SLICES)), vec4(transmittance, layer_transmittance));
 			}
+
+			imageStore(out_halo, id, vec4(min(halo, vec3(65000.0)), min(halo_scatterings, 65000.0)));
+		}
+	]],
+}
+-- box averages of the halo, a level per power of two, laid out like a mip chain in one texture: level 1 right of level 0, each further level below the last. every level reads each source texel once
+local halo_pyramid_pass = {
+	Name = "volumetric_froxel_halo",
+	ComputePass = true,
+	IsEnabled = function()
+		return froxel_lights.IsActive() and froxel_lights.halo:Get()
+	end,
+	StorageImages = {
+		{
+			Name = "out_pyramid",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image2D",
+			DstStage = "fragment",
+			GetTexture = function()
+				return froxels.halo_pyramid
+			end,
+		},
+	},
+	SampledImages = {
+		{
+			Name = "halo",
+			GetDescriptor = function()
+				return {froxels.halo:GetView(), froxels.depth_sampler}
+			end,
+		},
+	},
+	UniformBuffers = {
+		{
+			Name = "halo_data",
+			Block = {{"size", "vec2"}},
+			Write = function(self, block)
+				block.size[0] = froxels.width
+				block.size[1] = froxels.height
+				return block
+			end,
+		},
+	},
+	OnDraw = function(self, cmd, fb, frame, desc)
+		self:UploadConstants()
+		self.pipeline:DispatchForSize(
+			cmd,
+			froxels.halo_pyramid:GetWidth(),
+			froxels.halo_pyramid:GetHeight(),
+			1,
+			desc,
+			self.dynamic_offsets
+		)
+	end,
+	Shader = "const int HALO_PYRAMID_MARGIN = " .. froxel_fog.HALO_PYRAMID_MARGIN .. ";\n" .. [[
+		void main() {
+			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+			ivec2 size = ivec2(halo_data.size);
+
+			if (p.x >= size.x + (size.x + 1) / 2 || p.y >= size.y + HALO_PYRAMID_MARGIN) return;
+
+			if (p.x < size.x && p.y >= size.y) return;
+
+			if (p.x < size.x) {
+				imageStore(out_pyramid, p, texelFetch(halo, p, 0));
+				return;
+			}
+
+			int x = p.x - size.x;
+			int y = p.y;
+			int level = 1;
+			ivec2 level_size = (size + 1) / 2;
+
+			while (y >= level_size.y && level < 12) {
+				y -= level_size.y;
+				level++;
+				level_size = (size + (1 << level) - 1) >> level;
+			}
+
+			if (x >= level_size.x || y >= level_size.y || level_size.x < 1) {
+				imageStore(out_pyramid, p, vec4(0.0));
+				return;
+			}
+
+			int block = 1 << level;
+			// large blocks are read on a grid of at most 16 a side: the halo is smooth at those scales
+			int samples = min(block, 16);
+			int stride = block / samples;
+			vec4 sum = vec4(0.0);
+			float count = 0.0;
+
+			for (int by = 0; by < samples; by++) {
+				for (int bx = 0; bx < samples; bx++) {
+					ivec2 q = ivec2(x, y) * block + ivec2(bx, by) * stride + stride / 2;
+
+					if (any(greaterThanEqual(q, size))) continue;
+
+					sum += texelFetch(halo, q, 0);
+					count += 1.0;
+				}
+			}
+
+			imageStore(out_pyramid, p, sum / max(count, 1.0));
 		}
 	]],
 }
@@ -983,6 +1127,9 @@ local composite_pass = {
 				{"fluid_scatter_tex", "int"},
 				{"fluid_transmittance_tex", "int"},
 				{"media_reference_tex", "int"},
+				{"halo_tex", "int"},
+				{"halo_size", "vec2"},
+				{"halo_isotropic_share", "float"},
 			},
 			Write = function(self, block)
 				local cloud_view, cloud_view_depth = clouds.GetViewTextures()
@@ -1004,6 +1151,15 @@ local composite_pass = {
 				write_gi_screen_texture(self, block, "gi_screen_tex")
 				medium_lighting.WriteLightsBlock(self, block)
 				media_reference.WriteCompositeBlock(self, block, "media_reference_tex")
+				block.halo_tex = froxel_lights.IsActive() and
+					froxel_lights.halo:Get() and
+					not media_reference.IsShown()
+					and
+					self:GetTextureIndex(froxels.halo_pyramid) or
+					-1
+				block.halo_size[0] = froxels.width
+				block.halo_size[1] = froxels.height
+				block.halo_isotropic_share = froxel_lights.IsSpreading() and 1 or 0
 				return block
 			end,
 		},
@@ -1028,6 +1184,59 @@ local composite_pass = {
 				return t > 0.0 ? t : 1e30;
 			}
 		]] .. froxel_fog.GetSliceGLSL("fog_data") .. froxel_fog.GetViewDirGLSL("fog_data") .. screen_reconstruct.GetViewDepthGLSL("fog_data") .. froxel_fog.GetGLSL("fog_data") .. post_source.GetPreExposureGLSL("fog_data") .. media_reference.GetCompositeGLSL("fog_data") .. [[
+			// one level of the halo pyramid at uv, bilinear inside the level's rectangle
+			vec4 froxel_halo_level(vec2 uv, int level) {
+				vec2 size = fog_data.halo_size;
+				vec2 atlas = vec2(size.x + ceil(size.x / 2.0), size.y + ]] .. froxel_fog.HALO_PYRAMID_MARGIN .. [[.0);
+				vec2 origin = vec2(0.0);
+				vec2 level_size = size;
+
+				if (level > 0) {
+					origin.x = size.x;
+					level_size = ceil(size / 2.0);
+
+					for (int i = 1; i < level; i++) {
+						origin.y += level_size.y;
+						level_size = ceil(size / exp2(float(i + 1)));
+					}
+				}
+
+				// a texel of level k averages a block of 2^k source texels, so the last one of a row reaches past the source's edge
+				vec2 p = origin + clamp(uv * size / exp2(float(level)), vec2(0.5), level_size - 0.5);
+				return textureLod(TEXTURE(fog_data.halo_tex), p / atlas, 0.0);
+			}
+
+			// the fraction of light the phase sends within angle theta of its direction (the Henyey-Greenstein phase in closed form)
+			float froxel_halo_within(float theta, float g) {
+				if (abs(g) < 1e-3) return 0.5 * (1.0 - cos(theta));
+
+				return (1.0 - g * g) / (2.0 * g) * (1.0 / (1.0 - g) - 1.0 / sqrt(1.0 + g * g - 2.0 * g * cos(theta)));
+			}
+
+			// the froxel lights' light scattered again on its way here, spread over the screen by the fog's phase: every level of the halo pyramid weighed by the share of the phase in the ring of angles it reaches. repeated scattering widens the phase, about g to the power of the scatterings; with the spread volume, which already brings scattered light as if evenly from all around, only the phase's excess over even
+			vec3 froxel_halo(vec2 uv) {
+				if (fog_data.halo_tex < 0) return vec3(0.0);
+
+				float max_level = floor(log2(max(fog_data.halo_size.x, fog_data.halo_size.y)));
+				// the scatterings from a coarse level that reaches far: a fine one has none away from the source
+				vec4 around = froxel_halo_level(uv, int(max(max_level - 2.0, 0.0)));
+				float light = dot(around.rgb, vec3(0.2126, 0.7152, 0.0722));
+				float g = pow(GROUND_FOG_MIE_G, max(light > 0.0 ? around.a / light : 1.0, 1.0));
+				float texel_angle = length(get_view_dir(uv + vec2(0.0, 1.0 / fog_data.halo_size.y)) - get_view_dir(uv)) / length(get_view_dir(uv));
+				vec3 halo = vec3(0.0);
+				float inner = 0.0;
+
+				for (int level = 0; level <= int(max_level); level++) {
+					// a box of 2^k texels covers about the circle of the same area
+					float outer = min(0.564 * exp2(float(level)) * texel_angle, PI);
+					float share = froxel_halo_within(outer, g) - froxel_halo_within(inner, g) - fog_data.halo_isotropic_share * 0.5 * (cos(inner) - cos(outer));
+					halo += froxel_halo_level(uv, level).rgb * share;
+					inner = outer;
+				}
+
+				return max(halo, vec3(0.0));
+			}
+
 			vec3 integrate_air(vec3 origin, vec3 dir, float t_near, float t_far, vec3 primary_dir, int steps, out vec3 view_transmittance) {
 				vec3 scattered = integrate_scattering(origin, dir, t_near, t_far, primary_dir, steps, vec2(1.0), 1.0, view_transmittance);
 
@@ -1162,7 +1371,7 @@ local composite_pass = {
 						behind_scattered = front_transmittance * integrate_air(origin, sky_dir, cloud_km, edge, sun_dir, 24, after_transmittance);
 					}
 
-					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb + media_reference_inscatter(in_uv, hit_distance) / pre_exposure;
+					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb + media_reference_inscatter(in_uv, hit_distance) / pre_exposure + froxel_halo(in_uv);
 				} else {
 					float froxel_distance = hit_distance;
 
@@ -1188,7 +1397,7 @@ local composite_pass = {
 
 					vec3 fog_transmittance;
 					vec3 fog_scattered = get_volumetric_fog(in_uv, froxel_distance, fog_transmittance);
-					color = scene.rgb * fog_transmittance + fog_scattered * skybox_feel + media_reference_inscatter(in_uv, hit_distance) / pre_exposure;
+					color = scene.rgb * fog_transmittance + fog_scattered * skybox_feel + media_reference_inscatter(in_uv, hit_distance) / pre_exposure + froxel_halo(in_uv);
 
 					if (fog_data.cloud_view_tex >= 0 && cloud.a < 1.0) {
 						vec3 front_transmittance;
@@ -1233,6 +1442,7 @@ return RenderPass.RegisterPass{
 		scatter_pass,
 		temporal_pass,
 		integrate_pass,
+		halo_pyramid_pass,
 		fluid_volume_passes.view,
 		composite_pass,
 	},

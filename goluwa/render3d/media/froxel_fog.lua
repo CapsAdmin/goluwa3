@@ -35,6 +35,8 @@ froxel_fog.MAX_WIDTH = 480
 froxel_fog.MAX_HEIGHT = 270
 froxel_fog.SLICES = froxel_fog.slices:Get()
 froxel_fog.FAR = 100000
+-- rows below level 0's height the halo pyramid's levels past the first need: the ceiled heights sum to a little more than it
+froxel_fog.HALO_PYRAMID_MARGIN = 16
 froxel_fog.DEPTH_KNEE = 2
 local froxels = {width = 0, height = 0, current = 1, generation = 0}
 froxel_fog.froxels = froxels
@@ -76,6 +78,32 @@ function froxel_fog.EnsureResources()
 		}
 		froxels[key]:SetDebugName("render3d froxels " .. key)
 		froxels[key .. "_sampler"] = render.CreateSampler(froxels[key]:GetSamplerConfig())
+	end
+
+	-- the halo: forward scattered light from the froxel lights per froxel column, and a pyramid of box averages of it laid out like a mip chain (level 1 right of level 0, each further level below the last)
+	for _, info in ipairs{
+		{"halo", width, height},
+		{
+			"halo_pyramid",
+			width + math.ceil(width / 2),
+			height + froxel_fog.HALO_PYRAMID_MARGIN,
+		},
+	} do
+		if froxels[info[1]] then froxels[info[1]]:Remove() end
+
+		froxels[info[1]] = Texture.New{
+			width = info[2],
+			height = info[3],
+			format = "r16g16b16a16_sfloat",
+			image = {usage = {"storage", "sampled"}},
+			sampler = {
+				min_filter = "linear",
+				mag_filter = "linear",
+				wrap_s = "clamp_to_edge",
+				wrap_t = "clamp_to_edge",
+			},
+		}
+		froxels[info[1]]:SetDebugName("render3d froxels " .. info[1])
 	end
 
 	if froxels.depth then froxels.depth:Remove() end
