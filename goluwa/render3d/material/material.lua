@@ -212,6 +212,7 @@ function Material:OnEmissiveLightChanged()
 		self:SetEmitsLight(false)
 	end
 
+	self:SetIgnoredByLightOcclusion(light ~= nil)
 	self:SetEmissiveLightIndex(light and (light.emissive_index or -2) or -1)
 end
 
