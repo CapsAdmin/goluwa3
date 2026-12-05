@@ -658,6 +658,9 @@ local FROXEL_GLSL = [[
 
 		vec3 froxel_view_dir(vec2 uv, mat4 inv_projection) {
 			vec4 p = inv_projection * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+		const int FROXEL_LIGHTS_LOCAL_SAMPLES = 4;
+		const float FROXEL_LIGHTS_SAMPLE_ANGLE = 0.4;
+
 			return p.xyz / -p.z;
 		}
 
@@ -888,6 +891,8 @@ froxel_lights.pass = {
 			fog_media(x, fog_s, mie_s, rayleigh_s, air_extinction);
 			float scatter = luminance(fog_s + mie_s + rayleigh_s);
 			float w_sum = 0.0;
+			float segment_near = froxel_slice_depth(float(cell.z)) * length(view_dir);
+			float segment_far = min(froxel_slice_depth(float(cell.z + 1)), froxel_surface_limit(surface)) * length(view_dir);
 			float chosen_target = 0.0;
 			int count = froxel_lights_data.emitter_candidates;
 			// local lights are few per cell: each is evaluated with its own shadow ray, so a froxel that forgot its history after a light moved shows that light at once, where a random pick among them shows whichever it drew (often one that is shadowed here) and the froxel goes dark for a frame
@@ -909,11 +914,47 @@ froxel_lights.pass = {
 						int i = word * 32 + findLSB(bits);
 						bits &= bits - 1u;
 						fog_sample ls = fog_sample(1.0, uint(i), vec2(fog_random(), fog_random()));
-						vec3 f = froxel_target(x, origin, ls, false);
+						// the froxel's mean along its depth, by points drawn with the density of the light's own falloff 1 / (h^2 + r^2 + (t - along)^2) (equi-angular): the falloff cancels, and a point drawn close to the light no longer spikes the froxel
+						lights_t source = scene_light(froxel_lights_data.lights, i);
+						bool equiangular = segment_far > segment_near && source.falloff.y == 0.0 && source.falloff.z == 1.0;
+						float along = dot(source.position.xyz - origin, dir);
+						vec3 off_axis = source.position.xyz - origin - dir * along;
+						float h = sqrt(dot(off_axis, off_axis) + max(source.falloff.x, 1e-8));
+						float angle_near = atan((segment_near - along) / h);
+						float angle_far = atan((segment_far - along) / h);
+						// more where the direction to the light turns a lot across the froxel: its phase, profile and shadows change along it
+						int samples = equiangular ? clamp(int(ceil((angle_far - angle_near) / FROXEL_LIGHTS_SAMPLE_ANGLE)), 1, FROXEL_LIGHTS_LOCAL_SAMPLES) : 1;
+						vec3 f = vec3(0.0);
+						vec3 f_unshadowed = vec3(0.0);
+						float stratum = fog_random();
 
-						if (dot(f, f) <= 0.0) continue;
+						for (int k = 0; k < samples; k++) {
+							vec3 sample_x = x;
+							float sample_weight = 1.0;
 
-						local_unshadowed += luminance(f);
+							if (equiangular) {
+								float t = along + h * tan(mix(angle_near, angle_far, (float(k) + stratum) / float(samples)));
+								sample_x = origin + dir * t;
+								sample_weight = (angle_far - angle_near) * (h * h + (t - along) * (t - along)) / (h * (segment_far - segment_near));
+							}
+
+							vec3 sample_f = froxel_target(sample_x, origin, ls, false) * sample_weight / float(samples);
+
+							if (dot(sample_f, sample_f) <= 0.0) continue;
+
+							f_unshadowed += sample_f;
+							vec3 radiance;
+							vec3 L;
+							float dist;
+							vec3 shadow_target;
+							fog_light(ls, sample_x, radiance, L, dist, shadow_target);
+
+							if (fog_shadow_visible(sample_x, shadow_target)) f += sample_f;
+						}
+
+						if (dot(f_unshadowed, f_unshadowed) <= 0.0) continue;
+
+						local_unshadowed += luminance(f_unshadowed);
 						vec3 radiance;
 						vec3 L;
 						float dist;
@@ -923,7 +964,7 @@ froxel_lights.pass = {
 						local_incident += arriving;
 						local_direction += L * luminance(arriving);
 
-						if (!fog_shadow_visible(x, shadow_target)) continue;
+						if (dot(f, f) <= 0.0) continue;
 
 						local_light += f;
 
