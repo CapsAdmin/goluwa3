@@ -29,7 +29,7 @@ local camera_block = geometry_block.New("gbuffer_data", {
 	{"eye_near_height_shell", "int"},
 	{"lights", "uint64_t"},
 }, function(self, block)
-	block.lights = scene_lights.GetAddress(render3d.GetLights())
+	block.lights = scene_lights.GetAddress(render3d.GetLights(), self)
 	block.normal_source = gbuffer_inspect.GetNormalSourceIndex()
 	block.eye_near_height_shell = scene_draw.IsEyeNearHeightShell(render3d.GetCamera():GetPosition()) and 1 or 0
 end)

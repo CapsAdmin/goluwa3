@@ -86,6 +86,7 @@ do
 		float falloff[4];
 		int32_t slots[4];
 		float shape[4];
+		float profile[4];
 	}]])
 	local LightRecordArray = ffi.typeof("$[?]", LightRecord)
 	local Uint32Pointer = ffi.typeof("const uint32_t*")
@@ -99,8 +100,9 @@ do
 	local cutoff_local = Vec3()
 	local CUTOFF_SOFTNESS = math.sin(math.rad(0.25))
 	local uploads = setmetatable({}, {__mode = "k"})
+	local profile_up = Vec3()
 
-	local function write_record(data, light, index)
+	local function write_record(data, light, index, pipeline)
 		local world = light.Owner.transform:GetWorldMatrix()
 		data.position[0], data.position[1], data.position[2] = world:GetTranslation()
 		Quat.SetVecMul(
@@ -158,6 +160,13 @@ do
 
 		if light.Type ~= "light_spot" or not light.Cutoff then data.shape[3] = -1 end
 
+		if light.profile then
+			Quat.SetVecMul(profile_up, light_rotation, orientation.UP_VECTOR):CopyToFloatPointer(data.profile)
+			data.profile[3] = light.profile:GetTextureIndex(pipeline)
+		else
+			data.profile[3] = -1
+		end
+
 		data.slots[0] = light_occlusion.GetMapLayer(index, light)
 		data.slots[1] = -1
 		data.slots[2] = -1
@@ -174,7 +183,7 @@ do
 		end
 	end
 
-	function scene_lights.GetAddress(lights)
+	function scene_lights.GetAddress(lights, pipeline)
 		local count = #lights
 
 		if count == 0 then return 0 end
@@ -214,7 +223,7 @@ do
 
 		for i = 1, count do
 			local light = lights[i]
-			write_record(host[i - 1], light, i - 1)
+			write_record(host[i - 1], light, i - 1, pipeline)
 
 			if light.emissive_materials then
 				light.emissive_serial = render.frame_serial

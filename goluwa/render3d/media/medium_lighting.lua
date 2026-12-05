@@ -59,7 +59,7 @@ end
 
 function medium_lighting.WriteLightsBlock(self, block)
 	local lights = render3d.GetLights()
-	block.lights = scene_lights.GetAddress(lights)
+	block.lights = scene_lights.GetAddress(lights, self)
 	block.light_count = #lights
 	scene_lights.WriteShadowBlock(self, block.shadows, lights)
 	medium_lighting.WriteFroxelLightBlock(self, block)

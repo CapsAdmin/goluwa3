@@ -1763,7 +1763,7 @@ end
 
 function radiance_cache.WriteBlock(self, block)
 	local lights = render3d.GetLights()
-	block.lights = scene_lights.GetAddress(lights)
+	block.lights = scene_lights.GetAddress(lights, self)
 	block.light_count = #lights
 	block.light_transmittance = ray_materials.HasDirectTint() and 1 or 0
 	block.medium_gi = ray_materials.HasMedium() and 1 or 0

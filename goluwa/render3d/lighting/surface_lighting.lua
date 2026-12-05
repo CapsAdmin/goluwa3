@@ -96,7 +96,7 @@ surface_lighting.block = {
 
 function surface_lighting.WriteBlock(self, block)
 	local lights = render3d.GetLights()
-	block.lights = scene_lights.GetAddress(lights)
+	block.lights = scene_lights.GetAddress(lights, self)
 	block.light_count = #lights
 	scene_lights.WriteShadowBlock(self, block.shadows, lights)
 	block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())

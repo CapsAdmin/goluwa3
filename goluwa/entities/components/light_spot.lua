@@ -22,38 +22,47 @@ SpotLight:EndStorable()
 local MIN_OUTER_CONE_DEGREES = 0.5
 
 function SpotLight:InvalidateCutoff()
-	self.cutoff_share = nil
+	self.cone_share = nil
 end
 
 do
 	local STEPS = 96
 
-	function SpotLight:GetCutoffShare()
-		if not self.Cutoff then return 1 end
+	function SpotLight:GetConeShare()
+		if not self.Cutoff and not self.profile then return 1 end
 
-		if self.cutoff_share then return self.cutoff_share end
+		if self.cone_share then return self.cone_share end
 
 		local outer = math.rad(math.clamp(self.OuterCone, MIN_OUTER_CONE_DEGREES, 180))
 		local cos_inner = math.cos(math.rad(math.clamp(self.InnerCone, 0, 180)))
 		local cos_outer = math.min(math.cos(outer), cos_inner)
 		local sin_cut, cos_cut = math.sin(math.rad(self.CutoffAngle)), math.cos(math.rad(self.CutoffAngle))
+		local profile = self.profile
 		local total, kept = 0, 0
 
 		for i = 0, STEPS - 1 do
 			local theta = (i + 0.5) / STEPS * outer
 			local cos_theta = math.cos(theta)
-			local weight = math.smoothstep(cos_outer, cos_inner, cos_theta) * math.sin(theta)
+			local sin_theta = math.sin(theta)
+			local weight = math.smoothstep(cos_outer, cos_inner, cos_theta) * sin_theta
 
 			for j = 0, STEPS - 1 do
-				local up = math.sin(theta) * math.sin((j + 0.5) / STEPS * 2 * math.pi)
+				local phi = (j + 0.5) / STEPS * 2 * math.pi
+				local up = sin_theta * math.sin(phi)
 				total = total + weight
 
-				if up * cos_cut - cos_theta * sin_cut < 0 then kept = kept + weight end
+				if not self.Cutoff or up * cos_cut - cos_theta * sin_cut < 0 then
+					kept = kept + weight * (
+							profile and
+							profile:Sample(math.deg(theta), math.deg(math.atan2(math.cos(phi), math.sin(phi)))) or
+							1
+						)
+				end
 			end
 		end
 
-		self.cutoff_share = total > 0 and kept / total or 1
-		return self.cutoff_share
+		self.cone_share = total > 0 and kept / total or 1
+		return self.cone_share
 	end
 end
 
@@ -61,7 +70,7 @@ function SpotLight:GetEmissionSolidAngle()
 	local outer = math.clamp(self.OuterCone, MIN_OUTER_CONE_DEGREES, 180)
 	local cos_inner = math.cos(math.rad(math.clamp(self.InnerCone, 0, 180)))
 	local cos_outer = math.min(math.cos(math.rad(outer)), cos_inner)
-	return 2 * math.pi * (1 - (cos_inner + cos_outer) / 2) * self:GetCutoffShare()
+	return 2 * math.pi * (1 - (cos_inner + cos_outer) / 2) * self:GetConeShare()
 end
 
 return SpotLight:Register()

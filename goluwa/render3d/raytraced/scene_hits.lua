@@ -221,7 +221,7 @@ function scene_hits.WriteBlock(self, block)
 	block.light_transmittance = ray_materials.HasDirectTint() and 1 or 0
 	block.optical_tint = (ray_materials.HasGlass() or ray_materials.HasMedium()) and 1 or 0
 	block.refraction_rays = scene_hits.refraction:Get() and 1 or 0
-	block.lights = scene_lights.GetAddress(lights)
+	block.lights = scene_lights.GetAddress(lights, self)
 end
 
 scene_hits.block.Write = scene_hits.WriteBlock

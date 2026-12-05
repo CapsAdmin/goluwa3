@@ -9,6 +9,7 @@ return [=[
 				vec4 falloff;
 				ivec4 slots;
 				vec4 shape;
+				vec4 profile;
 			};
 
 			layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer SceneLights { lights_t l[]; };
@@ -35,6 +36,17 @@ return [=[
 				return window * window / max(get_light_falloff(light, dist), 0.0025);
 			}
 
+			// the light's measured share of its peak intensity along dir: polar angle from its axis, azimuth from its up, counterclockwise looking along its axis (IES type C seen from above a light facing down)
+			float get_light_profile(lights_t light, vec3 dir) {
+				if (light.profile.w < 0.0) return 1.0;
+
+				vec3 axis = get_light_direction(light);
+				vec3 right = cross(light.profile.xyz, axis);
+				float polar = acos(clamp(dot(dir, axis), -1.0, 1.0)) * (1.0 / 3.14159265359);
+				float azimuth = atan(dot(dir, right), dot(dir, light.profile.xyz)) * (0.5 / 3.14159265359);
+				return textureLod(TEXTURE(int(light.profile.w)), vec2(fract(azimuth), polar), 0.0).r;
+			}
+
 			float get_spot_shape(lights_t light, vec3 dir) {
 				float inner_cone = clamp(light.params.y, -1.0, 1.0);
 				float outer_cone = clamp(light.params.z, -1.0, inner_cone);
@@ -52,9 +64,9 @@ return [=[
 			float get_light_intensity(lights_t light, vec3 dir) {
 				int type = get_light_type(light);
 
-				if (type == 1) return light.color.a * light.params.w;
+				if (type == 1) return light.color.a * light.params.w * get_light_profile(light, dir);
 
-				if (type == 3) return light.color.a * light.params.w * get_spot_shape(light, dir);
+				if (type == 3) return light.color.a * light.params.w * get_spot_shape(light, dir) * get_light_profile(light, dir);
 
 				return 0.0;
 			}
@@ -85,7 +97,7 @@ return [=[
 					}
 
 					L = light_to_pos / dist;
-					attenuation = get_light_distance_attenuation(light, dist, range) * light.params.w;
+					attenuation = get_light_distance_attenuation(light, dist, range) * light.params.w * get_light_profile(light, -L);
 					return true;
 				}
 
@@ -119,7 +131,7 @@ return [=[
 						return false;
 					}
 
-					float cone_attenuation = get_spot_shape(light, from_light / dist);
+					float cone_attenuation = get_spot_shape(light, from_light / dist) * get_light_profile(light, from_light / dist);
 
 					if (cone_attenuation <= 0.0) return false;
 

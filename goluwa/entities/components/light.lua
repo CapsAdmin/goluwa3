@@ -1,5 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local Color = import("goluwa/structs/color.lua")
+local ies = import("goluwa/render3d/lighting/ies.lua")
 local Light = objects.CreateTemplate("light")
 Light.instances = {}
 Light.emissive_lights = setmetatable({}, {__mode = "k"})
@@ -13,6 +14,7 @@ Light.Network = {
 	GlowRadius = {"number", 0.5, "reliable"},
 	OcclusionMap = {"boolean", 0.5, "reliable"},
 	Visible = {"boolean", 0.5, "reliable"},
+	Profile = {"string", 0.5, "reliable"},
 }
 Light:StartStorable()
 Light:GetSet("Color", Color(1, 1, 1, 1))
@@ -24,7 +26,13 @@ Light:GetSet("QuadraticFalloff", 1, {validate = "number"})
 Light:GetSet("GlowRadius", 0, {validate = "number"})
 Light:GetSet("OcclusionMap", true)
 Light:GetSet("Visible", true)
+Light:GetSet("Profile", "", {callback = "InvalidateProfile"})
 Light:EndStorable()
+
+function Light:InvalidateProfile()
+	self.profile = self.Profile ~= "" and ies.Load(self.Profile) or nil
+	self.cone_share = nil
+end
 
 local function remove_instance(self)
 	local instances = Light.instances
@@ -90,7 +98,7 @@ function Light:SetPhotometricAmount(amount)
 end
 
 function Light:GetEmissionSolidAngle()
-	return 4 * math.pi
+	return self.profile and self.profile.integral or 4 * math.pi
 end
 
 function Light:GetInverseEmissionSolidAngle()
