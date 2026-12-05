@@ -83,6 +83,7 @@ function froxel_fog.EnsureResources()
 	-- the halo: forward scattered light from the froxel lights per froxel column, and a pyramid of box averages of it laid out like a mip chain (level 1 right of level 0, each further level below the last)
 	for _, info in ipairs{
 		{"halo", width, height},
+		{"halo_resolved", width, height},
 		{
 			"halo_pyramid",
 			width + math.ceil(width / 2),

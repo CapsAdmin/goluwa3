@@ -71,7 +71,7 @@ froxel_lights.filter = pvars.Setup2{
 froxel_lights.halo = pvars.Setup2{
 	key = "fog_lights_halo",
 	default = false,
-	help = "the froxel lights' light that scattered forward on its way to the camera reaches it from near where it came from: a glow around lights in dense fog, as wide as the fog between them and the camera is thick. made for fog_lights_multiple_scattering spread or off; the octaves were fitted with part of it in them",
+	help = "the froxel lights' light that scattered forward on its way to the camera reaches it from near where it came from: a glow around lights in dense fog, spread over the screen by the fog's phase. with fog_lights_multiple_scattering spread it holds only the turns the spread volume's cells are too coarse for; made for spread or off, the octaves were fitted with part of it in them",
 }
 froxel_lights.spread_size = pvars.Setup2{
 	key = "fog_lights_spread_size",
@@ -1391,6 +1391,17 @@ froxel_lights.filter_pass = {
 		}
 	]],
 }
+
+-- the radius of the sphere as large as a spread cell: light scattered within it is spread evenly over the cell
+function froxel_lights.GetSpreadCellRadius()
+	return (
+			3 / (
+				4 * math.pi
+			)
+		) ^ (
+			1 / 3
+		) * froxel_lights.spread_extent:Get() / froxel_lights.spread_size:Get()
+end
 
 function froxel_lights.IsSpreading()
 	return froxel_lights.IsActive() and froxel_lights.multiple_scattering:Get() == "spread"
