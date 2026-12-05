@@ -914,7 +914,11 @@ local passes = {
 							specular *= in_vertex_color.rgb / max(max(in_vertex_color.r, max(in_vertex_color.g, in_vertex_color.b)), 1e-4) * in_vertex_color.a;
 						}
 
-						vec3 added = emission + specular;
+						vec3 diffuse = DisplayReferred ? vec3(0.0) : (direct_diffuse + ambient_diffuse) * get_pre_exposure();
+
+						if (VertexTint) diffuse *= in_vertex_color.rgb * in_vertex_color.a;
+
+						vec3 added = emission + diffuse + specular;
 						set_color(vec4(0.0));
 						set_motion(vec4(0.0));
 						set_additive(vec4(min(added * fog_transmittance, vec3(65504.0)), 0.0) * transmittance);
