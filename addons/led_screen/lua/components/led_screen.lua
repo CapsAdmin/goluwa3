@@ -27,6 +27,7 @@ META:GetSet("ColorMode", "full")
 META:GetSet("ColorDepth", 8)
 META:GetSet("MonoColor", Color(1, 0.12, 0.04, 1))
 META:GetSet("Brightness", 1000, {callback = "OnBrightnessChanged"})
+META:GetSet("EmissiveLight", nil, {callback = "OnEmissiveLightChanged"})
 META:GetSet("UpdateRate", 30)
 META:GetSet("Enabled", true)
 META:EndStorable()
@@ -150,6 +151,10 @@ function META:OnBrightnessChanged()
 	end
 end
 
+function META:OnEmissiveLightChanged()
+	if self.material then self.material:SetEmissiveLight(self.EmissiveLight) end
+end
+
 local function release_canvases(self)
 	for _, layer in ipairs(self.layers or {}) do
 		if type(layer) == "table" and layer.canvas then
@@ -256,6 +261,7 @@ function META:Build()
 	self.material:SetMetallicMultiplier(0)
 	self.material:SetEmissiveTexture(self.display)
 	self.material:SetEmissiveTextureIsColor(true)
+	self.material:SetEmissiveLight(self.EmissiveLight)
 	self.material:SetReactive(1)
 	self:OnBrightnessChanged()
 	self.face = shapes.Polygon{

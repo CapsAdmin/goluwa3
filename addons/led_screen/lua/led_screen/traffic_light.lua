@@ -10,6 +10,10 @@ traffic_light.COLORS = {
 	yellow = {1, 0.45, 0},
 	green = {0, 1, 0.55},
 }
+traffic_light.COUNTDOWN_LUMINANCE = 5000
+traffic_light.INTENSITY = 300
+traffic_light.BEAM_INNER = 6
+traffic_light.BEAM_OUTER = 25
 local SLOT = 0.36
 local DEPTH = 0.22
 local LAMP_LEDS = 22
@@ -51,6 +55,10 @@ end
 local Head = {}
 Head.__index = Head
 
+local function lamp_brightness(luminance, color)
+	return luminance / Color(color[1] ^ 2.2, color[2] ^ 2.2, color[3] ^ 2.2, 1):GetLuminance()
+end
+
 function traffic_light.Head(config)
 	local self = setmetatable({lamps = {}, counters = {}}, Head)
 	local slots = config.slots
@@ -86,7 +94,7 @@ function traffic_light.Head(config)
 					ModuleColumns = COUNTDOWN.columns,
 					ModuleRows = COUNTDOWN.rows,
 					CaseDepth = 0,
-					Brightness = config.brightness or 4000,
+					Brightness = lamp_brightness(traffic_light.COUNTDOWN_LUMINANCE, traffic_light.COLORS.red),
 				}
 			)
 			screen:SetMask(segments.Mask(COUNTDOWN))
@@ -95,6 +103,27 @@ function traffic_light.Head(config)
 			table.insert(self.counters, counter)
 		else
 			local color = traffic_light.COLORS[slot.color]
+			local mask = lamp_mask(slot.arrow)
+			local lit = 0
+
+			for y = 0, LAMP_LEDS - 1 do
+				for x = 0, LAMP_LEDS - 1 do
+					if mask(x, y) then lit = lit + 1 end
+				end
+			end
+
+			local beam = Entity.New{Name = "traffic_light_beam", Parent = ent}
+			beam:AddComponent("transform")
+			beam.transform:SetPosition(Vec3(0, 0, 0.02))
+			beam.transform:SetRotation(QuatDeg3(-(config.beam_pitch or 2), 180, 0))
+			local light = beam:AddComponent("light_spot")
+			light:SetColor(Color(color[1] ^ 2.2, color[2] ^ 2.2, color[3] ^ 2.2, 1))
+			light:SetInnerCone(traffic_light.BEAM_INNER)
+			light:SetOuterCone(traffic_light.BEAM_OUTER)
+			light:SetLumen((config.intensity or traffic_light.INTENSITY) * light:GetEmissionSolidAngle())
+			light:SetSourceRadius(0.1)
+			light:SetVisible(false)
+			table.insert(self.lamps, {color = slot.color, light = light})
 			local screen = ent:AddComponent(
 				"led_screen",
 				{
@@ -105,10 +134,11 @@ function traffic_light.Head(config)
 					ModuleColumns = LAMP_LEDS,
 					ModuleRows = LAMP_LEDS,
 					CaseDepth = 0,
-					Brightness = config.brightness or 4000,
+					Brightness = lamp_brightness(1 / (lit * LAMP_PITCH * LAMP_PITCH), color),
+					EmissiveLight = light,
 				}
 			)
-			screen:SetMask(lamp_mask(slot.arrow))
+			screen:SetMask(mask)
 			screen:SetLayers{
 				function(w, h)
 					if self.state == slot.color then
@@ -132,7 +162,13 @@ function traffic_light.Head(config)
 end
 
 function Head:Set(color)
+	if self.state == color then return end
+
 	self.state = color
+
+	for _, lamp in ipairs(self.lamps) do
+		lamp.light:SetVisible(lamp.color == color)
+	end
 end
 
 function Head:SetCountdown(value, color)
