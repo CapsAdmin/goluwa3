@@ -1,4 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
+local Vec2 = import("goluwa/structs/vec2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local shapes = import("goluwa/entities/shapes.lua")
@@ -49,6 +50,56 @@ local function lamp_mask(arrow)
 		return segment_distance(px, py, -7, 0, 7, 0) <= 1.1 or
 			segment_distance(px, py, -7, 0, -1, -6) <= 1.1 or
 			segment_distance(px, py, -7, 0, -1, 6) <= 1.1
+	end
+end
+
+-- a cutaway visor: a cowl around the top and sides of a lamp, deepest on top and open below, so the lamp is seen from the road and sunlight from above does not wash it out
+local VISOR_RADIUS = 0.165
+local VISOR_THICKNESS = 0.006
+local VISOR_DEPTH = 0.25
+local VISOR_LIP = 0.06
+local VISOR_FROM = math.rad(-35)
+local VISOR_TO = math.rad(215)
+local VISOR_SEGMENTS = 16
+
+local function visor_triangle(poly, a, b, c, normal)
+	if (b - a):GetCross(c - a):GetDot(normal) > 0 then b, c = c, b end
+
+	poly:AddVertex{pos = a, uv = Vec2(0, 0), normal = normal}
+	poly:AddVertex{pos = b, uv = Vec2(0, 0), normal = normal}
+	poly:AddVertex{pos = c, uv = Vec2(0, 0), normal = normal}
+end
+
+local function build_visor(poly)
+	local lowest = math.sin(VISOR_FROM)
+
+	local function rim(i, radius)
+		local angle = VISOR_FROM + (VISOR_TO - VISOR_FROM) * i / VISOR_SEGMENTS
+		local depth = VISOR_LIP + (VISOR_DEPTH - VISOR_LIP) * (math.sin(angle) - lowest) / (1 - lowest)
+		local x, y = math.cos(angle) * radius, math.sin(angle) * radius
+		return Vec3(x, y, 0),
+		Vec3(x, y, depth),
+		Vec3(math.cos(angle), math.sin(angle), 0)
+	end
+
+	for i = 0, VISOR_SEGMENTS - 1 do
+		local outer_back_a, outer_front_a, normal_a = rim(i, VISOR_RADIUS + VISOR_THICKNESS)
+		local outer_back_b, outer_front_b, normal_b = rim(i + 1, VISOR_RADIUS + VISOR_THICKNESS)
+		local inner_back_a, inner_front_a = rim(i, VISOR_RADIUS)
+		local inner_back_b, inner_front_b = rim(i + 1, VISOR_RADIUS)
+		local outward = (normal_a + normal_b):GetNormalized()
+		visor_triangle(poly, outer_back_a, outer_front_a, outer_front_b, outward)
+		visor_triangle(poly, outer_back_a, outer_front_b, outer_back_b, outward)
+		visor_triangle(poly, inner_back_a, inner_front_a, inner_front_b, -outward)
+		visor_triangle(poly, inner_back_a, inner_front_b, inner_back_b, -outward)
+		local front = (
+			outer_front_b - outer_front_a
+		):GetCross(inner_front_a - outer_front_a):GetNormalized()
+
+		if front.z < 0 then front = -front end
+
+		visor_triangle(poly, outer_front_a, inner_front_a, inner_front_b, front)
+		visor_triangle(poly, outer_front_a, inner_front_b, outer_front_b, front)
 	end
 end
 
@@ -147,13 +198,12 @@ function traffic_light.Head(config)
 					end
 				end,
 			}
-			shapes.Box{
+			shapes.Polygon{
 				Name = "traffic_light_visor",
 				Parent = ent,
-				Position = Vec3(0, 0.165, 0.08),
-				Size = Vec3(0.32, 0.012, 0.16),
+				Polygon = build_visor,
 				Material = HOUSING,
-				Collision = false,
+				RigidBody = false,
 			}
 		end
 	end
