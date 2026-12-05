@@ -201,9 +201,22 @@ function material.ApplyXenFoliage(self, info)
 	self:SetDiffuseTransmission(XEN_TRANSMISSION)
 end
 
--- vr_glass is a refractive pane whose GlassTintColor is what survives a pane; the additive variant only glows
+-- vr_glass is a refractive pane whose GlassTintColor is what survives a pane; the additive variant adds its lit
+-- surface and g_vEmissiveColor over what is behind it
 function material.ApplyGlass(self, info)
-	if info.additive then return end
+	if info.additive then
+		local emissive = info.vectors.g_vEmissiveColor or {0, 0, 0}
+		local strength = info.floats.g_flEmissiveStrength or 0.5
+		self:SetEmissiveMultiplier(
+			Color(
+				math.srgb_to_linear(emissive[1]) * strength,
+				math.srgb_to_linear(emissive[2]) * strength,
+				math.srgb_to_linear(emissive[3]) * strength,
+				1
+			)
+		)
+		return
+	end
 
 	local tint = info.vectors.GlassTintColor
 
@@ -427,7 +440,7 @@ function material.FromVMAT(path)
 
 	if info.additive then
 		self:SetAdditive(true)
-		self:SetDisplayReferred(true)
+		self:SetDisplayReferred(not info.glass)
 	end
 
 	if ints.F_UNLIT == 1 and info.translucent then self:SetUnlit(true) end
