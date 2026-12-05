@@ -2,16 +2,20 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
-local froxel_visibility = import("goluwa/render3d/media/froxel_visibility.lua")
+local froxel_media_light = import("goluwa/render3d/media/froxel_media_light.lua")
 local medium_lighting = {}
 
 -- every medium that lights by medium_lighting carries this field, and WriteLightsBlock fills it
-function medium_lighting.GetVisibilityBlockField()
-	return {"froxel_visibility", froxel_visibility.GetBlockLayout()}
+function medium_lighting.GetFroxelLightBlockField()
+	return {"froxel_light", froxel_media_light.GetBlockLayout()}
 end
 
-function medium_lighting.WriteVisibilityBlock(self, block)
-	froxel_visibility.WriteBlock(self, block.froxel_visibility)
+function medium_lighting.WriteFroxelLightBlock(self, block)
+	froxel_media_light.WriteBlock(self, block.froxel_light)
+end
+
+function medium_lighting.GetFroxelLightGLSL(data_block)
+	return froxel_media_light.GetGLSL(data_block .. ".froxel_light")
 end
 
 function medium_lighting.GetSunHelpersGLSL(data_block)
@@ -44,7 +48,7 @@ function medium_lighting.WriteLightsBlock(self, block)
 	block.lights = scene_lights.GetAddress(lights)
 	block.light_count = #lights
 	scene_lights.WriteShadowBlock(self, block.shadows, lights)
-	medium_lighting.WriteVisibilityBlock(self, block)
+	medium_lighting.WriteFroxelLightBlock(self, block)
 	atmosphere.WriteBlock(
 		self,
 		block,
@@ -55,7 +59,7 @@ function medium_lighting.WriteLightsBlock(self, block)
 end
 
 function medium_lighting.GetLightVisibilityGLSL(data_block)
-	return froxel_visibility.GetGLSL(data_block .. ".froxel_visibility") .. [[
+	return medium_lighting.GetFroxelLightGLSL(data_block) .. [[
 		float calculateLocalDirectionalMediumShadow(vec3 world_pos, vec3 light_dir) {
 			int shadow_map_idx = ]] .. data_block .. [[.shadows.local_directional_shadow_map_index;
 
@@ -149,6 +153,28 @@ function medium_lighting.GetLocalLightsGLSL(data_block, limit, options)
 		) .. [[;
 			}
 			}
+			]] .. (
+			(
+				options.emitters == nil and
+				options.visibility ~= false or
+				options.emitters
+			) and
+			[[
+			// the emitters' light from the froxel lights, under this medium's phase at its mean direction, pulled toward no direction as far as it comes from all around
+			vec3 emitter_direction;
+			float emitter_alignment;
+			vec3 emitter_light = froxel_emitter_light(world_pos, emitter_direction, emitter_alignment);
+
+			if (dot(emitter_light, emitter_light) > 0.0) {
+				float mu = emitter_alignment * dot(ray_dir, emitter_direction);
+				result += emitter_light * ]] .. (
+				options.phase or
+				"phase_henyey_greenstein(mu, g)"
+			) .. [[;
+			}
+			]] or
+			""
+		) .. [[
 
 			return result;
 		}

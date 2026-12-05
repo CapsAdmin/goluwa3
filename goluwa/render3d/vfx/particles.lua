@@ -585,7 +585,7 @@ function particles.BuildSimulationPasses()
 				post_source.pre_exposure_block,
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
-				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetVisibilityBlockField(),
+				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
 				atmosphere.GetBlockLayout(),
 				light_occlusion.GetBlockLayout(),
 				surface_weather.block,

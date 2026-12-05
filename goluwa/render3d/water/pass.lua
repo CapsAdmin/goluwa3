@@ -809,7 +809,7 @@ list.insert(
 					water_field.GetFields(),
 					surf.GetFields(),
 					medium_surface.block,
-					{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetVisibilityBlockField(),
+					{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
 					post_source.pre_exposure_block,
 					RAY_QUERY and scene_hits.block or nil,
 					RAY_QUERY and atmosphere.GetBlockLayout() or nil,
@@ -860,7 +860,7 @@ list.insert(
 					block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(lights)
 					directional_shadows.GetPrimarySunColor(lights):CopyToFloatPointer(block.primary_sun_color)
 					scene_lights.WriteShadowBlock(self, block.shadows, lights)
-					medium_lighting.WriteVisibilityBlock(self, block)
+					medium_lighting.WriteFroxelLightBlock(self, block)
 					write_ocean(self, block)
 					water_field.WriteBlock(self, block, water.GetOcean().ShoalDepth)
 					surf.WriteBlock(self, block)

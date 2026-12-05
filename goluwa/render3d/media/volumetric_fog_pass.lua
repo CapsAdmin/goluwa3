@@ -494,7 +494,7 @@ local scatter_pass = {
 				{"light_count", "int"},
 				{"emitter_count", "int"},
 				{"froxel_lights", "int"},
-				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetVisibilityBlockField(),
+				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
 				atmosphere.GetBlockLayout(),
 				unpack(light_occlusion.GetBlockLayout()),
 			},
@@ -541,6 +541,7 @@ local scatter_pass = {
 			LOCAL_LIGHT_LIMIT,
 			{
 				visibility = false,
+				emitters = true,
 				name = "get_volume_light_scattering",
 				attenuation = "optical_range_tint(optical_ranges.z, optical_ranges.w, world_pos, L, max(dist, 0.0), false, false, false)",
 			}
@@ -964,7 +965,7 @@ local composite_pass = {
 				{"gi_screen_tex", "int"},
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
-				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetVisibilityBlockField(),
+				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
 				atmosphere.GetBlockLayout(),
 				post_source.pre_exposure_block,
 				{"cloud_view_tex", "int"},

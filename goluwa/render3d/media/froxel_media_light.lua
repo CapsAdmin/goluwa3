@@ -1,0 +1,123 @@
+local system = import("goluwa/system.lua")
+local render3d = import("goluwa/render3d/render3d.lua")
+local froxel_fog = import("goluwa/render3d/media/froxel_fog.lua")
+-- what the froxel lights know about light in the froxel grid, for any medium: how much of the local lights' light gets past the scene (shadowed over unshadowed, filtered along the brightest light's line), and the emitters' light arriving before any medium scatters it with where it comes from. froxel_lights publishes it; it is read at a world point with the camera it was made with, so a pass that runs before the fog reads last frame's
+local froxel_media_light = {}
+-- a 2D atlas of the slices, so any pass reads it through the bindless 2D textures
+froxel_media_light.COLUMNS = 8
+local published = {}
+
+function froxel_media_light.Publish(visibility, incident, direction, cell_width, cell_height)
+	published.visibility = visibility
+	published.incident = incident
+	published.direction = direction
+	published.cell_width = cell_width
+	published.cell_height = cell_height
+	published.view = render3d.GetCamera():BuildViewMatrix():Copy()
+	published.projection = render3d.GetCamera():BuildUnjitteredProjectionMatrix():Copy()
+	published.frame = system.GetFrameNumber()
+end
+
+function froxel_media_light.GetBlockLayout()
+	return {
+		{"visibility_tex", "int"},
+		{"incident_tex", "int"},
+		{"direction_tex", "int"},
+		{"view", "mat4"},
+		{"projection", "mat4"},
+		{"params", "vec4"},
+		{"grid", "vec4"},
+	}
+end
+
+function froxel_media_light.WriteBlock(self, block)
+	if not published.frame or system.GetFrameNumber() - published.frame > 1 then
+		block.visibility_tex = -1
+		block.incident_tex = -1
+		block.direction_tex = -1
+		return
+	end
+
+	block.visibility_tex = self:GetTextureIndex(published.visibility)
+	block.incident_tex = self:GetTextureIndex(published.incident)
+	block.direction_tex = self:GetTextureIndex(published.direction)
+	published.view:CopyToFloatPointer(block.view)
+	published.projection:CopyToFloatPointer(block.projection)
+	block.params[0] = froxel_fog.DEPTH_KNEE * render3d.GetCamera():GetScale()
+	block.params[1] = froxel_fog.FAR
+	block.params[2] = froxel_fog.SLICES
+	block.params[3] = froxel_media_light.COLUMNS
+	block.grid[0] = published.cell_width
+	block.grid[1] = published.cell_height
+	block.grid[2] = published.visibility:GetWidth()
+	block.grid[3] = published.visibility:GetHeight()
+end
+
+function froxel_media_light.GetGLSL(block)
+	return (([[
+		// the two atlas points around a world point and the weight between them, false outside the grid
+		bool froxel_media_light_coords(vec3 world_pos, out vec2 uv0, out vec2 uv1, out float t) {
+			vec4 clip = @B.projection * @B.view * vec4(world_pos, 1.0);
+
+			if (!(clip.w > 0.0)) return false;
+
+			vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+
+			if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return false;
+
+			float slices = @B.params.z;
+			float s = slices * log(1.0 + clip.w / @B.params.x) / log(1.0 + @B.params.y / @B.params.x) - 0.5;
+
+			if (s < -0.5 || s > slices - 0.5) return false;
+
+			vec2 cell_size = @B.grid.xy;
+			vec2 cell = clamp(uv * cell_size, vec2(0.5), cell_size - 0.5);
+			float z0 = clamp(floor(s), 0.0, slices - 1.0);
+			float z1 = min(z0 + 1.0, slices - 1.0);
+			uv0 = (vec2(mod(z0, @B.params.w), floor(z0 / @B.params.w)) * cell_size + cell) / @B.grid.zw;
+			uv1 = (vec2(mod(z1, @B.params.w), floor(z1 / @B.params.w)) * cell_size + cell) / @B.grid.zw;
+			t = clamp(s - z0, 0.0, 1.0);
+			return true;
+		}
+
+		// how much of the local lights' light gets here past the scene, -1 outside the grid or behind a surface, where the caller falls back to its own visibility
+		float froxel_light_visibility(vec3 world_pos) {
+			vec2 uv0;
+			vec2 uv1;
+			float t;
+
+			if (@B.visibility_tex < 0 || !froxel_media_light_coords(world_pos, uv0, uv1, t)) return -1.0;
+
+			vec2 v = mix(textureLod(TEXTURE(@B.visibility_tex), uv0, 0.0).rg, textureLod(TEXTURE(@B.visibility_tex), uv1, 0.0).rg, t);
+			return v.y > 0.5 ? v.x / v.y : -1.0;
+		}
+
+		// the emitters' light arriving here before any medium scatters it, its mean direction toward the emitters, and how much it comes from that direction (1) rather than from all around (0)
+		vec3 froxel_emitter_light(vec3 world_pos, out vec3 direction, out float alignment) {
+			direction = vec3(0.0, 1.0, 0.0);
+			alignment = 0.0;
+			vec2 uv0;
+			vec2 uv1;
+			float t;
+
+			if (@B.incident_tex < 0 || !froxel_media_light_coords(world_pos, uv0, uv1, t)) return vec3(0.0);
+
+			float valid = mix(textureLod(TEXTURE(@B.visibility_tex), uv0, 0.0).g, textureLod(TEXTURE(@B.visibility_tex), uv1, 0.0).g, t);
+
+			if (!(valid > 0.5)) return vec3(0.0);
+
+			vec3 light = mix(textureLod(TEXTURE(@B.incident_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.incident_tex), uv1, 0.0).rgb, t) / valid;
+			vec3 summed = mix(textureLod(TEXTURE(@B.direction_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.direction_tex), uv1, 0.0).xyz, t) / valid;
+			float length_summed = length(summed);
+
+			if (length_summed > 0.0) {
+				direction = summed / length_summed;
+				alignment = clamp(length_summed / max(dot(light, vec3(0.2126, 0.7152, 0.0722)), 1e-30), 0.0, 1.0);
+			}
+
+			return light;
+		}
+	]]):gsub("@B", block))
+end
+
+return froxel_media_light

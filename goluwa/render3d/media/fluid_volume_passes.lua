@@ -188,7 +188,7 @@ fluid_volume_passes.view = {
 				{"water_distance_tex", "int"},
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
-				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetVisibilityBlockField(),
+				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
 				atmosphere.GetBlockLayout(),
 			},
 			Write = function(self, block)
@@ -234,11 +234,12 @@ fluid_volume_passes.view = {
 		float get_medium_light_visibility(int i, lights_t light, vec3 world_pos, vec3 L) {
 			return 1.0;
 		}
-	]] .. medium_lighting.GetLocalLightsGLSL(
+	]] .. medium_lighting.GetFroxelLightGLSL("fluid_data") .. medium_lighting.GetLocalLightsGLSL(
 			"fluid_data",
 			LOCAL_LIGHT_LIMIT,
 			{
 				visibility = false,
+				emitters = true,
 				name = "get_fluid_light_scattering",
 				params = "float g, fluid_record fv, vec4 slot_depth, vec4 slot_visibility",
 				attenuation = "fluid_light_slot_transmittance(fv, slot_depth, slot_visibility, i)",
