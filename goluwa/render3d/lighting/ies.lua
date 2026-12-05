@@ -270,6 +270,11 @@ end
 do
 	local cache = {}
 
+	function ies.Define(name, data)
+		cache[name] = ies.Build(data)
+		return cache[name]
+	end
+
 	function ies.Load(path)
 		local profile = cache[path]
 
