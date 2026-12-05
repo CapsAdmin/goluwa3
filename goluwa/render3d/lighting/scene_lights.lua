@@ -80,6 +80,7 @@ function scene_lights.GetLightGLSLCode()
 				vec4 params;
 				vec4 falloff;
 				ivec4 slots;
+				vec4 shape;
 			};
 
 			layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer SceneLights { lights_t l[]; };
@@ -167,6 +168,8 @@ function scene_lights.GetLightGLSLCode()
 					if (cosine <= outer_cone) return false;
 
 					float cone_attenuation = smoothstep(outer_cone, inner_cone, cosine);
+
+					if (light.shape.w >= 0.0) cone_attenuation *= 1.0 - smoothstep(-light.shape.w, light.shape.w, dot(from_light / dist, light.shape.xyz));
 					L = normalize(light.position.xyz - world_pos);
 					attenuation = cone_attenuation * get_light_distance_attenuation(light, dist, range) * light.params.w;
 					return true;
@@ -185,6 +188,7 @@ do
 		float params[4];
 		float falloff[4];
 		int32_t slots[4];
+		float shape[4];
 	}]])
 	local LightRecordArray = ffi.typeof("$[?]", LightRecord)
 	local Uint32Pointer = ffi.typeof("const uint32_t*")
@@ -194,6 +198,9 @@ do
 	local light_direction = Vec3()
 	local light_forward = orientation.FORWARD_VECTOR
 	local light_backward = -orientation.FORWARD_VECTOR
+	local cutoff_normal = Vec3()
+	local cutoff_local = Vec3()
+	local CUTOFF_SOFTNESS = math.sin(math.rad(0.25))
 	local uploads = setmetatable({}, {__mode = "k"})
 
 	local function write_record(data, light, index)
@@ -230,6 +237,17 @@ do
 			data.params[0] = light:GetEffectiveRange()
 			data.params[1] = math.cos(math.rad(light.InnerCone))
 			data.params[2] = math.cos(math.rad(light.OuterCone))
+
+			if light.Cutoff then
+				local angle = math.rad(light.CutoffAngle)
+				local up, forward = orientation.UP_VECTOR, orientation.FORWARD_VECTOR
+				local c, sn = math.cos(angle), math.sin(angle)
+				cutoff_local.x = up.x * c - forward.x * sn
+				cutoff_local.y = up.y * c - forward.y * sn
+				cutoff_local.z = up.z * c - forward.z * sn
+				Quat.SetVecMul(cutoff_normal, light_rotation, cutoff_local):CopyToFloatPointer(data.shape)
+				data.shape[3] = CUTOFF_SOFTNESS
+			end
 		else
 			error("Unknown light type: " .. tostring(light.Type), 2)
 		end
@@ -240,6 +258,8 @@ do
 		data.color[2] = light.Color.b * color_scale
 		data.color[3] = light:GetPhotometricAmount()
 		data.params[3] = light:GetInverseEmissionSolidAngle()
+		if light.Type ~= "light_spot" or not light.Cutoff then data.shape[3] = -1 end
+
 		data.slots[0] = light_occlusion.GetMapLayer(index, light)
 		data.slots[1] = -1
 		data.slots[2] = -1
