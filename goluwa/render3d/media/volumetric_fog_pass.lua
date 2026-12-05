@@ -24,6 +24,7 @@ local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local fluid_volumes = import("goluwa/render3d/media/fluid_volumes.lua")
 local fluid_volume_passes = import("goluwa/render3d/media/fluid_volume_passes.lua")
 local froxel_lights = import("goluwa/render3d/media/froxel_lights.lua")
+local media_reference = import("goluwa/render3d/media/media_reference.lua")
 local LOCAL_LIGHT_LIMIT = 8
 local BINDING_LIGHT_GRID = 7
 local BINDING_SCENE = 8
@@ -494,7 +495,8 @@ local scatter_pass = {
 				{"light_count", "int"},
 				{"emitter_count", "int"},
 				{"froxel_lights", "int"},
-				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
+				{"shadows", scene_lights.BuildShadowsBlockLayout()},
+				medium_lighting.GetFroxelLightBlockField(),
 				atmosphere.GetBlockLayout(),
 				unpack(light_occlusion.GetBlockLayout()),
 			},
@@ -503,7 +505,7 @@ local scatter_pass = {
 				block.froxel_size[1] = froxels.height
 				block.frame = system.GetFrameNumber()
 				write_water_distance_texture(self, block, "water_distance_tex")
-				block.froxel_lights = froxel_lights.IsActive() and 1 or 0
+				block.froxel_lights = media_reference.IsShown() and 2 or froxel_lights.IsActive() and 1 or 0
 				block.emitter_count = scene_emitters.GetActiveCount()
 				medium_lighting.WriteLightsBlock(self, block)
 				light_occlusion.WriteOcclusionBlock(block)
@@ -644,10 +646,11 @@ local scatter_pass = {
 
 			scattering += direct_sum / max(direct_weight, 1e-6);
 
-			if (froxel_data.froxel_lights != 0) {
+			if (froxel_data.froxel_lights == 1) {
 				vec4 lights = textureLod(froxel_lights_volume, vec3(uv, (float(id.z) + 0.5 + jitter.z) / FROXEL_SLICES), 0.0);
 				scattering += lights.rgb / max(lights.a, 1e-3);
 			}
+
 
 			for (int i = 0; i < fluid_counts.x; i++) {
 				fluid_record v = fluid_records[i];
@@ -965,7 +968,8 @@ local composite_pass = {
 				{"gi_screen_tex", "int"},
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
-				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
+				{"shadows", scene_lights.BuildShadowsBlockLayout()},
+				medium_lighting.GetFroxelLightBlockField(),
 				atmosphere.GetBlockLayout(),
 				post_source.pre_exposure_block,
 				{"cloud_view_tex", "int"},
@@ -973,6 +977,7 @@ local composite_pass = {
 				{"frame", "int"},
 				{"fluid_scatter_tex", "int"},
 				{"fluid_transmittance_tex", "int"},
+				{"media_reference_tex", "int"},
 			},
 			Write = function(self, block)
 				local cloud_view, cloud_view_depth = clouds.GetViewTextures()
@@ -993,6 +998,7 @@ local composite_pass = {
 				write_water_distance_texture(self, block, "water_distance_tex")
 				write_gi_screen_texture(self, block, "gi_screen_tex")
 				medium_lighting.WriteLightsBlock(self, block)
+				media_reference.WriteCompositeBlock(self, block, "media_reference_tex")
 				return block
 			end,
 		},
@@ -1016,7 +1022,7 @@ local composite_pass = {
 				float t = ray_sphere_intersect(get_atmosphere_camera_origin(fog_data.camera_position.xyz), dir, PLANET_RADIUS).x;
 				return t > 0.0 ? t : 1e30;
 			}
-		]] .. froxel_fog.GetSliceGLSL("fog_data") .. froxel_fog.GetViewDirGLSL("fog_data") .. screen_reconstruct.GetViewDepthGLSL("fog_data") .. froxel_fog.GetGLSL("fog_data") .. post_source.GetPreExposureGLSL("fog_data") .. [[
+		]] .. froxel_fog.GetSliceGLSL("fog_data") .. froxel_fog.GetViewDirGLSL("fog_data") .. screen_reconstruct.GetViewDepthGLSL("fog_data") .. froxel_fog.GetGLSL("fog_data") .. post_source.GetPreExposureGLSL("fog_data") .. media_reference.GetCompositeGLSL("fog_data") .. [[
 			vec3 integrate_air(vec3 origin, vec3 dir, float t_near, float t_far, vec3 primary_dir, int steps, out vec3 view_transmittance) {
 				vec3 scattered = integrate_scattering(origin, dir, t_near, t_far, primary_dir, steps, vec2(1.0), 1.0, view_transmittance);
 
@@ -1151,7 +1157,7 @@ local composite_pass = {
 						behind_scattered = front_transmittance * integrate_air(origin, sky_dir, cloud_km, edge, sun_dir, 24, after_transmittance);
 					}
 
-					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb;
+					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb + media_reference_inscatter(in_uv, hit_distance) / pre_exposure;
 				} else {
 					float froxel_distance = hit_distance;
 
@@ -1177,7 +1183,7 @@ local composite_pass = {
 
 					vec3 fog_transmittance;
 					vec3 fog_scattered = get_volumetric_fog(in_uv, froxel_distance, fog_transmittance);
-					color = scene.rgb * fog_transmittance + fog_scattered * skybox_feel;
+					color = scene.rgb * fog_transmittance + fog_scattered * skybox_feel + media_reference_inscatter(in_uv, hit_distance) / pre_exposure;
 
 					if (fog_data.cloud_view_tex >= 0 && cloud.a < 1.0) {
 						vec3 front_transmittance;
@@ -1217,6 +1223,7 @@ return RenderPass.RegisterPass{
 		gi_pass,
 		froxel_lights.pass,
 		froxel_lights.filter_pass,
+		media_reference.pass,
 		scatter_pass,
 		temporal_pass,
 		integrate_pass,

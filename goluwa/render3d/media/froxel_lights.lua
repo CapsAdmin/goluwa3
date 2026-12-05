@@ -1192,4 +1192,13 @@ froxel_lights.filter_pass = {
 		}
 	]],
 }
+-- what another pass needs to trace the same lights and media, such as media_reference
+froxel_lights.shared = {
+	uniform = uniform,
+	pre_draw = pre_draw,
+	descriptor_sets = descriptor_sets,
+	declarations = DECLARATIONS,
+	glsl = COMMON_GLSL,
+	emitters_binding = BINDING_EMITTERS,
+}
 return froxel_lights
