@@ -530,7 +530,7 @@ local FROXEL_GLSL = [[
 froxel_lights.pass = {
 	Name = "froxel_lights",
 	ComputePass = true,
-	IsEnabled = froxel_lights.IsFroxel,
+	IsEnabled = froxel_lights.IsActive,
 	StorageImages = {
 		{
 			Name = "history_a",
@@ -836,7 +836,7 @@ froxel_lights.pass = {
 froxel_lights.filter_pass = {
 	Name = "froxel_lights_filter",
 	ComputePass = true,
-	IsEnabled = froxel_lights.IsFroxel,
+	IsEnabled = froxel_lights.IsActive,
 	StorageImages = {
 		{
 			Name = "in_a",
