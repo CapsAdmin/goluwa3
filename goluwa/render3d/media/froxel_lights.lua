@@ -16,6 +16,7 @@ local froxel_media_light = import("goluwa/render3d/media/froxel_media_light.lua"
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
+local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local froxel_lights = {}
 local BINDING_SCENE = 8
 local BINDING_EMITTERS = 13
@@ -410,7 +411,7 @@ end
 local DECLARATIONS = scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS) .. [[
 	layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
 ]]
-local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. glsl_common.GetPhaseGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. "#define SCENE_HIT_SKY_RAYS 1\n#define SCENE_HIT_EMISSION false\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("froxel_lights_data") .. atmosphere.GetGLSLDefines("froxel_lights_data", "froxel_lights_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("froxel_lights_data") .. scene_emitters.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_lights_data") .. froxel_fog.GetViewDirGLSL("froxel_lights_data") .. froxel_fog.GetGLSL("froxel_lights_data") .. [[
+local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. glsl_common.GetPhaseGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. "#define SCENE_HIT_SKY_RAYS 1\n#define SCENE_HIT_EMISSION false\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("froxel_lights_data") .. atmosphere.GetGLSLDefines("froxel_lights_data", "froxel_lights_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("froxel_lights_data") .. ray_materials.GetShadowRayGLSL() .. scene_emitters.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_lights_data") .. froxel_fog.GetViewDirGLSL("froxel_lights_data") .. froxel_fog.GetGLSL("froxel_lights_data") .. [[
 	#define FROXEL_LIGHTS_EMITTER 0x80000000u
 	#define FROXEL_LIGHTS_EMPTY 0xFFFFFFFFu
 	#define FROXEL_LIGHTS_EMITTER_RADIUS 0.05
@@ -454,12 +455,6 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		get_volumetric_fog(clamp(clip.xy / clip.w * 0.5 + 0.5, vec2(0.0), vec2(1.0)), distance(x, froxel_lights_data.camera_position.xyz), transmittance);
 		// a point behind what this view sees reads froxels marked unknown (-1): a negative target turns the MIS weights into gains and a sample's weight grows without bound as it spreads
 		return clamp(dot(transmittance, vec3(1.0 / 3.0)), 0.0, 1.0);
-	}
-
-	vec3 fog_sphere_direction(vec2 u) {
-		float z = 1.0 - 2.0 * u.x;
-		float phi = 6.28318530718 * u.y;
-		return vec3(sqrt(max(1.0 - z * z, 0.0)) * vec2(cos(phi), sin(phi)), z);
 	}
 
 	// light arriving at x from the sample's light, before the medium, the phase and visibility; shadow_target is where a shadow ray goes
@@ -510,7 +505,13 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		attenuation *= core_falloff / max(core_falloff + light.falloff.w * light.falloff.w, 0.0001);
 		radiance = light.color.rgb * light.color.a * attenuation;
 		dist = dot(light.position.xyz - x, L);
-		shadow_target = light.position.xyz + fog_sphere_direction(s.uv) * light.direction.w;
+		// a point on the side of the source sphere that faces x: a point on its far side lies inside whatever the light is mounted in
+		vec3 toward = -L;
+		vec3 T = normalize(cross(abs(toward.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), toward));
+		vec3 B = cross(toward, T);
+		float r = sqrt(s.uv.x);
+		float phi = 6.28318530718 * s.uv.y;
+		shadow_target = light.position.xyz + (T * (r * cos(phi)) + B * (r * sin(phi)) + toward * sqrt(max(1.0 - r * r, 0.0))) * light.direction.w;
 		return true;
 	}
 
@@ -534,7 +535,7 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 	bool fog_shadow_visible(vec3 x, vec3 shadow_target) {
 		vec3 to_target = shadow_target - x;
 		float target_dist = length(to_target);
-		return target_dist <= 1e-4 || scene_hit_visible(x, to_target / target_dist, max(target_dist - max(0.01, target_dist * 0.002), 0.0));
+		return target_dist <= 1e-4 || ray_shadow_visible(x, to_target / target_dist, max(target_dist - max(0.01, target_dist * 0.002), 0.0), ]] .. string.format("0x%02Xu", scene_instances.MASK_LIGHT_BODY) .. [[, false);
 	}
 
 	// the light the sample scatters at x toward a camera looking along dir, as it leaves x: the camera transmittance only enters the multiple scattering octaves, whose extinction is scaled over the whole path
