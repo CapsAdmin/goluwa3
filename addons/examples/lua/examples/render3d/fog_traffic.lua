@@ -9,6 +9,7 @@ local orientation = import("goluwa/render3d/core/orientation.lua")
 local commands = import("goluwa/cli/commands.lua")
 local traffic_light = import("lua/led_screen/traffic_light.lua")
 local shell = import("lua/examples/render3d/fog_scenes/shell.lua")
+local ies = import("goluwa/render3d/lighting/ies.lua")
 import("lua/saved_views.lua").SetScene()
 
 if _G.fog_traffic then _G.fog_traffic:Remove() end
@@ -88,10 +89,19 @@ for _, sx in ipairs{-1, 1} do
 end
 
 local LAMPS = {
-	sodium = {kelvin = 2000, lumen = 12000, height = 10, arm = 2.5},
-	led = {kelvin = 4000, lumen = 13000, height = 9, arm = 2},
+	main = {
+		profile = "ies/eoi_compass_crls_type3_2700k.ies",
+		kelvin = 2700,
+		height = 10,
+		arm = 2.5,
+	},
+	cross = {
+		profile = "ies/eoi_compass_crls_type2_4000k.ies",
+		kelvin = 4000,
+		height = 9,
+		arm = 2,
+	},
 }
-local LAMP_LENS = Vec3(0.3, 0.04, 0.6)
 
 local function street_light(kind, position, toward_road)
 	local lamp = LAMPS[kind]
@@ -114,22 +124,24 @@ local function street_light(kind, position, toward_road)
 		rotation
 	)
 	box(root, "lamp_head", head, Vec3(0.4, 0.12, 0.75), metal, rotation)
+	local profile = ies.Load(lamp.profile)
+	local side = math.sqrt(profile.opening_area)
 	local ent = Entity.New{Name = "street_light", Parent = root}
 	ent:AddComponent("transform")
-	ent.transform:SetPosition(head - UP * 0.12)
-	ent.transform:SetRotation(QuatDeg3(-90, 0, 0))
-	local light = ent:AddComponent("light_spot")
+	ent.transform:SetPosition(head - UP * 0.1)
+	ent.transform:SetRotation(QuatDeg3(-90, yaw_of(toward_road), 0))
+	local light = ent:AddComponent("light_point")
 	light:SetColor(color)
-	light:SetLumen(lamp.lumen)
-	light:SetInnerCone(60)
-	light:SetOuterCone(85)
-	light:SetSourceRadius(0.15)
+	light:SetProfile(lamp.profile)
+	light:SetLumen(profile.lumens)
+	light:SetRange(150)
+	light:SetSourceRadius(side / 2)
 	box(
 		root,
 		"lamp_lens",
-		head - UP * 0.08,
-		LAMP_LENS,
-		lens(color, light, Vec3(LAMP_LENS.x, LAMP_LENS.z, 0)),
+		head - UP * 0.07,
+		Vec3(side, 0.02, side),
+		lens(color, light, Vec3(side, side, 0)),
 		rotation
 	)
 end
@@ -139,13 +151,13 @@ for side = -1, 1, 2 do
 		local x = -120 + i * 30 + (side > 0 and 15 or 0)
 
 		if math.abs(x) > CROSS / 2 + 3 then
-			street_light("sodium", Vec3(x, CURB, side * (MAIN / 2 + 0.8)), Vec3(0, 0, -side))
+			street_light("main", Vec3(x, CURB, side * (MAIN / 2 + 0.8)), Vec3(0, 0, -side))
 		end
 
 		local z = -120 + i * 30 + (side > 0 and 15 or 0)
 
 		if math.abs(z) > MAIN / 2 + 3 then
-			street_light("led", Vec3(side * (CROSS / 2 + 0.8), CURB, z), Vec3(-side, 0, 0))
+			street_light("cross", Vec3(side * (CROSS / 2 + 0.8), CURB, z), Vec3(-side, 0, 0))
 		end
 	end
 end
