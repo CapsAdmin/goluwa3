@@ -238,23 +238,28 @@ local function previous_index()
 	return 3 - current_index()
 end
 
--- the froxel points without the TAA jitter, this frame's and last frame's: the engine's previous projection carries this frame's jitter (for motion vectors), so last frame's jittered point cannot be rebuilt from it, and a point at a shadow edge would flip and read as a change
+-- the froxel points without the TAA jitter, this frame's and last frame's: the engine's previous projection carries this frame's jitter (for motion vectors), so last frame's jittered point cannot be rebuilt from it, and a point at a shadow edge would flip and read as a change. last frame's inverse view is the one written then, not inverted on the gpu: a still camera has to rebuild last frame's points to the bit, or the light compared there differs by rounding and reads as a change
 local write_unjittered_projections
 
 do
 	local frame_written = -1
 	local current = Matrix44()
 	local previous = Matrix44()
+	local current_inv_view = Matrix44()
+	local previous_inv_view = Matrix44()
 
 	function write_unjittered_projections(block)
 		local frame = system.GetFrameNumber()
 
 		if frame_written ~= frame then
 			previous, current = current, previous
+			previous_inv_view, current_inv_view = current_inv_view, previous_inv_view
 			render3d.GetCamera():BuildUnjitteredProjectionMatrix():GetInverse(current)
+			render3d.GetCamera():BuildViewMatrix():GetInverse(current_inv_view)
 
 			if frame_written == -1 or render3d.IsCameraCut() then
 				render3d.GetCamera():BuildUnjitteredProjectionMatrix():GetInverse(previous)
+				render3d.GetCamera():BuildViewMatrix():GetInverse(previous_inv_view)
 			end
 
 			frame_written = frame
@@ -262,6 +267,7 @@ do
 
 		current:CopyToFloatPointer(block.unjittered_inv_projection)
 		previous:CopyToFloatPointer(block.prev_unjittered_inv_projection)
+		previous_inv_view:CopyToFloatPointer(block.prev_inv_view)
 	end
 end
 
@@ -346,6 +352,7 @@ local function uniform()
 			{"spread_prev_grid", "vec4"},
 			{"unjittered_inv_projection", "mat4"},
 			{"prev_unjittered_inv_projection", "mat4"},
+			{"prev_inv_view", "mat4"},
 			scene_hits.block,
 			atmosphere.GetBlockLayout(),
 			{"primary_sun_illuminance", "float"},
@@ -651,6 +658,9 @@ local FROXEL_GLSL = [[
 			return false;
 		}
 
+		const int FROXEL_LIGHTS_LOCAL_SAMPLES = 4;
+		const float FROXEL_LIGHTS_SAMPLE_ANGLE = 0.4;
+
 		vec3 froxel_jitter(ivec3 cell, uint frame) {
 			uvec3 h = pcg3d(uvec3(uvec2(cell.xy), uint(cell.z) + frame * 128u));
 			return vec3(h & 0xffffu) / 65535.0 - 0.5;
@@ -658,9 +668,6 @@ local FROXEL_GLSL = [[
 
 		vec3 froxel_view_dir(vec2 uv, mat4 inv_projection) {
 			vec4 p = inv_projection * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
-		const int FROXEL_LIGHTS_LOCAL_SAMPLES = 4;
-		const float FROXEL_LIGHTS_SAMPLE_ANGLE = 0.4;
-
 			return p.xyz / -p.z;
 		}
 
@@ -884,6 +891,8 @@ froxel_lights.pass = {
 			float depth_share = round(min(froxel_surface_limit(surface) / slice_depth, 1.0) * 255.0) / 255.0;
 			vec3 x = (froxel_lights_data.inv_view * vec4(view_dir * slice_depth * depth_share, 1.0)).xyz;
 			vec3 dir = normalize(x - origin);
+			float segment_near = froxel_slice_depth(float(cell.z)) * length(view_dir);
+			float segment_far = min(froxel_slice_depth(float(cell.z + 1)), froxel_surface_limit(surface)) * length(view_dir);
 			vec3 fog_s;
 			vec3 mie_s;
 			vec3 rayleigh_s;
@@ -891,8 +900,6 @@ froxel_lights.pass = {
 			fog_media(x, fog_s, mie_s, rayleigh_s, air_extinction);
 			float scatter = luminance(fog_s + mie_s + rayleigh_s);
 			float w_sum = 0.0;
-			float segment_near = froxel_slice_depth(float(cell.z)) * length(view_dir);
-			float segment_far = min(froxel_slice_depth(float(cell.z + 1)), froxel_surface_limit(surface)) * length(view_dir);
 			float chosen_target = 0.0;
 			int count = froxel_lights_data.emitter_candidates;
 			// local lights are few per cell: each is evaluated with its own shadow ray, so a froxel that forgot its history after a light moved shows that light at once, where a random pick among them shows whichever it drew (often one that is shadowed here) and the froxel goes dark for a frame
@@ -1015,7 +1022,7 @@ froxel_lights.pass = {
 					froxel_reservoir hr = froxel_unpack(imageLoad(history_a, q));
 					// where the history reservoir sat last frame: its cell's jittered point seen by the previous camera
 					vec3 prev_jitter = froxel_jitter(q, (frame + 65535u) % 65536u);
-					mat4 prev_inv_view = inverse(froxel_lights_data.prev_view);
+					mat4 prev_inv_view = froxel_lights_data.prev_inv_view;
 					vec3 prev_x = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(q, prev_jitter), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(q.z) + 0.5 + prev_jitter.z) * hr.s.t, 1.0)).xyz;
 					vec3 prev_origin = prev_inv_view[3].xyz;
 					if (hr.s.code != FROXEL_LIGHTS_EMPTY && hr.M > 0.0) {
@@ -1080,7 +1087,7 @@ froxel_lights.pass = {
 			vec3 centre_rayleigh_s;
 			vec3 centre_air_extinction;
 			fog_media(centre, centre_fog_s, centre_mie_s, centre_rayleigh_s, centre_air_extinction);
-			float lights_centre = fog_local_lights(normalize(centre - origin), centre, centre_fog_s, centre_mie_s, centre_rayleigh_s); 
+			float lights_centre = fog_local_lights(normalize(centre - froxel_lights_data.inv_view[3].xyz), centre, centre_fog_s, centre_mie_s, centre_rayleigh_s); 
 
 			if (froxel_lights_data.history_valid != 0) {
 				vec4 clip = froxel_lights_data.prev_projection * froxel_lights_data.prev_view * vec4(centre, 1.0);
@@ -1119,7 +1126,7 @@ froxel_lights.pass = {
 						vec3 history = history_light_sum / history_weight;
 						// the nearest of last frame's cells at its own centre, now and then: across a cone's or a shaft's edge last frame's totals interpolated to this point differ from the total here, and a moving camera would read as a changing light
 						ivec3 nearest = clamp(ivec3(floor(history_coord + 0.5)), ivec3(0), size - 1);
-						mat4 prev_inv_view = inverse(froxel_lights_data.prev_view);
+						mat4 prev_inv_view = froxel_lights_data.prev_inv_view;
 						vec3 nearest_point = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(nearest, vec3(0.0)), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(nearest.z) + 0.5), 1.0)).xyz;
 						vec3 nearest_fog_s;
 						vec3 nearest_mie_s;
