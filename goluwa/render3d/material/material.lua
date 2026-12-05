@@ -3,6 +3,7 @@ local tasks = import("goluwa/tasks.lua")
 local Texture = import("goluwa/render/texture.lua")
 local codec = import("goluwa/codec.lua")
 local Color = import("goluwa/structs/color.lua")
+local Light = import("goluwa/entities/components/light.lua")
 local objects = import("goluwa/objects/objects.lua")
 local file_path = import("goluwa/filesystem/path.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
@@ -193,7 +194,31 @@ Material:StartCategory("Source")
 Material:GetSet("OriginalMaterial", "", {multiline = true})
 Material:EndCategory()
 Material:EndStorable()
+Material:GetSet("EmissiveLight", nil, {callback = "OnEmissiveLightChanged"})
 Material.property_version = 0
+
+function Material:OnEmissiveLightChanged()
+	local previous = self.emissive_light_registered
+
+	if previous then previous.emissive_materials[self] = nil end
+
+	local light = self.EmissiveLight
+	self.emissive_light_registered = light
+
+	if light then
+		light.emissive_materials = light.emissive_materials or setmetatable({}, {__mode = "k"})
+		light.emissive_materials[self] = true
+		Light.emissive_lights[light] = true
+		self:SetEmitsLight(false)
+	end
+
+	self:SetEmissiveLightIndex(light and (light.emissive_index or -2) or -1)
+end
+
+function Material:InvalidateEmissiveLightIndex()
+	self:Touch()
+	self:InvalidateRayMaterial()
+end
 
 function Material:Touch()
 	local version = objects.version_counter + 1

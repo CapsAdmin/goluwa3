@@ -2,6 +2,7 @@ local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local ffi = require("ffi")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Material = import("goluwa/render3d/material/material.lua")
+local LIGHT_GLSL = import("goluwa/render3d/lighting/light_glsl.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local terrain_layer_rules = import("goluwa/render3d/scatter/terrain_layer_rules.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
@@ -1480,8 +1481,11 @@ model_pipeline.TERRAIN_RELIEF_GLSL = projected_decals.GetGLSL() .. [=[
 #endif
 ]=]
 
-function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias)
-	local glsl = glsl_common.GetLuminanceGLSL() .. Material.FlagSet:BuildGlsl("model.Flags") .. [=[
+function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_block_name)
+	local lights_glsl = lights_block_name and
+		LIGHT_GLSL .. "#define EMISSIVE_LIGHTS " .. lights_block_name .. ".lights\n" or
+		""
+	local glsl = glsl_common.GetLuminanceGLSL() .. lights_glsl .. Material.FlagSet:BuildGlsl("model.Flags") .. [=[
 			vec3 get_surface_camera_position() {
 				return ]=] .. camera_block_name .. [=[.camera_position;
 			}

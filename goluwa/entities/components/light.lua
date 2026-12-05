@@ -2,6 +2,7 @@ local objects = import("goluwa/objects/objects.lua")
 local Color = import("goluwa/structs/color.lua")
 local Light = objects.CreateTemplate("light")
 Light.instances = {}
+Light.emissive_lights = setmetatable({}, {__mode = "k"})
 Light.Network = {
 	Color = {"color", 0.5, "reliable"},
 	Lumen = {"number", 0.5, "reliable"},

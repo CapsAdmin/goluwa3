@@ -375,6 +375,7 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 			float emissive_floor;
 			int sky_tex;
 			float sky_window;
+			int emissive_light;
 			vec3 medium_extinction;
 			vec3 medium_scattering;
 			vec3 medium_porous_scattering;
@@ -781,6 +782,7 @@ local MaterialEntry = ffi.typeof([[struct {
 	float emissive_floor;
 	int32_t sky_tex;
 	float sky_window;
+	int32_t emissive_light;
 	float medium_extinction[3];
 	float medium_scattering[3];
 	float medium_porous_scattering[3];
@@ -925,7 +927,12 @@ local function write_fog_record(volume, fluid_volume, density_tex)
 	local medium = media.presets[fluid_volume:GetMedium()]
 	local row = fluid_volumes.GetDensityRow(fluid_volume)
 	-- with its density in the atlas the extinction is per unit of that density (fill and shape are in it), otherwise the uniform box of its fill
-	local density = fluid_volume:GetDensity() * (row and density_tex >= 0 and 1 or fluid_volume:GetFill())
+	local density = fluid_volume:GetDensity() * (
+			row and
+			density_tex >= 0 and
+			1 or
+			fluid_volume:GetFill()
+		)
 	volume.density_tex = row and density_tex or -1
 	volume.density_row = row or 0
 	fluid_volume.Owner.transform:GetWorldMatrixInverse():CopyToFloatPointer(volume.to_local)
@@ -1011,14 +1018,17 @@ local function refresh_volumes(state, self)
 	end
 
 	local fog_first = count
-
 	local density_atlas = fluid_volumes.GetDensityAtlas()
 	local density_tex = density_atlas and self:GetTextureIndex(density_atlas) or -1
 
 	for _, fluid_volume in ipairs(fluid_volumes.GetVolumes()) do
 		if count >= ray_materials.OPTICAL_VOLUME_SLOTS then break end
 
-		if fluid_volume:GetSimulation() == "procedural" or fluid_volumes.GetDensityRow(fluid_volume) and density_tex >= 0 then
+		if
+			fluid_volume:GetSimulation() == "procedural" or
+			fluid_volumes.GetDensityRow(fluid_volume) and
+			density_tex >= 0
+		then
 			ffi.fill(volumes + count, OPTICAL_VOLUME_SIZE)
 			write_fog_record(volumes[count], fluid_volume, density_tex)
 			count = count + 1
@@ -1238,6 +1248,7 @@ do
 				entry.emissive_albedo = material:GetEmissiveAlbedoFactor()
 				entry.emissive_floor = material:GetEmissiveAlphaFloor()
 				entry.sky_window = material:GetSkyWindow()
+				entry.emissive_light = material:GetEmissiveLightIndex()
 				entry.sky_tex = entry.sky_window > 0 and
 					render3d.GetEnvironmentTexture() and
 					texture_index(self, state, i, render3d.GetEnvironmentTexture()) or

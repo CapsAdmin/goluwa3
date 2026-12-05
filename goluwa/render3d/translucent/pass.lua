@@ -388,7 +388,7 @@ local passes = {
 				) .. [[
 				layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
 			]],
-			Shader = medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetFresnelGLSL() .. model_pipeline.BuildPBRSurfaceGlsl("lighting_data", true) .. surface_overlays.GetGLSL("lighting_data") .. exposure_compensation.GetGLSL() .. (
+			Shader = medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetFresnelGLSL() .. model_pipeline.BuildPBRSurfaceGlsl("lighting_data", true, "lighting_data") .. surface_overlays.GetGLSL("lighting_data") .. exposure_compensation.GetGLSL() .. (
 					scene_hits.RAY_QUERY and
 					optical_rays.GetGLSL() or
 					""
@@ -581,9 +581,9 @@ local passes = {
 
 					if (in_instance_overlay > 0.0) {
 						Surface overlay_surface;
-						init_surface_features(overlay_surface, in_uv);
 						overlay_surface.world_pos = world_pos;
 						overlay_surface.geometric_N = geometric_N;
+						init_surface_features(overlay_surface, in_uv);
 						overlay_surface.albedo = albedo;
 						overlay_surface.roughness_alpha = roughness;
 						overlay_surface.metallic = metallic;
@@ -651,6 +651,7 @@ local passes = {
 					Surface surface;
 					surface.geometric_N = geometric_N;
 					surface.vertex_N = geometric_N;
+					surface.world_pos = world_pos;
 					init_surface_features(surface, in_uv);
 					surface.F0 = F0;
 					surface.NdotV = NdotV;
@@ -658,7 +659,6 @@ local passes = {
 					surface.roughness_alpha = roughness;
 					surface.perceptual_roughness = perceptual_roughness;
 					surface.metallic = metallic;
-					surface.world_pos = world_pos;
 					surface.V = V;
 					surface.N = N;
 					finish_surface_features(surface);

@@ -621,7 +621,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					metallic = decal_surface.metallic;
 				}
 
-				emission = ray_hit_emission(tri, albedo, P, instance, primitive, dir);
+				emission = ray_hit_emission(tri, albedo, P, instance, primitive, dir) * get_emissive_light_factor(lighting_data.lights, material.emissive_light, -dir, Ng);
 				albedo = ray_medium_albedo(material, albedo);
 				metallic = clamp(metallic, 0.0, 1.0);
 				bool medium_body = ray_material_has_medium(material) && material.medium_transmission > 0.0;

@@ -496,7 +496,7 @@ function scene_hits.GetGLSL(block_name, shared)
 			#endif
 
 			albedo = ray_medium_albedo(material, ray_material_decal_albedo(material, P, hit_N, albedo));
-			vec3 radiance = SCENE_HIT_EMISSION ? ray_hit_emission(tri, albedo, P, hit_instance, hit_primitive, dir) : vec3(0.0);
+			vec3 radiance = SCENE_HIT_EMISSION ? ray_hit_emission(tri, albedo, P, hit_instance, hit_primitive, dir) * get_emissive_light_factor(]] .. block_name .. [[.lights, material.emissive_light, -dir, hit_N) : vec3(0.0);
 
 			if (SCENE_HIT_BOUNCE) albedo = radiance_cache_bounce_albedo(albedo);
 

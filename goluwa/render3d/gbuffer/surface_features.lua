@@ -12,6 +12,7 @@ surface_features.default_list = {
 	import("goluwa/render3d/material/features/sheen.lua"),
 	import("goluwa/render3d/material/features/specular_tint.lua"),
 	import("goluwa/render3d/material/features/sky_window.lua"),
+	import("goluwa/render3d/material/features/emissive_light.lua"),
 	import("goluwa/render3d/material/features/reactive.lua"),
 	import("goluwa/render3d/material/features/medium.lua"),
 	import("goluwa/render3d/material/features/derived_roughness.lua"),

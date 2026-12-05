@@ -11,6 +11,8 @@ local ffi = require("ffi")
 local scene_lights = {}
 import.loaded["goluwa/render3d/lighting/scene_lights.lua"] = scene_lights
 local light_occlusion = import("goluwa/render3d/lighting/light_occlusion.lua")
+local Light = import("goluwa/entities/components/light.lua")
+local LIGHT_GLSL = import("goluwa/render3d/lighting/light_glsl.lua")
 local light_grid
 scene_lights.MIN_CAPACITY = 64
 scene_lights.capacity = scene_lights.MIN_CAPACITY
@@ -72,112 +74,7 @@ function scene_lights.BuildShadowsBlockLayout()
 end
 
 function scene_lights.GetLightGLSLCode()
-	return [=[
-			struct lights_t {
-				vec4 position;
-				vec4 direction;
-				vec4 color;
-				vec4 params;
-				vec4 falloff;
-				ivec4 slots;
-				vec4 shape;
-			};
-
-			layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer SceneLights { lights_t l[]; };
-
-			lights_t scene_light(uint64_t lights, int i) {
-				return SceneLights(lights).l[i];
-			}
-
-			int get_light_type(lights_t light) {
-				return int(light.position.w);
-			}
-
-			vec3 get_light_direction(lights_t light) {
-				return normalize(light.direction.xyz);
-			}
-
-			float get_light_falloff(lights_t light, float dist) {
-				return light.falloff.x + dist * (light.falloff.y + dist * light.falloff.z);
-			}
-
-			float get_light_distance_attenuation(lights_t light, float dist, float range) {
-				float ratio = dist / range;
-				float window = clamp(1.0 - ratio * ratio * ratio * ratio, 0.0, 1.0);
-				return window * window / max(get_light_falloff(light, dist), 0.0025);
-			}
-
-			bool get_light_vector_and_attenuation(lights_t light, vec3 world_pos, out vec3 L, out float attenuation) {
-				int type = get_light_type(light);
-				attenuation = 1.0;
-
-				if (type == 0) {
-					L = -get_light_direction(light);
-					return true;
-				}
-
-				if (type == 1) {
-					vec3 light_to_pos = light.position.xyz - world_pos;
-					float dist = length(light_to_pos);
-					float range = max(light.params.x, 0.0001);
-
-					if (dist <= 0.0001 || dist >= range) {
-						return false;
-					}
-
-					L = light_to_pos / dist;
-					attenuation = get_light_distance_attenuation(light, dist, range) * light.params.w;
-					return true;
-				}
-
-				if (type == 2) {
-					vec3 from_light = world_pos - light.position.xyz;
-					float dist = length(from_light);
-					float range = max(light.params.x, 0.0001);
-
-					if (dist <= 0.0001 || dist >= range) {
-						return false;
-					}
-
-					vec3 light_dir = get_light_direction(light);
-					float in_front = 1.0 - smoothstep(-0.1, 0.2, dot(from_light / dist, light_dir));
-
-					if (in_front <= 0.0) {
-						return false;
-					}
-
-					L = light_dir;
-					attenuation = in_front * get_light_distance_attenuation(light, dist, range) * light.params.w;
-					return true;
-				}
-
-				if (type == 3) {
-					vec3 from_light = world_pos - light.position.xyz;
-					float dist = length(from_light);
-					float range = max(light.params.x, 0.0001);
-
-					if (dist <= 0.0001 || dist >= range) {
-						return false;
-					}
-
-					vec3 light_dir = get_light_direction(light);
-					float inner_cone = clamp(light.params.y, -1.0, 1.0);
-					float outer_cone = clamp(light.params.z, -1.0, inner_cone);
-					float cosine = dot(light_dir, from_light / dist);
-
-					if (cosine <= outer_cone) return false;
-
-					float cone_attenuation = smoothstep(outer_cone, inner_cone, cosine);
-
-					if (light.shape.w >= 0.0) cone_attenuation *= 1.0 - smoothstep(-light.shape.w, light.shape.w, dot(from_light / dist, light.shape.xyz));
-					L = normalize(light.position.xyz - world_pos);
-					attenuation = cone_attenuation * get_light_distance_attenuation(light, dist, range) * light.params.w;
-					return true;
-				}
-
-				return false;
-			}
-		]=]
+	return LIGHT_GLSL
 end
 
 do
@@ -258,12 +155,23 @@ do
 		data.color[2] = light.Color.b * color_scale
 		data.color[3] = light:GetPhotometricAmount()
 		data.params[3] = light:GetInverseEmissionSolidAngle()
+
 		if light.Type ~= "light_spot" or not light.Cutoff then data.shape[3] = -1 end
 
 		data.slots[0] = light_occlusion.GetMapLayer(index, light)
 		data.slots[1] = -1
 		data.slots[2] = -1
 		data.slots[3] = -1
+	end
+
+	local function set_emissive_index(light, index)
+		if light.emissive_index == index then return end
+
+		light.emissive_index = index
+
+		for material in pairs(light.emissive_materials) do
+			material:SetEmissiveLightIndex(index)
+		end
 	end
 
 	function scene_lights.GetAddress(lights)
@@ -305,7 +213,19 @@ do
 		local host = upload.host
 
 		for i = 1, count do
-			write_record(host[i - 1], lights[i], i - 1)
+			local light = lights[i]
+			write_record(host[i - 1], light, i - 1)
+
+			if light.emissive_materials then
+				light.emissive_serial = render.frame_serial
+				set_emissive_index(light, i - 1)
+			end
+		end
+
+		for light in pairs(Light.emissive_lights) do
+			if light.emissive_serial ~= render.frame_serial then
+				set_emissive_index(light, -2)
+			end
 		end
 
 		ffi.copy(buffer:Map(), host, count * RECORD_SIZE)

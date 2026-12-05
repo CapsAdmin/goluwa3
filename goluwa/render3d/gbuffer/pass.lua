@@ -6,6 +6,7 @@ import("goluwa/render3d/scene/deformed_copies.lua")
 import("goluwa/render3d/scatter/scatter.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
+local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local gbuffer_instancing = import("goluwa/render3d/gbuffer/instancing.lua")
 local gbuffer_extras = import("goluwa/render3d/gbuffer/extras.lua")
@@ -26,7 +27,9 @@ local software_raster = import("goluwa/render3d/scene/software_raster.lua")
 local camera_block = geometry_block.New("gbuffer_data", {
 	{"normal_source", "int"},
 	{"eye_near_height_shell", "int"},
+	{"lights", "uint64_t"},
 }, function(self, block)
+	block.lights = scene_lights.GetAddress(render3d.GetLights())
 	block.normal_source = gbuffer_inspect.GetNormalSourceIndex()
 	block.eye_near_height_shell = scene_draw.IsEyeNearHeightShell(render3d.GetCamera():GetPosition()) and 1 or 0
 end)
@@ -104,7 +107,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation)
 		ColorImageUsage = {"storage"},
 		Fragment = {
 			UniformBuffers = uniform_buffers,
-			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true) .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. grime_cache.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
+			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. grime_cache.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
 					vec3 get_screen_velocity(vec3 world_pos, vec3 prev_world_pos) {
 						vec4 clip = gbuffer_data.projection * gbuffer_data.view * vec4(world_pos, 1.0);
