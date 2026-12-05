@@ -23,7 +23,7 @@ local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local fluid_volumes = import("goluwa/render3d/media/fluid_volumes.lua")
 local fluid_volume_passes = import("goluwa/render3d/media/fluid_volume_passes.lua")
-local fog_restir = import("goluwa/render3d/media/fog_restir.lua")
+local froxel_lights = import("goluwa/render3d/media/froxel_lights.lua")
 local LOCAL_LIGHT_LIMIT = 8
 local BINDING_LIGHT_GRID = 7
 local BINDING_SCENE = 8
@@ -198,7 +198,7 @@ local gi_pass = {
 				atmosphere.GetBlockLayout(),
 				{"primary_sun_illuminance", "float"},
 				{"env_tex", "int"},
-				{"fog_restir", "int"},
+				{"froxel_lights", "int"},
 			},
 			Write = function(self, block)
 				block.froxel_size[0] = froxels.width
@@ -214,7 +214,7 @@ local gi_pass = {
 					directional_shadows.GetPrimarySunDirection(lights)
 				)
 				block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(lights)
-				block.fog_restir = fog_restir.IsActive() and 1 or 0
+				block.froxel_lights = froxel_lights.IsActive() and 1 or 0
 				block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
 				return block
 			end,
@@ -313,7 +313,7 @@ local gi_pass = {
 				vec3 direct = vec3(0.0);
 
 				#ifdef SCENE_HITS
-				if (froxel_data.fog_restir == 0 && radiance_cache_data.radiance_cache_emitter_count > 0 && !froxel_is_hidden(child, texelFetch(tile_depth, child.xy, 0).r)) {
+				if (froxel_data.froxel_lights == 0 && radiance_cache_data.radiance_cache_emitter_count > 0 && !froxel_is_hidden(child, texelFetch(tile_depth, child.xy, 0).r)) {
 					uint child_seed = froxel_hash(uvec3(child.xy, uint(child.z) + uint(froxel_data.frame) * 128u));
 					vec3 child_jitter = vec3(uvec3(child_seed, child_seed >> 10u, child_seed >> 20u) & 1023u) / 1023.0 - 0.5;
 					vec2 child_uv = (vec2(child.xy) + 0.5 + child_jitter.xy) / froxel_data.froxel_size;
@@ -473,10 +473,10 @@ local scatter_pass = {
 			end,
 		},
 		{
-			Name = "froxel_restir_light",
+			Name = "froxel_lights_volume",
 			Type = "sampler3D",
 			GetDescriptor = function()
-				return fog_restir.GetFroxelLightDescriptor()
+				return froxel_lights.GetLightDescriptor()
 			end,
 		},
 		unpack(fluid_volume_passes.GetSampledImages()),
@@ -493,7 +493,7 @@ local scatter_pass = {
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
 				{"emitter_count", "int"},
-				{"fog_restir", "int"},
+				{"froxel_lights", "int"},
 				{"shadows", scene_lights.BuildShadowsBlockLayout()},
 				atmosphere.GetBlockLayout(),
 				unpack(light_occlusion.GetBlockLayout()),
@@ -503,7 +503,7 @@ local scatter_pass = {
 				block.froxel_size[1] = froxels.height
 				block.frame = system.GetFrameNumber()
 				write_water_distance_texture(self, block, "water_distance_tex")
-				block.fog_restir = fog_restir.IsActive() and 1 or 0
+				block.froxel_lights = froxel_lights.IsActive() and 1 or 0
 				block.emitter_count = scene_emitters.GetActiveCount()
 				medium_lighting.WriteLightsBlock(self, block)
 				light_occlusion.WriteOcclusionBlock(block)
@@ -626,11 +626,11 @@ local scatter_pass = {
 
 			scattering += mix(probe_ambient * air_scattering, sky_multi, open_sky * glow_visibility) + local_ambient * air_scattering;
 
-			if (froxel_data.fog_restir == 0) scattering += get_local_light_scattering(ray_dir, world_pos, fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO, MIE_BETA * density_m * per_meter, RAYLEIGH_BETA * density_r * per_meter, (MIE_BETA_EXT * density_m + RAYLEIGH_BETA * density_r) * per_meter);
+			if (froxel_data.froxel_lights == 0) scattering += get_local_light_scattering(ray_dir, world_pos, fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO, MIE_BETA * density_m * per_meter, RAYLEIGH_BETA * density_r * per_meter, (MIE_BETA_EXT * density_m + RAYLEIGH_BETA * density_r) * per_meter);
 			vec3 direct_sum = vec3(0.0);
 			float direct_weight = 0.0;
 
-			for (int i = 0; i < (froxel_data.emitter_count > 0 && froxel_data.fog_restir == 0 ? 27 : 0); i++) {
+			for (int i = 0; i < (froxel_data.emitter_count > 0 && froxel_data.froxel_lights == 0 ? 27 : 0); i++) {
 				ivec3 offset = ivec3(i % 3, (i / 3) % 3, i / 9) - 1;
 				ivec3 neighbor = id + offset;
 
@@ -643,9 +643,9 @@ local scatter_pass = {
 
 			scattering += direct_sum / max(direct_weight, 1e-6);
 
-			if (froxel_data.fog_restir != 0) {
-				vec4 restir_light = textureLod(froxel_restir_light, vec3(uv, (float(id.z) + 0.5 + jitter.z) / FROXEL_SLICES), 0.0);
-				scattering += restir_light.rgb / max(restir_light.a, 1e-3);
+			if (froxel_data.froxel_lights != 0) {
+				vec4 lights = textureLod(froxel_lights_volume, vec3(uv, (float(id.z) + 0.5 + jitter.z) / FROXEL_SLICES), 0.0);
+				scattering += lights.rgb / max(lights.a, 1e-3);
 			}
 
 			for (int i = 0; i < fluid_counts.x; i++) {
@@ -701,10 +701,10 @@ local temporal_pass = {
 			end,
 		},
 		{
-			Name = "froxel_restir_light",
+			Name = "froxel_lights_volume",
 			Type = "sampler3D",
 			GetDescriptor = function()
-				return fog_restir.GetFroxelLightDescriptor()
+				return froxel_lights.GetLightDescriptor()
 			end,
 		},
 		{
@@ -724,13 +724,13 @@ local temporal_pass = {
 				{"froxel_size", "vec2"},
 				{"water_distance_tex", "int"},
 				{"history", "float"},
-				{"fog_restir", "int"},
+				{"froxel_lights", "int"},
 			},
 			Write = function(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
 				write_water_distance_texture(self, block, "water_distance_tex")
-				block.fog_restir = fog_restir.IsActive() and 1 or 0
+				block.froxel_lights = froxel_lights.IsActive() and 1 or 0
 				block.history = froxels.history_valid and
 					froxel_fog.history:Get() ^ (
 						math.min(system.GetFrameTime(), 0.1) * 60
@@ -750,7 +750,7 @@ local temporal_pass = {
 		froxels.history_valid = true
 	end,
 	Shader = froxel_fog.GetSliceGLSL("froxel_data") .. HIDDEN_GLSL .. froxel_fog.GetViewDirGLSL("froxel_data") .. froxel_fog.GetPointGLSL("froxel_data") .. [[
-		const float RESTIR_SETTLED_FRAMES = 16.0;
+		const float LIGHTS_SETTLED_FRAMES = 16.0;
 
 		void main() {
 			ivec3 id = ivec3(gl_GlobalInvocationID);
@@ -812,21 +812,21 @@ local temporal_pass = {
 				vec4 history = textureLod(history_scatter, previous, 0.0);
 				float keep = froxel_data.history * history.a;
 
-				// the ReSTIR light forgets where its light changed: this history forgets there too, or it keeps the trail the ReSTIR light no longer has. the fewest frames of the cells around, not a blend: a thin beam that moved resets cells whose neighbours still hold many frames
-				if (froxel_data.fog_restir != 0) {
-					ivec3 restir_size = textureSize(froxel_restir_light, 0);
-					vec3 restir_coord = vec3(uv, (float(id.z) + 0.5) / FROXEL_SLICES) * vec3(restir_size) - 0.5;
-					ivec3 restir_base = ivec3(floor(restir_coord));
-					float restir_frames = 1e9;
+				// the froxel lights forget where their light changed: this history forgets there too, or it keeps the trail they no longer have. the fewest frames of the cells around, not a blend: a thin beam that moved resets cells whose neighbours still hold many frames
+				if (froxel_data.froxel_lights != 0) {
+					ivec3 lights_size = textureSize(froxel_lights_volume, 0);
+					vec3 lights_coord = vec3(uv, (float(id.z) + 0.5) / FROXEL_SLICES) * vec3(lights_size) - 0.5;
+					ivec3 lights_base = ivec3(floor(lights_coord));
+					float lights_frames = 1e9;
 
 					for (int i = 0; i < 8; i++) {
-						ivec3 corner = clamp(restir_base + ivec3(i & 1, (i >> 1) & 1, i >> 2), ivec3(0), restir_size - 1);
-						float a = texelFetch(froxel_restir_light, corner, 0).a;
+						ivec3 corner = clamp(lights_base + ivec3(i & 1, (i >> 1) & 1, i >> 2), ivec3(0), lights_size - 1);
+						float a = texelFetch(froxel_lights_volume, corner, 0).a;
 
-						if (a > 0.0) restir_frames = min(restir_frames, a);
+						if (a > 0.0) lights_frames = min(lights_frames, a);
 					}
 
-					keep *= min(restir_frames / RESTIR_SETTLED_FRAMES, 1.0);
+					keep *= min(lights_frames / LIGHTS_SETTLED_FRAMES, 1.0);
 				}
 
 				result.rgb = mix(current.rgb, clamp(history.rgb / max(history.a, 1e-3), low.rgb, high.rgb), keep);
@@ -1214,8 +1214,8 @@ return RenderPass.RegisterPass{
 	Pipelines = {
 		depth_pass,
 		gi_pass,
-		fog_restir.froxel_pass,
-		fog_restir.froxel_filter_pass,
+		froxel_lights.pass,
+		froxel_lights.filter_pass,
 		scatter_pass,
 		temporal_pass,
 		integrate_pass,

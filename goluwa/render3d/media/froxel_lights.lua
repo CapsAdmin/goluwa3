@@ -14,86 +14,86 @@ local froxel_fog = import("goluwa/render3d/media/froxel_fog.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
-local fog_restir = {}
+local froxel_lights = {}
 local BINDING_SCENE = 8
 local BINDING_EMITTERS = 13
 local SCENE_BINDINGS = {scene = BINDING_SCENE, hit = 30, materials = 11, light_grid = 12}
 pvars.StartGroup("Environment", "Fog", {store = false, prefix = "fog_"})
-fog_restir.enabled = pvars.Setup2{
-	key = "fog_restir",
+froxel_lights.enabled = pvars.Setup2{
+	key = "fog_lights",
 	default = true,
-	help = "local lights and emitters light the fog by ReSTIR (a light and a point on it, reused over frames) instead of by the froxels' own light loops: in the froxel grid (fog_restir_froxels) or per pixel. needs ray queries",
+	help = "local lights and emitters light the fog in the froxel grid with ray traced shadows instead of by the froxels' own light loops: every local light exactly in each froxel and frame, the emitters by ReSTIR (an emitter and a point on it per froxel, reused over frames). needs ray queries",
 }
-fog_restir.froxel_divisor = pvars.Setup2{
-	key = "fog_restir_froxel_divisor",
+froxel_lights.divisor = pvars.Setup2{
+	key = "fog_lights_divisor",
 	default = 2,
 	integer = true,
 	help = "froxel columns per reservoir across and down: 1 keeps a reservoir in every froxel (four times the cost and memory of 2)",
 	callback = function(value)
-		assert(value > 0, "fog_restir_froxel_divisor must be more than 0")
+		assert(value > 0, "fog_lights_divisor must be more than 0")
 	end,
 }
-fog_restir.froxel_history = pvars.Setup2{
-	key = "fog_restir_froxel_history",
+froxel_lights.history = pvars.Setup2{
+	key = "fog_lights_history",
 	default = 1,
 	help = "most frames a froxel reservoir's history counts for against a fresh one: a long history keeps neighbouring froxels' samples correlated for many frames, which the averaging cannot hide and shows as slow boiling",
 	callback = function(value)
 		assert(
 			value > 0 and value <= 15,
-			"fog_restir_froxel_history must be more than 0 and at most 15, the reservoir keeps it in 4 bits"
+			"fog_lights_history must be more than 0 and at most 15, the reservoir keeps it in 4 bits"
 		)
 	end,
 }
-fog_restir.froxel_accumulate = pvars.Setup2{
-	key = "fog_restir_froxel_accumulate",
+froxel_lights.accumulate = pvars.Setup2{
+	key = "fog_lights_accumulate",
 	default = 128,
-	help = "most frames a froxel's ReSTIR light is averaged over in world space, shortened where last frame's sample changed under this frame's lights (a moving or turning light)",
+	help = "most frames a froxel's emitter light is averaged over in world space, shortened where its light changed (a moving or turning light); local lights are exact each frame and not averaged",
 	callback = function(value)
-		assert(value >= 1, "fog_restir_froxel_accumulate must be at least 1")
+		assert(value >= 1, "fog_lights_accumulate must be at least 1")
 	end,
 }
-fog_restir.froxel_response = pvars.Setup2{
-	key = "fog_restir_froxel_response",
+froxel_lights.response = pvars.Setup2{
+	key = "fog_lights_response",
 	default = 10,
 	help = "how strongly a froxel's averaged light forgets where last frame's sample changed: the new light weighs this many times the change. low leaves a trail behind a moving light (an average that takes in only the change lags a light that changes the same every frame by about its whole value), high lets the noise of the change itself cut the average short and the fog boils",
 	callback = function(value)
-		assert(value > 0, "fog_restir_froxel_response must be more than 0")
+		assert(value > 0, "fog_lights_response must be more than 0")
 	end,
 }
-fog_restir.froxel_filter = pvars.Setup2{
-	key = "fog_restir_froxel_filter",
+froxel_lights.filter = pvars.Setup2{
+	key = "fog_lights_filter",
 	default = 8,
 	integer = true,
 	help = "steps each way a froxel's light is filtered along the line to its light: a shaft's edge and a spot's cone run along that line and do not blur, and each step's light is carried to the froxel by the exact unshadowed light of that light at both points (its falloff, cone, phase and the medium), so only how much gets through is averaged. 0 turns the filter off",
 }
-fog_restir.candidates = pvars.Setup2{
-	key = "fog_restir_candidates",
+froxel_lights.emitter_candidates = pvars.Setup2{
+	key = "fog_lights_emitter_candidates",
 	default = 4,
 	integer = true,
-	help = "fresh distance and light candidates a fog pixel draws per frame",
+	help = "fresh emitter candidates a froxel draws per frame",
 	callback = function(value)
-		assert(value > 0, "fog_restir_candidates must be more than 0")
+		assert(value > 0, "fog_lights_emitter_candidates must be more than 0")
 	end,
 }
-fog_restir.multiple_scattering = pvars.Setup2{
-	key = "fog_restir_multiple_scattering",
+froxel_lights.multiple_scattering = pvars.Setup2{
+	key = "fog_lights_multiple_scattering",
 	default = true,
-	help = "local lights and emitters also light the ground fog by multiple scattering, approximated by octaves (weaker isotropic copies with less extinction along the path to the light and the camera) fitted to fog_restir_reference, so a light seen through thick fog keeps more of its glow instead of fading. no glow inside shadow and no halo spread between pixels",
+	help = "local lights and emitters also light the ground fog by multiple scattering, approximated by octaves (weaker isotropic copies with less extinction along the path to the light and the camera) fitted to a path traced reference, so a light seen through thick fog keeps more of its glow instead of fading. no glow inside shadow and no halo spread between pixels",
 }
 pvars.EndGroup()
 local state = {}
 
-function fog_restir.IsActive()
-	return fog_restir.enabled:Get() and render.GetDevice().ray_query_supported
+function froxel_lights.IsActive()
+	return froxel_lights.enabled:Get() and render.GetDevice().ray_query_supported
 end
 
 local froxels = froxel_fog.froxels
 
-function fog_restir.EnsureFroxelResources()
+function froxel_lights.EnsureResources()
 	froxel_fog.EnsureResources()
-	local divisor = fog_restir.froxel_divisor:Get()
+	local divisor = froxel_lights.divisor:Get()
 
-	if state.froxel_generation == froxels.generation and state.froxel_divisor == divisor then
+	if state.generation == froxels.generation and state.divisor == divisor then
 		return state
 	end
 
@@ -101,14 +101,14 @@ function fog_restir.EnsureFroxelResources()
 	local height = math.ceil(froxels.height / divisor)
 
 	for _, info in ipairs{
-		{"froxel_a1", "r32g32b32a32_uint", "nearest"},
-		{"froxel_a2", "r32g32b32a32_uint", "nearest"},
-		{"froxel_light1", "r16g16b16a16_sfloat", "linear"},
-		{"froxel_light2", "r16g16b16a16_sfloat", "linear"},
-		{"froxel_filtered", "r16g16b16a16_sfloat", "linear"},
-		{"froxel_local", "r16g16b16a16_sfloat", "nearest"},
-		{"froxel_sum1", "r32g32_sfloat", "nearest"},
-		{"froxel_sum2", "r32g32_sfloat", "nearest"},
+		{"reservoir1", "r32g32b32a32_uint", "nearest"},
+		{"reservoir2", "r32g32b32a32_uint", "nearest"},
+		{"emitter_light1", "r16g16b16a16_sfloat", "linear"},
+		{"emitter_light2", "r16g16b16a16_sfloat", "linear"},
+		{"light", "r16g16b16a16_sfloat", "linear"},
+		{"local_light", "r16g16b16a16_sfloat", "nearest"},
+		{"totals1", "r32g32_sfloat", "nearest"},
+		{"totals2", "r32g32_sfloat", "nearest"},
 	} do
 		if state[info[1]] then state[info[1]]:Remove() end
 
@@ -130,30 +130,30 @@ function fog_restir.EnsureFroxelResources()
 				wrap_r = "clamp_to_edge",
 			},
 		}
-		state[info[1]]:SetDebugName("fog restir " .. info[1])
+		state[info[1]]:SetDebugName("froxel lights " .. info[1])
 	end
 
-	state.froxel_light_sampler = render.CreateSampler(state.froxel_light1:GetSamplerConfig())
-	state.froxel_generation = froxels.generation
-	state.froxel_divisor = divisor
-	state.froxel_frames = 0
+	state.sampler = render.CreateSampler(state.emitter_light1:GetSamplerConfig())
+	state.generation = froxels.generation
+	state.divisor = divisor
+	state.frames = 0
 	return state
 end
 
 -- light accumulated over frames, the frames it holds in alpha
-function fog_restir.GetFroxelDescriptor(key, previous)
-	fog_restir.EnsureFroxelResources()
+function froxel_lights.GetHistoryDescriptor(key, previous)
+	froxel_lights.EnsureResources()
 	local index = system.GetFrameNumber() % 2 + 1
 
 	if previous then index = 3 - index end
 
-	return {state[key .. index]:GetView(), state.froxel_light_sampler}
+	return {state[key .. index]:GetView(), state.sampler}
 end
 
 -- the light the froxel fog adds, filtered along the line to each froxel's light, premultiplied by the frames it holds
-function fog_restir.GetFroxelLightDescriptor()
-	fog_restir.EnsureFroxelResources()
-	return {state.froxel_filtered:GetView(), state.froxel_light_sampler}
+function froxel_lights.GetLightDescriptor()
+	froxel_lights.EnsureResources()
+	return {state.light:GetView(), state.sampler}
 end
 
 local function current_index()
@@ -165,14 +165,14 @@ local function previous_index()
 end
 
 -- the froxel points without the TAA jitter, this frame's and last frame's: the engine's previous projection carries this frame's jitter (for motion vectors), so last frame's jittered point cannot be rebuilt from it, and a point at a shadow edge would flip and read as a change
-local write_froxel_projections
+local write_unjittered_projections
 
 do
 	local frame_written = -1
 	local current = Matrix44()
 	local previous = Matrix44()
 
-	function write_froxel_projections(block)
+	function write_unjittered_projections(block)
 		local frame = system.GetFrameNumber()
 
 		if frame_written ~= frame then
@@ -186,31 +186,31 @@ do
 			frame_written = frame
 		end
 
-		current:CopyToFloatPointer(block.froxel_inv_projection)
-		previous:CopyToFloatPointer(block.froxel_prev_inv_projection)
+		current:CopyToFloatPointer(block.unjittered_inv_projection)
+		previous:CopyToFloatPointer(block.prev_unjittered_inv_projection)
 	end
 end
 
 local function uniform()
 	return {
-		Name = "fog_restir_data",
+		Name = "froxel_lights_data",
 		Block = {
 			render3d.camera_block,
 			render3d.prev_camera_block,
 			post_source.pre_exposure_block,
 			{"frame", "int"},
 			{"emitter_count", "int"},
-			{"candidates", "int"},
+			{"emitter_candidates", "int"},
 			{"multiple_scattering", "int"},
 			{"froxel_size", "vec2"},
-			{"froxel_history_valid", "int"},
-			{"froxel_history", "float"},
-			{"froxel_divisor", "float"},
-			{"froxel_accumulate", "float"},
-			{"froxel_response", "float"},
-			{"froxel_filter", "int"},
-			{"froxel_inv_projection", "mat4"},
-			{"froxel_prev_inv_projection", "mat4"},
+			{"history_valid", "int"},
+			{"history", "float"},
+			{"divisor", "float"},
+			{"accumulate", "float"},
+			{"response", "float"},
+			{"filter_steps", "int"},
+			{"unjittered_inv_projection", "mat4"},
+			{"prev_unjittered_inv_projection", "mat4"},
 			scene_hits.block,
 			atmosphere.GetBlockLayout(),
 			{"primary_sun_illuminance", "float"},
@@ -219,18 +219,18 @@ local function uniform()
 		Write = function(self, block)
 			block.frame = system.GetFrameNumber() % 65536
 			block.emitter_count = scene_emitters.GetActiveCount()
-			block.candidates = fog_restir.candidates:Get()
-			block.multiple_scattering = fog_restir.multiple_scattering:Get() and 1 or 0
+			block.emitter_candidates = froxel_lights.emitter_candidates:Get()
+			block.multiple_scattering = froxel_lights.multiple_scattering:Get() and 1 or 0
 			block.froxel_size[0] = froxels.width
 			block.froxel_size[1] = froxels.height
-			block.froxel_history = fog_restir.froxel_history:Get()
-			block.froxel_divisor = state.froxel_divisor or fog_restir.froxel_divisor:Get()
-			block.froxel_accumulate = fog_restir.froxel_accumulate:Get()
-			block.froxel_response = fog_restir.froxel_response:Get()
-			block.froxel_filter = fog_restir.froxel_filter:Get()
-			write_froxel_projections(block)
+			block.history = froxel_lights.history:Get()
+			block.divisor = state.divisor or froxel_lights.divisor:Get()
+			block.accumulate = froxel_lights.accumulate:Get()
+			block.response = froxel_lights.response:Get()
+			block.filter_steps = froxel_lights.filter:Get()
+			write_unjittered_projections(block)
 			-- history alternates between two textures, so it is valid once both were written: the other one is uninitialized memory before that, and a NaN there never leaves the history
-			block.froxel_history_valid = (state.froxel_frames or 0) >= 2 and render3d.ShouldUseLastFrameHistory() and 1 or 0
+			block.history_valid = (state.frames or 0) >= 2 and render3d.ShouldUseLastFrameHistory() and 1 or 0
 			local lights = render3d.GetLights()
 			atmosphere.WriteBlock(
 				self,
@@ -246,7 +246,7 @@ local function uniform()
 end
 
 local function pre_draw(self, cmd, frame, desc)
-	fog_restir.EnsureFroxelResources()
+	froxel_lights.EnsureResources()
 	scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
 	local emitters = scene_emitters.BuildActive(cmd)
 	self:UpdateDescriptorSet("storage_buffer", desc, BINDING_EMITTERS, 0, emitters, emitters:GetSize())
@@ -267,10 +267,10 @@ end
 local DECLARATIONS = scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS) .. [[
 	layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
 ]]
-local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. glsl_common.GetPhaseGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. "#define SCENE_HIT_SKY_RAYS 1\n#define SCENE_HIT_EMISSION false\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("fog_restir_data") .. atmosphere.GetGLSLDefines("fog_restir_data", "fog_restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("fog_restir_data") .. scene_emitters.GetGLSL() .. froxel_fog.GetSliceGLSL("fog_restir_data") .. froxel_fog.GetViewDirGLSL("fog_restir_data") .. froxel_fog.GetGLSL("fog_restir_data") .. [[
-	#define FOG_RESTIR_EMITTER 0x80000000u
-	#define FOG_RESTIR_EMPTY 0xFFFFFFFFu
-	#define FOG_RESTIR_EMITTER_RADIUS 0.05
+local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. glsl_common.GetPhaseGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. "#define SCENE_HIT_SKY_RAYS 1\n#define SCENE_HIT_EMISSION false\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("froxel_lights_data") .. atmosphere.GetGLSLDefines("froxel_lights_data", "froxel_lights_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("froxel_lights_data") .. scene_emitters.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_lights_data") .. froxel_fog.GetViewDirGLSL("froxel_lights_data") .. froxel_fog.GetGLSL("froxel_lights_data") .. [[
+	#define FROXEL_LIGHTS_EMITTER 0x80000000u
+	#define FROXEL_LIGHTS_EMPTY 0xFFFFFFFFu
+	#define FROXEL_LIGHTS_EMITTER_RADIUS 0.05
 
 	struct fog_sample {
 		float t;
@@ -303,12 +303,12 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 
 	// from this frame's camera, whichever ray the point lies on: history pixels are evaluated on last frame's rays
 	float fog_camera_transmittance(vec3 x) {
-		vec4 clip = fog_restir_data.projection * fog_restir_data.view * vec4(x, 1.0);
+		vec4 clip = froxel_lights_data.projection * froxel_lights_data.view * vec4(x, 1.0);
 
 		if (!(clip.w > 0.0)) return 1.0;
 
 		vec3 transmittance;
-		get_volumetric_fog(clamp(clip.xy / clip.w * 0.5 + 0.5, vec2(0.0), vec2(1.0)), distance(x, fog_restir_data.camera_position.xyz), transmittance);
+		get_volumetric_fog(clamp(clip.xy / clip.w * 0.5 + 0.5, vec2(0.0), vec2(1.0)), distance(x, froxel_lights_data.camera_position.xyz), transmittance);
 		// a point behind what this view sees reads froxels marked unknown (-1): a negative target turns the MIS weights into gains and a sample's weight grows without bound as it spreads
 		return clamp(dot(transmittance, vec3(1.0 / 3.0)), 0.0, 1.0);
 	}
@@ -326,12 +326,12 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		dist = 0.0;
 		shadow_target = x;
 
-		if (s.code == FOG_RESTIR_EMPTY) return false;
+		if (s.code == FROXEL_LIGHTS_EMPTY) return false;
 
-		if ((s.code & FOG_RESTIR_EMITTER) != 0u) {
-			int e = int(s.code & ~FOG_RESTIR_EMITTER);
+		if ((s.code & FROXEL_LIGHTS_EMITTER) != 0u) {
+			int e = int(s.code & ~FROXEL_LIGHTS_EMITTER);
 
-			if (e >= fog_restir_data.emitter_count) return false;
+			if (e >= froxel_lights_data.emitter_count) return false;
 
 			uint instance = emitter_instance(e);
 			uint triangle_id = emitter_triangle(e);
@@ -348,14 +348,14 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 			if (facing <= 0.0) return false;
 
 			ray_material material = ray_materials[tri.material];
-			radiance = ray_hit_emission(tri, ray_material_albedo(material, point), point, instance, triangle_id & ~EMITTER_DOUBLE_SIDED, L) * facing / max(dist2, FOG_RESTIR_EMITTER_RADIUS * FOG_RESTIR_EMITTER_RADIUS);
+			radiance = ray_hit_emission(tri, ray_material_albedo(material, point), point, instance, triangle_id & ~EMITTER_DOUBLE_SIDED, L) * facing / max(dist2, FROXEL_LIGHTS_EMITTER_RADIUS * FROXEL_LIGHTS_EMITTER_RADIUS);
 			shadow_target = point;
 			return true;
 		}
 
-		if (int(s.code) >= fog_restir_data.light_count) return false;
+		if (int(s.code) >= froxel_lights_data.light_count) return false;
 
-		lights_t light = scene_light(fog_restir_data.lights, int(s.code));
+		lights_t light = scene_light(froxel_lights_data.lights, int(s.code));
 
 		if (get_light_type(light) == 0) return false;
 
@@ -371,10 +371,10 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		return true;
 	}
 
-	const int FOG_RESTIR_OCTAVES = 3;
-	const float FOG_RESTIR_OCTAVE_SCATTER = 0.43;
-	const float FOG_RESTIR_OCTAVE_EXTINCTION = 0.579;
-	const float FOG_RESTIR_OCTAVE_THICKNESS = 0.936;
+	const int FROXEL_LIGHTS_OCTAVES = 3;
+	const float FROXEL_LIGHTS_OCTAVE_SCATTER = 0.43;
+	const float FROXEL_LIGHTS_OCTAVE_EXTINCTION = 0.579;
+	const float FROXEL_LIGHTS_OCTAVE_THICKNESS = 0.936;
 
 	// fixed steps, not jittered: the reuse weights need a sample's target to be the same each time it is evaluated
 	vec3 fog_layer_depth(vec3 x, vec3 L, float dist) {
@@ -407,16 +407,16 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		vec3 light_transmittance = exp(-air_extinction * dist - fog_depth) * get_medium_volume_tint(x, L, dist, true, false, false);
 		vec3 fog_part = fog_s * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) * light_transmittance;
 
-		if (fog_restir_data.multiple_scattering != 0 && dot(fog_s, fog_s) > 0.0) {
+		if (froxel_lights_data.multiple_scattering != 0 && dot(fog_s, fog_s) > 0.0) {
 			vec3 path_transmittance = light_transmittance * camera_transmittance;
-			vec3 thickness = pow(1.0 - exp(-fog_depth) * camera_transmittance, vec3(FOG_RESTIR_OCTAVE_THICKNESS));
-			float a = FOG_RESTIR_OCTAVE_SCATTER;
-			float b = FOG_RESTIR_OCTAVE_EXTINCTION;
+			vec3 thickness = pow(1.0 - exp(-fog_depth) * camera_transmittance, vec3(FROXEL_LIGHTS_OCTAVE_THICKNESS));
+			float a = FROXEL_LIGHTS_OCTAVE_SCATTER;
+			float b = FROXEL_LIGHTS_OCTAVE_EXTINCTION;
 
-			for (int n = 1; n < FOG_RESTIR_OCTAVES; n++) {
+			for (int n = 1; n < FROXEL_LIGHTS_OCTAVES; n++) {
 				fog_part += a / (4.0 * PI) * thickness * fog_s * pow(path_transmittance, vec3(b)) / max(camera_transmittance, 1e-4);
-				a *= FOG_RESTIR_OCTAVE_SCATTER;
-				b *= FOG_RESTIR_OCTAVE_EXTINCTION;
+				a *= FROXEL_LIGHTS_OCTAVE_SCATTER;
+				b *= FROXEL_LIGHTS_OCTAVE_EXTINCTION;
 			}
 		}
 
@@ -439,8 +439,8 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 			float sum = 0.0;
 			int light_cell = light_grid_cell(x);
 
-			for (int word = 0; word < light_grid_words(fog_restir_data.light_count); word++) {
-				uint bits = light_grid_word(light_cell, word, fog_restir_data.light_count);
+			for (int word = 0; word < light_grid_words(froxel_lights_data.light_count); word++) {
+				uint bits = light_grid_word(light_cell, word, froxel_lights_data.light_count);
 
 				while (bits != 0u) {
 					int i = word * 32 + findLSB(bits);
@@ -517,7 +517,7 @@ local FROXEL_GLSL = [[
 		}
 
 		vec2 froxel_uv(ivec3 cell, vec3 jitter) {
-			return (vec2(cell.xy) + 0.5 + jitter.xy) * fog_restir_data.froxel_divisor / fog_restir_data.froxel_size;
+			return (vec2(cell.xy) + 0.5 + jitter.xy) * froxel_lights_data.divisor / froxel_lights_data.froxel_size;
 		}
 
 		// the in-scatter at x toward the camera at origin, as a luminance target
@@ -527,10 +527,10 @@ local FROXEL_GLSL = [[
 
 ]]
 -- a reservoir per froxel at half the grid's width and height: fresh candidates at its world position, pairwise MIS with last frame's reservoir at the same place (shadowed targets), then its light
-fog_restir.froxel_pass = {
-	Name = "fog_restir_froxels",
+froxel_lights.pass = {
+	Name = "froxel_lights",
 	ComputePass = true,
-	IsEnabled = fog_restir.IsFroxel,
+	IsEnabled = froxel_lights.IsFroxel,
 	StorageImages = {
 		{
 			Name = "history_a",
@@ -539,7 +539,7 @@ fog_restir.froxel_pass = {
 			Type = "uimage3D",
 			DstStage = "compute",
 			GetTexture = function()
-				return state["froxel_a" .. previous_index()]
+				return state["reservoir" .. previous_index()]
 			end,
 		},
 		{
@@ -549,7 +549,7 @@ fog_restir.froxel_pass = {
 			Type = "uimage3D",
 			DstStage = "compute",
 			GetTexture = function()
-				return state["froxel_a" .. current_index()]
+				return state["reservoir" .. current_index()]
 			end,
 		},
 		{
@@ -559,7 +559,7 @@ fog_restir.froxel_pass = {
 			Type = "image3D",
 			DstStage = "compute",
 			GetTexture = function()
-				return state["froxel_light" .. current_index()]
+				return state["emitter_light" .. current_index()]
 			end,
 		},
 		{
@@ -569,7 +569,7 @@ fog_restir.froxel_pass = {
 			Type = "image3D",
 			DstStage = "compute",
 			GetTexture = function()
-				return state.froxel_local
+				return state.local_light
 			end,
 		},
 		{
@@ -579,7 +579,7 @@ fog_restir.froxel_pass = {
 			Type = "image3D",
 			DstStage = "compute",
 			GetTexture = function()
-				return state["froxel_sum" .. current_index()]
+				return state["totals" .. current_index()]
 			end,
 		},
 	},
@@ -594,14 +594,14 @@ fog_restir.froxel_pass = {
 			Name = "history_light",
 			Type = "sampler3D",
 			GetDescriptor = function()
-				return fog_restir.GetFroxelDescriptor("froxel_light", true)
+				return froxel_lights.GetHistoryDescriptor("emitter_light", true)
 			end,
 		},
 		{
 			Name = "history_sum",
 			Type = "sampler3D",
 			GetDescriptor = function()
-				return fog_restir.GetFroxelDescriptor("froxel_sum", true)
+				return froxel_lights.GetHistoryDescriptor("totals", true)
 			end,
 		},
 	},
@@ -613,13 +613,13 @@ fog_restir.froxel_pass = {
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(
 			cmd,
-			state.froxel_light1:GetWidth(),
-			state.froxel_light1:GetHeight(),
+			state.emitter_light1:GetWidth(),
+			state.emitter_light1:GetHeight(),
 			froxel_fog.SLICES,
 			desc,
 			self.dynamic_offsets
 		)
-		state.froxel_frames = state.froxel_frames + 1
+		state.frames = state.frames + 1
 	end,
 	CustomDeclarations = DECLARATIONS,
 	Shader = COMMON_GLSL .. FROXEL_GLSL .. [[
@@ -629,28 +629,28 @@ fog_restir.froxel_pass = {
 
 			if (any(greaterThanEqual(cell, size))) return;
 
-			uint frame = uint(fog_restir_data.frame);
+			uint frame = uint(froxel_lights_data.frame);
 			uvec3 h = pcg3d(uvec3(uvec2(cell.xy), uint(cell.z) + frame * 128u + 7u));
 			fog_rng = h.x ^ h.y ^ h.z;
 			vec3 jitter = froxel_jitter(cell, frame);
 			vec2 uv = froxel_uv(cell, jitter);
-			ivec2 column = clamp(ivec2(uv * fog_restir_data.froxel_size), ivec2(0), ivec2(fog_restir_data.froxel_size) - 1);
+			ivec2 column = clamp(ivec2(uv * froxel_lights_data.froxel_size), ivec2(0), ivec2(froxel_lights_data.froxel_size) - 1);
 			float surface = texelFetch(tile_depth, column, 0).r;
-			froxel_reservoir c = froxel_reservoir(fog_sample(1.0, FOG_RESTIR_EMPTY, vec2(0.5)), 0.0, 0.0, 0.0);
+			froxel_reservoir c = froxel_reservoir(fog_sample(1.0, FROXEL_LIGHTS_EMPTY, vec2(0.5)), 0.0, 0.0, 0.0);
 
 			if (froxel_slice_depth(float(cell.z) - 2.0) > surface * 1.1) {
 				imageStore(out_a, cell, froxel_pack(c));
 				imageStore(out_light, cell, vec4(0.0));
 				imageStore(out_local, cell, vec4(0.0));
-				imageStore(out_sum, cell, vec4(0.0, uintBitsToFloat(FOG_RESTIR_EMPTY), 0.0, 0.0));
+				imageStore(out_sum, cell, vec4(0.0, uintBitsToFloat(FROXEL_LIGHTS_EMPTY), 0.0, 0.0));
 				return;
 			}
 
-			vec3 origin = fog_restir_data.camera_position.xyz;
-			vec3 view_dir = froxel_view_dir(uv, fog_restir_data.froxel_inv_projection);
+			vec3 origin = froxel_lights_data.camera_position.xyz;
+			vec3 view_dir = froxel_view_dir(uv, froxel_lights_data.unjittered_inv_projection);
 			float slice_depth = froxel_slice_depth(float(cell.z) + 0.5 + jitter.z);
 			float depth_share = round(min(froxel_surface_limit(surface) / slice_depth, 1.0) * 255.0) / 255.0;
-			vec3 x = (fog_restir_data.inv_view * vec4(view_dir * slice_depth * depth_share, 1.0)).xyz;
+			vec3 x = (froxel_lights_data.inv_view * vec4(view_dir * slice_depth * depth_share, 1.0)).xyz;
 			vec3 dir = normalize(x - origin);
 			vec3 fog_s;
 			vec3 mie_s;
@@ -660,17 +660,17 @@ fog_restir.froxel_pass = {
 			float scatter = luminance(fog_s + mie_s + rayleigh_s);
 			float w_sum = 0.0;
 			float chosen_target = 0.0;
-			int count = fog_restir_data.candidates;
+			int count = froxel_lights_data.emitter_candidates;
 			// local lights are few per cell: each is evaluated with its own shadow ray, so a froxel that forgot its history after a light moved shows that light at once, where a random pick among them shows whichever it drew (often one that is shadowed here) and the froxel goes dark for a frame
 			vec3 local_light = vec3(0.0);
-			uint dominant = FOG_RESTIR_EMPTY;
+			uint dominant = FROXEL_LIGHTS_EMPTY;
 			float dominant_light = 0.0;
 
 			if (scatter > 0.0) {
 				int light_cell = light_grid_cell(x);
 
-				for (int word = 0; word < light_grid_words(fog_restir_data.light_count); word++) {
-					uint bits = light_grid_word(light_cell, word, fog_restir_data.light_count);
+				for (int word = 0; word < light_grid_words(froxel_lights_data.light_count); word++) {
+					uint bits = light_grid_word(light_cell, word, froxel_lights_data.light_count);
 
 					while (bits != 0u) {
 						int i = word * 32 + findLSB(bits);
@@ -685,18 +685,18 @@ fog_restir.froxel_pass = {
 					}
 				}
 
-				for (int k = 0; k < (fog_restir_data.emitter_count > 0 ? count : 0); k++) {
+				for (int k = 0; k < (froxel_lights_data.emitter_count > 0 ? count : 0); k++) {
 					fog_sample s;
 					s.t = 1.0;
 					s.uv = vec2(fog_random(), fog_random());
 					float tree_pdf;
-					int e = emitter_tree_pick(fog_random(), fog_rng, fog_random() < 0.5, x, vec3(0.0), FOG_RESTIR_EMITTER_RADIUS, tree_pdf);
+					int e = emitter_tree_pick(fog_random(), fog_rng, fog_random() < 0.5, x, vec3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS, tree_pdf);
 
 					if (e < 0 || !(tree_pdf > 0.0)) continue;
 
 					if (s.uv.x + s.uv.y > 1.0) s.uv = 1.0 - s.uv;
 
-					s.code = uint(e) | FOG_RESTIR_EMITTER;
+					s.code = uint(e) | FROXEL_LIGHTS_EMITTER;
 					s.uv = froxel_quantize(s.uv);
 					float target = luminance(froxel_target(x, origin, s, false));
 
@@ -716,8 +716,8 @@ fog_restir.froxel_pass = {
 			froxel_reservoir out_res = c;
 			float change = 0.0;
 
-			if (fog_restir_data.froxel_history_valid != 0) {
-				vec4 clip = fog_restir_data.prev_projection * fog_restir_data.prev_view * vec4(x, 1.0);
+			if (froxel_lights_data.history_valid != 0) {
+				vec4 clip = froxel_lights_data.prev_projection * froxel_lights_data.prev_view * vec4(x, 1.0);
 				vec3 previous = vec3((clip.xy / clip.w * 0.5 + 0.5) * vec2(size.xy), froxel_slice_coord(clip.w));
 				ivec3 q = ivec3(floor(previous));
 
@@ -725,11 +725,11 @@ fog_restir.froxel_pass = {
 					froxel_reservoir hr = froxel_unpack(imageLoad(history_a, q));
 					// where the history reservoir sat last frame: its cell's jittered point seen by the previous camera
 					vec3 prev_jitter = froxel_jitter(q, (frame + 65535u) % 65536u);
-					mat4 prev_inv_view = inverse(fog_restir_data.prev_view);
-					vec3 prev_x = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(q, prev_jitter), fog_restir_data.froxel_prev_inv_projection) * froxel_slice_depth(float(q.z) + 0.5 + prev_jitter.z) * hr.s.t, 1.0)).xyz;
+					mat4 prev_inv_view = inverse(froxel_lights_data.prev_view);
+					vec3 prev_x = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(q, prev_jitter), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(q.z) + 0.5 + prev_jitter.z) * hr.s.t, 1.0)).xyz;
 					vec3 prev_origin = prev_inv_view[3].xyz;
-					if (hr.s.code != FOG_RESTIR_EMPTY && hr.M > 0.0) {
-						hr.M = min(hr.M, fog_restir_data.froxel_history);
+					if (hr.s.code != FROXEL_LIGHTS_EMPTY && hr.M > 0.0) {
+						hr.M = min(hr.M, froxel_lights_data.history);
 						vec3 f_h = froxel_target(x, origin, hr.s, true);
 						float pc_h = luminance(f_h);
 						float ph_c = c.p > 0.0 ? luminance(froxel_target(prev_x, prev_origin, c.s, true)) : 0.0;
@@ -764,7 +764,7 @@ fog_restir.froxel_pass = {
 			float frames = 1.0;
 			// reprojected from the froxel's centre, not its jittered point: a still camera then reads the history texel itself, where a jittered lookup blends its neighbours in every frame and blurs the light more with every frame it is kept
 			vec2 centre_uv = froxel_uv(cell, vec3(0.0));
-			vec3 centre = (fog_restir_data.inv_view * vec4(froxel_view_dir(centre_uv, fog_restir_data.froxel_inv_projection) * froxel_slice_depth(float(cell.z) + 0.5), 1.0)).xyz;
+			vec3 centre = (froxel_lights_data.inv_view * vec4(froxel_view_dir(centre_uv, froxel_lights_data.unjittered_inv_projection) * froxel_slice_depth(float(cell.z) + 0.5), 1.0)).xyz;
 			// all local lights at the centre, unshadowed, against what they gave there last frame, read where the history is read: a moving or turning light shows whichever light the reservoir holds, where the sample alone misses a light it did not pick or that was shadowed
 			vec3 centre_fog_s;
 			vec3 centre_mie_s;
@@ -773,8 +773,8 @@ fog_restir.froxel_pass = {
 			fog_media(centre, centre_fog_s, centre_mie_s, centre_rayleigh_s, centre_air_extinction);
 			float lights_centre = fog_local_lights(normalize(centre - origin), centre, centre_fog_s, centre_mie_s, centre_rayleigh_s); 
 
-			if (fog_restir_data.froxel_history_valid != 0) {
-				vec4 clip = fog_restir_data.prev_projection * fog_restir_data.prev_view * vec4(centre, 1.0);
+			if (froxel_lights_data.history_valid != 0) {
+				vec4 clip = froxel_lights_data.prev_projection * froxel_lights_data.prev_view * vec4(centre, 1.0);
 				vec3 previous = vec3(clip.xy / clip.w * 0.5 + 0.5, froxel_slice_coord(clip.w) / FROXEL_SLICES);
 
 				if (clip.w > 0.0 && all(greaterThanEqual(previous, vec3(0.0))) && all(lessThanEqual(previous, vec3(1.0)))) {
@@ -806,8 +806,8 @@ fog_restir.froxel_pass = {
 						vec3 history = history_light_sum / history_weight;
 						// the nearest of last frame's cells at its own centre, now and then: across a cone's or a shaft's edge last frame's totals interpolated to this point differ from the total here, and a moving camera would read as a changing light
 						ivec3 nearest = clamp(ivec3(floor(history_coord + 0.5)), ivec3(0), size - 1);
-						mat4 prev_inv_view = inverse(fog_restir_data.prev_view);
-						vec3 nearest_point = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(nearest, vec3(0.0)), fog_restir_data.froxel_prev_inv_projection) * froxel_slice_depth(float(nearest.z) + 0.5), 1.0)).xyz;
+						mat4 prev_inv_view = inverse(froxel_lights_data.prev_view);
+						vec3 nearest_point = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(nearest, vec3(0.0)), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(nearest.z) + 0.5), 1.0)).xyz;
 						vec3 nearest_fog_s;
 						vec3 nearest_mie_s;
 						vec3 nearest_rayleigh_s;
@@ -817,7 +817,7 @@ fog_restir.froxel_pass = {
 						float lights_then = texelFetch(history_sum, nearest, 0).r;
 						// measured against the light this froxel holds, not the total: a bright light that is mostly shadowed here (a lamp inside its housing) would otherwise hide a beam that moved
 						change = max(change, abs(lights_now - lights_then) / max(max(luminance(history), luminance(light)) + luminance(local_light), 1e-30));
-						frames = max(min(min(history_frames + 1.0, fog_restir_data.froxel_accumulate), 1.0 / (fog_restir_data.froxel_response * change)), 1.0);
+						frames = max(min(min(history_frames + 1.0, froxel_lights_data.accumulate), 1.0 / (froxel_lights_data.response * change)), 1.0);
 						light = mix(history, light, 1.0 / frames);
 					}
 				}
@@ -833,10 +833,10 @@ fog_restir.froxel_pass = {
 	]],
 }
 -- filters each froxel's light along the line to its reservoir's light: how much of the light gets through stays the same along that line until something blocks it, so a shaft keeps its edge
-fog_restir.froxel_filter_pass = {
-	Name = "fog_restir_froxel_filter",
+froxel_lights.filter_pass = {
+	Name = "froxel_lights_filter",
 	ComputePass = true,
-	IsEnabled = fog_restir.IsFroxel,
+	IsEnabled = froxel_lights.IsFroxel,
 	StorageImages = {
 		{
 			Name = "in_a",
@@ -845,7 +845,7 @@ fog_restir.froxel_filter_pass = {
 			Type = "uimage3D",
 			DstStage = "compute",
 			GetTexture = function()
-				return state["froxel_a" .. current_index()]
+				return state["reservoir" .. current_index()]
 			end,
 		},
 		{
@@ -855,7 +855,7 @@ fog_restir.froxel_filter_pass = {
 			Type = "image3D",
 			DstStage = "compute",
 			GetTexture = function()
-				return state.froxel_filtered
+				return state.light
 			end,
 		},
 	},
@@ -864,22 +864,22 @@ fog_restir.froxel_filter_pass = {
 			Name = "light_volume",
 			Type = "sampler3D",
 			GetDescriptor = function()
-				return fog_restir.GetFroxelDescriptor("froxel_light", false)
+				return froxel_lights.GetHistoryDescriptor("emitter_light", false)
 			end,
 		},
 		{
 			Name = "local_volume",
 			Type = "sampler3D",
 			GetDescriptor = function()
-				fog_restir.EnsureFroxelResources()
-				return {state.froxel_local:GetView(), state.froxel_light_sampler}
+				froxel_lights.EnsureResources()
+				return {state.local_light:GetView(), state.sampler}
 			end,
 		},
 		{
 			Name = "sum_volume",
 			Type = "sampler3D",
 			GetDescriptor = function()
-				return fog_restir.GetFroxelDescriptor("froxel_sum", false)
+				return froxel_lights.GetHistoryDescriptor("totals", false)
 			end,
 		},
 	},
@@ -891,8 +891,8 @@ fog_restir.froxel_filter_pass = {
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(
 			cmd,
-			state.froxel_filtered:GetWidth(),
-			state.froxel_filtered:GetHeight(),
+			state.light:GetWidth(),
+			state.light:GetHeight(),
 			froxel_fog.SLICES,
 			desc,
 			self.dynamic_offsets
@@ -912,18 +912,18 @@ fog_restir.froxel_filter_pass = {
 			uint dominant = floatBitsToUint(texelFetch(sum_volume, cell, 0).g);
 
 			// the line to the light that gives most here: the brightest local light, or the reservoir's emitter where none reaches
-			if (dominant != FOG_RESTIR_EMPTY) r.s.code = dominant;
+			if (dominant != FROXEL_LIGHTS_EMPTY) r.s.code = dominant;
 			vec2 uv = froxel_uv(cell, vec3(0.0));
-			vec3 view_dir = froxel_view_dir(uv, fog_restir_data.froxel_inv_projection);
+			vec3 view_dir = froxel_view_dir(uv, froxel_lights_data.unjittered_inv_projection);
 			float depth = froxel_slice_depth(float(cell.z) + 0.5) * r.s.t;
-			vec3 origin = fog_restir_data.camera_position.xyz;
-			vec3 x = (fog_restir_data.inv_view * vec4(view_dir * depth, 1.0)).xyz;
+			vec3 origin = froxel_lights_data.camera_position.xyz;
+			vec3 x = (froxel_lights_data.inv_view * vec4(view_dir * depth, 1.0)).xyz;
 			vec3 radiance;
 			vec3 L;
 			float dist;
 			vec3 shadow_target;
 
-			if (fog_restir_data.froxel_filter <= 0 || !(shadowed.a > 0.0) || !fog_light(r.s, x, radiance, L, dist, shadow_target)) {
+			if (froxel_lights_data.filter_steps <= 0 || !(shadowed.a > 0.0) || !fog_light(r.s, x, radiance, L, dist, shadow_target)) {
 				imageStore(out_filtered, cell, vec4(shadowed.rgb * shadowed.a, shadowed.a));
 				return;
 			}
@@ -943,13 +943,13 @@ fog_restir.froxel_filter_pass = {
 			}
 
 			// one froxel's width at this depth, the step along the line
-			float step_length = max(length(froxel_view_dir(froxel_uv(cell + ivec3(1, 0, 0), vec3(0.0)), fog_restir_data.froxel_inv_projection) - view_dir) * depth, 1e-3);
-			mat4 view_projection = fog_restir_data.projection * fog_restir_data.view;
-			float taps = float(fog_restir_data.froxel_filter);
+			float step_length = max(length(froxel_view_dir(froxel_uv(cell + ivec3(1, 0, 0), vec3(0.0)), froxel_lights_data.unjittered_inv_projection) - view_dir) * depth, 1e-3);
+			mat4 view_projection = froxel_lights_data.projection * froxel_lights_data.view;
+			float taps = float(froxel_lights_data.filter_steps);
 			vec3 sum_shadowed = shadowed.rgb;
 			float sum_exact = here;
 
-			for (int k = 1; k <= fog_restir_data.froxel_filter; k++) {
+			for (int k = 1; k <= froxel_lights_data.filter_steps; k++) {
 				float w = exp(-2.0 * float(k * k) / (taps * taps));
 
 				for (int side = -1; side <= 1; side += 2) {
@@ -1000,4 +1000,4 @@ fog_restir.froxel_filter_pass = {
 		}
 	]],
 }
-return fog_restir
+return froxel_lights
