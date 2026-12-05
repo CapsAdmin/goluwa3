@@ -946,7 +946,8 @@ local function get_pipelines()
 						render3d.camera_block,
 						{"lights", "uint64_t"},
 						{"light_count", "int"},
-						{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
+						{"shadows", scene_lights.BuildShadowsBlockLayout()},
+						medium_lighting.GetFroxelLightBlockField(),
 						atmosphere.GetBlockLayout(),
 						unpack(light_occlusion.GetBlockLayout()),
 					},
@@ -1624,22 +1625,6 @@ local function choose_light_slots(volume, state)
 	end
 end
 
-local function blackbody_color(kelvin)
-	local t = kelvin / 100
-	local r = t <= 66 and 1 or math.clamp(1.29293618606 * (t - 60) ^ -0.1332047592, 0, 1)
-	local g = t <= 66 and
-		math.clamp(0.39008157876 * math.log(t) - 0.63184144378, 0, 1) or
-		math.clamp(1.12989086089 * (t - 60) ^ -0.0755148492, 0, 1)
-	local b = t >= 66 and
-		1 or
-		(
-			t <= 19 and
-			0 or
-			math.clamp(0.54320678911 * math.log(t - 10) - 1.19625408914, 0, 1)
-		)
-	return Color(r ^ 2.2, g ^ 2.2, b ^ 2.2, 1)
-end
-
 local function update_fire_light(volume, state)
 	local stats = state.last_stats
 	local lumen = stats and stats.emission_center and 4 * math.pi * stats.emitted_intensity or 0
@@ -1665,7 +1650,7 @@ local function update_fire_light(volume, state)
 	local response = fluid_volumes.FIRE_LIGHT_RESPONSE
 	state.fire_light.transform:SetPosition(Vec3(x, y, z))
 	light:SetVisible(true)
-	light:SetColor(blackbody_color(stats.emission_temperature))
+	light:SetColor(Color.FromKelvin(stats.emission_temperature))
 	light:SetLumen(math.lerp(response, light:GetLumen(), lumen))
 	light:SetSourceRadius(state.cell * 2)
 end
@@ -2172,7 +2157,6 @@ function fluid_volumes.Simulate(cmd)
 	local steps = math.min(math.ceil(frame_dt / fluid_volumes.MAX_STEP), fluid_volumes.MAX_SUBSTEPS)
 	local now = system.GetElapsedTime()
 	update_body_motion(now)
-
 	local density = ensure_density_atlas()
 	render.TransitionResourceToComputeStorage(density, {cmd = cmd, srcStage = "compute"})
 	table.clear(density_rows)
@@ -2275,7 +2259,14 @@ function fluid_volumes.Simulate(cmd)
 		update_fire_light(volume, state)
 		params.density_row = i - 1
 		density_rows[volume] = i - 1
-		dispatch(cmd, pipelines.density, {out_density = density}, {scalars = state.scalars[state.current]}, nil, fluid_volumes.DENSITY_RES / LOCAL_SIZE)
+		dispatch(
+			cmd,
+			pipelines.density,
+			{out_density = density},
+			{scalars = state.scalars[state.current]},
+			nil,
+			fluid_volumes.DENSITY_RES / LOCAL_SIZE
+		)
 	end
 
 	if steps > 0 then list.clear(splats) end

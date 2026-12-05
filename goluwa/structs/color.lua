@@ -168,6 +168,22 @@ function META.FromBytes(r, g, b, a)
 	return META.CType(r / 255, g / 255, b / 255, a / 255)
 end
 
+function META.FromKelvin(kelvin)
+	local t = kelvin / 100
+	local r = t <= 66 and 1 or math.clamp(1.29293618606 * (t - 60) ^ -0.1332047592, 0, 1)
+	local g = t <= 66 and
+		math.clamp(0.39008157876 * math.log(t) - 0.63184144378, 0, 1) or
+		math.clamp(1.12989086089 * (t - 60) ^ -0.0755148492, 0, 1)
+	local b = t >= 66 and
+		1 or
+		(
+			t <= 19 and
+			0 or
+			math.clamp(0.54320678911 * math.log(t - 10) - 1.19625408914, 0, 1)
+		)
+	return META.CType(r ^ 2.2, g ^ 2.2, b ^ 2.2, 1)
+end
+
 function META.FromHex(hex)
 	local int = tonumber("0x" .. hex:sub(2))
 
