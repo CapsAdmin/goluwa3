@@ -672,7 +672,7 @@ local FROXEL_GLSL = [[
 		}
 
 		vec2 froxel_uv(ivec3 cell, vec3 jitter) {
-			return (vec2(cell.xy) + 0.5 + jitter.xy) * froxel_lights_data.divisor / froxel_lights_data.froxel_size;
+			return (vec2(cell.xy) + 0.5 + jitter.xy) / ceil(froxel_lights_data.froxel_size / froxel_lights_data.divisor);
 		}
 
 		// an emitter sample's light arriving at x before any medium scatters it: the reservoirs pick and reuse by this, so the fog's in-scatter and the light other media take from it both follow from the same sample, and dividing a phase back out of a weight never spikes where the fog scatters little
