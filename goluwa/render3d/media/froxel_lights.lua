@@ -1325,6 +1325,15 @@ froxel_lights.spread_pass = {
 				return state["spread" .. current_index()]
 			end,
 		},
+		{
+			Name = "media_local_atlas",
+			Format = "rgba16f",
+			Type = "image2D",
+			DstStage = "fragment",
+			GetTexture = function()
+				return state.local_atlas
+			end,
+		},
 	},
 	SampledImages = {
 		{
@@ -1374,7 +1383,7 @@ froxel_lights.spread_pass = {
 		)
 	end,
 	CustomDeclarations = DECLARATIONS,
-	Shader = COMMON_GLSL .. FROXEL_GLSL .. [[
+	Shader = COMMON_GLSL .. FROXEL_GLSL .. "const int ATLAS_COLUMNS = " .. ATLAS_COLUMNS .. ";\n" .. [[
 		vec3 spread_point(vec3 cell) {
 			vec2 uv = (cell.xy + 0.5) * froxel_lights_data.divisor / froxel_lights_data.froxel_size;
 			return (froxel_lights_data.inv_view * vec4(froxel_view_dir(uv, froxel_lights_data.unjittered_inv_projection) * froxel_slice_depth(cell.z + 0.5), 1.0)).xyz;
@@ -1478,6 +1487,10 @@ froxel_lights.spread_pass = {
 			if (any(isnan(field)) || any(isinf(field))) field = vec3(0.0);
 
 			imageStore(out_spread, cell, vec4(min(field, vec3(65000.0)), 1.0));
+			// other media take it with the local lights' light, from all around, so it pulls their mean direction toward none
+			ivec2 atlas = ivec2(cell.z % ATLAS_COLUMNS, cell.z / ATLAS_COLUMNS) * size.xy + cell.xy;
+			vec4 published = imageLoad(media_local_atlas, atlas);
+			imageStore(media_local_atlas, atlas, vec4(min(published.rgb + field, vec3(65000.0)), published.a));
 		}
 	]],
 }
