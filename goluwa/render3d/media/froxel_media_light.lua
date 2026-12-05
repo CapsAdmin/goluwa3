@@ -28,12 +28,23 @@ function froxel_media_light.Publish(
 	published.frame = system.GetFrameNumber()
 end
 
+-- the multiply scattered light in the world space volume around the camera, when the froxel lights spread it
+function froxel_media_light.PublishSpread(texture, grid, size)
+	published.spread = texture
+	published.spread_grid = grid
+	published.spread_size = size
+	published.spread_frame = system.GetFrameNumber()
+end
+
 function froxel_media_light.GetBlockLayout()
 	return {
 		{"visibility_tex", "int"},
 		{"incident_tex", "int"},
 		{"local_tex", "int"},
 		{"direction_tex", "int"},
+		{"spread_tex", "int"},
+		{"spread_size", "int"},
+		{"spread_grid", "vec4"},
 		{"emitter_count", "int"},
 		{"view", "mat4"},
 		{"projection", "mat4"},
@@ -42,7 +53,21 @@ function froxel_media_light.GetBlockLayout()
 	}
 end
 
+local function write_spread(self, block)
+	if not published.spread_frame or system.GetFrameNumber() - published.spread_frame > 1 then
+		block.spread_tex = -1
+		return
+	end
+
+	block.spread_tex = self:GetTextureIndex(published.spread)
+	block.spread_size = published.spread_size
+	local grid = published.spread_grid
+	block.spread_grid[0], block.spread_grid[1], block.spread_grid[2], block.spread_grid[3] = grid.x, grid.y, grid.z, grid.w
+end
+
 function froxel_media_light.WriteBlock(self, block)
+	write_spread(self, block)
+
 	if not published.frame or system.GetFrameNumber() - published.frame > 1 then
 		block.visibility_tex = -1
 		block.incident_tex = -1
@@ -110,6 +135,22 @@ function froxel_media_light.GetGLSL(block)
 			return v.y > 0.5 ? v.x / v.y : -1.0;
 		}
 
+		// light that scattered more than once arriving here from all around, from the world space volume around the camera; nothing outside it or when it is not spread
+		vec3 froxel_multiple_scattering(vec3 world_pos) {
+			if (@B.spread_tex < 0) return vec3(0.0);
+
+			float n = float(@B.spread_size);
+			vec3 c = (world_pos - @B.spread_grid.xyz) / @B.spread_grid.w;
+
+			if (any(lessThan(c, vec3(0.0))) || any(greaterThan(c, vec3(n)))) return vec3(0.0);
+
+			c = clamp(c, vec3(0.5), vec3(n - 0.5));
+			float z0 = floor(c.z - 0.5);
+			float z1 = min(z0 + 1.0, n - 1.0);
+			vec2 size = vec2(n * n, n);
+			return mix(textureLod(TEXTURE(@B.spread_tex), vec2(z0 * n + c.x, c.y) / size, 0.0).rgb, textureLod(TEXTURE(@B.spread_tex), vec2(z1 * n + c.x, c.y) / size, 0.0).rgb, clamp(c.z - 0.5 - z0, 0.0, 1.0));
+		}
+
 		// the emitters' light arriving here before any medium scatters it, and with local lights the local lights' light too (shadowed by the scene), the mean direction toward all of it, and how much it comes from that direction (1) rather than from all around (0)
 		vec3 froxel_incident_light(vec3 world_pos, bool local_lights, out vec3 direction, out float alignment) {
 			direction = vec3(0.0, 1.0, 0.0);
@@ -126,7 +167,7 @@ function froxel_media_light.GetGLSL(block)
 
 			vec3 light = mix(textureLod(TEXTURE(@B.incident_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.incident_tex), uv1, 0.0).rgb, t) / valid;
 
-			if (local_lights) light += mix(textureLod(TEXTURE(@B.local_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.local_tex), uv1, 0.0).rgb, t) / valid;
+			if (local_lights) light += mix(textureLod(TEXTURE(@B.local_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.local_tex), uv1, 0.0).rgb, t) / valid + froxel_multiple_scattering(world_pos);
 
 			vec3 summed = mix(textureLod(TEXTURE(@B.direction_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.direction_tex), uv1, 0.0).xyz, t) / valid;
 			float length_summed = length(summed);

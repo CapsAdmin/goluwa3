@@ -480,13 +480,6 @@ local scatter_pass = {
 				return froxel_lights.GetLightDescriptor()
 			end,
 		},
-		{
-			Name = "froxel_lights_spread",
-			Type = "sampler3D",
-			GetDescriptor = function()
-				return froxel_lights.GetSpreadDescriptor()
-			end,
-		},
 		unpack(fluid_volume_passes.GetSampledImages()),
 	},
 	UniformBuffers = {
@@ -662,7 +655,7 @@ local scatter_pass = {
 			}
 
 			// light that scattered more than once arrives from all around: the fog scatters it isotropically
-			if (froxel_data.froxel_lights_spread != 0) scattering += textureLod(froxel_lights_spread, vec3(uv, (float(id.z) + 0.5 + jitter.z) / FROXEL_SLICES), 0.0).rgb * fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO / (4.0 * PI);
+			if (froxel_data.froxel_lights_spread != 0) scattering += froxel_multiple_scattering(world_pos) * fog_extinction * GROUND_FOG_TINT * GROUND_FOG_ALBEDO / (4.0 * PI);
 
 			for (int i = 0; i < fluid_counts.x; i++) {
 				fluid_record v = fluid_records[i];
