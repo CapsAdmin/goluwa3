@@ -5,6 +5,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local shapes = import("goluwa/entities/shapes.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local segments = import("lua/led_screen/segments.lua")
+local ies = import("goluwa/render3d/lighting/ies.lua")
 local traffic_light = {}
 traffic_light.COLORS = {
 	red = {1, 0.04, 0},
@@ -13,8 +14,46 @@ traffic_light.COLORS = {
 }
 traffic_light.COUNTDOWN_LUMINANCE = 5000
 traffic_light.INTENSITY = 300
-traffic_light.BEAM_INNER = 6
-traffic_light.BEAM_OUTER = 25
+traffic_light.PROFILE = "traffic_light/signal_300mm"
+
+-- a 300 mm LED signal's intensity by direction, shaped after the ITE VTCSH table: strongest about 5 degrees below the axis, 8% of that 27.5 degrees to the side, and a dim tail that real lenses keep out to the side
+do
+	local vertical, horizontal, candela = {}, {}, {}
+
+	for gamma = 0, 180, 2.5 do
+		vertical[#vertical + 1] = gamma
+	end
+
+	for c = 0, 180, 5 do
+		horizontal[#horizontal + 1] = c
+		local row = {}
+
+		for i, gamma in ipairs(vertical) do
+			local g, cr = math.rad(gamma), math.rad(c)
+			local h = math.deg(math.atan2(math.sin(g) * math.sin(cr), math.cos(g)))
+			local v = math.deg(math.asin(math.sin(g) * math.cos(cr)))
+			row[i] = gamma < 90 and
+				math.exp(-(h / 17.3) ^ 2 - ((v + 5) / 9.1) ^ 2) + 0.015 * math.cos(g)
+				or
+				0
+		end
+
+		candela[#candela + 1] = row
+	end
+
+	ies.Define(
+		traffic_light.PROFILE,
+		{
+			vertical = vertical,
+			horizontal = horizontal,
+			candela = candela,
+			units = 2,
+			width = -0.3,
+			length = -0.3,
+		}
+	)
+end
+
 local SLOT = 0.36
 local DEPTH = 0.22
 local LAMP_LEDS = 22
@@ -166,11 +205,10 @@ function traffic_light.Head(config)
 			local beam = Entity.New{Name = "traffic_light_beam", Parent = ent}
 			beam:AddComponent("transform")
 			beam.transform:SetPosition(Vec3(0, 0, 0.02))
-			beam.transform:SetRotation(QuatDeg3(-(config.beam_pitch or 2), 180, 0))
-			local light = beam:AddComponent("light_spot")
+			beam.transform:SetRotation(QuatDeg3(-(config.beam_pitch or 0), 180, 0))
+			local light = beam:AddComponent("light_point")
 			light:SetColor(Color(color[1] ^ 2.2, color[2] ^ 2.2, color[3] ^ 2.2, 1))
-			light:SetInnerCone(traffic_light.BEAM_INNER)
-			light:SetOuterCone(traffic_light.BEAM_OUTER)
+			light:SetProfile(traffic_light.PROFILE)
 			light:SetLumen((config.intensity or traffic_light.INTENSITY) * light:GetEmissionSolidAngle())
 			light:SetSourceRadius(0.1)
 			light:SetVisible(false)
