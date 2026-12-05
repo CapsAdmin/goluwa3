@@ -895,8 +895,11 @@ local integrate_pass = {
 			Name = "froxel_data",
 			Block = {
 				render3d.camera_block,
+				gbuffer_layout.block,
+				post_source.pre_exposure_block,
 				{"froxel_size", "vec2"},
 				{"halo", "int"},
+				{"source_tex", "int"},
 				atmosphere.GetBlockLayout(),
 			},
 			Write = function(self, block)
@@ -908,6 +911,7 @@ local integrate_pass = {
 					and
 					1 or
 					0
+				block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("volumetric_fog"))
 				atmosphere.WriteBlock(
 					self,
 					block,
@@ -932,7 +936,9 @@ local integrate_pass = {
 	end,
 	CustomDeclarations = [[
 	]] .. ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL) .. fluid_volume_passes.GetDeclarationGLSL(),
-	Shader = atmosphere.GetGLSLDefines("froxel_data", "froxel_data.atmosphere_sun_disc_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. fluid_volumes.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_data") .. froxel_fog.GetViewDirGLSL("froxel_data") .. [[
+	Shader = atmosphere.GetGLSLDefines("froxel_data", "froxel_data.atmosphere_sun_disc_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. fluid_volumes.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_data") .. froxel_fog.GetViewDirGLSL("froxel_data") .. post_source.GetPreExposureGLSL("froxel_data") .. gbuffer_layout.GetDecodeGLSL("froxel_data") .. screen_reconstruct.GetViewDepthGLSL("froxel_data") .. [[
+		const int HALO_SURFACE_SAMPLES = 16;
+
 		void main() {
 			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
 
@@ -951,6 +957,18 @@ local integrate_pass = {
 			float halo_albedo = dot(GROUND_FOG_ALBEDO, vec3(0.2126, 0.7152, 0.0722));
 			vec3 halo = vec3(0.0);
 			float halo_scatterings = 0.0;
+			// the surfaces seen through this column, on a grid of 4 by 4 pixels: the part of their reflected light the fog scattered on the way spreads the same way, so a sunlit wall or a lit window blooms in dense fog. emission is left out, the froxel lights already scatter the emitters' light. each takes the transmittance where the march passes its depth
+			float surface_slice[HALO_SURFACE_SAMPLES];
+			vec3 surface_transmittance[HALO_SURFACE_SAMPLES];
+			float surface_tau[HALO_SURFACE_SAMPLES];
+
+			for (int i = 0; i < HALO_SURFACE_SAMPLES; i++) {
+				vec2 uv = (vec2(id) + (vec2(i & 3, i >> 2) + 0.5) / 4.0) / froxel_data.froxel_size;
+				float depth = froxel_data.halo != 0 ? textureLod(TEXTURE(froxel_data.depth_tex), uv, 0.0).r : 0.0;
+				surface_slice[i] = depth > 0.0 ? froxel_slice_coord(get_view_depth(uv, depth)) : -1.0;
+				surface_transmittance[i] = vec3(1.0);
+				surface_tau[i] = 0.0;
+			}
 
 			for (int k = 0; k < int(FROXEL_SLICES); k++) {
 				vec4 froxel = texelFetch(scatter, ivec3(id, k), 0);
@@ -979,10 +997,30 @@ local integrate_pass = {
 					}
 				}
 
+				for (int i = 0; i < HALO_SURFACE_SAMPLES; i++) {
+					if (surface_slice[i] >= float(k)) {
+						float part = clamp(surface_slice[i] - float(k), 0.0, 1.0);
+						surface_transmittance[i] = transmittance * pow(step_transmittance, vec3(part));
+						surface_tau[i] = -log(max(layer_transmittance, 1e-6)) + layer_extinction * step_length * part;
+					}
+				}
+
 				transmittance *= step_transmittance;
 				layer_transmittance *= exp(-(layer_extinction + dot(volume_extinction, vec3(1.0 / 3.0))) * step_length);
 				imageStore(out_integrated, ivec3(id, k), vec4(scattered, froxel.a));
 				imageStore(out_integrated, ivec3(id, k + int(FROXEL_SLICES)), vec4(transmittance, layer_transmittance));
+			}
+
+			for (int i = 0; i < HALO_SURFACE_SAMPLES; i++) {
+				if (surface_slice[i] < 0.0) continue;
+
+				vec2 uv = (vec2(id) + (vec2(i & 3, i >> 2) + 0.5) / 4.0) / froxel_data.froxel_size;
+				vec3 h = max(textureLod(TEXTURE(froxel_data.source_tex), uv, 0.0).rgb / get_pre_exposure() - gbuffer_emissive(uv), vec3(0.0)) * surface_transmittance[i] * (exp(surface_tau[i] * halo_albedo) - 1.0) / float(HALO_SURFACE_SAMPLES);
+
+				if (all(greaterThanEqual(h, vec3(0.0))) && !any(isinf(h))) {
+					halo += h;
+					halo_scatterings += dot(h, vec3(0.2126, 0.7152, 0.0722)) * surface_tau[i] * halo_albedo;
+				}
 			}
 
 			imageStore(out_halo, id, vec4(min(halo, vec3(65000.0)), min(halo_scatterings, 65000.0)));
