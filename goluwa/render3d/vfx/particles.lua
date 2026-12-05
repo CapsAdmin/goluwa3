@@ -702,7 +702,7 @@ function particles.BuildSimulationPasses()
 					hit.IsSupported() and
 					hit.GetTraceGLSL("particle_scene") or
 					hit.GetStubTraceGLSL()
-				) .. ibl.GetEnvironmentGLSLCode() .. gi.GetCommonGLSL() .. gi.GetMediumGLSL() .. light_occlusion.GetSamplingGLSL("particle_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("particle_data") .. atmosphere.GetGLSLDefines("particle_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("particle_data", "get_particle_sun_visibility") .. scene_lights.GetPointShadowGLSL("particle_data") .. medium_lighting.GetLocalLightsGLSL("particle_data", LOCAL_LIGHT_LIMIT) .. medium_lighting.GetProbeAmbientGLSL("particle_data") .. particles.GetSimulationGLSL(),
+				) .. ibl.GetEnvironmentGLSLCode() .. gi.GetCommonGLSL() .. gi.GetMediumGLSL() .. light_occlusion.GetSamplingGLSL("particle_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("particle_data") .. atmosphere.GetGLSLDefines("particle_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("particle_data", "get_particle_sun_visibility") .. scene_lights.GetPointShadowGLSL("particle_data") .. medium_lighting.GetLocalLightsGLSL("particle_data", LOCAL_LIGHT_LIMIT, {field = true}) .. medium_lighting.GetProbeAmbientGLSL("particle_data") .. particles.GetSimulationGLSL(),
 		},
 	}
 end

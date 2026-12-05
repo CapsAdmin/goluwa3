@@ -544,6 +544,7 @@ local scatter_pass = {
 			{
 				visibility = false,
 				emitters = true,
+				field = true,
 				name = "get_volume_light_scattering",
 				attenuation = "optical_range_tint(optical_ranges.z, optical_ranges.w, world_pos, L, max(dist, 0.0), false, false, false)",
 			}

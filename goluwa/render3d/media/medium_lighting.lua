@@ -130,6 +130,23 @@ function medium_lighting.GetLocalLightsGLSL(data_block, limit, options)
 		) .. [[) {
 			vec3 result = vec3(0.0);
 			int processed = 0;
+			]] .. (
+			options.field and
+			[[
+			// inside the froxel grid the froxel lights hold every local light and emitter arriving here, shadowed by the scene and dimmed by the media on the way: taken under this medium's phase at their mean direction, pulled toward no direction as far as they come from all around
+			if (froxel_light_visibility(world_pos) >= 0.0) {
+				vec3 field_direction;
+				float field_alignment;
+				vec3 field_light = froxel_incident_light(world_pos, true, field_direction, field_alignment);
+				float mu = field_alignment * dot(ray_dir, field_direction);
+				return field_light * ]] .. (
+				options.phase or
+				"phase_henyey_greenstein(mu, g)"
+			) .. [[;
+			}
+			]] or
+			""
+		) .. [[
 
 			int light_cell = light_grid_cell(world_pos);
 
@@ -172,12 +189,13 @@ function medium_lighting.GetLocalLightsGLSL(data_block, limit, options)
 				options.emitters == nil and
 				options.visibility ~= false or
 				options.emitters
-			) and
+			)
+			and
 			[[
 			// the emitters' light from the froxel lights, under this medium's phase at its mean direction, pulled toward no direction as far as it comes from all around
 			vec3 emitter_direction;
 			float emitter_alignment;
-			vec3 emitter_light = froxel_emitter_light(world_pos, emitter_direction, emitter_alignment);
+			vec3 emitter_light = froxel_incident_light(world_pos, false, emitter_direction, emitter_alignment);
 
 			if (dot(emitter_light, emitter_light) > 0.0) {
 				float mu = emitter_alignment * dot(ray_dir, emitter_direction);

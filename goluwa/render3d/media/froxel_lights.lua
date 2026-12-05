@@ -113,6 +113,8 @@ function froxel_lights.EnsureResources()
 		{"incident2", "r16g16b16a16_sfloat", "nearest"},
 		{"direction1", "r16g16b16a16_sfloat", "nearest"},
 		{"direction2", "r16g16b16a16_sfloat", "nearest"},
+		{"local_incident", "r16g16b16a16_sfloat", "nearest"},
+		{"local_direction", "r16g16b16a16_sfloat", "nearest"},
 		{"totals1", "r32g32_sfloat", "nearest"},
 		{"totals2", "r32g32_sfloat", "nearest"},
 	} do
@@ -139,7 +141,12 @@ function froxel_lights.EnsureResources()
 		state[info[1]]:SetDebugName("froxel lights " .. info[1])
 	end
 
-	for _, info in ipairs{{"visibility", "r16g16_sfloat"}, {"incident_atlas", "r16g16b16a16_sfloat"}, {"direction_atlas", "r16g16b16a16_sfloat"}} do
+	for _, info in ipairs{
+		{"visibility", "r16g16_sfloat"},
+		{"incident_atlas", "r16g16b16a16_sfloat"},
+		{"local_atlas", "r16g16b16a16_sfloat"},
+		{"direction_atlas", "r16g16b16a16_sfloat"},
+	} do
 		if state[info[1]] then state[info[1]]:Remove() end
 
 		state[info[1]] = Texture.New{
@@ -629,6 +636,26 @@ froxel_lights.pass = {
 			end,
 		},
 		{
+			Name = "out_local_incident",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
+				return state.local_incident
+			end,
+		},
+		{
+			Name = "out_local_direction",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
+				return state.local_direction
+			end,
+		},
+		{
 			Name = "out_local",
 			Format = "rgba16f",
 			Access = "writeonly",
@@ -722,6 +749,8 @@ froxel_lights.pass = {
 				imageStore(out_a, cell, froxel_pack(c));
 				imageStore(out_light, cell, vec4(0.0));
 				imageStore(out_local, cell, vec4(0.0, 0.0, 0.0, -1.0));
+				imageStore(out_local_incident, cell, vec4(0.0));
+				imageStore(out_local_direction, cell, vec4(0.0));
 				imageStore(out_incident, cell, vec4(0.0));
 				imageStore(out_direction, cell, vec4(0.0));
 				imageStore(out_sum, cell, vec4(0.0, uintBitsToFloat(FROXEL_LIGHTS_EMPTY), 0.0, 0.0));
@@ -746,6 +775,9 @@ froxel_lights.pass = {
 			// local lights are few per cell: each is evaluated with its own shadow ray, so a froxel that forgot its history after a light moved shows that light at once, where a random pick among them shows whichever it drew (often one that is shadowed here) and the froxel goes dark for a frame
 			vec3 local_light = vec3(0.0);
 			float local_unshadowed = 0.0;
+			// the local lights' light arriving here before any medium scatters it and before the shadow test, and where it comes from: other media take it times the visibility the filter smooths
+			vec3 local_incident = vec3(0.0);
+			vec3 local_direction = vec3(0.0);
 			uint dominant = FROXEL_LIGHTS_EMPTY;
 			float dominant_light = 0.0;
 
@@ -769,6 +801,9 @@ froxel_lights.pass = {
 						float dist;
 						vec3 shadow_target;
 						fog_light(ls, x, radiance, L, dist, shadow_target);
+						vec3 arriving = froxel_incident(x, ls, false);
+						local_incident += arriving;
+						local_direction += L * luminance(arriving);
 
 						if (!fog_shadow_visible(x, shadow_target)) continue;
 
@@ -871,6 +906,11 @@ froxel_lights.pass = {
 
 			if (any(isnan(local_light)) || any(isinf(local_light))) local_light = vec3(0.0);
 
+			if (any(isnan(local_incident)) || any(isinf(local_incident)) || any(isnan(local_direction))) {
+				local_incident = vec3(0.0);
+				local_direction = vec3(0.0);
+			}
+
 			float frames = 1.0;
 			// reprojected from the froxel's centre, not its jittered point: a still camera then reads the history texel itself, where a jittered lookup blends its neighbours in every frame and blurs the light more with every frame it is kept
 			vec2 centre_uv = froxel_uv(cell, vec3(0.0));
@@ -946,6 +986,8 @@ froxel_lights.pass = {
 			imageStore(out_incident, cell, vec4(min(incident, vec3(65000.0)), 0.0));
 			imageStore(out_direction, cell, vec4(clamp(incident_direction, vec3(-65000.0), vec3(65000.0)), 0.0));
 			// how much of the local lights' light gets here past the scene, for the other media in the froxels; a froxel without local light lets all of it through
+			imageStore(out_local_incident, cell, vec4(min(local_incident, vec3(65000.0)), 0.0));
+			imageStore(out_local_direction, cell, vec4(clamp(local_direction, vec3(-65000.0), vec3(65000.0)), 0.0));
 			imageStore(out_local, cell, vec4(min(local_light, vec3(65000.0)), local_unshadowed > 0.0 ? clamp(luminance(local_light) / local_unshadowed, 0.0, 1.0) : 1.0));
 			imageStore(out_sum, cell, vec4(lights_centre, uintBitsToFloat(dominant), 0.0, 0.0));
 		}
@@ -998,6 +1040,16 @@ froxel_lights.filter_pass = {
 			end,
 		},
 		{
+			Name = "out_local_atlas",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image2D",
+			DstStage = "fragment",
+			GetTexture = function()
+				return state.local_atlas
+			end,
+		},
+		{
 			Name = "out_direction_atlas",
 			Format = "rgba16f",
 			Access = "writeonly",
@@ -1039,6 +1091,22 @@ froxel_lights.filter_pass = {
 			end,
 		},
 		{
+			Name = "local_incident_volume",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				froxel_lights.EnsureResources()
+				return {state.local_incident:GetView(), state.sampler}
+			end,
+		},
+		{
+			Name = "local_direction_volume",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				froxel_lights.EnsureResources()
+				return {state.local_direction:GetView(), state.sampler}
+			end,
+		},
+		{
 			Name = "sum_volume",
 			Type = "sampler3D",
 			GetDescriptor = function()
@@ -1060,10 +1128,28 @@ froxel_lights.filter_pass = {
 			desc,
 			self.dynamic_offsets
 		)
-		froxel_media_light.Publish(state.visibility, state.incident_atlas, state.direction_atlas, state.light:GetWidth(), state.light:GetHeight(), scene_emitters.GetActiveCount())
+		froxel_media_light.Publish(
+			state.visibility,
+			state.incident_atlas,
+			state.local_atlas,
+			state.direction_atlas,
+			state.light:GetWidth(),
+			state.light:GetHeight(),
+			scene_emitters.GetActiveCount()
+		)
 	end,
 	CustomDeclarations = DECLARATIONS,
 	Shader = COMMON_GLSL .. FROXEL_GLSL .. "const int ATLAS_COLUMNS = " .. ATLAS_COLUMNS .. ";\n" .. [[
+		// what other media read, valid in g and premultiplied by it: a lookup that blends in cells behind a surface reads less valid, not darker. the local lights' light is taken times the visibility, which the filter smooths along the light
+		void write_media_light(ivec3 cell, ivec2 atlas, float visibility) {
+			float valid = visibility >= 0.0 ? 1.0 : 0.0;
+			float through = max(visibility, 0.0);
+			imageStore(out_visibility, atlas, vec4(through * valid, valid, 0.0, 0.0));
+			imageStore(out_incident_atlas, atlas, vec4(texelFetch(incident_volume, cell, 0).rgb * valid, 0.0));
+			imageStore(out_local_atlas, atlas, vec4(texelFetch(local_incident_volume, cell, 0).rgb * through * valid, 0.0));
+			imageStore(out_direction_atlas, atlas, vec4((texelFetch(direction_volume, cell, 0).xyz + texelFetch(local_direction_volume, cell, 0).xyz * through) * valid, 0.0));
+		}
+
 		void main() {
 			ivec3 cell = ivec3(gl_GlobalInvocationID);
 			ivec3 size = imageSize(out_filtered);
@@ -1074,11 +1160,7 @@ froxel_lights.filter_pass = {
 			vec4 local_here = texelFetch(local_volume, cell, 0);
 			shadowed.rgb += local_here.rgb;
 			ivec2 atlas = ivec2(cell.z % ATLAS_COLUMNS, cell.z / ATLAS_COLUMNS) * size.xy + cell.xy;
-			// validity in g, premultiplied: a lookup that blends in cells behind a surface reads less valid, not darker
-			imageStore(out_visibility, atlas, local_here.a >= 0.0 ? vec4(local_here.a, 1.0, 0.0, 0.0) : vec4(0.0));
-			float atlas_valid = local_here.a >= 0.0 ? 1.0 : 0.0;
-			imageStore(out_incident_atlas, atlas, vec4(texelFetch(incident_volume, cell, 0).rgb * atlas_valid, 0.0));
-			imageStore(out_direction_atlas, atlas, vec4(texelFetch(direction_volume, cell, 0).xyz * atlas_valid, 0.0));
+			write_media_light(cell, atlas, local_here.a);
 			froxel_reservoir r = froxel_unpack(imageLoad(in_a, cell));
 			uint dominant = floatBitsToUint(texelFetch(sum_volume, cell, 0).g);
 
@@ -1188,10 +1270,11 @@ froxel_lights.filter_pass = {
 
 			imageStore(out_filtered, cell, vec4(min(light * shadowed.a, vec3(65000.0)), shadowed.a));
 
-			if (visibility_weight > 0.0) imageStore(out_visibility, atlas, vec4(sum_visibility / visibility_weight, 1.0, 0.0, 0.0));
+			if (visibility_weight > 0.0) write_media_light(cell, atlas, sum_visibility / visibility_weight);
 		}
 	]],
 }
+
 -- what another pass needs to trace the same lights and media, such as media_reference
 froxel_lights.shared = {
 	uniform = uniform,

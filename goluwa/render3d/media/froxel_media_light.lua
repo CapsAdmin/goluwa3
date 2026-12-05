@@ -7,9 +7,18 @@ local froxel_media_light = {}
 froxel_media_light.COLUMNS = 8
 local published = {}
 
-function froxel_media_light.Publish(visibility, incident, direction, cell_width, cell_height, emitter_count)
+function froxel_media_light.Publish(
+	visibility,
+	incident,
+	local_incident,
+	direction,
+	cell_width,
+	cell_height,
+	emitter_count
+)
 	published.visibility = visibility
 	published.incident = incident
+	published.local_incident = local_incident
 	published.direction = direction
 	published.cell_width = cell_width
 	published.cell_height = cell_height
@@ -23,6 +32,7 @@ function froxel_media_light.GetBlockLayout()
 	return {
 		{"visibility_tex", "int"},
 		{"incident_tex", "int"},
+		{"local_tex", "int"},
 		{"direction_tex", "int"},
 		{"emitter_count", "int"},
 		{"view", "mat4"},
@@ -36,6 +46,7 @@ function froxel_media_light.WriteBlock(self, block)
 	if not published.frame or system.GetFrameNumber() - published.frame > 1 then
 		block.visibility_tex = -1
 		block.incident_tex = -1
+		block.local_tex = -1
 		block.direction_tex = -1
 		block.emitter_count = 0
 		return
@@ -43,6 +54,7 @@ function froxel_media_light.WriteBlock(self, block)
 
 	block.visibility_tex = self:GetTextureIndex(published.visibility)
 	block.incident_tex = self:GetTextureIndex(published.incident)
+	block.local_tex = self:GetTextureIndex(published.local_incident)
 	block.direction_tex = self:GetTextureIndex(published.direction)
 	block.emitter_count = published.emitter_count
 	published.view:CopyToFloatPointer(block.view)
@@ -58,7 +70,9 @@ function froxel_media_light.WriteBlock(self, block)
 end
 
 function froxel_media_light.GetGLSL(block)
-	return (([[
+	return (
+		(
+			[[
 		// the two atlas points around a world point and the weight between them, false outside the grid
 		bool froxel_media_light_coords(vec3 world_pos, out vec2 uv0, out vec2 uv1, out float t) {
 			vec4 clip = @B.projection * @B.view * vec4(world_pos, 1.0);
@@ -96,8 +110,8 @@ function froxel_media_light.GetGLSL(block)
 			return v.y > 0.5 ? v.x / v.y : -1.0;
 		}
 
-		// the emitters' light arriving here before any medium scatters it, its mean direction toward the emitters, and how much it comes from that direction (1) rather than from all around (0)
-		vec3 froxel_emitter_light(vec3 world_pos, out vec3 direction, out float alignment) {
+		// the emitters' light arriving here before any medium scatters it, and with local lights the local lights' light too (shadowed by the scene), the mean direction toward all of it, and how much it comes from that direction (1) rather than from all around (0)
+		vec3 froxel_incident_light(vec3 world_pos, bool local_lights, out vec3 direction, out float alignment) {
 			direction = vec3(0.0, 1.0, 0.0);
 			alignment = 0.0;
 			vec2 uv0;
@@ -111,6 +125,9 @@ function froxel_media_light.GetGLSL(block)
 			if (!(valid > 0.5)) return vec3(0.0);
 
 			vec3 light = mix(textureLod(TEXTURE(@B.incident_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.incident_tex), uv1, 0.0).rgb, t) / valid;
+
+			if (local_lights) light += mix(textureLod(TEXTURE(@B.local_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.local_tex), uv1, 0.0).rgb, t) / valid;
+
 			vec3 summed = mix(textureLod(TEXTURE(@B.direction_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.direction_tex), uv1, 0.0).xyz, t) / valid;
 			float length_summed = length(summed);
 
@@ -121,7 +138,9 @@ function froxel_media_light.GetGLSL(block)
 
 			return light;
 		}
-	]]):gsub("@B", block))
+	]]
+		):gsub("@B", block)
+	)
 end
 
 return froxel_media_light
