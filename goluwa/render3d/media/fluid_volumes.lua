@@ -47,6 +47,8 @@ fluid_volumes.PUSHER_DRAG = 15
 fluid_volumes.PUSHER_REACH = 1.5
 fluid_volumes.PUSHER_BOX_ROUNDING = 0.05
 fluid_volumes.MODES = {raymarch = 0, froxels = 1}
+-- every active volume's smoke at this many cells a side, as 2D slices in one texture: the optical records point into it, so any pass dims light by a volume's real density through the bindless textures, without the fluid bindings
+fluid_volumes.DENSITY_RES = 16
 fluid_volumes.volumes = {}
 fluid_volumes.emitters = {}
 fluid_volumes.generation = 0
@@ -148,6 +150,7 @@ local fluid_block = {
 	{"light_slots", "ivec4"},
 	{"shift", "ivec4"},
 	{"flags", "ivec4"},
+	{"density_row", "ivec4"},
 	{"emitters", EMITTER_LAYOUT, fluid_volumes.MAX_EMITTERS},
 }
 
@@ -173,6 +176,7 @@ local function write_fluid_block(self, block)
 
 	block.shift[0], block.shift[1], block.shift[2] = params.shift_x, params.shift_y, params.shift_z
 	block.flags[0], block.flags[1], block.flags[2], block.flags[3] = params.floor, params.emitter_count, params.obstacle_rays and 1 or 0, 0
+	block.density_row[0] = params.density_row or 0
 
 	for i = 0, params.emitter_count - 1 do
 		local src = params.emitters[i + 1]
@@ -887,6 +891,28 @@ local function get_pipelines()
 			]],
 		}
 	)
+	pipelines.density = create_pipeline(
+		"density",
+		{
+			StorageImages = {
+				{Name = "out_density", Format = "r16f", Access = "writeonly", Type = "image2D"},
+			},
+			SampledImages = {
+				{Name = "scalars", Type = "sampler3D"},
+			},
+			UniformBuffers = {FLUID_UBO},
+			Shader = "const int DENSITY_RES = " .. fluid_volumes.DENSITY_RES .. ";\n" .. [[
+				void main() {
+					ivec3 c = ivec3(gl_GlobalInvocationID);
+
+					if (any(greaterThanEqual(c, ivec3(DENSITY_RES)))) return;
+
+					float density = textureLod(scalars, (vec3(c) + 0.5) / float(DENSITY_RES), 0.0).x;
+					imageStore(out_density, ivec2(c.z * DENSITY_RES + c.x, fluid.density_row.x * DENSITY_RES + c.y), vec4(max(density, 0.0)));
+				}
+			]],
+		}
+	)
 	pipelines.light = create_pipeline(
 		"light",
 		{
@@ -1072,7 +1098,7 @@ local function next_slot(pipeline)
 		) * SLOTS_PER_FRAME + pipeline.fluid_slot
 end
 
-local function dispatch(cmd, pipeline, storage, sampled, buffers)
+local function dispatch(cmd, pipeline, storage, sampled, buffers, groups)
 	local slot = next_slot(pipeline)
 
 	if buffers then
@@ -1105,9 +1131,9 @@ local function dispatch(cmd, pipeline, storage, sampled, buffers)
 	pipeline:UploadConstants()
 	pipeline.pipeline:Dispatch(
 		cmd,
-		math.ceil(params.nx / LOCAL_SIZE),
-		math.ceil(params.ny / LOCAL_SIZE),
-		math.ceil(params.nz / LOCAL_SIZE),
+		groups or math.ceil(params.nx / LOCAL_SIZE),
+		groups or math.ceil(params.ny / LOCAL_SIZE),
+		groups or math.ceil(params.nz / LOCAL_SIZE),
 		slot,
 		pipeline.dynamic_offsets
 	)
@@ -1307,6 +1333,37 @@ local function ensure_atlas(width, height, depth)
 	atlas.slot_depth = create_atlas_texture("light slot depth")
 	atlas.slot_visibility = create_atlas_texture("light slot visibility", "r8g8b8a8_unorm")
 	atlas.generation = (atlas.generation or 0) + 1
+end
+
+local density_atlas
+local density_rows = {}
+
+local function ensure_density_atlas()
+	if density_atlas then return density_atlas end
+
+	density_atlas = Texture.New{
+		width = fluid_volumes.DENSITY_RES * fluid_volumes.DENSITY_RES,
+		height = fluid_volumes.DENSITY_RES * fluid_volumes.MAX_VOLUMES,
+		format = "r16_sfloat",
+		image = {usage = {"storage", "sampled"}},
+		sampler = {
+			min_filter = "linear",
+			mag_filter = "linear",
+			wrap_s = "clamp_to_edge",
+			wrap_t = "clamp_to_edge",
+		},
+	}
+	density_atlas:SetDebugName("fluid density")
+	return density_atlas
+end
+
+-- the atlas and a volume's row in it, nil unless the volume was simulated this frame
+function fluid_volumes.GetDensityAtlas()
+	return density_atlas
+end
+
+function fluid_volumes.GetDensityRow(volume)
+	return density_rows[volume]
 end
 
 function fluid_volumes.GetAtlas()
@@ -2116,7 +2173,11 @@ function fluid_volumes.Simulate(cmd)
 	local now = system.GetElapsedTime()
 	update_body_motion(now)
 
-	for _, volume in ipairs(active) do
+	local density = ensure_density_atlas()
+	render.TransitionResourceToComputeStorage(density, {cmd = cmd, srcStage = "compute"})
+	table.clear(density_rows)
+
+	for i, volume in ipairs(active) do
 		local state = states[volume]
 		local simulated = volume:GetSimulation() == "fluid"
 		write_params(volume, state, 0)
@@ -2212,11 +2273,14 @@ function fluid_volumes.Simulate(cmd)
 			{[4] = read_stats(state)}
 		)
 		update_fire_light(volume, state)
+		params.density_row = i - 1
+		density_rows[volume] = i - 1
+		dispatch(cmd, pipelines.density, {out_density = density}, {scalars = state.scalars[state.current]}, nil, fluid_volumes.DENSITY_RES / LOCAL_SIZE)
 	end
 
 	if steps > 0 then list.clear(splats) end
 
-	for _, texture in ipairs{atlas.fields, atlas.light, atlas.slot_depth, atlas.slot_visibility} do
+	for _, texture in ipairs{atlas.fields, atlas.light, atlas.slot_depth, atlas.slot_visibility, density} do
 		render.TransitionResourceFrom(
 			texture,
 			"shader_read_only_optimal",

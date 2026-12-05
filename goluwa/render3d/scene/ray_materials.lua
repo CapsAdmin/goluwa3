@@ -108,6 +108,8 @@ local OPTICAL_VOLUME_STRUCT_GLSL = [[
 			vec2 flow;
 			vec3 bounds_min;
 			vec3 bounds_max;
+			float density_tex;
+			float density_row;
 		};
 ]]
 
@@ -172,6 +174,27 @@ function ray_materials.GetOpticalTintGLSL()
 			return min(min(far.x, far.y), far.z) <= max(entry, 0.0) || entry >= distance;
 		}
 
+		// a fluid volume's mean density over the part of a ray inside it, from its slices in the density atlas, a few midpoints
+		float optical_fluid_density(optical_volume volume, vec3 origin, vec3 dir, float start, float finish) {
+			const float RES = ]] .. fluid_volumes.DENSITY_RES .. [[.0;
+			const int STEPS = 4;
+			vec2 atlas_size = vec2(RES * RES, RES * ]] .. fluid_volumes.MAX_VOLUMES .. [[.0);
+			float sum = 0.0;
+
+			for (int i = 0; i < STEPS; i++) {
+				vec3 local = (volume.to_local * vec4(origin + dir * mix(start, finish, (float(i) + 0.5) / float(STEPS)), 1.0)).xyz;
+				vec3 cell = clamp((local / volume.shape * 0.5 + 0.5) * RES, vec3(0.5), vec3(RES - 0.5));
+				float z0 = floor(cell.z - 0.5);
+				float z1 = min(z0 + 1.0, RES - 1.0);
+				vec2 inside = vec2(cell.x, volume.density_row * RES + cell.y);
+				float a = textureLod(TEXTURE(int(volume.density_tex)), (vec2(max(z0, 0.0) * RES, 0.0) + inside) / atlas_size, 0.0).r;
+				float b = textureLod(TEXTURE(int(volume.density_tex)), (vec2(z1 * RES, 0.0) + inside) / atlas_size, 0.0).r;
+				sum += mix(a, b, clamp(cell.z - 0.5 - z0, 0.0, 1.0));
+			}
+
+			return sum / float(STEPS);
+		}
+
 		vec3 optical_volume_tint(int index, vec3 origin, vec3 dir, float distance, bool light_ray, bool with_layer, bool caustic) {
 			if (optical_fog_missed(index, origin, dir, distance)) return vec3(1.0);
 
@@ -193,6 +216,8 @@ function ray_materials.GetOpticalTintGLSL()
 				float finish = min(fog_exit, distance);
 
 				if (finish <= start) return vec3(1.0);
+
+				if (volume.density_tex >= 0.0) return optical_transmittance(volume.extinction * optical_fluid_density(volume, origin, dir, start, finish), finish - start);
 
 				float density = 1.0;
 				vec3 mid = (volume.to_local * vec4(origin + dir * (0.5 * (start + finish)), 1.0)).xyz;
@@ -799,7 +824,7 @@ local OpticalHeader = ffi.typeof(
 )
 local OpticalHeaderPointer = ffi.typeof("$*", OpticalHeader)
 local OpticalVolume = ffi.typeof(
-	"struct {float to_local[16]; float shape[3]; float kind; float absorption[3]; float ior; float scattering[3]; float g; float extinction[3]; float molecular[3]; float wave; float surface_y; float falloff; float softness; float core_falloff; float core_sphere; float sun_scattering; float abbe; float foam; float caustics; float roughness; float closed; float wave_length; float wind_direction; float flow[2]; float bounds_min[3]; float bounds_max[3];}"
+	"struct {float to_local[16]; float shape[3]; float kind; float absorption[3]; float ior; float scattering[3]; float g; float extinction[3]; float molecular[3]; float wave; float surface_y; float falloff; float softness; float core_falloff; float core_sphere; float sun_scattering; float abbe; float foam; float caustics; float roughness; float closed; float wave_length; float wind_direction; float flow[2]; float bounds_min[3]; float bounds_max[3]; float density_tex; float density_row;}"
 )
 local OpticalVolumePointer = ffi.typeof("$*", OpticalVolume)
 local OPTICAL_HEADER_SIZE = ffi.sizeof(OpticalHeader)
@@ -895,10 +920,14 @@ end
 
 local BOUNDS_MARGIN = 0.01
 
-local function write_fog_record(volume, fluid_volume)
+local function write_fog_record(volume, fluid_volume, density_tex)
 	local size = fluid_volume:GetSize()
 	local medium = media.presets[fluid_volume:GetMedium()]
-	local density = fluid_volume:GetDensity() * fluid_volume:GetFill()
+	local row = fluid_volumes.GetDensityRow(fluid_volume)
+	-- with its density in the atlas the extinction is per unit of that density (fill and shape are in it), otherwise the uniform box of its fill
+	local density = fluid_volume:GetDensity() * (row and density_tex >= 0 and 1 or fluid_volume:GetFill())
+	volume.density_tex = row and density_tex or -1
+	volume.density_row = row or 0
 	fluid_volume.Owner.transform:GetWorldMatrixInverse():CopyToFloatPointer(volume.to_local)
 	volume.shape[0], volume.shape[1], volume.shape[2] = size.x / 2, size.y / 2, size.z / 2
 	volume.kind = 1
@@ -946,7 +975,7 @@ local function write_layer_record(volume)
 	volume.sun_scattering = 1
 end
 
-local function refresh_volumes(state)
+local function refresh_volumes(state, self)
 	local header, volumes = ray_materials.GetOpticalVolumes(state.buffer)
 	header.glass, header.media = glass_count, medium_count
 	local frame_number = system.GetFrameNumber()
@@ -983,12 +1012,15 @@ local function refresh_volumes(state)
 
 	local fog_first = count
 
+	local density_atlas = fluid_volumes.GetDensityAtlas()
+	local density_tex = density_atlas and self:GetTextureIndex(density_atlas) or -1
+
 	for _, fluid_volume in ipairs(fluid_volumes.GetVolumes()) do
 		if count >= ray_materials.OPTICAL_VOLUME_SLOTS then break end
 
-		if fluid_volume:GetSimulation() == "procedural" then
+		if fluid_volume:GetSimulation() == "procedural" or fluid_volumes.GetDensityRow(fluid_volume) and density_tex >= 0 then
 			ffi.fill(volumes + count, OPTICAL_VOLUME_SIZE)
-			write_fog_record(volumes[count], fluid_volume)
+			write_fog_record(volumes[count], fluid_volume, density_tex)
 			count = count + 1
 		end
 	end
@@ -1078,7 +1110,7 @@ do
 		then
 			glass_count = state.glass_count or 0
 			medium_count = state.medium_count or 0
-			refresh_volumes(state)
+			refresh_volumes(state, self)
 			return state.buffer
 		end
 
@@ -1390,7 +1422,7 @@ do
 		end
 
 		medium_count = state.medium_count
-		refresh_volumes(state)
+		refresh_volumes(state, self)
 		return state.buffer
 	end
 end
