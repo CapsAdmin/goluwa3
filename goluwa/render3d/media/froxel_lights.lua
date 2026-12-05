@@ -1060,7 +1060,7 @@ froxel_lights.filter_pass = {
 			desc,
 			self.dynamic_offsets
 		)
-		froxel_media_light.Publish(state.visibility, state.incident_atlas, state.direction_atlas, state.light:GetWidth(), state.light:GetHeight())
+		froxel_media_light.Publish(state.visibility, state.incident_atlas, state.direction_atlas, state.light:GetWidth(), state.light:GetHeight(), scene_emitters.GetActiveCount())
 	end,
 	CustomDeclarations = DECLARATIONS,
 	Shader = COMMON_GLSL .. FROXEL_GLSL .. "const int ATLAS_COLUMNS = " .. ATLAS_COLUMNS .. ";\n" .. [[

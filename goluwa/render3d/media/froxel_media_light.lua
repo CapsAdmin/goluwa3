@@ -7,12 +7,13 @@ local froxel_media_light = {}
 froxel_media_light.COLUMNS = 8
 local published = {}
 
-function froxel_media_light.Publish(visibility, incident, direction, cell_width, cell_height)
+function froxel_media_light.Publish(visibility, incident, direction, cell_width, cell_height, emitter_count)
 	published.visibility = visibility
 	published.incident = incident
 	published.direction = direction
 	published.cell_width = cell_width
 	published.cell_height = cell_height
+	published.emitter_count = emitter_count
 	published.view = render3d.GetCamera():BuildViewMatrix():Copy()
 	published.projection = render3d.GetCamera():BuildUnjitteredProjectionMatrix():Copy()
 	published.frame = system.GetFrameNumber()
@@ -23,6 +24,7 @@ function froxel_media_light.GetBlockLayout()
 		{"visibility_tex", "int"},
 		{"incident_tex", "int"},
 		{"direction_tex", "int"},
+		{"emitter_count", "int"},
 		{"view", "mat4"},
 		{"projection", "mat4"},
 		{"params", "vec4"},
@@ -35,12 +37,14 @@ function froxel_media_light.WriteBlock(self, block)
 		block.visibility_tex = -1
 		block.incident_tex = -1
 		block.direction_tex = -1
+		block.emitter_count = 0
 		return
 	end
 
 	block.visibility_tex = self:GetTextureIndex(published.visibility)
 	block.incident_tex = self:GetTextureIndex(published.incident)
 	block.direction_tex = self:GetTextureIndex(published.direction)
+	block.emitter_count = published.emitter_count
 	published.view:CopyToFloatPointer(block.view)
 	published.projection:CopyToFloatPointer(block.projection)
 	block.params[0] = froxel_fog.DEPTH_KNEE * render3d.GetCamera():GetScale()

@@ -18,6 +18,20 @@ function medium_lighting.GetFroxelLightGLSL(data_block)
 	return froxel_media_light.GetGLSL(data_block .. ".froxel_light")
 end
 
+-- after the froxel light GLSL and gi.GetMediumGLSL: the probes' light for a medium at P from their irradiance there. the irradiance holds the emitters' direct light through the probes' emitter samples, and where the froxel lights cover P they give a medium that light already; the mean of the probes' rays leaves it out
+function medium_lighting.GetProbeAmbientGLSL(data_block)
+	return [[
+		vec3 medium_probe_ambient(vec3 P, vec3 irradiance) {
+			if (]] .. data_block .. [[.froxel_light.emitter_count == 0 || froxel_light_visibility(P) < 0.0) return irradiance;
+
+			float weight;
+			vec3 local;
+			vec4 medium = gi_sample_medium(P, weight, local);
+			return weight > 0.0 ? medium.rgb : irradiance;
+		}
+	]]
+end
+
 function medium_lighting.GetSunHelpersGLSL(data_block)
 	return [[
 		int get_current_primary_sun_index() {

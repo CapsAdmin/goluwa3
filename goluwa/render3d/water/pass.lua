@@ -18,6 +18,7 @@ local medium_surface = import("goluwa/render3d/media/medium_surface.lua")
 local optical_rays = import("goluwa/render3d/raytraced/optical_rays.lua")
 local light_occlusion = import("goluwa/render3d/lighting/light_occlusion.lua")
 local medium_lighting = import("goluwa/render3d/media/medium_lighting.lua")
+local gi = import("goluwa/render3d/lighting/gi.lua")
 local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
 local ocean_fft = import("goluwa/render3d/water/ocean_fft.lua")
 local water_field = import("goluwa/render3d/water/field.lua")
@@ -1493,7 +1494,7 @@ list.insert(
 					phase = "water_scatter(w, mu)",
 					attenuation = "exp(-sigma * (light.position.y > w.surface_y ? min(dist, max(w.surface_y - world_pos.y, 0.0) / max(L.y, 0.1)) : dist))",
 				}
-			) .. [[
+			) .. gi.GetMediumGLSL() .. medium_lighting.GetProbeAmbientGLSL("water_data") .. [[
 			#endif
 
 
@@ -1549,7 +1550,8 @@ list.insert(
 				#ifdef SCENE_HITS
 				if (scene_hits_ready() && water_feature(WATER_AMBIENT_GI)) {
 					float f = jitter;
-					ambient = get_ambient_irradiance(origin + dir * (min(len, 60.0) * f * f), RADIANCE_CACHE_NO_VISIBILITY_RAYS, false);
+					vec3 ambient_point = origin + dir * (min(len, 60.0) * f * f);
+					ambient = medium_probe_ambient(ambient_point, get_ambient_irradiance(ambient_point, RADIANCE_CACHE_NO_VISIBILITY_RAYS, false));
 				}
 				#endif
 
