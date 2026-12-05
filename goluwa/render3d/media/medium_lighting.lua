@@ -2,7 +2,17 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
+local froxel_visibility = import("goluwa/render3d/media/froxel_visibility.lua")
 local medium_lighting = {}
+
+-- every medium that lights by medium_lighting carries this field, and WriteLightsBlock fills it
+function medium_lighting.GetVisibilityBlockField()
+	return {"froxel_visibility", froxel_visibility.GetBlockLayout()}
+end
+
+function medium_lighting.WriteVisibilityBlock(self, block)
+	froxel_visibility.WriteBlock(self, block.froxel_visibility)
+end
 
 function medium_lighting.GetSunHelpersGLSL(data_block)
 	return [[
@@ -34,6 +44,7 @@ function medium_lighting.WriteLightsBlock(self, block)
 	block.lights = scene_lights.GetAddress(lights)
 	block.light_count = #lights
 	scene_lights.WriteShadowBlock(self, block.shadows, lights)
+	medium_lighting.WriteVisibilityBlock(self, block)
 	atmosphere.WriteBlock(
 		self,
 		block,
@@ -44,7 +55,7 @@ function medium_lighting.WriteLightsBlock(self, block)
 end
 
 function medium_lighting.GetLightVisibilityGLSL(data_block)
-	return [[
+	return froxel_visibility.GetGLSL(data_block .. ".froxel_visibility") .. [[
 		float calculateLocalDirectionalMediumShadow(vec3 world_pos, vec3 light_dir) {
 			int shadow_map_idx = ]] .. data_block .. [[.shadows.local_directional_shadow_map_index;
 
@@ -58,6 +69,11 @@ function medium_lighting.GetLightVisibilityGLSL(data_block)
 		}
 
 		float get_medium_light_visibility(int i, lights_t light, vec3 world_pos, vec3 L) {
+			// in view the froxel lights traced every local light against the scene; the maps cover only some lights and kinds, and nothing for spots
+			float froxel = froxel_light_visibility(world_pos);
+
+			if (froxel >= 0.0) return froxel;
+
 			float occlusion = light_oct_shadow_factor(light.slots.x, light.position.xyz, light.params.x, world_pos, 0.0, vec3(0.0));
 
 			if (occlusion <= 0.0) return 0.0;

@@ -188,7 +188,7 @@ fluid_volume_passes.view = {
 				{"water_distance_tex", "int"},
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
-				{"shadows", scene_lights.BuildShadowsBlockLayout()},
+				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetVisibilityBlockField(),
 				atmosphere.GetBlockLayout(),
 			},
 			Write = function(self, block)

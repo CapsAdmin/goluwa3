@@ -11,6 +11,7 @@ local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local ibl = import("goluwa/render3d/lighting/ibl.lua")
 local froxel_fog = import("goluwa/render3d/media/froxel_fog.lua")
+local froxel_visibility = import("goluwa/render3d/media/froxel_visibility.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
@@ -82,6 +83,7 @@ froxel_lights.multiple_scattering = pvars.Setup2{
 }
 pvars.EndGroup()
 local state = {}
+local VISIBILITY_COLUMNS = froxel_visibility.COLUMNS
 
 function froxel_lights.IsActive()
 	return froxel_lights.enabled:Get() and render.GetDevice().ray_query_supported
@@ -133,6 +135,21 @@ function froxel_lights.EnsureResources()
 		state[info[1]]:SetDebugName("froxel lights " .. info[1])
 	end
 
+	if state.visibility then state.visibility:Remove() end
+
+	state.visibility = Texture.New{
+		width = width * VISIBILITY_COLUMNS,
+		height = height * math.ceil(froxel_fog.SLICES / VISIBILITY_COLUMNS),
+		format = "r16g16_sfloat",
+		image = {usage = {"storage", "sampled"}},
+		sampler = {
+			min_filter = "linear",
+			mag_filter = "linear",
+			wrap_s = "clamp_to_edge",
+			wrap_t = "clamp_to_edge",
+		},
+	}
+	state.visibility:SetDebugName("froxel lights visibility")
 	state.sampler = render.CreateSampler(state.emitter_light1:GetSamplerConfig())
 	state.generation = froxels.generation
 	state.divisor = divisor
@@ -388,6 +405,12 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		return depth * dist / float(STEPS) * CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER * GROUND_FOG_TINT;
 	}
 
+	bool fog_shadow_visible(vec3 x, vec3 shadow_target) {
+		vec3 to_target = shadow_target - x;
+		float target_dist = length(to_target);
+		return target_dist <= 1e-4 || scene_hit_visible(x, to_target / target_dist, max(target_dist - max(0.01, target_dist * 0.002), 0.0));
+	}
+
 	// the light the sample scatters at x toward a camera looking along dir, as it leaves x: the camera transmittance only enters the multiple scattering octaves, whose extinction is scaled over the whole path
 	vec3 fog_inscatter(vec3 x, vec3 dir, fog_sample s, float camera_transmittance, bool shadowed) {
 		vec3 radiance;
@@ -424,12 +447,7 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 
 		if (dot(f, f) <= 0.0) return vec3(0.0);
 
-		if (shadowed) {
-			vec3 to_target = shadow_target - x;
-			float target_dist = length(to_target);
-
-			if (target_dist > 1e-4 && !scene_hit_visible(x, to_target / target_dist, max(target_dist - max(0.01, target_dist * 0.002), 0.0))) return vec3(0.0);
-		}
+		if (shadowed && !fog_shadow_visible(x, shadow_target)) return vec3(0.0);
 
 		return f;
 	}
@@ -641,7 +659,7 @@ froxel_lights.pass = {
 			if (froxel_slice_depth(float(cell.z) - 2.0) > surface * 1.1) {
 				imageStore(out_a, cell, froxel_pack(c));
 				imageStore(out_light, cell, vec4(0.0));
-				imageStore(out_local, cell, vec4(0.0));
+				imageStore(out_local, cell, vec4(0.0, 0.0, 0.0, -1.0));
 				imageStore(out_sum, cell, vec4(0.0, uintBitsToFloat(FROXEL_LIGHTS_EMPTY), 0.0, 0.0));
 				return;
 			}
@@ -663,6 +681,7 @@ froxel_lights.pass = {
 			int count = froxel_lights_data.emitter_candidates;
 			// local lights are few per cell: each is evaluated with its own shadow ray, so a froxel that forgot its history after a light moved shows that light at once, where a random pick among them shows whichever it drew (often one that is shadowed here) and the froxel goes dark for a frame
 			vec3 local_light = vec3(0.0);
+			float local_unshadowed = 0.0;
 			uint dominant = FROXEL_LIGHTS_EMPTY;
 			float dominant_light = 0.0;
 
@@ -675,7 +694,20 @@ froxel_lights.pass = {
 					while (bits != 0u) {
 						int i = word * 32 + findLSB(bits);
 						bits &= bits - 1u;
-						vec3 f = froxel_target(x, origin, fog_sample(1.0, uint(i), vec2(fog_random(), fog_random())), true);
+						fog_sample ls = fog_sample(1.0, uint(i), vec2(fog_random(), fog_random()));
+						vec3 f = froxel_target(x, origin, ls, false);
+
+						if (dot(f, f) <= 0.0) continue;
+
+						local_unshadowed += luminance(f);
+						vec3 radiance;
+						vec3 L;
+						float dist;
+						vec3 shadow_target;
+						fog_light(ls, x, radiance, L, dist, shadow_target);
+
+						if (!fog_shadow_visible(x, shadow_target)) continue;
+
 						local_light += f;
 
 						if (luminance(f) > dominant_light) {
@@ -827,7 +859,8 @@ froxel_lights.pass = {
 			imageStore(out_a, cell, froxel_pack(out_res));
 			// the history holds the emitters' light only: the local lights are exact each frame and a moving one is never carried over
 			imageStore(out_light, cell, vec4(min(light, vec3(65000.0)), frames));
-			imageStore(out_local, cell, vec4(min(local_light, vec3(65000.0)), 1.0));
+			// how much of the local lights' light gets here past the scene, for the other media in the froxels; a froxel without local light lets all of it through
+			imageStore(out_local, cell, vec4(min(local_light, vec3(65000.0)), local_unshadowed > 0.0 ? clamp(luminance(local_light) / local_unshadowed, 0.0, 1.0) : 1.0));
 			imageStore(out_sum, cell, vec4(lights_centre, uintBitsToFloat(dominant), 0.0, 0.0));
 		}
 	]],
@@ -856,6 +889,16 @@ froxel_lights.filter_pass = {
 			DstStage = "compute",
 			GetTexture = function()
 				return state.light
+			end,
+		},
+		{
+			Name = "out_visibility",
+			Format = "rg16f",
+			Access = "writeonly",
+			Type = "image2D",
+			DstStage = "fragment",
+			GetTexture = function()
+				return state.visibility
 			end,
 		},
 	},
@@ -897,9 +940,10 @@ froxel_lights.filter_pass = {
 			desc,
 			self.dynamic_offsets
 		)
+		froxel_visibility.Publish(state.visibility, state.light:GetWidth(), state.light:GetHeight())
 	end,
 	CustomDeclarations = DECLARATIONS,
-	Shader = COMMON_GLSL .. FROXEL_GLSL .. [[
+	Shader = COMMON_GLSL .. FROXEL_GLSL .. "const int VISIBILITY_COLUMNS = " .. VISIBILITY_COLUMNS .. ";\n" .. [[
 		void main() {
 			ivec3 cell = ivec3(gl_GlobalInvocationID);
 			ivec3 size = imageSize(out_filtered);
@@ -907,7 +951,11 @@ froxel_lights.filter_pass = {
 			if (any(greaterThanEqual(cell, size))) return;
 
 			vec4 shadowed = texelFetch(light_volume, cell, 0);
-			shadowed.rgb += texelFetch(local_volume, cell, 0).rgb;
+			vec4 local_here = texelFetch(local_volume, cell, 0);
+			shadowed.rgb += local_here.rgb;
+			ivec2 atlas = ivec2(cell.z % VISIBILITY_COLUMNS, cell.z / VISIBILITY_COLUMNS) * size.xy + cell.xy;
+			// validity in g, premultiplied: a lookup that blends in cells behind a surface reads less valid, not darker
+			imageStore(out_visibility, atlas, local_here.a >= 0.0 ? vec4(local_here.a, 1.0, 0.0, 0.0) : vec4(0.0));
 			froxel_reservoir r = froxel_unpack(imageLoad(in_a, cell));
 			uint dominant = floatBitsToUint(texelFetch(sum_volume, cell, 0).g);
 
@@ -948,14 +996,22 @@ froxel_lights.filter_pass = {
 			float taps = float(froxel_lights_data.filter_steps);
 			vec3 sum_shadowed = shadowed.rgb;
 			float sum_exact = here;
+			float sum_visibility = max(local_here.a, 0.0);
+			float visibility_weight = local_here.a >= 0.0 ? 1.0 : 0.0;
+			float lit_here = clamp(local_here.a, 0.0, 1.0);
 
 			for (int k = 1; k <= froxel_lights_data.filter_steps; k++) {
-				float w = exp(-2.0 * float(k * k) / (taps * taps));
+				float w_step = exp(-2.0 * float(k * k) / (taps * taps));
 
 				for (int side = -1; side <= 1; side += 2) {
 					float t = float(k * side) * step_length;
 
 					if (t > 0.9 * dist) continue;
+
+					// the line is only clear up to an occluder: toward the light from a lit froxel nothing blocks, away from a shadowed one the same occluder blocks; taking both sides pulls the lit side of a wall in through it
+					float w = w_step * (side > 0 ? lit_here : 1.0 - lit_here);
+
+					if (!(w > 0.0)) continue;
 
 					vec3 p = x + L * t;
 					vec4 clip = view_projection * vec4(p, 1.0);
@@ -969,7 +1025,13 @@ froxel_lights.filter_pass = {
 					// the nearest cell, not a blend: cells behind a surface hold no light, and a blend that takes them in darkens the steps near geometry while the exact light beside them does not
 					ivec3 tap = clamp(ivec3(coord * vec3(size)), ivec3(0), size - 1);
 					vec4 a = texelFetch(light_volume, tap, 0);
-					a.rgb += texelFetch(local_volume, tap, 0).rgb;
+					vec4 local_tap = texelFetch(local_volume, tap, 0);
+					a.rgb += local_tap.rgb;
+
+					if (local_tap.a >= 0.0 && dominant != FROXEL_LIGHTS_EMPTY) {
+						sum_visibility += local_tap.a * w;
+						visibility_weight += w;
+					}
 					vec3 p_radiance;
 					vec3 p_L;
 					float p_dist;
@@ -997,6 +1059,8 @@ froxel_lights.filter_pass = {
 			if (any(isnan(light)) || any(isinf(light))) light = shadowed.rgb;
 
 			imageStore(out_filtered, cell, vec4(min(light * shadowed.a, vec3(65000.0)), shadowed.a));
+
+			if (visibility_weight > 0.0) imageStore(out_visibility, atlas, vec4(sum_visibility / visibility_weight, 1.0, 0.0, 0.0));
 		}
 	]],
 }

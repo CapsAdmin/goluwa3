@@ -920,7 +920,7 @@ local function get_pipelines()
 						render3d.camera_block,
 						{"lights", "uint64_t"},
 						{"light_count", "int"},
-						{"shadows", scene_lights.BuildShadowsBlockLayout()},
+						{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetVisibilityBlockField(),
 						atmosphere.GetBlockLayout(),
 						unpack(light_occlusion.GetBlockLayout()),
 					},
