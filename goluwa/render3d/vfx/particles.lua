@@ -15,6 +15,7 @@ local ibl = import("goluwa/render3d/lighting/ibl.lua")
 local gi = import("goluwa/render3d/lighting/gi.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local medium_lighting = import("goluwa/render3d/media/medium_lighting.lua")
+local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local hit = import("goluwa/render3d/scene/hit.lua")
 local rt = import("goluwa/render3d/scene/rt.lua")
@@ -31,6 +32,7 @@ local LOCAL_LIGHT_LIMIT = 8
 local BINDING_LIGHT_GRID = 4
 local BINDING_TLAS = 20
 local BINDING_HIT = 21
+local BINDING_OPTICAL = 22
 local COLLISION_MODES = {shelter_map = 1, scene_depth = 2, rays = 3, per_particle = 4}
 local PARTICLE_BYTES = 96
 particles.MAX_SPRITE_TEXTURES = 16
@@ -454,7 +456,8 @@ function particles.GetSimulationGLSL()
 			float forward_fraction = get_particle_forward_fraction(g);
 			vec3 sun_dir = get_current_primary_sun_direction();
 			vec3 point = get_atmosphere_camera_origin(P);
-			vec3 sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(point, sun_dir) * get_ground_fog_sun_transmittance(point, sun_dir) * get_particle_sun_visibility(P, sun_dir);
+			// the fluid volumes (smoke, gas) toward the sun, as every light path through the media sees them
+			vec3 sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(point, sun_dir) * get_ground_fog_sun_transmittance(point, sun_dir) * get_particle_sun_visibility(P, sun_dir) * optical_range_tint(optical_ranges.z, optical_ranges.w, P, sun_dir, 1e4, true, false, false);
 			vec3 radiance = sun * phase_henyey_greenstein(dot(view_dir, sun_dir), g);
 			radiance += get_particle_irradiance(P, view_dir) * forward_fraction + get_particle_irradiance(P, -view_dir) * (1.0 - forward_fraction);
 			return radiance + get_local_light_scattering(view_dir, P, g);
@@ -585,7 +588,8 @@ function particles.BuildSimulationPasses()
 				post_source.pre_exposure_block,
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
-				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
+				{"shadows", scene_lights.BuildShadowsBlockLayout()},
+				medium_lighting.GetFroxelLightBlockField(),
 				atmosphere.GetBlockLayout(),
 				light_occlusion.GetBlockLayout(),
 				surface_weather.block,
@@ -636,12 +640,14 @@ function particles.BuildSimulationPasses()
 			UniformBuffers = uniform_buffers,
 			StorageBuffers = {
 				{binding_index = BINDING_LIGHT_GRID},
+				{binding_index = BINDING_OPTICAL},
 			},
 			DescriptorSets = hit.IsSupported() and
 				hit.GetDescriptorSets(BINDING_HIT, "compute", BINDING_TLAS) or
 				nil,
 			OnPreDraw = function(self, cmd, frame, desc)
 				light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
+				ray_materials.BindOpticalVolumes(self, desc, BINDING_OPTICAL)
 				local wants_rays = false
 
 				for _, def in ipairs(particles.systems) do
@@ -692,13 +698,13 @@ function particles.BuildSimulationPasses()
 					bufferBarriers = pooled_after,
 				}
 			end,
-			CustomDeclarations = particles.GetParticleGLSL() .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. (
+			CustomDeclarations = particles.GetParticleGLSL() .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL) .. (
 					hit.IsSupported() and
 					hit.GetSceneGLSL("particle_scene", BINDING_TLAS) .. hit.GetGLSL(BINDING_HIT)
 					or
 					""
 				),
-			Shader = glsl_common.GetHashGLSL() .. exposure_compensation.GetGLSL() .. glsl_common.GetPhaseGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("particle_data") .. screen_reconstruct.GetViewDepthGLSL("particle_data") .. (
+			Shader = glsl_common.GetHashGLSL() .. exposure_compensation.GetGLSL() .. glsl_common.GetPhaseGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ray_materials.GetOpticalTintGLSL() .. gbuffer_layout.GetDecodeGLSL("particle_data") .. screen_reconstruct.GetViewDepthGLSL("particle_data") .. (
 					hit.IsSupported() and
 					hit.GetTraceGLSL("particle_scene") or
 					hit.GetStubTraceGLSL()
