@@ -118,6 +118,11 @@ froxel_lights.emitter_candidates = pvars.Setup2{
 		assert(value > 0, "fog_lights_emitter_candidates must be more than 0")
 	end,
 }
+froxel_lights.emitter_clusters = pvars.Setup2{
+	key = "fog_lights_emitter_clusters",
+	default = false,
+	help = "a froxel takes a group of emitters that is small seen from it (the letters of a sign, the bulbs of a string) as one source with their summed light, instead of one emitter of them at random: far less noise from many small emitters, a little less exact where they are not flat or not all facing one way",
+}
 froxel_lights.multiple_scattering = pvars.Setup2{
 	key = "fog_lights_multiple_scattering",
 	default = "spread",
@@ -336,6 +341,7 @@ local function uniform()
 			{"frame", "int"},
 			{"emitter_count", "int"},
 			{"emitter_candidates", "int"},
+			{"emitter_clusters", "int"},
 			{"multiple_scattering", "int"},
 			{"froxel_size", "vec2"},
 			{"history_valid", "int"},
@@ -362,6 +368,7 @@ local function uniform()
 			block.frame = system.GetFrameNumber() % 65536
 			block.emitter_count = scene_emitters.GetActiveCount()
 			block.emitter_candidates = froxel_lights.emitter_candidates:Get()
+			block.emitter_clusters = froxel_lights.emitter_clusters:Get() and 1 or 0
 			block.multiple_scattering = froxel_lights.multiple_scattering:Get() == "octaves" and 1 or 0
 			block.froxel_size[0] = froxels.width
 			block.froxel_size[1] = froxels.height
@@ -420,6 +427,7 @@ local DECLARATIONS = scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emit
 ]]
 local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. glsl_common.GetPhaseGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. "#define SCENE_HIT_SKY_RAYS 1\n#define SCENE_HIT_EMISSION false\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("froxel_lights_data") .. atmosphere.GetGLSLDefines("froxel_lights_data", "froxel_lights_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("froxel_lights_data") .. ray_materials.GetShadowRayGLSL() .. scene_emitters.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_lights_data") .. froxel_fog.GetViewDirGLSL("froxel_lights_data") .. froxel_fog.GetGLSL("froxel_lights_data") .. [[
 	#define FROXEL_LIGHTS_EMITTER 0x80000000u
+	#define FROXEL_LIGHTS_CLUSTER 0x40000000u
 	#define FROXEL_LIGHTS_EMPTY 0xFFFFFFFFu
 	#define FROXEL_LIGHTS_EMITTER_RADIUS 0.05
 
@@ -472,6 +480,11 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		shadow_target = x;
 
 		if (s.code == FROXEL_LIGHTS_EMPTY) return false;
+
+		if ((s.code & FROXEL_LIGHTS_CLUSTER) != 0u) {
+			radiance = emitter_node_light(s.code & ~(FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER), x, FROXEL_LIGHTS_EMITTER_RADIUS, L, dist, shadow_target);
+			return dot(radiance, radiance) > 0.0;
+		}
 
 		if ((s.code & FROXEL_LIGHTS_EMITTER) != 0u) {
 			int e = int(s.code & ~FROXEL_LIGHTS_EMITTER);
@@ -988,17 +1001,27 @@ froxel_lights.pass = {
 					s.t = 1.0;
 					s.uv = vec2(fog_random(), fog_random());
 					float tree_pdf;
-					int e = emitter_tree_pick(fog_random(), fog_rng, fog_random() < 0.5, x, vec3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS, tree_pdf);
+					uint cluster;
+					int e = emitter_tree_walk(fog_random(), fog_rng, fog_random() < 0.5, x, vec3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS, froxel_lights_data.emitter_clusters != 0, tree_pdf, cluster);
 
-					if (e < 0 || !(tree_pdf > 0.0)) continue;
+					if ((e < 0 && cluster == 0u) || !(tree_pdf > 0.0)) continue;
 
-					if (s.uv.x + s.uv.y > 1.0) s.uv = 1.0 - s.uv;
+					float source_pdf = tree_pdf;
 
-					s.code = uint(e) | FROXEL_LIGHTS_EMITTER;
-					s.uv = froxel_quantize(s.uv);
+					if (cluster != 0u) {
+						s.code = cluster | FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER;
+						s.uv = vec2(0.5 / 1024.0);
+					} else {
+						if (s.uv.x + s.uv.y > 1.0) s.uv = 1.0 - s.uv;
+
+						s.code = uint(e) | FROXEL_LIGHTS_EMITTER;
+						s.uv = froxel_quantize(s.uv);
+						source_pdf /= fog_emitter_area(e);
+					}
+
 					float target = luminance(froxel_incident(x, s, false));
 
-					if (froxel_stream(c, w_sum, s, target / (float(count) * tree_pdf / fog_emitter_area(e)))) chosen_target = target;
+					if (froxel_stream(c, w_sum, s, target / (float(count) * source_pdf))) chosen_target = target;
 				}
 			}
 
@@ -1026,7 +1049,10 @@ froxel_lights.pass = {
 					mat4 prev_inv_view = froxel_lights_data.prev_inv_view;
 					vec3 prev_x = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(q, prev_jitter), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(q.z) + 0.5 + prev_jitter.z) * hr.s.t, 1.0)).xyz;
 					vec3 prev_origin = prev_inv_view[3].xyz;
-					if (hr.s.code != FROXEL_LIGHTS_EMPTY && hr.M > 0.0) {
+					// last frame's sample is reused only where this frame would draw the same kind: a cluster here where it was a single emitter (or the other way round) covers the same light twice
+					bool same_kind = froxel_lights_data.emitter_clusters == 0 || hr.s.code == FROXEL_LIGHTS_EMPTY || ((hr.s.code & FROXEL_LIGHTS_CLUSTER) != 0u ? emitter_is_cluster(hr.s.code & ~(FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER), x) : emitter_cluster(int(hr.s.code & ~FROXEL_LIGHTS_EMITTER), x) == 0u);
+
+					if (hr.s.code != FROXEL_LIGHTS_EMPTY && hr.M > 0.0 && same_kind) {
 						hr.M = min(hr.M, froxel_lights_data.history);
 						vec3 incident_h = froxel_incident(x, hr.s, true);
 						float pc_h = luminance(incident_h);
@@ -1034,7 +1060,9 @@ froxel_lights.pass = {
 						// how much the sample's emitter changed: its power, and how far it moved against how far it is, the light falling off with the square of the distance. the sample's own point is not evaluated again: a swaying bulb turns its triangles and an animated screen changes its texels while the light they give here stays the same
 						int history_emitter = int(hr.s.code & ~FROXEL_LIGHTS_EMITTER);
 
-						if (history_emitter < froxel_lights_data.emitter_count) {
+						if ((hr.s.code & FROXEL_LIGHTS_CLUSTER) != 0u) {
+							change = max(change, emitter_node_change(hr.s.code & ~(FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER)));
+						} else if (history_emitter < froxel_lights_data.emitter_count) {
 							change = max(change, emitter_power_change(history_emitter, x) + 2.0 * emitter_moved(history_emitter) / max(distance(emitter_centroid(history_emitter), x), FROXEL_LIGHTS_EMITTER_RADIUS));
 						}
 						float m_h = hr.M * hr.p / max(hr.M * hr.p + c.M * pc_h, 1e-30);
@@ -1431,8 +1459,8 @@ froxel_lights.filter_pass = {
 			// within a few froxels of its light the light changes across one froxel: the froxel's light is its mean over the froxel and no longer matches the exact light at its point
 			float filter_share = smoothstep(4.0, 16.0, dist / step_length);
 
-			// an emitter's light here is averaged over the whole emitter, and near it the one point the reservoir holds is no measure of that: the ratio to its exact light spikes
-			if ((r.s.code & FROXEL_LIGHTS_EMITTER) != 0u) filter_share *= smoothstep(4.0, 16.0, dist / sqrt(fog_emitter_area(int(r.s.code & ~FROXEL_LIGHTS_EMITTER))));
+			// an emitter's light here is averaged over the whole emitter, and near it the one point the reservoir holds is no measure of that: the ratio to its exact light spikes. a cluster's light is already its emitters' light together, and only small seen from here
+			if ((r.s.code & (FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER)) == FROXEL_LIGHTS_EMITTER) filter_share *= smoothstep(4.0, 16.0, dist / sqrt(fog_emitter_area(int(r.s.code & ~FROXEL_LIGHTS_EMITTER))));
 
 			vec3 light = mix(shadowed.rgb, sum_shadowed * (here / sum_exact), filter_share);
 
