@@ -494,7 +494,6 @@ local scatter_pass = {
 				{"light_count", "int"},
 				{"emitter_count", "int"},
 				{"fog_restir", "int"},
-				{"froxel_restir", "int"},
 				{"shadows", scene_lights.BuildShadowsBlockLayout()},
 				atmosphere.GetBlockLayout(),
 				unpack(light_occlusion.GetBlockLayout()),
@@ -505,7 +504,6 @@ local scatter_pass = {
 				block.frame = system.GetFrameNumber()
 				write_water_distance_texture(self, block, "water_distance_tex")
 				block.fog_restir = fog_restir.IsActive() and 1 or 0
-				block.froxel_restir = fog_restir.IsFroxel() and fog_restir.reference:Get() ~= "show" and 1 or 0
 				block.emitter_count = scene_emitters.GetActiveCount()
 				medium_lighting.WriteLightsBlock(self, block)
 				light_occlusion.WriteOcclusionBlock(block)
@@ -645,7 +643,7 @@ local scatter_pass = {
 
 			scattering += direct_sum / max(direct_weight, 1e-6);
 
-			if (froxel_data.froxel_restir != 0) {
+			if (froxel_data.fog_restir != 0) {
 				vec4 restir_light = textureLod(froxel_restir_light, vec3(uv, (float(id.z) + 0.5 + jitter.z) / FROXEL_SLICES), 0.0);
 				scattering += restir_light.rgb / max(restir_light.a, 1e-3);
 			}
@@ -726,13 +724,13 @@ local temporal_pass = {
 				{"froxel_size", "vec2"},
 				{"water_distance_tex", "int"},
 				{"history", "float"},
-				{"froxel_restir", "int"},
+				{"fog_restir", "int"},
 			},
 			Write = function(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
 				write_water_distance_texture(self, block, "water_distance_tex")
-				block.froxel_restir = fog_restir.IsFroxel() and 1 or 0
+				block.fog_restir = fog_restir.IsActive() and 1 or 0
 				block.history = froxels.history_valid and
 					froxel_fog.history:Get() ^ (
 						math.min(system.GetFrameTime(), 0.1) * 60
@@ -815,7 +813,7 @@ local temporal_pass = {
 				float keep = froxel_data.history * history.a;
 
 				// the ReSTIR light forgets where its light changed: this history forgets there too, or it keeps the trail the ReSTIR light no longer has. the fewest frames of the cells around, not a blend: a thin beam that moved resets cells whose neighbours still hold many frames
-				if (froxel_data.froxel_restir != 0) {
+				if (froxel_data.fog_restir != 0) {
 					ivec3 restir_size = textureSize(froxel_restir_light, 0);
 					vec3 restir_coord = vec3(uv, (float(id.z) + 0.5) / FROXEL_SLICES) * vec3(restir_size) - 0.5;
 					ivec3 restir_base = ivec3(floor(restir_coord));
@@ -974,10 +972,8 @@ local composite_pass = {
 				{"frame", "int"},
 				{"fluid_scatter_tex", "int"},
 				{"fluid_transmittance_tex", "int"},
-				{"fog_restir_tex", "int"},
 			},
 			Write = function(self, block)
-				fog_restir.WriteCompositeBlock(self, block, "fog_restir_tex")
 				local cloud_view, cloud_view_depth = clouds.GetViewTextures()
 				block.cloud_view_tex = cloud_view and self:GetTextureIndex(cloud_view) or -1
 				block.cloud_view_depth_tex = cloud_view and self:GetTextureIndex(cloud_view_depth) or -1
@@ -1019,7 +1015,7 @@ local composite_pass = {
 				float t = ray_sphere_intersect(get_atmosphere_camera_origin(fog_data.camera_position.xyz), dir, PLANET_RADIUS).x;
 				return t > 0.0 ? t : 1e30;
 			}
-		]] .. froxel_fog.GetSliceGLSL("fog_data") .. froxel_fog.GetViewDirGLSL("fog_data") .. screen_reconstruct.GetViewDepthGLSL("fog_data") .. froxel_fog.GetGLSL("fog_data") .. post_source.GetPreExposureGLSL("fog_data") .. fog_restir.GetCompositeGLSL("fog_data") .. [[
+		]] .. froxel_fog.GetSliceGLSL("fog_data") .. froxel_fog.GetViewDirGLSL("fog_data") .. screen_reconstruct.GetViewDepthGLSL("fog_data") .. froxel_fog.GetGLSL("fog_data") .. post_source.GetPreExposureGLSL("fog_data") .. [[
 			vec3 integrate_air(vec3 origin, vec3 dir, float t_near, float t_far, vec3 primary_dir, int steps, out vec3 view_transmittance) {
 				vec3 scattered = integrate_scattering(origin, dir, t_near, t_far, primary_dir, steps, vec2(1.0), 1.0, view_transmittance);
 
@@ -1154,7 +1150,7 @@ local composite_pass = {
 						behind_scattered = front_transmittance * integrate_air(origin, sky_dir, cloud_km, edge, sun_dir, 24, after_transmittance);
 					}
 
-					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb + fog_restir_inscatter(in_uv, hit_distance) / pre_exposure;
+					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb;
 				} else {
 					float froxel_distance = hit_distance;
 
@@ -1180,7 +1176,7 @@ local composite_pass = {
 
 					vec3 fog_transmittance;
 					vec3 fog_scattered = get_volumetric_fog(in_uv, froxel_distance, fog_transmittance);
-					color = scene.rgb * fog_transmittance + fog_scattered * skybox_feel + fog_restir_inscatter(in_uv, hit_distance) / pre_exposure;
+					color = scene.rgb * fog_transmittance + fog_scattered * skybox_feel;
 
 					if (fog_data.cloud_view_tex >= 0 && cloud.a < 1.0) {
 						vec3 front_transmittance;
@@ -1223,11 +1219,6 @@ return RenderPass.RegisterPass{
 		scatter_pass,
 		temporal_pass,
 		integrate_pass,
-		fog_restir.pipelines[1],
-		fog_restir.pipelines[2],
-		fog_restir.pipelines[3],
-		fog_restir.pipelines[4],
-		fog_restir.pipelines[5],
 		fluid_volume_passes.view,
 		composite_pass,
 	},
