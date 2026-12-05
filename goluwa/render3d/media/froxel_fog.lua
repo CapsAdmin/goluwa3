@@ -2,10 +2,38 @@ local render = import("goluwa/render/render.lua")
 local Texture = import("goluwa/render/texture.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
+local pvars = import("goluwa/cli/pvars.lua")
 local froxel_fog = {}
+pvars.StartGroup("Environment", "Fog", {store = false, prefix = "fog_"})
+froxel_fog.tile = pvars.Setup2{
+	key = "fog_froxel_tile",
+	default = 0,
+	help = "render pixels per froxel column, 0 takes the quality preset (froxel_tile) and keeps the grid within 480x270",
+	callback = function(value)
+		assert(value >= 0, "fog_froxel_tile must not be negative")
+	end,
+}
+froxel_fog.slices = pvars.Setup2{
+	key = "fog_froxel_slices",
+	default = 96,
+	integer = true,
+	help = "depth slices of the froxel grid. built into the shaders, so it is read when the passes are made: set it with GOLUWA_PVARS",
+	callback = function(value)
+		assert(value > 0, "fog_froxel_slices must be more than 0")
+	end,
+}
+froxel_fog.history = pvars.Setup2{
+	key = "fog_froxel_history",
+	default = 0.97,
+	help = "how much of last frame's froxel light each froxel keeps at 60 fps, clamped to its neighbours: every froxel is lit at a random point inside it each frame, and with a short history the fog boils where its light changes inside one froxel",
+	callback = function(value)
+		assert(value >= 0 and value < 1, "fog_froxel_history must be at least 0 and less than 1")
+	end,
+}
+pvars.EndGroup()
 froxel_fog.MAX_WIDTH = 480
 froxel_fog.MAX_HEIGHT = 270
-froxel_fog.SLICES = 96
+froxel_fog.SLICES = froxel_fog.slices:Get()
 froxel_fog.FAR = 100000
 froxel_fog.DEPTH_KNEE = 2
 local froxels = {width = 0, height = 0, current = 1, generation = 0}
@@ -13,7 +41,12 @@ froxel_fog.froxels = froxels
 
 function froxel_fog.EnsureResources()
 	local size = render.GetRenderImageSize()
-	local tile = math.max(quality.Get().froxel_tile, size.x / froxel_fog.MAX_WIDTH, size.y / froxel_fog.MAX_HEIGHT)
+	local tile = froxel_fog.tile:Get()
+
+	if tile == 0 then
+		tile = math.max(quality.Get().froxel_tile, size.x / froxel_fog.MAX_WIDTH, size.y / froxel_fog.MAX_HEIGHT)
+	end
+
 	local width = math.ceil(size.x / tile)
 	local height = math.ceil(size.y / tile)
 
