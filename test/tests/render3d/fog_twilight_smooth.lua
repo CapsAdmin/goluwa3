@@ -3,6 +3,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local test_scene = import("goluwa/render3d/tools/test_scene.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local pvars = import("goluwa/cli/pvars.lua")
 local PASSES = {
 	"goluwa/render3d/lighting/light_grid_pass.lua",
 	"goluwa/render3d/gbuffer/pass.lua",
@@ -54,10 +55,14 @@ T.Test3D("Graphics render3d fog brightness has no kink where the sun crosses a n
 	end
 
 	render3d.Initialize{passes = passes}
+	-- without the shadow passes the sun below the horizon still lights the surfaces, and the halo would spread that into the fog measured here
+	local halo = pvars.Get("fog_lights_halo")
+	pvars.SetSession("fog_lights_halo", false)
 	local below = fog_luminance(draw, NODE_ELEVATION - STEP)
 	local at = fog_luminance(draw, NODE_ELEVATION)
 	local above = fog_luminance(draw, NODE_ELEVATION + STEP)
 	local slope_ratio = (above - at) / (at - below)
+	pvars.SetSession("fog_lights_halo", halo)
 	print("TWSMOOTH", below, at, above, slope_ratio)
 	T(slope_ratio > 0.4 and slope_ratio < 2.5)["=="](true)
 end)

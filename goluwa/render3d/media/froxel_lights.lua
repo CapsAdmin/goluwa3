@@ -70,7 +70,7 @@ froxel_lights.filter = pvars.Setup2{
 }
 froxel_lights.halo = pvars.Setup2{
 	key = "fog_lights_halo",
-	default = false,
+	default = true,
 	help = "the froxel lights' light that scattered forward on its way to the camera reaches it from near where it came from: a glow around lights in dense fog, spread over the screen by the fog's phase. with fog_lights_multiple_scattering spread it holds only the turns the spread volume's cells are too coarse for; made for spread or off, the octaves were fitted with part of it in them",
 }
 froxel_lights.spread_size = pvars.Setup2{
@@ -119,7 +119,7 @@ froxel_lights.emitter_candidates = pvars.Setup2{
 }
 froxel_lights.multiple_scattering = pvars.Setup2{
 	key = "fog_lights_multiple_scattering",
-	default = "octaves",
+	default = "spread",
 	enums = {"off", "octaves", "spread"},
 	help = "how local lights and emitters light the ground fog by light that scattered more than once. octaves: weaker isotropic copies of the single scattering with less extinction along the path to the light and the camera, fitted to the path traced reference (no glow inside shadow, no halo spread between pixels). spread: a world space volume of scattered light around the camera and where it flows, gathered from the fog around each cell each frame by the fog's phase, one more scattering per frame (glow reaches into shadow and around the light, also from fog out of view; follows changes over a few frames)",
 }
