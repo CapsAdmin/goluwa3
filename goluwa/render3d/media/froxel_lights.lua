@@ -141,7 +141,9 @@ local ATLAS_COLUMNS = froxel_media_light.COLUMNS
 
 -- the emitters the froxel lights sample themselves: none where the fog takes them from the probes, so every medium reads them from there
 function froxel_lights.GetEmitterCount()
-	return froxel_lights.emitters:Get() == "samples" and scene_emitters.GetActiveCount() or 0
+	return froxel_lights.emitters:Get() == "samples" and
+		scene_emitters.GetActiveCount() or
+		0
 end
 
 function froxel_lights.IsActive()
@@ -1121,9 +1123,10 @@ froxel_lights.pass = {
 			}
 
 			float frames = 1.0;
-			// reprojected from the froxel's centre, not its jittered point: a still camera then reads the history texel itself, where a jittered lookup blends its neighbours in every frame and blurs the light more with every frame it is kept
+			// reprojected from the froxel's centre, not its jittered point: a still camera then reads the history texel itself, where a jittered lookup blends its neighbours in every frame and blurs the light more with every frame it is kept. the centre is pulled in front of the surface like the froxel's point: behind it, a moving camera reprojects it into last frame's froxels hidden behind the surface, which hold no history, and the froxel starts over every frame
 			vec2 centre_uv = froxel_uv(cell, vec3(0.0));
-			vec3 centre = (froxel_lights_data.inv_view * vec4(froxel_view_dir(centre_uv, froxel_lights_data.unjittered_inv_projection) * froxel_slice_depth(float(cell.z) + 0.5), 1.0)).xyz;
+			float centre_depth = min(froxel_slice_depth(float(cell.z) + 0.5), froxel_surface_limit(surface));
+			vec3 centre = (froxel_lights_data.inv_view * vec4(froxel_view_dir(centre_uv, froxel_lights_data.unjittered_inv_projection) * centre_depth, 1.0)).xyz;
 			// all local lights at the centre, unshadowed, against what they gave there last frame, read where the history is read: a moving or turning light shows whichever light the reservoir holds, where the sample alone misses a light it did not pick or that was shadowed
 			vec3 centre_fog_s;
 			vec3 centre_mie_s;
@@ -1170,7 +1173,7 @@ froxel_lights.pass = {
 						// the nearest of last frame's cells at its own centre, now and then: across a cone's or a shaft's edge last frame's totals interpolated to this point differ from the total here, and a moving camera would read as a changing light
 						ivec3 nearest = clamp(ivec3(floor(history_coord + 0.5)), ivec3(0), size - 1);
 						mat4 prev_inv_view = froxel_lights_data.prev_inv_view;
-						vec3 nearest_point = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(nearest, vec3(0.0)), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(nearest.z) + 0.5), 1.0)).xyz;
+						vec3 nearest_point = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(nearest, vec3(0.0)), froxel_lights_data.prev_unjittered_inv_projection) * texelFetch(history_sum, nearest, 0).b, 1.0)).xyz;
 						vec3 nearest_fog_s;
 						vec3 nearest_mie_s;
 						vec3 nearest_rayleigh_s;
@@ -1198,7 +1201,7 @@ froxel_lights.pass = {
 			imageStore(out_local_incident, cell, vec4(min(local_incident, vec3(65000.0)), 0.0));
 			imageStore(out_local_direction, cell, vec4(clamp(local_direction, vec3(-65000.0), vec3(65000.0)), 0.0));
 			imageStore(out_local, cell, vec4(min(local_light, vec3(65000.0)), local_unshadowed > 0.0 ? clamp(luminance(local_light) / local_unshadowed, 0.0, 1.0) : 1.0));
-			imageStore(out_sum, cell, vec4(lights_centre, uintBitsToFloat(dominant), 0.0, 0.0));
+			imageStore(out_sum, cell, vec4(lights_centre, uintBitsToFloat(dominant), centre_depth, 0.0));
 		}
 	]],
 }
