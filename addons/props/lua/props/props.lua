@@ -2,6 +2,7 @@ import("lua/props/textures.lua")
 local props = import("goluwa/render3d/procedural/library.lua").New("props")
 import.loaded["lua/props/props.lua"] = props
 import("lua/props/materials.lua")
+import("lua/props/decals.lua")
 import("lua/props/generators/ac_unit.lua")
 import("lua/props/generators/awning.lua")
 import("lua/props/generators/bench.lua")
