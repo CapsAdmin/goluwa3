@@ -309,6 +309,8 @@ function surface_grime.GetGLSL(block_name)
 		// it, which the shelter map sees across objects) and a faint pale band on the sides of everything near the
 		// ground, whatever its material; the band's height is above the instance origin, so it follows the object
 		void apply_ground_dust(inout Surface s, float amount, float origin_y) {
+			amount *= s.ground_dust;
+
 			if (amount <= 0.0) return;
 
 			vec3 P = s.world_pos;
