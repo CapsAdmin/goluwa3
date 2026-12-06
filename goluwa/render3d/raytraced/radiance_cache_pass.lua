@@ -536,6 +536,11 @@ local function pass_update(name, texels, integrate)
 		LocalSize = {x = texels, y = texels, z = 1},
 		StorageImages = storage_images,
 		UniformBuffers = {data_uniform()},
+		StorageBuffers = {{binding_index = BINDING_LIGHT_GRID}},
+		OnPreDraw = function(self, cmd, frame, desc)
+			light_grid.Bind(self, cmd, desc, BINDING_LIGHT_GRID)
+		end,
+		CustomDeclarations = light_grid.GetGLSL(BINDING_LIGHT_GRID),
 		OnDraw = function(self, cmd, fb, frame, desc)
 			self:UploadConstants()
 			self.pipeline:DispatchForSize(
@@ -547,7 +552,35 @@ local function pass_update(name, texels, integrate)
 				self.dynamic_offsets
 			)
 		end,
-		Shader = GUIDE_SHARED_GLSL .. common_glsl() .. [[
+		Shader = GUIDE_SHARED_GLSL .. common_glsl() .. scene_lights.GetLightGLSLCode() .. [[
+			// frames since a local light in the probe's light grid cell that gives it more than a tenth of its mean light moved, turned or changed
+			float radiance_cache_light_change_age(vec3 P, float mean_luminance) {
+				float age = 1e9;
+
+				if (radiance_cache_data.radiance_cache_lights_changed == 0) return age;
+
+				int light_cell = light_grid_cell(P);
+
+				for (int w = 0; w < light_grid_words(radiance_cache_data.light_count); w++) {
+					uint light_bits = light_grid_word(light_cell, w, radiance_cache_data.light_count);
+
+					while (light_bits != 0u) {
+						int i = w * 32 + findLSB(light_bits);
+						light_bits &= light_bits - 1u;
+						lights_t light = scene_light(radiance_cache_data.lights, i);
+						float light_age = float(radiance_cache_data.radiance_cache_frame - light.slots.y);
+
+						if (light_age >= age || light_age >= ]] .. scene_lights.CHANGE_FRAMES .. [[.0 || get_light_type(light) == 0) continue;
+
+						float d = max(distance(light.position.xyz, P), 0.05);
+
+						if (luminance(light.color.rgb) * light.color.a * light.params.w / (3.14159265 * d * d) > 0.1 * mean_luminance) age = light_age;
+					}
+				}
+
+				return age;
+			}
+
 			#define TEXELS ]] .. texels .. [[
 
 			#define RADIANCE_CACHE_CHANGE_MARGIN 1.15
@@ -636,7 +669,8 @@ local function pass_update(name, texels, integrate)
 					keep = mix(keep, pow(keep, radiance_cache_data.radiance_cache_change_power), clamp((change - 0.6) / 0.3, 0.0, 1.0));
 					if (radiance_cache_data.radiance_cache_cascade_update[c].y > 0.0) keep = min(keep, 0.4);
 					// after a light near it changed, the probe keeps only what it gathered since, and while the bounces still grow no more than a few updates
-					state.x = min(state.x, min(radiance_cache_change_age(radiance_cache_probe_origin(slot, c, world), average), RADIANCE_CACHE_CHANGE_HISTORY));
+					vec3 probe_origin = radiance_cache_probe_origin(slot, c, world);
+					state.x = min(state.x, min(min(radiance_cache_change_age(probe_origin, average), radiance_cache_light_change_age(probe_origin, average)), RADIANCE_CACHE_CHANGE_HISTORY));
 					s_keep = min(keep, state.x / (state.x + 1.0));
 					state.x = min(state.x + 1.0, 1024.0);
 					imageStore(state_atlas, tile, state);

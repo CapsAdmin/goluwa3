@@ -616,6 +616,33 @@ do
 						changed = true
 					end
 				end
+
+				if not changed and scene_lights.HasRecentChange() then
+					for _, light in ipairs(lights) do
+						if light.changed_frame and frame - light.changed_frame < LIGHT_CHANGE_FRAMES then
+							local x, y, z = light.Owner.transform:GetWorldMatrix():GetTranslation()
+
+							if
+								x >= cascade.x * spacing and
+								x <= (
+									cascade.x + size.x
+								) * spacing and
+								y >= cascade.y * spacing and
+								y <= (
+									cascade.y + size.y
+								) * spacing and
+								z >= cascade.z * spacing and
+								z <= (
+									cascade.z + size.z
+								) * spacing
+							then
+								changed = true
+
+								break
+							end
+						end
+					end
+				end
 			end
 
 			if threshold > 0 and cascade.sun_x and cascade.frames >= change_min_interval:Get() then
@@ -1644,6 +1671,7 @@ function radiance_cache.GetProbeBlockLayout()
 		{"radiance_cache_probe_data_tex", "int"},
 		{"radiance_cache_emitter_count", "int"},
 		{"radiance_cache_frame", "int"},
+		{"radiance_cache_lights_changed", "int"},
 		{"radiance_cache_uniform_rays", "int"},
 		{"radiance_cache_guide_tex", "int"},
 		{"radiance_cache_bent_normal_tex", "int"},
@@ -1771,6 +1799,7 @@ function radiance_cache.WriteProbeBlock(self, block)
 	block.radiance_cache_probe_data_tex = pipeline_texture_index(self, "radiance_cache_probe_data", "radiance_cache_probe_data")
 	block.radiance_cache_emitter_count = scene_emitters.GetActiveCount()
 	block.radiance_cache_frame = state.frame
+	block.radiance_cache_lights_changed = scene_lights.HasRecentChange() and 1 or 0
 	block.radiance_cache_uniform_rays = radiance_cache.GetUniformRays()
 	block.radiance_cache_guide_tex = pipeline_texture_index(self, "radiance_cache_guide", "radiance_cache_guide")
 	local bent_normal = ambient_occlusion.GetBentNormalTexture()

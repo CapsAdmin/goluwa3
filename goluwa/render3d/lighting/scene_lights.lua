@@ -7,6 +7,7 @@ local terrain_shadow = import("goluwa/render3d/shadows/terrain_shadow.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local system = import("goluwa/system.lua")
 local ffi = require("ffi")
 local scene_lights = {}
 import.loaded["goluwa/render3d/lighting/scene_lights.lua"] = scene_lights
@@ -18,6 +19,9 @@ scene_lights.MIN_CAPACITY = 64
 scene_lights.capacity = scene_lights.MIN_CAPACITY
 scene_lights.MAX_CASCADES = directional_shadows.MAX_CASCADES
 scene_lights.MAX_POINT_SHADOWS = 32
+scene_lights.CHANGE_FRAMES = 60
+scene_lights.NEVER_CHANGED = -0x40000000
+scene_lights.last_change_frame = scene_lights.NEVER_CHANGED
 
 local function sort_lights(a, b)
 	if a.distance_score ~= b.distance_score then
@@ -167,8 +171,38 @@ do
 			data.profile[3] = -1
 		end
 
+		local frame = system.GetFrameNumber()
+
+		if light.change_checked_frame ~= frame then
+			light.change_checked_frame = frame
+			local intensity = (
+					0.2126 * data.color[0] + 0.7152 * data.color[1] + 0.0722 * data.color[2]
+				) * data.color[3] * data.params[3]
+			local last = light.change_reference
+
+			if not last then
+				last = {}
+				light.change_reference = last
+			elseif
+				math.abs(data.position[0] - last[1]) + math.abs(data.position[1] - last[2]) + math.abs(data.position[2] - last[3]) > 1e-3 or
+				data.direction[0] * last[4] + data.direction[1] * last[5] + data.direction[2] * last[6] < 0.99999 or
+				math.abs(intensity - last[7]) > 0.02 * math.max(intensity, last[7])
+			then
+				light.changed_frame = frame
+				scene_lights.last_change_frame = frame
+			end
+
+			last[1], last[2], last[3], last[4], last[5], last[6], last[7] = data.position[0],
+			data.position[1],
+			data.position[2],
+			data.direction[0],
+			data.direction[1],
+			data.direction[2],
+			intensity
+		end
+
 		data.slots[0] = light_occlusion.GetMapLayer(index, light)
-		data.slots[1] = -1
+		data.slots[1] = light.changed_frame or scene_lights.NEVER_CHANGED
 		data.slots[2] = -1
 		data.slots[3] = -1
 	end
@@ -255,6 +289,10 @@ do
 
 		return hash
 	end
+end
+
+function scene_lights.HasRecentChange()
+	return system.GetFrameNumber() - scene_lights.last_change_frame < scene_lights.CHANGE_FRAMES
 end
 
 function scene_lights.Update(cmd)

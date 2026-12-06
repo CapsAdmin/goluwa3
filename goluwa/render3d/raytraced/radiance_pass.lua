@@ -2,6 +2,7 @@ local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local render = import("goluwa/render/render.lua")
 local assets = import("goluwa/assets.lua")
 local system = import("goluwa/system.lua")
+local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
@@ -96,6 +97,8 @@ local function write_restir(self, block, trace)
 	block.history_cap = radiance.GetHistoryCap()
 	local changed = radiance.GetChangedLights()
 	block.changed_light_count = #changed
+	block.light_frame = frame
+	block.lights_changed = scene_lights.HasRecentChange() and 1 or 0
 
 	for i, light in ipairs(changed) do
 		block.changed_lights[i - 1][0] = light.x
@@ -244,6 +247,8 @@ local function restir_uniform(trace, filter_iteration)
 		{"permutation", "int"},
 		{"history_cap", "float"},
 		{"changed_light_count", "int"},
+		{"light_frame", "int"},
+		{"lights_changed", "int"},
 		{"changed_lights", "vec4", radiance.MAX_CHANGED_LIGHTS},
 		{"changed_light_intensities", "vec4", radiance.MAX_CHANGED_LIGHTS},
 		{"filter_radius", "float"},
@@ -835,7 +840,7 @@ local SCREEN_GI_GLSL = [[
 	}
 ]]
 local RESOLVE_GLSL = [[
-	// frames since a light that moved, turned or changed in the last second last did so, the youngest of those the receiver sees (one ray toward the sphere around its recent path) and that give it more than a tenth of its last denoised gi; RESTIR_NO_CHANGE without one. history is held to that many frames, so the old light does not trail behind and the new one accumulates from the change on. the test must not read this frame's or a reservoir's noisy estimate, cutting the dark ones and keeping the bright ones brightens everything
+	// frames since a light that moved, turned or changed in the last second last did so, the youngest of those the receiver sees (one ray toward it: the local lights in its light grid cell, and the emissive objects as a sphere around their recent path) and that give it more than a tenth of its last denoised gi; RESTIR_NO_CHANGE without one. history is held to that many frames, so the old light does not trail behind and the new one accumulates from the change on. the test must not read this frame's or a reservoir's noisy estimate, cutting the dark ones and keeping the bright ones brightens everything
 	float restir_light_change_age(vec3 origin, float gi_luminance) {
 		float age = RESTIR_NO_CHANGE;
 
@@ -850,6 +855,31 @@ local RESOLVE_GLSL = [[
 			if (restir_data.changed_light_intensities[i].x / (RESTIR_PI * d * d) <= 0.1 * gi_luminance) continue;
 
 			if (dist <= sphere.w || scene_hit_visible(origin, to_light / dist, dist - sphere.w)) age = restir_data.changed_light_intensities[i].y;
+		}
+
+		if (restir_data.lights_changed == 0) return age;
+
+		int light_cell = light_grid_cell(origin);
+
+		for (int w = 0; w < light_grid_words(restir_data.light_count); w++) {
+			uint light_bits = light_grid_word(light_cell, w, restir_data.light_count);
+
+			while (light_bits != 0u) {
+				int i = w * 32 + findLSB(light_bits);
+				light_bits &= light_bits - 1u;
+				lights_t light = scene_light(restir_data.lights, i);
+				float light_age = float(restir_data.light_frame - light.slots.y);
+
+				if (light_age >= age || light_age >= ]] .. scene_lights.CHANGE_FRAMES .. [[.0 || get_light_type(light) == 0) continue;
+
+				vec3 to_light = light.position.xyz - origin;
+				float dist = length(to_light);
+				float d = max(dist, 0.05 * restir_data.view_scale);
+
+				if (luminance(light.color.rgb) * light.color.a * light.params.w / (RESTIR_PI * d * d) <= 0.1 * gi_luminance) continue;
+
+				if (dist <= light.direction.w || scene_hit_visible(origin, to_light / dist, dist - light.direction.w)) age = light_age;
+			}
 		}
 
 		return age;
@@ -2421,7 +2451,7 @@ local function pass_temporal()
 					// a pixel that traced nothing this frame enters the resampling with no confidence, its history keeps all the weight
 					M = traces ? 1.0 : 0.0;
 					flags = traces ? RESTIR_FLAG_TRACED | (miss ? RESTIR_FLAG_MISS : 0) | (candidate_flags & RESTIR_FLAG_GUIDE_MIX) : 0;
-					float change_age = restir_data.changed_light_count > 0 ? restir_light_change_age(restir_ray_origin(gpos, P, N, view_depth, depth), luminance(radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb))) : RESTIR_NO_CHANGE;
+					float change_age = restir_data.changed_light_count > 0 || restir_data.lights_changed != 0 ? restir_light_change_age(restir_ray_origin(gpos, P, N, view_depth, depth), luminance(radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb))) : RESTIR_NO_CHANGE;
 					bool light_changed = change_age < RESTIR_NO_CHANGE;
 
 					// the age rides above the flags in the half float channel, which holds integers up to 2048 exactly
