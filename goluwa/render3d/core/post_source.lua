@@ -1,3 +1,4 @@
+local pvars = import("goluwa/cli/pvars.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -32,6 +33,10 @@ end
 function post_source.GetDebugTexture()
 	if gbuffer_inspect.IsFullScreen() then
 		return render3d.pipelines.gbuffer_inspect:GetFramebuffer():GetAttachment("color")
+	end
+
+	if render3d.HasPass("emitters_debug") and pvars.Get("r_debug_emitters") ~= "off" then
+		return render3d.pipelines.emitters_debug:GetFramebuffer():GetAttachment("color")
 	end
 
 	if air_grid.GetDebugView() ~= 0 and render3d.IsPassEnabled("air_grid") then

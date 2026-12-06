@@ -437,6 +437,7 @@ local default_pass_paths = {
 	"goluwa/render3d/media/mirage_shimmer_pass.lua",
 	"goluwa/render3d/post/screen_fields_pass.lua",
 	"goluwa/render3d/lighting/ambient_occlusion_debug_pass.lua",
+	"goluwa/render3d/scene/emitters_debug_pass.lua",
 	"goluwa/render3d/gbuffer/inspect_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
 }
