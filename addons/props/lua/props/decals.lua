@@ -226,43 +226,70 @@ textures.AddKind(
 		height = 2048,
 		defaults = {
 			span = 1.0,
-			radius = 0.3,
-			color = {0.47, 0.48, 0.49},
-			color_damp = {0.37, 0.38, 0.39},
-			color_dust = {0.58, 0.58, 0.57},
-			color_halo = {0.44, 0.45, 0.46},
+			radius = 0.38,
+			color = {0.5, 0.51, 0.51},
+			color_dark = {0.34, 0.35, 0.35},
+			color_thin = {0.6, 0.61, 0.6},
 			worn = 0.45,
-			roughness = 0.82,
-			bump = 0.004,
+			cracks = 0.5,
+			erosion = 1,
+			roughness = 0.93,
+			bump = 0.012,
 		},
 		glsl = [[
 Surface surface_at(vec2 uv) {
 	vec2 p = (uv - 0.5) * SPAN;
 	vec2 warp = vec2(fbm(p * 2.5 + 1.0, 5), fbm(p * 2.5 + 8.3, 5)) * RADIUS * 0.7;
 	float r = length(p + warp) / RADIUS + fbm(p * 7.0 + 4.0, 5) * 0.25;
-	float edge_noise = fbm(p * 22.0 + 9.0, 4) * 0.06;
-	float layer = 1.0 - smoothstep(0.98, 1.02, r + edge_noise);
-	float islands = (1.0 - smoothstep(0.98, 1.02, r * 0.85 + edge_noise - (fbm(p * 12.0 + 31.0, 4) * 0.5 + 0.5) * 0.35)) * (1.0 - smoothstep(1.1, 1.5, r));
-	layer = max(layer, islands);
-	float wear = fbm(p * 9.0 + 17.0, 5) * 0.5 + 0.5;
-	float rim = smoothstep(0.45, 1.0, r);
-	float hole_at = 1.0 - WORN * 0.55 - rim * 0.16;
-	float holes = smoothstep(hole_at, hole_at + 0.06, wear + (fbm(p * 30.0 + 5.0, 3) * 0.5 + 0.5) * 0.12 * rim);
-	float film = layer * (1.0 - holes);
-	float halo = (1.0 - smoothstep(0.9, 1.25, r)) * 0.2;
 
-	float grit = gnoise(p * 900.0) * 0.5 + 0.5;
-	float damp = smoothstep(0.1, 0.55, fbm(p * 5.0 + 41.0, 5));
-	float dusty = smoothstep(0.25, 0.7, fbm(p * 8.0 + 57.0, 4)) * (1.0 - damp);
-	vec3 albedo = mix(COLOR, COLOR_DAMP, damp * 0.8);
-	albedo = mix(albedo, COLOR_DUST, dusty * 0.6);
-	albedo *= (0.95 + 0.1 * grit) * (0.96 + 0.08 * (fbm(p * 30.0 + 3.0, 3) * 0.5 + 0.5));
-	albedo = mix(COLOR_HALO, albedo, film);
+	// thickness of the cement skin: a broad falloff plus detail at every scale, so its edge and its worn holes break up
+	// into flakes and islands down to the millimetre
+	float n1 = fbm(p * 9.0 + 17.0, 5);
+	float n2 = fbm(p * 38.0 + 23.0, 4);
+	float n3 = fbm(p * 150.0 + 29.0, 3);
+	float n4 = gnoise(p * 600.0 + 31.0);
+	float scrape = smoothstep(0.55, 0.75, fbm(p * 6.0 + 111.0, 4) * 0.5 + 0.5);
+	float thick = (1.0 - r) * 1.2 + 0.35 - WORN + n1 * 0.6 + n2 * 0.3 + n3 * 0.05 - scrape * 0.5;
+	// small scraped flecks where the tile shows through, more where the skin is thin
+	vec3 fleck_cell = voronoi(p / 0.004 + 7.0, ivec2(1 << 20), 0.9);
+	float fleck_size = mix(0.15, 0.4, fract(fleck_cell.z * 9.7));
+	float fleck = step(fract(fleck_cell.z * 3.3), 0.55 * (1.0 - smoothstep(0.0, 0.18, thick)) * smoothstep(0.4, 0.65, fbm(p * 25.0 + 131.0, 3) * 0.5 + 0.5)) * (1.0 - smoothstep(fleck_size - 0.05, fleck_size, fleck_cell.x * (1.0 + 0.5 * gnoise(p / 0.004 * 2.0 + fleck_cell.z * 9.0))));
+	float film = smoothstep(0.0, 0.008, thick) * (1.0 - fleck);
+	float body = smoothstep(0.0, 0.25, thick);
 
-	float crust = smoothstep(0.55, 0.8, fbm(p * 18.0 + 71.0, 4) * 0.5 + 0.5) * film;
-	float height = film * (0.15 + grit * 0.05 + crust * 0.2) + (1.0 - film) * layer * 0.05;
-	float alpha = max(film, halo * (1.0 - holes * 0.5));
-	return surface(albedo, alpha, height, ROUGHNESS + (grit - 0.5) * 0.05 - damp * 0.06 + dusty * 0.06, 0.0);
+	float m1 = fbm(p * 4.0 + 41.0, 5) * 0.5 + 0.5;
+	float m2 = fbm(p * 16.0 + 47.0, 4) * 0.5 + 0.5;
+	float m3 = fbm(p * 60.0 + 53.0, 3) * 0.5 + 0.5;
+	float grain = hash1(ivec2(uv * SIZE));
+	float sand = gnoise(p * 900.0 + 3.0) * 0.5 + 0.5;
+	float dark = smoothstep(0.3, 0.75, m1 * 0.5 + m2 * 0.35 + m3 * 0.15);
+	vec3 albedo = mix(COLOR, COLOR_DARK, dark);
+	albedo *= 0.78 + 0.3 * m2 + 0.2 * m3;
+	albedo *= 0.86 + 0.18 * sand + 0.06 * grain;
+	albedo = mix(albedo, COLOR_THIN * (0.92 + 0.12 * sand), (1.0 - body) * 0.3);
+
+	// the top skin eroded away in patches: worn areas expose a lighter, gritty layer full of sand grains and small pits,
+	// the untouched skin between them stays darker and smoother
+	float e1 = fbm(p * 11.0 + 151.0, 5) * 0.5 + 0.5;
+	float e2 = fbm(p * 45.0 + 157.0, 4) * 0.5 + 0.5;
+	float eroded = smoothstep(0.45, 0.62, e1 * 0.75 + e2 * 0.35 + n3 * 0.08) * EROSION;
+	float worn_edge = smoothstep(0.4, 0.5, e1 * 0.75 + e2 * 0.35 + n3 * 0.08) * (1.0 - eroded);
+	vec3 pit_cell = voronoi(p / 0.0025 + 13.0, ivec2(1 << 20), 0.9);
+	float pit = step(0.85, fract(pit_cell.z * 5.3)) * (1.0 - smoothstep(0.15, 0.35, pit_cell.x)) * eroded;
+	float grit = hash1(ivec2(uv * SIZE) + ivec2(51, 3));
+	float grains = (gnoise(p * 1400.0 + 9.0) * 0.5 + 0.5);
+	vec3 exposed = COLOR_THIN * (0.82 + 0.3 * grains) * (grit > 0.93 ? 1.25 : grit < 0.06 ? 0.65 : 1.0);
+	albedo = mix(albedo, exposed, eroded * 0.8);
+	albedo *= 1.0 - worn_edge * 0.18 - pit * 0.45;
+
+	vec2 crack_p = p / 0.045 + vec2(fbm(p * 30.0, 3), fbm(p * 30.0 + 5.0, 3)) * 0.5;
+	vec3 crack_cell = voronoi(crack_p, ivec2(1 << 20), 0.95);
+	float crack = (1.0 - smoothstep(0.01, 0.035, crack_cell.y - crack_cell.x)) * smoothstep(0.55, 0.7, fbm(p * 10.0 + 61.0, 3) * 0.5 + 0.5) * body * CRACKS;
+	albedo *= 1.0 - crack * 0.4;
+
+	float height = film * (0.4 + m3 * 0.03 + sand * 0.05 + (1.0 - eroded) * 0.18 + eroded * grains * 0.06 - pit * 0.05 - crack * 0.15);
+	float alpha = film;
+	return surface(albedo, alpha, height, ROUGHNESS + (sand - 0.5) * 0.04 - dark * 0.04 * (1.0 - eroded) + eroded * 0.05 + crack * 0.05, 0.0);
 }
 ]],
 	}
