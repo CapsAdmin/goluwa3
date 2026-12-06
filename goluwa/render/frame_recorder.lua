@@ -1374,9 +1374,7 @@ function Frame:ToPNG(opt)
 		end
 	end
 
-	local file = png.Encode(w, h, "rgb")
-	file:write(pixels)
-	return file:getData()
+	return png.Encode(w, h, "rgb", pixels)
 end
 
 local function write_file(path, data)
@@ -1446,9 +1444,7 @@ function Clip:SaveSheet(name, path, opt)
 		end
 	end
 
-	local file = png.Encode(sheet_w, sheet_h, "rgb")
-	file:write(pixels)
-	return write_file(path, file:getData())
+	return write_file(path, png.Encode(sheet_w, sheet_h, "rgb", pixels))
 end
 
 function Clip:SaveVideo(name, path, opt)

@@ -63,9 +63,7 @@ local function synthetic_tile(z, tx, ty)
 		end
 	end
 
-	local file = png.Encode(256, 256, "rgb")
-	file:write(pixels)
-	return file:getData()
+	return png.Encode(256, 256, "rgb", pixels)
 end
 
 T.Test3D("earth source bakes heights from its tiles at the latitude and longitude of each sample", function()
@@ -355,7 +353,10 @@ T.Test("earth road grids measure the distance to road edges and leave out bridge
 			segment = {
 				extent = 4096,
 				features = {
-					line(1024, {subtype = "road", class = "primary", road_surface = "[{\"value\":\"paved\"}]"}),
+					line(
+						1024,
+						{subtype = "road", class = "primary", road_surface = "[{\"value\":\"paved\"}]"}
+					),
 					line(
 						2048,
 						{
@@ -398,9 +399,7 @@ local function solid_tile(r, g, b)
 		pixels[i * 3], pixels[i * 3 + 1], pixels[i * 3 + 2] = r, g, b
 	end
 
-	local file = png.Encode(256, 256, "rgb")
-	file:write(pixels)
-	return file:getData()
+	return png.Encode(256, 256, "rgb", pixels)
 end
 
 T.Test3D("earth imagery falls through to the next source where one answers blank tiles", function()

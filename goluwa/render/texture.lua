@@ -2242,9 +2242,7 @@ do
 			pixel_buffer = rgb
 		end
 
-		local png_file = png.Encode(w, h, without_alpha and "rgb" or "rgba")
-		png_file:write(pixel_buffer)
-		return png_file:getData()
+		return png.Encode(w, h, without_alpha and "rgb" or "rgba", pixel_buffer)
 	end
 
 	function TextureDownloaded:Save(path, without_alpha)

@@ -439,252 +439,157 @@ function png.DecodeBuffer(inputBuffer)
 	}
 end
 
-local bit = require("bit")
-local Png = {}
-Png.__index = Png
-local DEFLATE_MAX_BLOCK_SIZE = 65535
-local band, bxor, rshift, lshift, bnot, bor = bit.band, bit.bxor, bit.rshift, bit.lshift, bit.bnot, bit.bor
-local min, ceil = math.min, math.ceil
-local ffi_cast = ffi.cast
-local crc_table = ffi.new("uint32_t[256]")
+do
+	local bit = require("bit")
+	local band, bxor, rshift, bnot = bit.band, bit.bxor, bit.rshift, bit.bnot
+	local string_char = string.char
+	local uint8_array = ffi.typeof("uint8_t[?]")
+	local const_bytes = ffi.typeof("const uint8_t*")
+	local crc_table = ffi.new("uint32_t[256]")
 
-for i = 0, 255 do
-	local c = i
+	for i = 0, 255 do
+		local c = i
 
-	for j = 0, 7 do
-		if band(c, 1) == 1 then
-			c = bxor(rshift(c, 1), 0xEDB88320)
-		else
-			c = rshift(c, 1)
-		end
-	end
-
-	crc_table[i] = c
-end
-
-local function putBigUint32(val, buf, offset)
-	buf[offset] = band(rshift(val, 24), 0xFF)
-	buf[offset + 1] = band(rshift(val, 16), 0xFF)
-	buf[offset + 2] = band(rshift(val, 8), 0xFF)
-	buf[offset + 3] = band(val, 0xFF)
-end
-
-function Png:writeBytes(data, index, len)
-	self.output[#self.output + 1] = ffi.string(ffi_cast("uint8_t*", data) + index, len)
-end
-
-function Png:initCrc()
-	self.crc = 0xFFFFFFFF
-end
-
-function Png:crc32(data, index, len)
-	local crc = self.crc
-	index = index or 0
-	len = len or #data
-	local ptr = ffi_cast("uint8_t*", data) + index
-
-	for i = 0, len - 1 do
-		crc = bxor(rshift(crc, 8), crc_table[band(bxor(crc, ptr[i]), 0xFF)])
-	end
-
-	self.crc = crc
-end
-
-function Png:finalizeCrc()
-	return bnot(self.crc)
-end
-
-function Png:adler32(data, index, len)
-	local s1 = ffi.new("uint64_t", band(self.adler, 0xFFFF))
-	local s2 = ffi.new("uint64_t", rshift(self.adler, 16))
-	index = index or 0
-	len = len or #data
-	local ptr = ffi_cast("uint8_t*", data) + index
-
-	for i = 0, len - 1 do
-		s1 = (s1 + ptr[i]) % 65521
-		s2 = (s2 + s1) % 65521
-	end
-
-	self.adler = tonumber(bor(lshift(tonumber(s2), 16), tonumber(s1)))
-end
-
-function Png:write(pixels, count)
-	count = count or self.lineSize * self.height
-	local pixelPointer = 0
-	local lineSize = self.lineSize
-	local uncompRemain = self.uncompRemain
-	local deflateFilled = self.deflateFilled
-	local positionX = self.positionX
-	local positionY = self.positionY
-	local height = self.height
-	local filterByte = self.filterByte or ffi.new("uint8_t[1]", {0})
-	local header = self.header_buffer or ffi.new("uint8_t[5]")
-	self.filterByte = filterByte
-	self.header_buffer = header
-
-	while count > 0 and not self.done do
-		if deflateFilled == 0 then
-			local size = min(DEFLATE_MAX_BLOCK_SIZE, uncompRemain)
-			local isLast = (uncompRemain <= DEFLATE_MAX_BLOCK_SIZE) and 1 or 0
-			header[0] = band(isLast, 0xFF)
-			header[1] = band(size, 0xFF)
-			header[2] = band(rshift(size, 8), 0xFF)
-			header[3] = band(bxor(size, 0xFFFF), 0xFF)
-			header[4] = band(rshift(bxor(size, 0xFFFF), 8), 0xFF)
-			self:writeBytes(header, 0, 5)
-			self:crc32(header, 0, 5)
-		end
-
-		if positionX == 0 then
-			self:writeBytes(filterByte, 0, 1)
-			self:crc32(filterByte, 0, 1)
-			self:adler32(filterByte, 0, 1)
-			positionX = 1
-			uncompRemain = uncompRemain - 1
-			deflateFilled = deflateFilled + 1
-		else
-			local n = min(DEFLATE_MAX_BLOCK_SIZE - deflateFilled, lineSize - positionX, count)
-			self:writeBytes(pixels, pixelPointer, n)
-			self:crc32(pixels, pixelPointer, n)
-			self:adler32(pixels, pixelPointer, n)
-			count = count - n
-			pixelPointer = pixelPointer + n
-			positionX = positionX + n
-			uncompRemain = uncompRemain - n
-			deflateFilled = deflateFilled + n
-		end
-
-		if deflateFilled >= DEFLATE_MAX_BLOCK_SIZE then deflateFilled = 0 end
-
-		if positionX == lineSize then
-			positionX = 0
-			positionY = positionY + 1
-
-			if positionY == height then
-				local footer = self.footer_buffer or ffi.new("uint8_t[20]")
-				putBigUint32(self.adler, footer, 0)
-				self:crc32(footer, 0, 4)
-				local final_crc = self:finalizeCrc()
-				putBigUint32(final_crc, footer, 4)
-				footer[8] = 0x00
-				footer[9] = 0x00
-				footer[10] = 0x00
-				footer[11] = 0x00
-				footer[12] = 0x49
-				footer[13] = 0x45
-				footer[14] = 0x4E
-				footer[15] = 0x44
-				footer[16] = 0xAE
-				footer[17] = 0x42
-				footer[18] = 0x60
-				footer[19] = 0x82
-				self:writeBytes(footer, 0, 8)
-				self:writeBytes(footer, 8, 12)
-				self.footer_buffer = footer
-				self.done = true
-
-				break
+		for _ = 0, 7 do
+			if band(c, 1) == 1 then
+				c = bxor(rshift(c, 1), 0xEDB88320)
+			else
+				c = rshift(c, 1)
 			end
 		end
+
+		crc_table[i] = c
 	end
 
-	self.uncompRemain = uncompRemain
-	self.deflateFilled = deflateFilled
-	self.positionX = positionX
-	self.positionY = positionY
-end
+	local function crc32(ptr, length, crc)
+		for i = 0, length - 1 do
+			crc = bxor(rshift(crc, 8), crc_table[band(bxor(crc, ptr[i]), 0xFF)])
+		end
 
-local PNG_SIGNATURE = ffi.new("uint8_t[8]", {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A})
-local IHDR_TYPE = ffi.new("uint8_t[4]", {0x49, 0x48, 0x44, 0x52})
-local IDAT_TYPE = ffi.new("uint8_t[4]", {0x49, 0x44, 0x41, 0x54})
-local DEFLATE_HEADER = ffi.new("uint8_t[2]", {0x08, 0x1D})
-
-local function begin(width, height, colorMode)
-	colorMode = colorMode or "rgb"
-	local bytesPerPixel, colorType
-
-	if colorMode == "gray" then
-		bytesPerPixel, colorType = 1, 0
-	elseif colorMode == "rgb" then
-		bytesPerPixel, colorType = 3, 2
-	elseif colorMode == "rgba" then
-		bytesPerPixel, colorType = 4, 6
-	else
-		error("Invalid colorMode: " .. tostring(colorMode))
+		return crc
 	end
 
-	local state = setmetatable(
-		{
-			width = width,
-			height = height,
-			done = false,
-			output = {},
-			lineSize = width * bytesPerPixel + 1,
-			positionX = 0,
-			positionY = 0,
-			deflateFilled = 0,
-			crc = 0,
-			adler = 1,
-		},
-		Png
-	)
-	state.uncompRemain = state.lineSize * height
-	local numBlocks = ceil(state.uncompRemain / DEFLATE_MAX_BLOCK_SIZE)
-	local idatSize = numBlocks * 5 + 6 + state.uncompRemain
-	local header = ffi.new("uint8_t[?]", 44)
-	local idx = 0
-
-	for i = 0, 7 do
-		header[idx] = PNG_SIGNATURE[i]
-		idx = idx + 1
+	local function u32be(value)
+		return string_char(
+			band(rshift(value, 24), 255),
+			band(rshift(value, 16), 255),
+			band(rshift(value, 8), 255),
+			band(value, 255)
+		)
 	end
 
-	putBigUint32(13, header, idx)
-	idx = idx + 4
-
-	for i = 0, 3 do
-		header[idx] = IHDR_TYPE[i]
-		idx = idx + 1
+	local function chunk(kind, data)
+		local crc = crc32(ffi.cast(const_bytes, kind), 4, 0xFFFFFFFF)
+		crc = bnot(crc32(ffi.cast(const_bytes, data), #data, crc))
+		return u32be(#data) .. kind .. data .. u32be(crc)
 	end
 
-	putBigUint32(width, header, idx)
-	idx = idx + 4
-	putBigUint32(height, header, idx)
-	idx = idx + 4
-	header[idx] = 8
-	header[idx + 1] = colorType
-	header[idx + 2] = 0
-	header[idx + 3] = 0
-	header[idx + 4] = 0
-	idx = idx + 5
-	state:initCrc()
-	state:crc32(header, 12, 17)
-	local ihdr_crc = state:finalizeCrc()
-	putBigUint32(ihdr_crc, header, idx)
-	idx = idx + 4
-	putBigUint32(idatSize, header, idx)
-	idx = idx + 4
+	local MIN_MATCH = 10
+	local math_log = math.log
+	local histogram = ffi.new("uint32_t[1280]")
+	local color_types = {gray = 0, rgb = 2, rgba = 6}
+	local color_channels = {gray = 1, rgb = 3, rgba = 4}
 
-	for i = 0, 3 do
-		header[idx] = IDAT_TYPE[i]
-		idx = idx + 1
+	function png.Encode(width, height, color_mode, pixels)
+		local channels = color_channels[color_mode] or
+			error("invalid color mode: " .. tostring(color_mode))
+		local source = ffi.cast(const_bytes, pixels)
+		local row_bytes = width * channels
+		local stride = row_bytes + 1
+		local filtered = uint8_array(stride * height)
+		local prior = uint8_array(row_bytes + channels)
+		local current = uint8_array(row_bytes + channels)
+		local stop = row_bytes + channels - 1
+
+		for y = 0, height - 1 do
+			ffi.copy(current + channels, source + y * row_bytes, row_bytes)
+
+			for i = channels, stop do
+				local x = current[i]
+				local a = current[i - channels]
+				local b = prior[i]
+				local c = prior[i - channels]
+				histogram[x] = histogram[x] + 1
+				local r = band(x - a, 255)
+				histogram[256 + r] = histogram[256 + r] + 1
+				r = band(x - b, 255)
+				histogram[512 + r] = histogram[512 + r] + 1
+				r = band(x - rshift(a + b, 1), 255)
+				histogram[768 + r] = histogram[768 + r] + 1
+				local pa = math_abs(b - c)
+				local pb = math_abs(a - c)
+				local pc = math_abs(a + b - c - c)
+
+				if pa <= pb and pa <= pc then
+					r = band(x - a, 255)
+				elseif pb <= pc then
+					r = band(x - b, 255)
+				else
+					r = band(x - c, 255)
+				end
+
+				histogram[1024 + r] = histogram[1024 + r] + 1
+			end
+
+			local filter, best = 0, -1
+
+			for f = 0, 4 do
+				local score = 0
+
+				for v = f * 256, f * 256 + 255 do
+					local count = histogram[v]
+
+					if count > 0 then score = score + count * math_log(count) end
+				end
+
+				if score > best then filter, best = f, score end
+			end
+
+			ffi.fill(histogram, 1280 * 4, 0)
+			local o = y * stride + 1 - channels
+			filtered[o + channels - 1] = filter
+
+			if filter == 0 then
+				ffi.copy(filtered + o + channels, current + channels, row_bytes)
+			elseif filter == 1 then
+				for i = channels, stop do
+					filtered[o + i] = current[i] - current[i - channels]
+				end
+			elseif filter == 2 then
+				for i = channels, stop do
+					filtered[o + i] = current[i] - prior[i]
+				end
+			elseif filter == 3 then
+				for i = channels, stop do
+					filtered[o + i] = current[i] - rshift(current[i - channels] + prior[i], 1)
+				end
+			else
+				for i = channels, stop do
+					local a = current[i - channels]
+					local b = prior[i]
+					local c = prior[i - channels]
+					local pa = math_abs(b - c)
+					local pb = math_abs(a - c)
+					local pc = math_abs(a + b - c - c)
+
+					if pa <= pb and pa <= pc then
+						filtered[o + i] = current[i] - a
+					elseif pb <= pc then
+						filtered[o + i] = current[i] - b
+					else
+						filtered[o + i] = current[i] - c
+					end
+				end
+			end
+
+			prior, current = current, prior
+		end
+
+		return "\137PNG\r\n\26\n" .. chunk(
+				"IHDR",
+				u32be(width) .. u32be(height) .. string_char(8, color_types[color_mode], 0, 0, 0)
+			) .. chunk("IDAT", deflate.Encode(filtered, stride * height, MIN_MATCH)) .. chunk("IEND", "")
 	end
-
-	header[idx] = DEFLATE_HEADER[0]
-	header[idx + 1] = DEFLATE_HEADER[1]
-	state:writeBytes(header, 0, idx + 2)
-	state:initCrc()
-	state:crc32(header, idx - 4, 6)
-	return state
-end
-
-function Png:getData()
-	return table.concat(self.output)
-end
-
-function png.Encode(width, height, colorMode)
-	return begin(width, height, colorMode)
 end
 
 return png

@@ -420,10 +420,8 @@ do
 		assert(type(path) == "string", "ImageData:encode requires a path")
 		assert(path:ends_with(".png"), "ImageData:encode currently only supports PNG")
 		local png = import("goluwa/codecs/png.lua")
-		local png_file = png.Encode(self.width, self.height, "rgba")
-		png_file:write(self.buffer)
 		local file = assert(vfs.Open(path, "write"))
-		file:Write(png_file:getData())
+		file:Write(png.Encode(self.width, self.height, "rgba", self.buffer))
 		file:Close()
 		return true
 	end

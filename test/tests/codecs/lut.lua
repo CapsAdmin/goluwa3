@@ -148,9 +148,7 @@ T.Test("lut png reads a strip with green running down the rows of the file", fun
 		end
 	end
 
-	local file = png.Encode(width, size, "rgb")
-	file:write(pixels)
-	local result = lut.Decode("strip.png", file:getData())
+	local result = lut.Decode("strip.png", png.Encode(width, size, "rgb", pixels))
 	T(result.size)["=="](size)
 
 	for blue = 0, size - 1 do
@@ -164,9 +162,9 @@ T.Test("lut png reads a strip with green running down the rows of the file", fun
 		end
 	end
 
-	local square = png.Encode(8, 8, "rgb")
-	square:write(ffi.new("uint8_t[?]", 8 * 8 * 3))
-	T(pcall(lut.Decode, "square.png", square:getData()))["=="](false)
+	T(
+		pcall(lut.Decode, "square.png", png.Encode(8, 8, "rgb", ffi.new("uint8_t[?]", 8 * 8 * 3)))
+	)["=="](false)
 end)
 
 T.Test("lut refuses an unknown extension", function()
