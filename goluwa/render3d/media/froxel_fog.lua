@@ -326,4 +326,42 @@ function froxel_fog.GetGLSL(block)
 	]]
 end
 
+-- a cubic B-spline read of a rectangle inside an atlas, in four bilinear taps: bilinear alone shows a coarse texture's texels as squares. p is in the rectangle's texels
+froxel_fog.BSPLINE_GLSL = [[
+	vec4 texture_bspline(int tex, vec2 p, vec2 origin, vec2 rect_size, vec2 atlas_size) {
+		p -= 0.5;
+		vec2 base = floor(p);
+		vec2 f = p - base;
+		vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+		vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+		vec2 w3 = f * f * f / 6.0;
+		vec2 w2 = 1.0 - w0 - w1 - w3;
+		vec2 s0 = w0 + w1;
+		vec2 s1 = w2 + w3;
+		vec2 t0 = origin + clamp(base - 0.5 + w1 / s0, vec2(0.5), rect_size - 0.5);
+		vec2 t1 = origin + clamp(base + 1.5 + w3 / s1, vec2(0.5), rect_size - 0.5);
+		return textureLod(TEXTURE(tex), vec2(t0.x, t0.y) / atlas_size, 0.0) * s0.x * s0.y + textureLod(TEXTURE(tex), vec2(t1.x, t0.y) / atlas_size, 0.0) * s1.x * s0.y + textureLod(TEXTURE(tex), vec2(t0.x, t1.y) / atlas_size, 0.0) * s0.x * s1.y + textureLod(TEXTURE(tex), vec2(t1.x, t1.y) / atlas_size, 0.0) * s1.x * s1.y;
+	}
+]]
+froxel_fog.halo_block = {{"halo_tex", "int"}, {"halo_size", "vec2"}}
+
+function froxel_fog.WriteHaloBlock(self, block, shown)
+	block.halo_tex = shown and self:GetTextureIndex(froxels.halo_resolved) or -1
+	block.halo_size[0] = froxels.width
+	block.halo_size[1] = froxels.height
+end
+
+-- the light the fog scattered forward around bright things on its way to the camera (the froxel lights' halo), resolved per screen position
+function froxel_fog.GetHaloGLSL(block)
+	return froxel_fog.BSPLINE_GLSL .. (
+			[[
+		vec3 froxel_halo(vec2 uv) {
+			if (@@BLOCK@@.halo_tex < 0) return vec3(0.0);
+
+			return texture_bspline(@@BLOCK@@.halo_tex, uv * @@BLOCK@@.halo_size, vec2(0.0), @@BLOCK@@.halo_size, @@BLOCK@@.halo_size).rgb;
+		}
+	]]
+		):gsub("@@BLOCK@@", block)
+end
+
 return froxel_fog

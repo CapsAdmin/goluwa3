@@ -19,6 +19,8 @@ local medium_common = import("goluwa/render3d/media/medium_common.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local ibl = import("goluwa/render3d/lighting/ibl.lua")
 local froxel_fog = import("goluwa/render3d/media/froxel_fog.lua")
+local froxel_lights = import("goluwa/render3d/media/froxel_lights.lua")
+local media_reference = import("goluwa/render3d/media/media_reference.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local translucent_moments = import("goluwa/render3d/translucent/moments.lua")
@@ -136,6 +138,7 @@ table.insert(
 			{"depth_limits", "vec4"},
 			{"fog", "int"},
 			{"refraction_rays", "int"},
+			froxel_fog.halo_block,
 		},
 		Write = function(self, block)
 			block.refraction_rays = scene_hits.refraction:Get() and 1 or 0
@@ -146,6 +149,11 @@ table.insert(
 			block.hit_fog = scene_hits.fog:Get() and 1 or 0
 			block.frame_index = render3d.GetTemporalFrame()
 			block.fog = render3d.IsPassEnabled("volumetric_fog") and 1 or 0
+			froxel_fog.WriteHaloBlock(
+				self,
+				block,
+				block.fog == 1 and froxel_lights.HasHalo() and not media_reference.IsShown()
+			)
 			block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 			local b0, moments = translucent_moments.GetTextures()
 			block.b0_tex = self:GetTextureIndex(b0)
@@ -401,7 +409,7 @@ local passes = {
 				float get_fog_sun_visibility(vec3 world_pos, vec3 sun_dir) {
 					return calculateShadow(world_pos, sun_dir, sun_dir) * get_cloud_shadow(world_pos);
 				}
-			]] .. froxel_fog.GetGLSL("lighting_data") .. [[
+			]] .. froxel_fog.GetGLSL("lighting_data") .. froxel_fog.GetHaloGLSL("lighting_data") .. [[
 
 				vec3 get_gi_irradiance(vec2 screen_uv, vec3 world_pos, vec3 facing_N, vec3 V, bool use_probes, out float sky_visibility) {
 					vec3 irradiance;
@@ -563,7 +571,8 @@ local passes = {
 						moments_warp_depth(distance(world_pos, lighting_data.camera_position.xyz), moments_depth_warp(lighting_data.depth_range, lighting_data.depth_limits))
 					);
 					vec3 fog_transmittance = vec3(1.0);
-					vec3 fog_scattered = lighting_data.fog != 0 ? get_volumetric_fog(screen_uv, distance(world_pos, lighting_data.camera_position.xyz), fog_transmittance) : vec3(0.0);
+					// the halo is fog in front too: the composite added it under this surface, so what covers the screen there must bring its share back
+					vec3 fog_scattered = lighting_data.fog != 0 ? get_volumetric_fog(screen_uv, distance(world_pos, lighting_data.camera_position.xyz), fog_transmittance) + froxel_halo(screen_uv) : vec3(0.0);
 					vec2 motion = get_screen_motion(world_pos, in_prev_position);
 					vec3 geometric_N = get_vertex_normal();
 					float curvature = max(

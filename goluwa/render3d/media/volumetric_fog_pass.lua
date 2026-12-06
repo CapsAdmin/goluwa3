@@ -963,12 +963,7 @@ local integrate_pass = {
 			Write = function(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
-				block.halo = froxel_lights.IsActive() and
-					froxel_lights.halo:Get() and
-					not media_reference.IsShown()
-					and
-					1 or
-					0
+				block.halo = froxel_lights.HasHalo() and not media_reference.IsShown() and 1 or 0
 				block.halo_cell_radius = froxel_lights.IsSpreading() and froxel_lights.GetSpreadCellRadius() or 0
 				block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("volumetric_fog"))
 				atmosphere.WriteBlock(
@@ -1105,29 +1100,12 @@ local integrate_pass = {
 		}
 	]],
 }
--- a cubic B-spline read of a rectangle inside an atlas, in four bilinear taps: bilinear alone shows a coarse texture's texels as squares. p is in the rectangle's texels
-local BSPLINE_GLSL = [[
-	vec4 texture_bspline(int tex, vec2 p, vec2 origin, vec2 rect_size, vec2 atlas_size) {
-		p -= 0.5;
-		vec2 base = floor(p);
-		vec2 f = p - base;
-		vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
-		vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
-		vec2 w3 = f * f * f / 6.0;
-		vec2 w2 = 1.0 - w0 - w1 - w3;
-		vec2 s0 = w0 + w1;
-		vec2 s1 = w2 + w3;
-		vec2 t0 = origin + clamp(base - 0.5 + w1 / s0, vec2(0.5), rect_size - 0.5);
-		vec2 t1 = origin + clamp(base + 1.5 + w3 / s1, vec2(0.5), rect_size - 0.5);
-		return textureLod(TEXTURE(tex), vec2(t0.x, t0.y) / atlas_size, 0.0) * s0.x * s0.y + textureLod(TEXTURE(tex), vec2(t1.x, t0.y) / atlas_size, 0.0) * s1.x * s0.y + textureLod(TEXTURE(tex), vec2(t0.x, t1.y) / atlas_size, 0.0) * s0.x * s1.y + textureLod(TEXTURE(tex), vec2(t1.x, t1.y) / atlas_size, 0.0) * s1.x * s1.y;
-	}
-]]
 -- box averages of the halo, a level per power of two, laid out like a mip chain in one texture: level 1 right of level 0, each further level below the last. every level reads each source texel once
 local halo_pyramid_pass = {
 	Name = "volumetric_froxel_halo",
 	ComputePass = true,
 	IsEnabled = function()
-		return froxel_lights.IsActive() and froxel_lights.halo:Get()
+		return froxel_lights.HasHalo()
 	end,
 	StorageImages = {
 		{
@@ -1228,7 +1206,7 @@ local halo_resolve_pass = {
 	Name = "volumetric_froxel_halo_resolve",
 	ComputePass = true,
 	IsEnabled = function()
-		return froxel_lights.IsActive() and froxel_lights.halo:Get()
+		return froxel_lights.HasHalo()
 	end,
 	StorageImages = {
 		{
@@ -1267,7 +1245,7 @@ local halo_resolve_pass = {
 	Shader = string.format(
 			"#define PI 3.14159265359\nconst float GROUND_FOG_MIE_G = %.4f;\n",
 			media.presets.fog.PhaseG
-		) .. froxel_fog.GetViewDirGLSL("halo_resolve_data") .. BSPLINE_GLSL .. [[
+		) .. froxel_fog.GetViewDirGLSL("halo_resolve_data") .. froxel_fog.BSPLINE_GLSL .. [[
 			// one level of the halo pyramid at uv
 			vec4 froxel_halo_level(vec2 uv, int level) {
 				vec2 size = halo_resolve_data.halo_size;
@@ -1375,8 +1353,7 @@ local composite_pass = {
 				{"fluid_transmittance_tex", "int"},
 				{"media_reference_tex", "int"},
 				{"scatter_distance_tex", "int"},
-				{"halo_tex", "int"},
-				{"halo_size", "vec2"},
+				froxel_fog.halo_block,
 			},
 			Write = function(self, block)
 				local cloud_view, cloud_view_depth = clouds.GetViewTextures()
@@ -1398,15 +1375,8 @@ local composite_pass = {
 				write_gi_screen_texture(self, block, "gi_screen_tex")
 				medium_lighting.WriteLightsBlock(self, block)
 				media_reference.WriteCompositeBlock(self, block, "media_reference_tex")
-				block.halo_tex = froxel_lights.IsActive() and
-					froxel_lights.halo:Get() and
-					not media_reference.IsShown()
-					and
-					self:GetTextureIndex(froxels.halo_resolved) or
-					-1
+				froxel_fog.WriteHaloBlock(self, block, froxel_lights.HasHalo() and not media_reference.IsShown())
 				block.scatter_distance_tex = self:GetTextureIndex(froxels.scatter_distance)
-				block.halo_size[0] = froxels.width
-				block.halo_size[1] = froxels.height
 				return block
 			end,
 		},
@@ -1431,12 +1401,7 @@ local composite_pass = {
 				return t > 0.0 ? t : 1e30;
 			}
 		]] .. froxel_fog.GetSliceGLSL("fog_data") .. froxel_fog.GetViewDirGLSL("fog_data") .. screen_reconstruct.GetViewDepthGLSL("fog_data") .. froxel_fog.GetGLSL("fog_data") .. post_source.GetPreExposureGLSL("fog_data") .. media_reference.GetCompositeGLSL("fog_data") .. [[
-]] .. BSPLINE_GLSL .. [[
-			vec3 froxel_halo(vec2 uv) {
-				if (fog_data.halo_tex < 0) return vec3(0.0);
-
-				return texture_bspline(fog_data.halo_tex, uv * fog_data.halo_size, vec2(0.0), fog_data.halo_size, fog_data.halo_size).rgb;
-			}
+]] .. froxel_fog.GetHaloGLSL("fog_data") .. [[
 
 			vec3 integrate_air(vec3 origin, vec3 dir, float t_near, float t_far, vec3 primary_dir, int steps, out vec3 view_transmittance) {
 				vec3 scattered = integrate_scattering(origin, dir, t_near, t_far, primary_dir, steps, vec2(1.0), 1.0, view_transmittance);

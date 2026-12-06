@@ -150,6 +150,10 @@ function froxel_lights.IsActive()
 	return froxel_lights.enabled:Get() and render.GetDevice().ray_query_supported
 end
 
+function froxel_lights.HasHalo()
+	return froxel_lights.IsActive() and froxel_lights.halo:Get()
+end
+
 local froxels = froxel_fog.froxels
 
 function froxel_lights.EnsureResources()
