@@ -107,6 +107,22 @@ function froxel_fog.EnsureResources()
 		froxels[info[1]]:SetDebugName("render3d froxels " .. info[1])
 	end
 
+	if froxels.scatter_distance then froxels.scatter_distance:Remove() end
+
+	froxels.scatter_distance = Texture.New{
+		width = width,
+		height = height,
+		format = "r16_sfloat",
+		image = {usage = {"storage", "sampled"}},
+		sampler = {
+			min_filter = "linear",
+			mag_filter = "linear",
+			wrap_s = "clamp_to_edge",
+			wrap_t = "clamp_to_edge",
+		},
+	}
+	froxels.scatter_distance:SetDebugName("render3d froxels scatter_distance")
+
 	if froxels.depth then froxels.depth:Remove() end
 
 	froxels.depth = Texture.New{

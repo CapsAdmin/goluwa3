@@ -260,7 +260,9 @@ local gi_pass = {
 			"#define SCENE_HIT_SKY_RAYS 1\n#define SCENE_HIT_EMISSION (radiance_cache_data.radiance_cache_emitter_count == 0)\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("froxel_data") .. atmosphere.GetGLSLDefines("froxel_data", "froxel_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("froxel_data") .. scene_emitters.GetGLSL() .. scene_emitters.GetLightGLSL()
 			or
 			gi.GetCommonGLSL()
-		) .. gi.GetMediumGLSL() .. froxel_fog.GetSliceGLSL("froxel_data") .. HIDDEN_GLSL .. froxel_fog.GetViewDirGLSL("froxel_data") .. froxel_fog.GetPointGLSL("froxel_data") .. (VISIBILITY_RAYS and [[
+		) .. gi.GetMediumGLSL() .. froxel_fog.GetSliceGLSL("froxel_data") .. HIDDEN_GLSL .. froxel_fog.GetViewDirGLSL("froxel_data") .. froxel_fog.GetPointGLSL("froxel_data") .. (
+			VISIBILITY_RAYS and
+			[[
 		// how much more of the emitters' light the fog scatters toward the camera than if it came from all ways alike: light whose directions spread with mean cosine R around where it comes from, scattered by a phase with g, scatters about like light from that one way by a phase with g * R (the mean cosines of a lobe and a phase convolved multiply), so a lone small emitter keeps the fog's whole forward peak and the light of many around none of it
 		float fog_emitter_phase_gain(vec3 ray_dir, vec3 emitters_toward) {
 			float concentration = length(emitters_toward);
@@ -271,11 +273,13 @@ local gi_pass = {
 			float mu = dot(ray_dir, emitters_toward / concentration);
 			return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
 		}
-	]] or [[
+	]] or
+			[[
 		float fog_emitter_phase_gain(vec3 ray_dir, vec3 emitters_toward) {
 			return 1.0;
 		}
-	]]) .. [[
+	]]
+		) .. [[
 		uint froxel_hash(uvec3 v) {
 			uvec3 h = pcg3d(v);
 			return h.x ^ h.y ^ h.z;
@@ -891,6 +895,16 @@ local integrate_pass = {
 				return froxels.halo
 			end,
 		},
+		{
+			Name = "out_scatter_distance",
+			Format = "r16f",
+			Access = "writeonly",
+			Type = "image2D",
+			DstStage = "fragment",
+			GetTexture = function()
+				return froxels.scatter_distance
+			end,
+		},
 	},
 	SampledImages = {
 		{
@@ -984,6 +998,8 @@ local integrate_pass = {
 			float halo_albedo = dot(GROUND_FOG_ALBEDO, vec3(0.2126, 0.7152, 0.0722));
 			vec3 halo = vec3(0.0);
 			float halo_scatterings = 0.0;
+			float scattered_luminance = 0.0;
+			float scattered_distance = 0.0;
 			// the surfaces seen through this column, on a grid of 4 by 4 pixels: the part of their reflected light the fog scattered on the way spreads the same way, so a sunlit wall or a lit window blooms in dense fog. emission is left out, the froxel lights already scatter the emitters' light. each takes the transmittance where the march passes its depth
 			float surface_slice[HALO_SURFACE_SAMPLES];
 			vec3 surface_transmittance[HALO_SURFACE_SAMPLES];
@@ -1012,6 +1028,7 @@ local integrate_pass = {
 				vec3 step_transmittance = exp(-extinction * step_length);
 				vec3 weight = mix(vec3(step_length), (1.0 - step_transmittance) / max(extinction, vec3(1e-12)), greaterThan(extinction, vec3(1e-9)));
 				scattered += transmittance * froxel.rgb * weight;
+				float luminance_here = dot(transmittance * froxel.rgb * weight, vec3(0.2126, 0.7152, 0.0722));
 
 				if (froxel_data.halo != 0) {
 					vec4 lights = textureLod(froxel_lights_volume, vec3(lights_uv, (float(k) + 0.5) / FROXEL_SLICES), 0.0);
@@ -1025,7 +1042,13 @@ local integrate_pass = {
 					if (all(greaterThanEqual(h, vec3(0.0))) && !any(isinf(h))) {
 						halo += h;
 						halo_scatterings += dot(h, vec3(0.2126, 0.7152, 0.0722)) * (froxel_data.halo_cell_radius > 0.0 ? min(froxel_data.halo_cell_radius / distance_here, 1.0) : tau * halo_albedo);
+						luminance_here += dot(h, vec3(0.2126, 0.7152, 0.0722));
 					}
+				}
+
+				if (luminance_here > 0.0 && !isinf(luminance_here)) {
+					scattered_luminance += luminance_here;
+					scattered_distance += luminance_here * froxel_slice_depth(float(k) + 0.5) * ray_scale;
 				}
 
 				for (int i = 0; i < HALO_SURFACE_SAMPLES; i++) {
@@ -1055,6 +1078,7 @@ local integrate_pass = {
 			}
 
 			imageStore(out_halo, id, vec4(min(halo, vec3(65000.0)), min(halo_scatterings, 65000.0)));
+			imageStore(out_scatter_distance, id, vec4(min(scattered_luminance > 0.0 ? scattered_distance / scattered_luminance : FROXEL_FAR * ray_scale, 65000.0)));
 		}
 	]],
 }
@@ -1293,8 +1317,8 @@ local halo_resolve_pass = {
 local composite_pass = {
 	Name = "volumetric_fog",
 	ComputePass = true,
-	StorageImages = {{Attachment = "color"}},
-	ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+	StorageImages = {{Attachment = "color"}, {Attachment = "medium"}},
+	ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}, {"r16g16_sfloat", {"medium", "rg"}}},
 	DescriptorSets = {
 		{
 			type = "combined_image_sampler",
@@ -1327,6 +1351,7 @@ local composite_pass = {
 				{"fluid_scatter_tex", "int"},
 				{"fluid_transmittance_tex", "int"},
 				{"media_reference_tex", "int"},
+				{"scatter_distance_tex", "int"},
 				{"halo_tex", "int"},
 				{"halo_size", "vec2"},
 			},
@@ -1356,6 +1381,7 @@ local composite_pass = {
 					and
 					self:GetTextureIndex(froxels.halo_resolved) or
 					-1
+				block.scatter_distance_tex = self:GetTextureIndex(froxels.scatter_distance)
 				block.halo_size[0] = froxels.width
 				block.halo_size[1] = froxels.height
 				return block
@@ -1480,6 +1506,7 @@ local composite_pass = {
 				vec4 cloud = vec4(0.0, 0.0, 0.0, 1.0);
 				float cloud_depth = 1e30;
 				vec3 cloud_front = vec3(0.0);
+				vec3 seen_behind = vec3(0.0);
 
 				if (fog_data.cloud_view_tex >= 0) {
 					cloud = textureLod(TEXTURE(fog_data.cloud_view_tex), in_uv, 0.0);
@@ -1524,6 +1551,7 @@ local composite_pass = {
 					}
 
 					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb + media_reference_inscatter(in_uv, hit_distance) / pre_exposure + froxel_halo(in_uv);
+					seen_behind = front_transmittance * cloud.rgb * skybox_feel + cloud.a * layer_transmittance * scene.rgb;
 				} else {
 					float froxel_distance = hit_distance;
 
@@ -1550,6 +1578,7 @@ local composite_pass = {
 					vec3 fog_transmittance;
 					vec3 fog_scattered = get_volumetric_fog(in_uv, froxel_distance, fog_transmittance);
 					color = scene.rgb * fog_transmittance + fog_scattered * skybox_feel + media_reference_inscatter(in_uv, hit_distance) / pre_exposure + froxel_halo(in_uv);
+					seen_behind = scene.rgb * fog_transmittance;
 
 					if (fog_data.cloud_view_tex >= 0 && cloud.a < 1.0) {
 						vec3 front_transmittance;
@@ -1570,6 +1599,8 @@ local composite_pass = {
 				}
 
 				set_color(vec4(min(color * pre_exposure, vec3(65504.0)), scene.a));
+				float shown = dot(color, vec3(0.2126, 0.7152, 0.0722));
+				set_medium(vec2(shown > 0.0 ? clamp(1.0 - dot(seen_behind, vec3(0.2126, 0.7152, 0.0722)) / shown, 0.0, 1.0) : 0.0, textureLod(TEXTURE(fog_data.scatter_distance_tex), in_uv, 0.0).r));
 			}
 		]],
 	OnPreDraw = function(self, cmd, frame, desc)

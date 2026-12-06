@@ -128,6 +128,7 @@ return RenderPass.RegisterPass{
 						{"water_distance_tex", "int"},
 						{"translucent_motion_tex", "int"},
 						{"translucent_additive_tex", "int"},
+						{"medium_tex", "int"},
 						post_source.pre_exposure_block,
 					},
 					Write = function(self, block)
@@ -146,6 +147,9 @@ return RenderPass.RegisterPass{
 							-1
 						block.translucent_additive_tex = render3d.IsPassEnabled("translucent") and
 							self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("additive")) or
+							-1
+						block.medium_tex = render3d.IsPassEnabled("volumetric_fog") and
+							self:GetTextureIndex(render3d.pipelines.volumetric_fog:GetFramebuffer():GetAttachment("medium")) or
 							-1
 						local size = render.GetRenderImageSize()
 						local input = render3d.GetRenderSize()
@@ -211,6 +215,18 @@ return RenderPass.RegisterPass{
 					expected_depth = -1.0;
 				}
 
+				float view_depth = depth > 0.0 ? get_view_depth(uv, depth) : FP16_MAX;
+				vec2 medium = inputs_data.medium_tex != -1 ? textureLod(TEXTURE(inputs_data.medium_tex), uv, 0.0).rg : vec2(0.0);
+
+				// a pixel that is mostly the fog in front of its surface moves like the fog's light, from about its mean distance, not like the surface behind it: a surface hidden in fog would otherwise show its outline as the history follows it, and its depth edges reject the history of fog that is the same on both sides
+				if (medium.x > 0.0) {
+					vec4 medium_clip = inputs_data.prev_projection * inputs_data.prev_view * vec4(inputs_data.camera_position + get_view_ray(uv) * medium.y, 1.0);
+					motion = mix(motion, uv - (medium_clip.xy / medium_clip.w * 0.5 + 0.5), medium.x);
+					view_depth = mix(view_depth, medium.y * -normalize(get_view_pos(uv, 0.5)).z, medium.x);
+
+					if (medium.x > 0.5) expected_depth = -1.0;
+				}
+
 				float reactive = depth > 0.0 ? gbuffer_reactive(pixel) : 0.0;
 				float transparency = 0.0;
 
@@ -234,7 +250,7 @@ return RenderPass.RegisterPass{
 				float exposure = get_compress_exposure(inputs_data.pre_exposure_tex);
 				float luma = compress(max(texelFetch(TEXTURE(inputs_data.source_tex), pixel, 0).rgb, vec3(0.0)), exposure).x;
 				set_inputs(vec4(motion, expected_depth, luma));
-				set_view_depth(depth > 0.0 ? min(get_view_depth(uv, depth), FP16_MAX) : FP16_MAX);
+				set_view_depth(min(view_depth, FP16_MAX));
 				set_translucency(vec2(reactive, transparency));
 			}
 		]],
