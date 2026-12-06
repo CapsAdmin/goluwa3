@@ -1295,6 +1295,57 @@ shop_signs.LoadFonts(function(F)
 	end
 end)
 
+local SAND_PATCHES = {
+	{30, 1, 6.6, 0.75, 0.6, 25},
+	{33.5, 1, 7.4, 0.5, 0.45, -40},
+	{44, -1, 5.6, 0.9, 0.7, 70},
+	{20, -1, 7.6, 0.6, 0.55, 10},
+}
+local CONCRETE_BLOBS = {
+	{43, 1, 6.0, 0.3, 0.3, 15},
+	{31, -1, 6.0, 0.36, 0.33, -30},
+}
+
+local function ground_decal(name, patch, decal)
+	local x, z = path:Point(patch[1], patch[2] * patch[3])
+	decal.Projection = "objects"
+	Entity.New{
+		Name = name,
+		Parent = root,
+		transform = {
+			Position = Vec3(x, ground(x, z), z),
+			Rotation = QuatFromAxis(rad(patch[6]), UP) * QuatFromAxis(rad(-90), Vec3(1, 0, 0)),
+			Scale = Vec3(patch[4], patch[5], 0.15),
+		},
+		decal = decal,
+	}
+end
+
+for i, patch in ipairs(SAND_PATCHES) do
+	ground_decal(
+		"sand_" .. i,
+		patch,
+		{
+			Material = props.GetMaterialPath("sand_patch"),
+			Settle = 0.02,
+			PileHeight = 0.02,
+			PileFalloff = 0.15,
+		}
+	)
+end
+
+for i, blob in ipairs(CONCRETE_BLOBS) do
+	ground_decal(
+		"concrete_blob_" .. i,
+		blob,
+		{
+			Material = props.GetMaterialPath("concrete_blob"),
+			PileHeight = 0.015,
+			PileFalloff = 0.015,
+		}
+	)
+end
+
 weather.SetSunDirection(Vec3(-0.45, 0.75, -0.48):GetNormalized())
 weather.SetWind(Vec3(2, 0, 0.6))
 weather.SetGroundDust(0.6)
