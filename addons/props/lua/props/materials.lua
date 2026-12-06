@@ -1,5 +1,6 @@
 local Color = import("goluwa/structs/color.lua")
 local props = import("lua/props/props.lua")
+local projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
 local SURFACES = {
 	plastic = "plastic",
 	wood = "wood_furniture",
@@ -80,6 +81,11 @@ local function corrugated(kind, config, material, corrugation)
 end
 
 local PLAIN = {MetallicMultiplier = 0, SpecularMultiplier = 0.5}
+local GROUND = {
+	MetallicMultiplier = 0,
+	SpecularMultiplier = 0.5,
+	DecalReceiver = projected_decals.RECEIVE_STATIC,
+}
 local METAL = {MetallicMultiplier = 1}
 surface(
 	"plastic",
@@ -492,7 +498,7 @@ surface(
 		roughness = 0.88,
 		grime = 0.45,
 	},
-	{name = "concrete", config = PLAIN}
+	{name = "concrete", config = GROUND}
 )
 surface(
 	"terrazzo",
@@ -778,7 +784,7 @@ surface(
 		roughness = 0.82,
 		grime = 0.5,
 	},
-	{name = "concrete_grey", config = PLAIN}
+	{name = "concrete_grey", config = GROUND}
 )
 
 for name, plaster in pairs{
@@ -1063,7 +1069,7 @@ for name, paving in pairs{
 		roughness = 0.75,
 	},
 } do
-	surface("paving", paving, {name = name, config = PLAIN, surface = "tile"})
+	surface("paving", paving, {name = name, config = GROUND, surface = "tile"})
 	props.paving[name] = (paving.tiles or 2) * (TILE_SIZE[name] or 0.4)
 
 	if paving.style == 1 then
@@ -1125,6 +1131,7 @@ do
 				Porosity = 1,
 				Moss = 1,
 				TextureCavity = 1,
+				DecalReceiver = projected_decals.RECEIVE_STATIC,
 			},
 		}
 	)
@@ -1136,7 +1143,7 @@ for name, asphalt in pairs{
 	asphalt_ravelled = {seed = 72, wear = 0.95, dust = 0.55, mottle = 0.7},
 	asphalt_patch = {seed = 73, color = {0.12, 0.12, 0.12}, wear = 0.15, dust = 0.1, mottle = 0.3},
 } do
-	surface("asphalt", asphalt, {name = name, config = PLAIN, surface = "asphalt"})
+	surface("asphalt", asphalt, {name = name, config = GROUND, surface = "asphalt"})
 	props.paving[name] = 2
 	local dust = {}
 
@@ -1161,7 +1168,12 @@ for name, asphalt in pairs{
 				normal2 = {"asphalt", dust},
 				blend = {"asphalt", asphalt},
 			},
-			material = {MetallicMultiplier = 0, SpecularMultiplier = 0.5, SurfaceType = "asphalt"},
+			material = {
+				MetallicMultiplier = 0,
+				SpecularMultiplier = 0.5,
+				SurfaceType = "asphalt",
+				DecalReceiver = projected_decals.RECEIVE_STATIC,
+			},
 		}
 	)
 end
