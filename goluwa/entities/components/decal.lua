@@ -3,6 +3,7 @@ local objects = import("goluwa/objects/objects.lua")
 local decal_geometry = import("goluwa/static_world/decal_geometry.lua")
 local decal_projection = import("goluwa/render3d/surfaces/decal_projection.lua")
 local projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
+local decal_piles = import("goluwa/render3d/surfaces/decal_piles.lua")
 local decal_receivers = import("goluwa/render3d/surfaces/decal_receivers.lua")
 local scene_loading = import("goluwa/render3d/core/scene_loading.lua")
 local Material = import("goluwa/render3d/material/material.lua")
@@ -29,6 +30,8 @@ META:GetSet("UVBorder", false, {callback = "OnMaterialChanged"})
 META:GetSet("AlphaClean", 0, {callback = "OnMaterialChanged"})
 META:GetSet("HeightMidlevel", 1, {callback = "OnMaterialChanged"})
 META:GetSet("Settle", 0, {callback = "OnMaterialChanged"})
+META:GetSet("PileHeight", 0, {callback = "QueuePile"})
+META:GetSet("PileFalloff", 0.03, {callback = "QueuePile"})
 META:EndStorable()
 local REBUILD_SETTLE_TIME = 0.2
 local PROJECTION_BUDGET = 0.004
@@ -56,6 +59,8 @@ local BOX_PROJECTIONS = {objects = true, planar = true}
 
 function META:OnAdd()
 	if BOX_PROJECTIONS[self.Projection] then projected_decals.Add(self) end
+
+	self:QueuePile()
 end
 
 function META:OnDeserialized()
@@ -108,6 +113,8 @@ function META:GetBatchMaterial()
 end
 
 function META:OnMaterialChanged()
+	self:QueuePile()
+
 	if not self.world then
 		if BOX_PROJECTIONS[self.Projection] then projected_decals.Add(self) end
 
@@ -122,6 +129,8 @@ function META:FindTargets()
 end
 
 function META:OnFrameChanged()
+	self:QueuePile()
+
 	if not self.world then
 		if BOX_PROJECTIONS[self.Projection] then
 			projected_decals.Add(self)
@@ -329,9 +338,70 @@ do
 
 	function META:OnRemove()
 		queued[self] = nil
+		self:RemovePile()
 		projected_decals.Remove(self)
 
 		if self.world and self.world:IsValid() then self.world:RemoveDecal(self) end
+	end
+end
+
+do
+	local pending = {}
+	local LISTENER = "decal_piles"
+
+	local function by_order(a, b)
+		return a.pile_order < b.pile_order
+	end
+
+	local function process()
+		if scene_loading.IsLoading() then return end
+
+		local ordered = {}
+
+		for decal in pairs(pending) do
+			ordered[#ordered + 1] = decal
+		end
+
+		table.sort(ordered, by_order)
+
+		-- piles rest on the ones below them, so a pile waits for every lower one
+		for _, decal in ipairs(ordered) do
+			local slots, material = Material.GetOverrideFromPath(decal.Material)
+			material = slots and slots[0] or material
+
+			if not decal_piles.IsReady(material) then break end
+
+			pending[decal] = nil
+
+			for _, above in ipairs(decal_piles.GetAbove(decal, decal_piles.GetBounds(decal))) do
+				above:QueuePile()
+			end
+
+			decal_piles.Build(decal, material)
+		end
+
+		if not next(pending) then event.RemoveListener("Update", LISTENER) end
+	end
+
+	function META:RemovePile()
+		pending[self] = nil
+		local bounds = decal_piles.Remove(self)
+
+		if bounds then
+			for _, above in ipairs(decal_piles.GetAbove(self, bounds)) do
+				above:QueuePile()
+			end
+		end
+	end
+
+	function META:QueuePile()
+		self:RemovePile()
+
+		if self.PileHeight <= 0 or self.Material == "" or not RENDER_3D then return end
+
+		decal_piles.GetOrder(self)
+		pending[self] = true
+		event.AddListener("Update", LISTENER, process)
 	end
 end
 

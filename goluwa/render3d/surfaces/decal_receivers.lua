@@ -7,33 +7,40 @@ local function cell_key(x, z)
 	return (x + 32768) * 65536 + z + 32768
 end
 
-function decal_receivers.New()
+local function add(cells, component)
+	local aabb = component:GetWorldAABB()
+
+	if not aabb or aabb.min_x > aabb.max_x then return end
+
+	for x = math.floor(aabb.min_x / CELL_SIZE), math.floor(aabb.max_x / CELL_SIZE) do
+		for z = math.floor(aabb.min_z / CELL_SIZE), math.floor(aabb.max_z / CELL_SIZE) do
+			local key = cell_key(x, z)
+			local cell = cells[key]
+
+			if not cell then
+				cell = {}
+				cells[key] = cell
+			end
+
+			cell[#cell + 1] = component
+		end
+	end
+end
+
+function decal_receivers.New(extra)
 	local self = setmetatable({}, decal_receivers)
 	self.cells = {}
 	self.stamp = 0
 	self.stamps = {}
-	local cells = self.cells
 
 	for _, component in ipairs(Visual.Instances) do
 		if component.ReceivesDecals and not component.Loading then
-			local aabb = component:GetWorldAABB()
-
-			if aabb and aabb.min_x <= aabb.max_x then
-				for x = math.floor(aabb.min_x / CELL_SIZE), math.floor(aabb.max_x / CELL_SIZE) do
-					for z = math.floor(aabb.min_z / CELL_SIZE), math.floor(aabb.max_z / CELL_SIZE) do
-						local key = cell_key(x, z)
-						local cell = cells[key]
-
-						if not cell then
-							cell = {}
-							cells[key] = cell
-						end
-
-						cell[#cell + 1] = component
-					end
-				end
-			end
+			add(self.cells, component)
 		end
+	end
+
+	for _, component in ipairs(extra or {}) do
+		add(self.cells, component)
 	end
 
 	return self
