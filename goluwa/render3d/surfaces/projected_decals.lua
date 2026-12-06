@@ -427,7 +427,7 @@ local function collect()
 	local ordered = {}
 
 	for decal, order in pairs(decals) do
-		if decal.world and decal.world:IsValid() then
+		if not decal.world or decal.world:IsValid() then
 			list.insert(ordered, {decal = decal, order = order})
 		end
 	end
@@ -445,7 +445,7 @@ local function collect()
 	for _, entry in ipairs(ordered) do
 		local decal = entry.decal
 		local projection = decal.Projection
-		local height = decal.world.TerrainHeight
+		local height = decal.world and decal.world.TerrainHeight
 
 		if projection == "road" then
 			if height then add_road(out, decal, height) end

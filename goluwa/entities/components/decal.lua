@@ -51,6 +51,12 @@ function META:ReadTransform()
 	self.Normal, self.UAxis = decal_geometry.RotationToAxes(transform:GetRotation())
 end
 
+local BOX_PROJECTIONS = {objects = true, planar = true}
+
+function META:OnAdd()
+	if BOX_PROJECTIONS[self.Projection] then projected_decals.Add(self) end
+end
+
 function META:OnDeserialized()
 	local world = static_world.Find(self.Owner)
 
@@ -71,6 +77,8 @@ end
 
 function META:Reproject()
 	projected_decals.Add(self)
+
+	if not self.world then return end
 
 	if projected_decals.IsEnabled() then
 		self.world:RemoveDecal(self)
@@ -99,7 +107,11 @@ function META:GetBatchMaterial()
 end
 
 function META:OnMaterialChanged()
-	if not self.world then return end
+	if not self.world then
+		if BOX_PROJECTIONS[self.Projection] then projected_decals.Add(self) end
+
+		return
+	end
 
 	if self.Projection == "brush" then self:Rebuild() else self:Reproject() end
 end
@@ -109,7 +121,15 @@ function META:FindTargets()
 end
 
 function META:OnFrameChanged()
-	if not self.world then return end
+	if not self.world then
+		if BOX_PROJECTIONS[self.Projection] then
+			projected_decals.Add(self)
+		else
+			projected_decals.Remove(self)
+		end
+
+		return
+	end
 
 	if self.Projection == "brush" then
 		self:FindTargets()

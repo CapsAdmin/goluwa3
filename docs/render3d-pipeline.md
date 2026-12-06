@@ -67,6 +67,8 @@ Decal components with a `terrain`, `terrain_objects`, `objects`, `planar` or `ro
 
 Only surfaces whose material sets `DecalReceiver` (1 terrain, 2 static objects; a 4 bit gbuffer field) receive decals; terrain tiles and Crysis materials set it. It is per material, so a moving thing sharing a static material receives decals inside a box.
 
+- `objects` and `planar` decals need no `static_world`: a decal component added anywhere registers itself, so scenes built from models (the street scene) can place them; terrain and road decals still need the world's height. A decal `Material` may be a procedural material path (`props.GetMaterialPath(name)`, the `.lua` override loader).
+
 ## Materials
 
 - `Material.New{...}`: unknown keys are errors. **A raw `Material.New{}` is fully metallic** (`MetallicMultiplier` 1, a tinted mirror); `Material.FromConfig` has matte defaults. Set metallic to 0 explicitly in scratch scenes before judging shading.
