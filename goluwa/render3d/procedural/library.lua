@@ -17,9 +17,8 @@ local TEXTURE_KEYS = {
 	albedo2 = "Albedo2Texture",
 	normal2 = "Normal2Texture",
 	blend = "BlendTexture",
+	height = "HeightTexture",
 }
-
-
 local MODEL_CACHE = "storage/cache/procedural_models/"
 local BASE_SOURCES = {
 	"goluwa/render3d/procedural/library.lua",

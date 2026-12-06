@@ -269,6 +269,11 @@ vec4 shade(vec2 uv, vec3 dir) {
 	return vec4(clamp(s.alpha > 0.0 ? s.roughness : ROUGHNESS, 0.0, 1.0), clamp(cavity, 0.0, 1.0), 0.0, 1.0);
 }
 ]],
+	height = [[
+vec4 shade(vec2 uv, vec3 dir) {
+	return vec4(vec3(clamp(surface_at(uv).height, 0.0, 1.0)), 1.0);
+}
+]],
 	blend = [[
 vec4 shade(vec2 uv, vec3 dir) {
 	return vec4(blend_at(uv), 0.0, 1.0);
@@ -454,6 +459,7 @@ do
 		roughness = {format = "bc5", kind = "linear"},
 		transmission = {format = "bc7", kind = "linear"},
 		blend = {format = "bc5", kind = "linear"},
+		height = {format = "bc4", kind = "linear"},
 		emissive = {format = "bc7", kind = "srgb"},
 		metallic = {format = "bc5", kind = "linear"},
 	}
@@ -496,6 +502,13 @@ do
 		local pixels = ffi.new("uint8_t[?]", width * height * 4)
 		ffi.copy(pixels, downloaded.pixels, width * height * 4)
 		return pixels
+	end
+
+	function textures.DrawPixels(kind_name, channel, config)
+		local resolved, kind = textures.Resolve(kind_name, config)
+		return draw_pixels(kind_name, kind, resolved, channel),
+		resolved.width,
+		resolved.height
 	end
 
 	local OUTLINE_VERTICES = 8
