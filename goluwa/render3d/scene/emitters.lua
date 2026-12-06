@@ -804,7 +804,7 @@ function emitters.GetGLSL()
 		#define EMITTER_CANDIDATES 4
 		#endif
 		#define EMITTER_CLUSTER 16
-		#define EMITTER_SMALL_SEEN 0.2
+		#define EMITTER_SMALL_SEEN 0.5
 		#define EMITTER_DOUBLE_SIDED 0x80000000u
 
 		vec4 emitter_random(uint index, uint frame, uint candidate) {
@@ -1048,19 +1048,44 @@ function emitters.GetGLSL()
 			return true;
 		}
 
-		// the light a node's emitters together send to x, as one source at the node's middle: each emitter's power by how much it faces x, max(n.w, 0) = (|n.w| + n.w) / 2, with the sum of |n.w| bounded twice from above, by sqrt(power * w.M.w) from the power weighed second moment of where they face and by the power weighed sums of |n| per axis taken along |w|, the lower of the two (exact for a flat panel and a box along the axes, a little over for a round bulb), and the sum of n.w from their power weighed mean direction. the shadow ray ends on the side of the node toward x, not in its middle, which may be inside what the light is
-		vec3 emitter_node_light(uint node, vec3 x, float radius, out vec3 L, out float dist, out vec3 shadow_target) {
+		// a point on one of node's emitters, the emitter picked by power and the point evenly over it: u picks the branch at every level down from node and what is left of it the place on the triangle
+		vec3 emitter_cluster_point(uint node, vec2 u) {
+			uint leaf_count = emitter_words[2];
+
+			while (node < leaf_count) {
+				float a = uintBitsToFloat(emitter_words[emitter_words[3] + node * 2u * EMITTER_NODE_WORDS + 3u]);
+				float b = uintBitsToFloat(emitter_words[emitter_words[3] + (node * 2u + 1u) * EMITTER_NODE_WORDS + 3u]);
+				float q = a / max(a + b, 1e-30);
+
+				if (u.x < q) {
+					u.x /= q;
+					node = node * 2u;
+				} else {
+					u.x = (u.x - q) / max(1.0 - q, 1e-30);
+					node = node * 2u + 1u;
+				}
+
+				u.x = min(u.x, 0.99999994);
+			}
+
+			int e = int(emitter_words[emitter_words[3] + node * EMITTER_NODE_WORDS + 11u] & ~EMITTER_DOUBLE_SIDED);
+			return emitter_point(scene_hit_tri(emitter_instance(e), emitter_triangle(e) & ~EMITTER_DOUBLE_SIDED), u);
+		}
+
+		// the light a node's emitters together send to x: each emitter's power by how much it faces x, max(n.w, 0) = (|n.w| + n.w) / 2, with the sum of |n.w| bounded twice from above, by sqrt(power * w.M.w) from the power weighed second moment of where they face and by the power weighed sums of |n| per axis taken along |w|, the lower of the two (exact for a flat panel and a box along the axes, a little over for a round bulb), and the sum of n.w from their power weighed mean direction. the falloff is taken from a point drawn by power, so it averages over the cluster as its emitters' light falls off, where its middle alone underrates a cluster spread along the way to x. the shadow ray ends on the side of the node toward x, not on that point or in its middle, which may be inside what the light is
+		vec3 emitter_node_light(uint node, vec2 u, vec3 x, float radius, out vec3 L, out float dist, out vec3 shadow_target) {
 			uint at = emitter_words[3] + node * EMITTER_NODE_WORDS;
 			vec3 lo = vec3(uintBitsToFloat(emitter_words[at]), uintBitsToFloat(emitter_words[at + 1u]), uintBitsToFloat(emitter_words[at + 2u]));
 			vec3 hi = vec3(uintBitsToFloat(emitter_words[at + 4u]), uintBitsToFloat(emitter_words[at + 5u]), uintBitsToFloat(emitter_words[at + 6u]));
 			float power = uintBitsToFloat(emitter_words[at + 3u]);
 			vec3 color_power = vec3(uintBitsToFloat(emitter_words[at + 13u]), uintBitsToFloat(emitter_words[at + 14u]), uintBitsToFloat(emitter_words[at + 15u]));
 			vec3 facing_power = vec3(uintBitsToFloat(emitter_words[at + 16u]), uintBitsToFloat(emitter_words[at + 17u]), uintBitsToFloat(emitter_words[at + 18u]));
-			vec3 to_middle = (lo + hi) * 0.5 - x;
-			float dist2 = dot(to_middle, to_middle);
+			vec3 to_point = emitter_cluster_point(node, u) - x;
+			float dist2 = dot(to_point, to_point);
 			dist = sqrt(dist2);
-			L = to_middle / max(dist, 1e-6);
-			shadow_target = (lo + hi) * 0.5 - L * min(length(hi - lo) * 0.5, dist * 0.5);
+			L = to_point / max(dist, 1e-6);
+			vec3 to_middle = (lo + hi) * 0.5 - x;
+			shadow_target = (lo + hi) * 0.5 - normalize(to_middle) * min(length(hi - lo) * 0.5, length(to_middle) * 0.5);
 
 			if (!(power > 0.0)) return vec3(0.0);
 

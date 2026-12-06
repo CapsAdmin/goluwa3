@@ -482,7 +482,7 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		if (s.code == FROXEL_LIGHTS_EMPTY) return false;
 
 		if ((s.code & FROXEL_LIGHTS_CLUSTER) != 0u) {
-			radiance = emitter_node_light(s.code & ~(FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER), x, FROXEL_LIGHTS_EMITTER_RADIUS, L, dist, shadow_target);
+			radiance = emitter_node_light(s.code & ~(FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER), s.uv, x, FROXEL_LIGHTS_EMITTER_RADIUS, L, dist, shadow_target);
 			return dot(radiance, radiance) > 0.0;
 		}
 
@@ -1010,7 +1010,7 @@ froxel_lights.pass = {
 
 					if (cluster != 0u) {
 						s.code = cluster | FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER;
-						s.uv = vec2(0.5 / 1024.0);
+						s.uv = froxel_quantize(s.uv);
 					} else {
 						if (s.uv.x + s.uv.y > 1.0) s.uv = 1.0 - s.uv;
 
