@@ -28,6 +28,7 @@ META:GetSet("FadeLength", 1, {callback = "OnFrameChanged"})
 META:GetSet("UVBorder", false, {callback = "OnMaterialChanged"})
 META:GetSet("AlphaClean", 0, {callback = "OnMaterialChanged"})
 META:GetSet("HeightMidlevel", 1, {callback = "OnMaterialChanged"})
+META:GetSet("Settle", 0, {callback = "OnMaterialChanged"})
 META:EndStorable()
 local REBUILD_SETTLE_TIME = 0.2
 local PROJECTION_BUDGET = 0.004

@@ -55,6 +55,7 @@ local Record = ffi.typeof([[struct {
 	int32_t premultiplied;
 	int32_t height_tex;
 	float relief;
+	float settle;
 }]])
 local RECORD_SIZE = ffi.sizeof(Record)
 local Uint32Array = ffi.typeof("uint32_t[?]")
@@ -476,6 +477,7 @@ local function fill_record(record, item, pipeline)
 	local height = material:HasHeightMap() and material:GetHeightTexture()
 	record.height_tex = height and height:IsValid() and pipeline:GetTextureIndex(height) or -1
 	record.relief = record.height_tex >= 0 and get_relief(decal, material) or 0
+	record.settle = decal.Settle
 
 	if item.kind == projected_decals.KIND_QUAD then
 		local c = item.corners
@@ -652,6 +654,7 @@ function projected_decals.GetGLSL()
 			int premultiplied;
 			int height_tex;
 			float relief;
+			float settle;
 		};
 
 		layout(buffer_reference, scalar) readonly buffer ProjectedDecalWords { uint v[]; };
@@ -696,6 +699,7 @@ function projected_decals.GetGLSL()
 		struct ProjectedDecalMapping {
 			vec2 uv;
 			float fade;
+			float height;
 			vec3 grad_u;
 			vec3 grad_v;
 			vec3 T;
@@ -704,6 +708,7 @@ function projected_decals.GetGLSL()
 
 		bool projected_decal_map(ProjectedDecal d, vec3 P, vec3 geometric_N, out ProjectedDecalMapping m) {
 			m.fade = 0.0;
+			m.height = 0.0;
 
 			if (d.kind == PROJECTED_DECAL_QUAD) {
 				if (P.y < d.c.x || P.y > d.c.y) return false;
@@ -731,10 +736,11 @@ function projected_decals.GetGLSL()
 
 				if (any(greaterThan(abs(local_pos), vec3(1.0)))) return false;
 
-				if (dot(geometric_N, geometric_N) > 0.0 && dot(geometric_N, normalize(d.d.xyz)) < d.a.w) return false;
+				if (d.settle == 0.0 && dot(geometric_N, geometric_N) > 0.0 && dot(geometric_N, normalize(d.d.xyz)) < d.a.w) return false;
 
 				m.uv = vec2(mix(d.u.x, d.u.y, local_pos.x * 0.5 + 0.5), mix(d.u.z, d.u.w, local_pos.y * 0.5 + 0.5));
 				m.fade = local_pos.z * local_pos.z;
+				m.height = local_pos.z / length(d.d.xyz);
 				m.grad_u = d.b.xyz * (0.5 * (d.u.y - d.u.x));
 				m.grad_v = d.c.xyz * (0.5 * (d.u.w - d.u.z));
 				m.T = m.grad_u;
@@ -746,6 +752,12 @@ function projected_decals.GetGLSL()
 
 		float projected_decal_alpha(ProjectedDecal d, ProjectedDecalMapping m, vec4 albedo) {
 			return albedo.a * d.color.a * (1.0 - m.fade);
+		}
+
+		float projected_decal_settle(ProjectedDecal d, ProjectedDecalMapping m, float thickness) {
+			float below = max(-m.height, 0.0) / d.settle;
+			float cover = smoothstep(0.0, 1.0, thickness * (1.0 + below * 8.0));
+			return cover * (1.0 - smoothstep(1.5, 2.5, below));
 		}
 
 		uint projected_decal_cell(uint64_t address, vec3 P, out uint first) {
@@ -782,6 +794,7 @@ function projected_decals.GetGLSL()
 				vec2 uv_dy = vec2(dot(m.grad_u, dPdy), dot(m.grad_v, dPdy));
 				vec4 albedo = d.albedo_tex >= 0 ? projected_decal_sample(d.albedo_tex, m.uv, uv_dx, uv_dy, lod) : vec4(1.0);
 				float alpha = projected_decal_alpha(d, m, albedo);
+				if (d.settle > 0.0) alpha = projected_decal_settle(d, m, alpha);
 
 				if (alpha <= 0.001) continue;
 
@@ -800,6 +813,17 @@ function projected_decals.GetGLSL()
 					vec3 bitangent = normalize(m.B - s.N * dot(m.B, s.N));
 					vec3 n = normalize(tangent * t.x + bitangent * t.y + s.N * sqrt(max(1.0 - dot(t, t), 0.0)));
 					s.N = normalize(mix(s.N, n, alpha));
+				}
+
+				if (d.settle > 0.0 && d.albedo_tex >= 0) {
+					// the slope of the broad thickness only: read from the mip whose texel is the step, so grain and blocks do not shade
+					float step_uv = 1.0 / 64.0;
+					float slope_lod = max(log2(float(textureSize(TEXTURE(d.albedo_tex), 0).x) * step_uv), 0.0);
+					float here = textureLod(TEXTURE(d.albedo_tex), m.uv, slope_lod).a;
+					float along_u = textureLod(TEXTURE(d.albedo_tex), m.uv + vec2(step_uv, 0.0), slope_lod).a;
+					float along_v = textureLod(TEXTURE(d.albedo_tex), m.uv + vec2(0.0, step_uv), slope_lod).a;
+					vec3 slope = d.settle * ((along_u - here) * m.grad_u + (along_v - here) * m.grad_v) / step_uv;
+					s.N = normalize(s.N - (slope - s.N * dot(slope, s.N)) * alpha);
 				}
 			}
 

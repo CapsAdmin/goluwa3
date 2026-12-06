@@ -68,6 +68,7 @@ Decal components with a `terrain`, `terrain_objects`, `objects`, `planar` or `ro
 Only surfaces whose material sets `DecalReceiver` (1 terrain, 2 static objects; a 4 bit gbuffer field) receive decals; terrain tiles and Crysis materials set it. It is per material, so a moving thing sharing a static material receives decals inside a box.
 
 - `objects` and `planar` decals need no `static_world`: a decal component added anywhere registers itself, so scenes built from models (the street scene) can place them; terrain and road decals still need the world's height. A decal `Material` may be a procedural material path (`props.GetMaterialPath(name)`, the `.lua` override loader).
+- `Settle` (meters, 0 off) turns a box decal into a loose layer such as sand or dust: the albedo alpha is the layer's thickness and the box's middle plane is the surface it lies on. Cover grows with thickness, faster the deeper a point sits below the plane, so joints, gaps and sunk slabs fill first while open faces get a film that thickens gradually. It reaches only about twice `Settle` below the plane (a thin layer cannot fill a curb drop), so set the box on the surface the layer lies on. Settle decals skip the facing test, since the height decides, and bend the normal along the slope of the thickness so the low fringe shades as a mound. `sand_patch` in `addons/props/lua/props/decals.lua` is one.
 
 ## Materials
 
