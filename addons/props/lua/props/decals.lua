@@ -133,39 +133,6 @@ Surface surface_at(vec2 uv) {
 ]],
 	}
 )
-local STROKES = [[
-// thick strokes of paste scattered on a jittered grid: x is the height of the top stroke (relative to the cell), y how far into it (0 rim, 1 middle), z its id
-vec3 strokes(vec2 p, float cell_size, float chance, int seed) {
-	vec2 q = p / cell_size;
-	ivec2 c = ivec2(floor(q));
-	vec3 best = vec3(0.0);
-
-	for (int y = -2; y <= 2; y++) {
-		for (int x = -2; x <= 2; x++) {
-			ivec2 cell = c + ivec2(x, y) + ivec2(seed * 131, seed * 71);
-			float id = hash1(cell + ivec2(7, 13));
-
-			if (fract(id * 3.17) > chance) continue;
-
-			vec2 center = vec2(c + ivec2(x, y)) + hash2(cell);
-			float angle = fract(id * 5.31) * 3.14159;
-			vec2 along = vec2(cos(angle), sin(angle)) * mix(0.5, 1.0, fract(id * 7.7));
-			vec2 s = segment(q, center - along, center + along);
-			float width = mix(0.25, 0.5, fract(id * 11.3)) * (1.0 - 0.6 * pow(abs(s.y * 2.0 - 1.0), 3.0)) * (1.0 + 0.25 * gnoise(q * 3.0 + id * 19.0));
-			float inside = 1.0 - s.x / max(width, 0.01);
-
-			if (inside <= 0.0) continue;
-
-			float top = mix(0.5, 1.0, fract(id * 13.1)) * mix(0.65, 1.0, fract(id * 2.9) > 0.5 ? s.y : 1.0 - s.y);
-			float h = smoothstep(0.0, 0.35, inside) * top * width + fract(id * 17.3) * 0.08;
-
-			if (h > best.x) best = vec3(h, inside, id);
-		}
-	}
-
-	return best;
-}
-]]
 textures.AddKind(
 	"concrete_lump",
 	{
@@ -175,50 +142,79 @@ textures.AddKind(
 			span = 0.8,
 			radius = 0.17,
 			stain = 2.4,
-			color = {0.64, 0.65, 0.65},
-			color_gap = {0.42, 0.43, 0.43},
-			color_stain = {0.4, 0.41, 0.42},
-			color_dust = {0.6, 0.61, 0.61},
-			color_stone = {0.56, 0.53, 0.49},
-			color_stone2 = {0.38, 0.37, 0.36},
-			roughness = 0.9,
+			color = {0.66, 0.66, 0.63},
+			color_gap = {0.36, 0.36, 0.35},
+			color_stain = {0.5, 0.51, 0.5},
+			color_dust = {0.6, 0.6, 0.58},
+			color_stone = {0.76, 0.75, 0.72},
+			color_stone2 = {0.4, 0.4, 0.39},
+			color_stone3 = {0.56, 0.51, 0.46},
+			roughness = 0.92,
 			bump = 0.06,
 		},
-		glsl = STROKES .. [[
+		glsl = [[
+// crumbly outcrops from thresholded noise: x a plateau with steep sides, y how far inside it
+vec2 outcrop(vec2 p, float scale, float level, float seed) {
+	vec2 q = p * scale + seed;
+	q += vec2(fbm(q * 0.5 + 3.0, 3), fbm(q * 0.5 + 9.0, 3)) * 0.8;
+	float n = fbm(q, 4) * 0.5 + 0.5 + (fbm(q * 4.0 + 5.0, 3) * 0.5 + 0.5) * 0.12;
+	float above = max(n - level, 0.0);
+	return vec2(sqrt(above / (1.0 - level)), smoothstep(level, level + 0.15, n));
+}
+
 Surface surface_at(vec2 uv) {
 	vec2 p = (uv - 0.5) * SPAN;
-	vec2 warp = vec2(fbm(p * 4.0 + 1.0, 4), fbm(p * 4.0 + 8.3, 4)) * RADIUS * 0.35;
-	float r = length(p + warp) / RADIUS + fbm(p * 14.0 + 4.0, 4) * 0.12;
-	float mound = pow(max(1.0 - r, 0.0), 0.6);
-	float spread = 1.0 - smoothstep(0.7, 1.35, r);
-	float paste = mound * (0.45 + 0.15 * fbm(p * 20.0 + 2.0, 4));
+	vec2 warp = vec2(fbm(p * 4.0 + 1.0, 4), fbm(p * 4.0 + 8.3, 4)) * RADIUS * 0.4;
+	float ragged = fbm(p * 18.0 + 4.0, 5) * 0.22 + fbm(p * 60.0 + 7.0, 3) * 0.08;
+	float r = length(p + warp) / RADIUS + ragged;
+	float mound = pow(max(1.0 - r, 0.0), 0.55);
 
-	vec3 big = strokes(p, 0.05, 0.8 * spread, 1);
-	vec3 mid = strokes(p, 0.025, 0.7 * spread, 2);
-	vec3 crumb = strokes(p, 0.01, 0.5 * spread, 3);
-	float base = mound * 0.45;
-	float big_h = big.x * 0.9, mid_h = mid.x * 0.5, crumb_h = crumb.x * 0.25;
-	float solid = max(paste, max(base + big_h, max(base * 0.95 + mid_h, base * 0.9 + crumb_h)));
-	float on_top = big_h > max(mid_h, crumb_h) ? big.z : mid_h > crumb_h ? mid.z : crumb.z;
-	float edge = max(big.y, max(mid.y, crumb.y));
+	float ridged = 0.0;
+	float amp = 0.5;
+	vec2 rp = p * 22.0 + vec2(fbm(p * 8.0 + 31.0, 3), fbm(p * 8.0 + 37.0, 3)) * 0.6;
 
-	float grit = gnoise(p * 900.0) * 0.5 + 0.5;
-	vec3 agg = voronoi(p / 0.005 + 11.0, ivec2(1 << 20), 0.9);
-	float stone = step(0.9, fract(agg.z * 4.1)) * (1.0 - smoothstep(0.2, 0.35, agg.x)) * step(0.01, solid);
-	float heap = smoothstep(0.0, 0.02, solid);
-	float height = heap * (solid + grit * 0.02 + stone * 0.02);
+	for (int i = 0; i < 6; i++) {
+		ridged += (1.0 - abs(gnoise(rp + float(i) * 7.1))) * amp;
+		rp *= 2.03;
+		amp *= 0.52;
+	}
+
+	float rough = fbm(p * 140.0 + 3.0, 3) * 0.5 + 0.5;
+	vec2 big = outcrop(p, 18.0, 0.52, 1.0);
+	vec2 mid = outcrop(p, 45.0, 0.55, 7.0);
+	vec2 small = outcrop(p, 110.0, 0.58, 13.0);
+	vec2 rubble = outcrop(p, 70.0, 0.68, 19.0);
+	vec2 chunk = outcrop(p, 30.0, 0.7, 23.0);
+	float detail = big.x * 0.14 + mid.x * 0.07 + small.x * 0.03 + ridged * 0.06 + rough * 0.015 + rubble.x * 0.12 + chunk.x * 0.2;
+	float body = mound * 0.5 + detail * smoothstep(0.0, 0.15, mound);
+
+	// past the outline the mass breaks into loose crumbs: the small and mid outcrops survive on their own
+	float apron = 1.0 - smoothstep(0.85, 1.4, r);
+	float loose = max(small.x * step(0.5, small.y) * apron * 0.04, rubble.x * apron * 0.06);
+	float solid = max(step(0.02, mound) * body, loose);
+	float heap = smoothstep(0.0, 0.008, solid);
+	float hollow = clamp(1.0 - (big.y * 0.5 + mid.y * 0.3 + ridged * 0.35), 0.0, 1.0);
+	float contact = max(smoothstep(0.0, 0.35, rubble.y) * (1.0 - smoothstep(0.35, 0.7, rubble.y)), smoothstep(0.0, 0.35, chunk.y) * (1.0 - smoothstep(0.35, 0.7, chunk.y)));
+
+	vec3 agg = voronoi(p / 0.004 + 23.0, ivec2(1 << 20), 0.9);
+	float stone = step(0.97, fract(agg.z * 7.3)) * (1.0 - smoothstep(0.25, 0.4, agg.x));
+	float pick = fract(agg.z * 5.1);
+	vec3 stone_color = pick < 0.5 ? COLOR_STONE : pick < 0.8 ? COLOR_STONE2 : COLOR_STONE3;
+	float height = heap * (solid + stone * 0.015);
 
 	float stain_r = length(p + warp * 1.8) / RADIUS + fbm(p * 5.0 + 21.0, 5) * 0.7;
 	float stain = (1.0 - smoothstep(1.0, STAIN, stain_r)) * smoothstep(0.35, 0.65, fbm(p * 6.0 + 3.0, 5) * 0.5 + 0.5 + (1.0 - smoothstep(0.8, 1.5, stain_r)) * 0.45);
-	float dust = 1.0 - smoothstep(0.85, 1.4, r);
-	float alpha = max(heap, max(stain * 0.9, dust * 0.65));
+	float dust = 1.0 - smoothstep(0.85, 1.3, r);
+	float grit = hash1(ivec2(uv * SIZE));
+	float alpha = max(heap, max(stain * 0.75, dust * 0.7));
 
-	vec3 cement = COLOR * (0.92 + 0.16 * fract(on_top * 11.0)) * (0.93 + 0.14 * grit);
-	cement = mix(COLOR_GAP, cement, smoothstep(0.0, 0.35, edge) * 0.7 + 0.3);
-	cement = mix(cement, mix(COLOR_STONE, COLOR_STONE2, step(0.5, fract(agg.z * 17.0))), stone);
-	vec3 ground = mix(COLOR_DUST, COLOR_STAIN, stain * (1.0 - dust * 0.6)) * (0.95 + 0.1 * grit);
-	vec3 albedo = mix(ground, cement, heap);
-	return surface(albedo, alpha, height, ROUGHNESS + (grit - 0.5) * 0.06 - stain * 0.08 * (1.0 - heap), 0.0);
+	vec3 cement = COLOR * (0.88 + 0.2 * (fbm(p * 12.0 + 77.0, 4) * 0.5 + 0.5) + 0.06 * big.y + 0.1 * rubble.y + 0.08 * chunk.y);
+	cement *= (0.92 + 0.16 * rough) * (0.94 + 0.12 * grit);
+	cement = mix(cement, COLOR_GAP, max(smoothstep(0.3, 0.9, hollow) * 0.6, contact * 0.45));
+	cement = mix(cement, vary(stone_color, 0.15, fract(agg.z * 19.0)), stone);
+	vec3 ground = mix(COLOR_DUST, COLOR_STAIN, stain * (1.0 - dust * 0.6)) * (0.92 + 0.16 * grit);
+	vec3 albedo = mix(ground, cement * mix(0.8, 1.0, smoothstep(0.0, 0.1, mound)), heap);
+	return surface(albedo, alpha, height, ROUGHNESS + (rough - 0.5) * 0.06 - stain * 0.06 * (1.0 - heap) - stone * 0.15, 0.0);
 }
 ]],
 	}
