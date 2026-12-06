@@ -511,7 +511,8 @@ local passes = {
 							uv = hit_screen.xy;
 							travel = distance(exit_pos, origin + ray_dir * hit_t);
 
-							if (lighting_data.optical_tint != 0) through_tint = get_optical_tint(origin, ray_dir, hit_t, false);
+							// the screen already holds the fog and water volumes on the way, only the glass drawn with this pass is missing from it
+							if (lighting_data.optical_tint != 0) through_tint = get_optical_tint_ray(origin, ray_dir, hit_t, true, false);
 						} else
 						#endif
 						if (!screen_refraction_trace(surface_pos, exit_pos, ray_dir, reach, jitter, uv, travel)) {
