@@ -171,6 +171,16 @@ local gi_pass = {
 				return froxels.gi_local
 			end,
 		},
+		{
+			Name = "out_gi_sun_tint",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image3D",
+			DstStage = "compute",
+			GetTexture = function()
+				return froxels.gi_sun_tint
+			end,
+		},
 	},
 	SampledImages = {
 		{
@@ -327,6 +337,7 @@ local gi_pass = {
 
 			imageStore(out_gi_emitter, quad, vec4(-1.0, -1.0, 0.0, -1.0));
 			imageStore(out_gi_local, quad, vec4(0.0));
+			imageStore(out_gi_sun_tint, quad, vec4(1.0));
 
 			for (int k = 0; k < 4; k++) {
 				ivec3 child = ivec3(quad.xy * 2 + ivec2(k & 1, k >> 1), quad.z);
@@ -408,8 +419,11 @@ local gi_pass = {
 			#ifdef SCENE_HITS
 			{
 				other_visibility = scene_hit_visible(P, glow_dir, SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
-				sun_visibility *= scene_hit_visible(P, normalize(glow_body + cone.zxy * 0.005), SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
+				vec3 sun_ray = normalize(glow_body + cone.zxy * 0.005);
+				sun_visibility *= scene_hit_visible(P, sun_ray, SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
 				imageStore(out_gi_emitter, quad, vec4(sun_visibility, glow_screen_visibility, 0.0, other_visibility));
+
+				if (sun_visibility > 0.0 && froxel_data.light_transmittance != 0) imageStore(out_gi_sun_tint, quad, vec4(get_optical_tint_ray(P, sun_ray, SCENE_HIT_MAX_DISTANCE, false, false), 1.0));
 			}
 			#endif
 
@@ -489,6 +503,13 @@ local scatter_pass = {
 			Type = "sampler3D",
 			GetDescriptor = function()
 				return {froxels.gi_local:GetView(), froxels.gi_local_sampler}
+			end,
+		},
+		{
+			Name = "froxel_gi_sun_tint",
+			Type = "sampler3D",
+			GetDescriptor = function()
+				return {froxels.gi_sun_tint:GetView(), froxels.gi_sun_tint_sampler}
 			end,
 		},
 		{
@@ -625,7 +646,8 @@ local scatter_pass = {
 			vec4 gi_emitter = texelFetch(froxel_gi_emitter, ivec3(id.xy >> 1, id.z), 0);
 			float sun_ray_weight = gi_emitter.r < 0.0 ? 0.0 : 1.0;
 			float sun_visibility = get_fog_sun_visibility(world_pos, sun_dir) * mix(1.0, gi_emitter.r, sun_ray_weight) * dot(raymarched_shadow, vec3(1.0 / 3.0));
-			vec3 fluid_sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(fog_point, sun_dir) * get_ground_fog_sun_transmittance(fog_point, sun_dir) * sun_visibility;
+			vec3 sun_tint = texelFetch(froxel_gi_sun_tint, ivec3(id.xy >> 1, id.z), 0).rgb;
+			vec3 fluid_sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(fog_point, sun_dir) * get_ground_fog_sun_transmittance(fog_point, sun_dir) * sun_visibility * sun_tint;
 			sun_visibility *= dot(froxel_fluid_shadow, vec3(1.0 / 3.0));
 			vec4 gi = texelFetch(froxel_gi, ivec3(id.xy >> 1, id.z), 0);
 			float open_sky = gi.a < 0.0 ? 1.0 : gi.a;
@@ -643,10 +665,11 @@ local scatter_pass = {
 				vec3 body_dir = is_sun ? ATMOSPHERE_SKY_SUN_DIRECTION : ATMOSPHERE_MOON_DIRECTION;
 				float body_illuminance = is_sun ? ATMOSPHERE_SUN_DISC_ILLUMINANCE : ATMOSPHERE_SUN_DISC_ILLUMINANCE * ATMOSPHERE_MOON_SKY_SCALE;
 				float body_visibility = is_sun == primary_is_sun ? sun_visibility : glow_visibility;
+				vec3 body_tint = is_sun == primary_is_sun ? sun_tint : vec3(1.0);
 				float body_mu = dot(ray_dir, body_dir);
 				vec3 body_light = body_illuminance * SUN_COLOR * per_meter;
-				scattering += body_light * sample_transmittance_lut(fog_point, body_dir) * get_ground_fog_sun_transmittance(fog_point, body_dir) * body_visibility * (RAYLEIGH_BETA * (density_r * phase_rayleigh(body_mu)) + MIE_BETA * (density_m * mie_phase(body_mu)));
-				scattering += get_ground_fog_lit_scatter(fog_point, get_ground_fog_sun(fog_point, ray_dir, body_dir, body_illuminance) * clamp(body_visibility, 0.0, 1.0)) * per_meter;
+				scattering += body_light * sample_transmittance_lut(fog_point, body_dir) * get_ground_fog_sun_transmittance(fog_point, body_dir) * body_visibility * body_tint * (RAYLEIGH_BETA * (density_r * phase_rayleigh(body_mu)) + MIE_BETA * (density_m * mie_phase(body_mu)));
+				scattering += get_ground_fog_lit_scatter(fog_point, get_ground_fog_sun(fog_point, ray_dir, body_dir, body_illuminance) * clamp(body_visibility, 0.0, 1.0) * body_tint) * per_meter;
 
 				if (ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX != -1) {
 					sky_multi += sc_lookup(ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX, length(fog_point), dot(air_up, ray_dir), dot(air_up, body_dir), body_mu) * body_light;

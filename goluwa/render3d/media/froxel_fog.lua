@@ -163,7 +163,7 @@ function froxel_fog.EnsureResources()
 	froxels.gi_direct:SetDebugName("render3d froxels gi_direct")
 	froxels.gi_direct_sampler = render.CreateSampler(froxels.gi_direct:GetSamplerConfig())
 
-	for _, key in ipairs{"gi", "gi_emitter", "gi_local"} do
+	for _, key in ipairs{"gi", "gi_emitter", "gi_local", "gi_sun_tint"} do
 		if froxels[key] then froxels[key]:Remove() end
 
 		froxels[key] = Texture.New{
