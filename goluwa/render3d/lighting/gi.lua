@@ -40,6 +40,12 @@ function gi.GetScreenReflectionTexture()
 	return nil
 end
 
+function gi.GetScreenLightChangeTexture()
+	if gi.IsPerPixel() then return radiance.GetFlagsTexture() end
+
+	return nil
+end
+
 function gi.GetScreenReflectionRoughness()
 	return radiance.reflection_roughness:Get()
 end

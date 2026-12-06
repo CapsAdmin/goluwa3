@@ -7,6 +7,7 @@ local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local rcas = import("goluwa/render3d/aa/rcas.lua")
+local gi = import("goluwa/render3d/lighting/gi.lua")
 local halton
 
 do
@@ -512,6 +513,7 @@ return RenderPass.RegisterPass{
 						{"prev_inputs_tex", "int"},
 						{"view_depth_tex", "int"},
 						{"reactivity_tex", "int"},
+						{"light_change_tex", "int"},
 						post_source.pre_exposure_block,
 						{"history_valid", "int"},
 					},
@@ -528,6 +530,8 @@ return RenderPass.RegisterPass{
 						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
 						block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
 						block.reactivity_tex = self:GetTextureIndex(attachment("taa_shading", false, "reactivity"))
+						local light_change = gi.GetScreenLightChangeTexture()
+						block.light_change_tex = light_change and self:GetTextureIndex(light_change) or -1
 						block.history_valid = frame_state.history_valid
 						return block
 					end,
@@ -779,6 +783,13 @@ return RenderPass.RegisterPass{
 				}
 
 				float envelope_reset = max(max(ENVELOPE_BLEND, smoothstep(0.25, 1.0, relative_motion)), max(disocclusion, max(shading_change, reactive)));
+
+				// light from a moving light (a highlight sliding over a still surface) has no motion vectors: the envelope would keep each frame's highlight
+				if (taa_data.light_change_tex != -1) {
+					ivec2 change_size = textureSize(TEXTURE(taa_data.light_change_tex), 0);
+
+					if ((int(texelFetch(TEXTURE(taa_data.light_change_tex), clamp(ivec2(hr_uv * vec2(change_size)), ivec2(0), change_size - 1), 0).w + 0.5) & 64) != 0) envelope_reset = 1.0;
+				}
 				bool has_sample = upsampled_weight > 0.0;
 				vec3 envelope_min = has_sample ? min(upsampled, mix(previous_envelope_min, upsampled, envelope_reset)) : envelope_reset > 0.5 ? vec3(FP16_MAX) : previous_envelope_min;
 				vec3 envelope_max = has_sample ? max(upsampled, mix(previous_envelope_max, upsampled, envelope_reset)) : envelope_reset > 0.5 ? vec3(-FP16_MAX) : previous_envelope_max;

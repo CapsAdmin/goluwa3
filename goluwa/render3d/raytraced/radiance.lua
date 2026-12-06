@@ -443,6 +443,11 @@ function radiance.GetSpecularTexture()
 	return radiance.GetOutputTexture(3)
 end
 
+-- the reservoirs' flags of this frame: RESTIR_FLAG_LIGHT_CHANGED (64) marks a pixel that sees a light that changed in the last second
+function radiance.GetFlagsTexture()
+	return render3d.pipelines.radiance_temporal:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment(3)
+end
+
 function radiance.IsReflectionActive()
 	return radiance.GetScale() < 1 and radiance.reflection_roughness:Get() > 0
 end
