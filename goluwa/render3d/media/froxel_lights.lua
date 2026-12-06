@@ -565,10 +565,19 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		return depth * dist / float(STEPS) * CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER * GROUND_FOG_TINT;
 	}
 
-	bool fog_shadow_visible(vec3 x, vec3 shadow_target) {
+	// what reaches x of the light toward shadow_target: nothing past an opaque surface, the tint of the glass on the way
+	vec3 fog_light_through(vec3 x, vec3 shadow_target) {
 		vec3 to_target = shadow_target - x;
 		float target_dist = length(to_target);
-		return target_dist <= 1e-4 || ray_shadow_visible(x, to_target / target_dist, max(target_dist - max(0.01, target_dist * 0.002), 0.0), ]] .. string.format("0x%02Xu", scene_instances.MASK_LIGHT_BODY) .. [[, false);
+
+		if (target_dist <= 1e-4) return vec3(1.0);
+
+		vec3 L = to_target / target_dist;
+		float reach = max(target_dist - max(0.01, target_dist * 0.002), 0.0);
+
+		if (!ray_shadow_visible(x, L, reach, ]] .. string.format("0x%02Xu", scene_instances.MASK_LIGHT_BODY) .. [[, false)) return vec3(0.0);
+
+		return froxel_lights_data.light_transmittance != 0 ? get_optical_tint_ray(x, L, reach, false, false) : vec3(1.0);
 	}
 
 	// the light the sample scatters at x toward a camera looking along dir, as it leaves x: the camera transmittance only enters the multiple scattering octaves, whose extinction is scaled over the whole path
@@ -607,9 +616,7 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 
 		if (dot(f, f) <= 0.0) return vec3(0.0);
 
-		if (shadowed && !fog_shadow_visible(x, shadow_target)) return vec3(0.0);
-
-		return f;
+		return shadowed ? f * fog_light_through(x, shadow_target) : f;
 	}
 
 		// all local lights in x's light grid cell, unshadowed
@@ -718,9 +725,7 @@ local FROXEL_GLSL = [[
 			fog_media(x, fog_s, mie_s, rayleigh_s, air_extinction);
 			vec3 incident = radiance * exp(-air_extinction * dist - fog_layer_depth(x, L, dist)) * get_medium_volume_tint(x, L, dist, true, false, false);
 
-			if (shadowed && dot(incident, incident) > 0.0 && !fog_shadow_visible(x, shadow_target)) return vec3(0.0);
-
-			return incident;
+			return shadowed && dot(incident, incident) > 0.0 ? incident * fog_light_through(x, shadow_target) : incident;
 		}
 
 		vec3 froxel_incident(vec3 x, fog_sample s, bool shadowed) {
@@ -983,7 +988,7 @@ froxel_lights.pass = {
 							vec3 shadow_target;
 							fog_light(ls, sample_x, radiance, L, dist, shadow_target);
 
-							if (fog_shadow_visible(sample_x, shadow_target)) f += sample_f;
+							f += sample_f * fog_light_through(sample_x, shadow_target);
 						}
 
 						if (dot(f_unshadowed, f_unshadowed) <= 0.0) continue;
