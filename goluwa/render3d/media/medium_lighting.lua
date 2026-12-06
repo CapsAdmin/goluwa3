@@ -26,7 +26,9 @@ function medium_lighting.GetProbeAmbientGLSL(data_block)
 
 			float weight;
 			vec3 local;
-			vec4 medium = gi_sample_medium(P, weight, local);
+			vec3 emitters;
+			vec3 emitters_toward;
+			vec4 medium = gi_sample_medium(P, weight, local, emitters, emitters_toward);
 			return weight > 0.0 ? medium.rgb : irradiance;
 		}
 	]]

@@ -201,11 +201,13 @@ local gi_pass = {
 				{"primary_sun_illuminance", "float"},
 				{"env_tex", "int"},
 				{"froxel_lights", "int"},
+				{"probe_emitters", "int"},
 			},
 			Write = function(self, block)
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
 				block.frame = system.GetFrameNumber()
+				block.probe_emitters = froxel_lights.IsActive() and froxel_lights.GetEmitterCount() == 0 and 1 or 0
 				write_gi_screen_texture(self, block, "gi_screen_tex")
 				write_water_distance_texture(self, block, "water_distance_tex")
 				local lights = render3d.GetLights()
@@ -258,7 +260,22 @@ local gi_pass = {
 			"#define SCENE_HIT_SKY_RAYS 1\n#define SCENE_HIT_EMISSION (radiance_cache_data.radiance_cache_emitter_count == 0)\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("froxel_data") .. atmosphere.GetGLSLDefines("froxel_data", "froxel_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("froxel_data") .. scene_emitters.GetGLSL() .. scene_emitters.GetLightGLSL()
 			or
 			gi.GetCommonGLSL()
-		) .. gi.GetMediumGLSL() .. froxel_fog.GetSliceGLSL("froxel_data") .. HIDDEN_GLSL .. froxel_fog.GetViewDirGLSL("froxel_data") .. froxel_fog.GetPointGLSL("froxel_data") .. [[
+		) .. gi.GetMediumGLSL() .. froxel_fog.GetSliceGLSL("froxel_data") .. HIDDEN_GLSL .. froxel_fog.GetViewDirGLSL("froxel_data") .. froxel_fog.GetPointGLSL("froxel_data") .. (VISIBILITY_RAYS and [[
+		// how much more of the emitters' light the fog scatters toward the camera than if it came from all ways alike: light whose directions spread with mean cosine R around where it comes from, scattered by a phase with g, scatters about like light from that one way by a phase with g * R (the mean cosines of a lobe and a phase convolved multiply), so a lone small emitter keeps the fog's whole forward peak and the light of many around none of it
+		float fog_emitter_phase_gain(vec3 ray_dir, vec3 emitters_toward) {
+			float concentration = length(emitters_toward);
+
+			if (!(concentration > 0.0)) return 1.0;
+
+			float g = GROUND_FOG_MIE_G * min(concentration, 1.0);
+			float mu = dot(ray_dir, emitters_toward / concentration);
+			return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5);
+		}
+	]] or [[
+		float fog_emitter_phase_gain(vec3 ray_dir, vec3 emitters_toward) {
+			return 1.0;
+		}
+	]]) .. [[
 		uint froxel_hash(uvec3 v) {
 			uvec3 h = pcg3d(v);
 			return h.x ^ h.y ^ h.z;
@@ -400,11 +417,14 @@ local gi_pass = {
 
 				float weight;
 				vec3 local;
-				vec4 gi = gi_sample_medium(P, weight, local);
+				vec3 emitters;
+				vec3 emitters_toward;
+				vec4 gi = gi_sample_medium(P, weight, local, emitters, emitters_toward);
 
 				if (weight > 0.0) {
 					imageStore(out_gi, quad, vec4(max(gi.rgb - local, vec3(0.0)) / PI, saturate(gi.a)));
-					imageStore(out_gi_local, quad, vec4(local / PI, 0.0));
+					// the emitters' light from the probes where the froxel lights leave the emitters to them: like the local lights' share, it is not held back where the sky is open
+					imageStore(out_gi_local, quad, vec4((local + (froxel_data.probe_emitters != 0 ? emitters * fog_emitter_phase_gain(normalize(mat3(froxel_data.inv_view) * get_view_dir(uv)), emitters_toward) : vec3(0.0))) / PI, 0.0));
 					return;
 				}
 			}

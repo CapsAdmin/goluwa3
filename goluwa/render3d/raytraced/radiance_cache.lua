@@ -1447,9 +1447,11 @@ end
 
 function radiance_cache.GetMediumGLSL()
 	return [[
-		vec4 radiance_cache_medium_cascade(int c, vec3 P, out float weight, out vec3 local) {
+		vec4 radiance_cache_medium_cascade(int c, vec3 P, out float weight, out vec3 local, out vec3 emitters, out vec3 emitters_toward) {
 			weight = 0.0;
 			local = vec3(0.0);
+			emitters = vec3(0.0);
+			emitters_toward = vec3(0.0);
 
 			if (radiance_cache_cascade_reset(c)) return vec4(0.0);
 
@@ -1522,16 +1524,28 @@ function radiance_cache.GetMediumGLSL()
 
 				sum += lit * w;
 				local += PI * texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).rgb * w;
+				vec4 emitter_texel = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 2), 0);
+				emitters += PI * emitter_texel.rgb * w;
+				emitters_toward += vec3(
+					texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).a,
+					texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).a,
+					emitter_texel.a
+				) * luminance(emitter_texel.rgb) * w;
 				weight += w;
 			}
 
 			local /= max(weight, ]] .. MIN_WEIGHT .. [[);
+			emitters_toward /= max(luminance(emitters), 1e-30) / PI;
+			emitters /= max(weight, ]] .. MIN_WEIGHT .. [[);
 			return sum / max(weight, ]] .. MIN_WEIGHT .. [[);
 		}
 
-		vec4 radiance_cache_sample_medium(vec3 P, out float weight, out vec3 local) {
+		// emitters is the emitters' light the probes sampled apart from the rest (in neither the result nor local), averaged over directions like them, and emitters_toward where it comes from: its directions averaged by luminance, as long as 1 where all of it comes from one way
+		vec4 radiance_cache_sample_medium(vec3 P, out float weight, out vec3 local, out vec3 emitters, out vec3 emitters_toward) {
 			weight = 0.0;
 			local = vec3(0.0);
+			emitters = vec3(0.0);
+			emitters_toward = vec3(0.0);
 			int count = radiance_cache_data.radiance_cache_cascade_count;
 			vec4 result = vec4(0.0);
 
@@ -1540,7 +1554,7 @@ function radiance_cache.GetMediumGLSL()
 
 				if (fine <= 0.0) continue;
 
-				result = radiance_cache_medium_cascade(c, P, weight, local);
+				result = radiance_cache_medium_cascade(c, P, weight, local, emitters, emitters_toward);
 
 				if (c == count - 1) break;
 
@@ -1554,12 +1568,16 @@ function radiance_cache.GetMediumGLSL()
 
 				float coarse_weight;
 				vec3 coarse_local;
-				vec4 coarse = radiance_cache_medium_cascade(c + 1, P, coarse_weight, coarse_local);
+				vec3 coarse_emitters;
+				vec3 coarse_emitters_toward;
+				vec4 coarse = radiance_cache_medium_cascade(c + 1, P, coarse_weight, coarse_local, coarse_emitters, coarse_emitters_toward);
 
 				if (coarse_weight > 0.0) {
 					weight = mix(coarse_weight, weight, keep);
 					result = mix(coarse, result, keep);
 					local = mix(coarse_local, local, keep);
+					emitters = mix(coarse_emitters, emitters, keep);
+					emitters_toward = mix(coarse_emitters_toward, emitters_toward, keep);
 				}
 
 				break;
@@ -1568,6 +1586,7 @@ function radiance_cache.GetMediumGLSL()
 			#ifndef RADIANCE_CACHE_UNSCALED
 			result.rgb *= radiance_cache_data.radiance_cache_strength;
 			local *= radiance_cache_data.radiance_cache_strength;
+			emitters *= radiance_cache_data.radiance_cache_strength;
 			#endif
 			return result;
 		}

@@ -120,8 +120,14 @@ froxel_lights.emitter_candidates = pvars.Setup2{
 }
 froxel_lights.emitter_clusters = pvars.Setup2{
 	key = "fog_lights_emitter_clusters",
-	default = false,
+	default = true,
 	help = "a froxel takes a group of emitters that is small seen from it (the letters of a sign, the bulbs of a string) as one source with their summed light, instead of one emitter of them at random: far less noise from many small emitters, a little less exact where they are not flat or not all facing one way",
+}
+froxel_lights.emitters = pvars.Setup2{
+	key = "fog_lights_emitters",
+	default = "probes",
+	enums = {"samples", "probes"},
+	help = "where the fog takes the emitters' light from. samples: each froxel draws emitters (ReSTIR), exact and shadowed from the froxel, noisy where many small emitters light it. probes: the radiance cache probes' emitter samples averaged over directions, smooth and blurred to the probe spacing (half a meter near the camera, twice that per cascade), shadowed from the probe and without the fog's phase",
 }
 froxel_lights.multiple_scattering = pvars.Setup2{
 	key = "fog_lights_multiple_scattering",
@@ -132,6 +138,11 @@ froxel_lights.multiple_scattering = pvars.Setup2{
 pvars.EndGroup()
 local state = {}
 local ATLAS_COLUMNS = froxel_media_light.COLUMNS
+
+-- the emitters the froxel lights sample themselves: none where the fog takes them from the probes, so every medium reads them from there
+function froxel_lights.GetEmitterCount()
+	return froxel_lights.emitters:Get() == "samples" and scene_emitters.GetActiveCount() or 0
+end
 
 function froxel_lights.IsActive()
 	return froxel_lights.enabled:Get() and render.GetDevice().ray_query_supported
@@ -366,7 +377,7 @@ local function uniform()
 		},
 		Write = function(self, block)
 			block.frame = system.GetFrameNumber() % 65536
-			block.emitter_count = scene_emitters.GetActiveCount()
+			block.emitter_count = froxel_lights.GetEmitterCount()
 			block.emitter_candidates = froxel_lights.emitter_candidates:Get()
 			block.emitter_clusters = froxel_lights.emitter_clusters:Get() and 1 or 0
 			block.multiple_scattering = froxel_lights.multiple_scattering:Get() == "octaves" and 1 or 0
@@ -1333,7 +1344,7 @@ froxel_lights.filter_pass = {
 			state.direction_atlas,
 			state.light:GetWidth(),
 			state.light:GetHeight(),
-			scene_emitters.GetActiveCount()
+			froxel_lights.GetEmitterCount()
 		)
 	end,
 	CustomDeclarations = DECLARATIONS,

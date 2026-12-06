@@ -723,15 +723,26 @@ local IRRADIANCE_INTEGRATE = {
 		}
 
 		vec3 emitters = vec3(0.0);
+		// where the emitters' light comes from, its directions averaged by its luminance, kept in the three spare alphas: as long as 1 where all of it comes from one way, and as a mean it stays in range where a sum would not in half floats
+		vec3 emitters_toward = vec3(0.0);
+		float emitters_luminance = 0.0;
 
 		for (int k = 0; k < RADIANCE_CACHE_EMITTER_SAMPLES; k++) {
-			emitters += texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(RADIANCE_CACHE_RAYS + k), slot, c), 0).rgb * 0.25;
+			vec4 emitter = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(RADIANCE_CACHE_RAYS + k), slot, c), 0);
+			emitters += emitter.rgb * 0.25;
+
+			if (luminance(emitter.rgb) > 0.0) {
+				emitters_toward += radiance_cache_unpack_direction(emitter.a) * luminance(emitter.rgb);
+				emitters_luminance += luminance(emitter.rgb);
+			}
 		}
 
+		emitters_toward /= max(emitters_luminance, 1e-30);
+
 		vec4 medium[3] = vec4[3](
-			vec4(medium_weight > 0.0 ? medium_sum / medium_weight : vec3(0.0), 0.0),
-			vec4(medium_weight > 0.0 ? medium_local_sum / medium_weight : vec3(0.0), 0.0),
-			vec4(emitters, 0.0)
+			vec4(medium_weight > 0.0 ? medium_sum / medium_weight : vec3(0.0), emitters_toward.x),
+			vec4(medium_weight > 0.0 ? medium_local_sum / medium_weight : vec3(0.0), emitters_toward.y),
+			vec4(emitters, emitters_toward.z)
 		);
 
 		for (int k = 0; k < 3; k++) {

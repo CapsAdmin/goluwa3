@@ -114,8 +114,8 @@ end
 function gi.GetMediumGLSL()
 	return radiance_cache.GetMediumGLSL() .. [[
 
-		vec4 gi_sample_medium(vec3 P, out float weight, out vec3 local) {
-				return radiance_cache_sample_medium(P, weight, local);
+		vec4 gi_sample_medium(vec3 P, out float weight, out vec3 local, out vec3 emitters, out vec3 emitters_toward) {
+				return radiance_cache_sample_medium(P, weight, local, emitters, emitters_toward);
 		}
 	]]
 end
