@@ -831,7 +831,7 @@ local passes = {
 							int c = refraction_ray_channel[k];
 
 							if (traced_t < SCENE_HIT_MAX_DISTANCE) {
-								channel_known[c] += traced * refraction_ray_weight[k];
+								channel_known[c] += (fog_scattered + fog_transmittance * traced) * refraction_ray_weight[k];
 							} else {
 								channel_env[c] += refraction_ray_weight[k];
 							}
@@ -870,7 +870,7 @@ local passes = {
 					for (int channel = 0; refracts && channel < channel_count; channel++) {
 						vec3 channel_background = channel_known[channel];
 
-						if (channel_env[channel] > 0.0) channel_background += channel_env[channel] * get_exit_environment(channel_exit_dir[channel]);
+						if (channel_env[channel] > 0.0) channel_background += channel_env[channel] * (fog_scattered + fog_transmittance * get_exit_environment(channel_exit_dir[channel]));
 
 						if (channel_count == 1) {
 							background = channel_background;
