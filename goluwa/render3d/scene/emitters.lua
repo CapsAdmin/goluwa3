@@ -44,6 +44,19 @@ local sources_buffer
 local words_buffer
 local built_frame = -1
 
+local function morton_key(x, y, z)
+	local key = 0
+
+	for bit_index = 9, 0, -1 do
+		local cell_x = math.floor(x * 1023) / 2 ^ bit_index % 2 >= 1 and 1 or 0
+		local cell_y = math.floor(y * 1023) / 2 ^ bit_index % 2 >= 1 and 1 or 0
+		local cell_z = math.floor(z * 1023) / 2 ^ bit_index % 2 >= 1 and 1 or 0
+		key = key * 8 + cell_x * 4 + cell_y * 2 + cell_z
+	end
+
+	return key
+end
+
 function emitters.Get(include_additive)
 	if
 		list.version == bridge.emitter_version and
@@ -82,18 +95,47 @@ function emitters.Get(include_additive)
 					)
 				then
 					count = count + 1
+					local box = visual.scene_aabb
 					sources[count] = {
-						first = total,
+						center_x = box and (box.min_x + box.max_x) / 2 or 0,
+						center_y = box and (box.min_y + box.max_y) / 2 or 0,
+						center_z = box and (box.min_z + box.max_z) / 2 or 0,
 						instance = item.id,
 						triangle_count = meshes.GetRecord(item.mesh_row).triangle_count,
 						flags = material:GetDoubleSided() and emitters.DOUBLE_SIDED or 0,
 						luminance = luminance,
 					}
-					total = total + sources[count].triangle_count
 					instance_span = math.max(instance_span, item.id + 1)
 				end
 			end
 		end
+	end
+
+	-- the light tree is ordered by emitter, the emitters by where they are: an emitter's triangles stay together in one run of leaves, so a sign or a screen is a few nodes of its own that a receiver far enough away takes as one source
+	local lo_x, lo_y, lo_z, hi_x, hi_y, hi_z = math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge
+
+	for i = 1, count do
+		local source = sources[i]
+		lo_x, lo_y, lo_z = math.min(lo_x, source.center_x), math.min(lo_y, source.center_y), math.min(lo_z, source.center_z)
+		hi_x, hi_y, hi_z = math.max(hi_x, source.center_x), math.max(hi_y, source.center_y), math.max(hi_z, source.center_z)
+	end
+
+	for i = 1, count do
+		local source = sources[i]
+		source.key = morton_key(
+			(source.center_x - lo_x) / math.max(hi_x - lo_x, 1e-6),
+			(source.center_y - lo_y) / math.max(hi_y - lo_y, 1e-6),
+			(source.center_z - lo_z) / math.max(hi_z - lo_z, 1e-6)
+		)
+	end
+
+	table.sort(sources, function(a, b)
+		return a.key < b.key
+	end)
+
+	for i = 1, count do
+		sources[i].first = total
+		total = total + sources[i].triangle_count
 	end
 
 	list.source_count = count
@@ -120,6 +162,7 @@ do
 		level = 0,
 		sort_k = 0,
 		sort_j = 0,
+		source_bits = 1,
 	}
 	local bound = {}
 	local uploaded_version = -1
@@ -157,6 +200,10 @@ do
 		local helpers = [[
 			uint bounds_base() {
 				return uint(compute.key_base) + 2u * uint(compute.leaf_count);
+			}
+
+			uint source_bounds_base(uint s) {
+				return bounds_base() + 6u + 6u * s;
 			}
 
 			uint source_of(uint t) {
@@ -269,6 +316,7 @@ do
 					{"level", "int"},
 					{"sort_k", "int"},
 					{"sort_j", "int"},
+					{"source_bits", "int"},
 				},
 				Write = function(self, block)
 					for key, value in pairs(constants) do
@@ -314,6 +362,8 @@ do
 					for (uint i = 0u; i < 3u; i++) {
 						atomicMin(words[at + i], ordered_bits(center[i]));
 						atomicMax(words[at + 3u + i], ordered_bits(center[i]));
+						atomicMin(words[source_bounds_base(s) + i], ordered_bits(center[i]));
+						atomicMax(words[source_bounds_base(s) + 3u + i], ordered_bits(center[i]));
 					}
 				}
 			]]
@@ -331,11 +381,14 @@ do
 					if (j < uint(compute.triangle_count)) {
 						uint s;
 						scene_triangle tri = triangle_of(j, s);
-						uint at = bounds_base();
+						uint at = source_bounds_base(s);
 						vec3 lo = vec3(ordered_float(words[at]), ordered_float(words[at + 1u]), ordered_float(words[at + 2u]));
 						vec3 hi = vec3(ordered_float(words[at + 3u]), ordered_float(words[at + 4u]), ordered_float(words[at + 5u]));
 						uvec3 cell = uvec3(clamp((tri.v0 + (tri.e1 + tri.e2) / 3.0 - lo) / max(hi - lo, vec3(1e-6)), 0.0, 1.0) * 1023.0);
-						key = morton_bits(cell.x) << 2u | morton_bits(cell.y) << 1u | morton_bits(cell.z);
+						// the source's place in the order high (the sources come sorted by where they are), where in the source low
+						uint within = morton_bits(cell.x) << 2u | morton_bits(cell.y) << 1u | morton_bits(cell.z);
+						uint low_bits = 32u - uint(compute.source_bits);
+						key = (s << low_bits) | (within >> (30u - min(low_bits, 30u)));
 					}
 
 					words[uint(compute.key_base) + 2u * j] = key;
@@ -376,6 +429,11 @@ do
 					if (s >= uint(compute.source_count)) return;
 
 					words[uint(compute.instance_base) + sources[s].instance] = sources[s].first + 1u;
+
+					for (uint i = 0u; i < 3u; i++) {
+						words[source_bounds_base(s) + i] = 0xFFFFFFFFu;
+						words[source_bounds_base(s) + 3u + i] = 0u;
+					}
 				}
 			]]
 			),
@@ -591,7 +649,7 @@ do
 
 		local node_base = HEADER_WORDS + count * EMITTER_WORDS
 		local key_base = node_base + 2 * leaf_count * NODE_WORDS
-		local instance_base = key_base + 2 * leaf_count + 6
+		local instance_base = key_base + 2 * leaf_count + 6 + 6 * emitter_list.source_count
 		local needed = (instance_base + emitter_list.instance_span) * 4
 
 		if not words_buffer or words_buffer:GetSize() < needed then
@@ -630,6 +688,7 @@ do
 		end
 
 		constants.source_count = emitter_list.source_count
+		constants.source_bits = math.max(math.ceil(math.log(math.max(emitter_list.source_count, 2)) / math.log(2)), 1)
 		constants.triangle_count = count
 		constants.leaf_count = leaf_count
 		constants.node_base = node_base
