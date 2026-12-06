@@ -930,6 +930,694 @@ function deflate.Decode(str, format, output)
 	return deflate.inflate(opts)
 end
 
+function deflate.Adler32(input, length)
+	local s1, s2 = 1, 0
+	local i = 0
+
+	while i < length do
+		local stop = math.min(i + 5552, length)
+
+		for j = i, stop - 1 do
+			s1 = s1 + input[j]
+			s2 = s2 + s1
+		end
+
+		s1 = s1 % 65521
+		s2 = s2 % 65521
+		i = stop
+	end
+
+	return s2 * 65536 + s1
+end
+
+do
+	local bxor = bit.bxor
+	local math_min = math.min
+	local math_ceil = math.ceil
+	local uint8_array = ffi.typeof("uint8_t[?]")
+	local uint32_array = ffi.typeof("uint32_t[?]")
+	local HASH_SIZE = 32768
+	local HASH_MASK = HASH_SIZE - 1
+	local WINDOW_SIZE = 32768
+	local TOO_FAR = 4096
+	local SYMBOL_LIMIT = 32768
+	local LEN_BASE = uint16_array(
+		29,
+		{
+			3,
+			4,
+			5,
+			6,
+			7,
+			8,
+			9,
+			10,
+			11,
+			13,
+			15,
+			17,
+			19,
+			23,
+			27,
+			31,
+			35,
+			43,
+			51,
+			59,
+			67,
+			83,
+			99,
+			115,
+			131,
+			163,
+			195,
+			227,
+			258,
+		}
+	)
+	local LEN_EXTRA = uint16_array(
+		29,
+		{
+			0,
+			0,
+			0,
+			0,
+			0,
+			0,
+			0,
+			0,
+			1,
+			1,
+			1,
+			1,
+			2,
+			2,
+			2,
+			2,
+			3,
+			3,
+			3,
+			3,
+			4,
+			4,
+			4,
+			4,
+			5,
+			5,
+			5,
+			5,
+			0,
+		}
+	)
+	local DIST_BASE = uint16_array(
+		30,
+		{
+			1,
+			2,
+			3,
+			4,
+			5,
+			7,
+			9,
+			13,
+			17,
+			25,
+			33,
+			49,
+			65,
+			97,
+			129,
+			193,
+			257,
+			385,
+			513,
+			769,
+			1025,
+			1537,
+			2049,
+			3073,
+			4097,
+			6145,
+			8193,
+			12289,
+			16385,
+			24577,
+		}
+	)
+	local DIST_EXTRA = uint16_array(
+		30,
+		{
+			0,
+			0,
+			0,
+			0,
+			1,
+			1,
+			2,
+			2,
+			3,
+			3,
+			4,
+			4,
+			5,
+			5,
+			6,
+			6,
+			7,
+			7,
+			8,
+			8,
+			9,
+			9,
+			10,
+			10,
+			11,
+			11,
+			12,
+			12,
+			13,
+			13,
+		}
+	)
+	local CODE_LENGTH_ORDER = {[0] = 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15}
+	local length_symbol = uint8_array(259)
+	local distance_symbol = uint8_array(512)
+
+	for symbol = 0, 28 do
+		for length = LEN_BASE[symbol], LEN_BASE[symbol] + lshift(1, LEN_EXTRA[symbol]) - 1 do
+			if length <= 258 then length_symbol[length] = symbol end
+		end
+	end
+
+	for symbol = 0, 29 do
+		for distance = DIST_BASE[symbol], DIST_BASE[symbol] + lshift(1, DIST_EXTRA[symbol]) - 1 do
+			if distance <= 256 then
+				distance_symbol[distance - 1] = symbol
+			else
+				distance_symbol[256 + rshift(distance - 1, 7)] = symbol
+			end
+		end
+	end
+
+	local head = int32_array(HASH_SIZE)
+	local symbol_value = uint16_array(SYMBOL_LIMIT)
+	local symbol_distance = uint16_array(SYMBOL_LIMIT)
+	local literal_freq = uint32_array(286)
+	local distance_freq = uint32_array(30)
+	local literal_lengths = uint8_array(288)
+	local literal_codes = uint16_array(288)
+	local distance_lengths = uint8_array(30)
+	local distance_codes = uint16_array(30)
+	local code_length_lengths = uint8_array(19)
+	local code_length_codes = uint16_array(19)
+	local fixed_literal_lengths = uint8_array(288)
+	local fixed_literal_codes = uint16_array(288)
+	local fixed_distance_lengths = uint8_array(30)
+	local fixed_distance_codes = uint16_array(30)
+	local input
+	local out_buf, out_cap, out_pos
+	local bit_buf, bit_count
+	local symbol_count, block_start, emitted
+
+	local function build_lengths(freq, count, limit, lengths)
+		local scaled = {}
+
+		for i = 0, count - 1 do
+			scaled[i] = freq[i]
+		end
+
+		while true do
+			local keys = {}
+
+			for i = 0, count - 1 do
+				if scaled[i] > 0 then keys[#keys + 1] = scaled[i] * 1024 + i end
+			end
+
+			if #keys == 0 then keys[1] = 1024 end
+
+			if #keys == 1 then keys[2] = 1024 + (keys[1] % 1024 == 0 and 1 or 0) end
+
+			table.sort(keys)
+			local leaves = #keys
+			local weight = {}
+			local parent = {}
+
+			for k = 1, leaves do
+				weight[k] = math_floor(keys[k] / 1024)
+			end
+
+			local leaf = 1
+			local node = leaves + 1
+			local next_node = leaves + 1
+
+			for _ = 1, leaves - 1 do
+				local sum = 0
+
+				for _ = 1, 2 do
+					local pick
+
+					if leaf <= leaves and (node >= next_node or weight[leaf] <= weight[node]) then
+						pick = leaf
+						leaf = leaf + 1
+					else
+						pick = node
+						node = node + 1
+					end
+
+					parent[pick] = next_node
+					sum = sum + weight[pick]
+				end
+
+				weight[next_node] = sum
+				next_node = next_node + 1
+			end
+
+			local depth = {[next_node - 1] = 0}
+			local max_depth = 0
+
+			for k = next_node - 2, 1, -1 do
+				depth[k] = depth[parent[k]] + 1
+
+				if k <= leaves and depth[k] > max_depth then max_depth = depth[k] end
+			end
+
+			if max_depth <= limit then
+				ffi.fill(lengths, count, 0)
+
+				for k = 1, leaves do
+					lengths[keys[k] % 1024] = depth[k]
+				end
+
+				return
+			end
+
+			for i = 0, count - 1 do
+				scaled[i] = math_ceil(scaled[i] / 2)
+			end
+		end
+	end
+
+	local function assign_codes(lengths, count, codes)
+		local length_count = {}
+		local next_code = {}
+
+		for bits = 0, 15 do
+			length_count[bits] = 0
+		end
+
+		for i = 0, count - 1 do
+			length_count[lengths[i]] = length_count[lengths[i]] + 1
+		end
+
+		length_count[0] = 0
+		local code = 0
+
+		for bits = 1, 15 do
+			code = lshift(code + length_count[bits - 1], 1)
+			next_code[bits] = code
+		end
+
+		for i = 0, count - 1 do
+			local bits = lengths[i]
+
+			if bits > 0 then
+				local c = next_code[bits]
+				next_code[bits] = c + 1
+				local reversed = 0
+
+				for _ = 1, bits do
+					reversed = bor(lshift(reversed, 1), band(c, 1))
+					c = rshift(c, 1)
+				end
+
+				codes[i] = reversed
+			end
+		end
+	end
+
+	for i = 0, 287 do
+		fixed_literal_lengths[i] = i < 144 and 8 or i < 256 and 9 or i < 280 and 7 or 8
+	end
+
+	for i = 0, 29 do
+		fixed_distance_lengths[i] = 5
+	end
+
+	assign_codes(fixed_literal_lengths, 288, fixed_literal_codes)
+	assign_codes(fixed_distance_lengths, 30, fixed_distance_codes)
+
+	local function ensure_capacity(needed)
+		if needed <= out_cap then return end
+
+		local new_cap = math_max(needed, out_cap * 2)
+		local new_buf = uint8_array(new_cap)
+		ffi.copy(new_buf, out_buf, out_pos)
+		out_buf = new_buf
+		out_cap = new_cap
+	end
+
+	local function put_bits(value, count)
+		bit_buf = bor(bit_buf, lshift(value, bit_count))
+		bit_count = bit_count + count
+
+		if bit_count >= 8 then
+			out_buf[out_pos] = band(bit_buf, 255)
+			out_pos = out_pos + 1
+			bit_buf = rshift(bit_buf, 8)
+			bit_count = bit_count - 8
+
+			if bit_count >= 8 then
+				out_buf[out_pos] = band(bit_buf, 255)
+				out_pos = out_pos + 1
+				bit_buf = rshift(bit_buf, 8)
+				bit_count = bit_count - 8
+			end
+		end
+	end
+
+	local function align_bits()
+		if bit_count > 0 then
+			out_buf[out_pos] = band(bit_buf, 255)
+			out_pos = out_pos + 1
+		end
+
+		bit_buf = 0
+		bit_count = 0
+	end
+
+	local function put_symbols(lit_lengths, lit_codes, dist_lengths, dist_codes)
+		for i = 0, symbol_count - 1 do
+			local value = symbol_value[i]
+			local distance = symbol_distance[i]
+
+			if distance == 0 then
+				put_bits(lit_codes[value], lit_lengths[value])
+			else
+				local ls = length_symbol[value]
+				put_bits(lit_codes[257 + ls], lit_lengths[257 + ls])
+				put_bits(value - LEN_BASE[ls], LEN_EXTRA[ls])
+				local ds = distance <= 256 and
+					distance_symbol[distance - 1] or
+					distance_symbol[256 + rshift(distance - 1, 7)]
+				put_bits(dist_codes[ds], dist_lengths[ds])
+				put_bits(distance - DIST_BASE[ds], DIST_EXTRA[ds])
+			end
+		end
+
+		put_bits(lit_codes[256], lit_lengths[256])
+	end
+
+	local function flush_block(final)
+		local raw_length = emitted - block_start
+		local stored_chunks = math_max(math_ceil(raw_length / 65535), 1)
+		ensure_capacity(out_pos + raw_length + stored_chunks * 5 + 2048)
+		literal_freq[256] = 1
+		build_lengths(literal_freq, 286, 15, literal_lengths)
+		build_lengths(distance_freq, 30, 15, distance_lengths)
+		local extra_bits = 0
+		local dynamic_bits = 0
+		local fixed_bits = 0
+
+		for i = 0, 285 do
+			local freq = literal_freq[i]
+			dynamic_bits = dynamic_bits + freq * literal_lengths[i]
+			fixed_bits = fixed_bits + freq * fixed_literal_lengths[i]
+
+			if i >= 257 then extra_bits = extra_bits + freq * LEN_EXTRA[i - 257] end
+		end
+
+		for i = 0, 29 do
+			local freq = distance_freq[i]
+			dynamic_bits = dynamic_bits + freq * distance_lengths[i]
+			fixed_bits = fixed_bits + freq * 5
+			extra_bits = extra_bits + freq * DIST_EXTRA[i]
+		end
+
+		local literal_count = 286
+
+		while literal_count > 257 and literal_lengths[literal_count - 1] == 0 do
+			literal_count = literal_count - 1
+		end
+
+		local distance_count = 30
+
+		while distance_count > 1 and distance_lengths[distance_count - 1] == 0 do
+			distance_count = distance_count - 1
+		end
+
+		local sequence = {}
+
+		for i = 0, literal_count - 1 do
+			sequence[i] = literal_lengths[i]
+		end
+
+		for i = 0, distance_count - 1 do
+			sequence[literal_count + i] = distance_lengths[i]
+		end
+
+		local total = literal_count + distance_count
+		local rle_codes = {}
+		local rle_extra = {}
+		local code_length_freq = {}
+
+		for i = 0, 18 do
+			code_length_freq[i] = 0
+		end
+
+		local i = 0
+
+		while i < total do
+			local value = sequence[i]
+			local run = 1
+
+			while i + run < total and sequence[i + run] == value do
+				run = run + 1
+			end
+
+			i = i + run
+
+			if value == 0 then
+				while run >= 11 do
+					local n = math_min(run, 138)
+					rle_codes[#rle_codes + 1] = 18
+					rle_extra[#rle_codes] = n - 11
+					run = run - n
+				end
+
+				if run >= 3 then
+					rle_codes[#rle_codes + 1] = 17
+					rle_extra[#rle_codes] = run - 3
+					run = 0
+				end
+			else
+				rle_codes[#rle_codes + 1] = value
+				rle_extra[#rle_codes] = 0
+				run = run - 1
+
+				while run >= 3 do
+					local n = math_min(run, 6)
+					rle_codes[#rle_codes + 1] = 16
+					rle_extra[#rle_codes] = n - 3
+					run = run - n
+				end
+			end
+
+			for _ = 1, run do
+				rle_codes[#rle_codes + 1] = value
+				rle_extra[#rle_codes] = 0
+			end
+		end
+
+		for k = 1, #rle_codes do
+			code_length_freq[rle_codes[k]] = code_length_freq[rle_codes[k]] + 1
+		end
+
+		build_lengths(code_length_freq, 19, 7, code_length_lengths)
+		local code_length_count = 19
+
+		while
+			code_length_count > 4 and
+			code_length_lengths[CODE_LENGTH_ORDER[code_length_count - 1]] == 0
+		do
+			code_length_count = code_length_count - 1
+		end
+
+		dynamic_bits = dynamic_bits + 3 + 14 + code_length_count * 3 + extra_bits
+
+		for k = 1, #rle_codes do
+			local code = rle_codes[k]
+			dynamic_bits = dynamic_bits + code_length_lengths[code] + (
+					code == 16 and
+					2 or
+					code == 17 and
+					3 or
+					code == 18 and
+					7 or
+					0
+				)
+		end
+
+		fixed_bits = fixed_bits + 3 + extra_bits
+		local stored_bits = (raw_length + stored_chunks * 5) * 8 + 7
+
+		if stored_bits <= dynamic_bits and stored_bits <= fixed_bits then
+			local offset = block_start
+			local remaining = raw_length
+
+			for chunk = 1, stored_chunks do
+				local size = math_min(remaining, 65535)
+				put_bits(chunk == stored_chunks and final or 0, 1)
+				put_bits(0, 2)
+				align_bits()
+				out_buf[out_pos] = band(size, 255)
+				out_buf[out_pos + 1] = rshift(size, 8)
+				out_buf[out_pos + 2] = band(bxor(size, 0xFFFF), 255)
+				out_buf[out_pos + 3] = rshift(bxor(size, 0xFFFF), 8)
+				ffi.copy(out_buf + out_pos + 4, input + offset, size)
+				out_pos = out_pos + 4 + size
+				offset = offset + size
+				remaining = remaining - size
+			end
+		elseif fixed_bits <= dynamic_bits then
+			put_bits(final, 1)
+			put_bits(1, 2)
+			put_symbols(
+				fixed_literal_lengths,
+				fixed_literal_codes,
+				fixed_distance_lengths,
+				fixed_distance_codes
+			)
+		else
+			assign_codes(literal_lengths, 286, literal_codes)
+			assign_codes(distance_lengths, 30, distance_codes)
+			assign_codes(code_length_lengths, 19, code_length_codes)
+			put_bits(final, 1)
+			put_bits(2, 2)
+			put_bits(literal_count - 257, 5)
+			put_bits(distance_count - 1, 5)
+			put_bits(code_length_count - 4, 4)
+
+			for k = 0, code_length_count - 1 do
+				put_bits(code_length_lengths[CODE_LENGTH_ORDER[k]], 3)
+			end
+
+			for k = 1, #rle_codes do
+				local code = rle_codes[k]
+				put_bits(code_length_codes[code], code_length_lengths[code])
+
+				if code == 16 then
+					put_bits(rle_extra[k], 2)
+				elseif code == 17 then
+					put_bits(rle_extra[k], 3)
+				elseif code == 18 then
+					put_bits(rle_extra[k], 7)
+				end
+			end
+
+			put_symbols(literal_lengths, literal_codes, distance_lengths, distance_codes)
+		end
+
+		symbol_count = 0
+		block_start = emitted
+		ffi.fill(literal_freq, 286 * 4, 0)
+		ffi.fill(distance_freq, 30 * 4, 0)
+	end
+
+	local function emit_literal(value)
+		symbol_value[symbol_count] = value
+		symbol_distance[symbol_count] = 0
+		literal_freq[value] = literal_freq[value] + 1
+		symbol_count = symbol_count + 1
+		emitted = emitted + 1
+
+		if symbol_count == SYMBOL_LIMIT then flush_block(0) end
+	end
+
+	local function emit_match(length, distance)
+		symbol_value[symbol_count] = length
+		symbol_distance[symbol_count] = distance
+		local ls = 257 + length_symbol[length]
+		literal_freq[ls] = literal_freq[ls] + 1
+		local ds = distance <= 256 and
+			distance_symbol[distance - 1] or
+			distance_symbol[256 + rshift(distance - 1, 7)]
+		distance_freq[ds] = distance_freq[ds] + 1
+		symbol_count = symbol_count + 1
+		emitted = emitted + length
+
+		if symbol_count == SYMBOL_LIMIT then flush_block(0) end
+	end
+
+	function deflate.Encode(data, length, min_match)
+		input = data
+		out_cap = math_floor(length / 2) + 4096
+		out_buf = uint8_array(out_cap)
+		out_buf[0] = 0x78
+		out_buf[1] = 0x9C
+		out_pos = 2
+		bit_buf = 0
+		bit_count = 0
+		symbol_count = 0
+		block_start = 0
+		emitted = 0
+		ffi.fill(head, HASH_SIZE * 4, 0xFF)
+		ffi.fill(literal_freq, 286 * 4, 0)
+		ffi.fill(distance_freq, 30 * 4, 0)
+		local pos = 0
+
+		while pos < length do
+			local match_length = 0
+			local distance = 0
+
+			if pos + 2 < length then
+				local h = band(bxor(lshift(data[pos], 10), lshift(data[pos + 1], 5), data[pos + 2]), HASH_MASK)
+				local candidate = head[h]
+				head[h] = pos
+
+				if candidate >= 0 and pos - candidate <= WINDOW_SIZE then
+					local max_length = math_min(258, length - pos)
+					local n = 0
+
+					while n < max_length and data[candidate + n] == data[pos + n] do
+						n = n + 1
+					end
+
+					if n >= min_match and not (n == 3 and pos - candidate > TOO_FAR) then
+						match_length = n
+						distance = pos - candidate
+					end
+				end
+			end
+
+			if match_length > 0 then
+				emit_match(match_length, distance)
+
+				for p = pos + 1, math_min(pos + match_length - 1, length - 3) do
+					head[band(bxor(lshift(data[p], 10), lshift(data[p + 1], 5), data[p + 2]), HASH_MASK)] = p
+				end
+
+				pos = pos + match_length
+			else
+				emit_literal(data[pos])
+				pos = pos + 1
+			end
+		end
+
+		flush_block(1)
+		align_bits()
+		ensure_capacity(out_pos + 4)
+		local adler = deflate.Adler32(data, length)
+		out_buf[out_pos] = band(rshift(adler, 24), 255)
+		out_buf[out_pos + 1] = band(rshift(adler, 16), 255)
+		out_buf[out_pos + 2] = band(rshift(adler, 8), 255)
+		out_buf[out_pos + 3] = band(adler, 255)
+		local str = ffi.string(out_buf, out_pos + 4)
+		out_buf = nil
+		input = nil
+		return str
+	end
+end
+
 deflate.thread_job = [[
 	local input = ...
 	local ffi = require("ffi")
