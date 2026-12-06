@@ -1,3 +1,4 @@
+local assets = import("goluwa/assets.lua")
 local codec = import("goluwa/codec.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local vfs = import("goluwa/vfs.lua")
@@ -169,6 +170,10 @@ end)
 
 Material.RegisterOverrideLoader(".mat", function(path)
 	return nil, assert(material_file.Load(path))
+end)
+
+Material.RegisterOverrideLoader(".lua", function(path)
+	return nil, assert(assets.GetMaterial(path))
 end)
 
 return material_file
