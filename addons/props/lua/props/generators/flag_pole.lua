@@ -2,7 +2,7 @@ local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local flags = import("lua/props/flags.lua")
-local sin, pi = math.sin, math.pi
+local sin = math.sin
 props.AddGenerator(
 	"flag_pole",
 	{
@@ -15,8 +15,8 @@ props.AddGenerator(
 			radius = 0.012,
 			size = {0.9, 0.6},
 			spread = 18,
-			folds = 3,
-			fold_depth = 0.03,
+			columns = 18,
+			rows = 12,
 			material = "flag_vietnam",
 			pole_material = "metal_polished",
 			bracket_material = "metal_rusty",
@@ -56,28 +56,24 @@ props.AddGenerator(
 			collision:Tube({0, 0, -0.02}, {tx, ty, tz}, r * 1.5)
 			collision:Box(0, 0, -0.005, 0.07, 0.12, 0.01)
 			local width, height = config.size[1], config.size[2]
-			local shift = rng:Range(0, pi * 2)
-			local phase = rng:Range(0, 1)
 			local side = rng:Sign()
 			local top = length - 0.04
 
-			cloth:Patch(
-				16,
-				10,
-				function(sv, t)
-					local hx, hy, hz = along(top - t * height)
-					local fold = config.fold_depth * sin(pi * 2 * config.folds * sv + shift) * (0.2 + 0.8 * sv)
-					local angle = math.rad(config.spread) * (1 - 0.4 * sv)
-					return hx + side * sv * width * sin(angle),
-					hy - sv * width * math.cos(angle),
-					hz + fold,
-					side > 0 and sv or 1 - sv,
-					t
-				end,
-				function(sv)
-					return sv ^ 1.3, phase, 1 - 0.7 * sv
-				end
-			)
+			cloth:Patch(config.columns, config.rows, function(sv, t)
+				local hx, hy, hz = along(top - t * height)
+				local angle = math.rad(config.spread) * (1 - 0.4 * sv)
+				return hx + side * sv * width * sin(angle),
+				hy - sv * width * math.cos(angle),
+				hz,
+				side > 0 and sv or 1 - sv,
+				t
+			end)
+
+			local pins = {}
+
+			for j = 0, config.rows do
+				pins[j + 1] = {along(top - j / config.rows * height)}
+			end
 
 			return {
 				{
@@ -89,10 +85,11 @@ props.AddGenerator(
 					material = props.GetMaterial(config.bracket_material, config.age),
 				},
 				{
-					mesh = cloth:Build{name = "props_flag_pole_cloth"},
+					mesh = cloth:Build{name = "props_flag_pole_cloth", static = true},
 					material = props.GetMaterial(config.material, config.age),
 				},
 				physics = collision:Build(flags.CLOTH),
+				cloth = {sheets = {3}, pins = pins},
 			}
 		end,
 	}

@@ -2,7 +2,6 @@ local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local flags = import("lua/props/flags.lua")
-local sin, pi = math.sin, math.pi
 props.AddGenerator(
 	"flag",
 	{
@@ -12,8 +11,8 @@ props.AddGenerator(
 			age = 0,
 			size = {1.2, 0.8},
 			sag = 0.04,
-			folds = 4,
-			fold_depth = 0.035,
+			columns = 24,
+			rows = 16,
 			cord = 0.003,
 			material = "flag_vietnam",
 			cord_material = "rope_flags",
@@ -22,24 +21,21 @@ props.AddGenerator(
 		build = function(config, rng)
 			local cloth, cord = MeshBuilder.New(), MeshBuilder.New()
 			local width, height = config.size[1], config.size[2]
-			local shift = rng:Range(0, pi * 2)
-			local phase = rng:Range(0, 1)
 
 			local function top(s)
 				return height - config.sag * 4 * s * (1 - s)
 			end
 
-			cloth:Patch(
-				24,
-				16,
-				function(s, t)
-					local fold = config.fold_depth * sin(pi * 2 * config.folds * s + shift) * (0.2 + 0.8 * t)
-					return (s - 0.5) * width, top(s) * (1 - t), fold, s, t
-				end,
-				function(s, t)
-					return t ^ 1.3, phase, 1 - 0.6 * t
-				end
-			)
+			cloth:Patch(config.columns, config.rows, function(s, t)
+				return (s - 0.5) * width, top(s) * (1 - t), 0, s, t
+			end)
+
+			local pins = {}
+
+			for i = 0, config.columns do
+				local s = i / config.columns
+				pins[#pins + 1] = {(s - 0.5) * width, top(s), 0}
+			end
 
 			local path = {}
 
@@ -52,25 +48,27 @@ props.AddGenerator(
 					top(math.clamp(s, 0, 1)) + config.cord,
 					0,
 					config.cord,
-					0,
-					phase,
-					1,
 				}
 			end
 
 			cord:Tube(path, {sides = 5, v_length = config.tile})
 			local collision = Collision.New()
-			collision:Box(0, height / 2, 0, width, height, 0.03)
+			collision:Tube(
+				{-0.6 * width, height + config.cord, 0},
+				{0.6 * width, height + config.cord, 0},
+				0.01
+			)
 			return {
 				{
-					mesh = cloth:Build{name = "props_flag"},
+					mesh = cloth:Build{name = "props_flag", static = true},
 					material = props.GetMaterial(config.material, config.age),
 				},
 				{
-					mesh = cord:Build{name = "props_flag_cord"},
+					mesh = cord:Build{name = "props_flag_cord", static = true},
 					material = props.GetMaterial(config.cord_material, config.age),
 				},
 				physics = collision:Build(flags.CLOTH),
+				cloth = {sheets = {1}, pins = pins},
 			}
 		end,
 	}

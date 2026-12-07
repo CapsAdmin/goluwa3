@@ -337,11 +337,6 @@ do
 		SpecularMultiplier = 0.3,
 		DoubleSided = true,
 		DiffuseTransmission = 0.35,
-		DetailBending = "leaves",
-		BendDetailFrequency = 1,
-		BendDetailLeafAmplitude = 0.08,
-		BendDetailBranchAmplitude = 0.15,
-		BendDetailPhase = 3,
 	}
 	surface("flag", {seed = 80}, {name = "flag_vietnam", config = FLAG, surface = "carpet"})
 	surface(
