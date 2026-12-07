@@ -468,7 +468,7 @@ local RAY_GLSL = [[
 ]]
 
 local function write_target_size(block)
-	local target = get_attachment("lens_ghosts", 1)()
+	local target = render3d.pipelines.lens_ghosts:GetFramebuffer():GetAttachment(1)
 	block.target_size[0] = target:GetWidth()
 	block.target_size[1] = target:GetHeight()
 end
@@ -649,6 +649,7 @@ end
 lens_flare.psf_passes = {
 	psf_pass{
 		Name = "lens_vignette",
+		LocalSize = {x = 8, y = 8, z = 1},
 		IsEnabled = function()
 			local built = lens_flare.GetLens()
 			return built ~= nil and not lens_flare.IsVignetteReady(built)
@@ -755,6 +756,7 @@ lens_flare.psf_passes = {
 	},
 	psf_pass{
 		Name = "lens_psf_field",
+		LocalSize = {x = 8, y = 8, z = 1},
 		groups = function()
 			return eye_psf.GRID / 8, eye_psf.GRID / 8
 		end,
@@ -868,6 +870,7 @@ lens_flare.psf_passes = {
 	fft_pass("lens_psf_columns", true),
 	psf_pass{
 		Name = "lens_psf_polar",
+		LocalSize = {x = 8, y = 8, z = 1},
 		groups = function()
 			return eye_psf.ANGLES / 8, math.ceil(eye_psf.RADII / 8)
 		end,
