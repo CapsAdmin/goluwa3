@@ -808,6 +808,130 @@ Surface surface_at(vec2 uv) {
 	}
 )
 textures.AddKind(
+	"pinnate",
+	{
+		cutout = true,
+		width = 2048,
+		height = 512,
+		defaults = {
+			atlas = 4,
+			leaves = 3,
+			leaf_length = 0.72,
+			leaf_spread = 0.55,
+			twig_length = 0.12,
+			leaflets = 11,
+			leaflet_length = 0.15,
+			leaflet_width = 0.075,
+			leaflet_angle = 0.95,
+			alternate = 0.5,
+			curl = 0.12,
+			tip = 1.1,
+			rachis_width = 0.005,
+			veins = 7,
+			color_dark = {0.1, 0.24, 0.05},
+			color_light = {0.28, 0.44, 0.1},
+			color_vein = {0.36, 0.48, 0.18},
+			color_rachis = {0.3, 0.34, 0.14},
+			color_twig = {0.32, 0.26, 0.18},
+			color_old = {0.62, 0.55, 0.14},
+			old = 0.06,
+			roughness = 0.45,
+			bump = 0.004,
+		},
+		glsl = [[
+vec2 rotate(vec2 v, float a) {
+	return vec2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a));
+}
+
+void draw_leaflet(inout Canvas canvas, vec2 p, vec2 base, vec2 dir, float len, float width, float side, int id, float pixel) {
+	vec2 d = p - base;
+	vec2 across = vec2(-dir.y, dir.x);
+	float s = dot(d, dir);
+
+	if (s < -0.005 || s > len * 1.02) return;
+
+	float x = clamp(s / len, 0.0, 1.0);
+	float a = dot(d, across) + side * CURL * len * x * x;
+
+	if (abs(a) > width) return;
+
+	float stalk = 0.06;
+	float b = 0.5;
+	float c = TIP;
+	float peak = pow(b / (b + c), b) * pow(c / (b + c), c);
+	float xs = clamp((x - stalk) / (1.0 - stalk), 0.0, 1.0);
+	float half_width = width * 0.5 * pow(xs, b) * pow(1.0 - xs, c) / peak;
+	float blade = coverage((half_width - abs(a)) / pixel) * step(stalk, x);
+	float petiolule = coverage((RACHIS_WIDTH * 0.35 - abs(a)) / pixel) * step(0.0, s) * step(x, stalk + 0.02);
+
+	if (petiolule > 0.0) paint(canvas, COLOR_RACHIS, petiolule, 0.6, ROUGHNESS + 0.1, 0.3);
+
+	if (blade <= 0.0) return;
+
+	float rel = abs(a) / max(half_width, 1e-5);
+	float tone = rand(id, 2);
+	vec3 color = mix(COLOR_DARK, COLOR_LIGHT, 0.25 + 0.45 * tone + 0.2 * x);
+
+	if (rand(id, 5) < OLD) color = mix(color, COLOR_OLD, 0.5 + 0.4 * rand(id, 6));
+
+	float midrib = 1.0 - smoothstep(0.0, RACHIS_WIDTH * 0.35, abs(a));
+	float vein = smoothstep(0.82, 0.96, abs(fract(x * VEINS - rel * 0.9) - 0.5) * 2.0);
+	vein *= step(0.12, rel) * (1.0 - rel) * 0.5;
+	color = mix(color, COLOR_VEIN, max(midrib * 0.6, vein * 0.35));
+	color *= mix(1.0, 0.82, rel * rel);
+	paint(canvas, color, blade, 0.62 - rel * rel * 0.3 - midrib * 0.08 - vein * 0.04, ROUGHNESS + rel * 0.05, 1.0);
+}
+
+Surface surface_at(vec2 uv) {
+	int tile = int(floor(uv.x * ATLAS));
+	vec2 p = vec2(fract(uv.x * ATLAS), uv.y);
+	float pixel = 1.0 / SIZE.y;
+	int stream = tile * 211;
+	Canvas canvas = canvas();
+	vec2 base = vec2(0.5, 0.0);
+	vec2 top = vec2(0.5 + (rand(stream, 0) - 0.5) * 0.04, TWIG_LENGTH);
+	vec2 twig = segment(p, base, top);
+	float twig_cover = coverage((RACHIS_WIDTH * 1.5 - twig.x) / pixel);
+
+	if (twig_cover > 0.0) paint(canvas, COLOR_TWIG, twig_cover, 0.7, ROUGHNESS + 0.2, 0.0);
+
+	int pairs = int(LEAFLETS - 1.0) / 2;
+
+	for (int i = 0; i < int(LEAVES); i++) {
+		int id = stream + i * 17 + 1;
+		float spread = LEAVES > 1.0 ? float(i) / (LEAVES - 1.0) * 2.0 - 1.0 : 0.0;
+		vec2 dir = rotate(vec2(0.0, 1.0), spread * LEAF_SPREAD + (rand(id, 0) - 0.5) * 0.2);
+		vec2 start = mix(base, top, mix(0.5, 1.0, rand(id, 1)));
+		float len = LEAF_LENGTH * mix(0.85, 1.0, rand(id, 2)) * (1.0 - 0.3 * abs(spread));
+		float scale = len / LEAF_LENGTH;
+		vec2 rachis = segment(p, start, start + dir * len);
+
+		if (rachis.x > (LEAFLET_LENGTH + LEAFLET_WIDTH) * scale + 0.01) continue;
+
+		float rachis_cover = coverage((RACHIS_WIDTH * (1.0 - 0.5 * rachis.y) - rachis.x) / pixel);
+
+		if (rachis_cover > 0.0) paint(canvas, COLOR_RACHIS, rachis_cover, 0.7, ROUGHNESS + 0.1, 0.3);
+
+		for (int k = 0; k < pairs; k++) {
+			for (int side = 0; side < 2; side++) {
+				float sign_ = side == 0 ? -1.0 : 1.0;
+				int leaflet = id * 31 + k * 2 + side;
+				float t = mix(0.1, 0.86, (float(k) + 0.25 + float(side) * ALTERNATE * 0.5) / float(pairs));
+				float size = scale * mix(0.7, 1.0, sin(3.14159 * mix(0.15, 0.75, t))) * mix(0.9, 1.08, rand(leaflet, 1));
+				vec2 ldir = rotate(dir, sign_ * (LEAFLET_ANGLE + (rand(leaflet, 0) - 0.5) * 0.2));
+				draw_leaflet(canvas, p, start + dir * len * t, ldir, LEAFLET_LENGTH * size, LEAFLET_WIDTH * size, sign_, leaflet, pixel);
+			}
+		}
+
+		draw_leaflet(canvas, p, start + dir * len * 0.97, dir, LEAFLET_LENGTH * scale * 0.95, LEAFLET_WIDTH * scale, 1.0, id * 31 + 99, pixel);
+	}
+
+	return finish(canvas);
+}
+]],
+	}
+)
+textures.AddKind(
 	"panicle",
 	{
 		cutout = true,

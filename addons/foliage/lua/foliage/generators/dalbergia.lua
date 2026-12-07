@@ -1,0 +1,167 @@
+local foliage = import("lua/foliage/foliage.lua")
+local trees = import("lua/foliage/trees.lua")
+foliage.AddGenerator(
+	"dalbergia",
+	{
+		category = "trees",
+		defaults = trees.species{
+			height = {7, 10},
+			trunk_radius = 0.022,
+			flare = 0.35,
+			lean = {2, 8},
+			split = {
+				height = 0.34,
+				count = {3, 4},
+				angle = {22, 42},
+				length = {0.45, 0.55},
+				radius = 0.66,
+			},
+			crown_start = 0.4,
+			crown_shape = "dome",
+			trunk = {
+				segments = 18,
+				sides = 16,
+				taper = 0.35,
+				curve = 0,
+				noise = 2,
+				wander = 10,
+				wander_length = 1.5,
+				gravity = 0,
+				up = 0.05,
+			},
+			levels = {
+				trees.level{
+					count = 8,
+					start = 0.3,
+					length = {0.45, 0.6},
+					angle = {35, 60},
+					noise = 3,
+					wander = 30,
+					wander_length = 1,
+					up = 0.15,
+					radius = 0.55,
+					segments = 14,
+					sides = 10,
+				},
+				trees.level{
+					count = 12,
+					start = 0.2,
+					length = {0.4, 0.6},
+					angle = {40, 65},
+					noise = 5,
+					wander = 40,
+					wander_length = 0.6,
+					gravity = 0.15,
+					up = 0.05,
+					radius = 0.55,
+					segments = 8,
+					sides = 6,
+				},
+				trees.level{
+					count = 8,
+					start = 0.25,
+					length = {0.35, 0.55},
+					angle = {35, 60},
+					noise = 6,
+					gravity = 0.3,
+					radius = 0.6,
+					segments = 4,
+					sides = 4,
+				},
+			},
+			sides_per_meter = 140,
+			bark = "dalbergia_bark",
+			bark_tile = 1,
+			leaves = trees.leaves{
+				material = "dalbergia_leaves",
+				level = 2,
+				density = 6,
+				start = 0.3,
+				size = {0.7, 0.9},
+				droop = 0.25,
+				bend = 0.6,
+				sky_facing = 0.5,
+				sky_outward = 1.1,
+				hull = true,
+			},
+		},
+		build = function(config, rng)
+			return trees.BuildTree(config, rng)
+		end,
+	}
+)
+foliage.AddPreset("trees", "dalbergia_a", "dalbergia", {seed = 1})
+foliage.AddPreset("trees", "dalbergia_b", "dalbergia", {seed = 2, height = {8, 11}})
+foliage.AddPreset(
+	"trees",
+	"dalbergia_young",
+	"dalbergia",
+	{
+		seed = 3,
+		height = {3.6, 4.4},
+		trunk_radius = 0.011,
+		lean = {0, 3},
+		split = {
+			height = 0.55,
+			count = {3, 3},
+			angle = {16, 30},
+			length = {0.34, 0.42},
+			radius = 0.7,
+		},
+		crown_start = 0.55,
+		levels = {
+			trees.level{
+				count = 6,
+				start = 0.3,
+				length = {0.4, 0.55},
+				angle = {30, 50},
+				noise = 3,
+				wander = 20,
+				wander_length = 0.8,
+				up = 0.25,
+				radius = 0.55,
+				segments = 10,
+				sides = 8,
+			},
+			trees.level{
+				count = 8,
+				start = 0.2,
+				length = {0.35, 0.5},
+				angle = {35, 55},
+				noise = 5,
+				gravity = 0.05,
+				up = 0.1,
+				radius = 0.6,
+				segments = 6,
+				sides = 5,
+			},
+		},
+		leaves = trees.leaves{
+			material = "dalbergia_leaves",
+			level = 2,
+			density = 5,
+			start = 0.25,
+			size = {0.55, 0.7},
+			droop = 0.15,
+			bend = 0.6,
+			sky_facing = 0.5,
+			sky_outward = 1.1,
+			hull = true,
+		},
+	}
+)
+foliage.AddPreset(
+	"trees",
+	"dalbergia_whitewash",
+	"dalbergia",
+	{
+		seed = 4,
+		whitewash = {
+			material = "dalbergia_bark_whitewash",
+			height = 1.2,
+			fade = 0.3,
+			wave = 0.12,
+			falloff = 0,
+		},
+	}
+)

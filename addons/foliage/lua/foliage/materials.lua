@@ -447,6 +447,39 @@ end
 
 do
 	local trunk = bark{
+		seed = 46,
+		style = 0,
+		plates_u = 16,
+		plates_v = 3,
+		warp = 0.5,
+		crack_width = 0.18,
+		color_crack = {0.12, 0.1, 0.08},
+		color_bark = {0.36, 0.33, 0.3},
+		color_ridge = {0.5, 0.48, 0.44},
+		lichen = 0.3,
+		color_lichen = {0.5, 0.53, 0.42},
+		roughness = 0.85,
+		bump = 0.015,
+	}
+	add("dalbergia_bark", trunk)
+	add("dalbergia_bark_whitewash", whitewashed(trunk, {whitewash_relief = 0.7}))
+	local shape = {seed = 47}
+	add(
+		"dalbergia_leaves",
+		{
+			textures = {
+				albedo = {"pinnate", shape},
+				normal = {"pinnate", shape},
+				roughness = {"pinnate", shape},
+				transmission = {"pinnate", shape},
+			},
+			material = leaves{DiffuseTransmission = 0.45},
+		}
+	)
+end
+
+do
+	local trunk = bark{
 		seed = 53,
 		style = 5,
 		rings = 14,
