@@ -217,7 +217,8 @@ return RenderPass.RegisterPass{
 				}
 
 				float view_depth = depth > 0.0 ? get_view_depth(uv, depth) : FP16_MAX;
-				vec2 medium = inputs_data.medium_tex != -1 ? textureLod(TEXTURE(inputs_data.medium_tex), uv, 0.0).rg : vec2(0.0);
+				// the sky counts as all medium, but has no surface to hide: its pixels keep the dilated motion of thin geometry in front of it
+				vec2 medium = inputs_data.medium_tex != -1 && depth > 0.0 ? textureLod(TEXTURE(inputs_data.medium_tex), uv, 0.0).rg : vec2(0.0);
 
 				// a pixel that is mostly the fog in front of its surface moves like the fog's light, from about its mean distance, not like the surface behind it: a surface hidden in fog would otherwise show its outline as the history follows it, and its depth edges reject the history of fog that is the same on both sides
 				if (medium.x > 0.0) {
