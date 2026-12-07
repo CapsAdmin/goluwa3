@@ -136,59 +136,20 @@ function surface_overlays.GetKindNames()
 end
 
 do
-	local PASS_PATHS = {"goluwa/render3d/gbuffer/pass.lua", "goluwa/render3d/translucent/pass.lua"}
 	local REBUILD_DELAY = 1.5
-	local rebuild = {active = 0}
+	local surface_rebuild = import("goluwa/render3d/gbuffer/surface_rebuild.lua")
 
-	local function on_rebuild_done()
-		rebuild.active = rebuild.active - 1
-	end
+	event.AddListener("SurfaceRebuildStarted", "surface_overlays", function()
+		surface_overlays.BuildError = nil
+	end)
 
-	local function rebuild_pipelines()
-		local render3d = import("goluwa/render3d/render3d.lua")
-		local passes = {}
-
-		for i, path in ipairs(PASS_PATHS) do
-			import.loaded[path] = nil
-			passes[i] = import(path)
-		end
-
-		for bundle in pairs(render3d.bundles) do
-			local names = {}
-
-			for _, pass in ipairs(passes) do
-				for _, config in ipairs(list.flatten(pass:GetPipelines())) do
-					if bundle.pipelines[config.Name] then names[#names + 1] = config.Name end
-				end
-			end
-
-			for name in pairs(bundle.variants) do
-				names[#names + 1] = name
-			end
-
-			if names[1] then
-				rebuild.active = rebuild.active + 1
-				local ok, err = pcall(render3d.RebuildPipelinesAsync, bundle, names, on_rebuild_done)
-
-				if not ok then
-					rebuild.active = rebuild.active - 1
-					surface_overlays.BuildError = surface_overlays.ParseError(tostring(err))
-					logn("failed to rebuild overlay pipelines: ", surface_overlays.BuildError)
-				end
-			end
-		end
-	end
-
-	event.AddListener("Update", "surface_overlays_rebuild", function()
-		if rebuild.at and system.GetTime() >= rebuild.at and rebuild.active == 0 then
-			rebuild.at = nil
-			surface_overlays.BuildError = nil
-			rebuild_pipelines()
-		end
+	event.AddListener("SurfaceRebuildFailed", "surface_overlays", function(err)
+		surface_overlays.BuildError = surface_overlays.ParseError(err)
+		logn("failed to rebuild overlay pipelines: ", surface_overlays.BuildError)
 	end)
 
 	function surface_overlays.IsRebuilding()
-		return rebuild.at ~= nil or rebuild.active > 0
+		return surface_rebuild.IsRebuilding()
 	end
 
 	function surface_overlays.UpdateKind(name, data)
@@ -222,7 +183,7 @@ do
 			RENDER_3D and
 			render.IsInitialized()
 		then
-			rebuild.at = system.GetTime() + REBUILD_DELAY
+			surface_rebuild.Request(REBUILD_DELAY)
 		end
 	end
 end
