@@ -1,0 +1,83 @@
+return {
+	scene = "examples/render3d/new_quarter",
+	views = {
+		["brick stacks"] = {
+			climate = {
+				wind = Vec3(1.5, 0, 0.8),
+			},
+			ev = 14.500000153056897,
+			fov = 1.2217304763960306,
+			latitude = 5.645037806163769,
+			longitude = 106.070245,
+			note = "the north street west: bricks stacked along the curb, a tarp, a drinks cart and new houses between empty lots",
+			pos = Vec3(-3, 1.6, 21),
+			rot = Quat(-0.00259405756, 0.71361803, 0.0026425404, 0.7005252),
+			time = 1796540393.980153,
+		},
+		corner = {
+			climate = {
+				wind = Vec3(1.5, 0, 0.8),
+			},
+			ev = 14.500000153056897,
+			fov = 1.2217304763960306,
+			latitude = 5.645037806163769,
+			longitude = 106.070245,
+			note = "the corner house's bare side wall over the curve of the road, staked saplings and a pole of cables",
+			pos = Vec3(13, 1.6, -27),
+			rot = Quat(0.021577976, 0.945048244, -0.063739574, 0.31993042),
+			time = 1796540393.980153,
+		},
+		overview = {
+			climate = {
+				wind = Vec3(1.5, 0, 0.8),
+			},
+			ev = 14.500000153056897,
+			fov = 1.0471975511965976,
+			latitude = 5.645037806163769,
+			longitude = 106.070245,
+			note = "the block from above, houses standing alone among overgrown lots",
+			pos = Vec3(28, 28, -55),
+			rot = Quat(-0.06000748, 0.93290687, 0.18453403, 0.3033662),
+			time = 1796540393.980153,
+		},
+		["shop row"] = {
+			climate = {
+				wind = Vec3(1.5, 0, 0.8),
+			},
+			ev = 14.500000153056897,
+			fov = 1.4835298641951802,
+			latitude = 5.645037806163769,
+			longitude = 106.070245,
+			note = "three shop houses side by side, bún riêu with plastic stools, a print shop and a grocery",
+			pos = Vec3(6.5, 1.6, -7),
+			rot = Quat(0.0589238, -0.7046474, 0.0589238, 0.7046474),
+			time = 1796540393.980153,
+		},
+		["south street"] = {
+			climate = {
+				wind = Vec3(1.5, 0, 0.8),
+			},
+			ev = 14.500000153056897,
+			fov = 1.2217304763960306,
+			latitude = 5.645037806163769,
+			longitude = 106.070245,
+			note = "the south street west from the corner, empty lots gone to weeds between the houses",
+			pos = Vec3(2, 1.7, -24.5),
+			rot = Quat(-0.003173092, 0.73411993, 0.0034306584, 0.6790038),
+			time = 1796540393.980153,
+		},
+		["vacant corner"] = {
+			climate = {
+				wind = Vec3(1.5, 0, 0.8),
+			},
+			ev = 14.500000153056897,
+			fov = 1.2217304763960306,
+			latitude = 5.645037806163769,
+			longitude = 106.070245,
+			note = "a vegetable plot and banana clumps on the empty corner lot behind hexagonal pavers",
+			pos = Vec3(9.5, 1.6, 3),
+			rot = Quat(-0.019937683, 0.8545181, 0.032890454, 0.51799564),
+			time = 1796540393.980153,
+		},
+	},
+}
