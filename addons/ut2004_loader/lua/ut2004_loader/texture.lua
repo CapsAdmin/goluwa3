@@ -1,7 +1,10 @@
 local ffi = require("ffi")
 local Texture = import("goluwa/render/texture.lua")
+local bc = import("goluwa/codecs/bc.lua")
 local game = import("lua/ut2004_loader/game.lua")
 local ut_texture = {}
+-- the share of half transparent texels above which alpha is a soft layer (clouds, haze) rather than cut out shapes
+ut_texture.SOFT_ALPHA = 0.2
 ut_texture.FORMATS = {
 	P8 = 0,
 	RGBA7 = 1,
@@ -159,6 +162,75 @@ function ut_texture.Decode(pkg, export)
 		data = data,
 		data_size = total,
 	}
+end
+
+do
+	local ALPHA_FORMATS = {
+		[F.P8] = true,
+		[F.DXT1] = true,
+		[F.DXT3] = true,
+		[F.DXT5] = true,
+		[F.RGBA8] = true,
+	}
+	local STATS_SIZE = 512
+	local stats_cache = {}
+
+	-- how a texture's alpha is spread, from a small mip: coverage is the mean alpha, soft the share of
+	-- texels that are neither clear nor opaque (gradients and haze rather than cut out shapes)
+	function ut_texture.GetAlphaStats(pkg, export)
+		local key = pkg.path .. ":" .. export.index
+
+		if stats_cache[key] then return stats_cache[key] end
+
+		local props = pkg:ReadExport(export)
+		local format = props.Format or F.P8
+		local stats = {has_alpha = false, coverage = 1, soft = 0}
+
+		if ALPHA_FORMATS[format] and (format ~= F.P8 or props.bMasked) then
+			local mips = ut_texture.ReadMips(pkg, export)
+			local mip = mips[1]
+
+			for _, candidate in ipairs(mips) do
+				if candidate.size > 0 and candidate.width >= 4 and candidate.height >= 4 then
+					mip = candidate
+				end
+
+				if mip.width <= STATS_SIZE and mip.size > 0 then break end
+			end
+
+			local rgba = BLOCK_FORMATS[format] and
+				bc.Decode(BLOCK_FORMATS[format][1]:match("^(bc%d)"), pkg.reader.ptr + mip.offset, mip.width, mip.height) or
+				expand_mip(
+					pkg,
+					format,
+					mip,
+					format == F.P8 and ut_texture.ReadPalette(game.ResolveObject(pkg, props.Palette)),
+					props.bMasked == true
+				)
+			local count = mip.width * mip.height
+			local sum, soft = 0, 0
+
+			for i = 0, count - 1 do
+				local a = rgba[i * 4 + 3]
+				sum = sum + a
+
+				if a > 25 and a < 230 then soft = soft + 1 end
+			end
+
+			stats.coverage = sum / (count * 255)
+			stats.soft = soft / count
+			stats.has_alpha = stats.coverage < 0.999
+		end
+
+		stats_cache[key] = stats
+		return stats
+	end
+end
+
+-- a texture whose alpha cuts out shapes (foliage, silhouettes, grates) rather than fading
+function ut_texture.IsCutout(pkg, export)
+	local stats = ut_texture.GetAlphaStats(pkg, export)
+	return stats.has_alpha and stats.soft < ut_texture.SOFT_ALPHA
 end
 
 local cache = {}

@@ -11,10 +11,12 @@ ut_material.ROUGHNESS = 0.8
 ut_material.DEFAULT_DETAIL_SCALE = 8
 ut_material.MICRO_DETAIL_NORMAL = 1
 ut_material.MICRO_DETAIL_ROUGHNESS = 0.2
+ut_material.CUTOUT_ALPHA_REF = 96
+-- UE2's translucent is additive (FB_Translucent and OB_Translucent), alpha blending is FB_AlphaBlend
 local OUTPUT_BLENDING = {
 	[1] = "masked",
 	[2] = "modulate",
-	[3] = "translucent",
+	[3] = "additive",
 	[4] = "invisible",
 	[5] = "additive",
 	[6] = "modulate",
@@ -67,8 +69,14 @@ local function node_of(desc, pkg, index, depth)
 
 		if props.OutputBlending and OUTPUT_BLENDING[props.OutputBlending] then
 			desc.blending = desc.blending or OUTPUT_BLENDING[props.OutputBlending]
-		elseif props.Opacity then
-			desc.blending = desc.blending or "masked"
+		elseif props.Opacity and not desc.blending then
+			-- an opacity over normal output blends; one that only cuts shapes out is drawn alpha tested
+			local opacity = compose.FirstTexture(desc.opacity)
+			desc.blending = opacity and
+				not ut_texture.IsCutout(opacity.pkg, opacity.export)
+				and
+				"translucent" or
+				"masked"
 		end
 
 		if props.Specular and desc.specular == nil then
@@ -100,9 +108,19 @@ local function node_of(desc, pkg, index, depth)
 		return nil
 	elseif class == "FinalBlend" then
 		local blending = FRAMEBUFFER_BLENDING[props.FrameBufferBlending or 0]
+		local alpha_ref = props.AlphaRef or 0
 
-		if props.AlphaTest and (blending == nil or blending == "translucent") then
+		-- the alpha test drops texels at or below AlphaRef; over a blend a low one only trims the faint edge
+		if
+			props.AlphaTest and
+			(
+				blending == nil or
+				blending == "translucent" and
+				alpha_ref >= ut_material.CUTOUT_ALPHA_REF
+			)
+		then
 			blending = "masked"
+			desc.alpha_cutoff = desc.alpha_cutoff or math.max(alpha_ref, 1) / 255
 		end
 
 		desc.blending = desc.blending or blending
@@ -213,6 +231,13 @@ function ut_material.Build(desc)
 	end
 
 	if desc.blending == "masked" then
+		material:SetAlphaMode("MASK")
+		material:SetAlphaCutoff(desc.alpha_cutoff or 0.5)
+	elseif
+		desc.blending == "alpha_texture" and
+		desc.texture and
+		ut_texture.IsCutout(desc.texture.pkg, desc.texture.export)
+	then
 		material:SetAlphaMode("MASK")
 		material:SetAlphaCutoff(0.5)
 	elseif desc.blending == "translucent" or desc.blending == "alpha_texture" then
