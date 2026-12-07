@@ -246,11 +246,21 @@ function model_file.Serialize(model)
 	return MAGIC .. u32(#text) .. text .. table.concat(blobs)
 end
 
-function model_file.Read(data)
+local function read_header(data)
 	assert(data:sub(1, 4) == MAGIC, "not a model file")
 	local b1, b2, b3, b4 = data:byte(5, 8)
 	local header_length = b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
-	local header = assert(codec.Decode("luadata", data:sub(9, 8 + header_length)))
+	return assert(codec.Decode("luadata", data:sub(9, 8 + header_length))),
+	header_length
+end
+
+function model_file.IsCompatible(data)
+	local header = read_header(data)
+	return header.version == VERSION and header.vertex_stride == vertex_layout.Stride
+end
+
+function model_file.Read(data)
+	local header, header_length = read_header(data)
 	assert(
 		header.version == VERSION,
 		"unsupported model file version " .. tostring(header.version)

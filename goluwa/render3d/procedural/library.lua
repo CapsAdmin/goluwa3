@@ -272,6 +272,8 @@ function library.New(namespace)
 	end
 
 	local function read_model(data, key)
+		if not model_file.IsCompatible(data) then return nil end
+
 		local header, reader = model_file.Read(data)
 
 		if not is_current(header.extra, key) then return nil end
