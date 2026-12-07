@@ -78,7 +78,7 @@ props.AddGenerator(
 						local x, y, z = rope(t0 + along * s)
 						local fold = config.fold_depth * sin(pi * 2 * config.folds * s + shift) * t
 						return x + nx * fold,
-						y - config.rope - config.droop * 4 * s * (1 - s) - t * height,
+						y - config.droop * 4 * s * (1 - s) - t * height,
 						z + nz * fold,
 						s,
 						t
