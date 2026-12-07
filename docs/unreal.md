@@ -1,0 +1,23 @@
+# Unreal Engine projects
+
+`addons/unreal_loader` loads Unreal editor projects (uncooked `.umap`/`.uasset`, UE 4.0 to 5.x) put under `addons/unreal_loader/scenes/<project>/Content/`. Load a map with `map unreal:<name>` (`SunTemple`, `Demo`, or the full id `<project dir>/<path under Content>`). Only what matters for rendering is read: static meshes, materials, textures, point/spot lights, the sun direction, player starts. Blueprint logic, matinee, particles, skeletal meshes, landscapes, decals, foliage and BSP are not loaded.
+
+## Layout
+
+- `package.lua`: package summary, name/import/export tables, tagged properties, UE4 bulk data (zlib chunks) and UE5 payloads (the package trailer's FCompressedBuffers, found by their magic). Version gates follow the package's UE4/UE5 object versions; old (pre 4.8) struct arrays have no inner tag and are parsed by shape.
+- `project.lua`: `/Game/...` to files, package cache, import resolution.
+- `level.lua`: components with template inheritance (a missing property comes from the component's template export, which may be in a blueprint package), UE transform composition (`AttachParent`), streamed sublevels.
+- `static_mesh.lua`: UE4 `FRawMesh` source bulk data; UE5 goes through `mesh_description.lua` (the element/attribute containers up to the triangles) into the same raw layout.
+- `oodle.lua`: Oodle Kraken decoder (Huffman, RLE and recursive entropy blocks; TANS and multi array blocks are not implemented and error).
+- `material.lua`, `material_graph.lua`: a material graph compiles to one program whose code only depends on the graph's shape: every number is a param slot (`UE_PARAM(i)`), textures are slots (`ue_sample_N`) and uv sets are `UE_UV(k)`, so instances of one parent share a program. It runs live as a surface program (see [render3d-pipeline.md](render3d-pipeline.md), Surface programs) with block compressed copies of its sources (`storage/cache/unreal_textures/`), and is also baked in uv0 space with `texture_compress.Recompress` into `storage/cache/unreal_materials/` as the fallback textures (shadows, ray hits, translucency, while its pipeline compiles). Instance parameters override the parent graph's; static switches change the shape. Constant outputs become material multipliers.
+- `texture.lua`, `texture_decode.lua`: texture sources (PNG or raw) are decoded on worker threads into lossless mipped GPU textures that the bakes sample.
+
+## Conventions
+
+- UE is left handed, X forward, Y right, Z up, centimeters: engine = `(y, z, -x) * 0.01`. This is a mirror, so mesh winding is swapped and a mirrored component's determinant goes into `scale.x` (`units.ToEngineTransform`).
+- Tangents are rebuilt from uv0 with `vertex_math.BuildTangents`; UE (DirectX) normal maps then need no green flip. Unreal also uses the uv0 tangent frame for normal maps sampled through other uv sets.
+- PNG compressed `TSF_BGRA8` sources store the bytes as BGRA: swap red and blue after decoding.
+- A normal input that only takes two channels gets its z rebuilt.
+- Light intensity: inverse squared lights are lumens. Old unitless lights (`bUseInverseSquaredFalloff = false`) are matched to an inverse square light at half the attenuation radius; this is an approximation.
+- Graph nodes that need more than the uv sets (vertex color, world position, fresnel, time, camera) become constants; material functions from `/Engine` pass their first input through. Expect differences on materials that depend on them.
+- A failing material bake is logged and the material falls back to constants; delete `storage/cache/unreal_materials/` to rebake after changing the compiler.
