@@ -797,15 +797,16 @@ return RenderPass.RegisterPass{
 				vec3 envelope_max = has_sample ? max(upsampled, mix(previous_envelope_max, upsampled, envelope_reset)) : envelope_reset > 0.5 ? vec3(-FP16_MAX) : previous_envelope_max;
 				vec3 box_low = min(max(box_center - scaled_box_vec, aabb_min), envelope_min);
 				vec3 box_high = max(min(box_center + scaled_box_vec, aabb_max), envelope_max);
-				box_center = (box_low + box_high) * 0.5;
-				scaled_box_vec = (box_high - box_low) * 0.5;
-				vec3 transformed_history = (history - box_center) / max(scaled_box_vec, vec3(1.193e-7));
+				vec3 history_offset = history - box_center;
+				// clip toward the neighbourhood mean with each side's own reach: centring on the middle of the bounds pulls history of either side of an edge toward a mix of both
+				vec3 reach = max(mix(box_center - box_low, box_high - box_center, step(0.0, history_offset)), vec3(1.193e-7));
+				float outside = length(history_offset / reach);
 
-				if (length(transformed_history) > 1.0) {
-					vec3 clamped = normalize(transformed_history) * scaled_box_vec + box_center;
+				if (outside > 1.0) {
+					vec3 clamped = box_center + history_offset / outside;
 					float kept = clamp(max(luma_instability, lock_contribution) * accumulation * (1.0 - disocclusion), 0.0, 1.0);
 					history = mix(clamped, history, kept);
-					linear_blend = mix(linear_blend, 1.0, (1.0 - kept) * (1.0 - 1.0 / length(transformed_history)));
+					linear_blend = mix(linear_blend, 1.0, (1.0 - kept) * (1.0 - 1.0 / outside));
 				}
 
 				history_weight *= float(history_weight > FP16_MIN);
