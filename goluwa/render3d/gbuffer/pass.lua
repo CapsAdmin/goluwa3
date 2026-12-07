@@ -988,21 +988,17 @@ do
 		[scene_draw.SHAPE_NEARER] = "nearer",
 		[scene_draw.SHAPE_IDS] = "ids",
 	}
-	local TERRAIN = shader_features.TERRAIN
 	local FEATURES = shader_features.ALL - shader_features.REFRACTION
+	-- only lean variants are built up front; a variant with features compiles when a row needs it,
+	-- and the row draws through the lean nearer variant (draw.SetVariantKind) until then
 	local prewarm = {
 		scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, 0),
 		scene_draw.GetVariant(scene_draw.SHAPE_RELIEF, 0),
-		scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, shader_features.EXTRA),
-		scene_draw.GetVariant(scene_draw.SHAPE_RELIEF, shader_features.EXTRA),
-		scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, TERRAIN),
-		scene_draw.GetVariant(scene_draw.SHAPE_RELIEF, TERRAIN),
-		scene_draw.GetVariant(scene_draw.SHAPE_NEARER, FEATURES),
+		scene_draw.GetVariant(scene_draw.SHAPE_NEARER, 0),
 	}
 
 	if visibility.enabled then
 		list.insert(prewarm, scene_draw.GetVariant(scene_draw.SHAPE_IDS, 0))
-		list.insert(prewarm, scene_draw.GetVariant(scene_draw.SHAPE_IDS, shader_features.EXTRA))
 	end
 
 	render3d.RegisterPipelineVariants(

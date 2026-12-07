@@ -24,15 +24,40 @@ end
 
 visibility.MAX_CONTEXTS = 1023
 visibility.VERTEX_INDEX_BITS = 21
-visibility.VARIANTS = shader_features.ALL + 1
+-- resolve variants are feature bit sets interned to a small index, see GetBitsIndex
+visibility.VARIANTS = 64
 visibility.KIND_MULTI_DRAW = 0
 visibility.KIND_TESSELLATION = 1
 visibility.KINDS = 2
 visibility.MESH_SHAPES = 4
-visibility.MESH_SETS = visibility.MESH_SHAPES * shader_features.COUNT * 2
+-- the draw variant slots of scene/draw.lua (interned shape and feature bits), two sets each
+visibility.MESH_VARIANTS = 256
+visibility.MESH_SETS = visibility.MESH_VARIANTS * 2
 visibility.TESSELLATION_SET = visibility.MESH_SETS
 visibility.MAX_SETS = visibility.MESH_SETS + 2
 visibility.RING = 4
+
+do
+	local index_of_bits = {}
+	local bits_of_index = {}
+
+	function visibility.GetBitsIndex(bits)
+		local index = index_of_bits[bits]
+
+		if index then return index end
+
+		index = #bits_of_index
+		assert(index < visibility.VARIANTS, "out of visibility resolve variants")
+		bits_of_index[index + 1] = bits
+		index_of_bits[bits] = index
+		return index
+	end
+
+	function visibility.GetIndexBits(index)
+		return bits_of_index[index + 1]
+	end
+end
+
 visibility.CONTEXT_GLSL = [[
 	struct VisibilityContext {
 		uint64_t commands;
@@ -144,7 +169,7 @@ function visibility.AddContext(
 	record.prev_time = atmosphere.GetPreviousWindTime()
 	record.detail_time = atmosphere.GetWindDetailTime()
 	record.prev_detail_time = atmosphere.GetPreviousWindDetailTime()
-	record.variant = pipeline.visibility_bits
+	record.variant = visibility.GetBitsIndex(pipeline.visibility_bits)
 	record.kind = kind or visibility.KIND_MULTI_DRAW
 	record.extra0 = extra0 or 0
 	record.extra1 = extra1 or 0
@@ -310,7 +335,7 @@ do
 	local function build_resolve_shader(bin)
 		local kind = math.floor(bin / (VARIANTS * 2))
 		local animated = math.floor(bin / VARIANTS) % 2 == 1
-		local pass = kinds[kind].build(bin % VARIANTS)
+		local pass = kinds[kind].build(visibility.GetIndexBits(bin % VARIANTS))
 		local vertex = pass.Vertex
 		local fragment = pass.Fragment
 		local record_glsl = model_pipeline.BuildPBRBatchRecordGlsl()
@@ -819,6 +844,8 @@ do
 	end
 
 	function visibility.IsResolveReady(kind, bits)
+		bits = visibility.GetBitsIndex(bits)
+
 		for bin = kind * VARIANTS * 2 + bits, kind * VARIANTS * 2 + (kinds[kind].second_bin_defines and VARIANTS or 0) + bits, VARIANTS do
 			if not render3d.IsPipelineReady(get_resolve_pipeline(bin)) then return false end
 		end
@@ -910,9 +937,9 @@ do
 		gpu_timing.BeginScope(cmd, "visibility_resolve")
 
 		for key in pairs(used_variants) do
-			local kind, bits = math.floor(key / VARIANTS), key % VARIANTS
+			local kind, index = math.floor(key / VARIANTS), key % VARIANTS
 
-			for bin = kind * VARIANTS * 2 + bits, kind * VARIANTS * 2 + (kinds[kind].second_bin_defines and VARIANTS or 0) + bits, VARIANTS do
+			for bin = kind * VARIANTS * 2 + index, kind * VARIANTS * 2 + (kinds[kind].second_bin_defines and VARIANTS or 0) + index, VARIANTS do
 				local resolve = get_resolve_pipeline(bin)
 				resolve:BindStorageImage(cmd, slot + 2, "visibility_ids", ids)
 

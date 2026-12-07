@@ -5,28 +5,27 @@ shader_features.list = {
 	{name = "conditions", define = "SURFACE_CONDITIONS"},
 	{name = "refraction", define = "SURFACE_REFRACTION"},
 }
-shader_features.param_groups = {
-	{
-		name = "extra",
-		features = {
-			"detail",
-			"micro_detail",
-			"displacement",
-			"subsurface",
-			"subsurface_color",
-			"clearcoat",
-			"secondary_specular",
-			"sheen",
-			"specular_tint",
-			"medium",
-			"derived_roughness",
-		},
-	},
-	{
-		name = "grime",
-		features = {"weathering"},
-	},
-}
+-- each uncommon surface feature is a param group of its own, so a variant only compiles the features its
+-- materials move a param of; draw.lua interns the combinations in use, so adding a group costs nothing up front
+shader_features.param_groups = {}
+
+for _, name in ipairs{
+	"detail",
+	"micro_detail",
+	"displacement",
+	"subsurface",
+	"subsurface_color",
+	"clearcoat",
+	"secondary_specular",
+	"sheen",
+	"specular_tint",
+	"medium",
+	"derived_roughness",
+} do
+	shader_features.param_groups[#shader_features.param_groups + 1] = {name = name, features = {name}}
+end
+
+shader_features.param_groups[#shader_features.param_groups + 1] = {name = "grime", features = {"weathering"}}
 shader_features.PARAMS = 0
 local group_of_feature = {}
 

@@ -51,6 +51,7 @@ function test_render.Init3D()
 			},
 		}
 		test_render.render3d_init = true
+		import("goluwa/render3d/scene/draw.lua").SetWaitForVariants(true)
 	end
 end
 

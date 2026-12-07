@@ -30,7 +30,7 @@ draw.SHAPE_RELIEF = 1
 draw.SHAPE_NEARER = 2
 draw.SHAPE_IDS = 3
 local SHAPES = visibility.MESH_SHAPES
-local VARIANTS = SHAPES * shader_features.COUNT
+local VARIANTS = visibility.MESH_VARIANTS
 local GROUPS = VARIANTS * 2
 local ARGS_REMAP = 24
 local CLUSTER_COMMANDS = 32768
@@ -60,16 +60,40 @@ for variant = 0, VARIANTS - 1 do
 	variant_rows[1][variant] = 0
 end
 
-function draw.GetVariant(shape, bits)
-	return shape + SHAPES * bits
-end
+do
+	-- a variant is a slot interned from its shape and feature bits, so only the combinations in use take
+	-- room in the per set buffers and each pipeline holds only what its rows use
+	local shape_of = {}
+	local bits_of = {}
+	local slot_of_key = {}
+	local count = 0
 
-function draw.GetVariantShape(variant)
-	return variant % SHAPES
-end
+	function draw.GetVariant(shape, bits)
+		local key = shape + SHAPES * bits
+		local variant = slot_of_key[key]
 
-function draw.GetVariantBits(variant)
-	return math.floor(variant / SHAPES)
+		if variant then return variant end
+
+		assert(count < VARIANTS, "out of pipeline variant slots")
+		variant = count
+		count = count + 1
+		shape_of[variant] = shape
+		bits_of[variant] = bits
+		slot_of_key[key] = variant
+		return variant
+	end
+
+	function draw.GetVariantShape(variant)
+		return shape_of[variant]
+	end
+
+	function draw.GetVariantBits(variant)
+		return bits_of[variant]
+	end
+
+	function draw.IsVariant(variant)
+		return shape_of[variant] ~= nil
+	end
 end
 
 function draw.SetVariantKind(kind, names, features, shaped)
@@ -77,7 +101,8 @@ function draw.SetVariantKind(kind, names, features, shaped)
 		names = names,
 		features = features,
 		shaped = shaped,
-		full = (shaped and draw.SHAPE_NEARER or draw.SHAPE_PLAIN) + SHAPES * features,
+		-- what a row draws with until its own variant has compiled: no optional features, so no pipeline holds them all
+		full = draw.GetVariant(shaped and draw.SHAPE_NEARER or draw.SHAPE_PLAIN, 0),
 	}
 end
 
@@ -1520,7 +1545,14 @@ local frame_state = {
 	group_counts = {[0] = 0, 0},
 	drawn = {[0] = {}, {}},
 	global_bits = {[0] = 0, 0},
+	unsettled = {[0] = false, false},
 }
+local wait_for_variants = false
+
+-- tests and captures that must see every material as it really draws wait for a variant instead of drawing lean
+function draw.SetWaitForVariants(wait)
+	wait_for_variants = wait
+end
 
 local function is_variant_ready(kind, variant)
 	if variant == kind.full then return true end
@@ -1528,12 +1560,19 @@ local function is_variant_ready(kind, variant)
 	local ready = true
 
 	for _, name in ipairs(kind.names) do
-		if not render3d.IsPipelineReady(render3d.GetPipelineVariant(name, variant)) then
-			ready = false
-		end
+		local pipeline = render3d.GetPipelineVariant(name, variant)
+
+		if wait_for_variants then render3d.WaitPipeline(pipeline) end
+
+		if not render3d.IsPipelineReady(pipeline) then ready = false end
 	end
 
 	return ready
+end
+
+-- false while a drawn row still draws through its kind's lean variant because its own one is compiling
+function draw.IsSettled()
+	return not frame_state.unsettled[0] and not frame_state.unsettled[1]
 end
 
 local function resolve_variants(kind_index, remap, ids_remap)
@@ -1547,6 +1586,7 @@ local function resolve_variants(kind_index, remap, ids_remap)
 		shader_features.CONDITIONS or
 		0
 	frame_state.global_bits[kind_index] = global_bits
+	frame_state.unsettled[kind_index] = false
 
 	for variant = 0, VARIANTS - 1 do
 		local target = kind.full
@@ -1566,7 +1606,11 @@ local function resolve_variants(kind_index, remap, ids_remap)
 					bit.band(bit.bor(draw.GetVariantBits(variant), global_bits), kind.features)
 				)
 
-				if is_variant_ready(kind, wanted) then target = wanted end
+				if is_variant_ready(kind, wanted) then
+					target = wanted
+				else
+					frame_state.unsettled[kind_index] = true
+				end
 			end
 
 			drawn[target] = true

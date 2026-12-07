@@ -1198,11 +1198,7 @@ do
 		render3d.RegisterPipelineVariants(
 			name,
 			{
-				prewarm = {
-					scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, 0),
-					scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, shader_features.REFRACTION),
-					scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, FEATURES),
-				},
+				prewarm = {scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, 0)},
 				label = function(variant)
 					local features = shader_features.GetName(scene_draw.GetVariantBits(variant))
 					return features ~= "" and features or "lean"

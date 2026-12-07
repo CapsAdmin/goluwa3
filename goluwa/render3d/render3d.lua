@@ -831,6 +831,12 @@ function render3d.GetPipelineVariant(name, variant)
 	return bundle.variants[name][variant] or create_pipeline_variant(bundle, name, variant)
 end
 
+function render3d.WaitPipeline(pipeline)
+	local job = pipeline.pipeline and pipeline.pipeline.pipeline.job
+
+	if job then job:Block() end
+end
+
 function render3d.IsPipelineReady(pipeline)
 	if not pipeline.pipeline then return true end
 
