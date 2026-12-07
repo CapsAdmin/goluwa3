@@ -4,7 +4,6 @@ local props = import("lua/props/props.lua")
 local furniture = import("lua/props/furniture.lua")
 local street = import("lua/props/street.lua")
 local exp, floor = math.exp, math.floor
-
 props.AddGenerator(
 	"street_strip",
 	{
@@ -35,6 +34,7 @@ props.AddGenerator(
 			track_width = 0.3,
 			track_clean = 0.25,
 			road_material = "asphalt_worn_dusted",
+			road_uv = "world",
 			curb_material = "concrete_grey",
 			gutter_material = "concrete_grey",
 			sidewalk_material = "paving_paver",
@@ -85,13 +85,17 @@ props.AddGenerator(
 
 				local dip = math.max(street.Noise(x / config.patch_size, z / config.patch_size, seed + 5), 0)
 				local edge = math.min((W / 2 - math.abs(d)) / 0.3, 1)
+				local u, v = x / tile, z / tile
+
+				if config.road_uv == "path" then u, v = d / tile, s * L / tile end
+
 				return x,
 				road_y - (
 						config.rut_depth * math.min(tracks, 1) + config.dip_depth * dip
 					) * edge * config.age,
 				z,
-				x / tile,
-				z / tile
+				u,
+				v
 			end)
 
 			for j = 0, along do
