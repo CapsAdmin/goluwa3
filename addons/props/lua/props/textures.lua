@@ -808,6 +808,108 @@ Surface surface_at(vec2 uv) {
 	}
 )
 textures.AddKind(
+	"thatch",
+	{
+		wrap = true,
+		width = 2048,
+		height = 2048,
+		defaults = {
+			color = {0.55, 0.48, 0.35},
+			color_pale = {0.68, 0.63, 0.5},
+			color_old = {0.36, 0.33, 0.28},
+			color_soil = {0.33, 0.3, 0.26},
+			color_green = {0.36, 0.44, 0.16},
+			color_straw = {0.74, 0.62, 0.34},
+			straw = 0.35,
+			cells = 11,
+			layers = 4,
+			blades = 6,
+			blade_length = 1.1,
+			blade_width = 0.05,
+			lay = 0.6,
+			gaps = 0.25,
+			green = 0.04,
+			blend_soft = 0.25,
+			roughness = 0.85,
+			bump = 0.01,
+		},
+		glsl = [[
+Surface surface_at(vec2 uv);
+
+vec2 blend_at(vec2 uv) {
+	float drift = fbm(uv * 4.0 + 61.0, ivec2(4), 3);
+	return vec2(BLEND_SOFT, clamp(0.75 - surface_at(uv).height * 0.45 + drift * 0.1, 0.0, 1.0));
+}
+
+Surface surface_at(vec2 uv) {
+	float lay_angle = fbm(uv * 2.0 + 3.0, ivec2(2), 3) * 3.0;
+	vec2 base = vec2(cos(lay_angle), sin(lay_angle));
+	float soil_gap = smoothstep(0.55, 0.75, fbm(uv * 5.0 + 17.0, ivec2(5), 4) * 0.5 + 0.5) * GAPS * 2.0;
+	vec3 albedo = COLOR_SOIL * (0.85 + 0.3 * (gnoise(uv * 300.0, ivec2(300)) * 0.5 + 0.5));
+	float height = 0.0;
+	float roughness = 0.95;
+	float mottle = fbm(uv * 3.0 + 29.0, ivec2(3), 4);
+	float weathered = smoothstep(-0.2, 0.5, fbm(uv * 6.0 + 41.0, ivec2(6), 4));
+
+	for (int layer = 0; layer < int(LAYERS); layer++) {
+		float cells = CELLS * (1.0 + float(layer) * 0.37);
+		ivec2 period = ivec2(int(cells));
+		vec2 g = uv * cells;
+		vec2 c = floor(g);
+		float depth = float(layer) / max(LAYERS - 1.0, 1.0);
+
+		for (int y = -1; y <= 1; y++) {
+			for (int x = -1; x <= 1; x++) {
+				ivec2 cell = wrap(ivec2(c) + ivec2(x, y), period);
+
+				for (int k = 0; k < int(BLADES); k++) {
+					ivec2 key = cell * 7 + ivec2(k * 13 + layer * 101, k * 5);
+					vec2 center = c + vec2(x, y) + hash2(key);
+					float a = (hash1(key + ivec2(3, 1)) - 0.5) * 6.2831 * (1.0 - LAY);
+					vec2 dir = vec2(base.x * cos(a) - base.y * sin(a), base.x * sin(a) + base.y * cos(a));
+					float len = BLADE_LENGTH * mix(0.5, 1.2, hash1(key + ivec2(9, 4)));
+					vec2 q = g - center;
+					float along = dot(q, dir);
+
+					if (abs(along) > len) continue;
+
+					vec2 side = vec2(-dir.y, dir.x);
+					float t = along / len * 0.5 + 0.5;
+					float bend = sin(t * 3.14159) * (hash1(key + ivec2(2, 8)) - 0.5) * 0.4;
+					float across = dot(q, side) - bend;
+					float w = BLADE_WIDTH * (1.0 - t * 0.7);
+					float d = abs(across);
+
+					if (d > w) continue;
+
+					float h = 0.25 + depth * 0.6 + (1.0 - d / w) * 0.12;
+
+					if (h > height) {
+						float pick = hash1(key + ivec2(11, 6));
+						float tone = hash1(key + ivec2(1, 13));
+						vec3 c0 = tone < STRAW ? COLOR_STRAW : (tone < STRAW + (1.0 - STRAW) * 0.5 ? COLOR_PALE : COLOR_OLD);
+						c0 = pick < GREEN ? COLOR_GREEN : c0;
+						c0 *= 0.85 + 0.3 * hash1(key + ivec2(17, 2));
+						c0 = mix(c0, COLOR, 0.12);
+						c0 = mix(c0, COLOR_OLD, weathered * 0.3) * (1.0 + mottle * 0.2);
+						c0 *= mix(0.45, 1.0, depth) * (0.85 + 0.3 * t) * (1.0 - (d / w) * 0.25);
+						albedo = c0;
+						height = h;
+						roughness = mix(0.8, 0.65, depth);
+					}
+				}
+			}
+		}
+
+		if (soil_gap > 0.5 && layer >= 1) break;
+	}
+
+	return surface(albedo, 1.0, height, roughness, 0.0);
+}
+]],
+	}
+)
+textures.AddKind(
 	"plaster",
 	{
 		wrap = true,

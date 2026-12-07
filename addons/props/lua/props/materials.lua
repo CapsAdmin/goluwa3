@@ -1330,6 +1330,57 @@ do
 		}
 	)
 
+	local function thatch(name, config)
+		local straw = table.merge(
+			table.copy(config),
+			{
+				color = {0.7, 0.6, 0.38},
+				color_pale = {0.82, 0.74, 0.52},
+				color_old = {0.56, 0.48, 0.34},
+				color_straw = {0.8, 0.66, 0.36},
+				straw = 0.5,
+				green = 0.01,
+			}
+		)
+		props.AddMaterial(
+			name,
+			{
+				textures = {
+					albedo = {"thatch", config},
+					normal = {"thatch", config},
+					roughness = {"thatch", config},
+					albedo2 = {"thatch", straw},
+					normal2 = {"thatch", straw},
+					blend = {"thatch", config},
+				},
+				material = {
+					MetallicMultiplier = 0,
+					SpecularMultiplier = 0.5,
+					SurfaceType = "dirt",
+					Grime = 1,
+					TextureCavity = 1,
+					DecalReceiver = projected_decals.RECEIVE_STATIC,
+				},
+			}
+		)
+	end
+
+	thatch("thatch_dead", {seed = 129})
+	thatch(
+		"thatch_under",
+		{
+			seed = 130,
+			color = {0.5, 0.44, 0.3},
+			color_pale = {0.66, 0.6, 0.42},
+			color_old = {0.36, 0.31, 0.23},
+			color_straw = {0.72, 0.6, 0.32},
+			green = 0.22,
+			gaps = 0.35,
+		}
+	)
+	props.paving.thatch_dead = 1
+	props.paving.thatch_under = 1
+
 	for _, name in ipairs{"soil_garden", "soil_worked", "soil_bed"} do
 		props.paving[name] = 1
 	end
