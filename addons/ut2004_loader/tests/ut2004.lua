@@ -115,3 +115,29 @@ T.Test("ut2004 a one element struct array a byte short leaves the static mesh da
 	T(#mesh.sections)["=="](1)
 	T(#static_mesh.BuildSubmeshes(mesh))["=="](1)
 end)
+
+T.Test("ut2004 ONS-Torlan terrain heights, holes and layers", function()
+	if not game.FindMap("ONS-Torlan") then
+		return T.Unavailable("Unreal Tournament 2004 is not installed")
+	end
+
+	local terrain = import("lua/ut2004_loader/terrain.lua")
+	local pkg = game.LoadPackage("ONS-Torlan")
+	local t = terrain.Read(pkg, pkg:FindExports("TerrainInfo")[1])
+	T(t.width)["=="](128)
+	T(#t.layers)["=="](7)
+	T(t.visibility ~= nil)["=="](true)
+	local starts = pkg:FindExports("PlayerStart")
+	local on_ground = 0
+
+	for _, export in ipairs(starts) do
+		local p = pkg:ReadExport(export).Location
+		local x = math.floor((p.x - t.location.x) / t.scale.x + t.width / 2 + 0.5)
+		local y = math.floor((p.y - t.location.y) / t.scale.y + t.height / 2 + 0.5)
+		local above = p.z - terrain.GetHeight(t, x, y)
+
+		if above > 0 and above < 100 then on_ground = on_ground + 1 end
+	end
+
+	T(on_ground)[">="](#starts * 0.75)
+end)

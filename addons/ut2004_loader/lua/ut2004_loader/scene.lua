@@ -10,6 +10,7 @@ local game = import("lua/ut2004_loader/game.lua")
 local units = import("lua/ut2004_loader/units.lua")
 local model = import("lua/ut2004_loader/model.lua")
 local static_mesh = import("lua/ut2004_loader/static_mesh.lua")
+local terrain = import("lua/ut2004_loader/terrain.lua")
 local ut_material = import("lua/ut2004_loader/material.lua")
 local ut_texture = import("lua/ut2004_loader/texture.lua")
 local ut_scene = {}
@@ -276,6 +277,28 @@ function ut_scene.Load(map, options)
 			elseif missing_name then
 				missing[missing_name] = true
 			end
+		elseif class == "TerrainInfo" then
+			startup.Begin("ut2004 terrain")
+			local ok, err = pcall(function()
+				local chunks = terrain.BuildChunks(terrain.Read(pkg, export))
+				local entity = Entity.New{Name = export.object_name, Parent = root}
+				entity:AddComponent("transform")
+				local visual = entity:AddComponent("visual")
+
+				for i, chunk in ipairs(chunks) do
+					visual:CreatePrimitiveEntity(
+						upload(export.object_name .. "_" .. i, chunk),
+						chunk.material,
+						export.object_name .. "_" .. i
+					)
+				end
+			end)
+
+			if not ok then
+				logf("ut2004: failed to build terrain %s: %s\n", export.object_name, tostring(err))
+			end
+
+			startup.End("ut2004 terrain")
 		elseif class == "PlayerStart" then
 			player_starts[#player_starts + 1] = props
 		elseif is_light(export, props) then

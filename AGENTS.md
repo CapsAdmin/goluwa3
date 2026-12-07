@@ -138,7 +138,7 @@ System specific notes live in `docs/`. Read the relevant file before working in 
 - [docs/terrain-streaming.md](docs/terrain-streaming.md): the Limcore Terrain project (heightmap clipmap, tessellation) and what was taken from it for tiles
 - [docs/crysis.md](docs/crysis.md): Crysis level loading, terrain, vegetation, water, performance
 - [docs/unreal.md](docs/unreal.md): Unreal editor projects (UE4/UE5 packages, Oodle payloads, material graph baking, units)
-- [docs/ut2004.md](docs/ut2004.md): Unreal Tournament 2004 maps (UE2 packages, BSP, static meshes, material chains, units)
+- [docs/ut2004.md](docs/ut2004.md): Unreal Tournament 2004 maps (UE2 packages, BSP, static meshes, terrain layers, material chains, units)
 - [docs/navigation-and-npcs.md](docs/navigation-and-npcs.md): probed-grid pathfinding, NPC prefabs that walk with Source animations, simulation LOD
 - [docs/cloth.md](docs/cloth.md): the gpu cloth solver shared by props (flags, flag strings, `parts.cloth`) and Source 2 character cloth: constraints, wind pressure, colliders and pushers, pins, ropes and stitches
 - [docs/physics.md](docs/physics.md): solver, stress testing, impacts and contacts, buoyancy, Source props, physgun, toolgun and constraint entities, game undo history
