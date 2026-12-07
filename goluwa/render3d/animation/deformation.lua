@@ -5,6 +5,7 @@ local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local vegetation_pushers = import("goluwa/render3d/scatter/vegetation_pushers.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+local WIND_GUST_GLSL = import("goluwa/render3d/sky/wind_gust.lua")
 local deformation = {}
 
 local function get_material()
@@ -248,7 +249,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 		)
 		or
 		"return 0.0;"
-	return [[
+	return WIND_GUST_GLSL .. [[
 
 			struct VegetationChain {
 				vec4 pivot;
@@ -479,8 +480,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				if (vertex_animation.MainBending > 0.0) {
 					vec2 bend = bend_dir * vertex_animation.MainBending;
 
-					float gust_time = anim_time - dot(origin.xz, vertex_animation.BendDirection.xz) / 6.0 + instance_phase * 3.0;
-					float gust = 0.5 * sin(gust_time * 0.71) + 0.3 * sin(gust_time * 1.63 + 1.7) + 0.2 * sin(gust_time * 2.87 + 4.1);
+					float gust = wind_gust(origin.xz, vertex_animation.BendDirection.xz, anim_time + instance_phase * 3.0);
 					float sway_time = anim_time * 6.2832 * 1.2 / sqrt(max(vertex_animation.BendHeight, 0.5)) + instance_phase * 6.2832;
 					float strength = 0.6 + 0.4 * gust;
 					float along = 0.25 * gust + 0.15 * strength * sin(sway_time);
