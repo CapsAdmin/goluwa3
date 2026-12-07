@@ -141,3 +141,22 @@ T.Test("ut2004 ONS-Torlan terrain heights, holes and layers", function()
 
 	T(on_ground)[">="](#starts * 0.75)
 end)
+
+T.Test("ut2004 shaders and combiners describe their masks as expressions", function()
+	if not game.FindMap("DM-Rankin") then
+		return T.Unavailable("Unreal Tournament 2004 is not installed")
+	end
+
+	local pkg = game.LoadPackage("Phobos2_cp")
+	local desc = ut_material.Describe(pkg, pkg:FindExportByPath("HardwareSkins.cp_rustceiling1shad", "Shader"))
+	T(desc.node.texture ~= nil)["=="](true)
+	T(desc.specular)["=="](true)
+	T(desc.specular_mask ~= nil)["=="](true)
+	T(desc.emissive ~= nil)["=="](true)
+	T(desc.emissive_mask ~= nil)["=="](true)
+	pkg = game.LoadPackage("SC_Froth")
+	desc = ut_material.Describe(pkg, pkg:FindExportByPath("Combiner2", "Combiner"))
+	T(desc.node.combine)["=="](5)
+	T(desc.node.mask ~= nil)["=="](true)
+	T(desc.texture ~= nil)["=="](true)
+end)
