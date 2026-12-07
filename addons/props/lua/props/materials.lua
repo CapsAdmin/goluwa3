@@ -882,6 +882,19 @@ for name, clay in pairs{
 		roughness = 0.9,
 		grime = 0.35,
 	},
+	brick_clay = {
+		seed = 106,
+		color = {0.72, 0.37, 0.23},
+		color_chip = {0.8, 0.5, 0.34},
+		color_chip2 = {0.58, 0.28, 0.17},
+		color_chip3 = {0.32, 0.16, 0.1},
+		color_grime = {0.45, 0.4, 0.35},
+		chips = 0.25,
+		small = 260,
+		large = 110,
+		roughness = 0.9,
+		grime = 0.3,
+	},
 	brick = {
 		seed = 105,
 		color = {0.52, 0.22, 0.15},
@@ -899,7 +912,11 @@ for name, clay in pairs{
 	surface(
 		"terrazzo",
 		clay,
-		{name = name, config = PLAIN, surface = name == "brick" and "brick" or "pottery"}
+		{
+			name = name,
+			config = PLAIN,
+			surface = name == "terracotta" and "pottery" or "brick",
+		}
 	)
 end
 

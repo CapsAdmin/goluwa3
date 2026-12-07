@@ -7,6 +7,7 @@ import("lua/props/generators/ac_unit.lua")
 import("lua/props/generators/awning.lua")
 import("lua/props/generators/bench.lua")
 import("lua/props/generators/brick.lua")
+import("lua/props/generators/brick_stack.lua")
 import("lua/props/generators/corrugated_sheet.lua")
 import("lua/props/generators/crate.lua")
 import("lua/props/generators/drain_pipe.lua")
@@ -48,6 +49,7 @@ props.gallery_blocks = {
 	{category = "building", spacing = 4, columns = 6},
 	{category = "garden", spacing = 1.2, columns = 8},
 	{category = "appliance", spacing = 1.2, columns = 6},
+	{category = "construction", spacing = 4, columns = 4},
 }
 props.RegisterAll()
 return props
