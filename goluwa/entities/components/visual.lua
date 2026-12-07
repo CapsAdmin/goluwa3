@@ -1082,8 +1082,12 @@ end)
 function Visual:SetModelPath(path)
 	self.LoadGeneration = (self.LoadGeneration or 0) + 1
 	local load_generation = self.LoadGeneration
+
+	if self.Owner.cloth then self.Owner.cloth:Unbind() end
+
 	self:RemovePrimitives()
 	self.Skeleton = nil
+	self.ModelPrimitives = {}
 	objects.CommitProperty(self, "ModelPath", path)
 	self:SetLoading(true)
 
@@ -1103,6 +1107,11 @@ function Visual:SetModelPath(path)
 			end
 
 			self.Skeleton = data.skeleton
+
+			if data.cloth then
+				local cloth = self.Owner.cloth or self.Owner:AddComponent("cloth")
+				cloth:Bind(data.cloth, self.ModelPrimitives)
+			end
 
 			if self.ModelWeathering ~= data.weathering then
 				self.ModelWeathering = data.weathering
@@ -1147,6 +1156,7 @@ function Visual:SetModelPath(path)
 				data.material,
 				((self.Owner and self.Owner.Name) or "visual") .. "_primitive_" .. primitive_index
 			)
+			self.ModelPrimitives[primitive_index] = primitive_entity.visual_primitive
 
 			if data.position then primitive_entity.transform:SetPosition(data.position) end
 

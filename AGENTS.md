@@ -138,6 +138,7 @@ System specific notes live in `docs/`. Read the relevant file before working in 
 - [docs/terrain-streaming.md](docs/terrain-streaming.md): the Limcore Terrain project (heightmap clipmap, tessellation) and what was taken from it for tiles
 - [docs/crysis.md](docs/crysis.md): Crysis level loading, terrain, vegetation, water, performance
 - [docs/navigation-and-npcs.md](docs/navigation-and-npcs.md): probed-grid pathfinding, NPC prefabs that walk with Source animations, simulation LOD
+- [docs/cloth.md](docs/cloth.md): the gpu cloth solver shared by props (flags, flag strings, `parts.cloth`) and Source 2 character cloth: constraints, wind pressure, colliders and pushers, pins, ropes and stitches
 - [docs/physics.md](docs/physics.md): solver, stress testing, impacts and contacts, buoyancy, Source props, physgun, toolgun and constraint entities, game undo history
 - [docs/boids.md](docs/boids.md): ambient animal flocks from Crysis models (walking, hopping, flying, swimming), the behaviours ported from CryEngine, spawning on Crysis levels
 - [docs/vehicles.md](docs/vehicles.md): car, motorbike, boat and plane (wheel joints, balance, buoyant hull, aerodynamic surfaces), seats, sitting and steering poses, the seat camera

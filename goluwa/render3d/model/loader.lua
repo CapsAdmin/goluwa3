@@ -188,6 +188,7 @@ function model_loader.LoadModel(path, callback, callback2, on_fail, config)
 				end
 
 				out.physics = primitives.physics
+				out.cloth = primitives.cloth
 				out.weathering = primitives.weathering
 				out.planar_card = primitives.planar_card and not primitives.has_planar_card
 				loads:Finish(key, out)
@@ -201,6 +202,7 @@ function model_loader.LoadModel(path, callback, callback2, on_fail, config)
 	end
 
 	assert(not config, "only lua models take a config")
+
 	resource.Download(path, nil, path:ends_with(".mdl")):Then(function(full_path)
 		local out = {}
 		local bad_normal_meshes = 0

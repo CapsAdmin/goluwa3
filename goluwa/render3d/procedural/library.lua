@@ -314,6 +314,7 @@ function library.New(namespace)
 
 		if header.physics then parts.physics = reader.Physics(header.physics) end
 
+		parts.cloth = header.extra.cloth
 		local anchors = header.extra.anchors
 
 		if anchors then
@@ -365,7 +366,12 @@ function library.New(namespace)
 
 			parts = result
 			assert(parts[1], name .. " made nothing")
-			write_model(namespace, path, parts, {key = key, versions = used, anchors = parts.anchors})
+			write_model(
+				namespace,
+				path,
+				parts,
+				{key = key, versions = used, anchors = parts.anchors, cloth = parts.cloth}
+			)
 		end
 
 		self.cache[memory_key] = parts
