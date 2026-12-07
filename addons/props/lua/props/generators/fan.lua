@@ -99,6 +99,7 @@ props.AddGenerator(
 			local h = config.hub
 			hub:Lathe(
 				{
+					{0.0005, -0.012},
 					{h, -0.012},
 					{h, 0.012},
 					{h * 0.85, 0.028},
@@ -120,6 +121,19 @@ props.AddGenerator(
 					{motor_r * 0.92, motor_to - 0.003},
 					{motor_r * 0.6, motor_to},
 					{0.0005, motor_to},
+				},
+				32,
+				tile
+			)
+			facing(frame, first, 1, 0)
+			first = frame.vertex_count
+			local inner, z0 = config.back_hole * radius, config.back_depth * cos(pi / 2 * config.back_hole ^ 2)
+			frame:Lathe(
+				{
+					{motor_r * 0.5, z0 - 0.003},
+					{inner + 0.004, z0 - 0.003},
+					{inner + 0.004, z0 + 0.003},
+					{motor_r * 0.5, z0 + 0.003},
 				},
 				32,
 				tile
@@ -178,8 +192,9 @@ props.AddGenerator(
 			end
 
 			local tilt = math.rad(config.tilt)
-			local head = {0, config.head_y, config.mount == "stand" and -(motor_from + motor_to) / 2 or 0}
 			local ay, az = {0, cos(tilt), sin(tilt)}, {0, -sin(tilt), cos(tilt)}
+			local pivot = config.mount == "stand" and motor_to - 0.04 or 0
+			local head = {0, config.head_y - pivot * az[2], -pivot * az[3]}
 
 			for _, material in ipairs(order) do
 				builders[material]:Transform(0, {1, 0, 0}, ay, az, head)
@@ -241,9 +256,10 @@ props.AddGenerator(
 				frame:Tube({{0, 0.06, 0, pole}, {0, joint, 0, pole}}, {sides = 16, v_length = tile})
 				frame:Lathe(
 					{
+						{pole * 0.9, joint - 0.012},
 						{pole * 1.25, joint - 0.012},
 						{pole * 1.25, joint + 0.01},
-						{pole * 0.8, joint + 0.014},
+						{pole * 0.65, joint + 0.014},
 					},
 					16,
 					tile
@@ -252,7 +268,7 @@ props.AddGenerator(
 					{{0, joint, 0, pole * 0.7}, {0, neck, 0, pole * 0.7}},
 					{sides = 12, v_length = tile}
 				)
-				frame:Box(0, neck + 0.01, 0, 0.045, 0.04, 0.06, 0.006, tile)
+				frame:Box(0, neck + 0.015, 0, 0.045, 0.04, 0.06, 0.006, tile)
 				collision:Tube({0, 0.06, 0}, {0, neck + 0.03, 0}, pole)
 			elseif config.mount == "floor" then
 				local x, hy, tube = radius + 0.03, config.head_y, 0.011
@@ -286,7 +302,7 @@ props.AddGenerator(
 					foot:Box(side * x, tube, -0.14, 0.03, tube * 2, 0.03, 0.006, tile)
 					collision:Tube({side * x, tube, 0.06}, {side * x, tube, -0.15}, tube)
 					frame:Tube(
-						{{side * radius, hy, 0, 0.006}, {side * x, hy, 0, 0.006}},
+						{{side * (radius - 0.002), hy, 0, 0.006}, {side * x, hy, 0, 0.006}},
 						{sides = 8, v_length = tile}
 					)
 					first = frame.vertex_count
@@ -295,14 +311,14 @@ props.AddGenerator(
 						16,
 						tile
 					)
-					frame:Transform(first, {0, 1, 0}, {side, 0, 0}, {0, 0, -side}, {side * (x + tube), hy, 0})
+					frame:Transform(first, {0, 1, 0}, {side, 0, 0}, {0, 0, -side}, {side * (x + tube - 0.002), hy, 0})
 				end
 			elseif config.mount == "wall" then
 				local center = (motor_from + motor_to) / 2
 				local low = place(0, -motor_r, center)
 				local plate_z = motor_to + 0.08
 				local arm_y = low[2] - 0.07
-				frame:Box(low[1], low[2] - 0.015, low[3], 0.04, 0.04, 0.05, 0.006, tile)
+				frame:Box(low[1], low[2] - 0.015, low[3], 0.04, 0.04, 0.04, 0.006, tile)
 				local path = MeshBuilder.RoundCorners({{0, low[2] - 0.02, low[3]}, {0, arm_y, low[3]}, {0, arm_y, plate_z}}, 0.03, 6)
 
 				for _, p in ipairs(path) do
@@ -316,7 +332,7 @@ props.AddGenerator(
 				collision:Tube({0, arm_y, low[3]}, {0, arm_y, plate_z}, 0.012)
 				local cord = part(config.badge_material)
 
-				for _, dx in ipairs{0.02, 0.04} do
+				for _, dx in ipairs{0.02, 0.045} do
 					local top = place(dx, -motor_r * 0.9, center + 0.02)
 					cord:Tube(
 						{{top[1], top[2], top[3], 0.0012}, {top[1], 0.035, top[3], 0.0012}},
