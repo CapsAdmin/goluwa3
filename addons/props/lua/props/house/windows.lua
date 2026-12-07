@@ -156,7 +156,7 @@ function windows.Add(h, o, z, louvered)
 		)
 	end
 
-	if kind ~= "grid" then
+	if kind ~= "grid" and transom - sill > 2 * t + 0.04 then
 		for i = 0, leaves - 1 do
 			local cx = x0 + t / 2 + (i + 0.5) * (width - t) / leaves
 			local leaf = (width - t) / leaves - t
