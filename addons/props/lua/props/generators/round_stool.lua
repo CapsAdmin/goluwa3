@@ -3,7 +3,6 @@ local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local furniture = import("lua/props/furniture.lua")
 local sin, cos, pi = math.sin, math.cos, math.pi
-
 props.AddGenerator(
 	"round_stool",
 	{
@@ -136,7 +135,7 @@ props.AddGenerator(
 							i == steps
 						)
 						and
-						r + 0.0015 or
+						r - 0.0005 or
 						(
 							i % 2 == 0 and
 							sleeve or
