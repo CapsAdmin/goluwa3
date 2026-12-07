@@ -2,7 +2,6 @@ local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local furniture = import("lua/props/furniture.lua")
-
 props.AddGenerator(
 	"bench",
 	{
@@ -34,7 +33,7 @@ props.AddGenerator(
 
 			for i = 0, config.planks - 1 do
 				local z = -config.depth / 2 + plank_depth / 2 + i * (plank_depth + config.gap)
-				local sag = rng:Range(-0.002, 0.002)
+				local sag = rng:Range(-0.004, 0)
 				box(
 					rng:Range(-0.01, 0.01),
 					h + config.plank_thickness / 2 + sag,
