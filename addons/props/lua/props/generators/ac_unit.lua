@@ -27,7 +27,7 @@ props.AddGenerator(
 			body:Box(0, y0 + h / 2, -gap - d / 2, w, h, d, 0.015, 0.3)
 			collision:Box(0, y0 + h / 2, -gap - d / 2, w, h, d)
 			local fx, fy, r = -w * 0.14, y0 + h / 2, config.fan
-			local first = grille:Lathe({{r + 0.01, 0}, {r + 0.01, 0.012}, {0, 0.004}}, 24, 0.3)
+			local first = grille:Lathe({{r + 0.01, -0.003}, {r + 0.01, 0.014}, {r - 0.01, 0.006}, {0, 0.004}}, 24, 0.3)
 			grille:Transform(first, {1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {fx, fy, front - 0.001})
 
 			for ring = 0.05, r, 0.035 do
@@ -44,15 +44,15 @@ props.AddGenerator(
 			for _, angle in ipairs{0, pi / 2} do
 				building.Pipe(
 					grille,
-					{fx - cos(angle) * r, fy - sin(angle) * r, front - 0.014},
-					{fx + cos(angle) * r, fy + sin(angle) * r, front - 0.014},
+					{fx - cos(angle) * (r + 0.012), fy - sin(angle) * (r + 0.012), front - 0.014},
+					{fx + cos(angle) * (r + 0.012), fy + sin(angle) * (r + 0.012), front - 0.014},
 					0.003,
 					4
 				)
 			end
 
 			for y = y0 + 0.08, y0 + h - 0.08, 0.035 do
-				grille:Box(w * 0.3, y, front - 0.004, w * 0.28, 0.012, 0.008, 0.002, 0.3)
+				grille:Box(w * 0.31, y, front - 0.003, w * 0.28, 0.012, 0.008, 0.002, 0.3)
 			end
 
 			for _, side in ipairs{-1, 1} do
