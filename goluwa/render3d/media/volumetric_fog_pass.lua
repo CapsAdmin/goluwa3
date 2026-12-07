@@ -14,6 +14,7 @@ local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local ibl = import("goluwa/render3d/lighting/ibl.lua")
 local gi = import("goluwa/render3d/lighting/gi.lua")
 local froxel_fog = import("goluwa/render3d/media/froxel_fog.lua")
+local blur = import("goluwa/render/blur.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
@@ -1138,105 +1139,14 @@ local integrate_pass = {
 	]],
 }
 
--- box averages of a froxel column texture, a level per power of two, laid out like a mip chain in one texture: level 1 right of level 0, each further level below the last. every level reads each source texel once
 local function pyramid_pass(name, key, is_enabled)
 	return {
 		Name = name,
 		ComputePass = true,
 		IsEnabled = is_enabled,
-		StorageImages = {
-			{
-				Name = "out_pyramid",
-				Format = "rgba16f",
-				Access = "writeonly",
-				Type = "image2D",
-				DstStage = "fragment",
-				GetTexture = function()
-					return froxels[key .. "_pyramid"]
-				end,
-			},
-		},
-		SampledImages = {
-			{
-				Name = "source",
-				GetDescriptor = function()
-					return {froxels[key]:GetView(), froxels.depth_sampler}
-				end,
-			},
-		},
-		UniformBuffers = {
-			{
-				Name = "pyramid_data",
-				Block = {{"size", "vec2"}},
-				Write = function(self, block)
-					block.size[0] = froxels.width
-					block.size[1] = froxels.height
-					return block
-				end,
-			},
-		},
-		OnDraw = function(self, cmd, fb, frame, desc)
-			self:UploadConstants()
-			self.pipeline:DispatchForSize(
-				cmd,
-				froxels[key .. "_pyramid"]:GetWidth(),
-				froxels[key .. "_pyramid"]:GetHeight(),
-				1,
-				desc,
-				self.dynamic_offsets
-			)
+		OnDraw = function(self, cmd)
+			froxels[key .. "_pyramid"]:Build(cmd, froxels[key])
 		end,
-		Shader = "const int HALO_PYRAMID_MARGIN = " .. froxel_fog.HALO_PYRAMID_MARGIN .. ";\n" .. [[
-		void main() {
-			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-			ivec2 size = ivec2(pyramid_data.size);
-
-			if (p.x >= size.x + (size.x + 1) / 2 || p.y >= size.y + HALO_PYRAMID_MARGIN) return;
-
-			if (p.x < size.x && p.y >= size.y) return;
-
-			if (p.x < size.x) {
-				imageStore(out_pyramid, p, texelFetch(source, p, 0));
-				return;
-			}
-
-			int x = p.x - size.x;
-			int y = p.y;
-			int level = 1;
-			ivec2 level_size = (size + 1) / 2;
-
-			while (y >= level_size.y && level < 12) {
-				y -= level_size.y;
-				level++;
-				level_size = (size + (1 << level) - 1) >> level;
-			}
-
-			if (x >= level_size.x || y >= level_size.y || level_size.x < 1) {
-				imageStore(out_pyramid, p, vec4(0.0));
-				return;
-			}
-
-			int block = 1 << level;
-			// large blocks are read on a grid of at most 16 a side: what spreads that far is smooth at those scales
-			int samples = min(block, 16);
-			int stride = block / samples;
-			vec4 sum = vec4(0.0);
-			float count = 0.0;
-
-			for (int by = 0; by < samples; by++) {
-				for (int bx = 0; bx < samples; bx++) {
-					ivec2 q = ivec2(x, y) * block + ivec2(bx, by) * stride + stride / 2;
-
-					if (any(greaterThanEqual(q, size))) continue;
-
-					sum += texelFetch(source, q, 0);
-					count += 1.0;
-				}
-			}
-
-			imageStore(out_pyramid, p, sum / max(count, 1.0));
-		}
-	]],
 	}
 end
 
@@ -1246,24 +1156,18 @@ end)
 local droplet_pyramid_pass = pyramid_pass("volumetric_froxel_droplet", "droplet", function()
 	return froxel_fog.droplet_spread:Get()
 end)
-local PYRAMID_LEVEL_GLSL = [[
-	vec4 pyramid_level(int tex, vec2 size, vec2 uv, int level) {
-		vec2 atlas = vec2(size.x + ceil(size.x / 2.0), size.y + ]] .. froxel_fog.HALO_PYRAMID_MARGIN .. [[.0);
-		vec2 origin = vec2(0.0);
-		vec2 level_size = size;
+local PYRAMID_LEVEL_GLSL = blur.GetEdgeDefine("mirror") .. blur.GLSL .. [[
+	vec4 pyramid_level(int source_tex, int pyramid_tex, vec2 size, vec2 uv, int level) {
+		if (level == 0) return blur_read_bspline(TEXTURE(source_tex), 0.0, uv * size - 0.5, size);
 
-		if (level > 0) {
-			origin.x = size.x;
-			level_size = ceil(size / 2.0);
+		vec2 exact = size / exp2(float(level));
+		return blur_read_bspline(TEXTURE(pyramid_tex), float(level - 1), uv * exact - 0.5, exact);
+	}
 
-			for (int i = 1; i < level; i++) {
-				origin.y += level_size.y;
-				level_size = ceil(size / exp2(float(i + 1)));
-			}
-		}
-
-		// a texel of level k averages a block of 2^k source texels, so the last one of a row reaches past the source's edge
-		return texture_bspline(tex, uv * size / exp2(float(level)), origin, level_size, atlas);
+	// level k read through the cubic B-spline is a gaussian of variance (4^k - 1) / 4 + 4^k / 3 texels per axis, as wide as a disc of twice its sigma (equal second moments)
+	float pyramid_radius(int level) {
+		float area = exp2(2.0 * float(level));
+		return 2.0 * sqrt(0.25 * (area - 1.0) + area / 3.0);
 	}
 ]]
 -- the halo at each froxel column: every level of the pyramid weighed by the fog's phase. it changes slowly across the screen, so the composite reads it at this size
@@ -1290,12 +1194,16 @@ local halo_resolve_pass = {
 			Name = "halo_resolve_data",
 			Block = {
 				render3d.camera_block,
+				{"halo_source", "int"},
 				{"halo_tex", "int"},
+				{"halo_levels", "int"},
 				{"halo_size", "vec2"},
 				{"halo_spread", "int"},
 			},
 			Write = function(self, block)
-				block.halo_tex = self:GetTextureIndex(froxels.halo_pyramid)
+				block.halo_source = self:GetTextureIndex(froxels.halo)
+				block.halo_tex = self:GetTextureIndex(froxels.halo_pyramid:GetTexture())
+				block.halo_levels = froxels.halo_pyramid:GetLevelCount()
 				block.halo_size[0] = froxels.width
 				block.halo_size[1] = froxels.height
 				block.halo_spread = froxel_lights.IsSpreading() and 1 or 0
@@ -1322,9 +1230,9 @@ local halo_resolve_pass = {
 			const int HALO_DEPTH_SAMPLES = 8;
 
 			vec3 froxel_halo(vec2 uv) {
-				float max_level = floor(log2(max(halo_resolve_data.halo_size.x, halo_resolve_data.halo_size.y)));
+				float max_level = float(halo_resolve_data.halo_levels);
 				// alpha from a coarse level that reaches far: a fine one has none away from the source
-				vec4 around = pyramid_level(halo_resolve_data.halo_tex, halo_resolve_data.halo_size, uv, int(max(max_level - 2.0, 0.0)));
+				vec4 around = pyramid_level(halo_resolve_data.halo_source, halo_resolve_data.halo_tex, halo_resolve_data.halo_size, uv, int(max(max_level - 2.0, 0.0)));
 				float light = dot(around.rgb, vec3(0.2126, 0.7152, 0.0722));
 				float mean = light > 0.0 ? around.a / light : 1.0;
 				float g = halo_resolve_data.halo_spread != 0 ? GROUND_FOG_MIE_G : pow(GROUND_FOG_MIE_G, max(mean, 1.0));
@@ -1334,8 +1242,7 @@ local halo_resolve_pass = {
 				float inner = 0.0;
 
 				for (int level = 0; level <= int(max_level); level++) {
-					// a box of 2^k texels read through the cubic B-spline spreads as wide as a disc of 1.29 times 2^k texels (equal second moments)
-					float outer = 1.29 * exp2(float(level)) * texel_angle;
+					float outer = pyramid_radius(level) * texel_angle;
 					float share = 0.0;
 
 					for (int i = 0; i < HALO_DEPTH_SAMPLES; i++) {
@@ -1343,7 +1250,7 @@ local halo_resolve_pass = {
 						share += froxel_halo_within(min(outer / u, PI), g) - froxel_halo_within(min(inner / u, PI), g);
 					}
 
-					halo += pyramid_level(halo_resolve_data.halo_tex, halo_resolve_data.halo_size, uv, level).rgb * share / float(HALO_DEPTH_SAMPLES);
+					halo += pyramid_level(halo_resolve_data.halo_source, halo_resolve_data.halo_tex, halo_resolve_data.halo_size, uv, level).rgb * share / float(HALO_DEPTH_SAMPLES);
 					inner = outer;
 				}
 
@@ -1382,11 +1289,15 @@ local droplet_resolve_pass = {
 			Name = "droplet_resolve_data",
 			Block = {
 				render3d.camera_block,
+				{"droplet_source", "int"},
 				{"droplet_tex", "int"},
+				{"levels", "int"},
 				{"size", "vec2"},
 			},
 			Write = function(self, block)
-				block.droplet_tex = self:GetTextureIndex(froxels.droplet_pyramid)
+				block.droplet_source = self:GetTextureIndex(froxels.droplet)
+				block.droplet_tex = self:GetTextureIndex(froxels.droplet_pyramid:GetTexture())
+				block.levels = froxels.droplet_pyramid:GetLevelCount()
 				block.size[0] = froxels.width
 				block.size[1] = froxels.height
 				return block
@@ -1404,11 +1315,11 @@ local droplet_resolve_pass = {
 
 		vec3 froxel_droplet_spread(vec2 uv) {
 			vec2 size = droplet_resolve_data.size;
-			float max_level = floor(log2(max(size.x, size.y)));
+			float max_level = float(droplet_resolve_data.levels);
 			float texel_angle = length(get_view_dir(uv + vec2(0.0, 1.0 / size.y)) - get_view_dir(uv)) / length(get_view_dir(uv));
 			// the optical depth from a level as wide as the spread gets: a fine one has none away from the source
-			float reach_level = clamp(ceil(log2(2.0 * DROPLET_PEAK_RADIUS / (1.29 * texel_angle))), 0.0, max_level);
-			vec4 around = pyramid_level(droplet_resolve_data.droplet_tex, size, uv, int(reach_level));
+			float reach_level = clamp(ceil(log2(2.0 * DROPLET_PEAK_RADIUS / (1.53 * texel_angle))), 0.0, max_level);
+			vec4 around = pyramid_level(droplet_resolve_data.droplet_source, droplet_resolve_data.droplet_tex, size, uv, int(reach_level));
 			float light = dot(around.rgb, vec3(0.2126, 0.7152, 0.0722));
 
 			if (light <= 0.0) return vec3(0.0);
@@ -1420,9 +1331,8 @@ local droplet_resolve_pass = {
 			float inner = 0.0;
 
 			for (int level = 0; level <= int(max_level); level++) {
-				// a box of 2^k texels read through the cubic B-spline spreads as wide as a disc of 1.29 times 2^k texels (equal second moments)
-				float outer = 1.29 * exp2(float(level)) * texel_angle;
-				spread += pyramid_level(droplet_resolve_data.droplet_tex, size, uv, level).rgb * (droplet_within(outer, radius) - droplet_within(inner, radius));
+				float outer = pyramid_radius(level) * texel_angle;
+				spread += pyramid_level(droplet_resolve_data.droplet_source, droplet_resolve_data.droplet_tex, size, uv, level).rgb * (droplet_within(outer, radius) - droplet_within(inner, radius));
 				inner = outer;
 
 				if (inner >= radius) break;

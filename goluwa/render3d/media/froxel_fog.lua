@@ -1,5 +1,6 @@
 local render = import("goluwa/render/render.lua")
 local Texture = import("goluwa/render/texture.lua")
+local blur = import("goluwa/render/blur.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -40,8 +41,6 @@ froxel_fog.MAX_WIDTH = 480
 froxel_fog.MAX_HEIGHT = 270
 froxel_fog.SLICES = froxel_fog.slices:Get()
 froxel_fog.FAR = 100000
--- rows below level 0's height the halo pyramid's levels past the first need: the ceiled heights sum to a little more than it
-froxel_fog.HALO_PYRAMID_MARGIN = 16
 froxel_fog.DEPTH_KNEE = 2
 local froxels = {width = 0, height = 0, current = 1, generation = 0}
 froxel_fog.froxels = froxels
@@ -85,22 +84,12 @@ function froxel_fog.EnsureResources()
 		froxels[key .. "_sampler"] = render.CreateSampler(froxels[key]:GetSamplerConfig())
 	end
 
-	-- the halo: forward scattered light from the froxel lights per froxel column, and a pyramid of box averages of it laid out like a mip chain (level 1 right of level 0, each further level below the last)
+	-- the halo: forward scattered light from the froxel lights per froxel column, and a gaussian pyramid of it
 	for _, info in ipairs{
 		{"halo", width, height},
 		{"halo_resolved", width, height},
-		{
-			"halo_pyramid",
-			width + math.ceil(width / 2),
-			height + froxel_fog.HALO_PYRAMID_MARGIN,
-		},
 		{"droplet", width, height},
 		{"droplet_resolved", width, height},
-		{
-			"droplet_pyramid",
-			width + math.ceil(width / 2),
-			height + froxel_fog.HALO_PYRAMID_MARGIN,
-		},
 	} do
 		if froxels[info[1]] then froxels[info[1]]:Remove() end
 
@@ -117,6 +106,12 @@ function froxel_fog.EnsureResources()
 			},
 		}
 		froxels[info[1]]:SetDebugName("render3d froxels " .. info[1])
+	end
+
+	for _, key in ipairs{"halo", "droplet"} do
+		froxels[key .. "_pyramid"] = froxels[key .. "_pyramid"] or
+			blur.Pyramid{name = "render3d froxels " .. key .. " pyramid", edge = "mirror", min_size = 1}
+		froxels[key .. "_pyramid"]:Resize(width, height)
 	end
 
 	if froxels.scatter_distance then froxels.scatter_distance:Remove() end
