@@ -126,8 +126,8 @@ props.AddGenerator(
 			for _, y in ipairs{cy - H * 0.3, cy + H * 0.3} do
 				building.Pipe(
 					trim,
-					{W / 2 - 0.012, y - 0.03, front - 0.012},
-					{W / 2 - 0.012, y + 0.03, front - 0.012},
+					{W / 2 - 0.012, y - 0.03, front - 0.0065},
+					{W / 2 - 0.012, y + 0.03, front - 0.0065},
 					0.007,
 					8
 				)
@@ -150,10 +150,10 @@ props.AddGenerator(
 				0.016,
 				10
 			)
-			decal(sticker, 0.11, 0.1, 0.04, cy + H * 0.26, front - 0.0105)
+			decal(sticker, 0.11, 0.1, 0.04, cy + H * 0.26, front - 0.0098)
 
 			if config.notice then
-				decal(notice, 0.15, 0.21, 0.03, cy - H * 0.08, front - 0.0105)
+				decal(notice, 0.15, 0.21, 0.03, cy - H * 0.08, front - 0.0098)
 			end
 
 			local parts = building.Collect(
