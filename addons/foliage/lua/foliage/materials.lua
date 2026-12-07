@@ -479,6 +479,88 @@ do
 end
 
 do
+	add(
+		"creeper_stem",
+		bark{
+			seed = 48,
+			style = 0,
+			plates_u = 8,
+			plates_v = 4,
+			color_crack = {0.16, 0.12, 0.08},
+			color_bark = {0.34, 0.27, 0.18},
+			color_ridge = {0.44, 0.37, 0.26},
+			lichen = 0,
+			roughness = 0.8,
+			bump = 0.01,
+		}
+	)
+	local shape = {
+		seed = 49,
+		leaf_count = 5,
+		leaf_length = 0.34,
+		leaf_width = 0.36,
+		leaf_angle = 0.95,
+		leaf_angle_variation = 0.25,
+		shape_base = 0.75,
+		shape_tip = 1.1,
+		veins = 5,
+		vein_depth = 0.5,
+		dome = 0.5,
+		petiole = 0.03,
+		twig_length = 0.7,
+		twig_bend = 0.3,
+		curl = 0.15,
+		color_dark = {0.08, 0.2, 0.04},
+		color_light = {0.22, 0.4, 0.08},
+		color_vein = {0.28, 0.42, 0.12},
+		color_twig = {0.3, 0.25, 0.14},
+		roughness = 0.42,
+	}
+	add(
+		"creeper_leaves",
+		{
+			textures = {
+				albedo = {"leaves", shape},
+				normal = {"leaves", shape},
+				roughness = {"leaves", shape},
+				transmission = {"leaves", shape},
+			},
+			material = leaves{Bending = 0, DiffuseTransmission = 0.4},
+		}
+	)
+	local flower = {
+		seed = 50,
+		branches = 7,
+		branch_length = 0.36,
+		node_spacing = 0.05,
+		flower_radius = 0.05,
+		bud_radius = 0.02,
+		bloom = 0.8,
+		color_stem = {0.3, 0.24, 0.1},
+		color_bud = {0.85, 0.35, 0.05},
+		color_petal = {0.98, 0.42, 0.04},
+		color_petal_edge = {1, 0.6, 0.15},
+		color_center = {0.85, 0.25, 0.02},
+	}
+	add(
+		"creeper_flowers",
+		{
+			textures = {
+				albedo = {"panicle", flower},
+				normal = {"panicle", flower},
+				roughness = {"panicle", flower},
+				transmission = {"panicle", flower},
+			},
+			material = leaves{
+				Bending = 0,
+				DiffuseTransmission = 0.5,
+				TransmissionColor = Color(1.1, 0.6, 0.2, 1),
+			},
+		}
+	)
+end
+
+do
 	local trunk = bark{
 		seed = 53,
 		style = 5,
