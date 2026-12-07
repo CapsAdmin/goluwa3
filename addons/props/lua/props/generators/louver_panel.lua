@@ -7,6 +7,7 @@ props.AddGenerator(
 	{
 		category = "building",
 		hangs = true,
+		mounts = {"-x", "+x"},
 		planar_card = function()
 			return true
 		end,

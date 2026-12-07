@@ -7,6 +7,7 @@ props.AddGenerator(
 	"market_umbrella",
 	{
 		category = "furniture",
+		articulation = {tilt = {0, 20}},
 		defaults = {
 			canopy = true,
 			radius = 1.2,

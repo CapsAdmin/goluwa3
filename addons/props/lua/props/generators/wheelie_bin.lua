@@ -64,6 +64,7 @@ props.AddGenerator(
 	"wheelie_bin",
 	{
 		category = "household",
+		articulation = {lid = {0, 120}},
 		defaults = {
 			age = 0,
 			bottom = {0.46, 0.56},

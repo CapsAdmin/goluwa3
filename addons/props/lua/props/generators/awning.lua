@@ -7,6 +7,7 @@ props.AddGenerator(
 	"awning",
 	{
 		category = "building",
+		mounts = {"-y", "+z"},
 		defaults = {
 			age = 0,
 			style = "canvas",

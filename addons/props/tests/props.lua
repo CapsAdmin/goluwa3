@@ -160,3 +160,69 @@ T.Test3D("a street path chains straights and arcs and offsets its sharp corners"
 		T(offset[i][2])["~"](expected[2], 1e-9)
 	end
 end)
+
+do
+	local lint = import("goluwa/render3d/procedural/lint.lua")
+
+	T.Test3D("every props preset is held together without slivers or hairline gaps", function()
+		test_render.Init2D()
+		local findings = {}
+
+		for category, presets in pairs(props.presets) do
+			for name, entry in pairs(presets) do
+				local generator = props.generators[entry.generator]
+
+				for _, finding in ipairs(
+					lint.Check(
+						props.Build(entry.generator, entry.config),
+						{
+							gap = 0.003,
+							touch = 1e-4,
+							mounts = generator.mounts or (generator.hangs and {} or {"-y"}),
+						}
+					)
+				) do
+					findings[#findings + 1] = category .. "/" .. name .. ": " .. finding
+				end
+			end
+		end
+
+		table.sort(findings)
+		T(table.concat(findings, "\n"))["=="]("")
+	end)
+
+	T.Test3D("articulated props swing through their range without passing through themselves", function()
+		test_render.Init2D()
+		local findings = {}
+
+		for name, generator in pairs(props.generators) do
+			for key, range in pairs(generator.articulation or {}) do
+				local rest, rest_islands = lint.Crossings(props.Build(name, {}))
+
+				for step = 0, 12 do
+					local value = range[1] + (range[2] - range[1]) * step / 12
+					local crossings, islands = lint.Crossings(props.Build(name, {[key] = value}))
+					T(#islands)["=="](#rest_islands)
+
+					for pair, island in pairs(crossings) do
+						if not rest[pair] then
+							findings[#findings + 1] = string.format(
+								"%s %s = %g: pieces %s cross near (%.3f %.3f %.3f)",
+								name,
+								key,
+								value,
+								pair,
+								(island.min_x + island.max_x) / 2,
+								(island.min_y + island.max_y) / 2,
+								(island.min_z + island.max_z) / 2
+							)
+						end
+					end
+				end
+			end
+		end
+
+		table.sort(findings)
+		T(table.concat(findings, "\n"))["=="]("")
+	end)
+end

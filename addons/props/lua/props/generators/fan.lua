@@ -7,6 +7,7 @@ props.AddGenerator(
 	"fan",
 	{
 		category = "appliance",
+		articulation = {tilt = {-15, 15}},
 		defaults = {
 			age = 0,
 			mount = "stand",
