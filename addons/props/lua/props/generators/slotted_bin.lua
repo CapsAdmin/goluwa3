@@ -3,7 +3,6 @@ local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local household = import("lua/props/household.lua")
 local sin, cos, pi = math.sin, math.cos, math.pi
-
 props.AddGenerator(
 	"slotted_bin",
 	{
@@ -112,9 +111,10 @@ props.AddGenerator(
 			end
 
 			handle:Tube(ring, {sides = 6, u_repeat = 1, v_length = 0.2, cap = true})
+			local pin = reach - radius(pivot_y) + 0.004
 
 			for _, side in ipairs{-1, 1} do
-				local first = handle:Lathe({{0, 0}, {0.008, 0}, {0.008, 0.006}, {0, 0.006}}, 10, 0.2)
+				local first = handle:Lathe({{0, 0}, {0.008, 0}, {0.008, pin}, {0, pin}}, 10, 0.2)
 				handle:Transform(
 					first,
 					{1, 0, 0},
