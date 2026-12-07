@@ -491,6 +491,7 @@ props.AddGenerator(
 			end
 
 			m.walls:Box(0, (G + top) / 2, (CORE + D) / 2, inner, top - G, D - CORE, 0, tile)
+			m.sides:Box(0, top / 2, D + 0.01, W, top, 0.02, 0, tile)
 			collision:Box(0, (G + top) / 2, (zf + D) / 2, inner, top - G, D - zf)
 			local main = {x0 = -inner / 2, x1 = inner / 2, e0 = -W / 2, e1 = W / 2}
 			local columns = {main}
