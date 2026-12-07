@@ -1227,19 +1227,50 @@ end
 function MeshBuilder:Build(options)
 	assert(self.index_count > 0, "the mesh is empty")
 	options = options or {}
-	local vertex_count, index_count = self.vertex_count, self.index_count
+	local vertex_count = self.vertex_count
 	local vertices = VertexType(vertex_count)
 	ffi.copy(vertices, self.vertices, ffi.sizeof(VertexType, vertex_count))
+	local source, index_count = self.indices, 0
+
+	for i = 0, self.index_count - 1, 3 do
+		local a, b, c = source[i], source[i + 1], source[i + 2]
+		local pa, pb, pc = vertices[a].position, vertices[b].position, vertices[c].position
+
+		if
+			not (
+				pa[0] == pb[0] and
+				pa[1] == pb[1] and
+				pa[2] == pb[2]
+			) and
+			not (
+				pa[0] == pc[0] and
+				pa[1] == pc[1] and
+				pa[2] == pc[2]
+			)
+			and
+			not (
+				pb[0] == pc[0] and
+				pb[1] == pc[1] and
+				pb[2] == pc[2]
+			)
+		then
+			source[index_count], source[index_count + 1], source[index_count + 2] = a, b, c
+			index_count = index_count + 3
+		end
+	end
+
+	assert(index_count > 0, "the mesh has only degenerate triangles")
+	self.index_count = index_count
 	local indices
 
 	if vertex_count > 65535 then
 		indices = Index32Array(index_count)
-		ffi.copy(indices, self.indices, ffi.sizeof(Index32Array, index_count))
+		ffi.copy(indices, source, ffi.sizeof(Index32Array, index_count))
 	else
 		indices = Index16Array(index_count)
 
 		for i = 0, index_count - 1 do
-			indices[i] = self.indices[i]
+			indices[i] = source[i]
 		end
 	end
 
