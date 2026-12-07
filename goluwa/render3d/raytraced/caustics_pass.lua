@@ -3,6 +3,7 @@ local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local surface_lighting = import("goluwa/render3d/lighting/surface_lighting.lua")
@@ -121,7 +122,7 @@ local function filter_pass(name, vertical)
 				[[
 		]]
 			) .. caustics.GetBufferDeclarationGLSL(BINDING_RAW),
-		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("filter_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("filter_data") .. [[
+		Shader = compute_helpers.GetScreenHelpersGLSL() .. glsl_common.GetEdgeWeightsGLSL() .. gbuffer_layout.GetDecodeGLSL("filter_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("filter_data") .. [[
 			#define VERTICAL ]] .. (
 				vertical and
 				"1" or
@@ -168,7 +169,7 @@ local function filter_pass(name, vertical)
 							if (q_depth <= 0.0) continue;
 
 							vec3 Q = get_world_pos((vec2(q) + 0.5) / vec2(size), q_depth);
-							w = exp(-abs(dot(N, Q - P)) / plane_tolerance) * pow(max(dot(N, gbuffer_normal(q)), 0.0), 8.0);
+							w = edge_plane_weight(N, P, Q, plane_tolerance) * edge_normal_weight(N, gbuffer_normal(q), 8.0);
 						}
 
 						float x = float(i * i);

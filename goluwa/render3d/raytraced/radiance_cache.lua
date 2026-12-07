@@ -283,7 +283,7 @@ function radiance_cache.GetRayCount()
 end
 
 function radiance_cache.GetScreenSampleGLSL(block_name)
-	return [[
+	return glsl_common.GetEdgeWeightsGLSL() .. [[
 
 		vec3 radiance_cache_screen_ray(vec2 uv) {
 			vec4 p = ]] .. block_name .. [[.inv_projection * vec4(uv * 2.0 - 1.0, 0.5, 1.0);
@@ -332,8 +332,7 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 						vec4 geometry = texelFetch(TEXTURE(]] .. block_name .. [[.gi_screen_geometry_tex), texel, 0);
 						vec3 q_n = mat3(]] .. block_name .. [[.view) * geometry.xyz;
 						vec3 Q = (ray + ray_x * offset.x + ray_y * offset.y) * geometry.w;
-						float plane = max(abs(dot(n, Q - P)), abs(dot(q_n, P - Q)));
-						float w = exp(-plane / plane_tolerance) * pow(max(dot(n, q_n), 0.0), 16.0);
+						float w = edge_two_sided_plane_weight(n, P, q_n, Q, plane_tolerance) * edge_normal_weight(n, q_n, 16.0);
 
 						if (lobe > 0.0) w *= pow(max(dot(R, reflect(normalize(Q), q_n)), 0.0), lobe);
 

@@ -356,7 +356,7 @@ local function output(name, format, attachment, access)
 	}
 end
 
-local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("restir_data") .. ibl.GetReflectionQuadGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("restir_data") .. screen_reconstruct.GetGeometricNormalGLSL("restir_data", {world_pos_function = "get_world_pos"}) .. [[
+local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetEdgeWeightsGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("restir_data") .. ibl.GetReflectionQuadGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("restir_data") .. screen_reconstruct.GetGeometricNormalGLSL("restir_data", {world_pos_function = "get_world_pos"}) .. [[
 
 	#define RESTIR_PI 3.14159265359
 	#define RESTIR_EMPTY 0
@@ -3320,7 +3320,7 @@ local function pass_filter(iteration)
 					float radius = restir_data.filter_radius * float(restir_data.filter_step) / sqrt(frames);
 					float angle = 6.28318530718 * restir_random(pos, 91u + uint(restir_data.filter_step));
 					mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
-					float plane_tolerance = (0.01 + 0.01 * view_depth) / float(restir_data.filter_step);
+					float plane_tolerance = edge_plane_tolerance(view_depth) / float(restir_data.filter_step);
 					float normal_power = 16.0 * float(restir_data.filter_step * restir_data.filter_step);
 					vec4 specular_sum = specular;
 					float specular_total = 1.0;
@@ -3349,7 +3349,7 @@ local function pass_filter(iteration)
 
 						if (any(isnan(value)) || any(isnan(q_specular))) continue;
 
-						float w = exp(-abs(dot(N, q_P - P)) / plane_tolerance) * pow(max(dot(N, q_N), 0.0), normal_power);
+						float w = edge_plane_weight(N, P, q_P, plane_tolerance) * edge_normal_weight(N, q_N, normal_power);
 						float specular_w = w * clamp(specular_reach - length(offset) + 1.0, 0.0, 1.0);
 						specular_sum += q_specular * specular_w;
 						specular_total += specular_w;
@@ -3533,7 +3533,7 @@ local function pass_reflection_accumulate()
 				vec4 clip = (to_clip * vec4(P, 1.0)) / (1.0 + behind) + (to_clip * vec4(-V, 0.0)) * (behind / (1.0 + behind));
 				vec3 plane_point = (restir_data.prev_view * vec4(P, 1.0)).xyz;
 				vec3 plane_normal = mat3(restir_data.prev_view) * N;
-				float tolerance = 0.01 + 0.01 * view_depth;
+				float tolerance = edge_plane_tolerance(view_depth);
 				vec4 history = vec4(0.0);
 				float history_length = 0.0;
 				float total = 0.0;
@@ -3635,7 +3635,7 @@ local function pass_reflection_filter()
 				float radius = 1.0 + 6.0 * reach / sqrt(frames);
 				float angle = 6.28318530718 * restir_random(pos, 90u);
 				mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
-				float tolerance = 0.01 + 0.01 * view_depth;
+				float tolerance = edge_plane_tolerance(view_depth);
 				vec4 sum = center;
 				float total = 1.0;
 
@@ -3657,7 +3657,7 @@ local function pass_reflection_filter()
 
 					if (value.a <= 1e-4 || any(isnan(value))) continue;
 
-					float w = exp(-abs(dot(N, q_P - P)) / tolerance) * pow(max(dot(N, q_N), 0.0), 32.0) * max(1.0 - abs(q_roughness - roughness) / max(0.5 * roughness, 0.02), 0.0);
+					float w = edge_plane_weight(N, P, q_P, tolerance) * edge_normal_weight(N, q_N, 32.0) * max(1.0 - abs(q_roughness - roughness) / max(0.5 * roughness, 0.02), 0.0);
 					sum += value * w;
 					total += w;
 				}

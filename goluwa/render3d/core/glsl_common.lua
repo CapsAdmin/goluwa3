@@ -13,6 +13,29 @@ function glsl_common.GetLuminanceGLSL()
 	]]
 end
 
+function glsl_common.GetEdgeWeightsGLSL()
+	return [[
+		#ifndef GLSL_COMMON_EDGE_WEIGHTS
+		#define GLSL_COMMON_EDGE_WEIGHTS
+		float edge_plane_tolerance(float view_depth) {
+			return 0.01 + 0.01 * view_depth;
+		}
+
+		float edge_plane_weight(vec3 N, vec3 P, vec3 Q, float tolerance) {
+			return exp(-abs(dot(N, Q - P)) / tolerance);
+		}
+
+		float edge_two_sided_plane_weight(vec3 N, vec3 P, vec3 q_N, vec3 Q, float tolerance) {
+			return exp(-max(abs(dot(N, Q - P)), abs(dot(q_N, P - Q))) / tolerance);
+		}
+
+		float edge_normal_weight(vec3 N, vec3 q_N, float power) {
+			return pow(max(dot(N, q_N), 0.0), power);
+		}
+		#endif
+	]]
+end
+
 function glsl_common.GetPQGLSL()
 	return [[
 		#ifndef GLSL_COMMON_PQ

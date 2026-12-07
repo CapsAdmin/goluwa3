@@ -4,6 +4,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local surface_lighting = import("goluwa/render3d/lighting/surface_lighting.lua")
@@ -99,7 +100,7 @@ local function pass_filter(iteration)
 			},
 		},
 		UniformBuffers = {filter_uniform(iteration)},
-		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("shadow_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shadow_data") .. [[
+		Shader = compute_helpers.GetScreenHelpersGLSL() .. glsl_common.GetEdgeWeightsGLSL() .. gbuffer_layout.GetDecodeGLSL("shadow_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shadow_data") .. [[
 
 			void main() {
 				ivec2 pos = get_screen_pos();
@@ -122,7 +123,7 @@ local function pass_filter(iteration)
 				vec3 P = get_world_pos((vec2(pos) + 0.5) / vec2(size), depth);
 				vec3 N = gbuffer_normal(pos);
 				float view_depth = distance(P, shadow_data.camera_position.xyz);
-				float plane_tolerance = 0.01 + 0.01 * view_depth;
+				float plane_tolerance = edge_plane_tolerance(view_depth);
 				vec4 sum = vec4(0.0);
 				vec2 total = vec2(0.0);
 
@@ -141,7 +142,7 @@ local function pass_filter(iteration)
 							if (q_depth <= 0.0) continue;
 
 							vec3 q_P = get_world_pos((vec2(q) + 0.5) / vec2(size), q_depth);
-							w *= exp(-abs(dot(N, q_P - P)) / plane_tolerance) * pow(max(dot(N, gbuffer_normal(q)), 0.0), 16.0);
+							w *= edge_plane_weight(N, P, q_P, plane_tolerance) * edge_normal_weight(N, gbuffer_normal(q), 16.0);
 						}
 
 						vec2 wv = w * value.ba * exp(-abs(value.rg - center.rg) / tolerance);
