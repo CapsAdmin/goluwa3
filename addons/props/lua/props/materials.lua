@@ -1305,6 +1305,19 @@ surface(
 	},
 	{name = "plastic_green", config = PLAIN}
 )
+surface(
+	"wood",
+	{
+		seed = 125,
+		rings = 6,
+		color_early = {0.74, 0.62, 0.38},
+		color_late = {0.6, 0.48, 0.28},
+		knots = 0,
+		roughness = 0.5,
+	},
+	{name = "wood_bamboo", config = PLAIN}
+)
+
 do
 	local function bleach(color, amount, lift)
 		local lum = color[1] * 0.3 + color[2] * 0.59 + color[3] * 0.11
