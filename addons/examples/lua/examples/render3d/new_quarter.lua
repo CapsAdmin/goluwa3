@@ -148,31 +148,54 @@ local road = Entity.New{
 	rigid_body = {ShapeModelPath = street_model, MotionType = "static"},
 }
 road:AddComponent("visual"):SetModelPath(street_model)
-local soil = {}
 
-for _, channel in ipairs{"albedo", "normal", "roughness"} do
-	soil[channel] = assets.GetTexture(props.GetTexturePath("soil", channel))
+local function soil_material(name, set, density)
+	local textures = {}
+
+	for channel, key in pairs{
+		albedo = "AlbedoTexture",
+		normal = "NormalTexture",
+		roughness = "RoughnessTexture",
+		albedo2 = "Albedo2Texture",
+		normal2 = "Normal2Texture",
+		blend = "BlendTexture",
+	} do
+		if props.materials[name].textures[channel] then
+			textures[key] = assets.GetTexture(props.GetTexturePath(name, channel))
+		end
+	end
+
+	return Material.New(
+		table.merge(
+			textures,
+			{
+				MetallicMultiplier = 0,
+				SpecularMultiplier = 0.4,
+				SurfaceType = "dirt",
+				TextureCavity = 1,
+				ScatterSet = set,
+				ScatterDensity = density,
+			}
+		)
+	)
 end
 
-local function soil_material(density)
-	return Material.New{
-		AlbedoTexture = soil.albedo,
-		NormalTexture = soil.normal,
-		RoughnessTexture = soil.roughness,
-		MetallicMultiplier = 0,
-		SpecularMultiplier = 0.4,
-		SurfaceType = "dirt",
-		TextureCavity = 1,
-		ScatterSet = scatter_sets.foliage_wasteland,
-		ScatterDensity = density,
-	}
+local function dead_patches(mesh)
+	for i = 0, mesh:GetVertexCount() - 1 do
+		local x, _, z = mesh:GetPosition(i)
+		local n = street.Noise(x / 4, z / 4, 31) * 0.7 + street.Noise(x / 1.3, z / 1.3, 37) * 0.3
+		mesh:SetVertexTextureBlend(i, math.clamp((n + 0.05) * 2.5, 0, 1))
+	end
 end
 
-local WEEDS, TRIMMED, FIELD = soil_material(1), soil_material(0.3), soil_material(0.6)
+local WEEDS = soil_material("thatch_under", scatter_sets.foliage_wasteland, 1)
+local FIELD = soil_material("thatch_under", scatter_sets.foliage_wasteland, 0.6)
+local TRIMMED = soil_material("soil_garden", scatter_sets.foliage_wasteland, 0.3)
+local DEAD = soil_material("thatch_dead", scatter_sets.foliage_dead_grass, 1)
 local BARE = Material.New{
-	AlbedoTexture = soil.albedo,
-	NormalTexture = soil.normal,
-	RoughnessTexture = soil.roughness,
+	AlbedoTexture = assets.GetTexture(props.GetTexturePath("soil", "albedo")),
+	NormalTexture = assets.GetTexture(props.GetTexturePath("soil", "normal")),
+	RoughnessTexture = assets.GetTexture(props.GetTexturePath("soil", "roughness")),
 	MetallicMultiplier = 0,
 	SpecularMultiplier = 0.4,
 	SurfaceType = "dirt",
@@ -182,7 +205,7 @@ do
 	local mesh = MeshBuilder.New()
 	local size, cell = 300, 1.5
 	local inner, outer = FRONT + LOT_DEPTH + 1, FRONT + 15 - 0.8
-	local uv = MeshBuilder.BoxUV(0.5, 0)
+	local uv = MeshBuilder.BoxUV(1 / props.paving.thatch_under, 0)
 
 	for i = 0, size / cell - 1 do
 		for j = 0, size / cell - 1 do
@@ -204,6 +227,7 @@ do
 		end
 	end
 
+	dead_patches(mesh)
 	mesh_entity(
 		"new_quarter_fields",
 		mesh:Build{name = "new_quarter_fields", static = true},
@@ -294,6 +318,7 @@ block_a[#block_a].built = true
 block_b[1].built = false
 block_b[1].kit = "garden"
 block_b[2].built = false
+block_b[2].kit = "dead"
 
 for i = 4, 6 do
 	outer_end[i].built = true
@@ -313,7 +338,7 @@ local function neighbours(lot)
 	return next_lot, prev
 end
 
-local function lot_ground(name, lot, z0, z1, material, mound, beds)
+local function lot_ground(name, lot, z0, z1, material, mound, tile)
 	local mesh = MeshBuilder.New()
 	local w = lot.width
 	local seed = lot.number * 7
@@ -323,19 +348,21 @@ local function lot_ground(name, lot, z0, z1, material, mound, beds)
 		local x, z = to_world(lot, lx, lz)
 		local edge = min(1, (w / 2 - math.abs(lx)) / 0.8, (lz - z0) / 0.8, (z1 - lz) / 0.8)
 		local y = WALK_Y - 0.03 + mound * edge * (street.Noise(x / 3, z / 3, seed) * 0.5 + 0.5)
-
-		if beds and lz > beds[1] and lz < beds[2] and math.abs(lx) < w / 2 - 0.5 then
-			local k = min((lz - beds[1]) / 0.4, (beds[2] - lz) / 0.4, 1)
-			y = y + 0.12 * k * max(cos((lx + w) / beds[3] * math.pi * 2), 0) ^ 0.6
-		end
-
-		return x, y, z, x / 2, z / 2
+		return x, y, z, x / tile, z / tile
 	end)
 
+	dead_patches(mesh)
 	return mesh_entity(name, mesh:Build{name = name, static = true}, material, true)
 end
 
-local GREENS = {"greens_a", "greens_a", "greens_b"}
+local CROPS = {
+	"crop_mustard",
+	"crop_mustard",
+	"crop_spinach",
+	"crop_herbs",
+	"crop_seedlings",
+	false,
+}
 local SIGNS = {
 	{
 		name = "BÚN RIÊU HOÀNG QUÂN",
@@ -632,7 +659,15 @@ for _, lot in ipairs(lots) do
 			end
 		end
 
-		lot_ground("new_quarter_under_" .. lot.number, lot, 0, config.depth + 0.03, BARE, 0)
+		lot_ground(
+			"new_quarter_under_" .. lot.number,
+			lot,
+			0,
+			config.depth + 0.03,
+			BARE,
+			0,
+			2
+		)
 
 		if config.depth < lot.depth - 0.5 then
 			lot_ground(
@@ -641,34 +676,48 @@ for _, lot in ipairs(lots) do
 				config.depth + 0.03,
 				lot.depth,
 				WEEDS,
-				0.12
+				0.12,
+				props.paving.thatch_under
 			)
 		end
 	else
-		local kit = lot.kit or rng:Choose{"weeds", "weeds", "garden", "bricks", "dump"}
+		local kit = lot.kit or rng:Choose{"weeds", "weeds", "garden", "bricks", "dump", "dead"}
 		lot.kit = kit
 
 		if kit == "garden" then
-			local beds = {2, lot.depth - 3, rng:Range(0.9, 1.2)}
-			lot_ground("new_quarter_lot_" .. lot.number, lot, 0, lot.depth, TRIMMED, 0.06, beds)
-			local w = lot.width
+			local front, back = 1.4, 2.4
+			local config = {seed = lot.number, size = {lot.width - 0.1, lot.depth - front - back}}
+			lot_ground("new_quarter_lot_" .. lot.number, lot, 0, front, TRIMMED, 0.04, 2)
+			lot_ground(
+				"new_quarter_lot_back_" .. lot.number,
+				lot,
+				lot.depth - back,
+				lot.depth,
+				WEEDS,
+				0.12,
+				props.paving.thatch_under
+			)
+			local x, z = to_world(lot, 0, front)
+			place(props.GetGeneratorPath("garden_beds"), x, WALK_Y - 0.03, z, lot.yaw, nil, config)
 
-			for k = math.ceil((w / 2 + 0.5) / beds[3]), math.floor((w * 1.5 - 0.5) / beds[3]) do
-				local ridge = k * beds[3] - w
+			for _, bed in ipairs(props.Build("garden_beds", config).anchors.beds) do
+				local crop = rng:Choose(CROPS)
 
-				for lz = beds[1] + 0.4, beds[2] - 0.4, rng:Range(0.32, 0.4) do
-					if rng:Next() < 0.9 then
-						plant(
-							lot,
-							"plants",
-							rng:Choose(GREENS),
-							ridge + rng:Range(-0.06, 0.06),
-							lz,
-							rng:Range(0, 360),
-							WALK_Y + 0.07,
-							rng:Range(0.8, 1.15)
-						)
-					end
+				if crop then
+					local crop_config = table.copy(foliage.presets.plants[crop].config)
+					crop_config.seed = lot.number * 10 + bed.x * 7
+					crop_config.length = bed.z1 - bed.z0 - 0.3
+					crop_config.width = bed.width - 0.2
+					local cx, cz = to_world(lot, bed.x, front + bed.z0 + 0.15)
+					place(
+						foliage.GetGeneratorPath("crop_bed"),
+						cx,
+						WALK_Y - 0.03 + bed.top,
+						cz,
+						lot.yaw,
+						nil,
+						crop_config
+					)
 				end
 			end
 
@@ -693,7 +742,15 @@ for _, lot in ipairs(lots) do
 				end
 			end
 		else
-			lot_ground("new_quarter_lot_" .. lot.number, lot, 0, lot.depth, WEEDS, 0.18)
+			lot_ground(
+				"new_quarter_lot_" .. lot.number,
+				lot,
+				0,
+				lot.depth,
+				kit == "dead" and DEAD or WEEDS,
+				0.18,
+				kit == "dead" and props.paving.thatch_dead or props.paving.thatch_under
+			)
 
 			for k = 1, rng:Int(0, 3) do
 				plant(
