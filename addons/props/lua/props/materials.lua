@@ -1251,6 +1251,50 @@ do
 end
 
 do
+	local TARPS = {
+		blue = {seed = 120, color = {0.06, 0.3, 0.62}, back = "orange"},
+		orange = {seed = 121, color = {0.9, 0.38, 0.06}, back = "blue"},
+		silver = {seed = 122, color = {0.62, 0.64, 0.66}, back = "black"},
+		black = {seed = 123, color = {0.05, 0.05, 0.05}, back = "silver"},
+	}
+
+	for name, tarp in pairs(TARPS) do
+		local config = {
+			seed = tarp.seed,
+			color = tarp.color,
+			fade = 0.15,
+			stains = 0.3,
+			roughness = 0.55,
+		}
+		local textures = {
+			albedo = {"canvas", config},
+			normal = {"canvas", config},
+			roughness = {"canvas", config},
+		}
+		local settings = {
+			MetallicMultiplier = 0,
+			SpecularMultiplier = 0.6,
+			SurfaceType = "plastic",
+			Grime = 1,
+			Porosity = 0.4,
+			TextureCavity = 1,
+			DoubleSided = true,
+			DiffuseTransmission = 0.25,
+			TransmissionColor = Color(tarp.color[1], tarp.color[2], tarp.color[3], 1),
+		}
+		props.AddMaterial("tarp_" .. name .. "_back", {textures = textures, material = settings})
+		props.AddMaterial(
+			"tarp_" .. name,
+			{
+				textures = textures,
+				material = settings,
+				back = "tarp_" .. tarp.back .. "_back",
+			}
+		)
+	end
+end
+
+do
 	local function bleach(color, amount, lift)
 		local lum = color[1] * 0.3 + color[2] * 0.59 + color[3] * 0.11
 		local out = {}
