@@ -21,7 +21,22 @@ local function outline(shape, w, d, steps)
 		out[#out + 1] = {c * w / 2, s * d / 2}
 	end
 
-	return out
+	if shape ~= "rect" then return out end
+
+	local kept = {}
+
+	for i, p in ipairs(out) do
+		local a, b = kept[#kept] or out[#out], out[i % #out + 1]
+		local ax, az, bx, bz = p[1] - a[1], p[2] - a[2], b[1] - p[1], b[2] - p[2]
+
+		if
+			abs(ax * bz - az * bx) > math.sin(0.1) * math.sqrt((ax * ax + az * az) * (bx * bx + bz * bz))
+		then
+			kept[#kept + 1] = p
+		end
+	end
+
+	return kept
 end
 
 props.AddGenerator(
