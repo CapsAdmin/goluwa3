@@ -74,21 +74,29 @@ local function get_shader(direction, combine)
 				for (int k = -TAPS; k <= TAPS; k++) {
 					float steps = k == 0 ? 0.0 : max(float(abs(k)) + jitter, 0.0);
 					float t = sign(float(k)) * steps * steps / float(TAPS * TAPS);
-					float spacing = max(2.0 * steps, 0.5) / float(TAPS * TAPS);
-					ivec2 p = pos + ]] .. DIRECTIONS[direction] .. [[ * int(round(t * extent_pixels));
-
-					if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size))) continue;
-
-					vec4 tap = texelFetch(TEXTURE(sss_data.source_tex), p, 0);
-
-					if (tap.a <= 0.0) continue;
-
-					float tap_depth = gbuffer_depth(p);
-					float depth_difference = abs(get_view_depth(tap_depth) - view_depth);
+										float spacing = max(2.0 * steps, 0.5) / float(TAPS * TAPS);
+					float offset = t * extent_pixels;
+					float base = floor(offset);
 					float allowed = 0.004 + 1.5 * abs(t) * EXTENT_MM * 0.001 * width;
-					vec3 weight = profile(t * EXTENT_MM, tint) * spacing * (depth_difference < allowed ? 1.0 : 0.0);
-					sum += tap.rgb * weight;
-					total += weight;
+					vec3 weight = profile(t * EXTENT_MM, tint) * spacing;
+
+					// the tap sits between two pixels: each is read with its own depth test, so the blend never reaches across an edge
+					for (int side = 0; side < 2; side++) {
+						float share = side == 0 ? base + 1.0 - offset : offset - base;
+
+						if (share <= 0.0) continue;
+
+						ivec2 p = pos + ]] .. DIRECTIONS[direction] .. [[ * (int(base) + side);
+
+						if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size))) continue;
+
+						vec4 tap = texelFetch(TEXTURE(sss_data.source_tex), p, 0);
+
+						if (tap.a <= 0.0 || abs(get_view_depth(gbuffer_depth(p)) - view_depth) >= allowed) continue;
+
+						sum += tap.rgb * weight * share;
+						total += weight * share;
+					}
 				}
 
 				result = total.r > 0.0 ? sum / max(total, vec3(1e-6)) : center.rgb;
