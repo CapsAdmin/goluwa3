@@ -451,4 +451,51 @@ function sets.Combine(config, parts)
 	return ScatterSet.New(config)
 end
 
+sets.foliage_wasteland = ScatterSet.New{
+	Name = "foliage_wasteland",
+	Prototypes = {
+		grass("wild_a", 0.7, {cluster = {scale = 6, amount = 0.6}}),
+		grass("wild_b", 0.55, {cluster = {scale = 8, amount = 0.6}}),
+		grass("meadow_a", 0.9, {cluster = {scale = 5, amount = 0.4}}),
+		grass("meadow_b", 0.7, {cluster = {scale = 7, amount = 0.4}}),
+		grass("lawn_a", 1, {cluster = {scale = 4, amount = 0.3}}),
+		grass("tussock_a", 0.12, {cluster = {scale = 7, amount = 0.7}}),
+		grass("tussock_b", 0.1, {cluster = {scale = 9, amount = 0.7}}),
+		grass("dry_a", 0.15, {cluster = {scale = 6, amount = 0.8}}),
+		grass("dry_b", 0.1, {cluster = {scale = 8, amount = 0.8}}),
+		proto(
+			"ground_cover",
+			"plants",
+			"fern_a",
+			{density = 0.04, cluster = {scale = 6, amount = 0.8}}
+		),
+		proto("flower", "plants", "daisies_b", {density = 0.03}),
+		proto("litter", "plants", "leaf_litter_a", {density = 0.06}),
+		proto(
+			"rock",
+			"rocks",
+			"pebbles_b",
+			{
+				density = 0.015,
+				scale = {0.8, 1.4},
+				max_distance = 40,
+				align = 1,
+				shadow = false,
+				bvh = false,
+			}
+		),
+		proto(
+			"bush",
+			"plants",
+			"bush_b",
+			{density = 0.012, cluster = {scale = 8, amount = 0.7}}
+		),
+		proto(
+			"bush",
+			"plants",
+			"bush_a",
+			{density = 0.006, cluster = {scale = 10, amount = 0.7}}
+		),
+	},
+}
 return sets
