@@ -77,15 +77,15 @@ props.AddGenerator(
 
 				for i = 0, count - 1 do
 					local x = -W / 2 + 0.05 + i * (W - 0.1) / (count - 1)
-					building.Pipe(frame, {x, back - 0.035, 0}, {x, edge - 0.035, -P}, 0.025, 4)
+					building.Pipe(frame, {x, back - 0.03, 0}, {x, edge - 0.03, -P}, 0.025, 4)
 				end
 
 				building.Pipe(frame, {-W / 2, edge - 0.06, -P + 0.03}, {W / 2, edge - 0.06, -P + 0.03}, 0.03, 4)
 
 				for _, side in ipairs{-1, 1} do
 					local x = side * (W / 2 - 0.05)
-					building.Pipe(frame, {x, 0, -P + 0.03}, {x, edge - 0.05, -P + 0.03}, 0.03, 8)
-					collision:Tube({x, 0, -P + 0.03}, {x, edge - 0.05, -P + 0.03}, 0.03)
+					building.Pipe(frame, {x, 0, -P + 0.03}, {x, edge - 0.03, -P + 0.03}, 0.03, 8)
+					collision:Tube({x, 0, -P + 0.03}, {x, edge - 0.03, -P + 0.03}, 0.03)
 				end
 			end
 
