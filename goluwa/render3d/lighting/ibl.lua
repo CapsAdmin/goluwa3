@@ -268,6 +268,17 @@ function ibl.GetPrefilterMipCount(size)
 		) + 1
 end
 
+ibl.BEND_NORMAL_GLSL = [[
+
+			#ifndef BEND_NORMAL_TO_VIEW
+			#define BEND_NORMAL_TO_VIEW
+			vec3 bend_normal_to_view(vec3 normal, vec3 V) {
+				float NoV = dot(normal, V);
+				return NoV < 0.01 ? normalize(normal + V * (0.01 - NoV)) : normal;
+			}
+			#endif
+]]
+
 function ibl.GetEnvironmentGLSLCode()
 	return [[
 			const int ENVIRONMENT_ROUGHEST_MIP_SKIP = ]] .. (
@@ -285,11 +296,7 @@ function ibl.GetEnvironmentGLSLCode()
 				return normalize(vec3(-dir.x, dir.y, dir.z));
 			}
 
-			vec3 bend_normal_to_view(vec3 normal, vec3 V) {
-				float NoV = dot(normal, V);
-				return NoV < 0.01 ? normalize(normal + V * (0.01 - NoV)) : normal;
-			}
-
+]] .. ibl.BEND_NORMAL_GLSL .. [[
 			vec3 get_specular_dominant_direction(vec3 reflection_dir, vec3 normal, float perceptual_roughness) {
 				float alpha = perceptual_roughness * perceptual_roughness;
 				float lerp_factor = (1.0 - alpha) * (sqrt(1.0 - alpha) + alpha);

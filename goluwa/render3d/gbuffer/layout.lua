@@ -295,6 +295,11 @@ do
 	table.insert(lines, surface_features.GetEncodersGLSL())
 	table.insert(lines, table.concat(defaults, "\n"))
 
+	-- only the field encoders and write_surface_features, for shaders that store a Surface somewhere other than the gbuffer
+	function gbuffer_layout.GetFieldEncodeGLSL()
+		return table.concat(lines, "\n") .. surface_features.GetSurfaceGLSL() .. surface_features.GetWriteFunctionGLSL()
+	end
+
 	function gbuffer_layout.GetEncodeGLSL()
 		return table.concat(lines, "\n") .. surface_features.GetSurfaceGLSL() .. surface_features.GetDefaultFunctionGLSL() .. surface_features.GetPrepareWeatherFunctionGLSL() .. surface_features.GetWeatherFunctionGLSL() .. surface_features.GetFaceFunctionGLSL() .. surface_features.GetWriteFunctionGLSL()
 	end

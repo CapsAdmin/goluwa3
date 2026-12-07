@@ -120,7 +120,7 @@ function post_source.GetPreExposureFromExposureGLSL()
 end
 
 function post_source.GetPreExposureGLSL(block_name)
-	return post_source.GetPreExposureFromExposureGLSL() .. [[
+	return "\n#ifndef GOLUWA_PRE_EXPOSURE\n#define GOLUWA_PRE_EXPOSURE\n" .. post_source.GetPreExposureFromExposureGLSL() .. [[
 		float read_pre_exposure(int texture_index) {
 			return texture_index == -1 ? 1.0 : pre_exposure_from_exposure(texture(TEXTURE(texture_index), vec2(0.5)).r);
 		}
@@ -136,6 +136,7 @@ function post_source.GetPreExposureGLSL(block_name)
 		float get_previous_pre_exposure() {
 			return read_pre_exposure(]] .. block_name .. [[.prev_pre_exposure_tex);
 		}
+	#endif
 	]]
 end
 
