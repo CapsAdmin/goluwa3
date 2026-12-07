@@ -15,6 +15,7 @@ local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
 local vertex_math = import("goluwa/render3d/gbuffer/vertex_math.lua")
 local OffsetAllocator = import("goluwa/render3d/model/offset_allocator.lua")
 local format = import("goluwa/render3d/model/cluster_stream/format.lua")
+local objects = import("goluwa/objects/objects.lua")
 local band, bor = bit.band, bit.bor
 local sqrt, max, min, floor = math.sqrt, math.max, math.min, math.floor
 local cluster_stream = {}
@@ -29,12 +30,17 @@ local EVICT_AFTER_FRAMES = 30
 local LOADER_THREADS = 4
 local LOADS_PER_JOB = 16
 local UPDATE_BUFFER_LIMIT = 65536
-local READBACK_BYTES = 64
--- draws: one per cull mode, mirrored instances (negative determinant) wind the other way
+-- draws: one per cull mode and feature group, mirrored instances (negative determinant) wind the other way
 local SET_FRONT = 0
 local SET_DOUBLE_SIDED = 1
 local SET_MIRRORED = 2
 local SET_COUNT = 3
+-- rows are grouped by their optional features, each group drawn by the pipeline variant holding them
+local MAX_GROUPS = 8
+local GROUP_FEATURES = shader_features.PARAMS - shader_features.GRIME
+local COMMAND_WORDS = MAX_GROUPS * SET_COUNT * 4
+local DROPPED_WORD = COMMAND_WORDS
+local READBACK_BYTES = COMMAND_WORDS * 4 + 16
 local readback_copy = ffi.typeof("$[1]", import("goluwa/render/vulkan/internal/vulkan.lua").vk.VkBufferCopy)()
 pvars.StartGroup("Rendering", "Cluster streaming", {store = false})
 local enabled = pvars.Setup2{
@@ -139,9 +145,10 @@ local function ensure_pool()
 	state.pool_units = bytes / PAGE_UNIT
 	state.used_units = 0
 	state.max_visible = max_visible_clusters:Get()
+	state.commands_cpu = ffi.new("uint32_t[?]", DROPPED_WORD + 1)
 	local usage = {"storage_buffer", "indirect_buffer", "shader_device_address", "transfer_dst"}
 	state.state_buffer = create_device_buffer(
-		64,
+		READBACK_BYTES,
 		{
 			"storage_buffer",
 			"indirect_buffer",
@@ -152,8 +159,7 @@ local function ensure_pool()
 		"cluster_stream_state"
 	)
 	state.state_address = state.state_buffer:GetDeviceAddress()
-	state.visible_buffer = create_device_buffer(state.max_visible * SET_COUNT * 8, usage, "cluster_stream_visible")
-	state.visible_address = state.visible_buffer:GetDeviceAddress()
+	state.visible_groups = 0
 	state.readback_buffer = render.CreateBuffer{
 		byte_size = READBACK_BYTES * RING,
 		buffer_usage = {"transfer_dst"},
@@ -522,10 +528,10 @@ function cluster_stream.SetRow(id, mesh, material, polygon3d, matrix, double_sid
 		) + m[2] * (
 			m[4] * m[9] - m[5] * m[8]
 		)
-	local draw_set = double_sided and SET_DOUBLE_SIDED or (det < 0 and SET_MIRRORED or SET_FRONT)
+	local cull_set = double_sided and SET_DOUBLE_SIDED or (det < 0 and SET_MIRRORED or SET_FRONT)
 
-	if row.draw_set ~= draw_set then
-		row.draw_set = draw_set
+	if row.cull_set ~= cull_set then
+		row.cull_set = cull_set
 		state.row_serial = state.row_serial + 1
 	end
 end
@@ -1139,7 +1145,7 @@ local CULL_GLSL = GLSL .. [[
 
 		if (index >= uint(compute.max_visible)) {
 			atomicAdd(CSState(compute.state).w[set * 4u + 1u], 0xFFFFFFFFu);
-			atomicAdd(CSState(compute.state).w[12], 1u);
+			atomicAdd(CSState(compute.state).w[]] .. DROPPED_WORD .. [[], 1u);
 			return;
 		}
 
@@ -1236,10 +1242,49 @@ local batch_table
 local batch_list = {}
 local batch_serial = 0
 local built_serial = -1
+local built_version = -1
+local group_bits = {}
+local group_of_bits = {}
+local group_count = 0
+local group_pipelines = {}
+
+-- groups keep their index once made, so a material change elsewhere does not move every row to another draw set
+local function assign_groups()
+	for _, row in pairs(state.rows) do
+		local bits = band(draw.GetMaterialBits(row.material), GROUP_FEATURES)
+		local group = group_of_bits[bits]
+
+		if not group then
+			if group_count < MAX_GROUPS then
+				group_count = group_count + 1
+				group = group_count
+				group_bits[group] = bits
+			else
+				group = MAX_GROUPS
+				group_bits[group] = bor(group_bits[group], bits)
+			end
+
+			group_of_bits[bits] = group
+		end
+
+		local draw_set = (group - 1) * SET_COUNT + row.cull_set
+
+		if row.draw_set ~= draw_set then
+			row.draw_set = draw_set
+			state.signature = nil
+		end
+	end
+end
 
 local function build_batches()
+	if built_version ~= objects.version_counter then
+		built_version = objects.version_counter
+		assign_groups()
+	end
+
 	if built_serial == state.row_serial then return end
 
+	assign_groups()
 	built_serial = state.row_serial
 	batch_list = {}
 	local index_of = {}
@@ -1263,23 +1308,39 @@ local function build_batches()
 	end
 end
 
-local function get_pipeline()
-	local pipeline = render3d.GetPipelineVariant(
-		cluster_stream.name,
-		draw.GetVariant(
+-- picks every group's pipeline for this frame, returns one of them (for writing the batch records) or nil if none is ready
+local function select_pipelines()
+	local any
+
+	for group = 1, group_count do
+		local pipeline = draw.GetGroupPipeline(
+			cluster_stream.name,
 			draw.SHAPE_PLAIN,
-			bit.bor(draw.GetGlobalBits(0), shader_features.PARAMS - shader_features.GRIME)
+			bor(draw.GetGlobalBits(0), group_bits[group]),
+			0
 		)
+		group_pipelines[group] = pipeline or false
+		any = any or pipeline
+	end
+
+	return any
+end
+
+local function ensure_visible_groups()
+	if state.visible_groups >= group_count then return end
+
+	if state.visible_buffer then
+		render.GetDevice():WaitIdle()
+		state.visible_buffer:Remove()
+	end
+
+	state.visible_groups = group_count
+	state.visible_buffer = create_device_buffer(
+		state.max_visible * SET_COUNT * group_count * 8,
+		{"storage_buffer", "indirect_buffer", "shader_device_address", "transfer_dst"},
+		"cluster_stream_visible"
 	)
-
-	if render3d.IsPipelineReady(pipeline) then return pipeline end
-
-	pipeline = render3d.GetPipelineVariant(
-		cluster_stream.name,
-		draw.GetVariant(draw.SHAPE_PLAIN, shader_features.PARAMS - shader_features.GRIME)
-	)
-
-	if render3d.IsPipelineReady(pipeline) then return pipeline end
+	state.visible_address = state.visible_buffer:GetDeviceAddress()
 end
 
 function cluster_stream.PreDraw(cmd)
@@ -1288,9 +1349,12 @@ function cluster_stream.PreDraw(cmd)
 
 	if not cluster_stream.IsAvailable() or next(state.rows) == nil then return end
 
-	if not get_pipeline() then return end
+	build_batches()
+
+	if not select_pipelines() then return end
 
 	ensure_pool()
+	ensure_visible_groups()
 	ensure_loader()
 	state.frame = state.frame + 1
 	state.ring_slot = state.ring_slot or 0
@@ -1304,7 +1368,6 @@ function cluster_stream.PreDraw(cmd)
 		end
 	end
 
-	build_batches()
 	local camera = render3d.GetCamera()
 	local projection = camera:BuildUnjitteredProjectionMatrix()
 	local view_projection = camera:BuildViewMatrix() * projection
@@ -1320,10 +1383,15 @@ function cluster_stream.PreDraw(cmd)
 			"const uint32_t *",
 			state.readback_ptr + ((state.frame + 1) % RING) * READBACK_BYTES
 		)
-		local visible = counts[1] + counts[5] + counts[9]
-		local wanted = visible + counts[12]
+		local visible = 0
+
+		for set = 0, MAX_GROUPS * SET_COUNT - 1 do
+			visible = visible + counts[set * 4 + 1]
+		end
+
+		local wanted = visible + counts[DROPPED_WORD]
 		stats.visible_clusters = visible
-		stats.dropped_clusters = counts[12]
+		stats.dropped_clusters = counts[DROPPED_WORD]
 
 		-- like RTXMG's adaptive error: a view that needs more clusters than the budget coarsens instead of dropping some
 		if wanted > state.max_visible * 0.9 then
@@ -1387,22 +1455,17 @@ function cluster_stream.PreDraw(cmd)
 		memoryBarrier = true,
 	}
 	flush_tables(cmd)
-	local commands = ffi.new(
-		"uint32_t[13]",
-		CLUSTER_VERTICES,
-		0,
-		0,
-		0,
-		CLUSTER_VERTICES,
-		0,
-		0,
-		state.max_visible,
-		CLUSTER_VERTICES,
-		0,
-		0,
-		state.max_visible * 2
-	)
-	cmd:UpdateBuffer(state.state_buffer, 0, 52, commands)
+	local commands = state.commands_cpu
+
+	for set = 0, MAX_GROUPS * SET_COUNT - 1 do
+		commands[set * 4] = CLUSTER_VERTICES
+		commands[set * 4 + 1] = 0
+		commands[set * 4 + 2] = 0
+		commands[set * 4 + 3] = set < group_count * SET_COUNT and set * state.max_visible or 0
+	end
+
+	commands[DROPPED_WORD] = 0
+	cmd:UpdateBuffer(state.state_buffer, 0, (DROPPED_WORD + 1) * 4, commands)
 	cmd:PipelineBarrier{srcStage = {"host", "transfer"}, dstStage = "compute", memoryBarrier = true}
 
 	if state.candidate_count > 0 then
@@ -1575,21 +1638,32 @@ function cluster_stream.CreateVertexStage(uniform_buffers, bits)
 	}
 end
 
-function cluster_stream.Draw(pipeline, cmd)
-	if not state.ready or not render3d.IsPipelineReady(pipeline) then return end
+function cluster_stream.Draw(cmd)
+	if not state.ready then return end
 
 	batch_table = batch_table or gbuffer_instancing.NewBatchTable("cluster_stream_batches")
-	pipeline.draw_batches_address = batch_table:Update(pipeline, batch_list, batch_serial)
-	pipeline.draw_instances_address = 0
-	pipeline.draw_prev_instances_address = 0
-	pipeline.draw_groups_address = 0
-	pipeline:UploadConstants()
-	cmd:SetCullMode(orientation.CULL_MODE)
-	cmd:DrawIndirect(state.state_buffer, SET_FRONT * 16, 1, 16)
-	cmd:SetCullMode("none")
-	cmd:DrawIndirect(state.state_buffer, SET_DOUBLE_SIDED * 16, 1, 16)
-	cmd:SetCullMode(orientation.CULL_MODE == "front" and "back" or "front")
-	cmd:DrawIndirect(state.state_buffer, SET_MIRRORED * 16, 1, 16)
+	local batches_address
+
+	for group = 1, group_count do
+		local pipeline = group_pipelines[group]
+
+		if pipeline then
+			batches_address = batches_address or batch_table:Update(pipeline, batch_list, batch_serial)
+			local first = (group - 1) * SET_COUNT
+			pipeline.draw_batches_address = batches_address
+			pipeline.draw_instances_address = 0
+			pipeline.draw_prev_instances_address = 0
+			pipeline.draw_groups_address = 0
+			pipeline:UploadConstants()
+			cmd:SetCullMode(orientation.CULL_MODE)
+			cmd:DrawIndirect(state.state_buffer, (first + SET_FRONT) * 16, 1, 16)
+			cmd:SetCullMode("none")
+			cmd:DrawIndirect(state.state_buffer, (first + SET_DOUBLE_SIDED) * 16, 1, 16)
+			cmd:SetCullMode(orientation.CULL_MODE == "front" and "back" or "front")
+			cmd:DrawIndirect(state.state_buffer, (first + SET_MIRRORED) * 16, 1, 16)
+		end
+	end
+
 	cmd:SetCullMode(orientation.CULL_MODE)
 end
 

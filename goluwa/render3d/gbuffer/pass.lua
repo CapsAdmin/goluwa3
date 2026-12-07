@@ -34,30 +34,6 @@ local camera_block = geometry_block.New("gbuffer_data", {
 	block.eye_near_height_shell = scene_draw.IsEyeNearHeightShell(render3d.GetCamera():GetPosition()) and 1 or 0
 end)
 
-local function get_extra_pipeline(extra)
-	local param_bits = extra.GetSurfaceParamBits and
-		extra.GetSurfaceParamBits() or
-		shader_features.PARAMS - shader_features.GRIME
-	local bits = bit.bor(scene_draw.GetGlobalBits(0), param_bits)
-
-	if visibility.enabled and extra.visibility_kind then
-		local pipeline = render3d.GetPipelineVariant(extra.name, scene_draw.GetVariant(scene_draw.SHAPE_IDS, bits))
-
-		if
-			render3d.IsPipelineReady(pipeline) and
-			visibility.IsResolveReady(extra.visibility_kind, bits)
-		then
-			return pipeline
-		end
-	end
-
-	local pipeline = render3d.GetPipelineVariant(extra.name, scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, bits))
-
-	if render3d.IsPipelineReady(pipeline) then return pipeline end
-
-	return render3d.GetPipelineVariant(extra.name, scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, param_bits))
-end
-
 local function build_base_pass(fragment_shader, enable_vertex_animation, program_source, bits)
 	local uniform_buffers = model_pipeline.GetPBRUniformBuffers()
 	table.insert(uniform_buffers, 1, camera_block)
@@ -88,9 +64,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 			event.Call("Draw3DGeometry", dt)
 
 			for _, extra in ipairs(gbuffer_extras) do
-				if render3d.HasPipelineVariants(extra.name) then
-					extra.Draw(get_extra_pipeline(extra), cmd)
-				end
+				if render3d.HasPipelineVariants(extra.name) then extra.Draw(cmd) end
 			end
 
 			-- displaced surfaces (terrain) are the most expensive per pixel and write their own depth, so they go last, where meshes and scatter drawn before them reject most of their fragments early

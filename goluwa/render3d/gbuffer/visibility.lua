@@ -33,8 +33,10 @@ visibility.MESH_SHAPES = 4
 -- the draw variant slots of scene/draw.lua (interned shape, feature bits and surface program), two sets each
 visibility.MESH_VARIANTS = 256
 visibility.MESH_SETS = visibility.MESH_VARIANTS * 2
+-- one set per tessellation feature group (scene/tessellation.lua)
+visibility.TESSELLATION_SETS = 16
 visibility.TESSELLATION_SET = visibility.MESH_SETS
-visibility.MAX_SETS = visibility.MESH_SETS + 2
+visibility.MAX_SETS = visibility.MESH_SETS + visibility.TESSELLATION_SETS
 visibility.RING = 4
 
 do

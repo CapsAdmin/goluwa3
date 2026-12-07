@@ -1641,6 +1641,22 @@ do
 		unsettled_frame = system.GetFrameNumber()
 		return lean
 	end
+
+	-- tessellation and cluster streaming draw each group of rows with the same features through the variant holding
+	-- them, and through lean_bits until that has compiled; nil while neither is ready
+	function draw.GetGroupPipeline(name, shape, bits, lean_bits)
+		render3d = render3d or import("goluwa/render3d/render3d.lua")
+		local pipeline = render3d.GetPipelineVariant(name, draw.GetVariant(shape, bits))
+
+		if wait_for_variants then render3d.WaitPipeline(pipeline) end
+
+		if render3d.IsPipelineReady(pipeline) then return pipeline end
+
+		unsettled_frame = system.GetFrameNumber()
+		pipeline = render3d.GetPipelineVariant(name, draw.GetVariant(shape, lean_bits))
+
+		if render3d.IsPipelineReady(pipeline) then return pipeline end
+	end
 end
 
 local function resolve_variants(kind_index, remap, ids_remap)

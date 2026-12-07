@@ -19,16 +19,16 @@ local meshes = import("goluwa/render3d/scene/meshes.lua")
 local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local tessellation = {}
 tessellation.name = "gbuffer_tessellated"
-tessellation.visibility_kind = visibility.KIND_TESSELLATION
 tessellation.MAX_LOG = 6
 local BUCKETS = tessellation.MAX_LOG + 1
-local GROUPS = 2
-local TERRAIN_GROUP = 1
+-- rows are grouped by their optional features, each group drawn by the pipeline variant holding them
+local MAX_GROUPS = visibility.TESSELLATION_SETS
+local GROUP_FEATURES = shader_features.PARAMS - shader_features.GRIME
 local TOPOLOGY_WORDS = 9
 local PID_WORDS = 6
 local JOB_BYTES = 80
-local STATE_COMMANDS_BYTES = GROUPS * BUCKETS * 16
-local STATE_ARGS_OFFSET = 256
+local STATE_COMMANDS_BYTES = MAX_GROUPS * BUCKETS * 16
+local STATE_ARGS_OFFSET = STATE_COMMANDS_BYTES
 local STATE_FRUSTUM_OFFSET = STATE_ARGS_OFFSET + 8 * 10
 local STATE_BYTES = STATE_FRUSTUM_OFFSET + 64
 local UPDATE_BUFFER_LIMIT = 65536
@@ -429,7 +429,7 @@ local TESS_GLSL = [[
 		uint flags;
 		float uv_size;
 		float texel;
-		uint pad;
+		uint group;
 	};
 
 	struct TessPid {
@@ -476,6 +476,13 @@ local state = {
 	job_positions = {},
 	triangle_count = 0,
 	stats = {jobs = 0, triangles = 0},
+	group_count = 0,
+	group_bits = {},
+	group_triangles = {},
+	group_of_bits = {},
+	group_pipelines = {},
+	uploaded_group_count = 0,
+	uploaded_group_triangles = {},
 }
 local compute_block = {
 	{"view_projection", "mat4"},
@@ -670,19 +677,19 @@ local function get_compute_pipelines()
 							uint record = atomicAdd(list.count, 1u);
 
 							if (record < min(uint(compute.capacity), ]=] .. software_raster.CAPACITY .. [=[u)) {
-								uint instance = ]=] .. GROUPS * BUCKETS .. [=[u * uint(compute.capacity) + record;
+								uint instance = ]=] .. BUCKETS .. [=[u * uint(compute.capacity) + record;
 								TessPatchData(args.a[3]).p[instance] = uvec4(lo, tri, rates, 0u);
 								uint vertices = ((1u << inner) + 1u) * ((1u << inner) + 2u) / 2u;
 								uint cache = span <= compute.software_cache_pixels * float(1u << inner) ? atomicAdd(list.cache_cursor, vertices) : 0xFFFFFFFFu;
-								list.r[record] = uvec4(instance, ]=] .. visibility.TESSELLATION_SET .. [=[u + (terrain ? 1u : 0u), cache != 0xFFFFFFFFu && cache + vertices <= uint(compute.software_cache) ? cache : 0xFFFFFFFFu, 0u);
+								list.r[record] = uvec4(instance, ]=] .. visibility.TESSELLATION_SET .. [=[u + job.group, cache != 0xFFFFFFFFu && cache + vertices <= uint(compute.software_cache) ? cache : 0xFFFFFFFFu, 0u);
 								return;
 							}
 						}
 					}
 
-					uint bucket = (terrain ? ]=] .. TERRAIN_GROUP * BUCKETS .. [=[u : 0u) + inner;
+					uint bucket = job.group * ]=] .. BUCKETS .. [=[u + inner;
 					uint slot = atomicAdd(TessWords(args.a[2]).w[bucket * 4u + 1u], 1u);
-					TessPatchData(args.a[3]).p[bucket * uint(compute.capacity) + slot] = uvec4(lo, tri, rates, 0u);
+					TessPatchData(args.a[3]).p[TessWords(args.a[2]).w[bucket * 4u + 3u] + slot] = uvec4(lo, tri, rates, 0u);
 				}
 			]=],
 		},
@@ -1156,7 +1163,7 @@ local function ensure_capacity(job_count, triangle_count)
 		"tessellation_worlds"
 	)
 	state.patches_buffer = create_buffer(
-		(GROUPS * BUCKETS + 1) * state.triangle_capacity * 16,
+		(BUCKETS + 1) * state.triangle_capacity * 16,
 		{"storage_buffer", "shader_device_address"},
 		"tessellation_patches"
 	)
@@ -1184,7 +1191,7 @@ local JobType = ffi.typeof([[struct {
 	uint32_t flags;
 	float uv_size;
 	float texel;
-	uint32_t pad;
+	uint32_t group;
 }]])
 assert(ffi.sizeof(JobType) == JOB_BYTES)
 local JobPointer = ffi.typeof("$ *", JobType)
@@ -1279,11 +1286,38 @@ local function build_jobs()
 
 	local jobs = ffi.cast(JobPointer, state.jobs_cpu)
 	local first = 0
+	local group_bits = state.group_bits
+	local group_triangles = state.group_triangles
+	local group_of_bits = state.group_of_bits
+	table.clear(group_of_bits)
+	state.group_count = 0
 
 	for i, job in ipairs(state.job_rows) do
 		local out = jobs[i - 1]
 		local mesh = job.row.mesh
 		local material = job.row.material
+		local bits = bit.band(draw.GetMaterialBits(material), GROUP_FEATURES)
+
+		if material.terrain_tile then bits = bit.bor(bits, shader_features.TERRAIN) end
+
+		local group = group_of_bits[bits]
+
+		if not group then
+			if state.group_count < MAX_GROUPS then
+				state.group_count = state.group_count + 1
+				group = state.group_count
+				group_bits[group] = bits
+				group_triangles[group] = 0
+			else
+				group = MAX_GROUPS
+				group_bits[group] = bit.bor(group_bits[group], bits)
+			end
+
+			group_of_bits[bits] = group
+		end
+
+		group_triangles[group] = group_triangles[group] + job.topology.triangle_count
+		out.group = group - 1
 		out.instance = job.id
 		out.batch = i - 1
 		out.first_triangle = first
@@ -1324,56 +1358,59 @@ local function upload(cmd, buffer, source, bytes, destination)
 	end
 end
 
-local function get_pipeline()
-	if not render3d.HasPipelineVariants(tessellation.name) then return end
+-- each group's patches go to its own range of the patch buffer, one per bucket sized by the group's triangles
+local function write_commands(commands, group_count, group_triangles)
+	local first = 0
 
-	if visibility.enabled then
-		local bits = bit.bor(draw.GetGlobalBits(0), shader_features.PARAMS - shader_features.GRIME)
-		local ids = render3d.GetPipelineVariant(tessellation.name, draw.GetVariant(draw.SHAPE_IDS, bits))
+	for group = 1, MAX_GROUPS do
+		local triangles = group <= group_count and group_triangles[group] or 0
 
-		if
-			render3d.IsPipelineReady(ids) and
-			visibility.IsResolveReady(visibility.KIND_TESSELLATION, bits)
-		then
-			return ids
+		for bucket = 0, BUCKETS - 1 do
+			local slot = (group - 1) * BUCKETS + bucket
+			commands[slot * 4] = 3 * 4 ^ bucket
+			commands[slot * 4 + 1] = 0
+			commands[slot * 4 + 2] = 0
+			commands[slot * 4 + 3] = first + bucket * triangles
 		end
+
+		first = first + BUCKETS * triangles
 	end
-
-	local plain = draw.GetVariant(
-		draw.SHAPE_PLAIN,
-		bit.bor(draw.GetGlobalBits(0), shader_features.PARAMS - shader_features.GRIME)
-	)
-	local pipeline = render3d.GetPipelineVariant(tessellation.name, plain)
-
-	if render3d.IsPipelineReady(pipeline) then return pipeline end
-
-	pipeline = render3d.GetPipelineVariant(
-		tessellation.name,
-		draw.GetVariant(draw.SHAPE_PLAIN, shader_features.PARAMS - shader_features.GRIME)
-	)
-
-	if render3d.IsPipelineReady(pipeline) then return pipeline end
 end
 
-local function get_terrain_pipeline(pipeline)
-	local bits = bit.bor(
-		draw.GetGlobalBits(0),
-		shader_features.TERRAIN,
-		shader_features.PARAMS - shader_features.GRIME
-	)
+-- picks every group's pipeline for this frame, returns one of them (for writing the batch records) or nil if none is ready
+local function select_pipelines()
+	if not render3d.HasPipelineVariants(tessellation.name) then return end
 
-	if pipeline.visibility then
-		local ids = render3d.GetPipelineVariant(tessellation.name, draw.GetVariant(draw.SHAPE_IDS, bits))
+	local any
 
-		if
-			render3d.IsPipelineReady(ids) and
-			visibility.IsResolveReady(visibility.KIND_TESSELLATION, bits)
-		then
-			return ids
+	for group = 1, state.group_count do
+		local bits = state.group_bits[group]
+		local wanted = bit.bor(draw.GetGlobalBits(0), bits)
+		local pipeline
+
+		if visibility.enabled then
+			local ids = render3d.GetPipelineVariant(tessellation.name, draw.GetVariant(draw.SHAPE_IDS, wanted))
+
+			if
+				render3d.IsPipelineReady(ids) and
+				visibility.IsResolveReady(visibility.KIND_TESSELLATION, wanted)
+			then
+				pipeline = ids
+			end
 		end
+
+		pipeline = pipeline or
+			draw.GetGroupPipeline(
+				tessellation.name,
+				draw.SHAPE_PLAIN,
+				wanted,
+				bit.band(bits, shader_features.TERRAIN)
+			)
+		state.group_pipelines[group] = pipeline or false
+		any = any or pipeline
 	end
 
-	return render3d.GetPipelineVariant(tessellation.name, draw.GetVariant(draw.SHAPE_PLAIN, bits))
+	return any
 end
 
 local batch_table
@@ -1389,27 +1426,25 @@ function tessellation.PreDraw(cmd)
 
 	if not enabled:Get() or next(rows) == nil then return end
 
-	local pipeline = get_pipeline()
-
-	if not pipeline then return end
-
 	build_jobs()
 
 	if state.job_count == 0 then return end
+
+	local pipeline = select_pipelines()
+
+	if not pipeline then return end
 
 	local camera = render3d.GetCamera()
 	state.view_projection = camera:BuildViewMatrix() * camera:BuildUnjitteredProjectionMatrix()
 	state.camera_position = camera:GetPosition()
 	state.resolution = render3d.GetRenderSize()
 	state.focal = 0.5 * state.resolution.y * math.abs(camera:BuildUnjitteredProjectionMatrix().m11)
-	local commands = ffi.cast("uint32_t *", state.state_cpu)
+	write_commands(ffi.cast("uint32_t *", state.state_cpu), state.group_count, state.group_triangles)
+	-- the shadows cull the next frame before its upload, so they lay out the jobs uploaded here
+	state.uploaded_group_count = state.group_count
 
-	for slot = 0, GROUPS * BUCKETS - 1 do
-		local n = 2 ^ (slot % BUCKETS)
-		commands[slot * 4] = n * n * 3
-		commands[slot * 4 + 1] = 0
-		commands[slot * 4 + 2] = 0
-		commands[slot * 4 + 3] = slot * state.triangle_capacity
+	for group = 1, state.group_count do
+		state.uploaded_group_triangles[group] = state.group_triangles[group]
 	end
 
 	local args = ffi.cast("uint64_t *", state.state_cpu + STATE_ARGS_OFFSET)
@@ -1424,8 +1459,10 @@ function tessellation.PreDraw(cmd)
 	args[7], state.software_pixels, state.software_cache, state.software_cache_pixels = software_raster.ResetPatches(cmd)
 	args[8] = 0
 
-	if not (pipeline.visibility and get_terrain_pipeline(pipeline).visibility) then
-		args[7] = 0
+	for group = 1, state.group_count do
+		if not (state.group_pipelines[group] and state.group_pipelines[group].visibility) then
+			args[7] = 0
+		end
 	end
 
 	state.software_patches_address = args[7]
@@ -1481,7 +1518,7 @@ do
 				block.worlds = state.worlds_address
 				block.batches = state.batches_address
 				block.depth = software_raster.GetDepthAddress()
-				block.base = GROUPS * BUCKETS * state.triangle_capacity
+				block.base = BUCKETS * state.triangle_capacity
 				block.limit = math.min(state.triangle_capacity, software_raster.CAPACITY)
 				block.seam_band = seam_band:Get()
 			end,
@@ -1572,14 +1609,21 @@ do
 	end)
 end
 
-function tessellation.Draw(pipeline, cmd)
-	if not state.ready or not render3d.IsPipelineReady(pipeline) then return end
+function tessellation.Draw(cmd)
+	if not state.ready then return end
 
-	local batches_address = update_batches(pipeline)
-	local terrain = get_terrain_pipeline(pipeline)
+	local batches_address
 
-	for group, group_pipeline in ipairs({pipeline, terrain}) do
-		if render3d.IsPipelineReady(group_pipeline) then
+	for group = 1, state.group_count do
+		batches_address = batches_address or
+			state.group_pipelines[group] and
+			update_batches(state.group_pipelines[group])
+	end
+
+	for group = 1, state.group_count do
+		local group_pipeline = state.group_pipelines[group]
+
+		if group_pipeline then
 			group_pipeline.draw_batches_address = batches_address
 			group_pipeline.draw_instances_address = 0
 			group_pipeline.draw_prev_instances_address = 0
@@ -1596,7 +1640,7 @@ function tessellation.Draw(pipeline, cmd)
 					state.patches_address,
 					seam_band:Get(),
 					state.software_patches_address,
-					GROUPS * BUCKETS * state.triangle_capacity
+					BUCKETS * state.triangle_capacity
 				)
 			end
 
@@ -2139,13 +2183,13 @@ function tessellation.BuildRT(cmd)
 		return
 	end
 
-	local pipeline = get_pipeline()
-
-	if not pipeline then return end
-
 	build_jobs()
 
 	if state.job_count == 0 then return end
+
+	local pipeline = select_pipelines()
+
+	if not pipeline then return end
 
 	-- the raster draw comes later in the frame, until then its batch table may still list the previous jobs
 	update_batches(pipeline)
@@ -2447,7 +2491,7 @@ do
 				"tessellation_shadow_state"
 			)
 			shadow.patches_buffer = create_buffer(
-				GROUPS * BUCKETS * shadow.capacity * 16,
+				BUCKETS * shadow.capacity * 16,
 				{"storage_buffer", "shader_device_address"},
 				"tessellation_shadow_patches"
 			)
@@ -2456,16 +2500,12 @@ do
 			shadow.cpu = ffi.new("uint8_t[?]", STATE_BYTES)
 		end
 
-		local commands = ffi.cast("uint32_t *", shadow.cpu)
-
-		for slot = 0, GROUPS * BUCKETS - 1 do
-			local n = 2 ^ (slot % BUCKETS)
-			commands[slot * 4] = n * n * 3
-			commands[slot * 4 + 1] = 0
-			commands[slot * 4 + 2] = 0
-			commands[slot * 4 + 3] = slot * shadow.capacity
-		end
-
+		write_commands(
+			ffi.cast("uint32_t *", shadow.cpu),
+			state.uploaded_group_count,
+			state.uploaded_group_triangles
+		)
+		shadow.group_count = state.uploaded_group_count
 		local args = ffi.cast("uint64_t *", shadow.cpu + STATE_ARGS_OFFSET)
 		local tlas_table, data_table = instances.GetTables()
 		args[0] = state.jobs_address
@@ -2512,7 +2552,7 @@ do
 		pipeline:UploadConstants()
 		cmd:SetFrontFace(orientation.FRONT_FACE)
 		cmd:SetCullMode("none")
-		cmd:DrawIndirect(shadow.state_buffer, 0, GROUPS * BUCKETS, 16)
+		cmd:DrawIndirect(shadow.state_buffer, 0, shadow.group_count * BUCKETS, 16)
 		render.PopCommandBuffer()
 	end
 
