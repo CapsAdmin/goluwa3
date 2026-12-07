@@ -664,9 +664,21 @@ return RenderPass.RegisterPass{
 				float stored_accumulation = clamp(accumulation + ACCUMULATION_ADDED_PER_FRAME, 0.0, 1.0);
 				bool initial_sample = accumulation == 0.0;
 
+				float relative_motion = 0.0;
+				ivec2 previous_nucleus = clamp(ivec2((reprojected_uv + taa_data.jitter_delta) * vec2(input_size)), ivec2(0), input_size - 1);
+
+				for (int y = -1; y <= 1; y++) {
+					for (int x = -1; x <= 1; x++) {
+						vec2 neighbour_motion = texelFetch(TEXTURE(taa_data.inputs_tex), clamp(nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).xy;
+						vec2 previous_motion = texelFetch(TEXTURE(taa_data.prev_inputs_tex), clamp(previous_nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).xy;
+						relative_motion = max(relative_motion, max(length((neighbour_motion - motion) * vec2(input_size)), length((previous_motion - motion) * vec2(input_size))));
+					}
+				}
+
 				float lock = history_state.y;
 				float lock_decrease = max(shading_change, max(reactive, disocclusion));
-				lock = max(0.0, lock - lock_decrease * LOCK_MAX);
+				// the lock follows this pixel's motion: a thin feature moving across it has left once it drifted about half a pixel
+				lock = max(0.0, lock - (lock_decrease + 2.0 * relative_motion) * LOCK_MAX);
 				float lock_contribution = clamp(clamp(lock - LOCK_THRESHOLD, 0.0, 1.0) * (LOCK_MAX - LOCK_THRESHOLD), 0.0, 1.0);
 				vec2 lr_scale = vec2(input_size) / output_size;
 				ivec2 landing = ivec2(ceil(vec2(pixel) * lr_scale + taa_data.jitter - 0.5));
@@ -773,17 +785,6 @@ return RenderPass.RegisterPass{
 					)
 				);
 				vec3 scaled_box_vec = box_vec * vec3(1.7, 1.0, 1.0) * mix(3.0, 1.0, box_t);
-				float relative_motion = 0.0;
-				ivec2 previous_nucleus = clamp(ivec2((reprojected_uv + taa_data.jitter_delta) * vec2(input_size)), ivec2(0), input_size - 1);
-
-				for (int y = -1; y <= 1; y++) {
-					for (int x = -1; x <= 1; x++) {
-						vec2 neighbour_motion = texelFetch(TEXTURE(taa_data.inputs_tex), clamp(nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).xy;
-						vec2 previous_motion = texelFetch(TEXTURE(taa_data.prev_inputs_tex), clamp(previous_nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).xy;
-						relative_motion = max(relative_motion, max(length((neighbour_motion - motion) * vec2(input_size)), length((previous_motion - motion) * vec2(input_size))));
-					}
-				}
-
 				float envelope_reset = max(max(ENVELOPE_BLEND, smoothstep(0.25, 1.0, relative_motion)), max(disocclusion, max(shading_change, reactive)));
 
 				// light from a moving light (a highlight sliding over a still surface) has no motion vectors: the envelope would keep each frame's highlight
