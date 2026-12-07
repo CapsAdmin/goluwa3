@@ -34,7 +34,7 @@ props.AddGenerator(
 			end
 
 			local tx, ty, tz = along(length)
-			pole:Tube({{0, 0, -0.02, r}, {tx, ty, tz, r * 0.8}}, {sides = 10, v_length = config.tile})
+			pole:Tube({{0, 0, -0.008, r}, {tx, ty, tz, r * 0.8}}, {sides = 10, v_length = config.tile})
 			local first = pole.vertex_count
 			pole:Lathe(
 				{
