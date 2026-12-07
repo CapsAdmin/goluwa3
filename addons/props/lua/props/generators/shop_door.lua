@@ -43,7 +43,7 @@ local function bars(config, meshes)
 				x0 + (i + 0.5) * step,
 				(y0 + y1) / 2,
 				0.03,
-				step * 0.5,
+				step,
 				(y1 - y0) * 0.45,
 				0.02,
 				0.002,
@@ -97,7 +97,7 @@ local function scissor(config, meshes)
 		end
 	end
 
-	meshes.second:Box(w / 2 - 0.04, h / 2, 0.06, 0.08, h - 0.12, 0.02, 0.003, 0.5)
+	meshes.second:Box(w / 2 - 0.04, h / 2, 0.054, 0.08, h - 0.08, 0.02, 0.003, 0.5)
 end
 
 local function glass(config, meshes)
@@ -137,7 +137,7 @@ local function glass(config, meshes)
 		building.Pipe(handles, {x, kick + 0.6, -0.04}, {x, kick + 1.3, -0.04}, 0.012, 8)
 
 		for _, y in ipairs{kick + 0.65, kick + 1.25} do
-			building.Pipe(handles, {x, y, -0.04}, {x, y, 0.0}, 0.008, 6)
+			building.Pipe(handles, {x, y, -0.04}, {x, y, 0.03}, 0.008, 6)
 		end
 	end
 end
