@@ -673,37 +673,28 @@ function texture_compress.CompressLevels(config)
 	)
 end
 
-local MAX_SOURCES = 4
+local MAX_SOURCES = 8
 local EDIT_PARAM_COUNT = 16
 local edit_header = [[
 	layout(set = 0, binding = 0, std430) buffer Dest { vec4 dest[]; };
 	layout(set = 0, binding = 1, std430) buffer EditParams { float edit_params[]; };
-]]
-local edit_helpers = [[
-	vec4 fetch(int index, ivec2 position) {
-		ivec2 size = textureSize(source_0, 0);
+]] .. "\t#define EDIT_PARAM_COUNT " .. EDIT_PARAM_COUNT .. "\n"
+local edit_helpers
 
-		if (index == 1) size = textureSize(source_1, 0);
-		else if (index == 2) size = textureSize(source_2, 0);
-		else if (index == 3) size = textureSize(source_3, 0);
+do
+	local fetch_cases, size_cases = {}, {}
 
-		position = clamp(position, ivec2(0), size - 1);
+	for i = 1, MAX_SOURCES - 1 do
+		fetch_cases[i] = string.format(
+			"\t\tif (index == %d) return texelFetch(source_%d, clamp(position, ivec2(0), textureSize(source_%d, 0) - 1), 0);\n",
+			i,
+			i,
+			i
+		)
+		size_cases[i] = string.format("\t\tif (index == %d) return textureSize(source_%d, 0);\n", i, i)
+	end
 
-		if (index == 1) return texelFetch(source_1, position, 0);
-		if (index == 2) return texelFetch(source_2, position, 0);
-		if (index == 3) return texelFetch(source_3, position, 0);
-
-		return texelFetch(source_0, position, 0);
-	}
-
-	ivec2 source_size(int index) {
-		if (index == 1) return textureSize(source_1, 0);
-		if (index == 2) return textureSize(source_2, 0);
-		if (index == 3) return textureSize(source_3, 0);
-
-		return textureSize(source_0, 0);
-	}
-
+	edit_helpers = "\tvec4 fetch(int index, ivec2 position) {\n" .. table.concat(fetch_cases) .. "\t\treturn texelFetch(source_0, clamp(position, ivec2(0), textureSize(source_0, 0) - 1), 0);\n\t}\n\n" .. "\tivec2 source_size(int index) {\n" .. table.concat(size_cases) .. "\t\treturn textureSize(source_0, 0);\n\t}\n\n" .. [[
 	float to_linear(float c) {
 		return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
 	}
@@ -720,9 +711,11 @@ local edit_helpers = [[
 		return vec3(from_linear(c.r), from_linear(c.g), from_linear(c.b));
 	}
 ]]
+end
+
 local edit_main = [[
 	void main() {
-		ivec2 size = source_size(0);
+		ivec2 size = ivec2(edit_params[EDIT_PARAM_COUNT], edit_params[EDIT_PARAM_COUNT + 1]);
 		uint id = gl_GlobalInvocationID.x;
 
 		if (id >= uint(size.x * size.y)) return;
@@ -786,7 +779,7 @@ end
 
 function texture_compress.Recompress(config)
 	local sources = config.sources
-	assert(#sources >= 1 and #sources <= MAX_SOURCES, "one to four sources")
+	assert(#sources >= 1 and #sources <= MAX_SOURCES, "one to " .. MAX_SOURCES .. " sources")
 	local pipeline = get_edit_pipeline(config.edit or default_edit)
 	local source_textures = {}
 	local width, height
@@ -795,17 +788,20 @@ function texture_compress.Recompress(config)
 		local texture, source_width, source_height = create_source_texture(source)
 		source_textures[i] = texture
 
-		if i == 1 then width, height = source_width, source_height end
+		if i == 1 then
+			width, height = config.width or source_width, config.height or source_height
+		end
 	end
 
 	local dest = create_buffer(width * height * 16, "device")
-	local param_buffer = create_buffer(EDIT_PARAM_COUNT * 4)
+	local param_buffer = create_buffer((EDIT_PARAM_COUNT + 2) * 4)
 	local mapped = ffi.cast("float*", param_buffer:Map())
 
 	for i = 0, EDIT_PARAM_COUNT - 1 do
 		mapped[i] = (config.params and config.params[i + 1]) or 0
 	end
 
+	mapped[EDIT_PARAM_COUNT], mapped[EDIT_PARAM_COUNT + 1] = width, height
 	local cmd = render.GetCommandPool():AllocateCommandBuffer()
 	cmd:Begin()
 	pipeline:UpdateDescriptorSet("storage_buffer", 1, 0, 0, dest, dest:GetSize())
