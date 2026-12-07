@@ -3,7 +3,6 @@ local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local furniture = import("lua/props/furniture.lua")
 local sin, cos, pi = math.sin, math.cos, math.pi
-
 props.AddGenerator(
 	"market_umbrella",
 	{
@@ -18,7 +17,7 @@ props.AddGenerator(
 			valance = 0.12,
 			tilt = 0,
 			lean = 2,
-			hinge = 0.3,
+			hinge = 0.5,
 			runner = 0.42,
 			stub = 0.6,
 			pole_radius = 0.019,
@@ -235,7 +234,7 @@ props.AddGenerator(
 
 				for i = 0, 10 do
 					local f = 0.03 + i / 10 * 0.97
-					path[#path + 1] = {c * f * R, rib_height(k, f) - r * 1.5, s * f * R}
+					path[#path + 1] = {c * f * R, rib_height(k, f) - r * 0.9, s * f * R}
 				end
 
 				pipe(frame, path, r, 6)
@@ -244,7 +243,7 @@ props.AddGenerator(
 					frame,
 					{
 						{c * 0.03, runner_y, s * 0.03},
-						{c * m * R, rib_height(k, m) - r * 2, s * m * R},
+						{c * m * R, rib_height(k, m) - r * 1.8, s * m * R},
 					},
 					r * 0.8,
 					6
