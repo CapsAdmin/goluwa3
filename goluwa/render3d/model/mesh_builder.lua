@@ -135,6 +135,15 @@ function MeshBuilder:SetPosition(index, x, y, z)
 	p[0], p[1], p[2] = x, y, z
 end
 
+function MeshBuilder:OffsetUV(first_vertex, du, dv)
+	local vertices = self.vertices
+
+	for i = first_vertex, self.vertex_count - 1 do
+		local uv = vertices[i].uv
+		uv[0], uv[1] = uv[0] + du, uv[1] + dv
+	end
+end
+
 function MeshBuilder:SetVertexTextureBlend(index, blend)
 	self.vertices[index].texture_blend = blend
 end
