@@ -30,6 +30,11 @@ froxel_fog.history = pvars.Setup2{
 		assert(value >= 0 and value < 1, "fog_froxel_history must be at least 0 and less than 1")
 	end,
 }
+froxel_fog.droplet_spread = pvars.Setup2{
+	key = "fog_droplet_spread",
+	default = true,
+	help = "the light of surfaces seen through fog that the droplets' narrow forward peak turned on the way reaches the camera from around where it left, a disc that widens with the fog's optical depth: distant lights and signs blur into glows instead of staying sharp. it reshapes the light that gets through, the total stays the transmittance",
+}
 pvars.EndGroup()
 froxel_fog.MAX_WIDTH = 480
 froxel_fog.MAX_HEIGHT = 270
@@ -86,6 +91,13 @@ function froxel_fog.EnsureResources()
 		{"halo_resolved", width, height},
 		{
 			"halo_pyramid",
+			width + math.ceil(width / 2),
+			height + froxel_fog.HALO_PYRAMID_MARGIN,
+		},
+		{"droplet", width, height},
+		{"droplet_resolved", width, height},
+		{
+			"droplet_pyramid",
 			width + math.ceil(width / 2),
 			height + froxel_fog.HALO_PYRAMID_MARGIN,
 		},
@@ -343,15 +355,16 @@ froxel_fog.BSPLINE_GLSL = [[
 		return textureLod(TEXTURE(tex), vec2(t0.x, t0.y) / atlas_size, 0.0) * s0.x * s0.y + textureLod(TEXTURE(tex), vec2(t1.x, t0.y) / atlas_size, 0.0) * s1.x * s0.y + textureLod(TEXTURE(tex), vec2(t0.x, t1.y) / atlas_size, 0.0) * s0.x * s1.y + textureLod(TEXTURE(tex), vec2(t1.x, t1.y) / atlas_size, 0.0) * s1.x * s1.y;
 	}
 ]]
-froxel_fog.halo_block = {{"halo_tex", "int"}, {"halo_size", "vec2"}}
+froxel_fog.halo_block = {{"halo_tex", "int"}, {"droplet_tex", "int"}, {"halo_size", "vec2"}}
 
-function froxel_fog.WriteHaloBlock(self, block, shown)
-	block.halo_tex = shown and self:GetTextureIndex(froxels.halo_resolved) or -1
+function froxel_fog.WriteHaloBlock(self, block, halo_shown, droplet_shown)
+	block.halo_tex = halo_shown and self:GetTextureIndex(froxels.halo_resolved) or -1
+	block.droplet_tex = droplet_shown and self:GetTextureIndex(froxels.droplet_resolved) or -1
 	block.halo_size[0] = froxels.width
 	block.halo_size[1] = froxels.height
 end
 
--- the light the fog scattered forward around bright things on its way to the camera (the froxel lights' halo), resolved per screen position
+-- the light the fog scattered forward around bright things on its way to the camera (the froxel lights' halo), and the light of the surfaces behind that the droplets' narrow forward peak spread around them, resolved per screen position
 function froxel_fog.GetHaloGLSL(block)
 	return froxel_fog.BSPLINE_GLSL .. (
 			[[
@@ -359,6 +372,12 @@ function froxel_fog.GetHaloGLSL(block)
 			if (@@BLOCK@@.halo_tex < 0) return vec3(0.0);
 
 			return texture_bspline(@@BLOCK@@.halo_tex, uv * @@BLOCK@@.halo_size, vec2(0.0), @@BLOCK@@.halo_size, @@BLOCK@@.halo_size).rgb;
+		}
+
+		vec3 froxel_droplet(vec2 uv) {
+			if (@@BLOCK@@.droplet_tex < 0) return vec3(0.0);
+
+			return texture_bspline(@@BLOCK@@.droplet_tex, uv * @@BLOCK@@.halo_size, vec2(0.0), @@BLOCK@@.halo_size, @@BLOCK@@.halo_size).rgb;
 		}
 	]]
 		):gsub("@@BLOCK@@", block)

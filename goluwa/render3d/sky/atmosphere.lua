@@ -77,7 +77,15 @@ local aerosol_extinction = 0
 atmosphere.DEFAULT_SUN_ILLUMINANCE = 132600
 local DEFAULT_SUN_ILLUMINANCE = atmosphere.DEFAULT_SUN_ILLUMINANCE
 atmosphere.SUN_ANGULAR_RADIUS = 0.00465
-atmosphere.SUN_DROPLET_PEAK_RADIUS = 0.02
+atmosphere.DROPLET_PEAK_RADIUS = 0.02
+atmosphere.DROPLET_SPREAD_GLSL = [[
+	const float DROPLET_PEAK_RADIUS = ]] .. atmosphere.DROPLET_PEAK_RADIUS .. [[;
+
+	void get_view_droplet_spread(float droplet_depth, out float sharp_share, out float radius) {
+		sharp_share = exp(-droplet_depth);
+		radius = DROPLET_PEAK_RADIUS * sqrt(max(droplet_depth, 1.0) / 3.0);
+	}
+]]
 atmosphere.SUN_COLOR = Vec3(1.1093, 0.9763, 0.9133)
 atmosphere.CLOUD_RADIANCE_SCALE = 1 / 16
 local DEBUG_DISABLE_GROUND_FOG = false
@@ -802,7 +810,7 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 	const float CAMERA_TEST_MULTIPLIER = ]] .. CAMERA_TEST_MULTIPLIER .. [[;
 	const float SEA_LEVEL_HEIGHT = ]] .. SEA_LEVEL_HEIGHT .. [[;
 	const float SUN_ANGULAR_RADIUS = ]] .. atmosphere.SUN_ANGULAR_RADIUS .. [[;
-	const float SUN_DROPLET_PEAK_RADIUS = ]] .. atmosphere.SUN_DROPLET_PEAK_RADIUS .. [[;
+	]] .. atmosphere.DROPLET_SPREAD_GLSL .. [[
 	const float CLOUD_RADIANCE_SCALE = ]] .. string.format("%.8f", atmosphere.CLOUD_RADIANCE_SCALE) .. [[;
 
 	vec4 get_atmosphere_from_origin(vec3 ray_origin, vec3 dir, vec3 sun_dir) {
@@ -1079,7 +1087,7 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 
 	void get_sun_spread(float droplet_depth, out float disc_share, out float cone_radius) {
 		disc_share = exp(-droplet_depth);
-		cone_radius = sqrt(SUN_ANGULAR_RADIUS * SUN_ANGULAR_RADIUS + SUN_DROPLET_PEAK_RADIUS * SUN_DROPLET_PEAK_RADIUS * max(droplet_depth, 1.0));
+		cone_radius = sqrt(SUN_ANGULAR_RADIUS * SUN_ANGULAR_RADIUS + DROPLET_PEAK_RADIUS * DROPLET_PEAK_RADIUS * max(droplet_depth, 1.0));
 	}
 
 	float get_ground_fog_layer_optical_depth() {

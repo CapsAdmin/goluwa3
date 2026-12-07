@@ -924,6 +924,16 @@ local integrate_pass = {
 			end,
 		},
 		{
+			Name = "out_droplet",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image2D",
+			DstStage = "compute",
+			GetTexture = function()
+				return froxels.droplet
+			end,
+		},
+		{
 			Name = "out_scatter_distance",
 			Format = "r16f",
 			Access = "writeonly",
@@ -962,6 +972,7 @@ local integrate_pass = {
 				{"froxel_size", "vec2"},
 				{"halo", "int"},
 				{"halo_cell_radius", "float"},
+				{"droplet", "int"},
 				{"source_tex", "int"},
 				atmosphere.GetBlockLayout(),
 			},
@@ -970,6 +981,7 @@ local integrate_pass = {
 				block.froxel_size[1] = froxels.height
 				block.halo = froxel_lights.HasHalo() and not media_reference.IsShown() and 1 or 0
 				block.halo_cell_radius = froxel_lights.IsSpreading() and froxel_lights.GetSpreadCellRadius() or 0
+				block.droplet = froxel_fog.droplet_spread:Get() and 1 or 0
 				block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("volumetric_fog"))
 				atmosphere.WriteBlock(
 					self,
@@ -1030,7 +1042,7 @@ local integrate_pass = {
 
 			for (int i = 0; i < HALO_SURFACE_SAMPLES; i++) {
 				vec2 uv = (vec2(id) + (vec2(i & 3, i >> 2) + 0.5) / 4.0) / froxel_data.froxel_size;
-				float depth = froxel_data.halo != 0 ? textureLod(TEXTURE(froxel_data.depth_tex), uv, 0.0).r : 0.0;
+				float depth = froxel_data.halo != 0 || froxel_data.droplet != 0 ? textureLod(TEXTURE(froxel_data.depth_tex), uv, 0.0).r : 0.0;
 				surface_slice[i] = depth > 0.0 ? froxel_slice_coord(get_view_depth(uv, depth)) : -1.0;
 				surface_transmittance[i] = vec3(1.0);
 				surface_tau[i] = 0.0;
@@ -1088,11 +1100,30 @@ local integrate_pass = {
 				imageStore(out_integrated, ivec3(id, k + int(FROXEL_SLICES)), vec4(transmittance, layer_transmittance));
 			}
 
+			vec3 droplet = vec3(0.0);
+			float droplet_depth = 0.0;
+
 			for (int i = 0; i < HALO_SURFACE_SAMPLES; i++) {
 				if (surface_slice[i] < 0.0) continue;
 
 				vec2 uv = (vec2(id) + (vec2(i & 3, i >> 2) + 0.5) / 4.0) / froxel_data.froxel_size;
-				vec3 h = max(textureLod(TEXTURE(froxel_data.source_tex), uv, 0.0).rgb / get_pre_exposure() - gbuffer_emissive(uv), vec3(0.0)) * surface_transmittance[i] * halo_scattered(surface_tau[i] * halo_albedo) / float(HALO_SURFACE_SAMPLES);
+				vec3 source = textureLod(TEXTURE(froxel_data.source_tex), uv, 0.0).rgb / get_pre_exposure();
+
+				if (froxel_data.droplet != 0) {
+					float sharp_share;
+					float radius;
+					get_view_droplet_spread(surface_tau[i], sharp_share, radius);
+					vec3 d = source * surface_transmittance[i] * (1.0 - sharp_share) / float(HALO_SURFACE_SAMPLES);
+
+					if (all(greaterThanEqual(d, vec3(0.0))) && !any(isinf(d))) {
+						droplet += d;
+						droplet_depth += dot(d, vec3(0.2126, 0.7152, 0.0722)) * surface_tau[i];
+					}
+				}
+
+				if (froxel_data.halo == 0) continue;
+
+				vec3 h = max(source - gbuffer_emissive(uv), vec3(0.0)) * surface_transmittance[i] * halo_scattered(surface_tau[i] * halo_albedo) / float(HALO_SURFACE_SAMPLES);
 
 				if (all(greaterThanEqual(h, vec3(0.0))) && !any(isinf(h))) {
 					halo += h;
@@ -1101,70 +1132,71 @@ local integrate_pass = {
 			}
 
 			imageStore(out_halo, id, vec4(min(halo, vec3(65000.0)), min(halo_scatterings, 65000.0)));
+			imageStore(out_droplet, id, vec4(min(droplet, vec3(65000.0)), min(droplet_depth, 65000.0)));
 			imageStore(out_scatter_distance, id, vec4(min(scattered_luminance > 0.0 ? scattered_distance / scattered_luminance : FROXEL_FAR * ray_scale, 65000.0)));
 		}
 	]],
 }
--- box averages of the halo, a level per power of two, laid out like a mip chain in one texture: level 1 right of level 0, each further level below the last. every level reads each source texel once
-local halo_pyramid_pass = {
-	Name = "volumetric_froxel_halo",
-	ComputePass = true,
-	IsEnabled = function()
-		return froxel_lights.HasHalo()
-	end,
-	StorageImages = {
-		{
-			Name = "out_pyramid",
-			Format = "rgba16f",
-			Access = "writeonly",
-			Type = "image2D",
-			DstStage = "fragment",
-			GetTexture = function()
-				return froxels.halo_pyramid
-			end,
+
+-- box averages of a froxel column texture, a level per power of two, laid out like a mip chain in one texture: level 1 right of level 0, each further level below the last. every level reads each source texel once
+local function pyramid_pass(name, key, is_enabled)
+	return {
+		Name = name,
+		ComputePass = true,
+		IsEnabled = is_enabled,
+		StorageImages = {
+			{
+				Name = "out_pyramid",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Type = "image2D",
+				DstStage = "fragment",
+				GetTexture = function()
+					return froxels[key .. "_pyramid"]
+				end,
+			},
 		},
-	},
-	SampledImages = {
-		{
-			Name = "halo",
-			GetDescriptor = function()
-				return {froxels.halo:GetView(), froxels.depth_sampler}
-			end,
+		SampledImages = {
+			{
+				Name = "source",
+				GetDescriptor = function()
+					return {froxels[key]:GetView(), froxels.depth_sampler}
+				end,
+			},
 		},
-	},
-	UniformBuffers = {
-		{
-			Name = "halo_data",
-			Block = {{"size", "vec2"}},
-			Write = function(self, block)
-				block.size[0] = froxels.width
-				block.size[1] = froxels.height
-				return block
-			end,
+		UniformBuffers = {
+			{
+				Name = "pyramid_data",
+				Block = {{"size", "vec2"}},
+				Write = function(self, block)
+					block.size[0] = froxels.width
+					block.size[1] = froxels.height
+					return block
+				end,
+			},
 		},
-	},
-	OnDraw = function(self, cmd, fb, frame, desc)
-		self:UploadConstants()
-		self.pipeline:DispatchForSize(
-			cmd,
-			froxels.halo_pyramid:GetWidth(),
-			froxels.halo_pyramid:GetHeight(),
-			1,
-			desc,
-			self.dynamic_offsets
-		)
-	end,
-	Shader = "const int HALO_PYRAMID_MARGIN = " .. froxel_fog.HALO_PYRAMID_MARGIN .. ";\n" .. [[
+		OnDraw = function(self, cmd, fb, frame, desc)
+			self:UploadConstants()
+			self.pipeline:DispatchForSize(
+				cmd,
+				froxels[key .. "_pyramid"]:GetWidth(),
+				froxels[key .. "_pyramid"]:GetHeight(),
+				1,
+				desc,
+				self.dynamic_offsets
+			)
+		end,
+		Shader = "const int HALO_PYRAMID_MARGIN = " .. froxel_fog.HALO_PYRAMID_MARGIN .. ";\n" .. [[
 		void main() {
 			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-			ivec2 size = ivec2(halo_data.size);
+			ivec2 size = ivec2(pyramid_data.size);
 
 			if (p.x >= size.x + (size.x + 1) / 2 || p.y >= size.y + HALO_PYRAMID_MARGIN) return;
 
 			if (p.x < size.x && p.y >= size.y) return;
 
 			if (p.x < size.x) {
-				imageStore(out_pyramid, p, texelFetch(halo, p, 0));
+				imageStore(out_pyramid, p, texelFetch(source, p, 0));
 				return;
 			}
 
@@ -1185,7 +1217,7 @@ local halo_pyramid_pass = {
 			}
 
 			int block = 1 << level;
-			// large blocks are read on a grid of at most 16 a side: the halo is smooth at those scales
+			// large blocks are read on a grid of at most 16 a side: what spreads that far is smooth at those scales
 			int samples = min(block, 16);
 			int stride = block / samples;
 			vec4 sum = vec4(0.0);
@@ -1197,7 +1229,7 @@ local halo_pyramid_pass = {
 
 					if (any(greaterThanEqual(q, size))) continue;
 
-					sum += texelFetch(halo, q, 0);
+					sum += texelFetch(source, q, 0);
 					count += 1.0;
 				}
 			}
@@ -1205,7 +1237,35 @@ local halo_pyramid_pass = {
 			imageStore(out_pyramid, p, sum / max(count, 1.0));
 		}
 	]],
-}
+	}
+end
+
+local halo_pyramid_pass = pyramid_pass("volumetric_froxel_halo", "halo", function()
+	return froxel_lights.HasHalo()
+end)
+local droplet_pyramid_pass = pyramid_pass("volumetric_froxel_droplet", "droplet", function()
+	return froxel_fog.droplet_spread:Get()
+end)
+local PYRAMID_LEVEL_GLSL = [[
+	vec4 pyramid_level(int tex, vec2 size, vec2 uv, int level) {
+		vec2 atlas = vec2(size.x + ceil(size.x / 2.0), size.y + ]] .. froxel_fog.HALO_PYRAMID_MARGIN .. [[.0);
+		vec2 origin = vec2(0.0);
+		vec2 level_size = size;
+
+		if (level > 0) {
+			origin.x = size.x;
+			level_size = ceil(size / 2.0);
+
+			for (int i = 1; i < level; i++) {
+				origin.y += level_size.y;
+				level_size = ceil(size / exp2(float(i + 1)));
+			}
+		}
+
+		// a texel of level k averages a block of 2^k source texels, so the last one of a row reaches past the source's edge
+		return texture_bspline(tex, uv * size / exp2(float(level)), origin, level_size, atlas);
+	}
+]]
 -- the halo at each froxel column: every level of the pyramid weighed by the fog's phase. it changes slowly across the screen, so the composite reads it at this size
 local halo_resolve_pass = {
 	Name = "volumetric_froxel_halo_resolve",
@@ -1250,28 +1310,7 @@ local halo_resolve_pass = {
 	Shader = string.format(
 			"#define PI 3.14159265359\nconst float GROUND_FOG_MIE_G = %.4f;\n",
 			media.presets.fog.PhaseG
-		) .. froxel_fog.GetViewDirGLSL("halo_resolve_data") .. froxel_fog.BSPLINE_GLSL .. [[
-			// one level of the halo pyramid at uv
-			vec4 froxel_halo_level(vec2 uv, int level) {
-				vec2 size = halo_resolve_data.halo_size;
-				vec2 atlas = vec2(size.x + ceil(size.x / 2.0), size.y + ]] .. froxel_fog.HALO_PYRAMID_MARGIN .. [[.0);
-				vec2 origin = vec2(0.0);
-				vec2 level_size = size;
-
-				if (level > 0) {
-					origin.x = size.x;
-					level_size = ceil(size / 2.0);
-
-					for (int i = 1; i < level; i++) {
-						origin.y += level_size.y;
-						level_size = ceil(size / exp2(float(i + 1)));
-					}
-				}
-
-				// a texel of level k averages a block of 2^k source texels, so the last one of a row reaches past the source's edge
-				return texture_bspline(halo_resolve_data.halo_tex, uv * size / exp2(float(level)), origin, level_size, atlas);
-			}
-
+		) .. froxel_fog.GetViewDirGLSL("halo_resolve_data") .. froxel_fog.BSPLINE_GLSL .. PYRAMID_LEVEL_GLSL .. [[
 			// the fraction of light the phase sends within angle theta of its direction (the Henyey-Greenstein phase in closed form)
 			float froxel_halo_within(float theta, float g) {
 				if (abs(g) < 1e-3) return 0.5 * (1.0 - cos(theta));
@@ -1285,7 +1324,7 @@ local halo_resolve_pass = {
 			vec3 froxel_halo(vec2 uv) {
 				float max_level = floor(log2(max(halo_resolve_data.halo_size.x, halo_resolve_data.halo_size.y)));
 				// alpha from a coarse level that reaches far: a fine one has none away from the source
-				vec4 around = froxel_halo_level(uv, int(max(max_level - 2.0, 0.0)));
+				vec4 around = pyramid_level(halo_resolve_data.halo_tex, halo_resolve_data.halo_size, uv, int(max(max_level - 2.0, 0.0)));
 				float light = dot(around.rgb, vec3(0.2126, 0.7152, 0.0722));
 				float mean = light > 0.0 ? around.a / light : 1.0;
 				float g = halo_resolve_data.halo_spread != 0 ? GROUND_FOG_MIE_G : pow(GROUND_FOG_MIE_G, max(mean, 1.0));
@@ -1304,7 +1343,7 @@ local halo_resolve_pass = {
 						share += froxel_halo_within(min(outer / u, PI), g) - froxel_halo_within(min(inner / u, PI), g);
 					}
 
-					halo += froxel_halo_level(uv, level).rgb * share / float(HALO_DEPTH_SAMPLES);
+					halo += pyramid_level(halo_resolve_data.halo_tex, halo_resolve_data.halo_size, uv, level).rgb * share / float(HALO_DEPTH_SAMPLES);
 					inner = outer;
 				}
 
@@ -1317,6 +1356,87 @@ local halo_resolve_pass = {
 			if (any(greaterThanEqual(id, ivec2(halo_resolve_data.halo_size)))) return;
 
 			imageStore(out_halo, id, vec4(min(froxel_halo((vec2(id) + 0.5) / halo_resolve_data.halo_size), vec3(65000.0)), 1.0));
+		}
+	]],
+}
+local droplet_resolve_pass = {
+	Name = "volumetric_froxel_droplet_resolve",
+	ComputePass = true,
+	IsEnabled = function()
+		return froxel_fog.droplet_spread:Get()
+	end,
+	StorageImages = {
+		{
+			Name = "out_droplet",
+			Format = "rgba16f",
+			Access = "writeonly",
+			Type = "image2D",
+			DstStage = "fragment",
+			GetTexture = function()
+				return froxels.droplet_resolved
+			end,
+		},
+	},
+	UniformBuffers = {
+		{
+			Name = "droplet_resolve_data",
+			Block = {
+				render3d.camera_block,
+				{"droplet_tex", "int"},
+				{"size", "vec2"},
+			},
+			Write = function(self, block)
+				block.droplet_tex = self:GetTextureIndex(froxels.droplet_pyramid)
+				block.size[0] = froxels.width
+				block.size[1] = froxels.height
+				return block
+			end,
+		},
+	},
+	OnDraw = function(self, cmd, fb, frame, desc)
+		self:UploadConstants()
+		self.pipeline:DispatchForSize(cmd, froxels.width, froxels.height, 1, desc, self.dynamic_offsets)
+	end,
+	Shader = atmosphere.DROPLET_SPREAD_GLSL .. froxel_fog.GetViewDirGLSL("droplet_resolve_data") .. froxel_fog.BSPLINE_GLSL .. PYRAMID_LEVEL_GLSL .. [[
+		float droplet_within(float r, float radius) {
+			return min(r * r / (radius * radius), 1.0);
+		}
+
+		vec3 froxel_droplet_spread(vec2 uv) {
+			vec2 size = droplet_resolve_data.size;
+			float max_level = floor(log2(max(size.x, size.y)));
+			float texel_angle = length(get_view_dir(uv + vec2(0.0, 1.0 / size.y)) - get_view_dir(uv)) / length(get_view_dir(uv));
+			// the optical depth from a level as wide as the spread gets: a fine one has none away from the source
+			float reach_level = clamp(ceil(log2(2.0 * DROPLET_PEAK_RADIUS / (1.29 * texel_angle))), 0.0, max_level);
+			vec4 around = pyramid_level(droplet_resolve_data.droplet_tex, size, uv, int(reach_level));
+			float light = dot(around.rgb, vec3(0.2126, 0.7152, 0.0722));
+
+			if (light <= 0.0) return vec3(0.0);
+
+			float sharp_share;
+			float radius;
+			get_view_droplet_spread(around.a / light, sharp_share, radius);
+			vec3 spread = vec3(0.0);
+			float inner = 0.0;
+
+			for (int level = 0; level <= int(max_level); level++) {
+				// a box of 2^k texels read through the cubic B-spline spreads as wide as a disc of 1.29 times 2^k texels (equal second moments)
+				float outer = 1.29 * exp2(float(level)) * texel_angle;
+				spread += pyramid_level(droplet_resolve_data.droplet_tex, size, uv, level).rgb * (droplet_within(outer, radius) - droplet_within(inner, radius));
+				inner = outer;
+
+				if (inner >= radius) break;
+			}
+
+			return max(spread, vec3(0.0));
+		}
+
+		void main() {
+			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+
+			if (any(greaterThanEqual(id, ivec2(droplet_resolve_data.size)))) return;
+
+			imageStore(out_droplet, id, vec4(min(froxel_droplet_spread((vec2(id) + 0.5) / droplet_resolve_data.size), vec3(65000.0)), 1.0));
 		}
 	]],
 }
@@ -1380,7 +1500,12 @@ local composite_pass = {
 				write_gi_screen_texture(self, block, "gi_screen_tex")
 				medium_lighting.WriteLightsBlock(self, block)
 				media_reference.WriteCompositeBlock(self, block, "media_reference_tex")
-				froxel_fog.WriteHaloBlock(self, block, froxel_lights.HasHalo() and not media_reference.IsShown())
+				froxel_fog.WriteHaloBlock(
+					self,
+					block,
+					froxel_lights.HasHalo() and not media_reference.IsShown(),
+					froxel_fog.droplet_spread:Get()
+				)
 				block.scatter_distance_tex = self:GetTextureIndex(froxels.scatter_distance)
 				return block
 			end,
@@ -1543,7 +1668,7 @@ local composite_pass = {
 						behind_scattered = front_transmittance * integrate_air(origin, sky_dir, cloud_km, edge, sun_dir, 24, after_transmittance);
 					}
 
-					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb + media_reference_inscatter(in_uv, hit_distance) / pre_exposure + froxel_halo(in_uv);
+					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb + media_reference_inscatter(in_uv, hit_distance) / pre_exposure + froxel_halo(in_uv) + froxel_droplet(in_uv);
 					seen_behind = front_transmittance * cloud.rgb * skybox_feel + cloud.a * layer_transmittance * scene.rgb;
 				} else {
 					float froxel_distance = hit_distance;
@@ -1570,13 +1695,22 @@ local composite_pass = {
 
 					vec3 fog_transmittance;
 					vec3 fog_scattered = get_volumetric_fog(in_uv, froxel_distance, fog_transmittance);
-					color = scene.rgb * fog_transmittance + fog_scattered * skybox_feel + media_reference_inscatter(in_uv, hit_distance) / pre_exposure + froxel_halo(in_uv);
-					seen_behind = scene.rgb * fog_transmittance;
+					vec3 sharp = scene.rgb * fog_transmittance;
+
+					if (fog_data.droplet_tex >= 0 && hit_distance >= 0.0) {
+						float sharp_share;
+						float radius;
+						get_view_droplet_spread(-log(max(get_fog_layer_transmittance(in_uv, froxel_distance), 1e-30)), sharp_share, radius);
+						sharp *= sharp_share;
+					}
+
+					color = sharp + fog_scattered * skybox_feel + media_reference_inscatter(in_uv, hit_distance) / pre_exposure + froxel_halo(in_uv) + froxel_droplet(in_uv);
+					seen_behind = sharp;
 
 					if (fog_data.cloud_view_tex >= 0 && cloud.a < 1.0) {
 						vec3 front_transmittance;
 						vec3 front_scattered = get_volumetric_fog(in_uv, froxel_distance >= 0.0 ? min(cloud_depth, froxel_distance) : cloud_depth, front_transmittance);
-						color = (front_scattered + cloud.a * (fog_scattered - front_scattered)) * skybox_feel + front_transmittance * cloud_front + fog_transmittance * scene.rgb;
+						color = (front_scattered + cloud.a * (fog_scattered - front_scattered)) * skybox_feel + front_transmittance * cloud_front + sharp + froxel_droplet(in_uv);
 					}
 				}
 
@@ -1620,6 +1754,8 @@ return RenderPass.RegisterPass{
 		integrate_pass,
 		halo_pyramid_pass,
 		halo_resolve_pass,
+		droplet_pyramid_pass,
+		droplet_resolve_pass,
 		fluid_volume_passes.view,
 		composite_pass,
 	},

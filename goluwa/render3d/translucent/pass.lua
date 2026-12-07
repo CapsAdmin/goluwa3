@@ -152,7 +152,8 @@ table.insert(
 			froxel_fog.WriteHaloBlock(
 				self,
 				block,
-				block.fog == 1 and froxel_lights.HasHalo() and not media_reference.IsShown()
+				block.fog == 1 and froxel_lights.HasHalo() and not media_reference.IsShown(),
+				block.fog == 1 and froxel_fog.droplet_spread:Get()
 			)
 			block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 			local b0, moments = translucent_moments.GetTextures()
@@ -571,8 +572,8 @@ local passes = {
 						moments_warp_depth(distance(world_pos, lighting_data.camera_position.xyz), moments_depth_warp(lighting_data.depth_range, lighting_data.depth_limits))
 					);
 					vec3 fog_transmittance = vec3(1.0);
-					// the halo is fog in front too: the composite added it under this surface, so what covers the screen there must bring its share back
-					vec3 fog_scattered = lighting_data.fog != 0 ? get_volumetric_fog(screen_uv, distance(world_pos, lighting_data.camera_position.xyz), fog_transmittance) + froxel_halo(screen_uv) : vec3(0.0);
+					// the halo and the droplet spread are fog in front too: the composite added them under this surface, so what covers the screen there must bring their share back
+					vec3 fog_scattered = lighting_data.fog != 0 ? get_volumetric_fog(screen_uv, distance(world_pos, lighting_data.camera_position.xyz), fog_transmittance) + froxel_halo(screen_uv) + froxel_droplet(screen_uv) : vec3(0.0);
 					vec2 motion = get_screen_motion(world_pos, in_prev_position);
 					vec3 geometric_N = get_vertex_normal();
 					float curvature = max(
