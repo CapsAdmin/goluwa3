@@ -6,6 +6,12 @@ local utility = {}
 local sin, cos, pi, sqrt = math.sin, math.cos, math.pi, math.sqrt
 local CABLE_TOLERANCE = 0.002
 local CABLE_SEGMENT = 1
+local POLE_SIDES = 12
+
+local function pole_face(radius, angle)
+	local step = pi * 2 / POLE_SIDES
+	return radius * cos(step / 2) / cos(angle % step - step / 2)
+end
 
 local function cable_tube(mesh, points, cap, v_length)
 	return mesh:Tube(
@@ -148,7 +154,7 @@ props.AddGenerator(
 
 			local function anchor(p, line, other)
 				local angle = math.atan2(other[3] - p[3], other[1] - p[1]) + line.spread
-				local rr = surface_radius(line.height) + line.radius + 0.004
+				local rr = pole_face(surface_radius(line.height), angle) + line.radius * 0.4
 				return {p[1] + cos(angle) * rr, p[2] + line.height, p[3] + sin(angle) * rr}
 			end
 
@@ -163,7 +169,7 @@ props.AddGenerator(
 						{config.top_radius - 0.02, h},
 						{0, h},
 					},
-					12,
+					POLE_SIDES,
 					0.6
 				)
 				pole:Transform(first, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {x, y, z})
@@ -282,7 +288,7 @@ props.AddGenerator(
 							local t = k / 8
 							local height = line.height - length * t
 							local a = angle + twist * t * t
-							local rr = surface_radius(height) + line.radius + 0.004
+							local rr = pole_face(surface_radius(height), a) + line.radius * 0.4
 							path[#path + 1] = {x + cos(a) * rr, y + height, z + sin(a) * rr, line.radius, 0, 0, 1}
 						end
 
@@ -294,10 +300,10 @@ props.AddGenerator(
 
 				for band_y = tail_low + 0.15, h - 0.4, tail_rng:Range(0.35, 0.55) do
 					local ring = {}
-					local rr = radius_at(y + band_y) + 0.016
+					local rr = radius_at(y + band_y) + 0.002
 
-					for i = 0, 14 do
-						local angle = i / 14 * pi * 2
+					for i = 0, POLE_SIDES do
+						local angle = i / POLE_SIDES * pi * 2
 						ring[#ring + 1] = {x + cos(angle) * rr, y + band_y, z + sin(angle) * rr, 0.004, 0, 0, 1}
 					end
 
@@ -406,14 +412,16 @@ props.AddGenerator(
 							local lx, lz = cos(open), sin(open)
 							local dx, dz = tx * lx + ox * lz, tz * lx + oz * lz
 							first = meter_mesh.vertex_count
-							meter_mesh:Box(w / 2, bh * 0.15, 0, w, bh * 0.3, 0.008, 0.002, 0.3)
+							meter_mesh:Box(w / 2 - 0.006, bh * 0.15, 0, w + 0.012, bh * 0.3, 0.008, 0.002, 0.3)
 							meter_mesh:Transform(first, {dx, 0, dz}, {0, 1, 0}, {-dz, 0, dx}, hinge)
 						end
 
+						local pole_r = radius_at(by)
+
 						if kind == "cabinet" then
 							for _, side in ipairs{-1, 1} do
-								local inner = point(side * w * 0.4, -0.02, -0.1)
-								local outer = point(side * w * 0.4, -0.02, d)
+								local inner = point(side * pole_r * 0.4, -0.008, pole_r * 0.3 - out)
+								local outer = point(side * w * 0.4, -0.008, d)
 								arms:Tube(
 									{
 										{inner[1], inner[2], inner[3], 0.015, 0, 0, 1},
@@ -422,6 +430,18 @@ props.AddGenerator(
 									{sides = 4, u_repeat = 1, v_length = 0.3, cap = true}
 								)
 							end
+						end
+
+						if kind ~= "cabinet" then
+							local inner = point(0, bh * 0.5, pole_r * 0.5 - out)
+							local outer = point(0, bh * 0.5, 0.01)
+							arms:Tube(
+								{
+									{inner[1], inner[2], inner[3], 0.012, 0, 0, 1},
+									{outer[1], outer[2], outer[3], 0.012, 0, 0, 1},
+								},
+								{sides = 4, u_repeat = 1, v_length = 0.3, cap = true}
+							)
 						end
 
 						collision:Points{
@@ -450,10 +470,10 @@ props.AddGenerator(
 
 					last_band = band_y
 					local ring = {}
-					local rr = radius_at(band_y) + 0.036
+					local rr = radius_at(band_y) + 0.002
 
-					for i = 0, 14 do
-						local angle = i / 14 * pi * 2
+					for i = 0, POLE_SIDES do
+						local angle = i / POLE_SIDES * pi * 2
 						ring[#ring + 1] = {x + cos(angle) * rr, band_y, z + sin(angle) * rr, 0.004, 0, 0, 1}
 					end
 
@@ -496,7 +516,7 @@ props.AddGenerator(
 					for i = 0, count do
 						local py = top_y - (top_y - bottom) * i / count
 						local angle = a0 + drift * sin((py - y) * 0.6 + drift_phase)
-						local rr = radius_at(py) + 0.012 + lift * math.abs(sin((py - y) * 5.5 + drift_phase))
+						local rr = pole_face(radius_at(py), angle) + thickness * 0.4 + lift * math.abs(sin((py - y) * 5.5 + drift_phase))
 						local sag = 0
 
 						if loop_from and py >= loop_from and py <= loop_to then
@@ -537,7 +557,25 @@ props.AddGenerator(
 					for k = 0, gear:Int(5, 10) do
 						local angle = start + k * gear:Range(0.4, 1.6)
 						local rr = gear:Range(0.1, 0.45)
-						around[#around + 1] = {x + cos(angle) * rr, level + gear:Range(-0.35, 0.35), z + sin(angle) * rr}
+						local py = level + gear:Range(-0.35, 0.35)
+
+						if k == 0 then rr = pole_face(radius_at(py), angle) + thickness * 0.4 end
+
+						local point = {x + cos(angle) * rr, py, z + sin(angle) * rr}
+						local a, b = around[#around - 1], around[#around]
+
+						if a then
+							local ux, uy, uz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+							local vx, vy, vz = point[1] - b[1], point[2] - b[2], point[3] - b[3]
+
+							if
+								ux * vx + uy * vy + uz * vz < -0.7 * sqrt((ux * ux + uy * uy + uz * uz) * (vx * vx + vy * vy + vz * vz))
+							then
+								point = nil
+							end
+						end
+
+						around[#around + 1] = point
 					end
 
 					local smooth = MeshBuilder.RoundCorners(around, 0.2, 6)
@@ -563,8 +601,8 @@ props.AddGenerator(
 					local offset = gear:Range(0.0015, 0.004)
 
 					builder:Patch(6, 4, function(s, t)
-						local rr = radius_at(fy) + offset
-						local a = angle + (s - 0.5) * fw / rr
+						local a = angle + (s - 0.5) * fw / radius_at(fy)
+						local rr = pole_face(radius_at(fy), a) + offset * t
 						local ty = fy + (0.5 - t) * fh * torn + (s - 0.5) * fw * tilt
 						return x + cos(a) * rr, ty, z + sin(a) * rr, 1 - s, t * torn
 					end)
@@ -583,17 +621,18 @@ props.AddGenerator(
 						local rr = radius_at(coil_y) + coil_rng:Range(0.03, 0.18)
 						local tilt = coil_rng:Range(-0.25, 0.25)
 						local phase = coil_rng:Range(0, pi * 2)
+						local shift = rr - radius_at(coil_y) + 0.02
 
 						for i = 0, steps do
 							local angle = phase + i / steps * pi * 2 * turns
 							local wobble = rr + coil_rng:Range(-0.04, 0.04)
 							local cx, cz = cos(angle) * wobble, sin(angle) * wobble
 							coil[#coil + 1] = {
-								x + cx,
+								x + cx + fx * shift,
 								coil_y + (
 									cx * px + cz * pz
 								) * tilt + i / steps * 0.12 + coil_rng:Range(-0.02, 0.02),
-								z + cz,
+								z + cz + fz * shift,
 								thickness,
 								0,
 								0,
@@ -603,8 +642,8 @@ props.AddGenerator(
 					else
 						local side = coil_rng:Sign()
 						local rr = coil_rng:Range(0.15, 0.35)
-						local cx, cz = x + fx * (radius_at(coil_y) + 0.05) + px * side * 0.1,
-						z + fz * (radius_at(coil_y) + 0.05) + pz * side * 0.1
+						local front = pole_face(radius_at(coil_y), math.atan2(fz, fx))
+						local cx, cz = x + fx * front + px * side * 0.1, z + fz * front + pz * side * 0.1
 						local droop = coil_rng:Range(0.1, 0.5)
 
 						for i = 0, steps do
