@@ -503,6 +503,7 @@ return RenderPass.RegisterPass{
 					Name = "taa_data",
 					Block = {
 						render3d.camera_block,
+						render3d.prev_camera_block,
 						{"jitter_phase_count", "float"},
 						{"jitter_delta", "vec2"},
 						{"source_tex", "int"},
@@ -514,6 +515,7 @@ return RenderPass.RegisterPass{
 						{"inputs_tex", "int"},
 						{"prev_inputs_tex", "int"},
 						{"view_depth_tex", "int"},
+						{"prev_view_depth_tex", "int"},
 						{"reactivity_tex", "int"},
 						{"light_change_tex", "int"},
 						post_source.pre_exposure_block,
@@ -531,6 +533,7 @@ return RenderPass.RegisterPass{
 						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
 						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
 						block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
+						block.prev_view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", true, "view_depth"))
 						block.reactivity_tex = self:GetTextureIndex(attachment("taa_shading", false, "reactivity"))
 						local light_change = gi.GetScreenLightChangeTexture()
 						block.light_change_tex = light_change and self:GetTextureIndex(light_change) or -1
@@ -540,7 +543,7 @@ return RenderPass.RegisterPass{
 				},
 			},
 			Shader = [[
-]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("taa_data") .. EXPOSURE_GLSL .. screen_reconstruct.GetViewDepthGLSL("taa_data") .. REPROJECT_GLSL .. [[
+]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("taa_data") .. EXPOSURE_GLSL .. screen_reconstruct.GetViewDepthGLSL("taa_data") .. screen_reconstruct.GetViewPosGLSL("taa_data") .. REPROJECT_GLSL .. [[
 			const float AVERAGE_LANCZOS_WEIGHT_PER_FRAME = 0.74 / 16.0;
 			const float ACCUMULATION_ADDED_PER_FRAME = 1.0 / 3.0;
 			const float MIN_DISOCCLUSION_ACCUMULATION = -1.0 / 3.0;
@@ -672,6 +675,26 @@ return RenderPass.RegisterPass{
 						vec2 neighbour_motion = texelFetch(TEXTURE(taa_data.inputs_tex), clamp(nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).xy;
 						vec2 previous_motion = texelFetch(TEXTURE(taa_data.prev_inputs_tex), clamp(previous_nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).xy;
 						relative_motion = max(relative_motion, max(length((neighbour_motion - motion) * vec2(input_size)), length((previous_motion - motion) * vec2(input_size))));
+					}
+				}
+
+				// what was around here last frame moves with the camera like points at its depths: when the camera starts moving, a surface leaving still pixels shows no motion difference in either frame's vectors
+				vec2 previous_depth_range = vec2(FP16_MAX, 0.0);
+
+				for (int y = -1; y <= 1; y++) {
+					for (int x = -1; x <= 1; x++) {
+						float d = texelFetch(TEXTURE(taa_data.prev_view_depth_tex), clamp(previous_nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).r;
+
+						if (d < FP16_MAX) previous_depth_range = vec2(min(previous_depth_range.x, d), max(previous_depth_range.y, d));
+					}
+				}
+
+				if (previous_depth_range.x < FP16_MAX) {
+					vec3 view_pos = get_view_pos(hr_uv, 0.5);
+
+					for (int i = 0; i < 2; i++) {
+						vec4 previous_clip = taa_data.prev_projection * taa_data.prev_view * (taa_data.inv_view * vec4(view_pos * (previous_depth_range[i] / -view_pos.z), 1.0));
+						relative_motion = max(relative_motion, length((hr_uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5) - motion) * vec2(input_size)));
 					}
 				}
 
