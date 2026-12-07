@@ -22,6 +22,7 @@ local CHIPPING = {plaster = 1, wood = 0.5, plastic = 0.05, terrazzo = 0.3}
 local MOSS = {
 	terrazzo = 0.9,
 	paving = 0.8,
+	concrete = 0.6,
 	plaster = 0.6,
 	wood = 0.5,
 	asphalt = 0.35,
@@ -1198,6 +1199,41 @@ for name, asphalt in pairs{
 end
 
 do
+	local road = {seed = 74}
+	local dust = {
+		seed = 174,
+		wear = 0.7,
+		dust = 0.9,
+		color_dust = {0.6, 0.58, 0.54},
+		roughness = 0.95,
+	}
+	surface("concrete", road, {name = "concrete_road", config = GROUND, surface = "concrete"})
+	props.paving.concrete_road = 9
+	props.AddMaterial(
+		"concrete_road_dusted",
+		{
+			textures = {
+				albedo = {"concrete", road},
+				normal = {"concrete", road},
+				roughness = {"concrete", road},
+				albedo2 = {"concrete", dust},
+				normal2 = {"concrete", dust},
+				blend = {"concrete", road},
+			},
+			material = {
+				MetallicMultiplier = 0,
+				SpecularMultiplier = 0.5,
+				SurfaceType = "concrete",
+				Grime = 1,
+				Moss = 0.6,
+				TextureCavity = 1,
+				DecalReceiver = projected_decals.RECEIVE_STATIC,
+			},
+		}
+	)
+end
+
+do
 	local function bleach(color, amount, lift)
 		local lum = color[1] * 0.3 + color[2] * 0.59 + color[3] * 0.11
 		local out = {}
@@ -1275,6 +1311,14 @@ do
 
 	props.AddAging("ceramic", function(config, age, defaults)
 		config.roughness = get(config, defaults, "roughness") + age * 0.2
+		return config
+	end)
+
+	props.AddAging("concrete", function(config, age, defaults)
+		config.cracks = get(config, defaults, "cracks") + age * 0.4
+		config.stains = get(config, defaults, "stains") + age * 0.3
+		config.wear = math.min(get(config, defaults, "wear") + age * 0.4, 1)
+		config.spall = get(config, defaults, "spall") + age * 0.4
 		return config
 	end)
 

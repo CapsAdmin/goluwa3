@@ -584,6 +584,121 @@ Surface surface_at(vec2 uv) {
 	}
 )
 textures.AddKind(
+	"concrete",
+	{
+		wrap = true,
+		width = 2048,
+		height = 2048,
+		defaults = {
+			slabs = 2,
+			color = {0.6, 0.6, 0.58},
+			color_chip = {0.68, 0.67, 0.64},
+			color_chip2 = {0.5, 0.49, 0.47},
+			color_chip3 = {0.36, 0.35, 0.33},
+			color_patch = {0.5, 0.5, 0.49},
+			color_stain = {0.22, 0.21, 0.2},
+			color_dust = {0.64, 0.62, 0.58},
+			chips = 0.55,
+			chip_size = 0.9,
+			small = 1100,
+			large = 360,
+			joint = 0.0012,
+			spall = 0.5,
+			broom = 0.5,
+			cracks = 0.5,
+			patches = 0.25,
+			stains = 0.35,
+			wear = 0.3,
+			dust = 0.15,
+			dust_soft = 0.35,
+			roughness = 0.88,
+			bump = 0.003,
+		},
+		glsl = CHIPS .. [[
+float concrete_stones(vec2 uv) {
+	float pick;
+	return max(chip_layer(uv, SMALL, CHIPS, 3.0, CHIP_SIZE, pick), chip_layer(uv, LARGE, CHIPS * 0.3, 11.0, CHIP_SIZE, pick));
+}
+
+vec2 blend_at(vec2 uv) {
+	float drift = fbm(uv * 5.0 + 21.0, ivec2(5), 4);
+	float grit = gnoise(uv * 1400.0, ivec2(1400)) * 0.5 + 0.5;
+	return vec2(DUST_SOFT, clamp(0.5 + concrete_stones(uv) * 0.15 + drift * 0.1 + (grit - 0.5) * 0.12, 0.0, 1.0));
+}
+
+float crack_line(vec2 p, int id, int n) {
+	float side = rand(id, n);
+	float t0 = rand(id, n + 1);
+	float t1 = rand(id, n + 2);
+	vec2 a = side < 0.5 ? vec2(t0, 0.0) : vec2(0.0, t0);
+	vec2 b = side < 0.5 ? vec2(t1, 1.0) : vec2(1.0, t1);
+
+	if (rand(id, n + 3) < 0.35) b = side < 0.5 ? vec2(1.0, t1) : vec2(t1, 1.0);
+
+	vec2 warp = vec2(fbm(p * 7.0 + float(n), 4), fbm(p * 7.0 + float(n) + 13.0, 4)) * 0.05;
+	warp += vec2(gnoise(p * 60.0 + float(n)), gnoise(p * 60.0 + float(n) + 7.0)) * 0.004;
+	return segment(p + warp, a, b).x;
+}
+
+Surface surface_at(vec2 uv) {
+	vec2 g = uv * SLABS;
+	vec2 slab = floor(g);
+	vec2 f = g - slab;
+	int id = int(mod(slab.x, SLABS) + mod(slab.y, SLABS) * 17.0);
+	vec2 edge2 = min(f, 1.0 - f) / SLABS;
+	float edge = min(edge2.x, edge2.y);
+	float spall = smoothstep(0.55, 0.85, fbm(uv * 90.0, ivec2(90), 3) * 0.5 + 0.5) * SPALL;
+	float width = JOINT * (1.0 + spall * 4.0);
+	float joint = 1.0 - smoothstep(width * 0.5, width, edge);
+	float chipped = (1.0 - smoothstep(width, width * 2.5, edge)) * spall;
+	float crack = 0.0;
+
+	for (int i = 0; i < 2; i++) {
+		if (rand(id, 10 + i * 7) < CRACKS) {
+			float d = crack_line(f, id, 20 + i * 11) / SLABS;
+			crack = max(crack, 1.0 - smoothstep(0.0002, 0.0007, d));
+		}
+	}
+
+	float patched = 0.0;
+
+	if (rand(id, 50) < PATCHES) {
+		vec2 lo = vec2(rand(id, 51), rand(id, 52)) * 0.6 + 0.05;
+		vec2 size = vec2(rand(id, 53), rand(id, 54)) * 0.3 + 0.1;
+		vec2 q = f + vec2(fbm(f * 9.0, 3), fbm(f * 9.0 + 5.0, 3)) * 0.015;
+		vec2 d = min(q - lo, lo + size - q);
+		patched = smoothstep(0.0, 0.004, min(d.x, d.y));
+	}
+
+	float broad = fbm(uv * 3.0 + 3.0, ivec2(3), 5);
+	float blotch = fbm(uv * 8.0 + 11.0, ivec2(8), 4);
+	float grit = gnoise(uv * 1400.0, ivec2(1400)) * 0.5 + 0.5;
+	float broom = gnoise(vec2(uv.x * 24.0, uv.y * 1600.0), ivec2(24, 1600)) * BROOM;
+	float wear = clamp(WEAR + broad * 0.4, 0.0, 1.0);
+	float pick_small, pick_large;
+	float small_chip = chip_layer(uv, SMALL, CHIPS, 3.0, CHIP_SIZE, pick_small) * mix(0.3, 1.0, wear);
+	float large_chip = chip_layer(uv, LARGE, CHIPS * 0.3, 11.0, CHIP_SIZE, pick_large) * wear;
+	vec3 chip_small = pick_small < 0.5 ? COLOR_CHIP : (pick_small < 0.85 ? COLOR_CHIP2 : COLOR_CHIP3);
+	vec3 chip_large = pick_large < 0.5 ? COLOR_CHIP : (pick_large < 0.85 ? COLOR_CHIP2 : COLOR_CHIP3);
+	vec3 base = mix(COLOR * (1.0 + (rand(id, 3) - 0.5) * 0.1), COLOR_PATCH, patched);
+	vec3 albedo = base * (1.0 + broad * 0.08 + blotch * 0.05) * (0.94 + 0.12 * grit) * (1.0 + broom * 0.04);
+	albedo = mix(albedo, chip_small, small_chip * 0.8);
+	albedo = mix(albedo, chip_large, large_chip * 0.8);
+	float stain = smoothstep(0.62, 0.85, fbm(uv * 10.0 + 31.0, ivec2(10), 5) * 0.5 + 0.5) * STAINS;
+	albedo = mix(albedo, albedo * COLOR_STAIN * 2.2, stain * 0.7);
+	float grime = 1.0 - smoothstep(width, width * 14.0, edge);
+	albedo *= 1.0 - grime * 0.18 - joint * 0.55 - crack * 0.5 - chipped * 0.12;
+	float dust_field = smoothstep(0.2, 0.8, fbm(uv * 4.0 + 7.0, ivec2(4), 5) * 0.5 + 0.5 + DUST - 0.5);
+	float dust = clamp(dust_field * DUST * 1.2 + joint * 0.6 + crack * 0.4, 0.0, 1.0);
+	albedo = mix(albedo, COLOR_DUST * (0.9 + 0.15 * blotch) * (0.9 + 0.2 * grit), dust * 0.5 * (1.0 - joint * 0.6));
+	float chip = max(small_chip, large_chip);
+	float height = 0.5 + chip * 0.12 * wear + grit * 0.08 + broom * 0.06 + patched * 0.04 - joint * 0.45 - crack * 0.3 - chipped * 0.15;
+	return surface(albedo, 1.0, height, ROUGHNESS + stain * -0.15 + joint * 0.05 + patched * 0.02 - chip * 0.04, 0.0);
+}
+]],
+	}
+)
+textures.AddKind(
 	"plaster",
 	{
 		wrap = true,
