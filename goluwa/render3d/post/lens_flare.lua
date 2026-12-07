@@ -26,10 +26,11 @@ local VISIBLE_IRRADIANCE = 1e-4
 local PRIMITIVES_PER_ROW = 512
 local PRIMITIVE_ROWS = 64
 local PSF_THREADS = 256
-local BLOOM_LEVELS = 10
+local BLOOM_MAX_GAUSSIANS = 24
 local BLOOM_MIN_PIXELS = 1.5
 local lens_flare = {}
 lens_flare.SOURCES = SOURCES
+lens_flare.BLOOM_MAX_GAUSSIANS = BLOOM_MAX_GAUSSIANS
 lens_flare.STAR_SPREAD_ENTRIES = STAR_SPREAD_ENTRIES
 lens_flare.STAR_SPREAD_MIN_DEGREES = STAR_SPREAD_MIN_DEGREES
 lens_flare.STAR_SPREAD_MAX_DEGREES = STAR_SPREAD_MAX_DEGREES
@@ -1085,7 +1086,7 @@ lens_flare.bloom_passes = {
 		ComputePass = true,
 		ColorFormat = {{"r32g32b32a32_sfloat", {"lens_bloom_weights", "rgba"}}},
 		FramebufferCount = 1,
-		FramebufferSize = {x = BLOOM_LEVELS + 1, y = 1},
+		FramebufferSize = {x = BLOOM_MAX_GAUSSIANS + 1, y = 1},
 		LocalSize = {x = 1, y = 1, z = 1},
 		StorageImages = {
 			{
@@ -1121,6 +1122,8 @@ lens_flare.bloom_passes = {
 					{"window_size", "vec2"},
 					{"has_dirt", "int"},
 					{"smear", "float"},
+					{"band_count", "int"},
+					{"bands", "vec4", BLOOM_MAX_GAUSSIANS},
 				},
 				Write = function(self, block)
 					exposure_model.WriteCameraBlock(block)
@@ -1130,6 +1133,14 @@ lens_flare.bloom_passes = {
 					block.window_size[1] = size.y
 					block.has_dirt = lens_flare.GetDirtTextures() and 1 or 0
 					block.smear = lens.Get("lens.smear")
+					local _, lows, highs = render3d.GetBloomBands()
+					block.band_count = #lows
+
+					for i = 1, #lows do
+						block.bands[i - 1][0] = lows[i]
+						block.bands[i - 1][1] = highs[i]
+					end
+
 					return block
 				end,
 			},
@@ -1139,7 +1150,7 @@ lens_flare.bloom_passes = {
 			self.pipeline:Dispatch(cmd, 1, 1, 1, desc, self.dynamic_offsets)
 		end,
 		Shader = [[
-															const int LEVELS = ]] .. BLOOM_LEVELS .. [[;
+															const int MAX_GAUSSIANS = ]] .. BLOOM_MAX_GAUSSIANS .. [[;
 			const int STEPS = 24;
 			const float MIN_PIXELS = ]] .. string.format("%.3f", BLOOM_MIN_PIXELS) .. [[;
 			const float REFERENCE_MM = ]] .. string.format("%.3f", eye_psf.PUPIL_DIAMETER * 1000) .. [[;
@@ -1162,13 +1173,12 @@ lens_flare.bloom_passes = {
 				float pixels_per_degree = 0.5 * length(bloom_lens.window_size) / bloom_lens.lens_image_radius * bloom_lens.lens_effective_focal * 0.01745329;
 				float smear_share = 1.0 - exp(-bloom_lens.smear * bloom_lens.smear);
 				vec3 smear_sigma = CHANNEL_WAVELENGTH * 1e-9 / (6.2831853 * SMEAR_CORRELATION) * 1.41421356 * max(bloom_lens.smear, 1.0);
-				vec3 energy[LEVELS];
+				vec3 energy[MAX_GAUSSIANS];
 				vec3 total = vec3(0.0);
 
-				for (int i = 0; i < LEVELS; i++) {
-					float degrees = exp2(float(i + 1)) / pixels_per_degree;
-					float low = log2(max(degrees / 1.41421356, MIN_PIXELS / pixels_per_degree));
-					float high = log2(degrees * 1.41421356);
+				for (int i = 0; i < bloom_lens.band_count; i++) {
+					float low = log2(max(bloom_lens.bands[i].x, MIN_PIXELS) / pixels_per_degree);
+					float high = log2(bloom_lens.bands[i].y / pixels_per_degree);
 					vec3 sum = vec3(0.0);
 
 					for (int s = 0; s < STEPS && high > low; s++) {
@@ -1188,7 +1198,7 @@ lens_flare.bloom_passes = {
 
 				imageStore(out_weights, ivec2(0, 0), vec4(total, 1.0));
 
-				for (int i = 0; i < LEVELS; i++) imageStore(out_weights, ivec2(i + 1, 0), vec4(energy[i] / max(total, vec3(1e-12)), 1.0));
+				for (int i = 0; i < bloom_lens.band_count; i++) imageStore(out_weights, ivec2(i + 1, 0), vec4(energy[i] / max(total, vec3(1e-12)), 1.0));
 			}
 		]],
 	},
@@ -1224,8 +1234,8 @@ lens_flare.passes = {
 		SampledImages = {
 			{
 				Name = "source_tex",
-				GetTexture = function()
-					return render3d.pipelines.bloom_down1:GetFramebuffer():GetAttachment("bloom")
+				GetDescriptor = function()
+					return render3d.GetBloomLevelDescriptor(1)
 				end,
 			},
 		},

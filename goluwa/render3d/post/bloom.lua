@@ -2,15 +2,18 @@ local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
+local blur = import("goluwa/render/blur.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
-local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local exposure_model = import("goluwa/render3d/post/exposure.lua")
 local eye_glare = import("goluwa/render3d/post/eye_glare.lua")
 local lens_flare = import("goluwa/render3d/post/lens_flare.lua")
-local LEVELS = 10
 local ENERGY_PER_OCTAVE = 0.0191 * math.log(2)
 local MIN_DEGREES = 0.1
 local MAX_DEGREES = 30
+local bloom = {}
+bloom.MAX_GAUSSIANS = lens_flare.BLOOM_MAX_GAUSSIANS
 pvars.StartGroup("Post", "Bloom", {store = false, prefix = "bloom_"})
 render3d.bloom_strength = pvars.Setup2{
 	key = "r_bloom_strength",
@@ -55,9 +58,70 @@ render3d.bloom_threshold_glsl = [[
 		return max(soft * soft / (4.0 * knee), luma - threshold) / max(luma, 1e-6);
 	}
 ]]
+local pyramid = blur.Pyramid{name = "bloom", format = "b10g11r11_ufloat_pack32", edge = "mirror"}
+bloom.pyramid = pyramid
+
+local function get_source_size()
+	local source = post_source.GetBloomSceneTexture()
+
+	if source then return source:GetWidth(), source:GetHeight() end
+
+	local size = render.GetRenderImageSize()
+	return size.x, size.y
+end
+
+local function ensure_size()
+	pyramid:Resize(get_source_size())
+end
+
+function bloom.IsActive()
+	return render3d.pipelines.bloom ~= nil and pyramid:GetCascadeTexture() ~= nil
+end
+
+function render3d.GetBloomLevelDescriptor(level)
+	ensure_size()
+	return pyramid:GetLevelDescriptor(math.min(level, pyramid:GetLevelCount()))
+end
+
+function render3d.GetBloomGlowDescriptor()
+	if not bloom.IsActive() then return nil end
+
+	return pyramid:GetCascadeDescriptor(1)
+end
+
+function render3d.GetBloomGlowExact()
+	ensure_size()
+	return pyramid:GetExact(1)
+end
 
 do
-	local weights = {{}, {}, {}}
+	local sigmas = {}
+	local lows, highs = {}, {}
+	local last_frame = -1
+
+	function render3d.GetBloomBands()
+		local frame = system.GetFrameNumber()
+
+		if frame == last_frame then return sigmas, lows, highs end
+
+		last_frame = frame
+		ensure_size()
+		local pixels_per_degree = exposure_model.GetPixelsPerDegree(render.GetRenderImageSize().y)
+		pyramid:GetSigmas(MAX_DEGREES * pixels_per_degree, sigmas)
+		assert(#sigmas <= bloom.MAX_GAUSSIANS)
+		blur.GetRadialBands(sigmas, lows, highs)
+
+		for i = #sigmas + 1, #lows do
+			lows[i], highs[i] = nil, nil
+		end
+
+		return sigmas, lows, highs
+	end
+end
+
+do
+	local weights = {}
+	local lens_weights = {}
 	local totals = {0, 0, 0}
 	local last_frame = -1
 
@@ -67,15 +131,17 @@ do
 		if frame == last_frame then return weights, totals end
 
 		last_frame = frame
+		local sigmas, lows, highs = render3d.GetBloomBands()
 		local pixels_per_degree = exposure_model.GetPixelsPerDegree(render.GetRenderImageSize().y)
 		local eye = exposure_model.IsEye()
 		local chromatic = eye and render3d.eye_chromatic_halo:Get()
 		local sums = {0, 0, 0}
 
-		for i = 1, LEVELS do
-			local degrees = 2 ^ i / pixels_per_degree
-			local low = math.log(math.max(degrees / math.sqrt(2), MIN_DEGREES)) / math.log(2)
-			local high = math.log(math.min(degrees * math.sqrt(2), MAX_DEGREES)) / math.log(2)
+		for i = 1, #sigmas do
+			local low = math.log(math.max(lows[i] / pixels_per_degree, MIN_DEGREES)) / math.log(2)
+			local high = math.log(math.min(highs[i] / pixels_per_degree, MAX_DEGREES)) / math.log(2)
+			local entry = weights[i] or {0, 0, 0, 0}
+			weights[i] = entry
 
 			for channel = 1, 3 do
 				local weight = 0
@@ -94,242 +160,149 @@ do
 					end
 				end
 
-				weights[channel][i] = weight
+				entry[channel] = weight
 				sums[channel] = sums[channel] + weight
 			end
 		end
 
-		for channel = 1, 3 do
-			for i = 1, LEVELS do
-				weights[channel][i] = weights[channel][i] / sums[channel]
+		for i = #sigmas + 1, #weights do
+			weights[i] = nil
+		end
+
+		for i = 1, #sigmas do
+			for channel = 1, 3 do
+				weights[i][channel] = weights[i][channel] / sums[channel]
 			end
 		end
 
 		totals[1], totals[2], totals[3] = sums[1], sums[2], sums[3]
 		return weights, totals
 	end
-end
 
-local common_glsl = compute_helpers.GetScreenHelpersGLSL() .. [[
-		
-	#ifdef BLOOM_EFFECT_LAYER
-				]] .. post_source.GetPreExposureFromExposureGLSL() .. render3d.bloom_threshold_glsl .. [[
-	#endif
+	function bloom.GetLensWeights()
+		local count = #render3d.GetBloomBands()
 
-	vec3 bloom_sample(vec2 uv) {
-		vec2 half_texel = 0.5 / vec2(textureSize(source_tex, 0));
-		uv = clamp(uv, half_texel, 1.0 - half_texel);
-		vec3 color = textureLod(source_tex, uv, 0.0).rgb;
-		#ifdef BLOOM_EFFECT_LAYER
-		if (compute.has_layer != 0) color += textureLod(layer_tex, uv, 0.0).rgb;
-		#endif
-		return color;
-	}
-]]
-local downsample_glsl = [[
-	void main() {
-		ivec2 pos = get_screen_pos();
-		ivec2 size = imageSize(out_bloom);
+		for i = 1, count do
+			lens_weights[i] = lens_weights[i] or {1, 1, 1, 0}
+		end
 
-		if (!is_screen_pos_in_bounds(pos, size)) return;
+		for i = count + 1, #lens_weights do
+			lens_weights[i] = nil
+		end
 
-		if (compute.has_source_tex == 0) {
-			imageStore(out_bloom, pos, vec4(0.0));
-			return;
-		}
-
-		vec2 uv = get_screen_uv(pos, size);
-		vec2 t = 1.0 / vec2(textureSize(source_tex, 0));
-		vec3 a = bloom_sample(uv + t * vec2(-2.0, 2.0));
-		vec3 b = bloom_sample(uv + t * vec2(0.0, 2.0));
-		vec3 c = bloom_sample(uv + t * vec2(2.0, 2.0));
-		vec3 d = bloom_sample(uv + t * vec2(-2.0, 0.0));
-		vec3 e = bloom_sample(uv);
-		vec3 f = bloom_sample(uv + t * vec2(2.0, 0.0));
-		vec3 g = bloom_sample(uv + t * vec2(-2.0, -2.0));
-		vec3 h = bloom_sample(uv + t * vec2(0.0, -2.0));
-		vec3 i = bloom_sample(uv + t * vec2(2.0, -2.0));
-		vec3 j = bloom_sample(uv + t * vec2(-1.0, 1.0));
-		vec3 k = bloom_sample(uv + t * vec2(1.0, 1.0));
-		vec3 l = bloom_sample(uv + t * vec2(-1.0, -1.0));
-		vec3 m = bloom_sample(uv + t * vec2(1.0, -1.0));
-		vec3 box[5] = vec3[5](
-			(j + k + l + m) * 0.25,
-			(a + b + d + e) * 0.25,
-			(b + c + e + f) * 0.25,
-			(d + e + g + h) * 0.25,
-			(e + f + h + i) * 0.25
-		);
-		vec3 result = (box[0] * 0.5 + (box[1] + box[2] + box[3] + box[4]) * 0.125);
-
-		if (any(isnan(result)) || any(isinf(result))) result = vec3(0.0);
-
-		imageStore(out_bloom, pos, vec4(result, 1.0));
-	}
-]]
-local upsample_glsl = [[
-		
-	void main() {
-		ivec2 pos = get_screen_pos();
-		ivec2 size = imageSize(out_bloom);
-
-		if (!is_screen_pos_in_bounds(pos, size)) return;
-
-		vec2 uv = get_screen_uv(pos, size);
-		vec2 t = 1.0 / vec2(textureSize(source_tex, 0));
-		vec3 sum = bloom_sample(uv) * 4.0;
-		sum += (
-			bloom_sample(uv + t * vec2(-1.0, 0.0)) +
-			bloom_sample(uv + t * vec2(1.0, 0.0)) +
-			bloom_sample(uv + t * vec2(0.0, -1.0)) +
-			bloom_sample(uv + t * vec2(0.0, 1.0))
-		) * 2.0;
-		sum += bloom_sample(uv + t * vec2(-1.0, -1.0)) +
-			bloom_sample(uv + t * vec2(1.0, -1.0)) +
-			bloom_sample(uv + t * vec2(-1.0, 1.0)) +
-			bloom_sample(uv + t * vec2(1.0, 1.0));
-		vec3 source_weight = compute.source_weight.rgb;
-		vec3 merge_weight = compute.merge_weight.rgb;
-
-		if (compute.lens_weights != 0) {
-			merge_weight = texelFetch(lens_weights_tex, ivec2(compute.level, 0), 0).rgb;
-
-			if (compute.top != 0) source_weight = texelFetch(lens_weights_tex, ivec2(compute.level + 1, 0), 0).rgb;
-		}
-
-		imageStore(out_bloom, pos, vec4(sum / 16.0 * source_weight + texelFetch(merge_tex, pos, 0).rgb * merge_weight, 1.0));
-	}
-]]
-
-local function get_pipeline_texture(name)
-	return function()
-		return render3d.pipelines[name]:GetFramebuffer():GetAttachment("bloom")
+		return lens_weights
 	end
 end
 
-local block = {
-	{"has_source_tex", "int"},
-	{"has_layer", "int"},
-	{"source_weight", "vec4"},
-	{"merge_weight", "vec4"},
-	{"threshold", "float"},
-	{"lens_weights", "int"},
-	{"level", "int"},
-	{"top", "int"},
-}
+local prefilter
 
-local function build_pass(name, scale, shader, sampled_images, write)
-	return {
-		Name = name,
-		TimingGroup = "bloom",
-		ComputePass = true,
-		ColorFormat = {{"r16g16b16a16_sfloat", {"bloom", "rgba"}}},
-		Scale = scale,
-		StorageImages = {
-			{
-				Name = "out_bloom",
-				Format = "rgba16f",
-				Access = "writeonly",
-				Attachment = "bloom",
-				DstStage = "compute",
-			},
+local function get_prefilter()
+	if prefilter then return prefilter end
+
+	prefilter = EasyPipelineCompute.New{
+		Name = "bloom_prefilter",
+		DescriptorSetCount = blur.DESCRIPTOR_RING,
+		StorageImages = {{Name = "out_level", Format = "r11f_g11f_b10f", Access = "writeonly"}},
+		SampledImages = {
+			{Name = "source_tex"},
+			{Name = "layer_tex"},
+			{Name = "exposure_tex"},
+			{Name = "prev_exposure_tex"},
 		},
-		SampledImages = sampled_images,
-		Block = block,
+		Block = {
+			{"exact", "vec2"},
+			{"threshold", "float"},
+			{"has_layer", "int"},
+			{"has_exposure", "int"},
+		},
 		Write = function(self, block)
-			block.has_source_tex = sampled_images[1].GetTexture() and 1 or 0
-
-			if write then write(block) end
-
+			block.exact[0] = self.bloom_exact_x
+			block.exact[1] = self.bloom_exact_y
+			block.threshold = self.bloom_threshold
+			block.has_layer = self.bloom_has_layer
+			block.has_exposure = self.bloom_has_exposure
 			return block
 		end,
-		Shader = shader,
+		Shader = blur.GetEdgeDefine("mirror") .. glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureFromExposureGLSL() .. render3d.bloom_threshold_glsl .. blur.GLSL .. [[
+			float bloom_exposure;
+
+			vec4 bloom_fetch(vec2 p) {
+				vec2 q = clamp(blur_edge_position(p, compute.exact), vec2(0.0), compute.exact - 1.0);
+				vec2 uv = (q + 0.5) / vec2(textureSize(source_tex, 0));
+				vec3 color = textureLod(source_tex, uv, 0.0).rgb;
+
+				if (compute.has_layer != 0) color += textureLod(layer_tex, uv, 0.0).rgb;
+
+				color *= bloom_threshold_weight(color, bloom_exposure, compute.threshold);
+				return vec4(any(isnan(color)) || any(isinf(color)) ? vec3(0.0) : color, 1.0);
+			}
+
+			void main() {
+				ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+
+				if (any(greaterThanEqual(p, imageSize(out_level)))) return;
+
+				bloom_exposure = compute.has_exposure != 0 ? texture(exposure_tex, vec2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, vec2(0.5)).r) : 1.0;
+				vec2 c = 2.0 * vec2(p) + 0.5;
+				vec4 sum = 0.25 * (bloom_fetch(c + vec2(-0.75, -0.75)) + bloom_fetch(c + vec2(0.75, -0.75)) + bloom_fetch(c + vec2(-0.75, 0.75)) + bloom_fetch(c + vec2(0.75, 0.75)));
+				imageStore(out_level, p, vec4(blur_quantize_r11g11b10(sum.rgb), 1.0));
+			}
+		]],
 	}
+	return prefilter
 end
 
-return function()
-	local r = {}
-
-	for i = 1, LEVELS do
-		if i == 1 then
-			r[#r + 1] = build_pass(
-				"bloom_down1",
-				0.5,
-				"#define BLOOM_EFFECT_LAYER\n" .. common_glsl .. downsample_glsl,
-				{
-					{
-						Name = "source_tex",
-						GetTexture = function()
-							return post_source.GetBloomSceneTexture()
-						end,
-					},
-					{
-						Name = "layer_tex",
-						GetTexture = function()
-							return post_source.IsEffectLayerActive() and
-								post_source.GetEffectLayerTexture() or
-								post_source.GetBloomSceneTexture()
-						end,
-					},
-					{
-						Name = "exposure_tex",
-						GetTexture = function()
-							return post_source.GetExposureTexture()
-						end,
-					},
-					{
-						Name = "prev_exposure_tex",
-						GetTexture = function()
-							return post_source.GetExposureTexture(true)
-						end,
-					},
-				},
-				function(block)
-					block.has_layer = post_source.IsEffectLayerActive() and 1 or 0
-					block.threshold = post_source.GetExposureTexture() and render3d.GetBloomThreshold() or 0
-				end
-			)
-		else
-			r[#r + 1] = build_pass(
-				"bloom_down" .. i,
-				0.5 ^ i,
-				common_glsl .. downsample_glsl,
-				{
-					{Name = "source_tex", GetTexture = get_pipeline_texture("bloom_down" .. (i - 1))},
-				}
-			)
-		end
-	end
-
-	for i = LEVELS - 1, 1, -1 do
-		r[#r + 1] = build_pass(
-			"bloom_up" .. i,
-			0.5 ^ i,
-			common_glsl .. upsample_glsl,
-			{
-				{
-					Name = "source_tex",
-					GetTexture = get_pipeline_texture(i == LEVELS - 1 and "bloom_down" .. LEVELS or "bloom_up" .. (i + 1)),
-				},
-				{
-					Name = "merge_tex",
-					GetTexture = get_pipeline_texture("bloom_down" .. i),
-				},
-				{Name = "lens_weights_tex", GetTexture = lens_flare.GetBloomWeightsTexture},
-			},
-			function(block)
-				local weights = render3d.GetBloomWeights()
-				block.lens_weights = lens_flare.GetBloomWeightsTexture() and 1 or 0
-				block.level = i
-				block.top = i == LEVELS - 1 and 1 or 0
-
-				for channel = 0, 2 do
-					block.source_weight[channel] = i == LEVELS - 1 and weights[channel + 1][LEVELS] or 1
-					block.merge_weight[channel] = weights[channel + 1][i]
-				end
-			end
-		)
-	end
-
-	return r
+local function bind_texture(pipeline, slot, name, texture)
+	blur.BindSampled(pipeline, slot, name, texture:GetView(), pyramid.sampler, texture.sampled_layout)
 end
+
+function bloom.Draw(cmd)
+	local source = post_source.GetBloomSceneTexture()
+
+	if not source then return end
+
+	ensure_size()
+	local pipeline = get_prefilter()
+	local slot = blur.NextSlot(pipeline)
+	local exposure = post_source.GetExposureTexture()
+	local layer = post_source.IsEffectLayerActive() and post_source.GetEffectLayerTexture()
+	pipeline.bloom_exact_x, pipeline.bloom_exact_y = pyramid.width, pyramid.height
+	pipeline.bloom_threshold = exposure and render3d.GetBloomThreshold() or 0
+	pipeline.bloom_has_layer = layer and 1 or 0
+	pipeline.bloom_has_exposure = exposure and 1 or 0
+	bind_texture(pipeline, slot, "source_tex", source)
+	bind_texture(pipeline, slot, "layer_tex", layer or source)
+	bind_texture(pipeline, slot, "exposure_tex", exposure or source)
+	bind_texture(
+		pipeline,
+		slot,
+		"prev_exposure_tex",
+		post_source.GetExposureTexture(true) or source
+	)
+	blur.BindStorage(pipeline, slot, "out_level", pyramid:GetStorageView(1))
+	local w, h = pyramid:GetLevelSize(1)
+	pipeline:DispatchForSize(cmd, w, h, 1, slot)
+	blur.Barrier(cmd)
+	pyramid:Downsample(cmd, 1)
+	local lens_texture = lens_flare.GetBloomWeightsTexture()
+
+	if lens_texture then
+		pyramid:Cascade(cmd, bloom.GetLensWeights(), lens_texture)
+	else
+		pyramid:Cascade(cmd, (render3d.GetBloomWeights()))
+	end
+
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = {"compute", "fragment"}, memoryBarrier = true}
+end
+
+bloom.passes = {
+	{
+		Name = "bloom",
+		TimingGroup = "bloom",
+		ComputePass = true,
+		OnDraw = function(self, cmd)
+			bloom.Draw(cmd)
+		end,
+	},
+}
+return bloom

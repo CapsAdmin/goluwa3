@@ -15,7 +15,8 @@ local scopes = import("goluwa/render3d/post/scopes.lua")
 local afterimage = import("goluwa/render3d/post/afterimage.lua")
 local lens_flare = import("goluwa/render3d/post/lens_flare.lua")
 local lens = import("goluwa/render3d/post/lens.lua")
-import("goluwa/render3d/post/bloom.lua")
+local bloom = import("goluwa/render3d/post/bloom.lua")
+local blur = import("goluwa/render/blur.lua")
 local assets = import("goluwa/assets.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local hdr_output = import("goluwa/render/hdr_output.lua")
@@ -472,13 +473,8 @@ local exposure_feedback_pass = {
 	Shader = exposure_feedback_shader,
 }
 
-local function get_bloom_texture()
-	local pipeline = render3d.pipelines.bloom_up1
-	return pipeline and pipeline:GetFramebuffer():GetAttachment("bloom") or nil
-end
-
 local function write_bloom_strength(strength)
-	local totals = get_bloom_texture() and select(2, render3d.GetBloomWeights())
+	local totals = bloom.IsActive() and select(2, render3d.GetBloomWeights())
 
 	for channel = 0, 2 do
 		strength[channel] = totals and math.min(totals[channel + 1] * render3d.bloom_strength:Get(), 1) or 0
@@ -512,7 +508,7 @@ glare_pass = {
 		},
 	},
 	SampledImages = {
-		{Name = "bloom_tex", GetTexture = get_bloom_texture},
+		{Name = "bloom_tex", GetDescriptor = render3d.GetBloomGlowDescriptor},
 		{Name = "exposure_tex", GetTexture = get_exposure_feedback_texture},
 		{Name = "prev_exposure_tex", GetTexture = get_previous_exposure_texture},
 		{Name = "star_tex", GetTexture = get_star_texture},
@@ -522,6 +518,7 @@ glare_pass = {
 	},
 	Block = {
 		{"bloom_strength", "vec4"},
+		{"bloom_exact", "vec2"},
 		{"has_star", "int"},
 		{"has_ghosts", "int"},
 		{"has_traced_ghosts", "int"},
@@ -531,6 +528,7 @@ glare_pass = {
 	},
 	Write = function(self, block)
 		write_bloom_strength(block.bloom_strength)
+		block.bloom_exact[0], block.bloom_exact[1] = render3d.GetBloomGlowExact()
 		block.floor = render3d.GetBloomFloor()
 		block.has_star = get_star_texture() and 1 or 0
 		block.has_ghosts = lens_flare.GetGhostTexture() and 1 or 0
@@ -540,7 +538,7 @@ glare_pass = {
 		return block
 	end,
 	Shader = [[
-																	]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. [[
+																	]] .. blur.GetEdgeDefine("mirror") .. blur.GLSL .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. [[
 		void main() {
 			ivec2 pos = get_screen_pos();
 			ivec2 size = imageSize(out_glare);
@@ -548,10 +546,9 @@ glare_pass = {
 			if (!is_screen_pos_in_bounds(pos, size)) return;
 
 			vec2 uv = get_screen_uv(pos, size);
-			vec2 half_texel = 0.5 / vec2(textureSize(bloom_tex, 0));
 			float exposure = texture(exposure_tex, vec2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, vec2(0.5)).r);
 			vec3 strength = compute.lens_bloom != 0 ? min(texelFetch(lens_bloom_tex, ivec2(0, 0), 0).rgb * compute.bloom_scale, vec3(1.0)) : compute.bloom_strength.rgb;
-			vec3 glare = textureLod(bloom_tex, clamp(uv, half_texel, 1.0 - half_texel), 0.0).rgb * strength * exposure;
+			vec3 glare = blur_read_bspline(bloom_tex, 0.0, uv * compute.bloom_exact - 0.5, compute.bloom_exact).rgb * strength * exposure;
 
 			if (compute.floor > 0.0) glare *= glare / (glare + compute.floor);
 
@@ -878,7 +875,7 @@ for _, pass in ipairs(lens_flare.bloom_passes) do
 	r[#r + 1] = pass
 end
 
-for _, pass in ipairs(import("goluwa/render3d/post/bloom.lua")()) do
+for _, pass in ipairs(bloom.passes) do
 	r[#r + 1] = pass
 end
 
@@ -925,10 +922,6 @@ for _, pass in ipairs{
 			{
 				Name = "source_tex",
 				GetTexture = get_scene_source_texture,
-			},
-			{
-				Name = "bloom_tex",
-				GetTexture = get_bloom_texture,
 			},
 			{
 				Name = "glare_tex",
@@ -1070,7 +1063,7 @@ for _, pass in ipairs{
 			block.has_afterimage = afterimage.GetTexture(1) and 1 or 0
 			block.afterimage_intensity = exposure_model.Get("eye.afterimage_intensity")
 			block.frame = system.GetFrameNumber()
-			block.has_bloom_tex = get_bloom_texture() and 1 or 0
+			block.has_bloom_tex = bloom.IsActive() and 1 or 0
 			block.has_exposure_tex = get_exposure_feedback_texture() and 1 or 0
 			block.requires_manual_gamma = render.target:RequiresManualGamma() and 1 or 0
 			block.output_mode = render.target:GetColorSpace() == "extended_srgb_linear_ext" and

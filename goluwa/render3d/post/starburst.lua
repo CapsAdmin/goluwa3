@@ -123,14 +123,14 @@ return {
 		SampledImages = {
 			{
 				Name = "source_tex",
-				GetTexture = function()
-					return render3d.pipelines.bloom_down1:GetFramebuffer():GetAttachment("bloom")
+				GetDescriptor = function()
+					return render3d.GetBloomLevelDescriptor(1)
 				end,
 			},
 			{
 				Name = "background_tex",
-				GetTexture = function()
-					return render3d.pipelines.bloom_down4:GetFramebuffer():GetAttachment("bloom")
+				GetDescriptor = function()
+					return render3d.GetBloomLevelDescriptor(4)
 				end,
 			},
 		},

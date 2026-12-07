@@ -191,8 +191,8 @@ afterimage.passes = {
 			{Name = "history_source_tex", GetTexture = get_history(3)},
 			{
 				Name = "scene_tex",
-				GetTexture = function()
-					return render3d.pipelines.bloom_down3:GetFramebuffer():GetAttachment("bloom")
+				GetDescriptor = function()
+					return render3d.GetBloomLevelDescriptor(3)
 				end,
 			},
 			{
