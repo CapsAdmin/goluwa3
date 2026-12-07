@@ -39,27 +39,72 @@ props.AddGenerator(
 			end
 
 			local tallest, lowest = 0, courses
+			local needed, above = {}, {}
+
+			for k = courses - 1, 0, -1 do
+				local along_x = k % 2 == 0
+				local sx, sz = along_x and bl or bw, along_x and bw or bl
+				local nx, nz = floor(length / (sx + gap)), floor(depth / (sz + gap))
+				local px, pz = length / nx, depth / nz
+				local course, held = {}, {}
+
+				for i = 0, nx - 1 do
+					for j = 0, nz - 1 do
+						local x, z = -length / 2 + (i + 0.5) * px, -depth / 2 + (j + 0.5) * pz
+						local top = limit(x, z)
+						local need = k < top and
+							(
+								i == 0 or
+								j == 0 or
+								i == nx - 1 or
+								j == nz - 1 or
+								k >= top - 1 or
+								limit(x + px, z) <= k or
+								limit(x - px, z) <= k or
+								limit(x, z + pz) <= k or
+								limit(x, z - pz) <= k
+							)
+
+						if k < top and not need then
+							for _, b in ipairs(above) do
+								if
+									math.abs(b[1] - x) < (
+										b[3] + sx
+									) / 2 + config.jitter * 2 and
+									math.abs(b[2] - z) < (
+										b[4] + sz
+									) / 2 + config.jitter * 2
+								then
+									need = true
+
+									break
+								end
+							end
+						end
+
+						if need then
+							course[i * nz + j] = true
+							held[#held + 1] = {x, z, sx, sz}
+						end
+					end
+				end
+
+				needed[k], above = course, held
+			end
 
 			for k = 0, courses - 1 do
 				local along_x = k % 2 == 0
 				local sx, sz = along_x and bl or bw, along_x and bw or bl
 				local nx, nz = floor(length / (sx + gap)), floor(depth / (sz + gap))
 				local px, pz = length / nx, depth / nz
-				local y = k * (bh + 0.002) + bh / 2
+				local y = k * (bh - 0.0005) + bh / 2
 
 				for i = 0, nx - 1 do
 					for j = 0, nz - 1 do
 						local x, z = -length / 2 + (i + 0.5) * px, -depth / 2 + (j + 0.5) * pz
 						local top = limit(x, z)
-						local edge = i == 0 or j == 0 or i == nx - 1 or j == nz - 1
-						local exposed = edge or
-							k >= top - 1 or
-							limit(x + px, z) <= k or
-							limit(x - px, z) <= k or
-							limit(x, z + pz) <= k or
-							limit(x, z - pz) <= k
 
-						if k < top and exposed and not (k == top - 1 and loose:Next() < config.loose) then
+						if needed[k][i * nz + j] and not (k == top - 1 and loose:Next() < config.loose) then
 							local a = rad(rng:Range(-config.turn, config.turn))
 							local c, s = cos(a), sin(a)
 							local first = mesh:Box(0, 0, 0, sx, bh, sz, 0.004, 0.25)
@@ -82,7 +127,7 @@ props.AddGenerator(
 				end
 			end
 
-			local course = bh + 0.002
+			local course = bh - 0.0005
 			collision:Box(0, lowest * course / 2, 0, length, lowest * course, depth)
 
 			for _, qx in ipairs{-1, 1} do
