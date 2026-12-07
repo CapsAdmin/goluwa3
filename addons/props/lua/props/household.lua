@@ -25,8 +25,17 @@ function household.RoundedSlot(u0, v0, u1, v1, steps)
 	} do
 		for i = 0, steps do
 			local angle = c[3] + i / steps * pi / 2
-			out[#out + 1] = {c[1] + cos(angle) * radius, c[2] + sin(angle) * radius}
+			local u, v = c[1] + cos(angle) * radius, c[2] + sin(angle) * radius
+			local last = out[#out]
+
+			if not last or math.abs(last[1] - u) + math.abs(last[2] - v) > 1e-7 then
+				out[#out + 1] = {u, v}
+			end
 		end
+	end
+
+	if math.abs(out[1][1] - out[#out][1]) + math.abs(out[1][2] - out[#out][2]) <= 1e-7 then
+		out[#out] = nil
 	end
 
 	return out
