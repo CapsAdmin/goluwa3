@@ -29,7 +29,7 @@ props.AddGenerator(
 			local collision = Collision.New()
 			local H, rb, rt, rl = config.tower_height, config.base_radius, config.top_radius, config.lantern_radius
 			local deck = rt + 1.2
-			plinth:Lathe({{0, 0}, {rb + 0.8, 0}, {rb + 0.8, 1.2}, {rb, 1.25}}, 48, 2)
+			plinth:Lathe({{0, 0}, {rb + 0.8, 0}, {rb + 0.8, 1.2}, {rb - 0.05, 1.25}}, 48, 2)
 
 			for band = 0, config.bands - 1 do
 				local y0 = 1.2 + band / config.bands * (H - 1.2)
@@ -87,6 +87,7 @@ props.AddGenerator(
 				iron:Tube(ring, {sides = 6, u_repeat = 1, v_length = 0.5})
 			end
 
+			iron:Lathe({{0.2, H + 0.9}, {0.2, H + 1.58}, {0, H + 1.58}}, 12, 0.5)
 			lens:Lathe(
 				{{0, H + 1.5}, {0.55, H + 1.6}, {0.7, H + 2.3}, {0.55, H + 3.0}, {0, H + 3.1}},
 				24,
@@ -94,6 +95,7 @@ props.AddGenerator(
 			)
 			red:Lathe(
 				{
+					{rl - 0.1, H + 3.7},
 					{rl + 0.4, H + 3.7},
 					{rl + 0.25, H + 4.0},
 					{rl * 0.55, H + 5.0},
