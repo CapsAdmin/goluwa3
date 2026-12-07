@@ -108,6 +108,21 @@ props.AddGenerator(
 				end
 			end
 
+			local seam_y = math.min(
+					road_y,
+					config.gutter_height - (
+							config.stone_sink + config.stone_tilt * config.gutter
+						) * config.age
+				) - 0.002
+
+			for _, side in ipairs{-1, 1} do
+				road:Patch(along, 1, function(s, t)
+					local x, z = path:Point(s * L, side * W / 2)
+					local y = math.lerp(side > 0 and t or 1 - t, seam_y - 0.002, road_y)
+					return x, y, z, s * L / tile, y / tile
+				end)
+			end
+
 			local pieces = path:Breaks(math.huge, 0, math.huge, math.rad(10))
 
 			local function region(s0, s1, d0, d1, y0, y1)
@@ -405,7 +420,6 @@ props.AddGenerator(
 				local stones = path:Breaks(config.curb_length, side * curb_d, config.curb_arc_length, math.huge)
 				-- a strip of joint fill under the gutter stones, below the lowest a settled stone sits, shows in the seams
 				-- against the road and the curb and between the stones; gutters stay wet, so it is mossier
-				local seam_y = math.min(road_y, gh - (config.stone_sink + config.stone_tilt * gw) * config.age) - 0.002
 				local seam_columns = math.max(floor(L / 0.5 + 0.5), 1)
 				local seam_first = joint:Patch(seam_columns, 1, function(u, t)
 					local x, z = path:Point(u * L, side * (W / 2 - 0.005 + (side > 0 and 1 - t or t) * (gw + 0.01)))
