@@ -2276,8 +2276,17 @@ do
 	function Texture:Download(config)
 		config = config or {}
 		local image = assert(self:GetImage(), "Cannot download: texture has no image")
-		local width = assert(image:GetWidth(), "Cannot download: texture has no width")
-		local height = assert(image:GetHeight(), "Cannot download: texture has no height")
+		local mip_level = config.mip_level or 0
+		local width = math.max(
+			math.floor(assert(image:GetWidth(), "Cannot download: texture has no width") / 2 ^ mip_level),
+			1
+		)
+		local height = math.max(
+			math.floor(
+				assert(image:GetHeight(), "Cannot download: texture has no height") / 2 ^ mip_level
+			),
+			1
+		)
 		local format = self.format
 		local bytes_per_pixel = render.GetVulkanFormatSize(format)
 		local base_array_layer = math.max(math.floor(config.base_array_layer or 0), 0)
@@ -2318,7 +2327,7 @@ do
 			image_layout = "transfer_src_optimal",
 			buffer = staging_buffer,
 			aspect_mask = (image.format and image.format:match("^d")) and "depth" or "color",
-			mip_level = 0,
+			mip_level = mip_level,
 			base_array_layer = base_array_layer,
 			layer_count = 1,
 			width = width,
