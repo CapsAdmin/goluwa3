@@ -212,8 +212,17 @@ props.AddGenerator(
 					local first = wheels.vertex_count
 					wheels:Lathe({{r * 0.6, -0.015}, {r, -0.012}, {r, 0.012}, {r * 0.6, 0.015}}, 16, tile)
 					wheels:Transform(first, {0, 1, 0}, {1, 0, 0}, {0, 0, -1}, {x, r, z})
-					steel:Box(x, r + 0.01, z, 0.04, r * 1.6, 0.012, 0.002, tile)
-					steel:Box(x, floor - 0.008, z, 0.06, 0.016, 0.06, 0.002, tile)
+					steel:Box(
+						x,
+						(r * 0.2 + 0.01 + floor - 0.014) / 2,
+						z,
+						0.04,
+						floor - 0.024 - r * 0.2,
+						0.012,
+						0.002,
+						tile
+					)
+					steel:Box(x, floor - 0.007, z, 0.06, 0.016, 0.06, 0.002, tile)
 					collision:Box(x, (floor) / 2, z, 0.05, floor, 0.05)
 				end
 			end
@@ -348,7 +357,7 @@ props.AddGenerator(
 
 				if config.header > 0 then
 					local band = config.header
-					local bottom = case_top + 0.02
+					local bottom = case_top + 0.01
 					local sides = {
 						{
 							cx * 2,
@@ -391,11 +400,19 @@ props.AddGenerator(
 						builders[id] = MeshBuilder.New()
 						builders[id].material = material
 						order[#order + 1] = id
-						builders[id]:Slab({{{0, 0}, {1, 0}, {1, 1}, {0, 1}}}, 0.004, side[2], 1)
+
+						builders[id]:Slab(
+							{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}},
+							0.004,
+							function(u, v, t)
+								return side[2](u, v, t - 0.001)
+							end,
+							1
+						)
 					end
 
 					frame:Box(0, bottom + band / 2, cz, cx * 2, band, 0.004, 0.001, tile)
-					case_top = bottom + band
+					case_top = bottom + band - 0.011
 				end
 
 				frame:Box(0, case_top + 0.015, 0, cx * 2 + 0.01, 0.01, cz * 2 + 0.01, 0.002, tile)
