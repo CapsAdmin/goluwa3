@@ -1742,6 +1742,21 @@ add(
 	)
 )
 add(
+	"grass_dead",
+	grass(
+		40,
+		{
+			color_root = {0.3, 0.26, 0.2},
+			color_mid = {0.5, 0.43, 0.3},
+			color_tip = {0.62, 0.56, 0.42},
+			color_dry = {0.56, 0.5, 0.38},
+			dry = 0.6,
+			dry_tips = 0.6,
+		},
+		{DiffuseTransmission = 0.25, TransmissionColor = Color(1.1, 0.95, 0.6, 1)}
+	)
+)
+add(
 	"grass_sedge",
 	grass(
 		35,

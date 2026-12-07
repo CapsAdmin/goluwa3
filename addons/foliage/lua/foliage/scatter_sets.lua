@@ -451,51 +451,95 @@ function sets.Combine(config, parts)
 	return ScatterSet.New(config)
 end
 
+local function weed(preset, density, scale)
+	return proto(
+		"bush",
+		"plants",
+		preset,
+		{
+			density = density,
+			cluster = {scale = scale, amount = 0.6},
+			max_distance = 70,
+			full_density_distance = 20,
+			align = 0.3,
+		}
+	)
+end
+
 sets.foliage_wasteland = ScatterSet.New{
 	Name = "foliage_wasteland",
 	Prototypes = {
-		grass("wild_a", 0.7, {cluster = {scale = 6, amount = 0.6}}),
-		grass("wild_b", 0.55, {cluster = {scale = 8, amount = 0.6}}),
-		grass("meadow_a", 0.9, {cluster = {scale = 5, amount = 0.4}}),
-		grass("meadow_b", 0.7, {cluster = {scale = 7, amount = 0.4}}),
-		grass("lawn_a", 1, {cluster = {scale = 4, amount = 0.3}}),
-		grass("tussock_a", 0.12, {cluster = {scale = 7, amount = 0.7}}),
-		grass("tussock_b", 0.1, {cluster = {scale = 9, amount = 0.7}}),
-		grass("dry_a", 0.15, {cluster = {scale = 6, amount = 0.8}}),
-		grass("dry_b", 0.1, {cluster = {scale = 8, amount = 0.8}}),
-		proto(
-			"ground_cover",
-			"plants",
-			"fern_a",
-			{density = 0.04, cluster = {scale = 6, amount = 0.8}}
-		),
-		proto("flower", "plants", "daisies_b", {density = 0.03}),
-		proto("litter", "plants", "leaf_litter_a", {density = 0.06}),
-		proto(
-			"rock",
-			"rocks",
-			"pebbles_b",
+		grass("rank_a", 4.5, {cluster = {scale = 6, amount = 0}}),
+		grass("rank_b", 3.5, {cluster = {scale = 8, amount = 0}}),
+		grass("lawn_a", 7, {cluster = {scale = 4, amount = 0}}),
+		grass("meadow_a", 1, {cluster = {scale = 5, amount = 0.4}}),
+		grass("tussock_a", 0.08, {cluster = {scale = 7, amount = 0.7}}),
+		grass(
+			"dead_flat_a",
+			1.5,
 			{
-				density = 0.015,
-				scale = {0.8, 1.4},
-				max_distance = 40,
-				align = 1,
-				shadow = false,
-				bvh = false,
+				cluster = {scale = 4, amount = 0.3},
+				max_distance = 25,
+				full_density_distance = 8,
 			}
 		),
+		grass(
+			"rank_clump",
+			0.06,
+			{cluster = {scale = 9, amount = 0.8}, shadow = true, bvh = true}
+		),
+		grass(
+			"rank_tall",
+			0.06,
+			{
+				cluster = {scale = 12, amount = 0.85},
+				shadow = true,
+				bvh = true,
+				max_distance = 100,
+			}
+		),
+		weed("weed_bidens", 0.25, 5),
+		weed("weed_ageratum", 0.3, 4),
+		weed("weed_amaranth", 0.08, 6),
+		weed("weed_mimosa", 0.2, 3),
+		weed("weed_sida", 0.12, 5),
+		weed("taro_wild", 0.04, 7),
+		weed("weed_bush", 0.06, 6),
 		proto(
 			"bush",
 			"plants",
 			"bush_b",
-			{density = 0.012, cluster = {scale = 8, amount = 0.7}}
+			{density = 0.003, cluster = {scale = 10, amount = 0.7}}
 		),
-		proto(
-			"bush",
-			"plants",
-			"bush_a",
-			{density = 0.006, cluster = {scale = 10, amount = 0.7}}
+		proto("litter", "plants", "leaf_litter_a", {density = 0.03}),
+	},
+}
+sets.foliage_dead_grass = ScatterSet.New{
+	Name = "foliage_dead_grass",
+	Prototypes = {
+		grass(
+			"dead_flat_a",
+			7,
+			{
+				cluster = {scale = 5, amount = 0},
+				max_distance = 30,
+				full_density_distance = 10,
+			}
 		),
+		grass(
+			"dead_flat_b",
+			5,
+			{
+				cluster = {scale = 7, amount = 0.2},
+				max_distance = 30,
+				full_density_distance = 10,
+			}
+		),
+		grass("tussock_b", 0.05, {cluster = {scale = 8, amount = 0.8}}),
+		grass("rank_b", 0.5, {cluster = {scale = 4, amount = 0.85}}),
+		grass("lawn_b", 0.8, {cluster = {scale = 3, amount = 0.85}}),
+		weed("weed_mimosa", 0.05, 4),
+		weed("weed_ageratum", 0.03, 4),
 	},
 }
 return sets
