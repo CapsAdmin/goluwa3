@@ -3,7 +3,6 @@ local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local furniture = import("lua/props/furniture.lua")
 local sin, cos, pi = math.sin, math.cos, math.pi
-
 props.AddGenerator(
 	"folding_table",
 	{
@@ -77,10 +76,10 @@ props.AddGenerator(
 				)
 				top:Box(
 					0,
-					h - apron / 2,
+					h - (apron + sheet) / 2,
 					s * hw * 0.35,
 					config.length - 0.02,
-					apron - 0.004,
+					apron - sheet + 0.001,
 					0.025,
 					0.001,
 					config.tile
@@ -93,10 +92,10 @@ props.AddGenerator(
 				local x = -hl + i * config.length / ribs
 				top:Box(
 					x,
-					h - apron / 2,
+					h - (apron + sheet) / 2,
 					0,
 					0.025,
-					apron - 0.004,
+					apron - sheet + 0.001,
 					config.width - 0.02,
 					0.001,
 					config.tile
@@ -158,7 +157,7 @@ props.AddGenerator(
 				return {
 					{top_x, attach, z},
 					{knee_x, config.knee, z},
-					{foot_x2, config.knee * 0.45, z},
+					{foot_x2, config.knee * 0.5, z},
 					{foot_x2, config.foot_lift, z},
 				},
 				foot_x2
@@ -202,7 +201,16 @@ props.AddGenerator(
 				points, foot_b = leg(-x_top, x_foot, sz * zb)
 				pipe(frame, MeshBuilder.RoundCorners(points, 0.07, 6), r, 12, false)
 				collision:Path(points, r)
-				frame:Box(-x_top, attach + r * 0.5, sz * zb, 0.05, apron * 0.5, 0.045, 0.002, config.tile)
+				frame:Box(
+					-x_top,
+					(attach + h - sheet / 2) / 2,
+					sz * zb,
+					0.05,
+					h - sheet / 2 - attach,
+					0.045,
+					0.002,
+					config.tile
+				)
 			end
 
 			for _, y in ipairs{config.knee + 0.02, config.knee + 0.1} do
