@@ -3,7 +3,6 @@ local Collision = import("goluwa/physics/collision_builder.lua")
 local props = import("lua/props/props.lua")
 local household = import("lua/props/household.lua")
 local sin, cos, pi = math.sin, math.cos, math.pi
-
 props.AddGenerator(
 	"foam_box",
 	{
@@ -137,7 +136,14 @@ props.AddGenerator(
 
 				for i = steps, 0, -1 do
 					local u = -half + span * i / steps
-					outline[#outline + 1] = {u, top(u) - wear:Range(0, top(u) < height and 0.004 or 0.0012)}
+					outline[#outline + 1] = {
+						u,
+						top(u) - (
+							top(u) < height and
+							wear:Range(0, 0.004) or
+							wear:Range(-0.0004, 0.0008)
+						),
+					}
 				end
 
 				local contours = {outline}
@@ -156,7 +162,7 @@ props.AddGenerator(
 					end
 				end
 
-				foam:Slab(contours, t, map, config.tile)
+				foam:Slab(contours, t, map, config.tile, {grid = {0.05, 0.08}})
 				local ax, ay, az = map(-half, 0, 0)
 				local bx, by, bz = map(half, height, t)
 				collision:Box(
@@ -190,9 +196,9 @@ props.AddGenerator(
 					0,
 					height - 0.008,
 					0,
-					length - 2 * t - 0.002,
+					length - 2 * t,
 					0.016,
-					depth - 2 * t - 0.002,
+					depth - 2 * t,
 					0.002,
 					config.tile
 				)
@@ -229,7 +235,7 @@ props.AddGenerator(
 
 			local function strip(path, across, width, material)
 				layer = layer + 1
-				local offset = 0.0005 * layer
+				local offset = 0.0003 * layer
 				local lengths = {0}
 
 				for i = 2, #path do
@@ -257,7 +263,7 @@ props.AddGenerator(
 						n = {(a[4][1] + p[4][1]) / 2, (a[4][2] + p[4][2]) / 2, (a[4][3] + p[4][3]) / 2}
 					end
 
-					local out = offset + w
+					local out = w - 0.0002
 					return a[1] + (b[1] - a[1]) * k + across[1] * h + n[1] * out,
 					a[2] + (b[2] - a[2]) * k + across[2] * h + n[2] * out,
 					a[3] + (b[3] - a[3]) * k + across[3] * h + n[3] * out
@@ -297,7 +303,7 @@ props.AddGenerator(
 					outline[#outline + 1] = {tape_rng:Range(0, 0.006), -width / 2 + width * k / 4}
 				end
 
-				part(material):Slab({outline}, 0.0004, map, config.tile)
+				part(material):Slab({outline}, offset + 0.0002, map, config.tile)
 				return total
 			end
 
