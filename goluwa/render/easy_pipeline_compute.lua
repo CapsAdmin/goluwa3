@@ -893,6 +893,7 @@ do
 		for _, info in ipairs(self.sampled_images) do
 			local view
 			local sampler
+			local layout
 
 			if info.get_descriptor then
 				local descriptor = info.get_descriptor(self, fb, resolved_frame_index)
@@ -900,6 +901,7 @@ do
 				if type(descriptor) == "table" then
 					view = descriptor[1]
 					sampler = descriptor[2]
+					layout = descriptor[3]
 				end
 			elseif info.get_texture then
 				view, sampler = get_compute_sampled_descriptor(info.get_texture(self, fb, resolved_frame_index))
@@ -909,16 +911,31 @@ do
 
 			if not view or not sampler then
 				view, sampler = get_compute_sampled_descriptor(nil)
+				layout = nil
 			end
 
-			self:UpdateDescriptorSet(
-				"combined_image_sampler",
-				descriptor_frame_index,
-				info.binding_index,
-				info.set_index,
-				view,
-				sampler
-			)
+			if layout then
+				self:UpdateDescriptorSet(
+					"combined_image_sampler",
+					descriptor_frame_index,
+					info.binding_index,
+					info.set_index,
+					view,
+					sampler,
+					self.pipeline:GetFallbackView(),
+					self.pipeline:GetFallbackSampler(),
+					layout
+				)
+			else
+				self:UpdateDescriptorSet(
+					"combined_image_sampler",
+					descriptor_frame_index,
+					info.binding_index,
+					info.set_index,
+					view,
+					sampler
+				)
+			end
 		end
 
 		if self.config.RayGeneration then
