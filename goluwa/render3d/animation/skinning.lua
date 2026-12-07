@@ -4,6 +4,7 @@ local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local system = import("goluwa/system.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+local cloth_solver = import("goluwa/render3d/cloth/solver.lua")
 local skinning = {}
 skinning.MAX_JOBS = 4096
 skinning.MAX_MATRIX_FLOATS = 12 * 65536
@@ -373,7 +374,10 @@ function skinning.Dispatch(cmd)
 		table.clear(skinning.updated)
 	end
 
-	if queued_count == 0 then return end
+	if queued_count == 0 then
+		cloth_solver.Dispatch(cmd, skinning.updated)
+		return
+	end
 
 	local b = get_buffers()
 	local ring = frame % skinning.RING
@@ -409,6 +413,8 @@ function skinning.Dispatch(cmd)
 			ffi.copy(b.matrix_data + matrix_offset + floats, rig.matrices, matrix_count * 4)
 			local matrix_address = b.matrix_address + (matrix_offset + floats) * 4
 			local weights_address = b.matrix_address + (matrix_offset + floats + matrix_count) * 4
+
+			if rig.cloth then rig.cloth:GetInstance().matrices_address = matrix_address end
 
 			if weight_count > 0 then
 				ffi.copy(
@@ -450,6 +456,7 @@ function skinning.Dispatch(cmd)
 	end
 
 	queued_count = 0
+	cloth_solver.Dispatch(cmd, skinning.updated)
 
 	if jobs == 0 then return end
 

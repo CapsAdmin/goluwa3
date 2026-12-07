@@ -1,0 +1,1318 @@
+local ffi = require("ffi")
+local render = import("goluwa/render/render.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local system = import("goluwa/system.lua")
+local gpu_timing = import("goluwa/render/gpu_timing.lua")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+local WIND_GUST_GLSL = import("goluwa/render3d/sky/wind_gust.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local physics = import("goluwa/physics.lua")
+local RigidBody = import("goluwa/physics/rigid_body.lua")
+local solver = {}
+solver.LOCAL_SIZE = 512
+solver.PER_THREAD = 4
+solver.MAX_PARTICLES = solver.LOCAL_SIZE * solver.PER_THREAD
+solver.MAX_COLLIDERS = 32
+solver.MAX_MESHES = 8
+solver.MAX_JOBS = 512
+solver.MAX_STEPS = 16
+solver.RING = 4
+solver.FRAME_BYTES = 8 * 1024 * 1024
+solver.TELEPORT_DISTANCE = 2
+solver.BOX_ROUNDING = 0.02
+solver.BODY_MARGIN = 0.25
+local PARTICLE_WORDS = 10
+local CONSTRAINT_WORDS = 5
+local COLLIDER_FLOATS = 28
+local MESH_WORDS = 8
+local NONE = 0xFFFFFFFF
+local FLAG_RESET = 1
+local FLAG_TOWARD_TARGET = 2
+local Job = ffi.typeof([[struct {
+	uint32_t particles[2];
+	uint32_t constraints[2];
+	uint32_t colors[2];
+	uint32_t adjacency[2];
+	uint32_t outputs[2];
+	uint32_t state[2];
+	uint32_t targets[2];
+	uint32_t colliders[2];
+	uint32_t meshes[2];
+	uint32_t matrices[2];
+	float frame[12];
+	float world[12];
+	float to_model[9];
+	float gravity[3];
+	float wind[3];
+	float wind_direction[2];
+	float wind_time;
+	float turbulence;
+	float substep;
+	float damping;
+	float blend_start;
+	float blend_scale;
+	float alpha;
+	float pressure;
+	float skin;
+	float thickness;
+	float friction;
+	uint32_t particle_count;
+	uint32_t color_count;
+	uint32_t collider_count;
+	uint32_t mesh_count;
+	uint32_t steps;
+	uint32_t iterations;
+	uint32_t flags;
+}]])
+local JobPtr = ffi.typeof("$ *", Job)
+local uint64_ptr = ffi.typeof("uint64_t *")
+local Uints = ffi.typeof("uint32_t[?]")
+local Floats = ffi.typeof("float[?]")
+local Doubles = ffi.typeof("double[?]")
+local FloatPtr = ffi.typeof("float *")
+local UintPtr = ffi.typeof("uint32_t *")
+local queue = {}
+local queued_count = 0
+local buffers
+local pipeline
+local job_base = 0
+
+local function get_buffers()
+	if buffers then return buffers end
+
+	buffers = {
+		jobs = render.CreateBuffer{
+			byte_size = ffi.sizeof(Job) * solver.MAX_JOBS * solver.RING,
+			buffer_usage = {"storage_buffer"},
+			memory_property = {"host_visible", "host_coherent"},
+			label = "cloth jobs",
+		},
+		frame = render.CreateBuffer{
+			byte_size = solver.FRAME_BYTES * solver.RING,
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent"},
+			label = "cloth frame data",
+		},
+	}
+	buffers.job_data = ffi.cast(JobPtr, buffers.jobs:Map())
+	buffers.frame_data = ffi.cast("uint8_t *", buffers.frame:Map())
+	buffers.frame_address = buffers.frame:GetDeviceAddress()
+	return buffers
+end
+
+local function get_pipeline()
+	if pipeline then return pipeline end
+
+	local LOCAL_SIZE, PER_THREAD = solver.LOCAL_SIZE, solver.PER_THREAD
+	pipeline = EasyPipelineCompute.New{
+		Name = "cloth",
+		DescriptorSetCount = 1,
+		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
+		DescriptorSets = {
+			{
+				type = "storage_buffer",
+				binding_index = 0,
+				stageFlags = "compute",
+				set_index = 0,
+				args = function()
+					local jobs = get_buffers().jobs
+					return {jobs, jobs.size}
+				end,
+			},
+		},
+		Block = {{"job_base", "int"}},
+		Write = function(self, block)
+			block.job_base = job_base
+			return block
+		end,
+		Shader = [[
+			#define LOCAL_SIZE ]] .. LOCAL_SIZE .. [[u
+			#define PER_THREAD ]] .. PER_THREAD .. [[
+
+			#define MAX_PARTICLES ]] .. solver.MAX_PARTICLES .. [[
+
+			#define NONE 0xFFFFFFFFu
+			struct ClothParticle {
+				vec3 rest;
+				float inv_mass;
+				float pull;
+				float gravity;
+				int bone;
+				uint adjacency_start;
+				uint adjacency_count;
+				float drag;
+			};
+			struct ClothConstraint {
+				uint a;
+				uint b;
+				float min_distance;
+				float max_distance;
+				float compliance;
+			};
+			struct ClothOutput {
+				uint particle;
+				uint before;
+				uint after;
+				float sign;
+			};
+			struct ClothCollider {
+				vec3 a0;
+				vec3 b0;
+				vec3 a1;
+				vec3 b1;
+				vec3 axis_x;
+				vec3 axis_y;
+				vec3 axis_z;
+				vec3 half_extents;
+				float radius_a;
+				float radius_b;
+				uint kind;
+				float unused;
+			};
+			struct ClothMesh {
+				uvec2 bind;
+				uvec2 destination;
+				uvec2 previous;
+				uint first_output;
+				uint count_and_first;
+			};
+			layout(buffer_reference, scalar) readonly buffer ClothParticles { ClothParticle p[]; };
+			layout(buffer_reference, scalar) readonly buffer ClothConstraints { ClothConstraint c[]; };
+			layout(buffer_reference, scalar) readonly buffer ClothUints { uint v[]; };
+			layout(buffer_reference, scalar) readonly buffer ClothPairs { uvec2 v[]; };
+			layout(buffer_reference, scalar) readonly buffer ClothOutputs { ClothOutput o[]; };
+			layout(buffer_reference, scalar) readonly buffer ClothColliders { ClothCollider c[]; };
+			layout(buffer_reference, scalar) readonly buffer ClothMeshes { ClothMesh m[]; };
+			layout(buffer_reference, scalar) buffer ClothFloats { float v[]; };
+			layout(buffer_reference, scalar) readonly buffer ClothBind { float v[]; };
+			layout(buffer_reference, scalar) buffer ClothDestination { float v[]; };
+			struct ClothJob {
+				uvec2 particles;
+				uvec2 constraints;
+				uvec2 colors;
+				uvec2 adjacency;
+				uvec2 outputs;
+				uvec2 state;
+				uvec2 targets;
+				uvec2 colliders;
+				uvec2 meshes;
+				uvec2 matrices;
+				float frame[12];
+				float world[12];
+				float to_model[9];
+				vec3 gravity;
+				vec3 wind;
+				vec2 wind_direction;
+				float wind_time;
+				float turbulence;
+				float substep;
+				float damping;
+				float blend_start;
+				float blend_scale;
+				float alpha;
+				float pressure;
+				float skin;
+				float thickness;
+				float friction;
+				uint particle_count;
+				uint color_count;
+				uint collider_count;
+				uint mesh_count;
+				uint steps;
+				uint iterations;
+				uint flags;
+			};
+			layout(scalar, set = 0, binding = 0) readonly buffer ClothJobs {
+				ClothJob jobs[];
+			};
+
+			]] .. vertex_layout.BuildGlslAccessors("cloth_bind", "ClothBind") .. vertex_layout.BuildGlslAccessors("cloth_destination", "ClothDestination", true) .. WIND_GUST_GLSL .. [[
+
+			shared float shared_x[MAX_PARTICLES];
+			shared float shared_y[MAX_PARTICLES];
+			shared float shared_z[MAX_PARTICLES];
+			shared float shared_inv_mass[MAX_PARTICLES];
+
+			vec3 get_position(uint i) {
+				return vec3(shared_x[i], shared_y[i], shared_z[i]);
+			}
+
+			void set_position(uint i, vec3 p) {
+				shared_x[i] = p.x;
+				shared_y[i] = p.y;
+				shared_z[i] = p.z;
+			}
+
+			vec3 load_vec3(ClothFloats f, uint i) {
+				return vec3(f.v[i * 3u], f.v[i * 3u + 1u], f.v[i * 3u + 2u]);
+			}
+
+			void store_vec3(ClothFloats f, uint i, vec3 value) {
+				f.v[i * 3u] = value.x;
+				f.v[i * 3u + 1u] = value.y;
+				f.v[i * 3u + 2u] = value.z;
+			}
+
+			vec3 rotate_between(vec3 from, vec3 to, vec3 v) {
+				vec3 axis = cross(from, to);
+				float c = dot(from, to);
+				return v * c + cross(axis, v) + axis * (dot(axis, v) / max(1.0 + c, 1e-4));
+			}
+
+			vec3 surface_normal(ClothPairs adjacency, ClothParticle particle, uint index) {
+				vec3 p = get_position(index);
+				vec3 n = vec3(0.0);
+
+				for (uint k = particle.adjacency_start; k < particle.adjacency_start + particle.adjacency_count; k++) {
+					uvec2 pair = adjacency.v[k];
+					n += cross(get_position(pair.x) - p, get_position(pair.y) - p);
+				}
+
+				return n;
+			}
+
+			vec3 get_target(ClothJob job, ClothParticle particle, uint i, float blend) {
+				if (job.targets == uvec2(0u)) return particle.rest;
+
+				ClothFloats targets = ClothFloats(packUint2x32(job.targets));
+				return mix(load_vec3(targets, i), load_vec3(targets, job.particle_count + i), blend);
+			}
+
+			vec3 get_wind(ClothJob job, vec3 p, float time) {
+				vec3 wind = job.wind;
+				float speed = length(wind);
+
+				if (speed == 0.0) return vec3(0.0);
+
+				vec3 world_position = vec3(
+					job.world[0] * p.x + job.world[1] * p.y + job.world[2] * p.z + job.world[3],
+					job.world[4] * p.x + job.world[5] * p.y + job.world[6] * p.z + job.world[7],
+					job.world[8] * p.x + job.world[9] * p.y + job.world[10] * p.z + job.world[11]
+				);
+				float gust = wind_gust(world_position.xz, job.wind_direction, time);
+				vec3 q = (world_position - wind * time) * 0.7;
+				vec3 turbulence = vec3(
+					sin(q.y * 1.7 + time * 2.3) + sin(q.z * 2.9 - time * 3.1),
+					sin(q.z * 1.3 + time * 1.9) + sin(q.x * 2.3 + time * 2.7),
+					sin(q.x * 1.9 - time * 2.1) + sin(q.y * 2.7 + time * 3.3)
+				) * vec3(0.5, 0.15, 0.5);
+				vec3 w = wind * (0.6 + 0.4 * gust) + turbulence * (speed * job.turbulence);
+				return vec3(
+					job.to_model[0] * w.x + job.to_model[1] * w.y + job.to_model[2] * w.z,
+					job.to_model[3] * w.x + job.to_model[4] * w.y + job.to_model[5] * w.z,
+					job.to_model[6] * w.x + job.to_model[7] * w.y + job.to_model[8] * w.z
+				);
+			}
+
+			void apply_friction(ClothJob job, vec3 x, inout vec3 previous, vec3 moved, vec3 normal) {
+				vec3 relative = x - previous - moved;
+				previous += (relative - normal * dot(relative, normal)) * job.friction;
+			}
+
+			vec3 collide(ClothJob job, ClothColliders colliders, vec3 x, inout vec3 previous, vec3 target, float blend, float previous_blend, bool friction) {
+				bool toward_target = (job.flags & 2u) != 0u;
+
+				for (uint c = 0u; c < job.collider_count; c++) {
+					ClothCollider collider = colliders.c[c];
+
+					if (collider.kind == 0u) {
+						vec3 a = mix(collider.a0, collider.a1, blend);
+						vec3 ab = mix(collider.b0, collider.b1, blend) - a;
+						float length_squared = dot(ab, ab);
+						float t = length_squared > 0.0 ? clamp(dot(x - a, ab) / length_squared, 0.0, 1.0) : 0.0;
+						vec3 closest = a + ab * t;
+						float radius = mix(collider.radius_a, collider.radius_b, t) + job.thickness;
+						vec3 d = x - closest;
+						float distance_squared = dot(d, d);
+
+						if (distance_squared >= radius * radius) continue;
+
+						if (toward_target) {
+							vec3 to_target = target - closest;
+							float target_squared = dot(to_target, to_target);
+
+							if (target_squared > 1e-12 && dot(to_target, d) < 0.0) {
+								d = to_target;
+								distance_squared = target_squared;
+							}
+						}
+
+						if (distance_squared <= 1e-12) continue;
+
+						vec3 normal = d * inversesqrt(distance_squared);
+						x = closest + normal * radius;
+
+						if (friction) {
+							vec3 pa = mix(collider.a0, collider.a1, previous_blend);
+							vec3 pb = mix(collider.b0, collider.b1, previous_blend);
+							apply_friction(job, x, previous, closest - (pa + (pb - pa) * t), normal);
+						}
+					} else {
+						vec3 center = mix(collider.a0, collider.a1, blend);
+						vec3 offset = x - center;
+						vec3 local_position = vec3(dot(offset, collider.axis_x), dot(offset, collider.axis_y), dot(offset, collider.axis_z));
+						vec3 inner = max(collider.half_extents - collider.radius_a, vec3(0.0));
+						float rounding = collider.radius_a + job.thickness;
+						vec3 clamped = clamp(local_position, -inner, inner);
+						vec3 delta = local_position - clamped;
+						float distance_squared = dot(delta, delta);
+						vec3 local_normal;
+
+						if (distance_squared > 1e-12) {
+							if (distance_squared >= rounding * rounding) continue;
+
+							local_normal = delta * inversesqrt(distance_squared);
+							local_position = clamped + local_normal * rounding;
+						} else {
+							vec3 gap = inner - abs(local_position);
+							vec3 side = vec3(
+								local_position.x >= 0.0 ? 1.0 : -1.0,
+								local_position.y >= 0.0 ? 1.0 : -1.0,
+								local_position.z >= 0.0 ? 1.0 : -1.0
+							);
+
+							if (gap.x <= gap.y && gap.x <= gap.z) {
+								local_normal = vec3(side.x, 0.0, 0.0);
+								local_position.x = side.x * (inner.x + rounding);
+							} else if (gap.y <= gap.z) {
+								local_normal = vec3(0.0, side.y, 0.0);
+								local_position.y = side.y * (inner.y + rounding);
+							} else {
+								local_normal = vec3(0.0, 0.0, side.z);
+								local_position.z = side.z * (inner.z + rounding);
+							}
+						}
+
+						x = center + collider.axis_x * local_position.x + collider.axis_y * local_position.y + collider.axis_z * local_position.z;
+
+						if (friction) {
+							vec3 normal = collider.axis_x * local_normal.x + collider.axis_y * local_normal.y + collider.axis_z * local_normal.z;
+							apply_friction(job, x, previous, center - mix(collider.a0, collider.a1, previous_blend), normal);
+						}
+					}
+				}
+
+				return x;
+			}
+
+			void main() {
+				ClothJob job = jobs[uint(compute.job_base) + gl_WorkGroupID.x];
+				uint tid = gl_LocalInvocationID.x;
+				uint n = job.particle_count;
+				ClothParticles particles = ClothParticles(packUint2x32(job.particles));
+				ClothConstraints constraints = ClothConstraints(packUint2x32(job.constraints));
+				ClothUints colors = ClothUints(packUint2x32(job.colors));
+				ClothPairs adjacency = ClothPairs(packUint2x32(job.adjacency));
+				ClothColliders colliders = ClothColliders(packUint2x32(job.colliders));
+				ClothFloats state = ClothFloats(packUint2x32(job.state));
+				bool reset = (job.flags & 1u) != 0u;
+				vec3 previous[PER_THREAD];
+				vec3 acceleration[PER_THREAD];
+				vec3 wind[PER_THREAD];
+
+				for (int j = 0; j < PER_THREAD; j++) {
+					uint i = tid + uint(j) * LOCAL_SIZE;
+					previous[j] = vec3(0.0);
+
+					if (i >= n) continue;
+
+					vec3 x;
+
+					if (reset) {
+						x = get_target(job, particles.p[i], i, 0.0);
+						previous[j] = x;
+					} else {
+						x = load_vec3(state, i);
+						vec3 p = load_vec3(state, n + i);
+						x = vec3(
+							job.frame[0] * x.x + job.frame[1] * x.y + job.frame[2] * x.z + job.frame[3],
+							job.frame[4] * x.x + job.frame[5] * x.y + job.frame[6] * x.z + job.frame[7],
+							job.frame[8] * x.x + job.frame[9] * x.y + job.frame[10] * x.z + job.frame[11]
+						);
+						previous[j] = vec3(
+							job.frame[0] * p.x + job.frame[1] * p.y + job.frame[2] * p.z + job.frame[3],
+							job.frame[4] * p.x + job.frame[5] * p.y + job.frame[6] * p.z + job.frame[7],
+							job.frame[8] * p.x + job.frame[9] * p.y + job.frame[10] * p.z + job.frame[11]
+						);
+					}
+
+					set_position(i, x);
+					shared_inv_mass[i] = particles.p[i].inv_mass;
+					wind[j] = get_wind(job, x, job.wind_time);
+				}
+
+				barrier();
+				float h = job.substep;
+				float inverse_h2 = 1.0 / (h * h);
+
+				for (uint step = 1u; step <= job.steps; step++) {
+					float blend = min(job.blend_start + float(step) * job.blend_scale, 1.0);
+					float previous_blend = clamp(job.blend_start + float(step - 1u) * job.blend_scale, 0.0, 1.0);
+
+					for (int j = 0; j < PER_THREAD; j++) {
+						uint i = tid + uint(j) * LOCAL_SIZE;
+						acceleration[j] = vec3(0.0);
+
+						if (i >= n) continue;
+
+						ClothParticle particle = particles.p[i];
+
+						if (particle.inv_mass <= 0.0) continue;
+
+						vec3 x = get_position(i);
+						vec3 relative = wind[j] - (x - previous[j]) / h;
+						float speed = length(relative);
+						vec3 force;
+
+						if (particle.adjacency_count > 0u) {
+							vec3 normal = surface_normal(adjacency, particle, i);
+							float area = length(normal);
+							normal = area > 0.0 ? normal / area : vec3(0.0);
+							float along = dot(relative, normal);
+							force = speed * (normal * (along * job.pressure) + (relative - normal * along) * job.skin);
+						} else {
+							force = relative * (speed * job.pressure * particle.drag);
+						}
+
+						acceleration[j] = job.gravity * particle.gravity + force;
+					}
+
+					barrier();
+
+					for (int j = 0; j < PER_THREAD; j++) {
+						uint i = tid + uint(j) * LOCAL_SIZE;
+
+						if (i >= n) continue;
+
+						ClothParticle particle = particles.p[i];
+
+						if (particle.inv_mass <= 0.0) {
+							vec3 target = get_target(job, particle, i, blend);
+							previous[j] = target;
+							set_position(i, target);
+							continue;
+						}
+
+						vec3 x = get_position(i);
+						vec3 next = x + (x - previous[j]) * job.damping + acceleration[j] * (h * h);
+						previous[j] = x;
+
+						if (particle.pull > 0.0) next += (get_target(job, particle, i, blend) - next) * particle.pull;
+
+						set_position(i, next);
+					}
+
+					barrier();
+
+					for (uint iteration = 0u; iteration < job.iterations; iteration++) {
+						if (job.collider_count > 0u) {
+							for (int j = 0; j < PER_THREAD; j++) {
+								uint i = tid + uint(j) * LOCAL_SIZE;
+
+								if (i >= n) continue;
+
+								ClothParticle particle = particles.p[i];
+
+								if (particle.inv_mass <= 0.0) continue;
+
+								set_position(i, collide(job, colliders, get_position(i), previous[j], get_target(job, particle, i, blend), blend, previous_blend, iteration == 0u));
+							}
+
+							barrier();
+						}
+
+						for (uint color = 0u; color < job.color_count; color++) {
+							uint end = colors.v[color + 1u];
+
+							for (uint k = colors.v[color] + tid; k < end; k += LOCAL_SIZE) {
+								ClothConstraint constraint = constraints.c[k];
+								float wa = shared_inv_mass[constraint.a];
+								float wb = shared_inv_mass[constraint.b];
+								vec3 pa = get_position(constraint.a);
+								vec3 pb = get_position(constraint.b);
+								vec3 d = pb - pa;
+								float len = length(d);
+
+								if (len < 1e-9) continue;
+
+								float error = len - clamp(len, constraint.min_distance, constraint.max_distance);
+
+								if (error == 0.0) continue;
+
+								float s = error / (len * (wa + wb + constraint.compliance * inverse_h2));
+
+								if (wa > 0.0) set_position(constraint.a, pa + d * (s * wa));
+
+								if (wb > 0.0) set_position(constraint.b, pb - d * (s * wb));
+							}
+
+							barrier();
+						}
+					}
+
+					if (job.collider_count > 0u) {
+						for (int j = 0; j < PER_THREAD; j++) {
+							uint i = tid + uint(j) * LOCAL_SIZE;
+
+							if (i >= n) continue;
+
+							ClothParticle particle = particles.p[i];
+
+							if (particle.inv_mass <= 0.0) continue;
+
+							set_position(i, collide(job, colliders, get_position(i), previous[j], get_target(job, particle, i, blend), blend, previous_blend, false));
+						}
+
+						barrier();
+					}
+
+				}
+
+				vec3 rendered[PER_THREAD];
+
+				for (int j = 0; j < PER_THREAD; j++) {
+					uint i = tid + uint(j) * LOCAL_SIZE;
+					rendered[j] = vec3(0.0);
+
+					if (i >= n) continue;
+
+					vec3 x = get_position(i);
+					store_vec3(state, i, x);
+					store_vec3(state, n + i, previous[j]);
+					ClothParticle particle = particles.p[i];
+					rendered[j] = particle.inv_mass > 0.0 ? mix(previous[j], x, job.alpha) : get_target(job, particle, i, 1.0);
+				}
+
+				barrier();
+
+				for (int j = 0; j < PER_THREAD; j++) {
+					uint i = tid + uint(j) * LOCAL_SIZE;
+
+					if (i < n) set_position(i, rendered[j]);
+				}
+
+				barrier();
+
+				if (job.matrices != uvec2(0u)) {
+					ClothFloats matrices = ClothFloats(packUint2x32(job.matrices));
+
+					for (int j = 0; j < PER_THREAD; j++) {
+						uint i = tid + uint(j) * LOCAL_SIZE;
+
+						if (i >= n) continue;
+
+						ClothParticle particle = particles.p[i];
+
+						if (particle.bone < 0 || particle.inv_mass <= 0.0) continue;
+
+						vec3 delta = rendered[j] - get_target(job, particle, i, 1.0);
+						uint o = uint(particle.bone) * 12u;
+						matrices.v[o + 3u] += delta.x;
+						matrices.v[o + 7u] += delta.y;
+						matrices.v[o + 11u] += delta.z;
+					}
+				}
+
+				ClothOutputs outputs = ClothOutputs(packUint2x32(job.outputs));
+				ClothMeshes meshes = ClothMeshes(packUint2x32(job.meshes));
+
+				for (uint m = 0u; m < job.mesh_count; m++) {
+					ClothMesh mesh = meshes.m[m];
+					ClothBind bind = ClothBind(packUint2x32(mesh.bind));
+					ClothDestination destination = ClothDestination(packUint2x32(mesh.destination));
+					ClothFloats previous_positions = ClothFloats(packUint2x32(mesh.previous));
+					uint count = mesh.count_and_first >> 1u;
+					bool first = (mesh.count_and_first & 1u) != 0u;
+
+					for (uint v = tid; v < count; v += LOCAL_SIZE) {
+						ClothOutput output_vertex = outputs.o[mesh.first_output + v];
+						vec3 bind_normal = cloth_bind_normal(bind, v);
+						vec4 bind_tangent = cloth_bind_tangent(bind, v);
+						vec3 position;
+						vec3 normal;
+						vec3 tangent;
+
+						if (output_vertex.before == NONE) {
+							normal = normalize(surface_normal(adjacency, particles.p[output_vertex.particle], output_vertex.particle) + 1e-20) * output_vertex.sign;
+							position = get_position(output_vertex.particle);
+							tangent = rotate_between(bind_normal, normal, bind_tangent.xyz);
+						} else {
+							vec3 rest_direction = normalize(particles.p[output_vertex.after].rest - particles.p[output_vertex.before].rest);
+							vec3 direction = normalize(get_position(output_vertex.after) - get_position(output_vertex.before) + 1e-20);
+							position = get_position(output_vertex.particle) + rotate_between(rest_direction, direction, cloth_bind_position(bind, v) - particles.p[output_vertex.particle].rest);
+							normal = rotate_between(rest_direction, direction, bind_normal);
+							tangent = rotate_between(rest_direction, direction, bind_tangent.xyz);
+						}
+
+						store_vec3(previous_positions, v, first ? position : cloth_destination_position(destination, v));
+						cloth_destination_set_position(destination, v, position);
+						cloth_destination_set_normal(destination, v, normal);
+						cloth_destination_set_tangent(destination, v, vec4(normalize(tangent + 1e-20), bind_tangent.w));
+					}
+				}
+			}
+		]],
+	}
+	return pipeline
+end
+
+do
+	-- buffer references are assumed 16 byte aligned
+	local function align(words)
+		return math.ceil(words / 4) * 4
+	end
+
+	local function color_constraints(count, inv_mass, list)
+		local used = {}
+		local by_color = {}
+
+		for k = 0, #list / CONSTRAINT_WORDS - 1 do
+			local a, b = list[k * CONSTRAINT_WORDS + 1], list[k * CONSTRAINT_WORDS + 2]
+			local used_a = inv_mass[a + 1] > 0 and used[a] or nil
+			local used_b = inv_mass[b + 1] > 0 and used[b] or nil
+			local color = 1
+
+			while (used_a and used_a[color]) or (used_b and used_b[color]) do
+				color = color + 1
+			end
+
+			if inv_mass[a + 1] > 0 then
+				used[a] = used[a] or {}
+				used[a][color] = true
+			end
+
+			if inv_mass[b + 1] > 0 then
+				used[b] = used[b] or {}
+				used[b][color] = true
+			end
+
+			by_color[color] = by_color[color] or {}
+			local bucket = by_color[color]
+			bucket[#bucket + 1] = k
+		end
+
+		return by_color
+	end
+
+	-- desc: particles = n, rest = {x, y, z, ...}, inv_mass, attraction, gravity, bone, drag (n each, all but inv_mass optional; drag scales the
+	-- pressure of particles without triangles),
+	-- constraints = {a, b, min, max, compliance, ...}, triangles = {a, b, c, ...} (optional, makes surface normals),
+	-- outputs = {{particle, before, after, sign, ...}, ...} one list per output mesh (sheet vertices have before = -1),
+	-- substep, iterations, damping, pressure, skin, thickness, friction, turbulence, toward_target
+	function solver.NewDescription(desc)
+		local n = desc.particles
+		assert(
+			n > 0 and n <= solver.MAX_PARTICLES,
+			"cloth has " .. n .. " particles, at most " .. solver.MAX_PARTICLES
+		)
+		local substep = desc.substep
+		local inv_mass = desc.inv_mass
+		local pairs_of = {}
+
+		for i = 0, n - 1 do
+			pairs_of[i] = {}
+		end
+
+		local triangles = desc.triangles or {}
+
+		for t = 0, #triangles / 3 - 1 do
+			local a, b, c = triangles[t * 3 + 1], triangles[t * 3 + 2], triangles[t * 3 + 3]
+			local list = pairs_of[a]
+			list[#list + 1] = b
+			list[#list + 1] = c
+			list = pairs_of[b]
+			list[#list + 1] = c
+			list[#list + 1] = a
+			list = pairs_of[c]
+			list[#list + 1] = a
+			list[#list + 1] = b
+		end
+
+		local by_color = color_constraints(n, inv_mass, desc.constraints)
+		local constraint_count = #desc.constraints / CONSTRAINT_WORDS
+		local pair_count = #triangles * 2
+		local output_count = 0
+
+		for _, list in ipairs(desc.outputs or {}) do
+			output_count = output_count + #list / 4
+		end
+
+		local color_count = #by_color
+		local particle_offset = 0
+		local constraint_offset = align(particle_offset + n * PARTICLE_WORDS)
+		local color_offset = align(constraint_offset + constraint_count * CONSTRAINT_WORDS)
+		local adjacency_offset = align(color_offset + color_count + 1)
+		local output_offset = align(adjacency_offset + pair_count)
+		local words = output_offset + output_count * 4
+		local data = Uints(words)
+		local floats = ffi.cast(FloatPtr, data)
+		local pair_at = 0
+
+		for i = 0, n - 1 do
+			local o = particle_offset + i * PARTICLE_WORDS
+			floats[o], floats[o + 1], floats[o + 2] = desc.rest[i * 3 + 1], desc.rest[i * 3 + 2], desc.rest[i * 3 + 3]
+			floats[o + 3] = inv_mass[i + 1]
+			floats[o + 4] = 1 - (1 - (desc.attraction and desc.attraction[i + 1] or 0)) ^ (substep * 60)
+			floats[o + 5] = desc.gravity and desc.gravity[i + 1] or 9.81
+			ffi.cast("int32_t *", data)[o + 6] = desc.bone and desc.bone[i + 1] or -1
+			data[o + 7] = pair_at
+			data[o + 8] = #pairs_of[i] / 2
+			floats[o + 9] = desc.drag and desc.drag[i + 1] or 1
+			pair_at = pair_at + #pairs_of[i] / 2
+		end
+
+		local pair_words = ffi.cast(UintPtr, data + adjacency_offset)
+		local at = 0
+
+		for i = 0, n - 1 do
+			for _, other in ipairs(pairs_of[i]) do
+				pair_words[at] = other
+				at = at + 1
+			end
+		end
+
+		local source = desc.constraints
+		local k = 0
+
+		for color = 1, color_count do
+			data[color_offset + color - 1] = k
+
+			for _, index in ipairs(by_color[color]) do
+				local o = constraint_offset + k * CONSTRAINT_WORDS
+				local s = index * CONSTRAINT_WORDS
+				data[o], data[o + 1] = source[s + 1], source[s + 2]
+				floats[o + 2], floats[o + 3], floats[o + 4] = source[s + 3], source[s + 4], source[s + 5]
+				k = k + 1
+			end
+		end
+
+		data[color_offset + color_count] = k
+		local meshes = {}
+		local first = 0
+
+		for m, list in ipairs(desc.outputs or {}) do
+			for v = 0, #list / 4 - 1 do
+				local o = output_offset + (first + v) * 4
+				data[o] = list[v * 4 + 1]
+				data[o + 1] = list[v * 4 + 2] < 0 and NONE or list[v * 4 + 2]
+				data[o + 2] = list[v * 4 + 3] < 0 and NONE or list[v * 4 + 3]
+				floats[o + 3] = list[v * 4 + 4]
+			end
+
+			meshes[m] = {first = first, count = #list / 4}
+			first = first + #list / 4
+		end
+
+		local buffer = render.CreateBuffer{
+			byte_size = words * 4,
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent"},
+			data = data,
+			label = "cloth description",
+		}
+		local address = buffer:GetDeviceAddress()
+		return {
+			buffer = buffer,
+			particles = n,
+			color_count = color_count,
+			constraint_count = constraint_count,
+			meshes = meshes,
+			particles_address = address + particle_offset * 4,
+			constraints_address = address + constraint_offset * 4,
+			colors_address = address + color_offset * 4,
+			adjacency_address = address + adjacency_offset * 4,
+			outputs_address = address + output_offset * 4,
+			substep = substep,
+			iterations = desc.iterations,
+			damping = math.exp(-desc.damping * substep),
+			pressure = desc.pressure,
+			skin = desc.skin or 0,
+			thickness = desc.thickness,
+			friction = desc.friction,
+			turbulence = desc.turbulence or 0,
+			toward_target = desc.toward_target or false,
+			rest_bounds = desc.rest_bounds,
+		}
+	end
+end
+
+do
+	local Instance = {}
+	Instance.__index = Instance
+
+	function solver.NewInstance(description)
+		local n = description.particles
+		local state = render.CreateBuffer{
+			byte_size = n * 24,
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent"},
+			label = "cloth state",
+		}
+		return setmetatable(
+			{
+				description = description,
+				state = state,
+				state_address = state:GetDeviceAddress(),
+				current_matrix = Doubles(12),
+				next_matrix = Doubles(12),
+				frame = Doubles(12),
+				to_model = Doubles(9),
+				down = Doubles(3),
+				colliders = Floats(solver.MAX_COLLIDERS * COLLIDER_FLOATS),
+				collider_count = 0,
+				meshes = {},
+				dt = 0,
+				accumulator = 0,
+				steps = 0,
+				blend_start = 0,
+				blend_scale = 0,
+				reset = true,
+				initialized = false,
+				removed = false,
+			},
+			Instance
+		)
+	end
+
+	function Instance:Remove()
+		self.removed = true
+	end
+
+	function Instance:Advance(dt, matrix)
+		local m = self.next_matrix
+		self.dt = self.dt + dt
+		m[0], m[1], m[2], m[3] = matrix.m00, matrix.m10, matrix.m20, matrix.m30
+		m[4], m[5], m[6], m[7] = matrix.m01, matrix.m11, matrix.m21, matrix.m31
+		m[8], m[9], m[10], m[11] = matrix.m02, matrix.m12, matrix.m22, matrix.m32
+	end
+
+	function Instance:SetMeshes(meshes)
+		self.meshes = meshes
+	end
+
+	-- the frame transform maps last frame's model space onto this frame's, so cloth keeps its world position while its owner moves
+	function Instance:Prepare()
+		local description = self.description
+		local current, nxt, out = self.current_matrix, self.next_matrix, self.frame
+		local a, b, c, d, e, f, g, h, i = nxt[0], nxt[1], nxt[2], nxt[4], nxt[5], nxt[6], nxt[8], nxt[9], nxt[10]
+		local c00, c01, c02 = e * i - f * h, c * h - b * i, b * f - c * e
+		local c10, c11, c12 = f * g - d * i, a * i - c * g, c * d - a * f
+		local c20, c21, c22 = d * h - e * g, b * g - a * h, a * e - b * d
+		local inverse_determinant = 1 / (a * c00 + b * c10 + c * c20)
+		c00, c01, c02 = c00 * inverse_determinant, c01 * inverse_determinant, c02 * inverse_determinant
+		c10, c11, c12 = c10 * inverse_determinant, c11 * inverse_determinant, c12 * inverse_determinant
+		c20, c21, c22 = c20 * inverse_determinant, c21 * inverse_determinant, c22 * inverse_determinant
+		local m = self.to_model
+		m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8] = c00, c01, c02, c10, c11, c12, c20, c21, c22
+		self.down[0], self.down[1], self.down[2] = -c01, -c11, -c21
+		local dt = math.min(self.dt, 0.1)
+		self.dt = 0
+
+		if not self.initialized then
+			self.initialized = true
+			self.reset = true
+			ffi.copy(current, nxt, 96)
+
+			for k = 0, 11 do
+				out[k] = (k == 0 or k == 5 or k == 10) and 1 or 0
+			end
+
+			self.steps = 0
+			self.accumulator = 0
+			self.blend_start, self.blend_scale = 0, 0
+			return out
+		end
+
+		local tx, ty, tz = current[3] - nxt[3], current[7] - nxt[7], current[11] - nxt[11]
+		local p00, p01, p02, p10, p11, p12, p20, p21, p22 = current[0],
+		current[1],
+		current[2],
+		current[4],
+		current[5],
+		current[6],
+		current[8],
+		current[9],
+		current[10]
+		out[0], out[1], out[2] = c00 * p00 + c01 * p10 + c02 * p20,
+		c00 * p01 + c01 * p11 + c02 * p21,
+		c00 * p02 + c01 * p12 + c02 * p22
+		out[4], out[5], out[6] = c10 * p00 + c11 * p10 + c12 * p20,
+		c10 * p01 + c11 * p11 + c12 * p21,
+		c10 * p02 + c11 * p12 + c12 * p22
+		out[8], out[9], out[10] = c20 * p00 + c21 * p10 + c22 * p20,
+		c20 * p01 + c21 * p11 + c22 * p21,
+		c20 * p02 + c21 * p12 + c22 * p22
+		out[3], out[7], out[11] = c00 * tx + c01 * ty + c02 * tz,
+		c10 * tx + c11 * ty + c12 * tz,
+		c20 * tx + c21 * ty + c22 * tz
+		ffi.copy(current, nxt, 96)
+
+		if
+			out[3] * out[3] + out[7] * out[7] + out[11] * out[11] > solver.TELEPORT_DISTANCE * solver.TELEPORT_DISTANCE
+		then
+			self.reset = true
+		end
+
+		local substep = description.substep
+		local start_time = self.accumulator
+		local accumulator = start_time + dt
+		local steps = math.min(math.floor(accumulator / substep), solver.MAX_STEPS)
+		self.accumulator = steps == solver.MAX_STEPS and 0 or accumulator - steps * substep
+		self.steps = steps
+		self.blend_start = dt > 0 and -start_time / dt or 1
+		self.blend_scale = dt > 0 and substep / dt or 0
+		return out
+	end
+
+	function Instance:Prewarm(seconds)
+		self.prewarm = math.floor(seconds / self.description.substep)
+	end
+
+	function Instance:SetColliderCount(count)
+		self.collider_count = count
+	end
+
+	function Instance:GetColliders()
+		return self.colliders
+	end
+
+	function solver.Queue(instance)
+		if instance.queued then return end
+
+		instance.queued = true
+		queued_count = queued_count + 1
+		queue[queued_count] = instance
+	end
+end
+
+do
+	local function model_point(m, wx, wy, wz, px, py, pz)
+		px, py, pz = px - wx, py - wy, pz - wz
+		return m[0] * px + m[1] * py + m[2] * pz,
+		m[3] * px + m[4] * py + m[5] * pz,
+		m[6] * px + m[7] * py + m[8] * pz
+	end
+
+	local function write_collider(out, o, ax0, ay0, az0, bx0, by0, bz0, ax1, ay1, az1, bx1, by1, bz1, ra, rb)
+		out[o], out[o + 1], out[o + 2] = ax0, ay0, az0
+		out[o + 3], out[o + 4], out[o + 5] = bx0, by0, bz0
+		out[o + 6], out[o + 7], out[o + 8] = ax1, ay1, az1
+		out[o + 9], out[o + 10], out[o + 11] = bx1, by1, bz1
+		out[o + 24], out[o + 25] = ra, rb
+		ffi.cast(UintPtr, out)[o + 26] = 0
+	end
+
+	solver.WriteCapsule = write_collider
+	local records = {}
+	local record_frame = -1
+	local frame_bodies = {}
+	local frame_count = 0
+
+	local function gather_bodies()
+		local frame = system.GetFrameNumber()
+
+		if record_frame == frame then return end
+
+		record_frame = frame
+		local bodies = RigidBody.GetMovableBodies()
+		local alpha = physics.GetInterpolationAlpha()
+		frame_count = 0
+
+		for i = 1, #bodies do
+			local body = bodies[i]
+			local shape = body:GetShapeType()
+			local record = records[body]
+
+			if not record then
+				record = {body = body, x = 0, y = 0, z = 0, px = 0, py = 0, pz = 0, frame = -1}
+				records[body] = record
+			end
+
+			local position = body:GetInterpolatedPosition(alpha)
+			local q = body:GetInterpolatedRotation(alpha)
+			local qx, qy, qz, qw = q.x, q.y, q.z, q.w
+			local r00, r01, r02 = 1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)
+			local r10, r11, r12 = 2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)
+			local r20, r21, r22 = 2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)
+			local half = body:GetHalfExtents()
+			local bounds = body.LocalBounds
+			local lx, ly, lz = 0, 0, 0
+
+			if bounds then
+				lx, ly, lz = (bounds.min.x + bounds.max.x) * 0.5,
+				(bounds.min.y + bounds.max.y) * 0.5,
+				(bounds.min.z + bounds.max.z) * 0.5
+			end
+
+			local cx = position.x + r00 * lx + r01 * ly + r02 * lz
+			local cy = position.y + r10 * lx + r11 * ly + r12 * lz
+			local cz = position.z + r20 * lx + r21 * ly + r22 * lz
+
+			if record.frame ~= frame - 1 then
+				record.px, record.py, record.pz = cx, cy, cz
+			else
+				record.px, record.py, record.pz = record.x, record.y, record.z
+			end
+
+			record.frame = frame
+			record.x, record.y, record.z = cx, cy, cz
+			record.axes = record.axes or Doubles(9)
+			local axes = record.axes
+			axes[0], axes[1], axes[2] = r00, r10, r20
+			axes[3], axes[4], axes[5] = r01, r11, r21
+			axes[6], axes[7], axes[8] = r02, r12, r22
+			record.hx, record.hy, record.hz = half.x, half.y, half.z
+
+			if shape == "sphere" then
+				record.kind = 0
+				record.radius = body:GetSphereRadius()
+				record.segment = 0
+			elseif shape == "capsule" then
+				local capsule = body:GetPhysicsShape()
+				record.kind = 0
+				record.radius = capsule:GetRadius()
+				record.segment = capsule:GetCylinderHeight() * 0.5
+			else
+				record.kind = 1
+				record.radius = math.min(solver.BOX_ROUNDING, half.x, half.y, half.z)
+			end
+
+			record.reach = math.max(half.x, half.y, half.z) + solver.BODY_MARGIN
+			frame_count = frame_count + 1
+			frame_bodies[frame_count] = record
+		end
+	end
+
+	-- world_bounds is the region the cloth can reach this frame, owner bodies are skipped so a character does not push its own cloth
+	function solver.CollectBodies(instance, start, world_bounds, owner)
+		gather_bodies()
+		local out = instance.colliders
+		local count = start
+		local m = instance.to_model
+		local w = instance.next_matrix
+		local wx, wy, wz = w[3], w[7], w[11]
+
+		for i = 1, frame_count do
+			if count >= solver.MAX_COLLIDERS then break end
+
+			local record = frame_bodies[i]
+			local reach = record.reach
+			local x, y, z = record.x, record.y, record.z
+
+			if
+				x + reach > world_bounds.min_x and
+				x - reach < world_bounds.max_x and
+				y + reach > world_bounds.min_y and
+				y - reach < world_bounds.max_y and
+				z + reach > world_bounds.min_z and
+				z - reach < world_bounds.max_z and
+				record.body.Owner ~= owner
+			then
+				local o = count * COLLIDER_FLOATS
+				local axes = record.axes
+				local scale = 1 / math.sqrt(m[0] * m[0] + m[3] * m[3] + m[6] * m[6])
+
+				if record.kind == 0 then
+					local s = record.segment
+					local ux, uy, uz = axes[3] * s, axes[4] * s, axes[5] * s
+					local ax0, ay0, az0 = model_point(m, wx, wy, wz, record.px - ux, record.py - uy, record.pz - uz)
+					local bx0, by0, bz0 = model_point(m, wx, wy, wz, record.px + ux, record.py + uy, record.pz + uz)
+					local ax1, ay1, az1 = model_point(m, wx, wy, wz, x - ux, y - uy, z - uz)
+					local bx1, by1, bz1 = model_point(m, wx, wy, wz, x + ux, y + uy, z + uz)
+					local r = record.radius / scale
+					write_collider(out, o, ax0, ay0, az0, bx0, by0, bz0, ax1, ay1, az1, bx1, by1, bz1, r, r)
+				else
+					local ax0, ay0, az0 = model_point(m, wx, wy, wz, record.px, record.py, record.pz)
+					local ax1, ay1, az1 = model_point(m, wx, wy, wz, x, y, z)
+					write_collider(out, o, ax0, ay0, az0, 0, 0, 0, ax1, ay1, az1, 0, 0, 0, record.radius / scale, 0)
+
+					for axis = 0, 2 do
+						local ex, ey, ez = axes[axis * 3], axes[axis * 3 + 1], axes[axis * 3 + 2]
+						local mx, my, mz = m[0] * ex + m[1] * ey + m[2] * ez,
+						m[3] * ex + m[4] * ey + m[5] * ez,
+						m[6] * ex + m[7] * ey + m[8] * ez
+						local length = math.sqrt(mx * mx + my * my + mz * mz)
+						out[o + 12 + axis * 3], out[o + 13 + axis * 3], out[o + 14 + axis * 3] = mx / length, my / length, mz / length
+					end
+
+					out[o + 21], out[o + 22], out[o + 23] = record.hx / scale, record.hy / scale, record.hz / scale
+					ffi.cast(UintPtr, out)[o + 26] = 1
+				end
+
+				count = count + 1
+			end
+		end
+
+		return count
+	end
+end
+
+local frame_used = 0
+
+local function allocate(bytes)
+	local offset = frame_used
+	frame_used = frame_used + math.ceil(bytes / 16) * 16
+	return offset
+end
+
+-- the matrices of a rig's cloth bones are offset on the gpu, so this runs between uploading the rig matrices and skinning
+function solver.Dispatch(cmd, updated)
+	if queued_count == 0 then return end
+
+	local b = get_buffers()
+	local ring = system.GetFrameNumber() % solver.RING
+	job_base = ring * solver.MAX_JOBS
+	local frame_base = ring * solver.FRAME_BYTES
+	frame_used = 0
+	local jobs = 0
+	local wind = atmosphere.GetWind()
+	local wind_length = math.sqrt(wind.x * wind.x + wind.z * wind.z)
+	local wind_time = atmosphere.GetWindTime()
+
+	for q = 1, queued_count do
+		local instance = queue[q]
+		queue[q] = nil
+		instance.queued = nil
+		local description = instance.description
+		local n = description.particles
+		local target_bytes = instance.targets_end and n * 24 or 0
+		local collider_bytes = instance.collider_count * COLLIDER_FLOATS * 4
+		local mesh_bytes = #instance.meshes * MESH_WORDS * 4
+
+		if
+			instance.removed or
+			jobs >= solver.MAX_JOBS or
+			frame_used + target_bytes + collider_bytes + mesh_bytes + 48 > solver.FRAME_BYTES
+		then
+			if not instance.removed and not solver.warned then
+				solver.warned = true
+				llog("cloth is full (%d jobs), the rest of the cloth does not move this frame", jobs)
+			end
+
+			goto continue
+		end
+
+		do
+			local job = b.job_data[job_base + jobs]
+			local address = b.frame_address + frame_base
+			ffi.cast(uint64_ptr, job.particles)[0] = description.particles_address
+			ffi.cast(uint64_ptr, job.constraints)[0] = description.constraints_address
+			ffi.cast(uint64_ptr, job.colors)[0] = description.colors_address
+			ffi.cast(uint64_ptr, job.adjacency)[0] = description.adjacency_address
+			ffi.cast(uint64_ptr, job.outputs)[0] = description.outputs_address
+			ffi.cast(uint64_ptr, job.state)[0] = instance.state_address
+
+			if instance.targets_end then
+				local offset = allocate(target_bytes)
+				local floats = ffi.cast(FloatPtr, b.frame_data + frame_base + offset)
+				local start, finish = instance.targets_start, instance.targets_end
+
+				for k = 0, n * 3 - 1 do
+					floats[k] = start[k]
+					floats[n * 3 + k] = finish[k]
+				end
+
+				ffi.cast(uint64_ptr, job.targets)[0] = address + offset
+			else
+				ffi.cast(uint64_ptr, job.targets)[0] = 0
+			end
+
+			if instance.collider_count > 0 then
+				local offset = allocate(collider_bytes)
+				ffi.copy(b.frame_data + frame_base + offset, instance.colliders, collider_bytes)
+				ffi.cast(uint64_ptr, job.colliders)[0] = address + offset
+			else
+				ffi.cast(uint64_ptr, job.colliders)[0] = 0
+			end
+
+			if mesh_bytes > 0 then
+				local offset = allocate(mesh_bytes)
+				local words = ffi.cast(UintPtr, b.frame_data + frame_base + offset)
+
+				for m, mesh in ipairs(instance.meshes) do
+					local o = (m - 1) * MESH_WORDS
+					ffi.cast(uint64_ptr, words + o)[0] = mesh.bind_address
+					ffi.cast(uint64_ptr, words + o + 2)[0] = mesh.destination_address
+					ffi.cast(uint64_ptr, words + o + 4)[0] = mesh.previous_address
+					local range = description.meshes[m]
+					words[o + 6] = range.first
+					words[o + 7] = range.count * 2 + (mesh.written and 0 or 1)
+					mesh.written = true
+					updated[tonumber(mesh.destination_address)] = true
+				end
+
+				ffi.cast(uint64_ptr, job.meshes)[0] = address + offset
+			else
+				ffi.cast(uint64_ptr, job.meshes)[0] = 0
+			end
+
+			ffi.cast(uint64_ptr, job.matrices)[0] = instance.matrices_address or 0
+			instance.matrices_address = nil
+			local frame, current = instance.frame, instance.current_matrix
+
+			for k = 0, 11 do
+				job.frame[k] = frame[k]
+				job.world[k] = current[k]
+			end
+
+			for k = 0, 8 do
+				job.to_model[k] = instance.to_model[k]
+			end
+
+			job.gravity[0], job.gravity[1], job.gravity[2] = instance.down[0], instance.down[1], instance.down[2]
+			job.wind[0], job.wind[1], job.wind[2] = wind.x, wind.y, wind.z
+			job.wind_direction[0] = wind_length > 0 and wind.x / wind_length or 1
+			job.wind_direction[1] = wind_length > 0 and wind.z / wind_length or 0
+			job.wind_time = wind_time
+			job.turbulence = description.turbulence
+			job.substep = description.substep
+			job.damping = description.damping
+			job.pressure = description.pressure
+			job.skin = description.skin
+			job.thickness = description.thickness
+			job.friction = description.friction
+			job.particle_count = n
+			job.color_count = description.color_count
+			job.collider_count = instance.collider_count
+			job.mesh_count = #instance.meshes
+			job.iterations = description.iterations
+			local steps = instance.steps
+			job.blend_start = instance.blend_start
+			job.blend_scale = instance.blend_scale
+
+			if instance.prewarm then
+				steps = steps + instance.prewarm
+				job.blend_start, job.blend_scale = 0, 0
+				instance.prewarm = nil
+			end
+
+			job.steps = steps
+			job.alpha = instance.accumulator / description.substep
+			job.flags = (
+					instance.reset and
+					FLAG_RESET or
+					0
+				) + (
+					description.toward_target and
+					FLAG_TOWARD_TARGET or
+					0
+				)
+			instance.reset = false
+			jobs = jobs + 1
+		end
+
+		::continue::
+	end
+
+	queued_count = 0
+
+	if jobs == 0 then return end
+
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+	gpu_timing.BeginScope(cmd, "cloth", "scene acceleration")
+	get_pipeline():Dispatch(cmd, jobs, 1, 1)
+	gpu_timing.EndScope(cmd, "cloth")
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+end
+
+return solver

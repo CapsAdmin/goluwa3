@@ -94,6 +94,8 @@ end
 
 function Rig:Remove()
 	self.removed = true
+
+	if self.cloth then self.cloth:Remove() end
 end
 
 function Rig:SetHeld(held)
@@ -326,8 +328,8 @@ function Rig:Compute()
 	self.needs_skin = true
 end
 
-function Rig:SimulateCloth(dt, matrix)
-	self.cloth:Advance(dt, matrix)
+function Rig:SimulateCloth(dt, matrix, owner)
+	self.cloth:Advance(dt, matrix, owner)
 	self.dirty = true
 end
 

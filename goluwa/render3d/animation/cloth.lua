@@ -1,52 +1,87 @@
 local ffi = require("ffi")
+local solver = import("goluwa/render3d/cloth/solver.lua")
 local Cloth = {}
 Cloth.__index = Cloth
-local SUBSTEP = 1 / 120
-local MAX_SUBSTEPS = 8
-local MAX_DT = 0.1
-local DAMPING = 8
-local STEP_DAMPING = math.exp(-DAMPING * SUBSTEP)
-local ITERATIONS = 3
-local BEND_STIFFNESS = 0.35
-local BEND_STEP = 1 - (1 - BEND_STIFFNESS) ^ (SUBSTEP * 60)
-local GRAVITY_SCALE = 1.6
-local COLLISION_MARGIN = 0.01
-local TELEPORT_DISTANCE = 2
+Cloth.SUBSTEP = 1 / 120
+Cloth.ITERATIONS = 3
+Cloth.DAMPING = 8
+Cloth.BEND_COMPLIANCE = 6e-4
+Cloth.GRAVITY_SCALE = 1.6
+Cloth.COLLISION_MARGIN = 0.01
+Cloth.AIR_DRAG = 0.15
+Cloth.FRICTION = 0.3
 local Doubles = ffi.typeof("double[?]")
+local descriptions = setmetatable({}, {__mode = "k"})
+
+local function get_description(desc)
+	if descriptions[desc] then return descriptions[desc] end
+
+	local count = desc.count
+	local rest, inv_mass, attraction, gravity, bone = {}, {}, {}, {}, {}
+	local constraints = {}
+
+	for node = 0, count - 1 do
+		rest[node * 3 + 1], rest[node * 3 + 2], rest[node * 3 + 3] = 0, 0, 0
+		inv_mass[node + 1] = desc.inv_mass[node]
+		attraction[node + 1] = desc.attraction[node]
+		gravity[node + 1] = desc.gravity[node] * Cloth.GRAVITY_SCALE
+		bone[node + 1] = desc.node_bone[node]
+	end
+
+	for rod = 0, desc.rod_count - 1 do
+		local o = #constraints
+		constraints[o + 1], constraints[o + 2] = desc.rod_nodes[rod * 2], desc.rod_nodes[rod * 2 + 1]
+		constraints[o + 3], constraints[o + 4] = desc.rod_limits[rod * 2], desc.rod_limits[rod * 2 + 1]
+		constraints[o + 5] = 0
+	end
+
+	for bend = 0, desc.bend_count - 1 do
+		local o = #constraints
+		constraints[o + 1], constraints[o + 2] = desc.bend_nodes[bend * 2], desc.bend_nodes[bend * 2 + 1]
+		constraints[o + 3], constraints[o + 4] = desc.bend_rest[bend], desc.bend_rest[bend]
+		constraints[o + 5] = Cloth.BEND_COMPLIANCE
+	end
+
+	local description = solver.NewDescription{
+		particles = count,
+		rest = rest,
+		inv_mass = inv_mass,
+		attraction = attraction,
+		gravity = gravity,
+		bone = bone,
+		constraints = constraints,
+		substep = Cloth.SUBSTEP,
+		iterations = Cloth.ITERATIONS,
+		damping = Cloth.DAMPING,
+		pressure = Cloth.AIR_DRAG,
+		thickness = Cloth.COLLISION_MARGIN,
+		friction = Cloth.FRICTION,
+		turbulence = 0.3,
+		toward_target = true,
+	}
+	descriptions[desc] = description
+	return description
+end
 
 function Cloth.New(skeleton)
 	local desc = skeleton.Cloth
 	local count = desc.count
+	local capsule_floats = math.max(desc.capsule_count * 8, 1)
 	local self = setmetatable(
 		{
 			desc = desc,
 			skeleton = skeleton,
-			position = Doubles(count * 3),
-			previous = Doubles(count * 3),
+			instance = solver.NewInstance(get_description(desc)),
 			target = Doubles(count * 3),
 			target_previous = Doubles(count * 3),
-			step_pull = Doubles(count),
 			target_start = Doubles(count * 3),
-			current_matrix = Doubles(12),
-			next_matrix = Doubles(12),
-			transform = Doubles(12),
-			capsules = Doubles(math.max(desc.capsule_count * 8, 1)),
-			capsules_previous = Doubles(math.max(desc.capsule_count * 8, 1)),
-			capsules_start = Doubles(math.max(desc.capsule_count * 8, 1)),
-			step_capsules = Doubles(math.max(desc.capsule_count * 8, 1)),
+			capsules = Doubles(capsule_floats),
+			capsules_previous = Doubles(capsule_floats),
 			bind_rotation = ffi.new("float[?]", skeleton.BoneCount * 9),
-			dt = 0,
-			accumulator = 0,
-			render = Doubles(count * 3),
-			initialized = false,
+			bounds = {min_x = 0, min_y = 0, min_z = 0, max_x = 0, max_y = 0, max_z = 0},
 		},
 		Cloth
 	)
-
-	for node = 0, count - 1 do
-		self.step_pull[node] = 1 - (1 - desc.attraction[node]) ^ (SUBSTEP * 60)
-	end
-
 	local bind = skeleton.BindLocal
 	local rotation = self.bind_rotation
 
@@ -65,60 +100,17 @@ function Cloth.New(skeleton)
 	return self
 end
 
-function Cloth:Advance(dt, matrix)
-	local m = self.next_matrix
-	self.dt = self.dt + dt
-	m[0], m[1], m[2], m[3] = matrix.m00, matrix.m10, matrix.m20, matrix.m30
-	m[4], m[5], m[6], m[7] = matrix.m01, matrix.m11, matrix.m21, matrix.m31
-	m[8], m[9], m[10], m[11] = matrix.m02, matrix.m12, matrix.m22, matrix.m32
+function Cloth:Advance(dt, matrix, owner)
+	self.owner = owner
+	self.instance:Advance(dt, matrix)
 end
 
-local function get_transform(previous, current, out)
-	local a, b, c, d, e, f, g, h, i = current[0],
-	current[1],
-	current[2],
-	current[4],
-	current[5],
-	current[6],
-	current[8],
-	current[9],
-	current[10]
-	local c00, c01, c02 = e * i - f * h, c * h - b * i, b * f - c * e
-	local c10, c11, c12 = f * g - d * i, a * i - c * g, c * d - a * f
-	local c20, c21, c22 = d * h - e * g, b * g - a * h, a * e - b * d
-	local inverse_determinant = 1 / (a * c00 + b * c10 + c * c20)
-	c00, c01, c02, c10, c11, c12, c20, c21, c22 = c00 * inverse_determinant,
-	c01 * inverse_determinant,
-	c02 * inverse_determinant,
-	c10 * inverse_determinant,
-	c11 * inverse_determinant,
-	c12 * inverse_determinant,
-	c20 * inverse_determinant,
-	c21 * inverse_determinant,
-	c22 * inverse_determinant
-	local tx, ty, tz = previous[3] - current[3], previous[7] - current[7], previous[11] - current[11]
-	local p00, p01, p02, p10, p11, p12, p20, p21, p22 = previous[0],
-	previous[1],
-	previous[2],
-	previous[4],
-	previous[5],
-	previous[6],
-	previous[8],
-	previous[9],
-	previous[10]
-	out[0], out[1], out[2] = c00 * p00 + c01 * p10 + c02 * p20,
-	c00 * p01 + c01 * p11 + c02 * p21,
-	c00 * p02 + c01 * p12 + c02 * p22
-	out[4], out[5], out[6] = c10 * p00 + c11 * p10 + c12 * p20,
-	c10 * p01 + c11 * p11 + c12 * p21,
-	c10 * p02 + c11 * p12 + c12 * p22
-	out[8], out[9], out[10] = c20 * p00 + c21 * p10 + c22 * p20,
-	c20 * p01 + c21 * p11 + c22 * p21,
-	c20 * p02 + c21 * p12 + c22 * p22
-	out[3], out[7], out[11] = c00 * tx + c01 * ty + c02 * tz,
-	c10 * tx + c11 * ty + c12 * tz,
-	c20 * tx + c21 * ty + c22 * tz
-	return -c01, -c11, -c21
+function Cloth:Remove()
+	self.instance:Remove()
+end
+
+function Cloth:GetInstance()
+	return self.instance
 end
 
 local function compute_targets(desc, world, target)
@@ -149,12 +141,15 @@ local function compute_targets(desc, world, target)
 	end
 end
 
+-- the gpu adds each cloth bone's simulated offset from its target to these matrices before skinning
 function Cloth:Apply(rig)
-	if not self.initialized and self.dt == 0 then return end
+	local instance = self.instance
 
-	local desc, position, previous, target = self.desc, self.position, self.previous, self.target
+	if not instance.initialized and instance.dt == 0 then return end
+
+	local desc, target = self.desc, self.target
 	local count = desc.count
-	local inv_mass, attraction, gravity = desc.inv_mass, desc.attraction, desc.gravity
+	local inv_mass = desc.inv_mass
 	local world, matrices = rig.world, rig.matrices
 	compute_targets(desc, world, target)
 	local capsules = self.capsules
@@ -175,213 +170,88 @@ function Cloth:Apply(rig)
 		capsules[o + 6], capsules[o + 7] = desc.capsule_radius[c * 2], desc.capsule_radius[c * 2 + 1]
 	end
 
-	local dt = math.min(self.dt, MAX_DT)
-	self.dt = 0
+	local t = instance:Prepare()
+	local target_start, target_previous, capsules_previous = self.target_start, self.target_previous, self.capsules_previous
 
-	if not self.initialized then
-		self.initialized = true
-		ffi.copy(position, target, count * 24)
-		ffi.copy(previous, target, count * 24)
-		ffi.copy(self.target_previous, target, count * 24)
-		ffi.copy(self.capsules_previous, capsules, desc.capsule_count * 64)
-		ffi.copy(self.current_matrix, self.next_matrix, 96)
-	elseif dt > 0 then
-		local transform, target_previous, target_start, step_pull = self.transform, self.target_previous, self.target_start, self.step_pull
-		local capsules_previous, capsules_start, step_capsules = self.capsules_previous, self.capsules_start, self.step_capsules
-		local down_x, down_y, down_z = get_transform(self.current_matrix, self.next_matrix, transform)
-		ffi.copy(self.current_matrix, self.next_matrix, 96)
-		local t00, t01, t02, t03 = transform[0], transform[1], transform[2], transform[3]
-		local t10, t11, t12, t13 = transform[4], transform[5], transform[6], transform[7]
-		local t20, t21, t22, t23 = transform[8], transform[9], transform[10], transform[11]
-
-		if t03 * t03 + t13 * t13 + t23 * t23 > TELEPORT_DISTANCE * TELEPORT_DISTANCE then
-			ffi.copy(position, target, count * 24)
-			ffi.copy(previous, target, count * 24)
-			ffi.copy(target_start, target, count * 24)
-			ffi.copy(capsules_start, capsules, desc.capsule_count * 64)
-		else
-			for node = 0, count * 3 - 3, 3 do
-				local x, y, z = target_previous[node], target_previous[node + 1], target_previous[node + 2]
-				target_start[node], target_start[node + 1], target_start[node + 2] = t00 * x + t01 * y + t02 * z + t03,
-				t10 * x + t11 * y + t12 * z + t13,
-				t20 * x + t21 * y + t22 * z + t23
-				local x, y, z = position[node], position[node + 1], position[node + 2]
-				position[node], position[node + 1], position[node + 2] = t00 * x + t01 * y + t02 * z + t03,
-				t10 * x + t11 * y + t12 * z + t13,
-				t20 * x + t21 * y + t22 * z + t23
-				x, y, z = previous[node], previous[node + 1], previous[node + 2]
-				previous[node], previous[node + 1], previous[node + 2] = t00 * x + t01 * y + t02 * z + t03,
-				t10 * x + t11 * y + t12 * z + t13,
-				t20 * x + t21 * y + t22 * z + t23
-			end
-
-			for k = 0, desc.capsule_count * 8 - 8, 8 do
-				for e = k, k + 3, 3 do
-					local x, y, z = capsules_previous[e], capsules_previous[e + 1], capsules_previous[e + 2]
-					capsules_start[e], capsules_start[e + 1], capsules_start[e + 2] = t00 * x + t01 * y + t02 * z + t03,
-					t10 * x + t11 * y + t12 * z + t13,
-					t20 * x + t21 * y + t22 * z + t23
-				end
-			end
-		end
-
-		local accumulator = self.accumulator + dt
-		local start_time = self.accumulator
-		local steps = math.min(math.floor(accumulator / SUBSTEP), MAX_SUBSTEPS)
-		self.accumulator = steps == MAX_SUBSTEPS and 0 or accumulator - steps * SUBSTEP
-		local rod_nodes, rod_limits = desc.rod_nodes, desc.rod_limits
-		local bend_nodes, bend_rest = desc.bend_nodes, desc.bend_rest
-
-		for step = 1, steps do
-			local blend = math.min((step * SUBSTEP - start_time) / dt, 1)
-
-			for k = 0, desc.capsule_count * 8 - 8, 8 do
-				for e = k, k + 5 do
-					step_capsules[e] = capsules_start[e] + (capsules[e] - capsules_start[e]) * blend
-				end
-
-				step_capsules[k + 6], step_capsules[k + 7] = capsules[k + 6], capsules[k + 7]
-			end
-
-			for node = 0, count - 1 do
-				local o = node * 3
-
-				if inv_mass[node] > 0 then
-					local x, y, z = position[o], position[o + 1], position[o + 2]
-					local g = gravity[node] * GRAVITY_SCALE * SUBSTEP * SUBSTEP
-					local nx = x + (x - previous[o]) * STEP_DAMPING + down_x * g
-					local ny = y + (y - previous[o + 1]) * STEP_DAMPING + down_y * g
-					local nz = z + (z - previous[o + 2]) * STEP_DAMPING + down_z * g
-					previous[o], previous[o + 1], previous[o + 2] = x, y, z
-					local pull = step_pull[node]
-					position[o] = nx + (target_start[o] + (target[o] - target_start[o]) * blend - nx) * pull
-					position[o + 1] = ny + (
-							target_start[o + 1] + (
-								target[o + 1] - target_start[o + 1]
-							) * blend - ny
-						) * pull
-					position[o + 2] = nz + (
-							target_start[o + 2] + (
-								target[o + 2] - target_start[o + 2]
-							) * blend - nz
-						) * pull
-				else
-					local tx = target_start[o] + (target[o] - target_start[o]) * blend
-					local ty = target_start[o + 1] + (target[o + 1] - target_start[o + 1]) * blend
-					local tz = target_start[o + 2] + (target[o + 2] - target_start[o + 2]) * blend
-					position[o], position[o + 1], position[o + 2] = tx, ty, tz
-					previous[o], previous[o + 1], previous[o + 2] = tx, ty, tz
-				end
-			end
-
-			for iteration = 1, ITERATIONS + 1 do
-				for node = 0, count - 1 do
-					if inv_mass[node] > 0 then
-						local o = node * 3
-						local px, py, pz = position[o], position[o + 1], position[o + 2]
-
-						for c = 0, desc.capsule_count * 8 - 8, 8 do
-							local ax, ay, az = step_capsules[c], step_capsules[c + 1], step_capsules[c + 2]
-							local abx, aby, abz = step_capsules[c + 3] - ax, step_capsules[c + 4] - ay, step_capsules[c + 5] - az
-							local length = abx * abx + aby * aby + abz * abz
-							local t = length > 0 and
-								math.min(math.max(((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / length, 0), 1) or
-								0
-							local cx, cy, cz = ax + abx * t, ay + aby * t, az + abz * t
-							local radius = step_capsules[c + 6] + (
-									step_capsules[c + 7] - step_capsules[c + 6]
-								) * t + COLLISION_MARGIN
-							local dx, dy, dz = px - cx, py - cy, pz - cz
-							local distance_squared = dx * dx + dy * dy + dz * dz
-
-							if distance_squared < radius * radius then
-								local tx, ty, tz = target_start[o] + (target[o] - target_start[o]) * blend - cx,
-								target_start[o + 1] + (target[o + 1] - target_start[o + 1]) * blend - cy,
-								target_start[o + 2] + (target[o + 2] - target_start[o + 2]) * blend - cz
-								local target_squared = tx * tx + ty * ty + tz * tz
-
-								if target_squared > 1e-12 and tx * dx + ty * dy + tz * dz < 0 then
-									dx, dy, dz, distance_squared = tx, ty, tz, target_squared
-								end
-
-								if distance_squared > 1e-12 then
-									local scale = radius / math.sqrt(distance_squared)
-									px, py, pz = cx + dx * scale, cy + dy * scale, cz + dz * scale
-								end
-							end
-						end
-
-						position[o], position[o + 1], position[o + 2] = px, py, pz
-					end
-				end
-
-				for rod = 0, iteration <= ITERATIONS and desc.rod_count - 1 or -1 do
-					local a, b = rod_nodes[rod * 2] * 3, rod_nodes[rod * 2 + 1] * 3
-					local wa, wb = inv_mass[rod_nodes[rod * 2]], inv_mass[rod_nodes[rod * 2 + 1]]
-					local total = wa + wb
-
-					if total > 0 then
-						local dx, dy, dz = position[b] - position[a],
-						position[b + 1] - position[a + 1],
-						position[b + 2] - position[a + 2]
-						local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-						local wanted = math.min(math.max(distance, rod_limits[rod * 2]), rod_limits[rod * 2 + 1])
-
-						if distance > 1e-9 and wanted ~= distance then
-							local correction = (distance - wanted) / distance / total
-							position[a] = position[a] + dx * correction * wa
-							position[a + 1] = position[a + 1] + dy * correction * wa
-							position[a + 2] = position[a + 2] + dz * correction * wa
-							position[b] = position[b] - dx * correction * wb
-							position[b + 1] = position[b + 1] - dy * correction * wb
-							position[b + 2] = position[b + 2] - dz * correction * wb
-						end
-					end
-				end
-
-				for bend = 0, iteration <= ITERATIONS and desc.bend_count - 1 or -1 do
-					local first, second = bend_nodes[bend * 2], bend_nodes[bend * 2 + 1]
-					local a, b = first * 3, second * 3
-					local wa, wb = inv_mass[first], inv_mass[second]
-					local total = wa + wb
-
-					if total > 0 then
-						local dx, dy, dz = position[b] - position[a],
-						position[b + 1] - position[a + 1],
-						position[b + 2] - position[a + 2]
-						local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-
-						if distance > 1e-9 then
-							local correction = (distance - bend_rest[bend]) / distance / total * BEND_STEP
-							position[a] = position[a] + dx * correction * wa
-							position[a + 1] = position[a + 1] + dy * correction * wa
-							position[a + 2] = position[a + 2] + dz * correction * wa
-							position[b] = position[b] - dx * correction * wb
-							position[b + 1] = position[b + 1] - dy * correction * wb
-							position[b + 2] = position[b + 2] - dz * correction * wb
-						end
-					end
-				end
-			end
-		end
-
-		ffi.copy(target_previous, target, count * 24)
+	if instance.reset then
+		ffi.copy(target_start, target, count * 24)
 		ffi.copy(capsules_previous, capsules, desc.capsule_count * 64)
+	else
+		for node = 0, count * 3 - 3, 3 do
+			local x, y, z = target_previous[node], target_previous[node + 1], target_previous[node + 2]
+			target_start[node], target_start[node + 1], target_start[node + 2] = t[0] * x + t[1] * y + t[2] * z + t[3],
+			t[4] * x + t[5] * y + t[6] * z + t[7],
+			t[8] * x + t[9] * y + t[10] * z + t[11]
+		end
+
+		for k = 0, desc.capsule_count * 8 - 8, 8 do
+			for e = k, k + 3, 3 do
+				local x, y, z = capsules_previous[e], capsules_previous[e + 1], capsules_previous[e + 2]
+				capsules_previous[e], capsules_previous[e + 1], capsules_previous[e + 2] = t[0] * x + t[1] * y + t[2] * z + t[3],
+				t[4] * x + t[5] * y + t[6] * z + t[7],
+				t[8] * x + t[9] * y + t[10] * z + t[11]
+			end
+		end
 	end
 
-	local render = self.render
-	local alpha = self.accumulator / SUBSTEP
+	instance.targets_start = target_start
+	instance.targets_end = target
+	local colliders = instance:GetColliders()
+
+	for c = 0, math.min(desc.capsule_count, solver.MAX_COLLIDERS) - 1 do
+		local o = c * 8
+		solver.WriteCapsule(
+			colliders,
+			c * 28,
+			capsules_previous[o],
+			capsules_previous[o + 1],
+			capsules_previous[o + 2],
+			capsules_previous[o + 3],
+			capsules_previous[o + 4],
+			capsules_previous[o + 5],
+			capsules[o],
+			capsules[o + 1],
+			capsules[o + 2],
+			capsules[o + 3],
+			capsules[o + 4],
+			capsules[o + 5],
+			capsules[o + 6],
+			capsules[o + 7]
+		)
+	end
+
+	local min_x, min_y, min_z, max_x, max_y, max_z = math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge
 
 	for node = 0, count * 3 - 3, 3 do
-		if inv_mass[node / 3] > 0 then
-			for axis = node, node + 2 do
-				render[axis] = previous[axis] + (position[axis] - previous[axis]) * alpha
-			end
-		else
-			render[node], render[node + 1], render[node + 2] = target[node], target[node + 1], target[node + 2]
-		end
+		local x, y, z = target[node], target[node + 1], target[node + 2]
+
+		if x < min_x then min_x = x end
+
+		if y < min_y then min_y = y end
+
+		if z < min_z then min_z = z end
+
+		if x > max_x then max_x = x end
+
+		if y > max_y then max_y = y end
+
+		if z > max_z then max_z = z end
 	end
 
+	local m = instance.next_matrix
+	local cx, cy, cz = (min_x + max_x) * 0.5, (min_y + max_y) * 0.5, (min_z + max_z) * 0.5
+	local wx = m[0] * cx + m[1] * cy + m[2] * cz + m[3]
+	local wy = m[4] * cx + m[5] * cy + m[6] * cz + m[7]
+	local wz = m[8] * cx + m[9] * cy + m[10] * cz + m[11]
+	local reach = math.sqrt((max_x - min_x) ^ 2 + (max_y - min_y) ^ 2 + (max_z - min_z) ^ 2) * 0.5 * math.sqrt(m[0] * m[0] + m[4] * m[4] + m[8] * m[8])
+	local bounds = self.bounds
+	bounds.min_x, bounds.min_y, bounds.min_z = wx - reach, wy - reach, wz - reach
+	bounds.max_x, bounds.max_y, bounds.max_z = wx + reach, wy + reach, wz + reach
+	instance:SetColliderCount(
+		solver.CollectBodies(instance, math.min(desc.capsule_count, solver.MAX_COLLIDERS), bounds, self.owner)
+	)
+	ffi.copy(target_previous, target, count * 24)
+	ffi.copy(capsules_previous, capsules, desc.capsule_count * 64)
 	local parents, bind_rotation, inverse_bind, node_bone = self.skeleton.parents, self.bind_rotation, self.skeleton.InverseBind, desc.node_bone
 
 	for node = 0, count - 1 do
@@ -407,15 +277,15 @@ function Cloth:Apply(rig)
 			world[w], world[w + 1], world[w + 2], world[w + 3] = a00 * r00 + a01 * r10 + a02 * r20,
 			a00 * r01 + a01 * r11 + a02 * r21,
 			a00 * r02 + a01 * r12 + a02 * r22,
-			render[o]
+			target[o]
 			world[w + 4], world[w + 5], world[w + 6], world[w + 7] = a10 * r00 + a11 * r10 + a12 * r20,
 			a10 * r01 + a11 * r11 + a12 * r21,
 			a10 * r02 + a11 * r12 + a12 * r22,
-			render[o + 1]
+			target[o + 1]
 			world[w + 8], world[w + 9], world[w + 10], world[w + 11] = a20 * r00 + a21 * r10 + a22 * r20,
 			a20 * r01 + a21 * r11 + a22 * r21,
 			a20 * r02 + a21 * r12 + a22 * r22,
-			render[o + 2]
+			target[o + 2]
 			local m00, m01, m02, m03 = world[w], world[w + 1], world[w + 2], world[w + 3]
 			local m10, m11, m12, m13 = world[w + 4], world[w + 5], world[w + 6], world[w + 7]
 			local m20, m21, m22, m23 = world[w + 8], world[w + 9], world[w + 10], world[w + 11]
@@ -436,6 +306,8 @@ function Cloth:Apply(rig)
 			matrices[w + 11] = m20 * b03 + m21 * b13 + m22 * b23 + m23
 		end
 	end
+
+	solver.Queue(instance)
 end
 
 return Cloth

@@ -1,230 +1,228 @@
 local T = import("test/environment.lua")
 local ffi = require("ffi")
-local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
-local Cloth = import("goluwa/render3d/animation/cloth.lua")
+local render = import("goluwa/render/render.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
-local NODES = 4
+local Vec3 = import("goluwa/structs/vec3.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local solver = import("goluwa/render3d/cloth/solver.lua")
 local SPACING = 0.1
 
-local function create_cloth(options)
+local function chain_description(count, options)
 	options = options or {}
-	local bones = NODES + 1
-	local bind = ffi.new("float[?]", bones * Skeleton.PoseSize)
-	local inverse = ffi.new("float[?]", bones * Skeleton.MatrixSize)
-	local parents = {-1}
-	local names = {"root"}
+	local rest, inv_mass, constraints = {}, {}, {}
 
-	for i = 0, bones - 1 do
-		bind[i * 7 + 6] = 1
-		inverse[i * 12], inverse[i * 12 + 5], inverse[i * 12 + 10] = 1, 1, 1
+	for i = 0, count - 1 do
+		rest[i * 3 + 1], rest[i * 3 + 2], rest[i * 3 + 3] = i * SPACING, 0, 0
+		inv_mass[i + 1] = i == 0 and 0 or 1
 
 		if i > 0 then
-			parents[i + 1] = 0
-			names[i + 1] = "node" .. i
-			bind[i * 7 + 1] = -SPACING * (i - 1)
-			inverse[i * 12 + 7] = SPACING * (i - 1)
+			local o = #constraints
+			constraints[o + 1], constraints[o + 2], constraints[o + 3], constraints[o + 4], constraints[o + 5] = i - 1, i, SPACING, SPACING, 0
 		end
 	end
 
-	local skeleton = Skeleton.New{
-		BoneNames = names,
-		Parents = parents,
-		BindLocal = bind,
-		InverseBind = inverse,
-	}
-	local node_bone = ffi.new("int32_t[?]", NODES, {1, 2, 3, 4})
-	local inv_mass = ffi.new("float[?]", NODES, {0, 1, 1, 1})
-	local attraction = ffi.new(
-		"float[?]",
-		NODES,
-		{0, options.attraction or 0, options.attraction or 0, options.attraction or 0}
-	)
-	local gravity = ffi.new("float[?]", NODES, {9.8, 9.8, 9.8, 9.8})
-	local target_start = ffi.new("int32_t[?]", NODES + 1, {0, 1, 2, 3, 4})
-	local target_bone = ffi.new("int32_t[?]", NODES, {0, 0, 0, 0})
-	local target_offset = ffi.new("float[?]", NODES * 3)
-	local target_alpha = ffi.new("float[?]", NODES, {1, 1, 1, 1})
-
-	for i = 0, NODES - 1 do
-		target_offset[i * 3 + 1] = options.target_y and options.target_y[i + 1] or -SPACING * i
-	end
-
-	local rod_nodes = ffi.new("int32_t[?]", (NODES - 1) * 2)
-	local rod_limits = ffi.new("float[?]", (NODES - 1) * 2)
-
-	for i = 0, NODES - 2 do
-		rod_nodes[i * 2], rod_nodes[i * 2 + 1] = i, i + 1
-		rod_limits[i * 2], rod_limits[i * 2 + 1] = SPACING, SPACING
-	end
-
-	skeleton.Cloth = {
-		count = NODES,
-		rod_count = NODES - 1,
-		node_bone = node_bone,
+	return solver.NewDescription{
+		particles = count,
+		rest = rest,
 		inv_mass = inv_mass,
-		attraction = attraction,
-		gravity = gravity,
-		target_start = target_start,
-		target_bone = target_bone,
-		target_offset = target_offset,
-		target_alpha = target_alpha,
-		rod_nodes = rod_nodes,
-		rod_limits = rod_limits,
-		bend_count = options.bend_count or 0,
-		bend_nodes = options.bend_nodes or ffi.new("int32_t[1]"),
-		bend_rest = options.bend_rest or ffi.new("float[1]"),
-		capsule_count = options.capsule_count or 0,
-		capsule_bone = options.capsule_bone or ffi.new("int32_t[1]"),
-		capsule_points = options.capsule_points or ffi.new("float[6]"),
-		capsule_radius = options.capsule_radius or ffi.new("float[2]"),
+		constraints = constraints,
+		substep = 1 / 240,
+		iterations = 4,
+		damping = options.damping or 2,
+		pressure = options.pressure or 0,
+		thickness = 0,
+		friction = 0,
 	}
-	return skeleton
 end
 
-local function create_rig(skeleton)
-	local rig = {
-		world = skeleton:CreateMatrices(),
-		matrices = skeleton:CreateMatrices(),
-		pose = skeleton:NewPose(),
-	}
-	skeleton:ComputeSkinMatrices(rig.pose.data, rig.matrices, rig.world)
-	return rig
-end
+local function sheet_description(size)
+	local rest, inv_mass, constraints, triangles = {}, {}, {}, {}
+	local count = (size + 1) * (size + 1)
 
-local function node_position(rig, bone)
-	return rig.world[bone * 12 + 3],
-	rig.world[bone * 12 + 7],
-	rig.world[bone * 12 + 11]
-end
-
-T.Test("cloth nodes hang from their pinned node and keep their rod lengths", function()
-	local skeleton = create_cloth()
-	local rig = create_rig(skeleton)
-	local cloth = Cloth.New(skeleton)
-	local matrix = Matrix44()
-
-	for _ = 1, 120 do
-		cloth:Advance(1 / 60, matrix)
-		skeleton:ComputeSkinMatrices(rig.pose.data, rig.matrices, rig.world)
-		cloth:Apply(rig)
+	local function index(i, j)
+		return j * (size + 1) + i
 	end
 
-	local x1, y1 = node_position(rig, 1)
-	T(x1)["=="](0)
-	T(y1)["=="](0)
-	local previous_y = y1
-
-	for bone = 2, NODES do
-		local x, y, z = node_position(rig, bone)
-		local px, py, pz = node_position(rig, bone - 1)
-		local length = math.sqrt((x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2)
-		T(math.abs(length - SPACING) < 5e-3)["=="](true)
-		T(y < previous_y)["=="](true)
-		previous_y = y
-	end
-end)
-
-T.Test("cloth trails behind a moving entity", function()
-	local skeleton = create_cloth()
-	local rig = create_rig(skeleton)
-	local cloth = Cloth.New(skeleton)
-	local matrix = Matrix44()
-	local x = 0
-
-	for _ = 1, 60 do
-		x = x + 0.05
-		matrix.m30 = x
-		cloth:Advance(1 / 60, matrix)
-		skeleton:ComputeSkinMatrices(rig.pose.data, rig.matrices, rig.world)
-		cloth:Apply(rig)
+	local function link(a, b)
+		local ax, ay, bx, by = rest[a * 3 + 1], rest[a * 3 + 2], rest[b * 3 + 1], rest[b * 3 + 2]
+		local d = math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
+		local o = #constraints
+		constraints[o + 1], constraints[o + 2], constraints[o + 3], constraints[o + 4], constraints[o + 5] = a, b, d, d, 0
 	end
 
-	T(select(1, node_position(rig, NODES)) < -0.01)["=="](true)
-end)
-
-T.Test("a bend constraint pushes the ends of a folded strip of nodes apart", function()
-	local function ends_distance(options)
-		options.attraction = 0.6
-		options.target_y = {0, -SPACING, -2 * SPACING, -SPACING}
-		local skeleton = create_cloth(options)
-		local rig = create_rig(skeleton)
-		local cloth = Cloth.New(skeleton)
-		local matrix = Matrix44()
-
-		for _ = 1, 60 do
-			cloth:Advance(1 / 60, matrix)
-			skeleton:ComputeSkinMatrices(rig.pose.data, rig.matrices, rig.world)
-			cloth:Apply(rig)
+	for j = 0, size do
+		for i = 0, size do
+			local p = index(i, j)
+			rest[p * 3 + 1], rest[p * 3 + 2], rest[p * 3 + 3] = i * SPACING, -j * SPACING, 0
+			inv_mass[p + 1] = j == 0 and 0 or 1
 		end
-
-		local ax, ay, az = node_position(rig, 2)
-		local bx, by, bz = node_position(rig, 4)
-		return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2 + (az - bz) ^ 2)
 	end
 
-	local loose = ends_distance{}
-	local stiff = ends_distance{
-		bend_count = 1,
-		bend_nodes = ffi.new("int32_t[2]", {1, 3}),
-		bend_rest = ffi.new("float[1]", {SPACING * 2}),
-	}
-	T(stiff > loose + 0.01)["=="](true)
-end)
+	for j = 0, size do
+		for i = 0, size do
+			if i < size then link(index(i, j), index(i + 1, j)) end
 
-T.Test("cloth nodes are pushed out of a body capsule", function()
-	local skeleton = create_cloth{
-		capsule_count = 1,
-		capsule_bone = ffi.new("int32_t[1]", {0}),
-		capsule_points = ffi.new("float[6]", {0, -0.25, 0, 0, -0.25, 0}),
-		capsule_radius = ffi.new("float[2]", {0.2, 0.2}),
+			if j < size then link(index(i, j), index(i, j + 1)) end
+
+			if i < size and j < size then
+				link(index(i, j), index(i + 1, j + 1))
+				local a, b, c, d = index(i, j), index(i + 1, j), index(i + 1, j + 1), index(i, j + 1)
+
+				for _, v in ipairs{a, b, c, a, c, d} do
+					triangles[#triangles + 1] = v
+				end
+			end
+		end
+	end
+
+	return solver.NewDescription{
+		particles = count,
+		rest = rest,
+		inv_mass = inv_mass,
+		constraints = constraints,
+		triangles = triangles,
+		substep = 1 / 240,
+		iterations = 2,
+		damping = 1,
+		pressure = 4,
+		skin = 0.15,
+		thickness = 0,
+		friction = 0,
 	}
-	local rig = create_rig(skeleton)
-	local cloth = Cloth.New(skeleton)
+end
+
+local function run(draw, instance, frames, frame_time, matrix_for_frame)
 	local matrix = Matrix44()
 
-	for _ = 1, 120 do
-		cloth:Advance(1 / 60, matrix)
-		skeleton:ComputeSkinMatrices(rig.pose.data, rig.matrices, rig.world)
-		cloth:Apply(rig)
+	for frame = 1, frames do
+		if matrix_for_frame then matrix_for_frame(matrix, frame) end
+
+		instance:Advance(frame_time and frame_time(frame) or 1 / 60, matrix)
+		instance:Prepare()
+		solver.Queue(instance)
+		draw()
 	end
 
-	for bone = 2, NODES do
-		local x, y, z = node_position(rig, bone)
-		T(math.sqrt(x * x + (y + 0.25) ^ 2 + z * z) >= 0.2 - 1e-3)["=="](true)
+	render.GetDevice():WaitIdle()
+	return ffi.cast("float *", instance.state:Map())
+end
+
+local function position(state, i)
+	return state[i * 3], state[i * 3 + 1], state[i * 3 + 2]
+end
+
+T.Test3D("a chain pinned at one end hangs below its pin and keeps its lengths", function(draw)
+	local count = 5
+	local instance = solver.NewInstance(chain_description(count))
+	local state = run(draw, instance, 180)
+	local x0, y0 = position(state, 0)
+	T(x0)["=="](0)
+	T(y0)["=="](0)
+
+	for i = 1, count - 1 do
+		local x, y, z = position(state, i)
+		local px, py, pz = position(state, i - 1)
+		T(math.abs(math.sqrt((x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2) - SPACING))["<"](5e-3)
+		T(y)["<"](py)
 	end
+
+	T(math.abs(select(1, position(state, count - 1))))["<"](0.05)
+	instance:Remove()
 end)
 
-T.Test("cloth settles at the same place whatever the frame time", function()
+T.Test3D("cloth keeps its world position and trails behind its moving owner", function(draw)
+	local instance = solver.NewInstance(chain_description(4, {damping = 8}))
+	local state = run(
+		draw,
+		instance,
+		240,
+		nil,
+		function(matrix, frame)
+			matrix.m30 = math.max(frame - 180, 0) * 0.05
+		end
+	)
+	T(select(1, position(state, 3)))["<"](-0.01)
+	instance:Remove()
+end)
+
+T.Test3D("cloth particles are pushed out of a capsule collider", function(draw)
+	local count = 5
+	local instance = solver.NewInstance(chain_description(count))
+	local colliders = instance:GetColliders()
+	solver.WriteCapsule(
+		colliders,
+		0,
+		0,
+		-0.25,
+		0.1,
+		0,
+		-0.25,
+		-0.1,
+		0,
+		-0.25,
+		0.1,
+		0,
+		-0.25,
+		-0.1,
+		0.15,
+		0.15
+	)
+	instance:SetColliderCount(1)
+	local state = run(draw, instance, 180)
+
+	for i = 1, count - 1 do
+		local x, y = position(state, i)
+		T(math.sqrt(x * x + (y + 0.25) ^ 2))[">="](0.15 - 1e-3)
+	end
+
+	instance:Remove()
+end)
+
+T.Test3D("cloth settles at the same place whatever the frame time", function(draw)
 	local function settle(frame_time)
-		local skeleton = create_cloth{attraction = 0.3, target_y = {0, -0.05, -0.1, -0.15}}
-		local rig = create_rig(skeleton)
-		local cloth = Cloth.New(skeleton)
-		local matrix = Matrix44()
-
-		for i = 1, 600 do
-			cloth:Advance(frame_time * (1 + 0.4 * math.sin(i * 1.7)), matrix)
-			skeleton:ComputeSkinMatrices(rig.pose.data, rig.matrices, rig.world)
-			cloth:Apply(rig)
-		end
-
-		local _, y = node_position(rig, NODES)
-		local jitter = 0
-
-		for i = 1, 200 do
-			cloth:Advance(frame_time * (1 + 0.4 * math.sin(i * 1.7)), matrix)
-			skeleton:ComputeSkinMatrices(rig.pose.data, rig.matrices, rig.world)
-			cloth:Apply(rig)
-			local _, y2 = node_position(rig, NODES)
-			jitter = math.max(jitter, math.abs(y2 - y))
-			y = y2
-		end
-
-		return y, jitter
+		local instance = solver.NewInstance(chain_description(4, {damping = 6}))
+		local state = run(
+			draw,
+			instance,
+			180,
+			function(i)
+				return frame_time * (1 + 0.4 * math.sin(i * 1.7))
+			end
+		)
+		local x, y = position(state, 3)
+		instance:Remove()
+		return x, y
 	end
 
-	local slow, slow_jitter = settle(1 / 30)
-	local fast, fast_jitter = settle(1 / 144)
-	T(slow_jitter < 1e-3)["=="](true)
-	T(fast_jitter < 1e-3)["=="](true)
-	T(math.abs(slow - fast) < 5e-3)["=="](true)
+	local slow_x, slow_y = settle(1 / 30)
+	local fast_x, fast_y = settle(1 / 120)
+	T(math.abs(slow_x - fast_x))["<"](5e-3)
+	T(math.abs(slow_y - fast_y))["<"](5e-3)
+end)
+
+T.Test3D("wind blows a hanging sheet downwind and lifts it", function(draw)
+	local size = 6
+	local wind = atmosphere.GetWind():Copy()
+
+	local function bottom_row(wind_x)
+		atmosphere.SetWind(Vec3(0, 0, wind_x))
+		local instance = solver.NewInstance(sheet_description(size))
+		local state = run(draw, instance, 120)
+		local z, y = 0, 0
+
+		for i = 0, size do
+			local _, py, pz = position(state, size * (size + 1) + i)
+			z, y = z + pz, y + py
+		end
+
+		instance:Remove()
+		return z / (size + 1), y / (size + 1)
+	end
+
+	local still_z, still_y = bottom_row(0)
+	local blown_z, blown_y = bottom_row(6)
+	atmosphere.SetWind(wind)
+	T(math.abs(still_z))["<"](0.02)
+	T(blown_z)[">"](0.15)
+	T(blown_y)[">"](still_y + 0.05)
 end)

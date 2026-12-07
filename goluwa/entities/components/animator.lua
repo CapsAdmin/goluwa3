@@ -558,7 +558,7 @@ function Animator:OnFirstCreated()
 	event.AddListener("LateUpdate", "animator_cloth", function()
 		for _, animator in ipairs(Animator.Instances) do
 			if animator.cloth_dt then
-				animator.rig:SimulateCloth(animator.cloth_dt, animator.Owner.transform:GetWorldMatrix())
+				animator.rig:SimulateCloth(animator.cloth_dt, animator.Owner.transform:GetWorldMatrix(), animator.Owner)
 				animator.cloth_dt = nil
 				animator:Refresh()
 			end
