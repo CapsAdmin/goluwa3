@@ -1451,6 +1451,33 @@ add(
 	)
 )
 add(
+	"grass_lush",
+	grass(
+		38,
+		{
+			color_root = {0.3, 0.27, 0.14},
+			color_mid = {0.24, 0.44, 0.1},
+			color_tip = {0.36, 0.53, 0.15},
+			color_dry = {0.58, 0.5, 0.34},
+			dry = 0.18,
+			dry_tips = 0.15,
+		}
+	)
+)
+add(
+	"grass_cane",
+	grass(
+		39,
+		{
+			color_root = {0.2, 0.3, 0.12},
+			color_mid = {0.3, 0.48, 0.16},
+			color_tip = {0.42, 0.55, 0.22},
+			dry = 0.05,
+			dry_tips = 0.15,
+		}
+	)
+)
+add(
 	"grass_sedge",
 	grass(
 		35,
