@@ -25,7 +25,7 @@ local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local translucent_moments = import("goluwa/render3d/translucent/moments.lua")
 local translucent_extras = import("goluwa/render3d/translucent/extras.lua")
-local Texture = import("goluwa/render/texture.lua")
+local blur = import("goluwa/render/blur.lua")
 local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local air_grid = import("goluwa/render3d/media/air_grid.lua")
@@ -60,44 +60,24 @@ if scene_hits.RAY_QUERY then
 end
 
 local state = RenderPass.GetState("translucent", {})
+state.refraction_source = state.refraction_source or
+	blur.Pyramid{
+		name = "translucent refraction source",
+		edge = "mirror",
+		min_size = 2,
+		include_source = true,
+	}
 
 local function update_refraction_source(cmd)
 	local scene = post_source.GetRawSceneSourceTexture()
-	local width, height = scene:GetWidth(), scene:GetHeight()
-
-	if
-		not state.refraction_source or
-		state.refraction_source:GetWidth() ~= width or
-		state.refraction_source:GetHeight() ~= height
-	then
-		if state.refraction_source then state.refraction_source:Remove() end
-
-		state.refraction_source = Texture.New{
-			width = width,
-			height = height,
-			format = "r16g16b16a16_sfloat",
-			mip_map_levels = "auto",
-			image = {usage = {"sampled", "transfer_src", "transfer_dst"}},
-			sampler = {
-				min_filter = "linear",
-				mag_filter = "linear",
-				mipmap_mode = "linear",
-				wrap_s = "clamp_to_edge",
-				wrap_t = "clamp_to_edge",
-			},
-		}
-	end
-
-	render.TransitionResourceTo(scene, "transfer_src_optimal", {cmd = cmd})
-	render.TransitionResourceTo(state.refraction_source, "transfer_dst_optimal", {cmd = cmd, srcStage = "fragment"})
-	cmd:CopyImageToImage(scene:GetImage(), state.refraction_source:GetImage(), width, height)
+	state.refraction_source:Resize(scene:GetWidth(), scene:GetHeight())
 	render.TransitionResourceTo(
 		scene,
 		"shader_read_only_optimal",
 		{cmd = cmd, dstStage = {"fragment", "compute"}}
 	)
-	state.refraction_source:GenerateMipmaps("transfer_dst_optimal")
-	state.refraction_source:GetImage().layout = "shader_read_only_optimal"
+	state.refraction_source:Build(cmd, scene)
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = "fragment", memoryBarrier = true}
 end
 
 local camera_block = {
@@ -161,7 +141,7 @@ table.insert(
 			block.moments_tex = self:GetTextureIndex(moments)
 			translucent_moments.WriteDepthRange(block)
 			block.refraction_tex = render3d.refraction_source_requested and
-				self:GetTextureIndex(state.refraction_source) or
+				self:GetTextureIndex(state.refraction_source:GetTexture()) or
 				-1
 			return block
 		end,
@@ -397,7 +377,12 @@ local passes = {
 				) .. [[
 				layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
 			]],
-			Shader = medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetFresnelGLSL() .. model_pipeline.BuildPBRSurfaceGlsl("lighting_data", true, "lighting_data") .. surface_overlays.GetGLSL("lighting_data") .. exposure_compensation.GetGLSL() .. (
+			Shader = blur.GetEdgeDefine("mirror") .. blur.GLSL .. [[
+				// a box of w pixels has the variance of a gaussian of w / sqrt(12)
+				vec3 refraction_background(vec2 uv, float blur_pixels) {
+					return blur_sample_sigma(TEXTURE(lighting_data.refraction_tex), uv, blur_pixels * 0.28867513, vec2(textureSize(TEXTURE(lighting_data.refraction_tex), 0))).rgb;
+				}
+			]] .. medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetFresnelGLSL() .. model_pipeline.BuildPBRSurfaceGlsl("lighting_data", true, "lighting_data") .. surface_overlays.GetGLSL("lighting_data") .. exposure_compensation.GetGLSL() .. (
 					scene_hits.RAY_QUERY and
 					optical_rays.GetGLSL() or
 					""
@@ -527,7 +512,7 @@ local passes = {
 						if (!screen_refraction_trace(surface_pos, exit_pos, ray_dir, reach, jitter, uv, travel)) {
 							float outside = length(uv - clamp(uv, vec2(0.0), vec2(1.0)));
 							float edge_blur = 1.0 + outside * lighting_data.render_size.y * 0.25;
-							vec3 edge = textureLod(TEXTURE(lighting_data.refraction_tex), clamp(uv, vec2(0.0), vec2(1.0)), log2(edge_blur)).rgb * to_absolute;
+							vec3 edge = refraction_background(clamp(uv, vec2(0.0), vec2(1.0)), edge_blur) * to_absolute;
 							float far_outside = smoothstep(0.5, 2.0, outside);
 							sum += edge * ((1.0 - far_outside) * weight);
 							env_weight += far_outside * weight;
@@ -540,19 +525,7 @@ local passes = {
 
 						if (samples > 1) blur_pixels *= 0.5;
 
-						if (blur_pixels <= 2.0) {
-							sum += textureLod(TEXTURE(lighting_data.refraction_tex), uv, log2(max(blur_pixels, 1.0))).rgb * through_tint * (to_absolute * weight);
-							continue;
-						}
-
-						vec2 spread = vec2(blur_pixels * 0.5) / lighting_data.render_size;
-						float lod = log2(blur_pixels * 0.5);
-						sum += (
-							textureLod(TEXTURE(lighting_data.refraction_tex), uv + spread * vec2(-0.5, -0.5), lod).rgb +
-							textureLod(TEXTURE(lighting_data.refraction_tex), uv + spread * vec2(0.5, -0.5), lod).rgb +
-							textureLod(TEXTURE(lighting_data.refraction_tex), uv + spread * vec2(-0.5, 0.5), lod).rgb +
-							textureLod(TEXTURE(lighting_data.refraction_tex), uv + spread * vec2(0.5, 0.5), lod).rgb
-						) * through_tint * (0.25 * to_absolute * weight);
+						sum += refraction_background(uv, blur_pixels) * through_tint * (to_absolute * weight);
 					}
 
 					return sum;
@@ -800,7 +773,7 @@ local passes = {
 								vec2 slope = (lighting_data.view * vec4(N - facing_N, 0.0)).xy;
 								vec2 uv = clamp(screen_uv + vec2(slope.x, -slope.y) * (ior - 1.0), vec2(0.0), vec2(1.0));
 								float blur_pixels = refraction_roughness * lighting_data.render_size.y * 0.05;
-								channel_background = textureLod(TEXTURE(lighting_data.refraction_tex), uv, log2(max(blur_pixels, 1.0))).rgb / get_pre_exposure();
+								channel_background = refraction_background(uv, blur_pixels) / get_pre_exposure();
 							}
 
 							channel_known[channel] = channel_background;
