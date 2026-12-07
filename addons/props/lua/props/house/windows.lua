@@ -179,7 +179,7 @@ function windows.Add(h, o, z, louvered)
 				x = x0 + t / 2 + (i + 0.5) * leaf,
 				y = first,
 				z = z + 0.005,
-				width = leaf - t,
+				width = leaf - t + 0.01,
 				count = floor((y0 + transom - 0.05 - first) / 0.055) + 1,
 				spacing = 0.055,
 				slat = 0.012,
