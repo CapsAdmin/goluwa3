@@ -381,16 +381,22 @@ local function get_cluster_state(material, polygon3d, drawn, translucent)
 	return state and state.ready and state or nil
 end
 
-local function get_set(material, overlay)
+function draw.GetMaterialBits(material)
 	local bits = material:GetSurfaceParamBits()
 
 	if material:GetTerrainMaterialTexture() then
 		bits = bits + shader_features.TERRAIN
 	end
 
-	if overlay then bits = bits + shader_features.OVERLAYS end
-
 	if material:GetRefraction() > 0 then bits = bits + shader_features.REFRACTION end
+
+	return bits
+end
+
+local function get_set(material, overlay)
+	local bits = draw.GetMaterialBits(material)
+
+	if overlay then bits = bits + shader_features.OVERLAYS end
 
 	local variant
 
@@ -1598,9 +1604,43 @@ local function is_variant_ready(kind, variant)
 	return ready
 end
 
--- false while a drawn row still draws through its kind's lean variant because its own one is compiling
-function draw.IsSettled()
-	return not frame_state.unsettled[0] and not frame_state.unsettled[1]
+do
+	local unsettled_frame = -1
+
+	-- false while a drawn row still draws through its kind's lean variant because its own one is compiling
+	function draw.IsSettled()
+		return not frame_state.unsettled[0] and
+			not frame_state.unsettled[1] and
+			unsettled_frame < system.GetFrameNumber() - 1
+	end
+
+	-- classic (cpu drawn) pipelines are built lean; a material with optional features draws through the variant of
+	-- its pipeline holding them, keyed by the bits, and through the lean one until that has compiled. prepared
+	-- variants also wait until their pass has bound them this frame (pipeline.prepared_frame)
+	function draw.GetClassicPipeline(name, material, features, prepared)
+		render3d = render3d or import("goluwa/render3d/render3d.lua")
+		local lean = render3d.pipelines[name]
+		local bits = bit.band(bit.bor(draw.GetMaterialBits(material), frame_state.global_bits[0]), features)
+
+		if bits == 0 or not render3d.HasPipelineVariants(name) then return lean end
+
+		local pipeline = render3d.GetPipelineVariant(name, bits)
+
+		if wait_for_variants then render3d.WaitPipeline(pipeline) end
+
+		if
+			render3d.IsPipelineReady(pipeline) and
+			(
+				not prepared or
+				pipeline.prepared_frame == system.GetFrameNumber()
+			)
+		then
+			return pipeline
+		end
+
+		unsettled_frame = system.GetFrameNumber()
+		return lean
+	end
 end
 
 local function resolve_variants(kind_index, remap, ids_remap)

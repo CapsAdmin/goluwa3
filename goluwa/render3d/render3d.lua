@@ -20,6 +20,7 @@ local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local envprobe = import("goluwa/render3d/lighting/envprobe.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
+local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
 local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local skinning = import("goluwa/render3d/animation/skinning.lua")
 local gpu_culling = import("goluwa/render3d/gbuffer/gpu_culling.lua")
@@ -1391,28 +1392,32 @@ local function get_material_upload_key(material)
 	return material.upload_cache_key or material
 end
 
+local CLASSIC_GBUFFER_FEATURES = shader_features.ALL - shader_features.OVERLAYS - shader_features.REFRACTION
+
 function render3d.UploadGBufferConstants()
 	local material = render3d.GetMaterial()
-	local pipelines = render3d.pipelines
+	local name
 
 	if material:WritesFragmentDepth() then
-		if material:HasVertexAnimation() then
-			pipelines.gbuffer_anim_height_map:UploadConstantsBound()
-		else
-			pipelines.gbuffer_height_map:UploadConstantsBound()
-		end
-	elseif material:HasVertexAnimation() then
-		pipelines.gbuffer_anim:UploadConstantsBound()
+		name = material:HasVertexAnimation() and
+			"gbuffer_anim_height_map" or
+			"gbuffer_height_map"
 	else
-		pipelines.gbuffer:UploadConstantsBound()
+		name = material:HasVertexAnimation() and "gbuffer_anim" or "gbuffer"
 	end
 
+	scene_draw.GetClassicPipeline(name, material, CLASSIC_GBUFFER_FEATURES):UploadConstantsBound()
 	render.GetCommandBuffer():SetCullMode(material:GetCullMode())
 end
 
 function render3d.UploadTranslucentConstants(thickness)
 	render3d.translucent_thickness = thickness
-	render3d.translucent_pipeline:UploadConstantsBound()
+	scene_draw.GetClassicPipeline(
+		render3d.translucent_pipeline,
+		render3d.GetMaterial(),
+		render3d.translucent_features,
+		true
+	):UploadConstantsBound()
 	render.GetCommandBuffer():SetCullMode(render3d.GetMaterial():GetCullMode())
 end
 
@@ -1426,13 +1431,15 @@ function render3d.ExtendTranslucentDepthRange(near, far)
 end
 
 function render3d.UploadInstancedGBufferConstants()
-	if render3d.GetMaterial():WritesFragmentDepth() then
-		render3d.pipelines.gbuffer_instanced_height_map:UploadConstantsBound()
-	else
-		render3d.pipelines.gbuffer_instanced:UploadConstantsBound()
-	end
-
-	render.GetCommandBuffer():SetCullMode(render3d.GetMaterial():GetCullMode())
+	local material = render3d.GetMaterial()
+	scene_draw.GetClassicPipeline(
+		material:WritesFragmentDepth() and
+			"gbuffer_instanced_height_map" or
+			"gbuffer_instanced",
+		material,
+		CLASSIC_GBUFFER_FEATURES
+	):UploadConstantsBound()
+	render.GetCommandBuffer():SetCullMode(material:GetCullMode())
 end
 
 function render3d.UploadForwardOverlayConstants()

@@ -1,6 +1,7 @@
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local event = import("goluwa/event.lua")
 local render = import("goluwa/render/render.lua")
+local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
@@ -908,6 +909,7 @@ table.insert(
 		UploadScope = "frame",
 	}
 )
+local CLASSIC_FEATURES = shader_features.TERRAIN + shader_features.PARAMS - shader_features.GRIME + shader_features.REFRACTION
 local SURFACE_VARIANTS = "translucent_surface_multi_draw"
 local MOMENTS_VARIANTS = "translucent_moments_surface_multi_draw"
 
@@ -1050,6 +1052,18 @@ local passes = {
 		OnPreDraw = function(self, cmd)
 			bind_surface(render3d.pipelines.translucent_surface, cmd)
 
+			for _, name in ipairs({"translucent_surface", "translucent_moments_surface"}) do
+				if render3d.HasPipelineVariants(name) then
+					for _, pipeline in pairs(render3d.GetPipelineVariants(name)) do
+						if render3d.IsPipelineReady(pipeline) then
+							if name == "translucent_surface" then bind_surface(pipeline, cmd) end
+
+							pipeline.prepared_frame = system.GetFrameNumber()
+						end
+					end
+				end
+			end
+
 			if render3d.HasPipelineVariants(SURFACE_VARIANTS) then
 				for variant, drawn in pairs(scene_draw.GetDrawnVariants(1)) do
 					if drawn then
@@ -1077,7 +1091,8 @@ local passes = {
 		OnDraw = function(self, cmd)
 			if not translucent_moments.HasWork() then return end
 
-			render3d.translucent_pipeline = render3d.pipelines.translucent_moments_surface
+			render3d.translucent_pipeline = "translucent_moments_surface"
+			render3d.translucent_features = CLASSIC_FEATURES
 			render3d.translucent_scope = "translucent_moments"
 			render3d.translucent_variants = MOMENTS_VARIANTS
 			event.Call("Draw3DTranslucent")
@@ -1150,7 +1165,8 @@ local passes = {
 		OnDraw = function(self, cmd)
 			if not translucent_moments.HasWork() then return end
 
-			render3d.translucent_pipeline = render3d.pipelines.translucent_surface
+			render3d.translucent_pipeline = "translucent_surface"
+			render3d.translucent_features = CLASSIC_FEATURES
 			render3d.translucent_scope = "translucent_accumulate"
 			render3d.translucent_variants = SURFACE_VARIANTS
 			event.Call("Draw3DTranslucent")
@@ -1501,6 +1517,29 @@ do
 
 	for _, pass in ipairs(passes) do
 		sources[pass.Name] = pass
+	end
+
+	local function with_features(source, bits)
+		local pass = table.shallow_copy(source)
+		pass.Fragment = table.shallow_copy(source.Fragment)
+		pass.Fragment.CustomDeclarations = (source.Fragment.CustomDeclarations or "") .. shader_features.GetDefines(bits)
+		return pass
+	end
+
+	for i, pass in ipairs(passes) do
+		if pass.Name == "translucent_surface" or pass.Name == "translucent_moments_surface" then
+			passes[i] = with_features(pass, 0)
+			render3d.RegisterPipelineVariants(
+				pass.Name,
+				{
+					prewarm = {},
+					label = shader_features.GetName,
+					build = function(bits)
+						return with_features(pass, bits)
+					end,
+				}
+			)
+		end
 	end
 
 	local function register(name, build)

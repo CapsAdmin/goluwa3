@@ -58,7 +58,7 @@ local function get_extra_pipeline(extra)
 	return render3d.GetPipelineVariant(extra.name, scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, param_bits))
 end
 
-local function build_base_pass(fragment_shader, enable_vertex_animation, program_source)
+local function build_base_pass(fragment_shader, enable_vertex_animation, program_source, bits)
 	local uniform_buffers = model_pipeline.GetPBRUniformBuffers()
 	table.insert(uniform_buffers, 1, camera_block)
 	return {
@@ -107,6 +107,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 		ColorImageUsage = {"storage"},
 		Fragment = {
 			UniformBuffers = uniform_buffers,
+			CustomDeclarations = shader_features.GetDefines(bits),
 			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. grime_cache.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
 					vec3 get_screen_velocity(vec3 world_pos, vec3 prev_world_pos) {
@@ -185,8 +186,8 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 	}
 end
 
-local function build_instanced_pass(fragment_shader)
-	local pass = build_base_pass(fragment_shader, true)
+local function build_instanced_pass(fragment_shader, bits)
+	local pass = build_base_pass(fragment_shader, true, nil, bits)
 	pass.Name = "gbuffer_instanced"
 	pass.DrawInPrerender = false
 	pass.DontCreateFramebuffers = true
@@ -239,7 +240,7 @@ local multi_draw_block = {
 }
 
 local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vertex, program_source)
-	local pass = build_base_pass(fragment_shader, true, program_source)
+	local pass = build_base_pass(fragment_shader, true, program_source, bits)
 	pass.Name = "gbuffer_multi_draw"
 	pass.DrawInPrerender = false
 	pass.DontCreateFramebuffers = true
@@ -271,7 +272,7 @@ local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vert
 			prev_detail_time_expr = "gbuffer_draw.prev_detail_time",
 		}
 	pass.Fragment.UniformBuffers = {camera_block, multi_draw_block}
-	pass.Fragment.CustomDeclarations = shader_features.GetDefines(bits) .. string.format(
+	pass.Fragment.CustomDeclarations = pass.Fragment.CustomDeclarations .. string.format(
 			"layout(location = %d) flat in uint in_batch;\nlayout(location = %d) flat in uint in_instance;\nlayout(location = %d) flat in uint in_triangle;\n",
 			pass.Vertex.BatchLocation,
 			pass.Vertex.BatchLocation + 1,
@@ -963,23 +964,45 @@ local passes = {}
 for _, write_depth in ipairs({false, true}) do
 	local suffix = write_depth and "_height_map" or ""
 	local fragment_shader = build_ssdm_fragment_shader(write_depth)
-	local fallback = build_base_pass(fragment_shader, false)
-	fallback.Name = "gbuffer" .. suffix
+	local classic = {
+		["gbuffer" .. suffix] = function(bits)
+			return build_base_pass(fragment_shader, false, nil, bits)
+		end,
+		["gbuffer_anim" .. suffix] = function(bits)
+			return build_base_pass(fragment_shader, true, nil, bits)
+		end,
+		["gbuffer_instanced" .. suffix] = function(bits)
+			return build_instanced_pass(fragment_shader, bits)
+		end,
+	}
 
-	if write_depth then
-		fallback.DrawInPrerender = false
-		fallback.DontCreateFramebuffers = true
+	for _, name in ipairs{"gbuffer" .. suffix, "gbuffer_anim" .. suffix, "gbuffer_instanced" .. suffix} do
+		local pass = classic[name](0)
+		pass.Name = name
+
+		if name ~= "gbuffer" then
+			pass.DrawInPrerender = false
+			pass.DontCreateFramebuffers = true
+		end
+
+		list.insert(passes, pass)
+		render3d.RegisterPipelineVariants(
+			name,
+			{
+				prewarm = {},
+				label = shader_features.GetName,
+				build = function(bits)
+					local variant = classic[name](bits)
+					variant.Name = name
+					variant.DrawInPrerender = false
+					variant.DontCreateFramebuffers = true
+					variant.OnDraw = nil
+					variant.OnPreDraw = nil
+					return variant
+				end,
+			}
+		)
 	end
-
-	local fallback_anim = build_base_pass(fragment_shader, true)
-	fallback_anim.Name = "gbuffer_anim" .. suffix
-	fallback_anim.DrawInPrerender = false
-	fallback_anim.DontCreateFramebuffers = true
-	local instanced = build_instanced_pass(fragment_shader)
-	instanced.Name = "gbuffer_instanced" .. suffix
-	list.insert(passes, fallback)
-	list.insert(passes, fallback_anim)
-	list.insert(passes, instanced)
 end
 
 do
@@ -1152,7 +1175,10 @@ for _, extra in ipairs(gbuffer_extras) do
 end
 
 if visibility.enabled then
-	list.insert(passes, software_raster.BuildEmitPass(build_base_pass("void main() {}", false)))
+	list.insert(
+		passes,
+		software_raster.BuildEmitPass(build_base_pass("void main() {}", false, nil, 0))
+	)
 end
 
 return RenderPass.RegisterPass{
