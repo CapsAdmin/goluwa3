@@ -217,7 +217,12 @@ local gi_pass = {
 				block.froxel_size[0] = froxels.width
 				block.froxel_size[1] = froxels.height
 				block.frame = system.GetFrameNumber()
-				block.probe_emitters = froxel_lights.IsActive() and froxel_lights.GetEmitterCount() == 0 and 1 or 0
+				block.probe_emitters = froxel_lights.IsActive() and
+					froxel_lights.GetEmitterCount() == 0 and
+					not media_reference.IsShown()
+					and
+					1 or
+					0
 				write_gi_screen_texture(self, block, "gi_screen_tex")
 				write_water_distance_texture(self, block, "water_distance_tex")
 				local lights = render3d.GetLights()

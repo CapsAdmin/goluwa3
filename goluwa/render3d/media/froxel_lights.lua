@@ -348,7 +348,7 @@ local function update_spread_grid()
 	end
 end
 
-local function uniform()
+local function uniform(get_emitter_count)
 	return {
 		Name = "froxel_lights_data",
 		Block = {
@@ -383,7 +383,7 @@ local function uniform()
 		},
 		Write = function(self, block)
 			block.frame = system.GetFrameNumber() % 65536
-			block.emitter_count = froxel_lights.GetEmitterCount()
+			block.emitter_count = get_emitter_count()
 			block.emitter_candidates = froxel_lights.emitter_candidates:Get()
 			block.emitter_clusters = froxel_lights.emitter_clusters:Get() and 1 or 0
 			block.multiple_scattering = froxel_lights.multiple_scattering:Get() == "octaves" and 1 or 0
@@ -876,7 +876,10 @@ froxel_lights.pass = {
 			end,
 		},
 	},
-	UniformBuffers = {uniform(), scene_hits.GetRadianceCacheUniformBuffer()},
+	UniformBuffers = {
+		uniform(froxel_lights.GetEmitterCount),
+		scene_hits.GetRadianceCacheUniformBuffer(),
+	},
 	DescriptorSets = descriptor_sets(),
 	StorageBuffers = {{binding_index = BINDING_EMITTERS}},
 	OnPreDraw = pre_draw,
@@ -1335,7 +1338,10 @@ froxel_lights.filter_pass = {
 			end,
 		},
 	},
-	UniformBuffers = {uniform(), scene_hits.GetRadianceCacheUniformBuffer()},
+	UniformBuffers = {
+		uniform(froxel_lights.GetEmitterCount),
+		scene_hits.GetRadianceCacheUniformBuffer(),
+	},
 	DescriptorSets = descriptor_sets(),
 	StorageBuffers = {{binding_index = BINDING_EMITTERS}},
 	OnPreDraw = pre_draw,
@@ -1553,7 +1559,10 @@ froxel_lights.spread_pass = {
 		spread_history("toward_history", "toward"),
 		spread_history("single_toward_history", "single_toward"),
 	},
-	UniformBuffers = {uniform(), scene_hits.GetRadianceCacheUniformBuffer()},
+	UniformBuffers = {
+		uniform(froxel_lights.GetEmitterCount),
+		scene_hits.GetRadianceCacheUniformBuffer(),
+	},
 	DescriptorSets = descriptor_sets(),
 	StorageBuffers = {{binding_index = BINDING_EMITTERS}},
 	OnPreDraw = function(self, cmd, frame, desc)
