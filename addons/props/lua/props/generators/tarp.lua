@@ -75,6 +75,11 @@ props.AddGenerator(
 				local hx, hz = bx / 2, bz / 2
 				local radius = 0.04
 				local wave = config.fold_length
+
+				local function fold(along, drop)
+					return sin(along / wave * pi * 2 + street.Noise(along * 0.8, drop * 0.5, seed + 11) * 2) * 0.5 + 0.5
+				end
+
 				surface = function(s, t)
 					local u, v = (t - 0.5) * W, (s - 0.5) * L
 					local ex, ez = max(abs(u) - hx, 0), max(abs(v) - hz, 0)
@@ -101,11 +106,11 @@ props.AddGenerator(
 						out, down = radius, radius + drop - pi / 2 * radius
 					end
 
-					local along = ex >= ez and v or u
-					local hang = min(max(drop - 0.05, 0) / 0.4, 1)
-					local phase = street.Noise(along * 0.8, drop * 0.5, seed + 11) * 2
-					out = out + config.folds * hang * (
-							sin(along / wave * pi * 2 + phase) * 0.5 + 0.5
+					local k = math.clamp(0.5 + (ex - ez) / 0.2, 0, 1)
+					out = out + config.folds * min(max(drop - 0.05, 0) / 0.4, 1) * (
+							fold(v, drop) * k + fold(u, drop) * (
+								1 - k
+							)
 						) + excess * 0.35
 					local y = by + 0.006 - down
 
