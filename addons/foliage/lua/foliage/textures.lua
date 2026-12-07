@@ -1454,7 +1454,7 @@ const vec3 FACE_V[6] = vec3[](vec3(0, 1, 0), vec3(0, 1, 0), vec3(0, 0, -1), vec3
 
 int face_of(vec2 uv, out vec2 st) {
 	vec2 cell = uv * vec2(3.0, 2.0);
-	vec2 tile = min(floor(cell), vec2(2.0, 1.0));
+	vec2 tile = clamp(floor(cell), vec2(0.0), vec2(2.0, 1.0));
 	vec2 local = cell - tile;
 	st = ((local - PAD) / (1.0 - 2.0 * PAD)) * 2.0 - 1.0;
 	return int(tile.y) * 3 + int(tile.x);
