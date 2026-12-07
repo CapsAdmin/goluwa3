@@ -42,6 +42,7 @@ import("lua/props/generators/tissue_box.lua")
 import("lua/props/generators/tree_grate.lua")
 import("lua/props/generators/tree_planter.lua")
 import("lua/props/generators/tube_house.lua")
+import("lua/props/generators/utility_cabinet.lua")
 import("lua/props/generators/water_tank.lua")
 import("lua/props/generators/wheelie_bin.lua")
 props.gallery_blocks = {
