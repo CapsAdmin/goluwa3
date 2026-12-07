@@ -305,10 +305,10 @@ do
 		if not version then
 			version = "v" .. crypto.CRC32(
 					source_version.Get{
-						"goluwa/render3d/material/bake.lua",
-						"goluwa/render3d/material/file.lua",
-						"goluwa/render/texture_compress.lua",
-					} .. get_fragment_source()
+							"goluwa/render3d/material/bake.lua",
+							"goluwa/render3d/material/file.lua",
+							"goluwa/render/texture_compress.lua",
+						} .. get_fragment_source()
 				)
 		end
 
@@ -370,11 +370,13 @@ function material_bake.Render(material, width, height, skip_normal_estimate)
 	render_texel = 1 / width
 	render_normal_estimate = not skip_normal_estimate
 	local micro_detail = material:GetMicroDetailTexture()
+	local detail_color = material:GetDetailColorTexture()
 	local ground_color = material:GetGroundColorTexture()
 	local emissive_multiplier = material:GetEmissiveMultiplier()
 	local specular_multiplier = material:GetSpecularMultiplier()
 	material:SetSpecularMultiplier(1)
 	material:SetMicroDetailTexture(nil)
+	material:SetDetailColorTexture(nil)
 	-- the ground color is sampled at the world position, which the uv space draw does not have
 	material:SetGroundColorTexture(nil)
 	material:SetEmissiveMultiplier(Color(1, 1, 1, 1))
@@ -389,6 +391,7 @@ function material_bake.Render(material, width, height, skip_normal_estimate)
 	render3d.SetMaterial(previous_material)
 	render3d.SetWorldMatrix(previous_world)
 	material:SetMicroDetailTexture(micro_detail)
+	material:SetDetailColorTexture(detail_color)
 	material:SetGroundColorTexture(ground_color)
 	material:SetEmissiveMultiplier(emissive_multiplier)
 	material:SetSpecularMultiplier(specular_multiplier)
@@ -687,9 +690,11 @@ function material_bake.GetKey(material)
 			local value = material[info.get_name](material)
 
 			if type(value) == "table" and value.config then
-				if not value.config.path then return nil end
+				local id = value.config.path or value.config.cache_key
 
-				value = value.config.path .. "|" .. tostring(value.config.srgb)
+				if not id then return nil end
+
+				value = id .. "|" .. tostring(value.config.srgb)
 			end
 
 			parts[#parts + 1] = info.var_name .. "=" .. tostring(value)
