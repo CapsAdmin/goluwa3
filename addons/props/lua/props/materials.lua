@@ -1294,6 +1294,47 @@ do
 	end
 end
 
+do
+	local silt = {seed = 126}
+	local worked = {
+		seed = 127,
+		color = {0.44, 0.38, 0.31},
+		color_dark = {0.33, 0.28, 0.23},
+		color_dry = {0.56, 0.5, 0.43},
+		moisture = 0.6,
+		clod_amount = 0.55,
+		straw = 0.05,
+	}
+	surface("soil", silt, {name = "soil_garden", config = GROUND, surface = "dirt"})
+	surface("soil", worked, {name = "soil_worked", config = GROUND, surface = "dirt"})
+	props.AddMaterial(
+		"soil_bed",
+		{
+			textures = {
+				albedo = {"soil", silt},
+				normal = {"soil", silt},
+				roughness = {"soil", silt},
+				albedo2 = {"soil", worked},
+				normal2 = {"soil", worked},
+				blend = {"soil", silt},
+			},
+			material = {
+				MetallicMultiplier = 0,
+				SpecularMultiplier = 0.5,
+				SurfaceType = "dirt",
+				Grime = 1,
+				Moss = 0.3,
+				TextureCavity = 1,
+				DecalReceiver = projected_decals.RECEIVE_STATIC,
+			},
+		}
+	)
+
+	for _, name in ipairs{"soil_garden", "soil_worked", "soil_bed"} do
+		props.paving[name] = 1
+	end
+end
+
 surface(
 	"plastic",
 	{

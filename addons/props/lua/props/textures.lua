@@ -699,6 +699,115 @@ Surface surface_at(vec2 uv) {
 	}
 )
 textures.AddKind(
+	"soil",
+	{
+		wrap = true,
+		width = 2048,
+		height = 2048,
+		defaults = {
+			color = {0.56, 0.52, 0.46},
+			color_dark = {0.45, 0.41, 0.36},
+			color_dry = {0.66, 0.63, 0.57},
+			color_stone = {0.6, 0.57, 0.52},
+			color_stone2 = {0.48, 0.46, 0.43},
+			color_straw = {0.66, 0.6, 0.46},
+			clods = 18,
+			clod_amount = 0.3,
+			crumbs = 55,
+			crumb_amount = 0.85,
+			grains = 150,
+			grain_amount = 0.85,
+			stones = 30,
+			stone_amount = 0.06,
+			straw = 0.12,
+			moisture = 0.15,
+			blend_soft = 0.3,
+			roughness = 0.9,
+			bump = 0.012,
+		},
+		glsl = [[
+vec2 lump(vec2 uv, float cells, float amount, float seed, out float id) {
+	ivec2 period = ivec2(int(cells));
+	vec2 q = uv * cells + vec2(fbm(uv * 8.0 + seed, ivec2(8), 3), fbm(uv * 8.0 + seed + 7.0, ivec2(8), 3)) * 0.5;
+	vec3 v = voronoi(q, period, 0.9);
+	id = v.z;
+	float on = step(1.0 - amount, fract(v.z * 7.13 + seed));
+	float r = mix(0.3, 0.62, fract(v.z * 3.7 + seed));
+	float squash = 1.0 + 0.25 * gnoise(q * 3.0, period * 3);
+	float d = v.x * squash / r;
+	return vec2(sqrt(max(1.0 - d * d, 0.0)) * on * mix(0.5, 1.0, fract(v.z * 5.3)), on * (1.0 - smoothstep(0.9, 1.15, d)));
+}
+
+float straw_at(vec2 uv) {
+	float cells = 14.0;
+	vec2 g = uv * cells;
+	vec2 c = floor(g);
+	float best = 0.0;
+
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			ivec2 cell = wrap(ivec2(c) + ivec2(x, y), ivec2(14));
+
+			if (hash1(cell + ivec2(31, 17)) > STRAW) continue;
+
+			vec2 center = c + vec2(x, y) + hash2(cell);
+			float angle = hash1(cell + ivec2(5, 9)) * TAU;
+			vec2 dir = vec2(cos(angle), sin(angle)) * mix(0.1, 0.3, hash1(cell + ivec2(3, 3)));
+			float d = segment(g, center - dir, center + dir).x / cells;
+			best = max(best, 1.0 - smoothstep(0.0003, 0.0007, d));
+		}
+	}
+
+	return best;
+}
+
+vec2 blend_at(vec2 uv) {
+	float id;
+	float clod = lump(uv, CLODS, 0.8, 3.0, id).x;
+	float drift = fbm(uv * 5.0 + 21.0, ivec2(5), 4);
+	float grit = gnoise(uv * 700.0, ivec2(700)) * 0.5 + 0.5;
+	return vec2(BLEND_SOFT, clamp(0.5 + clod * 0.2 + drift * 0.15 + (grit - 0.5) * 0.15, 0.0, 1.0));
+}
+
+Surface surface_at(vec2 uv) {
+	float broad = fbm(uv * 3.0, ivec2(3), 5);
+	float wet = clamp(MOISTURE * (0.75 + 0.6 * fbm(uv * 4.0 + 13.0, ivec2(4), 4)), 0.0, 1.0);
+	float clod_id, crumb_id, grain_id, stone_id;
+	vec2 clod = lump(uv, CLODS, CLOD_AMOUNT, 3.0, clod_id);
+	vec2 crumb = lump(uv, CRUMBS, CRUMB_AMOUNT, 11.0, crumb_id);
+	vec2 grain = lump(uv, GRAINS, GRAIN_AMOUNT, 17.0, grain_id);
+	vec2 stone = lump(uv, STONES, STONE_AMOUNT, 23.0, stone_id);
+	float fine = gnoise(uv * 700.0, ivec2(700)) * 0.5 + 0.5;
+	float rough = 0.75 + 0.5 * (gnoise(uv * 260.0, ivec2(260)) * 0.5 + 0.5);
+	float matrix = 0.2 + broad * 0.1 + fine * 0.03 + grain.x * 0.12 * rough;
+	float lumps = max(clod.x * 0.22, crumb.x * 0.14) * rough;
+	float height = max(matrix, 0.2 + broad * 0.1 + lumps);
+	float top = max(clod.y, crumb.y);
+	vec3 albedo = mix(COLOR, COLOR_DARK, clamp(0.3 + broad * 0.7, 0.0, 1.0)) * (0.88 + 0.24 * fine);
+	albedo *= 0.9 + 0.2 * fract((clod.y > 0.5 ? clod_id : crumb_id) * 13.1) * top;
+	albedo = mix(albedo, COLOR_DRY, lumps * (1.0 - wet) * 0.7);
+	float roughness = ROUGHNESS;
+
+	if (stone.x > 0.0) {
+		vec3 rock = mix(COLOR_STONE, COLOR_STONE2, fract(stone_id * 17.7)) * (0.85 + 0.25 * gnoise(uv * 500.0 + stone_id * 9.0, ivec2(500)));
+		float cover = smoothstep(0.0, 0.2, stone.x);
+		albedo = mix(albedo, rock, cover);
+		height = max(height, 0.3 + stone.x * 0.4);
+		roughness = mix(roughness, 0.72, cover);
+	}
+
+	float straw = straw_at(uv);
+	albedo = mix(albedo, COLOR_STRAW * (0.85 + 0.3 * fine), straw * 0.8);
+	height += straw * 0.05;
+	float damp = wet * (0.55 + 0.45 * (1.0 - top));
+	albedo *= mix(1.0, 0.62, damp);
+	roughness -= damp * 0.28;
+	return surface(albedo, 1.0, height, roughness, 0.0);
+}
+]],
+	}
+)
+textures.AddKind(
 	"plaster",
 	{
 		wrap = true,
