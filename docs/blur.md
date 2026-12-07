@@ -1,6 +1,6 @@
 # Blur
 
-`goluwa/render/blur.lua` is the shared linear blur: a Gaussian pyramid whose level widths are known exactly, so any radial point spread that is a positive mix of Gaussians (power laws, the CIE glare function, a lens PSF, one Gaussian of any width) is a set of weights per level. Edge-aware filters (denoisers, bilateral upsamples) are not linear and do not belong here.
+`goluwa/render/blur.lua` is the shared linear blur: a Gaussian pyramid whose level widths are known exactly, so any radial point spread that is a positive mix of Gaussians (power laws, the CIE glare function, a lens PSF, one Gaussian of any width) is a set of weights per level. Edge-aware filters (denoisers, bilateral upsamples) are not linear and do not belong here; they share their plane and normal weights through `glsl_common.GetEdgeWeightsGLSL()`.
 
 ## Pieces
 
