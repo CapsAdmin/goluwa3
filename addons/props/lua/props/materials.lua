@@ -932,7 +932,7 @@ end
 
 props.paving = {}
 props.paving_grid = {}
-local TILE_SIZE = {paving_square_grey = 0.15, paving_bluestone = 0.6}
+local TILE_SIZE = {paving_square_grey = 0.15, paving_bluestone = 0.6, paving_hex_grey = 0.25}
 
 for name, paving in pairs{
 	paving_fan_grey = {seed = 41},
@@ -1050,6 +1050,25 @@ for name, paving in pairs{
 		veins = 0.7,
 		roughness = 0.7,
 		grime = 0.3,
+	},
+	paving_hex_grey = {
+		seed = 54,
+		style = 7,
+		tiles = 7,
+		rows = 4,
+		color = {0.42, 0.42, 0.41},
+		color_chip = {0.55, 0.54, 0.52},
+		color_chip2 = {0.32, 0.32, 0.31},
+		color_chip3 = {0.66, 0.65, 0.62},
+		color_grime = {0.3, 0.3, 0.28},
+		chips = 0.6,
+		chip_size = 0.9,
+		small = 420,
+		large = 150,
+		groove = 0.0035,
+		variation = 2.5,
+		roughness = 0.92,
+		grime = 0.5,
 	},
 	paving_square_grey = {
 		seed = 45,

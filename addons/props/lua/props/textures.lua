@@ -371,6 +371,19 @@ vec2 octagon_cell(vec2 q) {
 }
 #endif
 
+#if STYLE == 7
+vec3 hex_cell(vec2 uv) {
+	const vec2 s = vec2(1.0, 1.7320508);
+	vec2 q = uv * vec2(TILES, ROWS * s.y);
+	vec4 c = floor(vec4(q, q - vec2(0.5, 0.8660254)) / s.xyxy) + 0.5;
+	vec4 h = vec4(q - c.xy * s, q - (c.zw + 0.5) * s);
+	vec4 pick = dot(h.xy, h.xy) < dot(h.zw, h.zw) ? vec4(h.xy, c.xy) : vec4(h.zw, c.zw + 0.5);
+	vec2 a = abs(pick.xy);
+	float edge = 0.5 - max(a.x, dot(a, vec2(0.5, 0.8660254)));
+	return vec3(edge / TILES, mod(pick.z * 2.0, TILES * 2.0), mod(pick.w * 2.0, ROWS * 2.0));
+}
+#endif
+
 #if STYLE == 6
 vec3 paver_cell(vec2 uv) {
 	float length_ = PAVER.x;
@@ -397,6 +410,11 @@ Surface surface_at(vec2 uv) {
 	vec2 tile = paver.yz;
 	vec2 p = vec2(0.5);
 	vec2 cell = vec2(paver.x, paver.y * 31.0 + paver.z);
+#elif STYLE == 7
+	vec3 hex = hex_cell(uv);
+	vec2 tile = hex.yz;
+	vec2 p = vec2(0.5);
+	vec2 cell = vec2(hex.x, hex.y * 31.0 + hex.z);
 #elif STYLE == 0 || STYLE == 2
 	vec2 p = MIRROR ? abs(uv - 0.5) * 2.0 : fract(uv);
 	vec2 tile = MIRROR ? step(vec2(0.5), uv) : vec2(0.0);
