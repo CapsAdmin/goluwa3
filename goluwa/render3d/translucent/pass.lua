@@ -452,8 +452,23 @@ local passes = {
 				int refraction_ray_channel[MAX_REFRACTION_RAYS];
 				float refraction_ray_weight[MAX_REFRACTION_RAYS];
 
-				// the environment and scene traces are left to the caller (env_weight, refraction_ray_*), so each has one call site
-				vec3 get_refracted_background(int channel, vec3 surface_pos, vec3 exit_pos, vec3 exit_normal, vec3 dir, float reach, float roughness, out float env_weight) {
+				const int MAX_SCREEN_READS = 12;
+				int screen_read_count = 0;
+				vec2 screen_read_uv[MAX_SCREEN_READS];
+				float screen_read_blur[MAX_SCREEN_READS];
+				vec3 screen_read_scale[MAX_SCREEN_READS];
+				int screen_read_channel[MAX_SCREEN_READS];
+
+				void queue_screen_read(int channel, vec2 uv, float blur_pixels, vec3 scale) {
+					screen_read_uv[screen_read_count] = uv;
+					screen_read_blur[screen_read_count] = blur_pixels;
+					screen_read_scale[screen_read_count] = scale;
+					screen_read_channel[screen_read_count] = channel;
+					screen_read_count++;
+				}
+
+				// the environment, scene traces and screen reads are left to the caller (env_weight, refraction_ray_*, screen_read_*), so each has one call site
+				void queue_refracted_background(int channel, vec3 surface_pos, vec3 exit_pos, vec3 exit_normal, vec3 dir, float reach, float roughness, out float env_weight) {
 					vec3 hash_state = pcg3d_unorm(uvec3(uvec2(gl_FragCoord.xy), uint(lighting_data.time * 60.0)));
 					float spin = hash_state.x;
 					float jitter = hash_state.y;
@@ -463,7 +478,6 @@ local passes = {
 					int samples = roughness < 0.04 ? 1 : 4;
 					vec3 tangent = normalize(cross(dir, abs(dir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
 					vec3 bitangent = cross(dir, tangent);
-					vec3 sum = vec3(0.0);
 					float weight = 1.0 / float(samples);
 
 					float to_absolute = 1.0 / get_pre_exposure();
@@ -512,9 +526,8 @@ local passes = {
 						if (!screen_refraction_trace(surface_pos, exit_pos, ray_dir, reach, jitter, uv, travel)) {
 							float outside = length(uv - clamp(uv, vec2(0.0), vec2(1.0)));
 							float edge_blur = 1.0 + outside * lighting_data.render_size.y * 0.25;
-							vec3 edge = refraction_background(clamp(uv, vec2(0.0), vec2(1.0)), edge_blur) * to_absolute;
 							float far_outside = smoothstep(0.5, 2.0, outside);
-							sum += edge * ((1.0 - far_outside) * weight);
+							queue_screen_read(channel, clamp(uv, vec2(0.0), vec2(1.0)), edge_blur, vec3((1.0 - far_outside) * weight * to_absolute));
 							env_weight += far_outside * weight;
 							continue;
 						}
@@ -525,10 +538,8 @@ local passes = {
 
 						if (samples > 1) blur_pixels *= 0.5;
 
-						sum += refraction_background(uv, blur_pixels) * through_tint * (to_absolute * weight);
+						queue_screen_read(channel, uv, blur_pixels, through_tint * (to_absolute * weight));
 					}
-
-					return sum;
 				}
 
 				void main() {
@@ -752,7 +763,6 @@ local passes = {
 								exit_dir = normalize(I + T - refract(I, facing_N, eta));
 							}
 
-							vec3 channel_background = vec3(0.0);
 							channel_exit_dir[channel] = exit_dir;
 							channel_env[channel] = 0.0;
 
@@ -768,15 +778,17 @@ local passes = {
 									reach = 3.0 * max(distance(lighting_data.camera_position.xyz, scene_pos) - surface_distance, 0.0) + 0.5;
 								}
 
-								channel_background = get_refracted_background(channel, world_pos, exit_pos, exit_outward, exit_dir, reach, refraction_roughness, channel_env[channel]);
+								queue_refracted_background(channel, world_pos, exit_pos, exit_outward, exit_dir, reach, refraction_roughness, channel_env[channel]);
 							} else {
 								vec2 slope = (lighting_data.view * vec4(N - facing_N, 0.0)).xy;
 								vec2 uv = clamp(screen_uv + vec2(slope.x, -slope.y) * (ior - 1.0), vec2(0.0), vec2(1.0));
-								float blur_pixels = refraction_roughness * lighting_data.render_size.y * 0.05;
-								channel_background = refraction_background(uv, blur_pixels) / get_pre_exposure();
+								queue_screen_read(channel, uv, refraction_roughness * lighting_data.render_size.y * 0.05, vec3(1.0 / get_pre_exposure()));
 							}
+						}
 
-							channel_known[channel] = channel_background;
+						for (int i = 0; i < screen_read_count; i++) {
+							int c = screen_read_channel[i];
+							channel_known[c] += refraction_background(screen_read_uv[i], screen_read_blur[i]) * screen_read_scale[i];
 						}
 					}
 
