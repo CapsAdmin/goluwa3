@@ -1345,6 +1345,270 @@ end
 
 do
 	local shape = {
+		seed = 29,
+		leaf_count = 9,
+		leaf_length = 0.22,
+		leaf_width = 0.55,
+		shape_base = 0.7,
+		shape_tip = 0.9,
+		leaf_angle = 1.1,
+		leaf_angle_variation = 0.25,
+		teeth = 0.4,
+		serration = 0.3,
+		petiole = 0.02,
+		twig_length = 0.85,
+		twig_bend = 0.25,
+		veins = 6,
+	}
+	add(
+		"weed_leaves",
+		{
+			textures = {
+				albedo = {
+					"leaves",
+					merge(
+						shape,
+						{
+							color_dark = {0.12, 0.27, 0.06},
+							color_light = {0.3, 0.5, 0.12},
+							color_vein = {0.34, 0.5, 0.18},
+							color_variation = {0.36, 0.46, 0.12},
+							variation = 0.12,
+						}
+					),
+				},
+				normal = {"leaves", shape},
+				roughness = {"leaves", shape},
+				transmission = {"leaves", shape},
+			},
+			material = leaves{DiffuseTransmission = 0.45},
+		}
+	)
+end
+
+do
+	add(
+		"herb_stem",
+		bark{
+			seed = 51,
+			style = 4,
+			color_bark = {0.26, 0.36, 0.14},
+			color_ridge = {0.34, 0.44, 0.2},
+			color_crack = {0.16, 0.22, 0.08},
+			lichen = 0,
+			bump = 0.004,
+		}
+	)
+	add(
+		"herb_stem_red",
+		bark{
+			seed = 52,
+			style = 4,
+			color_bark = {0.42, 0.16, 0.14},
+			color_ridge = {0.5, 0.26, 0.2},
+			color_crack = {0.24, 0.08, 0.07},
+			lichen = 0,
+			bump = 0.004,
+		}
+	)
+
+	local function leafy(name, shape, colors, extra)
+		add(
+			name,
+			{
+				textures = {
+					albedo = {"leaves", merge(shape, colors)},
+					normal = {"leaves", shape},
+					roughness = {"leaves", shape},
+					transmission = {"leaves", shape},
+				},
+				material = leaves(extra),
+			}
+		)
+	end
+
+	leafy(
+		"bidens_leaves",
+		{
+			seed = 53,
+			leaf_count = 5,
+			leaf_length = 0.3,
+			leaf_width = 0.36,
+			shape_base = 0.8,
+			shape_tip = 1.1,
+			leaf_angle = 0.9,
+			teeth = 0.5,
+			serration = 0.5,
+			petiole = 0.03,
+			twig_length = 0.75,
+			veins = 6,
+		},
+		{
+			color_dark = {0.1, 0.24, 0.06},
+			color_light = {0.26, 0.44, 0.12},
+			color_vein = {0.3, 0.44, 0.14},
+		},
+		{DiffuseTransmission = 0.45}
+	)
+	leafy(
+		"ageratum_leaves",
+		{
+			seed = 54,
+			leaf_count = 6,
+			leaf_length = 0.3,
+			leaf_width = 0.6,
+			shape_base = 0.6,
+			shape_tip = 0.8,
+			leaf_angle = 1.1,
+			teeth = 0.3,
+			serration = 0.3,
+			petiole = 0.05,
+			twig_length = 0.7,
+			veins = 5,
+			roughness = 0.72,
+		},
+		{
+			color_dark = {0.16, 0.3, 0.08},
+			color_light = {0.34, 0.5, 0.16},
+			color_vein = {0.38, 0.52, 0.2},
+		},
+		{DiffuseTransmission = 0.4}
+	)
+	leafy(
+		"amaranth_leaves",
+		{
+			seed = 55,
+			leaf_count = 5,
+			leaf_length = 0.36,
+			leaf_width = 0.55,
+			shape_base = 0.7,
+			shape_tip = 0.7,
+			leaf_angle = 1,
+			petiole = 0.08,
+			twig_length = 0.7,
+			veins = 6,
+			roughness = 0.45,
+		},
+		{
+			color_dark = {0.08, 0.2, 0.05},
+			color_light = {0.2, 0.36, 0.08},
+			color_vein = {0.45, 0.2, 0.16},
+		},
+		{DiffuseTransmission = 0.4}
+	)
+	leafy(
+		"mimosa_leaves",
+		{
+			seed = 56,
+			leaf_count = 9,
+			leaf_length = 0.28,
+			leaf_width = 0.34,
+			shape_base = 1,
+			shape_tip = 1,
+			leaf_angle = 1.3,
+			petiole = 0.01,
+			twig_length = 0.9,
+			veins = 1,
+			vein_depth = 0.2,
+		},
+		{
+			color_dark = {0.1, 0.24, 0.06},
+			color_light = {0.24, 0.42, 0.12},
+			color_vein = {0.3, 0.42, 0.16},
+		},
+		{DiffuseTransmission = 0.45}
+	)
+
+	local function blooms(name, config, tint)
+		add(
+			name,
+			{
+				textures = {
+					albedo = {"panicle", config},
+					normal = {"panicle", config},
+					roughness = {"panicle", config},
+					transmission = {"panicle", config},
+				},
+				material = leaves{DiffuseTransmission = 0.5, TransmissionColor = tint},
+			}
+		)
+	end
+
+	blooms(
+		"bidens_flowers",
+		{
+			seed = 57,
+			branches = 4,
+			branch_length = 0.3,
+			node_spacing = 0.12,
+			flower_radius = 0.07,
+			bud_radius = 0.02,
+			bloom = 0.8,
+			color_stem = {0.26, 0.36, 0.14},
+			color_bud = {0.4, 0.5, 0.2},
+			color_petal = {0.96, 0.96, 0.92},
+			color_petal_edge = {1, 1, 0.97},
+			color_center = {0.9, 0.7, 0.1},
+		},
+		Color(1.1, 1.1, 1, 1)
+	)
+	blooms(
+		"ageratum_flowers",
+		{
+			seed = 58,
+			branches = 8,
+			branch_length = 0.3,
+			node_spacing = 0.04,
+			flower_radius = 0.035,
+			bud_radius = 0.02,
+			bloom = 0.95,
+			color_stem = {0.3, 0.38, 0.16},
+			color_bud = {0.6, 0.58, 0.72},
+			color_petal = {0.72, 0.7, 0.88},
+			color_petal_edge = {0.86, 0.85, 0.96},
+			color_center = {0.66, 0.64, 0.82},
+		},
+		Color(0.9, 0.9, 1.15, 1)
+	)
+	blooms(
+		"amaranth_spikes",
+		{
+			seed = 59,
+			branches = 6,
+			branch_length = 0.4,
+			node_spacing = 0.018,
+			flower_radius = 0.02,
+			bud_radius = 0.016,
+			bloom = 0,
+			color_stem = {0.3, 0.38, 0.14},
+			color_bud = {0.42, 0.5, 0.2},
+		},
+		Color(0.9, 1.1, 0.5, 1)
+	)
+	blooms(
+		"mimosa_flowers",
+		{
+			seed = 60,
+			branches = 3,
+			branch_length = 0.2,
+			node_spacing = 0.15,
+			flower_radius = 0.06,
+			bud_radius = 0.03,
+			bloom = 0.8,
+			stamens = 1,
+			color_stem = {0.3, 0.3, 0.14},
+			color_bud = {0.85, 0.55, 0.75},
+			color_petal = {0.95, 0.6, 0.85},
+			color_petal_edge = {1, 0.75, 0.92},
+			color_center = {0.9, 0.5, 0.78},
+			color_stamen = {0.98, 0.65, 0.88},
+		},
+		Color(1.15, 0.85, 1, 1)
+	)
+end
+
+do
+	local shape = {
 		seed = 30,
 		single = 1,
 		shape_base = 0.6,

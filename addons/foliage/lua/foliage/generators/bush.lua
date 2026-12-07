@@ -71,3 +71,28 @@ foliage.AddGenerator(
 )
 foliage.AddPreset("plants", "bush_a", "bush", {seed = 1})
 foliage.AddPreset("plants", "bush_b", "bush", {seed = 2})
+foliage.AddPreset(
+	"plants",
+	"weed_bush",
+	"bush",
+	{
+		seed = 3,
+		height = {0.5, 0.85},
+		trunk_radius = 0.008,
+		lean = {20, 50},
+		stems = 9,
+		stem_spread = 0.2,
+		leaves = trees.leaves{
+			material = "weed_leaves",
+			level = 1,
+			density = 10,
+			start = 0.05,
+			size = {0.2, 0.3},
+			bend = 0.6,
+			lift = 0.4,
+			sky_facing = 0.7,
+			sky_outward = 1.4,
+			hull = true,
+		},
+	}
+)

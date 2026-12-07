@@ -269,6 +269,28 @@ foliage.AddGenerator(
 )
 foliage.AddPreset("plants", "dong_a", "dong", {seed = 1})
 foliage.AddPreset("plants", "dong_b", "dong", {seed = 2})
+foliage.AddPreset(
+	"plants",
+	"taro_wild",
+	"dong",
+	{
+		seed = 5,
+		leaves = {4, 7},
+		radius = 0.12,
+		stalk_length = {0.35, 0.75},
+		stalk_radius = 0.009,
+		lean = {10, 35},
+		hinge = {40, 80},
+		blade_length = {0.42, 0.62},
+		blade_width = 0.95,
+		blade_shape = 0.9,
+		blade_bias = 0.4,
+		fold = -6,
+		curl = 10,
+		droop = 0.2,
+		tears = 1,
+	}
+)
 
 do
 	local GREENS = {

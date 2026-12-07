@@ -37,6 +37,7 @@ import("lua/foliage/generators/reeds.lua")
 import("lua/foliage/generators/rocks.lua")
 import("lua/foliage/generators/stump.lua")
 import("lua/foliage/generators/tree_lights.lua")
+import("lua/foliage/generators/weed.lua")
 import("lua/foliage/generators/willow.lua")
 foliage.gallery_blocks = {
 	{category = "grass", spacing = 1.6, columns = 10},
