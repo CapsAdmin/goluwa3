@@ -106,8 +106,9 @@ props.AddGenerator(
 			end
 
 			local cover = rounded_rect(w1 + 0.05, d1 + 0.05, R + 0.025)
-			lid:Extrude(cover, 0.035, 0.012, 0.5)
-			loft(lid, cover, -0.04, cover, 0)
+			local lid_bevel = 0.012
+			lid:Extrude(cover, 0.035, lid_bevel, 0.5)
+			loft(lid, cover, -0.04, cover, lid_bevel)
 			lid:Box(0, 0.035, -(d1 + 0.05) / 2 + 0.05, w1 * 0.5, 0.02, 0.06, 0.008, 0.5)
 			local reach = (d1 + 0.05) / 2
 			local handle = MeshBuilder.RoundCorners(
@@ -131,13 +132,13 @@ props.AddGenerator(
 			if config.lid ~= 0 then
 				local a = rad(config.lid)
 				local c, s = cos(a), sin(a)
-				local hinge_z = back + reach
+				local hinge_y, hinge_z = H - 0.04, back + reach
 				local vertices = lid.vertices
 
 				for i = 0, lid:GetVertexCount() - 1 do
 					local p, n = vertices[i].position, vertices[i].normal
-					local y, z = p[1] - H, p[2] - hinge_z
-					p[1], p[2] = H + y * c - z * s, hinge_z + y * s + z * c
+					local y, z = p[1] - hinge_y, p[2] - hinge_z
+					p[1], p[2] = hinge_y + y * c - z * s, hinge_z + y * s + z * c
 					y, z = n[1], n[2]
 					n[1], n[2] = y * c - z * s, y * s + z * c
 				end
