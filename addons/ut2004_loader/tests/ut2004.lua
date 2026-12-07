@@ -1,0 +1,117 @@
+local T = import("test/environment.lua")
+local units = import("lua/ut2004_loader/units.lua")
+local game = import("lua/ut2004_loader/game.lua")
+local ut_scene = import("lua/ut2004_loader/scene.lua")
+local model = import("lua/ut2004_loader/model.lua")
+local static_mesh = import("lua/ut2004_loader/static_mesh.lua")
+local ut_material = import("lua/ut2004_loader/material.lua")
+local ut_texture = import("lua/ut2004_loader/texture.lua")
+
+T.Test("ut2004 rotator yaw of a quarter turn faces unreal +y, which is engine +x", function()
+	local t = units.ToEngineTransform(
+		units.ActorTransform{
+			Location = {x = 100, y = 200, z = 300},
+			Rotation = {pitch = 0, yaw = 16384, roll = 0},
+		}
+	)
+	T(t.position.x)["~"](200 * units.SCALE)
+	T(t.position.z)["~"](-100 * units.SCALE)
+	T(t.rotation:GetForward().x)["~"](1)
+end)
+
+T.Test("ut2004 PrePivot is subtracted in the scaled and rotated frame", function()
+	local m = units.ActorTransform{
+		Location = {x = 0, y = 0, z = 0},
+		Rotation = {pitch = 0, yaw = 16384, roll = 0},
+		DrawScale = 2,
+		PrePivot = {x = 10, y = 0, z = 0},
+	}
+	T(m[4][1])["~"](0)
+	T(m[4][2])["~"](-20)
+end)
+
+local function front_facing_ratio(submeshes)
+	local front, back = 0, 0
+
+	for _, s in ipairs(submeshes) do
+		for i = 0, s.index_count - 3, 3 do
+			local a, b, c = s.vertices[s.indices[i]], s.vertices[s.indices[i + 1]], s.vertices[s.indices[i + 2]]
+			local x1, y1, z1 = b.position[0] - a.position[0], b.position[1] - a.position[1], b.position[2] - a.position[2]
+			local x2, y2, z2 = c.position[0] - a.position[0], c.position[1] - a.position[1], c.position[2] - a.position[2]
+			-- engine front faces have cross(b - a, c - a) against the normal (see shapes.BuildPlane)
+			local d = (
+					y1 * z2 - z1 * y2
+				) * a.normal[0] + (
+					z1 * x2 - x1 * z2
+				) * a.normal[1] + (
+					x1 * y2 - y1 * x2
+				) * a.normal[2]
+
+			if d < 0 then front = front + 1 elseif d > 0 then back = back + 1 end
+		end
+	end
+
+	return front / math.max(front + back, 1)
+end
+
+T.Test("ut2004 DM-Rankin level, bsp, static meshes and materials decode", function()
+	if not game.FindMap("DM-Rankin") then
+		return T.Unavailable("Unreal Tournament 2004 is not installed")
+	end
+
+	local pkg = game.LoadPackage("DM-Rankin")
+	local level = ut_scene.ReadLevel(pkg)
+	T(#level.actors)[">"](1000)
+	T(level.model.object_name)["=="]("Model1")
+	local bsp = model.Read(pkg, level.model)
+	T(bsp.node_count)["=="](2814)
+	T(bsp.surf_count)["=="](1650)
+	T(front_facing_ratio(model.BuildSubmeshes(bsp, function()
+		return 256, 256
+	end)))[">"](0.98)
+	local meshes = 0
+
+	for _, export in ipairs(level.actors) do
+		local props = pkg:ReadExport(export)
+
+		if export.class_name == "StaticMeshActor" and props.StaticMesh then
+			local mesh_pkg, mesh_export = game.ResolveObject(pkg, props.StaticMesh)
+			local mesh = static_mesh.Read(mesh_pkg, mesh_export)
+			T(front_facing_ratio(static_mesh.BuildSubmeshes(mesh)))[">"](0.98)
+			T(#mesh.materials)[">="](#mesh.sections)
+			meshes = meshes + 1
+
+			if meshes >= 20 then break end
+		end
+	end
+
+	T(meshes)["=="](20)
+	local desc = ut_material.Describe(game.ResolveObject(pkg, bsp.surfs[0].material))
+	T(desc.texture ~= nil)["=="](true)
+	local decoded = ut_texture.Decode(desc.texture.pkg, desc.texture.export)
+	T(decoded.width)["=="](desc.usize)
+	T(decoded.mip_info[#decoded.mip_info].offset + decoded.mip_info[#decoded.mip_info].size)["=="](decoded.data_size)
+end)
+
+T.Test("ut2004 struct arrays with a short stored size are read to their end", function()
+	if not game.FindMap("ONS-Adara") then
+		return T.Unavailable("Unreal Tournament 2004 is not installed")
+	end
+
+	local pkg = game.LoadPackage("ONS-Adara")
+
+	for _, export in ipairs(pkg:FindExports("ONSPowerLinkOfficialSetup")) do
+		T(pkg:ReadExport(export).Location ~= nil)["=="](true)
+	end
+end)
+
+T.Test("ut2004 a one element struct array a byte short leaves the static mesh data aligned", function()
+	if not game.FindMap("AS-Junkyard") then
+		return T.Unavailable("Unreal Tournament 2004 is not installed")
+	end
+
+	local pkg = game.LoadPackage("AS-Junkyard")
+	local mesh = static_mesh.Read(pkg, pkg:FindExport("vehiclespawn", "StaticMesh"))
+	T(#mesh.sections)["=="](1)
+	T(#static_mesh.BuildSubmeshes(mesh))["=="](1)
+end)
