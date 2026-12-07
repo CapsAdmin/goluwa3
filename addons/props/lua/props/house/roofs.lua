@@ -252,7 +252,7 @@ function roofs.Add(h, kind)
 
 			for j = 1, 9 do
 				local x, y = arch(j / 10)
-				h.Mesh("plastic_blue"):Box(x * 1.05, y + 0.065, z, 0.035, 0.018, 0.035, 0.006, 0.5)
+				h.Mesh("plastic_blue"):Box(x * 1.05, y + 0.026, z, 0.035, 0.018, 0.035, 0.006, 0.5)
 			end
 		end
 
@@ -284,7 +284,7 @@ function roofs.Add(h, kind)
 		m.canopy:Patch(24, 1, function(a, t)
 			local x, y = arch(a)
 			local z = z_front + (z_back - z_front) * t
-			return x * 1.05, y + 0.045, z, a, t
+			return x * 1.05, y + 0.018, z, a, t
 		end)
 
 		return {y = top, z0 = z1 + 0.5, z1 = D - 3.5}
