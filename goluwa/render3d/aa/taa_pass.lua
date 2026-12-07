@@ -224,7 +224,8 @@ return RenderPass.RegisterPass{
 				if (medium.x > 0.0) {
 					vec4 medium_clip = inputs_data.prev_projection * inputs_data.prev_view * vec4(inputs_data.camera_position + get_view_ray(uv) * medium.y, 1.0);
 					motion = mix(motion, uv - (medium_clip.xy / medium_clip.w * 0.5 + 0.5), medium.x);
-					view_depth = mix(view_depth, medium.y * -normalize(get_view_pos(uv, 0.5)).z, medium.x);
+					// parallax goes with the inverse depth, so this is the depth that moves like the mixed motion
+					view_depth = 1.0 / mix(1.0 / view_depth, 1.0 / (medium.y * -normalize(get_view_pos(uv, 0.5)).z), medium.x);
 
 					if (medium.x > 0.5) expected_depth = -1.0;
 				}
