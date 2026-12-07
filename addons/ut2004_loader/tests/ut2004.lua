@@ -160,3 +160,91 @@ T.Test("ut2004 shaders and combiners describe their masks as expressions", funct
 	T(desc.node.mask ~= nil)["=="](true)
 	T(desc.texture ~= nil)["=="](true)
 end)
+
+T.Test("ut2004 sky zones are placed around the playable area and their painted sky is kept apart", function()
+	if not game.FindMap("DM-Rankin") then
+		return T.Unavailable("Unreal Tournament 2004 is not installed")
+	end
+
+	local sky = import("lua/ut2004_loader/sky.lua")
+	local pkg = game.LoadPackage("DM-Rankin")
+	local level = ut_scene.ReadLevel(pkg)
+	local bsp = model.Read(pkg, level.model)
+
+	local function describe(ref_pkg, ref)
+		local desc_pkg, export = game.ResolveObject(ref_pkg, ref)
+		return export and ut_material.Describe(desc_pkg, export)
+	end
+
+	local placements, zones = sky.Find(
+		pkg,
+		level.actors,
+		bsp,
+		{},
+		{
+			material = function(ref)
+				local desc = describe(pkg, ref)
+				return desc ~= nil and sky.IsAtmosphere(desc)
+			end,
+			bounds = function(export, props)
+				local mesh_pkg, mesh_export = game.ResolveObject(pkg, props.StaticMesh)
+
+				if not mesh_export then return nil end
+
+				local mesh = static_mesh.Read(mesh_pkg, mesh_export)
+				local m = units.ActorTransform(props)
+				local min, max = {}, {}
+
+				for c = 1, 3 do
+					local a = mesh.min[1] * m[1][c] + mesh.min[2] * m[2][c] + mesh.min[3] * m[3][c] + m[4][c]
+					local b = mesh.max[1] * m[1][c] + mesh.max[2] * m[2][c] + mesh.max[3] * m[3][c] + m[4][c]
+					min[c], max[c] = math.min(a, b), math.max(a, b)
+				end
+
+				return min, max
+			end,
+			actor = function(export, props)
+				local mesh_pkg, mesh_export = game.ResolveObject(pkg, props.StaticMesh)
+
+				if not mesh_export then return false end
+
+				local mesh = static_mesh.Read(mesh_pkg, mesh_export)
+				return not sky.IsAtmosphere(describe(mesh_pkg, mesh.materials[1]))
+			end,
+		}
+	)
+	local placement = assert(placements[10])
+	local sky_meshes = {}
+
+	for export, zone in pairs(zones) do
+		local props = pkg:ReadExport(export)
+
+		if zone == 10 and props.StaticMesh then
+			sky_meshes[pkg:GetObjectPath(props.StaticMesh):match("[^.]+$")] = true
+		end
+	end
+
+	-- the tree line cards stand in the void around the sky camera, cut out shapes named after the sky: scenery
+	T(sky_meshes.sepsky1)["=="](true)
+	local mesh_pkg = game.LoadPackage("XceptOne")
+	T(
+		sky.IsAtmosphere(ut_material.Describe(mesh_pkg, mesh_pkg:FindExportByPath("SeppukuA.SepSkyFrontA")))
+	)["=="](false)
+	local ring_pkg = game.LoadPackage("skyline-epic")
+	T(
+		sky.IsAtmosphere(ut_material.Describe(ring_pkg, ring_pkg:FindExportByPath("sky-goo.skyline-skyring")))
+	)["=="](true)
+	-- the tree line cards are miniatures next to the sky camera (their pivots are far away in the void), so they are
+	-- scaled up a lot to stand around the map, and the sky camera is at the players' eyes
+	T(placement.scale)[">"](20)
+	local _, _, z = placement:Transform(placement.origin[1], placement.origin[2], placement.origin[3])
+	T(z)[">"](-1000)
+	local submeshes, backdrop = model.BuildSubmeshes(bsp, function()
+		return 256, 256
+	end, placements)
+	T(#backdrop)[">"](0)
+
+	for _, polygon in ipairs(backdrop) do
+		T(polygon.zone)["=="](10)
+	end
+end)

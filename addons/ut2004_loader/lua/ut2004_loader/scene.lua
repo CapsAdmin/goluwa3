@@ -11,6 +11,8 @@ local units = import("lua/ut2004_loader/units.lua")
 local model = import("lua/ut2004_loader/model.lua")
 local static_mesh = import("lua/ut2004_loader/static_mesh.lua")
 local terrain = import("lua/ut2004_loader/terrain.lua")
+local sky = import("lua/ut2004_loader/sky.lua")
+local backdrop = import("lua/ut2004_loader/backdrop.lua")
 local ut_material = import("lua/ut2004_loader/material.lua")
 local ut_texture = import("lua/ut2004_loader/texture.lua")
 local ut_scene = {}
@@ -95,6 +97,21 @@ function ut_scene.Load(map, options)
 	startup.Begin("ut2004 level parse")
 	local pkg = assert(game.LoadPackage(map.name))
 	local level = ut_scene.ReadLevel(pkg)
+	local bsp = level.model and model.Read(pkg, level.model)
+	local terrains = {}
+
+	for _, export in ipairs(level.actors) do
+		if export.class_name == "TerrainInfo" then
+			local ok, data = pcall(terrain.Read, pkg, export)
+
+			if ok then
+				terrains[#terrains + 1] = {export = export, data = data}
+			else
+				logf("ut2004: failed to read terrain %s: %s\n", export.object_name, tostring(data))
+			end
+		end
+	end
+
 	startup.End("ut2004 level parse")
 	scene.Clear()
 	local root = Entity.New{Name = map.name, Parent = options.parent}
@@ -154,17 +171,121 @@ function ut_scene.Load(map, options)
 		return materials[key] or nil
 	end
 
+	local meshes = {}
+
+	local function get_mesh(props)
+		local mesh_pkg, mesh_export, missing_name = game.ResolveObject(pkg, props.StaticMesh)
+
+		if not mesh_export then
+			if missing_name then missing[missing_name] = true end
+
+			return nil
+		end
+
+		if meshes[mesh_export] == nil then
+			local ok, mesh = pcall(static_mesh.Read, mesh_pkg, mesh_export)
+
+			if ok then
+				mesh.descs = {}
+
+				for i, ref in ipairs(mesh.materials) do
+					mesh.descs[i] = get_material_desc(mesh_pkg, ref)
+				end
+			else
+				logf(
+					"ut2004: failed to read static mesh %s: %s\n",
+					mesh_export.object_name,
+					tostring(mesh)
+				)
+			end
+
+			meshes[mesh_export] = ok and mesh or false
+		end
+
+		return meshes[mesh_export] or nil
+	end
+
+	-- a skin replaces the mesh's material in its slot
+	local function get_section_desc(props, mesh, slot)
+		local skins = props.Skins and pkg:ReadObjectArray(props.Skins) or {}
+		return skins[slot] and
+			skins[slot] ~= 0 and
+			get_material_desc(pkg, skins[slot]) or
+			mesh.descs[slot]
+	end
+
+	local sky_placements, sky_zones = sky.Find(
+		pkg,
+		level.actors,
+		bsp,
+		terrains,
+		{
+			material = function(ref)
+				local desc = get_material_desc(pkg, ref)
+				return desc ~= nil and sky.IsAtmosphere(desc)
+			end,
+			bounds = function(export, props)
+				local mesh = get_mesh(props)
+
+				if not mesh then return nil end
+
+				local m = units.ActorTransform(props)
+				local min, max = {math.huge, math.huge, math.huge}, {-math.huge, -math.huge, -math.huge}
+
+				for corner = 0, 7 do
+					local x = bit.band(corner, 1) == 0 and mesh.min[1] or mesh.max[1]
+					local y = bit.band(corner, 2) == 0 and mesh.min[2] or mesh.max[2]
+					local z = bit.band(corner, 4) == 0 and mesh.min[3] or mesh.max[3]
+
+					for c = 1, 3 do
+						local v = x * m[1][c] + y * m[2][c] + z * m[3][c] + m[4][c]
+						min[c], max[c] = math.min(min[c], v), math.max(max[c], v)
+					end
+				end
+
+				return min, max
+			end,
+			actor = function(export, props)
+				local mesh = get_mesh(props)
+
+				if not mesh then return false end
+
+				for slot in ipairs(mesh.sections) do
+					local desc = get_section_desc(props, mesh, slot)
+
+					if not (desc and sky.IsAtmosphere(desc)) then return true end
+				end
+
+				return false
+			end,
+		}
+	)
+	local backdrops = {}
+
+	for zone, placement in pairs(sky_placements) do
+		backdrops[zone] = backdrop.New(placement)
+	end
+
+	ut_scene.backdrops = backdrops
 	startup.Begin("ut2004 bsp")
 
-	if level.model then
-		local bsp = model.Read(pkg, level.model)
-		local submeshes = model.BuildSubmeshes(bsp, function(ref)
-			local desc = get_material_desc(pkg, ref)
+	if bsp then
+		local submeshes, backdrop_polygons = model.BuildSubmeshes(
+			bsp,
+			function(ref)
+				local desc = get_material_desc(pkg, ref)
 
-			if desc then return desc.usize, desc.vsize end
+				if desc then return desc.usize, desc.vsize end
 
-			return ut_material.DEFAULT_SIZE, ut_material.DEFAULT_SIZE
-		end)
+				return ut_material.DEFAULT_SIZE, ut_material.DEFAULT_SIZE
+			end,
+			sky_placements
+		)
+
+		for _, polygon in ipairs(backdrop_polygons) do
+			backdrops[polygon.zone]:AddPolygon(get_material_desc(pkg, polygon.material), polygon)
+		end
+
 		local entity = Entity.New{Name = "BSP", Parent = root}
 		entity:AddComponent("transform")
 		local visual = entity:AddComponent("visual")
@@ -183,8 +304,28 @@ function ut_scene.Load(map, options)
 	end
 
 	startup.End("ut2004 bsp")
+	startup.Begin("ut2004 terrain")
+
+	for _, entry in ipairs(terrains) do
+		local name = entry.export.object_name
+		local placement = sky_placements[sky_zones[entry.export]]
+		local ok, chunks = pcall(terrain.BuildChunks, entry.data, placement)
+
+		if ok then
+			local entity = Entity.New{Name = name, Parent = root}
+			entity:AddComponent("transform")
+			local visual = entity:AddComponent("visual")
+
+			for i, chunk in ipairs(chunks) do
+				visual:CreatePrimitiveEntity(upload(name .. "_" .. i, chunk), chunk.material, name .. "_" .. i)
+			end
+		else
+			logf("ut2004: failed to build terrain %s: %s\n", name, tostring(chunks))
+		end
+	end
+
+	startup.End("ut2004 terrain")
 	startup.Begin("ut2004 static meshes")
-	local meshes = {}
 	local meshes_folder = Entity.New{Name = "StaticMeshes", Parent = root}
 	meshes_folder:AddComponent("transform")
 	local lights = {}
@@ -204,107 +345,62 @@ function ut_scene.Load(map, options)
 				props.DrawType == DT_STATIC_MESH
 			)
 		then
-			local mesh_pkg, mesh_export, missing_name = game.ResolveObject(pkg, props.StaticMesh)
+			local mesh = get_mesh(props)
 
-			if mesh_export then
-				local mesh = meshes[mesh_export]
+			if mesh then
+				local placement = sky_placements[sky_zones[export]]
+				local actor_matrix = units.ActorTransform(props)
+				local transform = units.ToEngineTransform(placement and placement:TransformMatrix(actor_matrix) or actor_matrix)
+				local mirror = transform.scale.x < 0
+				local key = mirror and "mirrored_submeshes" or "submeshes"
 
-				if mesh == nil then
-					local ok, result = pcall(static_mesh.Read, mesh_pkg, mesh_export)
+				if not mesh[key] then
+					mesh[key] = static_mesh.BuildSubmeshes(mesh, mirror)
 
-					if ok then
-						mesh = result
-						mesh.descs = {}
-
-						for i, ref in ipairs(mesh.materials) do
-							mesh.descs[i] = get_material_desc(mesh_pkg, ref)
-						end
-					else
-						logf(
-							"ut2004: failed to read static mesh %s: %s\n",
-							mesh_export.object_name,
-							tostring(result)
-						)
-						mesh = false
+					for _, submesh in ipairs(mesh[key]) do
+						submesh.polygon3d = upload(mesh.name, submesh)
+						submesh.vertices = nil
+						submesh.indices = nil
 					end
 
-					meshes[mesh_export] = mesh
+					tasks.Wait()
 				end
 
-				if mesh then
-					local transform = units.ToEngineTransform(units.ActorTransform(props))
-					local mirror = transform.scale.x < 0
-					local key = mirror and "mirrored_submeshes" or "submeshes"
+				if mirror then transform.scale.x = -transform.scale.x end
 
-					if not mesh[key] then
-						mesh[key] = static_mesh.BuildSubmeshes(mesh, mirror)
-
-						for _, submesh in ipairs(mesh[key]) do
-							submesh.polygon3d = upload(mesh.name, submesh)
-							submesh.vertices = nil
-							submesh.indices = nil
-						end
-
-						tasks.Wait()
-					end
-
-					if mirror then transform.scale.x = -transform.scale.x end
-
-					local skins = props.Skins and pkg:ReadObjectArray(props.Skins) or {}
-					local entity = Entity.New{Name = export.object_name, Parent = meshes_folder}
-					local entity_transform = entity:AddComponent("transform")
-					entity_transform:SetPosition(transform.position)
-					entity_transform:SetRotation(transform.rotation)
-					entity_transform:SetScale(transform.scale)
-					local visual = entity:AddComponent("visual")
-
-					for i, submesh in ipairs(mesh[key]) do
-						local slot = submesh.material_index
-						local desc = skins[slot] and
-							skins[slot] ~= 0 and
-							get_material_desc(pkg, skins[slot]) or
-							mesh.descs[slot]
-
-						if not (desc and ut_material.IsInvisible(desc)) then
-							visual:CreatePrimitiveEntity(
-								submesh.polygon3d,
-								get_material(desc, false),
-								export.object_name .. "_" .. i
-							)
-						end
-					end
-				end
-			elseif missing_name then
-				missing[missing_name] = true
-			end
-		elseif class == "TerrainInfo" then
-			startup.Begin("ut2004 terrain")
-			local ok, err = pcall(function()
-				local chunks = terrain.BuildChunks(terrain.Read(pkg, export))
-				local entity = Entity.New{Name = export.object_name, Parent = root}
-				entity:AddComponent("transform")
+				local entity = Entity.New{Name = export.object_name, Parent = meshes_folder}
+				local entity_transform = entity:AddComponent("transform")
+				entity_transform:SetPosition(transform.position)
+				entity_transform:SetRotation(transform.rotation)
+				entity_transform:SetScale(transform.scale)
 				local visual = entity:AddComponent("visual")
 
-				for i, chunk in ipairs(chunks) do
-					visual:CreatePrimitiveEntity(
-						upload(export.object_name .. "_" .. i, chunk),
-						chunk.material,
-						export.object_name .. "_" .. i
-					)
+				for i, submesh in ipairs(mesh[key]) do
+					local slot = submesh.material_index
+					local desc = get_section_desc(props, mesh, slot)
+
+					if placement and desc and sky.IsAtmosphere(desc) then
+						backdrops[placement.zone]:AddMeshSection(
+							desc,
+							mesh,
+							static_mesh.GetSectionTriangles(mesh, mesh.sections[slot]),
+							actor_matrix
+						)
+					elseif not (desc and ut_material.IsInvisible(desc)) then
+						visual:CreatePrimitiveEntity(
+							submesh.polygon3d,
+							get_material(desc, false),
+							export.object_name .. "_" .. i
+						)
+					end
 				end
-			end)
-
-			if not ok then
-				logf("ut2004: failed to build terrain %s: %s\n", export.object_name, tostring(err))
 			end
-
-			startup.End("ut2004 terrain")
 		elseif class == "PlayerStart" then
 			player_starts[#player_starts + 1] = props
 		elseif is_light(export, props) then
 			if props.LightEffect == LE_SUNLIGHT or class == "Sunlight" then
 				sun = sun or props
-			else
+			elseif not sky_zones[export] then
 				lights[#lights + 1] = {export = export, props = props}
 			end
 		end

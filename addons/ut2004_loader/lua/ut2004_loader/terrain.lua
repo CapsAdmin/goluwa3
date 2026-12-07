@@ -337,7 +337,7 @@ local function build_material(self, chunk_layers, base)
 end
 
 -- the terrain in chunks of CHUNK_QUADS quads, each {vertices, indices, material, min, max} in engine space
-function terrain.BuildChunks(self)
+function terrain.BuildChunks(self, sky_placement)
 	if not self.layers[1] then return {} end
 
 	build_weight_textures(self)
@@ -365,7 +365,11 @@ function terrain.BuildChunks(self)
 					local vertex = vertices[(y - y0) * cw + (x - x0)]
 					local wx, wy = lx + (x - w / 2) * sx, ly + (y - h / 2) * sy
 					local wz = terrain.GetHeight(self, x, y)
-					local ex, ey, ez = wy * scale, wz * scale, -wx * scale
+					local px, py, pz = wx, wy, wz
+
+					if sky_placement then px, py, pz = sky_placement:Transform(px, py, pz) end
+
+					local ex, ey, ez = py * scale, pz * scale, -px * scale
 					vertex.position[0], vertex.position[1], vertex.position[2] = ex, ey, ez
 					local dx = (terrain.GetHeight(self, x + 1, y) - terrain.GetHeight(self, x - 1, y)) / (2 * sx)
 					local dy = (terrain.GetHeight(self, x, y + 1) - terrain.GetHeight(self, x, y - 1)) / (2 * sy)

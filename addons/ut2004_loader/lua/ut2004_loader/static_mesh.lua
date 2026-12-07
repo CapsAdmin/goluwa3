@@ -10,7 +10,9 @@ local uint16_ptr = ffi.typeof("const uint16_t *")
 function static_mesh.Read(pkg, export)
 	local props = pkg:ReadExport(export)
 	local r = pkg:SeekData(export)
-	r:Skip(25 + 16)
+	local min = {r:Vector()}
+	local max = {r:Vector()}
+	r:Skip(1 + 16)
 	local sections = {}
 
 	for i = 1, r:Compact() do
@@ -75,6 +77,8 @@ function static_mesh.Read(pkg, export)
 	return {
 		name = export.object_name,
 		pkg = pkg,
+		min = min,
+		max = max,
 		sections = sections,
 		vertex_count = vertex_count,
 		vertices = positions,
@@ -85,35 +89,43 @@ function static_mesh.Read(pkg, export)
 	}
 end
 
+-- the vertex indices of a section's triangles, strips unrolled and their degenerate triangles dropped
+function static_mesh.GetSectionTriangles(mesh, section)
+	local src_indices = mesh.indices
+	local triangles = {}
+
+	if section.is_strip then
+		for i = 0, section.triangle_count - 1 do
+			local a = src_indices[section.first_index + i]
+			local b = src_indices[section.first_index + i + 1]
+			local c = src_indices[section.first_index + i + 2]
+
+			if i % 2 == 1 then b, c = c, b end
+
+			if a ~= b and b ~= c and a ~= c then
+				triangles[#triangles + 1] = a
+				triangles[#triangles + 1] = b
+				triangles[#triangles + 1] = c
+			end
+		end
+	else
+		for i = 0, section.triangle_count * 3 - 1 do
+			triangles[i + 1] = src_indices[section.first_index + i]
+		end
+	end
+
+	return triangles
+end
+
 -- one submesh per section in engine space; mirror flips the local x axis for actors with a negative determinant
 function static_mesh.BuildSubmeshes(mesh, mirror)
 	local scale = units.SCALE
 	local sign = mirror and -1 or 1
-	local src, uvs, src_indices = mesh.vertices, mesh.uvs, mesh.indices
+	local src, uvs = mesh.vertices, mesh.uvs
 	local submeshes = {}
 
 	for section_index, section in ipairs(mesh.sections) do
-		local triangles = {}
-
-		if section.is_strip then
-			for i = 0, section.triangle_count - 1 do
-				local a = src_indices[section.first_index + i]
-				local b = src_indices[section.first_index + i + 1]
-				local c = src_indices[section.first_index + i + 2]
-
-				if i % 2 == 1 then b, c = c, b end
-
-				if a ~= b and b ~= c and a ~= c then
-					triangles[#triangles + 1] = a
-					triangles[#triangles + 1] = b
-					triangles[#triangles + 1] = c
-				end
-			end
-		else
-			for i = 0, section.triangle_count * 3 - 1 do
-				triangles[i + 1] = src_indices[section.first_index + i]
-			end
-		end
+		local triangles = static_mesh.GetSectionTriangles(mesh, section)
 
 		if triangles[1] then
 			local base, last = math.huge, -1

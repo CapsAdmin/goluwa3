@@ -31,19 +31,19 @@ function model.Read(pkg, export)
 	local nodes = {}
 
 	for i = 0, node_count - 1 do
-		r:Skip(16 + 8 + 1)
-		local node = {
-			vert_pool = r:Compact(),
-			surf = r:Compact(),
-		}
-		r:Compact()
-		r:Compact()
+		local px, py, pz = r:Vector()
+		local node = {plane = {px, py, pz, r:F32()}}
+		r:Skip(8 + 1)
+		node.vert_pool = r:Compact()
+		node.surf = r:Compact()
+		node.back = r:Compact()
+		node.front = r:Compact()
 		r:Compact()
 		r:Compact()
 		r:Compact()
 		r:Skip(16)
-		node.zone_front = r:U8()
 		node.zone_back = r:U8()
+		node.zone_front = r:U8()
 		node.vertex_count = r:U8()
 		r:Skip(8 + 12)
 		nodes[i] = node
@@ -81,11 +81,67 @@ function model.Read(pkg, export)
 	return self
 end
 
--- the polygons of every visible node, grouped by surface material and two sidedness, in engine space
--- material_size(material_ref) returns the texture size the surface uv vectors are scaled by
-function model.BuildSubmeshes(self, material_size)
+-- the zone a point is in, by walking the tree like UModel::PointRegion
+function model.GetPointZone(self, x, y, z)
+	if self.node_count == 0 then return 0 end
+
+	local index, node, front = 0, nil, false
+
+	while index >= 0 do
+		node = self.nodes[index]
+		local plane = node.plane
+		front = x * plane[1] + y * plane[2] + z * plane[3] - plane[4] >= 0
+		index = front and node.front or node.back
+	end
+
+	return front and node.zone_front or node.zone_back
+end
+
+local function surface_uv(self, surf, px, py, pz, usize, vsize)
+	local points, vectors = self.points, self.vectors
+	local b, u, v = surf.base * 3, surf.texture_u * 3, surf.texture_v * 3
+	local dx, dy, dz = px - points[b], py - points[b + 1], pz - points[b + 2]
+	return (dx * vectors[u] + dy * vectors[u + 1] + dz * vectors[u + 2]) / usize,
+	(dx * vectors[v] + dy * vectors[v + 1] + dz * vectors[v + 2]) / vsize
+end
+
+-- a sky zone polygon that is atmosphere: {material, zone, count, positions relative to the sky camera, uvs}
+local function get_backdrop_polygon(self, node, surf, placement, material_size)
+	local positions = {}
+	local points, verts = self.points, self.verts
+
+	for k = 0, node.vertex_count - 1 do
+		local p = verts[node.vert_pool + k] * 3
+		positions[k * 3 + 1], positions[k * 3 + 2], positions[k * 3 + 3] = points[p], points[p + 1], points[p + 2]
+	end
+
+	local usize, vsize = material_size(surf.material)
+	local uvs = {}
+	local o = placement.origin
+
+	for k = 0, node.vertex_count - 1 do
+		local x, y, z = positions[k * 3 + 1], positions[k * 3 + 2], positions[k * 3 + 3]
+		uvs[k * 2 + 1], uvs[k * 2 + 2] = surface_uv(self, surf, x, y, z, usize, vsize)
+		positions[k * 3 + 1], positions[k * 3 + 2], positions[k * 3 + 3] = x - o[1], y - o[2], z - o[3]
+	end
+
+	return {
+		material = surf.material,
+		zone = placement.zone,
+		count = node.vertex_count,
+		positions = positions,
+		uvs = uvs,
+	}
+end
+
+-- the polygons of every visible node, grouped by surface material, two sidedness and sky zone, in engine space
+-- material_size(material_ref) returns the texture size the surface uv vectors are scaled by,
+-- sky_placements (sky.Find) move the polygons of sky zones; the ones it says are atmosphere are returned as
+-- backdrop polygons instead
+function model.BuildSubmeshes(self, material_size, sky_placements)
 	local groups = {}
 	local order = {}
+	local backdrop = {}
 	local points, vectors, verts = self.points, self.vectors, self.verts
 
 	for i = 0, self.node_count - 1 do
@@ -94,24 +150,42 @@ function model.BuildSubmeshes(self, material_size)
 
 		if node.vertex_count >= 3 and surf and bit.band(surf.flags, SKIP_FLAGS) == 0 then
 			local two_sided = bit.band(surf.flags, model.PF_TWO_SIDED) ~= 0
-			local key = surf.material .. (two_sided and ":2" or ":1")
-			local group = groups[key]
+			local placement = sky_placements and node.sky_zone and sky_placements[node.sky_zone]
+			local polygon = placement and
+				node.sky_atmosphere and
+				get_backdrop_polygon(self, node, surf, placement, material_size)
 
-			if not group then
-				group = {
-					material = surf.material,
-					two_sided = two_sided,
-					nodes = {},
-					triangles = 0,
-					corners = 0,
-				}
-				groups[key] = group
-				order[#order + 1] = key
+			if polygon then
+				backdrop[#backdrop + 1] = polygon
+			else
+				local key = surf.material .. (
+						two_sided and
+						":2" or
+						":1"
+					) .. (
+						placement and
+						":sky" .. placement.zone or
+						""
+					)
+				local group = groups[key]
+
+				if not group then
+					group = {
+						material = surf.material,
+						two_sided = two_sided,
+						placement = placement,
+						nodes = {},
+						triangles = 0,
+						corners = 0,
+					}
+					groups[key] = group
+					order[#order + 1] = key
+				end
+
+				group.nodes[#group.nodes + 1] = node
+				group.triangles = group.triangles + node.vertex_count - 2
+				group.corners = group.corners + node.vertex_count
 			end
-
-			group.nodes[#group.nodes + 1] = node
-			group.triangles = group.triangles + node.vertex_count - 2
-			group.corners = group.corners + node.vertex_count
 		end
 	end
 
@@ -143,6 +217,11 @@ function model.BuildSubmeshes(self, material_size)
 				local px, py, pz = points[p], points[p + 1], points[p + 2]
 				local dx, dy, dz = px - bx, py - by, pz - bz
 				local vertex = vertices[vertex_count]
+
+				if group.placement then
+					px, py, pz = group.placement:Transform(px, py, pz)
+				end
+
 				local x, y, z = py * scale, pz * scale, -px * scale
 				vertex.position[0], vertex.position[1], vertex.position[2] = x, y, z
 				vertex.normal[0], vertex.normal[1], vertex.normal[2] = ny, nz, -nx
@@ -175,7 +254,7 @@ function model.BuildSubmeshes(self, material_size)
 		}
 	end
 
-	return submeshes
+	return submeshes, backdrop
 end
 
 return model
