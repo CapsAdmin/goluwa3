@@ -157,7 +157,37 @@ function bays.Add(h, bay, col, k, rng)
 		list = openings(h, bay.openings, front ~= "window", col, fy, rng)
 	end
 
-	local contours = {{{col.x0, fy}, {col.x1, fy}, {col.x1, fy + fh}, {col.x0, fy + fh}}}
+	local spans = {}
+
+	for _, o in ipairs(list) do
+		spans[#spans + 1] = {o.x - o.width / 2, o.x + o.width / 2}
+	end
+
+	table.sort(spans, function(a, b)
+		return a[1] < b[1]
+	end)
+
+	local piers = {}
+
+	for i = 2, #spans do
+		piers[#piers + 1] = (spans[i - 1][2] + spans[i][1]) / 2
+	end
+
+	local outline = {{col.x0, fy}}
+
+	for i = 1, #piers do
+		outline[#outline + 1] = {piers[i], fy}
+	end
+
+	outline[#outline + 1] = {col.x1, fy}
+	outline[#outline + 1] = {col.x1, fy + fh}
+
+	for i = #piers, 1, -1 do
+		outline[#outline + 1] = {piers[i], fy + fh}
+	end
+
+	outline[#outline + 1] = {col.x0, fy + fh}
+	local contours = {outline}
 
 	for _, o in ipairs(list) do
 		contours[#contours + 1] = windows.Outline(o)
