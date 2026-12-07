@@ -41,6 +41,7 @@ props.AddGenerator(
 			local first = pipe.vertex_count
 			pipe:Lathe(
 				{
+					{config.radius * 0.95, 0.12},
 					{config.radius * 1.3, 0.12},
 					{config.radius * 1.3, 0},
 					{config.radius * 0.8, -0.02},
