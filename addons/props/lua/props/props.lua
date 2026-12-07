@@ -43,6 +43,7 @@ import("lua/props/generators/tree_grate.lua")
 import("lua/props/generators/tree_planter.lua")
 import("lua/props/generators/tube_house.lua")
 import("lua/props/generators/water_tank.lua")
+import("lua/props/generators/wheelie_bin.lua")
 props.gallery_blocks = {
 	{category = "furniture", spacing = 2.4, columns = 8},
 	{category = "household", spacing = 0.8, columns = 8},

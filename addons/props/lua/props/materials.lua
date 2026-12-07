@@ -1294,6 +1294,17 @@ do
 	end
 end
 
+surface(
+	"plastic",
+	{
+		seed = 124,
+		color = {0.05, 0.3, 0.12},
+		roughness = 0.45,
+		scuffs = 0.25,
+		dirt = 0.35,
+	},
+	{name = "plastic_green", config = PLAIN}
+)
 do
 	local function bleach(color, amount, lift)
 		local lum = color[1] * 0.3 + color[2] * 0.59 + color[3] * 0.11
