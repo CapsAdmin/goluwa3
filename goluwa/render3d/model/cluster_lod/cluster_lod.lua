@@ -77,7 +77,12 @@ function cluster_lod.OnErrorChanged(listener)
 end
 
 function cluster_lod.IsMaterialEligible(material)
-	return not (material:IsTransparent() or material:MarchesRelief() or material.Decal)
+	return not (
+		material:IsTransparent() or
+		material:MarchesRelief() or
+		material.Decal or
+		material:GetSurfaceProgram() ~= 0
+	)
 end
 
 function cluster_lod.GetCutDistance(cut, world_scale)

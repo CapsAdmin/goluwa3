@@ -58,7 +58,7 @@ local function get_extra_pipeline(extra)
 	return render3d.GetPipelineVariant(extra.name, scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, param_bits))
 end
 
-local function build_base_pass(fragment_shader, enable_vertex_animation)
+local function build_base_pass(fragment_shader, enable_vertex_animation, program_source)
 	local uniform_buffers = model_pipeline.GetPBRUniformBuffers()
 	table.insert(uniform_buffers, 1, camera_block)
 	return {
@@ -107,7 +107,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation)
 		ColorImageUsage = {"storage"},
 		Fragment = {
 			UniformBuffers = uniform_buffers,
-			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. grime_cache.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
+			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. grime_cache.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
 					vec3 get_screen_velocity(vec3 world_pos, vec3 prev_world_pos) {
 						vec4 clip = gbuffer_data.projection * gbuffer_data.view * vec4(world_pos, 1.0);
@@ -238,8 +238,8 @@ local multi_draw_block = {
 	end,
 }
 
-local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vertex)
-	local pass = build_base_pass(fragment_shader, true)
+local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vertex, program_source)
+	local pass = build_base_pass(fragment_shader, true, program_source)
 	pass.Name = "gbuffer_multi_draw"
 	pass.DrawInPrerender = false
 	pass.DontCreateFramebuffers = true
@@ -258,6 +258,7 @@ local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vert
 			instance_overlay = true,
 			instance_dynamic = true,
 			effect_space = true,
+			uv12 = program_source ~= nil,
 			camera_block_name = "gbuffer_data",
 			uniform_buffers = {camera_block, multi_draw_block},
 			batches_expr = "gbuffer_draw.batches",
@@ -1006,6 +1007,10 @@ do
 		{
 			prewarm = prewarm,
 			label = function(variant)
+				if scene_draw.IsProgramVariant(variant) then
+					return "program," .. scene_draw.GetVariantProgram(variant).name
+				end
+
 				local features = shader_features.GetName(scene_draw.GetVariantBits(variant))
 				return SHAPE_NAMES[scene_draw.GetVariantShape(variant)] .. (
 						features ~= "" and
@@ -1014,6 +1019,17 @@ do
 					)
 			end,
 			build = function(variant)
+				-- a surface program draws through the plain shape with no features, so only its own code is compiled
+				if scene_draw.IsProgramVariant(variant) then
+					return build_multi_draw_pass(
+						build_ssdm_fragment_shader(false, true, false, false, false),
+						0,
+						false,
+						nil,
+						scene_draw.GetVariantProgram(variant).source
+					)
+				end
+
 				local shape = scene_draw.GetVariantShape(variant)
 				local visibility_ids = shape == scene_draw.SHAPE_IDS
 				-- snow lying on everything moves hits nearer than the triangle, so the nearer shape cannot promise depth_less

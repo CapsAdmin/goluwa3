@@ -62,6 +62,14 @@ local FIELDS = {
 		glsl = "vec3",
 		format = "r32g32b32_sfloat",
 	},
+	-- the second and third uv sets (xy, zw), read by surface programs
+	{
+		name = "uv12",
+		alias = "UV12",
+		count = 4,
+		glsl = "vec4",
+		format = "r32g32b32a32_sfloat",
+	},
 }
 local declarations = {}
 

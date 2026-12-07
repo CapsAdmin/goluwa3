@@ -10,6 +10,7 @@ local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local deformation = import("goluwa/render3d/animation/deformation.lua")
 local projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
+local surface_programs = import("goluwa/render3d/material/surface_programs.lua")
 local model_pipeline = {}
 local SURFACE_MATERIAL_FIELDS = {
 	{type = "flags", name = "Flags", getter = "GetFillFlags"},
@@ -99,6 +100,56 @@ local PBR_AUX_FIELDS = {
 	{type = "vec4", name = "EmissiveMultiplier", getter = "GetEmissiveMultiplier"},
 	{type = "texture", name = "MetallicTexture", getter = "GetMetallicTexture"},
 	{type = "texture", name = "RoughnessTexture", getter = "GetRoughnessTexture"},
+	{
+		type = "int",
+		name = "SurfaceProgramParamsLow",
+		getter = "GetSurfaceProgramParamsLow",
+	},
+	{
+		type = "int",
+		name = "SurfaceProgramParamsHigh",
+		getter = "GetSurfaceProgramParamsHigh",
+	},
+	{
+		type = "texture",
+		name = "SurfaceProgramTexture0",
+		getter = "GetSurfaceProgramTexture0",
+	},
+	{
+		type = "texture",
+		name = "SurfaceProgramTexture1",
+		getter = "GetSurfaceProgramTexture1",
+	},
+	{
+		type = "texture",
+		name = "SurfaceProgramTexture2",
+		getter = "GetSurfaceProgramTexture2",
+	},
+	{
+		type = "texture",
+		name = "SurfaceProgramTexture3",
+		getter = "GetSurfaceProgramTexture3",
+	},
+	{
+		type = "texture",
+		name = "SurfaceProgramTexture4",
+		getter = "GetSurfaceProgramTexture4",
+	},
+	{
+		type = "texture",
+		name = "SurfaceProgramTexture5",
+		getter = "GetSurfaceProgramTexture5",
+	},
+	{
+		type = "texture",
+		name = "SurfaceProgramTexture6",
+		getter = "GetSurfaceProgramTexture6",
+	},
+	{
+		type = "texture",
+		name = "SurfaceProgramTexture7",
+		getter = "GetSurfaceProgramTexture7",
+	},
 }
 local PROBE_MATERIAL_FIELDS = {
 	{type = "flags", name = "Flags", getter = "GetFillFlags"},
@@ -308,6 +359,8 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 		lines[#lines + 1] = "\tout_texture_blend = in_texture_blend;"
 	end
 
+	if options.uv12 then lines[#lines + 1] = "\tout_uv12 = in_uv12;" end
+
 	if options.vertex_color then
 		lines[#lines + 1] = "\tout_vertex_color = vertex_color;"
 	end
@@ -328,6 +381,8 @@ local function get_vertex_stage_outputs(options)
 	if options.texture_blend then
 		outputs[#outputs + 1] = {"texture_blend", "float"}
 	end
+
+	if options.uv12 then outputs[#outputs + 1] = {"uv12", "vec4"} end
 
 	if options.vertex_color then outputs[#outputs + 1] = {"vertex_color", "vec4"} end
 
@@ -1036,7 +1091,8 @@ do
 				material:GetEmissiveTexture() ~= nil or
 				material:GetAlbedoAlphaIsEmissive() or
 				material:GetAdditive() or
-				material:GetMetallicTextureAlphaIsEmissive()
+				material:GetMetallicTextureAlphaIsEmissive() or
+				material:GetSurfaceProgram() ~= 0
 			)
 		end
 
@@ -1100,6 +1156,8 @@ function model_pipeline.BuildAlphaSamplingGlsl(options)
 	return (
 		[[
 			float get_alpha_uv(vec2 uv) {
+				%s
+
 				if (NormalAlphaIsCoverage && %s != -1) {
 					return %s.a * %s;
 				}
@@ -1127,6 +1185,9 @@ function model_pipeline.BuildAlphaSamplingGlsl(options)
 			}
 		]]
 	):format(
+		options.program and
+			"if (surface_program_active() && (AlphaTest || Translucent)) return surface_program_eval(uv).alpha * " .. options.color_alpha .. ";" or
+			"",
 		options.normal_texture,
 		options.sample(options.normal_texture, "bump_uv(uv)"),
 		options.color_alpha,
@@ -1481,11 +1542,12 @@ model_pipeline.TERRAIN_RELIEF_GLSL = projected_decals.GetGLSL() .. [=[
 #endif
 ]=]
 
-function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_block_name)
+-- program_source: a surface program (surface_programs.lua) this pipeline runs instead of the material textures
+function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_block_name, program_source)
 	local lights_glsl = lights_block_name and
 		LIGHT_GLSL .. "#define EMISSIVE_LIGHTS " .. lights_block_name .. ".lights\n" or
 		""
-	local glsl = glsl_common.GetLuminanceGLSL() .. lights_glsl .. Material.FlagSet:BuildGlsl("model.Flags") .. [=[
+	local glsl = glsl_common.GetLuminanceGLSL() .. lights_glsl .. Material.FlagSet:BuildGlsl("model.Flags") .. surface_programs.GetGLSL(program_source) .. [=[
 			vec3 get_surface_camera_position() {
 				return ]=] .. camera_block_name .. [=[.camera_position;
 			}
@@ -2005,6 +2067,8 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			}
 
 			vec3 get_albedo_world(vec2 uv, vec3 world_pos) {
+				if (surface_program_active()) return surface_program_eval(uv).albedo;
+
 				if (has_terrain_layers()) {
 					return get_terrain_albedo_uv(uv, world_pos);
 				}
@@ -2065,6 +2129,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			}
 
 	]=] .. model_pipeline.BuildAlphaSamplingGlsl{
+			program = true,
 			albedo_texture = "model.AlbedoTexture",
 			normal_texture = "model.NormalTexture",
 			color_alpha = "color_model.ColorMultiplier.a",
@@ -2116,6 +2181,11 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 
 			]] .. model_pipeline.BuildNormalDecodeGlsl() .. [[
 			vec3 get_normal_map(vec2 uv) {
+				if (surface_program_active()) {
+					vec3 n = surface_program_eval(uv).normal;
+					return normalize(vec3(n.xy * factor_model.NormalMapMultiplier, n.z));
+				}
+
 				vec3 N = vec3(0.0, 0.0, 1.0);
 
 				if (model.NormalTexture != -1) {
@@ -2211,6 +2281,8 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			}
 
 			float get_roughness_texel(vec2 uv) {
+				if (surface_program_active()) return surface_program_eval(uv).roughness;
+
 				if (model.AlbedoTexture != -1 && AlbedoTextureAlphaIsRoughness) {
 					return texture(TEXTURE(model.AlbedoTexture), base_uv(uv)).a;
 				} else if (model.NormalTexture != -1 && NormalTextureAlphaIsRoughness) {
@@ -2233,6 +2305,8 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			}
 
 			float get_metallic(vec2 uv) {
+				if (surface_program_active()) return clamp(surface_program_eval(uv).metallic, 0.0, 1.0);
+
 				float val = 1.0;
 
 				if (MetallicFromRoughnessMask) {
@@ -2268,6 +2342,11 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			}
 
 			float get_roughness(vec2 uv) {
+				if (surface_program_active()) {
+					float roughness = clamp(surface_program_eval(uv).roughness, 0.0, 1.0);
+					return clamp(roughness * roughness, 0.002, 1.0);
+				}
+
 				if (RoughnessMaskOnlyScalesSpecular) return clamp(factor_model.RoughnessMultiplier * factor_model.RoughnessMultiplier, 0.002, 1.0);
 
 				float val = get_roughness_texel(uv);
@@ -2302,6 +2381,10 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			]] .. render3d.GetEmissiveGLSL() .. [[
 
 			vec3 get_emissive(vec2 uv) {
+				if (surface_program_active()) {
+					return min(max(surface_program_eval(uv).emissive, vec3(0.0)) * EMISSIVE_REFERENCE_LUMINANCE, vec3(EMISSIVE_MAX_LUMINANCE));
+				}
+
 				vec3 emissive = vec3(0.0);
 
 				if (Additive) {

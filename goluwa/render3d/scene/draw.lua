@@ -18,6 +18,7 @@ local store = import("goluwa/render3d/scene/store.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local vk = import("goluwa/bindings/vk.lua")
 local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
+local surface_programs = import("goluwa/render3d/material/surface_programs.lua")
 local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local cluster_format = import("goluwa/render3d/model/cluster_lod/format.lua")
 local render3d
@@ -61,15 +62,17 @@ for variant = 0, VARIANTS - 1 do
 end
 
 do
-	-- a variant is a slot interned from its shape and feature bits, so only the combinations in use take
-	-- room in the per set buffers and each pipeline holds only what its rows use
+	-- a variant is a slot interned from its shape, feature bits and surface program, so only the
+	-- combinations in use take room in the per set buffers and each pipeline holds only what its rows use
 	local shape_of = {}
 	local bits_of = {}
+	local program_of = {}
 	local slot_of_key = {}
 	local count = 0
 
-	function draw.GetVariant(shape, bits)
-		local key = shape + SHAPES * bits
+	function draw.GetVariant(shape, bits, program)
+		program = program or 0
+		local key = shape + SHAPES * (program + 65536 * bits)
 		local variant = slot_of_key[key]
 
 		if variant then return variant end
@@ -79,6 +82,7 @@ do
 		count = count + 1
 		shape_of[variant] = shape
 		bits_of[variant] = bits
+		program_of[variant] = program
 		slot_of_key[key] = variant
 		return variant
 	end
@@ -89,6 +93,14 @@ do
 
 	function draw.GetVariantBits(variant)
 		return bits_of[variant]
+	end
+
+	function draw.IsProgramVariant(variant)
+		return program_of[variant] ~= 0
+	end
+
+	function draw.GetVariantProgram(variant)
+		return surface_programs.Get(program_of[variant])
 	end
 
 	function draw.IsVariant(variant)
@@ -173,7 +185,10 @@ local function write_group(group)
 	record.shadow_room = group.stream and group.shadow_room or group.room
 	record.owner = (group.owner or group).id - 1
 	record.set = group.set + (
-			group.mesh.vertex_buffer:GetVertexCount() > 2 ^ visibility.VERTEX_INDEX_BITS and
+			(
+				group.mesh.vertex_buffer:GetVertexCount() > 2 ^ visibility.VERTEX_INDEX_BITS or
+				draw.IsProgramVariant(math.floor(group.set / 2))
+			) and
 			CLASSIC_ONLY or
 			0
 		) + (
@@ -377,7 +392,20 @@ local function get_set(material, overlay)
 
 	if material:GetRefraction() > 0 then bits = bits + shader_features.REFRACTION end
 
-	local variant = draw.GetVariant(material:MarchesRelief() and draw.SHAPE_RELIEF or draw.SHAPE_PLAIN, bits)
+	local variant
+
+	if
+		material:GetSurfaceProgram() ~= 0 and
+		bits == 0 and
+		not material:MarchesRelief()
+		and
+		not material:IsTransparent()
+	then
+		variant = draw.GetVariant(draw.SHAPE_PLAIN, 0, material:GetSurfaceProgram())
+	end
+
+	variant = variant or
+		draw.GetVariant(material:MarchesRelief() and draw.SHAPE_RELIEF or draw.SHAPE_PLAIN, bits)
 	return (material:GetRasterBothFaces() and 1 or 0) + 2 * variant, variant
 end
 
@@ -1591,7 +1619,15 @@ local function resolve_variants(kind_index, remap, ids_remap)
 	for variant = 0, VARIANTS - 1 do
 		local target = kind.full
 
-		if counts[variant] > 0 then
+		if counts[variant] > 0 and draw.IsProgramVariant(variant) then
+			if available and kind_index == 0 and is_variant_ready(kind, variant) then
+				target = variant
+			elseif kind_index == 0 then
+				frame_state.unsettled[kind_index] = true
+			end
+
+			drawn[target] = true
+		elseif counts[variant] > 0 then
 			if available then
 				local shape = kind.shaped and
 					(
@@ -1623,6 +1659,8 @@ local function resolve_variants(kind_index, remap, ids_remap)
 			visibility.enabled and
 			kind_index == 0 and
 			counts[variant] > 0 and
+			not draw.IsProgramVariant(target)
+			and
 			draw.GetVariantShape(target) == draw.SHAPE_PLAIN
 		then
 			local ids = draw.GetVariant(draw.SHAPE_IDS, draw.GetVariantBits(target))

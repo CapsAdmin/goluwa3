@@ -30,7 +30,7 @@ visibility.KIND_MULTI_DRAW = 0
 visibility.KIND_TESSELLATION = 1
 visibility.KINDS = 2
 visibility.MESH_SHAPES = 4
--- the draw variant slots of scene/draw.lua (interned shape and feature bits), two sets each
+-- the draw variant slots of scene/draw.lua (interned shape, feature bits and surface program), two sets each
 visibility.MESH_VARIANTS = 256
 visibility.MESH_SETS = visibility.MESH_VARIANTS * 2
 visibility.TESSELLATION_SET = visibility.MESH_SETS

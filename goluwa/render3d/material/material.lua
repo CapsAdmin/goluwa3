@@ -43,6 +43,15 @@ Material:GetSet(
 	{type = "render_texture", callback = "InvalidateRayMaterial"}
 )
 Material:GetSet("MetallicMultiplier", 1.0, {callback = "InvalidateRayMaterial"})
+-- a generated surface program (surface_programs.lua) replaces the texture sampling, its params live in a buffer
+Material:GetSet("SurfaceProgram", 0, {callback = "InvalidateFlags"})
+Material:GetSet("SurfaceProgramParamsLow", 0)
+Material:GetSet("SurfaceProgramParamsHigh", 0)
+
+for i = 0, 7 do
+	Material:GetSet("SurfaceProgramTexture" .. i, nil, {type = "render_texture"})
+end
+
 Material:GetSet(
 	"RoughnessTexture",
 	nil,

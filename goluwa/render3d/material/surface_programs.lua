@@ -1,0 +1,131 @@
+local ffi = require("ffi")
+local render = import("goluwa/render/render.lua")
+local surface_programs = {}
+surface_programs.TEXTURE_SLOTS = 8
+surface_programs.programs = surface_programs.programs or {}
+surface_programs.by_key = surface_programs.by_key or {}
+
+-- source defines `void SP_MAIN(vec2 uv, inout SurfaceProgramResult r)`; it reads its params with sp_param(i),
+-- its textures with TEXTURE(sp_texture(i)) and uv sets with sp_uv(uv, k).
+-- each program is drawn by its own lean gbuffer pipeline variant (the program slots in scene/draw.lua)
+function surface_programs.Register(key, source, name)
+	local id = surface_programs.by_key[key]
+
+	if id then return id end
+
+	id = #surface_programs.programs + 1
+	surface_programs.programs[id] = {key = key, source = source, name = name or tostring(id)}
+	surface_programs.by_key[key] = id
+	return id
+end
+
+function surface_programs.Get(id)
+	return surface_programs.programs[id]
+end
+
+function surface_programs.CreateParams(values)
+	local count = math.max(#values, 1)
+	local buffer = render.CreateBuffer{
+		byte_size = count * 16,
+		buffer_usage = {"storage_buffer", "shader_device_address"},
+		memory_property = {"host_visible", "host_coherent"},
+		label = "surface program params",
+	}
+	local floats = ffi.cast("float *", buffer:Map())
+
+	for i, v in ipairs(values) do
+		for c = 1, 4 do
+			floats[(i - 1) * 4 + c - 1] = v[c] or 0
+		end
+	end
+
+	local address = ffi.cast("uint64_t", buffer:GetDeviceAddress())
+	return buffer,
+	tonumber(ffi.cast("int32_t", address)),
+	tonumber(ffi.cast("int32_t", address / 4294967296ULL))
+end
+
+-- without a source this is the same text in every pipeline, so the surface getters' program branches fold away
+function surface_programs.GetGLSL(source)
+	local out = {
+		[[
+struct SurfaceProgramResult {
+	vec3 albedo;
+	float alpha;
+	vec3 normal;
+	float roughness;
+	float metallic;
+	vec3 emissive;
+};
+]],
+	}
+
+	if not source then
+		out[#out + 1] = [[
+bool surface_program_active() {
+	return false;
+}
+
+SurfaceProgramResult surface_program_eval(vec2 uv) {
+	SurfaceProgramResult r;
+	return r;
+}
+]]
+		return table.concat(out)
+	end
+
+	out[#out + 1] = [[
+layout(buffer_reference, scalar) readonly buffer SurfaceProgramParams { vec4 v[]; };
+
+vec4 sp_param(int i) {
+	return SurfaceProgramParams(packUint2x32(uvec2(uint(aux_model.SurfaceProgramParamsLow), uint(aux_model.SurfaceProgramParamsHigh)))).v[i];
+}
+
+int sp_texture(int i) {
+]]
+
+	for i = 0, surface_programs.TEXTURE_SLOTS - 1 do
+		out[#out + 1] = string.format("\tif (i == %d) return aux_model.SurfaceProgramTexture%d;\n", i, i)
+	end
+
+	out[#out + 1] = [[
+	return -1;
+}
+
+vec2 sp_uv(vec2 uv, int k) {
+	if (k == 1) return in_uv12.xy;
+	if (k == 2) return in_uv12.zw;
+	return uv;
+}
+
+]]
+	out[#out + 1] = source
+	out[#out + 1] = [[
+
+SurfaceProgramResult surface_program_cache;
+vec2 surface_program_cache_uv = vec2(-1e30);
+
+bool surface_program_active() {
+	return true;
+}
+
+SurfaceProgramResult surface_program_eval(vec2 uv) {
+	if (uv == surface_program_cache_uv) return surface_program_cache;
+
+	SurfaceProgramResult r;
+	r.albedo = vec3(0.5);
+	r.alpha = 1.0;
+	r.normal = vec3(0.0, 0.0, 1.0);
+	r.roughness = 0.5;
+	r.metallic = 0.0;
+	r.emissive = vec3(0.0);
+	SP_MAIN(uv, r);
+	surface_program_cache = r;
+	surface_program_cache_uv = uv;
+	return r;
+}
+]]
+	return table.concat(out)
+end
+
+return surface_programs
