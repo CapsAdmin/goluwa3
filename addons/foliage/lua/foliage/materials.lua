@@ -970,6 +970,44 @@ do
 			material = BARK,
 		}
 	)
+	local GREENS = merge(
+		DONG,
+		{
+			seed = 66,
+			color_leaf = {0.22, 0.42, 0.1},
+			color_light = {0.38, 0.58, 0.18},
+			color_streak = {0.34, 0.52, 0.16},
+			color_midrib = {0.82, 0.88, 0.62},
+			pleats = 24,
+			vein_slant = 0.8,
+			roughness = 0.45,
+		}
+	)
+	add("greens_leaf", {textures = maps("banana_leaf", GREENS, true), material = GREEN})
+	add(
+		"greens_leaf_old",
+		{
+			textures = maps("banana_leaf", merge(GREENS, {seed = 67, yellowing = 0.7, margin = 0.08}), true),
+			material = YELLOW,
+		}
+	)
+	add(
+		"greens_stalk",
+		{
+			textures = maps(
+				"banana_sheath",
+				{
+					seed = 68,
+					blotch = -0.6,
+					rust = 0,
+					pale = 0.6,
+					color_base = {0.66, 0.78, 0.46},
+					roughness = 0.4,
+				}
+			),
+			material = BARK,
+		}
+	)
 	add("dong_leaf", {textures = maps("banana_leaf", DONG, true), material = GREEN})
 	add(
 		"dong_leaf_old",

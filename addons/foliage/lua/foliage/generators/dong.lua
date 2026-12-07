@@ -269,4 +269,45 @@ foliage.AddGenerator(
 )
 foliage.AddPreset("plants", "dong_a", "dong", {seed = 1})
 foliage.AddPreset("plants", "dong_b", "dong", {seed = 2})
+
+do
+	local GREENS = {
+		leaves = {9, 14},
+		radius = 0.04,
+		stalk_length = {0.05, 0.14},
+		stalk_radius = 0.007,
+		stalk_curve = 15,
+		lean = {10, 50},
+		hinge = {35, 80},
+		blade_yaw = 30,
+		blade_length = {0.18, 0.3},
+		blade_width = 0.58,
+		blade_shape = 0.9,
+		blade_bias = 0.6,
+		fold = -8,
+		curl = 20,
+		droop = 0.25,
+		edge_wave = 0.012,
+		wave_length = {0.05, 0.09},
+		tears = 0,
+		age_skew = 2,
+		old_age = 0.85,
+		wither_age = 0.97,
+		flex = 0.5,
+		stalk_material = "greens_stalk",
+		leaf_material = "greens_leaf",
+		old_material = "greens_leaf_old",
+	}
+	foliage.AddPreset("plants", "greens_a", "dong", table.merge(table.copy(GREENS), {seed = 3}))
+	foliage.AddPreset(
+		"plants",
+		"greens_b",
+		"dong",
+		table.merge(
+			table.copy(GREENS),
+			{seed = 4, leaves = {6, 9}, blade_length = {0.24, 0.38}, hinge = {10, 45}}
+		)
+	)
+end
+
 return dong
