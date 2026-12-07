@@ -92,44 +92,38 @@ props.AddGenerator(
 				feet[i], tops[i] = foot, top
 			end
 
+			local function pole_at(i, y)
+				local f, top = feet[i], tops[i]
+				local k = y / top[2]
+				return f[1] + (top[1] - f[1]) * k, f[3] + (top[3] - f[3]) * k, r * (1 - 0.2 * k)
+			end
+
 			if config.batten > 0 then
-				local t = config.batten / config.tie
-				local corners = {}
-
 				for i = 1, n do
-					local f, top = feet[i], tops[i]
-					local k = t * config.tie / top[2]
-					corners[i] = {f[1] + (top[1] - f[1]) * k, config.batten, f[3] + (top[3] - f[3]) * k}
-				end
+					local j = i % n + 1
+					local y = config.batten + 0.02 * (i % 2)
+					local ax, az, ar = pole_at(i, y)
+					local bx, bz, br = pole_at(j, y)
+					local cx, cz = bx - ax, bz - az
+					local chord = sqrt(cx * cx + cz * cz)
+					cx, cz = cx / chord, cz / chord
+					local nx, nz = cz, -cx
 
-				for i = 1, n do
-					local a, b = corners[i], corners[i % n + 1]
-					local ox, oz = (a[1] + b[1]) / 2, (a[3] + b[3]) / 2
-					local length = sqrt(ox * ox + oz * oz)
-					local push = (r + 0.014) / length
-					local over = 0.08 / sqrt((b[1] - a[1]) ^ 2 + (b[3] - a[3]) ^ 2)
-					local from = {
-						a[1] + (
-							a[1] - b[1]
-						) * over + ox * push,
-						a[2] + 0.02 * (
-							i % 2
-						),
-						a[3] + (
-							a[3] - b[3]
-						) * over + oz * push,
-					}
-					local to = {
-						b[1] + (
-							b[1] - a[1]
-						) * over + ox * push,
-						b[2] + 0.02 * (
-							i % 2
-						),
-						b[3] + (
-							b[3] - a[3]
-						) * over + oz * push,
-					}
+					if nx * (ax + bx) + nz * (az + bz) < 0 then nx, nz = -nx, -nz end
+
+					local pushes = {}
+
+					for e, pole in ipairs{{i, ar, 0.08}, {j, br, chord + 0.08}} do
+						local f, top = feet[pole[1]], tops[pole[1]]
+						local ux, uy, uz = top[1] - f[1], top[2] - f[2], top[3] - f[3]
+						local mx, my, mz = -cz * uy, cz * ux - cx * uz, cx * uy
+						local m = sqrt(mx * mx + my * my + mz * mz)
+						local batten_r = r * 0.8 * (1 - 0.2 * pole[3] / (chord + 0.16))
+						pushes[e] = (pole[2] + batten_r - 0.003) * m / math.abs(nx * mx + nz * mz)
+					end
+
+					local from = {ax - cx * 0.08 + nx * pushes[1], y, az - cz * 0.08 + nz * pushes[1]}
+					local to = {bx + cx * 0.08 + nx * pushes[2], y, bz + cz * 0.08 + nz * pushes[2]}
 					bamboo(poles, rng:Fork("batten" .. i), from, to, r * 0.8, config.node_spacing)
 					collision:Tube(from, to, r * 0.8)
 				end
@@ -137,20 +131,28 @@ props.AddGenerator(
 
 			for k = 0, 2 do
 				local loop = {}
-				local y = config.tie - 0.03 + k * 0.025
-				local wrap = trunk + r * 2 + 0.006
 
-				for i = 0, 24 do
-					local angle = i / 24 * pi * 2
-					loop[#loop + 1] = {
-						cos(angle) * wrap,
-						y + sin(angle * 3) * 0.004,
-						sin(angle) * wrap,
-						0.007,
-						0,
-						0,
-						1,
-					}
+				for s = 0, 48 do
+					local angle = s / 48 * pi * 2
+					local wx, wz = cos(angle), sin(angle)
+					local y = config.tie - 0.03 + k * 0.025 + sin(angle * 3) * 0.004
+					local reach = trunk
+
+					for i = 1, n do
+						local px, pz, pr = pole_at(i, y)
+						local f, top = feet[i], tops[i]
+						local ux, uy, uz = top[1] - f[1], top[2] - f[2], top[3] - f[3]
+						local lean = sqrt(ux * ux + uz * uz)
+						local along = (wx * ux + wz * uz) / lean
+						local across = sqrt(math.max(0, 1 - along * along))
+						local stretch = sqrt(ux * ux + uy * uy + uz * uz) / math.abs(uy)
+						reach = math.max(
+							reach,
+							px * wx + pz * wz + pr * sqrt(stretch * stretch * along * along + across * across)
+						)
+					end
+
+					loop[#loop + 1] = {wx * (reach + 0.004), y, wz * (reach + 0.004), 0.007, 0, 0, 1}
 				end
 
 				ties:Tube(loop, {sides = 5, u_repeat = 1, v_length = 0.5})
