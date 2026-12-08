@@ -363,6 +363,7 @@ do
 		end
 
 		table.sort(ordered, by_order)
+		local receivers
 
 		-- piles rest on the ones below them, so a pile waits for every lower one
 		for _, decal in ipairs(ordered) do
@@ -377,7 +378,8 @@ do
 				above:QueuePile()
 			end
 
-			decal_piles.Build(decal, material)
+			receivers = receivers or decal_receivers.New()
+			decal_piles.Build(decal, material, receivers)
 		end
 
 		if not next(pending) then event.RemoveListener("Update", LISTENER) end

@@ -27,7 +27,7 @@ local function add(cells, component)
 	end
 end
 
-function decal_receivers.New(extra)
+function decal_receivers.New()
 	local self = setmetatable({}, decal_receivers)
 	self.cells = {}
 	self.stamp = 0
@@ -37,10 +37,6 @@ function decal_receivers.New(extra)
 		if component.ReceivesDecals and not component.Loading then
 			add(self.cells, component)
 		end
-	end
-
-	for _, component in ipairs(extra or {}) do
-		add(self.cells, component)
 	end
 
 	return self
@@ -159,7 +155,54 @@ local function visit_polygon(
 	end
 end
 
-function decal_receivers:ForEachTriangle(min_x, min_y, min_z, max_x, max_y, max_z, callback, context)
+local function visit_component(component, min_x, min_y, min_z, max_x, max_y, max_z, callback, context)
+	local aabb = component:GetWorldAABB()
+
+	if
+		not aabb or
+		aabb.max_x < min_x or
+		aabb.min_x > max_x or
+		aabb.max_y < min_y or
+		aabb.min_y > max_y or
+		aabb.max_z < min_z or
+		aabb.min_z > max_z
+	then
+		return
+	end
+
+	local world = component:GetWorldMatrix()
+
+	for _, entry in ipairs(component:GetRenderEntries()) do
+		local material = component:GetResolvedMaterial(entry)
+
+		if not material:IsTransparent() and not material:GetAlphaTest() then
+			local matrix = entry.local_matrix and (entry.local_matrix * world) or world
+			local mirrored = matrix.m00 * (
+					matrix.m11 * matrix.m22 - matrix.m12 * matrix.m21
+				) - matrix.m01 * (
+					matrix.m10 * matrix.m22 - matrix.m12 * matrix.m20
+				) + matrix.m02 * (
+					matrix.m10 * matrix.m21 - matrix.m11 * matrix.m20
+				) < 0
+			visit_polygon(
+				entry.polygon3d,
+				matrix,
+				mirrored,
+				min_x,
+				min_y,
+				min_z,
+				max_x,
+				max_y,
+				max_z,
+				callback,
+				context
+			)
+		end
+	end
+end
+
+-- extra are visuals that are not in the grid (piles built after it), each visited once with the grid's
+function decal_receivers:ForEachTriangle(min_x, min_y, min_z, max_x, max_y, max_z, callback, context, extra)
 	self.stamp = self.stamp + 1
 	local stamp, stamps, cells = self.stamp, self.stamps, self.cells
 
@@ -171,49 +214,18 @@ function decal_receivers:ForEachTriangle(min_x, min_y, min_z, max_x, max_y, max_
 				for _, component in ipairs(cell) do
 					if stamps[component] ~= stamp then
 						stamps[component] = stamp
-						local aabb = component:GetWorldAABB()
-
-						if
-							aabb and
-							aabb.max_x >= min_x and
-							aabb.min_x <= max_x and
-							aabb.max_y >= min_y and
-							aabb.min_y <= max_y and
-							aabb.max_z >= min_z and
-							aabb.min_z <= max_z
-						then
-							local world = component:GetWorldMatrix()
-
-							for _, entry in ipairs(component:GetRenderEntries()) do
-								local material = component:GetResolvedMaterial(entry)
-
-								if not material:IsTransparent() and not material:GetAlphaTest() then
-									local matrix = entry.local_matrix and (entry.local_matrix * world) or world
-									local mirrored = matrix.m00 * (
-											matrix.m11 * matrix.m22 - matrix.m12 * matrix.m21
-										) - matrix.m01 * (
-											matrix.m10 * matrix.m22 - matrix.m12 * matrix.m20
-										) + matrix.m02 * (
-											matrix.m10 * matrix.m21 - matrix.m11 * matrix.m20
-										) < 0
-									visit_polygon(
-										entry.polygon3d,
-										matrix,
-										mirrored,
-										min_x,
-										min_y,
-										min_z,
-										max_x,
-										max_y,
-										max_z,
-										callback,
-										context
-									)
-								end
-							end
-						end
+						visit_component(component, min_x, min_y, min_z, max_x, max_y, max_z, callback, context)
 					end
 				end
+			end
+		end
+	end
+
+	if extra then
+		for _, component in ipairs(extra) do
+			if stamps[component] ~= stamp then
+				stamps[component] = stamp
+				visit_component(component, min_x, min_y, min_z, max_x, max_y, max_z, callback, context)
 			end
 		end
 	end

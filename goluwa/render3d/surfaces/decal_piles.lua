@@ -3,7 +3,6 @@ local render2d = import("goluwa/render2d/render2d.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
-local decal_receivers = import("goluwa/render3d/surfaces/decal_receivers.lua")
 local decal_piles = {}
 local READ_SIZE = 256
 local SPACING = 0.015
@@ -214,7 +213,7 @@ local function box_blur(from, scratch, to, columns, rows, radius)
 	end
 end
 
-function decal_piles.Build(decal, material)
+function decal_piles.Build(decal, material, receivers)
 	local matrix = decal.Owner.transform:GetWorldMatrix()
 	local right = Vec3(matrix.m00, matrix.m01, matrix.m02)
 	local up = Vec3(matrix.m10, matrix.m11, matrix.m12)
@@ -243,7 +242,7 @@ function decal_piles.Build(decal, material)
 
 	local min, max = frame.origin - extent, frame.origin + extent
 	local bounds = decal_piles.GetBounds(decal)
-	decal_receivers.New(decal_piles.GetBelow(decal, bounds)):ForEachTriangle(
+	receivers:ForEachTriangle(
 		min.x,
 		min.y,
 		min.z,
@@ -251,7 +250,8 @@ function decal_piles.Build(decal, material)
 		max.y,
 		max.z,
 		rasterize,
-		{frame = frame, columns = columns, rows = rows, ground = ground}
+		{frame = frame, columns = columns, rows = rows, ground = ground},
+		decal_piles.GetBelow(decal, bounds)
 	)
 	local reach = math.max(math.floor(BRIDGE / SPACING + 0.5), 1)
 	-- a closing (max then min) fills joints and gaps narrower than the reach without lifting slopes
