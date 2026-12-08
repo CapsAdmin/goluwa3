@@ -15,7 +15,11 @@ local SNOW_MIN_MELTED_DIAMETER = 0.5
 local SNOW_MAX_MELTED_DIAMETER = 3
 local SNOW_DENSITY_SCALE = 0.17
 local BOX_SIZE = 20
-local MAX_RAIN_DROPS = 131072
+local MAX_RAIN_DROPS = 524288
+-- light rain draws this many drops (each standing for many), heavier rain more in proportion to its real count, so a
+-- downpour looks denser and not only heavier per streak: one drawn per this many real drops
+local RAIN_DRAWN_FLOOR = 131072
+local RAIN_DRAWN_PER = 16
 local MAX_SNOWFLAKES = 131072
 local EXPOSURE_TIME = 1 / 60
 
@@ -67,12 +71,16 @@ function precipitation.GetRainDropCount()
 	if precipitation.rain_rate <= 0 then return 0, 0 end
 
 	local lambda = get_rain_lambda()
-	return get_drawn(
-		get_scaled(
-			MARSHALL_PALMER_N0 / lambda * math.exp(-lambda * RAIN_MIN_DIAMETER) * BOX_SIZE ^ 3,
-			MAX_RAIN_DROPS
-		)
+	local physical, max = get_scaled(
+		MARSHALL_PALMER_N0 / lambda * math.exp(-lambda * RAIN_MIN_DIAMETER) * BOX_SIZE ^ 3,
+		MAX_RAIN_DROPS
 	)
+	local scale = render3d.GetSnappedViewScale() ^ 3
+	local drawn = math.min(
+		math.max(physical / RAIN_DRAWN_PER, math.min(physical, RAIN_DRAWN_FLOOR * scale)),
+		max
+	)
+	return math.ceil(drawn), physical / math.ceil(drawn)
 end
 
 function precipitation.GetRainImpactRate(min_diameter)
