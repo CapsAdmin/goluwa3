@@ -14,6 +14,7 @@ local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local snow_cover = import("goluwa/render3d/weather/snow_cover.lua")
 import("goluwa/render3d/weather/snow_backdrop.lua")
 local precipitation = import("goluwa/render3d/weather/precipitation.lua")
+import("goluwa/render3d/weather/wind_debug.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
 local weather = {}
@@ -359,6 +360,10 @@ end
 
 function weather.SetWindTimeScale(scale)
 	atmosphere.SetWindTimeScale(scale)
+end
+
+function weather.GetWindTime()
+	return atmosphere.GetWindTime()
 end
 
 function weather.GetWindTimeScale()

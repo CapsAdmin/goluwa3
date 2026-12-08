@@ -164,6 +164,7 @@ System specific notes live in `docs/`. Read the relevant file before working in 
 - [docs/frame-generation.md](docs/frame-generation.md): generated frames between rendered ones, the ui layer, the frame pacer's present thread, what not to change at runtime
 - [docs/data-driven-effects.md](docs/data-driven-effects.md): effects, damage types and status effects as pure data files, clip expressions and scripts, particle shaders with glsl hooks, the effects editor
 - [docs/jrpg.md](docs/jrpg.md): `!rpg` mode, damage types, status effects, magic, effect pools, pose actions
+- [docs/wind.md](docs/wind.md): the shared wind field (mean, gust fronts, carried swirls) that rain, snow, cloth, vegetation, fluids and the wind audio sample on the GPU and CPU, and its `wind_debug` view
 - [docs/audio.md](docs/audio.md): the physically based mixer (delay lines, doppler, ears, reverb buses, loudness normalization, voice stealing), traced acoustics (reverb, occlusion, reflections, materials), impact and contact events (footsteps, physics impacts, scraping, rolling) and their sounds, offline measuring
 
 Harnesses, benchmarks and repro scripts for one specific purpose go in `./tmp/` (git-ignored), never in the repo. Promote only generic, reusable parts into the engine or `test/`.

@@ -2,6 +2,7 @@ local event = import("goluwa/event.lua")
 local audio = import("goluwa/audio.lua")
 local acoustics = import("goluwa/audio/acoustics.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
+local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local sounds = import("lua/sounds.lua")
@@ -169,7 +170,8 @@ event.AddListener("Update", "ambience", function()
 		ambience.RAIN_HUMIDITY or
 		ambience.DRY_HUMIDITY
 	audio.SetSnowDepth(weather.GetSnowDepth())
-	audio.SetWind(wind:Copy())
+	local listener = audio.GetListenerPosition()
+	audio.SetWind(Vec3(wind_field.Sample(listener.x, listener.y, listener.z, weather.GetWindTime(), wind)))
 
 	if temperature ~= ambience.temperature or humidity ~= ambience.humidity then
 		ambience.temperature, ambience.humidity = temperature, humidity

@@ -4,7 +4,7 @@ local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local system = import("goluwa/system.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
-local WIND_GUST_GLSL = import("goluwa/render3d/sky/wind_gust.lua")
+local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local physics = import("goluwa/physics.lua")
 local RigidBody = import("goluwa/physics/rigid_body.lua")
@@ -44,7 +44,6 @@ local Job = ffi.typeof([[struct {
 	float to_model[9];
 	float gravity[3];
 	float wind[3];
-	float wind_direction[2];
 	float wind_time;
 	float turbulence;
 	float substep;
@@ -202,7 +201,6 @@ local function get_pipeline()
 				float to_model[9];
 				vec3 gravity;
 				vec3 wind;
-				vec2 wind_direction;
 				float wind_time;
 				float turbulence;
 				float substep;
@@ -226,7 +224,7 @@ local function get_pipeline()
 				ClothJob jobs[];
 			};
 
-			]] .. vertex_layout.BuildGlslAccessors("cloth_bind", "ClothBind") .. vertex_layout.BuildGlslAccessors("cloth_destination", "ClothDestination", true) .. WIND_GUST_GLSL .. [[
+			]] .. vertex_layout.BuildGlslAccessors("cloth_bind", "ClothBind") .. vertex_layout.BuildGlslAccessors("cloth_destination", "ClothDestination", true) .. wind_field.GetGLSL() .. [[
 
 			shared float shared_x[MAX_PARTICLES];
 			shared float shared_y[MAX_PARTICLES];
@@ -289,14 +287,13 @@ local function get_pipeline()
 					job.world[4] * p.x + job.world[5] * p.y + job.world[6] * p.z + job.world[7],
 					job.world[8] * p.x + job.world[9] * p.y + job.world[10] * p.z + job.world[11]
 				);
-				float gust = wind_gust(world_position.xz, job.wind_direction, time);
 				vec3 q = (world_position - wind * time) * 0.7;
 				vec3 turbulence = vec3(
 					sin(q.y * 1.7 + time * 2.3) + sin(q.z * 2.9 - time * 3.1),
 					sin(q.z * 1.3 + time * 1.9) + sin(q.x * 2.3 + time * 2.7),
 					sin(q.x * 1.9 - time * 2.1) + sin(q.y * 2.7 + time * 3.3)
 				) * vec3(0.5, 0.15, 0.5);
-				vec3 w = wind * (0.6 + 0.4 * gust) + turbulence * (speed * job.turbulence);
+				vec3 w = wind_at(world_position, wind, time) + turbulence * (speed * job.turbulence);
 				return vec3(
 					job.to_model[0] * w.x + job.to_model[1] * w.y + job.to_model[2] * w.z,
 					job.to_model[3] * w.x + job.to_model[4] * w.y + job.to_model[5] * w.z,
@@ -1166,7 +1163,6 @@ function solver.Dispatch(cmd, updated)
 	frame_used = 0
 	local jobs = 0
 	local wind = atmosphere.GetWind()
-	local wind_length = math.sqrt(wind.x * wind.x + wind.z * wind.z)
 	local wind_time = atmosphere.GetWindTime()
 
 	for q = 1, queued_count do
@@ -1261,8 +1257,6 @@ function solver.Dispatch(cmd, updated)
 
 			job.gravity[0], job.gravity[1], job.gravity[2] = instance.down[0], instance.down[1], instance.down[2]
 			job.wind[0], job.wind[1], job.wind[2] = wind.x, wind.y, wind.z
-			job.wind_direction[0] = wind_length > 0 and wind.x / wind_length or 1
-			job.wind_direction[1] = wind_length > 0 and wind.z / wind_length or 0
 			job.wind_time = wind_time
 			job.turbulence = description.turbulence
 			job.substep = description.substep

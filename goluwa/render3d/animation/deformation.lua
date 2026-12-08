@@ -5,7 +5,7 @@ local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local vegetation_pushers = import("goluwa/render3d/scatter/vegetation_pushers.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
-local WIND_GUST_GLSL = import("goluwa/render3d/sky/wind_gust.lua")
+local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local deformation = {}
 
 local function get_material()
@@ -40,6 +40,7 @@ do
 		{"BendHeight", "float", "float BendHeight;"},
 		{"BendSpeed", "float", "float BendSpeed;"},
 		{"BendDirection", "vec3", "float BendDirection[3];"},
+		{"Wind", "vec3", "float Wind[3];"},
 		{"DetailBending", "int", "int DetailBending;"},
 		{"DetailFrequency", "float", "float DetailFrequency;"},
 		{"DetailLeafAmplitude", "float", "float DetailLeafAmplitude;"},
@@ -155,6 +156,7 @@ do
 		block.BendDirection[0] = wind_length > 0 and wind_x / wind_length or 1
 		block.BendDirection[1] = 0
 		block.BendDirection[2] = wind_length > 0 and wind_z / wind_length or 0
+		block.Wind[0], block.Wind[1], block.Wind[2] = wind.x, wind.y, wind.z
 		block.DetailBending = DETAIL_BENDING_MODES[material:GetDetailBending()]
 		block.DetailFrequency = material:GetBendDetailFrequency()
 		block.DetailLeafAmplitude = material:GetBendDetailLeafAmplitude()
@@ -249,7 +251,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 		)
 		or
 		"return 0.0;"
-	return WIND_GUST_GLSL .. [[
+	return wind_field.GetGLSL() .. [[
 
 			struct VegetationChain {
 				vec4 pivot;
@@ -480,11 +482,16 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				if (vertex_animation.MainBending > 0.0) {
 					vec2 bend = bend_dir * vertex_animation.MainBending;
 
-					float gust = wind_gust(origin.xz, vertex_animation.BendDirection.xz, anim_time + instance_phase * 3.0);
+					vec3 mean = vertex_animation.Wind;
+					vec2 local_wind = wind_at_coarse(origin, mean, anim_time).xz / max(length(mean.xz), 1e-3);
+					vec2 world_dir = vertex_animation.BendDirection.xz;
+					float gust = (dot(local_wind, world_dir) - 1.0) / ]] .. wind_field.GUST .. [[;
+					float turn = dot(local_wind, vec2(-world_dir.y, world_dir.x)) / ]] .. wind_field.GUST .. [[;
 					float sway_time = anim_time * 6.2832 * 1.2 / sqrt(max(vertex_animation.BendHeight, 0.5)) + instance_phase * 6.2832;
 					float strength = 0.6 + 0.4 * gust;
 					float along = 0.25 * gust + 0.15 * strength * sin(sway_time);
 					float across = 0.12 * strength * sin(sway_time * 1.13 + 1.3);
+					across += 0.12 * turn;
 					bend += (bend_dir * along + vec2(-bend_dir.y, bend_dir.x) * across) * vertex_animation.MainBending;
 					bend *= 0.015;
 

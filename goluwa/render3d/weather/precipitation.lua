@@ -2,6 +2,7 @@ local pvars = import("goluwa/cli/pvars.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local particles = import("goluwa/render3d/vfx/particles.lua")
+local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local precipitation = {}
 precipitation.name = "precipitation"
@@ -180,18 +181,20 @@ precipitation.rain = particles.Register{
 	block = {
 		{"lambda", "float"},
 		{"wind", "vec3"},
+		{"wind_time", "float"},
 	},
 	WriteBlock = function(self, block)
 		block.lambda = get_rain_lambda()
 		atmosphere.GetWind():CopyToFloatPointer(block.wind)
+		block.wind_time = atmosphere.GetWindTime()
 		return block
 	end,
-	declarations = get_common_glsl() .. [[
+	declarations = get_common_glsl() .. wind_field.GetGLSL() .. [[
 		const float RAIN_MIN_DIAMETER = ]] .. string.format("%.2f", RAIN_MIN_DIAMETER) .. [[;
 		const float RAIN_MAX_DIAMETER = ]] .. string.format("%.2f", RAIN_MAX_DIAMETER) .. [[;
 
-		vec3 get_rain_velocity(float diameter) {
-			return vec3(rain_data.wind.x, -(9.65 - 10.3 * exp(-0.6 * diameter)), rain_data.wind.z);
+		vec3 get_rain_velocity(float diameter, vec3 position) {
+			return wind_at(position, rain_data.wind, rain_data.wind_time) - vec3(0.0, 9.65 - 10.3 * exp(-0.6 * diameter), 0.0);
 		}
 	]],
 	spawn = [[
@@ -200,12 +203,12 @@ precipitation.rain = particles.Register{
 		float diameter = min(RAIN_MIN_DIAMETER - log(max(r2.x, 1e-7)) / rain_data.lambda, RAIN_MAX_DIAMETER);
 		p.width = diameter * 0.001;
 		p.position = get_camera_box_position(r);
-		p.velocity = get_rain_velocity(diameter);
+		p.velocity = get_rain_velocity(diameter, p.position);
 		p.life = mix(8.0, 16.0, r2.y);
 	]],
 	update = [[
 
-		p.velocity = get_rain_velocity(p.width * 1000.0);
+		p.velocity = get_rain_velocity(p.width * 1000.0, p.position);
 		vec3 moved = p.position + p.velocity * dt;
 		p.position = wrap_into_camera_box(moved);
 
@@ -246,14 +249,16 @@ precipitation.snow = particles.Register{
 		{"lambda", "float"},
 		{"wetness", "float"},
 		{"wind", "vec3"},
+		{"wind_time", "float"},
 	},
 	WriteBlock = function(self, block)
 		block.lambda = select(2, get_snow_distribution())
 		block.wetness = surface_weather.GetSnowWetness()
 		atmosphere.GetWind():CopyToFloatPointer(block.wind)
+		block.wind_time = atmosphere.GetWindTime()
 		return block
 	end,
-	declarations = get_common_glsl() .. [[
+	declarations = get_common_glsl() .. wind_field.GetGLSL() .. [[
 		const float SNOW_MIN_MELTED_DIAMETER = ]] .. string.format("%.2f", SNOW_MIN_MELTED_DIAMETER) .. [[;
 		const float SNOW_MAX_MELTED_DIAMETER = ]] .. string.format("%.2f", SNOW_MAX_MELTED_DIAMETER) .. [[;
 		const float SNOW_LAND_TIME = 1.5;
@@ -279,8 +284,8 @@ precipitation.snow = particles.Register{
 			return s.amplitude * s.angular * vec3(cos(s.angular * t + s.phase), 0.0, -0.7 * sin(s.angular * 0.7 * t + s.phase));
 		}
 
-		vec3 get_snow_velocity(float diameter) {
-			return vec3(snow_data.wind.x, -0.8 * pow(diameter, 0.16) * (1.0 + snow_data.wetness), snow_data.wind.z);
+		vec3 get_snow_velocity(float diameter, vec3 position) {
+			return wind_at(position, snow_data.wind, snow_data.wind_time) - vec3(0.0, 0.8 * pow(diameter, 0.16) * (1.0 + snow_data.wetness), 0.0);
 		}
 	]],
 	spawn = [[
@@ -290,7 +295,7 @@ precipitation.snow = particles.Register{
 		float diameter = sqrt(melted * melted * melted / SNOW_DENSITY_SCALE) * (1.0 + snow_data.wetness);
 		p.width = diameter * 0.001;
 		p.position = get_camera_box_position(r);
-		p.velocity = get_snow_velocity(diameter);
+		p.velocity = get_snow_velocity(diameter, p.position);
 		p.life = mix(12.0, 24.0, r2.y);
 	]],
 	update = [[
@@ -304,7 +309,7 @@ precipitation.snow = particles.Register{
 		}
 
 		SnowSway sway = get_snow_sway(index, p.user.x);
-		vec3 velocity = get_snow_velocity(p.width * 1000.0);
+		vec3 velocity = get_snow_velocity(p.width * 1000.0, p.position);
 		vec3 moved = p.position + velocity * dt + get_snow_sway_offset(sway, p.age) - get_snow_sway_offset(sway, p.age - dt);
 		p.position = wrap_into_camera_box(moved);
 		p.velocity = velocity + get_snow_sway_velocity(sway, p.age);

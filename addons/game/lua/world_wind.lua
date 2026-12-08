@@ -17,8 +17,6 @@ local WEIGHT_RUMBLE = 0.6
 local WEIGHT_BODY = 0.8
 local WEIGHT_WHISTLE = 0.5
 local WEIGHT_RUSTLE = 0.7
-local GUST_TIME = 4
-local GUST_SIGMA = 0.35
 local WHISTLE_START = 6
 local WHISTLE_FULL = 18
 local WHISTLE_STROUHAL = 0.2
@@ -287,19 +285,14 @@ function world_wind.Create()
 end
 
 do
-	local gust_x = 0
 	local density = 0
 	local density_time = 0
 	local sheltered = 0
 
-	local function gaussian()
-		return math.sqrt(-2 * math.log(1 - math.random())) * math.cos(2 * math.pi * math.random())
-	end
-
 	event.AddListener("Update", "world_wind", function(dt)
 		local wind = weather.GetWind()
-		gust_x = gust_x - gust_x * dt / GUST_TIME + GUST_SIGMA * math.sqrt(2 * dt / GUST_TIME) * gaussian()
-		params.gust = math.exp(gust_x - GUST_SIGMA * GUST_SIGMA / 2)
+		local mean = wind:GetLength()
+		params.gust = mean > 0 and audio.wind:GetLength() / mean or 1
 		density_time = density_time - dt
 
 		if density_time <= 0 and audio.initialized then

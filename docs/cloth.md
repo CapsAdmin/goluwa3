@@ -15,7 +15,7 @@ One GPU solver simulates all cloth: props (flags, flag strings, anything with `p
 
 - Particles with triangles get a pressure force along their normal and a smaller tangential drag (`pressure` is about air density / (2 x area density), `skin` the tangential share), from the relative velocity of the wind and the particle. Flutter and travelling waves come out of this with soft bending; nothing is animated by hand.
 - Particles without triangles (rig cloth) get isotropic drag.
-- The wind is `atmosphere.GetWind()` scaled by the same gust function as vegetation (`render3d/sky/wind_gust.lua`), so trees and flags gust together, plus advected `turbulence`.
+- The wind is the shared wind field (`wind_at`, [wind.md](wind.md)) at each particle, so trees, rain and flags gust together, plus the cloth's own small advected flutter (`turbulence`), which the field's swirls are far too large for.
 
 ## Colliders
 
