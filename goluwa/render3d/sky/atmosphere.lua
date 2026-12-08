@@ -283,7 +283,9 @@ atmosphere.RAIN_FALL_SPEED = 6.5
 -- how far the wind's largest swirls bend the rain, in eddy sizes
 atmosphere.RAIN_SWIRL_BEND = 0.3
 
-function atmosphere.GetRainMotionGLSL()
+-- after atmosphere.GetRainGLSL and wind_field.GetGLSL, a function named after prefix reading the mean wind, the wind
+-- time and the camera (as an atmosphere point) from the given glsl expressions
+function atmosphere.GetRainMotionGLSL(prefix, wind, time, camera_point)
 	local f = function(n)
 		return string.format("%.9g", n):find("[%.e]") and
 			string.format("%.9g", n) or
@@ -291,11 +293,11 @@ function atmosphere.GetRainMotionGLSL()
 	end
 	local eddy = wind_field.OCTAVES[1].scale
 	return [[
-	float rain_motion(vec3 point) {
-		vec3 wind = ATMOSPHERE_WIND;
-		float time = ATMOSPHERE_WIND_TIME;
+	float ]] .. prefix .. [[rain_motion(vec3 point) {
+		vec3 wind = ]] .. wind .. [[;
+		float time = ]] .. time .. [[;
 		float speed = length(wind.xz);
-		vec3 p = vec3(point.x, length(point) - PLANET_RADIUS, point.z) / ]] .. f(CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[;
+		vec3 p = vec3(point.x, length(point) - RAIN_PLANET_RADIUS, point.z) / ]] .. f(CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[;
 		vec3 q = p - vec3(wind.x, -]] .. f(atmosphere.RAIN_FALL_SPEED) .. [[, wind.z) * time;
 
 		if (speed > 0.0) {
@@ -306,7 +308,7 @@ function atmosphere.GetRainMotionGLSL()
 		}
 
 		// the media are sampled in cells about a fifth of their distance deep: detail finer than that would alias into noise
-		float footprint = distance(point, ATMOSPHERE_CAMERA_POINT) / ]] .. f(CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[ * 0.2;
+		float footprint = distance(point, ]] .. camera_point .. [[) / ]] .. f(CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[ * 0.2;
 		vec3 eddy = wind_field_noise(vec3(q.x / ]] .. f(eddy) .. [[ + 5.1, q.z / ]] .. f(eddy) .. [[, time * speed / ]] .. f(eddy) .. [[ * ]] .. f(wind_field.EVOLUTION) .. [[));
 		q.xz += vec2(eddy.z, -eddy.y) * ]] .. f(atmosphere.RAIN_SWIRL_BEND * eddy * wind_field.TURBULENCE / wind_field.GRADIENT_RMS) .. [[;
 		float sheet = wind_field_noise(vec3(q.x / ]] .. f(atmosphere.RAIN_SHEET.scale) .. [[, q.y / ]] .. f(atmosphere.RAIN_SHEET.height) .. [[, q.z / ]] .. f(atmosphere.RAIN_SHEET.scale) .. [[)).x;
@@ -603,13 +605,13 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		);
 	}
 
-	]] .. wind_field.GetGLSL() .. atmosphere.GetRainMotionGLSL() .. atmosphere.GetRainGLSL(
+	]] .. wind_field.GetGLSL() .. atmosphere.GetRainGLSL(
 		"",
 		"GROUND_FOG_ENABLED < 0.5 ? 0.0 : ATMOSPHERE_PRECIPITATION_EXTINCTION",
 		"ATMOSPHERE_PRECIPITATION_TOP_HEIGHT",
 		"ATMOSPHERE_RAIN_MAP_TEXTURE_INDEX",
 		"ATMOSPHERE_RAIN_MAP_RECT"
-	) .. [[
+	) .. atmosphere.GetRainMotionGLSL("", "ATMOSPHERE_WIND", "ATMOSPHERE_WIND_TIME", "ATMOSPHERE_CAMERA_POINT") .. [[
 
 	float ground_fog_mist_extinction(vec3 point) {
 		if (GROUND_FOG_ENABLED < 0.5 || ATMOSPHERE_GROUND_FOG_EXTINCTION <= 0.0) return 0.0;

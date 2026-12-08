@@ -66,7 +66,7 @@ return {
 
 		if (s.clearcoat > 0.0) {
 			float footprint = length(s.world_pos - lighting_data.camera_position.xyz) * 2.0 * abs(lighting_data.inv_projection[1][1]) / float(size.y) / sqrt(max(dot(s.geometric_N, s.V), 0.01));
-			apply_rain_surface(s.world_pos, footprint, s.clearcoat_rain, s.coat_N, s.clearcoat_alpha);
+			s.albedo = mix(s.albedo, vec3(FOAM_ALBEDO), apply_rain_surface(s.world_pos, footprint, s.clearcoat_rain, s.coat_N, s.clearcoat_alpha));
 		}
 	]],
 	lit_from_behind = "s.clearcoat > 0.0",

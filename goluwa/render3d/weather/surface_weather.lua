@@ -2,6 +2,8 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local system = import("goluwa/system.lua")
 local assets = import("goluwa/assets.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local wind_field = import("goluwa/render3d/sky/wind_field.lua")
+local render3d = import("goluwa/render3d/render3d.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local surface_weather = {}
@@ -159,11 +161,29 @@ do
 	local SPLASH_RADIUS = SPLASH_CELL
 	local SPLASH_WIDTH = 0.03
 	local SPLASH_SLOPE = 0.3
+	-- a drop's crown: droplets thrown up in a ring that spreads this far over the first share of the splash's life
+	local CROWN_RADIUS = 0.025
+	local CROWN_SHARE = 0.12
+	-- the bubble a drop leaves on standing water, and how white bubbles and crowns look
+	local BUBBLE_RADIUS = 0.006
+	local FOAM_ALBEDO = 0.65
+	-- heavy rain beats the water rough at every scale, so it loses its mirror: the roughness it reaches and the rain
+	-- rate (mm/h) that gets it most of the way
+	local BEATEN_ROUGHNESS = 0.35
+	local BEATEN_RATE = 40
 	surface_weather.rain_surface_block = {
 		{"rain_time", "float"},
 		{"rain_agitation", "float"},
 		{"splash_chance", "float"},
 		{"splash_alpha", "float"},
+		{"foam_mean", "float"},
+		{"rain_surface_rate", "float"},
+		{"rain_surface_rect", "vec4"},
+		{"rain_surface_wind", "vec3"},
+		{"rain_surface_map", "int"},
+		{"rain_surface_camera", "vec3"},
+		{"rain_surface_wind_time", "float"},
+		{"rain_surface_top", "float"},
 	}
 
 	function surface_weather.WriteRainSurfaceBlock(self, block)
@@ -178,12 +198,47 @@ do
 			1
 		)
 		block.splash_alpha = SPLASH_SLOPE * math.sqrt(coverage)
+		block.foam_mean = math.min(
+			chance * SPLASH_LAYERS * math.pi * (
+					BUBBLE_RADIUS * BUBBLE_RADIUS / 3 + 2 * CROWN_RADIUS * 0.5 * SPLASH_WIDTH * 0.25 * CROWN_SHARE
+				) / (
+					SPLASH_CELL * SPLASH_CELL
+				),
+			1
+		)
+		local rain_map = atmosphere.GetRainMap()
+		block.rain_surface_map = rain_map and self:GetTextureIndex(rain_map.texture) or -1
+		block.rain_surface_rect[0] = rain_map and rain_map.min_x or 0
+		block.rain_surface_rect[1] = rain_map and rain_map.min_z or 0
+		block.rain_surface_rect[2] = rain_map and rain_map.inv_size or 0
+		block.rain_surface_rect[3] = rain_map and rain_map.mean or 1
+		block.rain_surface_top = atmosphere.GetPrecipitationTopAltitude()
+		block.rain_surface_rate = surface_weather.rain_rate
+		atmosphere.GetWind():CopyToFloatPointer(block.rain_surface_wind)
+		block.rain_surface_wind_time = atmosphere.GetWindTime()
+		local camera = render3d.GetCamera():GetPosition()
+		block.rain_surface_camera[0] = camera.x * atmosphere.METERS_TO_UNITS
+		block.rain_surface_camera[1] = atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT + camera.y * atmosphere.METERS_TO_UNITS
+		block.rain_surface_camera[2] = camera.z * atmosphere.METERS_TO_UNITS
 	end
 
 	function surface_weather.GetRainSurfaceGLSL(block_name)
 		return (
-			(
+			wind_field.GetGLSL() .. atmosphere.GetRainGLSL(
+				"surface_",
+				"1.0",
+				"BLOCK.rain_surface_top",
+				"BLOCK.rain_surface_map",
+				"BLOCK.rain_surface_rect"
+			) .. atmosphere.GetRainMotionGLSL(
+				"surface_",
+				"BLOCK.rain_surface_wind",
+				"BLOCK.rain_surface_wind_time",
+				"BLOCK.rain_surface_camera"
+			) .. (
 				[[
+			const float METERS_TO_UNITS = ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[;
+			const float RAIN_SURFACE_GROUND = ]] .. string.format("%.9g", atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT) .. [[;
 			const float AGITATION_SIZE = %f;
 			const float AGITATION_SPEED = %f;
 			const float FLOW_SPEED = %f;
@@ -196,6 +251,12 @@ do
 			const float SPLASH_WIDTH = %f;
 			const float SPLASH_SLOPE = %f;
 			const float SPLASH_CRESTS = 3.0 * 3.14159265;
+			const float CROWN_RADIUS = %f;
+			const float CROWN_SHARE = %f;
+			const float BUBBLE_RADIUS = %f;
+			const float FOAM_ALBEDO = %f;
+			const float BEATEN_ROUGHNESS = %f;
+			const float BEATEN_RATE = %f;
 
 			vec3 rain_hash(vec3 p) {
 				p = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -250,8 +311,17 @@ do
 				return gradient * inversesqrt(max(weight_sum, 1e-4)) * vec3(1.0, AGITATION_STREAK, 1.0) * BLOCK.rain_agitation;
 			}
 
-			vec2 get_rain_splash_slope(vec2 p) {
+			// the share of the rain rate falling at a point on the ground: under the clouds that rain, moved in sheets and
+			// streaks by the wind (rain_motion, the same as the rain in the air)
+			float get_rain_surface_rate(vec3 world_pos) {
+				vec3 point = vec3(world_pos.x * METERS_TO_UNITS, RAIN_SURFACE_GROUND + world_pos.y * METERS_TO_UNITS, world_pos.z * METERS_TO_UNITS);
+				return surface_rain_column(point).x * surface_rain_motion(point);
+			}
+
+			// the slope of the rings a splash leaves and in z its foam: the crown of droplets and the bubble
+			vec3 get_rain_splash(vec2 p, float chance) {
 				vec2 slope = vec2(0.0);
+				float foam = 0.0;
 
 				for (int layer = 0; layer < SPLASH_LAYERS; layer++) {
 					vec2 q = p / SPLASH_CELL + vec2(float(layer) * 0.37, float(layer) * 0.71);
@@ -263,57 +333,93 @@ do
 							float t = BLOCK.rain_time / SPLASH_LIFETIME + rain_hash(vec3(c, float(layer))).x;
 							vec3 drop = rain_hash(vec3(c + floor(t) * 17.13, float(layer) + 7.0));
 
-							if (drop.z >= BLOCK.splash_chance) continue;
+							if (drop.z >= chance) continue;
 
 							float age = fract(t);
 							vec2 delta = (q - c - drop.xy) * SPLASH_CELL;
 							float d = length(delta);
-							float r = (d - age * SPLASH_RADIUS) / SPLASH_WIDTH;
 
-							if (abs(r) >= 1.0 || d < 1e-5) continue;
+							if (d < 1e-5) continue;
+
+							// drops differ in size, hit at a slant and break the water unevenly: each splash gets its own
+							// size and a wobble of its rings around it, and its crown throws a few separate droplets
+							vec3 shape = rain_hash(vec3(c + floor(t) * 5.71, float(layer) + 13.0));
+							float size = 0.5 + shape.x;
+							float angle = atan(delta.y, delta.x);
+							float wobble = 1.0 + 0.18 * sin(3.0 * angle + shape.y * 6.2832) + 0.1 * sin(5.0 * angle + shape.z * 6.2832);
+							float ring = d / (wobble * size);
+							// the crown breaks into a few clumps of droplets and the bubbles have ragged edges: noise over the
+							// splash, never a regular pattern
+							vec2 local = delta / size;
+							float clumps = smoothstep(0.15, 0.45, rain_noise(vec3(local * 90.0, shape.z * 53.0)).x);
+							float crown = (ring - min(age / CROWN_SHARE, 1.0) * CROWN_RADIUS) / (SPLASH_WIDTH * 0.6);
+							foam = max(foam, max(1.0 - abs(crown), 0.0) * clumps * (1.0 - smoothstep(0.3 * CROWN_SHARE, CROWN_SHARE, age)));
+
+							if (fract(drop.z * 13.7) < 0.3) {
+								float pick = fract(drop.z * 7.31);
+								float bubble = BUBBLE_RADIUS * size * (0.3 + 1.4 * pick * pick * pick);
+								float ragged = d * (1.0 + 0.35 * rain_noise(vec3(delta / bubble * 1.5, shape.y * 29.0)).x);
+								foam = max(foam, (1.0 - smoothstep(0.6 * bubble, bubble, ragged)) * (1.0 - age) * (0.5 + 0.5 * shape.x));
+							}
+
+							float r = (ring - age * SPLASH_RADIUS) / SPLASH_WIDTH;
+
+							if (abs(r) >= 1.0) continue;
 
 							float w = 1.0 - r * r;
 							float wave = SPLASH_CRESTS * cos(SPLASH_CRESTS * r) * w * w - 4.0 * r * w * sin(SPLASH_CRESTS * r);
 							float fade = (1.0 - age) * (1.0 - age);
-							slope += delta / d * (wave / SPLASH_CRESTS * fade * SPLASH_SLOPE);
+							slope += delta / d * (wave / SPLASH_CRESTS * fade * SPLASH_SLOPE * size);
 						}
 					}
 				}
 
-				return slope;
+				return vec3(slope, foam);
 			}
 
-			void apply_rain_surface(vec3 world_pos, float footprint, float rain, inout vec3 coat_N, inout float coat_alpha) {
-				if (rain <= 0.0 || BLOCK.rain_agitation <= 0.0) return;
+			// bends and roughens the water coat for falling rain and returns how much of the surface is foam
+			float apply_rain_surface(vec3 world_pos, float footprint, float rain, inout vec3 coat_N, inout float coat_alpha) {
+				if (rain <= 0.0 || BLOCK.rain_agitation <= 0.0) return 0.0;
 
+				float rate = get_rain_surface_rate(world_pos);
+				float agitation = sqrt(rate);
 				vec3 N = coat_N;
 				vec3 slope = vec3(0.0);
 				float spread = 0.0;
 				float resolved = 1.0 - smoothstep(AGITATION_SIZE * 0.3, AGITATION_SIZE, footprint);
 
 				if (resolved > 0.0) {
-					slope += get_rain_agitation_slope(world_pos, N) * resolved;
+					slope += get_rain_agitation_slope(world_pos, N) * (resolved * agitation);
 				}
 
-				spread += BLOCK.rain_agitation * (1.0 - resolved);
+				spread += BLOCK.rain_agitation * agitation * (1.0 - resolved);
 
 				float flatness = smoothstep(0.9, 0.98, N.y);
 
-				if (BLOCK.splash_chance > 0.0 && flatness > 0.0) {
+				float chance = min(BLOCK.splash_chance * rate, 1.0);
+				float foam = 0.0;
+
+				if (chance > 0.0 && flatness > 0.0) {
 					float splash_resolved = 1.0 - smoothstep(SPLASH_WIDTH * 0.3, SPLASH_WIDTH, footprint);
 
 					if (splash_resolved > 0.0) {
-						vec2 s = get_rain_splash_slope(world_pos.xz) * flatness * splash_resolved;
-						slope += vec3(s.x, 0.0, s.y);
+						vec3 splash = get_rain_splash(world_pos.xz, chance);
+						slope += vec3(splash.x, 0.0, splash.y) * (flatness * splash_resolved);
+						foam = splash.z * splash_resolved;
 					}
 
-					spread = length(vec2(spread, BLOCK.splash_alpha * flatness * (1.0 - splash_resolved)));
+					foam = (foam + BLOCK.foam_mean * rate * (1.0 - splash_resolved)) * flatness * rain;
+
+					spread = length(vec2(spread, BLOCK.splash_alpha * agitation * flatness * (1.0 - splash_resolved)));
 				}
 
+				float beaten = BEATEN_ROUGHNESS * (1.0 - exp(-BLOCK.rain_surface_rate * rate / BEATEN_RATE)) * flatness;
+				spread = length(vec2(spread, beaten));
 				slope -= N * dot(slope, N);
 				coat_N = normalize(N - slope * rain);
 				spread *= rain;
-				coat_alpha = min(sqrt(coat_alpha * coat_alpha + spread * spread), 1.0);
+				coat_alpha = mix(min(sqrt(coat_alpha * coat_alpha + spread * spread), 1.0), 1.0, foam);
+				return foam;
 			}
 		]]
 			):format(
@@ -327,9 +433,16 @@ do
 				SPLASH_LIFETIME,
 				SPLASH_RADIUS,
 				SPLASH_WIDTH,
-				SPLASH_SLOPE
-			):gsub("BLOCK%.", block_name .. ".")
-		)
+				SPLASH_SLOPE,
+				CROWN_RADIUS,
+				CROWN_SHARE,
+				BUBBLE_RADIUS,
+				FOAM_ALBEDO,
+				BEATEN_ROUGHNESS,
+				BEATEN_RATE
+			)
+		):gsub("BLOCK%.", block_name .. "."),
+		nil
 	end
 end
 
