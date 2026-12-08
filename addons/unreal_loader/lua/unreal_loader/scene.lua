@@ -258,6 +258,22 @@ function unreal_scene.Load(map, options)
 		end
 	end
 
+	if pkg.ue5_version == 0 then
+		local lighting = {}
+
+		for _, component in ipairs(data.meshes) do
+			if component.emissive_lighting then
+				for _, material_export in pairs(component.resolved_materials or {}) do
+					lighting[material_export] = true
+				end
+			end
+		end
+
+		for material_export, material in pairs(materials) do
+			if not lighting[material_export] then material:SetEmitsLight(false) end
+		end
+	end
+
 	startup.End("unreal materials")
 	startup.Begin("unreal spawn")
 	local meshes_folder = Entity.New{Name = "Meshes", Parent = root}

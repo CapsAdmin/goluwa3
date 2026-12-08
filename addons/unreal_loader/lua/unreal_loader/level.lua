@@ -181,6 +181,7 @@ function level.Collect(project, pkg, out, level_transform, visited)
 
 				local entry = {
 					name = export.object_name,
+					emissive_lighting = props.bUseEmissiveForStaticLighting == true,
 					actor = pkg:GetObjectName(export.outer_index),
 					mesh = resolve_ref(ctx, props, "StaticMesh", props.StaticMesh),
 					materials = overrides,
