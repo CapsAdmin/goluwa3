@@ -309,7 +309,7 @@ function ut_scene.Load(map, options)
 	local collision_folder = Entity.New{Name = "Collision", Parent = root}
 	collision_folder:AddComponent("transform")
 
-	local function add_collider(name, shape, position, rotation)
+	local function add_collider(name, shape, position, rotation, sky)
 		local entity = Entity.New{Name = name, Parent = collision_folder}
 		local entity_transform = entity:AddComponent("transform")
 
@@ -324,6 +324,7 @@ function ut_scene.Load(map, options)
 				Shape = shape,
 				MotionType = "static",
 				WorldGeometry = true,
+				Sky = sky == true,
 				Friction = collision.FRICTION,
 			}
 		)
@@ -355,7 +356,7 @@ function ut_scene.Load(map, options)
 	end
 
 	for i, cell in ipairs(cells) do
-		add_collider("BSP_" .. i, collision.GetCellShape(cell))
+		add_collider("BSP_" .. i, collision.GetCellShape(cell), nil, nil, cell.sky)
 	end
 
 	startup.End("ut2004 collision")

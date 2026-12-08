@@ -10,6 +10,7 @@ collision.CELL_SIZE = 4096
 collision.FRICTION = 0.8
 collision.PF_NOT_SOLID = 0x00000008
 collision.PF_PORTAL = 0x04000000
+collision.PF_FAKE_BACKDROP = 0x00000080
 local SKIP_FLAGS = bit.bor(collision.PF_NOT_SOLID, collision.PF_PORTAL)
 
 local function engine_vertex(x, y, z)
@@ -39,11 +40,16 @@ function collision.AddModel(cells, bsp, transform)
 				cx, cy = units.TransformPoint(transform, cx, cy, points[p + 2])
 			end
 
-			local key = math.floor(cx / collision.CELL_SIZE) .. ":" .. math.floor(cy / collision.CELL_SIZE)
+			local sky = bit.band(surf.flags, collision.PF_FAKE_BACKDROP) ~= 0
+			local key = (
+					sky and
+					"sky:" or
+					""
+				) .. math.floor(cx / collision.CELL_SIZE) .. ":" .. math.floor(cy / collision.CELL_SIZE)
 			local cell = cells[key]
 
 			if not cell then
-				cell = {vertices = {}, indices = {}, lookup = {}}
+				cell = {vertices = {}, indices = {}, lookup = {}, sky = sky}
 				cells[key] = cell
 				cells[#cells + 1] = cell
 			end
