@@ -331,7 +331,7 @@ local function update_colliders(camera)
 	list.clear(missing)
 	anchors[1] = camera
 
-	for _, body in ipairs(RigidBody.Instances) do
+	for _, body in ipairs(RigidBody.GetMovableBodies()) do
 		if body:IsDynamic() then anchors[#anchors + 1] = body:GetPosition() end
 	end
 

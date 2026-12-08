@@ -24,7 +24,7 @@ event.AddListener("Update", "foliage_sounds", function(dt)
 	local step = elapsed
 	elapsed = 0
 	local listener = audio.GetListenerPosition()
-	local bodies = RigidBody.Instances
+	local bodies = RigidBody.GetActiveBodies()
 	local played = 0
 
 	for i = 1, #bodies do

@@ -1496,44 +1496,42 @@ local function update_body_motion(now)
 	list.clear(moving_bodies)
 	local alpha = physics.GetInterpolationAlpha()
 
-	for _, body in ipairs(RigidBody.Instances) do
-		if body.MotionType ~= "static" then
-			local half = body:GetHalfExtents()
-			local bounds = body.LocalBounds
-			local rotation = body:GetInterpolatedRotation(alpha)
-			local center = body:GetInterpolatedPosition(alpha)
+	for _, body in ipairs(RigidBody.GetActiveBodies()) do
+		local half = body:GetHalfExtents()
+		local bounds = body.LocalBounds
+		local rotation = body:GetInterpolatedRotation(alpha)
+		local center = body:GetInterpolatedPosition(alpha)
 
-			if bounds then
-				center = center + rotation:VecMul((bounds.min + bounds.max) * 0.5)
-			end
-
-			local motion = body_motion[body]
-
-			if not motion then
-				motion = {time = now, center = center, velocity = Vec3(0, 0, 0)}
-				body_motion[body] = motion
-			end
-
-			if now > motion.time then
-				local velocity = (center - motion.center) / (now - motion.time)
-				motion.velocity = velocity:GetLength() < fluid_volumes.TELEPORT_SPEED and velocity or Vec3(0, 0, 0)
-				motion.time = now
-			end
-
-			local shape = body:GetShapeType()
-			motion.center = center
-			motion.rotation = rotation
-			motion.half = half
-			motion.radius = (
-					shape == "sphere" or
-					shape == "capsule"
-				)
-				and
-				math.max(half.x, half.z) or
-				fluid_volumes.PUSHER_BOX_ROUNDING
-			motion.spin = body:GetAngularVelocity() or ZERO
-			list.insert(moving_bodies, motion)
+		if bounds then
+			center = center + rotation:VecMul((bounds.min + bounds.max) * 0.5)
 		end
+
+		local motion = body_motion[body]
+
+		if not motion then
+			motion = {time = now, center = center, velocity = Vec3(0, 0, 0)}
+			body_motion[body] = motion
+		end
+
+		if now > motion.time then
+			local velocity = (center - motion.center) / (now - motion.time)
+			motion.velocity = velocity:GetLength() < fluid_volumes.TELEPORT_SPEED and velocity or Vec3(0, 0, 0)
+			motion.time = now
+		end
+
+		local shape = body:GetShapeType()
+		motion.center = center
+		motion.rotation = rotation
+		motion.half = half
+		motion.radius = (
+				shape == "sphere" or
+				shape == "capsule"
+			)
+			and
+			math.max(half.x, half.z) or
+			fluid_volumes.PUSHER_BOX_ROUNDING
+		motion.spin = body:GetAngularVelocity() or ZERO
+		list.insert(moving_bodies, motion)
 	end
 end
 
