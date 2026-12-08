@@ -221,7 +221,7 @@ precipitation.rain = particles.Register{
 		vec3 point = get_atmosphere_camera_origin(p.position);
 		vec2 column = rain_column(point);
 
-		if (pcg3d_unorm(uvec3(index, 0u, 311u)).x >= column.x || length(point) - PLANET_RADIUS > column.y) return 0.0;
+		if (pcg3d_unorm(uvec3(index, 0u, 311u)).x >= column.x * rain_motion(point) || length(point) - PLANET_RADIUS > column.y) return 0.0;
 
 		vec3 surface;
 		vec3 normal;

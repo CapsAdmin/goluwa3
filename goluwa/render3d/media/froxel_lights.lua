@@ -563,7 +563,7 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		float depth = 0.0;
 
 		for (int i = 0; i < STEPS; i++) {
-			depth += ground_fog_extinction(get_atmosphere_camera_origin(x + L * (dist * (float(i) + 0.5) / float(STEPS))));
+			depth += ground_fog_mean_extinction(get_atmosphere_camera_origin(x + L * (dist * (float(i) + 0.5) / float(STEPS))));
 		}
 
 		return depth * dist / float(STEPS) * CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER * GROUND_FOG_TINT;
@@ -1590,7 +1590,7 @@ froxel_lights.spread_pass = {
 			vec3 air_extinction;
 			fog_media(p, fog_s, mie_s, rayleigh_s, air_extinction);
 			scatter = luminance(fog_s + mie_s + rayleigh_s);
-			extinction = luminance(air_extinction) + ground_fog_extinction(get_atmosphere_camera_origin(p)) * CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER * luminance(GROUND_FOG_TINT);
+			extinction = luminance(air_extinction) + ground_fog_mean_extinction(get_atmosphere_camera_origin(p)) * CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER * luminance(GROUND_FOG_TINT);
 		}
 
 		// 4 pi times the Henyey-Greenstein phase that sends light of this spread of directions on toward the cell it was gathered from, which lies opposite direction: the light's own lobe and the fog's phase combined by multiplying their g
