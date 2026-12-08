@@ -1,6 +1,8 @@
 local startup = import("goluwa/startup.lua")
 local vfs = import("goluwa/vfs.lua")
 local tasks = import("goluwa/tasks.lua")
+local thread_pool = import("goluwa/thread_pool.lua")
+local threads = import("goluwa/bindings/threads.lua")
 local model_loader = import("goluwa/render3d/model/loader.lua")
 local scene = import("goluwa/entities/scene.lua")
 local lights = import("lua/source_loader/lights.lua")
@@ -170,7 +172,12 @@ local function load_models(paths)
 	end
 
 	while pending > 0 do
-		tasks.Wait()
+		if tasks.IsEnabled() then
+			tasks.Wait()
+		else
+			thread_pool.Update()
+			threads.sleep(1)
+		end
 	end
 
 	return results
