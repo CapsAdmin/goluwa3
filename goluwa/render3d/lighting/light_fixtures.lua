@@ -704,7 +704,9 @@ function light_fixtures.Apply(options)
 
 		local profile = profiles[name] or nil
 		local forward, up = patch.normal, patch.axis
-		local source_radius = options.shape ~= false and math.sqrt(patch.area / math.pi) or 0.05
+		local source_radius = options.shape ~= false and
+			math.sqrt(math.min(patch.area, patch.length * patch.width) / math.pi) or
+			0.05
 		per_patch[patch] = {
 			patch = patch,
 			positions = {patch.front},
