@@ -883,6 +883,7 @@ function light_fixtures.Apply(options)
 		if not merge(group, group[1].targets) then
 			for _, entry in ipairs(group) do
 				-- a lamp's own light that its lamp cannot give stays as it is
+				entry.rejected = entry.kind ~= "fill"
 				entry.kind = entry.kind == "fill" and "ambient" or "other"
 
 				-- fill that no lamp can give stands in for sky and bounce light, which the engine lights itself
@@ -898,7 +899,7 @@ function light_fixtures.Apply(options)
 	-- they can see
 	if options.strays ~= false then
 		for _, entry in ipairs(entries) do
-			if entry.kind == "other" then
+			if entry.kind == "other" and not entry.rejected then
 				local lit = {}
 
 				for patch, target in pairs(per_patch) do
@@ -926,6 +927,7 @@ function light_fixtures.Apply(options)
 	for _, entry in ipairs(entries) do
 		if
 			entry.kind == "other" and
+			not entry.rejected and
 			sky_share(entry.position) >= light_fixtures.MIN_SKY_SHARE
 		then
 			entry.kind = "ambient"
