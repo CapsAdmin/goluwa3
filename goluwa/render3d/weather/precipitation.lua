@@ -33,6 +33,21 @@ local SPLASH_HEADROOM = 2
 local SPLASH_STANDS_FOR = 4
 local SPLASH_GLINT = 6
 local MAX_SPLASH_DROPLETS = 65536
+-- drips off the edges of roofs and overhangs: looked for around the camera in a square this wide, an edge is where the
+-- surface the rain meets drops this much within DRIP_REACH; a drip is let go at most this often per try at full rain
+local DRIP_POOL = 65536
+local DRIP_BOX = 30
+local DRIP_REACH = 0.3
+local DRIP_DROP = 0.6
+local DRIP_CHANCE = 0.5
+-- an edge in rain runs in strands of drops one after another, so a drawn drip is a wide streak standing for a few
+local DRIP_STRAND = 8
+local DRIP_EXPOSURE = 0.08
+-- water gathers and drips from the same points along an edge, this far apart, so the drops line up into strands; a
+-- slot that found one keeps dripping from it for DRIP_STAY seconds, a drop every DRIP_INTERVAL at full rain
+local DRIP_SPACING = 0.2
+local DRIP_STAY = {15, 30}
+local DRIP_INTERVAL = {0.1, 0.5}
 
 function precipitation.SetRain(mm_per_hour)
 	precipitation.rain_rate = mm_per_hour
@@ -338,6 +353,133 @@ precipitation.splash = particles.Register{
 		return p.width > 0.0 ? 1.0 : 0.0;
 	]],
 	shade = "p.radiance = p.light * " .. string.format("%.1f", SPLASH_GLINT) .. ";",
+}
+precipitation.drip = particles.Register{
+	name = "rain_drip",
+	max_count = DRIP_POOL,
+	medium = "rain",
+	after_aa = true,
+	streak_time = DRIP_EXPOSURE,
+	fade_near = 0.3,
+	fade_far = DRIP_BOX * 0.5,
+	depth_near = 0.3,
+	depth_far = DRIP_BOX,
+	IsActive = function()
+		return enabled:Get() and atmosphere.IsEnabled() and precipitation.rain_rate > 0
+	end,
+	GetCount = function()
+		return DRIP_POOL, DRIP_STRAND
+	end,
+	block = {
+		{"wind", "vec3"},
+		{"chance", "float"},
+	},
+	WriteBlock = function(self, block)
+		atmosphere.GetWind():CopyToFloatPointer(block.wind)
+		block.chance = DRIP_CHANCE * (1 - math.exp(-precipitation.rain_rate / 10))
+		return block
+	end,
+	declarations = get_common_glsl() .. [[
+		#define DRIP_BOX (]] .. string.format("%.1f", DRIP_BOX) .. [[ * particle_data.view_scale)
+		const float DRIP_REACH = ]] .. string.format("%.2f", DRIP_REACH) .. [[;
+		const float DRIP_DROP = ]] .. string.format("%.2f", DRIP_DROP) .. [[;
+		const float DRIP_SPACING = ]] .. string.format("%.2f", DRIP_SPACING) .. [[;
+		const vec2 DRIP_STAY = vec2(]] .. string.format("%.1f, %.1f", DRIP_STAY[1], DRIP_STAY[2]) .. [[);
+		const vec2 DRIP_INTERVAL = vec2(]] .. string.format("%.2f, %.2f", DRIP_INTERVAL[1], DRIP_INTERVAL[2]) .. [[);
+
+		// the lip the slot drips from is kept in sprite.xzw (sprite.y stays 0, it marks sprite particles), the age it lets
+		// go of the next drop at in user.z and the height of the ground the drops land on in user.y: with slanted rain the
+		// shelter map counts the fall under the lip as sheltered, so its collision would never see them land
+		void drip_release(inout Particle p, uint index, float share) {
+			float r = pcg3d_unorm(uvec3(index, floatBitsToUint(p.age), 521u)).x;
+			p.position = vec3(p.sprite.x, p.sprite.z, p.sprite.w);
+			p.velocity = vec3(0.0, -0.2, 0.0);
+			p.user.z = floatBitsToUint(p.age + mix(DRIP_INTERVAL.x, DRIP_INTERVAL.y, r) / max(rain_drip_data.chance * share, 0.02));
+		}
+
+		float drip_height(vec3 pos) {
+			vec3 s;
+			precipitation_surface(pos, s);
+			return s.y;
+		}
+	]],
+	spawn = [[
+		vec3 r = pcg3d_unorm(uvec3(index, generation, 503u));
+		vec3 r2 = pcg3d_unorm(uvec3(index, generation, 509u));
+		vec3 above = particle_data.camera_position + vec3((r.x - 0.5) * DRIP_BOX, 10.0 * particle_data.view_scale, (r.y - 0.5) * DRIP_BOX);
+		vec3 dir = vec3(cos(r.z * 6.2832), 0.0, sin(r.z * 6.2832));
+		vec3 top;
+		vec3 out_surface;
+		vec3 inner;
+		// a lip is flat just inside it: with slanted rain the map also sees walls, whose height changes everywhere
+		bool edge = precipitation_surface(above, top) && precipitation_surface(above + dir * DRIP_REACH, out_surface) && top.y - out_surface.y > DRIP_DROP && precipitation_surface(above - dir * 0.1, inner) && abs(inner.y - top.y) < 0.05;
+		float lo = 0.0;
+		float hi = DRIP_REACH;
+		vec3 last = top;
+
+		if (edge) {
+			for (int i = 0; i < 5; i++) {
+				float mid = 0.5 * (lo + hi);
+				vec3 s;
+				precipitation_surface(above + dir * mid, s);
+
+				if (top.y - s.y > DRIP_DROP) {
+					hi = mid;
+				} else {
+					lo = mid;
+					last = s;
+				}
+			}
+		}
+
+		// the surface the rain meets lies along its slant, not under the column the lookup started from: the lip is that
+		// last hit on the roof, nudged off it
+		vec3 lip = last + dir * 0.02;
+
+		if (edge) {
+			// the edge's own direction from the heights around the lip, then the nearest drip point along it
+			vec3 inside = above + dir * (lo - 0.02);
+			vec2 slope = vec2(drip_height(inside + vec3(0.1, 0.0, 0.0)) - drip_height(inside - vec3(0.1, 0.0, 0.0)), drip_height(inside + vec3(0.0, 0.0, 0.1)) - drip_height(inside - vec3(0.0, 0.0, 0.1)));
+			vec2 outward = length(slope) > 1e-3 ? -normalize(slope) : dir.xz;
+			vec2 along_dir = vec2(-outward.y, outward.x);
+			float along = dot(lip.xz, along_dir);
+			float snapped = (floor(along / DRIP_SPACING) + 0.5) * DRIP_SPACING;
+			lip.xz += along_dir * (snapped - along);
+		}
+		vec3 point = get_atmosphere_camera_origin(lip);
+		float share = rain_column(point).x * rain_motion(point);
+		edge = edge && r2.x < rain_drip_data.chance * share;
+		p.sprite = vec4(lip.x, 0.0, lip.y - 0.03, lip.z);
+		p.user.y = floatBitsToUint(out_surface.y);
+		p.width = edge ? mix(0.006, 0.01, r2.y) : 0.0;
+		p.life = edge ? mix(DRIP_STAY.x, DRIP_STAY.y, r2.z) : mix(0.02, 0.1, r2.z);
+
+		if (edge) drip_release(p, index, share);
+	]],
+	update = [[
+		if (p.width <= 0.0) return;
+
+		if (p.age < uintBitsToFloat(p.user.z)) {
+			p.position = vec3(p.sprite.x, p.sprite.z, p.sprite.w);
+			p.velocity = vec3(0.0);
+			particle_previous = p.position;
+			return;
+		}
+
+		// a falling drop reaches its terminal speed and the wind takes it along
+		p.velocity.y = max(p.velocity.y - 9.81 * dt, -8.5);
+		p.velocity.xz = mix(p.velocity.xz, rain_drip_data.wind.xz, 1.0 - exp(-dt * 0.4));
+		p.position += p.velocity * dt;
+
+		if (p.position.y <= uintBitsToFloat(p.user.y)) {
+			vec3 lip = get_atmosphere_camera_origin(vec3(p.sprite.x, p.sprite.z, p.sprite.w));
+			drip_release(p, index, rain_column(lip).x * rain_motion(lip));
+			particle_previous = p.position;
+		}
+	]],
+	visibility = [[
+		return p.width > 0.0 && p.age >= uintBitsToFloat(p.user.z) ? 1.0 : 0.0;
+	]],
 }
 precipitation.snow = particles.Register{
 	name = "snow",
