@@ -2,6 +2,8 @@ local ffi = require("ffi")
 local vertex_math = import("goluwa/render3d/gbuffer/vertex_math.lua")
 local Texture = import("goluwa/render/texture.lua")
 local Material = import("goluwa/render3d/material/material.lua")
+local Color = import("goluwa/structs/color.lua")
+local families = import("goluwa/render3d/material/families.lua")
 local surface_programs = import("goluwa/render3d/material/surface_programs.lua")
 local crypto = import("goluwa/crypto.lua")
 local bc = import("goluwa/codecs/bc.lua")
@@ -183,6 +185,7 @@ local function build_program(chunk_layers, slots)
 		"\tvec2 weight_uv = sp_uv(uv, 1);\n",
 		"\tfloat height = sp_uv(uv, 2).x;\n",
 		"\tvec3 color = vec3(0.0);\n",
+		"\tfloat roughness = 0.0;\n",
 	}
 
 	for k, layer in ipairs(chunk_layers) do
@@ -193,7 +196,7 @@ local function build_program(chunk_layers, slots)
 			"vec2(uv.y, height)" or
 			"uv"
 		out[#out + 1] = string.format(
-			"\t{\n\t\tvec4 m = sp_param(%d);\n\t\tvec4 pan = sp_param(%d);\n\t\tvec2 p = %s;\n\t\tvec3 c = texture(TEXTURE(sp_texture(%d)), vec2(dot(m.xy, p), dot(m.zw, p)) + pan.xy).rgb;\n",
+			"\t{\n\t\tvec4 m = sp_param(%d);\n\t\tvec4 pan = sp_param(%d);\n\t\tvec2 p = %s;\n\t\tvec3 c = texture(TEXTURE(sp_texture(%d)), vec2(dot(m.xy, p), dot(m.zw, p)) + pan.xy).rgb * pan.z;\n",
 			a,
 			b,
 			projected,
@@ -201,20 +204,17 @@ local function build_program(chunk_layers, slots)
 		)
 
 		if k == 1 then
-			out[#out + 1] = "\t\tcolor = c;\n\t}\n"
+			out[#out + 1] = "\t\tcolor = c;\n\t\troughness = pan.w;\n\t}\n"
 		else
 			out[#out + 1] = string.format(
-				"\t\tcolor = mix(color, c, texture(TEXTURE(sp_texture(%d)), weight_uv)[%d]);\n\t}\n",
+				"\t\tfloat w = texture(TEXTURE(sp_texture(%d)), weight_uv)[%d];\n\t\tcolor = mix(color, c, w);\n\t\troughness = mix(roughness, pan.w, w);\n\t}\n",
 				slots.weights[layer.weight_texture],
 				layer.weight_channel
 			)
 		end
 	end
 
-	out[#out + 1] = string.format(
-		"\tr.albedo = color;\n\tr.roughness = %.3f;\n\tr.metallic = 0.0;\n}\n",
-		terrain.ROUGHNESS
-	)
+	out[#out + 1] = "\tr.albedo = color;\n\tr.roughness = roughness;\n\tr.metallic = 0.0;\n}\n"
 	return table.concat(out)
 end
 
@@ -283,6 +283,17 @@ local function choose_layers(self, x0, y0, x1, y1)
 	return list, base
 end
 
+local function layer_look(layer)
+	local stats = ut_texture.GetStats(layer.desc.texture.pkg, layer.desc.texture.export)
+	local pbr = families.PBR[layer.desc.family]
+	return families.GetAlbedoGain(
+		layer.desc.family,
+		stats.luminance,
+		math.max(stats.color[1], stats.color[2], stats.color[3])
+	),
+	pbr and pbr[2] == 0 and pbr[1] or terrain.ROUGHNESS
+end
+
 local function build_material(self, chunk_layers, base)
 	local slots = {albedo = {}, weights = {}}
 	local textures = {}
@@ -307,6 +318,7 @@ local function build_material(self, chunk_layers, base)
 	end
 
 	local base_u, base_v = tile_size(self, base)
+	local base_gain, base_roughness = layer_look(base)
 	local params = {}
 
 	for k, layer in ipairs(chunk_layers) do
@@ -315,14 +327,21 @@ local function build_material(self, chunk_layers, base)
 		local c, s = math.cos(angle), math.sin(angle)
 		local su, sv = base_u / u, base_v / v
 		params[(k - 1) * 2 + 1] = {c * su, -s * su, s * sv, c * sv}
-		params[(k - 1) * 2 + 2] = {layer.upan / layer.desc.usize, layer.vpan / layer.desc.vsize, 0, 0}
+		local gain, roughness = layer_look(layer)
+		params[(k - 1) * 2 + 2] = {
+			layer.upan / layer.desc.usize,
+			layer.vpan / layer.desc.vsize,
+			gain / base_gain,
+			roughness,
+		}
 	end
 
 	local source = build_program(chunk_layers, slots)
 	local material = Material.New{Name = self.name}
 	material:SetAlbedoTexture(ut_texture.Load(base.desc.texture.pkg, base.desc.texture.export, true))
-	material:SetRoughnessMultiplier(terrain.ROUGHNESS)
+	material:SetRoughnessMultiplier(base_roughness)
 	material:SetMetallicMultiplier(0)
+	material:SetColorMultiplier(Color(base_gain, base_gain, base_gain, 1))
 	material:SetSurfaceProgram(surface_programs.Register(crypto.CRC32(source), source, "ut2004 terrain"))
 	local buffer, low, high = surface_programs.CreateParams(params)
 	material.surface_program_params = buffer

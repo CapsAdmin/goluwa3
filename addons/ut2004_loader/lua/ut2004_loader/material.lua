@@ -1,5 +1,6 @@
 local Material = import("goluwa/render3d/material/material.lua")
 local material_bake = import("goluwa/render3d/material/bake.lua")
+local families = import("goluwa/render3d/material/families.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local game = import("lua/ut2004_loader/game.lua")
@@ -12,6 +13,8 @@ ut_material.DEFAULT_DETAIL_SCALE = 8
 ut_material.MICRO_DETAIL_NORMAL = 1
 ut_material.MICRO_DETAIL_ROUGHNESS = 0.2
 ut_material.CUTOUT_ALPHA_REF = 96
+ut_material.SPECULAR_CAVITY = 0.8
+ut_material.DETAIL_FAMILIES = {metal = true, wood = true, stone = true, rock = true}
 -- UE2's translucent is additive (FB_Translucent and OB_Translucent), alpha blending is FB_AlphaBlend
 local OUTPUT_BLENDING = {
 	[1] = "masked",
@@ -181,7 +184,21 @@ function ut_material.Describe(pkg, export)
 
 	desc.usize = desc.usize or ut_material.DEFAULT_SIZE
 	desc.vsize = desc.vsize or ut_material.DEFAULT_SIZE
+	desc.family = ut_material.FindFamily(desc)
 	return desc
+end
+
+function ut_material.FindFamily(desc)
+	local name = desc.name:lower()
+	local family = families.Find(name:match("[^.]*$")) or
+		families.Find(name:match("^[^.]*%.(.*)%.") or "") or
+		families.Find(name:match("^[^.]*"))
+
+	if family or not desc.detail then return family end
+
+	local detail = desc.detail.texture
+	family = families.Find((detail.pkg.name .. "." .. detail.pkg:GetObjectPath(detail.export.index)):lower())
+	return ut_material.DETAIL_FAMILIES[family] and family or nil
 end
 
 function ut_material.IsInvisible(desc)
@@ -196,7 +213,8 @@ end
 
 function ut_material.Build(desc)
 	local material = Material.New{Name = desc.name}
-	material:SetRoughnessMultiplier(ut_material.ROUGHNESS)
+	local pbr = families.PBR[desc.family]
+	material:SetRoughnessMultiplier(pbr and pbr[2] == 0 and pbr[1] or ut_material.ROUGHNESS)
 	material:SetMetallicMultiplier(0)
 	local outputs = compose.Outputs(desc, uses_alpha(desc))
 
@@ -209,13 +227,40 @@ function ut_material.Build(desc)
 		material:SetRoughnessMultiplier(compose.GLOSSY_ROUGHNESS)
 	end
 
+	if desc.family == "metal" and desc.specular then
+		material:SetMetallicMultiplier(1)
+		material:SetDerivedMetalAlbedo(1)
+
+		if outputs.roughness then
+			material:SetMetallicFromRoughnessMask(true)
+			material:SetMetallicMaskMin(1 - compose.ROUGHNESS)
+			material:SetMetallicMaskMax(1 - compose.GLOSSY_ROUGHNESS)
+		end
+	end
+
 	if outputs.emissive then
 		material:SetEmissiveTexture(outputs.emissive)
 		material:SetEmissiveTextureIsColor(true)
 		material:SetEmissiveMultiplier(Color(1, 1, 1, 1))
 	end
 
-	if desc.color then material:SetColorMultiplier(desc.color) end
+	local lit = not desc.unlit and desc.blending ~= "additive" and desc.blending ~= "modulate"
+	local color = desc.color or Color(1, 1, 1, 1)
+
+	if lit and desc.texture then
+		local stats = ut_texture.GetStats(desc.texture.pkg, desc.texture.export)
+		local mean = uses_alpha(desc) and stats.covered_color or stats.color
+		local luminance = uses_alpha(desc) and stats.covered_luminance or stats.luminance
+		local gain = families.GetAlbedoGain(desc.family, luminance, math.max(mean[1], mean[2], mean[3]))
+		color = Color(color.r * gain, color.g * gain, color.b * gain, color.a)
+
+		if not outputs.roughness then
+			material:SetDerivedRoughnessAlbedoMean(math.sqrt(luminance))
+			material:SetDerivedSpecularCavity(ut_material.SPECULAR_CAVITY)
+		end
+	end
+
+	material:SetColorMultiplier(color)
 
 	if desc.detail and outputs.albedo then
 		local detail = ut_texture.Load(desc.detail.texture.pkg, desc.detail.texture.export, false)
