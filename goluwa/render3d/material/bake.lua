@@ -519,7 +519,9 @@ function material_bake.Bake(material, width, height)
 	if material_bake.Emits(material) then
 		result.Emissive = texture_compress.Recompress{
 			sources = {{texture = framebuffer:GetAttachment("bake_emissive")}},
-			edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(from_linear(texel.rgb), texel.a); }",
+			-- alpha is unused; an opaque 255 forces bc7 mode 6's shared p bit to 1, so black would encode as 1/255,
+			-- which glows at the emissive reference luminance
+			edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(from_linear(texel.rgb), 0.0); }",
 			format = "bc7",
 			kind = "srgb",
 			wrap = true,
