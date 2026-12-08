@@ -18,7 +18,7 @@
 - Tangents are rebuilt from uv0 with `vertex_math.BuildTangents`; UE (DirectX) normal maps then need no green flip. Unreal also uses the uv0 tangent frame for normal maps sampled through other uv sets.
 - PNG compressed `TSF_BGRA8` sources store the bytes as BGRA: swap red and blue after decoding.
 - A normal input that only takes two channels gets its z rebuilt.
-- Light intensity: inverse squared lights are lumens. Old unitless lights (`bUseInverseSquaredFalloff = false`) are matched to an inverse square light at half the attenuation radius; this is an approximation.
+- Light intensity: inverse squared lights are lumens. Old unitless lights (`bUseInverseSquaredFalloff = false`) light `Intensity * falloff` lux with no distance term (the x16 unitless multiplier only applies to inverse squared lights); they are matched to an inverse square light at half the attenuation radius, an approximation.
 - The source mesh is stored as imported: apply the source model's `BuildSettings.BuildScale3D` (often 0.5 in old content) or meshes come out at the wrong size.
 - Unreal triangles wind clockwise around their normal. Meshes without stored normals (`bRecomputeNormals`) get theirs from the winding, which must follow that, or they light from inside.
 - Graph nodes that need more than the uv sets (vertex color, world position, fresnel, time, camera) become constants; material functions from `/Engine` pass their first input through. Expect differences on materials that depend on them.

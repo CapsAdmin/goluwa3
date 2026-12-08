@@ -86,9 +86,9 @@ local function add_light(parent, light)
 	local lumen = intensity
 
 	if props.bUseInverseSquaredFalloff == false then
-		-- unitless intensity (1/16 cd at a centimeter), matched to an inverse square light halfway out
-		lumen = intensity * 4 * math.pi / 16 * (
-				radius / 2
+		-- the legacy falloff lights intensity * falloff lux (no distance term), matched to an inverse square light halfway out
+		lumen = intensity * 4 * math.pi * (
+				range / 2
 			) ^ 2 * 0.75 ^ (
 				props.LightFalloffExponent or
 				8
