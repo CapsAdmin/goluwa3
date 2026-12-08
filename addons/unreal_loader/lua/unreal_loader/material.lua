@@ -174,8 +174,21 @@ local function new_context(project, parameters)
 	}
 end
 
+-- a bake has no surface: it is white, at the origin, facing the camera, at time zero
+local BAKE_PIXEL_INPUTS = [[
+#define UE_VERTEX_COLOR vec4(1.0)
+#define UE_WORLD_POSITION vec4(0.0)
+#define UE_CAMERA_VECTOR vec4(0.0, 0.0, 1.0, 0.0)
+#define UE_VERTEX_NORMAL vec4(0.0, 0.0, 1.0, 0.0)
+#define UE_TIME 0.0
+#define UE_TANGENT_TO_WORLD(v) (v)
+#define UE_WORLD_TO_TANGENT(v) (v)
+]]
+
 local function bake_shader(program, params, final)
-	local out = {"ivec2 out_size;\nvec2 ue_uv0;\n#define UE_UV(k) vec4(ue_uv0, 0.0, 0.0)\n"}
+	local out = {
+		"ivec2 out_size;\nvec2 ue_uv0;\n#define UE_UV(k) vec4(ue_uv0, 0.0, 0.0)\n" .. BAKE_PIXEL_INPUTS,
+	}
 
 	if params[1] then
 		local values = {}
@@ -318,6 +331,7 @@ function unreal_material.Describe(project, pkg, export)
 	end
 
 	desc.unknown = ctx.unknown
+	desc.missing_functions = ctx.missing_functions
 	desc.sources = ctx.sources
 	desc.samples = ctx.samples
 	desc.params = ctx.params
@@ -484,6 +498,27 @@ do
 			)
 		end
 
+		-- unreal space is (-z, x, y) of the engine's, in centimeters
+		out[#out + 1] = [[
+#define UE_VERTEX_COLOR in_vertex_color
+#define UE_WORLD_POSITION vec4(vec3(-in_position.z, in_position.x, in_position.y) * 100.0, 0.0)
+#define UE_CAMERA_VECTOR vec4(sp_to_unreal(normalize(gbuffer_data.camera_position - in_position)), 0.0)
+#define UE_VERTEX_NORMAL vec4(sp_to_unreal(normalize(in_normal)), 0.0)
+#define UE_TIME gbuffer_data.time
+#define UE_TANGENT_TO_WORLD(v) vec4(sp_to_unreal(sp_tbn() * (v).xyz), 0.0)
+#define UE_WORLD_TO_TANGENT(v) vec4(sp_from_unreal((v).xyz) * sp_tbn(), 0.0)
+vec3 sp_to_unreal(vec3 v) {
+	return vec3(-v.z, v.x, v.y);
+}
+vec3 sp_from_unreal(vec3 v) {
+	return vec3(v.y, v.z, -v.x);
+}
+mat3 sp_tbn() {
+	vec3 normal = normalize(in_normal);
+	vec3 tangent = normalize(in_tangent.xyz);
+	return mat3(tangent, cross(normal, tangent) * sign(in_tangent.w), normal);
+}
+]]
 		local body = program.body:gsub("ue_sample_", "sp_local_sample_")
 		out[#out + 1] = "void SP_MAIN(vec2 uv, inout SurfaceProgramResult r) {\n" .. body .. "\n"
 		out[#out + 1] = "\tr.albedo = clamp(" .. program.base_color .. ".xyz, 0.0, 1.0);\n"

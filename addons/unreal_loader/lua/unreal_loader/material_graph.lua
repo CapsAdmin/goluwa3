@@ -215,6 +215,8 @@ local function add_source(ctx, texture)
 	return #ctx.sources - 1, source
 end
 
+local sample_texture
+
 local function sample(ctx, scope, props, output)
 	local texture = texture_value(ctx, scope, props)
 
@@ -225,11 +227,19 @@ local function sample(ctx, scope, props, output)
 
 	if not texture then return scalar_literal(ctx, 0) end
 
-	local index, source = add_source(ctx, texture.texture or texture)
+	return sample_texture(
+		ctx,
+		texture.texture or texture,
+		material_graph.CompileInput(ctx, scope, props.Coordinates, ctx.uv),
+		output
+	)
+end
+
+function sample_texture(ctx, texture, coordinates, output)
+	local index, source = add_source(ctx, texture)
 
 	if not index then return scalar_literal(ctx, 0.5) end
 
-	local coordinates = material_graph.CompileInput(ctx, scope, props.Coordinates, ctx.uv)
 	local scale = coordinates.scale or 1
 	source.max_scale = math.max(source.max_scale or 0, scale)
 	local log_scale = scalar_literal(ctx, math.log(math.max(scale, 1e-3)) / math.log(2))
@@ -254,10 +264,201 @@ local function sample(ctx, scope, props, output)
 	return swizzle(ctx, v, {selection})
 end
 
+-- functions from /Engine are not in the project, the common ones are written out here. call.input(name, default)
+-- compiles a named input, call.texture(name) gives a texture object input's texture, call.output is the output name
+local ENGINE_FUNCTIONS = {}
+
+local function flat_normal(ctx)
+	return literal(ctx, {0, 0, 1, 0}, 3)
+end
+
+local function blend_normals(ctx, base, detail)
+	return emit(
+		ctx,
+		string.format(
+			"vec4(normalize((%s.xyz + vec3(0.0, 0.0, 1.0)) * dot(%s.xyz + vec3(0.0, 0.0, 1.0), %s.xyz * vec3(-1.0, -1.0, 1.0)) / (%s.z + 1.0) - %s.xyz * vec3(-1.0, -1.0, 1.0)), 0.0)",
+			base.code,
+			base.code,
+			detail.code,
+			base.code,
+			detail.code
+		),
+		3,
+		nil,
+		ONE
+	)
+end
+
+ENGINE_FUNCTIONS.BlendAngleCorrectedNormals = function(ctx, call)
+	return blend_normals(ctx, call.input("BaseNormal", flat_normal(ctx)), call.input("AdditionalNormal", flat_normal(ctx)))
+end
+ENGINE_FUNCTIONS.HeightLerp = function(ctx, call)
+	local a = call.input("A", scalar_literal(ctx, 0))
+	local b = call.input("B", scalar_literal(ctx, 1))
+	local phase = call.input("Transition Phase", scalar_literal(ctx, 0.5))
+	local height = call.input("Height Texture", scalar_literal(ctx, 0.5))
+	local contrast = call.input("Contrast", scalar_literal(ctx, 0))
+	local alpha = emit(
+		ctx,
+		string.format(
+			"vec4(clamp(mix(-%s.x, 1.0 + %s.x, clamp(%s.x - 1.0 + %s.x * 2.0, 0.0, 1.0)), 0.0, 1.0))",
+			contrast.code,
+			contrast.code,
+			height.code,
+			phase.code
+		),
+		1,
+		nil,
+		ONE
+	)
+
+	if call.output and call.output:find("Alpha") then return alpha end
+
+	return emit(
+		ctx,
+		string.format("mix(%s, %s, %s.x)", a.code, b.code, alpha.code),
+		math.max(a.n, b.n),
+		nil,
+		map4(math.max, a.peak or ONE, b.peak or ONE)
+	)
+end
+ENGINE_FUNCTIONS.DetailTexturing = function(ctx, call)
+	local scale = call.input("Scale", scalar_literal(ctx, 1))
+	local detail_uv = emit(ctx, string.format("vec4(%s.xy * %s.x, 0.0, 0.0)", ctx.uv.code, scale.code), 2, nil, ONE)
+
+	if call.output == "Normal" then
+		local normal = call.texture("Normal")
+		local detail = call.texture("DetailNormal")
+		local intensity = call.input("DetailNormalIntensity", scalar_literal(ctx, 1))
+		local base = normal and sample_texture(ctx, normal, ctx.uv) or flat_normal(ctx)
+
+		if not detail then return base end
+
+		local detail_value = sample_texture(ctx, detail, detail_uv)
+		local scaled = emit(
+			ctx,
+			string.format("vec4(normalize(vec3(%s.xy * %s.x, %s.z)), 0.0)", detail_value.code, intensity.code, detail_value.code),
+			3,
+			nil,
+			ONE
+		)
+		return blend_normals(ctx, base, scaled)
+	end
+
+	local diffuse = call.texture("Diffuse")
+	local detail = call.texture("DetailDiffuse")
+	local intensity = call.input("DiffuseIntensity", scalar_literal(ctx, 1))
+	local base = diffuse and sample_texture(ctx, diffuse, ctx.uv) or scalar_literal(ctx, 0.5)
+
+	if not detail then return base end
+
+	local detail_value = sample_texture(ctx, detail, detail_uv)
+	return emit(
+		ctx,
+		string.format("%s + (%s - vec4(0.5)) * %s.x", base.code, detail_value.code, intensity.code),
+		3,
+		nil,
+		ONE
+	)
+end
+ENGINE_FUNCTIONS.ConvertFromDiffSpec = function(ctx, call)
+	if call.output == "Metallic" then return scalar_literal(ctx, 0) end
+
+	if call.output == "Specular" then return scalar_literal(ctx, 0.5) end
+
+	return call.input("Diffuse Color", scalar_literal(ctx, 0.5))
+end
+ENGINE_FUNCTIONS.PowerToRoughness = function(ctx, call)
+	local power = call.input("Power", scalar_literal(ctx, 16))
+	return unary(ctx, power, "vec4(sqrt(sqrt(2.0 / (max(%s.x, 0.0) + 2.0))))", function(x)
+		return math.sqrt(math.sqrt(2 / (math.max(x, 0) + 2)))
+	end, 1)
+end
+ENGINE_FUNCTIONS.SafeNormalize = function(ctx, call)
+	local v = call.input("Vector", scalar_literal(ctx, 0))
+	return emit(ctx, string.format("vec4(normalize(%s.xyz + vec3(1e-9)), 0.0)", v.code), 3, nil, ONE)
+end
+ENGINE_FUNCTIONS.FuzzyShading = function(ctx, call)
+	return call.input("BaseColor", scalar_literal(ctx, 0.5))
+end
+-- triplanar: three planar samples of the texture in world space, weighted by the vertex normal
+ENGINE_FUNCTIONS.WorldAlignedTexture = function(ctx, call)
+	local texture = call.texture("TextureObject")
+
+	if not texture then return scalar_literal(ctx, 0.5) end
+
+	local size = call.input("TextureSize", literal(ctx, {128, 128, 128, 0}, 3))
+	local position = call.input("WorldPosition", emit(ctx, "UE_WORLD_POSITION", 3, nil, ONE))
+	local p = emit(ctx, string.format("%s / max(%s, vec4(1e-3))", position.code, size.code), 3, nil, ONE)
+
+	local function planar(axes)
+		return sample_texture(ctx, texture, emit(ctx, string.format("vec4(%s.%s, 0.0, 0.0)", p.code, axes), 2, nil, ONE), 4)
+	end
+
+	local z = planar("xy")
+
+	if call.output and call.output:find("^Z") then return z end
+
+	local x, y = planar("yz"), planar("xz")
+	local weights = emit(
+		ctx,
+		"vec4(pow(abs(UE_VERTEX_NORMAL.xyz), vec3(4.0)) / max(dot(pow(abs(UE_VERTEX_NORMAL.xyz), vec3(4.0)), vec3(1.0)), 1e-6), 0.0)",
+		3,
+		nil,
+		ONE
+	)
+	return emit(
+		ctx,
+		string.format("%s * %s.x + %s * %s.y + %s * %s.z", x.code, weights.code, y.code, weights.code, z.code, weights.code),
+		3,
+		nil,
+		ONE
+	)
+end
+ENGINE_FUNCTIONS.WorldAlignedNormal = function(ctx, call)
+	return flat_normal(ctx)
+end
+
+local function engine_call(ctx, scope, props, output)
+	local inputs = {}
+
+	for i, function_input in ipairs(props.FunctionInputs or {}) do
+		if type(function_input) == "table" and type(function_input.Input) == "table" then
+			inputs[function_input.Input.InputName or i] = function_input.Input
+		end
+	end
+
+	local wanted = props.Outputs and props.Outputs[(output or 0) + 1]
+	return {
+		output = type(wanted) == "table" and wanted.OutputName or nil,
+		input = function(name, default)
+			if input_connected(inputs[name]) then
+				return material_graph.CompileInput(ctx, scope, inputs[name], default)
+			end
+
+			return default
+		end,
+		texture = function(name)
+			if not input_connected(inputs[name]) then return nil end
+
+			local value = material_graph.CompileInput(ctx, scope, inputs[name])
+			return value and value.texture and (value.texture.texture or value.texture)
+		end,
+	}
+end
+
 local function call_function(ctx, scope, props, output)
-	local function_pkg, function_export = ctx.resolve_object(scope.pkg, props.MaterialFunction)
+	local function_pkg, function_export, package_name = ctx.resolve_object(scope.pkg, props.MaterialFunction)
 
 	if not function_export then
+		local implementation = package_name and ENGINE_FUNCTIONS[package_name:match("([^/]+)$")]
+
+		if implementation then
+			return implementation(ctx, engine_call(ctx, scope, props, output))
+		end
+
+		ctx.missing_functions[tostring(package_name or props.MaterialFunction)] = true
+
 		for _, function_input in ipairs(props.FunctionInputs or {}) do
 			if type(function_input) == "table" and input_connected(function_input.Input) then
 				return material_graph.CompileInput(ctx, scope, function_input.Input)
@@ -611,6 +812,15 @@ handlers.MaterialExpressionStaticComponentMaskParameter = function(ctx, scope, p
 
 	return swizzle(ctx, v, channels)
 end
+handlers.MaterialExpressionConstantBiasScale = function(ctx, scope, props)
+	local v = material_graph.CompileInput(ctx, scope, props.Input, scalar_literal(ctx, 0))
+	local bias, scale = props.Bias or 1, props.Scale or 0.5
+	local factors = literal(ctx, {bias, scale, 0, 0}, 2)
+	local const, peak = fold(function(x)
+		return (x + bias) * scale
+	end, v)
+	return emit(ctx, string.format("(%s + %s.x) * %s.y", v.code, factors.code, factors.code), v.n, const, peak, v.scale)
+end
 handlers.MaterialExpressionAppendVector = function(ctx, scope, props)
 	local a = material_graph.CompileInput(ctx, scope, props.A, scalar_literal(ctx, 0))
 	local b = material_graph.CompileInput(ctx, scope, props.B, scalar_literal(ctx, 0))
@@ -722,16 +932,83 @@ handlers.MaterialExpressionFunctionInput = function(ctx, scope, props, output, e
 	return material_graph.CompileInput(ctx, scope, props.Preview, scalar_literal(ctx, 0))
 end
 handlers.MaterialExpressionMaterialFunctionCall = call_function
+handlers.MaterialExpressionLightmassReplace = function(ctx, scope, props)
+	return material_graph.CompileInput(ctx, scope, props.Realtime, scalar_literal(ctx, 0))
+end
+handlers.MaterialExpressionDistance = function(ctx, scope, props)
+	local a = material_graph.CompileInput(ctx, scope, props.A, scalar_literal(ctx, 0))
+	local b = material_graph.CompileInput(ctx, scope, props.B, scalar_literal(ctx, 0))
+	local s = ({"x", "xy", "xyz", "xyzw"})[math.max(a.n, b.n)]
+	return emit(ctx, string.format("vec4(distance(%s.%s, %s.%s))", a.code, s, b.code, s), 1, nil, ONE)
+end
+-- per pixel values come from UE_* macros: the surface program defines them from the fragment (in unreal space),
+-- the uv space bake as constants of a surface facing the camera
+handlers.MaterialExpressionVertexColor = function(ctx, scope, props, output)
+	local v = emit(ctx, "UE_VERTEX_COLOR", 4, nil, ONE)
+
+	if output and output >= 1 and output <= 4 then return swizzle(ctx, v, {CHANNELS[output]}) end
+
+	v.n = 3
+	return v
+end
+handlers.MaterialExpressionWorldPosition = function(ctx, scope, props)
+	return emit(ctx, "UE_WORLD_POSITION", 3, nil, ONE)
+end
+handlers.MaterialExpressionCameraVectorWS = function(ctx, scope, props)
+	return emit(ctx, "UE_CAMERA_VECTOR", 3, nil, ONE)
+end
+handlers.MaterialExpressionVertexNormalWS = function(ctx, scope, props)
+	return emit(ctx, "UE_VERTEX_NORMAL", 3, nil, ONE)
+end
+handlers.MaterialExpressionPixelNormalWS = handlers.MaterialExpressionVertexNormalWS
+handlers.MaterialExpressionReflectionVectorWS = function(ctx, scope, props)
+	return emit(ctx, "vec4(reflect(-UE_CAMERA_VECTOR.xyz, UE_VERTEX_NORMAL.xyz), 0.0)", 3, nil, ONE)
+end
+-- tangent and world space are converted; local, view and camera space are taken as world
+handlers.MaterialExpressionTransform = function(ctx, scope, props)
+	local v = material_graph.CompileInput(ctx, scope, props.Input, scalar_literal(ctx, 0))
+	local source = tostring(props.TransformSourceType or "TRANSFORMSOURCE_Tangent")
+	local target = tostring(props.TransformType or "TRANSFORM_World")
+	local from_tangent = source:find("Tangent") ~= nil
+	local to_tangent = target:find("Tangent") ~= nil
+
+	if from_tangent == to_tangent then return v end
+
+	local macro = from_tangent and "UE_TANGENT_TO_WORLD" or "UE_WORLD_TO_TANGENT"
+	return emit(ctx, string.format("%s(vec4(%s.xyz, 0.0))", macro, v.code), 3, nil, ONE)
+end
+handlers.MaterialExpressionTime = function(ctx, scope, props)
+	if props.Period and props.Period > 0 then
+		return emit(ctx, string.format("vec4(mod(UE_TIME, %s.x))", scalar_literal(ctx, props.Period).code), 1, nil, vec(props.Period))
+	end
+
+	return emit(ctx, "vec4(UE_TIME)", 1, nil, ONE)
+end
+handlers.MaterialExpressionFresnel = function(ctx, scope, props)
+	local exponent = input_or_const(ctx, scope, props, "ExponentIn", "Exponent", 5)
+	local base = input_or_const(ctx, scope, props, "BaseReflectFractionIn", "BaseReflectFraction", 0.04)
+	local normal = input_connected(props.Normal) and
+		material_graph.CompileInput(ctx, scope, props.Normal).code .. ".xyz" or
+		"UE_VERTEX_NORMAL.xyz"
+	return emit(
+		ctx,
+		string.format(
+			"vec4(%s.x + (1.0 - %s.x) * pow(1.0 - max(dot(normalize(%s + vec3(1e-6)), UE_CAMERA_VECTOR.xyz), 0.0), max(%s.x, 0.0)))",
+			base.code,
+			base.code,
+			normal,
+			exponent.code
+		),
+		1,
+		nil,
+		ONE
+	)
+end
 local CONSTANT_NODES = {
-	MaterialExpressionVertexColor = 1,
 	MaterialExpressionParticleColor = 1,
-	MaterialExpressionFresnel = 0,
-	MaterialExpressionTime = 0,
-	MaterialExpressionWorldPosition = 0,
 	MaterialExpressionObjectPositionWS = 0,
 	MaterialExpressionActorPositionWS = 0,
 	MaterialExpressionCameraPositionWS = 0,
-	MaterialExpressionCameraVectorWS = 0,
 	MaterialExpressionPixelDepth = 1000,
 	MaterialExpressionSceneDepth = 1000,
 	MaterialExpressionDepthFade = 1,
@@ -739,9 +1016,6 @@ local CONSTANT_NODES = {
 	MaterialExpressionPerInstanceRandom = 0.5,
 	MaterialExpressionSceneColor = 0,
 	MaterialExpressionSceneTexture = 0,
-	MaterialExpressionPixelNormalWS = 0,
-	MaterialExpressionVertexNormalWS = 0,
-	MaterialExpressionReflectionVectorWS = 0,
 	MaterialExpressionLightVector = 0,
 	MaterialExpressionSphereMask = 0,
 	MaterialExpressionDistanceFieldGradient = 0,
@@ -801,6 +1075,7 @@ function material_graph.NewContext(config)
 		cache = {},
 		visiting = {},
 		unknown = {},
+		missing_functions = {},
 		sources = {},
 		samples = {},
 		params = {},

@@ -22,6 +22,7 @@
 - The source mesh is stored as imported: apply the source model's `BuildSettings.BuildScale3D` (often 0.5 in old content) or meshes come out at the wrong size.
 - Unreal triangles wind clockwise around their normal. Meshes without stored normals (`bRecomputeNormals`) get theirs from the winding, which must follow that, or they light from inside.
 - Material function calls name their inputs (`InputName`) and outputs (`OutputName`); bind by name, `SortPriority` is often unset.
-- Graph nodes that need more than the uv sets (vertex color, world position, fresnel, time, camera) become constants; material functions from `/Engine` pass their first input through. Expect differences on materials that depend on them.
+- Per pixel graph nodes (vertex color, world position, camera vector, normals, fresnel, time, tangent/world transforms, landscape layer coordinates) read `UE_*` macros, which the surface program defines from the fragment in unreal space (centimeters, `(-z, x, y)` of the engine's) and the uv space bake as constants of a white surface facing the camera. Common `/Engine` material functions are written out in `ENGINE_FUNCTIONS`; others pass their first input through.
 - Static switch and component mask overrides of an instance are tagged `StaticParameters` in newer content and a native set after the properties in older content (`bHasStaticPermutationResource`).
+- Vertex paint placed per component (override vertex colors) is not read, so materials that mask layers by vertex color show the mesh's own colors.
 - A failing material bake is logged and the material falls back to constants; delete `storage/cache/unreal_materials/` to rebake after changing the compiler.
