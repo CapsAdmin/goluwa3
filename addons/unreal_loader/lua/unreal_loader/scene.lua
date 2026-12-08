@@ -13,6 +13,7 @@ local unreal_material = import("lua/unreal_loader/material.lua")
 local unreal_texture = import("lua/unreal_loader/texture.lua")
 local units = import("lua/unreal_loader/units.lua")
 local landscape = import("lua/unreal_loader/landscape.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local unreal_scene = {}
 local LANDSCAPE_STEP = 2
 local KEEP_PACKED_INDEX_COUNT = 3 * 4096
@@ -166,6 +167,10 @@ function unreal_scene.Load(map, options)
 
 	for _, component in ipairs(data.landscapes) do
 		component.resolved_material = describe_material(component.material)
+	end
+
+	for _, decal in ipairs(data.decals) do
+		decal.resolved_material = describe_material(decal.material)
 	end
 
 	startup.Begin("unreal meshes")
@@ -376,6 +381,30 @@ function unreal_scene.Load(map, options)
 				end
 
 				tasks.Wait()
+			end
+		end
+	end
+
+	if data.decals[1] then
+		local decals_folder = Entity.New{Name = "Decals", Parent = root}
+		decals_folder:AddComponent("transform")
+
+		for _, decal in ipairs(data.decals) do
+			local material = decal.resolved_material and materials[decal.resolved_material]
+
+			if material then
+				local path = "unreal/" .. map.id .. "/" .. decal.resolved_material.object_name .. ".decal"
+				Material.RegisterOverride(path, material)
+				local transform = units.ToEngineTransform(decal.world)
+				local entity = Entity.New{Name = decal.name, Parent = decals_folder}
+				local entity_transform = entity:AddComponent("transform")
+				entity_transform:SetPosition(transform.position)
+				entity_transform:SetRotation(transform.rotation)
+				entity_transform:SetScale(transform.scale)
+				entity:AddComponent(
+					"decal",
+					{Projection = "objects", Material = path, SortPriority = decal.sort_order}
+				)
 			end
 		end
 	end

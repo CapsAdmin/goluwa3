@@ -158,6 +158,7 @@ function level.Collect(project, pkg, out, level_transform, visited)
 			fog = nil,
 			sublevels = {},
 			landscapes = {},
+			decals = {},
 		}
 	visited = visited or {}
 
@@ -242,6 +243,25 @@ function level.Collect(project, pkg, out, level_transform, visited)
 					material = material and
 						material ~= 0 and
 						resolve_ref(ctx, props, "MaterialInstances", material),
+				}
+			end
+		elseif class_name == "DecalComponent" then
+			local props = level.GetProperties(project, pkg, export)
+
+			if
+				props.DecalMaterial and
+				props.DecalMaterial ~= 0 and
+				not is_hidden(ctx, export, props)
+			then
+				local size = props.DecalSize or {x = 128, y = 256, z = 256}
+				out.decals[#out.decals + 1] = {
+					name = pkg:GetObjectName(export.outer_index),
+					world = units.Multiply(
+						units.MakeTransform({0, 0, 0}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {size.x, size.y, size.z}),
+						level.GetComponentWorld(ctx, export)
+					),
+					material = resolve_ref(ctx, props, "DecalMaterial", props.DecalMaterial),
+					sort_order = props.SortOrder or 0,
 				}
 			end
 		elseif class_name == "DirectionalLightComponent" then
