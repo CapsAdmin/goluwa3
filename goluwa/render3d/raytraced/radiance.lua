@@ -431,6 +431,11 @@ do
 	end
 end
 
+-- until the air grid is built the gi rays read probes through walls, and the screen keeps that light
+event.AddListener("AirGridReady", "radiance", function()
+	radiance.ResetHistory()
+end)
+
 function radiance.IsDebugGI()
 	return radiance.debug:Get()
 end

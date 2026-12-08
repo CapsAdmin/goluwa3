@@ -1,5 +1,6 @@
 local ffi = require("ffi")
 local bit = require("bit")
+local event = import("goluwa/event.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
@@ -487,7 +488,13 @@ local function get_state()
 	local field_levels = {}
 
 	for level = 0, air_grid.LEVELS - 1 do
-		field_levels[level] = {current = 0, origin = {0, 0, 0}, version = -1, published_serial = -math.huge}
+		field_levels[level] = {
+			current = 0,
+			origin = {0, 0, 0},
+			version = -1,
+			published_serial = -math.huge,
+			start_serial = -math.huge,
+		}
 	end
 
 	state = {
@@ -507,6 +514,8 @@ local function get_state()
 		dirty_queue = bridge.CreateDirtyQueue(true),
 		pipeline = build_pipeline(close_radius:Get()),
 		built = 0,
+		awaiting_ready = true,
+		missing_serial = math.huge,
 	}
 	return state
 end
@@ -552,6 +561,18 @@ function air_grid.Update(cmd)
 		info.origin[3] = math.floor(cam.z / size + 0.5) - 4
 	end
 
+	-- around the camera the grid is not built (a start, a teleport): lookups there have nothing to gate them
+	-- until every level's field is computed from built bricks, so light from outside gets into the caches meanwhile
+	do
+		local size = level_brick_size(0)
+		local x, y, z = math.floor(cam.x / size), math.floor(cam.y / size), math.floor(cam.z / size)
+		local key = s.levels[0].keys[slot_index(x, y, z)]
+
+		if not key or key[1] ~= x or key[2] ~= y or key[3] ~= z then
+			s.awaiting_ready = true
+		end
+	end
+
 	local all, boxes = bridge.ConsumeDirty(s.dirty_queue)
 
 	if all then
@@ -568,7 +589,8 @@ function air_grid.Update(cmd)
 
 	local ring = render.frame_serial % RING + 1
 	local job_ptr = ffi.cast(int32_ptr_t, s.jobs[ring]:Map())
-	local budget = math.min(bricks_per_frame:Get(), MAX_JOBS)
+	-- nothing gates the lookups around the camera until the grid is built, so a start or a teleport builds as fast as it can
+	local budget = s.awaiting_ready and MAX_JOBS or math.min(bricks_per_frame:Get(), MAX_JOBS)
 	local count = 0
 
 	-- missing bricks are holes and come before dirty ones, which still hold usable cells. levels take turns
@@ -598,6 +620,8 @@ function air_grid.Update(cmd)
 					local missing = not key or key[1] ~= x or key[2] ~= y or key[3] ~= z
 
 					if pass == 1 and missing or pass == 2 and not missing and info.dirty[slot] then
+						if missing then s.missing_serial = render.frame_serial end
+
 						local o = count * 4
 						job_ptr[o], job_ptr[o + 1], job_ptr[o + 2], job_ptr[o + 3] = x, y, z, level
 						info.keys[slot] = {x, y, z}
@@ -648,6 +672,15 @@ function air_grid.Update(cmd)
 
 	air_grid.UpdateField(cmd, s, slot, tlas)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+
+	if s.awaiting_ready then
+		for level = 0, air_grid.LEVELS - 1 do
+			if s.field_levels[level].start_serial <= s.missing_serial then return end
+		end
+
+		s.awaiting_ready = false
+		event.Call("AirGridReady")
+	end
 end
 
 -- the distance from open sky is computed one level at a time from scratch into the buffer readers are not
@@ -682,6 +715,7 @@ function air_grid.UpdateField(cmd, s, slot, tlas)
 					target = field.current == 1 and 2 or 1,
 					origin = {ox, oy, oz},
 					version = info.version,
+					start_serial = render.frame_serial,
 				}
 				s.field_job = job
 				s.field_next = level - 1
@@ -743,6 +777,7 @@ function air_grid.UpdateField(cmd, s, slot, tlas)
 		field.origin = job.origin
 		field.version = job.version
 		field.published_serial = render.frame_serial
+		field.start_serial = job.start_serial
 		s.field_job = nil
 	end
 end

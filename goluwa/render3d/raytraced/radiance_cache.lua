@@ -401,6 +401,11 @@ event.AddListener("ViewScaleChanged", "radiance_cache", function()
 	radiance_cache.ResetHistory()
 end)
 
+-- until the air grid is built the lookups let light through walls into the probes, which takes seconds to fade
+event.AddListener("AirGridReady", "radiance_cache", function()
+	radiance_cache.ResetHistory()
+end)
+
 event.AddListener("PersistentVariableChanged", "radiance_cache_indirect_look", function(key)
 	if key == "gi_bounce_gain" or key == "gi_bounce_saturation" or key == "gi_sky_gain" then
 		radiance_cache.ResetHistory()
