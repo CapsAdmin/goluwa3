@@ -550,7 +550,7 @@ function map_scene.Translate(data, map_name, map_path, offset)
 					properties = {Name = "prop_visual"},
 					components = {
 						transform = {Position = center_of_mass * -1},
-						visual = {ModelPath = entry.model_path, ClipBounds = clip_bounds(info)},
+						visual = {ModelPath = entry.model_path, Skin = info.skin, ClipBounds = clip_bounds(info)},
 						animator = model.skeleton and {Playing = false} or nil,
 					},
 				}
@@ -562,7 +562,7 @@ function map_scene.Translate(data, map_name, map_path, offset)
 					components = {
 						transform = {Position = position, Rotation = rotation},
 						network = SERVER and {} or nil,
-						visual = {ModelPath = entry.model_path},
+						visual = {ModelPath = entry.model_path, Skin = info.skin},
 					},
 				}
 			else
@@ -576,7 +576,7 @@ function map_scene.Translate(data, map_name, map_path, offset)
 							Rotation = rotation,
 							Size = info.model_size_mult,
 						},
-						visual = {ModelPath = entry.model_path, ClipBounds = clip_bounds(info)},
+						visual = {ModelPath = entry.model_path, Skin = info.skin, ClipBounds = clip_bounds(info)},
 					},
 				}
 			end

@@ -1443,6 +1443,30 @@ function mdl_decoder.Gather(path, full_path)
 	return input, size
 end
 
+local function load_material(mdl, index, eye_iris, surface_property)
+	local material_path = mdl.materials[index]
+
+	if not material_path then return nil end
+
+	if material_path:find("/", nil, true) or material_path:find("\\", nil, true) then
+		material_path = vfs.FindMixedCasePath("materials/" .. material_path .. ".vmt") or material_path
+	else
+		for _, dir in ipairs(mdl.texturedir) do
+			local new_path = vfs.FindMixedCasePath(dir.path .. material_path .. ".vmt")
+
+			if new_path then
+				material_path = new_path
+
+				break
+			end
+		end
+	end
+
+	local material = vmt_material.FromVMT(material_path, nil, eye_iris and "iris" or nil)
+	vmt_material.SetModelSurfaceProperty(material, surface_property)
+	return material
+end
+
 function mdl_decoder.Finish(
 	path,
 	full_path,
@@ -1452,7 +1476,8 @@ function mdl_decoder.Finish(
 	mesh_callback,
 	physics_callback,
 	skeleton_callback,
-	bounds_callback
+	bounds_callback,
+	skins_callback
 )
 	local models = {}
 
@@ -1600,6 +1625,28 @@ function mdl_decoder.Finish(
 
 	if not meta.meshes then return models end
 
+	local surface_property = meta.physics and meta.physics.surface_property
+	local material_skins = {}
+	local iris_slots = {}
+
+	for skin = 2, #mdl.skin_families do
+		local family = mdl.skin_families[skin]
+		material_skins[skin - 1] = setmetatable(
+			{},
+			{
+				__index = function(slots, slot)
+					local index = family[slot]
+
+					if not index or index == mdl.skin_families[1][slot] then return nil end
+
+					slots[slot] = load_material(mdl, index, iris_slots[slot], surface_property)
+					return slots[slot]
+				end,
+			}
+		)
+	end
+
+	skins_callback(material_skins)
 	local skins = {}
 
 	for _, mesh_info in ipairs(meta.meshes) do
@@ -1636,28 +1683,12 @@ function mdl_decoder.Finish(
 		mesh:SetName(full_path)
 		mesh:SetLODLevel(mesh_info.lod)
 		mesh:SetLODDistance(mesh_info.switch_point * lod.SOURCE_SWITCH_TO_RADII)
-		local material
-		local material_path = mdl.materials[mesh_info.material + 1]
+		local slot = mesh_info.material + 1
+		mesh:SetMaterialSlot(slot)
 
-		if material_path then
-			if material_path:find("/", nil, true) or material_path:find("\\", nil, true) then
-				material_path = vfs.FindMixedCasePath("materials/" .. material_path .. ".vmt") or material_path
-			else
-				for _, dir in ipairs(mdl.texturedir) do
-					local new_path = vfs.FindMixedCasePath(dir.path .. material_path .. ".vmt")
+		if mesh_info.eye_iris then iris_slots[slot] = true end
 
-					if new_path then
-						material_path = new_path
-
-						break
-					end
-				end
-			end
-
-			material = vmt_material.FromVMT(material_path, nil, mesh_info.eye_iris and "iris" or nil)
-			vmt_material.SetModelSurfaceProperty(material, meta.physics and meta.physics.surface_property)
-		end
-
+		local material = load_material(mdl, mdl.skin_families[1][slot], mesh_info.eye_iris, surface_property)
 		mesh.Skin = skin
 		mesh_callback(mesh, material)
 		list.insert(models, mesh)
