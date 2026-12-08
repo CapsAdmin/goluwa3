@@ -695,6 +695,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 
 	for i = 1, #list do
 		instances.SetWeathering(list[i].id, weathering)
+		instances.SetDynamic(list[i].id, is_dynamic and 1 or 0)
 	end
 
 	if changed then

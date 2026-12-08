@@ -1595,6 +1595,16 @@ do
 		table.clear(visual.shadow_prime_versions)
 	end)
 
+	event.AddListener("RigidBodyMotionTypeChanged", "visual_dynamic", function(body)
+		local owner = body.Owner
+
+		if owner.visual then mark_scene_component_dirty(owner.visual) end
+
+		for _, child in ipairs(owner:GetChildrenList()) do
+			if child.visual then mark_scene_component_dirty(child.visual) end
+		end
+	end)
+
 	event.AddListener("LODSettingsChanged", "visual_lod_settings", function()
 		visual.shadow_visible_list_version = (visual.shadow_visible_list_version or 0) + 1
 		table.clear(visual.shadow_prime_versions)

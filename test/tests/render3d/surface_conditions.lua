@@ -176,7 +176,6 @@ T.Test3D("surface conditions leave dynamic objects alone", function(draw)
 		end
 
 		local before = albedo(cx, cy)
-		surface_conditions.MarkDynamicVisuals()
 
 		for cell in pairs(surface_conditions.FindSurfaces(Vec3(0, 0, 0), 2, Vec3(0, 1, 0))) do
 			cell.burnt = 1

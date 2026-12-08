@@ -10,7 +10,7 @@ Start from `goluwa/render3d/surfaces/conditions.lua` (field, simulation, upload,
 - Every cell has every kind's channels (a few named floats, uploaded as unorm8) plus CPU-only state. Kinds read and write each other's channels: interactions (fire melts frost into water, water quenches fire) live in the kind that reacts.
 - `surface_conditions.Apply(kind, position, radius, amount, normal)` finds surfaces with rays and fills the cells. `Query(position, radius, channel)` is the gameplay read. `Clear()` drops everything.
 - The simulation ticks over active cells only. `surface_conditions.Reach` discovers neighbouring cells along the surface with a few rays and remembers misses. Rays are budgeted by time per tick, not by count, because CPU raycast cost varies hugely between scenes; a cell that runs out of budget retries next tick.
-- The field only exists on static geometry. Rays skip non static bodies, and visuals the engine treats as moving (`Visual.Library.IsVisualDynamic`) are flagged in their instance rows (`instances.SetDynamic`, rescanned periodically or with `MarkDynamicVisuals()`) so the gbuffer skips the field for them.
+- The field only exists on static geometry. Rays skip non static bodies, and visuals the engine treats as moving (`Visual.Library.IsVisualDynamic`) are flagged in their instance rows (`instances.SetDynamic`, written by the scene bridge whenever it syncs the visual: when it moves, changes, or a body under it changes motion type) so the gbuffer skips the field for them.
 - Weather: cells open to the sky (`IsExposed`, a cached ray along the precipitation direction) take wetness and snow from `surface_weather`, so a fire under a roof keeps burning in the rain.
 
 ## GPU side

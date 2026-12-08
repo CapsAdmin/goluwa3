@@ -8,7 +8,6 @@ local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local store = import("goluwa/render3d/scene/store.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
-local Visual = import("goluwa/entities/components/visual.lua")
 local raycast = import("goluwa/render3d/core/raycast.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
@@ -26,7 +25,6 @@ surface_conditions.MAX_SITES = 4096
 surface_conditions.LIGHT_COUNT = 8
 surface_conditions.LIGHT_CLUSTER_SIZE = 4
 surface_conditions.WARP_SCALE = 0.29
-surface_conditions.DYNAMIC_SCAN_TICKS = 30
 surface_conditions.WEATHER_WETNESS = 0.8
 surface_conditions.WARP_DISTANCE = 0.9
 surface_conditions.kinds = {
@@ -519,30 +517,7 @@ function surface_conditions.Clear()
 	surface_conditions.RemoveLights()
 end
 
-function surface_conditions.MarkDynamicVisuals()
-	for _, visual in ipairs(Visual.Instances) do
-		local list = visual.scene_instances
-
-		if list then
-			local dynamic = Visual.Library.IsVisualDynamic(visual) and 1 or 0
-
-			for i = 1, #list do
-				instances.SetDynamic(list[i].id, dynamic)
-			end
-		end
-	end
-end
-
-local dynamic_countdown = 0
-
 function surface_conditions.Step(dt)
-	dynamic_countdown = dynamic_countdown - 1
-
-	if dynamic_countdown <= 0 then
-		dynamic_countdown = surface_conditions.DYNAMIC_SCAN_TICKS
-		surface_conditions.MarkDynamicVisuals()
-	end
-
 	ray_deadline = system.GetTime() + surface_conditions.RAY_TIME
 	surface_conditions.wind = atmosphere.GetWind()
 	surface_conditions.temperature = atmosphere.GetTemperature()

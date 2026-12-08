@@ -1,4 +1,5 @@
 local objects = import("goluwa/objects/objects.lua")
+local event = import("goluwa/event.lua")
 local bit = require("bit")
 local physics_constants = import("goluwa/physics/constants.lua")
 local AABB = import("goluwa/structs/aabb.lua")
@@ -417,6 +418,7 @@ function RigidBody:OnMotionTypeChanged()
 	islands.RemoveBody(self)
 	self:UpdateMovable()
 	self:OnActivityChanged()
+	event.Call("RigidBodyMotionTypeChanged", self)
 end
 
 function RigidBody:GetCollisionProbeDistance()
