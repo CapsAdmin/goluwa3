@@ -969,9 +969,24 @@ function air_grid.GetGLSL(block_name)
 
 				if (da < 0 || db < 0) continue;
 
-				if (da == AIR_GRID_SOLID || db == AIR_GRID_SOLID) return false;
+				if (da == AIR_GRID_SOLID) return false;
 
 				float fc = air_grid_field_cell(level);
+
+				// b in a wall's cell (a coarse probe on a thin wall) can be on either side of it, it counts as the side
+				// nearer open sky
+				if (db == AIR_GRID_SOLID) {
+					for (int i = 0; i < 6; i++) {
+						vec3 step = vec3(0.0);
+						step[i >> 1] = (i & 1) == 0 ? fc : -fc;
+						int side = air_grid_sky_distance(level, b + step);
+
+						if (side >= 0 && side != AIR_GRID_SOLID) db = min(db, side);
+					}
+
+					if (db == AIR_GRID_SOLID) return false;
+				}
+
 				ivec3 moved = abs(ivec3(floor(b / fc)) - ivec3(floor(p / fc)));
 				return da - db > moved.x + moved.y + moved.z + 2;
 			}
