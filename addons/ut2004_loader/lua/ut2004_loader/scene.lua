@@ -13,6 +13,7 @@ local static_mesh = import("lua/ut2004_loader/static_mesh.lua")
 local terrain = import("lua/ut2004_loader/terrain.lua")
 local sky = import("lua/ut2004_loader/sky.lua")
 local backdrop = import("lua/ut2004_loader/backdrop.lua")
+local collision = import("lua/ut2004_loader/collision.lua")
 local ut_material = import("lua/ut2004_loader/material.lua")
 local ut_texture = import("lua/ut2004_loader/texture.lua")
 local ut_scene = {}
@@ -304,6 +305,60 @@ function ut_scene.Load(map, options)
 	end
 
 	startup.End("ut2004 bsp")
+	startup.Begin("ut2004 collision")
+	local collision_folder = Entity.New{Name = "Collision", Parent = root}
+	collision_folder:AddComponent("transform")
+
+	local function add_collider(name, shape, position, rotation)
+		local entity = Entity.New{Name = name, Parent = collision_folder}
+		local entity_transform = entity:AddComponent("transform")
+
+		if position then
+			entity_transform:SetPosition(position)
+			entity_transform:SetRotation(rotation)
+		end
+
+		entity:AddComponent(
+			"rigid_body",
+			{
+				Shape = shape,
+				MotionType = "static",
+				WorldGeometry = true,
+				Friction = collision.FRICTION,
+			}
+		)
+	end
+
+	local cells = {}
+
+	if bsp then collision.AddModel(cells, bsp) end
+
+	for _, export in ipairs(level.actors) do
+		if export.class_name:find("BlockingVolume", 1, true) then
+			local props = pkg:ReadExport(export)
+			local brush_pkg, brush_export = game.ResolveObject(pkg, props.Brush or 0)
+
+			if brush_export then
+				local ok, err = pcall(function()
+					collision.AddModel(cells, model.Read(brush_pkg, brush_export), units.ActorTransform(props))
+				end)
+
+				if not ok then
+					logf(
+						"ut2004: failed to read blocking volume %s: %s\n",
+						export.object_name,
+						tostring(err)
+					)
+				end
+			end
+		end
+	end
+
+	for i, cell in ipairs(cells) do
+		add_collider("BSP_" .. i, collision.GetCellShape(cell))
+	end
+
+	startup.End("ut2004 collision")
 	startup.Begin("ut2004 terrain")
 
 	for _, entry in ipairs(terrains) do
@@ -318,6 +373,10 @@ function ut_scene.Load(map, options)
 
 			for i, chunk in ipairs(chunks) do
 				visual:CreatePrimitiveEntity(upload(name .. "_" .. i, chunk), chunk.material, name .. "_" .. i)
+
+				if not placement then
+					add_collider(name .. "_" .. i, collision.GetChunkShape(chunk))
+				end
 			end
 		else
 			logf("ut2004: failed to build terrain %s: %s\n", name, tostring(chunks))
@@ -364,6 +423,14 @@ function ut_scene.Load(map, options)
 					end
 
 					tasks.Wait()
+				end
+
+				if not placement and collision.ActorBlocks(props) then
+					local shape = collision.GetMeshShape(mesh, transform.scale)
+
+					if shape then
+						add_collider(export.object_name, shape, transform.position, transform.rotation)
+					end
 				end
 
 				if mirror then transform.scale.x = -transform.scale.x end

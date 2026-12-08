@@ -67,10 +67,12 @@ function static_mesh.Read(pkg, export)
 	end
 
 	local materials = {}
+	local collides = {}
 
 	if props.Materials then
 		for i, slot in ipairs(pkg:ReadStructArray(props.Materials)) do
 			materials[i] = slot.Material or 0
+			collides[i] = slot.EnableCollision == true
 		end
 	end
 
@@ -86,6 +88,7 @@ function static_mesh.Read(pkg, export)
 		index_count = index_count,
 		indices = indices,
 		materials = materials,
+		collides = collides,
 	}
 end
 

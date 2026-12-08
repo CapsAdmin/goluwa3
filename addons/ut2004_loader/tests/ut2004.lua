@@ -248,3 +248,52 @@ T.Test("ut2004 sky zones are placed around the playable area and their painted s
 		T(polygon.zone)["=="](10)
 	end
 end)
+
+T.Test("ut2004 collision is the solid bsp in cells, mesh sections with collision and their mirrored winding", function()
+	if not game.FindMap("DM-Rankin") then
+		return T.Unavailable("Unreal Tournament 2004 is not installed")
+	end
+
+	local collision = import("lua/ut2004_loader/collision.lua")
+	local Vec3 = import("goluwa/structs/vec3.lua")
+	local pkg = game.LoadPackage("DM-Rankin")
+	local bsp = model.Read(pkg, ut_scene.ReadLevel(pkg).model)
+	local cells = {}
+	collision.AddModel(cells, bsp)
+	T(#cells)[">"](4)
+	local triangles = 0
+
+	for _, cell in ipairs(cells) do
+		for _, index in ipairs(cell.indices) do
+			T(index < #cell.vertices)["=="](true)
+		end
+
+		triangles = triangles + #cell.indices / 3
+	end
+
+	T(triangles)[">"](5000)
+	local mesh_pkg = game.LoadPackage("AlleriaHardware")
+	local mesh = static_mesh.Read(mesh_pkg, mesh_pkg:FindExport("jStaira01AL", "StaticMesh"))
+	local shape = collision.GetMeshShape(mesh, Vec3(1, 1, 1))
+	local mirrored = collision.GetMeshShape(mesh, Vec3(-1, 1, 1))
+	T(collision.GetMeshShape(mesh, Vec3(1, 1, 1)) == shape)["=="](true)
+
+	-- mirroring the vertices and swapping the winding gives every triangle the mirrored normal
+	local function normal(source, i)
+		local v, idx = source.Vertices, source.indices
+		local a, b, c = v[idx[i] + 1], v[idx[i + 1] + 1], v[idx[i + 2] + 1]
+		return (b - a):GetCross(c - a)
+	end
+
+	local same = 0
+
+	for i = 1, #shape.Source.indices, 3 do
+		local n, m = normal(shape.Source, i), normal(mirrored.Source, i)
+
+		if -n.x * m.x + n.y * m.y + n.z * m.z > 0 then same = same + 1 end
+	end
+
+	T(same)["=="](#shape.Source.indices / 3)
+	T(collision.ActorBlocks({}))["=="](true)
+	T(collision.ActorBlocks({bBlockNonZeroExtentTraces = false}))["=="](false)
+end)

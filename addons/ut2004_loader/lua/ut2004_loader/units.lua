@@ -56,6 +56,12 @@ function units.ActorTransform(props)
 	return m
 end
 
+function units.TransformPoint(m, x, y, z)
+	return x * m[1][1] + y * m[2][1] + z * m[3][1] + m[4][1],
+	x * m[1][2] + y * m[2][2] + z * m[3][2] + m[4][2],
+	x * m[1][3] + y * m[2][3] + z * m[3][3] + m[4][3]
+end
+
 function units.ToEngineTransform(m)
 	local ex = units.ToEngine(m[2][1], m[2][2], m[2][3])
 	local ey = units.ToEngine(m[3][1], m[3][2], m[3][3])
