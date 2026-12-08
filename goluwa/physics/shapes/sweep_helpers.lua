@@ -485,31 +485,41 @@ local function find_best_capsule_sample_hit(start_samples, end_samples, radius, 
 end
 
 helpers.FindBestCapsuleSampleHit = find_best_capsule_sample_hit
+local evaluate_capsule_polyhedron_target_contact
 
-local function evaluate_capsule_polyhedron_target_contact(context, t)
-	if t == nil then
-		t = context
-		context = CAPSULE_BODY_POLYHEDRON_SAMPLE_CONTEXT
+do
+	local point = Vec3()
+	local movement = Vec3()
+
+	function evaluate_capsule_polyhedron_target_contact(context, t)
+		if t == nil then
+			t = context
+			context = CAPSULE_BODY_POLYHEDRON_SAMPLE_CONTEXT
+		end
+
+		local start_sample, end_sample = context.start_sample, context.end_sample
+		local alpha = helpers.GetSweepAlpha(t, context.max_fraction)
+		movement:Set(end_sample.x - start_sample.x, end_sample.y - start_sample.y, end_sample.z - start_sample.z)
+		point:Set(
+			start_sample.x + movement.x * alpha,
+			start_sample.y + movement.y * alpha,
+			start_sample.z + movement.z * alpha
+		)
+		local position, rotation_t = helpers.GetTargetPose(context.target_state, t, context.max_fraction)
+		local contact = helpers.GetPolyhedronContactForPointAtPose(
+			context.target_collider,
+			context.target_polyhedron,
+			point,
+			context.radius,
+			position,
+			rotation_t,
+			movement
+		)
+
+		if contact and contact.normal:Dot(movement) > EPSILON then return nil end
+
+		return contact
 	end
-
-	local point = context.start_sample + (
-			context.end_sample - context.start_sample
-		) * helpers.GetSweepAlpha(t, context.max_fraction)
-	local position, rotation_t = helpers.GetTargetPose(context.target_state, t, context.max_fraction)
-	local movement = context.end_sample - context.start_sample
-	local contact = helpers.GetPolyhedronContactForPointAtPose(
-		context.target_collider,
-		context.target_polyhedron,
-		point,
-		context.radius,
-		position,
-		rotation_t,
-		movement
-	)
-
-	if contact and contact.normal:Dot(movement) > EPSILON then return nil end
-
-	return contact
 end
 
 local function select_capsule_polyhedron_body_hit(context, start_sample, end_sample)
