@@ -290,15 +290,36 @@ local function call_function(ctx, scope, props, output)
 	table.sort(inputs, by_priority)
 	local bindings = {}
 
-	for i, info in ipairs(inputs) do
-		local call_input = props.FunctionInputs and props.FunctionInputs[i]
-
+	-- the call names its inputs and outputs; sort priorities are often unset and only order ties by export
+	for i, call_input in ipairs(props.FunctionInputs or {}) do
 		if type(call_input) == "table" and input_connected(call_input.Input) then
-			bindings[info.export] = {scope = scope, input = call_input.Input}
+			local name = call_input.Input.InputName
+			local info
+
+			for _, candidate in ipairs(inputs) do
+				if name and candidate.props.InputName == name then info = candidate end
+			end
+
+			info = info or inputs[i]
+
+			if info then bindings[info.export] = {scope = scope, input = call_input.Input} end
 		end
 	end
 
-	local target = outputs[(output or 0) + 1] or outputs[1]
+	local target
+	local wanted = props.Outputs and props.Outputs[(output or 0) + 1]
+
+	for _, candidate in ipairs(outputs) do
+		if
+			type(wanted) == "table" and
+			wanted.OutputName and
+			candidate.props.OutputName == wanted.OutputName
+		then
+			target = candidate
+		end
+	end
+
+	target = target or outputs[(output or 0) + 1] or outputs[1]
 
 	if not target then return scalar_literal(ctx, 0) end
 
@@ -569,6 +590,21 @@ handlers.MaterialExpressionComponentMask = function(ctx, scope, props)
 
 	for i, name in ipairs({"R", "G", "B", "A"}) do
 		if props[name] then channels[#channels + 1] = CHANNELS[i] end
+	end
+
+	if #channels == 0 or v.n == 1 then return v end
+
+	return swizzle(ctx, v, channels)
+end
+handlers.MaterialExpressionStaticComponentMaskParameter = function(ctx, scope, props)
+	local v = material_graph.CompileInput(ctx, scope, props.Input, scalar_literal(ctx, 0))
+	local name = get_parameter_name(props)
+	local mask = name and ctx.parameters.masks[name] or
+		{props.DefaultR == true, props.DefaultG == true, props.DefaultB == true, props.DefaultA == true}
+	local channels = {}
+
+	for i = 1, 4 do
+		if mask[i] then channels[#channels + 1] = CHANNELS[i] end
 	end
 
 	if #channels == 0 or v.n == 1 then return v end

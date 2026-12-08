@@ -21,5 +21,7 @@
 - Light intensity: inverse squared lights are lumens. Old unitless lights (`bUseInverseSquaredFalloff = false`) light `Intensity * falloff` lux with no distance term (the x16 unitless multiplier only applies to inverse squared lights); they are matched to an inverse square light at half the attenuation radius, an approximation.
 - The source mesh is stored as imported: apply the source model's `BuildSettings.BuildScale3D` (often 0.5 in old content) or meshes come out at the wrong size.
 - Unreal triangles wind clockwise around their normal. Meshes without stored normals (`bRecomputeNormals`) get theirs from the winding, which must follow that, or they light from inside.
+- Material function calls name their inputs (`InputName`) and outputs (`OutputName`); bind by name, `SortPriority` is often unset.
 - Graph nodes that need more than the uv sets (vertex color, world position, fresnel, time, camera) become constants; material functions from `/Engine` pass their first input through. Expect differences on materials that depend on them.
+- Static switch and component mask overrides of an instance are tagged `StaticParameters` in newer content and a native set after the properties in older content (`bHasStaticPermutationResource`).
 - A failing material bake is logged and the material falls back to constants; delete `storage/cache/unreal_materials/` to rebake after changing the compiler.

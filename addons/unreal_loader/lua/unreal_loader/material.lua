@@ -35,11 +35,81 @@ local function enum_value(value)
 	return value and tostring(value):match("::(.+)$") or value
 end
 
+local read_static_parameters
+
+do
+	local function store(parameters, switches, masks)
+		for _, value in ipairs(switches or {}) do
+			local name = parameter_name(value)
+
+			if name and value.bOverride ~= false and parameters.switches[name] == nil then
+				parameters.switches[name] = value.Value == true
+			end
+		end
+
+		for _, value in ipairs(masks or {}) do
+			local name = parameter_name(value)
+
+			if name and value.bOverride ~= false and parameters.masks[name] == nil then
+				parameters.masks[name] = {value.R == true, value.G == true, value.B == true, value.A == true}
+			end
+		end
+	end
+
+	-- before static parameters were properties, an instance with a static permutation serialized them after its
+	-- properties: switches (name, value, override, guid) then component masks (name, r, g, b, a, override, guid)
+	local function read_legacy(pkg, export)
+		local buf, stop = pkg:GetExportReader(export)
+
+		local function read_bool()
+			local v = buf:ReadU32()
+			assert(v <= 1, "not a static parameter set")
+			return v == 1
+		end
+
+		local switches, masks = {}, {}
+
+		for i = 1, buf:ReadI32() do
+			switches[i] = {ParameterName = pkg:ReadName(buf), Value = read_bool(), bOverride = read_bool()}
+			buf:Advance(16)
+		end
+
+		for i = 1, buf:ReadI32() do
+			masks[i] = {
+				ParameterName = pkg:ReadName(buf),
+				R = read_bool(),
+				G = read_bool(),
+				B = read_bool(),
+				A = read_bool(),
+				bOverride = read_bool(),
+			}
+			buf:Advance(16)
+		end
+
+		assert(buf:GetPosition() <= stop, "static parameter set past the export")
+		return switches, masks
+	end
+
+	function read_static_parameters(pkg, export, props, parameters)
+		local set = props.StaticParameters
+
+		if type(set) == "table" then
+			store(parameters, set.StaticSwitchParameters, set.StaticComponentMaskParameters)
+		elseif props.bHasStaticPermutationResource then
+			local ok, switches, masks = pcall(read_legacy, pkg, export)
+
+			if ok then store(parameters, switches, masks) end
+		end
+	end
+end
+
 local function collect(project, pkg, export, parameters, overrides)
 	for _ = 1, 16 do
 		local props = pkg:ReadExport(export)
 
 		if export.class_name == "Material" then return pkg, export, props end
+
+		read_static_parameters(pkg, export, props, parameters)
 
 		for _, value in ipairs(props.TextureParameterValues or {}) do
 			local name = parameter_name(value)
@@ -186,7 +256,7 @@ end
 
 -- compiles the material's graph into one program: shared glsl for every output, its texture slots and its params
 function unreal_material.Describe(project, pkg, export)
-	local parameters = {textures = {}, scalars = {}, vectors = {}, switches = {}}
+	local parameters = {textures = {}, scalars = {}, vectors = {}, switches = {}, masks = {}}
 	local overrides = {}
 	local material_pkg, material_export, material_props = collect(project, pkg, export, parameters, overrides)
 
