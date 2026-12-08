@@ -977,6 +977,49 @@ handlers.MaterialExpressionTransform = function(ctx, scope, props)
 	local macro = from_tangent and "UE_TANGENT_TO_WORLD" or "UE_WORLD_TO_TANGENT"
 	return emit(ctx, string.format("%s(vec4(%s.xyz, 0.0))", macro, v.code), 3, nil, ONE)
 end
+-- landscape layers map world position (centimeters) onto a plane
+handlers.MaterialExpressionLandscapeLayerCoords = function(ctx, scope, props)
+	local mapping = tostring(props.MappingType or "TCMT_Auto")
+	local axes = mapping:find("XZ") and "xz" or mapping:find("YZ") and "yz" or "xy"
+	local scale = props.MappingScale and props.MappingScale ~= 0 and props.MappingScale or 1
+	local factors = literal(ctx, {1 / scale, props.MappingPanU or 0, props.MappingPanV or 0, 0}, 3)
+	return emit(
+		ctx,
+		string.format("vec4(UE_WORLD_POSITION.%s * %s.x + %s.yz, 0.0, 0.0)", axes, factors.code, factors.code),
+		2,
+		nil,
+		ONE,
+		1 / scale
+	)
+end
+-- weightmaps are not read: every layer is taken as fully painted, so a blend shows its first layer
+handlers.MaterialExpressionLandscapeLayerWeight = function(ctx, scope, props)
+	local base = input_or_const(ctx, scope, props, "Base", "ConstBase", 0)
+	local layer = material_graph.CompileInput(ctx, scope, props.Layer, scalar_literal(ctx, 0))
+	return binary(ctx, base, layer, "%s + %s", function(a, b)
+		return a + b
+	end)
+end
+handlers.MaterialExpressionLandscapeLayerBlend = function(ctx, scope, props)
+	for _, layer in ipairs(props.Layers or {}) do
+		if type(layer) == "table" then
+			if input_connected(layer.LayerInput) then
+				return material_graph.CompileInput(ctx, scope, layer.LayerInput)
+			end
+
+			if layer.ConstLayerInput then return color_literal(ctx, layer.ConstLayerInput, 3) end
+		end
+	end
+
+	return scalar_literal(ctx, 0)
+end
+handlers.MaterialExpressionLandscapeLayerSwitch = function(ctx, scope, props)
+	return material_graph.CompileInput(ctx, scope, props.LayerUsed, scalar_literal(ctx, 0))
+end
+handlers.MaterialExpressionLandscapeLayerSample = function(ctx, scope, props)
+	return scalar_literal(ctx, 1)
+end
+handlers.MaterialExpressionLandscapeVisibilityMask = handlers.MaterialExpressionLandscapeLayerSample
 handlers.MaterialExpressionTime = function(ctx, scope, props)
 	if props.Period and props.Period > 0 then
 		return emit(ctx, string.format("vec4(mod(UE_TIME, %s.x))", scalar_literal(ctx, props.Period).code), 1, nil, vec(props.Period))

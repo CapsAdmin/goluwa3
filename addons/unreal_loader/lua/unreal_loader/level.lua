@@ -157,6 +157,7 @@ function level.Collect(project, pkg, out, level_transform, visited)
 			sun = nil,
 			fog = nil,
 			sublevels = {},
+			landscapes = {},
 		}
 	visited = visited or {}
 
@@ -218,6 +219,29 @@ function level.Collect(project, pkg, out, level_transform, visited)
 					name = pkg:GetObjectName(export.outer_index),
 					world = level.GetComponentWorld(ctx, export),
 					props = props,
+				}
+			end
+		elseif class_name == "LandscapeComponent" then
+			local props = level.GetProperties(project, pkg, export)
+
+			if
+				props.HeightmapTexture and
+				props.HeightmapTexture ~= 0 and
+				not is_hidden(ctx, export, props)
+			then
+				local material = props.MaterialInstances and props.MaterialInstances[1]
+				out.landscapes[#out.landscapes + 1] = {
+					name = export.object_name,
+					emissive_lighting = props.bUseEmissiveForStaticLighting == true,
+					world = level.GetComponentWorld(ctx, export),
+					heightmap = resolve_ref(ctx, props, "HeightmapTexture", props.HeightmapTexture),
+					scale_bias = props.HeightmapScaleBias,
+					size_quads = props.ComponentSizeQuads,
+					subsection_quads = props.SubsectionSizeQuads,
+					subsections = props.NumSubsections or 1,
+					material = material and
+						material ~= 0 and
+						resolve_ref(ctx, props, "MaterialInstances", material),
 				}
 			end
 		elseif class_name == "DirectionalLightComponent" then

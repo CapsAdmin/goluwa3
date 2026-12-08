@@ -12,7 +12,9 @@ local static_mesh = import("lua/unreal_loader/static_mesh.lua")
 local unreal_material = import("lua/unreal_loader/material.lua")
 local unreal_texture = import("lua/unreal_loader/texture.lua")
 local units = import("lua/unreal_loader/units.lua")
+local landscape = import("lua/unreal_loader/landscape.lua")
 local unreal_scene = {}
+local LANDSCAPE_STEP = 2
 local KEEP_PACKED_INDEX_COUNT = 3 * 4096
 local POINT_LIGHT_DEFAULTS = {
 	Intensity = 5000,
@@ -40,32 +42,36 @@ local function get_mesh_slots(mesh_pkg, mesh_props)
 	return slots
 end
 
+local function upload_submesh(name, submesh)
+	local poly = Polygon3D.New()
+	poly:SetName(name)
+	poly:UploadVertexArray(
+		submesh.vertices,
+		submesh.vertex_count,
+		submesh.indices,
+		submesh.index_count,
+		submesh.index_count >= KEEP_PACKED_INDEX_COUNT,
+		nil,
+		AABB(
+			submesh.min[1],
+			submesh.min[2],
+			submesh.min[3],
+			submesh.max[1],
+			submesh.max[2],
+			submesh.max[3]
+		),
+		"uint32_t"
+	)
+	submesh.polygon3d = poly
+	submesh.vertices = nil
+	submesh.indices = nil
+end
+
 local function upload_submeshes(name, raw, mirror)
 	local submeshes = static_mesh.BuildSubmeshes(raw, mirror)
 
 	for _, submesh in ipairs(submeshes) do
-		local poly = Polygon3D.New()
-		poly:SetName(name)
-		poly:UploadVertexArray(
-			submesh.vertices,
-			submesh.vertex_count,
-			submesh.indices,
-			submesh.index_count,
-			submesh.index_count >= KEEP_PACKED_INDEX_COUNT,
-			nil,
-			AABB(
-				submesh.min[1],
-				submesh.min[2],
-				submesh.min[3],
-				submesh.max[1],
-				submesh.max[2],
-				submesh.max[3]
-			),
-			"uint32_t"
-		)
-		submesh.polygon3d = poly
-		submesh.vertices = nil
-		submesh.indices = nil
+		upload_submesh(name, submesh)
 	end
 
 	return submeshes
@@ -133,6 +139,35 @@ function unreal_scene.Load(map, options)
 	local meshes = {}
 	local material_descs = {}
 	local missing = {}
+
+	local function describe_material(ref)
+		if not ref then return nil end
+
+		local material_pkg, material_export = proj:ResolveObject(ref.pkg, ref.ref)
+
+		if not material_export then return nil end
+
+		if material_descs[material_export] == nil then
+			local ok, desc = pcall(unreal_material.Describe, proj, material_pkg, material_export)
+
+			if not ok then
+				logf(
+					"unreal: failed to read material %s: %s\n",
+					material_export.object_name,
+					tostring(desc)
+				)
+			end
+
+			material_descs[material_export] = ok and desc or false
+		end
+
+		return material_export
+	end
+
+	for _, component in ipairs(data.landscapes) do
+		component.resolved_material = describe_material(component.material)
+	end
+
 	startup.Begin("unreal meshes")
 
 	for _, component in ipairs(data.meshes) do
@@ -178,30 +213,7 @@ function unreal_scene.Load(map, options)
 				component.resolved_materials = {}
 
 				for i = 1, math.max(#mesh.slots, #component.materials) do
-					local ref = component.materials[i] or mesh.slots[i]
-					local material_pkg, material_export
-
-					if ref then
-						material_pkg, material_export = proj:ResolveObject(ref.pkg, ref.ref)
-					end
-
-					if material_export then
-						if material_descs[material_export] == nil then
-							local ok, desc = pcall(unreal_material.Describe, proj, material_pkg, material_export)
-
-							if not ok then
-								logf(
-									"unreal: failed to read material %s: %s\n",
-									material_export.object_name,
-									tostring(desc)
-								)
-							end
-
-							material_descs[material_export] = ok and desc or false
-						end
-
-						component.resolved_materials[i] = material_export
-					end
+					component.resolved_materials[i] = describe_material(component.materials[i] or mesh.slots[i])
 				end
 			end
 		elseif missing_name then
@@ -269,6 +281,12 @@ function unreal_scene.Load(map, options)
 			end
 		end
 
+		for _, component in ipairs(data.landscapes) do
+			if component.emissive_lighting and component.resolved_material then
+				lighting[component.resolved_material] = true
+			end
+		end
+
 		for material_export, material in pairs(materials) do
 			if not lighting[material_export] then material:SetEmitsLight(false) end
 		end
@@ -320,6 +338,44 @@ function unreal_scene.Load(map, options)
 				end
 			else
 				spawn(component, component.world, component.actor or component.name)
+			end
+		end
+	end
+
+	if data.landscapes[1] then
+		local landscapes_folder = Entity.New{Name = "Landscape", Parent = root}
+		landscapes_folder:AddComponent("transform")
+
+		for _, component in ipairs(data.landscapes) do
+			local heightmap_pkg, heightmap_export = proj:ResolveObject(component.heightmap.pkg, component.heightmap.ref)
+
+			if heightmap_export then
+				local ok, grid = pcall(
+					landscape.BuildGrid,
+					component,
+					heightmap_pkg,
+					heightmap_export,
+					options.landscape_step or LANDSCAPE_STEP
+				)
+
+				if ok then
+					upload_submesh(component.name, grid)
+					local transform = units.ToEngineTransform(component.world)
+					local entity = Entity.New{Name = component.name, Parent = landscapes_folder}
+					local entity_transform = entity:AddComponent("transform")
+					entity_transform:SetPosition(transform.position)
+					entity_transform:SetRotation(transform.rotation)
+					entity_transform:SetScale(transform.scale)
+					entity:AddComponent("visual"):CreatePrimitiveEntity(
+						grid.polygon3d,
+						component.resolved_material and materials[component.resolved_material] or nil,
+						component.name
+					)
+				else
+					logf("unreal: failed to build landscape %s: %s\n", component.name, tostring(grid))
+				end
+
+				tasks.Wait()
 			end
 		end
 	end
