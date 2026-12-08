@@ -44,6 +44,15 @@ T.Test("mdl codec reads the header, materials and bodyparts", function()
 	T(table.equal(buffer.decode(buffer.encode(meta)), meta))["=="](true)
 end)
 
+T.Test("mdl codec reads skin families as material indices per skin reference", function()
+	if not mounted then return end
+
+	local meta = assert(mdl.Decode(read("models/props_interiors/lights_florescent01a.mdl")))
+	T(#meta.skin_families)["=="](2)
+	T(meta.materials[meta.skin_families[1][1]]:lower())["=="]("florescentlight01a")
+	T(meta.materials[meta.skin_families[2][1]]:lower())["=="]("florescentlight01a_on")
+end)
+
 T.Test("vvd and vtx codecs agree on the vertex count and the indices stay in range", function()
 	if not mounted then return end
 

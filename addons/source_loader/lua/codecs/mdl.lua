@@ -238,6 +238,7 @@ local VertAnimWrinkle = ffi.typeof(
 local int32_ptr_t = ffi.typeof("const int32_t *")
 local float_ptr_t = ffi.typeof("const float *")
 local uint8_ptr_t = ffi.typeof("const uint8_t *")
+local int16_ptr_t = ffi.typeof("const int16_t *")
 local VERT_ANIM_SIZE = 16
 local EYEBALL_SIZE = 172
 local BONE_SIZE = 216
@@ -292,6 +293,7 @@ function mdl.Decode(str)
 		bodypart_count = header.bodypart_count,
 		materials = {},
 		texturedir = {},
+		skin_families = {},
 		bodypart_models = {},
 	}
 
@@ -315,6 +317,22 @@ function mdl.Decode(str)
 	for i = 1, header.texturedir_count do
 		local offset = i32(header.texturedir_offset + (i - 1) * 4)
 		meta.texturedir[i] = {path = "materials/" .. file_path.FixPathSlashes(cstring(offset))}
+	end
+
+	check(
+		header.skinreference_offset,
+		header.skinrfamily_count * header.skinreference_count * 2
+	)
+	local skin_references = ffi.cast(int16_ptr_t, base + header.skinreference_offset)
+
+	for family = 1, header.skinrfamily_count do
+		local materials = {}
+
+		for reference = 1, header.skinreference_count do
+			materials[reference] = skin_references[(family - 1) * header.skinreference_count + reference - 1] + 1
+		end
+
+		meta.skin_families[family] = materials
 	end
 
 	local eye_bone_count = 0
