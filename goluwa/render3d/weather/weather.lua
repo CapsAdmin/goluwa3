@@ -381,6 +381,7 @@ end
 
 function weather.SetRain(mm_per_hour)
 	precipitation.SetRain(mm_per_hour)
+	atmosphere.SetRainRate(mm_per_hour)
 	surface_weather.rain_rate = mm_per_hour
 	surface_weather.rain_impact_rate = precipitation.GetRainImpactRate(surface_weather.AGITATION_MIN_DIAMETER)
 	surface_weather.splash_rate = precipitation.GetRainImpactRate(surface_weather.SPLASH_MIN_DIAMETER)
@@ -715,6 +716,7 @@ function weather.Initialize()
 	}
 	weather.shelter_map:SetUpdatePolicy{shadow_update_mode = "on_move"}
 	surface_weather.shelter_map = weather.shelter_map
+	atmosphere.SetShelterMap(weather.shelter_map)
 	weather.UpdateSky()
 
 	event.AddListener("ViewScaleChanged", "weather_shelter", function(scale)
