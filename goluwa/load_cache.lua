@@ -1,6 +1,7 @@
 local load_cache = {}
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
+local tasks = import("goluwa/tasks.lua")
 local queue = {}
 local head = 1
 local tail = 0
@@ -33,7 +34,7 @@ function load_cache.Create(cache, frame_budget)
 	local self = {}
 
 	local function call(run)
-		if not frame_budget then return run() end
+		if not frame_budget or not tasks.IsEnabled() then return run() end
 
 		budget = math.max(budget, frame_budget)
 
