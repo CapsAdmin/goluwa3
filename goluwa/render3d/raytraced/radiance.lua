@@ -246,6 +246,7 @@ do
 	local cap = math.huge
 	local fast_until = -1
 	local reference
+	local last_sun
 
 	function radiance.GetHistoryCap()
 		local frame = system.GetFrameNumber()
@@ -257,18 +258,33 @@ do
 		local direction = directional_shadows.GetPrimarySunDirection(lights)
 		local illuminance = directional_shadows.GetPrimarySunIlluminance(lights) * math.smoothstep(-0.08, 0.02, direction.y)
 		local threshold = radiance.light_change:Get()
+		-- measured from the last change it reacted to: a sun moved slowly changes too little in any one frame to
+		-- count. once it stops, whatever it moved since counts too
+		local moved = not reference
+		local stopped = last_sun and
+			last_sun.illuminance == illuminance and
+			last_sun.direction == direction
+		last_sun = last_sun or {}
+		last_sun.illuminance = illuminance
+		last_sun.direction = direction:Copy()
 
 		if reference and threshold > 0 then
 			local change = math.abs(illuminance - reference.illuminance) / math.max(illuminance, reference.illuminance, 1e-3) + (
 					direction - reference.direction
 				):GetLength()
 
-			if change > threshold then fast_until = frame + LIGHT_CHANGE_FRAMES end
+			if change > threshold or stopped and change > 0 then
+				fast_until = frame + LIGHT_CHANGE_FRAMES
+				moved = true
+			end
 		end
 
-		reference = reference or {}
-		reference.illuminance = illuminance
-		reference.direction = direction:Copy()
+		if moved then
+			reference = reference or {}
+			reference.illuminance = illuminance
+			reference.direction = direction:Copy()
+		end
+
 		cap = frame <= fast_until and LIGHT_CHANGE_HISTORY or math.huge
 		return cap
 	end

@@ -541,25 +541,31 @@ do
 		local threshold = change_threshold:Get()
 		local reference = state.sun_reference
 		local changed_lights = radiance.GetChangedLights()
+		-- measured from the last change it reacted to: a sun moved slowly by hand or by the time of day changes too
+		-- little in any few frames to count. once it stops, whatever it moved since counts too
+		local sun_moved = not reference
+		local last = state.sun_last
+		local stopped = last and
+			last.x == sun_x and
+			last.y == sun_y and
+			last.z == sun_z and
+			last.luma == sun_luma
+		state.sun_last = last or {}
+		state.sun_last.x, state.sun_last.y, state.sun_last.z, state.sun_last.luma = sun_x, sun_y, sun_z, sun_luma
 
-		if not reference or frame - reference.frame >= 8 then
-			if reference and threshold > 0 then
-				local luma_change = math.abs(sun_luma - reference.luma) / math.max(sun_luma, reference.luma, 1e-3)
-				local moved = math.sqrt(
-					(
-							sun_x - reference.x
-						) ^ 2 + (
-							sun_y - reference.y
-						) ^ 2 + (
-							sun_z - reference.z
-						) ^ 2
-				)
+		if reference and threshold > 0 then
+			local luma_change = math.abs(sun_luma - reference.luma) / math.max(sun_luma, reference.luma, 1e-3)
+			local moved = math.sqrt((sun_x - reference.x) ^ 2 + (sun_y - reference.y) ^ 2 + (sun_z - reference.z) ^ 2)
 
-				if moved + luma_change > threshold then state.sun_fast_until = frame + 60 end
+			if moved + luma_change > threshold or stopped and moved + luma_change > 0 then
+				state.sun_fast_until = frame + 60
+				sun_moved = true
 			end
+		end
 
+		if sun_moved then
 			reference = reference or {}
-			reference.x, reference.y, reference.z, reference.luma, reference.frame = sun_x, sun_y, sun_z, sun_luma, frame
+			reference.x, reference.y, reference.z, reference.luma = sun_x, sun_y, sun_z, sun_luma
 			state.sun_reference = reference
 		end
 
