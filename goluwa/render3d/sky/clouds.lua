@@ -31,6 +31,12 @@ clouds.MAX_LAYERS = 4
 clouds.RADIANCE_SCALE = atmosphere.CLOUD_RADIANCE_SCALE
 clouds.SHADOW_SIZE = 512
 clouds.SHADOW_EXTENT = 32000
+clouds.RAIN_SIZE = 256
+clouds.RAIN_EXTENT = 32000
+-- the vertical optical depth of a column of cloud where rain starts falling from it and where the full rain rate falls
+clouds.RAIN_DEPTH_MIN = 8
+clouds.RAIN_DEPTH_FULL = 40
+clouds.RAIN_FALL_SPEED = 6.5
 clouds.SKY_WIDTH = 512
 clouds.SKY_HEIGHT = 256
 clouds.BASE_NOISE_SIZE = 128
@@ -210,6 +216,21 @@ function clouds.GetUnresolvedTransmittance(dir)
 	return t
 end
 
+function clouds.IsRaining(layer)
+	return get_optical_depth(layer) >= clouds.RAIN_DEPTH_MIN
+end
+
+-- the share of the ground it rains on, for the rain outside the rain map
+function clouds.GetRainCover()
+	local dry = 1
+
+	for _, layer in ipairs(clouds.layers) do
+		if clouds.IsRaining(layer) then dry = dry * (1 - layer.coverage) end
+	end
+
+	return 1 - dry
+end
+
 function clouds.GetMaxTransmittance(dir)
 	local mu = math.max(dir.y, 0.05)
 	local t = 1
@@ -291,6 +312,21 @@ do
 		end
 
 		atmosphere.SetCloudSky(clouds.GetSkyTexture(), clouds.GetMeanTransmittance(clouds.shadow_direction))
+		local rain = clouds.GetRainTexture()
+
+		if rain then
+			local frame = clouds.GetRainFrame()
+			atmosphere.SetRainMap(
+				rain,
+				frame.min_x,
+				frame.min_z,
+				clouds.RAIN_EXTENT,
+				clouds.GetRainCover(),
+				frame.top
+			)
+		else
+			atmosphere.SetRainMap(nil)
+		end
 	end
 end
 
@@ -375,6 +411,7 @@ function clouds.EnsureResources()
 		"repeat"
 	)
 	t.shadow = create_target(clouds.SHADOW_SIZE, clouds.SHADOW_SIZE, "r16g16b16a16_sfloat", "shadow")
+	t.rain = create_target(clouds.RAIN_SIZE, clouds.RAIN_SIZE, "r16g16b16a16_sfloat", "rain")
 	t.sky = create_target(
 		clouds.SKY_WIDTH,
 		clouds.SKY_HEIGHT,
@@ -386,6 +423,7 @@ function clouds.EnsureResources()
 	t.noise_ready = false
 	t.noise_mipped = false
 	t.shadow_ready = false
+	t.rain_ready = false
 	t.sky_ready = false
 	return t
 end
@@ -452,6 +490,18 @@ function clouds.GetShadowTexture()
 	return t.shadow
 end
 
+function clouds.IsRainActive()
+	return clouds.IsActive() and atmosphere.precipitation_extinction > 0
+end
+
+function clouds.GetRainTexture()
+	local t = clouds.textures
+
+	if not t.rain_ready or not clouds.IsRainActive() then return nil end
+
+	return t.rain
+end
+
 function clouds.GetSkyTexture()
 	local t = clouds.textures
 
@@ -496,6 +546,48 @@ do
 
 	function clouds.GetShadowFrame()
 		return shadow_frame
+	end
+end
+
+do
+	local rain_frame = {
+		min_x = 0,
+		min_z = 0,
+		ground = 0,
+		top = 0,
+		dir = Vec3(0, 1, 0),
+		length = 0,
+	}
+
+	-- the columns rain falls through, followed up from the ground to the clouds: a drop falls with the wind while the
+	-- cloud it left moves on at its layer's wind_scale, so the column leans toward where the cloud went
+	function clouds.UpdateRainFrame(camera_position)
+		local texel = clouds.RAIN_EXTENT / clouds.RAIN_SIZE
+		local top = 0
+		local rain_top = 0
+		local wind_scale
+
+		for _, layer in ipairs(clouds.layers) do
+			top = math.max(top, layer.bottom + layer.thickness + layer.base_variation)
+
+			if clouds.IsRaining(layer) then
+				rain_top = math.max(rain_top, layer.bottom + layer.base_variation)
+				wind_scale = wind_scale or layer.wind_scale
+			end
+		end
+
+		local lean = atmosphere.GetWind() * ((wind_scale or 1) - 1) / clouds.RAIN_FALL_SPEED
+		rain_frame.dir = Vec3(lean.x, 1, lean.z):GetNormalized()
+		rain_frame.min_x = math.floor(camera_position.x / texel + 0.5) * texel - clouds.RAIN_EXTENT / 2
+		rain_frame.min_z = math.floor(camera_position.z / texel + 0.5) * texel - clouds.RAIN_EXTENT / 2
+		rain_frame.ground = math.min(camera_position.y, 0) - 100
+		rain_frame.top = rain_top
+		rain_frame.length = (top + 500 - rain_frame.ground) / rain_frame.dir.y
+		return rain_frame
+	end
+
+	function clouds.GetRainFrame()
+		return rain_frame
 	end
 end
 

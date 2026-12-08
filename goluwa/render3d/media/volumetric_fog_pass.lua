@@ -653,7 +653,8 @@ local scatter_pass = {
 			float sun_ray_weight = gi_emitter.r < 0.0 ? 0.0 : 1.0;
 			float sun_visibility = get_fog_sun_visibility(world_pos, sun_dir) * mix(1.0, gi_emitter.r, sun_ray_weight) * dot(raymarched_shadow, vec3(1.0 / 3.0));
 			vec3 sun_tint = texelFetch(froxel_gi_sun_tint, ivec3(id.xy >> 1, id.z), 0).rgb;
-			vec3 fluid_sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(fog_point, sun_dir) * get_ground_fog_sun_transmittance(fog_point, sun_dir) * sun_visibility * sun_tint;
+			float sun_rain_depth = rain_sun_depth(fog_point, sun_dir);
+			vec3 fluid_sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(fog_point, sun_dir) * get_ground_fog_sun_transmittance(fog_point, sun_dir, sun_rain_depth) * sun_visibility * sun_tint;
 			sun_visibility *= dot(froxel_fluid_shadow, vec3(1.0 / 3.0));
 			vec4 gi = texelFetch(froxel_gi, ivec3(id.xy >> 1, id.z), 0);
 			float open_sky = gi.a < 0.0 ? 1.0 : gi.a;
@@ -674,8 +675,9 @@ local scatter_pass = {
 				vec3 body_tint = is_sun == primary_is_sun ? sun_tint : vec3(1.0);
 				float body_mu = dot(ray_dir, body_dir);
 				vec3 body_light = body_illuminance * SUN_COLOR * per_meter;
-				scattering += body_light * sample_transmittance_lut(fog_point, body_dir) * get_ground_fog_sun_transmittance(fog_point, body_dir) * body_visibility * body_tint * (RAYLEIGH_BETA * (density_r * phase_rayleigh(body_mu)) + MIE_BETA * (density_m * mie_phase(body_mu)));
-				scattering += get_ground_fog_lit_scatter(fog_point, get_ground_fog_sun(fog_point, ray_dir, body_dir, body_illuminance) * clamp(body_visibility, 0.0, 1.0) * body_tint) * per_meter;
+				float body_rain_depth = is_sun == primary_is_sun ? sun_rain_depth : rain_sun_depth(fog_point, body_dir);
+				scattering += body_light * sample_transmittance_lut(fog_point, body_dir) * get_ground_fog_sun_transmittance(fog_point, body_dir, body_rain_depth) * body_visibility * body_tint * (RAYLEIGH_BETA * (density_r * phase_rayleigh(body_mu)) + MIE_BETA * (density_m * mie_phase(body_mu)));
+				scattering += get_ground_fog_sun_scatter(fog_point, ray_dir, body_dir, body_illuminance, body_rain_depth) * clamp(body_visibility, 0.0, 1.0) * body_tint * per_meter;
 
 				if (ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX != -1) {
 					sky_multi += sc_lookup(ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX, length(fog_point), dot(air_up, ray_dir), dot(air_up, body_dir), body_mu) * body_light;

@@ -296,6 +296,86 @@ local shadow_pass = {
 		}
 	]],
 }
+local rain_pass = {
+	Name = "clouds_rain",
+	ComputePass = true,
+	ComputeInput = true,
+	IsEnabled = clouds.IsRainActive,
+	StorageImages = {
+		{
+			Name = "out_rain",
+			Format = "rgba16f",
+			Access = "writeonly",
+			DstStage = "all_commands",
+			GetTexture = function()
+				return clouds.EnsureResources().rain
+			end,
+		},
+	},
+	SampledImages = noise_samplers,
+	UniformBuffers = {
+		{
+			Name = "cloud_data",
+			Block = cloud_block{
+				{"rain_area", "vec4"},
+				{"rain_dir", "vec4"},
+				{"rain_depth", "vec4"},
+			},
+			Write = function(self, block)
+				write_cloud_block(self, block)
+				local frame = clouds.UpdateRainFrame(render3d.GetCamera():GetPosition())
+				block.rain_area[0] = frame.min_x
+				block.rain_area[1] = frame.min_z
+				block.rain_area[2] = clouds.RAIN_EXTENT
+				block.rain_area[3] = frame.ground
+				frame.dir:CopyToFloatPointer(block.rain_dir)
+				block.rain_dir[3] = frame.length
+				block.rain_depth[0] = clouds.RAIN_DEPTH_MIN
+				block.rain_depth[1] = clouds.RAIN_DEPTH_FULL
+				block.rain_depth[2] = atmosphere.SEA_LEVEL_HEIGHT + frame.top * atmosphere.METERS_TO_UNITS
+				return block
+			end,
+		},
+	},
+	OnDraw = function(self, cmd, fb, frame, desc)
+		self:UploadConstants()
+		self.pipeline:DispatchForSize(cmd, clouds.RAIN_SIZE, clouds.RAIN_SIZE, 1, desc, self.dynamic_offsets)
+		clouds.textures.rain_ready = true
+	end,
+	CustomDeclarations = NOISE_DECLARATIONS,
+	Shader = cloud_glsl() .. [[
+		// drops of different sizes fall at different speeds and the wind parts them, so a shower's edge is soft
+		const float RAIN_SPREAD_TEXELS = 1.5;
+
+		void main() {
+			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+			ivec2 size = imageSize(out_rain);
+
+			if (any(greaterThanEqual(id, size))) return;
+
+			vec2 xz = cloud_data.rain_area.xy + (vec2(id) + 0.5) / vec2(size) * cloud_data.rain_area.z;
+			vec3 dir = cloud_data.rain_dir.xyz;
+			float spread = cloud_data.rain_area.z / float(size.x) * RAIN_SPREAD_TEXELS;
+			float share = 0.0;
+			float base = 0.0;
+
+			for (int i = 0; i < 5; i++) {
+				vec2 offset = i == 0 ? vec2(0.0) : vec2(i == 1 ? 1.0 : i == 2 ? -1.0 : 0.0, i == 3 ? 1.0 : i == 4 ? -1.0 : 0.0) * spread;
+				vec3 origin = vec3(xz.x + offset.x, cloud_data.rain_area.w, xz.y + offset.y);
+				float front;
+				float back;
+				float s = smoothstep(cloud_data.rain_depth.x, cloud_data.rain_depth.y, cloud_march_optical_depth(origin, dir, cloud_data.rain_dir.w, 0.5, front, back));
+
+				if (s > 0.0) {
+					share += s;
+					base += s * cloud_altitude(cloud_ray(origin, dir), front) * CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
+				}
+			}
+
+			imageStore(out_rain, id, vec4(share / 5.0, share > 0.0 ? min(base / share, cloud_data.rain_depth.z) : cloud_data.rain_depth.z, 0.0, 0.0));
+		}
+	]],
+}
 local sky_pass = {
 	Name = "clouds_sky",
 	ComputePass = true,
@@ -610,5 +690,5 @@ local reconstruct_pass = {
 }
 return RenderPass.RegisterPass{
 	Name = "clouds",
-	Pipelines = {noise_pass, shadow_pass, sky_pass, trace_pass, reconstruct_pass},
+	Pipelines = {noise_pass, shadow_pass, rain_pass, sky_pass, trace_pass, reconstruct_pass},
 }

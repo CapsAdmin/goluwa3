@@ -214,6 +214,11 @@ precipitation.rain = particles.Register{
 	collide = "p.life = 0.0;",
 	visibility = [[
 
+		vec3 point = get_atmosphere_camera_origin(p.position);
+		vec2 column = rain_column(point);
+
+		if (pcg3d_unorm(uvec3(index, 0u, 311u)).x >= column.x || length(point) - PLANET_RADIUS > column.y) return 0.0;
+
 		vec3 surface;
 		vec3 normal;
 		return particle_probe_shelter_map(p.position, surface, normal) ? 0.0 : 1.0;

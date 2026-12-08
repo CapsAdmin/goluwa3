@@ -903,8 +903,19 @@ radiance_cache.MIN_WEIGHT = MIN_WEIGHT
 function radiance_cache.GetCommonGLSL()
 	return medium_common.GetGLSL() .. air_grid.GetGLSL("radiance_cache_data") .. radiance_cache.GetDefinesGLSL() .. radiance_cache.GetRayDirectionGLSL() .. glsl_common.GetLuminanceGLSL() .. [[
 
-		vec3 radiance_cache_ground_fog_sun_transmittance(float altitude, float sun_up, float fog_extinction, float precipitation_extinction, float scale_height, float start, float top) {
-			return exponential_layer_transmittance(altitude, sun_up, fog_extinction, precipitation_extinction, scale_height, start, top, ]] .. atmosphere.GROUND_FOG_TINT_GLSL .. [[);
+		]] .. atmosphere.GetRainGLSL(
+			"radiance_cache_",
+			"radiance_cache_data.radiance_cache_ground_fog.y",
+			"radiance_cache_data.radiance_cache_ground_fog.w",
+			"radiance_cache_data.radiance_cache_rain_map",
+			"radiance_cache_data.radiance_cache_rain_rect"
+		) .. [[
+
+		vec3 radiance_cache_ground_fog_sun_transmittance(vec3 P, vec3 L) {
+			vec4 fog = radiance_cache_data.radiance_cache_ground_fog;
+			vec4 range = radiance_cache_data.radiance_cache_ground_fog_range;
+			vec3 point = vec3(P.x * ]] .. string.format("%.17g", atmosphere.METERS_TO_UNITS) .. [[, ]] .. string.format("%.17g", atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT) .. [[ + P.y * ]] .. string.format("%.17g", atmosphere.METERS_TO_UNITS) .. [[, P.z * ]] .. string.format("%.17g", atmosphere.METERS_TO_UNITS) .. [[);
+			return exponential_layer_transmittance(length(point) - RAIN_PLANET_RADIUS, L.y, fog.x, 0.0, fog.z, range.x, range.y, ]] .. atmosphere.GROUND_FOG_TINT_GLSL .. [[) * exp(-radiance_cache_rain_sun_depth(point, L));
 		}
 
 		ivec3 radiance_cache_volume_base(int c) {
@@ -1645,6 +1656,8 @@ function radiance_cache.GetProbeBlockLayout()
 		{"radiance_cache_sun_radiance", "vec4"},
 		{"radiance_cache_ground_fog", "vec4"},
 		{"radiance_cache_ground_fog_range", "vec4"},
+		{"radiance_cache_rain_rect", "vec4"},
+		{"radiance_cache_rain_map", "int"},
 		{"radiance_cache_max_distance", "float"},
 		{"radiance_cache_cascade_update", "vec4", radiance_cache.CASCADES},
 		{"radiance_cache_ray_clamp", "float"},
@@ -1736,6 +1749,13 @@ function radiance_cache.WriteProbeBlock(self, block)
 	block.radiance_cache_ground_fog[2] = atmosphere.ground_fog_scale_height
 	block.radiance_cache_ground_fog_range[0] = atmosphere.GetGroundFogStartAltitude()
 	block.radiance_cache_ground_fog_range[1] = atmosphere.GetGroundFogTopAltitude()
+	block.radiance_cache_ground_fog[3] = atmosphere.GetPrecipitationTopAltitude()
+	local rain_map = atmosphere.GetRainMap()
+	block.radiance_cache_rain_map = rain_map and self:GetTextureIndex(rain_map.texture) or -1
+	block.radiance_cache_rain_rect[0] = rain_map and rain_map.min_x or 0
+	block.radiance_cache_rain_rect[1] = rain_map and rain_map.min_z or 0
+	block.radiance_cache_rain_rect[2] = rain_map and rain_map.inv_size or 0
+	block.radiance_cache_rain_rect[3] = rain_map and rain_map.mean or 1
 
 	for c = 1, radiance_cache.CASCADES do
 		local cascade = state.cascades[c]
