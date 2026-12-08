@@ -31,7 +31,7 @@ local LIGHT_DEFAULTS = {
 	LightCone = 128,
 }
 
-local function upload(name, submesh)
+local function upload(name, submesh, emits)
 	local poly = Polygon3D.New()
 	poly:SetName(name)
 	poly:UploadVertexArray(
@@ -39,7 +39,7 @@ local function upload(name, submesh)
 		submesh.vertex_count,
 		submesh.indices,
 		submesh.index_count,
-		submesh.index_count >= KEEP_PACKED_INDEX_COUNT,
+		emits or submesh.index_count >= KEEP_PACKED_INDEX_COUNT,
 		nil,
 		AABB(
 			submesh.min[1],
@@ -296,7 +296,7 @@ function ut_scene.Load(map, options)
 
 			if not (desc and ut_material.IsInvisible(desc)) then
 				visual:CreatePrimitiveEntity(
-					upload("BSP_" .. i, submesh),
+					upload("BSP_" .. i, submesh, desc and ut_material.Emits(desc)),
 					get_material(desc, submesh.two_sided),
 					"BSP_" .. i
 				)
@@ -417,7 +417,8 @@ function ut_scene.Load(map, options)
 					mesh[key] = static_mesh.BuildSubmeshes(mesh, mirror)
 
 					for _, submesh in ipairs(mesh[key]) do
-						submesh.polygon3d = upload(mesh.name, submesh)
+						local desc = get_section_desc(props, mesh, submesh.material_index)
+						submesh.polygon3d = upload(mesh.name, submesh, desc and ut_material.Emits(desc))
 						submesh.vertices = nil
 						submesh.indices = nil
 					end

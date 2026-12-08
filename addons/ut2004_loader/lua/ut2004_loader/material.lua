@@ -283,6 +283,13 @@ function ut_material.FindFamily(desc)
 	return ut_material.DETAIL_FAMILIES[family] and family or nil
 end
 
+function ut_material.Emits(desc)
+	return desc.emissive ~= nil or
+		desc.unlit == true or
+		desc.blending == "additive" or
+		desc.lamp
+end
+
 function ut_material.IsInvisible(desc)
 	return desc.blending == "invisible" or desc.light_shaft
 end
