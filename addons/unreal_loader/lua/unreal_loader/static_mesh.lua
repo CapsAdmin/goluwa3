@@ -333,12 +333,13 @@ function static_mesh.BuildSubmeshes(raw, mirror)
 	return submeshes
 end
 
+-- unreal's triangles wind clockwise around their normal, and the engine space indices keep that
 function static_mesh.BuildFlatNormals(vertices, vertex_count, indices, index_count)
 	for i = 0, index_count - 3, 3 do
 		local a, b, c = vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]]
 		local ap, bp, cp = a.position, b.position, c.position
-		local x1, y1, z1 = bp[0] - ap[0], bp[1] - ap[1], bp[2] - ap[2]
-		local x2, y2, z2 = cp[0] - ap[0], cp[1] - ap[1], cp[2] - ap[2]
+		local x1, y1, z1 = cp[0] - ap[0], cp[1] - ap[1], cp[2] - ap[2]
+		local x2, y2, z2 = bp[0] - ap[0], bp[1] - ap[1], bp[2] - ap[2]
 		local nx, ny, nz = y1 * z2 - z1 * y2, z1 * x2 - x1 * z2, x1 * y2 - y1 * x2
 
 		for _, v in ipairs({a, b, c}) do
