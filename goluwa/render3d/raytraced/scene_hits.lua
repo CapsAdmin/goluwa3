@@ -406,12 +406,12 @@ function scene_hits.GetGLSL(block_name, shared)
 			return open_sky;
 		}
 
-		vec3 scene_hit_probe_light(vec3 P, vec3 hit_N, vec3 specular_direction, vec3 dir, vec3 diffuse_albedo, vec3 specular_albedo) {
+		vec3 scene_hit_probe_light(vec3 P, vec3 hit_N, vec3 specular_direction, vec3 dir, float t, vec3 diffuse_albedo, vec3 specular_albedo) {
 			float weight;
 			vec4 specular_gi;
-			radiance_cache_lookup_at_hit = true;
+			radiance_cache_hit_distance = t;
 			vec4 gi = gi_sample_irradiance_pair(P, hit_N, hit_N, specular_direction, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, weight, specular_gi);
-			radiance_cache_lookup_at_hit = false;
+			radiance_cache_hit_distance = -1.0;
 
 			if (!gi_covers(P, weight)) {
 				float open_sky = scene_hit_open_sky(P + hit_N * 0.02 * ]] .. block_name .. [[.view_scale, hit_N, P);
@@ -676,7 +676,7 @@ function scene_hits.GetGLSL(block_name, shared)
 			if (SCENE_HIT_GI_SHARE <= 0.0) return radiance;
 			#endif
 
-			return radiance + scene_hit_probe_light(P, hit_N, hit_brdf_specular_direction(brdf, hit_N, -dir), dir, hit_brdf_ambient_diffuse(brdf), brdf.specular_albedo);
+			return radiance + scene_hit_probe_light(P, hit_N, hit_brdf_specular_direction(brdf, hit_N, -dir), dir, t, hit_brdf_ambient_diffuse(brdf), brdf.specular_albedo);
 		}
 
 		vec3 scene_radiance_through_air(vec3 radiance, vec3 origin, vec3 dir, float hit_t, float max_distance, float segment_pick) {

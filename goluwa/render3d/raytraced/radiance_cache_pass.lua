@@ -454,7 +454,7 @@ local function pass_shade()
 				float weight;
 				#if RT_HIT_PROBES
 				vec4 specular_irradiance;
-				radiance_cache_lookup_at_hit = true;
+				radiance_cache_hit_distance = t;
 				vec4 diffuse_irradiance = radiance_cache_sample_irradiance_pair(P, N, N, hit_brdf_specular_direction(brdf, N, -dir), -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, weight, specular_irradiance);
 				vec3 indirect = hit_brdf_ambient_diffuse(brdf) * diffuse_irradiance.rgb + brdf.specular_albedo * specular_irradiance.rgb;
 

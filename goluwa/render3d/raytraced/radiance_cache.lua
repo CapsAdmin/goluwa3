@@ -1123,12 +1123,12 @@ function radiance_cache.GetCommonGLSL()
 		]] .. scene_hit.GetEscapeGLSL("scene_tlas") .. [[
 		#endif
 
-		// a ray hit lies on the traced surface, only a drawn point can sit below relief that is traced coarser than it is drawn
-		bool radiance_cache_lookup_at_hit = false;
+		// how far the ray came for a lookup at a ray hit, -1 for a drawn point. a ray hit lies on the traced surface, only a drawn point can sit below relief that is traced coarser than it is drawn
+		float radiance_cache_hit_distance = -1.0;
 
 		vec3 radiance_cache_probe_ray_origin(vec3 P, vec3 N, float spacing) {
 			#ifdef RADIANCE_CACHE_VISIBILITY_RAYS
-			if (radiance_cache_lookup_at_hit) return P + N * (0.02 * spacing);
+			if (radiance_cache_hit_distance >= 0.0) return P + N * (0.02 * spacing);
 
 			return scene_escape_tessellation(P + N * (0.02 * spacing), N, 0.1);
 			#else
@@ -1228,7 +1228,13 @@ function radiance_cache.GetCommonGLSL()
 			if (radiance_cache_cascade_reset(c)) return vec4(0.0);
 
 			float spacing = radiance_cache_spacing(c);
-			vec3 biased = P + (N * radiance_cache_data.radiance_cache_normal_bias + V * radiance_cache_data.radiance_cache_view_bias) * min(spacing, ]] .. string.format("%.17g", radiance_cache.BIAS_MAX_SPACING) .. [[ * radiance_cache_data.radiance_cache_view_scale);
+			float bias_scale = min(spacing, ]] .. string.format("%.17g", radiance_cache.BIAS_MAX_SPACING) .. [[ * radiance_cache_data.radiance_cache_view_scale);
+			// back along a short ray the bias would pass the ray's origin and go on through the wall behind it
+			float view_bias = radiance_cache_data.radiance_cache_view_bias * bias_scale;
+
+			if (radiance_cache_hit_distance >= 0.0) view_bias = min(view_bias, 0.5 * radiance_cache_hit_distance);
+
+			vec3 biased = P + N * (radiance_cache_data.radiance_cache_normal_bias * bias_scale) + V * view_bias;
 			vec3 grid = biased / spacing;
 			int side = smooth_blend ? 3 : 2;
 			ivec3 base_world = smooth_blend ? ivec3(floor(grid + 0.5)) - 1 : ivec3(floor(grid));
