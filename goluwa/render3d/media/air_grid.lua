@@ -203,11 +203,16 @@ local function build_pipeline(radius)
 
 						if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) break;
 
-						int index = min(int(rayQueryGetIntersectionTEXT(query, true) / cs), D - 1);
+						// a surface on a cell boundary is rounded differently by the bricks on either side, so a wall on a brick
+						// boundary can land in both aprons and neither brick: it goes to the cell on its solid side, past the
+						// boundary where the ray enters the solid and before it where the ray leaves (ray queries call a
+						// surface met from behind front facing)
+						float hit_t = rayQueryGetIntersectionTEXT(query, true);
+						int index = clamp(int(floor(hit_t / cs + (rayQueryGetIntersectionFrontFaceEXT(query, true) ? -1e-3 : 1e-3))), 0, D - 1);
 						ivec3 c = fixed_cell;
 						c[axis] = index;
 						atomicOr(s_a[(c.z * D + c.y) * 2 + (c.x >> 5)], 1u << uint(c.x & 31));
-						t_min = float(index + 1) * cs;
+						t_min = max(float(index + 1) * cs, hit_t + 1e-4 * cs);
 
 						if (t_min >= len) break;
 					}
