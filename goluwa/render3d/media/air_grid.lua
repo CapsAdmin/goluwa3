@@ -888,6 +888,8 @@ function air_grid.GetGLSL(block_name)
 		// found it), or a point in air with both zero. v sees the point through air for reach (the hit distance
 		// back along a ray), so the air is looked for along it first: the normal can point through a floor a sphere
 		// rests on, or into the other wall in a corner. false when the grid cannot tell
+		float air_grid_segment(vec3 a, vec3 n, vec3 b, bool march);
+
 		bool air_grid_reference(vec3 a, vec3 n, vec3 v, float reach, out int level, out int d, out vec3 p) {
 			vec3 first = v != vec3(0.0) ? v : n;
 			float first_reach = v != vec3(0.0) ? reach : 1e30;
@@ -911,28 +913,36 @@ function air_grid.GetGLSL(block_name)
 					d = air_grid_sky_distance(level, p);
 				}
 
-				// still in a wall's cell (a crease, a point with no direction): the neighbouring air further from
-				// open sky, so a point the grid cannot place never takes the outdoor side. a surface point only looks
-				// on its own side: behind it is the inside of whatever it is the surface of, which reads as sealed air
-				for (int k = 1; k <= 2 && d == AIR_GRID_SOLID; k++) {
+				// still in a wall's cell (a crease, a point with no direction): the neighbouring air further from open sky,
+				// so a point the grid cannot place never takes the outdoor side, reached by a step along an axis or a
+				// diagonal that crosses no solid finest cell: at an inside edge or corner the normal runs inside the other
+				// walls' cells and only a step off all of them reaches the air, while the step through the other wall
+				// reaches the air behind it (outside, or the hollow inside a thick wall). a surface point only looks on
+				// its own side: behind it is the inside of whatever it is the surface of, which reads as sealed air
+				if (d == AIR_GRID_SOLID) {
 					int best = -1;
 					vec3 best_p = p;
 
-					for (int axis = 0; axis < 6; axis++) {
-						vec3 dir = vec3(0.0);
-						dir[axis >> 1] = (axis & 1) == 0 ? 1.0 : -1.0;
+					for (int k = 1; k <= 3; k++) for (int i = 0; i < 27; i++) {
+						vec3 dir = vec3(ivec3(i % 3, (i / 3) % 3, i / 9) - 1);
+
+						if (i == 13) continue;
 
 						// by the normal only: a step toward the camera keeps to air along the line of sight, a step along an axis toward it can cross a thin wall into the room behind it.
 						// a normal from depth differences is off its plane by a hair, which must not make a step along the surface count as off it: it lands under the surface, in the hollow inside of the solid
-						if (n != vec3(0.0) ? dot(dir, n) <= 0.25 : v != vec3(0.0) && dot(dir, v) <= 0.25) continue;
+						if (n != vec3(0.0) ? dot(normalize(dir), n) <= 0.25 : v != vec3(0.0) && dot(normalize(dir), v) <= 0.25) continue;
 
 						vec3 q = a + dir * (float(k) * fc);
 						int qd = air_grid_sky_distance(level, q);
 
-						if (qd >= 0 && qd != AIR_GRID_SOLID && qd > best) {
-							best = qd;
-							best_p = q;
-						}
+						if (qd < 0 || qd == AIR_GRID_SOLID || qd <= best) continue;
+
+						float crossed = air_grid_segment(a, n, q, true);
+
+						if (crossed >= 0.0 && crossed <= 1.0) continue;
+
+						best = qd;
+						best_p = q;
 					}
 
 					if (best >= 0) {
