@@ -9,6 +9,7 @@ local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec4 = import("goluwa/structs/vec4.lua")
 local Material = import("goluwa/render3d/material/material.lua")
+local families = import("goluwa/render3d/material/families.lua")
 local acoustics = import("goluwa/audio/acoustics.lua")
 local material_proxies = import("lua/source_loader/material_proxies.lua")
 local surface_types = import("lua/source_loader/surface_types.lua")
@@ -53,141 +54,122 @@ local function unpack_numbers(str)
 	return unpack(t)
 end
 
-local surfaceprop_pbr = {
-	metal = {0.35, 1.0},
-	metal_box = {0.4, 1.0},
-	metal_barrel = {0.45, 1.0},
-	metalpanel = {0.3, 1.0},
-	metalvent = {0.4, 1.0},
-	metalgrate = {0.5, 1.0},
-	metalvehicle = {0.25, 1.0},
-	metal_bouncy = {0.3, 1.0},
-	solidmetal = {0.2, 1.0},
-	metal_seafloorcar = {0.6, 0.8},
-	chainlink = {0.5, 1.0},
-	chain = {0.45, 1.0},
-	weapon = {0.25, 1.0},
-	grenade = {0.3, 1.0},
-	crowbar = {0.3, 1.0},
-	metalladder = {0.5, 1.0},
-	combine_metal = {0.2, 1.0},
-	combine_glass = {0.05, 0.0},
-	gunship = {0.25, 1.0},
-	strider = {0.3, 1.0},
-	helicopter = {0.25, 1.0},
-	apc_tire = {0.7, 0.0},
-	jalopy = {0.4, 0.9},
-	roller = {0.3, 1.0},
-	popcan = {0.25, 1.0},
-	metal_sand = {0.7, 0.6},
-	rustybarrel = {0.7, 0.5},
-	concrete = {0.9, 0.0},
-	concrete_block = {0.85, 0.0},
-	rock = {0.85, 0.0},
-	boulder = {0.85, 0.0},
-	gravel = {0.95, 0.0},
-	brick = {0.8, 0.0},
-	tile = {0.4, 0.0},
-	ceiling_tile = {0.7, 0.0},
-	asphalt = {0.9, 0.0},
-	plaster = {0.85, 0.0},
-	stucco = {0.9, 0.0},
-	dirt = {0.95, 0.0},
-	grass = {0.95, 0.0},
-	mud = {0.85, 0.0},
-	sand = {0.95, 0.0},
-	quicksand = {0.8, 0.0},
-	slime = {0.4, 0.0},
-	antlionsand = {0.9, 0.0},
-	slipperyslime = {0.3, 0.0},
-	wood = {0.7, 0.0},
-	wood_lowdensity = {0.75, 0.0},
-	wood_box = {0.7, 0.0},
-	wood_crate = {0.7, 0.0},
-	wood_plank = {0.7, 0.0},
-	wood_furniture = {0.5, 0.0},
-	wood_solid = {0.65, 0.0},
-	wood_panel = {0.55, 0.0},
-	wood_ladder = {0.7, 0.0},
-	glass = {0.05, 0.0},
-	glassbottle = {0.05, 0.0},
-	glass_breakable = {0.05, 0.0},
-	canister = {0.15, 0.0},
-	cloth = {0.9, 0.0},
-	carpet = {0.95, 0.0},
-	paper = {0.9, 0.0},
-	papercup = {0.85, 0.0},
-	cardboard = {0.9, 0.0},
-	upholstery = {0.9, 0.0},
-	mattress = {0.95, 0.0},
-	rubber = {0.8, 0.0},
-	rubbertire = {0.85, 0.0},
-	plastic = {0.5, 0.0},
-	plastic_barrel = {0.5, 0.0},
-	plastic_barrel_buoyant = {0.5, 0.0},
-	plastic_box = {0.5, 0.0},
-	jeeptire = {0.8, 0.0},
-	brakingrubbertire = {0.75, 0.0},
-	flesh = {0.7, 0.0},
-	bloodyflesh = {0.6, 0.0},
-	armorflesh = {0.55, 0.15},
-	alienflesh = {0.5, 0.0},
-	antlion = {0.6, 0.0},
-	zombieflesh = {0.65, 0.0},
-	player = {0.6, 0.0},
-	player_control_clip = {0.6, 0.0},
-	item = {0.5, 0.0},
-	foliage = {0.95, 0.0},
-	tree = {0.8, 0.0},
-	water = {0.05, 0.0},
-	wade = {0.1, 0.0},
-	slosh = {0.15, 0.0},
-	ice = {0.15, 0.0},
-	snow = {0.95, 0.0},
-	default = {0.7, 0.0},
-	default_silent = {0.7, 0.0},
-	floating_metal_barrel = {0.45, 1.0},
-	no_decal = {0.7, 0.0},
-	player_gamemovement = {0.6, 0.0},
-	portalgun = {0.15, 1.0},
-	turret = {0.2, 1.0},
-	playerclip = {0.7, 0.0},
-	npcclip = {0.7, 0.0},
-	metaldoor = {0.3, 1.0},
-	wood_door = {0.6, 0.0},
-	metal_duct = {0.35, 1.0},
-	computer = {0.3, 0.4},
-	pottery = {0.6, 0.0},
-	asphalt_portal = {0.9, 0.0},
-	concrete_portal = {0.85, 0.0},
-	metal_portal = {0.3, 1.0},
-	gmod_bouncy = {0.5, 0.0},
-	gmod_ice = {0.1, 0.0},
-	gmod_silent = {0.7, 0.0},
-	C = {0.9, 0.0},
-	D = {0.95, 0.0},
-	G = {0.05, 0.0},
-	I = {0.5, 0.0},
-	M = {0.35, 1.0},
-	O = {0.7, 0.0},
-	P = {0.6, 0.0},
-	S = {0.95, 0.0},
-	T = {0.4, 0.0},
-	V = {0.85, 0.0},
-	W = {0.7, 0.0},
-	X = {0.5, 0.0},
-	Y = {0.05, 0.0},
-	Z = {0.5, 0.0},
-	N = {0.95, 0.0},
-	U = {0.95, 0.0},
-	L = {0.85, 0.0},
-	A = {0.65, 0.0},
-	F = {0.95, 0.0},
-	E = {0.1, 0.0},
-	H = {0.9, 0.0},
-	K = {0.9, 0.0},
-	R = {0.5, 0.0},
-}
+local surfaceprop_pbr = table.merge_many(
+	families.PBR,
+	{
+		metal_box = {0.4, 1.0},
+		metal_barrel = {0.45, 1.0},
+		metalpanel = {0.3, 1.0},
+		metalvent = {0.4, 1.0},
+		metalgrate = {0.5, 1.0},
+		metalvehicle = {0.25, 1.0},
+		metal_bouncy = {0.3, 1.0},
+		solidmetal = {0.2, 1.0},
+		metal_seafloorcar = {0.6, 0.8},
+		chainlink = {0.5, 1.0},
+		chain = {0.45, 1.0},
+		weapon = {0.25, 1.0},
+		grenade = {0.3, 1.0},
+		crowbar = {0.3, 1.0},
+		metalladder = {0.5, 1.0},
+		combine_metal = {0.2, 1.0},
+		combine_glass = {0.05, 0.0},
+		gunship = {0.25, 1.0},
+		strider = {0.3, 1.0},
+		helicopter = {0.25, 1.0},
+		apc_tire = {0.7, 0.0},
+		jalopy = {0.4, 0.9},
+		roller = {0.3, 1.0},
+		popcan = {0.25, 1.0},
+		metal_sand = {0.7, 0.6},
+		rustybarrel = {0.7, 0.5},
+		concrete_block = {0.85, 0.0},
+		boulder = {0.85, 0.0},
+		ceiling_tile = {0.7, 0.0},
+		stucco = {0.9, 0.0},
+		mud = {0.85, 0.0},
+		quicksand = {0.8, 0.0},
+		slime = {0.4, 0.0},
+		antlionsand = {0.9, 0.0},
+		slipperyslime = {0.3, 0.0},
+		wood_lowdensity = {0.75, 0.0},
+		wood_box = {0.7, 0.0},
+		wood_crate = {0.7, 0.0},
+		wood_plank = {0.7, 0.0},
+		wood_furniture = {0.5, 0.0},
+		wood_solid = {0.65, 0.0},
+		wood_panel = {0.55, 0.0},
+		wood_ladder = {0.7, 0.0},
+		glassbottle = {0.05, 0.0},
+		glass_breakable = {0.05, 0.0},
+		canister = {0.15, 0.0},
+		papercup = {0.85, 0.0},
+		upholstery = {0.9, 0.0},
+		mattress = {0.95, 0.0},
+		rubbertire = {0.85, 0.0},
+		plastic_barrel = {0.5, 0.0},
+		plastic_barrel_buoyant = {0.5, 0.0},
+		plastic_box = {0.5, 0.0},
+		jeeptire = {0.8, 0.0},
+		brakingrubbertire = {0.75, 0.0},
+		flesh = {0.7, 0.0},
+		bloodyflesh = {0.6, 0.0},
+		armorflesh = {0.55, 0.15},
+		alienflesh = {0.5, 0.0},
+		antlion = {0.6, 0.0},
+		zombieflesh = {0.65, 0.0},
+		player = {0.6, 0.0},
+		player_control_clip = {0.6, 0.0},
+		item = {0.5, 0.0},
+		tree = {0.8, 0.0},
+		wade = {0.1, 0.0},
+		slosh = {0.15, 0.0},
+		ice = {0.15, 0.0},
+		default = {0.7, 0.0},
+		default_silent = {0.7, 0.0},
+		floating_metal_barrel = {0.45, 1.0},
+		no_decal = {0.7, 0.0},
+		player_gamemovement = {0.6, 0.0},
+		portalgun = {0.15, 1.0},
+		turret = {0.2, 1.0},
+		playerclip = {0.7, 0.0},
+		npcclip = {0.7, 0.0},
+		metaldoor = {0.3, 1.0},
+		wood_door = {0.6, 0.0},
+		metal_duct = {0.35, 1.0},
+		computer = {0.3, 0.4},
+		pottery = {0.6, 0.0},
+		asphalt_portal = {0.9, 0.0},
+		concrete_portal = {0.85, 0.0},
+		metal_portal = {0.3, 1.0},
+		gmod_bouncy = {0.5, 0.0},
+		gmod_ice = {0.1, 0.0},
+		gmod_silent = {0.7, 0.0},
+		C = {0.9, 0.0},
+		D = {0.95, 0.0},
+		G = {0.05, 0.0},
+		I = {0.5, 0.0},
+		M = {0.35, 1.0},
+		O = {0.7, 0.0},
+		P = {0.6, 0.0},
+		S = {0.95, 0.0},
+		T = {0.4, 0.0},
+		V = {0.85, 0.0},
+		W = {0.7, 0.0},
+		X = {0.5, 0.0},
+		Y = {0.05, 0.0},
+		Z = {0.5, 0.0},
+		N = {0.95, 0.0},
+		U = {0.95, 0.0},
+		L = {0.85, 0.0},
+		A = {0.65, 0.0},
+		F = {0.95, 0.0},
+		E = {0.1, 0.0},
+		H = {0.9, 0.0},
+		K = {0.9, 0.0},
+		R = {0.5, 0.0},
+	}
+)
 local FEATURES = {
 	reflection = true,
 	metal_gate = true,
@@ -210,49 +192,6 @@ local FEATURES = {
 	skin_subsurface = true,
 	skin_roughness_floor = true,
 	hair_specular = true,
-}
-local FAMILIES = {
-	"concrete",
-	"brick",
-	"plaster",
-	"tile",
-	"wood",
-	"dirt",
-	"grass",
-	"sand",
-	"snow",
-	"rock",
-	"stone",
-	"asphalt",
-	"carpet",
-	"gravel",
-	"paper",
-	"cardboard",
-	"plastic",
-	"rubber",
-	"metal",
-	"glass",
-	"water",
-}
-local ALBEDO_TARGETS = {
-	concrete = 0.4,
-	brick = 0.3,
-	plaster = 0.6,
-	tile = 0.5,
-	wood = 0.25,
-	dirt = 0.15,
-	grass = 0.15,
-	sand = 0.4,
-	snow = 0.85,
-	rock = 0.25,
-	stone = 0.3,
-	asphalt = 0.08,
-	carpet = 0.15,
-	gravel = 0.25,
-	paper = 0.6,
-	cardboard = 0.4,
-	plastic = 0.4,
-	rubber = 0.1,
 }
 local FLAMMABILITY = {
 	wood = 1,
@@ -685,7 +624,6 @@ local UNLIT_SHADERS = {
 	sprite = true,
 	spritecard = true,
 }
-local MAX_ALBEDO = 0.9
 local CLOTH_WORDS = {
 	"cloth",
 	"fabric",
@@ -826,12 +764,6 @@ do
 		end
 
 		return false
-	end
-
-	local function find_family(name)
-		for _, family in ipairs(FAMILIES) do
-			if name:find(family, 1, true) then return family end
-		end
 	end
 
 	local function acoustic_class_of_name(name)
@@ -1205,14 +1137,14 @@ do
 		end
 
 		if not class and FEATURES.detail_keywords and type(vmt.detail) == "string" then
-			class = find_family(file_path.GetFileNameFromPath(vmt.detail):lower())
+			class = families.Find(file_path.GetFileNameFromPath(vmt.detail):lower())
 		end
 
 		if not class and FEATURES.model_surfaceprop then class = model_surfaceprop end
 
-		if not class and FEATURES.path_keywords then class = find_family(vmt_path) end
+		if not class and FEATURES.path_keywords then class = families.Find(vmt_path) end
 
-		local family = class and find_family(class)
+		local family = class and families.Find(class)
 		local pbr = class and (surfaceprop_pbr[class] or (family and surfaceprop_pbr[family]))
 
 		if not pbr and vmt.surfaceprop then
@@ -1310,7 +1242,6 @@ do
 
 		if family == "metal" or family == "glass" or family == "water" then return end
 
-		local target = family and ALBEDO_TARGETS[family]
 		local generation = self.vmt_generation
 
 		on_albedo_ready(self, albedo, function(texture)
@@ -1325,8 +1256,7 @@ do
 
 			if lum < 0.001 then return end
 
-			local gain = math.clamp(target and target / lum or 2, 1, 2)
-			gain = math.min(gain, math.max(1, MAX_ALBEDO / high))
+			local gain = families.GetAlbedoGain(family, lum, high)
 			local color = self.ColorMultiplier:Copy()
 			color.r, color.g, color.b = color.r * gain, color.g * gain, color.b * gain
 			self:SetColorMultiplier(color)
@@ -1389,7 +1319,7 @@ do
 		end
 
 		if not class and FEATURES.detail_keywords and type(vmt.detail) == "string" then
-			class = find_family(file_path.GetFileNameFromPath(vmt.detail):lower())
+			class = families.Find(file_path.GetFileNameFromPath(vmt.detail):lower())
 		end
 
 		self.vmt_has_own_class = class ~= nil
@@ -1399,7 +1329,7 @@ do
 		end
 
 		if not class and FEATURES.path_keywords then
-			class = find_family(self.vmt_path or "")
+			class = families.Find(self.vmt_path or "")
 		end
 
 		local ctx = {
@@ -1409,7 +1339,7 @@ do
 			envmap = vmt.envmap ~= nil,
 			phong = vmt.phong == 1,
 			class = class,
-			family = class and find_family(class),
+			family = class and families.Find(class),
 		}
 		local shader = ctx.shader
 		self:SetMetallicMultiplier(0)
