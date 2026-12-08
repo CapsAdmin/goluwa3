@@ -14,7 +14,9 @@ Start from `goluwa/render3d/vfx/particles.lua` (the system; the `Register{...}` 
 
 ## Precipitation
 
-Rain and snow fill a box around the camera that wraps on every side, so density is constant and teleports cost nothing; each drawn particle stands for several real ones. Both collide with the shelter map, and a box wrap is not treated as a fall. `r_feature_precipitation` turns both off. Rain is drawn after TAA (`after_aa`): every frame shows other drops, each streak already is that frame's motion blur, and its motion vectors made TAA drag the background down along the drops.
+Rain and snow fill a box around the camera that wraps on every side, so density is constant and teleports cost nothing; each drawn particle stands for several real ones. Rain draws a fixed floor of drops for light rain and one per 16 real drops above it (`RAIN_DRAWN_FLOOR`, `RAIN_DRAWN_PER`), so a downpour gets more streaks rather than only heavier ones. Both collide with the shelter map, and a box wrap is not treated as a fall. `r_feature_precipitation` turns both off. Rain is drawn after TAA (`after_aa`): every frame shows other drops, each streak already is that frame's motion blur, and its motion vectors made TAA drag the background down along the drops.
+
+The droplets splashes throw up are their own system (`rain_splash`): spawned on the first surface under a random point near the camera (the shelter map), kept where that column's rain rate (rain map times `rain_motion`) allows, thrown up and falling back. No raindrop hits anything. They spawn in a disc that fades at its rim, only on flat ground (slanted rain also meets walls, where they would hang in the air). Each drawn droplet stands for a few (`SPLASH_STANDS_FOR`) and is lit `SPLASH_GLINT` times the haze, standing in for the glint its curved surface throws back: lit only like the haze, a droplet a fraction of a pixel wide does not show against the wet ground. The shelter map is read unfiltered (`texelFetch`): a filtered depth at a roof edge blends roof and ground into a height in the air.
 
 ## Collision
 

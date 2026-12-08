@@ -22,6 +22,17 @@ local RAIN_DRAWN_FLOOR = 131072
 local RAIN_DRAWN_PER = 16
 local MAX_SNOWFLAKES = 131072
 local EXPOSURE_TIME = 1 / 60
+-- the droplets splashes throw up: drops this large splash, each throws this many droplets this fast, around the camera
+-- in a square this wide; a droplet is spawned where its column's rain rate (rain map, rain_motion) says, so this many
+-- times more are kept ready than the mean needs
+local SPLASH_MIN_DIAMETER = 1
+local SPLASH_DROPLETS = 4
+local SPLASH_SPEED = {0.8, 2.0}
+local SPLASH_BOX = 24
+local SPLASH_HEADROOM = 2
+local SPLASH_STANDS_FOR = 4
+local SPLASH_GLINT = 6
+local MAX_SPLASH_DROPLETS = 65536
 
 function precipitation.SetRain(mm_per_hour)
 	precipitation.rain_rate = mm_per_hour
@@ -97,6 +108,20 @@ function precipitation.GetRainImpactRate(min_diameter)
 		)
 end
 
+function precipitation.GetSplashDropletCount()
+	if precipitation.rain_rate <= 0 then return 0, 0 end
+
+	local rise = (SPLASH_SPEED[1] + SPLASH_SPEED[2]) / 2
+	local airborne = 2 * rise / 9.81
+	local scale = render3d.GetSnappedViewScale()
+	local physical = precipitation.GetRainImpactRate(SPLASH_MIN_DIAMETER) * SPLASH_DROPLETS * airborne * math.pi * (
+			SPLASH_BOX * scale / 2
+		) ^ 2 * SPLASH_HEADROOM
+	-- each drawn droplet stands for a few, lit as the glint its curved surface throws back (SPLASH_GLINT), never darker
+	-- than the rain haze it is in
+	return (get_drawn(physical, MAX_SPLASH_DROPLETS)), SPLASH_STANDS_FOR
+end
+
 function precipitation.GetSnowflakeCount()
 	if precipitation.snow_rate <= 0 then return 0, 0 end
 
@@ -163,6 +188,27 @@ local function get_common_glsl()
 
 		vec3 get_camera_box_position(vec3 unorm) {
 			return particle_data.camera_position + (unorm - 0.5) * PRECIPITATION_BOX;
+		}
+
+		// the first surface the rain meets under pos, along the fall (the shelter map)
+		bool precipitation_surface(vec3 pos, out vec3 surface) {
+			surface = pos;
+
+			if (particle_data.shelter_texture == -1) return false;
+
+			mat4 m = particle_data.shelter_matrix;
+			vec4 light_space_pos = m * vec4(pos, 1.0);
+			vec3 coords = light_space_pos.xyz / light_space_pos.w;
+			coords.xy = coords.xy * 0.5 + 0.5;
+
+			if (any(lessThan(coords.xy, vec2(0.0))) || any(greaterThan(coords.xy, vec2(1.0)))) return false;
+
+			// unfiltered: at a roof edge a filtered depth blends the roof with the ground below it into a height in the air
+			ivec2 size = textureSize(TEXTURE(particle_data.shelter_texture), 0);
+			float stored = texelFetch(TEXTURE(particle_data.shelter_texture), min(ivec2(coords.xy * vec2(size)), size - 1), 0).r;
+			vec3 gradient = vec3(m[0].z, m[1].z, m[2].z);
+			surface = pos - gradient * ((coords.z - stored) / dot(gradient, gradient));
+			return true;
 		}
 		#endif
 	]]
@@ -235,6 +281,63 @@ precipitation.rain = particles.Register{
 		vec3 normal;
 		return particle_probe_shelter_map(p.position, surface, normal) ? 0.0 : 1.0;
 	]],
+}
+precipitation.splash = particles.Register{
+	name = "rain_splash",
+	max_count = MAX_SPLASH_DROPLETS,
+	medium = "rain",
+	after_aa = true,
+	streak_time = EXPOSURE_TIME * 2,
+	fade_near = 0.5,
+	fade_far = SPLASH_BOX * 0.5 * 1.2,
+	depth_near = 0.3,
+	depth_far = SPLASH_BOX,
+	IsActive = function()
+		return enabled:Get() and atmosphere.IsEnabled() and precipitation.rain_rate > 0
+	end,
+	GetCount = precipitation.GetSplashDropletCount,
+	GetPoolCount = function()
+		return next_power_of_two((precipitation.GetSplashDropletCount()))
+	end,
+	block = {
+		{"wind", "vec3"},
+	},
+	WriteBlock = function(self, block)
+		atmosphere.GetWind():CopyToFloatPointer(block.wind)
+		return block
+	end,
+	declarations = get_common_glsl() .. [[
+		#define SPLASH_BOX (]] .. string.format("%.1f", SPLASH_BOX) .. [[ * particle_data.view_scale)
+		const vec2 SPLASH_SPEED = vec2(]] .. string.format("%.2f, %.2f", SPLASH_SPEED[1], SPLASH_SPEED[2]) .. [[);
+		const float SPLASH_HEADROOM = ]] .. string.format("%.1f", SPLASH_HEADROOM) .. [[;
+	]],
+	spawn = [[
+		vec3 r = pcg3d_unorm(uvec3(index, generation, 401u));
+		vec3 r2 = pcg3d_unorm(uvec3(index, generation, 409u));
+		vec3 surface;
+		// a disc around the camera, so the edge where they fade out is the same distance every way
+		vec2 disc = vec2(cos(r.y * 6.2832), sin(r.y * 6.2832)) * sqrt(r.x) * SPLASH_BOX * 0.5;
+		bool found = precipitation_surface(particle_data.camera_position + vec3(disc.x, 10.0 * particle_data.view_scale, disc.y), surface);
+		vec3 point = get_atmosphere_camera_origin(surface);
+		vec3 beside;
+		// only flat ground throws droplets up: slanted rain also meets walls, where they would hang in the air
+		bool level = found && precipitation_surface(particle_data.camera_position + vec3(disc.x + 0.05, 10.0 * particle_data.view_scale, disc.y), beside) && abs(beside.y - surface.y) < 0.03;
+		float share = level ? rain_column(point).x * rain_motion(point) : 0.0;
+		float up = mix(SPLASH_SPEED.x, SPLASH_SPEED.y, r2.x);
+		float angle = r2.y * 6.2832;
+		p.position = surface + vec3(0.0, 0.005, 0.0);
+		p.width = mix(0.0015, 0.003, r2.z) * float(r.z * SPLASH_HEADROOM < share);
+		p.velocity = vec3(cos(angle), 0.0, sin(angle)) * up * 0.6 + vec3(0.0, up, 0.0) + rain_splash_data.wind * 0.1;
+		p.life = 2.0 * up / 9.81;
+	]],
+	update = [[
+		p.velocity.y -= 9.81 * dt;
+		p.position += p.velocity * dt;
+	]],
+	visibility = [[
+		return p.width > 0.0 ? 1.0 : 0.0;
+	]],
+	shade = "p.radiance = p.light * " .. string.format("%.1f", SPLASH_GLINT) .. ";",
 }
 precipitation.snow = particles.Register{
 	name = "snow",
