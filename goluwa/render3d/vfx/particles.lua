@@ -32,7 +32,7 @@ local LOCAL_LIGHT_LIMIT = 8
 local BINDING_LIGHT_GRID = 4
 local BINDING_TLAS = 20
 local BINDING_HIT = 21
-local BINDING_OPTICAL = 22
+local BINDING_OPTICAL = BINDING_HIT + hit.BINDING_COUNT
 local COLLISION_MODES = {shelter_map = 1, scene_depth = 2, rays = 3, per_particle = 4}
 local PARTICLE_BYTES = 96
 particles.MAX_SPRITE_TEXTURES = 16
