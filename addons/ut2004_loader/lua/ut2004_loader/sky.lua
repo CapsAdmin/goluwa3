@@ -314,7 +314,7 @@ function sky.IsAtmosphere(desc)
 
 	if not desc.texture then return false end
 
-	if ut_texture.GetAlphaStats(desc.texture.pkg, desc.texture.export).has_alpha then
+	if ut_texture.GetStats(desc.texture.pkg, desc.texture.export).has_alpha then
 		return not ut_texture.IsCutout(desc.texture.pkg, desc.texture.export)
 	end
 

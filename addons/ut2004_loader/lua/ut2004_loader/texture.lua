@@ -174,19 +174,42 @@ do
 	}
 	local STATS_SIZE = 512
 	local stats_cache = {}
+	local DECODED_FORMATS = {
+		[F.P8] = true,
+		[F.DXT1] = true,
+		[F.DXT3] = true,
+		[F.DXT5] = true,
+		[F.RGBA8] = true,
+		[F.L8] = true,
+		[F.G16] = true,
+	}
 
-	-- how a texture's alpha is spread, from a small mip: coverage is the mean alpha, soft the share of
-	-- texels that are neither clear nor opaque (gradients and haze rather than cut out shapes)
-	function ut_texture.GetAlphaStats(pkg, export)
+	local function srgb_to_linear(c)
+		c = c / 255
+		return c <= 0.04045 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4
+	end
+
+	-- from a small mip: luminance is the mean linear luminance, covered_luminance that of the texels an alpha
+	-- tested or blended material draws (alpha over a half), coverage the mean
+	-- alpha and soft the share of texels that are neither clear nor opaque (gradients and haze, not cut out shapes)
+	function ut_texture.GetStats(pkg, export)
 		local key = pkg.path .. ":" .. export.index
 
 		if stats_cache[key] then return stats_cache[key] end
 
 		local props = pkg:ReadExport(export)
 		local format = props.Format or F.P8
-		local stats = {has_alpha = false, coverage = 1, soft = 0}
+		local stats = {
+			has_alpha = false,
+			coverage = 1,
+			soft = 0,
+			luminance = 0.5,
+			covered_luminance = 0.5,
+			color = {0.5, 0.5, 0.5},
+			covered_color = {0.5, 0.5, 0.5},
+		}
 
-		if ALPHA_FORMATS[format] and (format ~= F.P8 or props.bMasked) then
+		if DECODED_FORMATS[format] then
 			local mips = ut_texture.ReadMips(pkg, export)
 			local mip = mips[1]
 
@@ -208,18 +231,33 @@ do
 					props.bMasked == true
 				)
 			local count = mip.width * mip.height
-			local sum, soft = 0, 0
+			local sum, soft, weight = 0, 0, 0
+			local all_r, all_g, all_b, r, g, b = 0, 0, 0, 0, 0, 0
+			local alpha_channel = ALPHA_FORMATS[format] and (format ~= F.P8 or props.bMasked)
 
 			for i = 0, count - 1 do
-				local a = rgba[i * 4 + 3]
+				local a = alpha_channel and rgba[i * 4 + 3] or 255
 				sum = sum + a
 
 				if a > 25 and a < 230 then soft = soft + 1 end
+
+				local o = i * 4
+				local tr, tg, tb = srgb_to_linear(rgba[o]), srgb_to_linear(rgba[o + 1]), srgb_to_linear(rgba[o + 2])
+				all_r, all_g, all_b = all_r + tr, all_g + tg, all_b + tb
+
+				if a > 127 then
+					r, g, b = r + tr, g + tg, b + tb
+					weight = weight + 1
+				end
 			end
 
 			stats.coverage = sum / (count * 255)
 			stats.soft = soft / count
 			stats.has_alpha = stats.coverage < 0.999
+			stats.color = {all_r / count, all_g / count, all_b / count}
+			stats.covered_color = weight > 0 and {r / weight, g / weight, b / weight} or {0, 0, 0}
+			stats.luminance = 0.2126 * stats.color[1] + 0.7152 * stats.color[2] + 0.0722 * stats.color[3]
+			stats.covered_luminance = 0.2126 * stats.covered_color[1] + 0.7152 * stats.covered_color[2] + 0.0722 * stats.covered_color[3]
 		end
 
 		stats_cache[key] = stats
@@ -229,7 +267,7 @@ end
 
 -- a texture whose alpha cuts out shapes (foliage, silhouettes, grates) rather than fading
 function ut_texture.IsCutout(pkg, export)
-	local stats = ut_texture.GetAlphaStats(pkg, export)
+	local stats = ut_texture.GetStats(pkg, export)
 	return stats.has_alpha and stats.soft < ut_texture.SOFT_ALPHA
 end
 
