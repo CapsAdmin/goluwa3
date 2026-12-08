@@ -129,11 +129,15 @@ function grid_nav:WorldEdgeClear(x0, y0, z0, x1, y1, z1)
 	return not physics.Sweep(sweep_from, sweep_delta, self.radius)
 end
 
-function grid_nav:CollectObstacles(ignore_entity)
+local nearby_bodies = {}
+
+function grid_nav:CollectObstacles(from, ignore_entity)
 	local list, count = {}, 0
 	local radius = self.radius
 
-	for _, body in ipairs(RigidBody.Instances) do
+	for _, body in ipairs(
+		physics.QueryBodiesInRadius(from, (self.max_nodes + 1) * self.cell + radius, nearby_bodies)
+	) do
 		if
 			body.WorldGeometry ~= true and
 			body.CollisionEnabled and
@@ -287,7 +291,7 @@ function grid_nav:BeginSearch(from, to, ignore_entity, blocked)
 		expanded = 0,
 		seconds = 0,
 		blocked = blocked,
-		obstacles = self:CollectObstacles(ignore_entity),
+		obstacles = self:CollectObstacles(from, ignore_entity),
 		best = start,
 		best_h = heuristic({gx = gx, gz = gz, nav = self}, sx, sz),
 	}
