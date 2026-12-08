@@ -93,7 +93,7 @@ Big levels have tens of thousands of visuals while terrain streams, so a visual 
 
 - Scene updates must be incremental; terrain chunk bakes are batched into one command buffer with one fence; removals scan from the back, because streamed objects are recent.
 - `system.GetTimeNS()` returns `uint64`: `tonumber` it before dividing, or the result is whole seconds and budgets never run out.
-- Queue model-load callbacks through `utility.CreateLoadCache(cache, budget)` so many instances do not build their primitives in one frame.
+- Queue model-load callbacks through `load_cache.Create(cache, budget)` so many instances do not build their primitives in one frame.
 - Measure with `glw bench crysis_beach` (`test/benchmarks/crysis_beach.lua`); let vegetation settle after the load and capture twice before calling something a regression. See [performance.md](performance.md).
 
 On Quarry the objects sit around (1414, 178, -1158), far from the default camera at the origin; check the scene's saved views (see [screenshots-and-cameras.md](screenshots-and-cameras.md)).

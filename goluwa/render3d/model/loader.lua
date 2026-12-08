@@ -4,6 +4,7 @@ local callback = import("goluwa/callback.lua")
 local event = import("goluwa/event.lua")
 local resource = import("goluwa/resource.lua")
 local utility = import("goluwa/utility.lua")
+local load_cache = import("goluwa/load_cache.lua")
 local tasks = import("goluwa/tasks.lua")
 local vfs = import("goluwa/vfs.lua")
 local thread_pool = import("goluwa/thread_pool.lua")
@@ -54,7 +55,7 @@ function model_loader.FindModelDecoder(path)
 end
 
 model_loader.model_cache = {}
-model_loader.model_loads = utility.CreateLoadCache(model_loader.model_cache, 0.004)
+model_loader.model_loads = load_cache.Create(model_loader.model_cache, 0.004)
 local threaded_decoders = {}
 local preloaded = {}
 local preload_queue = {}
