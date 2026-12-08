@@ -3,7 +3,6 @@ local event = import("goluwa/event.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local physics = import("goluwa/physics.lua")
 local shelter = import("goluwa/shelter.lua")
-local RigidBody = import("goluwa/physics/rigid_body.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local wind_whistles = {}
@@ -12,8 +11,7 @@ local BUFFER_SECONDS = 0.3
 local MAX_DIAMETER = 0.3
 local MIN_LENGTH = 1.2
 local MIN_SLENDERNESS = 5
-local CLASSIFY_PER_FRAME = 64
-local RANGE_SQUARED = 50 ^ 2
+local RANGE = 50
 local SELECT_INTERVAL = 0.25
 local STROUHAL = 0.2
 local MIN_SPEED = 3
@@ -46,12 +44,11 @@ local voice_count = pvars.Setup2{
 }
 pvars.EndGroup()
 local radius_squared = RADIUS * RADIUS
-local candidates = {}
-local classified = table.weak("k")
-local cursor = 1
+-- whistler entries hold their body, so the values are weak too or a removed body would stay alive through its entry
+local classified = table.weak("kv")
+local nearby_bodies = {}
 local voices = {}
 wind_whistles.voices = voices
-wind_whistles.candidates = candidates
 local METAL = {
 	metal = true,
 	metal_vent = true,
@@ -86,21 +83,20 @@ local function classify(body)
 		length < MIN_LENGTH or
 		length / math.max(a, b, 0.01) < MIN_SLENDERNESS
 	then
-		return
+		return false
 	end
 
 	local local_axis = Vec3(long == 1 and 1 or 0, long == 2 and 1 or 0, long == 3 and 1 or 0)
 	local rotation = body.Rotation
 	local material = physics.GetHitMaterial({entity = body.Owner})
 	local surface = material and material:GetSurfaceType() or body.SurfaceType or "default"
-	candidates[#candidates + 1] = {
+	return {
 		body = body,
 		diameter = math.sqrt(a * b),
 		length = length,
 		position = body.Position + rotation:VecMul((bounds.min + bounds.max) * 0.5),
 		axis = rotation:VecMul(local_axis):GetNormalized(),
 		level = METAL[surface] and METAL_LEVEL or OTHER_LEVEL,
-		seed = #candidates * 7919 + 13,
 	}
 end
 
@@ -180,12 +176,20 @@ local select_time = 0
 local function select_candidates(listener, wind, count)
 	local used = 0
 
-	for i = 1, #candidates do
-		local entry = candidates[i]
-		local offset = entry.position - listener
-		local distance_squared = offset:GetLengthSquared()
+	for _, body in ipairs(physics.QueryBodiesInRadius(listener, RANGE, nearby_bodies)) do
+		local entry = classified[body]
 
-		if distance_squared < RANGE_SQUARED then
+		if entry == nil then
+			entry = body.MotionType == "static" and
+				not body.WorldGeometry and
+				not body.Owner.terrain_data and
+				classify(body)
+			classified[body] = entry
+		end
+
+		local distance_squared = entry and (entry.position - listener):GetLengthSquared()
+
+		if entry and distance_squared < RANGE * RANGE then
 			local along = wind:GetDot(entry.axis)
 			local perpendicular = (wind - entry.axis * along):GetLength()
 
@@ -225,32 +229,6 @@ event.AddListener("Update", "wind_whistles", function(dt)
 	if not audio.initialized then return end
 
 	local count = math.floor(voice_count:Get())
-	local bodies = RigidBody.Instances
-
-	for _ = 1, CLASSIFY_PER_FRAME do
-		local body = bodies[cursor]
-
-		if not body then
-			cursor = 1
-
-			break
-		end
-
-		cursor = cursor + 1
-
-		if not classified[body] then
-			classified[body] = true
-
-			if
-				body.MotionType == "static" and
-				not body.WorldGeometry and
-				not body.Owner.terrain_data
-			then
-				classify(body)
-			end
-		end
-	end
-
 	local wind = weather.GetWind()
 	local wind_speed = wind:GetLength()
 	local listener = audio.GetListenerPosition()
