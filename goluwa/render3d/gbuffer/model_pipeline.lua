@@ -2067,7 +2067,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			}
 
 			vec3 get_albedo_world(vec2 uv, vec3 world_pos) {
-				if (surface_program_active()) return surface_program_eval(uv).albedo;
+				if (surface_program_active()) return surface_program_eval(uv).albedo * color_model.ColorMultiplier.rgb;
 
 				if (has_terrain_layers()) {
 					return get_terrain_albedo_uv(uv, world_pos);
