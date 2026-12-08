@@ -77,9 +77,9 @@ function Light.GetInstances()
 	return Light.instances
 end
 
-local CUTOFF_ILLUMINANCE = 0.0005
-local CUTOFF_CONTRAST = 0.001
-local MAX_EFFECTIVE_RANGE = 200
+Light.CUTOFF_ILLUMINANCE = 0.0005
+Light.CUTOFF_CONTRAST = 0.001
+Light.MAX_EFFECTIVE_RANGE = 200
 
 function Light:GetPhotometricAmount()
 	return self.Lumen
@@ -114,15 +114,15 @@ function Light:GetEffectiveRange()
 	local l = self.LinearFalloff
 	local q = self.QuadraticFalloff
 	local c = r_sq - math.min(
-			self.Lumen / (self:GetEmissionSolidAngle() * CUTOFF_ILLUMINANCE),
-			(r_sq + l + q) / CUTOFF_CONTRAST
+			self.Lumen / (self:GetEmissionSolidAngle() * Light.CUTOFF_ILLUMINANCE),
+			(r_sq + l + q) / Light.CUTOFF_CONTRAST
 		)
 
 	if c >= 0 then return 0 end
 
-	if q == 0 then return math.min(-c / l, MAX_EFFECTIVE_RANGE) end
+	if q == 0 then return math.min(-c / l, Light.MAX_EFFECTIVE_RANGE) end
 
-	return math.min((math.sqrt(l * l - 4 * q * c) - l) / (2 * q), MAX_EFFECTIVE_RANGE)
+	return math.min((math.sqrt(l * l - 4 * q * c) - l) / (2 * q), Light.MAX_EFFECTIVE_RANGE)
 end
 
 return Light:Register()
