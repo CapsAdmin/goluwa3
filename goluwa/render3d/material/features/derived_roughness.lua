@@ -57,9 +57,10 @@ return {
 			float contrast = 1.0 + get_derived_roughness_metal() * s.metallic;
 
 			if (model.AlbedoTexture != -1) {
-				float darker = get_derived_roughness_albedo_mean() - sqrt(luminance(get_albedo_uv(uv)));
+				float mean = get_derived_roughness_albedo_mean() * sqrt(luminance(color_model.ColorMultiplier.rgb));
+				float darker = mean - sqrt(luminance(get_albedo_uv(uv)));
 				derived += get_derived_roughness_albedo() * contrast * darker;
-				cavity = clamp(darker / max(get_derived_roughness_albedo_mean(), 0.05), 0.0, 1.0);
+				cavity = clamp(darker / max(mean, 0.05), 0.0, 1.0);
 			}
 
 			if (model.NormalTexture != -1) {
