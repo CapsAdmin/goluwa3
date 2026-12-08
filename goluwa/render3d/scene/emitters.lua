@@ -57,6 +57,10 @@ local function morton_key(x, y, z)
 	return key
 end
 
+local function sort_by_key(a, b)
+	return a.key < b.key
+end
+
 function emitters.Get(include_additive)
 	if
 		list.version == bridge.emitter_version and
@@ -116,8 +120,12 @@ function emitters.Get(include_additive)
 
 	for i = 1, count do
 		local source = sources[i]
-		lo_x, lo_y, lo_z = math.min(lo_x, source.center_x), math.min(lo_y, source.center_y), math.min(lo_z, source.center_z)
-		hi_x, hi_y, hi_z = math.max(hi_x, source.center_x), math.max(hi_y, source.center_y), math.max(hi_z, source.center_z)
+		lo_x, lo_y, lo_z = math.min(lo_x, source.center_x),
+		math.min(lo_y, source.center_y),
+		math.min(lo_z, source.center_z)
+		hi_x, hi_y, hi_z = math.max(hi_x, source.center_x),
+		math.max(hi_y, source.center_y),
+		math.max(hi_z, source.center_z)
 	end
 
 	for i = 1, count do
@@ -129,9 +137,7 @@ function emitters.Get(include_additive)
 		)
 	end
 
-	table.sort(sources, function(a, b)
-		return a.key < b.key
-	end)
+	table.sort(sources, sort_by_key)
 
 	for i = 1, count do
 		sources[i].first = total
