@@ -274,8 +274,11 @@ end
 -- rain does not fall evenly: sheets of heavier rain drift with the wind and surge with its gust fronts, and inside them
 -- streaks of it fall with the drops, bent by the wind's swirls. rain_motion is the density over its mean (mean 1); the
 -- haze and the drops follow it, light paths through the rain (toward the sun, a column's depth) keep the mean
-atmosphere.RAIN_SHEET = {scale = 40, height = 120, amount = 0.35}
-atmosphere.RAIN_SWIRL = {scale = 8, height = 25, amount = 0.45}
+-- amount is each layer's share of the log density's spread, RAIN_SPREAD that spread: the density is exp of it (mean 1),
+-- so it varies around the mean without ever stopping
+atmosphere.RAIN_SHEET = {scale = 40, height = 120, amount = 0.4}
+atmosphere.RAIN_SWIRL = {scale = 8, height = 25, amount = 0.9}
+atmosphere.RAIN_SPREAD = 0.35
 atmosphere.RAIN_FALL_SPEED = 6.5
 -- how far the wind's largest swirls bend the rain, in eddy sizes
 atmosphere.RAIN_SWIRL_BEND = 0.3
@@ -310,7 +313,11 @@ function atmosphere.GetRainMotionGLSL()
 		float swirl = wind_field_noise(vec3(q.x / ]] .. f(atmosphere.RAIN_SWIRL.scale) .. [[ + 7.7, q.y / ]] .. f(atmosphere.RAIN_SWIRL.height) .. [[, q.z / ]] .. f(atmosphere.RAIN_SWIRL.scale) .. [[)).x;
 		float sheet_amount = ]] .. f(atmosphere.RAIN_SHEET.amount) .. [[ * (1.0 - smoothstep(0.5, 1.5, footprint / ]] .. f(atmosphere.RAIN_SHEET.scale) .. [[));
 		float swirl_amount = ]] .. f(atmosphere.RAIN_SWIRL.amount) .. [[ * (1.0 - smoothstep(0.5, 1.5, footprint / ]] .. f(atmosphere.RAIN_SWIRL.scale) .. [[));
-		return max(1.0 + ((sheet - 0.5) * sheet_amount + (swirl - 0.5) * swirl_amount) / ]] .. f(wind_field.VALUE_RMS) .. [[, 0.0);
+		float spread = ]] .. f(
+			atmosphere.RAIN_SPREAD / math.sqrt(atmosphere.RAIN_SHEET.amount ^ 2 + atmosphere.RAIN_SWIRL.amount ^ 2)
+		) .. [[ * length(vec2(sheet_amount, swirl_amount));
+		float n = ((sheet - 0.5) * sheet_amount + (swirl - 0.5) * swirl_amount) / (]] .. f(wind_field.VALUE_RMS) .. [[ * max(length(vec2(sheet_amount, swirl_amount)), 1e-4));
+		return exp(spread * n - 0.5 * spread * spread);
 	}
 	]]
 end
