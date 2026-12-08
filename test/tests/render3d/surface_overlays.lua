@@ -2,6 +2,7 @@ local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local shapes = import("goluwa/entities/shapes.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -63,7 +64,6 @@ end)
 
 T.Test3D("surface overlays shade translucent meshes", function(draw)
 	local post_source = import("goluwa/render3d/core/post_source.lua")
-	local Material = import("goluwa/render3d/material/material.lua")
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/lighting/light_grid_pass.lua"),
