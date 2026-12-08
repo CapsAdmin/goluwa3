@@ -117,24 +117,91 @@ end
 
 do
 	local movable = {}
-	local movable_epoch, movable_instances = -1, -1
+	local movable_index = {}
+
+	local function remove_movable(body)
+		local index = movable_index[body]
+
+		if not index then return end
+
+		local count = #movable
+		local last = movable[count]
+		movable[index] = last
+		movable_index[last] = index
+		movable[count] = nil
+		movable_index[body] = nil
+	end
+
+	function RigidBody:UpdateMovable(removed)
+		if removed or self.MotionType == "static" then
+			remove_movable(self)
+		elseif not movable_index[self] then
+			movable[#movable + 1] = self
+			movable_index[self] = #movable
+		end
+	end
 
 	function RigidBody.GetMovableBodies()
-		local instances = RigidBody.Instances
+		return movable
+	end
 
-		if movable_epoch ~= RigidBody.ActivityEpoch or movable_instances ~= #instances then
-			movable_epoch = RigidBody.ActivityEpoch
-			movable_instances = #instances
-			table.clear(movable)
+	local active = {}
+	local active_index = {}
+	local drained = {}
+	local active_epoch = -1
+	RigidBody.Stepping = false
 
-			for i = 1, #instances do
-				local body = instances[i]
+	local function is_active_body(body)
+		return body:IsValid() and
+			body.MotionType ~= "static" and
+			(
+				body.Awake or
+				body.MotionType ~= "dynamic" or
+				not (
+					body.InverseMass > 0
+				)
+				or
+				body:HasKinematicController()
+			)
+	end
 
-				if body.MotionType ~= "static" then movable[#movable + 1] = body end
+	function RigidBody.RefreshActiveBodies()
+		if active_epoch == RigidBody.ActivityEpoch then return active end
+
+		active_epoch = RigidBody.ActivityEpoch
+		local changes = RigidBody.ActivityChanges
+		RigidBody.ActivityChanges = drained
+		drained = changes
+
+		for i = 1, #changes do
+			local body = changes[i]
+			body.ActivityQueued = false
+			local index = active_index[body]
+
+			if is_active_body(body) then
+				if not index then
+					active[#active + 1] = body
+					active_index[body] = #active
+				end
+			elseif index then
+				local count = #active
+				local last = active[count]
+				active[index] = last
+				active_index[last] = index
+				active[count] = nil
+				active_index[body] = nil
 			end
 		end
 
-		return movable
+		list.clear(changes)
+		return active
+	end
+
+	-- refreshing swaps bodies around, so it waits while the step iterates the list (contact callbacks run inside it)
+	function RigidBody.GetActiveBodies()
+		if RigidBody.Stepping then return active end
+
+		return RigidBody.RefreshActiveBodies()
 	end
 end
 
@@ -329,6 +396,7 @@ function RigidBody:Initialize()
 	end
 
 	self:MarkTransformDirty()
+	self:UpdateMovable()
 
 	if self.MotionType ~= "static" then self:OnActivityChanged() end
 end
@@ -346,6 +414,7 @@ function RigidBody:OnMotionTypeChanged()
 
 	self:RefreshMassProperties()
 	islands.RemoveBody(self)
+	self:UpdateMovable()
 	self:OnActivityChanged()
 end
 
@@ -594,6 +663,7 @@ end
 function RigidBody:OnRemove()
 	local removed = RigidBody.RemovedBodies
 	removed[#removed + 1] = self
+	self:UpdateMovable(true)
 
 	if self.MotionType ~= "static" then self:OnActivityChanged() end
 

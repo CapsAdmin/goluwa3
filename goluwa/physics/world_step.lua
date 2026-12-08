@@ -17,91 +17,11 @@ local world_step = {}
 local get_time = system.GetTime
 local island_times = slow_step.IslandTimes
 local NEWLY_AWOKEN_BODIES = {}
-local ACTIVE_BODIES = {}
+local ACTIVE_BODIES = RigidBody.GetActiveBodies()
 local SYNCED_BODIES = {}
 local TOUCHED_BODIES = {}
 local REMOVED_SET = {}
-local listed_epoch = -1
-local refresh_body_lists
 local sync_stamp = 0
-local ACTIVE_INDEX = {}
-local listed_once = false
-
-do
-	local function is_active_body(body)
-		return body:IsValid() and
-			body.MotionType ~= "static" and
-			(
-				body.Awake or
-				body.MotionType ~= "dynamic" or
-				not (
-					body.InverseMass > 0
-				)
-				or
-				body:HasKinematicController()
-			)
-	end
-
-	local DRAINED = {}
-
-	function refresh_body_lists(bodies)
-		if listed_epoch == RigidBody.ActivityEpoch then return end
-
-		listed_epoch = RigidBody.ActivityEpoch
-		local drained = RigidBody.ActivityChanges
-		RigidBody.ActivityChanges = DRAINED
-		DRAINED = drained
-		local drained_count = #drained
-
-		for i = 1, drained_count do
-			drained[i].ActivityQueued = false
-		end
-
-		if not listed_once then
-			listed_once = true
-			local active_count = 0
-			table.clear(ACTIVE_INDEX)
-
-			for i = 1, #bodies do
-				local body = bodies[i]
-
-				if is_active_body(body) then
-					active_count = active_count + 1
-					ACTIVE_BODIES[active_count] = body
-					ACTIVE_INDEX[body] = active_count
-				end
-			end
-
-			for i = #ACTIVE_BODIES, active_count + 1, -1 do
-				ACTIVE_BODIES[i] = nil
-			end
-		else
-			for i = 1, drained_count do
-				local body = drained[i]
-				local index = ACTIVE_INDEX[body]
-
-				if is_active_body(body) then
-					if not index then
-						local count = #ACTIVE_BODIES + 1
-						ACTIVE_BODIES[count] = body
-						ACTIVE_INDEX[body] = count
-					end
-				elseif index then
-					local count = #ACTIVE_BODIES
-					local last = ACTIVE_BODIES[count]
-					ACTIVE_BODIES[index] = last
-					ACTIVE_INDEX[last] = index
-					ACTIVE_BODIES[count] = nil
-					ACTIVE_INDEX[body] = nil
-				end
-			end
-		end
-
-		for i = drained_count, 1, -1 do
-			drained[i] = nil
-		end
-	end
-end
 
 local function sync_body_from_transform(body)
 	body:SynchronizeFromTransform()
@@ -283,6 +203,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 
 	if #bodies == 0 then return end
 
+	RigidBody.Stepping = true
 	local substeps = math.max(1, physics.RigidBodySubsteps or 1)
 	local iterations = math.max(1, physics.RigidBodyIterations or 1)
 	local relax_iterations = math.max(1, physics.RigidBodyRelaxIterations or 1)
@@ -295,7 +216,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 	stats:Gauge("substeps", substeps)
 	stats:PushTime("step")
 	stats:PushTime("synchronize")
-	refresh_body_lists(bodies)
+	RigidBody.RefreshActiveBodies()
 	fluid.Refresh(physics.Time)
 
 	do
@@ -317,8 +238,10 @@ function world_step.UpdateRigidBodies(physics, dt)
 		end
 
 		if removed_count > 0 then
-			for i = 1, #bodies do
-				local body = bodies[i]
+			local movable = RigidBody.GetMovableBodies()
+
+			for i = 1, #movable do
+				local body = movable[i]
 				local ground_body = body.GroundBody
 
 				if ground_body and (REMOVED_SET[ground_body] or REMOVED_SET[ground_body.Body]) then
@@ -375,7 +298,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 		contact_solver.Begin(solver, sub_dt)
 		stats:PushTime("integrate")
 		local awake_count = 0
-		refresh_body_lists(bodies)
+		RigidBody.RefreshActiveBodies()
 
 		for _, body in ipairs(ACTIVE_BODIES) do
 			if body:IsKinematic() or body:HasKinematicController() then
@@ -441,7 +364,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 					end
 
 					stats:PopTime()
-					refresh_body_lists(bodies)
+					RigidBody.RefreshActiveBodies()
 					stats:PushTime("broadphase")
 					rigid_body_pairs = build_candidate_pairs(physics, bodies)
 					stats:PopTime()
@@ -470,7 +393,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 
 			stats:PopTime()
 			physics.broadphase.LookAhead = 0
-			refresh_body_lists(bodies)
+			RigidBody.RefreshActiveBodies()
 		end
 
 		stats:Gauge("candidate_pairs", #rigid_body_pairs)
@@ -534,7 +457,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 		end
 
 		stats:PushTime("positions")
-		refresh_body_lists(bodies)
+		RigidBody.RefreshActiveBodies()
 
 		for _, body in ipairs(ACTIVE_BODIES) do
 			body:ApplySolverVelocityDelta(sub_dt)
@@ -626,6 +549,8 @@ function world_step.UpdateRigidBodies(physics, dt)
 	stats:PopTime()
 
 	if time_islands then slow_step.Islands = simulation_islands end
+
+	RigidBody.Stepping = false
 end
 
 return world_step
