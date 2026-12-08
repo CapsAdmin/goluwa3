@@ -44,7 +44,7 @@ function light_fixtures.FindEmitters()
 			local r, g, b = materials.GetEmissive(material)
 			local packed = entry.polygon3d and entry.polygon3d.packed
 
-			if r + g + b > 0 and material:GetEmitsLight() and packed and visual.Visible ~= false then
+			if r + g + b > 0 and packed and visual.Visible ~= false then
 				local matrix = entry.transform:GetWorldMatrix()
 				local vertices, indices = packed.vertices, packed.indices
 				local count = indices and packed.index_count or packed.vertex_count
