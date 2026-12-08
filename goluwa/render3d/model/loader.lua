@@ -93,7 +93,8 @@ function model_loader.AddThreadedDecoder(id, decoder, ext)
 		mesh_callback,
 		physics_callback,
 		skeleton_callback,
-		bounds_callback
+		bounds_callback,
+		skins_callback
 	)
 		local entry = preloaded[path]
 		local input, size, job
@@ -118,7 +119,8 @@ function model_loader.AddThreadedDecoder(id, decoder, ext)
 			mesh_callback,
 			physics_callback,
 			skeleton_callback,
-			bounds_callback
+			bounds_callback,
+			skins_callback
 		)
 	end
 
@@ -230,6 +232,10 @@ function model_loader.LoadModel(path, callback, callback2, on_fail, config)
 			out.bounds = {min = min, max = max}
 		end
 
+		local function skins_callback(skins)
+			out.skins = skins
+		end
+
 		local decode_callback = model_loader.FindModelDecoder(path)
 
 		if decode_callback then
@@ -247,7 +253,8 @@ function model_loader.LoadModel(path, callback, callback2, on_fail, config)
 					mesh_callback,
 					physics_callback,
 					skeleton_callback,
-					bounds_callback
+					bounds_callback,
+					skins_callback
 				)
 
 				if bad_normal_meshes > 0 then

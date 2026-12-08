@@ -693,6 +693,7 @@ Visual:GetSet("Tint", nil, {type = "table", callback = "InvalidateRenderEntries"
 Visual:GetSet("Weathering", nil, {type = "number", callback = "InvalidateRenderEntries"})
 Visual:GetSet("ModelConfig", nil, {type = "table"})
 Visual:GetSet("ModelPath", "", {asset = "models"})
+Visual:GetSet("Skin", 0, {callback = "InvalidateRenderEntries"})
 Visual:GetSet(
 	"MaterialOverridePath",
 	"",
@@ -1087,6 +1088,7 @@ function Visual:SetModelPath(path)
 
 	self:RemovePrimitives()
 	self.Skeleton = nil
+	self.ModelSkins = nil
 	self.ModelPrimitives = {}
 	objects.CommitProperty(self, "ModelPath", path)
 	self:SetLoading(true)
@@ -1107,6 +1109,11 @@ function Visual:SetModelPath(path)
 			end
 
 			self.Skeleton = data.skeleton
+
+			if data.skins then
+				self.ModelSkins = data.skins
+				self:InvalidateRenderEntries()
+			end
 
 			if data.cloth then
 				local cloth = self.Owner.cloth or self.Owner:AddComponent("cloth")
@@ -1191,6 +1198,7 @@ function Visual:RebuildRenderEntries()
 	local has_opaque_entries = false
 	local has_translucent_entries = false
 	local base_level = math.huge
+	local skin_slots = self.Skin ~= 0 and self.ModelSkins and self.ModelSkins[self.Skin]
 
 	for _, child in ipairs(self.Owner:GetChildrenList()) do
 		local primitive = child.visual_primitive
@@ -1202,6 +1210,10 @@ function Visual:RebuildRenderEntries()
 				local source_aabb = primitive:GetLocalAABB()
 				local transform = child.transform
 				local material = primitive:GetMaterial() or self.DefaultMaterial
+
+				if skin_slots and not polygon3d.LODBillboard then
+					material = skin_slots[polygon3d:GetMaterialSlot()] or material
+				end
 
 				if self.MaterialSlotOverrides and not polygon3d.LODBillboard then
 					material = self.MaterialSlotOverrides[polygon3d:GetMaterialSlot()] or material
