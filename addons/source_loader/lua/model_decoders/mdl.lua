@@ -392,21 +392,21 @@ do
 		return cached
 	end
 
-	local function extract_value(v, frame)
+	local function extract_value(base, v, frame)
 		local k = frame
-		local valid, total = v[0], v[1]
+		local valid, total = base[v], base[v + 1]
 
 		while total <= k do
 			k = k - total
 			v = v + (valid + 1) * 2
-			valid, total = v[0], v[1]
+			valid, total = base[v], base[v + 1]
 
 			if total == 0 then return 0 end
 		end
 
-		if valid > k then return ffi.cast(I16, v + (k + 1) * 2)[0] end
+		if valid > k then return ffi.cast(I16, base + v + (k + 1) * 2)[0] end
 
-		return ffi.cast(I16, v + valid * 2)[0]
+		return ffi.cast(I16, base + v + valid * 2)[0]
 	end
 
 	local function get_anim_chain(source, desc, frame)
@@ -440,11 +440,11 @@ do
 		local chain
 		chain, frame = get_anim_chain(source, desc, frame)
 		local bones = source.bones
-		local p = chain
+		local p = 0
 
-		while p[0] ~= 255 do
-			local bone = p[0]
-			local flags = p[1]
+		while chain[p] ~= 255 do
+			local bone = chain[p]
+			local flags = chain[p + 1]
 			local target = bone_map[bone]
 
 			if target >= 0 then
@@ -452,7 +452,7 @@ do
 				local qx, qy, qz, qw
 
 				if band(flags, ANIM_RAWROT) ~= 0 then
-					local q = ffi.cast(U16, p + 4)
+					local q = ffi.cast(U16, chain + p + 4)
 					qx = (q[0] - 32768) / 32768
 					qy = (q[1] - 32768) / 32768
 					qz = (band(q[2], 0x7fff) - 16384) / 16384
@@ -460,7 +460,7 @@ do
 
 					if q[2] >= 0x8000 then qw = -qw end
 				elseif band(flags, ANIM_RAWROT2) ~= 0 then
-					local q = ffi.cast(U32, p + 4)
+					local q = ffi.cast(U32, chain + p + 4)
 					local lo, hi = q[0], q[1]
 					qx = (band(lo, 0x1fffff) - 1048576) / 1048576.5
 					qy = (
@@ -471,20 +471,20 @@ do
 
 					if rshift(hi, 31) ~= 0 then qw = -qw end
 				elseif band(flags, ANIM_ANIMROT) ~= 0 then
-					local offsets = ffi.cast(I16, p + 4)
+					local offsets = ffi.cast(I16, chain + p + 4)
 					local o0, o1, o2 = offsets[0], offsets[1], offsets[2]
 					local a0, a1, a2 = bones[b + 3], bones[b + 4], bones[b + 5]
 
 					if o0 ~= 0 then
-						a0 = a0 + extract_value(p + 4 + o0, frame) * bones[b + 9]
+						a0 = a0 + extract_value(chain, p + 4 + o0, frame) * bones[b + 9]
 					end
 
 					if o1 ~= 0 then
-						a1 = a1 + extract_value(p + 4 + o1, frame) * bones[b + 10]
+						a1 = a1 + extract_value(chain, p + 4 + o1, frame) * bones[b + 10]
 					end
 
 					if o2 ~= 0 then
-						a2 = a2 + extract_value(p + 4 + o2, frame) * bones[b + 11]
+						a2 = a2 + extract_value(chain, p + 4 + o2, frame) * bones[b + 11]
 					end
 
 					qx, qy, qz, qw = euler_to_quat(a0, a1, a2)
@@ -503,27 +503,27 @@ do
 						offset = offset + 8
 					end
 
-					local v = ffi.cast(U16, p + offset)
+					local v = ffi.cast(U16, chain + p + offset)
 					px, py, pz = half_to_float(v[0]), half_to_float(v[1]), half_to_float(v[2])
 				elseif band(flags, ANIM_ANIMPOS) ~= 0 then
 					local offset = 4
 
 					if band(flags, ANIM_ANIMROT) ~= 0 then offset = offset + 6 end
 
-					local offsets = ffi.cast(I16, p + offset)
+					local offsets = ffi.cast(I16, chain + p + offset)
 					local o0, o1, o2 = offsets[0], offsets[1], offsets[2]
 					px, py, pz = bones[b], bones[b + 1], bones[b + 2]
 
 					if o0 ~= 0 then
-						px = px + extract_value(p + offset + o0, frame) * bones[b + 6]
+						px = px + extract_value(chain, p + offset + o0, frame) * bones[b + 6]
 					end
 
 					if o1 ~= 0 then
-						py = py + extract_value(p + offset + o1, frame) * bones[b + 7]
+						py = py + extract_value(chain, p + offset + o1, frame) * bones[b + 7]
 					end
 
 					if o2 ~= 0 then
-						pz = pz + extract_value(p + offset + o2, frame) * bones[b + 8]
+						pz = pz + extract_value(chain, p + offset + o2, frame) * bones[b + 8]
 					end
 				else
 					px, py, pz = bones[b], bones[b + 1], bones[b + 2]
@@ -539,7 +539,7 @@ do
 				out[o + 6] = qw
 			end
 
-			local next_offset = ffi.cast(I16, p + 2)[0]
+			local next_offset = ffi.cast(I16, chain + p + 2)[0]
 
 			if next_offset == 0 then break end
 
