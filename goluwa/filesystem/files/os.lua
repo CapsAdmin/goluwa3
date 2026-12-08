@@ -184,7 +184,6 @@ function CONTEXT:OnRemove()
 	if self.file ~= nil then
 		self.file:close()
 		self.file = nil
-		objects.MakeNULL(self)
 	end
 end
 
