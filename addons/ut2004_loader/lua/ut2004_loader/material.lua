@@ -41,6 +41,7 @@ ut_material.LIGHT_SHAFT_PATTERNS = {
 	"volumetric",
 	"lightslice",
 	"spotlightgrad",
+	"lightbox",
 }
 -- UE2's translucent is additive (FB_Translucent and OB_Translucent), alpha blending is FB_AlphaBlend
 local OUTPUT_BLENDING = {
