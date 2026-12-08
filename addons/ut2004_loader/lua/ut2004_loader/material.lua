@@ -15,6 +15,20 @@ ut_material.MICRO_DETAIL_ROUGHNESS = 0.2
 ut_material.CUTOUT_ALPHA_REF = 96
 ut_material.SPECULAR_CAVITY = 0.8
 ut_material.DETAIL_FAMILIES = {metal = true, wood = true, stone = true, rock = true}
+ut_material.LIGHT_SHAFT_PATTERNS = {
+	"lightcone",
+	"light_cone",
+	"lightshaft",
+	"light_shaft",
+	"lightcast",
+	"lightbeam",
+	"light_beam",
+	"lightray",
+	"godray",
+	"volumetric",
+	"lightslice",
+	"spotlightgrad",
+}
 -- UE2's translucent is additive (FB_Translucent and OB_Translucent), alpha blending is FB_AlphaBlend
 local OUTPUT_BLENDING = {
 	[1] = "masked",
@@ -185,7 +199,30 @@ function ut_material.Describe(pkg, export)
 	desc.usize = desc.usize or ut_material.DEFAULT_SIZE
 	desc.vsize = desc.vsize or ut_material.DEFAULT_SIZE
 	desc.family = ut_material.FindFamily(desc)
+	desc.light_shaft = ut_material.IsLightShaft(desc)
 	return desc
+end
+
+function ut_material.IsLightShaft(desc)
+	if
+		desc.blending ~= "translucent" and
+		desc.blending ~= "additive" and
+		desc.blending ~= "alpha_texture"
+	then
+		return false
+	end
+
+	local names = desc.name:lower()
+
+	if desc.texture then
+		names = names .. " " .. desc.texture.pkg:GetObjectPath(desc.texture.export.index):lower()
+	end
+
+	for _, pattern in ipairs(ut_material.LIGHT_SHAFT_PATTERNS) do
+		if names:find(pattern, 1, true) then return true end
+	end
+
+	return false
 end
 
 function ut_material.FindFamily(desc)
@@ -202,7 +239,7 @@ function ut_material.FindFamily(desc)
 end
 
 function ut_material.IsInvisible(desc)
-	return desc.blending == "invisible"
+	return desc.blending == "invisible" or desc.light_shaft
 end
 
 local function uses_alpha(desc)
