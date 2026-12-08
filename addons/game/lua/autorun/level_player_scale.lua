@@ -22,6 +22,17 @@ ENGINE_SCALES.cry = pvars.Setup2{
 		if loaded_loader == "cry" then apply() end
 	end,
 }
+ENGINE_SCALES.ut2004 = pvars.Setup2{
+	key = "sv_ut2004_player_scale",
+	category = "Game",
+	group = "Server",
+	prefix = "sv_",
+	default = 1.76 / HULL_HEIGHT,
+	help = "scale of players in UT2004 levels, which are built for an 88 unit (1.76 m) pawn and the default is that (a 1.37 m Source player times this), multiplied by sv_player_scale",
+	callback = function()
+		if loaded_loader == "ut2004" then apply() end
+	end,
+}
 
 event.AddListener("SceneLoad", "level_player_scale", function()
 	loaded_loader = loaders.loaded_map and loaders.loaded_map:match("^(.-):")

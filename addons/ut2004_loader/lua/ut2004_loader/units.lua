@@ -3,8 +3,8 @@ local Quat = import("goluwa/structs/quat.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local planet = import("goluwa/planet.lua")
 local units = {}
--- one unreal unit is three quarters of an inch
-units.SCALE = 0.01905
+-- Epic: an unreal unit is 2 cm in the Unreal Tournament games, which makes UT2004's 88 unit tall pawn 1.76 m
+units.SCALE = 0.02
 units.ROTATOR_TO_RADIANS = math.pi * 2 / 65536
 
 function units.ToEngine(x, y, z)
