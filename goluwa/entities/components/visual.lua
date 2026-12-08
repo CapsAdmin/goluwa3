@@ -3057,5 +3057,6 @@ Visual.FieldLayout = {
 	"billboard_pending",
 	"planar_card_pending",
 	"planar_card_entity",
+	"texture_streams",
 }
 return Visual:Register()

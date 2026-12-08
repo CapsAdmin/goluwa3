@@ -92,31 +92,60 @@ local function get_uv_density(polygon, entry)
 	return density
 end
 
+-- render entries are rebuilt into a new table whenever a material, override or tint changes, so the table is the cache key
+local function get_streams(component)
+	local entries = component:GetRenderEntries()
+	local cache = component.texture_streams
+
+	if cache and cache.entries == entries then return cache end
+
+	cache = {entries = entries, textures = {}, factors = {}}
+	local textures, factors = cache.textures, cache.factors
+
+	for _, entry in ipairs(entries) do
+		local material = component:GetResolvedMaterial(entry)
+		local list = get_textures(material)
+
+		if list[1] then
+			local uv_scale = 1
+			local transform = material:GetBaseTextureTransformU()
+
+			if transform then uv_scale = max(math.abs(transform.x), 1e-3) end
+
+			local factor = 1 / (get_uv_density(entry.polygon3d, entry) * uv_scale)
+
+			for t = 1, #list do
+				textures[#textures + 1] = list[t]
+				factors[#factors + 1] = factor
+			end
+		end
+	end
+
+	component.texture_streams = cache
+	return cache
+end
+
 local function scan(components, first, last, camera_x, camera_y, camera_z, pixels_per_meter_at_one)
 	for i = first, last do
 		local component = components[i]
-		local box = component:GetWorldAABB()
+		local streams = get_streams(component)
+		local textures = streams.textures
 
-		if box and box.min_x <= box.max_x then
-			local dx = max(box.min_x - camera_x, 0, camera_x - box.max_x)
-			local dy = max(box.min_y - camera_y, 0, camera_y - box.max_y)
-			local dz = max(box.min_z - camera_z, 0, camera_z - box.max_z)
-			local pixels_per_meter = pixels_per_meter_at_one / max(sqrt(dx * dx + dy * dy + dz * dz), MIN_DISTANCE)
+		if textures[1] then
+			local box = component:GetWorldAABB()
 
-			for _, entry in ipairs(component:GetRenderEntries()) do
-				local material = component:GetResolvedMaterial(entry)
-				local list = get_textures(material)
+			if box and box.min_x <= box.max_x then
+				local dx = max(box.min_x - camera_x, 0, camera_x - box.max_x)
+				local dy = max(box.min_y - camera_y, 0, camera_y - box.max_y)
+				local dz = max(box.min_z - camera_z, 0, camera_z - box.max_z)
+				local pixels_per_meter = pixels_per_meter_at_one / max(sqrt(dx * dx + dy * dy + dz * dz), MIN_DISTANCE)
+				local factors = streams.factors
 
-				for t = 1, #list do
-					local stream = list[t].stream
+				for t = 1, #textures do
+					local stream = textures[t].stream
 
 					if stream then
-						local uv_scale = 1
-						local transform = material:GetBaseTextureTransformU()
-
-						if transform then uv_scale = max(math.abs(transform.x), 1e-3) end
-
-						local need = pixels_per_meter / (get_uv_density(entry.polygon3d, entry) * uv_scale)
+						local need = pixels_per_meter * factors[t]
 
 						if need > stream.need_next then stream.need_next = need end
 					end
