@@ -351,7 +351,7 @@ local function forget_write(descriptor_set, binding_index)
 	if writes then writes[binding_index] = nil end
 end
 
-local function is_same_write(descriptor_set, binding_index, descriptor_type, count, a, b, c, d)
+local function is_same_write(descriptor_set, binding_index, descriptor_type, count, a, b, c, d, e)
 	local writes = last_writes[descriptor_set]
 
 	if not writes then
@@ -368,7 +368,8 @@ local function is_same_write(descriptor_set, binding_index, descriptor_type, cou
 		write[1] == a and
 		write[2] == b and
 		write[3] == c and
-		write[4] == d
+		write[4] == d and
+		write[5] == e
 	then
 		return true
 	end
@@ -376,7 +377,7 @@ local function is_same_write(descriptor_set, binding_index, descriptor_type, cou
 	write = write or {}
 	writes[binding_index] = write
 	write.descriptor_type, write.count = descriptor_type, count
-	write[1], write[2], write[3], write[4] = a, b, c, d
+	write[1], write[2], write[3], write[4], write[5] = a, b, c, d, e
 	return false
 end
 
@@ -451,6 +452,28 @@ function pipeline_common.update_descriptor_set(self, descriptor_type, index, bin
 		end
 
 		return
+	end
+
+	-- no {...} on this hot path: LuaJIT chains side traces whose exits all resume at the constructor, so every call allocates once per trace in the chain
+	if descriptor_type == "combined_image_sampler" and (count == 2 or count == 5) then
+		local a, b, c, d, e = ...
+
+		if not (type(a) == "table" and a.GetView) then
+			if
+				is_same_write(descriptor_set, binding_index, descriptor_type, count, a, b, c, d, e)
+			then
+				return
+			end
+
+			if render.stats then render_stats.AddDescriptorWrites(1) end
+
+			if count == 2 then
+				c, d = self:GetFallbackView(), self:GetFallbackSampler()
+			end
+
+			self.vulkan_instance.device:UpdateDescriptorSet(descriptor_type, descriptor_set, binding_index, a, b, c, d, e)
+			return
+		end
 	end
 
 	local args = {...}

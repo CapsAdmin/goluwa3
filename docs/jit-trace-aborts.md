@@ -44,6 +44,7 @@ Fixes, roughly in order of preference:
 
 - The log counts exits that leave compiled code without a side trace (with the Lua location and the guard, e.g. `GE.NUM`, `SLOAD.INT`); the reader prints them as "top exits out of compiled code".
 - Fewer exits is not the goal: removing them can push a loop trace over the spill limit or get it blacklisted, leaving more code interpreted. Judge by the interpreter share (`I`), compiled share and step time on a steady-state run together with exit and abort counts.
+- A guard whose snapshot resumes at the start of the statement that produced it can chain side traces: each new side trace re-executes the statement, fails the same guard and grows another one, so the work (and any allocation) runs once per trace in the chain and the cost grows during the run. Seen with `local args = {...}` (`TNEW` with vararg count guards) on a hot path called with varying argument counts; many traces starting at one line with parents at the same line in the log are the sign. Avoid `{...}` on hot paths.
 - A side trace that links straight back to the interpreter is a stub. Stubs appear when `tryside` attempts are used up, when the root already has `maxside` side traces (stubs count), or after a failed recording. Every execution of a stub branch leaves compiled code. Keep `maxside` above the largest root's side trace count.
 
 ## Root traces and stitching
