@@ -14,7 +14,7 @@ Start from `goluwa/render3d/vfx/particles.lua` (the system; the `Register{...}` 
 
 ## Precipitation
 
-Rain and snow fill a box around the camera that wraps on every side, so density is constant and teleports cost nothing; each drawn particle stands for several real ones. Both collide with the shelter map, and a box wrap is not treated as a fall. `r_feature_precipitation` turns both off.
+Rain and snow fill a box around the camera that wraps on every side, so density is constant and teleports cost nothing; each drawn particle stands for several real ones. Both collide with the shelter map, and a box wrap is not treated as a fall. `r_feature_precipitation` turns both off. Rain is drawn after TAA (`after_aa`): every frame shows other drops, each streak already is that frame's motion blur, and its motion vectors made TAA drag the background down along the drops.
 
 ## Collision
 

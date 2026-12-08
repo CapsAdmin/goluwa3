@@ -163,6 +163,7 @@ precipitation.rain = particles.Register{
 	name = "rain",
 	max_count = MAX_RAIN_DROPS,
 	medium = "rain",
+	after_aa = true,
 	streak_time = EXPOSURE_TIME,
 	fade_time = 0.3,
 	fade_near = 1,
