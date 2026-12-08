@@ -392,38 +392,45 @@ end
 
 local EMPTY_OPTIONS = {}
 local query_entry_cache = {}
-local untracked_cache = {stamp = nil, instance_count = nil, body_entries = nil, bodies = {}}
 
-local function get_untracked_bodies(broadphase)
-	local cache = untracked_cache
-	local instances = RigidBody.Instances
-
-	if
-		cache.stamp == broadphase.StepStamp and
-		cache.instance_count == #instances and
-		cache.body_entries == broadphase.BodyEntries
-	then
-		return cache.bodies
-	end
-
-	local bodies = cache.bodies
-
-	for i = #bodies, 1, -1 do
-		bodies[i] = nil
-	end
-
+-- a body gets its broadphase entry when the step tracks it, until then it is only in the dirty list or, between the sync and the tracking, the synced list
+local function append_untracked_candidates(
+	bodies,
+	broadphase,
+	effective_options,
+	ignore_entity,
+	filter_fn,
+	options,
+	world_aabb,
+	out,
+	skip_dirty
+)
 	local body_entries = broadphase.BodyEntries
 
-	for i = 1, #instances do
-		local body = instances[i]
+	for i = 1, #bodies do
+		local body = bodies[i]
 
-		if not body_entries[body] then bodies[#bodies + 1] = body end
+		if
+			not body_entries[body] and
+			not (
+				skip_dirty and
+				body.TransformDirty
+			)
+			and
+			(
+				effective_options.IgnoreRigidBodies == false or
+				should_query_body_as_world(body, effective_options)
+			)
+			and
+			not should_skip_rigid_body(body, ignore_entity, filter_fn, options)
+		then
+			local bounds = get_rigid_body_candidate_aabb(body)
+
+			if bounds and AABB.IsBoxIntersecting(world_aabb, bounds) then
+				out[#out + 1] = body
+			end
+		end
 	end
-
-	cache.stamp = broadphase.StepStamp
-	cache.instance_count = #instances
-	cache.body_entries = broadphase.BodyEntries
-	return bodies
 end
 
 local candidate_query = {}
@@ -498,26 +505,41 @@ local function collect_rigid_body_candidates(physics, world_aabb, ignore_entity,
 			append_rigid_body_candidate(overflow_entries[i])
 		end
 
-		local untracked = get_untracked_bodies(broadphase)
-
-		for i = 1, #untracked do
-			local body = untracked[i]
-			local include_body = (
-					effective_options.IgnoreRigidBodies == false
-				)
-				or
-				should_query_body_as_world(body, effective_options)
-
-			if
-				include_body and
-				not should_skip_rigid_body(body, ignore_entity, filter_fn, options)
-			then
-				local bounds = get_rigid_body_candidate_aabb(body)
-
-				if bounds and AABB.IsBoxIntersecting(world_aabb, bounds) then
-					out[#out + 1] = body
-				end
-			end
+		if broadphase.TrackedEpoch then
+			append_untracked_candidates(
+				RigidBody.TransformDirtyBodies,
+				broadphase,
+				effective_options,
+				ignore_entity,
+				filter_fn,
+				options,
+				world_aabb,
+				out,
+				false
+			)
+			append_untracked_candidates(
+				RigidBody.SyncedBodies,
+				broadphase,
+				effective_options,
+				ignore_entity,
+				filter_fn,
+				options,
+				world_aabb,
+				out,
+				true
+			)
+		else
+			append_untracked_candidates(
+				RigidBody.Instances,
+				broadphase,
+				effective_options,
+				ignore_entity,
+				filter_fn,
+				options,
+				world_aabb,
+				out,
+				false
+			)
 		end
 
 		return out

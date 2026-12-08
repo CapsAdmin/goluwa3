@@ -103,6 +103,7 @@ RigidBody:GetSet("GroundBody", nil)
 RigidBody.ActivityEpoch = 0
 RigidBody.ActivityChanges = {}
 RigidBody.TransformDirtyBodies = {}
+RigidBody.SyncedBodies = {}
 RigidBody.RemovedBodies = {}
 
 function RigidBody:OnActivityChanged()
