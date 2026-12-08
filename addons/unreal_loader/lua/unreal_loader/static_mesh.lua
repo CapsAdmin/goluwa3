@@ -47,26 +47,96 @@ function static_mesh.ReadRawMesh(bytes)
 	return raw
 end
 
-function static_mesh.ReadRaw(pkg, export)
-	if pkg.ue5_version > 0 then
-		local largest
+do
+	local function swap_wedges(array, components, a, b)
+		for c = 0, components - 1 do
+			array[a * components + c], array[b * components + c] = array[b * components + c], array[a * components + c]
+		end
+	end
 
-		for _, payload in ipairs(pkg:GetPayloads()) do
-			if not largest or payload.raw_size > largest.raw_size then largest = payload end
+	-- the source mesh is stored as imported; unreal scales it by the source model's BuildScale3D when it builds
+	local function apply_build_scale(raw, scale)
+		local sx, sy, sz = scale.x or scale[1] or 1, scale.y or scale[2] or 1, scale.z or scale[3] or 1
+
+		if sx == 1 and sy == 1 and sz == 1 then return raw end
+
+		local p = raw.positions
+
+		for i = 0, raw.position_count - 1 do
+			p[i * 3], p[i * 3 + 1], p[i * 3 + 2] = p[i * 3] * sx, p[i * 3 + 1] * sy, p[i * 3 + 2] * sz
 		end
 
-		if not largest then return nil, "static mesh has no mesh description payload" end
+		local n = raw.tangent_z
 
-		return mesh_description.ToRawMesh(package.DecompressBuffer(pkg:GetPayloadBytes(largest)))
+		for i = 0, raw.tangent_z_count - 1 do
+			local x, y, z = n[i * 3] / sx, n[i * 3 + 1] / sy, n[i * 3 + 2] / sz
+			local length = math.sqrt(x * x + y * y + z * z)
+
+			if length > 0 then x, y, z = x / length, y / length, z / length end
+
+			n[i * 3], n[i * 3 + 1], n[i * 3 + 2] = x, y, z
+		end
+
+		if sx * sy * sz < 0 then
+			for face = 0, raw.face_count - 1 do
+				local a, b = face * 3 + 1, face * 3 + 2
+				swap_wedges(raw.wedge_indices, 1, a, b)
+
+				if raw.tangent_z_count == raw.wedge_count then
+					for _, key in ipairs({"tangent_x", "tangent_y", "tangent_z"}) do
+						if raw[key .. "_count"] == raw.wedge_count then
+							swap_wedges(raw[key], 3, a, b)
+						end
+					end
+				end
+
+				for i = 1, MAX_TEXCOORDS do
+					if raw.texcoord_counts[i] == raw.wedge_count then
+						swap_wedges(raw.texcoords[i], 2, a, b)
+					end
+				end
+
+				if raw.color_count == raw.wedge_count then swap_wedges(raw.colors, 4, a, b) end
+			end
+		end
+
+		return raw
 	end
 
-	local model = static_mesh.ReadSourceModels(pkg, export)[1]
-
-	if not model or not model.raw_bulk or model.raw_bulk.empty then
-		return nil, "static mesh has no raw mesh source"
+	local function get_build_scale(props)
+		local model = type(props.SourceModels) == "table" and props.SourceModels[1]
+		local settings = type(model) == "table" and model.BuildSettings
+		return type(settings) == "table" and
+			type(settings.BuildScale3D) == "table" and
+			settings.BuildScale3D or
+			{}
 	end
 
-	return static_mesh.ReadRawMesh(pkg:GetBulkDataBytes(model.raw_bulk))
+	function static_mesh.ReadRaw(pkg, export)
+		if pkg.ue5_version > 0 then
+			local largest
+
+			for _, payload in ipairs(pkg:GetPayloads()) do
+				if not largest or payload.raw_size > largest.raw_size then largest = payload end
+			end
+
+			if not largest then return nil, "static mesh has no mesh description payload" end
+
+			return apply_build_scale(
+				mesh_description.ToRawMesh(package.DecompressBuffer(pkg:GetPayloadBytes(largest))),
+				get_build_scale(pkg:ReadExport(export))
+			)
+		end
+
+		local models, props = static_mesh.ReadSourceModels(pkg, export)
+		local model = models[1]
+
+		if not model or not model.raw_bulk or model.raw_bulk.empty then
+			return nil, "static mesh has no raw mesh source"
+		end
+
+		return apply_build_scale(static_mesh.ReadRawMesh(pkg:GetBulkDataBytes(model.raw_bulk)), get_build_scale(props))
+	end
 end
 
 function static_mesh.ReadSourceModels(pkg, export)

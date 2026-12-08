@@ -19,5 +19,6 @@
 - PNG compressed `TSF_BGRA8` sources store the bytes as BGRA: swap red and blue after decoding.
 - A normal input that only takes two channels gets its z rebuilt.
 - Light intensity: inverse squared lights are lumens. Old unitless lights (`bUseInverseSquaredFalloff = false`) are matched to an inverse square light at half the attenuation radius; this is an approximation.
+- The source mesh is stored as imported: apply the source model's `BuildSettings.BuildScale3D` (often 0.5 in old content) or meshes come out at the wrong size.
 - Graph nodes that need more than the uv sets (vertex color, world position, fresnel, time, camera) become constants; material functions from `/Engine` pass their first input through. Expect differences on materials that depend on them.
 - A failing material bake is logged and the material falls back to constants; delete `storage/cache/unreal_materials/` to rebake after changing the compiler.
