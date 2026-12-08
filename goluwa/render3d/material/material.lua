@@ -984,6 +984,10 @@ do
 	do
 		local override_cache = {}
 
+		function Material.RegisterOverride(path, material)
+			override_cache[path] = {material = material}
+		end
+
 		function Material.GetOverrideFromPath(path)
 			local alias = Material.path_aliases[path]
 
