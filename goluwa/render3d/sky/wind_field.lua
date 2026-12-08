@@ -20,7 +20,7 @@ do
 	end
 
 	local function hash(x, y, z)
-		local h = bxor(tobit(x * 0x8da6b343), tobit(y * 0xd8163841), tobit(z * 0xcb1ab31f))
+		local h = bxor(tobit(x * 0x8da6b343), tobit(y * 0xd8163841), tobit(z * 0xcb1ab31f), 0x9e3779b9)
 		h = bxor(h, rshift(h, 16))
 		h = mul32(h, 0x7feb352d)
 		h = bxor(h, rshift(h, 15))
@@ -147,11 +147,12 @@ function wind_field.GetGLSL()
 		)
 	end
 
-	return [[
+	return "\n" .. [[
 		#ifndef WIND_FIELD_GLSL
 		#define WIND_FIELD_GLSL
 		float wind_field_hash(ivec3 c) {
-			uint h = (uint(c.x) * 0x8da6b343u) ^ (uint(c.y) * 0xd8163841u) ^ (uint(c.z) * 0xcb1ab31fu);
+			// the constant keeps cell (0, 0, 0) from hashing to 0, which every step after would keep
+			uint h = (uint(c.x) * 0x8da6b343u) ^ (uint(c.y) * 0xd8163841u) ^ (uint(c.z) * 0xcb1ab31fu) ^ 0x9e3779b9u;
 			h ^= h >> 16u;
 			h *= 0x7feb352du;
 			h ^= h >> 15u;
@@ -200,16 +201,16 @@ function wind_field.GetGLSL()
 		}
 
 		]] .. build_wind_at(
-		"wind_at",
-		octaves,
-		#octaves,
-		"the wind velocity at a world position: the mean wind, its gust fronts and the swirls it carries (wind_field.lua)"
-	) .. build_wind_at(
-		"wind_at_coarse",
-		octaves,
-		1,
-		"wind_at with only the largest swirls, for vertex animation"
-	) .. [[
+			"wind_at",
+			octaves,
+			#octaves,
+			"the wind velocity at a world position: the mean wind, its gust fronts and the swirls it carries (wind_field.lua)"
+		) .. build_wind_at(
+			"wind_at_coarse",
+			octaves,
+			1,
+			"wind_at with only the largest swirls, for vertex animation"
+		) .. [[
 		#endif
 	]]
 end
