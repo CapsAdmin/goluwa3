@@ -15,6 +15,19 @@ ut_material.MICRO_DETAIL_ROUGHNESS = 0.2
 ut_material.CUTOUT_ALPHA_REF = 96
 ut_material.SPECULAR_CAVITY = 0.8
 ut_material.DETAIL_FAMILIES = {metal = true, wood = true, stone = true, rock = true}
+ut_material.LAMP_PATTERNS = {"light", "lite", "lamp", "bulb"}
+ut_material.LAMP_IGNORED_WORDS = {
+	"lightning",
+	"highlight",
+	"flight",
+	"lighting",
+	"lightshadow",
+	"lightband",
+	"spotlight",
+	"lightcast",
+	"lightstreak",
+}
+ut_material.LAMP_BRIGHT_SHARE = 0.02
 ut_material.LIGHT_SHAFT_PATTERNS = {
 	"lightcone",
 	"light_cone",
@@ -200,7 +213,39 @@ function ut_material.Describe(pkg, export)
 	desc.vsize = desc.vsize or ut_material.DEFAULT_SIZE
 	desc.family = ut_material.FindFamily(desc)
 	desc.light_shaft = ut_material.IsLightShaft(desc)
+	desc.lamp = ut_material.IsLamp(desc)
 	return desc
+end
+
+-- a lamp face painted bright without self illumination (UE2 lit it with lights placed next to it): its bright texels
+-- emit
+function ut_material.IsLamp(desc)
+	if
+		desc.emissive or
+		desc.unlit or
+		not desc.texture or
+		desc.blending == "additive" or
+		desc.blending == "translucent" or
+		desc.blending == "modulate"
+	then
+		return false
+	end
+
+	local names = (
+		desc.name .. " " .. desc.texture.pkg:GetObjectPath(desc.texture.export.index)
+	):lower()
+
+	for _, word in ipairs(ut_material.LAMP_IGNORED_WORDS) do
+		names = names:gsub(word, "")
+	end
+
+	for _, pattern in ipairs(ut_material.LAMP_PATTERNS) do
+		if names:find(pattern, 1, true) then
+			return ut_texture.GetStats(desc.texture.pkg, desc.texture.export).bright >= ut_material.LAMP_BRIGHT_SHARE
+		end
+	end
+
+	return false
 end
 
 function ut_material.IsLightShaft(desc)

@@ -7,6 +7,8 @@ local ut_texture = import("lua/ut2004_loader/texture.lua")
 -- {combine = op, alpha = op, a = node, b = node, mask = node, invert, modulate} (Combiner.uc)
 local compose = {}
 compose.ROUGHNESS = 0.8
+compose.LAMP_GLOW_START = 0.35
+compose.LAMP_GLOW_FULL = 0.7
 compose.GLOSSY_ROUGHNESS = 0.25
 compose.MAX_SIZE = 2048
 local MAX_SLOTS = 8
@@ -213,7 +215,21 @@ function compose.Outputs(desc, uses_alpha)
 		)
 	end
 
-	if desc.emissive then
+	if desc.lamp then
+		local gen = new_generator()
+		local rgb = gen:Expr(desc.node, "uv") .. ".rgb"
+		out.emissive = gen:Draw(
+			desc.name .. ":lamp",
+			string.format(
+				"vec4(%s * smoothstep(%.3f, %.3f, dot(%s, vec3(0.2126, 0.7152, 0.0722))), 1.0)",
+				rgb,
+				compose.LAMP_GLOW_START,
+				compose.LAMP_GLOW_FULL,
+				rgb
+			),
+			true
+		)
+	elseif desc.emissive then
 		if is_plain(desc.emissive) and not desc.emissive_mask then
 			out.emissive = ut_texture.Load(desc.emissive.texture.pkg, desc.emissive.texture.export, true)
 		else

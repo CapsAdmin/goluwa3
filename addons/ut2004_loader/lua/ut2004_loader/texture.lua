@@ -5,6 +5,7 @@ local game = import("lua/ut2004_loader/game.lua")
 local ut_texture = {}
 -- the share of half transparent texels above which alpha is a soft layer (clouds, haze) rather than cut out shapes
 ut_texture.SOFT_ALPHA = 0.2
+ut_texture.BRIGHT_LUMINANCE = 0.5
 ut_texture.FORMATS = {
 	P8 = 0,
 	RGBA7 = 1,
@@ -207,6 +208,7 @@ do
 			covered_luminance = 0.5,
 			color = {0.5, 0.5, 0.5},
 			covered_color = {0.5, 0.5, 0.5},
+			bright = 0,
 		}
 
 		if DECODED_FORMATS[format] then
@@ -231,7 +233,7 @@ do
 					props.bMasked == true
 				)
 			local count = mip.width * mip.height
-			local sum, soft, weight = 0, 0, 0
+			local sum, soft, weight, bright = 0, 0, 0, 0
 			local all_r, all_g, all_b, r, g, b = 0, 0, 0, 0, 0, 0
 			local alpha_channel = ALPHA_FORMATS[format] and (format ~= F.P8 or props.bMasked)
 
@@ -248,9 +250,14 @@ do
 				if a > 127 then
 					r, g, b = r + tr, g + tg, b + tb
 					weight = weight + 1
+
+					if 0.2126 * tr + 0.7152 * tg + 0.0722 * tb > ut_texture.BRIGHT_LUMINANCE then
+						bright = bright + 1
+					end
 				end
 			end
 
+			stats.bright = bright / count
 			stats.coverage = sum / (count * 255)
 			stats.soft = soft / count
 			stats.has_alpha = stats.coverage < 0.999
