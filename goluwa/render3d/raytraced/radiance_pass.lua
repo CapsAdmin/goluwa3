@@ -1686,7 +1686,7 @@ local function pass_trace()
 
 					bool diffuse_hit = trace_scene_hit(origin, dir, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
 
-					if (air_grid_ray_crosses_wall(origin, geometric_N, normalize(restir_data.camera_position - P), dir, t)) {
+					if (air_grid_ray_crosses_wall(origin, geometric_N, normalize(restir_data.camera_position - P), distance(restir_data.camera_position, P), dir, t)) {
 						flags &= ~RADIANCE_RAY_DIFFUSE;
 					} else if (diffuse_hit) {
 						flags |= RADIANCE_RAY_HIT;
@@ -1711,7 +1711,7 @@ local function pass_trace()
 				bool specular_traced = trace_scene_hit(specular.origin, specular.R, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
 
 				// a miss stores no distance, a negative one marks a ray that went out through a wall the air grid sealed
-				if (air_grid_ray_crosses_wall(specular.origin, specular.geometric_N, normalize(restir_data.camera_position - P), specular.R, t)) {
+				if (air_grid_ray_crosses_wall(specular.origin, specular.geometric_N, normalize(restir_data.camera_position - P), distance(restir_data.camera_position, P), specular.R, t)) {
 					t = -1.0;
 				} else if (specular_traced) {
 					flags |= RADIANCE_RAY_HIT;
@@ -3442,7 +3442,7 @@ local function pass_reflection_trace()
 				bool found = trace_scene_hit(specular.origin, specular.R, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
 				vec3 L;
 
-				if (air_grid_ray_crosses_wall(specular.origin, specular.geometric_N, normalize(restir_data.camera_position - P), specular.R, t)) {
+				if (air_grid_ray_crosses_wall(specular.origin, specular.geometric_N, normalize(restir_data.camera_position - P), distance(restir_data.camera_position, P), specular.R, t)) {
 					found = false;
 					t = SCENE_HIT_MAX_DISTANCE;
 					L = vec3(0.0);

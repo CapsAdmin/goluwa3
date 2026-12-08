@@ -414,7 +414,7 @@ local function pass_shade()
 
 				if (radiance_cache_data.light_transmittance != 0 || radiance_cache_data.medium_gi != 0) glass = get_optical_tint(origin, dir, t < 0.0 ? radiance_cache_data.radiance_cache_max_distance : t, t >= 0.0);
 
-				float wall = air_grid_ray_wall_distance(origin, vec3(0.0), vec3(0.0), dir, t < 0.0 ? radiance_cache_data.radiance_cache_max_distance : t);
+				float wall = air_grid_ray_wall_distance(origin, vec3(0.0), vec3(0.0), 0.0, dir, t < 0.0 ? radiance_cache_data.radiance_cache_max_distance : t);
 
 				if (wall >= 0.0) {
 					store_ray(pos, vec4(0.0, 0.0, 0.0, wall), vec3(0.0));
@@ -447,7 +447,7 @@ local function pass_shade()
 				float metallic = ray_hit_metallic(material, P, hit.y, hit.z);
 				hit_brdf brdf = hit_brdf_prepare(albedo, metallic, material.specular, clamp(ray_hit_roughness(material, P, hit.y, hit.z), 0.045, 1.0), material.diffuse_roughness, dot(N, -dir));
 				vec3 transmitted = ray_hit_transmission(material, P, hit.y, hit.z) * material.transmission_color * albedo * (1.0 - metallic);
-				bool sun_visible = hit.w != 0u && !air_grid_ray_crosses_wall(surface, N, -dir, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), 1e5);
+				bool sun_visible = hit.w != 0u && !air_grid_ray_crosses_wall(surface, N, -dir, t, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), 1e5);
 				vec3 local;
 				vec3 radiance = radiance_cache_direct_light(surface, N, -dir, brdf, transmitted, material.transmission_scattering, sun_visible, light_radius, u, local);
 

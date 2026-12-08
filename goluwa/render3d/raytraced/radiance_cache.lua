@@ -1259,7 +1259,7 @@ function radiance_cache.GetCommonGLSL()
 			int grid_level;
 			int grid_distance;
 			vec3 grid_air;
-			bool grid_reference = air_grid_available() && air_grid_reference(P, N, V, grid_level, grid_distance, grid_air);
+			bool grid_reference = air_grid_available() && air_grid_reference(P, N, V, radiance_cache_hit_distance >= 0.0 ? radiance_cache_hit_distance : 1e30, grid_level, grid_distance, grid_air);
 			int grid_air_distance = grid_reference ? air_grid_sky_distance(0, grid_air) : -1;
 			air_grid_start grid_start = air_grid_start(-1, 0, 0.0);
 
@@ -1497,7 +1497,7 @@ function radiance_cache.GetMediumGLSL()
 			int grid_level;
 			int grid_distance;
 			vec3 grid_air;
-			bool grid_reference = air_grid_available() && air_grid_reference(P, vec3(0.0), vec3(0.0), grid_level, grid_distance, grid_air);
+			bool grid_reference = air_grid_available() && air_grid_reference(P, vec3(0.0), vec3(0.0), 0.0, grid_level, grid_distance, grid_air);
 			int grid_air_distance = grid_reference ? air_grid_sky_distance(0, grid_air) : -1;
 			air_grid_start grid_start = air_grid_start(-1, 0, 0.0);
 

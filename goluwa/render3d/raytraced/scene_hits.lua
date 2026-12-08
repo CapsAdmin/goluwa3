@@ -514,7 +514,7 @@ function scene_hits.GetGLSL(block_name, shared)
 
 			if (sun_NoL <= 0.0 && transmission > 0.0) sun_through = scene_hit_back_light_origin(material, P, hit_N, sun_L, back_surface, body_depth, body_walled, sun_surface);
 
-			if (RT_HIT_SUN != 0 && (sun_NoL > 0.0 || (transmission > 0.0 && sun_through != vec3(0.0))) && !air_grid_ray_crosses_wall(sun_surface, sun_NoL > 0.0 ? hit_N : -hit_N, -dir, sun_L, SCENE_HIT_MAX_DISTANCE)
+			if (RT_HIT_SUN != 0 && (sun_NoL > 0.0 || (transmission > 0.0 && sun_through != vec3(0.0))) && !air_grid_ray_crosses_wall(sun_surface, sun_NoL > 0.0 ? hit_N : -hit_N, -dir, t, sun_L, SCENE_HIT_MAX_DISTANCE)
 				#ifndef SCENE_HIT_DEFER_SUN_SHADOW
 				&& (RT_HIT_SHADOWS == 0 || scene_hit_visible(sun_surface, sun_L, SCENE_HIT_MAX_DISTANCE))
 				#endif

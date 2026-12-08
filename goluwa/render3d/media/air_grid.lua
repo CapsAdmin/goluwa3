@@ -885,11 +885,12 @@ function air_grid.GetGLSL(block_name)
 		}
 
 		// the air a surface point a with normal n is in, seen along v (toward the camera or back along the ray that
-		// found it), or a point in air with both zero. v sees the point through air, so the air is looked for
-		// along it first: the normal can point through a floor a sphere rests on, or into the other wall in a
-		// corner. false when the grid cannot tell
-		bool air_grid_reference(vec3 a, vec3 n, vec3 v, out int level, out int d, out vec3 p) {
+		// found it), or a point in air with both zero. v sees the point through air for reach (the hit distance
+		// back along a ray), so the air is looked for along it first: the normal can point through a floor a sphere
+		// rests on, or into the other wall in a corner. false when the grid cannot tell
+		bool air_grid_reference(vec3 a, vec3 n, vec3 v, float reach, out int level, out int d, out vec3 p) {
 			vec3 first = v != vec3(0.0) ? v : n;
+			float first_reach = v != vec3(0.0) ? reach : 1e30;
 
 			for (level = 0; level < AIR_GRID_LEVELS; level++) {
 				float fc = air_grid_field_cell(level);
@@ -898,7 +899,9 @@ function air_grid.GetGLSL(block_name)
 
 				if (d < 0) continue;
 
-				for (int k = 2; k <= 3 && d == AIR_GRID_SOLID; k++) {
+				if (fc > first_reach) d = AIR_GRID_SOLID;
+
+				for (int k = 2; k <= 3 && d == AIR_GRID_SOLID && float(k) * fc <= first_reach; k++) {
 					p = a + first * (float(k) * fc);
 					d = air_grid_sky_distance(level, p);
 				}
@@ -972,8 +975,8 @@ function air_grid.GetGLSL(block_name)
 
 		// where the distance from open sky jumps by more along a ray than the ray travelled, the ray went through
 		// a wall the grid has sealed: a crack between meshes the ray tracer let it through. returns how far along
-		// the ray the jump was found, or -1. a, n and v as for air_grid_reference
-		float air_grid_ray_wall_distance(vec3 a, vec3 n, vec3 v, vec3 dir, float len) {
+		// the ray the jump was found, or -1. a, n, v and v_reach as a, n, v and reach of air_grid_reference
+		float air_grid_ray_wall_distance(vec3 a, vec3 n, vec3 v, float v_reach, vec3 dir, float len) {
 			if ($B.air_grid_ray_check == 0) return -1.0;
 
 			int level;
@@ -981,7 +984,7 @@ function air_grid.GetGLSL(block_name)
 			vec3 start;
 
 			// light leaking out of enclosed air is the problem, a ray from open air has nothing to leak into
-			if (!air_grid_reference(a, n, v, level, previous, start) || previous == 0) return -1.0;
+			if (!air_grid_reference(a, n, v, v_reach, level, previous, start) || previous == 0) return -1.0;
 
 			float fc = air_grid_field_cell(level);
 			vec3 previous_p = start;
@@ -1024,8 +1027,8 @@ function air_grid.GetGLSL(block_name)
 			return -1.0;
 		}
 
-		bool air_grid_ray_crosses_wall(vec3 a, vec3 n, vec3 v, vec3 dir, float len) {
-			return air_grid_ray_wall_distance(a, n, v, dir, len) >= 0.0;
+		bool air_grid_ray_crosses_wall(vec3 a, vec3 n, vec3 v, float v_reach, vec3 dir, float len) {
+			return air_grid_ray_wall_distance(a, n, v, v_reach, dir, len) >= 0.0;
 		}
 
 		// -1 when the brick is not built, 0 air, 1 solid

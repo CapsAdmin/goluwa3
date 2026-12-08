@@ -643,7 +643,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 				#ifdef AIR_GRID_GLSL
 				// the sun reached through a wall the air grid sealed, a crack between meshes the shadow map and rays let it through
-				if (type == 0 && shadow_factor > 0.0 && air_grid_ray_crosses_wall(s.world_pos, shadow_N, s.V, L, 1e5)) shadow_factor = 0.0;
+				if (type == 0 && shadow_factor > 0.0 && air_grid_ray_crosses_wall(s.world_pos, shadow_N, s.V, distance(s.world_pos, ]] .. block_name .. [[.camera_position), L, 1e5)) shadow_factor = 0.0;
 				#endif
 
 				#ifdef SHADOW_SCREEN_SPACE
