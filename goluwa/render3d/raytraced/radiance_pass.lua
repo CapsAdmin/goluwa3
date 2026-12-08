@@ -539,6 +539,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 			vec3 sum = vec3(0.0);
 			ivec2 nearest = clamp(ivec2(floor(centre)), ivec2(0), gsize - 1);
 			bool centre_on_plane = false;
+			bool behind_other = false;
 
 			for (int i = 0; i < 4; i++) {
 				ivec2 q = clamp(base + ivec2(i & 1, i >> 1), ivec2(0), gsize - 1);
@@ -547,8 +548,12 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 				if (q_depth <= 0.0) continue;
 
 				vec3 Q = get_world_pos((vec2(q) + 0.5) / vec2(gsize), q_depth);
+				vec3 q_G = restir_geometric_normal(q, Q);
 
-				if (abs(dot(Q - P, face)) > tolerance || dot(restir_geometric_normal(q, Q), G) < 0.9) continue;
+				if (abs(dot(Q - P, face)) > tolerance || dot(q_G, G) < 0.9) {
+					behind_other = behind_other || dot(P - Q, q_G) < 0.0;
+					continue;
+				}
 
 				centre_on_plane = centre_on_plane || q == nearest;
 				sum += normalize(gbuffer_normal(q)) * (((i & 1) == 1 ? f.x : 1.0 - f.x) * ((i >> 1) == 1 ? f.y : 1.0 - f.y) + 1e-4);
@@ -556,8 +561,9 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 
 			if (dot(sum, sum) > 0.0) N = normalize(sum);
 
-			// the pixel under the centre is on another surface (the other wall of an inside corner): the plane carried there runs behind it, out of the room
-			if (!centre_on_plane) P = pixel_P;
+			// the pixel under the centre is on another surface (the other wall of an inside corner), or the plane carried there runs behind a neighbouring
+			// surface (a sphere's tangent plane under the floor it sinks into): it is out of the room
+			if (!centre_on_plane || behind_other) P = pixel_P;
 		}
 
 		view_depth = -(restir_data.view * vec4(P, 1.0)).z;
