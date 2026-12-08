@@ -1,5 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
-local RigidBody = import("goluwa/physics/rigid_body.lua")
+local physics = import("goluwa/physics.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
 local raycast = RENDER_3D and import("goluwa/render3d/core/raycast.lua")
 local U = import("goluwa/static_world/units.lua").meters
@@ -65,6 +65,8 @@ function targeting.Clear()
 	target = nil
 end
 
+local nearby_bodies = {}
+
 local function get_visible_offset(body, owner, from)
 	if not is_valid_target(body, owner) then return end
 
@@ -83,7 +85,7 @@ function targeting.Find(owner, from, camera_rotation)
 	local right = camera_rotation:VecMul(RIGHT)
 	local found = {}
 
-	for _, body in ipairs(RigidBody.Instances) do
+	for _, body in ipairs(physics.QueryBodiesInRadius(from, MAX_DISTANCE, nearby_bodies)) do
 		local to_body = get_visible_offset(body, owner, from)
 
 		if to_body then
@@ -99,7 +101,7 @@ function targeting.Find(owner, from, camera_rotation)
 end
 
 function targeting.HasAny(owner, from)
-	for _, body in ipairs(RigidBody.Instances) do
+	for _, body in ipairs(physics.QueryBodiesInRadius(from, MAX_DISTANCE, nearby_bodies)) do
 		if get_visible_offset(body, owner, from) then return true end
 	end
 

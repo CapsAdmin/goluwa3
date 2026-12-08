@@ -1,5 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
-local RigidBody = import("goluwa/physics/rigid_body.lua")
+local physics = import("goluwa/physics.lua")
 local damage = import("lua/damage.lua")
 local actors = import("lua/actors.lua")
 local explosions = {}
@@ -56,7 +56,7 @@ function explosions.Blast(info)
 
 	local own_body = inflictor and inflictor.rigid_body
 
-	for _, other in ipairs(RigidBody.Instances) do
+	for _, other in ipairs(physics.QueryBodiesInRadius(origin, radius)) do
 		if other ~= own_body and other:IsDynamic() and not other.Owner.health then
 			local offset = other:GetPosition() - origin
 			local distance = offset:GetLength()

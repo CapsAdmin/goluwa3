@@ -2,7 +2,6 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local physics = import("goluwa/physics.lua")
-local RigidBody = import("goluwa/physics/rigid_body.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
@@ -10,6 +9,7 @@ local input = import("goluwa/input.lua")
 local raycast = RENDER_3D and import("goluwa/render3d/core/raycast.lua")
 local render3d = RENDER_3D and import("goluwa/render3d/render3d.lua")
 local U = import("goluwa/static_world/units.lua").meters
+local nearby_bodies = {}
 local UP = orientation.UP_VECTOR
 local FORWARD = orientation.FORWARD_VECTOR
 local AIM_DISTANCE = 1000
@@ -621,7 +621,7 @@ function third_person.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt
 		local count = 0
 		local radius = s.target_radius
 
-		for _, body in ipairs(RigidBody.Instances) do
+		for _, body in ipairs(physics.QueryBodiesInRadius(pivot, radius, nearby_bodies)) do
 			local entity = body.Owner
 
 			if

@@ -1,4 +1,4 @@
-local RigidBody = import("goluwa/physics/rigid_body.lua")
+local physics = import("goluwa/physics.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local damage = import("lua/damage.lua")
 local actors = import("lua/actors.lua")
@@ -179,7 +179,7 @@ function slash.Strike(
 
 	if hit_world then hit_any = true end
 
-	for _, body in ipairs(RigidBody.Instances) do
+	for _, body in ipairs(physics.QueryBodiesInRadius(strike, range)) do
 		local owner = body.Owner
 
 		if
