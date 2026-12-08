@@ -24,6 +24,7 @@ The rigid body solver lives in `goluwa/physics/` (`physics.lua` the world and it
 - Rendering interpolates from `StepStartPosition/Rotation` with `InterpolationAlpha`. Anything reading the interpolated transform must run after physics and before `Render` (`LateUpdate`: camera, ui layout) or it jitters. Use the frame phases in `main.lua`, not `AddGlobalEvent` priorities, since a component global event takes its priority from the first component that registers it.
 - Drive kinematic bodies through their entity's `transform`, not `body.Position` (bodies are synced from the transform every step).
 - Removed bodies become NULL on the next update: check `body:IsValid()`.
+- `Sky` marks collision that closes a level where the sky is seen (UE2 fake backdrop surfaces): it blocks like any wall, and queries that ask whether a point sees the sky pass a filter that skips it.
 - Mark world bodies with `SetWorldGeometry(true)` so `RigidBody.WorldGeometryBodies` stays correct; `physics.RayCast` only sees world geometry unless `{IncludeRigidBodies = true}`.
 - A `rigid_body` is saved with a scene unless its `Shape`/`Shapes` were set from code (objects a scene cannot store).
 - Automatic mass is bounding box volume times `Density` (default 1, in kg/m^3), so content that gives no mass has to set `Density` (wood is about 500).
