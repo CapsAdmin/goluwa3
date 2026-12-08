@@ -268,7 +268,9 @@ local function get_pipeline(kind, format, edge, build)
 	pipelines[key] = pipelines[key] or
 		build(
 			STORAGE_FORMATS[format] or error("blur: no storage format for " .. format),
-			blur.GetEdgeDefine(edge)
+			blur.GetEdgeDefine(edge),
+			format,
+			edge
 		)
 	return pipelines[key]
 end
@@ -281,107 +283,98 @@ local function store_glsl(format)
 	return "#define BLUR_STORE(v) v\n"
 end
 
+local function build_down(storage_format, edge_define, format, edge)
+	return EasyPipelineCompute.New{
+		Name = "blur_down",
+		DescriptorSetCount = DESCRIPTOR_RING,
+		StorageImages = {{Name = "out_level", Format = storage_format, Access = "writeonly"}},
+		SampledImages = {{Name = "source"}},
+		Block = {{"lod", "float"}, {"exact", "vec2"}},
+		Write = function(self, block)
+			block.lod = self.blur_lod
+			block.exact[0] = self.blur_exact_x
+			block.exact[1] = self.blur_exact_y
+			return block
+		end,
+		Shader = edge_define .. store_glsl(format) .. blur.GLSL .. [[
+		void main() {
+			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+
+			if (any(greaterThanEqual(p, imageSize(out_level)))) return;
+
+			imageStore(out_level, p, BLUR_STORE(blur_downsample(source, compute.lod, p, compute.exact)));
+		}
+	]],
+	}
+end
+
 local function get_down_pipeline(format, edge)
-	return get_pipeline(
-		"down",
-		format,
-		edge,
-		function(storage_format, edge_define)
-			return EasyPipelineCompute.New{
-				Name = "blur_down",
-				DescriptorSetCount = DESCRIPTOR_RING,
-				StorageImages = {{Name = "out_level", Format = storage_format, Access = "writeonly"}},
-				SampledImages = {{Name = "source"}},
-				Block = {{"lod", "float"}, {"exact", "vec2"}},
-				Write = function(self, block)
-					block.lod = self.blur_lod
-					block.exact[0] = self.blur_exact_x
-					block.exact[1] = self.blur_exact_y
-					return block
-				end,
-				Shader = edge_define .. store_glsl(format) .. blur.GLSL .. [[
-				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+	return get_pipeline("down", format, edge, build_down)
+end
 
-					if (any(greaterThanEqual(p, imageSize(out_level)))) return;
+local function build_up(storage_format, edge_define, format, edge)
+	return EasyPipelineCompute.New{
+		Name = "blur_up",
+		DescriptorSetCount = DESCRIPTOR_RING,
+		StorageImages = {{Name = "out_level", Format = storage_format, Access = "writeonly"}},
+		SampledImages = {{Name = "level_tex"}, {Name = "coarse_tex"}, {Name = "weights_tex"}},
+		Block = {
+			{"weight", "vec4"},
+			{"coarse_exact", "vec2"},
+			{"level_lod", "float"},
+			{"coarse_lod", "float"},
+			{"weight_index", "int"},
+		},
+		Write = function(self, block)
+			for i = 0, 3 do
+				block.weight[i] = self.blur_weight[i + 1] or 0
+			end
 
-					imageStore(out_level, p, BLUR_STORE(blur_downsample(source, compute.lod, p, compute.exact)));
-				}
-			]],
-			}
-		end
-	)
+			block.coarse_exact[0] = self.blur_exact_x
+			block.coarse_exact[1] = self.blur_exact_y
+			block.level_lod = self.blur_level_lod
+			block.coarse_lod = self.blur_coarse_lod
+			block.weight_index = self.blur_weight_index
+			return block
+		end,
+		Shader = edge_define .. store_glsl(format) .. blur.GLSL .. [[
+		void main() {
+			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+
+			if (any(greaterThanEqual(p, imageSize(out_level)))) return;
+
+			vec4 weight = compute.weight_index >= 0 ? compute.weight * texelFetch(weights_tex, ivec2(compute.weight_index, 0), 0) : compute.weight;
+			vec4 result = weight * texelFetch(level_tex, p, int(compute.level_lod)) + blur_upsample(coarse_tex, compute.coarse_lod, p, compute.coarse_exact);
+			imageStore(out_level, p, BLUR_STORE(result));
+		}
+	]],
+	}
 end
 
 local function get_up_pipeline(format, edge)
-	return get_pipeline(
-		"up",
-		format,
-		edge,
-		function(storage_format, edge_define)
-			return EasyPipelineCompute.New{
-				Name = "blur_up",
-				DescriptorSetCount = DESCRIPTOR_RING,
-				StorageImages = {{Name = "out_level", Format = storage_format, Access = "writeonly"}},
-				SampledImages = {{Name = "level_tex"}, {Name = "coarse_tex"}, {Name = "weights_tex"}},
-				Block = {
-					{"weight", "vec4"},
-					{"coarse_exact", "vec2"},
-					{"level_lod", "float"},
-					{"coarse_lod", "float"},
-					{"weight_index", "int"},
-				},
-				Write = function(self, block)
-					for i = 0, 3 do
-						block.weight[i] = self.blur_weight[i + 1] or 0
-					end
+	return get_pipeline("up", format, edge, build_up)
+end
 
-					block.coarse_exact[0] = self.blur_exact_x
-					block.coarse_exact[1] = self.blur_exact_y
-					block.level_lod = self.blur_level_lod
-					block.coarse_lod = self.blur_coarse_lod
-					block.weight_index = self.blur_weight_index
-					return block
-				end,
-				Shader = edge_define .. store_glsl(format) .. blur.GLSL .. [[
-				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+local function build_copy(storage_format, edge_define, format, edge)
+	return EasyPipelineCompute.New{
+		Name = "blur_copy",
+		DescriptorSetCount = DESCRIPTOR_RING,
+		StorageImages = {{Name = "out_level", Format = storage_format, Access = "writeonly"}},
+		SampledImages = {{Name = "source"}},
+		Shader = store_glsl(format) .. [[
+			void main() {
+				ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 
-					if (any(greaterThanEqual(p, imageSize(out_level)))) return;
+				if (any(greaterThanEqual(p, imageSize(out_level)))) return;
 
-					vec4 weight = compute.weight_index >= 0 ? compute.weight * texelFetch(weights_tex, ivec2(compute.weight_index, 0), 0) : compute.weight;
-					vec4 result = weight * texelFetch(level_tex, p, int(compute.level_lod)) + blur_upsample(coarse_tex, compute.coarse_lod, p, compute.coarse_exact);
-					imageStore(out_level, p, BLUR_STORE(result));
-				}
-			]],
+				imageStore(out_level, p, BLUR_STORE(texelFetch(source, p, 0)));
 			}
-		end
-	)
+		]],
+	}
 end
 
 local function get_copy_pipeline(format)
-	return get_pipeline(
-		"copy",
-		format,
-		"clamp",
-		function(storage_format)
-			return EasyPipelineCompute.New{
-				Name = "blur_copy",
-				DescriptorSetCount = DESCRIPTOR_RING,
-				StorageImages = {{Name = "out_level", Format = storage_format, Access = "writeonly"}},
-				SampledImages = {{Name = "source"}},
-				Shader = store_glsl(format) .. [[
-					void main() {
-						ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-
-						if (any(greaterThanEqual(p, imageSize(out_level)))) return;
-
-						imageStore(out_level, p, BLUR_STORE(texelFetch(source, p, 0)));
-					}
-				]],
-			}
-		end
-	)
+	return get_pipeline("copy", format, "clamp", build_copy)
 end
 
 local far_block = {
@@ -420,133 +413,127 @@ local function write_far(self, block)
 	return block
 end
 
-local function get_far_pipelines(format, edge)
-	return get_pipeline(
-		"far",
-		format,
-		edge,
-		function(storage_format, edge_define)
-			return {
-				h = EasyPipelineCompute.New{
-					Name = "blur_far_h",
-					DescriptorSetCount = DESCRIPTOR_RING,
-					StorageImages = {{Name = "out_far", Format = "rgba16f", Access = "writeonly"}},
-					SampledImages = {{Name = "level_tex"}},
-					UniformBuffers = {{Name = "far_data", Block = far_block, Write = write_far}},
-					Shader = edge_define .. blur.GLSL .. [[
-					void main() {
-						ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-						int k = p.x / far_data.level_width;
-						int x = p.x - k * far_data.level_width;
+local function build_far(storage_format, edge_define, format, edge)
+	return {
+		h = EasyPipelineCompute.New{
+			Name = "blur_far_h",
+			DescriptorSetCount = DESCRIPTOR_RING,
+			StorageImages = {{Name = "out_far", Format = "rgba16f", Access = "writeonly"}},
+			SampledImages = {{Name = "level_tex"}},
+			UniformBuffers = {{Name = "far_data", Block = far_block, Write = write_far}},
+			Shader = edge_define .. blur.GLSL .. [[
+			void main() {
+				ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+				int k = p.x / far_data.level_width;
+				int x = p.x - k * far_data.level_width;
 
-						if (k >= far_data.count || p.y >= imageSize(out_far).y) return;
+				if (k >= far_data.count || p.y >= imageSize(out_far).y) return;
 
-						imageStore(out_far, p, blur_gaussian(level_tex, far_data.lod, vec2(x, p.y), far_data.exact, vec2(1.0, 0.0), far_data.far[k].a, far_data.cutoff));
-					}
-				]],
-				},
-				v = EasyPipelineCompute.New{
-					Name = "blur_far_v",
-					DescriptorSetCount = DESCRIPTOR_RING,
-					StorageImages = {{Name = "out_level", Format = storage_format, Access = "writeonly"}},
-					SampledImages = {{Name = "level_tex"}, {Name = "far_tex"}, {Name = "weights_tex"}},
-					UniformBuffers = {{Name = "far_data", Block = far_block, Write = write_far}},
-					Shader = "#define BLUR_EDGE_OUTER " .. blur.EDGE[edge] .. "\n#define BLUR_EDGE 1\n" .. store_glsl(format) .. blur.GLSL .. [[
-					vec2 far_edge_y(float y, float exact) {
-					#if BLUR_EDGE_OUTER == 0
-						float q = y + 0.5;
-						q -= 2.0 * exact * floor(q / (2.0 * exact));
-						return vec2(min(q, 2.0 * exact - q) - 0.5, 1.0);
-					#elif BLUR_EDGE_OUTER == 2
-						return vec2(y - exact * floor((y + 0.5) / exact), 1.0);
-					#elif BLUR_EDGE_OUTER == 3
-						return vec2(y, clamp(min(y + 1.0, exact - y), 0.0, 1.0));
-					#else
-						return vec2(y, 1.0);
-					#endif
-					}
-
-					vec4 far_read(float x, float y) {
-						vec2 e = far_edge_y(y, far_data.exact.y);
-						return e.y * textureLod(far_tex, (vec2(x, e.x) + 0.5) / vec2(textureSize(far_tex, 0)), 0.0);
-					}
-
-					void main() {
-						ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-
-						if (any(greaterThanEqual(p, imageSize(out_level)))) return;
-
-						bool textured = far_data.weight_index >= 0;
-						vec4 result = far_data.weight * (textured ? texelFetch(weights_tex, ivec2(far_data.weight_index, 0), 0) : vec4(1.0)) * texelFetch(level_tex, p, int(far_data.lod));
-
-						for (int k = 0; k < far_data.count; k++) {
-							float sigma = far_data.far[k].a;
-							int taps = int(ceil(far_data.cutoff * sigma));
-							float scale = -0.5 / (sigma * sigma);
-							float x = float(p.x + k * far_data.level_width);
-							vec4 sum = far_read(x, float(p.y));
-							float total = 1.0;
-
-							for (int j = 1; j <= taps; j += 2) {
-								float w0 = exp(scale * float(j * j));
-								float w1 = j < taps ? exp(scale * float((j + 1) * (j + 1))) : 0.0;
-								float w = w0 + w1;
-								float o = float(j) + w1 / w;
-								sum += w * (far_read(x, float(p.y) - o) + far_read(x, float(p.y) + o));
-								total += 2.0 * w;
-							}
-
-							vec3 weight = far_data.far[k].rgb * (textured ? texelFetch(weights_tex, ivec2(far_data.weight_index + 1 + k, 0), 0).rgb : vec3(1.0));
-							result += vec4(weight, 0.0) * sum / total;
-						}
-
-						imageStore(out_level, p, BLUR_STORE(result));
-					}
-				]],
-				},
+				imageStore(out_far, p, blur_gaussian(level_tex, far_data.lod, vec2(x, p.y), far_data.exact, vec2(1.0, 0.0), far_data.far[k].a, far_data.cutoff));
 			}
-		end
-	)
+		]],
+		},
+		v = EasyPipelineCompute.New{
+			Name = "blur_far_v",
+			DescriptorSetCount = DESCRIPTOR_RING,
+			StorageImages = {{Name = "out_level", Format = storage_format, Access = "writeonly"}},
+			SampledImages = {{Name = "level_tex"}, {Name = "far_tex"}, {Name = "weights_tex"}},
+			UniformBuffers = {{Name = "far_data", Block = far_block, Write = write_far}},
+			Shader = "#define BLUR_EDGE_OUTER " .. blur.EDGE[edge] .. "\n#define BLUR_EDGE 1\n" .. store_glsl(format) .. blur.GLSL .. [[
+			vec2 far_edge_y(float y, float exact) {
+			#if BLUR_EDGE_OUTER == 0
+				float q = y + 0.5;
+				q -= 2.0 * exact * floor(q / (2.0 * exact));
+				return vec2(min(q, 2.0 * exact - q) - 0.5, 1.0);
+			#elif BLUR_EDGE_OUTER == 2
+				return vec2(y - exact * floor((y + 0.5) / exact), 1.0);
+			#elif BLUR_EDGE_OUTER == 3
+				return vec2(y, clamp(min(y + 1.0, exact - y), 0.0, 1.0));
+			#else
+				return vec2(y, 1.0);
+			#endif
+			}
+
+			vec4 far_read(float x, float y) {
+				vec2 e = far_edge_y(y, far_data.exact.y);
+				return e.y * textureLod(far_tex, (vec2(x, e.x) + 0.5) / vec2(textureSize(far_tex, 0)), 0.0);
+			}
+
+			void main() {
+				ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+
+				if (any(greaterThanEqual(p, imageSize(out_level)))) return;
+
+				bool textured = far_data.weight_index >= 0;
+				vec4 result = far_data.weight * (textured ? texelFetch(weights_tex, ivec2(far_data.weight_index, 0), 0) : vec4(1.0)) * texelFetch(level_tex, p, int(far_data.lod));
+
+				for (int k = 0; k < far_data.count; k++) {
+					float sigma = far_data.far[k].a;
+					int taps = int(ceil(far_data.cutoff * sigma));
+					float scale = -0.5 / (sigma * sigma);
+					float x = float(p.x + k * far_data.level_width);
+					vec4 sum = far_read(x, float(p.y));
+					float total = 1.0;
+
+					for (int j = 1; j <= taps; j += 2) {
+						float w0 = exp(scale * float(j * j));
+						float w1 = j < taps ? exp(scale * float((j + 1) * (j + 1))) : 0.0;
+						float w = w0 + w1;
+						float o = float(j) + w1 / w;
+						sum += w * (far_read(x, float(p.y) - o) + far_read(x, float(p.y) + o));
+						total += 2.0 * w;
+					}
+
+					vec3 weight = far_data.far[k].rgb * (textured ? texelFetch(weights_tex, ivec2(far_data.weight_index + 1 + k, 0), 0).rgb : vec3(1.0));
+					result += vec4(weight, 0.0) * sum / total;
+				}
+
+				imageStore(out_level, p, BLUR_STORE(result));
+			}
+		]],
+		},
+	}
+end
+
+local function get_far_pipelines(format, edge)
+	return get_pipeline("far", format, edge, build_far)
+end
+
+local function build_gaussian(storage_format, edge_define, format, edge)
+	return EasyPipelineCompute.New{
+		Name = "blur_gaussian",
+		DescriptorSetCount = DESCRIPTOR_RING,
+		StorageImages = {{Name = "out_tex", Format = storage_format, Access = "writeonly"}},
+		SampledImages = {{Name = "source"}},
+		Block = {
+			{"axis", "vec2"},
+			{"exact", "vec2"},
+			{"sigma", "float"},
+			{"lod", "float"},
+		},
+		Write = function(self, block)
+			block.axis[0] = self.blur_axis_x
+			block.axis[1] = self.blur_axis_y
+			block.exact[0] = self.blur_exact_x
+			block.exact[1] = self.blur_exact_y
+			block.sigma = self.blur_sigma
+			block.lod = self.blur_lod
+			return block
+		end,
+		Shader = edge_define .. store_glsl(format) .. blur.GLSL .. [[
+		void main() {
+			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+
+			if (any(greaterThanEqual(p, imageSize(out_tex)))) return;
+
+			imageStore(out_tex, p, BLUR_STORE(blur_gaussian(source, compute.lod, vec2(p), compute.exact, compute.axis, compute.sigma, ]] .. blur.FAR_CUTOFF .. [[.0)));
+		}
+	]],
+	}
 end
 
 local function get_gaussian_pipeline(format, edge)
-	return get_pipeline(
-		"gaussian",
-		format,
-		edge,
-		function(storage_format, edge_define)
-			return EasyPipelineCompute.New{
-				Name = "blur_gaussian",
-				DescriptorSetCount = DESCRIPTOR_RING,
-				StorageImages = {{Name = "out_tex", Format = storage_format, Access = "writeonly"}},
-				SampledImages = {{Name = "source"}},
-				Block = {
-					{"axis", "vec2"},
-					{"exact", "vec2"},
-					{"sigma", "float"},
-					{"lod", "float"},
-				},
-				Write = function(self, block)
-					block.axis[0] = self.blur_axis_x
-					block.axis[1] = self.blur_axis_y
-					block.exact[0] = self.blur_exact_x
-					block.exact[1] = self.blur_exact_y
-					block.sigma = self.blur_sigma
-					block.lod = self.blur_lod
-					return block
-				end,
-				Shader = edge_define .. store_glsl(format) .. blur.GLSL .. [[
-				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-
-					if (any(greaterThanEqual(p, imageSize(out_tex)))) return;
-
-					imageStore(out_tex, p, BLUR_STORE(blur_gaussian(source, compute.lod, vec2(p), compute.exact, compute.axis, compute.sigma, ]] .. blur.FAR_CUTOFF .. [[.0)));
-				}
-			]],
-			}
-		end
-	)
+	return get_pipeline("gaussian", format, edge, build_gaussian)
 end
 
 local function make_sampler(edge)
