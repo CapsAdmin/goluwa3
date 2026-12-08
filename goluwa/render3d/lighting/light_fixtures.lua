@@ -477,6 +477,42 @@ local function window(distance, range)
 	return w * w
 end
 
+-- the illuminance an existing light gives a surface d away at this cosine, through its own falloff (Source lights
+-- have constant and linear terms, so their lumens alone say little)
+local function old_illuminance(entry, d, cosine)
+	local light = entry.light
+	return light.Lumen / light:GetEmissionSolidAngle() * window(d, entry.range) / math.max(
+			light.SourceRadius ^ 2 + light.ConstantFalloff + d * (
+					light.LinearFalloff + d * light.QuadraticFalloff
+				),
+			0.0025
+		) * cosine
+end
+
+-- the flux of a plain inverse square light at an existing light's place that lights the surfaces around it the same,
+-- what lights with other falloffs are compared by
+local function equivalent_flux(entry)
+	if not entry.equivalent then
+		local on, nn = 0, 0
+
+		for i = 0, light_fixtures.CALIBRATION_RAYS - 1 do
+			local dir = fibonacci_direction(i, light_fixtures.CALIBRATION_RAYS)
+			local hit = physics.RayCast(entry.position, dir, entry.range)
+
+			if hit then
+				local cosine = math.abs(hit.normal:GetDot(dir))
+				local unit = cosine / (4 * math.pi) / (hit.distance ^ 2 + entry.light.SourceRadius ^ 2)
+				on = on + old_illuminance(entry, hit.distance, cosine) * unit
+				nn = nn + unit * unit
+			end
+		end
+
+		entry.equivalent = nn > 0 and on / nn or entry.light.Lumen
+	end
+
+	return entry.equivalent
+end
+
 -- the flux for lights at the emitters (sharing it by shares) that gives the surfaces the old lights of a group reached
 -- the light they gave them together, in the least squares sense (lights on two sides of a lamp post each light their
 -- side, fitted apart each would claim the whole lamp): surfaces only the old light reaches (the wall a lamp is set in)
@@ -508,9 +544,7 @@ local function calibrate(group, lights, shares)
 							is_visible(entry.position, p + n * light_fixtures.SURFACE_OFFSET, 0.05)
 						)
 					then
-						old = old + entry.light.Lumen / entry.light:GetEmissionSolidAngle() * window(d, entry.range) / (
-								d * d + entry.light.SourceRadius ^ 2
-							) * math.max(0, -n:GetDot(to / d))
+						old = old + old_illuminance(entry, d, math.max(0, -n:GetDot(to / d)))
 					end
 				end
 
@@ -727,10 +761,10 @@ function light_fixtures.Apply(options)
 			end
 
 			for i in ipairs(emitters) do
-				shares[i] = shares[i] + entry.light.Lumen * weights[i] / sum
+				shares[i] = shares[i] + equivalent_flux(entry) * weights[i] / sum
 			end
 
-			lumen = lumen + entry.light.Lumen
+			lumen = lumen + equivalent_flux(entry)
 		end
 
 		local targets, physical, existing = {}, 0, 0
@@ -742,9 +776,9 @@ function light_fixtures.Apply(options)
 			if
 				entry.kind == "fixture" and
 				entry.nearest_distance < light_fixtures.FIXTURE_DISTANCE and
-				entry.light.Lumen > fallback_lumen
+				equivalent_flux(entry) > fallback_lumen
 			then
-				fallback, fallback_lumen = entry.position, entry.light.Lumen
+				fallback, fallback_lumen = entry.position, equivalent_flux(entry)
 			end
 		end
 
@@ -795,7 +829,7 @@ function light_fixtures.Apply(options)
 				target.flux = target.flux + share
 
 				for _, entry in ipairs(group) do
-					local color, weight = entry.light.Color, share * entry.light.Lumen / lumen
+					local color, weight = entry.light.Color, share * equivalent_flux(entry) / lumen
 					target.color[1] = target.color[1] + color.r * weight
 					target.color[2] = target.color[2] + color.g * weight
 					target.color[3] = target.color[3] + color.b * weight
