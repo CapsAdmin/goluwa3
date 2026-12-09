@@ -18,6 +18,7 @@ local scene_rt = import("goluwa/render3d/scene/rt.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local sky_columns = import("goluwa/render3d/weather/sky_columns.lua")
 local snow_press = import("goluwa/render3d/weather/snow_press.lua")
+local bridge = import("goluwa/render3d/scene/bridge.lua")
 local snow_volume = {}
 -- snow as a volume in cascades of cells around the camera, sheared so its columns lean with the fall: the vegetation in
 -- each column and the first solid surface down it catch what reaches them along the fall (traced through the scene),
@@ -97,21 +98,27 @@ local function get_block()
 		{"blur_across", "int"},
 		{"capacity", "int"},
 		{"vertex_capacity", "int"},
+		{"snow", "int"},
 		unpack(snow_press.BLOCK),
 	}
 end
 
 local function write_block(self, block)
 	local cascade = params.cascade
-	block.field_a = state.field_a_address
-	block.field_b = state.field_b_address
-	block.vertices = cascade.vertex_buffer.buffer:GetDeviceAddress()
-	block.counter = state.counter_address
-	block.indices = cascade.index_buffer.buffer:GetDeviceAddress()
-	block.pool_indices = index_pool.GetBuffer():GetDeviceAddress() + index_pool.GetFirstIndex(cascade.index_buffer) * 4
+	block.snow = params.snow and 1 or 0
 	block.columns = cascade.columns_address
 	block.instances = instances.GetDataTable():GetAddress()
-	block.vegetation = state.vegetation_address
+
+	if params.snow then
+		block.field_a = state.field_a_address
+		block.field_b = state.field_b_address
+		block.vertices = cascade.vertex_buffer.buffer:GetDeviceAddress()
+		block.counter = state.counter_address
+		block.indices = cascade.index_buffer.buffer:GetDeviceAddress()
+		block.pool_indices = index_pool.GetBuffer():GetDeviceAddress() + index_pool.GetFirstIndex(cascade.index_buffer) * 4
+		block.vegetation = state.vegetation_address
+	end
+
 	block.origin[0], block.origin[1], block.origin[2] = cascade.origin[1], cascade.origin[2], cascade.origin[3]
 	surface_weather.precipitation_direction:CopyToFloatPointer(block.sky)
 	block.cell = cascade.cell
@@ -283,6 +290,8 @@ local function get_pipelines()
 		{x = 8, y = 8, z = 1},
 		[[
 			void pile(SnowField field, ivec3 at, float height) {
+				if (volume.snow == 0) return;
+
 				for (int k = 0; float(k) < height && at.y + k < N; k++) {
 					uint i = field_index(at + ivec3(0, k, 0));
 					vec2 v = unpackHalf2x16(field.v[i]);
@@ -337,6 +346,8 @@ local function get_pipelines()
 			// the column (world heights) is inside something from hi down to lo: those cells are full of it, partly
 			// where it starts or ends inside one
 			void fill_solid(SnowField field, ivec2 column, float hi, float lo) {
+				if (volume.snow == 0) return;
+
 				int top = min(int(floor(hi / volume.cell)) - volume.origin.y, N - 1);
 				int low = max(int(floor(lo / volume.cell)) - volume.origin.y, 0);
 
@@ -399,6 +410,8 @@ local function get_pipelines()
 			// judged in the world from the leaning columns either side, against gravity or, turned toward the falling
 			// snow, against the fall (wind packs snow onto a windward side), and no more than rises from its edge
 			void land(SnowField field, ivec2 column, float here, float reaching) {
+				if (volume.snow == 0) return;
+
 				float in_cells = here / volume.cell - float(volume.origin.y);
 				int y_surface = int(floor(in_cells));
 
@@ -427,9 +440,11 @@ local function get_pipelines()
 				SnowVegetation vegetation = SnowVegetation(volume.vegetation);
 				uint column_index = uint(column.y * N + column.x);
 
-				for (int y = 0; y < N; y++) field.v[field_index(ivec3(column.x, y, column.y))] = 0u;
+				if (volume.snow != 0) {
+					for (int y = 0; y < N; y++) field.v[field_index(ivec3(column.x, y, column.y))] = 0u;
 
-				vegetation.column[column_index] = 0u;
+					vegetation.column[column_index] = 0u;
+				}
 
 				float surface = height_at(column, -1e9);
 				vec2 xz = (vec2(volume.origin.xz + column) + 0.5) * volume.cell;
@@ -453,7 +468,7 @@ local function get_pipelines()
 
 					if (k < SNOW_CROSSINGS) columns.c[column_index].crossing[k] = hit;
 
-					if (y >= 0 && y < N) {
+					if (volume.snow != 0 && y >= 0 && y < N) {
 						ivec3 local_cell = ivec3(column.x, y, column.y);
 						float caught = exposure(unshear(vec3(xz.x, hit, xz.y)), 0.0) * volume.catch;
 						pile(field, local_cell, volume.depth_cells * caught * volume.loft);
@@ -868,16 +883,11 @@ end
 local function get_cascade(index)
 	if state.cascades[index] then return state.cascades[index] end
 
-	get_buffers()
 	local cascade = {
 		index = index,
 		cell = snow_volume.CASCADES[index],
 		origin = {0, 0, 0},
 	}
-	local reference = Polygon3D.VertexType(1)
-	reference[0].normal[1] = 1
-	reference[0].tangent[0] = 1
-	reference[0].tangent[3] = 1
 	cascade.columns = render.CreateBuffer{
 		byte_size = snow_volume.SIZE ^ 2 * ffi.sizeof(sky_columns.COLUMN_TYPE),
 		buffer_usage = {"storage_buffer", "shader_device_address", "transfer_src"},
@@ -885,6 +895,19 @@ local function get_cascade(index)
 		label = "snow_volume_columns",
 	}
 	cascade.columns_address = cascade.columns:GetDeviceAddress()
+	state.cascades[index] = cascade
+	return cascade
+end
+
+-- the field and the mesh, made the first time snow lies
+local function get_mesh(cascade)
+	if cascade.vertex_buffer then return end
+
+	get_buffers()
+	local reference = Polygon3D.VertexType(1)
+	reference[0].normal[1] = 1
+	reference[0].tangent[0] = 1
+	reference[0].tangent[3] = 1
 	cascade.vertex_buffer = VertexBuffer.New(
 		snow_volume.VERTEX_CAPACITY,
 		vertex_layout.GetAttributes(0, "core"),
@@ -905,7 +928,7 @@ local function get_cascade(index)
 		AABB(0, 0, 0, 0, 0, 0),
 		vertex_layout.GetUniformExtras(reference, 1)
 	)
-	cascade.entity = Entity.New{Name = "snow_volume_" .. index, Parent = Entity.World}
+	cascade.entity = Entity.New{Name = "snow_volume_" .. cascade.index, Parent = Entity.World}
 	cascade.entity:AddComponent("transform")
 	cascade.visual = cascade.entity:AddComponent("visual")
 	cascade.visual:SetCastShadows(false)
@@ -915,8 +938,6 @@ local function get_cascade(index)
 	local primitive_entity = Entity.New{Name = "snow_volume_primitive", Parent = cascade.entity}
 	primitive_entity:AddComponent("transform")
 	cascade.primitive = primitive_entity:AddComponent("visual_primitive")
-	state.cascades[index] = cascade
-	return cascade
 end
 
 -- the height of the ground under the camera, read back from the coarsest cascade's columns a few frames after it is
@@ -985,7 +1006,8 @@ local function dispatch(cmd, pipeline, x, y)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 end
 
-local function build(cmd, tlas, cascade)
+-- the columns, and with snow the field and the mesh from them
+local function build(cmd, tlas, cascade, snow)
 	local pipelines = get_pipelines()
 	-- earlier frames may still be drawing the vertices this clears and fills
 	cmd:PipelineBarrier{
@@ -994,6 +1016,7 @@ local function build(cmd, tlas, cascade)
 		memoryBarrier = true,
 	}
 	params.cascade = cascade
+	params.snow = snow
 	params.pass = 0
 	params.slot = ((render.GetCurrentFrame() or 1) - 1) % get_frame_span() + 1
 	local columns = math.ceil(snow_volume.SIZE / 8)
@@ -1001,10 +1024,22 @@ local function build(cmd, tlas, cascade)
 	gpu_timing.BeginScope(cmd, "snow_volume", "lighting")
 	pipelines.surface:UpdateDescriptorSet("acceleration_structure_khr", params.slot, 0, 0, tlas)
 	pipelines.pile:UpdateDescriptorSet("acceleration_structure_khr", params.slot, 0, 0, tlas)
-	pipelines.support:BindStorageImage(cmd, params.slot, "press_map", snow_press.GetTexture())
-	pipelines.vertices:BindStorageImage(cmd, params.slot, "press_map", snow_press.GetTexture())
 	dispatch(cmd, pipelines.surface, columns, columns)
 	dispatch(cmd, pipelines.pile, columns, columns)
+	local sky = surface_weather.precipitation_direction
+
+	if not snow then
+		cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+		gpu_timing.EndScope(cmd, "snow_volume")
+
+		if cascade.visual then cascade.visual:SetVisible(false) end
+
+		sky_columns.SetCascade(cascade.index, cascade.columns_address, cascade.origin, cascade.cell, sky.x / sky.y, sky.z / sky.y, params.base)
+		return
+	end
+
+	pipelines.support:BindStorageImage(cmd, params.slot, "press_map", snow_press.GetTexture())
+	pipelines.vertices:BindStorageImage(cmd, params.slot, "press_map", snow_press.GetTexture())
 
 	for pass = 0, 2 do
 		params.pass = pass
@@ -1026,7 +1061,6 @@ local function build(cmd, tlas, cascade)
 	local aabb = cascade.polygon:GetAABB()
 	aabb.min_x, aabb.min_y, aabb.min_z = cascade.origin[1] * cell, cascade.origin[2] * cell, cascade.origin[3] * cell
 	aabb.max_x, aabb.max_y, aabb.max_z = aabb.min_x + size, aabb.min_y + size, aabb.min_z + size
-	local sky = surface_weather.precipitation_direction
 	local lean_x = math.abs(sky.x / sky.y) * math.max(math.abs(aabb.min_y - params.base), math.abs(aabb.max_y - params.base))
 	local lean_z = math.abs(sky.z / sky.y) * math.max(math.abs(aabb.min_y - params.base), math.abs(aabb.max_y - params.base))
 	aabb.min_x, aabb.max_x = aabb.min_x - lean_x, aabb.max_x + lean_x
@@ -1050,27 +1084,32 @@ local function build(cmd, tlas, cascade)
 	)
 end
 
+-- whether snow lies as a mesh; the columns run whenever the weather wants them (sky_columns.SetWanted)
 function snow_volume.IsActive()
 	return snow_volume.enabled:Get() and
 		render.GetDevice().ray_query_supported and
 		surface_weather.snow_depth > 0
 end
 
--- each cascade is rebuilt when it moves or the snow's depth changes, and every so often for what moved in the scene;
--- one cascade a frame, each at most every few frames
-snow_volume.REFRESH_FRAMES = 120
+-- each cascade is rebuilt when it moves, the snow's depth or the fall changes, or what stays still changed within it
+-- (the shelter dirty queue, which leaves out what moves); one cascade a frame, each at most every few frames
+snow_volume.MIN_FRAMES = 15
 
 local function update()
-	sky_columns.SetActive(snow_volume.IsActive())
+	local snow = snow_volume.IsActive()
+	local active = snow or sky_columns.IsWanted() and render.GetDevice().ray_query_supported
+	sky_columns.SetActive(active)
 
-	if not snow_volume.IsActive() then
+	if not snow then
 		for _, cascade in ipairs(state.cascades) do
-			cascade.visual:SetVisible(false)
+			if cascade.visual then cascade.visual:SetVisible(false) end
 		end
-
-		return
 	end
 
+	if not active then return end
+
+	state.dirty_queue = state.dirty_queue or bridge.CreateDirtyQueue(false, true)
+	local all, boxes = bridge.ConsumeDirty(state.dirty_queue)
 	sky_columns.SetLayout(#snow_volume.CASCADES, snow_volume.SIZE, 1 - snow_volume.CATCH)
 	local camera = render3d.GetCamera():GetPosition()
 	local frame = render.frame_serial
@@ -1087,18 +1126,31 @@ local function update()
 		cascade.origin[1] = cascade_origin(cell, camera.x)
 		cascade.origin[2] = cascade_origin(cell, ground and math.min(camera.y, ground + size * 0.25) or camera.y)
 		cascade.origin[3] = cascade_origin(cell, camera.z)
+
+		if all then cascade.stale = true end
+
+		for _, box in ipairs(boxes) do
+			local lean = size
+			local x0, z0 = cascade.origin[1] * cell - lean, cascade.origin[3] * cell - lean
+
+			if box[1] < x0 + size + lean * 2 and box[4] > x0 and box[3] < z0 + size + lean * 2 and box[6] > z0 then
+				cascade.stale = true
+			end
+		end
 	end
 
 	params.top = math.max((state.cascades[count].origin[2] + snow_volume.SIZE) * coarsest, camera.y + snow_volume.ABOVE_CAMERA)
 
-	if not snow_press.GetTexture() then return end
+	if snow then
+		if not snow_press.GetTexture() then return end
 
-	snow_press.Flush(render.GetCommandBuffer())
+		snow_press.Flush(render.GetCommandBuffer())
 
-	-- what was pressed is put into the cascades fine enough to show a print (in coarser cells it is smaller than one)
-	if snow_press.ConsumeDirty() then
-		for _, cascade in ipairs(state.cascades) do
-			if cascade.cell <= snow_volume.PRESS_CELL then cascade.pressed = true end
+		-- what was pressed is put into the cascades fine enough to show a print (in coarser cells it is smaller than one)
+		if snow_press.ConsumeDirty() then
+			for _, cascade in ipairs(state.cascades) do
+				if cascade.cell <= snow_volume.PRESS_CELL then cascade.stale = true end
+			end
 		end
 	end
 
@@ -1107,17 +1159,20 @@ local function update()
 		local cascade = state.cascades[index]
 		local sky = surface_weather.precipitation_direction
 		-- the index pool copies only its cpu side when it grows, so the indices written into it are rewritten then
-		local key = table.concat(cascade.origin, " ") .. " " .. surface_weather.snow_depth .. string.format(" %.2f %.2f ", sky.x, sky.z) .. tostring(index_pool.GetBuffer():GetDeviceAddress())
+		local key = table.concat(cascade.origin, " ") .. string.format(" %.2f %.2f ", sky.x, sky.z) .. (
+				snow and
+				surface_weather.snow_depth .. " " .. tostring(index_pool.GetBuffer():GetDeviceAddress()) or
+				"columns"
+			)
 
 		if
 			not (
 				cascade.frame and
-				frame - cascade.frame < 15
+				frame - cascade.frame < snow_volume.MIN_FRAMES
 			) and
 			(
 				key ~= cascade.key or
-				cascade.pressed or
-				frame - cascade.frame >= snow_volume.REFRESH_FRAMES
+				cascade.stale
 			)
 		then
 			local cmd = render.GetCommandBuffer()
@@ -1125,10 +1180,12 @@ local function update()
 
 			if not tlas then return end
 
+			if snow then get_mesh(cascade) end
+
 			cascade.key = key
 			cascade.frame = frame
-			cascade.pressed = nil
-			build(cmd, tlas, cascade)
+			cascade.stale = nil
+			build(cmd, tlas, cascade, snow)
 
 			if index == count then request_ground(cmd, cascade, frame) end
 

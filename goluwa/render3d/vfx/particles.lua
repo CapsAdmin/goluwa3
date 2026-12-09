@@ -17,6 +17,7 @@ local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local medium_lighting = import("goluwa/render3d/media/medium_lighting.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
+local sky_columns = import("goluwa/render3d/weather/sky_columns.lua")
 local hit = import("goluwa/render3d/scene/hit.lua")
 local rt = import("goluwa/render3d/scene/rt.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
@@ -33,7 +34,7 @@ local BINDING_LIGHT_GRID = 4
 local BINDING_TLAS = 20
 local BINDING_HIT = 21
 local BINDING_OPTICAL = BINDING_HIT + hit.BINDING_COUNT
-local COLLISION_MODES = {shelter_map = 1, scene_depth = 2, rays = 3, per_particle = 4}
+local COLLISION_MODES = {sky = 1, scene_depth = 2, rays = 3, per_particle = 4}
 local PARTICLE_BYTES = 96
 particles.MAX_SPRITE_TEXTURES = 16
 particles.systems = {}
@@ -283,51 +284,27 @@ function particles.GetParticleGLSL()
 end
 
 function particles.GetCollisionGLSL()
-	return [[
+	return sky_columns.GetGLSL() .. [[
 
 		vec3 particle_previous;
 
-		bool particle_probe_shelter_map(vec3 pos, out vec3 surface, out vec3 normal) {
-			surface = pos;
-			normal = vec3(0.0, 1.0, 0.0);
-
-			if (particle_data.shelter_texture == -1) return false;
-
-			mat4 m = particle_data.shelter_matrix;
-			vec4 light_space_pos = m * vec4(pos, 1.0);
-			vec3 coords = light_space_pos.xyz / light_space_pos.w;
-			coords.xy = coords.xy * 0.5 + 0.5;
-
-			if (any(lessThan(coords, vec3(0.0))) || any(greaterThan(coords, vec3(1.0)))) return false;
-
-			vec3 gradient = vec3(m[0].z, m[1].z, m[2].z);
-			float stored = textureLod(TEXTURE(particle_data.shelter_texture), coords.xy, 0.0).r;
-
-			if (stored >= coords.z - 0.05 * length(gradient)) return false;
-
-			surface = pos - gradient * ((coords.z - stored) / dot(gradient, gradient));
-			normal = -normalize(gradient);
-			return true;
+		// whether pos lies under the topmost surface along the fall (the sky columns), and where the fall through it meets
+		// that surface
+		bool particle_probe_sky(vec3 pos, out vec3 surface, out vec3 normal) {
+			return sky_columns_surface(particle_data.sky_columns, pos, surface, normal) && surface.y > pos.y + 0.05;
 		}
 
 		// the share of particles falling with this spread (sideways metres per metre fallen) that reach pos through open
-		// sky: the shelter map tested on a disc across the fall, as wide as the drift over the distance pos is below the
+		// sky: the sky columns tested on a disc across the fall, as wide as the drift over the distance pos is below the
 		// surface that shelters it plus base_radius, turned by seed
-		float particle_shelter_open(vec3 pos, float spread, float base_radius, float seed) {
-			if (particle_data.shelter_texture == -1) return 1.0;
+		float particle_sky_open(vec3 pos, float spread, float base_radius, float seed) {
+			vec3 surface;
+			vec3 normal;
 
-			mat4 m = particle_data.shelter_matrix;
-			vec4 light_space_pos = m * vec4(pos, 1.0);
-			vec3 coords = light_space_pos.xyz / light_space_pos.w;
-			coords.xy = coords.xy * 0.5 + 0.5;
+			if (!sky_columns_surface(particle_data.sky_columns, pos, surface, normal)) return 1.0;
 
-			if (any(lessThan(coords, vec3(0.0))) || any(greaterThan(coords, vec3(1.0)))) return 1.0;
-
-			vec3 gradient = vec3(m[0].z, m[1].z, m[2].z);
-			float per_meter = length(gradient);
-			float below = (coords.z - textureLod(TEXTURE(particle_data.shelter_texture), coords.xy, 0.0).r) / per_meter;
-			float radius = min(spread * max(below, 0.0) + base_radius, 8.0);
-			vec3 fall = gradient / per_meter;
+			float radius = min(spread * max(surface.y - pos.y, 0.0) + base_radius, 8.0);
+			vec3 fall = particle_data.precipitation_direction;
 			vec3 side = normalize(cross(fall, abs(fall.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
 			vec3 other = cross(fall, side);
 			float open = 0.0;
@@ -335,9 +312,7 @@ function particles.GetCollisionGLSL()
 			for (int i = 0; i < 8; i++) {
 				float r = sqrt((float(i) + 0.5) / 8.0) * radius;
 				float angle = float(i) * 2.3999632 + seed * 6.2831853;
-				vec4 tap = m * vec4(pos + (side * cos(angle) + other * sin(angle)) * r, 1.0);
-				vec2 uv = tap.xy / tap.w * 0.5 + 0.5;
-				open += textureLod(TEXTURE(particle_data.shelter_texture), uv, 0.0).r >= coords.z - 0.05 * per_meter ? 1.0 : 0.0;
+				open += particle_probe_sky(pos + (side * cos(angle) + other * sin(angle)) * r, surface, normal) ? 0.0 : 1.0;
 			}
 
 			return open / 8.0;
@@ -396,7 +371,7 @@ function particles.GetCollisionGLSL()
 				vec3 surface_normal;
 
 				// only a step that crossed the surface hits it: one that drifts in under a roof from the side is not on it
-				return !particle_probe_shelter_map(a, surface, surface_normal) && particle_probe_shelter_map(b, hit, normal) && distance(b, hit) <= distance(a, b) + 0.05;
+				return !particle_probe_sky(a, surface, surface_normal) && particle_probe_sky(b, hit, normal) && distance(b, hit) <= distance(a, b) + 0.05;
 			}
 
 			if (mode == 2) return particle_trace_scene_depth(a, b, hit, normal);

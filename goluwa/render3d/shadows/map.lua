@@ -1662,7 +1662,7 @@ function ShadowMap:SetLightSource(entity)
 	self.last_rotation = nil
 end
 
--- policy.static_only: the map shows only what stays still (shelter from rain and snow), so what moves is left out and
+-- policy.static_only: the map shows only what stays still (the ground runoff flows over), so what moves is left out and
 -- redraws it only when it starts moving or settles
 function ShadowMap:SetUpdatePolicy(policy)
 	self.policy = policy or {}
@@ -1694,7 +1694,6 @@ pvars.EndGroup()
 function ShadowMap:IsEnabled()
 	return self.enabled and
 		(
-			self.role == "shelter" or
 			self.role == "runoff" or
 			shadows:Get()
 		)

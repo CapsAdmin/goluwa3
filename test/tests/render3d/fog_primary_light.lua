@@ -76,7 +76,6 @@ T.Test3D("Graphics render3d fog and ambient do not depend on whether the sun or 
 	local with_sun = fog_luminance(draw, false)
 	local with_moon = fog_luminance(draw, true)
 	weather.light:Remove()
-	weather.shelter_caster:Remove()
 	weather.runoff_caster:Remove()
 	weather.light = nil
 	print("PRIMARY", with_sun, with_moon)

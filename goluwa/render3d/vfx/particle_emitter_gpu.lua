@@ -15,7 +15,7 @@ local next_uid = 1
 local high_water = 0
 local last_sync_frame
 local SHAPES = {point = 0, sphere = 1, cone = 2, box = 3, disc = 4}
-local COLLISIONS = {none = 0, shelter_map = 1, scene_depth = 2, rays = 3}
+local COLLISIONS = {none = 0, sky = 1, scene_depth = 2, rays = 3}
 local ON_HIT = {bounce = 0, stick = 1, kill = 2}
 local ORIENTATIONS = {screen = 0, ground = 1}
 local SAMPLES = particle_emitter.CURVE_SAMPLES

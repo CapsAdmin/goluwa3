@@ -2,6 +2,7 @@ local pvars = import("goluwa/cli/pvars.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local particles = import("goluwa/render3d/vfx/particles.lua")
+local sky_columns = import("goluwa/render3d/weather/sky_columns.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
@@ -232,7 +233,7 @@ function precipitation.IsActive()
 end
 
 local function get_common_glsl()
-	return [[
+	return sky_columns.GetGLSL() .. [[
 		#ifndef PRECIPITATION_COMMON
 		#define PRECIPITATION_COMMON
 		#define PRECIPITATION_BOX (]] .. string.format("%.1f", BOX_SIZE) .. [[ * particle_data.view_scale)
@@ -246,25 +247,10 @@ local function get_common_glsl()
 			return particle_data.camera_position + (unorm - 0.5) * PRECIPITATION_BOX;
 		}
 
-		// the first surface the rain meets under pos, along the fall (the shelter map)
+		// the first surface the rain meets under pos, along the fall (the sky columns)
 		bool precipitation_surface(vec3 pos, out vec3 surface) {
-			surface = pos;
-
-			if (particle_data.shelter_texture == -1) return false;
-
-			mat4 m = particle_data.shelter_matrix;
-			vec4 light_space_pos = m * vec4(pos, 1.0);
-			vec3 coords = light_space_pos.xyz / light_space_pos.w;
-			coords.xy = coords.xy * 0.5 + 0.5;
-
-			if (any(lessThan(coords.xy, vec2(0.0))) || any(greaterThan(coords.xy, vec2(1.0)))) return false;
-
-			// unfiltered: at a roof edge a filtered depth blends the roof with the ground below it into a height in the air
-			ivec2 size = textureSize(TEXTURE(particle_data.shelter_texture), 0);
-			float stored = texelFetch(TEXTURE(particle_data.shelter_texture), min(ivec2(coords.xy * vec2(size)), size - 1), 0).r;
-			vec3 gradient = vec3(m[0].z, m[1].z, m[2].z);
-			surface = pos - gradient * ((coords.z - stored) / dot(gradient, gradient));
-			return true;
+			vec3 normal;
+			return sky_columns_surface(particle_data.sky_columns, pos, surface, normal);
 		}
 		#endif
 	]]
@@ -327,7 +313,7 @@ precipitation.rain = particles.Register{
 
 		if (distance(moved, p.position) > 0.01) particle_previous = p.position;
 	]],
-	collision = "shelter_map",
+	collision = "sky",
 	collide = "p.life = 0.0;",
 	visibility = [[
 
@@ -338,7 +324,7 @@ precipitation.rain = particles.Register{
 
 		vec3 surface;
 		vec3 normal;
-		return particle_probe_shelter_map(p.position, surface, normal) ? 0.0 : 1.0;
+		return particle_probe_sky(p.position, surface, normal) ? 0.0 : 1.0;
 	]],
 }
 precipitation.splash = particles.Register{
@@ -711,7 +697,7 @@ precipitation.snow = particles.Register{
 
 		if (distance(moved, p.position) > 0.01) particle_previous = p.position;
 	]],
-	collision = "shelter_map",
+	collision = "sky",
 	collide = [[
 		particle_stick(p, hit, normal);
 		p.user.y = 1u;
@@ -726,7 +712,7 @@ precipitation.snow = particles.Register{
 		// flakes drift with the eddies about this far sideways per metre they fall, and sway about the base radius, so
 		// they reach some way in under a shelter
 		float spread = (SNOW_EDDY_SPEED + SNOW_EDDY_GUST * length(snow_data.wind.xz)) / 0.9;
-		return within * particle_shelter_open(p.position, spread, 0.2, fract(float(index) * 0.6180339));
+		return within * particle_sky_open(p.position, spread, 0.2, fract(float(index) * 0.6180339));
 	]],
 }
 return precipitation

@@ -8,7 +8,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local demo = {}
-local MODES = {"shelter_map", "scene_depth", "rays"}
+local MODES = {"sky", "scene_depth", "rays"}
 local index = 3
 test_scene.Reset{sun = {elevation = 6, azimuth = 200}, clouds = {}}
 test_scene.Ground{size = 120, material = test_scene.Matte(0.35), collision = false}

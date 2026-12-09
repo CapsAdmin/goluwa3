@@ -1,11 +1,11 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local sky_columns = {}
--- where snow reaches, as the snow volume traced it: for each column of each of its cascades (leaning with the fall)
--- the heights of the first SURFACES solid surfaces the fall lands on (a roof, the ground under it), the share of the
--- fall that reaches each and the heights of the first CROSSINGS pieces of vegetation the fall crosses above the
--- first, each of which catches a share. Everything that draws snow on surfaces reads it, so it lies where the volume's
--- mesh does
+-- where rain and snow reach, traced by the snow volume's cascades whenever the weather wants it (with or without lying
+-- snow): for each column of each cascade (leaning with the fall) the heights of the first SURFACES solid surfaces the
+-- fall lands on (a roof, the ground under it), the share of the fall that reaches each and the heights of the first
+-- CROSSINGS pieces of vegetation the fall crosses above the first, each of which catches a share. Wetness, the snow
+-- look, ground dust and the particles that fall or land read it, so they agree with the snow volume's mesh
 sky_columns.MAX_CASCADES = 4
 -- how far around a column's surface (in its cells) a point counts as on it
 sky_columns.SURFACE_CELLS = 1.5
@@ -102,6 +102,15 @@ function sky_columns.SetActive(active)
 	state.active = active
 end
 
+-- whether anything needs the columns (falling rain or snow, wet or snowy surfaces, ground dust), set by the weather
+function sky_columns.SetWanted(wanted)
+	state.wanted = wanted
+end
+
+function sky_columns.IsWanted()
+	return state.wanted == true
+end
+
 -- the address of this frame's header, or 0 while no snow volume is built
 function sky_columns.GetAddress()
 	if not state.active then return 0ULL end
@@ -187,6 +196,43 @@ function sky_columns.GetGLSL()
 					exposure += value * ((k & 1) != 0 ? f.x : 1.0 - f.x) * ((k >> 1) != 0 ? f.y : 1.0 - f.y);
 				}
 
+				return true;
+			}
+
+			return false;
+		}
+
+		// the topmost solid surface on the line of fall through p (where the fall meets it), from the nearest column of
+		// the finest cascade holding p, unfiltered (a filtered height at a roof edge would hang between the roof and the
+		// ground), with its normal from the columns beside it where they lie on the same surface; false where no cascade
+		// holds p or nothing solid is below its column
+		bool sky_columns_surface(uint64_t address, vec3 p, out vec3 surface, out vec3 normal) {
+			surface = p;
+			normal = vec3(0.0, 1.0, 0.0);
+
+			if (address == 0ul) return false;
+
+			SkyColumnsHeader h = SkyColumnsHeader(address);
+
+			for (int c = 0; c < h.count; c++) {
+				if (h.ready[c] == 0) continue;
+
+				float cell = h.cell[c];
+				vec4 fall = h.fall[c];
+				ivec2 column = ivec2(floor((p.xz - fall.xy * (p.y - fall.z)) / cell)) - h.origin[c].xz;
+
+				if (any(lessThan(column, ivec2(1))) || any(greaterThanEqual(column, ivec2(h.size - 2)))) continue;
+
+				SkyColumnList list = SkyColumnList(h.columns[c]);
+				float here = list.c[column.y * h.size + column.x].surface[0];
+
+				if (here < -1e8) return false;
+
+				float rise_x = list.c[column.y * h.size + column.x + 1].surface[0] - here;
+				float rise_z = list.c[(column.y + 1) * h.size + column.x].surface[0] - here;
+				vec3 sky = normalize(vec3(fall.x, 1.0, fall.y));
+				surface = p - sky * ((p.y - here) / sky.y);
+				normal = normalize(vec3(abs(rise_x) < cell * 2.0 ? -rise_x : 0.0, cell, abs(rise_z) < cell * 2.0 ? -rise_z : 0.0));
 				return true;
 			}
 

@@ -13,6 +13,7 @@ local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local snow_press = import("goluwa/render3d/weather/snow_press.lua")
 local snow_volume = import("goluwa/render3d/weather/snow_volume.lua")
+local sky_columns = import("goluwa/render3d/weather/sky_columns.lua")
 local precipitation = import("goluwa/render3d/weather/precipitation.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
 import("goluwa/render3d/weather/wind_debug.lua")
@@ -30,16 +31,12 @@ local SNOW_FALL_SPEED = 1
 local RAIN_SPREAD = 0.05
 local SNOW_SPREAD = 0.3
 local WIND_TURBULENCE = 0.25
-local MAX_SHELTER_SLANT = 4
+local MAX_FALL_SLANT = 4
 -- snow lying on the ground fell over hours of wind that turned and gusted, and then settled under its own weight, so
--- the shelter it is shaped by leans far less than the flakes falling now: at most this far (horizontal over vertical)
-local SNOW_SHELTER_SLANT = 0.5
+-- the shelter that shapes it leans far less than the flakes falling now: at most this far (horizontal over vertical)
+local SNOW_FALL_SLANT = 0.5
 -- fresh snow is about ten times as deep as the water it holds; snow fills prints back in at that rate
 local SNOW_PER_WATER = 10
-local SHELTER_SIZE = 2048
-local SHELTER_HALF_SIZE = 96
-local SHELTER_DEPTH = 600
-local SHELTER_SNAP_TEXELS = 64
 local CLOUD_LIGHT_ALTITUDE = Vec3(0, 2000, 0)
 weather.latitude = 21.176852
 weather.longitude = 106.068101
@@ -61,8 +58,6 @@ local enabled = pvars.Setup2{
 pvars.EndGroup()
 weather.light = nil
 weather.shadow_maps = {}
-weather.shelter_caster = nil
-weather.shelter_map = nil
 
 local function days_since_j2000(unix_time)
 	return unix_time / 86400 - 10957.5
@@ -719,20 +714,6 @@ function weather.Initialize()
 	weather.light:SetGUID("atmosphere")
 	atmosphere.SetSunIlluminance(weather.GetSunIlluminanceAt(weather.time))
 	weather.BuildSunShadows()
-	weather.shelter_caster = Entity.New{Name = "shelter_caster", transform = {}}
-	weather.shelter_map = ShadowMap.New{
-		mode = "directional",
-		directional_projection_mode = "orthographic",
-		light = weather.shelter_caster,
-		size = Vec2() + SHELTER_SIZE,
-		format = "d16_unorm",
-		cascade_count = 1,
-		ortho_size = SHELTER_HALF_SIZE * render3d.GetSnappedViewScale(),
-		far_plane = SHELTER_DEPTH * render3d.GetSnappedViewScale(),
-		role = "shelter",
-	}
-	weather.shelter_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true}
-	surface_weather.shelter_map = weather.shelter_map
 	-- the surfaces seen from straight above around the camera, the ground the rain's runoff flows over
 	weather.runoff_caster = Entity.New{Name = "runoff_caster", transform = {}}
 	weather.runoff_caster.transform:SetRotation(Quat(-1, 0, 0, 1):Normalize())
@@ -765,32 +746,9 @@ function weather.Initialize()
 
 	weather.UpdateSky()
 
-	event.AddListener("ViewScaleChanged", "weather_shelter", function(scale)
-		weather.shelter_map.ortho_size = SHELTER_HALF_SIZE * scale
-		weather.shelter_map.far_plane = SHELTER_DEPTH * scale
-		weather.shelter_map:Invalidate()
-	end)
-
-	-- the caster of a shelter map looking along dir, snapped to whole steps of its texels so the map does not swim
-	local function place_shelter_caster(caster, rotation, dir, half_size, size)
-		local right = rotation:GetRight()
-		local up = rotation:GetUp()
-		local step = half_size * render3d.GetSnappedViewScale() * 2 / size * SHELTER_SNAP_TEXELS
-		local cam = render3d.GetCamera():GetPosition()
-		caster.transform:SetRotation(rotation)
-		caster.transform:SetPosition(
-			right * (
-					math.floor(cam:Dot(right) / step + 0.5) * step
-				) + up * (
-					math.floor(cam:Dot(up) / step + 0.5) * step
-				) + dir * (
-					math.floor(cam:Dot(dir) / step + 0.5) * step
-				)
-		)
-	end
-
-	event.AddListener("Update", "weather_shelter", function(dt)
-		weather.shelter_map:SetEnabled(
+	-- the direction rain and snow fall from (leaning with the wind), and whether anything needs to know where they reach
+	event.AddListener("Update", "weather_fall", function(dt)
+		sky_columns.SetWanted(
 			precipitation.IsActive() or
 				enabled:Get() and
 				(
@@ -799,8 +757,6 @@ function weather.Initialize()
 					surface_weather.ground_dust > 0
 				)
 		)
-
-		if not weather.shelter_map.enabled then return end
 
 		local wind = atmosphere.GetWind()
 		local snowing = precipitation.GetSnow() > precipitation.GetRain() or
@@ -818,13 +774,9 @@ function weather.Initialize()
 				RAIN_SPREAD
 			) + WIND_TURBULENCE * math.sqrt(wind.x * wind.x + wind.z * wind.z) / fall_speed
 		local wind_speed = math.sqrt(wind.x * wind.x + wind.z * wind.z)
-		local slant = math.min(wind_speed / fall_speed, snowing and SNOW_SHELTER_SLANT or MAX_SHELTER_SLANT) / math.max(wind_speed, 0.0001)
+		local slant = math.min(wind_speed / fall_speed, snowing and SNOW_FALL_SLANT or MAX_FALL_SLANT) / math.max(wind_speed, 0.0001)
 		local dir = Vec3(-wind.x * slant, 1, -wind.z * slant):GetNormalized()
-		-- straight down (the runoff caster's rotation) tilted toward dir, so the maps' texel grid stays aligned with the
-		-- world; turned in yaw, a rail along the world's axes would be stair stepped into a sawtooth
-		local rotation = Quat(dir.z, 0, -dir.x, 1 + dir.y):Normalize() * Quat(-1, 0, 0, 1):Normalize()
 		surface_weather.precipitation_direction = dir
-		place_shelter_caster(weather.shelter_caster, rotation, dir, SHELTER_HALF_SIZE, SHELTER_SIZE)
 
 		if snow_volume.IsActive() then
 			snow_press.Update(precipitation.GetSnow() * SNOW_PER_WATER / 1000 / 3600 * dt * weather.time_scale)

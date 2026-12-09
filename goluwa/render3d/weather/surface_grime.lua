@@ -306,7 +306,7 @@ function surface_grime.GetGLSL(block_name)
 		}
 
 		// a dusty place leaves a film on open floors (lighter, flatter, rougher; nothing settles where something covers
-		// it, which the shelter map sees across objects) and a faint pale band on the sides of everything near the
+		// it, which the sky columns see across objects) and a faint pale band on the sides of everything near the
 		// ground, whatever its material; the band's height is above the instance origin, so it follows the object
 		void apply_ground_dust(inout Surface s, float amount, float origin_y) {
 			amount *= s.ground_dust;
@@ -319,8 +319,7 @@ function surface_grime.GetGLSL(block_name)
 			float up = smoothstep(0.6, 0.9, s.geometric_N.y) * (1.0 - smoothstep(0.15, 0.3, height));
 
 			if (up > 0.0) {
-				float below;
-				float open = get_precipitation_exposure(P, s.geometric_N, below);
+				float open = get_precipitation_exposure(P, s.geometric_N);
 				float film = up * open * amount * mix(0.35, 0.75, grime_fbm(P * 0.35 + 41.0)) * (0.85 + 0.3 * grime_fbm(P * 4.0));
 				float flat_tone = dot(s.albedo, vec3(0.3, 0.59, 0.11));
 				s.albedo = mix(s.albedo, mix(vec3(flat_tone), GRIME_DUST_COLOR, 0.6), film);
