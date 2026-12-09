@@ -737,6 +737,21 @@ function weather.Initialize()
 	}
 	weather.shelter_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true}
 	surface_weather.shelter_map = weather.shelter_map
+	-- the surfaces lying snow is shaped on: the shelter map's square without what sways (vegetation shelters the
+	-- falling rain and snow, but is too loose and porous to carry a surface of snow)
+	weather.snow_coarse_map = ShadowMap.New{
+		mode = "directional",
+		directional_projection_mode = "orthographic",
+		light = weather.shelter_caster,
+		size = Vec2() + SHELTER_SIZE,
+		format = "d16_unorm",
+		cascade_count = 1,
+		ortho_size = SHELTER_HALF_SIZE * render3d.GetSnappedViewScale(),
+		far_plane = SHELTER_DEPTH * render3d.GetSnappedViewScale(),
+		role = "shelter",
+		oblique = true,
+	}
+	weather.snow_coarse_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true, solid_only = true}
 	weather.snow_near_caster = Entity.New{Name = "snow_near_caster", transform = {}}
 	weather.snow_near_map = ShadowMap.New{
 		mode = "directional",
@@ -750,7 +765,7 @@ function weather.Initialize()
 		role = "shelter",
 		oblique = true,
 	}
-	weather.snow_near_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true}
+	weather.snow_near_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true, solid_only = true}
 	-- the surfaces seen from straight above around the camera, the ground the rain's runoff flows over
 	weather.runoff_caster = Entity.New{Name = "runoff_caster", transform = {}}
 	weather.runoff_caster.transform:SetRotation(Quat(-1, 0, 0, 1):Normalize())
@@ -787,6 +802,9 @@ function weather.Initialize()
 		weather.shelter_map.ortho_size = SHELTER_HALF_SIZE * scale
 		weather.shelter_map.far_plane = SHELTER_DEPTH * scale
 		weather.shelter_map:Invalidate()
+		weather.snow_coarse_map.ortho_size = SHELTER_HALF_SIZE * scale
+		weather.snow_coarse_map.far_plane = SHELTER_DEPTH * scale
+		weather.snow_coarse_map:Invalidate()
 		weather.snow_near_map.ortho_size = SNOW_NEAR_HALF_SIZE * scale
 		weather.snow_near_map.far_plane = SHELTER_DEPTH * scale
 		weather.snow_near_map:Invalidate()
@@ -821,9 +839,10 @@ function weather.Initialize()
 				)
 		)
 		weather.snow_near_map:SetEnabled(weather.shelter_map.enabled and surface_weather.snow_depth > 0)
+		weather.snow_coarse_map:SetEnabled(weather.snow_near_map.enabled)
 
 		if not weather.shelter_map.enabled then
-			snow_cover.coarse:Update(weather.shelter_map)
+			snow_cover.coarse:Update(weather.snow_coarse_map)
 			snow_cover.near:Update(weather.snow_near_map)
 			return
 		end
@@ -857,7 +876,7 @@ function weather.Initialize()
 			snow_press.Update(precipitation.GetSnow() * SNOW_PER_WATER / 1000 / 3600 * dt * weather.time_scale)
 		end
 
-		snow_cover.coarse:Update(weather.shelter_map)
+		snow_cover.coarse:Update(weather.snow_coarse_map)
 		snow_cover.near:Update(weather.snow_near_map)
 	end)
 

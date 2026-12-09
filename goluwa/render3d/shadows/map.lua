@@ -26,6 +26,7 @@ local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local BatchTable = import("goluwa/render3d/model/batch_table.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local scene_bridge = import("goluwa/render3d/scene/bridge.lua")
+local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local index_pool = import("goluwa/render3d/model/index_pool.lua")
 local deformation = import("goluwa/render3d/animation/deformation.lua")
 local ShadowMap = objects.CreateTemplate("render3d_shadow_map")
@@ -623,7 +624,7 @@ function ShadowMap:CullScene(cascade_index)
 		render3d.GetCamera():GetPosition(),
 		options and options.min_caster_extent,
 		options and options.light_view,
-		self.policy.static_only
+		self.skip_flags
 	)
 end
 
@@ -1679,10 +1680,15 @@ function ShadowMap:SetLightSource(entity)
 end
 
 -- policy.static_only: the map shows only what stays still (shelter from rain and snow), so what moves is left out and
--- redraws it only when it starts moving or settles
+-- redraws it only when it starts moving or settles. policy.solid_only also leaves out what sways (vegetation), for
+-- maps of surfaces snow lies on
 function ShadowMap:SetUpdatePolicy(policy)
 	self.policy = policy or {}
 	self.static_queue = self.policy.static_only and scene_bridge.CreateDirtyQueue(false, true) or nil
+	self.skip_flags = bit.bor(
+		self.policy.static_only and scene_instances.FLAG_MOVING or 0,
+		self.policy.solid_only and scene_instances.FLAG_SWAYS or 0
+	)
 end
 
 function ShadowMap:Invalidate()

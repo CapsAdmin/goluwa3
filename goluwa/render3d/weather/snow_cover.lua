@@ -34,6 +34,8 @@ snow_cover.BURY = 0.8
 -- it at the floor's height, and the snow on top of the narrow thing is a layer of caps of its own
 snow_cover.BRIDGE = 1
 snow_cover.MAX_BRIDGE_TEXELS = 32
+-- the share of the snow that reaches the ground under a canopy (a tree's crown) the rest is caught up in
+snow_cover.CANOPY = 0.5
 local STEP_BLOCK = {
 	{"step_x", "vec3"},
 	{"step_y", "vec3"},
@@ -41,7 +43,12 @@ local STEP_BLOCK = {
 	{"step_jump", "float"},
 	{"step_slope", "float"},
 }
-local params = {}
+local params = {
+	inverse_floats = ffi.new("float[16]"),
+	canopy_matrix = ffi.new("float[16]"),
+	canopy_inverse = ffi.new("float[16]"),
+	canopy_size = 0,
+}
 
 local function write_step_block(block)
 	for i = 0, 2 do
@@ -177,7 +184,7 @@ local function get_pipeline()
 			{Name = "caps_map", Format = "rgba32f", Access = "writeonly"},
 			{Name = "hold_map", Format = "r32f", Access = "readonly"},
 		},
-		SampledImages = {{Name = "shelter"}},
+		SampledImages = {{Name = "shelter"}, {Name = "canopy"}},
 		UniformBuffers = {
 			{
 				Name = "snow_params",
@@ -191,6 +198,10 @@ local function get_pipeline()
 					{"lip", "float"},
 					{"hold_up", "float"},
 					{"full_up", "float"},
+					{"inverse", "mat4"},
+					{"canopy_matrix", "mat4"},
+					{"canopy_inverse", "mat4"},
+					{"canopy_size", "int"},
 					unpack(STEP_BLOCK),
 				},
 				Write = function(self, block)
@@ -203,6 +214,10 @@ local function get_pipeline()
 					block.lip = params.lip
 					block.hold_up = math.cos(params.hold_slope)
 					block.full_up = math.cos(params.hold_slope - surface_weather.SNOW_HOLD_FADE)
+					ffi.copy(block.inverse, params.inverse_floats, 64)
+					ffi.copy(block.canopy_matrix, params.canopy_matrix, 64)
+					ffi.copy(block.canopy_inverse, params.canopy_inverse, 64)
+					block.canopy_size = params.canopy_size
 					write_step_block(block)
 					return block
 				end,
@@ -212,6 +227,32 @@ local function get_pipeline()
 			float shelter_depth(ivec2 p) {
 				p = clamp(p, ivec2(0), ivec2(snow_params.size - 1));
 				return texelFetch(shelter, p, 0).r;
+			}
+
+			// how much of the snow reaches the surface seen at texel p (its depth): under what the snow map leaves out
+			// but the rain's shelter map sees above it (a tree's crown) part of it. not for floors bridged under narrow
+			// things, which the snow map sees and the snow buries. the cover is the share of the shelter
+			// map's texels around that have something above, so the snow thins out softly under the edge of a crown,
+			// less a thin rim, or the top of a wall would thin the snow at its foot
+			float snow_canopy(ivec2 p, float depth) {
+				if (snow_params.canopy_size == 0) return 1.0;
+
+				vec4 w = snow_params.inverse * vec4((vec2(p) + 0.5) / float(snow_params.size) * 2.0 - 1.0, depth, 1.0);
+				vec3 world = w.xyz / w.w;
+				vec4 c = snow_params.canopy_matrix * vec4(world, 1.0);
+				ivec2 texel = ivec2((c.xy / c.w * 0.5 + 0.5) * float(snow_params.canopy_size));
+				float covered = 0.0;
+
+				for (int y = -2; y <= 2; y++) {
+					for (int x = -2; x <= 2; x++) {
+						ivec2 q = clamp(texel + ivec2(x, y), ivec2(0), ivec2(snow_params.canopy_size - 1));
+						vec2 clip = (vec2(q) + 0.5) / float(snow_params.canopy_size) * 2.0 - 1.0;
+						vec4 above = snow_params.canopy_inverse * vec4(clip, texelFetch(canopy, q, 0).r, 1.0);
+						covered += above.y / above.w - world.y > snow_params.step_jump ? 1.0 : 0.0;
+					}
+				}
+
+				return mix(1.0, ]] .. string.format("%.4f", snow_cover.CANOPY) .. [[, clamp((covered / 25.0 - 0.2) / 0.8, 0.0, 1.0));
 			}
 
 			void main() {
@@ -257,7 +298,7 @@ local function get_pipeline()
 				float taper = 1.0 - (1.0 - t) * (1.0 - t);
 				// the full depth goes to the blur, and the rounding at edges and thinning on steep slopes after it, or the
 				// blur would spread full snow into them and leave a wall where they end
-				float thickness = up >= snow_params.hold_up ? snow_params.depth : 0.0;
+				float thickness = up >= snow_params.hold_up ? snow_params.depth * snow_canopy(p, d) : 0.0;
 				taper *= smoothstep(snow_params.hold_up, snow_params.full_up, up);
 				// under something narrow: the floor it stands over on both sides along one axis, at this point between them
 				float floor_depth = 2.0;
@@ -531,6 +572,20 @@ function SnowCover:Build(map, cmd)
 	pipeline:BindStorageImage(cmd, slot, "caps_map", caps.raw)
 	pipeline:BindStorageImage(cmd, slot, "hold_map", state.hold)
 	pipeline:BindSampledImage(cmd, slot, "shelter", shelter)
+	local canopy = surface_weather.shelter_map
+	local canopy_shown = canopy ~= map and canopy:IsEnabled() and canopy:IsCascadeSampleable(1)
+	pipeline:BindSampledImage(cmd, slot, "canopy", canopy_shown and canopy:GetDepthTexture(1) or shelter)
+	inverse:CopyToFloatPointer(params.inverse_floats)
+
+	if canopy_shown then
+		local canopy_matrix = canopy:GetLightSpaceMatrix(1)
+		canopy_matrix:CopyToFloatPointer(params.canopy_matrix)
+		canopy_matrix:GetInverse(Matrix44()):CopyToFloatPointer(params.canopy_inverse)
+		params.canopy_size = canopy:GetDepthTexture(1):GetWidth()
+	else
+		params.canopy_size = 0
+	end
+
 	pipeline:UploadConstants()
 	pipeline.pipeline:Dispatch(cmd, groups, groups, 1, slot, pipeline.dynamic_offsets)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}

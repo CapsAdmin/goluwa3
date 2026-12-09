@@ -1733,6 +1733,8 @@ function draw.GetGlobalBits(kind)
 end
 
 draw.STREAM_OCCLUSION = 1
+-- a part's material sways (instances.FLAG_SWAYS)
+draw.STREAM_SWAYS = 2
 local MAX_STREAMS = 4096
 local MAX_STREAM_PARTS = 16384
 local STREAM_RING = 4
@@ -2027,6 +2029,10 @@ function draw.CreateStream(config)
 		stream_part.cluster, stream_part.mesh, stream_part.mesh_row = get_stream_part_cluster(stream_part)
 		stream.parts[i] = stream_part
 		stream_part.group = acquire_stream_group(stream_part)
+
+		if bit.band((instances.GetMaterialFlags(part.material)), instances.FLAG_SWAYS) ~= 0 then
+			stream.flags = bit.bor(stream.flags, draw.STREAM_SWAYS)
+		end
 
 		if stream.traced then
 			scene_parts = scene_parts or import("goluwa/render3d/scene/parts.lua")
@@ -2979,7 +2985,7 @@ local SHADOW_BLOCK = {
 	{"lod_scale", "float"},
 	{"culling_enabled", "int"},
 	{"command_capacity", "int"},
-	{"skip_moving", "int"},
+	{"skip_flags", "int"},
 	unpack(cluster_lod.VIEW_BLOCK),
 }
 
@@ -3002,7 +3008,7 @@ local function write_shadow_block(self, block)
 	block.lod_scale = lod.GetScale()
 	block.culling_enabled = gpu_culling.culling_enabled and 1 or 0
 	block.command_capacity = v.command_capacity
-	block.skip_moving = v.skip_moving and 1 or 0
+	block.skip_flags = v.skip_flags or 0
 	cluster_lod.WriteView(block)
 	return block
 end
@@ -3030,7 +3036,7 @@ local SHADOW_ROW_GLSL = SHADOW_CULL_GLSL .. [[
 
 				if ((raster.flags & 16u) == 0u || (inst.flags & 48u) != 0u) return false;
 
-				if (compute.skip_moving != 0 && (inst.flags & ]] .. instances.FLAG_MOVING .. [[u) != 0u) return false;
+				if ((inst.flags & uint(compute.skip_flags)) != 0u) return false;
 
 				if (compute.culling_enabled != 0) {
 					if (outside_shadow_box(raster)) return false;
@@ -3170,6 +3176,7 @@ local function get_shadow_stream_pipeline()
 			{"culling_enabled", "int"},
 			{"cluster_list", "uint64_t"},
 			{"cluster_list_capacity", "int"},
+			{"skip_stream_flags", "int"},
 		},
 		Write = function(self, block)
 			local v = self.shadow_state
@@ -3185,6 +3192,7 @@ local function get_shadow_stream_pipeline()
 			block.culling_enabled = gpu_culling.culling_enabled and 1 or 0
 			block.cluster_list = v.cluster_list and v.cluster_list.address or 0
 			block.cluster_list_capacity = v.cluster_list and v.cluster_list.list_capacity or 0
+			block.skip_stream_flags = bit.band(v.skip_flags or 0, instances.FLAG_SWAYS) ~= 0 and draw.STREAM_SWAYS or 0
 			return block
 		end,
 		CustomDeclarations = SHADOW_DECLARATIONS .. draw.STREAM_GLSL,
@@ -3199,6 +3207,8 @@ local function get_shadow_stream_pipeline()
 				uint i = b.y + gl_LocalInvocationID.x;
 
 				if (i >= min(SceneStreamCounts(h.counts).n[b.x * 2u + 1u], s.shadow_room)) return;
+
+				if ((s.flags & uint(compute.skip_stream_flags)) != 0u) return;
 
 				mat4 world = SceneStreamInputs(h.inputs).w[s.shadow_first + i];
 				vec3 center = mat3(world) * s.bounds.xyz + world[3].xyz;
@@ -3332,8 +3342,8 @@ local function retire_shadow_buffers(buffers)
 	end
 end
 
--- skip_moving leaves out what moves (instances.FLAG_MOVING), for maps of what shelters
-function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_extent, light_view, skip_moving)
+-- skip_flags leaves out instances with any of these flags (instances.FLAG_MOVING for maps of what shelters)
+function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_extent, light_view, skip_flags)
 	local tlas_table, data_table = instances.GetTables()
 	local count = #rows
 	local snapshot = get_shadow_snapshot()
@@ -3451,7 +3461,7 @@ function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_exten
 	end
 
 	v.min_caster_extent = min_caster_extent or 0
-	v.skip_moving = skip_moving
+	v.skip_flags = skip_flags
 	v.cluster_list = shadow_cluster_room > 0 and buffers.cluster_list or nil
 
 	if light_view then
@@ -3503,7 +3513,7 @@ function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_exten
 		cluster_state.axis_y = v.axis_y
 		cluster_state.min_caster_extent = v.min_caster_extent
 		cluster_state.command_capacity = v.command_capacity
-		cluster_state.skip_moving = v.skip_moving
+		cluster_state.skip_flags = v.skip_flags
 		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 		clusters:Dispatch(cmd, math.ceil(pair_total / LOCAL_SIZE), 1, 1, 1)
 	end
