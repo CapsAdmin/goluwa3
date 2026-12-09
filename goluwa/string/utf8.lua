@@ -86,6 +86,27 @@ function utf8.from_uint32(byte)
 	return utf8
 end
 
+function utf8.from_utf16le(str)
+	local out = {}
+	local i = 1
+
+	while i < #str do
+		local a, b = str:byte(i, i + 1)
+		local unit = a + b * 256
+		i = i + 2
+
+		if unit >= 0xD800 and unit < 0xDC00 then
+			local c, d = str:byte(i, i + 1)
+			unit = 0x10000 + (unit - 0xD800) * 1024 + (c + d * 256 - 0xDC00)
+			i = i + 2
+		end
+
+		out[#out + 1] = utf8.from_uint32(unit)
+	end
+
+	return table.concat(out)
+end
+
 function utf8.sub(str, i, j)
 	j = j or -1
 	local length = 0
