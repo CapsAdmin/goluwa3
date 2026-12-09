@@ -231,6 +231,9 @@ end
 
 precipitation.rain = particles.Register{
 	name = "rain",
+	streak_opacity = 0.2,
+	streak_fade = 0.8,
+	streak_ripple = 0.35,
 	max_count = MAX_RAIN_DROPS,
 	medium = "rain",
 	after_aa = true,
@@ -299,6 +302,9 @@ precipitation.rain = particles.Register{
 }
 precipitation.splash = particles.Register{
 	name = "rain_splash",
+	streak_opacity = 0.2,
+	streak_fade = 0.6,
+	streak_ripple = 0.0,
 	max_count = MAX_SPLASH_DROPLETS,
 	medium = "rain",
 	after_aa = true,
@@ -356,6 +362,9 @@ precipitation.splash = particles.Register{
 }
 precipitation.drip = particles.Register{
 	name = "rain_drip",
+	streak_opacity = 0.25,
+	streak_fade = 0.7,
+	streak_ripple = 0.4,
 	max_count = DRIP_POOL,
 	medium = "rain",
 	after_aa = true,

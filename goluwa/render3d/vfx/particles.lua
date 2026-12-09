@@ -68,6 +68,9 @@ local system_layout = {
 	{"lit", "int"},
 	{"scheduled", "int"},
 	{"after_aa", "int"},
+	{"streak_fade", "float"},
+	{"streak_ripple", "float"},
+	{"streak_opacity", "float"},
 }
 local pools_and_systems = {
 	{"pools", "uint64_t", particles.MAX_SYSTEMS},
@@ -223,6 +226,9 @@ function particles.WriteSystems(block)
 		entry.lit = def.lit == false and 0 or 1
 		entry.scheduled = def.should_spawn and 1 or 0
 		entry.after_aa = def.after_aa and 1 or 0
+		entry.streak_fade = def.streak_fade or 0
+		entry.streak_ripple = def.streak_ripple or 0
+		entry.streak_opacity = def.streak_opacity or 1
 		first = first + count
 	end
 
@@ -760,6 +766,7 @@ local vertex_outputs = {
 	{"shape", "vec3"},
 	{"motion", "vec2"},
 	{"sprite", "vec2"},
+	{"streak", "vec4"},
 }
 
 local function get_vertex_glsl(layer)
@@ -822,6 +829,7 @@ local function get_vertex_glsl(layer)
 				out_shape = vec3((p.spare & 2u) != 0u ? -sprite_across : sprite_across, sprite_along, (p.spare & 8u) != 0u ? -2.0 : -1.0);
 				out_motion = get_particle_screen_motion(sprite_position, sprite_position - p.velocity * particle_draw.dt);
 				out_sprite = vec2(abs(p.sprite.y) - 1.0, p.sprite.z);
+				out_streak = vec4(0.0);
 				gl_Position = particle_draw.projection * particle_draw.view * vec4(sprite_position, 1.0);
 				return;
 			}
@@ -848,7 +856,9 @@ local function get_vertex_glsl(layer)
 			out_alpha = alpha / profile_average;
 			out_shape = vec3(across, along, core);
 			out_motion = get_particle_screen_motion(position, position - p.velocity * particle_draw.dt);
-			out_sprite = vec2(0.0);
+			out_sprite = vec2(0.0, system.streak_opacity);
+			// per particle: a seed, the streak's length in drop widths, how much its tail fades and how much it wobbles
+			out_streak = vec4(fract(float(gl_InstanceIndex) * 0.6180339), path / drawn_width, system.streak_fade, system.streak_ripple);
 			gl_Position = particle_draw.projection * particle_draw.view * vec4(position, 1.0);
 		}
 	]]
@@ -878,6 +888,11 @@ local coverage_glsl = [[
 		return in_shape.z < -0.5 ? get_particle_sprite().rgb : vec3(1.0);
 	}
 
+	// how much of what is behind a particle it hides: a clear drop passes most of it on, bent, and only adds its own light
+	float get_particle_occlusion() {
+		return in_shape.z < -0.5 ? 1.0 : in_sprite.y;
+	}
+
 	float get_particle_alpha() {
 		if (in_shape.z < -0.5) {
 			vec4 sprite = get_particle_sprite();
@@ -886,7 +901,25 @@ local coverage_glsl = [[
 		}
 
 		float end_distance = max(abs(in_shape.y) - in_shape.z, 0.0) / max(1.0 - in_shape.z, 1e-4);
-		return min(in_alpha * max(1.0 - in_shape.x * in_shape.x - end_distance * end_distance, 0.0), 1.0);
+		float across = in_shape.x;
+		float shade = 1.0;
+
+		// a drop smeared over the exposure: brightest at its head where it is now, thinning to the tail, and wobbling
+		// along its length as it oscillates; both keep the streak's mean coverage
+		if (in_streak.z > 0.0) {
+			float t = in_shape.y * 0.5 + 0.5;
+			shade *= mix(1.0, 2.0 * t, in_streak.z);
+		}
+
+		if (in_streak.w > 0.0) {
+			float cycles = in_streak.y / mix(3.0, 7.0, in_streak.x);
+			float phase = (in_shape.y * 0.5 + 0.5) * cycles + in_streak.x * 17.0;
+			float wobble = sin(phase * 6.2831853) * 0.6 + sin(phase * 2.71 * 6.2831853 + 1.3) * 0.4;
+			shade *= 1.0 + in_streak.w * wobble;
+			across *= 1.0 - 0.25 * in_streak.w * wobble;
+		}
+
+		return min(in_alpha * shade * max(1.0 - across * across - end_distance * end_distance, 0.0), 1.0);
 	}
 ]]
 particles.name = "particles"
@@ -938,7 +971,7 @@ function particles.BuildPasses()
 				UniformBuffers = {draw_block},
 				Shader = translucent_moments.GLSL .. coverage_glsl .. [[
 					void main() {
-						float absorbance = -log(max(1.0 - get_particle_alpha(), 1e-3));
+						float absorbance = -log(max(1.0 - get_particle_alpha() * get_particle_occlusion(), 1e-3));
 						float depth = moments_warp_depth(distance(in_position, particle_draw.camera_position), moments_depth_warp(particle_draw.depth_range, particle_draw.depth_limits));
 						float depth2 = depth * depth;
 						set_b0(absorbance);
@@ -987,7 +1020,7 @@ function particles.BuildPasses()
 							moments_warp_depth(distance(in_position, particle_draw.camera_position), moments_depth_warp(particle_draw.depth_range, particle_draw.depth_limits))
 						);
 						float alpha = get_particle_alpha();
-						set_color(vec4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), vec3(65504.0)), alpha) * transmittance);
+						set_color(vec4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), vec3(65504.0)), alpha * get_particle_occlusion()) * transmittance);
 						set_motion(vec4(in_motion, 1.0, 0.0) * transmittance);
 						set_additive(vec4(0.0));
 						set_modulate(vec4(1.0));
@@ -1051,7 +1084,7 @@ function particles.BuildPostPasses()
 				Shader = post_source.GetPreExposureGLSL("particle_draw") .. coverage_glsl .. [[
 					void main() {
 						float alpha = get_particle_alpha();
-						set_color(vec4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), vec3(65504.0)), alpha));
+						set_color(vec4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), vec3(65504.0)), alpha * get_particle_occlusion()));
 					}
 				]],
 			},
