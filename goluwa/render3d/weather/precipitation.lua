@@ -519,6 +519,7 @@ precipitation.snow = particles.Register{
 	name = "snow",
 	max_count = MAX_SNOWFLAKES,
 	medium = "snow",
+	after_aa = true,
 	streak_time = EXPOSURE_TIME,
 	fade_time = 0.3,
 	fade_near = 1,
