@@ -25,6 +25,7 @@ local render_stats = import("goluwa/render/stats.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local BatchTable = import("goluwa/render3d/model/batch_table.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
+local scene_bridge = import("goluwa/render3d/scene/bridge.lua")
 local index_pool = import("goluwa/render3d/model/index_pool.lua")
 local deformation = import("goluwa/render3d/animation/deformation.lua")
 local ShadowMap = objects.CreateTemplate("render3d_shadow_map")
@@ -608,7 +609,8 @@ function ShadowMap:CullScene(cascade_index)
 		cascade.frustum_planes,
 		render3d.GetCamera():GetPosition(),
 		options and options.min_caster_extent,
-		options and options.light_view
+		options and options.light_view,
+		self.policy.static_only
 	)
 end
 
@@ -1659,8 +1661,11 @@ function ShadowMap:SetLightSource(entity)
 	self.last_rotation = nil
 end
 
+-- policy.static_only: the map shows only what stays still (shelter from rain and snow), so what moves is left out and
+-- redraws it only when it starts moving or settles
 function ShadowMap:SetUpdatePolicy(policy)
 	self.policy = policy or {}
+	self.static_queue = self.policy.static_only and scene_bridge.CreateDirtyQueue(false, true) or nil
 end
 
 function ShadowMap:Invalidate()
@@ -1728,6 +1733,11 @@ function ShadowMap.GetActiveMaps()
 end
 
 local function geometry_changed_for(self, transform)
+	if self.static_queue then
+		local all, boxes = scene_bridge.ConsumeDirty(self.static_queue)
+		return all or boxes[1] ~= nil
+	end
+
 	local library = Visual.Library
 
 	if not library.aabb_scan_changed then return false end

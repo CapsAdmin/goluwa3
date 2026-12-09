@@ -732,7 +732,7 @@ function weather.Initialize()
 		far_plane = SHELTER_DEPTH * render3d.GetSnappedViewScale(),
 		role = "shelter",
 	}
-	weather.shelter_map:SetUpdatePolicy{shadow_update_mode = "on_move"}
+	weather.shelter_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true}
 	surface_weather.shelter_map = weather.shelter_map
 	weather.snow_near_caster = Entity.New{Name = "snow_near_caster", transform = {}}
 	weather.snow_near_map = ShadowMap.New{
@@ -746,7 +746,7 @@ function weather.Initialize()
 		far_plane = SHELTER_DEPTH * render3d.GetSnappedViewScale(),
 		role = "shelter",
 	}
-	weather.snow_near_map:SetUpdatePolicy{shadow_update_mode = "on_move"}
+	weather.snow_near_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true}
 	-- the surfaces seen from straight above around the camera, the ground the rain's runoff flows over
 	weather.runoff_caster = Entity.New{Name = "runoff_caster", transform = {}}
 	weather.runoff_caster.transform:SetRotation(Quat(-1, 0, 0, 1):Normalize())
@@ -762,7 +762,7 @@ function weather.Initialize()
 		far_plane = runoff.HEIGHT_MAP_DEPTH,
 		role = "runoff",
 	}
-	weather.runoff_map:SetUpdatePolicy{shadow_update_mode = "on_move"}
+	weather.runoff_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true}
 	runoff.SetHeightMap(weather.runoff_map)
 	atmosphere.SetGroundMap(weather.runoff_map)
 

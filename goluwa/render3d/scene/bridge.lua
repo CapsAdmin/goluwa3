@@ -36,19 +36,32 @@ local GI_SETTLE_FRAMES = 30
 local NOT_GI_BITS = bit.bnot(instances.MASK_GI_BITS)
 local dirty_queues = {}
 
--- a gi queue only hears about changes to what the gi sees: moving visuals have their gi bits cleared,
--- so their motion only reaches it when they start moving or settle again
-function bridge.CreateDirtyQueue(gi)
-	local queue = {all = false, boxes = {}, gi = gi}
+-- gi and shelter queues only hear of what stays still: moving visuals reach them when they start moving or settle
+-- again. a shelter queue also never hears of creatures
+function bridge.CreateDirtyQueue(gi, shelter)
+	local queue = {all = false, boxes = {}, gi = gi, shelter = shelter}
 	dirty_queues[#dirty_queues + 1] = queue
 	return queue
 end
 
-local function mark_dirty(aabb, moving)
+-- kind: nil for every queue, "moving" for none that only hear of what stays still, "not_shelter" for all but shelter
+-- queues and "shelter" for only those
+local function mark_dirty(aabb, kind)
 	local box = aabb and {aabb.min_x, aabb.min_y, aabb.min_z, aabb.max_x, aabb.max_y, aabb.max_z}
 
 	for _, queue in ipairs(dirty_queues) do
-		if moving and queue.gi then
+		if
+			kind == "moving" and
+			(
+				queue.gi or
+				queue.shelter
+			)
+			or
+			kind == "not_shelter" and
+			queue.shelter or
+			kind == "shelter" and
+			not queue.shelter
+		then
 
 		elseif not box then
 			queue.all = true
@@ -200,6 +213,14 @@ end
 
 local entry_items = setmetatable({}, {__mode = "k"})
 
+local function any_shelters(list)
+	for i = 1, #list do
+		if list[i].shelters then return true end
+	end
+
+	return false
+end
+
 local function release(visual)
 	local list = visual.scene_instances
 
@@ -216,6 +237,8 @@ local function release(visual)
 		return
 	end
 
+	local sheltered = any_shelters(list)
+
 	for i = 1, #list do
 		clear_row(list[i].id)
 		unpart(list[i])
@@ -223,7 +246,7 @@ local function release(visual)
 		list[i] = nil
 	end
 
-	mark_dirty(visual.scene_aabb)
+	mark_dirty(visual.scene_aabb, not sheltered and "not_shelter" or nil)
 	note_visual(visual)
 	visual.scene_instances = nil
 	visual.scene_aabb = nil
@@ -281,6 +304,18 @@ end
 local function is_character_gear(entity)
 	while entity do
 		if entity.character_movement or entity.weapon_holder then return true end
+
+		entity = entity.Parent
+	end
+
+	return false
+end
+
+local function is_creature(entity)
+	while entity do
+		if entity.character_movement or entity.weapon_holder or entity.animator then
+			return true
+		end
 
 		entity = entity.Parent
 	end
@@ -366,13 +401,13 @@ local function set_raster(visual, item, entry, material, mesh, mesh_row, matrix)
 	item.raster = (drawn or translucent or tessellated or streamed) or nil
 end
 
+-- the mask and flags of an item, by whether it has settled
 local function item_mask(item, frame)
-	item.gi_on = not item.gi_never and
-		(
-			item.gi_always or
-			frame - item.moved_frame >= GI_SETTLE_FRAMES
-		)
-	return item.gi_on and item.gi_mask or bit.band(item.gi_mask, NOT_GI_BITS)
+	local settled = item.gi_always or frame - item.moved_frame >= GI_SETTLE_FRAMES
+	item.gi_on = not item.gi_never and settled
+	item.shelters = not item.creature and settled
+	return item.gi_on and item.gi_mask or bit.band(item.gi_mask, NOT_GI_BITS),
+	item.shelters and item.gi_flags or item.gi_flags + instances.FLAG_MOVING
 end
 
 local function get_visual_radius(visual)
@@ -425,6 +460,7 @@ local function sync_entry(
 	end
 
 	local gear = false
+	local creature = is_creature(visual.Owner)
 
 	if hidden or not visual.InSceneBVH then
 		mask = 0
@@ -458,8 +494,9 @@ local function sync_entry(
 		item.gi_flags = flags
 		item.gi_always = not is_dynamic or nil
 		item.gi_never = gear or nil
+		item.creature = creature or nil
 		local material_changed = instances.SetMaterial(item.id, material_row)
-		local mask_changed = instances.SetMask(item.id, item_mask(item, frame), flags)
+		local mask_changed = instances.SetMask(item.id, item_mask(item, frame))
 		changed = material_changed or mask_changed or changed
 		emitter_changed = material_changed or mask_changed or emitter_changed
 
@@ -489,12 +526,14 @@ local function sync_entry(
 		item.gi_flags = flags
 		item.gi_always = not is_dynamic or nil
 		item.gi_never = gear or nil
+		item.creature = creature or nil
+		local item_mask_bits, item_flags = item_mask(item, frame)
 		item.id = instances.Add(
 			mesh_row,
 			material_row,
 			matrix,
-			item_mask(item, frame),
-			flags,
+			item_mask_bits,
+			item_flags,
 			level,
 			last,
 			near,
@@ -538,6 +577,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 	end
 
 	local list = visual.scene_instances or {}
+	local sheltered = any_shelters(list)
 	local count = 0
 	local changed = false
 	local emitter_changed = false
@@ -699,10 +739,11 @@ function bridge.UpdateVisual(visual, is_dynamic)
 	end
 
 	if changed then
-		mark_dirty(visual.scene_aabb)
+		local kind = not (sheltered or any_shelters(list)) and "not_shelter" or nil
+		mark_dirty(visual.scene_aabb, kind)
 		visual.scene_aabb = snapshot(visual)
 		note_visual(visual)
-		mark_dirty(visual.scene_aabb)
+		mark_dirty(visual.scene_aabb, kind)
 		tracked[visual] = true
 		grow_bounds(visual.scene_aabb)
 		set_lod_bounds(visual, list)
@@ -789,6 +830,7 @@ function bridge.RefreshDynamic()
 		local list = visual.scene_instances
 		local changed = false
 		local gi_changed = false
+		local shelter_changed = false
 		local quiet = true
 
 		for i = 1, #list do
@@ -832,23 +874,26 @@ function bridge.RefreshDynamic()
 				changed = true
 			end
 
-			if
-				not item.gi_never and
-				item.gi_on ~= (
-					frame - item.moved_frame >= GI_SETTLE_FRAMES
-				)
-			then
-				instances.SetMask(item.id, item_mask(item, frame), item.gi_flags)
-				gi_changed = true
+			local settled = frame - item.moved_frame >= GI_SETTLE_FRAMES
+			local gi_settling = not item.gi_never and item.gi_on ~= settled
+			local shelter_settling = not item.creature and item.shelters ~= settled
+
+			if gi_settling or shelter_settling then
+				instances.SetMask(item.id, item_mask(item, frame))
+				gi_changed = gi_changed or gi_settling
+				shelter_changed = shelter_changed or shelter_settling
 			end
 
 			item.settled = not moved_now and
 				item.prev_version == item.seen_version and
 				(
 					item.gi_never or
-					item.gi_on == (
-						frame - item.moved_frame >= GI_SETTLE_FRAMES
-					)
+					item.gi_on == settled
+				)
+				and
+				(
+					item.creature or
+					item.shelters == settled
 				)
 
 			::continue_item::
@@ -856,17 +901,19 @@ function bridge.RefreshDynamic()
 
 		awake[visual] = not quiet or nil
 
-		if gi_changed then mark_dirty(visual.scene_aabb) end
+		if gi_changed then mark_dirty(visual.scene_aabb, "not_shelter") end
+
+		if shelter_changed then mark_dirty(visual.scene_aabb, "shelter") end
 
 		if changed then
 			local aabb = snapshot(visual)
 			local previous = visual.scene_aabb
 
 			if not (previous and aabb and not moved(previous, aabb)) then
-				mark_dirty(previous, true)
+				mark_dirty(previous, "moving")
 				visual.scene_aabb = aabb
 				note_visual(visual)
-				mark_dirty(aabb, true)
+				mark_dirty(aabb, "moving")
 				grow_bounds(aabb)
 			end
 

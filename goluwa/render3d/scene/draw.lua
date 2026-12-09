@@ -2979,6 +2979,7 @@ local SHADOW_BLOCK = {
 	{"lod_scale", "float"},
 	{"culling_enabled", "int"},
 	{"command_capacity", "int"},
+	{"skip_moving", "int"},
 	unpack(cluster_lod.VIEW_BLOCK),
 }
 
@@ -3001,6 +3002,7 @@ local function write_shadow_block(self, block)
 	block.lod_scale = lod.GetScale()
 	block.culling_enabled = gpu_culling.culling_enabled and 1 or 0
 	block.command_capacity = v.command_capacity
+	block.skip_moving = v.skip_moving and 1 or 0
 	cluster_lod.WriteView(block)
 	return block
 end
@@ -3027,6 +3029,8 @@ local SHADOW_ROW_GLSL = SHADOW_CULL_GLSL .. [[
 				instance_data inst = DataArray(ARGS.data).d[id];
 
 				if ((raster.flags & 16u) == 0u || (inst.flags & 48u) != 0u) return false;
+
+				if (compute.skip_moving != 0 && (inst.flags & ]] .. instances.FLAG_MOVING .. [[u) != 0u) return false;
 
 				if (compute.culling_enabled != 0) {
 					if (outside_shadow_box(raster)) return false;
@@ -3328,7 +3332,8 @@ local function retire_shadow_buffers(buffers)
 	end
 end
 
-function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_extent, light_view)
+-- skip_moving leaves out what moves (instances.FLAG_MOVING), for maps of what shelters
+function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_extent, light_view, skip_moving)
 	local tlas_table, data_table = instances.GetTables()
 	local count = #rows
 	local snapshot = get_shadow_snapshot()
@@ -3446,6 +3451,7 @@ function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_exten
 	end
 
 	v.min_caster_extent = min_caster_extent or 0
+	v.skip_moving = skip_moving
 	v.cluster_list = shadow_cluster_room > 0 and buffers.cluster_list or nil
 
 	if light_view then
