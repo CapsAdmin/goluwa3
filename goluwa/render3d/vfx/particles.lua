@@ -71,6 +71,10 @@ local system_layout = {
 	{"streak_fade", "float"},
 	{"streak_ripple", "float"},
 	{"streak_opacity", "float"},
+	{"streak_softness", "float"},
+	{"streak_core_mean", "float"},
+	{"streak_cap_mean", "float"},
+	{"streak_spread", "float"},
 }
 local pools_and_systems = {
 	{"pools", "uint64_t", particles.MAX_SYSTEMS},
@@ -104,6 +108,22 @@ function particles.Register(def)
 	def.collide = def.collide or ""
 	def.collision_mode = def.collision_mode or "return 0;"
 	def.shade = def.shade or (def.lit ~= false and "p.radiance = p.light;" or "")
+	def.streak_softness = def.streak_softness or 1
+	def.streak_spread = def.streak_spread or 1
+
+	do
+		local n = def.streak_softness
+		local core, steps = 0, 256
+
+		for i = 0, steps - 1 do
+			local x = (i + 0.5) / steps
+			core = core + (1 - x * x) ^ n / steps
+		end
+
+		def.streak_core_mean = core
+		def.streak_cap_mean = math.pi / (4 * (n + 1))
+	end
+
 	particles.systems[index] = def
 	return def
 end
@@ -229,6 +249,10 @@ function particles.WriteSystems(block)
 		entry.streak_fade = def.streak_fade or 0
 		entry.streak_ripple = def.streak_ripple or 0
 		entry.streak_opacity = def.streak_opacity or 1
+		entry.streak_softness = def.streak_softness
+		entry.streak_core_mean = def.streak_core_mean
+		entry.streak_cap_mean = def.streak_cap_mean
+		entry.streak_spread = def.streak_spread
 		first = first + count
 	end
 
@@ -840,14 +864,14 @@ local function get_vertex_glsl(layer)
 			float dist = length(to_particle);
 			float width = p.width;
 			float pixel = dist * 2.0 / (abs(particle_draw.projection[1][1]) * particle_draw.render_size.y);
-			float drawn_width = max(width, pixel * 1.5);
+			float drawn_width = max(width * system.streak_spread, pixel * 1.5);
 			vec3 axis = head - tail;
 			float path = length(axis);
 			vec3 along_dir = path > 1e-6 ? axis / path : normalize(mat3(particle_draw.inv_view)[0]);
 			vec3 side = normalize(cross(along_dir, to_particle));
 			float core = path / (path + drawn_width);
-			float profile_average = core * (2.0 / 3.0) + (1.0 - core) * 0.39269908;
-			float alpha = width / (path + width) * (width / drawn_width) * system.coverage_scale * p.visibility;
+			float profile_average = core * system.streak_core_mean + (1.0 - core) * system.streak_cap_mean;
+			float alpha = width / (path + drawn_width) * (width / drawn_width) * system.coverage_scale * p.visibility;
 			int corner = gl_VertexIndex;
 			float across = float(corner & 1) * 2.0 - 1.0;
 			float along = float(corner >> 1) * 2.0 - 1.0;
@@ -857,7 +881,7 @@ local function get_vertex_glsl(layer)
 			out_alpha = alpha / profile_average;
 			out_shape = vec3(across, along, core);
 			out_motion = get_particle_screen_motion(position, position - p.velocity * particle_draw.dt);
-			out_sprite = vec2(0.0, system.streak_opacity);
+			out_sprite = vec2(system.streak_softness, system.streak_opacity);
 			// per particle: a seed, the streak's length in drop widths, how much its tail fades and how much it wobbles
 			out_streak = vec4(fract(float(gl_InstanceIndex) * 0.6180339), path / drawn_width, system.streak_fade, system.streak_ripple);
 			gl_Position = particle_draw.projection * particle_draw.view * vec4(position, 1.0);
@@ -920,7 +944,8 @@ local coverage_glsl = [[
 			across *= 1.0 - 0.25 * in_streak.w * wobble;
 		}
 
-		return min(in_alpha * shade * max(1.0 - across * across - end_distance * end_distance, 0.0), 1.0);
+		// a profile raised to the softness fades to the edge instead of ending at a rim (in_sprite.x is free on a capsule)
+		return min(in_alpha * shade * pow(max(1.0 - across * across - end_distance * end_distance, 0.0), in_sprite.x), 1.0);
 	}
 ]]
 particles.name = "particles"
