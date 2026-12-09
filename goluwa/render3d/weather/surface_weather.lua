@@ -26,6 +26,11 @@ surface_weather.rain_material = nil
 surface_weather.FILM_CLEARCOAT = 1
 surface_weather.FILM_ROUGHNESS = 0.08
 surface_weather.SNOW_FULL_COVER_DEPTH = 0.05
+-- snow holds on slopes up to the hold slope, which grows with how cohesive it is (its wetness, from dry powder to
+-- sticky snow near melting), thinning out over the last SNOW_HOLD_FADE before it
+surface_weather.DRY_SNOW_HOLD_SLOPE = math.rad(50)
+surface_weather.WET_SNOW_HOLD_SLOPE = math.rad(65)
+surface_weather.SNOW_HOLD_FADE = math.rad(25)
 surface_weather.RAIN_FULL_RATE = 8
 surface_weather.rain_impact_rate = 0
 surface_weather.splash_rate = 0
@@ -39,6 +44,8 @@ surface_weather.block = {
 	runoff.block,
 	{"surface_snow_depth", "float"},
 	{"surface_snow_wetness", "float"},
+	{"surface_snow_hold_up", "float"},
+	{"surface_snow_full_up", "float"},
 	{"shelter_texture", "int"},
 	{"shelter_texel_size", "float"},
 	{"precipitation_spread", "float"},
@@ -75,12 +82,23 @@ function surface_weather.GetSnowWetness()
 	return math.smoothstep(-2, 0.5, atmosphere.GetTemperature())
 end
 
+function surface_weather.GetSnowHoldSlope()
+	return math.lerp(
+		surface_weather.GetSnowWetness(),
+		surface_weather.DRY_SNOW_HOLD_SLOPE,
+		surface_weather.WET_SNOW_HOLD_SLOPE
+	)
+end
+
 function surface_weather.WriteBlock(self, block)
 	block.surface_wetness = surface_weather.GetWetness()
 	block.surface_puddles = atmosphere.IsEnabled() and surface_weather.puddles or 0
 	runoff.WriteBlock(block)
 	block.surface_snow_depth = atmosphere.IsEnabled() and surface_weather.snow_depth or 0
 	block.surface_snow_wetness = surface_weather.GetSnowWetness()
+	local hold_slope = surface_weather.GetSnowHoldSlope()
+	block.surface_snow_hold_up = math.cos(hold_slope)
+	block.surface_snow_full_up = math.cos(hold_slope - surface_weather.SNOW_HOLD_FADE)
 	local map = surface_weather.shelter_map
 
 	if map and map:IsEnabled() and map:IsCascadeSampleable(1) then
@@ -680,7 +698,7 @@ function surface_weather.GetGLSL(block_name)
 			if (snow_depth <= 0.0) return 0.0;
 
 			float patches = snow_patches(s.world_pos.xz);
-			float hold = smoothstep(0.5, 0.87, s.geometric_N.y + (patches - 0.5) * 0.3);
+			float hold = smoothstep(]] .. block_name .. [[.surface_snow_hold_up, ]] .. block_name .. [[.surface_snow_full_up, s.geometric_N.y + (patches - 0.5) * 0.3);
 			float amount = snow_depth / SNOW_FULL_COVER_DEPTH * exposure * w.snow_scale - (1.0 - clamp(s.N.y, 0.0, 1.0)) * 0.3;
 			float cover = max(smoothstep(patches * 0.7, patches * 0.7 + 0.3, amount) * hold, surface_snow_force);
 

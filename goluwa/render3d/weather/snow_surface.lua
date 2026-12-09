@@ -149,6 +149,8 @@ local function get_pipeline()
 				// them, which is the edge of what they lie on
 				bool edge = false;
 				bool rim = false;
+				bool snow_beside = false;
+				float bare_thickness = 0.005 * snow_surface_params.depth_per_meter;
 				const float STEEP = ]] .. string.format("%.4f", math.tan(math.rad(50))) .. [[;
 
 				for (int k = 0; k < 4; k++) {
@@ -160,7 +162,14 @@ local function get_pipeline()
 					vec3 rise = sides[k] - position;
 					edge = edge || empty && snow_surface_params.caps == 0 || rise.y > 0.3 && rise.y > STEEP * length(rise.xz);
 					rim = rim || empty && snow_surface_params.caps != 0 || -rise.y > 0.3 && -rise.y > STEEP * length(rise.xz);
+					snow_beside = snow_beside || !empty && s.y - s.x > bare_thickness;
 				}
+
+				// where nothing lies (too steep to hold snow) the mesh drops out, except beside snow, where it thins out to
+				// nothing; a rim is the edge of snow lying on top, which bare steep ground (a sphere's flank) has none of
+				bool bare = here.y - here.x <= bare_thickness;
+				edge = edge || bare && !snow_beside;
+				rim = rim && !bare;
 
 				if (edge) {
 					snow_vertices_set_position(vertices, vertex, vec3(uintBitsToFloat(0x7fc00000u)));
