@@ -34,6 +34,8 @@ surface_weather.SNOW_HOLD_FADE = math.rad(25)
 -- how steep snow stands where it has no support beside it (height over width), by how cohesive it is
 surface_weather.DRY_SNOW_RISE = 1
 surface_weather.WET_SNOW_RISE = 4
+-- snow sifts into what shelters it (the top of a crown) over about this depth below its top
+surface_weather.SNOW_SIFT_DEPTH = 0.6
 surface_weather.RAIN_FULL_RATE = 8
 surface_weather.rain_impact_rate = 0
 surface_weather.splash_rate = 0
@@ -569,9 +571,11 @@ function surface_weather.GetGLSL(block_name)
 			return max(abs(uv.x - 0.5), abs(uv.y - 0.5)) < 0.125 * exp2(level - 1.0) - 0.001;
 		}
 
-		float get_precipitation_exposure(vec3 world_pos, vec3 normal) {
+		// below is how far under what shelters it the point is, along the fall (0 where nothing does)
+		float get_precipitation_exposure(vec3 world_pos, vec3 normal, out float below) {
 			vec3 dir = ]] .. block_name .. [[.precipitation_direction;
 			float facing = smoothstep(-0.3, 0.2, dot(normal, dir));
+			below = 0.0;
 
 			if (facing <= 0.0 || ]] .. block_name .. [[.shelter_texture == -1) return facing;
 
@@ -614,6 +618,7 @@ function surface_weather.GetGLSL(block_name)
 				blocker = blocker_sum / blocker_count;
 			}
 
+			below = max(coords.z - blocker, 0.0) / depth_per_meter;
 			float blur = clamp(SHELTER_BLUR + (coords.z - blocker) / depth_per_meter * ]] .. block_name .. [[.precipitation_spread, SHELTER_BLUR, SHELTER_MAX_BLUR);
 			float open = 0.0;
 
@@ -624,6 +629,15 @@ function surface_weather.GetGLSL(block_name)
 			}
 
 			return facing * open;
+		}
+
+		// the share of the falling snow that reaches a point: what the shelter map lets through, sifting a little way
+		// into what shelters it (the top of a crown), fading with how far below its top
+		float get_snow_exposure(vec3 world_pos, vec3 normal) {
+			float facing = smoothstep(-0.3, 0.2, dot(normal, ]] .. block_name .. [[.precipitation_direction));
+			float below;
+			float open = get_precipitation_exposure(world_pos, normal, below);
+			return max(open, facing * exp(-below / ]] .. string.format("%.3f", surface_weather.SNOW_SIFT_DEPTH) .. [[));
 		}
 
 		vec2 snow_gradient(vec2 cell) {
@@ -681,7 +695,8 @@ function surface_weather.GetGLSL(block_name)
 
 			if (wetness <= 0.0 && snow_depth <= 0.0 && ]] .. block_name .. [[.surface_puddles <= 0.0 && ]] .. block_name .. [[.runoff_cells == 0ul) return 0.0;
 
-			float exposure = get_precipitation_exposure(s.world_pos, s.geometric_N);
+			float below;
+			float exposure = get_precipitation_exposure(s.world_pos, s.geometric_N, below);
 
 			if (wetness > 0.0) {
 				apply_surface_wetness(s, w, wetness * exposure * w.wet_scale);
@@ -712,7 +727,8 @@ function surface_weather.GetGLSL(block_name)
 
 			float patches = snow_patches(s.world_pos);
 			float hold = smoothstep(]] .. block_name .. [[.surface_snow_hold_up, ]] .. block_name .. [[.surface_snow_full_up, s.geometric_N.y + (patches - 0.5) * 0.3);
-			float amount = snow_depth / SNOW_FULL_COVER_DEPTH * exposure * w.snow_scale - (1.0 - clamp(s.N.y, 0.0, 1.0)) * 0.3;
+			float snow_exposure = get_snow_exposure(s.world_pos, s.geometric_N);
+			float amount = snow_depth / SNOW_FULL_COVER_DEPTH * snow_exposure * w.snow_scale - (1.0 - clamp(s.N.y, 0.0, 1.0)) * 0.3;
 			float cover = max(smoothstep(patches * 0.7, patches * 0.7 + 0.3, amount) * hold, surface_snow_force);
 
 			if (cover <= 0.0) return 0.0;
