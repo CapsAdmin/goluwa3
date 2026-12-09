@@ -6,6 +6,7 @@ local pvars = import("goluwa/cli/pvars.lua")
 local vegetation_pushers = import("goluwa/render3d/scatter/vegetation_pushers.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
+local snow_ridges = import("goluwa/render3d/weather/snow_ridges.lua")
 local deformation = {}
 
 local function get_material()
@@ -60,6 +61,8 @@ do
 		{"PreviousPositionsHigh", "int", "int PreviousPositionsHigh;"},
 		{"ExtrasLow", "int", "int ExtrasLow;"},
 		{"ExtrasHigh", "int", "int ExtrasHigh;"},
+		{"SnowLow", "int", "int SnowLow;"},
+		{"SnowHigh", "int", "int SnowHigh;"},
 	}
 	local DETAIL_BENDING_MODES = {none = 0, leaves = 1, grass = 2, threads = 3}
 	local MAIN_MOTION = 0.015 * 12 * 0.45
@@ -191,6 +194,15 @@ do
 		address = valid and material:HasVertexAnimation() and mesh:GetExtrasBufferAddress() or 0ULL
 		block.ExtrasLow = ffi.cast("int32_t", bit.band(address, 0xFFFFFFFFULL))
 		block.ExtrasHigh = ffi.cast("int32_t", bit.rshift(address, 32))
+		-- snow ridges on what sways and is solid (bark), not on leaf cards, which would float off their twigs
+		local sways = material:GetBending() > 0 or material:GetDetailBending() ~= "none"
+
+		if sways and not material:GetAlphaTest() then
+			block.SnowLow, block.SnowHigh = snow_ridges.GetAddress()
+		else
+			block.SnowLow, block.SnowHigh = 0, 0
+		end
+
 		return block
 	end
 end
@@ -200,7 +212,7 @@ function deformation.GetStillPixels()
 end
 
 function deformation.GetVersion()
-	return atmosphere.GetWindVersion() + still_version
+	return atmosphere.GetWindVersion() + still_version + snow_ridges.GetVersion()
 end
 
 do
@@ -553,6 +565,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 			}
 
 			layout(buffer_reference, scalar) readonly buffer DeformVertexData { float v[]; };
+			]] .. snow_ridges.GetGLSL() .. [[
 
 			]] .. vertex_layout.BuildGlslAccessors("deform_vertex", "DeformVertexData") .. [[
 
@@ -560,6 +573,8 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				vec3 position;
 				vec3 previous_position;
 				vec3 offset;
+				// how snowy the vertex is (snow_ridge_offset), for its normal to face up with the snow on it
+				float snow;
 			};
 
 			Deformation deform(vec3 local_position, vec3 local_normal, uint vertex_index, mat4 previous_world, bool with_previous) {
@@ -572,7 +587,9 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				VegetationChain chain = VegetationChain(vec4(0.0), vec3(0.0), vec3(0.0));
 				uvec2 extras_address = uvec2(uint(vertex_animation.ExtrasLow), uint(vertex_animation.ExtrasHigh));
 
-				if (has_vertex_animation() && extras_address != uvec2(0u)) {
+				uvec2 snow_address = uvec2(uint(vertex_animation.SnowLow), uint(vertex_animation.SnowHigh));
+
+				if ((has_vertex_animation() || snow_address != uvec2(0u)) && extras_address != uvec2(0u)) {
 					DeformVertexData extras = DeformVertexData(packUint2x32(extras_address));
 					world_normal = normalize(transpose(inverse(mat3(world))) * local_normal);
 					color = deform_vertex_color(extras, vertex_index);
@@ -580,10 +597,14 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				}
 
 				deformed.offset = get_vertex_animation_offset(deformed.position, world_normal, color, chain);
+				// the branch's width from the vertex's distance to its bending chain, the branch's own axis
+				vec4 snow = snow_address == uvec2(0u) || chain.pivot.w <= 0.5 ? vec4(0.0) : snow_ridge_offset(snow_address, deformed.position + deformed.offset, world_normal, vegetation_polyline_distance(local_position, chain.pivot.xyz, chain.mid, chain.tip) * length(world[1].xyz));
+				deformed.offset += snow.xyz;
+				deformed.snow = snow.w;
 				deformed.position += deformed.offset;
 
 				if (with_previous) {
-					deformed.previous_position += get_previous_vertex_animation_offset(deformed.previous_position, world_normal, color, chain);
+					deformed.previous_position += get_previous_vertex_animation_offset(deformed.previous_position, world_normal, color, chain) + snow.xyz;
 				}
 
 				return deformed;

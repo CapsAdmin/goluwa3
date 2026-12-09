@@ -305,7 +305,8 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 			) .. ");"
 		lines[#lines + 1] = [[
 	vec3 world_position = deformed.position;
-	local_position += inv_world_matrix3 * deformed.offset;]]
+	local_position += inv_world_matrix3 * deformed.offset;
+	world_normal = normalize(mix(world_normal, vec3(0.0, 1.0, 0.0), deformed.snow));]]
 
 		if options.velocity then
 			lines[#lines + 1] = "\tvec3 prev_world_position = deformed.previous_position;"
