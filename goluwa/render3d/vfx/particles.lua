@@ -465,7 +465,8 @@ function particles.GetSimulationGLSL()
 			// the fluid volumes (smoke, gas) toward the sun, as every light path through the media sees them
 			vec3 sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(point, sun_dir) * get_ground_fog_sun_transmittance(point, sun_dir) * get_particle_sun_visibility(P, sun_dir) * optical_range_tint(optical_ranges.z, optical_ranges.w, P, sun_dir, 1e4, true, false, false);
 			vec3 radiance = sun * phase_henyey_greenstein(dot(view_dir, sun_dir), g);
-			radiance += (get_particle_irradiance(P, view_dir) * forward_fraction + get_particle_irradiance(P, -view_dir) * (1.0 - forward_fraction)) / 3.14159265;
+			// the environment and probes store irradiance over pi, the radiance an even sky of it would have
+			radiance += get_particle_irradiance(P, view_dir) * forward_fraction + get_particle_irradiance(P, -view_dir) * (1.0 - forward_fraction);
 			return radiance + get_local_light_scattering(view_dir, P, g);
 		}
 
