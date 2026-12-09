@@ -1000,7 +1000,7 @@ end
 -- one cascade a frame, each at most every few frames
 snow_volume.REFRESH_FRAMES = 120
 
-event.AddListener("PreRenderPass", "snow_volume", function()
+local function update()
 	snow_columns.SetActive(snow_volume.IsActive())
 
 	if not snow_volume.IsActive() then
@@ -1063,6 +1063,11 @@ event.AddListener("PreRenderPass", "snow_volume", function()
 			return
 		end
 	end
+end
+
+event.AddListener("PreRenderPass", "snow_volume", function()
+	update()
+	snow_columns.Publish()
 end)
 
 return snow_volume

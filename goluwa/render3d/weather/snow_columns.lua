@@ -4,8 +4,8 @@ local snow_columns = {}
 -- where snow reaches, as the snow volume traced it: for each column of each of its cascades (leaning with the fall)
 -- the heights of the first SURFACES solid surfaces the fall lands on (a roof, the ground under it), the share of the
 -- fall that reaches each and the heights of the first CROSSINGS pieces of vegetation the fall crosses above the
--- first, each of which catches a share. Everything that draws snow
--- on surfaces reads it, so it lies where the volume's mesh does
+-- first, each of which catches a share. Everything that draws snow on surfaces reads it, so it lies where the volume's
+-- mesh does
 snow_columns.MAX_CASCADES = 4
 -- how far around a column's surface (in its cells) a point counts as on it
 snow_columns.SURFACE_CELLS = 1.5
@@ -41,21 +41,40 @@ local header_type = ffi.typeof(
 	snow_columns.MAX_CASCADES,
 	snow_columns.MAX_CASCADES
 )
-local state = {active = false}
+-- what is set goes into the header of the frame being recorded only (Publish): one a frame in flight, or frames
+-- recorded earlier and not yet drawn would read cascades as built since, with the meshes as they were
+local state = {active = false, master = header_type(), slots = {}, address = 0ULL}
 
 local function get_header()
-	if state.header then return state.header_data end
+	return state.master
+end
 
-	state.header = render.CreateBuffer{
-		byte_size = ffi.sizeof(header_type),
-		buffer_usage = {"storage_buffer", "shader_device_address"},
-		memory_property = {"host_visible", "host_coherent"},
-		label = "snow_columns_header",
-	}
-	state.header_data = ffi.cast(ffi.typeof("$*", header_type), state.header:Map())
-	ffi.fill(state.header_data, ffi.sizeof(header_type))
-	state.address = ffi.cast("uint64_t", state.header:GetDeviceAddress())
-	return state.header_data
+function snow_columns.Publish()
+	local slot = (
+			(
+				render.GetCurrentFrame() or
+				1
+			) - 1
+		) % math.max(render.GetSwapchainImageCount() or 1, 1) + 1
+	local entry = state.slots[slot]
+
+	if not entry then
+		local buffer = render.CreateBuffer{
+			byte_size = ffi.sizeof(header_type),
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent"},
+			label = "snow_columns_header",
+		}
+		entry = {
+			buffer = buffer,
+			data = ffi.cast(ffi.typeof("$*", header_type), buffer:Map()),
+			address = ffi.cast("uint64_t", buffer:GetDeviceAddress()),
+		}
+		state.slots[slot] = entry
+	end
+
+	ffi.copy(entry.data, state.master, ffi.sizeof(header_type))
+	state.address = entry.address
 end
 
 -- pass is the share of the snow a piece of vegetation lets through
@@ -82,9 +101,9 @@ function snow_columns.SetActive(active)
 	state.active = active
 end
 
--- the header's address, or 0 while no snow volume is built
+-- the address of this frame's header, or 0 while no snow volume is built
 function snow_columns.GetAddress()
-	if not state.active or not state.address then return 0ULL end
+	if not state.active then return 0ULL end
 
 	return state.address
 end
