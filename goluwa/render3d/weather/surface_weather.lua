@@ -636,7 +636,9 @@ function surface_weather.GetGLSL(block_name)
 			);
 		}
 
-		float snow_patches(vec2 p) {
+		// the height is folded in, or the patches would run in streaks straight down steep snow
+		float snow_patches(vec3 world) {
+			vec2 p = world.xz + world.y * vec2(0.7, -0.5);
 			const mat2 ROTATE = mat2(0.8, 0.6, -0.6, 0.8);
 			float n = snow_noise(p * 0.5) * 0.55;
 			p = ROTATE * p;
@@ -697,7 +699,7 @@ function surface_weather.GetGLSL(block_name)
 
 			if (snow_depth <= 0.0) return 0.0;
 
-			float patches = snow_patches(s.world_pos.xz);
+			float patches = snow_patches(s.world_pos);
 			float hold = smoothstep(]] .. block_name .. [[.surface_snow_hold_up, ]] .. block_name .. [[.surface_snow_full_up, s.geometric_N.y + (patches - 0.5) * 0.3);
 			float amount = snow_depth / SNOW_FULL_COVER_DEPTH * exposure * w.snow_scale - (1.0 - clamp(s.N.y, 0.0, 1.0)) * 0.3;
 			float cover = max(smoothstep(patches * 0.7, patches * 0.7 + 0.3, amount) * hold, surface_snow_force);

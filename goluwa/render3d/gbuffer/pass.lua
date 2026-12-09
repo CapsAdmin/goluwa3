@@ -855,7 +855,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 
 				if (snow_finer_covers(displacement.world_pos, snow_level)) discard;
 
-				if (displacement.uv.x < mix(0.005, 0.05, snow_patches(displacement.world_pos.xz * 4.0))) discard;
+				if (displacement.uv.x < mix(0.005, 0.05, snow_patches(displacement.world_pos * 4.0))) discard;
 
 				surface_snow_force = 1.0;
 				surface_snow_packed = clamp((displacement.uv.y - snow_level) / 0.45, 0.0, 1.0);
