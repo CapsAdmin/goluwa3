@@ -71,7 +71,7 @@ function META:WarmStart()
 	if not self:Prepare() then return end
 
 	local s0, s1 = self.State0, self.State1
-	self:UpdateAngle(s0, s1)
+	self:GetPoseAngle()
 	local point = self.PointImpulse
 	local axis = self.AxisImpulse
 	local along = self.FrictionImpulse + self.MotorImpulse + self.LowerImpulse - self.UpperImpulse + self.SpringImpulse
@@ -102,6 +102,16 @@ end
 
 function META:GetAngle()
 	return self:UpdateAngle(self:LoadStates())
+end
+
+-- the twist only changes with the loaded pose, later calls in the same pose would add a zero delta
+function META:GetPoseAngle()
+	if self.AnglePose ~= self.LoadedPose then
+		self.AnglePose = self.LoadedPose
+		self:UpdateAngle(self.State0, self.State1)
+	end
+
+	return self.Angle
 end
 
 function META:GetAxisError()
@@ -167,7 +177,7 @@ function META:Solve(dt, relax, joint_bias_rate, joint_impulse_scale)
 			self.State0.xx,
 			self.State0.xy,
 			self.State0.xz,
-			self:UpdateAngle(self.State0, self.State1),
+			self:GetPoseAngle(),
 			self.NeutralAngle,
 			self.LowerAngle,
 			self.UpperAngle,
@@ -186,7 +196,7 @@ function META:Solve(dt, relax, joint_bias_rate, joint_impulse_scale)
 	trace_break()
 
 	if self.LowerAngle or self.UpperAngle then
-		local angle = self:UpdateAngle(self.State0, self.State1)
+		local angle = self:GetPoseAngle()
 
 		if self.LowerAngle then
 			local bias, scale, impulse_scale = rows.GetLimitSoftness(
