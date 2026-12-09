@@ -584,7 +584,7 @@ local scatter_pass = {
 	end,
 	CustomDeclarations = [[
 	]] .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL) .. fluid_volume_passes.GetDeclarationGLSL(),
-	Shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. light_occlusion.GetSamplingGLSL("froxel_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("froxel_data") .. atmosphere.GetGLSLDefines("froxel_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("froxel_data", "get_fog_sun_visibility") .. scene_lights.GetPointShadowGLSL("froxel_data") .. ray_materials.GetOpticalTintGLSL() .. medium_lighting.GetLocalLightsGLSL(
+	Shader = "vec3 fog_spray_point = vec3(0.0);\nbool fog_spray_clamped = false;\n#define ATMOSPHERE_SPRAY_POINT(point) (fog_spray_clamped ? fog_spray_point : (point))\n" .. glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. light_occlusion.GetSamplingGLSL("froxel_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("froxel_data") .. atmosphere.GetGLSLDefines("froxel_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("froxel_data", "get_fog_sun_visibility") .. scene_lights.GetPointShadowGLSL("froxel_data") .. ray_materials.GetOpticalTintGLSL() .. medium_lighting.GetLocalLightsGLSL(
 			"froxel_data",
 			LOCAL_LIGHT_LIMIT,
 			{
@@ -641,6 +641,9 @@ local scatter_pass = {
 			float segment_start = min(froxel_slice_depth(float(id.z)) * length(view_dir), segment_end);
 			vec3 sun_dir = get_current_primary_sun_direction();
 			vec3 fog_point = get_atmosphere_camera_origin(air_pos);
+			// air_pos may lie past the surface (see above): the spray on the far side of a roof must not show under it
+			fog_spray_point = get_atmosphere_camera_origin(world_pos);
+			fog_spray_clamped = true;
 			float per_meter = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
 			float fog_extinction = ground_fog_extinction(fog_point) * per_meter;
 			float density_r = rayleigh_density(fog_point);
@@ -963,6 +966,12 @@ local integrate_pass = {
 				return froxel_lights.GetLightDescriptor()
 			end,
 		},
+		{
+			Name = "tile_depth",
+			GetDescriptor = function()
+				return {froxels.depth:GetView(), froxels.depth_sampler}
+			end,
+		},
 		unpack(fluid_volume_passes.GetSampledImages()),
 	},
 	UniformBuffers = {
@@ -1051,10 +1060,15 @@ local integrate_pass = {
 				surface_tau[i] = 0.0;
 			}
 
+			// the media are evaluated in front of the column's farthest surface, as the scatter pass places its points: a
+			// slice whose middle is past a thin roof would take the medium above it (the rain's spray), and the slice the
+			// surface lies in is partly blended in front of it, in steps along every surface
+			float surface_limit = froxel_surface_limit(texelFetch(tile_depth, id, 0).r);
+
 			for (int k = 0; k < int(FROXEL_SLICES); k++) {
 				vec4 froxel = texelFetch(scatter, ivec3(id, k), 0);
 				float step_length = (froxel_slice_depth(float(k + 1)) - froxel_slice_depth(float(k))) * ray_scale;
-				vec3 mid = (froxel_data.inv_view * vec4(view_dir * froxel_slice_depth(float(k) + 0.5), 1.0)).xyz;
+				vec3 mid = (froxel_data.inv_view * vec4(view_dir * min(froxel_slice_depth(float(k) + 0.5), surface_limit), 1.0)).xyz;
 				vec3 point = get_atmosphere_camera_origin(mid);
 				float layer_extinction = ground_fog_extinction(point) * per_meter;
 				float t0 = froxel_slice_depth(float(k)) * ray_scale;

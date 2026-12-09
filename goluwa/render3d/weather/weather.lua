@@ -728,7 +728,6 @@ function weather.Initialize()
 	}
 	weather.shelter_map:SetUpdatePolicy{shadow_update_mode = "on_move"}
 	surface_weather.shelter_map = weather.shelter_map
-	atmosphere.SetShelterMap(weather.shelter_map)
 	-- the surfaces seen from straight above around the camera, the ground the rain's runoff flows over
 	weather.runoff_caster = Entity.New{Name = "runoff_caster", transform = {}}
 	weather.runoff_caster.transform:SetRotation(Quat(-1, 0, 0, 1):Normalize())
@@ -746,6 +745,7 @@ function weather.Initialize()
 	}
 	weather.runoff_map:SetUpdatePolicy{shadow_update_mode = "on_move"}
 	runoff.SetHeightMap(weather.runoff_map)
+	atmosphere.SetGroundMap(weather.runoff_map)
 
 	event.AddListener("Update", "weather_runoff", function()
 		weather.runoff_map:SetEnabled(runoff.IsActive())

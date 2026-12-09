@@ -125,7 +125,7 @@ pvars.EndGroup()
 atmosphere.precipitation_extinction = 0
 atmosphere.rain_map = nil
 atmosphere.rain_rate = 0
-atmosphere.shelter_map = nil
+atmosphere.ground_map = nil
 atmosphere.wind = Vec3(0, 0, 0)
 atmosphere.wind_version = 0
 atmosphere.temperature = 15
@@ -556,11 +556,16 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#ifndef ATMOSPHERE_RAIN_RATE
 	#define ATMOSPHERE_RAIN_RATE 0.0
 	#endif
-	#ifndef ATMOSPHERE_SHELTER_TEXTURE_INDEX
-	#define ATMOSPHERE_SHELTER_TEXTURE_INDEX -1
+	// where the spray is looked up for a point of the medium: a pass whose medium points can lie behind a surface gives
+	// the point in front of it, since the spray is a dense layer on top of roofs that must not show under them
+	#ifndef ATMOSPHERE_SPRAY_POINT
+	#define ATMOSPHERE_SPRAY_POINT(point) (point)
 	#endif
-	#ifndef ATMOSPHERE_SHELTER_MATRIX
-	#define ATMOSPHERE_SHELTER_MATRIX mat4(1.0)
+	#ifndef ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX
+	#define ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX -1
+	#endif
+	#ifndef ATMOSPHERE_GROUND_MAP_MATRIX
+	#define ATMOSPHERE_GROUND_MAP_MATRIX mat4(1.0)
 	#endif
 	#ifndef ATMOSPHERE_FOG_RAY_STRENGTH
 	#define ATMOSPHERE_FOG_RAY_STRENGTH ]] .. string.format("%.6f\n", fog_ray_strength:Get()) .. [[
@@ -643,13 +648,15 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		return ATMOSPHERE_GROUND_FOG_EXTINCTION * (1.0 + noise * GROUND_FOG_NOISE_DENSITY) * height_falloff * top_fade;
 	}
 
-	// the spray over the surfaces the rain hits, with rate the local rain rate in mm/h: nothing under a roof (the point
-	// is below what the shelter map saw first), nothing past the map's square
+	// the spray over the surfaces the rain hits, with rate the local rain rate in mm/h: its height over the ground straight
+	// below (the ground map), nothing under a roof (the point is below the top surface), nothing past the map's square.
+	// four taps half a metre apart soften its edges, or a roof's edge cuts the dense layer off sharper than the froxels
+	// resolve and steps show
 	float rain_spray_extinction(vec3 point, float rate) {
-		if (ATMOSPHERE_SHELTER_TEXTURE_INDEX < 0 || rate <= 0.0) return 0.0;
+		if (ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX < 0 || rate <= 0.0) return 0.0;
 
 		vec3 world = (vec3(point.x, length(point) - PLANET_RADIUS, point.z) - vec3(0.0, ]] .. string.format("%.9g", SEA_LEVEL_HEIGHT) .. [[, 0.0)) / ]] .. string.format("%.9g", CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[;
-		mat4 m = ATMOSPHERE_SHELTER_MATRIX;
+		mat4 m = ATMOSPHERE_GROUND_MAP_MATRIX;
 		vec4 light_space = m * vec4(world, 1.0);
 		vec3 coords = light_space.xyz / light_space.w;
 		coords.xy = coords.xy * 0.5 + 0.5;
@@ -657,17 +664,26 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 
 		if (max(edge.x, edge.y) >= 1.0) return 0.0;
 
-		// the depth's change per meter straight up carries its sign, whichever way the map's depth runs
-		float height = (coords.z - textureLod(TEXTURE(ATMOSPHERE_SHELTER_TEXTURE_INDEX), coords.xy, 0.0).r) / m[1].z;
+		// the map's uv moves by m[0].xy / 2 per metre along x and m[2].xy / 2 along z
+		const vec2 TAPS[4] = vec2[4](vec2(0.25, 0.25), vec2(-0.25, 0.25), vec2(0.25, -0.25), vec2(-0.25, -0.25));
+		float sum = 0.0;
 
-		if (height < 0.0) return 0.0;
+		for (int i = 0; i < 4; i++) {
+			vec2 uv = coords.xy + vec2(m[0].x, m[0].y) * 0.5 * TAPS[i].x + vec2(m[2].x, m[2].y) * 0.5 * TAPS[i].y;
+			ivec2 size = textureSize(TEXTURE(ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX), 0);
+			float stored = texelFetch(TEXTURE(ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX), clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0).r;
+			// the depth's change per meter straight up carries its sign, whichever way the map's depth runs
+			float height = (coords.z - stored) / m[1].z;
+
+			if (stored > 0.0 && stored < 1.0 && height >= 0.0) sum += exp(-height / ]] .. string.format("%.9g", atmosphere.RAIN_SPRAY.height) .. [[);
+		}
 
 		return ]] .. string.format(
 		"%.9g",
 		atmosphere.RAIN_SPRAY.extinction_per_rate / (
 				CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER
 			)
-	) .. [[ * rate * exp(-height / ]] .. string.format("%.9g", atmosphere.RAIN_SPRAY.height) .. [[) * (1.0 - smoothstep(0.8, 1.0, max(edge.x, edge.y)));
+	) .. [[ * rate * sum * 0.25 * (1.0 - smoothstep(0.8, 1.0, max(edge.x, edge.y)));
 	}
 
 	float rain_moving_extinction(vec3 point) {
@@ -676,7 +692,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		if (rain <= 0.0) return 0.0;
 
 		float motion = rain_motion(point);
-		return rain * motion + rain_spray_extinction(point, ATMOSPHERE_RAIN_RATE * rain_column(point).x * motion);
+		return rain * motion + rain_spray_extinction(ATMOSPHERE_SPRAY_POINT(point), ATMOSPHERE_RAIN_RATE * rain_column(point).x * motion);
 	}
 
 	float ground_fog_extinction(vec3 point) {
@@ -1690,10 +1706,10 @@ do
 		atmosphere.rain_rate = mm_per_hour
 	end
 
-	-- the precipitation shelter map: depth from above along the fall, so the height of a point over the first surface the
-	-- rain meets below it
-	function atmosphere.SetShelterMap(map)
-		atmosphere.shelter_map = map
+	-- a depth map of the surfaces seen from straight above around the camera (the runoff height map), for the height of a
+	-- point over the ground below it; a map along the rain's slant would see walls as the ground beside them
+	function atmosphere.SetGroundMap(map)
+		atmosphere.ground_map = map
 	end
 
 	function atmosphere.GetPrecipitationTopAltitude()
@@ -2206,8 +2222,8 @@ function atmosphere.GetBlockLayout()
 		{"atmosphere_wind_time", "float"},
 		{"atmosphere_camera_point", "vec3"},
 		{"atmosphere_rain_rate", "float"},
-		{"atmosphere_shelter_texture_index", "int"},
-		{"atmosphere_shelter_matrix", "mat4"},
+		{"atmosphere_ground_map_texture_index", "int"},
+		{"atmosphere_ground_map_matrix", "mat4"},
 		{"atmosphere_aerosol_extinction", "float"},
 		{"atmosphere_fog_ray_strength", "float"},
 		{"atmosphere_fog_color", "vec4"},
@@ -2292,13 +2308,13 @@ do
 		block.atmosphere_wind_time = atmosphere.GetWindTime()
 		write_vec3(block.atmosphere_camera_point, get_shader_camera_position(cam_pos))
 		block.atmosphere_rain_rate = environment_map and 0 or atmosphere.rain_rate
-		local shelter = atmosphere.shelter_map
+		local ground = atmosphere.ground_map
 
-		if shelter and shelter:IsEnabled() and shelter:IsCascadeSampleable(1) then
-			block.atmosphere_shelter_texture_index = pipeline:GetTextureIndex(shelter:GetDepthTexture(1))
-			shelter:GetLightSpaceMatrix(1):CopyToFloatPointer(block.atmosphere_shelter_matrix)
+		if ground and ground:IsEnabled() and ground:IsCascadeSampleable(1) then
+			block.atmosphere_ground_map_texture_index = pipeline:GetTextureIndex(ground:GetDepthTexture(1))
+			ground:GetLightSpaceMatrix(1):CopyToFloatPointer(block.atmosphere_ground_map_matrix)
 		else
-			block.atmosphere_shelter_texture_index = -1
+			block.atmosphere_ground_map_texture_index = -1
 		end
 
 		block.atmosphere_aerosol_extinction = aerosol_extinction
@@ -2382,7 +2398,7 @@ do
 		block.atmosphere_wind_time = 0
 		block.atmosphere_camera_point[0], block.atmosphere_camera_point[1], block.atmosphere_camera_point[2] = 0, PLANET_RADIUS, 0
 		block.atmosphere_rain_rate = 0
-		block.atmosphere_shelter_texture_index = -1
+		block.atmosphere_ground_map_texture_index = -1
 		block.atmosphere_aerosol_extinction = 0
 		block.atmosphere_aerosol_angstrom = aerosol_shape[1]
 		block.atmosphere_aerosol_albedo = aerosol_shape[2]
@@ -2408,7 +2424,7 @@ do
 end
 
 function atmosphere.GetGLSLDefines(uniform_name, sun_illuminance_expr)
-	return "#define ATMOSPHERE_SUN_ILLUMINANCE " .. sun_illuminance_expr .. "\n" .. "#define ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_transmittance_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_source_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_ambient_texture_index\n" .. "#define ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_sky_view_texture_index\n" .. "#define ATMOSPHERE_STARS_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_stars_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_environment_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_INTENSITY " .. uniform_name .. ".atmosphere_environment_intensity\n" .. "#define ATMOSPHERE_SKYBOX_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_skybox_texture_index\n" .. "#define ATMOSPHERE_SKYBOX_INTENSITY " .. uniform_name .. ".atmosphere_skybox_intensity\n" .. "#define ATMOSPHERE_SKYBOX_BLEND " .. uniform_name .. ".atmosphere_skybox_blend\n" .. "#define ATMOSPHERE_SKYBOX_MATCH " .. uniform_name .. ".atmosphere_skybox_match\n" .. "#define ATMOSPHERE_SKYBOX_TINT " .. uniform_name .. ".atmosphere_skybox_tint\n" .. "#define ATMOSPHERE_SKYBOX_MATCH_LOD " .. uniform_name .. ".atmosphere_skybox_match_lod\n" .. "#define ATMOSPHERE_SKYBOX_YAW " .. uniform_name .. ".atmosphere_skybox_yaw\n" .. "#define ATMOSPHERE_SKYBOX_FEEL " .. uniform_name .. ".atmosphere_skybox_feel\n" .. "#define ATMOSPHERE_SKYBOX_FEEL_LOD " .. uniform_name .. ".atmosphere_skybox_feel_lod\n" .. "#define ATMOSPHERE_GROUND_FOG_EXTINCTION " .. uniform_name .. ".atmosphere_ground_fog_extinction\n" .. "#define GROUND_FOG_SCALE_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_scale_height\n" .. "#define GROUND_FOG_START_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_start_height\n" .. "#define GROUND_FOG_TOP_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_top_height\n" .. "#define ATMOSPHERE_PRECIPITATION_EXTINCTION " .. uniform_name .. ".atmosphere_precipitation_extinction\n" .. "#define ATMOSPHERE_PRECIPITATION_TOP_HEIGHT " .. uniform_name .. ".atmosphere_precipitation_top_height\n" .. "#define ATMOSPHERE_RAIN_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_map_texture_index\n" .. "#define ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_phase_texture_index\n" .. "#define ATMOSPHERE_RAIN_MAP_RECT " .. uniform_name .. ".atmosphere_rain_map_rect\n" .. "#define ATMOSPHERE_WIND " .. uniform_name .. ".atmosphere_wind\n" .. "#define ATMOSPHERE_WIND_TIME " .. uniform_name .. ".atmosphere_wind_time\n" .. "#define ATMOSPHERE_CAMERA_POINT " .. uniform_name .. ".atmosphere_camera_point\n" .. "#define ATMOSPHERE_RAIN_RATE " .. uniform_name .. ".atmosphere_rain_rate\n" .. "#define ATMOSPHERE_SHELTER_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_shelter_texture_index\n" .. "#define ATMOSPHERE_SHELTER_MATRIX " .. uniform_name .. ".atmosphere_shelter_matrix\n" .. "#define ATMOSPHERE_AEROSOL_EXTINCTION " .. uniform_name .. ".atmosphere_aerosol_extinction\n" .. "#define ATMOSPHERE_AEROSOL_SHAPE vec4(" .. uniform_name .. ".atmosphere_aerosol_angstrom, " .. uniform_name .. ".atmosphere_aerosol_albedo, " .. uniform_name .. ".atmosphere_aerosol_g, " .. uniform_name .. ".atmosphere_aerosol_scale_height)\n" .. "#define ATMOSPHERE_FOG_RAY_STRENGTH " .. uniform_name .. ".atmosphere_fog_ray_strength\n" .. "#define ATMOSPHERE_FOG_COLOR " .. uniform_name .. ".atmosphere_fog_color\n" .. "#define ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_cloud_sky_texture_index\n" .. "#define ATMOSPHERE_CLOUD_TRANSMITTANCE " .. uniform_name .. ".atmosphere_cloud_transmittance\n" .. "#define ATMOSPHERE_SKY_SUN_DIRECTION " .. uniform_name .. ".atmosphere_sun_direction\n" .. "#define ATMOSPHERE_SUN_DISC_ILLUMINANCE " .. uniform_name .. ".atmosphere_sun_disc_illuminance\n" .. "#define ATMOSPHERE_MOON_DIRECTION " .. uniform_name .. ".atmosphere_moon_direction\n" .. "#define ATMOSPHERE_MOON_SKY_SCALE " .. uniform_name .. ".atmosphere_moon_sky_scale\n" .. "#define ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_moon_sky_view_texture_index\n" .. "#define ATMOSPHERE_MOON_ANGULAR_RADIUS " .. uniform_name .. ".atmosphere_moon_angular_radius\n" .. "#define ATMOSPHERE_CELESTIAL_X " .. uniform_name .. ".atmosphere_celestial_x\n" .. "#define ATMOSPHERE_CELESTIAL_Y " .. uniform_name .. ".atmosphere_celestial_y\n" .. "#define ATMOSPHERE_CELESTIAL_Z " .. uniform_name .. ".atmosphere_celestial_z\n" .. "#define ATMOSPHERE_ENABLED " .. uniform_name .. ".atmosphere_enabled\n"
+	return "#define ATMOSPHERE_SUN_ILLUMINANCE " .. sun_illuminance_expr .. "\n" .. "#define ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_transmittance_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_source_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_ambient_texture_index\n" .. "#define ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_sky_view_texture_index\n" .. "#define ATMOSPHERE_STARS_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_stars_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_environment_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_INTENSITY " .. uniform_name .. ".atmosphere_environment_intensity\n" .. "#define ATMOSPHERE_SKYBOX_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_skybox_texture_index\n" .. "#define ATMOSPHERE_SKYBOX_INTENSITY " .. uniform_name .. ".atmosphere_skybox_intensity\n" .. "#define ATMOSPHERE_SKYBOX_BLEND " .. uniform_name .. ".atmosphere_skybox_blend\n" .. "#define ATMOSPHERE_SKYBOX_MATCH " .. uniform_name .. ".atmosphere_skybox_match\n" .. "#define ATMOSPHERE_SKYBOX_TINT " .. uniform_name .. ".atmosphere_skybox_tint\n" .. "#define ATMOSPHERE_SKYBOX_MATCH_LOD " .. uniform_name .. ".atmosphere_skybox_match_lod\n" .. "#define ATMOSPHERE_SKYBOX_YAW " .. uniform_name .. ".atmosphere_skybox_yaw\n" .. "#define ATMOSPHERE_SKYBOX_FEEL " .. uniform_name .. ".atmosphere_skybox_feel\n" .. "#define ATMOSPHERE_SKYBOX_FEEL_LOD " .. uniform_name .. ".atmosphere_skybox_feel_lod\n" .. "#define ATMOSPHERE_GROUND_FOG_EXTINCTION " .. uniform_name .. ".atmosphere_ground_fog_extinction\n" .. "#define GROUND_FOG_SCALE_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_scale_height\n" .. "#define GROUND_FOG_START_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_start_height\n" .. "#define GROUND_FOG_TOP_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_top_height\n" .. "#define ATMOSPHERE_PRECIPITATION_EXTINCTION " .. uniform_name .. ".atmosphere_precipitation_extinction\n" .. "#define ATMOSPHERE_PRECIPITATION_TOP_HEIGHT " .. uniform_name .. ".atmosphere_precipitation_top_height\n" .. "#define ATMOSPHERE_RAIN_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_map_texture_index\n" .. "#define ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_phase_texture_index\n" .. "#define ATMOSPHERE_RAIN_MAP_RECT " .. uniform_name .. ".atmosphere_rain_map_rect\n" .. "#define ATMOSPHERE_WIND " .. uniform_name .. ".atmosphere_wind\n" .. "#define ATMOSPHERE_WIND_TIME " .. uniform_name .. ".atmosphere_wind_time\n" .. "#define ATMOSPHERE_CAMERA_POINT " .. uniform_name .. ".atmosphere_camera_point\n" .. "#define ATMOSPHERE_RAIN_RATE " .. uniform_name .. ".atmosphere_rain_rate\n" .. "#define ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_ground_map_texture_index\n" .. "#define ATMOSPHERE_GROUND_MAP_MATRIX " .. uniform_name .. ".atmosphere_ground_map_matrix\n" .. "#define ATMOSPHERE_AEROSOL_EXTINCTION " .. uniform_name .. ".atmosphere_aerosol_extinction\n" .. "#define ATMOSPHERE_AEROSOL_SHAPE vec4(" .. uniform_name .. ".atmosphere_aerosol_angstrom, " .. uniform_name .. ".atmosphere_aerosol_albedo, " .. uniform_name .. ".atmosphere_aerosol_g, " .. uniform_name .. ".atmosphere_aerosol_scale_height)\n" .. "#define ATMOSPHERE_FOG_RAY_STRENGTH " .. uniform_name .. ".atmosphere_fog_ray_strength\n" .. "#define ATMOSPHERE_FOG_COLOR " .. uniform_name .. ".atmosphere_fog_color\n" .. "#define ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_cloud_sky_texture_index\n" .. "#define ATMOSPHERE_CLOUD_TRANSMITTANCE " .. uniform_name .. ".atmosphere_cloud_transmittance\n" .. "#define ATMOSPHERE_SKY_SUN_DIRECTION " .. uniform_name .. ".atmosphere_sun_direction\n" .. "#define ATMOSPHERE_SUN_DISC_ILLUMINANCE " .. uniform_name .. ".atmosphere_sun_disc_illuminance\n" .. "#define ATMOSPHERE_MOON_DIRECTION " .. uniform_name .. ".atmosphere_moon_direction\n" .. "#define ATMOSPHERE_MOON_SKY_SCALE " .. uniform_name .. ".atmosphere_moon_sky_scale\n" .. "#define ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_moon_sky_view_texture_index\n" .. "#define ATMOSPHERE_MOON_ANGULAR_RADIUS " .. uniform_name .. ".atmosphere_moon_angular_radius\n" .. "#define ATMOSPHERE_CELESTIAL_X " .. uniform_name .. ".atmosphere_celestial_x\n" .. "#define ATMOSPHERE_CELESTIAL_Y " .. uniform_name .. ".atmosphere_celestial_y\n" .. "#define ATMOSPHERE_CELESTIAL_Z " .. uniform_name .. ".atmosphere_celestial_z\n" .. "#define ATMOSPHERE_ENABLED " .. uniform_name .. ".atmosphere_enabled\n"
 end
 
 local celestial_discs_glsl = [[
