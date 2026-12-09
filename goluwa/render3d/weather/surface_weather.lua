@@ -31,6 +31,9 @@ surface_weather.SNOW_FULL_COVER_DEPTH = 0.05
 surface_weather.DRY_SNOW_HOLD_SLOPE = math.rad(50)
 surface_weather.WET_SNOW_HOLD_SLOPE = math.rad(65)
 surface_weather.SNOW_HOLD_FADE = math.rad(25)
+-- how steep snow stands where it has no support beside it (height over width), by how cohesive it is
+surface_weather.DRY_SNOW_RISE = 1
+surface_weather.WET_SNOW_RISE = 4
 surface_weather.RAIN_FULL_RATE = 8
 surface_weather.rain_impact_rate = 0
 surface_weather.splash_rate = 0
@@ -80,6 +83,14 @@ end
 
 function surface_weather.GetSnowWetness()
 	return math.smoothstep(-2, 0.5, atmosphere.GetTemperature())
+end
+
+function surface_weather.GetSnowRise()
+	return math.lerp(
+		surface_weather.GetSnowWetness(),
+		surface_weather.DRY_SNOW_RISE,
+		surface_weather.WET_SNOW_RISE
+	)
 end
 
 function surface_weather.GetSnowHoldSlope()

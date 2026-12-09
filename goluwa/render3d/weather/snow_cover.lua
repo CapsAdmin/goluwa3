@@ -10,13 +10,10 @@ local snow_press = import("goluwa/render3d/weather/snow_press.lua")
 local snow_cover = {}
 snow_cover.MIN_DEPTH = 0.01
 snow_cover.EDGE_JUMP = 0.1
--- how cohesive the snow is follows its wetness (surface_weather.GetSnowWetness), from dry powder to sticky snow near
--- melting. it rises from an edge to its full depth over the depth divided by the rise (how steep it stands where it
--- has no support beside it), with a rounded profile, so a narrow top holds a ridge about the rise times as tall as it
--- is wide. on slopes it thins out toward the hold slope (surface_weather.GetSnowHoldSlope) instead of ending in an
--- edge, and the snow look on the surface itself carries on from there
-snow_cover.DRY_EDGE_RISE = 1
-snow_cover.WET_EDGE_RISE = 4
+-- snow rises from an edge to its full depth over the depth divided by its rise (surface_weather.GetSnowRise), with a
+-- rounded profile, so a narrow top holds a ridge about the rise times as tall as it is wide. on slopes it thins out
+-- toward the hold slope (surface_weather.GetSnowHoldSlope) instead of ending in an edge, and the snow look on the
+-- surface itself carries on from there
 snow_cover.MAX_LIP_TEXELS = 24
 snow_cover.MAX_SLOPE_TEXELS = 16
 -- the snow's top is blurred over about this many times its depth, so relief smaller than the snow is buried under a
@@ -540,17 +537,13 @@ function SnowCover:Build(map, cmd)
 	params.step_z = {inverse.m20, inverse.m21, inverse.m22}
 	params.texel = texel
 	params.depth = depth
-	local wetness = surface_weather.GetSnowWetness()
 	-- the map sees one surface after another along the fall, so a wall or a jump past an edge looks only as steep as
 	-- the fall itself; past most of that slope a surface holds nothing and a step is a ledge, whatever snow holds on
 	local fall_slope = math.abs(inverse.m21) / math.max(math.sqrt(inverse.m20 ^ 2 + inverse.m22 ^ 2), 1e-6)
 	params.hold_slope = math.min(surface_weather.GetSnowHoldSlope(), math.atan(fall_slope * 0.9))
 	params.step_slope = math.tan(params.hold_slope)
 	params.step_jump = math.max(snow_cover.EDGE_JUMP, depth * snow_cover.BURY)
-	params.lip = math.max(
-		depth / math.lerp(wetness, snow_cover.DRY_EDGE_RISE, snow_cover.WET_EDGE_RISE),
-		texel
-	)
+	params.lip = math.max(depth / surface_weather.GetSnowRise(), texel)
 	params.lip_texels = math.min(math.ceil(params.lip / texel), snow_cover.MAX_LIP_TEXELS)
 	params.smooth_radius = math.max(
 		math.min(math.ceil(depth * snow_cover.SMOOTH / texel), snow_cover.MAX_SMOOTH_TEXELS),
