@@ -62,6 +62,7 @@ A LuaJIT fork in `local_stuff/LuaJIT-Profiler` adds `require("jit.log")`, which 
 - To attribute allocations exactly to code regions, bracket them with the third value of `log.gc_counters()` (allocation count); patching `cpu_timing.Begin/End` gives it per event listener.
 - Measure garbage and collector cost with `gc_watch`/`gc_counters`, not by diffing `collectgarbage("count")`: the heap shrinks while the collector sweeps, so a diff undercounts by whatever was freed in the same span.
 - Starting or stopping a line/function mode profile flushes every trace, so short logs are dominated by recompilation. Log long windows.
+- Every sample aborts the trace being recorded, so with a short `interval` big traces that take longer than the interval to record never compile while profiling and the code shows up as interpreted only in the profile. Confirm a high interpreter share with `interval = 10` or with timing before acting on it.
 - Samples only interrupt the main thread, unlike stock `jit.profile` (`PROF`), whose process-wide `SIGPROF` also lands on worker threads and can leave the profile hook stuck on.
 - Read logs with `local_stuff/LuaJIT-Profiler/tools/log_reader.lua` (run it on a `.gljl` for a summary, or `dofile` it for `Reader.New(path)`, `:Poll()`, `:GetLiveTraces()`, `:Summary()`).
 - The log follows only the Lua state that started it. To profile `thread_pool` jobs, set `GOLUWA_PVARS="r_codec_threads=0"` so they run inline.
