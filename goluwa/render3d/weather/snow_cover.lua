@@ -252,7 +252,8 @@ local function get_pipeline()
 					}
 				}
 
-				float t = clamp((nearest - 0.5) * snow_params.texel / snow_params.lip, 0.0, 1.0);
+				// no edge within the search is no edge at all, though the rounding reaches further than the search
+				float t = nearest > float(snow_params.lip_texels) ? 1.0 : clamp((nearest - 0.5) * snow_params.texel / snow_params.lip, 0.0, 1.0);
 				float taper = 1.0 - (1.0 - t) * (1.0 - t);
 				// the full depth goes to the blur, and the rounding at edges and thinning on steep slopes after it, or the
 				// blur would spread full snow into them and leave a wall where they end
