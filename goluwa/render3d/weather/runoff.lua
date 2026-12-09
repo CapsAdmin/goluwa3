@@ -478,33 +478,40 @@ function runoff.GetGLSL(block_name)
 			return smoothstep(RUNOFF_FILM.x, RUNOFF_FILM.y, water.x) * smoothstep(RUNOFF_RIPPLE_SPEED.x, RUNOFF_RIPPLE_SPEED.y, length(water.yz));
 		}
 
-		vec3 get_runoff_water(vec3 world_pos) {
+		// a cubic b-spline over 4x4 cells, so where the water ends against ground it does not cover (under a roof, beside
+		// a ledge) the edge is smooth instead of following the cells; the velocity is weighted by depth, since the last
+		// millimetre of water at an edge has no meaningful speed of its own. a cell counts where its ground continues this
+		// surface's plane, so a slope does not take the water of the floor at its foot (which runs toward it) or the
+		// floor that of the slope
+		vec3 get_runoff_water(vec3 world_pos, vec3 normal) {
 			if (BLOCK.runoff_cells == 0ul) return vec3(0.0);
 
 			int size = int(BLOCK.runoff_origin.w);
 			vec2 g = (world_pos.xz - BLOCK.runoff_origin.xy) / BLOCK.runoff_origin.z - 0.5;
-			ivec2 base = ivec2(floor(g));
-			vec2 f = g - vec2(base);
+			ivec2 base = ivec2(floor(g)) - 1;
+			vec2 f = g - floor(g);
 
-			if (any(lessThan(base, ivec2(0))) || any(greaterThanEqual(base, ivec2(size - 1)))) return vec3(0.0);
+			if (any(lessThan(base, ivec2(0))) || any(greaterThan(base + 3, ivec2(size - 1)))) return vec3(0.0);
 
+			vec2 f2 = f * f;
+			vec2 f3 = f2 * f;
+			vec2 wx[4] = vec2[4]((1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0, (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0, f3 / 6.0);
 			RunoffSamples cells = RunoffSamples(BLOCK.runoff_cells);
-			vec3 sum = vec3(0.0);
-			float weight = 0.0;
+			float depth = 0.0;
+			vec2 momentum = vec2(0.0);
 
-			for (int k = 0; k < 4; k++) {
-				ivec2 q = base + ivec2(k & 1, k >> 1);
-				RunoffSample c = cells.c[q.y * size + q.x];
-				float w = ((k & 1) != 0 ? f.x : 1.0 - f.x) * ((k >> 1) != 0 ? f.y : 1.0 - f.y);
-
-				// a cell whose ground is not this surface (a roof above it, or a floor below) adds nothing
-				if (abs(c.ground - world_pos.y) > 0.15) continue;
-
-				sum += vec3(c.depth, c.velocity) * w;
-				weight += w;
+			for (int y = 0; y < 4; y++) {
+				for (int x = 0; x < 4; x++) {
+					RunoffSample c = cells.c[(base.y + y) * size + base.x + x];
+					vec2 offset = BLOCK.runoff_origin.xy + (vec2(base + ivec2(x, y)) + 0.5) * BLOCK.runoff_origin.z - world_pos.xz;
+					float plane = world_pos.y - dot(normal.xz, offset) / normal.y;
+					float w = wx[x].x * wx[y].y * (1.0 - smoothstep(0.03, 0.08, abs(c.ground - plane)));
+					depth += c.depth * w;
+					momentum += c.depth * c.velocity * w;
+				}
 			}
 
-			return sum;
+			return vec3(depth, momentum / max(depth, 1e-6));
 		}
 	]]
 	):gsub("BLOCK%.", block_name .. "."),

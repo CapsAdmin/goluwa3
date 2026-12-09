@@ -429,7 +429,7 @@ do
 				vec3 slope = vec3(0.0);
 				float spread = 0.0;
 				float foam = 0.0;
-				vec3 water = N.y > 0.5 ? get_runoff_water(world_pos) : vec3(0.0);
+				vec3 water = N.y > 0.5 ? get_runoff_water(world_pos, N) : vec3(0.0);
 				float flowing = get_runoff_flowing(water);
 
 				if (flowing > 0.0) {
@@ -864,7 +864,7 @@ function surface_weather.GetGLSL(block_name)
 			// how much stands where the wetness allows: a dry place holds no puddles, whatever the amount
 			float puddles = ]] .. block_name .. [[.surface_puddles * min(wetness, 1.0) * exposure * smoothstep(PUDDLE_SLOPE.x, PUDDLE_SLOPE.y, s.geometric_N.y);
 			// the runoff's water where this surface is the ground it ran over: standing deep enough it covers the surface
-			vec3 runoff = s.geometric_N.y > 0.5 ? get_runoff_water(s.world_pos) : vec3(0.0);
+			vec3 runoff = s.geometric_N.y > 0.5 ? get_runoff_water(s.world_pos, s.geometric_N) : vec3(0.0);
 			// scaled by the wetness, so the slider takes the water away as it takes the wetness
 			float running = smoothstep(RUNOFF_FILM.x, RUNOFF_FILM.y, runoff.x) * min(wetness, 1.0);
 			// the waves running over it move against the history the antialiasing keeps
@@ -873,7 +873,7 @@ function surface_weather.GetGLSL(block_name)
 			if (puddles > 0.0 || running > 0.0) {
 				float m = puddles > 0.0 ? get_puddle_depression(s.world_pos, s.geometric_N, w.hollow) : 0.0;
 				float water = max(puddles > 0.0 ? grime_cover(puddles * PUDDLE_MOST, m, 0.04) : 0.0, running);
-				float rim = max(puddles > 0.0 ? grime_cover(min(puddles * PUDDLE_MOST + PUDDLE_RIM, 1.0), m, 0.15) : 0.0, smoothstep(0.0, RUNOFF_FILM.x, runoff.x));
+				float rim = max(puddles > 0.0 ? grime_cover(min(puddles * PUDDLE_MOST + PUDDLE_RIM, 1.0), m, 0.15) : 0.0, smoothstep(0.0, RUNOFF_FILM.y, runoff.x));
 				apply_surface_wetness(s, w, max(rim, water));
 				// standing water fills over the surface's own relief and mirrors
 				s.N = normalize(mix(s.N, s.geometric_N, water));
