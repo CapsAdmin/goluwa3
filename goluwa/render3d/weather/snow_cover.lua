@@ -1,6 +1,5 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
-local Vec3 = import("goluwa/structs/vec3.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Texture = import("goluwa/render/texture.lua")
@@ -36,11 +35,9 @@ snow_cover.BURY = 0.8
 snow_cover.BRIDGE = 1
 snow_cover.MAX_BRIDGE_TEXELS = 32
 local STEP_BLOCK = {
-	{"axis_x", "vec3"},
-	{"axis_y", "vec3"},
-	{"axis_z", "vec3"},
-	{"step_texel", "float"},
-	{"step_depth_per_meter", "float"},
+	{"step_x", "vec3"},
+	{"step_y", "vec3"},
+	{"step_z", "vec3"},
 	{"step_jump", "float"},
 	{"step_slope", "float"},
 }
@@ -48,13 +45,11 @@ local params = {}
 
 local function write_step_block(block)
 	for i = 0, 2 do
-		block.axis_x[i] = params.axis_x[i + 1]
-		block.axis_y[i] = params.axis_y[i + 1]
-		block.axis_z[i] = params.axis_z[i + 1]
+		block.step_x[i] = params.step_x[i + 1]
+		block.step_y[i] = params.step_y[i + 1]
+		block.step_z[i] = params.step_z[i + 1]
 	end
 
-	block.step_texel = params.texel
-	block.step_depth_per_meter = params.depth_per_meter
 	block.step_jump = math.max(snow_cover.EDGE_JUMP, params.depth * snow_cover.BURY)
 	block.step_slope = math.tan(params.hold_slope)
 end
@@ -63,7 +58,7 @@ local function get_step_glsl(block_name)
 	return (
 		[[
 		bool snow_step(vec2 texels, float depth_difference) {
-			vec3 d = ($B.axis_x * texels.x + $B.axis_y * texels.y) * $B.step_texel + $B.axis_z * (depth_difference / $B.step_depth_per_meter);
+			vec3 d = $B.step_x * texels.x + $B.step_y * texels.y + $B.step_z * depth_difference;
 			return abs(d.y) > $B.step_jump && abs(d.y) > $B.step_slope * length(d.xz);
 		}
 	]]
@@ -89,15 +84,11 @@ local function get_hold_pipeline()
 				Block = {
 					{"size", "int"},
 					{"slope_texels", "int"},
-					{"depth_per_meter", "float"},
-					{"texel", "float"},
 					unpack(STEP_BLOCK),
 				},
 				Write = function(self, block)
 					block.size = params.size
 					block.slope_texels = params.slope_texels
-					block.depth_per_meter = params.depth_per_meter
-					block.texel = params.texel
 					write_step_block(block)
 					return block
 				end,
@@ -161,10 +152,10 @@ local function get_hold_pipeline()
 
 				float sx = axis_slope(p, d, ivec2(1, 0));
 				float sy = axis_slope(p, d, ivec2(0, 1));
-				vec2 slope = vec2(sx, sy) / (hold_params.depth_per_meter * hold_params.texel);
 				// the map looks along the fall, which wind tilts far for slow snow; what holds snow is the slope against
 				// gravity, so the surface's normal is rebuilt in the world from its slope across the map
-				imageStore(hold_map, p, vec4(normalize(slope.x * hold_params.axis_x + slope.y * hold_params.axis_y - hold_params.axis_z).y));
+				vec3 normal = cross(hold_params.step_x + hold_params.step_z * sx, hold_params.step_y + hold_params.step_z * sy);
+				imageStore(hold_map, p, vec4(abs(normalize(normal).y)));
 			}
 		]],
 	}
@@ -492,12 +483,13 @@ function SnowCover:Build(map, cmd)
 	local depth = surface_weather.snow_depth
 	params.size = size
 	params.depth_per_meter = math.sqrt(m.m02 * m.m02 + m.m12 * m.m12 + m.m22 * m.m22)
-	local axis_x = Vec3(m.m00, m.m10, m.m20):GetNormalized()
-	local axis_y = Vec3(m.m01, m.m11, m.m21):GetNormalized()
-	local axis_z = Vec3(m.m02, m.m12, m.m22):GetNormalized()
-	params.axis_x = {axis_x.x, axis_x.y, axis_x.z}
-	params.axis_y = {axis_y.x, axis_y.y, axis_y.z}
-	params.axis_z = {axis_z.x, axis_z.y, axis_z.z}
+	-- the world steps for a texel across the map and for a unit of its depth; the map may be sheared (oblique), so
+	-- these come from its inverse rather than its normalized axes
+	local inverse = m:GetInverse(Matrix44())
+	local per_texel = 2 / size
+	params.step_x = {inverse.m00 * per_texel, inverse.m01 * per_texel, inverse.m02 * per_texel}
+	params.step_y = {inverse.m10 * per_texel, inverse.m11 * per_texel, inverse.m12 * per_texel}
+	params.step_z = {inverse.m20, inverse.m21, inverse.m22}
 	params.texel = texel
 	params.depth = depth
 	local wetness = surface_weather.GetSnowWetness()

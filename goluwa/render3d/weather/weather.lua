@@ -748,6 +748,7 @@ function weather.Initialize()
 		ortho_size = SNOW_NEAR_HALF_SIZE * render3d.GetSnappedViewScale(),
 		far_plane = SHELTER_DEPTH * render3d.GetSnappedViewScale(),
 		role = "shelter",
+		oblique = true,
 	}
 	weather.snow_near_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true}
 	-- the surfaces seen from straight above around the camera, the ground the rain's runoff flows over
@@ -845,7 +846,9 @@ function weather.Initialize()
 		local wind_speed = math.sqrt(wind.x * wind.x + wind.z * wind.z)
 		local slant = math.min(wind_speed / fall_speed, snowing and SNOW_SHELTER_SLANT or MAX_SHELTER_SLANT) / math.max(wind_speed, 0.0001)
 		local dir = Vec3(-wind.x * slant, 1, -wind.z * slant):GetNormalized()
-		local rotation = Quat(-dir.y, dir.x, 0, 1 + dir.z):Normalize()
+		-- straight down (the runoff caster's rotation) tilted toward dir, so the maps' texel grid stays aligned with the
+		-- world; turned in yaw, a rail along the world's axes would be stair stepped into a sawtooth
+		local rotation = Quat(dir.z, 0, -dir.x, 1 + dir.y):Normalize() * Quat(-1, 0, 0, 1):Normalize()
 		surface_weather.precipitation_direction = dir
 		place_shelter_caster(weather.shelter_caster, rotation, dir, SHELTER_HALF_SIZE, SHELTER_SIZE)
 		place_shelter_caster(weather.snow_near_caster, rotation, dir, SNOW_NEAR_HALF_SIZE, SNOW_NEAR_SIZE)

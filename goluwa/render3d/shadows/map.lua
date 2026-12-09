@@ -552,13 +552,26 @@ local function set_directional_cascade_state(
 	self.cascade_splits[1] = range
 end
 
+local STRAIGHT_DOWN = Quat(-1, 0, 0, 1):Normalize()
+
 local function update_local_directional_orthographic(self, light_position, light_rotation, range, ortho_size)
 	range = range or self.far_plane
 	ortho_size = ortho_size or self.ortho_size
 	local half_depth = math.max(range * 0.5, 0.001)
 	local view = Matrix44()
 	view:Translate(-light_position.x, -light_position.y, -light_position.z)
-	view:Multiply(light_rotation:GetConjugated():GetMatrix())
+
+	if self.oblique then
+		local fall = light_rotation:GetForward()
+		local shear = Matrix44()
+		shear.m10 = -fall.x / fall.y
+		shear.m12 = -fall.z / fall.y
+		view:Multiply(shear)
+		view:Multiply(STRAIGHT_DOWN:GetConjugated():GetMatrix())
+	else
+		view:Multiply(light_rotation:GetConjugated():GetMatrix())
+	end
+
 	local projection = Matrix44()
 	projection:Ortho(-ortho_size, ortho_size, -ortho_size, ortho_size, -half_depth, half_depth, true)
 	local cascade = self.cascade[1]
@@ -796,6 +809,10 @@ function ShadowMap.New(config)
 	self.near_plane = config.near_plane or 0.1
 	self.far_plane = config.far_plane or 100.0
 	self.ortho_size = config.ortho_size or 50.0
+	-- "oblique" orthographic: looks along the light's forward but keeps the texel grid on the world's horizontal
+	-- axes and stores height as depth (a shear, not a turn), so what is aligned with the world stays aligned in the map
+	-- however far the light leans
+	self.oblique = config.oblique or false
 	self.point_color_format = DEFAULT_POINT_COLOR_FORMAT
 	self.point_light_position = Vec3(0, 0, 0)
 	self.cascade_count = config.cascade_count or
