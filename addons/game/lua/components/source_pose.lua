@@ -130,7 +130,7 @@ function META:Initialize()
 	self.bones = {}
 	self.ground_sink = 0
 	self.idle_bones = {}
-	self.look_bones = {}
+	self.look_head = Matrix44()
 	self.prev_bones = {}
 	self.switch = 1
 	self.grip_follow = Matrix44():Identity()
@@ -224,6 +224,8 @@ local function find_creature_sequence(pose, clips)
 end
 
 local EYE_LOOK_DISTANCE = 10
+local LOOK_HEAD = Vec3()
+local LOOK_FORWARD = Vec3()
 
 function META:DriveClip(animator, segment, time, other, other_time, weight)
 	if self.clip_segment ~= segment then
@@ -1165,14 +1167,19 @@ function META:OnUpdate(dt)
 			self:AddDonorClips(animator.skeleton)
 			self:UpdatePlayer(animator, pose, dt)
 			local character = self.character
-			biped.ReadBones(rig, self.look_bones)
-			local head = self.look_bones.head
+			local head = biped.GetBone(rig, "head", self.look_head)
+			local scale = character_scale.Get(character)
+			local look = LOOK_HEAD
+			look.x, look.y, look.z = head.m30 * scale, head.m31 * scale, head.m32 * scale
+			Quat.SetVecMul(look, character.transform:GetRotation(), look)
+			local position = character.transform:GetPosition()
+			local forward = Quat.SetForwardAxis(LOOK_FORWARD, pose.aim_rotation)
 			owner.eyes:SetLookTarget(
-				character.transform:GetPosition() + character.transform:GetRotation():VecMul(
-						Vec3(head.m30, head.m31, head.m32) * (
-								character_scale.Get(character)
-							)
-					) + pose.aim_rotation:GetForward() * EYE_LOOK_DISTANCE
+				Vec3(
+					position.x + look.x + forward.x * EYE_LOOK_DISTANCE,
+					position.y + look.y + forward.y * EYE_LOOK_DISTANCE,
+					position.z + look.z + forward.z * EYE_LOOK_DISTANCE
+				)
 			)
 		else
 			self:UpdateCreature(animator, animator.skeleton, pose, dt)

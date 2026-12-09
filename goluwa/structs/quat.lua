@@ -73,6 +73,10 @@ do
 		return META.SetVecMul(out, rotation, orientation.UP_VECTOR)
 	end
 
+	function META.SetForwardAxis(out, rotation)
+		return META.SetVecMul(out, rotation, orientation.FORWARD_VECTOR)
+	end
+
 	function META.SetBackAxis(out, rotation)
 		return META.SetVecMul(out, rotation, BACK_VECTOR)
 	end
@@ -388,7 +392,9 @@ function META:SetLookDirection(direction, up)
 	end
 
 	local up_dot = up:Dot(direction)
-	local tx, ty, tz = up.x - direction.x * up_dot, up.y - direction.y * up_dot, up.z - direction.z * up_dot
+	local tx, ty, tz = up.x - direction.x * up_dot,
+	up.y - direction.y * up_dot,
+	up.z - direction.z * up_dot
 	local target_length = math.sqrt(tx * tx + ty * ty + tz * tz)
 
 	if target_length < 1e-6 then return self end
