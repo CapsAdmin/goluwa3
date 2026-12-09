@@ -458,6 +458,26 @@ function runoff.GetGLSL(block_name)
 
 		layout(buffer_reference, scalar) readonly buffer RunoffSamples { RunoffSample c[]; };
 
+		// runoff water this deep (m) starts to cover a surface and covers it fully
+		const vec2 RUNOFF_FILM = vec2(0.0005, 0.003);
+		// water running this fast (m/s) starts to and fully shows waves across its flow, about this far apart, at this
+		// slope; the pattern is renewed over this many seconds
+		const vec2 RUNOFF_RIPPLE_SPEED = vec2(0.03, 0.3);
+		const float RUNOFF_RIPPLE_LENGTH = 0.12;
+		const float RUNOFF_RIPPLE_SLOPE = 0.3;
+		const float RUNOFF_RIPPLE_PERIOD = 0.8;
+		const float RUNOFF_REACTIVE = 0.35;
+		// the bubbles rain beats into running water: flecks about this wide gathered in patches about this wide, covering
+		// this much of the surface on average at the rain rate (mm/h) that covers most
+		const float RUNOFF_FOAM_FLECK = 0.02;
+		const float RUNOFF_FOAM_PATCH = 0.25;
+		const float RUNOFF_FOAM_MEAN = 0.12;
+		const float RUNOFF_FOAM_RATE = 60.0;
+
+		float get_runoff_flowing(vec3 water) {
+			return smoothstep(RUNOFF_FILM.x, RUNOFF_FILM.y, water.x) * smoothstep(RUNOFF_RIPPLE_SPEED.x, RUNOFF_RIPPLE_SPEED.y, length(water.yz));
+		}
+
 		vec3 get_runoff_water(vec3 world_pos) {
 			if (BLOCK.runoff_cells == 0ul) return vec3(0.0);
 
