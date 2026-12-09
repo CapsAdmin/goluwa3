@@ -690,11 +690,14 @@ function surface_weather.GetGLSL(block_name)
 			vec3 snow_normal = s.geometric_N;
 
 			if (]] .. block_name .. [[.snow_albedo_tex >= 0) {
+				// the textures are laid from above, so on steep snow (a print's wall, a ridge's side) they would stretch
+				// into streaks: there they fade to their average
 				vec2 uv = vec2(s.world_pos.x, -s.world_pos.z) * ]] .. block_name .. [[.snow_texture_scale;
-				snow_albedo = texture(TEXTURE(]] .. block_name .. [[.snow_albedo_tex), uv).rgb;
-				snow_roughness = texture(TEXTURE(]] .. block_name .. [[.snow_roughness_tex), uv).r;
+				float flat_w = smoothstep(0.35, 0.75, s.geometric_N.y);
+				snow_albedo = mix(textureLod(TEXTURE(]] .. block_name .. [[.snow_albedo_tex), uv, 16.0).rgb, texture(TEXTURE(]] .. block_name .. [[.snow_albedo_tex), uv).rgb, flat_w);
+				snow_roughness = mix(textureLod(TEXTURE(]] .. block_name .. [[.snow_roughness_tex), uv, 16.0).r, texture(TEXTURE(]] .. block_name .. [[.snow_roughness_tex), uv).r, flat_w);
 				vec3 t = texture(TEXTURE(]] .. block_name .. [[.snow_normal_tex), uv).rgb * 2.0 - 1.0;
-				snow_normal = normalize(vec3(t.x, t.z, -t.y) + s.geometric_N - vec3(0.0, 1.0, 0.0));
+				snow_normal = normalize(mix(s.geometric_N, normalize(vec3(t.x, t.z, -t.y) + s.geometric_N - vec3(0.0, 1.0, 0.0)), flat_w));
 			}
 
 			snow_albedo *= mix(1.0, 0.6 / 0.9, snow_wetness);
