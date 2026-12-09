@@ -536,6 +536,7 @@ local function build_items()
 			Tab = "Ground",
 			Children = {
 				number_node("weather/wetness", "wetness", 0, 1, 3, weather.GetWetness, weather.SetWetness),
+				number_node("weather/puddles", "puddles", 0, 1, 3, weather.GetPuddles, weather.SetPuddles),
 				number_node(
 					"weather/snow_depth",
 					"snow depth",

@@ -241,6 +241,7 @@ function surface_features.New(source_list)
 			float porosity;
 			float wet_scale;
 			float snow_scale;
+			float hollow;
 		};
 
 		struct Surface {

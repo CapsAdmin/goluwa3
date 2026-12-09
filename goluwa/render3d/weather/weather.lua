@@ -418,6 +418,16 @@ function weather.SetGroundDust(amount)
 	surface_weather.ground_dust = amount
 end
 
+-- how much water stands on flat open ground (0 none to 1 large puddles): the lowest spots fill first and the puddles
+-- grow outward from them
+function weather.SetPuddles(amount)
+	surface_weather.puddles = amount
+end
+
+function weather.GetPuddles()
+	return surface_weather.puddles
+end
+
 function weather.GetGroundDust()
 	return surface_weather.ground_dust
 end

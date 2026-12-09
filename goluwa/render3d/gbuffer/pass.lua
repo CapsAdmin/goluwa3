@@ -892,6 +892,10 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			apply_ground_dust(surface, gbuffer_data.ground_dust, in_instance_weathering.y);
 			SurfaceWeather weather;
 			prepare_surface_weather(surface, weather);
+			weather.hollow = 0.0;
+			#if SURFACE_PARAMS_GRIME
+			weather.hollow = weathering.x;
+			#endif
 			SurfaceConditions conditions;
 			bool has_conditions = sample_surface_conditions(surface.world_pos, surface.geometric_N, in_instance_dynamic, in_effect_position, in_effect_normal, conditions);
 

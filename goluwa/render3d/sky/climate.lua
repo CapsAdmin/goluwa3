@@ -11,6 +11,7 @@ climate.DEFAULTS = {
 	rain = 0,
 	snow = 0,
 	wetness = 0,
+	puddles = 0,
 	snow_depth = 0,
 	temperature = 15,
 	wind = Vec3(0, 0, 0),
@@ -186,6 +187,7 @@ climate.presets = {
 		},
 		rain = 4,
 		wetness = 1,
+		puddles = 0.5,
 	},
 	storm = {
 		clouds = {
@@ -219,6 +221,7 @@ climate.presets = {
 		},
 		rain = 20,
 		wetness = 1,
+		puddles = 0.9,
 	},
 	snow = {
 		clouds = {
@@ -404,6 +407,7 @@ local function get_state()
 		rain = weather.GetRain(),
 		snow = weather.GetSnow(),
 		wetness = weather.GetWetness(),
+		puddles = weather.GetPuddles(),
 		snow_depth = weather.GetSnowDepth(),
 		temperature = weather.GetTemperature(),
 		aerosol_visibility = weather.GetAerosolVisibility(),
@@ -521,6 +525,7 @@ local function apply(a, b, t)
 	weather.SetRain(math.lerp(t, a.rain, b.rain))
 	weather.SetSnow(math.lerp(t, a.snow, b.snow))
 	weather.SetWetness(math.lerp(t, a.wetness, b.wetness))
+	weather.SetPuddles(math.lerp(t, a.puddles, b.puddles))
 	weather.SetSnowDepth(math.lerp(t, a.snow_depth, b.snow_depth))
 	weather.SetTemperature(math.lerp(t, a.temperature, b.temperature))
 	weather.SetAerosolVisibility(1 / math.lerp(t, 1 / a.aerosol_visibility, 1 / b.aerosol_visibility))

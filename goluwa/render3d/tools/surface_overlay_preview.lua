@@ -71,7 +71,7 @@ local MAIN = [[
 		l.uv_space = 0;
 		l.uv_scale = vec2(0.0);
 
-		SurfaceWeather w = SurfaceWeather(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0);
+		SurfaceWeather w = SurfaceWeather(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0);
 		overlay_apply_layer(s, w, l, c, EXPOSURE_GAIN_EV, in_uv);
 
 		vec3 light = normalize(preview_data.light_direction.xyz);

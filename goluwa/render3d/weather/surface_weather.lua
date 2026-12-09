@@ -40,8 +40,10 @@ surface_weather.splash_rate = 0
 surface_weather.AGITATION_MIN_DIAMETER = 0.5
 surface_weather.SPLASH_MIN_DIAMETER = 3
 surface_weather.ground_dust = 0
+surface_weather.puddles = 0
 surface_weather.block = {
 	{"surface_wetness", "float"},
+	{"surface_puddles", "float"},
 	{"surface_snow_depth", "float"},
 	{"surface_snow_wetness", "float"},
 	{"shelter_texture", "int"},
@@ -84,6 +86,7 @@ end
 
 function surface_weather.WriteBlock(self, block)
 	block.surface_wetness = surface_weather.GetWetness()
+	block.surface_puddles = atmosphere.IsEnabled() and surface_weather.puddles or 0
 	block.surface_snow_depth = atmosphere.IsEnabled() and surface_weather.snow_depth or 0
 	block.surface_snow_wetness = surface_weather.GetSnowWetness()
 	block.snow_march_steps = march_steps:Get()
@@ -456,6 +459,26 @@ function surface_weather.GetGLSL(block_name)
 			"%f"
 		):format(surface_weather.SNOW_FULL_COVER_DEPTH) .. [[;
 		const float RAIN_POOL_SLOPE = 0.98;
+		// puddles: water stands on ground this flat; the depression field's broad scale (m) and the film over the water
+		const vec2 PUDDLE_SLOPE = vec2(0.96, 0.995);
+		const float PUDDLE_SCALE = 4.0;
+		// at full puddles about this much of open flat ground is under water
+		const float PUDDLE_MOST = 0.7;
+		const float PUDDLE_ROUGHNESS = 0.02;
+		const float PUDDLE_RIM = 0.12;
+
+		float grime_cover(float amount, float m, float soft);
+		float grime_fbm(vec3 p);
+		vec4 grime_detail(vec3 P, vec3 N);
+
+		// how low a point of flat ground lies, 0..1, the lowest filling first: broad undulation no flat surface is free of,
+		// the stains of the grime detail mask for ragged shores and the cavity the grime cache found (w.hollow)
+		float get_puddle_depression(vec3 P, vec3 N, float hollow) {
+			// the noise bunches around its middle; stretched so the share under water follows the amount
+			float broad = grime_fbm(vec3(P.x, 0.0, P.z) / PUDDLE_SCALE + 3.3);
+			float shore = grime_detail(P, N).x;
+			return clamp(0.5 + (broad - 0.5) * 3.2 + (shore - 0.5) * 0.25 + hollow * 0.5, 0.0, 1.0);
+		}
 		const float RAIN_RUNOFF_SLOPE = 0.7;
 		const float RAIN_RUNOFF_FILM = 0.35;
 		const float RAIN_RUNOFF_ROUGHNESS = 0.3;
@@ -770,13 +793,27 @@ function surface_weather.GetGLSL(block_name)
 			w.film_alpha = 1.0;
 			w.rain = 0.0;
 
-			if (wetness <= 0.0 && snow_depth <= 0.0) return 0.0;
+			if (wetness <= 0.0 && snow_depth <= 0.0 && ]] .. block_name .. [[.surface_puddles <= 0.0) return 0.0;
 
 			float exposure = get_precipitation_exposure(s.world_pos, s.geometric_N);
 
 			if (wetness > 0.0) {
 				apply_surface_wetness(s, w, wetness * exposure * w.wet_scale);
 				w.rain = exposure;
+			}
+
+			// how much stands where the wetness allows: a dry place holds no puddles, whatever the amount
+			float puddles = ]] .. block_name .. [[.surface_puddles * min(wetness, 1.0) * exposure * smoothstep(PUDDLE_SLOPE.x, PUDDLE_SLOPE.y, s.geometric_N.y);
+
+			if (puddles > 0.0) {
+				float m = get_puddle_depression(s.world_pos, s.geometric_N, w.hollow);
+				float water = grime_cover(puddles * PUDDLE_MOST, m, 0.04);
+				float rim = grime_cover(min(puddles * PUDDLE_MOST + PUDDLE_RIM, 1.0), m, 0.15);
+				apply_surface_wetness(s, w, max(rim, water));
+				// standing water fills over the surface's own relief and mirrors
+				s.N = normalize(mix(s.N, s.geometric_N, water));
+				add_surface_film(w, water, PUDDLE_ROUGHNESS * PUDDLE_ROUGHNESS);
+				w.rain = max(w.rain, water);
 			}
 
 			if (snow_depth <= 0.0) return 0.0;
