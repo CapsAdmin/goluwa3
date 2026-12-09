@@ -1,6 +1,7 @@
 local Constraint = import("goluwa/physics/constraint.lua")
 local rows = import("goluwa/physics/constraint_rows.lua")
 local objects = import("goluwa/objects/objects.lua")
+local trace_break = import("goluwa/jit/tracebreak.lua")
 local META = objects.CreateTemplate("physics_ragdoll_constraint")
 META.Base = Constraint
 local INFINITY = math.huge
@@ -84,25 +85,25 @@ function META:GetAngles()
 	return rows.GetSwingTwist(self:LoadStates())
 end
 
-function META:Solve(dt, relax, joint_bias_rate, joint_impulse_scale)
-	if not self:Prepare() then return end
-
-	local s0, s1 = self.State0, self.State1
-	local soft_mass_scale = 1 - joint_impulse_scale
-	local angles_0, angles_1, angles_2 = rows.GetSwingTwist(s0, s1)
-
-	for axis = 1, 3 do
+do
+	-- each axis is its own trace: unrolled into the constraint loop the three axes and their inlined rows run out of spill slots
+	local function solve_axis(
+		self,
+		s0,
+		s1,
+		axis,
+		ax,
+		ay,
+		az,
+		angle,
+		dt,
+		relax,
+		joint_bias_rate,
+		soft_mass_scale,
+		joint_impulse_scale
+	)
+		trace_break()
 		local keys = LIMIT_KEYS[axis]
-		local ax, ay, az
-
-		if axis == 1 then
-			ax, ay, az = s0.xx, s0.xy, s0.xz
-		elseif axis == 2 then
-			ax, ay, az = s0.yx, s0.yy, s0.yz
-		else
-			ax, ay, az = s0.zx, s0.zy, s0.zz
-		end
-
 		local friction = self[keys[3]]
 
 		if friction > 0 then
@@ -113,7 +114,6 @@ function META:Solve(dt, relax, joint_bias_rate, joint_impulse_scale)
 			self:AddAngularImpulse(ax * (after - before), ay * (after - before), az * (after - before))
 		end
 
-		local angle = axis == 1 and angles_0 or axis == 2 and angles_1 or angles_2
 		local lower = self[keys[1]]
 		local upper = self[keys[2]]
 		local neutral = self.NeutralAngles
@@ -175,15 +175,68 @@ function META:Solve(dt, relax, joint_bias_rate, joint_impulse_scale)
 		end
 	end
 
-	local lx, ly, lz = rows.SolvePoint(
-		s0,
-		s1,
-		relax and 0 or joint_bias_rate,
-		relax and 1 or soft_mass_scale,
-		relax and 0 or joint_impulse_scale,
-		self.PointImpulse
-	)
-	self:AddLinearImpulse(lx, ly, lz)
+	function META:Solve(dt, relax, joint_bias_rate, joint_impulse_scale)
+		if not self:Prepare() then return end
+
+		local s0, s1 = self.State0, self.State1
+		local soft_mass_scale = 1 - joint_impulse_scale
+		local angles_0, angles_1, angles_2 = rows.GetSwingTwist(s0, s1)
+		solve_axis(
+			self,
+			s0,
+			s1,
+			1,
+			s0.xx,
+			s0.xy,
+			s0.xz,
+			angles_0,
+			dt,
+			relax,
+			joint_bias_rate,
+			soft_mass_scale,
+			joint_impulse_scale
+		)
+		solve_axis(
+			self,
+			s0,
+			s1,
+			2,
+			s0.yx,
+			s0.yy,
+			s0.yz,
+			angles_1,
+			dt,
+			relax,
+			joint_bias_rate,
+			soft_mass_scale,
+			joint_impulse_scale
+		)
+		solve_axis(
+			self,
+			s0,
+			s1,
+			3,
+			s0.zx,
+			s0.zy,
+			s0.zz,
+			angles_2,
+			dt,
+			relax,
+			joint_bias_rate,
+			soft_mass_scale,
+			joint_impulse_scale
+		)
+		trace_break()
+		local lx, ly, lz = rows.SolvePoint(
+			s0,
+			s1,
+			relax and 0 or joint_bias_rate,
+			relax and 1 or soft_mass_scale,
+			relax and 0 or joint_impulse_scale,
+			self.PointImpulse
+		)
+		self:AddLinearImpulse(lx, ly, lz)
+	end
 end
 
 return META:Register()

@@ -320,10 +320,7 @@ local K = {0, 0, 0, 0, 0, 0, 0, 0, 0}
 local K_ANGULAR = {0, 0, 0, 0, 0, 0, 0, 0, 0}
 
 function rows.SolvePoint(s0, s1, bias_rate, mass_scale, impulse_scale, acc)
-	for i = 1, 9 do
-		K[i] = 0
-	end
-
+	K[1], K[2], K[3], K[4], K[5], K[6], K[7], K[8], K[9] = 0, 0, 0, 0, 0, 0, 0, 0, 0
 	rows.AddPointMass(K, s0)
 	rows.AddPointMass(K, s1)
 	local vx, vy, vz = rows.RelativePointVelocity(s0, s1)
