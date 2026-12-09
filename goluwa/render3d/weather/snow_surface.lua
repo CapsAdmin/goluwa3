@@ -203,8 +203,11 @@ local function get_pipeline()
 					ivec2 coarse_size = ivec2(snow_surface_params.coarse_size);
 					vec2 coarse = texelFetch(coarse_map, clamp(ivec2(coarse_uv * vec2(coarse_size)), ivec2(0), coarse_size - 1), 0).rg;
 
-					if (w > 0.0 && coarse.x < 1.5) {
-						vec4 top = snow_surface_params.coarse_inverse * vec4(c.xy / c.w, coarse.x, 1.0);
+					vec4 top = snow_surface_params.coarse_inverse * vec4(c.xy / c.w, coarse.x, 1.0);
+
+					// the coarse map sees a step (a roof's edge) a texel of its own away from where the fine one does; across
+					// it the two are on different surfaces, and turning one into the other would stretch a slab between them
+					if (w > 0.0 && coarse.x < 1.5 && abs(top.y / top.w - position.y) < 0.3) {
 						position = mix(position, top.xyz / top.w, w);
 						thickness = mix(thickness, (coarse.y - coarse.x) / snow_surface_params.depth_per_meter, w);
 					}
