@@ -7,7 +7,29 @@ local vegetation_pushers = import("goluwa/render3d/scatter/vegetation_pushers.lu
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local snow_ridges = import("goluwa/render3d/weather/snow_ridges.lua")
+local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local deformation = {}
+-- what sways droops under lying snow while the air is still (wind shakes it off): each point drops by the square of
+-- how far it is from the plant's middle over its crown's radius, times SNOW_SAG at full load, so a crown hangs at its
+-- edge and opens up while its branches, twigs and leaf cards stay joined. Full load is SNOW_SAG_DEPTH of snow, and it
+-- fades out between the two wind speeds
+deformation.SNOW_SAG = 0.3
+deformation.SNOW_SAG_DEPTH = 0.5
+deformation.SNOW_SAG_CALM = 2
+deformation.SNOW_SAG_WINDY = 8
+local snow_sag = {value = 0, version = 0}
+
+local function update_snow_sag()
+	local value = deformation.SNOW_SAG * math.min(surface_weather.snow_depth / deformation.SNOW_SAG_DEPTH, 1) * (
+			1 - math.smoothstep(deformation.SNOW_SAG_CALM, deformation.SNOW_SAG_WINDY, atmosphere.GetWind():GetLength())
+		)
+	value = math.floor(value * 256 + 0.5) / 256
+
+	if value ~= snow_sag.value then
+		snow_sag.value = value
+		snow_sag.version = snow_sag.version + 1
+	end
+end
 
 local function get_material()
 	return render3d.GetMaterial()
@@ -63,6 +85,7 @@ do
 		{"ExtrasHigh", "int", "int ExtrasHigh;"},
 		{"SnowLow", "int", "int SnowLow;"},
 		{"SnowHigh", "int", "int SnowHigh;"},
+		{"SnowSag", "float", "float SnowSag;"},
 	}
 	local DETAIL_BENDING_MODES = {none = 0, leaves = 1, grass = 2, threads = 3}
 	local MAIN_MOTION = 0.015 * 12 * 0.45
@@ -203,6 +226,7 @@ do
 			block.SnowLow, block.SnowHigh = 0, 0
 		end
 
+		block.SnowSag = sways and snow_sag.value or 0
 		return block
 	end
 end
@@ -212,7 +236,8 @@ function deformation.GetStillPixels()
 end
 
 function deformation.GetVersion()
-	return atmosphere.GetWindVersion() + still_version + snow_ridges.GetVersion()
+	update_snow_sag()
+	return atmosphere.GetWindVersion() + still_version + snow_ridges.GetVersion() + snow_sag.version
 end
 
 do
@@ -597,6 +622,15 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				}
 
 				deformed.offset = get_vertex_animation_offset(deformed.position, world_normal, color, chain);
+				vec3 sag = vec3(0.0);
+
+				if (vertex_animation.SnowSag > 0.0) {
+					vec2 out_from_middle = deformed.position.xz - world[3].xz;
+					float crown = max(vertex_animation.PushRadius * length(world[0].xyz), 0.5);
+					sag.y = -vertex_animation.SnowSag * dot(out_from_middle, out_from_middle) / crown;
+				}
+
+				deformed.offset += sag;
 				// the branch's width from the vertex's distance to its bending chain, the branch's own axis
 				vec4 snow = snow_address == uvec2(0u) || chain.pivot.w <= 0.5 ? vec4(0.0) : snow_ridge_offset(snow_address, deformed.position + deformed.offset, world_normal, vegetation_polyline_distance(local_position, chain.pivot.xyz, chain.mid, chain.tip) * length(world[1].xyz));
 				deformed.offset += snow.xyz;
@@ -604,7 +638,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				deformed.position += deformed.offset;
 
 				if (with_previous) {
-					deformed.previous_position += get_previous_vertex_animation_offset(deformed.previous_position, world_normal, color, chain) + snow.xyz;
+					deformed.previous_position += get_previous_vertex_animation_offset(deformed.previous_position, world_normal, color, chain) + sag + snow.xyz;
 				}
 
 				return deformed;

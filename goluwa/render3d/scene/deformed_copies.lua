@@ -366,7 +366,7 @@ function deformed_copies.GetAssignGLSL(pools_binding, slots_binding, counters_bi
 			if (pool == 0u) return 0ul;
 
 			bend_pool_animation a = bend_pools[pool].animation;
-			bool moves = a.MainBending > 0.0 || (a.DetailBending != 0 && a.BendSpeed > 0.0) || (a.PushBending > 0.0 && pushing);
+			bool moves = a.MainBending > 0.0 || (a.DetailBending != 0 && a.BendSpeed > 0.0) || (a.PushBending > 0.0 && pushing) || a.SnowSag > 0.0;
 
 			float range = moves ? min(max_range, bend_pools[pool].motion * pixel_scale) : 0.0;
 
@@ -495,7 +495,8 @@ function deformed_copies.Prepare(cmd)
 				deformation.Fill(scratch_animation, pool.material, pool.polygon)
 				local row = pool_rows[pool.id]
 				ffi.copy(row.animation, scratch_animation, ANIMATION_SIZE)
-				row.motion = deformation.GetMotion(scratch_animation)
+				-- lying snow's sag does not animate, but the copy has to show it to rays (snow lies on the sagged crown)
+				row.motion = deformation.GetMotion(scratch_animation) + scratch_animation.SnowSag * scratch_animation.PushRadius
 				pools:Touch(pool.id)
 			end
 		end
