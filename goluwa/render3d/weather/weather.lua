@@ -13,6 +13,7 @@ local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local snow_cover = import("goluwa/render3d/weather/snow_cover.lua")
 local snow_press = import("goluwa/render3d/weather/snow_press.lua")
+local snow_canopy = import("goluwa/render3d/weather/snow_canopy.lua")
 local precipitation = import("goluwa/render3d/weather/precipitation.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
 import("goluwa/render3d/weather/wind_debug.lua")
@@ -766,6 +767,20 @@ function weather.Initialize()
 		oblique = true,
 	}
 	weather.snow_near_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true, solid_only = true}
+	-- the same square with vegetation in it, for the snow lying on canopies (snow_canopy)
+	weather.snow_canopy_map = ShadowMap.New{
+		mode = "directional",
+		directional_projection_mode = "orthographic",
+		light = weather.snow_near_caster,
+		size = Vec2() + SNOW_NEAR_SIZE,
+		format = "d16_unorm",
+		cascade_count = 1,
+		ortho_size = SNOW_NEAR_HALF_SIZE * render3d.GetSnappedViewScale(),
+		far_plane = SHELTER_DEPTH * render3d.GetSnappedViewScale(),
+		role = "shelter",
+		oblique = true,
+	}
+	weather.snow_canopy_map:SetUpdatePolicy{shadow_update_mode = "on_move", static_only = true}
 	-- the surfaces seen from straight above around the camera, the ground the rain's runoff flows over
 	weather.runoff_caster = Entity.New{Name = "runoff_caster", transform = {}}
 	weather.runoff_caster.transform:SetRotation(Quat(-1, 0, 0, 1):Normalize())
@@ -808,6 +823,9 @@ function weather.Initialize()
 		weather.snow_near_map.ortho_size = SNOW_NEAR_HALF_SIZE * scale
 		weather.snow_near_map.far_plane = SHELTER_DEPTH * scale
 		weather.snow_near_map:Invalidate()
+		weather.snow_canopy_map.ortho_size = SNOW_NEAR_HALF_SIZE * scale
+		weather.snow_canopy_map.far_plane = SHELTER_DEPTH * scale
+		weather.snow_canopy_map:Invalidate()
 	end)
 
 	-- the caster of a shelter map looking along dir, snapped to whole steps of its texels so the map does not swim
@@ -840,10 +858,12 @@ function weather.Initialize()
 		)
 		weather.snow_near_map:SetEnabled(weather.shelter_map.enabled and surface_weather.snow_depth > 0)
 		weather.snow_coarse_map:SetEnabled(weather.snow_near_map.enabled)
+		weather.snow_canopy_map:SetEnabled(weather.snow_near_map.enabled)
 
 		if not weather.shelter_map.enabled then
 			snow_cover.coarse:Update(weather.snow_coarse_map)
 			snow_cover.near:Update(weather.snow_near_map)
+			snow_canopy.Update(weather.snow_near_map, weather.snow_canopy_map)
 			return
 		end
 
@@ -878,6 +898,7 @@ function weather.Initialize()
 
 		snow_cover.coarse:Update(weather.snow_coarse_map)
 		snow_cover.near:Update(weather.snow_near_map)
+		snow_canopy.Update(weather.snow_near_map, weather.snow_canopy_map)
 	end)
 
 	event.AddListener("Update", "weather", function(dt)

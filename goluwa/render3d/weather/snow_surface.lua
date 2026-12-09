@@ -19,6 +19,8 @@ snow_surface.MAX_CELLS = 1000
 -- the levels around the camera share the fine snow map, each a square of it half its size (from the map's centre),
 -- and give way to the next finer one; the coarse map's mesh is the level past them
 snow_surface.LEVELS = 3
+-- the ground, the caps on narrow things and the snow on canopies, a mesh per level each (the canopy only near)
+snow_surface.MAX_SURFACES = 3 * snow_surface.LEVELS + 2
 local shared = {}
 local params = {
 	inverse = ffi.new("float[16]"),
@@ -36,7 +38,7 @@ local function get_pipeline()
 
 	shared.pipeline = EasyPipelineCompute.New{
 		Name = "snow_surface",
-		DescriptorSetCount = 4 * (snow_surface.LEVELS + 1),
+		DescriptorSetCount = 2 * snow_surface.MAX_SURFACES,
 		LocalSize = {x = 64, y = 1, z = 1},
 		SampledImages = {{Name = "snow_map"}, {Name = "coarse_map"}},
 		StorageImages = {{Name = "press_map", Format = "r32ui", Access = "readonly", Type = "uimage2D"}},
@@ -278,7 +280,7 @@ local count = 0
 function snow_surface.New(name, level, half_size, cells, caps)
 	assert(cells <= snow_surface.MAX_CELLS, "too many snow surface cells")
 	assert(
-		count < 2 * (snow_surface.LEVELS + 1),
+		count < snow_surface.MAX_SURFACES,
 		"too many snow surfaces for the descriptor slots"
 	)
 	count = count + 1
