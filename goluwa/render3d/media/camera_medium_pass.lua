@@ -389,7 +389,8 @@ return RenderPass.RegisterPass{
 					distance = length((camera_medium_data.inv_view * (hit_view / hit_view.w)).xyz - camera_medium_data.camera_position);
 				}
 
-				vec3 ambient = sample_environment_irradiance(camera_medium_data.env_irradiance_tex, vec3(0.0, 1.0, 0.0)) / PI * get_pre_exposure();
+				// the mean radiance over all directions, from the environment's irradiance which is stored over pi
+				vec3 ambient = 0.5 * (sample_environment_irradiance(camera_medium_data.env_irradiance_tex, vec3(0.0, 1.0, 0.0)) + sample_environment_irradiance(camera_medium_data.env_irradiance_tex, vec3(0.0, -1.0, 0.0))) * get_pre_exposure();
 				camera_body_view view = get_camera_body_view(camera_medium_data.camera_position, view_dir, distance, ambient, normalize(camera_medium_data.sun_direction), camera_medium_data.sun_radiance * get_pre_exposure(), fract(52.9829189 * fract(dot(vec2(pos), vec2(0.06711056, 0.00583715))) + camera_medium_data.noise_phase * 0.618034));
 				vec3 seen = scene.rgb;
 

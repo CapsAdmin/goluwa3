@@ -1112,8 +1112,9 @@ function radiance_cache.GetCommonGLSL()
 			return min(boosted, max(albedo, vec3(0.95)));
 		}
 
+		// the mean radiance over all directions: the environment's irradiance is stored over pi, so each half's mean is half of it
 		vec3 radiance_cache_fog_ambient() {
-			return sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, vec3(0.0, 1.0, 0.0)) / 3.14159265359;
+			return 0.5 * (sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, vec3(0.0, 1.0, 0.0)) + sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, vec3(0.0, -1.0, 0.0)));
 		}
 
 		bool radiance_cache_cascade_reset(int c) {
