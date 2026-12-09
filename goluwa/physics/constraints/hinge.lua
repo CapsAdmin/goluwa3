@@ -1,6 +1,7 @@
 local Constraint = import("goluwa/physics/constraint.lua")
 local rows = import("goluwa/physics/constraint_rows.lua")
 local objects = import("goluwa/objects/objects.lua")
+local trace_break = import("goluwa/jit/tracebreak.lua")
 local META = objects.CreateTemplate("physics_hinge_constraint")
 META.Base = Constraint
 local INFINITY = math.huge
@@ -112,48 +113,64 @@ function META:GetAxisError()
 end
 
 function META:Solve(dt, relax, joint_bias_rate, joint_impulse_scale)
+	trace_break()
+
 	if not self:Prepare() then return end
 
-	local s0, s1 = self.State0, self.State1
-	local bias_rate = relax and 0 or joint_bias_rate
-	local mass_scale = relax and 1 or 1 - joint_impulse_scale
-	local ax, ay, az = s0.xx, s0.xy, s0.xz
-	local friction = self.Friction
-
-	if friction > 0 then
-		local limit = friction * dt
+	if self.Friction > 0 then
+		local limit = self.Friction * dt
 		local before = self.FrictionImpulse
-		self.FrictionImpulse = rows.AngularRow(s0, s1, ax, ay, az, 0, 0, 1, 0, before, -limit, limit)
+		self.FrictionImpulse = rows.AngularRow(
+			self.State0,
+			self.State1,
+			self.State0.xx,
+			self.State0.xy,
+			self.State0.xz,
+			0,
+			0,
+			1,
+			0,
+			before,
+			-limit,
+			limit
+		)
 		local delta = self.FrictionImpulse - before
-		self:AddAngularImpulse(ax * delta, ay * delta, az * delta)
+		self:AddAngularImpulse(self.State0.xx * delta, self.State0.xy * delta, self.State0.xz * delta)
 	end
 
-	local max_motor_torque = self.MaxMotorTorque
-
-	if max_motor_torque > 0 then
-		local limit = max_motor_torque * dt
+	if self.MaxMotorTorque > 0 then
+		local limit = self.MaxMotorTorque * dt
 		local before = self.MotorImpulse
-		self.MotorImpulse = rows.AngularRow(s0, s1, ax, ay, az, self.MotorSpeed, 0, 1, 0, before, -limit, limit)
+		self.MotorImpulse = rows.AngularRow(
+			self.State0,
+			self.State1,
+			self.State0.xx,
+			self.State0.xy,
+			self.State0.xz,
+			self.MotorSpeed,
+			0,
+			1,
+			0,
+			before,
+			-limit,
+			limit
+		)
 		local delta = self.MotorImpulse - before
-		self:AddAngularImpulse(ax * delta, ay * delta, az * delta)
+		self:AddAngularImpulse(self.State0.xx * delta, self.State0.xy * delta, self.State0.xz * delta)
 	end
 
-	local lower = self.LowerAngle
-	local upper = self.UpperAngle
-	local neutral = self.NeutralAngle
-
-	if neutral then
+	if self.NeutralAngle then
 		local before = self.SpringImpulse
 		self.SpringImpulse = rows.SpringRow(
-			s0,
-			s1,
-			ax,
-			ay,
-			az,
-			self:UpdateAngle(s0, s1),
-			neutral,
-			lower,
-			upper,
+			self.State0,
+			self.State1,
+			self.State0.xx,
+			self.State0.xy,
+			self.State0.xz,
+			self:UpdateAngle(self.State0, self.State1),
+			self.NeutralAngle,
+			self.LowerAngle,
+			self.UpperAngle,
 			dt,
 			relax,
 			self.SpringHertz,
@@ -163,61 +180,100 @@ function META:Solve(dt, relax, joint_bias_rate, joint_impulse_scale)
 			before
 		)
 		local delta = self.SpringImpulse - before
-		self:AddAngularImpulse(ax * delta, ay * delta, az * delta)
+		self:AddAngularImpulse(self.State0.xx * delta, self.State0.xy * delta, self.State0.xz * delta)
 	end
 
-	if lower or upper then
-		local angle = self:UpdateAngle(s0, s1)
-		local soft_mass_scale = 1 - joint_impulse_scale
+	trace_break()
 
-		if lower then
+	if self.LowerAngle or self.UpperAngle then
+		local angle = self:UpdateAngle(self.State0, self.State1)
+
+		if self.LowerAngle then
 			local bias, scale, impulse_scale = rows.GetLimitSoftness(
-				angle - lower,
+				angle - self.LowerAngle,
 				dt,
 				relax,
 				joint_bias_rate,
-				soft_mass_scale,
+				1 - joint_impulse_scale,
 				joint_impulse_scale,
-				relax and 0 or rows.GetPreSolveAngularSpeed(s0, s1, ax, ay, az)
+				relax and
+					0 or
+					rows.GetPreSolveAngularSpeed(self.State0, self.State1, self.State0.xx, self.State0.xy, self.State0.xz)
 			)
 			local before = self.LowerImpulse
-			self.LowerImpulse = rows.AngularRow(s0, s1, ax, ay, az, 0, bias, scale, impulse_scale, before, 0, INFINITY)
+			self.LowerImpulse = rows.AngularRow(
+				self.State0,
+				self.State1,
+				self.State0.xx,
+				self.State0.xy,
+				self.State0.xz,
+				0,
+				bias,
+				scale,
+				impulse_scale,
+				before,
+				0,
+				INFINITY
+			)
 			local delta = self.LowerImpulse - before
-			self:AddAngularImpulse(ax * delta, ay * delta, az * delta)
+			self:AddAngularImpulse(self.State0.xx * delta, self.State0.xy * delta, self.State0.xz * delta)
 		end
 
-		if upper then
+		if self.UpperAngle then
 			local bias, scale, impulse_scale = rows.GetLimitSoftness(
-				upper - angle,
+				self.UpperAngle - angle,
 				dt,
 				relax,
 				joint_bias_rate,
-				soft_mass_scale,
+				1 - joint_impulse_scale,
 				joint_impulse_scale,
-				relax and 0 or -rows.GetPreSolveAngularSpeed(s0, s1, ax, ay, az)
+				relax and
+					0 or
+					-rows.GetPreSolveAngularSpeed(self.State0, self.State1, self.State0.xx, self.State0.xy, self.State0.xz)
 			)
 			local before = self.UpperImpulse
-			self.UpperImpulse = rows.AngularRow(s0, s1, -ax, -ay, -az, 0, bias, scale, impulse_scale, before, 0, INFINITY)
+			self.UpperImpulse = rows.AngularRow(
+				self.State0,
+				self.State1,
+				-self.State0.xx,
+				-self.State0.xy,
+				-self.State0.xz,
+				0,
+				bias,
+				scale,
+				impulse_scale,
+				before,
+				0,
+				INFINITY
+			)
 			local delta = self.UpperImpulse - before
-			self:AddAngularImpulse(-ax * delta, -ay * delta, -az * delta)
+			self:AddAngularImpulse(-self.State0.xx * delta, -self.State0.xy * delta, -self.State0.xz * delta)
 		end
 	end
 
-	local impulse_scale = relax and 0 or joint_impulse_scale
-	local lx, ly, lz = rows.SolvePoint(s0, s1, bias_rate, mass_scale, impulse_scale, self.PointImpulse)
+	trace_break()
+	local lx, ly, lz = rows.SolvePoint(
+		self.State0,
+		self.State1,
+		relax and 0 or joint_bias_rate,
+		relax and 1 or 1 - joint_impulse_scale,
+		relax and 0 or joint_impulse_scale,
+		self.PointImpulse
+	)
 	self:AddLinearImpulse(lx, ly, lz)
+	trace_break()
 	lx, ly, lz = rows.SolveAxisAlign(
-		s0,
-		s1,
-		ax,
-		ay,
-		az,
-		s1.xx,
-		s1.xy,
-		s1.xz,
-		bias_rate,
-		mass_scale,
-		impulse_scale,
+		self.State0,
+		self.State1,
+		self.State0.xx,
+		self.State0.xy,
+		self.State0.xz,
+		self.State1.xx,
+		self.State1.xy,
+		self.State1.xz,
+		relax and 0 or joint_bias_rate,
+		relax and 1 or 1 - joint_impulse_scale,
+		relax and 0 or joint_impulse_scale,
 		self.AxisImpulse
 	)
 	self:AddAngularImpulse(lx, ly, lz)
