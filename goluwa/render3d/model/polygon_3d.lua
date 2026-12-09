@@ -314,6 +314,18 @@ local function build_mesh(
 	end
 end
 
+local function count_off_face_normal(n, fx, fy, fz, face_length, off, total)
+	local normal_length = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+
+	if normal_length <= 0 then return off, total end
+
+	if math.abs(n[0] * fx + n[1] * fy + n[2] * fz) < 0.25 * face_length * normal_length then
+		off = off + 1
+	end
+
+	return off, total + 1
+end
+
 function Polygon3D:UploadVertexArray(
 	vertices,
 	vertex_count,
@@ -362,18 +374,9 @@ function Polygon3D:UploadVertexArray(
 			local face_length = math.sqrt(fx * fx + fy * fy + fz * fz)
 
 			if face_length > 1e-12 then
-				for k = 0, 2 do
-					local n = vertices[indices[i + k]].normal
-					local normal_length = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
-
-					if normal_length > 0 then
-						total = total + 1
-
-						if math.abs(n[0] * fx + n[1] * fy + n[2] * fz) < 0.25 * face_length * normal_length then
-							off = off + 1
-						end
-					end
-				end
+				off, total = count_off_face_normal(a.normal, fx, fy, fz, face_length, off, total)
+				off, total = count_off_face_normal(b.normal, fx, fy, fz, face_length, off, total)
+				off, total = count_off_face_normal(c.normal, fx, fy, fz, face_length, off, total)
 			end
 		end
 
