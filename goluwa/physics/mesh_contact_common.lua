@@ -2,11 +2,11 @@ local physics_constants = import("goluwa/physics/constants.lua")
 local stats = import("goluwa/physics/stats.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local Quat = import("goluwa/structs/quat.lua")
 local capsule_geometry = import("goluwa/physics/capsule_geometry.lua")
 local pair_solver_helpers = import("goluwa/physics/pair_solver_helpers.lua")
 local contact_resolution = import("goluwa/physics/contact_resolution.lua")
 local triangle_contact_queries = import("goluwa/physics/triangle_contact_queries.lua")
-local triangle_geometry = import("goluwa/physics/triangle_geometry.lua")
 local triangle_mesh = import("goluwa/physics/triangle_mesh.lua")
 -- a builtin LuaJIT cannot record ends the trace so the fields of the removed query result are not inherited by the side traces after it
 local trace_break = import("goluwa/jit/tracebreak.lua")
@@ -113,18 +113,21 @@ for i = 1, MAX_CONTACT_CLUSTERS do
 end
 
 local HEIGHTMAP_CAPSULE_OPTIONS = {friction_scale = 0.25}
-
-local function local_vector_to_world(mesh_body, value)
-	if not value then return nil end
-
-	return mesh_body:GetRotation():VecMul(value)
-end
-
-local function local_point_to_world(mesh_body, value)
-	if not value then return nil end
-
-	return mesh_body:LocalToWorld(value)
-end
+local EVALUATE_DELTA = Vec3()
+local EVALUATE_FALLBACK_DELTA = Vec3()
+local EVALUATE_FALLBACK_NORMAL = Vec3()
+local EVALUATE_POINT_A = Vec3()
+local EVALUATE_POINT_B = Vec3()
+-- reused for every triangle: the cluster that keeps a contact copies its vectors
+local EVALUATE_BEST = {
+	triangle_index = 0,
+	normal = nil,
+	overlap = 0,
+	point_a = nil,
+	point_b = nil,
+	polygon = nil,
+	feature = false,
+}
 
 local function evaluate_triangle_contact(
 	mesh_body,
@@ -142,16 +145,18 @@ local function evaluate_triangle_contact(
 	if not result then return nil end
 
 	local query_space = handlers.QuerySpace or "world"
-	local delta = handlers.GetDelta(handlers, result, v0, v1, v2)
-	local fallback_delta = handlers.GetFallbackDelta(handlers, result, v0, v1, v2)
-	local fallback_normal = handlers.GetFallbackNormal and
-		handlers.GetFallbackNormal(handlers, result, v0, v1, v2) or
-		result.face_normal
+	local delta = handlers.GetDelta(handlers, result, v0, v1, v2, EVALUATE_DELTA)
+	local fallback_delta = handlers.GetFallbackDelta(handlers, result, v0, v1, v2, EVALUATE_FALLBACK_DELTA)
+	local fallback_normal = result.face_normal
 
 	if query_space == "local" then
-		delta = local_vector_to_world(mesh_body, delta)
-		fallback_delta = local_vector_to_world(mesh_body, fallback_delta)
-		fallback_normal = local_vector_to_world(mesh_body, fallback_normal)
+		local rotation = mesh_body:GetRotation()
+		Quat.SetVecMul(delta, rotation, delta)
+		Quat.SetVecMul(fallback_delta, rotation, fallback_delta)
+
+		if fallback_normal then
+			fallback_normal = Quat.SetVecMul(EVALUATE_FALLBACK_NORMAL, rotation, fallback_normal)
+		end
 	end
 
 	local normal = mesh_contact_common.SelectTriangleNormal(mesh_body, other_body, delta, fallback_delta, fallback_normal)
@@ -163,11 +168,17 @@ local function evaluate_triangle_contact(
 	local point_a, point_b = handlers.GetContactPoints(handlers, result, normal, v0, v1, v2)
 
 	if query_space == "local" then
-		point_a = local_point_to_world(mesh_body, point_a)
-		point_b = local_point_to_world(mesh_body, point_b)
+		point_a = mesh_body:LocalToWorld(point_a, nil, nil, EVALUATE_POINT_A)
+		point_b = mesh_body:LocalToWorld(point_b, nil, nil, EVALUATE_POINT_B)
 	end
 
-	local best = mesh_contact_common.UpdateBestContact(nil, triangle_index, normal, overlap, point_a, point_b, polygon)
+	local best = EVALUATE_BEST
+	best.triangle_index = triangle_index
+	best.normal = normal
+	best.overlap = overlap
+	best.point_a = point_a
+	best.point_b = point_b
+	best.polygon = polygon
 	best.feature = normal:Dot(fallback_normal) < FEATURE_FACE_DOT
 	return best
 end
@@ -188,20 +199,28 @@ local function query_mesh_sphere_contact(handlers, v0, v1, v2)
 	return result
 end
 
-local function get_mesh_sphere_delta(handlers, result)
-	if handlers.QuerySpace ~= "local" then
-		return handlers.center - result.position
-	end
-
-	return handlers.center_local - result.position
+local function get_mesh_sphere_delta(handlers, result, _, _, _, out)
+	local center = handlers.QuerySpace ~= "local" and handlers.center or handlers.center_local
+	local position = result.position
+	out.x, out.y, out.z = center.x - position.x, center.y - position.y, center.z - position.z
+	return out
 end
 
-local function get_mesh_sphere_fallback_delta(handlers, _, v0, v1, v2)
-	if handlers.QuerySpace ~= "local" then
-		return handlers.center - triangle_geometry.GetTriangleCenter(v0, v1, v2)
-	end
+local function get_triangle_center_delta(center, v0, v1, v2, out)
+	out.x = center.x - (v0.x + v1.x + v2.x) / 3
+	out.y = center.y - (v0.y + v1.y + v2.y) / 3
+	out.z = center.z - (v0.z + v1.z + v2.z) / 3
+	return out
+end
 
-	return handlers.center_local - triangle_geometry.GetTriangleCenter(v0, v1, v2)
+local function get_mesh_sphere_fallback_delta(handlers, _, v0, v1, v2, out)
+	return get_triangle_center_delta(
+		handlers.QuerySpace ~= "local" and handlers.center or handlers.center_local,
+		v0,
+		v1,
+		v2,
+		out
+	)
 end
 
 local function get_mesh_sphere_contact_points(_, result)
@@ -212,6 +231,15 @@ SPHERE_TRIANGLE_CONTACT_HANDLERS.Query = query_mesh_sphere_contact
 SPHERE_TRIANGLE_CONTACT_HANDLERS.GetDelta = get_mesh_sphere_delta
 SPHERE_TRIANGLE_CONTACT_HANDLERS.GetFallbackDelta = get_mesh_sphere_fallback_delta
 SPHERE_TRIANGLE_CONTACT_HANDLERS.GetContactPoints = get_mesh_sphere_contact_points
+-- the local space pair is consumed before the next triangle: evaluate_triangle_contact copies what it keeps into world space
+local CAPSULE_LOCAL_PAIR = {
+	point = Vec3(),
+	position = Vec3(),
+	normal = Vec3(),
+	face_normal = Vec3(),
+	segment_point = Vec3(),
+	distance = 0,
+}
 
 local function query_mesh_capsule_contact(handlers, v0, v1, v2)
 	if handlers.QuerySpace ~= "local" then
@@ -237,7 +265,8 @@ local function query_mesh_capsule_contact(handlers, v0, v1, v2)
 		v2,
 		EPSILON,
 		handlers.fallback_normal_local or physics_constants.UP,
-		handlers.radius + handlers.max_surface_distance
+		handlers.radius + handlers.max_surface_distance,
+		CAPSULE_LOCAL_PAIR
 	)
 
 	if not result then return nil end
@@ -247,16 +276,22 @@ local function query_mesh_capsule_contact(handlers, v0, v1, v2)
 	return result
 end
 
-local function get_mesh_capsule_delta(_, result)
-	return result.segment_point - result.position
+local function get_mesh_capsule_delta(_, result, _, _, _, out)
+	local segment_point, position = result.segment_point, result.position
+	out.x, out.y, out.z = segment_point.x - position.x, segment_point.y - position.y, segment_point.z - position.z
+	return out
 end
 
-local function get_mesh_capsule_fallback_delta(handlers, _, v0, v1, v2)
-	if handlers.QuerySpace ~= "local" then
-		return handlers.body:GetPosition() - triangle_geometry.GetTriangleCenter(v0, v1, v2)
-	end
-
-	return handlers.center_local - triangle_geometry.GetTriangleCenter(v0, v1, v2)
+local function get_mesh_capsule_fallback_delta(handlers, _, v0, v1, v2, out)
+	return get_triangle_center_delta(
+		handlers.QuerySpace ~= "local" and
+			handlers.body:GetPosition() or
+			handlers.center_local,
+		v0,
+		v1,
+		v2,
+		out
+	)
 end
 
 local function get_mesh_capsule_contact_points(_, result)
@@ -385,12 +420,18 @@ local function solve_best_triangle_contact_callback(v0, v1, v2, triangle_index, 
 		if not target then return end
 	end
 
-	target.normal = best.normal
+	local normal, point_a, point_b = best.normal, best.point_a, best.point_b
+
+	if normal == EVALUATE_FALLBACK_NORMAL then
+		normal = Vec3(normal.x, normal.y, normal.z)
+	end
+
+	target.normal = normal
 	target.overlap = best.overlap
 	target.lever_squared = lever_squared
 	target.feature = best.feature
-	target.contacts[1].point_a = best.point_a
-	target.contacts[1].point_b = best.point_b
+	target.contacts[1].point_a = Vec3(point_a.x, point_a.y, point_a.z)
+	target.contacts[1].point_b = Vec3(point_b.x, point_b.y, point_b.z)
 end
 
 local OTHER_BODY_AABB = AABB(0, 0, 0, 0, 0, 0)
@@ -426,10 +467,16 @@ function mesh_contact_common.ForEachOverlappingMeshTriangle(mesh_body, mesh_shap
 	return result
 end
 
+local RELATIVE_VELOCITY = Vec3()
+
 function mesh_contact_common.SelectTriangleNormal(mesh_body, other_body, delta, fallback_delta, fallback_normal)
+	local other_velocity, mesh_velocity = other_body:GetVelocity(), mesh_body:GetVelocity()
+	RELATIVE_VELOCITY.x = other_velocity.x - mesh_velocity.x
+	RELATIVE_VELOCITY.y = other_velocity.y - mesh_velocity.y
+	RELATIVE_VELOCITY.z = other_velocity.z - mesh_velocity.z
 	local normal = pair_solver_helpers.GetSafeCollisionNormal(
 		delta,
-		other_body:GetVelocity() - mesh_body:GetVelocity(),
+		RELATIVE_VELOCITY,
 		fallback_delta,
 		fallback_normal or pair_solver_helpers.GetCachedPairNormal(mesh_body, other_body)
 	)
@@ -519,6 +566,8 @@ function mesh_contact_common.SolveBestTriangleContact(mesh_body, other_body, mes
 	return contact_resolution.ResolvePairClusters(mesh_body, other_body, CLUSTERS, cluster_count, dt, options)
 end
 
+local SPHERE_CENTER_LOCAL = Vec3()
+
 function mesh_contact_common.SolveMeshSphereCollision(mesh_body, sphere_body, mesh_shape, dt)
 	local center = sphere_body:GetPosition()
 	local radius = sphere_body:GetSphereRadius()
@@ -526,7 +575,9 @@ function mesh_contact_common.SolveMeshSphereCollision(mesh_body, sphere_body, me
 	SPHERE_TRIANGLE_CONTACT_HANDLERS.body = sphere_body
 	SPHERE_TRIANGLE_CONTACT_HANDLERS.QuerySpace = use_local_space and "local" or "world"
 	SPHERE_TRIANGLE_CONTACT_HANDLERS.center = center
-	SPHERE_TRIANGLE_CONTACT_HANDLERS.center_local = use_local_space and mesh_body:WorldToLocal(center) or nil
+	SPHERE_TRIANGLE_CONTACT_HANDLERS.center_local = use_local_space and
+		mesh_body:WorldToLocal(center, nil, nil, SPHERE_CENTER_LOCAL) or
+		nil
 	SPHERE_TRIANGLE_CONTACT_HANDLERS.radius = radius
 	local resolved = mesh_contact_common.SolveBestTriangleContact(mesh_body, sphere_body, mesh_shape, dt, SPHERE_TRIANGLE_CONTACT_HANDLERS)
 	SPHERE_TRIANGLE_CONTACT_HANDLERS.body = nil
@@ -537,13 +588,21 @@ function mesh_contact_common.SolveMeshSphereCollision(mesh_body, sphere_body, me
 	return resolved
 end
 
+local CAPSULE_START_WORLD = Vec3()
+local CAPSULE_END_WORLD = Vec3()
+local CAPSULE_CENTER_LOCAL = Vec3()
+local CAPSULE_START_LOCAL = Vec3()
+local CAPSULE_END_LOCAL = Vec3()
+local CAPSULE_UP_LOCAL = Vec3()
+local ORIGIN = Vec3()
+
 function mesh_contact_common.SolveMeshCapsuleCollision(mesh_body, capsule_body, mesh_shape, dt)
 	local shape = capsule_geometry.GetCapsuleShape(capsule_body)
 	local use_local_space = LOCAL_SPACE_NARROW_PHASE_ENABLED
 	local start_world, end_world, radius
 
 	if use_local_space then
-		start_world, end_world, radius = capsule_geometry.GetSegmentWorld(capsule_body)
+		start_world, end_world, radius = capsule_geometry.GetSegmentWorld(capsule_body, nil, nil, CAPSULE_START_WORLD, CAPSULE_END_WORLD)
 	end
 
 	if not shape then return false end
@@ -554,12 +613,18 @@ function mesh_contact_common.SolveMeshCapsuleCollision(mesh_body, capsule_body, 
 
 	CAPSULE_TRIANGLE_CONTACT_HANDLERS.body = capsule_body
 	CAPSULE_TRIANGLE_CONTACT_HANDLERS.QuerySpace = use_local_space and "local" or "world"
-	CAPSULE_TRIANGLE_CONTACT_HANDLERS.center_local = use_local_space and mesh_body:WorldToLocal(capsule_body:GetPosition()) or nil
-	CAPSULE_TRIANGLE_CONTACT_HANDLERS.start_local = use_local_space and mesh_body:WorldToLocal(start_world) or nil
-	CAPSULE_TRIANGLE_CONTACT_HANDLERS.end_local = use_local_space and mesh_body:WorldToLocal(end_world) or nil
+	CAPSULE_TRIANGLE_CONTACT_HANDLERS.center_local = use_local_space and
+		mesh_body:WorldToLocal(capsule_body:GetPosition(), nil, nil, CAPSULE_CENTER_LOCAL) or
+		nil
+	CAPSULE_TRIANGLE_CONTACT_HANDLERS.start_local = use_local_space and
+		mesh_body:WorldToLocal(start_world, nil, nil, CAPSULE_START_LOCAL) or
+		nil
+	CAPSULE_TRIANGLE_CONTACT_HANDLERS.end_local = use_local_space and
+		mesh_body:WorldToLocal(end_world, nil, nil, CAPSULE_END_LOCAL) or
+		nil
 	CAPSULE_TRIANGLE_CONTACT_HANDLERS.radius = use_local_space and radius or nil
 	CAPSULE_TRIANGLE_CONTACT_HANDLERS.fallback_normal_local = use_local_space and
-		mesh_body:GetRotation():GetConjugated():VecMul(physics_constants.UP) or
+		mesh_body:WorldToLocal(physics_constants.UP, ORIGIN, nil, CAPSULE_UP_LOCAL) or
 		nil
 	local resolved = mesh_contact_common.SolveBestTriangleContact(
 		mesh_body,

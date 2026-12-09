@@ -190,7 +190,8 @@ function triangle_contact_queries.BuildCapsuleTrianglePairWithin(
 	v2,
 	epsilon,
 	fallback_normal,
-	max_distance
+	max_distance,
+	out
 )
 	trace_break()
 
@@ -281,24 +282,23 @@ function triangle_contact_queries.BuildCapsuleTrianglePairWithin(
 		end
 	end
 
-	local face = nil
+	local face = out.face_normal
 
 	if face_normal then
-		face = Vec3(face_normal.x, face_normal.y, face_normal.z)
+		face.x, face.y, face.z = face_normal.x, face_normal.y, face_normal.z
 	elseif distance > epsilon then
-		face = Vec3(normal_x, normal_y, normal_z)
+		face.x, face.y, face.z = normal_x, normal_y, normal_z
 	else
-		face = fallback_normal
+		face.x, face.y, face.z = fallback_normal.x, fallback_normal.y, fallback_normal.z
 	end
 
-	return {
-		point = Vec3(sx - normal_x * radius, sy - normal_y * radius, sz - normal_z * radius),
-		position = Vec3(tx, ty, tz),
-		normal = Vec3(normal_x, normal_y, normal_z),
-		distance = distance,
-		face_normal = face,
-		segment_point = Vec3(sx, sy, sz),
-	}
+	local point, position, normal, segment_point = out.point, out.position, out.normal, out.segment_point
+	point.x, point.y, point.z = sx - normal_x * radius, sy - normal_y * radius, sz - normal_z * radius
+	position.x, position.y, position.z = tx, ty, tz
+	normal.x, normal.y, normal.z = normal_x, normal_y, normal_z
+	segment_point.x, segment_point.y, segment_point.z = sx, sy, sz
+	out.distance = distance
+	return out
 end
 
 function triangle_contact_queries.QueryPointSample(collider, world_point, v0, v1, v2, options)
