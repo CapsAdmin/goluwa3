@@ -92,15 +92,14 @@ local function get_pipeline()
 				// a step to a neighbour steeper than any slope snow lies on is the edge of a roof or a wall: the triangles
 				// across it would hang a curtain of snow down to the ground, so the vertex at its foot drops them and the
 				// one on top keeps its snow out to the edge
-				float spacing = distance(snow_world(ivec2(0), 0.0), snow_world(ivec2(1, 0), 0.0));
-				float jump = (0.5 + 1.5 * spacing) * snow_surface_params.depth_per_meter;
 				bool edge = false;
 
 				for (int k = 0; k < 4; k++) {
 					ivec2 other = clamp(grid + OFFSETS[k], ivec2(0), ivec2(samples - 1));
 					vec2 s = snow_at(other);
-					edge = edge || s.x > 1.5 || here.x - s.x > jump;
 					sides[k] = s.x > 1.5 ? position : snow_world(other, s.x);
+					vec3 down = position - sides[k];
+					edge = edge || s.x > 1.5 || down.y > 0.3 && down.y > ]] .. string.format("%.4f", math.tan(math.rad(50))) .. [[ * length(down.xz);
 				}
 
 				if (edge) {

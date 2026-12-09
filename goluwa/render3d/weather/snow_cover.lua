@@ -1,4 +1,5 @@
 local render = import("goluwa/render/render.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Texture = import("goluwa/render/texture.lua")
 local event = import("goluwa/event.lua")
@@ -13,8 +14,41 @@ snow_cover.SMOOTH = 0.5
 snow_cover.MAX_SMOOTH_TEXELS = 24
 snow_cover.EDGE_RADIUS = 8
 local SLOTS = 4
-local state = {}
+-- a step between two texels of the map that snow does not bridge: steeper in the world than snow lies on and taller
+-- than the jump. the map looks along the fall, which wind tilts, so a depth difference alone would read ordinary ground
+-- sloping away from the wind as a ledge
+snow_cover.STEP_SLOPE = math.tan(math.rad(50))
+local STEP_BLOCK = {
+	{"axis_x", "vec3"},
+	{"axis_y", "vec3"},
+	{"axis_z", "vec3"},
+	{"step_texel", "float"},
+	{"step_depth_per_meter", "float"},
+	{"step_jump", "float"},
+}
 local params = {}
+
+local function write_step_block(block)
+	for i = 0, 2 do
+		block.axis_x[i] = params.axis_x[i + 1]
+		block.axis_y[i] = params.axis_y[i + 1]
+		block.axis_z[i] = params.axis_z[i + 1]
+	end
+
+	block.step_texel = params.texel
+	block.step_depth_per_meter = params.depth_per_meter
+	block.step_jump = snow_cover.EDGE_JUMP
+end
+
+local function get_step_glsl(block_name)
+	return ([[
+		bool snow_step(vec2 texels, float depth_difference) {
+			vec3 d = ($B.axis_x * texels.x + $B.axis_y * texels.y) * $B.step_texel + $B.axis_z * (depth_difference / $B.step_depth_per_meter);
+			return abs(d.y) > $B.step_jump && abs(d.y) > ]] .. string.format("%.4f", snow_cover.STEP_SLOPE) .. [[ * length(d.xz);
+		}
+	]]):gsub("%$B", block_name)
+end
+local state = {}
 
 local function get_pipeline()
 	if state.pipeline then return state.pipeline end
@@ -33,8 +67,8 @@ local function get_pipeline()
 					{"depth_per_meter", "float"},
 					{"texel", "float"},
 					{"depth", "float"},
-					{"jump", "float"},
 					{"lip", "float"},
+					unpack(STEP_BLOCK),
 				},
 				Write = function(self, block)
 					block.size = params.size
@@ -42,15 +76,13 @@ local function get_pipeline()
 					block.depth_per_meter = params.depth_per_meter
 					block.texel = params.texel
 					block.depth = params.depth
-					block.jump = params.jump
 					block.lip = params.lip
+					write_step_block(block)
 					return block
 				end,
 			},
 		},
-		CustomDeclarations = [[
-		]],
-		Shader = [[
+		Shader = get_step_glsl("snow_params") .. [[
 			float shelter_depth(ivec2 p) {
 				p = clamp(p, ivec2(0), ivec2(snow_params.size - 1));
 				return texelFetch(shelter, p, 0).r;
@@ -69,15 +101,16 @@ local function get_pipeline()
 				}
 
 				float dpm = snow_params.depth_per_meter;
-				float jump = snow_params.jump * dpm;
 				float dl = shelter_depth(p - ivec2(1, 0));
 				float dr = shelter_depth(p + ivec2(1, 0));
 				float dd = shelter_depth(p - ivec2(0, 1));
 				float du = shelter_depth(p + ivec2(0, 1));
-				float sx = abs(dr - dl) < 2.0 * jump ? (dr - dl) * 0.5 : (abs(dr - d) < abs(dl - d) ? dr - d : d - dl);
-				float sy = abs(du - dd) < 2.0 * jump ? (du - dd) * 0.5 : (abs(du - d) < abs(dd - d) ? du - d : d - dd);
+				float sx = !snow_step(vec2(2.0, 0.0), dr - dl) ? (dr - dl) * 0.5 : (abs(dr - d) < abs(dl - d) ? dr - d : d - dl);
+				float sy = !snow_step(vec2(0.0, 2.0), du - dd) ? (du - dd) * 0.5 : (abs(du - d) < abs(dd - d) ? du - d : d - dd);
 				vec2 slope = vec2(sx, sy) / (dpm * snow_params.texel);
-				float up = 1.0 / sqrt(1.0 + dot(slope, slope));
+				// the map looks along the fall, which wind tilts far for slow snow; what holds snow is the slope against
+				// gravity, so the surface's normal is rebuilt in the world from its slope across the map
+				float up = normalize(slope.x * snow_params.axis_x + slope.y * snow_params.axis_y - snow_params.axis_z).y;
 				float nearest = float(snow_params.lip_texels + 1);
 
 				for (int i = 0; i < 16; i++) {
@@ -91,7 +124,7 @@ local function get_pipeline()
 
 						if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, ivec2(snow_params.size)))) break;
 
-						if (abs(shelter_depth(q) - d) > jump) {
+						if (snow_step(vec2(q - p), shelter_depth(q) - d)) {
 							nearest = float(r);
 							break;
 						}
@@ -128,19 +161,17 @@ do
 					Block = {
 						{"size", "int"},
 						{"radius", "int"},
-						{"jump", "float"},
+						unpack(STEP_BLOCK),
 					},
 					Write = function(self, block)
 						block.size = params.size
 						block.radius = snow_cover.EDGE_RADIUS
-						block.jump = params.jump * params.depth_per_meter
+						write_step_block(block)
 						return block
 					end,
 				},
 			},
-			CustomDeclarations = [[
-			]],
-			Shader = [[
+			Shader = get_step_glsl("edge_params") .. [[
 				void main() {
 					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 
@@ -170,7 +201,7 @@ do
 							vec2 n = imageLoad(raw_map, q).rg;
 							float w = weights[abs(x)] * weights[abs(y)];
 							total += w;
-							same += n.r < 1.5 && abs(n.g - center.g) < edge_params.jump ? w : 0.0;
+							same += n.r < 1.5 && !snow_step(vec2(x, y), n.g - center.g) ? w : 0.0;
 						}
 					}
 
@@ -210,18 +241,18 @@ do
 						{"size", "int"},
 						{"radius", "int"},
 						{"axis", "int"},
-						{"jump", "float"},
+						unpack(STEP_BLOCK),
 					},
 					Write = function(self, block)
 						block.size = params.size
 						block.radius = params.smooth_radius
 						block.axis = axis
-						block.jump = params.jump * params.depth_per_meter
+						write_step_block(block)
 						return block
 					end,
 				},
 			},
-			CustomDeclarations = axis == 1 and
+			CustomDeclarations = (axis == 1 and
 				[[
 				#define STORE_RESULT(p, value, center) imageStore(target_map, p, vec4(value, 0.0, 0.0))
 				#define EDGE_FADE(p) smoothstep(0.5, 0.92, imageLoad(edge_map, p).r)
@@ -229,8 +260,8 @@ do
 				[[
 				#define STORE_RESULT(p, value, center) imageStore(target_map, p, vec4(value, 0.0, 0.0))
 				#define EDGE_FADE(p) 1.0
-			]],
-			Shader = [[
+			]]),
+			Shader = get_step_glsl("smooth_params") .. [[
 				void main() {
 					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 
@@ -254,7 +285,7 @@ do
 						ivec2 q = clamp(p + step_dir * i, ivec2(0), ivec2(smooth_params.size - 1));
 						vec2 n = imageLoad(source_map, q).rg;
 
-						if (n.r > 1.5 || abs(n.g - center.g) > smooth_params.jump) continue;
+						if (n.r > 1.5 || snow_step(vec2(step_dir * i), n.g - center.g)) continue;
 
 						float w = exp(-float(i * i) / (2.0 * sigma * sigma));
 						sum += (first ? n.g - n.r : n.r) * w;
@@ -316,9 +347,14 @@ function snow_cover.Build(map, cmd)
 	local depth = surface_weather.snow_depth
 	params.size = size
 	params.depth_per_meter = math.sqrt(m.m02 * m.m02 + m.m12 * m.m12 + m.m22 * m.m22)
+	local axis_x = Vec3(m.m00, m.m10, m.m20):GetNormalized()
+	local axis_y = Vec3(m.m01, m.m11, m.m21):GetNormalized()
+	local axis_z = Vec3(m.m02, m.m12, m.m22):GetNormalized()
+	params.axis_x = {axis_x.x, axis_x.y, axis_x.z}
+	params.axis_y = {axis_y.x, axis_y.y, axis_y.z}
+	params.axis_z = {axis_z.x, axis_z.y, axis_z.z}
 	params.texel = texel
 	params.depth = depth
-	params.jump = snow_cover.EDGE_JUMP + texel
 	params.lip = math.max(depth * snow_cover.LIP, texel)
 	params.lip_texels = math.min(math.ceil(params.lip / texel), snow_cover.MAX_LIP_TEXELS)
 	params.smooth_radius = math.max(
