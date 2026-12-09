@@ -37,6 +37,10 @@ local SHELTER_SIZE = 2048
 local SHELTER_HALF_SIZE = 96
 local SHELTER_DEPTH = 600
 local SHELTER_SNAP_TEXELS = 64
+-- a second, small shelter map around the camera holds the snow on what the large one is too coarse for (rails,
+-- benches, the tops of lamps), in its own fine snow mesh
+local SNOW_NEAR_SIZE = 2048
+local SNOW_NEAR_HALF_SIZE = 12
 local CLOUD_LIGHT_ALTITUDE = Vec3(0, 2000, 0)
 weather.latitude = 21.176852
 weather.longitude = 106.068101
@@ -730,6 +734,19 @@ function weather.Initialize()
 	}
 	weather.shelter_map:SetUpdatePolicy{shadow_update_mode = "on_move"}
 	surface_weather.shelter_map = weather.shelter_map
+	weather.snow_near_caster = Entity.New{Name = "snow_near_caster", transform = {}}
+	weather.snow_near_map = ShadowMap.New{
+		mode = "directional",
+		directional_projection_mode = "orthographic",
+		light = weather.snow_near_caster,
+		size = Vec2() + SNOW_NEAR_SIZE,
+		format = "d16_unorm",
+		cascade_count = 1,
+		ortho_size = SNOW_NEAR_HALF_SIZE * render3d.GetSnappedViewScale(),
+		far_plane = SHELTER_DEPTH * render3d.GetSnappedViewScale(),
+		role = "shelter",
+	}
+	weather.snow_near_map:SetUpdatePolicy{shadow_update_mode = "on_move"}
 	-- the surfaces seen from straight above around the camera, the ground the rain's runoff flows over
 	weather.runoff_caster = Entity.New{Name = "runoff_caster", transform = {}}
 	weather.runoff_caster.transform:SetRotation(Quat(-1, 0, 0, 1):Normalize())
@@ -766,7 +783,28 @@ function weather.Initialize()
 		weather.shelter_map.ortho_size = SHELTER_HALF_SIZE * scale
 		weather.shelter_map.far_plane = SHELTER_DEPTH * scale
 		weather.shelter_map:Invalidate()
+		weather.snow_near_map.ortho_size = SNOW_NEAR_HALF_SIZE * scale
+		weather.snow_near_map.far_plane = SHELTER_DEPTH * scale
+		weather.snow_near_map:Invalidate()
 	end)
+
+	-- the caster of a shelter map looking along dir, snapped to whole steps of its texels so the map does not swim
+	local function place_shelter_caster(caster, rotation, dir, half_size, size)
+		local right = rotation:GetRight()
+		local up = rotation:GetUp()
+		local step = half_size * render3d.GetSnappedViewScale() * 2 / size * SHELTER_SNAP_TEXELS
+		local cam = render3d.GetCamera():GetPosition()
+		caster.transform:SetRotation(rotation)
+		caster.transform:SetPosition(
+			right * (
+					math.floor(cam:Dot(right) / step + 0.5) * step
+				) + up * (
+					math.floor(cam:Dot(up) / step + 0.5) * step
+				) + dir * (
+					math.floor(cam:Dot(dir) / step + 0.5) * step
+				)
+		)
+	end
 
 	event.AddListener("Update", "weather_shelter", function(dt)
 		weather.shelter_map:SetEnabled(
@@ -778,9 +816,11 @@ function weather.Initialize()
 					surface_weather.ground_dust > 0
 				)
 		)
+		weather.snow_near_map:SetEnabled(weather.shelter_map.enabled and surface_weather.snow_depth > 0)
 
 		if not weather.shelter_map.enabled then
-			snow_cover.Update(weather.shelter_map)
+			snow_cover.coarse:Update(weather.shelter_map)
+			snow_cover.near:Update(weather.snow_near_map)
 			return
 		end
 
@@ -803,22 +843,12 @@ function weather.Initialize()
 		local slant = math.min(wind_speed / fall_speed, snowing and SNOW_SHELTER_SLANT or MAX_SHELTER_SLANT) / math.max(wind_speed, 0.0001)
 		local dir = Vec3(-wind.x * slant, 1, -wind.z * slant):GetNormalized()
 		local rotation = Quat(-dir.y, dir.x, 0, 1 + dir.z):Normalize()
-		local right = rotation:GetRight()
-		local up = rotation:GetUp()
-		local step = SHELTER_HALF_SIZE * render3d.GetSnappedViewScale() * 2 / SHELTER_SIZE * SHELTER_SNAP_TEXELS
-		local cam = render3d.GetCamera():GetPosition()
 		surface_weather.precipitation_direction = dir
-		weather.shelter_caster.transform:SetRotation(rotation)
-		weather.shelter_caster.transform:SetPosition(
-			right * (
-					math.floor(cam:Dot(right) / step + 0.5) * step
-				) + up * (
-					math.floor(cam:Dot(up) / step + 0.5) * step
-				) + dir * (
-					math.floor(cam:Dot(dir) / step + 0.5) * step
-				)
-		)
-		snow_cover.Update(weather.shelter_map)
+		place_shelter_caster(weather.shelter_caster, rotation, dir, SHELTER_HALF_SIZE, SHELTER_SIZE)
+		place_shelter_caster(weather.snow_near_caster, rotation, dir, SNOW_NEAR_HALF_SIZE, SNOW_NEAR_SIZE)
+
+		snow_cover.coarse:Update(weather.shelter_map)
+		snow_cover.near:Update(weather.snow_near_map)
 	end)
 
 	event.AddListener("Update", "weather", function(dt)

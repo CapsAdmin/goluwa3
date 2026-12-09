@@ -1,5 +1,7 @@
+local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local Matrix44 = import("goluwa/structs/matrix44.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local Texture = import("goluwa/render/texture.lua")
 local event = import("goluwa/event.lua")
@@ -8,16 +10,21 @@ local snow_surface = import("goluwa/render3d/weather/snow_surface.lua")
 local snow_cover = {}
 snow_cover.MIN_DEPTH = 0.01
 snow_cover.EDGE_JUMP = 0.1
-snow_cover.LIP = 1.5
+-- snow rises from an edge to its full depth over the depth divided by this (how steep cohesive snow stands where it
+-- has no support beside it), with a rounded profile, so a narrow top holds a ridge about as tall as it is wide
+snow_cover.EDGE_RISE = 2.5
 snow_cover.MAX_LIP_TEXELS = 24
-snow_cover.SMOOTH = 0.5
-snow_cover.MAX_SMOOTH_TEXELS = 24
-snow_cover.EDGE_RADIUS = 8
+-- the snow's top is blurred over about this many times its depth, so relief smaller than the snow is buried under a
+-- soft swell instead of showing through it
+snow_cover.SMOOTH = 1
+snow_cover.MAX_SMOOTH_TEXELS = 32
 local SLOTS = 4
 -- a step between two texels of the map that snow does not bridge: steeper in the world than snow lies on and taller
 -- than the jump. the map looks along the fall, which wind tilts, so a depth difference alone would read ordinary ground
 -- sloping away from the wind as a ledge
 snow_cover.STEP_SLOPE = math.tan(math.rad(50))
+-- snow buries a step much lower than itself: only one taller than this share of its depth (or EDGE_JUMP) is a ledge
+snow_cover.BURY = 0.8
 local STEP_BLOCK = {
 	{"axis_x", "vec3"},
 	{"axis_y", "vec3"},
@@ -37,23 +44,26 @@ local function write_step_block(block)
 
 	block.step_texel = params.texel
 	block.step_depth_per_meter = params.depth_per_meter
-	block.step_jump = snow_cover.EDGE_JUMP
+	block.step_jump = math.max(snow_cover.EDGE_JUMP, params.depth * snow_cover.BURY)
 end
 
 local function get_step_glsl(block_name)
-	return ([[
+	return (
+		[[
 		bool snow_step(vec2 texels, float depth_difference) {
 			vec3 d = ($B.axis_x * texels.x + $B.axis_y * texels.y) * $B.step_texel + $B.axis_z * (depth_difference / $B.step_depth_per_meter);
 			return abs(d.y) > $B.step_jump && abs(d.y) > ]] .. string.format("%.4f", snow_cover.STEP_SLOPE) .. [[ * length(d.xz);
 		}
-	]]):gsub("%$B", block_name)
+	]]
+	):gsub("%$B", block_name)
 end
-local state = {}
+
+local shared = {}
 
 local function get_pipeline()
-	if state.pipeline then return state.pipeline end
+	if shared.pipeline then return shared.pipeline end
 
-	state.pipeline = EasyPipelineCompute.New{
+	shared.pipeline = EasyPipelineCompute.New{
 		Name = "snow_cover",
 		DescriptorSetCount = SLOTS,
 		StorageImages = {{Name = "snow_map", Format = "rg32f", Access = "writeonly"}},
@@ -131,86 +141,14 @@ local function get_pipeline()
 					}
 				}
 
-				float taper = smoothstep(0.0, snow_params.lip, (nearest - 0.5) * snow_params.texel);
+				float t = clamp((nearest - 0.5) * snow_params.texel / snow_params.lip, 0.0, 1.0);
+				float taper = 1.0 - (1.0 - t) * (1.0 - t);
 				float thickness = snow_params.depth * smoothstep(0.5, 0.87, up) * taper;
 				imageStore(snow_map, p, vec4(d - thickness * dpm, d, 0.0, 0.0));
 			}
 		]],
 	}
-	return state.pipeline
-end
-
-local get_edge_pipeline
-
-do
-	local pipeline
-
-	function get_edge_pipeline()
-		if pipeline then return pipeline end
-
-		pipeline = EasyPipelineCompute.New{
-			Name = "snow_cover_edge",
-			DescriptorSetCount = SLOTS,
-			StorageImages = {
-				{Name = "edge_map", Format = "rg32f", Access = "writeonly"},
-				{Name = "raw_map", Format = "rg32f", Access = "readonly"},
-			},
-			UniformBuffers = {
-				{
-					Name = "edge_params",
-					Block = {
-						{"size", "int"},
-						{"radius", "int"},
-						unpack(STEP_BLOCK),
-					},
-					Write = function(self, block)
-						block.size = params.size
-						block.radius = snow_cover.EDGE_RADIUS
-						write_step_block(block)
-						return block
-					end,
-				},
-			},
-			Shader = get_step_glsl("edge_params") .. [[
-				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-
-					if (p.x >= edge_params.size || p.y >= edge_params.size) return;
-
-					vec2 center = imageLoad(raw_map, p).rg;
-
-					if (center.r > 1.5) {
-						imageStore(edge_map, p, vec4(0.0));
-						return;
-					}
-
-					int radius = edge_params.radius;
-					float sigma = float(radius) * 0.4;
-					float weights[33];
-
-					for (int i = 0; i <= radius; i++) {
-						weights[i] = exp(-float(i * i) / (2.0 * sigma * sigma));
-					}
-
-					float same = 0.0;
-					float total = 0.0;
-
-					for (int y = -radius; y <= radius; y++) {
-						for (int x = -radius; x <= radius; x++) {
-							ivec2 q = clamp(p + ivec2(x, y), ivec2(0), ivec2(edge_params.size - 1));
-							vec2 n = imageLoad(raw_map, q).rg;
-							float w = weights[abs(x)] * weights[abs(y)];
-							total += w;
-							same += n.r < 1.5 && !snow_step(vec2(x, y), n.g - center.g) ? w : 0.0;
-						}
-					}
-
-					imageStore(edge_map, p, vec4(same / total, 0.0, 0.0, 0.0));
-				}
-			]],
-		}
-		return pipeline
-	end
+	return shared.pipeline
 end
 
 local get_smooth_pipeline
@@ -224,16 +162,10 @@ do
 		pipelines[axis] = EasyPipelineCompute.New{
 			Name = "snow_cover_smooth_" .. axis,
 			DescriptorSetCount = SLOTS,
-			StorageImages = axis == 1 and
-				{
-					{Name = "source_map", Format = "rg32f", Access = "readonly"},
-					{Name = "target_map", Format = "rg32f", Access = "writeonly"},
-					{Name = "edge_map", Format = "rg32f", Access = "readonly"},
-				} or
-				{
-					{Name = "source_map", Format = "rg32f", Access = "readonly"},
-					{Name = "target_map", Format = "rg32f", Access = "writeonly"},
-				},
+			StorageImages = {
+				{Name = "source_map", Format = "rg32f", Access = "readonly"},
+				{Name = "target_map", Format = "rg32f", Access = "writeonly"},
+			},
 			UniformBuffers = {
 				{
 					Name = "smooth_params",
@@ -252,15 +184,6 @@ do
 					end,
 				},
 			},
-			CustomDeclarations = (axis == 1 and
-				[[
-				#define STORE_RESULT(p, value, center) imageStore(target_map, p, vec4(value, 0.0, 0.0))
-				#define EDGE_FADE(p) smoothstep(0.5, 0.92, imageLoad(edge_map, p).r)
-			]] or
-				[[
-				#define STORE_RESULT(p, value, center) imageStore(target_map, p, vec4(value, 0.0, 0.0))
-				#define EDGE_FADE(p) 1.0
-			]]),
 			Shader = get_step_glsl("smooth_params") .. [[
 				void main() {
 					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -270,7 +193,7 @@ do
 					vec2 center = imageLoad(source_map, p).rg;
 
 					if (center.r > 1.5) {
-						STORE_RESULT(p, center, center);
+						imageStore(target_map, p, vec4(center, 0.0, 0.0));
 						return;
 					}
 
@@ -288,12 +211,14 @@ do
 						if (n.r > 1.5 || snow_step(vec2(step_dir * i), n.g - center.g)) continue;
 
 						float w = exp(-float(i * i) / (2.0 * sigma * sigma));
-						sum += (first ? n.g - n.r : n.r) * w;
+						sum += n.r * w;
 						weight_sum += w;
 					}
 
-					float thickness = sum / weight_sum * EDGE_FADE(p);
-					STORE_RESULT(p, vec2(first ? thickness : center.g - thickness, center.g), center);
+					// the top is blurred, not the thickness, so the snow is thinner over a bump and deeper around it; it
+					// never sinks below the surface, where what stands taller than the snow shows through
+					float top = sum / weight_sum;
+					imageStore(target_map, p, vec4(first ? top : min(top, center.g), center.g, 0.0, 0.0));
 				}
 			]],
 		}
@@ -301,7 +226,39 @@ do
 	end
 end
 
-function snow_cover.Build(map, cmd)
+-- a snow map and its mesh over one shelter map; coarse ones give way to the fine one where it covers. each uses two
+-- of the pipelines' descriptor slots, so two can be built in one frame
+local SnowCover = {}
+SnowCover.__index = SnowCover
+local instances = {}
+
+-- surfaces: {level, half_size, cells} for each mesh drawn over the map, finest first
+function snow_cover.New(name, coarse, surfaces)
+	local self = setmetatable(
+		{
+			name = name,
+			coarse = coarse,
+			state = {},
+			slot_base = #instances * 2,
+			surfaces = {},
+			matrix = ffi.new("float[16]"),
+			built = false,
+			blend = {matrix = ffi.new("float[16]"), inverse = ffi.new("float[16]")},
+		},
+		SnowCover
+	)
+	assert(self.slot_base + 2 <= SLOTS, "too many snow covers for the descriptor slots")
+
+	for i, config in ipairs(surfaces) do
+		self.surfaces[i] = snow_surface.New(name .. "_" .. config.level, config.level, config.half_size, config.cells)
+	end
+
+	instances[#instances + 1] = self
+	return self
+end
+
+function SnowCover:Build(map, cmd)
+	local state = self.state
 	local shelter = map:GetDepthTexture(1)
 	local size = shelter:GetWidth()
 
@@ -314,13 +271,6 @@ function snow_cover.Build(map, cmd)
 			image = {usage = {"storage"}},
 		}
 		state.raw = Texture.New{
-			width = size,
-			height = size,
-			format = "r32g32_sfloat",
-			mip_map_levels = 1,
-			image = {usage = {"storage"}},
-		}
-		state.edge = Texture.New{
 			width = size,
 			height = size,
 			format = "r32g32_sfloat",
@@ -355,25 +305,19 @@ function snow_cover.Build(map, cmd)
 	params.axis_z = {axis_z.x, axis_z.y, axis_z.z}
 	params.texel = texel
 	params.depth = depth
-	params.lip = math.max(depth * snow_cover.LIP, texel)
+	params.lip = math.max(depth / snow_cover.EDGE_RISE, texel)
 	params.lip_texels = math.min(math.ceil(params.lip / texel), snow_cover.MAX_LIP_TEXELS)
 	params.smooth_radius = math.max(
 		math.min(math.ceil(depth * snow_cover.SMOOTH / texel), snow_cover.MAX_SMOOTH_TEXELS),
 		1
 	)
-	local slot = ((render.GetCurrentFrame() or 1) - 1) % SLOTS + 1
+	local slot = ((render.GetCurrentFrame() or 1) - 1) % 2 + 1 + self.slot_base
 	local groups = math.ceil(size / 8)
 	local pipeline = get_pipeline()
 	pipeline:BindStorageImage(cmd, slot, "snow_map", state.raw)
 	pipeline:BindSampledImage(cmd, slot, "shelter", shelter)
 	pipeline:UploadConstants()
 	pipeline.pipeline:Dispatch(cmd, groups, groups, 1, slot, pipeline.dynamic_offsets)
-	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
-	local edge = get_edge_pipeline()
-	edge:BindStorageImage(cmd, slot, "edge_map", state.edge)
-	edge:BindStorageImage(cmd, slot, "raw_map", state.raw)
-	edge:UploadConstants()
-	edge.pipeline:Dispatch(cmd, groups, groups, 1, slot, edge.dynamic_offsets)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	local horizontal = get_smooth_pipeline(0)
 	horizontal:BindStorageImage(cmd, slot, "source_map", state.raw)
@@ -391,26 +335,62 @@ function snow_cover.Build(map, cmd)
 	local vertical = get_smooth_pipeline(1)
 	vertical:BindStorageImage(cmd, slot, "source_map", state.blurred)
 	vertical:BindStorageImage(cmd, slot, "target_map", state.texture)
-	vertical:BindStorageImage(cmd, slot, "edge_map", state.edge)
 	vertical:UploadConstants()
 	vertical.pipeline:Dispatch(cmd, math.ceil(size / 8), math.ceil(size / 8), 1, slot, vertical.dynamic_offsets)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	render.TransitionResourceToShaderRead(state.texture, {cmd = cmd})
-	snow_surface.Build(cmd, state.texture, m, size, params.depth_per_meter)
-	surface_weather.snow_map = state.texture
+	local coarse = not self.coarse and snow_cover.coarse.built and snow_cover.coarse.blend or nil
+
+	for _, surface in ipairs(self.surfaces) do
+		surface:Build(cmd, state.texture, m, size, params.depth_per_meter, coarse)
+	end
+
+	m:CopyToFloatPointer(self.matrix)
+	self.built = true
+
+	-- what the fine cover turns into toward its edge; it is built again to meet the new coarse snow
+	if self.coarse then
+		self.blend.texture = state.texture
+		ffi.copy(self.blend.matrix, self.matrix, 64)
+		m:GetInverse(Matrix44()):CopyToFloatPointer(self.blend.inverse)
+
+		if snow_cover.near.state.map then
+			snow_cover.near.state.pending = snow_cover.near.state.map
+		end
+	end
+
+	if not self.coarse then surface_weather.snow_near_matrix = self.matrix end
 end
 
-function snow_cover.Update(map)
-	local rendered = map.enabled and map.cascade[1].last_rendered_frame
+function SnowCover:Update(map)
+	local state = self.state
+	local rendered = map.cascade[1].last_rendered_frame
 
-	if surface_weather.snow_depth < snow_cover.MIN_DEPTH or not rendered then
-		surface_weather.snow_map = nil
+	-- a map waiting to be drawn again (invalidated, or the scene changed) keeps the snow it has meanwhile; hiding it
+	-- for those frames would blink it out and leave what is under it in the antialiasing's history
+	if
+		surface_weather.snow_depth >= snow_cover.MIN_DEPTH and
+		map.enabled and
+		not rendered
+	then
+		return
+	end
+
+	if surface_weather.snow_depth < snow_cover.MIN_DEPTH or not map.enabled then
 		state.key = nil
-		snow_surface.Hide()
+		self.built = false
+
+		for _, surface in ipairs(self.surfaces) do
+			surface:Hide()
+		end
+
+		if not self.coarse then surface_weather.snow_near_matrix = nil end
+
 		return
 	end
 
 	local key = rendered .. " " .. surface_weather.snow_depth
+	state.map = map
 
 	if key ~= state.key then
 		state.key = key
@@ -418,13 +398,30 @@ function snow_cover.Update(map)
 	end
 end
 
+-- the light space matrix the cover's mesh was last built with (16 floats), or nil while it shows nothing
+function SnowCover:GetMatrix()
+	return self.built and self.matrix or nil
+end
+
 event.AddListener("PreRenderPass", "snow_cover", function()
-	local map = state.pending
+	for _, cover in ipairs(instances) do
+		local map = cover.state.pending
 
-	if not map then return end
-
-	state.pending = nil
-	snow_cover.Build(map, render.GetCommandBuffer())
+		if map then
+			cover.state.pending = nil
+			cover:Build(map, render.GetCommandBuffer())
+		end
+	end
 end)
 
+snow_cover.coarse = snow_cover.New("coarse", true, {{level = snow_surface.LEVELS, half_size = 0.5, cells = 512}})
+snow_cover.near = snow_cover.New(
+	"near",
+	false,
+	{
+		{level = 0, half_size = 0.125, cells = 512},
+		{level = 1, half_size = 0.25, cells = 512},
+		{level = 2, half_size = 0.5, cells = 512},
+	}
+)
 return snow_cover
