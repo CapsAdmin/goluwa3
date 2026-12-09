@@ -19,6 +19,10 @@ runoff.MAX_STEP = 0.08
 runoff.GROUP = 8
 -- how fast the flow between cells dies away without a slope to drive it, per second
 runoff.FRICTION = 4
+-- the ground's Manning roughness for sheet flow over hard ground (paving, worn stone, roofs), where runoff shows: a film
+-- millimetres deep is held back by the bed far more than deeper water, so it runs a few tenths of a metre per second and
+-- faster where it gathers into rivulets
+runoff.MANNING = 0.02
 -- loss to drains, the ground and the air, metres per second of water depth (5 mm/h): lighter rain only wets the ground
 runoff.LOSS = 5 / 3600000
 -- a few centimetres of relief no flat surface is free of, so water on a flat plane gathers into puddles
@@ -247,6 +251,7 @@ local function get_state()
 		[[
 		const float G = 9.81;
 		float FRICTION = exp(-compute.dt * ]] .. string.format("%.2f", runoff.FRICTION) .. [[);
+		const float MANNING = ]] .. string.format("%.4f", runoff.MANNING) .. [[;
 
 		void main() {
 			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -276,12 +281,15 @@ local function get_state()
 					}
 				}
 
-				// the pipe is as deep as the water in it, so a film millimetres thin flows slowly and stays stable
-				float area = CELL * max(0.5 * (c.depth + other_depth), 1e-4);
+				// the pipe is as deep as the water leaving through it (upwind: the mean of both cells ripples in bands across
+				// a flow held back by its bed), so a film millimetres thin flows slowly and stays stable
+				float depth = max(level > other ? c.depth : other_depth, 1e-4);
+				float area = CELL * depth;
+				float bed = compute.dt * G * MANNING * MANNING * abs(flux[k] / area) / pow(depth, 4.0 / 3.0);
 
 				// a film of water millimetres deep is held back by the ground far more than it is carried by its own
 				// momentum; little friction leaves the pipes ringing between neighbouring cells in a checkerboard
-				out_flux[k] = max(flux[k] * FRICTION + compute.dt * G * area * (level - other) / CELL, 0.0);
+				out_flux[k] = max((flux[k] * FRICTION + compute.dt * G * area * (level - other) / CELL) / (1.0 + bed), 0.0);
 			}
 
 			float total = out_flux.x + out_flux.y + out_flux.z + out_flux.w;
