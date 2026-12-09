@@ -3,6 +3,7 @@ local attest = import("goluwa/attest.lua")
 local ffi = require("ffi")
 local Assembler = import("goluwa/moondust.lua")
 local memory = import("goluwa/bindings/memory.lua")
+local cpuid = import("goluwa/moondust/cpuid.lua")
 local R = Assembler.Registers
 
 local function fails(func, msg)
@@ -272,6 +273,18 @@ T.Test("moondust disassemble", function()
 		"mov rax, [rbx+rcx*4-0x20]\nmovsd xmm0, [rdi]\nmov rax, [0x123456789abcdef0]\nsetz al\nret"
 	)
 	T(asm:GetHex())["contains"]("48 8B 44 8B E0")
+end)
+
+T.Test("moondust cpuid", function()
+	local info = cpuid.GetInfo()
+	T(#info.vendor)["=="](12)
+	T(info.features.sse2)["=="](true)
+	T(info.family)[">"](0)
+	T(#info.caches)[">"](0)
+
+	for _, cache in ipairs(info.caches) do
+		T(cache.size)[">"](0)
+	end
 end)
 
 T.Test("moondust syscall", function()
