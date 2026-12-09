@@ -390,8 +390,6 @@ function rows.SolveAngularLock(s0, s1, bias_rate, mass_scale, impulse_scale, acc
 	return lx, ly, lz
 end
 
-local K2 = {0, 0, 0, 0}
-
 function rows.SolveAxisAlign(s0, s1, ax, ay, az, bx, by, bz, bias_rate, mass_scale, impulse_scale, acc)
 	local hx, hy, hz = 1, 0, 0
 
@@ -401,28 +399,33 @@ function rows.SolveAxisAlign(s0, s1, ax, ay, az, bx, by, bz, bias_rate, mass_sca
 	local length = math.sqrt(t1x * t1x + t1y * t1y + t1z * t1z)
 	t1x, t1y, t1z = t1x / length, t1y / length, t1z / length
 	local t2x, t2y, t2z = ay * t1z - az * t1y, az * t1x - ax * t1z, ax * t1y - ay * t1x
-	K2[1], K2[2], K2[3], K2[4] = 0, 0, 0, 0
+	local k1, k2, k3, k4 = 0, 0, 0, 0
 
-	for n = 0, 1 do
-		local state = n == 0 and s0 or s1
+	if s0.body then
+		local ux, uy, uz = mul_inertia(s0, t1x, t1y, t1z)
+		k1 = k1 + t1x * ux + t1y * uy + t1z * uz
+		k2 = k2 + t2x * ux + t2y * uy + t2z * uz
+		ux, uy, uz = mul_inertia(s0, t2x, t2y, t2z)
+		k3 = k3 + t1x * ux + t1y * uy + t1z * uz
+		k4 = k4 + t2x * ux + t2y * uy + t2z * uz
+	end
 
-		if state.body then
-			local ux, uy, uz = mul_inertia(state, t1x, t1y, t1z)
-			K2[1] = K2[1] + t1x * ux + t1y * uy + t1z * uz
-			K2[2] = K2[2] + t2x * ux + t2y * uy + t2z * uz
-			ux, uy, uz = mul_inertia(state, t2x, t2y, t2z)
-			K2[3] = K2[3] + t1x * ux + t1y * uy + t1z * uz
-			K2[4] = K2[4] + t2x * ux + t2y * uy + t2z * uz
-		end
+	if s1.body then
+		local ux, uy, uz = mul_inertia(s1, t1x, t1y, t1z)
+		k1 = k1 + t1x * ux + t1y * uy + t1z * uz
+		k2 = k2 + t2x * ux + t2y * uy + t2z * uz
+		ux, uy, uz = mul_inertia(s1, t2x, t2y, t2z)
+		k3 = k3 + t1x * ux + t1y * uy + t1z * uz
+		k4 = k4 + t2x * ux + t2y * uy + t2z * uz
 	end
 
 	local ex, ey, ez = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
 	local wx, wy, wz = rows.RelativeAngularVelocity(s0, s1)
 	local m1, m2 = rows.Solve2(
-		K2[1],
-		K2[2],
-		K2[3],
-		K2[4],
+		k1,
+		k2,
+		k3,
+		k4,
 		-mass_scale * (
 				t1x * wx + t1y * wy + t1z * wz + bias_rate * (
 					t1x * ex + t1y * ey + t1z * ez
