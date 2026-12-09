@@ -101,7 +101,8 @@ media.presets = {
 		Scattering = Vec3(1, 1, 1),
 		Molecular = Vec3(0, 0, 0),
 		PorousScattering = Vec3(0, 0, 0),
-		PhaseG = 0.6,
+		-- a flake is a clump of crystals that scatters light many times inside, so it reflects like a matte sphere
+		PhaseG = -0.44,
 		IOR = 1.31,
 		AbbeNumber = 55.8,
 	},
