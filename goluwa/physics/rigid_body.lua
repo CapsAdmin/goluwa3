@@ -1036,8 +1036,9 @@ function RigidBody:GetAccumulatedTorque()
 end
 
 function RigidBody:ClearAccumulators()
-	self.AccumulatedForce = Vec3()
-	self.AccumulatedTorque = Vec3()
+	local force, torque = self.AccumulatedForce, self.AccumulatedTorque
+	force.x, force.y, force.z = 0, 0, 0
+	torque.x, torque.y, torque.z = 0, 0, 0
 end
 
 local angular_velocity_delta_impulse = Vec3()
@@ -1081,7 +1082,10 @@ function RigidBody:ApplyTorque(torque)
 
 	if not self.Awake then self:Wake() end
 
-	self.AccumulatedTorque = self.AccumulatedTorque + torque
+	local accumulated = self.AccumulatedTorque
+	accumulated.x = accumulated.x + torque.x
+	accumulated.y = accumulated.y + torque.y
+	accumulated.z = accumulated.z + torque.z
 	return self
 end
 
@@ -1090,12 +1094,14 @@ function RigidBody:ApplyForce(force, world_pos)
 
 	if not self.Awake then self:Wake() end
 
-	self.AccumulatedForce = self.AccumulatedForce + force
-
 	if world_pos then
-		self:ApplyTorque((world_pos - self.Position):GetCross(force))
+		return self:ApplyForceAt(force.x, force.y, force.z, world_pos.x, world_pos.y, world_pos.z)
 	end
 
+	local accumulated = self.AccumulatedForce
+	accumulated.x = accumulated.x + force.x
+	accumulated.y = accumulated.y + force.y
+	accumulated.z = accumulated.z + force.z
 	return self
 end
 
@@ -1457,15 +1463,23 @@ function RigidBody:GetOriginPosition()
 	return self.Position - self.Rotation:VecMul(offset)
 end
 
+local WRITE_TRANSFORM_CENTER = Vec3()
+
 function RigidBody:WriteToTransform()
 	local transform = self.Owner and self.Owner.transform
 
 	if not transform then return end
 
-	local origin = self:GetOriginPosition()
+	local position, rotation, offset = self.Position, self.Rotation, self.CenterOffset
 	local parent_x, parent_y, parent_z = transform:GetParentOffset()
-	local x, y, z = origin.x - parent_x, origin.y - parent_y, origin.z - parent_z
-	local rotation = self.Rotation
+	local x, y, z = position.x - parent_x, position.y - parent_y, position.z - parent_z
+
+	if offset then
+		local center = WRITE_TRANSFORM_CENTER
+		Quat.SetVecMul(center, rotation, offset)
+		x, y, z = x - center.x, y - center.y, z - center.z
+	end
+
 	local transform_position = transform:GetPosition()
 	local transform_rotation = transform:GetRotation()
 
