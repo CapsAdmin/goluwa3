@@ -1029,65 +1029,70 @@ function sweep_capsule_against_triangle(invariants, v0, v1, v2, max_fraction)
 
 	SWEEP_STATS.hits = SWEEP_STATS.hits + 1
 	local high = hit_t
-	local consecutive_bisects = 0
-	local tol_width = (high - low) * 2.4e-4
 
-	for _ = 1, 12 do
-		if high - low <= tol_width then break end
+	-- the squared distance is convex along the motion, so the advance step that reached high stays below it on [low, high):
+	-- when high is still outside the radius nothing before it is inside and refining cannot move high
+	if high_distance_sq <= hit_radius_sq then
+		local consecutive_bisects = 0
+		local tol_width = (high - low) * 2.4e-4
 
-		local next_t = nil
+		for _ = 1, 12 do
+			if high - low <= tol_width then break end
 
-		if consecutive_bisects < 3 then
-			if low_closing < -1e-9 then
-				SWEEP_STATS.low_newton_available = SWEEP_STATS.low_newton_available + 1
-				next_t = low - (low_distance_sq - hit_radius_sq) / (2 * low_closing)
+			local next_t = nil
+
+			if consecutive_bisects < 3 then
+				if low_closing < -1e-9 then
+					SWEEP_STATS.low_newton_available = SWEEP_STATS.low_newton_available + 1
+					next_t = low - (low_distance_sq - hit_radius_sq) / (2 * low_closing)
+				end
+
+				if (not next_t or next_t <= low or next_t >= high) and high_closing < -1e-9 then
+					SWEEP_STATS.high_newton_available = SWEEP_STATS.high_newton_available + 1
+					next_t = high - (high_distance_sq - hit_radius_sq) / (2 * high_closing)
+				end
 			end
 
-			if (not next_t or next_t <= low or next_t >= high) and high_closing < -1e-9 then
-				SWEEP_STATS.high_newton_available = SWEEP_STATS.high_newton_available + 1
-				next_t = high - (high_distance_sq - hit_radius_sq) / (2 * high_closing)
+			if not next_t or next_t <= low or next_t >= high then
+				next_t = (low + high) * 0.5
+				consecutive_bisects = consecutive_bisects + 1
+				SWEEP_STATS.bisect_steps = SWEEP_STATS.bisect_steps + 1
+			else
+				consecutive_bisects = 0
+				SWEEP_STATS.newton_steps = SWEEP_STATS.newton_steps + 1
 			end
-		end
 
-		if not next_t or next_t <= low or next_t >= high then
-			next_t = (low + high) * 0.5
-			consecutive_bisects = consecutive_bisects + 1
-			SWEEP_STATS.bisect_steps = SWEEP_STATS.bisect_steps + 1
-		else
-			consecutive_bisects = 0
-			SWEEP_STATS.newton_steps = SWEEP_STATS.newton_steps + 1
-		end
-
-		SWEEP_STATS.distance_calls = SWEEP_STATS.distance_calls + 1
-		local distance_sq, sx, sy, sz, qx, qy, qz = eval_capsule_triangle_distance_sq(invariants, next_t, v0, v1, v2, face_normal)
-		local closing = (
-				sx - qx
-			) * invariants.movement.x + (
-				sy - qy
-			) * invariants.movement.y + (
-				sz - qz
-			) * invariants.movement.z
-
-		if distance_sq <= hit_radius_sq then
-			high = next_t
-			high_closing = closing
-			high_distance_sq = distance_sq
-		else
-			low = next_t
-			low_closing = closing
-			low_distance_sq = distance_sq
-		end
-	end
-
-	if high_closing < -1e-9 then
-		local polish_t = high - (high_distance_sq - hit_radius_sq) / (2 * high_closing)
-
-		if polish_t > low and polish_t < high then
 			SWEEP_STATS.distance_calls = SWEEP_STATS.distance_calls + 1
-			local polish_distance_sq = eval_capsule_triangle_distance_sq(invariants, polish_t, v0, v1, v2, face_normal)
+			local distance_sq, sx, sy, sz, qx, qy, qz = eval_capsule_triangle_distance_sq(invariants, next_t, v0, v1, v2, face_normal)
+			local closing = (
+					sx - qx
+				) * invariants.movement.x + (
+					sy - qy
+				) * invariants.movement.y + (
+					sz - qz
+				) * invariants.movement.z
 
-			if polish_distance_sq and polish_distance_sq <= hit_radius_sq then
-				high = polish_t
+			if distance_sq <= hit_radius_sq then
+				high = next_t
+				high_closing = closing
+				high_distance_sq = distance_sq
+			else
+				low = next_t
+				low_closing = closing
+				low_distance_sq = distance_sq
+			end
+		end
+
+		if high_closing < -1e-9 then
+			local polish_t = high - (high_distance_sq - hit_radius_sq) / (2 * high_closing)
+
+			if polish_t > low and polish_t < high then
+				SWEEP_STATS.distance_calls = SWEEP_STATS.distance_calls + 1
+				local polish_distance_sq = eval_capsule_triangle_distance_sq(invariants, polish_t, v0, v1, v2, face_normal)
+
+				if polish_distance_sq and polish_distance_sq <= hit_radius_sq then
+					high = polish_t
+				end
 			end
 		end
 	end
