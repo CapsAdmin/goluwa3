@@ -810,7 +810,8 @@ list.insert(
 					water_field.GetFields(),
 					surf.GetFields(),
 					medium_surface.block,
-					{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
+					{"shadows", scene_lights.BuildShadowsBlockLayout()},
+					medium_lighting.GetFroxelLightBlockField(),
 					post_source.pre_exposure_block,
 					RAY_QUERY and scene_hits.block or nil,
 					RAY_QUERY and atmosphere.GetBlockLayout() or nil,
@@ -1555,7 +1556,9 @@ list.insert(
 				}
 				#endif
 
-				vec3 sky_scatter = ambient * (PI * sky_phase + diffuse_scatter) * integrate_attenuated(sigma, depth_start, rate, len, 0.75);
+				// the irradiance is stored over pi: the sky's radiance, which fills the 2 pi steradians above, and over pi of the
+				// illuminance the diffuse share takes like the sun's
+				vec3 sky_scatter = PI * ambient * (2.0 * sky_phase + diffuse_scatter) * integrate_attenuated(sigma, depth_start, rate, len, 0.75);
 				vec3 light_scatter = vec3(0.0);
 
 				#ifdef SCENE_HITS
