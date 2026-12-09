@@ -5,7 +5,7 @@ local assets = import("goluwa/assets.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
-local snow_columns = import("goluwa/render3d/weather/snow_columns.lua")
+local sky_columns = import("goluwa/render3d/weather/sky_columns.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local surface_weather = {}
@@ -43,7 +43,7 @@ surface_weather.SPLASH_MIN_DIAMETER = 3
 surface_weather.ground_dust = 0
 surface_weather.puddles = 0
 surface_weather.block = {
-	{"snow_columns", "uint64_t"},
+	{"sky_columns", "uint64_t"},
 	{"surface_wetness", "float"},
 	{"surface_puddles", "float"},
 	runoff.block,
@@ -102,7 +102,7 @@ function surface_weather.GetSnowHoldSlope()
 end
 
 function surface_weather.WriteBlock(self, block)
-	block.snow_columns = snow_columns.GetAddress()
+	block.sky_columns = sky_columns.GetAddress()
 	block.surface_wetness = surface_weather.GetWetness()
 	block.surface_puddles = atmosphere.IsEnabled() and surface_weather.puddles or 0
 	runoff.WriteBlock(block)
@@ -614,12 +614,12 @@ function surface_weather.GetGLSL(block_name)
 			return facing * open;
 		}
 
-]] .. snow_columns.GetGLSL() .. [[
+]] .. sky_columns.GetGLSL() .. [[
 
 		// whether the snow volume's mesh of cascade level gives way at p to another cascade's, dithered over the band
 		// where they hand over (the antialiasing blends it)
 		bool snow_volume_handed_over(vec3 p, int level) {
-			vec2 share = snow_columns_share(]] .. block_name .. [[.snow_columns, p, level);
+			vec2 share = sky_columns_share(]] .. block_name .. [[.sky_columns, p, level);
 
 			if (all(greaterThanEqual(share, vec2(1.0)))) return false;
 
@@ -635,7 +635,7 @@ function surface_weather.GetGLSL(block_name)
 			float facing = smoothstep(-0.3, 0.2, dot(normal, ]] .. block_name .. [[.precipitation_direction));
 			float traced;
 
-			if (snow_columns_exposure(]] .. block_name .. [[.snow_columns, world_pos, normal, traced)) return facing * traced;
+			if (sky_columns_exposure(]] .. block_name .. [[.sky_columns, world_pos, normal, traced)) return facing * traced;
 
 			float below;
 			float open = get_precipitation_exposure(world_pos, normal, below);

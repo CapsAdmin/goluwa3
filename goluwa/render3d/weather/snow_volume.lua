@@ -16,7 +16,7 @@ local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
-local snow_columns = import("goluwa/render3d/weather/snow_columns.lua")
+local sky_columns = import("goluwa/render3d/weather/sky_columns.lua")
 local snow_press = import("goluwa/render3d/weather/snow_press.lua")
 local snow_volume = {}
 -- snow as a volume in cascades of cells around the camera, sheared so its columns lean with the fall: the vegetation in
@@ -142,10 +142,10 @@ local COMMON_GLSL = [[
 	// vertices and triangles extracted
 	layout(buffer_reference, scalar) buffer SnowCounter { uint n[2]; };
 	// down each column (world heights, -1e9 where there is none): the first solid surfaces the fall lands on, the
-	// share of the fall that reaches each and the first pieces of vegetation the fall crosses (snow_columns.lua)
-	#define SNOW_CROSSINGS ]] .. snow_columns.CROSSINGS .. [[
+	// share of the fall that reaches each and the first pieces of vegetation the fall crosses (sky_columns.lua)
+	#define SNOW_CROSSINGS ]] .. sky_columns.CROSSINGS .. [[
 
-	#define SNOW_SURFACES ]] .. snow_columns.SURFACES .. [[
+	#define SNOW_SURFACES ]] .. sky_columns.SURFACES .. [[
 
 	struct SnowColumn { float surface[SNOW_SURFACES]; float exposure[SNOW_SURFACES]; float crossing[SNOW_CROSSINGS]; };
 	layout(buffer_reference, scalar) buffer SnowColumns { SnowColumn c[]; };
@@ -857,7 +857,7 @@ local function get_cascade(index)
 	reference[0].tangent[0] = 1
 	reference[0].tangent[3] = 1
 	cascade.columns = render.CreateBuffer{
-		byte_size = snow_volume.SIZE ^ 2 * ffi.sizeof(snow_columns.COLUMN_TYPE),
+		byte_size = snow_volume.SIZE ^ 2 * ffi.sizeof(sky_columns.COLUMN_TYPE),
 		buffer_usage = {"storage_buffer", "shader_device_address", "transfer_src"},
 		memory_property = {"device_local"},
 		label = "snow_volume_columns",
@@ -918,7 +918,7 @@ do
 			state.ground_samples = ffi.cast("float *", state.ground_buffer:Map())
 		end
 
-		local stride = ffi.sizeof(snow_columns.COLUMN_TYPE)
+		local stride = ffi.sizeof(sky_columns.COLUMN_TYPE)
 		local middle = snow_volume.SIZE / 2
 		local spread = snow_volume.SIZE / 16
 
@@ -1017,7 +1017,7 @@ local function build(cmd, tlas, cascade)
 
 	cascade.visual:BuildAABB()
 	cascade.visual:SetVisible(true)
-	snow_columns.SetCascade(
+	sky_columns.SetCascade(
 		cascade.index,
 		cascade.columns_address,
 		cascade.origin,
@@ -1039,7 +1039,7 @@ end
 snow_volume.REFRESH_FRAMES = 120
 
 local function update()
-	snow_columns.SetActive(snow_volume.IsActive())
+	sky_columns.SetActive(snow_volume.IsActive())
 
 	if not snow_volume.IsActive() then
 		for _, cascade in ipairs(state.cascades) do
@@ -1049,7 +1049,7 @@ local function update()
 		return
 	end
 
-	snow_columns.SetLayout(#snow_volume.CASCADES, snow_volume.SIZE, 1 - snow_volume.CATCH)
+	sky_columns.SetLayout(#snow_volume.CASCADES, snow_volume.SIZE, 1 - snow_volume.CATCH)
 	local camera = render3d.GetCamera():GetPosition()
 	local frame = render.frame_serial
 	local count = #snow_volume.CASCADES
@@ -1118,7 +1118,7 @@ end
 
 event.AddListener("PreRenderPass", "snow_volume", function()
 	update()
-	snow_columns.Publish()
+	sky_columns.Publish()
 end)
 
 return snow_volume

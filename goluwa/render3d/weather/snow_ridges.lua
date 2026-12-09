@@ -2,7 +2,7 @@ local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local event = import("goluwa/event.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
-local snow_columns = import("goluwa/render3d/weather/snow_columns.lua")
+local sky_columns = import("goluwa/render3d/weather/sky_columns.lua")
 local snow_ridges = {}
 -- snow lying along the tops of branches, raised in the vertex stage of what sways (bark; leaf cards would float off
 -- their twigs): as high as the snow stacks on a branch that thick (surface_weather.GetSnowRise times its width, the
@@ -19,7 +19,7 @@ local header_type = ffi.typeof([[
 local state = {version = 0}
 
 function snow_ridges.GetGLSL()
-	return snow_columns.GetGLSL() .. [[
+	return sky_columns.GetGLSL() .. [[
 		layout(buffer_reference, scalar) readonly buffer SnowRidgeHeader {
 			uint64_t columns;
 			float height;
@@ -36,7 +36,7 @@ function snow_ridges.GetGLSL()
 			SnowRidgeHeader h = SnowRidgeHeader(packUint2x32(address));
 			float exposure;
 
-			if (!snow_columns_exposure(h.columns, position, normal, exposure)) return vec4(0.0);
+			if (!sky_columns_exposure(h.columns, position, normal, exposure)) return vec4(0.0);
 
 			float snowy = up * up * exposure;
 			return vec4(0.0, min(h.height, h.rise * 2.0 * radius) * snowy, 0.0, snowy);
@@ -58,7 +58,7 @@ end
 
 event.AddListener("PreRenderPass", "snow_ridges", function()
 	local depth = surface_weather.snow_depth
-	local columns = snow_columns.GetAddress()
+	local columns = sky_columns.GetAddress()
 	local active = depth > 0 and columns ~= 0ULL
 
 	if active ~= state.active then state.version = state.version + 1 end

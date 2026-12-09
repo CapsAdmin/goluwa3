@@ -15,7 +15,7 @@ local tessellation = import("goluwa/render3d/scene/tessellation.lua")
 local cluster_stream = import("goluwa/render3d/scene/cluster_stream.lua")
 local geometry_block = import("goluwa/render3d/gbuffer/geometry_block.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
-local snow_columns = import("goluwa/render3d/weather/snow_columns.lua")
+local sky_columns = import("goluwa/render3d/weather/sky_columns.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
 local surface_grime = import("goluwa/render3d/weather/surface_grime.lua")
 local surface_cache = import("goluwa/render3d/surfaces/surface_cache.lua")
@@ -866,7 +866,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			// cascade is clamped, since attributes evaluated just outside a triangle can step past it
 			if (SnowSurface) {
 				float cascade = clamp(floor(displacement.uv.y), 0.0, ]] .. (
-			snow_columns.MAX_CASCADES - 1
+			sky_columns.MAX_CASCADES - 1
 		) .. [[.0);
 
 				if (snow_volume_handed_over(displacement.world_pos, int(cascade))) discard;
