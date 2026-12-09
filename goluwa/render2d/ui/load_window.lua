@@ -25,7 +25,7 @@ pvars.StartGroup("Loader", "Load window", {prefix = "load_"})
 local group_maps_pvar = pvars.Setup2{
 	key = "load_group_maps",
 	default = true,
-	help = "group the maps of the load window by name prefix",
+	help = "group the maps of the load window by their category (game type) or name prefix",
 }
 local HINT = "double click a map to load it. tick a game to mount it now and at every start, double click a cover to tick it"
 local CHECK_SIZE = 22
@@ -240,7 +240,8 @@ local function group_maps(maps)
 	local counts = {}
 
 	for _, map in ipairs(maps) do
-		local prefix = map.name:match("^(.-)_?%d+%a*$")
+		local prefix = map.category or map.name:match("^(.-)_?%d+%a*$")
+		map.group_name = prefix
 		map.group_key = prefix and prefix ~= "" and (map.loader .. tostring(map.game) .. prefix)
 		counts[map.group_key or 0] = (counts[map.group_key or 0] or 0) + 1
 	end
@@ -252,8 +253,9 @@ local function group_maps(maps)
 			items[#items + 1] = map
 		elseif not groups[map.group_key] then
 			local group = table.shallow_copy(map)
-			group.name = map.name:match("^(.-)_?%d+%a*$")
+			group.name = map.group_name
 			group.group = true
+			group.thumbnail = nil
 			group.maps = {}
 			groups[map.group_key] = group
 			items[#items + 1] = group
