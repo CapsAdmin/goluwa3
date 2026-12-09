@@ -25,6 +25,7 @@ local params = {
 	coarse_inverse = ffi.new("float[16]"),
 	coarse_size = 0,
 	blend = 0,
+	caps = 0,
 }
 
 local function get_pipeline()
@@ -32,7 +33,7 @@ local function get_pipeline()
 
 	shared.pipeline = EasyPipelineCompute.New{
 		Name = "snow_surface",
-		DescriptorSetCount = 2 * (snow_surface.LEVELS + 1),
+		DescriptorSetCount = 4 * (snow_surface.LEVELS + 1),
 		LocalSize = {x = 64, y = 1, z = 1},
 		SampledImages = {{Name = "snow_map"}, {Name = "coarse_map"}},
 		UniformBuffers = {
@@ -50,6 +51,7 @@ local function get_pipeline()
 					{"coarse_inverse", "mat4"},
 					{"coarse_size", "int"},
 					{"blend", "int"},
+					{"caps", "int"},
 				},
 				Write = function(self, block)
 					ffi.copy(block.inverse, params.inverse, 64)
@@ -63,6 +65,7 @@ local function get_pipeline()
 					ffi.copy(block.coarse_inverse, params.coarse_inverse, 64)
 					block.coarse_size = params.coarse_size
 					block.blend = params.blend
+					block.caps = params.caps
 					return block
 				end,
 			},
@@ -116,7 +119,8 @@ local function get_pipeline()
 				// a step to a neighbour steeper than any slope snow lies on is the edge of a roof, a rail or a wall: the
 				// triangles across it would hang a curtain of snow down to the ground, so the vertex at its foot drops them;
 				// the one on top is the snow's rim, put on the surface it lies on, so the snow there comes down onto the
-				// edge as a dome instead of floating above it with nothing under its side
+				// edge as a dome instead of floating above it with nothing under its side. caps have only empty map around
+				// them, which is the edge of what they lie on
 				bool edge = false;
 				bool rim = false;
 				const float STEEP = ]] .. string.format("%.4f", math.tan(math.rad(50))) .. [[;
@@ -124,10 +128,11 @@ local function get_pipeline()
 				for (int k = 0; k < 4; k++) {
 					ivec2 other = clamp(grid + OFFSETS[k], ivec2(0), ivec2(samples - 1));
 					vec2 s = snow_at(other);
-					sides[k] = s.x > 1.5 ? position : snow_world(other, s.x);
+					bool empty = s.x > 1.5;
+					sides[k] = !empty ? snow_world(other, s.x) : snow_surface_params.caps != 0 ? snow_world(grid, here.y) : position;
 					vec3 rise = sides[k] - position;
-					edge = edge || s.x > 1.5 || rise.y > 0.3 && rise.y > STEEP * length(rise.xz);
-					rim = rim || -rise.y > 0.3 && -rise.y > STEEP * length(rise.xz);
+					edge = edge || empty && snow_surface_params.caps == 0 || rise.y > 0.3 && rise.y > STEEP * length(rise.xz);
+					rim = rim || empty && snow_surface_params.caps != 0 || -rise.y > 0.3 && -rise.y > STEEP * length(rise.xz);
 				}
 
 				if (edge) {
@@ -174,15 +179,16 @@ local function get_pipeline()
 end
 
 -- a snow mesh over the square of its snow map within half_size of the centre (in uv), carrying its level in its uv's
--- y so the next finer one takes over where it covers; each takes two of the pipeline's descriptor slots
+-- y so the next finer one takes over where it covers; caps is set for a mesh of the caps on narrow things, whose map is
+-- empty around them. each takes two of the pipeline's descriptor slots
 local SnowSurface = {}
 SnowSurface.__index = SnowSurface
 local count = 0
 
-function snow_surface.New(name, level, half_size, cells)
+function snow_surface.New(name, level, half_size, cells, caps)
 	assert(cells <= snow_surface.MAX_CELLS, "too many snow surface cells")
 	assert(
-		count < snow_surface.LEVELS + 1,
+		count < 2 * (snow_surface.LEVELS + 1),
 		"too many snow surfaces for the descriptor slots"
 	)
 	count = count + 1
@@ -192,6 +198,7 @@ function snow_surface.New(name, level, half_size, cells)
 			level = level,
 			half_size = half_size,
 			cells = cells,
+			caps = caps or false,
 			slot_base = (count - 1) * 2,
 		},
 		SnowSurface
@@ -298,6 +305,7 @@ function SnowSurface:Build(cmd, snow_map, m, size, depth_per_meter, coarse)
 	params.samples = self.cells + 1
 	local blend = coarse and self.half_size >= 0.5 and self.level < snow_surface.LEVELS
 	params.blend = blend and 1 or 0
+	params.caps = self.caps and 1 or 0
 
 	if blend then
 		ffi.copy(params.coarse_matrix, coarse.matrix, 64)
