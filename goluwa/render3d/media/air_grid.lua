@@ -81,6 +81,10 @@ local state
 function air_grid.Reset()
 	if state and state.pipeline then state.pipeline:Remove() end
 
+	if state and state.vegetation_pipeline then
+		state.vegetation_pipeline:Remove()
+	end
+
 	if state and state.field_pipeline then state.field_pipeline:Remove() end
 
 	state = nil
@@ -98,7 +102,9 @@ local function slot_index(x, y, z)
 	return (bit.band(z, 7) * 8 + bit.band(y, 7)) * 8 + bit.band(x, 7)
 end
 
-local function build_pipeline(radius)
+-- vegetation is voxelized into bits of its own (see through cards hit whole, as quads), never sealed: it is porous,
+-- for what falls through canopies (snow), while the solid bits the light lookups read keep it out
+local function build_pipeline(radius, mask, bits_key)
 	local D = air_grid.BRICK + 4 * radius
 	return EasyPipelineCompute.New{
 		Name = "air_grid_voxelize",
@@ -114,7 +120,7 @@ local function build_pipeline(radius)
 		},
 		Write = function(self, block)
 			block.jobs = state.job_address
-			block.bits = state.bits_address
+			block.bits = state[bits_key]
 			block.cell = cell:Get()
 			return block
 		end,
@@ -131,7 +137,7 @@ local function build_pipeline(radius)
 			#define D ]] .. D .. [[
 
 			#define APRON (2 * R)
-			#define MASK ]] .. string.format("0x%02Xu", instances.MASK_GI_SOLID) .. [[
+			#define MASK ]] .. string.format("0x%02Xu", mask) .. [[
 
 			shared uint s_a[D * D * 2];
 			shared uint s_b[D * D * 2];
@@ -443,6 +449,12 @@ local function get_state()
 		memory_property = {"device_local"},
 		label = "air_grid_bits",
 	}
+	local vegetation_bits = render.CreateBuffer{
+		byte_size = air_grid.LEVELS * SLOTS * BRICK_WORDS * 4,
+		buffer_usage = {"storage_buffer", "shader_device_address"},
+		memory_property = {"device_local"},
+		label = "air_grid_vegetation_bits",
+	}
 	local tables, jobs = {}, {}
 
 	for i = 1, RING do
@@ -506,13 +518,16 @@ local function get_state()
 		levels = levels,
 		bits = bits,
 		bits_address = bits:GetDeviceAddress(),
+		vegetation_bits = vegetation_bits,
+		vegetation_bits_address = vegetation_bits:GetDeviceAddress(),
 		tables = tables,
 		jobs = jobs,
 		job_address = 0,
 		table_address = 0,
 		order = order,
 		dirty_queue = bridge.CreateDirtyQueue(true),
-		pipeline = build_pipeline(close_radius:Get()),
+		pipeline = build_pipeline(close_radius:Get(), instances.MASK_GI_SOLID, "bits_address"),
+		vegetation_pipeline = build_pipeline(0, instances.MASK_SEE_THROUGH, "vegetation_bits_address"),
 		built = 0,
 		awaiting_ready = true,
 		missing_serial = math.huge,
@@ -665,6 +680,8 @@ function air_grid.Update(cmd)
 		pipeline:UpdateDescriptorSet("acceleration_structure_khr", slot, 0, 0, tlas)
 		gpu_timing.BeginScope(cmd, "air_grid", "lighting")
 		pipeline:Dispatch(cmd, count, 1, 1, slot)
+		s.vegetation_pipeline:UpdateDescriptorSet("acceleration_structure_khr", slot, 0, 0, tlas)
+		s.vegetation_pipeline:Dispatch(cmd, count, 1, 1, slot)
 		gpu_timing.EndScope(cmd, "air_grid")
 		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 		s.built = s.built + count
@@ -786,6 +803,11 @@ function air_grid.GetState()
 	return state
 end
 
+-- meters per cell of the finest level
+function air_grid.GetCellSize()
+	return cell:Get()
+end
+
 function air_grid.GetPendingCount()
 	if not state then return math.huge end
 
@@ -812,6 +834,7 @@ end
 function air_grid.GetBlockLayout()
 	return {
 		{"air_grid_bits", "uint64_t"},
+		{"air_grid_vegetation_bits", "uint64_t"},
 		{"air_grid_table", "uint64_t"},
 		{"air_grid_origin", "vec4", air_grid.LEVELS},
 		{"air_grid_field_a", "uint64_t"},
@@ -826,6 +849,7 @@ end
 function air_grid.WriteBlock(block)
 	local ready = state and state.table_address ~= 0 and air_grid.enabled:Get()
 	block.air_grid_bits = ready and state.bits_address or 0
+	block.air_grid_vegetation_bits = ready and state.vegetation_bits_address or 0
 	block.air_grid_table = ready and state.table_address or 0
 	block.air_grid_cell = cell:Get()
 	block.air_grid_probe_visibility = air_grid.probe_visibility:Get() and 1 or 0
@@ -1092,6 +1116,17 @@ function air_grid.GetGLSL(block_name)
 		}
 
 		// -1 when the brick is not built, 0 air, 1 solid
+		// whether vegetation (leaves, needles) fills cell c of the level: 1 or 0, -1 where the level is not built
+		int air_grid_cell_vegetation(int level, ivec3 c) {
+			int slot = air_grid_slot(level, c >> 5);
+
+			if (slot < 0) return -1;
+
+			ivec3 local_cell = c & 31;
+			uint word = AirGridBits($B.air_grid_vegetation_bits).w[uint(slot) * 1024u + uint(local_cell.z * 32 + local_cell.y)];
+			return int((word >> uint(local_cell.x)) & 1u);
+		}
+
 		int air_grid_cell_state(int level, ivec3 c) {
 			int slot = air_grid_slot(level, c >> 5);
 
