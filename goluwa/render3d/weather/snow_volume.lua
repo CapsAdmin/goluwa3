@@ -28,9 +28,10 @@ snow_volume.CASCADES = {0.05, 0.1, 0.4, 1.6}
 -- the widest the cone of directions snow reaches a point from (horizontal over vertical): the fall's spread grows
 -- with wind turbulence, but lying snow settled over hours and only drifts this far in under a shelter
 snow_volume.MAX_SPREAD = 0.5
--- a cascade's cells hold at least this much of snow where any lands (overshooting the depth in coarse ones, which
--- would otherwise hold less than the surface shows and leave bare ground in the distance)
-snow_volume.MIN_CELLS = 1
+-- snow thinner than this (metres, the same in every cascade, or a boundary sweeping past turns it on and off) is left
+-- to the surface's own snow, or the mesh would fight with it; above it the mesh carries how thick it is and thins out
+-- through a ragged edge (the snow surface material)
+snow_volume.THINNEST = 0.02
 -- how thick (in cells) a solid counts at least below where snow lands on it: more than the blur up and down thins
 snow_volume.MIN_SOLID_CELLS = 3
 -- the columns are traced from at least this far above the camera
@@ -163,10 +164,6 @@ local COMMON_GLSL = [[
 	uint vegetation_word(ivec3 c) {
 		return uint((c.z * N + c.x) * (N / 32) + c.y / 32);
 	}
-
-	// snow thinner than this (in cells) is left to the surface's own snow, or the mesh would fight with it; above it
-	// the mesh carries how thick it is, and thins out through a ragged edge (the snow surface material)
-	const float THINNEST = 0.05;
 ]]
 
 local function get_frame_span()
@@ -378,7 +375,7 @@ local function get_pipelines()
 				vec3 across_z = vec3(lean.x * rise_z, rise_z, run + lean.y * rise_z);
 				vec3 normal = normalize(cross(across_z, across_x));
 				float hold = smoothstep(volume.hold_up, volume.full_up, max(normal.y, dot(normal, volume.sky.xyz)));
-				float amount = max(volume.depth_cells, ]] .. string.format("%.3f", snow_volume.MIN_CELLS) .. [[) * reaching * hold;
+				float amount = volume.depth_cells * reaching * hold;
 				int reach = min(int(ceil(amount / volume.rise)) + 1, EDGE_REACH);
 				amount = min(amount, volume.rise * edge_distance(column, here, reach));
 				pile(field, ivec3(column.x, y_surface, column.y), fract(in_cells) + amount);
@@ -568,7 +565,7 @@ local function get_pipelines()
 
 			bool snowy(SnowField field, ivec3 c) {
 				vec2 v = unpackHalf2x16(field.v[field_index(c)]);
-				return v.x > v.y + THINNEST;
+				return v.x > v.y + ]] .. string.format("%.3f", snow_volume.THINNEST) .. [[ / volume.cell;
 			}
 
 			const int THICKNESS_REACH = 16;
