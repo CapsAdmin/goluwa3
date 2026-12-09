@@ -551,6 +551,14 @@ precipitation.snow = particles.Register{
 		const float SNOW_MAX_MELTED_DIAMETER = ]] .. string.format("%.2f", SNOW_MAX_MELTED_DIAMETER) .. [[;
 		const float SNOW_LAND_TIME = 1.5;
 		const float SNOW_DENSITY_SCALE = ]] .. string.format("%.3f", SNOW_DENSITY_SCALE) .. [[;
+		// the eddies a flake falls through, too small for the wind field: this wide, this fast in still air and this share
+		// of the wind's speed faster in wind, turning over at this rate per second
+		const float SNOW_EDDY_SCALE = 1.5;
+		const float SNOW_EDDY_SPEED = 0.15;
+		const float SNOW_EDDY_GUST = 0.3;
+		const float SNOW_EDDY_EVOLUTION = 0.5;
+		const float SNOW_EDDY_GRADIENT_RMS = ]] .. string.format("%.3f", wind_field.GRADIENT_RMS) .. [[;
+		const float SNOW_EDDY_VALUE_RMS = ]] .. string.format("%.3f", wind_field.VALUE_RMS) .. [[;
 
 		struct SnowSway {
 			float angular;
@@ -572,8 +580,18 @@ precipitation.snow = particles.Register{
 			return s.amplitude * s.angular * vec3(cos(s.angular * t + s.phase), 0.0, -0.7 * sin(s.angular * 0.7 * t + s.phase));
 		}
 
-		vec3 get_snow_velocity(float diameter, vec3 position) {
-			return wind_at(position, snow_data.wind, snow_data.wind_time) - vec3(0.0, 0.8 * pow(diameter, 0.16) * (1.0 + snow_data.wetness), 0.0);
+		vec3 get_snow_eddy(vec3 p) {
+			float speed = SNOW_EDDY_SPEED + SNOW_EDDY_GUST * length(snow_data.wind.xz);
+			vec3 q = (p - snow_data.wind * snow_data.wind_time) / SNOW_EDDY_SCALE;
+			float t = snow_data.wind_time * SNOW_EDDY_EVOLUTION;
+			vec3 a = wind_field_noise(vec3(q.x, q.z, t + q.y * 0.5));
+			vec3 b = wind_field_noise(vec3(q.z + 17.3, q.x - 4.1, t + 9.7 + q.y * 0.5));
+			return speed * vec3(a.z / SNOW_EDDY_GRADIENT_RMS, 0.5 * (b.x - 0.5) / SNOW_EDDY_VALUE_RMS, -a.y / SNOW_EDDY_GRADIENT_RMS);
+		}
+
+		// flakes of one size still fall at different speeds (their shape, how rimed they are), by fall
+		vec3 get_snow_velocity(float diameter, float fall, vec3 position) {
+			return wind_at(position, snow_data.wind, snow_data.wind_time) + get_snow_eddy(position) - vec3(0.0, 0.8 * fall * pow(diameter, 0.16) * (1.0 + snow_data.wetness), 0.0);
 		}
 	]],
 	spawn = [[
@@ -583,7 +601,7 @@ precipitation.snow = particles.Register{
 		float diameter = sqrt(melted * melted * melted / SNOW_DENSITY_SCALE) * (1.0 + snow_data.wetness);
 		p.width = diameter * 0.001;
 		p.position = get_camera_box_position(r);
-		p.velocity = get_snow_velocity(diameter, p.position);
+		p.velocity = get_snow_velocity(diameter, mix(0.8, 1.25, pcg3d_unorm(uvec3(index, generation, 97u)).x), p.position);
 		p.life = mix(12.0, 24.0, r2.y);
 	]],
 	update = [[
@@ -597,7 +615,7 @@ precipitation.snow = particles.Register{
 		}
 
 		SnowSway sway = get_snow_sway(index, p.user.x);
-		vec3 velocity = get_snow_velocity(p.width * 1000.0, p.position);
+		vec3 velocity = get_snow_velocity(p.width * 1000.0, mix(0.8, 1.25, pcg3d_unorm(uvec3(index, p.user.x, 97u)).x), p.position);
 		vec3 moved = p.position + velocity * dt + get_snow_sway_offset(sway, p.age) - get_snow_sway_offset(sway, p.age - dt);
 		p.position = wrap_into_camera_box(moved);
 		p.velocity = velocity + get_snow_sway_velocity(sway, p.age);
