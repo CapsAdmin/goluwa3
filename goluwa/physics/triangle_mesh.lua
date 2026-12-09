@@ -525,11 +525,13 @@ local function visit_triangle_leaf(node, context, result)
 	local triangles = context.acceleration.triangles
 	local callback = context.callback
 	local user_context = context.user_context
+	local bounds = context.bounds
 
 	for i = node.first, node.last do
 		local triangle = triangles[i]
 
 		if
+			triangle_bounds_overlap(bounds, triangle) and
 			callback(triangle.v0, triangle.v1, triangle.v2, triangle.triangle_index, user_context)
 		then
 			return true
@@ -549,6 +551,7 @@ function triangle_mesh.ForEachOverlappingTriangle(poly, local_bounds, callback, 
 		traversal_context.acceleration = acceleration
 		traversal_context.callback = callback
 		traversal_context.user_context = context
+		traversal_context.bounds = local_bounds
 		return BVH.TraverseAABB(local_bounds, acceleration.root, visit_triangle_leaf, traversal_context, nil)
 	end
 
