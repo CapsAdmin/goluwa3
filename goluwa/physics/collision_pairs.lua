@@ -18,15 +18,24 @@ local function get_nested_entry(store, key_a, key_b)
 	return row[key_b]
 end
 
+local WEAK_KEYS = {__mode = "k"}
+
 local function set_nested_entry(store, key_a, key_b, entry)
 	local row = store[key_a]
 
 	if not row then
-		row = table.weak("k")
+		row = setmetatable({}, WEAK_KEYS)
 		store[key_a] = row
 	end
 
 	row[key_b] = entry
+end
+
+-- rows stay in the store emptied, so a body that collides every step reuses its row
+local function clear_nested_store(store)
+	for _, row in pairs(store) do
+		table.clear(row)
+	end
 end
 
 function CollisionPairs.New(config)
@@ -64,10 +73,10 @@ function CollisionPairs:ResetState()
 end
 
 function CollisionPairs:BeginCollisionFrame()
-	self.CurrentCollisionPairs = table.weak("k")
-	self.CurrentCollisionEntries = {}
-	self.CurrentWorldCollisionPairs = table.weak("k")
-	self.CurrentWorldCollisionEntries = {}
+	clear_nested_store(self.CurrentCollisionPairs)
+	table.clear(self.CurrentCollisionEntries)
+	clear_nested_store(self.CurrentWorldCollisionPairs)
+	table.clear(self.CurrentWorldCollisionEntries)
 end
 
 function CollisionPairs:GetCachedPair(body_a, body_b)
@@ -327,8 +336,8 @@ do
 end
 
 function CollisionPairs:DispatchCollisionEvents()
-	local current = self.CurrentCollisionPairs or {}
-	local previous = self.PreviousCollisionPairs or {}
+	local current = self.CurrentCollisionPairs
+	local previous = self.PreviousCollisionPairs
 	local impact_speed = self.ImpactSpeed
 
 	for _, pair in ipairs(self.CurrentWorldCollisionEntries) do
@@ -408,7 +417,7 @@ function CollisionPairs:DispatchCollisionEvents()
 
 	fire_impacts()
 
-	for _, pair in ipairs(self.CurrentCollisionEntries or {}) do
+	for _, pair in ipairs(self.CurrentCollisionEntries) do
 		local previous_pair = get_nested_entry(previous, pair.body_a, pair.body_b)
 		local event_name = previous_pair and "OnCollisionStay" or "OnCollisionEnter"
 		emit_collision_event(
@@ -433,7 +442,7 @@ function CollisionPairs:DispatchCollisionEvents()
 		)
 	end
 
-	for _, pair in ipairs(self.PreviousCollisionEntries or {}) do
+	for _, pair in ipairs(self.PreviousCollisionEntries) do
 		if not get_nested_entry(current, pair.body_a, pair.body_b) then
 			emit_collision_event(
 				"OnCollisionExit",
@@ -458,10 +467,10 @@ function CollisionPairs:DispatchCollisionEvents()
 		end
 	end
 
-	local current_world = self.CurrentWorldCollisionPairs or {}
-	local previous_world = self.PreviousWorldCollisionPairs or {}
+	local current_world = self.CurrentWorldCollisionPairs
+	local previous_world = self.PreviousWorldCollisionPairs
 
-	for _, pair in ipairs(self.CurrentWorldCollisionEntries or {}) do
+	for _, pair in ipairs(self.CurrentWorldCollisionEntries) do
 		local previous_pair = get_nested_entry(previous_world, pair.body, pair.entity)
 		local event_name = previous_pair and "OnCollisionStay" or "OnCollisionEnter"
 		local other_body = pair.other_body or pair.hit and pair.hit.rigid_body or nil
@@ -489,7 +498,7 @@ function CollisionPairs:DispatchCollisionEvents()
 		)
 	end
 
-	for _, pair in ipairs(self.PreviousWorldCollisionEntries or {}) do
+	for _, pair in ipairs(self.PreviousWorldCollisionEntries) do
 		if not get_nested_entry(current_world, pair.body, pair.entity) then
 			local other_body = pair.other_body or pair.hit and pair.hit.rigid_body or nil
 			emit_collision_event(
@@ -517,14 +526,11 @@ function CollisionPairs:DispatchCollisionEvents()
 		end
 	end
 
-	self.PreviousCollisionPairs = current
-	self.PreviousCollisionEntries = self.CurrentCollisionEntries
-	self.CurrentCollisionPairs = table.weak("k")
-	self.CurrentCollisionEntries = {}
-	self.PreviousWorldCollisionPairs = current_world
-	self.PreviousWorldCollisionEntries = self.CurrentWorldCollisionEntries
-	self.CurrentWorldCollisionPairs = table.weak("k")
-	self.CurrentWorldCollisionEntries = {}
+	self.PreviousCollisionPairs, self.CurrentCollisionPairs = current, previous
+	self.PreviousCollisionEntries, self.CurrentCollisionEntries = self.CurrentCollisionEntries, self.PreviousCollisionEntries
+	self.PreviousWorldCollisionPairs, self.CurrentWorldCollisionPairs = current_world, previous_world
+	self.PreviousWorldCollisionEntries, self.CurrentWorldCollisionEntries = self.CurrentWorldCollisionEntries, self.PreviousWorldCollisionEntries
+	self:BeginCollisionFrame()
 end
 
 CollisionPairs:Register()
