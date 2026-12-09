@@ -6,6 +6,7 @@ local shapes = import("goluwa/entities/shapes.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local climate = import("goluwa/render3d/sky/climate.lua")
+local foliage = import("lua/foliage/foliage.lua")
 
 if _G.snow_edge_cases then _G.snow_edge_cases:Remove() end
 
@@ -101,6 +102,14 @@ end
 -- a curb step and a plank sloping at 30 degrees
 box("curb", Vec3(3.5, 0.08, -3), Vec3(3, 0.16, 1), stone)
 box("slope", Vec3(6.5, 0.5, -3), Vec3(2, 0.05, 1), dark, QuatDeg3(0, 0, 30))
+
+-- a tree: snow on a crown of twigs and leaf cards, sheltering the ground under it
+do
+	local tree = Entity.New{Name = "tree", Parent = root}
+	tree:AddComponent("transform"):SetPosition(Vec3(1, 0, 9))
+	tree:AddComponent("visual"):SetModelPath(foliage.RegisterModel("models/foliage/trees/snow_edge_cases_oak.lua", "oak", {seed = 5}))
+end
+
 climate.SetPreset("snow", 0)
 weather.SetSnowDepth(0.3)
 weather.SetTime(1791640800 - 10 * 3600)
