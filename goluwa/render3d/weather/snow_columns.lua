@@ -10,10 +10,13 @@ snow_columns.MAX_CASCADES = 4
 -- how far around a column's surface (in its cells) a point counts as on it
 snow_columns.SURFACE_CELLS = 1.5
 -- the snow volume's mesh carries this plus its cascade in its second uv, so the gbuffer tells it from other snow
--- surfaces and gives way to a finer cascade, as it was built, how many of its cells inside that one's edge (where its
--- blur runs out): never to where a finer one is about to be, or a cascade that moved first leaves a gap for a frame
+-- surfaces and hands a finer cascade's square over to it, as it was built (never where a finer one is about to be, or a
+-- cascade that moved first leaves a gap for a frame): over a band of BLEND of the finer one's cells, starting HANDOVER
+-- of them inside its edge (where its blur runs out), each draws a dithered share, so where they differ in height there
+-- is no line
 snow_columns.VOLUME_LEVEL_BASE = 100
 snow_columns.HANDOVER = 4
+snow_columns.BLEND = 12
 snow_columns.SURFACES = 2
 snow_columns.CROSSINGS = 8
 snow_columns.COLUMN_TYPE = ffi.typeof(
@@ -192,24 +195,30 @@ function snow_columns.GetGLSL()
 			return false;
 		}
 
-		// whether a cascade finer than level holds p, well inside its edge
-		bool snow_columns_finer_covers(uint64_t address, vec3 p, int level) {
-			if (address == 0ul) return false;
+		// how far inside cascade c's square p is, from 0 at HANDOVER of its cells inside its edge to 1 BLEND cells on
+		float snow_columns_inside(SnowColumnsHeader h, int c, vec3 p) {
+			vec4 fall = h.fall[c];
+			vec3 local = vec3(p.x - fall.x * (p.y - fall.z), p.y, p.z - fall.y * (p.y - fall.z)) / h.cell[c] - vec3(h.origin[c].xyz);
+			vec3 edge = min(local, vec3(float(h.size)) - local);
+			return clamp((min(edge.x, min(edge.y, edge.z)) - ]] .. snow_columns.HANDOVER .. [[.0) / ]] .. snow_columns.BLEND .. [[.0, 0.0, 1.0);
+		}
+
+		// the share of cascade level's snow mesh drawn at p, as how much it keeps toward the edge of its own square
+		// (handing over to the next coarser one, x) and how much finer cascades leave it (y): it is drawn where a dither
+		// value is below x and at or above 1 - y, so a cascade and the next finer one draw opposite pixels of the band
+		vec2 snow_columns_share(uint64_t address, vec3 p, int level) {
+			if (address == 0ul) return vec2(1.0);
 
 			SnowColumnsHeader h = SnowColumnsHeader(address);
+			vec2 share = vec2(1.0);
+
+			if (level + 1 < h.count && h.ready[level + 1] != 0) share.x = snow_columns_inside(h, level, p);
 
 			for (int c = 0; c < level; c++) {
-				if (h.ready[c] == 0) continue;
-
-				float cell = h.cell[c];
-				vec4 fall = h.fall[c];
-				vec3 local = vec3(p.x - fall.x * (p.y - fall.z), p.y, p.z - fall.y * (p.y - fall.z)) / cell - vec3(h.origin[c].xyz);
-				float margin = ]] .. snow_columns.HANDOVER .. [[.0;
-
-				if (all(greaterThan(local, vec3(margin))) && all(lessThan(local, vec3(float(h.size) - margin)))) return true;
+				if (h.ready[c] != 0) share.y *= 1.0 - snow_columns_inside(h, c, p);
 			}
 
-			return false;
+			return share;
 		}
 		#endif
 	]]

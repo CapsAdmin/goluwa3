@@ -638,8 +638,16 @@ function surface_weather.GetGLSL(block_name)
 
 ]] .. snow_columns.GetGLSL() .. [[
 
-		bool snow_volume_finer_covers(vec3 p, int level) {
-			return snow_columns_finer_covers(]] .. block_name .. [[.snow_columns, p, level);
+		// whether the snow volume's mesh of cascade level gives way at p to another cascade's, dithered over the band
+		// where they hand over (the antialiasing blends it)
+		bool snow_volume_handed_over(vec3 p, int level) {
+			vec2 share = snow_columns_share(]] .. block_name .. [[.snow_columns, p, level);
+
+			if (all(greaterThanEqual(share, vec2(1.0)))) return false;
+
+			vec2 pixel = gl_FragCoord.xy + 5.588238 * float(]] .. block_name .. [[.surface_frame);
+			float dither = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+			return dither >= share.x || dither < 1.0 - share.y;
 		}
 
 		// the share of the falling snow that reaches a point: where the snow volume is built what it traced (so the

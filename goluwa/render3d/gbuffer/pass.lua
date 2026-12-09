@@ -866,7 +866,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			if (SnowSurface) {
 				float snow_level = floor(displacement.uv.y + 0.01);
 
-				if (snow_level >= ]] .. snow_columns.VOLUME_LEVEL_BASE .. [[.0 ? snow_volume_finer_covers(displacement.world_pos, int(snow_level) - ]] .. snow_columns.VOLUME_LEVEL_BASE .. [[) : snow_finer_covers(displacement.world_pos, snow_level)) discard;
+				if (snow_level >= ]] .. snow_columns.VOLUME_LEVEL_BASE .. [[.0 ? snow_volume_handed_over(displacement.world_pos, int(snow_level) - ]] .. snow_columns.VOLUME_LEVEL_BASE .. [[) : snow_finer_covers(displacement.world_pos, snow_level)) discard;
 
 				if (displacement.uv.x < mix(0.005, 0.05, snow_patches(displacement.world_pos * 4.0))) discard;
 
