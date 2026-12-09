@@ -30,6 +30,9 @@ local RAIN_SPREAD = 0.05
 local SNOW_SPREAD = 0.3
 local WIND_TURBULENCE = 0.25
 local MAX_SHELTER_SLANT = 4
+-- snow lying on the ground fell over hours of wind that turned and gusted, and then settled under its own weight, so
+-- the shelter it is shaped by leans far less than the flakes falling now: at most this far (horizontal over vertical)
+local SNOW_SHELTER_SLANT = 0.5
 local SHELTER_SIZE = 2048
 local SHELTER_HALF_SIZE = 96
 local SHELTER_DEPTH = 600
@@ -797,7 +800,7 @@ function weather.Initialize()
 				RAIN_SPREAD
 			) + WIND_TURBULENCE * math.sqrt(wind.x * wind.x + wind.z * wind.z) / fall_speed
 		local wind_speed = math.sqrt(wind.x * wind.x + wind.z * wind.z)
-		local slant = math.min(wind_speed / fall_speed, MAX_SHELTER_SLANT) / math.max(wind_speed, 0.0001)
+		local slant = math.min(wind_speed / fall_speed, snowing and SNOW_SHELTER_SLANT or MAX_SHELTER_SLANT) / math.max(wind_speed, 0.0001)
 		local dir = Vec3(-wind.x * slant, 1, -wind.z * slant):GetNormalized()
 		local rotation = Quat(-dir.y, dir.x, 0, 1 + dir.z):Normalize()
 		local right = rotation:GetRight()
