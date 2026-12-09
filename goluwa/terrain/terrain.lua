@@ -50,8 +50,11 @@ function Terrain.New(config)
 	self.BVHLevels = config.BVHLevels or self.Levels
 	self.BVHDelay = config.BVHDelay or 0
 	self.BVHPerFrame = config.BVHPerFrame or 8
-	self.BVHStride = config.BVHStride or 4
-	self.BVHNearStride = config.BVHNearStride or 2
+	-- the ray traced copy of a tile takes every stride:th sample (the finest level BVHNearStride). Anything coarser than
+	-- the drawn tile cuts across between its samples and lies below the drawn terrain on every rise, where whatever rays
+	-- place on the terrain (lying snow) sinks into it
+	self.BVHStride = config.BVHStride or 1
+	self.BVHNearStride = config.BVHNearStride or 1
 	self.BVHDue = {}
 	self.ShadowExtent = config.ShadowExtent
 	self.ShadowSamples = config.ShadowSamples or 1024

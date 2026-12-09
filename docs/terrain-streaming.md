@@ -33,7 +33,7 @@ A `terrain` component with an empty `Path` owns its data as properties (size, re
 - Released chunk textures go out a few frames later (`ReleaseFrames`), because the bindless array reuses a released index at once and an early release shows another chunk's texture. Bake textures are pooled (`RecycleTexture`).
 - Build order is `goluwa/render3d/core/view_priority.lua`, shared with scatter: uncovered tiles before refinements, then distance to the current and predicted camera, scaled by how far outside the view. The out-of-view penalty must be a multiplier, not an offset, or tiles under a moving camera starve.
 - Fast flight and teleports make hundreds of tiles due at once; any per-frame work over tiles must be budgeted (`BuildsPerFrame`, `BVHPerFrame`) and use cached bounds and per-level grids rather than all-pairs comparisons.
-- Ray traced presence is throttled per level and delay (`BVHLevels`, `BVHDelay`); ray traced copies are coarser (`BVHStride`).
+- Ray traced presence is throttled per level and delay (`BVHLevels`, `BVHDelay`); ray traced copies take every `BVHStride`:th sample (`BVHNearStride` on the finest level), by default every one: a coarser copy cuts across between its samples and lies below the drawn terrain on every rise, so whatever rays place on the terrain (lying snow) sinks into it.
 - Shader sources write visual tile vertices on the gpu (`tiles.RecordGpuMesh`) into a buffer the chunk owns; the cpu still reads back heights for physics and bounds. Tiles use that buffer only after the cpu has seen the bake batch's fence.
 - A tile's splat, color and normal textures are at least as fine as its mesh on every level: a camera looking straight down sees far rings without foreshortening.
 
