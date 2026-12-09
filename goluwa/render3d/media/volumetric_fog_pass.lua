@@ -459,7 +459,8 @@ local gi_pass = {
 			}
 
 			vec4 gi = texture(TEXTURE(froxel_data.gi_screen_tex), uv);
-			imageStore(out_gi, quad, vec4(gi.rgb / PI, saturate(gi.a)));
+			// the screen's irradiance is stored over pi, like the probes'
+			imageStore(out_gi, quad, vec4(gi.rgb, saturate(gi.a)));
 		}
 	]],
 }
