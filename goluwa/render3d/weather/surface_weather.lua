@@ -15,10 +15,6 @@ surface_weather.rain_rate = 0
 surface_weather.precipitation_direction = Vec3(0, 1, 0)
 surface_weather.precipitation_spread = 0.2
 surface_weather.shelter_map = nil
-surface_weather.snow_map = nil
--- the light space matrix (16 floats) of the fine snow mesh around the camera while it shows, where the coarse one gives
--- way to it
-surface_weather.snow_near_matrix = nil
 surface_weather.SNOW_MATERIAL = "materials/examples/snow.lua"
 surface_weather.SNOW_TEXTURE_SIZE = 2.4
 surface_weather.snow_material = nil
@@ -68,8 +64,6 @@ surface_weather.block = {
 	{"ground_dust", "float"},
 	{"precipitation_direction", "vec3"},
 	{"shelter_matrix", "mat4"},
-	{"snow_near_matrix", "mat4"},
-	{"snow_near_active", "int"},
 }
 
 function surface_weather.GetWetness()
@@ -125,12 +119,6 @@ function surface_weather.WriteBlock(self, block)
 		map:GetLightSpaceMatrix(1):CopyToFloatPointer(block.shelter_matrix)
 	else
 		block.shelter_texture = -1
-	end
-
-	block.snow_near_active = surface_weather.snow_near_matrix and 1 or 0
-
-	if surface_weather.snow_near_matrix then
-		ffi.copy(block.snow_near_matrix, surface_weather.snow_near_matrix, 64)
 	end
 
 	block.precipitation_spread = surface_weather.precipitation_spread
@@ -563,18 +551,8 @@ function surface_weather.GetGLSL(block_name)
 		const vec2 SHELTER_TAPS[4] = vec2[4](vec2(0.2, 0.55), vec2(-0.55, 0.2), vec2(-0.2, -0.55), vec2(0.55, -0.2));
 
 		float surface_snow_force = 0.0;
-		// how far the snow mesh was pressed down (0 to 1): packed snow is denser, smoother and a little grey
+		// how far the snow was pressed down where it is (0 to 1): packed snow is denser, smoother and a little grey
 		float surface_snow_packed = 0.0;
-
-		// whether a snow mesh finer than level covers a point, where that level gives way to it: the levels around the
-		// camera are squares of the fine snow map, each half the size of the next (the coarse map's mesh is the last)
-		bool snow_finer_covers(vec3 p, float level) {
-			if (level < 0.5 || ]] .. block_name .. [[.snow_near_active == 0) return false;
-
-			vec4 c = ]] .. block_name .. [[.snow_near_matrix * vec4(p, 1.0);
-			vec2 uv = c.xy / c.w * 0.5 + 0.5;
-			return max(abs(uv.x - 0.5), abs(uv.y - 0.5)) < 0.125 * exp2(level - 1.0) - 0.001;
-		}
 
 		// below is how far under what shelters it the point is, along the fall (0 where nothing does)
 		float get_precipitation_exposure(vec3 world_pos, vec3 normal, out float below) {

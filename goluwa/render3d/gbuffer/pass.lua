@@ -861,19 +861,17 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			compute_translucency_and_discard(alpha);
 			surface_snow_force = snow_clump;
 
-			// the snow surface mesh carries the snow's thickness in its uv; where it thins out the surface under it shows,
-			// through a ragged edge rather than along the mesh's triangles (the snow volume's mesh instead sinks into the
-			// surface past its rim, and ends where it meets it)
+			// the snow volume's mesh carries its cascade in its second uv and how packed it is in that one's fraction; the
+			// cascade is clamped, since attributes evaluated just outside a triangle can step past it
 			if (SnowSurface) {
-				float snow_level = floor(displacement.uv.y + 0.01);
-				bool snow_volume_mesh = snow_level >= ]] .. snow_columns.VOLUME_LEVEL_BASE .. [[.0;
+				float cascade = clamp(floor(displacement.uv.y), 0.0, ]] .. (
+			snow_columns.MAX_CASCADES - 1
+		) .. [[.0);
 
-				if (snow_volume_mesh ? snow_volume_handed_over(displacement.world_pos, int(snow_level) - ]] .. snow_columns.VOLUME_LEVEL_BASE .. [[) : snow_finer_covers(displacement.world_pos, snow_level)) discard;
-
-				if (!snow_volume_mesh && displacement.uv.x < mix(0.005, 0.05, snow_patches(displacement.world_pos * 4.0))) discard;
+				if (snow_volume_handed_over(displacement.world_pos, int(cascade))) discard;
 
 				surface_snow_force = 1.0;
-				surface_snow_packed = clamp((displacement.uv.y - snow_level) / 0.45, 0.0, 1.0);
+				surface_snow_packed = clamp((displacement.uv.y - cascade - 0.25) * 2.0, 0.0, 1.0);
 			}
 			]] .. (
 			visibility_ids and

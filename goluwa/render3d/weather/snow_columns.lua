@@ -9,12 +9,10 @@ local snow_columns = {}
 snow_columns.MAX_CASCADES = 4
 -- how far around a column's surface (in its cells) a point counts as on it
 snow_columns.SURFACE_CELLS = 1.5
--- the snow volume's mesh carries this plus its cascade in its second uv, so the gbuffer tells it from other snow
--- surfaces and hands a finer cascade's square over to it, as it was built (never where a finer one is about to be, or a
--- cascade that moved first leaves a gap for a frame): over a band of BLEND of the finer one's cells, starting HANDOVER
--- of them inside its edge (where its blur runs out), each draws a dithered share, so where they differ in height there
--- is no line
-snow_columns.VOLUME_LEVEL_BASE = 100
+-- the snow volume's mesh carries its cascade in its second uv, so the gbuffer hands a finer cascade's square over to
+-- it, as it was built (never where a finer one is about to be, or a cascade that moved first leaves a gap for a frame):
+-- over a band of BLEND of the finer one's cells, starting HANDOVER of them inside its edge (where its blur runs out),
+-- each draws a dithered share, so where they differ in height there is no line
 snow_columns.HANDOVER = 4
 snow_columns.BLEND = 12
 snow_columns.SURFACES = 2

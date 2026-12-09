@@ -17,6 +17,7 @@ local instances = import("goluwa/render3d/scene/instances.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local snow_columns = import("goluwa/render3d/weather/snow_columns.lua")
+local snow_press = import("goluwa/render3d/weather/snow_press.lua")
 local snow_volume = {}
 -- snow as a volume in cascades of cells around the camera, sheared so its columns lean with the fall: the vegetation in
 -- each column and the first solid surface down it catch what reaches them along the fall (traced through the scene),
@@ -37,6 +38,8 @@ snow_volume.MIN_SOLID_CELLS = 3
 -- past where snow lies the mesh runs on as far as the blur spread it and sinks up to this many cells into what it lies
 -- on, so it ends where it meets the surface rather than in a cut along the cells
 snow_volume.RIM_SINK = 2
+-- what is pressed into the snow (snow_press) is put into cascades with cells up to this size
+snow_volume.PRESS_CELL = 0.1
 -- the columns are traced from at least this far above the camera
 snow_volume.ABOVE_CAMERA = 100
 -- a cascade moves in steps of this many of its cells
@@ -58,7 +61,7 @@ pvars.StartGroup("Rendering", "Weather", {store = false})
 snow_volume.enabled = pvars.Setup2{
 	key = "r_snow_volume",
 	default = true,
-	help = "lying snow as a volume (piled up each column and blurred into masses), drawn instead of the snow maps' meshes",
+	help = "lying snow as a volume (piled up each column and blurred into masses); off leaves only the snow look on surfaces",
 }
 pvars.EndGroup()
 local CELLS = snow_volume.SIZE ^ 3
@@ -93,6 +96,7 @@ local function get_block()
 		{"blur_across", "int"},
 		{"capacity", "int"},
 		{"vertex_capacity", "int"},
+		unpack(snow_press.BLOCK),
 	}
 end
 
@@ -127,6 +131,7 @@ local function write_block(self, block)
 	)
 	block.capacity = snow_volume.CAPACITY
 	block.vertex_capacity = snow_volume.VERTEX_CAPACITY
+	snow_press.WriteBlock(block)
 	return block
 end
 
@@ -169,11 +174,14 @@ local function get_frame_span()
 	return math.max(render.GetSwapchainImageCount() or 1, 1)
 end
 
-local function new_pipeline(name, local_size, shader, traces)
+local function new_pipeline(name, local_size, shader, traces, presses)
 	return EasyPipelineCompute.New{
 		Name = name,
 		DescriptorSetCount = get_frame_span(),
 		LocalSize = local_size,
+		StorageImages = presses and
+			{{Name = "press_map", Format = "r32ui", Access = "readonly", Type = "uimage2D"}} or
+			nil,
 		DescriptorSets = traces and
 			{
 				{type = "acceleration_structure_khr", binding_index = 0, stageFlags = "compute"},
@@ -192,7 +200,11 @@ local function new_pipeline(name, local_size, shader, traces)
 			) .. [[
 			layout(buffer_reference, scalar) buffer SnowVertices { float v[]; };
 			]] .. vertex_layout.BuildGlslAccessors("snow_vertices", "SnowVertices", true),
-		Shader = COMMON_GLSL .. shader,
+		Shader = COMMON_GLSL .. (
+				presses and
+				snow_press.GetGLSL("press_map", "volume") or
+				""
+			) .. shader,
 	}
 end
 
@@ -525,25 +537,35 @@ local function get_pipelines()
 
 				SnowVegetation vegetation = SnowVegetation(volume.vegetation);
 				int reach = volume.blur_across + 2;
+				bool near_vegetation = false;
 
-				for (int z = max(column.y - reach, 0); z <= min(column.y + reach, N - 1); z++) {
+				for (int z = max(column.y - reach, 0); z <= min(column.y + reach, N - 1) && !near_vegetation; z++) {
 					for (int x = max(column.x - reach, 0); x <= min(column.x + reach, N - 1); x++) {
-						if (vegetation.column[z * N + x] != 0u) return;
+						if (vegetation.column[z * N + x] != 0u) near_vegetation = true;
 					}
 				}
 
+				// what went through the snow pressed it straight down to the pressed height, after the blur so a print
+				// keeps its shape, packed to no less than a share of the snow's depth; a press far below the column's first
+				// surface is one on another layer (the ground under a roof) and leaves it alone
+				float surface = SnowColumns(volume.columns).c[column.y * N + column.x].surface[0];
+				float depth = volume.depth_cells * volume.cell;
+				float pressed = snow_pressed_height(unshear(vec3((vec2(volume.origin.xz + column) + 0.5) * volume.cell, surface).xzy), 1e9);
+				float cap = pressed < 1e8 && pressed >= surface - depth ? max(pressed, surface + depth * volume.press_packed) / volume.cell - float(volume.origin.y) : 1e9;
 				SnowField field = SnowField(volume.field_b);
 				float support = 1.0;
 
 				for (int y = 0; y < N; y++) {
 					uint i = field_index(ivec3(column.x, y, column.y));
 					vec2 v = unpackHalf2x16(field.v[i]);
-					v.x = max(min(v.x, support), v.y);
+					v.x = max(min(min(v.x, near_vegetation ? 1.0 : support), clamp(cap - float(y), 0.0, 1.0)), v.y);
 					field.v[i] = packHalf2x16(v);
 					support = v.x;
 				}
 			}
-		]]
+		]],
+		false,
+		true
 	)
 	-- the surface where the blurred snow is half full, by surface nets, as an indexed mesh: a vertex in each cell the
 	-- surface crosses (the mean of where it crosses the cell's edges), shared by the quads across the crossed edges
@@ -611,10 +633,11 @@ local function get_pipelines()
 				normal = -normalize(gradient + vec3(0.0, 1e-6, 0.0));
 			}
 
-			void emit(SnowVertices vertices, uint vertex, vec3 position, vec3 normal, float thickness) {
+			void emit(SnowVertices vertices, uint vertex, vec3 position, vec3 normal, float thickness, float packed) {
 				snow_vertices_set_position(vertices, vertex, position);
 				snow_vertices_set_normal(vertices, vertex, normal);
-				snow_vertices_set_uv(vertices, vertex, vec2(thickness, ]] .. snow_columns.VOLUME_LEVEL_BASE .. [[.0 + float(volume.level)));
+				// the cascade in the middle of its unit, so it reads the same however the uv is interpolated
+				snow_vertices_set_uv(vertices, vertex, vec2(thickness, float(volume.level) + 0.25 + packed * 0.5));
 				snow_vertices_set_tangent(vertices, vertex, vec4(normalize(cross(normal, abs(normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), 1.0));
 			}
 
@@ -724,9 +747,14 @@ local function get_pipelines()
 				}
 
 				p -= n * (1.0 - smoothstep(0.5, 2.0, snow / ]] .. string.format("%.3f", snow_volume.THINNEST) .. [[)) * volume.cell * ]] .. string.format("%.1f", snow_volume.RIM_SINK) .. [[;
-				emit(SnowVertices(volume.vertices), vertex, p, n, t * volume.cell);
+				// pressed snow (where its top is at the pressed height) is packed: denser, smoother, a little grey
+				float pressed = snow_pressed_height(p, 1e9);
+				float packed = pressed < 1e8 ? 1.0 - smoothstep(volume.cell, 3.0 * volume.cell, abs(p.y - pressed)) : 0.0;
+				emit(SnowVertices(volume.vertices), vertex, p, n, t * volume.cell, packed);
 			}
-		]]
+		]],
+		false,
+		true
 	)
 	state.quads = new_pipeline(
 		"snow_volume_quads",
@@ -951,6 +979,8 @@ local function build(cmd, tlas, cascade)
 	gpu_timing.BeginScope(cmd, "snow_volume", "lighting")
 	pipelines.surface:UpdateDescriptorSet("acceleration_structure_khr", params.slot, 0, 0, tlas)
 	pipelines.pile:UpdateDescriptorSet("acceleration_structure_khr", params.slot, 0, 0, tlas)
+	pipelines.support:BindStorageImage(cmd, params.slot, "press_map", snow_press.GetTexture())
+	pipelines.vertices:BindStorageImage(cmd, params.slot, "press_map", snow_press.GetTexture())
 	dispatch(cmd, pipelines.surface, columns, columns)
 	dispatch(cmd, pipelines.pile, columns, columns)
 
@@ -1039,6 +1069,17 @@ local function update()
 
 	params.top = math.max((state.cascades[count].origin[2] + snow_volume.SIZE) * coarsest, camera.y + snow_volume.ABOVE_CAMERA)
 
+	if not snow_press.GetTexture() then return end
+
+	snow_press.Flush(render.GetCommandBuffer())
+
+	-- what was pressed is put into the cascades fine enough to show a print (in coarser cells it is smaller than one)
+	if snow_press.ConsumeDirty() then
+		for _, cascade in ipairs(state.cascades) do
+			if cascade.cell <= snow_volume.PRESS_CELL then cascade.pressed = true end
+		end
+	end
+
 	for step = 0, count - 1 do
 		local index = (state.next_cascade + step - 1) % count + 1
 		local cascade = state.cascades[index]
@@ -1053,6 +1094,7 @@ local function update()
 			) and
 			(
 				key ~= cascade.key or
+				cascade.pressed or
 				frame - cascade.frame >= snow_volume.REFRESH_FRAMES
 			)
 		then
@@ -1063,6 +1105,7 @@ local function update()
 
 			cascade.key = key
 			cascade.frame = frame
+			cascade.pressed = nil
 			build(cmd, tlas, cascade)
 
 			if index == count then request_ground(cmd, cascade, frame) end
