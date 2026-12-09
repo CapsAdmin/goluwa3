@@ -158,7 +158,8 @@ do
 	local AGITATION_SIZE = 0.05
 	local AGITATION_SLOPE = 0.06 * 1
 	local AGITATION_SPEED = 30
-	local FLOW_SPEED = 0.5 * 10
+	-- a film of rain a few tenths of a millimetre thick runs down a wall this fast (laminar, g h^2 / 3 nu)
+	local FLOW_SPEED = 0.3
 	local FLOW_PERIOD = 1.6
 	local AGITATION_STREAK = 0.25
 	local SPLASH_CELL = 0.15
