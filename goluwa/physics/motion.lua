@@ -58,16 +58,16 @@ end
 local ROTATION_DELTA = Quat()
 local ROTATION_DELTA_CONJUGATE = Quat()
 
-function motion.GetAngularVelocityFromRotationDelta(previous_rotation, rotation, dt)
+function motion.GetAngularVelocityFromRotationDelta(previous_rotation, rotation, dt, out)
 	Quat.SetConjugated(ROTATION_DELTA_CONJUGATE, previous_rotation)
 	Quat.SetMul(ROTATION_DELTA, rotation, ROTATION_DELTA_CONJUGATE)
 	ROTATION_DELTA:Normalize()
-	local angular_velocity = Vec3(ROTATION_DELTA.x * 2 / dt, ROTATION_DELTA.y * 2 / dt, ROTATION_DELTA.z * 2 / dt)
-
-	if ROTATION_DELTA.w < 0 then angular_velocity:Scale(-1) end
-
-	return angular_velocity
+	local scale = ROTATION_DELTA.w < 0 and -2 / dt or 2 / dt
+	out.x, out.y, out.z = ROTATION_DELTA.x * scale, ROTATION_DELTA.y * scale, ROTATION_DELTA.z * scale
+	return out
 end
+
+local ANGULAR_DELTA = Vec3()
 
 function motion.ApplyBodyMotionDelta(body, previous_position, previous_rotation, dt)
 	if body:IsSolverImmovable() then return end
@@ -77,7 +77,7 @@ function motion.ApplyBodyMotionDelta(body, previous_position, previous_rotation,
 	Vec3.SetSub(POSITION_DELTA, body.Position, previous_position)
 	POSITION_DELTA:Scale(1 / dt)
 	body.Velocity:Add(POSITION_DELTA)
-	local angular_delta = motion.GetAngularVelocityFromRotationDelta(previous_rotation, body.Rotation, dt)
+	local angular_delta = motion.GetAngularVelocityFromRotationDelta(previous_rotation, body.Rotation, dt, ANGULAR_DELTA)
 	body.AngularVelocity:Add(angular_delta)
 
 	if body.HasSolverVelocity0 then
