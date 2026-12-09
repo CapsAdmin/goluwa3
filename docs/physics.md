@@ -45,6 +45,7 @@ The rigid body solver lives in `goluwa/physics/` (`physics.lua` the world and it
 - Sampled sweeps alias on long distances and step over thin geometry; thin shapes need an analytic point sweep.
 - `Vec3` is float32: fixed epsilons fail far from the origin, scale them with coordinate magnitude (`get_sweep_epsilon` in `sweep_mesh.lua`).
 - Soft bias selection in the contact solver is branch free; branches there cause trace aborts. `ffi.copy` of a vector followed by reads of it can miscompile in a trace, write fields one by one. Avoid allocation in per-pair code. See [jit-trace-aborts.md](jit-trace-aborts.md).
+- `triangle_scalar.SegmentToTriangleSq` has a moondust x86-64 version (`segment_triangle_x64.lua`, see [moondust.md](moondust.md)), used on non-Windows x64 unless `phys_asm_kernels` is off (read at load, set it with `GOLUWA_PVARS`). It must give bit-identical results to `SegmentToTriangleSqLua`: same operation order, no fused multiply-add, compares written so an unordered result fails like Lua's. Change both together; `test/tests/physics/segment_triangle_x64.lua` compares them.
 - Inverse inertia singularity tests must be relative to the matrix scale, otherwise very light bodies get zero inverse inertia and cannot rotate.
 - Per-pass stamps must be compared with `== stamp`, not truthiness, or sleepers wake forever.
 - Velocity heuristics for free grounded bodies (`OnGroundedVelocityUpdate`) must skip jointed bodies; they fight the joint solver.
