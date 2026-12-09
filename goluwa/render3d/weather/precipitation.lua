@@ -13,7 +13,7 @@ local MARSHALL_PALMER_N0 = 8000
 local RAIN_MIN_DIAMETER = 1
 local RAIN_MAX_DIAMETER = 6
 local SNOW_MIN_MELTED_DIAMETER = 0.5
-local SNOW_MAX_MELTED_DIAMETER = 3
+local SNOW_MAX_MELTED_DIAMETER = 3.8
 local SNOW_DENSITY_SCALE = 0.17
 -- a flake is drawn where it is big enough to see, about a pixel or more: within a box this many metres wide per
 -- millimetre of its diameter around the camera (at most the precipitation box); farther ones are in the haze
@@ -643,20 +643,29 @@ precipitation.snow = particles.Register{
 			float angular;
 			float amplitude;
 			float phase;
+			float irregular;
 		};
 
-		SnowSway get_snow_sway(uint index, uint generation) {
+		// big flakes are loose aggregates that catch the air: they fall slower and sway wider, slower and less regularly
+		float get_snow_looseness(float diameter) {
+			return smoothstep(4.0, 15.0, diameter);
+		}
+
+		SnowSway get_snow_sway(uint index, uint generation, float diameter) {
 			vec3 r = pcg3d_unorm(uvec3(index, generation, 53u));
 			vec3 r2 = pcg3d_unorm(uvec3(index, generation, 211u));
-			return SnowSway(mix(2.0, 5.0, r2.y), mix(0.03, 0.2, r2.z) * (1.0 - 0.5 * snow_data.wetness), r.x * 61.0);
+			float loose = get_snow_looseness(diameter);
+			return SnowSway(mix(2.0, 5.0, r2.y) * mix(1.0, 0.5, loose), mix(0.03, 0.2, r2.z) * mix(1.0, 2.5, loose) * (1.0 - 0.5 * snow_data.wetness), r.x * 61.0, mix(0.15, 0.6, loose) * r.y);
 		}
 
 		vec3 get_snow_sway_offset(SnowSway s, float t) {
-			return s.amplitude * vec3(sin(s.angular * t + s.phase), 0.0, cos(s.angular * 0.7 * t + s.phase));
+			float w = s.angular;
+			return s.amplitude * vec3(sin(w * t + s.phase) + s.irregular * sin(2.7 * w * t + 2.0 * s.phase), 0.0, cos(0.7 * w * t + s.phase) + s.irregular * cos(1.9 * w * t + 3.0 * s.phase));
 		}
 
 		vec3 get_snow_sway_velocity(SnowSway s, float t) {
-			return s.amplitude * s.angular * vec3(cos(s.angular * t + s.phase), 0.0, -0.7 * sin(s.angular * 0.7 * t + s.phase));
+			float w = s.angular;
+			return s.amplitude * w * vec3(cos(w * t + s.phase) + 2.7 * s.irregular * cos(2.7 * w * t + 2.0 * s.phase), 0.0, -0.7 * sin(0.7 * w * t + s.phase) - 1.9 * s.irregular * sin(1.9 * w * t + 3.0 * s.phase));
 		}
 
 		vec3 get_snow_eddy(vec3 p) {
@@ -670,7 +679,7 @@ precipitation.snow = particles.Register{
 
 		// flakes of one size still fall at different speeds (their shape, how rimed they are), by fall
 		vec3 get_snow_velocity(float diameter, float fall, vec3 position) {
-			return wind_at(position, snow_data.wind, snow_data.wind_time) + get_snow_eddy(position) - vec3(0.0, 0.8 * fall * pow(diameter, 0.16) * (1.0 + snow_data.wetness), 0.0);
+			return wind_at(position, snow_data.wind, snow_data.wind_time) + get_snow_eddy(position) - vec3(0.0, 0.8 * fall * pow(diameter, 0.16) * (1.0 + snow_data.wetness) * mix(1.0, 0.65, get_snow_looseness(diameter)), 0.0);
 		}
 	]],
 	spawn = [[
@@ -693,7 +702,7 @@ precipitation.snow = particles.Register{
 			return;
 		}
 
-		SnowSway sway = get_snow_sway(index, p.user.x);
+		SnowSway sway = get_snow_sway(index, p.user.x, p.width * 1000.0);
 		vec3 velocity = get_snow_velocity(p.width * 1000.0, mix(0.8, 1.25, pcg3d_unorm(uvec3(index, p.user.x, 97u)).x), p.position);
 		vec3 moved = p.position + velocity * dt + get_snow_sway_offset(sway, p.age) - get_snow_sway_offset(sway, p.age - dt);
 		float box = get_snow_box(p.width);
