@@ -63,19 +63,28 @@ function helpers.EnsureNormalFacesMotion(normal, movement)
 	return normal
 end
 
-function helpers.BuildTargetMotionState(target)
-	local previous_position = target:GetPreviousPosition()
-	local previous_rotation = target:GetPreviousRotation()
-	local current_position = target:GetPosition()
-	local current_rotation = target:GetRotation()
-	local movement = current_position - previous_position
+function helpers.NewTargetMotionState()
 	return {
-		previous_position = previous_position,
-		previous_rotation = previous_rotation,
-		current_position = current_position,
-		current_rotation = current_rotation,
-		movement = movement,
+		previous_position = nil,
+		previous_rotation = nil,
+		current_position = nil,
+		current_rotation = nil,
+		movement = Vec3(),
 	}
+end
+
+function helpers.FillTargetMotionState(target, out)
+	local previous_position = target:GetPreviousPosition()
+	local current_position = target:GetPosition()
+	out.previous_position = previous_position
+	out.previous_rotation = target:GetPreviousRotation()
+	out.current_position = current_position
+	out.current_rotation = target:GetRotation()
+	local movement = out.movement
+	movement.x = current_position.x - previous_position.x
+	movement.y = current_position.y - previous_position.y
+	movement.z = current_position.z - previous_position.z
+	return out
 end
 
 function helpers.GetSupportPoint(vertices, direction)

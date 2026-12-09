@@ -7,6 +7,8 @@ local capsule_geometry = import("goluwa/physics/capsule_geometry.lua")
 local convex_manifold = import("goluwa/physics/convex_manifold.lua")
 local gjk_epa = import("goluwa/physics/gjk_epa.lua")
 local sweep_helpers = import("goluwa/physics/shapes/sweep_helpers.lua")
+local POINT_SWEEP_TARGET_STATE = sweep_helpers.NewTargetMotionState()
+local COLLIDER_SWEEP_TARGET_STATE = sweep_helpers.NewTargetMotionState()
 local polyhedron_cache = import("goluwa/physics/polyhedron/cache.lua")
 local segment_geometry = import("goluwa/physics/segment_geometry.lua")
 local sweep_candidates = import("goluwa/physics/sweep_candidates.lua")
@@ -82,10 +84,14 @@ local SWEEP_AABB_RESULT_B = AABB(0, 0, 0, 0, 0, 0)
 local SWEEP_LOCAL_AABB = AABB(0, 0, 0, 0, 0, 0)
 local sweep_aabb_toggle = false
 local get_support_point = sweep_helpers.GetSupportPoint
+local SWEEP_END_POSITION = Vec3()
 
-local function build_collider_swept_aabb(collider, start_position, rotation, movement)
+local function build_collider_swept_aabb(collider, start_position, rotation, movement, scale)
 	local shape = collider:GetPhysicsShape()
-	local end_position = start_position + movement
+	local end_position = SWEEP_END_POSITION
+	end_position.x = start_position.x + movement.x * scale
+	end_position.y = start_position.y + movement.y * scale
+	end_position.z = start_position.z + movement.z * scale
 	local result = sweep_aabb_toggle and SWEEP_AABB_RESULT_B or SWEEP_AABB_RESULT_A
 	sweep_aabb_toggle = not sweep_aabb_toggle
 	local start_aabb = shape:GetBroadphaseAABB(collider, start_position, rotation, SWEEP_AABB_START)
@@ -198,7 +204,7 @@ local function test_mesh_body_collider_sweep(
 
 	if not shape then return nil end
 
-	local world_aabb = build_collider_swept_aabb(collider, start_position, rotation, movement * max_fraction)
+	local world_aabb = build_collider_swept_aabb(collider, start_position, rotation, movement, max_fraction)
 	local local_aabb = shape:BuildSweptLocalAABB(target_collider, target_position, target_rotation, world_aabb, SWEEP_LOCAL_AABB)
 	MESH_BODY_COLLIDER_SWEEP_CONTEXT.collider = collider
 	MESH_BODY_COLLIDER_SWEEP_CONTEXT.polyhedron = polyhedron
@@ -587,7 +593,7 @@ local function test_rigid_body_sweep_untimed(origin, movement, radius, body, ign
 					origin,
 					movement,
 					radius,
-					sweep_helpers.BuildTargetMotionState(collider),
+					sweep_helpers.FillTargetMotionState(collider, POINT_SWEEP_TARGET_STATE),
 					best_fraction
 				)
 			end
@@ -670,7 +676,7 @@ local function test_rigid_body_collider_sweep_untimed(
 	end
 
 	local movement_length = movement:GetLength()
-	local world_aabb = build_collider_swept_aabb(collider, start_position, rotation, movement * best_fraction)
+	local world_aabb = build_collider_swept_aabb(collider, start_position, rotation, movement, best_fraction)
 	local body_bounds = get_rigid_body_candidate_aabb(body)
 
 	if body_bounds and not AABB.IsBoxIntersecting(world_aabb, body_bounds) then
@@ -696,7 +702,7 @@ local function test_rigid_body_collider_sweep_untimed(
 					start_position,
 					rotation,
 					movement,
-					sweep_helpers.BuildTargetMotionState(target_collider),
+					sweep_helpers.FillTargetMotionState(target_collider, COLLIDER_SWEEP_TARGET_STATE),
 					best_fraction
 				)
 			end
@@ -782,7 +788,7 @@ local function sweep_collider_world(physics, collider, start_position, movement,
 
 		if movement_length <= EPSILON then return nil end
 
-		local world_aabb = build_collider_swept_aabb(collider, start_position, rotation, movement)
+		local world_aabb = build_collider_swept_aabb(collider, start_position, rotation, movement, 1)
 		local body_candidates = body_candidates_scratch
 		table.clear(body_candidates)
 		local best_hit = nil
@@ -821,7 +827,7 @@ local function sweep_collider_world(physics, collider, start_position, movement,
 
 	if movement_length <= EPSILON then return nil end
 
-	local world_aabb = build_collider_swept_aabb(collider, start_position, rotation, movement)
+	local world_aabb = build_collider_swept_aabb(collider, start_position, rotation, movement, 1)
 	local body_candidates = body_candidates_scratch
 	table.clear(body_candidates)
 	local best_hit = nil

@@ -345,18 +345,26 @@ function support_contacts.ApplyPointWorldSupportContact(body, normal, contact_po
 	return true
 end
 
+local SWEEP_COLLIDER_OPTIONS = {Rotation = nil}
+
 function support_contacts.SweepCollider(body, dt)
 	local physics = body:GetPhysics()
 	local cast_up, cast_distance = support_contacts.GetCastDistances(body)
 	local center = body:GetPosition()
+	fill_cast_vectors(cast_up, cast_distance)
+	sweep_origin.x = center.x + cast_origin_offset.x
+	sweep_origin.y = center.y + cast_origin_offset.y
+	sweep_origin.z = center.z + cast_origin_offset.z
+	SWEEP_COLLIDER_OPTIONS.Rotation = body:GetRotation()
 	local hit = physics.SweepCollider(
 		body,
-		center + physics_constants.UP * cast_up,
-		physics_constants.UP * -cast_distance,
+		sweep_origin,
+		cast_delta,
 		body:GetOwner(),
 		body:GetFilterFunction(),
-		{Rotation = body:GetRotation()}
+		SWEEP_COLLIDER_OPTIONS
 	)
+	SWEEP_COLLIDER_OPTIONS.Rotation = nil
 	stats:Count("sweeps_support_body")
 	return hit
 end

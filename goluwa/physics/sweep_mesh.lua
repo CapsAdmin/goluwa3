@@ -906,9 +906,9 @@ local function build_capsule_triangle_sweep_hit(invariants, face_normal, t, sp_x
 		if
 			face_normal.x * invariants.movement.x + face_normal.y * invariants.movement.y + face_normal.z * invariants.movement.z > 0
 		then
-			normal = face_normal * -1
+			normal = Vec3(-face_normal.x, -face_normal.y, -face_normal.z)
 		else
-			normal = face_normal
+			normal = Vec3(face_normal.x, face_normal.y, face_normal.z)
 		end
 	end
 
@@ -923,6 +923,8 @@ local function build_capsule_triangle_sweep_hit(invariants, face_normal, t, sp_x
 		normal = normal,
 	}
 end
+
+local SWEEP_FACE_NORMAL = Vec3()
 
 function sweep_capsule_against_triangle(invariants, v0, v1, v2, max_fraction)
 	local face_normal = nil
@@ -943,7 +945,8 @@ function sweep_capsule_against_triangle(invariants, v0, v1, v2, max_fraction)
 			end
 
 			local inverse_length = 1 / math.sqrt(normal_len_sq)
-			face_normal = Vec3(nx * inverse_length, ny * inverse_length, nz * inverse_length)
+			face_normal = SWEEP_FACE_NORMAL
+			face_normal.x, face_normal.y, face_normal.z = nx * inverse_length, ny * inverse_length, nz * inverse_length
 		end
 	end
 

@@ -307,14 +307,16 @@ end
 
 local CAPSULE_AABB_BOTTOM = Vec3(0, 0, 0)
 local CAPSULE_AABB_TOP = Vec3(0, 0, 0)
+local CAPSULE_AABB_BOTTOM_WORLD = Vec3()
+local CAPSULE_AABB_TOP_WORLD = Vec3()
 
 function META:GetBroadphaseAABB(body, position, rotation, out)
 	local half_height = self:GetCylinderHalfHeight()
 	local radius = self:GetRadius()
 	CAPSULE_AABB_BOTTOM.y = -half_height
 	CAPSULE_AABB_TOP.y = half_height
-	local bottom = self:GeometryLocalToWorld(body, CAPSULE_AABB_BOTTOM, position, rotation)
-	local top = self:GeometryLocalToWorld(body, CAPSULE_AABB_TOP, position, rotation)
+	local bottom = self:GeometryLocalToWorld(body, CAPSULE_AABB_BOTTOM, position, rotation, CAPSULE_AABB_BOTTOM_WORLD)
+	local top = self:GeometryLocalToWorld(body, CAPSULE_AABB_TOP, position, rotation, CAPSULE_AABB_TOP_WORLD)
 	local min_x = math.min(bottom.x, top.x) - radius
 	local min_y = math.min(bottom.y, top.y) - radius
 	local min_z = math.min(bottom.z, top.z) - radius
