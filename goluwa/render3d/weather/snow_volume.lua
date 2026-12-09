@@ -144,8 +144,8 @@ local COMMON_GLSL = [[
 
 	struct SnowColumn { float surface[SNOW_SURFACES]; float exposure[SNOW_SURFACES]; float crossing[SNOW_CROSSINGS]; };
 	layout(buffer_reference, scalar) buffer SnowColumns { SnowColumn c[]; };
-	// whether vegetation fills a cell, a bit a cell, a column's bits together
-	layout(buffer_reference, scalar) buffer SnowVegetation { uint w[]; };
+	// whether the cascade's part of a column holds any vegetation
+	layout(buffer_reference, scalar) buffer SnowVegetation { uint column[]; };
 	#define N ]] .. snow_volume.SIZE .. [[
 
 	uint field_index(ivec3 c) {
@@ -162,10 +162,6 @@ local COMMON_GLSL = [[
 	vec3 unshear(vec3 p) {
 		vec2 lean = fall_lean() * (p.y - volume.base);
 		return vec3(p.x + lean.x, p.y, p.z + lean.y);
-	}
-
-	uint vegetation_word(ivec3 c) {
-		return uint((c.z * N + c.x) * (N / 32) + c.y / 32);
 	}
 ]]
 
@@ -316,8 +312,8 @@ local function get_pipelines()
 			// the share of the falling snow that reaches a point, traced back up the fall (leaning with the wind) to
 			// above every cascade: the share of a cone as wide as the fall spreads that nothing solid blocks (so a
 			// shelter's edge is soft, the softer the further below it), each piece of vegetation on the way catching
-			// its share
-			float exposure(vec3 point) {
+			// its share, except within buried of the point (low vegetation the snow buries: grass, shrubs)
+			float exposure(vec3 point, float buried) {
 				vec3 sky = volume.sky.xyz;
 				float reach = (volume.top - point.y) / sky.y;
 
@@ -345,7 +341,7 @@ local function get_pipelines()
 				float open = sky_share;
 				// past the cell the point is in, so vegetation does not shelter itself, and a cell at a time after that
 				float skip = volume.cell / sky.y;
-				float t = skip;
+				float t = max(skip, buried / sky.y);
 
 				for (int k = 0; k < EXPOSURE_CROSSINGS && t < reach && open > 0.02; k++) {
 					rayQueryInitializeEXT(query, snow_tlas, gl_RayFlagsOpaqueEXT, VEGETATION_MASK, point, t, sky, reach);
@@ -391,21 +387,21 @@ local function get_pipelines()
 
 				SnowField field = SnowField(volume.field_a);
 				SnowVegetation vegetation = SnowVegetation(volume.vegetation);
-				uint words = vegetation_word(ivec3(column.x, 0, column.y));
+				uint column_index = uint(column.y * N + column.x);
 
 				for (int y = 0; y < N; y++) field.v[field_index(ivec3(column.x, y, column.y))] = 0u;
 
-				for (int k = 0; k < N / 32; k++) vegetation.w[words + uint(k)] = 0u;
+				vegetation.column[column_index] = 0u;
 
 				float surface = height_at(column, -1e9);
 				vec2 xz = (vec2(volume.origin.xz + column) + 0.5) * volume.cell;
 				float bottom = float(volume.origin.y) * volume.cell;
 				float y_world = volume.top;
 				SnowColumns columns = SnowColumns(volume.columns);
-				uint column_index = uint(column.y * N + column.x);
 
 				for (int k = 0; k < 64; k++) {
-					float reach = y_world - max(surface, bottom - volume.cell);
+					// vegetation lower than the snow is deep is buried in it: it neither catches snow nor shelters the ground
+					float reach = y_world - max(surface + volume.depth_cells * volume.cell, bottom - volume.cell);
 
 					if (reach <= 0.0) break;
 
@@ -423,9 +419,9 @@ local function get_pipelines()
 
 					if (y >= 0 && y < N) {
 						ivec3 local_cell = ivec3(column.x, y, column.y);
-						float caught = exposure(unshear(vec3(xz.x, hit, xz.y))) * volume.catch;
+						float caught = exposure(unshear(vec3(xz.x, hit, xz.y)), 0.0) * volume.catch;
 						pile(field, local_cell, volume.depth_cells * caught * volume.loft);
-						atomicOr(vegetation.w[vegetation_word(local_cell)], 1u << uint(y & 31));
+						vegetation.column[column_index] = 1u;
 					}
 
 					// on from the bottom of the cell it caught in, so one card catches once a cell
@@ -458,7 +454,7 @@ local function get_pipelines()
 					bool front = !rayQueryGetIntersectionFrontFaceEXT(query, true);
 
 					if (front && !inside) {
-						float reaching = exposure(unshear(vec3(xz.x, hit, xz.y)) + volume.sky.xyz * 1e-3);
+						float reaching = exposure(unshear(vec3(xz.x, hit, xz.y)) + volume.sky.xyz * 1e-3, volume.depth_cells * volume.cell);
 
 						if (landed < SNOW_SURFACES) {
 							columns.c[column_index].surface[landed] = hit;
@@ -515,8 +511,9 @@ local function get_pipelines()
 		]]
 	)
 	-- one thread a column, from the bottom up: a cell is no fuller of snow than the cell under it is of snow or what
-	-- it lies on (vegetation holds any), so the blur rounds the snow off over what it lies on but never hangs it out
-	-- past its edges or over a slope too steep for it
+	-- it lies on, so the blur rounds the snow off over what it lies on but never hangs it out past its edges or over a
+	-- slope too steep for it; not within the blur's reach of vegetation, where snow hangs over its edges and a cut
+	-- column by column would stand it in pillars
 	state.support = new_pipeline(
 		"snow_volume_support",
 		{x = 8, y = 8, z = 1},
@@ -526,22 +523,24 @@ local function get_pipelines()
 
 				if (column.x >= N || column.y >= N) return;
 
-				SnowField field = SnowField(volume.field_b);
 				SnowVegetation vegetation = SnowVegetation(volume.vegetation);
+				int reach = volume.blur_across + 2;
+
+				for (int z = max(column.y - reach, 0); z <= min(column.y + reach, N - 1); z++) {
+					for (int x = max(column.x - reach, 0); x <= min(column.x + reach, N - 1); x++) {
+						if (vegetation.column[z * N + x] != 0u) return;
+					}
+				}
+
+				SnowField field = SnowField(volume.field_b);
 				float support = 1.0;
 
 				for (int y = 0; y < N; y++) {
-					ivec3 local_cell = ivec3(column.x, y, column.y);
-					uint i = field_index(local_cell);
+					uint i = field_index(ivec3(column.x, y, column.y));
 					vec2 v = unpackHalf2x16(field.v[i]);
-
-					if ((vegetation.w[vegetation_word(local_cell)] & (1u << uint(y & 31))) != 0u) {
-						support = 1.0;
-					} else {
-						v.x = max(min(v.x, support), v.y);
-						field.v[i] = packHalf2x16(v);
-						support = v.x;
-					}
+					v.x = max(min(v.x, support), v.y);
+					field.v[i] = packHalf2x16(v);
+					support = v.x;
 				}
 			}
 		]]
@@ -802,7 +801,7 @@ local function get_buffers()
 	state.field_a = storage(CELLS * 4, "snow_volume_field_a")
 	state.field_b = storage(CELLS * 4, "snow_volume_field_b")
 	state.counter = storage(16, "snow_volume_counter", "transfer_dst")
-	state.vegetation = storage(CELLS / 8, "snow_volume_vegetation")
+	state.vegetation = storage(snow_volume.SIZE ^ 2 * 4, "snow_volume_vegetation")
 	state.field_a_address = state.field_a:GetDeviceAddress()
 	state.field_b_address = state.field_b:GetDeviceAddress()
 	state.counter_address = state.counter:GetDeviceAddress()
