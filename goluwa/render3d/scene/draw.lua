@@ -164,7 +164,7 @@ local function is_software_rasterizable(material)
 		material.AlphaTest or
 		material.Decal or
 		material.Billboard or
-		material.SnowBackdrop or
+		material.SnowSurface or
 		material:MarchesRelief() or
 		material.HeightShell > 0 or
 		material:HasVertexAnimation()
@@ -1664,7 +1664,6 @@ local function resolve_variants(kind_index, remap, ids_remap)
 	local counts = variant_rows[kind_index]
 	local drawn = frame_state.drawn[kind_index]
 	local available = render3d.HasPipelineVariants(kind.names[1])
-	local nearer = kind.shaped and surface_weather.snow_map and surface_weather.snow_depth > 0
 	local global_bits = kind_index == 0 and
 		surface_conditions.IsFieldActive() and
 		shader_features.CONDITIONS or
@@ -1685,14 +1684,7 @@ local function resolve_variants(kind_index, remap, ids_remap)
 			drawn[target] = true
 		elseif counts[variant] > 0 then
 			if available then
-				local shape = kind.shaped and
-					(
-						nearer and
-						draw.SHAPE_NEARER or
-						draw.GetVariantShape(variant)
-					)
-					or
-					draw.SHAPE_PLAIN
+				local shape = kind.shaped and draw.GetVariantShape(variant) or draw.SHAPE_PLAIN
 				local wanted = draw.GetVariant(
 					shape,
 					bit.band(bit.bor(draw.GetVariantBits(variant), global_bits), kind.features)

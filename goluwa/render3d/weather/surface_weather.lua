@@ -5,19 +5,8 @@ local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local pvars = import("goluwa/cli/pvars.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local surface_weather = {}
-pvars.StartGroup("Environment", "Snow", {prefix = "snow_"})
-local march_steps = pvars.Setup2{
-	key = "snow_march_steps",
-	default = 128,
-	integer = true,
-	min = 16,
-	max = 256,
-	help = "most steps a view ray takes through the snow over the shelter map. the cost is mostly far geometry behind deep snow, fewer steps are cheaper but let far drifts thin out and the rim of a drift scallop",
-}
-pvars.EndGroup()
 surface_weather.wetness = 0
 surface_weather.snow_depth = 0
 surface_weather.rain_rate = 0
@@ -25,8 +14,6 @@ surface_weather.precipitation_direction = Vec3(0, 1, 0)
 surface_weather.precipitation_spread = 0.2
 surface_weather.shelter_map = nil
 surface_weather.snow_map = nil
-surface_weather.snow_near_tiles = nil
-surface_weather.snow_far_tiles = nil
 surface_weather.SNOW_MATERIAL = "materials/examples/snow.lua"
 surface_weather.SNOW_TEXTURE_SIZE = 2.4
 surface_weather.snow_material = nil
@@ -49,10 +36,6 @@ surface_weather.block = {
 	{"surface_snow_depth", "float"},
 	{"surface_snow_wetness", "float"},
 	{"shelter_texture", "int"},
-	{"snow_map_texture", "int"},
-	{"snow_march_steps", "int"},
-	{"snow_near_tiles_texture", "int"},
-	{"snow_far_tiles_texture", "int"},
 	{"shelter_texel_size", "float"},
 	{"precipitation_spread", "float"},
 	{"surface_frame", "int"},
@@ -92,26 +75,14 @@ function surface_weather.WriteBlock(self, block)
 	runoff.WriteBlock(block)
 	block.surface_snow_depth = atmosphere.IsEnabled() and surface_weather.snow_depth or 0
 	block.surface_snow_wetness = surface_weather.GetSnowWetness()
-	block.snow_march_steps = march_steps:Get()
 	local map = surface_weather.shelter_map
 
 	if map and map:IsEnabled() and map:IsCascadeSampleable(1) then
 		block.shelter_texture = self:GetTextureIndex(map:GetDepthTexture(1))
-		block.snow_map_texture = surface_weather.snow_map and
-			block.surface_snow_depth > 0 and
-			self:GetTextureIndex(surface_weather.snow_map) or
-			-1
-		block.snow_near_tiles_texture = block.snow_map_texture ~= -1 and
-			self:GetTextureIndex(surface_weather.snow_near_tiles) or
-			-1
-		block.snow_far_tiles_texture = block.snow_map_texture ~= -1 and
-			self:GetTextureIndex(surface_weather.snow_far_tiles) or
-			-1
 		block.shelter_texel_size = map:GetCascadeTexelWorldSize(1)
 		map:GetLightSpaceMatrix(1):CopyToFloatPointer(block.shelter_matrix)
 	else
 		block.shelter_texture = -1
-		block.snow_map_texture = -1
 	end
 
 	block.precipitation_spread = surface_weather.precipitation_spread
@@ -544,205 +515,6 @@ function surface_weather.GetGLSL(block_name)
 		const vec2 SHELTER_TAPS[4] = vec2[4](vec2(0.2, 0.55), vec2(-0.55, 0.2), vec2(-0.2, -0.55), vec2(0.55, -0.2));
 
 		float surface_snow_force = 0.0;
-
-		vec2 snow_map_sample(vec2 uv) {
-			return textureLod(TEXTURE(]] .. block_name .. [[.snow_map_texture), uv, 0.0).rg;
-		}
-
-		// blending each texel's clamped inside distance instead of its snow top runs ledge outlines between texel centres;
-		// the tolerance under the top is capped by the snow's thickness or steep faces turn white in texel sized patches
-		float snow_texel_inside(vec2 s, float z, float bias, float jump) {
-			return clamp(min(z - s.r, s.g + min(bias, s.g - s.r) - z), -jump, jump);
-		}
-
-		bool snow_map_inside(vec3 c, float bias, float jump) {
-			ivec2 size = textureSize(TEXTURE(]] .. block_name .. [[.snow_map_texture), 0);
-			vec2 f = c.xy * vec2(size) - 0.5;
-			ivec2 i = clamp(ivec2(floor(f)), ivec2(0), size - 2);
-			vec2 w = clamp(f - vec2(i), 0.0, 1.0);
-			float i00 = snow_texel_inside(texelFetch(TEXTURE(]] .. block_name .. [[.snow_map_texture), i, 0).rg, c.z, bias, jump);
-			float i10 = snow_texel_inside(texelFetch(TEXTURE(]] .. block_name .. [[.snow_map_texture), i + ivec2(1, 0), 0).rg, c.z, bias, jump);
-			float i01 = snow_texel_inside(texelFetch(TEXTURE(]] .. block_name .. [[.snow_map_texture), i + ivec2(0, 1), 0).rg, c.z, bias, jump);
-			float i11 = snow_texel_inside(texelFetch(TEXTURE(]] .. block_name .. [[.snow_map_texture), i + ivec2(1, 1), 0).rg, c.z, bias, jump);
-			return mix(mix(i00, i10, w.x), mix(i01, i11, w.x), w.y) >= 0.0;
-		}
-
-		vec4 snow_bspline_weights(float t) {
-			float t2 = t * t;
-			float t3 = t2 * t;
-			return vec4(1.0 - 3.0 * t + 3.0 * t2 - t3, 4.0 - 6.0 * t2 + 3.0 * t3, 1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3, t3) / 6.0;
-		}
-
-		bool snow_map_inside_smooth(vec3 c, float bias, float jump) {
-			ivec2 size = textureSize(TEXTURE(]] .. block_name .. [[.snow_map_texture), 0);
-			vec2 f = c.xy * vec2(size) - 0.5;
-			ivec2 i = ivec2(floor(f));
-			vec2 t = f - vec2(i);
-			vec4 wx = snow_bspline_weights(t.x);
-			vec4 wy = snow_bspline_weights(t.y);
-			float sum = 0.0;
-
-			for (int y = 0; y < 4; y++) {
-				float row = 0.0;
-
-				for (int x = 0; x < 4; x++) {
-					ivec2 q = clamp(i + ivec2(x - 1, y - 1), ivec2(0), size - 1);
-					row += wx[x] * snow_texel_inside(texelFetch(TEXTURE(]] .. block_name .. [[.snow_map_texture), q, 0).rg, c.z, bias, jump);
-				}
-
-				sum += wy[y] * row;
-			}
-
-			return sum >= 0.0;
-		}
-
-		bool snow_map_contains(vec3 p) {
-			return all(greaterThanEqual(p.xy, vec2(0.0))) && all(lessThanEqual(p.xy, vec2(1.0)));
-		}
-
-		// marches the view ray towards the fragment through the snow lying on the topmost surface (the snow map, built from
-		// the shelter map); a point is in snow when it lies between the snow top and the surface it lies on
-		bool march_snow_cover(vec3 eye, inout vec3 world_pos, vec3 surface_normal, out vec3 normal) {
-			normal = vec3(0.0, 1.0, 0.0);
-			int tex = ]] .. block_name .. [[.snow_map_texture;
-			float depth = ]] .. block_name .. [[.surface_snow_depth;
-
-			if (tex == -1 || depth <= 0.0) return false;
-
-			mat4 m = ]] .. block_name .. [[.shelter_matrix;
-			vec3 row_x = vec3(m[0].x, m[1].x, m[2].x);
-			vec3 row_y = vec3(m[0].y, m[1].y, m[2].y);
-			vec3 row_z = vec3(m[0].z, m[1].z, m[2].z);
-			float depth_per_meter = length(row_z);
-			vec3 to_fragment = world_pos - eye;
-			float t_end = length(to_fragment);
-			vec3 dir = to_fragment / t_end;
-			float rise = max(dot(-dir, -row_z / depth_per_meter), 0.02);
-			float t_start = max(t_end - depth * 1.2 / rise, 0.0);
-			vec3 start = (m * vec4(eye, 1.0)).xyz;
-			vec3 b = (m * vec4(world_pos, 1.0)).xyz;
-			start.xy = start.xy * 0.5 + 0.5;
-			b.xy = b.xy * 0.5 + 0.5;
-
-			// only the fragment itself may sit a texel's slope below the top surface it was rasterised into; any other point
-			// that far under the top surface is under a ledge
-			float up = max(dot(surface_normal, -row_z / depth_per_meter), 0.0);
-			float bias = 0.05 * depth_per_meter;
-			float jump = (0.1 + ]] .. block_name .. [[.shelter_texel_size) * depth_per_meter;
-			float own_bias = (0.05 + ]] .. block_name .. [[.shelter_texel_size * 1.5 * sqrt(max(1.0 - up * up, 0.0)) / max(up, 0.2)) * depth_per_meter * step(0.2, up);
-			vec3 ray = b - start;
-			vec2 safe_ray = vec2(ray.x != 0.0 ? ray.x : 1e-9, ray.y != 0.0 ? ray.y : 1e-9);
-			vec2 edge_a = (vec2(0.0) - start.xy) / safe_ray;
-			vec2 edge_b = (vec2(1.0) - start.xy) / safe_ray;
-			float f_in = max(max(min(edge_a.x, edge_b.x), min(edge_a.y, edge_b.y)), 0.0);
-			float f_out = min(min(max(edge_a.x, edge_b.x), max(edge_a.y, edge_b.y)), 1.0);
-
-			if (f_in > f_out) return false;
-
-			float window = max(t_start / t_end, f_in);
-			int steps = clamp(int((f_out - window) * t_end / (depth * 0.05)), 8, ]] .. block_name .. [[.snow_march_steps);
-			float coarse_step = max(window - f_in, 0.0) / 48.0;
-			float fine_step = max(f_out - window, 0.0) / float(steps);
-			ivec2 near_size = textureSize(TEXTURE(]] .. block_name .. [[.snow_near_tiles_texture), 0);
-			ivec2 far_size = textureSize(TEXTURE(]] .. block_name .. [[.snow_far_tiles_texture), 0);
-			float f = f_in;
-			float previous = f_in;
-			float hit = -1.0;
-
-			for (int i = 0; i < 400; i++) {
-				vec3 p = mix(start, b, f);
-
-				if (snow_map_contains(p)) {
-					// a tile holds the highest snow top of its texels and a margin; a ray that stays above it over the tile cannot be in snow
-					float skip_to = -1.0;
-
-					for (int level = 0; level < 2; level++) {
-						ivec2 tiles = level == 0 ? far_size : near_size;
-						ivec2 tile = min(ivec2(p.xy * vec2(tiles)), tiles - 1);
-						float top = texelFetch(TEXTURE(level == 0 ? ]] .. block_name .. [[.snow_far_tiles_texture : ]] .. block_name .. [[.snow_near_tiles_texture), tile, 0).r;
-
-						if (p.z < top) {
-							vec2 low = vec2(tile) / vec2(tiles);
-							vec2 high = vec2(tile + 1) / vec2(tiles);
-							vec2 exit_f = vec2(
-								ray.x > 0.0 ? (high.x - p.x) / ray.x : ray.x < 0.0 ? (low.x - p.x) / ray.x : 1e9,
-								ray.y > 0.0 ? (high.y - p.y) / ray.y : ray.y < 0.0 ? (low.y - p.y) / ray.y : 1e9
-							);
-							float next = f + min(exit_f.x, exit_f.y) + 1e-5;
-							float lattice_step = next < window ? coarse_step : fine_step;
-							float lattice_base = next < window ? f_in : window;
-							next = min(lattice_base + ceil((next - lattice_base) / max(lattice_step, 1e-7)) * lattice_step, f_out);
-
-							if (mix(start, b, next).z < top) {
-								skip_to = next;
-								break;
-							}
-						}
-					}
-
-					if (skip_to > f) {
-						f = skip_to;
-						previous = f;
-
-						if (f >= f_out) break;
-
-						continue;
-					}
-				}
-
-				if (
-					snow_map_contains(p) &&
-					(f >= 1.0 ? snow_map_inside_smooth(b, max(bias, own_bias), jump) : snow_map_inside(p, bias, jump))
-				) {
-					hit = f;
-					break;
-				}
-
-				if (f >= f_out) break;
-
-				previous = f;
-				f = min(f + (f < window ? coarse_step : fine_step), f_out);
-			}
-
-			if (hit < 0.0) return false;
-
-			if (hit > 0.0) {
-				float lo = previous;
-				float hi = hit;
-
-				for (int i = 0; i < 6; i++) {
-					float mid = 0.5 * (lo + hi);
-					if (snow_map_contains(mix(start, b, mid)) && snow_map_inside_smooth(mix(start, b, mid), bias, jump)) {
-						hi = mid;
-					} else {
-						lo = mid;
-					}
-				}
-
-				hit = hi;
-			}
-
-			vec3 c = mix(start, b, hit);
-			world_pos = mix(eye, world_pos, hit);
-			float e = 1.0 / float(textureSize(TEXTURE(tex), 0).x);
-			float center = snow_map_sample(c.xy).r;
-			float sl = snow_map_sample(c.xy - vec2(e, 0.0)).r;
-			float sr = snow_map_sample(c.xy + vec2(e, 0.0)).r;
-			float sd = snow_map_sample(c.xy - vec2(0.0, e)).r;
-			float su = snow_map_sample(c.xy + vec2(0.0, e)).r;
-			float w_l = sl < 1.5 ? 1.0 - smoothstep(0.5, 1.0, abs(sl - center) / jump) : 0.0;
-			float w_r = sr < 1.5 ? 1.0 - smoothstep(0.5, 1.0, abs(sr - center) / jump) : 0.0;
-			float w_d = sd < 1.5 ? 1.0 - smoothstep(0.5, 1.0, abs(sd - center) / jump) : 0.0;
-			float w_u = su < 1.5 ? 1.0 - smoothstep(0.5, 1.0, abs(su - center) / jump) : 0.0;
-			vec2 gradient = vec2(
-				(w_r * (sr - center) + w_l * (center - sl)) / max(w_l + w_r, 1.0),
-				(w_u * (su - center) + w_d * (center - sd)) / max(w_d + w_u, 1.0)
-			) / e;
-			normal = normalize(gradient.x * 0.5 * row_x + gradient.y * 0.5 * row_y - row_z);
-			vec2 top = snow_map_sample(c.xy);
-			surface_snow_force = smoothstep(0.0, SNOW_FULL_COVER_DEPTH, (top.g - top.r) / depth_per_meter);
-			return true;
-		}
 
 		float get_precipitation_exposure(vec3 world_pos, vec3 normal) {
 			vec3 dir = ]] .. block_name .. [[.precipitation_direction;

@@ -847,15 +847,13 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			}
 
 			compute_translucency_and_discard(alpha);
-			vec3 snow_normal;
 
-			if (SnowBackdrop && dot(normalize(displacement.world_pos - gbuffer_data.camera_position.xyz), gbuffer_data.precipitation_direction) > 0.5) discard;
+			// the snow surface mesh carries the snow's thickness in its uv; where it thins out the surface under it shows,
+			// through a ragged edge rather than along the mesh's triangles
+			if (SnowSurface) {
+				if (displacement.uv.x < mix(0.005, 0.05, snow_patches(displacement.world_pos.xz * 4.0))) discard;
 
-			if (march_snow_cover(gbuffer_data.camera_position.xyz, displacement.world_pos, tbn[2], snow_normal)) {
-				displacement.normal = snow_normal;
-				displacement.texture_pos = displacement.world_pos;
-			} else if (SnowBackdrop) {
-				discard;
+				surface_snow_force = 1.0;
 			}
 			]] .. (
 			visibility_ids and
@@ -872,7 +870,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 
 			Surface surface;
 			surface.world_pos = displacement.world_pos;
-			surface.geometric_N = surface_snow_force > 0.0 ? snow_normal : tbn[2];
+			surface.geometric_N = tbn[2];
 			prepare_terrain_layers(displacement.uv, displacement.texture_pos);
 			init_surface_features(surface, displacement.uv);
 			surface.alpha = alpha;

@@ -12,7 +12,6 @@ local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local snow_cover = import("goluwa/render3d/weather/snow_cover.lua")
-import("goluwa/render3d/weather/snow_backdrop.lua")
 local precipitation = import("goluwa/render3d/weather/precipitation.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
 import("goluwa/render3d/weather/wind_debug.lua")

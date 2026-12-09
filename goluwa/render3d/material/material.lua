@@ -135,7 +135,7 @@ Material:GetSet("AlphaCoverage", false, {callback = "InvalidateFlags", requires 
 Material:GetSet("Decal", false, {callback = "InvalidateFlags"})
 Material:GetSet("DecalFade", false, {callback = "InvalidateFlags"})
 Material:GetSet("DecalBorder", false, {callback = "InvalidateFlags"})
-Material:GetSet("SnowBackdrop", false, {callback = "InvalidateFlags"})
+Material:GetSet("SnowSurface", false, {callback = "InvalidateFlags"})
 Material:GetSet("Dithered", false, {callback = "InvalidateFlags"})
 Material:GetSet("AlphaCutoff", 0.5, {callback = "InvalidateColor", requires = "AlphaTest"})
 Material:GetSet("Additive", false, {callback = "InvalidateFlags"})
@@ -554,7 +554,7 @@ function Material:MarchesRelief()
 end
 
 function Material:WritesFragmentDepth()
-	return self:MarchesRelief() or self.Decal or self.SnowBackdrop
+	return self:MarchesRelief() or self.Decal
 end
 
 function Material:HasVertexAnimation()
@@ -661,7 +661,7 @@ local FLAGS = {
 	"AlphaCoverage",
 	"DecalFade",
 	"DecalBorder",
-	"SnowBackdrop",
+	"SnowSurface",
 	"BentNormals",
 	"MetallicRoughnessIsMR",
 	"MetallicRoughnessAlphaIsCavity",
