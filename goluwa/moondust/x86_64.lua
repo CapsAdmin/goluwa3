@@ -829,9 +829,35 @@ do
 	Assembler.not_ = instruction(0xF7, 2)
 	Assembler.neg = instruction(0xF7, 3)
 	Assembler.mul = instruction(0xF7, 4)
-	Assembler.imul = instruction(0xF7, 5)
 	Assembler.div = instruction(0xF7, 6)
 	Assembler.idiv = instruction(0xF7, 7)
+	local widening_imul = instruction(0xF7, 5)
+
+	-- imul r/m multiplies rdx:rax, imul r, r/m and imul r, r/m, imm keep the low half in r
+	function Assembler:imul(dst, src, imm)
+		if not src then return widening_imul(self, dst) end
+
+		src = absolute_to_r11(self, src, dst)
+
+		if dst:IsIndirect() or (dst.bits ~= 32 and dst.bits ~= 64) then
+			error("imul needs a 32 or 64-bit destination register", 2)
+		end
+
+		local ins = self:NewInstruction()
+
+		if not imm then
+			ins:Opcode(0x0F, 0xAF)
+		elseif imm >= -128 and imm <= 127 then
+			ins:Opcode(0x6B)
+			ins:Imm8(imm)
+		else
+			ins:Opcode(0x69)
+			ins:Imm32(check_imm32(imm))
+		end
+
+		ins:SetupOperands(dst, src)
+		ins:Encode()
+	end
 end
 
 do

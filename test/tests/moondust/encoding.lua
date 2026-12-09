@@ -193,6 +193,24 @@ local function collect_cases()
 		end)
 	end
 
+	for _, pair in ipairs({{"rax", "rcx"}, {"r9", "r12"}, {"eax", "ecx"}, {"r15", "rsp"}}) do
+		add("imul " .. pair[1] .. ", " .. pair[2], function(x)
+			x:imul(R[pair[1]], R[pair[2]])
+		end)
+		add("imul " .. pair[1] .. ", " .. pair[2] .. ", +0x08", function(x)
+			x:imul(R[pair[1]], R[pair[2]], 8)
+		end)
+		add("imul " .. pair[1] .. ", " .. pair[2] .. ", 0x1a0", function(x)
+			x:imul(R[pair[1]], R[pair[2]], 416)
+		end)
+	end
+
+	add("imul rax, [r13+rax*4+0x10]", function(x)
+		x:imul(R.rax, R.r13 + R.rax * 4 + 16)
+	end)
+	add("imul rax, [rbp+0x8], 0x3e8", function(x)
+		x:imul(R.rax, R.rbp + 8, 1000)
+	end)
 	add("call [r12+0x8]", function(x)
 		x:call(R.r12 + 8)
 	end)
