@@ -723,9 +723,10 @@ precipitation.snow = particles.Register{
 
 		float box = get_snow_box(p.width);
 		float within = 1.0 - smoothstep(0.35 * box, 0.5 * box, distance(p.position, particle_data.camera_position));
-		vec3 surface;
-		vec3 normal;
-		return particle_probe_shelter_map(p.position, surface, normal) ? 0.0 : within;
+		// flakes drift with the eddies about this far sideways per metre they fall, and sway about the base radius, so
+		// they reach some way in under a shelter
+		float spread = (SNOW_EDDY_SPEED + SNOW_EDDY_GUST * length(snow_data.wind.xz)) / 0.9;
+		return within * particle_shelter_open(p.position, spread, 0.2, fract(float(index) * 0.6180339));
 	]],
 }
 return precipitation

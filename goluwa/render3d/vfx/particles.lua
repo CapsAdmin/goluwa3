@@ -310,6 +310,39 @@ function particles.GetCollisionGLSL()
 			return true;
 		}
 
+		// the share of particles falling with this spread (sideways metres per metre fallen) that reach pos through open
+		// sky: the shelter map tested on a disc across the fall, as wide as the drift over the distance pos is below the
+		// surface that shelters it plus base_radius, turned by seed
+		float particle_shelter_open(vec3 pos, float spread, float base_radius, float seed) {
+			if (particle_data.shelter_texture == -1) return 1.0;
+
+			mat4 m = particle_data.shelter_matrix;
+			vec4 light_space_pos = m * vec4(pos, 1.0);
+			vec3 coords = light_space_pos.xyz / light_space_pos.w;
+			coords.xy = coords.xy * 0.5 + 0.5;
+
+			if (any(lessThan(coords, vec3(0.0))) || any(greaterThan(coords, vec3(1.0)))) return 1.0;
+
+			vec3 gradient = vec3(m[0].z, m[1].z, m[2].z);
+			float per_meter = length(gradient);
+			float below = (coords.z - textureLod(TEXTURE(particle_data.shelter_texture), coords.xy, 0.0).r) / per_meter;
+			float radius = min(spread * max(below, 0.0) + base_radius, 8.0);
+			vec3 fall = gradient / per_meter;
+			vec3 side = normalize(cross(fall, abs(fall.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+			vec3 other = cross(fall, side);
+			float open = 0.0;
+
+			for (int i = 0; i < 8; i++) {
+				float r = sqrt((float(i) + 0.5) / 8.0) * radius;
+				float angle = float(i) * 2.3999632 + seed * 6.2831853;
+				vec4 tap = m * vec4(pos + (side * cos(angle) + other * sin(angle)) * r, 1.0);
+				vec2 uv = tap.xy / tap.w * 0.5 + 0.5;
+				open += textureLod(TEXTURE(particle_data.shelter_texture), uv, 0.0).r >= coords.z - 0.05 * per_meter ? 1.0 : 0.0;
+			}
+
+			return open / 8.0;
+		}
+
 		vec3 particle_world_from_depth(vec2 uv, float depth) {
 			vec4 view_pos = particle_data.inv_projection * vec4(uv * 2.0 - 1.0, depth, 1.0);
 			return (particle_data.inv_view * vec4(view_pos.xyz / view_pos.w, 1.0)).xyz;
