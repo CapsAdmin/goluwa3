@@ -851,11 +851,14 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			// the snow surface mesh carries the snow's thickness in its uv; where it thins out the surface under it shows,
 			// through a ragged edge rather than along the mesh's triangles
 			if (SnowSurface) {
-				if (snow_finer_covers(displacement.world_pos, displacement.uv.y)) discard;
+				float snow_level = floor(displacement.uv.y + 0.01);
+
+				if (snow_finer_covers(displacement.world_pos, snow_level)) discard;
 
 				if (displacement.uv.x < mix(0.005, 0.05, snow_patches(displacement.world_pos.xz * 4.0))) discard;
 
 				surface_snow_force = 1.0;
+				surface_snow_packed = clamp((displacement.uv.y - snow_level) / 0.45, 0.0, 1.0);
 			}
 			]] .. (
 			visibility_ids and

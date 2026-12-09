@@ -12,6 +12,7 @@ local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local snow_cover = import("goluwa/render3d/weather/snow_cover.lua")
+local snow_press = import("goluwa/render3d/weather/snow_press.lua")
 local precipitation = import("goluwa/render3d/weather/precipitation.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
 import("goluwa/render3d/weather/wind_debug.lua")
@@ -33,6 +34,8 @@ local MAX_SHELTER_SLANT = 4
 -- snow lying on the ground fell over hours of wind that turned and gusted, and then settled under its own weight, so
 -- the shelter it is shaped by leans far less than the flakes falling now: at most this far (horizontal over vertical)
 local SNOW_SHELTER_SLANT = 0.5
+-- fresh snow is about ten times as deep as the water it holds; snow fills prints back in at that rate
+local SNOW_PER_WATER = 10
 local SHELTER_SIZE = 2048
 local SHELTER_HALF_SIZE = 96
 local SHELTER_DEPTH = 600
@@ -846,6 +849,10 @@ function weather.Initialize()
 		surface_weather.precipitation_direction = dir
 		place_shelter_caster(weather.shelter_caster, rotation, dir, SHELTER_HALF_SIZE, SHELTER_SIZE)
 		place_shelter_caster(weather.snow_near_caster, rotation, dir, SNOW_NEAR_HALF_SIZE, SNOW_NEAR_SIZE)
+
+		if weather.snow_near_map.enabled then
+			snow_press.Update(precipitation.GetSnow() * SNOW_PER_WATER / 1000 / 3600 * dt * weather.time_scale)
+		end
 
 		snow_cover.coarse:Update(weather.shelter_map)
 		snow_cover.near:Update(weather.snow_near_map)

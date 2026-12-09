@@ -7,6 +7,7 @@ local Texture = import("goluwa/render/texture.lua")
 local event = import("goluwa/event.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local snow_surface = import("goluwa/render3d/weather/snow_surface.lua")
+local snow_press = import("goluwa/render3d/weather/snow_press.lua")
 local snow_cover = {}
 snow_cover.MIN_DEPTH = 0.01
 snow_cover.EDGE_JUMP = 0.1
@@ -479,13 +480,31 @@ function SnowCover:GetMatrix()
 	return self.built and self.matrix or nil
 end
 
+-- what was pressed into the snow this frame (snow_press) is put into the fine cover's mesh, not the caps (nothing
+-- walks on a rail) nor the coarse cover, which the fine one covers where it presses
 event.AddListener("PreRenderPass", "snow_cover", function()
+	local cmd = render.GetCommandBuffer()
+	snow_press.Flush(cmd)
+
 	for _, cover in ipairs(instances) do
 		local map = cover.state.pending
 
 		if map then
 			cover.state.pending = nil
-			cover:Build(map, render.GetCommandBuffer())
+			cover:Build(map, cmd)
+		end
+	end
+
+	local pressed = snow_press.ConsumeDirty()
+
+	if pressed and snow_cover.near.built then
+		if pressed ~= "all" then
+			local margin = surface_weather.snow_depth * 2
+			pressed[2], pressed[5] = pressed[2] - margin, pressed[5] + margin
+		end
+
+		for _, surface in ipairs(snow_cover.near.surfaces) do
+			surface:Refresh(cmd, pressed)
 		end
 	end
 end)

@@ -527,6 +527,8 @@ function surface_weather.GetGLSL(block_name)
 		const vec2 SHELTER_TAPS[4] = vec2[4](vec2(0.2, 0.55), vec2(-0.55, 0.2), vec2(-0.2, -0.55), vec2(0.55, -0.2));
 
 		float surface_snow_force = 0.0;
+		// how far the snow mesh was pressed down (0 to 1): packed snow is denser, smoother and a little grey
+		float surface_snow_packed = 0.0;
 
 		// whether a snow mesh finer than level covers a point, where that level gives way to it: the levels around the
 		// camera are squares of the fine snow map, each half the size of the next (the coarse map's mesh is the last)
@@ -700,8 +702,9 @@ function surface_weather.GetGLSL(block_name)
 				snow_normal = normalize(mix(s.geometric_N, normalize(vec3(t.x, t.z, -t.y) + s.geometric_N - vec3(0.0, 1.0, 0.0)), flat_w));
 			}
 
-			snow_albedo *= mix(1.0, 0.6 / 0.9, snow_wetness);
-			snow_roughness *= mix(1.0, 0.55 / 0.75, snow_wetness);
+			snow_albedo *= mix(1.0, 0.6 / 0.9, snow_wetness) * mix(1.0, 0.85, surface_snow_packed);
+			snow_roughness *= mix(1.0, 0.55 / 0.75, snow_wetness) * mix(1.0, 0.7, surface_snow_packed);
+			snow_normal = normalize(mix(snow_normal, s.geometric_N, surface_snow_packed * 0.6));
 			s.albedo = mix(s.albedo, snow_albedo, cover);
 			s.roughness_alpha = mix(s.roughness_alpha, snow_roughness * snow_roughness, cover);
 			s.metallic *= 1.0 - cover;

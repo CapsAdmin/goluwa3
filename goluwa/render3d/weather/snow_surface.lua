@@ -9,6 +9,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+local snow_press = import("goluwa/render3d/weather/snow_press.lua")
 local snow_surface = {}
 -- the snow lying on the topmost surfaces as a mesh of its own: a grid over the snow map whose vertices a compute pass
 -- puts on the snow's top whenever the map is built, drawn like any surface with the snow's look; it carries the
@@ -26,6 +27,8 @@ local params = {
 	coarse_size = 0,
 	blend = 0,
 	caps = 0,
+	grid_min = {0, 0},
+	grid_count = {0, 0},
 }
 
 local function get_pipeline()
@@ -36,6 +39,7 @@ local function get_pipeline()
 		DescriptorSetCount = 4 * (snow_surface.LEVELS + 1),
 		LocalSize = {x = 64, y = 1, z = 1},
 		SampledImages = {{Name = "snow_map"}, {Name = "coarse_map"}},
+		StorageImages = {{Name = "press_map", Format = "r32ui", Access = "readonly", Type = "uimage2D"}},
 		UniformBuffers = {
 			{
 				Name = "snow_surface_params",
@@ -52,6 +56,9 @@ local function get_pipeline()
 					{"coarse_size", "int"},
 					{"blend", "int"},
 					{"caps", "int"},
+					{"grid_min", "ivec2"},
+					{"grid_count", "ivec2"},
+					unpack(snow_press.BLOCK),
 				},
 				Write = function(self, block)
 					ffi.copy(block.inverse, params.inverse, 64)
@@ -66,6 +73,9 @@ local function get_pipeline()
 					block.coarse_size = params.coarse_size
 					block.blend = params.blend
 					block.caps = params.caps
+					block.grid_min[0], block.grid_min[1] = params.grid_min[1], params.grid_min[2]
+					block.grid_count[0], block.grid_count[1] = params.grid_count[1], params.grid_count[2]
+					snow_press.WriteBlock(block)
 					return block
 				end,
 			},
@@ -74,7 +84,20 @@ local function get_pipeline()
 			layout(buffer_reference, scalar) buffer SnowVertices { float v[]; };
 			]] .. vertex_layout.BuildGlslAccessors("snow_vertices", "SnowVertices", true) .. [[
 		]],
-		Shader = [[
+		Shader = snow_press.GetGLSL("press_map", "snow_surface_params") .. [[
+			// snow pressed down where something went through it: the top lowered straight down to the pressed height,
+			// packed to no less than a share of its depth; a press far below the surface is one on another layer
+			// (the ground under a roof) and leaves it alone. w is how pressed it is, 0 to 1
+			vec4 snow_pressed(vec3 top, float surface_y) {
+				float pressed = snow_pressed_height(top, top.y);
+				float packed = mix(surface_y, top.y, snow_surface_params.press_packed);
+
+				if (pressed >= top.y - 1e-4 || pressed < surface_y - (top.y - surface_y)) return vec4(top, 0.0);
+
+				float y = max(pressed, packed);
+				return vec4(top.x, y, top.z, (top.y - y) / max(top.y - packed, 1e-6));
+			}
+
 			// the snow's top over a grid point, x the snow map's top depth and y the surface's; the map holds 2 where it
 			// saw nothing
 			vec2 grid_uv(ivec2 grid) {
@@ -96,10 +119,12 @@ local function get_pipeline()
 			void main() {
 				int i = int(gl_GlobalInvocationID.x);
 				int samples = snow_surface_params.samples;
+				ivec2 count = snow_surface_params.grid_count;
 
-				if (i >= samples * samples) return;
+				if (i >= count.x * count.y) return;
 
-				ivec2 grid = ivec2(i % samples, i / samples);
+				ivec2 grid = snow_surface_params.grid_min + ivec2(i % count.x, i / count.x);
+				i = grid.y * samples + grid.x;
 				vec2 here = snow_at(grid);
 				SnowVertices vertices = SnowVertices(snow_surface_params.vertices);
 				uint vertex = uint(i);
@@ -115,6 +140,7 @@ local function get_pipeline()
 
 				vec3 position = snow_world(grid, here.x);
 				vec3 sides[4];
+				float side_surfaces[4];
 				const ivec2 OFFSETS[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
 				// a step to a neighbour steeper than any slope snow lies on is the edge of a roof, a rail or a wall: the
 				// triangles across it would hang a curtain of snow down to the ground, so the vertex at its foot drops them;
@@ -130,6 +156,7 @@ local function get_pipeline()
 					vec2 s = snow_at(other);
 					bool empty = s.x > 1.5;
 					sides[k] = !empty ? snow_world(other, s.x) : snow_surface_params.caps != 0 ? snow_world(grid, here.y) : position;
+					side_surfaces[k] = empty ? sides[k].y : snow_world(other, s.y).y;
 					vec3 rise = sides[k] - position;
 					edge = edge || empty && snow_surface_params.caps == 0 || rise.y > 0.3 && rise.y > STEEP * length(rise.xz);
 					rim = rim || empty && snow_surface_params.caps != 0 || -rise.y > 0.3 && -rise.y > STEEP * length(rise.xz);
@@ -141,6 +168,12 @@ local function get_pipeline()
 					snow_vertices_set_uv(vertices, vertex, vec2(-1.0, 0.0));
 					snow_vertices_set_tangent(vertices, vertex, vec4(1.0, 0.0, 0.0, 1.0));
 					return;
+				}
+
+				bool pressable = snow_surface_params.caps == 0 && !rim;
+
+				if (pressable) {
+					for (int k = 0; k < 4; k++) sides[k] = snow_pressed(sides[k], side_surfaces[k]).xyz;
 				}
 
 				vec3 normal = cross(sides[2] - sides[3], sides[0] - sides[1]);
@@ -168,9 +201,19 @@ local function get_pipeline()
 					}
 				}
 
+				float packed = 0.0;
+
+				if (pressable) {
+					vec4 pressed = snow_pressed(position, snow_world(grid, here.y).y);
+					position = pressed.xyz;
+					packed = pressed.w;
+					thickness *= 1.0 - packed * (1.0 - snow_surface_params.press_packed);
+				}
+
+				// how packed the snow is rides in the fraction of the level
 				snow_vertices_set_position(vertices, vertex, rim ? snow_world(grid, here.y) : position);
 				snow_vertices_set_normal(vertices, vertex, normal);
-				snow_vertices_set_uv(vertices, vertex, vec2(rim ? 1.0 : thickness, snow_surface_params.level));
+				snow_vertices_set_uv(vertices, vertex, vec2(rim ? 1.0 : thickness, snow_surface_params.level + packed * 0.45));
 				snow_vertices_set_tangent(vertices, vertex, vec4(tangent, 1.0));
 			}
 		]],
@@ -290,19 +333,18 @@ end
 -- records putting the grid on the snow's top from snow_map (the light space matrix m it was built with); the caller
 -- orders it after the map is written. coarse, when given ({texture, matrix, inverse} of the coarse cover), is what the
 -- outermost fine level turns into toward its edge
-function SnowSurface:Build(cmd, snow_map, m, size, depth_per_meter, coarse)
-	local state = self
-
-	if not state.vertex_buffer then create_mesh(state) end
-
-	local inverse = m:GetInverse(Matrix44())
-	inverse:CopyToFloatPointer(params.inverse)
-	params.vertices = state.vertex_buffer.buffer:GetDeviceAddress()
-	params.size = size
-	params.depth_per_meter = depth_per_meter
+local function dispatch(self, cmd, min_x, min_y, count_x, count_y)
+	local built = self.built
+	built.inverse:CopyToFloatPointer(params.inverse)
+	params.vertices = self.vertex_buffer.buffer:GetDeviceAddress()
+	params.size = built.size
+	params.depth_per_meter = built.depth_per_meter
 	params.level = self.level
 	params.half_size = self.half_size
 	params.samples = self.cells + 1
+	params.grid_min[1], params.grid_min[2] = min_x, min_y
+	params.grid_count[1], params.grid_count[2] = count_x, count_y
+	local coarse = built.coarse
 	local blend = coarse and self.half_size >= 0.5 and self.level < snow_surface.LEVELS
 	params.blend = blend and 1 or 0
 	params.caps = self.caps and 1 or 0
@@ -315,18 +357,29 @@ function SnowSurface:Build(cmd, snow_map, m, size, depth_per_meter, coarse)
 
 	local pipeline = get_pipeline()
 	local slot = ((render.GetCurrentFrame() or 1) - 1) % 2 + 1 + self.slot_base
-	pipeline:BindSampledImage(cmd, slot, "snow_map", snow_map)
-	pipeline:BindSampledImage(cmd, slot, "coarse_map", blend and coarse.texture or snow_map)
+	pipeline:BindSampledImage(cmd, slot, "snow_map", built.snow_map)
+	pipeline:BindSampledImage(cmd, slot, "coarse_map", blend and coarse.texture or built.snow_map)
+	pipeline:BindStorageImage(cmd, slot, "press_map", snow_press.GetTexture())
 	pipeline:UploadConstants()
-	pipeline.pipeline:Dispatch(
-		cmd,
-		math.ceil(params.samples * params.samples / 64),
-		1,
-		1,
-		slot,
-		pipeline.dynamic_offsets
-	)
+	pipeline.pipeline:Dispatch(cmd, math.ceil(count_x * count_y / 64), 1, 1, slot, pipeline.dynamic_offsets)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+end
+
+function SnowSurface:Build(cmd, snow_map, m, size, depth_per_meter, coarse)
+	local state = self
+
+	if not state.vertex_buffer then create_mesh(state) end
+
+	local inverse = m:GetInverse(Matrix44())
+	self.built = {
+		snow_map = snow_map,
+		matrix = m:Copy(),
+		inverse = inverse,
+		size = size,
+		depth_per_meter = depth_per_meter,
+		coarse = coarse,
+	}
+	dispatch(self, cmd, 0, 0, self.cells + 1, self.cells + 1)
 	-- in place: the visual's render entry keeps the polygon's box it saw first, and a new box would never reach it
 	local box = get_world_aabb(inverse, self.half_size)
 	local aabb = state.polygon:GetAABB()
@@ -340,6 +393,43 @@ function SnowSurface:Build(cmd, snow_map, m, size, depth_per_meter, coarse)
 
 	state.visual:BuildAABB()
 	state.visual:SetVisible(true)
+end
+
+-- puts the grid back on the snow where it was pressed within the world box ({min_x, min_y, min_z, max_x, max_y,
+-- max_z}), or everywhere for "all"
+function SnowSurface:Refresh(cmd, box)
+	if not self.built then return end
+
+	local samples = self.cells + 1
+
+	if box == "all" then
+		dispatch(self, cmd, 0, 0, samples, samples)
+		return
+	end
+
+	local m = self.built.matrix
+	local half = self.half_size
+	local min_u, min_v, max_u, max_v = math.huge, math.huge, -math.huge, -math.huge
+
+	for i = 0, 7 do
+		local x, y = m:TransformVectorUnpacked(
+			i % 2 == 0 and box[1] or box[4],
+			math.floor(i / 2) % 2 == 0 and box[2] or box[5],
+			math.floor(i / 4) == 0 and box[3] or box[6]
+		)
+		local u = ((x * 0.5 + 0.5) - (0.5 - half)) / (2 * half) * (samples - 1)
+		local v = ((y * 0.5 + 0.5) - (0.5 - half)) / (2 * half) * (samples - 1)
+		min_u, min_v, max_u, max_v = math.min(min_u, u), math.min(min_v, v), math.max(max_u, u), math.max(max_v, v)
+	end
+
+	local x0 = math.max(math.floor(min_u) - 2, 0)
+	local y0 = math.max(math.floor(min_v) - 2, 0)
+	local x1 = math.min(math.ceil(max_u) + 2, samples - 1)
+	local y1 = math.min(math.ceil(max_v) + 2, samples - 1)
+
+	if x1 < x0 or y1 < y0 then return end
+
+	dispatch(self, cmd, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
 end
 
 function SnowSurface:Hide()
