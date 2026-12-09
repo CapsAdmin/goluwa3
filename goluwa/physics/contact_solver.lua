@@ -304,14 +304,13 @@ function contact_solver.Store(group, dt)
 end
 
 local function prepare_manifold(m, ba, bb)
-	local cs = m.cs
 	local last = m.rows - 1
 	local nx, ny, nz = m.nx, m.ny, m.nz
 	local centre_x, centre_y, centre_z = 0, 0, 0
 	local min_separation = math.huge
 
 	for i = 0, last do
-		local c = cs[i]
+		local c = m.cs[i]
 		local lx, ly, lz = c.lax, c.lay, c.laz
 		local tx = 2 * (m.qay * lz - m.qaz * ly)
 		local ty = 2 * (m.qaz * lx - m.qax * lz)
@@ -367,7 +366,7 @@ local function prepare_manifold(m, ba, bb)
 	centre_x, centre_y, centre_z = centre_x / m.rows, centre_y / m.rows, centre_z / m.rows
 
 	for i = 0, last do
-		local c = cs[i]
+		local c = m.cs[i]
 		local dx, dy, dz = c.wpx - centre_x, c.wpy - centre_y, c.wpz - centre_z
 		c.lever = math_sqrt(dx * dx + dy * dy + dz * dz)
 	end
@@ -455,12 +454,11 @@ local function apply_contact_impulse(m, c, ba, bb, ia, ib, dx, dy, dz, impulse)
 end
 
 local function warm_start_manifold(m, ba, bb)
-	local cs = m.cs
 	local ia = 1 - ba.asleep
 	local ib = 1 - bb.asleep
 
 	for i = 0, m.rows - 1 do
-		local c = cs[i]
+		local c = m.cs[i]
 		local impulse = math_max(c.jn, 0) * P.warm_scale
 
 		if impulse > EPSILON then
@@ -686,10 +684,9 @@ end
 
 local function solve_twist(m, ba, bb, last)
 	local twist_limit = 0
-	local cs = m.cs
 
 	for k = 0, last do
-		twist_limit = twist_limit + cs[k].lever * cs[k].jn
+		twist_limit = twist_limit + m.cs[k].lever * m.cs[k].jn
 	end
 
 	twist_limit = twist_limit * m.dyn
