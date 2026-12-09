@@ -362,7 +362,8 @@ function particles.GetCollisionGLSL()
 				vec3 surface;
 				vec3 surface_normal;
 
-				return !particle_probe_shelter_map(a, surface, surface_normal) && particle_probe_shelter_map(b, hit, normal);
+				// only a step that crossed the surface hits it: one that drifts in under a roof from the side is not on it
+				return !particle_probe_shelter_map(a, surface, surface_normal) && particle_probe_shelter_map(b, hit, normal) && distance(b, hit) <= distance(a, b) + 0.05;
 			}
 
 			if (mode == 2) return particle_trace_scene_depth(a, b, hit, normal);
