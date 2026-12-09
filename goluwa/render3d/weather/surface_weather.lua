@@ -3,6 +3,7 @@ local system = import("goluwa/system.lua")
 local assets = import("goluwa/assets.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
+local runoff = import("goluwa/render3d/weather/runoff.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
@@ -44,6 +45,7 @@ surface_weather.puddles = 0
 surface_weather.block = {
 	{"surface_wetness", "float"},
 	{"surface_puddles", "float"},
+	runoff.block,
 	{"surface_snow_depth", "float"},
 	{"surface_snow_wetness", "float"},
 	{"shelter_texture", "int"},
@@ -87,6 +89,7 @@ end
 function surface_weather.WriteBlock(self, block)
 	block.surface_wetness = surface_weather.GetWetness()
 	block.surface_puddles = atmosphere.IsEnabled() and surface_weather.puddles or 0
+	runoff.WriteBlock(block)
 	block.surface_snow_depth = atmosphere.IsEnabled() and surface_weather.snow_depth or 0
 	block.surface_snow_wetness = surface_weather.GetSnowWetness()
 	block.snow_march_steps = march_steps:Get()
@@ -466,6 +469,8 @@ function surface_weather.GetGLSL(block_name)
 		const float PUDDLE_MOST = 0.7;
 		const float PUDDLE_ROUGHNESS = 0.02;
 		const float PUDDLE_RIM = 0.12;
+		// runoff water this deep (m) starts to cover a surface and covers it fully
+		const vec2 RUNOFF_FILM = vec2(0.0005, 0.003);
 
 		float grime_cover(float amount, float m, float soft);
 		float grime_fbm(vec3 p);
@@ -793,7 +798,7 @@ function surface_weather.GetGLSL(block_name)
 			w.film_alpha = 1.0;
 			w.rain = 0.0;
 
-			if (wetness <= 0.0 && snow_depth <= 0.0 && ]] .. block_name .. [[.surface_puddles <= 0.0) return 0.0;
+			if (wetness <= 0.0 && snow_depth <= 0.0 && ]] .. block_name .. [[.surface_puddles <= 0.0 && ]] .. block_name .. [[.runoff_cells == 0ul) return 0.0;
 
 			float exposure = get_precipitation_exposure(s.world_pos, s.geometric_N);
 
@@ -804,11 +809,15 @@ function surface_weather.GetGLSL(block_name)
 
 			// how much stands where the wetness allows: a dry place holds no puddles, whatever the amount
 			float puddles = ]] .. block_name .. [[.surface_puddles * min(wetness, 1.0) * exposure * smoothstep(PUDDLE_SLOPE.x, PUDDLE_SLOPE.y, s.geometric_N.y);
+			// the runoff's water where this surface is the ground it ran over: standing deep enough it covers the surface
+			vec3 runoff = s.geometric_N.y > 0.5 ? get_runoff_water(s.world_pos) : vec3(0.0);
+			// scaled by the wetness, so the slider takes the water away as it takes the wetness
+			float running = smoothstep(RUNOFF_FILM.x, RUNOFF_FILM.y, runoff.x) * min(wetness, 1.0);
 
-			if (puddles > 0.0) {
-				float m = get_puddle_depression(s.world_pos, s.geometric_N, w.hollow);
-				float water = grime_cover(puddles * PUDDLE_MOST, m, 0.04);
-				float rim = grime_cover(min(puddles * PUDDLE_MOST + PUDDLE_RIM, 1.0), m, 0.15);
+			if (puddles > 0.0 || running > 0.0) {
+				float m = puddles > 0.0 ? get_puddle_depression(s.world_pos, s.geometric_N, w.hollow) : 0.0;
+				float water = max(puddles > 0.0 ? grime_cover(puddles * PUDDLE_MOST, m, 0.04) : 0.0, running);
+				float rim = max(puddles > 0.0 ? grime_cover(min(puddles * PUDDLE_MOST + PUDDLE_RIM, 1.0), m, 0.15) : 0.0, smoothstep(0.0, RUNOFF_FILM.x, runoff.x));
 				apply_surface_wetness(s, w, max(rim, water));
 				// standing water fills over the surface's own relief and mirrors
 				s.N = normalize(mix(s.N, s.geometric_N, water));

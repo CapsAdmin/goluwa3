@@ -15,6 +15,7 @@ local tessellation = import("goluwa/render3d/scene/tessellation.lua")
 local cluster_stream = import("goluwa/render3d/scene/cluster_stream.lua")
 local geometry_block = import("goluwa/render3d/gbuffer/geometry_block.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
+local runoff = import("goluwa/render3d/weather/runoff.lua")
 local surface_grime = import("goluwa/render3d/weather/surface_grime.lua")
 local grime_cache = import("goluwa/render3d/weather/grime_cache.lua")
 local surface_conditions = import("goluwa/render3d/surfaces/conditions.lua")
@@ -85,7 +86,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 		Fragment = {
 			UniformBuffers = uniform_buffers,
 			CustomDeclarations = shader_features.GetDefines(bits),
-			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. grime_cache.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
+			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. runoff.GetGLSL("gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. grime_cache.GetGLSL("gbuffer_data") .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
 					vec3 get_screen_velocity(vec3 world_pos, vec3 prev_world_pos) {
 						vec4 clip = gbuffer_data.projection * gbuffer_data.view * vec4(world_pos, 1.0);

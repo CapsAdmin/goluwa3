@@ -14,6 +14,7 @@ local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local snow_cover = import("goluwa/render3d/weather/snow_cover.lua")
 import("goluwa/render3d/weather/snow_backdrop.lua")
 local precipitation = import("goluwa/render3d/weather/precipitation.lua")
+local runoff = import("goluwa/render3d/weather/runoff.lua")
 import("goluwa/render3d/weather/wind_debug.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
@@ -403,6 +404,7 @@ end
 
 function weather.SetWetness(wetness)
 	surface_weather.wetness = wetness
+	runoff.SetWetness(wetness)
 end
 
 function weather.GetWetness()
@@ -727,6 +729,35 @@ function weather.Initialize()
 	weather.shelter_map:SetUpdatePolicy{shadow_update_mode = "on_move"}
 	surface_weather.shelter_map = weather.shelter_map
 	atmosphere.SetShelterMap(weather.shelter_map)
+	-- the surfaces seen from straight above around the camera, the ground the rain's runoff flows over
+	weather.runoff_caster = Entity.New{Name = "runoff_caster", transform = {}}
+	weather.runoff_caster.transform:SetRotation(Quat(-1, 0, 0, 1):Normalize())
+	weather.runoff_map = ShadowMap.New{
+		mode = "directional",
+		directional_projection_mode = "orthographic",
+		light = weather.runoff_caster,
+		size = Vec2() + runoff.HEIGHT_MAP_SIZE,
+		-- millimetres of ground decide where water runs, which 16 bits over the map's depth cannot hold
+		format = "d32_sfloat",
+		cascade_count = 1,
+		ortho_size = runoff.SIZE * runoff.CELL / 2 + 2,
+		far_plane = runoff.HEIGHT_MAP_DEPTH,
+		role = "runoff",
+	}
+	weather.runoff_map:SetUpdatePolicy{shadow_update_mode = "on_move"}
+	runoff.SetHeightMap(weather.runoff_map)
+
+	event.AddListener("Update", "weather_runoff", function()
+		weather.runoff_map:SetEnabled(runoff.IsActive())
+
+		if not weather.runoff_map.enabled then return end
+
+		local camera = render3d.GetCamera():GetPosition()
+		local _, _, center_x, center_z = runoff.GetOrigin(camera)
+		local step = runoff.CELL * runoff.SNAP
+		weather.runoff_caster.transform:SetPosition(Vec3(center_x, math.floor(camera.y / step + 0.5) * step, center_z))
+	end)
+
 	weather.UpdateSky()
 
 	event.AddListener("ViewScaleChanged", "weather_shelter", function(scale)

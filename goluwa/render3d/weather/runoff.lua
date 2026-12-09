@@ -1,0 +1,488 @@
+local ffi = require("ffi")
+local render = import("goluwa/render/render.lua")
+local render3d = import("goluwa/render3d/render3d.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local gpu_timing = import("goluwa/render/gpu_timing.lua")
+local pvars = import("goluwa/cli/pvars.lua")
+local system = import("goluwa/system.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local wind_field = import("goluwa/render3d/sky/wind_field.lua")
+local runoff = {}
+-- the water rain leaves on the ground around the camera, run downhill over the surfaces seen from straight above (the
+-- runoff height map) by a shallow water model of pipes between cells: it gathers in low spots, along curbs and at the
+-- foot of walls, pours off roofs and edges and soaks away slowly
+runoff.SIZE = 512
+runoff.CELL = 0.125
+runoff.SNAP = 16
+-- the longest step the pipes stay stable at with centimetres of water
+runoff.MAX_STEP = 0.08
+runoff.GROUP = 8
+-- how fast the flow between cells dies away without a slope to drive it, per second
+runoff.FRICTION = 4
+-- loss to drains, the ground and the air, metres per second of water depth (5 mm/h): lighter rain only wets the ground
+runoff.LOSS = 5 / 3600000
+-- a few centimetres of relief no flat surface is free of, so water on a flat plane gathers into puddles
+runoff.RELIEF = 0.02
+runoff.RELIEF_SCALE = 2.5
+-- the water shown and what the height map must cover
+runoff.HEIGHT_MAP_SIZE = 1024
+runoff.HEIGHT_MAP_DEPTH = 300
+pvars.StartGroup("Environment", "Precipitation", {store = false, prefix = "rain_"})
+local enabled = pvars.Setup2{
+	key = "rain_runoff",
+	default = true,
+	help = "simulate the water rain leaves on the ground around the camera, running downhill over the surfaces seen from above into puddles, along curbs and off edges",
+}
+local speed = pvars.Setup2{
+	key = "rain_runoff_speed",
+	default = 30,
+	help = "how many seconds of rain and runoff pass per second, since real rain takes many minutes to gather into puddles",
+	callback = function(value)
+		assert(value > 0, "rain_runoff_speed must be above 0")
+	end,
+}
+pvars.EndGroup()
+runoff.height_map = nil
+runoff.wetness = 0
+local state
+
+function runoff.SetHeightMap(map)
+	runoff.height_map = map
+end
+
+-- the wetness the weather sets: with no rain and no wetness there is no water to keep, so the runoff stops and starts dry
+function runoff.SetWetness(wetness)
+	runoff.wetness = wetness
+end
+
+function runoff.IsActive()
+	return enabled:Get() and
+		atmosphere.IsEnabled() and
+		runoff.height_map ~= nil and
+		(
+			atmosphere.rain_rate > 0 or
+			runoff.wetness > 0
+		)
+end
+
+-- the snapped corner of the grid around a position and the map's centre
+function runoff.GetOrigin(position)
+	local step = runoff.CELL * runoff.SNAP
+	local half = runoff.SIZE * runoff.CELL / 2
+	local x = math.floor(position.x / step + 0.5) * step - half
+	local z = math.floor(position.z / step + 0.5) * step - half
+	return x, z, x + half, z + half
+end
+
+local COMMON_GLSL = wind_field.GetGLSL() .. atmosphere.GetRainGLSL(
+		"runoff_",
+		"1.0",
+		"compute.rain_top",
+		"compute.rain_map",
+		"compute.rain_rect"
+	) .. atmosphere.GetRainMotionGLSL("runoff_", "compute.wind.xyz", "compute.wind_time", "compute.camera_point.xyz") .. [[
+	#define SIZE ]] .. runoff.SIZE .. [[
+
+	#define CELL ]] .. string.format("%.6f", runoff.CELL) .. [[
+
+	struct RunoffCell {
+		float depth;
+		float ground;
+		vec2 velocity;
+	};
+
+	layout(buffer_reference, scalar) buffer RunoffCells { RunoffCell c[]; };
+	layout(buffer_reference, scalar) buffer RunoffFlux { vec4 f[]; };
+
+	uint cell_index(ivec2 p) {
+		return uint(p.y * SIZE + p.x);
+	}
+
+	bool inside(ivec2 p) {
+		return all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, ivec2(SIZE)));
+	}
+]]
+local GROUND_GLSL = [[
+	// the top surface under a cell from the height map, or -1e30 where the map saw nothing
+	float height_map_ground(vec2 xz) {
+		mat4 m = compute.height_matrix;
+		vec4 p = m * vec4(xz.x, 0.0, xz.y, 1.0);
+		vec2 uv = p.xy / p.w * 0.5 + 0.5;
+
+		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return -1e30;
+
+		ivec2 size = textureSize(TEXTURE(compute.height_texture), 0);
+		float stored = texelFetch(TEXTURE(compute.height_texture), min(ivec2(uv * vec2(size)), size - 1), 0).r;
+
+		if (stored <= 0.0 || stored >= 1.0) return -1e30;
+
+		// straight down, so depth changes with height alone
+		return (stored - m[3].z) / m[1].z;
+	}
+]]
+
+local function build_pipeline(name, body)
+	return EasyPipelineCompute.New{
+		Name = "rain_runoff_" .. name,
+		DescriptorSetCount = math.max(render.GetSwapchainImageCount() or 1, 1) + 1,
+		LocalSize = {x = runoff.GROUP, y = runoff.GROUP, z = 1},
+		Block = {
+			{"cells", "uint64_t"},
+			{"previous", "uint64_t"},
+			{"flux", "uint64_t"},
+			{"height_matrix", "mat4"},
+			{"rain_rect", "vec4"},
+			{"wind", "vec4"},
+			{"camera_point", "vec4"},
+			{"origin", "vec2"},
+			{"shift_x", "int"},
+			{"shift_z", "int"},
+			{"wind_time", "float"},
+			{"dt", "float"},
+			{"rain", "float"},
+			{"loss", "float"},
+			{"rain_top", "float"},
+			{"height_texture", "int"},
+			{"rain_map", "int"},
+		},
+		Write = function(self, block)
+			local p = state.params
+			block.cells, block.previous, block.flux = p.cells, p.previous or 0, p.flux
+			block.shift_x, block.shift_z = p.shift[0], p.shift[1]
+			block.origin[0], block.origin[1] = p.origin[0], p.origin[1]
+			block.dt, block.rain, block.loss = p.dt, p.rain, p.loss
+			block.height_texture = p.height_texture
+			ffi.copy(block.height_matrix, p.height_matrix, 64)
+			block.rain_map = p.rain_map
+			ffi.copy(block.rain_rect, p.rain_rect, 16)
+			block.rain_top = p.rain_top
+			ffi.copy(block.wind, p.wind, 12)
+			block.wind_time = p.wind_time
+			ffi.copy(block.camera_point, p.camera_point, 12)
+			return block
+		end,
+		Shader = COMMON_GLSL .. GROUND_GLSL .. body,
+	}
+end
+
+local function get_state()
+	if state then return state end
+
+	local count = runoff.SIZE * runoff.SIZE
+
+	local function buffer(stride, label)
+		return render.CreateBuffer{
+			byte_size = count * stride,
+			buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+			memory_property = {"device_local"},
+			label = label,
+		}
+	end
+
+	state = {
+		cells = {buffer(16, "runoff cells a"), buffer(16, "runoff cells b")},
+		flux = buffer(16, "runoff flux"),
+		current = 1,
+		params = {
+			shift = ffi.new("int[2]"),
+			origin = ffi.new("float[2]"),
+			height_matrix = ffi.new("float[16]"),
+			rain_rect = ffi.new("float[4]"),
+			wind = ffi.new("float[3]"),
+			camera_point = ffi.new("float[3]"),
+		},
+		cleared = false,
+	}
+	-- a cell's ground, the water it gains from the rain and loses, its velocity from the flux through it
+	state.shift_pipeline = build_pipeline(
+		"shift",
+		[[
+		void main() {
+			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+
+			if (!inside(p)) return;
+
+			ivec2 from = p + ivec2(compute.shift_x, compute.shift_z);
+			RunoffCells cells = RunoffCells(compute.cells);
+			cells.c[cell_index(p)] = inside(from) ? RunoffCells(compute.previous).c[cell_index(from)] : RunoffCell(0.0, -1e30, vec2(0.0));
+			RunoffFlux(compute.flux).f[cell_index(p)] = vec4(0.0);
+		}
+	]]
+	)
+	state.source_pipeline = build_pipeline(
+		"source",
+		[[
+		float relief(vec2 xz) {
+			return wind_field_noise(vec3(xz / ]] .. string.format("%.3f", runoff.RELIEF_SCALE) .. [[, 7.3)).x * ]] .. string.format("%.4f", runoff.RELIEF) .. [[;
+		}
+
+		void main() {
+			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+
+			if (!inside(p)) return;
+
+			RunoffCells cells = RunoffCells(compute.cells);
+			uint i = cell_index(p);
+			RunoffCell c = cells.c[i];
+			vec2 xz = compute.origin + (vec2(p) + 0.5) * CELL;
+			float ground = height_map_ground(xz);
+			ground = ground > -1e29 ? ground + relief(xz) : ground;
+
+			// the rain falling on this cell, at its local rate, less what soaks away
+			if (ground > -1e29) {
+				vec3 point = vec3(xz.x * ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[, ]] .. string.format("%.9g", atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT) .. [[ + ground * ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[, xz.y * ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[);
+				c.depth = max(c.depth + compute.dt * (compute.rain * runoff_rain_column(point).x * runoff_rain_motion(point) - compute.loss), 0.0);
+			} else {
+				c.depth = 0.0;
+			}
+
+			c.ground = ground;
+			cells.c[i] = c;
+		}
+	]]
+	)
+	-- the flux through the pipes to each neighbour, from the difference of their water levels; only reads the cells
+	state.flux_pipeline = build_pipeline(
+		"flux",
+		[[
+		const float G = 9.81;
+		float FRICTION = exp(-compute.dt * ]] .. string.format("%.2f", runoff.FRICTION) .. [[);
+
+		void main() {
+			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+
+			if (!inside(p)) return;
+
+			RunoffCells cells = RunoffCells(compute.cells);
+			uint i = cell_index(p);
+			RunoffCell c = cells.c[i];
+			float level = c.ground + c.depth;
+			const ivec2 OFFSETS[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
+			vec4 flux = RunoffFlux(compute.flux).f[i];
+			vec4 out_flux;
+
+			for (int k = 0; k < 4; k++) {
+				ivec2 q = p + OFFSETS[k];
+				// past the grid's edge, and where the map saw nothing, the water drains away
+				float other = level - 1.0;
+				float other_depth = 0.0;
+
+				if (inside(q)) {
+					RunoffCell n = cells.c[cell_index(q)];
+
+					if (n.ground > -1e29) {
+						other = n.ground + n.depth;
+						other_depth = n.depth;
+					}
+				}
+
+				// the pipe is as deep as the water in it, so a film millimetres thin flows slowly and stays stable
+				float area = CELL * max(0.5 * (c.depth + other_depth), 1e-4);
+
+				// a film of water millimetres deep is held back by the ground far more than it is carried by its own
+				// momentum; little friction leaves the pipes ringing between neighbouring cells in a checkerboard
+				out_flux[k] = max(flux[k] * FRICTION + compute.dt * G * area * (level - other) / CELL, 0.0);
+			}
+
+			float total = out_flux.x + out_flux.y + out_flux.z + out_flux.w;
+			// a cell cannot give away more water than it holds
+			out_flux *= total > 0.0 ? min(1.0, c.depth * CELL * CELL / (total * compute.dt)) : 0.0;
+			RunoffFlux(compute.flux).f[i] = out_flux;
+		}
+	]]
+	)
+	state.water_pipeline = build_pipeline(
+		"water",
+		[[
+		void main() {
+			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+
+			if (!inside(p)) return;
+
+			RunoffCells cells = RunoffCells(compute.cells);
+			RunoffFlux flux = RunoffFlux(compute.flux);
+			uint i = cell_index(p);
+			RunoffCell c = cells.c[i];
+			vec4 out_flux = flux.f[i];
+			// what flows in from each neighbour is its flux toward this cell
+			float from_left = p.x > 0 ? flux.f[cell_index(p + ivec2(-1, 0))].y : 0.0;
+			float from_right = p.x < SIZE - 1 ? flux.f[cell_index(p + ivec2(1, 0))].x : 0.0;
+			float from_down = p.y > 0 ? flux.f[cell_index(p + ivec2(0, -1))].w : 0.0;
+			float from_up = p.y < SIZE - 1 ? flux.f[cell_index(p + ivec2(0, 1))].z : 0.0;
+			float before = c.depth;
+			c.depth = max(c.depth + compute.dt * (from_left + from_right + from_down + from_up - out_flux.x - out_flux.y - out_flux.z - out_flux.w) / (CELL * CELL), 0.0);
+			float mean = max(0.5 * (before + c.depth), 1e-4);
+			c.velocity = vec2(from_left - out_flux.x + out_flux.y - from_right, from_down - out_flux.z + out_flux.w - from_up) * 0.5 / (CELL * mean);
+			cells.c[i] = c;
+		}
+	]]
+	)
+	return state
+end
+
+function runoff.Update(cmd)
+	if not runoff.IsActive() then
+		if state then
+			state.cleared = false
+			state.ready = false
+			state.origin_x = nil
+		end
+
+		return
+	end
+
+	local map = runoff.height_map
+
+	if not (map:IsEnabled() and map:IsCascadeSampleable(1)) then return end
+
+	local s = get_state()
+	local p = s.params
+	local camera = render3d.GetCamera():GetPosition()
+	local x, z = runoff.GetOrigin(camera)
+	local shift_x, shift_z = 0, 0
+
+	if s.origin_x then
+		shift_x = math.floor((x - s.origin_x) / runoff.CELL + 0.5)
+		shift_z = math.floor((z - s.origin_z) / runoff.CELL + 0.5)
+	end
+
+	s.origin_x, s.origin_z = x, z
+	p.origin[0], p.origin[1] = x, z
+	p.shift[0], p.shift[1] = shift_x, shift_z
+	local total = math.min(system.GetFrameTime(), 1 / 20) * speed:Get()
+	local substeps = math.ceil(total / runoff.MAX_STEP)
+	p.dt = total / substeps
+	p.rain = atmosphere.rain_rate / 3600000
+	p.loss = runoff.LOSS
+	map:GetLightSpaceMatrix(1):CopyToFloatPointer(p.height_matrix)
+	local rain_map = atmosphere.GetRainMap()
+	p.rain_map = rain_map and s.source_pipeline:GetTextureIndex(rain_map.texture) or -1
+	p.rain_rect[0] = rain_map and rain_map.min_x or 0
+	p.rain_rect[1] = rain_map and rain_map.min_z or 0
+	p.rain_rect[2] = rain_map and rain_map.inv_size or 0
+	p.rain_rect[3] = rain_map and rain_map.mean or 1
+	p.rain_top = atmosphere.GetPrecipitationTopAltitude()
+	local wind = atmosphere.GetWind()
+	p.wind[0], p.wind[1], p.wind[2] = wind.x, wind.y, wind.z
+	p.wind_time = atmosphere.GetWindTime()
+	p.camera_point[0] = camera.x * atmosphere.METERS_TO_UNITS
+	p.camera_point[1] = atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT + camera.y * atmosphere.METERS_TO_UNITS
+	p.camera_point[2] = camera.z * atmosphere.METERS_TO_UNITS
+	local slot = (
+			(
+				render.GetCurrentFrame() or
+				1
+			) - 1
+		) % math.max(render.GetSwapchainImageCount() or 1, 1) + 1
+	local groups = runoff.SIZE / runoff.GROUP
+	local height_texture = map:GetDepthTexture(1)
+	gpu_timing.BeginScope(cmd, "rain_runoff", "lighting")
+
+	if not s.cleared then
+		for _, buffer in ipairs{s.cells[1], s.cells[2], s.flux} do
+			cmd:FillBuffer(buffer, 0, buffer:GetSize(), 0)
+		end
+
+		s.cleared = true
+	end
+
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+
+	if shift_x ~= 0 or shift_z ~= 0 then
+		p.previous = s.cells[s.current]:GetDeviceAddress()
+		s.current = 3 - s.current
+		p.cells = s.cells[s.current]:GetDeviceAddress()
+		p.flux = s.flux:GetDeviceAddress()
+		p.height_texture = s.shift_pipeline:GetTextureIndex(height_texture)
+		s.shift_pipeline:Dispatch(cmd, groups, groups, 1, slot)
+		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
+	end
+
+	p.cells = s.cells[s.current]:GetDeviceAddress()
+	p.flux = s.flux:GetDeviceAddress()
+
+	for _ = 1, substeps do
+		p.height_texture = s.source_pipeline:GetTextureIndex(height_texture)
+		s.source_pipeline:Dispatch(cmd, groups, groups, 1, slot)
+		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
+		s.flux_pipeline:Dispatch(cmd, groups, groups, 1, slot)
+		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
+		s.water_pipeline:Dispatch(cmd, groups, groups, 1, slot)
+		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
+	end
+
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+	gpu_timing.EndScope(cmd, "rain_runoff")
+	s.ready = true
+end
+
+runoff.block = {
+	{"runoff_cells", "uint64_t"},
+	{"runoff_origin", "vec4"},
+}
+
+function runoff.WriteBlock(block)
+	local s = state
+
+	if not (s and s.ready and runoff.IsActive()) then
+		block.runoff_cells = 0
+		return block
+	end
+
+	block.runoff_cells = s.cells[s.current]:GetDeviceAddress()
+	block.runoff_origin[0] = s.origin_x
+	block.runoff_origin[1] = s.origin_z
+	block.runoff_origin[2] = runoff.CELL
+	block.runoff_origin[3] = runoff.SIZE
+	return block
+end
+
+-- the water at a world position from the runoff, x its depth in metres and yz its velocity, where the surface is the top
+-- one the rain reaches (not under a roof); zero elsewhere
+function runoff.GetGLSL(block_name)
+	return (
+		[[
+		struct RunoffSample {
+			float depth;
+			float ground;
+			vec2 velocity;
+		};
+
+		layout(buffer_reference, scalar) readonly buffer RunoffSamples { RunoffSample c[]; };
+
+		vec3 get_runoff_water(vec3 world_pos) {
+			if (BLOCK.runoff_cells == 0ul) return vec3(0.0);
+
+			int size = int(BLOCK.runoff_origin.w);
+			vec2 g = (world_pos.xz - BLOCK.runoff_origin.xy) / BLOCK.runoff_origin.z - 0.5;
+			ivec2 base = ivec2(floor(g));
+			vec2 f = g - vec2(base);
+
+			if (any(lessThan(base, ivec2(0))) || any(greaterThanEqual(base, ivec2(size - 1)))) return vec3(0.0);
+
+			RunoffSamples cells = RunoffSamples(BLOCK.runoff_cells);
+			vec3 sum = vec3(0.0);
+			float weight = 0.0;
+
+			for (int k = 0; k < 4; k++) {
+				ivec2 q = base + ivec2(k & 1, k >> 1);
+				RunoffSample c = cells.c[q.y * size + q.x];
+				float w = ((k & 1) != 0 ? f.x : 1.0 - f.x) * ((k >> 1) != 0 ? f.y : 1.0 - f.y);
+
+				// a cell whose ground is not this surface (a roof above it, or a floor below) adds nothing
+				if (abs(c.ground - world_pos.y) > 0.15) continue;
+
+				sum += vec3(c.depth, c.velocity) * w;
+				weight += w;
+			}
+
+			return sum;
+		}
+	]]
+	):gsub("BLOCK%.", block_name .. "."),
+	nil
+end
+
+if HOTRELOAD then state = nil end
+
+return runoff

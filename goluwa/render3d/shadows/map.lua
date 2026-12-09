@@ -1685,7 +1685,12 @@ local shadows = pvars.Setup2{
 pvars.EndGroup()
 
 function ShadowMap:IsEnabled()
-	return self.enabled and (self.role == "shelter" or shadows:Get())
+	return self.enabled and
+		(
+			self.role == "shelter" or
+			self.role == "runoff" or
+			shadows:Get()
+		)
 end
 
 function ShadowMap:SetEnabled(enabled)
