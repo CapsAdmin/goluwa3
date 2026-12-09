@@ -3,44 +3,52 @@ local DECAY_TIME = 90
 local FLOW_RATE = 0.3
 local FLOW_SHARE = 0.25
 local BURN_OFF = 0.6
+
+local function f(v)
+	return string.format("%.6f", v)
+end
+
 return {
 	name = "poison",
 	channels = {"poison"},
-	Init = function(cell)
-		cell.poison_volume = 0
-	end,
-	Apply = function(sim, cell, amount)
-		cell.poison = math.min(math.max(cell.poison, amount), 1)
-		cell.poison_volume = cell.poison_volume + amount
-	end,
-	Step = function(sim, cell, dt)
-		local poison = cell.poison
+	state = {"poison_volume"},
+	inbox = {poison = "max", poison_volume = "add"},
+	apply = [[
+		c.poison = min(max(c.poison, amount), 1.0);
+		c.poison_volume += amount;
+	]],
+	receive = [[
+		c.poison_volume += m.poison_volume;
+		c.poison = min(max(c.poison, m.poison), 1.0);
+	]],
+	step = [[
+		float poison = c.poison;
 
-		if poison <= 0 then return false end
+		if (poison <= 0.0) return false;
 
-		poison = poison - dt / DECAY_TIME - cell.heat * BURN_OFF * dt
+		poison -= dt / ]] .. f(DECAY_TIME) .. [[ + c.heat * ]] .. f(BURN_OFF) .. [[ * dt;
 
-		if cell.poison_volume > 0.3 and math.random() < dt * FLOW_RATE then
-			local tx, ty, tz = sim.RandomTangent(cell, 0, -1.5, 0)
-			local neighbor = sim.Reach(cell, tx, ty, tz)
+		if (c.poison_volume > 0.3 && sim_random() < dt * ]] .. f(FLOW_RATE) .. [[) {
+			int neighbor = sim_reach(c, sim_random_tangent(c, vec3(0.0, -1.5, 0.0)));
 
-			if neighbor and neighbor.py <= cell.py + 0.05 and neighbor.poison < poison then
-				local moved = cell.poison_volume * FLOW_SHARE
-				cell.poison_volume = cell.poison_volume - moved
-				neighbor.poison_volume = neighbor.poison_volume + moved
-				neighbor.poison = math.min(math.max(neighbor.poison, poison * 0.85), 1)
-				sim.Activate(neighbor)
-				sim.Touch(neighbor)
-			end
-		end
+			if (neighbor >= 0) {
+				SurfaceCell n = sim_load(uint(neighbor));
 
-		cell.poison = math.max(poison, 0)
-		sim.Touch(cell)
-		return cell.poison > 0
-	end,
-	Site = function(cell)
-		return math.smoothstep(0.1, 0.6, cell.poison) * (1 + cell.heat * 3), 0, 0, 0
-	end,
+				if (n.position.y <= c.position.y + 0.05 && n.poison < poison) {
+					float moved = c.poison_volume * ]] .. f(FLOW_SHARE) .. [[;
+					c.poison_volume -= moved;
+					send_poison_volume(neighbor, moved);
+					send_poison(neighbor, poison * 0.85);
+				}
+			}
+		}
+
+		c.poison = max(poison, 0.0);
+		return c.poison > 0.0;
+	]],
+	site = [[
+		return vec4(smoothstep(0.1, 0.6, c.poison) * (1.0 + c.heat * 3.0), 0.0, 0.0, 0.0);
+	]],
 	particles = {
 		{
 			Name = "gas",

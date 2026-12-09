@@ -37,6 +37,7 @@ local draw_block = {
 		{"depth_tex", "int"},
 		{"noise_tex", "int"},
 		{"sites", "uint64_t"},
+		{"site_header", "uint64_t"},
 		{"time", "float"},
 		{"wind", "vec3"},
 		{
@@ -60,6 +61,7 @@ local draw_block = {
 		block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 		block.noise_tex = self:GetTextureIndex(surface_conditions.GetNoiseTexture())
 		block.sites = surface_conditions.GetSitesAddress()
+		block.site_header = surface_conditions.GetSiteHeaderAddress()
 		block.time = surface_conditions.GetTime()
 		atmosphere.GetWind():CopyToFloatPointer(block.wind)
 
@@ -93,11 +95,27 @@ local vertex_outputs = {
 	{"fade", "float"},
 }
 
+-- sites lie in a range per kind; every kind with sheets up to the last one that has sites is drawn over its whole
+-- range, and the vertex stage drops the sites past the count the last step wrote
+function sheets.GetInstanceCount()
+	local last = -1
+
+	for _, kind in ipairs(kinds) do
+		if kind.sheet then
+			local _, count = surface_conditions.GetKindSites(kind)
+
+			if count > 0 then last = kind.index end
+		end
+	end
+
+	return (last + 1) * surface_conditions.SITES_PER_KIND * sheets.PER_SITE
+end
+
 function sheets.Draw(pipeline, cmd)
 	if not pipeline then return end
 
 	pipeline:UploadConstants()
-	cmd:Draw(4, surface_conditions.GetSiteCount() * sheets.PER_SITE, 0, 0)
+	cmd:Draw(4, sheets.GetInstanceCount(), 0, 0)
 end
 
 function sheets.BuildPasses()
@@ -126,10 +144,11 @@ function sheets.BuildPasses()
 					void main() {
 						uint site_index = uint(gl_InstanceIndex) / ]] .. sheets.PER_SITE .. [[u;
 						uint sheet = uint(gl_InstanceIndex) % ]] .. sheets.PER_SITE .. [[u;
-						SurfaceConditionSite site = SurfaceConditionSites(sheet_draw.sites).s[site_index];
-						uint kind = site.kind_seed & 15u;
+						uint kind = site_index / SURFACE_CONDITION_SITES_PER_KIND;
 						sheet_kinds_t k = sheet_draw.sheet_kinds[kind];
-						float value = site.values[k.value_index];
+						bool live = site_index % SURFACE_CONDITION_SITES_PER_KIND < surface_condition_site_count(sheet_draw.site_header, kind);
+						SurfaceConditionSite site = SurfaceConditionSites(sheet_draw.sites).s[live ? site_index : 0u];
+						float value = live ? site.values[k.value_index] : 0.0;
 
 						if (sheet >= uint(k.count) || value <= 0.002) {
 							gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

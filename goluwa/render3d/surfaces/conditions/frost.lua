@@ -7,55 +7,54 @@ local GROW_RATE = 0.8
 local SPREAD_RATE = 0.6
 local SPREAD_FALLOFF = 0.82
 local MELT_RATE = 0.0015
+
+local function f(v)
+	return string.format("%.6f", v)
+end
+
 return {
 	name = "frost",
 	channels = {"frost"},
-	Init = function(cell)
-		cell.frost_target = 0
-	end,
-	Apply = function(sim, cell, amount)
-		cell.frost_target = math.min(math.max(cell.frost_target, amount), 1)
-		cell.frost = math.max(cell.frost, amount * 0.25)
-	end,
-	Step = function(sim, cell, dt)
-		local frost = cell.frost
+	state = {"frost_target"},
+	inbox = {frost_target = "max"},
+	apply = [[
+		c.frost_target = min(max(c.frost_target, amount), 1.0);
+		c.frost = max(c.frost, amount * 0.25);
+	]],
+	receive = [[
+		c.frost_target = max(c.frost_target, m.frost_target);
+	]],
+	step = [[
+		float frost = c.frost;
 
-		if frost <= 0 and cell.frost_target <= 0 then return false end
+		if (frost <= 0.0 && c.frost_target <= 0.0) return false;
 
-		local melt = math.max(sim.temperature, 0) * MELT_RATE + cell.heat * 1.5
+		float melt = max(sim_temperature, 0.0) * ]] .. f(MELT_RATE) .. [[ + c.heat * 1.5;
 
-		if cell.frost_target > 0 then
-			frost = frost + (cell.frost_target - frost) * math.min(dt * GROW_RATE, 1)
+		if (c.frost_target > 0.0) {
+			frost += (c.frost_target - frost) * min(dt * ]] .. f(GROW_RATE) .. [[, 1.0);
 
-			if cell.frost_target > 0.15 and math.random() < dt * SPREAD_RATE then
-				local tx, ty, tz = sim.RandomTangent(cell, 0, 0, 0)
-				local neighbor = sim.Reach(cell, tx, ty, tz)
+			if (c.frost_target > 0.15 && sim_random() < dt * ]] .. f(SPREAD_RATE) .. [[) {
+				int neighbor = sim_reach(c, sim_random_tangent(c, vec3(0.0)));
 
-				if neighbor and neighbor.frost_target < cell.frost_target * SPREAD_FALLOFF then
-					neighbor.frost_target = cell.frost_target * SPREAD_FALLOFF
-					sim.Activate(neighbor)
-				end
-			end
+				if (neighbor >= 0) send_frost_target(neighbor, c.frost_target * ]] .. f(SPREAD_FALLOFF) .. [[);
+			}
 
-			cell.frost_target = math.max(cell.frost_target - melt * dt, 0)
-		end
+			c.frost_target = max(c.frost_target - melt * dt, 0.0);
+		}
 
-		if melt > 0 and frost > 0 then
-			local melted = math.min(frost, melt * dt)
-			frost = frost - melted
-			cell.wet = math.min(cell.wet + melted * 1.5, 1)
-		end
+		if (melt > 0.0 && frost > 0.0) {
+			float melted = min(frost, melt * dt);
+			frost -= melted;
+			c.wet = min(c.wet + melted * 1.5, 1.0);
+		}
 
-		cell.frost = frost
-		sim.Touch(cell)
-		return frost > 0 or cell.frost_target > 0
-	end,
-	Site = function(cell)
-		return math.smoothstep(0.3, 0.9, cell.frost) * (cell.frost_target > 0 and 1 or 0.3),
-		0,
-		0,
-		0
-	end,
+		c.frost = frost;
+		return frost > 0.0 || c.frost_target > 0.0;
+	]],
+	site = [[
+		return vec4(smoothstep(0.3, 0.9, c.frost) * (c.frost_target > 0.0 ? 1.0 : 0.3), 0.0, 0.0, 0.0);
+	]],
 	particles = {
 		{
 			Name = "mist",

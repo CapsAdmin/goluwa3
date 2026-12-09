@@ -14,106 +14,100 @@ local FLAME_HEIGHT = 1.5
 local WIND_BIAS = 0.25
 local CLIMB_BIAS = 0.9
 
-local function flame(cell)
-	return math.smoothstep(0.15, 0.55, cell.heat) * math.smoothstep(0, 0.06, cell.fuel)
-end
-
-local function ignite(sim, cell, amount)
-	local damp = math.max(cell.wet, cell.frost, sim.GetWeatherWetness(cell))
-	cell.ignition = cell.ignition + amount * (
-			0.15 + cell.flammability
-		) * (
-			cell.thin and
-			3 or
-			1
-		) * (
-			1 - damp
-		)
+local function f(v)
+	return string.format("%.6f", v)
 end
 
 return {
 	name = "fire",
 	channels = {"heat", "burnt"},
-	Init = function(cell)
-		cell.fuel = cell.flammability
-		cell.ignition = 0
-	end,
-	Apply = function(sim, cell, amount)
-		cell.fuel = math.max(cell.fuel, amount * 0.35)
-		cell.ignition = cell.ignition + amount * 2
-		cell.heat = math.max(cell.heat, amount * 0.3)
-	end,
-	Step = function(sim, cell, dt)
-		local heat = cell.heat
-		local fuel = cell.fuel
+	state = {"fuel", "ignition"},
+	inbox = {ignite = "add"},
+	init = [[
+		c.fuel = c.flammability;
+	]],
+	apply = [[
+		c.fuel = max(c.fuel, amount * 0.35);
+		c.ignition += amount * 2.0;
+		c.heat = max(c.heat, amount * 0.3);
+	]],
+	-- heat from burning neighbours, scaled by how readily this cell takes it
+	receive = [[
+		if (m.ignite > 0.0) {
+			float damp = max(max(c.wet, c.frost), sim_weather_wetness(c));
+			c.ignition += m.ignite * (0.15 + c.flammability) * (c.thin ? 3.0 : 1.0) * (1.0 - damp);
+		}
+	]],
+	step = [[
+		float heat = c.heat;
+		float fuel = c.fuel;
 
-		if cell.ignition >= 1 and fuel > 0.02 and heat < 0.1 then heat = 0.1 end
+		if (c.ignition >= 1.0 && fuel > 0.02 && heat < 0.1) heat = 0.1;
 
-		cell.ignition = math.max(cell.ignition - IGNITION_COOLING * dt, 0)
+		c.ignition = max(c.ignition - ]] .. f(IGNITION_COOLING) .. [[ * dt, 0.0);
 
-		if heat <= 0 then
-			cell.ignition = math.min(cell.ignition, 1)
-			return cell.ignition > 0
-		end
+		if (heat <= 0.0) {
+			c.ignition = min(c.ignition, 1.0);
+			return c.ignition > 0.0;
+		}
 
-		local speed = cell.thin and THIN_SPEED or 1
+		float speed = c.thin ? ]] .. f(THIN_SPEED) .. [[ : 1.0;
 
-		if cell.frost > 0 then
-			cell.frost = math.max(cell.frost - heat * dt * 1.5, 0)
-			cell.wet = math.min(cell.wet + heat * dt * 1.2, 1)
-			heat = heat - cell.frost * dt * 2
-		end
+		if (c.frost > 0.0) {
+			c.frost = max(c.frost - heat * dt * 1.5, 0.0);
+			c.wet = min(c.wet + heat * dt * 1.2, 1.0);
+			heat -= c.frost * dt * 2.0;
+		}
 
-		if cell.wet > 0 then
-			cell.wet = math.max(cell.wet - heat * dt * 0.4, 0)
-			heat = heat - cell.wet * dt * 0.6
-		end
+		if (c.wet > 0.0) {
+			c.wet = max(c.wet - heat * dt * 0.4, 0.0);
+			heat -= c.wet * dt * 0.6;
+		}
 
-		if fuel > 0 then
-			local target = math.min(1, 0.25 + fuel * 2.5)
-			heat = heat + (target - heat) * math.min(dt * GROW_RATE * speed, 1)
-			cell.fuel = math.max(fuel - dt * heat * speed / BURN_TIME, 0)
-			cell.burnt = math.min(cell.burnt + dt * heat * speed / CHAR_TIME, 1)
-		else
-			heat = heat - dt * speed / SMOLDER_TIME
-		end
+		if (fuel > 0.0) {
+			float target = min(1.0, 0.25 + fuel * 2.5);
+			heat += (target - heat) * min(dt * ]] .. f(GROW_RATE) .. [[ * speed, 1.0);
+			c.fuel = max(fuel - dt * heat * speed / ]] .. f(BURN_TIME) .. [[, 0.0);
+			c.burnt = min(c.burnt + dt * heat * speed / ]] .. f(CHAR_TIME) .. [[, 1.0);
+		} else {
+			heat -= dt * speed / ]] .. f(SMOLDER_TIME) .. [[;
+		}
 
-		heat = math.clamp(heat, 0, 1)
-		cell.heat = heat
-		sim.Touch(cell)
+		heat = clamp(heat, 0.0, 1.0);
+		c.heat = heat;
 
-		if heat > 0.2 and fuel > 0 then
-			local wind = sim.wind
-			local up = math.abs(cell.ny) < 0.7 and CLIMB_BIAS or 0
+		if (heat > 0.2 && fuel > 0.0) {
+			float up = abs(c.normal.y) < 0.7 ? ]] .. f(CLIMB_BIAS) .. [[ : 0.0;
+			int reaches = sim_random() < heat ? 2 : 1;
 
-			for _ = 1, math.random() < heat and 2 or 1 do
-				local tx, ty, tz = sim.RandomTangent(cell, wind.x * WIND_BIAS, up, wind.z * WIND_BIAS)
-				local neighbor = sim.Reach(cell, tx, ty, tz)
+			for (int k = 0; k < reaches; k++) {
+				vec3 t = sim_random_tangent(c, vec3(sim_wind.x * ]] .. f(WIND_BIAS) .. [[, up, sim_wind.z * ]] .. f(WIND_BIAS) .. [[));
+				int neighbor = sim_reach(c, t);
 
-				if neighbor then
-					ignite(sim, neighbor, heat * SPREAD * (1 + math.max(ty, 0)))
-					sim.Activate(neighbor)
-				end
-			end
+				if (neighbor >= 0) send_ignite(neighbor, heat * ]] .. f(SPREAD) .. [[ * (1.0 + max(t.y, 0.0)));
+			}
 
-			if math.random() < heat * 0.4 then
-				local above = sim.Above(cell, FLAME_HEIGHT * heat)
+			if (sim_random() < heat * 0.4) {
+				int above = sim_above(c, ]] .. f(FLAME_HEIGHT) .. [[ * heat);
 
-				if above then
-					ignite(sim, above, heat * CONVECTION)
-					sim.Activate(above)
-				end
-			end
-		end
+				if (above >= 0) send_ignite(above, heat * ]] .. f(CONVECTION) .. [[);
+			}
+		}
 
-		return heat > 0 or cell.ignition > 0
-	end,
-	Site = function(cell)
-		local f = flame(cell)
-		return f, cell.heat * (1 - f * 0.4), f * 0.8 + cell.heat * 0.05, 0
-	end,
-	LightPower = flame,
-	light = {color = Color(1, 0.5, 0.18, 1), lumen = 300, height = 0.7, flicker = 0.3},
+		return heat > 0.0 || c.ignition > 0.0;
+	]],
+	-- flame, smoke and embers
+	site = [[
+		float flame = smoothstep(0.15, 0.55, c.heat) * smoothstep(0.0, 0.06, c.fuel);
+		return vec4(flame, c.heat * (1.0 - flame * 0.4), flame * 0.8 + c.heat * 0.05, 0.0);
+	]],
+	light = {
+		color = Color(1, 0.5, 0.18, 1),
+		lumen = 300,
+		height = 0.7,
+		flicker = 0.3,
+		value = 0,
+	},
 	sheet = {
 		Count = 2,
 		Height = 1.7,

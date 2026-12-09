@@ -47,6 +47,7 @@ surface_condition_particles.system = particles.Register{
 	end,
 	block = {
 		{"sites", "uint64_t"},
+		{"site_header", "uint64_t"},
 		{
 			"se_emitters",
 			{
@@ -66,6 +67,7 @@ surface_condition_particles.system = particles.Register{
 				{"glow", "float"},
 				{"sparkle", "float"},
 				{"value_index", "int"},
+				{"site_kind", "int"},
 				{"site_first", "int"},
 				{"site_count", "int"},
 				{"first", "int"},
@@ -82,6 +84,7 @@ surface_condition_particles.system = particles.Register{
 	WriteBlock = function(self, block)
 		local dt = particles.GetStepTime()
 		block.sites = surface_conditions.GetSitesAddress()
+		block.site_header = surface_conditions.GetSiteHeaderAddress()
 
 		for i, emitter in ipairs(emitters) do
 			local def = emitter.def
@@ -103,6 +106,7 @@ surface_condition_particles.system = particles.Register{
 			entry.glow = def.Glow or 0
 			entry.sparkle = def.Sparkle or 0
 			entry.value_index = def.Value
+			entry.site_kind = emitter.kind.index
 			entry.site_first = site_first
 			entry.site_count = block.sites == 0 and 0 or site_count
 			entry.first = emitter.first
@@ -165,10 +169,16 @@ surface_condition_particles.system = particles.Register{
 		SurfaceConditionSites sites = SurfaceConditionSites(surface_conditions_data.sites);
 		SurfaceConditionSite site;
 		float value = 0.0;
+		uint live = surface_condition_site_count(surface_conditions_data.site_header, uint(e.site_kind));
+
+		if (live == 0u) {
+			p.life = 0.0;
+			return;
+		}
 
 		for (uint attempt = 0u; attempt < 4u; attempt++) {
 			vec3 pick = pcg3d_unorm(uvec3(index, generation, 31u + attempt));
-			site = sites.s[uint(e.site_first) + min(uint(pick.x * float(e.site_count)), uint(e.site_count) - 1u)];
+			site = sites.s[uint(e.site_first) + min(uint(pick.x * float(live)), live - 1u)];
 			value = site.values[e.value_index];
 
 			if (pick.y < value) break;

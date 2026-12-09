@@ -4,29 +4,33 @@ local commands = import("goluwa/cli/commands.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
 local Texture = import("goluwa/render/texture.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local gpu_timing = import("goluwa/render/gpu_timing.lua")
+local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local store = import("goluwa/render3d/scene/store.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
+local scene_materials = import("goluwa/render3d/scene/materials.lua")
+local scene_rt = import("goluwa/render3d/scene/rt.lua")
+local hit = import("goluwa/render3d/scene/hit.lua")
+local Material = import("goluwa/render3d/material/material.lua")
 local raycast = import("goluwa/render3d/core/raycast.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
+local surface_cache = import("goluwa/render3d/surfaces/surface_cache.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local medium_common = import("goluwa/render3d/media/medium_common.lua")
 local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
 local vfs = import("goluwa/vfs.lua")
 local surface_conditions = {}
-surface_conditions.CELL_SIZE = 0.5
 surface_conditions.TICK = 1 / 15
-surface_conditions.RAY_TIME = 0.0015
-surface_conditions.MAX_CELLS = 200000
-surface_conditions.MAX_SITES = 4096
+surface_conditions.MAX_CELLS = 2 ^ 18
+surface_conditions.SITES_PER_KIND = 2048
+surface_conditions.MAX_OPS = 64
 surface_conditions.LIGHT_COUNT = 8
 surface_conditions.LIGHT_CLUSTER_SIZE = 4
-surface_conditions.WARP_SCALE = 0.29
 surface_conditions.WEATHER_WETNESS = 0.8
-surface_conditions.WARP_DISTANCE = 0.9
 surface_conditions.kinds = {
 	import("goluwa/render3d/surfaces/conditions/fire.lua"),
 	import("goluwa/render3d/surfaces/conditions/frost.lua"),
@@ -37,14 +41,29 @@ for _, file in ipairs(vfs.Find("lua/surface_conditions/%.lua$")) do
 	surface_conditions.kinds[#surface_conditions.kinds + 1] = import("lua/surface_conditions/" .. file)
 end
 
-local CELL = surface_conditions.CELL_SIZE
-local INV_CELL = 1 / CELL
-local BRICK = 4
-local BRICK_CELLS = BRICK * BRICK * BRICK
-local MAX_CHANNELS = 6
+local MAX_KINDS = 16
+local GROUP = 64
+local RING = 4
+local SYNC_SLOT = RING
+-- whether the record is ready (its cache slot + 1), its position, its normal, flags (thin fuel, open to the sky, the
+-- sky direction that was traced) and flammability; the kinds' channels and state follow
+local RECORD_HEADER = 7
+local HEADER_BYTES = 352
+local SITE_HEADER_OFFSET = 32
+local BOUNDS_OFFSET = 2 ^ 30
+local OP_FLOATS = 16
+local FIXED = 65536
 local kinds = surface_conditions.kinds
 local kinds_by_name = {}
 local channels = {}
+local fields = {}
+local field_word = {}
+local inbox_fields = {}
+local inbox_word = {}
+assert(
+	#kinds <= MAX_KINDS,
+	"there are more than " .. MAX_KINDS .. " surface condition kinds"
+)
 
 for i, kind in ipairs(kinds) do
 	kind.index = i - 1
@@ -52,449 +71,187 @@ for i, kind in ipairs(kinds) do
 
 	for _, name in ipairs(kind.channels) do
 		channels[#channels + 1] = name
+		fields[#fields + 1] = name
 	end
 end
 
-assert(#channels <= MAX_CHANNELS, "surface conditions have more than 6 channels")
+for _, kind in ipairs(kinds) do
+	for _, name in ipairs(kind.state or {}) do
+		fields[#fields + 1] = name
+	end
+end
+
+for i, name in ipairs(fields) do
+	assert(not field_word[name], "two surface condition kinds use the field " .. name)
+	field_word[name] = RECORD_HEADER + i - 1
+end
+
+for _, kind in ipairs(kinds) do
+	inbox_fields[#inbox_fields + 1] = {name = "apply_" .. kind.name, op = "max"}
+end
+
+for _, kind in ipairs(kinds) do
+	local names = {}
+
+	for name in pairs(kind.inbox or {}) do
+		names[#names + 1] = name
+	end
+
+	table.sort(names)
+
+	for _, name in ipairs(names) do
+		inbox_fields[#inbox_fields + 1] = {name = name, op = kind.inbox[name]}
+	end
+end
+
+for i, field in ipairs(inbox_fields) do
+	assert(
+		not inbox_word[field.name],
+		"two surface condition kinds use the message " .. field.name
+	)
+	inbox_word[field.name] = i - 1
+end
+
+local RECORD_WORDS = RECORD_HEADER + #fields
+local INBOX_WORDS = #inbox_fields
+local RECORD_BYTES = RECORD_WORDS * 4
 surface_conditions.channels = channels
 surface_conditions.weather_wetness = 0
-local cells = {}
-local cell_count = 0
-local active = {}
-local dirty = {}
-local ray_deadline = 0
-local bounds_min = Vec3(math.huge, math.huge, math.huge)
-local bounds_max = Vec3(-math.huge, -math.huge, -math.huge)
-local OFFSET = 65536
-local SPAN = 131072
+local light_kinds = {}
 
-local function cell_key(x, y, z)
-	return ((x + OFFSET) * SPAN + (y + OFFSET)) * SPAN + (z + OFFSET)
+for _, kind in ipairs(kinds) do
+	if kind.light then light_kinds[#light_kinds + 1] = kind end
 end
+
+local SITE_BYTES = 48
+local READBACK_BYTES = HEADER_BYTES + #light_kinds * surface_conditions.SITES_PER_KIND * SITE_BYTES
 
 function surface_conditions.SetExposure(kind_name, entries)
 	kinds_by_name[kind_name].exposure = entries
 end
 
-function surface_conditions.GetCell(x, y, z)
-	return cells[cell_key(x, y, z)]
+function surface_conditions.GetCellSize()
+	return surface_cache.GetCellSize(surface_cache.PIN_LEVEL)
 end
 
-function surface_conditions.GetCellAt(px, py, pz)
-	return cells[cell_key(math.floor(px * INV_CELL), math.floor(py * INV_CELL), math.floor(pz * INV_CELL))]
+function surface_conditions.GetTime()
+	return system.GetElapsedTime() % 3600
+end
+
+-- what the cpu knows of the field, from readbacks a few frames old (or at once after Step and Simulate)
+local known = {
+	content = false,
+	count = 0,
+	site_count = {},
+	site_sums = {},
+	bounds_min = Vec3(math.huge, math.huge, math.huge),
+	bounds_max = Vec3(-math.huge, -math.huge, -math.huge),
+	mirror = nil,
+	mirror_count = 0,
+	mirror_serial = 0,
+	clear_serial = 0,
+	query_until = -math.huge,
+}
+
+for _, kind in ipairs(kinds) do
+	known.site_count[kind.index] = 0
+	known.site_sums[kind.index] = {0, 0, 0, 0}
+end
+
+local pending_ops = {}
+
+function surface_conditions.HasContent()
+	return known.content
 end
 
 function surface_conditions.GetCellCount()
-	return cell_count
+	return known.count
 end
 
-function surface_conditions.GetActiveCount()
-	return #active
+local function grow_bounds(x, y, z, radius)
+	local b0, b1 = known.bounds_min, known.bounds_max
+	b0.x, b0.y, b0.z = math.min(b0.x, x - radius), math.min(b0.y, y - radius), math.min(b0.z, z - radius)
+	b1.x, b1.y, b1.z = math.max(b1.x, x + radius), math.max(b1.y, y + radius), math.max(b1.z, z + radius)
 end
 
-function surface_conditions.Touch(cell)
-	if not cell.dirty then
-		cell.dirty = true
-		dirty[#dirty + 1] = cell
-	end
-end
-
-function surface_conditions.Activate(cell)
-	if not cell.active then
-		cell.active = true
-		active[#active + 1] = cell
-	end
-end
-
-local function create_cell(x, y, z, px, py, pz, nx, ny, nz, flammability, thin)
-	local key = cell_key(x, y, z)
-	local cell = cells[key]
-
-	if cell then
-		if not cell.omni and cell.nx * nx + cell.ny * ny + cell.nz * nz < -0.3 then
-			cell.omni = true
-			surface_conditions.Touch(cell)
-		end
-
-		return cell
-	end
-
-	if cell_count >= surface_conditions.MAX_CELLS then return nil end
-
-	cell = {
-		key = key,
-		x = x,
-		y = y,
-		z = z,
-		px = px,
-		py = py,
-		pz = pz,
-		nx = nx,
-		ny = ny,
-		nz = nz,
-		omni = false,
-		flammability = flammability,
-		thin = thin,
-		active = false,
-		dirty = false,
-		brick = false,
-		slot = 0,
-		word0 = -1,
-		word1 = -1,
-		word2 = -1,
+local function queue_op(mode, word, position, radius, amount, normal)
+	normal = normal or Vec3(0, 1, 0)
+	local spacing = surface_conditions.GetCellSize() * 0.75
+	pending_ops[#pending_ops + 1] = {
+		mode = mode,
+		word = word,
+		x = position.x,
+		y = position.y,
+		z = position.z,
+		radius = radius,
+		nx = normal.x,
+		ny = normal.y,
+		nz = normal.z,
+		amount = amount,
+		spacing = spacing,
+		steps = math.min(math.ceil(radius / spacing), 64),
+		reach = math.max(radius, 1),
+		seed = math.random(0, 2 ^ 20),
 	}
-
-	for _, name in ipairs(channels) do
-		cell[name] = 0
-	end
-
-	for _, kind in ipairs(kinds) do
-		kind.Init(cell)
-	end
-
-	cells[key] = cell
-	cell_count = cell_count + 1
-	bounds_min.x = math.min(bounds_min.x, x * CELL)
-	bounds_min.y = math.min(bounds_min.y, y * CELL)
-	bounds_min.z = math.min(bounds_min.z, z * CELL)
-	bounds_max.x = math.max(bounds_max.x, (x + 1) * CELL)
-	bounds_max.y = math.max(bounds_max.y, (y + 1) * CELL)
-	bounds_max.z = math.max(bounds_max.z, (z + 1) * CELL)
-	surface_conditions.Touch(cell)
-	return cell
+	known.content = true
+	grow_bounds(position.x, position.y, position.z, radius + surface_conditions.GetCellSize() * 2)
 end
 
-local function is_static(entity)
-	while entity and entity:IsValid() do
-		local body = entity.rigid_body
-
-		if body and not body.WorldGeometry and not body:IsStatic() then return false end
-
-		entity = entity:GetParent()
-	end
-
-	return true
-end
-
-local function get_material_response(material)
-	return material:GetFlammability() * (
-			1 - math.clamp(material:GetMetallicMultiplier(), 0, 1)
-		),
-	material:GetAlphaTest() or material:GetDetailBending() ~= "none"
-end
-
-do
-	local function get_surface(hit)
-		local model = hit.model
-		local entry = model:GetRenderEntries()[hit.primitive_index]
-
-		if not entry then return 0, false end
-
-		return get_material_response(model:GetResolvedMaterial(entry))
-	end
-
-	function surface_conditions.Cast(ox, oy, oz, dx, dy, dz, distance)
-		if system.GetTime() > ray_deadline then return nil end
-
-		local hit = raycast.CastClosest(Vec3(ox, oy, oz), Vec3(dx, dy, dz), distance, is_static)
-
-		if not hit or not hit.model then return nil end
-
-		return hit
-	end
-
-	function surface_conditions.CellFromHit(hit)
-		local p, n = hit.position, hit.normal
-		local flammability, thin = get_surface(hit)
-		return create_cell(
-			math.floor(p.x * INV_CELL),
-			math.floor(p.y * INV_CELL),
-			math.floor(p.z * INV_CELL),
-			p.x,
-			p.y,
-			p.z,
-			n.x,
-			n.y,
-			n.z,
-			flammability,
-			thin
-		)
-	end
-end
-
-function surface_conditions.RandomTangent(cell, bias_x, bias_y, bias_z)
-	local nx, ny, nz = cell.nx, cell.ny, cell.nz
-	local rx, ry, rz = math.random() * 2 - 1, math.random() * 2 - 1, math.random() * 2 - 1
-	rx, ry, rz = rx + bias_x, ry + bias_y, rz + bias_z
-	local d = rx * nx + ry * ny + rz * nz
-	rx, ry, rz = rx - nx * d, ry - ny * d, rz - nz * d
-	local length = math.sqrt(rx * rx + ry * ry + rz * rz)
-
-	if length < 1e-4 then
-		if math.abs(ny) < 0.9 then
-			rx, ry, rz = nz, 0, -nx
-		else
-			rx, ry, rz = 1, 0, 0
-		end
-
-		length = math.sqrt(rx * rx + ry * ry + rz * rz)
-	end
-
-	return rx / length, ry / length, rz / length
-end
-
-function surface_conditions.Reach(cell, tx, ty, tz)
-	local step = CELL * 1.5
-	local lift = CELL * 0.4
-	local px, py, pz, nx, ny, nz = cell.px, cell.py, cell.pz, cell.nx, cell.ny, cell.nz
-	local tx2, ty2, tz2 = px + tx * step, py + ty * step, pz + tz * step
-	local x, y, z = math.floor(tx2 * INV_CELL), math.floor(ty2 * INV_CELL), math.floor(tz2 * INV_CELL)
-	local key = cell_key(x, y, z)
-
-	if key == cell.key then return nil end
-
-	local found = cells[key]
-
-	if found then return found end
-
-	if cell.probed and cell.probed[key] then return nil end
-
-	if system.GetTime() > ray_deadline then return nil end
-
-	local ox, oy, oz = px + nx * lift, py + ny * lift, pz + nz * lift
-	local hit = surface_conditions.Cast(ox, oy, oz, tx, ty, tz, step)
-
-	if not hit then
-		local sx, sy, sz = ox + tx * step, oy + ty * step, oz + tz * step
-		hit = surface_conditions.Cast(sx, sy, sz, -nx, -ny, -nz, lift + CELL)
-
-		if not hit then
-			hit = surface_conditions.Cast(
-				sx - nx * (lift + CELL * 0.5),
-				sy - ny * (lift + CELL * 0.5),
-				sz - nz * (lift + CELL * 0.5),
-				-tx,
-				-ty,
-				-tz,
-				step
-			)
-		end
-	end
-
-	if hit then
-		local found = surface_conditions.CellFromHit(hit)
-
-		if found and found ~= cell then return found end
-	elseif system.GetTime() > ray_deadline then
-		return nil
-	end
-
-	cell.probed = cell.probed or {}
-	cell.probed[key] = true
-	return nil
-end
-
-local exposed_direction = Vec3(0, 1, 0)
-
-function surface_conditions.IsExposed(cell)
-	local exposed = cell.exposed
-
-	if exposed ~= nil then return exposed end
-
-	local direction = exposed_direction
-	local facing = cell.nx * direction.x + cell.ny * direction.y + cell.nz * direction.z
-
-	if facing < -0.3 then return false end
-
-	if system.GetTime() > ray_deadline then return facing > 0.3 end
-
-	exposed = not surface_conditions.Cast(
-		cell.px + cell.nx * 0.1,
-		cell.py + cell.ny * 0.1,
-		cell.pz + cell.nz * 0.1,
-		direction.x,
-		direction.y,
-		direction.z,
-		60
-	)
-	cell.exposed = exposed
-	return exposed
-end
-
-function surface_conditions.GetWeatherWetness(cell)
-	local weather = surface_conditions.weather_wetness
-
-	if weather <= 0 or not surface_conditions.IsExposed(cell) then return 0 end
-
-	return weather
-end
-
-function surface_conditions.Above(cell, height)
-	local x, z = cell.x, cell.z
-
-	for step = 1, math.ceil(height * INV_CELL) do
-		local found = cells[cell_key(x, cell.y + step, z)]
-
-		if found then return found end
-	end
-
-	if cell.probed_above or system.GetTime() > ray_deadline then return nil end
-
-	cell.probed_above = true
-	local hit = surface_conditions.Cast(cell.px, cell.py + CELL * 0.5, cell.pz, 0, 1, 0, height)
-
-	if hit then return surface_conditions.CellFromHit(hit) end
-
-	return nil
-end
-
-do
-	local function basis(nx, ny, nz)
-		local ax, ay, az = 0, 1, 0
-
-		if math.abs(ny) > 0.9 then ax, ay, az = 1, 0, 0 end
-
-		local ux, uy, uz = ay * nz - az * ny, az * nx - ax * nz, ax * ny - ay * nx
-		local length = math.sqrt(ux * ux + uy * uy + uz * uz)
-		ux, uy, uz = ux / length, uy / length, uz / length
-		return ux, uy, uz, ny * uz - nz * uy, nz * ux - nx * uz, nx * uy - ny * ux
-	end
-
-	local found = {}
-	local SPHERE = {}
-
-	for i = 0, 13 do
-		local y = 1 - (i + 0.5) / 14 * 2
-		local r = math.sqrt(1 - y * y)
-		local a = i * 2.39996323
-		SPHERE[#SPHERE + 1] = {math.cos(a) * r, y, math.sin(a) * r}
-	end
-
-	local function add(cell, position, radius)
-		if not cell or found[cell] then return end
-
-		local dx, dy, dz = cell.px - position.x, cell.py - position.y, cell.pz - position.z
-		local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-
-		if distance > radius + CELL then return end
-
-		found[cell] = 1 - math.smoothstep(radius * 0.5, radius + CELL, distance)
-	end
-
-	function surface_conditions.FindSurfaces(position, radius, normal)
-		table.clear(found)
-		local saved = ray_deadline
-		ray_deadline = math.huge
-		local nx, ny, nz = normal.x, normal.y, normal.z
-		local ux, uy, uz, vx, vy, vz = basis(nx, ny, nz)
-		local reach = math.max(radius, 1)
-		local spacing = math.max(CELL * 2, radius / 3)
-		local steps = math.floor(radius / spacing + 0.5)
-		local fill = math.ceil(spacing * INV_CELL)
-
-		for i = -steps, steps do
-			for j = -steps, steps do
-				local u, v = (i + (math.random() - 0.5) * 0.6) * spacing,
-				(j + (math.random() - 0.5) * 0.6) * spacing
-
-				if u * u + v * v <= (radius + spacing * 0.5) ^ 2 then
-					local hit = surface_conditions.Cast(
-						position.x + nx * reach + ux * u + vx * v,
-						position.y + ny * reach + uy * u + vy * v,
-						position.z + nz * reach + uz * u + vz * v,
-						-nx,
-						-ny,
-						-nz,
-						reach * 2
-					)
-
-					if hit then
-						local center = surface_conditions.CellFromHit(hit)
-						add(center, position, radius)
-
-						if center and fill > 0 then
-							local p, n = hit.position, hit.normal
-							local hux, huy, huz, hvx, hvy, hvz = basis(n.x, n.y, n.z)
-
-							for a = -fill, fill do
-								for b = -fill, fill do
-									local ja, jb = a + (math.random() - 0.5) * 0.6, b + (math.random() - 0.5) * 0.6
-									local px = p.x + (hux * ja + hvx * jb) * CELL
-									local py = p.y + (huy * ja + hvy * jb) * CELL
-									local pz = p.z + (huz * ja + hvz * jb) * CELL
-									add(
-										create_cell(
-											math.floor(px * INV_CELL),
-											math.floor(py * INV_CELL),
-											math.floor(pz * INV_CELL),
-											px,
-											py,
-											pz,
-											n.x,
-											n.y,
-											n.z,
-											center.flammability,
-											center.thin
-										),
-										position,
-										radius
-									)
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-
-		for _, dir in ipairs(SPHERE) do
-			local hit = surface_conditions.Cast(
-				position.x + nx * 0.1,
-				position.y + ny * 0.1,
-				position.z + nz * 0.1,
-				dir[1],
-				dir[2],
-				dir[3],
-				radius + CELL
-			)
-
-			if hit then add(surface_conditions.CellFromHit(hit), position, radius) end
-		end
-
-		ray_deadline = saved
-		return found
-	end
-end
-
-function surface_conditions.HasContent()
-	return cell_count > 0
-end
-
+-- the surfaces within radius of position, found with rays along -normal and around it, get amount of a kind (falling
+-- off toward the edge); it takes hold on the gpu at the next step
 function surface_conditions.Apply(kind_name, position, radius, amount, normal)
 	local kind = assert(kinds_by_name[kind_name], "unknown surface condition " .. tostring(kind_name))
-
-	for cell, falloff in pairs(surface_conditions.FindSurfaces(position, radius, normal or Vec3(0, 1, 0))) do
-		kind.Apply(surface_conditions, cell, amount * falloff)
-		surface_conditions.Activate(cell)
-		surface_conditions.Touch(cell)
-	end
+	queue_op(0, inbox_word["apply_" .. kind.name], position, radius, amount, normal)
 end
 
+-- sets a channel or state field of every surface within radius to value as it is, for tools and tests
+function surface_conditions.Set(field, position, radius, value, normal)
+	queue_op(
+		1,
+		assert(field_word[field], "unknown surface condition field " .. tostring(field)),
+		position,
+		radius,
+		value,
+		normal
+	)
+end
+
+-- the highest value of a channel on the surfaces within a box of radius around position, as of the last readback;
+-- asking keeps readbacks running for a while
 function surface_conditions.Query(position, radius, channel)
+	known.query_until = system.GetElapsedTime() + 2
+	local mirror = known.mirror
+
+	if not mirror then return 0 end
+
+	local word = field_word[channel]
+	local grid = known.grid
 	local result = 0
-	local x0, x1 = math.floor((position.x - radius) * INV_CELL),
-	math.floor((position.x + radius) * INV_CELL)
-	local y0, y1 = math.floor((position.y - radius) * INV_CELL),
-	math.floor((position.y + radius) * INV_CELL)
-	local z0, z1 = math.floor((position.z - radius) * INV_CELL),
-	math.floor((position.z + radius) * INV_CELL)
+	local x0, x1 = math.floor(position.x - radius), math.floor(position.x + radius)
+	local y0, y1 = math.floor(position.y - radius), math.floor(position.y + radius)
+	local z0, z1 = math.floor(position.z - radius), math.floor(position.z + radius)
 
 	for x = x0, x1 do
 		for y = y0, y1 do
 			for z = z0, z1 do
-				local cell = cells[cell_key(x, y, z)]
+				local list = grid[(x * 2048 + y) * 2048 + z]
 
-				if cell and cell[channel] > result then result = cell[channel] end
+				if list then
+					for i = 1, #list do
+						local base = list[i] * RECORD_WORDS
+						local px, py, pz = mirror[base + 1], mirror[base + 2], mirror[base + 3]
+
+						if
+							math.abs(px - position.x) <= radius and
+							math.abs(py - position.y) <= radius and
+							math.abs(pz - position.z) <= radius
+						then
+							local value = mirror[base + word]
+
+							if value > result then result = value end
+						end
+					end
+				end
 			end
 		end
 	end
@@ -502,340 +259,952 @@ function surface_conditions.Query(position, radius, channel)
 	return result
 end
 
-local build_sites
 local update_light_targets
 
+local function read_mirror(source, count)
+	local mirror = ffi.new("float[?]", math.max(count * RECORD_WORDS, 1))
+	ffi.copy(mirror, source, count * RECORD_BYTES)
+	local words = ffi.cast("uint32_t *", mirror)
+	local grid = {}
+
+	for i = 0, count - 1 do
+		local base = i * RECORD_WORDS
+
+		if words[base] ~= 0 then
+			local key = (
+					math.floor(mirror[base + 1]) * 2048 + math.floor(mirror[base + 2])
+				) * 2048 + math.floor(mirror[base + 3])
+			local list = grid[key]
+
+			if not list then
+				list = {}
+				grid[key] = list
+			end
+
+			list[#list + 1] = i
+		end
+	end
+
+	known.mirror = mirror
+	known.mirror_count = count
+	known.grid = grid
+	known.mirror_serial = known.mirror_serial + 1
+end
+
+local function read_header(ptr)
+	local words = ffi.cast("uint32_t *", ptr)
+	known.count = math.min(words[0], surface_conditions.MAX_CELLS)
+
+	if known.count > 0 then
+		local cs = surface_conditions.GetCellSize()
+		grow_bounds(
+			(BOUNDS_OFFSET - words[1]) * cs,
+			(BOUNDS_OFFSET - words[2]) * cs,
+			(BOUNDS_OFFSET - words[3]) * cs,
+			cs * 3
+		)
+		grow_bounds(
+			(words[4] - BOUNDS_OFFSET + 1) * cs,
+			(words[5] - BOUNDS_OFFSET + 1) * cs,
+			(words[6] - BOUNDS_OFFSET + 1) * cs,
+			cs * 3
+		)
+	end
+
+	for _, kind in ipairs(kinds) do
+		known.site_count[kind.index] = math.min(words[8 + kind.index], surface_conditions.SITES_PER_KIND)
+		local sums = known.site_sums[kind.index]
+
+		for k = 1, 4 do
+			sums[k] = words[8 + MAX_KINDS + kind.index * 4 + k - 1] / 256
+		end
+	end
+
+	local sites = ffi.cast("const float *", ffi.cast("uint8_t *", ptr) + HEADER_BYTES)
+	update_light_targets(sites)
+end
+
+function surface_conditions.GetSiteCount()
+	local count = 0
+
+	for _, kind in ipairs(kinds) do
+		count = count + known.site_count[kind.index]
+	end
+
+	return count
+end
+
+function surface_conditions.GetKindSites(kind)
+	return kind.index * surface_conditions.SITES_PER_KIND,
+	known.site_count[kind.index],
+	known.site_sums[kind.index]
+end
+
+function surface_conditions.GetSitesGLSL()
+	return [[
+		#ifndef SURFACE_CONDITION_SITES
+		#define SURFACE_CONDITION_SITES
+		#define SURFACE_CONDITION_SITES_PER_KIND ]] .. surface_conditions.SITES_PER_KIND .. [[u
+		struct SurfaceConditionSite {
+			vec3 position;
+			uint kind_seed;
+			vec3 normal;
+			float spare0;
+			vec4 values;
+		};
+
+		layout(buffer_reference, scalar) readonly buffer SurfaceConditionSites { SurfaceConditionSite s[]; };
+		layout(buffer_reference, scalar) readonly buffer SurfaceConditionHeader {
+			uint count;
+			uint bounds[7];
+			uint site_count[]] .. MAX_KINDS .. [[];
+			uint site_sum[]] .. MAX_KINDS * 4 .. [[];
+		};
+
+		// how many sites of a kind the last step wrote
+		uint surface_condition_site_count(uint64_t header, uint kind) {
+			return min(SurfaceConditionHeader(header).site_count[kind], SURFACE_CONDITION_SITES_PER_KIND);
+		}
+		#endif
+	]]
+end
+
+local function kind_function(kind, name, signature, body, fallback)
+	return string.format(
+		"%s %s_%s(%s) {\n%s\n%s\n}\n",
+		signature[1],
+		kind.name,
+		name,
+		signature[2],
+		body or "",
+		fallback or ""
+	)
+end
+
+-- the cell the simulation sees, its kinds' functions and what they call: sim_random, sim_random_tangent, sim_reach
+-- (a neighbouring surface along a tangent, made a cell when it is not one), sim_above, sim_load (another cell, as it is
+-- while it may be stepping), sim_weather_wetness and send_<message>(cell, value) for each kind's inbox
+local function get_sim_glsl()
+	local members = {}
+	local loads = {}
+	local stores = {}
+	local zeros = {}
+	local inbox_members = {}
+	local inbox_reads = {}
+	local senders = {}
+	local functions = {}
+	local applies = {}
+	local receives = {}
+	local steps = {}
+	local site_calls = {}
+	local inits = {}
+
+	for _, name in ipairs(fields) do
+		members[#members + 1] = "float " .. name .. ";"
+		loads[#loads + 1] = string.format("c.%s = uintBitsToFloat(r.w[base + %du]);", name, field_word[name])
+		stores[#stores + 1] = string.format("r.w[base + %du] = floatBitsToUint(c.%s);", field_word[name], name)
+		zeros[#zeros + 1] = "c." .. name .. " = 0.0;"
+	end
+
+	for i, field in ipairs(inbox_fields) do
+		inbox_members[#inbox_members + 1] = "float " .. field.name .. ";"
+		inbox_reads[#inbox_reads + 1] = string.format(
+			"m.%s = float(atomicExchange(inbox.w[index * SIM_IW + %du], 0u)) / %d.0;",
+			field.name,
+			i - 1,
+			FIXED
+		)
+
+		if not field.name:find("^apply_") then
+			senders[#senders + 1] = string.format(
+				"void send_%s(int cell, float value) {\n if (cell >= 0 && value > 0.0) %s(SimInbox(compute.inbox).w[uint(cell) * SIM_IW + %du], uint(value * %d.0 + 0.5));\n}\n",
+				field.name,
+				field.op == "max" and "atomicMax" or "atomicAdd",
+				i - 1,
+				FIXED
+			)
+		end
+	end
+
+	for _, kind in ipairs(kinds) do
+		inits[#inits + 1] = "{\n" .. (kind.init or "") .. "\n}"
+		functions[#functions + 1] = kind_function(kind, "apply", {"void", "inout SurfaceCell c, float amount"}, kind.apply)
+		applies[#applies + 1] = string.format("if (m.apply_%s > 0.0) %s_apply(c, m.apply_%s);", kind.name, kind.name, kind.name)
+
+		if kind.receive then
+			functions[#functions + 1] = kind_function(kind, "receive", {"void", "inout SurfaceCell c, SurfaceInbox m"}, kind.receive)
+			receives[#receives + 1] = kind.name .. "_receive(c, m);"
+		end
+
+		if kind.step then
+			functions[#functions + 1] = kind_function(
+				kind,
+				"step",
+				{"bool", "inout SurfaceCell c, float dt"},
+				kind.step,
+				"return false;"
+			)
+			steps[#steps + 1] = kind.name .. "_step(c, dt);"
+		end
+
+		if kind.site then
+			functions[#functions + 1] = kind_function(kind, "site", {"vec4", "SurfaceCell c"}, kind.site, "return vec4(0.0);")
+			site_calls[#site_calls + 1] = string.format(
+				"{ vec4 v = %s_site(c); if (any(greaterThan(v, vec4(0.0)))) sim_site(c, %du, v); }",
+				kind.name,
+				kind.index
+			)
+		end
+	end
+
+	return glsl_common.GetHashGLSL() .. glsl_common.GetOctahedralGLSL() .. surface_cache.GetPinGLSL("compute") .. surface_conditions.GetSitesGLSL() .. [[
+		#define SIM_RW ]] .. RECORD_WORDS .. [[u
+		#define SIM_IW ]] .. INBOX_WORDS .. [[u
+		#define SIM_MAX ]] .. surface_conditions.MAX_CELLS .. [[u
+		#define SIM_BOUNDS_OFFSET ]] .. BOUNDS_OFFSET .. [[
+
+		#define SIM_MASK ]] .. string.format("0x%02Xu", bit.bor(instances.MASK_SOLID, instances.MASK_SEE_THROUGH)) .. [[
+
+		#define sim_wind compute.wind.xyz
+		#define sim_temperature compute.temperature
+		layout(buffer_reference, scalar) buffer SimRecords { uint w[]; };
+		layout(buffer_reference, scalar) buffer SimInbox { uint w[]; };
+		layout(buffer_reference, scalar) buffer SimHeader {
+			uint count;
+			uint bounds_min[3];
+			uint bounds_max[3];
+			uint pad;
+			uint site_count[]] .. MAX_KINDS .. [[];
+			uint site_sum[]] .. MAX_KINDS * 4 .. [[];
+		};
+		layout(buffer_reference, scalar) readonly buffer SimMaterials { vec2 m[]; };
+		layout(buffer_reference, scalar) readonly buffer SimOps { float f[]; };
+		layout(buffer_reference, scalar) buffer SimSites { SurfaceConditionSite s[]; };
+
+		struct SurfaceCell {
+			uint index;
+			vec3 position;
+			vec3 normal;
+			float flammability;
+			bool thin;
+			uint flags;
+			]] .. table.concat(members, "\n") .. [[
+		};
+
+		struct SurfaceInbox {
+			]] .. table.concat(inbox_members, "\n") .. [[
+		};
+
+		uint sim_rng;
+
+		float sim_random() {
+			sim_rng = sim_rng * 747796405u + 2891336453u;
+			uint w = ((sim_rng >> ((sim_rng >> 28u) + 4u)) ^ sim_rng) * 277803737u;
+			return float((w >> 22u) ^ w) / 4294967296.0;
+		}
+
+		vec3 sim_random_tangent(SurfaceCell c, vec3 bias) {
+			vec3 n = c.normal;
+			vec3 r = vec3(sim_random(), sim_random(), sim_random()) * 2.0 - 1.0 + bias;
+			r -= n * dot(r, n);
+			float l = length(r);
+
+			if (l < 1e-4) {
+				r = abs(n.y) < 0.9 ? vec3(n.z, 0.0, -n.x) : vec3(1.0, 0.0, 0.0);
+				l = length(r);
+			}
+
+			return r / l;
+		}
+
+		SurfaceCell sim_load(uint index) {
+			SimRecords r = SimRecords(compute.records);
+			uint base = index * SIM_RW;
+			SurfaceCell c;
+			c.index = index;
+			c.position = vec3(uintBitsToFloat(r.w[base + 1u]), uintBitsToFloat(r.w[base + 2u]), uintBitsToFloat(r.w[base + 3u]));
+			c.normal = oct_decode(unpackSnorm2x16(r.w[base + 4u]));
+			c.flags = r.w[base + 5u];
+			c.thin = (c.flags & 1u) != 0u;
+			c.flammability = uintBitsToFloat(r.w[base + 6u]);
+			]] .. table.concat(loads, "\n") .. [[
+			return c;
+		}
+
+		void sim_store(SurfaceCell c) {
+			SimRecords r = SimRecords(compute.records);
+			uint base = c.index * SIM_RW;
+			r.w[base + 5u] = c.flags;
+			]] .. table.concat(stores, "\n") .. [[
+		}
+
+		// the first static surface along a ray: things that move are passed through, so the field only lies on the
+		// static world
+		bool sim_trace(vec3 origin, vec3 dir, float reach, out vec3 P, out vec3 N, out uint instance) {
+			P = vec3(0.0);
+			N = vec3(0.0, 1.0, 0.0);
+			instance = 0u;
+			rayQueryEXT q;
+			rayQueryInitializeEXT(q, sim_tlas, gl_RayFlagsNoOpaqueEXT, SIM_MASK, origin, 0.0, dir, reach);
+
+			while (rayQueryProceedEXT(q)) {
+				if (rayQueryGetIntersectionTypeEXT(q, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+
+				uint id = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false));
+
+				if (scene_hit_exists(id, scene_query_primitive(q, false)) && scene_instances[id].dynamic < 0.5) rayQueryConfirmIntersectionEXT(q);
+			}
+
+			if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
+
+			instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true));
+			P = origin + dir * rayQueryGetIntersectionTEXT(q, true);
+			N = scene_hit_tri(instance, scene_query_primitive(q, true)).normal;
+
+			if (dot(N, dir) > 0.0) N = -N;
+
+			return true;
+		}
+
+		// the cell of the surface at P facing N, made and pinned in the surface cache when it is not one yet; -1 when it
+		// cannot be had this step
+		int sim_cell(vec3 P, vec3 N, uint instance) {
+			uint slot;
+			int pinned = surface_cache_pin(P, N, slot);
+
+			if (pinned != -2) return pinned;
+
+			SimHeader header = SimHeader(compute.header);
+			uint index = atomicAdd(header.count, 1u);
+
+			if (index >= SIM_MAX) {
+				surface_cache_release(slot);
+				return -1;
+			}
+
+			vec2 material = SimMaterials(compute.materials).m[min(scene_instances[instance].material_row, uint(compute.material_count) - 1u)];
+			SurfaceCell c;
+			c.index = index;
+			c.position = P;
+			c.normal = N;
+			c.flammability = material.x;
+			c.thin = material.y > 0.5;
+			c.flags = c.thin ? 1u : 0u;
+			]] .. table.concat(zeros, "\n") .. [[
+			]] .. table.concat(inits, "\n") .. [[
+			SimRecords r = SimRecords(compute.records);
+			uint base = index * SIM_RW;
+			r.w[base + 1u] = floatBitsToUint(P.x);
+			r.w[base + 2u] = floatBitsToUint(P.y);
+			r.w[base + 3u] = floatBitsToUint(P.z);
+			r.w[base + 4u] = packSnorm2x16(oct_encode(N));
+			r.w[base + 6u] = floatBitsToUint(c.flammability);
+			sim_store(c);
+			SimInbox inbox = SimInbox(compute.inbox);
+
+			for (uint i = 0u; i < SIM_IW; i++) inbox.w[index * SIM_IW + i] = 0u;
+
+			ivec3 q = ivec3(floor(P / compute.cell));
+
+			for (int k = 0; k < 3; k++) {
+				atomicMax(header.bounds_min[k], uint(SIM_BOUNDS_OFFSET - q[k]));
+				atomicMax(header.bounds_max[k], uint(SIM_BOUNDS_OFFSET + q[k]));
+			}
+
+			memoryBarrierBuffer();
+			r.w[base] = slot + 1u;
+			surface_cache_publish(slot, index);
+			return int(index);
+		}
+
+		// a neighbouring surface a step along t: straight ahead, over an edge down the far side, or back under a lip
+		int sim_reach(SurfaceCell c, vec3 t) {
+			float step = compute.cell * 1.5;
+			float lift = compute.cell * 0.4;
+			vec3 o = c.position + c.normal * lift;
+			vec3 P;
+			vec3 N;
+			uint instance;
+			bool found = sim_trace(o, t, step, P, N, instance);
+
+			if (!found) {
+				vec3 s = o + t * step;
+				found = sim_trace(s, -c.normal, lift + compute.cell, P, N, instance);
+
+				if (!found) found = sim_trace(s - c.normal * (lift + compute.cell * 0.5), -t, step, P, N, instance);
+			}
+
+			if (!found) return -1;
+
+			int index = sim_cell(P, N, instance);
+			return index == int(c.index) ? -1 : index;
+		}
+
+		int sim_above(SurfaceCell c, float height) {
+			vec3 P;
+			vec3 N;
+			uint instance;
+
+			if (!sim_trace(c.position + vec3(0.0, compute.cell * 0.5, 0.0), vec3(0.0, 1.0, 0.0), height, P, N, instance)) return -1;
+
+			return sim_cell(P, N, instance);
+		}
+
+		// the weather's wetness where the cell is open to the sky along the precipitation, traced again when that turns
+		float sim_weather_wetness(inout SurfaceCell c) {
+			if (compute.weather <= 0.0) return 0.0;
+
+			if (dot(c.normal, compute.sky.xyz) < -0.3) return 0.0;
+
+			uint serial = uint(compute.sky_serial) & 0xFFFFFFu;
+
+			if ((c.flags >> 8u) != serial) {
+				vec3 P;
+				vec3 N;
+				uint instance;
+				bool blocked = sim_trace(c.position + c.normal * 0.1, compute.sky.xyz, 60.0, P, N, instance);
+				c.flags = (c.flags & 1u) | (blocked ? 0u : 2u) | (serial << 8u);
+			}
+
+			return (c.flags & 2u) != 0u ? compute.weather : 0.0;
+		}
+
+		void sim_site(SurfaceCell c, uint kind, vec4 v) {
+			SimHeader header = SimHeader(compute.header);
+			uint i = atomicAdd(header.site_count[kind], 1u);
+
+			if (i >= SURFACE_CONDITION_SITES_PER_KIND) return;
+
+			SurfaceConditionSite site;
+			site.position = c.position;
+			site.kind_seed = (surface_cache_mix(c.index + 1u) << 4u) | kind;
+			site.normal = c.normal;
+			site.spare0 = 0.0;
+			site.values = v;
+			SimSites(compute.sites).s[kind * SURFACE_CONDITION_SITES_PER_KIND + i] = site;
+
+			for (int k = 0; k < 4; k++) atomicAdd(header.site_sum[kind * 4u + uint(k)], uint(v[k] * 256.0 + 0.5));
+		}
+
+		SurfaceInbox sim_receive(uint index) {
+			SimInbox inbox = SimInbox(compute.inbox);
+			SurfaceInbox m;
+			]] .. table.concat(inbox_reads, "\n") .. [[
+			return m;
+		}
+
+		]] .. table.concat(senders, "\n") .. table.concat(functions, "\n") .. [[
+
+		void sim_step_cell(uint index) {
+			float dt = compute.dt;
+			SurfaceCell c = sim_load(index);
+			SurfaceInbox m = sim_receive(index);
+			]] .. table.concat(applies, "\n") .. [[
+			]] .. table.concat(receives, "\n") .. [[
+			]] .. table.concat(steps, "\n") .. [[
+			sim_store(c);
+			]] .. table.concat(site_calls, "\n") .. [[
+		}
+	]]
+end
+
+local sim_block = {
+	{"records", "uint64_t"},
+	{"inbox", "uint64_t"},
+	{"header", "uint64_t"},
+	{"sites", "uint64_t"},
+	{"materials", "uint64_t"},
+	{"ops", "uint64_t"},
+	{"wind", "vec4"},
+	{"sky", "vec4"},
+	{"dt", "float"},
+	{"temperature", "float"},
+	{"weather", "float"},
+	{"cell", "float"},
+	{"tick", "int"},
+	{"sky_serial", "int"},
+	{"op_count", "int"},
+	{"material_count", "int"},
+}
+
+for _, field in ipairs(surface_cache.block) do
+	sim_block[#sim_block + 1] = field
+end
+
+local gpu
+
+local function create_pipeline(name, main)
+	local slots = math.max(render.GetSwapchainImageCount() or 1, 1) + 1
+	return EasyPipelineCompute.New{
+		Name = name,
+		DescriptorSetCount = slots,
+		LocalSize = {x = GROUP, y = 1, z = 1},
+		DescriptorSets = hit.GetDescriptorSets(1, "compute", 0),
+		Block = sim_block,
+		Write = function(self, block)
+			for key, value in pairs(gpu.params) do
+				if type(value) == "table" then
+					for i = 1, #value do
+						block[key][i - 1] = value[i]
+					end
+				else
+					block[key] = value
+				end
+			end
+
+			surface_cache.WriteBlock(block)
+			return block
+		end,
+		CustomDeclarations = hit.GetSceneGLSL("sim_tlas", 0) .. hit.GetGLSL(1),
+		Shader = get_sim_glsl() .. main,
+	}
+end
+
+local function create_device_buffer(size, label)
+	return render.CreateBuffer{
+		byte_size = size,
+		buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst", "transfer_src"},
+		memory_property = {"device_local"},
+		label = label,
+	}
+end
+
+local function create_host_buffer(size, usage, label)
+	return render.CreateBuffer{
+		byte_size = size,
+		buffer_usage = usage,
+		memory_property = {"host_visible", "host_coherent"},
+		label = label,
+	}
+end
+
+local MATERIAL_CAPACITY = 65536
+
+local function get_gpu()
+	if gpu then return gpu end
+
+	gpu = {
+		records = create_device_buffer(surface_conditions.MAX_CELLS * RECORD_BYTES, "surface_condition_records"),
+		inbox = create_device_buffer(surface_conditions.MAX_CELLS * INBOX_WORDS * 4, "surface_condition_inbox"),
+		header = create_device_buffer(HEADER_BYTES, "surface_condition_header"),
+		sites = create_device_buffer(
+			#kinds * surface_conditions.SITES_PER_KIND * SITE_BYTES,
+			"surface_condition_sites"
+		),
+		materials = create_host_buffer(
+			MATERIAL_CAPACITY * 8,
+			{"storage_buffer", "shader_device_address"},
+			"surface_condition_materials"
+		),
+		ops = create_host_buffer(
+			(RING + 1) * surface_conditions.MAX_OPS * OP_FLOATS * 4,
+			{"storage_buffer", "shader_device_address"},
+			"surface_condition_ops"
+		),
+		readback = create_host_buffer((RING + 1) * READBACK_BYTES, {"transfer_dst"}, "surface_condition_readback"),
+		mirrors = {},
+		slots = {},
+		params = {},
+		frame = 0,
+		tick = 0,
+		accumulator = 0,
+		generation = surface_cache.generation,
+		materials_written = -1,
+		sky = Vec3(0, 1, 0),
+		sky_serial = 1,
+		copy = ffi.typeof("$[?]", vulkan.vk.VkBufferCopy)(1 + #light_kinds),
+	}
+	gpu.readback_ptr = ffi.cast("uint8_t *", gpu.readback:Map())
+	gpu.ops_ptr = ffi.cast("float *", gpu.ops:Map())
+	gpu.apply = create_pipeline(
+		"surface_condition_apply",
+		[[
+		void main() {
+			uint id = gl_GlobalInvocationID.x;
+			SimOps ops = SimOps(compute.ops);
+			int op = -1;
+
+			for (int k = 0; k < compute.op_count; k++) {
+				uint first = uint(ops.f[k * 16 + 10]);
+
+				if (id >= first && id < first + uint(ops.f[k * 16 + 15])) {
+					op = k;
+					break;
+				}
+			}
+
+			if (op < 0) return;
+
+			uint b = uint(op) * 16u;
+			vec3 position = vec3(ops.f[b], ops.f[b + 1u], ops.f[b + 2u]);
+			float radius = ops.f[b + 3u];
+			vec3 n = vec3(ops.f[b + 4u], ops.f[b + 5u], ops.f[b + 6u]);
+			float amount = ops.f[b + 7u];
+			uint ray = id - uint(ops.f[b + 10u]);
+			int steps = int(ops.f[b + 11u]);
+			float spacing = ops.f[b + 12u];
+			float reach = ops.f[b + 13u];
+			uint side = uint(steps * 2 + 1);
+			vec3 origin;
+			vec3 dir;
+			float distance_limit;
+
+			if (ray < side * side) {
+				vec3 jitter = pcg3d_unorm(uvec3(ray, uint(ops.f[b + 14u]), 17u)) - 0.5;
+				float u = (float(int(ray % side) - steps) + jitter.x * 0.6) * spacing;
+				float v = (float(int(ray / side) - steps) + jitter.y * 0.6) * spacing;
+
+				if (u * u + v * v > (radius + spacing * 0.5) * (radius + spacing * 0.5)) return;
+
+				vec3 U = normalize(cross(abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), n));
+				vec3 V = cross(n, U);
+				origin = position + n * reach + U * u + V * v;
+				dir = -n;
+				distance_limit = reach * 2.0;
+			} else {
+				float k = float(ray - side * side);
+				float y = 1.0 - (k + 0.5) / 14.0 * 2.0;
+				float r = sqrt(1.0 - y * y);
+				dir = vec3(cos(k * 2.39996323) * r, y, sin(k * 2.39996323) * r);
+				origin = position + n * 0.1;
+				distance_limit = radius + compute.cell;
+			}
+
+			vec3 P;
+			vec3 N;
+			uint instance;
+
+			if (!sim_trace(origin, dir, distance_limit, P, N, instance)) return;
+
+			float falloff = 1.0 - smoothstep(radius * 0.5, radius + compute.cell, distance(P, position));
+
+			if (falloff <= 0.0) return;
+
+			int index = sim_cell(P, N, instance);
+
+			if (index < 0) return;
+
+			uint word = uint(ops.f[b + 9u]);
+
+			if (ops.f[b + 8u] < 0.5) {
+				atomicMax(SimInbox(compute.inbox).w[uint(index) * SIM_IW + word], uint(amount * falloff * ]] .. FIXED .. [[.0 + 0.5));
+			} else {
+				SimRecords(compute.records).w[uint(index) * SIM_RW + word] = floatBitsToUint(amount);
+			}
+		}
+	]]
+	)
+	gpu.step = create_pipeline(
+		"surface_condition_step",
+		[[
+		void main() {
+			uint index = gl_GlobalInvocationID.x;
+
+			if (index >= min(SimHeader(compute.header).count, SIM_MAX)) return;
+
+			if (SimRecords(compute.records).w[index * SIM_RW] == 0u) return;
+
+			sim_rng = surface_cache_mix(index * 9781u + uint(compute.tick) * 6271u + 1u);
+			sim_step_cell(index);
+		}
+	]]
+	)
+	return gpu
+end
+
+local function update_materials(g)
+	local list = scene_materials.list
+
+	if
+		g.materials_written == #list and
+		g.materials_generation == Material.ray_material_generation
+	then
+		return
+	end
+
+	assert(
+		#list <= MATERIAL_CAPACITY,
+		"more materials than the surface condition table holds"
+	)
+	local out = ffi.cast("float *", g.materials:Map())
+	out[0], out[1] = 0.3, 0
+
+	for i, material in ipairs(list) do
+		out[(i - 1) * 2] = material:GetFlammability() * (
+				1 - math.clamp(material:GetMetallicMultiplier(), 0, 1)
+			)
+		out[(i - 1) * 2 + 1] = (material:GetAlphaTest() or material:GetDetailBending() ~= "none") and 1 or 0
+	end
+
+	g.materials_written = #list
+	g.materials_generation = Material.ray_material_generation
+end
+
+local function bind(g, pipeline, slot, tlas)
+	pipeline:UpdateDescriptorSet("acceleration_structure_khr", slot, 0, 0, tlas)
+	hit.Bind(pipeline, slot, 1)
+end
+
+local function write_params(g, dt)
+	local params = g.params
+	params.records = g.records:GetDeviceAddress()
+	params.inbox = g.inbox:GetDeviceAddress()
+	params.header = g.header:GetDeviceAddress()
+	params.sites = g.sites:GetDeviceAddress()
+	params.materials = g.materials:GetDeviceAddress()
+	local wind = atmosphere.GetWind()
+	params.wind = params.wind or {0, 0, 0, 0}
+	params.wind[1], params.wind[2], params.wind[3] = wind.x, wind.y, wind.z
+	params.sky = params.sky or {0, 0, 0, 0}
+	params.sky[1], params.sky[2], params.sky[3] = g.sky.x, g.sky.y, g.sky.z
+	params.dt = dt
+	params.temperature = atmosphere.GetTemperature()
+	params.weather = surface_conditions.weather_wetness
+	params.cell = surface_conditions.GetCellSize()
+	params.tick = g.tick
+	params.sky_serial = g.sky_serial
+	params.material_count = math.max(#scene_materials.list, 1)
+end
+
+local function barrier(cmd)
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "all_commands", memoryBarrier = true}
+end
+
+-- the queued applies, then ticks steps of dt, then copies of what the cpu reads into readback slot
+local function record(cmd, tlas, descriptor, ticks, dt, slot)
+	local g = get_gpu()
+	update_materials(g)
+
+	if surface_cache.generation ~= g.generation then
+		g.generation = surface_cache.generation
+		cmd:FillBuffer(g.header, 0, HEADER_BYTES, 0)
+		barrier(cmd)
+	end
+
+	surface_conditions.weather_wetness = math.max(surface_weather.GetWetness(), surface_weather.GetSnowCover()) * surface_conditions.WEATHER_WETNESS
+
+	if surface_weather.precipitation_direction:GetDot(g.sky) < 0.995 then
+		g.sky = surface_weather.precipitation_direction:Copy()
+		g.sky_serial = g.sky_serial % 0xFFFFFF + 1
+	end
+
+	gpu_timing.BeginScope(cmd, "surface_conditions", "lighting")
+
+	if pending_ops[1] then
+		write_params(g, 0)
+		local ops = g.ops_ptr + slot * surface_conditions.MAX_OPS * OP_FLOATS
+		local count = math.min(#pending_ops, surface_conditions.MAX_OPS)
+		local rays = 0
+
+		for i = 1, count do
+			local op = pending_ops[i]
+			local o = ops + (i - 1) * OP_FLOATS
+			local side = op.steps * 2 + 1
+			o[0], o[1], o[2], o[3] = op.x, op.y, op.z, op.radius
+			o[4], o[5], o[6], o[7] = op.nx, op.ny, op.nz, op.amount
+			o[8], o[9], o[10], o[11] = op.mode, op.word, rays, op.steps
+			o[12], o[13], o[14], o[15] = op.spacing, op.reach, op.seed, side * side + 14
+			rays = rays + side * side + 14
+		end
+
+		for i = 1, #pending_ops do
+			pending_ops[i] = pending_ops[i + count]
+		end
+
+		g.params.ops = g.ops:GetDeviceAddress() + slot * surface_conditions.MAX_OPS * OP_FLOATS * 4
+		g.params.op_count = count
+		bind(g, g.apply, descriptor, tlas)
+		barrier(cmd)
+		g.apply:Dispatch(cmd, math.ceil(rays / GROUP), 1, 1, descriptor)
+		barrier(cmd)
+	end
+
+	if ticks > 0 then bind(g, g.step, descriptor, tlas) end
+
+	for _ = 1, ticks do
+		g.tick = g.tick + 1
+		write_params(g, dt)
+		g.params.op_count = 0
+		cmd:FillBuffer(g.header, SITE_HEADER_OFFSET, HEADER_BYTES - SITE_HEADER_OFFSET, 0)
+		barrier(cmd)
+		g.step:Dispatch(cmd, surface_conditions.MAX_CELLS / GROUP, 1, 1, descriptor)
+		barrier(cmd)
+	end
+
+	gpu_timing.EndScope(cmd, "surface_conditions")
+	local copy = g.copy
+	copy[0].srcOffset = 0
+	copy[0].dstOffset = slot * READBACK_BYTES
+	copy[0].size = HEADER_BYTES
+
+	for i, kind in ipairs(light_kinds) do
+		copy[i].srcOffset = kind.index * surface_conditions.SITES_PER_KIND * SITE_BYTES
+		copy[i].dstOffset = slot * READBACK_BYTES + HEADER_BYTES + (
+				i - 1
+			) * surface_conditions.SITES_PER_KIND * SITE_BYTES
+		copy[i].size = surface_conditions.SITES_PER_KIND * SITE_BYTES
+	end
+
+	cmd:CopyBuffer(g.header, g.readback, copy, 1)
+
+	if light_kinds[1] then
+		cmd:CopyBuffer(g.sites, g.readback, copy + 1, #light_kinds)
+	end
+
+	local info = g.slots[slot] or {}
+	g.slots[slot] = info
+	info.clear_serial = known.clear_serial
+	info.written = true
+	info.mirror_count = 0
+
+	if slot == SYNC_SLOT or system.GetElapsedTime() < known.query_until then
+		local count = slot == SYNC_SLOT and
+			surface_conditions.MAX_CELLS or
+			math.min(surface_conditions.MAX_CELLS, known.count + 4096)
+		local mirror = g.mirrors[slot]
+
+		if not mirror or mirror.count < count then
+			if mirror then mirror.buffer:Remove() end
+
+			local capacity = math.min(surface_conditions.MAX_CELLS, math.max(count * 2, 8192))
+			mirror = {
+				buffer = create_host_buffer(capacity * RECORD_BYTES, {"transfer_dst"}, "surface_condition_mirror"),
+				count = capacity,
+			}
+			mirror.ptr = mirror.buffer:Map()
+			g.mirrors[slot] = mirror
+		end
+
+		copy[0].srcOffset = 0
+		copy[0].dstOffset = 0
+		copy[0].size = count * RECORD_BYTES
+		cmd:CopyBuffer(g.records, mirror.buffer, copy, 1)
+		info.mirror_count = count
+	end
+
+	cmd:PipelineBarrier{srcStage = "transfer", dstStage = "host", memoryBarrier = true}
+end
+
+local function read_slot(slot)
+	local g = gpu
+	local info = g.slots[slot]
+
+	if not info or not info.written or info.clear_serial ~= known.clear_serial then
+		return
+	end
+
+	info.written = false
+	read_header(g.readback_ptr + slot * READBACK_BYTES)
+
+	if info.mirror_count > 0 then
+		read_mirror(g.mirrors[slot].ptr, math.min(info.mirror_count, known.count))
+	end
+end
+
+local function forget()
+	table.clear(pending_ops)
+	known.content = false
+	known.count = 0
+	known.mirror = nil
+	known.grid = nil
+	known.mirror_count = 0
+	known.clear_serial = known.clear_serial + 1
+	known.bounds_min:Set(math.huge, math.huge, math.huge)
+	known.bounds_max:Set(-math.huge, -math.huge, -math.huge)
+
+	for _, kind in ipairs(kinds) do
+		known.site_count[kind.index] = 0
+		local sums = known.site_sums[kind.index]
+		sums[1], sums[2], sums[3], sums[4] = 0, 0, 0, 0
+	end
+end
+
 function surface_conditions.Clear()
-	cells = {}
-	cell_count = 0
-	table.clear(active)
-	table.clear(dirty)
-	bounds_min:Set(math.huge, math.huge, math.huge)
-	bounds_max:Set(-math.huge, -math.huge, -math.huge)
-	surface_conditions.ResetGPU()
-	build_sites()
+	forget()
+
+	if gpu then
+		render.ExecuteCommand(function(cmd)
+			surface_cache.ClearPins(cmd)
+			cmd:FillBuffer(gpu.header, 0, HEADER_BYTES, 0)
+			barrier(cmd)
+		end)
+	end
+
 	surface_conditions.RemoveLights()
 end
 
+local function run_now(ticks, dt)
+	if not surface_cache.IsReady() then surface_cache.Prepare() end
+
+	render.ExecuteCommand(function(cmd)
+		cmd.gpu_timing_disabled = true
+		record(
+			cmd,
+			scene_rt.GetBuiltTLAS(cmd),
+			math.max(render.GetSwapchainImageCount() or 1, 1) + 1,
+			ticks,
+			dt,
+			SYNC_SLOT
+		)
+	end)
+
+	read_slot(SYNC_SLOT)
+end
+
+-- one step of dt (and the applies queued before it) on the gpu at once, read back before it returns; for tests and
+-- tools, the frames step the field by themselves
 function surface_conditions.Step(dt)
-	ray_deadline = system.GetTime() + surface_conditions.RAY_TIME
-	surface_conditions.wind = atmosphere.GetWind()
-	surface_conditions.temperature = atmosphere.GetTemperature()
-	surface_conditions.weather_wetness = math.max(surface_weather.GetWetness(), surface_weather.GetSnowCover()) * surface_conditions.WEATHER_WETNESS
+	run_now(1, dt)
+end
 
-	if surface_weather.precipitation_direction:GetDot(exposed_direction) < 0.995 then
-		exposed_direction = surface_weather.precipitation_direction:Copy()
+function surface_conditions.Simulate(seconds)
+	run_now(math.ceil(seconds / surface_conditions.TICK), surface_conditions.TICK)
+end
 
-		for _, cell in pairs(cells) do
-			cell.exposed = nil
-		end
+surface_cache.AddUpdater("surface_conditions", function(cmd, tlas)
+	if not known.content then return end
+
+	local g = get_gpu()
+	g.frame = g.frame + 1
+	local slot = g.frame % RING
+	read_slot((g.frame + 1) % RING)
+	g.accumulator = g.accumulator + system.GetFrameTime()
+	local ticks = 0
+
+	while g.accumulator >= surface_conditions.TICK and ticks < 2 do
+		g.accumulator = g.accumulator - surface_conditions.TICK
+		ticks = ticks + 1
 	end
 
-	for i = #active, 1, -1 do
-		local cell = active[i]
-		local keep = false
+	if g.accumulator > surface_conditions.TICK then g.accumulator = 0 end
 
-		for k = 1, #kinds do
-			if kinds[k].Step(surface_conditions, cell, dt) then keep = true end
-		end
+	if ticks == 0 and not pending_ops[1] then return end
 
-		if not keep then
-			cell.active = false
-			active[i] = active[#active]
-			active[#active] = nil
-		end
-	end
+	record(
+		cmd,
+		tlas,
+		(
+				(
+					render.GetCurrentFrame() or
+					1
+				) - 1
+			) % math.max(render.GetSwapchainImageCount() or 1, 1) + 1,
+		ticks,
+		surface_conditions.TICK,
+		slot
+	)
+end)
 
-	build_sites()
-	update_light_targets()
+function surface_conditions.GetSitesAddress()
+	return gpu and known.content and gpu.sites:GetDeviceAddress() or 0
+end
+
+function surface_conditions.GetSiteHeaderAddress()
+	return gpu and gpu.header:GetDeviceAddress() or 0
 end
 
 do
-	local Site = ffi.typeof([[struct {
-		float position[3];
-		uint32_t kind_seed;
-		float normal[3];
-		float spare0;
-		float values[4];
-	}]])
-	local SITE_BYTES = ffi.sizeof(Site)
-	local sites = ffi.typeof("$[?]", Site)(surface_conditions.MAX_SITES)
-	local site_count = 0
-	local kind_first = {}
-	local kind_count = {}
-	local value_sums = {}
-	local buffers = {}
-	local current_buffer
-
-	for _, kind in ipairs(kinds) do
-		value_sums[kind.index] = {0, 0, 0, 0}
-	end
-
-	local function site_seed(a, b, c, kind)
-		return bit.bor(
-			bit.lshift(
-				bit.band(
-					bit.bxor(bit.tobit(a * 73856093), bit.tobit(b * 19349663), bit.tobit(c * 83492791)),
-					0xFFFFFF
-				),
-				4
-			),
-			kind.index
-		)
-	end
-
-	surface_conditions.SITE_BYTES = SITE_BYTES
-
-	function build_sites()
-		site_count = 0
-
-		for _, kind in ipairs(kinds) do
-			local sums = value_sums[kind.index]
-			sums[1], sums[2], sums[3], sums[4] = 0, 0, 0, 0
-			kind_first[kind.index] = site_count
-
-			if kind.Site then
-				for i = 1, #active do
-					if site_count >= surface_conditions.MAX_SITES then break end
-
-					local cell = active[i]
-					local a, b, c, d = kind.Site(cell)
-
-					if a > 0 or b > 0 or c > 0 or d > 0 then
-						local site = sites[site_count]
-						site.position[0], site.position[1], site.position[2] = cell.px, cell.py, cell.pz
-						site.normal[0], site.normal[1], site.normal[2] = cell.nx, cell.ny, cell.nz
-						site.kind_seed = site_seed(cell.x, cell.y, cell.z, kind)
-						site.values[0], site.values[1], site.values[2], site.values[3] = a, b, c, d
-						sums[1], sums[2], sums[3], sums[4] = sums[1] + a, sums[2] + b, sums[3] + c, sums[4] + d
-						site_count = site_count + 1
-					end
-				end
-			end
-
-			kind_count[kind.index] = site_count - kind_first[kind.index]
-		end
-	end
-
-	function surface_conditions.GetSiteCount()
-		return site_count
-	end
-
-	function surface_conditions.GetKindSites(kind)
-		return kind_first[kind.index] or 0,
-		kind_count[kind.index] or 0,
-		value_sums[kind.index]
-	end
-
-	function surface_conditions.GetSitesAddress()
-		return current_buffer and current_buffer:GetDeviceAddress() or 0
-	end
-
-	function surface_conditions.UploadSites()
-		if site_count == 0 then
-			current_buffer = nil
-			return
-		end
-
-		local index = (render.frame_serial or 0) % 3
-		local buffer = buffers[index]
-
-		if not buffer then
-			buffer = render.CreateBuffer{
-				byte_size = surface_conditions.MAX_SITES * SITE_BYTES,
-				buffer_usage = {"storage_buffer", "shader_device_address"},
-				memory_property = {"host_visible", "host_coherent"},
-				label = "surface_condition_sites",
-			}
-			buffers[index] = buffer
-		end
-
-		ffi.copy(buffer:Map(), sites, site_count * SITE_BYTES)
-		current_buffer = buffer
-	end
-
-	function surface_conditions.GetSitesGLSL()
-		return [[
-			struct SurfaceConditionSite {
-				vec3 position;
-				uint kind_seed;
-				vec3 normal;
-				float spare0;
-				vec4 values;
-			};
-
-			layout(buffer_reference, scalar) readonly buffer SurfaceConditionSites { SurfaceConditionSite s[]; };
-		]]
-	end
-end
-
-do
-	local HashSlot = ffi.typeof("struct { int32_t x, y, z, brick; }")
-	local BrickRow = ffi.typeof("struct { uint32_t cells[$]; }", BRICK_CELLS * 3)
-	local hash_table
-	local brick_table
-	local hash_size = 0
-	local bricks = {}
-	local brick_count = 0
 	local noise_texture
-
-	local function hash_brick(x, y, z, mask)
-		return bit.band(
-			bit.bxor(bit.tobit(x * 73856093), bit.tobit(y * 19349663), bit.tobit(z * 83492791)),
-			mask
-		)
-	end
-
-	local function insert_brick(brick)
-		local mask = hash_size - 1
-		local slot = hash_brick(brick.x, brick.y, brick.z, mask)
-		local ptr = hash_table.ptr
-
-		while ptr[slot].brick ~= 0 do
-			slot = bit.band(slot + 1, mask)
-		end
-
-		ptr[slot].x, ptr[slot].y, ptr[slot].z, ptr[slot].brick = brick.x, brick.y, brick.z, brick.row + 1
-		hash_table:Touch(slot)
-	end
-
-	local function rebuild_hash(size)
-		hash_size = size
-		hash_table:Reserve(size)
-		ffi.fill(hash_table.ptr, hash_table.capacity * hash_table.row_size)
-		hash_table:TouchRange(0, hash_table.capacity)
-
-		for _, brick in pairs(bricks) do
-			insert_brick(brick)
-		end
-	end
-
-	local function get_brick(cell)
-		local bx, by, bz = math.floor(cell.x / BRICK), math.floor(cell.y / BRICK), math.floor(cell.z / BRICK)
-		local key = cell_key(bx, by, bz)
-		local brick = bricks[key]
-
-		if not brick then
-			brick = {x = bx, y = by, z = bz, row = brick_count}
-			brick_count = brick_count + 1
-			bricks[key] = brick
-			brick_table:Reserve(brick_count)
-			ffi.fill(brick_table.ptr + brick.row, ffi.sizeof(BrickRow))
-			brick_table:Touch(brick.row)
-
-			if brick_count * 2 > hash_size then
-				rebuild_hash(math.max(256, hash_size * 2))
-			else
-				insert_brick(brick)
-			end
-		end
-
-		cell.brick = brick
-		cell.slot = (
-				cell.x - bx * BRICK
-			) + (
-				cell.y - by * BRICK
-			) * BRICK + (
-				cell.z - bz * BRICK
-			) * BRICK * BRICK
-		return brick
-	end
-
-	local function quantize(v)
-		if v <= 0 then return 0 end
-
-		if v >= 1 then return 255 end
-
-		return math.floor(v * 255 + 0.5)
-	end
-
-	local function pack(cell, first)
-		local a = channels[first + 1]
-		local b = channels[first + 2]
-		local c = channels[first + 3]
-		local d = channels[first + 4]
-		return (
-				a and
-				quantize(cell[a]) or
-				0
-			) + (
-				b and
-				quantize(cell[b]) or
-				0
-			) * 256 + (
-				c and
-				quantize(cell[c]) or
-				0
-			) * 65536 + (
-				d and
-				quantize(cell[d]) or
-				0
-			) * 16777216
-	end
-
-	local function pack_normal(cell)
-		if cell.omni then return 1 end
-
-		local x, y, z = cell.nx, cell.ny, cell.nz
-		local l1 = math.abs(x) + math.abs(y) + math.abs(z)
-		x, y, z = x / l1, y / l1, z / l1
-
-		if z < 0 then
-			x, y = (1 - math.abs(y)) * (x >= 0 and 1 or -1), (1 - math.abs(x)) * (y >= 0 and 1 or -1)
-		end
-
-		return 3 + math.floor((x * 0.5 + 0.5) * 32767 + 0.5) * 4 + math.floor((y * 0.5 + 0.5) * 32767 + 0.5) * 131072
-	end
-
-	function surface_conditions.ResetGPU()
-		bricks = {}
-		brick_count = 0
-
-		if hash_table then rebuild_hash(256) end
-	end
-
-	function surface_conditions.FlushGPU(cmd)
-		if not hash_table then
-			hash_table = store.CreateTable{
-				name = "surface_condition_hash",
-				ctype = HashSlot,
-				capacity = 256,
-				staged = true,
-			}
-			brick_table = store.CreateTable{
-				name = "surface_condition_bricks",
-				ctype = BrickRow,
-				capacity = 256,
-				staged = true,
-			}
-			rebuild_hash(256)
-
-			for _, cell in pairs(cells) do
-				cell.brick = false
-				surface_conditions.Touch(cell)
-			end
-		end
-
-		if dirty[1] then
-			for i = 1, #dirty do
-				local cell = dirty[i]
-				dirty[i] = nil
-				cell.dirty = false
-				local brick = cell.brick or get_brick(cell)
-				local word0, word1, word2 = pack(cell, 0), pack(cell, 4), pack_normal(cell)
-
-				if word0 ~= cell.word0 or word1 ~= cell.word1 or word2 ~= cell.word2 then
-					cell.word0, cell.word1, cell.word2 = word0, word1, word2
-					local words = brick_table.ptr[brick.row].cells
-					local base = cell.slot * 3
-					words[base], words[base + 1], words[base + 2] = word0, word1, word2
-					brick_table:Touch(brick.row)
-				end
-			end
-		end
-
-		store.FlushStaged(cmd)
-	end
 
 	function surface_conditions.GetNoiseTexture()
 		if noise_texture then return noise_texture end
@@ -943,42 +1312,32 @@ do
 	end
 
 	surface_conditions.block = {
-		{"effect_hash", "uint64_t"},
-		{"effect_bricks", "uint64_t"},
-		{"effect_hash_mask", "int"},
+		{"effect_records", "uint64_t"},
 		{"effect_noise_tex", "int"},
 		{"effect_time", "float"},
+		{"effect_active", "int"},
 		{"effect_min", "vec3"},
 		{"effect_max", "vec3"},
 	}
 
 	function surface_conditions.IsFieldActive()
-		return brick_count > 0 and hash_table ~= nil and noise_texture ~= nil
+		return known.content and gpu ~= nil and noise_texture ~= nil and surface_cache.IsReady()
 	end
 
 	function surface_conditions.WriteBlock(self, block)
 		if not surface_conditions.IsFieldActive() then
-			block.effect_hash_mask = -1
+			block.effect_active = 0
 			return block
 		end
 
-		block.effect_hash = hash_table.buffer:GetDeviceAddress()
-		block.effect_bricks = brick_table.buffer:GetDeviceAddress()
-		block.effect_hash_mask = hash_size - 1
+		block.effect_records = gpu.records:GetDeviceAddress()
+		block.effect_active = 1
 		block.effect_noise_tex = self:GetTextureIndex(noise_texture)
 		block.effect_time = surface_conditions.GetTime()
-		block.effect_min[0], block.effect_min[1], block.effect_min[2] = bounds_min.x - CELL, bounds_min.y - CELL, bounds_min.z - CELL
-		block.effect_max[0], block.effect_max[1], block.effect_max[2] = bounds_max.x + CELL, bounds_max.y + CELL, bounds_max.z + CELL
+		known.bounds_min:CopyToFloatPointer(block.effect_min)
+		known.bounds_max:CopyToFloatPointer(block.effect_max)
 		return block
 	end
-
-	function surface_conditions.GetBrickCount()
-		return brick_count
-	end
-end
-
-function surface_conditions.GetTime()
-	return system.GetElapsedTime() % 3600
 end
 
 function surface_conditions.GetCommonGLSL(block_name)
@@ -1008,15 +1367,16 @@ end
 function surface_conditions.GetGLSL(block_name)
 	local members = {}
 	local defaults = {}
-	local unpack_lines = {}
+	local reads = {}
+	local scales = {}
 	local weather_snippets = {}
 	local surface_snippets = {}
 
-	for i, name in ipairs(channels) do
-		local component = ("xyzw"):sub((i - 1) % 4 + 1, (i - 1) % 4 + 1)
+	for _, name in ipairs(channels) do
 		members[#members + 1] = "float " .. name .. ";"
 		defaults[#defaults + 1] = "e." .. name .. " = 0.0;"
-		unpack_lines[#unpack_lines + 1] = string.format("e.%s = %s.%s;", name, i <= 4 and "a" or "b", component)
+		reads[#reads + 1] = string.format("e.%s += uintBitsToFloat(r.w[base + %du]) * w;", name, field_word[name])
+		scales[#scales + 1] = string.format("e.%s *= coverage;", name)
 	end
 
 	for _, kind in ipairs(kinds) do
@@ -1032,8 +1392,7 @@ function surface_conditions.GetGLSL(block_name)
 	local glsl = (
 		surface_conditions.GetCommonGLSL(block_name) .. [[
 		]] .. shader_features.GetDefaultGLSL("conditions") .. [[
-		layout(buffer_reference, scalar) readonly buffer SurfaceConditionHash { ivec4 slots[]; };
-		layout(buffer_reference, scalar) readonly buffer SurfaceConditionBricks { uvec3 cells[]; };
+		layout(buffer_reference, scalar) readonly buffer SurfaceConditionRecords { uint w[]; };
 
 		struct SurfaceConditions {
 			]] .. table.concat(members, "\n") .. [[
@@ -1041,70 +1400,28 @@ function surface_conditions.GetGLSL(block_name)
 			vec3 N;
 		};
 
-		int surface_condition_brick(ivec3 b) {
-			uint mask = uint(BLOCK.effect_hash_mask);
-			uint h = (uint(b.x) * 73856093u) ^ (uint(b.y) * 19349663u) ^ (uint(b.z) * 83492791u);
-
-			for (uint i = 0u; i < 64u; i++) {
-				ivec4 slot = SurfaceConditionHash(BLOCK.effect_hash).slots[(h + i) & mask];
-
-				if (slot.w == 0) return -1;
-
-				if (slot.xyz == b) return slot.w - 1;
-			}
-
-			return -1;
-		}
-
+		// the field at a surface point from the pinned cells of the surface cache around it, renormalised over the cells
+		// that exist, so its edges are soft
 		bool sample_surface_condition_field(vec3 P, vec3 N, inout SurfaceConditions e) {
-			vec3 T = normalize(cross(N, abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-			vec4 warp = effect_noise(P, N, ]] .. string.format("%.4f", surface_conditions.WARP_SCALE) .. [[);
-			P += (T * (warp.r - 0.5) + cross(N, T) * (warp.g - 0.5)) * ]] .. string.format("%.4f", surface_conditions.WARP_DISTANCE) .. [[;
-			vec3 g = P * ]] .. string.format("%.6f", INV_CELL) .. [[ - 0.5;
-			ivec3 base = ivec3(floor(g));
-			vec3 f = g - vec3(base);
-			vec4 a = vec4(0.0);
-			vec4 b = vec4(0.0);
+			uint records[4];
+			float weights[4];
+			surface_cache_pinned(P, N, records, weights);
+			SurfaceConditionRecords r = SurfaceConditionRecords(BLOCK.effect_records);
 			float weight_sum = 0.0;
-			ivec3 cached_coord = ivec3(2147483647);
-			int brick = -1;
 
-			for (int corner = 0; corner < 8; corner++) {
-				ivec3 o = ivec3(corner & 1, (corner >> 1) & 1, corner >> 2);
-				ivec3 c = base + o;
-				ivec3 brick_coord = c >> 2;
+			for (int k = 0; k < 4; k++) {
+				if (records[k] == 0u) continue;
 
-				if (brick_coord != cached_coord) {
-					cached_coord = brick_coord;
-					brick = surface_condition_brick(brick_coord);
-				}
-
-				if (brick < 0) continue;
-
-				ivec3 l = c & 3;
-				uvec3 cell = SurfaceConditionBricks(BLOCK.effect_bricks).cells[brick * 64 + l.x + l.y * 4 + l.z * 16];
-
-				if ((cell.z & 1u) == 0u) continue;
-
-				vec3 t = mix(1.0 - f, f, vec3(o));
-				float w = t.x * t.y * t.z;
-
-				if ((cell.z & 2u) != 0u) {
-					vec2 octa = vec2(float((cell.z >> 2u) & 32767u), float(cell.z >> 17u)) / 32767.0 * 2.0 - 1.0;
-					w *= smoothstep(-0.35, 0.1, dot(N, oct_decode(octa)));
-				}
-
-				a += unpackUnorm4x8(cell.x) * w;
-				b += unpackUnorm4x8(cell.y) * w;
+				uint base = (records[k] - 1u) * ]] .. RECORD_WORDS .. [[u;
+				float w = weights[k];
+				]] .. table.concat(reads, "\n") .. [[
 				weight_sum += w;
 			}
 
 			if (weight_sum < 1e-3) return false;
 
 			float coverage = smoothstep(0.03, 0.25, weight_sum) / weight_sum;
-			a *= coverage;
-			b *= coverage;
-			]] .. table.concat(unpack_lines, "\n") .. [[
+			]] .. table.concat(scales, "\n") .. [[
 			return true;
 		}
 
@@ -1114,7 +1431,7 @@ function surface_conditions.GetGLSL(block_name)
 			e.N = normalize(noise_N);
 			bool found = false;
 
-			if (SURFACE_CONDITIONS != 0 && dynamic < 0.5 && BLOCK.effect_hash_mask >= 0 && all(greaterThanEqual(P, BLOCK.effect_min)) && all(lessThanEqual(P, BLOCK.effect_max))) {
+			if (SURFACE_CONDITIONS != 0 && dynamic < 0.5 && BLOCK.effect_active != 0 && all(greaterThanEqual(P, BLOCK.effect_min)) && all(lessThanEqual(P, BLOCK.effect_max))) {
 				found = sample_surface_condition_field(P, N, e);
 			}
 
@@ -1177,47 +1494,44 @@ do
 
 	local used = {}
 
-	function update_light_targets()
+	function update_light_targets(sites)
 		table.clear(clusters)
 		table.clear(cluster_list)
 		table.clear(used)
 		local size = surface_conditions.LIGHT_CLUSTER_SIZE
 		local camera = render3d.GetCamera():GetPosition()
 
-		for _, kind in ipairs(kinds) do
+		for li, kind in ipairs(light_kinds) do
 			local light = kind.light
 
-			if light then
-				for i = 1, #active do
-					local cell = active[i]
-					local power = kind.LightPower(cell)
+			for i = 0, known.site_count[kind.index] - 1 do
+				local site = sites + ((li - 1) * surface_conditions.SITES_PER_KIND + i) * 12
+				local power = site[8 + light.value]
 
-					if power > 0 then
-						local key = cell_key(
-							math.floor(cell.px / size),
-							math.floor(cell.py / size),
-							math.floor(cell.pz / size) * 4 + kind.index
-						)
-						local cluster = clusters[key]
+				if power > 0 then
+					local x, y, z = site[0], site[1], site[2]
+					local key = (
+							math.floor(x / size) * 8192 + math.floor(y / size)
+						) * 8192 * MAX_KINDS + math.floor(z / size) * MAX_KINDS + kind.index
+					local cluster = clusters[key]
 
-						if not cluster then
-							cluster = {
-								x = 0,
-								y = 0,
-								z = 0,
-								power = 0,
-								kind = kind,
-								score = 0,
-							}
-							clusters[key] = cluster
-							cluster_list[#cluster_list + 1] = cluster
-						end
-
-						cluster.x = cluster.x + cell.px * power
-						cluster.y = cluster.y + (cell.py + cell.ny * 0.3 + light.height) * power
-						cluster.z = cluster.z + cell.pz * power
-						cluster.power = cluster.power + power
+					if not cluster then
+						cluster = {
+							x = 0,
+							y = 0,
+							z = 0,
+							power = 0,
+							kind = kind,
+							score = 0,
+						}
+						clusters[key] = cluster
+						cluster_list[#cluster_list + 1] = cluster
 					end
+
+					cluster.x = cluster.x + x * power
+					cluster.y = cluster.y + (y + site[5] * 0.3 + light.height) * power
+					cluster.z = cluster.z + z * power
+					cluster.power = cluster.power + power
 				end
 			end
 		end
@@ -1317,23 +1631,6 @@ do
 end
 
 do
-	local accumulator = 0
-
-	event.AddListener("Update", "surface_conditions", function(dt)
-		if surface_conditions.HasContent() then
-			accumulator = accumulator + dt
-			local steps = 0
-
-			while accumulator >= surface_conditions.TICK and steps < 2 do
-				accumulator = accumulator - surface_conditions.TICK
-				surface_conditions.Step(surface_conditions.TICK)
-				steps = steps + 1
-			end
-
-			if accumulator > surface_conditions.TICK then accumulator = 0 end
-		end
-	end)
-
 	local last_light_time = system.GetElapsedTime()
 
 	event.AddListener(
@@ -1344,11 +1641,7 @@ do
 			surface_conditions.UpdateLights(now - last_light_time)
 			last_light_time = now
 
-			if not surface_conditions.HasContent() then return end
-
-			surface_conditions.GetNoiseTexture()
-			surface_conditions.FlushGPU(render.GetCommandBuffer())
-			surface_conditions.UploadSites()
+			if known.content then surface_conditions.GetNoiseTexture() end
 		end,
 		{priority = 1}
 	)

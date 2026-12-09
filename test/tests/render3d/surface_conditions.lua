@@ -8,7 +8,6 @@ local surface_conditions = import("goluwa/render3d/surfaces/conditions.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
-local TICK = surface_conditions.TICK
 
 local function slab(position, size, flammability)
 	return shapes.Box{
@@ -25,49 +24,42 @@ local function slab(position, size, flammability)
 	}
 end
 
-local function with_field(cb)
-	local ray_time = surface_conditions.RAY_TIME
+-- the frames step the field too, so the tests step it only through Simulate and draw just to put new shapes in the
+-- ray traced scene first
+local function with_field(draw, cb)
 	local temperature = atmosphere.GetTemperature()
-	surface_conditions.RAY_TIME = 1
+	draw()
 	surface_conditions.Clear()
 	math.randomseed(1)
 	local ok, err = pcall(cb)
 	surface_conditions.Clear()
-	surface_conditions.RAY_TIME = ray_time
 	atmosphere.SetTemperature(temperature)
 
 	if not ok then error(err, 0) end
 end
 
-local function run(seconds)
-	for _ = 1, math.ceil(seconds / TICK) do
-		surface_conditions.Step(TICK)
-	end
-end
+local run = surface_conditions.Simulate
 
-T.Test3D("surface conditions find surfaces and burn flammable ones", function()
+T.Test3D("surface conditions find surfaces and burn flammable ones", function(draw)
 	local ground = slab(Vec3(0, -0.5, 0), Vec3(8, 1, 8), 1)
 
-	with_field(function()
+	with_field(draw, function()
 		surface_conditions.Apply("fire", Vec3(0, 0, 0), 1, 1)
-		T(surface_conditions.GetCellCount())[">"](4)
 		run(5)
+		T(surface_conditions.GetCellCount())[">"](4)
 		T(surface_conditions.Query(Vec3(0, 0, 0), 0.5, "heat"))[">"](0.3)
 		T(surface_conditions.Query(Vec3(0, 0, 0), 0.5, "burnt"))[">"](0.1)
-		local cell = surface_conditions.GetCellAt(0.1, -0.01, 0.1) or
-			surface_conditions.GetCellAt(0.1, 0.01, 0.1)
-		T(cell ~= nil)["=="](true)
-		T(cell.ny)[">"](0.99)
+		T(surface_conditions.Query(Vec3(0, -0.5, 0), 0.4, "heat"))["=="](0)
 	end)
 
 	ground:Remove()
 end)
 
-T.Test3D("surface conditions fire spreads over wood and stops at stone", function()
+T.Test3D("surface conditions fire spreads over wood and stops at stone", function(draw)
 	local wood = slab(Vec3(-4, -0.5, 0), Vec3(8, 1, 6), 1)
 	local stone = slab(Vec3(4, -0.5, 0), Vec3(8, 1, 6), 0.02)
 
-	with_field(function()
+	with_field(draw, function()
 		surface_conditions.Apply("fire", Vec3(-6, 0, 0), 0.8, 1)
 		run(40)
 		T(surface_conditions.Query(Vec3(-2, 0, 0), 0.5, "burnt"))[">"](0.2)
@@ -79,10 +71,10 @@ T.Test3D("surface conditions fire spreads over wood and stops at stone", functio
 	stone:Remove()
 end)
 
-T.Test3D("surface conditions frost melts into water and water quenches fire", function()
+T.Test3D("surface conditions frost melts into water and water quenches fire", function(draw)
 	local ground = slab(Vec3(0, -0.5, 0), Vec3(8, 1, 8), 1)
 
-	with_field(function()
+	with_field(draw, function()
 		atmosphere.SetTemperature(-5)
 		surface_conditions.Apply("frost", Vec3(-2, 0, 0), 1, 1)
 		run(3)
@@ -98,6 +90,7 @@ T.Test3D("surface conditions frost melts into water and water quenches fire", fu
 		local burning = surface_conditions.Query(Vec3(2, 0, 0), 0.5, "heat")
 		T(burning)[">"](0.2)
 		surface_conditions.Apply("water", Vec3(2, 0, 0), 1.5, 1)
+		surface_conditions.Step(0)
 		T(surface_conditions.Query(Vec3(2, 0, 0), 0.5, "heat"))["<"](burning * 0.5)
 	end)
 
@@ -113,7 +106,7 @@ T.Test3D("surface conditions shade the gbuffer through the gpu field", function(
 	cam:SetNearZ(0.1)
 	cam:SetFarZ(100)
 
-	with_field(function()
+	with_field(draw, function()
 		local function albedo(x, y)
 			draw()
 			draw()
@@ -125,12 +118,8 @@ T.Test3D("surface conditions shade the gbuffer through the gpu field", function(
 		local cx, cy = math.floor(size.x / 2), math.floor(size.y / 2)
 		local before = albedo(cx, cy)
 		local edge_before = albedo(math.floor(size.x * 0.02), cy)
-
-		for cell in pairs(surface_conditions.FindSurfaces(Vec3(0, 0, 0), 2, Vec3(0, 1, 0))) do
-			cell.burnt = 1
-			surface_conditions.Touch(cell)
-		end
-
+		surface_conditions.Set("burnt", Vec3(0, 0, 0), 2, 1)
+		surface_conditions.Step(0)
 		T(albedo(cx, cy))["<"](before * 0.5)
 		T(albedo(math.floor(size.x * 0.02), cy))["~"](edge_before, 3)
 	end)
@@ -162,7 +151,7 @@ T.Test3D("surface conditions leave dynamic objects alone", function(draw)
 	cam:SetNearZ(0.1)
 	cam:SetFarZ(100)
 
-	with_field(function()
+	with_field(draw, function()
 		local size = render3d.GetRenderSize()
 		local cx, cy = math.floor(size.x / 2), math.floor(size.y / 2)
 
@@ -176,13 +165,10 @@ T.Test3D("surface conditions leave dynamic objects alone", function(draw)
 		end
 
 		local before = albedo(cx, cy)
-
-		for cell in pairs(surface_conditions.FindSurfaces(Vec3(0, 0, 0), 2, Vec3(0, 1, 0))) do
-			cell.burnt = 1
-			surface_conditions.Touch(cell)
-		end
-
+		surface_conditions.Set("burnt", Vec3(0, 0, 0), 2, 1)
+		surface_conditions.Step(0)
 		T(surface_conditions.GetCellCount())[">"](4)
+		T(surface_conditions.Query(Vec3(0, -0.02, 0), 0.5, "burnt"))[">"](0.9)
 		T(albedo(cx, cy))["~"](before, 0.05)
 	end)
 
@@ -217,14 +203,11 @@ T.Test3D("surface conditions put overlays on entities that touch them", function
 	)
 	draw()
 
-	with_field(function()
-		local cells = surface_conditions.FindSurfaces(Vec3(0, 0, 0), 2, Vec3(0, 1, 0))
-
+	with_field(draw, function()
 		local function set_heat(heat)
-			for cell in pairs(cells) do
-				cell.heat = heat
-				surface_conditions.Touch(cell)
-			end
+			surface_conditions.Set("heat", Vec3(0, 0, 0), 2, heat)
+			surface_conditions.Set("fuel", Vec3(0, 0, 0), 2, 0)
+			surface_conditions.Step(0)
 		end
 
 		local function active_layers()
@@ -259,13 +242,13 @@ T.Test3D("surface conditions put overlays on entities that touch them", function
 	ground:Remove()
 end)
 
-T.Test3D("surface conditions rain damps fires that are open to the sky", function()
+T.Test3D("surface conditions rain damps fires that are open to the sky", function(draw)
 	local weather = import("goluwa/render3d/weather/weather.lua")
 	local ground = slab(Vec3(0, -0.5, 0), Vec3(16, 1, 8), 1)
 	local roof = slab(Vec3(5, 2.5, 0), Vec3(4, 0.2, 4), 0)
 	local enabled = atmosphere.IsEnabled()
 
-	with_field(function()
+	with_field(draw, function()
 		atmosphere.SetEnabled(true)
 		weather.SetWetness(1)
 		surface_conditions.Apply("fire", Vec3(-5, 0, 0), 0.8, 1)

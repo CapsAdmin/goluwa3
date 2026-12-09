@@ -4,34 +4,23 @@ local QUENCH = 0.85
 return {
 	name = "water",
 	channels = {"wet"},
-	Init = function(cell) end,
-	Apply = function(sim, cell, amount)
-		cell.wet = math.min(math.max(cell.wet, amount), 1)
-		cell.heat = cell.heat * (1 - amount * QUENCH)
-		cell.ignition = 0
-	end,
-	Step = function(sim, cell, dt)
-		if cell.heat > 0 then
-			local weather = sim.GetWeatherWetness(cell)
+	apply = [[
+		c.wet = min(max(c.wet, amount), 1.0);
+		c.heat *= 1.0 - amount * ]] .. string.format("%.6f", QUENCH) .. [[;
+		c.ignition = 0.0;
+	]],
+	step = [[
+		if (c.heat > 0.0) c.wet = max(c.wet, sim_weather_wetness(c));
 
-			if weather > cell.wet then
-				cell.wet = weather
-				sim.Touch(cell)
-			end
-		end
+		if (c.wet <= 0.0) return false;
 
-		if cell.wet <= 0 then return false end
+		if (c.frost <= 0.0) c.wet = max(c.wet - dt / ]] .. string.format("%.6f", DRY_TIME) .. [[ * (1.0 + c.heat * 4.0), 0.0);
 
-		if cell.frost <= 0 then
-			cell.wet = math.max(cell.wet - dt / DRY_TIME * (1 + cell.heat * 4), 0)
-			sim.Touch(cell)
-		end
-
-		return cell.wet > 0
-	end,
-	Site = function(cell)
-		return math.min(cell.wet, cell.heat) * 2, 0, 0, 0
-	end,
+		return c.wet > 0.0;
+	]],
+	site = [[
+		return vec4(min(c.wet, c.heat) * 2.0, 0.0, 0.0, 0.0);
+	]],
 	particles = {
 		{
 			Name = "steam",

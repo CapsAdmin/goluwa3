@@ -31,6 +31,7 @@ T.Test3D("the surface test weapon lists the registered conditions and applies an
 	draw()
 	surface_conditions.Clear()
 	weapon_effects.TestSurfaceCondition("frost", Vec3(0, 0, 0), Vec3(0, 1, 0), 1, 1)
+	surface_conditions.Step(0)
 	T(surface_conditions.GetCellCount())[">"](0)
 	T(surface_conditions.Query(Vec3(0, 0, 0), 1, "frost"))[">"](0)
 	weapon_effects.ClearSurfaceConditions()
