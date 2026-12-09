@@ -3503,6 +3503,7 @@ function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_exten
 		cluster_state.axis_y = v.axis_y
 		cluster_state.min_caster_extent = v.min_caster_extent
 		cluster_state.command_capacity = v.command_capacity
+		cluster_state.skip_moving = v.skip_moving
 		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 		clusters:Dispatch(cmd, math.ceil(pair_total / LOCAL_SIZE), 1, 1, 1)
 	end
