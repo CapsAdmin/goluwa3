@@ -14,6 +14,7 @@ local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local snow_cover = import("goluwa/render3d/weather/snow_cover.lua")
 local snow_press = import("goluwa/render3d/weather/snow_press.lua")
 local snow_canopy = import("goluwa/render3d/weather/snow_canopy.lua")
+local snow_volume = import("goluwa/render3d/weather/snow_volume.lua")
 local precipitation = import("goluwa/render3d/weather/precipitation.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
 import("goluwa/render3d/weather/wind_debug.lua")
@@ -856,7 +857,11 @@ function weather.Initialize()
 					surface_weather.ground_dust > 0
 				)
 		)
-		weather.snow_near_map:SetEnabled(weather.shelter_map.enabled and surface_weather.snow_depth > 0)
+		weather.snow_near_map:SetEnabled(
+			weather.shelter_map.enabled and
+				surface_weather.snow_depth > 0 and
+				not snow_volume.IsActive()
+		)
 		weather.snow_coarse_map:SetEnabled(weather.snow_near_map.enabled)
 		weather.snow_canopy_map:SetEnabled(weather.snow_near_map.enabled)
 

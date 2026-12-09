@@ -15,6 +15,7 @@ local tessellation = import("goluwa/render3d/scene/tessellation.lua")
 local cluster_stream = import("goluwa/render3d/scene/cluster_stream.lua")
 local geometry_block = import("goluwa/render3d/gbuffer/geometry_block.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
+local snow_columns = import("goluwa/render3d/weather/snow_columns.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
 local surface_grime = import("goluwa/render3d/weather/surface_grime.lua")
 local grime_cache = import("goluwa/render3d/weather/grime_cache.lua")
@@ -865,7 +866,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			if (SnowSurface) {
 				float snow_level = floor(displacement.uv.y + 0.01);
 
-				if (snow_finer_covers(displacement.world_pos, snow_level)) discard;
+				if (snow_level >= ]] .. snow_columns.VOLUME_LEVEL_BASE .. [[.0 ? snow_volume_finer_covers(displacement.world_pos, int(snow_level) - ]] .. snow_columns.VOLUME_LEVEL_BASE .. [[) : snow_finer_covers(displacement.world_pos, snow_level)) discard;
 
 				if (displacement.uv.x < mix(0.005, 0.05, snow_patches(displacement.world_pos * 4.0))) discard;
 

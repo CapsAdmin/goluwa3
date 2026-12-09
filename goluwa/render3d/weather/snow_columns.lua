@@ -1,0 +1,199 @@
+local ffi = require("ffi")
+local render = import("goluwa/render/render.lua")
+local snow_columns = {}
+-- where snow reaches, as the snow volume traced it: for each column of each of its cascades (leaning with the fall)
+-- the heights of the first SURFACES solid surfaces the fall lands on (a roof, the ground under it), the share of the
+-- fall that reaches each and the heights of the first CROSSINGS pieces of vegetation the fall crosses above the
+-- first, each of which catches a share. Everything that draws snow
+-- on surfaces reads it, so it lies where the volume's mesh does
+snow_columns.MAX_CASCADES = 4
+-- how far around a column's surface (in its cells) a point counts as on it
+snow_columns.SURFACE_CELLS = 1.5
+-- the snow volume's mesh carries this plus its cascade in its second uv, so the gbuffer tells it from other snow
+-- surfaces and gives way to a finer cascade, as it was built, how many of its cells inside that one's edge (where its
+-- blur runs out): never to where a finer one is about to be, or a cascade that moved first leaves a gap for a frame
+snow_columns.VOLUME_LEVEL_BASE = 100
+snow_columns.HANDOVER = 4
+snow_columns.SURFACES = 2
+snow_columns.CROSSINGS = 8
+snow_columns.COLUMN_TYPE = ffi.typeof(
+	"struct { float surface[$]; float exposure[$]; float crossing[$]; }",
+	snow_columns.SURFACES,
+	snow_columns.SURFACES,
+	snow_columns.CROSSINGS
+)
+local header_type = ffi.typeof(
+	[[
+	struct {
+		uint64_t columns[$];
+		int32_t origin[$][4];
+		float fall[$][4];
+		float cell[$];
+		int32_t ready[$];
+		float pass;
+		int32_t count;
+		int32_t size;
+	}
+]],
+	snow_columns.MAX_CASCADES,
+	snow_columns.MAX_CASCADES,
+	snow_columns.MAX_CASCADES,
+	snow_columns.MAX_CASCADES,
+	snow_columns.MAX_CASCADES
+)
+local state = {active = false}
+
+local function get_header()
+	if state.header then return state.header_data end
+
+	state.header = render.CreateBuffer{
+		byte_size = ffi.sizeof(header_type),
+		buffer_usage = {"storage_buffer", "shader_device_address"},
+		memory_property = {"host_visible", "host_coherent"},
+		label = "snow_columns_header",
+	}
+	state.header_data = ffi.cast(ffi.typeof("$*", header_type), state.header:Map())
+	ffi.fill(state.header_data, ffi.sizeof(header_type))
+	state.address = ffi.cast("uint64_t", state.header:GetDeviceAddress())
+	return state.header_data
+end
+
+-- pass is the share of the snow a piece of vegetation lets through
+function snow_columns.SetLayout(count, size, pass)
+	local header = get_header()
+	header.count = count
+	header.size = size
+	header.pass = pass
+end
+
+-- a cascade as it was built: its columns, origin (in cells), cell size and the fall it leaned with (the lean of its
+-- columns per unit of height over base)
+function snow_columns.SetCascade(index, columns_address, origin, cell, lean_x, lean_z, base)
+	local header = get_header()
+	local i = index - 1
+	header.columns[i] = columns_address
+	header.origin[i][0], header.origin[i][1], header.origin[i][2] = origin[1], origin[2], origin[3]
+	header.fall[i][0], header.fall[i][1], header.fall[i][2] = lean_x, lean_z, base
+	header.cell[i] = cell
+	header.ready[i] = 1
+end
+
+function snow_columns.SetActive(active)
+	state.active = active
+end
+
+-- the header's address, or 0 while no snow volume is built
+function snow_columns.GetAddress()
+	if not state.active or not state.address then return 0ULL end
+
+	return state.address
+end
+
+function snow_columns.GetAddressHalves()
+	local address = snow_columns.GetAddress()
+	return tonumber(ffi.cast("int32_t", address)),
+	tonumber(ffi.cast("int32_t", address / 4294967296ULL))
+end
+
+function snow_columns.GetGLSL()
+	local m = snow_columns.MAX_CASCADES
+	-- guarded: the vertex stage's deformation (snow_ridges) and surface weather can land in one shader
+	return [[
+		#ifndef SNOW_COLUMNS_GLSL
+		#define SNOW_COLUMNS_GLSL
+		layout(buffer_reference, scalar) readonly buffer SnowColumnsHeader {
+			uint64_t columns[]] .. m .. [[];
+			ivec4 origin[]] .. m .. [[];
+			vec4 fall[]] .. m .. [[];
+			float cell[]] .. m .. [[];
+			int ready[]] .. m .. [[];
+			float pass;
+			int count;
+			int size;
+		};
+		#define SNOW_CROSSINGS ]] .. snow_columns.CROSSINGS .. [[
+
+		#define SNOW_SURFACES ]] .. snow_columns.SURFACES .. [[
+
+		struct SnowColumn { float surface[SNOW_SURFACES]; float exposure[SNOW_SURFACES]; float crossing[SNOW_CROSSINGS]; };
+		layout(buffer_reference, scalar) readonly buffer SnowColumnList { SnowColumn c[]; };
+
+		// the share of the falling snow that reaches a point on a surface facing normal (0 to 1), from the finest
+		// cascade of the snow volume that holds it: on one of its column's surfaces what the volume traced to it,
+		// elsewhere under the first nothing, above the first (in a crown) a share less for each piece of vegetation
+		// the fall crossed above it; filtered over the four columns around it. False where no cascade holds the point
+		bool snow_columns_exposure(uint64_t address, vec3 world_pos, vec3 normal, out float exposure) {
+			exposure = 0.0;
+
+			if (address == 0ul) return false;
+
+			SnowColumnsHeader h = SnowColumnsHeader(address);
+
+			for (int c = 0; c < h.count; c++) {
+				if (h.ready[c] == 0) continue;
+
+				float cell = h.cell[c];
+				vec3 p = world_pos + normal * cell;
+				vec4 fall = h.fall[c];
+				vec2 local = (p.xz - fall.xy * (p.y - fall.z)) / cell - vec2(h.origin[c].xz) - 0.5;
+
+				if (any(lessThan(local, vec2(2.0))) || any(greaterThanEqual(local, vec2(float(h.size) - 3.0)))) continue;
+
+				ivec2 corner = ivec2(floor(local));
+				vec2 f = local - vec2(corner);
+				SnowColumnList list = SnowColumnList(h.columns[c]);
+				float tolerance = cell * ]] .. string.format("%.3f", snow_columns.SURFACE_CELLS) .. [[;
+
+				for (int k = 0; k < 4; k++) {
+					ivec2 tap = corner + ivec2(k & 1, k >> 1);
+					SnowColumn column = list.c[tap.y * h.size + tap.x];
+					float over = p.y - column.surface[0];
+					float value = 0.0;
+
+					if (column.surface[0] < -1e8) {
+						value = 1.0;
+					} else if (over > tolerance) {
+						int above = 0;
+
+						for (int i = 0; i < SNOW_CROSSINGS; i++) above += column.crossing[i] > p.y ? 1 : 0;
+
+						value = pow(h.pass, float(above));
+					} else {
+						for (int i = 0; i < SNOW_SURFACES; i++) {
+							if (abs(p.y - column.surface[i]) < tolerance) value = column.exposure[i];
+						}
+					}
+
+					exposure += value * ((k & 1) != 0 ? f.x : 1.0 - f.x) * ((k >> 1) != 0 ? f.y : 1.0 - f.y);
+				}
+
+				return true;
+			}
+
+			return false;
+		}
+
+		// whether a cascade finer than level holds p, well inside its edge
+		bool snow_columns_finer_covers(uint64_t address, vec3 p, int level) {
+			if (address == 0ul) return false;
+
+			SnowColumnsHeader h = SnowColumnsHeader(address);
+
+			for (int c = 0; c < level; c++) {
+				if (h.ready[c] == 0) continue;
+
+				float cell = h.cell[c];
+				vec4 fall = h.fall[c];
+				vec3 local = vec3(p.x - fall.x * (p.y - fall.z), p.y, p.z - fall.y * (p.y - fall.z)) / cell - vec3(h.origin[c].xyz);
+				float margin = ]] .. snow_columns.HANDOVER .. [[.0;
+
+				if (all(greaterThan(local, vec3(margin))) && all(lessThan(local, vec3(float(h.size) - margin)))) return true;
+			}
+
+			return false;
+		}
+		#endif
+	]]
+end
+
+return snow_columns

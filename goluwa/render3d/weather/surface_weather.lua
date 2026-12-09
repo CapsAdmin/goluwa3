@@ -5,6 +5,7 @@ local assets = import("goluwa/assets.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
+local snow_columns = import("goluwa/render3d/weather/snow_columns.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local surface_weather = {}
@@ -46,6 +47,7 @@ surface_weather.SPLASH_MIN_DIAMETER = 3
 surface_weather.ground_dust = 0
 surface_weather.puddles = 0
 surface_weather.block = {
+	{"snow_columns", "uint64_t"},
 	{"surface_wetness", "float"},
 	{"surface_puddles", "float"},
 	runoff.block,
@@ -106,6 +108,7 @@ function surface_weather.GetSnowHoldSlope()
 end
 
 function surface_weather.WriteBlock(self, block)
+	block.snow_columns = snow_columns.GetAddress()
 	block.surface_wetness = surface_weather.GetWetness()
 	block.surface_puddles = atmosphere.IsEnabled() and surface_weather.puddles or 0
 	runoff.WriteBlock(block)
@@ -633,10 +636,21 @@ function surface_weather.GetGLSL(block_name)
 			return facing * open;
 		}
 
-		// the share of the falling snow that reaches a point: what the shelter map lets through, sifting a little way
-		// into what shelters it (the top of a crown), fading with how far below its top
+]] .. snow_columns.GetGLSL() .. [[
+
+		bool snow_volume_finer_covers(vec3 p, int level) {
+			return snow_columns_finer_covers(]] .. block_name .. [[.snow_columns, p, level);
+		}
+
+		// the share of the falling snow that reaches a point: where the snow volume is built what it traced (so the
+		// look on surfaces lies where its mesh does), beyond it the shelter map, sifting a little way into what
+		// shelters it (the top of a crown), fading with how far below its top
 		float get_snow_exposure(vec3 world_pos, vec3 normal) {
 			float facing = smoothstep(-0.3, 0.2, dot(normal, ]] .. block_name .. [[.precipitation_direction));
+			float traced;
+
+			if (snow_columns_exposure(]] .. block_name .. [[.snow_columns, world_pos, normal, traced)) return facing * traced;
+
 			float below;
 			float open = get_precipitation_exposure(world_pos, normal, below);
 			return max(open, facing * exp(-below / ]] .. string.format("%.3f", surface_weather.SNOW_SIFT_DEPTH) .. [[));
