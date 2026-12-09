@@ -411,6 +411,7 @@ precipitation.drip = particles.Register{
 		const float DRIP_REACH = ]] .. string.format("%.2f", DRIP_REACH) .. [[;
 		const float DRIP_DROP = ]] .. string.format("%.2f", DRIP_DROP) .. [[;
 		const float DRIP_SPACING = ]] .. string.format("%.2f", DRIP_SPACING) .. [[;
+		const vec2 DRIP_WIDTH = vec2(0.005, 0.011);
 		const vec2 DRIP_STAY = vec2(]] .. string.format("%.1f, %.1f", DRIP_STAY[1], DRIP_STAY[2]) .. [[);
 		const vec2 DRIP_INTERVAL = vec2(]] .. string.format("%.2f, %.2f", DRIP_INTERVAL[1], DRIP_INTERVAL[2]) .. [[);
 
@@ -421,7 +422,8 @@ precipitation.drip = particles.Register{
 			float r = pcg3d_unorm(uvec3(index, floatBitsToUint(p.age), 521u)).x;
 			p.position = vec3(p.sprite.x, p.sprite.z, p.sprite.w);
 			p.velocity = vec3(0.0, -0.2, 0.0);
-			p.user.z = floatBitsToUint(p.age + mix(DRIP_INTERVAL.x, DRIP_INTERVAL.y, r) / max(rain_drip_data.chance * share, 0.02));
+			float strength = (p.width - DRIP_WIDTH.x) / (DRIP_WIDTH.y - DRIP_WIDTH.x);
+			p.user.z = floatBitsToUint(p.age + mix(DRIP_INTERVAL.x, DRIP_INTERVAL.y, r) / max(rain_drip_data.chance * share * (0.1 + 1.5 * strength), 0.02));
 		}
 
 		float drip_height(vec3 pos) {
@@ -462,6 +464,7 @@ precipitation.drip = particles.Register{
 		// the surface the rain meets lies along its slant, not under the column the lookup started from: the lip is that
 		// last hit on the roof, nudged off it
 		vec3 lip = last + dir * 0.02;
+		float strength = 0.0;
 
 		if (edge) {
 			// the edge's own direction from the heights around the lip, then the nearest drip point along it
@@ -470,15 +473,19 @@ precipitation.drip = particles.Register{
 			vec2 outward = length(slope) > 1e-3 ? -normalize(slope) : dir.xz;
 			vec2 along_dir = vec2(-outward.y, outward.x);
 			float along = dot(lip.xz, along_dir);
-			float snapped = (floor(along / DRIP_SPACING) + 0.5) * DRIP_SPACING;
-			lip.xz += along_dir * (snapped - along);
+			// water gathers unevenly: each stretch of edge has its drip point somewhere in it, and how strongly it drips
+			// (some steadily, most now and then, some not at all) is kept in the drop's width, so it lasts the slot's stay
+			float cell = floor(along / DRIP_SPACING);
+			vec3 h = pcg3d_unorm(uvec3(ivec3(int(cell), int(floor(dot(lip.xz, outward) / 0.3)), int(floor(lip.y / 0.3)))));
+			lip.xz += along_dir * ((cell + 0.1 + 0.8 * h.x) * DRIP_SPACING - along);
+			strength = h.z < 0.35 ? 0.0 : h.y * h.y;
 		}
 		vec3 point = get_atmosphere_camera_origin(lip);
 		float share = rain_column(point).x * rain_motion(point);
-		edge = edge && r2.x < rain_drip_data.chance * share;
+		edge = edge && strength > 0.0 && r2.x < rain_drip_data.chance * share;
 		p.sprite = vec4(lip.x, 0.0, lip.y - 0.03, lip.z);
 		p.user.y = floatBitsToUint(out_surface.y);
-		p.width = edge ? mix(0.006, 0.01, r2.y) : 0.0;
+		p.width = edge ? mix(DRIP_WIDTH.x, DRIP_WIDTH.y, strength) : 0.0;
 		p.life = edge ? mix(DRIP_STAY.x, DRIP_STAY.y, r2.z) : mix(0.02, 0.1, r2.z);
 
 		if (edge) drip_release(p, index, share);
