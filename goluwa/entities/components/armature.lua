@@ -93,7 +93,7 @@ end
 
 function META:SetBone(name, matrix, space)
 	self.rig:SetBone(name, matrix, space)
-	self.matrices = {}
+	table.clear(self.matrices)
 end
 
 function META:SetSocket(name, bone, offset, rotation)
@@ -104,7 +104,7 @@ function META:SetSocket(name, bone, offset, rotation)
 	if offset then matrix:SetTranslation(offset.x, offset.y, offset.z) end
 
 	self.sockets[name] = {bone = bone, matrix = matrix}
-	self.matrices = {}
+	table.clear(self.matrices)
 end
 
 function META:GetSocketNames()
