@@ -297,3 +297,19 @@ T.Test("ut2004 collision is the solid bsp in cells, mesh sections with collision
 	T(collision.ActorBlocks({}))["=="](true)
 	T(collision.ActorBlocks({bBlockNonZeroExtentTraces = false}))["=="](false)
 end)
+
+T.Test("ut2004 maps get their game type and screenshot from the cache records", function()
+	local map = game.FindMap("DM-Rankin")
+
+	if not map then
+		return T.Unavailable("Unreal Tournament 2004 is not installed")
+	end
+
+	local thumbnail = import("lua/ut2004_loader/thumbnail.lua")
+	local category, game_type = game.GetMapCategory(map)
+	T(category)["=="]("DeathMatch")
+	T(game.GetMapCategory(game.FindMap("DOM-Core")))["=="]("Double Domination")
+	T(game.GetMapCategory(game.FindMap("Entry")))["=="](nil)
+	T(thumbnail.Get(map) ~= nil)["=="](true)
+	T(thumbnail.GetCategory(game_type) ~= nil)["=="](true)
+end)

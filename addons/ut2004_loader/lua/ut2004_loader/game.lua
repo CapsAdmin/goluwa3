@@ -1,4 +1,5 @@
 local fs = import("goluwa/filesystem/fs.lua")
+local utf8 = import("goluwa/string/utf8.lua")
 local steam = import("goluwa/steam/steam.lua")
 local package = import("lua/ut2004_loader/package.lua")
 local game = {}
@@ -68,6 +69,78 @@ function game.GetMaps()
 	end)
 
 	return maps
+end
+
+do
+	local function parse_record(body)
+		local record = {}
+		local pos = 1
+
+		while true do
+			local key, value_pos = body:match("^,?(%w+)=()", pos)
+
+			if not key then break end
+
+			local value
+
+			if body:sub(value_pos, value_pos) == "\"" then
+				value, pos = body:match("^\"([^\"]*)\"()", value_pos)
+			else
+				value, pos = body:match("^([^,]*)()", value_pos)
+			end
+
+			record[key] = value
+		end
+
+		return record
+	end
+
+	local records
+
+	-- the cache records the game's menus are built from (System/*.ucl): every map with its game type acronym
+	-- and screenshot, and every game type with the map prefix it plays on
+	function game.GetCacheRecords()
+		if records then return records end
+
+		records = {maps = {}, game_types = {}}
+		local dir = game.GetRoot()
+
+		if not dir then return records end
+
+		for _, file in ipairs(fs.get_files(dir .. "System/") or {}) do
+			if file:lower():ends_with(".ucl") then
+				local data = assert(fs.read_file(dir .. "System/" .. file))
+
+				if data:starts_with("\255\254") then data = utf8.from_utf16le(data:sub(3)) end
+
+				for kind, body in data:gmatch("(%w+)=%(([^\r\n]*)%)") do
+					local record = parse_record(body)
+
+					if kind == "Map" and record.MapName then
+						records.maps[record.MapName:lower()] = record
+					elseif kind == "Game" and record.MapPrefix then
+						local prefix = record.MapPrefix:upper()
+
+						if not records.game_types[prefix] or record.GameAcronym:upper() == prefix then
+							records.game_types[prefix] = record
+						end
+					end
+				end
+			end
+		end
+
+		return records
+	end
+end
+
+function game.GetMapCategory(map)
+	local record = game.GetCacheRecords().maps[map.name:lower()]
+	local prefix = (record and record.Acronym or map.name:match("^(%a+)%-") or ""):upper()
+
+	if prefix == "" then return end
+
+	local game_type = game.GetCacheRecords().game_types[prefix]
+	return game_type and game_type.FallbackName or prefix, game_type
 end
 
 function game.FindMap(name)
