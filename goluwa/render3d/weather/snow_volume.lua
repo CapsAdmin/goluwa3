@@ -79,6 +79,7 @@ local function get_block()
 		{"pool_indices", "uint64_t"},
 		{"columns", "uint64_t"},
 		{"vegetation", "uint64_t"},
+		{"instances", "uint64_t"},
 		{"origin", "ivec4"},
 		{"sky", "vec4"},
 		{"cell", "float"},
@@ -109,6 +110,7 @@ local function write_block(self, block)
 	block.indices = cascade.index_buffer.buffer:GetDeviceAddress()
 	block.pool_indices = index_pool.GetBuffer():GetDeviceAddress() + index_pool.GetFirstIndex(cascade.index_buffer) * 4
 	block.columns = cascade.columns_address
+	block.instances = instances.GetDataTable():GetAddress()
 	block.vegetation = state.vegetation_address
 	block.origin[0], block.origin[1], block.origin[2] = cascade.origin[1], cascade.origin[2], cascade.origin[3]
 	surface_weather.precipitation_direction:CopyToFloatPointer(block.sky)
@@ -170,6 +172,36 @@ local COMMON_GLSL = [[
 	}
 ]]
 
+-- the first hit along a ray that stays still: things that move (FLAG_MOVING, which stays on creatures standing
+-- still) are passed through, so they neither catch snow nor shelter what is under them from rain and snow
+local TRACE_GLSL = [[
+	layout(buffer_reference, scalar) readonly buffer SnowInstances { uint w[]; };
+
+	bool snow_trace(uint flags, uint mask, vec3 origin, float tmin, vec3 dir, float tmax, out float t, out bool front_face) {
+		t = tmax;
+		front_face = false;
+
+		for (int k = 0; k < 4; k++) {
+			rayQueryEXT query;
+			rayQueryInitializeEXT(query, snow_tlas, flags, mask, origin, tmin, dir, tmax);
+
+			while (rayQueryProceedEXT(query)) {}
+
+			if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
+
+			t = rayQueryGetIntersectionTEXT(query, true);
+			front_face = rayQueryGetIntersectionFrontFaceEXT(query, true);
+			uint id = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+
+			if ((SnowInstances(volume.instances).w[id * ]] .. ffi.sizeof(instances.InstanceData) / 4 .. [[u + ]] .. ffi.offsetof(instances.InstanceData, "flags") / 4 .. [[u] & ]] .. instances.FLAG_MOVING .. [[u) == 0u) return true;
+
+			tmin = t + 1e-3;
+		}
+
+		return false;
+	}
+]]
+
 local function get_frame_span()
 	return math.max(render.GetSwapchainImageCount() or 1, 1)
 end
@@ -201,6 +233,10 @@ local function new_pipeline(name, local_size, shader, traces, presses)
 			layout(buffer_reference, scalar) buffer SnowVertices { float v[]; };
 			]] .. vertex_layout.BuildGlslAccessors("snow_vertices", "SnowVertices", true),
 		Shader = COMMON_GLSL .. (
+				traces and
+				TRACE_GLSL or
+				""
+			) .. (
 				presses and
 				snow_press.GetGLSL("press_map", "volume") or
 				""
@@ -222,15 +258,12 @@ local function get_pipelines()
 				if (column.x >= N || column.y >= N) return;
 
 				vec2 xz = (vec2(volume.origin.xz + column) + 0.5) * volume.cell;
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, snow_tlas, gl_RayFlagsOpaqueEXT, SOLID_MASK, unshear(vec3(xz.x, volume.top, xz.y)), 0.0, -volume.sky.xyz, 1e5);
-
-				while (rayQueryProceedEXT(query)) {}
-
-				bool hit = rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+				float t;
+				bool front;
+				bool hit = snow_trace(gl_RayFlagsOpaqueEXT, SOLID_MASK, unshear(vec3(xz.x, volume.top, xz.y)), 0.0, -volume.sky.xyz, 1e5, t, front);
 				uint i = uint(column.y * N + column.x);
 				SnowColumns columns = SnowColumns(volume.columns);
-				columns.c[i].surface[0] = hit ? volume.top - rayQueryGetIntersectionTEXT(query, true) * volume.sky.y : -1e9;
+				columns.c[i].surface[0] = hit ? volume.top - t * volume.sky.y : -1e9;
 
 				for (int k = 1; k < SNOW_SURFACES; k++) columns.c[i].surface[k] = -1e9;
 
@@ -336,16 +369,13 @@ local function get_pipelines()
 				// a turn of the cone per point, so its few rays leave noise the blur takes out rather than bands
 				float turn = fract(sin(dot(floor(point.xz / volume.cell), vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
 				float sky_share = 0.0;
-				rayQueryEXT query;
+				float hit_t;
+				bool front;
 
 				for (int i = 0; i < SPREAD_RAYS; i++) {
 					float angle = float(i) * 2.3999632 + turn;
 					vec3 dir = normalize(sky + (across * cos(angle) + along * sin(angle)) * volume.spread * sqrt((float(i) + 0.5) / float(SPREAD_RAYS)));
-					rayQueryInitializeEXT(query, snow_tlas, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, SOLID_MASK, point, 1e-3, dir, (volume.top - point.y) / dir.y);
-
-					while (rayQueryProceedEXT(query)) {}
-
-					if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) sky_share += 1.0 / float(SPREAD_RAYS);
+					if (!snow_trace(gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, SOLID_MASK, point, 1e-3, dir, (volume.top - point.y) / dir.y, hit_t, front)) sky_share += 1.0 / float(SPREAD_RAYS);
 				}
 
 				if (sky_share <= 0.0) return 0.0;
@@ -356,14 +386,10 @@ local function get_pipelines()
 				float t = max(skip, buried / sky.y);
 
 				for (int k = 0; k < EXPOSURE_CROSSINGS && t < reach && open > 0.02; k++) {
-					rayQueryInitializeEXT(query, snow_tlas, gl_RayFlagsOpaqueEXT, VEGETATION_MASK, point, t, sky, reach);
-
-					while (rayQueryProceedEXT(query)) {}
-
-					if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) break;
+					if (!snow_trace(gl_RayFlagsOpaqueEXT, VEGETATION_MASK, point, t, sky, reach, hit_t, front)) break;
 
 					open *= 1.0 - volume.catch;
-					t = rayQueryGetIntersectionTEXT(query, true) + skip;
+					t = hit_t + skip;
 				}
 
 				return open;
@@ -417,14 +443,12 @@ local function get_pipelines()
 
 					if (reach <= 0.0) break;
 
-					rayQueryEXT query;
-					rayQueryInitializeEXT(query, snow_tlas, gl_RayFlagsOpaqueEXT, VEGETATION_MASK, unshear(vec3(xz.x, y_world, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y);
+					float t;
+					bool front_face;
 
-					while (rayQueryProceedEXT(query)) {}
+					if (!snow_trace(gl_RayFlagsOpaqueEXT, VEGETATION_MASK, unshear(vec3(xz.x, y_world, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y, t, front_face)) break;
 
-					if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) break;
-
-					float hit = y_world - rayQueryGetIntersectionTEXT(query, true) * volume.sky.y;
+					float hit = y_world - t * volume.sky.y;
 					int y = int(floor(hit / volume.cell)) - volume.origin.y;
 
 					if (k < SNOW_CROSSINGS) columns.c[column_index].crossing[k] = hit;
@@ -454,16 +478,14 @@ local function get_pipelines()
 
 					if (reach <= 0.0) break;
 
-					rayQueryEXT query;
-					rayQueryInitializeEXT(query, snow_tlas, gl_RayFlagsOpaqueEXT, SOLID_MASK, unshear(vec3(xz.x, y_from, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y);
+					float t;
+					bool front_face;
 
-					while (rayQueryProceedEXT(query)) {}
+					if (!snow_trace(gl_RayFlagsOpaqueEXT, SOLID_MASK, unshear(vec3(xz.x, y_from, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y, t, front_face)) break;
 
-					if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) break;
-
-					float hit = y_from - rayQueryGetIntersectionTEXT(query, true) * volume.sky.y;
+					float hit = y_from - t * volume.sky.y;
 					// the scene is wound clockwise, so a ray entering a solid hits what ray queries call its back face
-					bool front = !rayQueryGetIntersectionFrontFaceEXT(query, true);
+					bool front = !front_face;
 
 					if (front && !inside) {
 						float reaching = exposure(unshear(vec3(xz.x, hit, xz.y)) + volume.sky.xyz * 1e-3, volume.depth_cells * volume.cell);
