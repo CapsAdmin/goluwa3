@@ -50,8 +50,8 @@ local function write_step_block(block)
 		block.step_z[i] = params.step_z[i + 1]
 	end
 
-	block.step_jump = math.max(snow_cover.EDGE_JUMP, params.depth * snow_cover.BURY)
-	block.step_slope = math.tan(params.hold_slope)
+	block.step_jump = params.step_jump
+	block.step_slope = params.step_slope
 end
 
 local function get_step_glsl(block_name)
@@ -68,8 +68,8 @@ end
 local shared = {}
 
 -- how upward the surface under each texel faces in the world, -1 where the map saw nothing. its slope is measured over
--- about the burying step, from the gentler side and never across a ledge, so relief the snow buries does not count as
--- steep and the top beside a ledge is not either
+-- about the burying step and never across a ledge, so relief the snow buries does not count as steep and the top beside
+-- a ledge is not either
 local function get_hold_pipeline()
 	if shared.hold then return shared.hold end
 
@@ -100,42 +100,46 @@ local function get_hold_pipeline()
 				return texelFetch(shelter, p, 0).r;
 			}
 
-			// the depth change per texel toward dir, out to the last texel before a ledge; right at a ledge 1e9 where it
-			// falls away and -1e9 where a wall rises
-			float side_slope(ivec2 p, float d, ivec2 dir) {
-				float slope = 0.0;
+			// how far the depth changes toward dir out to the last texel before a ledge (x), and over how many texels (y);
+			// right at a ledge none (y 0), x 1e9 where it falls away and -1e9 where a wall rises
+			vec2 side_reach(ivec2 p, float d, ivec2 dir) {
+				vec2 reach = vec2(0.0);
 
 				for (int j = 1; j <= hold_params.slope_texels; j++) {
 					float difference = shelter_depth(p + dir * j) - d;
 
 					if (snow_step(vec2(dir * j), difference)) {
-						if (j == 1) return difference > 0.0 ? 1e9 : -1e9;
+						if (j == 1) return vec2(difference > 0.0 ? 1e9 : -1e9, 0.0);
 
 						break;
 					}
 
-					slope = difference / float(j);
+					reach = vec2(difference, float(j));
 				}
 
-				return slope;
+				return reach;
 			}
 
-			// the slope along dir from the gentler side; between two ledges it is a narrow top (flat) where both fall
-			// away, and steep where a wall rises on either side (a surface running nearly along the fall, which the map
-			// sees one texel at a time)
+			// the gentlest slope along dir of either side's reach and both across: across, relief the snow buries (a bump,
+			// whose top is flat) reads as level; one side alone, ground beside something steep (a pole, which the map sees
+			// rising a texel at a time rather than as a ledge) does. between two ledges it is a narrow top where both fall
+			// away and a narrow gap where both rise (flat), and steep where one rises and the other falls (a surface the
+			// map sees edge on)
 			float axis_slope(ivec2 p, float d, ivec2 dir) {
-				float a = side_slope(p, d, dir);
-				float b = side_slope(p, d, -dir);
-				bool a_ok = abs(a) < 1e8;
-				bool b_ok = abs(b) < 1e8;
+				vec2 a = side_reach(p, d, dir);
+				vec2 b = side_reach(p, d, -dir);
 
-				if (a_ok && b_ok) return abs(a) < abs(b) ? a : -b;
+				if (a.y == 0.0 && b.y == 0.0) return (a.x < 0.0) != (b.x < 0.0) ? 1e4 : 0.0;
 
-				if (a_ok) return a;
+				float slope = 1e9;
 
-				if (b_ok) return -b;
+				if (a.y > 0.0) slope = a.x / a.y;
 
-				return a < 0.0 || b < 0.0 ? 1e4 : 0.0;
+				if (b.y > 0.0 && abs(b.x / b.y) < abs(slope)) slope = -b.x / b.y;
+
+				if (a.y > 0.0 && b.y > 0.0 && abs((a.x - b.x) / (a.y + b.y)) < abs(slope)) slope = (a.x - b.x) / (a.y + b.y);
+
+				return slope;
 			}
 
 			void main() {
@@ -256,7 +260,6 @@ local function get_pipeline()
 				taper *= smoothstep(snow_params.hold_up, snow_params.full_up, up);
 				// under something narrow: the floor it stands over on both sides along one axis, at this point between them
 				float floor_depth = 2.0;
-				float span = 1e9;
 				const ivec2 AXES[4] = ivec2[4](ivec2(1, 0), ivec2(0, 1), ivec2(1, 1), ivec2(1, -1));
 
 				for (int a = 0; a < 4; a++) {
@@ -273,17 +276,20 @@ local function get_pipeline()
 
 							float below = shelter_depth(q);
 
-							if (below - d > 0.0 && snow_step(vec2(q - p), below - d)) {
+							// the deepest floor within reach: the first one may be another narrow thing under this one
+							if (below - d > 0.0 && snow_step(vec2(q - p), below - d) && (found[side] > 1.5 || below > found[side])) {
 								found[side] = below;
 								reach[side] = float(r) * length(vec2(AXES[a]));
-								break;
 							}
 						}
 					}
 
-					if (found[0] < 1.5 && found[1] < 1.5 && reach[0] + reach[1] < span) {
-						span = reach[0] + reach[1];
-						floor_depth = mix(found[0], found[1], reach[0] / span);
+					if (found[0] < 1.5 && found[1] < 1.5) {
+						// floors that far apart (the ground on one side, a lower leaf on the other) are not one slope to run
+						// along, so the snow sits on the lower; of all the axes, the lowest floor
+						float floor_here = snow_step(vec2(0.0), found[1] - found[0]) ? max(found[0], found[1]) : mix(found[0], found[1], reach[0] / (reach[0] + reach[1]));
+
+						if (floor_depth > 1.5 || floor_here > floor_depth) floor_depth = floor_here;
 					}
 				}
 
@@ -493,7 +499,12 @@ function SnowCover:Build(map, cmd)
 	params.texel = texel
 	params.depth = depth
 	local wetness = surface_weather.GetSnowWetness()
-	params.hold_slope = surface_weather.GetSnowHoldSlope()
+	-- the map sees one surface after another along the fall, so a wall or a jump past an edge looks only as steep as
+	-- the fall itself; past most of that slope a surface holds nothing and a step is a ledge, whatever snow holds on
+	local fall_slope = math.abs(inverse.m21) / math.max(math.sqrt(inverse.m20 ^ 2 + inverse.m22 ^ 2), 1e-6)
+	params.hold_slope = math.min(surface_weather.GetSnowHoldSlope(), math.atan(fall_slope * 0.9))
+	params.step_slope = math.tan(params.hold_slope)
+	params.step_jump = math.max(snow_cover.EDGE_JUMP, depth * snow_cover.BURY)
 	params.lip = math.max(
 		depth / math.lerp(wetness, snow_cover.DRY_EDGE_RISE, snow_cover.WET_EDGE_RISE),
 		texel
@@ -504,13 +515,7 @@ function SnowCover:Build(map, cmd)
 		1
 	)
 	params.bridge_texels = math.min(math.ceil(depth * snow_cover.BRIDGE / texel), snow_cover.MAX_BRIDGE_TEXELS)
-	params.slope_texels = math.max(
-		math.min(
-			math.ceil(math.max(snow_cover.EDGE_JUMP, depth * snow_cover.BURY) / texel),
-			snow_cover.MAX_SLOPE_TEXELS
-		),
-		1
-	)
+	params.slope_texels = math.max(math.min(math.ceil(params.step_jump / texel), snow_cover.MAX_SLOPE_TEXELS), 1)
 	local slot = ((render.GetCurrentFrame() or 1) - 1) % 2 * 2 + 1 + self.slot_base
 	local groups = math.ceil(size / 8)
 	local floor, caps = state.layers[1], state.layers[2]
@@ -555,8 +560,8 @@ function SnowCover:Build(map, cmd)
 	local coarse = not self.coarse and snow_cover.coarse.built and snow_cover.coarse.blend or nil
 
 	for i, surface in ipairs(self.surfaces) do
-		surface:Build(cmd, floor.texture, m, size, params.depth_per_meter, coarse)
-		self.caps[i]:Build(cmd, caps.texture, m, size, params.depth_per_meter)
+		surface:Build(cmd, floor.texture, m, size, params, coarse)
+		self.caps[i]:Build(cmd, caps.texture, m, size, params)
 	end
 
 	m:CopyToFloatPointer(self.matrix)

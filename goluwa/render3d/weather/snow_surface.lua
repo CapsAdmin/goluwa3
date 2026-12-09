@@ -56,6 +56,9 @@ local function get_pipeline()
 					{"coarse_size", "int"},
 					{"blend", "int"},
 					{"caps", "int"},
+					{"step_jump", "float"},
+					{"step_slope", "float"},
+					{"max_edge", "float"},
 					{"grid_min", "ivec2"},
 					{"grid_count", "ivec2"},
 					unpack(snow_press.BLOCK),
@@ -73,6 +76,9 @@ local function get_pipeline()
 					block.coarse_size = params.coarse_size
 					block.blend = params.blend
 					block.caps = params.caps
+					block.step_jump = params.step_jump
+					block.step_slope = params.step_slope
+					block.max_edge = params.max_edge
 					block.grid_min[0], block.grid_min[1] = params.grid_min[1], params.grid_min[2]
 					block.grid_count[0], block.grid_count[1] = params.grid_count[1], params.grid_count[2]
 					snow_press.WriteBlock(block)
@@ -129,8 +135,12 @@ local function get_pipeline()
 				SnowVertices vertices = SnowVertices(snow_surface_params.vertices);
 				uint vertex = uint(i);
 
-				// nothing below: a position that is not a number drops every triangle touching it
-				if (here.x > 1.5) {
+				// nothing below: a position that is not a number drops every triangle touching it. caps lie on narrow tops
+				// and end at their rim, so where they are bare (the steep side of a post under a rail) they are empty
+				bool caps = snow_surface_params.caps != 0;
+				float bare_thickness = 0.005 * snow_surface_params.depth_per_meter;
+
+				if (here.x > 1.5 || caps && here.y - here.x <= bare_thickness) {
 					snow_vertices_set_position(vertices, vertex, vec3(uintBitsToFloat(0x7fc00000u)));
 					snow_vertices_set_normal(vertices, vertex, vec3(0.0, 1.0, 0.0));
 					snow_vertices_set_uv(vertices, vertex, vec2(-1.0, 0.0));
@@ -142,7 +152,7 @@ local function get_pipeline()
 				vec3 sides[4];
 				float side_surfaces[4];
 				const ivec2 OFFSETS[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
-				// a step to a neighbour steeper than any slope snow lies on is the edge of a roof, a rail or a wall: the
+				// a ledge to a neighbour (as the snow passes judge one) is the edge of a roof, a rail or a wall: the
 				// triangles across it would hang a curtain of snow down to the ground, so the vertex at its foot drops them;
 				// the one on top is the snow's rim, put on the surface it lies on, so the snow there comes down onto the
 				// edge as a dome instead of floating above it with nothing under its side. caps have only empty map around
@@ -150,23 +160,24 @@ local function get_pipeline()
 				bool edge = false;
 				bool rim = false;
 				bool snow_beside = false;
-				float bare_thickness = 0.005 * snow_surface_params.depth_per_meter;
-				const float STEEP = ]] .. string.format("%.4f", math.tan(math.rad(50))) .. [[;
+				float jump = snow_surface_params.step_jump;
+				float steep = snow_surface_params.step_slope;
 
 				for (int k = 0; k < 4; k++) {
 					ivec2 other = clamp(grid + OFFSETS[k], ivec2(0), ivec2(samples - 1));
 					vec2 s = snow_at(other);
-					bool empty = s.x > 1.5;
-					sides[k] = !empty ? snow_world(other, s.x) : snow_surface_params.caps != 0 ? snow_world(grid, here.y) : position;
+					bool empty = s.x > 1.5 || caps && s.y - s.x <= bare_thickness;
+					sides[k] = !empty ? snow_world(other, s.x) : caps ? snow_world(grid, here.y) : position;
 					side_surfaces[k] = empty ? sides[k].y : snow_world(other, s.y).y;
 					vec3 rise = sides[k] - position;
-					edge = edge || empty && snow_surface_params.caps == 0 || rise.y > 0.3 && rise.y > STEEP * length(rise.xz);
-					rim = rim || empty && snow_surface_params.caps != 0 || -rise.y > 0.3 && -rise.y > STEEP * length(rise.xz);
-					snow_beside = snow_beside || !empty && s.y - s.x > bare_thickness;
+					edge = edge || empty && !caps || rise.y > jump && rise.y > steep * length(rise.xz);
+					rim = rim || empty && caps || -rise.y > jump && -rise.y > steep * length(rise.xz);
+					bool ledge = abs(rise.y) > jump && abs(rise.y) > steep * length(rise.xz);
+					snow_beside = snow_beside || !empty && !ledge && s.y - s.x > bare_thickness;
 				}
 
-				// where nothing lies (too steep to hold snow) the mesh drops out, except beside snow, where it thins out to
-				// nothing; a rim is the edge of snow lying on top, which bare steep ground (a sphere's flank) has none of
+				// where nothing lies (too steep to hold snow) the mesh drops out, except beside snow on the same surface (not
+				// across a ledge), where it thins out to nothing; a rim is the edge of snow lying on top, which bare steep ground (a sphere's flank) has none of
 				bool bare = here.y - here.x <= bare_thickness;
 				edge = edge || bare && !snow_beside;
 				rim = rim && !bare;
@@ -179,7 +190,7 @@ local function get_pipeline()
 					return;
 				}
 
-				bool pressable = snow_surface_params.caps == 0 && !rim;
+				bool pressable = !caps && !rim;
 
 				if (pressable) {
 					for (int k = 0; k < 4; k++) sides[k] = snow_pressed(sides[k], side_surfaces[k]).xyz;
@@ -207,7 +218,7 @@ local function get_pipeline()
 
 					// the coarse map sees a step (a roof's edge) a texel of its own away from where the fine one does; across
 					// it the two are on different surfaces, and turning one into the other would stretch a slab between them
-					if (w > 0.0 && coarse.x < 1.5 && abs(top.y / top.w - position.y) < 0.3) {
+					if (w > 0.0 && coarse.x < 1.5 && abs(top.y / top.w - position.y) < snow_surface_params.step_jump) {
 						position = mix(position, top.xyz / top.w, w);
 						thickness = mix(thickness, (coarse.y - coarse.x) / snow_surface_params.depth_per_meter, w);
 					}
@@ -222,8 +233,32 @@ local function get_pipeline()
 					thickness *= 1.0 - packed * (1.0 - snow_surface_params.press_packed);
 				}
 
+				position = rim ? snow_world(grid, here.y) : position;
+				// whatever the rules above missed, snow is never a long sliver: a vertex with an edge longer than snow
+				// stands (its depth, leaning along the fall) drops its triangles and leaves a cell bare instead
+				float longest = 0.0;
+
+				for (int k = 0; k < 4; k++) {
+					if (snow_at(clamp(grid + OFFSETS[k], ivec2(0), ivec2(samples - 1))).x < 1.5) longest = max(longest, distance(sides[k], position));
+				}
+
+				for (int k = -1; k <= 1; k += 2) {
+					ivec2 other = clamp(grid + ivec2(k), ivec2(0), ivec2(samples - 1));
+					vec2 s = snow_at(other);
+
+					if (s.x < 1.5) longest = max(longest, distance(snow_world(other, s.x), position));
+				}
+
+				if (longest > snow_surface_params.max_edge) {
+					snow_vertices_set_position(vertices, vertex, vec3(uintBitsToFloat(0x7fc00000u)));
+					snow_vertices_set_normal(vertices, vertex, vec3(0.0, 1.0, 0.0));
+					snow_vertices_set_uv(vertices, vertex, vec2(-1.0, 0.0));
+					snow_vertices_set_tangent(vertices, vertex, vec4(1.0, 0.0, 0.0, 1.0));
+					return;
+				}
+
 				// how packed the snow is rides in the fraction of the level
-				snow_vertices_set_position(vertices, vertex, rim ? snow_world(grid, here.y) : position);
+				snow_vertices_set_position(vertices, vertex, position);
 				snow_vertices_set_normal(vertices, vertex, normal);
 				snow_vertices_set_uv(vertices, vertex, vec2(rim ? 1.0 : thickness, snow_surface_params.level + packed * 0.45));
 				snow_vertices_set_tangent(vertices, vertex, vec4(tangent, 1.0));
@@ -351,6 +386,9 @@ local function dispatch(self, cmd, min_x, min_y, count_x, count_y)
 	params.vertices = self.vertex_buffer.buffer:GetDeviceAddress()
 	params.size = built.size
 	params.depth_per_meter = built.depth_per_meter
+	params.step_jump = built.step_jump
+	params.step_slope = built.step_slope
+	params.max_edge = math.max(built.depth * 1.5, built.texel * 2 * self.half_size * built.size / self.cells * 3)
 	params.level = self.level
 	params.half_size = self.half_size
 	params.samples = self.cells + 1
@@ -377,7 +415,9 @@ local function dispatch(self, cmd, min_x, min_y, count_x, count_y)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
 end
 
-function SnowSurface:Build(cmd, snow_map, m, size, depth_per_meter, coarse)
+-- cover holds the cover's depth_per_meter, depth, texel, step_jump and step_slope: what the snow passes call a ledge,
+-- so the mesh drops the curtain across the same steps
+function SnowSurface:Build(cmd, snow_map, m, size, cover, coarse)
 	local state = self
 
 	if not state.vertex_buffer then create_mesh(state) end
@@ -388,7 +428,11 @@ function SnowSurface:Build(cmd, snow_map, m, size, depth_per_meter, coarse)
 		matrix = m:Copy(),
 		inverse = inverse,
 		size = size,
-		depth_per_meter = depth_per_meter,
+		depth_per_meter = cover.depth_per_meter,
+		step_jump = cover.step_jump,
+		step_slope = cover.step_slope,
+		depth = cover.depth,
+		texel = cover.texel,
 		coarse = coarse,
 	}
 	dispatch(self, cmd, 0, 0, self.cells + 1, self.cells + 1)
