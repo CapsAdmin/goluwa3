@@ -29,7 +29,8 @@ function medium_lighting.GetProbeAmbientGLSL(data_block)
 			vec3 emitters;
 			vec3 emitters_toward;
 			vec4 medium = gi_sample_medium(P, weight, local, emitters, emitters_toward);
-			return weight > 0.0 ? medium.rgb : irradiance;
+			// the medium is the probes' mean radiance times pi; the irradiance is stored over pi, the radiance of an even sky
+			return weight > 0.0 ? medium.rgb / 3.14159265 : irradiance;
 		}
 	]]
 end
