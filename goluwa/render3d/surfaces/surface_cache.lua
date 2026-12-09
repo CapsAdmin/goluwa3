@@ -12,12 +12,15 @@ local surface_cache = {}
 -- doubling per level further out over LEVELS levels, one per axis a surface faces) that the gbuffer looks up and asks
 -- for, and a pass fills by tracing the whole scene. What a cell holds is its channels' words (AddChannel), the height
 -- of the ground below it and where it is; cells nobody looked at for a while are swept out, and cells near what changed
--- in the static scene are filled again
+-- in the static scene are filled again. Cells of PIN_LEVEL can be pinned to a record of state someone keeps for them
+-- (surface conditions): a pinned cell is never swept out or given up
 surface_cache.CAPACITY = 2 ^ 21
 surface_cache.MAX_REQUESTS = 131072
 surface_cache.LEVELS = 10
--- key, the ground below with the stale flag and where the cell is, where it is; the channels' words follow
-surface_cache.HEADER_WORDS = 3
+-- key, the ground below with the stale flag and where the cell is, where it is, the record it is pinned to (1 based,
+-- 0 for none); the channels' words follow
+surface_cache.HEADER_WORDS = 4
+surface_cache.PIN_LEVEL = 3
 local SWEEP = surface_cache.CAPACITY / 128
 local DATA_STRIDE = ffi.sizeof(instances.InstanceData) / 4
 local DATA_WEATHERING = ffi.offsetof(instances.InstanceData, "weathering") / 4
@@ -61,7 +64,10 @@ surface_cache.block = {
 }
 local channels = {}
 local words = 0
+local updaters = {}
 local state
+-- counts every time the table is made again, which drops every pin
+surface_cache.generation = 0
 
 function surface_cache.GetWords()
 	return words
@@ -76,9 +82,20 @@ function surface_cache.Reset()
 		end
 
 		state.box_buffer:Remove()
+		state.unpin_pipeline:Remove()
 	end
 
 	state = nil
+	surface_cache.generation = surface_cache.generation + 1
+end
+
+-- fn(cmd, tlas) runs after the fill every frame the cache runs, to record passes that pin cells or read them
+function surface_cache.AddUpdater(name, fn)
+	updaters[name] = fn
+end
+
+function surface_cache.GetCellSize(level)
+	return cell:Get() * 2 ^ level
 end
 
 -- a channel is words of a cell that its fill (glsl statements in the fill pass) writes to values[$FIRST] onwards, from
@@ -137,6 +154,10 @@ local function get_common_glsl()
 	#define SURFACE_CACHE_WORDS ]] .. math.max(words, 1) .. [[
 
 	#define SURFACE_CACHE_VALUES ]] .. surface_cache.HEADER_WORDS .. [[u
+	#define SURFACE_CACHE_PIN 3u
+	#define SURFACE_CACHE_PIN_LEVEL ]] .. surface_cache.PIN_LEVEL .. [[
+
+	#define SURFACE_CACHE_LOCKED 0xFFFFFFFFu
 	layout(buffer_reference, scalar) buffer SurfaceCacheEntries { uint e[]; };
 	layout(buffer_reference, scalar) buffer SurfaceCacheUsed { uint f[]; };
 	layout(buffer_reference, scalar) buffer SurfaceCacheRequests { uint count; uint pad0; uint pad1; uint pad2; ivec4 r[]; };
@@ -179,14 +200,40 @@ local function get_common_glsl()
 		n[axis >> 1u] = (axis & 1u) == 0u ? 1.0 : -1.0;
 		return n;
 	}
+
+	uint surface_cache_axis_of(vec3 N) {
+		vec3 a = abs(N);
+		return a.x > a.y && a.x > a.z ? (N.x > 0.0 ? 0u : 1u) : a.y > a.z ? (N.y > 0.0 ? 2u : 3u) : (N.z > 0.0 ? 4u : 5u);
+	}
 ]]
 end
+
+-- the slot of a cell, or -1 when it is not in the table; never claims it
+local FIND_GLSL = [[
+	int surface_cache_find(ivec3 c, uint meta) {
+		uint mask = uint($B.surface_cache_mask);
+		uint h = surface_cache_hash(c, meta, 0u);
+		uint check = surface_cache_mix(h ^ 0x9e3779b9u) | 2u;
+		SurfaceCacheEntries entries = SurfaceCacheEntries($B.surface_cache_entries);
+
+		for (uint i = 0u; i < 16u; i++) {
+			uint s = (h + i) & mask;
+			uint found = entries.e[s * SURFACE_CACHE_STRIDE];
+
+			if (found == check) return int(s);
+
+			if (found == SURFACE_CACHE_EMPTY) break;
+		}
+
+		return -1;
+	}
+]]
 
 -- glsl for the gbuffer reading the block named block_name; noise2 is the name of a vec2 (vec3) value noise the lookup
 -- warps cells with
 function surface_cache.GetGLSL(block_name, noise2)
 	return (
-		get_common_glsl() .. [[
+		get_common_glsl() .. FIND_GLSL .. [[
 		// the slot of the cell holding a surface point at level once it is filled, or -1; a missing cell is claimed and
 		// queued for the fill pass
 		int surface_cache_cell(ivec3 c, uint meta) {
@@ -236,7 +283,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 				if ((found == SURFACE_CACHE_EMPTY || found == SURFACE_CACHE_TOMB) && free_slot < 0) {
 					free_slot = int(s);
 					free_found = found;
-				} else if (found > SURFACE_CACHE_TOMB && used.f[s] < stale_used) {
+				} else if (found > SURFACE_CACHE_TOMB && used.f[s] < stale_used && entries.e[s * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN] == 0u) {
 					stale_slot = int(s);
 					stale_found = found;
 					stale_used = used.f[s];
@@ -276,12 +323,11 @@ function surface_cache.GetGLSL(block_name, noise2)
 			return -1;
 		}
 
-		// the cells of one level around a surface point, weighted by scale, added to values, ground and weight
-		void surface_cache_level(vec3 P, vec3 N, uint axis, int level, float scale, inout vec4 values[SURFACE_CACHE_WORDS], inout float ground, inout float weight) {
-			float cs = $B.surface_cache_cell * float(1 << level);
-			uint meta = uint(level) | (axis << 4u);
-			// the cells are pushed around along the surface by noise about their own size, and blended with smooth
-			// weights, so the grid reads as ragged patches rather than soft squares
+		// the cells of size cs around a surface point: they are pushed around along the surface by noise about their own
+		// size, and blended with smooth weights, so the grid reads as ragged patches rather than soft squares. Along the
+		// axis the surface faces only the layer of cells it lies in: the fill finds the surface along that axis anyway, so
+		// blending two layers would only double the cells a view needs
+		void surface_cache_grid(vec3 P, vec3 N, uint axis, float cs, out ivec3 base, out vec3 f) {
 			vec3 q = P / cs;
 			vec2 coarse = $N(q * 0.7 + 3.1);
 			vec2 fine = $N(q * 2.3 + 7.9);
@@ -289,14 +335,58 @@ function surface_cache.GetGLSL(block_name, noise2)
 			vec3 warp = vec3(coarse, last.x) - 0.5 + (vec3(fine, last.y) - 0.5) * 0.5;
 			warp -= N * dot(warp, N);
 			vec3 g = (P + warp * cs * 1.6 + N * cs * 0.5) / cs - 0.5;
-			ivec3 base = ivec3(floor(g));
-			vec3 f = g - vec3(base);
+			base = ivec3(floor(g));
+			f = g - vec3(base);
 			f = f * f * (3.0 - 2.0 * f);
-			// along the axis the surface faces only the layer of cells it lies in: the fill finds the surface along that
-			// axis anyway, so blending two layers would only double the cells a view needs
 			uint along = axis >> 1u;
 			base[along] = int(floor(g[along] + 0.5));
 			f[along] = 0.0;
+		}
+
+		// the records of the pinned cells around a surface point (0 where there is none, else the record + 1) and their
+		// weights, blended like the other cells
+		void surface_cache_pinned(vec3 P, vec3 N, out uint records[4], out float weights[4]) {
+			for (int k = 0; k < 4; k++) {
+				records[k] = 0u;
+				weights[k] = 0.0;
+			}
+
+			if ($B.surface_cache_mask < 0) return;
+
+			uint axis = surface_cache_axis_of(N);
+			ivec3 base;
+			vec3 f;
+			surface_cache_grid(P, N, axis, $B.surface_cache_cell * float(1 << SURFACE_CACHE_PIN_LEVEL), base, f);
+			uint along = axis >> 1u;
+			uint meta = uint(SURFACE_CACHE_PIN_LEVEL) | (axis << 4u);
+			SurfaceCacheEntries entries = SurfaceCacheEntries($B.surface_cache_entries);
+
+			for (int k = 0; k < 4; k++) {
+				ivec3 o = ivec3(0);
+				o[(along + 1u) % 3u] = k & 1;
+				o[(along + 2u) % 3u] = k >> 1;
+				int s = surface_cache_find(base + o, meta);
+
+				if (s < 0) continue;
+
+				uint record = entries.e[uint(s) * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN];
+
+				if (record == 0u || record == SURFACE_CACHE_LOCKED) continue;
+
+				vec3 w3 = mix(1.0 - f, f, vec3(o));
+				records[k] = record;
+				weights[k] = w3.x * w3.y * w3.z;
+			}
+		}
+
+		// the cells of one level around a surface point, weighted by scale, added to values, ground and weight
+		void surface_cache_level(vec3 P, vec3 N, uint axis, int level, float scale, inout vec4 values[SURFACE_CACHE_WORDS], inout float ground, inout float weight) {
+			float cs = $B.surface_cache_cell * float(1 << level);
+			uint meta = uint(level) | (axis << 4u);
+			ivec3 base;
+			vec3 f;
+			surface_cache_grid(P, N, axis, cs, base, f);
+			uint along = axis >> 1u;
 			SurfaceCacheEntries entries = SurfaceCacheEntries($B.surface_cache_entries);
 
 			for (int k = 0; k < 4; k++) {
@@ -331,8 +421,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 			float level_f = log2(max(distance(P, camera) / $B.surface_cache_near, 1e-6)) + 1.0;
 			int level = clamp(int(floor(level_f)), 0, SURFACE_CACHE_LEVELS - 1);
 			float blend = level < SURFACE_CACHE_LEVELS - 1 ? smoothstep(0.5, 1.0, level_f - float(level)) : 0.0;
-			vec3 a = abs(N);
-			uint axis = a.x > a.y && a.x > a.z ? (N.x > 0.0 ? 0u : 1u) : a.y > a.z ? (N.y > 0.0 ? 2u : 3u) : (N.z > 0.0 ? 4u : 5u);
+			uint axis = surface_cache_axis_of(N);
 			float ground = 0.0;
 			float weight = 0.0;
 
@@ -347,6 +436,102 @@ function surface_cache.GetGLSL(block_name, noise2)
 		}
 	]]
 	):gsub("%$B", block_name):gsub("%$N", noise2)
+end
+
+-- glsl for compute passes that pin cells, reading the block named block_name (surface_cache.block, WriteBlock):
+-- surface_cache_pin(P, N, slot) is the record the cell holding a surface point is pinned to; -1 when it cannot be had
+-- this time (the table is busy there, or another thread is pinning it); -2 when it was not pinned and this thread now
+-- holds it, and must surface_cache_publish(slot, record) or surface_cache_release(slot). A cell it claims is queued to
+-- be filled like one the gbuffer claims
+function surface_cache.GetPinGLSL(block_name)
+	return (
+		get_common_glsl() .. FIND_GLSL .. [[
+		int surface_cache_pin_slot(ivec3 c, uint meta) {
+			uint mask = uint($B.surface_cache_mask);
+			uint h = surface_cache_hash(c, meta, 0u);
+			uint check = surface_cache_mix(h ^ 0x9e3779b9u) | 2u;
+			SurfaceCacheEntries entries = SurfaceCacheEntries($B.surface_cache_entries);
+			SurfaceCacheUsed used = SurfaceCacheUsed($B.surface_cache_used);
+			int free_slot = -1;
+			uint free_found = 0u;
+			int stale_slot = -1;
+			uint stale_found = 0u;
+			uint stale_used = uint($B.surface_cache_frame);
+
+			for (uint i = 0u; i < 16u; i++) {
+				uint s = (h + i) & mask;
+				uint found = entries.e[s * SURFACE_CACHE_STRIDE];
+
+				if (found == check) return int(s);
+
+				if ((found == SURFACE_CACHE_EMPTY || found == SURFACE_CACHE_TOMB) && free_slot < 0) {
+					free_slot = int(s);
+					free_found = found;
+				} else if (found > SURFACE_CACHE_TOMB && used.f[s] < stale_used && entries.e[s * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN] == 0u) {
+					stale_slot = int(s);
+					stale_found = found;
+					stale_used = used.f[s];
+				}
+
+				if (found == SURFACE_CACHE_EMPTY) break;
+			}
+
+			if (free_slot < 0) {
+				if (stale_slot < 0 || stale_used + SURFACE_CACHE_STALE > uint($B.surface_cache_frame)) return -1;
+
+				free_slot = stale_slot;
+				free_found = stale_found;
+			}
+
+			uint s = uint(free_slot);
+
+			if (atomicCompSwap(entries.e[s * SURFACE_CACHE_STRIDE], free_found, check) != free_found) return -1;
+
+			entries.e[s * SURFACE_CACHE_STRIDE + SURFACE_CACHE_VALUES] = 0u;
+			entries.e[s * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN] = 0u;
+			used.f[s] = uint($B.surface_cache_frame);
+			SurfaceCacheRequests requests = SurfaceCacheRequests($B.surface_cache_requests);
+			uint index = atomicAdd(requests.count, 1u);
+
+			if (index >= SURFACE_CACHE_MAX_REQUESTS) {
+				entries.e[s * SURFACE_CACHE_STRIDE] = SURFACE_CACHE_TOMB;
+				return -1;
+			}
+
+			requests.r[index] = ivec4(c, int(s | (meta << 24u)));
+			return int(s);
+		}
+
+		int surface_cache_pin(vec3 P, vec3 N, out uint slot) {
+			slot = 0u;
+
+			if ($B.surface_cache_mask < 0) return -1;
+
+			uint axis = surface_cache_axis_of(N);
+			float cs = $B.surface_cache_cell * float(1 << SURFACE_CACHE_PIN_LEVEL);
+			int s = surface_cache_pin_slot(ivec3(floor((P + N * cs * 0.5) / cs)), uint(SURFACE_CACHE_PIN_LEVEL) | (axis << 4u));
+
+			if (s < 0) return -1;
+
+			slot = uint(s);
+			SurfaceCacheEntries entries = SurfaceCacheEntries($B.surface_cache_entries);
+			uint pin = atomicCompSwap(entries.e[slot * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN], 0u, SURFACE_CACHE_LOCKED);
+
+			if (pin == 0u) return -2;
+
+			return pin == SURFACE_CACHE_LOCKED ? -1 : int(pin - 1u);
+		}
+
+		void surface_cache_publish(uint slot, uint record) {
+			memoryBarrierBuffer();
+			atomicExchange(SurfaceCacheEntries($B.surface_cache_entries).e[slot * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN], record + 1u);
+		}
+
+		void surface_cache_release(uint slot) {
+			atomicExchange(SurfaceCacheEntries($B.surface_cache_entries).e[slot * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN], 0u);
+		}
+	]]
+	):gsub("%$B", block_name)
 end
 
 local function build_pipeline()
@@ -429,7 +614,7 @@ local function build_pipeline()
 					uint s = (uint(compute.sweep) + id) % CAPACITY;
 					uint key = entries.e[s * SURFACE_CACHE_STRIDE];
 
-					if (key > SURFACE_CACHE_TOMB && uint(compute.frame) - SurfaceCacheUsed(compute.used).f[s] > uint(compute.keep)) {
+					if (key > SURFACE_CACHE_TOMB && uint(compute.frame) - SurfaceCacheUsed(compute.used).f[s] > uint(compute.keep) && entries.e[s * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN] == 0u) {
 						entries.e[s * SURFACE_CACHE_STRIDE] = SURFACE_CACHE_TOMB;
 						entries.e[s * SURFACE_CACHE_STRIDE + SURFACE_CACHE_VALUES] = 0u;
 					}
@@ -522,6 +707,20 @@ local function get_state()
 		used = used:GetDeviceAddress(),
 		requests = {requests[1]:GetDeviceAddress(), requests[2]:GetDeviceAddress()},
 		pipeline = build_pipeline(),
+		unpin_pipeline = EasyPipelineCompute.New{
+			Name = "surface_cache_unpin",
+			LocalSize = {x = GROUP, y = 1, z = 1},
+			Block = {{"entries", "uint64_t"}},
+			Write = function(self, block)
+				block.entries = state.entries
+				return block
+			end,
+			Shader = get_common_glsl() .. [[
+				void main() {
+					SurfaceCacheEntries(compute.entries).e[gl_GlobalInvocationID.x * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN] = 0u;
+				}
+			]],
+		},
 		dirty_queue = bridge.CreateDirtyQueue(true),
 		params = {},
 		pending_boxes = {},
@@ -634,6 +833,31 @@ function surface_cache.Update(cmd)
 	gpu_timing.EndScope(cmd, "surface_cache")
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
 	s.ready = true
+
+	for _, fn in pairs(updaters) do
+		fn(cmd, tlas)
+	end
+end
+
+-- whether cells can be pinned and read: the table exists and has run once
+function surface_cache.IsReady()
+	return state ~= nil and state.ready and available()
+end
+
+-- makes the table without running the fill, for callers that pin cells outside the frames (tests stepping surface
+-- conditions without the cache pass)
+function surface_cache.Prepare()
+	assert(available(), "the surface cache is off or the device has no ray queries")
+	get_state().ready = true
+end
+
+-- unpins every cell, for whoever keeps the records to start over
+function surface_cache.ClearPins(cmd)
+	if not state then return end
+
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+	state.unpin_pipeline:Dispatch(cmd, surface_cache.CAPACITY / GROUP, 1, 1)
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
 end
 
 function surface_cache.WriteBlock(block)
