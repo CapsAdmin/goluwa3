@@ -62,8 +62,6 @@ instances.FLAG_CLUSTERED = 1024
 instances.FLAG_APPROXIMATE = 2048
 -- moved within the settle time, or a creature (animated, or a character and what it carries): it does not shelter
 instances.FLAG_MOVING = 4096
--- sways in the wind (vegetation): too loose and porous to carry a surface of snow
-instances.FLAG_SWAYS = 8192
 local produced_ranges = {}
 local UPDATE_LOCAL_SIZE = 64
 local tlas_table, data_table, part_table, seen_table
@@ -459,10 +457,6 @@ function instances.GetMaterialFlags(material)
 	end
 
 	if material:GetAlphaTest() then flags = flags + instances.FLAG_ALPHA_TEST end
-
-	if material:GetBending() > 0 or material:GetDetailBending() ~= "none" then
-		flags = flags + instances.FLAG_SWAYS
-	end
 
 	if
 		material:GetAlphaTest() or
