@@ -15,6 +15,9 @@ local RAIN_MAX_DIAMETER = 6
 local SNOW_MIN_MELTED_DIAMETER = 0.5
 local SNOW_MAX_MELTED_DIAMETER = 3
 local SNOW_DENSITY_SCALE = 0.17
+-- a flake is drawn where it is big enough to see, about a pixel or more: within a box this many metres wide per
+-- millimetre of its diameter around the camera (at most the precipitation box); farther ones are in the haze
+local SNOW_BOX_PER_MM = 2.7
 local BOX_SIZE = 20
 local MAX_RAIN_DROPS = 524288
 -- light rain draws this many drops (each standing for many), heavier rain more in proportion to its real count, so a
@@ -139,16 +142,52 @@ function precipitation.GetSplashDropletCount()
 	SPLASH_STANDS_FOR
 end
 
+-- the flakes drawn: every one inside its own box, which grows with its size up to the precipitation box. returns how
+-- many that is, the box width per millimetre of diameter (smaller when they would not all fit), the melted diameter
+-- where the box stops growing, and the share of flakes below it
+local function get_snow_population()
+	local n0, lambda = get_snow_distribution()
+	local scale = render3d.GetSnappedViewScale()
+	local box = BOX_SIZE * scale
+	local size_per_melted = (1 + surface_weather.GetSnowWetness()) / math.sqrt(SNOW_DENSITY_SCALE)
+	local _, max = get_scaled(0, MAX_SNOWFLAKES)
+	local per_mm = SNOW_BOX_PER_MM * scale
+	local near, far, cap
+
+	for _ = 1, 4 do
+		cap = math.min(
+			math.max((box / (per_mm * size_per_melted)) ^ (2 / 3), SNOW_MIN_MELTED_DIAMETER),
+			SNOW_MAX_MELTED_DIAMETER
+		)
+		near = 0
+		local steps = 64
+		local step = (cap - SNOW_MIN_MELTED_DIAMETER) / steps
+
+		for i = 0, steps - 1 do
+			local melted = SNOW_MIN_MELTED_DIAMETER + (i + 0.5) * step
+			near = near + n0 * math.exp(-lambda * melted) * (
+					per_mm * size_per_melted * melted ^ 1.5
+				) ^ 3 * step
+		end
+
+		far = n0 * box ^ 3 * (
+				math.exp(-lambda * cap) - math.exp(-lambda * SNOW_MAX_MELTED_DIAMETER)
+			) / lambda
+
+		if near + far <= max then break end
+
+		per_mm = per_mm * (max / (near + far)) ^ (1 / 3)
+	end
+
+	return near + far, per_mm, cap, near / math.max(near + far, 1e-9)
+end
+
 function precipitation.GetSnowflakeCount()
 	if precipitation.snow_rate <= 0 then return 0, 0 end
 
-	local n0, lambda = get_snow_distribution()
-	return get_drawn(
-		get_scaled(
-			n0 / lambda * math.exp(-lambda * SNOW_MIN_MELTED_DIAMETER) * BOX_SIZE ^ 3,
-			MAX_SNOWFLAKES
-		)
-	)
+	local _, max = get_scaled(0, MAX_SNOWFLAKES)
+	-- a flake is opaque, so one drawn flake cannot stand for several by being more opaque: each is one flake
+	return math.min(math.ceil((get_snow_population())), max), 1
 end
 
 function precipitation.GetExtinction()
@@ -520,9 +559,13 @@ precipitation.snow = particles.Register{
 	max_count = MAX_SNOWFLAKES,
 	medium = "snow",
 	after_aa = true,
-	streak_time = EXPOSURE_TIME,
+	streak_time = EXPOSURE_TIME * 0.5,
+	streak_softness = 3,
+	-- an opaque flake drawn this much wider than it is, so the soft profile peaks at about full cover instead of
+	-- clipping into a hard edge: 1 / sqrt of the profile's mean over a round end (pi / 16 at softness 3)
+	streak_spread = 2.26,
 	fade_time = 0.3,
-	fade_near = 1,
+	fade_near = 0.4,
 	fade_far = BOX_SIZE * 0.5,
 	depth_near = 0.3,
 	depth_far = BOX_SIZE,
@@ -538,9 +581,16 @@ precipitation.snow = particles.Register{
 		{"wetness", "float"},
 		{"wind", "vec3"},
 		{"wind_time", "float"},
+		{"box_per_mm", "float"},
+		{"cap_melted", "float"},
+		{"near_share", "float"},
 	},
 	WriteBlock = function(self, block)
 		block.lambda = select(2, get_snow_distribution())
+		local _, per_mm, cap, near_share = get_snow_population()
+		block.box_per_mm = per_mm
+		block.cap_melted = cap
+		block.near_share = near_share
 		block.wetness = surface_weather.GetSnowWetness()
 		atmosphere.GetWind():CopyToFloatPointer(block.wind)
 		block.wind_time = atmosphere.GetWindTime()
@@ -551,6 +601,35 @@ precipitation.snow = particles.Register{
 		const float SNOW_MAX_MELTED_DIAMETER = ]] .. string.format("%.2f", SNOW_MAX_MELTED_DIAMETER) .. [[;
 		const float SNOW_LAND_TIME = 1.5;
 		const float SNOW_DENSITY_SCALE = ]] .. string.format("%.3f", SNOW_DENSITY_SCALE) .. [[;
+
+		float get_snow_box(float width) {
+			return min(PRECIPITATION_BOX, snow_data.box_per_mm * width * 1000.0);
+		}
+
+		// the melted diameter of a drawn flake: flakes are drawn within a box whose volume grows as their melted diameter
+		// to the 4.5, so below the cap that weights the exponential size spectrum into a gamma of shape 5.5 (five
+		// exponentials and half a squared normal), and above it the spectrum stays as it is
+		float sample_snow_melted(uint index, uint generation) {
+			vec3 pick = pcg3d_unorm(uvec3(index, generation, 307u));
+
+			if (pick.x >= snow_data.near_share) {
+				float span = 1.0 - exp(-snow_data.lambda * (SNOW_MAX_MELTED_DIAMETER - snow_data.cap_melted));
+				return snow_data.cap_melted - log(max(1.0 - pick.y * span, 1e-7)) / snow_data.lambda;
+			}
+
+			for (uint k = 0u; k < 8u; k++) {
+				vec3 a = pcg3d_unorm(uvec3(index, generation, 311u + k * 3u));
+				vec3 b = pcg3d_unorm(uvec3(index, generation, 312u + k * 3u));
+				float z = sqrt(-2.0 * log(max(b.x, 1e-7))) * cos(6.2831853 * b.y);
+				float melted = (-log(max(a.x * a.y * a.z, 1e-30)) - log(max(b.z * pick.z, 1e-30)) + 0.5 * z * z) / snow_data.lambda;
+
+				if (melted >= SNOW_MIN_MELTED_DIAMETER && melted <= snow_data.cap_melted) return melted;
+
+				pick.z = fract(pick.z * 7.31 + 0.137);
+			}
+
+			return mix(SNOW_MIN_MELTED_DIAMETER, snow_data.cap_melted, pick.y);
+		}
 		// the eddies a flake falls through, too small for the wind field: this wide, this fast in still air and this share
 		// of the wind's speed faster in wind, turning over at this rate per second
 		const float SNOW_EDDY_SCALE = 1.5;
@@ -597,10 +676,10 @@ precipitation.snow = particles.Register{
 	spawn = [[
 		vec3 r = pcg3d_unorm(uvec3(index, generation, 53u));
 		vec3 r2 = pcg3d_unorm(uvec3(index, generation, 211u));
-		float melted = min(SNOW_MIN_MELTED_DIAMETER - log(max(r2.x, 1e-7)) / snow_data.lambda, SNOW_MAX_MELTED_DIAMETER);
+		float melted = sample_snow_melted(index, generation);
 		float diameter = sqrt(melted * melted * melted / SNOW_DENSITY_SCALE) * (1.0 + snow_data.wetness);
 		p.width = diameter * 0.001;
-		p.position = get_camera_box_position(r);
+		p.position = particle_data.camera_position + (r - 0.5) * get_snow_box(p.width);
 		p.velocity = get_snow_velocity(diameter, mix(0.8, 1.25, pcg3d_unorm(uvec3(index, generation, 97u)).x), p.position);
 		p.life = mix(12.0, 24.0, r2.y);
 	]],
@@ -617,7 +696,8 @@ precipitation.snow = particles.Register{
 		SnowSway sway = get_snow_sway(index, p.user.x);
 		vec3 velocity = get_snow_velocity(p.width * 1000.0, mix(0.8, 1.25, pcg3d_unorm(uvec3(index, p.user.x, 97u)).x), p.position);
 		vec3 moved = p.position + velocity * dt + get_snow_sway_offset(sway, p.age) - get_snow_sway_offset(sway, p.age - dt);
-		p.position = wrap_into_camera_box(moved);
+		float box = get_snow_box(p.width);
+		p.position = particle_data.camera_position + (fract((moved - particle_data.camera_position) / box + 0.5) - 0.5) * box;
 		p.velocity = velocity + get_snow_sway_velocity(sway, p.age);
 
 		if (distance(moved, p.position) > 0.01) particle_previous = p.position;
@@ -632,9 +712,11 @@ precipitation.snow = particles.Register{
 
 		if (p.user.y == 1u) return 1.0 - smoothstep(0.0, SNOW_LAND_TIME, p.age - uintBitsToFloat(p.user.z));
 
+		float box = get_snow_box(p.width);
+		float within = 1.0 - smoothstep(0.35 * box, 0.5 * box, distance(p.position, particle_data.camera_position));
 		vec3 surface;
 		vec3 normal;
-		return particle_probe_shelter_map(p.position, surface, normal) ? 0.0 : 1.0;
+		return particle_probe_shelter_map(p.position, surface, normal) ? 0.0 : within;
 	]],
 }
 return precipitation
