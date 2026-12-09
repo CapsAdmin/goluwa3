@@ -34,6 +34,9 @@ snow_volume.MAX_SPREAD = 0.5
 snow_volume.THINNEST = 0.02
 -- how thick (in cells) a solid counts at least below where snow lands on it: more than the blur up and down thins
 snow_volume.MIN_SOLID_CELLS = 3
+-- past where snow lies the mesh runs on as far as the blur spread it and sinks up to this many cells into what it lies
+-- on, so it ends where it meets the surface rather than in a cut along the cells
+snow_volume.RIM_SINK = 2
 -- the columns are traced from at least this far above the camera
 snow_volume.ABOVE_CAMERA = 100
 -- a cascade moves in steps of this many of its cells
@@ -563,10 +566,6 @@ local function get_pipelines()
 				return cell_value(field, c).x;
 			}
 
-			bool snowy(SnowField field, ivec3 c) {
-				vec2 v = unpackHalf2x16(field.v[field_index(c)]);
-				return v.x > v.y + ]] .. string.format("%.3f", snow_volume.THINNEST) .. [[ / volume.cell;
-			}
 
 			const int THICKNESS_REACH = 16;
 
@@ -621,12 +620,14 @@ local function get_pipelines()
 			}
 
 
-			// whether the face across the edge from c along axis is drawn: the surface crosses it and the snow fills
-			// the cell inside
+			// whether the face across the edge from c along axis is drawn: the surface crosses it and any snow is in the
+			// cell inside, so the mesh runs on past the snow's rim as far as the blur spread it (where its vertices sink,
+			// RIM_SINK) and its edge, the cells' outline, lies inside what the snow lies on
 			bool snow_face(SnowField field, ivec3 c, int axis, out bool inside) {
 				ivec3 step = axis == 0 ? ivec3(1, 0, 0) : axis == 1 ? ivec3(0, 1, 0) : ivec3(0, 0, 1);
 				inside = value(field, c) > ISO;
-				return inside != (value(field, c + step) > ISO) && snowy(field, inside ? c : c + step);
+				vec2 v = unpackHalf2x16(field.v[field_index(inside ? c : c + step)]);
+				return inside != (value(field, c + step) > ISO) && v.x > v.y + 1e-3;
 			}
 
 			ivec3 cell_of(uint i) {
@@ -709,10 +710,21 @@ local function get_pipelines()
 				vec3 p;
 				vec3 n;
 				float t;
-				net_vertex(SnowField(volume.field_b), cell_of(i), p, n, t);
+				ivec3 c = cell_of(i);
+				SnowField field = SnowField(volume.field_b);
+				net_vertex(field, c, p, n, t);
 				vec2 lean = fall_lean();
 				p = unshear(vec3(volume.origin.xyz) * volume.cell + (p + 0.5) * volume.cell);
 				n = normalize(vec3(n.x, n.y - lean.x * n.x - lean.y * n.z, n.z));
+				// how much snow is around the vertex: none past the rim, where it sinks into what the snow lies on
+				float snow = 0.0;
+
+				for (int k = 0; k < 8; k++) {
+					vec2 v = cell_value(field, c + CORNERS[k]);
+					snow = max(snow, (v.x - v.y) * volume.cell);
+				}
+
+				p -= n * (1.0 - smoothstep(0.5, 2.0, snow / ]] .. string.format("%.3f", snow_volume.THINNEST) .. [[)) * volume.cell * ]] .. string.format("%.1f", snow_volume.RIM_SINK) .. [[;
 				emit(SnowVertices(volume.vertices), vertex, p, n, t * volume.cell);
 			}
 		]]
