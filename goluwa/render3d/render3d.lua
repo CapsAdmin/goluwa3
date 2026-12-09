@@ -406,7 +406,7 @@ end
 local default_pass_paths = {
 	"goluwa/render3d/lighting/light_grid_pass.lua",
 	"goluwa/render3d/media/air_grid_pass.lua",
-	"goluwa/render3d/weather/grime_cache_pass.lua",
+	"goluwa/render3d/surfaces/surface_cache_pass.lua",
 	"goluwa/render3d/weather/runoff_pass.lua",
 	"goluwa/render3d/gbuffer/pass.lua",
 	"goluwa/render3d/sky/clouds_pass.lua",
