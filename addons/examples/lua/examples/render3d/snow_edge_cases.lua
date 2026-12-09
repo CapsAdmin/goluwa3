@@ -108,6 +108,18 @@ do
 	local tree = Entity.New{Name = "tree", Parent = root}
 	tree:AddComponent("transform"):SetPosition(Vec3(1, 0, 9))
 	tree:AddComponent("visual"):SetModelPath(foliage.RegisterModel("models/foliage/trees/snow_edge_cases_oak.lua", "oak", {seed = 5}))
+	-- a bare tree: every branch open to the sky, carrying a ridge of snow
+	local bare = Entity.New{Name = "bare_tree", Parent = root}
+	bare:AddComponent("transform"):SetPosition(Vec3(-5, 0, 9))
+	bare:AddComponent("visual"):SetModelPath(
+		foliage.RegisterModel("models/foliage/trees/snow_edge_cases_bare.lua", "dead_tree", {seed = 3})
+	)
+	-- a pine: needle sprays on crossed cards, the shape snow loads most
+	local pine = Entity.New{Name = "pine", Parent = root}
+	pine:AddComponent("transform"):SetPosition(Vec3(9, 0, 9))
+	pine:AddComponent("visual"):SetModelPath(
+		foliage.RegisterModel("models/foliage/trees/snow_edge_cases_pine.lua", "pine", {seed = 2})
+	)
 end
 
 climate.SetPreset("snow", 0)
