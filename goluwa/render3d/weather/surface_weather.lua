@@ -34,6 +34,8 @@ surface_weather.SNOW_HOLD_FADE = math.rad(25)
 -- how steep snow stands where it has no support beside it (height over width), by how cohesive it is
 surface_weather.DRY_SNOW_RISE = 1
 surface_weather.WET_SNOW_RISE = 4
+-- snow gathers into clumps between the leaves of a card that faces up, filling it fully from this depth
+surface_weather.SNOW_CLUMP_DEPTH = 0.1
 -- snow sifts into what shelters it (the top of a crown) over about this depth below its top
 surface_weather.SNOW_SIFT_DEPTH = 0.6
 surface_weather.RAIN_FULL_RATE = 8
@@ -671,6 +673,24 @@ function surface_weather.GetGLSL(block_name)
 			p = ROTATE * p;
 			n += snow_noise(p * 7.3) * 0.15;
 			return clamp(n + 0.5, 0.0, 1.0);
+		}
+
+		// how much snow a point of a cut out card (leaves) could clump (0 to 1): on cards that face up and get snow
+		float snow_leaf_amount(vec3 world_pos, vec3 normal) {
+			float snow_depth = ]] .. block_name .. [[.surface_snow_depth;
+
+			if (snow_depth <= 0.0) return 0.0;
+
+			vec3 up_normal = normal.y < 0.0 ? -normal : normal;
+			float exposure = get_snow_exposure(world_pos, up_normal);
+			return clamp(snow_depth / ]] .. string.format("%.3f", surface_weather.SNOW_CLUMP_DEPTH) .. [[, 0.0, 1.0) * exposure * smoothstep(0.1, 0.6, up_normal.y);
+		}
+
+		// whether snow clumps over a point of a card that could clump amount there and is as leafy as density around it
+		// (0 to 1): clumps fill the gaps between leaves, never the card's empty corners
+		float snow_leaf_clump(vec3 world_pos, float amount, float density) {
+			float noise = snow_patches(world_pos * 6.0);
+			return smoothstep(noise, noise + 0.05, amount * min(density * 3.0, 1.0) - 0.1);
 		}
 
 		void apply_surface_wetness(inout Surface s, inout SurfaceWeather w, float wet) {

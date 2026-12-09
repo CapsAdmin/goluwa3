@@ -1183,7 +1183,29 @@ function model_pipeline.BuildAlphaSamplingGlsl(options)
 			float get_alpha() {
 				return get_alpha_uv(in_uv);
 			}
-		]]
+		]] .. (
+			options.density and
+			(
+				[[
+			// how much of the area around uv is covered (the alpha around it): where a card's leaves are
+			float get_alpha_density(vec2 uv) {
+				if (ALBEDO == -1) return get_alpha_uv(uv);
+
+				float density = 0.0;
+
+				for (int i = 0; i < 8; i++) {
+					float angle = float(i) * 0.7853982;
+					density += texture(TEXTURE(ALBEDO), base_uv(uv + vec2(cos(angle), sin(angle)) * 0.05)).a;
+				}
+
+				// and less toward the card's edge, or a clump would end in the card's straight border
+				vec2 edge = min(fract(uv), 1.0 - fract(uv));
+				return density / 8.0 * smoothstep(0.0, 0.15, min(edge.x, edge.y));
+			}
+			]]
+			):gsub("ALBEDO", options.albedo_texture) or
+			""
+		)
 	):format(
 		options.program and
 			"if (surface_program_active() && (AlphaTest || Translucent)) return surface_program_eval(uv).alpha * " .. options.color_alpha .. ";" or
@@ -2135,6 +2157,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			color_alpha = "color_model.ColorMultiplier.a",
 			sample = model_pipeline.SampleTextureGlsl,
 			albedo_rgb = "get_albedo_uv(uv)",
+			density = true,
 		} .. model_pipeline.BuildAlphaDiscardGlsl("factor_model.AlphaCutoff", nil, camera_block_name .. ".noise_phase") .. [[
 
 			vec3 get_back_normal(vec3 N) {

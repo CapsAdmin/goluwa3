@@ -846,7 +846,19 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 				alpha = clamp((alpha - decal_model.DecalAlphaClean) / (1.0 - 2.0 * decal_model.DecalAlphaClean), 0.0, 1.0);
 			}
 
+			float snow_clump = 0.0;
+
+			// snow lies on a cut out card (leaves) in clumps, over its leaves and the gaps between them alike, never as a
+			// coat on every leaf; how leafy the gaps are is only worked out where the card would be cut away
+			if (AlphaTest) {
+				float amount = snow_leaf_amount(displacement.world_pos, tbn[2]);
+
+				if (amount > 0.0) snow_clump = snow_leaf_clump(displacement.world_pos, amount, alpha < factor_model.AlphaCutoff ? get_alpha_density(displacement.uv) : 1.0);
+			}
+
+			alpha = max(alpha, snow_clump);
 			compute_translucency_and_discard(alpha);
+			surface_snow_force = snow_clump;
 
 			// the snow surface mesh carries the snow's thickness in its uv; where it thins out the surface under it shows,
 			// through a ragged edge rather than along the mesh's triangles
@@ -896,6 +908,9 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			apply_ground_dust(surface, gbuffer_data.ground_dust, in_instance_weathering.y);
 			SurfaceWeather weather;
 			prepare_surface_weather(surface, weather);
+
+			// a card's snow is its clumps alone (surface_snow_force)
+			if (AlphaTest) weather.snow_scale = 0.0;
 			weather.hollow = 0.0;
 			#if SURFACE_PARAMS_GRIME
 			weather.hollow = weathering.x;
