@@ -74,6 +74,7 @@ function trace.RayCast(physics, origin, direction, max_distance, ignore_entity, 
 
 			if not (ignore_world and body.WorldGeometry == true) then
 				local colliders, count = collider_index.Query(body, ray_aabb, ray_colliders)
+				stats:Count("traced_colliders", count)
 
 				for j = 1, count do
 					local collider = colliders[j]

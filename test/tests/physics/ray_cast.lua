@@ -68,26 +68,22 @@ T.TestPhysics("long ray casts reach far bodies", function()
 end)
 
 T.TestPhysics("ray casts only trace the colliders near the ray", function()
-	local traced = 0
 	local entities = {}
 
 	for i = 0, 299 do
-		local shape = BoxShape.New(Vec3(1, 1, 1))
-		local trace_against_body = shape.TraceAgainstBody
-
-		function shape:TraceAgainstBody(...)
-			traced = traced + 1
-			return trace_against_body(self, ...)
-		end
-
 		entities[i + 1] = Entity.New{
 			transform = {Position = Vec3(10 * (i % 30), 0, 10 * math.floor(i / 30))},
-			rigid_body = {Shape = shape, MotionType = "static"},
+			rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1)), MotionType = "static"},
 		}
 	end
 
+	physics.Update(1 / 60)
+	physics.stats.Enable()
 	local hit = physics.RayCast(Vec3(-5, 0, 0), Vec3(1, 0, 0), 400, nil, nil, OPTIONS)
+	local traced = physics.stats.TakeSnapshot().counts.traced_colliders
+	physics.stats.Disable()
 	T(hit.entity == entities[1])["=="](true)
+	T(traced)[">"](0)
 	T(traced)["<"](40)
 
 	for _, entity in ipairs(entities) do
