@@ -289,10 +289,10 @@ local CLEAR_SHADER = [[
 
 		if (!on_screen(p, render_size())) return;
 
-		prev_depth[p] = uint4(0u);
-		interp_depth[p] = uint4(0u);
-		game_x[p] = uint4(0u);
-		game_y[p] = uint4(0u);
+		prev_depth[p] = 0u;
+		interp_depth[p] = 0u;
+		game_x[p] = 0u;
+		game_y[p] = 0u;
 		disocclusion[p] = float4(0.0);
 	}
 ]]
@@ -560,13 +560,13 @@ local SETUP_SHADER = [[
 		if (all(p == int2(0))) {
 			bool scene_changed = compute.optical_flow != 0 && (scd_output[int2(1, 0)].r & 0xfu) != 0u;
 			uint frames = compute.reset != 0 ? 1u : counter[int2(0)].r + 1u;
-			counter[int2(0)] = uint4(scene_changed ? 0u : frames);
+			counter[int2(0)] = scene_changed ? 0u : frames;
 		}
 
 		if (!on_screen(p, int2(fi.of_size))) return;
 
-		of_x[p] = uint4(0u);
-		of_y[p] = uint4(0u);
+		of_x[p] = 0u;
+		of_y[p] = 0u;
 	}
 ]]
 local OF_VECTOR_FIELD_IMAGES = {

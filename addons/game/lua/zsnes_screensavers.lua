@@ -89,7 +89,7 @@ local function get_pipelines()
 				void main() {
 					int2 p = int2(thread_id.xy);
 					if (p.x >= 288 || p.y >= 224) return;
-					target[p] = uint4(0);
+					target[p] = 0u;
 				}
 			]],
 		},
@@ -191,7 +191,7 @@ local function get_pipelines()
 						if (aux[i] == uint(n)) v = aux[200 + i];
 					}
 
-					idx_out[p] = uint4(v);
+					idx_out[p] = uint(v);
 				}
 			]],
 		},
@@ -302,11 +302,11 @@ local function get_pipelines()
 						}
 					}
 
-					pt_out[p] = uint4(uint(nv));
+					pt_out[p] = uint(nv);
 
 					int i = background(p);
 					int j = nv >> 3;
-					idx_out[p] = uint4(uint(j > i ? j : ((i + j) >> 1) + 1));
+					idx_out[p] = uint(j > i ? j : ((i + j) >> 1) + 1);
 				}
 			]],
 		},
@@ -342,11 +342,11 @@ local function get_pipelines()
 						if (v > 0) v--;
 					}
 
-					fire_out[p] = uint4(uint(v));
+					fire_out[p] = uint(v);
 
 					int i = background(p);
 					int j = v / 8;
-					idx_out[p] = uint4(uint(j > i ? j : ((i + j) / 2) + 1));
+					idx_out[p] = uint(j > i ? j : ((i + j) / 2) + 1);
 				}
 			]],
 		},
@@ -409,10 +409,10 @@ local function get_pipelines()
 						int sum = height(p + int2(0, 1)) + height(p + int2(0, -1)) + height(p + int2(1, 0)) + height(p + int2(-1, 0))
 							+ height(p + int2(-1, -1)) + height(p + int2(1, -1)) + height(p + int2(-1, 1)) + height(p + int2(1, 1));
 						int newh = (sum >> 2) - int(page_next[p].r);
-						page_next[p] = uint4(uint(newh - (newh >> 5)));
+						page_next[p] = uint(newh - (newh >> 5));
 					}
 
-					idx_out[p] = uint4(uint(c));
+					idx_out[p] = uint(c);
 				}
 			]],
 		},
@@ -442,7 +442,7 @@ local function get_pipelines()
 						}
 					}
 
-					if (s != 0) page_cur[p] = uint4(uint(int(page_cur[p].r) + s));
+					if (s != 0) page_cur[p] = uint(int(page_cur[p].r) + s);
 				}
 			]],
 		},

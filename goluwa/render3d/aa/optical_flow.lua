@@ -121,7 +121,7 @@ local CLEAR_DECLARATIONS = [[
 ]]
 local CLEAR_SHADER = [[
 	void main() {
-		histogram[int2(thread_id.x, 0)] = uint4(0u);
+		histogram[int2(thread_id.x, 0)] = 0u;
 	}
 ]]
 local LUMA_IMAGES = {
@@ -136,7 +136,7 @@ local LUMA_SHADER = [[
 		if (any((p >= int2(compute.display_width, compute.display_height)))) return;
 
 		float3 c = fetch_texel(TEXTURE(compute.scene_tex), p, 0).rgb;
-		luma[p] = uint4(uint(clamp(dot(c, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0) * 255.0));
+		luma[p] = uint(clamp(dot(c, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0) * 255.0);
 	}
 ]]
 local PYRAMID_IMAGES = {
@@ -153,7 +153,7 @@ local PYRAMID_SHADER = [[
 
 		int2 size = image_size(source) - 1;
 		uint sum = source[min(p * 2, size)].r + source[min(p * 2 + int2(1, 0), size)].r + source[min(p * 2 + int2(0, 1), size)].r + source[min(p * 2 + int2(1, 1), size)].r;
-		target[p] = uint4(sum / 4u);
+		target[p] = sum / 4u;
 	}
 ]]
 local HISTOGRAM_IMAGES = {
@@ -291,12 +291,12 @@ local DIVERGENCE_SHADER = [[
 
 				if (scene_change > 0.45) history |= 1u;
 
-				scd_output[int2(0, 0)] = uint4(asuint(scene_change));
-				scd_output[int2(1, 0)] = uint4(history);
-				scd_output[int2(2, 0)] = uint4(0u);
-				scd_temp[int2(0, 0)] = uint4(0u);
-				scd_temp[int2(1, 0)] = uint4(0u);
-				scd_temp[int2(2, 0)] = uint4(0u);
+				scd_output[int2(0, 0)] = asuint(scene_change);
+				scd_output[int2(1, 0)] = history;
+				scd_output[int2(2, 0)] = 0u;
+				scd_temp[int2(0, 0)] = 0u;
+				scd_temp[int2(1, 0)] = 0u;
+				scd_temp[int2(2, 0)] = 0u;
 			}
 		}
 
