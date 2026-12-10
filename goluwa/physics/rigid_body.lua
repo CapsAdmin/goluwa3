@@ -162,8 +162,6 @@ do
 				not (
 					body.InverseMass > 0
 				)
-				or
-				body:HasKinematicController()
 			)
 	end
 
@@ -625,12 +623,6 @@ function RigidBody:GetShapeType()
 end
 
 function RigidBody:OnAdd()
-	local controller = self.Owner.kinematic_controller
-
-	if controller and self:GetMotionType() ~= "kinematic" then
-		self:SetMotionType("kinematic")
-	end
-
 	if self.Owner.transform then
 		self:SynchronizeFromTransform()
 		self.StepStartPosition:CopyFrom(self.Position)
@@ -921,14 +913,6 @@ end
 
 function RigidBody:GetPhysics()
 	return RigidBody.Physics
-end
-
-function RigidBody:GetKinematicController()
-	return self.Owner and self.Owner.kinematic_controller or nil
-end
-
-function RigidBody:HasKinematicController()
-	return self:GetKinematicController() ~= nil
 end
 
 function RigidBody:GetVelocity()

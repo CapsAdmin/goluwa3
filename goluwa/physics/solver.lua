@@ -550,15 +550,7 @@ do
 
 	-- candidate bounds are stretched by look ahead and previous poses, so bodies metres apart become candidates and would chain whole rooms into one island
 	function Solver:IsPairFarApart(body_a, body_b)
-		if
-			not body_a:IsDynamic() or
-			not body_b:IsDynamic()
-			or
-			body_a:HasKinematicController() or
-			body_b:HasKinematicController()
-		then
-			return false
-		end
+		if not body_a:IsDynamic() or not body_b:IsDynamic() then return false end
 
 		local a = body_a:GetBroadphaseAABB(nil, nil, bounds_a)
 		local b = body_b:GetBroadphaseAABB(nil, nil, bounds_b)

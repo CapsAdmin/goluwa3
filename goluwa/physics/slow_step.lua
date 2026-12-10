@@ -77,9 +77,7 @@ function slow_step.Report(physics, listener_time, step_time)
 					awake_count = awake_count + 1
 					first_awake = first_awake or body
 
-					if not body.CanSleep or body:IsKinematic() or body:HasKinematicController() then
-						sleepable = false
-					end
+					if not body.CanSleep or body:IsKinematic() then sleepable = false end
 				end
 			end
 

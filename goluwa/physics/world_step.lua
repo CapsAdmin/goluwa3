@@ -301,7 +301,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 		RigidBody.RefreshActiveBodies()
 
 		for _, body in ipairs(ACTIVE_BODIES) do
-			if body:IsKinematic() or body:HasKinematicController() then
+			if body:IsKinematic() then
 				stats:PushTime("kinematic")
 				kinematic_controller.UpdateBody(body, substep, substeps, dt)
 				stats:PopTime()
