@@ -1675,7 +1675,18 @@ local function build_internal_pipeline(vulkan_instance, pipeline_layout, config,
 	for i, stage in ipairs(config.shader_stages) do
 		if stage.type == "vertex" then
 			vertex_bindings = stage.bindings
-			vertex_attributes = stage.attributes
+
+			-- slang leaves inputs the shader never reads out of the interface, so feeding them only draws a performance warning
+			if stage.attributes then
+				local consumed = shader_modules[i].module:GetInputLocations()
+				vertex_attributes = {}
+
+				for _, attribute in ipairs(stage.attributes) do
+					if consumed[attribute.location] then
+						vertex_attributes[#vertex_attributes + 1] = attribute
+					end
+				end
+			end
 
 			break
 		end

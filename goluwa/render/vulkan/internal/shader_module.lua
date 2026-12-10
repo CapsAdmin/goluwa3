@@ -269,6 +269,47 @@ function ShaderModule:Data()
 	return record.spirv, record.spirv_size
 end
 
+do
+	local OP_DECORATE = 71
+	local OP_VARIABLE = 59
+	local DECORATION_LOCATION = 30
+	local STORAGE_CLASS_INPUT = 1
+
+	function ShaderModule:GetInputLocations()
+		local record = self.cache_record
+
+		if record.input_locations then return record.input_locations end
+
+		local words = ffi.cast("const uint32_t *", record.spirv)
+		local count = record.spirv_size / 4
+		local locations = {}
+		local inputs = {}
+		local i = 5
+
+		while i < count do
+			local word_count = bit.rshift(words[i], 16)
+			local opcode = bit.band(words[i], 0xffff)
+
+			if opcode == OP_DECORATE and words[i + 2] == DECORATION_LOCATION then
+				locations[words[i + 1]] = words[i + 3]
+			elseif opcode == OP_VARIABLE and words[i + 3] == STORAGE_CLASS_INPUT then
+				inputs[words[i + 2]] = true
+			end
+
+			i = i + word_count
+		end
+
+		local input_locations = {}
+
+		for id in pairs(inputs) do
+			if locations[id] then input_locations[locations[id]] = true end
+		end
+
+		record.input_locations = input_locations
+		return input_locations
+	end
+end
+
 function ShaderModule:OnRemove()
 	local record = self.cache_record
 
