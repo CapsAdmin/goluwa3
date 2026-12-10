@@ -1067,7 +1067,7 @@ do
 	function render3d.FinishPipelineRebuilds()
 		for _, entry in ipairs(pending) do
 			for _, pipeline in ipairs(entry.fresh.pipelines_i) do
-				local job = pipeline.pipeline.pipeline.job
+				local job = pipeline.pipeline and pipeline.pipeline.pipeline.job
 
 				if job then job:Block() end
 			end
