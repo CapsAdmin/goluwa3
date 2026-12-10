@@ -5,13 +5,14 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local system = import("goluwa/system.lua")
 local event = import("goluwa/event.lua")
 local media = import("goluwa/render3d/media/media.lua")
+local ocean = import("goluwa/physics/ocean.lua")
 local water = {}
 water.GRAVITY = 9.81
 water.DETAIL_OCTAVES = 4
 water.MAX_VOLUMES = 64
 water.WAVE_TEXELS_PER_WAVELENGTH = 3
 water.NEAR_TEXEL_SIZE = 64 * 2 / 512
-water.WAVE_PERIOD = 1024
+water.WAVE_PERIOD = ocean.WAVE_PERIOD
 water.ocean = {
 	WindSpeed = 7,
 	WindDirection = 30,
@@ -295,7 +296,13 @@ do
 
 		if swell_sigma > 0 then
 			for r = 0, N - 1 do
-				if r % BUILD_ROWS_PER_STEP == BUILD_ROWS_PER_STEP - 1 and building_thread and coroutine.running() == building_thread then coroutine.yield() end
+				if
+					r % BUILD_ROWS_PER_STEP == BUILD_ROWS_PER_STEP - 1 and
+					building_thread and
+					coroutine.running() == building_thread
+				then
+					coroutine.yield()
+				end
 
 				local m = r < N / 2 and r or r - N
 
@@ -358,7 +365,13 @@ do
 			end
 
 			for r = 0, N - 1 do
-				if r % BUILD_ROWS_PER_STEP == BUILD_ROWS_PER_STEP - 1 and building_thread and coroutine.running() == building_thread then coroutine.yield() end
+				if
+					r % BUILD_ROWS_PER_STEP == BUILD_ROWS_PER_STEP - 1 and
+					building_thread and
+					coroutine.running() == building_thread
+				then
+					coroutine.yield()
+				end
 
 				for u = 0, N - 1 do
 					local re, im, kx, kz, k = mode(u, r)
@@ -398,7 +411,13 @@ do
 			end
 
 			for r = 0, N - 1 do
-				if r % BUILD_ROWS_PER_STEP == BUILD_ROWS_PER_STEP - 1 and building_thread and coroutine.running() == building_thread then coroutine.yield() end
+				if
+					r % BUILD_ROWS_PER_STEP == BUILD_ROWS_PER_STEP - 1 and
+					building_thread and
+					coroutine.running() == building_thread
+				then
+					coroutine.yield()
+				end
 
 				for u = 0, N - 1 do
 					local index = (r * N + u) * 4
@@ -502,7 +521,11 @@ do
 	function water.GetOceanWaves()
 		follow_climate_wind()
 
-		if building_thread and coroutine.running() ~= building_thread and resumed_frame ~= system.GetFrameNumber() then
+		if
+			building_thread and
+			coroutine.running() ~= building_thread and
+			resumed_frame ~= system.GetFrameNumber()
+		then
 			resumed_frame = system.GetFrameNumber()
 			local thread = building_thread
 			local ok, err = coroutine.resume(thread)
@@ -543,65 +566,14 @@ function water.GetStepTime()
 	return math.min(system.GetFrameTime(), 0.1)
 end
 
-do
-	local UNDISPLACE_ITERATIONS = 4
+function water.SampleOcean(x, z, time, min_wavelength, out)
+	ocean.Sample(water.GetOceanWaves(), x, z, time, min_wavelength, out)
 
-	function water.SampleOcean(x, z, time, min_wavelength, out)
-		local waves = water.GetOceanWaves()
-		local main = waves.main
-		local count = #main
-		local choppiness = waves.choppiness
-		time = time % water.WAVE_PERIOD
-		local px, pz = x, z
-
-		for _ = 1, UNDISPLACE_ITERATIONS do
-			local dx, dz = 0, 0
-
-			for i = 1, count do
-				local wave = main[i]
-
-				if wave.wavelength < min_wavelength then break end
-
-				local shift = wave.amplitude * choppiness * math.sin(wave.kx * px + wave.kz * pz - wave.omega * time + wave.phase)
-				dx = dx + wave.dir_x * shift
-				dz = dz + wave.dir_z * shift
-			end
-
-			px, pz = x + dx, z + dz
-		end
-
-		local height, slope_x, slope_z = 0, 0, 0
-		local velocity_x, velocity_y, velocity_z = 0, 0, 0
-
-		for i = 1, count do
-			local wave = main[i]
-
-			if wave.wavelength < min_wavelength then break end
-
-			local theta = wave.kx * px + wave.kz * pz - wave.omega * time + wave.phase
-			local sin, cos = math.sin(theta), math.cos(theta)
-			local amplitude = wave.amplitude
-			local steepness = amplitude * wave.k * sin
-			local orbit = amplitude * choppiness * wave.omega * cos
-			height = height + amplitude * cos
-			slope_x = slope_x - steepness * wave.dir_x
-			slope_z = slope_z - steepness * wave.dir_z
-			velocity_x = velocity_x + wave.dir_x * orbit
-			velocity_z = velocity_z + wave.dir_z * orbit
-			velocity_y = velocity_y + amplitude * wave.omega * sin
-		end
-
-		out.height = height
-		out.slope_x = slope_x
-		out.slope_z = slope_z
-		out.velocity_x = velocity_x
-		out.velocity_y = velocity_y
-		out.velocity_z = velocity_z
-
-		if water.shallow_sampler then water.shallow_sampler(x, z, time, out) end
-
-		return out
+	if water.shallow_sampler then
+		water.shallow_sampler(x, z, time % water.WAVE_PERIOD, out)
 	end
+
+	return out
 end
 
 function water.SetShallowSampler(sampler)
