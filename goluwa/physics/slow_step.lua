@@ -1,4 +1,4 @@
-local system = import("goluwa/system.lua")
+local get_time = import("goluwa/bindings/time.lua")
 local RigidBody = import("goluwa/physics/rigid_body.lua")
 local slow_step = {}
 slow_step.IslandTimes = {}
@@ -107,7 +107,7 @@ function slow_step.Report(physics, listener_time, step_time)
 
 	physics.TimeIslands = true
 	state.timing_ticks = TIMING_TICKS
-	local now = system.GetTime()
+	local now = get_time()
 
 	if now - state.warned_at < WARNING_INTERVAL then
 		state.suppressed = state.suppressed + 1

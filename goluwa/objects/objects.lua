@@ -1,5 +1,5 @@
 local event = import("goluwa/event.lua")
-local system = import("goluwa/system.lua")
+local get_time = import("goluwa/bindings/time.lua")
 local traceback = import("goluwa/debug/traceback.lua")
 local objects = {}
 import.loaded["goluwa/objects/objects.lua"] = objects
@@ -462,7 +462,7 @@ do
 
 		if DEBUG then
 			self:SetDebugTrace(debug.traceback())
-			self:SetCreationTime(system and system.GetElapsedTime and system.GetElapsedTime() or os.clock())
+			self:SetCreationTime(get_time())
 		end
 
 		return self

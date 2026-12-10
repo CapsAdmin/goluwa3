@@ -1,4 +1,4 @@
-local system = import("goluwa/system.lua")
+local get_time = import("goluwa/bindings/time.lua")
 local stats = {}
 local STEP_SECTION = "step"
 local section_names = {
@@ -130,14 +130,14 @@ function stats:PushTime(name)
 
 	entry.name = name
 	state.stack_depth = depth
-	entry.t0 = system.GetTime()
+	entry.t0 = get_time()
 end
 
 function stats:PopTime()
 	if not state then return end
 
 	local entry = state.stack[state.stack_depth]
-	local elapsed = system.GetTime() - entry.t0
+	local elapsed = get_time() - entry.t0
 	state.stack_depth = state.stack_depth - 1
 
 	if entry.name == STEP_SECTION then
