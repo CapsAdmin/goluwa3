@@ -349,7 +349,7 @@ do
 			end
 		end
 
-		if jit.arch == "x32" then
+		if jit.arch == "x86" then
 			local WSAAddressToStringA = load_c_function(
 				SocketLib,
 				"WSAAddressToStringA",
@@ -363,7 +363,13 @@ do
 				ffi.copy(srcaddr.sin_addr, pAddr, ffi.sizeof(srcaddr.sin_addr))
 				srcaddr.sin_family = family
 				local len = ffi.new("unsigned long[1]", strlen)
-				WSAAddressToStringA(ffi.cast(sockaddr_ptr, srcaddr), ffi.sizeof(srcaddr), nil, strptr, len)
+
+				if
+					WSAAddressToStringA(ffi.cast(sockaddr_ptr, srcaddr), ffi.sizeof(srcaddr), nil, strptr, len) ~= 0
+				then
+					return nil, socket.lasterror()
+				end
+
 				return strptr
 			end
 		end
@@ -515,15 +521,16 @@ do
 		)
 	end
 
-	socket.inet_ntop = load_socket_function(
-		"inet_ntop",
-		function(ret, f, a, strptr, strlen)
-			if ret == nil then return nil, socket.lasterror() end
+	socket.inet_ntop = socket.inet_ntop or
+		load_socket_function(
+			"inet_ntop",
+			function(ret, f, a, strptr, strlen)
+				if ret == nil then return nil, socket.lasterror() end
 
-			return strptr
-		end,
-		"const char *NAME(int af, const void *cp, char *buf, unsigned int len)"
-	)
+				return strptr
+			end,
+			"const char *NAME(int af, const void *cp, char *buf, unsigned int len)"
+		)
 	socket.create = load_socket_function(
 		"socket",
 		function(ret)
