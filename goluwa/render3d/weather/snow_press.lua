@@ -95,7 +95,7 @@ function snow_press.GetGLSL(image_name, block_name)
 		float snow_pressed_cell(int2 cell, float top) {
 			int2 local_cell = cell - ]] .. block_name .. [[.press_origin;
 
-			if (any((local_cell < int2(0))) || any(greaterThanEqual(local_cell, int2(]] .. block_name .. [[.press_size)))) return top;
+			if (any((local_cell < int2(0))) || any((local_cell >= int2(]] .. block_name .. [[.press_size)))) return top;
 
 			uint v = ]] .. image_name .. [[[cell & (]] .. block_name .. [[.press_size - 1)].r;
 			return v == 0xFFFFFFFFu ? top : min(asfloat(v) - ]] .. string.format("%.1f", snow_press.HEIGHT_OFFSET) .. [[, top);
@@ -168,15 +168,15 @@ local function get_window_pipeline()
 
 				if (t.x >= window.size || t.y >= window.size) return;
 
-				if (window.clear_all != 0 || cell_of(t, window.origin) != cell_of(t, window.previous_origin)) {
-					press_map[t] = uint4(0xFFFFFFFFu);
+				if (window.clear_all != 0 || any(cell_of(t, window.origin) != cell_of(t, window.previous_origin))) {
+					press_map[t] = 0xFFFFFFFFu;
 					return;
 				}
 
 				if (window.refill > 0.0) {
-					uint v = press_map[t].r;
+					uint v = press_map[t];
 
-					if (v != 0xFFFFFFFFu) press_map[t] = uint4(asuint(asfloat(v) + window.refill));
+					if (v != 0xFFFFFFFFu) press_map[t] = asuint(asfloat(v) + window.refill);
 				}
 			}
 		]],

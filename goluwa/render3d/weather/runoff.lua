@@ -250,10 +250,10 @@ local function get_state()
 		"flux",
 		[[
 		static const float G = 9.81;
-		float FRICTION = exp(-compute.dt * ]] .. string.format("%.2f", runoff.FRICTION) .. [[);
 		static const float MANNING = ]] .. string.format("%.4f", runoff.MANNING) .. [[;
 
 		void main() {
+			float FRICTION = exp(-compute.dt * ]] .. string.format("%.2f", runoff.FRICTION) .. [[);
 			int2 p = int2(thread_id.xy);
 
 			if (!inside(p)) return;
