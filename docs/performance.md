@@ -75,6 +75,10 @@ Measure with `vulkan_memory.Instances` grouped by `debug_name` (`vram_dump`) and
 2. `storage/cache/vulkan_pipeline_cache.bin` (`pipeline_cache.lua`): the driver pipeline cache, saved as pipeline jobs finish. It only grows; deleting it costs one cold start. Tests use their own file (`pipeline_cache_name` in `test/test_render.lua`).
 3. The NVIDIA driver cache (`~/.cache/nvidia/GLCache`, `~/.nv/ComputeCache`) is what makes a cold start slow: the driver compiles the big lighting shaders and does not scale across threads. `[pipeline] the driver compiled ...` logs slow pipeline creations. Pipelines are created on `thread_pool` workers and waited for at first use.
 
+4. `storage/cache/vulkan_pipeline_cache_manifest.lua` (`goluwa/render/pipeline_manifest.lua`): every pipeline the driver has compiled, by name, with its SPIR-V files, compile time and how to build it again (a recipe). The `Pipelines` desktop window (`addons/debug`, command `pipelines`) lists it next to `goluwa/render/pipeline_registry.lua` and compiles rows up front.
+
+Pipelines built lazily during play (weather, surfaces, fluids, cloth) are created through `pipeline_registry.Register{Name, Group, Create}` and `entry:Create()`, so the window can build them while their feature is off; `Create` returns one pipeline or a table of them and must not depend on state only its caller sets up. Render3d pass pipelines register themselves, and `render3d.RegisterPipelineVariants` builders take `save`/`load` so material variants seen in earlier runs can be rebuilt. One-off pipelines (procedural assets, bakes, tools) stay unregistered.
+
 Cold start: `rm -rf ~/.cache/nvidia/GLCache ~/.nv/ComputeCache storage/cache/shaders storage/cache/vulkan_pipeline_cache.bin`. If something renders wrong only with one machine's cache state, clear the driver cache first: it is the one cache the engine cannot validate.
 
 ## Startup time
