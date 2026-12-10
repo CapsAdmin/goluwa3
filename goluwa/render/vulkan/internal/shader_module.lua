@@ -4,6 +4,7 @@ local objects = import("goluwa/objects/objects.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local slang = import("goluwa/bindings/slang.lua")
 local fs = import("goluwa/filesystem/fs.lua")
+local threads = import("goluwa/bindings/threads.lua")
 local crypto = import("goluwa/crypto.lua")
 local ray_query_emulation = import("goluwa/render/vulkan/internal/ray_query_emulation.lua")
 local ShaderModule = objects.CreateTemplate("vulkan_shader_module")
@@ -171,6 +172,50 @@ do
 	end
 end
 
+-- processes that miss the cache together (test workers, a client and its server) would all compile the same shader, so the
+-- first takes a lock directory next to the cache file and the others wait for the file; a lock left by a crash goes stale
+local LOCK_STALE_SECONDS = 60
+
+local function compile_once(path, keyed_source, glsl, type, capabilities)
+	ensure_disk_cache_dir()
+	local lock = path .. ".lock"
+	local waited
+
+	while true do
+		if fs.create_directory(lock) then
+			local spirv_data, spirv_size = load_disk_cache(path, keyed_source)
+
+			if spirv_data then
+				fs.remove_directory(lock)
+				return spirv_data, spirv_size, waited or 0
+			end
+
+			local ok, compiled_data, compiled_size = pcall(slang.compile, glsl, type, capabilities)
+
+			if ok then save_disk_cache(path, keyed_source, compiled_data, compiled_size) end
+
+			fs.remove_directory(lock)
+
+			if not ok then error(compiled_data, 0) end
+
+			return compiled_data, compiled_size
+		end
+
+		local spirv_data, spirv_size = load_disk_cache(path, keyed_source)
+
+		if spirv_data then return spirv_data, spirv_size, waited or 0 end
+
+		local attributes = fs.get_attributes(lock)
+
+		if attributes and os.time() - attributes.last_modified > LOCK_STALE_SECONDS then
+			fs.remove_directory(lock)
+		else
+			threads.sleep(10)
+			waited = (waited or 0) + 10
+		end
+	end
+end
+
 -- slang emits the EXT reorder instructions unless told otherwise, and the device prefers NV
 local NV_REORDER_CAPABILITIES = {"spvShaderInvocationReorderNV"}
 
@@ -197,18 +242,28 @@ local function get_or_create_cached_module(device, glsl, type, name)
 		local reason = spirv_size
 		local start = os.clock()
 		local started = startup.Start()
-		spirv_data, spirv_size = slang.compile(glsl, type, capabilities)
+		local waited
+		spirv_data, spirv_size, waited = compile_once(path, keyed_source, glsl, type, capabilities)
 		startup.Add("shader: slang compile", started)
-		logf(
-			"[shader] slang compiled %s %s to spir-v %s (%d bytes of glsl) in %.0f ms%s\n",
-			name or "unnamed",
-			type,
-			path:match("([^/]+)%.spv$"),
-			#glsl,
-			(os.clock() - start) * 1000,
-			reason == "not cached" and "" or " because the cache is off: " .. reason
-		)
-		save_disk_cache(path, keyed_source, spirv_data, spirv_size)
+
+		if waited then
+			logf(
+				"[shader] waited %d ms for another process to compile %s %s\n",
+				waited,
+				name or "unnamed",
+				type
+			)
+		else
+			logf(
+				"[shader] slang compiled %s %s to spir-v %s (%d bytes of glsl) in %.0f ms%s\n",
+				name or "unnamed",
+				type,
+				path:match("([^/]+)%.spv$"),
+				#glsl,
+				(os.clock() - start) * 1000,
+				reason == "not cached" and "" or " because the cache is off: " .. reason
+			)
+		end
 	end
 
 	local ptr = VkShaderModuleBox()

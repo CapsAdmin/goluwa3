@@ -19,6 +19,7 @@ Shaders are Slang compiled by `goluwa/bindings/slang.lua` (located by `render/sl
 
 - Slang drops inputs a shader never reads and outputs it never writes. The graphics pipeline skips vertex attributes the vertex shader does not consume, and the generated vertex `main` writes zero to every declared output first.
 - An entry point parameter makes Slang renumber all global inputs and outputs, ignoring their `layout(location)`. Things that need a parameter (dual source `[vk::index(1)]`, `pervertex`, `SV_DepthLessEqual`) get a generated `main` that wraps the user's (renamed) `main`; for `pervertex` every input becomes a parameter.
+- Processes that miss the shader cache together (test workers, a client and its server) take a lock directory next to the cache file, so one compiles and the others wait for its file; a lock older than a minute is taken over.
 - A self referential macro (`#define draw pc.draw`) is expanded again when it is the argument of another macro, so generated aliases point at differently named members.
 - While `import glsl` is active, `==` and `!=` on vectors return one bool (GLSL meaning), so `equal`/`notEqual` stay until it is gone. `mix` with a bool blend is `select(cond, b, a)`.
 - A matrix built from one scalar fills every element: `mat4(1.0)` is all ones, not the identity. Write the identity out with columns.
