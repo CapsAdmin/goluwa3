@@ -1527,9 +1527,9 @@ do
 			local client = setmetatable(
 				{
 					fd = fd,
-					family = "unknown",
-					socket_type = "unknown",
-					protocol = "unknown",
+					family = self.family,
+					socket_type = self.socket_type,
+					protocol = self.protocol,
 					blocking = true,
 				},
 				meta
