@@ -90,14 +90,15 @@ local Constants = ffi.typeof([[struct {
 	int cube_index;
 }]])
 local DECLARATIONS = [[
-	layout(push_constant, scalar) uniform SkyboxSampleConstants {
+	struct SkyboxSampleConstants {
 		vec2 yaw;
 		vec2 lods;
 		vec2 detail;
 		float ring;
 		float lod;
 		int cube_index;
-	} skybox_sample;
+	};
+[vk::push_constant] ConstantBuffer<SkyboxSampleConstants> skybox_sample;
 	#define SKYBOX_DETAIL skybox_sample
 ]]
 local SAMPLE_GLSL = GRID_GLSL .. DETAIL_GLSL .. (
@@ -458,7 +459,7 @@ do
 		int cube_index;
 	}]])
 	local DECLARATIONS = [[
-		layout(push_constant, scalar) uniform SkyboxMaskConstants {
+		struct SkyboxMaskConstants {
 			vec3 sun_direction;
 			float size;
 			vec2 yaw;
@@ -470,7 +471,8 @@ do
 			float sun_exclusion;
 			float fallback;
 			int cube_index;
-		} skybox_mask;
+		};
+[vk::push_constant] ConstantBuffer<SkyboxMaskConstants> skybox_mask;
 		#define SKYBOX_DETAIL skybox_mask
 	]]
 	local RESOLUTION = 256

@@ -2,7 +2,7 @@ local startup = import("goluwa/startup.lua")
 local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
-local glslang = import("goluwa/bindings/glslang.lua")
+local slang = import("goluwa/bindings/slang.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local crypto = import("goluwa/crypto.lua")
 local ray_query_emulation = import("goluwa/render/vulkan/internal/ray_query_emulation.lua")
@@ -38,7 +38,7 @@ local function ensure_disk_cache_dir()
 end
 
 local function get_source_key(glsl)
-	return glslang.identity .. (glslang.debug_info and ":debug" or "") .. "\0" .. glsl
+	return slang.identity .. (slang.debug_info and ":debug" or "") .. "\0" .. glsl
 end
 
 local function disk_cache_path(glsl, shader_type)
@@ -77,7 +77,7 @@ local function load_disk_cache(path, glsl)
 		data:sub(CACHE_HEADER_SIZE + spirv_size + 1) ~= source_key
 	then
 		return nil,
-		"made from other glsl or by another glslang, a hash collision or a stale file"
+		"made from other source or by another slang, a hash collision or a stale file"
 	end
 
 	local copy = ffi.new("uint8_t[?]", spirv_size)
@@ -171,6 +171,9 @@ do
 	end
 end
 
+-- slang emits the EXT reorder instructions unless told otherwise, and the device prefers NV
+local NV_REORDER_CAPABILITIES = {"spvShaderInvocationReorderNV"}
+
 local function get_or_create_cached_module(device, glsl, type, name)
 	local device_cache = get_device_cache(device)
 	local type_cache = device_cache[type]
@@ -185,17 +188,19 @@ local function get_or_create_cached_module(device, glsl, type, name)
 	if record then return record end
 
 	dump_glsl(glsl, type, name)
-	local path = disk_cache_path(glsl, type)
-	local spirv_data, spirv_size = load_disk_cache(path, glsl)
+	local capabilities = device.ray_reorder == "nv" and NV_REORDER_CAPABILITIES or nil
+	local keyed_source = capabilities and capabilities[1] .. "\0" .. glsl or glsl
+	local path = disk_cache_path(keyed_source, type)
+	local spirv_data, spirv_size = load_disk_cache(path, keyed_source)
 
 	if not spirv_data then
 		local reason = spirv_size
 		local start = os.clock()
 		local started = startup.Start()
-		spirv_data, spirv_size = glslang.compile(glsl, type)
-		startup.Add("shader: glslang compile", started)
+		spirv_data, spirv_size = slang.compile(glsl, type, capabilities)
+		startup.Add("shader: slang compile", started)
 		logf(
-			"[shader] glslang compiled %s %s glsl to spir-v %s (%d bytes of glsl) in %.0f ms%s\n",
+			"[shader] slang compiled %s %s to spir-v %s (%d bytes of glsl) in %.0f ms%s\n",
 			name or "unnamed",
 			type,
 			path:match("([^/]+)%.spv$"),
@@ -203,7 +208,7 @@ local function get_or_create_cached_module(device, glsl, type, name)
 			(os.clock() - start) * 1000,
 			reason == "not cached" and "" or " because the cache is off: " .. reason
 		)
-		save_disk_cache(path, glsl, spirv_data, spirv_size)
+		save_disk_cache(path, keyed_source, spirv_data, spirv_size)
 	end
 
 	local ptr = VkShaderModuleBox()
@@ -234,7 +239,7 @@ local function get_or_create_cached_module(device, glsl, type, name)
 end
 
 function ShaderModule.New(device, glsl, type, name)
-	if device.ray_query_emulated and glsl:find("GL_EXT_ray_query", 1, true) then
+	if device.ray_query_emulated and glsl:find("uniform%s+accelerationStructureEXT") then
 		glsl = ray_query_emulation.Rewrite(glsl)
 	end
 

@@ -18,23 +18,24 @@ local Constants = ffi.typeof([[struct {
 	int tables[5];
 }]])
 local DECLARATIONS = [[
-	layout(push_constant) uniform ScatteringConstants {
+	struct ScatteringConstants {
 		vec4 shape;
 		float extinction;
 		float species;
 		int order;
 		int tables[5];
-	} sc_pc;
+	};
+[vk::push_constant] ConstantBuffer<ScatteringConstants, Std430DataLayout> sc_pc;
 ]]
 scattering.LOOKUP_GLSL = [[
-	const int SC_R = ]] .. scattering.RADIUS_COUNT .. [[;
-	const int SC_V = ]] .. scattering.ELEVATION_COUNT .. [[;
-	const int SC_S = ]] .. scattering.SUN_COUNT .. [[;
-	const int SC_A = ]] .. scattering.AZIMUTH_COUNT .. [[;
-	const float SC_W = float(SC_S * SC_A);
-	const float SC_H = float(SC_R * SC_V * 2);
-	const float SC_MU_S_MIN = -0.2;
-	const float SC_RADIUS_POWER = ]] .. scattering.RADIUS_POWER .. [[;
+	static const int SC_R = ]] .. scattering.RADIUS_COUNT .. [[;
+	static const int SC_V = ]] .. scattering.ELEVATION_COUNT .. [[;
+	static const int SC_S = ]] .. scattering.SUN_COUNT .. [[;
+	static const int SC_A = ]] .. scattering.AZIMUTH_COUNT .. [[;
+	static const float SC_W = float(SC_S * SC_A);
+	static const float SC_H = float(SC_R * SC_V * 2);
+	static const float SC_MU_S_MIN = -0.2;
+	static const float SC_RADIUS_POWER = ]] .. scattering.RADIUS_POWER .. [[;
 
 	float sc_horizon(float r) {
 		return -acos(clamp(PLANET_RADIUS / max(r, PLANET_RADIUS), 0.0, 1.0));
@@ -94,10 +95,10 @@ local PASSES_GLSL = [[
 	#define SC_T2 sc_pc.tables[2]
 	#define SC_T3 sc_pc.tables[3]
 	#define SC_T4 sc_pc.tables[4]
-	const int SC_STEPS = 128;
-	const int SC_THETA = 16;
-	const int SC_PSI = 32;
-	const int SC_IRRADIANCE_SIZE = ]] .. IRRADIANCE_SIZE .. [[;
+	static const int SC_STEPS = 128;
+	static const int SC_THETA = 16;
+	static const int SC_PSI = 32;
+	static const int SC_IRRADIANCE_SIZE = ]] .. IRRADIANCE_SIZE .. [[;
 
 	void sc_decode(vec2 uv, out vec3 p, out vec3 view, out vec3 sun) {
 		ivec2 px = clamp(ivec2(floor(uv * vec2(SC_W, SC_H))), ivec2(0), ivec2(int(SC_W) - 1, int(SC_H) - 1));

@@ -134,15 +134,15 @@ local function get_previous_exposure_texture()
 	return post_source.GetExposureTexture(true)
 end
 
-local ROD_RESPONSE_GLSL = "const vec3 ROD_RESPONSE = vec3(0.0329, 0.7652, 0.2017);\n"
+local ROD_RESPONSE_GLSL = "static const vec3 ROD_RESPONSE = vec3(0.0329, 0.7652, 0.2017);\n"
 local ADAPTATION_GLSL = [[
-	const float ADAPTATION_EV_MIN = -10.0;
-	const float ADAPTATION_EV_MAX = 22.0;
-	const float ADAPTATION_ANCHOR_EV = 15.0;
-	const float ADAPTATION_REFERENCE = 64.0;
-	const float MESOPIC_LOG10_MIN = -2.3;
-	const float MESOPIC_LOG10_MAX = 0.7;
-	const float SCOTOPIC_PER_PHOTOPIC_D65 = 2.3;
+	static const float ADAPTATION_EV_MIN = -10.0;
+	static const float ADAPTATION_EV_MAX = 22.0;
+	static const float ADAPTATION_ANCHOR_EV = 15.0;
+	static const float ADAPTATION_REFERENCE = 64.0;
+	static const float MESOPIC_LOG10_MIN = -2.3;
+	static const float MESOPIC_LOG10_MAX = 0.7;
+	static const float SCOTOPIC_PER_PHOTOPIC_D65 = 2.3;
 
 	float log10_of(float x) {
 		return log2(x) * 0.30102999566;
@@ -224,12 +224,12 @@ local WHITE_BALANCE_GLSL = [[
 		return vec2(x, y);
 	}
 
-	const mat3 SRGB_TO_XYZ = mat3(
+	static const mat3 SRGB_TO_XYZ = mat3(
 		0.4124564, 0.2126729, 0.0193339,
 		0.3575761, 0.7151522, 0.1191920,
 		0.1804375, 0.0721750, 0.9503041
 	);
-	const mat3 XYZ_TO_SRGB = mat3(
+	static const mat3 XYZ_TO_SRGB = mat3(
 		3.2404542, -0.9692660, 0.0556434,
 		-1.5371385, 1.8760108, -0.2040259,
 		-0.4985314, 0.0415560, 1.0572252
@@ -267,12 +267,12 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 	#define GRID_X 160
 	#define GRID_Y 90
 
-	shared uint bins[BINS];
-	shared float clamp_luma;
-	shared float partial_light[256];
-	shared float partial_weight[256];
-	shared float partial_log[256];
-	shared float partial_log_scotopic[256];
+	groupshared uint bins[BINS];
+	groupshared float clamp_luma;
+	groupshared float partial_light[256];
+	groupshared float partial_weight[256];
+	groupshared float partial_log[256];
+	groupshared float partial_log_scotopic[256];
 
 	float log2_to_ev(float log_luma) {
 		return log_luma + 3.0;
@@ -568,11 +568,11 @@ local function get_glare_texture()
 end
 
 local compute_shader = [[
-															const float LENS_WARP_ENTRIES = ]] .. lens.WARP_ENTRIES .. [[.0;
-	const vec2 LENS_VIGNETTE_SIZE = vec2(]] .. lens.VIGNETTE_FIELDS .. [[.0, ]] .. lens.VIGNETTE_APERTURES .. [[.0);
+															static const float LENS_WARP_ENTRIES = ]] .. lens.WARP_ENTRIES .. [[.0;
+	static const vec2 LENS_VIGNETTE_SIZE = vec2(]] .. lens.VIGNETTE_FIELDS .. [[.0, ]] .. lens.VIGNETTE_APERTURES .. [[.0);
 	]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. glsl_common.GetBlueNoiseGLSL() .. compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("compute", true, true, 18) .. scopes.GetGLSL("compute", 19) .. test_chart.GetGLSL() .. afterimage.GetApplyGLSL() .. WHITE_BALANCE_GLSL .. local_adaptation.GetApplyGLSL("compute") .. [[
 
-	float effective_paper_white;
+	static float effective_paper_white;
 
 	vec3 tonemap_hdr(vec3 x, float peak, int tonemapper) {
 		x = max(x, vec3(0.0));
@@ -788,8 +788,8 @@ local white_balance_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 
 	#define GRID_X 160
 	#define GRID_Y 90
-	shared uint chroma_sum[3];
-	shared uint chroma_weight;
+	groupshared uint chroma_sum[3];
+	groupshared uint chroma_weight;
 
 	void main() {
 		uint id = gl_LocalInvocationIndex;

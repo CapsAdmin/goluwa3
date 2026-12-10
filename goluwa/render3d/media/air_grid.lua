@@ -125,12 +125,11 @@ local function build_pipeline(radius, mask, bits_key)
 			return block
 		end,
 		CustomDeclarations = [[
-			#extension GL_EXT_ray_query : require
 			layout(set = 0, binding = 0) uniform accelerationStructureEXT air_tlas;
 		]],
 		Shader = [[
-			layout(buffer_reference, scalar) readonly buffer AirJobs { ivec4 j[]; };
-			layout(buffer_reference, scalar) buffer AirBits { uint w[]; };
+			struct AirJobs_t { ivec4 j[]; }; typealias AirJobs = Ptr<AirJobs_t>;
+			struct AirBits_t { uint w[]; }; typealias AirBits = Ptr<AirBits_t>;
 
 			#define R ]] .. radius .. [[
 
@@ -139,10 +138,10 @@ local function build_pipeline(radius, mask, bits_key)
 			#define APRON (2 * R)
 			#define MASK ]] .. string.format("0x%02Xu", mask) .. [[
 
-			shared uint s_a[D * D * 2];
-			shared uint s_b[D * D * 2];
+			groupshared uint s_a[D * D * 2];
+			groupshared uint s_b[D * D * 2];
 
-			const uint64_t ROW_MASK = D == 64 ? ~0ul : ((1ul << uint64_t(D)) - 1ul);
+			static const uint64_t ROW_MASK = D == 64 ? ~0ul : ((1ul << uint64_t(D)) - 1ul);
 
 			uint64_t row_a(int r) { return packUint2x32(uvec2(s_a[r * 2], s_a[r * 2 + 1])); }
 			uint64_t row_b(int r) { return packUint2x32(uvec2(s_b[r * 2], s_b[r * 2 + 1])); }
@@ -289,13 +288,12 @@ local function build_field_pipeline()
 			return block
 		end,
 		CustomDeclarations = [[
-			#extension GL_EXT_ray_query : require
 			layout(set = 0, binding = 0) uniform accelerationStructureEXT air_tlas;
 		]],
 		Shader = [[
-			layout(buffer_reference, scalar) readonly buffer FieldBits { uint w[]; };
-			layout(buffer_reference, scalar) readonly buffer FieldTable { ivec4 e[]; };
-			layout(buffer_reference, scalar) buffer FieldData { uint w[]; };
+			struct FieldBits_t { uint w[]; }; typealias FieldBits = Ptr<FieldBits_t>;
+			struct FieldTable_t { ivec4 e[]; }; typealias FieldTable = Ptr<FieldTable_t>;
+			struct FieldData_t { uint w[]; }; typealias FieldData = Ptr<FieldData_t>;
 
 			#define N ]] .. air_grid.FIELD .. [[
 
@@ -895,9 +893,9 @@ function air_grid.GetGLSL(block_name)
 		#define AIR_GRID_UNKNOWN -1.0
 		#define AIR_GRID_EMBEDDED -2.0
 		#define AIR_GRID_CLEAR 2.0
-		layout(buffer_reference, scalar) readonly buffer AirGridBits { uint w[]; };
-		layout(buffer_reference, scalar) readonly buffer AirGridTable { ivec4 e[]; };
-		layout(buffer_reference, scalar) readonly buffer AirGridField { uint w[]; };
+		struct AirGridBits_t { uint w[]; }; typealias AirGridBits = Ptr<AirGridBits_t>;
+		struct AirGridTable_t { ivec4 e[]; }; typealias AirGridTable = Ptr<AirGridTable_t>;
+		struct AirGridField_t { uint w[]; }; typealias AirGridField = Ptr<AirGridField_t>;
 		#define AIR_GRID_FIELD ]] .. air_grid.FIELD .. [[
 
 		#define AIR_GRID_FIELD_BYTES ]] .. FIELD_BYTES .. [[ul

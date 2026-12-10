@@ -658,7 +658,7 @@ local fullscreen_direction_vertex = {
 		layout(location = 0) out vec3 out_direction;
 	]],
 	Shader = [[
-		vec2 positions[3] = vec2[](
+		static vec2 positions[3] = vec2[](
 			vec2(-1.0, -1.0),
 			vec2( 3.0, -1.0),
 			vec2(-1.0,  3.0)
@@ -1010,7 +1010,7 @@ function envprobe.CreatePipelines()
 					vec3 R = N;
 					vec3 V = R;
 
-					const uint SAMPLE_COUNT = 512u;
+					static const uint SAMPLE_COUNT = 512u;
 					float totalWeight = 0.0;
 					vec3 prefilteredColor = vec3(0.0);
 					float roughness = clamp(fragment.roughness, 0.0, 1.0);
@@ -1091,7 +1091,7 @@ function envprobe.CreatePipelines()
 			},
 			CustomDeclarations = [[
 			]] .. glsl_common.GetEquirectGLSL() .. [[
-				const int IRRADIANCE_SOURCE_SIZE = ]] .. envprobe.IRRADIANCE_SOURCE_SIZE .. [[;
+				static const int IRRADIANCE_SOURCE_SIZE = ]] .. envprobe.IRRADIANCE_SOURCE_SIZE .. [[;
 			]],
 			Shader = [[
 

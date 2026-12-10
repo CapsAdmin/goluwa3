@@ -554,9 +554,7 @@ local HISTOGRAM_GLSL = [[
 	#define GRADE_HISTOGRAM_BINS %d
 	#define GRADE_HISTOGRAM_STRIDE %du
 
-	layout(std430, set = 0, binding = %d) buffer GradeHistogram {
-		uint grade_histogram_bins[];
-	};
+	[vk::binding(%d, 0)] RWStructuredBuffer<uint, Std430DataLayout> grade_histogram_bins;
 
 	vec3 grade_histogram(vec3 x) {
 		if (BLOCK.histogram == 0 || any(notEqual(gl_GlobalInvocationID.xy %% GRADE_HISTOGRAM_STRIDE, uvec2(0)))) return x;

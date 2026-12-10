@@ -76,11 +76,12 @@ local Constants = ffi.typeof([[struct {
 }]])
 -- rt faces +x, lf -x, bk +y, ft -y, up +z and dn -z; going right around the horizon is bk rt ft lf, up's right edge meets ft and its bottom edge rt
 local DECLARATIONS = [[
-	layout(push_constant) uniform SkyFaces {
+	struct SkyFaces {
 		int index[6];
 		int mode[6];
 		vec2 scale[6];
-	} sky_faces;
+	};
+[vk::push_constant] ConstantBuffer<SkyFaces, Std430DataLayout> sky_faces;
 ]]
 local ASSEMBLE_GLSL = [[
 	vec4 shade(vec2 uv, vec3 c) {

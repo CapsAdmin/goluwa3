@@ -231,8 +231,8 @@ function froxel_fog.GetSliceGLSL(block)
 	return (
 		(
 			[[
-	const float FROXEL_SLICES = %d.0;
-	const float FROXEL_FAR = %.1f;
+	static const float FROXEL_SLICES = %d.0;
+	static const float FROXEL_FAR = %.1f;
 	#define FROXEL_DEPTH_KNEE (%.1f * @@BLOCK@@.view_scale)
 
 	float froxel_slice_depth(float s) {

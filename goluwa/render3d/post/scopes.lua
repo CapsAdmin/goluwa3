@@ -89,9 +89,7 @@ function scopes.GetGLSL(block_name, binding)
 	return (
 		string.format(
 			[[
-		layout(std430, set = 0, binding = %d) buffer ScopeWaveform {
-			uint scope_waveform_counts[];
-		};
+		[vk::binding(%d, 0)] RWStructuredBuffer<uint, Std430DataLayout> scope_waveform_counts;
 
 		void scope_waveform(vec3 encoded, ivec2 pos, ivec2 size) {
 			int columns = BLOCK.waveform_columns;
@@ -172,9 +170,7 @@ scopes.resolve_pass = {
 		}
 	end,
 	CustomDeclarations = [[
-				layout(std430, set = 0, binding = 1) buffer ScopeWaveform {
-			uint scope_waveform_counts[];
-		};
+				[vk::binding(1, 0)] RWStructuredBuffer<uint, Std430DataLayout> scope_waveform_counts;
 	]],
 	Shader = [[
 		void main() {

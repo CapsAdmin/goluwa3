@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local vk = import("goluwa/bindings/vk.lua")
 local render = import("goluwa/render/render.lua")
+local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local render3d = nil
 local Texture = import("goluwa/render/texture.lua")
 local Fence = import("goluwa/render/vulkan/internal/fence.lua")
@@ -249,12 +250,7 @@ do
 		fields[#fields + 1] = "\t\t" .. field[2] .. " " .. field[1] .. ";"
 	end
 
-	SHADOW_MULTI_DRAW_COMMON_GLSL = [[
-	#version 460
-	#extension GL_EXT_nonuniform_qualifier : require
-	#extension GL_EXT_scalar_block_layout : require
-	#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
-	#extension GL_EXT_buffer_reference : require
+	SHADOW_MULTI_DRAW_COMMON_GLSL = glsl_meta.PRELUDE .. [[
 
 	struct VertexAnimation_t {
 ]] .. table.concat(fields, "\n") .. [[
@@ -284,11 +280,11 @@ do
 		VertexAnimation_t anim;
 	};
 
-	layout(buffer_reference, scalar) readonly buffer ShadowBatchData {
+	struct ShadowBatchData_t {
 		ShadowBatch b[];
-	};
+	}; typealias ShadowBatchData = Ptr<ShadowBatchData_t>;
 
-	layout(push_constant, scalar) uniform Constants {
+	struct Constants {
 		mat4 light_space_matrix;
 		vec3 light_position;
 		float light_far_plane;
@@ -300,11 +296,12 @@ do
 		uint64_t batches;
 		uint64_t instances;
 		uint64_t draw_groups;
-	} pc;
-
-	layout(buffer_reference, scalar) readonly buffer ShadowDrawGroups {
-		uint g[];
 	};
+[vk::push_constant] ConstantBuffer<Constants> pc;
+
+	struct ShadowDrawGroups_t {
+		uint g[];
+	}; typealias ShadowDrawGroups = Ptr<ShadowDrawGroups_t>;
 
 	#define SHADOW_BATCH ShadowBatchData(pc.batches).b
 ]]
@@ -314,24 +311,24 @@ local function build_shadow_multi_draw_vertex_stage(linear_depth_output)
 	return {
 		type = "vertex",
 		code = SHADOW_MULTI_DRAW_COMMON_GLSL .. [[
-			layout(buffer_reference, scalar) readonly buffer ShadowInstanceData {
+			struct ShadowInstanceData_t {
 				mat4 worlds[];
-			};
+			}; typealias ShadowInstanceData = Ptr<ShadowInstanceData_t>;
 
-			layout(buffer_reference, scalar) readonly buffer ShadowVertexData {
+			struct ShadowVertexData_t {
 				float v[];
-			};
+			}; typealias ShadowVertexData = Ptr<ShadowVertexData_t>;
 
 			layout(location = 0) out vec2 out_uv;
-			layout(location = 1) flat out uint out_batch;
+			layout(location = 1) nointerpolation out uint out_batch;
 			]] .. (
 				linear_depth_output and
 				"layout(location = 2) out vec3 out_world_pos;" or
 				""
 			) .. [[
 
-			mat4 shadow_world;
-			VertexAnimation_t vertex_animation;
+			static mat4 shadow_world;
+			static VertexAnimation_t vertex_animation;
 
 			]] .. deformation.BuildGlsl("shadow_world", "pc.wind_camera", "pc.wind_pixel_scale") .. [[
 
@@ -383,7 +380,7 @@ local function build_shadow_multi_draw_fragment_stage(bindless_texture_capacity,
 		code = SHADOW_MULTI_DRAW_COMMON_GLSL .. [[
 			layout(set = 1, binding = 0) uniform sampler2D textures[]] .. bindless_texture_capacity .. [[];
 			layout(location = 0) in vec2 in_uv;
-			layout(location = 1) flat in uint in_batch;
+			layout(location = 1) nointerpolation in uint in_batch;
 			]] .. (
 				linear_depth_output and
 				"layout(location = 2) in vec3 in_world_pos;\nlayout(location = 0) out float out_distance;" or

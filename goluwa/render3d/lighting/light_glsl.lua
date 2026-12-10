@@ -12,7 +12,7 @@ return [=[
 				vec4 profile;
 			};
 
-			layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer SceneLights { lights_t l[]; };
+			struct SceneLights_t { lights_t l[]; }; typealias SceneLights = Ptr<SceneLights_t>;
 
 			lights_t scene_light(uint64_t lights, int i) {
 				return SceneLights(lights).l[i];

@@ -301,9 +301,7 @@ local COMMON_GLSL = glsl_common.GetNoiseGLSL() .. [[
 	}
 ]]
 local PROTOTYPES_GLSL = [[
-	layout(std430, set = 0, binding = ]] .. BINDING_PROTOTYPES .. [[) readonly buffer ScatterPrototypes {
-		ScatterPrototype scatter_prototypes[];
-	};
+	[vk::binding(]] .. BINDING_PROTOTYPES .. [[, 0)] StructuredBuffer<ScatterPrototype, Std430DataLayout> scatter_prototypes;
 ]]
 local CONFORM_GLSL = RAY_QUERY and
 	[[
@@ -453,26 +451,26 @@ local WEATHERING_GLSL = [[
 	}
 ]]
 local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
-	layout(std430, set = 0, binding = ]] .. BINDING_SURFACES .. [[) readonly buffer ScatterSurfaces {
-		ScatterSurface scatter_surfaces[];
-	};
+	[vk::binding(]] .. BINDING_SURFACES .. [[, 0)] StructuredBuffer<ScatterSurface, Std430DataLayout> scatter_surfaces;
 
-	layout(buffer_reference, scalar) readonly buffer ScatterVertexData {
+	struct ScatterVertexData_t {
 		float v[];
-	};
+	}; typealias ScatterVertexData = Ptr<ScatterVertexData_t>;
 
-	layout(buffer_reference, scalar) readonly buffer ScatterIndexData {
+	struct ScatterIndexData_t {
 		uint i[];
-	};
+	}; typealias ScatterIndexData = Ptr<ScatterIndexData_t>;
 
-	layout(std430, set = 0, binding = ]] .. BINDING_JOBS .. [[) buffer ScatterJobs {
-		uvec4 scatter_jobs[];
-	};
+	[vk::binding(]] .. BINDING_JOBS .. [[, 0)] RWStructuredBuffer<uvec4, Std430DataLayout> scatter_jobs;
 
-	layout(std430, set = 0, binding = ]] .. BINDING_ARGS .. [[) buffer ScatterArgs {
-		uint scatter_dispatch[3];
-		uint scatter_job_counter;
+	struct ScatterArgs {
+		uint m_scatter_dispatch[3];
+		uint m_scatter_job_counter;
 	};
+[vk::binding(]] .. BINDING_ARGS .. [[, 0)] GLSLShaderStorageBuffer<ScatterArgs, Std430DataLayout> ScatterArgs_block;
+#define scatter_dispatch ScatterArgs_block.m_scatter_dispatch
+#define scatter_job_counter ScatterArgs_block.m_scatter_job_counter
+
 
 	uint scatter_index(ScatterSurface s, uint i) {
 		uint64_t address = packUint2x32(s.addresses.zw);
@@ -645,7 +643,7 @@ function create_compute_passes()
 			Block = bake_block,
 			Write = write_bake_block,
 			Shader = COMPUTE_GLSL .. [[
-				shared uint scatter_hit;
+				groupshared uint scatter_hit;
 
 				void main() {
 					uint tri = gl_WorkGroupID.y * SCATTER_TILE_GROUPS_PER_ROW + gl_WorkGroupID.x;
@@ -782,19 +780,14 @@ function create_compute_passes()
 					RAY_QUERY and
 					[[
 
-				#extension GL_EXT_ray_query : require
 				layout(set = 0, binding = ]] .. BINDING_SCENE .. [[) uniform accelerationStructureEXT scatter_scene;
 			]] or
 					""
 				) .. COMPUTE_GLSL .. CONFORM_GLSL .. WEATHERING_GLSL .. [[
 
-				layout(std430, set = 0, binding = ]] .. BINDING_INSTANCES .. [[) writeonly buffer ScatterBaked {
-					mat4 scatter_baked[];
-				};
+				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] RWStructuredBuffer<mat4, Std430DataLayout> scatter_baked;
 
-				layout(std430, set = 0, binding = ]] .. BINDING_UNIT_COUNTS .. [[) buffer ScatterUnitCounts {
-					uint scatter_unit_counts[];
-				};
+				[vk::binding(]] .. BINDING_UNIT_COUNTS .. [[, 0)] RWStructuredBuffer<uint, Std430DataLayout> scatter_unit_counts;
 
 				void main() {
 					uint job_index = gl_WorkGroupID.y * SCATTER_JOB_ROW + gl_WorkGroupID.x;
@@ -941,14 +934,11 @@ function create_compute_passes()
 				Block = conform_block,
 				Write = write_conform_block,
 				Shader = [[
-				#extension GL_EXT_ray_query : require
 				layout(set = 0, binding = ]] .. BINDING_SCENE .. [[) uniform accelerationStructureEXT scatter_scene;
 			]] .. COMMON_GLSL .. PROTOTYPES_GLSL .. CONFORM_GLSL .. [[
-				layout(std430, set = 0, binding = ]] .. BINDING_INSTANCES .. [[) buffer ScatterBaked {
-					mat4 scatter_baked[];
-				};
+				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] RWStructuredBuffer<mat4, Std430DataLayout> scatter_baked;
 
-				layout(buffer_reference, std430) readonly buffer ScatterPlacedSource { mat4 w[]; };
+				struct ScatterPlacedSource_t { mat4 w[]; }; typealias ScatterPlacedSource = Ptr<ScatterPlacedSource_t>;
 
 				void main() {
 					uint i = gl_GlobalInvocationID.x;
@@ -975,21 +965,13 @@ function create_compute_passes()
 			Block = cull_block,
 			Write = write_cull_block,
 			Shader = COMMON_GLSL .. PROTOTYPES_GLSL .. scene_draw.STREAM_GLSL .. [[
-				layout(std430, set = 0, binding = ]] .. BINDING_INSTANCES .. [[) readonly buffer ScatterBaked {
-					mat4 scatter_baked[];
-				};
+				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] StructuredBuffer<mat4, Std430DataLayout> scatter_baked;
 
-				layout(std430, set = 0, binding = ]] .. BINDING_UNITS .. [[) readonly buffer ScatterUnits {
-					uvec4 scatter_units[];
-				};
+				[vk::binding(]] .. BINDING_UNITS .. [[, 0)] StructuredBuffer<uvec4, Std430DataLayout> scatter_units;
 
-				layout(std430, set = 0, binding = ]] .. BINDING_BLOCKS .. [[) readonly buffer ScatterBlocks {
-					uvec2 scatter_blocks[];
-				};
+				[vk::binding(]] .. BINDING_BLOCKS .. [[, 0)] StructuredBuffer<uvec2, Std430DataLayout> scatter_blocks;
 
-				layout(std430, set = 0, binding = ]] .. BINDING_UNIT_COUNTS .. [[) readonly buffer ScatterUnitCounts {
-					uint scatter_unit_counts[];
-				};
+				[vk::binding(]] .. BINDING_UNIT_COUNTS .. [[, 0)] StructuredBuffer<uint, Std430DataLayout> scatter_unit_counts;
 
 				void main() {
 					uint block = gl_WorkGroupID.x;

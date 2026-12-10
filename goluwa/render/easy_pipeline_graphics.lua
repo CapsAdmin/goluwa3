@@ -242,21 +242,22 @@ do
 			str = str .. glsl_structs .. "struct " .. struct_name .. " {\n" .. glsl_fields .. "};\n\n"
 		end
 
-		str = str .. "layout(push_constant, scalar) uniform Constants {\n"
+		str = str .. "struct Constants {\n"
 
 		for _, block in ipairs(blocks) do
 			local struct_name = block.Name:sub(1, 1):upper() .. block.Name:sub(2) .. "Constants"
 			local offset = push_constant_block_offsets[block.Name]
-			str = str .. "    layout(offset = " .. offset .. ") " .. struct_name .. " " .. block.Name .. ";\n"
+			str = str .. "    [vk::offset(" .. offset .. ")] " .. struct_name .. " pc_" .. block.Name .. ";\n"
 		end
 
-		str = str .. "} pc;\n\n"
+		str = str .. "};\n[vk::push_constant] ConstantBuffer<Constants> pc;\n\n"
 
 		for _, block in ipairs(blocks) do
 			if block._is_unnamed then
-				str = str .. "#define U pc." .. block.Name .. "\n"
+				str = str .. "#define U pc.pc_" .. block.Name .. "\n"
 			else
-				str = str .. "#define " .. block.Name .. " pc." .. block.Name .. "\n"
+				-- slang's preprocessor expands a self referential macro again when it is the argument of another macro
+				str = str .. "#define " .. block.Name .. " pc.pc_" .. block.Name .. "\n"
 			end
 		end
 
@@ -316,6 +317,41 @@ do
 		code = code .. get_glsl_uniform_buffers(config, uniform_buffer_types, type_name)
 		code = code .. (custom_declarations or "")
 		code = code .. (shader or "")
+
+		-- slang only keeps pervertex on an entry point parameter, and once one input is a parameter it renumbers the global ones, so every input becomes a parameter
+		if type_name == "fragment" and code:find("pervertex in", 1, true) then
+			local params = {}
+			local copies = {}
+			code = code:gsub(
+				"layout%s*%(%s*location%s*=%s*(%d+)%s*%)%s*([%w%s]-)in%s+([%w_]+)%s+([%w_]+)%s*(%[?%d*%]?)%s*;",
+				function(location, qualifiers, input_type, name, array)
+					params[#params + 1] = "[vk::location(" .. location .. ")] " .. qualifiers .. input_type .. " " .. name .. "_param"
+
+					if qualifiers:find("pervertex", 1, true) then
+						copies[#copies + 1] = "\tfor (uint i = 0u; i < 3u; i++) " .. name .. "[i] = GetAttributeAtVertex(" .. name .. "_param, i);\n"
+					else
+						copies[#copies + 1] = "\t" .. name .. " = " .. name .. "_param;\n"
+					end
+
+					return "static " .. input_type .. " " .. name .. array .. ";"
+				end
+			)
+			code = code:gsub("void%s+main%s*%(%s*%)", "void fragment_main()", 1) .. "\nvoid main(" .. table.concat(params, ", ") .. ") {\n" .. table.concat(copies) .. "\tfragment_main();\n}\n"
+		end
+
+		-- slang removes outputs a vertex shader never writes, which the next stage may still declare as inputs
+		if type_name == "vertex" then
+			local defaults = {}
+
+			for output_type, name in code:gmatch("layout%s*%(%s*location%s*=%s*%d+%s*%)%s*[%w%s]-out%s+([%w_]+)%s+([%w_]+)%s*;") do
+				defaults[#defaults + 1] = "\t" .. name .. " = " .. output_type .. "(0);\n"
+			end
+
+			if defaults[1] then
+				code = code:gsub("void%s+main%s*%(%s*%)", "void vertex_main()", 1) .. "\nvoid main() {\n" .. table.concat(defaults) .. "\tvertex_main();\n}\n"
+			end
+		end
+
 		return {
 			type = type_name,
 			code = code,
@@ -329,7 +365,7 @@ do
 
 		if not stage_config or not stage_config.Shader then return end
 
-		local code = header:gsub("#version 450", "#version 450\n#pragma shader_stage(" .. pragma .. ")")
+		local code = header
 		code = code .. (stage_config.CustomDeclarations or "")
 		code = code .. get_glsl_push_constants(config, pcbo, type_name, header)
 		code = code .. get_glsl_uniform_buffers(config, uniform_buffer_types, type_name)
@@ -545,7 +581,12 @@ do
 				else
 					table.insert(actual_color_formats, format)
 					local out_name = "out_" .. (i - 1)
-					fragment_outputs = fragment_outputs .. string.format("layout(location = %d) out vec4 %s;\n", i - 1, out_name)
+
+					if config.DualSourceBlend and i == 1 then
+						fragment_outputs = fragment_outputs .. "static vec4 out_0;\n"
+					else
+						fragment_outputs = fragment_outputs .. string.format("layout(location = %d) out vec4 %s;\n", i - 1, out_name)
+					end
 
 					if i == 1 then
 						fragment_outputs = fragment_outputs .. "#define out_color " .. out_name .. "\n"
@@ -564,7 +605,7 @@ do
 		end
 
 		if config.DualSourceBlend then
-			fragment_outputs = fragment_outputs .. "layout(location = 0, index = 1) out vec4 out_color_dual;\n"
+			fragment_outputs = fragment_outputs .. "static vec4 out_color_dual;\n"
 		end
 
 		local constant_resolution = resolve_constant_placement(config, possible_stages)
@@ -678,11 +719,12 @@ do
 					)
 					local block_type_name = glsl_meta.normalize_block_type_name(block.Name)
 					local glsl_declaration = string.format(
-						"%slayout(scalar, binding = %d) uniform %s {\n%s} %s;",
+						"%sstruct %s {\n%s};\n[vk::binding(%d, 0)] ConstantBuffer<%s> %s;",
 						glsl_structs,
-						binding_index,
 						block_type_name,
 						glsl_fields,
+						binding_index,
+						block_type_name,
 						block.Name
 					)
 					table.insert(uniform_buffer_order, block.Name)
@@ -890,7 +932,7 @@ do
 		local shader_header = glsl_meta.build_shader_header(
 			bindless_texture_capacity,
 			bindless_cubemap_capacity,
-			mesh_ext and {"#extension GL_EXT_mesh_shader : require"} or nil,
+			nil,
 			bindless_view_capacity,
 			bindless_sampler_capacity,
 			render.GetDevice()
@@ -931,6 +973,25 @@ do
 
 		if config.Fragment then
 			resolved_fragment_shader = glsl_meta.build_fragment_shader(config.Fragment)
+
+			-- slang can only put the Index decoration of a dual source output on an entry point parameter, not on a global
+			if config.DualSourceBlend then
+				resolved_fragment_shader = resolved_fragment_shader:gsub("void%s+main%s*%(%s*%)", "void fragment_main()", 1) .. [=[
+
+				struct DualSourceOutput {
+					[vk::location(0)] vec4 color : SV_Target0;
+					[vk::location(0)] [vk::index(1)] vec4 dual : SV_Target1;
+				};
+
+				DualSourceOutput main() {
+					fragment_main();
+					DualSourceOutput output;
+					output.color = out_0;
+					output.dual = out_color_dual;
+					return output;
+				}
+				]=]
+			end
 		end
 
 		local descriptor_sets = glsl_meta.build_base_descriptor_sets(

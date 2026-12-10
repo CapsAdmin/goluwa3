@@ -20,11 +20,11 @@ local state = {version = 0}
 
 function snow_ridges.GetGLSL()
 	return sky_columns.GetGLSL() .. [[
-		layout(buffer_reference, scalar) readonly buffer SnowRidgeHeader {
+		struct SnowRidgeHeader_t {
 			uint64_t columns;
 			float height;
 			float rise;
-		};
+		}; typealias SnowRidgeHeader = Ptr<SnowRidgeHeader_t>;
 
 		// how far a point on something that sways is raised by the snow on it (xyz) and how snowy it is (w, 0 to 1):
 		// upward faces get as much as the snow volume traced to them

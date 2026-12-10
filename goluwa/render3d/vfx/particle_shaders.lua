@@ -1,3 +1,4 @@
+local slang = import("goluwa/bindings/slang.lua")
 local shaders = {}
 shaders.PARAM_FLOATS = 16
 shaders.version = 0
@@ -241,10 +242,7 @@ local function get_macros(entry)
 end
 
 function shaders.ParseError(message)
-	local source, line, text = message:match("ERROR: (%d+):(%d+): ([^\n]*)")
-
-	if not source then return message end
-
+	local source, line, text = slang.ParseError(message)
 	local shader = order[tonumber(source)]
 
 	if not shader then return message end

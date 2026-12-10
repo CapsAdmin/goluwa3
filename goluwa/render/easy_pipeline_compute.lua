@@ -283,13 +283,11 @@ do
 			bindless_cubemap_capacity,
 			ray_generation and
 				{
-					"#extension GL_EXT_ray_tracing : require",
-					ray_generation.extension or
-					"",
 					"#define texture(s, uv) textureLod(s, uv, 0.0)",
 					"#define gl_GlobalInvocationID gl_LaunchIDEXT",
+					"struct RayGenerationPayload { int value; };",
 				} or
-				{"#extension GL_NV_compute_shader_derivatives : require"},
+				nil,
 			bindless_view_capacity,
 			bindless_sampler_capacity,
 			render.GetDevice()
@@ -297,7 +295,7 @@ do
 		local push_constant_glsl = ""
 
 		if #block > 0 then
-			push_constant_glsl = "layout(push_constant, scalar) uniform ComputeConstants {\n" .. glsl_meta.build_glsl_fields(block.Block) .. "} compute;\n\n"
+			push_constant_glsl = "struct ComputeConstants {\n" .. glsl_meta.build_glsl_fields(block.Block) .. "};\n[vk::push_constant] ConstantBuffer<ComputeConstants> compute;\n\n"
 		end
 
 		local descriptor_sets = config.Bindless == false and
@@ -388,12 +386,13 @@ do
 				debug_name = (config.Name or "pipeline") .. ".ubo." .. info.Name,
 				field_descriptors = glsl_meta.build_field_descriptors(ubo.struct, info.Block),
 				glsl = string.format(
-					"%slayout(scalar, set = %d, binding = %d) uniform %s {\n%s} %s;",
+					"%sstruct %s {\n%s};\n[vk::binding(%d, %d)] ConstantBuffer<%s> %s;",
 					glsl_structs,
-					info.set_index or 0,
-					info.binding_index,
 					block_type_name,
 					glsl_fields,
+					info.binding_index,
+					info.set_index or 0,
+					block_type_name,
 					info.Name
 				),
 			}
@@ -421,12 +420,7 @@ do
 				}
 			end
 
-			local_size_glsl = string.format(
-				"layout(local_size_x = %d, local_size_y = %d, local_size_z = %d) in;\n\n",
-				local_size.x,
-				local_size.y,
-				local_size.z
-			)
+			local_size_glsl = string.format("[numthreads(%d, %d, %d)]\n", local_size.x, local_size.y, local_size.z)
 		end
 
 		for _, name in ipairs(uniform_buffer_order) do
@@ -437,8 +431,8 @@ do
 
 		if ray_generation then
 			ray_tracing = {
-				closesthit = "#version 460\n#extension GL_EXT_ray_tracing : require\nlayout(location = 0) rayPayloadInEXT int payload;\nvoid main() {}\n",
-				miss = "#version 460\n#extension GL_EXT_ray_tracing : require\nlayout(location = 0) rayPayloadInEXT int payload;\nvoid main() {}\n",
+				closesthit = "import glsl;\nstruct RayGenerationPayload { int value; };\nvoid main(inout RayGenerationPayload payload, BuiltInTriangleIntersectionAttributes attributes) {}\n",
+				miss = "import glsl;\nstruct RayGenerationPayload { int value; };\nvoid main(inout RayGenerationPayload payload) {}\n",
 				anyhit = ray_generation.anyhit and
 					shader_header .. (
 						config.CustomDeclarations or
@@ -469,10 +463,10 @@ do
 							ray_generation and
 							ray_generation.declarations or
 							""
-						) .. local_size_glsl .. push_constant_glsl .. uniform_buffer_glsl .. (
+						) .. push_constant_glsl .. uniform_buffer_glsl .. (
 							config.Shader or
 							""
-						),
+						):gsub("void%s+main%s*%(%s*%)", local_size_glsl .. "void main()", 1),
 					descriptor_sets = descriptor_sets,
 					push_constants = push_constant_size > 0 and
 						{
@@ -586,7 +580,7 @@ do
 		expanded.StorageImages = images
 		return expanded,
 		table.concat{
-			"ivec2 pass_pixel;\nivec2 pass_size;\nvec2 pass_coord;\nvec2 in_uv;\n",
+			"static ivec2 pass_pixel;\nstatic ivec2 pass_size;\nstatic vec2 pass_coord;\nstatic vec2 in_uv;\n",
 			"bool pass_init() {\n",
 			"\tpass_pixel = ivec2(gl_GlobalInvocationID.xy);\n",
 			"\tpass_size = imageSize(",

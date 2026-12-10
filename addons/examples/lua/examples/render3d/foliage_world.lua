@@ -22,13 +22,13 @@ local RIDGE_X, RIDGE_Z = -340, -60
 local SCATTER_CEILING = 54
 local HEIGHT_GLSL = (
 	[=[
-const vec2 MESA = vec2(%f, %f);
-const vec2 MESA_HALF = vec2(%f, %f);
-const float MESA_TOP = %f;
-const vec2 LAKE = vec2(%f, %f);
-const float LAKE_RADIUS = %f;
-const vec2 FOREST = vec2(%f, %f);
-const vec2 RIDGE = vec2(%f, %f);
+static const vec2 MESA = vec2(%f, %f);
+static const vec2 MESA_HALF = vec2(%f, %f);
+static const float MESA_TOP = %f;
+static const vec2 LAKE = vec2(%f, %f);
+static const float LAKE_RADIUS = %f;
+static const vec2 FOREST = vec2(%f, %f);
+static const vec2 RIDGE = vec2(%f, %f);
 
 float ridge_amount(vec2 p) {
 	vec2 r = (p - RIDGE) / vec2(55.0, 260.0);

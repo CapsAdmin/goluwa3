@@ -654,6 +654,18 @@ local function build_device_defines(device)
 		)
 end
 
+-- what slang's glsl module lacks, for every shader that is written against it
+local PRELUDE = [[import glsl;
+uint64_t packUint2x32(uvec2 v) { return uint64_t(v.x) | (uint64_t(v.y) << 32); }
+uvec2 unpackUint2x32(uint64_t v) { return uvec2(uint(v), uint(v >> 32)); }
+extension matrix<float, 4, 4> { __init(matrix<float, 3, 3> m) { this = mat4(vec4(m[0], 0.0), vec4(m[1], 0.0), vec4(m[2], 0.0), vec4(0.0, 0.0, 0.0, 1.0)); } }
+#ifdef DEVICE_CLUSTER_ACCELERATION_STRUCTURE
+int rayQueryGetIntersectionClusterIdNV(rayQueryEXT q, bool committed) { return committed ? q.CommittedClusterID() : q.CandidateClusterID(); }
+#endif
+uint ray_flags_force_opacity_micromap_2_state() { spirv_asm { OpCapability RayTracingOpacityMicromapEXT; OpExtension "SPV_EXT_opacity_micromap"; }; return 1024u; }
+#define gl_RayFlagsForceOpacityMicromap2StateEXT ray_flags_force_opacity_micromap_2_state()
+]]
+
 local function build_shader_header(
 	bindless_texture_capacity,
 	bindless_cubemap_capacity,
@@ -662,29 +674,19 @@ local function build_shader_header(
 	bindless_sampler_capacity,
 	device
 )
-	local header = [=[#version 460
-#extension GL_EXT_nonuniform_qualifier : require
-#extension GL_EXT_scalar_block_layout : require
-#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
-#extension GL_EXT_buffer_reference : require
-#extension GL_EXT_buffer_reference2 : require
-#extension GL_EXT_shader_atomic_int64 : require
-#extension GL_EXT_fragment_shader_barycentric : enable
-
-	layout(set = 1, binding = 0) uniform sampler2D textures[%d];
-	layout(set = 1, binding = 1) uniform samplerCube cubemaps[%d];
-	layout(set = 1, binding = 2) uniform texture2D texture_views[%d];
-	layout(set = 1, binding = 3) uniform sampler texture_samplers[%d];
+	local header = build_device_defines(device) .. PRELUDE .. string.format(
+			[=[
+	[vk::binding(0, 1)] Sampler2D textures[%d];
+	[vk::binding(1, 1)] SamplerCube cubemaps[%d];
+	[vk::binding(2, 1)] Texture2D texture_views[%d];
+	[vk::binding(3, 1)] SamplerState texture_samplers[%d];
 	#define TEXTURE(idx) textures[nonuniformEXT(max(idx, 0))]
-	#define CUBEMAP(idx) cubemaps[nonuniformEXT(max(idx, 0))]
-	#define TEXTURE_S(idx, sidx) sampler2D(texture_views[nonuniformEXT(idx)], texture_samplers[nonuniformEXT(sidx)])]=]
-	header = header:format(
-		bindless_texture_capacity,
-		bindless_cubemap_capacity,
-		bindless_view_capacity or 256,
-		bindless_sampler_capacity or 32
-	)
-	header = header .. "\n" .. build_device_defines(device)
+	#define CUBEMAP(idx) cubemaps[nonuniformEXT(max(idx, 0))]]=],
+			bindless_texture_capacity,
+			bindless_cubemap_capacity,
+			bindless_view_capacity or 256,
+			bindless_sampler_capacity or 32
+		)
 
 	if extra_extensions then
 		for _, ext in ipairs(extra_extensions) do
@@ -1035,6 +1037,7 @@ return {
 	get_color_formats = get_color_formats,
 	STORAGE_IMAGE_FORMATS = STORAGE_IMAGE_FORMATS,
 	build_shader_header = build_shader_header,
+	PRELUDE = PRELUDE,
 	build_device_defines = build_device_defines,
 	build_base_descriptor_sets = build_base_descriptor_sets,
 	escape_lua_pattern = escape_lua_pattern,

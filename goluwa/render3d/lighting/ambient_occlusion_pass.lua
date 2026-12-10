@@ -113,16 +113,16 @@ return RenderPass.RegisterPass{
 				},
 			},
 			Shader = [[
-			vec2 in_uv;
+			static vec2 in_uv;
 
-			const int RAY_COUNT = ]] .. RAY_COUNT .. [[;
-			const int SAMPLE_COUNT = ]] .. SAMPLE_COUNT .. [[;
-			const vec3 RAY_DIRECTIONS[RAY_COUNT] = vec3[RAY_COUNT](]] .. table.concat(RAY_DIRECTIONS, ", ") .. [[);
-			const vec2 SAMPLE_INNER[SAMPLE_COUNT] = vec2[SAMPLE_COUNT](]] .. table.concat(SAMPLE_INNER, ", ") .. [[);
-			const vec2 SAMPLE_OUTER[SAMPLE_COUNT] = vec2[SAMPLE_COUNT](]] .. table.concat(SAMPLE_OUTER, ", ") .. [[);
-			const float SAMPLE_WEIGHT[SAMPLE_COUNT] = float[SAMPLE_COUNT](]] .. table.concat(SAMPLE_WEIGHT, ", ") .. [[);
-			const float BELOW_HORIZON_WEIGHT = 0.25;
-			const float BOUNCE_MAX_LUMINANCE = 30000.0;
+			static const int RAY_COUNT = ]] .. RAY_COUNT .. [[;
+			static const int SAMPLE_COUNT = ]] .. SAMPLE_COUNT .. [[;
+			static const vec3 RAY_DIRECTIONS[RAY_COUNT] = vec3[RAY_COUNT](]] .. table.concat(RAY_DIRECTIONS, ", ") .. [[);
+			static const vec2 SAMPLE_INNER[SAMPLE_COUNT] = vec2[SAMPLE_COUNT](]] .. table.concat(SAMPLE_INNER, ", ") .. [[);
+			static const vec2 SAMPLE_OUTER[SAMPLE_COUNT] = vec2[SAMPLE_COUNT](]] .. table.concat(SAMPLE_OUTER, ", ") .. [[);
+			static const float SAMPLE_WEIGHT[SAMPLE_COUNT] = float[SAMPLE_COUNT](]] .. table.concat(SAMPLE_WEIGHT, ", ") .. [[);
+			static const float BELOW_HORIZON_WEIGHT = 0.25;
+			static const float BOUNCE_MAX_LUMINANCE = 30000.0;
 
 			]] .. compute_helpers.GetScreenHelpersGLSL() .. glsl_common.GetBlueNoiseGLSL() .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. post_source.GetPreExposureGLSL("lighting_data") .. [[
 			]] .. screen_reconstruct.GetWorldPosGLSL("lighting_data") .. [[

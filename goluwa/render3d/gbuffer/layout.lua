@@ -240,7 +240,7 @@ do
 
 				for _, field in ipairs(channel.fields) do
 					local variable = "gbuffer_packed_" .. field.name
-					table.insert(lines, string.format("float %s = 0.0;", variable))
+					table.insert(lines, string.format("static float %s = 0.0;", variable))
 					table.insert(
 						lines,
 						string.format("void set_%s(float v) { %s = v; }", field.name, variable)

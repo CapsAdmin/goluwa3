@@ -51,10 +51,10 @@ software_raster.RECORD_GLSL = [[
 		uvec4 a;
 		uvec4 b;
 	};
-	layout(buffer_reference, scalar) buffer SoftwareRecords { software_record r[]; };
-	layout(buffer_reference, scalar) buffer SoftwareHeader { uint count; uint y; uint z; uint pad; };
-	layout(buffer_reference, scalar) buffer SoftwareDepth { uint64_t v[]; };
-	layout(buffer_reference, scalar) buffer SoftwarePatches { uint count; uint y; uint z; uint cache_cursor; uvec4 r[]; };
+	struct SoftwareRecords_t { software_record r[]; }; typealias SoftwareRecords = Ptr<SoftwareRecords_t>;
+	struct SoftwareHeader_t { uint count; uint y; uint z; uint pad; }; typealias SoftwareHeader = Ptr<SoftwareHeader_t>;
+	struct SoftwareDepth_t { uint64_t v[]; }; typealias SoftwareDepth = Ptr<SoftwareDepth_t>;
+	struct SoftwarePatches_t { uint count; uint y; uint z; uint cache_cursor; uvec4 r[]; }; typealias SoftwarePatches = Ptr<SoftwarePatches_t>;
 ]]
 local buffers
 local depth_buffer
@@ -264,10 +264,10 @@ local function get_raster_pipeline()
 				uint flags;
 				uint pool_first_index;
 			};
-			layout(buffer_reference, scalar) readonly buffer SoftwareMeshes { mesh_row m[]; };
-			layout(buffer_reference, scalar) readonly buffer SoftwareWorlds { mat4 w[]; };
-			layout(buffer_reference, scalar) readonly buffer SoftwareWords { uint v[]; };
-			layout(buffer_reference, scalar) readonly buffer SoftwarePositions { float v[]; };
+			struct SoftwareMeshes_t { mesh_row m[]; }; typealias SoftwareMeshes = Ptr<SoftwareMeshes_t>;
+			struct SoftwareWorlds_t { mat4 w[]; }; typealias SoftwareWorlds = Ptr<SoftwareWorlds_t>;
+			struct SoftwareWords_t { uint v[]; }; typealias SoftwareWords = Ptr<SoftwareWords_t>;
+			struct SoftwarePositions_t { float v[]; }; typealias SoftwarePositions = Ptr<SoftwarePositions_t>;
 
 			void main() {
 				uint record_index = gl_WorkGroupID.x;
@@ -436,8 +436,8 @@ function software_raster.BuildEmitPass(base)
 			},
 		},
 		Shader = software_raster.RECORD_GLSL .. [[
-			layout(buffer_reference, scalar) readonly buffer SoftwareContexts { uint c[]; };
-			layout(buffer_reference, scalar) readonly buffer SoftwareEmitWords { uint v[]; };
+			struct SoftwareContexts_t { uint c[]; }; typealias SoftwareContexts = Ptr<SoftwareContexts_t>;
+			struct SoftwareEmitWords_t { uint v[]; }; typealias SoftwareEmitWords = Ptr<SoftwareEmitWords_t>;
 
 			void main() {
 				ivec2 pixel = ivec2(gl_FragCoord.xy);

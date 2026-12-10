@@ -116,12 +116,18 @@ local OPTICAL_VOLUME_STRUCT_GLSL = [[
 function ray_materials.GetOpticalDeclarationsGLSL(binding)
 	return OPTICAL_VOLUME_STRUCT_GLSL .. [[
 
-		layout(scalar, set = 0, binding = ]] .. binding .. [[) readonly buffer OpticalVolumes {
-			ivec3 optical_counts;
-			ivec4 optical_ranges;
-			int optical_layer;
-			optical_volume optical_volumes[]] .. ray_materials.OPTICAL_VOLUME_SLOTS .. [[];
+		struct OpticalVolumes {
+			ivec3 m_optical_counts;
+			ivec4 m_optical_ranges;
+			int m_optical_layer;
+			optical_volume m_optical_volumes[]] .. ray_materials.OPTICAL_VOLUME_SLOTS .. [[];
 		};
+[vk::binding(]] .. binding .. [[, 0)] GLSLShaderStorageBuffer<OpticalVolumes, ScalarDataLayout> OpticalVolumes_block;
+#define optical_counts OpticalVolumes_block.m_optical_counts
+#define optical_ranges OpticalVolumes_block.m_optical_ranges
+#define optical_layer OpticalVolumes_block.m_optical_layer
+#define optical_volumes OpticalVolumes_block.m_optical_volumes
+
 	]]
 end
 
@@ -177,7 +183,7 @@ function ray_materials.GetOpticalTintGLSL()
 		// a fluid volume's mean density over the part of a ray inside it, from its slices in the density atlas, a few midpoints
 		float optical_fluid_density(optical_volume volume, vec3 origin, vec3 dir, float start, float finish) {
 			const float RES = ]] .. fluid_volumes.DENSITY_RES .. [[.0;
-			const int STEPS = 4;
+			static const int STEPS = 4;
 			vec2 atlas_size = vec2(RES * RES, RES * ]] .. fluid_volumes.MAX_VOLUMES .. [[.0);
 			float sum = 0.0;
 
@@ -413,13 +419,20 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 
 		]] .. OPTICAL_VOLUME_STRUCT_GLSL .. [[
 
-		layout(scalar, set = 0, binding = ]] .. binding .. [[) readonly buffer RadianceCacheMaterials {
-			ivec3 optical_counts;
-			ivec4 optical_ranges;
-			int optical_layer;
-			optical_volume optical_volumes[]] .. ray_materials.OPTICAL_VOLUME_SLOTS .. [[];
-			ray_material ray_materials[];
+		struct RadianceCacheMaterials {
+			ivec3 m_optical_counts;
+			ivec4 m_optical_ranges;
+			int m_optical_layer;
+			optical_volume m_optical_volumes[]] .. ray_materials.OPTICAL_VOLUME_SLOTS .. [[];
+			ray_material m_ray_materials[];
 		};
+[vk::binding(]] .. binding .. [[, 0)] GLSLShaderStorageBuffer<RadianceCacheMaterials, ScalarDataLayout> RadianceCacheMaterials_block;
+#define optical_counts RadianceCacheMaterials_block.m_optical_counts
+#define optical_ranges RadianceCacheMaterials_block.m_optical_ranges
+#define optical_layer RadianceCacheMaterials_block.m_optical_layer
+#define optical_volumes RadianceCacheMaterials_block.m_optical_volumes
+#define ray_materials RadianceCacheMaterials_block.m_ray_materials
+
 
 		bool ray_material_has_medium(ray_material material) {
 			return material.medium_extinction.x + material.medium_extinction.y + material.medium_extinction.z > 0.0;

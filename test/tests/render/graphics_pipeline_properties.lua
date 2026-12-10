@@ -580,8 +580,10 @@ T.Test3D("EasyPipeline assigns uniform buffer bindings", function()
 			{Name = "second", Block = {{"b", "vec4"}}},
 		},
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, scalar) buffer A { vec4 a[]; } buffer_a;
-			layout(set = 0, binding = 3, scalar) buffer B { vec4 b[]; } buffer_b;
+			struct A { vec4 a[]; };
+[vk::binding(0, 0)] GLSLShaderStorageBuffer<A, ScalarDataLayout> buffer_a;
+			struct B { vec4 b[]; };
+[vk::binding(3, 0)] GLSLShaderStorageBuffer<B, ScalarDataLayout> buffer_b;
 		]],
 		Shader = [[
 			void main() {
@@ -633,7 +635,7 @@ T.Test3D("EasyPipeline compute passes declare their images and bind them after t
 			},
 		},
 		CustomDeclarations = [[
-			layout(set = 0, binding = 2, scalar) buffer Values { vec4 values[]; };
+			[vk::binding(2, 0)] RWStructuredBuffer<vec4, ScalarDataLayout> values;
 		]],
 		Shader = [[
 			void main() {
@@ -671,7 +673,8 @@ T.Test3D("EasyPipeline writes the block pieces nested in a uniform buffer before
 			},
 		},
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, scalar) buffer Out { float values[]; } out_values;
+			struct Out { float values[]; };
+[vk::binding(0, 0)] GLSLShaderStorageBuffer<Out, ScalarDataLayout> out_values;
 		]],
 		Shader = [[
 			void main() {
@@ -697,7 +700,7 @@ T.Test3D("EasyPipeline compute pipelines bind their images by name", function()
 		StorageImages = {{Name = "out_color", Format = "rgba8", Access = "writeonly"}},
 		SampledImages = {{Name = "source_tex"}},
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, scalar) buffer Values { vec4 values[]; };
+			[vk::binding(0, 0)] RWStructuredBuffer<vec4, ScalarDataLayout> values;
 		]],
 		Shader = [[
 			void main() {

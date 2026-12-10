@@ -147,9 +147,9 @@ end
 local COMMON_GLSL = [[
 	// a cell holds how full it is of snow or what it lies on and of what it lies on alone (half floats), blurred alike,
 	// so the snow is where the first exceeds the second and the cells' steps are smoothed away in both
-	layout(buffer_reference, scalar) buffer SnowField { uint v[]; };
+	struct SnowField_t { uint v[]; }; typealias SnowField = Ptr<SnowField_t>;
 	// vertices and triangles extracted
-	layout(buffer_reference, scalar) buffer SnowCounter { uint n[2]; };
+	struct SnowCounter_t { uint n[2]; }; typealias SnowCounter = Ptr<SnowCounter_t>;
 	// down each column (world heights, -1e9 where there is none): the first solid surfaces the fall lands on, the
 	// share of the fall that reaches each and the first pieces of vegetation the fall crosses (sky_columns.lua)
 	#define SNOW_CROSSINGS ]] .. sky_columns.CROSSINGS .. [[
@@ -157,9 +157,9 @@ local COMMON_GLSL = [[
 	#define SNOW_SURFACES ]] .. sky_columns.SURFACES .. [[
 
 	struct SnowColumn { float surface[SNOW_SURFACES]; float exposure[SNOW_SURFACES]; float crossing[SNOW_CROSSINGS]; };
-	layout(buffer_reference, scalar) buffer SnowColumns { SnowColumn c[]; };
+	struct SnowColumns_t { SnowColumn c[]; }; typealias SnowColumns = Ptr<SnowColumns_t>;
 	// whether the cascade's part of a column holds any vegetation
-	layout(buffer_reference, scalar) buffer SnowVegetation { uint column[]; };
+	struct SnowVegetation_t { uint column[]; }; typealias SnowVegetation = Ptr<SnowVegetation_t>;
 	#define N ]] .. snow_volume.SIZE .. [[
 
 	uint field_index(ivec3 c) {
@@ -182,7 +182,7 @@ local COMMON_GLSL = [[
 -- the first hit along a ray that stays still: things that move (FLAG_MOVING, which stays on creatures standing
 -- still) are passed through, so they neither catch snow nor shelter what is under them from rain and snow
 local TRACE_GLSL = [[
-	layout(buffer_reference, scalar) readonly buffer SnowInstances { uint w[]; };
+	struct SnowInstances_t { uint w[]; }; typealias SnowInstances = Ptr<SnowInstances_t>;
 
 	bool snow_trace(uint flags, uint mask, vec3 origin, float tmin, vec3 dir, float tmax, out float t, out bool front_face) {
 		t = tmax;
@@ -230,14 +230,13 @@ local function new_pipeline(name, local_size, shader, traces, presses)
 		CustomDeclarations = (
 				traces and
 				[[
-			#extension GL_EXT_ray_query : require
 			layout(set = 0, binding = 0) uniform accelerationStructureEXT snow_tlas;
 			#define SOLID_MASK ]] .. instances.MASK_GI_SOLID .. [[u
 			#define VEGETATION_MASK ]] .. instances.MASK_SEE_THROUGH .. [[u
 			]] or
 				""
 			) .. [[
-			layout(buffer_reference, scalar) buffer SnowVertices { float v[]; };
+			struct SnowVertices_t { float v[]; }; typealias SnowVertices = Ptr<SnowVertices_t>;
 			]] .. vertex_layout.BuildGlslAccessors("snow_vertices", "SnowVertices", true),
 		Shader = COMMON_GLSL .. (
 				traces and
@@ -299,7 +298,7 @@ local function get_pipelines()
 				}
 			}
 
-			const int SLOPE_REACH = 2;
+			static const int SLOPE_REACH = 2;
 
 			float height_at(ivec2 column, float fallback) {
 				if (any(lessThan(column, ivec2(0))) || any(greaterThanEqual(column, ivec2(N)))) return fallback;
@@ -317,7 +316,7 @@ local function get_pipelines()
 				return a * b <= 0.0 ? 0.0 : (abs(a) < abs(b) ? a : b);
 			}
 
-			const int EDGE_REACH = 32;
+			static const int EDGE_REACH = 32;
 
 			// how far the surface runs on from a column before it drops away (in cells, the nearest way): snow stacks
 			// no higher than the snow's rise times that, so it rounds off over a brim and stays a ridge on a rail; a drop
@@ -362,8 +361,8 @@ local function get_pipelines()
 				}
 			}
 
-			const int EXPOSURE_CROSSINGS = 16;
-			const int SPREAD_RAYS = 8;
+			static const int EXPOSURE_CROSSINGS = 16;
+			static const int SPREAD_RAYS = 8;
 
 			// the share of the falling snow that reaches a point, traced back up the fall (leaning with the wind) to
 			// above every cascade: the share of a cone as wide as the fall spreads that nothing solid blocks (so a
@@ -610,9 +609,9 @@ local function get_pipelines()
 	-- vertex (marked in the first field, free after the blur), the vertices, then the quads; and one clearing the
 	-- indices, so what the last build left past this one's quads draws nothing
 	local extract_glsl = [[
-			const float ISO = 0.5;
-			const ivec3 CORNERS[8] = ivec3[8](ivec3(0, 0, 0), ivec3(1, 0, 0), ivec3(0, 1, 0), ivec3(1, 1, 0), ivec3(0, 0, 1), ivec3(1, 0, 1), ivec3(0, 1, 1), ivec3(1, 1, 1));
-			const ivec2 EDGES[12] = ivec2[12](ivec2(0, 1), ivec2(2, 3), ivec2(4, 5), ivec2(6, 7), ivec2(0, 2), ivec2(1, 3), ivec2(4, 6), ivec2(5, 7), ivec2(0, 4), ivec2(1, 5), ivec2(2, 6), ivec2(3, 7));
+			static const float ISO = 0.5;
+			static const ivec3 CORNERS[8] = ivec3[8](ivec3(0, 0, 0), ivec3(1, 0, 0), ivec3(0, 1, 0), ivec3(1, 1, 0), ivec3(0, 0, 1), ivec3(1, 0, 1), ivec3(0, 1, 1), ivec3(1, 1, 1));
+			static const ivec2 EDGES[12] = ivec2[12](ivec2(0, 1), ivec2(2, 3), ivec2(4, 5), ivec2(6, 7), ivec2(0, 2), ivec2(1, 3), ivec2(4, 6), ivec2(5, 7), ivec2(0, 4), ivec2(1, 5), ivec2(2, 6), ivec2(3, 7));
 
 			// the surface is of the snow and what it lies on together, so the snow's rim runs down onto the surface
 			// instead of ending over it, but faces are only drawn where the snow is what fills the cell inside
@@ -625,7 +624,7 @@ local function get_pipelines()
 			}
 
 
-			const int THICKNESS_REACH = 16;
+			static const int THICKNESS_REACH = 16;
 
 			// where the surface crosses cell c (corners c to c + 1), in cells, the field's gradient there and how
 			// thick the snow is under it (in cells, the four columns through it summed down to where the snow ends)
@@ -701,7 +700,7 @@ local function get_pipelines()
 		"snow_volume_clear",
 		{x = 64, y = 1, z = 1},
 		[[
-			layout(buffer_reference, scalar) buffer SnowIndices { uint i[]; };
+			struct SnowIndices_t { uint i[]; }; typealias SnowIndices = Ptr<SnowIndices_t>;
 
 			void main() {
 				uint index = gl_GlobalInvocationID.x;
@@ -797,7 +796,7 @@ local function get_pipelines()
 		"snow_volume_quads",
 		{x = 64, y = 1, z = 1},
 		extract_glsl .. [[
-			layout(buffer_reference, scalar) buffer SnowIndices { uint i[]; };
+			struct SnowIndices_t { uint i[]; }; typealias SnowIndices = Ptr<SnowIndices_t>;
 
 			void main() {
 				uint i = gl_GlobalInvocationID.x;

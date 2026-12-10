@@ -289,8 +289,8 @@ precipitation.rain = particles.Register{
 		return block
 	end,
 	declarations = get_common_glsl() .. wind_field.GetGLSL() .. [[
-		const float RAIN_MIN_DIAMETER = ]] .. string.format("%.2f", RAIN_MIN_DIAMETER) .. [[;
-		const float RAIN_MAX_DIAMETER = ]] .. string.format("%.2f", RAIN_MAX_DIAMETER) .. [[;
+		static const float RAIN_MIN_DIAMETER = ]] .. string.format("%.2f", RAIN_MIN_DIAMETER) .. [[;
+		static const float RAIN_MAX_DIAMETER = ]] .. string.format("%.2f", RAIN_MAX_DIAMETER) .. [[;
 
 		vec3 get_rain_velocity(float diameter, vec3 position) {
 			return wind_at(position, rain_data.wind, rain_data.wind_time) - vec3(0.0, 9.65 - 10.3 * exp(-0.6 * diameter), 0.0);
@@ -358,9 +358,9 @@ precipitation.splash = particles.Register{
 	end,
 	declarations = get_common_glsl() .. [[
 		#define SPLASH_BOX (]] .. string.format("%.1f", SPLASH_BOX) .. [[ * particle_data.view_scale)
-		const uint SPLASH_GROUP = ]] .. SPLASH_GROUP .. [[u;
-		const float SPLASH_WINDOW = ]] .. string.format("%.3f", SPLASH_WINDOW) .. [[;
-		const float SPLASH_HEADROOM = ]] .. string.format("%.1f", SPLASH_HEADROOM) .. [[;
+		static const uint SPLASH_GROUP = ]] .. SPLASH_GROUP .. [[u;
+		static const float SPLASH_WINDOW = ]] .. string.format("%.3f", SPLASH_WINDOW) .. [[;
+		static const float SPLASH_HEADROOM = ]] .. string.format("%.1f", SPLASH_HEADROOM) .. [[;
 	]],
 	spawn = [[
 		// the group's splash in this window of time: where it hit, whether the rain there makes one
@@ -433,12 +433,12 @@ precipitation.drip = particles.Register{
 	end,
 	declarations = get_common_glsl() .. [[
 		#define DRIP_BOX (]] .. string.format("%.1f", DRIP_BOX) .. [[ * particle_data.view_scale)
-		const float DRIP_REACH = ]] .. string.format("%.2f", DRIP_REACH) .. [[;
-		const float DRIP_DROP = ]] .. string.format("%.2f", DRIP_DROP) .. [[;
-		const float DRIP_SPACING = ]] .. string.format("%.2f", DRIP_SPACING) .. [[;
-		const vec2 DRIP_WIDTH = vec2(0.005, 0.011);
-		const vec2 DRIP_STAY = vec2(]] .. string.format("%.1f, %.1f", DRIP_STAY[1], DRIP_STAY[2]) .. [[);
-		const vec2 DRIP_INTERVAL = vec2(]] .. string.format("%.2f, %.2f", DRIP_INTERVAL[1], DRIP_INTERVAL[2]) .. [[);
+		static const float DRIP_REACH = ]] .. string.format("%.2f", DRIP_REACH) .. [[;
+		static const float DRIP_DROP = ]] .. string.format("%.2f", DRIP_DROP) .. [[;
+		static const float DRIP_SPACING = ]] .. string.format("%.2f", DRIP_SPACING) .. [[;
+		static const vec2 DRIP_WIDTH = vec2(0.005, 0.011);
+		static const vec2 DRIP_STAY = vec2(]] .. string.format("%.1f, %.1f", DRIP_STAY[1], DRIP_STAY[2]) .. [[);
+		static const vec2 DRIP_INTERVAL = vec2(]] .. string.format("%.2f, %.2f", DRIP_INTERVAL[1], DRIP_INTERVAL[2]) .. [[);
 
 		// the lip the slot drips from is kept in sprite.xzw (sprite.y stays 0, it marks sprite particles), the age it lets
 		// go of the next drop at in user.z and the height of the ground the drops land on in user.y: with slanted rain the
@@ -583,10 +583,10 @@ precipitation.snow = particles.Register{
 		return block
 	end,
 	declarations = get_common_glsl() .. wind_field.GetGLSL() .. [[
-		const float SNOW_MIN_MELTED_DIAMETER = ]] .. string.format("%.2f", SNOW_MIN_MELTED_DIAMETER) .. [[;
-		const float SNOW_MAX_MELTED_DIAMETER = ]] .. string.format("%.2f", SNOW_MAX_MELTED_DIAMETER) .. [[;
-		const float SNOW_LAND_TIME = 1.5;
-		const float SNOW_DENSITY_SCALE = ]] .. string.format("%.3f", SNOW_DENSITY_SCALE) .. [[;
+		static const float SNOW_MIN_MELTED_DIAMETER = ]] .. string.format("%.2f", SNOW_MIN_MELTED_DIAMETER) .. [[;
+		static const float SNOW_MAX_MELTED_DIAMETER = ]] .. string.format("%.2f", SNOW_MAX_MELTED_DIAMETER) .. [[;
+		static const float SNOW_LAND_TIME = 1.5;
+		static const float SNOW_DENSITY_SCALE = ]] .. string.format("%.3f", SNOW_DENSITY_SCALE) .. [[;
 
 		float get_snow_box(float width) {
 			return min(PRECIPITATION_BOX, snow_data.box_per_mm * width * 1000.0);
@@ -618,12 +618,12 @@ precipitation.snow = particles.Register{
 		}
 		// the eddies a flake falls through, too small for the wind field: this wide, this fast in still air and this share
 		// of the wind's speed faster in wind, turning over at this rate per second
-		const float SNOW_EDDY_SCALE = 1.5;
-		const float SNOW_EDDY_SPEED = 0.15;
-		const float SNOW_EDDY_GUST = 0.3;
-		const float SNOW_EDDY_EVOLUTION = 0.5;
-		const float SNOW_EDDY_GRADIENT_RMS = ]] .. string.format("%.3f", wind_field.GRADIENT_RMS) .. [[;
-		const float SNOW_EDDY_VALUE_RMS = ]] .. string.format("%.3f", wind_field.VALUE_RMS) .. [[;
+		static const float SNOW_EDDY_SCALE = 1.5;
+		static const float SNOW_EDDY_SPEED = 0.15;
+		static const float SNOW_EDDY_GUST = 0.3;
+		static const float SNOW_EDDY_EVOLUTION = 0.5;
+		static const float SNOW_EDDY_GRADIENT_RMS = ]] .. string.format("%.3f", wind_field.GRADIENT_RMS) .. [[;
+		static const float SNOW_EDDY_VALUE_RMS = ]] .. string.format("%.3f", wind_field.VALUE_RMS) .. [[;
 
 		struct SnowSway {
 			float angular;

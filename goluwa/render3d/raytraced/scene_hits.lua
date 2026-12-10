@@ -137,21 +137,14 @@ end
 function scene_hits.GetRayGeneration(reordered)
 	if not (reordered and ray_reorder.IsSupported()) then return nil end
 
-	return ray_reorder.GetRayGeneration{
-		declarations = [[
-			#define SCENE_HIT_SER
-			layout(location = 0) rayPayloadEXT int scene_hit_payload;
-			layout(location = 1) SER_hitObjectAttribute vec2 scene_hit_attributes;
-		]],
-		anyhit = [[
-			hitAttributeEXT vec2 barycentrics;
-			layout(location = 0) rayPayloadInEXT int payload;
-		]] .. ray_materials.GetAlphaTestGLSL() .. [[
+	return {
+		declarations = "#define SCENE_HIT_SER\n",
+		anyhit = ray_materials.GetAlphaTestGLSL() .. [[
 
-			void main() {
+			void main(inout RayGenerationPayload payload, BuiltInTriangleIntersectionAttributes attributes) {
 				uint instance = uint(gl_InstanceCustomIndexEXT);
 
-				if (ray_materials[scene_instance_material(instance)].transparent != 0 || !ray_alpha_passes(instance, scene_shader_primitive(), barycentrics)) ignoreIntersectionEXT;
+				if (ray_materials[scene_instance_material(instance)].transparent != 0 || !ray_alpha_passes(instance, scene_shader_primitive(), attributes.barycentrics)) IgnoreHit();
 			}
 		]],
 	}
@@ -257,13 +250,12 @@ function scene_hits.GetGLSL(block_name, shared)
 		#define SCENE_HIT_MAX_DISTANCE (]] .. block_name .. [[.hit_max_distance)
 
 		#ifdef DEVICE_OPACITY_MICROMAP
-		#extension GL_EXT_opacity_micromap : require
 		#define SCENE_HIT_COARSE_ALPHA gl_RayFlagsForceOpacityMicromap2StateEXT
 		#else
 		#define SCENE_HIT_COARSE_ALPHA gl_RayFlagsNoneEXT
 		#endif
 
-		bool scene_hit_coarse_alpha = false;
+		static bool scene_hit_coarse_alpha = false;
 
 		#define SCENE_HIT_FLAGS (RT_HIT_ANY_HIT == 0 ? gl_RayFlagsOpaqueEXT : scene_hit_coarse_alpha ? SCENE_HIT_COARSE_ALPHA : gl_RayFlagsNoneEXT)
 		#define SCENE_HIT_LIGHT_FULL_RADIANCE 0.02
@@ -355,18 +347,22 @@ function scene_hits.GetGLSL(block_name, shared)
 
 		bool trace_scene_hit(vec3 origin, vec3 dir, float t_min, float t_max, out float t, out uint instance, out uint primitive, out vec2 barycentrics) {
 			#ifdef SCENE_HIT_SER
-			SER_hitObject hit_object;
-			SER_hitObjectTraceRay(hit_object, scene_tlas, SCENE_HIT_FLAGS, SCENE_HIT_MASK, 0, 0, 0, origin, t_min, dir, t_max, 0);
+			RayDesc ray;
+			ray.Origin = origin;
+			ray.TMin = t_min;
+			ray.Direction = dir;
+			ray.TMax = t_max;
+			RayGenerationPayload payload;
+			payload.value = 0;
+			HitObject hit_object = HitObject::TraceRay(scene_tlas, SCENE_HIT_FLAGS, SCENE_HIT_MASK, 0, 0, 0, ray, payload);
+			ReorderThread(hit_object);
 
-			SER_reorderThread(hit_object);
+			if (!hit_object.IsHit()) return false;
 
-			if (!SER_hitObjectIsHit(hit_object)) return false;
-
-			t = SER_hitObjectGetRayTMax(hit_object);
-			instance = uint(SER_hitObjectGetInstanceCustomIndex(hit_object));
+			t = hit_object.GetRayDesc().TMax;
+			instance = hit_object.GetInstanceID();
 			primitive = scene_hit_object_primitive(hit_object);
-			SER_hitObjectGetAttributes(hit_object, 1);
-			barycentrics = scene_hit_attributes;
+			barycentrics = hit_object.GetAttributes<BuiltInTriangleIntersectionAttributes>().barycentrics;
 			return true;
 			#else
 			return trace_scene_interval(origin, dir, t_min, t_max, t, instance, primitive, barycentrics);
@@ -428,8 +424,8 @@ function scene_hits.GetGLSL(block_name, shared)
 		}
 
 		#ifdef SCENE_HIT_DEFER_SUN_SHADOW
-		vec3 scene_hit_deferred_sun = vec3(0.0);
-		vec3 scene_hit_deferred_sun_origin = vec3(0.0);
+		static vec3 scene_hit_deferred_sun = vec3(0.0);
+		static vec3 scene_hit_deferred_sun_origin = vec3(0.0);
 		#endif
 
 

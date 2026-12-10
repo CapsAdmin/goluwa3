@@ -837,42 +837,42 @@ function clouds.GetGLSL(block)
 	return medium_common.GetGLSL() .. glsl_common.GetRemapGLSL() .. [[
 		#define CLOUD_BLOCK ]] .. block .. [[
 
-		const float CLOUD_PLANET_RADIUS = 6371000.0;
-		const float CLOUD_EYE_HEIGHT = ]] .. string.format("%.4f", atmosphere.SEA_LEVEL_HEIGHT / atmosphere.METERS_TO_UNITS) .. [[;
-		const int CLOUD_MAX_LAYERS = ]] .. clouds.MAX_LAYERS .. [[;
-		const int CLOUD_MAX_SEGMENTS = ]] .. (
+		static const float CLOUD_PLANET_RADIUS = 6371000.0;
+		static const float CLOUD_EYE_HEIGHT = ]] .. string.format("%.4f", atmosphere.SEA_LEVEL_HEIGHT / atmosphere.METERS_TO_UNITS) .. [[;
+		static const int CLOUD_MAX_LAYERS = ]] .. clouds.MAX_LAYERS .. [[;
+		static const int CLOUD_MAX_SEGMENTS = ]] .. (
 			clouds.MAX_LAYERS * 2
 		) .. [[;
-		const float CLOUD_COARSE_STEPS = 4.0;
-		const int CLOUD_EMPTY_STEPS = 6;
-		const float CLOUD_LIT_TRANSMITTANCE = 0.003;
-		const float CLOUD_HIDDEN_TRANSMITTANCE = 1e-4;
-		const float CLOUD_SHAPE_PERIOD = ]] .. clouds.SHAPE_PERIOD .. [[.0;
-		const float CLOUD_FORWARD_G = ]] .. media.presets.cloud.PhaseG .. [[;
-		const float CLOUD_BACK_G = ]] .. media.presets.cloud.PhaseBackG .. [[;
-		const float CLOUD_BACK_SHARE = ]] .. media.presets.cloud.PhaseBackShare .. [[;
-		const float CLOUD_AMBIENT_SCALE = 0.85;
-		const float CLOUD_SUN_SCALE = 2.2;
-		const float CLOUD_DIFFUSION = 0.15 / (4.0 * PI);
-		const float CLOUD_SKY_PROBE_NEAR = 125.0;
-		const float CLOUD_SKY_PROBE_FAR = 600.0;
-		const int CLOUD_LIGHT_REUSE = 3;
-		const float CLOUD_FINE_DETAIL = 2.7;
-		const float CLOUD_MID_DETAIL = 1.6;
-		const float CLOUD_COARSE_WEIGHT = 1.0;
-		const float CLOUD_FINE_WARP_AMOUNT = 0.8;
-		const float CLOUD_FINE_WARP_FREQUENCY = 1.3;
-		const float CLOUD_FINE_DETAIL_AMOUNT = 1.0;
-		const float CLOUD_DETAIL_WARP_AMOUNT = 0.5;
-		const float CLOUD_DETAIL_WARP_FREQUENCY = 0.7;
-		const float CLOUD_DETAIL_WARP_LOD = 2.0;
-		const float CLOUD_BODY_SCALE = 2.2;
-		const float CLOUD_BODY_DEPTH = 0.9;
-		const float CLOUD_BODY_SHELL = 0.8;
-		const float CLOUD_BODY_LUMP_LOW = 0.35;
-		const float CLOUD_BODY_LUMP_HIGH = 0.6;
-		const float CLOUD_TOP_CELL_LOD = 3.0;
-		const float CLOUD_UNRESOLVED_DEPTH = ]] .. clouds.UNRESOLVED_DEPTH .. [[;
+		static const float CLOUD_COARSE_STEPS = 4.0;
+		static const int CLOUD_EMPTY_STEPS = 6;
+		static const float CLOUD_LIT_TRANSMITTANCE = 0.003;
+		static const float CLOUD_HIDDEN_TRANSMITTANCE = 1e-4;
+		static const float CLOUD_SHAPE_PERIOD = ]] .. clouds.SHAPE_PERIOD .. [[.0;
+		static const float CLOUD_FORWARD_G = ]] .. media.presets.cloud.PhaseG .. [[;
+		static const float CLOUD_BACK_G = ]] .. media.presets.cloud.PhaseBackG .. [[;
+		static const float CLOUD_BACK_SHARE = ]] .. media.presets.cloud.PhaseBackShare .. [[;
+		static const float CLOUD_AMBIENT_SCALE = 0.85;
+		static const float CLOUD_SUN_SCALE = 2.2;
+		static const float CLOUD_DIFFUSION = 0.15 / (4.0 * PI);
+		static const float CLOUD_SKY_PROBE_NEAR = 125.0;
+		static const float CLOUD_SKY_PROBE_FAR = 600.0;
+		static const int CLOUD_LIGHT_REUSE = 3;
+		static const float CLOUD_FINE_DETAIL = 2.7;
+		static const float CLOUD_MID_DETAIL = 1.6;
+		static const float CLOUD_COARSE_WEIGHT = 1.0;
+		static const float CLOUD_FINE_WARP_AMOUNT = 0.8;
+		static const float CLOUD_FINE_WARP_FREQUENCY = 1.3;
+		static const float CLOUD_FINE_DETAIL_AMOUNT = 1.0;
+		static const float CLOUD_DETAIL_WARP_AMOUNT = 0.5;
+		static const float CLOUD_DETAIL_WARP_FREQUENCY = 0.7;
+		static const float CLOUD_DETAIL_WARP_LOD = 2.0;
+		static const float CLOUD_BODY_SCALE = 2.2;
+		static const float CLOUD_BODY_DEPTH = 0.9;
+		static const float CLOUD_BODY_SHELL = 0.8;
+		static const float CLOUD_BODY_LUMP_LOW = 0.35;
+		static const float CLOUD_BODY_LUMP_HIGH = 0.6;
+		static const float CLOUD_TOP_CELL_LOD = 3.0;
+		static const float CLOUD_UNRESOLVED_DEPTH = ]] .. clouds.UNRESOLVED_DEPTH .. [[;
 
 		struct cloud_ray_t {
 			vec3 origin;
@@ -988,7 +988,7 @@ function clouds.GetGLSL(block)
 		}
 
 		// a resolved cloud is about a hundred times denser than the unresolved average, so blending the two densities keeps the resolved speckle until the weight is 1; a march picks one of them for its whole ray instead, with the weight as the chance, so the frames average their transmittances
-		float cloud_unresolved_pick = 0.5;
+		static float cloud_unresolved_pick = 0.5;
 
 		// 1 where a footprint is past the noise mips that hold the cloud shapes (for this march's pick), else 0
 		float cloud_unresolved(int i, float footprint) {

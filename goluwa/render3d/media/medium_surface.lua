@@ -30,9 +30,9 @@ medium_surface.block.Write = medium_surface.WriteBlock
 function medium_surface.GetGLSL(block_name)
 	return (
 		(
-			"const float MEDIUM_SURFACE_GRAVITY = " .. water.GRAVITY .. ";\nconst int MEDIUM_SURFACE_OCTAVES = " .. medium_surface.OCTAVES .. [=[;
-const float MEDIUM_SURFACE_LIFETIME = 10.0;
-const float MEDIUM_SURFACE_UPWIND_SHARE = 0.5;
+			"static const float MEDIUM_SURFACE_GRAVITY = " .. water.GRAVITY .. ";\nstatic const int MEDIUM_SURFACE_OCTAVES = " .. medium_surface.OCTAVES .. [=[;
+static const float MEDIUM_SURFACE_LIFETIME = 10.0;
+static const float MEDIUM_SURFACE_UPWIND_SHARE = 0.5;
 
 float medium_hash(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);

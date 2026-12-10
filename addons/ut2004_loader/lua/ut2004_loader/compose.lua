@@ -14,7 +14,7 @@ compose.MAX_SIZE = 2048
 local MAX_SLOTS = 8
 local ShadeTextures = ffi.typeof("struct { int32_t index[$]; }", MAX_SLOTS)
 local DECLARATIONS = string.format(
-	"layout(push_constant, scalar) uniform ShadeTextures { int index[%d]; } shade_textures;\n",
+	"struct ShadeTextures { int index[%d]; }; [vk::push_constant] ConstantBuffer<ShadeTextures> shade_textures;\n",
 	MAX_SLOTS
 )
 local SAMPLER = {

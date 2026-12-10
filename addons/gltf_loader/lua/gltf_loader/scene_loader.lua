@@ -215,9 +215,10 @@ local function shade_spec_gloss_to_metallic_roughness(metallic_roughness_texture
 		{
 			textures = {spec_gloss_texture},
 			custom_declarations = [[
-				layout(push_constant, scalar) uniform SpecGlossPush {
+				struct SpecGlossPush {
 					int source_tex;
-				} spec_gloss;
+				};
+[vk::push_constant] ConstantBuffer<SpecGlossPush> spec_gloss;
 			]],
 			push_constants = {
 				size = ffi.sizeof(spec_gloss_push_constant_t),

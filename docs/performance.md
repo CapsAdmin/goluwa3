@@ -71,7 +71,7 @@ Measure with `vulkan_memory.Instances` grouped by `debug_name` (`vram_dump`) and
 
 ## Caches and the slow first start
 
-1. `storage/cache/shaders/` (`goluwa/render/vulkan/internal/shader_module.lua`): GLSL to SPIR-V, keyed by the exact GLSL. Misses log `[shader] glslang compiled ...`. This step is cheap.
+1. `storage/cache/shaders/` (`goluwa/render/vulkan/internal/shader_module.lua`): shader source to SPIR-V, keyed by the exact source and the Slang build. Misses log `[shader] slang compiled ...`; large passes compile slowly, so a cold shader cache makes a noticeably slower start.
 2. `storage/cache/vulkan_pipeline_cache.bin` (`pipeline_cache.lua`): the driver pipeline cache, saved as pipeline jobs finish. It only grows; deleting it costs one cold start. Tests use their own file (`pipeline_cache_name` in `test/test_render.lua`).
 3. The NVIDIA driver cache (`~/.cache/nvidia/GLCache`, `~/.nv/ComputeCache`) is what makes a cold start slow: the driver compiles the big lighting shaders and does not scale across threads. `[pipeline] the driver compiled ...` logs slow pipeline creations. Pipelines are created on `thread_pool` workers and waited for at first use.
 

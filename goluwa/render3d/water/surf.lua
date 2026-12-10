@@ -767,9 +767,9 @@ end
 function surf.GetGLSL(block_name)
 	return (
 		[[
-		const float SURF_BREAKING_RATIO = ]] .. BREAKING_RATIO .. [[;
-		const float SURF_BORE_FRONT = 0.08;
-		const float SURF_BORE_CYCLES = 1.5;
+		static const float SURF_BREAKING_RATIO = ]] .. BREAKING_RATIO .. [[;
+		static const float SURF_BORE_FRONT = 0.08;
+		static const float SURF_BORE_CYCLES = 1.5;
 
 		float surf_shape(float u, float steepness, float broken, float plunge) {
 			float front = u < 0.5 ? 0.5 * pow(2.0 * u, 1.0 + 2.0 * steepness + 4.0 * plunge) : u;
@@ -778,10 +778,10 @@ function surf.GetGLSL(block_name)
 			return mix(peaked, bore, broken) - 0.3;
 		}
 
-		const float SURF_SWASH_CYCLES = 0.85;
-		const float SURF_SWASH_PEAK = 0.35;
-		const float SURF_RUNUP = ]] .. RUNUP .. [[;
-		const float SURF_NEVER_BROKEN = ]] .. NEVER_BROKEN * 0.5 .. [[;
+		static const float SURF_SWASH_CYCLES = 0.85;
+		static const float SURF_SWASH_PEAK = 0.35;
+		static const float SURF_RUNUP = ]] .. RUNUP .. [[;
+		static const float SURF_NEVER_BROKEN = ]] .. NEVER_BROKEN * 0.5 .. [[;
 
 		float surf_crest_height(vec2 world_xz, float crest, float shelter) {
 			float along = value_noise2(world_xz * 0.012 + vec2(crest * 3.7, crest * 1.3)) * 0.7 + value_noise2(world_xz * 0.05 + vec2(crest * 1.9, 0.0)) * 0.3;

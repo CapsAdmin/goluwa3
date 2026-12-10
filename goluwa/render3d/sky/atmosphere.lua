@@ -82,7 +82,7 @@ local DEFAULT_SUN_ILLUMINANCE = atmosphere.DEFAULT_SUN_ILLUMINANCE
 atmosphere.SUN_ANGULAR_RADIUS = 0.00465
 atmosphere.DROPLET_PEAK_RADIUS = 0.02
 atmosphere.DROPLET_SPREAD_GLSL = [[
-	const float DROPLET_PEAK_RADIUS = ]] .. atmosphere.DROPLET_PEAK_RADIUS .. [[;
+	static const float DROPLET_PEAK_RADIUS = ]] .. atmosphere.DROPLET_PEAK_RADIUS .. [[;
 
 	void get_view_droplet_spread(float droplet_depth, out float sharp_share, out float radius) {
 		sharp_share = exp(-droplet_depth);
@@ -336,10 +336,10 @@ function atmosphere.GetRainGLSL(prefix, extinction, top, map_index, map_rect)
 		[[
 		#ifndef ATMOSPHERE_RAIN_CONSTANTS
 		#define ATMOSPHERE_RAIN_CONSTANTS
-		const float RAIN_PLANET_RADIUS = ]] .. string.format("%.1f", PLANET_RADIUS) .. [[;
-		const float RAIN_TOP_SOFTNESS = 0.15;
-		const int RAIN_SUN_STEPS = 8;
-		const float RAIN_SUN_REACH = 30.0;
+		static const float RAIN_PLANET_RADIUS = ]] .. string.format("%.1f", PLANET_RADIUS) .. [[;
+		static const float RAIN_TOP_SOFTNESS = 0.15;
+		static const int RAIN_SUN_STEPS = 8;
+		static const float RAIN_SUN_REACH = 30.0;
 		#endif
 
 		// x the share of the rain rate that falls through a point's column, y the altitude the rain falls from there (the
@@ -391,37 +391,37 @@ function atmosphere.GetRainGLSL(prefix, extinction, top, map_index, map_rect)
 end
 
 local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.GetRaySphereGLSL() .. glsl_common.GetPhaseGLSL() .. medium_common.GetGLSL() .. [[
-	const float PLANET_RADIUS = 6371.0;
-	const float ATMOSPHERE_RADIUS = 6471.0;
-	const float RAYLEIGH_SCALE_HEIGHT = 8.0;
-	const float GROUND_FOG_ENABLED = ]] .. (
+	static const float PLANET_RADIUS = 6371.0;
+	static const float ATMOSPHERE_RADIUS = 6471.0;
+	static const float RAYLEIGH_SCALE_HEIGHT = 8.0;
+	static const float GROUND_FOG_ENABLED = ]] .. (
 		DEBUG_DISABLE_GROUND_FOG and
 		"0.0" or
 		"1.0"
 	) .. [[;
-	const float GROUND_FOG_TOP_SOFTNESS = ]] .. atmosphere.GROUND_FOG_TOP_SOFTNESS .. [[;
-	const float GROUND_FOG_MIE_G = ]] .. string.format("%.4f", media.presets.fog.PhaseG) .. [[;
-	const vec3 GROUND_FOG_TINT = ]] .. atmosphere.GROUND_FOG_TINT_GLSL .. [[;
-	const vec3 GROUND_FOG_ALBEDO = ]] .. atmosphere.GROUND_FOG_ALBEDO_GLSL .. [[;
-	const float GROUND_FOG_IRRADIANCE_FRACTION = 0.33;
-	const float GROUND_FOG_IRRADIANCE_THICKNESS = 1.685;
-	const int GROUND_FOG_OCTAVES = 3;
-	const float GROUND_FOG_OCTAVE_SCATTER = 0.95;
-	const float GROUND_FOG_OCTAVE_EXTINCTION = 0.544;
-	const float GROUND_FOG_OCTAVE_PHASE = 0.669;
-	const float GROUND_FOG_OCTAVE_THICKNESS = 0.929;
+	static const float GROUND_FOG_TOP_SOFTNESS = ]] .. atmosphere.GROUND_FOG_TOP_SOFTNESS .. [[;
+	static const float GROUND_FOG_MIE_G = ]] .. string.format("%.4f", media.presets.fog.PhaseG) .. [[;
+	static const vec3 GROUND_FOG_TINT = ]] .. atmosphere.GROUND_FOG_TINT_GLSL .. [[;
+	static const vec3 GROUND_FOG_ALBEDO = ]] .. atmosphere.GROUND_FOG_ALBEDO_GLSL .. [[;
+	static const float GROUND_FOG_IRRADIANCE_FRACTION = 0.33;
+	static const float GROUND_FOG_IRRADIANCE_THICKNESS = 1.685;
+	static const int GROUND_FOG_OCTAVES = 3;
+	static const float GROUND_FOG_OCTAVE_SCATTER = 0.95;
+	static const float GROUND_FOG_OCTAVE_EXTINCTION = 0.544;
+	static const float GROUND_FOG_OCTAVE_PHASE = 0.669;
+	static const float GROUND_FOG_OCTAVE_THICKNESS = 0.929;
 	#define AEROSOL_SPECTRUM vec3(pow(]] .. string.format("%.2f", AEROSOL_BAND_WAVELENGTH[1]) .. [[ / 550.0, -ATMOSPHERE_AEROSOL_SHAPE.x), pow(]] .. string.format("%.2f", AEROSOL_BAND_WAVELENGTH[2]) .. [[ / 550.0, -ATMOSPHERE_AEROSOL_SHAPE.x), pow(]] .. string.format("%.2f", AEROSOL_BAND_WAVELENGTH[3]) .. [[ / 550.0, -ATMOSPHERE_AEROSOL_SHAPE.x))
 	#define AEROSOL_ALBEDO (ATMOSPHERE_AEROSOL_SHAPE.y)
 	#define MIE_BETA_EXT (ATMOSPHERE_AEROSOL_EXTINCTION * AEROSOL_SPECTRUM)
 	#define MIE_BETA (MIE_BETA_EXT * AEROSOL_ALBEDO)
 	#define MIE_G (ATMOSPHERE_AEROSOL_SHAPE.z)
 	#define MIE_SCALE_HEIGHT (ATMOSPHERE_AEROSOL_SHAPE.w)
-	const float OZONE_CENTER_HEIGHT = 25.0;
-	const float OZONE_WIDTH = 15.0;
-	const vec3 RAYLEIGH_BETA = vec3(]] .. string.format("%.7g, %.7g, %.7g", RAYLEIGH_BAND[1], RAYLEIGH_BAND[2], RAYLEIGH_BAND[3]) .. [[);
-	const vec3 OZONE_BETA_ABS = vec3(]] .. string.format("%.7g, %.7g, %.7g", OZONE_BAND[1], OZONE_BAND[2], OZONE_BAND[3]) .. [[);
-	const vec3 GROUND_ALBEDO = vec3(0.30, 0.27, 0.22);
-	const vec3 SUN_COLOR = vec3(]] .. string.format(
+	static const float OZONE_CENTER_HEIGHT = 25.0;
+	static const float OZONE_WIDTH = 15.0;
+	static const vec3 RAYLEIGH_BETA = vec3(]] .. string.format("%.7g, %.7g, %.7g", RAYLEIGH_BAND[1], RAYLEIGH_BAND[2], RAYLEIGH_BAND[3]) .. [[);
+	static const vec3 OZONE_BETA_ABS = vec3(]] .. string.format("%.7g, %.7g, %.7g", OZONE_BAND[1], OZONE_BAND[2], OZONE_BAND[3]) .. [[);
+	static const vec3 GROUND_ALBEDO = vec3(0.30, 0.27, 0.22);
+	static const vec3 SUN_COLOR = vec3(]] .. string.format(
 		"%.4f, %.4f, %.4f",
 		atmosphere.SUN_COLOR.x,
 		atmosphere.SUN_COLOR.y,
@@ -565,7 +565,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#define ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX -1
 	#endif
 	#ifndef ATMOSPHERE_GROUND_MAP_MATRIX
-	#define ATMOSPHERE_GROUND_MAP_MATRIX mat4(1.0)
+	#define ATMOSPHERE_GROUND_MAP_MATRIX mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
 	#endif
 	#ifndef ATMOSPHERE_FOG_RAY_STRENGTH
 	#define ATMOSPHERE_FOG_RAY_STRENGTH ]] .. string.format("%.6f\n", fog_ray_strength:Get()) .. [[
@@ -588,9 +588,9 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		return max(0.0, 1.0 - abs(altitude - OZONE_CENTER_HEIGHT) / OZONE_WIDTH);
 	}
 
-	const float GROUND_FOG_NOISE_CELL = 0.09;
-	const float GROUND_FOG_NOISE_HEIGHT = 0.7;
-	const float GROUND_FOG_NOISE_DENSITY = 0.6;
+	static const float GROUND_FOG_NOISE_CELL = 0.09;
+	static const float GROUND_FOG_NOISE_HEIGHT = 0.7;
+	static const float GROUND_FOG_NOISE_DENSITY = 0.6;
 
 	float ground_fog_hash(ivec3 cell) {
 		uvec3 v = uvec3(cell) * 1664525u + 1013904223u;
@@ -665,7 +665,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		if (max(edge.x, edge.y) >= 1.0) return 0.0;
 
 		// the map's uv moves by m[0].xy / 2 per metre along x and m[2].xy / 2 along z
-		const vec2 TAPS[4] = vec2[4](vec2(0.25, 0.25), vec2(-0.25, 0.25), vec2(0.25, -0.25), vec2(-0.25, -0.25));
+		static const vec2 TAPS[4] = vec2[4](vec2(0.25, 0.25), vec2(-0.25, 0.25), vec2(0.25, -0.25), vec2(-0.25, -0.25));
 		float sum = 0.0;
 
 		for (int i = 0; i < 4; i++) {
@@ -873,7 +873,7 @@ local function glsl_array(name, values)
 	end
 
 	return string.format(
-		"const float %s[%d] = float[%d](%s);\n",
+		"static const float %s[%d] = float[%d](%s);\n",
 		name,
 		#values,
 		#values,
@@ -887,10 +887,10 @@ end
 
 local transmittance_glsl = build_atmosphere_shader_prelude(
 	[[
-	const int TRANSMITTANCE_STEPS = 64;
-	const int SPECTRAL_COUNT = ]] .. #SPECTRUM.wavelengths .. [[;
-	const int SPECTRAL_FIRST_WAVELENGTH = ]] .. SPECTRUM.wavelengths[1] .. [[;
-	const int SPECTRAL_STEP = ]] .. (
+	static const int TRANSMITTANCE_STEPS = 64;
+	static const int SPECTRAL_COUNT = ]] .. #SPECTRUM.wavelengths .. [[;
+	static const int SPECTRAL_FIRST_WAVELENGTH = ]] .. SPECTRUM.wavelengths[1] .. [[;
+	static const int SPECTRAL_STEP = ]] .. (
 			SPECTRUM.wavelengths[2] - SPECTRUM.wavelengths[1]
 		) .. [[;
 
@@ -960,10 +960,11 @@ local AerosolConstants = ffi.typeof([[struct {
 	float extinction;
 }]])
 local AEROSOL_DECLARATIONS = [[
-	layout(push_constant) uniform AerosolConstants {
+	struct AerosolConstants {
 		vec4 shape;
 		float extinction;
-	} aerosol;
+	};
+[vk::push_constant] ConstantBuffer<AerosolConstants, Std430DataLayout> aerosol;
 ]]
 
 local function get_aerosol_push_constants()
@@ -983,7 +984,7 @@ local SkyViewConstants = ffi.typeof([[struct {
 	int scattering_index;
 }]])
 local SKY_VIEW_DECLARATIONS = [[
-	layout(push_constant) uniform SkyViewConstants {
+	struct SkyViewConstants {
 		vec3 camera_position;
 		float sun_illuminance;
 		vec3 sun_direction;
@@ -991,11 +992,12 @@ local SKY_VIEW_DECLARATIONS = [[
 		vec4 aerosol_shape;
 		int transmittance_index;
 		int scattering_index;
-	} sky_view;
+	};
+[vk::push_constant] ConstantBuffer<SkyViewConstants, Std430DataLayout> sky_view;
 ]]
 local sky_view_glsl = build_atmosphere_shader_prelude(
 	[[
-	const int SKY_VIEW_STEPS = ]] .. SKY_VIEW_STEPS .. [[;
+	static const int SKY_VIEW_STEPS = ]] .. SKY_VIEW_STEPS .. [[;
 
 	vec3 get_sky_view_ray_dir(vec2 uv, vec3 up) {
 		vec3 forward = get_sky_view_forward(up, sky_view.sun_direction);
@@ -1026,14 +1028,14 @@ local sky_view_glsl = build_atmosphere_shader_prelude(
 )
 local atmosphere_glsl = build_atmosphere_shader_prelude(
 	[[
-	const int PRIMARY_STEPS = 32;
-	const int AERIAL_PERSPECTIVE_STEPS = 32;
-	const float CAMERA_METERS_TO_KM = ]] .. CAMERA_METERS_TO_KM .. [[;
-	const float CAMERA_TEST_MULTIPLIER = ]] .. CAMERA_TEST_MULTIPLIER .. [[;
-	const float SEA_LEVEL_HEIGHT = ]] .. SEA_LEVEL_HEIGHT .. [[;
-	const float SUN_ANGULAR_RADIUS = ]] .. atmosphere.SUN_ANGULAR_RADIUS .. [[;
+	static const int PRIMARY_STEPS = 32;
+	static const int AERIAL_PERSPECTIVE_STEPS = 32;
+	static const float CAMERA_METERS_TO_KM = ]] .. CAMERA_METERS_TO_KM .. [[;
+	static const float CAMERA_TEST_MULTIPLIER = ]] .. CAMERA_TEST_MULTIPLIER .. [[;
+	static const float SEA_LEVEL_HEIGHT = ]] .. SEA_LEVEL_HEIGHT .. [[;
+	static const float SUN_ANGULAR_RADIUS = ]] .. atmosphere.SUN_ANGULAR_RADIUS .. [[;
 	]] .. atmosphere.DROPLET_SPREAD_GLSL .. [[
-	const float CLOUD_RADIANCE_SCALE = ]] .. string.format("%.8f", atmosphere.CLOUD_RADIANCE_SCALE) .. [[;
+	static const float CLOUD_RADIANCE_SCALE = ]] .. string.format("%.8f", atmosphere.CLOUD_RADIANCE_SCALE) .. [[;
 
 	vec4 get_atmosphere_from_origin(vec3 ray_origin, vec3 dir, vec3 sun_dir) {
 		float t_near;

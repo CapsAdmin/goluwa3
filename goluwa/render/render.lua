@@ -78,7 +78,7 @@ function render.GetBindlessDescriptorCapacities()
 	}
 end
 
-local glslang = import("goluwa/bindings/glslang.lua")
+local slang = import("goluwa/bindings/slang.lua")
 render.available = true
 local VulkanInstance = import("goluwa/render/vulkan/vulkan_instance.lua")
 local event = import("goluwa/event.lua")
@@ -293,13 +293,13 @@ end
 function render.Initialize(config)
 	config = config or {}
 	local is_headless = config.headless
-	startup.Begin("locate glslang")
+	startup.Begin("locate slang")
 
-	if not glslang.initialized then
-		import("goluwa/render/glslang_locator.lua").Locate()
+	if not slang.initialized then
+		import("goluwa/render/slang_locator.lua").Locate()
 	end
 
-	startup.End("locate glslang")
+	startup.End("locate slang")
 	render.initializing = true
 	local pipeline_cache_path = vfs.GetStorageDirectory("cache") .. (
 			config.pipeline_cache_name or

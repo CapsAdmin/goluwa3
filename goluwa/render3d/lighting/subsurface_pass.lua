@@ -19,9 +19,9 @@ local DIRECTIONS = {horizontal = "ivec2(1, 0)", vertical = "ivec2(0, 1)"}
 local function get_shader(direction, combine)
 	return compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("sss_data") .. [[
 
-		const int TAPS = ]] .. TAPS .. [[;
-		const float EXTENT_MM = ]] .. EXTENT_MM .. [[.0;
-		const float MIN_ALBEDO = ]] .. string.format("%.3f", render3d.SUBSURFACE_MIN_ALBEDO) .. [[;
+		static const int TAPS = ]] .. TAPS .. [[;
+		static const float EXTENT_MM = ]] .. EXTENT_MM .. [[.0;
+		static const float MIN_ALBEDO = ]] .. string.format("%.3f", render3d.SUBSURFACE_MIN_ALBEDO) .. [[;
 		vec3 profile(float distance_mm, vec3 scatter_mm) {
 			vec3 x = abs(distance_mm) / max(scatter_mm, vec3(0.02));
 			return exp(-x) + exp(-x / 3.0);

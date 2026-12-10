@@ -1,17 +1,17 @@
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 return glsl_common.GetNoiseGLSL() .. glsl_common.GetLuminanceGLSL() .. [[
 
-	const float STAR_MAX_MAGNITUDE = 7.5;
-	const float STAR_FACE_CELLS = 64.0;
-	const uint STARS_PER_CELL = 4u;
-	const float STAR_EDGE = 0.25;
-	const float STAR_SIGMA = 0.0007;
-	const float NIGHT_GLOW_ZENITH_LUMINANCE = 1.5e-4;
-	const float MILKY_WAY_LUMINANCE = 1.2e-4;
-	const vec3 GALACTIC_NORTH_POLE = vec3(-0.8677, -0.1981, 0.4560);
-	const vec3 GALACTIC_CENTER = vec3(-0.0549, -0.8734, -0.4838);
-	const float MOON_FULL_LUMINANCE = 4098.0;
-	const float MOON_EARTHSHINE = 3e-4;
+	static const float STAR_MAX_MAGNITUDE = 7.5;
+	static const float STAR_FACE_CELLS = 64.0;
+	static const uint STARS_PER_CELL = 4u;
+	static const float STAR_EDGE = 0.25;
+	static const float STAR_SIGMA = 0.0007;
+	static const float NIGHT_GLOW_ZENITH_LUMINANCE = 1.5e-4;
+	static const float MILKY_WAY_LUMINANCE = 1.2e-4;
+	static const vec3 GALACTIC_NORTH_POLE = vec3(-0.8677, -0.1981, 0.4560);
+	static const vec3 GALACTIC_CENTER = vec3(-0.0549, -0.8734, -0.4838);
+	static const float MOON_FULL_LUMINANCE = 4098.0;
+	static const float MOON_EARTHSHINE = 3e-4;
 
 	float night_fbm(vec3 p) {
 		float value = 0.0;

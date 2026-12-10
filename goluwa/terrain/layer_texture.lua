@@ -22,7 +22,7 @@ local function make_texture(size)
 end
 
 local function build_header(config, size)
-	return string.format("const float texel = %f;\n", 1 / size) .. noise.TILE .. (
+	return string.format("static const float texel = %f;\n", 1 / size) .. noise.TILE .. (
 			config.Header or
 			""
 		) .. "\n" .. config.Height

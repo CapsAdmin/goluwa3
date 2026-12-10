@@ -13,10 +13,10 @@ local HEADER = noise.WORLD .. string.format(
 		math.cos(SEED * 78.2330) * 1000.0
 	)
 local HEIGHT_GLSL = [=[
-const float CONTINENT_SCALE = 2000000.0;
-const float COAST_SCALE = 40000.0;
-const float LOCAL_SCALE = 1500.0;
-const float SEA_THRESHOLD = 0.08;
+static const float CONTINENT_SCALE = 2000000.0;
+static const float COAST_SCALE = 40000.0;
+static const float LOCAL_SCALE = 1500.0;
+static const float SEA_THRESHOLD = 0.08;
 
 float earth_coast(vec2 p, float step) {
 	vec2 q = p / CONTINENT_SCALE + SEED_OFFSET;

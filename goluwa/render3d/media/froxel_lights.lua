@@ -454,7 +454,7 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		vec2 uv;
 	};
 
-	uint fog_rng;
+	static uint fog_rng;
 
 	float fog_random() {
 		fog_rng = fog_rng * 747796405u + 2891336453u;
@@ -552,10 +552,10 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		return true;
 	}
 
-	const int FROXEL_LIGHTS_OCTAVES = 3;
-	const float FROXEL_LIGHTS_OCTAVE_SCATTER = 0.43;
-	const float FROXEL_LIGHTS_OCTAVE_EXTINCTION = 0.579;
-	const float FROXEL_LIGHTS_OCTAVE_THICKNESS = 0.936;
+	static const int FROXEL_LIGHTS_OCTAVES = 3;
+	static const float FROXEL_LIGHTS_OCTAVE_SCATTER = 0.43;
+	static const float FROXEL_LIGHTS_OCTAVE_EXTINCTION = 0.579;
+	static const float FROXEL_LIGHTS_OCTAVE_THICKNESS = 0.936;
 
 	// fixed steps, not jittered: the reuse weights need a sample's target to be the same each time it is evaluated
 	vec3 fog_layer_depth(vec3 x, vec3 L, float dist) {
@@ -695,8 +695,8 @@ local FROXEL_GLSL = [[
 			return false;
 		}
 
-		const int FROXEL_LIGHTS_LOCAL_SAMPLES = 4;
-		const float FROXEL_LIGHTS_SAMPLE_ANGLE = 0.4;
+		static const int FROXEL_LIGHTS_LOCAL_SAMPLES = 4;
+		static const float FROXEL_LIGHTS_SAMPLE_ANGLE = 0.4;
 
 		vec3 froxel_jitter(ivec3 cell, uint frame) {
 			uvec3 h = pcg3d(uvec3(uvec2(cell.xy), uint(cell.z) + frame * 128u));
@@ -1366,7 +1366,7 @@ froxel_lights.filter_pass = {
 		)
 	end,
 	CustomDeclarations = DECLARATIONS,
-	Shader = COMMON_GLSL .. FROXEL_GLSL .. "const int ATLAS_COLUMNS = " .. ATLAS_COLUMNS .. ";\n" .. [[
+	Shader = COMMON_GLSL .. FROXEL_GLSL .. "static const int ATLAS_COLUMNS = " .. ATLAS_COLUMNS .. ";\n" .. [[
 		// what other media read, valid in g and premultiplied by it: a lookup that blends in cells behind a surface reads less valid, not darker. the local lights' light is taken times the visibility, which the filter smooths along the light
 		void write_media_light(ivec3 cell, ivec2 atlas, float visibility) {
 			float valid = visibility >= 0.0 ? 1.0 : 0.0;
@@ -1721,7 +1721,7 @@ froxel_lights.spread_pass = {
 			vec3 field = (single + previous_field) * scatter_x * (extinction_x > 1e-9 ? (1.0 - exp(-extinction_x * radius)) / extinction_x : radius);
 			vec3 axis = normalize(vec3(fog_random(), fog_random(), fog_random()) * 2.0 - 1.0 + 1e-4);
 			float angle = 6.28318530718 * fog_random();
-			mat3 turn = mat3(cos(angle)) + sin(angle) * mat3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0) + (1.0 - cos(angle)) * outerProduct(axis, axis);
+			mat3 turn = cos(angle) * mat3(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0) + sin(angle) * mat3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0) + (1.0 - cos(angle)) * outerProduct(axis, axis);
 			float directions = float(froxel_lights_data.spread_directions);
 			float inner = radius;
 			// where the gathered light comes from, summed by its luminance: light spreading out from a lamp keeps flowing away from it, and the fog's forward phase sends far more of it on than sideways

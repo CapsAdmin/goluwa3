@@ -4,7 +4,7 @@ local translucent_moments = {}
 translucent_moments.GLSL = [[
 	#ifndef TRANSLUCENT_MOMENTS_GLSL
 	#define TRANSLUCENT_MOMENTS_GLSL
-	layout(buffer_reference, scalar) readonly buffer TranslucentDepthRange { uint bits[2]; };
+	struct TranslucentDepthRange_t { uint bits[2]; }; typealias TranslucentDepthRange = Ptr<TranslucentDepthRange_t>;
 
 	vec2 moments_depth_warp(uint64_t range, vec4 limits) {
 		float near = limits.x;

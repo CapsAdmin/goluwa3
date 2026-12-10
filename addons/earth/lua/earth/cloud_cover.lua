@@ -298,7 +298,7 @@ local function get_pipeline()
 			StorageImages = {{Name = "out_map", Format = "rgba8", Access = "writeonly"}},
 			StorageBuffers = {{binding_index = 1}},
 			CustomDeclarations = [=[
-				layout(set = 0, binding = 1, std430) buffer Params { float params[]; };
+				[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> params;
 			]=],
 			Shader = SHADER,
 		}

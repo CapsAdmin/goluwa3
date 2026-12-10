@@ -58,8 +58,8 @@ local function write_jitter_delta(block)
 end
 
 local REPROJECT_GLSL = [[
-	const float FP16_MIN = 6.10e-05;
-	const float FP16_MAX = 65504.0;
+	static const float FP16_MIN = 6.10e-05;
+	static const float FP16_MAX = 65504.0;
 
 	bool is_uv_inside(vec2 uv) {
 		return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
@@ -295,10 +295,10 @@ return RenderPass.RegisterPass{
 				},
 			},
 			Shader = REPROJECT_GLSL .. [[
-			const float LUMA_ENVELOPE_BLEND = 0.125;
-			const ivec2 CROSS[5] = ivec2[5](ivec2(0, 0), ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
+			static const float LUMA_ENVELOPE_BLEND = 0.125;
+			static const ivec2 CROSS[5] = ivec2[5](ivec2(0, 0), ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
 
-			ivec2 size;
+			static ivec2 size;
 
 			float minimum_difference(float current_set[5], vec2 previous_ranges[9]) {
 				float min_diff = FP16_MAX;
@@ -544,15 +544,15 @@ return RenderPass.RegisterPass{
 			},
 			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("taa_data") .. EXPOSURE_GLSL .. screen_reconstruct.GetViewDepthGLSL("taa_data") .. screen_reconstruct.GetViewPosGLSL("taa_data") .. REPROJECT_GLSL .. [[
-			const float AVERAGE_LANCZOS_WEIGHT_PER_FRAME = 0.74 / 16.0;
-			const float ACCUMULATION_ADDED_PER_FRAME = 1.0 / 3.0;
-			const float MIN_DISOCCLUSION_ACCUMULATION = -1.0 / 3.0;
-			const float LOCK_THRESHOLD = 1.0;
-			const float LOCK_MAX = 2.0;
-			const float ENVELOPE_BLEND = 0.125;
+			static const float AVERAGE_LANCZOS_WEIGHT_PER_FRAME = 0.74 / 16.0;
+			static const float ACCUMULATION_ADDED_PER_FRAME = 1.0 / 3.0;
+			static const float MIN_DISOCCLUSION_ACCUMULATION = -1.0 / 3.0;
+			static const float LOCK_THRESHOLD = 1.0;
+			static const float LOCK_MAX = 2.0;
+			static const float ENVELOPE_BLEND = 0.125;
 
-			ivec2 input_size;
-			float exposure;
+			static ivec2 input_size;
+			static float exposure;
 
 			float load_luma(ivec2 p) {
 				return compress(max(texelFetch(TEXTURE(taa_data.source_tex), clamp(p, ivec2(0), input_size - 1), 0).rgb, vec3(0.0)), exposure).x;

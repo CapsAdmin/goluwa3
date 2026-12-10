@@ -95,8 +95,8 @@ local COMMON_GLSL = wind_field.GetGLSL() .. atmosphere.GetRainGLSL(
 		vec2 velocity;
 	};
 
-	layout(buffer_reference, scalar) buffer RunoffCells { RunoffCell c[]; };
-	layout(buffer_reference, scalar) buffer RunoffFlux { vec4 f[]; };
+	struct RunoffCells_t { RunoffCell c[]; }; typealias RunoffCells = Ptr<RunoffCells_t>;
+	struct RunoffFlux_t { vec4 f[]; }; typealias RunoffFlux = Ptr<RunoffFlux_t>;
 
 	uint cell_index(ivec2 p) {
 		return uint(p.y * SIZE + p.x);
@@ -249,9 +249,9 @@ local function get_state()
 	state.flux_pipeline = build_pipeline(
 		"flux",
 		[[
-		const float G = 9.81;
+		static const float G = 9.81;
 		float FRICTION = exp(-compute.dt * ]] .. string.format("%.2f", runoff.FRICTION) .. [[);
-		const float MANNING = ]] .. string.format("%.4f", runoff.MANNING) .. [[;
+		static const float MANNING = ]] .. string.format("%.4f", runoff.MANNING) .. [[;
 
 		void main() {
 			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -456,23 +456,23 @@ function runoff.GetGLSL(block_name)
 			vec2 velocity;
 		};
 
-		layout(buffer_reference, scalar) readonly buffer RunoffSamples { RunoffSample c[]; };
+		struct RunoffSamples_t { RunoffSample c[]; }; typealias RunoffSamples = Ptr<RunoffSamples_t>;
 
 		// runoff water this deep (m) starts to cover a surface and covers it fully
-		const vec2 RUNOFF_FILM = vec2(0.0005, 0.003);
+		static const vec2 RUNOFF_FILM = vec2(0.0005, 0.003);
 		// water running this fast (m/s) starts to and fully shows waves across its flow, about this far apart, at this
 		// slope; the pattern is renewed over this many seconds
-		const vec2 RUNOFF_RIPPLE_SPEED = vec2(0.03, 0.3);
-		const float RUNOFF_RIPPLE_LENGTH = 0.12;
-		const float RUNOFF_RIPPLE_SLOPE = 0.3;
-		const float RUNOFF_RIPPLE_PERIOD = 0.8;
-		const float RUNOFF_REACTIVE = 0.35;
+		static const vec2 RUNOFF_RIPPLE_SPEED = vec2(0.03, 0.3);
+		static const float RUNOFF_RIPPLE_LENGTH = 0.12;
+		static const float RUNOFF_RIPPLE_SLOPE = 0.3;
+		static const float RUNOFF_RIPPLE_PERIOD = 0.8;
+		static const float RUNOFF_REACTIVE = 0.35;
 		// the bubbles rain beats into running water: flecks about this wide gathered in patches about this wide, covering
 		// this much of the surface on average at the rain rate (mm/h) that covers most
-		const float RUNOFF_FOAM_FLECK = 0.02;
-		const float RUNOFF_FOAM_PATCH = 0.25;
-		const float RUNOFF_FOAM_MEAN = 0.12;
-		const float RUNOFF_FOAM_RATE = 60.0;
+		static const float RUNOFF_FOAM_FLECK = 0.02;
+		static const float RUNOFF_FOAM_PATCH = 0.25;
+		static const float RUNOFF_FOAM_MEAN = 0.12;
+		static const float RUNOFF_FOAM_RATE = 60.0;
 
 		float get_runoff_flowing(vec3 water) {
 			return smoothstep(RUNOFF_FILM.x, RUNOFF_FILM.y, water.x) * smoothstep(RUNOFF_RIPPLE_SPEED.x, RUNOFF_RIPPLE_SPEED.y, length(water.yz));

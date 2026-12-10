@@ -637,7 +637,7 @@ do
 		glsl[#glsl + 1] = "struct PBRBatch {"
 		glsl[#glsl + 1] = table.concat(glsl_fields, "\n")
 		glsl[#glsl + 1] = "};"
-		glsl[#glsl + 1] = "layout(buffer_reference, scalar) readonly buffer PBRBatchData { PBRBatch b[]; };"
+		glsl[#glsl + 1] = "struct PBRBatchData_t { PBRBatch b[]; }; typealias PBRBatchData = Ptr<PBRBatchData_t>;"
 		record_type = ffi.typeof("struct { " .. table.concat(ffi_fields, " ") .. " }")
 		record_glsl = table.concat(glsl, "\n") .. "\n"
 		return record_type
@@ -838,27 +838,27 @@ do
 			BatchLocation = batch_location,
 			UniformBuffers = options.uniform_buffers,
 			CustomDeclarations = model_pipeline.BuildPBRBatchRecordGlsl() .. [[
-layout(buffer_reference, scalar) readonly buffer PBRBatchVertexData { float v[]; };
+struct PBRBatchVertexData_t { float v[]; }; typealias PBRBatchVertexData = Ptr<PBRBatchVertexData_t>;
 ]] .. vertex_layout.BuildGlslAccessors("pbr_vertex", "PBRBatchVertexData") .. [[
-layout(buffer_reference, scalar) readonly buffer PBRBatchInstanceData { mat4 worlds[]; };
-layout(buffer_reference, scalar) readonly buffer PBRDrawGroupData { uint g[]; };
-layout(buffer_reference, scalar) readonly buffer PBRBatchThicknessData { float t[]; };
-layout(location = ]] .. batch_location .. [[) flat out uint out_batch;
+struct PBRBatchInstanceData_t { mat4 worlds[]; }; typealias PBRBatchInstanceData = Ptr<PBRBatchInstanceData_t>;
+struct PBRDrawGroupData_t { uint g[]; }; typealias PBRDrawGroupData = Ptr<PBRDrawGroupData_t>;
+struct PBRBatchThicknessData_t { float t[]; }; typealias PBRBatchThicknessData = Ptr<PBRBatchThicknessData_t>;
+layout(location = ]] .. batch_location .. [[) nointerpolation out uint out_batch;
 layout(location = ]] .. (
 					batch_location + 1
-				) .. [[) flat out uint out_instance;
+				) .. [[) nointerpolation out uint out_instance;
 layout(location = ]] .. (
 					batch_location + 2
-				) .. [[) flat out uint out_triangle;
+				) .. [[) nointerpolation out uint out_triangle;
 layout(location = ]] .. (
 					batch_location + 3
-				) .. [[) flat out uint out_draw;
+				) .. [[) nointerpolation out uint out_draw;
 layout(location = ]] .. (
 					batch_location + 4
-				) .. [[) flat out uint out_vertex;
-mat4 multi_draw_instance_world;
-mat4 multi_draw_instance_prev_world;
-PBRBatch_vertex_animation vertex_animation;
+				) .. [[) nointerpolation out uint out_vertex;
+static mat4 multi_draw_instance_world;
+static mat4 multi_draw_instance_prev_world;
+static PBRBatch_vertex_animation vertex_animation;
 
 ]],
 			Shader = build_vertex_shader(
@@ -1644,7 +1644,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return smoothstep(0.3, 0.7, noise);
 			}
 
-			const mat2 TERRAIN_TILING_TURN = mat2(0.8, 0.6, -0.6, 0.8);
+			static const mat2 TERRAIN_TILING_TURN = mat2(0.8, 0.6, -0.6, 0.8);
 
 			vec2 terrain_tiling_variant(vec2 uv) {
 				return TERRAIN_TILING_TURN * uv * 1.13 + vec2(0.37, 0.71);
@@ -1776,7 +1776,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return mix(1.0, texture(TEXTURE(height_tex), uv).r * 2.0, amount);
 			}
 
-			TerrainLayerSample terrain_layer_cache;
+			static TerrainLayerSample terrain_layer_cache;
 
 			vec4 terrain_layer_average(ivec3 tex, vec3 blend) {
 				return texture_average(tex.x) * blend.x + texture_average(tex.y) * blend.y + texture_average(tex.z) * blend.z;

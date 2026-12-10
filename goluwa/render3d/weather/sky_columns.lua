@@ -130,7 +130,7 @@ function sky_columns.GetGLSL()
 	return [[
 		#ifndef SKY_COLUMNS_GLSL
 		#define SKY_COLUMNS_GLSL
-		layout(buffer_reference, scalar) readonly buffer SkyColumnsHeader {
+		struct SkyColumnsHeader_t {
 			uint64_t columns[]] .. m .. [[];
 			ivec4 origin[]] .. m .. [[];
 			vec4 fall[]] .. m .. [[];
@@ -139,13 +139,13 @@ function sky_columns.GetGLSL()
 			float pass;
 			int count;
 			int size;
-		};
+		}; typealias SkyColumnsHeader = Ptr<SkyColumnsHeader_t>;
 		#define SNOW_CROSSINGS ]] .. sky_columns.CROSSINGS .. [[
 
 		#define SNOW_SURFACES ]] .. sky_columns.SURFACES .. [[
 
 		struct SnowColumn { float surface[SNOW_SURFACES]; float exposure[SNOW_SURFACES]; float crossing[SNOW_CROSSINGS]; };
-		layout(buffer_reference, scalar) readonly buffer SkyColumnList { SnowColumn c[]; };
+		struct SkyColumnList_t { SnowColumn c[]; }; typealias SkyColumnList = Ptr<SkyColumnList_t>;
 
 		// the share of the falling snow that reaches a point on a surface facing normal (0 to 1), from the finest
 		// cascade of the snow volume that holds it: on one of its column's surfaces what the volume traced to it,

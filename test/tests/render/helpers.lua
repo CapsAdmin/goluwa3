@@ -8,7 +8,7 @@ function module.CreatePipeline(extra)
 			{
 				type = "vertex",
 				code = [[
-					#version 450
+					import glsl;
 					void main() {
 						vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
 						gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
@@ -18,7 +18,7 @@ function module.CreatePipeline(extra)
 			{
 				type = "fragment",
 				code = [[
-					#version 450
+					import glsl;
 					layout(location = 0) out vec4 out_color;
 					void main() {
 						out_color = vec4(1.0, 1.0, 1.0, 1.0);

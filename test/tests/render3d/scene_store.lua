@@ -30,8 +30,7 @@ local function trace(tlas, cmd, results, origin)
 			{type = "acceleration_structure_khr", binding_index = 1, stageFlags = "compute"},
 		},
 		CustomDeclarations = [[
-			#extension GL_EXT_ray_query : require
-			layout(set = 0, binding = 0) buffer Results { uint results[]; };
+			[vk::binding(0, 0)] RWStructuredBuffer<uint, Std430DataLayout> results;
 			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
 		]],
 		Shader = ([[
@@ -285,13 +284,10 @@ T.Test3D("Graphics render3d scene store traces what a stream draws only in the f
 			return block
 		end,
 		CustomDeclarations = [[
-			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
-			#extension GL_EXT_buffer_reference : require
-			#extension GL_EXT_scalar_block_layout : require
 		]] .. scene_draw.STREAM_GLSL,
 		Shader = [[
 			void main() {
-				mat4 world = mat4(1.0);
+				mat4 world = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
 				world[3] = vec4(0.0, 0.0, -4.0, 1.0);
 				scene_stream_append(compute.streams, uint(compute.stream), 0u, world);
 				scene_stream_append(compute.streams, uint(compute.stream), 1u, world);

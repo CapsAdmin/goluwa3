@@ -9,14 +9,14 @@ local float_array = ffi.typeof("float[?]")
 local KINDS = {linear = 0, srgb = 1, normal = 2}
 local GROUP_SIZE = 64
 local declarations = [[
-	layout(set = 0, binding = 0, std430) buffer Source { vec4 source[]; };
-	layout(set = 0, binding = 1, std430) buffer Dest { uint dest[]; };
-	layout(set = 0, binding = 2, std430) buffer Params { uint params[]; };
+	[vk::binding(0, 0)] RWStructuredBuffer<vec4, Std430DataLayout> source;
+	[vk::binding(1, 0)] RWStructuredBuffer<uint, Std430DataLayout> dest;
+	[vk::binding(2, 0)] RWStructuredBuffer<uint, Std430DataLayout> params;
 ]]
 local float_declarations = [[
-	layout(set = 0, binding = 0, std430) buffer Source { vec4 source[]; };
-	layout(set = 0, binding = 1, std430) buffer Dest { vec4 dest[]; };
-	layout(set = 0, binding = 2, std430) buffer Params { uint params[]; };
+	[vk::binding(0, 0)] RWStructuredBuffer<vec4, Std430DataLayout> source;
+	[vk::binding(1, 0)] RWStructuredBuffer<vec4, Std430DataLayout> dest;
+	[vk::binding(2, 0)] RWStructuredBuffer<uint, Std430DataLayout> params;
 ]]
 local block_common = [[
 	vec4 load_texel(uint bx, uint by, uint i) {
@@ -162,7 +162,7 @@ local single_channel_code = [[
 	}
 ]]
 local bc7_code = [[
-	const uint weights[16] = uint[16](0u, 4u, 9u, 13u, 17u, 21u, 26u, 30u, 34u, 38u, 43u, 47u, 51u, 55u, 60u, 64u);
+	static const uint weights[16] = uint[16](0u, 4u, 9u, 13u, 17u, 21u, 26u, 30u, 34u, 38u, 43u, 47u, 51u, 55u, 60u, 64u);
 
 	vec4 interpolate(vec4 e0, vec4 e1, uint weight) {
 		return floor((float(64u - weight) * e0 + float(weight) * e1 + 32.0) / 64.0);
@@ -676,8 +676,8 @@ end
 local MAX_SOURCES = 8
 local EDIT_PARAM_COUNT = 16
 local edit_header = [[
-	layout(set = 0, binding = 0, std430) buffer Dest { vec4 dest[]; };
-	layout(set = 0, binding = 1, std430) buffer EditParams { float edit_params[]; };
+	[vk::binding(0, 0)] RWStructuredBuffer<vec4, Std430DataLayout> dest;
+	[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> edit_params;
 ]] .. "\t#define EDIT_PARAM_COUNT " .. EDIT_PARAM_COUNT .. "\n"
 local edit_helpers
 

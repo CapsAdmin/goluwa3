@@ -78,12 +78,12 @@ local function uniform_buffer(tile_textures)
 end
 
 local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.GetCameraSettingsGLSL("mb_data") .. screen_reconstruct.GetViewRayFromUVGLSL("mb_data") .. screen_reconstruct.GetViewDepthGLSL("mb_data") .. screen_reconstruct.GetViewPosGLSL("mb_data") .. [[
-			const int TILE = ]] .. TILE .. [[;
+			static const int TILE = ]] .. TILE .. [[;
 
-			ivec2 size;
-			vec2 gbuffer_scale;
-			float exposure;
-			float blur_scale;
+			static ivec2 size;
+			static vec2 gbuffer_scale;
+			static float exposure;
+			static float blur_scale;
 
 			ivec2 gbuffer_pixel(ivec2 pixel) {
 				return ivec2((vec2(pixel) + 0.5) * gbuffer_scale);
@@ -170,7 +170,7 @@ return RenderPass.RegisterPass{
 				self.pipeline:DispatchForSize(cmd, fb.width * TILE, fb.height * TILE, 1, desc, self.dynamic_offsets)
 			end,
 			Shader = BLUR_GLSL .. [[
-			shared vec2 s_blur[TILE * TILE];
+			groupshared vec2 s_blur[TILE * TILE];
 
 			void main() {
 				init_blur();
@@ -241,7 +241,7 @@ return RenderPass.RegisterPass{
 				},
 			},
 			Shader = [[
-			const int TILE = ]] .. TILE .. [[;
+			static const int TILE = ]] .. TILE .. [[;
 
 			void main() {
 				ivec2 tile = ivec2(gl_GlobalInvocationID.xy);
@@ -276,8 +276,8 @@ return RenderPass.RegisterPass{
 			},
 			UniformBuffers = {uniform_buffer(true)},
 			Shader = post_source.GetCompressGLSL() .. BLUR_GLSL .. [[
-			const int MIN_SAMPLES = ]] .. MIN_SAMPLES .. [[;
-			const int MAX_SAMPLES = ]] .. MAX_SAMPLES .. [[;
+			static const int MIN_SAMPLES = ]] .. MIN_SAMPLES .. [[;
+			static const int MAX_SAMPLES = ]] .. MAX_SAMPLES .. [[;
 
 			float cone(float dist, float len) {
 				return clamp(1.0 - dist / max(len, 1e-4), 0.0, 1.0);

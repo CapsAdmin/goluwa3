@@ -136,8 +136,8 @@ local COMMON_GLSL = string.format(
 	[[
 	#define TF_NONE 0xFFFFFFFFu
 	#define TF_WORDS %du
-	layout(buffer_reference, scalar) buffer TFWords { uint w[]; };
-	layout(buffer_reference, scalar) buffer TFCounter { uint count; uint peak; };
+	struct TFWords_t { uint w[]; }; typealias TFWords = Ptr<TFWords_t>;
+	struct TFCounter_t { uint count; uint peak; }; typealias TFCounter = Ptr<TFCounter_t>;
 ]],
 	fragments.WORDS
 )
@@ -148,7 +148,7 @@ function fragments.GetWriteGLSL(block_name)
 	local SWIZZLE_TYPES = {"float", "vec2", "vec3", "vec4"}
 
 	for i, target in ipairs(gbuffer_layout.targets) do
-		out[#out + 1] = string.format("vec4 tf_target_%d = vec4(0.0);\n", i)
+		out[#out + 1] = string.format("static vec4 tf_target_%d = vec4(0.0);\n", i)
 
 		for _, channel in ipairs(target.channels) do
 			local swizzle = channel[2]
@@ -243,7 +243,7 @@ function fragments.GetReadGLSL(block_name)
 		COMMON_GLSL,
 		"struct TFTargets { " .. table.concat(block_fields, " ") .. " };\n",
 	}
-	fetch[#fetch + 1] = "const TFTargets tf_targets = TFTargets(" .. table.concat(block_values, ", ") .. ");\n"
+	fetch[#fetch + 1] = "static const TFTargets tf_targets = TFTargets(" .. table.concat(block_values, ", ") .. ");\n"
 	fetch[#fetch + 1] = "vec4 tf_fetch(int target, int index) {\n"
 	fetch[#fetch + 1] = string.format("\tTFWords tf = TFWords(%s.fragment_records);\n", block_name)
 

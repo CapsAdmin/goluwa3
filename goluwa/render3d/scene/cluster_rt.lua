@@ -641,7 +641,6 @@ local function get_select_pipeline()
 			return block
 		end,
 		Shader = [[
-			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 			]] .. format.CLUSTER_GLSL .. [[
 			struct cluster_job {
 				uint instance;
@@ -661,13 +660,13 @@ local function get_select_pipeline()
 				uint64_t blas;
 			};
 
-			layout(buffer_reference, scalar) readonly buffer JobArray { cluster_job j[]; };
-			layout(buffer_reference, scalar) readonly buffer ClusterArray { cluster_record c[]; };
-			layout(buffer_reference, scalar) readonly buffer TLASArray { tlas_instance t[]; };
-			layout(buffer_reference, scalar) readonly buffer RangeArray { uvec2 r[]; };
-			layout(buffer_reference, scalar) readonly buffer AddressArray { uint64_t a[]; };
-			layout(buffer_reference, scalar) buffer RefArray { uint64_t a[]; };
-			layout(buffer_reference, scalar) buffer InfoArray { uvec4 i[]; };
+			struct JobArray_t { cluster_job j[]; }; typealias JobArray = Ptr<JobArray_t>;
+			struct ClusterArray_t { cluster_record c[]; }; typealias ClusterArray = Ptr<ClusterArray_t>;
+			struct TLASArray_t { tlas_instance t[]; }; typealias TLASArray = Ptr<TLASArray_t>;
+			struct RangeArray_t { uvec2 r[]; }; typealias RangeArray = Ptr<RangeArray_t>;
+			struct AddressArray_t { uint64_t a[]; }; typealias AddressArray = Ptr<AddressArray_t>;
+			struct RefArray_t { uint64_t a[]; }; typealias RefArray = Ptr<RefArray_t>;
+			struct InfoArray_t { uvec4 i[]; }; typealias InfoArray = Ptr<InfoArray_t>;
 
 			vec3 transform_point(float m[12], vec3 p) {
 				return vec3(

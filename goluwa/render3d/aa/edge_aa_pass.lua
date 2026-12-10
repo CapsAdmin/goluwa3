@@ -60,8 +60,8 @@ return RenderPass.RegisterPass{
 			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("edge_data") .. [[
 
-			ivec2 size;
-			float exposure;
+			static ivec2 size;
+			static float exposure;
 
 			float get_brightness(ivec2 p) {
 				p = clamp(p, ivec2(0), size - 1);
@@ -113,8 +113,8 @@ return RenderPass.RegisterPass{
 				},
 			},
 			Shader = [[
-			const int MAX_SEARCH = ]] .. MAX_SEARCH .. [[;
-			ivec2 size;
+			static const int MAX_SEARCH = ]] .. MAX_SEARCH .. [[;
+			static ivec2 size;
 
 			vec2 get_edges(ivec2 q) {
 				if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) return vec2(0.0);
@@ -245,7 +245,7 @@ return RenderPass.RegisterPass{
 			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("blend_data") .. [[
 
-			ivec2 size;
+			static ivec2 size;
 
 			vec4 get_weights(ivec2 q) {
 				if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) return vec4(0.0);

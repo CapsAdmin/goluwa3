@@ -58,9 +58,9 @@ blur.GLSL = [[
 			g1.y * (g0.x * blur_read(tex, lod, vec2(p0.x, p1.y), exact) + g1.x * blur_read(tex, lod, vec2(p1.x, p1.y), exact));
 	}
 
-	const float BLUR_BSPLINE_NEAR_OFFSET = 0.1030534;
-	const float BLUR_BSPLINE_FAR_OFFSET = 1.0081967;
-	const float BLUR_BSPLINE_NEAR_WEIGHT = 0.6822917;
+	static const float BLUR_BSPLINE_NEAR_OFFSET = 0.1030534;
+	static const float BLUR_BSPLINE_FAR_OFFSET = 1.0081967;
+	static const float BLUR_BSPLINE_NEAR_WEIGHT = 0.6822917;
 
 	vec4 blur_upsample(sampler2D tex, float lod, ivec2 fine, vec2 exact) {
 		vec2 odd = vec2(fine & 1);

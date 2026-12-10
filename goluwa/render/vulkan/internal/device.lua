@@ -248,7 +248,7 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 	end
 
 	local fragment_barycentric_supported = table.has_value(finalExtensions, "VK_KHR_fragment_shader_barycentric")
-	local compute_derivatives_supported = table.has_value(finalExtensions, "VK_NV_compute_shader_derivatives")
+	local compute_derivatives_supported = table.has_value(finalExtensions, "VK_KHR_compute_shader_derivatives")
 
 	if fragment_barycentric_supported then
 		local barycentricFeatures = VkPhysicalDeviceFragmentShaderBarycentricFeaturesBox(

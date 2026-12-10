@@ -57,7 +57,7 @@ wind_debug.tracers = particles.Register{
 		return block
 	end,
 	declarations = wind_field.GetGLSL() .. post_source.GetPreExposureGLSL("particle_data") .. [[
-		const float WIND_TRACER_BOX = ]] .. string.format("%.1f", TRACER_BOX) .. [[;
+		static const float WIND_TRACER_BOX = ]] .. string.format("%.1f", TRACER_BOX) .. [[;
 	]],
 	spawn = [[
 		vec3 r = pcg3d_unorm(uvec3(index, generation, 29u));

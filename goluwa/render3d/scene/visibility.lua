@@ -26,9 +26,8 @@ local function get_pipeline()
 			return block
 		end,
 		CustomDeclarations = [[
-			#extension GL_EXT_ray_query : require
-			layout(set = 0, binding = 0) readonly buffer Rays { vec4 rays[]; };
-			layout(set = 0, binding = 1) buffer Results { uint results[]; };
+			[vk::binding(0, 0)] StructuredBuffer<vec4, Std430DataLayout> rays;
+			[vk::binding(1, 0)] RWStructuredBuffer<uint, Std430DataLayout> results;
 			layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
 		]],
 		Shader = [[

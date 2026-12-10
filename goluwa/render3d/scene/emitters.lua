@@ -191,8 +191,8 @@ do
 				uint flags;
 			};
 
-			layout(scalar, set = 0, binding = 4) readonly buffer EmitterSources { emitter_source sources[]; };
-			layout(scalar, set = 0, binding = 5) buffer EmitterWords { uint words[]; };
+			[vk::binding(4, 0)] StructuredBuffer<emitter_source, ScalarDataLayout> sources;
+			[vk::binding(5, 0)] RWStructuredBuffer<uint, ScalarDataLayout> words;
 
 			uint ordered_bits(float f) {
 				uint bits = floatBitsToUint(f);
@@ -794,9 +794,7 @@ function emitters.GetDeclarationGLSL(binding)
 	return (
 		[[
 
-		layout(set = 0, binding = %d) readonly buffer SceneEmitters {
-			uint emitter_words[];
-		};
+		[vk::binding(%d, 0)] StructuredBuffer<uint, Std430DataLayout> emitter_words;
 	]]
 	):format(binding)
 end

@@ -1,3 +1,4 @@
+local slang = import("goluwa/bindings/slang.lua")
 local ffi = require("ffi")
 local event = import("goluwa/event.lua")
 local Entity = import("goluwa/entities/entity.lua")
@@ -63,8 +64,8 @@ do
 		local columns, rows = definition.Columns, definition.Rows
 		return glsl_common.GetNoiseGLSL() .. string.format(
 				[[
-			const vec2 FLIPBOOK_GRID = vec2(%d.0, %d.0);
-			const float FLIPBOOK_FRAMES = %d.0;
+			static const vec2 FLIPBOOK_GRID = vec2(%d.0, %d.0);
+			static const float FLIPBOOK_FRAMES = %d.0;
 			#line 1 1
 			%s
 
@@ -247,9 +248,9 @@ do
 	end
 
 	function vfx.ParseError(message)
-		local line, text = message:match("ERROR: 1:(%d+): ([^\n]*)")
+		local source, line, text = slang.ParseError(message)
 
-		if not line then return message end
+		if source ~= "1" then return message end
 
 		return ("line %s: %s"):format(line, text)
 	end

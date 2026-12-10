@@ -99,9 +99,12 @@ return RenderPass.RegisterPass{
 				self.pipeline:Dispatch(cmd, 1, 1, 1, desc, self.dynamic_offsets)
 			end,
 			CustomDeclarations = [[
-			layout(std430, set = 0, binding = ]] .. BINDING_PROBE .. [[) buffer CameraMediumProbe {
-				uint probe_inside;
+			struct CameraMediumProbe {
+				uint m_probe_inside;
 			};
+[vk::binding(]] .. BINDING_PROBE .. [[, 0)] GLSLShaderStorageBuffer<CameraMediumProbe, Std430DataLayout> CameraMediumProbe_block;
+#define probe_inside CameraMediumProbe_block.m_probe_inside
+
 		]] .. (
 					optical_rays.RAY_QUERY and
 					scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) or

@@ -296,22 +296,22 @@ local lens_data_block = {
 	{"traced", "int"},
 }
 local RAY_GLSL = [[
-			const vec3 CHANNEL_WAVELENGTH = vec3(]] .. table.concat(eye_glare.CHANNEL_WAVELENGTH, ".0, ") .. [[.0);
-			const float DESIGN_WAVELENGTH = ]] .. string.format("%.1f", lens.DESIGN_WAVELENGTH) .. [[;
-			const float BAND_HALF_WIDTH = 20.0;
-			int surface_count;
-			int channel;
-			vec4 coating0;
-			vec4 coating1;
-			vec3 ray_p;
-			vec3 ray_d;
-			vec3 ray_n;
-			float transmission;
-			float clearance;
-			vec2 stop_q;
-			bool stop_seen;
-			bool alive;
-			float stop_radius;
+			static const vec3 CHANNEL_WAVELENGTH = vec3(]] .. table.concat(eye_glare.CHANNEL_WAVELENGTH, ".0, ") .. [[.0);
+			static const float DESIGN_WAVELENGTH = ]] .. string.format("%.1f", lens.DESIGN_WAVELENGTH) .. [[;
+			static const float BAND_HALF_WIDTH = 20.0;
+			static int surface_count;
+			static int channel;
+			static vec4 coating0;
+			static vec4 coating1;
+			static vec3 ray_p;
+			static vec3 ray_d;
+			static vec3 ray_n;
+			static float transmission;
+			static float clearance;
+			static vec2 stop_q;
+			static bool stop_seen;
+			static bool alive;
+			static float stop_radius;
 
 			vec4 surface_shape(int k) {
 				return texelFetch(surface_tex, ivec2(0, k - 1), 0);
@@ -499,12 +499,12 @@ local raster_block = {
 	end,
 }
 local trace_glsl = [[
-	const int GRID = ]] .. lens.TRACE_GRID .. [[;
-	const int MAX_GHOSTS = ]] .. lens.MAX_GHOSTS .. [[;
-	const int TRACE_SOURCES = ]] .. lens.TRACE_SOURCES .. [[;
-	const float TRACE_EXTENT = ]] .. string.format("%.3f", lens.TRACE_EXTENT) .. [[;
-	const float TRACE_MIN_RADIUS = ]] .. string.format("%.3f", lens.TRACE_MIN_RADIUS) .. [[;
-	const vec2 JITTER_SIGN = vec2(-1.0, -1.0);
+	static const int GRID = ]] .. lens.TRACE_GRID .. [[;
+	static const int MAX_GHOSTS = ]] .. lens.MAX_GHOSTS .. [[;
+	static const int TRACE_SOURCES = ]] .. lens.TRACE_SOURCES .. [[;
+	static const float TRACE_EXTENT = ]] .. string.format("%.3f", lens.TRACE_EXTENT) .. [[;
+	static const float TRACE_MIN_RADIUS = ]] .. string.format("%.3f", lens.TRACE_MIN_RADIUS) .. [[;
+	static const vec2 JITTER_SIGN = vec2(-1.0, -1.0);
 
 	bool ghost_is_traced(int source, float scale, float stop_pixels, int traced, float diffraction_order) {
 		return traced != 0 && diffraction_order < 0.5 && source < TRACE_SOURCES && abs(scale) * stop_pixels >= TRACE_MIN_RADIUS;
@@ -558,17 +558,17 @@ local function psf_pass(config)
 end
 
 local PSF_GLSL = [[
-	const int N = ]] .. eye_psf.GRID .. [[;
-	const uint LOG_N = ]] .. math.floor(math.log(eye_psf.GRID) / math.log(2) + 0.5) .. [[u;
-	const int THREADS = ]] .. PSF_THREADS .. [[;
-	const int ANGLES = ]] .. eye_psf.ANGLES .. [[;
-	const int RADII = ]] .. eye_psf.RADII .. [[;
-	const float LOG_MIN = ]] .. string.format("%.9f", math.log(eye_psf.MIN_DEGREES)) .. [[;
-	const float RING_STEP = ]] .. string.format(
+	static const int N = ]] .. eye_psf.GRID .. [[;
+	static const uint LOG_N = ]] .. math.floor(math.log(eye_psf.GRID) / math.log(2) + 0.5) .. [[u;
+	static const int THREADS = ]] .. PSF_THREADS .. [[;
+	static const int ANGLES = ]] .. eye_psf.ANGLES .. [[;
+	static const int RADII = ]] .. eye_psf.RADII .. [[;
+	static const float LOG_MIN = ]] .. string.format("%.9f", math.log(eye_psf.MIN_DEGREES)) .. [[;
+	static const float RING_STEP = ]] .. string.format(
 		"%.9f",
 		(math.log(eye_psf.GetMaxDegrees()) - math.log(eye_psf.MIN_DEGREES)) / eye_psf.RADII
 	) .. [[;
-	const float DEGREES_PER_TEXEL = ]] .. string.format("%.12f", eye_psf.GetDegreesPerTexel()) .. [[;
+	static const float DEGREES_PER_TEXEL = ]] .. string.format("%.12f", eye_psf.GetDegreesPerTexel()) .. [[;
 ]]
 
 local function fft_pass(name, columns)
@@ -592,8 +592,8 @@ local function fft_pass(name, columns)
 			},
 		},
 		Shader = [[
-									const bool COLUMNS = ]] .. tostring(columns) .. [[;
-			shared vec2 data[]] .. eye_psf.GRID .. [[];
+									static const bool COLUMNS = ]] .. tostring(columns) .. [[;
+			groupshared vec2 data[]] .. eye_psf.GRID .. [[];
 		]] .. PSF_GLSL .. [[
 			void main() {
 				int line = int(gl_WorkGroupID.x);
@@ -685,11 +685,11 @@ lens_flare.psf_passes = {
 			},
 		},
 		Shader = [[
-												const ivec2 SIZE = ivec2(]] .. lens.VIGNETTE_FIELDS .. [[, ]] .. lens.VIGNETTE_APERTURES .. [[);
-			const int GRID = 24;
-			const float EXTENT = 1.6;
+												static const ivec2 SIZE = ivec2(]] .. lens.VIGNETTE_FIELDS .. [[, ]] .. lens.VIGNETTE_APERTURES .. [[);
+			static const int GRID = 24;
+			static const float EXTENT = 1.6;
 		]] .. lens.GetGLSL("vignette_data") .. RAY_GLSL .. [[
-			float slope;
+			static float slope;
 
 			void start_ray(vec2 entrance) {
 				ray_p = vec3(entrance - vec2(slope, 0.0), -1.0);
@@ -836,7 +836,7 @@ lens_flare.psf_passes = {
 		},
 		SampledImages = {{Name = "primitives", GetTexture = psf_texture("primitives")}},
 		Shader = [[
-									const int PER_ROW = ]] .. PRIMITIVES_PER_ROW .. [[;
+									static const int PER_ROW = ]] .. PRIMITIVES_PER_ROW .. [[;
 		]] .. PSF_GLSL .. [[
 			void main() {
 				int index = int(gl_WorkGroupID.x);
@@ -954,8 +954,8 @@ lens_flare.psf_passes = {
 			},
 		},
 		Shader = [[
-												const float PREFILTER_DEGREES = ]] .. string.format("%.6f", lens.STAR_PREFILTER_DEGREES) .. [[;
-			shared float prefix[]] .. (
+												static const float PREFILTER_DEGREES = ]] .. string.format("%.6f", lens.STAR_PREFILTER_DEGREES) .. [[;
+			groupshared float prefix[]] .. (
 				eye_psf.ANGLES + 1
 			) .. [[];
 		]] .. PSF_GLSL .. [[
@@ -1024,18 +1024,18 @@ lens_flare.psf_passes = {
 			},
 		},
 		Shader = [[
-												const int ENTRIES = ]] .. STAR_SPREAD_ENTRIES .. [[;
-			const float SPREAD_LOG_MIN = ]] .. string.format("%.9f", math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
-			const float SPREAD_LOG_RANGE = ]] .. string.format("%.9f", math.log(STAR_SPREAD_MAX_DEGREES) - math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
-			const float ANCHOR = ]] .. string.format("%.6f", lens.GetStarAnchorDegrees()) .. [[;
-			const float TEXEL_RADIANS = ]] .. string.format("%.12e", math.rad(eye_psf.GetDegreesPerTexel())) .. [[;
-			const vec3 CHANNEL_RATIO = vec3(]] .. string.format(
+												static const int ENTRIES = ]] .. STAR_SPREAD_ENTRIES .. [[;
+			static const float SPREAD_LOG_MIN = ]] .. string.format("%.9f", math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
+			static const float SPREAD_LOG_RANGE = ]] .. string.format("%.9f", math.log(STAR_SPREAD_MAX_DEGREES) - math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
+			static const float ANCHOR = ]] .. string.format("%.6f", lens.GetStarAnchorDegrees()) .. [[;
+			static const float TEXEL_RADIANS = ]] .. string.format("%.12e", math.rad(eye_psf.GetDegreesPerTexel())) .. [[;
+			static const vec3 CHANNEL_RATIO = vec3(]] .. string.format(
 				"%.6f, %.6f, %.6f",
 				eye_glare.CHANNEL_WAVELENGTH[1] / eye_glare.REFERENCE_WAVELENGTH,
 				eye_glare.CHANNEL_WAVELENGTH[2] / eye_glare.REFERENCE_WAVELENGTH,
 				eye_glare.CHANNEL_WAVELENGTH[3] / eye_glare.REFERENCE_WAVELENGTH
 			) .. [[);
-			shared float total;
+			groupshared float total;
 		]] .. PSF_GLSL .. [[
 			float ring_mean(float degrees) {
 				float ring = (log(degrees) - LOG_MIN) / RING_STEP - 0.5;
@@ -1150,14 +1150,14 @@ lens_flare.bloom_passes = {
 			self.pipeline:Dispatch(cmd, 1, 1, 1, desc, self.dynamic_offsets)
 		end,
 		Shader = [[
-															const int MAX_GAUSSIANS = ]] .. BLOOM_MAX_GAUSSIANS .. [[;
-			const int STEPS = 24;
-			const float MIN_PIXELS = ]] .. string.format("%.3f", BLOOM_MIN_PIXELS) .. [[;
-			const float REFERENCE_MM = ]] .. string.format("%.3f", eye_psf.PUPIL_DIAMETER * 1000) .. [[;
-			const float SPREAD_LOG_MIN = ]] .. string.format("%.6f", math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
-			const float SPREAD_LOG_RANGE = ]] .. string.format("%.6f", math.log(STAR_SPREAD_MAX_DEGREES) - math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
-			const vec3 CHANNEL_WAVELENGTH = vec3(]] .. table.concat(eye_glare.CHANNEL_WAVELENGTH, ".0, ") .. [[.0);
-			const float SMEAR_CORRELATION = ]] .. string.format("%.9f", lens.SMEAR_CORRELATION) .. [[;
+															static const int MAX_GAUSSIANS = ]] .. BLOOM_MAX_GAUSSIANS .. [[;
+			static const int STEPS = 24;
+			static const float MIN_PIXELS = ]] .. string.format("%.3f", BLOOM_MIN_PIXELS) .. [[;
+			static const float REFERENCE_MM = ]] .. string.format("%.3f", eye_psf.PUPIL_DIAMETER * 1000) .. [[;
+			static const float SPREAD_LOG_MIN = ]] .. string.format("%.6f", math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
+			static const float SPREAD_LOG_RANGE = ]] .. string.format("%.6f", math.log(STAR_SPREAD_MAX_DEGREES) - math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
+			static const vec3 CHANNEL_WAVELENGTH = vec3(]] .. table.concat(eye_glare.CHANNEL_WAVELENGTH, ".0, ") .. [[.0);
+			static const float SMEAR_CORRELATION = ]] .. string.format("%.9f", lens.SMEAR_CORRELATION) .. [[;
 		]] .. exposure_model.GetCameraSettingsGLSL("bloom_lens") .. lens.GetGLSL("bloom_lens") .. [[
 			vec3 spread_at(sampler2D tex, float degrees) {
 				float t = (log(degrees) - SPREAD_LOG_MIN) / SPREAD_LOG_RANGE;
@@ -1320,14 +1320,14 @@ lens_flare.passes = {
 		},
 		Block = {{"unused", "int"}},
 		Shader = [[
-																					const int SOURCES = ]] .. SOURCES .. [[;
-			const int THREADS = ]] .. SELECT_THREADS .. [[;
-			const int BINS = ]] .. SOURCE_BINS .. [[;
-			shared uint histogram[BINS];
-			shared int threshold_bin;
-			shared uint count;
-			shared vec4 found_position[SOURCES];
-			shared vec4 found_energy[SOURCES];
+																					static const int SOURCES = ]] .. SOURCES .. [[;
+			static const int THREADS = ]] .. SELECT_THREADS .. [[;
+			static const int BINS = ]] .. SOURCE_BINS .. [[;
+			groupshared uint histogram[BINS];
+			groupshared int threshold_bin;
+			groupshared uint count;
+			groupshared vec4 found_position[SOURCES];
+			groupshared vec4 found_energy[SOURCES];
 		]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			int source_bin(float exposed) {
 				if (exposed <= 0.0) return -1;
@@ -1484,10 +1484,10 @@ lens_flare.passes = {
 			self.pipeline:Dispatch(cmd, 1, 1, 1, desc, self.dynamic_offsets)
 		end,
 		Shader = [[
-																					const int SOURCES = ]] .. SOURCES .. [[;
-			const int THREADS = ]] .. SELECT_THREADS .. [[;
-			const float VISIBLE_IRRADIANCE = ]] .. string.format("%.6f", VISIBLE_IRRADIANCE) .. [[;
-			shared uint count;
+																					static const int SOURCES = ]] .. SOURCES .. [[;
+			static const int THREADS = ]] .. SELECT_THREADS .. [[;
+			static const float VISIBLE_IRRADIANCE = ]] .. string.format("%.6f", VISIBLE_IRRADIANCE) .. [[;
+			groupshared uint count;
 		]] .. post_source.GetPreExposureFromExposureGLSL() .. exposure_model.GetCameraSettingsGLSL("instance_data") .. lens.GetGLSL("instance_data") .. trace_glsl .. [[
 			void main() {
 				int id = int(gl_LocalInvocationIndex);
@@ -1669,7 +1669,7 @@ lens_flare.passes = {
 			},
 		},
 		Shader = [[
-																											const float WARP_ENTRIES = ]] .. lens.WARP_ENTRIES .. [[.0;
+																											static const float WARP_ENTRIES = ]] .. lens.WARP_ENTRIES .. [[.0;
 		]] .. exposure_model.GetCameraSettingsGLSL("trace_data") .. lens.GetGLSL("trace_data") .. trace_glsl .. [[
 		]] .. RAY_GLSL .. [[
 
@@ -1752,11 +1752,11 @@ lens_flare.passes = {
 			},
 			UniformBuffers = {raster_block},
 			Shader = [[
-				const int GRID = ]] .. lens.TRACE_GRID .. [[;
-				const int MAX_GHOSTS = ]] .. lens.MAX_GHOSTS .. [[;
-				const float TRACE_EXTENT = ]] .. string.format("%.3f", lens.TRACE_EXTENT) .. [[;
-				const float MIN_CELL_PIXELS = ]] .. string.format("%.3f", MIN_CELL_PIXELS) .. [[;
-				const ivec2 CORNERS[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
+				static const int GRID = ]] .. lens.TRACE_GRID .. [[;
+				static const int MAX_GHOSTS = ]] .. lens.MAX_GHOSTS .. [[;
+				static const float TRACE_EXTENT = ]] .. string.format("%.3f", lens.TRACE_EXTENT) .. [[;
+				static const float MIN_CELL_PIXELS = ]] .. string.format("%.3f", MIN_CELL_PIXELS) .. [[;
+				static const ivec2 CORNERS[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
 
 				vec4 traced_vertex(ivec2 g) {
 					return texelFetch(TEXTURE(raster_data.position_tex), ivec2(g.x + g.y * GRID, gl_InstanceIndex), 0);

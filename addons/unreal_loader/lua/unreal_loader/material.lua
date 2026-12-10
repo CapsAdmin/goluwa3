@@ -187,7 +187,7 @@ local BAKE_PIXEL_INPUTS = [[
 
 local function bake_shader(program, params, final)
 	local out = {
-		"ivec2 out_size;\nvec2 ue_uv0;\n#define UE_UV(k) vec4(ue_uv0, 0.0, 0.0)\n" .. BAKE_PIXEL_INPUTS,
+		"static ivec2 out_size;\nstatic vec2 ue_uv0;\n#define UE_UV(k) vec4(ue_uv0, 0.0, 0.0)\n" .. BAKE_PIXEL_INPUTS,
 	}
 
 	if params[1] then

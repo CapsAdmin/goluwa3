@@ -120,9 +120,10 @@ do
 
 		return (
 			[[
-				layout(scalar, binding = %d) uniform VertexAnimation_t {
+				struct VertexAnimation_t {
 			%s
-				} vertex_animation;
+				};
+[vk::binding(%d, 0)] ConstantBuffer<VertexAnimation_t> vertex_animation;
 		]]
 		):format(binding_index, table.concat(fields, "\n"))
 	end
@@ -296,8 +297,8 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				vec3 tip;
 			};
 
-			layout(buffer_reference, scalar) readonly buffer VegetationPushers { vec4 p[]; };
-			layout(buffer_reference, scalar) readonly buffer PreviousPositions { float p[]; };
+			struct VegetationPushers_t { vec4 p[]; }; typealias VegetationPushers = Ptr<VegetationPushers_t>;
+			struct PreviousPositions_t { float p[]; }; typealias PreviousPositions = Ptr<PreviousPositions_t>;
 
 			vec3 get_previous_local_position(vec3 position, uint index) {
 				uvec2 address = uvec2(uint(vertex_animation.PreviousPositionsLow), uint(vertex_animation.PreviousPositionsHigh));
@@ -589,7 +590,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				#endif
 			}
 
-			layout(buffer_reference, scalar) readonly buffer DeformVertexData { float v[]; };
+			struct DeformVertexData_t { float v[]; }; typealias DeformVertexData = Ptr<DeformVertexData_t>;
 			]] .. snow_ridges.GetGLSL() .. [[
 
 			]] .. vertex_layout.BuildGlslAccessors("deform_vertex", "DeformVertexData") .. [[

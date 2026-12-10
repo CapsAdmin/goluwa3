@@ -115,14 +115,14 @@ return RenderPass.RegisterPass{
 			Shader = [[
 ]] .. glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureGLSL("dof_data") .. exposure_model.GetCameraSettingsGLSL("dof_data") .. lens.GetGLSL("dof_data") .. screen_reconstruct.GetViewDepthGLSL("dof_data") .. [[
 
-			const int SAMPLES = ]] .. SAMPLES .. [[;
+			static const int SAMPLES = ]] .. SAMPLES .. [[;
 
-			ivec2 size;
-			vec2 depth_scale;
-			float coc_scale;
-			float aperture;
-			float pixels_per_mm;
-			float exposure;
+			static ivec2 size;
+			static vec2 depth_scale;
+			static float coc_scale;
+			static float aperture;
+			static float pixels_per_mm;
+			static float exposure;
 
 			vec3 compress_rgb(vec3 c) {
 				c *= exposure;

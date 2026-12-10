@@ -163,8 +163,8 @@ local HISTOGRAM_IMAGES = {
 local HISTOGRAM_DECLARATIONS = [[
 ]]
 local HISTOGRAM_SHADER = [[
-	const uint LBASE = 10u;
-	shared uint scd_buffer[256 * 10];
+	static const uint LBASE = 10u;
+	groupshared uint scd_buffer[256 * 10];
 
 	void main() {
 		uint local_index = gl_LocalInvocationIndex;
@@ -216,13 +216,13 @@ local DIVERGENCE_IMAGES = {
 local DIVERGENCE_DECLARATIONS = [[
 ]]
 local DIVERGENCE_SHADER = [[
-	const float FACTOR = 1000000.0;
-	const uint WHERE_TO_STOP = 3u * 9u - 1u;
-	const float KERNEL[6] = float[6](0.0088122291, 0.027143577, 0.065114059, 0.12164907, 0.17699835, 0.20056541);
-	shared float source_histogram[256];
-	shared float filtered_histogram[256];
-	shared float temp_buffer[256];
-	shared vec2 temp_buffer2[256];
+	static const float FACTOR = 1000000.0;
+	static const uint WHERE_TO_STOP = 3u * 9u - 1u;
+	static const float KERNEL[6] = float[6](0.0088122291, 0.027143577, 0.065114059, 0.12164907, 0.17699835, 0.20056541);
+	groupshared float source_histogram[256];
+	groupshared float filtered_histogram[256];
+	groupshared float temp_buffer[256];
+	groupshared vec2 temp_buffer2[256];
 
 	void main() {
 		int local_index = int(gl_LocalInvocationIndex);
@@ -317,13 +317,13 @@ local SEARCH_IMAGES = {
 local SEARCH_DECLARATIONS = [[
 ]]
 local SEARCH_SHADER = COMMON_GLSL .. [[
-	const int COMPARE_SIZE = 8;
-	const int SEARCH_RADIUS = 8;
-	const int SEARCH_BUFFER_WIDTH = (COMPARE_SIZE + SEARCH_RADIUS * 2) / 4;
-	const int SEARCH_BUFFER_HEIGHT = COMPARE_SIZE + SEARCH_RADIUS * 2;
-	shared uint pixels[COMPARE_SIZE][COMPARE_SIZE / 4];
-	shared uint search_buffer[SEARCH_BUFFER_HEIGHT * SEARCH_BUFFER_WIDTH];
-	shared uint reduction[64];
+	static const int COMPARE_SIZE = 8;
+	static const int SEARCH_RADIUS = 8;
+	static const int SEARCH_BUFFER_WIDTH = (COMPARE_SIZE + SEARCH_RADIUS * 2) / 4;
+	static const int SEARCH_BUFFER_HEIGHT = COMPARE_SIZE + SEARCH_RADIUS * 2;
+	groupshared uint pixels[COMPARE_SIZE][COMPARE_SIZE / 4];
+	groupshared uint search_buffer[SEARCH_BUFFER_HEIGHT * SEARCH_BUFFER_WIDTH];
+	groupshared uint reduction[64];
 
 	uint encode_search_coord(ivec2 coord) {
 		uvec2 a = uvec2(abs(coord - 8));
@@ -475,9 +475,9 @@ local SCALE_IMAGES = {
 local SCALE_DECLARATIONS = [[
 ]]
 local SCALE_SHADER = COMMON_GLSL .. [[
-	shared ivec2 nearest_vectors[4][4][4];
-	shared uint local_region[4][4][4];
-	shared uint sads[4][4][4];
+	groupshared ivec2 nearest_vectors[4][4][4];
+	groupshared uint local_region[4][4][4];
+	groupshared uint sads[4][4][4];
 
 	void main() {
 		ivec3 gid = ivec3(gl_GlobalInvocationID);

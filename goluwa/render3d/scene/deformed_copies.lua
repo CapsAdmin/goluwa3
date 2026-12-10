@@ -172,26 +172,24 @@ local function get_pipeline()
 			return block
 		end,
 		Shader = [[
-			layout(buffer_reference, scalar) readonly buffer BendSource { float v[]; };
-			layout(buffer_reference, scalar) buffer BendDestination { float v[]; };
+			struct BendSource_t { float v[]; }; typealias BendSource = Ptr<BendSource_t>;
+			struct BendDestination_t { float v[]; }; typealias BendDestination = Ptr<BendDestination_t>;
 			]] .. BEND_POOL_GLSL .. [[
-			layout(buffer_reference, scalar) readonly buffer BendPools { bend_pool p[]; };
-			layout(buffer_reference, scalar) readonly buffer BendSlots { bend_slot s[]; };
-			layout(buffer_reference, scalar) readonly buffer BendRemap { uint r[]; };
+			struct BendPools_t { bend_pool p[]; }; typealias BendPools = Ptr<BendPools_t>;
+			struct BendSlots_t { bend_slot s[]; }; typealias BendSlots = Ptr<BendSlots_t>;
+			struct BendRemap_t { uint r[]; }; typealias BendRemap = Ptr<BendRemap_t>;
 			struct BendJob {
 				uint pool;
 				uint group_start;
 				uint cluster_start;
 				uint copy_start;
 			};
-			layout(scalar, set = 0, binding = 0) readonly buffer BendJobs {
-				BendJob jobs[];
-			};
+			[vk::binding(0, 0)] StructuredBuffer<BendJob, ScalarDataLayout> jobs;
 
 			]] .. vertex_layout.BuildGlslAccessors("bend_source", "BendSource") .. [[
 
-			bend_pool_animation vertex_animation;
-			mat4 bend_world;
+			static bend_pool_animation vertex_animation;
+			static mat4 bend_world;
 
 			]] .. deformation.BuildGlsl("bend_world", "compute.camera_position.xyz", "compute.pixel_scale") .. [[
 
@@ -358,9 +356,9 @@ function deformed_copies.GetAssignGLSL(pools_binding, slots_binding, counters_bi
 	return [[
 ]] .. BEND_POOL_GLSL .. [[
 
-		layout(scalar, set = 0, binding = ]] .. pools_binding .. [[) readonly buffer BendPools { bend_pool bend_pools[]; };
-		layout(scalar, set = 0, binding = ]] .. slots_binding .. [[) buffer BendSlots { bend_slot bend_slots[]; };
-		layout(std430, set = 0, binding = ]] .. counters_binding .. [[) buffer BendCounters { uint bend_counters[]; };
+		[vk::binding(]] .. pools_binding .. [[, 0)] StructuredBuffer<bend_pool, ScalarDataLayout> bend_pools;
+		[vk::binding(]] .. slots_binding .. [[, 0)] RWStructuredBuffer<bend_slot, ScalarDataLayout> bend_slots;
+		[vk::binding(]] .. counters_binding .. [[, 0)] RWStructuredBuffer<uint, Std430DataLayout> bend_counters;
 
 		uint64_t bend_assign(uint pool, float distance_to_camera, in float m[12], float pixel_scale, float max_range, bool pushing, uint ring) {
 			if (pool == 0u) return 0ul;

@@ -75,7 +75,7 @@ SurfaceProgramResult surface_program_eval(vec2 uv) {
 	end
 
 	out[#out + 1] = [[
-layout(buffer_reference, scalar) readonly buffer SurfaceProgramParams { vec4 v[]; };
+struct SurfaceProgramParams_t { vec4 v[]; }; typealias SurfaceProgramParams = Ptr<SurfaceProgramParams_t>;
 
 vec4 sp_param(int i) {
 	return SurfaceProgramParams(packUint2x32(uvec2(uint(aux_model.SurfaceProgramParamsLow), uint(aux_model.SurfaceProgramParamsHigh)))).v[i];
@@ -102,8 +102,8 @@ vec2 sp_uv(vec2 uv, int k) {
 	out[#out + 1] = source
 	out[#out + 1] = [[
 
-SurfaceProgramResult surface_program_cache;
-vec2 surface_program_cache_uv = vec2(-1e30);
+static SurfaceProgramResult surface_program_cache;
+static vec2 surface_program_cache_uv = vec2(-1e30);
 
 bool surface_program_active() {
 	return true;

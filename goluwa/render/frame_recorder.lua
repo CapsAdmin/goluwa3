@@ -35,11 +35,11 @@ local uint64_ptr = ffi.typeof("uint64_t *")
 local float_ptr = ffi.typeof("float *")
 local BufferCopy = ffi.typeof("$[1]", import("goluwa/bindings/vk.lua").VkBufferCopy)
 local COMMON = [[
-	layout(buffer_reference, scalar) buffer FrameWords { uint w[]; };
-	layout(buffer_reference, scalar) readonly buffer FrameAddresses { uint64_t a[]; };
+	struct FrameWords_t { uint w[]; }; typealias FrameWords = Ptr<FrameWords_t>;
+	struct FrameAddresses_t { uint64_t a[]; }; typealias FrameAddresses = Ptr<FrameAddresses_t>;
 	struct ChannelInfo { uint64_t frames; int width; int height; int words_per_row; int format; int count; int pad; };
-	layout(buffer_reference, scalar) readonly buffer ChannelInfos { ChannelInfo c[]; };
-	layout(buffer_reference, scalar) readonly buffer FrameMetas { vec4 m[]; };
+	struct ChannelInfos_t { ChannelInfo c[]; }; typealias ChannelInfos = Ptr<ChannelInfos_t>;
+	struct FrameMetas_t { vec4 m[]; }; typealias FrameMetas = Ptr<FrameMetas_t>;
 
 	float luma(vec4 v) { return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722)); }
 	vec3 recorder_to_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045))); }
@@ -667,7 +667,7 @@ do
 		local defines = {}
 
 		for i, channel in ipairs(clip.channels) do
-			defines[i] = "const int " .. channel.name .. " = " .. (i - 1) .. ";"
+			defines[i] = "static const int " .. channel.name .. " = " .. (i - 1) .. ";"
 		end
 
 		local key = table.concat(defines, "\n") .. "\n" .. glsl
@@ -1488,7 +1488,7 @@ function Clip:SaveVideo(name, path, opt)
 	local env
 
 	if jit.os == "Linux" then
-		-- the library path the engine runs with (nix vulkan and glslang) breaks system binaries
+		-- the library path the engine runs with (nix vulkan and slang) breaks system binaries
 		env = process.get_environment()
 		env.LD_LIBRARY_PATH = nil
 	end

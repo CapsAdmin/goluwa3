@@ -170,8 +170,8 @@ local function get_foam_pipeline_name(cascade)
 end
 
 local FFT_COMMON_GLSL = [[
-	const uint FFT_N = 256u;
-	shared vec2 fft_buf[2][256];
+	static const uint FFT_N = 256u;
+	groupshared vec2 fft_buf[2][256];
 
 	vec2 fft_mul(vec2 a, vec2 b) {
 		return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
@@ -265,7 +265,7 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 			CustomDeclarations = [[
 																			]] .. FFT_COMMON_GLSL,
 			Shader = [[
-				const float TILE_SIZE = ]] .. fft_cascade.size .. [[;
+				static const float TILE_SIZE = ]] .. fft_cascade.size .. [[;
 
 				vec2 times_i(vec2 a) {
 					return vec2(-a.y, a.x);
@@ -429,12 +429,12 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 	end
 
 	local field_surface_glsl = [[
-		const float FIELD_TURN_STEP = 0.5235988;
-		const float SHELTER_DAMPING = 0.85;
-		const float SURF_FOAM = 1.2;
-		const float SURF_TAKEOVER = ]] .. surf.TAKEOVER .. [[;
-		const float SWASH_DRY_RATE = 0.02;
-		const float SWASH_LEVEL_BIAS = ]] .. SWASH_LEVEL_BIAS .. [[;
+		static const float FIELD_TURN_STEP = 0.5235988;
+		static const float SHELTER_DAMPING = 0.85;
+		static const float SURF_FOAM = 1.2;
+		static const float SURF_TAKEOVER = ]] .. surf.TAKEOVER .. [[;
+		static const float SWASH_DRY_RATE = 0.02;
+		static const float SWASH_LEVEL_BIAS = ]] .. SWASH_LEVEL_BIAS .. [[;
 
 		void fft_surface_turned(vec2 world_xz, float choppiness, float turn, out float height, out vec2 slope, out float jacobian) {
 			vec2 axis = vec2(cos(turn), sin(turn));
@@ -519,13 +519,13 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 				},
 			},
 			Shader = ocean_fft.GetGLSL("wave_block", math.min(cascade.fft_count, 2)) .. [[
-				const float WAVE_TEX_WORLD_HALF = ]] .. cascade.world_half .. [[;
-				const float FOAM_BIAS = ]] .. FOAM_BIAS .. [[;
-				const float FOAM_WEIGHT = ]] .. cascade.foam_weight .. [[;
-				const float FOAM_GAIN = ]] .. FOAM_GAIN .. [[;
-				const float FOAM_DECAY = ]] .. FOAM_DECAY .. [[;
-				const float FOAM_ADD = ]] .. FOAM_ADD .. [[;
-				const float FOAM_SPREAD = ]] .. FOAM_SPREAD .. [[;
+				static const float WAVE_TEX_WORLD_HALF = ]] .. cascade.world_half .. [[;
+				static const float FOAM_BIAS = ]] .. FOAM_BIAS .. [[;
+				static const float FOAM_WEIGHT = ]] .. cascade.foam_weight .. [[;
+				static const float FOAM_GAIN = ]] .. FOAM_GAIN .. [[;
+				static const float FOAM_DECAY = ]] .. FOAM_DECAY .. [[;
+				static const float FOAM_ADD = ]] .. FOAM_ADD .. [[;
+				static const float FOAM_SPREAD = ]] .. FOAM_SPREAD .. [[;
 				]] .. glsl_common.GetNoiseGLSL() .. water_field.GetGLSL("wave_block") .. surf.GetGLSL("wave_block") .. field_surface_glsl .. [[
 
 				void main() {
@@ -598,10 +598,10 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 				},
 			},
 			Shader = ocean_fft.GetGLSL("wave_block", cascade.fft_count) .. [[
-				const float WAVE_TEX_WORLD_HALF = ]] .. cascade.world_half .. [[;
-				const float FOAM_BIAS = ]] .. FOAM_BIAS .. [[;
-				const float FOAM_WEIGHT = ]] .. cascade.foam_weight .. [[;
-				const float FOAM_GAIN = ]] .. FOAM_GAIN .. [[;
+				static const float WAVE_TEX_WORLD_HALF = ]] .. cascade.world_half .. [[;
+				static const float FOAM_BIAS = ]] .. FOAM_BIAS .. [[;
+				static const float FOAM_WEIGHT = ]] .. cascade.foam_weight .. [[;
+				static const float FOAM_GAIN = ]] .. FOAM_GAIN .. [[;
 				]] .. glsl_common.GetNoiseGLSL() .. water_field.GetGLSL("wave_block") .. surf.GetGLSL("wave_block") .. field_surface_glsl .. [[
 
 				void main() {
@@ -896,8 +896,8 @@ list.insert(
 			RAY_QUERY and scene_hits.GetRadianceCacheUniformBuffer() or nil,
 		},
 		Shader = medium_common.GetGLSL() .. [[
-			ivec2 water_pixel;
-			vec2 in_uv;
+			static ivec2 water_pixel;
+			static vec2 in_uv;
 
 			void set_color(vec4 color) {
 				imageStore(out_color, water_pixel, color);
@@ -908,20 +908,20 @@ list.insert(
 			}
 			]] .. post_source.GetPreExposureGLSL("water_data") .. [[
 
-			const int WATER_CAUSTICS = 1;
-			const int WATER_SHAFTS = 2;
-			const int WATER_RIPPLES = 4;
-			const int WATER_LIGHTS = 8;
-			const int WATER_REFLECTION_TRACE = 16;
-			const int WATER_SHORE_FOAM = 32;
-			const int WATER_INSCATTER = 64;
-			const int WATER_REFRACTION = 128;
-			const int WATER_SUN_SHADOWS = 256;
-			const int WATER_SHAFT_CAUSTICS = 512;
-			const int WATER_AMBIENT_GI = 1024;
-			const int WATER_WAVES = 2048;
-			const int WATER_ROUGHNESS = 4096;
-			const int WATER_UNIFORM_ROUGHNESS = 8192;
+			static const int WATER_CAUSTICS = 1;
+			static const int WATER_SHAFTS = 2;
+			static const int WATER_RIPPLES = 4;
+			static const int WATER_LIGHTS = 8;
+			static const int WATER_REFLECTION_TRACE = 16;
+			static const int WATER_SHORE_FOAM = 32;
+			static const int WATER_INSCATTER = 64;
+			static const int WATER_REFRACTION = 128;
+			static const int WATER_SUN_SHADOWS = 256;
+			static const int WATER_SHAFT_CAUSTICS = 512;
+			static const int WATER_AMBIENT_GI = 1024;
+			static const int WATER_WAVES = 2048;
+			static const int WATER_ROUGHNESS = 4096;
+			static const int WATER_UNIFORM_ROUGHNESS = 8192;
 
 			bool water_feature(int bit) {
 				return (water_data.features & bit) != 0;
@@ -932,9 +932,9 @@ list.insert(
 				return texture(TEXTURE(water_data.scene_tex), uv).rgb / get_pre_exposure();
 			}
 
-			float water_rt_share = 0.0;
+			static float water_rt_share = 0.0;
 
-			float waterline = 0.0;
+			static float waterline = 0.0;
 
 			void set_scene_color(vec3 color, float alpha) {
 				color *= 1.0 + waterline * 1.5;
@@ -942,17 +942,17 @@ list.insert(
 			}
 
 			#define WATER_NEAR_PLANE (0.1 * water_data.view_scale)
-			const float WATER_MAX_SLOPE = 1.5;
-			const float WATER_MULTIPLE_SCATTERING = 0.5;
-			const float WATER_CREST_GLOW = 20.0;
+			static const float WATER_MAX_SLOPE = 1.5;
+			static const float WATER_MULTIPLE_SCATTERING = 0.5;
+			static const float WATER_CREST_GLOW = 20.0;
 			float water_particle_backscatter(float g) {
 				if (abs(g) < 1e-3) return 0.5;
 				return (1.0 - g) / (2.0 * g) * ((1.0 + g) / sqrt(1.0 + g * g) - 1.0);
 			}
-			const int WAVE_CASCADES = ]] .. #WAVE_CASCADES .. [[;
-			const float WAVE_TEXELS_PER_WAVELENGTH = ]] .. water.WAVE_TEXELS_PER_WAVELENGTH .. [[;
-			const float WATER_OPEN_DEPTH = 2000.0;
-			const float WATER_SCREENSPACE_DISTANCE = 20000.0;
+			static const int WAVE_CASCADES = ]] .. #WAVE_CASCADES .. [[;
+			static const float WAVE_TEXELS_PER_WAVELENGTH = ]] .. water.WAVE_TEXELS_PER_WAVELENGTH .. [[;
+			static const float WATER_OPEN_DEPTH = 2000.0;
+			static const float WATER_SCREENSPACE_DISTANCE = 20000.0;
 
 			]] .. gbuffer_layout.GetDecodeGLSL("water_data") .. [[
 			]] .. screen_reconstruct.GetWorldPosFromUVGLSL("water_data") .. [[
@@ -1106,7 +1106,7 @@ list.insert(
 				return water_data.ocean_level - planet_drop(world_xz) + get_wave_data(world_xz, 0.0, variance).r;
 			}
 
-			const float OCEAN_RIPPLE_UPWIND_SHARE = 0.1;
+			static const float OCEAN_RIPPLE_UPWIND_SHARE = 0.1;
 
 			float sea_noise(vec2 p, float seed) {
 				return value_noise2(p + vec2(seed * 31.7, seed * 17.3));
@@ -1129,7 +1129,7 @@ list.insert(
 				return vec4(rough, gust, slick, streak);
 			}
 
-			vec4 sea_state = vec4(1.0, 0.5, 0.0, 0.0);
+			static vec4 sea_state = vec4(1.0, 0.5, 0.0, 0.0);
 
 			float add_detail_ripples(vec2 p, float footprint, float rough, inout vec2 grad, inout vec3 hess) {
 				vec4 info = water_data.detail_info;
@@ -1420,7 +1420,7 @@ list.insert(
 				return w;
 			}
 
-			const float VOLUME_EDGE_BLEND = 12.0;
+			static const float VOLUME_EDGE_BLEND = 12.0;
 
 			Water mix_water(Water a, Water b, float t) {
 				Water w = b;
@@ -1480,8 +1480,8 @@ list.insert(
 			}
 
 			#define WATER_LIGHT_RANGE (40.0 * water_data.view_scale)
-			const int WATER_LIGHT_SAMPLES = 4;
-			const int WATER_LIGHT_MAX_PER_SAMPLE = 6;
+			static const int WATER_LIGHT_SAMPLES = 4;
+			static const int WATER_LIGHT_MAX_PER_SAMPLE = 6;
 
 			vec3 get_caustic(Water w, vec3 world_pos, float footprint, int newton_steps, float fade, bool detail);
 
@@ -1578,7 +1578,7 @@ list.insert(
 
 			]] .. caustics.GetCoverageGLSL("water_data") .. [[
 
-			const float WET_DARKENING = 0.65;
+			static const float WET_DARKENING = 0.65;
 
 			vec3 relight_submerged(Water w, vec2 uv, vec3 scene_color, vec3 world_pos, vec3 caustic) {
 				float depth = w.surface_y - world_pos.y;
@@ -1599,7 +1599,7 @@ list.insert(
 				return (direct * (water_data.sun_tinted != 0 ? vec3(1.0) : sun_path) * (sun_transmission * caustic) + rest * (water_data.gi_tinted != 0 ? vec3(1.0) : sky_path)) * mix(1.0, WET_DARKENING, porous);
 			}
 
-			const float WET_REACH = 0.3;
+			static const float WET_REACH = 0.3;
 
 			// the height above the nearest water surface under a point, and that surface's wave height
 			vec2 get_height_above_water(vec3 world_pos) {
@@ -1617,7 +1617,7 @@ list.insert(
 				return above;
 			}
 
-			const float SWASH_LEVEL_BIAS = ]] .. SWASH_LEVEL_BIAS .. [[;
+			static const float SWASH_LEVEL_BIAS = ]] .. SWASH_LEVEL_BIAS .. [[;
 
 			float get_swash_wetness(vec3 world_pos) {
 				float level = 0.0;
@@ -1757,20 +1757,20 @@ if (w.volume >= 0) {
 				return false;
 			}
 
-			const int WATER_SCREEN_LOBE_TAPS = 8;
+			static const int WATER_SCREEN_LOBE_TAPS = 8;
 
-			vec3 refl_env;
-			vec3 refl_origin;
-			vec3 refl_dir;
-			vec3 refl_normal;
-			vec3 refl_view;
-			float refl_perceptual;
-			vec3 refl_screen_color;
-			float refl_screen_weight;
-			bool refl_rough;
-			float refl_limit;
-			int refl_rays;
-			vec3 refl_sum;
+			static vec3 refl_env;
+			static vec3 refl_origin;
+			static vec3 refl_dir;
+			static vec3 refl_normal;
+			static vec3 refl_view;
+			static float refl_perceptual;
+			static vec3 refl_screen_color;
+			static float refl_screen_weight;
+			static bool refl_rough;
+			static float refl_limit;
+			static int refl_rays;
+			static vec3 refl_sum;
 
 			int prepare_reflection(vec3 surface_pos, vec3 view_dir, vec3 reflection_dir, vec3 normal, float alpha, float jitter) {
 				refl_perceptual = sqrt(alpha);
@@ -1912,17 +1912,17 @@ if (w.volume >= 0) {
 				return behind;
 			}
 
-			vec3 above_view_dir;
-			float above_scene_distance;
-			float above_no_v;
-			float above_fresnel;
-			float above_sky_visibility;
-			vec3 above_behind;
-			float above_path_len;
-			vec3 above_floor_pos;
-			bool above_has_floor;
-			vec3 above_refracted_dir;
-			float above_footprint;
+			static vec3 above_view_dir;
+			static float above_scene_distance;
+			static float above_no_v;
+			static float above_fresnel;
+			static float above_sky_visibility;
+			static vec3 above_behind;
+			static float above_path_len;
+			static vec3 above_floor_pos;
+			static bool above_has_floor;
+			static vec3 above_refracted_dir;
+			static float above_footprint;
 
 			int prepare_above(Water w, vec3 surface_pos, vec3 normal, float alpha, vec3 ray_dir, float t, float scene_distance, float jitter) {
 				above_view_dir = -ray_dir;
@@ -1954,7 +1954,7 @@ if (w.volume >= 0) {
 				return rays;
 			}
 
-			float above_unfiltered = 0.0;
+			static float above_unfiltered = 0.0;
 
 			vec3 finish_above(Water w, vec3 surface_pos, vec3 normal, float alpha, float fold, vec3 transmittance, vec3 inscatter) {
 				if (water_data.field_debug != 0 && w.volume < 0) {
@@ -2140,25 +2140,25 @@ if (w.volume >= 0) {
 				return sun_transmission * exp(-get_extinction(w) * (max(w.surface_y - world_pos.y, 0.0) / max(-sun_dir.y, 0.05)));
 			}
 
-			bool below_surface;
-			vec3 below_surface_pos;
-			vec3 below_normal_up;
-			vec3 below_ray_dir;
-			vec3 below_fresnel;
-			vec3 below_channel_ior;
-			bool below_refracts;
-			int below_primary;
-			vec3 below_primary_dir;
-			vec3 below_primary_above;
-			bool below_hit_scene;
-			bool below_scene_traced;
-			vec3 below_reflect_dir;
-			vec3 below_origin;
-			float below_len;
-			vec3 below_behind;
-			float below_weight;
-			vec3 under_behind;
-			float under_len;
+			static bool below_surface;
+			static vec3 below_surface_pos;
+			static vec3 below_normal_up;
+			static vec3 below_ray_dir;
+			static vec3 below_fresnel;
+			static vec3 below_channel_ior;
+			static bool below_refracts;
+			static int below_primary;
+			static vec3 below_primary_dir;
+			static vec3 below_primary_above;
+			static bool below_hit_scene;
+			static bool below_scene_traced;
+			static vec3 below_reflect_dir;
+			static vec3 below_origin;
+			static float below_len;
+			static vec3 below_behind;
+			static float below_weight;
+			static vec3 under_behind;
+			static float under_len;
 
 			int prepare_below(Water w, vec3 surface_pos, vec3 normal_up, vec3 ray_dir, float jitter) {
 				below_surface_pos = surface_pos;
@@ -2689,7 +2689,7 @@ list.insert(
 				return texture(TEXTURE(water_resolve_data.current_water_distance_tex), uv).g;
 			}
 
-			const int OCEAN_FILTER_TAPS = 16;
+			static const int OCEAN_FILTER_TAPS = 16;
 
 			vec4 get_filtered_water(vec4 center, float center_distance, float roughness) {
 				float radius = water_resolve_data.filter_radius * 2.0 * smoothstep(0.02, 0.15, roughness);

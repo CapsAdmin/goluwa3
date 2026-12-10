@@ -135,9 +135,9 @@ local function build_pipeline(slots)
 		},
 		CustomDeclarations = hit.GetSceneGLSL("acoustic_scene", BINDING_TLAS) .. hit.GetGLSL(BINDING_HIT) .. (
 				[[
-			layout(set = 0, binding = %d) readonly buffer AcousticQueries { vec4 queries[]; };
-			layout(set = 0, binding = %d) buffer AcousticOutput { float result[]; };
-			layout(set = 0, binding = %d) readonly buffer AcousticMaterials { vec4 acoustic_materials[]; };
+			[vk::binding(%d, 0)] StructuredBuffer<vec4, Std430DataLayout> queries;
+			[vk::binding(%d, 0)] RWStructuredBuffer<float, Std430DataLayout> result;
+			[vk::binding(%d, 0)] StructuredBuffer<vec4, Std430DataLayout> acoustic_materials;
 		]]
 			):format(BINDING_QUERIES, BINDING_OUTPUT, BINDING_MATERIALS),
 		Shader = hit.GetTraceGLSL("acoustic_scene", instances.MASK_SELF) .. (
@@ -168,8 +168,8 @@ local function build_pipeline(slots)
 			#define SNOW_RAIN %s
 			#define PI 3.14159265359
 
-			const float BAND_FREQUENCIES[9] = float[9](%s);
-			shared float reduce_buffer[GROUP_SIZE];
+			static const float BAND_FREQUENCIES[9] = float[9](%s);
+			groupshared float reduce_buffer[GROUP_SIZE];
 
 			uint acoustic_hash(uint x) {
 				x ^= x >> 16u;

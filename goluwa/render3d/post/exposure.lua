@@ -332,7 +332,7 @@ end
 function exposure.GetCameraSettingsGLSL(block_name)
 	local b = block_name
 	return [[
-		const float CAMERA_LOG_EXPOSURE_AT_EV0 = ]] .. exposure.LOG_EXPOSURE_AT_EV0 .. [[;
+		static const float CAMERA_LOG_EXPOSURE_AT_EV0 = ]] .. exposure.LOG_EXPOSURE_AT_EV0 .. [[;
 
 		vec3 camera_settings(float exposure) {
 			float ev = CAMERA_LOG_EXPOSURE_AT_EV0 - log2(max(exposure, 1e-9));

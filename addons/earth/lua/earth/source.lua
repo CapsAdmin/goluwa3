@@ -221,7 +221,7 @@ vec2 earth_water(vec2 m) {
 
 // how much relief finer than the height data each land class has (unknown, forest, shrub, grass, crop, urban, bare,
 // sand, rock, wetland, snow)
-const float EARTH_LAND_RELIEF[11] = float[](1.0, 1.0, 1.0, 0.7, 0.25, 0.25, 1.0, 0.6, 1.5, 0.3, 1.0);
+static const float EARTH_LAND_RELIEF[11] = float[](1.0, 1.0, 1.0, 0.7, 0.25, 0.25, 1.0, 0.6, 1.5, 0.3, 1.0);
 
 // height data coarser than 4 m is a surface model with the trees in it (objects.lua relies on the same threshold)
 float terrain_height(vec2 p) {

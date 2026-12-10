@@ -15,7 +15,7 @@ local DATA_WIDTH = TEXELS_PER_TRIANGLE * 256
 local MODES = {masked = 1, translucent = 2, alpha_texture = 2, additive = 3, modulate = 4}
 local Constants = ffi.typeof("struct { int32_t triangles; int32_t count; int32_t textures[$]; }", MAX_TEXTURES)
 local DECLARATIONS = string.format(
-	"layout(push_constant, scalar) uniform BackdropConstants { int triangles; int count; int textures[%d]; } backdrop;\n",
+	"struct BackdropConstants { int triangles; int count; int textures[%d]; }; [vk::push_constant] ConstantBuffer<BackdropConstants> backdrop;\n",
 	MAX_TEXTURES
 )
 local CUBE_GLSL = string.format(

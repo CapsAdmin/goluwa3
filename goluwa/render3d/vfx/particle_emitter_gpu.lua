@@ -184,7 +184,7 @@ gpu.base_declarations = glsl_common.GetNoiseGLSL() .. "#define GPU_EMITTER_COUNT
 			vec4 color_high[EMITTER_CURVE_SAMPLES];
 		};
 
-		layout(buffer_reference, scalar) readonly buffer EmitterCurves { EmitterCurve curves[]; };
+		struct EmitterCurves_t { EmitterCurve curves[]; }; typealias EmitterCurves = Ptr<EmitterCurves_t>;
 
 		uint find_emitter(uint index) {
 			for (int i = 0; i < emitters_data.emitter_count; i++) {

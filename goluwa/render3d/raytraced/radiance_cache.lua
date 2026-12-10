@@ -1140,14 +1140,14 @@ function radiance_cache.GetCommonGLSL()
 		#define RADIANCE_CACHE_HIDDEN_LEAK_SHARE 0.5
 		#define RADIANCE_CACHE_HIDDEN_LEAK_RATIO 2.0
 		#define RADIANCE_CACHE_LOW_WEIGHT_FLOOR 0.4
-		bool radiance_cache_all_hidden = false;
+		static bool radiance_cache_all_hidden = false;
 
 		#ifdef RADIANCE_CACHE_VISIBILITY_RAYS
 		]] .. scene_hit.GetEscapeGLSL("scene_tlas") .. [[
 		#endif
 
 		// how far the ray came for a lookup at a ray hit, -1 for a drawn point. a ray hit lies on the traced surface, only a drawn point can sit below relief that is traced coarser than it is drawn
-		float radiance_cache_hit_distance = -1.0;
+		static float radiance_cache_hit_distance = -1.0;
 
 		vec3 radiance_cache_probe_ray_origin(vec3 P, vec3 N, float spacing) {
 			#ifdef RADIANCE_CACHE_VISIBILITY_RAYS
@@ -1229,8 +1229,8 @@ function radiance_cache.GetCommonGLSL()
 		}
 
 		#ifdef RADIANCE_CACHE_VISIBILITY_STATS
-		float radiance_cache_stats_hidden_share = 0.0;
-		vec3 radiance_cache_stats_unoccluded = vec3(0.0);
+		static float radiance_cache_stats_hidden_share = 0.0;
+		static vec3 radiance_cache_stats_unoccluded = vec3(0.0);
 		#endif
 
 		bool radiance_cache_probe_needs_trace(float w, float luma, vec4 sum, float visibility_min_weight) {
@@ -1954,7 +1954,6 @@ struct Payload
 radiance_cache.SCENE_FLAGS_GLSL = radiance_cache.ALPHA_TEST and
 	[[
 #ifdef DEVICE_OPACITY_MICROMAP
-#extension GL_EXT_opacity_micromap : require
 #define RADIANCE_CACHE_SCENE_FLAGS gl_RayFlagsForceOpacityMicromap2StateEXT
 #else
 #define RADIANCE_CACHE_SCENE_FLAGS 0u
@@ -1962,15 +1961,12 @@ radiance_cache.SCENE_FLAGS_GLSL = radiance_cache.ALPHA_TEST and
 ]] or
 	"#define RADIANCE_CACHE_SCENE_FLAGS gl_RayFlagsOpaqueEXT\n"
 local raygen_glsl = [[
-#extension GL_EXT_ray_tracing : require
-#extension GL_EXT_scalar_block_layout : require
-#extension GL_EXT_nonuniform_qualifier : require
 ]] .. radiance_cache.SCENE_FLAGS_GLSL .. radiance_cache.GetDefinesGLSL() .. [[
 
 layout(set = 0, binding = 4) uniform sampler2D guide;
 #define RADIANCE_CACHE_GUIDE_FETCH(texel) texelFetch(guide, texel, 0)
 ]] .. radiance_cache.GetRayDirectionGLSL() .. payload_glsl .. scene_hit.GetGLSL(10) .. ray_materials.GetMaterialDeclarationsGLSL(9) .. scene_emitters.GetDeclarationGLSL(6) .. scene_emitters.GetGLSL() .. [[
-layout(set = 0, binding = 0) uniform Params
+struct Params
 {
     vec4 cascades[RADIANCE_CACHE_CASCADES];
     vec4 size[RADIANCE_CACHE_CASCADES];
@@ -1984,14 +1980,21 @@ layout(set = 0, binding = 0) uniform Params
     int update_mask;
     int uniform_rays;
     int reset_mask;
-} params;
-layout(set = 0, binding = 1) writeonly buffer Hits
-{
-    uvec4 hits[];
 };
+[vk::binding(0, 0)] ConstantBuffer<Params, Std140DataLayout> params;
+[vk::binding(1, 0)] RWStructuredBuffer<uvec4, Std430DataLayout> hits;
 layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
 layout(set = 0, binding = 3) uniform sampler2D probe_data;
-layout(location = 0) rayPayloadEXT Payload payload;
+static Payload payload;
+
+void radiance_cache_trace(uint flags, vec3 origin, float t_min, vec3 dir, float t_max) {
+    RayDesc ray;
+    ray.Origin = origin;
+    ray.TMin = t_min;
+    ray.Direction = dir;
+    ray.TMax = t_max;
+    TraceRay(scene, flags, RADIANCE_CACHE_SCENE_MASK, 0, 0, 0, ray, payload);
+}
 
 void main()
 {
@@ -2033,7 +2036,7 @@ void main()
             if (weight > 0.0 && dist > (0.04 * params.cascades[0].w)) {
                 payload.hit_t = 1.0;
                 payload.sun = 0u;
-                traceRayEXT(scene, shadow_flags, RADIANCE_CACHE_SCENE_MASK, 0, 0, 0, origin, 0.0, to_point / dist, dist - (0.04 * params.cascades[0].w), 0);
+                radiance_cache_trace(shadow_flags, origin, 0.0, to_point / dist, dist - (0.04 * params.cascades[0].w));
 
                 if (payload.hit_t < 0.0) result = uvec4(floatBitsToUint(weight), uint(emitter), 0u, 0u);
             }
@@ -2046,7 +2049,7 @@ void main()
     vec3 dir = radiance_cache_ray_direction(ray, uint(params.uniform_rays), params.rotation, tile, radiance_cache_guide_valid(tile, world, c));
     payload.sun = 0u;
     float pull = RADIANCE_CACHE_ORIGIN_PULL * params.cascades[c].w;
-    traceRayEXT(scene, RADIANCE_CACHE_SCENE_FLAGS, RADIANCE_CACHE_SCENE_MASK, 0, 0, 0, origin - dir * pull, params.tmin, dir, params.max_ray_distance + pull, 0);
+    radiance_cache_trace(RADIANCE_CACHE_SCENE_FLAGS, origin - dir * pull, params.tmin, dir, params.max_ray_distance + pull);
     float hit_t = payload.hit_t >= 0.0 ? max(payload.hit_t - pull, 1e-5) : payload.hit_t;
     uint instance = payload.instance;
     uint primitive = payload.primitive;
@@ -2065,7 +2068,7 @@ void main()
             payload.sun = 1u;
             // from back along the ray, air it just crossed: any offset along the normal can cross a surface the hit one touches (a sphere resting on a floor, two planes meeting at a seam) and find the sun beyond it
             vec3 sun_origin = side > 0.0 ? origin + dir * (hit_t - min(0.04 * params.cascades[0].w, 0.5 * hit_t)) : origin + dir * hit_t - hit_normal * (0.04 * params.cascades[0].w);
-            traceRayEXT(scene, shadow_flags, RADIANCE_CACHE_SCENE_MASK, 0, 0, 0, sun_origin, 0.0, sun_direction, params.max_ray_distance, 0);
+            radiance_cache_trace(shadow_flags, sun_origin, 0.0, sun_direction, params.max_ray_distance);
 
             if (payload.hit_t < 0.0) sun_visible = 1u;
         }
@@ -2075,11 +2078,9 @@ void main()
 }
 ]]
 local closesthit_glsl = [[
-#extension GL_EXT_ray_tracing : require
 ]] .. payload_glsl .. scene_hit.GetQueryGLSL() .. [[
-layout(location = 0) rayPayloadInEXT Payload payload;
 
-void main()
+void main(inout Payload payload, BuiltInTriangleIntersectionAttributes attributes)
 {
     payload.hit_t = gl_HitTEXT;
     payload.instance = uint(gl_InstanceCustomIndexEXT);
@@ -2089,43 +2090,35 @@ void main()
 
 local function build_anyhit_glsl()
 	return [[
-#extension GL_EXT_ray_tracing : require
-#extension GL_EXT_scalar_block_layout : require
-#extension GL_EXT_nonuniform_qualifier : require
 layout(set = 1, binding = 0) uniform sampler2D textures[]] .. render.GetBindlessDescriptorCapacities().textures .. [[];
 #define TEXTURE(idx) textures[nonuniformEXT(max(idx, 0))]
-hitAttributeEXT vec2 barycentrics;
-]] .. payload_glsl .. [[
-layout(location = 0) rayPayloadInEXT Payload payload;
-]] .. scene_hit.GetGLSL(10) .. ray_materials.GetMaterialDeclarationsGLSL(9) .. ray_materials.GetAlphaTestGLSL() .. medium_common.GetGLSL() .. [[
+]] .. payload_glsl .. scene_hit.GetGLSL(10) .. ray_materials.GetMaterialDeclarationsGLSL(9) .. ray_materials.GetAlphaTestGLSL() .. medium_common.GetGLSL() .. [[
 
-void main()
+void main(inout Payload payload, BuiltInTriangleIntersectionAttributes attributes)
 {
     uint instance = uint(gl_InstanceCustomIndexEXT);
     uint material = scene_instance_material(instance);
 
-    if (payload.sun != 0u && ray_materials[material].glass != 0) ignoreIntersectionEXT;
+    if (payload.sun != 0u && ray_materials[material].glass != 0) IgnoreHit();
 
-    if (payload.sun == 0u && ray_materials[material].refractive != 0) ignoreIntersectionEXT;
+    if (payload.sun == 0u && ray_materials[material].refractive != 0) IgnoreHit();
 
     if (payload.sun == 0u && ray_material_has_medium(ray_materials[material])) {
         payload.seed = payload.seed * 747796405u + 2891336453u;
         float scatter = medium_scatter_probability(medium_scattering_at(ray_materials[material].medium_scattering, ray_materials[material].medium_porous_scattering, ray_materials[material].medium_porosity), ray_materials[material].medium_thickness);
 
-        if (float(payload.seed >> 8u) * (1.0 / 16777216.0) >= scatter) ignoreIntersectionEXT;
+        if (float(payload.seed >> 8u) * (1.0 / 16777216.0) >= scatter) IgnoreHit();
     }
 
-    if (!ray_alpha_passes(instance, scene_shader_primitive(), barycentrics)) ignoreIntersectionEXT;
+    if (!ray_alpha_passes(instance, scene_shader_primitive(), attributes.barycentrics)) IgnoreHit();
 }
 ]]
 end
 
 local miss_glsl = [[
-#extension GL_EXT_ray_tracing : require
 ]] .. payload_glsl .. [[
-layout(location = 0) rayPayloadInEXT Payload payload;
 
-void main()
+void main(inout Payload payload)
 {
     payload.hit_t = -1.0;
     payload.instance = 0u;
@@ -2137,7 +2130,7 @@ local rt_pipeline = nil
 function radiance_cache.GetRTPipeline()
 	if not rt_pipeline then
 		local RayTracingPipeline = import("goluwa/render/vulkan/ray_tracing_pipeline.lua")
-		local header = "#version 460\n" .. glsl_metadata.build_device_defines(render.GetDevice())
+		local header = glsl_metadata.build_device_defines(render.GetDevice()) .. glsl_metadata.PRELUDE
 		local stages = {
 			{name = "raygeneration", code = header .. raygen_glsl},
 			{name = "closesthit", code = header .. closesthit_glsl},

@@ -1,16 +1,16 @@
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 return glsl_common.GetConstantsGLSL() .. [[
 
-    const int Iterations=14;
-    const float detail=.00002;
-    const float Scale=1.976;
+    static const int Iterations=14;
+    static const float detail=.00002;
+    static const float Scale=1.976;
 
-    vec3 lightdir=normalize(vec3(0.,-0.3,-1.));
+    static vec3 lightdir=normalize(vec3(0.,-0.3,-1.));
 
-    float ot=0.;
-    float det=0.;
+    static float ot=0.;
+    static float det=0.;
 
-    float hitfloor;
+    static float hitfloor;
 
     float smin( float a, float b, float k )
     {

@@ -260,7 +260,7 @@ local function build_trace_pipeline()
 			),
 		Shader = (
 				[[
-			const float LIGHT_OCCL_T_MIN = 0.05;
+			static const float LIGHT_OCCL_T_MIN = 0.05;
 
 			]] .. glsl_common.GetOctahedralGLSL() .. [[
 
@@ -270,7 +270,7 @@ local function build_trace_pipeline()
 					hit.GetStubTraceGLSL()
 				) .. [[
 
-			const int LIGHT_OCCL_SUBS = ]] .. subs:Get() .. [[;
+			static const int LIGHT_OCCL_SUBS = ]] .. subs:Get() .. [[;
 
 			void main() {
 				ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -333,8 +333,8 @@ local function build_blur_pipeline(horizontal)
 			},
 		},
 		Shader = [[
-			const bool HORIZONTAL = ]] .. tostring(horizontal) .. [[;
-			const float SIGMA = ]] .. string.format("%.4f", math.max(blur:Get(), 0.5) * 0.5 + 0.25) .. [[;
+			static const bool HORIZONTAL = ]] .. tostring(horizontal) .. [[;
+			static const float SIGMA = ]] .. string.format("%.4f", math.max(blur:Get(), 0.5) * 0.5 + 0.25) .. [[;
 
 			ivec2 oct_wrap(ivec2 p, int n) {
 				if (p.x < 0) {
@@ -928,7 +928,7 @@ do
 	end
 
 	sampling_tap_offsets_glsl = string.format(
-		"const vec2 LIGHT_OCCL_TAP_OFFSETS[%d] = vec2[%d](%s);\n",
+		"static const vec2 LIGHT_OCCL_TAP_OFFSETS[%d] = vec2[%d](%s);\n",
 		SAMPLING_TAPS,
 		SAMPLING_TAPS,
 		table.concat(offsets, ", ")
@@ -938,7 +938,7 @@ end
 function light_occlusion.GetSamplingGLSL(data_block)
 	return (
 			[[
-		const int LIGHT_OCCL_TAPS = ]] .. SAMPLING_TAPS .. [[;
+		static const int LIGHT_OCCL_TAPS = ]] .. SAMPLING_TAPS .. [[;
 		]] .. sampling_tap_offsets_glsl .. [[
 
 		]] .. glsl_common.GetOctahedralGLSL() .. [[

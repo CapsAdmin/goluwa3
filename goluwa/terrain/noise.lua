@@ -1,6 +1,6 @@
 local noise = {}
 noise.WORLD = [=[
-const mat2 PN_ROT = mat2(0.80, 0.60, -0.60, 0.80);
+static const mat2 PN_ROT = mat2(0.80, 0.60, -0.60, 0.80);
 
 vec2 pn_hash(vec2 p) {
 	p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));

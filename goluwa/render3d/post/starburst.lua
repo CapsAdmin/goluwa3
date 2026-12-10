@@ -136,8 +136,8 @@ return {
 		},
 		Block = {{"unused", "int"}},
 		Shader = [[
-															const vec2 SPREAD_WINDOW = vec2(]] .. SPREAD_WINDOW .. [[.0);
-			const float COMPACT_SPREAD = ]] .. COMPACT_SPREAD .. [[.0;
+															static const vec2 SPREAD_WINDOW = vec2(]] .. SPREAD_WINDOW .. [[.0);
+			static const float COMPACT_SPREAD = ]] .. COMPACT_SPREAD .. [[.0;
 		]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();
@@ -313,23 +313,23 @@ return {
 			},
 		},
 		Shader = [[
-																											const vec3 CHANNEL_RATIO = vec3(]] .. table.concat(ratios, ", ") .. [[);
-			const float MAX_DEGREES = ]] .. MAX_DEGREES .. [[.0;
-			const float PUPIL_REFERENCE_MM = ]] .. string.format("%.3f", eye_psf.PUPIL_DIAMETER * 1000) .. [[;
-			const float SPREAD_LOG_MIN = ]] .. string.format("%.6f", math.log(SPREAD_MIN_DEGREES)) .. [[;
-			const float SPREAD_LOG_RANGE = ]] .. string.format("%.6f", math.log(SPREAD_MAX_DEGREES) - math.log(SPREAD_MIN_DEGREES)) .. [[;
-			const float PSF_LOG_MIN = ]] .. string.format("%.6f", math.log(eye_psf.MIN_DEGREES)) .. [[;
-			const float PSF_LOG_RANGE = ]] .. string.format("%.6f", math.log(eye_psf.GetMaxDegrees()) - math.log(eye_psf.MIN_DEGREES)) .. [[;
-			const float SOURCE_THRESHOLD = 4.0;
-			const float TURN_STILL_PIXELS = 0.35;
+																											static const vec3 CHANNEL_RATIO = vec3(]] .. table.concat(ratios, ", ") .. [[);
+			static const float MAX_DEGREES = ]] .. MAX_DEGREES .. [[.0;
+			static const float PUPIL_REFERENCE_MM = ]] .. string.format("%.3f", eye_psf.PUPIL_DIAMETER * 1000) .. [[;
+			static const float SPREAD_LOG_MIN = ]] .. string.format("%.6f", math.log(SPREAD_MIN_DEGREES)) .. [[;
+			static const float SPREAD_LOG_RANGE = ]] .. string.format("%.6f", math.log(SPREAD_MAX_DEGREES) - math.log(SPREAD_MIN_DEGREES)) .. [[;
+			static const float PSF_LOG_MIN = ]] .. string.format("%.6f", math.log(eye_psf.MIN_DEGREES)) .. [[;
+			static const float PSF_LOG_RANGE = ]] .. string.format("%.6f", math.log(eye_psf.GetMaxDegrees()) - math.log(eye_psf.MIN_DEGREES)) .. [[;
+			static const float SOURCE_THRESHOLD = 4.0;
+			static const float TURN_STILL_PIXELS = 0.35;
 			#define TRAVEL_STILL_METERS (0.004 * star_data.view_scale)
-			const vec2 JITTER_SIGN = vec2(-1.0, -1.0);
-			const float LENS_REFERENCE_MM = ]] .. string.format("%.3f", eye_psf.PUPIL_DIAMETER * 1000) .. [[;
-			const float LENS_ANCHOR_DEGREES = ]] .. string.format("%.6f", lens.GetStarAnchorDegrees()) .. [[;
-			const float LENS_FAR_DEGREES = ]] .. string.format("%.3f", lens.STAR_FAR_DEGREES) .. [[;
-			const int LENS_SOURCES = ]] .. lens_flare.SOURCES .. [[;
+			static const vec2 JITTER_SIGN = vec2(-1.0, -1.0);
+			static const float LENS_REFERENCE_MM = ]] .. string.format("%.3f", eye_psf.PUPIL_DIAMETER * 1000) .. [[;
+			static const float LENS_ANCHOR_DEGREES = ]] .. string.format("%.6f", lens.GetStarAnchorDegrees()) .. [[;
+			static const float LENS_FAR_DEGREES = ]] .. string.format("%.3f", lens.STAR_FAR_DEGREES) .. [[;
+			static const int LENS_SOURCES = ]] .. lens_flare.SOURCES .. [[;
 														]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. screen_reconstruct.GetViewRayFromUVGLSL("star_data") .. exposure_model.GetCameraSettingsGLSL("star_data") .. lens.GetGLSL("star_data") .. [[
-			float dirt_degrees_per_pixel;
+			static float dirt_degrees_per_pixel;
 
 			vec3 dirt_star(vec2 offset) {
 				float degrees = length(offset) * dirt_degrees_per_pixel;

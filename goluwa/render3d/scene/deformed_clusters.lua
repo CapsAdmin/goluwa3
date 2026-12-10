@@ -71,9 +71,8 @@ local function get_fetch_pipeline()
 				return block
 			end,
 			Shader = [[
-				#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
-				layout(buffer_reference, scalar) readonly buffer FetchSource { uint i[]; };
-				layout(buffer_reference, scalar) writeonly buffer FetchDestination { uint i[]; };
+				struct FetchSource_t { uint i[]; }; typealias FetchSource = Ptr<FetchSource_t>;
+				struct FetchDestination_t { uint i[]; }; typealias FetchDestination = Ptr<FetchDestination_t>;
 
 				void main() {
 					uint k = gl_WorkGroupID.y * ]] .. ROW * LOCAL_SIZE .. [[u + gl_GlobalInvocationID.x;
@@ -325,10 +324,9 @@ local function get_gather_pipeline()
 				return block
 			end,
 			Shader = [[
-				#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
-				layout(buffer_reference, scalar) readonly buffer GatherSource { float v[]; };
-				layout(buffer_reference, scalar) readonly buffer GatherRemap { uint r[]; };
-				layout(buffer_reference, scalar) writeonly buffer GatherDestination { float v[]; };
+				struct GatherSource_t { float v[]; }; typealias GatherSource = Ptr<GatherSource_t>;
+				struct GatherRemap_t { uint r[]; }; typealias GatherRemap = Ptr<GatherRemap_t>;
+				struct GatherDestination_t { float v[]; }; typealias GatherDestination = Ptr<GatherDestination_t>;
 
 				]] .. vertex_layout.BuildGlslAccessors("gather_source", "GatherSource") .. [[
 
@@ -608,7 +606,6 @@ local function get_args_pipeline(pool_glsl)
 				return block
 			end,
 			Shader = [[
-				#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 				]] .. pool_glsl .. [[
 				struct cluster_instantiate_args {
 					uint cluster_id_offset;
@@ -617,23 +614,21 @@ local function get_args_pipeline(pool_glsl)
 					uint64_t vertex_buffer;
 					uint64_t vertex_stride;
 				};
-				layout(buffer_reference, scalar) readonly buffer BendPools { bend_pool p[]; };
-				layout(buffer_reference, scalar) readonly buffer BendSlots { bend_slot s[]; };
-				layout(buffer_reference, scalar) readonly buffer ClusterTable { uvec4 c[]; };
-				layout(buffer_reference, scalar) readonly buffer TemplateArray { uint64_t a[]; };
-				layout(buffer_reference, scalar) writeonly buffer ArgsArray { cluster_instantiate_args a[]; };
-				layout(buffer_reference, scalar) writeonly buffer InfoArray { uvec4 i[]; };
-				layout(buffer_reference, scalar) writeonly buffer AddressArray { uint64_t a[]; };
-				layout(buffer_reference, scalar) writeonly buffer CountArray { uint c[]; };
+				struct BendPools_t { bend_pool p[]; }; typealias BendPools = Ptr<BendPools_t>;
+				struct BendSlots_t { bend_slot s[]; }; typealias BendSlots = Ptr<BendSlots_t>;
+				struct ClusterTable_t { uvec4 c[]; }; typealias ClusterTable = Ptr<ClusterTable_t>;
+				struct TemplateArray_t { uint64_t a[]; }; typealias TemplateArray = Ptr<TemplateArray_t>;
+				struct ArgsArray_t { cluster_instantiate_args a[]; }; typealias ArgsArray = Ptr<ArgsArray_t>;
+				struct InfoArray_t { uvec4 i[]; }; typealias InfoArray = Ptr<InfoArray_t>;
+				struct AddressArray_t { uint64_t a[]; }; typealias AddressArray = Ptr<AddressArray_t>;
+				struct CountArray_t { uint c[]; }; typealias CountArray = Ptr<CountArray_t>;
 				struct BendJob {
 					uint pool;
 					uint group_start;
 					uint cluster_start;
 					uint copy_start;
 				};
-				layout(scalar, set = 0, binding = 0) readonly buffer BendJobs {
-					BendJob jobs[];
-				};
+				[vk::binding(0, 0)] StructuredBuffer<BendJob, ScalarDataLayout> jobs;
 
 				void main() {
 					uint t = gl_WorkGroupID.y * ]] .. ROW * LOCAL_SIZE .. [[u + gl_GlobalInvocationID.x;

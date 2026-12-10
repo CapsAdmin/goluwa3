@@ -19,7 +19,7 @@ local common = [[
 	#define W 288
 	#define H 224
 
-	const int multab[48] = int[48](
+	static const int multab[48] = int[48](
 		1, 1, 1, 2, 2, 3, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10,
 		10, 11, 12, 12, 13, 14, 14, 15, 16, 16, 17, 18, 18, 19, 20, 20,
 		21, 22, 22, 23, 24, 24, 25, 26, 26, 27, 28, 28, 29, 30, 30, 31
@@ -159,9 +159,9 @@ local function get_pipelines()
 				return block
 			end,
 			Shader = common .. background_glsl .. [[
-				layout(set = 0, binding = 1, std430) readonly buffer Aux { uint aux[]; };
+				[vk::binding(1, 0)] StructuredBuffer<uint, Std430DataLayout> aux;
 
-				const int santa_data[128] = int[128](
+				static const int santa_data[128] = int[128](
 					0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 					0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 					0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0,
@@ -211,7 +211,7 @@ local function get_pipelines()
 				return block
 			end,
 			Shader = common .. background_glsl .. [[
-				layout(set = 0, binding = 3, std430) readonly buffer Aux { uint aux[]; };
+				[vk::binding(3, 0)] StructuredBuffer<uint, Std430DataLayout> aux;
 
 				// DrawBurn walks the columns left to right and each column bottom to top, every cell it visits copies its
 				// value one row up and one column left, straight or right (or clears it). The cell the whole frame ends
@@ -326,7 +326,7 @@ local function get_pipelines()
 				return block
 			end,
 			Shader = common .. background_glsl .. [[
-				layout(set = 0, binding = 3, std430) readonly buffer Aux { uint aux[]; };
+				[vk::binding(3, 0)] StructuredBuffer<uint, Std430DataLayout> aux;
 
 				void main() {
 					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
@@ -365,7 +365,7 @@ local function get_pipelines()
 				return block
 			end,
 			Shader = common .. background_glsl .. [[
-				layout(set = 0, binding = 3, std430) readonly buffer Aux { int aux[]; };
+				[vk::binding(3, 0)] StructuredBuffer<int, Std430DataLayout> aux;
 
 				int blob(ivec2 q) {
 					int s = 0;
@@ -423,7 +423,7 @@ local function get_pipelines()
 			},
 			StorageBuffers = {{binding_index = 1}},
 			Shader = common .. [[
-				layout(set = 0, binding = 1, std430) readonly buffer Aux { int aux[]; };
+				[vk::binding(1, 0)] StructuredBuffer<int, Std430DataLayout> aux;
 
 				void main() {
 					ivec2 p = ivec2(gl_GlobalInvocationID.xy);

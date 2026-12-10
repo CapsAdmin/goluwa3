@@ -1028,7 +1028,6 @@ local function flush_tables(cmd)
 end
 
 local GLSL = [[
-	#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 	struct cs_candidate {
 		uint row;
 		uint geometry;
@@ -1061,16 +1060,16 @@ local GLSL = [[
 		uint pad0;
 		uint pad1;
 	};
-	layout(buffer_reference, scalar) readonly buffer CSCandidates { cs_candidate c[]; };
-	layout(buffer_reference, scalar) readonly buffer CSClusters { cs_cluster c[]; };
-	layout(buffer_reference, scalar) readonly buffer CSWords { uint w[]; };
-	layout(buffer_reference, scalar) readonly buffer CSGeometries { cs_geometry g[]; };
-	layout(buffer_reference, scalar) buffer CSVisible { uvec2 v[]; };
-	layout(buffer_reference, scalar) buffer CSState { uint w[]; };
+	struct CSCandidates_t { cs_candidate c[]; }; typealias CSCandidates = Ptr<CSCandidates_t>;
+	struct CSClusters_t { cs_cluster c[]; }; typealias CSClusters = Ptr<CSClusters_t>;
+	struct CSWords_t { uint w[]; }; typealias CSWords = Ptr<CSWords_t>;
+	struct CSGeometries_t { cs_geometry g[]; }; typealias CSGeometries = Ptr<CSGeometries_t>;
+	struct CSVisible_t { uvec2 v[]; }; typealias CSVisible = Ptr<CSVisible_t>;
+	struct CSState_t { uint w[]; }; typealias CSState = Ptr<CSState_t>;
 	]] .. instances.TLAS_INSTANCE_GLSL .. instances.RASTER_DATA_GLSL .. instances.INSTANCE_DATA_GLSL .. [[
-	layout(buffer_reference, scalar) readonly buffer CSTLAS { tlas_instance t[]; };
-	layout(buffer_reference, scalar) readonly buffer CSRaster { raster_data r[]; };
-	layout(buffer_reference, scalar) readonly buffer CSInstanceData { instance_data d[]; };
+	struct CSTLAS_t { tlas_instance t[]; }; typealias CSTLAS = Ptr<CSTLAS_t>;
+	struct CSRaster_t { raster_data r[]; }; typealias CSRaster = Ptr<CSRaster_t>;
+	struct CSInstanceData_t { instance_data d[]; }; typealias CSInstanceData = Ptr<CSInstanceData_t>;
 
 	vec3 cs_transform(float m[12], vec3 p) {
 		return vec3(
@@ -1629,7 +1628,7 @@ function cluster_stream.CreateVertexStage(uniform_buffers, bits)
 		BatchLocation = batch_location,
 		UniformBuffers = buffers,
 		CustomDeclarations = model_pipeline.BuildPBRBatchRecordGlsl() .. GLSL .. draw.WORLD_FROM_GLSL .. shader_features.GetDefines(bits) .. string.format(
-				"layout(location = %d) flat out uint out_batch;\nlayout(location = %d) flat out uint out_instance;\nlayout(location = %d) flat out uint out_triangle;\n",
+				"layout(location = %d) nointerpolation out uint out_batch;\nlayout(location = %d) nointerpolation out uint out_instance;\nlayout(location = %d) nointerpolation out uint out_triangle;\n",
 				batch_location,
 				batch_location + 1,
 				batch_location + 2

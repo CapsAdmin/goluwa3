@@ -16,7 +16,7 @@ local scatter_set = presets[_G.SCATTER_SET or "crysis_jungle"] or ScatterSet.Get
 scatter_set:SetDensityMultiplier(_G.SCATTER_DENSITY or 2)
 scatter_set:SetDistanceMultiplier(_G.SCATTER_DISTANCE or 10)
 local HEIGHT_GLSL = [=[
-const vec2 MOUNTAIN_PEAK = vec2(-180.0, 140.0);
+static const vec2 MOUNTAIN_PEAK = vec2(-180.0, 140.0);
 
 float island_shore_profile(float s) {
 	float sea = -34.0 * (1.0 - exp(min(s, 0.0) / 420.0));

@@ -378,7 +378,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				return visible / float(samples);
 			}
 
-			ivec2 ray_shadow_pixel = ivec2(-1);
+			static ivec2 ray_shadow_pixel = ivec2(-1);
 
 			float get_ray_shadow_factor(int i, int type, lights_t light, vec3 P, vec3 N, vec3 L, bool leave_body) {
 				if (ray_shadow_pixel.x < 0 || ]] .. block_name .. [[.ray_shadow_tex < 0) return get_ray_shadow_visibility(i, type, light, P, N, L, leave_body);

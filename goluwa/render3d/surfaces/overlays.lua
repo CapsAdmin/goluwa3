@@ -1,3 +1,4 @@
+local slang = import("goluwa/bindings/slang.lua")
 local ffi = require("ffi")
 local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
 local event = import("goluwa/event.lua")
@@ -772,8 +773,8 @@ function surface_overlays.GetPreviewGLSL(name)
 end
 
 function surface_overlays.ParseError(message)
-	local source, line, text = message:match("ERROR: (%d+):(%d+): ([^\n]*)")
-	local kind = source and kinds[tonumber(source)]
+	local source, line, text = slang.ParseError(message)
+	local kind = kinds[tonumber(source)]
 
 	if not kind then return message end
 
@@ -797,7 +798,7 @@ function surface_overlays.GetGLSL(block_name)
 			OverlayLayer layers[]] .. surface_overlays.MAX_LAYERS .. [[];
 		};
 
-		layout(buffer_reference, scalar) readonly buffer SurfaceOverlaySlots { OverlaySlot slots[]; };
+		struct SurfaceOverlaySlots_t { OverlaySlot slots[]; }; typealias SurfaceOverlaySlots = Ptr<SurfaceOverlaySlots_t>;
 
 		]] .. shader_features.GetDefaultGLSL("overlays") .. [[
 

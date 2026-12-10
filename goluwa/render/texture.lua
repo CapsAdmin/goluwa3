@@ -1784,11 +1784,7 @@ do
 		end
 
 		return table.concat{
-			"#version 450\n#extension GL_EXT_nonuniform_qualifier : require\n",
-			declarations:find("layout%(push_constant,%s*scalar%)") and
-			"#extension GL_EXT_scalar_block_layout : require\n" or
-			"",
-			"layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;\n",
+			glsl_meta.PRELUDE,
 			"layout(set = 0, binding = 0, ",
 			glsl_meta.STORAGE_IMAGE_FORMATS[self.format],
 			") uniform writeonly image2DArray shade_target;\n",
@@ -1801,7 +1797,7 @@ do
 #define TEXTURE(idx) textures[nonuniformEXT(max(idx, 0))]
 #define CUBEMAP(idx) cubemaps[nonuniformEXT(max(idx, 0))]
 #define SHADE_PIXEL (vec2(gl_GlobalInvocationID.xy) + 0.5)
-bool shade_skipped = false;
+static bool shade_skipped = false;
 #define SHADE_SKIP { shade_skipped = true; return vec4(0.0); }
 ]],
 			declarations,
@@ -1821,6 +1817,7 @@ vec3 shade_cube_dir(vec2 p, uint face) {
 	return vec3(-p.x, -p.y, -1.0);
 }
 
+[numthreads(8, 8, 1)]
 void main() {
 	ivec3 size = imageSize(shade_target);
 	ivec3 id = ivec3(gl_GlobalInvocationID);

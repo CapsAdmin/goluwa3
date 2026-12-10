@@ -24,13 +24,13 @@ local compute = {}
 local resources = {}
 -- shared by every frame interpolation pass; "fi" is the per frame uniform block, "compute" the per dispatch push constants
 local FI_GLSL = [[
-	const float FI_EPSILON = 1e-3;
-	const uint PRIORITY_LOW_MAX = 31u;
-	const uint PRIORITY_HIGH_MAX = 1023u;
-	const uint PRIORITY_LOW_OFFSET = 16u;
-	const uint PRIORITY_HIGH_OFFSET = 21u;
-	const uint PRIMARY_BIT = 0x80000000u;
-	const ivec2 BILINEAR_OFFSETS[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
+	static const float FI_EPSILON = 1e-3;
+	static const uint PRIORITY_LOW_MAX = 31u;
+	static const uint PRIORITY_HIGH_MAX = 1023u;
+	static const uint PRIORITY_LOW_OFFSET = 16u;
+	static const uint PRIORITY_HIGH_OFFSET = 21u;
+	static const uint PRIMARY_BIT = 0x80000000u;
+	static const ivec2 BILINEAR_OFFSETS[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
 
 	ivec2 render_size() {
 		return ivec2(fi.render_size);
@@ -57,8 +57,8 @@ local FI_GLSL = [[
 		return dot(c, vec3(0.2126, 0.7152, 0.0722));
 	}
 
-	ivec2 bilinear_base;
-	vec4 bilinear_weights;
+	static ivec2 bilinear_base;
+	static vec4 bilinear_weights;
 
 	void bilinear(vec2 uv, ivec2 size) {
 		vec2 p = uv * vec2(size) - 0.5;
@@ -304,7 +304,7 @@ local DILATE_IMAGES = {
 local DILATE_DECLARATIONS = [[
 ]]
 local DILATE_SHADER = [[
-	const ivec2 NEIGHBOURS[9] = ivec2[9](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(0, -1), ivec2(-1, 0), ivec2(-1, 1), ivec2(1, 1), ivec2(-1, -1), ivec2(1, -1));
+	static const ivec2 NEIGHBOURS[9] = ivec2[9](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(0, -1), ivec2(-1, 0), ivec2(-1, 1), ivec2(1, 1), ivec2(-1, -1), ivec2(1, -1));
 
 	void main() {
 		ivec2 p = ivec2(gl_GlobalInvocationID.xy);

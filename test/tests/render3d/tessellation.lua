@@ -167,8 +167,7 @@ T.Test3DRayTracing("Graphics render3d tessellated height maps are traced with th
 		StorageBuffers = {{binding_index = 0}},
 		DescriptorSets = descriptor_sets,
 		CustomDeclarations = [[
-			#extension GL_EXT_ray_query : require
-			layout(set = 0, binding = 0) buffer Results { float results[]; };
+			[vk::binding(0, 0)] RWStructuredBuffer<float, Std430DataLayout> results;
 			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
 		]] .. hit.GetGLSL(2),
 		Shader = [[

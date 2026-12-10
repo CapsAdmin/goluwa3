@@ -278,15 +278,15 @@ function particles.GetParticleGLSL()
 			vec4 sprite;
 		};
 
-		layout(buffer_reference, scalar) buffer ParticleBuffer { Particle p[]; };
-		layout(buffer_reference, scalar) readonly buffer ParticleBufferRead { Particle p[]; };
+		struct ParticleBuffer_t { Particle p[]; }; typealias ParticleBuffer = Ptr<ParticleBuffer_t>;
+		struct ParticleBufferRead_t { Particle p[]; }; typealias ParticleBufferRead = Ptr<ParticleBufferRead_t>;
 	]]
 end
 
 function particles.GetCollisionGLSL()
 	return sky_columns.GetGLSL() .. [[
 
-		vec3 particle_previous;
+		static vec3 particle_previous;
 
 		// whether pos lies under the topmost surface along the fall (the sky columns), and where the fall through it meets
 		// that surface
@@ -804,7 +804,7 @@ local vertex_outputs = {
 }
 
 local function get_vertex_glsl(layer)
-	return "const int PARTICLE_LAYER = " .. layer .. ";\n" .. particles.GetParticleGLSL() .. [[
+	return "static const int PARTICLE_LAYER = " .. layer .. ";\n" .. particles.GetParticleGLSL() .. [[
 		vec2 get_particle_screen_motion(vec3 world_pos, vec3 prev_world_pos) {
 			vec4 clip = particle_draw.projection * particle_draw.view * vec4(world_pos, 1.0);
 			vec4 prev_clip = particle_draw.prev_projection * particle_draw.prev_view * vec4(prev_world_pos, 1.0);

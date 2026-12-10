@@ -249,7 +249,7 @@ fluid_volume_passes.view = {
 
 		#define FLUID_STEP_CELLS ]] .. string.format("%.4f", fluid_volume_passes.STEP_CELLS) .. [[
 
-		shared vec3 shared_sky_ambient;
+		groupshared vec3 shared_sky_ambient;
 
 		vec3 fluid_ambient(vec2 uv, float view_depth) {
 			ivec3 size = textureSize(froxel_gi, 0);

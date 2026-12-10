@@ -584,9 +584,6 @@ local PLANE_GLSL = [[
 			}
 ]]
 local TABLE_DECLARATIONS = [[
-			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
-			#extension GL_EXT_buffer_reference : require
-			#extension GL_EXT_scalar_block_layout : require
 
 			]] .. instances.TLAS_INSTANCE_GLSL .. instances.INSTANCE_DATA_GLSL .. [[
 
@@ -628,19 +625,19 @@ local TABLE_DECLARATIONS = [[
 				uint first_instance;
 			};
 
-			layout(buffer_reference, scalar) readonly buffer TLASArray { tlas_instance t[]; };
-			layout(buffer_reference, scalar) readonly buffer DataArray { instance_data d[]; };
-			layout(buffer_reference, scalar) readonly buffer RasterArray { raster_data r[]; };
-			layout(buffer_reference, scalar) readonly buffer MeshArray { mesh_row m[]; };
-			layout(buffer_reference, scalar) writeonly buffer CommandArray { draw_command c[]; };
-			layout(buffer_reference, scalar) buffer CountArray { uint n[]; };
-			layout(buffer_reference, scalar) readonly buffer GroupArray { group_record g[]; };
-			layout(buffer_reference, scalar) buffer GroupIdArray { uint g[]; };
-			layout(buffer_reference, std430) writeonly buffer WorldArray { mat4 w[]; };
-			layout(buffer_reference, scalar) readonly buffer SlotArray { uint r[]; };
-			layout(buffer_reference, scalar) writeonly buffer ThicknessArray { float t[]; };
-			layout(buffer_reference, scalar) buffer SeenArray { uint s[]; };
-			layout(buffer_reference, scalar) buffer DepthRangeArray { uint r[]; };
+			struct TLASArray_t { tlas_instance t[]; }; typealias TLASArray = Ptr<TLASArray_t>;
+			struct DataArray_t { instance_data d[]; }; typealias DataArray = Ptr<DataArray_t>;
+			struct RasterArray_t { raster_data r[]; }; typealias RasterArray = Ptr<RasterArray_t>;
+			struct MeshArray_t { mesh_row m[]; }; typealias MeshArray = Ptr<MeshArray_t>;
+			struct CommandArray_t { draw_command c[]; }; typealias CommandArray = Ptr<CommandArray_t>;
+			struct CountArray_t { uint n[]; }; typealias CountArray = Ptr<CountArray_t>;
+			struct GroupArray_t { group_record g[]; }; typealias GroupArray = Ptr<GroupArray_t>;
+			struct GroupIdArray_t { uint g[]; }; typealias GroupIdArray = Ptr<GroupIdArray_t>;
+			struct WorldArray_t { mat4 w[]; }; typealias WorldArray = Ptr<WorldArray_t>;
+			struct SlotArray_t { uint r[]; }; typealias SlotArray = Ptr<SlotArray_t>;
+			struct ThicknessArray_t { float t[]; }; typealias ThicknessArray = Ptr<ThicknessArray_t>;
+			struct SeenArray_t { uint s[]; }; typealias SeenArray = Ptr<SeenArray_t>;
+			struct DepthRangeArray_t { uint r[]; }; typealias DepthRangeArray = Ptr<DepthRangeArray_t>;
 ]]
 local DRAW_DECLARATIONS = TABLE_DECLARATIONS .. [[
 			struct draw_args {
@@ -676,9 +673,9 @@ local DRAW_DECLARATIONS = TABLE_DECLARATIONS .. [[
 
 			]] .. cluster_format.CLUSTER_GLSL .. software_raster.RECORD_GLSL .. [[
 
-			layout(buffer_reference, scalar) readonly buffer ClusterArray { cluster_record c[]; };
-			layout(buffer_reference, scalar) readonly buffer PairArray { uvec2 p[]; };
-			layout(buffer_reference, scalar) readonly buffer ArgsRef { draw_args a; };
+			struct ClusterArray_t { cluster_record c[]; }; typealias ClusterArray = Ptr<ClusterArray_t>;
+			struct PairArray_t { uvec2 p[]; }; typealias PairArray = Ptr<PairArray_t>;
+			struct ArgsRef_t { draw_args a; }; typealias ArgsRef = Ptr<ArgsRef_t>;
 			#define ARGS ArgsRef(compute.args).a
 ]]
 -- Adreno indexes a constant block array with a loop counter wrongly, so planes are read with constant indices
@@ -747,9 +744,9 @@ local SHADOW_DECLARATIONS = TABLE_DECLARATIONS .. [[
 			};
 
 			]] .. cluster_format.CLUSTER_GLSL .. [[
-			layout(buffer_reference, scalar) readonly buffer ClusterArray { cluster_record c[]; };
-			layout(buffer_reference, scalar) readonly buffer PairArray { uvec2 p[]; };
-			layout(buffer_reference, scalar) readonly buffer ArgsRef { shadow_args a; };
+			struct ClusterArray_t { cluster_record c[]; }; typealias ClusterArray = Ptr<ClusterArray_t>;
+			struct PairArray_t { uvec2 p[]; }; typealias PairArray = Ptr<PairArray_t>;
+			struct ArgsRef_t { shadow_args a; }; typealias ArgsRef = Ptr<ArgsRef_t>;
 			#define ARGS ArgsRef(compute.args).a
 ]]
 local SHADOW_CULL_GLSL = PLANE_GLSL .. [[
@@ -1313,7 +1310,7 @@ local function get_cluster_pipeline()
 end
 
 local STREAM_CLUSTER_GLSL = [[
-			layout(buffer_reference, std430) readonly buffer WorldReadArray { mat4 w[]; };
+			struct WorldReadArray_t { mat4 w[]; }; typealias WorldReadArray = Ptr<WorldReadArray_t>;
 
 			float stream_world_scale(mat4 world) {
 				return sqrt(max(dot(world[0].xyz, world[0].xyz), max(dot(world[1].xyz, world[1].xyz), dot(world[2].xyz, world[2].xyz))));
@@ -1796,14 +1793,14 @@ draw.STREAM_GLSL = [[
 		vec4 bounds;
 	};
 
-	layout(buffer_reference, scalar) readonly buffer SceneStreamHeader { scene_stream_header h; };
-	layout(buffer_reference, scalar) readonly buffer SceneStreamRecords { scene_stream_record s[]; };
-	layout(buffer_reference, scalar) readonly buffer SceneStreamParts { uint p[]; };
-	layout(buffer_reference, scalar) readonly buffer SceneStreamPartClusters { uvec2 c[]; };
-	layout(buffer_reference, scalar) buffer SceneStreamClusterList { uint n; uint pad[3]; uvec2 e[]; };
-	layout(buffer_reference, scalar) readonly buffer SceneStreamBlocks { uvec2 b[]; };
-	layout(buffer_reference, std430) buffer SceneStreamInputs { mat4 w[]; };
-	layout(buffer_reference, scalar) buffer SceneStreamCounts { uint n[]; };
+	struct SceneStreamHeader_t { scene_stream_header h; }; typealias SceneStreamHeader = Ptr<SceneStreamHeader_t>;
+	struct SceneStreamRecords_t { scene_stream_record s[]; }; typealias SceneStreamRecords = Ptr<SceneStreamRecords_t>;
+	struct SceneStreamParts_t { uint p[]; }; typealias SceneStreamParts = Ptr<SceneStreamParts_t>;
+	struct SceneStreamPartClusters_t { uvec2 c[]; }; typealias SceneStreamPartClusters = Ptr<SceneStreamPartClusters_t>;
+	struct SceneStreamClusterList_t { uint n; uint pad[3]; uvec2 e[]; }; typealias SceneStreamClusterList = Ptr<SceneStreamClusterList_t>;
+	struct SceneStreamBlocks_t { uvec2 b[]; }; typealias SceneStreamBlocks = Ptr<SceneStreamBlocks_t>;
+	struct SceneStreamInputs_t { mat4 w[]; }; typealias SceneStreamInputs = Ptr<SceneStreamInputs_t>;
+	struct SceneStreamCounts_t { uint n[]; }; typealias SceneStreamCounts = Ptr<SceneStreamCounts_t>;
 
 	uint scene_stream_append(uint64_t streams, uint stream, uint list, mat4 world) {
 		scene_stream_header header = SceneStreamHeader(streams).h;
@@ -2359,9 +2356,6 @@ local function get_ray_pipeline()
 			return block
 		end,
 		CustomDeclarations = [[
-			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
-			#extension GL_EXT_buffer_reference : require
-			#extension GL_EXT_scalar_block_layout : require
 		]] .. draw.STREAM_GLSL,
 		Shader = [[
 			struct ray_tlas_row {
@@ -2395,10 +2389,10 @@ local function get_ray_pipeline()
 				float cut_errors[]] .. STREAM_RAY_CUTS .. [[];
 			};
 
-			layout(buffer_reference, scalar) buffer RayTlasRows { ray_tlas_row t[]; };
-			layout(buffer_reference, scalar) buffer RayDataRows { ray_data_row d[]; };
-			layout(buffer_reference, scalar) buffer RayPartOf { uint p[]; };
-			layout(buffer_reference, scalar) readonly buffer RayParts { ray_part p[]; };
+			struct RayTlasRows_t { ray_tlas_row t[]; }; typealias RayTlasRows = Ptr<RayTlasRows_t>;
+			struct RayDataRows_t { ray_data_row d[]; }; typealias RayDataRows = Ptr<RayDataRows_t>;
+			struct RayPartOf_t { uint p[]; }; typealias RayPartOf = Ptr<RayPartOf_t>;
+			struct RayParts_t { ray_part p[]; }; typealias RayParts = Ptr<RayParts_t>;
 
 			void main() {
 				scene_stream_header h = SceneStreamHeader(compute.streams).h;

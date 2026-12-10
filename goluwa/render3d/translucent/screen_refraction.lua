@@ -12,7 +12,7 @@ function screen_refraction.GetGLSL(block_name)
 			if (abbe <= 0.0) return vec3(ior);
 			float b = (ior - 1.0) / abbe / (1.0 / (]] .. screen_refraction.WAVELENGTH_C .. [[ * ]] .. screen_refraction.WAVELENGTH_C .. [[) - 1.0 / (]] .. screen_refraction.WAVELENGTH_F .. [[ * ]] .. screen_refraction.WAVELENGTH_F .. [[));
 			float a = ior - b / (]] .. screen_refraction.WAVELENGTH_D .. [[ * ]] .. screen_refraction.WAVELENGTH_D .. [[);
-			const vec3 wavelengths = vec3(]] .. table.concat(screen_refraction.WAVELENGTH_RGB, ", ") .. [[);
+			static const vec3 wavelengths = vec3(]] .. table.concat(screen_refraction.WAVELENGTH_RGB, ", ") .. [[);
 			return a + b / (wavelengths * wavelengths);
 		}
 

@@ -20,6 +20,25 @@ return {
 			},
 		},
 	},
+	slang = {
+		source = "https://github.com/shader-slang/slang",
+		ref = "v2026.23.1",
+		release = release_url .. "slang-v2026.23.1/",
+		assets = {
+			["windows-x64"] = {
+				library = {file = "slang-compiler-windows-x64.dll"},
+				glsl_module = {file = "slang-glsl-module.dll"},
+			},
+			["linux-x64"] = {
+				library = {file = "libslang-compiler-linux-x64.so"},
+				glsl_module = {file = "libslang-glsl-module-2026.23.1.so"},
+			},
+			["macos-arm64"] = {
+				library = {file = "libslang-compiler-macos-arm64.dylib"},
+				glsl_module = {file = "libslang-glsl-module-2026.23.1.dylib"},
+			},
+		},
+	},
 	luajit = {
 		source = "https://github.com/LuaJIT/LuaJIT",
 		ref = "c6ffc141a8762b41703f9287d63d93622a13dd8f",

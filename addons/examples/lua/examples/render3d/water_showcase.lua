@@ -23,12 +23,12 @@ local RIVER = {z = 115, width = 9, surface = 2.1 + LIFT, depth = 1.6}
 local POOL = {x = 60, z = 20, width = 20, length = 12, depth = 2.2}
 local HEADER = noise.WORLD .. string.format(
 		[=[
-const float LAND_HEIGHT = %f;
-const vec4 LAKE = vec4(%f, %f, %f, %f);
-const vec4 POND = vec4(%f, %f, %f, %f);
-const vec4 SWAMP = vec4(%f, %f, %f, %f);
-const vec3 RIVER = vec3(%f, %f, %f);
-const vec4 POOL = vec4(%f, %f, %f, %f);
+static const float LAND_HEIGHT = %f;
+static const vec4 LAKE = vec4(%f, %f, %f, %f);
+static const vec4 POND = vec4(%f, %f, %f, %f);
+static const vec4 SWAMP = vec4(%f, %f, %f, %f);
+static const vec3 RIVER = vec3(%f, %f, %f);
+static const vec4 POOL = vec4(%f, %f, %f, %f);
 
 float basin(vec2 p, vec4 b, float depth) {
 	float r = length(p - b.xy) / b.z;

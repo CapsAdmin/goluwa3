@@ -103,7 +103,7 @@ local light_declarations = light_grid.GetGLSL(BINDING_LIGHT_GRID) .. fluid_volum
 local screen_shadow_glsl = [[
 			#define SHADOW_SCREEN_SPACE
 
-			float screen_shadow_term = 1.0;
+			static float screen_shadow_term = 1.0;
 
 			float screen_space_shadow_visibility(vec3 world_pos, vec3 normal, vec3 light_dir, float reach, bool reach_is_light) {
 				float view_scale = lighting_data.view_scale;
@@ -336,9 +336,9 @@ return RenderPass.RegisterPass{
 			CustomDeclarations = [[
 			]] .. light_declarations,
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
-			vec2 in_uv;
-			ivec2 in_pixel;
-			float in_view_depth;
+			static vec2 in_uv;
+			static ivec2 in_pixel;
+			static float in_view_depth;
 
 			]] .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. surface_weather.GetRainSurfaceGLSL("lighting_data") .. screen_shadow_glsl .. light_glsl .. surface_features.GetDecodeFunctionGLSL() .. screen_reconstruct.GetWorldPosGLSL("lighting_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data", {function_name = "get_world_pos_at"}) .. screen_reconstruct.GetGeometricNormalGLSL("lighting_data") .. [[
 
@@ -419,12 +419,12 @@ return RenderPass.RegisterPass{
 				return get_screen_uv(get_screen_pos(), imageSize(out_color));
 			}
 
-			vec2 in_uv;
-			ivec2 in_pixel;
-			float in_view_depth;
+			static vec2 in_uv;
+			static ivec2 in_pixel;
+			static float in_view_depth;
 
-			vec4 subsurface_diffuse_out = vec4(0.0);
-			vec3 indirect_diffuse_light = vec3(0.0);
+			static vec4 subsurface_diffuse_out = vec4(0.0);
+			static vec3 indirect_diffuse_light = vec3(0.0);
 
 			void set_color(vec4 value) {
 				if (lighting_data.gi_overlay_tex >= 0) {

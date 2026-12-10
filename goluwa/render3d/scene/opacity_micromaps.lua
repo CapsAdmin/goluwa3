@@ -177,10 +177,10 @@ local function get_pipeline()
 				uint64_t triangle_address;
 			};
 
-			layout(scalar, set = 0, binding = 3) readonly buffer OmmJobs { omm_job omm_jobs[]; };
-			layout(scalar, set = 0, binding = 4) readonly buffer OmmCells { uint omm_cells[]; };
-			layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer OmmWords { uint w[]; };
-			layout(buffer_reference, scalar, buffer_reference_align = 4) writeonly buffer OmmTriangles { uvec2 t[]; };
+			[vk::binding(3, 0)] StructuredBuffer<omm_job, ScalarDataLayout> omm_jobs;
+			[vk::binding(4, 0)] StructuredBuffer<uint, ScalarDataLayout> omm_cells;
+			struct OmmWords_t { uint w[]; }; typealias OmmWords = Ptr<OmmWords_t>;
+			struct OmmTriangles_t { uvec2 t[]; }; typealias OmmTriangles = Ptr<OmmTriangles_t>;
 
 			#define MAX_TEXEL_SPAN ]] .. MAX_TEXEL_SPAN .. [[
 

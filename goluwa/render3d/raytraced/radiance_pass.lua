@@ -806,7 +806,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 	}
 ]]
 local HIT_GI_SHARE_GLSL = [[
-	float restir_hit_gi_share = 1.0;
+	static float restir_hit_gi_share = 1.0;
 
 	void restir_pick_hit_gi(ivec2 group) {
 		int period = int(round(1.0 / restir_data.hit_gi_share));
@@ -912,7 +912,7 @@ local RESOLVE_GLSL = [[
 		return s;
 	}
 ]]
-local TRACE_GLSL = "#define SCENE_HIT_GI_SHARE restir_hit_gi_share\n#define SCENE_HIT_SKY_RAYS 1\nbool radiance_hit_emission = true;\n#define SCENE_HIT_EMISSION radiance_hit_emission\nbool radiance_hit_bounce = true;\n#define SCENE_HIT_BOUNCE radiance_hit_bounce\n" .. NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. glsl_common.GetBlueNoiseGLSL() .. SURFACE_GLSL .. SCREEN_GI_GLSL .. HIT_GI_SHARE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. [[
+local TRACE_GLSL = "#define SCENE_HIT_GI_SHARE restir_hit_gi_share\n#define SCENE_HIT_SKY_RAYS 1\nstatic bool radiance_hit_emission = true;\n#define SCENE_HIT_EMISSION radiance_hit_emission\nstatic bool radiance_hit_bounce = true;\n#define SCENE_HIT_BOUNCE radiance_hit_bounce\n" .. NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. glsl_common.GetBlueNoiseGLSL() .. SURFACE_GLSL .. SCREEN_GI_GLSL .. HIT_GI_SHARE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. [[
 			vec3 restir_cosine_direction(vec3 N, vec2 xi) {
 				vec3 up = abs(N.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
 				vec3 T = normalize(cross(up, N));
@@ -922,7 +922,7 @@ local TRACE_GLSL = "#define SCENE_HIT_GI_SHARE restir_hit_gi_share\n#define SCEN
 				return normalize(T * (r * cos(phi)) + B * (r * sin(phi)) + N * sqrt(max(1.0 - xi.y, 0.0)));
 			}
 
-			vec3 restir_hit_tint = vec3(1.0);
+			static vec3 restir_hit_tint = vec3(1.0);
 
 			restir_sample restir_hit_sample(vec3 origin, vec3 dir, bool hit, float t, uint instance, uint primitive, vec2 barycentrics, bool emitter, vec3 shaded) {
 				restir_sample s;
@@ -1143,26 +1143,27 @@ end
 
 local HIT_LIST_GLSL = string.format(
 	[[
-	layout(std430, set = 0, binding = %d) buffer RadianceHitList {
+	struct RadianceHitList {
 		uint count;
 		uint groups_x;
 		uint groups_y;
 		uint groups_z;
 		uint ids[];
-	} radiance_hit_list;
+	};
+[vk::binding(%d, 0)] GLSLShaderStorageBuffer<RadianceHitList, Std430DataLayout> radiance_hit_list;
 ]],
 	BINDING_HIT_LIST
 )
 
-local function hit_sun_glsl(access)
+local function hit_sun_glsl()
 	return string.format(
 		[[
-	layout(std430, set = 0, binding = %d) %s buffer RadianceHitSun {
+	struct RadianceHitSun {
 		uvec4 records[];
-	} radiance_hit_sun;
+	};
+	[vk::binding(%d, 0)] GLSLShaderStorageBuffer<RadianceHitSun, Std430DataLayout> radiance_hit_sun;
 ]],
-		BINDING_HIT_SUN,
-		access
+		BINDING_HIT_SUN
 	)
 end
 
@@ -1230,13 +1231,14 @@ end
 
 local WORK_LIST_GLSL = string.format(
 	[[
-	layout(std430, set = 0, binding = %d) buffer RadianceWorkList {
+	struct RadianceWorkList {
 		uint count;
 		uint groups_x;
 		uint groups_y;
 		uint groups_z;
 		uint items[];
-	} radiance_work_list;
+	};
+[vk::binding(%d, 0)] GLSLShaderStorageBuffer<RadianceWorkList, Std430DataLayout> radiance_work_list;
 ]],
 	BINDING_WORK_LIST
 )
@@ -1315,7 +1317,7 @@ local TRACE_RECORD_GLSL = [[
 	]]
 
 local function candidate_glsl(emitter_candidates)
-	return "#extension GL_EXT_control_flow_attributes : require\n" .. TRACE_GLSL .. "#define EMITTER_CANDIDATES " .. emitter_candidates .. "\n" .. scene_emitters.GetGLSL() .. scene_emitters.GetLightGLSL() .. SPECULAR_LOBE_GLSL .. scene_hits.GetDirectionGLSL() .. [[
+	return TRACE_GLSL .. "#define EMITTER_CANDIDATES " .. emitter_candidates .. "\n" .. scene_emitters.GetGLSL() .. scene_emitters.GetLightGLSL() .. SPECULAR_LOBE_GLSL .. scene_hits.GetDirectionGLSL() .. [[
 
 			struct radiance_specular_ray {
 				vec3 V;
@@ -1438,9 +1440,9 @@ local function pass_rays()
 		Shader = SURFACE_GLSL .. [[
 			#define RESTIR_SETTLED_HISTORY 4.0
 
-			shared uint s_full;
-			shared uint s_edges;
-			shared uint s_any;
+			groupshared uint s_full;
+			groupshared uint s_edges;
+			groupshared uint s_any;
 
 			void main() {
 				ivec2 size = imageSize(out_traced);
@@ -1771,7 +1773,7 @@ local function pass_hit_shade()
 			bind_hit_list(self, desc)
 		end,
 		OnDraw = dispatch_hit_list,
-		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_sun_glsl("writeonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_sun_glsl() .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = "#define SCENE_HIT_DEFER_SUN_SHADOW\n" .. candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
@@ -1819,7 +1821,7 @@ local function pass_hit_sun_shadow()
 			bind_hit_list(self, desc)
 		end,
 		OnDraw = dispatch_hit_list,
-		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_sun_glsl("readonly") .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. hit_sun_glsl() .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
@@ -2399,7 +2401,7 @@ local function pass_temporal()
 		]] .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS),
 		Shader = TRACE_GLSL .. [[
 
-			shared float restir_group_contribution[64];
+			groupshared float restir_group_contribution[64];
 
 			void main() {
 				radiance_hit_emission = radiance_cache_data.radiance_cache_emitter_count == 0;
@@ -3289,7 +3291,7 @@ local function pass_filter(iteration)
 				return color;
 			}
 
-			const vec2 RESTIR_FILTER_TAPS[8] = vec2[8](vec2(-0.613, 0.617), vec2(0.170, -0.040), vec2(-0.299, 0.791), vec2(0.645, 0.493), vec2(-0.651, -0.717), vec2(0.421, 0.027), vec2(-0.817, 0.035), vec2(0.977, -0.168));
+			static const vec2 RESTIR_FILTER_TAPS[8] = vec2[8](vec2(-0.613, 0.617), vec2(0.170, -0.040), vec2(-0.299, 0.791), vec2(0.645, 0.493), vec2(-0.651, -0.717), vec2(0.421, 0.027), vec2(-0.817, 0.035), vec2(0.977, -0.168));
 
 			void main() {
 				ivec2 pos = get_screen_pos();
@@ -3609,7 +3611,7 @@ local function pass_reflection_filter()
 		StorageImages = {output("out_color", "rgba16f", "restir_reflection", "writeonly")},
 		UniformBuffers = {restir_uniform(false)},
 		Shader = scene_hits.CONSTANTS_GLSL .. SURFACE_GLSL .. [[
-			const vec2 REFLECTION_TAPS[8] = vec2[8](vec2(-0.613, 0.617), vec2(0.170, -0.040), vec2(-0.299, 0.791), vec2(0.645, 0.493), vec2(-0.651, -0.717), vec2(0.421, 0.027), vec2(-0.817, 0.035), vec2(0.977, -0.168));
+			static const vec2 REFLECTION_TAPS[8] = vec2[8](vec2(-0.613, 0.617), vec2(0.170, -0.040), vec2(-0.299, 0.791), vec2(0.645, 0.493), vec2(-0.651, -0.717), vec2(0.421, 0.027), vec2(-0.817, 0.035), vec2(0.977, -0.168));
 
 			void main() {
 				ivec2 pos = get_screen_pos();

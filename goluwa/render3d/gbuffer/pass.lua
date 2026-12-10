@@ -253,14 +253,14 @@ local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vert
 		}
 	pass.Fragment.UniformBuffers = {camera_block, multi_draw_block}
 	pass.Fragment.CustomDeclarations = pass.Fragment.CustomDeclarations .. string.format(
-			"layout(location = %d) flat in uint in_batch;\nlayout(location = %d) flat in uint in_instance;\nlayout(location = %d) flat in uint in_triangle;\n",
+			"layout(location = %d) nointerpolation in uint in_batch;\nlayout(location = %d) nointerpolation in uint in_instance;\nlayout(location = %d) nointerpolation in uint in_triangle;\n",
 			pass.Vertex.BatchLocation,
 			pass.Vertex.BatchLocation + 1,
 			pass.Vertex.BatchLocation + 2
 		) .. model_pipeline.BuildPBRBatchRecordGlsl("gbuffer_draw.batches", "in_batch") .. [[
-layout(buffer_reference, scalar) readonly buffer PrismVertexData { float v[]; };
-layout(buffer_reference, scalar) readonly buffer PrismIndexData { uint i[]; };
-layout(buffer_reference, scalar) readonly buffer PrismInstanceData { mat4 worlds[]; };
+struct PrismVertexData_t { float v[]; }; typealias PrismVertexData = Ptr<PrismVertexData_t>;
+struct PrismIndexData_t { uint i[]; }; typealias PrismIndexData = Ptr<PrismIndexData_t>;
+struct PrismInstanceData_t { mat4 worlds[]; }; typealias PrismInstanceData = Ptr<PrismInstanceData_t>;
 ]] .. vertex_layout.BuildGlslAccessors("prism_vertex", "PrismVertexData")
 
 	if visibility_ids then
@@ -281,11 +281,11 @@ end
 
 local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellated, visibility_ids)
 	-- shell hits of entry fragments lie behind them, so the rasterized depth is a bound that keeps early depth rejection; hits marched from an eye inside the relief lie in front and only matter when something else sits between them and their exit surface
+	local depth_less = write_depth and prism and not nearer
+	-- slang only puts a conservative depth mode on an entry point parameter, so the shader runs inside a main that returns its depth
 	return (
-			write_depth and
-			prism and
-			not nearer and
-			"layout(depth_less) out float gl_FragDepth;\n" or
+			depth_less and
+			"static float ssdm_frag_depth;\n#define gl_FragDepth ssdm_frag_depth\n" or
 			""
 		) .. [[
 		struct SSDMData {
@@ -306,8 +306,8 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			return clamp(clip_pos.z / clip_w, 0.0, 1.0);
 		}
 
-		const float DECAL_DEPTH_BIAS_RELATIVE = 0.002;
-		const float DECAL_DEPTH_BIAS_ABSOLUTE = 0.002;
+		static const float DECAL_DEPTH_BIAS_RELATIVE = 0.002;
+		static const float DECAL_DEPTH_BIAS_ABSOLUTE = 0.002;
 
 		]] .. (
 			prism and
@@ -435,7 +435,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 		}
 
 		// steepest side the layer relief is assumed to have; lower values step over the flanks of boulders
-		const float TERRAIN_SHELL_RELIEF_SLOPE = 0.9;
+		static const float TERRAIN_SHELL_RELIEF_SLOPE = 0.9;
 
 		struct TerrainShellCoarse {
 			vec3 normal;
@@ -830,7 +830,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			return data;
 		}
 
-		void main() {
+		void ]] .. (depth_less and "ssdm_main" or "main") .. [[() {
 			gbuffer_set_defaults();
 			discard_lod_fade();
 			mat3 tbn = get_tbn();
@@ -958,7 +958,11 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			""
 		) .. [[
 		}
-	]]
+	]] .. (
+			depth_less and
+			"void main(out float depth : SV_DepthLessEqual) { ssdm_main(); depth = ssdm_frag_depth; }\n" or
+			""
+		)
 end
 
 local passes = {}
@@ -1072,7 +1076,7 @@ do
 
 				if visibility_ids then
 					pass.Fragment.CustomDeclarations = pass.Fragment.CustomDeclarations .. string.format(
-							"layout(location = %d) flat in uint in_draw;\nlayout(location = %d) pervertexEXT in uint in_vertex[3];\n",
+							"layout(location = %d) nointerpolation in uint in_draw;\nlayout(location = %d) pervertex in uint in_vertex[3];\n",
 							pass.Vertex.BatchLocation + 3,
 							pass.Vertex.BatchLocation + 4
 						)
@@ -1140,7 +1144,7 @@ do
 
 				if visibility_ids then
 					pass.Fragment.CustomDeclarations = pass.Fragment.CustomDeclarations .. string.format(
-							"layout(location = %d) flat in uint in_patch;\nlayout(location = %d) flat in uint in_primitive;\n",
+							"layout(location = %d) nointerpolation in uint in_patch;\nlayout(location = %d) nointerpolation in uint in_primitive;\n",
 							pass.Vertex.BatchLocation + 3,
 							pass.Vertex.BatchLocation + 4
 						)

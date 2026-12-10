@@ -84,7 +84,7 @@ function ibl.GetBRDFGLSLCode()
 				return 0.5 / (lambdaV + lambdaL);
 			}
 
-			const float CLEARCOAT_F0 = ]] .. string.format("%.5f", media.GetF0("rain")) .. [[;
+			static const float CLEARCOAT_F0 = ]] .. string.format("%.5f", media.GetF0("rain")) .. [[;
 
 			float V_Kelemen(float LoH) {
 				return 0.25 / max(LoH * LoH, 1e-4);
@@ -281,7 +281,7 @@ ibl.BEND_NORMAL_GLSL = [[
 
 function ibl.GetEnvironmentGLSLCode()
 	return [[
-			const int ENVIRONMENT_ROUGHEST_MIP_SKIP = ]] .. (
+			static const int ENVIRONMENT_ROUGHEST_MIP_SKIP = ]] .. (
 			math.floor(math.log(ibl.ENVIRONMENT_ROUGHEST_MIP_FACE_SIZE) / math.log(2) + 0.5)
 		) .. [[;
 

@@ -146,11 +146,11 @@ local noise_pass = {
 		clouds.textures.noise_ready = true
 	end,
 	Shader = clouds.NOISE_GLSL .. [[
-		const int BASE_SIZE = ]] .. clouds.BASE_NOISE_SIZE .. [[;
-		const int DETAIL_SIZE = ]] .. clouds.DETAIL_NOISE_SIZE .. [[;
-		const int WEATHER_SIZE = ]] .. clouds.WEATHER_SIZE .. [[;
-		const int REGION_SIZE = ]] .. clouds.REGION_SIZE .. [[;
-		const float SHAPE_PERIOD = ]] .. clouds.SHAPE_PERIOD .. [[.0;
+		static const int BASE_SIZE = ]] .. clouds.BASE_NOISE_SIZE .. [[;
+		static const int DETAIL_SIZE = ]] .. clouds.DETAIL_NOISE_SIZE .. [[;
+		static const int WEATHER_SIZE = ]] .. clouds.WEATHER_SIZE .. [[;
+		static const int REGION_SIZE = ]] .. clouds.REGION_SIZE .. [[;
+		static const float SHAPE_PERIOD = ]] .. clouds.SHAPE_PERIOD .. [[.0;
 
 		float worley_channel(vec3 p, int freq, uint seed) {
 			return saturate((cloud_worley_fbm(p, ivec3(freq), seed) - 0.32) / 0.32);
@@ -345,7 +345,7 @@ local rain_pass = {
 	CustomDeclarations = NOISE_DECLARATIONS,
 	Shader = cloud_glsl() .. [[
 		// drops of different sizes fall at different speeds and the wind parts them, so a shower's edge is soft
-		const float RAIN_SPREAD_TEXELS = 1.5;
+		static const float RAIN_SPREAD_TEXELS = 1.5;
 
 		void main() {
 			ivec2 id = ivec2(gl_GlobalInvocationID.xy);

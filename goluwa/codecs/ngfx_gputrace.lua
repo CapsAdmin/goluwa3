@@ -1626,8 +1626,7 @@ do
 		return lines
 	end
 
-	-- glslang numbers lines in the preprocessed copy of the source, which the spir-v holds after the original,
-	-- and a `#line n` directive sets the number of the line below it, so the numbers of code after a snippet
+	-- a `#line n` directive sets the number of the line below it, so the numbers of code after a snippet
 	-- with `#line 1 id` restart at 1. Several physical lines can share a number: a function body starts at
 	-- its declaration (name and number from DebugFunction), and the physical line of an instruction is the
 	-- candidate closest to the one before it.
@@ -1638,15 +1637,11 @@ do
 		local candidates_of = {}
 
 		for id, source in pairs(module.sources) do
-			local text = source.text
-			local first = text:find("#version", 1, true)
-			local second = first and text:find("#version", first + 1, true)
-			local preprocessed = split_lines(second and text:sub(second) or text)
-			source.line_texts = second and split_lines(text:sub(1, second - 1)) or preprocessed
+			source.line_texts = split_lines(source.text)
 			local candidates = {}
 			local number = 1
 
-			for physical, line in ipairs(preprocessed) do
+			for physical, line in ipairs(source.line_texts) do
 				local directive = line:match("^%s*#%s*line%s+(%d+)")
 
 				if directive then

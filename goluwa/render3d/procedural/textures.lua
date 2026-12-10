@@ -314,10 +314,10 @@ local BUILTIN_KEYS = {seed = true, width = true, height = true}
 local function build_constants(kind_name, kind, config)
 	local lines = {
 		(
-			"const uint SEED = %uu;"
+			"static const uint SEED = %uu;"
 		):format(config.seed % 2147483648),
 		(
-			"const vec2 SIZE = vec2(%d.0, %d.0);"
+			"static const vec2 SIZE = vec2(%d.0, %d.0);"
 		):format(config.width, config.height),
 	}
 	local keys = {}
@@ -348,11 +348,11 @@ local function build_constants(kind_name, kind, config)
 				r, g, b = srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b)
 			end
 
-			lines[#lines + 1] = ("const vec3 %s = vec3(%.6f, %.6f, %.6f);"):format(name, r, g, b)
+			lines[#lines + 1] = ("static const vec3 %s = vec3(%.6f, %.6f, %.6f);"):format(name, r, g, b)
 		elseif type(value) == "boolean" then
-			lines[#lines + 1] = ("const bool %s = %s;"):format(name, tostring(value))
+			lines[#lines + 1] = ("static const bool %s = %s;"):format(name, tostring(value))
 		else
-			lines[#lines + 1] = ("const float %s = %.6f;"):format(name, value)
+			lines[#lines + 1] = ("static const float %s = %.6f;"):format(name, value)
 		end
 	end
 

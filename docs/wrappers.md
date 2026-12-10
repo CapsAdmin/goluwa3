@@ -20,7 +20,7 @@ They let scripts written for those engines run here, in `addons/love/*` and `add
 
 The Windows code path is mostly untested on real Windows; wine is the only check available on Linux.
 
-- Use a real MSVC LuaJIT build (`luajit.exe` + `lua51.dll`); a mingw build lacks some CRT functions. If the downloader fails under wine, put the glslang dlls in `storage/bin/libglslang/` by hand. Run from the repo root: `WINEDEBUG=-all wine /path/to/luajit.exe glw --2d --background --exit-on-error --one-frame lua "print(1)"`.
+- Use a real MSVC LuaJIT build (`luajit.exe` + `lua51.dll`); a mingw build lacks some CRT functions. If the downloader fails under wine, put the slang-compiler and slang-glsl-module dlls in `storage/bin/libslang/` by hand. Run from the repo root: `WINEDEBUG=-all wine /path/to/luajit.exe glw --2d --background --exit-on-error --one-frame lua "print(1)"`.
 - LuaJIT raises Lua errors as SEH exceptions, and a vectored handler would be a Lua callback into the main state, so `crash_trace` only uses `SetUnhandledExceptionFilter` on Windows.
 - Do not serialise worker threads with a process-wide mutex (nested threads deadlock); concurrent lua states are fine.
 - `process.setenv` must also call `_putenv_s` (`os.getenv` reads the CRT environment). Child process command lines need MSVCRT quoting; tests that spawn children use `process.get_executable_path()`, not `luajit`/`sh`/`ls`.

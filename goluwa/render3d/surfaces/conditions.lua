@@ -353,13 +353,13 @@ function surface_conditions.GetSitesGLSL()
 			vec4 values;
 		};
 
-		layout(buffer_reference, scalar) readonly buffer SurfaceConditionSites { SurfaceConditionSite s[]; };
-		layout(buffer_reference, scalar) readonly buffer SurfaceConditionHeader {
+		struct SurfaceConditionSites_t { SurfaceConditionSite s[]; }; typealias SurfaceConditionSites = Ptr<SurfaceConditionSites_t>;
+		struct SurfaceConditionHeader_t {
 			uint count;
 			uint bounds[7];
 			uint site_count[]] .. MAX_KINDS .. [[];
 			uint site_sum[]] .. MAX_KINDS * 4 .. [[];
-		};
+		}; typealias SurfaceConditionHeader = Ptr<SurfaceConditionHeader_t>;
 
 		// how many sites of a kind the last step wrote
 		uint surface_condition_site_count(uint64_t header, uint kind) {
@@ -467,19 +467,19 @@ local function get_sim_glsl()
 
 		#define sim_wind compute.wind.xyz
 		#define sim_temperature compute.temperature
-		layout(buffer_reference, scalar) buffer SimRecords { uint w[]; };
-		layout(buffer_reference, scalar) buffer SimInbox { uint w[]; };
-		layout(buffer_reference, scalar) buffer SimHeader {
+		struct SimRecords_t { uint w[]; }; typealias SimRecords = Ptr<SimRecords_t>;
+		struct SimInbox_t { uint w[]; }; typealias SimInbox = Ptr<SimInbox_t>;
+		struct SimHeader_t {
 			uint count;
 			uint bounds_min[3];
 			uint bounds_max[3];
 			uint pad;
 			uint site_count[]] .. MAX_KINDS .. [[];
 			uint site_sum[]] .. MAX_KINDS * 4 .. [[];
-		};
-		layout(buffer_reference, scalar) readonly buffer SimMaterials { vec2 m[]; };
-		layout(buffer_reference, scalar) readonly buffer SimOps { float f[]; };
-		layout(buffer_reference, scalar) buffer SimSites { SurfaceConditionSite s[]; };
+		}; typealias SimHeader = Ptr<SimHeader_t>;
+		struct SimMaterials_t { vec2 m[]; }; typealias SimMaterials = Ptr<SimMaterials_t>;
+		struct SimOps_t { float f[]; }; typealias SimOps = Ptr<SimOps_t>;
+		struct SimSites_t { SurfaceConditionSite s[]; }; typealias SimSites = Ptr<SimSites_t>;
 
 		struct SurfaceCell {
 			uint index;
@@ -495,7 +495,7 @@ local function get_sim_glsl()
 			]] .. table.concat(inbox_members, "\n") .. [[
 		};
 
-		uint sim_rng;
+		static uint sim_rng;
 
 		float sim_random() {
 			sim_rng = sim_rng * 747796405u + 2891336453u;
@@ -1392,7 +1392,7 @@ function surface_conditions.GetGLSL(block_name)
 	local glsl = (
 		surface_conditions.GetCommonGLSL(block_name) .. [[
 		]] .. shader_features.GetDefaultGLSL("conditions") .. [[
-		layout(buffer_reference, scalar) readonly buffer SurfaceConditionRecords { uint w[]; };
+		struct SurfaceConditionRecords_t { uint w[]; }; typealias SurfaceConditionRecords = Ptr<SurfaceConditionRecords_t>;
 
 		struct SurfaceConditions {
 			]] .. table.concat(members, "\n") .. [[

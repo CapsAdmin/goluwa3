@@ -33,13 +33,12 @@ local VISIBILITY_RAYS = render.GetDevice().ray_query_supported
 local SCENE_DESCRIPTOR = scene_hit.GetDescriptorSets(BINDING_HIT, "compute", VISIBILITY_RAYS and BINDING_SCENE or nil)
 local SCENE_GLSL = VISIBILITY_RAYS and
 	[[
-	#extension GL_EXT_ray_query : require
 	#define RADIANCE_CACHE_VISIBILITY_RAYS
 	layout(set = 0, binding = ]] .. BINDING_SCENE .. [[) uniform accelerationStructureEXT scene_tlas;
 ]] or
 	""
 local GUIDE_SHARED_GLSL = [[
-	shared vec4 s_guide[]] .. radiance_cache.GUIDE_TEXELS * radiance_cache.GUIDE_TEXELS .. [[];
+	groupshared vec4 s_guide[]] .. radiance_cache.GUIDE_TEXELS * radiance_cache.GUIDE_TEXELS .. [[];
 	#define RADIANCE_CACHE_GUIDE_FETCH(texel) s_guide[((texel).y % RADIANCE_CACHE_GUIDE_TEXELS) * RADIANCE_CACHE_GUIDE_TEXELS + (texel).x % RADIANCE_CACHE_GUIDE_TEXELS]
 ]]
 
@@ -232,9 +231,7 @@ local function pass_shade()
 		end,
 		DescriptorSets = SCENE_DESCRIPTOR,
 		CustomDeclarations = SCENE_GLSL .. scene_hit.GetGLSL(BINDING_HIT) .. [[
-			layout(set = 0, binding = ]] .. BINDING_RAY_HITS .. [[) readonly buffer RadianceCacheRayHits {
-				uvec4 radiance_cache_hits[];
-			};
+			[vk::binding(]] .. BINDING_RAY_HITS .. [[, 0)] StructuredBuffer<uvec4, Std430DataLayout> radiance_cache_hits;
 		]] .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. ray_materials.GetMaterialDeclarationsGLSL(BINDING_MATERIALS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = "#define RADIANCE_CACHE_UNSCALED\n" .. ray_materials.GetHitDefinesGLSL() .. common_glsl() .. scene_lights.GetLightGLSLCode() .. scene_emitters.GetGLSL() .. ray_materials.GetMaterialGLSL() .. ray_materials.GetHitAlbedoGLSL() .. ibl.GetEONGLSL() .. ibl.GetHitBRDFGLSL() .. media.GetTransmissionPhaseGLSL() .. clouds.GetShadowGLSL("radiance_cache_data") .. (
 				VISIBILITY_RAYS and
@@ -584,11 +581,11 @@ local function pass_update(name, texels, integrate)
 
 			#define RADIANCE_CACHE_CHANGE_MARGIN 1.15
 
-			shared vec4 s_ray[RADIANCE_CACHE_RAYS];
-			shared vec3 s_dir[RADIANCE_CACHE_RAYS];
-			shared float s_q[RADIANCE_CACHE_RAYS];
-			shared float s_mean[RADIANCE_CACHE_RAYS];
-			shared float s_keep;
+			groupshared vec4 s_ray[RADIANCE_CACHE_RAYS];
+			groupshared vec3 s_dir[RADIANCE_CACHE_RAYS];
+			groupshared float s_q[RADIANCE_CACHE_RAYS];
+			groupshared float s_mean[RADIANCE_CACHE_RAYS];
+			groupshared float s_keep;
 
 			void main() {
 				ivec2 tile = ivec2(gl_WorkGroupID.xy);
@@ -992,15 +989,15 @@ local function pass_guide()
 			)
 		end,
 		Shader = GUIDE_SHARED_GLSL .. common_glsl() .. [[
-			shared vec4 s_ray[RADIANCE_CACHE_RAYS];
-			shared vec3 s_dir[RADIANCE_CACHE_RAYS];
-			shared float s_q[RADIANCE_CACHE_RAYS];
-			shared int s_cell[RADIANCE_CACHE_RAYS];
-			shared vec2 s_inner[RADIANCE_CACHE_RAYS];
-			shared float s_value[RADIANCE_CACHE_GUIDE_CELLS];
-			shared float s_cdf[RADIANCE_CACHE_GUIDE_CELLS];
-			shared float s_floor;
-			shared float s_total;
+			groupshared vec4 s_ray[RADIANCE_CACHE_RAYS];
+			groupshared vec3 s_dir[RADIANCE_CACHE_RAYS];
+			groupshared float s_q[RADIANCE_CACHE_RAYS];
+			groupshared int s_cell[RADIANCE_CACHE_RAYS];
+			groupshared vec2 s_inner[RADIANCE_CACHE_RAYS];
+			groupshared float s_value[RADIANCE_CACHE_GUIDE_CELLS];
+			groupshared float s_cdf[RADIANCE_CACHE_GUIDE_CELLS];
+			groupshared float s_floor;
+			groupshared float s_total;
 
 			void main() {
 				ivec2 tile = ivec2(gl_WorkGroupID.xy);
@@ -1129,7 +1126,7 @@ local function pass_probe_debug()
 			self.pipeline:DispatchForSize(cmd, fb.width, fb.height, 1, desc, self.dynamic_offsets)
 		end,
 		Shader = common_glsl() .. post_source.GetPreExposureGLSL("radiance_cache_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("radiance_cache_data") .. [[
-			vec2 in_uv;
+			static vec2 in_uv;
 		]] .. screen_reconstruct.GetWorldRayGLSL("radiance_cache_data") .. [[
 
 			float radiance_cache_capsule(vec3 ro, vec3 rd, vec3 pa, vec3 pb, float r) {
@@ -1377,7 +1374,7 @@ local function pass_scene_debug()
 				vec3 origin;
 			};
 		]] .. ray_materials.GetMaterialGLSL() .. ray_materials.GetHitAlbedoGLSL() .. trace_glsl .. screen_reconstruct.GetWorldPosFromUVGLSL("radiance_cache_data") .. [[
-			vec2 in_uv;
+			static vec2 in_uv;
 		]] .. screen_reconstruct.GetWorldRayGLSL("radiance_cache_data") .. [[
 			void main() {
 				ivec2 pos = get_screen_pos();

@@ -60,10 +60,10 @@ return {
 												
 			#define FIXED 256.0
 			#define CHROMA_OFFSET 16.0
-			shared uint cell_level[LOCAL_GRID_Z];
-			shared uint cell_a[LOCAL_GRID_Z];
-			shared uint cell_b[LOCAL_GRID_Z];
-			shared uint cell_count[LOCAL_GRID_Z];
+			groupshared uint cell_level[LOCAL_GRID_Z];
+			groupshared uint cell_a[LOCAL_GRID_Z];
+			groupshared uint cell_b[LOCAL_GRID_Z];
+			groupshared uint cell_count[LOCAL_GRID_Z];
 
 			void main() {
 				uint id = gl_LocalInvocationIndex;

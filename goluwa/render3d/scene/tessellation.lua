@@ -439,12 +439,12 @@ local TESS_GLSL = [[
 		uint count;
 	};
 
-	layout(buffer_reference, scalar) readonly buffer TessJobData { TessJob j[]; };
-	layout(buffer_reference, scalar) readonly buffer TessPidData { TessPid p[]; };
-	layout(buffer_reference, scalar) buffer TessWords { uint w[]; };
-	layout(buffer_reference, scalar) buffer TessWorldData { mat4 w[]; };
-	layout(buffer_reference, scalar) buffer TessPatchData { uvec4 p[]; };
-	layout(buffer_reference, scalar) readonly buffer TessVertexData { float v[]; };
+	struct TessJobData_t { TessJob j[]; }; typealias TessJobData = Ptr<TessJobData_t>;
+	struct TessPidData_t { TessPid p[]; }; typealias TessPidData = Ptr<TessPidData_t>;
+	struct TessWords_t { uint w[]; }; typealias TessWords = Ptr<TessWords_t>;
+	struct TessWorldData_t { mat4 w[]; }; typealias TessWorldData = Ptr<TessWorldData_t>;
+	struct TessPatchData_t { uvec4 p[]; }; typealias TessPatchData = Ptr<TessPatchData_t>;
+	struct TessVertexData_t { float v[]; }; typealias TessVertexData = Ptr<TessVertexData_t>;
 
 	uint tess_index(uint64_t address, uint index_is_32, uint i) {
 		TessWords indices = TessWords(address);
@@ -517,14 +517,13 @@ local function write_compute_block(self, block)
 end
 
 local COMPUTE_GLSL = [[
-	#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
-	const int TESS_MAX_LOG = ]] .. tessellation.MAX_LOG .. [[;
+	static const int TESS_MAX_LOG = ]] .. tessellation.MAX_LOG .. [[;
 	]] .. instances.TLAS_INSTANCE_GLSL .. instances.INSTANCE_DATA_GLSL .. instances.RASTER_DATA_GLSL .. [[
-	layout(buffer_reference, scalar) readonly buffer TessArgs { uint64_t a[]; };
-	layout(buffer_reference, scalar) readonly buffer TessTLAS { tlas_instance t[]; };
-	layout(buffer_reference, scalar) readonly buffer TessInstanceData { instance_data d[]; };
-	layout(buffer_reference, scalar) readonly buffer TessRaster { raster_data r[]; };
-	layout(buffer_reference, scalar) readonly buffer TessFrustum { mat4 m; };
+	struct TessArgs_t { uint64_t a[]; }; typealias TessArgs = Ptr<TessArgs_t>;
+	struct TessTLAS_t { tlas_instance t[]; }; typealias TessTLAS = Ptr<TessTLAS_t>;
+	struct TessInstanceData_t { instance_data d[]; }; typealias TessInstanceData = Ptr<TessInstanceData_t>;
+	struct TessRaster_t { raster_data r[]; }; typealias TessRaster = Ptr<TessRaster_t>;
+	struct TessFrustum_t { mat4 m; }; typealias TessFrustum = Ptr<TessFrustum_t>;
 	]] .. TESS_GLSL .. model_pipeline.BuildPBRBatchRecordGlsl() .. draw.WORLD_FROM_GLSL .. software_raster.RECORD_GLSL
 local compute_pipelines
 
@@ -564,7 +563,7 @@ local function get_compute_pipelines()
 					return compute.view_projection * (world * vec4(local_position, 1.0));
 				}
 
-				mat4 tess_frustum;
+				static mat4 tess_frustum;
 
 				void main() {
 					uint g = gl_GlobalInvocationID.x;
@@ -720,9 +719,9 @@ tessellation.VISIBILITY_DECLARATIONS = [[
 		uint64_t patches;
 		float seam_band;
 	};
-	VisibilityTessDraw tess_draw;
-	uint64_t visibility_tess_cache;
-	layout(buffer_reference, scalar) readonly buffer VisibilityTessPatches { uvec4 r[]; };
+	static VisibilityTessDraw tess_draw;
+	static uint64_t visibility_tess_cache;
+	struct VisibilityTessPatches_t { uvec4 r[]; }; typealias VisibilityTessPatches = Ptr<VisibilityTessPatches_t>;
 ]]
 tessellation.VISIBILITY_PREPARE = [[
 	tess_draw.jobs = context.extra0;
@@ -737,7 +736,7 @@ tessellation.VISIBILITY_PREPARE = [[
 	}
 ]]
 tessellation.VISIBILITY_CLASSIFY_DECLARATIONS = [[
-	layout(buffer_reference, scalar) readonly buffer VisibilityTessPatches { uvec4 r[]; };
+	struct VisibilityTessPatches_t { uvec4 r[]; }; typealias VisibilityTessPatches = Ptr<VisibilityTessPatches_t>;
 ]]
 tessellation.VISIBILITY_CLASSIFY = [[
 	if (context.extra3 != 0ul && ids[i].y >= context.extra_uint) {
@@ -745,7 +744,7 @@ tessellation.VISIBILITY_CLASSIFY = [[
 	}
 ]]
 local TESS_EVAL_GLSL = [=[
-	int tess_fade_texture;
+	static int tess_fade_texture;
 
 	float tess_sample(int texture_index, vec2 uv, float lod) {
 		if (texture_index < 0) return 0.0;
@@ -954,7 +953,7 @@ local TESS_EVAL_GLSL = [=[
 		return result;
 	}
 
-	layout(buffer_reference, scalar) buffer TessSampleCache { uint w[]; };
+	struct TessSampleCache_t { uint w[]; }; typealias TessSampleCache = Ptr<TessSampleCache_t>;
 
 	vec2 tess_cache_oct_encode(vec3 n) {
 		n /= abs(n.x) + abs(n.y) + abs(n.z);
@@ -1106,11 +1105,11 @@ function tessellation.CreateVertexStage(uniform_buffers, bits)
 		BatchLocation = batch_location,
 		UniformBuffers = buffers,
 		CustomDeclarations = model_pipeline.BuildPBRBatchRecordGlsl() .. TESS_GLSL .. shader_features.GetDefines(bits) .. [[
-uint tess_batch;
+static uint tess_batch;
 #define model (PBRBatchData(gbuffer_draw.batches).b[tess_batch].m_model)
 #define terrain_model (PBRBatchData(gbuffer_draw.batches).b[tess_batch].m_terrain_model)
 ]] .. model_pipeline.TERRAIN_RELIEF_GLSL .. string.format(
-				"layout(location = %d) flat out uint out_batch;\nlayout(location = %d) flat out uint out_instance;\nlayout(location = %d) flat out uint out_triangle;\nlayout(location = %d) flat out uint out_patch;\nlayout(location = %d) flat out uint out_primitive;\n",
+				"layout(location = %d) nointerpolation out uint out_batch;\nlayout(location = %d) nointerpolation out uint out_instance;\nlayout(location = %d) nointerpolation out uint out_triangle;\nlayout(location = %d) nointerpolation out uint out_patch;\nlayout(location = %d) nointerpolation out uint out_primitive;\n",
 				batch_location,
 				batch_location + 1,
 				batch_location + 2,
@@ -1526,13 +1525,13 @@ do
 				struct SoftwareTessDraw {
 					uint64_t batches;
 				};
-				SoftwareTessDraw gbuffer_draw;
-				uint tess_batch;
+				static SoftwareTessDraw gbuffer_draw;
+				static uint tess_batch;
 				#define model (PBRBatchData(gbuffer_draw.batches).b[tess_batch].m_model)
 				#define terrain_model (PBRBatchData(gbuffer_draw.batches).b[tess_batch].m_terrain_model)
 			]] .. model_pipeline.TERRAIN_RELIEF_GLSL .. software_raster.RECORD_GLSL .. software_raster.RASTER_GLSL .. TESS_EVAL_GLSL .. [[
-				shared ivec2 software_q[]] .. SOFTWARE_VERTICES .. [[];
-				shared float software_z[]] .. SOFTWARE_VERTICES .. [[];
+				groupshared ivec2 software_q[]] .. SOFTWARE_VERTICES .. [[];
+				groupshared float software_z[]] .. SOFTWARE_VERTICES .. [[];
 
 				int software_lattice(ivec2 q) {
 					return q.x * (q.x + 1) / 2 + q.y;
@@ -1702,16 +1701,15 @@ local function write_rt_block(self, block)
 end
 
 local RT_GLSL = [[
-	#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 	#define TERRAIN_LAYERS 1
-	const int RT_MAX_LOG = ]] .. RT_MAX_LOG .. [[;
-	const uint RT_PATCHES = ]] .. RT_PATCHES .. [[u;
-	layout(buffer_reference, scalar) readonly buffer RTArgs { uint64_t a[]; };
-	layout(buffer_reference, scalar) buffer RTInfos { uvec4 i[]; };
-	layout(buffer_reference, scalar) buffer RTRefs { uint64_t a[]; };
-	layout(buffer_reference, scalar) buffer RTVertexData { float v[]; };
+	static const int RT_MAX_LOG = ]] .. RT_MAX_LOG .. [[;
+	static const uint RT_PATCHES = ]] .. RT_PATCHES .. [[u;
+	struct RTArgs_t { uint64_t a[]; }; typealias RTArgs = Ptr<RTArgs_t>;
+	struct RTInfos_t { uvec4 i[]; }; typealias RTInfos = Ptr<RTInfos_t>;
+	struct RTRefs_t { uint64_t a[]; }; typealias RTRefs = Ptr<RTRefs_t>;
+	struct RTVertexData_t { float v[]; }; typealias RTVertexData = Ptr<RTVertexData_t>;
 	]] .. TESS_GLSL .. vertex_layout.BuildGlslAccessors("rt_vertex", "RTVertexData", true) .. model_pipeline.BuildPBRBatchRecordGlsl() .. [[
-	uint tess_batch;
+	static uint tess_batch;
 	#define model (PBRBatchData(RTArgs(compute.args).a[13]).b[tess_batch].m_model)
 	#define terrain_model (PBRBatchData(RTArgs(compute.args).a[13]).b[tess_batch].m_terrain_model)
 	]] .. model_pipeline.TERRAIN_RELIEF_GLSL .. TESS_EVAL_GLSL
@@ -2372,7 +2370,7 @@ do
 	local shadow_pipelines = {}
 	local SHADOW_VERTEX_GLSL = model_pipeline.BuildPBRBatchRecordGlsl() .. TESS_GLSL .. [[
 		#define TERRAIN_LAYERS 1
-		uint tess_batch;
+		static uint tess_batch;
 		#define model (PBRBatchData(tess_shadow.batches).b[tess_batch].m_model)
 		#define terrain_model (PBRBatchData(tess_shadow.batches).b[tess_batch].m_terrain_model)
 	]] .. model_pipeline.TERRAIN_RELIEF_GLSL .. TESS_EVAL_GLSL .. [=[

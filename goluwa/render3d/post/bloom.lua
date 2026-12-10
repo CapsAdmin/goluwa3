@@ -224,7 +224,7 @@ local function get_prefilter()
 			return block
 		end,
 		Shader = blur.GetEdgeDefine("mirror") .. glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureFromExposureGLSL() .. render3d.bloom_threshold_glsl .. blur.GLSL .. [[
-			float bloom_exposure;
+			static float bloom_exposure;
 
 			vec4 bloom_fetch(vec2 p) {
 				vec2 q = clamp(blur_edge_position(p, compute.exact), vec2(0.0), compute.exact - 1.0);

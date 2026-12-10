@@ -237,7 +237,7 @@ do
 				return block
 			end,
 			CustomDeclarations = ray_query_emulation.TRIANGLE_GLSL .. [[
-				layout(buffer_reference, scalar, buffer_reference_align = 8) coherent buffer rq_blas_out {
+				struct rq_blas_out_t {
 					uint64_t vertices;
 					uint64_t indices;
 					uint stride;
@@ -245,7 +245,7 @@ do
 					uint triangle_count;
 					uint leaf_count;
 					float nodes[];
-				};
+				}; typealias rq_blas_out = Ptr<rq_blas_out_t>;
 
 				void rq_store_node(rq_blas_out blas, uint node, vec3 lo, vec3 hi) {
 					uint at = node * 6u;
@@ -698,8 +698,8 @@ do
 			uint64_t blas;
 		};
 
-		layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_source_rows { rq_source_instance rows[]; };
-		layout(buffer_reference, scalar, buffer_reference_align = 8) coherent buffer rq_tlas_out {
+		struct rq_source_rows_t { rq_source_instance rows[]; }; typealias rq_source_rows = Ptr<rq_source_rows_t>;
+		struct rq_tlas_out_t {
 			uint64_t self;
 			uint count;
 			uint live;
@@ -708,9 +708,9 @@ do
 			uint node_offset;
 			uint pad;
 			rq_instance instances[];
-		};
-		layout(buffer_reference, scalar, buffer_reference_align = 4) coherent buffer rq_uints_out { uint v[]; };
-		layout(buffer_reference, scalar, buffer_reference_align = 4) coherent buffer rq_floats_out { float v[]; };
+		}; typealias rq_tlas_out = Ptr<rq_tlas_out_t>;
+		struct rq_uints_out_t { uint v[]; }; typealias rq_uints_out = Ptr<rq_uints_out_t>;
+		struct rq_floats_out_t { float v[]; }; typealias rq_floats_out = Ptr<rq_floats_out_t>;
 
 		uint rq_order_float(float f) {
 			uint bits = floatBitsToUint(f);
@@ -849,7 +849,7 @@ do
 		scan = {
 			local_size = SCAN_SIZE,
 			shader = [[
-				shared uint rq_sums[]] .. SCAN_SIZE .. [[];
+				groupshared uint rq_sums[]] .. SCAN_SIZE .. [[];
 
 				void main() {
 					uint lane = gl_LocalInvocationID.x;

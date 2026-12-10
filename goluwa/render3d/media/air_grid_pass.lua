@@ -35,7 +35,7 @@ return RenderPass.RegisterPass{
 				},
 			},
 			Shader = air_grid.GetGLSL("debug_data") .. [[
-			const vec3 LEVEL_TINT[5] = vec3[](vec3(0.95, 0.92, 0.85), vec3(0.55, 0.8, 1.0), vec3(0.6, 1.0, 0.6), vec3(1.0, 0.85, 0.45), vec3(0.9, 0.6, 1.0));
+			static const vec3 LEVEL_TINT[5] = vec3[](vec3(0.95, 0.92, 0.85), vec3(0.55, 0.8, 1.0), vec3(0.6, 1.0, 0.6), vec3(1.0, 0.85, 0.45), vec3(0.9, 0.6, 1.0));
 
 			void main() {
 				if (!pass_init()) return;

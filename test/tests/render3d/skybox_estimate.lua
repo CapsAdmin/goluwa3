@@ -44,7 +44,7 @@ do
 			]],
 			{
 				textures = {lut},
-				custom_declarations = "layout(push_constant) uniform SkyLut { int index; } sky_lut;",
+				custom_declarations = "struct SkyLut { int index; }; [vk::push_constant] ConstantBuffer<SkyLut, Std430DataLayout> sky_lut;",
 				push_constants = {
 					size = ffi.sizeof(Constants),
 					get_data = function(pipeline)

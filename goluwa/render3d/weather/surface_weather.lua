@@ -238,26 +238,26 @@ do
 				"BLOCK.rain_surface_camera"
 			) .. (
 				[[
-			const float METERS_TO_UNITS = ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[;
-			const float RAIN_SURFACE_GROUND = ]] .. string.format("%.9g", atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT) .. [[;
-			const float AGITATION_SIZE = %f;
-			const float AGITATION_SPEED = %f;
-			const float FLOW_SPEED = %f;
-			const float FLOW_PERIOD = %f;
-			const float AGITATION_STREAK = %f;
-			const float SPLASH_CELL = %f;
-			const int SPLASH_LAYERS = %d;
-			const float SPLASH_LIFETIME = %f;
-			const float SPLASH_RADIUS = %f;
-			const float SPLASH_WIDTH = %f;
-			const float SPLASH_SLOPE = %f;
-			const float SPLASH_CRESTS = 3.0 * 3.14159265;
-			const float CROWN_RADIUS = %f;
-			const float CROWN_SHARE = %f;
-			const float BUBBLE_RADIUS = %f;
-			const float FOAM_ALBEDO = %f;
-			const float BEATEN_ROUGHNESS = %f;
-			const float BEATEN_RATE = %f;
+			static const float METERS_TO_UNITS = ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[;
+			static const float RAIN_SURFACE_GROUND = ]] .. string.format("%.9g", atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT) .. [[;
+			static const float AGITATION_SIZE = %f;
+			static const float AGITATION_SPEED = %f;
+			static const float FLOW_SPEED = %f;
+			static const float FLOW_PERIOD = %f;
+			static const float AGITATION_STREAK = %f;
+			static const float SPLASH_CELL = %f;
+			static const int SPLASH_LAYERS = %d;
+			static const float SPLASH_LIFETIME = %f;
+			static const float SPLASH_RADIUS = %f;
+			static const float SPLASH_WIDTH = %f;
+			static const float SPLASH_SLOPE = %f;
+			static const float SPLASH_CRESTS = 3.0 * 3.14159265;
+			static const float CROWN_RADIUS = %f;
+			static const float CROWN_SHARE = %f;
+			static const float BUBBLE_RADIUS = %f;
+			static const float FOAM_ALBEDO = %f;
+			static const float BEATEN_ROUGHNESS = %f;
+			static const float BEATEN_RATE = %f;
 
 			vec3 rain_hash(vec3 p) {
 				p = fract(p * vec3(0.1031, 0.1030, 0.0973));
@@ -503,17 +503,17 @@ end
 function surface_weather.GetGLSL(block_name)
 	return surface_features.GetSurfaceGLSL() .. [[
 
-		const float SNOW_FULL_COVER_DEPTH = ]] .. (
+		static const float SNOW_FULL_COVER_DEPTH = ]] .. (
 			"%f"
 		):format(surface_weather.SNOW_FULL_COVER_DEPTH) .. [[;
-		const float RAIN_POOL_SLOPE = 0.98;
+		static const float RAIN_POOL_SLOPE = 0.98;
 		// puddles: water stands on ground this flat; the depression field's broad scale (m) and the film over the water
-		const vec2 PUDDLE_SLOPE = vec2(0.96, 0.995);
-		const float PUDDLE_SCALE = 4.0;
+		static const vec2 PUDDLE_SLOPE = vec2(0.96, 0.995);
+		static const float PUDDLE_SCALE = 4.0;
 		// at full puddles about this much of open flat ground is under water
-		const float PUDDLE_MOST = 0.7;
-		const float PUDDLE_ROUGHNESS = 0.02;
-		const float PUDDLE_RIM = 0.12;
+		static const float PUDDLE_MOST = 0.7;
+		static const float PUDDLE_ROUGHNESS = 0.02;
+		static const float PUDDLE_RIM = 0.12;
 
 		float grime_cover(float amount, float m, float soft);
 		float grime_fbm(vec3 p);
@@ -527,13 +527,13 @@ function surface_weather.GetGLSL(block_name)
 			float shore = grime_detail(P, N).x;
 			return clamp(0.5 + (broad - 0.5) * 3.2 + (shore - 0.5) * 0.25 + hollow * 0.5, 0.0, 1.0);
 		}
-		const float RAIN_RUNOFF_SLOPE = 0.7;
-		const float RAIN_RUNOFF_FILM = 0.35;
-		const float RAIN_RUNOFF_ROUGHNESS = 0.3;
+		static const float RAIN_RUNOFF_SLOPE = 0.7;
+		static const float RAIN_RUNOFF_FILM = 0.35;
+		static const float RAIN_RUNOFF_ROUGHNESS = 0.3;
 
-		float surface_snow_force = 0.0;
+		static float surface_snow_force = 0.0;
 		// how far the snow was pressed down where it is (0 to 1): packed snow is denser, smoother and a little grey
-		float surface_snow_packed = 0.0;
+		static float surface_snow_packed = 0.0;
 
 ]] .. sky_columns.GetGLSL() .. [[
 

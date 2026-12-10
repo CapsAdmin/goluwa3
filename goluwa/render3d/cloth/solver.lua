@@ -175,16 +175,16 @@ local function get_pipeline()
 				uint first_output;
 				uint count_and_first;
 			};
-			layout(buffer_reference, scalar) readonly buffer ClothParticles { ClothParticle p[]; };
-			layout(buffer_reference, scalar) readonly buffer ClothConstraints { ClothConstraint c[]; };
-			layout(buffer_reference, scalar) readonly buffer ClothUints { uint v[]; };
-			layout(buffer_reference, scalar) readonly buffer ClothPairs { uvec2 v[]; };
-			layout(buffer_reference, scalar) readonly buffer ClothOutputs { ClothOutput o[]; };
-			layout(buffer_reference, scalar) readonly buffer ClothColliders { ClothCollider c[]; };
-			layout(buffer_reference, scalar) readonly buffer ClothMeshes { ClothMesh m[]; };
-			layout(buffer_reference, scalar) buffer ClothFloats { float v[]; };
-			layout(buffer_reference, scalar) readonly buffer ClothBind { float v[]; };
-			layout(buffer_reference, scalar) buffer ClothDestination { float v[]; };
+			struct ClothParticles_t { ClothParticle p[]; }; typealias ClothParticles = Ptr<ClothParticles_t>;
+			struct ClothConstraints_t { ClothConstraint c[]; }; typealias ClothConstraints = Ptr<ClothConstraints_t>;
+			struct ClothUints_t { uint v[]; }; typealias ClothUints = Ptr<ClothUints_t>;
+			struct ClothPairs_t { uvec2 v[]; }; typealias ClothPairs = Ptr<ClothPairs_t>;
+			struct ClothOutputs_t { ClothOutput o[]; }; typealias ClothOutputs = Ptr<ClothOutputs_t>;
+			struct ClothColliders_t { ClothCollider c[]; }; typealias ClothColliders = Ptr<ClothColliders_t>;
+			struct ClothMeshes_t { ClothMesh m[]; }; typealias ClothMeshes = Ptr<ClothMeshes_t>;
+			struct ClothFloats_t { float v[]; }; typealias ClothFloats = Ptr<ClothFloats_t>;
+			struct ClothBind_t { float v[]; }; typealias ClothBind = Ptr<ClothBind_t>;
+			struct ClothDestination_t { float v[]; }; typealias ClothDestination = Ptr<ClothDestination_t>;
 			struct ClothJob {
 				uvec2 particles;
 				uvec2 constraints;
@@ -220,16 +220,14 @@ local function get_pipeline()
 				uint iterations;
 				uint flags;
 			};
-			layout(scalar, set = 0, binding = 0) readonly buffer ClothJobs {
-				ClothJob jobs[];
-			};
+			[vk::binding(0, 0)] StructuredBuffer<ClothJob, ScalarDataLayout> jobs;
 
 			]] .. vertex_layout.BuildGlslAccessors("cloth_bind", "ClothBind") .. vertex_layout.BuildGlslAccessors("cloth_destination", "ClothDestination", true) .. wind_field.GetGLSL() .. [[
 
-			shared float shared_x[MAX_PARTICLES];
-			shared float shared_y[MAX_PARTICLES];
-			shared float shared_z[MAX_PARTICLES];
-			shared float shared_inv_mass[MAX_PARTICLES];
+			groupshared float shared_x[MAX_PARTICLES];
+			groupshared float shared_y[MAX_PARTICLES];
+			groupshared float shared_z[MAX_PARTICLES];
+			groupshared float shared_inv_mass[MAX_PARTICLES];
 
 			vec3 get_position(uint i) {
 				return vec3(shared_x[i], shared_y[i], shared_z[i]);

@@ -240,7 +240,7 @@ local vertex_outputs = {
 	{"motion", "vec2"},
 }
 local common_glsl = [[
-	const int TRAIL_MAX_POINTS = ]] .. trails.MAX_POINTS .. [[;
+	static const int TRAIL_MAX_POINTS = ]] .. trails.MAX_POINTS .. [[;
 
 	struct TrailHeader {
 		vec3 tint;
@@ -262,11 +262,11 @@ local common_glsl = [[
 		int live;
 	};
 
-	layout(buffer_reference, scalar) readonly buffer TrailHeaderBuffer { TrailHeader h[]; };
-	layout(buffer_reference, scalar) readonly buffer TrailPointBuffer { vec4 p[]; };
+	struct TrailHeaderBuffer_t { TrailHeader h[]; }; typealias TrailHeaderBuffer = Ptr<TrailHeaderBuffer_t>;
+	struct TrailPointBuffer_t { vec4 p[]; }; typealias TrailPointBuffer = Ptr<TrailPointBuffer_t>;
 ]]
 local vertex_glsl = common_glsl .. [[
-	const int TRAIL_SUBDIVISIONS = ]] .. trails.SUBDIVISIONS .. [[;
+	static const int TRAIL_SUBDIVISIONS = ]] .. trails.SUBDIVISIONS .. [[;
 
 	vec3 trail_position(int slot, TrailHeader header, int logical, float now) {
 		vec3 sum = vec3(0.0);

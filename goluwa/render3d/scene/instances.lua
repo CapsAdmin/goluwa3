@@ -590,7 +590,6 @@ do
 				},
 			},
 			CustomDeclarations = [[
-				#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 
 				]] .. instances.TLAS_INSTANCE_GLSL .. instances.INSTANCE_DATA_GLSL .. [[
 
@@ -605,15 +604,15 @@ do
 					uint pad;
 				};
 
-				layout(scalar, set = 0, binding = 0) buffer TLASInstances { tlas_instance tlas[]; };
-				layout(scalar, set = 0, binding = 1) readonly buffer InstanceData { instance_data data[]; };
-				layout(scalar, set = 0, binding = 2) readonly buffer MeshRows { mesh_row meshes[]; };
-				layout(scalar, set = 0, binding = 4) readonly buffer PartOfInstance { uint part_of_instance[]; };
+				[vk::binding(0, 0)] RWStructuredBuffer<tlas_instance, ScalarDataLayout> tlas;
+				[vk::binding(1, 0)] StructuredBuffer<instance_data, ScalarDataLayout> data;
+				[vk::binding(2, 0)] StructuredBuffer<mesh_row, ScalarDataLayout> meshes;
+				[vk::binding(4, 0)] StructuredBuffer<uint, ScalarDataLayout> part_of_instance;
 				]] .. parts.GLSL .. [[
-				layout(scalar, set = 0, binding = 8) readonly buffer Parts { scene_part parts[]; };
-				layout(scalar, set = 0, binding = 9) readonly buffer Seen { uint seen[]; };
-				layout(buffer_reference, scalar) readonly buffer ClusterJobOf { uint j[]; };
-				layout(buffer_reference, scalar) readonly buffer ClusterBLAS { uint64_t a[]; };
+				[vk::binding(8, 0)] StructuredBuffer<scene_part, ScalarDataLayout> parts;
+				[vk::binding(9, 0)] StructuredBuffer<uint, ScalarDataLayout> seen;
+				struct ClusterJobOf_t { uint j[]; }; typealias ClusterJobOf = Ptr<ClusterJobOf_t>;
+				struct ClusterBLAS_t { uint64_t a[]; }; typealias ClusterBLAS = Ptr<ClusterBLAS_t>;
 				]] .. deformed_copies.GetAssignGLSL(5, 6, 7) .. [[
 			]],
 			Shader = [[

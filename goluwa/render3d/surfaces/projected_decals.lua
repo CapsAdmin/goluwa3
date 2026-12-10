@@ -657,8 +657,8 @@ function projected_decals.GetGLSL()
 			float settle;
 		};
 
-		layout(buffer_reference, scalar) readonly buffer ProjectedDecalWords { uint v[]; };
-		layout(buffer_reference, scalar) readonly buffer ProjectedDecalRecords { ProjectedDecal d[]; };
+		struct ProjectedDecalWords_t { uint v[]; }; typealias ProjectedDecalWords = Ptr<ProjectedDecalWords_t>;
+		struct ProjectedDecalRecords_t { ProjectedDecal d[]; }; typealias ProjectedDecalRecords = Ptr<ProjectedDecalRecords_t>;
 
 		struct ProjectedDecalSurface {
 			vec3 albedo;

@@ -18,7 +18,7 @@ end
 planet.GLSL = [[
 #ifndef PLANET_GLSL
 #define PLANET_GLSL
-const float PLANET_RADIUS_METERS = ]] .. string.format("%.1f", R) .. [[;
+static const float PLANET_RADIUS_METERS = ]] .. string.format("%.1f", R) .. [[;
 
 float planet_drop(vec2 xz) {
 	float d2 = dot(xz, xz);

@@ -158,9 +158,9 @@ local function get_common_glsl()
 	#define SURFACE_CACHE_PIN_LEVEL ]] .. surface_cache.PIN_LEVEL .. [[
 
 	#define SURFACE_CACHE_LOCKED 0xFFFFFFFFu
-	layout(buffer_reference, scalar) buffer SurfaceCacheEntries { uint e[]; };
-	layout(buffer_reference, scalar) buffer SurfaceCacheUsed { uint f[]; };
-	layout(buffer_reference, scalar) buffer SurfaceCacheRequests { uint count; uint pad0; uint pad1; uint pad2; ivec4 r[]; };
+	struct SurfaceCacheEntries_t { uint e[]; }; typealias SurfaceCacheEntries = Ptr<SurfaceCacheEntries_t>;
+	struct SurfaceCacheUsed_t { uint f[]; }; typealias SurfaceCacheUsed = Ptr<SurfaceCacheUsed_t>;
+	struct SurfaceCacheRequests_t { uint count; uint pad0; uint pad1; uint pad2; ivec4 r[]; }; typealias SurfaceCacheRequests = Ptr<SurfaceCacheRequests_t>;
 
 	uint surface_cache_mix(uint h) {
 		h ^= h >> 16u;
@@ -572,18 +572,17 @@ local function build_pipeline()
 			return block
 		end,
 		CustomDeclarations = [[
-			#extension GL_EXT_ray_query : require
 			layout(set = 0, binding = 0) uniform accelerationStructureEXT surface_cache_tlas;
 		]],
 		Shader = get_common_glsl() .. [[
 			#define MASK ]] .. string.format("0x%02Xu", instances.MASK_GI_SOLID) .. [[
 
 			#define CAPACITY ]] .. surface_cache.CAPACITY .. [[u
-			layout(buffer_reference, scalar) readonly buffer SurfaceCacheInstanceData { float f[]; };
-			layout(buffer_reference, scalar) readonly buffer SurfaceCacheBoxes { vec3 b[]; };
+			struct SurfaceCacheInstanceData_t { float f[]; }; typealias SurfaceCacheInstanceData = Ptr<SurfaceCacheInstanceData_t>;
+			struct SurfaceCacheBoxes_t { vec3 b[]; }; typealias SurfaceCacheBoxes = Ptr<SurfaceCacheBoxes_t>;
 			#define SWEEP ]] .. SWEEP .. [[u
 
-			float hit_age;
+			static float hit_age;
 
 			// distance to the first hit within reach, or reach; hit_age is how long what it hit has stood there (its
 			// weathering age)

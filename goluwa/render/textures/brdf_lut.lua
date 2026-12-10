@@ -12,11 +12,11 @@ local tex = Texture.New{
 	},
 }
 tex:Shade([[
-	const float PI          = 3.14159265359;
-	const uint  NUM_SAMPLES = 1024u;
-	const float EPSILON     = 0.001;
-	const uint  AVERAGE_STRATA = 32u;
-	const uint  AVERAGE_SAMPLES = 256u;
+	static const float PI          = 3.14159265359;
+	static const uint  NUM_SAMPLES = 1024u;
+	static const float EPSILON     = 0.001;
+	static const uint  AVERAGE_STRATA = 32u;
+	static const uint  AVERAGE_SAMPLES = 256u;
 
 	float radicalInverse(uint bits) {
 		bits = (bits << 16u) | (bits >> 16u);

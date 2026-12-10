@@ -10,8 +10,8 @@ lut_bake.CacheDirectory = "storage/cache/luts/"
 local VERSION = 1
 local GROUP_SIZE = 64
 local DECLARATIONS = [[
-	layout(set = 0, binding = 0, std430) buffer Dest { vec4 dest[]; };
-	layout(set = 0, binding = 1, std430) buffer Params { float params[]; };
+	[vk::binding(0, 0)] RWStructuredBuffer<vec4, Std430DataLayout> dest;
+	[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> params;
 ]]
 local MAIN = [[
 	void main() {

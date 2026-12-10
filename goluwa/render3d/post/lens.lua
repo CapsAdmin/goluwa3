@@ -1512,7 +1512,7 @@ end
 
 function lens.GetGLSL(b)
 	return [[
-		const float LENS_APERTURE_MAX = ]] .. string.format("%.1f", lens.APERTURE_MAX) .. [[;
+		static const float LENS_APERTURE_MAX = ]] .. string.format("%.1f", lens.APERTURE_MAX) .. [[;
 
 		float lens_aperture_radius(float angle, float curvature) {
 			float polygon = texture(TEXTURE(]] .. b .. [[.lens_aperture_tex), vec2(angle / 6.2831853, 0.5)).r;

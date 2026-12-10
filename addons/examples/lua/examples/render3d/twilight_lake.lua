@@ -33,12 +33,12 @@ local SUN_ELEVATION = tonumber(os.getenv("TWILIGHT_SUN_ELEVATION") or 4)
 local SUN_AZIMUTH = tonumber(os.getenv("TWILIGHT_SUN_AZIMUTH") or 145)
 local HEIGHT_GLSL = (
 	[=[
-const vec2 LAKE = vec2(%f, %f);
-const vec2 LAKE_RADII = vec2(%f, %f);
-const vec2 CAMP = vec2(%f, %f);
-const float CAMP_HEIGHT = %f;
-const vec2 HILLS_WEST = vec2(%f, %f);
-const vec2 HILLS_EAST = vec2(%f, %f);
+static const vec2 LAKE = vec2(%f, %f);
+static const vec2 LAKE_RADII = vec2(%f, %f);
+static const vec2 CAMP = vec2(%f, %f);
+static const float CAMP_HEIGHT = %f;
+static const vec2 HILLS_WEST = vec2(%f, %f);
+static const vec2 HILLS_EAST = vec2(%f, %f);
 
 float lake_distance(vec2 p) {
 	return length((p - LAKE) / LAKE_RADII);

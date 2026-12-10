@@ -649,7 +649,7 @@ function caustics.GetWorldGLSL(block_name)
 			caustics.WORLD_FIXED_POINT
 		) .. (
 			[[
-		layout(buffer_reference, scalar) buffer CausticWorldGrid { uint v[]; };
+		struct CausticWorldGrid_t { uint v[]; }; typealias CausticWorldGrid = Ptr<CausticWorldGrid_t>;
 
 		uint caustic_world_key(vec3 P, vec3 N, out float cell) {
 			float level = max(floor(log2(max(distance(P, $B.caustic_world_origin.xyz), 1e-3) / CAUSTIC_WORLD_NEAR)), 0.0);
@@ -702,7 +702,7 @@ function caustics.GetGLSL(block_name)
 
 		#define CAUSTIC_WAVELENGTH_MAX ]] .. string.format("%.1f", caustics.WAVELENGTH_MAX) .. [[
 
-		uint caustic_rng;
+		static uint caustic_rng;
 
 		float caustic_random() {
 			caustic_rng = caustic_rng * 747796405u + 2891336453u;
@@ -1086,10 +1086,10 @@ function caustics.GetGLSL(block_name)
 			return landed;
 		}
 
-		layout(buffer_reference, scalar) buffer CausticStats { uint counts[]; };
+		struct CausticStats_t { uint counts[]; }; typealias CausticStats = Ptr<CausticStats_t>;
 
-		shared uint caustic_group_landed;
-		shared uint caustic_group_seen;
+		groupshared uint caustic_group_landed;
+		groupshared uint caustic_group_seen;
 
 		// photon counts and starts are multiples of 64, so a workgroup of 64 consecutive photons belongs to one entry
 		void caustic_run(uint id, int max_events, float dispersion_spread, float scale) {
@@ -1181,9 +1181,7 @@ end
 
 function caustics.GetBufferDeclarationGLSL(binding)
 	return [[
-		layout(std430, set = 0, binding = ]] .. binding .. [[) buffer CausticRaw {
-			uint caustic_raw[];
-		};
+		[vk::binding(]] .. binding .. [[, 0)] RWStructuredBuffer<uint, Std430DataLayout> caustic_raw;
 	]]
 end
 

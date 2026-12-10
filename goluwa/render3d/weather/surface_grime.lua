@@ -202,12 +202,12 @@ function surface_grime.GetGLSL(block_name)
 	local g, d = surface_grime.GRIME_COLOR, surface_grime.DUST_COLOR
 	return (
 		[[
-		const vec3 GRIME_COLOR = vec3(%f, %f, %f);
-		const vec3 GRIME_DUST_COLOR = vec3(%f, %f, %f);
-		const vec3 GRIME_MOULD_COLOR = vec3(0.045, 0.048, 0.042);
-		const vec3 GRIME_SOIL_COLOR = vec3(0.56, 0.49, 0.4);
-		const vec3 GRIME_MOSS_DARK = vec3(0.045, 0.06, 0.03);
-		const vec3 GRIME_MOSS_LIGHT = vec3(0.12, 0.15, 0.06);
+		static const vec3 GRIME_COLOR = vec3(%f, %f, %f);
+		static const vec3 GRIME_DUST_COLOR = vec3(%f, %f, %f);
+		static const vec3 GRIME_MOULD_COLOR = vec3(0.045, 0.048, 0.042);
+		static const vec3 GRIME_SOIL_COLOR = vec3(0.56, 0.49, 0.4);
+		static const vec3 GRIME_MOSS_DARK = vec3(0.045, 0.06, 0.03);
+		static const vec3 GRIME_MOSS_LIGHT = vec3(0.12, 0.15, 0.06);
 
 		// smooth value noise in 3d from one fetch: the noise texture's green is its red 37, 17 texels on, so the
 		// next z slice of the lattice, and the hardware blends x and y (lod 0, so it is fine in any branch)
@@ -234,7 +234,7 @@ function surface_grime.GetGLSL(block_name)
 			return (grime_noise(p) * 0.65 + grime_noise(p * 2.37 + 5.1) * 0.35);
 		}
 
-		const float GRIME_DETAIL_TILE = 1.6;
+		static const float GRIME_DETAIL_TILE = 1.6;
 
 		// the detail mask projected along the three axes; v runs down a wall so streaks hang along gravity,
 		// which a floor has none of, so it takes the stains there instead

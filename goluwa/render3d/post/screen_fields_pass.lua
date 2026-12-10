@@ -71,7 +71,7 @@ return RenderPass.RegisterPass{
 				},
 			},
 			Shader = post_source.GetCompressGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("sf_data") .. screen_reconstruct.GetWorldRayGLSL("sf_data") .. [[
-			const int TAPS = ]] .. TAPS .. [[;
+			static const int TAPS = ]] .. TAPS .. [[;
 
 			float hash21(vec2 p) {
 				return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);

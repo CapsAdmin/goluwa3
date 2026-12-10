@@ -109,7 +109,7 @@ local function decode_on_gpu(dds_data)
 		StorageBuffers = {{binding_index = 0}},
 		SampledImages = {{Name = "test_texture"}},
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0, std430) buffer Out { uint texels[]; };
+			[vk::binding(0, 0)] RWStructuredBuffer<uint, Std430DataLayout> texels;
 		]],
 		Shader = ([[
 			void main() {

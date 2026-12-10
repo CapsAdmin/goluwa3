@@ -94,7 +94,7 @@ local function glsl_matrix(name, m)
 		end
 	end
 
-	return string.format("const mat3 %s = mat3(%s);\n", name, table.concat(values, ", "))
+	return string.format("static const mat3 %s = mat3(%s);\n", name, table.concat(values, ", "))
 end
 
 local srgb_to_xyz = {
@@ -254,12 +254,12 @@ afterimage.passes = {
 			},
 		},
 		Shader = [[
-																																	const float HALF_SOURCE_LUMINANCE = ]] .. string.format("%.3f", HALF_SOURCE_LUMINANCE) .. [[;
-			const float CYCLE_SECONDS = ]] .. string.format("%.3f", CYCLE_SECONDS) .. [[;
-			const float HALF_BLEACH_LUMINANCE = ]] .. string.format("%.3f", HALF_BLEACH_LUMINANCE) .. [[;
-			const float RECOVERY_SECONDS = ]] .. string.format("%.3f", RECOVERY_SECONDS) .. [[;
-			const int MAX_PATH_STEPS = ]] .. MAX_PATH_STEPS .. [[;
-			const float MAX_MOTION = ]] .. string.format("%.3f", MAX_MOTION) .. [[;
+																																	static const float HALF_SOURCE_LUMINANCE = ]] .. string.format("%.3f", HALF_SOURCE_LUMINANCE) .. [[;
+			static const float CYCLE_SECONDS = ]] .. string.format("%.3f", CYCLE_SECONDS) .. [[;
+			static const float HALF_BLEACH_LUMINANCE = ]] .. string.format("%.3f", HALF_BLEACH_LUMINANCE) .. [[;
+			static const float RECOVERY_SECONDS = ]] .. string.format("%.3f", RECOVERY_SECONDS) .. [[;
+			static const int MAX_PATH_STEPS = ]] .. MAX_PATH_STEPS .. [[;
+			static const float MAX_MOTION = ]] .. string.format("%.3f", MAX_MOTION) .. [[;
 		]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. afterimage.GetApplyGLSL() .. screen_reconstruct.GetViewRayFromUVGLSL("afterimage_data") .. [[
 			vec3 fetch_retinal(vec2 at, float exposure, float pre_exposure) {
 				return max(texture(scene_tex, edge_clamp_uv(at, textureSize(scene_tex, 0))).rgb + texture(glare_tex, edge_clamp_uv(at, textureSize(glare_tex, 0))).rgb / exposure, vec3(0.0)) / pre_exposure;

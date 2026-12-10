@@ -118,7 +118,7 @@ Height shells (`HeightShell`, `Polygon3D:AddHeightShell()` before upload) let re
 - 64 bit buffer atomics are optional (Apple GPUs have none): the shader header defines `DEVICE_BUFFER_INT64_ATOMICS` when they exist. Without it, add to a 64 bit sum as two 32 bit words with a carry; a 64 bit `atomicMax` has no such fallback.
 - Compute pipelines hand out descriptor sets per command buffer object; `RenderNow` style code needs a fresh cmd per call.
 - A compute pipeline's `OnPreDraw` is called as `(self, cmd, frame, desc)`: a shared helper that takes `desc` third writes into another frame's descriptor set, so the pass silently traces or reads last frame's bindings. Indirect dispatches over per pixel lists need a 2D grid; a full resolution frame's rays exceed `maxComputeWorkGroupCount` in x.
-- glslang is located or fetched by `render/glslang_locator.lua` (hashes in `goluwa/bin_manifest.lua`).
+- Slang is located or fetched by `render/slang_locator.lua` (hashes in `goluwa/bin_manifest.lua`). How shaders are written for it is in [shaders.md](shaders.md).
 - Lavapipe (no GPU): `maxStorageBufferRange` is small, render3d tests use a lot of memory, and a segfault in JIT shader code is shader memory corruption, not Lua; bisect by skipping dispatches.
 
 ## Shared GLSL helpers

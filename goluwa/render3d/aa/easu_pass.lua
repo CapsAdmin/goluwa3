@@ -44,8 +44,8 @@ return RenderPass.RegisterPass{
 				},
 			},
 			Shader = post_source.GetPreExposureGLSL("easu_data") .. [[
-			ivec2 input_size;
-			float exposure;
+			static ivec2 input_size;
+			static float exposure;
 
 			vec3 load(ivec2 p) {
 				vec3 c = max(texelFetch(TEXTURE(easu_data.source_tex), clamp(p, ivec2(0), input_size - 1), 0).rgb * exposure, vec3(0.0));

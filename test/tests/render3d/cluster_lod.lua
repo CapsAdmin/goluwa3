@@ -419,8 +419,7 @@ local function trace_hit_plane_distance()
 		StorageBuffers = {{binding_index = 0}},
 		DescriptorSets = descriptor_sets,
 		CustomDeclarations = [[
-			#extension GL_EXT_ray_query : require
-			layout(set = 0, binding = 0) buffer Results { float results[]; };
+			[vk::binding(0, 0)] RWStructuredBuffer<float, Std430DataLayout> results;
 			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
 		]] .. hit.GetGLSL(2),
 		Shader = [[
@@ -1023,19 +1022,16 @@ T.Test3D("Graphics render3d cluster lod draws and casts the cut of every gpu wri
 			return block
 		end,
 		CustomDeclarations = [[
-			#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
-			#extension GL_EXT_buffer_reference : require
-			#extension GL_EXT_scalar_block_layout : require
 		]] .. scene_draw.STREAM_GLSL,
 		Shader = [[
-			const vec3 positions[]] .. #positions .. [[] = vec3[](]] .. table.concat(positions, ", ") .. [[);
+			static const vec3 positions[]] .. #positions .. [[] = vec3[](]] .. table.concat(positions, ", ") .. [[);
 
 			void main() {
 				uint i = gl_GlobalInvocationID.x;
 
 				if (i >= ]] .. #positions .. [[u) return;
 
-				mat4 world = mat4(1.0);
+				mat4 world = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
 				world[3] = vec4(positions[i], 1.0);
 				scene_stream_append(compute.streams, uint(compute.stream), 0u, world);
 				scene_stream_append(compute.streams, uint(compute.stream), 1u, world);

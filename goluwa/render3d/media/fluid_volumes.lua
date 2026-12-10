@@ -902,7 +902,7 @@ local function get_pipelines()
 				{Name = "scalars", Type = "sampler3D"},
 			},
 			UniformBuffers = {FLUID_UBO},
-			Shader = "const int DENSITY_RES = " .. fluid_volumes.DENSITY_RES .. ";\n" .. [[
+			Shader = "static const int DENSITY_RES = " .. fluid_volumes.DENSITY_RES .. ";\n" .. [[
 				void main() {
 					ivec3 c = ivec3(gl_GlobalInvocationID);
 
@@ -960,9 +960,12 @@ local function get_pipelines()
 				},
 			},
 			CustomDeclarations = [[
-				layout(std430, set = 0, binding = 4) buffer FluidStats {
-					uint stats[16];
+				struct FluidStats {
+					uint m_stats[16];
 				};
+[vk::binding(4, 0)] GLSLShaderStorageBuffer<FluidStats, Std430DataLayout> FluidStats_block;
+#define stats FluidStats_block.m_stats
+
 			]],
 			Shader = glsl_common.GetBlackbodyGLSL() .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("light_data") .. atmosphere.GetGLSLDefines("light_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("light_data", "get_fluid_sun_visibility") .. scene_lights.GetPointShadowGLSL("light_data") .. light_occlusion.GetSamplingGLSL("light_data") .. medium_lighting.GetLightVisibilityGLSL("light_data") .. COMMON_GLSL .. SOLID_GLSL .. [[
 				vec2 march(vec3 g, vec3 dir, float first, float growth, int steps) {
@@ -2307,11 +2310,16 @@ function fluid_volumes.GetDeclarationGLSL(record_binding)
 			float pad;
 		};
 
-		layout(scalar, set = 0, binding = ]] .. record_binding .. [[) readonly buffer FluidRecords {
-			ivec4 fluid_counts;
-			vec4 fluid_atlas_inv;
-			fluid_record fluid_records[]] .. fluid_volumes.MAX_VOLUMES .. [[];
+		struct FluidRecords {
+			ivec4 m_fluid_counts;
+			vec4 m_fluid_atlas_inv;
+			fluid_record m_fluid_records[]] .. fluid_volumes.MAX_VOLUMES .. [[];
 		};
+[vk::binding(]] .. record_binding .. [[, 0)] GLSLShaderStorageBuffer<FluidRecords, ScalarDataLayout> FluidRecords_block;
+#define fluid_counts FluidRecords_block.m_fluid_counts
+#define fluid_atlas_inv FluidRecords_block.m_fluid_atlas_inv
+#define fluid_records FluidRecords_block.m_fluid_records
+
 	]]
 end
 

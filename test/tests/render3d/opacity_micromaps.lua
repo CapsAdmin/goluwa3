@@ -24,8 +24,7 @@ local function trace_unconfirmed(tlas, results)
 			{type = "acceleration_structure_khr", binding_index = 1, stageFlags = "compute"},
 		},
 		CustomDeclarations = [[
-			#extension GL_EXT_ray_query : require
-			layout(set = 0, binding = 0) buffer Results { uint results[]; };
+			[vk::binding(0, 0)] RWStructuredBuffer<uint, Std430DataLayout> results;
 			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
 		]],
 		Shader = [[

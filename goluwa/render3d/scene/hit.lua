@@ -48,24 +48,22 @@ do
 end
 
 function hit.GetSceneGLSL(name, tlas_binding)
-	return "#extension GL_EXT_ray_query : require\nlayout(set = 0, binding = " .. tlas_binding .. ") uniform accelerationStructureEXT " .. name .. ";\n"
+	return "layout(set = 0, binding = " .. tlas_binding .. ") uniform accelerationStructureEXT " .. name .. ";\n"
 end
 
 function hit.GetQueryGLSL()
 	return [[
 		#ifdef DEVICE_CLUSTER_ACCELERATION_STRUCTURE
-		#extension GL_EXT_ray_query : enable
-		#extension GL_NV_cluster_acceleration_structure : require
 		uint scene_cluster_base(int id) {
 			return id == gl_ClusterIDNoneNV ? 0u : uint(id);
 		}
 		#define scene_query_primitive(q, committed) (uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, committed)) + scene_cluster_base(rayQueryGetIntersectionClusterIdNV(q, committed)))
 		#define scene_shader_primitive() (uint(gl_PrimitiveID) + scene_cluster_base(gl_ClusterIDNV))
-		#define scene_hit_object_primitive(h) (uint(SER_hitObjectGetPrimitiveIndex(h)) + scene_cluster_base(SER_hitObjectGetClusterId(h)))
+		#define scene_hit_object_primitive(h) (h.GetPrimitiveIndex() + scene_cluster_base(h.GetClusterID()))
 		#else
 		#define scene_query_primitive(q, committed) uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, committed))
 		#define scene_shader_primitive() uint(gl_PrimitiveID)
-		#define scene_hit_object_primitive(h) uint(SER_hitObjectGetPrimitiveIndex(h))
+		#define scene_hit_object_primitive(h) h.GetPrimitiveIndex()
 		#endif
 	]]
 end
@@ -78,8 +76,6 @@ function hit.GetEscapeGLSL(tlas_name)
 		#ifndef SCENE_ESCAPE_TESSELLATION
 		#define SCENE_ESCAPE_TESSELLATION
 		#ifdef DEVICE_CLUSTER_ACCELERATION_STRUCTURE
-		#extension GL_EXT_ray_query : enable
-		#extension GL_NV_cluster_acceleration_structure : require
 		vec3 scene_escape_tessellation(vec3 origin, vec3 side, float reach) {
 			rayQueryEXT query;
 			rayQueryInitializeEXT(query, %s, gl_RayFlagsOpaqueEXT, 0x%02X, origin, 0.0, side, reach);
@@ -123,8 +119,6 @@ end
 
 function hit.GetCoreGLSL()
 	return [[
-		#extension GL_EXT_buffer_reference : require
-		#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 	]] .. hit.GetQueryGLSL() .. [[
 
 		struct scene_mesh {
@@ -157,9 +151,9 @@ function hit.GetCoreGLSL()
 			uint64_t blas;
 		};
 
-		layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer SceneVertexData { float v[]; };
+		struct SceneVertexData_t { float v[]; }; typealias SceneVertexData = Ptr<SceneVertexData_t>;
 		]] .. vertex_layout.BuildGlslAccessors("scene_vertex", "SceneVertexData") .. [[
-		layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer SceneIndexData { uint i[]; };
+		struct SceneIndexData_t { uint i[]; }; typealias SceneIndexData = Ptr<SceneIndexData_t>;
 
 		#define SCENE_INSTANCE_DOUBLE_SIDED 1u
 		#define SCENE_INSTANCE_ALPHA_TEST 2u
@@ -206,17 +200,11 @@ end
 function hit.GetGLSL(binding)
 	return hit.GetCoreGLSL() .. (
 			[[
-		layout(scalar, set = 0, binding = %d) readonly buffer SceneMeshes {
-			scene_mesh scene_meshes[];
-		};
+		[vk::binding(%d, 0)] StructuredBuffer<scene_mesh, ScalarDataLayout> scene_meshes;
 
-		layout(scalar, set = 0, binding = %d) readonly buffer SceneInstances {
-			scene_instance_data scene_instances[];
-		};
+		[vk::binding(%d, 0)] StructuredBuffer<scene_instance_data, ScalarDataLayout> scene_instances;
 
-		layout(scalar, set = 0, binding = %d) readonly buffer SceneTLASInstances {
-			scene_tlas_instance scene_tlas_instances[];
-		};
+		[vk::binding(%d, 0)] StructuredBuffer<scene_tlas_instance, ScalarDataLayout> scene_tlas_instances;
 
 		uint scene_instance_material(uint instance) {
 			return scene_instances[instance].material_row;
@@ -241,7 +229,7 @@ function hit.GetGLSL(binding)
 		}
 
 		bool scene_hit_exists(uint instance, uint primitive) {
-			if (instance >= uint(scene_instances.length()) || (scene_instances[instance].flags & ]] .. instances.FLAG_REMOVED .. [[u) != 0u) return false;
+			if (instance >= uint(scene_instances.getCount()) || (scene_instances[instance].flags & ]] .. instances.FLAG_REMOVED .. [[u) != 0u) return false;
 
 			if ((primitive & 0x80000000u) != 0u) return true;
 

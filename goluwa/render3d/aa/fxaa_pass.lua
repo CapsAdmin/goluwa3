@@ -34,7 +34,7 @@ return RenderPass.RegisterPass{
 			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("fxaa_data") .. [[
 
-			float exposure;
+			static float exposure;
 
 			vec3 tap(vec2 uv) {
 				return compress(textureLod(TEXTURE(fxaa_data.source_tex), uv, 0.0).rgb, exposure);

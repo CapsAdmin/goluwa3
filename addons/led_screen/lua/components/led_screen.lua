@@ -46,7 +46,7 @@ local Constants = ffi.typeof([[struct {
 	float scale;
 }]])
 local EXPAND_DECLARATIONS = [[
-	layout(push_constant, scalar) uniform LedConstants {
+	struct LedConstants {
 		int source;
 		int rows;
 		int dots;
@@ -56,7 +56,8 @@ local EXPAND_DECLARATIONS = [[
 		int mask;
 		vec3 mono;
 		float scale;
-	} led;
+	};
+[vk::push_constant] ConstantBuffer<LedConstants> led;
 ]]
 local EXPAND_GLSL = (
 	[[
@@ -92,13 +93,14 @@ local EXPAND_GLSL = (
 ]]
 ):format(LED_RADIUS)
 local FACE_DECLARATIONS = [[
-	layout(push_constant, scalar) uniform LedFaceConstants {
+	struct LedFaceConstants {
 		int dots;
 		int module_columns;
 		int module_rows;
 		int rows;
 		int mask;
-	} face;
+	};
+[vk::push_constant] ConstantBuffer<LedFaceConstants> face;
 ]]
 local FACE_GLSL = [[
 	vec4 shade(vec2 uv, vec3 _cube_dir) {

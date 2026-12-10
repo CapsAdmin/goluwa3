@@ -42,10 +42,10 @@ function rcas.BuildPass(options)
 				return pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 			}
 
-			const float RCAS_LIMIT = 0.25 - 1.0 / 16.0;
+			static const float RCAS_LIMIT = 0.25 - 1.0 / 16.0;
 
-			ivec2 size;
-			float exposure;
+			static ivec2 size;
+			static float exposure;
 
 			vec3 load(ivec2 p) {
 				vec3 c = max(texelFetch(TEXTURE(rcas_data.source_tex), clamp(p, ivec2(0), size - 1), 0).rgb * exposure, vec3(0.0));

@@ -58,8 +58,8 @@ function local_adaptation.GetGridGLSL()
 		#define LOCAL_GRID_Z %d
 		#define LOCAL_LOG_MIN -12.0
 		#define LOCAL_LOG_MAX 20.0
-		const mat3 LOCAL_RGB_TO_CONES = mat3(0.4490254, 0.0535360, 0.0196255, 0.5219146, 0.9241808, 0.0804399, 0.0290600, 0.0222832, 0.8999346);
-		const mat3 LOCAL_CONES_TO_RGB = mat3(2.3893876, -0.1374524, -0.0398210, -1.3455482, 1.1617806, -0.0745014, -0.0438394, -0.0243282, 1.1143224);
+		static const mat3 LOCAL_RGB_TO_CONES = mat3(0.4490254, 0.0535360, 0.0196255, 0.5219146, 0.9241808, 0.0804399, 0.0290600, 0.0222832, 0.8999346);
+		static const mat3 LOCAL_CONES_TO_RGB = mat3(2.3893876, -0.1374524, -0.0398210, -1.3455482, 1.1617806, -0.0745014, -0.0438394, -0.0243282, 1.1143224);
 
 		float local_log_level(vec3 exposed) {
 			return clamp(log2(max(luminance(exposed), 1e-6) / %.7g), LOCAL_LOG_MIN, LOCAL_LOG_MAX);

@@ -60,7 +60,7 @@ T.Test3D("source 1 skybox faces join without seams above the horizon", function(
 		):format(EDGE_SAMPLES * 8, EDGE_SAMPLES, EDGE_SAMPLES, EDGE_SAMPLES),
 		{
 			textures = {cube},
-			custom_declarations = "layout(push_constant) uniform EdgeSamples { int cube; } edge_samples;",
+			custom_declarations = "struct EdgeSamples { int cube; }; [vk::push_constant] ConstantBuffer<EdgeSamples, Std430DataLayout> edge_samples;",
 			push_constants = {
 				size = ffi.sizeof(Constants),
 				get_data = function(pipeline)

@@ -31,9 +31,10 @@ local function get_pipelines()
 			end,
 			Shader = [[
 
-				layout(set = 0, binding = 1, std430) coherent buffer EdgeBuffer {
+				struct EdgeBuffer {
 					float edges[];
-				} edge_buf;
+				};
+				[vk::binding(1, 0)] globallycoherent GLSLShaderStorageBuffer<EdgeBuffer, Std430DataLayout> edge_buf;
 
 				struct Best {
 					float dist;

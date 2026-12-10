@@ -89,25 +89,25 @@ local function get_pipeline()
 			return block
 		end,
 		Shader = [[
-			layout(buffer_reference, scalar) readonly buffer SkinBind { float v[]; };
-			layout(buffer_reference, scalar) buffer SkinDestination { float v[]; };
-			layout(buffer_reference, scalar) buffer SkinPrevious { float v[]; };
+			struct SkinBind_t { float v[]; }; typealias SkinBind = Ptr<SkinBind_t>;
+			struct SkinDestination_t { float v[]; }; typealias SkinDestination = Ptr<SkinDestination_t>;
+			struct SkinPrevious_t { float v[]; }; typealias SkinPrevious = Ptr<SkinPrevious_t>;
 			struct SkinBone {
 				uint indices;
 				float w0;
 				float w1;
 				float w2;
 			};
-			layout(buffer_reference, scalar) readonly buffer SkinBones { SkinBone b[]; };
-			layout(buffer_reference, scalar) readonly buffer SkinMatrices { float m[]; };
-			layout(buffer_reference, scalar) readonly buffer MorphRanges { uvec2 r[]; };
+			struct SkinBones_t { SkinBone b[]; }; typealias SkinBones = Ptr<SkinBones_t>;
+			struct SkinMatrices_t { float m[]; }; typealias SkinMatrices = Ptr<SkinMatrices_t>;
+			struct MorphRanges_t { uvec2 r[]; }; typealias MorphRanges = Ptr<MorphRanges_t>;
 			struct MorphEntry {
 				vec3 delta;
 				vec3 normal_delta;
 				uint entry_side;
 			};
-			layout(buffer_reference, scalar) readonly buffer MorphEntries { MorphEntry e[]; };
-			layout(buffer_reference, scalar) readonly buffer MorphWeights { float w[]; };
+			struct MorphEntries_t { MorphEntry e[]; }; typealias MorphEntries = Ptr<MorphEntries_t>;
+			struct MorphWeights_t { float w[]; }; typealias MorphWeights = Ptr<MorphWeights_t>;
 			struct SkinJob {
 				uvec2 bind;
 				uvec2 destination;
@@ -121,9 +121,7 @@ local function get_pipeline()
 				uint group_start;
 				uint first;
 			};
-			layout(scalar, set = 0, binding = 0) readonly buffer SkinJobs {
-				SkinJob jobs[];
-			};
+			[vk::binding(0, 0)] StructuredBuffer<SkinJob, ScalarDataLayout> jobs;
 
 			]] .. vertex_layout.BuildGlslAccessors("skin_bind", "SkinBind") .. vertex_layout.BuildGlslAccessors("skin_destination", "SkinDestination", true) .. [[
 

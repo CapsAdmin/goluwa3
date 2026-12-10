@@ -301,11 +301,11 @@ local gi_pass = {
 			return h.x ^ h.y ^ h.z;
 		}
 
-		const int SCREEN_SUN_STEPS = 24;
-		const int FROXEL_EMITTER_SAMPLES = 1;
-		const float FROXEL_EMITTER_RADIUS = 0.1;
-		const float SCREEN_SUN_NEAR = 100.0;
-		const float SCREEN_SUN_FAR = 150000.0;
+		static const int SCREEN_SUN_STEPS = 24;
+		static const int FROXEL_EMITTER_SAMPLES = 1;
+		static const float FROXEL_EMITTER_RADIUS = 0.1;
+		static const float SCREEN_SUN_NEAR = 100.0;
+		static const float SCREEN_SUN_FAR = 150000.0;
 
 		float screen_sun_visibility(vec3 P, vec3 sun_dir, float jitter) {
 			vec3 origin = (froxel_data.view * vec4(P, 1.0)).xyz;
@@ -585,7 +585,7 @@ local scatter_pass = {
 	end,
 	CustomDeclarations = [[
 	]] .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL) .. fluid_volume_passes.GetDeclarationGLSL(),
-	Shader = "vec3 fog_spray_point = vec3(0.0);\nbool fog_spray_clamped = false;\n#define ATMOSPHERE_SPRAY_POINT(point) (fog_spray_clamped ? fog_spray_point : (point))\n" .. glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. light_occlusion.GetSamplingGLSL("froxel_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("froxel_data") .. atmosphere.GetGLSLDefines("froxel_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("froxel_data", "get_fog_sun_visibility") .. scene_lights.GetPointShadowGLSL("froxel_data") .. ray_materials.GetOpticalTintGLSL() .. medium_lighting.GetLocalLightsGLSL(
+	Shader = "static vec3 fog_spray_point = vec3(0.0);\nstatic bool fog_spray_clamped = false;\n#define ATMOSPHERE_SPRAY_POINT(point) (fog_spray_clamped ? fog_spray_point : (point))\n" .. glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. light_occlusion.GetSamplingGLSL("froxel_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("froxel_data") .. atmosphere.GetGLSLDefines("froxel_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("froxel_data", "get_fog_sun_visibility") .. scene_lights.GetPointShadowGLSL("froxel_data") .. ray_materials.GetOpticalTintGLSL() .. medium_lighting.GetLocalLightsGLSL(
 			"froxel_data",
 			LOCAL_LIGHT_LIMIT,
 			{
@@ -609,7 +609,7 @@ local scatter_pass = {
 			return h.x ^ h.y ^ h.z;
 		}
 
-		shared vec3 shared_sky_ambient;
+		groupshared vec3 shared_sky_ambient;
 
 		void main() {
 			ivec3 id = ivec3(gl_GlobalInvocationID);
@@ -818,7 +818,7 @@ local temporal_pass = {
 		froxels.history_valid = true
 	end,
 	Shader = froxel_fog.GetSliceGLSL("froxel_data") .. HIDDEN_GLSL .. froxel_fog.GetViewDirGLSL("froxel_data") .. froxel_fog.GetPointGLSL("froxel_data") .. [[
-		const float LIGHTS_SETTLED_FRAMES = 16.0;
+		static const float LIGHTS_SETTLED_FRAMES = 16.0;
 
 		void main() {
 			ivec3 id = ivec3(gl_GlobalInvocationID);
@@ -1021,7 +1021,7 @@ local integrate_pass = {
 	CustomDeclarations = [[
 	]] .. ray_materials.GetOpticalDeclarationsGLSL(BINDING_OPTICAL) .. fluid_volume_passes.GetDeclarationGLSL(),
 	Shader = atmosphere.GetGLSLDefines("froxel_data", "froxel_data.atmosphere_sun_disc_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. fluid_volumes.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_data") .. froxel_fog.GetViewDirGLSL("froxel_data") .. post_source.GetPreExposureGLSL("froxel_data") .. gbuffer_layout.GetDecodeGLSL("froxel_data") .. screen_reconstruct.GetViewDepthGLSL("froxel_data") .. [[
-		const int HALO_SURFACE_SAMPLES = 16;
+		static const int HALO_SURFACE_SAMPLES = 16;
 
 		// the light scattered on the way, per light that got through: every scattering without the spread volume (e^tau - 1, each scattering widening the phase), only the first with it, since it carries the rest spread wide
 		float halo_scattered(float tau) {
@@ -1233,7 +1233,7 @@ local halo_resolve_pass = {
 		self.pipeline:DispatchForSize(cmd, froxels.width, froxels.height, 1, desc, self.dynamic_offsets)
 	end,
 	Shader = string.format(
-			"#define PI 3.14159265359\nconst float GROUND_FOG_MIE_G = %.4f;\n",
+			"#define PI 3.14159265359\nstatic const float GROUND_FOG_MIE_G = %.4f;\n",
 			media.presets.fog.PhaseG
 		) .. froxel_fog.GetViewDirGLSL("halo_resolve_data") .. froxel_fog.BSPLINE_GLSL .. PYRAMID_LEVEL_GLSL .. [[
 			// the fraction of light the phase sends within angle theta of its direction (the Henyey-Greenstein phase in closed form)
@@ -1244,7 +1244,7 @@ local halo_resolve_pass = {
 			}
 
 			// the froxel lights' light scattered again on its way here, spread over the screen by the fog's phase: every level of the halo pyramid weighed by the share of the phase in the ring of screen angles it reaches. light turned by theta at a fraction u of the way from where it left toward the camera shows theta u away from there, and the turn is as likely at any optical depth on the way, so the share is averaged over u. repeated scattering widens the phase, about g to the power of the scatterings; with the spread volume the halo holds single turns that reach only part of the way, alpha holding how far
-			const int HALO_DEPTH_SAMPLES = 8;
+			static const int HALO_DEPTH_SAMPLES = 8;
 
 			vec3 froxel_halo(vec2 uv) {
 				float max_level = float(halo_resolve_data.halo_levels);
@@ -1443,9 +1443,9 @@ local composite_pass = {
 		]] .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("fog_data") .. [[
 
 			float get_cloud_shadow_km(vec3 point);
-			bool fog_cloud_shadows = true;
-			float fog_jitter = 0.5;
-			vec3 skybox_feel = vec3(1.0);
+			static bool fog_cloud_shadows = true;
+			static float fog_jitter = 0.5;
+			static vec3 skybox_feel = vec3(1.0);
 			#define ATMOSPHERE_CLOUD_SHADOW(point) (fog_cloud_shadows ? get_cloud_shadow_km(point) : 1.0)
 			#define ATMOSPHERE_SCATTER_JITTER fog_jitter
 		]] .. atmosphere.GetGLSLDefines("fog_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. clouds.GetShadowGLSL("fog_data.shadows") .. [[
@@ -1479,7 +1479,7 @@ local composite_pass = {
 			}
 
 			// past the handover distance (meters along the ray) the air in front of geometry is marched per pixel instead of read from the froxels, whose log slices cannot resolve air far from a high camera; it marches back to front from the hit so the steps crowd where the air is dense, and integrates the multiple scattering source, since the difference of two path lookups breaks for rays that end on the ground
-			const int FAR_AIR_STEPS = 24;
+			static const int FAR_AIR_STEPS = 24;
 
 			vec3 apply_far_air(vec3 color, vec3 ray_dir, vec3 sun_dir, float from_m, float to_m) {
 				float scale = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;

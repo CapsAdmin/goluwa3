@@ -90,11 +90,11 @@ vec4 terrain_splat(vec2 world, float h, vec3 n) {
 local function build_header()
 	return string.format(
 		[=[
-const vec2 SEED_OFFSET = vec2(%f, %f);
-const float HEIGHT_RANGE = %f;
-const float HEIGHT_OFFSET = %f;
-const float SNOW_START = %f;
-const float SNOW_RANGE = %f;
+static const vec2 SEED_OFFSET = vec2(%f, %f);
+static const float HEIGHT_RANGE = %f;
+static const float HEIGHT_OFFSET = %f;
+static const float SNOW_START = %f;
+static const float SNOW_RANGE = %f;
 ]=],
 		math.sin(SEED * 12.9898) * 16384.0,
 		math.cos(SEED * 78.2330) * 16384.0,

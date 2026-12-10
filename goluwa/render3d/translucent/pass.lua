@@ -114,7 +114,7 @@ local TRANSLUCENT_GLSL = [[
 				#endif
 ]]
 -- the pixel the lit fragment covers, for the refraction and reflection noise
-local FRAG_COORD_GLSL = "\n#ifndef TL_FRAG_COORD\n#define TL_FRAG_COORD\nvec2 tl_frag_coord;\n#endif\n"
+local FRAG_COORD_GLSL = "\n#ifndef TL_FRAG_COORD\n#define TL_FRAG_COORD\nstatic vec2 tl_frag_coord;\n#endif\n"
 local SHADE_GLSL = [[
 				TranslucentOutput translucent_shade(TranslucentInput t) {
 					TranslucentOutput o;
@@ -641,11 +641,11 @@ local function get_lighting_glsl()
 
 ]] .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data", {function_name = "get_scene_pos"}) .. [[
 
-				vec3 exit_irradiance;
-				float exit_sky_visibility;
-				vec3 exit_world_pos;
-				vec3 exit_N;
-				float exit_perceptual_roughness;
+				static vec3 exit_irradiance;
+				static float exit_sky_visibility;
+				static vec3 exit_world_pos;
+				static vec3 exit_N;
+				static float exit_perceptual_roughness;
 
 				vec3 get_exit_environment(vec3 dir) {
 					return blend_probe_reflections(
@@ -656,19 +656,19 @@ local function get_lighting_glsl()
 					);
 				}
 
-				const int MAX_REFRACTION_RAYS = 12;
-				int refraction_ray_count = 0;
-				vec3 refraction_ray_origin[MAX_REFRACTION_RAYS];
-				vec3 refraction_ray_dir[MAX_REFRACTION_RAYS];
-				int refraction_ray_channel[MAX_REFRACTION_RAYS];
-				float refraction_ray_weight[MAX_REFRACTION_RAYS];
+				static const int MAX_REFRACTION_RAYS = 12;
+				static int refraction_ray_count = 0;
+				static vec3 refraction_ray_origin[MAX_REFRACTION_RAYS];
+				static vec3 refraction_ray_dir[MAX_REFRACTION_RAYS];
+				static int refraction_ray_channel[MAX_REFRACTION_RAYS];
+				static float refraction_ray_weight[MAX_REFRACTION_RAYS];
 
-				const int MAX_SCREEN_READS = 12;
-				int screen_read_count = 0;
-				vec2 screen_read_uv[MAX_SCREEN_READS];
-				float screen_read_blur[MAX_SCREEN_READS];
-				vec3 screen_read_scale[MAX_SCREEN_READS];
-				int screen_read_channel[MAX_SCREEN_READS];
+				static const int MAX_SCREEN_READS = 12;
+				static int screen_read_count = 0;
+				static vec2 screen_read_uv[MAX_SCREEN_READS];
+				static float screen_read_blur[MAX_SCREEN_READS];
+				static vec3 screen_read_scale[MAX_SCREEN_READS];
+				static int screen_read_channel[MAX_SCREEN_READS];
 
 				void queue_screen_read(int channel, vec2 uv, float blur_pixels, vec3 scale) {
 					screen_read_uv[screen_read_count] = uv;
@@ -771,8 +771,7 @@ local FORWARD_MAIN = [[
 -- the deferred material pass stores each lit fragment for translucent_light instead of lighting it
 local DEFERRED_MAIN = [[
 				// storing a fragment is a side effect, which would run before the depth test without this; translucent draws write no depth, so testing early is exact
-				layout(early_fragment_tests) in;
-
+				[earlydepthstencil]
 				void main() {
 					set_color(vec4(0.0));
 					set_motion(vec4(0.0));
@@ -1473,7 +1472,7 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 	fragment.CustomDeclarations = (
 			source.Fragment.CustomDeclarations or
 			""
-		) .. shader_features.GetDefines(bits) .. string.format("layout(location = %d) flat in uint in_batch;\n", pass.Vertex.BatchLocation) .. model_pipeline.BuildPBRBatchRecordGlsl("translucent_draw.batches", "in_batch")
+		) .. shader_features.GetDefines(bits) .. string.format("layout(location = %d) nointerpolation in uint in_batch;\n", pass.Vertex.BatchLocation) .. model_pipeline.BuildPBRBatchRecordGlsl("translucent_draw.batches", "in_batch")
 
 	if with_thickness then
 		fragment.CustomDeclarations = fragment.CustomDeclarations .. [[
@@ -1483,7 +1482,7 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 				float abbe;
 				float thickness;
 			};
-			RefractionView refraction;
+			static RefractionView refraction;
 		]]
 		local main
 		local init = 1

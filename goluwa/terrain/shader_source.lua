@@ -40,7 +40,7 @@ local BakeConstants = ffi.typeof([[
 	}
 ]])
 local BAKE_DECLARATIONS = [[
-layout(push_constant, scalar) uniform TerrainBakeConstants {
+struct TerrainBakeConstants {
 	float origin_x;
 	float origin_z;
 	float step_x;
@@ -67,7 +67,8 @@ layout(push_constant, scalar) uniform TerrainBakeConstants {
 	float field_origin_z;
 	float field_step;
 	int field_size;
-} terrain_bake;
+};
+[vk::push_constant] ConstantBuffer<TerrainBakeConstants> terrain_bake;
 ]]
 local BAKE_STEP_HELPER = [[
 float terrain_bake_step() {

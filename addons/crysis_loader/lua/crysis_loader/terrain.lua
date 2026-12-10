@@ -50,16 +50,17 @@ local get_or_create_cry_albedo_texture
 do
 	local AtlasNodeConstants = ffi.typeof("struct { int source; int x; int y; int span; }")
 	local ATLAS_NODE_DECLARATIONS = [[
-		layout(push_constant, scalar) uniform CryAtlasNode {
+		struct CryAtlasNode {
 			int source;
 			int x;
 			int y;
 			int span;
-		} atlas_node;
+		};
+[vk::push_constant] ConstantBuffer<CryAtlasNode> atlas_node;
 	]]
 	local ATLAS_NODE_GLSL = [[
-		const float DIFFUSE_SCALE = ]] .. string.format("%.4f", mtl_material.DIFFUSE_SCALE) .. [[;
-		const float ALBEDO_SCALE = ]] .. string.format("%.4f", mtl_material.ALBEDO_SCALE) .. [[;
+		static const float DIFFUSE_SCALE = ]] .. string.format("%.4f", mtl_material.DIFFUSE_SCALE) .. [[;
+		static const float ALBEDO_SCALE = ]] .. string.format("%.4f", mtl_material.ALBEDO_SCALE) .. [[;
 		vec2 cell = uv * float(atlas_node.span) - vec2(atlas_node.x, atlas_node.y);
 
 		if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, vec2(1.0)))) SHADE_SKIP;
@@ -71,7 +72,7 @@ do
 		return vec4(color, 1.0);
 	]]
 	local ATLAS_NODE_PLAIN_GLSL = [[
-		const float ALBEDO_SCALE = ]] .. string.format("%.4f", mtl_material.ALBEDO_SCALE) .. [[;
+		static const float ALBEDO_SCALE = ]] .. string.format("%.4f", mtl_material.ALBEDO_SCALE) .. [[;
 		vec2 cell = uv * float(atlas_node.span) - vec2(atlas_node.x, atlas_node.y);
 
 		if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, vec2(1.0)))) SHADE_SKIP;

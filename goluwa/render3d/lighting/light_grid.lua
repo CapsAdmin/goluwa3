@@ -65,26 +65,29 @@ function light_grid.Bind(self, cmd, desc, binding)
 	self:UpdateDescriptorSet("storage_buffer", desc, binding, 0, grid, grid:GetSize())
 end
 
-local function declarations(binding, access)
+local function declarations(binding)
 	return string.format(
 		[[
 		#define LIGHT_GRID_LEVELS %d
 		#define LIGHT_GRID_DIM %d
-		layout(std430, set = 0, binding = %d) %s buffer LightGrid {
-			vec4 light_grid_levels[LIGHT_GRID_LEVELS];
-			ivec4 light_grid_info;
-			uint light_grid_cells[];
+		struct LightGrid {
+			vec4 m_light_grid_levels[LIGHT_GRID_LEVELS];
+			ivec4 m_light_grid_info;
+			uint m_light_grid_cells[];
 		};
+		[vk::binding(%d, 0)] GLSLShaderStorageBuffer<LightGrid, Std430DataLayout> LightGrid_block;
+		#define light_grid_levels LightGrid_block.m_light_grid_levels
+		#define light_grid_info LightGrid_block.m_light_grid_info
+		#define light_grid_cells LightGrid_block.m_light_grid_cells
 	]],
 		light_grid.LEVELS,
 		light_grid.DIM,
-		binding,
-		access
+		binding
 	)
 end
 
 function light_grid.GetGLSL(binding)
-	return declarations(binding, "readonly") .. [[
+	return declarations(binding) .. [[
 		int light_grid_cell(vec3 P) {
 			for (int l = 0; l < light_grid_info.x; l++) {
 				vec4 level = light_grid_levels[l];
@@ -176,15 +179,15 @@ light_grid.pipeline = {
 			bufferBarriers = {{buffer = grid, srcAccessMask = "shader_write", dstAccessMask = "shader_read"}},
 		}
 	end,
-	CustomDeclarations = declarations(BINDING_GRID, ""),
+	CustomDeclarations = declarations(BINDING_GRID),
 	Shader = scene_lights.GetLightGLSLCode() .. [[
-		const int LIGHT_GRID_GROUP = 64;
-		shared vec4 group_position[LIGHT_GRID_GROUP];
-		shared vec4 group_direction[LIGHT_GRID_GROUP];
-		shared vec4 group_params[LIGHT_GRID_GROUP];
-		shared vec4 group_falloff[LIGHT_GRID_GROUP];
-		shared float group_power[LIGHT_GRID_GROUP];
-		float cull_illuminance;
+		static const int LIGHT_GRID_GROUP = 64;
+		groupshared vec4 group_position[LIGHT_GRID_GROUP];
+		groupshared vec4 group_direction[LIGHT_GRID_GROUP];
+		groupshared vec4 group_params[LIGHT_GRID_GROUP];
+		groupshared vec4 group_falloff[LIGHT_GRID_GROUP];
+		groupshared float group_power[LIGHT_GRID_GROUP];
+		static float cull_illuminance;
 
 		bool light_grid_reaches(int i, vec3 box_min, vec3 box_max, float radius) {
 			vec4 position = group_position[i];

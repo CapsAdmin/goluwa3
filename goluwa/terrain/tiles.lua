@@ -355,8 +355,8 @@ do
 				return block
 			end,
 			Shader = [[
-				layout(buffer_reference, scalar) readonly buffer TileHeights { float h[]; };
-				layout(buffer_reference, scalar) buffer TileVertices { float v[]; };
+				struct TileHeights_t { float h[]; }; typealias TileHeights = Ptr<TileHeights_t>;
+				struct TileVertices_t { float v[]; }; typealias TileVertices = Ptr<TileVertices_t>;
 				]] .. vertex_layout.BuildGlslAccessors("tile_vertices", "TileVertices", true) .. [[
 
 				// the heights have a border of one sample around the tile's samples

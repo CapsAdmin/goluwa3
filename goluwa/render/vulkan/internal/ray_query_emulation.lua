@@ -41,8 +41,8 @@ function ray_query_emulation.GetBLASSize(triangle_count)
 end
 
 ray_query_emulation.TRIANGLE_GLSL = [[
-	layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer rq_vec3_ref { vec3 v; };
-	layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer rq_uint_ref { uint v; };
+	struct rq_vec3_ref_t { vec3 v; }; typealias rq_vec3_ref = Ptr<rq_vec3_ref_t>;
+	struct rq_uint_ref_t { uint v; }; typealias rq_uint_ref = Ptr<rq_uint_ref_t>;
 
 	uint rq_index(uint64_t indices, uint kind, uint i) {
 		if (kind == 2u) return i;
@@ -72,7 +72,7 @@ ray_query_emulation.STRUCTS_GLSL = [[
 		vec3 box_max;
 	};
 
-	layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_blas_ref {
+	struct rq_blas_ref_t {
 		uint64_t vertices;
 		uint64_t indices;
 		uint stride;
@@ -80,38 +80,35 @@ ray_query_emulation.STRUCTS_GLSL = [[
 		uint triangle_count;
 		uint leaf_count;
 		float nodes[];
-	};
+	}; typealias rq_blas_ref = Ptr<rq_blas_ref_t>;
 ]]
 ray_query_emulation.PRELUDE = [[
-#extension GL_EXT_buffer_reference : require
-#extension GL_EXT_scalar_block_layout : require
-#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 ]] .. ray_query_emulation.STRUCTS_GLSL .. [[
 
-const uint rq_flags_None = 0u;
-const uint rq_flags_Opaque = 1u;
-const uint rq_flags_NoOpaque = 2u;
-const uint rq_flags_TerminateOnFirstHit = 4u;
-const uint rq_flags_SkipClosestHitShader = 8u;
-const uint rq_flags_CullBackFacingTriangles = 16u;
-const uint rq_flags_CullFrontFacingTriangles = 32u;
-const uint rq_flags_CullOpaque = 64u;
-const uint rq_flags_CullNoOpaque = 128u;
-const uint rq_flags_SkipTriangles = 256u;
-const uint rq_flags_SkipAABB = 512u;
-const uint rq_flags_ForceOpacityMicromap2State = 1024u;
-const uint rq_CommittedIntersectionNone = 0u;
-const uint rq_CommittedIntersectionTriangle = 1u;
-const uint rq_CommittedIntersectionGenerated = 2u;
-const uint rq_CandidateIntersectionTriangle = 0u;
-const uint rq_CandidateIntersectionAABB = 1u;
-const uint RQ_NONE = 0xFFFFFFFFu;
-const uint RQ_INSTANCE_FACING_CULL_DISABLE = 1u;
-const uint RQ_INSTANCE_FLIP_FACING = 2u;
-const uint RQ_INSTANCE_FORCE_OPAQUE = 4u;
-const uint RQ_INSTANCE_FORCE_NO_OPAQUE = 8u;
+static const uint rq_flags_None = 0u;
+static const uint rq_flags_Opaque = 1u;
+static const uint rq_flags_NoOpaque = 2u;
+static const uint rq_flags_TerminateOnFirstHit = 4u;
+static const uint rq_flags_SkipClosestHitShader = 8u;
+static const uint rq_flags_CullBackFacingTriangles = 16u;
+static const uint rq_flags_CullFrontFacingTriangles = 32u;
+static const uint rq_flags_CullOpaque = 64u;
+static const uint rq_flags_CullNoOpaque = 128u;
+static const uint rq_flags_SkipTriangles = 256u;
+static const uint rq_flags_SkipAABB = 512u;
+static const uint rq_flags_ForceOpacityMicromap2State = 1024u;
+static const uint rq_CommittedIntersectionNone = 0u;
+static const uint rq_CommittedIntersectionTriangle = 1u;
+static const uint rq_CommittedIntersectionGenerated = 2u;
+static const uint rq_CandidateIntersectionTriangle = 0u;
+static const uint rq_CandidateIntersectionAABB = 1u;
+static const uint RQ_NONE = 0xFFFFFFFFu;
+static const uint RQ_INSTANCE_FACING_CULL_DISABLE = 1u;
+static const uint RQ_INSTANCE_FLIP_FACING = 2u;
+static const uint RQ_INSTANCE_FORCE_OPAQUE = 4u;
+static const uint RQ_INSTANCE_FORCE_NO_OPAQUE = 8u;
 
-layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_tlas_ref {
+struct rq_tlas_ref_t {
 	uint64_t self;
 	uint count;
 	uint live;
@@ -120,10 +117,10 @@ layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer rq_
 	uint node_offset;
 	uint pad;
 	rq_instance instances[];
-};
+}; typealias rq_tlas_ref = Ptr<rq_tlas_ref_t>;
 
-layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer rq_uints_ref { uint v[]; };
-layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer rq_floats_ref { float v[]; };
+struct rq_uints_ref_t { uint v[]; }; typealias rq_uints_ref = Ptr<rq_uints_ref_t>;
+struct rq_floats_ref_t { float v[]; }; typealias rq_floats_ref = Ptr<rq_floats_ref_t>;
 
 ]] .. ray_query_emulation.TRIANGLE_GLSL .. [[
 
@@ -562,18 +559,19 @@ vec3 rq_GetWorldRayDirection(rq_query q) {
 ]]
 
 function ray_query_emulation.Rewrite(glsl)
-	glsl = glsl:gsub("\n[ \t]*#extension%s+GL_EXT_ray_query%s*:[^\n]*", "\n")
-	glsl = glsl:gsub("\n[ \t]*#extension%s+GL_EXT_opacity_micromap%s*:[^\n]*", "\n")
-	glsl = glsl:gsub("layout%s*(%b())%s*uniform%s+accelerationStructureEXT%s+([%w_]+)%s*;", function(layout, name)
-		return "layout" .. layout .. " readonly buffer rq_scene_" .. name .. " { uint64_t " .. name .. "; };"
-	end)
+	glsl = glsl:gsub(
+		"layout%s*%(%s*set%s*=%s*(%d+)%s*,%s*binding%s*=%s*(%d+)%s*%)%s*uniform%s+accelerationStructureEXT%s+([%w_]+)%s*;",
+		function(set, binding, name)
+			return "[vk::binding(" .. binding .. ", " .. set .. ")] StructuredBuffer<uint64_t> rq_scene_" .. name .. ";\n#define " .. name .. " rq_scene_" .. name .. "[0]\n"
+		end
+	)
 	glsl = glsl:gsub("%f[%w_]rayQueryEXT%f[^%w_]", "rq_query")
 	glsl = glsl:gsub("%f[%w_]rayQuery(%w+)EXT%f[^%w_]", "rq_%1")
 	glsl = glsl:gsub("%f[%w_]gl_RayFlags(%w+)EXT%f[^%w_]", "rq_flags_%1")
 	glsl = glsl:gsub("%f[%w_]gl_RayQuery(%w+)EXT%f[^%w_]", "rq_%1")
-	local version_end = select(2, glsl:find("#version[^\n]*\n"))
-	assert(version_end, "ray query emulation needs a #version line")
-	return glsl:sub(1, version_end) .. ray_query_emulation.PRELUDE .. glsl:sub(version_end + 1)
+	local import_end = select(2, glsl:find("import glsl;[^\n]*\n"))
+	assert(import_end, "ray query emulation needs an import glsl line")
+	return glsl:sub(1, import_end) .. ray_query_emulation.PRELUDE .. glsl:sub(import_end + 1)
 end
 
 return ray_query_emulation

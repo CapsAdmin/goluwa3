@@ -44,9 +44,9 @@ end
 
 local SUN_ONE_MINUS_COS = 2 * math.sin(atmosphere.SUN_ANGULAR_RADIUS / 2) ^ 2
 local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. [[
-			vec2 in_uv;
-			ivec2 in_pixel;
-			float in_view_depth;
+			static vec2 in_uv;
+			static ivec2 in_pixel;
+			static float in_view_depth;
 
 			]] .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. surface_weather.GetRainSurfaceGLSL("lighting_data") .. optical_rays.GetGLSL() .. surface_lighting.GetGLSL("lighting_data", true) .. ray_materials.GetMaterialGLSL() .. ray_materials.GetAlphaTestGLSL() .. surface_features.GetDecodeFunctionGLSL() .. [[
 
@@ -63,7 +63,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 			#define PT_SUN_SOLID_ANGLE (2.0 * PT_PI * PT_SUN_ONE_MINUS_COS)
 
-			uint pt_rng;
+			static uint pt_rng;
 
 			float pt_random() {
 				pt_rng = pt_rng * 747796405u + 2891336453u;

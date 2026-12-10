@@ -188,7 +188,7 @@ function directional_shadows.GetMediumDirectionalShadowGLSL(block_name, result_f
 	)
 	return header .. clouds.GetShadowGLSL("MEDIUM_DIRECTIONAL_SHADOW_BLOCK.shadows") .. terrain_shadow.GetShadowGLSL("MEDIUM_DIRECTIONAL_SHADOW_BLOCK.shadows") .. getCascadeIndexGLSL("MEDIUM_DIRECTIONAL_SHADOW_BLOCK") .. [[
 
-			float shadow_texel_world_size = 0.0;
+			static float shadow_texel_world_size = 0.0;
 
 
 			bool projectMediumShadowMap(mat4 light_space_matrix, vec3 world_pos, out vec3 proj_coords) {
@@ -261,11 +261,11 @@ function directional_shadows.GetMediumDirectionalShadowGLSL(block_name, result_f
 end
 
 local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
-			float shadow_ray_reach = 0.0;
+			static float shadow_ray_reach = 0.0;
 
-			const float SOFT_SHADOW_MAX_BLOCKER_DISTANCE = 30.0;
-			const float SOFT_SHADOW_MAX_TEXELS = 32.0;
-			const float SOFT_SHADOW_WIDE_MAX_TEXELS = 128.0;
+			static const float SOFT_SHADOW_MAX_BLOCKER_DISTANCE = 30.0;
+			static const float SOFT_SHADOW_MAX_TEXELS = 32.0;
+			static const float SOFT_SHADOW_WIDE_MAX_TEXELS = 128.0;
 
 			float sampleSoftShadowMap(
 				int shadow_map_idx,
@@ -410,7 +410,7 @@ function directional_shadows.GetSurfaceDirectionalShadowGLSL(block_name, result_
 	)
 	return header .. clouds.GetShadowGLSL("DIRECTIONAL_SHADOW_BLOCK.shadows") .. terrain_shadow.GetShadowGLSL("DIRECTIONAL_SHADOW_BLOCK.shadows") .. getCascadeIndexGLSL("DIRECTIONAL_SHADOW_BLOCK") .. "\n" .. SHADOW_PROJECTION_GLSL .. [[
 
-			float shadow_texel_world_size = 0.0;
+			static float shadow_texel_world_size = 0.0;
 
 			]] .. directional_shadows.SUN_DROPLET_DEPTH_GLSL .. [[
 

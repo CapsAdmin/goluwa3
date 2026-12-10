@@ -222,7 +222,7 @@ do
 	local ANIMATE_ARGS_OFFSET = ARGS_OFFSET + BINS * 12
 	local JOBS_HEADER = string.format(
 		[[
-		layout(buffer_reference, scalar) buffer VisibilityJobs { uint counts[%d]; uint cursors[%d]; uint totals[%d]; uint bases[%d]; uint args[%d]; uint animate[4]; uvec2 jobs[]; };
+		struct VisibilityJobs_t { uint counts[%d]; uint cursors[%d]; uint totals[%d]; uint bases[%d]; uint args[%d]; uint animate[4]; uvec2 jobs[]; }; typealias VisibilityJobs = Ptr<VisibilityJobs_t>;
 	]],
 		BINS * MATERIAL_BINS,
 		BINS * MATERIAL_BINS,
@@ -236,8 +236,8 @@ do
 		local info = kinds[kind]
 		return string.format(
 			[[
-			layout(buffer_reference, scalar) readonly buffer VisibilityContexts { VisibilityContext c[]; };
-			layout(buffer_reference, scalar) buffer VisibilityOffsets { uint v[]; };
+			struct VisibilityContexts_t { VisibilityContext c[]; }; typealias VisibilityContexts = Ptr<VisibilityContexts_t>;
+			struct VisibilityOffsets_t { uint v[]; }; typealias VisibilityOffsets = Ptr<VisibilityOffsets_t>;
 
 			uvec4 visibility_job_id(uvec2 job) {
 				uint first = uint(findLSB(job.y));
@@ -285,7 +285,7 @@ do
 
 	local function strip_locations(code)
 		return (
-			code:gsub("layout%(location = %d+%) flat out ", ""):gsub("layout%(location = %d+%) flat in ", "")
+			code:gsub("layout%(location = %d+%) nointerpolation out ", "static "):gsub("layout%(location = %d+%) nointerpolation in ", "static ")
 		)
 	end
 
@@ -307,20 +307,20 @@ do
 				float prev_detail_time;
 				int context;
 			};
-			VisibilityDraw gbuffer_draw;
-			int visibility_vertex_index;
-			int visibility_instance_index;
-			int visibility_draw_id;
-			vec4 visibility_clip;
-			vec3 visibility_offset;
-			vec3 visibility_previous_offset;
+			static VisibilityDraw gbuffer_draw;
+			static int visibility_vertex_index;
+			static int visibility_instance_index;
+			static int visibility_draw_id;
+			static vec4 visibility_clip;
+			static vec3 visibility_offset;
+			static vec3 visibility_previous_offset;
 			]],
 		}
 
 		for _, output in ipairs(vertex.Outputs) do
 			table.insert(
 				lines,
-				string.format("%s out_%s;\n%s in_%s;", output[2], output[1], output[2], output[1])
+				string.format("static %s out_%s;\nstatic %s in_%s;", output[2], output[1], output[2], output[1])
 			)
 		end
 
@@ -347,7 +347,8 @@ do
 			"the fragment declarations no longer contain the batch record glsl"
 		)
 		local lines = {
-			"layout(derivative_group_quadsNV) in;",
+			-- slang's glsl texture() samples the top mip in a compute shader even with quad derivatives, Sample takes the implicit level
+			"vec4 visibility_texture(Sampler2D s, vec2 uv) { return s.Sample(uv); }\nvec4 visibility_texture(Sampler2D s, vec2 uv, float bias) { return s.SampleBias(uv, bias); }\n#define texture visibility_texture",
 			build_vertex_glsl(
 				vertex,
 				animated and
@@ -355,7 +356,7 @@ do
 					"#define VERTEX_ANIMATION_STATIC",
 				kind
 			),
-			"vec4 visibility_frag_coord;\nbool visibility_front_facing;\n#define PBR_BACK_FACE visibility_front_facing",
+			"static vec4 visibility_frag_coord;\nstatic bool visibility_front_facing;\n#define PBR_BACK_FACE visibility_front_facing",
 		}
 		local vertex_fields = {"vec4 clip;"}
 		local store = {"\t\t\tv.clip = visibility_clip;"}
@@ -384,7 +385,7 @@ do
 		local stores = {}
 
 		for i, target in ipairs(gbuffer_layout.targets) do
-			table.insert(lines, string.format("vec4 out_%d = vec4(0.0);", i - 1))
+			table.insert(lines, string.format("static vec4 out_%d = vec4(0.0);", i - 1))
 
 			for _, channel in ipairs(target.channels) do
 				local name, swizzle = channel[1], channel[2]
@@ -446,6 +447,7 @@ do
 				return a.x * b.y - a.y * b.x;
 			}
 
+			[DerivativeGroupQuad]
 			void main() {
 				uint quad = (gl_LocalInvocationID.y >> 1u) * 4u + (gl_LocalInvocationID.x >> 1u);
 				uint lane = (gl_LocalInvocationID.x & 1u) | ((gl_LocalInvocationID.y & 1u) << 1u);
@@ -495,12 +497,13 @@ do
 			lines,
 			string.format(
 				[[
-			shared VisibilityVertex visibility_vertices[%d];
+			groupshared VisibilityVertex visibility_vertices[%d];
 
 			float visibility_cross(vec2 a, vec2 b) {
 				return a.x * b.y - a.y * b.x;
 			}
 
+			[DerivativeGroupQuad]
 			void main() {
 				uint quad = (gl_LocalInvocationID.y >> 1u) * 4u + (gl_LocalInvocationID.x >> 1u);
 				uint lane = (gl_LocalInvocationID.x & 1u) | ((gl_LocalInvocationID.y & 1u) << 1u);
@@ -657,8 +660,8 @@ do
 			Write = write_job_block,
 			Shader = JOBS_HEADER .. visibility.CONTEXT_GLSL .. model_pipeline.BuildPBRBatchRecordGlsl() .. table.concat(classify_declarations, "\n") .. string.format(
 					[[
-				layout(buffer_reference, scalar) readonly buffer VisibilityContexts { VisibilityContext c[]; };
-				layout(buffer_reference, scalar) readonly buffer VisibilityDrawGroups { uint g[]; };
+				struct VisibilityContexts_t { VisibilityContext c[]; }; typealias VisibilityContexts = Ptr<VisibilityContexts_t>;
+				struct VisibilityDrawGroups_t { uint g[]; }; typealias VisibilityDrawGroups = Ptr<VisibilityDrawGroups_t>;
 
 				void main() {
 					ivec2 quad = ivec2(gl_GlobalInvocationID.xy);
@@ -723,7 +726,7 @@ do
 			Write = write_job_block,
 			Shader = JOBS_HEADER .. string.format(
 					[[
-				shared uint partial[%d];
+				groupshared uint partial[%d];
 
 				uint scan_start(uint thread) {
 					return thread == 0u ? 0u : partial[thread - 1u];

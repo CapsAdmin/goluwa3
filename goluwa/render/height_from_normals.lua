@@ -8,17 +8,17 @@ local GROUP_SIZE = 64
 local TWO_PI = 2 * math.pi
 local pipelines = {}
 local complex_buffers = [[
-	layout(set = 0, binding = 0, std430) buffer Source { vec2 source[]; };
-	layout(set = 0, binding = 1, std430) buffer Dest { vec2 dest[]; };
-	layout(set = 0, binding = 2, std430) buffer Params { float params[]; };
+	[vk::binding(0, 0)] RWStructuredBuffer<vec2, Std430DataLayout> source;
+	[vk::binding(1, 0)] RWStructuredBuffer<vec2, Std430DataLayout> dest;
+	[vk::binding(2, 0)] RWStructuredBuffer<float, Std430DataLayout> params;
 ]]
 local shaders = {}
 shaders.gradient = {
 	StorageBuffers = {{binding_index = 0}, {binding_index = 1}},
 	SampledImages = {{Name = "normals"}},
 	declarations = [[
-		layout(set = 0, binding = 0, std430) buffer Dest { vec2 dest[]; };
-		layout(set = 0, binding = 1, std430) buffer Params { float params[]; };
+		[vk::binding(0, 0)] RWStructuredBuffer<vec2, Std430DataLayout> dest;
+		[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> params;
 	]],
 	Shader = [[
 		void main() {
@@ -102,9 +102,9 @@ shaders.solve = {
 shaders.finalize = {
 	StorageBuffers = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
 	declarations = [[
-		layout(set = 0, binding = 0, std430) buffer Source { vec2 source[]; };
-		layout(set = 0, binding = 1, std430) buffer Dest { float dest[]; };
-		layout(set = 0, binding = 2, std430) buffer Params { float params[]; };
+		[vk::binding(0, 0)] RWStructuredBuffer<vec2, Std430DataLayout> source;
+		[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> dest;
+		[vk::binding(2, 0)] RWStructuredBuffer<float, Std430DataLayout> params;
 	]],
 	Shader = [[
 		void main() {

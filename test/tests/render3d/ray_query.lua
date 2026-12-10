@@ -55,9 +55,8 @@ local function trace(tlas, cmd, rays)
 			{type = "acceleration_structure_khr", binding_index = 2, stageFlags = "compute"},
 		},
 		CustomDeclarations = [[
-			#extension GL_EXT_ray_query : require
-			layout(set = 0, binding = 0) readonly buffer Rays { uint rays[]; };
-			layout(set = 0, binding = 1) buffer Results { uint results[]; };
+			[vk::binding(0, 0)] StructuredBuffer<uint, Std430DataLayout> rays;
+			[vk::binding(1, 0)] RWStructuredBuffer<uint, Std430DataLayout> results;
 			layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
 		]],
 		Shader = [[

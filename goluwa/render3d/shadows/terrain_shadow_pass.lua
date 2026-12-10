@@ -75,9 +75,9 @@ return RenderPass.RegisterPass{
 				terrain_shadow.ready = true
 			end,
 			Shader = [[
-			const int MAX_STEPS = 600;
-			const float START_TEXELS = 2.0;
-			const float GROWTH_TEXELS = 48.0;
+			static const int MAX_STEPS = 600;
+			static const float START_TEXELS = 2.0;
+			static const float GROWTH_TEXELS = 48.0;
 
 			void main() {
 				ivec2 id = ivec2(gl_GlobalInvocationID.xy);
