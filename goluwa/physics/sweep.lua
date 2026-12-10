@@ -109,6 +109,7 @@ local function build_rigid_body_hit(base_hit, movement, movement_length, body, c
 		model = base_hit.model,
 		primitive = base_hit.primitive,
 		primitive_index = base_hit.primitive_index,
+		mesh_entry = base_hit.mesh_entry,
 		triangle_index = base_hit.triangle_index,
 		position = base_hit.position,
 		point = base_hit.point,

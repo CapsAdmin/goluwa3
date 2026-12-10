@@ -1,4 +1,5 @@
 local T = import("test/environment.lua")
+local Entity = import("goluwa/entities/entity.lua")
 local physics = import("goluwa/physics.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local MeshShape = import("goluwa/physics/shapes/mesh.lua")
@@ -100,34 +101,10 @@ T.TestPhysics("Mesh rigid bodies can be traced and preserve mesh hit metadata", 
 		polygon3d = poly,
 		material = {name = "trace_test_material"},
 	}
-	local owner = {
-		IsValid = function()
-			return true
-		end,
-		transform = {
-			position = Vec3(),
-			rotation = Quat():Identity(),
-			GetPosition = function(self)
-				return self.position
-			end,
-			GetRotation = function(self)
-				return self.rotation
-			end,
-			SetPosition = function(self, value)
-				self.position = value
-			end,
-			SetRotation = function(self, value)
-				self.rotation = value
-			end,
-		},
-		visual = {
-			Primitives = {primitive},
-		},
-	}
-	local body = test_helpers.CreateTestRigidBody{
-		Shape = MeshShape.New{Model = owner.visual},
-		Owner = owner,
-	}
+	local model = {Primitives = {primitive}}
+	local owner = Entity.New({Name = "mesh_trace_owner"})
+	owner:AddComponent("transform")
+	local body = owner:AddComponent("rigid_body", {Shape = MeshShape.New{Model = model}, MotionType = "static"})
 	local hit = physics.RayCast(
 		Vec3(0, 2, 0),
 		Vec3(0, -1, 0),
@@ -141,7 +118,7 @@ T.TestPhysics("Mesh rigid bodies can be traced and preserve mesh hit metadata", 
 	T(hit ~= nil)["=="](true)
 	T(hit.rigid_body)["=="](body)
 	T(hit.entity)["=="](owner)
-	T(hit.model)["=="](owner.visual)
+	T(hit.model)["=="](model)
 	T(hit.primitive)["=="](primitive)
 	T(hit.primitive_index)["=="](1)
 	T(hit.triangle_index ~= nil)["=="](true)
@@ -150,6 +127,7 @@ T.TestPhysics("Mesh rigid bodies can be traced and preserve mesh hit metadata", 
 	T(math.abs(hit.position.z))["<"](0.0001)
 	T(hit.normal.y)[">"](0.999)
 	T(hit.face_normal.y)[">"](0.999)
+	owner:Remove()
 end)
 
 T.Test("Mesh shapes can resolve brush primitives from models", function()
@@ -198,28 +176,15 @@ end)
 T.TestPhysics("World geometry rigid bodies are traced by default world queries", function()
 	local poly = create_quad_polygon()
 	local primitive = {polygon3d = poly}
-	local owner = {
-		IsValid = function()
-			return true
-		end,
-		transform = {
-			position = Vec3(),
-			rotation = Quat():Identity(),
-			GetPosition = function(self)
-				return self.position
-			end,
-			GetRotation = function(self)
-				return self.rotation
-			end,
-		},
-		visual = {
-			Primitives = {primitive},
-		},
-	}
-	local body = test_helpers.CreateTestRigidBody{
-		Shape = MeshShape.New{Model = owner.visual},
-		Owner = owner,
-	}
+	local owner = Entity.New({Name = "mesh_world_trace_owner"})
+	owner:AddComponent("transform")
+	local body = owner:AddComponent(
+		"rigid_body",
+		{
+			Shape = MeshShape.New{Model = {Primitives = {primitive}}},
+			MotionType = "static",
+		}
+	)
 	body:SetWorldGeometry(true)
 	local hit = physics.RayCast(
 		Vec3(0, 2, 0),
@@ -235,4 +200,5 @@ T.TestPhysics("World geometry rigid bodies are traced by default world queries",
 	T(hit.rigid_body)["=="](body)
 	T(hit.primitive)["=="](primitive)
 	T(hit.normal.y)[">"](0.999)
+	owner:Remove()
 end)

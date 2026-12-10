@@ -13,11 +13,10 @@ local ConvexShape = import("goluwa/physics/shapes/convex.lua")
 local CompoundShape = import("goluwa/physics/shapes/compound.lua")
 local MeshShape = import("goluwa/physics/shapes/mesh.lua")
 local HeightmapShape = import("goluwa/physics/shapes/heightmap.lua")
-local slow_step = import("goluwa/physics/slow_step.lua")
 local convex_hull = import("goluwa/physics/convex_hull.lua")
 local constraints = import("goluwa/physics/constraints.lua")
-local RigidBody = import("goluwa/physics/rigid_body.lua")
-local stats = import("goluwa/physics/stats.lua")
+local RigidBody = import("goluwa/entities/components/rigid_body.lua")
+local stats = import("goluwa/physics.lua").stats
 local benchmark_results = import("goluwa/benchmark_results.lua")
 local DT = 1 / 60
 local WARMUP_STEPS = tonumber(os.getenv("WARMUP") or "150")
@@ -57,7 +56,10 @@ else
 	end
 end
 
-local world = physics.instance
+-- the solver, its JIT traces and its garbage live in the physics state, so everything that looks at them runs there
+local function in_worker(source, ...)
+	return physics.ExecInWorker(source, ...)
+end
 
 if os.getenv("JITOPT") then
 	local options = {}
@@ -74,7 +76,13 @@ for env, key in pairs{
 	ITERS = "RigidBodyIterations",
 	RELAXN = "RigidBodyRelaxIterations",
 } do
-	if os.getenv(env) then world[key] = tonumber(os.getenv(env)) end
+	if os.getenv(env) then
+		in_worker(
+			"local worker, key, value = ... worker.physics[key] = value",
+			key,
+			tonumber(os.getenv(env))
+		)
+	end
 end
 
 for env, key in pairs{
@@ -83,7 +91,13 @@ for env, key in pairs{
 	CPUSH = "CONTACT_PUSH_SPEED",
 	REBUILD_T = "REBUILD_POSE_THRESHOLD",
 } do
-	if os.getenv(env) then world.solver[key] = tonumber(os.getenv(env)) end
+	if os.getenv(env) then
+		in_worker(
+			"local worker, key, value = ... worker.physics.solver[key] = value",
+			key,
+			tonumber(os.getenv(env))
+		)
+	end
 end
 
 local seed = 987654321
@@ -734,7 +748,7 @@ local function step()
 		steppers[i]()
 	end
 
-	world.Step(DT)
+	physics.Step(DT)
 	step_index = step_index + 1
 
 	if TRACK_EVERY > 0 and step_index % TRACK_EVERY == 0 then
@@ -793,26 +807,32 @@ local function checksum()
 end
 
 local function pair_stat()
-	local seen, active, contacts, idle, empty = {}, 0, 0, 0, 0
-	local solver = world.solver
+	local active, contacts, idle, empty = unpack(
+		in_worker[[
+		local worker = ...
+		local solver = worker.physics.solver
+		local seen, active, contacts, idle, empty = {}, 0, 0, 0, 0
 
-	for _, row in pairs(solver.PersistentManifolds) do
-		for _, m in pairs(row) do
-			if not seen[m] then
-				seen[m] = true
+		for _, row in pairs(solver.PersistentManifolds) do
+			for _, m in pairs(row) do
+				if not seen[m] then
+					seen[m] = true
 
-				if m.last_warm_step == solver.StepStamp then
-					active = active + 1
-					contacts = contacts + (m.n or 0)
+					if m.last_warm_step == solver.StepStamp then
+						active = active + 1
+						contacts = contacts + (m.n or 0)
 
-					if m.idle then idle = idle + 1 end
+						if m.idle then idle = idle + 1 end
 
-					if (m.n or 0) == 0 then empty = empty + 1 end
+						if (m.n or 0) == 0 then empty = empty + 1 end
+					end
 				end
 			end
 		end
-	end
 
+		return {active, contacts, idle, empty}
+	]]
+	)
 	print(
 		string.format(
 			"[PAIRSTAT] active manifolds %d contacts %d idle %d empty %d",
@@ -835,55 +855,38 @@ print(
 	string.format(
 		"physics stress: %d bodies, %d constraints (%s)",
 		total_bodies,
-		#world.GetConstraints(),
+		#physics.GetConstraints(),
 		table.concat(parts, " ")
 	)
 )
-local abort_counts, abort_started, abort_stopped = {}, 0, 0
-
-local function attach_abort_log()
+local ABORT_LOG_SOURCE = [==[
 	local jit_util = require("jit.util")
 	local vmdef = require("jit.vmdef")
+	local log = {counts = {}, started = 0, stopped = 0}
 	local roots = {}
+	_G.physics_stress_aborts = log
 
 	jit.attach(
 		function(what, tr, func, pc, otr, oex)
 			if what == "start" then
 				local info = jit_util.funcinfo(func, pc)
-				roots[tr] = (
-						otr and
-						otr > 0 and
-						roots[otr]
-					)
-					or
-					(
-						(
-							info.source or
-							"?"
-						):gsub("^@", "") .. ":" .. (
-							info.currentline or
-							0
-						)
-					)
-				abort_started = abort_started + 1
+				roots[tr] = otr and otr > 0 and roots[otr] or (info.source or "?"):gsub("^@", "") .. ":" .. (info.currentline or 0)
+				log.started = log.started + 1
 			elseif what == "stop" then
-				abort_stopped = abort_stopped + 1
+				log.stopped = log.stopped + 1
 			elseif what == "abort" then
 				local info = jit_util.funcinfo(func, pc)
 				local reason = (vmdef.traceerr[otr] or tostring(otr)):gsub("%%d", tostring(oex))
-				local key = reason .. " @ " .. (
-						info.source or
-						"?"
-					):gsub("^@", "") .. ":" .. (
-						info.currentline or
-						info.linedefined or
-						0
-					) .. " <- " .. tostring(roots[tr])
-				abort_counts[key] = (abort_counts[key] or 0) + 1
+				local key = reason .. " @ " .. (info.source or "?"):gsub("^@", "") .. ":" .. (info.currentline or info.linedefined or 0) .. " <- " .. tostring(roots[tr])
+				log.counts[key] = (log.counts[key] or 0) + 1
 			end
 		end,
 		"trace"
 	)
+]==]
+
+local function attach_abort_log()
+	in_worker(ABORT_LOG_SOURCE)
 end
 
 if os.getenv("ABORTS") == "early" then attach_abort_log() end
@@ -911,22 +914,36 @@ if QUICK then
 	local zone_ms = {}
 	stats:Enable()
 	local breakdown_steps = run_for(QUICK * 0.3, function()
-		world.TimeIslands = true
-		local islands = slow_step.Islands
+		local times = in_worker(
+			[[
+			local worker, spacing = ...
+			local slow_step = import("goluwa/physics/slow_step.lua")
+			worker.physics.TimeIslands = true
+			local islands = slow_step.Islands
+			local out = {}
 
-		if not islands then return end
+			if not islands then return out end
 
-		for i = 1, #islands do
-			local time = slow_step.IslandTimes[i]
-			local body = time and islands[i].dynamic_bodies[1]
+			for i = 1, #islands do
+				local time = slow_step.IslandTimes[i]
+				local body = time and islands[i].dynamic_bodies[1]
 
-			if body then
-				local zone = math.floor(body:GetPosition().x / ZONE_SPACING + 0.5)
-				zone_ms[zone] = (zone_ms[zone] or 0) + time * 1000
+				if body then
+					local zone = math.floor(body:GetPosition().x / spacing + 0.5)
+					out[zone] = (out[zone] or 0) + time * 1000
+				end
 			end
+
+			return out
+		]],
+			ZONE_SPACING
+		)
+
+		for zone, time in pairs(times) do
+			zone_ms[zone] = (zone_ms[zone] or 0) + time
 		end
 	end)
-	world.TimeIslands = false
+	in_worker("local worker = ... worker.physics.TimeIslands = false")
 	print(
 		string.format(
 			"quick: warmup %d steps %.2f ms/step, measured %d steps %.2f ms/step",
@@ -970,55 +987,49 @@ if os.getenv("PAIRSTAT") then pair_stat() end
 local tw
 
 if os.getenv("TIMEWRAP") then
-	tw = import("tmp/phys_timewrap.lua")
-	local MF = import("goluwa/physics/manifold.lua")
-	local CS = import("goluwa/physics/contact_solver.lua")
-	local CR = import("goluwa/physics/contact_resolution.lua")
+	tw = true
+	in_worker[[
+		local worker = ...
+		local tw = import("tmp/phys_timewrap.lua")
+		local solver = worker.physics.solver
+		local MF = import("goluwa/physics/manifold.lua")
+		local CS = import("goluwa/physics/contact_solver.lua")
+		local CR = import("goluwa/physics/contact_resolution.lua")
+		local helpers = import("goluwa/physics/pair_solver_helpers.lua")
 
-	for _, row in pairs(world.solver.PairHandlers) do
-		for _, handler in pairs(row) do
-			tw.wrap(handler, "callback", "  " .. handler.name)
+		for _, row in pairs(solver.PairHandlers) do
+			for _, handler in pairs(row) do
+				tw.wrap(handler, "callback", "  " .. handler.name)
+			end
 		end
-	end
 
-	tw.wrap(
-		world.solver,
-		"SolveRigidBodyPairs",
-		"Solver.SolveRigidBodyPairs (collect+prepare+solve)"
-	)
-	tw.wrap(world.solver, "RelaxRigidBodyPairs", "Solver.RelaxRigidBodyPairs")
-	tw.wrap(world.solver, "FinishRigidBodyPairs", "Solver.FinishRigidBodyPairs")
-	tw.wrap(CR, "EnqueueManifold", "EnqueueManifold")
-	tw.wrap(CR, "FinishManifold", "FinishManifold")
-	tw.wrap(CR, "MarkPairGrounding", "  MarkPairGrounding")
-	tw.wrap(MF, "RebuildContacts", "  RebuildContacts")
-	tw.wrap(CS, "Add", "  contact_solver.Add")
-	tw.wrap(CS, "Prepare", "contact_solver.Prepare")
-	tw.wrap(CS, "Reload", "contact_solver.Reload")
-	tw.wrap(CS, "Solve", "contact_solver.Solve")
-	tw.wrap(CS, "Store", "contact_solver.Store")
-	tw.wrap(
-		import("goluwa/physics/pair_solver_helpers.lua"),
-		"TryInvokePairHandler",
-		"TryInvokePairHandler"
-	)
-	tw.wrap(
-		import("goluwa/physics/pair_solver_helpers.lua"),
-		"DispatchColliderPairs",
-		"DispatchColliderPairs"
-	)
+		tw.wrap(solver, "SolveRigidBodyPairs", "Solver.SolveRigidBodyPairs (collect+prepare+solve)")
+		tw.wrap(solver, "RelaxRigidBodyPairs", "Solver.RelaxRigidBodyPairs")
+		tw.wrap(solver, "FinishRigidBodyPairs", "Solver.FinishRigidBodyPairs")
+		tw.wrap(CR, "EnqueueManifold", "EnqueueManifold")
+		tw.wrap(CR, "FinishManifold", "FinishManifold")
+		tw.wrap(CR, "MarkPairGrounding", "  MarkPairGrounding")
+		tw.wrap(MF, "RebuildContacts", "  RebuildContacts")
+		tw.wrap(CS, "Add", "  contact_solver.Add")
+		tw.wrap(CS, "Prepare", "contact_solver.Prepare")
+		tw.wrap(CS, "Reload", "contact_solver.Reload")
+		tw.wrap(CS, "Solve", "contact_solver.Solve")
+		tw.wrap(CS, "Store", "contact_solver.Store")
+		tw.wrap(helpers, "TryInvokePairHandler", "TryInvokePairHandler")
+		tw.wrap(helpers, "DispatchColliderPairs", "DispatchColliderPairs")
+	]]
 end
 
 collectgarbage()
+local PROF_PATH = os.getenv("PROF_PATH") or "tmp/physics_stress.glwp"
 
 if os.getenv("PROF") then
-	PROF.Start(
-		"physics_stress",
-		{
-			trace_recorder = false,
-			shutdown = false,
-			path = os.getenv("PROF_PATH") or "tmp/physics_stress.glwp",
-		}
+	in_worker(
+		[[
+		local _, path = ...
+		PROF.Start("physics_stress", {trace_recorder = false, shutdown = false, path = path})
+	]],
+		PROF_PATH
 	)
 end
 
@@ -1042,26 +1053,37 @@ for i = 1, MEASURE_STEPS do
 	end
 end
 
-if tw then tw.report(MEASURE_STEPS) end
+if tw then
+	in_worker(
+		"local _, steps = ... import(\"tmp/phys_timewrap.lua\").report(steps)",
+		MEASURE_STEPS
+	)
+end
 
 if os.getenv("JITINFO") then
-	local jit_util = require("jit.util")
-	local live = 0
+	print(
+		in_worker[[
+		local jit_util = require("jit.util")
+		local live = 0
 
-	for i = 1, 65535 do
-		if jit_util.traceinfo(i) then live = live + 1 end
-	end
+		for i = 1, 65535 do
+			if jit_util.traceinfo(i) then live = live + 1 end
+		end
 
-	local _, _, _, mcode = jit_util.tracemc and 0, 0, 0, 0
-	print(string.format("[JITINFO] live traces %d  status %s", live, tostring(jit.status())))
+		return string.format("[JITINFO] live traces %d  status %s", live, tostring(jit.status()))
+	]]
+	)
 end
 
 if os.getenv("ABORTS") then
-	jit.attach(function() end)
-
+	local log = in_worker[[
+		jit.attach(function() end)
+		return _G.physics_stress_aborts
+	]]
+	local abort_started, abort_stopped = log.started, log.stopped
 	local list = {}
 
-	for k, v in pairs(abort_counts) do
+	for k, v in pairs(log.counts) do
 		if k:find("physics") then list[#list + 1] = {k, v} end
 	end
 
@@ -1077,26 +1099,36 @@ if os.getenv("ABORTS") then
 end
 
 if os.getenv("PROF") then
-	PROF.Stop()
 	print(
-		PROF.Summary(
-			os.getenv("PROF_PATH") or "tmp/physics_stress.glwp",
-			{top_n = tonumber(os.getenv("PROF_TOP") or "40")}
+		in_worker(
+			[[
+			local _, path, top = ...
+			PROF.Stop()
+			return PROF.Summary(path, {top_n = top})
+		]],
+			PROF_PATH,
+			tonumber(os.getenv("PROF_TOP") or "40")
 		)
 	)
 	os.exit(0)
 end
 
+local WORKER_GC = "local _, what = ... return collectgarbage(what)"
+in_worker(WORKER_GC, "collect")
+in_worker(WORKER_GC, "stop")
 collectgarbage()
 collectgarbage("stop")
-local gc_start = collectgarbage("count")
+local gc_start = in_worker(WORKER_GC, "count")
+local main_gc_start = collectgarbage("count")
 
 for _ = 1, ALLOC_STEPS do
 	step()
 end
 
-local alloc_kb = (collectgarbage("count") - gc_start) / ALLOC_STEPS
+local main_alloc_kb = (collectgarbage("count") - main_gc_start) / ALLOC_STEPS
+local alloc_kb = (in_worker(WORKER_GC, "count") - gc_start) / ALLOC_STEPS
 collectgarbage("restart")
+in_worker(WORKER_GC, "restart")
 
 if os.getenv("STATS") then
 	stats:Enable()
@@ -1137,14 +1169,15 @@ local max = samples[#samples]
 local sx, sy, sz, awake, dynamic = checksum()
 print(
 	string.format(
-		"step ms: mean %.3f (window stddev %.3f)  median %.3f  p95 %.3f  p99 %.3f  max %.3f  | %.0f KB/step garbage",
+		"step ms: mean %.3f (window stddev %.3f)  median %.3f  p95 %.3f  p99 %.3f  max %.3f  | %.0f KB/step garbage, %.0f KB in the main state",
 		mean,
 		window_dev,
 		median,
 		p95,
 		p99,
 		max,
-		alloc_kb
+		alloc_kb,
+		main_alloc_kb
 	)
 )
 
@@ -1167,6 +1200,7 @@ results:Add("step mean", mean, window_dev, "ms")
 results:Add("step median", median, window_dev, "ms")
 results:Add("step p95", p95, window_dev * 2, "ms")
 results:Add("garbage per step", alloc_kb, alloc_kb * 0.05, "KB")
+results:Add("main state garbage per step", main_alloc_kb, main_alloc_kb * 0.05, "KB")
 results:AddFingerprint("awake bodies", awake)
 results:Finish()
 system.ShutDown(0)

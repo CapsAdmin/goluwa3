@@ -1,4 +1,6 @@
+local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
+local Matrix44 = import("goluwa/structs/matrix44.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local BVH = import("goluwa/physics/bvh.lua")
 local brush_hull = import("goluwa/physics/brush_hull.lua")
@@ -78,6 +80,7 @@ local function append_polygon_entry(entries, seen, polygon, primitive, primitive
 	seen[polygon] = true
 	local bounds = triangle_mesh.GetPolygonLocalBounds(polygon)
 	entries[#entries + 1] = {
+		index = #entries + 1,
 		polygon = polygon,
 		bounds = bounds,
 		centroid_x = bounds and (bounds.min_x + bounds.max_x) * 0.5 or 0,
@@ -179,6 +182,7 @@ local function build_triangle_hit(collider, entry, ray_origin, ray_direction, di
 		collider = collider,
 		primitive = entry.primitive,
 		primitive_index = entry.primitive_index,
+		mesh_entry = entry.index,
 		triangle_index = triangle.triangle_index,
 		model = entry.model,
 		poly = entry.polygon,
@@ -417,6 +421,80 @@ function META:OnBodyGeometryChanged(body)
 	self.LocalBounds = nil
 	self.CollisionLocalPoints = nil
 	self.SupportLocalPoints = nil
+end
+
+do
+	local FloatArray = ffi.typeof("float[?]")
+	local IndexArray = ffi.typeof("uint32_t[?]")
+	local FloatPointer = ffi.typeof("const float *")
+	local IndexPointer = ffi.typeof("const uint32_t *")
+
+	function META:GetWirePolygons()
+		local out = {}
+
+		for i, entry in ipairs(self:GetMeshPolygonEntries()) do
+			local polygon = entry.polygon
+			local vertices, vertex_count = triangle_mesh.GetPolygonLocalVertices(polygon)
+			local positions = FloatArray(vertex_count * 3)
+
+			for v = 1, vertex_count do
+				local vertex = vertices[v]
+				positions[(v - 1) * 3 + 0] = vertex.x
+				positions[(v - 1) * 3 + 1] = vertex.y
+				positions[(v - 1) * 3 + 2] = vertex.z
+			end
+
+			local indices, triangle_count = triangle_mesh.GetPolygonIndexBuffer(polygon)
+			local index_array = IndexArray(triangle_count * 3)
+
+			for t = 1, triangle_count * 3 do
+				index_array[t - 1] = indices[t]
+			end
+
+			local primitive = entry.primitive
+			local local_matrix = primitive and primitive.local_matrix
+			out[i] = {
+				positions = ffi.string(positions, ffi.sizeof(positions)),
+				indices = ffi.string(index_array, ffi.sizeof(index_array)),
+				local_matrix = local_matrix and {local_matrix:Unpack()} or nil,
+			}
+		end
+
+		return out
+	end
+
+	function META.FromWirePolygons(polygons)
+		local source = {}
+
+		for i, wire_polygon in ipairs(polygons) do
+			local positions = ffi.cast(FloatPointer, wire_polygon.positions)
+			local vertex_count = #wire_polygon.positions / 12
+			local vertices = {}
+
+			for v = 1, vertex_count do
+				local base = (v - 1) * 3
+				vertices[v] = Vec3(positions[base], positions[base + 1], positions[base + 2])
+			end
+
+			local index_data = ffi.cast(IndexPointer, wire_polygon.indices)
+			local indices = {}
+
+			for t = 1, #wire_polygon.indices / 4 do
+				indices[t] = index_data[t - 1]
+			end
+
+			local primitive = {polygon3d = {Vertices = vertices, indices = indices}}
+
+			if wire_polygon.local_matrix then
+				primitive.local_matrix = Matrix44(unpack(wire_polygon.local_matrix))
+				primitive.local_matrix_inverse = primitive.local_matrix:GetInverse()
+			end
+
+			source[i] = primitive
+		end
+
+		return META.New(source)
+	end
 end
 
 function META:GetMeshSource()

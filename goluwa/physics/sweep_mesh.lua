@@ -155,6 +155,7 @@ local function collect_mesh_body_point_sweep_hit(v0, v1, v2, triangle_index, con
 			model = entry.model,
 			primitive = entry.primitive,
 			primitive_index = entry.primitive_index,
+			mesh_entry = entry.index,
 			triangle_index = triangle_index,
 		}
 	end
@@ -193,6 +194,7 @@ local function collect_mesh_body_collider_sweep_hit(v0, v1, v2, triangle_index, 
 			model = entry.model,
 			primitive = entry.primitive,
 			primitive_index = entry.primitive_index,
+			mesh_entry = entry.index,
 			triangle_index = triangle_index,
 		}
 	end

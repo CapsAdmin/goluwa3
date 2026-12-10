@@ -25,7 +25,7 @@ A player is one entity with `transform`, `rigid_body`, `player_controller`, `cha
 - To see exactly what other players get, start with `GOLUWA_PVARS="net_prediction=false"` on both sides (`--server-client` shares the environment): the owner stops predicting movement and weapons and is replicated like anyone else.
 - Rotation is the view yaw (pitch is only in the head). Origin is the feet. `rigid_body.CenterOffset` is the body center relative to the entity origin: everything physics does stays in center space. Place players by eye with `character_movement:SetEyePosition`.
 - The look of a player is its outfit (`addons/game/lua/outfit.lua`, a prefab named by pvar `cl_outfit`), added by `player_avatar` on clients; see [characters.md](characters.md) and [prefabs-and-scripts.md](prefabs-and-scripts.md). Weapons are data-only prefabs, see [weapons.md](weapons.md).
-- Do not use `ffi.copy` (`Vec3:CopyFrom`) into a vector that is read in the same trace (LuaJIT miscompile, see `RigidBody:SynchronizeFromTransform`).
+- Do not use `ffi.copy` (`Vec3:CopyFrom`) into a vector that is read in the same trace (LuaJIT miscompile, see `RigidBody:ApplyPose`).
 
 # Visibility
 

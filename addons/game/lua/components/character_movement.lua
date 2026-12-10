@@ -470,17 +470,8 @@ function META:InvalidateBodyGeometry()
 
 	if not body then return end
 
-	for _, collider in ipairs(body:GetColliders()) do
-		collider:InvalidateGeometry()
-	end
-
-	body.CollisionLocalPoints = nil
-	body.SupportLocalPoints = nil
-	body.LocalBounds = nil
-	body.BuoyancyCells = nil
-	body:RefreshMassProperties()
-
-	if body.SetAwake then body:SetAwake(true) end
+	body:OnGeometryChanged()
+	body:SetAwake(true)
 end
 
 function META:ApplyCrouchAlpha(alpha)
@@ -516,7 +507,7 @@ function META:ApplyCrouchAlpha(alpha)
 	body:SetCenterOffset(Vec3(0, height * 0.5, 0))
 	self.Owner.transform:SetPosition(feet)
 	body:SynchronizeFromTransform()
-	body.PreviousPosition = body.Position:Copy()
+	body:SetPreviousPosition(body.Position)
 	body:SetVelocity(velocity)
 	body:SetAngularVelocity(angular_velocity)
 end
@@ -548,7 +539,7 @@ function META:ResetBodyRotation()
 	local rotation = Quat():Identity()
 	self.Owner.transform:SetRotation(rotation)
 	body:SetRotation(rotation)
-	body.PreviousRotation = rotation:Copy()
+	body:SetPreviousRotation(rotation)
 	body:SetAngularVelocity(Vec3())
 end
 
@@ -571,7 +562,7 @@ function META:SetBodyYaw(view)
 	self.Owner.transform:SetRotation(yaw:Copy())
 	self.Owner.transform.InterpolatedFrame = nil
 	body:SetRotation(yaw)
-	body.PreviousRotation = yaw:Copy()
+	body:SetPreviousRotation(yaw)
 	body.StepStartRotation:CopyFrom(yaw)
 	body:SetAngularVelocity(Vec3())
 end
@@ -638,7 +629,7 @@ function META:MoveBodyBy(body, offset)
 	local velocity = body:GetVelocity():Copy()
 	self.Owner.transform:SetPosition(body:GetOriginPosition() + offset)
 	body:SynchronizeFromTransform()
-	body.PreviousPosition = body.Position:Copy()
+	body:SetPreviousPosition(body.Position)
 	body:SetVelocity(velocity)
 end
 
@@ -656,7 +647,7 @@ function META:TryStepUp(direction, distance)
 	local physics = body:GetPhysics()
 	local collider = body:GetColliders()[1]
 	local owner = self.Owner
-	local filter = body:GetFilterFunction()
+	local filter = ignore_ragdoll_parts
 	local position = body:GetPosition()
 	STEP_OPTIONS.Rotation = body:GetRotation()
 	local gap = body:GetCollisionMargin() * 2
@@ -735,7 +726,7 @@ function META:SweepHull(direction, length)
 		body:GetPosition(),
 		direction * length,
 		self.Owner,
-		body:GetFilterFunction(),
+		ignore_ragdoll_parts,
 		STEP_OPTIONS
 	)
 end
@@ -753,7 +744,7 @@ function META:CanStand()
 		body:GetPosition(),
 		Vec3(0, extra, 0),
 		self.Owner,
-		body:GetFilterFunction(),
+		ignore_ragdoll_parts,
 		STEP_OPTIONS
 	)
 end
@@ -771,7 +762,7 @@ function META:FindGround(reach)
 		body:GetPosition(),
 		drop,
 		self.Owner,
-		body:GetFilterFunction(),
+		ignore_ragdoll_parts,
 		STEP_OPTIONS
 	)
 	local _, height = self:GetDimensions()
@@ -781,7 +772,7 @@ function META:FindGround(reach)
 		DOWN,
 		sweep_length + GROUND_RAY_LIFT,
 		self.Owner,
-		body:GetFilterFunction(),
+		ignore_ragdoll_parts,
 		GROUND_RAY_OPTIONS
 	)
 
@@ -933,7 +924,7 @@ function META:ApplyMode(mode)
 	body:SetAirAngularDamping(0)
 	body:SetLockRotation(true)
 	body:SetGroundedSettling(false)
-	body:SetFilterFunction(ignore_ragdoll_parts)
+	body:SetFilterMask(bit.bnot(usercmd.RAGDOLL_PART_COLLISION_GROUP))
 	body:SetBuoyancyDensity(self.BodyDensity)
 	body:SetFriction(0)
 	body:SetRollingFriction(0)
@@ -943,7 +934,7 @@ function META:ApplyMode(mode)
 	self.Owner.transform.RenderOffset:Set(0, 0, 0)
 	self.Owner.transform:SetPosition(position)
 	body:SynchronizeFromTransform()
-	body.PreviousPosition = body.Position:Copy()
+	body:SetPreviousPosition(body.Position)
 
 	if mode == "walk" then
 		body:SetCollisionEnabled(true)

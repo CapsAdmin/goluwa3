@@ -34,7 +34,7 @@ local function should_skip_rigid_body(body, ignore_entity, filter_fn, options)
 		return true
 	end
 
-	if filter_fn and not filter_fn(owner) then return true end
+	if filter_fn and not filter_fn(owner, body) then return true end
 
 	return false
 end

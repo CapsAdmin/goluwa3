@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 local physics = import("goluwa/physics.lua")
-local RigidBodyComponent = import("goluwa/physics/rigid_body.lua")
+local RigidBodyComponent = import("goluwa/entities/components/rigid_body.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")

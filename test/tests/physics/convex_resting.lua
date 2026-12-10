@@ -120,7 +120,9 @@ T.TestPhysics("Octagonal barrel sleeps just above its collision margin on a brus
 
 		if
 			body:GetAwake() or
-			math.abs(gap - body:GetCollisionMargin() - body:GetPhysics().solver.PENETRATION_SLOP) > 0.004
+			math.abs(
+				gap - body:GetCollisionMargin() - import("goluwa/physics/solver.lua").New().PENETRATION_SLOP
+			) > 0.004
 		then
 			failures[#failures + 1] = string.format(
 				"#%d %s gap=%.4f awake=%s v=%.3f w=%.3f",

@@ -4,7 +4,7 @@ local Color = import("goluwa/structs/color.lua")
 local event = import("goluwa/event.lua")
 local input = import("goluwa/input.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local HingeConstraint = import("goluwa/physics/constraints/hinge.lua")
+local constraints = import("goluwa/physics/constraints.lua")
 local shapes = import("goluwa/entities/shapes.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local SLOPE = math.rad(16)
@@ -133,7 +133,7 @@ local function spawn()
 				RigidBody = false,
 			}
 			spoke:SetParent(wheel_ent)
-			hinges[#hinges + 1] = HingeConstraint.New(car, wheel, world, axis)
+			hinges[#hinges + 1] = constraints.Hinge(car, wheel, world, axis)
 		end
 	end
 end

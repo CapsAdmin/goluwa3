@@ -181,11 +181,7 @@ function META:OnGroundedVelocityUpdate(body, dt)
 end
 
 function META:TraceAgainstBody(body, origin, direction, max_distance, trace_radius)
-	local owner = body:GetOwner()
-	local center = owner and
-		owner.transform and
-		owner.transform:GetPosition() or
-		body:GetPosition()
+	local center = body:GetPosition()
 	local ray_direction = direction and direction:GetNormalized() or Vec3(0, 0, 0)
 
 	if ray_direction:GetLength() <= 0.00001 then return nil end
@@ -209,7 +205,7 @@ function META:TraceAgainstBody(body, origin, direction, max_distance, trace_radi
 	local normal = (expanded_position - center):GetNormalized()
 	local position = expanded_position - normal * math.max(trace_radius or 0, 0)
 	return {
-		entity = owner,
+		entity = body:GetOwner(),
 		distance = distance,
 		exit_distance = distance < exit_distance and exit_distance or nil,
 		position = position,

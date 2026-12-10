@@ -153,7 +153,7 @@ T.TestPhysics("a cheap corpse with a limb that keeps spinning in place sleeps af
 
 	local function jitter(seconds)
 		for _ = 1, seconds * 60 do
-			limb.AngularVelocity:Set(0, 8, 0)
+			limb:SetAngularVelocity(Vec3(0, 8, 0))
 			run(character, 1 / 60)
 		end
 	end
@@ -265,7 +265,7 @@ T.TestPhysics("a ragdoll thrown at a wall comes to rest on a floor without frict
 	for i = 1, 31 do
 		local rotation = Quat(0, 0, 0, 1):Rotate(i * 0.07, 1, 0.5, 0.3)
 		character.rigid_body:SetRotation(rotation)
-		character.rigid_body.PreviousRotation = rotation:Copy()
+		character.rigid_body:SetPreviousRotation(rotation)
 		character.transform:SetRotation(rotation:Copy())
 		character.rigid_body:SetVelocity(Vec3(10, character.rigid_body:GetVelocity().y, 0))
 		run(character, 1 / 60)

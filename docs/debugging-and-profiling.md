@@ -51,7 +51,7 @@ Temporary print logging and code edits are fine for finding causes; remove them 
 - Profile N frames then exit: `luajit glw --2d --background lua "PROF.Start('id', {frames = 1000}) import('tmp/script.lua')"`.
 - Profile a one-off action: `luajit glw --2d --background lua "PROF.Start('id', {shutdown = false}) work() PROF.Stop() system.ShutDown(0)"`.
 - Captures go to `storage/logs/jit_profile_<id>.glwp`. With the trace recorder on, the summary ends with the top aborts by source. "error thrown or hook called during recording" can come from the profiler itself.
-- Headless runs: `--cli` and `--server` sleep every Update (`--fps=N`), so wall frame time is meaningless there. For physics use `--headless --fps=60`, call `physics.Initialize()` and time `physics.instance.UpdateFixed`.
+- Headless runs: `--cli` and `--server` sleep every Update (`--fps=N`), so wall frame time is meaningless there. For physics use `--headless --fps=60`, call `physics.Initialize()` and time `physics.UpdateFixed`.
 
 # jit.log (streaming trace and profile log)
 

@@ -156,7 +156,7 @@ function META:Build()
 				AirAngularDamping = solid.rotation_damping,
 			},
 		}
-		entity.rigid_body.TraceOwner = owner
+		entity.rigid_body:SetTraceOwner(owner)
 		self.bodies[i] = entity.rigid_body
 	end
 

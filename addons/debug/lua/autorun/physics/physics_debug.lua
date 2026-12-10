@@ -13,7 +13,8 @@ local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local RigidBody = import("goluwa/physics/rigid_body.lua")
+local RigidBody = import("goluwa/entities/components/rigid_body.lua")
+local remote = import("goluwa/physics/remote.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local triangle_mesh = import("goluwa/physics/triangle_mesh.lua")
 local AABB = import("goluwa/structs/aabb.lua")
@@ -69,12 +70,6 @@ end
 
 local function yes_no(value)
 	return value and "yes" or "no"
-end
-
-local function copy_vec(vec, fallback)
-	if vec and vec.Copy then return vec:Copy() end
-
-	return fallback and fallback:Copy() or Vec3(0, 0, 0)
 end
 
 local function get_body_debug_id(body)
@@ -166,98 +161,91 @@ local function get_awake_color(snapshot)
 	return 0.52, 0.72, 1.0
 end
 
-local function get_pair_manifold(body_a, body_b)
-	local solver = physics.instance.solver
+local CONTACTS_SOURCE = [==[
+	local worker, body = ...
+	local Vec3 = import("goluwa/structs/vec3.lua")
+	local physics = worker.physics
+	local solver = physics.solver
+	local collision_pairs = physics.collision_pairs
+	local contacts = {}
+	local seen_pairs = {}
+	local seen_world = {}
 
-	if not (solver and solver.PersistentManifolds) then return nil end
+	local function get_pair_manifold(body_a, body_b)
+		local manifolds = solver.PersistentManifolds
 
-	local row = solver.PersistentManifolds[body_a]
+		if not manifolds then return nil end
 
-	if row and row[body_b] then return row[body_b] end
+		local row = manifolds[body_a]
 
-	row = solver.PersistentManifolds[body_b]
-	return row and row[body_a] or nil
-end
+		if row and row[body_b] then return row[body_b] end
 
-local function build_pair_contact_markers(body_a, body_b, manifold_data, normal)
-	local markers = {}
-
-	for i = 0, (manifold_data and manifold_data.n or 0) - 1 do
-		local contact = manifold_data.cs[i]
-		local point_a = body_a:LocalToWorld(Vec3(contact.lax, contact.lay, contact.laz))
-		local point_b = body_b:LocalToWorld(Vec3(contact.lbx, contact.lby, contact.lbz))
-		markers[#markers + 1] = {
-			position = (point_a + point_b) * 0.5,
-			normal = normal,
-			normal_impulse = contact.jn,
-		}
+		row = manifolds[body_b]
+		return row and row[body_a] or nil
 	end
 
-	return markers
-end
-
-local function collect_body_contacts(body)
-	local contacts = {}
-	local collision_pairs = physics.instance.collision_pairs
-
-	if not collision_pairs then return contacts end
-
-	local seen_pairs = setmetatable({}, {__mode = "k"})
-	local seen_world = setmetatable({}, {__mode = "k"})
-
-	local function append_pair_contacts(entries)
-		for _, pair in ipairs(entries or {}) do
+	for _, entries in ipairs{collision_pairs.PreviousCollisionEntries, collision_pairs.CurrentCollisionEntries} do
+		for _, pair in ipairs(entries) do
 			if not seen_pairs[pair] and (pair.body_a == body or pair.body_b == body) then
 				seen_pairs[pair] = true
-				local other_body = pair.body_a == body and pair.body_b or pair.body_a
-				local normal = pair.normal and copy_vec(pair.normal, zero_vec) or Vec3(0, 1, 0)
+				local normal = pair.normal and pair.normal:Copy() or Vec3(0, 1, 0)
 
 				if pair.body_b == body then normal = normal * -1 end
 
-				local manifold_data = get_pair_manifold(pair.body_a, pair.body_b)
-				local markers = build_pair_contact_markers(pair.body_a, pair.body_b, manifold_data, normal)
+				local manifold = get_pair_manifold(pair.body_a, pair.body_b)
+				local markers = {}
+
+				for i = 0, (manifold and manifold.n or 0) - 1 do
+					local contact = manifold.cs[i]
+					local point_a = pair.body_a:LocalToWorld(Vec3(contact.lax, contact.lay, contact.laz))
+					local point_b = pair.body_b:LocalToWorld(Vec3(contact.lbx, contact.lby, contact.lbz))
+					markers[#markers + 1] = {position = (point_a + point_b) * 0.5, normal = normal, normal_impulse = contact.jn}
+				end
+
 				contacts[#contacts + 1] = {
 					kind = "body",
-					other_body = other_body,
-					other_name = other_body and other_body.Owner and other_body.Owner.Name or "body",
+					other_body = pair.body_a == body and pair.body_b or pair.body_a,
 					normal = normal,
 					overlap = pair.overlap or 0,
-					contact_count = manifold_data and manifold_data.n or 0,
+					contact_count = manifold and manifold.n or 0,
 					markers = markers,
 				}
 			end
 		end
 	end
 
-	local function append_world_contacts(entries)
-		for _, entry in ipairs(entries or {}) do
+	for _, entries in ipairs{collision_pairs.PreviousWorldCollisionEntries, collision_pairs.CurrentWorldCollisionEntries} do
+		for _, entry in ipairs(entries) do
 			if not seen_world[entry] and entry.body == body then
 				seen_world[entry] = true
+				local normal = entry.normal and entry.normal:Copy() or Vec3(0, 1, 0)
 				contacts[#contacts + 1] = {
 					kind = "world",
-					other_name = entry.entity and entry.entity.Name or "world",
-					normal = entry.normal and copy_vec(entry.normal, zero_vec) or Vec3(0, 1, 0),
+					other_owner = entry.entity,
+					normal = normal,
 					overlap = entry.overlap or 0,
 					contact_count = 1,
-					markers = entry.hit and
-						entry.hit.position and
-						{
-							{
-								position = entry.hit.position:Copy(),
-								normal = entry.normal and copy_vec(entry.normal, zero_vec) or Vec3(0, 1, 0),
-								normal_impulse = 0,
-							},
-						} or
-						{},
+					markers = entry.hit and entry.hit.position and {{position = entry.hit.position:Copy(), normal = normal, normal_impulse = 0}} or {},
 				}
 			end
 		end
 	end
 
-	append_pair_contacts(collision_pairs.PreviousCollisionEntries)
-	append_pair_contacts(collision_pairs.CurrentCollisionEntries)
-	append_world_contacts(collision_pairs.PreviousWorldCollisionEntries)
-	append_world_contacts(collision_pairs.CurrentWorldCollisionEntries)
+	return contacts
+]==]
+
+local function collect_body_contacts(body)
+	local contacts = physics.ExecInWorker(CONTACTS_SOURCE, body)
+
+	for _, contact in ipairs(contacts) do
+		if contact.kind == "body" then
+			local other = contact.other_body
+			contact.other_name = other and other.Owner and other.Owner.Name or "body"
+		else
+			local entity = remote.GetOwner(contact.other_owner)
+			contact.other_name = entity and entity.Name or "world"
+		end
+	end
 
 	table.sort(contacts, function(a, b)
 		return (a.overlap or 0) > (b.overlap or 0)
@@ -1371,8 +1359,6 @@ input.Bind("n", "physics_debug", function()
 	print("[Physics Debug] " .. (debug_enabled and "Enabled" or "Disabled"))
 
 	if debug_enabled then
-		local RigidBodyComponent = import("goluwa/physics/rigid_body.lua")
-
 		event.AddListener("Update", "physics_debug_sync", function()
 			cleanup_removed_bodies()
 

@@ -1,5 +1,4 @@
 local objects = import("goluwa/objects/objects.lua")
-local event = import("goluwa/event.lua")
 local bit = require("bit")
 local physics_constants = import("goluwa/physics/constants.lua")
 local AABB = import("goluwa/structs/aabb.lua")
@@ -9,43 +8,13 @@ local Quat = import("goluwa/structs/quat.lua")
 local Collider = import("goluwa/physics/collider.lua")
 local ConvexHull = import("goluwa/physics/convex_hull.lua")
 local islands = import("goluwa/physics/islands.lua")
-local Entity = import("goluwa/entities/entity.lua")
-local pvars = import("goluwa/cli/pvars.lua")
 local stats = import("goluwa/physics/stats.lua")
 local motion = import("goluwa/physics/motion.lua")
-local RigidBody = objects.CreateTemplate("rigid_body")
+local RigidBody = objects.CreateTemplate("physics_body")
 local COMBINE_MODES = {"average", "min", "multiply", "max"}
-
-local function client_motion_type(motion_type)
-	if motion_type == "dynamic" then return "kinematic" end
-
-	return motion_type
-end
-
-RigidBody.Network = {
-	MotionType = {"string", 0.5, "reliable", client = client_motion_type},
-	ServerDynamic = {"boolean", 0.5, "reliable"},
-	Shape = {"shape", 0.5, "reliable"},
-	ShapeModelPath = {"string", 0.5, "reliable"},
-	CenterOffset = {"vec3", 0.5, "reliable"},
-	Density = {"number", 0.5, "reliable"},
-	Mass = {"number", 0.5, "reliable"},
-	AutomaticMass = {"boolean", 0.5, "reliable"},
-	GravityScale = {"number", 0.5, "reliable"},
-	Friction = {"number", 0.5, "reliable"},
-	Restitution = {"number", 0.5, "reliable"},
-	LockRotation = {"boolean", 0.5, "reliable"},
-	CollisionEnabled = {"boolean", 0.5, "reliable"},
-	CollisionGroup = {"number", 0.5, "reliable"},
-	CollisionMask = {"number", 0.5, "reliable"},
-}
 RigidBody:GetSet("Shape", nil, {callback = "OnGeometryChanged"})
 RigidBody:GetSet("Shapes", nil, {callback = "OnGeometryChanged"})
 RigidBody:StartStorable()
-RigidBody:GetSet("ShapeModelPath", "", {callback = "LoadShapeModel", asset = "models"})
-RigidBody:GetSet("ShapeModelConfig", nil, {type = "table", callback = "LoadShapeModel"})
--- map placed props whose model has no collision get none instead of the default box, which would start them stuck in what they were placed on
-RigidBody:GetSet("RequireShapeModel", false, {callback = "OnRequireShapeModelChanged"})
 RigidBody:GetSet(
 	"MotionType",
 	"dynamic",
@@ -96,7 +65,7 @@ RigidBody:GetSet("SpinAxis", nil)
 RigidBody:GetSet("MinGroundNormalY", 0.2)
 RigidBody:EndStorable()
 RigidBody:GetSet("Awake", true, {callback = "OnActivityChanged"})
-RigidBody:GetSet("FilterFunction", nil)
+RigidBody:GetSet("FilterMask", -1, {callback = "OnFilterMaskChanged", validate = "integer"})
 RigidBody:GetSet("Grounded", false)
 RigidBody:GetSet("GroundRollingFriction", 0)
 RigidBody:GetSet("GroundEntity", nil)
@@ -106,8 +75,22 @@ RigidBody.ActivityChanges = {}
 RigidBody.TransformDirtyBodies = {}
 RigidBody.SyncedBodies = {}
 RigidBody.RemovedBodies = {}
+RigidBody.PublishQueue = {}
+RigidBody.PublishStamp = 1
+RigidBody.Publishing = false
+
+function RigidBody:QueuePublish()
+	if not RigidBody.Publishing or self.PublishedStamp == RigidBody.PublishStamp then
+		return
+	end
+
+	self.PublishedStamp = RigidBody.PublishStamp
+	local queue = RigidBody.PublishQueue
+	queue[#queue + 1] = self
+end
 
 function RigidBody:OnActivityChanged()
+	self:QueuePublish()
 	RigidBody.ActivityEpoch = RigidBody.ActivityEpoch + 1
 
 	if self.ActivityQueued then return end
@@ -203,6 +186,28 @@ do
 
 		return RigidBody.RefreshActiveBodies()
 	end
+end
+
+-- in-step sweeps (CCD, support) of this body skip bodies whose CollisionGroup is outside FilterMask
+function RigidBody:OnFilterMaskChanged()
+	local mask = self.FilterMask
+
+	if mask == -1 then
+		self.FilterFunction = nil
+		return
+	end
+
+	self.FilterFunction = function(_, other)
+		return bit.band(mask, other.CollisionGroup) ~= 0
+	end
+end
+
+function RigidBody:SetTraceOwner(owner)
+	self.TraceOwner = owner
+end
+
+function RigidBody:GetFilterFunction()
+	return self.FilterFunction
 end
 
 function RigidBody:OnCollisionEnabledChanged()
@@ -388,13 +393,6 @@ function RigidBody:Initialize()
 	self.Colliders = nil
 	self:RebuildColliders()
 	self:RefreshMassProperties()
-
-	if self.Owner and self.Owner.transform then
-		self:SynchronizeFromTransform()
-		self.StepStartPosition:CopyFrom(self.Position)
-		self.StepStartRotation:CopyFrom(self.Rotation)
-	end
-
 	self:MarkTransformDirty()
 	self:UpdateMovable()
 
@@ -402,21 +400,10 @@ function RigidBody:Initialize()
 end
 
 function RigidBody:OnMotionTypeChanged()
-	if
-		self.ShapeModelPath ~= "" and
-		self.shape_model_static ~= nil and
-		self.shape_model_static ~= (
-			self.MotionType == "static"
-		)
-	then
-		self:LoadShapeModel()
-	end
-
 	self:RefreshMassProperties()
 	islands.RemoveBody(self)
 	self:UpdateMovable()
 	self:OnActivityChanged()
-	event.Call("RigidBodyMotionTypeChanged", self)
 end
 
 function RigidBody:GetCollisionProbeDistance()
@@ -622,14 +609,6 @@ function RigidBody:GetShapeType()
 	return self.ShapeType
 end
 
-function RigidBody:OnAdd()
-	if self.Owner.transform then
-		self:SynchronizeFromTransform()
-		self.StepStartPosition:CopyFrom(self.Position)
-		self.StepStartRotation:CopyFrom(self.Rotation)
-	end
-end
-
 RigidBody.WorldGeometryBodies = {}
 RigidBody.WorldGeometryVersion = 0
 
@@ -703,100 +682,6 @@ function RigidBody.CenterChildren(source)
 	end
 
 	return children, center
-end
-
-function RigidBody:SkipMissingShapeModel()
-	self:SetMotionType("static")
-	self:SetCollisionEnabled(false)
-end
-
-function RigidBody:OnRequireShapeModelChanged()
-	if self.RequireShapeModel and self.shape_model_missing then
-		self:SkipMissingShapeModel()
-	end
-end
-
-function RigidBody:LoadShapeModel()
-	local path = self.ShapeModelPath
-
-	if path == "" then return end
-
-	self.shape_load_id = (self.shape_load_id or 0) + 1
-	local load_id = self.shape_load_id
-
-	import("goluwa/render3d/model/loader.lua").LoadModel(
-		path,
-		function(model)
-			if not self:IsValid() or self.shape_load_id ~= load_id then return end
-
-			if not model.physics or not model.physics.children[1] then
-				self.shape_model_missing = true
-				wlog("rigid_body: %s has no collision data", path)
-
-				if self.RequireShapeModel then self:SkipMissingShapeModel() end
-
-				return
-			end
-
-			self.shape_model_missing = nil
-			local children = model.physics.children
-			self.shape_model_static = self.MotionType == "static"
-
-			for key, value in pairs(model.physics.body or {}) do
-				self["Set" .. key](self, value)
-			end
-
-			if self.shape_model_static then
-				self.CenterOffset = nil
-			else
-				local center
-				children, center = RigidBody.CenterChildren(model.physics.children)
-
-				if not children[1] then
-					self.shape_model_missing = true
-					wlog("rigid_body: %s has no usable collision hulls", path)
-
-					if self.RequireShapeModel then self:SkipMissingShapeModel() end
-
-					return
-				end
-
-				local scale = self.Owner.transform and self.Owner.transform.temp_scale
-				self.CenterOffset = scale and
-					Vec3(center.x * scale.x, center.y * scale.y, center.z * scale.z) or
-					center
-			end
-
-			self:SetShapes(children)
-
-			if self.Owner.transform then
-				self:SynchronizeFromTransform()
-				self.StepStartPosition:CopyFrom(self.Position)
-				self.StepStartRotation:CopyFrom(self.Rotation)
-			end
-
-			if self.sleep_after_shapes then
-				self.sleep_after_shapes = nil
-				self:Sleep()
-			end
-		end,
-		nil,
-		function(err)
-			wlog("rigid_body: failed to load collision model %s: %s", path, tostring(err))
-		end,
-		self.ShapeModelConfig
-	)
-end
-
--- shapes set from code are objects a scene can not store; a body without one builds its colliders from data
-function RigidBody:ShouldSerialize()
-	return self.ShapeModelPath ~= "" or self.Shape == nil and self.Shapes == nil
-end
-
-function RigidBody:OnDeserialized()
-	self.sleep_after_shapes = true
-	self:SetAwake(false)
-	self:Sleep()
 end
 
 function RigidBody:OnGeometryChanged()
@@ -957,6 +842,23 @@ end
 
 function RigidBody:GetPreviousPosition()
 	return self.PreviousPosition
+end
+
+function RigidBody:SetPreviousPosition(vec)
+	self.PreviousPosition:CopyFrom(vec)
+end
+
+function RigidBody:SetPreviousRotation(quat)
+	self.PreviousRotation:CopyFrom(quat)
+end
+
+function RigidBody:Teleport(position, rotation)
+	self.Position:CopyFrom(position)
+	self.Rotation:CopyFrom(rotation)
+	self.PreviousPosition:CopyFrom(position)
+	self.PreviousRotation:CopyFrom(rotation)
+	self.Velocity:Set(0, 0, 0)
+	self.AngularVelocity:Set(0, 0, 0)
 end
 
 function RigidBody:GetRotation()
@@ -1128,13 +1030,6 @@ function RigidBody:Sleep()
 		stats:Count("slept_bodies")
 		self:OnActivityChanged()
 		self:MarkTransformDirty()
-		local transform = self.Owner.transform
-
-		if transform then
-			transform.LocalMatrixDirty = true
-			transform.WorldMatrixDirty = true
-			transform:InvalidateChildWorldMatrices()
-		end
 	end
 
 	self.Awake = false
@@ -1405,32 +1300,25 @@ do
 	local center = Vec3()
 
 	-- the fields are written one by one, a copy into Position followed by reads of it was miscompiled by LuaJIT
-	function RigidBody:SynchronizeFromTransform()
-		local transform = self.Owner and self.Owner.transform
-
-		if not transform then return end
-
+	function RigidBody:ApplyPose(x, y, z, qx, qy, qz, qw)
 		local kinematic = self:IsKinematic()
-		local position = transform:GetPosition()
-		local rotation = transform:GetRotation()
-		local offset = self.CenterOffset
-		local parent_x, parent_y, parent_z = transform:GetParentOffset()
-		local x, y, z = position.x + parent_x, position.y + parent_y, position.z + parent_z
 
 		if kinematic then
 			self.PreviousPosition:CopyFrom(self.Position)
 			self.PreviousRotation:CopyFrom(self.Rotation)
 		end
 
+		local body_rotation = self.Rotation
+		body_rotation.x, body_rotation.y, body_rotation.z, body_rotation.w = qx, qy, qz, qw
+		local offset = self.CenterOffset
+
 		if offset then
-			Quat.SetVecMul(center, rotation, offset)
+			Quat.SetVecMul(center, body_rotation, offset)
 			x, y, z = x + center.x, y + center.y, z + center.z
 		end
 
 		local body_position = self.Position
 		body_position.x, body_position.y, body_position.z = x, y, z
-		local body_rotation = self.Rotation
-		body_rotation.x, body_rotation.y, body_rotation.z, body_rotation.w = rotation.x, rotation.y, rotation.z, rotation.w
 
 		if not kinematic then
 			self.PreviousPosition:CopyFrom(body_position)
@@ -1439,90 +1327,43 @@ do
 	end
 end
 
+function RigidBody:SetPendingPose(x, y, z, qx, qy, qz, qw)
+	local position, rotation = self.PendingPosition, self.PendingRotation
+
+	if not position then
+		position, rotation = Vec3(), Quat()
+		self.PendingPosition, self.PendingRotation = position, rotation
+	end
+
+	position.x, position.y, position.z = x, y, z
+	rotation.x, rotation.y, rotation.z, rotation.w = qx, qy, qz, qw
+	self.HasPendingPose = true
+	self:MarkTransformDirty()
+end
+
+function RigidBody:SynchronizePose()
+	if self.HasPendingPose then
+		self.HasPendingPose = false
+		local position, rotation = self.PendingPosition, self.PendingRotation
+		self:ApplyPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w)
+		self:QueuePublish()
+		return
+	end
+
+	self.PreviousPosition:CopyFrom(self.Position)
+	self.PreviousRotation:CopyFrom(self.Rotation)
+end
+
+function RigidBody:GetColliderScale()
+	return self.ColliderScale
+end
+
 function RigidBody:GetOriginPosition()
 	local offset = self.CenterOffset
 
 	if not offset then return self.Position end
 
 	return self.Position - self.Rotation:VecMul(offset)
-end
-
-local WRITE_TRANSFORM_CENTER = Vec3()
-
-function RigidBody:WriteToTransform()
-	local transform = self.Owner and self.Owner.transform
-
-	if not transform then return end
-
-	local position, rotation, offset = self.Position, self.Rotation, self.CenterOffset
-	local parent_x, parent_y, parent_z = transform:GetParentOffset()
-	local x, y, z = position.x - parent_x, position.y - parent_y, position.z - parent_z
-
-	if offset then
-		local center = WRITE_TRANSFORM_CENTER
-		Quat.SetVecMul(center, rotation, offset)
-		x, y, z = x - center.x, y - center.y, z - center.z
-	end
-
-	local transform_position = transform:GetPosition()
-	local transform_rotation = transform:GetRotation()
-
-	if
-		transform_position.x ~= x or
-		transform_position.y ~= y or
-		transform_position.z ~= z
-	then
-		transform:SetPosition(Vec3(x, y, z))
-	end
-
-	if
-		transform_rotation.x ~= rotation.x or
-		transform_rotation.y ~= rotation.y or
-		transform_rotation.z ~= rotation.z or
-		transform_rotation.w ~= rotation.w
-	then
-		transform:SetRotation(rotation:Copy())
-	end
-end
-
-local interpolation = pvars.Setup2{
-	key = "phys_interpolation",
-	category = "Debug",
-	group = "Physics",
-	store = false,
-	default = true,
-	help = "draw dynamic bodies between their last two fixed steps. off draws them at the last step, which shows what the interpolation contributes (the player's step smoothing needs it too)",
-}
-
-function RigidBody:ShouldInterpolateTransform()
-	return interpolation:Get() and
-		self:IsDynamic() and
-		self.Awake and
-		self.StepStartPosition and
-		self.StepStartRotation and
-		self.Position and
-		self.Rotation
-end
-
-function RigidBody:GetInterpolatedPosition(alpha)
-	if not self:ShouldInterpolateTransform() then return self.Position end
-
-	return self.StepStartPosition:GetLerped(math.clamp(alpha or 0, 0, 1), self.Position)
-end
-
-function RigidBody:GetInterpolatedOrigin(alpha)
-	local position = self:GetInterpolatedPosition(alpha)
-	local offset = self.CenterOffset
-
-	if not offset then return position end
-
-	return position - self:GetInterpolatedRotation(alpha):VecMul(offset)
-end
-
-function RigidBody:GetInterpolatedRotation(alpha)
-	if not self:ShouldInterpolateTransform() then return self.Rotation end
-
-	return self.StepStartRotation:Interpolate(self.Rotation, math.clamp(alpha or 0, 0, 1))
 end
 
 function RigidBody:LocalToWorld(local_pos, position, rotation, out)
@@ -2026,6 +1867,13 @@ RigidBody.FieldLayout = {
 	"_evaluating_ready_to_sleep",
 	"_use_grounded_velocity_constraints",
 	"TransformDirty",
+	"HasPendingPose",
+	"PublishedStamp",
+	"Handle",
+	"PendingPosition",
+	"PendingRotation",
+	"ColliderScale",
+	"FilterFunction",
 	"SyncStamp",
 	"SolverBatchStamp",
 	"SolverBatchSlot",
@@ -2047,6 +1895,4 @@ RigidBody.FieldLayout = {
 	"_PhysicsPointSweepPolyVertices",
 	"_PhysicsPolyhedronWorldVerticesCache",
 }
-RigidBody:Register()
-Entity.RegisterComponent("rigid_body", RigidBody)
-return RigidBody
+return RigidBody:Register()

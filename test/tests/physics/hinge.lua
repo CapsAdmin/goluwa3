@@ -5,7 +5,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local SphereShape = import("goluwa/physics/shapes/sphere.lua")
-local HingeConstraint = import("goluwa/physics/constraints/hinge.lua")
+local constraints = import("goluwa/physics/constraints.lua")
 local test_helpers = import("test/physics_helpers.lua")
 
 local function spawn_box(name, position, size, config)
@@ -52,7 +52,7 @@ T.TestPhysics("Hinge to the world swings like a pendulum without stretching", fu
 			GravityScale = 1,
 		}
 	)
-	local hinge = HingeConstraint.New(nil, body, Vec3(0, 5, 0), Vec3(0, 0, 1))
+	local hinge = constraints.Hinge(nil, body, Vec3(0, 5, 0), Vec3(0, 0, 1))
 	local max_anchor_error = 0
 	local max_z = 0
 	local lowest = math.huge
@@ -85,7 +85,7 @@ T.TestPhysics("Hinge spring pulls the angle back to its neutral angle and soften
 			GravityScale = 0,
 		}
 	)
-	local hinge = HingeConstraint.New(nil, body, Vec3(2, 5, 0), Vec3(0, 0, 1), {LowerAngle = -1.5, UpperAngle = 1.5})
+	local hinge = constraints.Hinge(nil, body, Vec3(2, 5, 0), Vec3(0, 0, 1), {LowerAngle = -1.5, UpperAngle = 1.5})
 	hinge:SetSpring(0, 1, 4, 1, 0.35)
 	body:SetAngularVelocity(Vec3(0, 0, 3))
 	local peak = 0
@@ -139,7 +139,7 @@ T.TestPhysics("Hinged wheel rolls freely about its axis and is pinned to the bod
 			local went, wheel = spawn_wheel("hinge_wheel", Vec3(x, 0.4, z), 0.4)
 			wheel_ents[#wheel_ents + 1] = went
 			wheels[#wheels + 1] = wheel
-			hinges[#hinges + 1] = HingeConstraint.New(car, wheel, Vec3(x, 0.4, z), Vec3(0, 0, 1))
+			hinges[#hinges + 1] = constraints.Hinge(car, wheel, Vec3(x, 0.4, z), Vec3(0, 0, 1))
 		end
 	end
 
@@ -204,7 +204,7 @@ T.TestPhysics("Jointed bodies do not collide and fall asleep together", function
 		}
 	)
 	local went, wheel = spawn_wheel("hinge_sleep_wheel", Vec3(0, 0.4, 0.6), 0.4)
-	local hinge = HingeConstraint.New(car, wheel, Vec3(0, 0.4, 0.6), Vec3(0, 0, 1))
+	local hinge = constraints.Hinge(car, wheel, Vec3(0, 0.4, 0.6), Vec3(0, 0, 1))
 	test_helpers.Simulate(480, 1 / 120)
 	local car_awake = car:GetAwake()
 	local wheel_awake = wheel:GetAwake()
@@ -282,7 +282,7 @@ T.TestPhysics("Car with hinged wheels rolls down a ramp and topples a stack of b
 			local went, wheel = spawn_wheel("car_wheel", world, 0.4)
 			ents[#ents + 1] = went
 			wheel_bodies[#wheel_bodies + 1] = wheel
-			hinges[#hinges + 1] = HingeConstraint.New(car, wheel, world, axis)
+			hinges[#hinges + 1] = constraints.Hinge(car, wheel, world, axis)
 		end
 	end
 
@@ -336,7 +336,7 @@ local function swing_into_limit(spring)
 		Vec3(0.6, 0.15, 0.15),
 		{Mass = 1, AutomaticMass = false, GravityScale = 1}
 	)
-	local hinge = HingeConstraint.New(nil, body, Vec3(0, 5, 0), Vec3(0, 0, 1), {LowerAngle = -1.4, UpperAngle = 0.2})
+	local hinge = constraints.Hinge(nil, body, Vec3(0, 5, 0), Vec3(0, 0, 1), {LowerAngle = -1.4, UpperAngle = 0.2})
 
 	if spring then hinge:SetSpring(0, 1, 12, 2, 0.5) end
 

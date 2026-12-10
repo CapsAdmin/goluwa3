@@ -222,6 +222,7 @@ end
 function META:OnRemove()
 	self.Enabled = false
 	META.Untrack(self)
+	event.Call("PhysicsConstraintRemoved", self)
 	islands.RemoveConstraint(self)
 
 	if self.Body0 and self.Body1 and not self.CollideConnected then

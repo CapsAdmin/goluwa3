@@ -95,7 +95,7 @@ T.TestPhysics("Dynamic bodies rest on indexed colliders and fall between them", 
 	test_helpers.Simulate(120, 1 / 60)
 	local on_pillar = on_pillar_ent.transform:GetPosition():Copy()
 	local in_gap = in_gap_ent.transform:GetPosition():Copy()
-	local indexed = ground.ColliderIndex ~= nil
+	local indexed = physics.ExecInWorker("local _, body = ... return body.ColliderIndex ~= nil", ground)
 	ground_ent:Remove()
 	on_pillar_ent:Remove()
 	in_gap_ent:Remove()
@@ -154,7 +154,7 @@ T.TestPhysics("Sweeps find indexed colliders", function()
 		nil,
 		{}
 	)
-	local indexed = ground.ColliderIndex ~= nil
+	local indexed = physics.ExecInWorker("local _, body = ... return body.ColliderIndex ~= nil", ground)
 	ground_ent:Remove()
 	T(#ground:GetColliders())["=="](PILLAR_COUNT)
 	T(indexed)["=="](true)

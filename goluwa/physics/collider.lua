@@ -73,6 +73,9 @@ local function get_shape_from_definition(data)
 	return shape
 end
 
+META.IsShapeDefinition = is_shape_definition
+META.GetShapeFromDefinition = get_shape_from_definition
+
 local function append_shape_entry(entries, entry, scale, parent_position, parent_rotation)
 	parent_position = parent_position or Vec3()
 	parent_rotation = parent_rotation or Quat():Identity()
@@ -119,7 +122,6 @@ local function append_shape_entry(entries, entry, scale, parent_position, parent
 		StaticFrictionCombineMode = data.StaticFrictionCombineMode,
 		RollingFrictionCombineMode = data.RollingFrictionCombineMode,
 		RestitutionCombineMode = data.RestitutionCombineMode,
-		FilterFunction = data.FilterFunction,
 		MinGroundNormalY = data.MinGroundNormalY,
 	}
 end
@@ -127,8 +129,7 @@ end
 function META.BuildEntries(body)
 	local entries = {}
 	local shapes = body.Shapes
-	local transform = body.Owner and body.Owner.transform
-	local scale = transform and transform.temp_scale
+	local scale = body:GetColliderScale()
 
 	if scale and scale.x == 1 and scale.y == 1 and scale.z == 1 then scale = nil end
 
@@ -167,7 +168,6 @@ local DATA_KEYS = {
 	"StaticFrictionCombineMode",
 	"RollingFrictionCombineMode",
 	"RestitutionCombineMode",
-	"FilterFunction",
 	"MinGroundNormalY",
 }
 META.FieldLayout = {
@@ -182,6 +182,7 @@ META.FieldLayout = {
 	"sweep_hit_local_vertices",
 	"sweep_local_vertices",
 }
+META.DATA_KEYS = DATA_KEYS
 
 for i = 1, #DATA_KEYS do
 	META.FieldLayout[#META.FieldLayout + 1] = DATA_KEYS[i]
@@ -253,10 +254,10 @@ function META:__newindex(key, value)
 	end
 end
 
-function META:InvalidateGeometry()
 -- colliders delegate missing keys to their body; without this a collected collider would run the body's OnRemove
 function META:OnRemove() end
 
+function META:InvalidateGeometry()
 	self.CollisionLocalPoints = nil
 	self.SupportLocalPoints = nil
 	self.Shape:OnBodyGeometryChanged(self)
@@ -319,7 +320,6 @@ for _, name in ipairs{
 	"StaticFrictionCombineMode",
 	"RollingFrictionCombineMode",
 	"RestitutionCombineMode",
-	"FilterFunction",
 	"MinGroundNormalY",
 } do
 	local body_getter_name = "Get" .. name

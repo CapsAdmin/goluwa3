@@ -2,12 +2,25 @@
 
 The rigid body solver lives in `goluwa/physics/` (`physics.lua` the world and its config, `world_step.lua`/`solver.lua` the step, `contact_solver.lua`/`contact_store.lua` contacts, `shapes/`, `constraints/`, `pair_solvers/`, `broadphase.lua`, `islands.lua`). Gameplay on top of it (characters, props, tools) lives in the addons.
 
+## The physics state
+
+The simulation runs in its own LuaJIT `lua_State` (`goluwa/physics/worker.lua`), booted headless by `physics.Initialize` (`goluwa/physics/remote.lua`): it loads the global environment and the physics modules only, no entities, window or render code. It is driven from the main state on the same thread for now; nothing is shared but plain data and ffi memory, so moving it to its own thread later is a matter of the calls, not the data.
+
+- Main side: `goluwa/physics.lua` (stepping, queries, events), the `rigid_body` component (`goluwa/entities/components/rigid_body.lua`) and constraint proxies (`goluwa/physics/constraints.lua`). Physics side: `worker.lua` and everything it imports. `goluwa/physics/wire.lua` is the plain-data format between them (vectors, shapes, body and constraint references).
+- The component is a mirror of the physics body (`Base = physics/rigid_body.lua`): it keeps its own properties, colliders and mass so geometry questions are answered locally, and forwards every property change, impulse, velocity and pose as a command. After each step the physics state writes the state of the bodies that moved or changed activity into an ffi array; the component copies it in (`ApplyState`) and writes the transform.
+- Commands are queued and sent with the next step or query (`remote.Request`), transforms that changed since the last request first. A synchronous call into the physics state costs tens of nanoseconds; the cost is the encoding.
+- Writing a body's fields directly (`body.Velocity:Set`, `body.PreviousPosition = x`, `body.TraceOwner = e`) only changes the mirror. Use the setters: `SetVelocity`, `SetPreviousPosition`, `SetPreviousRotation`, `Teleport`, `SetTraceOwner`. A shape edited in place (a crouching capsule) is sent again by `body:OnGeometryChanged()`.
+- Constraints are proxies: methods and PascalCase fields go to the physics constraint (a field read returns a copy, so assign instead of mutating), snake_case fields stay on the proxy for the game's own bookkeeping.
+- Entities never reach the physics state. Bodies carry an owner id (`remote.GetOwnerId`); hits, events, `GroundEntity` and `TraceOwner` are translated back. Lua filter functions run in the main state: a filtered query is asked again with the rejected owner excluded until a hit passes, so the result is exact. Inside the step use `FilterMask` (bodies whose `CollisionGroup` is outside it are skipped by CCD and support sweeps).
+- Water reaches the physics state as data: the main state builds the fluid regions (`fluid.Refresh`) and sends them with the ocean waves (`goluwa/physics/ocean.lua` samples them) before each step.
+- Tests and debug tools that need solver internals run code in the physics state with `physics.ExecInWorker(source, ...)` (`fn(worker, ...)`, bodies in the arguments and results are translated). The step stats are behind `physics.stats`.
+
 ## Testing and measuring
 
 - Tests: `luajit glw test physics/` (or a single file such as `physics/impacts.lua`, `physics/contacts.lua`, `physics/buoyancy.lua`, `physics/wheel.lua`). A flaky physics test is a real nondeterminism bug.
 - Benchmarks: `luajit glw bench physics_stress` (zones of stacks, mixed shapes, chains, CCD, ragdolls, characters; `ZONES=a,b` picks some, `QUICK=10 luajit glw --cli --physics lua test/benchmarks/physics_stress.lua` is one short run that prints per zone timings and stats), `physics_synthetic_map` (no assets), `physics_map_stack` (needs a gmod map).
 - JIT variance between processes is large: compare several alternating runs against a copy or worktree of the old code, and compare trajectories (the simulation is chaotic) before trusting a timing difference. See [performance.md](performance.md).
-- The physics debug (`N`, `addons/debug/lua/autorun/physics/`) shows bodies, shapes, joints and character parts. The PHYSICS tab of PERF (`perf physics`; `physics_stats` prints it) shows `goluwa/physics/stats.lua` snapshots. `autorun/physics/` only loads with `--3d` or `--physics`.
+- The physics debug (`N`, `addons/debug/lua/autorun/physics/`) shows bodies, shapes, joints and character parts. The PHYSICS tab of PERF (`perf physics`; `physics_stats` prints it) shows `goluwa/physics/stats.lua` snapshots taken in the physics state (`physics.stats`). `autorun/physics/` only loads with `--3d` or `--physics`.
 
 ## Step layout
 
@@ -35,7 +48,7 @@ The rigid body solver lives in `goluwa/physics/` (`physics.lua` the world and it
 - Never iterate `pairs()` in order-sensitive code: body keyed tables follow ASLR and string keys a per-process hash seed. Use ordered arrays (`island.bodies`, `dynamic_bodies`, a list of names).
 - Kinematic bodies: use `HasSolverMass()`, not `not IsStatic()`, for CCD pair decisions.
 - `RigidBody.ActivityEpoch` changes when a non-static body wakes, sleeps, changes motion type or is added or removed; static bodies streaming in and out (terrain colliders) do not change it.
-- `RigidBody.Instances` is every body including each static prop and world collider; outside physics internals and debug tools ask a narrower question instead:
+- `RigidBody.Instances` (of the component, `goluwa/entities/components/rigid_body.lua`) is every body including each static prop and world collider; outside physics internals and debug tools ask a narrower question instead:
   - `RigidBody.GetActiveBodies()`: what the solver moves this step (awake, kinematic or controller driven). Kept from the activity queue; it does not refresh while a step runs, so callbacks inside the step see the step's list.
   - `RigidBody.GetMovableBodies()`: every non-static body, asleep ones too (colliders that must exist under a resting body, cloth colliders).
   - `physics.QueryBodies(aabb, out)` / `physics.QueryBodiesInRadius(center, radius, out)`: collidable bodies whose fat broadphase bounds touch the box, world geometry included; callers do their own exact test and filter. Bodies made since the last step are found through the dirty and synced lists.

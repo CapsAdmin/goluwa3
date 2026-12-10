@@ -216,14 +216,22 @@ T.TestPhysics("Sleeping bodies wake when their sleeping dynamic support drops", 
 			Friction = 1,
 		}
 	)
-	top:SetGrounded(true)
-	top:SetGroundNormal(Vec3(0, 1, 0))
-	top:SetGroundBody(support)
-	top:ResetGroundSupport()
-	top:AccumulateGroundSupportContact(Vec3(0, 1, 0), -0.45, 1, -0.45)
-	top:AccumulateGroundSupportContact(Vec3(0, 1, 0), 0.45, 1, -0.45)
-	top:AccumulateGroundSupportContact(Vec3(0, 1, 0), -0.45, 1, 0.45)
-	top:AccumulateGroundSupportContact(Vec3(0, 1, 0), 0.45, 1, 0.45)
+	physics.ExecInWorker(
+		[[
+		local _, top, support = ...
+		local Vec3 = import("goluwa/structs/vec3.lua")
+		top:SetGrounded(true)
+		top:SetGroundNormal(Vec3(0, 1, 0))
+		top:SetGroundBody(support)
+		top:ResetGroundSupport()
+		top:AccumulateGroundSupportContact(Vec3(0, 1, 0), -0.45, 1, -0.45)
+		top:AccumulateGroundSupportContact(Vec3(0, 1, 0), 0.45, 1, -0.45)
+		top:AccumulateGroundSupportContact(Vec3(0, 1, 0), -0.45, 1, 0.45)
+		top:AccumulateGroundSupportContact(Vec3(0, 1, 0), 0.45, 1, 0.45)
+	]],
+		top,
+		support
+	)
 	top:Sleep()
 	support:Sleep()
 	support:SetVelocity(Vec3(0, -2, 0))

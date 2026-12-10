@@ -13,7 +13,7 @@ local function example_material(name)
 	return assets.Load("materials/examples/" .. name .. ".lua")
 end
 
-local DistanceConstraint = import("goluwa/physics/constraints/distance.lua")
+local constraints = import("goluwa/physics/constraints.lua")
 local ConvexShape = import("goluwa/physics/shapes/convex.lua")
 local convex_hull = import("goluwa/physics/convex_hull.lua")
 local shapes = import("goluwa/entities/shapes.lua")
@@ -281,7 +281,7 @@ do
 			Friction = 0.4,
 		}
 	)
-	rope_constraint = DistanceConstraint.New(nil, rope_ball, rope_anchor, rope_ball:GetPosition(), {Length = 6.5})
+	rope_constraint = constraints.Rod(nil, rope_ball, rope_anchor, rope_ball:GetPosition(), {Length = 6.5})
 	rope_ball:SetVelocity(Vec3(4.5, 0, 0))
 	_, spring_ball = spawn_dynamic_sphere(
 		spring_anchor + Vec3(2.2, -3.2, 0),
@@ -295,7 +295,7 @@ do
 			Friction = 0.4,
 		}
 	)
-	spring_constraint = DistanceConstraint.New(
+	spring_constraint = constraints.Rod(
 		nil,
 		spring_ball,
 		spring_anchor,
@@ -529,7 +529,7 @@ do
 			Restitution = 0.1,
 		}
 	)
-	DistanceConstraint.New(nil, spinner_body, spinner_anchor, spinner_body:GetPosition(), {Length = 3.5})
+	constraints.Rod(nil, spinner_body, spinner_anchor, spinner_body:GetPosition(), {Length = 3.5})
 end
 
 local bullet_a_body

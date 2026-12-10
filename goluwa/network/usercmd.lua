@@ -19,6 +19,7 @@ usercmd.MODE = {fly = 0, walk = 1}
 usercmd.MODE_NAME = {[0] = "fly", [1] = "walk"}
 usercmd.MAX_BATCH = 8
 usercmd.HELD_COLLISION_GROUP = 2
+usercmd.RAGDOLL_PART_COLLISION_GROUP = 0x2000
 usercmd.HEAD_RANGE = 2
 usercmd.SELECT_EMPTY = 255
 

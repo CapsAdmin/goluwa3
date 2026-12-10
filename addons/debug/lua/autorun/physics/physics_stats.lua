@@ -3,7 +3,7 @@ if not RENDER_2D then return end
 local commands = import("goluwa/cli/commands.lua")
 local system = import("goluwa/system.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
-local stats = import("goluwa/physics/stats.lua")
+local stats = import("goluwa/physics.lua").stats
 local react = import("goluwa/render2d/ui/react.lua")
 local ui = import("goluwa/render2d/ui/react_ui.lua")
 local perf = import("lua/perf.lua")

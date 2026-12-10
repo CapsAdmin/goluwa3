@@ -1,5 +1,4 @@
-local event = import("goluwa/event.lua")
-local system = import("goluwa/system.lua")
+local get_time = import("goluwa/bindings/time.lua")
 local constraint = import("goluwa/physics/constraint.lua")
 local physics_constants = import("goluwa/physics/constants.lua")
 local islands = import("goluwa/physics/islands.lua")
@@ -14,7 +13,6 @@ local fluid = import("goluwa/physics/fluid.lua")
 local buoyancy = import("goluwa/physics/buoyancy.lua")
 local slow_step = import("goluwa/physics/slow_step.lua")
 local world_step = {}
-local get_time = system.GetTime
 local island_times = slow_step.IslandTimes
 local NEWLY_AWOKEN_BODIES = {}
 local ACTIVE_BODIES = RigidBody.GetActiveBodies()
@@ -23,8 +21,8 @@ local TOUCHED_BODIES = {}
 local REMOVED_SET = {}
 local sync_stamp = 0
 
-local function sync_body_from_transform(body)
-	body:SynchronizeFromTransform()
+local function sync_body_pose(body)
+	body:SynchronizePose()
 	body.StepStartPosition:CopyFrom(body.Position)
 	body.StepStartRotation:CopyFrom(body.Rotation)
 end
@@ -150,51 +148,6 @@ function world_step.Update(physics, dt)
 	return steps
 end
 
-function world_step.UpdateFixed(physics, dt)
-	if not dt or dt <= 0 then return 0 end
-
-	local max_frame_time = math.max(physics.MaxFrameTime or 0.1, 0)
-
-	if max_frame_time > 0 then dt = math.min(dt, max_frame_time) end
-
-	local fixed_dt = get_fixed_step(physics)
-	local max_steps = math.max(1, physics.MaxStepsPerFrame or 8)
-	local accumulator = (physics.FrameAccumulator or 0) + dt
-	local steps = 0
-	local game_time = system.GetGameTime()
-	local slow_limit = physics.SlowStepTime or math.huge
-	local time_budget = physics.MaxFrameStepTime or math.huge
-	local frame_start = get_time()
-
-	while steps < max_steps and accumulator >= fixed_dt do
-		physics.Time = game_time - accumulator
-		local tick_start = get_time()
-		event.Call("PhysicsUpdate", fixed_dt)
-		local listeners_end = get_time()
-		physics.Step(fixed_dt)
-		local tick_end = get_time()
-		accumulator = accumulator - fixed_dt
-		steps = steps + 1
-
-		if tick_end - tick_start > slow_limit then
-			slow_step.Report(physics, listeners_end - tick_start, tick_end - listeners_end)
-		elseif physics.TimeIslands then
-			slow_step.Relax(physics)
-		end
-
-		if tick_end - frame_start > time_budget and accumulator >= fixed_dt then
-			slow_step.Drop(physics, accumulator)
-			accumulator = 0
-		end
-	end
-
-	if steps == max_steps then accumulator = 0 end
-
-	physics.FrameAccumulator = accumulator
-	physics.InterpolationAlpha = accumulator / fixed_dt
-	return steps
-end
-
 function world_step.UpdateRigidBodies(physics, dt)
 	if not dt or dt <= 0 then return end
 
@@ -217,7 +170,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 	stats:PushTime("step")
 	stats:PushTime("synchronize")
 	RigidBody.RefreshActiveBodies()
-	fluid.Refresh(physics.Time)
+	fluid.time = physics.Time
 
 	do
 		local removed_bodies = RigidBody.RemovedBodies
@@ -250,6 +203,14 @@ function world_step.UpdateRigidBodies(physics, dt)
 				end
 			end
 
+			local tracked = constraint.GetConstraints()
+
+			for i = #tracked, 1, -1 do
+				local joint = tracked[i]
+
+				if REMOVED_SET[joint.Body0] or REMOVED_SET[joint.Body1] then joint:Remove() end
+			end
+
 			table.clear(REMOVED_SET)
 		end
 
@@ -264,7 +225,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 			body.TransformDirty = false
 
 			if body:IsValid() then
-				sync_body_from_transform(body)
+				sync_body_pose(body)
 				body.SyncStamp = sync_stamp
 				synced_count = synced_count + 1
 				synced_bodies[synced_count] = body
@@ -278,7 +239,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 		for i = 1, #ACTIVE_BODIES do
 			local body = ACTIVE_BODIES[i]
 
-			if body.SyncStamp ~= sync_stamp then sync_body_from_transform(body) end
+			if body.SyncStamp ~= sync_stamp then sync_body_pose(body) end
 		end
 	end
 
@@ -540,7 +501,7 @@ function world_step.UpdateRigidBodies(physics, dt)
 
 	for _, body in ipairs(ACTIVE_BODIES) do
 		body:ClearAccumulators()
-		body:WriteToTransform()
+		body:QueuePublish()
 	end
 
 	physics.collision_pairs:DispatchCollisionEvents()

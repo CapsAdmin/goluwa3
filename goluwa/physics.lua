@@ -1,8 +1,19 @@
+local ffi = require("ffi")
 local event = import("goluwa/event.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local Physics = import("goluwa/physics/physics.lua")
-local sweep_candidates = import("goluwa/physics/sweep_candidates.lua")
-local AABB = import("goluwa/structs/aabb.lua")
+local system = import("goluwa/system.lua")
+local get_time = import("goluwa/bindings/time.lua")
+local remote = import("goluwa/physics/remote.lua")
+local constraints = import("goluwa/physics/constraints.lua")
+local wire = import("goluwa/physics/wire.lua")
+local physics_constants = import("goluwa/physics/constants.lua")
+local mesh_surface_contact = import("goluwa/physics/mesh_surface_contact.lua")
+local stats = import("goluwa/physics/stats.lua")
+local fluid = import("goluwa/physics/fluid.lua")
+local ocean = import("goluwa/physics/ocean.lua")
+local water = import("goluwa/render3d/water/water.lua")
+local RigidBody = import("goluwa/physics/rigid_body.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
 local physics = {}
 local tickrate = pvars.Setup2{
 	key = "phys_tickrate",
@@ -14,89 +25,511 @@ local tickrate = pvars.Setup2{
 	max = 1000,
 	help = "fixed physics steps per second. the game renders at its own rate and draws bodies between steps (phys_interpolation)",
 	callback = function(hz, initial)
-		if not initial then physics.instance.FixedTimeStep = 1 / hz end
+		if not initial then physics.SetFixedTimeStep(1 / hz) end
 	end,
+}
+local asm_kernels = pvars.Setup2{
+	key = "phys_asm_kernels",
+	category = "Debug",
+	group = "Physics",
+	store = false,
+	default = true,
+	help = "use the moondust x86-64 versions of physics kernels where they exist. read when the physics state starts, set it with GOLUWA_PVARS",
 }
 
 function physics.Initialize(config)
 	config = config or {}
+	config.AsmKernels = asm_kernels:Get()
 	config.FixedTimeStep = config.FixedTimeStep or 1 / tickrate:Get()
-	physics.instance = Physics.New(config)
+	config.Gravity = config.Gravity or Vec3(0, -9.81, 0)
+	config.Up = config.Up or physics_constants.UP
+	physics.instance = {
+		FixedTimeStep = config.FixedTimeStep,
+		Gravity = config.Gravity,
+		Up = config.Up,
+		MaxFrameTime = config.MaxFrameTime or 0.1,
+		MaxStepsPerFrame = config.MaxStepsPerFrame or 8,
+		SlowStepTime = config.SlowStepTime or 1,
+		MaxFrameStepTime = config.MaxFrameStepTime or 0.05,
+		FrameAccumulator = 0,
+		InterpolationAlpha = 0,
+		StepIndex = 0,
+		Time = 0,
+		RayCast = physics.RayCast,
+		Sweep = physics.Sweep,
+		SweepCollider = physics.SweepCollider,
+	}
+	RigidBody.Physics = physics.instance
+	remote.Start(config)
 
-	do
-		local world_step = import("goluwa/physics/world_step.lua")
-		physics.instance.Step = function(dt)
-			return world_step.Step(physics.instance, dt)
-		end
-		physics.instance.Update = function(dt)
-			return world_step.Update(physics.instance, dt)
-		end
-		physics.instance.UpdateFixed = function(dt)
-			return world_step.UpdateFixed(physics.instance, dt)
-		end
-		physics.instance.UpdateRigidBodies = function(dt)
-			return world_step.UpdateRigidBodies(physics.instance, dt)
+	event.AddListener(
+		"Update",
+		"physics",
+		function(dt)
+			physics.UpdateFixed(dt)
+		end,
+		{priority = 50}
+	)
+end
+
+function physics.SetFixedTimeStep(dt)
+	physics.instance.FixedTimeStep = dt
+	remote.Send("config", "FixedTimeStep", dt)
+end
+
+local unpack_hit
+
+do
+	local function unpack_vec3(v)
+		return v and Vec3(v[1], v[2], v[3]) or nil
+	end
+
+	function unpack_hit(record)
+		if not record then return nil end
+
+		local body = remote.bodies[record.rigid_body]
+		local collider = body and record.collider and body:GetColliders()[record.collider] or nil
+		local hit = {
+			entity = remote.GetOwner(record.entity),
+			entity_id = record.entity,
+			rigid_body = body,
+			collider = collider,
+			position = unpack_vec3(record.position),
+			point = unpack_vec3(record.point),
+			normal = unpack_vec3(record.normal),
+			face_normal = unpack_vec3(record.face_normal),
+			fraction = record.fraction,
+			distance = record.distance,
+			exit_distance = record.exit_distance,
+			front_face = record.front_face,
+			primitive_index = record.primitive_index,
+			triangle_index = record.triangle_index,
+		}
+
+		if record.mesh_entry and collider then
+			local entry = collider:GetPhysicsShape():GetMeshPolygonEntries(collider)[record.mesh_entry]
+			hit.primitive = entry.primitive
+			hit.primitive_index = entry.primitive_index
+			hit.model = entry.model
+			hit.poly = entry.polygon
 		end
 
-		function physics.instance:OnUpdate(dt)
-			physics.instance.UpdateFixed(dt)
+		return hit
+	end
+
+	physics.UnpackHit = unpack_hit
+	local bodies = remote.bodies
+
+	local function dispatch_event(record)
+		local kind = record.kind
+
+		if kind == "impact" then
+			event.Call(
+				"PhysicsImpact",
+				{
+					entity_a = remote.GetOwner(record.entity_a),
+					entity_b = remote.GetOwner(record.entity_b),
+					body_a = bodies[record.body_a],
+					body_b = bodies[record.body_b],
+					normal = unpack_vec3(record.normal),
+					position = unpack_vec3(record.position),
+					speed = record.speed,
+					hit_a = unpack_hit(record.hit_a),
+				}
+			)
+		elseif kind == "contact" then
+			event.Call(
+				"PhysicsContact",
+				{
+					entity_a = remote.GetOwner(record.entity_a),
+					entity_b = remote.GetOwner(record.entity_b),
+					body_a = bodies[record.body_a],
+					body_b = bodies[record.body_b],
+					normal = unpack_vec3(record.normal),
+					position = unpack_vec3(record.position),
+					slip = record.slip,
+					roll = record.roll,
+					roller = bodies[record.roller],
+					hit_a = unpack_hit(record.hit_a),
+				}
+			)
+		elseif kind == "constraint_broken" then
+			constraints.OnBroken(record.constraint)
+		elseif kind == "constraint_removed" then
+			constraints.OnRemoved(record.constraint)
+		end
+	end
+
+	local COLLISION_EVENTS = wire.COLLISION_EVENTS
+
+	local function unpack_collision_hit(record)
+		local body = bodies[record.hit_body]
+		local collider = body and
+			record.hit_collider > 0 and
+			body:GetColliders()[record.hit_collider] or
+			nil
+		local hit = {
+			entity = remote.GetOwner(record.hit_entity),
+			entity_id = record.hit_entity,
+			rigid_body = body,
+			collider = collider,
+			position = record.hit_position:Copy(),
+			normal = record.hit_normal:Copy(),
+			face_normal = record.hit_face_normal:Copy(),
+			distance = record.hit_distance,
+			fraction = record.hit_fraction,
+			front_face = record.hit_front_face == 1,
+			triangle_index = record.hit_triangle_index >= 0 and record.hit_triangle_index or nil,
+		}
+
+		if record.hit_mesh_entry > 0 and collider then
+			local entry = collider:GetPhysicsShape():GetMeshPolygonEntries(collider)[record.hit_mesh_entry]
+			hit.primitive = entry.primitive
+			hit.primitive_index = entry.primitive_index
+			hit.model = entry.model
+			hit.poly = entry.polygon
 		end
 
-		event.AddListener(
-			"Update",
-			"physics",
-			function(dt)
-				physics.instance.UpdateFixed(dt)
-			end,
-			{priority = 50}
+		return hit
+	end
+
+	local function dispatch_collision(record)
+		local owner = remote.GetOwner(record.owner)
+		local what = COLLISION_EVENTS[record.what]
+
+		if not (owner and owner.HasLocalEventHandler and owner:HasLocalEventHandler(what)) then
+			return
+		end
+
+		local other_entity = remote.GetOwner(record.other_entity)
+		owner:CallLocalEvent(
+			what,
+			other_entity,
+			{
+				self_body = bodies[record.self_body],
+				other_body = bodies[record.other_body],
+				other_entity = other_entity,
+				normal = record.normal:Copy(),
+				overlap = record.overlap,
+				hit = record.has_hit == 1 and unpack_collision_hit(record) or nil,
+			}
 		)
+	end
+
+	function physics.ApplyStepReply(reply)
+		local address, count, events, step_index, time = reply:decode(), reply:decode(), reply:decode(), reply:decode(), reply:decode()
+		local collisions, collision_count = ffi.cast(wire.CollisionRecordPointer, reply:decode()), reply:decode()
+		physics.instance.StepIndex = step_index
+		physics.instance.Time = time
+		local states = ffi.cast(wire.BodyStatePointer, address)
+
+		for i = 0, count - 1 do
+			local state = states[i]
+			local body = bodies[state.handle]
+
+			if body then body:ApplyState(state) end
+		end
+
+		for i = 1, #events do
+			dispatch_event(events[i])
+		end
+
+		for i = 0, collision_count - 1 do
+			dispatch_collision(collisions[i])
+		end
+	end
+end
+
+function physics.GetConstraints()
+	return constraints.GetConstraints()
+end
+
+function physics.RemoveAllConstraints()
+	return constraints.RemoveAllConstraints()
+end
+
+local sync_fluid
+
+do
+	local sent_waves
+	local sent_regions = 0
+
+	function sync_fluid(time)
+		local waves = fluid.GetOceanLevel() and water.GetOceanWaves() or nil
+		fluid.Refresh(time, waves)
+
+		if waves ~= sent_waves then
+			sent_waves = waves
+			remote.Send("fluid_waves", waves and ocean.ToPlain(waves))
+		end
+
+		local regions = fluid.regions
+
+		if regions[1] or sent_regions > 0 then
+			sent_regions = #regions
+			remote.Send("fluid_regions", regions)
+		end
 	end
 end
 
 function physics.Step(dt)
-	return physics.instance.Step(dt)
+	if not dt or dt <= 0 then return end
+
+	sync_fluid(physics.instance.Time)
+	physics.ApplyStepReply(remote.Request("step", dt))
 end
 
 function physics.Update(dt)
-	return physics.instance.Update(dt)
+	if not dt or dt <= 0 then return 0 end
+
+	local instance = physics.instance
+	instance.FrameAccumulator = 0
+	instance.InterpolationAlpha = 1
+	local step_index = instance.StepIndex
+	sync_fluid(instance.Time)
+	physics.ApplyStepReply(remote.Request("update", dt))
+	return instance.StepIndex - step_index
 end
 
 function physics.UpdateFixed(dt)
-	return physics.instance.UpdateFixed(dt)
+	if not dt or dt <= 0 then return 0 end
+
+	local instance = physics.instance
+
+	if instance.MaxFrameTime > 0 then dt = math.min(dt, instance.MaxFrameTime) end
+
+	local fixed_dt = instance.FixedTimeStep
+	local max_steps = math.max(1, instance.MaxStepsPerFrame)
+	local accumulator = instance.FrameAccumulator + dt
+	local steps = 0
+	local game_time = system.GetGameTime()
+	local frame_start = get_time()
+
+	while steps < max_steps and accumulator >= fixed_dt do
+		instance.Time = game_time - accumulator
+		local tick_start = get_time()
+		event.Call("PhysicsUpdate", fixed_dt)
+		sync_fluid(instance.Time)
+		physics.ApplyStepReply(
+			remote.Request("tick", fixed_dt, instance.Time, get_time() - tick_start, instance.SlowStepTime)
+		)
+		accumulator = accumulator - fixed_dt
+		steps = steps + 1
+
+		if get_time() - frame_start > instance.MaxFrameStepTime and accumulator >= fixed_dt then
+			remote.Send("drop", accumulator)
+			accumulator = 0
+		end
+	end
+
+	if steps == max_steps then accumulator = 0 end
+
+	instance.FrameAccumulator = accumulator
+	instance.InterpolationAlpha = accumulator / fixed_dt
+	return steps
 end
 
 function physics.GetInterpolationAlpha()
 	local instance = physics.instance
-	return instance and instance.GetInterpolationAlpha() or 0
+	return instance and math.clamp(instance.InterpolationAlpha, 0, 1) or 0
 end
 
-function physics.RayCast(...)
-	return physics.instance.RayCast(...)
+local pack_options
+
+do
+	local function pack_value(key, value)
+		if key == "Candidates" then
+			local handles = {}
+
+			for i = 1, #value do
+				handles[i] = value[i].Handle
+			end
+
+			return handles
+		end
+
+		return wire.Pack(value)
+	end
+
+	function pack_options(options)
+		if not options then return nil end
+
+		local out = {}
+
+		for key, value in pairs(options) do
+			out[key] = pack_value(key, value)
+		end
+
+		return out
+	end
 end
 
-function physics.CollectRayCandidates(aabb, ignore_entity, filter_fn, options, out)
-	return sweep_candidates.CollectRigidBodyCandidates(physics.instance, aabb, ignore_entity, filter_fn, options, out)
+local function filtered_query(send, filter_fn, a, b, c, d, e, f)
+	local ignored
+
+	while true do
+		local record = send(ignored, a, b, c, d, e, f):decode()
+
+		if not record then return nil end
+
+		local hit = unpack_hit(record)
+
+		if not filter_fn or filter_fn(hit.entity, hit.rigid_body) then return hit end
+
+		ignored = ignored or {}
+		ignored[#ignored + 1] = assert(record.entity, "a filtered query hit a body without an owner")
+	end
 end
 
 do
-	local OPTIONS = {IgnoreRigidBodies = false, IgnoreKinematicBodies = false}
-	local sphere_bounds = AABB(0, 0, 0, 0, 0, 0)
-
-	function physics.QueryBodies(aabb, out)
-		out = out or {}
-		list.clear(out)
-		return sweep_candidates.CollectRigidBodyCandidates(physics.instance, aabb, nil, nil, OPTIONS, out)
+	local function send(ignored, origin, direction, max_distance, ignore_entity, options)
+		return remote.Request(
+			"raycast",
+			origin.x,
+			origin.y,
+			origin.z,
+			direction.x,
+			direction.y,
+			direction.z,
+			max_distance,
+			remote.FindOwnerId(ignore_entity),
+			ignored,
+			pack_options(options)
+		)
 	end
 
-	function physics.QueryBodiesInRadius(center, radius, out)
-		sphere_bounds.min_x, sphere_bounds.min_y, sphere_bounds.min_z = center.x - radius, center.y - radius, center.z - radius
-		sphere_bounds.max_x, sphere_bounds.max_y, sphere_bounds.max_z = center.x + radius, center.y + radius, center.z + radius
-		return physics.QueryBodies(sphere_bounds, out)
+	function physics.RayCast(origin, direction, max_distance, ignore_entity, filter_fn, options)
+		return filtered_query(send, filter_fn, origin, direction, max_distance, ignore_entity, options)
 	end
 end
 
-function physics.GetHitNormal(...)
-	return physics.instance.GetHitNormal(...)
+do
+	local function send(ignored, origin, movement, radius, ignore_entity, options)
+		return remote.Request(
+			"sweep",
+			origin.x,
+			origin.y,
+			origin.z,
+			movement.x,
+			movement.y,
+			movement.z,
+			radius,
+			remote.FindOwnerId(ignore_entity),
+			ignored,
+			pack_options(options)
+		)
+	end
+
+	function physics.Sweep(origin, movement, radius, ignore_entity, filter_fn, options)
+		return filtered_query(send, filter_fn, origin, movement, radius, ignore_entity, options)
+	end
+end
+
+do
+	local function send(ignored, collider, start, movement, ignore_entity, options)
+		return remote.Request(
+			"sweep_collider",
+			collider:GetBody().Handle,
+			collider.ColliderIndex,
+			start.x,
+			start.y,
+			start.z,
+			movement.x,
+			movement.y,
+			movement.z,
+			remote.FindOwnerId(ignore_entity),
+			ignored,
+			pack_options(options)
+		)
+	end
+
+	function physics.SweepCollider(collider, start, movement, ignore_entity, filter_fn, options)
+		return filtered_query(send, filter_fn, collider, start, movement, ignore_entity, options)
+	end
+end
+
+local function fill_bodies(handles, out)
+	list.clear(out)
+
+	for i = 1, #handles do
+		out[i] = remote.bodies[handles[i]]
+	end
+
+	return out
+end
+
+function physics.CollectRayCandidates(aabb, ignore_entity, filter_fn, options, out)
+	out = out or {}
+	local handles = remote.Query(
+		"collect_ray_candidates",
+		aabb.min_x,
+		aabb.min_y,
+		aabb.min_z,
+		aabb.max_x,
+		aabb.max_y,
+		aabb.max_z,
+		remote.FindOwnerId(ignore_entity),
+		nil,
+		pack_options(options)
+	)
+	fill_bodies(handles, out)
+
+	if filter_fn then
+		for i = #out, 1, -1 do
+			if not filter_fn(out[i].Owner, out[i]) then table.remove(out, i) end
+		end
+	end
+
+	return out
+end
+
+function physics.QueryBodies(aabb, out)
+	return fill_bodies(
+		remote.Query(
+			"query_bodies",
+			aabb.min_x,
+			aabb.min_y,
+			aabb.min_z,
+			aabb.max_x,
+			aabb.max_y,
+			aabb.max_z
+		),
+		out or {}
+	)
+end
+
+function physics.QueryBodiesInRadius(center, radius, out)
+	return fill_bodies(
+		remote.Query(
+			"query_bodies",
+			center.x - radius,
+			center.y - radius,
+			center.z - radius,
+			center.x + radius,
+			center.y + radius,
+			center.z + radius
+		),
+		out or {}
+	)
+end
+
+function physics.GetHitSurfaceContact(hit, reference_point)
+	return mesh_surface_contact.GetHitSurfaceContact(hit, reference_point)
+end
+
+function physics.GetHitNormal(hit, reference_point)
+	local contact = physics.GetHitSurfaceContact(hit, reference_point)
+	local normal = contact and contact.normal or nil
+
+	if not normal then return nil end
+
+	if hit and hit.normal then
+		if normal:Dot(hit.normal) < 0 then normal = normal * -1 end
+	elseif reference_point and hit and hit.position then
+		if (reference_point - hit.position):Dot(normal) < 0 then normal = normal * -1 end
+	end
+
+	return normal
 end
 
 function physics.GetUp()
@@ -150,28 +583,27 @@ function physics.GetHitMaterial(hit)
 	return entry and visual:GetResolvedMaterial(entry)
 end
 
-function physics.GetHitSurfaceContact(...)
-	return physics.instance.GetHitSurfaceContact(...)
-end
-
-function physics.Sweep(...)
-	return physics.instance.Sweep(...)
-end
-
-function physics.SweepCollider(...)
-	return physics.instance.SweepCollider(...)
-end
-
-function physics.GetConstraints()
-	return physics.instance.GetConstraints()
-end
-
-function physics.RemoveAllConstraints()
-	return physics.instance.RemoveAllConstraints()
-end
-
 function physics.ResetState()
-	return physics.instance.ResetState()
+	remote.Request("reset")
+end
+
+-- runs source inside the physics state as fn(worker, ...) for tests and debug tools; bodies and vectors in the arguments and the result are translated
+function physics.ExecInWorker(source, ...)
+	local result = wire.Unpack(remote.Query("exec", source, wire.Pack{n = select("#", ...), ...}))
+	return result[1]
+end
+
+-- the step timings and counters are kept in the physics state; this forwards the stats module there
+physics.stats = {
+	SectionNames = stats.SectionNames,
+	SubsectionNames = stats.SubsectionNames,
+	QueryNames = stats.QueryNames,
+}
+
+for _, method in ipairs{"Enable", "Disable", "IsEnabled", "Reset", "TakeSnapshot", "Summary"} do
+	physics.stats[method] = function()
+		return remote.Query("stats", method)
+	end
 end
 
 return physics

@@ -58,6 +58,5 @@ T.TestPhysics("Dynamic bodies resolve against world geometry rigid bodies withou
 end)
 
 T.TestPhysics("Solver swept body contact path ignores invalid bodies", function()
-	local physics = import("goluwa/physics.lua")
-	T(physics.instance.solver:SolveBodyContacts(nil, 1 / 60))["=="](false)
+	T(import("goluwa/physics/solver.lua").New():SolveBodyContacts(nil, 1 / 60))["=="](false)
 end)

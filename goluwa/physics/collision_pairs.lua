@@ -275,12 +275,12 @@ local function emit_collision_event(
 	stats:Count(what)
 	local owner = self_owner or (self_body and self_body.Owner)
 
-	if not (owner and owner.HasLocalEventHandler and owner:HasLocalEventHandler(what)) then
-		return
-	end
+	if not owner then return end
 
-	owner:CallLocalEvent(
+	event.Call(
+		"PhysicsCollision",
 		what,
+		owner,
 		other_entity,
 		{
 			self_body = self_body,

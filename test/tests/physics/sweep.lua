@@ -221,7 +221,7 @@ T.TestPhysics("Physics sweep sphere uses moving rigid body previous pose", funct
 			GravityScale = 0,
 		}
 	)
-	body.PreviousPosition = Vec3(0, 0, 0)
+	body:SetPreviousPosition(Vec3(0, 0, 0))
 	body:SetPosition(Vec3(5, 0, 0))
 	local hit = physics.Sweep(
 		Vec3(2.5, 0, 0),
@@ -425,7 +425,7 @@ T.TestPhysics("Physics sweep collider box uses moving rigid body previous pose",
 			GravityScale = 0,
 		}
 	)
-	target_body.PreviousPosition = Vec3(0, 0.5, 0)
+	target_body:SetPreviousPosition(Vec3(0, 0.5, 0))
 	target_body:SetPosition(Vec3(5, 0.5, 0))
 	local query = Entity.New({Name = "sweep_query_box_moving_target"})
 	query:AddComponent("transform")
@@ -471,7 +471,7 @@ T.TestPhysics("Physics sweep collider box handles rotating rigid body target pos
 	local current_rotation = Quat()
 	current_rotation:Identity()
 	current_rotation:RotateYaw(math.pi / 2)
-	target_body.PreviousRotation = previous_rotation
+	target_body:SetPreviousRotation(previous_rotation)
 	target_body:SetRotation(current_rotation)
 	local query = Entity.New({Name = "sweep_query_box_rotating_target"})
 	query:AddComponent("transform")
@@ -516,7 +516,7 @@ T.TestPhysics("Physics sweep sphere handles rotating rigid body target pose", fu
 	local current_rotation = Quat()
 	current_rotation:Identity()
 	current_rotation:RotateYaw(math.pi / 2)
-	target_body.PreviousRotation = previous_rotation
+	target_body:SetPreviousRotation(previous_rotation)
 	target_body:SetRotation(current_rotation)
 	local hit = physics.Sweep(
 		Vec3(2.5, 0.5, 0),

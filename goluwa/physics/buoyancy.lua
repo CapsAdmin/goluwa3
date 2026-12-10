@@ -1,6 +1,6 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local fluid = import("goluwa/physics/fluid.lua")
-local water = import("goluwa/render3d/water/water.lua")
+local ocean = import("goluwa/physics/ocean.lua")
 local buoyancy = {}
 local CELLS_PER_AXIS = 5
 local ACTIVE_REGIONS = {}
@@ -139,7 +139,7 @@ function buoyancy.Apply(body, dt, gravity)
 	local water_velocity_x, water_velocity_y, water_velocity_z = 0, 0, 0
 
 	if ocean_active then
-		local sample = water.SampleOcean(px, pz, fluid.time, cells.radius * 3, OCEAN_SAMPLE)
+		local sample = ocean.Sample(fluid.waves, px, pz, fluid.time, cells.radius * 3, OCEAN_SAMPLE)
 		wave_height, wave_slope_x, wave_slope_z = sample.height, sample.slope_x, sample.slope_z
 
 		if active_count == 1 then

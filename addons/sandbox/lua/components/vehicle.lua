@@ -143,7 +143,7 @@ function META:BuildWheels()
 			},
 		}
 		entity.vehicle_root = self.Owner
-		entity.rigid_body.TraceOwner = self.Owner
+		entity.rigid_body:SetTraceOwner(self.Owner)
 		local joint = constraints.Wheel(
 			body,
 			entity.rigid_body,
@@ -298,7 +298,7 @@ do
 		local right_x, right_z = -forward.z / flat, forward.x / flat
 		local s, c = math.sin(lean), math.cos(lean)
 		target_axis:Set(right_x * s, c, right_z * s)
-		self.balance.TargetAxis:CopyFrom(target_axis)
+		self.balance.TargetAxis = target_axis
 		return active
 	end
 end

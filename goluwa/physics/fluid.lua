@@ -1,4 +1,4 @@
-local water = import("goluwa/render3d/water/water.lua")
+local ocean = import("goluwa/physics/ocean.lua")
 local fluid = {}
 fluid.OCEAN_DENSITY = 1025
 fluid.DRAG_COEFFICIENT = 1
@@ -10,6 +10,7 @@ fluid.regions = {}
 fluid.time = 0
 fluid.ocean_level = nil
 fluid.ocean_provider = nil
+fluid.waves = nil
 local ocean_region = {ocean = true, density = fluid.OCEAN_DENSITY, level = 0, max_height = 0}
 
 function fluid.SetOceanLevel(level)
@@ -38,8 +39,10 @@ function fluid.HasRegions()
 	return fluid.regions[1] ~= nil
 end
 
-function fluid.Refresh(time)
+-- the main state builds the regions from water volumes and the ocean and sends them to the physics state
+function fluid.Refresh(time, waves)
 	fluid.time = time
+	fluid.waves = waves
 	local regions = fluid.regions
 	local count = 0
 	local volumes = fluid.volumes
@@ -65,7 +68,7 @@ function fluid.Refresh(time)
 
 	if level then
 		ocean_region.level = level
-		ocean_region.max_height = water.GetOceanWaves().max_height
+		ocean_region.max_height = waves.max_height
 		count = count + 1
 		regions[count] = ocean_region
 	end
@@ -86,7 +89,7 @@ function fluid.GetDepth(x, y, z)
 		local depth
 
 		if region.ocean then
-			depth = region.level + water.SampleOcean(x, z, fluid.time, 1, DEPTH_SAMPLE).height - y
+			depth = region.level + ocean.Sample(fluid.waves, x, z, fluid.time, 1, DEPTH_SAMPLE).height - y
 		else
 			local lx = x * region.m00 + y * region.m10 + z * region.m20 + region.m30
 			local ly = x * region.m01 + y * region.m11 + z * region.m21 + region.m31

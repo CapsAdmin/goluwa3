@@ -3,15 +3,6 @@ local math_max = math.max
 -- calling a builtin LuaJIT cannot record splits the trace there, which keeps one segment-triangle query from overflowing the 128 number spill slots of a trace
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local ffi = require("ffi")
-local pvars = import("goluwa/cli/pvars.lua")
-local asm_kernels = pvars.Setup2{
-	key = "phys_asm_kernels",
-	category = "Debug",
-	group = "Physics",
-	store = false,
-	default = true,
-	help = "use the moondust x86-64 versions of physics kernels where they exist. read when the physics modules load, set it with GOLUWA_PVARS",
-}
 local triangle_scalar = {}
 local best = {0, 0, 0, 0, 0, 0, 0}
 local region = {0, 0, 0, 0, 0, 0}
@@ -298,10 +289,13 @@ do
 	end
 end
 
-triangle_scalar.SegmentToTriangleSq = triangle_scalar.SegmentToTriangleSqLua
-
-if ffi.arch == "x64" and ffi.os ~= "Windows" and asm_kernels:Get() then
-	triangle_scalar.SegmentToTriangleSq = import("goluwa/physics/segment_triangle_x64.lua")
+function triangle_scalar.SetAsmKernels(enabled)
+	if enabled and ffi.arch == "x64" and ffi.os ~= "Windows" then
+		triangle_scalar.SegmentToTriangleSq = import("goluwa/physics/segment_triangle_x64.lua")
+	else
+		triangle_scalar.SegmentToTriangleSq = triangle_scalar.SegmentToTriangleSqLua
+	end
 end
 
+triangle_scalar.SetAsmKernels(true)
 return triangle_scalar

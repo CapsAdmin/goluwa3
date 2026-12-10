@@ -242,6 +242,8 @@ function META:InvalidateChildWorldMatrices()
 
 			if child.visual then child.visual.Library.WakeDynamic(child.visual) end
 
+			if child.rigid_body then child.rigid_body:MarkTransformDirty() end
+
 			child.transform:InvalidateChildWorldMatrices()
 		end
 	end

@@ -761,6 +761,7 @@ function helpers.TracePointAgainstBody(shape, collider, origin, movement, max_fr
 		model = hit.model,
 		primitive = hit.primitive,
 		primitive_index = hit.primitive_index,
+		mesh_entry = hit.mesh_entry,
 		triangle_index = hit.triangle_index,
 	}
 end

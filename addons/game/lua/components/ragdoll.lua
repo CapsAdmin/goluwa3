@@ -1,5 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
+local usercmd = import("goluwa/network/usercmd.lua")
 local system = import("goluwa/system.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local constraints = import("goluwa/physics/constraints.lua")
@@ -498,15 +499,7 @@ function META:DrivePart(part, teleport, position, rotation)
 	transform:SetPosition(position:Copy())
 	transform:SetRotation(rotation:Copy())
 
-	if teleport then
-		local body = part.body
-		body.Position:CopyFrom(position)
-		body.Rotation:CopyFrom(rotation)
-		body.PreviousPosition:CopyFrom(position)
-		body.PreviousRotation:CopyFrom(rotation)
-		body.Velocity:Set(0, 0, 0)
-		body.AngularVelocity:Set(0, 0, 0)
-	end
+	if teleport then part.body:Teleport(position, rotation) end
 end
 
 function META:Build()
@@ -552,6 +545,7 @@ function META:Build()
 				FrictionCombineMode = "multiply",
 				LinearDamping = PART_LINEAR_DAMPING,
 				AngularDamping = PART_ANGULAR_DAMPING,
+				CollisionGroup = usercmd.RAGDOLL_PART_COLLISION_GROUP,
 				CollisionMask = 0,
 			},
 			ragdoll_part = {Group = definition.Name, Multiplier = definition.Multiplier},
@@ -577,7 +571,7 @@ function META:Build()
 			anchor_target = joint_definition and Vec3(),
 			pose_velocity = Vec3(),
 		}
-		part.body.TraceOwner = owner
+		part.body:SetTraceOwner(owner)
 
 		if part.parent then table.insert(part.parent.children, part) end
 
