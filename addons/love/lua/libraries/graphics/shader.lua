@@ -435,7 +435,7 @@ local function build_shader_uniform_block(obj, uniforms)
 		end
 	end
 
-	block.write = function(self, data)
+	block.Write = function(self, data)
 		return write_shader_uniform_block(obj, uniforms, self, data)
 	end
 	return block
