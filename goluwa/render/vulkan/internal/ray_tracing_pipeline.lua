@@ -160,7 +160,14 @@ function RayTracingPipeline.New(device, config)
 	local ptr = VkPipelineBox()
 	local info_box = VkRayTracingPipelineCreateInfoBox()
 	info_box[0] = create_info
-	local job = device.pipeline_cache:RunCreate(device:GetExtension("vkCreateRayTracingPipelinesKHR"), info_box, ptr, true)
+	local job = device.pipeline_cache:RunCreate(
+		device:GetExtension("vkCreateRayTracingPipelinesKHR"),
+		info_box,
+		ptr,
+		"ray_tracing",
+		config.name,
+		shader_modules
+	)
 	local self = RayTracingPipeline:CreateObject{
 		name = config.name,
 		device = device,

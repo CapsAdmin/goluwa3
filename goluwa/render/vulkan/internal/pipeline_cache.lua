@@ -61,7 +61,7 @@ local CREATE_JOB = [[
 	return (get_time() - start) * 1000
 ]]
 
-function PipelineCache:RunCreate(create, info, out, ray_tracing)
+function PipelineCache:RunCreate(create, info, out, kind, name, shader_modules)
 	if self.device.capture_pipeline_statistics then
 		info[0].flags = bit.bor(
 			info[0].flags,
@@ -77,11 +77,21 @@ function PipelineCache:RunCreate(create, info, out, ray_tracing)
 			cache = address(self.ptr[0]),
 			info = address(info),
 			out = address(out),
-			ray_tracing = ray_tracing,
+			ray_tracing = kind == "ray_tracing",
 		},
 		math.huge,
 		true
 	)
+	local shaders = {}
+
+	for _, module in pairs(shader_modules) do
+		shaders[#shaders + 1] = module:GetCachePath()
+	end
+
+	table.sort(shaders)
+	job.pipeline_kind = kind
+	job.pipeline_name = name
+	job.pipeline_shaders = shaders
 	self:AddJob(job)
 	return job
 end
@@ -169,7 +179,7 @@ do
 			end
 		end
 
-		event.Call("PipelineCompiled")
+		event.Call("PipelineCompiled", job)
 	end
 
 	function PipelineCache:AddJob(job)

@@ -22,7 +22,7 @@ function ComputePipeline.New(device, shaderModule, pipelineLayout, name)
 	local ptr = VkPipelineBox()
 	local info_box = VkComputePipelineCreateInfoBox()
 	info_box[0] = computePipelineCreateInfo
-	local job = device.pipeline_cache:RunCreate(vulkan.lib.vkCreateComputePipelines, info_box, ptr)
+	local job = device.pipeline_cache:RunCreate(vulkan.lib.vkCreateComputePipelines, info_box, ptr, "compute", name, {shaderModule})
 	return ComputePipeline:CreateObject{
 		device = device,
 		ptr = ptr,

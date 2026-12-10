@@ -86,6 +86,7 @@ local system = import("goluwa/system.lua")
 local objects = import("goluwa/objects/objects.lua")
 local vfs = import("goluwa/vfs.lua")
 local fs = import("goluwa/filesystem/fs.lua")
+local pipeline_manifest = import("goluwa/render/pipeline_manifest.lua")
 local Image = import("goluwa/render/vulkan/internal/image.lua")
 local Sampler = import("goluwa/render/vulkan/internal/sampler.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
@@ -206,6 +207,7 @@ function render.Shutdown()
 	event.RemoveListener("WindowFramebufferResized", "window_resized")
 	event.RemoveListener("Update", "save_pipeline_cache")
 	event.RemoveListener("PipelineCompiled", "save_pipeline_cache")
+	pipeline_manifest.Save()
 	event.RemoveListener("Render", "window_update")
 
 	if render.target:IsValid() then render.target:Remove() end
@@ -267,6 +269,7 @@ local function start_saving_pipeline_cache(path, saved_size)
 
 		saved_generation = generation
 		saved_time = time
+		pipeline_manifest.Save()
 		local size = vulkan_instance:GetPipelineCacheDataSize()
 
 		if size == saved_size then return end
@@ -305,6 +308,12 @@ function render.Initialize(config)
 			config.pipeline_cache_name or
 			"vulkan_pipeline_cache"
 		) .. ".bin"
+	pipeline_manifest.Load(
+		vfs.GetStorageDirectory("cache") .. (
+				config.pipeline_cache_name or
+				"vulkan_pipeline_cache"
+			) .. "_manifest.lua"
+	)
 	local pipeline_cache_attributes = fs.get_attributes(pipeline_cache_path)
 	local pipeline_cache_data
 

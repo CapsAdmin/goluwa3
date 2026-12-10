@@ -288,6 +288,7 @@ local function get_or_create_cached_module(device, glsl, type, name)
 		ref_count = 0,
 		spirv = spirv_data,
 		spirv_size = spirv_size,
+		path = path,
 	}
 	type_cache[glsl] = record
 	return record
@@ -322,6 +323,10 @@ function ShaderModule.FromSPIRV(device, spirv_data, spirv_size)
 		"failed to create shader module from SPIR-V"
 	)
 	return ShaderModule:CreateObject{ptr = ptr, device = device}
+end
+
+function ShaderModule:GetCachePath()
+	return self.cache_record and self.cache_record.path
 end
 
 function ShaderModule:Data()

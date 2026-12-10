@@ -308,7 +308,20 @@ function GraphicsPipeline.New(device, config, render_passes, pipelineLayout)
 	local info_box = VkGraphicsPipelineCreateInfoBox()
 	info_box[0] = pipelineInfo
 	local ptr = VkPipelineBox()
-	local job = device.pipeline_cache:RunCreate(vulkan.lib.vkCreateGraphicsPipelines, info_box, ptr)
+	local shader_stage_modules = {}
+
+	for i, stage in ipairs(config.shaderModules) do
+		shader_stage_modules[i] = stage.module
+	end
+
+	local job = device.pipeline_cache:RunCreate(
+		vulkan.lib.vkCreateGraphicsPipelines,
+		info_box,
+		ptr,
+		"graphics",
+		config.name,
+		shader_stage_modules
+	)
 	-- the worker reads these through raw pointers
 	local keep = {
 		shaderStagesArray,
