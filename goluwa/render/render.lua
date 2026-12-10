@@ -481,6 +481,7 @@ end
 function render.ExecuteCommand(command_fn)
 	local cmd_pool = render.GetCommandPool()
 	local cmd = cmd_pool:AllocateCommandBuffer()
+	cmd.gpu_timing_disabled = true
 	cmd:Begin()
 	render.PushCommandBuffer(cmd)
 	local results = {command_fn(cmd)}
