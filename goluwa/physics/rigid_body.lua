@@ -6,6 +6,7 @@ local Matrix33 = import("goluwa/structs/matrix33.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Collider = import("goluwa/physics/collider.lua")
+local body_rows = import("goluwa/physics/body_rows.lua")
 local ConvexHull = import("goluwa/physics/convex_hull.lua")
 local islands = import("goluwa/physics/islands.lua")
 local stats = import("goluwa/physics/stats.lua")
@@ -367,28 +368,18 @@ local function build_ground_support_basis(normal, tangent, bitangent)
 	return true
 end
 
+-- the vectors and matrices of a body live in a row of a body_rows struct: the physics state binds its arena row, a body made elsewhere gets one of its own
+function RigidBody:OnCreate()
+	body_rows.BindMissing(self)
+end
+
 function RigidBody:Initialize()
-	self.Velocity = self.Velocity or Vec3(0, 0, 0)
-	self.AngularVelocity = self.AngularVelocity or Vec3(0, 0, 0)
-	self.Position = self.Position or Vec3(0, 0, 0)
-	self.PreviousPosition = self.PreviousPosition or Vec3(0, 0, 0)
-	self.Rotation = self.Rotation or Quat(0, 0, 0, 1)
-	self.PreviousRotation = self.PreviousRotation or Quat(0, 0, 0, 1)
-	self.StepStartPosition = self.StepStartPosition or Vec3(0, 0, 0)
-	self.StepStartRotation = self.StepStartRotation or Quat(0, 0, 0, 1)
-	self.GroundNormal = self.GroundNormal or Vec3(0, 1, 0)
 	self.InverseMass = self.InverseMass or 0
-	self.InertiaTensor = self.InertiaTensor or new_zero_matrix()
-	self.InverseInertiaTensor = self.InverseInertiaTensor or new_zero_matrix()
 	self.StepDt = self.StepDt or 0
 	self.SleepTimer = self.SleepTimer or 0
 	self.SleepDt = 1
 	self.SleepSpeedScale = 1
 	self.PositionCorrection = 0
-	self.SolverVelocity0 = self.SolverVelocity0 or Vec3()
-	self.SolverAngularVelocity0 = self.SolverAngularVelocity0 or Vec3()
-	self.AccumulatedForce = self.AccumulatedForce or Vec3()
-	self.AccumulatedTorque = self.AccumulatedTorque or Vec3()
 	self:ResetGroundSupport()
 	self.Colliders = nil
 	self:RebuildColliders()
@@ -428,13 +419,6 @@ end
 
 function RigidBody:AccumulateGroundSupportContact(normal, x, y, z)
 	if self.GroundSupportCount == 0 then
-		if not self.GroundSupportNormal then
-			self.GroundSupportNormal = Vec3()
-			self.GroundSupportPoint = Vec3()
-			self.GroundSupportTangent = Vec3()
-			self.GroundSupportBitangent = Vec3()
-		end
-
 		if
 			not build_ground_support_basis(normal, self.GroundSupportTangent, self.GroundSupportBitangent)
 		then
@@ -720,7 +704,7 @@ function RigidBody:RefreshMassProperties()
 
 	if self.MotionType ~= "static" then self:OnActivityChanged() end
 
-	if self.LockRotation then self.InverseInertiaTensor = new_zero_matrix() end
+	if self.LockRotation then self.InverseInertiaTensor:SetZero() end
 end
 
 function RigidBody:ComputeMassProperties()
@@ -753,42 +737,40 @@ function RigidBody:ComputeMassProperties()
 
 	if mass <= 0 then
 		self.InverseMass = 0
-		self.InertiaTensor = new_zero_matrix()
-		self.InverseInertiaTensor = new_zero_matrix()
+		self.InertiaTensor:SetZero()
+		self.InverseInertiaTensor:SetZero()
 		return
 	end
 
 	self.InverseMass = 1 / mass
 
 	if self.Inertia then
-		self.InertiaTensor = Matrix33():SetDiagonal(self.Inertia.x, self.Inertia.y, self.Inertia.z)
-		self.InverseInertiaTensor = get_inverse_tensor(self.InertiaTensor)
+		self.InertiaTensor:CopyFrom(Matrix33():SetDiagonal(self.Inertia.x, self.Inertia.y, self.Inertia.z))
+		self.InverseInertiaTensor:CopyFrom(get_inverse_tensor(self.InertiaTensor))
 		return
 	end
 
 	if has_collider_inertia and computed_mass > 0 then
 		if not self:GetAutomaticMass() and mass ~= computed_mass then
 			inertia_tensor = inertia_tensor:ScaleScalar(mass / computed_mass, Matrix33())
-		else
-			inertia_tensor = inertia_tensor:Copy()
 		end
 
-		self.InertiaTensor = inertia_tensor
-		self.InverseInertiaTensor = get_inverse_tensor(inertia_tensor)
+		self.InertiaTensor:CopyFrom(inertia_tensor)
+		self.InverseInertiaTensor:CopyFrom(get_inverse_tensor(inertia_tensor))
 		return
 	end
 
 	local min_bounds, max_bounds = get_bounds_from_points(self:GetCollisionLocalPoints())
 
 	if not (min_bounds and max_bounds) then
-		self.InertiaTensor = new_zero_matrix()
-		self.InverseInertiaTensor = new_zero_matrix()
+		self.InertiaTensor:SetZero()
+		self.InverseInertiaTensor:SetZero()
 		return
 	end
 
 	local size = max_bounds - min_bounds
-	self.InertiaTensor = get_box_inertia_tensor(mass, size)
-	self.InverseInertiaTensor = get_inverse_tensor(self.InertiaTensor)
+	self.InertiaTensor:CopyFrom(get_box_inertia_tensor(mass, size))
+	self.InverseInertiaTensor:CopyFrom(get_inverse_tensor(self.InertiaTensor))
 	return
 end
 
@@ -1350,12 +1332,6 @@ end
 
 function RigidBody:SetPendingPose(x, y, z, qx, qy, qz, qw)
 	local position, rotation = self.PendingPosition, self.PendingRotation
-
-	if not position then
-		position, rotation = Vec3(), Quat()
-		self.PendingPosition, self.PendingRotation = position, rotation
-	end
-
 	position.x, position.y, position.z = x, y, z
 	rotation.x, rotation.y, rotation.z, rotation.w = qx, qy, qz, qw
 	self.HasPendingPose = true
@@ -1896,6 +1872,9 @@ RigidBody.FieldLayout = {
 	"ColliderScale",
 	"FilterFunction",
 	"SyncStamp",
+	"Row",
+	"RowHandle",
+	"PrivateRow",
 	"SolverBatchStamp",
 	"SolverBatchSlot",
 	"IslandRank",

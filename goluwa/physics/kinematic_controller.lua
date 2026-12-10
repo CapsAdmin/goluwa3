@@ -1,5 +1,3 @@
-local Vec3 = import("goluwa/structs/vec3.lua")
-local Quat = import("goluwa/structs/quat.lua")
 local motion = import("goluwa/physics/motion.lua")
 local kinematic_controller = {}
 
@@ -11,15 +9,6 @@ function kinematic_controller.UpdateBody(body, substep, substeps, dt)
 
 	if substep == 1 then
 		local start_position = body.KinematicStartPosition
-
-		if not start_position then
-			start_position = Vec3()
-			body.KinematicStartPosition = start_position
-			body.KinematicTargetPosition = Vec3()
-			body.KinematicStartRotation = Quat()
-			body.KinematicTargetRotation = Quat()
-		end
-
 		start_position:CopyFrom(body.PreviousPosition)
 		body.KinematicTargetPosition:CopyFrom(position)
 		body.KinematicStartRotation:CopyFrom(body.PreviousRotation)
