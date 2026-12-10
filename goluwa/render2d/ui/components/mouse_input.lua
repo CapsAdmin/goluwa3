@@ -321,6 +321,21 @@ function META:IsExclusiveHitOrDescendant(mouse_pos, hit_test)
 	return is_owner_or_descendant(hovered, self.Owner)
 end
 
+do
+	local ignored
+
+	local function hit_outside_ignored(owner, mouse_pos)
+		return not is_owner_or_descendant(owner, ignored) and owner.visual:IsHovered(mouse_pos)
+	end
+
+	function META:GetHoveredObjectBelow(mouse_pos)
+		ignored = self.Owner
+		local hovered = get_hovered_entity_with_hit_test(Panel.World, mouse_pos, hit_outside_ignored)
+		ignored = nil
+		return hovered or Panel.World
+	end
+end
+
 function META:SetCursorOverride(cursor)
 	mouse_input.cursor_override = cursor
 	mouse_input.cursor_override_owner = self.Owner
