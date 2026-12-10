@@ -172,6 +172,7 @@ do
 	end
 
 	local COLLISION_EVENTS = wire.COLLISION_EVENTS
+	local HandlePointer = ffi.typeof("const int32_t *")
 
 	local function unpack_collision_hit(record)
 		local body = bodies[record.hit_body]
@@ -232,13 +233,13 @@ do
 		local collisions, collision_count = ffi.cast(wire.CollisionRecordPointer, reply:decode()), reply:decode()
 		physics.instance.StepIndex = step_index
 		physics.instance.Time = time
-		local states = ffi.cast(wire.BodyStatePointer, address)
+		local handles = ffi.cast(HandlePointer, address)
+		remote.RecycleHandles()
 
 		for i = 0, count - 1 do
-			local state = states[i]
-			local body = bodies[state.handle]
+			local body = bodies[handles[i]]
 
-			if body then body:ApplyState(state) end
+			if body then body:ApplyState() end
 		end
 
 		for i = 1, #events do

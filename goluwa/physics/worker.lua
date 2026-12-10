@@ -12,6 +12,7 @@ local stats = import("goluwa/physics/stats.lua")
 local fluid = import("goluwa/physics/fluid.lua")
 local triangle_scalar = import("goluwa/physics/triangle_scalar.lua")
 local wire = import("goluwa/physics/wire.lua")
+local body_rows = import("goluwa/physics/body_rows.lua")
 local constraint = import("goluwa/physics/constraint.lua")
 local constraint_kinds = import("goluwa/physics/constraints/kinds.lua")
 local AABB = import("goluwa/structs/aabb.lua")
@@ -48,9 +49,11 @@ local function get_body(handle)
 end
 
 do
-	local states = ffi.new(wire.BodyStateArray, 64)
+	local Handles = ffi.typeof("int32_t[?]")
+	local handles = Handles(64)
 	local capacity = 64
 
+	-- the vectors are in the shared rows already; the flags kept in Lua are written next to them for the bodies the main state has to look at
 	function worker.WriteStates()
 		local queue = RigidBody.PublishQueue
 		local queued_count = #queue
@@ -60,7 +63,7 @@ do
 				capacity = capacity * 2
 			end
 
-			states = ffi.new(wire.BodyStateArray, capacity)
+			handles = Handles(capacity)
 		end
 
 		local count = 0
@@ -70,30 +73,21 @@ do
 			queue[i] = nil
 
 			if body.Handle then
-				local state = states[count]
+				local row = body.Row
+				handles[count] = body.Handle
 				count = count + 1
-				state.handle = body.Handle
-				state.awake = body.Awake and 1 or 0
-				state.grounded = body.Grounded and 1 or 0
+				row.awake = body.Awake and 1 or 0
+				row.grounded = body.Grounded and 1 or 0
 				local ground_body = body.GroundBody
-				state.ground_handle = ground_body and ground_body:GetBody().Handle or 0
-				state.ground_owner = body.GroundEntity or 0
-				state.submerged_fraction = body.SubmergedFraction or 0
-				state.sleep_timer = body.SleepTimer or 0
-				state.position:CopyFrom(body.Position)
-				state.rotation:CopyFrom(body.Rotation)
-				state.velocity:CopyFrom(body.Velocity)
-				state.angular_velocity:CopyFrom(body.AngularVelocity)
-				state.previous_position:CopyFrom(body.PreviousPosition)
-				state.previous_rotation:CopyFrom(body.PreviousRotation)
-				state.step_start_position:CopyFrom(body.StepStartPosition)
-				state.step_start_rotation:CopyFrom(body.StepStartRotation)
-				state.ground_normal:CopyFrom(body.GroundNormal)
+				row.ground_handle = ground_body and ground_body:GetBody().Handle or 0
+				row.ground_owner = body.GroundEntity or 0
+				row.submerged_fraction = body.SubmergedFraction or 0
+				row.sleep_timer = body.SleepTimer or 0
 			end
 		end
 
 		RigidBody.PublishStamp = RigidBody.PublishStamp + 1
-		return tonumber(ffi.cast("uintptr_t", states)), count
+		return tonumber(ffi.cast("uintptr_t", handles)), count
 	end
 end
 
@@ -132,8 +126,6 @@ local function pack_hit(hit)
 		mesh_entry = hit.mesh_entry,
 	}
 end
-
-worker.PackHit = pack_hit
 
 event.AddListener("PhysicsImpact", "worker", function(impact)
 	queue_event{
@@ -246,14 +238,26 @@ function handlers.config(key, value)
 	physics[key] = wire.Unpack(value)
 end
 
+local chunks = {}
+
+function handlers.arena_chunk()
+	local index = input:decode()
+	chunks[index] = ffi.cast(body_rows.RowPointer, input:decode())
+end
+
+-- the main state has reset the row and written the initial pose into it
 function handlers.create()
 	local handle = input:decode()
 	local owner = input:decode()
 	local props = wire.Unpack(input:decode())
-	read_vec3(ARG_A)
-	local qx, qy, qz, qw = input:decode(), input:decode(), input:decode(), input:decode()
+	local row = chunks[math.floor((handle - 1) / body_rows.CHUNK_SIZE)][(
+		handle - 1
+	) % body_rows.CHUNK_SIZE]
 	props.Owner = owner
 	props.Handle = handle
+	props.Row = row
+	body_rows.Bind(props, row, body_rows.SHARED_FIELDS)
+	body_rows.Bind(props, row, body_rows.SOLVER_FIELDS)
 	local body = RigidBody:CreateObject(props)
 	bodies[handle] = body
 	body:Initialize()
@@ -261,10 +265,6 @@ function handlers.create()
 	if body.WorldGeometry then body:OnWorldGeometryChanged() end
 
 	if body.FilterMask ~= -1 then body:OnFilterMaskChanged() end
-
-	body:ApplyPose(ARG_A.x, ARG_A.y, ARG_A.z, qx, qy, qz, qw)
-	body.StepStartPosition:CopyFrom(body.Position)
-	body.StepStartRotation:CopyFrom(body.Rotation)
 end
 
 function handlers.remove()
@@ -306,60 +306,8 @@ function handlers.pose()
 	)
 end
 
-function handlers.apply_pose()
-	local body = get_body(input:decode())
-	body:ApplyPose(
-		input:decode(),
-		input:decode(),
-		input:decode(),
-		input:decode(),
-		input:decode(),
-		input:decode(),
-		input:decode()
-	)
-end
-
 function handlers.refresh_mass()
 	get_body(input:decode()):RefreshMassProperties()
-end
-
-function handlers.velocity()
-	local body = get_body(input:decode())
-	body:SetVelocity(read_vec3(ARG_A))
-end
-
-function handlers.angular_velocity()
-	local body = get_body(input:decode())
-	body:SetAngularVelocity(read_vec3(ARG_A))
-end
-
-function handlers.position()
-	local body = get_body(input:decode())
-	body:SetPosition(read_vec3(ARG_A))
-end
-
-function handlers.rotation()
-	local body = get_body(input:decode())
-	ARG_QUAT.x, ARG_QUAT.y, ARG_QUAT.z, ARG_QUAT.w = input:decode(), input:decode(), input:decode(), input:decode()
-	body:SetRotation(ARG_QUAT)
-end
-
-function handlers.previous_position()
-	local body = get_body(input:decode())
-	body:SetPreviousPosition(read_vec3(ARG_A))
-end
-
-function handlers.previous_rotation()
-	local body = get_body(input:decode())
-	ARG_QUAT.x, ARG_QUAT.y, ARG_QUAT.z, ARG_QUAT.w = input:decode(), input:decode(), input:decode(), input:decode()
-	body:SetPreviousRotation(ARG_QUAT)
-end
-
-function handlers.teleport()
-	local body = get_body(input:decode())
-	read_vec3(ARG_A)
-	ARG_QUAT.x, ARG_QUAT.y, ARG_QUAT.z, ARG_QUAT.w = input:decode(), input:decode(), input:decode(), input:decode()
-	body:Teleport(ARG_A, ARG_QUAT)
 end
 
 function handlers.impulse()
@@ -399,7 +347,7 @@ function handlers.wake()
 end
 
 function handlers.sleep()
-	get_body(input:decode()):Sleep()
+	get_body(input:decode()):MarkAsleep()
 end
 
 function handlers.grounded()

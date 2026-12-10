@@ -2,6 +2,7 @@ local ffi = require("ffi")
 local buffer = require("string.buffer")
 local LuaState = import("goluwa/bindings/luajit.lua")
 local wire = import("goluwa/physics/wire.lua")
+local body_rows = import("goluwa/physics/body_rows.lua")
 local remote = {}
 local queue = buffer.new()
 local reply = buffer.new()
@@ -13,6 +14,9 @@ local owner_ids = setmetatable({}, {__mode = "k"})
 local owners = setmetatable({}, {__mode = "v"})
 local next_owner_id = 0
 local next_handle = 0
+local free_handles = {}
+local released_handles = {}
+local chunks = {}
 local BOOT = [[
 	local config = require("string.buffer").decode(...)
 	require("goluwa.global_environment")
@@ -38,14 +42,6 @@ function remote.Send(op, ...)
 	for i = 1, select("#", ...) do
 		queue:encode((select(i, ...)))
 	end
-end
-
-function remote.SendVec3(op, handle, v)
-	queue:encode(op)
-	queue:encode(handle)
-	queue:encode(v.x)
-	queue:encode(v.y)
-	queue:encode(v.z)
 end
 
 function remote.Flush()
@@ -83,14 +79,43 @@ function remote.Query(op, ...)
 	return remote.Request(op, ...):decode()
 end
 
+-- the body rows live in chunks this state allocates and keeps alive; the physics state is told where each chunk is
 function remote.NewHandle(body)
-	next_handle = next_handle + 1
-	remote.bodies[next_handle] = body
-	return next_handle
+	local handle = table.remove(free_handles)
+
+	if not handle then
+		next_handle = next_handle + 1
+		handle = next_handle
+	end
+
+	remote.bodies[handle] = body
+	return handle
 end
 
+function remote.GetRow(handle)
+	local chunk_index = math.floor((handle - 1) / body_rows.CHUNK_SIZE)
+	local chunk = chunks[chunk_index]
+
+	if not chunk then
+		chunk = body_rows.RowArray(body_rows.CHUNK_SIZE)
+		chunks[chunk_index] = chunk
+		remote.Send("arena_chunk", chunk_index, tonumber(ffi.cast("uintptr_t", chunk)))
+	end
+
+	return chunk[(handle - 1) % body_rows.CHUNK_SIZE]
+end
+
+-- a removed body is let go of in the physics state by the next step, its row is reused after that
 function remote.FreeHandle(handle)
 	remote.bodies[handle] = nil
+	released_handles[#released_handles + 1] = handle
+end
+
+function remote.RecycleHandles()
+	for i = #released_handles, 1, -1 do
+		free_handles[#free_handles + 1] = released_handles[i]
+		released_handles[i] = nil
+	end
 end
 
 function remote.GetOwnerId(entity)

@@ -22,38 +22,6 @@ wire.Channel = ffi.typeof([[
 	}
 ]])
 wire.DispatchCallback = ffi.typeof("int (*)(void *)")
-wire.BodyState = ffi.typeof(
-	[[
-	struct {
-		int32_t handle;
-		int32_t ground_handle;
-		int32_t ground_owner;
-		uint8_t awake;
-		uint8_t grounded;
-		float submerged_fraction;
-		float sleep_timer;
-		$ position;
-		$ rotation;
-		$ velocity;
-		$ angular_velocity;
-		$ previous_position;
-		$ previous_rotation;
-		$ step_start_position;
-		$ step_start_rotation;
-		$ ground_normal;
-	}
-]],
-	Vec3,
-	Quat,
-	Vec3,
-	Vec3,
-	Vec3,
-	Quat,
-	Vec3,
-	Quat,
-	Vec3
-)
-wire.BodyStateArray = ffi.typeof("$[?]", wire.BodyState)
 wire.COLLISION_EVENTS = {"OnCollisionEnter", "OnCollisionStay", "OnCollisionExit"}
 wire.CollisionRecord = ffi.typeof(
 	[[
@@ -86,7 +54,6 @@ wire.CollisionRecord = ffi.typeof(
 )
 wire.CollisionRecordArray = ffi.typeof("$[?]", wire.CollisionRecord)
 wire.CollisionRecordPointer = ffi.typeof("$ *", wire.CollisionRecord)
-wire.BodyStatePointer = ffi.typeof("$ *", wire.BodyState)
 
 function wire.PackVec3(v)
 	return {_w = "vec3", v.x, v.y, v.z}

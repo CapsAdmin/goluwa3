@@ -1026,7 +1026,8 @@ function RigidBody:Wake()
 	end
 end
 
-function RigidBody:Sleep()
+-- the activity half of Sleep, without touching the body's vectors
+function RigidBody:MarkAsleep()
 	if not self:HasSolverMass() then return end
 
 	if self.Awake then
@@ -1038,6 +1039,12 @@ function RigidBody:Sleep()
 	self.Awake = false
 	self.SleepTimer = 0
 	self.ReadyToSleepPass = nil
+end
+
+function RigidBody:Sleep()
+	if not self:HasSolverMass() then return end
+
+	self:MarkAsleep()
 	self.Velocity:Set(0, 0, 0)
 	self.AngularVelocity:Set(0, 0, 0)
 	self.PreviousPosition:CopyFrom(self.Position)
@@ -1865,6 +1872,9 @@ RigidBody.FieldLayout = {
 	"_use_grounded_velocity_constraints",
 	"TransformDirty",
 	"HasPendingPose",
+	"Row",
+	"RowHandle",
+	"PrivateRow",
 	"PublishedStamp",
 	"Handle",
 	"PendingPosition",
@@ -1872,9 +1882,6 @@ RigidBody.FieldLayout = {
 	"ColliderScale",
 	"FilterFunction",
 	"SyncStamp",
-	"Row",
-	"RowHandle",
-	"PrivateRow",
 	"SolverBatchStamp",
 	"SolverBatchSlot",
 	"IslandRank",

@@ -81,3 +81,59 @@ T.TestPhysics("a transform moved before a step reaches the physics state before 
 	box:Remove()
 	ground:Remove()
 end)
+
+T.TestPhysics("the pose and velocity of a body are the same memory in both states", function()
+	local box = Entity.New{
+		transform = {Position = Vec3(1, 2, 3)},
+		rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1)), GravityScale = 0},
+	}
+	local body = box.rigid_body
+	body:SetVelocity(Vec3(4, 5, 6))
+	local position, velocity = unpack(
+		physics.ExecInWorker(
+			"local _, body = ... return {body.Position:Copy(), body.Velocity:Copy()}",
+			body
+		)
+	)
+	T(position.x)["=="](1)
+	T(position.z)["=="](3)
+	T(velocity.y)["=="](5)
+	physics.ExecInWorker("local _, body = ... body.Velocity:Set(7, 8, 9)", body)
+	T(body.Velocity.x)["=="](7)
+	box:Remove()
+end)
+
+T.TestPhysics("a removed body's row is reused only after a step has let go of it", function()
+	local remote = import("goluwa/physics/remote.lua")
+	local first = Entity.New{transform = {}, rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))}}
+	local handle = first.rigid_body.Handle
+	first:Remove()
+	local second = Entity.New{transform = {}, rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))}}
+	T(second.rigid_body.Handle ~= handle)["=="](true)
+	test_helpers.Simulate(1, 1 / 60)
+	local made = {}
+	local reused
+
+	for i = 1, 64 do
+		made[i] = Entity.New{
+			transform = {Position = Vec3(i * 3, 5, 0)},
+			rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))},
+		}
+
+		if made[i].rigid_body.Handle == handle then
+			reused = made[i]
+
+			break
+		end
+	end
+
+	T(reused ~= nil)["=="](true)
+	T(remote.bodies[handle] == reused.rigid_body)["=="](true)
+	test_helpers.Simulate(1, 1 / 60)
+	T(reused.rigid_body.Position.y)[">"](4.9)
+	second:Remove()
+
+	for _, entity in ipairs(made) do
+		entity:Remove()
+	end
+end)
