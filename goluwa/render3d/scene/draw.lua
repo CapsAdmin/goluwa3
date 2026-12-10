@@ -106,6 +106,31 @@ do
 	function draw.IsVariant(variant)
 		return shape_of[variant] ~= nil
 	end
+
+	function draw.SaveVariant(variant)
+		local program = program_of[variant]
+		return {
+			shape = shape_of[variant],
+			features = shader_features.GetName(bits_of[variant]),
+			program = program ~= 0 and surface_programs.Get(program).key or nil,
+		}
+	end
+
+	function draw.LoadVariant(saved)
+		local bits = shader_features.GetBits(saved.features)
+
+		if not bits then return nil end
+
+		local program = 0
+
+		if saved.program ~= nil then
+			program = surface_programs.by_key[saved.program]
+
+			if not program then return nil end
+		end
+
+		return draw.GetVariant(saved.shape, bits, program)
+	end
 end
 
 function draw.SetVariantKind(kind, names, features, shaped)

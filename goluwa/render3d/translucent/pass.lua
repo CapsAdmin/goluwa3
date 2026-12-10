@@ -1533,6 +1533,8 @@ do
 				{
 					prewarm = {},
 					label = shader_features.GetName,
+					save = shader_features.GetName,
+					load = shader_features.GetBits,
 					build = function(bits)
 						return with_features(pass, bits)
 					end,
@@ -1546,6 +1548,8 @@ do
 			name,
 			{
 				prewarm = {scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, 0)},
+				save = scene_draw.SaveVariant,
+				load = scene_draw.LoadVariant,
 				label = function(variant)
 					local features = shader_features.GetName(scene_draw.GetVariantBits(variant))
 					return features ~= "" and features or "lean"

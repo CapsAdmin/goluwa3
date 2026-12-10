@@ -986,6 +986,8 @@ for _, write_depth in ipairs({false, true}) do
 			{
 				prewarm = {},
 				label = shader_features.GetName,
+				save = shader_features.GetName,
+				load = shader_features.GetBits,
 				build = function(bits)
 					local variant = classic[name](bits)
 					variant.Name = name
@@ -1024,6 +1026,8 @@ do
 		"gbuffer_multi_draw",
 		{
 			prewarm = prewarm,
+			save = scene_draw.SaveVariant,
+			load = scene_draw.LoadVariant,
 			label = function(variant)
 				if scene_draw.IsProgramVariant(variant) then
 					return "program," .. scene_draw.GetVariantProgram(variant).name
@@ -1119,6 +1123,8 @@ do
 		tessellation.name,
 		{
 			prewarm = {},
+			save = scene_draw.SaveVariant,
+			load = scene_draw.LoadVariant,
 			label = function(variant)
 				local features = shader_features.GetName(scene_draw.GetVariantBits(variant))
 				return "tessellated" .. (features ~= "" and "," .. features or "")
@@ -1149,6 +1155,8 @@ do
 		cluster_stream.name,
 		{
 			prewarm = {},
+			save = scene_draw.SaveVariant,
+			load = scene_draw.LoadVariant,
 			label = function(variant)
 				local features = shader_features.GetName(scene_draw.GetVariantBits(variant))
 				return "cluster_stream" .. (features ~= "" and "," .. features or "")

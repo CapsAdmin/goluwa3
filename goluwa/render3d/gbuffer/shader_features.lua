@@ -79,6 +79,28 @@ function shader_features.GetName(bits)
 	return table.concat(names, ",")
 end
 
+do
+	local bit_of_name = {}
+
+	for _, feature in ipairs(shader_features.list) do
+		bit_of_name[feature.name] = feature.bit
+	end
+
+	function shader_features.GetBits(name)
+		local bits = 0
+
+		for feature_name in name:gmatch("[^,]+") do
+			local feature_bit = bit_of_name[feature_name]
+
+			if not feature_bit then return nil end
+
+			bits = bits + feature_bit
+		end
+
+		return bits
+	end
+end
+
 function shader_features.GetDefaultGLSL(name)
 	for _, feature in ipairs(shader_features.list) do
 		if feature.name == name then

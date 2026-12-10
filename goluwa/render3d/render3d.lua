@@ -16,6 +16,7 @@ local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
+local pipeline_manifest = import("goluwa/render/pipeline_manifest.lua")
 local gbuffer_inspect = import("goluwa/render3d/gbuffer/inspect.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local envprobe = import("goluwa/render3d/lighting/envprobe.lua")
@@ -668,6 +669,7 @@ local function create_pipeline_variant(bundle, name, variant)
 	local config = builder.build(variant)
 	config.Name = name .. "[" .. builder.label(variant) .. "]"
 	local pipeline = create_pipeline(config)
+	pipeline_manifest.SetRecipe(config.Name, {kind = "variant", builder = name, key = builder.save(variant)})
 	bundle.variants[name][variant] = pipeline
 	bundle.pipelines_i[#bundle.pipelines_i + 1] = pipeline
 	bundle.pipelines[config.Name] = pipeline
@@ -845,8 +847,29 @@ local function adopt_pipeline_variants(bundle, fresh)
 end
 
 function render3d.RegisterPipelineVariants(name, builder)
+	assert(builder.save and builder.load, "pipeline variants of " .. name .. " need save and load")
 	variant_builders[name] = builder
 end
+
+pipeline_registry.RegisterRecipeKind("variant", function(recipe)
+	local builder = variant_builders[recipe.builder]
+
+	if
+		not builder or
+		not render3d.pipelines or
+		not render3d.HasPipelineVariants(recipe.builder)
+	then
+		return nil
+	end
+
+	local variant = builder.load(recipe.key)
+
+	if variant == nil then return nil end
+
+	return function()
+		return render3d.GetPipelineVariant(recipe.builder, variant)
+	end
+end)
 
 function render3d.HasPipelineVariants(name)
 	return bundle_of_pipelines[render3d.pipelines].variants[name] ~= nil
