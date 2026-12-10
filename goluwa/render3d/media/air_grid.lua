@@ -125,7 +125,7 @@ local function build_pipeline(radius, mask, bits_key)
 			return block
 		end,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0) uniform accelerationStructureEXT air_tlas;
+			[vk::binding(0, 0)] RaytracingAccelerationStructure air_tlas;
 		]],
 		Shader = [[
 			struct AirJobs_t { int4 j[]; }; typealias AirJobs = Ptr<AirJobs_t>;
@@ -202,19 +202,19 @@ local function build_pipeline(radius, mask, bits_key)
 					float t_min = 0.0;
 
 					for (int k = 0; k < D; k++) {
-						rayQueryEXT query;
-						rayQueryInitializeEXT(query, air_tlas, gl_RayFlagsOpaqueEXT, MASK, origin, t_min, dir, len);
+						RayQuery<RAY_FLAG_NONE> query;
+						query.TraceRayInline(air_tlas, RAY_FLAG_FORCE_OPAQUE, MASK, ray_desc(origin, t_min, dir, len));
 
-						while (rayQueryProceedEXT(query)) {}
+						while (query.Proceed()) {}
 
-						if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) break;
+						if (query.CommittedStatus() == COMMITTED_NOTHING) break;
 
 						// a surface on a cell boundary is rounded differently by the bricks on either side, so a wall on a brick
 						// boundary can land in both aprons and neither brick: it goes to the cell on its solid side, past the
 						// boundary where the ray enters the solid and before it where the ray leaves (ray queries call a
 						// surface met from behind front facing)
-						float hit_t = rayQueryGetIntersectionTEXT(query, true);
-						int index = clamp(int(floor(hit_t / cs + (rayQueryGetIntersectionFrontFaceEXT(query, true) ? -1e-3 : 1e-3))), 0, D - 1);
+						float hit_t = query.CommittedRayT();
+						int index = clamp(int(floor(hit_t / cs + (query.CommittedTriangleFrontFace() ? -1e-3 : 1e-3))), 0, D - 1);
 						int3 c = fixed_cell;
 						c[axis] = index;
 						atomicOr(s_a[(c.z * D + c.y) * 2 + (c.x >> 5)], 1u << uint(c.x & 31));
@@ -288,7 +288,7 @@ local function build_field_pipeline()
 			return block
 		end,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0) uniform accelerationStructureEXT air_tlas;
+			[vk::binding(0, 0)] RaytracingAccelerationStructure air_tlas;
 		]],
 		Shader = [[
 			struct FieldBits_t { uint w[]; }; typealias FieldBits = Ptr<FieldBits_t>;
@@ -375,12 +375,12 @@ local function build_field_pipeline()
 
 					int2 xz = int2(int(id) % N, int(id) / N);
 					float3 top = (float3(origin + int3(xz.x, N, xz.y)) + float3(0.5, 0.0, 0.5)) * compute.cell;
-					rayQueryEXT query;
-					rayQueryInitializeEXT(query, air_tlas, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, MASK, top, 0.0, float3(0.0, 1.0, 0.0), 1e5);
+					RayQuery<RAY_FLAG_NONE> query;
+					query.TraceRayInline(air_tlas, RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, MASK, ray_desc(top, 0.0, float3(0.0, 1.0, 0.0), 1e5));
 
-					while (rayQueryProceedEXT(query)) {}
+					while (query.Proceed()) {}
 
-					if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT) return;
+					if (query.CommittedStatus() != COMMITTED_NOTHING) return;
 
 					for (int y = N - 1; y >= 0; y--) {
 						uint i = field_index(int3(xz.x, y, xz.y));

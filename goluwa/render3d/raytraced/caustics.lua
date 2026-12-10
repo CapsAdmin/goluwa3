@@ -831,18 +831,18 @@ function caustics.GetGLSL(block_name)
 			hit_dir = dir;
 
 			for (int segment = 0; segment < 32; segment++) {
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsNoneEXT, CAUSTIC_MASK, origin, 0.0, dir, max_t);
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene_tlas, RAY_FLAG_NONE, CAUSTIC_MASK, ray_desc(origin, 0.0, dir, max_t));
 
-				while (rayQueryProceedEXT(query)) {
-					uint candidate = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+				while (query.Proceed()) {
+					uint candidate = uint(int(query.CandidateInstanceID()));
 					ray_material candidate_material = ray_materials[scene_instance_material(candidate)];
 
-					if (candidate_material.glass != 0 || (candidate_material.transparent == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), rayQueryGetIntersectionBarycentricsEXT(query, false)))) rayQueryConfirmIntersectionEXT(query);
+					if (candidate_material.glass != 0 || (candidate_material.transparent == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), query.CandidateTriangleBarycentrics()))) query.CommitNonOpaqueTriangleHit();
 				}
 
-				bool hit = rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
-				float t = hit ? rayQueryGetIntersectionTEXT(query, true) : max_t;
+				bool hit = query.CommittedStatus() != COMMITTED_NOTHING;
+				float t = hit ? query.CommittedRayT() : max_t;
 				float top_t;
 				int top = caustic_water_top(origin, dir, t, top_t);
 				float travel = top >= 0 ? top_t : t;
@@ -881,9 +881,9 @@ function caustics.GetGLSL(block_name)
 
 				if (!hit) return CAUSTIC_LOST;
 
-				uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+				uint instance = uint(int(query.CommittedInstanceID()));
 				uint primitive = scene_query_primitive(query, true);
-				float2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+				float2 barycentrics = query.CommittedTriangleBarycentrics();
 				scene_triangle tri = scene_hit_tri(instance, primitive);
 				ray_material material = ray_materials[tri.material];
 				float3 P = origin + dir * t;

@@ -320,15 +320,15 @@ local CONFORM_GLSL = RAY_QUERY and
 
 		for (int i = 0; i < 4; i++) {
 			float3 edge = world[3].xyz + sample_directions[i] * reach;
-			rayQueryEXT ground;
-			rayQueryInitializeEXT(ground, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, edge + up * window, 0.0, -up, window * 2.0);
+			RayQuery<RAY_FLAG_NONE> ground;
+			ground.TraceRayInline(scatter_scene, RAY_FLAG_FORCE_OPAQUE, 0xFF, ray_desc(edge + up * window, 0.0, -up, window * 2.0));
 
-			while (rayQueryProceedEXT(ground)) {}
+			while (ground.Proceed()) {}
 
 			heights[i] = 0.0;
 
-			if (rayQueryGetIntersectionTypeEXT(ground, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
-				heights[i] = window - rayQueryGetIntersectionTEXT(ground, true);
+			if (ground.CommittedStatus() != COMMITTED_NOTHING) {
+				heights[i] = window - ground.CommittedRayT();
 			}
 
 			if (abs(heights[i]) > 0.6 * proto.limits.z * size_y) return world;
@@ -379,13 +379,13 @@ local WEATHERING_GLSL = [[
 			for (int i = 0; i < 6; i++) {
 				float angle = float(i) * 1.0471976;
 				float3 dir = b1 * cos(angle) + b2 * sin(angle);
-				rayQueryEXT side;
-				rayQueryInitializeEXT(side, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, root + normal * max(proto.weathering2.w, 0.04), 0.0, dir, REACH);
+				RayQuery<RAY_FLAG_NONE> side;
+				side.TraceRayInline(scatter_scene, RAY_FLAG_FORCE_OPAQUE, 0xFF, ray_desc(root + normal * max(proto.weathering2.w, 0.04), 0.0, dir, REACH));
 
-				while (rayQueryProceedEXT(side)) {}
+				while (side.Proceed()) {}
 
-				if (rayQueryGetIntersectionTypeEXT(side, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
-					float close = 1.0 - rayQueryGetIntersectionTEXT(side, true) / REACH;
+				if (side.CommittedStatus() != COMMITTED_NOTHING) {
+					float close = 1.0 - side.CommittedRayT() / REACH;
 					close *= close;
 					second = max(second, min(nearest, close));
 					nearest = max(nearest, close);
@@ -406,13 +406,13 @@ local WEATHERING_GLSL = [[
 			for (int i = 0; i < 8; i++) {
 				float angle = float(i) * 0.7853982;
 				float3 from = root + (b1 * cos(angle) + b2 * sin(angle)) * RING + normal * ABOVE;
-				rayQueryEXT down;
-				rayQueryInitializeEXT(down, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, from, 0.0, -normal, ABOVE * 2.0);
+				RayQuery<RAY_FLAG_NONE> down;
+				down.TraceRayInline(scatter_scene, RAY_FLAG_FORCE_OPAQUE, 0xFF, ray_desc(from, 0.0, -normal, ABOVE * 2.0));
 
-				while (rayQueryProceedEXT(down)) {}
+				while (down.Proceed()) {}
 
-				bool hit = rayQueryGetIntersectionTypeEXT(down, true) != gl_RayQueryCommittedIntersectionNoneEXT;
-				raised[i] = hit ? smoothstep(0.008, 0.03, ABOVE - rayQueryGetIntersectionTEXT(down, true)) : 0.0;
+				bool hit = down.CommittedStatus() != COMMITTED_NOTHING;
+				raised[i] = hit ? smoothstep(0.008, 0.03, ABOVE - down.CommittedRayT()) : 0.0;
 			}
 
 			float low = 0.0;
@@ -433,12 +433,12 @@ local WEATHERING_GLSL = [[
 			for (int i = 0; i < 5; i++) {
 				float angle = float(i) * 1.2566371;
 				float3 dir = i == 0 ? float3(0.0, 1.0, 0.0) : normalize(float3(cos(angle), 1.4, sin(angle)));
-				rayQueryEXT sky;
-				rayQueryInitializeEXT(sky, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, root + normal * 0.05, 0.0, dir, 40.0);
+				RayQuery<RAY_FLAG_NONE> sky;
+				sky.TraceRayInline(scatter_scene, RAY_FLAG_FORCE_OPAQUE, 0xFF, ray_desc(root + normal * 0.05, 0.0, dir, 40.0));
 
-				while (rayQueryProceedEXT(sky)) {}
+				while (sky.Proceed()) {}
 
-				open += rayQueryGetIntersectionTypeEXT(sky, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 0.2 : 0.0;
+				open += sky.CommittedStatus() == COMMITTED_NOTHING ? 0.2 : 0.0;
 			}
 
 			place *= lerp(1.0, smoothstep(0.15, 0.7, open), proto.weathering2.z);
@@ -780,7 +780,7 @@ function create_compute_passes()
 					RAY_QUERY and
 					[[
 
-				layout(set = 0, binding = ]] .. BINDING_SCENE .. [[) uniform accelerationStructureEXT scatter_scene;
+				[vk::binding(]] .. BINDING_SCENE .. [[, 0)] RaytracingAccelerationStructure scatter_scene;
 			]] or
 					""
 				) .. COMPUTE_GLSL .. CONFORM_GLSL .. WEATHERING_GLSL .. [[
@@ -876,12 +876,12 @@ function create_compute_passes()
 					[[
 
 						if (mask_texture < 0) {
-							rayQueryEXT cover;
-							rayQueryInitializeEXT(cover, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, root + float3(0.0, 0.005, 0.0), 0.0, float3(0.0, 1.0, 0.0), proto.bounds.y * size_y);
+							RayQuery<RAY_FLAG_NONE> cover;
+							cover.TraceRayInline(scatter_scene, RAY_FLAG_FORCE_OPAQUE, 0xFF, ray_desc(root + float3(0.0, 0.005, 0.0), 0.0, float3(0.0, 1.0, 0.0), proto.bounds.y * size_y));
 
-							while (rayQueryProceedEXT(cover)) {}
+							while (cover.Proceed()) {}
 
-							if (rayQueryGetIntersectionTypeEXT(cover, true) != gl_RayQueryCommittedIntersectionNoneEXT) continue;
+							if (cover.CommittedStatus() != COMMITTED_NOTHING) continue;
 						}
 						]] or
 					""
@@ -934,7 +934,7 @@ function create_compute_passes()
 				Block = conform_block,
 				Write = write_conform_block,
 				Shader = [[
-				layout(set = 0, binding = ]] .. BINDING_SCENE .. [[) uniform accelerationStructureEXT scatter_scene;
+				[vk::binding(]] .. BINDING_SCENE .. [[, 0)] RaytracingAccelerationStructure scatter_scene;
 			]] .. COMMON_GLSL .. PROTOTYPES_GLSL .. CONFORM_GLSL .. [[
 				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] RWStructuredBuffer<mat4, Std430DataLayout> scatter_baked;
 

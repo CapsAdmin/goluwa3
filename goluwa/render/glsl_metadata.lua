@@ -670,11 +670,9 @@ local PRELUDE = [[import glsl;
 uint64_t packUint2x32(uint2 v) { return uint64_t(v.x) | (uint64_t(v.y) << 32); }
 uint2 unpackUint2x32(uint64_t v) { return uint2(uint(v), uint(v >> 32)); }
 extension matrix<float, 4, 4> { __init(matrix<float, 3, 3> m) { this = mat4(float4(m[0], 0.0), float4(m[1], 0.0), float4(m[2], 0.0), float4(0.0, 0.0, 0.0, 1.0)); } }
-#ifdef DEVICE_CLUSTER_ACCELERATION_STRUCTURE
-int rayQueryGetIntersectionClusterIdNV(rayQueryEXT q, bool committed) { return committed ? q.CommittedClusterID() : q.CandidateClusterID(); }
-#endif
-uint ray_flags_force_opacity_micromap_2_state() { spirv_asm { OpCapability RayTracingOpacityMicromapEXT; OpExtension "SPV_EXT_opacity_micromap"; }; return 1024u; }
-#define gl_RayFlagsForceOpacityMicromap2StateEXT ray_flags_force_opacity_micromap_2_state()
+// slang's RAY_FLAG_FORCE_OMM_2_STATE does not declare the capability it needs
+uint ray_flag_force_opacity_micromap_2_state() { spirv_asm { OpCapability RayTracingOpacityMicromapEXT; OpExtension "SPV_EXT_opacity_micromap"; }; return 1024u; }
+[ForceInline] RayDesc ray_desc(float3 origin, float tmin, float3 direction, float tmax) { RayDesc ray; ray.Origin = origin; ray.TMin = tmin; ray.Direction = direction; ray.TMax = tmax; return ray; }
 [ForceInline] int2 image_size<T : ITexelElement>(readonly writeonly RWTexture2D<T> image) { uint2 size; image.GetDimensions(size.x, size.y); return int2(size); }
 [ForceInline] int3 image_size<T : ITexelElement>(readonly writeonly RWTexture2DArray<T> image) { uint3 size; image.GetDimensions(size.x, size.y, size.z); return int3(size); }
 [ForceInline] int3 image_size<T : ITexelElement>(readonly writeonly RWTexture3D<T> image) { uint3 size; image.GetDimensions(size.x, size.y, size.z); return int3(size); }

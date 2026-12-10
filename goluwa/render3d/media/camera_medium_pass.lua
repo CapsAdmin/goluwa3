@@ -118,19 +118,19 @@ return RenderPass.RegisterPass{
 				for (int k = 0; k < 2; k++) {
 					float nearest = 0.0;
 					bool front = false;
-					rayQueryEXT query;
-					rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsNoneEXT, ]] .. string.format("0x%02X", scene_instances.MASK_GLASS) .. [[, probe_data.camera_position, 0.0, float3(0.0, k == 0 ? 1.0 : -1.0, 0.0), ]] .. string.format("%.1f", optical_rays.GetMaxDistance()) .. [[);
+					RayQuery<RAY_FLAG_NONE> query;
+					query.TraceRayInline(scene_tlas, RAY_FLAG_NONE, ]] .. string.format("0x%02X", scene_instances.MASK_GLASS) .. [[, ray_desc(probe_data.camera_position, 0.0, float3(0.0, k == 0 ? 1.0 : -1.0, 0.0), ]] .. string.format("%.1f", optical_rays.GetMaxDistance()) .. [[));
 
-					while (rayQueryProceedEXT(query)) {
-						ray_material material = ray_materials[scene_instance_material(uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)))];
+					while (query.Proceed()) {
+						ray_material material = ray_materials[scene_instance_material(uint(int(query.CandidateInstanceID())))];
 
 						if ((material.glass == 0 && !ray_material_has_medium(material)) || material.double_sided != 0) continue;
 
-						float t = rayQueryGetIntersectionTEXT(query, false);
+						float t = query.CandidateTriangleRayT();
 
 						if (nearest == 0.0 || t < nearest) {
 							nearest = t;
-							front = rayQueryGetIntersectionFrontFaceEXT(query, false);
+							front = query.CandidateTriangleFrontFace();
 						}
 					}
 
@@ -281,22 +281,22 @@ return RenderPass.RegisterPass{
 			uint nearest_primitive = 0u;
 			float2 nearest_barycentrics = float2(0.0);
 			ray_material body;
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsNoneEXT, ]] .. string.format("0x%02X", scene_instances.MASK_GLASS) .. [[, origin, 0.0, dir, min(distance, ]] .. string.format("%.1f", optical_rays.GetMaxDistance()) .. [[));
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(scene_tlas, RAY_FLAG_NONE, ]] .. string.format("0x%02X", scene_instances.MASK_GLASS) .. [[, ray_desc(origin, 0.0, dir, min(distance, ]] .. string.format("%.1f", optical_rays.GetMaxDistance()) .. [[)));
 
-			while (rayQueryProceedEXT(query)) {
-				ray_material material = ray_materials[scene_instance_material(uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)))];
+			while (query.Proceed()) {
+				ray_material material = ray_materials[scene_instance_material(uint(int(query.CandidateInstanceID())))];
 
 				if ((material.glass == 0 && !ray_material_has_medium(material)) || material.double_sided != 0) continue;
 
-				float t = rayQueryGetIntersectionTEXT(query, false);
+				float t = query.CandidateTriangleRayT();
 
 				if (nearest == 0.0 || t < nearest) {
 					nearest = t;
-					view.inside = rayQueryGetIntersectionFrontFaceEXT(query, false);
-					nearest_instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+					view.inside = query.CandidateTriangleFrontFace();
+					nearest_instance = uint(int(query.CandidateInstanceID()));
 					nearest_primitive = scene_query_primitive(query, false);
-					nearest_barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, false);
+					nearest_barycentrics = query.CandidateTriangleBarycentrics();
 					body = material;
 				}
 			}
@@ -343,13 +343,13 @@ return RenderPass.RegisterPass{
 
 			float3 camera_body_outside(float3 wall_pos, float3 outward, float3 exit_dir) {
 				float3 exit_pos = wall_pos + outward * (0.01 * camera_medium_data.view_scale);
-				rayQueryEXT beyond;
-				rayQueryInitializeEXT(beyond, scene_tlas, gl_RayFlagsOpaqueEXT, ]] .. string.format("0x%02X", scene_instances.MASK_SOLID) .. [[, exit_pos, 0.0, exit_dir, 2000.0);
+				RayQuery<RAY_FLAG_NONE> beyond;
+				beyond.TraceRayInline(scene_tlas, RAY_FLAG_FORCE_OPAQUE, ]] .. string.format("0x%02X", scene_instances.MASK_SOLID) .. [[, ray_desc(exit_pos, 0.0, exit_dir, 2000.0));
 
-				while (rayQueryProceedEXT(beyond)) {}
+				while (beyond.Proceed()) {}
 
-				bool hit = rayQueryGetIntersectionTypeEXT(beyond, true) != gl_RayQueryCommittedIntersectionNoneEXT;
-				float hit_t = hit ? rayQueryGetIntersectionTEXT(beyond, true) : 2000.0;
+				bool hit = beyond.CommittedStatus() != COMMITTED_NOTHING;
+				float hit_t = hit ? beyond.CommittedRayT() : 2000.0;
 				float3 target = screen_refraction_project(exit_pos + exit_dir * hit_t);
 				float screen_weight = 0.0;
 				float3 screen_seen = float3(0.0);

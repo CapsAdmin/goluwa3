@@ -722,29 +722,29 @@ function ray_materials.GetShadowRayGLSL()
 			float start = 0.0;
 
 			for (int attempt = 0; attempt < 8; attempt++) {
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene_tlas, leave_body ? gl_RayFlagsNoneEXT : gl_RayFlagsTerminateOnFirstHitEXT, ]] .. string.format("0x%02X", scene_instances.MASK_SURFACES) .. [[, origin, start, dir, dist);
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene_tlas, leave_body ? RAY_FLAG_NONE : RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, ]] .. string.format("0x%02X", scene_instances.MASK_SURFACES) .. [[, ray_desc(origin, start, dir, dist));
 
-				while (rayQueryProceedEXT(query)) {
-					uint candidate = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+				while (query.Proceed()) {
+					uint candidate = uint(int(query.CandidateInstanceID()));
 
-					if ((scene_instances[candidate].mask_lod & skip_mask) == 0u && ray_materials[scene_instance_material(candidate)].transparent == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), rayQueryGetIntersectionBarycentricsEXT(query, false))) rayQueryConfirmIntersectionEXT(query);
+					if ((scene_instances[candidate].mask_lod & skip_mask) == 0u && ray_materials[scene_instance_material(candidate)].transparent == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), query.CandidateTriangleBarycentrics())) query.CommitNonOpaqueTriangleHit();
 				}
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return true;
+				if (query.CommittedStatus() == COMMITTED_NOTHING) return true;
 
 				// a ray that starts inside the body it leaves (the facet faces away from the light, the shading normal does not) first meets that body's far side from within
-				if (leave_body && rayQueryGetIntersectionFrontFaceEXT(query, true)) {
+				if (leave_body && query.CommittedTriangleFrontFace()) {
 					leave_body = false;
-					start = rayQueryGetIntersectionTEXT(query, true) + 0.002;
+					start = query.CommittedRayT() + 0.002;
 					continue;
 				}
 
 				leave_body = false;
 
-				if ((scene_instances[uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true))].mask_lod & skip_mask) == 0u) return false;
+				if ((scene_instances[uint(int(query.CommittedInstanceID()))].mask_lod & skip_mask) == 0u) return false;
 
-				start = rayQueryGetIntersectionTEXT(query, true) + 0.002;
+				start = query.CommittedRayT() + 0.002;
 			}
 
 			return true;

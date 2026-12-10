@@ -64,10 +64,10 @@ function optical_rays.GetMediumPathGLSL(ray_queries)
 			]] .. (
 			ray_queries and
 			[[
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsOpaqueEXT, ]] .. string.format("0x%02X", scene_instances.MASK_SOLID) .. [[, origin, 0.0, dir, max_distance);
-			while (rayQueryProceedEXT(query)) {}
-			float solid = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 0.0 : rayQueryGetIntersectionTEXT(query, true);
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(scene_tlas, RAY_FLAG_FORCE_OPAQUE, ]] .. string.format("0x%02X", scene_instances.MASK_SOLID) .. [[, ray_desc(origin, 0.0, dir, max_distance));
+			while (query.Proceed()) {}
+			float solid = query.CommittedStatus() == COMMITTED_NOTHING ? 0.0 : query.CommittedRayT();
 			#ifdef OPTICAL_RAYS
 			float3 exit_normal;
 			float body = get_body_exit(origin, dir, solid > 0.0 ? solid : max_distance, exit_normal);
@@ -87,30 +87,30 @@ function optical_rays.GetMediumPathGLSL(ray_queries)
 			ray_queries and
 			[[
 			#ifdef OPTICAL_RAYS
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsOpaqueEXT, ]] .. string.format("0x%02X", scene_instances.MASK_SOLID) .. [[, origin, 0.0, dir, MEDIUM_SOLID_PATH);
-			while (rayQueryProceedEXT(query)) {}
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(scene_tlas, RAY_FLAG_FORCE_OPAQUE, ]] .. string.format("0x%02X", scene_instances.MASK_SOLID) .. [[, ray_desc(origin, 0.0, dir, MEDIUM_SOLID_PATH));
+			while (query.Proceed()) {}
 
 			float exit_path = MEDIUM_PANE_PATH;
 
-			if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
-				exit_path = rayQueryGetIntersectionTEXT(query, true);
+			if (query.CommittedStatus() != COMMITTED_NOTHING) {
+				exit_path = query.CommittedRayT();
 
-				if (!ray_material_has_medium(ray_materials[scene_instance_material(uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)))])) {
+				if (!ray_material_has_medium(ray_materials[scene_instance_material(uint(int(query.CommittedInstanceID())))])) {
 					walled = true;
 					return exit_path;
 				}
 			}
 
 			// starts short of the exit: a wall in the plane of the body's far side is at no distance from it
-			rayQueryEXT beyond;
-			rayQueryInitializeEXT(beyond, scene_tlas, gl_RayFlagsNoOpaqueEXT, ]] .. string.format("0x%02X", scene_instances.MASK_SOLID) .. [[, origin + dir * (exit_path - 0.01), 0.0, dir, MEDIUM_WALL_REACH + 0.01);
+			RayQuery<RAY_FLAG_NONE> beyond;
+			beyond.TraceRayInline(scene_tlas, RAY_FLAG_FORCE_NON_OPAQUE, ]] .. string.format("0x%02X", scene_instances.MASK_SOLID) .. [[, ray_desc(origin + dir * (exit_path - 0.01), 0.0, dir, MEDIUM_WALL_REACH + 0.01));
 
-			while (rayQueryProceedEXT(beyond)) {
-				if (!ray_material_has_medium(ray_materials[scene_instance_material(uint(rayQueryGetIntersectionInstanceCustomIndexEXT(beyond, false)))])) rayQueryConfirmIntersectionEXT(beyond);
+			while (beyond.Proceed()) {
+				if (!ray_material_has_medium(ray_materials[scene_instance_material(uint(int(beyond.CandidateInstanceID())))])) beyond.CommitNonOpaqueTriangleHit();
 			}
 
-			walled = rayQueryGetIntersectionTypeEXT(beyond, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+			walled = beyond.CommittedStatus() != COMMITTED_NOTHING;
 			return exit_path;
 			#endif
 			]] or
@@ -142,13 +142,13 @@ function optical_rays.GetGLSL()
 			if (header.x == 0 && (!through_medium || header.y == 0)) return float3(1.0);
 
 			float3 transmitted = float3(1.0);
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsCullOpaqueEXT, ]] .. string.format("0x%02X", scene_instances.MASK_GLASS) .. [[, origin, 0.0, dir, min(distance, ]] .. string.format("%.1f", max_distance:Get()) .. [[));
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(scene_tlas, RAY_FLAG_CULL_OPAQUE, ]] .. string.format("0x%02X", scene_instances.MASK_GLASS) .. [[, ray_desc(origin, 0.0, dir, min(distance, ]] .. string.format("%.1f", max_distance:Get()) .. [[)));
 
-			while (rayQueryProceedEXT(query)) {
-				uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+			while (query.Proceed()) {
+				uint instance = uint(int(query.CandidateInstanceID()));
 				ray_material material = ray_materials[scene_instance_material(instance)];
-				bool front = rayQueryGetIntersectionFrontFaceEXT(query, false);
+				bool front = query.CandidateTriangleFrontFace();
 
 				if (material.glass != 0) {
 					// the caustic photons carry this light
@@ -156,7 +156,7 @@ function optical_rays.GetGLSL()
 
 					if (material.double_sided == 0 && front) continue;
 
-					float3 through = ray_material_has_medium(material) ? get_material_medium_transmittance(material) : optical_glass_through(material, instance, scene_query_primitive(query, false), rayQueryGetIntersectionBarycentricsEXT(query, false));
+					float3 through = ray_material_has_medium(material) ? get_material_medium_transmittance(material) : optical_glass_through(material, instance, scene_query_primitive(query, false), query.CandidateTriangleBarycentrics());
 
 					transmitted *= clamp(material.glass_refraction * through + (1.0 - material.glass_refraction) * (1.0 - material.glass_covering), float3(0.0), float3(1.0));
 				} else if (through_medium && ray_material_has_medium(material)) {
@@ -182,23 +182,23 @@ function optical_rays.GetGLSL()
 			uint exit_instance = 0u;
 			uint exit_primitive = 0u;
 			float2 exit_barycentrics = float2(0.0);
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsCullBackFacingTrianglesEXT, ]] .. string.format("0x%02X", scene_instances.MASK_GLASS) .. [[, origin, 0.001, normalize(dir), max_distance);
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(scene_tlas, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, ]] .. string.format("0x%02X", scene_instances.MASK_GLASS) .. [[, ray_desc(origin, 0.001, normalize(dir), max_distance));
 
 			// committing each accepted face shortens the ray to it, or traversal hands back every face of every layer up to max_distance
-			while (rayQueryProceedEXT(query)) {
-				ray_material material = ray_materials[scene_instance_material(uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)))];
+			while (query.Proceed()) {
+				ray_material material = ray_materials[scene_instance_material(uint(int(query.CandidateInstanceID())))];
 
-				if (!rayQueryGetIntersectionFrontFaceEXT(query, false) || (material.glass == 0 && !ray_material_has_medium(material))) continue;
+				if (!query.CandidateTriangleFrontFace() || (material.glass == 0 && !ray_material_has_medium(material))) continue;
 
-				float t = rayQueryGetIntersectionTEXT(query, false);
+				float t = query.CandidateTriangleRayT();
 
 				if (exit_distance == 0.0 || t < exit_distance) {
 					exit_distance = t;
-					exit_instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+					exit_instance = uint(int(query.CandidateInstanceID()));
 					exit_primitive = scene_query_primitive(query, false);
-					exit_barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, false);
-					rayQueryConfirmIntersectionEXT(query);
+					exit_barycentrics = query.CandidateTriangleBarycentrics();
+					query.CommitNonOpaqueTriangleHit();
 				}
 			}
 

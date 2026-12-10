@@ -34,7 +34,7 @@ local SCENE_DESCRIPTOR = scene_hit.GetDescriptorSets(BINDING_HIT, "compute", VIS
 local SCENE_GLSL = VISIBILITY_RAYS and
 	[[
 	#define RADIANCE_CACHE_VISIBILITY_RAYS
-	layout(set = 0, binding = ]] .. BINDING_SCENE .. [[) uniform accelerationStructureEXT scene_tlas;
+	[vk::binding(]] .. BINDING_SCENE .. [[, 0)] RaytracingAccelerationStructure scene_tlas;
 ]] or
 	""
 local GUIDE_SHARED_GLSL = [[
@@ -327,14 +327,14 @@ local function pass_shade()
 
 					float shadow_distance = max(picked_ray[k].w - RADIANCE_CACHE_SHADOW_OFFSET, 0.0);
 					#if defined(RADIANCE_CACHE_VISIBILITY_RAYS) && RT_HIT_SHADOWS
-					rayQueryEXT query;
-					rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsTerminateOnFirstHitEXT, RADIANCE_CACHE_SCENE_MASK, P, 0.0, picked_ray[k].xyz, shadow_distance);
+					RayQuery<RAY_FLAG_NONE> query;
+					query.TraceRayInline(scene_tlas, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, RADIANCE_CACHE_SCENE_MASK, ray_desc(P, 0.0, picked_ray[k].xyz, shadow_distance));
 
-					while (rayQueryProceedEXT(query)) {
-						if (ray_materials[scene_instance_material(uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)))].glass == 0) rayQueryConfirmIntersectionEXT(query);
+					while (query.Proceed()) {
+						if (ray_materials[scene_instance_material(uint(int(query.CandidateInstanceID())))].glass == 0) query.CommitNonOpaqueTriangleHit();
 					}
 
-					bool visible = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+					bool visible = query.CommittedStatus() == COMMITTED_NOTHING;
 					#else
 					bool visible = true;
 					#endif
@@ -852,12 +852,12 @@ local function pass_probe_data()
 		Shader = common_glsl() .. [[
 			bool radiance_cache_relocation_clear(float3 from, float3 dir, float distance) {
 				#ifdef RADIANCE_CACHE_VISIBILITY_RAYS
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, RADIANCE_CACHE_VISIBILITY_MASK, from, 0.0, dir, distance);
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene_tlas, RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, RADIANCE_CACHE_VISIBILITY_MASK, ray_desc(from, 0.0, dir, distance));
 
-				while (rayQueryProceedEXT(query)) {}
+				while (query.Proceed()) {}
 
-				return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+				return query.CommittedStatus() == COMMITTED_NOTHING;
 				#else
 				return false;
 				#endif
@@ -1280,28 +1280,28 @@ local function pass_scene_debug()
 				""
 			) .. [[
 			bool debug_trace(float3 O, float3 D, out radiance_cache_debug_hit hit) {
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene_tlas, RADIANCE_CACHE_SCENE_FLAGS, RADIANCE_CACHE_SCENE_MASK, O, 0.0, D, radiance_cache_data.radiance_cache_max_distance);
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene_tlas, RADIANCE_CACHE_SCENE_FLAGS, RADIANCE_CACHE_SCENE_MASK, ray_desc(O, 0.0, D, radiance_cache_data.radiance_cache_max_distance));
 
-				while (rayQueryProceedEXT(query)) {
+				while (query.Proceed()) {
 		]] .. (
 				alpha_test and
 				[[
-					uint candidate = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+					uint candidate = uint(int(query.CandidateInstanceID()));
 
-					if (ray_materials[scene_instance_material(candidate)].refractive == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), rayQueryGetIntersectionBarycentricsEXT(query, false))) rayQueryConfirmIntersectionEXT(query);
+					if (ray_materials[scene_instance_material(candidate)].refractive == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), query.CandidateTriangleBarycentrics())) query.CommitNonOpaqueTriangleHit();
 		]] or
 				""
 			) .. [[
 				}
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
+				if (query.CommittedStatus() == COMMITTED_NOTHING) return false;
 
-				hit.distance = rayQueryGetIntersectionTEXT(query, true);
+				hit.distance = query.CommittedRayT();
 				hit.position = O + D * hit.distance;
-				hit.instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+				hit.instance = uint(int(query.CommittedInstanceID()));
 				hit.primitive = scene_query_primitive(query, true);
-				hit.origin = rayQueryGetIntersectionObjectToWorldEXT(query, true)[3];
+				hit.origin = query.CommittedObjectToWorld4x3()[3];
 				return true;
 			}
 		]]

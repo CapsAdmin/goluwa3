@@ -57,7 +57,7 @@ local function trace(tlas, cmd, rays)
 		CustomDeclarations = [[
 			[vk::binding(0, 0)] StructuredBuffer<uint, Std430DataLayout> rays;
 			[vk::binding(1, 0)] RWStructuredBuffer<uint, Std430DataLayout> results;
-			layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
+			[vk::binding(2, 0)] RaytracingAccelerationStructure scene;
 		]],
 		Shader = [[
 			void main() {
@@ -66,29 +66,29 @@ local function trace(tlas, cmd, rays)
 				float3 origin = asfloat(uint3(rays[b], rays[b + 1u], rays[b + 2u]));
 				float3 dir = asfloat(uint3(rays[b + 4u], rays[b + 5u], rays[b + 6u]));
 				bool confirm = rays[b + 10u] != 0u;
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene, rays[b + 8u], rays[b + 9u], origin, asfloat(rays[b + 3u]), dir, asfloat(rays[b + 7u]));
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene, rays[b + 8u], rays[b + 9u], ray_desc(origin, asfloat(rays[b + 3u]), dir, asfloat(rays[b + 7u])));
 
-				while (rayQueryProceedEXT(query)) {
-					if (confirm) rayQueryConfirmIntersectionEXT(query);
+				while (query.Proceed()) {
+					if (confirm) query.CommitNonOpaqueTriangleHit();
 				}
 
 				uint r = i * ]] .. RESULT_WORDS .. [[u;
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+				if (query.CommittedStatus() == COMMITTED_NOTHING) {
 					results[r] = 0u;
 					return;
 				}
 
 				results[r] = 1u;
-				results[r + 1u] = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
-				results[r + 2u] = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
-				results[r + 3u] = asuint(rayQueryGetIntersectionTEXT(query, true));
-				results[r + 4u] = rayQueryGetIntersectionFrontFaceEXT(query, true) ? 1u : 0u;
-				float2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+				results[r + 1u] = uint(int(query.CommittedInstanceID()));
+				results[r + 2u] = uint(int(query.CommittedPrimitiveIndex()));
+				results[r + 3u] = asuint(query.CommittedRayT());
+				results[r + 4u] = query.CommittedTriangleFrontFace() ? 1u : 0u;
+				float2 barycentrics = query.CommittedTriangleBarycentrics();
 				results[r + 5u] = asuint(barycentrics.x);
 				results[r + 6u] = asuint(barycentrics.y);
-				mat4x3 to_world = rayQueryGetIntersectionObjectToWorldEXT(query, true);
+				mat4x3 to_world = query.CommittedObjectToWorld4x3();
 				results[r + 7u] = asuint(to_world[0].x);
 				results[r + 8u] = asuint(to_world[0].y);
 				results[r + 9u] = asuint(to_world[0].z);

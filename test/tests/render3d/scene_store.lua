@@ -31,23 +31,23 @@ local function trace(tlas, cmd, results, origin)
 		},
 		CustomDeclarations = [[
 			[vk::binding(0, 0)] RWStructuredBuffer<uint, Std430DataLayout> results;
-			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
+			[vk::binding(1, 0)] RaytracingAccelerationStructure scene;
 		]],
 		Shader = ([[
 			void trace(int slot, float3 dir) {
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene, gl_RayFlagsOpaqueEXT, 0xFF, float3(%f, %f, %f), 0.0, dir, 100.0);
-				while (rayQueryProceedEXT(query)) {}
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene, RAY_FLAG_FORCE_OPAQUE, 0xFF, ray_desc(float3(%f, %f, %f), 0.0, dir, 100.0));
+				while (query.Proceed()) {}
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+				if (query.CommittedStatus() == COMMITTED_NOTHING) {
 					results[slot * 4] = 0u;
 					return;
 				}
 
 				results[slot * 4] = 1u;
-				results[slot * 4 + 1] = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
-				results[slot * 4 + 2] = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
-				results[slot * 4 + 3] = asuint(rayQueryGetIntersectionTEXT(query, true));
+				results[slot * 4 + 1] = uint(int(query.CommittedInstanceID()));
+				results[slot * 4 + 2] = uint(int(query.CommittedPrimitiveIndex()));
+				results[slot * 4 + 3] = asuint(query.CommittedRayT());
 			}
 
 			void main() {

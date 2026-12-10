@@ -250,14 +250,14 @@ function scene_hits.GetGLSL(block_name, shared)
 		#define SCENE_HIT_MAX_DISTANCE (]] .. block_name .. [[.hit_max_distance)
 
 		#ifdef DEVICE_OPACITY_MICROMAP
-		#define SCENE_HIT_COARSE_ALPHA gl_RayFlagsForceOpacityMicromap2StateEXT
+		#define SCENE_HIT_COARSE_ALPHA ray_flag_force_opacity_micromap_2_state()
 		#else
-		#define SCENE_HIT_COARSE_ALPHA gl_RayFlagsNoneEXT
+		#define SCENE_HIT_COARSE_ALPHA RAY_FLAG_NONE
 		#endif
 
 		static bool scene_hit_coarse_alpha = false;
 
-		#define SCENE_HIT_FLAGS (RT_HIT_ANY_HIT == 0 ? gl_RayFlagsOpaqueEXT : scene_hit_coarse_alpha ? SCENE_HIT_COARSE_ALPHA : gl_RayFlagsNoneEXT)
+		#define SCENE_HIT_FLAGS (RT_HIT_ANY_HIT == 0 ? RAY_FLAG_FORCE_OPAQUE : scene_hit_coarse_alpha ? SCENE_HIT_COARSE_ALPHA : RAY_FLAG_NONE)
 		#define SCENE_HIT_LIGHT_FULL_RADIANCE 0.02
 		#ifndef SCENE_HIT_SKY_RAYS
 		#define SCENE_HIT_SKY_RAYS 4
@@ -294,54 +294,54 @@ function scene_hits.GetGLSL(block_name, shared)
 		}
 
 		#define SCENE_HIT_PROCEED(query) \
-			while (rayQueryProceedEXT(query)) { \
-				uint candidate = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)); \
-				if (ray_materials[scene_instance_material(candidate)].transparent == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), rayQueryGetIntersectionBarycentricsEXT(query, false))) rayQueryConfirmIntersectionEXT(query); \
+			while (query.Proceed()) { \
+				uint candidate = uint(int(query.CandidateInstanceID())); \
+				if (ray_materials[scene_instance_material(candidate)].transparent == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), query.CandidateTriangleBarycentrics())) query.CommitNonOpaqueTriangleHit(); \
 			}
 
 		bool scene_hit_visible(float3 origin, float3 dir, float dist) {
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsTerminateOnFirstHitEXT | (RT_HIT_ANY_HIT != 0 ? SCENE_HIT_COARSE_ALPHA : gl_RayFlagsOpaqueEXT), SCENE_HIT_MASK, origin, 0.0, dir, dist);
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(scene_tlas, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | (RT_HIT_ANY_HIT != 0 ? SCENE_HIT_COARSE_ALPHA : RAY_FLAG_FORCE_OPAQUE), SCENE_HIT_MASK, ray_desc(origin, 0.0, dir, dist));
 
 			SCENE_HIT_PROCEED(query)
 
-			return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+			return query.CommittedStatus() == COMMITTED_NOTHING;
 		}
 
 		// whether the first surface along the ray is met from behind: the origin lies inside the scene's surfaces
 		bool scene_hit_inside(float3 origin, float3 dir, float max_distance) {
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, scene_tlas, SCENE_HIT_FLAGS, SCENE_HIT_MASK, origin, 0.0, dir, max_distance);
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(scene_tlas, SCENE_HIT_FLAGS, SCENE_HIT_MASK, ray_desc(origin, 0.0, dir, max_distance));
 
 			SCENE_HIT_PROCEED(query)
 
 			// ray queries call clockwise triangles front facing, the meshes wind their outsides counter clockwise
-			return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT && rayQueryGetIntersectionFrontFaceEXT(query, true);
+			return query.CommittedStatus() != COMMITTED_NOTHING && query.CommittedTriangleFrontFace();
 		}
 
 		float scene_hit_distance(float3 origin, float3 dir, float max_distance) {
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, scene_tlas, SCENE_HIT_FLAGS, SCENE_HIT_MASK, origin, 0.0, dir, max_distance);
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(scene_tlas, SCENE_HIT_FLAGS, SCENE_HIT_MASK, ray_desc(origin, 0.0, dir, max_distance));
 
 			SCENE_HIT_PROCEED(query)
 
-			if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return max_distance;
+			if (query.CommittedStatus() == COMMITTED_NOTHING) return max_distance;
 
-			return rayQueryGetIntersectionTEXT(query, true);
+			return query.CommittedRayT();
 		}
 
 		bool trace_scene_interval(float3 origin, float3 dir, float t_min, float t_max, out float t, out uint instance, out uint primitive, out float2 barycentrics) {
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, scene_tlas, SCENE_HIT_FLAGS, SCENE_HIT_MASK, origin, t_min, dir, t_max);
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(scene_tlas, SCENE_HIT_FLAGS, SCENE_HIT_MASK, ray_desc(origin, t_min, dir, t_max));
 
 			SCENE_HIT_PROCEED(query)
 
-			if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
+			if (query.CommittedStatus() == COMMITTED_NOTHING) return false;
 
-			t = rayQueryGetIntersectionTEXT(query, true);
-			instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+			t = query.CommittedRayT();
+			instance = uint(int(query.CommittedInstanceID()));
 			primitive = scene_query_primitive(query, true);
-			barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+			barycentrics = query.CommittedTriangleBarycentrics();
 			return true;
 		}
 

@@ -294,7 +294,10 @@ local function get_or_create_cached_module(device, glsl, type, name)
 end
 
 function ShaderModule.New(device, glsl, type, name)
-	if device.ray_query_emulated and glsl:find("uniform%s+accelerationStructureEXT") then
+	if
+		device.ray_query_emulated and
+		glsl:find("RaytracingAccelerationStructure", 1, true)
+	then
 		glsl = ray_query_emulation.Rewrite(glsl)
 	end
 

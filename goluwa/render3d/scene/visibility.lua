@@ -28,7 +28,7 @@ local function get_pipeline()
 		CustomDeclarations = [[
 			[vk::binding(0, 0)] StructuredBuffer<float4, Std430DataLayout> rays;
 			[vk::binding(1, 0)] RWStructuredBuffer<uint, Std430DataLayout> results;
-			layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
+			[vk::binding(2, 0)] RaytracingAccelerationStructure scene;
 		]],
 		Shader = [[
 			void main() {
@@ -38,15 +38,15 @@ local function get_pipeline()
 
 				float3 origin = rays[i * 2u].xyz;
 				float3 direction = rays[i * 2u + 1u].xyz;
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, 0xFF, origin, 0.0, direction, 100000.0);
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene, RAY_FLAG_NONE, 0xFF, ray_desc(origin, 0.0, direction, 100000.0));
 
-				while (rayQueryProceedEXT(query)) {}
+				while (query.Proceed()) {}
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+				if (query.CommittedStatus() == COMMITTED_NOTHING) {
 					results[i] = 0xFFFFFFFFu;
 				} else {
-					results[i] = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+					results[i] = uint(int(query.CommittedInstanceID()));
 				}
 			}
 		]],

@@ -25,14 +25,14 @@ local function trace_unconfirmed(tlas, results)
 		},
 		CustomDeclarations = [[
 			[vk::binding(0, 0)] RWStructuredBuffer<uint, Std430DataLayout> results;
-			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
+			[vk::binding(1, 0)] RaytracingAccelerationStructure scene;
 		]],
 		Shader = [[
 			void trace(int slot, float3 dir) {
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene, 0u, 0xFF, float3(0.0), 0.0, normalize(dir), 100.0);
-				while (rayQueryProceedEXT(query)) {}
-				results[slot] = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 0u : 1u;
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene, 0u, 0xFF, ray_desc(float3(0.0), 0.0, normalize(dir), 100.0));
+				while (query.Proceed()) {}
+				results[slot] = query.CommittedStatus() == COMMITTED_NOTHING ? 0u : 1u;
 			}
 
 			void main() {

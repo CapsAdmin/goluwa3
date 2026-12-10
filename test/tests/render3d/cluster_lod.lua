@@ -420,23 +420,23 @@ local function trace_hit_plane_distance()
 		DescriptorSets = descriptor_sets,
 		CustomDeclarations = [[
 			[vk::binding(0, 0)] RWStructuredBuffer<float, Std430DataLayout> results;
-			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
+			[vk::binding(1, 0)] RaytracingAccelerationStructure scene;
 		]] .. hit.GetGLSL(2),
 		Shader = [[
 			void main() {
-				rayQueryEXT query;
+				RayQuery<RAY_FLAG_NONE> query;
 				float3 dir = normalize(float3(0.1, 0.05, -1.0));
-				rayQueryInitializeEXT(query, scene, gl_RayFlagsOpaqueEXT, 0xFF, float3(0.0), 0.0, dir, 100.0);
-				while (rayQueryProceedEXT(query)) {}
+				query.TraceRayInline(scene, RAY_FLAG_FORCE_OPAQUE, 0xFF, ray_desc(float3(0.0), 0.0, dir, 100.0));
+				while (query.Proceed()) {}
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+				if (query.CommittedStatus() == COMMITTED_NOTHING) {
 					results[0] = 0.0;
 					return;
 				}
 
-				uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+				uint instance = uint(int(query.CommittedInstanceID()));
 				scene_triangle tri = scene_hit_tri(instance, scene_query_primitive(query, true));
-				float t = rayQueryGetIntersectionTEXT(query, true);
+				float t = query.CommittedRayT();
 				results[0] = 1.0;
 				results[1] = abs(dot(dir * t - tri.v0, tri.normal));
 				results[2] = t;

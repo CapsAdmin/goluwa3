@@ -48,7 +48,7 @@ do
 end
 
 function hit.GetSceneGLSL(name, tlas_binding)
-	return "layout(set = 0, binding = " .. tlas_binding .. ") uniform accelerationStructureEXT " .. name .. ";\n"
+	return "[vk::binding(" .. tlas_binding .. ", 0)] RaytracingAccelerationStructure " .. name .. ";\n"
 end
 
 function hit.GetQueryGLSL()
@@ -57,11 +57,11 @@ function hit.GetQueryGLSL()
 		uint scene_cluster_base(int id) {
 			return id == gl_ClusterIDNoneNV ? 0u : uint(id);
 		}
-		#define scene_query_primitive(q, committed) (uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, committed)) + scene_cluster_base(rayQueryGetIntersectionClusterIdNV(q, committed)))
+		#define scene_query_primitive(q, committed) (uint(int((committed ? q.CommittedPrimitiveIndex() : q.CandidatePrimitiveIndex()))) + scene_cluster_base((committed ? q.CommittedClusterID() : q.CandidateClusterID())))
 		#define scene_shader_primitive() (uint(PrimitiveIndex()) + scene_cluster_base(gl_ClusterIDNV))
 		#define scene_hit_object_primitive(h) (h.GetPrimitiveIndex() + scene_cluster_base(h.GetClusterID()))
 		#else
-		#define scene_query_primitive(q, committed) uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, committed))
+		#define scene_query_primitive(q, committed) uint(int((committed ? q.CommittedPrimitiveIndex() : q.CandidatePrimitiveIndex())))
 		#define scene_shader_primitive() uint(PrimitiveIndex())
 		#define scene_hit_object_primitive(h) h.GetPrimitiveIndex()
 		#endif
@@ -77,21 +77,21 @@ function hit.GetEscapeGLSL(tlas_name)
 		#define SCENE_ESCAPE_TESSELLATION
 		#ifdef DEVICE_CLUSTER_ACCELERATION_STRUCTURE
 		float3 scene_escape_tessellation(float3 origin, float3 side, float reach) {
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, %s, gl_RayFlagsOpaqueEXT, 0x%02X, origin, 0.0, side, reach);
-			while (rayQueryProceedEXT(query)) {}
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(%s, RAY_FLAG_FORCE_OPAQUE, 0x%02X, ray_desc(origin, 0.0, side, reach));
+			while (query.Proceed()) {}
 
-			if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT || !rayQueryGetIntersectionFrontFaceEXT(query, true)) return origin;
+			if (query.CommittedStatus() == COMMITTED_NOTHING || !query.CommittedTriangleFrontFace()) return origin;
 
-			int cluster = rayQueryGetIntersectionClusterIdNV(query, true);
+			int cluster = query.CommittedClusterID();
 			bool approximate = cluster != gl_ClusterIDNoneNV && (uint(cluster) & 0x80000000u) != 0u;
 			#ifdef SCENE_INSTANCE_DATA
-			approximate = approximate || (scene_instance_flags(uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true))) & %du) != 0u;
+			approximate = approximate || (scene_instance_flags(uint(int(query.CommittedInstanceID()))) & %du) != 0u;
 			#endif
 
 			if (!approximate) return origin;
 
-			return origin + side * (rayQueryGetIntersectionTEXT(query, true) + 0.0005);
+			return origin + side * (query.CommittedRayT() + 0.0005);
 		}
 		#else
 		float3 scene_escape_tessellation(float3 origin, float3 side, float reach) {
@@ -335,7 +335,7 @@ function hit.GetTraceGLSL(tlas_name, skip_mask)
 		string.format(
 			[[
 				if ((scene_instances[hit.instance].mask_lod & 0x%02Xu) != 0u) {
-					start = rayQueryGetIntersectionTEXT(query, true) + 0.002;
+					start = query.CommittedRayT() + 0.002;
 					continue;
 				}
 			]],
@@ -357,18 +357,18 @@ function hit.GetTraceGLSL(tlas_name, skip_mask)
 			float start = t_min;
 
 			for (int attempt = 0; attempt < 8; attempt++) {
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, ]] .. tlas_name .. [[, gl_RayFlagsOpaqueEXT, ]] .. solid .. [[, origin, start, dir, t_max);
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(]] .. tlas_name .. [[, RAY_FLAG_FORCE_OPAQUE, ]] .. solid .. [[, ray_desc(origin, start, dir, t_max));
 
-				while (rayQueryProceedEXT(query)) {}
+				while (query.Proceed()) {}
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
+				if (query.CommittedStatus() == COMMITTED_NOTHING) return false;
 
-				hit.instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+				hit.instance = uint(int(query.CommittedInstanceID()));
 				]] .. skip .. [[
 				hit.primitive = scene_query_primitive(query, true);
 				scene_triangle tri = scene_hit_tri(hit.instance, hit.primitive);
-				hit.distance = rayQueryGetIntersectionTEXT(query, true);
+				hit.distance = query.CommittedRayT();
 				hit.position = origin + dir * hit.distance;
 				hit.emissive = tri.emissive;
 				hit.normal = dot(tri.normal, dir) > 0.0 ? -tri.normal : tri.normal;
@@ -388,10 +388,10 @@ function hit.GetOccludedGLSL(tlas_name, skip_mask)
 	local skip_occluded = skip_mask and
 		string.format(
 			[[
-				uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+				uint instance = uint(int(query.CommittedInstanceID()));
 
 				if ((scene_instances[instance].mask_lod & 0x%02Xu) != 0u) {
-					start = rayQueryGetIntersectionTEXT(query, true) + 0.002;
+					start = query.CommittedRayT() + 0.002;
 					continue;
 				}
 			]],
@@ -399,19 +399,19 @@ function hit.GetOccludedGLSL(tlas_name, skip_mask)
 		) or
 		""
 	local occluded_flags = skip_mask and
-		"gl_RayFlagsOpaqueEXT" or
-		"gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT"
+		"RAY_FLAG_FORCE_OPAQUE" or
+		"RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH"
 	return [[
 		bool scene_occluded(float3 origin, float3 dir, float t_min, float t_max) {
 			float start = t_min;
 
 			for (int attempt = 0; attempt < 8; attempt++) {
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, ]] .. tlas_name .. [[, ]] .. occluded_flags .. [[, ]] .. solid .. [[, origin, start, dir, t_max);
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(]] .. tlas_name .. [[, ]] .. occluded_flags .. [[, ]] .. solid .. [[, ray_desc(origin, start, dir, t_max));
 
-				while (rayQueryProceedEXT(query)) {}
+				while (query.Proceed()) {}
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
+				if (query.CommittedStatus() == COMMITTED_NOTHING) return false;
 
 				]] .. skip_occluded .. [[
 				return true;

@@ -188,16 +188,16 @@ local TRACE_GLSL = [[
 		front_face = false;
 
 		for (int k = 0; k < 4; k++) {
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, snow_tlas, flags, mask, origin, tmin, dir, tmax);
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(snow_tlas, flags, mask, ray_desc(origin, tmin, dir, tmax));
 
-			while (rayQueryProceedEXT(query)) {}
+			while (query.Proceed()) {}
 
-			if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
+			if (query.CommittedStatus() == COMMITTED_NOTHING) return false;
 
-			t = rayQueryGetIntersectionTEXT(query, true);
-			front_face = rayQueryGetIntersectionFrontFaceEXT(query, true);
-			uint id = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+			t = query.CommittedRayT();
+			front_face = query.CommittedTriangleFrontFace();
+			uint id = uint(int(query.CommittedInstanceID()));
 
 			if ((SnowInstances(volume.instances).w[id * ]] .. ffi.sizeof(instances.InstanceData) / 4 .. [[u + ]] .. ffi.offsetof(instances.InstanceData, "flags") / 4 .. [[u] & ]] .. instances.FLAG_MOVING .. [[u) == 0u) return true;
 
@@ -229,7 +229,7 @@ local function new_pipeline(name, local_size, shader, traces, presses)
 		CustomDeclarations = (
 				traces and
 				[[
-			layout(set = 0, binding = 0) uniform accelerationStructureEXT snow_tlas;
+			[vk::binding(0, 0)] RaytracingAccelerationStructure snow_tlas;
 			#define SOLID_MASK ]] .. instances.MASK_GI_SOLID .. [[u
 			#define VEGETATION_MASK ]] .. instances.MASK_SEE_THROUGH .. [[u
 			]] or
@@ -265,7 +265,7 @@ local function get_pipelines()
 				float2 xz = (float2(volume.origin.xz + column) + 0.5) * volume.cell;
 				float t;
 				bool front;
-				bool hit = snow_trace(gl_RayFlagsOpaqueEXT, SOLID_MASK, unshear(float3(xz.x, volume.top, xz.y)), 0.0, -volume.sky.xyz, 1e5, t, front);
+				bool hit = snow_trace(RAY_FLAG_FORCE_OPAQUE, SOLID_MASK, unshear(float3(xz.x, volume.top, xz.y)), 0.0, -volume.sky.xyz, 1e5, t, front);
 				uint i = uint(column.y * N + column.x);
 				SnowColumns columns = SnowColumns(volume.columns);
 				columns.c[i].surface[0] = hit ? volume.top - t * volume.sky.y : -1e9;
@@ -384,7 +384,7 @@ local function get_pipelines()
 				for (int i = 0; i < SPREAD_RAYS; i++) {
 					float angle = float(i) * 2.3999632 + turn;
 					float3 dir = normalize(sky + (across * cos(angle) + along * sin(angle)) * volume.spread * sqrt((float(i) + 0.5) / float(SPREAD_RAYS)));
-					if (!snow_trace(gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, SOLID_MASK, point, 1e-3, dir, (volume.top - point.y) / dir.y, hit_t, front)) sky_share += 1.0 / float(SPREAD_RAYS);
+					if (!snow_trace(RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, SOLID_MASK, point, 1e-3, dir, (volume.top - point.y) / dir.y, hit_t, front)) sky_share += 1.0 / float(SPREAD_RAYS);
 				}
 
 				if (sky_share <= 0.0) return 0.0;
@@ -395,7 +395,7 @@ local function get_pipelines()
 				float t = max(skip, buried / sky.y);
 
 				for (int k = 0; k < EXPOSURE_CROSSINGS && t < reach && open > 0.02; k++) {
-					if (!snow_trace(gl_RayFlagsOpaqueEXT, VEGETATION_MASK, point, t, sky, reach, hit_t, front)) break;
+					if (!snow_trace(RAY_FLAG_FORCE_OPAQUE, VEGETATION_MASK, point, t, sky, reach, hit_t, front)) break;
 
 					open *= 1.0 - volume.catch;
 					t = hit_t + skip;
@@ -459,7 +459,7 @@ local function get_pipelines()
 					float t;
 					bool front_face;
 
-					if (!snow_trace(gl_RayFlagsOpaqueEXT, VEGETATION_MASK, unshear(float3(xz.x, y_world, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y, t, front_face)) break;
+					if (!snow_trace(RAY_FLAG_FORCE_OPAQUE, VEGETATION_MASK, unshear(float3(xz.x, y_world, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y, t, front_face)) break;
 
 					float hit = y_world - t * volume.sky.y;
 					int y = int(floor(hit / volume.cell)) - volume.origin.y;
@@ -494,7 +494,7 @@ local function get_pipelines()
 					float t;
 					bool front_face;
 
-					if (!snow_trace(gl_RayFlagsOpaqueEXT, SOLID_MASK, unshear(float3(xz.x, y_from, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y, t, front_face)) break;
+					if (!snow_trace(RAY_FLAG_FORCE_OPAQUE, SOLID_MASK, unshear(float3(xz.x, y_from, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y, t, front_face)) break;
 
 					float hit = y_from - t * volume.sky.y;
 					// the scene is wound clockwise, so a ray entering a solid hits what ray queries call its back face

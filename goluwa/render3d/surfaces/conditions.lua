@@ -544,21 +544,21 @@ local function get_sim_glsl()
 			P = float3(0.0);
 			N = float3(0.0, 1.0, 0.0);
 			instance = 0u;
-			rayQueryEXT q;
-			rayQueryInitializeEXT(q, sim_tlas, gl_RayFlagsNoOpaqueEXT, SIM_MASK, origin, 0.0, dir, reach);
+			RayQuery<RAY_FLAG_NONE> q;
+			q.TraceRayInline(sim_tlas, RAY_FLAG_FORCE_NON_OPAQUE, SIM_MASK, ray_desc(origin, 0.0, dir, reach));
 
-			while (rayQueryProceedEXT(q)) {
-				if (rayQueryGetIntersectionTypeEXT(q, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+			while (q.Proceed()) {
+				if (q.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE) continue;
 
-				uint id = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, false));
+				uint id = uint(int(q.CandidateInstanceID()));
 
-				if (scene_hit_exists(id, scene_query_primitive(q, false)) && scene_instances[id].dynamic < 0.5) rayQueryConfirmIntersectionEXT(q);
+				if (scene_hit_exists(id, scene_query_primitive(q, false)) && scene_instances[id].dynamic < 0.5) q.CommitNonOpaqueTriangleHit();
 			}
 
-			if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
+			if (q.CommittedStatus() == COMMITTED_NOTHING) return false;
 
-			instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true));
-			P = origin + dir * rayQueryGetIntersectionTEXT(q, true);
+			instance = uint(int(q.CommittedInstanceID()));
+			P = origin + dir * q.CommittedRayT();
 			N = scene_hit_tri(instance, scene_query_primitive(q, true)).normal;
 
 			if (dot(N, dir) > 0.0) N = -N;

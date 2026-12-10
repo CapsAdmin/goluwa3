@@ -456,116 +456,103 @@ bool rq_Proceed(inout rq_query q) {
 	return false;
 }
 
-void rq_ConfirmIntersection(inout rq_query q) {
-	q.committed = true;
-	q.committed_t = q.candidate_t;
-	q.committed_barycentrics = q.candidate_barycentrics;
-	q.committed_instance = q.candidate_instance;
-	q.committed_primitive = q.candidate_primitive;
-	q.committed_front = q.candidate_front;
+extension rq_query {
+	[mutating] void TraceRayInline(uint64_t scene, uint flags, uint mask, RayDesc ray) {
+		rq_Initialize(this, scene, flags, mask, ray.Origin, ray.TMin, ray.Direction, ray.TMax);
+	}
 
-	if ((q.flags & rq_flags_TerminateOnFirstHit) != 0u) q.done = true;
-}
+	[mutating] bool Proceed() {
+		return rq_Proceed(this);
+	}
 
-void rq_Terminate(inout rq_query q) {
-	q.done = true;
-}
+	[mutating] void CommitNonOpaqueTriangleHit() {
+		committed = true;
+		committed_t = candidate_t;
+		committed_barycentrics = candidate_barycentrics;
+		committed_instance = candidate_instance;
+		committed_primitive = candidate_primitive;
+		committed_front = candidate_front;
 
-uint rq_GetIntersectionType(rq_query q, bool committed) {
-	if (committed) return q.committed ? rq_CommittedIntersectionTriangle : rq_CommittedIntersectionNone;
+		if ((flags & rq_flags_TerminateOnFirstHit) != 0u) done = true;
+	}
 
-	return rq_CandidateIntersectionTriangle;
-}
+	[mutating] void Abort() {
+		done = true;
+	}
 
-float rq_GetIntersectionT(rq_query q, bool committed) {
-	return committed ? q.committed_t : q.candidate_t;
-}
+	uint CommittedStatus() {
+		return committed ? rq_CommittedIntersectionTriangle : rq_CommittedIntersectionNone;
+	}
 
-float2 rq_GetIntersectionBarycentrics(rq_query q, bool committed) {
-	return committed ? q.committed_barycentrics : q.candidate_barycentrics;
-}
+	uint CandidateType() {
+		return rq_CandidateIntersectionTriangle;
+	}
 
-bool rq_GetIntersectionFrontFace(rq_query q, bool committed) {
-	return committed ? q.committed_front : q.candidate_front;
-}
+	float CommittedRayT() {
+		return committed_t;
+	}
 
-int rq_GetIntersectionInstanceId(rq_query q, bool committed) {
-	return int(committed ? q.committed_instance : q.candidate_instance);
-}
+	float CandidateTriangleRayT() {
+		return candidate_t;
+	}
 
-int rq_GetIntersectionInstanceCustomIndex(rq_query q, bool committed) {
-	return int(rq_tlas_ref(q.tlas).instances[committed ? q.committed_instance : q.candidate_instance].custom_and_mask & 0xFFFFFFu);
-}
+	float2 CommittedTriangleBarycentrics() {
+		return committed_barycentrics;
+	}
 
-uint rq_GetIntersectionInstanceShaderBindingTableRecordOffset(rq_query q, bool committed) {
-	return rq_tlas_ref(q.tlas).instances[committed ? q.committed_instance : q.candidate_instance].flags & 0xFFFFFFu;
-}
+	float2 CandidateTriangleBarycentrics() {
+		return candidate_barycentrics;
+	}
 
-int rq_GetIntersectionPrimitiveIndex(rq_query q, bool committed) {
-	return int(committed ? q.committed_primitive : q.candidate_primitive);
-}
+	bool CommittedTriangleFrontFace() {
+		return committed_front;
+	}
 
-int rq_GetIntersectionGeometryIndex(rq_query q, bool committed) {
-	return 0;
-}
+	bool CandidateTriangleFrontFace() {
+		return candidate_front;
+	}
 
-bool rq_GetIntersectionCandidateAABBOpaque(rq_query q) {
-	return false;
-}
+	uint CommittedInstanceIndex() {
+		return committed_instance;
+	}
 
-mat4x3 rq_GetIntersectionObjectToWorld(rq_query q, bool committed) {
-	rq_instance inst = rq_tlas_ref(q.tlas).instances[committed ? q.committed_instance : q.candidate_instance];
-	return mat4x3(
-		inst.m[0], inst.m[4], inst.m[8],
-		inst.m[1], inst.m[5], inst.m[9],
-		inst.m[2], inst.m[6], inst.m[10],
-		inst.m[3], inst.m[7], inst.m[11]
-	);
-}
+	uint CandidateInstanceIndex() {
+		return candidate_instance;
+	}
 
-mat4x3 rq_GetIntersectionWorldToObject(rq_query q, bool committed) {
-	float inv[12] = rq_tlas_ref(q.tlas).instances[committed ? q.committed_instance : q.candidate_instance].inverse;
-	return mat4x3(
-		inv[0], inv[4], inv[8],
-		inv[1], inv[5], inv[9],
-		inv[2], inv[6], inv[10],
-		inv[3], inv[7], inv[11]
-	);
-}
+	uint CommittedInstanceID() {
+		return rq_tlas_ref(tlas).instances[committed_instance].custom_and_mask & 0xFFFFFFu;
+	}
 
-float3 rq_GetIntersectionObjectRayOrigin(rq_query q, bool committed) {
-	return rq_GetIntersectionWorldToObject(q, committed) * float4(q.origin, 1.0);
-}
+	uint CandidateInstanceID() {
+		return rq_tlas_ref(tlas).instances[candidate_instance].custom_and_mask & 0xFFFFFFu;
+	}
 
-float3 rq_GetIntersectionObjectRayDirection(rq_query q, bool committed) {
-	return rq_GetIntersectionWorldToObject(q, committed) * float4(q.direction, 0.0);
-}
+	uint CommittedPrimitiveIndex() {
+		return committed_primitive;
+	}
 
-float rq_GetRayTMin(rq_query q) {
-	return q.tmin;
-}
+	uint CandidatePrimitiveIndex() {
+		return candidate_primitive;
+	}
 
-uint rq_GetRayFlags(rq_query q) {
-	return q.flags;
-}
-
-float3 rq_GetWorldRayOrigin(rq_query q) {
-	return q.origin;
-}
-
-float3 rq_GetWorldRayDirection(rq_query q) {
-	return q.direction;
+	float4x3 CommittedObjectToWorld4x3() {
+		rq_instance inst = rq_tlas_ref(tlas).instances[committed_instance];
+		return float4x3(
+			float3(inst.m[0], inst.m[4], inst.m[8]),
+			float3(inst.m[1], inst.m[5], inst.m[9]),
+			float3(inst.m[2], inst.m[6], inst.m[10]),
+			float3(inst.m[3], inst.m[7], inst.m[11])
+		);
+	}
 }
 ]]
 
 function ray_query_emulation.Rewrite(glsl)
-	glsl = glsl:gsub("layout%s*%(%s*set%s*=%s*(%d+)%s*,%s*binding%s*=%s*(%d+)%s*%)%s*uniform%s+accelerationStructureEXT%s+([%w_]+)%s*;", function(set, binding, name)
+	glsl = glsl:gsub("%[vk::binding%((%d+), (%d+)%)%]%s*RaytracingAccelerationStructure%s+([%w_]+)%s*;", function(binding, set, name)
 		return "[vk::binding(" .. binding .. ", " .. set .. ")] StructuredBuffer<uint64_t> rq_scene_" .. name .. ";\n#define " .. name .. " rq_scene_" .. name .. "[0]\n"
 	end)
-	glsl = glsl:gsub("%f[%w_]rayQueryEXT%f[^%w_]", "rq_query")
-	glsl = glsl:gsub("%f[%w_]rayQuery(%w+)EXT%f[^%w_]", "rq_%1")
-	glsl = glsl:gsub("%f[%w_]gl_RayFlags(%w+)EXT%f[^%w_]", "rq_flags_%1")
-	glsl = glsl:gsub("%f[%w_]gl_RayQuery(%w+)EXT%f[^%w_]", "rq_%1")
+	glsl = glsl:gsub("%f[%w_]RayQuery%b<>", "rq_query")
 	local import_end = select(2, glsl:find("import glsl;[^\n]*\n"))
 	assert(import_end, "ray query emulation needs an import glsl line")
 	return glsl:sub(1, import_end) .. ray_query_emulation.PRELUDE .. glsl:sub(import_end + 1)

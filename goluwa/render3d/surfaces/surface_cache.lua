@@ -572,7 +572,7 @@ local function build_pipeline()
 			return block
 		end,
 		CustomDeclarations = [[
-			layout(set = 0, binding = 0) uniform accelerationStructureEXT surface_cache_tlas;
+			[vk::binding(0, 0)] RaytracingAccelerationStructure surface_cache_tlas;
 		]],
 		Shader = get_common_glsl() .. [[
 			#define MASK ]] .. string.format("0x%02Xu", instances.MASK_GI_SOLID) .. [[
@@ -587,19 +587,19 @@ local function build_pipeline()
 			// distance to the first hit within reach, or reach; hit_age is how long what it hit has stood there (its
 			// weathering age)
 			float trace(float3 origin, float3 dir, float reach) {
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, surface_cache_tlas, gl_RayFlagsOpaqueEXT, MASK, origin, 0.0, dir, reach);
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(surface_cache_tlas, RAY_FLAG_FORCE_OPAQUE, MASK, ray_desc(origin, 0.0, dir, reach));
 
-				while (rayQueryProceedEXT(query)) {}
+				while (query.Proceed()) {}
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+				if (query.CommittedStatus() == COMMITTED_NOTHING) {
 					hit_age = 0.0;
 					return reach;
 				}
 
-				uint id = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+				uint id = uint(int(query.CommittedInstanceID()));
 				hit_age = compute.age >= 0.0 ? min(compute.age, 1.0) : clamp(SurfaceCacheInstanceData(compute.data).f[id * ]] .. DATA_STRIDE .. [[u + ]] .. DATA_WEATHERING .. [[u], 0.0, 1.0);
-				return rayQueryGetIntersectionTEXT(query, true);
+				return query.CommittedRayT();
 			}
 
 			]] .. table.concat(declarations, "\n") .. [[

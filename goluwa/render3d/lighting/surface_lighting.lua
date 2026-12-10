@@ -291,17 +291,17 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 			float start = 0.0;
 
 			for (int attempt = 0; attempt < 2; attempt++) {
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene_tlas, leave_body ? gl_RayFlagsOpaqueEXT : gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, ]] .. string.format("0x%02X", scene_instances.MASK_SOLID) .. [[, origin, start, dir, distance);
-				while (rayQueryProceedEXT(query)) {}
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene_tlas, leave_body ? RAY_FLAG_FORCE_OPAQUE : RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, ]] .. string.format("0x%02X", scene_instances.MASK_SOLID) .. [[, ray_desc(origin, start, dir, distance));
+				while (query.Proceed()) {}
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return 1.0;
+				if (query.CommittedStatus() == COMMITTED_NOTHING) return 1.0;
 
 				// see ray_shadow_visible: a ray that starts inside the body it leaves first meets that body's far side from within
-				if (!leave_body || !rayQueryGetIntersectionFrontFaceEXT(query, true)) return 0.0;
+				if (!leave_body || !query.CommittedTriangleFrontFace()) return 0.0;
 
 				leave_body = false;
-				start = rayQueryGetIntersectionTEXT(query, true) + 0.002;
+				start = query.CommittedRayT() + 0.002;
 			}
 
 			return 0.0;

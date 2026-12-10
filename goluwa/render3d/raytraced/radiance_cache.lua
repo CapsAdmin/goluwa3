@@ -1163,14 +1163,14 @@ function radiance_cache.GetCommonGLSL()
 			// a ray query with a nan or zero direction is undefined
 			if (!(len > 1e-4)) return 0.0;
 
-			rayQueryEXT query;
-			rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT | (radiance_cache_data.radiance_cache_visibility_front_faces_only != 0 ? gl_RayFlagsCullBackFacingTrianglesEXT : 0u), RADIANCE_CACHE_VISIBILITY_MASK, origin, 0.0, to_probe_ray / len, len);
+			RayQuery<RAY_FLAG_NONE> query;
+			query.TraceRayInline(scene_tlas, RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | (radiance_cache_data.radiance_cache_visibility_front_faces_only != 0 ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : 0u), RADIANCE_CACHE_VISIBILITY_MASK, ray_desc(origin, 0.0, to_probe_ray / len, len));
 
-			while (rayQueryProceedEXT(query)) {}
+			while (query.Proceed()) {}
 
-			if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return 2.0;
+			if (query.CommittedStatus() == COMMITTED_NOTHING) return 2.0;
 
-			return rayQueryGetIntersectionTEXT(query, true) / len;
+			return query.CommittedRayT() / len;
 			#else
 			return 2.0;
 			#endif
@@ -1942,12 +1942,12 @@ struct Payload
 radiance_cache.SCENE_FLAGS_GLSL = radiance_cache.ALPHA_TEST and
 	[[
 #ifdef DEVICE_OPACITY_MICROMAP
-#define RADIANCE_CACHE_SCENE_FLAGS gl_RayFlagsForceOpacityMicromap2StateEXT
+#define RADIANCE_CACHE_SCENE_FLAGS ray_flag_force_opacity_micromap_2_state()
 #else
 #define RADIANCE_CACHE_SCENE_FLAGS 0u
 #endif
 ]] or
-	"#define RADIANCE_CACHE_SCENE_FLAGS gl_RayFlagsOpaqueEXT\n"
+	"#define RADIANCE_CACHE_SCENE_FLAGS RAY_FLAG_FORCE_OPAQUE\n"
 local raygen_glsl = [[
 ]] .. radiance_cache.SCENE_FLAGS_GLSL .. radiance_cache.GetDefinesGLSL() .. [[
 
@@ -1971,7 +1971,7 @@ struct Params
 };
 [vk::binding(0, 0)] ConstantBuffer<Params, Std140DataLayout> params;
 [vk::binding(1, 0)] RWStructuredBuffer<uint4, Std430DataLayout> hits;
-layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
+[vk::binding(2, 0)] RaytracingAccelerationStructure scene;
 [vk::binding(3, 0)] Sampler2D probe_data;
 static Payload payload;
 
@@ -2009,7 +2009,7 @@ void main()
 
     float3 origin = (current ? data.xyz : float3(world)) * params.cascades[c].w;
     uint index = uint(probe + RADIANCE_CACHE_P * RADIANCE_CACHE_P * RADIANCE_CACHE_P * c) * uint(RADIANCE_CACHE_RAY_STRIDE) + ray;
-    const uint shadow_flags = RADIANCE_CACHE_SCENE_FLAGS | gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT;
+    const uint shadow_flags = RADIANCE_CACHE_SCENE_FLAGS | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;
 
     if (ray >= RADIANCE_CACHE_RAYS) {
         uint4 result = uint4(asuint(-1.0), 0u, 0u, 0u);

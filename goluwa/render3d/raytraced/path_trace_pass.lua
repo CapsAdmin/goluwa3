@@ -80,24 +80,24 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 			}
 
 			#define PT_PROCEED(query) \
-				while (rayQueryProceedEXT(query)) { \
-					uint candidate = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)); \
+				while (query.Proceed()) { \
+					uint candidate = uint(int(query.CandidateInstanceID())); \
 					ray_material candidate_material = ray_materials[scene_instance_material(candidate)]; \
-					if ((lighting_data.pt_caustics != 0 && candidate_material.caustic != 0) || (candidate_material.transparent == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), rayQueryGetIntersectionBarycentricsEXT(query, false)))) rayQueryConfirmIntersectionEXT(query); \
+					if ((lighting_data.pt_caustics != 0 && candidate_material.caustic != 0) || (candidate_material.transparent == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), query.CandidateTriangleBarycentrics()))) query.CommitNonOpaqueTriangleHit(); \
 				}
 
 			bool pt_trace(float3 origin, float3 dir, out float t, out uint instance, out uint primitive, out float2 barycentrics) {
-				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsNoneEXT, PT_MASK, origin, 0.0, dir, lighting_data.hit_max_distance);
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene_tlas, RAY_FLAG_NONE, PT_MASK, ray_desc(origin, 0.0, dir, lighting_data.hit_max_distance));
 
 				PT_PROCEED(query)
 
-				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
+				if (query.CommittedStatus() == COMMITTED_NOTHING) return false;
 
-				t = rayQueryGetIntersectionTEXT(query, true);
-				instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+				t = query.CommittedRayT();
+				instance = uint(int(query.CommittedInstanceID()));
 				primitive = scene_query_primitive(query, true);
-				barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+				barycentrics = query.CommittedTriangleBarycentrics();
 				return true;
 			}
 
