@@ -1167,7 +1167,7 @@ function META:OnUpdate(dt)
 			self:AddDonorClips(animator.skeleton)
 			self:UpdatePlayer(animator, pose, dt)
 			local character = self.character
-			local head = biped.GetBone(rig, "head", self.look_head)
+			local head = biped.GetNearestBone(rig, "head", self.look_head)
 			local scale = character_scale.Get(character)
 			local look = LOOK_HEAD
 			look.x, look.y, look.z = head.m30 * scale, head.m31 * scale, head.m32 * scale

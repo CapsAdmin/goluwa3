@@ -410,6 +410,22 @@ function biped.GetBone(rig, name, out)
 	return matrix
 end
 
+do
+	local parents = {}
+
+	for _, entry in ipairs(biped.Bones) do
+		parents[entry[1]] = entry[2]
+	end
+
+	function biped.GetNearestBone(rig, name, out)
+		while not biped.HasBone(rig, name) do
+			name = parents[name]
+		end
+
+		return biped.GetBone(rig, name, out)
+	end
+end
+
 function biped.ToRigFrame(rig, name, matrix)
 	local frame = rig_profiles.Get(rig.skeleton).Frames[name]
 
