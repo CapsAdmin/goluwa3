@@ -1057,7 +1057,7 @@ function M.poll(entries, timeout)
 	local results = {}
 
 	for i = 0, #entries - 1 do
-		local events = POLL.flags_to_table(pfd[i].revents, bit.bor)
+		local events = POLL.flags_to_table(pfd[i].revents)
 
 		if next(events) ~= nil then
 			results[#results + 1] = {
