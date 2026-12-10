@@ -254,6 +254,9 @@ function META:__newindex(key, value)
 end
 
 function META:InvalidateGeometry()
+-- colliders delegate missing keys to their body; without this a collected collider would run the body's OnRemove
+function META:OnRemove() end
+
 	self.CollisionLocalPoints = nil
 	self.SupportLocalPoints = nil
 	self.Shape:OnBodyGeometryChanged(self)
