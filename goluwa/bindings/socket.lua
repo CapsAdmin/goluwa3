@@ -1402,7 +1402,7 @@ do
 			if ffi.os == "Windows" then
 				return val[0]
 			else
-				return val.tv_usec / 1000
+				return tonumber(val.tv_sec) * 1000 + tonumber(val.tv_usec) / 1000
 			end
 		else
 			return val[0]
