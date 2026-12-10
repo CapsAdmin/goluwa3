@@ -1119,6 +1119,8 @@ do
 		local sockaddr_in_ptr = ffi.typeof("$*", sockaddr_in)
 
 		function meta:get_ip()
+			if not self.addrinfo then return nil, "freed" end
+
 			if self.addrinfo.ai_addr == nil then return nil end
 
 			local str = ffi.new("char[256]")
@@ -1136,6 +1138,8 @@ do
 		local sockaddr_in6_ptr = ffi.typeof("$*", sockaddr_in6)
 
 		function meta:get_port()
+			if not self.addrinfo then return nil, "freed" end
+
 			if self.addrinfo.ai_addr == nil then return nil end
 
 			if self.family == "inet" then
@@ -1191,7 +1195,11 @@ do
 	end
 
 	function M.find_first_address_info(host, service, flags, family, socket_type, protocol)
-		if type(host) == "table" and host.addrinfo then return host end
+		if type(host) == "table" then
+			if not host.addrinfo then return nil, "freed" end
+
+			return host
+		end
 
 		service = tostring(service)
 		family = family or "inet"
@@ -1605,6 +1613,8 @@ do
 
 	function meta:send(data, flags, addr)
 		if not self.fd then return nil, "closed", errno.EBADF end
+
+		if addr and not addr.addrinfo then return nil, "freed" end
 
 		flags = flags or default_flags
 
