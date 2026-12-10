@@ -1165,7 +1165,7 @@ local function pass_probe_debug()
 				float best = depth <= 0.0 ? 1e9 : length(get_world_pos(in_uv, depth) - O);
 				float radius = spacing * 0.12;
 				float exposure = get_pre_exposure() * ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[;
-				float3 inv = 1.0 / (D + float3(equal(D, float3(0.0))) * 1e-7);
+				float3 inv = 1.0 / (D + float3((D == float3(0.0))) * 1e-7);
 				float3 box_min = float3(radiance_cache_volume_base(c) - 1) * spacing;
 				float3 box_max = float3(radiance_cache_volume_base(c) + radiance_cache_volume_size(c)) * spacing;
 				float3 ta = (box_min - O) * inv;

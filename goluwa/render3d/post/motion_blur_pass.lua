@@ -179,7 +179,7 @@ return RenderPass.RegisterPass{
 				int2 local_id = int2(workgroup_thread_id.xy);
 				int2 first = tile * TILE;
 				// the scaled image rounds its size, so the last row and column of tiles take the remaining pixels
-				int2 last = select(equal(tile, tiles - 1), size, min(first + TILE, size));
+				int2 last = select((tile == tiles - 1), size, min(first + TILE, size));
 				float2 best = float2(0.0);
 
 				for (int y = first.y + local_id.y; y < last.y; y += TILE) {

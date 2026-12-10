@@ -8,15 +8,12 @@ return {
 		assets = {
 			["windows-x64"] = {
 				library = {file = "slang-compiler-windows-x64.dll"},
-				glsl_module = {file = "slang-glsl-module.dll"},
 			},
 			["linux-x64"] = {
 				library = {file = "libslang-compiler-linux-x64.so"},
-				glsl_module = {file = "libslang-glsl-module-2026.23.1.so"},
 			},
 			["macos-arm64"] = {
 				library = {file = "libslang-compiler-macos-arm64.dylib"},
-				glsl_module = {file = "libslang-glsl-module-2026.23.1.dylib"},
 			},
 		},
 	},

@@ -695,7 +695,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 	float restir_history_plane_distance(int2 q, int2 size, float4 plane, out float4 g) {
 		int2 gsize = texture_size(TEXTURE(restir_data.depth_tex), 0);
 		g = fetch_texel(TEXTURE(restir_data.history_geometry_tex), q, 0);
-		return abs(dot(plane.xyz, restir_previous_view_ray((float2(q) + 0.5) / float2(size) + (size == gsize ? -restir_data.jitter_shift : restir_data.jitter / float2(gsize))) * g.w) - plane.w);
+		return abs(dot(plane.xyz, restir_previous_view_ray((float2(q) + 0.5) / float2(size) + (all(size == gsize) ? -restir_data.jitter_shift : restir_data.jitter / float2(gsize))) * g.w) - plane.w);
 	}
 
 	// G is the geometric normal: a normal map makes neighbouring pixels of one surface look like different ones
@@ -751,7 +751,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		if (prev_depth <= 1e-5) return false;
 
 		plane = restir_history_plane(G, restir_previous_view_ray(prev_uv) * prev_depth);
-		prev_uv += (size == gsize ? restir_data.jitter_shift : float2(0.0)) + (float2(pos) + 0.5) / float2(size) - uv;
+		prev_uv += (all(size == gsize) ? restir_data.jitter_shift : float2(0.0)) + (float2(pos) + 0.5) / float2(size) - uv;
 
 		if (any((prev_uv < float2(0.0))) || any((prev_uv > float2(1.0)))) return false;
 
@@ -3007,7 +3007,7 @@ local function pass_accumulate()
 					if (all((q >= int2(0))) && all((q < size))) {
 						int2 gsize = texture_size(TEXTURE(restir_data.depth_tex), 0);
 						float4 g = fetch_texel(TEXTURE(restir_data.history_geometry_tex), q, 0);
-						float3 previous_point = restir_previous_view_ray((float2(q) + 0.5) / float2(size) + (size == gsize ? -restir_data.jitter_shift : restir_data.jitter / float2(gsize))) * g.w;
+						float3 previous_point = restir_previous_view_ray((float2(q) + 0.5) / float2(size) + (all(size == gsize) ? -restir_data.jitter_shift : restir_data.jitter / float2(gsize))) * g.w;
 
 						if (g.w > 0.0 && distance(previous_point, (mul(float4(P, 1.0), restir_data.prev_view)).xyz) <= tolerance) {
 							base = q;

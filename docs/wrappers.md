@@ -15,12 +15,13 @@ They let scripts written for those engines run here, in `addons/love/*` and `add
 - Never modify a love2d game's or garrysmod script's source. Fix issues in the wrapper itself, and do not add script- or game-specific workarounds.
 - The glua wrapper uses garrysmod's lua source as-is and only implements what garrysmod defines in C. Never redefine something like `Color` that garrysmod's lua already defines.
 - If the engine lacks core functionality the wrapper's engine assumes (alpha blending in render2d, say), add it to the engine if it is generally useful, then write the wrapper on top of it.
+- Love shaders are GLSL; the engine's are Slang. `addons/love/lua/libraries/graphics/shader.lua` gives them `LOVE_GLSL`, a prelude with GLSL's type names, `mix`, `fract`, `mod`, two argument `atan`, `texture`/`texelFetch`/`textureSize`, and `*` overloads for a matrix times a vector. A matrix times a matrix cannot be overloaded (Slang's `*` multiplies matrices per component), so it is not GLSL's product in love shaders.
 
 # Windows under wine
 
 The Windows code path is mostly untested on real Windows; wine is the only check available on Linux.
 
-- Use a real MSVC LuaJIT build (`luajit.exe` + `lua51.dll`); a mingw build lacks some CRT functions. If the downloader fails under wine, put the slang-compiler and slang-glsl-module dlls in `storage/bin/libslang/` by hand. Run from the repo root: `WINEDEBUG=-all wine /path/to/luajit.exe glw --2d --background --exit-on-error --one-frame lua "print(1)"`.
+- Use a real MSVC LuaJIT build (`luajit.exe` + `lua51.dll`); a mingw build lacks some CRT functions. If the downloader fails under wine, put the slang-compiler dll in `storage/bin/libslang/` by hand. Run from the repo root: `WINEDEBUG=-all wine /path/to/luajit.exe glw --2d --background --exit-on-error --one-frame lua "print(1)"`.
 - LuaJIT raises Lua errors as SEH exceptions, and a vectored handler would be a Lua callback into the main state, so `crash_trace` only uses `SetUnhandledExceptionFilter` on Windows.
 - Do not serialise worker threads with a process-wide mutex (nested threads deadlock); concurrent lua states are fine.
 - `process.setenv` must also call `_putenv_s` (`os.getenv` reads the CRT environment). Child process command lines need MSVCRT quoting; tests that spawn children use `process.get_executable_path()`, not `luajit`/`sh`/`ls`.

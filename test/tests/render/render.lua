@@ -28,7 +28,6 @@ T.Test3D("Graphics render multiple outputs", function()
 			{
 				type = "vertex",
 				code = [[
-					import glsl;
 					void main() {
 						float2 uv = float2((vertex_id << 1) & 2, vertex_id & 2);
 						clip_position = float4(uv * 2.0 - 1.0, 0.0, 1.0);
@@ -38,7 +37,6 @@ T.Test3D("Graphics render multiple outputs", function()
 			{
 				type = "fragment",
 				code = [[
-					import glsl;
 					[vk::location(0)] out float4 out1;
 					[vk::location(1)] out float4 out2;
 					[vk::location(2)] out float4 out3;

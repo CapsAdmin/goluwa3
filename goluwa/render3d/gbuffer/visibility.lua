@@ -705,7 +705,7 @@ do
 						uint mask = 0u;
 
 						for (int j = i; j < 4; j++) {
-							if (merge ? all(equal(ids[j].xy, ids[i].xy)) : all(equal(ids[j], ids[i]))) mask |= 1u << j;
+							if (merge ? all((ids[j].xy == ids[i].xy)) : all((ids[j] == ids[i]))) mask |= 1u << j;
 						}
 
 						used |= mask;

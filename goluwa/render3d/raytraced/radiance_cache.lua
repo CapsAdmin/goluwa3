@@ -1284,7 +1284,7 @@ function radiance_cache.GetCommonGLSL()
 
 				if (any((world < volume_min)) || any((world > volume_max))) continue;
 
-				float3 kernel = smooth_blend ? select(equal(offset, int3(2)), above, select(equal(offset, int3(1)), middle, below)) : lerp(1.0 - alpha, alpha, float3(offset));
+				float3 kernel = smooth_blend ? select((offset == int3(2)), above, select((offset == int3(1)), middle, below)) : lerp(1.0 - alpha, alpha, float3(offset));
 				int3 slot;
 				float3 probe_position;
 				float w = radiance_cache_probe_weight(c, world, kernel.x * kernel.y * kernel.z, P, N, biased, spacing, slot, probe_position);

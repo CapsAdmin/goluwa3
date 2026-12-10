@@ -19,7 +19,6 @@ manifest_ref() {
 
 luajit_ref="$(manifest_ref luajit)"
 slang_ref="$(manifest_ref slang)"
-slang_version="${slang_ref#v}"
 toolchain="$(echo "$ndk"/toolchains/llvm/prebuilt/*)"
 build_tools="$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)"
 platform="$(ls -d "$sdk"/platforms/android-* | sort -V | tail -1)"
@@ -90,12 +89,11 @@ for abi in $abis; do
 			-DSLANG_ENABLE_SLANGI=OFF -DSLANG_ENABLE_SLANGRT=OFF -DSLANG_ENABLE_REPLAYER=OFF -DSLANG_ENABLE_SLANG_PROXY=OFF \
 			-DSLANG_ENABLE_CUDA=OFF -DSLANG_ENABLE_OPTIX=OFF -DSLANG_ENABLE_NVAPI=OFF -DSLANG_ENABLE_AFTERMATH=OFF \
 			-DSLANG_ENABLE_XLIB=OFF -DSLANG_ENABLE_RELEASE_DEBUG_INFO=OFF -DSLANG_INSTALL_USER_SKILLS=OFF
-		cmake --build "$abi_out/slang" --target slang slang-glsl-module
+		cmake --build "$abi_out/slang" --target slang
 		cp -L "$(find "$abi_out/slang" -name 'libslang-compiler.so*' | head -1)" "$abi_out/libslang-compiler.so"
-		cp -L "$(find "$abi_out/slang" -name "libslang-glsl-module-$slang_version.so" | head -1)" "$abi_out/libslang-glsl-module-$slang_version.so"
 	fi
 
-	for library in libslang-compiler "libslang-glsl-module-$slang_version"; do
+	for library in libslang-compiler; do
 		"$toolchain/bin/llvm-strip" --strip-unneeded -o "$out/stage/lib/$abi/$library.so" "$abi_out/$library.so"
 	done
 done

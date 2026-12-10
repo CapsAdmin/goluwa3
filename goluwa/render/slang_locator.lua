@@ -5,7 +5,7 @@ local slang = import("goluwa/bindings/slang.lua")
 local bin_download = import("goluwa/bin_download.lua")
 local android = import("goluwa/bindings/android.lua")
 local locator = {}
-local SMOKE_SOURCE = "import glsl;\n[numthreads(1, 1, 1)] void main() {}\n"
+local SMOKE_SOURCE = "[numthreads(1, 1, 1)] void main() {}\n"
 local SPIRV_MAGIC = 0x07230203
 local shared_library_extension = jit.os == "Windows" and ".dll" or jit.os == "OSX" and ".dylib" or ".so"
 local shared_library_pattern = jit.os == "Windows" and
@@ -17,7 +17,7 @@ local platform = bin_download.platform
 local manifest = import("goluwa/bin_manifest.lua").slang
 locator.asset = manifest.assets[platform]
 locator.download_url = locator.asset and
-	manifest.release .. "{" .. locator.asset.library.file .. "," .. locator.asset.glsl_module.file .. "}" or
+	manifest.release .. locator.asset.library.file or
 	"(no prebuilt binary is published for " .. platform .. ")"
 
 function locator.GetDirectory()
@@ -93,7 +93,7 @@ function locator.Prompt(reason)
 	if not bin_download.GetTerminal() then
 		error(
 			string.format(
-				"slang was not found (%s)\n" .. "Put the slang-compiler and slang-glsl-module shared libraries in %s\n" .. "or get them from %s",
+				"slang was not found (%s)\n" .. "Put the slang-compiler shared library in %s\n" .. "or get it from %s",
 				reason,
 				locator.GetDirectory(),
 				locator.download_url
@@ -127,7 +127,7 @@ function locator.Prompt(reason)
 			end
 		elseif key == "2" then
 			logn(
-				"Copy the slang-compiler and slang-glsl-module shared libraries (" .. shared_library_extension .. ") into"
+				"Copy the slang-compiler shared library (" .. shared_library_extension .. ") into"
 			)
 			logn("  " .. locator.GetDirectory())
 			logn("it can be downloaded from " .. locator.download_url)

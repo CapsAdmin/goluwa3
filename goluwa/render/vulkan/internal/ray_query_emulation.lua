@@ -553,9 +553,7 @@ function ray_query_emulation.Rewrite(glsl)
 		return "[vk::binding(" .. binding .. ", " .. set .. ")] StructuredBuffer<uint64_t> rq_scene_" .. name .. ";\n#define " .. name .. " rq_scene_" .. name .. "[0]\n"
 	end)
 	glsl = glsl:gsub("%f[%w_]RayQuery%b<>", "rq_query")
-	local import_end = select(2, glsl:find("import glsl;[^\n]*\n"))
-	assert(import_end, "ray query emulation needs an import glsl line")
-	return glsl:sub(1, import_end) .. ray_query_emulation.PRELUDE .. glsl:sub(import_end + 1)
+	return ray_query_emulation.PRELUDE .. glsl
 end
 
 return ray_query_emulation

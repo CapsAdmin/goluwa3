@@ -609,7 +609,7 @@ local reconstruct_pass = {
 
 			int2 trace_size = texture_size(TEXTURE(reconstruct_data.trace_tex), 0);
 			int2 trace_id = min(pixel / 2, trace_size - 1);
-			bool traced = all(equal(pixel & 1, reconstruct_data.trace_offset));
+			bool traced = all((pixel & 1 == reconstruct_data.trace_offset));
 			float scene = cloud_scene_distance(pixel);
 			float4 low = float4(1e30);
 			float4 high = float4(-1e30);

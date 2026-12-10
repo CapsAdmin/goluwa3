@@ -355,7 +355,7 @@ local function build_field_pipeline()
 
 						if (any_solid(world * 2)) {
 							v = SOLID;
-						} else if (compute.coarse != 0ul && (any(equal(h, int3(0))) || any(equal(h, int3(N - 1))))) {
+						} else if (compute.coarse != 0ul && (any((h == int3(0))) || any((h == int3(N - 1))))) {
 							// the border has no neighbours outside, it starts from the coarser level's distance
 							int3 ch = (world >> 1) - int3(compute.coarse_x, compute.coarse_y, compute.coarse_z);
 
@@ -948,7 +948,7 @@ function air_grid.GetGLSL(block_name)
 		float air_grid_segment(float3 a, float3 n, float3 b, bool march);
 
 		bool air_grid_reference(float3 a, float3 n, float3 v, float reach, out int level, out int d, out float3 p) {
-			float3 first = v != float3(0.0) ? v : n;
+			float3 first = any(v != float3(0.0)) ? v : n;
 			float first_reach = any(v != float3(0.0)) ? reach : 1e30;
 
 			for (level = 0; level < AIR_GRID_LEVELS; level++) {
@@ -1191,8 +1191,8 @@ function air_grid.GetGLSL(block_name)
 				int3 step_dir = int3(sign(d));
 				float3 inv = 1.0 / max(abs(d), float3(1e-9));
 				float3 t_max = (step(0.0, d) * (float3(c) + 1.0 - pa) + step(d, float3(0.0)) * (pa - float3(c))) * inv;
-				t_max = select(equal(step_dir, int3(0)), float3(1e30), t_max);
-				float3 t_delta = select(equal(step_dir, int3(0)), float3(1e30), inv);
+				t_max = select((step_dir == int3(0)), float3(1e30), t_max);
+				float3 t_delta = select((step_dir == int3(0)), float3(1e30), inv);
 				int count = abs(end_cell.x - c.x) + abs(end_cell.y - c.y) + abs(end_cell.z - c.z);
 				int3 brick = int3(-2147483647);
 				int slot = -1;

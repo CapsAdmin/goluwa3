@@ -128,7 +128,7 @@ local function run_calibration_scene()
 		shader_stages = {
 			{
 				type = "compute",
-				code = "import glsl;\n/*\n" .. table.concat(lines, "\n") .. "\n*/\nvoid main() {}\n",
+				code = "/*\n" .. table.concat(lines, "\n") .. "\n*/\nvoid main() {}\n",
 				descriptor_sets = {},
 			},
 		},

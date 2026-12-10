@@ -685,7 +685,7 @@ local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
 		float2 uv = (float2(p) + 0.5) / float2(size);
 		Entry game = load_game_mv(uv);
 		Entry of = sample_of_field(uv);
-		float2 disocclusion = float2(equal(clamp(TEXTURE(fi.disocclusion_tex).SampleLevel(uv, 0.0).xy, 0.0, 1.0), float2(1.0)));
+		float2 disocclusion = float2((clamp(TEXTURE(fi.disocclusion_tex).SampleLevel(uv, 0.0).xy, 0.0, 1.0) == float2(1.0)));
 		float4 previous = sample_source(false, uv + game.mv);
 		float4 current = sample_source(true, uv - game.mv);
 		disocclusion.x *= float(!game.pos_outside);

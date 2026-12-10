@@ -413,8 +413,8 @@ do
 
 		if ray_generation then
 			ray_tracing = {
-				closesthit = "import glsl;\nstruct RayGenerationPayload { int value; };\nvoid main(inout RayGenerationPayload payload, BuiltInTriangleIntersectionAttributes attributes) {}\n",
-				miss = "import glsl;\nstruct RayGenerationPayload { int value; };\nvoid main(inout RayGenerationPayload payload) {}\n",
+				closesthit = "struct RayGenerationPayload { int value; };\nvoid main(inout RayGenerationPayload payload, BuiltInTriangleIntersectionAttributes attributes) {}\n",
+				miss = "struct RayGenerationPayload { int value; };\nvoid main(inout RayGenerationPayload payload) {}\n",
 				anyhit = ray_generation.anyhit and
 					shader_header .. (
 						config.CustomDeclarations or

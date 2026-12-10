@@ -97,28 +97,24 @@ jobs:
             -DSLANG_ENABLE_AFTERMATH=OFF -DSLANG_ENABLE_XLIB=OFF -DSLANG_EXCLUDE_DAWN=ON -DSLANG_EXCLUDE_TINT=ON \
             -DSLANG_ENABLE_RELEASE_DEBUG_INFO=OFF -DSLANG_INSTALL_USER_SKILLS=OFF \
             "${platform_flags[@]}"
-          cmake --build slang/build --target slang slang-glsl-module
+          cmake --build slang/build --target slang
 
       - name: collect libraries
         shell: bash
         run: |
           mkdir out
-          version="${SLANG_REF#v}"
           case "${{ runner.os }}" in
             Windows)
               cp "$(find slang/build -name slang-compiler.dll | head -1)" out/slang-compiler-${{ matrix.platform }}.dll
-              cp "$(find slang/build -name slang-glsl-module.dll | head -1)" out/slang-glsl-module.dll
               ;;
             Linux)
               cp -L "$(find slang/build -name 'libslang-compiler.so*' | head -1)" out/libslang-compiler-${{ matrix.platform }}.so
-              cp -L "$(find slang/build -name "libslang-glsl-module-$version.so" | head -1)" out/libslang-glsl-module-$version.so
               ;;
             macOS)
               cp -L "$(find slang/build -name 'libslang-compiler*.dylib' | head -1)" out/libslang-compiler-${{ matrix.platform }}.dylib
-              cp -L "$(find slang/build -name "libslang-glsl-module-$version.dylib" | head -1)" out/libslang-glsl-module-$version.dylib
               ;;
           esac
-          test "$(ls out | wc -l)" = 2
+          test "$(ls out | wc -l)" = 1
           cp slang/LICENSE out/slang-LICENSE.txt
 
       - name: show dependencies
@@ -164,7 +160,7 @@ jobs:
           gh release create "slang-$SLANG_REF" *slang-*.so *slang-*.dll *slang-*.dylib slang-LICENSE.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "slang $SLANG_REF" \
-            --notes "Slang $SLANG_REF built from https://github.com/shader-slang/slang at tag $SLANG_REF by build-binaries.yml, unmodified: the slang-compiler shared library and the slang-glsl-module it loads from its own directory, without LLVM, glslang or the graphics layers. Apache-2.0 WITH LLVM-exception and others, see slang-LICENSE.txt. Hashes are pinned in goluwa/bin_manifest.lua." \
+            --notes "Slang $SLANG_REF built from https://github.com/shader-slang/slang at tag $SLANG_REF by build-binaries.yml, unmodified: the slang-compiler shared library, without LLVM, glslang or the graphics layers. Apache-2.0 WITH LLVM-exception and others, see slang-LICENSE.txt. Hashes are pinned in goluwa/bin_manifest.lua." \
             --prerelease
 
   luajit:

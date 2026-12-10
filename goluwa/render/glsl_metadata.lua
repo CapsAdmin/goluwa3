@@ -665,8 +665,7 @@ local function build_device_defines(device)
 		)
 end
 
--- what slang's glsl module lacks, for every shader that is written against it
-local PRELUDE = [[import glsl;
+local PRELUDE = [[
 uint64_t packUint2x32(uint2 v) { return uint64_t(v.x) | (uint64_t(v.y) << 32); }
 uint2 unpackUint2x32(uint64_t v) { return uint2(uint(v), uint(v >> 32)); }
 extension matrix<float, 4, 4> { __init(matrix<float, 3, 3> m) { this = float4x4(float4(m[0], 0.0), float4(m[1], 0.0), float4(m[2], 0.0), float4(0.0, 0.0, 0.0, 1.0)); } }

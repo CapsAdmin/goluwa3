@@ -110,7 +110,7 @@ return RenderPass.RegisterPass{
 						}
 
 						if (hit) {
-							float3 n = axis < 0 ? -dir : -float3(equal(int3(axis), int3(0, 1, 2))) * float3(step_dir);
+							float3 n = axis < 0 ? -dir : -float3((int3(axis) == int3(0, 1, 2))) * float3(step_dir);
 							float3 hit_pos = origin + dir * t;
 							float3 f = frac(hit_pos / cs);
 							float3 edge = min(f, 1.0 - f);

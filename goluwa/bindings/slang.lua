@@ -78,7 +78,6 @@ function mod.Initialize(slang_lib)
 	}]])
 	desc.structure_size = ffi.sizeof(desc)
 	desc.min_language_version = 2025
-	desc.enable_glsl = true
 	local session_box = ffi.new("SlangGlobalSession *[1]")
 	assert(
 		slang_lib.slang_createGlobalSession2(desc, session_box) >= 0,
@@ -154,6 +153,7 @@ function mod.compile(source, shader_type, capabilities)
 		capability_ids[capability] = capability_ids[capability] or lib.spFindCapability(global_session, capability)
 		lib.spAddTargetCapability(request, target, capability_ids[capability])
 	end
+
 	-- slang names layouts by its own row/column convention, which is transposed relative to spir-v: this emits ColMajor like glsl
 	lib.spSetMatrixLayoutMode(request, SLANG_MATRIX_LAYOUT_ROW_MAJOR)
 	lib.spSetOptimizationLevel(request, SLANG_OPTIMIZATION_LEVEL_NONE)

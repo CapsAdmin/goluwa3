@@ -5,6 +5,50 @@ local system = import("goluwa/system.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 local shared = import("addons/love/lua/libraries/graphics/shared.lua")
+-- love shaders are written in glsl: its names in slang, and its matrix times vector (a matrix times a matrix stays per component)
+local LOVE_GLSL = [[
+typealias vec2 = float2; typealias vec3 = float3; typealias vec4 = float4;
+typealias ivec2 = int2; typealias ivec3 = int3; typealias ivec4 = int4;
+typealias uvec2 = uint2; typealias uvec3 = uint3; typealias uvec4 = uint4;
+typealias bvec2 = bool2; typealias bvec3 = bool3; typealias bvec4 = bool4;
+typealias mat2 = float2x2; typealias mat3 = float3x3; typealias mat4 = float4x4;
+#define __VERSION__ 450
+[ForceInline] float2 operator*(float2x2 m, float2 v) { return mul(v, m); }
+[ForceInline] float3 operator*(float3x3 m, float3 v) { return mul(v, m); }
+[ForceInline] float4 operator*(float4x4 m, float4 v) { return mul(v, m); }
+[ForceInline] float2 operator*(float2 v, float2x2 m) { return mul(m, v); }
+[ForceInline] float3 operator*(float3 v, float3x3 m) { return mul(m, v); }
+[ForceInline] float4 operator*(float4 v, float4x4 m) { return mul(m, v); }
+[ForceInline] float mix(float a, float b, float t) { return lerp(a, b, t); }
+[ForceInline] float fract(float x) { return frac(x); }
+[ForceInline] float mod(float x, float y) { return floored_mod(x, y); }
+[ForceInline] float atan(float y, float x) { return atan2(y, x); }
+[ForceInline] float inversesqrt(float x) { return rsqrt(x); }
+[ForceInline] float2 mix(float2 a, float2 b, float2 t) { return lerp(a, b, t); }
+[ForceInline] float2 fract(float2 x) { return frac(x); }
+[ForceInline] float2 mod(float2 x, float2 y) { return floored_mod(x, y); }
+[ForceInline] float2 atan(float2 y, float2 x) { return atan2(y, x); }
+[ForceInline] float2 inversesqrt(float2 x) { return rsqrt(x); }
+[ForceInline] float3 mix(float3 a, float3 b, float3 t) { return lerp(a, b, t); }
+[ForceInline] float3 fract(float3 x) { return frac(x); }
+[ForceInline] float3 mod(float3 x, float3 y) { return floored_mod(x, y); }
+[ForceInline] float3 atan(float3 y, float3 x) { return atan2(y, x); }
+[ForceInline] float3 inversesqrt(float3 x) { return rsqrt(x); }
+[ForceInline] float4 mix(float4 a, float4 b, float4 t) { return lerp(a, b, t); }
+[ForceInline] float4 fract(float4 x) { return frac(x); }
+[ForceInline] float4 mod(float4 x, float4 y) { return floored_mod(x, y); }
+[ForceInline] float4 atan(float4 y, float4 x) { return atan2(y, x); }
+[ForceInline] float4 inversesqrt(float4 x) { return rsqrt(x); }
+[ForceInline] float2 mix(float2 a, float2 b, float t) { return lerp(a, b, float2(t)); }
+[ForceInline] float2 mod(float2 x, float y) { return floored_mod(x, y); }
+[ForceInline] float3 mix(float3 a, float3 b, float t) { return lerp(a, b, float3(t)); }
+[ForceInline] float3 mod(float3 x, float y) { return floored_mod(x, y); }
+[ForceInline] float4 mix(float4 a, float4 b, float t) { return lerp(a, b, float4(t)); }
+[ForceInline] float4 mod(float4 x, float y) { return floored_mod(x, y); }
+[ForceInline] float4 texture(Sampler2D s, float2 uv) { return sample_texture(s, uv); }
+[ForceInline] float4 texelFetch(Sampler2D s, int2 p, int lod) { return fetch_texel(s, p, lod); }
+[ForceInline] int2 textureSize(Sampler2D s, int lod) { return texture_size(s, lod); }
+]]
 local love_srgb_helper = [[
 float3 love_srgb_to_linear(float3 c) {
 	float3 low = c / 12.92;
@@ -617,7 +661,7 @@ local function build_fragment_pipeline(obj, source)
 					Block = block,
 				},
 			},
-			CustomDeclarations = love_srgb_helper .. table.concat(defines, "\n") .. [[
+			CustomDeclarations = LOVE_GLSL .. love_srgb_helper .. table.concat(defines, "\n") .. [[
 
 					float4 love_texel(int tex, float2 coords) {
 						if (tex < 0) return float4(0.0);
@@ -766,6 +810,7 @@ local function build_vertex_fragment_pipeline(obj, source)
 			},
 			Bindings = build_shader_vertex_bindings(attributes),
 			Outputs = outputs,
+			CustomDeclarations = LOVE_GLSL .. "#define number float\n#define extern\n",
 			Shader = append_generated_stage(
 				cleaned_vertex,
 				[[
@@ -801,7 +846,7 @@ local function build_vertex_fragment_pipeline(obj, source)
 					Block = user_block,
 				},
 			},
-			CustomDeclarations = love_srgb_helper .. [[
+			CustomDeclarations = LOVE_GLSL .. love_srgb_helper .. [[
 					#define number float
 					#define Image int
 					#define extern
