@@ -1,11 +1,11 @@
 # Shaders
 
-Shaders are Slang compiled by `goluwa/bindings/slang.lua` (located by `render/slang_locator.lua`, cached by `render/vulkan/internal/shader_module.lua`). The pipelines stitch them together from Lua strings. Code is written in Slang with GLSL names: every shader starts with `import glsl;` (the pipeline header, or `glsl_metadata.PRELUDE` for hand built ones), which provides `vec3`, `texelFetch`, `imageStore`, `gl_GlobalInvocationID`, `rayQueryEXT` and so on. `PRELUDE` also adds what the glsl module lacks (`packUint2x32`, `mat4(mat3)`, cluster ids, the opacity micromap ray flag).
+Shaders are Slang compiled by `goluwa/bindings/slang.lua` (located by `render/slang_locator.lua`, cached by `render/vulkan/internal/shader_module.lua`). The pipelines stitch them together from Lua strings. Code is Slang and uses Slang names (`float3`, `lerp`, `frac`, `asuint`, `ddx`, `select`). Every shader still starts with `import glsl;` (the pipeline header, or `glsl_metadata.PRELUDE` for hand built ones) for what has not moved over yet: `texelFetch`, `imageStore`, `gl_GlobalInvocationID`, `rayQueryEXT`, `mod`, matrices (`mat4`, `m * v`), `equal`, atomics and barriers. Config blocks and attributes still name types the GLSL way (`"vec3"`); generators turn them into Slang names with `glsl_metadata.slang_type`. `PRELUDE` also adds what the glsl module lacks (`packUint2x32`, `mat4(mat3)`, cluster ids, the opacity micromap ray flag).
 
 ## Declarations
 
 - Attributes use single brackets, `[vk::binding(b, set)]`: `]]` ends a Lua long string.
-- Globals that are not resources must be `static` (`static const float K = 1.0;`, `static vec2 in_uv;`). A global without it becomes a member of an implicit uniform buffer; the binding refuses such shaders and names the variables.
+- Globals that are not resources must be `static` (`static const float K = 1.0;`, `static float2 in_uv;`). A global without it becomes a member of an implicit uniform buffer; the binding refuses such shaders and names the variables.
 - Workgroup size is `[numthreads(x, y, z)]` on `main`; the compute pipeline adds it from `LocalSize`. Quad derivatives in compute are `[DerivativeGroupQuad]`.
 - In a compute shader the glsl module's `texture()` samples mip 0 even under `[DerivativeGroupQuad]`; use the sampler's `Sample` there (the visibility resolve maps `texture` to it).
 - Shared memory is `groupshared`.
@@ -20,6 +20,7 @@ Shaders are Slang compiled by `goluwa/bindings/slang.lua` (located by `render/sl
 - Slang drops inputs a shader never reads and outputs it never writes. The graphics pipeline skips vertex attributes the vertex shader does not consume, and the generated vertex `main` writes zero to every declared output first.
 - An entry point parameter makes Slang renumber all global inputs and outputs, ignoring their `layout(location)`. Things that need a parameter (dual source `[vk::index(1)]`, `pervertex`, `SV_DepthLessEqual`) get a generated `main` that wraps the user's (renamed) `main`; for `pervertex` every input becomes a parameter.
 - A self referential macro (`#define draw pc.draw`) is expanded again when it is the argument of another macro, so generated aliases point at differently named members.
+- While `import glsl` is active, `==` and `!=` on vectors return one bool (GLSL meaning), so `equal`/`notEqual` stay until it is gone. `mix` with a bool blend is `select(cond, b, a)`.
 - A matrix built from one scalar fills every element: `mat4(1.0)` is all ones, not the identity. Write the identity out with columns.
 - Slang's matrix layout names are transposed relative to SPIR-V: the binding asks for row major to get GLSL's `ColMajor`.
 - `#line 1 <id>` makes errors report `<id>` as the file; `slang.ParseError` reads the first error's file, line and message.
