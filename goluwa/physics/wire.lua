@@ -22,29 +22,23 @@ wire.Channel = ffi.typeof([[
 	}
 ]])
 wire.DispatchCallback = ffi.typeof("int (*)(void *)")
-wire.COLLISION_EVENTS = {"OnCollisionEnter", "OnCollisionStay", "OnCollisionExit"}
-wire.CollisionRecord = ffi.typeof(
+-- events of a step travel as ffi records; a hit inside one is resolved to entities, bodies and mesh primitives by the main state
+wire.HitRecord = ffi.typeof(
 	[[
 	struct {
-		uint8_t what;
-		uint8_t has_hit;
-		uint8_t hit_front_face;
-		int32_t owner;
-		int32_t other_entity;
-		int32_t self_body;
-		int32_t other_body;
-		float overlap;
+		uint8_t present;
+		uint8_t front_face;
+		int32_t entity;
+		int32_t body;
+		int32_t collider;
+		int32_t mesh_entry;
+		int32_t triangle_index;
+		float distance;
+		float fraction;
+		$ position;
+		$ point;
 		$ normal;
-		int32_t hit_entity;
-		int32_t hit_body;
-		int32_t hit_collider;
-		int32_t hit_mesh_entry;
-		int32_t hit_triangle_index;
-		float hit_distance;
-		float hit_fraction;
-		$ hit_position;
-		$ hit_normal;
-		$ hit_face_normal;
+		$ face_normal;
 	}
 ]],
 	Vec3,
@@ -52,8 +46,49 @@ wire.CollisionRecord = ffi.typeof(
 	Vec3,
 	Vec3
 )
+wire.COLLISION_EVENTS = {"OnCollisionEnter", "OnCollisionStay", "OnCollisionExit"}
+wire.CollisionRecord = ffi.typeof(
+	[[
+	struct {
+		uint8_t what;
+		int32_t owner;
+		int32_t other_entity;
+		int32_t self_body;
+		int32_t other_body;
+		float overlap;
+		$ normal;
+		$ hit;
+	}
+]],
+	Vec3,
+	wire.HitRecord
+)
 wire.CollisionRecordArray = ffi.typeof("$[?]", wire.CollisionRecord)
 wire.CollisionRecordPointer = ffi.typeof("$ *", wire.CollisionRecord)
+wire.IMPACT, wire.CONTACT = 1, 2
+wire.EventRecord = ffi.typeof(
+	[[
+	struct {
+		uint8_t kind;
+		int32_t entity_a;
+		int32_t entity_b;
+		int32_t body_a;
+		int32_t body_b;
+		int32_t roller;
+		float speed;
+		float slip;
+		float roll;
+		$ normal;
+		$ position;
+		$ hit;
+	}
+]],
+	Vec3,
+	Vec3,
+	wire.HitRecord
+)
+wire.EventRecordArray = ffi.typeof("$[?]", wire.EventRecord)
+wire.EventRecordPointer = ffi.typeof("$ *", wire.EventRecord)
 
 function wire.PackVec3(v)
 	return {_w = "vec3", v.x, v.y, v.z}

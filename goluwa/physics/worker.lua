@@ -127,56 +127,88 @@ local function pack_hit(hit)
 	}
 end
 
-event.AddListener("PhysicsImpact", "worker", function(impact)
-	queue_event{
-		kind = "impact",
-		entity_a = impact.entity_a,
-		entity_b = impact.entity_b,
-		body_a = body_handle(impact.body_a),
-		body_b = body_handle(impact.body_b),
-		normal = pack_vec3(impact.normal),
-		position = pack_vec3(impact.position),
-		speed = impact.speed,
-		hit_a = pack_hit(impact.hit_a),
+-- impacts, contacts and collisions of a step are written into growing ffi record arrays the main state reads after the step
+local function new_records(Array, Record)
+	return {
+		array = Array(256),
+		capacity = 256,
+		count = 0,
+		Array = Array,
+		size = ffi.sizeof(Record),
 	}
+end
+
+local function push_record(records)
+	local count = records.count
+
+	if count == records.capacity then
+		local grown = records.Array(count * 2)
+		ffi.copy(grown, records.array, records.size * count)
+		records.array = grown
+		records.capacity = count * 2
+	end
+
+	records.count = count + 1
+	return records.array[count]
+end
+
+local function write_hit(record, hit, fallback_normal)
+	if not hit then
+		record.present = 0
+		return
+	end
+
+	local collider = hit.collider
+	record.present = 1
+	record.front_face = hit.front_face == false and 0 or 1
+	record.entity = hit.entity or 0
+	record.body = body_handle(hit.rigid_body) or 0
+	record.collider = collider and collider.ColliderIndex or 0
+	record.mesh_entry = hit.mesh_entry or 0
+	record.triangle_index = hit.triangle_index or -1
+	record.distance = hit.distance or 0
+	record.fraction = hit.fraction or 0
+	record.position:CopyFrom(hit.position)
+	record.point:CopyFrom(hit.point or hit.position)
+	record.normal:CopyFrom(hit.normal or fallback_normal)
+	record.face_normal:CopyFrom(hit.face_normal or hit.normal or fallback_normal)
+end
+
+local event_records = new_records(wire.EventRecordArray, wire.EventRecord)
+local collision_records = new_records(wire.CollisionRecordArray, wire.CollisionRecord)
+
+local function write_pair_event(kind, info)
+	local record = push_record(event_records)
+	record.kind = kind
+	record.entity_a = info.entity_a or 0
+	record.entity_b = info.entity_b or 0
+	record.body_a = body_handle(info.body_a) or 0
+	record.body_b = body_handle(info.body_b) or 0
+	record.normal:CopyFrom(info.normal)
+	record.position:CopyFrom(info.position)
+	write_hit(record.hit, info.hit_a, info.normal)
+	return record
+end
+
+event.AddListener("PhysicsImpact", "worker", function(impact)
+	write_pair_event(wire.IMPACT, impact).speed = impact.speed
 end)
 
 event.AddListener("PhysicsContact", "worker", function(contact)
-	queue_event{
-		kind = "contact",
-		entity_a = contact.entity_a,
-		entity_b = contact.entity_b,
-		body_a = body_handle(contact.body_a),
-		body_b = body_handle(contact.body_b),
-		normal = pack_vec3(contact.normal),
-		position = pack_vec3(contact.position),
-		slip = contact.slip,
-		roll = contact.roll,
-		roller = body_handle(contact.roller),
-		hit_a = pack_hit(contact.hit_a),
-	}
+	local record = write_pair_event(wire.CONTACT, contact)
+	record.slip = contact.slip
+	record.roll = contact.roll
+	record.roller = body_handle(contact.roller) or 0
 end)
 
-local collisions = ffi.new(wire.CollisionRecordArray, 256)
-local collision_capacity = 256
-local collision_count = 0
 local COLLISION_KINDS = {}
 
 for i, what in ipairs(wire.COLLISION_EVENTS) do
 	COLLISION_KINDS[what] = i
 end
 
--- collisions are many (every touching pair every step), so they go into ffi records instead of tables
 event.AddListener("PhysicsCollision", "worker", function(what, owner, other_entity, info)
-	if collision_count == collision_capacity then
-		local grown = ffi.new(wire.CollisionRecordArray, collision_capacity * 2)
-		ffi.copy(grown, collisions, ffi.sizeof(wire.CollisionRecord) * collision_capacity)
-		collisions = grown
-		collision_capacity = collision_capacity * 2
-	end
-
-	local record = collisions[collision_count]
-	collision_count = collision_count + 1
+	local record = push_record(collision_records)
 	record.what = COLLISION_KINDS[what]
 	record.owner = owner
 	record.other_entity = other_entity or 0
@@ -184,25 +216,7 @@ event.AddListener("PhysicsCollision", "worker", function(what, owner, other_enti
 	record.other_body = body_handle(info.other_body) or 0
 	record.overlap = info.overlap
 	record.normal:CopyFrom(info.normal)
-	local hit = info.hit
-
-	if hit then
-		local collider = hit.collider
-		record.has_hit = 1
-		record.hit_front_face = hit.front_face == false and 0 or 1
-		record.hit_entity = hit.entity or 0
-		record.hit_body = body_handle(hit.rigid_body) or 0
-		record.hit_collider = collider and collider.ColliderIndex or 0
-		record.hit_mesh_entry = hit.mesh_entry or 0
-		record.hit_triangle_index = hit.triangle_index or -1
-		record.hit_distance = hit.distance or 0
-		record.hit_fraction = hit.fraction or 0
-		record.hit_position:CopyFrom(hit.position)
-		record.hit_normal:CopyFrom(hit.normal or info.normal)
-		record.hit_face_normal:CopyFrom(hit.face_normal or hit.normal or info.normal)
-	else
-		record.has_hit = 0
-	end
+	write_hit(record.hit, info.hit, info.normal)
 end)
 
 event.AddListener("PhysicsConstraintRemoved", "worker", function(constraint)
@@ -228,9 +242,12 @@ local function reply_step()
 	output:encode(events)
 	output:encode(physics.StepIndex or 0)
 	output:encode(physics.Time)
-	output:encode(tonumber(ffi.cast("uintptr_t", collisions)))
-	output:encode(collision_count)
-	collision_count = 0
+	output:encode(tonumber(ffi.cast("uintptr_t", collision_records.array)))
+	output:encode(collision_records.count)
+	output:encode(tonumber(ffi.cast("uintptr_t", event_records.array)))
+	output:encode(event_records.count)
+	collision_records.count = 0
+	event_records.count = 0
 	events = {}
 end
 

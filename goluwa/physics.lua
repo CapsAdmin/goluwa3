@@ -134,37 +134,7 @@ do
 	local function dispatch_event(record)
 		local kind = record.kind
 
-		if kind == "impact" then
-			event.Call(
-				"PhysicsImpact",
-				{
-					entity_a = remote.GetOwner(record.entity_a),
-					entity_b = remote.GetOwner(record.entity_b),
-					body_a = bodies[record.body_a],
-					body_b = bodies[record.body_b],
-					normal = unpack_vec3(record.normal),
-					position = unpack_vec3(record.position),
-					speed = record.speed,
-					hit_a = unpack_hit(record.hit_a),
-				}
-			)
-		elseif kind == "contact" then
-			event.Call(
-				"PhysicsContact",
-				{
-					entity_a = remote.GetOwner(record.entity_a),
-					entity_b = remote.GetOwner(record.entity_b),
-					body_a = bodies[record.body_a],
-					body_b = bodies[record.body_b],
-					normal = unpack_vec3(record.normal),
-					position = unpack_vec3(record.position),
-					slip = record.slip,
-					roll = record.roll,
-					roller = bodies[record.roller],
-					hit_a = unpack_hit(record.hit_a),
-				}
-			)
-		elseif kind == "constraint_broken" then
+		if kind == "constraint_broken" then
 			constraints.OnBroken(record.constraint)
 		elseif kind == "constraint_removed" then
 			constraints.OnRemoved(record.constraint)
@@ -174,28 +144,28 @@ do
 	local COLLISION_EVENTS = wire.COLLISION_EVENTS
 	local HandlePointer = ffi.typeof("const int32_t *")
 
-	local function unpack_collision_hit(record)
-		local body = bodies[record.hit_body]
-		local collider = body and
-			record.hit_collider > 0 and
-			body:GetColliders()[record.hit_collider] or
-			nil
+	local function unpack_hit_record(record)
+		if record.present == 0 then return nil end
+
+		local body = bodies[record.body]
+		local collider = body and record.collider > 0 and body:GetColliders()[record.collider] or nil
 		local hit = {
-			entity = remote.GetOwner(record.hit_entity),
-			entity_id = record.hit_entity,
+			entity = remote.GetOwner(record.entity),
+			entity_id = record.entity,
 			rigid_body = body,
 			collider = collider,
-			position = record.hit_position:Copy(),
-			normal = record.hit_normal:Copy(),
-			face_normal = record.hit_face_normal:Copy(),
-			distance = record.hit_distance,
-			fraction = record.hit_fraction,
-			front_face = record.hit_front_face == 1,
-			triangle_index = record.hit_triangle_index >= 0 and record.hit_triangle_index or nil,
+			position = record.position:Copy(),
+			point = record.point:Copy(),
+			normal = record.normal:Copy(),
+			face_normal = record.face_normal:Copy(),
+			distance = record.distance,
+			fraction = record.fraction,
+			front_face = record.front_face == 1,
+			triangle_index = record.triangle_index >= 0 and record.triangle_index or nil,
 		}
 
-		if record.hit_mesh_entry > 0 and collider then
-			local entry = collider:GetPhysicsShape():GetMeshPolygonEntries(collider)[record.hit_mesh_entry]
+		if record.mesh_entry > 0 and collider then
+			local entry = collider:GetPhysicsShape():GetMeshPolygonEntries(collider)[record.mesh_entry]
 			hit.primitive = entry.primitive
 			hit.primitive_index = entry.primitive_index
 			hit.model = entry.model
@@ -203,6 +173,40 @@ do
 		end
 
 		return hit
+	end
+
+	local function dispatch_pair_event(record)
+		if record.kind == wire.IMPACT then
+			event.Call(
+				"PhysicsImpact",
+				{
+					entity_a = remote.GetOwner(record.entity_a),
+					entity_b = remote.GetOwner(record.entity_b),
+					body_a = bodies[record.body_a],
+					body_b = bodies[record.body_b],
+					normal = record.normal:Copy(),
+					position = record.position:Copy(),
+					speed = record.speed,
+					hit_a = unpack_hit_record(record.hit),
+				}
+			)
+		else
+			event.Call(
+				"PhysicsContact",
+				{
+					entity_a = remote.GetOwner(record.entity_a),
+					entity_b = remote.GetOwner(record.entity_b),
+					body_a = bodies[record.body_a],
+					body_b = bodies[record.body_b],
+					normal = record.normal:Copy(),
+					position = record.position:Copy(),
+					slip = record.slip,
+					roll = record.roll,
+					roller = bodies[record.roller],
+					hit_a = unpack_hit_record(record.hit),
+				}
+			)
+		end
 	end
 
 	local function dispatch_collision(record)
@@ -223,7 +227,7 @@ do
 				other_entity = other_entity,
 				normal = record.normal:Copy(),
 				overlap = record.overlap,
-				hit = record.has_hit == 1 and unpack_collision_hit(record) or nil,
+				hit = unpack_hit_record(record.hit),
 			}
 		)
 	end
@@ -231,6 +235,7 @@ do
 	function physics.ApplyStepReply(reply)
 		local address, count, events, step_index, time = reply:decode(), reply:decode(), reply:decode(), reply:decode(), reply:decode()
 		local collisions, collision_count = ffi.cast(wire.CollisionRecordPointer, reply:decode()), reply:decode()
+		local pair_events, pair_event_count = ffi.cast(wire.EventRecordPointer, reply:decode()), reply:decode()
 		physics.instance.StepIndex = step_index
 		physics.instance.Time = time
 		local handles = ffi.cast(HandlePointer, address)
@@ -244,6 +249,10 @@ do
 
 		for i = 1, #events do
 			dispatch_event(events[i])
+		end
+
+		for i = 0, pair_event_count - 1 do
+			dispatch_pair_event(pair_events[i])
 		end
 
 		for i = 0, collision_count - 1 do
