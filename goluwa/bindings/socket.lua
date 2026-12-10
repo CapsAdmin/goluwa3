@@ -1328,6 +1328,10 @@ do
 		end
 
 		if key:lower() == "rcvtimeo" or key:lower() == "sndtimeo" then
+			if type(val) ~= "number" then
+				error("timeout must be a number of milliseconds, got " .. type(val), 2)
+			end
+
 			if ffi.os == "Windows" then
 				val = ffi.new("int[1]", val)
 			else
