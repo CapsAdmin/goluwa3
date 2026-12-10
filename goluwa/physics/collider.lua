@@ -257,7 +257,9 @@ function META:__newindex(key, value)
 	end
 end
 
--- colliders delegate missing keys to their body; without this a collected collider would run the body's OnRemove
+-- colliders delegate missing keys to their body; without these a new collider would run the body's OnCreate and a collected one its OnRemove
+function META:OnCreate() end
+
 function META:OnRemove() end
 
 function META:InvalidateGeometry()
