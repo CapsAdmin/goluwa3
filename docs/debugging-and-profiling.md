@@ -65,7 +65,7 @@ A LuaJIT fork in `local_stuff/LuaJIT-Profiler` adds `require("jit.log")`, which 
 - Every sample aborts the trace being recorded, so with a short `interval` big traces that take longer than the interval to record never compile while profiling and the code shows up as interpreted only in the profile. Confirm a high interpreter share with `interval = 10` or with timing before acting on it.
 - Samples only interrupt the main thread, unlike stock `jit.profile` (`PROF`), whose process-wide `SIGPROF` also lands on worker threads and can leave the profile hook stuck on.
 - Read logs with `local_stuff/LuaJIT-Profiler/tools/log_reader.lua` (run it on a `.gljl` for a summary, or `dofile` it for `Reader.New(path)`, `:Poll()`, `:GetLiveTraces()`, `:Summary()`).
-- The log follows only the Lua state that started it. To profile `thread_pool` jobs, set `GOLUWA_PVARS="r_codec_threads=0"` so they run inline.
+- The log follows only the Lua state that started it. To profile `thread_pool` jobs, set `GOLUWA_PVARS="r_codec_threads=0"` so they run inline. The physics solver runs in its own Lua state: start the log, `PROF`, `jit.attach` or `collectgarbage` there with `physics.ExecInWorker` (`test/benchmarks/physics_stress.lua` does this for `PROF`, `ABORTS` and its garbage count).
 
 # Desktop and the PERF window
 

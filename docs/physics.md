@@ -19,6 +19,7 @@ The simulation runs in its own LuaJIT `lua_State` (`goluwa/physics/worker.lua`),
 
 - Tests: `luajit glw test physics/` (or a single file such as `physics/impacts.lua`, `physics/contacts.lua`, `physics/buoyancy.lua`, `physics/wheel.lua`). A flaky physics test is a real nondeterminism bug.
 - Benchmarks: `luajit glw bench physics_stress` (zones of stacks, mixed shapes, chains, CCD, ragdolls, characters; `ZONES=a,b` picks some, `QUICK=10 luajit glw --cli --physics lua test/benchmarks/physics_stress.lua` is one short run that prints per zone timings and stats), `physics_synthetic_map` (no assets), `physics_map_stack` (needs a gmod map).
+- The solver's traces, profile samples and garbage are in the physics state: measure them there with `physics.ExecInWorker` (the stress benchmark reports garbage of both states). Time spent in the main state on a step (commands, applying body states, events) shows up as the `remote.Request` call.
 - JIT variance between processes is large: compare several alternating runs against a copy or worktree of the old code, and compare trajectories (the simulation is chaotic) before trusting a timing difference. See [performance.md](performance.md).
 - The physics debug (`N`, `addons/debug/lua/autorun/physics/`) shows bodies, shapes, joints and character parts. The PHYSICS tab of PERF (`perf physics`; `physics_stats` prints it) shows `goluwa/physics/stats.lua` snapshots taken in the physics state (`physics.stats`). `autorun/physics/` only loads with `--3d` or `--physics`.
 
