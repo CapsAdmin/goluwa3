@@ -58,8 +58,16 @@ local function getDataTRNS(buffer, length, ihdr)
 
 		return data
 	elseif ihdr.colorType == 0 then
+		if length ~= 2 then
+			error("png: grayscale tRNS chunk must be 2 bytes, got " .. length)
+		end
+
 		return {gray = buffer:ReadU16BE()}
 	elseif ihdr.colorType == 2 then
+		if length ~= 6 then
+			error("png: rgb tRNS chunk must be 6 bytes, got " .. length)
+		end
+
 		return {
 			r = buffer:ReadU16BE(),
 			g = buffer:ReadU16BE(),
@@ -76,10 +84,26 @@ local function extractChunkData(buffer)
 	local length
 	local type
 	local crc
+	local size = buffer:GetSize()
 
 	while type ~= "IEND" do
+		if buffer:GetPosition() + 8 > size then
+			error("png: data ends at byte " .. size .. " before an IEND chunk")
+		end
+
 		length = buffer:ReadU32BE()
 		type = buffer:ReadBytes(4)
+		local data_start = buffer:GetPosition()
+
+		if data_start + length + 4 > size then
+			error(
+				"png: " .. type .. " chunk of " .. length .. " bytes at byte " .. data_start .. " runs past the end of the data (" .. size .. " bytes)"
+			)
+		end
+
+		if type == "IHDR" and length ~= 13 then
+			error("png: IHDR chunk must be 13 bytes, got " .. length)
+		end
 
 		if (type == "IHDR") then
 			chunkData[type] = getDataIHDR(buffer, length)
@@ -91,6 +115,14 @@ local function extractChunkData(buffer)
 			chunkData[type] = getDataTRNS(buffer, length, chunkData.IHDR)
 		else
 			buffer:ReadBytes(length)
+		end
+
+		if buffer:GetPosition() ~= data_start + length then
+			error(
+				"png: " .. type .. " chunk declared " .. length .. " bytes but its contents used " .. (
+						buffer:GetPosition() - data_start
+					)
+			)
 		end
 
 		crc = buffer:ReadBytes(4)
@@ -166,6 +198,17 @@ local function getPixels(buffer, data)
 		ffi.new("uint8_t[?]", outputSize)
 	local out = outputData
 	local rowBytes = math_ceil(width * bitsPerInputPixel / 8)
+
+	if buffer:GetSize() - src_pos < height * (rowBytes + 1) then
+		error(
+			"png: image data inflates to " .. (
+					buffer:GetSize() - src_pos
+				) .. " bytes, " .. width .. "x" .. height .. " needs " .. height * (
+					rowBytes + 1
+				)
+		)
+	end
+
 	local prevRow = ffi.new("uint8_t[?]", rowBytes)
 	local currRow = ffi.new("uint8_t[?]", rowBytes)
 	local maxAlpha = is16bit and 65535 or 255
