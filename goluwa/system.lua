@@ -3,7 +3,6 @@ local get_time = import("goluwa/bindings/time.lua")
 local event = import("goluwa/event.lua")
 local system = {}
 import.loaded["goluwa/system.lua"] = system
-local Window = import("goluwa/window.lua")
 ffi.cdef([[
 	int fflush(void *stream);
 	int _exit(int status);
@@ -37,10 +36,6 @@ local get_time_ns = import("goluwa/bindings/time_ns.lua")
 
 function system.GetTimeNS()
 	return get_time_ns()
-end
-
-function system.GetDesktopSize()
-	return Window.GetDesktopSize()
 end
 
 do
@@ -454,10 +449,6 @@ do
 		end
 
 		if not state.active[1] then state.current = nil end
-	end
-
-	function system.OpenWindow(...)
-		return Window.New(...)
 	end
 
 	event.AddListener("Shutdown", "system_window_cleanup", function()

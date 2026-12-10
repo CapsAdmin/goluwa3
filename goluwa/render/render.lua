@@ -343,7 +343,7 @@ function render.Initialize(config)
 	if not is_headless then
 		local wnd = assert(
 			system.GetWindow(),
-			"render.Initialize() requires a window; call system.OpenWindow() first"
+			"render.Initialize() requires a window; open one with Window.New() first"
 		)
 		local surface_handle, display_handle = assert(wnd:GetSurfaceHandle())
 		startup.Begin("vulkan instance and device")

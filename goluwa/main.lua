@@ -229,7 +229,7 @@ local function run_game(startup_command)
 			startup.Begin("open window")
 
 			if not system.GetWindows()[1] then
-				system.OpenWindow(window_width, window_height)
+				import("goluwa/window.lua").New(window_width, window_height)
 			end
 
 			startup.End("open window")

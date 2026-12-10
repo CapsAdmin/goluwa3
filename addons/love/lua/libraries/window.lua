@@ -1,5 +1,6 @@
 local line = import("lua/line.lua")
 local system = import("goluwa/system.lua")
+local Window = import("goluwa/window.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local event = import("goluwa/event.lua")
 local love = ... or _G.love
@@ -265,7 +266,7 @@ function love.window.getMode()
 end
 
 function love.window.getDesktopDimensions()
-	local desktop_size = system.GetDesktopSize()
+	local desktop_size = Window.GetDesktopSize()
 
 	if desktop_size then return desktop_size.x, desktop_size.y end
 

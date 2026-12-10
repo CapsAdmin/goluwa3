@@ -355,7 +355,7 @@ function Window.New(width, height, title, flags)
 	if not width and not height then
 		width = 1920
 		height = 1080
-		local desktop_size = system.GetDesktopSize()
+		local desktop_size = Window.GetDesktopSize()
 
 		if desktop_size then
 			width = math.max(1, math.floor(desktop_size.x / 2))
