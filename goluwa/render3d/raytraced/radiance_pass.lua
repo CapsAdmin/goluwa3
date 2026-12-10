@@ -1252,14 +1252,14 @@ local WORK_POS_GLSL = string.format(
 			return true;
 		}
 
-		uint index = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+		uint index = workgroup_id.y * workgroup_count.x + workgroup_id.x;
 
 		if (index >= radiance_work_list.count) return false;
 
 		uint item = radiance_work_list.items[index];
 		int2 block = int2(int(item & 0xFFFu), int((item >> 12u) & 0xFFFu)) * %d;
 		int sub = int((item >> 24u) & 3u);
-		int2 local = int2(gl_LocalInvocationID.xy);
+		int2 local = int2(workgroup_thread_id.xy);
 
 		if ((item & (1u << 28u)) != 0u) {
 			pos = block + int2(sub & 1, sub >> 1) * 8 + local;
@@ -1276,7 +1276,7 @@ local WORK_POS_GLSL = string.format(
 	WORK_BLOCK
 )
 local HIT_RECORD_GLSL = [[
-	uint index = (gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x) * ]] .. HIT_SHADE_LOCAL_SIZE .. [[u + gl_LocalInvocationID.x;
+	uint index = (workgroup_id.y * workgroup_count.x + workgroup_id.x) * ]] .. HIT_SHADE_LOCAL_SIZE .. [[u + workgroup_thread_id.x;
 
 	if (index >= radiance_hit_list.count) return;
 
@@ -1446,8 +1446,8 @@ local function pass_rays()
 
 			void main() {
 				int2 size = imageSize(out_traced);
-				int2 local = int2(gl_LocalInvocationID.xy);
-				int2 block = int2(gl_WorkGroupID.xy);
+				int2 local = int2(workgroup_thread_id.xy);
+				int2 block = int2(workgroup_id.xy);
 
 				if (local == int2(0)) {
 					s_full = 0u;
@@ -2577,7 +2577,7 @@ local function pass_temporal()
 				// boiling filter: a reservoir far above its group is a sample the reuse blew up, it falls back to this frame's own sample
 				float group_sum = 0.0;
 				float group_count = 0.0;
-				restir_group_contribution[gl_LocalInvocationIndex] = contribution;
+				restir_group_contribution[workgroup_thread_index] = contribution;
 				barrier();
 
 				for (int i = 0; i < 64; i++) {

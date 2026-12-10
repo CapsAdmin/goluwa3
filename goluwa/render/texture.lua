@@ -1796,7 +1796,7 @@ do
 			[[
 #define TEXTURE(idx) textures[NonUniformResourceIndex(max(idx, 0))]
 #define CUBEMAP(idx) cubemaps[NonUniformResourceIndex(max(idx, 0))]
-#define SHADE_PIXEL (float2(gl_GlobalInvocationID.xy) + 0.5)
+#define SHADE_PIXEL (float2(thread_id.xy) + 0.5)
 static bool shade_skipped = false;
 #define SHADE_SKIP { shade_skipped = true; return float4(0.0); }
 ]],
@@ -1817,13 +1817,12 @@ float3 shade_cube_dir(float2 p, uint face) {
 	return float3(-p.x, -p.y, -1.0);
 }
 
-[numthreads(8, 8, 1)]
 void main() {
 	int3 size = imageSize(shade_target);
-	int3 id = int3(gl_GlobalInvocationID);
+	int3 id = int3(thread_id);
 	if (id.x >= size.x || id.y >= size.y) return;
 	float2 uv = SHADE_PIXEL / float2(size.xy);
-	float4 color = shade(uv, normalize(shade_cube_dir(uv * 2.0 - 1.0, gl_GlobalInvocationID.z)));
+	float4 color = shade(uv, normalize(shade_cube_dir(uv * 2.0 - 1.0, thread_id.z)));
 ]],
 			config.load_op == "load" and
 			"\tif (shade_skipped) return;\n" or

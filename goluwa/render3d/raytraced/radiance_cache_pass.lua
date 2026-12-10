@@ -588,8 +588,8 @@ local function pass_update(name, texels, integrate)
 			groupshared float s_keep;
 
 			void main() {
-				int2 tile = int2(gl_WorkGroupID.xy);
-				int2 local = int2(gl_LocalInvocationID.xy);
+				int2 tile = int2(workgroup_id.xy);
+				int2 local = int2(workgroup_thread_id.xy);
 				int c = tile.y / RADIANCE_CACHE_P;
 				int probe = tile.x + RADIANCE_CACHE_P * RADIANCE_CACHE_P * (tile.y % RADIANCE_CACHE_P);
 
@@ -1000,8 +1000,8 @@ local function pass_guide()
 			groupshared float s_total;
 
 			void main() {
-				int2 tile = int2(gl_WorkGroupID.xy);
-				int2 local = int2(gl_LocalInvocationID.xy);
+				int2 tile = int2(workgroup_id.xy);
+				int2 local = int2(workgroup_thread_id.xy);
 				int c = tile.y / RADIANCE_CACHE_P;
 				int probe = tile.x + RADIANCE_CACHE_P * RADIANCE_CACHE_P * (tile.y % RADIANCE_CACHE_P);
 

@@ -944,7 +944,7 @@ return RenderPass.RegisterPass{
 			}
 
 			void main() {
-				uint id = gl_GlobalInvocationID.y * ]] .. PHOTON_ROW .. [[u + gl_GlobalInvocationID.x;
+				uint id = thread_id.y * ]] .. PHOTON_ROW .. [[u + thread_id.x;
 
 				uint4 seed = pcg4d(uint4(id, uint(lighting_data.pt_samples_before), 0x2545F491u, 0x68E31DA4u));
 				caustic_rng = seed.x ^ seed.w;

@@ -1,5 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local ShaderModule = import("goluwa/render/vulkan/internal/shader_module.lua")
+local shader_entry = import("goluwa/render/shader_entry.lua")
 local DescriptorSetLayout = import("goluwa/render/vulkan/internal/descriptor_set_layout.lua")
 local PipelineLayout = import("goluwa/render/vulkan/internal/pipeline_layout.lua")
 local InternalGraphicsPipeline = import("goluwa/render/vulkan/internal/graphics_pipeline.lua")
@@ -1665,7 +1666,12 @@ local function build_internal_pipeline(vulkan_instance, pipeline_layout, config,
 	for i, stage in ipairs(config.shader_stages) do
 		shader_modules[i] = {
 			type = stage.type,
-			module = ShaderModule.New(vulkan_instance.device, stage.code, stage.type, config.name),
+			module = ShaderModule.New(
+				vulkan_instance.device,
+				shader_entry.Build(stage.type, stage.code, stage),
+				stage.type,
+				config.name
+			),
 		}
 	end
 

@@ -51,7 +51,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					int2 pos = int2(gl_GlobalInvocationID.xy);
+					int2 pos = int2(thread_id.xy);
 					int2 size = imageSize(out_tex);
 					if (pos.x >= size.x || pos.y >= size.y) return;
 					float2 p = float2(pos) + 0.5;

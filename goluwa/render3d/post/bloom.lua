@@ -238,7 +238,7 @@ local function get_prefilter()
 			}
 
 			void main() {
-				int2 p = int2(gl_GlobalInvocationID.xy);
+				int2 p = int2(thread_id.xy);
 
 				if (any((p >= imageSize(out_level)))) return;
 

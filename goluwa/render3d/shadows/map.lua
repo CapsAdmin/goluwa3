@@ -319,11 +319,11 @@ local function build_shadow_multi_draw_vertex_stage(linear_depth_output)
 				float v[];
 			}; typealias ShadowVertexData = Ptr<ShadowVertexData_t>;
 
-			layout(location = 0) out float2 out_uv;
-			layout(location = 1) nointerpolation out uint out_batch;
+			[vk::location(0)] out float2 out_uv;
+			[vk::location(1)] nointerpolation out uint out_batch;
 			]] .. (
 				linear_depth_output and
-				"layout(location = 2) out float3 out_world_pos;" or
+				"[vk::location(2)] out float3 out_world_pos;" or
 				""
 			) .. [[
 
@@ -335,19 +335,19 @@ local function build_shadow_multi_draw_vertex_stage(linear_depth_output)
 			]] .. vertex_layout.BuildGlslAccessors("shadow_vertex", "ShadowVertexData") .. [[
 
 			void main() {
-				uint batch_index = pc.draw_groups != 0ul ? ShadowDrawGroups(pc.draw_groups).g[gl_DrawID] : uint(gl_DrawID);
+				uint batch_index = pc.draw_groups != 0ul ? ShadowDrawGroups(pc.draw_groups).g[draw_id] : uint(draw_id);
 				uint4 addresses = SHADOW_BATCH[batch_index].addresses;
 
 				if (addresses.x == 0u && addresses.y == 0u) {
-					gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+					clip_position = float4(2.0, 2.0, 2.0, 1.0);
 					return;
 				}
 
-				uint index = uint(gl_VertexIndex);
+				uint index = uint(vertex_id);
 				ShadowVertexData data = ShadowVertexData(packUint2x32(addresses.xy));
 				float3 local_pos = shadow_vertex_position(data, index);
 				float2 uv = shadow_vertex_uv(data, index);
-				shadow_world = ShadowInstanceData(pc.instances).worlds[gl_InstanceIndex];
+				shadow_world = ShadowInstanceData(pc.instances).worlds[instance_id];
 				vertex_animation = SHADOW_BATCH[batch_index].anim;
 				vertex_animation.Time = pc.time;
 				vertex_animation.PrevTime = pc.prev_time;
@@ -360,7 +360,7 @@ local function build_shadow_multi_draw_vertex_stage(linear_depth_output)
 					world_pos -= normalize(transpose(inverse(mat3(shadow_world))) * local_normal) * SHADOW_BATCH[batch_index].shell_sink;
 				}
 
-				gl_Position = pc.light_space_matrix * float4(world_pos, 1.0);
+				clip_position = pc.light_space_matrix * float4(world_pos, 1.0);
 				out_uv = uv;
 				out_batch = batch_index;
 				]] .. (
@@ -379,11 +379,11 @@ local function build_shadow_multi_draw_fragment_stage(bindless_texture_capacity,
 		type = "fragment",
 		code = SHADOW_MULTI_DRAW_COMMON_GLSL .. [[
 			layout(set = 1, binding = 0) uniform sampler2D textures[]] .. bindless_texture_capacity .. [[];
-			layout(location = 0) in float2 in_uv;
-			layout(location = 1) nointerpolation in uint in_batch;
+			[vk::location(0)] in float2 in_uv;
+			[vk::location(1)] nointerpolation in uint in_batch;
 			]] .. (
 				linear_depth_output and
-				"layout(location = 2) in float3 in_world_pos;\nlayout(location = 0) out float out_distance;" or
+				"[vk::location(2)] in float3 in_world_pos;\n[vk::location(0)] out float out_distance;" or
 				""
 			) .. "\n" .. Material.FlagSet:BuildGlsl("SHADOW_BATCH[in_batch].flags") .. build_shadow_alpha_glsl("SHADOW_BATCH[in_batch]") .. model_pipeline.BuildAlphaDiscardGlsl("SHADOW_BATCH[in_batch].alpha_cutoff", "alpha") .. (
 				linear_depth_output and

@@ -77,7 +77,7 @@ do
 				CustomDeclarations = glsl_common.GetPQGLSL(),
 				Shader = [[
 					void main() {
-						float3 encoded = texelFetch(TEXTURE(hdr_output_data.source_tex), int2(gl_FragCoord.xy), 0).rgb;
+						float3 encoded = texelFetch(TEXTURE(hdr_output_data.source_tex), int2(frag_position.xy), 0).rgb;
 						float3 low = encoded / 12.92;
 						float3 high = pow(max((encoded + 0.055) / 1.055, float3(0.0)), float3(2.4));
 						float3 nits = lerp(low, high, step(0.04045, encoded)) * hdr_output_data.white_nits;

@@ -135,7 +135,7 @@ local function get_pipeline()
 			}
 
 			void main() {
-				uint flat_group = gl_WorkGroupID.y * ]] .. ROW .. [[u + gl_WorkGroupID.x;
+				uint flat_group = workgroup_id.y * ]] .. ROW .. [[u + workgroup_id.x;
 
 				if (flat_group >= uint(compute.group_count)) return;
 
@@ -149,7 +149,7 @@ local function get_pipeline()
 				}
 
 				SkinJob job = jobs[uint(compute.job_base) + low];
-				uint i = (flat_group - job.group_start) * ]] .. LOCAL_SIZE .. [[u + gl_LocalInvocationID.x;
+				uint i = (flat_group - job.group_start) * ]] .. LOCAL_SIZE .. [[u + workgroup_thread_id.x;
 
 				if (i >= job.count) return;
 

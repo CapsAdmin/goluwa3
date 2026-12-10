@@ -142,8 +142,8 @@ function sheets.BuildPasses()
 		UniformBuffers = {draw_block},
 		Shader = glsl_common.GetHashGLSL() .. surface_conditions.GetSitesGLSL() .. [[
 					void main() {
-						uint site_index = uint(gl_InstanceIndex) / ]] .. sheets.PER_SITE .. [[u;
-						uint sheet = uint(gl_InstanceIndex) % ]] .. sheets.PER_SITE .. [[u;
+						uint site_index = uint(instance_id) / ]] .. sheets.PER_SITE .. [[u;
+						uint sheet = uint(instance_id) % ]] .. sheets.PER_SITE .. [[u;
 						uint kind = site_index / SURFACE_CONDITION_SITES_PER_KIND;
 						sheet_kinds_t k = sheet_draw.sheet_kinds[kind];
 						bool live = site_index % SURFACE_CONDITION_SITES_PER_KIND < surface_condition_site_count(sheet_draw.site_header, kind);
@@ -151,7 +151,7 @@ function sheets.BuildPasses()
 						float value = live ? site.values[k.value_index] : 0.0;
 
 						if (sheet >= uint(k.count) || value <= 0.002) {
-							gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+							clip_position = float4(2.0, 2.0, 2.0, 1.0);
 							out_position = float3(0.0);
 							out_uv = float2(0.0);
 							out_value = 0.0;
@@ -172,8 +172,8 @@ function sheets.BuildPasses()
 						float3 axis = cross(right, view_dir);
 						float height = k.height * lerp(0.75, 1.25, r.z) * (0.45 + 0.55 * value) * lerp(0.45, 1.0, side_on);
 						float width = k.width * lerp(0.8, 1.2, frac(r.z * 7.31)) * (0.6 + 0.4 * value);
-						float across = float(gl_VertexIndex & 1) * 2.0 - 1.0;
-						float along = float(gl_VertexIndex >> 1);
+						float across = float(vertex_id & 1) * 2.0 - 1.0;
+						float along = float(vertex_id >> 1);
 						float3 lean = float3(sheet_draw.wind.x, 0.0, sheet_draw.wind.z) * 0.08 * height;
 						float lean_length = length(lean);
 						lean *= min(lean_length, height * 1.4) / max(lean_length, 1e-4);
@@ -186,7 +186,7 @@ function sheets.BuildPasses()
 						out_phase = float2(phase.x * 1000.0, lerp(0.75, 1.3, phase.y));
 						out_kind = float(kind);
 						out_fade = lerp(0.5, 1.0, side_on);
-						gl_Position = sheet_draw.projection * sheet_draw.view * float4(position, 1.0);
+						clip_position = sheet_draw.projection * sheet_draw.view * float4(position, 1.0);
 					}
 				]],
 	}
@@ -198,13 +198,13 @@ function sheets.BuildPasses()
 		]] .. table.concat(functions, "\n") .. [[
 
 		float4 sample_sheet(out float distance_to_fragment) {
-			int2 pixel = int2(gl_FragCoord.xy);
+			int2 pixel = int2(frag_position.xy);
 			float depth = texelFetch(TEXTURE(sheet_draw.depth_tex), pixel, 0).r;
 			distance_to_fragment = distance(in_position, sheet_draw.camera_position);
 			float soft = 1.0;
 
 			if (depth > 0.0) {
-				float2 uv = gl_FragCoord.xy / float2(sheet_draw.render_size);
+				float2 uv = frag_position.xy / float2(sheet_draw.render_size);
 				float4 view_pos = sheet_draw.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
 				soft = smoothstep(0.0, 0.6, length(view_pos.xyz / view_pos.w) - distance_to_fragment);
 			}
@@ -289,7 +289,7 @@ function sheets.BuildPasses()
 
 							if (sheet.a <= 0.001 && dot(sheet.rgb, float3(1.0)) <= 0.0) discard;
 
-							int2 pixel = int2(gl_FragCoord.xy);
+							int2 pixel = int2(frag_position.xy);
 							float transmittance = moments_transmittance(
 								texelFetch(TEXTURE(sheet_draw.b0_tex), pixel, 0).r,
 								texelFetch(TEXTURE(sheet_draw.moments_tex), pixel, 0),

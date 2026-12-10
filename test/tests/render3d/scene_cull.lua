@@ -508,7 +508,7 @@ do
 				static const float fades[]] .. #fades .. [[] = float[](]] .. table.concat(fades, ", ") .. [[);
 
 				void main() {
-					uint i = gl_GlobalInvocationID.x;
+					uint i = thread_id.x;
 
 					if (i >= ]] .. #positions .. [[u) return;
 

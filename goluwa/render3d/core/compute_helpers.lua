@@ -5,7 +5,7 @@ local compute_helpers = {}
 function compute_helpers.GetScreenHelpersGLSL()
 	return glsl_common.GetLuminanceGLSL() .. [[
 		int2 get_screen_pos() {
-			return int2(gl_GlobalInvocationID.xy);
+			return int2(thread_id.xy);
 		}
 
 		bool is_screen_pos_in_bounds(int2 pos, int2 size) {

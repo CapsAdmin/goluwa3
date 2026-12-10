@@ -157,7 +157,7 @@ local noise_pass = {
 		}
 
 		void main() {
-			int3 id = int3(gl_GlobalInvocationID);
+			int3 id = int3(thread_id);
 
 			if (any((id >= int3(BASE_SIZE)))) return;
 
@@ -274,7 +274,7 @@ local shadow_pass = {
 	]] .. NOISE_DECLARATIONS,
 	Shader = cloud_glsl() .. [[
 		void main() {
-			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 id = int2(thread_id.xy);
 			int2 size = imageSize(out_shadow);
 
 			if (any((id >= size))) return;
@@ -348,7 +348,7 @@ local rain_pass = {
 		static const float RAIN_SPREAD_TEXELS = 1.5;
 
 		void main() {
-			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 id = int2(thread_id.xy);
 			int2 size = imageSize(out_rain);
 
 			if (any((id >= size))) return;
@@ -411,7 +411,7 @@ local sky_pass = {
 	]] .. NOISE_DECLARATIONS,
 	Shader = cloud_glsl() .. [[
 		void main() {
-			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 id = int2(thread_id.xy);
 			int2 size = imageSize(out_sky);
 
 			if (any((id >= size))) return;
@@ -493,7 +493,7 @@ local trace_pass = {
 	]] .. NOISE_DECLARATIONS,
 	Shader = cloud_glsl() .. scene_distance_glsl("cloud_data") .. [[
 		void main() {
-			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 id = int2(thread_id.xy);
 
 			if (any((id >= imageSize(out_trace)))) return;
 
@@ -602,7 +602,7 @@ local reconstruct_pass = {
 		}
 
 		void main() {
-			int2 pixel = int2(gl_GlobalInvocationID.xy);
+			int2 pixel = int2(thread_id.xy);
 			int2 size = int2(reconstruct_data.view_size);
 
 			if (any((pixel >= size))) return;

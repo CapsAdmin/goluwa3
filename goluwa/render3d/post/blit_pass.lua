@@ -289,7 +289,7 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 	}
 
 	void main() {
-		uint id = gl_LocalInvocationIndex;
+		uint id = workgroup_thread_index;
 
 		for (uint i = id; i < BINS; i += 256u) bins[i] = 0u;
 
@@ -792,7 +792,7 @@ local white_balance_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 	groupshared uint chroma_weight;
 
 	void main() {
-		uint id = gl_LocalInvocationIndex;
+		uint id = workgroup_thread_index;
 
 		if (id < 3u) chroma_sum[id] = 0u;
 
@@ -1163,7 +1163,7 @@ for _, pass in ipairs{
 				},
 			},
 			Shader = [[
-				layout(location = 0) out float4 frag_color;
+				[vk::location(0)] out float4 frag_color;
 
 				void main() {
 					if (blit_present.source_tex == -1) {
@@ -1202,7 +1202,7 @@ for _, pass in ipairs{
 				},
 			},
 			Shader = [[
-				layout(location = 0) out float4 frag_color;
+				[vk::location(0)] out float4 frag_color;
 
 				void main() {
 					frag_color = float4(texture(TEXTURE(blit_present.source_tex), in_uv).rgb * blit_present.scale, 1.0);

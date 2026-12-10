@@ -61,7 +61,7 @@ local function trace(tlas, cmd, rays)
 		]],
 		Shader = [[
 			void main() {
-				uint i = gl_GlobalInvocationID.x;
+				uint i = thread_id.x;
 				uint b = i * ]] .. RAY_WORDS .. [[u;
 				float3 origin = asfloat(uint3(rays[b], rays[b + 1u], rays[b + 2u]));
 				float3 dir = asfloat(uint3(rays[b + 4u], rays[b + 5u], rays[b + 6u]));

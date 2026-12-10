@@ -22,7 +22,7 @@ shaders.gradient = {
 	]],
 	Shader = [[
 		void main() {
-			uint id = gl_GlobalInvocationID.x;
+			uint id = thread_id.x;
 			int n = int(params[0]);
 
 			if (id >= uint(n * n)) return;
@@ -38,7 +38,7 @@ shaders.fft = {
 	declarations = complex_buffers,
 	Shader = [[
 		void main() {
-			uint id = gl_GlobalInvocationID.x;
+			uint id = thread_id.x;
 			uint n = uint(params[0]);
 			uint ns = uint(params[1]);
 			uint stride = uint(params[2]);
@@ -67,7 +67,7 @@ shaders.solve = {
 	declarations = complex_buffers,
 	Shader = [[
 		void main() {
-			uint id = gl_GlobalInvocationID.x;
+			uint id = thread_id.x;
 			uint n = uint(params[0]);
 			float cutoff = params[1];
 			float height_cut = params[2];
@@ -108,7 +108,7 @@ shaders.finalize = {
 	]],
 	Shader = [[
 		void main() {
-			uint id = gl_GlobalInvocationID.x;
+			uint id = thread_id.x;
 			uint n = uint(params[0]);
 
 			if (id >= n * n) return;

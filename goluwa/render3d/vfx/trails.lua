@@ -282,12 +282,12 @@ local vertex_glsl = common_glsl .. [[
 	}
 
 	void main() {
-		int slot = gl_InstanceIndex;
+		int slot = instance_id;
 		TrailHeader header = TrailHeaderBuffer(trail_draw.headers).h[slot];
-		float side = float(gl_VertexIndex & 1) * 2.0 - 1.0;
+		float side = float(vertex_id & 1) * 2.0 - 1.0;
 
 		if (header.live == 0) {
-			gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+			clip_position = float4(2.0, 2.0, 2.0, 1.0);
 			out_position = float3(0.0);
 			out_uv = float2(0.0);
 			out_tint = float3(0.0);
@@ -300,7 +300,7 @@ local vertex_glsl = common_glsl .. [[
 		}
 
 		float now = trail_draw.time;
-		float s = min(float(gl_VertexIndex >> 1) / float(TRAIL_SUBDIVISIONS), float(header.count - 1));
+		float s = min(float(vertex_id >> 1) / float(TRAIL_SUBDIVISIONS), float(header.count - 1));
 		int j = min(int(floor(s)), header.count - 2);
 		float u = s - float(j);
 		float3 p0 = trail_position(slot, header, j - 1, now);
@@ -332,7 +332,7 @@ local vertex_glsl = common_glsl .. [[
 		float4 clip = trail_draw.projection * trail_draw.view * float4(world, 1.0);
 		float4 prev_clip = trail_draw.prev_projection * trail_draw.prev_view * float4(world, 1.0);
 		out_motion = clip.w > 0.0001 && prev_clip.w > 0.0001 ? (clip.xy / clip.w - prev_clip.xy / prev_clip.w) * 0.5 : float2(0.0);
-		gl_Position = trail_draw.projection * trail_draw.view * float4(world, 1.0);
+		clip_position = trail_draw.projection * trail_draw.view * float4(world, 1.0);
 	}
 ]]
 trails.name = "trails"
@@ -367,7 +367,7 @@ function trails.BuildPasses()
 				UniformBuffers = {draw_block},
 				Shader = post_source.GetPreExposureGLSL("trail_draw") .. exposure_compensation.GetGLSL() .. translucent_moments.GLSL .. render3d.GetEmissiveGLSL() .. [[
 					void main() {
-						int2 pixel = int2(gl_FragCoord.xy);
+						int2 pixel = int2(frag_position.xy);
 						float transmittance = moments_transmittance(
 							texelFetch(TEXTURE(trail_draw.b0_tex), pixel, 0).r,
 							texelFetch(TEXTURE(trail_draw.moments_tex), pixel, 0),

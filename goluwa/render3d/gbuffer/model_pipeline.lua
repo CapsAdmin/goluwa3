@@ -299,7 +299,7 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 	float3 world_tangent = normalize(world_matrix3 * in_tangent.xyz);]]
 
 	if options.enable_vertex_animation ~= false then
-		lines[#lines + 1] = "\tDeformation deformed = deform(in_position, in_normal, uint(gl_VertexIndex), " .. (
+		lines[#lines + 1] = "\tDeformation deformed = deform(in_position, in_normal, uint(vertex_id), " .. (
 				options.velocity and
 				prev_world_expr .. ", true" or
 				"world, false"
@@ -331,10 +331,10 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 
 	if options.camera_block_name then
 		lines[#lines + 1] = (
-			"\tgl_Position = %s.projection * %s.view * float4(world_position, 1.0);"
+			"\tclip_position = %s.projection * %s.view * float4(world_position, 1.0);"
 		):format(options.camera_block_name, options.camera_block_name)
 	else
-		lines[#lines + 1] = "\tgl_Position = vertex.projection_view_world * float4(local_position, 1.0);"
+		lines[#lines + 1] = "\tclip_position = vertex.projection_view_world * float4(local_position, 1.0);"
 	end
 
 	lines[#lines + 1] = "\tout_position = world_position;"
@@ -725,7 +725,7 @@ do
 		local front = "PBRBatchData(" .. batches_expr .. ").b[" .. index_expr .. "]"
 		-- the engine's winding makes a rasterized front facing fragment the back of a double sided surface
 		local defines = {
-			"#ifndef PBR_BACK_FACE\n#define PBR_BACK_FACE gl_FrontFacing\n#endif",
+			"#ifndef PBR_BACK_FACE\n#define PBR_BACK_FACE front_facing\n#endif",
 			string.format(
 				"#define PBR_RECORD_INDEX ((PBR_BACK_FACE && %s.back_index != 0u) ? %s.back_index : (%s))",
 				front,
@@ -803,28 +803,28 @@ do
 		local main_prologue = [[
 	uint batch_index = ]] .. (
 				options.batch_index_expr or
-				"uint(gl_DrawID)"
+				"uint(draw_id)"
 			) .. [[;
 	out_batch = batch_index;
-	out_instance = uint(gl_InstanceIndex);
-	out_triangle = uint(gl_VertexIndex) / 3u;
-	out_draw = uint(gl_DrawID);
-	out_vertex = uint(gl_VertexIndex);
+	out_instance = uint(instance_id);
+	out_triangle = uint(vertex_id) / 3u;
+	out_draw = uint(draw_id);
+	out_vertex = uint(vertex_id);
 	PBRBatchData batch_data = PBRBatchData(]] .. options.batches_expr .. [[);
 	uint4 addresses = batch_data.b[batch_index].addresses;
 
 	if (addresses.x == 0u && addresses.y == 0u) {
-		gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+		clip_position = float4(2.0, 2.0, 2.0, 1.0);
 		return;
 	}
 
-	uint vertex_index = uint(gl_VertexIndex);
+	uint vertex_index = uint(vertex_id);
 	PBRBatchVertexData data = PBRBatchVertexData(packUint2x32(addresses.xy));
 	PBRBatchVertexData extras = PBRBatchVertexData(packUint2x32(batch_data.b[batch_index].extras_address));
 ]] .. table.concat(fetch, "\n") .. [[
 
-	multi_draw_instance_world = PBRBatchInstanceData(]] .. options.instances_expr .. [[).worlds[gl_InstanceIndex];
-	multi_draw_instance_prev_world = PBRBatchInstanceData(]] .. options.prev_instances_expr .. [[).worlds[gl_InstanceIndex];
+	multi_draw_instance_world = PBRBatchInstanceData(]] .. options.instances_expr .. [[).worlds[instance_id];
+	multi_draw_instance_prev_world = PBRBatchInstanceData(]] .. options.prev_instances_expr .. [[).worlds[instance_id];
 	vertex_animation = batch_data.b[batch_index].m_vertex_animation;
 	vertex_animation.Time = ]] .. options.time_expr .. [[;
 	vertex_animation.PrevTime = ]] .. options.prev_time_expr .. [[;
@@ -844,19 +844,19 @@ struct PBRBatchVertexData_t { float v[]; }; typealias PBRBatchVertexData = Ptr<P
 struct PBRBatchInstanceData_t { mat4 worlds[]; }; typealias PBRBatchInstanceData = Ptr<PBRBatchInstanceData_t>;
 struct PBRDrawGroupData_t { uint g[]; }; typealias PBRDrawGroupData = Ptr<PBRDrawGroupData_t>;
 struct PBRBatchThicknessData_t { float t[]; }; typealias PBRBatchThicknessData = Ptr<PBRBatchThicknessData_t>;
-layout(location = ]] .. batch_location .. [[) nointerpolation out uint out_batch;
-layout(location = ]] .. (
+[vk::location(]] .. batch_location .. [[)] nointerpolation out uint out_batch;
+[vk::location(]] .. (
 					batch_location + 1
-				) .. [[) nointerpolation out uint out_instance;
-layout(location = ]] .. (
+				) .. [[)] nointerpolation out uint out_instance;
+[vk::location(]] .. (
 					batch_location + 2
-				) .. [[) nointerpolation out uint out_triangle;
-layout(location = ]] .. (
+				) .. [[)] nointerpolation out uint out_triangle;
+[vk::location(]] .. (
 					batch_location + 3
-				) .. [[) nointerpolation out uint out_draw;
-layout(location = ]] .. (
+				) .. [[)] nointerpolation out uint out_draw;
+[vk::location(]] .. (
 					batch_location + 4
-				) .. [[) nointerpolation out uint out_vertex;
+				) .. [[)] nointerpolation out uint out_vertex;
 static mat4 multi_draw_instance_world;
 static mat4 multi_draw_instance_prev_world;
 static PBRBatch_vertex_animation vertex_animation;
@@ -1107,26 +1107,26 @@ end
 function model_pipeline.BuildAlphaDiscardGlsl(alpha_cutoff_expr, coverage_expr, phase_expr)
 	local decal = phase_expr and
 		[[
-					float noise = frac(52.9829189 * frac(dot(gl_FragCoord.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
+					float noise = frac(52.9829189 * frac(dot(frag_position.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
 					if (alpha <= noise) discard;
 		]] or
 		[[
-					if (frac(dot(float2(171.0, 231.0) + alpha * 0.00001, gl_FragCoord.xy) / 103.0) > alpha) discard;
+					if (frac(dot(float2(171.0, 231.0) + alpha * 0.00001, frag_position.xy) / 103.0) > alpha) discard;
 		]]
 	local alpha_test = phase_expr and
 		[[
 					if (AlphaCoverage) {
-						float noise = frac(52.9829189 * frac(dot(gl_FragCoord.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
+						float noise = frac(52.9829189 * frac(dot(frag_position.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
 						if (alpha <= noise) discard;
 					} else {
 						float coverage = clamp((alpha - $CUTOFF) / max(fwidth(alpha), 0.0001) + 0.5, 0.0, 1.0);
-						float noise = frac(52.9829189 * frac(dot(gl_FragCoord.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
+						float noise = frac(52.9829189 * frac(dot(frag_position.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
 						if (coverage <= noise) discard;
 					}
 		]] or
 		[[
 					if (AlphaCoverage) {
-						if (frac(dot(float2(171.0, 231.0) + alpha * 0.00001, gl_FragCoord.xy) / 103.0) > alpha) discard;
+						if (frac(dot(float2(171.0, 231.0) + alpha * 0.00001, frag_position.xy) / 103.0) > alpha) discard;
 					} else if (alpha < $CUTOFF) {
 						discard;
 					}
@@ -1138,7 +1138,7 @@ function model_pipeline.BuildAlphaDiscardGlsl(alpha_cutoff_expr, coverage_expr, 
 				} else if (Decal) {
 ]] .. decal .. [[
 				} else if (Translucent) {
-					if (frac(dot(float2(171.0, 231.0) + alpha * 0.00001, gl_FragCoord.xy) / 103.0) > ($COVERAGE)) discard;
+					if (frac(dot(float2(171.0, 231.0) + alpha * 0.00001, frag_position.xy) / 103.0) > ($COVERAGE)) discard;
 				}
 			}
 		]]
@@ -2174,7 +2174,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			float3 get_vertex_normal() {
 				float3 N = normalize(in_normal);
 
-				if (DoubleSided && gl_FrontFacing) {
+				if (DoubleSided && front_facing) {
 					N = get_back_normal(N);
 				}
 
@@ -2186,7 +2186,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				float3 tangent = normalize(in_tangent.xyz);
 				float3 bitangent = cross(normal, tangent) * sign(in_tangent.w);
 
-				if (DoubleSided && gl_FrontFacing) {
+				if (DoubleSided && front_facing) {
 					tangent = -tangent;
 					bitangent = -bitangent;
 					normal = get_back_normal(normal);

@@ -969,7 +969,7 @@ function render2d.Initialize()
 			},
 			Shader = [[
 				void main() {
-					gl_Position = camera.projection_view_world * float4(in_pos, 1.0);
+					clip_position = camera.projection_view_world * float4(in_pos, 1.0);
 					out_uv = in_uv;
 					out_sample_uv = in_sample_uv;
 					out_color = in_color;

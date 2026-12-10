@@ -252,7 +252,7 @@ T.Test3D("EasyPipeline exposes push constant layout metadata", function()
 			},
 			Shader = [[
 				void main() {
-					gl_Position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
+					clip_position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
@@ -309,7 +309,7 @@ T.Test3D("EasyPipeline resolves constants storage automatically", function()
 			},
 			Shader = [[
 				void main() {
-					gl_Position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
+					clip_position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
@@ -350,7 +350,7 @@ T.Test2D("EasyPipeline runs uniform buffer constant write callbacks during uploa
 		Vertex = {
 			Shader = [[
 				void main() {
-					gl_Position = float4(0.0, 0.0, 0.0, 1.0);
+					clip_position = float4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
@@ -403,7 +403,7 @@ T.Test2D("EasyPipeline copies constant block source slices before upload", funct
 		Vertex = {
 			Shader = [[
 				void main() {
-					gl_Position = float4(0.0, 0.0, 0.0, 1.0);
+					clip_position = float4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
@@ -462,7 +462,7 @@ T.Test3D("EasyPipeline auto constants coexist with explicit push constants", fun
 			},
 			Shader = [[
 				void main() {
-					gl_Position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
+					clip_position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
@@ -524,7 +524,7 @@ T.Test3D("EasyPipeline rejects push layouts that exceed the configured budget", 
 				},
 				Shader = [[
 					void main() {
-						gl_Position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
+						clip_position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
 					}
 				]],
 			},
@@ -639,7 +639,7 @@ T.Test3D("EasyPipeline compute passes declare their images and bind them after t
 		]],
 		Shader = [[
 			void main() {
-				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(thread_id.xy);
 				imageStore(out_color, pos, texelFetch(source_tex, pos, 0) + values[0]);
 			}
 		]],
@@ -704,7 +704,7 @@ T.Test3D("EasyPipeline compute pipelines bind their images by name", function()
 		]],
 		Shader = [[
 			void main() {
-				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(thread_id.xy);
 				imageStore(out_color, pos, texelFetch(source_tex, pos, 0) + values[0]);
 			}
 		]],

@@ -371,13 +371,13 @@ local function build_pipeline(slots)
 			}
 
 			void main() {
-				uint id = gl_GlobalInvocationID.x;
-				uint lid = gl_LocalInvocationID.x;
+				uint id = thread_id.x;
+				uint lid = workgroup_thread_id.x;
 				int ray_count = acoustic.counts.x;
 				uint ray_groups = uint((ray_count + GROUP_SIZE - 1) / GROUP_SIZE);
 				scene_trace_hit hit;
 
-				if (gl_WorkGroupID.x >= ray_groups) {
+				if (workgroup_id.x >= ray_groups) {
 					uint q = id - ray_groups * uint(GROUP_SIZE);
 
 					if (q >= uint(acoustic.extra.x)) return;
@@ -654,7 +654,7 @@ local function build_pipeline(slots)
 						barrier();
 					}
 
-					if (lid == 0u) result[gl_WorkGroupID.x * uint(ACC) + uint(f)] = reduce_buffer[0];
+					if (lid == 0u) result[workgroup_id.x * uint(ACC) + uint(f)] = reduce_buffer[0];
 					barrier();
 				}
 			}

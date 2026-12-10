@@ -270,8 +270,8 @@ local function get_raster_pipeline()
 			struct SoftwarePositions_t { float v[]; }; typealias SoftwarePositions = Ptr<SoftwarePositions_t>;
 
 			void main() {
-				uint record_index = gl_WorkGroupID.x;
-				uint t = gl_LocalInvocationID.x;
+				uint record_index = workgroup_id.x;
+				uint t = workgroup_thread_id.x;
 
 				if (record_index >= uint(compute.capacity)) return;
 
@@ -440,7 +440,7 @@ function software_raster.BuildEmitPass(base)
 			struct SoftwareEmitWords_t { uint v[]; }; typealias SoftwareEmitWords = Ptr<SoftwareEmitWords_t>;
 
 			void main() {
-				int2 pixel = int2(gl_FragCoord.xy);
+				int2 pixel = int2(frag_position.xy);
 				uint64_t value = SoftwareDepth(software_emit.depth).v[pixel.y * software_emit.width + pixel.x];
 
 				if (value == 0ul) discard;
@@ -465,7 +465,7 @@ function software_raster.BuildEmitPass(base)
 					uint v1 = indices.v[first + 1u];
 					set_visibility(uint4(context | (record.a.w << 10u), record.a.z, indices.v[first] | (v1 << 21u), (v1 >> 11u) | (indices.v[first + 2u] << 10u)));
 				}
-				gl_FragDepth = asfloat(uint(value >> 32ul));
+				frag_depth = asfloat(uint(value >> 32ul));
 			}
 		]],
 	}

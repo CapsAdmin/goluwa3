@@ -164,7 +164,7 @@ local function get_window_pipeline()
 			}
 
 			void main() {
-				int2 t = int2(gl_GlobalInvocationID.xy);
+				int2 t = int2(thread_id.xy);
 
 				if (t.x >= window.size || t.y >= window.size) return;
 
@@ -223,14 +223,14 @@ local function get_stamp_pipeline()
 		},
 		Shader = [[
 			void main() {
-				int index = int(gl_GlobalInvocationID.z);
+				int index = int(thread_id.z);
 
 				if (index >= stamp.count) return;
 
 				float4 place = stamp.place[index];
 				float2 shape = stamp.shape[index].xy;
 				int2 center = int2(floor(place.xz / stamp.texel));
-				int2 cell = center + int2(gl_GlobalInvocationID.xy) - stamp.reach;
+				int2 cell = center + int2(thread_id.xy) - stamp.reach;
 				int2 local_cell = cell - stamp.origin;
 
 				if (any((local_cell < int2(0))) || any((local_cell >= int2(stamp.size)))) return;

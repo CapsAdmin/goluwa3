@@ -42,7 +42,7 @@ local function get_pipeline()
 			CustomDeclarations = compute_helpers.GetColorHelpersGLSL(),
 			Shader = [[
 				void main() {
-					int2 base = int2(gl_FragCoord.xy) * view_resolve_data.ratio;
+					int2 base = int2(frag_position.xy) * view_resolve_data.ratio;
 					float4 sum = float4(0.0);
 
 					for (int y = 0; y < view_resolve_data.ratio; y++) {

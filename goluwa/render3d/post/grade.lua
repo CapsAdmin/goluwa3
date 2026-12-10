@@ -557,7 +557,7 @@ local HISTOGRAM_GLSL = [[
 	[vk::binding(%d, 0)] RWStructuredBuffer<uint, Std430DataLayout> grade_histogram_bins;
 
 	float3 grade_histogram(float3 x) {
-		if (BLOCK.histogram == 0 || any(notEqual(gl_GlobalInvocationID.xy %% GRADE_HISTOGRAM_STRIDE, uint2(0)))) return x;
+		if (BLOCK.histogram == 0 || any(notEqual(thread_id.xy %% GRADE_HISTOGRAM_STRIDE, uint2(0)))) return x;
 
 		float4 v = float4(x, dot(x, float3(0.2126, 0.7152, 0.0722)));
 		int4 bin = int4(0, 1, 2, 3) * GRADE_HISTOGRAM_BINS + clamp(int4(v / BLOCK.histogram_range * float(GRADE_HISTOGRAM_BINS)), 0, GRADE_HISTOGRAM_BINS - 1);

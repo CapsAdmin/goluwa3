@@ -174,9 +174,9 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				init_blur();
-				int2 tile = int2(gl_WorkGroupID.xy);
+				int2 tile = int2(workgroup_id.xy);
 				int2 tiles = imageSize(out_tiles);
-				int2 local_id = int2(gl_LocalInvocationID.xy);
+				int2 local_id = int2(workgroup_thread_id.xy);
 				int2 first = tile * TILE;
 				// the scaled image rounds its size, so the last row and column of tiles take the remaining pixels
 				int2 last = select(equal(tile, tiles - 1), size, min(first + TILE, size));
@@ -191,7 +191,7 @@ return RenderPass.RegisterPass{
 					}
 				}
 
-				uint index = gl_LocalInvocationIndex;
+				uint index = workgroup_thread_index;
 				s_blur[index] = best;
 				barrier();
 
@@ -244,7 +244,7 @@ return RenderPass.RegisterPass{
 			static const int TILE = ]] .. TILE .. [[;
 
 			void main() {
-				int2 tile = int2(gl_GlobalInvocationID.xy);
+				int2 tile = int2(thread_id.xy);
 				int2 tiles = imageSize(out_neighbors);
 
 				if (any((tile >= tiles))) return;

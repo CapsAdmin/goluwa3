@@ -617,7 +617,7 @@ do
 			]],
 			Shader = [[
 				void main() {
-					uint id = gl_GlobalInvocationID.x;
+					uint id = thread_id.x;
 
 					if (id >= uint(update_data.count)) return;
 

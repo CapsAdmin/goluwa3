@@ -58,11 +58,11 @@ function hit.GetQueryGLSL()
 			return id == gl_ClusterIDNoneNV ? 0u : uint(id);
 		}
 		#define scene_query_primitive(q, committed) (uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, committed)) + scene_cluster_base(rayQueryGetIntersectionClusterIdNV(q, committed)))
-		#define scene_shader_primitive() (uint(gl_PrimitiveID) + scene_cluster_base(gl_ClusterIDNV))
+		#define scene_shader_primitive() (uint(PrimitiveIndex()) + scene_cluster_base(gl_ClusterIDNV))
 		#define scene_hit_object_primitive(h) (h.GetPrimitiveIndex() + scene_cluster_base(h.GetClusterID()))
 		#else
 		#define scene_query_primitive(q, committed) uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, committed))
-		#define scene_shader_primitive() uint(gl_PrimitiveID)
+		#define scene_shader_primitive() uint(PrimitiveIndex())
 		#define scene_hit_object_primitive(h) h.GetPrimitiveIndex()
 		#endif
 	]]

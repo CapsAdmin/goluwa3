@@ -223,9 +223,9 @@ light_grid.pipeline = {
 		}
 
 		void main() {
-			int3 id = int3(gl_GlobalInvocationID);
+			int3 id = int3(thread_id);
 			int l = id.z / LIGHT_GRID_DIM;
-			int local_index = int(gl_LocalInvocationIndex);
+			int local_index = int(workgroup_thread_index);
 			int count = light_grid_data.light_count;
 			int words = light_grid_data.words;
 			int3 c = int3(id.xy, id.z % LIGHT_GRID_DIM);

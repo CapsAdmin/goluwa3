@@ -1093,7 +1093,7 @@ function caustics.GetGLSL(block_name)
 
 		// photon counts and starts are multiples of 64, so a workgroup of 64 consecutive photons belongs to one entry
 		void caustic_run(uint id, int max_events, float dispersion_spread, float scale) {
-			if (gl_LocalInvocationIndex == 0u) {
+			if (workgroup_thread_index == 0u) {
 				caustic_group_landed = 0u;
 				caustic_group_seen = 0u;
 			}
@@ -1108,7 +1108,7 @@ function caustics.GetGLSL(block_name)
 
 			barrier();
 
-			if (gl_LocalInvocationIndex != 0u || caustic_group_landed == 0u || $B.caustic_stats == 0ul) return;
+			if (workgroup_thread_index != 0u || caustic_group_landed == 0u || $B.caustic_stats == 0ul) return;
 
 			for (int k = 0; k < $B.caustic_caster_count; k++) {
 				if (float(id) < $B.caustic_grids[k * 2].w) {

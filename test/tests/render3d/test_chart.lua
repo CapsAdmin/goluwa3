@@ -37,7 +37,7 @@ local function reference_pass()
 		},
 		Shader = test_chart.GetGLSL() .. [[
 			void main() {
-				int x = int(gl_GlobalInvocationID.x);
+				int x = int(thread_id.x);
 				float2 uvs[]] .. #patches .. [[] = float2[]] .. #patches .. [[](]] .. table.concat(uvs, ", ") .. [[);
 
 				if (x < ]] .. #patches .. [[) imageStore(out_patch, int2(x, 0), float4(test_chart(uvs[x]), 1.0));

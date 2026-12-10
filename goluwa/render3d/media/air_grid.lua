@@ -150,14 +150,14 @@ local function build_pipeline(radius, mask, bits_key)
 
 			// rows are indexed by z * D + y and hold x in their bits
 			void grow_x(bool grow) {
-				for (int r = int(gl_LocalInvocationIndex); r < D * D; r += 256) {
+				for (int r = int(workgroup_thread_index); r < D * D; r += 256) {
 					uint64_t v = row_a(r);
 					set_b(r, grow ? (v | (v << 1) | (v >> 1)) : (v & ((v << 1) | 1ul) & ((v >> 1) | (1ul << uint64_t(D - 1)))));
 				}
 			}
 
 			void grow_y(bool grow) {
-				for (int r = int(gl_LocalInvocationIndex); r < D * D; r += 256) {
+				for (int r = int(workgroup_thread_index); r < D * D; r += 256) {
 					int y = r % D;
 					uint64_t v = row_b(r);
 					uint64_t lo = y > 0 ? row_b(r - 1) : (grow ? 0ul : ~0ul);
@@ -167,7 +167,7 @@ local function build_pipeline(radius, mask, bits_key)
 			}
 
 			void grow_z(bool grow) {
-				for (int r = int(gl_LocalInvocationIndex); r < D * D; r += 256) {
+				for (int r = int(workgroup_thread_index); r < D * D; r += 256) {
 					int z = r / D;
 					uint64_t v = row_a(r);
 					uint64_t lo = z > 0 ? row_a(r - D) : (grow ? 0ul : ~0ul);
@@ -177,21 +177,21 @@ local function build_pipeline(radius, mask, bits_key)
 			}
 
 			void copy_b_to_a() {
-				for (int i = int(gl_LocalInvocationIndex); i < D * D * 2; i += 256) s_a[i] = s_b[i];
+				for (int i = int(workgroup_thread_index); i < D * D * 2; i += 256) s_a[i] = s_b[i];
 			}
 
 			void main() {
-				int4 job = AirJobs(compute.jobs).j[gl_WorkGroupID.x];
+				int4 job = AirJobs(compute.jobs).j[workgroup_id.x];
 				int level = job.w;
 				float cs = compute.cell * float(1 << level);
 				int3 brick = job.xyz;
 				float3 base = float3(brick * 32 - APRON) * cs;
 
-				for (int i = int(gl_LocalInvocationIndex); i < D * D * 2; i += 256) s_a[i] = 0u;
+				for (int i = int(workgroup_thread_index); i < D * D * 2; i += 256) s_a[i] = 0u;
 
 				barrier();
 
-				for (int line = int(gl_LocalInvocationIndex); line < 3 * D * D; line += 256) {
+				for (int line = int(workgroup_thread_index); line < 3 * D * D; line += 256) {
 					int axis = line / (D * D);
 					int u = line % D;
 					int v = (line / D) % D;
@@ -244,7 +244,7 @@ local function build_pipeline(radius, mask, bits_key)
 				uint slot = uint(level * 512 + (s.z * 8 + s.y) * 8 + s.x);
 				AirBits out_bits = AirBits(compute.bits);
 
-				for (int r = int(gl_LocalInvocationIndex); r < 1024; r += 256) {
+				for (int r = int(workgroup_thread_index); r < 1024; r += 256) {
 					int y = r % 32;
 					int z = r / 32;
 					uint64_t v = row_a((z + APRON) * D + y + APRON);
@@ -338,7 +338,7 @@ local function build_field_pipeline()
 			}
 
 			void main() {
-				uint id = gl_GlobalInvocationID.x;
+				uint id = thread_id.x;
 				FieldData field = FieldData(compute.dst);
 				int3 origin = int3(compute.origin_x, compute.origin_y, compute.origin_z);
 

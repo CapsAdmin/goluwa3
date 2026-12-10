@@ -962,7 +962,7 @@ do
 			}
 
 			void main() {
-				int2 pixel = int2(gl_GlobalInvocationID.xy);
+				int2 pixel = int2(thread_id.xy);
 
 				if (any((pixel >= int2(decal_resolve.render_size)))) return;
 

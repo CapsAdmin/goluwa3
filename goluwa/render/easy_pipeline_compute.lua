@@ -284,7 +284,6 @@ do
 			ray_generation and
 				{
 					"#define texture(s, uv) textureLod(s, uv, 0.0)",
-					"#define gl_GlobalInvocationID gl_LaunchIDEXT",
 					"struct RayGenerationPayload { int value; };",
 				} or
 				nil,
@@ -405,23 +404,7 @@ do
 			}
 		end
 
-		local local_size = config.LocalSize or {x = 8, y = 8, z = 1}
-		local local_size_glsl = ""
 		local uniform_buffer_glsl = ""
-
-		if local_size and not ray_generation then
-			if type(local_size) == "number" then
-				local_size = {x = local_size, y = local_size, z = 1}
-			else
-				local_size = {
-					x = local_size.x or local_size[1] or 8,
-					y = local_size.y or local_size[2] or 8,
-					z = local_size.z or local_size[3] or 1,
-				}
-			end
-
-			local_size_glsl = string.format("[numthreads(%d, %d, %d)]\n", local_size.x, local_size.y, local_size.z)
-		end
 
 		for _, name in ipairs(uniform_buffer_order) do
 			uniform_buffer_glsl = uniform_buffer_glsl .. uniform_buffer_types[name].glsl .. "\n\n"
@@ -452,7 +435,7 @@ do
 				)
 				or
 				1,
-			LocalSize = local_size,
+			LocalSize = config.LocalSize,
 			shader_stages = {
 				{
 					type = "compute",
@@ -466,7 +449,7 @@ do
 						) .. push_constant_glsl .. uniform_buffer_glsl .. (
 							config.Shader or
 							""
-						):gsub("void%s+main%s*%(%s*%)", local_size_glsl .. "void main()", 1),
+						),
 					descriptor_sets = descriptor_sets,
 					push_constants = push_constant_size > 0 and
 						{
@@ -582,7 +565,7 @@ do
 		table.concat{
 			"static int2 pass_pixel;\nstatic int2 pass_size;\nstatic float2 pass_coord;\nstatic float2 in_uv;\n",
 			"bool pass_init() {\n",
-			"\tpass_pixel = int2(gl_GlobalInvocationID.xy);\n",
+			"\tpass_pixel = int2(thread_id.xy);\n",
 			"\tpass_size = imageSize(",
 			first_image,
 			");\n",

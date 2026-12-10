@@ -32,7 +32,7 @@ local function get_pipeline()
 		]],
 		Shader = [[
 			void main() {
-				uint i = gl_GlobalInvocationID.x;
+				uint i = thread_id.x;
 
 				if (i >= uint(compute.count)) return;
 

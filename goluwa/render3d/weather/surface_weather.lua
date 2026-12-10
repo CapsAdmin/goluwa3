@@ -544,7 +544,7 @@ function surface_weather.GetGLSL(block_name)
 
 			if (all((share >= float2(1.0)))) return false;
 
-			float2 pixel = gl_FragCoord.xy + 5.588238 * float(]] .. block_name .. [[.surface_frame);
+			float2 pixel = frag_position.xy + 5.588238 * float(]] .. block_name .. [[.surface_frame);
 			float dither = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
 			return dither >= share.x || dither < 1.0 - share.y;
 		}

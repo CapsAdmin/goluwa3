@@ -473,7 +473,7 @@ local MATERIAL_GLSL = [[
 					if (AlphaTest && alpha < factor_model.AlphaCutoff) discard;
 
 					float3 world_pos = in_position;
-					int2 pixel = int2(gl_FragCoord.xy);
+					int2 pixel = int2(frag_position.xy);
 					float transmittance = moments_transmittance(
 						texelFetch(TEXTURE(lighting_data.b0_tex), pixel, 0).r,
 						texelFetch(TEXTURE(lighting_data.moments_tex), pixel, 0),
@@ -581,7 +581,7 @@ local MATERIAL_GLSL = [[
 					surface.medium_slot = get_medium_slot();
 					surface.emissive = get_emissive(in_uv) + overlay_emissive;
 					t.surface = surface;
-					t.frag_coord = gl_FragCoord.xy;
+					t.frag_coord = frag_position.xy;
 					t.world_pos = world_pos;
 					t.transmittance = transmittance;
 					t.motion = get_screen_motion(world_pos, in_prev_position);
@@ -781,7 +781,7 @@ local DEFERRED_MAIN = [[
 
 					if (!translucent_material(t)) return;
 
-					uint index = tf_alloc(int2(gl_FragCoord.xy));
+					uint index = tf_alloc(int2(frag_position.xy));
 
 					if (index == TF_NONE) return;
 
@@ -1008,7 +1008,7 @@ local function get_light_shader()
 				}
 
 				void main() {
-					int2 pixel = int2(gl_GlobalInvocationID.xy);
+					int2 pixel = int2(thread_id.xy);
 
 					if (any((pixel >= int2(lighting_data.render_size))) || lighting_data.fragment_heads == 0ul) return;
 
@@ -1332,7 +1332,7 @@ local passes = {
 			},
 			Shader = [[
 				void main() {
-					set_color(float4(texelFetch(TEXTURE(modulate_composite.modulate_tex), int2(gl_FragCoord.xy), 0).rgb, 1.0));
+					set_color(float4(texelFetch(TEXTURE(modulate_composite.modulate_tex), int2(frag_position.xy), 0).rgb, 1.0));
 				}
 			]],
 		},
@@ -1375,7 +1375,7 @@ local passes = {
 			},
 			Shader = [[
 				void main() {
-					int2 pixel = int2(gl_FragCoord.xy);
+					int2 pixel = int2(frag_position.xy);
 					float4 accumulated = texelFetch(TEXTURE(translucent_composite.accumulated_tex), pixel, 0);
 
 					float3 additive = texelFetch(TEXTURE(translucent_composite.additive_tex), pixel, 0).rgb;
@@ -1446,9 +1446,9 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 		batches_expr = "translucent_draw.batches",
 		instances_expr = "translucent_draw.instances",
 		prev_instances_expr = "translucent_draw.prev_instances",
-		batch_index_expr = "(translucent_draw.draw_groups != 0ul ? PBRDrawGroupData(translucent_draw.draw_groups).g[gl_DrawID] : uint(gl_DrawID))",
+		batch_index_expr = "(translucent_draw.draw_groups != 0ul ? PBRDrawGroupData(translucent_draw.draw_groups).g[draw_id] : uint(draw_id))",
 		instance_thickness_expr = with_thickness and
-			"PBRBatchThicknessData(translucent_draw.thicknesses).t[gl_InstanceIndex]" or
+			"PBRBatchThicknessData(translucent_draw.thicknesses).t[instance_id]" or
 			nil,
 		time_expr = "translucent_draw.time",
 		prev_time_expr = "translucent_draw.prev_time",
@@ -1473,7 +1473,7 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 			source.Fragment.CustomDeclarations or
 			""
 		) .. shader_features.GetDefines(bits) .. string.format(
-			"layout(location = %d) nointerpolation in uint in_batch;\n",
+			"[vk::location(%d)] nointerpolation in uint in_batch;\n",
 			pass.Vertex.BatchLocation
 		) .. model_pipeline.BuildPBRBatchRecordGlsl("translucent_draw.batches", "in_batch")
 

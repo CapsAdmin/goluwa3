@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local ShaderModule = import("goluwa/render/vulkan/internal/shader_module.lua")
+local shader_entry = import("goluwa/render/shader_entry.lua")
 local DescriptorSetLayout = import("goluwa/render/vulkan/internal/descriptor_set_layout.lua")
 local PipelineLayout = import("goluwa/render/vulkan/internal/pipeline_layout.lua")
 local ComputePipelineInternal = import("goluwa/render/vulkan/internal/compute_pipeline.lua")
@@ -182,12 +183,30 @@ function ComputePipeline.New(vulkan_instance, raw_config)
 		config.shader_stages and config.shader_stages[1],
 		"ComputePipeline.New: shader_stages[1] is required"
 	)
+	local local_size = config.LocalSize
+
+	if type(local_size) == "number" then
+		local_size = {x = local_size, y = local_size, z = 1}
+	elseif type(local_size) ~= "table" then
+		local_size = {x = 8, y = 8, z = 1}
+	else
+		local_size = {
+			x = local_size.x or local_size[1] or 8,
+			y = local_size.y or local_size[2] or 8,
+			z = local_size.z or local_size[3] or 1,
+		}
+	end
+
 	local shader
 
 	if not config.ray_tracing then
 		shader = ShaderModule.New(
 			vulkan_instance.device,
-			assert(stage.code, "ComputePipeline.New: compute shader code is required"),
+			shader_entry.Build(
+				"compute",
+				assert(stage.code, "ComputePipeline.New: compute shader code is required"),
+				{local_size = local_size}
+			),
 			"compute",
 			config.name
 		)
@@ -225,7 +244,7 @@ function ComputePipeline.New(vulkan_instance, raw_config)
 			{
 				name = config.name,
 				stages = {
-					{name = "raygeneration", code = stage.code},
+					{name = "raygeneration", code = shader_entry.Build("raygeneration", stage.code)},
 					{name = "closesthit", code = config.ray_tracing.closesthit},
 					{name = "miss", code = config.ray_tracing.miss},
 					config.ray_tracing.anyhit and {name = "anyhit", code = config.ray_tracing.anyhit} or nil,
@@ -279,20 +298,6 @@ function ComputePipeline.New(vulkan_instance, raw_config)
 
 			descriptor_sets[frame] = frame_sets
 		end
-	end
-
-	local local_size = config.LocalSize
-
-	if type(local_size) == "number" then
-		local_size = {x = local_size, y = local_size, z = 1}
-	elseif type(local_size) ~= "table" then
-		local_size = {x = 8, y = 8, z = 1}
-	else
-		local_size = {
-			x = local_size.x or local_size[1] or 8,
-			y = local_size.y or local_size[2] or 8,
-			z = local_size.z or local_size[3] or 1,
-		}
 	end
 
 	self.shader = shader

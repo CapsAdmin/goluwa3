@@ -296,7 +296,7 @@ local grade_pass = {
 	},
 	Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", false, true) .. [[
 		void main() {
-			int x = int(gl_GlobalInvocationID.x);
+			int x = int(thread_id.x);
 			]] .. INPUTS .. [[
 
 			if (x < 4) imageStore(out_graded, int2(x, 0), float4(grade_display(inputs[x]), 1.0));
@@ -403,7 +403,7 @@ histogram_pass.OnPreDraw = function(self, cmd, frame, desc)
 end
 histogram_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", false, true, 3) .. [[
 	void main() {
-		int x = int(gl_GlobalInvocationID.x);
+		int x = int(thread_id.x);
 
 		if (x == 0) imageStore(out_graded, int2(x, 0), float4(grade_display(float3(0.5, 0.2, 1.0)), 1.0));
 		if (x == 4) imageStore(out_graded, int2(x, 0), float4(grade_display_hdr(float3(2.0, 0.5, 0.0)), 1.0));
@@ -537,7 +537,7 @@ lut_pass.SampledImages = {
 }
 lut_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", true, false) .. [[
 	void main() {
-		int x = int(gl_GlobalInvocationID.x);
+		int x = int(thread_id.x);
 		]] .. INPUTS .. [[
 
 		if (x < 4) imageStore(out_graded, int2(x, 0), float4(grade_display(inputs[x]), 1.0));
@@ -869,8 +869,8 @@ local function log_test_pass(name, width, height, body)
 	pass.FramebufferSize = {x = width, y = height}
 	pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", true, false) .. [[
 		void main() {
-			int x = int(gl_GlobalInvocationID.x);
-			int y = int(gl_GlobalInvocationID.y);
+			int x = int(thread_id.x);
+			int y = int(thread_id.y);
 			]] .. INPUTS .. body .. [[
 		}
 	]]
@@ -1176,7 +1176,7 @@ tetra_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grad
 			return string.format(
 				[[
 	void main() {
-		int x = int(gl_GlobalInvocationID.x);
+		int x = int(thread_id.x);
 		float3 colors[%d] = float3[%d](%s);
 
 		if (x < %d) imageStore(out_graded, int2(x, 0), float4(grade_display(SRGBToLinear(colors[x])), 1.0));

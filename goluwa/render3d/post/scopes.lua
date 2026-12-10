@@ -174,7 +174,7 @@ scopes.resolve_pass = {
 	]],
 	Shader = [[
 		void main() {
-			int2 p = int2(gl_GlobalInvocationID.xy);
+			int2 p = int2(thread_id.xy);
 			int columns = compute.columns;
 
 			if (p.x >= columns || p.y >= columns / 2) return;

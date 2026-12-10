@@ -898,7 +898,7 @@ froxel_lights.pass = {
 	CustomDeclarations = DECLARATIONS,
 	Shader = COMMON_GLSL .. FROXEL_GLSL .. [[
 		void main() {
-			int3 cell = int3(gl_GlobalInvocationID);
+			int3 cell = int3(thread_id);
 			int3 size = imageSize(out_a);
 
 			if (any((cell >= size))) return;
@@ -1378,7 +1378,7 @@ froxel_lights.filter_pass = {
 		}
 
 		void main() {
-			int3 cell = int3(gl_GlobalInvocationID);
+			int3 cell = int3(thread_id);
 			int3 size = imageSize(out_filtered);
 
 			if (any((cell >= size))) return;
@@ -1636,7 +1636,7 @@ froxel_lights.spread_pass = {
 		}
 
 		void main() {
-			int3 cell = int3(gl_GlobalInvocationID);
+			int3 cell = int3(thread_id);
 			int n = froxel_lights_data.spread_size;
 
 			if (any((cell >= int3(n)))) return;

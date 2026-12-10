@@ -247,7 +247,7 @@ local SHADER = [=[
 
 	void main() {
 		int texels = int(params[16]);
-		int2 pixel = int2(gl_GlobalInvocationID.xy);
+		int2 pixel = int2(thread_id.xy);
 
 		if (pixel.x >= texels || pixel.y >= texels) return;
 

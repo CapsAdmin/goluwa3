@@ -295,7 +295,7 @@ local function get_pipelines()
 			]],
 			Shader = glsl_common.GetNoiseGLSL() .. COMMON_GLSL .. [[
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -348,7 +348,7 @@ local function get_pipelines()
 					hit.GetStubOccludedGLSL()
 				) .. [[
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -412,7 +412,7 @@ local function get_pipelines()
 			]],
 			Shader = COMMON_GLSL .. [[
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -451,7 +451,7 @@ local function get_pipelines()
 			]],
 			Shader = COMMON_GLSL .. [[
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -507,7 +507,7 @@ local function get_pipelines()
 			]],
 			Shader = glsl_common.GetNoiseGLSL() .. COMMON_GLSL .. SOLID_GLSL .. [[
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -570,7 +570,7 @@ local function get_pipelines()
 			]],
 			Shader = COMMON_GLSL .. [[
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -604,7 +604,7 @@ local function get_pipelines()
 			]],
 			Shader = COMMON_GLSL .. SOLID_GLSL .. [[
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -691,7 +691,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -723,7 +723,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -767,7 +767,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -813,7 +813,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 					c.x = c.x * 2 + ((c.y + c.z + compute.parity) & 1);
 
 					if (!in_grid(c) || imageLoad(obstacles, c).r > 0.5) return;
@@ -862,7 +862,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 
@@ -904,7 +904,7 @@ local function get_pipelines()
 			UniformBuffers = {FLUID_UBO},
 			Shader = "static const int DENSITY_RES = " .. fluid_volumes.DENSITY_RES .. ";\n" .. [[
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (any((c >= int3(DENSITY_RES)))) return;
 
@@ -1009,7 +1009,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					int3 c = int3(gl_GlobalInvocationID);
+					int3 c = int3(thread_id);
 
 					if (!fluid_in_grid(c)) return;
 

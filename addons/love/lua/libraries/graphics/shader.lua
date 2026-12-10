@@ -258,6 +258,8 @@ end
 
 local function rewrite_love_shader_identifiers(source, uniforms)
 	source = source:gsub("(%f[%a_]love_ScreenSize%f[^%w_])", "love_user.love_ScreenSize")
+	source = source:gsub("%f[%w_]gl_FragCoord%f[^%w_]", "frag_position")
+	source = source:gsub("%f[%w_]gl_Position%f[^%w_]", "clip_position")
 
 	for _, uniform in ipairs(uniforms) do
 		source = source:gsub(
@@ -587,9 +589,9 @@ local function build_fragment_pipeline(obj, source)
 			Shader = [[
 					void main() {
 						float4 love_vertex_position = U.world_matrix * float4(in_pos, 1.0);
-						gl_Position = U.projection_view_world * float4(in_pos, 1.0);
+						clip_position = U.projection_view_world * float4(in_pos, 1.0);
 						if (U.apply_love_depth != 0) {
-							gl_Position.z = clamp(1.0 - love_vertex_position.z, 0.0, 1.0) * gl_Position.w;
+							clip_position.z = clamp(1.0 - love_vertex_position.z, 0.0, 1.0) * clip_position.w;
 						}
 						out_uv = in_uv;
 						out_color = in_color;
@@ -640,7 +642,7 @@ local function build_fragment_pipeline(obj, source)
 					void main() {
 						float4 love_color = in_color * U.global_color;
 						float2 love_texture_coords = in_uv * U.uv_scale + U.uv_offset;
-						out_color = effect(love_color, U.texture_index, love_texture_coords, gl_FragCoord.xy);
+						out_color = effect(love_color, U.texture_index, love_texture_coords, frag_position.xy);
 						out_color.rgb = love_srgb_to_linear(out_color.rgb);
 						out_color.a *= U.alpha_multiplier;
 						if (U.discard_zero_alpha != 0 && out_color.a <= 0.0) discard;
@@ -772,9 +774,9 @@ local function build_vertex_fragment_pipeline(obj, source)
 						out_color = in_color;
 						float4 love_local_vertex_position = float4(in_pos, 1.0);
 						float4 love_depth_position = position(U.world_matrix, love_local_vertex_position);
-						gl_Position = position(U.projection_view_world, love_local_vertex_position);
+						clip_position = position(U.projection_view_world, love_local_vertex_position);
 						if (U.apply_love_depth != 0) {
-							gl_Position.z = clamp(1.0 - love_depth_position.z, 0.0, 1.0) * gl_Position.w;
+							clip_position.z = clamp(1.0 - love_depth_position.z, 0.0, 1.0) * clip_position.w;
 						}
 					}
 				]]
@@ -827,7 +829,7 @@ local function build_vertex_fragment_pipeline(obj, source)
 						float2 love_texture_coords = in_uv * U.uv_scale + U.uv_offset;
 						]] .. (
 						has_fragment_effect and
-						"out_color = effect(love_color, U.texture_index, love_texture_coords, gl_FragCoord.xy);" or
+						"out_color = effect(love_color, U.texture_index, love_texture_coords, frag_position.xy);" or
 						"out_color = love_texel(U.texture_index, love_texture_coords) * love_color;"
 					) .. [[
 						out_color.rgb = love_srgb_to_linear(out_color.rgb);

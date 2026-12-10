@@ -80,7 +80,7 @@ return RenderPass.RegisterPass{
 			static const float GROWTH_TEXELS = 48.0;
 
 			void main() {
-				int2 id = int2(gl_GlobalInvocationID.xy);
+				int2 id = int2(thread_id.xy);
 				int2 size = imageSize(out_shadow);
 
 				if (any((id >= size))) return;

@@ -15,7 +15,7 @@ local DECLARATIONS = [[
 ]]
 local MAIN = [[
 	void main() {
-		uint id = gl_GlobalInvocationID.x;
+		uint id = thread_id.x;
 		int size = int(params[0]);
 
 		if (id >= uint(size * size * size)) return;

@@ -100,7 +100,7 @@ local depth_pass = {
 	Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("froxel_data") .. [[
 
 		void main() {
-			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 id = int2(thread_id.xy);
 
 			if (any((id >= int2(froxel_data.froxel_size)))) return;
 
@@ -336,7 +336,7 @@ local gi_pass = {
 		}
 
 		void main() {
-			int3 quad = int3(gl_GlobalInvocationID);
+			int3 quad = int3(thread_id);
 			int2 size = int2(froxel_data.froxel_size);
 
 			if (any((quad.xy * 2 >= size))) return;
@@ -612,9 +612,9 @@ local scatter_pass = {
 		groupshared float3 shared_sky_ambient;
 
 		void main() {
-			int3 id = int3(gl_GlobalInvocationID);
+			int3 id = int3(thread_id);
 
-			if (gl_LocalInvocationIndex == 0u) shared_sky_ambient = get_ground_fog_sky_ambient(get_atmosphere_camera_origin(froxel_data.camera_position.xyz));
+			if (workgroup_thread_index == 0u) shared_sky_ambient = get_ground_fog_sky_ambient(get_atmosphere_camera_origin(froxel_data.camera_position.xyz));
 
 			barrier();
 
@@ -821,7 +821,7 @@ local temporal_pass = {
 		static const float LIGHTS_SETTLED_FRAMES = 16.0;
 
 		void main() {
-			int3 id = int3(gl_GlobalInvocationID);
+			int3 id = int3(thread_id);
 			int3 size = int3(froxel_data.froxel_size, int(FROXEL_SLICES));
 
 			if (any((id.xy >= size.xy))) return;
@@ -1029,7 +1029,7 @@ local integrate_pass = {
 		}
 
 		void main() {
-			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 id = int2(thread_id.xy);
 
 			if (any((id >= int2(froxel_data.froxel_size)))) return;
 
@@ -1275,7 +1275,7 @@ local halo_resolve_pass = {
 			}
 
 		void main() {
-			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 id = int2(thread_id.xy);
 
 			if (any((id >= int2(halo_resolve_data.halo_size)))) return;
 
@@ -1359,7 +1359,7 @@ local droplet_resolve_pass = {
 		}
 
 		void main() {
-			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 id = int2(thread_id.xy);
 
 			if (any((id >= int2(droplet_resolve_data.size)))) return;
 

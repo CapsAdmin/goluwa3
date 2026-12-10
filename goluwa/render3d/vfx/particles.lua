@@ -504,8 +504,8 @@ function particles.GetSimulationGLSL()
 		}
 
 		void main() {
-			uint index = gl_GlobalInvocationID.x;
-			uint system_index = gl_GlobalInvocationID.y;
+			uint index = thread_id.x;
+			uint system_index = thread_id.y;
 
 			if (system_index >= uint(particle_data.system_count)) return;
 
@@ -817,18 +817,18 @@ local function get_vertex_glsl(layer)
 		void main() {
 			int system_index = 0;
 
-			while (system_index + 1 < particle_draw.system_count && gl_InstanceIndex >= particle_draw.systems[system_index + 1].first) system_index++;
+			while (system_index + 1 < particle_draw.system_count && instance_id >= particle_draw.systems[system_index + 1].first) system_index++;
 
 			systems_t system = particle_draw.systems[system_index];
-			Particle p = ParticleBufferRead(particle_draw.pools[system_index]).p[gl_InstanceIndex - system.first];
+			Particle p = ParticleBufferRead(particle_draw.pools[system_index]).p[instance_id - system.first];
 
 			if ((system.after_aa != 0 && particle_draw.layer_active != 0) != (PARTICLE_LAYER == 1)) {
-				gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+				clip_position = float4(2.0, 2.0, 2.0, 1.0);
 				return;
 			}
 
 			if (p.visibility <= 0.0) {
-				gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+				clip_position = float4(2.0, 2.0, 2.0, 1.0);
 				return;
 			}
 
@@ -836,8 +836,8 @@ local function get_vertex_glsl(layer)
 			float3 head = p.position;
 
 			if (abs(p.sprite.y) > 0.5) {
-				float sprite_across = float(gl_VertexIndex & 1) * 2.0 - 1.0;
-				float sprite_along = float(gl_VertexIndex >> 1) * 2.0 - 1.0;
+				float sprite_across = float(vertex_id & 1) * 2.0 - 1.0;
+				float sprite_along = float(vertex_id >> 1) * 2.0 - 1.0;
 				mat3 view_basis = mat3(particle_draw.inv_view);
 				float3 sprite_position;
 
@@ -864,7 +864,7 @@ local function get_vertex_glsl(layer)
 				out_motion = get_particle_screen_motion(sprite_position, sprite_position - p.velocity * particle_draw.dt);
 				out_sprite = float2(abs(p.sprite.y) - 1.0, p.sprite.z);
 				out_streak = float4(0.0);
-				gl_Position = particle_draw.projection * particle_draw.view * float4(sprite_position, 1.0);
+				clip_position = particle_draw.projection * particle_draw.view * float4(sprite_position, 1.0);
 				return;
 			}
 
@@ -881,7 +881,7 @@ local function get_vertex_glsl(layer)
 			float core = path / (path + drawn_width);
 			float profile_average = core * system.streak_core_mean + (1.0 - core) * system.streak_cap_mean;
 			float alpha = width / (path + drawn_width) * (width / drawn_width) * system.coverage_scale * p.visibility;
-			int corner = gl_VertexIndex;
+			int corner = vertex_id;
 			float across = float(corner & 1) * 2.0 - 1.0;
 			float along = float(corner >> 1) * 2.0 - 1.0;
 			float3 position = lerp(tail, head, along * 0.5 + 0.5) + along_dir * along * drawn_width * 0.5 + side * across * drawn_width * 0.5;
@@ -892,8 +892,8 @@ local function get_vertex_glsl(layer)
 			out_motion = get_particle_screen_motion(position, position - p.velocity * particle_draw.dt);
 			out_sprite = float2(system.streak_softness, system.streak_opacity);
 			// per particle: a seed, the streak's length in drop widths, how much its tail fades and how much it wobbles
-			out_streak = float4(frac(float(gl_InstanceIndex) * 0.6180339), path / drawn_width, system.streak_fade, system.streak_ripple);
-			gl_Position = particle_draw.projection * particle_draw.view * float4(position, 1.0);
+			out_streak = float4(frac(float(instance_id) * 0.6180339), path / drawn_width, system.streak_fade, system.streak_ripple);
+			clip_position = particle_draw.projection * particle_draw.view * float4(position, 1.0);
 		}
 	]]
 end
@@ -1048,7 +1048,7 @@ function particles.BuildPasses()
 				UniformBuffers = {draw_block},
 				Shader = post_source.GetPreExposureGLSL("particle_draw") .. translucent_moments.GLSL .. coverage_glsl .. [[
 					void main() {
-						int2 pixel = int2(gl_FragCoord.xy);
+						int2 pixel = int2(frag_position.xy);
 						float transmittance = moments_transmittance(
 							texelFetch(TEXTURE(particle_draw.b0_tex), pixel, 0).r,
 							texelFetch(TEXTURE(particle_draw.moments_tex), pixel, 0),

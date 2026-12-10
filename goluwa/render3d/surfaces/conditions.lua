@@ -820,7 +820,7 @@ local function get_gpu()
 		"surface_condition_apply",
 		[[
 		void main() {
-			uint id = gl_GlobalInvocationID.x;
+			uint id = thread_id.x;
 			SimOps ops = SimOps(compute.ops);
 			int op = -1;
 
@@ -898,7 +898,7 @@ local function get_gpu()
 		"surface_condition_step",
 		[[
 		void main() {
-			uint index = gl_GlobalInvocationID.x;
+			uint index = thread_id.x;
 
 			if (index >= min(SimHeader(compute.header).count, SIM_MAX)) return;
 

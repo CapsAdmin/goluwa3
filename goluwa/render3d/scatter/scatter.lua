@@ -646,7 +646,7 @@ function create_compute_passes()
 				groupshared uint scatter_hit;
 
 				void main() {
-					uint tri = gl_WorkGroupID.y * SCATTER_TILE_GROUPS_PER_ROW + gl_WorkGroupID.x;
+					uint tri = workgroup_id.y * SCATTER_TILE_GROUPS_PER_ROW + workgroup_id.x;
 
 					if (tri >= uint(compute.triangle_count)) return;
 
@@ -725,7 +725,7 @@ function create_compute_passes()
 
 							barrier();
 
-							if (gl_LocalInvocationID.x == 0u) scatter_hit = 0u;
+							if (workgroup_thread_id.x == 0u) scatter_hit = 0u;
 
 							barrier();
 							int2 c0 = int2(floor(max(bmin.xz, compute.unit_min) / cell));
@@ -733,7 +733,7 @@ function create_compute_passes()
 							int cell_width = c1.x - c0.x + 1;
 							int cell_count = (c1.y - c0.y + 1) * cell_width;
 
-							for (int n = int(gl_LocalInvocationID.x); n < cell_count; n += int(gl_WorkGroupSize.x)) {
+							for (int n = int(workgroup_thread_id.x); n < cell_count; n += int(workgroup_size.x)) {
 								float candidate_priority;
 								uint candidate_hash;
 								float2 q = scatter_cell_point(c0 + int2(n % cell_width, n / cell_width), proto_index, cell, 0, candidate_priority, candidate_hash) - a;
@@ -754,7 +754,7 @@ function create_compute_passes()
 						int width = t1.x - t0.x + 1;
 						int count = (t1.y - t0.y + 1) * width;
 
-						for (int n = int(gl_LocalInvocationID.x); n < count; n += int(gl_WorkGroupSize.x)) {
+						for (int n = int(workgroup_thread_id.x); n < count; n += int(workgroup_size.x)) {
 							int x = t0.x + n % width;
 							int z = t0.y + n / width;
 							uint slot = atomicAdd(scatter_job_counter, 1u);
@@ -790,7 +790,7 @@ function create_compute_passes()
 				[vk::binding(]] .. BINDING_UNIT_COUNTS .. [[, 0)] RWStructuredBuffer<uint, Std430DataLayout> scatter_unit_counts;
 
 				void main() {
-					uint job_index = gl_WorkGroupID.y * SCATTER_JOB_ROW + gl_WorkGroupID.x;
+					uint job_index = workgroup_id.y * SCATTER_JOB_ROW + workgroup_id.x;
 
 					if (job_index >= min(scatter_job_counter, SCATTER_MAX_JOBS)) return;
 
@@ -817,7 +817,7 @@ function create_compute_passes()
 					int mask_texture = int(s.info.w);
 					float4 layer_amounts = s.layers * proto.layers;
 
-					for (int n = int(gl_LocalInvocationID.x); n < per_axis * per_axis; n += 64) {
+					for (int n = int(workgroup_thread_id.x); n < per_axis * per_axis; n += 64) {
 						int2 cell = tile * SCATTER_TILE_CELLS + int2(n % per_axis, n / per_axis) * step_cells;
 						float priority;
 						uint h;
@@ -941,7 +941,7 @@ function create_compute_passes()
 				struct ScatterPlacedSource_t { mat4 w[]; }; typealias ScatterPlacedSource = Ptr<ScatterPlacedSource_t>;
 
 				void main() {
-					uint i = gl_GlobalInvocationID.x;
+					uint i = thread_id.x;
 
 					if (i >= uint(compute.unit_count)) return;
 
@@ -974,13 +974,13 @@ function create_compute_passes()
 				[vk::binding(]] .. BINDING_UNIT_COUNTS .. [[, 0)] StructuredBuffer<uint, Std430DataLayout> scatter_unit_counts;
 
 				void main() {
-					uint block = gl_WorkGroupID.x;
+					uint block = workgroup_id.x;
 
 					if (block >= uint(compute.block_count)) return;
 
 					uint2 b = scatter_blocks[uint(compute.block_base) + block];
 					uint4 unit = scatter_units[uint(compute.unit_base) + b.x];
-					uint i = b.y * 64u + gl_LocalInvocationID.x;
+					uint i = b.y * 64u + workgroup_thread_id.x;
 
 					if (i >= min(scatter_unit_counts[unit.z], unit.y)) return;
 

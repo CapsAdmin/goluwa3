@@ -1998,9 +1998,9 @@ void radiance_cache_trace(uint flags, float3 origin, float t_min, float3 dir, fl
 
 void main()
 {
-    uint ray = gl_LaunchIDEXT.x;
-    int probe = int(gl_LaunchIDEXT.y);
-    int c = int(gl_LaunchIDEXT.z);
+    uint ray = DispatchRaysIndex().x;
+    int probe = int(DispatchRaysIndex().y);
+    int c = int(DispatchRaysIndex().z);
 
     if ((params.update_mask & (1 << c)) == 0) return;
 
@@ -2082,8 +2082,8 @@ local closesthit_glsl = [[
 
 void main(inout Payload payload, BuiltInTriangleIntersectionAttributes attributes)
 {
-    payload.hit_t = gl_HitTEXT;
-    payload.instance = uint(gl_InstanceCustomIndexEXT);
+    payload.hit_t = RayTCurrent();
+    payload.instance = uint(InstanceID());
     payload.primitive = scene_shader_primitive();
 }
 ]]
@@ -2096,7 +2096,7 @@ layout(set = 1, binding = 0) uniform sampler2D textures[]] .. render.GetBindless
 
 void main(inout Payload payload, BuiltInTriangleIntersectionAttributes attributes)
 {
-    uint instance = uint(gl_InstanceCustomIndexEXT);
+    uint instance = uint(InstanceID());
     uint material = scene_instance_material(instance);
 
     if (payload.sun != 0u && ray_materials[material].glass != 0) IgnoreHit();

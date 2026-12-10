@@ -191,9 +191,9 @@ local function get_pipeline()
 			}
 
 			void main() {
-				omm_job job = omm_jobs[gl_WorkGroupID.y];
+				omm_job job = omm_jobs[workgroup_id.y];
 				uint words_per_triangle = 1u << (2u * job.level - 4u);
-				uint flat_index = gl_GlobalInvocationID.x;
+				uint flat_index = thread_id.x;
 
 				if (flat_index >= job.triangle_count * words_per_triangle) return;
 

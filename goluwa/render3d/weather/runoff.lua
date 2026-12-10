@@ -202,7 +202,7 @@ local function get_state()
 		"shift",
 		[[
 		void main() {
-			int2 p = int2(gl_GlobalInvocationID.xy);
+			int2 p = int2(thread_id.xy);
 
 			if (!inside(p)) return;
 
@@ -221,7 +221,7 @@ local function get_state()
 		}
 
 		void main() {
-			int2 p = int2(gl_GlobalInvocationID.xy);
+			int2 p = int2(thread_id.xy);
 
 			if (!inside(p)) return;
 
@@ -254,7 +254,7 @@ local function get_state()
 		static const float MANNING = ]] .. string.format("%.4f", runoff.MANNING) .. [[;
 
 		void main() {
-			int2 p = int2(gl_GlobalInvocationID.xy);
+			int2 p = int2(thread_id.xy);
 
 			if (!inside(p)) return;
 
@@ -303,7 +303,7 @@ local function get_state()
 		"water",
 		[[
 		void main() {
-			int2 p = int2(gl_GlobalInvocationID.xy);
+			int2 p = int2(thread_id.xy);
 
 			if (!inside(p)) return;
 

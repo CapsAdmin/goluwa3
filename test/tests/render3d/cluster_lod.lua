@@ -1027,7 +1027,7 @@ T.Test3D("Graphics render3d cluster lod draws and casts the cut of every gpu wri
 			static const float3 positions[]] .. #positions .. [[] = float3[](]] .. table.concat(positions, ", ") .. [[);
 
 			void main() {
-				uint i = gl_GlobalInvocationID.x;
+				uint i = thread_id.x;
 
 				if (i >= ]] .. #positions .. [[u) return;
 

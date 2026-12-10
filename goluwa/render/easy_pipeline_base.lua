@@ -63,6 +63,7 @@ do
 	local stage_keys = list.to_set{
 		"Shader",
 		"CustomDeclarations",
+		"Depth",
 		"UniformBuffers",
 		"PushConstants",
 		"Constants",

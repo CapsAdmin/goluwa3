@@ -260,7 +260,7 @@ do
 			Shader = [[
 				void main() {
 					rq_blas_out blas = rq_blas_out(compute.blas);
-					uint lane = gl_LocalInvocationID.x;
+					uint lane = workgroup_thread_id.x;
 					uint leaves = uint(compute.leaf_count);
 					uint first_leaf = leaves - 1u;
 					uint stride = uint(compute.stride);
@@ -745,7 +745,7 @@ do
 			local_size = LOCAL_SIZE,
 			shader = [[
 				void main() {
-					uint i = gl_GlobalInvocationID.x;
+					uint i = thread_id.x;
 					rq_tlas_out tlas = rq_tlas_out(compute.tlas);
 
 					if (i == 0u) {
@@ -823,7 +823,7 @@ do
 				}
 
 				void main() {
-					uint i = gl_GlobalInvocationID.x;
+					uint i = thread_id.x;
 
 					if (i >= uint(compute.count)) return;
 
@@ -852,7 +852,7 @@ do
 				groupshared uint rq_sums[]] .. SCAN_SIZE .. [[];
 
 				void main() {
-					uint lane = gl_LocalInvocationID.x;
+					uint lane = workgroup_thread_id.x;
 					uint per_lane = RQ_BUCKETS / ]] .. SCAN_SIZE .. [[u;
 					rq_uints_out scratch = rq_uints_out(compute.scratch);
 					uint sum = 0u;
@@ -897,7 +897,7 @@ do
 			local_size = LOCAL_SIZE,
 			shader = [[
 				void main() {
-					uint i = gl_GlobalInvocationID.x;
+					uint i = thread_id.x;
 
 					if (i >= uint(compute.count)) return;
 
@@ -925,7 +925,7 @@ do
 				}
 
 				void main() {
-					uint lane = gl_LocalInvocationID.x;
+					uint lane = workgroup_thread_id.x;
 					rq_tlas_out tlas = rq_tlas_out(compute.tlas);
 					rq_uints_out order = rq_uints_out(compute.tlas + uint64_t(compute.order_offset));
 					rq_floats_out nodes = rq_floats_out(compute.tlas + uint64_t(compute.node_offset));

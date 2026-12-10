@@ -106,7 +106,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 
 					void discard_lod_fade() {
 						float fade = in_lod_fade;
-						float t = frac(52.9829189 * frac(dot(gl_FragCoord.xy, float2(0.06711056, 0.00583715))));
+						float t = frac(52.9829189 * frac(dot(frag_position.xy, float2(0.06711056, 0.00583715))));
 
 						if (Billboard) {
 							float facing = abs(dot(normalize(in_normal), normalize(gbuffer_data.camera_position.xyz - in_position)));
@@ -245,7 +245,7 @@ local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vert
 			batches_expr = "gbuffer_draw.batches",
 			instances_expr = "gbuffer_draw.instances",
 			prev_instances_expr = "gbuffer_draw.prev_instances",
-			batch_index_expr = "(gbuffer_draw.draw_groups != 0ul ? PBRDrawGroupData(gbuffer_draw.draw_groups).g[gl_DrawID] : uint(gl_DrawID))",
+			batch_index_expr = "(gbuffer_draw.draw_groups != 0ul ? PBRDrawGroupData(gbuffer_draw.draw_groups).g[draw_id] : uint(draw_id))",
 			time_expr = "gbuffer_draw.time",
 			prev_time_expr = "gbuffer_draw.prev_time",
 			detail_time_expr = "gbuffer_draw.detail_time",
@@ -253,7 +253,7 @@ local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vert
 		}
 	pass.Fragment.UniformBuffers = {camera_block, multi_draw_block}
 	pass.Fragment.CustomDeclarations = pass.Fragment.CustomDeclarations .. string.format(
-			"layout(location = %d) nointerpolation in uint in_batch;\nlayout(location = %d) nointerpolation in uint in_instance;\nlayout(location = %d) nointerpolation in uint in_triangle;\n",
+			"[vk::location(%d)] nointerpolation in uint in_batch;\n[vk::location(%d)] nointerpolation in uint in_instance;\n[vk::location(%d)] nointerpolation in uint in_triangle;\n",
 			pass.Vertex.BatchLocation,
 			pass.Vertex.BatchLocation + 1,
 			pass.Vertex.BatchLocation + 2
@@ -279,15 +279,8 @@ struct PrismInstanceData_t { mat4 worlds[]; }; typealias PrismInstanceData = Ptr
 	return pass
 end
 
-local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellated, visibility_ids)
-	-- shell hits of entry fragments lie behind them, so the rasterized depth is a bound that keeps early depth rejection; hits marched from an eye inside the relief lie in front and only matter when something else sits between them and their exit surface
-	local depth_less = write_depth and prism and not nearer
-	-- slang only puts a conservative depth mode on an entry point parameter, so the shader runs inside a main that returns its depth
-	return (
-			depth_less and
-			"static float ssdm_frag_depth;\n#define gl_FragDepth ssdm_frag_depth\n" or
-			""
-		) .. [[
+local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visibility_ids)
+	return [[
 		struct SSDMData {
 			float2 uv;
 			float height;
@@ -830,11 +823,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			return data;
 		}
 
-		void ]] .. (
-			depth_less and
-			"ssdm_main" or
-			"main"
-		) .. [[() {
+		void main() {
 			gbuffer_set_defaults();
 			discard_lod_fade();
 			mat3 tbn = get_tbn();
@@ -931,12 +920,12 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			if (has_conditions) {
 				float consumed = apply_surface_conditions(surface, weather, conditions);
 
-				if (AlphaTest && consumed > frac(52.9829189 * frac(dot(gl_FragCoord.xy, float2(0.06711056, 0.00583715))))) discard;
+				if (AlphaTest && consumed > frac(52.9829189 * frac(dot(frag_position.xy, float2(0.06711056, 0.00583715))))) discard;
 			}
 
 			apply_surface_overlays(surface, weather, in_instance_overlay, in_effect_position, in_effect_normal, in_uv);
 			weather_surface_features(surface, weather);
-			face_surface_features(surface, DoubleSided && gl_FrontFacing);
+			face_surface_features(surface, DoubleSided && front_facing);
 			surface.roughness_alpha = get_antialiased_roughness(surface.N, surface.roughness_alpha);
 
 			if (gbuffer_data.normal_source == 1) {
@@ -958,15 +947,11 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 				depth_position += to_camera / camera_distance * (camera_distance * DECAL_DEPTH_BIAS_RELATIVE + DECAL_DEPTH_BIAS_ABSOLUTE);
 			}
 
-			gl_FragDepth = get_projected_depth(depth_position);]] or
+			frag_depth = get_projected_depth(depth_position);]] or
 			""
 		) .. [[
 		}
-	]] .. (
-			depth_less and
-			"void main(out float depth : SV_DepthLessEqual) { ssdm_main(); depth = ssdm_frag_depth; }\n" or
-			""
-		)
+	]]
 end
 
 local passes = {}
@@ -1055,7 +1040,7 @@ do
 				-- a surface program draws through the plain shape with no features, so only its own code is compiled
 				if scene_draw.IsProgramVariant(variant) then
 					return build_multi_draw_pass(
-						build_ssdm_fragment_shader(false, true, false, false, false),
+						build_ssdm_fragment_shader(false, true, false, false),
 						0,
 						false,
 						nil,
@@ -1065,12 +1050,11 @@ do
 
 				local shape = scene_draw.GetVariantShape(variant)
 				local visibility_ids = shape == scene_draw.SHAPE_IDS
-				-- snow lying on everything moves hits nearer than the triangle, so the nearer shape cannot promise depth_less
+				-- snow lying on everything moves hits nearer than the triangle, so the nearer shape cannot promise a less or equal depth
 				local pass = build_multi_draw_pass(
 					build_ssdm_fragment_shader(
 						shape == scene_draw.SHAPE_RELIEF or shape == scene_draw.SHAPE_NEARER,
 						true,
-						shape == scene_draw.SHAPE_NEARER,
 						false,
 						visibility_ids
 					),
@@ -1078,9 +1062,12 @@ do
 					visibility_ids
 				)
 
+				-- shell hits of entry fragments lie behind them, so the rasterized depth is a bound that keeps early depth rejection; hits marched from an eye inside the relief lie in front and only matter when something else sits between them and their exit surface
+				if shape == scene_draw.SHAPE_RELIEF then pass.Fragment.Depth = "less_equal" end
+
 				if visibility_ids then
 					pass.Fragment.CustomDeclarations = pass.Fragment.CustomDeclarations .. string.format(
-							"layout(location = %d) nointerpolation in uint in_draw;\nlayout(location = %d) pervertex in uint in_vertex[3];\n",
+							"[vk::location(%d)] nointerpolation in uint in_draw;\n[vk::location(%d)] pervertex in uint in_vertex[3];\n",
 							pass.Vertex.BatchLocation + 3,
 							pass.Vertex.BatchLocation + 4
 						)
@@ -1101,7 +1088,7 @@ do
 				indexed = true,
 				second_bin_defines = "#define VERTEX_ANIMATION_OFFSET visibility_offset\n#define VERTEX_ANIMATION_PREVIOUS_OFFSET visibility_previous_offset",
 				build = function(bits)
-					return build_multi_draw_pass(build_ssdm_fragment_shader(false, true, false), bits)
+					return build_multi_draw_pass(build_ssdm_fragment_shader(false, true), bits)
 				end,
 			}
 		)
@@ -1118,7 +1105,7 @@ do
 				before_fragment = "tess_batch = in_batch;",
 				build = function(bits)
 					return build_multi_draw_pass(
-						build_ssdm_fragment_shader(false, true, false, true),
+						build_ssdm_fragment_shader(false, true, true),
 						bits,
 						false,
 						tessellation.CreateVertexStage({camera_block, multi_draw_block}, bits)
@@ -1139,7 +1126,7 @@ do
 			build = function(variant)
 				local visibility_ids = scene_draw.GetVariantShape(variant) == scene_draw.SHAPE_IDS
 				local pass = build_multi_draw_pass(
-					build_ssdm_fragment_shader(false, true, false, true, visibility_ids),
+					build_ssdm_fragment_shader(false, true, true, visibility_ids),
 					scene_draw.GetVariantBits(variant),
 					visibility_ids,
 					tessellation.CreateVertexStage({camera_block, multi_draw_block}, scene_draw.GetVariantBits(variant))
@@ -1148,7 +1135,7 @@ do
 
 				if visibility_ids then
 					pass.Fragment.CustomDeclarations = pass.Fragment.CustomDeclarations .. string.format(
-							"layout(location = %d) nointerpolation in uint in_patch;\nlayout(location = %d) nointerpolation in uint in_primitive;\n",
+							"[vk::location(%d)] nointerpolation in uint in_patch;\n[vk::location(%d)] nointerpolation in uint in_primitive;\n",
 							pass.Vertex.BatchLocation + 3,
 							pass.Vertex.BatchLocation + 4
 						)
@@ -1168,7 +1155,7 @@ do
 			end,
 			build = function(variant)
 				local pass = build_multi_draw_pass(
-					build_ssdm_fragment_shader(false, true, false, true),
+					build_ssdm_fragment_shader(false, true, true),
 					scene_draw.GetVariantBits(variant),
 					false,
 					cluster_stream.CreateVertexStage({camera_block, multi_draw_block}, scene_draw.GetVariantBits(variant))

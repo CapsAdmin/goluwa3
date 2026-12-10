@@ -205,7 +205,7 @@ T.Test3D("blur sigma read of a pyramid with its source level has the asked width
 		end,
 		Shader = blur.GetEdgeDefine("mirror") .. blur.GLSL .. [[
 			void main() {
-				int2 p = int2(gl_GlobalInvocationID.xy);
+				int2 p = int2(thread_id.xy);
 				float2 size = float2(imageSize(out_tex));
 				imageStore(out_tex, p, blur_sample_sigma(pyramid_tex, (float2(p) + 0.5) / size, compute.sigma, size));
 			}

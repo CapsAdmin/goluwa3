@@ -87,7 +87,7 @@ local function get_pipelines()
 			Shader = [[
 
 				void main() {
-					int2 p = int2(gl_GlobalInvocationID.xy);
+					int2 p = int2(thread_id.xy);
 					if (p.x >= 288 || p.y >= 224) return;
 					imageStore(target, p, uint4(0));
 				}
@@ -124,7 +124,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					int2 p = int2(gl_GlobalInvocationID.xy);
+					int2 p = int2(thread_id.xy);
 					if (p.x >= 256 || p.y >= 224) return;
 
 					int n = p.y * W + p.x + 16;
@@ -173,7 +173,7 @@ local function get_pipelines()
 				);
 
 				void main() {
-					int2 p = int2(gl_GlobalInvocationID.xy);
+					int2 p = int2(thread_id.xy);
 					if (p.x >= W || p.y >= H) return;
 
 					int n = p.y * W + p.x;
@@ -260,7 +260,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					int2 p = int2(gl_GlobalInvocationID.xy);
+					int2 p = int2(thread_id.xy);
 					if (p.x >= W || p.y >= H) return;
 
 					int c = p.x;
@@ -329,7 +329,7 @@ local function get_pipelines()
 				[vk::binding(3, 0)] StructuredBuffer<uint, Std430DataLayout> aux;
 
 				void main() {
-					int2 p = int2(gl_GlobalInvocationID.xy);
+					int2 p = int2(thread_id.xy);
 					if (p.x >= W || p.y >= H) return;
 
 					int line = int(aux[compute.line_offset + p.x]);
@@ -389,7 +389,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					int2 p = int2(gl_GlobalInvocationID.xy);
+					int2 p = int2(thread_id.xy);
 					if (p.x >= W || p.y >= H) return;
 
 					int c = 0;
@@ -426,7 +426,7 @@ local function get_pipelines()
 				[vk::binding(1, 0)] StructuredBuffer<int, Std430DataLayout> aux;
 
 				void main() {
-					int2 p = int2(gl_GlobalInvocationID.xy);
+					int2 p = int2(thread_id.xy);
 					if (p.x >= W || p.y >= H) return;
 
 					int s = 0;

@@ -341,7 +341,7 @@ do
 				"scene_emitter_bounds",
 				[[
 				void main() {
-					if (gl_GlobalInvocationID.x != 0u) return;
+					if (thread_id.x != 0u) return;
 
 					uint at = bounds_base();
 
@@ -356,7 +356,7 @@ do
 				"scene_emitter_centroids",
 				[[
 				void main() {
-					uint t = gl_GlobalInvocationID.x;
+					uint t = thread_id.x;
 
 					if (t >= uint(compute.triangle_count)) return;
 
@@ -378,7 +378,7 @@ do
 				"scene_emitter_keys",
 				[[
 				void main() {
-					uint j = gl_GlobalInvocationID.x;
+					uint j = thread_id.x;
 
 					if (j >= uint(compute.leaf_count)) return;
 
@@ -406,7 +406,7 @@ do
 				"scene_emitter_sort",
 				[[
 				void main() {
-					uint i = gl_GlobalInvocationID.x;
+					uint i = thread_id.x;
 					uint l = i ^ uint(compute.sort_j);
 
 					if (i >= uint(compute.leaf_count) || l <= i) return;
@@ -430,7 +430,7 @@ do
 				"scene_emitter_instances",
 				[[
 				void main() {
-					uint s = gl_GlobalInvocationID.x;
+					uint s = thread_id.x;
 
 					if (s >= uint(compute.source_count)) return;
 
@@ -447,7 +447,7 @@ do
 				"scene_emitter_leaves",
 				[[
 				void main() {
-					uint j = gl_GlobalInvocationID.x;
+					uint j = thread_id.x;
 
 					if (j == 0u) {
 						words[1] = uint(compute.triangle_count);
@@ -528,7 +528,7 @@ do
 				[[
 				void main() {
 					uint first = 1u << uint(compute.level);
-					uint node = first + gl_GlobalInvocationID.x;
+					uint node = first + thread_id.x;
 
 					if (node >= first * 2u) return;
 

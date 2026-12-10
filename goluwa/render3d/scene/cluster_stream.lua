@@ -1107,8 +1107,8 @@ local CULL_GLSL = GLSL .. [[
 	}
 
 	void main() {
-		uint candidate_index = gl_GlobalInvocationID.x >> 4u;
-		uint lane = gl_GlobalInvocationID.x & 15u;
+		uint candidate_index = thread_id.x >> 4u;
+		uint lane = thread_id.x & 15u;
 
 		if (candidate_index >= uint(compute.candidate_count)) return;
 
@@ -1516,18 +1516,18 @@ local VERTEX_MAIN = [=[
 	}
 
 	void main() {
-		uint2 entry = CSVisible(cs_draw.visible).v[gl_InstanceIndex];
+		uint2 entry = CSVisible(cs_draw.visible).v[instance_id];
 		cs_candidate cand = CSCandidates(cs_draw.candidates).c[entry.x];
 		uint64_t page = cs_draw.pool + uint64_t(cand.page) * 16ul;
 		cs_cluster c = CSClusters(page).c[entry.y];
-		uint triangle = uint(gl_VertexIndex) / 3u;
+		uint triangle = uint(vertex_id) / 3u;
 		uint triangle_count = c.counts & 0xFFFFu;
 		out_batch = cand.batch;
 		out_instance = cand.row;
 		out_triangle = triangle;
 
 		if (triangle >= triangle_count) {
-			gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+			clip_position = float4(2.0, 2.0, 2.0, 1.0);
 			return;
 		}
 
@@ -1541,7 +1541,7 @@ local VERTEX_MAIN = [=[
 		uint vertex_bits = (c.bits2 >> 16u) & 0xFFu;
 		uint64_t words = page + uint64_t(c.data_offset);
 		uint64_t index_words = words + uint64_t(((vertex_count * vertex_bits + 31u) >> 5u) * 4u);
-		uint local_vertex = cs_bits(index_words, uint(gl_VertexIndex) * index_bits, index_bits);
+		uint local_vertex = cs_bits(index_words, uint(vertex_id) * index_bits, index_bits);
 		uint at = local_vertex * vertex_bits;
 		int3 q;
 		q.x = int(cs_bits(words, at, bx)) + c.pos_min.x;
@@ -1602,7 +1602,7 @@ local VERTEX_MAIN = [=[
 		bool local_effect = world[1][3] > 0.0;
 		out_effect_position = local_effect ? local_position : world_position.xyz;
 		out_effect_normal = local_effect ? normalize(normal) : world_normal;
-		gl_Position = gbuffer_data.projection * gbuffer_data.view * float4(world_position.xyz, 1.0);
+		clip_position = gbuffer_data.projection * gbuffer_data.view * float4(world_position.xyz, 1.0);
 	}
 ]=]
 
@@ -1628,7 +1628,7 @@ function cluster_stream.CreateVertexStage(uniform_buffers, bits)
 		BatchLocation = batch_location,
 		UniformBuffers = buffers,
 		CustomDeclarations = model_pipeline.BuildPBRBatchRecordGlsl() .. GLSL .. draw.WORLD_FROM_GLSL .. shader_features.GetDefines(bits) .. string.format(
-				"layout(location = %d) nointerpolation out uint out_batch;\nlayout(location = %d) nointerpolation out uint out_instance;\nlayout(location = %d) nointerpolation out uint out_triangle;\n",
+				"[vk::location(%d)] nointerpolation out uint out_batch;\n[vk::location(%d)] nointerpolation out uint out_instance;\n[vk::location(%d)] nointerpolation out uint out_triangle;\n",
 				batch_location,
 				batch_location + 1,
 				batch_location + 2

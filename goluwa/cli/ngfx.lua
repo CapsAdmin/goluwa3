@@ -124,10 +124,11 @@ local function run_calibration_scene()
 	-- blob whose plain text is known for its whole length
 	local pipeline = render.CreateComputePipeline{
 		name = "ngfx_calibration",
+		LocalSize = 1,
 		shader_stages = {
 			{
 				type = "compute",
-				code = "import glsl;\n/*\n" .. table.concat(lines, "\n") .. "\n*/\n[numthreads(1, 1, 1)] void main() {}\n",
+				code = "import glsl;\n/*\n" .. table.concat(lines, "\n") .. "\n*/\nvoid main() {}\n",
 				descriptor_sets = {},
 			},
 		},

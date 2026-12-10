@@ -391,8 +391,8 @@ local function get_pipeline()
 			}
 
 			void main() {
-				ClothJob job = jobs[uint(compute.job_base) + gl_WorkGroupID.x];
-				uint tid = gl_LocalInvocationID.x;
+				ClothJob job = jobs[uint(compute.job_base) + workgroup_id.x];
+				uint tid = workgroup_thread_id.x;
 				uint n = job.particle_count;
 				ClothParticles particles = ClothParticles(packUint2x32(job.particles));
 				ClothConstraints constraints = ClothConstraints(packUint2x32(job.constraints));

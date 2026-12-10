@@ -370,7 +370,7 @@ do
 					int grid_count = samples * samples;
 					int skirt_end = grid_count + samples * 4;
 					int count = skirt_end + (compute.shell != 0 ? grid_count : 0);
-					int i = int(gl_GlobalInvocationID.x);
+					int i = int(thread_id.x);
 
 					if (i >= count) return;
 

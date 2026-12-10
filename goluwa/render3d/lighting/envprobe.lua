@@ -655,7 +655,7 @@ local fullscreen_direction_vertex = {
 		},
 	},
 	CustomDeclarations = [[
-		layout(location = 0) out float3 out_direction;
+		[vk::location(0)] out float3 out_direction;
 	]],
 	Shader = [[
 		static float2 positions[3] = float2[](
@@ -665,8 +665,8 @@ local fullscreen_direction_vertex = {
 		);
 
 		void main() {
-			float2 pos = positions[gl_VertexIndex];
-			gl_Position = float4(pos, 1.0, 1.0);
+			float2 pos = positions[vertex_id];
+			clip_position = float4(pos, 1.0, 1.0);
 			float4 world_pos = vertex.inv_projection_view * float4(pos, 1.0, 1.0);
 			out_direction = world_pos.xyz / world_pos.w;
 		}
@@ -752,7 +752,7 @@ function envprobe.CreatePipelines()
 				},
 			},
 			CustomDeclarations = [[
-				layout(location = 0) in float3 in_direction;
+				[vk::location(0)] in float3 in_direction;
 				]] .. atmosphere.GetGLSLDefines("fragment", "fragment.sun_illuminance") .. atmosphere.GetGLSLCode() .. [[
 			]],
 			Shader = [[
@@ -822,7 +822,7 @@ function envprobe.CreatePipelines()
 				},
 			},
 			CustomDeclarations = [[
-				layout(location = 0) in float3 in_direction;
+				[vk::location(0)] in float3 in_direction;
 			]],
 			Shader = [[
 

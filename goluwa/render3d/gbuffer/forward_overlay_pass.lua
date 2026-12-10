@@ -75,7 +75,7 @@ return RenderPass.RegisterPass{
 				Shader = [[
 			]] .. model_pipeline.BuildSurfaceSamplingGlsl() .. screen_reconstruct.GetWorldPosFromUVGLSL("overlay_view", {function_name = "get_scene_pos"}) .. [[
 
-			layout(location = 0) out float4 frag_color;
+			[vk::location(0)] out float4 frag_color;
 
 			void main() {
 				if (clip_plane.Enabled != 0 && dot(in_position - clip_plane.Origin, clip_plane.Normal) < 0.0) discard;
@@ -101,7 +101,7 @@ return RenderPass.RegisterPass{
 				}
 
 				if (model.OcclusionRadius > 0.0) {
-					float2 screen_uv = gl_FragCoord.xy / overlay_view.screen_size;
+					float2 screen_uv = frag_position.xy / overlay_view.screen_size;
 					float scene_depth = texture(TEXTURE(overlay_view.depth_tex), screen_uv).r;
 
 					if (scene_depth > 0.0) {

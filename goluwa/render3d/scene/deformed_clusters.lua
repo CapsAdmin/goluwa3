@@ -75,7 +75,7 @@ local function get_fetch_pipeline()
 				struct FetchDestination_t { uint i[]; }; typealias FetchDestination = Ptr<FetchDestination_t>;
 
 				void main() {
-					uint k = gl_WorkGroupID.y * ]] .. ROW * LOCAL_SIZE .. [[u + gl_GlobalInvocationID.x;
+					uint k = workgroup_id.y * ]] .. ROW * LOCAL_SIZE .. [[u + thread_id.x;
 
 					if (k >= uint(compute.count)) return;
 
@@ -331,7 +331,7 @@ local function get_gather_pipeline()
 				]] .. vertex_layout.BuildGlslAccessors("gather_source", "GatherSource") .. [[
 
 				void main() {
-					uint i = gl_WorkGroupID.y * ]] .. ROW * LOCAL_SIZE .. [[u + gl_GlobalInvocationID.x;
+					uint i = workgroup_id.y * ]] .. ROW * LOCAL_SIZE .. [[u + thread_id.x;
 
 					if (i >= uint(compute.count)) return;
 
@@ -631,7 +631,7 @@ local function get_args_pipeline(pool_glsl)
 				[vk::binding(0, 0)] StructuredBuffer<BendJob, ScalarDataLayout> jobs;
 
 				void main() {
-					uint t = gl_WorkGroupID.y * ]] .. ROW * LOCAL_SIZE .. [[u + gl_GlobalInvocationID.x;
+					uint t = workgroup_id.y * ]] .. ROW * LOCAL_SIZE .. [[u + thread_id.x;
 
 					if (t == 0u) {
 						CountArray counts = CountArray(compute.counts);

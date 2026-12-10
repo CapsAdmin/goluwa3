@@ -34,7 +34,7 @@ local decode_pass = {
 	},
 	Shader = gbuffer_layout.GetDecodeGLSL("decode_data") .. [[
 		void main() {
-			int x = int(gl_GlobalInvocationID.x);
+			int x = int(thread_id.x);
 			float2 uv = float2(0.5);
 			int2 pixel = textureSize(TEXTURE(decode_data.depth_tex), 0) / 2;
 			float4 value = float4(0.0);

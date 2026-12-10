@@ -121,7 +121,7 @@ local STORE = [[
 	}
 
 	void main() {
-		int2 group = int2(gl_GlobalInvocationID.xy);
+		int2 group = int2(thread_id.xy);
 
 		if (group.x >= compute.groups_per_row || group.y >= compute.dst_height) return;
 

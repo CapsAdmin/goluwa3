@@ -679,7 +679,7 @@ local function get_select_pipeline()
 			]] .. cluster_lod.GetViewGLSL("compute") .. [[
 
 			void main() {
-				uint g = gl_GlobalInvocationID.x;
+				uint g = thread_id.x;
 
 				if (g >= uint(compute.pair_count)) return;
 

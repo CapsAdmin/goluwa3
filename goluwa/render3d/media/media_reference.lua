@@ -376,7 +376,7 @@ media_reference.pass = {
 			}
 
 			void main() {
-				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(thread_id.xy);
 
 				if (any((pos >= int2(media_reference_data.size)))) return;
 

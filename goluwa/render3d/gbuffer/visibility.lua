@@ -334,7 +334,7 @@ do
 		table.insert(
 			lines,
 			strip_locations(vertex.CustomDeclarations) .. "\n" .. (
-					vertex.Shader:gsub("void main%(%)", "void visibility_vertex_main()"):gsub("gl_VertexIndex", "visibility_vertex_index"):gsub("gl_InstanceIndex", "visibility_instance_index"):gsub("gl_DrawID", "visibility_draw_id"):gsub("gl_Position", "visibility_clip")
+					vertex.Shader:gsub("void main%(%)", "void visibility_vertex_main()"):gsub("%f[%w_]vertex_id%f[^%w_]", "visibility_vertex_index"):gsub("%f[%w_]instance_id%f[^%w_]", "visibility_instance_index"):gsub("%f[%w_]draw_id%f[^%w_]", "visibility_draw_id"):gsub("%f[%w_]clip_position%f[^%w_]", "visibility_clip")
 				)
 		)
 		table.insert(lines, JOBS_HEADER .. build_job_glsl(kind))
@@ -422,7 +422,7 @@ do
 		table.insert(
 			lines,
 			(
-				fragment.Shader:gsub("void main%(%)", "void visibility_fragment_main()"):gsub("gl_FragCoord", "visibility_frag_coord"):gsub("gl_FrontFacing", "visibility_front_facing"):gsub("discard%s*;", "{}")
+				fragment.Shader:gsub("void main%(%)", "void visibility_fragment_main()"):gsub("%f[%w_]frag_position%f[^%w_]", "visibility_frag_coord"):gsub("%f[%w_]front_facing%f[^%w_]", "visibility_front_facing"):gsub("discard%s*;", "{}")
 			)
 		)
 
@@ -456,9 +456,9 @@ do
 
 			[DerivativeGroupQuad]
 			void main() {
-				uint quad = (gl_LocalInvocationID.y >> 1u) * 4u + (gl_LocalInvocationID.x >> 1u);
-				uint lane = (gl_LocalInvocationID.x & 1u) | ((gl_LocalInvocationID.y & 1u) << 1u);
-				uint job_index = gl_WorkGroupID.x * %du + quad;
+				uint quad = (workgroup_thread_id.y >> 1u) * 4u + (workgroup_thread_id.x >> 1u);
+				uint lane = (workgroup_thread_id.x & 1u) | ((workgroup_thread_id.y & 1u) << 1u);
+				uint job_index = workgroup_id.x * %du + quad;
 				VisibilityJobs jobs = VisibilityJobs(compute.jobs);
 
 				if (job_index >= jobs.totals[compute.bin]) return;
@@ -512,9 +512,9 @@ do
 
 			[DerivativeGroupQuad]
 			void main() {
-				uint quad = (gl_LocalInvocationID.y >> 1u) * 4u + (gl_LocalInvocationID.x >> 1u);
-				uint lane = (gl_LocalInvocationID.x & 1u) | ((gl_LocalInvocationID.y & 1u) << 1u);
-				uint job_index = gl_WorkGroupID.x * %du + quad;
+				uint quad = (workgroup_thread_id.y >> 1u) * 4u + (workgroup_thread_id.x >> 1u);
+				uint lane = (workgroup_thread_id.x & 1u) | ((workgroup_thread_id.y & 1u) << 1u);
+				uint job_index = workgroup_id.x * %du + quad;
 				VisibilityJobs jobs = VisibilityJobs(compute.jobs);
 				bool job_active = job_index < jobs.totals[compute.bin];
 				uint job_slot = jobs.bases[compute.bin] + job_index;
@@ -671,7 +671,7 @@ do
 				struct VisibilityDrawGroups_t { uint g[]; }; typealias VisibilityDrawGroups = Ptr<VisibilityDrawGroups_t>;
 
 				void main() {
-					int2 quad = int2(gl_GlobalInvocationID.xy);
+					int2 quad = int2(thread_id.xy);
 					int2 size = imageSize(visibility_ids);
 
 					if (any((quad * 2 >= size))) return;
@@ -741,7 +741,7 @@ do
 
 				void main() {
 					VisibilityJobs jobs = VisibilityJobs(compute.jobs);
-					uint thread = gl_LocalInvocationID.x;
+					uint thread = workgroup_thread_id.x;
 					uint first = thread * %du;
 					uint sum = 0u;
 
@@ -817,8 +817,8 @@ do
 				) .. string.format(
 					[[
 				void main() {
-					uint job_index = gl_GlobalInvocationID.x / 3u;
-					uint vertex = gl_GlobalInvocationID.x %% 3u;
+					uint job_index = thread_id.x / 3u;
+					uint vertex = thread_id.x %% 3u;
 					VisibilityJobs jobs = VisibilityJobs(compute.jobs);
 
 					if (job_index >= jobs.animate[3]) return;

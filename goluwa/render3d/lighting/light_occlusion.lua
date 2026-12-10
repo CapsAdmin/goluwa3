@@ -273,9 +273,9 @@ local function build_trace_pipeline()
 			static const int LIGHT_OCCL_SUBS = ]] .. subs:Get() .. [[;
 
 			void main() {
-				int2 p = int2(gl_GlobalInvocationID.xy);
-				int slot = oct_data.slot_at_z[gl_GlobalInvocationID.z];
-				float4 light = oct_data.trace_positions[gl_GlobalInvocationID.z];
+				int2 p = int2(thread_id.xy);
+				int slot = oct_data.slot_at_z[thread_id.z];
+				float4 light = oct_data.trace_positions[thread_id.z];
 				int size = oct_data.oct_size;
 
 				if (p.x >= size || p.y >= size) return;
@@ -353,12 +353,12 @@ local function build_blur_pipeline(horizontal)
 			}
 
 			void main() {
-				int2 p = int2(gl_GlobalInvocationID.xy);
+				int2 p = int2(thread_id.xy);
 				int n = blur_data.oct_size;
 
 				if (p.x >= n || p.y >= n) return;
 
-				int z = int(gl_GlobalInvocationID.z);
+				int z = int(thread_id.z);
 				int slot = blur_data.slot_at_z[z];
 				int src_layer = HORIZONTAL ? slot : z;
 				int dst_layer = HORIZONTAL ? z : slot;
@@ -419,10 +419,10 @@ local function build_mip_pipeline(levels)
 		},
 		Shader = [[
 			void main() {
-				int level = int(gl_GlobalInvocationID.z) / mip_data.slot_count + 1;
-				int slot = mip_data.slot_at_z[int(gl_GlobalInvocationID.z) % mip_data.slot_count];
+				int level = int(thread_id.z) / mip_data.slot_count + 1;
+				int slot = mip_data.slot_at_z[int(thread_id.z) % mip_data.slot_count];
 				int size = imageSize(mip_src).x >> level;
-				int2 p = int2(gl_GlobalInvocationID.xy);
+				int2 p = int2(thread_id.xy);
 
 				if (p.x >= size || p.y >= size) return;
 

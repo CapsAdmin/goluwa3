@@ -263,13 +263,13 @@ fluid_volume_passes.view = {
 		}
 
 		void main() {
-			if (gl_LocalInvocationIndex == 0u) {
+			if (workgroup_thread_index == 0u) {
 				shared_sky_ambient = ATMOSPHERE_ENABLED != 0 ? get_ground_fog_sky_ambient(get_atmosphere_camera_origin(fluid_data.camera_position.xyz)) : float3(0.0);
 			}
 
 			barrier();
 
-			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 id = int2(thread_id.xy);
 			int2 size = imageSize(out_scatter);
 
 			if (any((id >= size))) return;

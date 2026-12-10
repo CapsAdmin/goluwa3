@@ -142,7 +142,7 @@ function scene_hits.GetRayGeneration(reordered)
 		anyhit = ray_materials.GetAlphaTestGLSL() .. [[
 
 			void main(inout RayGenerationPayload payload, BuiltInTriangleIntersectionAttributes attributes) {
-				uint instance = uint(gl_InstanceCustomIndexEXT);
+				uint instance = uint(InstanceID());
 
 				if (ray_materials[scene_instance_material(instance)].transparent != 0 || !ray_alpha_passes(instance, scene_shader_primitive(), attributes.barycentrics)) IgnoreHit();
 			}

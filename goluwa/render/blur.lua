@@ -298,7 +298,7 @@ local function build_down(storage_format, edge_define, format, edge)
 		end,
 		Shader = edge_define .. store_glsl(format) .. blur.GLSL .. [[
 		void main() {
-			int2 p = int2(gl_GlobalInvocationID.xy);
+			int2 p = int2(thread_id.xy);
 
 			if (any((p >= imageSize(out_level)))) return;
 
@@ -339,7 +339,7 @@ local function build_up(storage_format, edge_define, format, edge)
 		end,
 		Shader = edge_define .. store_glsl(format) .. blur.GLSL .. [[
 		void main() {
-			int2 p = int2(gl_GlobalInvocationID.xy);
+			int2 p = int2(thread_id.xy);
 
 			if (any((p >= imageSize(out_level)))) return;
 
@@ -363,7 +363,7 @@ local function build_copy(storage_format, edge_define, format, edge)
 		SampledImages = {{Name = "source"}},
 		Shader = store_glsl(format) .. [[
 			void main() {
-				int2 p = int2(gl_GlobalInvocationID.xy);
+				int2 p = int2(thread_id.xy);
 
 				if (any((p >= imageSize(out_level)))) return;
 
@@ -423,7 +423,7 @@ local function build_far(storage_format, edge_define, format, edge)
 			UniformBuffers = {{Name = "far_data", Block = far_block, Write = write_far}},
 			Shader = edge_define .. blur.GLSL .. [[
 			void main() {
-				int2 p = int2(gl_GlobalInvocationID.xy);
+				int2 p = int2(thread_id.xy);
 				int k = p.x / far_data.level_width;
 				int x = p.x - k * far_data.level_width;
 
@@ -460,7 +460,7 @@ local function build_far(storage_format, edge_define, format, edge)
 			}
 
 			void main() {
-				int2 p = int2(gl_GlobalInvocationID.xy);
+				int2 p = int2(thread_id.xy);
 
 				if (any((p >= imageSize(out_level)))) return;
 
@@ -522,7 +522,7 @@ local function build_gaussian(storage_format, edge_define, format, edge)
 		end,
 		Shader = edge_define .. store_glsl(format) .. blur.GLSL .. [[
 		void main() {
-			int2 p = int2(gl_GlobalInvocationID.xy);
+			int2 p = int2(thread_id.xy);
 
 			if (any((p >= imageSize(out_tex)))) return;
 

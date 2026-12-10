@@ -244,7 +244,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 			SurfaceCacheEntries entries = SurfaceCacheEntries($B.surface_cache_entries);
 
 			SurfaceCacheUsed used = SurfaceCacheUsed($B.surface_cache_used);
-			uint2 pixel = uint2(gl_FragCoord.xy) + uint2($B.surface_cache_frame, $B.surface_cache_frame >> 2);
+			uint2 pixel = uint2(frag_position.xy) + uint2($B.surface_cache_frame, $B.surface_cache_frame >> 2);
 			bool refresh = (pixel.x & 3u) == 0u && (pixel.y & 3u) == 0u;
 			int free_slot = -1;
 			uint free_found = 0u;
@@ -605,7 +605,7 @@ local function build_pipeline()
 			]] .. table.concat(declarations, "\n") .. [[
 
 			void main() {
-				uint id = gl_GlobalInvocationID.x;
+				uint id = thread_id.x;
 				SurfaceCacheEntries entries = SurfaceCacheEntries(compute.entries);
 
 				// a slice of the table per frame: cells nobody looked at for a while make room
@@ -716,7 +716,7 @@ local function get_state()
 			end,
 			Shader = get_common_glsl() .. [[
 				void main() {
-					SurfaceCacheEntries(compute.entries).e[gl_GlobalInvocationID.x * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN] = 0u;
+					SurfaceCacheEntries(compute.entries).e[thread_id.x * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN] = 0u;
 				}
 			]],
 		},

@@ -113,7 +113,7 @@ local function decode_on_gpu(dds_data)
 		]],
 		Shader = ([[
 			void main() {
-				uint id = gl_GlobalInvocationID.x;
+				uint id = thread_id.x;
 
 				if (id >= %du) return;
 

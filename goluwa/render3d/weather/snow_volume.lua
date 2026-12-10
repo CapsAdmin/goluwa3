@@ -258,7 +258,7 @@ local function get_pipelines()
 		{x = 8, y = 8, z = 1},
 		[[
 			void main() {
-				int2 column = int2(gl_GlobalInvocationID.xy);
+				int2 column = int2(thread_id.xy);
 
 				if (column.x >= N || column.y >= N) return;
 
@@ -430,7 +430,7 @@ local function get_pipelines()
 			}
 
 			void main() {
-				int2 column = int2(gl_GlobalInvocationID.xy);
+				int2 column = int2(thread_id.xy);
 
 				if (column.x >= N || column.y >= N) return;
 
@@ -533,7 +533,7 @@ local function get_pipelines()
 		{x = 64, y = 1, z = 1},
 		[[
 			void main() {
-				uint i = gl_GlobalInvocationID.x;
+				uint i = thread_id.x;
 
 				if (i >= uint(N * N * N)) return;
 
@@ -566,7 +566,7 @@ local function get_pipelines()
 		{x = 8, y = 8, z = 1},
 		[[
 			void main() {
-				int2 column = int2(gl_GlobalInvocationID.xy);
+				int2 column = int2(thread_id.xy);
 
 				if (column.x >= N || column.y >= N) return;
 
@@ -702,7 +702,7 @@ local function get_pipelines()
 			struct SnowIndices_t { uint i[]; }; typealias SnowIndices = Ptr<SnowIndices_t>;
 
 			void main() {
-				uint index = gl_GlobalInvocationID.x;
+				uint index = thread_id.x;
 
 				if (index >= uint(volume.capacity) * 3u) return;
 
@@ -717,7 +717,7 @@ local function get_pipelines()
 		{x = 64, y = 1, z = 1},
 		extract_glsl .. [[
 			void main() {
-				uint i = gl_GlobalInvocationID.x;
+				uint i = thread_id.x;
 
 				if (i >= uint(N * N * N)) return;
 
@@ -748,7 +748,7 @@ local function get_pipelines()
 		{x = 64, y = 1, z = 1},
 		extract_glsl .. [[
 			void main() {
-				uint i = gl_GlobalInvocationID.x;
+				uint i = thread_id.x;
 
 				if (i >= uint(N * N * N)) return;
 
@@ -798,7 +798,7 @@ local function get_pipelines()
 			struct SnowIndices_t { uint i[]; }; typealias SnowIndices = Ptr<SnowIndices_t>;
 
 			void main() {
-				uint i = gl_GlobalInvocationID.x;
+				uint i = thread_id.x;
 
 				if (i >= uint(N * N * N)) return;
 

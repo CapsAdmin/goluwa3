@@ -39,7 +39,7 @@ function gpu_culling.Initialize()
 			Shader = [[
 
 			void main() {
-				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(thread_id.xy);
 				int2 dst_size = imageSize(out_hiz);
 
 				if (any((pos >= dst_size))) return;
@@ -63,7 +63,7 @@ function gpu_culling.Initialize()
 			Shader = [[
 
 			void main() {
-				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(thread_id.xy);
 				int2 dst_size = imageSize(out_hiz);
 
 				if (any((pos >= dst_size))) return;

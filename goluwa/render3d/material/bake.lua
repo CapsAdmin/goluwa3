@@ -179,7 +179,7 @@ local BAKE_FRAGMENT = [[
 				float darkness = 1.0 - smoothstep(0.003, 0.02, local_lum);
 				albedo = lerp(albedo, smooth_albedo, 0.5 * darkness);
 				float lift = clamp(0.035 / max(local_lum, 0.0005), 1.0, 6.0);
-				float2 grain_seed = gl_FragCoord.xy;
+				float2 grain_seed = frag_position.xy;
 				float grain = frac(sin(dot(grain_seed, float2(12.9898, 78.233))) * 43758.5453) + frac(sin(dot(grain_seed, float2(39.3468, 11.135))) * 24634.6345) - 1.0;
 				albedo = albedo * lift + float3(0.006) + float3(grain * 0.0006 * lift * darkness);
 				return albedo * min(1.0, 0.9 / max(max(albedo.r, albedo.g), max(albedo.b, 0.001)));

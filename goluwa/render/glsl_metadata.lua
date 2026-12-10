@@ -852,7 +852,7 @@ local function build_passthrough_vertex_shader(vertex_config, shader_outputs, sh
 	local input_names = {}
 	local lines = {
 		"void main() {",
-		"\tgl_Position = " .. position .. ";",
+		"\tclip_position = " .. position .. ";",
 	}
 	local fields = passthrough.fields or shader_outputs
 

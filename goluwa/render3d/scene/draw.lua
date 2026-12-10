@@ -949,7 +949,7 @@ function create_cull_pipeline()
 			]] .. draw.WORLD_FROM_GLSL .. [[
 
 			void main() {
-				uint slot = gl_GlobalInvocationID.x;
+				uint slot = thread_id.x;
 
 				if (slot >= uint(compute.count)) return;
 
@@ -1063,11 +1063,11 @@ local function get_stream_cull_pipeline()
 			void main() {
 				scene_stream_header h = SceneStreamHeader(ARGS.streams).h;
 
-				if (gl_WorkGroupID.x >= h.view_block_count) return;
+				if (workgroup_id.x >= h.view_block_count) return;
 
-				uint2 b = SceneStreamBlocks(h.view_blocks).b[gl_WorkGroupID.x];
+				uint2 b = SceneStreamBlocks(h.view_blocks).b[workgroup_id.x];
 				scene_stream_record s = SceneStreamRecords(h.records).s[b.x];
-				uint i = b.y + gl_LocalInvocationID.x;
+				uint i = b.y + workgroup_thread_id.x;
 
 				if (i >= min(SceneStreamCounts(h.counts).n[b.x * 2u], s.room)) return;
 
@@ -1224,7 +1224,7 @@ local function get_cluster_pipeline()
 			]] .. cluster_lod.GetViewGLSL("compute") .. [[
 
 			void main() {
-				uint pair = gl_GlobalInvocationID.x;
+				uint pair = thread_id.x;
 
 				if (pair >= uint(compute.count)) return;
 
@@ -1358,7 +1358,7 @@ local function get_stream_cluster_pipeline()
 		CustomDeclarations = DRAW_DECLARATIONS .. draw.STREAM_GLSL,
 		Shader = VIEW_CULL_GLSL .. cluster_lod.GetViewGLSL("compute") .. STREAM_CLUSTER_GLSL .. [[
 			void main() {
-				uint e = gl_WorkGroupID.x;
+				uint e = workgroup_id.x;
 
 				if (e >= min(SceneStreamClusterList(compute.cluster_list).n, uint(compute.cluster_list_capacity))) return;
 
@@ -1372,7 +1372,7 @@ local function get_stream_cluster_pipeline()
 				float3 origin = world[3].xyz;
 				float scale = stream_world_scale(world);
 
-				for (uint k = gl_LocalInvocationID.x; k < range.y; k += ]] .. LOCAL_SIZE .. [[u) {
+				for (uint k = workgroup_thread_id.x; k < range.y; k += ]] .. LOCAL_SIZE .. [[u) {
 					cluster_record c = ClusterArray(ARGS.clusters).c[range.x + k];
 					float3 center = basis * c.bounds.xyz + origin;
 					float radius = c.bounds.w * scale;
@@ -1416,7 +1416,7 @@ local function create_finalize_pipeline(name, declarations, write)
 		CustomDeclarations = declarations,
 		Shader = [[
 			void main() {
-				uint group_id = gl_GlobalInvocationID.x;
+				uint group_id = thread_id.x;
 
 				if (group_id >= uint(compute.count)) return;
 
@@ -2397,11 +2397,11 @@ local function get_ray_pipeline()
 			void main() {
 				scene_stream_header h = SceneStreamHeader(compute.streams).h;
 
-				if (gl_WorkGroupID.x >= h.shadow_block_count) return;
+				if (workgroup_id.x >= h.shadow_block_count) return;
 
-				uint2 b = SceneStreamBlocks(h.shadow_blocks).b[gl_WorkGroupID.x];
+				uint2 b = SceneStreamBlocks(h.shadow_blocks).b[workgroup_id.x];
 				scene_stream_record s = SceneStreamRecords(h.records).s[b.x];
-				uint i = b.y + gl_LocalInvocationID.x;
+				uint i = b.y + workgroup_thread_id.x;
 
 				if (s.rows == 0xFFFFFFFFu || i >= min(SceneStreamCounts(h.counts).n[b.x * 2u + 1u], s.shadow_room)) return;
 
@@ -3065,7 +3065,7 @@ function create_shadow_pipeline()
 		CustomDeclarations = SHADOW_DECLARATIONS,
 		Shader = SHADOW_ROW_GLSL .. [[
 			void main() {
-				uint slot = gl_GlobalInvocationID.x;
+				uint slot = thread_id.x;
 
 				if (slot >= uint(compute.count)) return;
 
@@ -3107,7 +3107,7 @@ local function get_shadow_cluster_pipeline()
 			}
 
 			void main() {
-				uint pair = gl_GlobalInvocationID.x;
+				uint pair = thread_id.x;
 
 				if (pair >= uint(compute.count)) return;
 
@@ -3186,11 +3186,11 @@ local function get_shadow_stream_pipeline()
 			void main() {
 				scene_stream_header h = SceneStreamHeader(ARGS.streams).h;
 
-				if (gl_WorkGroupID.x >= h.shadow_block_count) return;
+				if (workgroup_id.x >= h.shadow_block_count) return;
 
-				uint2 b = SceneStreamBlocks(h.shadow_blocks).b[gl_WorkGroupID.x];
+				uint2 b = SceneStreamBlocks(h.shadow_blocks).b[workgroup_id.x];
 				scene_stream_record s = SceneStreamRecords(h.records).s[b.x];
-				uint i = b.y + gl_LocalInvocationID.x;
+				uint i = b.y + workgroup_thread_id.x;
 
 				if (i >= min(SceneStreamCounts(h.counts).n[b.x * 2u + 1u], s.shadow_room)) return;
 
@@ -3248,7 +3248,7 @@ local function get_shadow_stream_cluster_pipeline()
 		CustomDeclarations = SHADOW_DECLARATIONS .. draw.STREAM_GLSL,
 		Shader = SHADOW_CULL_GLSL .. cluster_lod.GetViewGLSL("compute") .. STREAM_CLUSTER_GLSL .. [[
 			void main() {
-				uint e = gl_WorkGroupID.x;
+				uint e = workgroup_id.x;
 
 				if (e >= min(SceneStreamClusterList(compute.cluster_list).n, uint(compute.cluster_list_capacity))) return;
 
@@ -3261,7 +3261,7 @@ local function get_shadow_stream_cluster_pipeline()
 				float3 origin = world[3].xyz;
 				float scale = stream_world_scale(world);
 
-				for (uint k = gl_LocalInvocationID.x; k < range.y; k += ]] .. LOCAL_SIZE .. [[u) {
+				for (uint k = workgroup_thread_id.x; k < range.y; k += ]] .. LOCAL_SIZE .. [[u) {
 					cluster_record c = ClusterArray(ARGS.clusters).c[range.x + k];
 
 					if (!stream_cluster_in_cut(c, basis, origin, scale)) continue;

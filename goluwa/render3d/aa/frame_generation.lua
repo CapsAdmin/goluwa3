@@ -285,7 +285,7 @@ local CLEAR_DECLARATIONS = [[
 ]]
 local CLEAR_SHADER = [[
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 
 		if (!on_screen(p, render_size())) return;
 
@@ -307,7 +307,7 @@ local DILATE_SHADER = [[
 	static const int2 NEIGHBOURS[9] = int2[9](int2(0, 0), int2(1, 0), int2(0, 1), int2(0, -1), int2(-1, 0), int2(-1, 1), int2(1, 1), int2(-1, -1), int2(1, -1));
 
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 		int2 size = render_size();
 
 		if (!on_screen(p, size)) return;
@@ -366,7 +366,7 @@ local INTERP_DEPTH_DECLARATIONS = [[
 ]]
 local INTERP_DEPTH_SHADER = [[
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 		int2 size = render_size();
 
 		if (!on_screen(p, size)) return;
@@ -396,7 +396,7 @@ local GAME_FIELD_SHADER = [[
 	}
 
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 		int2 size = render_size();
 
 		if (!on_screen(p, size)) return;
@@ -471,7 +471,7 @@ local GAME_PYRAMID_SHADER = [[
 	}
 
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 
 		if (!on_screen(p, imageSize(target_mip))) return;
 
@@ -530,7 +530,7 @@ local DISOCCLUSION_SHADER = GAME_FIELD_GLSL .. [[
 	}
 
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 		int2 size = render_size();
 
 		if (!on_screen(p, size)) return;
@@ -555,7 +555,7 @@ local SETUP_DECLARATIONS = [[
 ]]
 local SETUP_SHADER = [[
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 
 		if (p == int2(0)) {
 			bool scene_changed = compute.optical_flow != 0 && (imageLoad(scd_output, int2(1, 0)).r & 0xfu) != 0u;
@@ -582,7 +582,7 @@ local OF_VECTOR_FIELD_SHADER = [[
 	}
 
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 		int2 size = int2(fi.of_size);
 
 		if (!on_screen(p, size)) return;
@@ -670,7 +670,7 @@ local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
 	}
 
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 		int2 size = display_size();
 
 		if (!on_screen(p, size)) return;
@@ -737,7 +737,7 @@ local COLOR_PYRAMID_SHADER = [[
 	}
 
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 
 		if (!on_screen(p, imageSize(target_mip))) return;
 
@@ -776,7 +776,7 @@ local INPAINTING_SHADER = [[
 	}
 
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 		int2 size = display_size();
 
 		if (!on_screen(p, size)) return;
@@ -1120,7 +1120,7 @@ local function get_compose_pipeline(format)
 			},
 			Shader = [[
 				void main() {
-					int2 pixel = int2(gl_FragCoord.xy);
+					int2 pixel = int2(frag_position.xy);
 					float3 scene = texelFetch(TEXTURE(compose_data.scene_tex), pixel, 0).rgb;
 					float4 ui = texelFetch(TEXTURE(compose_data.ui_tex), pixel, 0);
 					set_color(float4(scene * (1.0 - ui.a) + ui.rgb, 1.0));

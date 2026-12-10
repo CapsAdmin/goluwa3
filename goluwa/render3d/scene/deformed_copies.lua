@@ -195,7 +195,7 @@ local function get_pipeline()
 			]] .. deformation.BuildGlsl("bend_world", "compute.camera_position.xyz", "compute.pixel_scale") .. [[
 
 			void main() {
-				uint flat_group = gl_WorkGroupID.y * ]] .. ROW .. [[u + gl_WorkGroupID.x;
+				uint flat_group = workgroup_id.y * ]] .. ROW .. [[u + workgroup_id.x;
 
 				if (flat_group >= uint(compute.group_count)) return;
 
@@ -215,7 +215,7 @@ local function get_pipeline()
 			) .. [[u) / ]] .. LOCAL_SIZE .. [[u;
 				uint copy_group = flat_group - job.group_start;
 				uint copy = copy_group / groups_per_copy;
-				uint i = (copy_group - copy * groups_per_copy) * ]] .. LOCAL_SIZE .. [[u + gl_LocalInvocationID.x;
+				uint i = (copy_group - copy * groups_per_copy) * ]] .. LOCAL_SIZE .. [[u + workgroup_thread_id.x;
 
 				if (i >= pool.vertex_count) return;
 

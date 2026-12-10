@@ -596,8 +596,8 @@ local function fft_pass(name, columns)
 			groupshared float2 data[]] .. eye_psf.GRID .. [[];
 		]] .. PSF_GLSL .. [[
 			void main() {
-				int line = int(gl_WorkGroupID.x);
-				int t = int(gl_LocalInvocationID.x);
+				int line = int(workgroup_id.x);
+				int t = int(workgroup_thread_id.x);
 
 				for (int e = t; e < N; e += THREADS) {
 					int2 p = COLUMNS ? int2(line, e) : int2(e, line);
@@ -711,7 +711,7 @@ lens_flare.psf_passes = {
 			}
 
 			void main() {
-				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(thread_id.xy);
 
 				if (pos.x >= SIZE.x || pos.y >= SIZE.y) return;
 
@@ -794,7 +794,7 @@ lens_flare.psf_passes = {
 		Shader = [[
 					]] .. PSF_GLSL .. [[
 			void main() {
-				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(thread_id.xy);
 				float value = 1.0;
 
 				if (compute.aperture != 0) {
@@ -839,7 +839,7 @@ lens_flare.psf_passes = {
 									static const int PER_ROW = ]] .. PRIMITIVES_PER_ROW .. [[;
 		]] .. PSF_GLSL .. [[
 			void main() {
-				int index = int(gl_WorkGroupID.x);
+				int index = int(workgroup_id.x);
 				int2 base = int2((index % PER_ROW) * 2, index / PER_ROW);
 				float4 a = texelFetch(primitives, base, 0);
 				float4 b = texelFetch(primitives, base + int2(1, 0), 0);
@@ -852,7 +852,7 @@ lens_flare.psf_passes = {
 				int width = high.x - low.x + 1;
 				int count = width * (high.y - low.y + 1);
 
-				for (int i = int(gl_LocalInvocationID.x); i < count; i += THREADS) {
+				for (int i = int(workgroup_thread_id.x); i < count; i += THREADS) {
 					int2 texel = low + int2(i % width, i / width);
 					float2 d = float2(texel) - start;
 					float along = dot(d, b.xy);
@@ -899,7 +899,7 @@ lens_flare.psf_passes = {
 			}
 
 			void main() {
-				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(thread_id.xy);
 
 				if (pos.y >= RADII) return;
 
@@ -966,8 +966,8 @@ lens_flare.psf_passes = {
 			}
 
 			void main() {
-				int ring = int(gl_WorkGroupID.x);
-				int t = int(gl_LocalInvocationID.x);
+				int ring = int(workgroup_id.x);
+				int t = int(workgroup_thread_id.x);
 
 				if (t == 0) {
 					prefix[0] = 0.0;
@@ -1047,7 +1047,7 @@ lens_flare.psf_passes = {
 			}
 
 			void main() {
-				int i = int(gl_LocalInvocationID.x);
+				int i = int(workgroup_thread_id.x);
 
 				if (i == 0) {
 					float sum = 0.0;
@@ -1336,7 +1336,7 @@ lens_flare.passes = {
 			}
 
 			void main() {
-				int id = int(gl_LocalInvocationIndex);
+				int id = int(workgroup_thread_index);
 				int2 tiles = textureSize(tile_sum_tex, 0);
 				int total = tiles.x * tiles.y;
 				float exposure = texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r);
@@ -1490,7 +1490,7 @@ lens_flare.passes = {
 			groupshared uint count;
 		]] .. post_source.GetPreExposureFromExposureGLSL() .. exposure_model.GetCameraSettingsGLSL("instance_data") .. lens.GetGLSL("instance_data") .. trace_glsl .. [[
 			void main() {
-				int id = int(gl_LocalInvocationIndex);
+				int id = int(workgroup_thread_index);
 
 				if (id == 0) count = 0u;
 
@@ -1674,7 +1674,7 @@ lens_flare.passes = {
 		]] .. RAY_GLSL .. [[
 
 			void main() {
-				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(thread_id.xy);
 				int2 size = imageSize(out_position);
 
 				if (pos.x >= size.x || pos.y >= size.y) return;
@@ -1759,7 +1759,7 @@ lens_flare.passes = {
 				static const int2 CORNERS[6] = int2[6](int2(0, 0), int2(1, 0), int2(1, 1), int2(0, 0), int2(1, 1), int2(0, 1));
 
 				float4 traced_vertex(int2 g) {
-					return texelFetch(TEXTURE(raster_data.position_tex), int2(g.x + g.y * GRID, gl_InstanceIndex), 0);
+					return texelFetch(TEXTURE(raster_data.position_tex), int2(g.x + g.y * GRID, instance_id), 0);
 				}
 
 				float2 neighbour_position(int2 g, float4 self_vertex) {
@@ -1770,14 +1770,14 @@ lens_flare.passes = {
 				}
 
 				void main() {
-					int quad = gl_VertexIndex / 6;
+					int quad = vertex_id / 6;
 					int2 cell = int2(quad % (GRID - 1), quad / (GRID - 1));
-					int2 g = cell + CORNERS[gl_VertexIndex % 6];
+					int2 g = cell + CORNERS[vertex_id % 6];
 					float4 v = traced_vertex(g);
 					bool quad_alive = v.w > -0.5 && traced_vertex(cell).w > -0.5 && traced_vertex(cell + int2(1, 0)).w > -0.5 && traced_vertex(cell + int2(0, 1)).w > -0.5 && traced_vertex(cell + int2(1, 1)).w > -0.5;
 
 					if (!quad_alive) {
-						gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+						clip_position = float4(2.0, 2.0, 2.0, 1.0);
 						out_stop = float2(0.0);
 						out_clearance = -1.0;
 						out_intensity = float3(0.0);
@@ -1788,10 +1788,10 @@ lens_flare.passes = {
 					float2 dy = neighbour_position(g + int2(0, 1), v) - neighbour_position(g - int2(0, 1), v);
 					float span_x = float(min(g.x + 1, GRID - 1) - max(g.x - 1, 0));
 					float span_y = float(min(g.y + 1, GRID - 1) - max(g.y - 1, 0));
-					int channel = gl_InstanceIndex % 3;
-					int source = gl_InstanceIndex / (3 * MAX_GHOSTS);
-					int ghost = (gl_InstanceIndex / 3) % MAX_GHOSTS;
-					int first_channel = gl_InstanceIndex - channel;
+					int channel = instance_id % 3;
+					int source = instance_id / (3 * MAX_GHOSTS);
+					int ghost = (instance_id / 3) % MAX_GHOSTS;
+					int first_channel = instance_id - channel;
 					float dispersion = distance(
 						texelFetch(TEXTURE(raster_data.position_tex), int2(g.x + g.y * GRID, first_channel), 0).xy,
 						texelFetch(TEXTURE(raster_data.position_tex), int2(g.x + g.y * GRID, first_channel + 2), 0).xy
@@ -1804,8 +1804,8 @@ lens_flare.passes = {
 					float3 intensity = float3(0.0);
 					intensity[channel] = energy * v.z * cell_share / cell_pixels * raster_data.ghost_intensity;
 					float2 target = float2(raster_data.target_size);
-					gl_Position = float4(v.xy / target * 2.0 - 1.0, 0.0, 1.0);
-					out_stop = texelFetch(TEXTURE(raster_data.stop_tex), int2(g.x + g.y * GRID, gl_InstanceIndex), 0).xy;
+					clip_position = float4(v.xy / target * 2.0 - 1.0, 0.0, 1.0);
+					out_stop = texelFetch(TEXTURE(raster_data.stop_tex), int2(g.x + g.y * GRID, instance_id), 0).xy;
 					out_clearance = v.w;
 					out_intensity = intensity;
 				}

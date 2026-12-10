@@ -21,7 +21,7 @@ local mapping_pass = {
 	},
 	Shader = ibl.GetReflectionQuadGLSL() .. [[
 		void main() {
-			int2 output_pos = int2(gl_GlobalInvocationID.xy);
+			int2 output_pos = int2(thread_id.xy);
 			const int2 sizes[7] = int2[7](int2(8,6), int2(9,6), int2(8,7), int2(9,7), int2(1,1), int2(801,481), int2(3440,1369));
 			int2 full_size = sizes[output_pos.y / 4];
 			int2 half_size = (full_size + 1) / 2;

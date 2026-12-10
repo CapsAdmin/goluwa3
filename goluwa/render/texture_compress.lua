@@ -194,7 +194,7 @@ local bc7_code = [[
 	}
 
 	void main() {
-		uint id = gl_GlobalInvocationID.x;
+		uint id = thread_id.x;
 		uint blocks_x = params[2];
 		uint blocks_y = params[3];
 
@@ -362,7 +362,7 @@ local downsample_code = [[
 		uint dst_height = params[3];
 		uint kind = params[4];
 		uint wrap = params[5];
-		uint id = gl_GlobalInvocationID.x;
+		uint id = thread_id.x;
 
 		if (id >= dst_width * dst_height) return;
 
@@ -471,7 +471,7 @@ local function get_encoder(format)
 			declarations,
 			block_common .. single_channel_code .. [[
 				void main() {
-					uint id = gl_GlobalInvocationID.x;
+					uint id = thread_id.x;
 					uint blocks_x = params[2];
 
 					if (id >= blocks_x * params[3]) return;
@@ -504,7 +504,7 @@ local function get_encoder(format)
 		declarations,
 		block_common .. single_channel_code .. [[
 			void main() {
-				uint id = gl_GlobalInvocationID.x;
+				uint id = thread_id.x;
 				uint blocks_x = params[2];
 
 				if (id >= blocks_x * params[3]) return;
@@ -716,7 +716,7 @@ end
 local edit_main = [[
 	void main() {
 		int2 size = int2(edit_params[EDIT_PARAM_COUNT], edit_params[EDIT_PARAM_COUNT + 1]);
-		uint id = gl_GlobalInvocationID.x;
+		uint id = thread_id.x;
 
 		if (id >= uint(size.x * size.y)) return;
 

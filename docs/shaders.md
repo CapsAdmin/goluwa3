@@ -1,24 +1,35 @@
 # Shaders
 
-Shaders are Slang compiled by `goluwa/bindings/slang.lua` (located by `render/slang_locator.lua`, cached by `render/vulkan/internal/shader_module.lua`). The pipelines stitch them together from Lua strings. Code is Slang and uses Slang names (`float3`, `lerp`, `frac`, `asuint`, `ddx`, `select`). Every shader still starts with `import glsl;` (the pipeline header, or `glsl_metadata.PRELUDE` for hand built ones) for what has not moved over yet: `texelFetch`, `imageStore`, `gl_GlobalInvocationID`, `rayQueryEXT`, `mod`, matrices (`mat4`, `m * v`), `equal`, atomics and barriers. Config blocks and attributes still name types the GLSL way (`"vec3"`); generators turn them into Slang names with `glsl_metadata.slang_type`. `PRELUDE` also adds what the glsl module lacks (`packUint2x32`, `mat4(mat3)`, cluster ids, the opacity micromap ray flag).
+Shaders are Slang compiled by `goluwa/bindings/slang.lua` (located by `render/slang_locator.lua`, cached by `render/vulkan/internal/shader_module.lua`). The pipelines stitch them together from Lua strings. Code is Slang and uses Slang names (`float3`, `lerp`, `frac`, `asuint`, `ddx`, `select`). Every shader still starts with `import glsl;` (the pipeline header, or `glsl_metadata.PRELUDE` for hand built ones) for what has not moved over yet: `texelFetch`, `imageStore`, `rayQueryEXT`, `mod`, matrices (`mat4`, `m * v`), `equal`, atomics and barriers. Config blocks and attributes still name types the GLSL way (`"vec3"`); generators turn them into Slang names with `glsl_metadata.slang_type`. `PRELUDE` also adds what the glsl module lacks (`packUint2x32`, `mat4(mat3)`, cluster ids, the opacity micromap ray flag).
+
+## Entry points
+
+Compute, vertex and fragment code writes a plain `void main()`. `render/shader_entry.lua` renames it and generates the real entry point when the pipeline is created (`ComputePipeline` and `GraphicsPipeline`, so hand built pipelines get it too). The generated `main` takes the builtins the code mentions as parameters, copies them into `static` globals with engine names, calls the user's main and writes the outputs back:
+
+- compute: `thread_id`, `workgroup_id`, `workgroup_thread_id`, `workgroup_thread_index`, `workgroup_count`, `workgroup_size` (from `LocalSize`). A compute pipeline used as ray generation gets `thread_id` from `DispatchRaysIndex()`.
+- vertex: `vertex_id`, `instance_id` (GLSL's `gl_InstanceIndex`, base instance included), `draw_id`, and the output `clip_position`.
+- fragment: `frag_position` (`gl_FragCoord`), `front_facing`, `primitive_id`, and the output `frag_depth`. A stage's `Depth = "less_equal"` (or `"greater_equal"`) gives `frag_depth` a conservative depth mode.
+
+Attributes on the user's `main` (`[earlydepthstencil]`, `[DerivativeGroupQuad]`) move to the generated one, and compute gets `[numthreads]` from `LocalSize`. Ray tracing stages are written as native entry points (see below).
+
+Varyings are globals: `[vk::location(n)] nointerpolation in uint in_batch;`, `[vk::location(0)] out float4 out_0;`. Code stitched from graphics stages into a compute shader keeps them as plain statics.
 
 ## Declarations
 
 - Attributes use single brackets, `[vk::binding(b, set)]`: `]]` ends a Lua long string.
 - Globals that are not resources must be `static` (`static const float K = 1.0;`, `static float2 in_uv;`). A global without it becomes a member of an implicit uniform buffer; the binding refuses such shaders and names the variables.
-- Workgroup size is `[numthreads(x, y, z)]` on `main`; the compute pipeline adds it from `LocalSize`. Quad derivatives in compute are `[DerivativeGroupQuad]`.
+- Quad derivatives in compute are `[DerivativeGroupQuad]` on `main`.
 - In a compute shader the glsl module's `texture()` samples mip 0 even under `[DerivativeGroupQuad]`; use the sampler's `Sample` there (the visibility resolve maps `texture` to it).
 - Shared memory is `groupshared`.
 - Push constants and uniform buffers are `[vk::push_constant] ConstantBuffer<T>` and `[vk::binding(b, s)] ConstantBuffer<T>`. Buffers are scalar by default; a block that was std140 or std430 says so: `ConstantBuffer<T, Std140DataLayout>`.
 - Storage buffers are `RWStructuredBuffer<T>` / `StructuredBuffer<T>` (`.getCount()`, not `.length()`), or `GLSLShaderStorageBuffer<Block>` for a struct with fixed members and an unsized array (it keeps `.length()` and atomics on members). Coherent ones are `globallycoherent`.
 - Buffer device addresses are pointers: `struct Words_t { uint v[]; }; typealias Words = Ptr<Words_t>;` keeps the GLSL style `Words(address).v[i]`; `uint64_t(ptr)` gives the address back.
 - Images and samplers keep the GLSL form (`layout(set = 0, binding = 1, rgba16f) uniform image2D img;`); `imageLoad`/`imageStore` reject coherent images.
-- Stage inputs and outputs keep the GLSL form with `layout(location = n)`; `flat` is `nointerpolation`.
 
 ## Pitfalls
 
-- Slang drops inputs a shader never reads and outputs it never writes. The graphics pipeline skips vertex attributes the vertex shader does not consume, and the generated vertex `main` writes zero to every declared output first.
-- An entry point parameter makes Slang renumber all global inputs and outputs, ignoring their `layout(location)`. Things that need a parameter (dual source `[vk::index(1)]`, `pervertex`, `SV_DepthLessEqual`) get a generated `main` that wraps the user's (renamed) `main`; for `pervertex` every input becomes a parameter.
+- Slang drops global inputs a shader never reads and outputs it never writes. The graphics pipeline skips vertex attributes the vertex shader does not consume; the generated vertex `main` writes zero to every vertex output first, so the next stage always finds them. Fragment outputs are not zeroed: a target the code never writes keeps no output, so the attachment is left alone.
+- One input varying passed as an entry point parameter makes Slang renumber every global input. Builtin parameters and output parameters do not. `pervertex` inputs only work as parameters, so a stage with one passes all of its inputs as parameters; a dual source output (`[vk::index(1)]`) loses its index as a global, so it is a parameter.
 - Processes that miss the shader cache together (test workers, a client and its server) take a lock directory next to the cache file, so one compiles and the others wait for its file; a lock older than a minute is taken over.
 - A self referential macro (`#define draw pc.draw`) is expanded again when it is the argument of another macro, so generated aliases point at differently named members.
 - While `import glsl` is active, `==` and `!=` on vectors return one bool (GLSL meaning), so `equal`/`notEqual` stay until it is gone. `mix` with a bool blend is `select(cond, b, a)`.

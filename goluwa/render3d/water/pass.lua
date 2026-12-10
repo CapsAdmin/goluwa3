@@ -298,8 +298,8 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 				}
 
 				void main() {
-					uint tid = gl_LocalInvocationID.x;
-					uint row = gl_WorkGroupID.x;
+					uint tid = workgroup_thread_id.x;
+					uint row = workgroup_id.x;
 					float2 a[4];
 					float2 b[4];
 					get_spectra(tid, row, a);
@@ -377,8 +377,8 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 																			]] .. FFT_COMMON_GLSL,
 			Shader = [[
 				void main() {
-					uint tid = gl_LocalInvocationID.x;
-					uint column = gl_WorkGroupID.x;
+					uint tid = workgroup_thread_id.x;
+					uint column = workgroup_id.x;
 					int2 low_id = int2(int(column), int(tid));
 					int2 high_id = int2(int(column), int(tid + 128u));
 					float4 t0_low = imageLoad(in_temp0, low_id);
@@ -2597,7 +2597,7 @@ if (w.volume >= 0) {
 			}
 
 			void main() {
-				water_pixel = int2(gl_GlobalInvocationID.xy);
+				water_pixel = int2(thread_id.xy);
 				int2 size = imageSize(out_color);
 
 				if (any((water_pixel >= size))) return;

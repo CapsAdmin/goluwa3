@@ -121,7 +121,7 @@ local CLEAR_DECLARATIONS = [[
 ]]
 local CLEAR_SHADER = [[
 	void main() {
-		imageStore(histogram, int2(gl_GlobalInvocationID.x, 0), uint4(0u));
+		imageStore(histogram, int2(thread_id.x, 0), uint4(0u));
 	}
 ]]
 local LUMA_IMAGES = {
@@ -131,7 +131,7 @@ local LUMA_DECLARATIONS = [[
 ]]
 local LUMA_SHADER = [[
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 
 		if (any((p >= int2(compute.display_width, compute.display_height)))) return;
 
@@ -147,7 +147,7 @@ local PYRAMID_DECLARATIONS = [[
 ]]
 local PYRAMID_SHADER = [[
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 
 		if (any((p >= imageSize(target)))) return;
 
@@ -167,11 +167,11 @@ local HISTOGRAM_SHADER = [[
 	groupshared uint scd_buffer[256 * 10];
 
 	void main() {
-		uint local_index = gl_LocalInvocationIndex;
+		uint local_index = workgroup_thread_index;
 		uint div_x = uint(compute.display_width) / 3u;
 		uint div_y = uint(compute.display_height) / 3u;
-		uint nx = gl_GlobalInvocationID.z % 3u;
-		uint ny = gl_GlobalInvocationID.z / 3u;
+		uint nx = thread_id.z % 3u;
+		uint ny = thread_id.z / 3u;
 		uint start_x = div_x * nx;
 		uint start_y = div_y * ny;
 		uint stop_x = start_x + div_x;
@@ -183,7 +183,7 @@ local HISTOGRAM_SHADER = [[
 		}
 
 		barrier();
-		int2 coord = int2(start_x + 4u * gl_GlobalInvocationID.x, start_y + gl_GlobalInvocationID.y);
+		int2 coord = int2(start_x + 4u * thread_id.x, start_y + thread_id.y);
 
 		if (uint(coord.x) < stop_x) {
 			for (; uint(coord.y) < stop_y; coord.y += 128) {
@@ -203,7 +203,7 @@ local HISTOGRAM_SHADER = [[
 			value += scd_buffer[offset + i];
 		}
 
-		imageAtomicAdd(histogram, int2(256u * gl_GlobalInvocationID.z + local_index, 0), value);
+		imageAtomicAdd(histogram, int2(256u * thread_id.z + local_index, 0), value);
 	}
 ]]
 local DIVERGENCE_IMAGES = {
@@ -225,9 +225,9 @@ local DIVERGENCE_SHADER = [[
 	groupshared float2 temp_buffer2[256];
 
 	void main() {
-		int local_index = int(gl_LocalInvocationIndex);
-		int global_x = int(gl_GlobalInvocationID.x);
-		int shift = int(gl_GlobalInvocationID.y);
+		int local_index = int(workgroup_thread_index);
+		int global_x = int(thread_id.x);
+		int shift = int(thread_id.y);
 		source_histogram[local_index] = float(imageLoad(histogram, int2(global_x, 0)).r);
 		barrier();
 		int index = local_index - 5;
@@ -335,8 +335,8 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 	}
 
 	void main() {
-		int local_index = int(gl_LocalInvocationIndex);
-		int2 group = int2(gl_WorkGroupID.xy);
+		int local_index = int(workgroup_thread_index);
+		int2 group = int2(workgroup_id.xy);
 		int2 search_id = int2(local_index & 3, (local_index >> 2) & 15);
 		int lane_block = ((local_index >> 1) & 1) | (((local_index >> 5) & 1) << 1);
 		int2 pixel = (group << 4) + search_id * int2(4, 1);
@@ -428,7 +428,7 @@ local FILTER_DECLARATIONS = [[
 ]]
 local FILTER_SHADER = [[
 	void main() {
-		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 p = int2(thread_id.xy);
 		int2 size = imageSize(source_flow);
 
 		if (any((p >= size))) return;
@@ -480,8 +480,8 @@ local SCALE_SHADER = COMMON_GLSL .. [[
 	groupshared uint sads[4][4][4];
 
 	void main() {
-		int3 gid = int3(gl_GlobalInvocationID);
-		int3 lid = int3(gl_LocalInvocationID);
+		int3 gid = int3(thread_id);
+		int3 lid = int3(workgroup_thread_id);
 		bool inside = all((gid.xy < imageSize(next_flow)));
 		bool scene_changed = is_scene_changed();
 		int x_offset = (lid.z % 2) - 1 + gid.x % 2;

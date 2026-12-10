@@ -538,7 +538,7 @@ local function get_compute_pipelines()
 			Write = write_compute_block,
 			Shader = COMPUTE_GLSL .. [=[
 				void main() {
-					uint job_index = gl_GlobalInvocationID.x;
+					uint job_index = thread_id.x;
 
 					if (job_index >= uint(compute.job_count)) return;
 
@@ -566,7 +566,7 @@ local function get_compute_pipelines()
 				static mat4 tess_frustum;
 
 				void main() {
-					uint g = gl_GlobalInvocationID.x;
+					uint g = thread_id.x;
 
 					if (g >= uint(compute.triangle_count)) return;
 
@@ -1005,7 +1005,7 @@ local TESS_EVAL_GLSL = [=[
 ]=]
 local VERTEX_MAIN = [=[
 	void main() {
-		uint4 patch_record = TessPatchData(tess_draw.patches).p[gl_InstanceIndex];
+		uint4 patch_record = TessPatchData(tess_draw.patches).p[instance_id];
 		TessJob job = TessJobData(tess_draw.jobs).j[patch_record.x];
 		uint tri = patch_record.y;
 		uint rates = patch_record.z;
@@ -1014,8 +1014,8 @@ local VERTEX_MAIN = [=[
 		out_batch = batch_index;
 		out_instance = job.instance;
 		out_triangle = tri;
-		out_patch = uint(gl_InstanceIndex);
-		out_primitive = uint(gl_VertexIndex) / 3u;
+		out_patch = uint(instance_id);
+		out_primitive = uint(vertex_id) / 3u;
 		PBRBatchData batch_data = PBRBatchData(gbuffer_draw.batches);
 		TessVertexData data = TessVertexData(job.vertices);
 		TessVertexData extras = TessVertexData(packUint2x32(batch_data.b[batch_index].extras_address));
@@ -1023,8 +1023,8 @@ local VERTEX_MAIN = [=[
 		tess_fade_texture = (job.flags & 1u) != 0u ? batch_data.b[batch_index].m_model.AlbedoTexture : -1;
 		mat4 world = TessWorldData(tess_draw.worlds).w[patch_record.x * 2u];
 		mat4 prev_world = TessWorldData(tess_draw.worlds).w[patch_record.x * 2u + 1u];
-		int small = gl_VertexIndex / 3;
-		int corner_index = gl_VertexIndex % 3;
+		int small = vertex_id / 3;
+		int corner_index = vertex_id % 3;
 		int r = int(sqrt(float(small)));
 
 		while (r * r > small) r--;
@@ -1079,7 +1079,7 @@ local VERTEX_MAIN = [=[
 		bool local_effect = world[1][3] > 0.0;
 		out_effect_position = local_effect ? local_position : world_position.xyz;
 		out_effect_normal = local_effect ? normalize(normal) : world_normal;
-		gl_Position = gbuffer_data.projection * gbuffer_data.view * float4(world_position.xyz, 1.0);
+		clip_position = gbuffer_data.projection * gbuffer_data.view * float4(world_position.xyz, 1.0);
 	}
 ]=]
 
@@ -1109,7 +1109,7 @@ static uint tess_batch;
 #define model (PBRBatchData(gbuffer_draw.batches).b[tess_batch].m_model)
 #define terrain_model (PBRBatchData(gbuffer_draw.batches).b[tess_batch].m_terrain_model)
 ]] .. model_pipeline.TERRAIN_RELIEF_GLSL .. string.format(
-				"layout(location = %d) nointerpolation out uint out_batch;\nlayout(location = %d) nointerpolation out uint out_instance;\nlayout(location = %d) nointerpolation out uint out_triangle;\nlayout(location = %d) nointerpolation out uint out_patch;\nlayout(location = %d) nointerpolation out uint out_primitive;\n",
+				"[vk::location(%d)] nointerpolation out uint out_batch;\n[vk::location(%d)] nointerpolation out uint out_instance;\n[vk::location(%d)] nointerpolation out uint out_triangle;\n[vk::location(%d)] nointerpolation out uint out_patch;\n[vk::location(%d)] nointerpolation out uint out_primitive;\n",
 				batch_location,
 				batch_location + 1,
 				batch_location + 2,
@@ -1539,7 +1539,7 @@ do
 
 				void main() {
 					SoftwarePatches list = SoftwarePatches(compute.list);
-					uint record = gl_WorkGroupID.x;
+					uint record = workgroup_id.x;
 
 					if (record >= min(list.count, uint(compute.limit))) return;
 
@@ -1560,7 +1560,7 @@ do
 					int2 size = int2(gbuffer_data.render_size.xy);
 					int vertex_count = (n + 1) * (n + 2) / 2;
 
-					for (int v = int(gl_LocalInvocationID.x); v < vertex_count; v += ]] .. SOFTWARE_LOCAL_SIZE .. [[) {
+					for (int v = int(workgroup_thread_id.x); v < vertex_count; v += ]] .. SOFTWARE_LOCAL_SIZE .. [[) {
 						int row = int((sqrt(8.0 * float(v) + 1.0) - 1.0) * 0.5);
 
 						while (row * (row + 1) / 2 > v) row--;
@@ -1577,7 +1577,7 @@ do
 					barrier();
 					SoftwareDepth depth = SoftwareDepth(compute.depth);
 
-					for (int small = int(gl_LocalInvocationID.x); small < n * n; small += ]] .. SOFTWARE_LOCAL_SIZE .. [[) {
+					for (int small = int(workgroup_thread_id.x); small < n * n; small += ]] .. SOFTWARE_LOCAL_SIZE .. [[) {
 						int r = int(sqrt(float(small)));
 
 						while (r * r > small) r--;
@@ -1726,7 +1726,7 @@ local function get_rt_pipelines()
 			Write = write_rt_block,
 			Shader = RT_GLSL .. [=[
 				void main() {
-					uint g = gl_GlobalInvocationID.x;
+					uint g = thread_id.x;
 
 					if (g >= uint(compute.triangle_count)) return;
 
@@ -1833,7 +1833,7 @@ local function get_rt_pipelines()
 				}
 
 				void main() {
-					uint patch_index = gl_WorkGroupID.x;
+					uint patch_index = workgroup_id.x;
 					RTArgs args = RTArgs(compute.args);
 					TessPatchData patches = TessPatchData(args.a[4]);
 					uint4 a = patches.p[patch_index * 2u];
@@ -1851,7 +1851,7 @@ local function get_rt_pipelines()
 					RTVertexData core = RTVertexData(args.a[8]);
 					RTVertexData out_extras = RTVertexData(args.a[9]);
 
-					for (uint i = gl_LocalInvocationID.x; i < vertex_count; i += 64u) {
+					for (uint i = workgroup_thread_id.x; i < vertex_count; i += 64u) {
 						uint r = uint((sqrt(8.0 * float(i) + 1.0) - 1.0) * 0.5);
 
 						while (r * (r + 1u) / 2u > i) r--;
@@ -1875,7 +1875,7 @@ local function get_rt_pipelines()
 					uint offset = templates.w[uint(firstbitlow(n))];
 					TessWords indices = TessWords(args.a[10]);
 
-					for (uint t = gl_LocalInvocationID.x; t < n * n; t += 64u) {
+					for (uint t = workgroup_thread_id.x; t < n * n; t += 64u) {
 						for (uint k = 0u; k < 3u; k++) {
 							indices.w[(b.x + t) * 3u + k] = a.w + rt_template_index(templates, offset, t * 3u + k);
 						}
@@ -1890,7 +1890,7 @@ local function get_rt_pipelines()
 			Write = write_rt_block,
 			Shader = RT_GLSL .. [=[
 				void main() {
-					uint patch_index = gl_GlobalInvocationID.x;
+					uint patch_index = thread_id.x;
 					RTArgs args = RTArgs(compute.args);
 
 					if (patch_index >= TessWords(args.a[3]).w[4]) return;
@@ -2375,7 +2375,7 @@ do
 		#define terrain_model (PBRBatchData(tess_shadow.batches).b[tess_batch].m_terrain_model)
 	]] .. model_pipeline.TERRAIN_RELIEF_GLSL .. TESS_EVAL_GLSL .. [=[
 		void main() {
-			uint4 patch_record = TessPatchData(tess_shadow.patches).p[gl_InstanceIndex];
+			uint4 patch_record = TessPatchData(tess_shadow.patches).p[instance_id];
 			TessJob job = TessJobData(tess_shadow.jobs).j[patch_record.x];
 			tess_batch = job.batch;
 			PBRBatchData batch_data = PBRBatchData(tess_shadow.batches);
@@ -2384,8 +2384,8 @@ do
 			int height_texture = batch_data.b[job.batch].m_displacement_model.HeightTexture;
 			tess_fade_texture = -1;
 			mat4 world = TessWorldData(tess_shadow.worlds).w[patch_record.x * 2u];
-			int small = gl_VertexIndex / 3;
-			int corner_index = gl_VertexIndex % 3;
+			int small = vertex_id / 3;
+			int corner_index = vertex_id % 3;
 			int r = int(sqrt(float(small)));
 
 			while (r * r > small) r--;
@@ -2402,7 +2402,7 @@ do
 			}
 
 			TessSample sample_point = tess_evaluate(job, patch_record.y, patch_record.z, q, world, data, extras, height_texture, tess_shadow.seam_band);
-			gl_Position = tess_shadow.light_space_matrix * float4(sample_point.world_position, 1.0);
+			clip_position = tess_shadow.light_space_matrix * float4(sample_point.world_position, 1.0);
 		}
 	]=]
 

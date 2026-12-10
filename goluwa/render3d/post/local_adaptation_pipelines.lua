@@ -66,7 +66,7 @@ return {
 			groupshared uint cell_count[LOCAL_GRID_Z];
 
 			void main() {
-				uint id = gl_LocalInvocationIndex;
+				uint id = workgroup_thread_index;
 
 				if (id < uint(LOCAL_GRID_Z)) {
 					cell_level[id] = 0u;
@@ -76,8 +76,8 @@ return {
 				}
 
 				barrier();
-				int2 tile = int2(gl_WorkGroupID.xy);
-				float2 uv = (float2(tile) + (float2(gl_LocalInvocationID.xy) + 0.5) / 16.0) / float2(LOCAL_GRID_X, LOCAL_GRID_Y);
+				int2 tile = int2(workgroup_id.xy);
+				float2 uv = (float2(tile) + (float2(workgroup_thread_id.xy) + 0.5) / 16.0) / float2(LOCAL_GRID_X, LOCAL_GRID_Y);
 				float exposure = texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r);
 				float3 col = textureLod(source_tex, uv, 0.0).rgb;
 				float l = local_log_level(col * exposure);
@@ -136,7 +136,7 @@ return {
 
 						
 			void main() {
-				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(thread_id.xy);
 
 				if (pos.x >= LOCAL_GRID_X * LOCAL_GRID_Z || pos.y >= LOCAL_GRID_Y) return;
 
