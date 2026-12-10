@@ -110,7 +110,7 @@ float3 terrain_color(float2 world, float h, float3 n) {
 
 local function build_header()
 	return noise.WORLD .. string.format(
-			"const float2 SEED_OFFSET = float2(%f, %f);\n",
+			"static const float2 SEED_OFFSET = float2(%f, %f);\n",
 			math.sin(SEED * 12.9898) * 16384.0,
 			math.cos(SEED * 78.2330) * 16384.0
 		)

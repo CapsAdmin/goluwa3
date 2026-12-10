@@ -8,7 +8,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local terrain_textures = import("lua/autorun/render_3d/terrain_textures.lua")
 local SEED = tonumber(os.getenv("EARTH_SEED")) or 3
 local HEADER = noise.WORLD .. string.format(
-		"const float2 SEED_OFFSET = float2(%f, %f);\n",
+		"static const float2 SEED_OFFSET = float2(%f, %f);\n",
 		math.sin(SEED * 12.9898) * 1000.0,
 		math.cos(SEED * 78.2330) * 1000.0
 	)

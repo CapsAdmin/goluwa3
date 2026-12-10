@@ -24,7 +24,7 @@ if _G.terrain_textures_preview then _G.terrain_textures_preview:Stop() end
 _G.terrain_textures_preview = Terrain.New{
 	Name = "terrain_textures_preview",
 	Source = ShaderSource.New{
-		Header = noise.WORLD .. string.format("const float STRIP_WIDTH = %f;\n", STRIP_WIDTH),
+		Header = noise.WORLD .. string.format("static const float STRIP_WIDTH = %f;\n", STRIP_WIDTH),
 		HeightGLSL = [=[
 			float terrain_height(float2 world) {
 				float hills = pn_fbm(world * 0.08, 3) * 2.5;

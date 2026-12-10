@@ -197,7 +197,7 @@ local function bake_shader(program, params, final)
 			values[i] = string.format("float4(%.9g, %.9g, %.9g, %.9g)", v[1], v[2], v[3], v[4])
 		end
 
-		out[#out + 1] = "const float4 ue_params[" .. #params .. "] = float4[](" .. table.concat(values, ", ") .. ");\n#define UE_PARAM(i) ue_params[i]\n"
+		out[#out + 1] = "static const float4 ue_params[" .. #params .. "] = {" .. table.concat(values, ", ") .. "};\n#define UE_PARAM(i) ue_params[i]\n"
 	end
 
 	for i, kind in ipairs(program.kinds) do
