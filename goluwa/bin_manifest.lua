@@ -1,25 +1,6 @@
 -- after a run, paste the sha256 values from the job summary here
 local release_url = "https://github.com/CapsAdmin/goluwa3/releases/download/"
 return {
-	glslang = {
-		source = "https://github.com/KhronosGroup/glslang",
-		ref = "16.6.0",
-		release = release_url .. "glslang-16.6.0/",
-		assets = {
-			["windows-x64"] = {
-				library = {file = "glslang-windows-x64.dll"},
-				limits = {file = "glslang-default-resource-limits-windows-x64.dll"},
-			},
-			["linux-x64"] = {
-				library = {file = "libglslang-linux-x64.so"},
-				limits = {file = "libglslang-default-resource-limits-linux-x64.so"},
-			},
-			["macos-arm64"] = {
-				library = {file = "libglslang-macos-arm64.dylib"},
-				limits = {file = "libglslang-default-resource-limits-macos-arm64.dylib"},
-			},
-		},
-	},
 	slang = {
 		source = "https://github.com/shader-slang/slang",
 		ref = "v2026.23.1",

@@ -6,7 +6,7 @@ on:
         description: which binary to build and release
         type: choice
         options:
-          - glslang
+          - slang
           - luajit
           - kosmickrisp
           - all
@@ -19,7 +19,7 @@ jobs:
   ref:
     runs-on: ubuntu-latest
     outputs:
-      glslang_ref: ${{ steps.ref.outputs.glslang_ref }}
+      slang_ref: ${{ steps.ref.outputs.slang_ref }}
       luajit_ref: ${{ steps.ref.outputs.luajit_ref }}
       mesa_ref: ${{ steps.ref.outputs.mesa_ref }}
       loader_ref: ${{ steps.ref.outputs.loader_ref }}
@@ -28,9 +28,9 @@ jobs:
       - uses: actions/checkout@v4
       - id: ref
         run: |
-          ref=$(sed -n '/glslang = {/,/}/s/^[[:space:]]*ref = "\(.*\)".*/\1/p' goluwa/bin_manifest.lua | head -1)
+          ref=$(sed -n '/slang = {/,/}/s/^[[:space:]]*ref = "\(.*\)".*/\1/p' goluwa/bin_manifest.lua | head -1)
           test -n "$ref"
-          echo "glslang_ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "slang_ref=$ref" >> "$GITHUB_OUTPUT"
           ref=$(sed -n '/luajit = {/,/}/s/.*ref = "\(.*\)".*/\1/p' goluwa/bin_manifest.lua | head -1)
           test -n "$ref"
           echo "luajit_ref=$ref" >> "$GITHUB_OUTPUT"
@@ -44,36 +44,34 @@ jobs:
           test -n "$ref"
           echo "spirv_tools_ref=$ref" >> "$GITHUB_OUTPUT"
 
-  glslang:
+  slang:
     needs: ref
-    if: inputs.component == 'glslang' || inputs.component == 'all'
+    if: inputs.component == 'slang' || inputs.component == 'all'
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: windows-x64
             runner: windows-latest
-            prefix: ""
-            extension: dll
           - platform: linux-x64
             runner: ubuntu-22.04
-            prefix: lib
-            extension: so
           - platform: macos-arm64
             runner: macos-14
-            prefix: lib
-            extension: dylib
     runs-on: ${{ matrix.runner }}
     env:
-      GLSLANG_REF: ${{ needs.ref.outputs.glslang_ref }}
+      SLANG_REF: ${{ needs.ref.outputs.slang_ref }}
     steps:
-      - name: fetch glslang
+      - name: fetch slang
         shell: bash
-        run: git clone --depth 1 --branch "$GLSLANG_REF" https://github.com/KhronosGroup/glslang glslang
+        run: git clone --depth 1 --branch "$SLANG_REF" --recurse-submodules --shallow-submodules https://github.com/shader-slang/slang slang
 
       - name: install ninja
         if: runner.os == 'Linux'
         run: sudo apt-get install -y ninja-build
+
+      - name: install ninja
+        if: runner.os == 'macOS'
+        run: brew install ninja
 
       - name: set up msvc
         if: runner.os == 'Windows'
@@ -81,50 +79,54 @@ jobs:
         with:
           arch: x64
 
-      - name: build (windows, static crt)
-        if: runner.os == 'Windows'
+      - name: build
         shell: bash
         run: |
-          python -m pip install ninja
-          cd glslang
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=ON -DENABLE_OPT=OFF -DENABLE_GLSLANG_BINARIES=OFF -DGLSLANG_TESTS=OFF \
-            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-          cmake --build build
-
-      - name: build (linux, static libstdc++)
-        if: runner.os == 'Linux'
-        run: |
-          cd glslang
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=ON -DENABLE_OPT=OFF -DENABLE_GLSLANG_BINARIES=OFF -DGLSLANG_TESTS=OFF \
-            -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
-          cmake --build build
-
-      - name: build (macos)
-        if: runner.os == 'macOS'
-        run: |
-          brew install ninja
-          cd glslang
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=ON -DENABLE_OPT=OFF -DENABLE_GLSLANG_BINARIES=OFF -DGLSLANG_TESTS=OFF \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-          cmake --build build
+          if [ "${{ runner.os }}" = "Windows" ]; then python -m pip install ninja; fi
+          platform_flags=()
+          case "${{ runner.os }}" in
+            Windows) platform_flags=(-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded) ;;
+            Linux) platform_flags=("-DCMAKE_SHARED_LINKER_FLAGS=-static-libstdc++ -static-libgcc" "-DCMAKE_MODULE_LINKER_FLAGS=-static-libstdc++ -static-libgcc") ;;
+            macOS) platform_flags=(-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0) ;;
+          esac
+          cmake -S slang -B slang/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSLANG_SLANG_LLVM_FLAVOR=DISABLE -DSLANG_ENABLE_SLANG_GLSLANG=OFF -DSLANG_ENABLE_SLANG_RHI=OFF \
+            -DSLANG_ENABLE_GFX=OFF -DSLANG_ENABLE_TESTS=OFF -DSLANG_ENABLE_EXAMPLES=OFF -DSLANG_ENABLE_SLANGD=OFF \
+            -DSLANG_ENABLE_SLANGI=OFF -DSLANG_ENABLE_SLANGRT=OFF -DSLANG_ENABLE_REPLAYER=OFF -DSLANG_ENABLE_SLANG_PROXY=OFF \
+            -DSLANG_ENABLE_DXIL=OFF -DSLANG_ENABLE_CUDA=OFF -DSLANG_ENABLE_OPTIX=OFF -DSLANG_ENABLE_NVAPI=OFF \
+            -DSLANG_ENABLE_AFTERMATH=OFF -DSLANG_ENABLE_XLIB=OFF -DSLANG_EXCLUDE_DAWN=ON -DSLANG_EXCLUDE_TINT=ON \
+            -DSLANG_ENABLE_RELEASE_DEBUG_INFO=OFF -DSLANG_INSTALL_USER_SKILLS=OFF \
+            "${platform_flags[@]}"
+          cmake --build slang/build --target slang slang-glsl-module
 
       - name: collect libraries
         shell: bash
         run: |
           mkdir out
-          find glslang/build -name "${{ matrix.prefix }}glslang.${{ matrix.extension }}" | head -1 | xargs -I{} cp -L {} out/${{ matrix.prefix }}glslang-${{ matrix.platform }}.${{ matrix.extension }}
-          find glslang/build -name "${{ matrix.prefix }}glslang-default-resource-limits.${{ matrix.extension }}" | head -1 | xargs -I{} cp -L {} out/${{ matrix.prefix }}glslang-default-resource-limits-${{ matrix.platform }}.${{ matrix.extension }}
+          version="${SLANG_REF#v}"
+          case "${{ runner.os }}" in
+            Windows)
+              cp "$(find slang/build -name slang-compiler.dll | head -1)" out/slang-compiler-${{ matrix.platform }}.dll
+              cp "$(find slang/build -name slang-glsl-module.dll | head -1)" out/slang-glsl-module.dll
+              ;;
+            Linux)
+              cp -L "$(find slang/build -name 'libslang-compiler.so*' | head -1)" out/libslang-compiler-${{ matrix.platform }}.so
+              cp -L "$(find slang/build -name "libslang-glsl-module-$version.so" | head -1)" out/libslang-glsl-module-$version.so
+              ;;
+            macOS)
+              cp -L "$(find slang/build -name 'libslang-compiler*.dylib' | head -1)" out/libslang-compiler-${{ matrix.platform }}.dylib
+              cp -L "$(find slang/build -name "libslang-glsl-module-$version.dylib" | head -1)" out/libslang-glsl-module-$version.dylib
+              ;;
+          esac
           test "$(ls out | wc -l)" = 2
-          cp glslang/LICENSE.txt out/glslang-LICENSE.txt
+          cp slang/LICENSE out/slang-LICENSE.txt
 
       - name: show dependencies
         continue-on-error: true
         shell: bash
         run: |
-          for f in out/*.${{ matrix.extension }}; do
+          for f in out/*.dll out/*.so out/*.dylib; do
+            [ -f "$f" ] || continue
             case "${{ runner.os }}" in
               Windows) dumpbin //dependents $f ;;
               Linux) ldd $f ;;
@@ -134,16 +136,16 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: glslang-${{ matrix.platform }}
+          name: slang-${{ matrix.platform }}
           path: out/*
 
   release:
-    needs: [ref, glslang]
-    if: inputs.component == 'glslang' || inputs.component == 'all'
+    needs: [ref, slang]
+    if: inputs.component == 'slang' || inputs.component == 'all'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      GLSLANG_REF: ${{ needs.ref.outputs.glslang_ref }}
+      SLANG_REF: ${{ needs.ref.outputs.slang_ref }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -156,13 +158,13 @@ jobs:
           {
             echo "## sha256 for goluwa/bin_manifest.lua"
             echo '```'
-            sha256sum *glslang-*.so *glslang-*.dll *glslang-*.dylib 2>/dev/null | tee /dev/stderr
+            sha256sum *slang-*.so *slang-*.dll *slang-*.dylib 2>/dev/null | tee /dev/stderr
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          gh release create "glslang-$GLSLANG_REF" *glslang-*.so *glslang-*.dll *glslang-*.dylib glslang-LICENSE.txt \
+          gh release create "slang-$SLANG_REF" *slang-*.so *slang-*.dll *slang-*.dylib slang-LICENSE.txt \
             --repo "$GITHUB_REPOSITORY" \
-            --title "glslang $GLSLANG_REF" \
-            --notes "glslang $GLSLANG_REF built from https://github.com/KhronosGroup/glslang at tag $GLSLANG_REF by build-binaries.yml, unmodified, as shared libraries without the SPIR-V optimizer. BSD-3-Clause and others, see glslang-LICENSE.txt. Hashes are pinned in goluwa/bin_manifest.lua." \
+            --title "slang $SLANG_REF" \
+            --notes "Slang $SLANG_REF built from https://github.com/shader-slang/slang at tag $SLANG_REF by build-binaries.yml, unmodified: the slang-compiler shared library and the slang-glsl-module it loads from its own directory, without LLVM, glslang or the graphics layers. Apache-2.0 WITH LLVM-exception and others, see slang-LICENSE.txt. Hashes are pinned in goluwa/bin_manifest.lua." \
             --prerelease
 
   luajit:

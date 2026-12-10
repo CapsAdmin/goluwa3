@@ -11,18 +11,16 @@ jobs:
       - name: install ninja
         run: sudo apt-get install -y ninja-build
 
-      - name: glslang ref
+      - name: slang ref
         id: ref
-        run: echo "glslang_ref=$(sed -n '/glslang = {/,/}/s/^[[:space:]]*ref = "\(.*\)".*/\1/p' goluwa/bin_manifest.lua | head -1)" >> "$GITHUB_OUTPUT"
+        run: echo "slang_ref=$(sed -n '/slang = {/,/}/s/^[[:space:]]*ref = "\(.*\)".*/\1/p' goluwa/bin_manifest.lua | head -1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@v4
         with:
           path: |
-            android/build/arm64-v8a/libglslang.so
-            android/build/arm64-v8a/libglslang-default-resource-limits.so
-            android/build/x86_64/libglslang.so
-            android/build/x86_64/libglslang-default-resource-limits.so
-          key: android-glslang-${{ steps.ref.outputs.glslang_ref }}
+            android/build/arm64-v8a/libslang-*.so
+            android/build/x86_64/libslang-*.so
+          key: android-slang-${{ steps.ref.outputs.slang_ref }}
 
       - name: build
         env:

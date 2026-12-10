@@ -18,7 +18,8 @@ manifest_ref() {
 }
 
 luajit_ref="$(manifest_ref luajit)"
-glslang_ref="$(manifest_ref glslang)"
+slang_ref="$(manifest_ref slang)"
+slang_version="${slang_ref#v}"
 toolchain="$(echo "$ndk"/toolchains/llvm/prebuilt/*)"
 build_tools="$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)"
 platform="$(ls -d "$sdk"/platforms/android-* | sort -V | tail -1)"
@@ -33,8 +34,16 @@ fi
 git -C "$out/src/luajit" fetch -q origin
 git -C "$out/src/luajit" checkout -q "$luajit_ref"
 
-if [ ! -d "$out/src/glslang" ]; then
-	git clone --depth 1 --branch "$glslang_ref" https://github.com/KhronosGroup/glslang "$out/src/glslang"
+if [ ! -d "$out/src/slang" ]; then
+	git clone --depth 1 --branch "$slang_ref" --recurse-submodules --shallow-submodules https://github.com/shader-slang/slang "$out/src/slang"
+fi
+
+# slang runs code generators while it builds, so they are built for the host first
+if [ ! -d "$out/slang-generators/bin" ]; then
+	cmake -S "$out/src/slang" -B "$out/slang-host" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+		-DSLANG_SLANG_LLVM_FLAVOR=DISABLE -DSLANG_ENABLE_SLANG_RHI=OFF -DSLANG_ENABLE_TESTS=OFF
+	cmake --build "$out/slang-host" --target all-generators
+	cmake --install "$out/slang-host" --prefix "$out/slang-generators" --component generators
 fi
 
 rm -rf "$out/stage"
@@ -70,18 +79,23 @@ for abi in $abis; do
 		-Wl,-soname,libgoluwa.so -Wl,-z,global -Wl,-z,max-page-size=16384 \
 		-u ANativeActivity_onCreate -landroid -llog -lm -ldl
 
-	if [ ! -f "$abi_out/libglslang.so" ]; then
-		cmake -S "$out/src/glslang" -B "$abi_out/glslang" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+	if [ ! -f "$abi_out/libslang-compiler.so" ]; then
+		cmake -S "$out/src/slang" -B "$abi_out/slang" -G Ninja -DCMAKE_BUILD_TYPE=Release \
 			-DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
 			-DANDROID_ABI="$abi" -DANDROID_PLATFORM="android-$api" -DANDROID_STL=c++_static \
-			-DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
-			-DBUILD_SHARED_LIBS=ON -DENABLE_OPT=OFF -DENABLE_GLSLANG_BINARIES=OFF -DGLSLANG_TESTS=OFF
-		cmake --build "$abi_out/glslang"
-		cp -L "$(find "$abi_out/glslang" -name libglslang.so | head -1)" "$abi_out/libglslang.so"
-		cp -L "$(find "$abi_out/glslang" -name libglslang-default-resource-limits.so | head -1)" "$abi_out/libglslang-default-resource-limits.so"
+			-DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384" -DCMAKE_MODULE_LINKER_FLAGS="-Wl,-z,max-page-size=16384" \
+			-DSLANG_GENERATORS_PATH="$out/slang-generators/bin" \
+			-DSLANG_SLANG_LLVM_FLAVOR=DISABLE -DSLANG_ENABLE_SLANG_GLSLANG=OFF -DSLANG_ENABLE_SLANG_RHI=OFF \
+			-DSLANG_ENABLE_GFX=OFF -DSLANG_ENABLE_TESTS=OFF -DSLANG_ENABLE_EXAMPLES=OFF -DSLANG_ENABLE_SLANGD=OFF \
+			-DSLANG_ENABLE_SLANGI=OFF -DSLANG_ENABLE_SLANGRT=OFF -DSLANG_ENABLE_REPLAYER=OFF -DSLANG_ENABLE_SLANG_PROXY=OFF \
+			-DSLANG_ENABLE_CUDA=OFF -DSLANG_ENABLE_OPTIX=OFF -DSLANG_ENABLE_NVAPI=OFF -DSLANG_ENABLE_AFTERMATH=OFF \
+			-DSLANG_ENABLE_XLIB=OFF -DSLANG_ENABLE_RELEASE_DEBUG_INFO=OFF -DSLANG_INSTALL_USER_SKILLS=OFF
+		cmake --build "$abi_out/slang" --target slang slang-glsl-module
+		cp -L "$(find "$abi_out/slang" -name 'libslang-compiler.so*' | head -1)" "$abi_out/libslang-compiler.so"
+		cp -L "$(find "$abi_out/slang" -name "libslang-glsl-module-$slang_version.so" | head -1)" "$abi_out/libslang-glsl-module-$slang_version.so"
 	fi
 
-	for library in libglslang libglslang-default-resource-limits; do
+	for library in libslang-compiler "libslang-glsl-module-$slang_version"; do
 		"$toolchain/bin/llvm-strip" --strip-unneeded -o "$out/stage/lib/$abi/$library.so" "$abi_out/$library.so"
 	done
 done
