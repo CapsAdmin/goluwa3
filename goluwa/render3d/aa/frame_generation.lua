@@ -1211,9 +1211,7 @@ function frame_generation.Compose(cmd, ui, generated, real)
 end
 
 -- the frame's matrices, taken before render3d replaces its previous camera with this frame's at the end of Draw
-event.AddListener("PreRenderPass", "frame_generation", function()
-	if not render.target:GetFramePacer() or not render3d.IsReady() then return end
-
+function frame_generation.CaptureCamera()
 	local camera = render3d.GetCamera()
 	local projection = camera:BuildProjectionMatrix()
 	local inverse_projection = projection:GetInverse(state.inv_projection)
@@ -1226,6 +1224,12 @@ event.AddListener("PreRenderPass", "frame_generation", function()
 	local tan_x = tan_y * viewport.w / viewport.h
 	state.kfov = math.sqrt(1 + tan_x * tan_x + tan_y * tan_y)
 	state.camera_cut = render3d.IsCameraCut()
+end
+
+event.AddListener("PreRenderPass", "frame_generation", function()
+	if not render.target:GetFramePacer() or not render3d.IsReady() then return end
+
+	frame_generation.CaptureCamera()
 end)
 
 function frame_generation.GetDebugTextures()
