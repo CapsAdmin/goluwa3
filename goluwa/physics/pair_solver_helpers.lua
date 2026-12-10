@@ -1016,7 +1016,7 @@ function pair_solver_helpers.ResolveSweptHit(
 	local hit_fraction = math.max(0, math.min(1, hit.t))
 	local normal = hit.normal
 	local physics = static_body:GetPhysics()
-	dynamic_body.Position = start_world + movement_world * math.max(0, hit_fraction - EPSILON)
+	dynamic_body:MovePosition(start_world + movement_world * math.max(0, hit_fraction - EPSILON))
 	local speed = contact_resolution.ApplyPairImpulse(static_body, dynamic_body, normal, dt)
 	contact_resolution.MarkPairGrounding(static_body, dynamic_body, normal)
 	physics.collision_pairs:RecordCollisionPair(static_body, dynamic_body, normal, 0, speed)
@@ -1026,8 +1026,8 @@ function pair_solver_helpers.ResolveSweptHit(
 
 		if remaining_fraction > EPSILON then
 			local post_velocity = dynamic_body:GetVelocity()
-			dynamic_body.Position = dynamic_body.Position + post_velocity * (dt * remaining_fraction)
-			dynamic_body.PreviousPosition = dynamic_body.Position - post_velocity * dt
+			dynamic_body:MovePosition(dynamic_body.Position + post_velocity * (dt * remaining_fraction))
+			dynamic_body:MovePreviousPosition(dynamic_body.Position - post_velocity * dt)
 		end
 	end
 
@@ -1052,8 +1052,8 @@ function pair_solver_helpers.ResolveRelativeSweptPairHit(
 	local safe_fraction = math.max(0, hit_fraction - EPSILON)
 	local normal = hit.normal
 	local physics = body_a:GetPhysics()
-	body_a.Position = start_a + move_a * safe_fraction
-	body_b.Position = start_b + move_b * safe_fraction
+	body_a:MovePosition(start_a + move_a * safe_fraction)
+	body_b:MovePosition(start_b + move_b * safe_fraction)
 	local speed = contact_resolution.ApplyPairImpulse(body_a, body_b, normal, dt, point_a, point_b)
 	contact_resolution.MarkPairGrounding(body_a, body_b, normal)
 	physics.collision_pairs:RecordCollisionPair(body_a, body_b, normal, 0, speed)
@@ -1064,10 +1064,10 @@ function pair_solver_helpers.ResolveRelativeSweptPairHit(
 		if remaining_fraction > EPSILON then
 			local velocity_a = body_a:GetVelocity()
 			local velocity_b = body_b:GetVelocity()
-			body_a.Position = body_a.Position + velocity_a * (dt * remaining_fraction)
-			body_a.PreviousPosition = body_a.Position - velocity_a * dt
-			body_b.Position = body_b.Position + velocity_b * (dt * remaining_fraction)
-			body_b.PreviousPosition = body_b.Position - velocity_b * dt
+			body_a:MovePosition(body_a.Position + velocity_a * (dt * remaining_fraction))
+			body_a:MovePreviousPosition(body_a.Position - velocity_a * dt)
+			body_b:MovePosition(body_b.Position + velocity_b * (dt * remaining_fraction))
+			body_b:MovePreviousPosition(body_b.Position - velocity_b * dt)
 		end
 	end
 

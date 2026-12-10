@@ -440,7 +440,7 @@ do
 			if math.sqrt(sx * sx + sy * sy + sz * sz) < 0.04 then sx, sy, sz = 0, 0, 0 end
 		end
 
-		body.AngularVelocity = Vec3(ox + sx, oy + sy, oz + sz)
+		body.AngularVelocity:Set(ox + sx, oy + sy, oz + sz)
 	end
 
 	function settle_grounded_linear_velocity(
@@ -475,7 +475,7 @@ do
 
 			if zero_normal_velocity then nx, ny, nz = 0, 0, 0 end
 
-			body.Velocity = Vec3(nx + tx, ny + ty, nz + tz)
+			body.Velocity:Set(nx + tx, ny + ty, nz + tz)
 		end
 
 		return damp_grounded_angular_velocity(
@@ -538,7 +538,7 @@ do
 			vx, vy, vz = vx + TOPPLE_AXIS[1] * delta,
 			vy + TOPPLE_AXIS[2] * delta,
 			vz + TOPPLE_AXIS[3] * delta
-			body.AngularVelocity = Vec3(vx, vy, vz)
+			body.AngularVelocity:Set(vx, vy, vz)
 			return math_sqrt(vx * vx + vy * vy + vz * vz)
 		end
 
@@ -569,7 +569,7 @@ do
 			if math_sqrt(sx * sx + sy * sy + sz * sz) < 0.04 then sx, sy, sz = 0, 0, 0 end
 		end
 
-		body.AngularVelocity = Vec3(split[1] + sx, split[2] + sy, split[3] + sz)
+		body.AngularVelocity:Set(split[1] + sx, split[2] + sy, split[3] + sz)
 	end
 
 	local function damp_free_angular_velocity(
@@ -663,7 +663,7 @@ do
 
 			if zero_normal_velocity then nx, ny, nz = 0, 0, 0 end
 
-			body.Velocity = Vec3(nx + tx, ny + ty, nz + tz)
+			body.Velocity:Set(nx + tx, ny + ty, nz + tz)
 		end
 
 		return damp_free_angular_velocity(
@@ -827,7 +827,7 @@ function META:OnGroundedVelocityUpdate(body, dt)
 
 				if topple_component < desired_topple then
 					local delta = desired_topple - topple_component
-					body.AngularVelocity = Vec3(velocity.x + tx * delta, velocity.y + ty * delta, velocity.z + tz * delta)
+					body.AngularVelocity:Set(velocity.x + tx * delta, velocity.y + ty * delta, velocity.z + tz * delta)
 					angular_speed = body.AngularVelocity:GetLength()
 				end
 			end

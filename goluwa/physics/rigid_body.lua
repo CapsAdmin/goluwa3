@@ -805,7 +805,7 @@ function RigidBody:GetVelocity()
 end
 
 function RigidBody:SetVelocity(vec)
-	self.Velocity = vec:Copy()
+	self.Velocity:CopyFrom(vec)
 
 	if
 		self:HasSolverMass() and
@@ -820,7 +820,7 @@ function RigidBody:GetAngularVelocity()
 end
 
 function RigidBody:SetAngularVelocity(vec)
-	self.AngularVelocity = vec:Copy()
+	self.AngularVelocity:CopyFrom(vec)
 
 	if
 		self:HasSolverMass() and
@@ -834,8 +834,29 @@ function RigidBody:GetPosition()
 	return self.Position
 end
 
+-- solver moves: written field by field, a copy into the pose followed by reads of it was miscompiled by LuaJIT
+function RigidBody:MovePosition(value)
+	local position = self.Position
+	position.x, position.y, position.z = value.x, value.y, value.z
+end
+
+function RigidBody:MovePreviousPosition(value)
+	local position = self.PreviousPosition
+	position.x, position.y, position.z = value.x, value.y, value.z
+end
+
+function RigidBody:MoveRotation(value)
+	local rotation = self.Rotation
+	rotation.x, rotation.y, rotation.z, rotation.w = value.x, value.y, value.z, value.w
+end
+
+function RigidBody:MovePreviousRotation(value)
+	local rotation = self.PreviousRotation
+	rotation.x, rotation.y, rotation.z, rotation.w = value.x, value.y, value.z, value.w
+end
+
 function RigidBody:SetPosition(vec)
-	self.Position = vec:Copy()
+	self.Position:CopyFrom(vec)
 
 	if self:HasSolverMass() then self:Wake() end
 end
@@ -866,7 +887,7 @@ function RigidBody:GetRotation()
 end
 
 function RigidBody:SetRotation(quat)
-	self.Rotation = quat:Copy()
+	self.Rotation:CopyFrom(quat)
 
 	if self:HasSolverMass() then self:Wake() end
 end
@@ -945,7 +966,7 @@ function RigidBody:ApplyAngularImpulse(world_impulse)
 
 	if not self.Awake then self:Wake() end
 
-	self.AngularVelocity = self.AngularVelocity + self:GetAngularVelocityDelta(world_impulse)
+	self.AngularVelocity:Add(self:GetAngularVelocityDelta(world_impulse))
 	return self
 end
 
@@ -954,7 +975,7 @@ function RigidBody:ApplyImpulse(impulse, world_pos)
 
 	if not self.Awake then self:Wake() end
 
-	self.Velocity = self.Velocity + impulse * self.InverseMass
+	self.Velocity:Add(impulse * self.InverseMass)
 
 	if world_pos then
 		self:ApplyAngularImpulse((world_pos - self.Position):GetCross(impulse))
@@ -1499,13 +1520,13 @@ function RigidBody:Integrate(dt, gravity)
 	self.Velocity:AddScaled(self.AccumulatedForce, self.InverseMass * dt)
 	TEMPORARY_TORQUE:CopyFrom(self.AccumulatedTorque):Scale(dt)
 	self.AngularVelocity:Add(self:GetAngularVelocityDelta(TEMPORARY_TORQUE))
-	self.Velocity = clamp_vec_length(self.Velocity, self.MaxLinearSpeed)
-	self.AngularVelocity = clamp_vec_length(self.AngularVelocity, self.MaxAngularSpeed)
+	clamp_vec_length(self.Velocity, self.MaxLinearSpeed)
+	clamp_vec_length(self.AngularVelocity, self.MaxAngularSpeed)
 	self.SolverVelocity0:CopyFrom(self.Velocity)
 	self.SolverAngularVelocity0:CopyFrom(self.AngularVelocity)
 	self.HasSolverVelocity0 = true
 	self.Position:AddScaled(self.Velocity, dt)
-	self.Rotation = integrate_body_rotation(self, self.AngularVelocity, dt)
+	integrate_body_rotation(self, self.AngularVelocity, dt)
 end
 
 local SOLVER_ANGULAR_DELTA = Vec3()
@@ -1531,7 +1552,7 @@ function RigidBody:ApplySolverVelocityDelta(dt)
 	delta.x = self.AngularVelocity.x - self.SolverAngularVelocity0.x
 	delta.y = self.AngularVelocity.y - self.SolverAngularVelocity0.y
 	delta.z = self.AngularVelocity.z - self.SolverAngularVelocity0.z
-	self.Rotation = integrate_body_rotation(self, delta, dt)
+	integrate_body_rotation(self, delta, dt)
 end
 
 function RigidBody:UpdateVelocities(dt)
@@ -1611,8 +1632,8 @@ function RigidBody:UpdateVelocities(dt)
 	local angular_damping = math.max(1 - angular_damping_value * dt, 0)
 	self.Velocity:Scale(linear_damping)
 	self.AngularVelocity:Scale(angular_damping)
-	self.Velocity = clamp_vec_length(self.Velocity, self.MaxLinearSpeed)
-	self.AngularVelocity = clamp_vec_length(self.AngularVelocity, self.MaxAngularSpeed)
+	clamp_vec_length(self.Velocity, self.MaxLinearSpeed)
+	clamp_vec_length(self.AngularVelocity, self.MaxAngularSpeed)
 end
 
 local inv_mass_tangent = Vec3()

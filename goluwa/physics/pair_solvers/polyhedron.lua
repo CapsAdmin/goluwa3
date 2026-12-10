@@ -652,13 +652,13 @@ function polyhedron.SolveTemporalPolyhedronPairCollision(body_a, body_b, poly_a,
 	if not result then return false end
 
 	if body_a:HasSolverMass() then
-		body_a.Position = result.position_a
-		body_a.Rotation = result.rotation_a
+		body_a:MovePosition(result.position_a)
+		body_a:MoveRotation(result.rotation_a)
 	end
 
 	if body_b:HasSolverMass() then
-		body_b.Position = result.position_b
-		body_b.Rotation = result.rotation_b
+		body_b:MovePosition(result.position_b)
+		body_b:MoveRotation(result.rotation_b)
 	end
 
 	if result.contacts and result.contacts[1] then

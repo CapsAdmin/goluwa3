@@ -227,26 +227,53 @@ function META:__index2(key)
 	return self.Body[key]
 end
 
+-- the body's pose lives in its row and is written in place, so moving a collider moves its body by the same amount
+do
+	local function write3(dst, src)
+		dst.x, dst.y, dst.z = src.x, src.y, src.z
+	end
+
+	local function write4(dst, src)
+		dst.x, dst.y, dst.z, dst.w = src.x, src.y, src.z, src.w
+	end
+
+	function META:MovePosition(value)
+		local body_position = self.Body.Position
+		write3(body_position, body_position + (value - self:GetPosition()))
+	end
+
+	function META:MovePreviousPosition(value)
+		local body_position = self.Body.PreviousPosition
+		write3(body_position, body_position + (value - self:GetPreviousPosition()))
+	end
+
+	function META:MoveRotation(value)
+		write4(self.Body.Rotation, (value * self.LocalRotation:GetConjugated()):GetNormalized())
+	end
+
+	function META:MovePreviousRotation(value)
+		write4(self.Body.PreviousRotation, (value * self.LocalRotation:GetConjugated()):GetNormalized())
+	end
+end
+
 function META:__newindex(key, value)
 	if key == "Position" then
-		local current = self:GetPosition()
-		self.Body.Position = self.Body.Position + (value - current)
+		self:MovePosition(value)
 		return
 	end
 
 	if key == "PreviousPosition" then
-		local current = self:GetPreviousPosition()
-		self.Body.PreviousPosition = self.Body.PreviousPosition + (value - current)
+		self:MovePreviousPosition(value)
 		return
 	end
 
 	if key == "Rotation" then
-		self.Body.Rotation = (value * self.LocalRotation:GetConjugated()):GetNormalized()
+		self:MoveRotation(value)
 		return
 	end
 
 	if key == "PreviousRotation" then
-		self.Body.PreviousRotation = (value * self.LocalRotation:GetConjugated()):GetNormalized()
+		self:MovePreviousRotation(value)
 		return
 	end
 

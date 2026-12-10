@@ -169,15 +169,17 @@ function META:OnGroundedVelocityUpdate(body, dt)
 
 	if rolling_friction > 0 then
 		local normal_velocity = body.GroundNormal * body.Velocity:Dot(body.GroundNormal)
-		body.Velocity = normal_velocity + (
+		local velocity = normal_velocity + (
 				body.Velocity - normal_velocity
 			) * math.exp(-rolling_friction * dt)
+		body.Velocity:Set(velocity.x, velocity.y, velocity.z)
 	end
 
 	local normal_angular = body.GroundNormal * body.AngularVelocity:Dot(body.GroundNormal)
-	body.AngularVelocity = body.AngularVelocity - normal_angular * (
+	local angular_velocity = body.AngularVelocity - normal_angular * (
 			1 - math.exp(-TWIST_FRICTION_RATE * math.max(body:GetFriction() or 0, 0) * dt)
 		)
+	body.AngularVelocity:Set(angular_velocity.x, angular_velocity.y, angular_velocity.z)
 end
 
 function META:TraceAgainstBody(body, origin, direction, max_distance, trace_radius)
