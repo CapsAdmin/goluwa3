@@ -565,7 +565,7 @@ local function get_helpers_glsl()
 			float3 w = c.N * c.N;
 			w *= w;
 			w /= dot(w, float3(1.0));
-			return texture(TEXTURE(BLOCK.overlay_noise_tex), c.P.zy * scale) * w.x + texture(TEXTURE(BLOCK.overlay_noise_tex), c.P.xz * scale) * w.y + texture(TEXTURE(BLOCK.overlay_noise_tex), c.P.xy * scale) * w.z;
+			return sample_texture(TEXTURE(BLOCK.overlay_noise_tex), c.P.zy * scale) * w.x + sample_texture(TEXTURE(BLOCK.overlay_noise_tex), c.P.xz * scale) * w.y + sample_texture(TEXTURE(BLOCK.overlay_noise_tex), c.P.xy * scale) * w.z;
 		}
 
 		float4 overlay_noise_at(OverlayContext c, float3 offset, float scale) {

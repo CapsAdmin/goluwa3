@@ -332,7 +332,7 @@ function particles.GetCollisionGLSL()
 
 			if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) return false;
 
-			int2 pixel = clamp(int2(uv * float2(textureSize(TEXTURE(particle_data.depth_tex), 0))), int2(0), textureSize(TEXTURE(particle_data.depth_tex), 0) - 1);
+			int2 pixel = clamp(int2(uv * float2(texture_size(TEXTURE(particle_data.depth_tex), 0))), int2(0), texture_size(TEXTURE(particle_data.depth_tex), 0) - 1);
 			float depth = gbuffer_depth(pixel);
 
 			if (depth <= 0.0) return false;
@@ -908,14 +908,14 @@ local coverage_glsl = [[
 
 		if (grid_info.z > -0.5) {
 			float frame = mod(floor(in_sprite.y + 0.5), frames);
-			float4 rect = texelFetch(TEXTURE(int(grid_info.z + 0.5)), int2(int(frame), 0), 0);
+			float4 rect = fetch_texel(TEXTURE(int(grid_info.z + 0.5)), int2(int(frame), 0), 0);
 			uv = lerp(rect.xy, rect.zw, uv);
 		} else if (frames > 1.5) {
 			float frame = mod(floor(in_sprite.y + 0.5), frames);
 			uv = (float2(mod(frame, grid.x), floor(frame / grid.x)) + uv) / grid;
 		}
 
-		return texture(TEXTURE(particle_draw.sprite_textures[slot]), uv);
+		return sample_texture(TEXTURE(particle_draw.sprite_textures[slot]), uv);
 	}
 
 	float3 get_particle_tint() {
@@ -1050,8 +1050,8 @@ function particles.BuildPasses()
 					void main() {
 						int2 pixel = int2(frag_position.xy);
 						float transmittance = moments_transmittance(
-							texelFetch(TEXTURE(particle_draw.b0_tex), pixel, 0).r,
-							texelFetch(TEXTURE(particle_draw.moments_tex), pixel, 0),
+							fetch_texel(TEXTURE(particle_draw.b0_tex), pixel, 0).r,
+							fetch_texel(TEXTURE(particle_draw.moments_tex), pixel, 0),
 							moments_warp_depth(distance(in_position, particle_draw.camera_position), moments_depth_warp(particle_draw.depth_range, particle_draw.depth_limits))
 						);
 						float alpha = get_particle_alpha();

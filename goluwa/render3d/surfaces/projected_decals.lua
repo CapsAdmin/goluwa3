@@ -693,7 +693,7 @@ function projected_decals.GetGLSL()
 		}
 
 		float4 projected_decal_sample(int tex, float2 uv, float2 uv_dx, float2 uv_dy, float lod) {
-			return lod < 0.0 ? textureGrad(TEXTURE(tex), uv, uv_dx, uv_dy) : textureLod(TEXTURE(tex), uv, lod);
+			return lod < 0.0 ? TEXTURE(tex).SampleGrad(uv, uv_dx, uv_dy) : TEXTURE(tex).SampleLevel(uv, lod);
 		}
 
 		struct ProjectedDecalMapping {
@@ -818,10 +818,10 @@ function projected_decals.GetGLSL()
 				if (d.settle > 0.0 && d.albedo_tex >= 0) {
 					// the slope of the broad thickness only: read from the mip whose texel is the step, so grain and blocks do not shade
 					float step_uv = 1.0 / 64.0;
-					float slope_lod = max(log2(float(textureSize(TEXTURE(d.albedo_tex), 0).x) * step_uv), 0.0);
-					float here = textureLod(TEXTURE(d.albedo_tex), m.uv, slope_lod).a;
-					float along_u = textureLod(TEXTURE(d.albedo_tex), m.uv + float2(step_uv, 0.0), slope_lod).a;
-					float along_v = textureLod(TEXTURE(d.albedo_tex), m.uv + float2(0.0, step_uv), slope_lod).a;
+					float slope_lod = max(log2(float(texture_size(TEXTURE(d.albedo_tex), 0).x) * step_uv), 0.0);
+					float here = TEXTURE(d.albedo_tex).SampleLevel(m.uv, slope_lod).a;
+					float along_u = TEXTURE(d.albedo_tex).SampleLevel(m.uv + float2(step_uv, 0.0), slope_lod).a;
+					float along_v = TEXTURE(d.albedo_tex).SampleLevel(m.uv + float2(0.0, step_uv), slope_lod).a;
 					float3 slope = d.settle * ((along_u - here) * m.grad_u + (along_v - here) * m.grad_v) / step_uv;
 					s.N = normalize(s.N - (slope - s.N * dot(slope, s.N)) * alpha);
 				}
@@ -847,11 +847,11 @@ function projected_decals.GetGLSL()
 
 				float2 uv_dx = float2(dot(m.grad_u, dPdx), dot(m.grad_v, dPdx));
 				float2 uv_dy = float2(dot(m.grad_u, dPdy), dot(m.grad_v, dPdy));
-				float alpha = projected_decal_alpha(d, m, d.albedo_tex >= 0 ? textureGrad(TEXTURE(d.albedo_tex), m.uv, uv_dx, uv_dy) : float4(1.0));
+				float alpha = projected_decal_alpha(d, m, d.albedo_tex >= 0 ? TEXTURE(d.albedo_tex).SampleGrad(m.uv, uv_dx, uv_dy) : float4(1.0));
 
 				if (alpha <= 0.001) continue;
 
-				relief = lerp(relief, textureGrad(TEXTURE(d.height_tex), m.uv, uv_dx, uv_dy).r * d.relief, alpha);
+				relief = lerp(relief, TEXTURE(d.height_tex).SampleGrad(m.uv, uv_dx, uv_dy).r * d.relief, alpha);
 			}
 
 			return relief;
@@ -953,8 +953,8 @@ do
 			}
 
 			float3 decal_neighbour_step(int2 pixel, int2 offset, float3 P) {
-				float ahead_depth = texelFetch(TEXTURE(decal_resolve.depth_tex), pixel + offset, 0).r;
-				float behind_depth = texelFetch(TEXTURE(decal_resolve.depth_tex), pixel - offset, 0).r;
+				float ahead_depth = fetch_texel(TEXTURE(decal_resolve.depth_tex), pixel + offset, 0).r;
+				float behind_depth = fetch_texel(TEXTURE(decal_resolve.depth_tex), pixel - offset, 0).r;
 				float3 ahead = ahead_depth > 0.0 ? decal_world_position(float2(pixel + offset) + 0.5, ahead_depth) - P : float3(1e9);
 				float3 behind = behind_depth > 0.0 ? P - decal_world_position(float2(pixel - offset) + 0.5, behind_depth) : float3(1e9);
 				float3 step = dot(ahead, ahead) < dot(behind, behind) ? ahead : behind;
@@ -972,7 +972,7 @@ do
 
 				if (receiver == 0) return;
 
-				float depth = texelFetch(TEXTURE(decal_resolve.depth_tex), pixel, 0).r;
+				float depth = fetch_texel(TEXTURE(decal_resolve.depth_tex), pixel, 0).r;
 
 				if (depth == 0.0) return;
 

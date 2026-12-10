@@ -27,7 +27,7 @@ shaders.gradient = {
 
 			if (id >= uint(n * n)) return;
 
-			float2 xy = texelFetch(normals, int2(int(id) % n, int(id) / n), 0).xy * 2.0 - 1.0;
+			float2 xy = fetch_texel(normals, int2(int(id) % n, int(id) / n), 0).xy * 2.0 - 1.0;
 			float nz = sqrt(max(1.0 - dot(xy, xy), 0.0025));
 			dest[id] = float2(-xy.x / nz, -xy.y / nz * params[1]);
 		}

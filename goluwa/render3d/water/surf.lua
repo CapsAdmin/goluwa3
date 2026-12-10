@@ -808,12 +808,12 @@ function surf.GetGLSL(block_name)
 
 			if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) return;
 
-			float4 arrival = textureLod(TEXTURE($B.surf_tex), uv, 0.0);
+			float4 arrival = TEXTURE($B.surf_tex).SampleLevel(uv, 0.0);
 			float reached = smoothstep(0.6, 1.0, arrival.w);
 
 			if (reached <= 0.0) return;
 
-			float2 path = textureLod(TEXTURE($B.surf_path_tex), uv, 0.0).rg;
+			float2 path = TEXTURE($B.surf_path_tex).SampleLevel(uv, 0.0).rg;
 			float cycles = (time - arrival.x / max(arrival.w, 1e-3)) * $B.surf_frequency + 0.5;
 			float since_break = path.y * $B.surf_frequency;
 			float swash_phase = cycles - 0.5;

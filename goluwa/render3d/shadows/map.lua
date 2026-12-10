@@ -112,7 +112,7 @@ end
 
 local function sample_shadow_texture(texture, uv)
 	-- one mip sharper than the shadow texel's footprint: mip 0 misses the cache on every fragment of a far cascade, and the footprint mip thins alpha tested foliage
-	return "texture(textures[NonUniformResourceIndex(max(" .. texture .. ", 0))], " .. uv .. ", -1.0)"
+	return "sample_texture_bias(textures[NonUniformResourceIndex(max(" .. texture .. ", 0))], " .. uv .. ", -1.0)"
 end
 
 local function build_shadow_alpha_glsl(block)
@@ -378,7 +378,7 @@ local function build_shadow_multi_draw_fragment_stage(bindless_texture_capacity,
 	return {
 		type = "fragment",
 		code = SHADOW_MULTI_DRAW_COMMON_GLSL .. [[
-			layout(set = 1, binding = 0) uniform sampler2D textures[]] .. bindless_texture_capacity .. [[];
+			[vk::binding(0, 1)] Sampler2D textures[]] .. bindless_texture_capacity .. [[];
 			[vk::location(0)] in float2 in_uv;
 			[vk::location(1)] nointerpolation in uint in_batch;
 			]] .. (

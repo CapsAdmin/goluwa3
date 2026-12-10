@@ -934,7 +934,7 @@ do
 		font = {description = "System font name and size", args = "dejavu,20", sample = "font"},
 		circle = {description = "Filled circle, size in pixels", args = "16", void = true},
 		texture = {
-			description = "Inline texture (path, width, height)",
+			description = "Inline sample_texture_bias(path, width, height)",
 			args = "error,32",
 			void = true,
 		},

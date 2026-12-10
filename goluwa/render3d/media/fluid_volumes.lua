@@ -520,10 +520,10 @@ local function get_pipelines()
 
 					float dt = fluid.forces.w;
 					float3 g = float3(c) + 0.5;
-					float3 u = texelFetch(velocity, c, 0).xyz;
+					float3 u = fetch_texel(velocity, c, 0).xyz;
 					float3 back = g - dt * u / fluid.half_size.w;
-					float3 advected = lerp(textureLod(velocity, fluid_grid_uvw(back), 0.0).xyz, fluid.wind.xyz, fluid_outside(back));
-					float4 s = texelFetch(scalars, c, 0);
+					float3 advected = lerp(velocity.SampleLevel(fluid_grid_uvw(back), 0.0).xyz, fluid.wind.xyz, fluid_outside(back));
+					float4 s = fetch_texel(scalars, c, 0);
 					float ambient = fluid.thermal.x;
 					float3 up = -normalize(fluid.gravity.xyz);
 					float lift = fluid.forces.x * (s.y - ambient) / ambient - fluid.forces.y * s.x;
@@ -575,9 +575,9 @@ local function get_pipelines()
 					if (!fluid_in_grid(c)) return;
 
 					float3 g = float3(c) + 0.5;
-					float3 back = g - fluid.forces.w * texelFetch(velocity, c, 0).xyz / fluid.half_size.w;
+					float3 back = g - fluid.forces.w * fetch_texel(velocity, c, 0).xyz / fluid.half_size.w;
 					float4 inflow = float4(0.0, fluid.thermal.x, 0.0, 0.0);
-					out_predicted[c] = lerp(textureLod(scalars, fluid_grid_uvw(back), 0.0), inflow, fluid_outside(back));
+					out_predicted[c] = lerp(scalars.SampleLevel(fluid_grid_uvw(back), 0.0), inflow, fluid_outside(back));
 				}
 			]],
 		}
@@ -617,18 +617,18 @@ local function get_pipelines()
 
 					float dt = fluid.forces.w;
 					float3 g = float3(c) + 0.5;
-					float3 step_cells = dt * texelFetch(velocity, c, 0).xyz / fluid.half_size.w;
+					float3 step_cells = dt * fetch_texel(velocity, c, 0).xyz / fluid.half_size.w;
 					float3 back = g - step_cells;
 					float4 inflow = float4(0.0, ambient, 0.0, 0.0);
-					float4 hat = texelFetch(predicted, c, 0);
-					float4 hat_back = lerp(textureLod(predicted, fluid_grid_uvw(g + step_cells), 0.0), inflow, fluid_outside(g + step_cells));
-					float4 result = hat + 0.5 * (texelFetch(scalars, c, 0) - hat_back);
+					float4 hat = fetch_texel(predicted, c, 0);
+					float4 hat_back = lerp(predicted.SampleLevel(fluid_grid_uvw(g + step_cells), 0.0), inflow, fluid_outside(g + step_cells));
+					float4 result = hat + 0.5 * (fetch_texel(scalars, c, 0) - hat_back);
 					int3 base = int3(floor(back - 0.5));
 					float4 low = float4(1e30);
 					float4 high = float4(-1e30);
 
 					for (int i = 0; i < 8; i++) {
-						float4 v = texelFetch(scalars, clamp(base + int3(i & 1, (i >> 1) & 1, i >> 2), int3(0), fluid.size.xyz - 1), 0);
+						float4 v = fetch_texel(scalars, clamp(base + int3(i & 1, (i >> 1) & 1, i >> 2), int3(0), fluid.size.xyz - 1), 0);
 						low = min(low, v);
 						high = max(high, v);
 					}
@@ -908,7 +908,7 @@ local function get_pipelines()
 
 					if (any((c >= int3(DENSITY_RES)))) return;
 
-					float density = textureLod(scalars, (float3(c) + 0.5) / float(DENSITY_RES), 0.0).x;
+					float density = scalars.SampleLevel((float3(c) + 0.5) / float(DENSITY_RES), 0.0).x;
 					out_density[int2(c.z * DENSITY_RES + c.x, fluid.density_row.x * DENSITY_RES + c.y)] = float4(max(density, 0.0));
 				}
 			]],
@@ -978,7 +978,7 @@ local function get_pipelines()
 
 						if (fluid_outside(p) > 0.0) break;
 
-						float4 s = textureLod(scalars, fluid_grid_uvw(p), 0.0);
+						float4 s = scalars.SampleLevel(fluid_grid_uvw(p), 0.0);
 						depth += float2(s.x, s.w) * ((t - previous) * fluid.half_size.w);
 						previous = t;
 						t = t * growth + 1.0;
@@ -1002,7 +1002,7 @@ local function get_pipelines()
 
 						if (fluid_outside(p) > 0.0) break;
 
-						depth += textureLod(scalars, fluid_grid_uvw(p), 0.0).x;
+						depth += scalars.SampleLevel(fluid_grid_uvw(p), 0.0).x;
 					}
 
 					return depth * step_length * fluid.half_size.w;
@@ -1046,7 +1046,7 @@ local function get_pipelines()
 						return;
 					}
 
-					float4 s = texelFetch(scalars, c, 0);
+					float4 s = fetch_texel(scalars, c, 0);
 
 					if (s.x > 1e-3) {
 						atomicMax(stats[0], asuint(s.x));
@@ -2373,7 +2373,7 @@ function fluid_volumes.GetGLSL()
 				if (!medium_box_intersect(v.to_local, -v.half_size, v.half_size, world, sun_dir, t0, t1)) continue;
 
 				float3 local = (v.to_local * float4(world + sun_dir * max(t0, 0.0), 1.0)).xyz;
-				float4 l = textureLod(fluid_light_atlas, fluid_atlas_uvw(v, local), 0.0);
+				float4 l = fluid_light_atlas.SampleLevel(fluid_atlas_uvw(v, local), 0.0);
 				transmittance *= exp(-(l.x * (v.absorption + v.scattering) + l.w * v.flame_absorption));
 			}
 
@@ -2406,7 +2406,7 @@ function fluid_volumes.GetGLSL()
 				if (!medium_box_intersect(v.to_local, -v.half_size, v.half_size, world, dir, t0, t1) || t0 > distance) continue;
 
 				float3 local = (v.to_local * float4(world + dir * max(t0, 0.0), 1.0)).xyz;
-				float depth = textureLod(fluid_slot_depth_atlas, fluid_atlas_uvw(v, local), 0.0)[slot];
+				float depth = fluid_slot_depth_atlas.SampleLevel(fluid_atlas_uvw(v, local), 0.0)[slot];
 				transmittance *= exp(-depth * (v.absorption + v.scattering));
 			}
 
@@ -2429,10 +2429,10 @@ function fluid_volumes.GetGLSL()
 			for (int s = 0; s < 2; s++) {
 				float3 local = (v.to_local * float4(origin + dir * lerp(a, b, 0.25 + 0.5 * float(s)), 1.0)).xyz;
 				float3 uvw = fluid_atlas_uvw(v, local);
-				float4 f = textureLod(fluid_fields_atlas, uvw, 0.0);
+				float4 f = fluid_fields_atlas.SampleLevel(uvw, 0.0);
 				float edge = fluid_edge(v, local);
 				fields += 0.5 * float4(f.x * edge, f.y, f.z, f.w * edge);
-				light += 0.5 * textureLod(fluid_light_atlas, uvw, 0.0);
+				light += 0.5 * fluid_light_atlas.SampleLevel(uvw, 0.0);
 			}
 
 			return (b - a) / max(t1 - t0, 1e-6);

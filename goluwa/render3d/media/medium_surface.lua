@@ -103,9 +103,9 @@ float medium_surface_bump(float2 p, float footprint, float scale, float2 wind, f
 		float step_size = max(texel * 0.5, footprint * 0.5);
 		float2 step_uv = float2(step_size * frequency, 0.0);
 		float weight = WEIGHTS[layer] * 0.15 * strength;
-		float2 here = (textureLod(TEXTURE($B.bump_tex), q * frequency, lod).rg - 0.5) * weight;
-		float2 along_x = (textureLod(TEXTURE($B.bump_tex), q * frequency + (transposed ? step_uv.yx : step_uv), lod).rg - 0.5) * weight;
-		float2 along_z = (textureLod(TEXTURE($B.bump_tex), q * frequency + (transposed ? step_uv : step_uv.yx), lod).rg - 0.5) * weight;
+		float2 here = (TEXTURE($B.bump_tex).SampleLevel(q * frequency, lod).rg - 0.5) * weight;
+		float2 along_x = (TEXTURE($B.bump_tex).SampleLevel(q * frequency + (transposed ? step_uv.yx : step_uv), lod).rg - 0.5) * weight;
+		float2 along_z = (TEXTURE($B.bump_tex).SampleLevel(q * frequency + (transposed ? step_uv : step_uv.yx), lod).rg - 0.5) * weight;
 		float2 d_dx = (along_x - here) / step_size;
 		float2 d_dz = (along_z - here) / step_size;
 		grad += here;

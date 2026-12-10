@@ -50,7 +50,7 @@ local DETAIL_GLSL = [[
 	float get_skybox_luminance(float3 dir, float lod) {
 		float2 yaw = SKYBOX_DETAIL.yaw;
 		float3 d = float3(dir.x * yaw.x - dir.z * yaw.y, dir.y, dir.x * yaw.y + dir.z * yaw.x);
-		return log(max(dot(textureLod(CUBEMAP(SKYBOX_DETAIL.cube_index), float3(-d.z, -d.x, d.y), lod).rgb, float3(0.2126, 0.7152, 0.0722)), 1e-9));
+		return log(max(dot(CUBEMAP(SKYBOX_DETAIL.cube_index).SampleLevel(float3(-d.z, -d.x, d.y), lod).rgb, float3(0.2126, 0.7152, 0.0722)), 1e-9));
 	}
 
 	float get_skybox_detail(float3 dir) {
@@ -107,7 +107,7 @@ local SAMPLE_GLSL = GRID_GLSL .. DETAIL_GLSL .. (
 		float3 dir = get_grid_dir(int(uv.x * %d.0) + int(uv.y * %d.0) * %d);
 		float2 yaw = skybox_sample.yaw;
 		float3 d = float3(dir.x * yaw.x - dir.z * yaw.y, dir.y, dir.x * yaw.y + dir.z * yaw.x);
-		return float4(textureLod(CUBEMAP(skybox_sample.cube_index), float3(-d.z, -d.x, d.y), skybox_sample.lod).rgb, get_skybox_cloud(dir));
+		return float4(CUBEMAP(skybox_sample.cube_index).SampleLevel(float3(-d.z, -d.x, d.y), skybox_sample.lod).rgb, get_skybox_cloud(dir));
 	}
 ]]
 	):format(WIDTH, HEIGHT, WIDTH)

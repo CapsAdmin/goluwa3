@@ -48,12 +48,12 @@ return RenderPass.RegisterPass{
 			void main() {
 				if (!pass_init()) return;
 				int2 pixel = pass_pixel;
-				float4 bounce_ao = texelFetch(TEXTURE(debug_data.ao_tex), pixel, 0);
+				float4 bounce_ao = fetch_texel(TEXTURE(debug_data.ao_tex), pixel, 0);
 				float reference = 0.03 * debug_data.primary_sun_illuminance;
 				float3 shown;
 
-				if (debug_data.view == ]] .. ambient_occlusion.DEBUG_BOUNCE_RAW .. [[) bounce_ao = texelFetch(TEXTURE(debug_data.raw_tex), pixel / 2, 0);
-				else if (debug_data.view == ]] .. ambient_occlusion.DEBUG_BOUNCE_TEMPORAL .. [[) bounce_ao = texelFetch(TEXTURE(debug_data.temporal_tex), pixel / 2, 0);
+				if (debug_data.view == ]] .. ambient_occlusion.DEBUG_BOUNCE_RAW .. [[) bounce_ao = fetch_texel(TEXTURE(debug_data.raw_tex), pixel / 2, 0);
+				else if (debug_data.view == ]] .. ambient_occlusion.DEBUG_BOUNCE_TEMPORAL .. [[) bounce_ao = fetch_texel(TEXTURE(debug_data.temporal_tex), pixel / 2, 0);
 
 				if (debug_data.view == ]] .. ambient_occlusion.DEBUG_AO .. [[) {
 					shown = float3(bounce_ao.a);
@@ -63,7 +63,7 @@ return RenderPass.RegisterPass{
 					float3 radiance = bounce_ao.rgb / get_pre_exposure();
 					shown = radiance / (radiance + reference);
 				} else {
-					float3 bent = texelFetch(TEXTURE(debug_data.bent_tex), pixel, 0).xyz;
+					float3 bent = fetch_texel(TEXTURE(debug_data.bent_tex), pixel, 0).xyz;
 					shown = (length(bent) > 0.01 ? normalize(bent) * 0.5 + 0.5 : float3(0.0));
 				}
 

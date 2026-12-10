@@ -38,7 +38,7 @@ local LINEAR = {
 -- texture5: roads (distance and class / 255), texture6: canopy (tallest and blurred, meters / 255)
 local HEADER = noise.WORLD .. road_grid.GLSL .. [=[
 float4 earth_info(int x, int y) {
-	return texelFetch(TEXTURE(terrain_bake.texture0), int2(x, y), 0);
+	return fetch_texel(TEXTURE(terrain_bake.texture0), int2(x, y), 0);
 }
 
 float4 earth_map(float2 p) {
@@ -56,7 +56,7 @@ float4 earth_map(float2 p) {
 }
 
 float earth_height_texel(int2 c, int2 last) {
-	return texelFetch(TEXTURE(terrain_bake.texture1), clamp(c, int2(0), last), 0).r;
+	return fetch_texel(TEXTURE(terrain_bake.texture1), clamp(c, int2(0), last), 0).r;
 }
 
 int2 earth_height_last() {
@@ -98,11 +98,11 @@ float earth_mosaic_height(float2 m) {
 
 float3 earth_photo(float2 p) {
 	float2 m = earth_map(p).zw;
-	return texture(TEXTURE(terrain_bake.texture2), m / float2(textureSize(TEXTURE(terrain_bake.texture2), 0))).rgb;
+	return sample_texture(TEXTURE(terrain_bake.texture2), m / float2(texture_size(TEXTURE(terrain_bake.texture2), 0))).rgb;
 }
 
 int earth_land_texel(int2 c, int2 last) {
-	return int(texelFetch(TEXTURE(terrain_bake.texture4), clamp(c, int2(0), last), 0).r * 255.0 + 0.5);
+	return int(fetch_texel(TEXTURE(terrain_bake.texture4), clamp(c, int2(0), last), 0).r * 255.0 + 0.5);
 }
 
 // the distance to the nearest road's edge in meters (negative on it, ]=] .. road_grid.RANGE .. [=[ far from roads) and its class
@@ -116,12 +116,12 @@ float2 earth_road(float2 m) {
 	float2 t = m * road.x + road.yz - 0.5;
 	int2 i = int2(floor(t));
 	float2 f = t - float2(i);
-	float d00 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i, int2(0), last), 0).r;
-	float d10 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i + int2(1, 0), int2(0), last), 0).r;
-	float d01 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i + int2(0, 1), int2(0), last), 0).r;
-	float d11 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i + int2(1, 1), int2(0), last), 0).r;
+	float d00 = fetch_texel(TEXTURE(terrain_bake.texture5), clamp(i, int2(0), last), 0).r;
+	float d10 = fetch_texel(TEXTURE(terrain_bake.texture5), clamp(i + int2(1, 0), int2(0), last), 0).r;
+	float d01 = fetch_texel(TEXTURE(terrain_bake.texture5), clamp(i + int2(0, 1), int2(0), last), 0).r;
+	float d11 = fetch_texel(TEXTURE(terrain_bake.texture5), clamp(i + int2(1, 1), int2(0), last), 0).r;
 	float d = lerp(lerp(d00, d10, f.x), lerp(d01, d11, f.x), f.y);
-	float class_value = texelFetch(TEXTURE(terrain_bake.texture5), clamp(int2(floor(t + 0.5)), int2(0), last), 0).g;
+	float class_value = fetch_texel(TEXTURE(terrain_bake.texture5), clamp(int2(floor(t + 0.5)), int2(0), last), 0).g;
 	return float2((d * 2.0 - 1.0) * ]=] .. road_grid.RANGE .. [=[.0, floor(class_value * 255.0 + 0.5));
 }
 
@@ -151,10 +151,10 @@ float2 earth_canopy(float2 m) {
 	float2 t = m * canopy.x + canopy.yz - 0.5;
 	int2 i = int2(floor(t));
 	float2 f = t - float2(i);
-	float2 c00 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i, int2(0), last), 0).rg;
-	float2 c10 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i + int2(1, 0), int2(0), last), 0).rg;
-	float2 c01 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i + int2(0, 1), int2(0), last), 0).rg;
-	float2 c11 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i + int2(1, 1), int2(0), last), 0).rg;
+	float2 c00 = fetch_texel(TEXTURE(terrain_bake.texture6), clamp(i, int2(0), last), 0).rg;
+	float2 c10 = fetch_texel(TEXTURE(terrain_bake.texture6), clamp(i + int2(1, 0), int2(0), last), 0).rg;
+	float2 c01 = fetch_texel(TEXTURE(terrain_bake.texture6), clamp(i + int2(0, 1), int2(0), last), 0).rg;
+	float2 c11 = fetch_texel(TEXTURE(terrain_bake.texture6), clamp(i + int2(1, 1), int2(0), last), 0).rg;
 	return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y) * 255.0;
 }
 
@@ -197,7 +197,7 @@ float earth_mosaic_bilinear(float2 m) {
 }
 
 float2 earth_water_texel(int2 c, int2 last) {
-	return texelFetch(TEXTURE(terrain_bake.texture3), clamp(c, int2(0), last), 0).rg;
+	return fetch_texel(TEXTURE(terrain_bake.texture3), clamp(c, int2(0), last), 0).rg;
 }
 
 // the signed distance to the shore and the water level at a height mosaic position, far from water without a mosaic

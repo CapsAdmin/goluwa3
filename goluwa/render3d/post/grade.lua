@@ -454,9 +454,9 @@ local LUT_GLSL = [[
 		int3 i1 = min(i0 + 1, int3(last));
 		float3 w = f - float3(i0);
 		return float3(
-			lerp(texelFetch(grade_lut_1d_tex, int2(i0.x, 0), 0).r, texelFetch(grade_lut_1d_tex, int2(i1.x, 0), 0).r, w.x),
-			lerp(texelFetch(grade_lut_1d_tex, int2(i0.y, 0), 0).g, texelFetch(grade_lut_1d_tex, int2(i1.y, 0), 0).g, w.y),
-			lerp(texelFetch(grade_lut_1d_tex, int2(i0.z, 0), 0).b, texelFetch(grade_lut_1d_tex, int2(i1.z, 0), 0).b, w.z)
+			lerp(fetch_texel(grade_lut_1d_tex, int2(i0.x, 0), 0).r, fetch_texel(grade_lut_1d_tex, int2(i1.x, 0), 0).r, w.x),
+			lerp(fetch_texel(grade_lut_1d_tex, int2(i0.y, 0), 0).g, fetch_texel(grade_lut_1d_tex, int2(i1.y, 0), 0).g, w.y),
+			lerp(fetch_texel(grade_lut_1d_tex, int2(i0.z, 0), 0).b, fetch_texel(grade_lut_1d_tex, int2(i1.z, 0), 0).b, w.z)
 		);
 	}
 
@@ -466,14 +466,14 @@ local LUT_GLSL = [[
 		int3 i0 = int3(floor(f));
 		int3 i1 = min(i0 + 1, int3(size - 1));
 		float3 w = f - float3(i0);
-		float3 c000 = texelFetch(grade_lut_3d_tex, int2(i0.b * size + i0.r, i0.g), 0).rgb;
-		float3 c100 = texelFetch(grade_lut_3d_tex, int2(i0.b * size + i1.r, i0.g), 0).rgb;
-		float3 c010 = texelFetch(grade_lut_3d_tex, int2(i0.b * size + i0.r, i1.g), 0).rgb;
-		float3 c110 = texelFetch(grade_lut_3d_tex, int2(i0.b * size + i1.r, i1.g), 0).rgb;
-		float3 c001 = texelFetch(grade_lut_3d_tex, int2(i1.b * size + i0.r, i0.g), 0).rgb;
-		float3 c101 = texelFetch(grade_lut_3d_tex, int2(i1.b * size + i1.r, i0.g), 0).rgb;
-		float3 c011 = texelFetch(grade_lut_3d_tex, int2(i1.b * size + i0.r, i1.g), 0).rgb;
-		float3 c111 = texelFetch(grade_lut_3d_tex, int2(i1.b * size + i1.r, i1.g), 0).rgb;
+		float3 c000 = fetch_texel(grade_lut_3d_tex, int2(i0.b * size + i0.r, i0.g), 0).rgb;
+		float3 c100 = fetch_texel(grade_lut_3d_tex, int2(i0.b * size + i1.r, i0.g), 0).rgb;
+		float3 c010 = fetch_texel(grade_lut_3d_tex, int2(i0.b * size + i0.r, i1.g), 0).rgb;
+		float3 c110 = fetch_texel(grade_lut_3d_tex, int2(i0.b * size + i1.r, i1.g), 0).rgb;
+		float3 c001 = fetch_texel(grade_lut_3d_tex, int2(i1.b * size + i0.r, i0.g), 0).rgb;
+		float3 c101 = fetch_texel(grade_lut_3d_tex, int2(i1.b * size + i1.r, i0.g), 0).rgb;
+		float3 c011 = fetch_texel(grade_lut_3d_tex, int2(i1.b * size + i0.r, i1.g), 0).rgb;
+		float3 c111 = fetch_texel(grade_lut_3d_tex, int2(i1.b * size + i1.r, i1.g), 0).rgb;
 
 		if (w.r > w.g) {
 			if (w.g > w.b) return c000 + (c100 - c000) * w.r + (c110 - c100) * w.g + (c111 - c110) * w.b;
@@ -544,9 +544,9 @@ local CURVE_GLSL = [[
 		int3 i1 = min(i0 + 1, int3(last));
 		float3 w = f - float3(i0);
 		return float3(
-			lerp(texelFetch(grade_curve_tex, int2(i0.x, 0), 0).r, texelFetch(grade_curve_tex, int2(i1.x, 0), 0).r, w.x),
-			lerp(texelFetch(grade_curve_tex, int2(i0.y, 0), 0).g, texelFetch(grade_curve_tex, int2(i1.y, 0), 0).g, w.y),
-			lerp(texelFetch(grade_curve_tex, int2(i0.z, 0), 0).b, texelFetch(grade_curve_tex, int2(i1.z, 0), 0).b, w.z)
+			lerp(fetch_texel(grade_curve_tex, int2(i0.x, 0), 0).r, fetch_texel(grade_curve_tex, int2(i1.x, 0), 0).r, w.x),
+			lerp(fetch_texel(grade_curve_tex, int2(i0.y, 0), 0).g, fetch_texel(grade_curve_tex, int2(i1.y, 0), 0).g, w.y),
+			lerp(fetch_texel(grade_curve_tex, int2(i0.z, 0), 0).b, fetch_texel(grade_curve_tex, int2(i1.z, 0), 0).b, w.z)
 		) + max(x - %s, 0.0);
 	}
 ]]

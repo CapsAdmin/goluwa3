@@ -47,8 +47,8 @@ function optical_rays.GetGlassThroughGLSL()
 			if (material.albedo_tex < 0) return material.albedo * ]] .. string.format("%.2f", optical_rays.TRANSMITTANCE) .. [[;
 
 			scene_uv uv = scene_hit_uv(instance, primitive);
-			int2 size = textureSize(TEXTURE(material.albedo_tex), 0);
-			float4 texel = textureLod(TEXTURE(material.albedo_tex), uv.uv0 * (1.0 - barycentrics.x - barycentrics.y) + uv.uv1 * barycentrics.x + uv.uv2 * barycentrics.y, max(log2(float(max(size.x, size.y)) / 64.0), 0.0));
+			int2 size = texture_size(TEXTURE(material.albedo_tex), 0);
+			float4 texel = TEXTURE(material.albedo_tex).SampleLevel(uv.uv0 * (1.0 - barycentrics.x - barycentrics.y) + uv.uv1 * barycentrics.x + uv.uv2 * barycentrics.y, max(log2(float(max(size.x, size.y)) / 64.0), 0.0));
 			return lerp(float3(1.0), material.albedo * texel.rgb, texel.a) * ]] .. string.format("%.2f", optical_rays.TRANSMITTANCE) .. [[;
 		}
 		#endif

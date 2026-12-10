@@ -118,7 +118,7 @@ local function decode_on_gpu(dds_data)
 				if (id >= %du) return;
 
 				int2 position = int2(int(id %% %du), int(id / %du));
-				float4 texel = texelFetch(test_texture, position, 0);
+				float4 texel = fetch_texel(test_texture, position, 0);
 				uint4 bytes = uint4(round(texel * 255.0));
 				texels[id] = bytes.r | (bytes.g << 8u) | (bytes.b << 16u) | (bytes.a << 24u);
 			}

@@ -148,6 +148,10 @@ function shader_entry.Build(stage, code, options)
 		end
 	end
 
+	if stage == "fragment" then
+		statics[#statics + 1] = "#define sample_texture(s, uv) (s).Sample(uv)\n#define sample_texture_bias(s, uv, bias) (s).SampleBias(uv, bias)\n"
+	end
+
 	return table.concat(statics) .. code .. "\n" .. main_attributes .. "void main(" .. table.concat(params, ", ") .. ") {\n" .. table.concat(before) .. "\t" .. stage .. "_main();\n" .. table.concat(after) .. "}\n"
 end
 

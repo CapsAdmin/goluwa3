@@ -115,8 +115,8 @@ local GROUND_GLSL = [[
 
 		if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) return -1e30;
 
-		int2 size = textureSize(TEXTURE(compute.height_texture), 0);
-		float stored = texelFetch(TEXTURE(compute.height_texture), min(int2(uv * float2(size)), size - 1), 0).r;
+		int2 size = texture_size(TEXTURE(compute.height_texture), 0);
+		float stored = fetch_texel(TEXTURE(compute.height_texture), min(int2(uv * float2(size)), size - 1), 0).r;
 
 		if (stored <= 0.0 || stored >= 1.0) return -1e30;
 

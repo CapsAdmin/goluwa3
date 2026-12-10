@@ -1794,7 +1794,7 @@ do
 				"shade_target"
 			),
 			string.format(
-				"layout(set = 1, binding = 0) uniform sampler2D textures[%d];\nlayout(set = 1, binding = 1) uniform samplerCube cubemaps[%d];\n",
+				"[vk::binding(0, 1)] Sampler2D textures[%d];\n[vk::binding(1, 1)] SamplerCube cubemaps[%d];\n",
 				bindless_capacities.textures,
 				bindless_capacities.cubemaps
 			),

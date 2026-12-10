@@ -155,14 +155,14 @@ return RenderPass.RegisterPass{
 				float probe_sky = 0.0;
 
 				if (lighting_data.radiance_cache_screen_tex != -1) {
-					float2 probe_uv = lighting_data.velocity_tex == -1 ? uv : uv - texture(TEXTURE(lighting_data.velocity_tex), uv).xy;
-					float visibility = texture(TEXTURE(lighting_data.radiance_cache_screen_tex), probe_uv).a;
+					float2 probe_uv = lighting_data.velocity_tex == -1 ? uv : uv - sample_texture(TEXTURE(lighting_data.velocity_tex), uv).xy;
+					float visibility = sample_texture(TEXTURE(lighting_data.radiance_cache_screen_tex), probe_uv).a;
 					probe_sky = clamp(visibility / max(0.5 * (1.0 + N.y), 0.05), 0.0, 1.0);
 				}
 
 				float below_horizon_weight = BELOW_HORIZON_WEIGHT * (1.0 - probe_sky);
 
-				int2 screen_size = textureSize(TEXTURE(lighting_data.depth_tex), 0);
+				int2 screen_size = texture_size(TEXTURE(lighting_data.depth_tex), 0);
 				int2 pixel = int2(uv * float2(screen_size));
 				float4 noise_texel = float4(0.5);
 				if (lighting_data.blue_noise_tex >= 0) noise_texel = blue_noise_texel(TEXTURE(lighting_data.blue_noise_tex), pixel);
@@ -252,14 +252,14 @@ return RenderPass.RegisterPass{
 					uint fresh = occluded & ~ray_bits;
 
 					if (lighting_data.gi_enabled != 0 && fresh != 0u) {
-						float2 history_uv = lighting_data.velocity_tex == -1 ? sample_uv : sample_uv - texture(TEXTURE(lighting_data.velocity_tex), sample_uv).xy;
+						float2 history_uv = lighting_data.velocity_tex == -1 ? sample_uv : sample_uv - sample_texture(TEXTURE(lighting_data.velocity_tex), sample_uv).xy;
 
 						if (history_uv.x > 0.0 && history_uv.x < 1.0 && history_uv.y > 0.0 && history_uv.y < 1.0) {
 							float3 hit = (
-								texture(TEXTURE(lighting_data.last_frame_tex), history_uv + history_texel * float2(-1.5, -0.5)).rgb +
-								texture(TEXTURE(lighting_data.last_frame_tex), history_uv + history_texel * float2(0.5, -1.5)).rgb +
-								texture(TEXTURE(lighting_data.last_frame_tex), history_uv + history_texel * float2(1.5, 0.5)).rgb +
-								texture(TEXTURE(lighting_data.last_frame_tex), history_uv + history_texel * float2(-0.5, 1.5)).rgb
+								sample_texture(TEXTURE(lighting_data.last_frame_tex), history_uv + history_texel * float2(-1.5, -0.5)).rgb +
+								sample_texture(TEXTURE(lighting_data.last_frame_tex), history_uv + history_texel * float2(0.5, -1.5)).rgb +
+								sample_texture(TEXTURE(lighting_data.last_frame_tex), history_uv + history_texel * float2(1.5, 0.5)).rgb +
+								sample_texture(TEXTURE(lighting_data.last_frame_tex), history_uv + history_texel * float2(-0.5, 1.5)).rgb
 							) * (0.25 * history_scale);
 							hit *= min(1.0, bounce_max / max(luminance(hit), 1e-6));
 							total_bounce += hit * (float(countbits(fresh)) / float(RAY_COUNT) * facing);
@@ -302,7 +302,7 @@ return RenderPass.RegisterPass{
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
 				int2 pixel = pos * ]] .. RATIO .. [[;
-				in_uv = (float2(pixel) + 0.5) / float2(textureSize(TEXTURE(lighting_data.depth_tex), 0));
+				in_uv = (float2(pixel) + 0.5) / float2(texture_size(TEXTURE(lighting_data.depth_tex), 0));
 				float depth = gbuffer_depth(pixel);
 				float alpha = gbuffer_alpha(pixel);
 
@@ -405,8 +405,8 @@ return RenderPass.RegisterPass{
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				float4 current = texelFetch(TEXTURE(temporal_data.raw_ao_tex), pos, 0);
-				float4 current_bent = texelFetch(TEXTURE(temporal_data.raw_bent_tex), pos, 0);
+				float4 current = fetch_texel(TEXTURE(temporal_data.raw_ao_tex), pos, 0);
+				float4 current_bent = fetch_texel(TEXTURE(temporal_data.raw_bent_tex), pos, 0);
 
 				if (temporal_data.history_ao_tex == -1 || temporal_data.velocity_tex == -1 || current_bent.w == 0.0) {
 					out_color[pos] = current;
@@ -415,7 +415,7 @@ return RenderPass.RegisterPass{
 				}
 
 				float2 uv = get_screen_uv(pos, size);
-				float4 motion = texture(TEXTURE(temporal_data.velocity_tex), uv);
+				float4 motion = sample_texture(TEXTURE(temporal_data.velocity_tex), uv);
 				float2 history_uv = uv - motion.xy;
 
 				int2 history_texel = clamp(int2(history_uv * float2(size)), int2(0), size - 1);
@@ -425,7 +425,7 @@ return RenderPass.RegisterPass{
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						float neighbor_depth = texelFetch(TEXTURE(temporal_data.raw_bent_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0).w;
+						float neighbor_depth = fetch_texel(TEXTURE(temporal_data.raw_bent_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0).w;
 
 						if (neighbor_depth > 0.0) {
 							depth_min = min(depth_min, neighbor_depth);
@@ -436,7 +436,7 @@ return RenderPass.RegisterPass{
 
 				float depth_spread = (depth_max - depth_min) * depth_ratio;
 				int2 history_pick = history_texel;
-				float history_depth = texelFetch(TEXTURE(temporal_data.history_bent_tex), history_texel, 0).w;
+				float history_depth = fetch_texel(TEXTURE(temporal_data.history_bent_tex), history_texel, 0).w;
 
 				if (history_depth <= 0.0 || abs(history_depth - motion.z) > depth_spread + 0.05 * max(motion.z, 0.1)) {
 					history_depth = 0.0;
@@ -445,7 +445,7 @@ return RenderPass.RegisterPass{
 					for (int y = -1; y <= 1; y++) {
 						for (int x = -1; x <= 1; x++) {
 							int2 texel = clamp(history_texel + int2(x, y), int2(0), size - 1);
-							float texel_depth = texelFetch(TEXTURE(temporal_data.history_bent_tex), texel, 0).w;
+							float texel_depth = fetch_texel(TEXTURE(temporal_data.history_bent_tex), texel, 0).w;
 
 							if (texel_depth > 0.0 && abs(texel_depth - motion.z) < history_pick_error) {
 								history_pick_error = abs(texel_depth - motion.z);
@@ -474,7 +474,7 @@ return RenderPass.RegisterPass{
 
 				for (int y = -2; y <= 2; y++) {
 					for (int x = -2; x <= 2; x++) {
-						float4 neighbor = texelFetch(TEXTURE(temporal_data.raw_ao_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0);
+						float4 neighbor = fetch_texel(TEXTURE(temporal_data.raw_ao_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0);
 						wide_mean += neighbor;
 						wide_squared += neighbor * neighbor;
 
@@ -491,11 +491,11 @@ return RenderPass.RegisterPass{
 				float4 sigma = sqrt(max(mean_squared / 9.0 - mean * mean, float4(0.0)));
 				wide_mean /= 25.0;
 				float wide_error = sqrt(max(wide_squared.a / 25.0 - wide_mean.a * wide_mean.a, 0.0));
-				float4 history = history_exact ? texture(TEXTURE(temporal_data.history_ao_tex), history_uv) : texelFetch(TEXTURE(temporal_data.history_ao_tex), history_pick, 0);
+				float4 history = history_exact ? sample_texture(TEXTURE(temporal_data.history_ao_tex), history_uv) : fetch_texel(TEXTURE(temporal_data.history_ao_tex), history_pick, 0);
 				history.rgb *= get_pre_exposure() / get_previous_pre_exposure();
 				history = clamp(history, mean - 2.0 * sigma, mean + 2.0 * sigma);
 				history_weight *= 1.0 - smoothstep(wide_error, 3.0 * wide_error + 0.02, abs(history.a - wide_mean.a));
-				float4 history_bent = history_exact ? texture(TEXTURE(temporal_data.history_bent_tex), history_uv) : texelFetch(TEXTURE(temporal_data.history_bent_tex), history_pick, 0);
+				float4 history_bent = history_exact ? sample_texture(TEXTURE(temporal_data.history_bent_tex), history_uv) : fetch_texel(TEXTURE(temporal_data.history_bent_tex), history_pick, 0);
 				out_color[pos] = lerp(current, history, history_weight);
 				out_bent_normal[pos] = float4(lerp(current_bent.xyz, history_bent.xyz, history_weight), current_bent.w);
 			}
@@ -566,7 +566,7 @@ return RenderPass.RegisterPass{
 				mat4 inv_projection = ao_blur_data.inv_projection;
 				float view_depth = -(inv_projection[2][2] * depth + inv_projection[3][2]) / (inv_projection[2][3] * depth + inv_projection[3][3]);
 				float depth_sigma = max(]] .. BLUR_DEPTH_SIGMA .. [[ * view_depth, 0.005);
-				int2 ao_size = textureSize(TEXTURE(ao_blur_data.ao_tex), 0);
+				int2 ao_size = texture_size(TEXTURE(ao_blur_data.ao_tex), 0);
 				int2 base = pos / ]] .. RATIO .. [[;
 				float3 center_normal = gbuffer_normal(pos);
 				bool center_thin = gbuffer_is_thin(pos);
@@ -577,7 +577,7 @@ return RenderPass.RegisterPass{
 				for (int y = -1; y <= 2; y++) {
 					for (int x = -1; x <= 2; x++) {
 						int2 texel = clamp(base + int2(x, y), int2(0), ao_size - 1);
-						float4 bent = texelFetch(TEXTURE(ao_blur_data.bent_tex), texel, 0);
+						float4 bent = fetch_texel(TEXTURE(ao_blur_data.bent_tex), texel, 0);
 						float texel_depth = bent.w;
 
 						if (texel_depth <= 0.0) continue;
@@ -588,7 +588,7 @@ return RenderPass.RegisterPass{
 						float spatial_weight = exp(-dot(offset, offset) / (2.0 * ]] .. BLUR_DISTANCE_SIGMA .. [[.0 * ]] .. BLUR_DISTANCE_SIGMA .. [[.0));
 						float normal_weight = center_thin ? 1.0 : pow(max(dot(center_normal, gbuffer_normal(texel * ]] .. RATIO .. [[)), 0.0), ]] .. BLUR_NORMAL_POWER .. [[.0);
 						float weight = depth_weight * spatial_weight * normal_weight;
-						total += texelFetch(TEXTURE(ao_blur_data.ao_tex), texel, 0) * weight;
+						total += fetch_texel(TEXTURE(ao_blur_data.ao_tex), texel, 0) * weight;
 						total_bent += bent.xyz * weight;
 						weight_sum += weight;
 					}
@@ -598,7 +598,7 @@ return RenderPass.RegisterPass{
 					set_color(total / weight_sum, total_bent / weight_sum);
 				} else {
 					int2 texel = clamp(base + (pos & 1), int2(0), ao_size - 1);
-					set_color(texelFetch(TEXTURE(ao_blur_data.ao_tex), texel, 0), texelFetch(TEXTURE(ao_blur_data.bent_tex), texel, 0).xyz);
+					set_color(fetch_texel(TEXTURE(ao_blur_data.ao_tex), texel, 0), fetch_texel(TEXTURE(ao_blur_data.bent_tex), texel, 0).xyz);
 				}
 			}
 		]],

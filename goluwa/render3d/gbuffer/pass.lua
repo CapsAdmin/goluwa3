@@ -413,14 +413,14 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 		}
 
 		float terrain_shell_ground(float2 uv, out float plane_cos) {
-			int2 size = textureSize(TEXTURE(terrain_model.TerrainHeightTexture), 0);
+			int2 size = texture_size(TEXTURE(terrain_model.TerrainHeightTexture), 0);
 			float2 q = clamp(uv * float2(size - 3) + 1.0, float2(0.0), float2(size - 1));
 			int2 cell = min(int2(q), size - 2);
 			float2 f = q - float2(cell);
-			float h00 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell, 0).r;
-			float h10 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell + int2(1, 0), 0).r;
-			float h01 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell + int2(0, 1), 0).r;
-			float h11 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell + int2(1, 1), 0).r;
+			float h00 = fetch_texel(TEXTURE(terrain_model.TerrainHeightTexture), cell, 0).r;
+			float h10 = fetch_texel(TEXTURE(terrain_model.TerrainHeightTexture), cell + int2(1, 0), 0).r;
+			float h01 = fetch_texel(TEXTURE(terrain_model.TerrainHeightTexture), cell + int2(0, 1), 0).r;
+			float h11 = fetch_texel(TEXTURE(terrain_model.TerrainHeightTexture), cell + int2(1, 1), 0).r;
 			float spacing = terrain_model.TerrainBounds.z / float(size.x - 3);
 			float2 slope = f.x > f.y ? float2(h10 - h00, h11 - h10) : float2(h11 - h01, h01 - h00);
 			plane_cos = rsqrt(1.0 + dot(slope, slope) / (spacing * spacing));
@@ -438,12 +438,12 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 		TerrainShellCoarse terrain_shell_coarse(float2 uv) {
 			TerrainShellCoarse c;
 			c.normal = get_terrain_world_normal(uv);
-			float4 present = step(float4(0.001), texture(TEXTURE(terrain_model.TerrainMaterialTexture), uv)) + step(float4(0.001), terrain_model.TerrainLayerCoverSlope);
+			float4 present = step(float4(0.001), sample_texture(TEXTURE(terrain_model.TerrainMaterialTexture), uv)) + step(float4(0.001), terrain_model.TerrainLayerCoverSlope);
 			float4 relief = (terrain_model.TerrainLayerHeightScales * terrain_model.TerrainLayerScales + terrain_model.TerrainLayerCoverDepth) * min(present, float4(1.0));
 			c.max_relief = max(max(relief.x, relief.y), max(relief.z, relief.w));
 
 			if (terrain_model.TerrainMaterial2Texture != -1) {
-				float4 present2 = step(float4(0.001), texture(TEXTURE(terrain_model.TerrainMaterial2Texture), uv)) + step(float4(0.001), terrain_model.TerrainLayerCoverSlope2);
+				float4 present2 = step(float4(0.001), sample_texture(TEXTURE(terrain_model.TerrainMaterial2Texture), uv)) + step(float4(0.001), terrain_model.TerrainLayerCoverSlope2);
 				float4 relief2 = (terrain_model.TerrainLayerHeightScales2 * terrain_model.TerrainLayerScales2 + terrain_model.TerrainLayerCoverDepth2) * min(present2, float4(1.0));
 				c.max_relief = max(c.max_relief, max(max(relief2.x, relief2.y), max(relief2.z, relief2.w)));
 			}
@@ -508,7 +508,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 				float3 foot = p - normal * height;
 				r.foot = foot;
 				r.uv = (foot.xz - s.bounds.xy) / s.bounds.z;
-				float margin = 0.95 / float(textureSize(TEXTURE(terrain_model.TerrainHeightTexture), 0).x - 3);
+				float margin = 0.95 / float(texture_size(TEXTURE(terrain_model.TerrainHeightTexture), 0).x - 3);
 				r.valid = all((r.uv >= float2(-margin))) && all((r.uv <= float2(1.0 + margin)));
 				r.level = height / s.lift;
 				float headroom = height - s.coarse.max_relief;
@@ -527,7 +527,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			r.foot = p;
 			r.valid = prism_locate(s.mesh, s.tri, p, s.hops, lambda, r.uv, r.corners, r.weights);
 			r.level = lambda;
-			float h = textureGrad(TEXTURE(displacement_model.HeightTexture), r.uv, s.duv1, s.duv2).r;
+			float h = TEXTURE(displacement_model.HeightTexture).SampleGrad(r.uv, s.duv1, s.duv2).r;
 			r.clearance = (lambda - h) * s.shell;
 			return r;
 		}
@@ -543,7 +543,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			float pixel_angle = 2.0 / (abs(gbuffer_data.projection[1][1]) * gbuffer_data.render_size.y);
 
 			if (!s.terrain && entering && !side && s.lift < t_fragment * pixel_angle * 0.5) {
-				float h = textureGrad(TEXTURE(displacement_model.HeightTexture), in_uv, s.duv1, s.duv2).r;
+				float h = TEXTURE(displacement_model.HeightTexture).SampleGrad(in_uv, s.duv1, s.duv2).r;
 				SSDMData flat_data;
 				flat_data.uv = in_uv;
 				flat_data.height = (h - s.midlevel) * s.lift;
@@ -764,7 +764,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			float3 V = get_view_dir_world(in_position);
 			float facing = dot(V, N);
 			float view_n = max(facing, 0.05);
-			float2 height_size = float2(textureSize(TEXTURE(displacement_model.HeightTexture), 0));
+			float2 height_size = float2(texture_size(TEXTURE(displacement_model.HeightTexture), 0));
 			float texels_per_pixel = max(length(duv1 * height_size), length(duv2 * height_size));
 			float fade = (1.0 - smoothstep(2.0, 6.0, texels_per_pixel)) * smoothstep(0.04, 0.2, facing);
 
@@ -781,7 +781,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			float2 uv_step = uv_per_depth * thickness * layer_height;
 			float level = 1.0;
 			float2 current_uv = top_uv;
-			float current_height = textureGrad(TEXTURE(displacement_model.HeightTexture), current_uv, duv1, duv2).r;
+			float current_height = TEXTURE(displacement_model.HeightTexture).SampleGrad(current_uv, duv1, duv2).r;
 			float previous_level = level;
 
 			for (int i = 0; i < 64; i++) {
@@ -792,7 +792,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 				previous_level = level;
 				level -= layer_height;
 				current_uv += uv_step;
-				current_height = textureGrad(TEXTURE(displacement_model.HeightTexture), current_uv, duv1, duv2).r;
+				current_height = TEXTURE(displacement_model.HeightTexture).SampleGrad(current_uv, duv1, duv2).r;
 			}
 
 			float hit_level = level;
@@ -804,7 +804,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 				for (int i = 0; i < 5; i++) {
 					float mid = 0.5 * (below + above);
 					float2 mid_uv = top_uv + uv_per_depth * (1.0 - mid) * thickness;
-					float mid_height = textureGrad(TEXTURE(displacement_model.HeightTexture), mid_uv, duv1, duv2).r;
+					float mid_height = TEXTURE(displacement_model.HeightTexture).SampleGrad(mid_uv, duv1, duv2).r;
 
 					if (mid <= mid_height) {
 						below = mid;

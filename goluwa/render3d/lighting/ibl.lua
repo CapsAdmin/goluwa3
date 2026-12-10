@@ -289,7 +289,7 @@ function ibl.GetEnvironmentGLSLCode()
 
 			float get_environment_max_mip(int env_tex) {
 				if (env_tex == -1) return 0.0;
-				return max(float(textureQueryLevels(TEXTURE(env_tex)) - 1 - ENVIRONMENT_ROUGHEST_MIP_SKIP), 0.0);
+				return max(float(texture_levels(TEXTURE(env_tex)) - 1 - ENVIRONMENT_ROUGHEST_MIP_SKIP), 0.0);
 			}
 
 			float3 correct_environment_lookup_dir(float3 dir) {
@@ -305,7 +305,7 @@ function ibl.GetEnvironmentGLSLCode()
 
 			// cubic b-spline in four bilinear taps: the coarse mips span degrees per texel, and bilinear creases between them show as rings on large smooth reflectors
 			float4 sample_environment_bspline(int env_tex, float2 uv, int lod) {
-				float2 size = float2(textureSize(TEXTURE(env_tex), lod));
+				float2 size = float2(texture_size(TEXTURE(env_tex), lod));
 				float2 t = uv * size - 0.5;
 				float2 i = floor(t);
 				float2 f = t - i;
@@ -320,7 +320,7 @@ function ibl.GetEnvironmentGLSLCode()
 				float2 h0 = (i - 0.5 + w1 / g0) / size;
 				float2 h1 = (i + 1.5 + w3 / g1) / size;
 				float l = float(lod);
-				return g0.y * (g0.x * textureLod(TEXTURE(env_tex), h0, l) + g1.x * textureLod(TEXTURE(env_tex), float2(h1.x, h0.y), l)) + g1.y * (g0.x * textureLod(TEXTURE(env_tex), float2(h0.x, h1.y), l) + g1.x * textureLod(TEXTURE(env_tex), h1, l));
+				return g0.y * (g0.x * TEXTURE(env_tex).SampleLevel(h0, l) + g1.x * TEXTURE(env_tex).SampleLevel(float2(h1.x, h0.y), l)) + g1.y * (g0.x * TEXTURE(env_tex).SampleLevel(float2(h0.x, h1.y), l) + g1.x * TEXTURE(env_tex).SampleLevel(h1, l));
 			}
 
 			float3 sample_environment_specular_lod(int env_tex, float3 reflection_dir, float3 normal, float perceptual_roughness, float min_lod) {
@@ -330,7 +330,7 @@ function ibl.GetEnvironmentGLSLCode()
 				float horizon = saturate(1.0 + dot(reflection_dir, normal));
 				float2 uv = dir_to_equirect_uv(sample_dir);
 				float lod = max(perceptual_roughness * max_mip, min_lod);
-				float4 stored = textureLod(TEXTURE(env_tex), uv, lod);
+				float4 stored = TEXTURE(env_tex).SampleLevel(uv, lod);
 				float smooth_weight = smoothstep(2.0, 3.0, lod);
 
 				if (smooth_weight > 0.0) {
@@ -348,7 +348,7 @@ function ibl.GetEnvironmentGLSLCode()
 
 			float3 sample_environment_irradiance(int irradiance_tex, float3 normal) {
 				if (irradiance_tex == -1) return float3(0.0);
-				float4 stored = texture(TEXTURE(irradiance_tex), dir_to_equirect_uv(correct_environment_lookup_dir(normal)));
+				float4 stored = sample_texture(TEXTURE(irradiance_tex), dir_to_equirect_uv(correct_environment_lookup_dir(normal)));
 				return stored.rgb * stored.a;
 			}
 		]]
@@ -400,7 +400,7 @@ function ibl.GetProbeReflectionGLSLCode(uniform_name)
 
 			float probe_depth_hit_amount(int depth_tex, float3 ray_dir, float ray_dist) {
 				float2 uv = dir_to_equirect_uv(correct_probe_depth_lookup_dir(ray_dir));
-				float stored_depth = texture(TEXTURE(depth_tex), uv).r;
+				float stored_depth = sample_texture(TEXTURE(depth_tex), uv).r;
 				return ray_dist >= stored_depth ? 1.0 : 0.0;
 			}
 
@@ -493,7 +493,7 @@ function ibl.GetProbeReflectionGLSLCode(uniform_name)
 
 					if (dist_to_point < sphere_radius) {
 						float3 dir_to_point = normalize(probe_to_point);
-						float stored_depth = texture(TEXTURE(depth_tex), dir_to_equirect_uv(correct_probe_depth_lookup_dir(dir_to_point))).r;
+						float stored_depth = sample_texture(TEXTURE(depth_tex), dir_to_equirect_uv(correct_probe_depth_lookup_dir(dir_to_point))).r;
 						float bias = 0.3;
 						float fade_band = 0.75;
 						float penetration = dist_to_point - (stored_depth + bias);
@@ -512,8 +512,8 @@ function ibl.GetProbeReflectionGLSLCode(uniform_name)
 							float3 reflected = parallax_depth(R, probe_to_point, sphere_radius, depth_tex, hit_confidence);
 							float probe_max_mip = get_environment_max_mip(color_tex);
 							float probe_mip = roughness * probe_max_mip;
-							float3 probe_sample = textureLod(TEXTURE(color_tex), dir_to_equirect_uv(correct_probe_color_lookup_dir(R)), probe_mip).rgb;
-							float3 corrected_sample = textureLod(TEXTURE(color_tex), dir_to_equirect_uv(correct_probe_color_lookup_dir(reflected)), probe_mip).rgb;
+							float3 probe_sample = TEXTURE(color_tex).SampleLevel(dir_to_equirect_uv(correct_probe_color_lookup_dir(R)), probe_mip).rgb;
+							float3 corrected_sample = TEXTURE(color_tex).SampleLevel(dir_to_equirect_uv(correct_probe_color_lookup_dir(reflected)), probe_mip).rgb;
 							float3 sample_color = lerp(probe_sample, corrected_sample, hit_confidence);
 							probes_env += sample_color * normalized_weight;
 							total_weight += weight;

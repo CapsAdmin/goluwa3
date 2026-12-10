@@ -551,13 +551,13 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 					if (wave_block.history_valid > 0.5 && all((history_uv > float2(0.0))) && all((history_uv < float2(1.0)))) {
 						float2 texel = float2(1.0 / ]] .. WAVE_TEX_SIZE .. [[.0);
 						float spread = min(wave_block.dt * FOAM_SPREAD, 0.2);
-						float around = textureLod(TEXTURE(wave_block.history_tex), history_uv + float2(texel.x, 0.0), 0.0).r
-							+ textureLod(TEXTURE(wave_block.history_tex), history_uv - float2(texel.x, 0.0), 0.0).r
-							+ textureLod(TEXTURE(wave_block.history_tex), history_uv + float2(0.0, texel.y), 0.0).r
-							+ textureLod(TEXTURE(wave_block.history_tex), history_uv - float2(0.0, texel.y), 0.0).r;
-						previous = lerp(textureLod(TEXTURE(wave_block.history_tex), history_uv, 0.0).r, around * 0.25, spread);
+						float around = TEXTURE(wave_block.history_tex).SampleLevel(history_uv + float2(texel.x, 0.0), 0.0).r
+							+ TEXTURE(wave_block.history_tex).SampleLevel(history_uv - float2(texel.x, 0.0), 0.0).r
+							+ TEXTURE(wave_block.history_tex).SampleLevel(history_uv + float2(0.0, texel.y), 0.0).r
+							+ TEXTURE(wave_block.history_tex).SampleLevel(history_uv - float2(0.0, texel.y), 0.0).r;
+						previous = lerp(TEXTURE(wave_block.history_tex).SampleLevel(history_uv, 0.0).r, around * 0.25, spread);
 						if (!(previous >= 0.0 && previous < 16.0)) previous = 0.0;
-						previous_wet = clamp(textureLod(TEXTURE(wave_block.history_tex), history_uv, 0.0).g, 0.0, 8.0);
+						previous_wet = clamp(TEXTURE(wave_block.history_tex).SampleLevel(history_uv, 0.0).g, 0.0, 8.0);
 					}
 
 					float made = clamp((lerp(FOAM_BIAS - 0.15, FOAM_BIAS, wave_block.foam_amount) - jacobian) * FOAM_GAIN, 0.0, 1.0) * wave_block.foam_amount * FOAM_WEIGHT * water_field_damping(depth);
@@ -612,7 +612,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 					float jacobian;
 					float shelter;
 					field_surface(world_xz, wave_block.wave_choppiness, height, slope, jacobian, shelter);
-					float left_behind = textureLod(TEXTURE(wave_block.foam_tex), in_uv, 0.0).r;
+					float left_behind = TEXTURE(wave_block.foam_tex).SampleLevel(in_uv, 0.0).r;
 					float depth = water_field_depth(world_xz);
 					float fresh = clamp((lerp(FOAM_BIAS - 0.15, FOAM_BIAS, wave_block.foam_amount) - jacobian) * FOAM_GAIN, 0.0, 1.0) * wave_block.foam_amount * FOAM_WEIGHT * water_field_damping(depth);
 					float surf_height;
@@ -929,7 +929,7 @@ list.insert(
 
 			float3 get_scene_color(float2 uv) {
 				if (water_data.scene_tex == -1) return float3(0.0);
-				return texture(TEXTURE(water_data.scene_tex), uv).rgb / get_pre_exposure();
+				return sample_texture(TEXTURE(water_data.scene_tex), uv).rgb / get_pre_exposure();
 			}
 
 			static float water_rt_share = 0.0;
@@ -1068,7 +1068,7 @@ list.insert(
 				float2 edge = abs(uv - 0.5) * 2.0;
 				coverage = 1.0 - smoothstep(0.75, 0.97, max(edge.x, edge.y));
 				if (coverage <= 0.0) return float4(0.0);
-				return textureLod(TEXTURE(tex), uv, 0.0);
+				return TEXTURE(tex).SampleLevel(uv, 0.0);
 			}
 
 			float4 get_wave_data(float2 world_xz, float footprint, out float resolved_variance) {
@@ -1078,13 +1078,13 @@ list.insert(
 				{
 					const float FAR_TILE = ]] .. water.FFT_CASCADES[1].size .. [[;
 					float2 uv = world_xz / FAR_TILE + 0.5 / ]] .. water.FFT_SIZE .. [[.0;
-					float2 shifted = world_xz - water_data.wave_choppiness * textureLod(TEXTURE(water_data.far_tex[0]), uv, 0.0).xz;
+					float2 shifted = world_xz - water_data.wave_choppiness * TEXTURE(water_data.far_tex[0]).SampleLevel(uv, 0.0).xz;
 					uv = shifted / FAR_TILE + 0.5 / ]] .. water.FFT_SIZE .. [[.0;
 					float texel = FAR_TILE / ]] .. water.FFT_SIZE .. [[.0;
 					float lod = max(log2(footprint / texel), 0.0);
 					float weight = medium_surface_resolve(texel * WAVE_TEXELS_PER_WAVELENGTH, footprint);
-					float4 far_derivatives = textureLod(TEXTURE(water_data.far_tex[1]), uv, lod);
-					data = float4(textureLod(TEXTURE(water_data.far_tex[0]), uv, lod).y, far_derivatives.xy / (1.0 + water_data.wave_choppiness * far_derivatives.zw), 0.0);
+					float4 far_derivatives = TEXTURE(water_data.far_tex[1]).SampleLevel(uv, lod);
+					data = float4(TEXTURE(water_data.far_tex[0]).SampleLevel(uv, lod).y, far_derivatives.xy / (1.0 + water_data.wave_choppiness * far_derivatives.zw), 0.0);
 					data *= weight;
 					resolved_variance = water_data.far_variance * weight;
 				}
@@ -1630,7 +1630,7 @@ list.insert(
 					float2 edge = abs(uv - 0.5) * 2.0;
 					float coverage = 1.0 - smoothstep(0.75, 0.97, max(edge.x, edge.y));
 					if (coverage <= 0.0) continue;
-					level = lerp(level, textureLod(TEXTURE(tex), uv, 0.0).g, coverage);
+					level = lerp(level, TEXTURE(tex).SampleLevel(uv, 0.0).g, coverage);
 				}
 
 				if (level <= 0.0) return 0.0;
@@ -1701,11 +1701,11 @@ if (w.volume >= 0) {
 
 				if (!screen_refraction_on_screen(prev_uv)) return get_scene_color(uv);
 
-				return texture(TEXTURE(water_data.last_frame_tex), prev_uv).rgb / get_previous_pre_exposure();
+				return sample_texture(TEXTURE(water_data.last_frame_tex), prev_uv).rgb / get_previous_pre_exposure();
 			}
 
 			float scene_depth_at(float2 uv) {
-				return textureLod(TEXTURE(water_data.depth_tex), uv, 0.0).r;
+				return TEXTURE(water_data.depth_tex).SampleLevel(uv, 0.0).r;
 			}
 
 			bool trace_water_reflection(float3 origin, float3 dir, float jitter, out float2 hit_uv, out float hit_t, out float weight) {
@@ -2674,19 +2674,19 @@ list.insert(
 		Shader = [[
 			float4 get_current_water(float2 uv) {
 				if (water_resolve_data.current_water_tex == -1) return float4(0.0, 0.0, 0.0, -1.0);
-				return texture(TEXTURE(water_resolve_data.current_water_tex), uv);
+				return sample_texture(TEXTURE(water_resolve_data.current_water_tex), uv);
 			}
 
 			float get_current_water_distance(float2 uv) {
 				if (water_resolve_data.current_water_distance_tex == -1) return -1.0;
-				return texture(TEXTURE(water_resolve_data.current_water_distance_tex), uv).r;
+				return sample_texture(TEXTURE(water_resolve_data.current_water_distance_tex), uv).r;
 			}
 
 			]] .. scene_hits.CONSTANTS_GLSL .. [[
 
 			float get_current_water_roughness(float2 uv) {
 				if (water_resolve_data.current_water_distance_tex == -1) return 0.0;
-				return texture(TEXTURE(water_resolve_data.current_water_distance_tex), uv).g;
+				return sample_texture(TEXTURE(water_resolve_data.current_water_distance_tex), uv).g;
 			}
 
 			static const int OCEAN_FILTER_TAPS = 16;
@@ -2696,7 +2696,7 @@ list.insert(
 
 				if (radius < 0.5) return center;
 
-				float2 texel_size = 1.0 / float2(textureSize(TEXTURE(water_resolve_data.current_water_tex), 0));
+				float2 texel_size = 1.0 / float2(texture_size(TEXTURE(water_resolve_data.current_water_tex), 0));
 				float spin = frac(sin(dot(pass_coord, float2(12.9898, 78.233))) * 43758.5453) * 6.28318530718;
 				float limit = REFLECTION_MAX_HIT_LUMINANCE / ]] .. post_source.PRE_EXPOSURE_HEADROOM .. [[.0;
 				float center_weight = 1.0 / (1.0 + dot(center.rgb, float3(0.2126, 0.7152, 0.0722)) / (limit * 0.1));
@@ -2723,7 +2723,7 @@ list.insert(
 
 			float4 get_history_water(float2 uv) {
 				if (water_resolve_data.history_water_tex == -1) return float4(0.0, 0.0, 0.0, -1.0);
-				float4 history = texture(TEXTURE(water_resolve_data.history_water_tex), uv);
+				float4 history = sample_texture(TEXTURE(water_resolve_data.history_water_tex), uv);
 				return float4(history.rgb * (get_pre_exposure() / get_previous_pre_exposure()), history.a);
 			}
 
@@ -2762,7 +2762,7 @@ list.insert(
 				float3 m1 = float3(0.0);
 				float3 m2 = float3(0.0);
 				float sample_count = 0.0;
-				float2 texel_size = 1.0 / float2(textureSize(TEXTURE(water_resolve_data.current_water_tex), 0));
+				float2 texel_size = 1.0 / float2(texture_size(TEXTURE(water_resolve_data.current_water_tex), 0));
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {

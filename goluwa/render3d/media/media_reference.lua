@@ -384,7 +384,7 @@ media_reference.pass = {
 				float3 view_dir = get_view_dir(uv);
 				float3 origin = froxel_lights_data.camera_position.xyz;
 				float3 dir = normalize(mat3(froxel_lights_data.inv_view) * view_dir);
-				int2 depth_size = textureSize(TEXTURE(media_reference_data.depth_tex), 0);
+				int2 depth_size = texture_size(TEXTURE(media_reference_data.depth_tex), 0);
 				float depth = gbuffer_depth(clamp(int2(uv * float2(depth_size)), int2(0), depth_size - 1));
 				float t_max = depth > 0.0 ? min(get_view_depth(uv, depth) * length(view_dir), MEDIA_REFERENCE_FAR) : MEDIA_REFERENCE_FAR;
 				float majorant = fog_reference_majorant(origin);
@@ -416,7 +416,7 @@ function media_reference.GetCompositeGLSL(block)
 			if (@B.media_reference_tex < 0) return float3(0.0);
 
 			float target = hit_distance < 0.0 ? @FAR : min(hit_distance, @FAR);
-			float2 size = float2(textureSize(TEXTURE(@B.media_reference_tex), 0));
+			float2 size = float2(texture_size(TEXTURE(@B.media_reference_tex), 0));
 			float2 p = uv * size - 0.5;
 			float2 base = floor(p);
 			float2 f = p - base;
@@ -425,7 +425,7 @@ function media_reference.GetCompositeGLSL(block)
 
 			for (int i = 0; i < 4; i++) {
 				float2 corner = float2(i & 1, i >> 1);
-				float4 v = texelFetch(TEXTURE(@B.media_reference_tex), int2(clamp(base + corner, float2(0.0), size - 1.0)), 0);
+				float4 v = fetch_texel(TEXTURE(@B.media_reference_tex), int2(clamp(base + corner, float2(0.0), size - 1.0)), 0);
 				float2 w2 = lerp(1.0 - f, f, corner);
 				float w = w2.x * w2.y * exp(-abs(v.a - target) / max(0.05 * target, 0.05)) + 1e-6;
 				sum += v.rgb * w;

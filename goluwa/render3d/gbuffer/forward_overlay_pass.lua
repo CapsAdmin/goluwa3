@@ -102,7 +102,7 @@ return RenderPass.RegisterPass{
 
 				if (model.OcclusionRadius > 0.0) {
 					float2 screen_uv = frag_position.xy / overlay_view.screen_size;
-					float scene_depth = texture(TEXTURE(overlay_view.depth_tex), screen_uv).r;
+					float scene_depth = sample_texture(TEXTURE(overlay_view.depth_tex), screen_uv).r;
 
 					if (scene_depth > 0.0) {
 						float gap = distance(overlay_view.camera_position.xyz, in_position) - distance(overlay_view.camera_position.xyz, get_scene_pos(screen_uv, scene_depth));

@@ -681,6 +681,20 @@ uint ray_flags_force_opacity_micromap_2_state() { spirv_asm { OpCapability RayTr
 [ForceInline] uint image_atomic_add(RWTexture2D<uint> image, int2 at, uint value) { uint original; InterlockedAdd(image[at], value, original); return original; }
 [ForceInline] uint image_atomic_max(RWTexture2D<uint> image, int2 at, uint value) { uint original; InterlockedMax(image[at], value, original); return original; }
 [ForceInline] uint image_atomic_min(RWTexture2D<uint> image, int2 at, uint value) { uint original; InterlockedMin(image[at], value, original); return original; }
+[ForceInline] T fetch_texel<T : ITexelElement>(Sampler2D<T> s, int2 p, int lod) { return s.Load(int3(p, lod)); }
+[ForceInline] T fetch_texel<T : ITexelElement>(Sampler2DArray<T> s, int3 p, int lod) { return s.Load(int4(p, lod)); }
+[ForceInline] T fetch_texel<T : ITexelElement>(Sampler3D<T> s, int3 p, int lod) { return s.Load(int4(p, lod)); }
+[ForceInline] int2 texture_size<T : ITexelElement>(Sampler2D<T> s, int lod) { uint2 size; uint levels; s.GetDimensions(uint(lod), size.x, size.y, levels); return int2(size); }
+[ForceInline] int2 texture_size<T : ITexelElement>(SamplerCube<T> s, int lod) { uint2 size; uint levels; s.GetDimensions(uint(lod), size.x, size.y, levels); return int2(size); }
+[ForceInline] int3 texture_size<T : ITexelElement>(Sampler2DArray<T> s, int lod) { uint3 size; uint levels; s.GetDimensions(uint(lod), size.x, size.y, size.z, levels); return int3(size); }
+[ForceInline] int3 texture_size<T : ITexelElement>(Sampler3D<T> s, int lod) { uint3 size; uint levels; s.GetDimensions(uint(lod), size.x, size.y, size.z, levels); return int3(size); }
+[ForceInline] int texture_levels<T : ITexelElement>(Sampler2D<T> s) { uint2 size; uint levels; s.GetDimensions(0u, size.x, size.y, levels); return int(levels); }
+[ForceInline] int texture_levels<T : ITexelElement>(SamplerCube<T> s) { uint2 size; uint levels; s.GetDimensions(0u, size.x, size.y, levels); return int(levels); }
+[ForceInline] int texture_levels<T : ITexelElement>(Sampler2DArray<T> s) { uint3 size; uint levels; s.GetDimensions(0u, size.x, size.y, size.z, levels); return int(levels); }
+[ForceInline] int texture_levels<T : ITexelElement>(Sampler3D<T> s) { uint3 size; uint levels; s.GetDimensions(0u, size.x, size.y, size.z, levels); return int(levels); }
+#ifndef sample_texture
+#define sample_texture(s, uv) (s).SampleLevel(uv, 0.0)
+#endif
 ]]
 
 local function build_shader_header(
@@ -715,13 +729,13 @@ local function build_shader_header(
 	return header .. [[
 
 	float4 texture_average(int idx) {
-		int level = textureQueryLevels(TEXTURE(idx)) - 1;
-		int2 taps = clamp(textureSize(TEXTURE(idx), level) / 2, int2(1), int2(4));
+		int level = texture_levels(TEXTURE(idx)) - 1;
+		int2 taps = clamp(texture_size(TEXTURE(idx), level) / 2, int2(1), int2(4));
 		float4 sum = float4(0.0);
 
 		for (int y = 0; y < taps.y; y++) {
 			for (int x = 0; x < taps.x; x++) {
-				sum += textureLod(TEXTURE(idx), (float2(x, y) + 0.5) / float2(taps), float(level));
+				sum += TEXTURE(idx).SampleLevel((float2(x, y) + 0.5) / float2(taps), float(level));
 			}
 		}
 
@@ -978,6 +992,22 @@ local STORAGE_IMAGE_FORMATS = {
 	a2b10g10r10_unorm_pack32 = "rgb10_a2",
 	b10g11r11_ufloat_pack32 = "r11f_g11f_b10f",
 }
+local SAMPLER_TYPES = {
+	sampler2D = "Sampler2D",
+	sampler3D = "Sampler3D",
+	samplerCube = "SamplerCube",
+	sampler2DArray = "Sampler2DArray",
+}
+
+local function build_sampler_declaration(set, binding, sampler_type, name)
+	return string.format(
+		"[vk::binding(%d, %d)] %s %s;\n",
+		binding,
+		set,
+		assert(SAMPLER_TYPES[sampler_type], sampler_type),
+		name
+	)
+end
 
 local function build_storage_image_declaration(set, binding, format, access, image_type, name)
 	local prefix, shape = image_type:match("^([iu]?)image(%w+)$")
@@ -1078,6 +1108,7 @@ return {
 	get_color_formats = get_color_formats,
 	STORAGE_IMAGE_FORMATS = STORAGE_IMAGE_FORMATS,
 	build_storage_image_declaration = build_storage_image_declaration,
+	build_sampler_declaration = build_sampler_declaration,
 	build_shader_header = build_shader_header,
 	PRELUDE = PRELUDE,
 	build_device_defines = build_device_defines,

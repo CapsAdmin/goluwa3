@@ -640,7 +640,7 @@ T.Test3D("EasyPipeline compute passes declare their images and bind them after t
 		Shader = [[
 			void main() {
 				int2 pos = int2(thread_id.xy);
-				out_color[pos] = texelFetch(source_tex, pos, 0) + values[0];
+				out_color[pos] = fetch_texel(source_tex, pos, 0) + values[0];
 			}
 		]],
 	}
@@ -705,7 +705,7 @@ T.Test3D("EasyPipeline compute pipelines bind their images by name", function()
 		Shader = [[
 			void main() {
 				int2 pos = int2(thread_id.xy);
-				out_color[pos] = texelFetch(source_tex, pos, 0) + values[0];
+				out_color[pos] = fetch_texel(source_tex, pos, 0) + values[0];
 			}
 		]],
 	}

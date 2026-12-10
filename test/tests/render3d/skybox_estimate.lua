@@ -39,7 +39,7 @@ do
 					float3 h = normalize(float3(e.x, 0.0, e.z) + float3(1e-6));
 					float azimuth = atan2(-h.x, h.z);
 					float v = sqrt(clamp(asin(clamp(e.y, -1.0, 1.0)) / 3.14159265 + 0.5, 0.0, 1.0));
-					return float4(textureLod(TEXTURE(sky_lut.index), float2(azimuth / 6.28318531 + 0.5, v), 0.0).rgb * 1e-4, 1.0);
+					return float4(TEXTURE(sky_lut.index).SampleLevel(float2(azimuth / 6.28318531 + 0.5, v), 0.0).rgb * 1e-4, 1.0);
 				}
 			]],
 			{

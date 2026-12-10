@@ -205,7 +205,7 @@ local function bake_shader(program, params, final)
 			[[
 float4 ue_sample_%d(float2 uv, float log_scale) {
 	float lod = max(0.0, log2(float(max(source_size(%d).x, source_size(%d).y)) / float(max(out_size.x, out_size.y))) + log_scale);
-	float4 t = textureLod(source_%d, uv, lod);
+	float4 t = (source_%d).SampleLevel(uv, lod);
 	%s
 }
 ]],
@@ -491,7 +491,7 @@ do
 
 		for i, kind in ipairs(program.kinds) do
 			out[#out + 1] = string.format(
-				"float4 sp_local_sample_%d(float2 uv, float log_scale) {\n\tfloat4 t = texture(TEXTURE(sp_texture(%d)), uv);\n\t%s\n}\n",
+				"float4 sp_local_sample_%d(float2 uv, float log_scale) {\n\tfloat4 t = sample_texture(TEXTURE(sp_texture(%d)), uv);\n\t%s\n}\n",
 				i - 1,
 				i - 1,
 				DECODE[kind]

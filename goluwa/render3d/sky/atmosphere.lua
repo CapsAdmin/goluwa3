@@ -350,7 +350,7 @@ function atmosphere.GetRainGLSL(prefix, extinction, top, map_index, map_rect)
 			float4 rect = MAP_RECT;
 			float2 uv = (point.xz - rect.xy) * rect.z;
 			float2 edge = abs(uv - 0.5) * 2.0;
-			float2 column = textureLod(TEXTURE(MAP_INDEX), uv, 0.0).rg;
+			float2 column = TEXTURE(MAP_INDEX).SampleLevel(uv, 0.0).rg;
 			return lerp(column, float2(rect.w, TOP), smoothstep(0.85, 1.0, max(edge.x, edge.y)));
 		}
 
@@ -670,8 +670,8 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 
 		for (int i = 0; i < 4; i++) {
 			float2 uv = coords.xy + float2(m[0].x, m[0].y) * 0.5 * TAPS[i].x + float2(m[2].x, m[2].y) * 0.5 * TAPS[i].y;
-			int2 size = textureSize(TEXTURE(ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX), 0);
-			float stored = texelFetch(TEXTURE(ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX), clamp(int2(uv * float2(size)), int2(0), size - 1), 0).r;
+			int2 size = texture_size(TEXTURE(ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX), 0);
+			float stored = fetch_texel(TEXTURE(ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX), clamp(int2(uv * float2(size)), int2(0), size - 1), 0).r;
 			// the depth's change per meter straight up carries its sign, whichever way the map's depth runs
 			float height = (coords.z - stored) / m[1].z;
 
@@ -707,7 +707,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	float3 get_rain_phase(float mu) {
 		if (ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX < 0) return float3(phase_henyey_greenstein(mu, GROUND_FOG_MIE_G));
 
-		return textureLod(TEXTURE(ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX), float2(acos(clamp(mu, -1.0, 1.0)) / PI, 0.5), 0.0).rgb;
+		return TEXTURE(ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX).SampleLevel(float2(acos(clamp(mu, -1.0, 1.0)) / PI, 0.5), 0.0).rgb;
 	}
 
 
@@ -746,7 +746,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		float radius = max(length(sample_point), PLANET_RADIUS);
 		float mu = dot(sample_point, light_dir) / max(length(sample_point), 1e-5);
 		if (mu < -sqrt(max(1.0 - PLANET_RADIUS * PLANET_RADIUS / (radius * radius), 0.0))) return float3(0.0);
-		return texture(TEXTURE(ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX), get_transmittance_lut_uv(radius, mu)).rgb;
+		return sample_texture(TEXTURE(ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX), get_transmittance_lut_uv(radius, mu)).rgb;
 	}
 
 	]] .. scattering.LOOKUP_GLSL .. [[
@@ -1083,7 +1083,7 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 	float3 apply_sky_clouds(float3 sky, float3 dir, float3 tint) {
 		if (ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX == -1) return sky;
 
-		float4 clouds = textureLod(TEXTURE(ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX), get_cloud_sky_uv(dir), 0.0);
+		float4 clouds = TEXTURE(ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX).SampleLevel(get_cloud_sky_uv(dir), 0.0);
 		return sky * clouds.a + clouds.rgb * tint / CLOUD_RADIANCE_SCALE;
 	}
 
@@ -1095,8 +1095,8 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 
 	float3 blend_skybox(float3 air, float3 dir) {
 		float3 cube_dir = get_skybox_cube_dir(dir);
-		float3 sky = textureLod(CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX), cube_dir, 0.0).rgb;
-		float3 sky_low = textureLod(CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX), cube_dir, ATMOSPHERE_SKYBOX_MATCH_LOD).rgb;
+		float3 sky = CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX).SampleLevel(cube_dir, 0.0).rgb;
+		float3 sky_low = CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX).SampleLevel(cube_dir, ATMOSPHERE_SKYBOX_MATCH_LOD).rgb;
 		float3 luma = float3(0.2126, 0.7152, 0.0722);
 		float3 relit = sky * dot(air, luma) / max(dot(sky_low, luma), 1e-6);
 		float3 tinted = air * sky / max(sky_low, float3(1e-6));
@@ -1109,10 +1109,10 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 			return get_atmosphere_from_origin(ray_origin, dir, ATMOSPHERE_SKY_SUN_DIRECTION);
 		}
 
-		float4 sky = texture(TEXTURE(ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX), get_sky_view_lut_uv(dir, ATMOSPHERE_SKY_SUN_DIRECTION, ray_origin));
+		float4 sky = sample_texture(TEXTURE(ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX), get_sky_view_lut_uv(dir, ATMOSPHERE_SKY_SUN_DIRECTION, ray_origin));
 
 		if (ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX != -1) {
-			sky.rgb += texture(TEXTURE(ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX), get_sky_view_lut_uv(dir, ATMOSPHERE_MOON_DIRECTION, ray_origin)).rgb * ATMOSPHERE_MOON_SKY_SCALE;
+			sky.rgb += sample_texture(TEXTURE(ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX), get_sky_view_lut_uv(dir, ATMOSPHERE_MOON_DIRECTION, ray_origin)).rgb * ATMOSPHERE_MOON_SKY_SCALE;
 		}
 
 		return sky;
@@ -1128,7 +1128,7 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		if (ATMOSPHERE_SKYBOX_TEXTURE_INDEX == -1 || ATMOSPHERE_SKYBOX_FEEL <= 0.0) return float3(1.0);
 
 		float3 d = normalize(float3(dir.x, max(dir.y, 0.05), dir.z));
-		float3 sky = textureLod(CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX), get_skybox_cube_dir(d), ATMOSPHERE_SKYBOX_FEEL_LOD).rgb;
+		float3 sky = CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX).SampleLevel(get_skybox_cube_dir(d), ATMOSPHERE_SKYBOX_FEEL_LOD).rgb;
 		float3 air = max(sample_sky_view_lut(d, cam_pos).rgb, float3(1e-9));
 		float3 luma = float3(0.2126, 0.7152, 0.0722);
 		float3 feel = pow(max(sky, float3(1e-9)) / air, float3(ATMOSPHERE_SKYBOX_FEEL));
@@ -1201,7 +1201,7 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 			for (int j = 0; j < azimuth_steps; j++) {
 				float phi = (float(j) + 0.5) * d_phi;
 				float3 dir = up * cos(theta) + (forward * cos(phi) + right * sin(phi)) * sin(theta);
-				float4 clouds = textureLod(TEXTURE(ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX), get_cloud_sky_uv(dir), 0.0);
+				float4 clouds = TEXTURE(ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX).SampleLevel(get_cloud_sky_uv(dir), 0.0);
 				clouds.rgb /= CLOUD_RADIANCE_SCALE;
 				weight += solid_angle;
 				weight_cos += solid_angle * cos(theta);
@@ -2476,7 +2476,7 @@ function atmosphere.GetGLSLMainCode(dir_var, sun_dir_var, cam_pos_var, options)
 
 			if (ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX != -1) {
 				float2 environment_uv = float2(atan2(atmos_dir.z, atmos_dir.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(atmos_dir.y, -1.0, 1.0)) / PI);
-				sky_color_output = textureLod(TEXTURE(ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX), environment_uv, 0.0).rgb * ATMOSPHERE_ENVIRONMENT_INTENSITY;
+				sky_color_output = TEXTURE(ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX).SampleLevel(environment_uv, 0.0).rgb * ATMOSPHERE_ENVIRONMENT_INTENSITY;
 			} else if (ATMOSPHERE_ENABLED == 0) {
 				sky_color_output = float3(0.0);
 			} else {
@@ -2502,7 +2502,7 @@ function atmosphere.GetGLSLMainCode(dir_var, sun_dir_var, cam_pos_var, options)
 				if (ATMOSPHERE_STARS_TEXTURE_INDEX != -1) {
 					float u = atan2(atmos_dir.z, atmos_dir.x) / (2.0 * PI) + 0.5;
 					float v = asin(clamp(atmos_dir.y, -1.0, 1.0)) / PI + 0.5;
-					space_color = texture(TEXTURE(ATMOSPHERE_STARS_TEXTURE_INDEX), float2(u, -v)).rgb;
+					space_color = sample_texture(TEXTURE(ATMOSPHERE_STARS_TEXTURE_INDEX), float2(u, -v)).rgb;
 				} else {
 					space_color = get_night_sky(atmos_dir);
 				}

@@ -94,7 +94,7 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 				float2 motion;
 
 				if (depth > 0.0 && mb_data.velocity_tex != -1) {
-					motion = texelFetch(TEXTURE(mb_data.velocity_tex), gbuffer_pixel(pixel), 0).xy;
+					motion = fetch_texel(TEXTURE(mb_data.velocity_tex), gbuffer_pixel(pixel), 0).xy;
 				} else {
 					float2 uv = (float2(pixel) + 0.5) / float2(size);
 					float4 prev_clip;
@@ -110,7 +110,7 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 				}
 
 				if (mb_data.translucent_motion_tex != -1) {
-					float4 translucent = texelFetch(TEXTURE(mb_data.translucent_motion_tex), gbuffer_pixel(pixel), 0);
+					float4 translucent = fetch_texel(TEXTURE(mb_data.translucent_motion_tex), gbuffer_pixel(pixel), 0);
 					float coverage = min(translucent.b, 1.0);
 
 					if (coverage > 0.0) motion = lerp(motion, translucent.rg / translucent.b, coverage);
@@ -132,8 +132,8 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 
 
 			void init_blur() {
-				size = textureSize(TEXTURE(mb_data.source_tex), 0);
-				gbuffer_scale = float2(textureSize(TEXTURE(mb_data.depth_tex), 0)) / float2(size);
+				size = texture_size(TEXTURE(mb_data.source_tex), 0);
+				gbuffer_scale = float2(texture_size(TEXTURE(mb_data.depth_tex), 0)) / float2(size);
 				blur_scale = mb_data.pre_exposure_tex != -1 ? camera_settings(get_exposure()).z / mb_data.frame_time : 1.0;
 			}
 ]]
@@ -185,7 +185,7 @@ return RenderPass.RegisterPass{
 				for (int y = first.y + local_id.y; y < last.y; y += TILE) {
 					for (int x = first.x + local_id.x; x < last.x; x += TILE) {
 						int2 pixel = int2(x, y);
-						float2 blur = get_blur(pixel, texelFetch(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r);
+						float2 blur = get_blur(pixel, fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r);
 
 						if (dot(blur, blur) > dot(best, best)) best = blur;
 					}
@@ -255,7 +255,7 @@ return RenderPass.RegisterPass{
 
 				for (int y = max(tile.y - radius, 0); y <= min(tile.y + radius, tiles.y - 1); y++) {
 					for (int x = max(tile.x - radius, 0); x <= min(tile.x + radius, tiles.x - 1); x++) {
-						float2 blur = texelFetch(TEXTURE(neighbor_data.tiles_tex), int2(x, y), 0).xy;
+						float2 blur = fetch_texel(TEXTURE(neighbor_data.tiles_tex), int2(x, y), 0).xy;
 						float gap = length(float2(max(abs(int2(x, y) - tile) - 1, int2(0)))) * float(TILE);
 
 						if (dot(blur, blur) > dot(best, best) && gap * reach_scale <= length(blur)) best = blur;
@@ -293,8 +293,8 @@ return RenderPass.RegisterPass{
 				int2 pixel = pass_pixel;
 				float2 uv = (float2(pixel) + 0.5) / float2(size);
 				exposure = mb_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
-				float4 center = texelFetch(TEXTURE(mb_data.source_tex), pixel, 0);
-				float center_depth = texelFetch(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r;
+				float4 center = fetch_texel(TEXTURE(mb_data.source_tex), pixel, 0);
+				float center_depth = fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r;
 				float2 center_motion = get_motion(pixel, center_depth);
 				float2 center_blur = motion_to_blur(center_motion);
 				float center_z = get_view_depth(uv, center_depth);
@@ -302,16 +302,16 @@ return RenderPass.RegisterPass{
 				float jitter = frac(52.9829189 * frac(dot(pass_coord, float2(0.06711056, 0.00583715)) + float(mb_data.frame % 8) * 0.618034));
 				float reach_scale = mb_data.trailing != 0 ? 1.0 : 2.0;
 				float2 direction = center_blur;
-				int2 tiles = textureSize(TEXTURE(mb_data.tiles_tex), 0);
+				int2 tiles = texture_size(TEXTURE(mb_data.tiles_tex), 0);
 				int2 tile = min(pixel / TILE, tiles - 1);
 
-				if (length(texelFetch(TEXTURE(mb_data.neighbors_tex), tile, 0).xy) >= 1.0) {
+				if (length(fetch_texel(TEXTURE(mb_data.neighbors_tex), tile, 0).xy) >= 1.0) {
 					int radius = int(ceil(mb_data.max_length / float(TILE)));
 					float2 pixel_center = float2(pixel) + 0.5;
 
 					for (int y = max(tile.y - radius, 0); y <= min(tile.y + radius, tiles.y - 1); y++) {
 						for (int x = max(tile.x - radius, 0); x <= min(tile.x + radius, tiles.x - 1); x++) {
-							float2 blur = texelFetch(TEXTURE(mb_data.tiles_tex), int2(x, y), 0).xy;
+							float2 blur = fetch_texel(TEXTURE(mb_data.tiles_tex), int2(x, y), 0).xy;
 							float blur_len = length(blur);
 							float dist = length(max(abs(pixel_center - (float2(x, y) + 0.5) * float(TILE)) - 0.5 * float(TILE), float2(0.0)));
 
@@ -342,7 +342,7 @@ return RenderPass.RegisterPass{
 					float t = (float(i) + 0.5 + noise) / float(count) - shift;
 					int2 p = clamp(pixel + int2(round(direction * t)), int2(0), size - 1);
 					float dist = abs(t) * len * reach_scale;
-					float depth = texelFetch(TEXTURE(mb_data.depth_tex), gbuffer_pixel(p), 0).r;
+					float depth = fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(p), 0).r;
 					float z = get_view_depth((float2(p) + 0.5) / float2(size), depth);
 					float extent = 0.1 * center_z + 0.1 * mb_data.view_scale;
 					float in_front = clamp(1.0 - (z - center_z) / extent, 0.0, 1.0);
@@ -352,7 +352,7 @@ return RenderPass.RegisterPass{
 					float weight = in_front * cone(dist, sample_len) +
 						behind * cone(dist, length(center_blur)) +
 						2.0 * cylinder(dist, sample_len) * cylinder(dist, length(center_blur));
-					sum += compress(texelFetch(TEXTURE(mb_data.source_tex), p, 0).rgb, exposure) * weight;
+					sum += compress(fetch_texel(TEXTURE(mb_data.source_tex), p, 0).rgb, exposure) * weight;
 					motion_sum += sample_motion * weight;
 					total += weight;
 				}

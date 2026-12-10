@@ -65,7 +65,7 @@ do
 
 		if (any((cell < float2(0.0))) || any((cell >= float2(1.0)))) SHADE_SKIP;
 
-		float4 texel = texture(TEXTURE(atlas_node.source), cell);
+		float4 texel = sample_texture(TEXTURE(atlas_node.source), cell);
 		float red = (texel.r + 0.001012) * (31.0 / 30.0);
 		float3 color = float3(red, texel.g, 1.0 - red - texel.g) * 3.0 * texel.b;
 		color = clamp(color * DIFFUSE_SCALE, 0.0, 1.0) * ALBEDO_SCALE;
@@ -77,7 +77,7 @@ do
 
 		if (any((cell < float2(0.0))) || any((cell >= float2(1.0)))) SHADE_SKIP;
 
-		float4 texel = texture(TEXTURE(atlas_node.source), cell);
+		float4 texel = sample_texture(TEXTURE(atlas_node.source), cell);
 		return float4(texel.rgb * ALBEDO_SCALE, 1.0);
 	]]
 	local LINEAR_CLAMP = {

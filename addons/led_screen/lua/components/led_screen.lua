@@ -74,7 +74,7 @@ local EXPAND_GLSL = (
 		int2 pixel = int2(SHADE_PIXEL);
 		int2 cell = pixel / led.dots;
 		int2 source_cell = int2(cell.x, led.rows - 1 - cell.y);
-		float3 drive = texelFetch(TEXTURE(led.source), source_cell, 0).rgb;
+		float3 drive = fetch_texel(TEXTURE(led.source), source_cell, 0).rgb;
 
 		if (led.source_srgb != 0) drive = srgb_encode(drive);
 
@@ -88,7 +88,7 @@ local EXPAND_GLSL = (
 
 		float2 p = (float2(pixel - cell * led.dots) + 0.5) / float(led.dots) - 0.5;
 		float mask = clamp((%.3f - length(p)) * float(led.dots) + 0.5, 0.0, 1.0);
-		return float4(srgb_decode(drive) * mask * texelFetch(TEXTURE(led.mask), source_cell, 0).r * led.scale, 1.0);
+		return float4(srgb_decode(drive) * mask * fetch_texel(TEXTURE(led.mask), source_cell, 0).r * led.scale, 1.0);
 	}
 ]]
 ):format(LED_RADIUS)
@@ -107,7 +107,7 @@ local FACE_GLSL = [[
 		int2 pixel = int2(SHADE_PIXEL);
 		int2 cell = pixel / face.dots;
 
-		if (texelFetch(TEXTURE(face.mask), int2(cell.x, face.rows - 1 - cell.y), 0).r < 0.5) return float4(float3(0.02), 1.0);
+		if (fetch_texel(TEXTURE(face.mask), int2(cell.x, face.rows - 1 - cell.y), 0).r < 0.5) return float4(float3(0.02), 1.0);
 
 		float2 p = (float2(pixel - cell * face.dots) + 0.5) / float(face.dots) - 0.5;
 		float texel = 1.0 / float(face.dots);

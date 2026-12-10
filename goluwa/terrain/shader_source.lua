@@ -92,10 +92,10 @@ float terrain_bake_field(float2 p) {
 	int last = terrain_bake.field_size - 1;
 	int2 i1 = clamp(i0 + 1, int2(0), int2(last));
 	i0 = clamp(i0, int2(0), int2(last));
-	float h00 = texelFetch(TEXTURE(terrain_bake.field_texture), int2(i0.x, i0.y), 0).r;
-	float h10 = texelFetch(TEXTURE(terrain_bake.field_texture), int2(i1.x, i0.y), 0).r;
-	float h01 = texelFetch(TEXTURE(terrain_bake.field_texture), int2(i0.x, i1.y), 0).r;
-	float h11 = texelFetch(TEXTURE(terrain_bake.field_texture), int2(i1.x, i1.y), 0).r;
+	float h00 = fetch_texel(TEXTURE(terrain_bake.field_texture), int2(i0.x, i0.y), 0).r;
+	float h10 = fetch_texel(TEXTURE(terrain_bake.field_texture), int2(i1.x, i0.y), 0).r;
+	float h01 = fetch_texel(TEXTURE(terrain_bake.field_texture), int2(i0.x, i1.y), 0).r;
+	float h11 = fetch_texel(TEXTURE(terrain_bake.field_texture), int2(i1.x, i1.y), 0).r;
 	return lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
 }
 

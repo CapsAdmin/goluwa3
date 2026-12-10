@@ -51,8 +51,8 @@ table.insert(
 				void main() {
 				if (!pass_init()) return;
 					int2 pixel = pass_pixel;
-					float4 scene = texelFetch(TEXTURE(effects_post_data.source_tex), pixel, 0);
-					float4 layer = textureLod(TEXTURE(effects_post_data.layer_tex), pass_coord / float2(textureSize(TEXTURE(effects_post_data.source_tex), 0)), 0.0);
+					float4 scene = fetch_texel(TEXTURE(effects_post_data.source_tex), pixel, 0);
+					float4 layer = TEXTURE(effects_post_data.layer_tex).SampleLevel(pass_coord / float2(texture_size(TEXTURE(effects_post_data.source_tex), 0)), 0.0);
 					set_color(float4(scene.rgb * (1.0 - min(layer.a, 1.0)) + layer.rgb, scene.a));
 				}
 			]],

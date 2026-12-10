@@ -135,7 +135,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				v.N = bend_normal_to_view(v.N, v.V);
 				v.alpha = max(v.alpha, 0.0015);
 				v.NoV = max(dot(v.N, v.V), 0.001);
-				float4 brdf_lut = textureLod(TEXTURE(lighting_data.brdf_lut_tex), float2(v.NoV, v.perceptual_roughness), 0.0);
+				float4 brdf_lut = TEXTURE(lighting_data.brdf_lut_tex).SampleLevel(float2(v.NoV, v.perceptual_roughness), 0.0);
 				float2 env_brdf = brdf_lut.rg;
 				v.energy_compensation = GGXEnergyCompensation(v.F0, env_brdf);
 				float3 specular_albedo = (v.F0 * env_brdf.x + F90(v.F0) * env_brdf.y) * v.energy_compensation;
@@ -189,7 +189,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				float G1 = 2.0 * v.NoV / (v.NoV + sqrt(a2 + (1.0 - a2) * v.NoV * v.NoV));
 				pdf = v.specular_chance * G1 * D / (4.0 * v.NoV) + (1.0 - v.specular_chance) * (1.0 - v.transmission_chance) * NoL / PT_PI;
 				float3 Fr = D * V_SmithGGXCorrelated(v.alpha, v.NoV, NoL) * F_Surface(v.F0, v.dielectric_f0, v.metallic, LoH) * v.energy_compensation;
-				float3 Fd = Fd_EON(v.albedo, v.diffuse_roughness, NoL, v.NoV, dot(L, v.V)) * v.diffuse_view * GGXDiffuseCoupling(v.F0, textureLod(TEXTURE(lighting_data.brdf_lut_tex), float2(NoL, v.perceptual_roughness), 0.0).rg, v.average_env_brdf);
+				float3 Fd = Fd_EON(v.albedo, v.diffuse_roughness, NoL, v.NoV, dot(L, v.V)) * v.diffuse_view * GGXDiffuseCoupling(v.F0, TEXTURE(lighting_data.brdf_lut_tex).SampleLevel(float2(NoL, v.perceptual_roughness), 0.0).rg, v.average_env_brdf);
 				return Fr + Fd;
 			}
 
@@ -449,7 +449,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 				// mip 0 holds the sun disc, which pt_sun_hit adds
 				float lod = dot(dir, ATMOSPHERE_SKY_SUN_DIRECTION) > 0.9998 ? 1.0 : 0.0;
-				float4 stored = textureLod(TEXTURE(lighting_data.env_tex), dir_to_equirect_uv(correct_environment_lookup_dir(dir)), lod);
+				float4 stored = TEXTURE(lighting_data.env_tex).SampleLevel(dir_to_equirect_uv(correct_environment_lookup_dir(dir)), lod);
 				return stored.rgb * stored.a;
 			}
 
@@ -490,10 +490,10 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 				bool ssbump = material.normal_ssbump != 0;
 				float2 bump_coord = float2(dot(material.bump_transform_u.xy, coord) + material.bump_transform_u.z, dot(material.bump_transform_v.xy, coord) + material.bump_transform_v.z);
-				float3 n = pt_decode_normal(textureLod(TEXTURE(material.normal_tex), bump_coord, 0.0), ssbump);
+				float3 n = pt_decode_normal(TEXTURE(material.normal_tex).SampleLevel(bump_coord, 0.0), ssbump);
 				n = normalize(float3(n.xy * material.normal_scale, n.z));
 
-				if (material.normal2_tex >= 0 && blend != 0.0) n = normalize(lerp(n, pt_decode_normal(textureLod(TEXTURE(material.normal2_tex), coord, 0.0), ssbump), blend));
+				if (material.normal2_tex >= 0 && blend != 0.0) n = normalize(lerp(n, pt_decode_normal(TEXTURE(material.normal2_tex).SampleLevel(coord, 0.0), ssbump), blend));
 
 				n = normalize(float3(n.xy * lighting_data.normal_map_strength, n.z));
 				float3 T = normalize(tangent.xyz);
@@ -510,7 +510,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					if (w <= 0.001) continue;
 
-					float3 t = textureLod(TEXTURE(tex), (a == 0 ? P.xz : (a == 1 ? float2(-P.z, -P.y) : float2(P.x, -P.y))) / safe_scale, 0.0).xyz * 2.0 - 1.0;
+					float3 t = TEXTURE(tex).SampleLevel((a == 0 ? P.xz : (a == 1 ? float2(-P.z, -P.y) : float2(P.x, -P.y))) / safe_scale, 0.0).xyz * 2.0 - 1.0;
 					t.xy *= a == 1 ? float2(-1.0) : (a == 2 ? float2(1.0, -1.0) : float2(1.0));
 					float3 tn = float3(t.xy + (a == 0 ? N.xz : (a == 1 ? N.zy : N.xy)), abs(t.z) * (a == 0 ? N.y : (a == 1 ? N.x : N.z)));
 					n += (a == 0 ? tn.xzy : (a == 1 ? tn.zyx : tn.xyz)) * w;
@@ -523,12 +523,12 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				float3 N = float3(0.0, 1.0, 0.0);
 
 				if (material.normal_tex >= 0) {
-					float2 xz = textureLod(TEXTURE(material.normal_tex), coord, 0.0).xy * 2.0 - 1.0;
+					float2 xz = TEXTURE(material.normal_tex).SampleLevel(coord, 0.0).xy * 2.0 - 1.0;
 					N = normalize(float3(xz.x, sqrt(max(1.0 - dot(xz, xz), 0.0)), xz.y));
 				}
 
-				float4 weights = max(textureLod(TEXTURE(material.terrain_tex), coord, 0.0), float4(0.0));
-				float4 weights2 = material.terrain_tex2 >= 0 ? max(textureLod(TEXTURE(material.terrain_tex2), coord, 0.0), float4(0.0)) : float4(0.0);
+				float4 weights = max(TEXTURE(material.terrain_tex).SampleLevel(coord, 0.0), float4(0.0));
+				float4 weights2 = material.terrain_tex2 >= 0 ? max(TEXTURE(material.terrain_tex2).SampleLevel(coord, 0.0), float4(0.0)) : float4(0.0);
 				float weight_sum = dot(weights, float4(1.0)) + dot(weights2, float4(1.0));
 
 				if (weight_sum <= 0.0001) return N;
@@ -574,7 +574,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				float blend = dot(uv.blend, weights);
 
 				if (material.blend_tex >= 0) {
-					float2 modulate = textureLod(TEXTURE(material.blend_tex), coord, 0.0).rg;
+					float2 modulate = TEXTURE(material.blend_tex).SampleLevel(coord, 0.0).rg;
 					blend = smoothstep(clamp(modulate.g - modulate.r, 0.0, 1.0), clamp(modulate.g + modulate.r, 0.0, 1.0), blend);
 				}
 
@@ -589,16 +589,16 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					if (material.normal_tex >= 0) N = pt_normal_map(material, instance, primitive, barycentrics, N, coord, blend);
 
 					if (material.albedo_tex >= 0) {
-						float3 rgb = textureLod(TEXTURE(material.albedo_tex), coord, 0.0).rgb;
+						float3 rgb = TEXTURE(material.albedo_tex).SampleLevel(coord, 0.0).rgb;
 
-						if (material.albedo2_tex >= 0) rgb = lerp(rgb, textureLod(TEXTURE(material.albedo2_tex), coord, 0.0).rgb, blend);
+						if (material.albedo2_tex >= 0) rgb = lerp(rgb, TEXTURE(material.albedo2_tex).SampleLevel(coord, 0.0).rgb, blend);
 
 						albedo = material.albedo * rgb;
 					}
 
-					if (material.roughness_tex >= 0) roughness *= lerp(material.roughness_min, material.roughness_max, textureLod(TEXTURE(material.roughness_tex), coord, 0.0)[material.roughness_channel]);
+					if (material.roughness_tex >= 0) roughness *= lerp(material.roughness_min, material.roughness_max, TEXTURE(material.roughness_tex).SampleLevel(coord, 0.0)[material.roughness_channel]);
 
-					if (material.metallic_tex >= 0) metallic *= textureLod(TEXTURE(material.metallic_tex), coord, 0.0)[material.metallic_channel];
+					if (material.metallic_tex >= 0) metallic *= TEXTURE(material.metallic_tex).SampleLevel(coord, 0.0)[material.metallic_channel];
 				}
 
 				if (back) {
@@ -628,7 +628,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				v.transmission = medium_body ? material.medium_transmission : material.transmission;
 				v.medium_extinction = medium_body ? material.medium_extinction : float3(0.0);
 
-				if (material.transmission_tex >= 0) v.transmission *= luminance(textureLod(TEXTURE(material.transmission_tex), coord, 0.0).rgb);
+				if (material.transmission_tex >= 0) v.transmission *= luminance(TEXTURE(material.transmission_tex).SampleLevel(coord, 0.0).rgb);
 
 				v.transmission = saturate(v.transmission);
 
@@ -778,7 +778,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				surface.world_pos = world_pos;
 				surface.V = V;
 				surface.N = N;
-				surface.geometric_N = get_geometric_normal(int2(in_uv * float2(textureSize(TEXTURE(lighting_data.depth_tex), 0))), world_pos, depth, V);
+				surface.geometric_N = get_geometric_normal(int2(in_uv * float2(texture_size(TEXTURE(lighting_data.depth_tex), 0))), world_pos, depth, V);
 				decode_surface_features(surface, in_uv, size);
 				finish_surface_features(surface);
 

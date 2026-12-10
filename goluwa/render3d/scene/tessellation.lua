@@ -749,9 +749,9 @@ local TESS_EVAL_GLSL = [=[
 	float tess_sample(int texture_index, float2 uv, float lod) {
 		if (texture_index < 0) return 0.0;
 
-		float height = textureLod(TEXTURE(texture_index), uv, lod).r;
+		float height = TEXTURE(texture_index).SampleLevel(uv, lod).r;
 
-		if (tess_fade_texture >= 0) height *= textureLod(TEXTURE(tess_fade_texture), uv, lod).a;
+		if (tess_fade_texture >= 0) height *= TEXTURE(tess_fade_texture).SampleLevel(uv, lod).a;
 
 		return height;
 	}
@@ -820,7 +820,7 @@ local TESS_EVAL_GLSL = [=[
 
 	TessSample tess_evaluate(TessJob job, uint tri, uint rates, int2 q, mat4 world, TessVertexData data, TessVertexData extras, int height_texture, float seam_band) {
 		float height_scale = job.height_scale;
-		float2 height_size = float2(textureSize(TEXTURE(height_texture), 0));
+		float2 height_size = float2(texture_size(TEXTURE(height_texture), 0));
 		TessWords topology = TessWords(job.topology);
 		TessPidData pids = TessPidData(job.pids);
 		uint vi[3];

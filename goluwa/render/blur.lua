@@ -32,8 +32,8 @@ blur.GLSL = [[
 	#endif
 	}
 
-	float4 blur_read(sampler2D tex, float lod, float2 p, float2 exact) {
-		float4 c = textureLod(tex, (blur_edge_position(p, exact) + 0.5) / float2(textureSize(tex, int(lod))), lod);
+	float4 blur_read(Sampler2D tex, float lod, float2 p, float2 exact) {
+		float4 c = tex.SampleLevel((blur_edge_position(p, exact) + 0.5) / float2(texture_size(tex, int(lod))), lod);
 	#if BLUR_EDGE == 3
 		float2 inside = clamp(min(p + 1.0, exact - p), 0.0, 1.0);
 		c *= inside.x * inside.y;
@@ -41,7 +41,7 @@ blur.GLSL = [[
 		return c;
 	}
 
-	float4 blur_read_bspline(sampler2D tex, float lod, float2 p, float2 exact) {
+	float4 blur_read_bspline(Sampler2D tex, float lod, float2 p, float2 exact) {
 		float2 base = floor(p);
 		float2 t = p - base;
 		float2 t2 = t * t;
@@ -62,7 +62,7 @@ blur.GLSL = [[
 	static const float BLUR_BSPLINE_FAR_OFFSET = 1.0081967;
 	static const float BLUR_BSPLINE_NEAR_WEIGHT = 0.6822917;
 
-	float4 blur_upsample(sampler2D tex, float lod, int2 fine, float2 exact) {
+	float4 blur_upsample(Sampler2D tex, float lod, int2 fine, float2 exact) {
 		float2 odd = float2(fine & 1);
 		float2 base = float2(fine >> 1);
 		float2 p0 = base + lerp(float2(-BLUR_BSPLINE_FAR_OFFSET), float2(-BLUR_BSPLINE_NEAR_OFFSET), odd);
@@ -73,7 +73,7 @@ blur.GLSL = [[
 			g1.y * (g0.x * blur_read(tex, lod, float2(p0.x, p1.y), exact) + g1.x * blur_read(tex, lod, float2(p1.x, p1.y), exact));
 	}
 
-	float4 blur_downsample(sampler2D tex, float lod, int2 coarse, float2 exact) {
+	float4 blur_downsample(Sampler2D tex, float lod, int2 coarse, float2 exact) {
 		float2 c = 2.0 * float2(coarse) + 0.5;
 		return 0.25 * (
 			blur_read(tex, lod, c + float2(-0.75, -0.75), exact) +
@@ -83,7 +83,7 @@ blur.GLSL = [[
 		);
 	}
 
-	float4 blur_gaussian(sampler2D tex, float lod, float2 p, float2 exact, float2 axis, float sigma, float cutoff) {
+	float4 blur_gaussian(Sampler2D tex, float lod, float2 p, float2 exact, float2 axis, float sigma, float cutoff) {
 		int taps = int(ceil(cutoff * sigma));
 		float scale = -0.5 / (sigma * sigma);
 		float4 sum = blur_read(tex, lod, p, exact);
@@ -106,11 +106,11 @@ blur.GLSL = [[
 		return 0.25 * (area - 1.0) + area / 3.0;
 	}
 
-	float4 blur_sample_sigma(sampler2D tex, float2 uv, float sigma, float2 size) {
-		float max_level = float(textureQueryLevels(tex) - 1);
+	float4 blur_sample_sigma(Sampler2D tex, float2 uv, float sigma, float2 size) {
+		float max_level = float(texture_levels(tex) - 1);
 		float variance = sigma * sigma;
 
-		if (variance < 1.0 / 3.0) return lerp(textureLod(tex, uv, 0.0), blur_read_bspline(tex, 0.0, uv * size - 0.5, size), variance * 3.0);
+		if (variance < 1.0 / 3.0) return lerp(tex.SampleLevel(uv, 0.0), blur_read_bspline(tex, 0.0, uv * size - 0.5, size), variance * 3.0);
 
 		float level = clamp(floor(0.5 * log2((variance + 0.25) * 12.0 / 7.0)), 0.0, max(max_level - 1.0, 0.0));
 		float next = min(level + 1.0, max_level);
@@ -343,8 +343,8 @@ local function build_up(storage_format, edge_define, format, edge)
 
 			if (any((p >= image_size(out_level)))) return;
 
-			float4 weight = compute.weight_index >= 0 ? compute.weight * texelFetch(weights_tex, int2(compute.weight_index, 0), 0) : compute.weight;
-			float4 result = weight * texelFetch(level_tex, p, int(compute.level_lod)) + blur_upsample(coarse_tex, compute.coarse_lod, p, compute.coarse_exact);
+			float4 weight = compute.weight_index >= 0 ? compute.weight * fetch_texel(weights_tex, int2(compute.weight_index, 0), 0) : compute.weight;
+			float4 result = weight * fetch_texel(level_tex, p, int(compute.level_lod)) + blur_upsample(coarse_tex, compute.coarse_lod, p, compute.coarse_exact);
 			out_level[p] = BLUR_STORE(result);
 		}
 	]],
@@ -367,7 +367,7 @@ local function build_copy(storage_format, edge_define, format, edge)
 
 				if (any((p >= image_size(out_level)))) return;
 
-				out_level[p] = BLUR_STORE(texelFetch(source, p, 0));
+				out_level[p] = BLUR_STORE(fetch_texel(source, p, 0));
 			}
 		]],
 	}
@@ -456,7 +456,7 @@ local function build_far(storage_format, edge_define, format, edge)
 
 			float4 far_read(float x, float y) {
 				float2 e = far_edge_y(y, far_data.exact.y);
-				return e.y * textureLod(far_tex, (float2(x, e.x) + 0.5) / float2(textureSize(far_tex, 0)), 0.0);
+				return e.y * far_tex.SampleLevel((float2(x, e.x) + 0.5) / float2(texture_size(far_tex, 0)), 0.0);
 			}
 
 			void main() {
@@ -465,7 +465,7 @@ local function build_far(storage_format, edge_define, format, edge)
 				if (any((p >= image_size(out_level)))) return;
 
 				bool textured = far_data.weight_index >= 0;
-				float4 result = far_data.weight * (textured ? texelFetch(weights_tex, int2(far_data.weight_index, 0), 0) : float4(1.0)) * texelFetch(level_tex, p, int(far_data.lod));
+				float4 result = far_data.weight * (textured ? fetch_texel(weights_tex, int2(far_data.weight_index, 0), 0) : float4(1.0)) * fetch_texel(level_tex, p, int(far_data.lod));
 
 				for (int k = 0; k < far_data.count; k++) {
 					float sigma = far_data.far[k].a;
@@ -484,7 +484,7 @@ local function build_far(storage_format, edge_define, format, edge)
 						total += 2.0 * w;
 					}
 
-					float3 weight = far_data.far[k].rgb * (textured ? texelFetch(weights_tex, int2(far_data.weight_index + 1 + k, 0), 0).rgb : float3(1.0));
+					float3 weight = far_data.far[k].rgb * (textured ? fetch_texel(weights_tex, int2(far_data.weight_index + 1 + k, 0), 0).rgb : float3(1.0));
 					result += float4(weight, 0.0) * sum / total;
 				}
 

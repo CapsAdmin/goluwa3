@@ -48,7 +48,7 @@ local background_glsl = [[
 
 			for (int j = 0; j < 4; j++) {
 				for (int i = 0; i < 4; i++) {
-					sum += textureLod(scene_tex, (g + (float2(i, j) + 0.5) / 4.0) / float2(256.0, 224.0), 0.0).rgb;
+					sum += scene_tex.SampleLevel((g + (float2(i, j) + 0.5) / 4.0) / float2(256.0, 224.0), 0.0).rgb;
 				}
 			}
 

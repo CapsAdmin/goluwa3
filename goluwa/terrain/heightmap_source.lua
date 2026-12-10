@@ -100,7 +100,7 @@ function HeightmapSource.New(data)
 				float2 uv = map_uv(world);
 				%s
 
-				return %.6f + texture(TEXTURE(terrain_bake.texture0), uv + float2(%.9f, %.9f)).r * %.6f;
+				return %.6f + sample_texture(TEXTURE(terrain_bake.texture0), uv + float2(%.9f, %.9f)).r * %.6f;
 			}
 		]],
 			data.origin[1],
@@ -146,7 +146,7 @@ function HeightmapSource.New(data)
 			}
 
 			float4 map_slot_weights(float2 world, int first_slot) {
-				int2 size = textureSize(TEXTURE(terrain_bake.texture2), 0);
+				int2 size = texture_size(TEXTURE(terrain_bake.texture2), 0);
 				float2 p = map_uv_clamped(world) * float2(size);
 				int2 base = int2(floor(p));
 				float2 f = p - float2(base);
@@ -155,7 +155,7 @@ function HeightmapSource.New(data)
 				for (int i = 0; i < 4; i++) {
 					int2 offset = int2(i & 1, i >> 1);
 					int2 cell = clamp(base + offset, int2(0), size - 1);
-					int id = int(texelFetch(TEXTURE(terrain_bake.texture2), cell, 0).r * 255.0 + 0.5);
+					int id = int(fetch_texel(TEXTURE(terrain_bake.texture2), cell, 0).r * 255.0 + 0.5);
 					weights[map_slot(id)] += (offset.x == 1 ? f.x : 1.0 - f.x) * (offset.y == 1 ? f.y : 1.0 - f.y);
 				}
 ]] .. (
@@ -206,7 +206,7 @@ function HeightmapSource.New(data)
 			nil,
 		ColorGLSL = [[
 			float3 terrain_color(float2 world, float h, float3 n) {
-				return texture(TEXTURE(terrain_bake.texture1), map_uv_clamped(world)).rgb;
+				return sample_texture(TEXTURE(terrain_bake.texture1), map_uv_clamped(world)).rgb;
 			}
 		]],
 		ColorFormat = "r8g8b8a8_srgb",

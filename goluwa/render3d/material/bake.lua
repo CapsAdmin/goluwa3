@@ -197,7 +197,7 @@ local BAKE_FRAGMENT = [[
 			}
 
 			float shading_height(float2 uv) {
-				float2 source_size = float2(textureSize(TEXTURE(model.AlbedoTexture), 0));
+				float2 source_size = float2(texture_size(TEXTURE(model.AlbedoTexture), 0));
 				float source_texel = 1.0 / max(source_size.x, source_size.y);
 				float2 warp = (float2(value_noise(uv * source_size * 0.9), value_noise(uv * source_size * 0.9 + 17.3)) - 0.5) * bake_data.estimate_normal_noise / source_size;
 				float2 p = uv + warp;
@@ -208,7 +208,7 @@ local BAKE_FRAGMENT = [[
 			}
 
 			float3 estimate_normal(float3 n, float2 uv) {
-				float2 source_size = float2(textureSize(TEXTURE(model.AlbedoTexture), 0));
+				float2 source_size = float2(texture_size(TEXTURE(model.AlbedoTexture), 0));
 				float step_size = bake_data.estimate_texel * 1.5;
 				float2 slope = float2(
 					shading_height(uv + float2(step_size, 0.0)) - shading_height(uv - float2(step_size, 0.0)),

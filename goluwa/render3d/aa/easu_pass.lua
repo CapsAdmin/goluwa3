@@ -48,7 +48,7 @@ return RenderPass.RegisterPass{
 			static float exposure;
 
 			float3 load(int2 p) {
-				float3 c = max(texelFetch(TEXTURE(easu_data.source_tex), clamp(p, int2(0), input_size - 1), 0).rgb * exposure, float3(0.0));
+				float3 c = max(fetch_texel(TEXTURE(easu_data.source_tex), clamp(p, int2(0), input_size - 1), 0).rgb * exposure, float3(0.0));
 				return c / (max(c.r, max(c.g, c.b)) + 1.0);
 			}
 
@@ -84,7 +84,7 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				if (!pass_init()) return;
-				input_size = textureSize(TEXTURE(easu_data.source_tex), 0);
+				input_size = texture_size(TEXTURE(easu_data.source_tex), 0);
 				exposure = easu_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 				int2 pixel = pass_pixel;
 				float2 pp = (float2(pixel) + 0.5) * float2(input_size) / easu_data.output_size - 0.5;
@@ -139,7 +139,7 @@ return RenderPass.RegisterPass{
 				tap(color, weight, float2(1.0, 2.0) - pp, dir, len2, lobe, clip, oo);
 				tap(color, weight, float2(0.0, 2.0) - pp, dir, len2, lobe, clip, n);
 				float3 result = min(max4, max(min4, color / weight));
-				float alpha = texelFetch(TEXTURE(easu_data.source_tex), clamp(o + int2(round(pp)), int2(0), input_size - 1), 0).a;
+				float alpha = fetch_texel(TEXTURE(easu_data.source_tex), clamp(o + int2(round(pp)), int2(0), input_size - 1), 0).a;
 				set_color(float4(result / max(1.0 - max(result.r, max(result.g, result.b)), 1e-6) / exposure, alpha));
 			}
 		]],

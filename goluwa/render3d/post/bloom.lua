@@ -228,10 +228,10 @@ local function get_prefilter()
 
 			float4 bloom_fetch(float2 p) {
 				float2 q = clamp(blur_edge_position(p, compute.exact), float2(0.0), compute.exact - 1.0);
-				float2 uv = (q + 0.5) / float2(textureSize(source_tex, 0));
-				float3 color = textureLod(source_tex, uv, 0.0).rgb;
+				float2 uv = (q + 0.5) / float2(texture_size(source_tex, 0));
+				float3 color = source_tex.SampleLevel(uv, 0.0).rgb;
 
-				if (compute.has_layer != 0) color += textureLod(layer_tex, uv, 0.0).rgb;
+				if (compute.has_layer != 0) color += layer_tex.SampleLevel(uv, 0.0).rgb;
 
 				color *= bloom_threshold_weight(color, bloom_exposure, compute.threshold);
 				return float4(any(isnan(color)) || any(isinf(color)) ? float3(0.0) : color, 1.0);
@@ -242,7 +242,7 @@ local function get_prefilter()
 
 				if (any((p >= image_size(out_level)))) return;
 
-				bloom_exposure = compute.has_exposure != 0 ? texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r) : 1.0;
+				bloom_exposure = compute.has_exposure != 0 ? sample_texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(sample_texture(prev_exposure_tex, float2(0.5)).r) : 1.0;
 				float2 c = 2.0 * float2(p) + 0.5;
 				float4 sum = 0.25 * (bloom_fetch(c + float2(-0.75, -0.75)) + bloom_fetch(c + float2(0.75, -0.75)) + bloom_fetch(c + float2(-0.75, 0.75)) + bloom_fetch(c + float2(0.75, 0.75)));
 				out_level[p] = float4(blur_quantize_r11g11b10(sum.rgb), 1.0);

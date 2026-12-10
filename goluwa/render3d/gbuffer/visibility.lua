@@ -354,8 +354,8 @@ do
 			"the fragment declarations no longer contain the batch record glsl"
 		)
 		local lines = {
-			-- slang's glsl texture() samples the top mip in a compute shader even with quad derivatives, Sample takes the implicit level
-			"float4 visibility_texture(Sampler2D s, float2 uv) { return s.Sample(uv); }\nfloat4 visibility_texture(Sampler2D s, float2 uv, float bias) { return s.SampleBias(uv, bias); }\n#define texture visibility_texture",
+			-- compute stages sample the top mip, but this one has quad derivatives, so it takes the implicit level like a fragment shader
+			"#undef sample_texture\n#define sample_texture(s, uv) (s).Sample(uv)\n#define sample_texture_bias(s, uv, bias) (s).SampleBias(uv, bias)",
 			build_vertex_glsl(
 				vertex,
 				animated and

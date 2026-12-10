@@ -52,11 +52,11 @@ function screen_refraction.GetGLSL(block_name)
 
 			if (!screen_refraction_on_screen(uv)) return false;
 
-			return texture(TEXTURE(]] .. block_name .. [[.depth_tex), uv).r <= screen_refraction_project(surface_pos).z;
+			return sample_texture(TEXTURE(]] .. block_name .. [[.depth_tex), uv).r <= screen_refraction_project(surface_pos).z;
 		}
 
 		bool screen_refraction_behind(float3 p, float surface_depth) {
-			float scene_depth = texture(TEXTURE(]] .. block_name .. [[.depth_tex), p.xy).r;
+			float scene_depth = sample_texture(TEXTURE(]] .. block_name .. [[.depth_tex), p.xy).r;
 			return scene_depth <= surface_depth && p.z <= scene_depth;
 		}
 
@@ -100,7 +100,7 @@ function screen_refraction.GetGLSL(block_name)
 			hit_distance = 1000.0;
 			uv = screen_refraction_project(origin + dir * hit_distance).xy;
 
-			if (screen_refraction_on_screen(uv) && texture(TEXTURE(]] .. block_name .. [[.depth_tex), uv).r <= 0.0) return true;
+			if (screen_refraction_on_screen(uv) && sample_texture(TEXTURE(]] .. block_name .. [[.depth_tex), uv).r <= 0.0) return true;
 
 			hit_distance = max_distance;
 			uv = screen_refraction_project(origin + dir * hit_distance).xy;

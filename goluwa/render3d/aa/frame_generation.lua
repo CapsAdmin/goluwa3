@@ -114,7 +114,7 @@ local GAME_FIELD_GLSL = [[
 			int2 p = bilinear_base + BILINEAR_OFFSETS[i];
 
 			if (on_screen(p, size)) {
-				float4 s = texelFetch(TEXTURE(fi.game_pyramid_tex), p, mip);
+				float4 s = fetch_texel(TEXTURE(fi.game_pyramid_tex), p, mip);
 				float w = bilinear_weights[i] * float(s.z > 0.0) * s.z;
 				sum += w;
 				color += s * w;
@@ -312,14 +312,14 @@ local DILATE_SHADER = [[
 
 		if (!on_screen(p, size)) return;
 
-		float nearest = texelFetch(TEXTURE(fi.depth_tex), p, 0).r;
+		float nearest = fetch_texel(TEXTURE(fi.depth_tex), p, 0).r;
 		int2 nearest_pixel = p;
 
 		for (int i = 1; i < 9; i++) {
 			int2 q = p + NEIGHBOURS[i];
 
 			if (on_screen(q, size)) {
-				float d = texelFetch(TEXTURE(fi.depth_tex), q, 0).r;
+				float d = fetch_texel(TEXTURE(fi.depth_tex), q, 0).r;
 
 				if (d > nearest) {
 					nearest = d;
@@ -332,7 +332,7 @@ local DILATE_SHADER = [[
 		float2 mv;
 
 		if (nearest > 0.0 && fi.velocity_tex != -1) {
-			mv = -texelFetch(TEXTURE(fi.velocity_tex), nearest_pixel, 0).xy;
+			mv = -fetch_texel(TEXTURE(fi.velocity_tex), nearest_pixel, 0).xy;
 		} else {
 			float4 prev_clip = fi.reproject * float4(uv * 2.0 - 1.0, nearest, 1.0);
 			mv = (prev_clip.xy / prev_clip.w * 0.5 + 0.5) - uv;
@@ -340,7 +340,7 @@ local DILATE_SHADER = [[
 
 		// a motion blur trail lies outside the moving silhouette, over pixels whose own vectors are the background's; the blur's weighted motion moves it with what left it
 		if (fi.blurred_motion_tex != -1) {
-			float2 blurred = -textureLod(TEXTURE(fi.blurred_motion_tex), (float2(p) + 0.5) / float2(size), 0.0).xy;
+			float2 blurred = -TEXTURE(fi.blurred_motion_tex).SampleLevel((float2(p) + 0.5) / float2(size), 0.0).xy;
 
 			if (dot(blurred, blurred) > dot(mv, mv)) mv = blurred;
 		}
@@ -407,8 +407,8 @@ local GAME_FIELD_SHADER = [[
 		float2 mv_half = mv * 0.5;
 		float2 interpolated_uv = uv + mv_half;
 		uint high_primary = priority_from_view_depth(view_depth(depth) / fi.view_scale);
-		float prev_luma = 0.001 + luminance_of(textureLod(TEXTURE(fi.history_tex), uv + mv, 0.0).rgb);
-		float curr_luma = 0.001 + luminance_of(textureLod(TEXTURE(fi.scene_tex), uv, 0.0).rgb);
+		float prev_luma = 0.001 + luminance_of(TEXTURE(fi.history_tex).SampleLevel(uv + mv, 0.0).rgb);
+		float curr_luma = 0.001 + luminance_of(TEXTURE(fi.scene_tex).SampleLevel(uv, 0.0).rgb);
 		uint low = uint(round(min_divided_by_max(prev_luma, curr_luma) * float(PRIORITY_LOW_MAX))) * uint(uv_inside(uv + mv));
 		uint2 primary = pack_entry(true, high_primary, low, mv_half);
 		bilinear(interpolated_uv, size);
@@ -618,8 +618,8 @@ local OF_VECTOR_FIELD_SHADER = [[
 
 		float2 uv = (float2(p) + 0.5) / float2(size);
 		float2 mv_half = vector * 0.5;
-		float prev_luma = 0.001 + luminance_of(textureLod(TEXTURE(fi.history_tex), uv + vector, 0.0).rgb);
-		float curr_luma = 0.001 + luminance_of(textureLod(TEXTURE(fi.scene_tex), uv, 0.0).rgb);
+		float prev_luma = 0.001 + luminance_of(TEXTURE(fi.history_tex).SampleLevel(uv + vector, 0.0).rgb);
+		float curr_luma = 0.001 + luminance_of(TEXTURE(fi.scene_tex).SampleLevel(uv, 0.0).rgb);
 		float velocity = length(vector * display_size());
 		uint high = uint(velocity > 1.0) * uint(clamp(velocity / length(float2(display_size()) * 0.05), 0.0, 1.0) * float(PRIORITY_HIGH_MAX));
 
@@ -661,7 +661,7 @@ local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
 
 			if (on_screen(q, size)) {
 				float w = bilinear_weights[i];
-				color += (current ? texelFetch(TEXTURE(fi.scene_tex), q, 0).rgb : texelFetch(TEXTURE(fi.history_tex), q, 0).rgb) * w;
+				color += (current ? fetch_texel(TEXTURE(fi.scene_tex), q, 0).rgb : fetch_texel(TEXTURE(fi.history_tex), q, 0).rgb) * w;
 				weight_sum += w;
 			}
 		}
@@ -678,14 +678,14 @@ local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
 		uint frames_since_reset = counter[int2(0)].r;
 
 		if (frames_since_reset == 0u) {
-			interpolated[p] = float4(texelFetch(TEXTURE(fi.scene_tex), p, 0).rgb, 0.0);
+			interpolated[p] = float4(fetch_texel(TEXTURE(fi.scene_tex), p, 0).rgb, 0.0);
 			return;
 		}
 
 		float2 uv = (float2(p) + 0.5) / float2(size);
 		Entry game = load_game_mv(uv);
 		Entry of = sample_of_field(uv);
-		float2 disocclusion = float2(equal(clamp(textureLod(TEXTURE(fi.disocclusion_tex), uv, 0.0).xy, 0.0, 1.0), float2(1.0)));
+		float2 disocclusion = float2(equal(clamp(TEXTURE(fi.disocclusion_tex).SampleLevel(uv, 0.0).xy, 0.0, 1.0), float2(1.0)));
 		float4 previous = sample_source(false, uv + game.mv);
 		float4 current = sample_source(true, uv - game.mv);
 		disocclusion.x *= float(!game.pos_outside);
@@ -766,7 +766,7 @@ local INPAINTING_SHADER = [[
 			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
 			if (on_screen(q, size)) {
-				float4 s = texelFetch(TEXTURE(fi.color_pyramid_tex), q, mip);
+				float4 s = fetch_texel(TEXTURE(fi.color_pyramid_tex), q, mip);
 				float w = bilinear_weights[i] * float(s.w > 0.0);
 				color += float4(s.rgb * w, w);
 			}
@@ -1121,8 +1121,8 @@ local function get_compose_pipeline(format)
 			Shader = [[
 				void main() {
 					int2 pixel = int2(frag_position.xy);
-					float3 scene = texelFetch(TEXTURE(compose_data.scene_tex), pixel, 0).rgb;
-					float4 ui = texelFetch(TEXTURE(compose_data.ui_tex), pixel, 0);
+					float3 scene = fetch_texel(TEXTURE(compose_data.scene_tex), pixel, 0).rgb;
+					float4 ui = fetch_texel(TEXTURE(compose_data.ui_tex), pixel, 0);
 					set_color(float4(scene * (1.0 - ui.a) + ui.rgb, 1.0));
 				}
 			]],

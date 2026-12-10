@@ -850,18 +850,18 @@ local OCCLUSION_GLSL = [[
 
 				min_uv = clamp(min_uv, float2(0.0), float2(1.0));
 				max_uv = clamp(max_uv, float2(0.0), float2(1.0));
-				float2 hi_z_size = float2(textureSize(source_depth_tex, 0));
+				float2 hi_z_size = float2(texture_size(source_depth_tex, 0));
 				float2 span = max(max_uv - min_uv, float2(0.0));
 				int mip_level = clamp(int(ceil(log2(max(max(span.x * hi_z_size.x, span.y * hi_z_size.y), 1.0)))), 0, compute.occlusion_max_mip);
-				int2 mip_size = textureSize(source_depth_tex, mip_level);
+				int2 mip_size = texture_size(source_depth_tex, mip_level);
 				float2 texels = hi_z_size / exp2(float(mip_level));
 				int2 texel_min = int2(clamp(floor(min_uv * texels), float2(0.0), float2(mip_size - 1)));
 				int2 texel_max = int2(clamp(floor(max_uv * texels), float2(0.0), float2(mip_size - 1)));
 				float sampled = 1.0;
-				sampled = min(sampled, texelFetch(source_depth_tex, texel_min, mip_level).r);
-				sampled = min(sampled, texelFetch(source_depth_tex, int2(texel_max.x, texel_min.y), mip_level).r);
-				sampled = min(sampled, texelFetch(source_depth_tex, int2(texel_min.x, texel_max.y), mip_level).r);
-				sampled = min(sampled, texelFetch(source_depth_tex, texel_max, mip_level).r);
+				sampled = min(sampled, fetch_texel(source_depth_tex, texel_min, mip_level).r);
+				sampled = min(sampled, fetch_texel(source_depth_tex, int2(texel_max.x, texel_min.y), mip_level).r);
+				sampled = min(sampled, fetch_texel(source_depth_tex, int2(texel_min.x, texel_max.y), mip_level).r);
+				sampled = min(sampled, fetch_texel(source_depth_tex, texel_max, mip_level).r);
 				return nearest_depth < sampled * (1.0 - compute.occlusion_depth_bias);
 			}
 ]]

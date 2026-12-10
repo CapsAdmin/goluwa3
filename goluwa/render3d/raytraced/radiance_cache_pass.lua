@@ -601,7 +601,7 @@ local function pass_update(name, texels, integrate)
 				if (radiance_cache_probe_is_idle(slot, world, probe, c)) return;
 
 				for (int i = local.y * TEXELS + local.x; i < RADIANCE_CACHE_GUIDE_CELLS; i += TEXELS * TEXELS) {
-					s_guide[i] = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_guide_tex), radiance_cache_guide_texel(tile, i), 0);
+					s_guide[i] = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_guide_tex), radiance_cache_guide_texel(tile, i), 0);
 				}
 
 				barrier();
@@ -609,7 +609,7 @@ local function pass_update(name, texels, integrate)
 				bool guided = radiance_cache_guide_valid(tile, world, c);
 
 				for (int r = local.y * TEXELS + local.x; r < RADIANCE_CACHE_RAYS; r += TEXELS * TEXELS) {
-					s_ray[r] = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(r), slot, c), 0);
+					s_ray[r] = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(r), slot, c), 0);
 					s_dir[r] = radiance_cache_ray(uint(r), tile, guided);
 					s_q[r] = radiance_cache_ray_q(s_dir[r], tile, guided);
 					s_mean[r] = s_ray[r].a < 0.0 ? 0.0 : sqrt(luminance(s_ray[r].rgb)) * s_q[r];
@@ -739,7 +739,7 @@ local IRRADIANCE_INTEGRATE = {
 			if (s_ray[r].a < 0.0) continue;
 
 			float3 radiance = s_ray[r].rgb;
-			float3 local = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_local_tex), radiance_cache_ray_texel(uint(r), slot, c), 0).rgb;
+			float3 local = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_ray_local_tex), radiance_cache_ray_texel(uint(r), slot, c), 0).rgb;
 			float contribution = luminance(radiance) * s_q[r] / ray_q_mean;
 
 			if (contribution > ray_cap) {
@@ -758,7 +758,7 @@ local IRRADIANCE_INTEGRATE = {
 		float emitters_luminance = 0.0;
 
 		for (int k = 0; k < RADIANCE_CACHE_EMITTER_SAMPLES; k++) {
-			float4 emitter = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(RADIANCE_CACHE_RAYS + k), slot, c), 0);
+			float4 emitter = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(RADIANCE_CACHE_RAYS + k), slot, c), 0);
 			emitters += emitter.rgb * 0.25;
 
 			if (luminance(emitter.rgb) > 0.0) {
@@ -783,7 +783,7 @@ local IRRADIANCE_INTEGRATE = {
 	]],
 	result = [[
 		for (int k = 0; k < RADIANCE_CACHE_EMITTER_SAMPLES; k++) {
-			float4 emitter = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(RADIANCE_CACHE_RAYS + k), slot, c), 0);
+			float4 emitter = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(RADIANCE_CACHE_RAYS + k), slot, c), 0);
 			result.rgb += emitter.rgb * max(0.0, dot(texel_dir, radiance_cache_unpack_direction(emitter.a)));
 		}
 	]],
@@ -891,7 +891,7 @@ local function pass_probe_data()
 				int2 tile = radiance_cache_tile(slot, c);
 
 				for (int r = 0; r < radiance_cache_data.radiance_cache_uniform_rays; r++) {
-					float a = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(r), slot, c), 0).a;
+					float a = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(r), slot, c), 0).a;
 
 					if (a > 0.0) closest_front = min(closest_front, a);
 
@@ -916,7 +916,7 @@ local function pass_probe_data()
 				bool resting = short_back > 0.0 && length(short_back_sum) > 0.3 * short_back;
 
 				for (int r = 0; r < radiance_cache_data.radiance_cache_uniform_rays && resting; r++) {
-					float a = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(r), slot, c), 0).a;
+					float a = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(r), slot, c), 0).a;
 
 					if (a < 0.0 && -a / RADIANCE_CACHE_BACKFACE_SCALE < min_distance * 2.0 && dot(radiance_cache_ray(uint(r), tile, false), surface_side) < -0.25) resting = false;
 				}
@@ -1018,7 +1018,7 @@ local function pass_guide()
 				float previous = previous_texel.r;
 
 				for (int r = cell; r < RADIANCE_CACHE_RAYS; r += RADIANCE_CACHE_GUIDE_CELLS) {
-					s_ray[r] = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(r), slot, c), 0);
+					s_ray[r] = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_ray_tex), radiance_cache_ray_texel(uint(r), slot, c), 0);
 					s_dir[r] = radiance_cache_ray(uint(r), tile, guided);
 					s_q[r] = radiance_cache_ray_q(s_dir[r], tile, guided);
 					float2 scaled = (oct_encode(s_dir[r]) * 0.5 + 0.5) * float(RADIANCE_CACHE_GUIDE_TEXELS);
@@ -1210,10 +1210,10 @@ local function pass_probe_debug()
 								float3 n = normalize(O + D * hit - center);
 
 								if (radiance_cache_data.radiance_cache_debug_probes == 2) {
-									float mean = texture(TEXTURE(radiance_cache_data.radiance_cache_distance_tex), radiance_cache_atlas_uv(slot, c, n, RADIANCE_CACHE_DISTANCE_TEXELS)).r;
+									float mean = sample_texture(TEXTURE(radiance_cache_data.radiance_cache_distance_tex), radiance_cache_atlas_uv(slot, c, n, RADIANCE_CACHE_DISTANCE_TEXELS)).r;
 									hit_color = float3(mean / (spacing * 2.6));
 								} else {
-									float3 shown = texture(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, n, RADIANCE_CACHE_IRRADIANCE_TEXELS)).rgb / 3.14159265359 * exposure;
+									float3 shown = sample_texture(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, n, RADIANCE_CACHE_IRRADIANCE_TEXELS)).rgb / 3.14159265359 * exposure;
 									hit_color = shown / (1.0 + shown);
 								}
 

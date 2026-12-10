@@ -36,7 +36,7 @@ local decode_pass = {
 		void main() {
 			int x = int(thread_id.x);
 			float2 uv = float2(0.5);
-			int2 pixel = textureSize(TEXTURE(decode_data.depth_tex), 0) / 2;
+			int2 pixel = texture_size(TEXTURE(decode_data.depth_tex), 0) / 2;
 			float4 value = float4(0.0);
 
 			if (x == 0) value = float4(gbuffer_albedo(uv), gbuffer_alpha(uv));

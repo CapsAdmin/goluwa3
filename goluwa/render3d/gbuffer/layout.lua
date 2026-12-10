@@ -387,20 +387,20 @@ do
 	decoders = table.concat(decoders, "\n")
 	local code = glsl_common.GetOctahedralGLSL() .. glsl_common.GetSRGBGLSL() .. [[
 		float4 gbuffer_fetch(int tex, float2 uv) {
-			return texture(TEXTURE(tex), uv);
+			return sample_texture(TEXTURE(tex), uv);
 		}
 
 		float4 gbuffer_fetch(int tex, int2 pixel) {
-			return texelFetch(TEXTURE(tex), pixel, 0);
+			return fetch_texel(TEXTURE(tex), pixel, 0);
 		}
 
 		float4 gbuffer_fetch_nearest(int tex, float2 uv) {
-			int2 size = textureSize(TEXTURE(tex), 0);
-			return texelFetch(TEXTURE(tex), clamp(int2(uv * float2(size)), int2(0), size - 1), 0);
+			int2 size = texture_size(TEXTURE(tex), 0);
+			return fetch_texel(TEXTURE(tex), clamp(int2(uv * float2(size)), int2(0), size - 1), 0);
 		}
 
 		float4 gbuffer_fetch_nearest(int tex, int2 pixel) {
-			return texelFetch(TEXTURE(tex), pixel, 0);
+			return fetch_texel(TEXTURE(tex), pixel, 0);
 		}
 	]] .. decoders:gsub("COORD", "float2") .. decoders:gsub("COORD", "int2")
 

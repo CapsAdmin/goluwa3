@@ -209,7 +209,7 @@ do
 
 				float4 recorder_fetch(int index, int2 p) {
 					p = clamp(p, int2(0), source_size() - 1) + int2(compute.src_x, compute.src_y);
-					float4 v = texelFetch(TEXTURE(index), p, 0);
+					float4 v = fetch_texel(TEXTURE(index), p, 0);
 
 					if (compute.decode != 0) v.rgb = recorder_to_linear(v.rgb);
 

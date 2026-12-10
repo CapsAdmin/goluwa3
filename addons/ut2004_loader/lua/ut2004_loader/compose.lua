@@ -93,7 +93,11 @@ function Generator:Expr(node, uv)
 
 	if node.texture then
 		return self:Var(
-			string.format("texture(TEXTURE(shade_textures.index[%d]), %s)", self:Slot(node.texture), uv)
+			string.format(
+				"sample_texture(TEXTURE(shade_textures.index[%d]), %s)",
+				self:Slot(node.texture),
+				uv
+			)
 		)
 	elseif node.scale then
 		return self:Expr(node.scale, string.format("(%s) * float2(%.6f, %.6f)", uv, node.u, node.v))

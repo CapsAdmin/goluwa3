@@ -78,8 +78,8 @@ return {
 				barrier();
 				int2 tile = int2(workgroup_id.xy);
 				float2 uv = (float2(tile) + (float2(workgroup_thread_id.xy) + 0.5) / 16.0) / float2(LOCAL_GRID_X, LOCAL_GRID_Y);
-				float exposure = texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r);
-				float3 col = textureLod(source_tex, uv, 0.0).rgb;
+				float exposure = sample_texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(sample_texture(prev_exposure_tex, float2(0.5)).r);
+				float3 col = source_tex.SampleLevel(uv, 0.0).rgb;
 				float l = local_log_level(col * exposure);
 				float2 chroma = clamp(local_chroma(col), float2(-CHROMA_OFFSET), float2(CHROMA_OFFSET));
 				int z = local_bin(l);
@@ -153,7 +153,7 @@ return {
 					for (int dy = -2; dy <= 2; dy++) {
 						for (int dx = -2; dx <= 2; dx++) {
 							int2 xy = clamp(cell.xy + int2(dx, dy), int2(0), int2(LOCAL_GRID_X - 1, LOCAL_GRID_Y - 1));
-							sum += texelFetch(grid_tex, int2(xy.x + z * LOCAL_GRID_X, xy.y), 0) * w5[dx + 2] * w5[dy + 2] * w3[dz + 1];
+							sum += fetch_texel(grid_tex, int2(xy.x + z * LOCAL_GRID_X, xy.y), 0) * w5[dx + 2] * w5[dy + 2] * w3[dz + 1];
 						}
 					}
 				}

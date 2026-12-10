@@ -283,7 +283,6 @@ do
 			bindless_cubemap_capacity,
 			ray_generation and
 				{
-					"#define texture(s, uv) textureLod(s, uv, 0.0)",
 					"struct RayGenerationPayload { int value; };",
 				} or
 				nil,
@@ -630,12 +629,7 @@ do
 				stageFlags = "compute",
 				set_index = 0,
 			}
-			declarations[#declarations + 1] = string.format(
-				"layout(set = 0, binding = %d) uniform %s %s;\n",
-				next_binding,
-				info.Type or "sampler2D",
-				info.Name
-			)
+			declarations[#declarations + 1] = glsl_meta.build_sampler_declaration(0, next_binding, info.Type or "sampler2D", info.Name)
 			binding_of_name[info.Name] = next_binding
 			next_binding = next_binding + 1
 		end

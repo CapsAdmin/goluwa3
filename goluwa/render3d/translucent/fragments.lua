@@ -258,10 +258,10 @@ function fragments.GetReadGLSL(block_name)
 
 	fetch[#fetch + 1] = "\treturn float4(0.0);\n}\n"
 	local decode = gbuffer_layout.GetDecodeGLSL("tf_targets")
-	decode = decode:gsub("texture%(TEXTURE%(tex%), uv%)", "tf_fetch(tex, int(uv.x))")
-	decode = decode:gsub("texelFetch%(TEXTURE%(tex%), pixel, 0%)", "tf_fetch(tex, pixel.x)")
+	decode = decode:gsub("sample_texture%(TEXTURE%(tex%), uv%)", "tf_fetch(tex, int(uv.x))")
+	decode = decode:gsub("fetch_texel%(TEXTURE%(tex%), pixel, 0%)", "tf_fetch(tex, pixel.x)")
 	decode = decode:gsub(
-		"int2 size = textureSize%(TEXTURE%(tex%), 0%);%s*return texelFetch%(TEXTURE%(tex%), clamp%(int2%(uv %* float2%(size%)%), int2%(0%), size %- 1%), 0%);",
+		"int2 size = texture_size%(TEXTURE%(tex%), 0%);%s*return fetch_texel%(TEXTURE%(tex%), clamp%(int2%(uv %* float2%(size%)%), int2%(0%), size %- 1%), 0%);",
 		"return tf_fetch(tex, int(uv.x));"
 	)
 	assert(

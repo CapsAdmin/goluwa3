@@ -44,7 +44,7 @@ return [=[
 				float3 right = cross(light.profile.xyz, axis);
 				float polar = acos(clamp(dot(dir, axis), -1.0, 1.0)) * (1.0 / 3.14159265359);
 				float azimuth = atan2(dot(dir, right), dot(dir, light.profile.xyz)) * (0.5 / 3.14159265359);
-				return textureLod(TEXTURE(int(light.profile.w)), float2(frac(azimuth), polar), 0.0).r;
+				return TEXTURE(int(light.profile.w)).SampleLevel(float2(frac(azimuth), polar), 0.0).r;
 			}
 
 			float get_spot_shape(lights_t light, float3 dir) {

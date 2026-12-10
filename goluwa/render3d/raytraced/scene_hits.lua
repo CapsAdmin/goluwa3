@@ -468,26 +468,26 @@ function scene_hits.GetGLSL(block_name, shared)
 				float3 weights = float3(1.0 - barycentrics.x - barycentrics.y, barycentrics);
 				float2 coord = uv.uv0 * weights.x + uv.uv1 * weights.y + uv.uv2 * weights.z;
 				float cone_width = t * (SCENE_HIT_CONE + roughness * roughness * 0.25);
-				float3 rgb = textureLod(TEXTURE(material.albedo_tex), coord, scene_hit_texture_lod(tri, uv, textureSize(TEXTURE(material.albedo_tex), 0), cone_width)).rgb;
+				float3 rgb = TEXTURE(material.albedo_tex).SampleLevel(coord, scene_hit_texture_lod(tri, uv, texture_size(TEXTURE(material.albedo_tex), 0), cone_width)).rgb;
 
 				if (material.albedo2_tex >= 0) {
 					float blend = dot(uv.blend, weights);
 
 					if (material.blend_tex >= 0) {
-						float2 modulate = textureLod(TEXTURE(material.blend_tex), coord, scene_hit_texture_lod(tri, uv, textureSize(TEXTURE(material.blend_tex), 0), cone_width)).rg;
+						float2 modulate = TEXTURE(material.blend_tex).SampleLevel(coord, scene_hit_texture_lod(tri, uv, texture_size(TEXTURE(material.blend_tex), 0), cone_width)).rg;
 						blend = smoothstep(clamp(modulate.g - modulate.r, 0.0, 1.0), clamp(modulate.g + modulate.r, 0.0, 1.0), blend);
 					}
 
-					rgb = lerp(rgb, textureLod(TEXTURE(material.albedo2_tex), coord, scene_hit_texture_lod(tri, uv, textureSize(TEXTURE(material.albedo2_tex), 0), cone_width)).rgb, blend);
+					rgb = lerp(rgb, TEXTURE(material.albedo2_tex).SampleLevel(coord, scene_hit_texture_lod(tri, uv, texture_size(TEXTURE(material.albedo2_tex), 0), cone_width)).rgb, blend);
 				}
 
 				albedo = material.albedo * rgb;
 
-				if (material.roughness_tex >= 0) hit_roughness *= lerp(material.roughness_min, material.roughness_max, textureLod(TEXTURE(material.roughness_tex), coord, scene_hit_texture_lod(tri, uv, textureSize(TEXTURE(material.roughness_tex), 0), cone_width))[material.roughness_channel]);
+				if (material.roughness_tex >= 0) hit_roughness *= lerp(material.roughness_min, material.roughness_max, TEXTURE(material.roughness_tex).SampleLevel(coord, scene_hit_texture_lod(tri, uv, texture_size(TEXTURE(material.roughness_tex), 0), cone_width))[material.roughness_channel]);
 
-				if (material.metallic_tex >= 0) metallic *= textureLod(TEXTURE(material.metallic_tex), coord, scene_hit_texture_lod(tri, uv, textureSize(TEXTURE(material.metallic_tex), 0), cone_width))[material.metallic_channel];
+				if (material.metallic_tex >= 0) metallic *= TEXTURE(material.metallic_tex).SampleLevel(coord, scene_hit_texture_lod(tri, uv, texture_size(TEXTURE(material.metallic_tex), 0), cone_width))[material.metallic_channel];
 
-				if (transmission > 0.0 && material.transmission_tex >= 0) transmission = saturate(transmission * luminance(textureLod(TEXTURE(material.transmission_tex), coord, scene_hit_texture_lod(tri, uv, textureSize(TEXTURE(material.transmission_tex), 0), cone_width)).rgb));
+				if (transmission > 0.0 && material.transmission_tex >= 0) transmission = saturate(transmission * luminance(TEXTURE(material.transmission_tex).SampleLevel(coord, scene_hit_texture_lod(tri, uv, texture_size(TEXTURE(material.transmission_tex), 0), cone_width)).rgb));
 			}
 			#endif
 

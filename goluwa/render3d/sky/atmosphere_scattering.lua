@@ -43,7 +43,7 @@ scattering.LOOKUP_GLSL = [[
 
 	float3 sc_fetch(int table, float sun_index, float radius_index, float x, float y) {
 		float2 uv = float2((sun_index * float(SC_A) + x) / SC_W, (radius_index * 2.0 * float(SC_V) + y) / SC_H);
-		return textureLod(TEXTURE(table), uv, 0.0).rgb;
+		return TEXTURE(table).SampleLevel(uv, 0.0).rgb;
 	}
 
 	void sc_ambient(int table, float r, float mu_s, out float3 mean_radiance, out float3 irradiance) {
@@ -54,10 +54,10 @@ scattering.LOOKUP_GLSL = [[
 		float is0 = min(floor(fs), float(SC_S - 2));
 		float ws = fs - is0;
 		const float3 FLOOR = float3(1e-9);
-		float3 mean_0 = max(textureLod(TEXTURE(table), float2((is0 + 0.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
-		float3 mean_1 = max(textureLod(TEXTURE(table), float2((is0 + 1.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
-		float3 irradiance_0 = max(textureLod(TEXTURE(table), float2((is0 + float(SC_S) + 0.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
-		float3 irradiance_1 = max(textureLod(TEXTURE(table), float2((is0 + float(SC_S) + 1.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
+		float3 mean_0 = max(TEXTURE(table).SampleLevel(float2((is0 + 0.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
+		float3 mean_1 = max(TEXTURE(table).SampleLevel(float2((is0 + 1.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
+		float3 irradiance_0 = max(TEXTURE(table).SampleLevel(float2((is0 + float(SC_S) + 0.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
+		float3 irradiance_1 = max(TEXTURE(table).SampleLevel(float2((is0 + float(SC_S) + 1.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
 		mean_radiance = exp(lerp(log(mean_0), log(mean_1), ws)) * fade;
 		irradiance = exp(lerp(log(irradiance_0), log(irradiance_1), ws)) * fade;
 	}
@@ -213,7 +213,7 @@ local DENSITY_GLSL = [[
 					if (sc_pc.order == 2) {
 						irradiance = sample_transmittance_lut(g, sun) * max(mu_sg, 0.0);
 					} else {
-						irradiance = textureLod(TEXTURE(SC_T4), float2(sc_irradiance_x(mu_sg), 0.5), 0.0).rgb;
+						irradiance = TEXTURE(SC_T4).SampleLevel(float2(sc_irradiance_x(mu_sg), 0.5), 0.0).rgb;
 					}
 
 					radiance += sc_path_transmittance(p, wi, d) * GROUND_ALBEDO / PI * irradiance;
@@ -326,7 +326,7 @@ local ZERO_GLSL = [[
 ]]
 local ADD_GLSL = [[
 	float4 shade(float2 uv, float3 _cube_dir) {
-		return float4(textureLod(TEXTURE(SC_T1), uv, 0.0).rgb + textureLod(TEXTURE(SC_T2), uv, 0.0).rgb, 1.0);
+		return float4(TEXTURE(SC_T1).SampleLevel(uv, 0.0).rgb + TEXTURE(SC_T2).SampleLevel(uv, 0.0).rgb, 1.0);
 	}
 ]]
 

@@ -494,7 +494,7 @@ function scene_lights.GetPointShadowGLSL(data_block)
 
 		float samplePointShadowProjection(int shadow_map_idx, float3 sample_dir, float current_depth, float bias, float filter_radius_texels) {
 			float3 lookup_dir = normalize(float3(-sample_dir.x, sample_dir.y, sample_dir.z));
-			float face_size = float(textureSize(CUBEMAP(shadow_map_idx), 0).x);
+			float face_size = float(texture_size(CUBEMAP(shadow_map_idx), 0).x);
 			float angular_radius = filter_radius_texels / max(face_size, 1.0);
 			float3 up = abs(lookup_dir.y) < 0.999 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
 			float3 tangent = normalize(cross(up, lookup_dir));
@@ -514,7 +514,7 @@ function scene_lights.GetPointShadowGLSL(data_block)
 			for (int i = 0; i < 8; i++) {
 				float2 offset = POISSON_DISK[i] * angular_radius;
 				float3 tap_dir = normalize(lookup_dir + tangent * offset.x + bitangent * offset.y);
-				float stored_depth = texture(CUBEMAP(shadow_map_idx), tap_dir).r;
+				float stored_depth = sample_texture(CUBEMAP(shadow_map_idx), tap_dir).r;
 				visibility += current_depth - bias > stored_depth ? 0.0 : 1.0;
 			}
 
@@ -529,7 +529,7 @@ function scene_lights.GetPointShadowGLSL(data_block)
 
 			float3 light_pos = ]] .. data_block .. [[.shadows.point_shadow_positions[shadow_slot].xyz;
 			float far_plane = ]] .. data_block .. [[.shadows.point_shadow_positions[shadow_slot].w;
-			float face_size = float(textureSize(CUBEMAP(shadow_map_idx), 0).x);
+			float face_size = float(texture_size(CUBEMAP(shadow_map_idx), 0).x);
 			float texel_world_size = far_plane / max(face_size, 1.0);
 			float normal_bias = max(texel_world_size * 2.0, 0.01);
 			float bias_val = normal_bias * max(1.0 - dot(normal, light_dir), 0.2);

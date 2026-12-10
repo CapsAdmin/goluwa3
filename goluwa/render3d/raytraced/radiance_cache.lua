@@ -292,9 +292,9 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 
 		// lobe 0 is the diffuse estimate, above it the specular one is also stopped by how far apart the reflection directions are
 		float4 radiance_cache_screen_sample_texture(int screen_tex, float2 uv, float3 N, float view_depth, float lobe) {
-			int2 size = textureSize(TEXTURE(screen_tex), 0);
+			int2 size = texture_size(TEXTURE(screen_tex), 0);
 
-			if (size == int2(]] .. block_name .. [[.render_size)) return texelFetch(TEXTURE(screen_tex), int2(uv * float2(size)), 0);
+			if (size == int2(]] .. block_name .. [[.render_size)) return fetch_texel(TEXTURE(screen_tex), int2(uv * float2(size)), 0);
 
 			// the gi texels stand for their centres in the unjittered image
 			float2 position = (uv - ]] .. block_name .. [[.jitter / ]] .. block_name .. [[.render_size) * float2(size) - 0.5;
@@ -329,14 +329,14 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 
 						if (spatial <= 0.0) continue;
 
-						float4 geometry = texelFetch(TEXTURE(]] .. block_name .. [[.gi_screen_geometry_tex), texel, 0);
+						float4 geometry = fetch_texel(TEXTURE(]] .. block_name .. [[.gi_screen_geometry_tex), texel, 0);
 						float3 q_n = mat3(]] .. block_name .. [[.view) * geometry.xyz;
 						float3 Q = (ray + ray_x * offset.x + ray_y * offset.y) * geometry.w;
 						float w = edge_two_sided_plane_weight(n, P, q_n, Q, plane_tolerance) * edge_normal_weight(n, q_n, 16.0);
 
 						if (lobe > 0.0) w *= pow(max(dot(R, reflect(normalize(Q), q_n)), 0.0), lobe);
 
-						float4 value = texelFetch(TEXTURE(screen_tex), texel, 0);
+						float4 value = fetch_texel(TEXTURE(screen_tex), texel, 0);
 
 						if (w > best_weight) {
 							best_weight = w;
@@ -362,8 +362,8 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 			float4 reflection = float4(0.0);
 
 			if (]] .. block_name .. [[.gi_screen_reflection_tex >= 0 && perceptual_roughness < limit) {
-				int2 size = textureSize(TEXTURE(]] .. block_name .. [[.gi_screen_reflection_tex), 0);
-				reflection = texelFetch(TEXTURE(]] .. block_name .. [[.gi_screen_reflection_tex), min(int2(uv * float2(size)), size - 1), 0);
+				int2 size = texture_size(TEXTURE(]] .. block_name .. [[.gi_screen_reflection_tex), 0);
+				reflection = fetch_texel(TEXTURE(]] .. block_name .. [[.gi_screen_reflection_tex), min(int2(uv * float2(size)), size - 1), 0);
 
 				if (reflection.a > 1e-4 && perceptual_roughness < 0.75 * limit) return float4(reflection.rgb / reflection.a, 1.0);
 			}
@@ -807,7 +807,7 @@ function radiance_cache.GetRayDirectionGLSL()
 		#define RADIANCE_CACHE_AIM_SHARE ]] .. string.format("%.3f", aim_share:Get()) .. [[
 
 		#ifndef RADIANCE_CACHE_GUIDE_FETCH
-		#define RADIANCE_CACHE_GUIDE_FETCH(texel) texelFetch(TEXTURE(radiance_cache_data.radiance_cache_guide_tex), texel, 0)
+		#define RADIANCE_CACHE_GUIDE_FETCH(texel) fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_guide_tex), texel, 0)
 		#endif
 
 		float3 radiance_cache_fibonacci(uint index, uint count, float4 q) {
@@ -1016,7 +1016,7 @@ function radiance_cache.GetCommonGLSL()
 		}
 
 		float4 radiance_cache_probe_data(int3 slot, int c) {
-			return texelFetch(TEXTURE(radiance_cache_data.radiance_cache_probe_data_tex), radiance_cache_tile(slot, c), 0);
+			return fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_probe_data_tex), radiance_cache_tile(slot, c), 0);
 		}
 
 		bool radiance_cache_probe_is_current(float4 data, int3 world) {
@@ -1065,9 +1065,9 @@ function radiance_cache.GetCommonGLSL()
 					float3 kernel = lerp(1.0 - alpha, alpha, float3(offset));
 					float w = kernel.x * kernel.y * kernel.z;
 					int2 tile = radiance_cache_tile(slot, c);
-					float3 emitters = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 2), 0).rgb;
-					local += (texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).rgb + emitters) * w;
-					total += (texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).rgb + emitters) * w;
+					float3 emitters = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 2), 0).rgb;
+					local += (fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).rgb + emitters) * w;
+					total += (fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).rgb + emitters) * w;
 				}
 
 				return clamp(local / max(total, float3(1e-6)), 0.0, 1.0);
@@ -1097,11 +1097,7 @@ function radiance_cache.GetCommonGLSL()
 		float3 radiance_cache_sky(float3 dir) {
 			if (radiance_cache_data.radiance_cache_env_tex < 0) return float3(0.0);
 
-			float4 stored = textureLod(
-				TEXTURE(radiance_cache_data.radiance_cache_env_tex),
-				dir_to_equirect_uv(correct_environment_lookup_dir(dir)),
-				1.0
-			);
+			float4 stored = TEXTURE(radiance_cache_data.radiance_cache_env_tex).SampleLevel(dir_to_equirect_uv(correct_environment_lookup_dir(dir)), 1.0);
 			return stored.rgb * stored.a * radiance_cache_data.radiance_cache_sky_intensity;
 		}
 
@@ -1206,11 +1202,7 @@ function radiance_cache.GetCommonGLSL()
 
 			float3 probe_to_point = biased - probe_pos;
 			float dist = length(probe_to_point);
-			float2 moments = textureLod(
-				TEXTURE(radiance_cache_data.radiance_cache_distance_tex),
-				radiance_cache_atlas_uv(slot, c, probe_to_point / max(dist, 1e-4), RADIANCE_CACHE_DISTANCE_TEXELS),
-				0.0
-			).rg;
+			float2 moments = TEXTURE(radiance_cache_data.radiance_cache_distance_tex).SampleLevel(radiance_cache_atlas_uv(slot, c, probe_to_point / max(dist, 1e-4), RADIANCE_CACHE_DISTANCE_TEXELS), 0.0).rg;
 			float chebyshev = 1.0;
 
 			if (dist > moments.x) {
@@ -1302,8 +1294,8 @@ function radiance_cache.GetCommonGLSL()
 				// a probe in air the point's air does not connect to is not hidden behind something, it is elsewhere
 				if (grid_reference && air_grid_unreachable_from(grid_air, grid_air_distance, probe_position * spacing)) continue;
 
-				float4 irradiance = textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, L, RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0);
-				float4 irradiance2 = textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, L2, RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0);
+				float4 irradiance = TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex).SampleLevel(radiance_cache_atlas_uv(slot, c, L, RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0);
+				float4 irradiance2 = TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex).SampleLevel(radiance_cache_atlas_uv(slot, c, L2, RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0);
 				bool trace = radiance_cache_probe_needs_trace(w, luminance(irradiance.rgb), sum, visibility_min_weight) || radiance_cache_probe_needs_trace(w, luminance(irradiance2.rgb), sum, visibility_min_weight);
 
 				float hit_fraction = 2.0;
@@ -1541,11 +1533,7 @@ function radiance_cache.GetMediumGLSL()
 
 				float3 probe_to_point = P - probe_pos;
 				float dist = length(probe_to_point);
-				float2 moments = textureLod(
-					TEXTURE(radiance_cache_data.radiance_cache_distance_tex),
-					radiance_cache_atlas_uv(slot, c, probe_to_point / max(dist, 1e-4), RADIANCE_CACHE_DISTANCE_TEXELS),
-					0.0
-				).rg;
+				float2 moments = TEXTURE(radiance_cache_data.radiance_cache_distance_tex).SampleLevel(radiance_cache_atlas_uv(slot, c, probe_to_point / max(dist, 1e-4), RADIANCE_CACHE_DISTANCE_TEXELS), 0.0).rg;
 				float chebyshev = 1.0;
 
 				if (dist > moments.x) {
@@ -1566,8 +1554,8 @@ function radiance_cache.GetMediumGLSL()
 
 				int2 tile = radiance_cache_tile(slot, c);
 				float4 lit = float4(
-					PI * texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).rgb,
-					textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, float3(0.0, 1.0, 0.0), RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0).a
+					PI * fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).rgb,
+					TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex).SampleLevel(radiance_cache_atlas_uv(slot, c, float3(0.0, 1.0, 0.0), RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0).a
 				);
 				bool trace = w >= RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT || w * luminance(lit.rgb) > RADIANCE_CACHE_VISIBILITY_MIN_SHARE * luminance(sum.rgb);
 
@@ -1578,12 +1566,12 @@ function radiance_cache.GetMediumGLSL()
 				}
 
 				sum += lit * w;
-				local += PI * texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).rgb * w;
-				float4 emitter_texel = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 2), 0);
+				local += PI * fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).rgb * w;
+				float4 emitter_texel = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 2), 0);
 				emitters += PI * emitter_texel.rgb * w;
 				emitters_toward += float3(
-					texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).a,
-					texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).a,
+					fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).a,
+					fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).a,
 					emitter_texel.a
 				) * luminance(emitter_texel.rgb) * w;
 				weight += w;
@@ -1963,8 +1951,8 @@ radiance_cache.SCENE_FLAGS_GLSL = radiance_cache.ALPHA_TEST and
 local raygen_glsl = [[
 ]] .. radiance_cache.SCENE_FLAGS_GLSL .. radiance_cache.GetDefinesGLSL() .. [[
 
-layout(set = 0, binding = 4) uniform sampler2D guide;
-#define RADIANCE_CACHE_GUIDE_FETCH(texel) texelFetch(guide, texel, 0)
+[vk::binding(4, 0)] Sampler2D guide;
+#define RADIANCE_CACHE_GUIDE_FETCH(texel) fetch_texel(guide, texel, 0)
 ]] .. radiance_cache.GetRayDirectionGLSL() .. payload_glsl .. scene_hit.GetGLSL(10) .. ray_materials.GetMaterialDeclarationsGLSL(9) .. scene_emitters.GetDeclarationGLSL(6) .. scene_emitters.GetGLSL() .. [[
 struct Params
 {
@@ -1984,7 +1972,7 @@ struct Params
 [vk::binding(0, 0)] ConstantBuffer<Params, Std140DataLayout> params;
 [vk::binding(1, 0)] RWStructuredBuffer<uint4, Std430DataLayout> hits;
 layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
-layout(set = 0, binding = 3) uniform sampler2D probe_data;
+[vk::binding(3, 0)] Sampler2D probe_data;
 static Payload payload;
 
 void radiance_cache_trace(uint flags, float3 origin, float t_min, float3 dir, float t_max) {
@@ -2014,7 +2002,7 @@ void main()
     int3 slot = int3(probe % n.x, (probe / n.x) % n.y, probe / (n.x * n.y));
     int3 world = base + RADIANCE_CACHE_WRAP(slot - RADIANCE_CACHE_WRAP(base, n), n);
     int2 tile = int2(probe % (RADIANCE_CACHE_P * RADIANCE_CACHE_P), probe / (RADIANCE_CACHE_P * RADIANCE_CACHE_P) + RADIANCE_CACHE_P * c);
-    float4 data = texelFetch(probe_data, tile, 0);
+    float4 data = fetch_texel(probe_data, tile, 0);
     bool current = data.w >= 1.0 && int3(round(data.xyz)) == world;
 
     if (radiance_cache_probe_idle(data.w, current && (params.reset_mask & (1 << c)) == 0, probe, c, params.frame)) return;
@@ -2090,7 +2078,7 @@ void main(inout Payload payload, BuiltInTriangleIntersectionAttributes attribute
 
 local function build_anyhit_glsl()
 	return [[
-layout(set = 1, binding = 0) uniform sampler2D textures[]] .. render.GetBindlessDescriptorCapacities().textures .. [[];
+[vk::binding(0, 1)] Sampler2D textures[]] .. render.GetBindlessDescriptorCapacities().textures .. [[];
 #define TEXTURE(idx) textures[NonUniformResourceIndex(max(idx, 0))]
 ]] .. payload_glsl .. scene_hit.GetGLSL(10) .. ray_materials.GetMaterialDeclarationsGLSL(9) .. ray_materials.GetAlphaTestGLSL() .. medium_common.GetGLSL() .. [[
 

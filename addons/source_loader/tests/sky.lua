@@ -54,7 +54,7 @@ T.Test3D("source 1 skybox faces join without seams above the horizon", function(
 				}
 
 				float3 dir = normalize(uv.y < 0.5 ? a : b);
-				return float4(textureLod(CUBEMAP(edge_samples.cube), dir, 0.0).rgb, 1.0);
+				return float4(CUBEMAP(edge_samples.cube).SampleLevel(dir, 0.0).rgb, 1.0);
 			}
 		]]
 		):format(EDGE_SAMPLES * 8, EDGE_SAMPLES, EDGE_SAMPLES, EDGE_SAMPLES),

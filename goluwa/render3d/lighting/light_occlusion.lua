@@ -872,9 +872,9 @@ end
 function light_occlusion.GetDeclarationGLSL(binding, set)
 	return (
 		[[
-		layout(set = %d, binding = %d) uniform sampler2DArray light_oct_map;
+		[vk::binding(%d, %d)] Sampler2DArray light_oct_map;
 	]]
-	):format(set or 0, binding)
+	):format(binding, set or 0)
 end
 
 local map_sampler
@@ -984,13 +984,13 @@ function light_occlusion.GetSamplingGLSL(data_block)
 			float3 uv = float3(oct_encode(to_pos / max(dist, 1e-5)) * 0.5 + 0.5, float(slot));
 			float bleed = ]] .. data_block .. [[.bvh_oct_bleed_reduction;
 
-			if (source_radius <= 0.0 || dist <= source_radius || ]] .. data_block .. [[.bvh_oct_soft == 0) return light_oct_chebyshev(textureLod(light_oct_map, uv, 0.0).rg, dist, bleed);
+			if (source_radius <= 0.0 || dist <= source_radius || ]] .. data_block .. [[.bvh_oct_soft == 0) return light_oct_chebyshev(light_oct_map.SampleLevel(uv, 0.0).rg, dist, bleed);
 
 			float map_size = float(]] .. data_block .. [[.bvh_oct_size);
-			float max_lod = float(textureQueryLevels(light_oct_map) - 1);
+			float max_lod = float(texture_levels(light_oct_map) - 1);
 			float search = 3.0 * source_radius / dist;
-			float sharp = light_oct_chebyshev(textureLod(light_oct_map, uv, 0.0).rg, dist, bleed);
-			float coarse = light_oct_chebyshev(textureLod(light_oct_map, uv, clamp(log2(2.0 * search * map_size / 3.5449077), 0.0, max_lod)).rg, dist, 0.0);
+			float sharp = light_oct_chebyshev(light_oct_map.SampleLevel(uv, 0.0).rg, dist, bleed);
+			float coarse = light_oct_chebyshev(light_oct_map.SampleLevel(uv, clamp(log2(2.0 * search * map_size / 3.5449077), 0.0, max_lod)).rg, dist, 0.0);
 
 			if (sharp >= 0.99 && coarse >= 0.99) return 1.0;
 
@@ -1008,7 +1008,7 @@ function light_occlusion.GetSamplingGLSL(data_block)
 
 			for (int k = 0; k < LIGHT_OCCL_TAPS; k++) {
 				float2 tap = light_oct_wrap(uv.xy + LIGHT_OCCL_TAP_OFFSETS[k] * search / angle_per_uv);
-				float mean = textureLod(light_oct_map, float3(tap, uv.z), search_lod).r;
+				float mean = light_oct_map.SampleLevel(float3(tap, uv.z), search_lod).r;
 
 				if (mean > 0.0 && mean * (1.0 + ]] .. data_block .. [[.bvh_oct_bias) < light_oct_receiver_depth(tap, to_pos, normal, dist)) {
 					blocker_sum += 1.0 / max(mean, 0.05);
@@ -1025,7 +1025,7 @@ function light_occlusion.GetSamplingGLSL(data_block)
 
 			for (int k = 0; k < LIGHT_OCCL_TAPS; k++) {
 				float2 tap = light_oct_wrap(uv.xy + LIGHT_OCCL_TAP_OFFSETS[k] * penumbra / angle_per_uv);
-				visibility += light_oct_chebyshev(textureLod(light_oct_map, float3(tap, uv.z), lod).rg, light_oct_receiver_depth(tap, to_pos, normal, dist), tap_bleed);
+				visibility += light_oct_chebyshev(light_oct_map.SampleLevel(float3(tap, uv.z), lod).rg, light_oct_receiver_depth(tap, to_pos, normal, dist), tap_bleed);
 			}
 
 			return visibility / float(LIGHT_OCCL_TAPS);

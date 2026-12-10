@@ -137,7 +137,7 @@ function froxel_media_light.GetGLSL(block)
 
 			if (@B.visibility_tex < 0 || !froxel_media_light_coords(world_pos, uv0, uv1, t)) return -1.0;
 
-			float2 v = lerp(textureLod(TEXTURE(@B.visibility_tex), uv0, 0.0).rg, textureLod(TEXTURE(@B.visibility_tex), uv1, 0.0).rg, t);
+			float2 v = lerp(TEXTURE(@B.visibility_tex).SampleLevel(uv0, 0.0).rg, TEXTURE(@B.visibility_tex).SampleLevel(uv1, 0.0).rg, t);
 			return v.y > 0.5 ? v.x / v.y : -1.0;
 		}
 
@@ -160,11 +160,11 @@ function froxel_media_light.GetGLSL(block)
 			float2 uv1 = float2(z1 * n + c.x, c.y) / size;
 			float t = clamp(c.z - 0.5 - z0, 0.0, 1.0);
 			// stored times how open each cell is (outside the scene's surfaces), its alpha
-			float4 field = lerp(textureLod(TEXTURE(@B.spread_tex), uv0, 0.0), textureLod(TEXTURE(@B.spread_tex), uv1, 0.0), t);
+			float4 field = lerp(TEXTURE(@B.spread_tex).SampleLevel(uv0, 0.0), TEXTURE(@B.spread_tex).SampleLevel(uv1, 0.0), t);
 
 			if (!(field.a > 1e-3)) return float3(0.0);
 
-			toward = lerp(textureLod(TEXTURE(@B.spread_toward_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.spread_toward_tex), uv1, 0.0).xyz, t) / field.a;
+			toward = lerp(TEXTURE(@B.spread_toward_tex).SampleLevel(uv0, 0.0).xyz, TEXTURE(@B.spread_toward_tex).SampleLevel(uv1, 0.0).xyz, t) / field.a;
 			return field.rgb / field.a;
 		}
 
@@ -190,17 +190,17 @@ function froxel_media_light.GetGLSL(block)
 
 			if (@B.incident_tex < 0 || !froxel_media_light_coords(world_pos, uv0, uv1, t)) return float3(0.0);
 
-			float valid = lerp(textureLod(TEXTURE(@B.visibility_tex), uv0, 0.0).g, textureLod(TEXTURE(@B.visibility_tex), uv1, 0.0).g, t);
+			float valid = lerp(TEXTURE(@B.visibility_tex).SampleLevel(uv0, 0.0).g, TEXTURE(@B.visibility_tex).SampleLevel(uv1, 0.0).g, t);
 
 			if (!(valid > 0.5)) return float3(0.0);
 
-			float3 light = lerp(textureLod(TEXTURE(@B.incident_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.incident_tex), uv1, 0.0).rgb, t) / valid;
+			float3 light = lerp(TEXTURE(@B.incident_tex).SampleLevel(uv0, 0.0).rgb, TEXTURE(@B.incident_tex).SampleLevel(uv1, 0.0).rgb, t) / valid;
 
-			float3 summed = lerp(textureLod(TEXTURE(@B.direction_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.direction_tex), uv1, 0.0).xyz, t) / valid;
+			float3 summed = lerp(TEXTURE(@B.direction_tex).SampleLevel(uv0, 0.0).xyz, TEXTURE(@B.direction_tex).SampleLevel(uv1, 0.0).xyz, t) / valid;
 
 			if (local_lights) {
 				float3 spread_toward;
-				light += lerp(textureLod(TEXTURE(@B.local_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.local_tex), uv1, 0.0).rgb, t) / valid + froxel_multiple_scattering(world_pos, spread_toward);
+				light += lerp(TEXTURE(@B.local_tex).SampleLevel(uv0, 0.0).rgb, TEXTURE(@B.local_tex).SampleLevel(uv1, 0.0).rgb, t) / valid + froxel_multiple_scattering(world_pos, spread_toward);
 				summed += spread_toward;
 			}
 			float length_summed = length(summed);

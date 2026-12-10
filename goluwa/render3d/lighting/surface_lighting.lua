@@ -316,7 +316,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 			float get_ray_shadow_visibility(int i, int type, lights_t light, float3 P, float3 N, float3 L, bool leave_body) {
 				float4 clip = ]] .. block_name .. [[.projection * (]] .. block_name .. [[.view * float4(P, 1.0));
 				int2 pixel = int2(floor((clip.xy / clip.w * 0.5 + 0.5) * ]] .. block_name .. [[.render_size));
-				int2 noise_size = textureSize(TEXTURE(]] .. block_name .. [[.ray_shadow_noise_tex), 0);
+				int2 noise_size = texture_size(TEXTURE(]] .. block_name .. [[.ray_shadow_noise_tex), 0);
 				uint3 tile_hash = pcg3d(uint3(uint2(pixel / noise_size), 0x9E3779B9u));
 				float2 noise = blue_noise_r2(blue_noise_texel(TEXTURE(]] .. block_name .. [[.ray_shadow_noise_tex), pixel).rg + float2(pcg_unorm(tile_hash.x), pcg_unorm(tile_hash.y)), float(]] .. block_name .. [[.ray_shadow_frame % 64));
 				float3 side = dot(N, L) < 0.0 || leave_body ? -N : N;
@@ -383,7 +383,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 			float get_ray_shadow_factor(int i, int type, lights_t light, float3 P, float3 N, float3 L, bool leave_body) {
 				if (ray_shadow_pixel.x < 0 || ]] .. block_name .. [[.ray_shadow_tex < 0) return get_ray_shadow_visibility(i, type, light, P, N, L, leave_body);
 
-				float4 filtered = texelFetch(TEXTURE(]] .. block_name .. [[.ray_shadow_tex), ray_shadow_pixel, 0);
+				float4 filtered = fetch_texel(TEXTURE(]] .. block_name .. [[.ray_shadow_tex), ray_shadow_pixel, 0);
 				return type == 0 ? filtered.r : filtered.g;
 			}
 			]] or
@@ -543,7 +543,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 		{
 			float3 diffuse = float3(0.0);
 			specular = float3(0.0);
-			float4 direct_lut = texture(TEXTURE(]] .. block_name .. [[.brdf_lut_tex), float2(s.NdotV, s.perceptual_roughness));
+			float4 direct_lut = sample_texture(TEXTURE(]] .. block_name .. [[.brdf_lut_tex), float2(s.NdotV, s.perceptual_roughness));
 			float2 direct_env_brdf = direct_lut.rg;
 			float3 energy_compensation = GGXEnergyCompensation(s.F0, direct_env_brdf);
 			float3 diffuse_view = max(1.0 - (s.F0 * direct_env_brdf.x + F90(s.F0) * direct_env_brdf.y) * energy_compensation, float3(0.0)) * (1.0 - s.metallic);
@@ -709,7 +709,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				float3 F = F_Surface(s.F0, 0.04 * s.specular, s.metallic, LoH);
 
 				float3 Fr = (D * V_func) * F * energy_compensation;
-				float3 Fd = Fd_EON(s.albedo, s.diffuse_roughness, NoL, s.NdotV, dot(L, s.V)) * diffuse_view * GGXDiffuseCoupling(s.F0, texture(TEXTURE(]] .. block_name .. [[.brdf_lut_tex), float2(NoL, s.perceptual_roughness)).rg, direct_lut.ba);
+				float3 Fd = Fd_EON(s.albedo, s.diffuse_roughness, NoL, s.NdotV, dot(L, s.V)) * diffuse_view * GGXDiffuseCoupling(s.F0, sample_texture(TEXTURE(]] .. block_name .. [[.brdf_lut_tex), float2(NoL, s.perceptual_roughness)).rg, direct_lut.ba);
 
 				float diffuse_weight = 1.0;
 				]] .. surface_features.GetDirectLayerGLSL() .. [[

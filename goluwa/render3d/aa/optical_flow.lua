@@ -135,7 +135,7 @@ local LUMA_SHADER = [[
 
 		if (any((p >= int2(compute.display_width, compute.display_height)))) return;
 
-		float3 c = texelFetch(TEXTURE(compute.scene_tex), p, 0).rgb;
+		float3 c = fetch_texel(TEXTURE(compute.scene_tex), p, 0).rgb;
 		luma[p] = uint4(uint(clamp(dot(c, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0) * 255.0));
 	}
 ]]

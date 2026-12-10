@@ -137,8 +137,8 @@ return RenderPass.RegisterPass{
 			void main() {
 				if (!pass_init()) return;
 				int2 pixel = pass_pixel;
-				float4 current = texelFetch(TEXTURE(ssaa_data.source_tex), pixel, 0);
-				float3 history = texelFetch(TEXTURE(ssaa_data.history_tex), pixel, 0).rgb;
+				float4 current = fetch_texel(TEXTURE(ssaa_data.source_tex), pixel, 0);
+				float3 history = fetch_texel(TEXTURE(ssaa_data.history_tex), pixel, 0).rgb;
 
 				if (ssaa_data.weight >= 1.0) {
 					set_color(current);

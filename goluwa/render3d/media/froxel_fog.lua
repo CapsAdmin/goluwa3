@@ -266,8 +266,8 @@ function froxel_fog.GetPointGLSL(block)
 	return screen_reconstruct.GetViewDepthGLSL(block) .. [[
 
 		float froxel_point(int3 id, float2 uv, float depth, out bool covered) {
-			float surface_depth = texelFetch(tile_depth, id.xy, 0).r;
-			float air_distance = ]] .. block .. [[.water_distance_tex != -1 ? textureLod(TEXTURE(]] .. block .. [[.water_distance_tex), uv, 0.0).b : -1.0;
+			float surface_depth = fetch_texel(tile_depth, id.xy, 0).r;
+			float air_distance = ]] .. block .. [[.water_distance_tex != -1 ? TEXTURE(]] .. block .. [[.water_distance_tex).SampleLevel(uv, 0.0).b : -1.0;
 
 			if (air_distance >= 0.0) surface_depth = min(surface_depth, air_distance / length(get_view_dir(uv)));
 
@@ -284,7 +284,7 @@ function froxel_fog.GetGLSL(block)
 			float z = clamp(s - 0.5, 0.5, FROXEL_SLICES - 0.5);
 			float front_z = z / (2.0 * FROXEL_SLICES);
 			float back_z = (FROXEL_SLICES + z) / (2.0 * FROXEL_SLICES);
-			float2 size = float2(textureSize(froxel_volume, 0).xy);
+			float2 size = float2(texture_size(froxel_volume, 0).xy);
 			float2 p = uv * size - 0.5;
 			float2 base = floor(p);
 			float2 f = p - base;
@@ -295,11 +295,11 @@ function froxel_fog.GetGLSL(block)
 			for (int i = 0; i < 4; i++) {
 				float2 corner = float2(i & 1, i >> 1);
 				float2 column = (clamp(base + corner, float2(0.0), size - 1.0) + 0.5) / size;
-				float4 f_sample = textureLod(froxel_volume, float3(column, front_z), 0.0);
+				float4 f_sample = froxel_volume.SampleLevel(float3(column, front_z), 0.0);
 				float2 w2 = lerp(1.0 - f, f, corner);
 				float weight = w2.x * w2.y * f_sample.a;
 				front += f_sample * weight;
-				back += textureLod(froxel_volume, float3(column, back_z), 0.0) * weight;
+				back += froxel_volume.SampleLevel(float3(column, back_z), 0.0) * weight;
 				total += weight;
 			}
 
@@ -307,8 +307,8 @@ function froxel_fog.GetGLSL(block)
 				front /= total;
 				back /= total;
 			} else {
-				front = textureLod(froxel_volume, float3(uv, front_z), 0.0);
-				back = textureLod(froxel_volume, float3(uv, back_z), 0.0);
+				front = froxel_volume.SampleLevel(float3(uv, front_z), 0.0);
+				back = froxel_volume.SampleLevel(float3(uv, back_z), 0.0);
 			}
 		}
 
@@ -347,7 +347,7 @@ froxel_fog.BSPLINE_GLSL = [[
 		float2 s1 = w2 + w3;
 		float2 t0 = origin + clamp(base - 0.5 + w1 / s0, float2(0.5), rect_size - 0.5);
 		float2 t1 = origin + clamp(base + 1.5 + w3 / s1, float2(0.5), rect_size - 0.5);
-		return textureLod(TEXTURE(tex), float2(t0.x, t0.y) / atlas_size, 0.0) * s0.x * s0.y + textureLod(TEXTURE(tex), float2(t1.x, t0.y) / atlas_size, 0.0) * s1.x * s0.y + textureLod(TEXTURE(tex), float2(t0.x, t1.y) / atlas_size, 0.0) * s0.x * s1.y + textureLod(TEXTURE(tex), float2(t1.x, t1.y) / atlas_size, 0.0) * s1.x * s1.y;
+		return TEXTURE(tex).SampleLevel(float2(t0.x, t0.y) / atlas_size, 0.0) * s0.x * s0.y + TEXTURE(tex).SampleLevel(float2(t1.x, t0.y) / atlas_size, 0.0) * s1.x * s0.y + TEXTURE(tex).SampleLevel(float2(t0.x, t1.y) / atlas_size, 0.0) * s0.x * s1.y + TEXTURE(tex).SampleLevel(float2(t1.x, t1.y) / atlas_size, 0.0) * s1.x * s1.y;
 	}
 ]]
 froxel_fog.halo_block = {{"halo_tex", "int"}, {"droplet_tex", "int"}, {"halo_size", "vec2"}}

@@ -44,9 +44,9 @@ function gpu_culling.Initialize()
 
 				if (any((pos >= dst_size))) return;
 
-				int2 src_size = textureSize(source_depth_tex, 0);
+				int2 src_size = texture_size(source_depth_tex, 0);
 				if (any((pos >= src_size))) return;
-				out_hiz[pos] = float4(texelFetch(source_depth_tex, pos, 0).r, 0.0, 0.0, 1.0);
+				out_hiz[pos] = float4(fetch_texel(source_depth_tex, pos, 0).r, 0.0, 0.0, 1.0);
 			}
 		]],
 		}

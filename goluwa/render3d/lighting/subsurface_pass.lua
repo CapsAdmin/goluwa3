@@ -34,15 +34,15 @@ local function get_shader(direction, combine)
 
 		void main() {
 			int2 pos = get_screen_pos();
-			int2 size = textureSize(TEXTURE(sss_data.source_tex), 0);
+			int2 size = texture_size(TEXTURE(sss_data.source_tex), 0);
 
 			if (!is_screen_pos_in_bounds(pos, size)) return;
 
-			float4 center = texelFetch(TEXTURE(sss_data.source_tex), pos, 0);
+			float4 center = fetch_texel(TEXTURE(sss_data.source_tex), pos, 0);
 			]] .. (
 			combine and
 			[[
-			float4 original = texelFetch(TEXTURE(sss_data.diffuse_tex), pos, 0);
+			float4 original = fetch_texel(TEXTURE(sss_data.diffuse_tex), pos, 0);
 			if (original.a <= 0.0) return;
 			]] or
 			[[
@@ -90,7 +90,7 @@ local function get_shader(direction, combine)
 
 						if (any((p < int2(0))) || any((p >= size))) continue;
 
-						float4 tap = texelFetch(TEXTURE(sss_data.source_tex), p, 0);
+						float4 tap = fetch_texel(TEXTURE(sss_data.source_tex), p, 0);
 
 						if (tap.a <= 0.0 || abs(get_view_depth(gbuffer_depth(p)) - view_depth) >= allowed) continue;
 

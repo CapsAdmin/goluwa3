@@ -133,7 +133,7 @@ local screen_shadow_glsl = [[
 				float2 p1 = h1.xy * k1 * 0.5 + 0.5;
 				float q0 = start_vs.z * k0;
 				float q1 = end_vs.z * k1;
-				int2 depth_size = textureSize(TEXTURE(lighting_data.depth_tex), 0);
+				int2 depth_size = texture_size(TEXTURE(lighting_data.depth_tex), 0);
 				float2 delta_px = (p1 - p0) * float2(depth_size);
 				int steps = clamp(int(max(abs(delta_px.x), abs(delta_px.y)) / ]] .. string.format("%.2f", SCREEN_SHADOW_STRIDE) .. [[), 2, lighting_data.screen_shadow_steps);
 				float dt = 1.0 / float(steps);
@@ -151,7 +151,7 @@ local screen_shadow_glsl = [[
 
 					if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
 
-					float depth = texelFetch(TEXTURE(lighting_data.depth_tex), min(int2(uv * float2(depth_size)), depth_size - 1), 0).r;
+					float depth = fetch_texel(TEXTURE(lighting_data.depth_tex), min(int2(uv * float2(depth_size)), depth_size - 1), 0).r;
 
 					if (depth <= 0.0) continue;
 
@@ -369,8 +369,8 @@ return RenderPass.RegisterPass{
 				surface.world_pos = world_pos;
 				surface.V = V;
 				surface.N = N;
-				surface.geometric_N = get_geometric_normal(int2(in_uv * float2(textureSize(TEXTURE(lighting_data.depth_tex), 0))), world_pos, depth, V);
-				surface.vertex_N = normalize(gbuffer_geometric_normal(int2(in_uv * float2(textureSize(TEXTURE(lighting_data.depth_tex), 0)))));
+				surface.geometric_N = get_geometric_normal(int2(in_uv * float2(texture_size(TEXTURE(lighting_data.depth_tex), 0))), world_pos, depth, V);
+				surface.vertex_N = normalize(gbuffer_geometric_normal(int2(in_uv * float2(texture_size(TEXTURE(lighting_data.depth_tex), 0)))));
 				decode_surface_features(surface, in_uv, size);
 				finish_surface_features(surface);
 				float3 direct_specular;
@@ -428,7 +428,7 @@ return RenderPass.RegisterPass{
 
 			void set_color(float4 value) {
 				if (lighting_data.gi_overlay_tex >= 0) {
-					float4 overlay = texture(TEXTURE(lighting_data.gi_overlay_tex), in_uv);
+					float4 overlay = sample_texture(TEXTURE(lighting_data.gi_overlay_tex), in_uv);
 					value.rgb = lerp(value.rgb, overlay.rgb, overlay.a);
 				}
 
@@ -482,7 +482,7 @@ return RenderPass.RegisterPass{
 
 			float4 get_ambient_occlusion(float2 uv) {
 				if (lighting_data.ambient_occlusion_tex < 0) return float4(0.0, 0.0, 0.0, 1.0);
-				return texture(TEXTURE(lighting_data.ambient_occlusion_tex), uv);
+				return sample_texture(TEXTURE(lighting_data.ambient_occlusion_tex), uv);
 			}
 
 			float3 get_sky_dir(float2 uv) {
@@ -520,7 +520,7 @@ return RenderPass.RegisterPass{
 			]] .. surface_features.GetDecodeFunctionGLSL() .. [[
 
 			float get_thin_feature(float view_depth, float3 N) {
-				int2 size = textureSize(TEXTURE(lighting_data.depth_tex), 0);
+				int2 size = texture_size(TEXTURE(lighting_data.depth_tex), 0);
 				float thin = 0.0;
 
 				for (int axis = 0; axis < 2; axis++) {
@@ -585,7 +585,7 @@ return RenderPass.RegisterPass{
 				reflection *= sky_light;
 				float3 bounce = screen_gi.rgb / get_pre_exposure();
 
-				float4 brdf_lut = texture(TEXTURE(lighting_data.brdf_lut_tex), float2(s.NdotV, s.perceptual_roughness));
+				float4 brdf_lut = sample_texture(TEXTURE(lighting_data.brdf_lut_tex), float2(s.NdotV, s.perceptual_roughness));
 				float2 envBRDF = brdf_lut.rg;
 				float3 specular_albedo = (s.F0 * envBRDF.x + F90(s.F0) * envBRDF.y) * GGXEnergyCompensation(s.F0, envBRDF);
 				float3 kD_ambient = max(1.0 - specular_albedo, float3(0.0)) * (1.0 - s.metallic);
@@ -594,7 +594,7 @@ return RenderPass.RegisterPass{
 				float3 caustic_specular = float3(0.0);
 
 				if (lighting_data.caustics_tex >= 0) {
-					float3 caustic = texelFetch(TEXTURE(lighting_data.caustics_tex), in_pixel, 0).rgb / get_pre_exposure();
+					float3 caustic = fetch_texel(TEXTURE(lighting_data.caustics_tex), in_pixel, 0).rgb / get_pre_exposure();
 
 					if (caustic.r + caustic.g + caustic.b > 0.0) {
 						// photons keep no direction, they shade as light from about the lights whose photons cover the pixel
@@ -602,7 +602,7 @@ return RenderPass.RegisterPass{
 						L = normalize(L + s.N * max(0.1 - dot(s.N, L), 0.0));
 						float NoL = saturate(dot(s.N, L));
 						float3 H = normalize(s.V + L);
-						ambient_diffuse += Fd_EON(s.albedo, s.diffuse_roughness, NoL, s.NdotV, dot(L, s.V)) * kD_ambient * GGXDiffuseCoupling(s.F0, texture(TEXTURE(lighting_data.brdf_lut_tex), float2(NoL, s.perceptual_roughness)).rg, brdf_lut.ba) * caustic;
+						ambient_diffuse += Fd_EON(s.albedo, s.diffuse_roughness, NoL, s.NdotV, dot(L, s.V)) * kD_ambient * GGXDiffuseCoupling(s.F0, sample_texture(TEXTURE(lighting_data.brdf_lut_tex), float2(NoL, s.perceptual_roughness)).rg, brdf_lut.ba) * caustic;
 						caustic_specular = D_GGXAlpha(s.roughness_alpha, saturate(dot(s.N, H))) * V_SmithGGXCorrelated(s.roughness_alpha, s.NdotV, NoL) * F_Surface(s.F0, 0.04 * s.specular, s.metallic, saturate(dot(L, H))) * GGXEnergyCompensation(s.F0, envBRDF) * caustic;
 					}
 				}
@@ -659,7 +659,7 @@ return RenderPass.RegisterPass{
 
 
 				float NdotV = max(dot(N, V), 0.001);
-				float3 geometric_N = get_geometric_normal(int2(in_uv * float2(textureSize(TEXTURE(lighting_data.depth_tex), 0))), world_pos, depth, V);
+				float3 geometric_N = get_geometric_normal(int2(in_uv * float2(texture_size(TEXTURE(lighting_data.depth_tex), 0))), world_pos, depth, V);
 
 				Surface surface;
 				surface.NdotV = NdotV;
@@ -670,9 +670,9 @@ return RenderPass.RegisterPass{
 				decode_surface_features(surface, in_uv, size);
 				finish_surface_features(surface);
 
-				float4 direct_diffuse_term = texelFetch(TEXTURE(lighting_data.direct_diffuse_tex), pos, 0);
+				float4 direct_diffuse_term = fetch_texel(TEXTURE(lighting_data.direct_diffuse_tex), pos, 0);
 				float3 direct_diffuse = direct_diffuse_term.rgb / get_pre_exposure();
-				float3 direct_specular = texelFetch(TEXTURE(lighting_data.direct_specular_tex), pos, 0).rgb / get_pre_exposure();
+				float3 direct_specular = fetch_texel(TEXTURE(lighting_data.direct_specular_tex), pos, 0).rgb / get_pre_exposure();
 				screen_shadow_term = direct_diffuse_term.a;
 				float3 direct = direct_diffuse + direct_specular;
 

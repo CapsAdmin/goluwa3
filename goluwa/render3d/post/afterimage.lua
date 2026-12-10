@@ -262,7 +262,7 @@ afterimage.passes = {
 			static const float MAX_MOTION = ]] .. string.format("%.3f", MAX_MOTION) .. [[;
 		]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. afterimage.GetApplyGLSL() .. screen_reconstruct.GetViewRayFromUVGLSL("afterimage_data") .. [[
 			float3 fetch_retinal(float2 at, float exposure, float pre_exposure) {
-				return max(texture(scene_tex, edge_clamp_uv(at, textureSize(scene_tex, 0))).rgb + texture(glare_tex, edge_clamp_uv(at, textureSize(glare_tex, 0))).rgb / exposure, float3(0.0)) / pre_exposure;
+				return max(sample_texture(scene_tex, edge_clamp_uv(at, texture_size(scene_tex, 0))).rgb + sample_texture(glare_tex, edge_clamp_uv(at, texture_size(glare_tex, 0))).rgb / exposure, float3(0.0)) / pre_exposure;
 			}
 
 			void add_stimulus(float3 retinal, float weight, float half_source, inout float3 brightest, inout float3 source, inout float source_level) {
@@ -281,16 +281,16 @@ afterimage.passes = {
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
 				float2 uv = get_screen_uv(pos, size);
-				float pre_exposure = pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r);
-				float exposure = texture(exposure_tex, float2(0.5)).r / pre_exposure;
-				float adapting_luminance = exp2(texture(exposure_tex, float2(0.5)).b - 3.0);
+				float pre_exposure = pre_exposure_from_exposure(sample_texture(prev_exposure_tex, float2(0.5)).r);
+				float exposure = sample_texture(exposure_tex, float2(0.5)).r / pre_exposure;
+				float adapting_luminance = exp2(sample_texture(exposure_tex, float2(0.5)).b - 3.0);
 				float half_bleach = max(HALF_BLEACH_LUMINANCE, afterimage_data.adaptation_ratio * adapting_luminance);
 				float half_source = max(HALF_SOURCE_LUMINANCE, afterimage_data.adaptation_ratio * adapting_luminance);
-				float depth = texelFetch(TEXTURE(afterimage_data.depth_tex), int2(uv * float2(textureSize(TEXTURE(afterimage_data.depth_tex), 0))), 0).r;
+				float depth = fetch_texel(TEXTURE(afterimage_data.depth_tex), int2(uv * float2(texture_size(TEXTURE(afterimage_data.depth_tex), 0))), 0).r;
 				float2 motion = float2(0.0);
 
 				if (afterimage_data.velocity_tex != -1 && depth > 0.0) {
-					motion = texelFetch(TEXTURE(afterimage_data.velocity_tex), int2(uv * float2(textureSize(TEXTURE(afterimage_data.velocity_tex), 0))), 0).xy;
+					motion = fetch_texel(TEXTURE(afterimage_data.velocity_tex), int2(uv * float2(texture_size(TEXTURE(afterimage_data.velocity_tex), 0))), 0).xy;
 				} else {
 					float4 previous_clip = afterimage_data.prev_projection * mat4(mat3(afterimage_data.prev_view)) * float4(get_view_ray(uv), 1.0);
 
@@ -312,9 +312,9 @@ afterimage.passes = {
 				}
 
 				bool valid = afterimage_data.history_valid != 0;
-				float excitation = valid ? texelFetch(history_excitation_tex, pos, 0).r : 0.0;
-				float3 bleach = valid ? texelFetch(history_bleach_tex, pos, 0).rgb : float3(0.0);
-				float4 source_state = valid ? texelFetch(history_source_tex, pos, 0) : float4(0.0);
+				float excitation = valid ? fetch_texel(history_excitation_tex, pos, 0).r : 0.0;
+				float3 bleach = valid ? fetch_texel(history_bleach_tex, pos, 0).rgb : float3(0.0);
+				float4 source_state = valid ? fetch_texel(history_source_tex, pos, 0) : float4(0.0);
 				float cycle_rate = pow(clamp(excitation, 1e-3, 1.0), afterimage_data.falloff) / (CYCLE_SECONDS * afterimage_data.time_scale) * (1.0 - clamp(source_state.a, 0.0, 1.0));
 				excitation = max(excitation * exp(-afterimage_data.dt * cycle_rate), source_level);
 				float source_rate = pow(clamp(source_state.a, 1e-3, 1.0), afterimage_data.falloff) / afterimage_data.persistence_seconds;
@@ -384,9 +384,9 @@ afterimage.passes = {
 					for (int x = -1; x <= 1; x++) {
 						float weight = float((2 - abs(x)) * (2 - abs(y))) / 16.0;
 						float2 at = edge_clamp_uv(uv + float2(x, y) * ]] .. string.format("%.3f", BLUR_SPACING) .. [[ / float2(size), size);
-						excitation += texture(excitation_tex, at).rgb * weight;
-						bleach += texture(bleach_tex, at).rgb * weight;
-						source += texture(source_tex, at) * weight;
+						excitation += sample_texture(excitation_tex, at).rgb * weight;
+						bleach += sample_texture(bleach_tex, at).rgb * weight;
+						source += sample_texture(source_tex, at) * weight;
 					}
 				}
 

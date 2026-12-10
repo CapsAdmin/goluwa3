@@ -108,7 +108,7 @@ local function pass_filter(iteration)
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				float4 center = texelFetch(TEXTURE(shadow_data.source_tex), pos, 0);
+				float4 center = fetch_texel(TEXTURE(shadow_data.source_tex), pos, 0);
 				float depth = gbuffer_depth(pos);
 
 				if (depth <= 0.0) {
@@ -116,7 +116,7 @@ local function pass_filter(iteration)
 					return;
 				}
 
-				float4 moments = texelFetch(TEXTURE(shadow_data.moments_tex), pos, 0);
+				float4 moments = fetch_texel(TEXTURE(shadow_data.moments_tex), pos, 0);
 				float2 deviation = sqrt(max(moments.zw - center.rg * center.rg, float2(0.0)) / max(moments.x, 1.0));
 				// a few frames of history give no deviation to trust yet
 				float2 tolerance = moments.x < 4.0 ? float2(1e3) : shadow_data.deviations * deviation + 0.02;
@@ -133,7 +133,7 @@ local function pass_filter(iteration)
 
 						if (any((q < int2(0))) || any((q >= size))) continue;
 
-						float4 value = texelFetch(TEXTURE(shadow_data.source_tex), q, 0);
+						float4 value = fetch_texel(TEXTURE(shadow_data.source_tex), q, 0);
 						float w = (x == 0 ? 0.5 : 0.25) * (y == 0 ? 0.5 : 0.25);
 
 						if (q != pos) {
@@ -297,7 +297,7 @@ local passes = {
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				float4 current = texelFetch(TEXTURE(shadow_data.raw_tex), pos, 0);
+				float4 current = fetch_texel(TEXTURE(shadow_data.raw_tex), pos, 0);
 				float2 uv = get_screen_uv(pos, size);
 				float history_length = 0.0;
 				float4 history = current;
@@ -305,7 +305,7 @@ local passes = {
 				float3 N = gbuffer_normal(pos);
 
 				if (shadow_data.history_tex != -1 && shadow_data.velocity_tex != -1 && gbuffer_depth(pos) > 0.0) {
-					float4 motion = texture(TEXTURE(shadow_data.velocity_tex), uv);
+					float4 motion = sample_texture(TEXTURE(shadow_data.velocity_tex), uv);
 					float2 history_pixel = (uv - motion.xy) * float2(size) - 0.5;
 					int2 base = int2(floor(history_pixel));
 					float2 f = history_pixel - float2(base);
@@ -323,13 +323,13 @@ local passes = {
 
 						if (any((texel < int2(0))) || any((texel >= size))) continue;
 
-						float4 moments = texelFetch(TEXTURE(shadow_data.history_moments_tex), texel, 0);
+						float4 moments = fetch_texel(TEXTURE(shadow_data.history_moments_tex), texel, 0);
 
 						if (moments.y <= 0.0 || abs(moments.y - motion.z) > depth_tolerance) continue;
 
-						float4 value = texelFetch(TEXTURE(shadow_data.history_tex), texel, 0);
+						float4 value = fetch_texel(TEXTURE(shadow_data.history_tex), texel, 0);
 						// a pixel on an edge shows one surface or the other as the jitter moves, and averaging both lights a crevice with the light its lip receives
-						float3 history_N = oct_decode(texelFetch(TEXTURE(shadow_data.history_normal_tex), texel, 0).rg);
+						float3 history_N = oct_decode(fetch_texel(TEXTURE(shadow_data.history_normal_tex), texel, 0).rg);
 						float w = (offset.x == 0 ? 1.0 - f.x : f.x) * (offset.y == 0 ? 1.0 - f.y : f.y) * smoothstep(0.8, 0.95, dot(history_N, N));
 						// a pixel without a group's light holds a placeholder visibility of one, averaged in it lights a shadowed surface the jitter or motion puts there
 						float2 wv = w * value.ba;
@@ -355,7 +355,7 @@ local passes = {
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						float4 value = texelFetch(TEXTURE(shadow_data.raw_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0);
+						float4 value = fetch_texel(TEXTURE(shadow_data.raw_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0);
 						mean += value.rg * value.ba;
 						mean_squared += value.rg * value.rg * value.ba;
 						count += value.ba;

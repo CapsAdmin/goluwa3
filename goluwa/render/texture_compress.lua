@@ -951,15 +951,15 @@ do
 
 	for i = 1, MAX_SOURCES - 1 do
 		fetch_cases[i] = string.format(
-			"\t\tif (index == %d) return texelFetch(source_%d, clamp(position, int2(0), textureSize(source_%d, 0) - 1), 0);\n",
+			"\t\tif (index == %d) return fetch_texel(source_%d, clamp(position, int2(0), texture_size(source_%d, 0) - 1), 0);\n",
 			i,
 			i,
 			i
 		)
-		size_cases[i] = string.format("\t\tif (index == %d) return textureSize(source_%d, 0);\n", i, i)
+		size_cases[i] = string.format("\t\tif (index == %d) return texture_size(source_%d, 0);\n", i, i)
 	end
 
-	edit_helpers = "\tfloat4 fetch(int index, int2 position) {\n" .. table.concat(fetch_cases) .. "\t\treturn texelFetch(source_0, clamp(position, int2(0), textureSize(source_0, 0) - 1), 0);\n\t}\n\n" .. "\tint2 source_size(int index) {\n" .. table.concat(size_cases) .. "\t\treturn textureSize(source_0, 0);\n\t}\n\n" .. [[
+	edit_helpers = "\tfloat4 fetch(int index, int2 position) {\n" .. table.concat(fetch_cases) .. "\t\treturn fetch_texel(source_0, clamp(position, int2(0), texture_size(source_0, 0) - 1), 0);\n\t}\n\n" .. "\tint2 source_size(int index) {\n" .. table.concat(size_cases) .. "\t\treturn texture_size(source_0, 0);\n\t}\n\n" .. [[
 	float to_linear(float c) {
 		return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
 	}

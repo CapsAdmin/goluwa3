@@ -216,7 +216,7 @@ function surface_grime.GetGLSL(block_name)
 			float3 f = frac(p);
 			f = f * f * (3.0 - 2.0 * f);
 			float2 uv = mod(i.xy + float2(37.0, 17.0) * i.z, 256.0) + f.xy;
-			float2 slices = textureLod(TEXTURE(BLOCK.grime_noise_tex), (uv + 0.5) / 256.0, 0.0).rg;
+			float2 slices = TEXTURE(BLOCK.grime_noise_tex).SampleLevel((uv + 0.5) / 256.0, 0.0).rg;
 			return lerp(slices.x, slices.y, f.z);
 		}
 
@@ -226,7 +226,7 @@ function surface_grime.GetGLSL(block_name)
 			float3 f = frac(p);
 			f = f * f * (3.0 - 2.0 * f);
 			float2 uv = mod(i.xy + float2(37.0, 17.0) * i.z, 256.0) + f.xy;
-			float4 slices = textureLod(TEXTURE(BLOCK.grime_noise_tex), (uv + 0.5) / 256.0, 0.0);
+			float4 slices = TEXTURE(BLOCK.grime_noise_tex).SampleLevel((uv + 0.5) / 256.0, 0.0);
 			return lerp(slices.xz, slices.yw, f.z);
 		}
 
@@ -248,18 +248,18 @@ function surface_grime.GetGLSL(block_name)
 			float3 dy = ddy(p);
 			float4 d = float4(0.0);
 
-			if (w.x > 0.0) d += textureGrad(TEXTURE(BLOCK.grime_detail_tex), float2(p.z, -p.y), float2(dx.z, -dx.y), float2(dy.z, -dy.y)) * w.x;
+			if (w.x > 0.0) d += TEXTURE(BLOCK.grime_detail_tex).SampleGrad(float2(p.z, -p.y), float2(dx.z, -dx.y), float2(dy.z, -dy.y)) * w.x;
 
-			if (w.y > 0.0) d += textureGrad(TEXTURE(BLOCK.grime_detail_tex), p.xz + 0.37, dx.xz, dy.xz) * w.y;
+			if (w.y > 0.0) d += TEXTURE(BLOCK.grime_detail_tex).SampleGrad(p.xz + 0.37, dx.xz, dy.xz) * w.y;
 
-			if (w.z > 0.0) d += textureGrad(TEXTURE(BLOCK.grime_detail_tex), float2(p.x + 0.61, -p.y), float2(dx.x, -dx.y), float2(dy.x, -dy.y)) * w.z;
+			if (w.z > 0.0) d += TEXTURE(BLOCK.grime_detail_tex).SampleGrad(float2(p.x + 0.61, -p.y), float2(dx.x, -dx.y), float2(dy.x, -dy.y)) * w.z;
 
 			d.y = lerp(d.y, d.x, w.y);
 			// a finer copy on the facing plane breaks up the mask below its texel size, or up close the threshold cuts the
 			// bilinear texel grid into squares; far away it averages out in the mips
 			float3 a = abs(N);
 			float2 fine_uv = a.y > max(a.x, a.z) ? p.xz : float2(a.x > a.z ? p.z : p.x, -p.y);
-			d += (texture(TEXTURE(BLOCK.grime_detail_tex), fine_uv * 7.0 + 0.21) - 0.5) * 0.22;
+			d += (sample_texture(TEXTURE(BLOCK.grime_detail_tex), fine_uv * 7.0 + 0.21) - 0.5) * 0.22;
 			return d;
 		}
 
@@ -274,8 +274,8 @@ function surface_grime.GetGLSL(block_name)
 			float2 uv = q + (floor_plane ? float2(0.37) : float2(x_plane ? 0.0 : 0.61, 0.0));
 			float3 U = x_plane ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
 			float3 V = floor_plane ? float3(0.0, 0.0, 1.0) : float3(0.0, -1.0, 0.0);
-			float4 slope = texture(TEXTURE(BLOCK.grime_slope_tex), uv) + texture(TEXTURE(BLOCK.grime_slope_tex), q * 7.0 + 0.21) * (7.0 * 0.22);
-			float2 grain = texture(TEXTURE(BLOCK.grime_grain_slope_tex), uv).xy + texture(TEXTURE(BLOCK.grime_grain_slope_tex), q * 7.0 + 0.21).xy * (7.0 * 0.22);
+			float4 slope = sample_texture(TEXTURE(BLOCK.grime_slope_tex), uv) + sample_texture(TEXTURE(BLOCK.grime_slope_tex), q * 7.0 + 0.21) * (7.0 * 0.22);
+			float2 grain = sample_texture(TEXTURE(BLOCK.grime_grain_slope_tex), uv).xy + sample_texture(TEXTURE(BLOCK.grime_grain_slope_tex), q * 7.0 + 0.21).xy * (7.0 * 0.22);
 			stain_slope = (slope.x * U + slope.y * V) / GRIME_DETAIL_TILE;
 			lumps_slope = (slope.z * U + slope.w * V) / GRIME_DETAIL_TILE;
 			grain_slope = (grain.x * U + grain.y * V) / GRIME_DETAIL_TILE;
@@ -437,8 +437,8 @@ function surface_grime.GetGLSL(block_name)
 			// moss is a pile of tiny fronds: a much finer grain over the cushions, tips paler than the gaps, and thinner
 			// toward its border so it rises out of the ground instead of standing on it
 			// sampled outside any branch: a quad split by the branch picks a garbage mip and sparkles along the border
-			float fuzz = texture(TEXTURE(BLOCK.grime_detail_tex), P.xz * (6.0 / GRIME_DETAIL_TILE) + 0.13).z;
-			float2 fuzz_uv_slope = texture(TEXTURE(BLOCK.grime_grain_slope_tex), P.xz * (6.0 / GRIME_DETAIL_TILE) + 0.13).xy * (6.0 / GRIME_DETAIL_TILE);
+			float fuzz = sample_texture(TEXTURE(BLOCK.grime_detail_tex), P.xz * (6.0 / GRIME_DETAIL_TILE) + 0.13).z;
+			float2 fuzz_uv_slope = sample_texture(TEXTURE(BLOCK.grime_grain_slope_tex), P.xz * (6.0 / GRIME_DETAIL_TILE) + 0.13).xy * (6.0 / GRIME_DETAIL_TILE);
 			float moss_rise = s.moss * level_ground * grime_cover((spread - 0.55) * 1.6, lerp(lumps, stain, 0.35), 0.45);
 			// growth differs from place to place: moss from deep green to olive, yellowing where the sun dries it and browning
 			// in dead patches; mould from green black to brown black and grey; the densest is the darkest

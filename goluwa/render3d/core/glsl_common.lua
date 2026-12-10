@@ -146,8 +146,8 @@ function glsl_common.GetBlueNoiseGLSL()
 	return [[
 		#ifndef GLSL_COMMON_BLUE_NOISE
 		#define GLSL_COMMON_BLUE_NOISE
-		float4 blue_noise_texel(sampler2D tex, int2 pixel) {
-			return texelFetch(tex, pixel % textureSize(tex, 0), 0);
+		float4 blue_noise_texel(Sampler2D tex, int2 pixel) {
+			return fetch_texel(tex, pixel % texture_size(tex, 0), 0);
 		}
 
 		float2 blue_noise_r2(float2 xi, float steps) {

@@ -513,11 +513,11 @@ do
 						if (!ray_material_emission_textured(material)) return ray_material_emission(tri, albedo);
 
 						scene_uv uv = scene_hit_uv(instance, primitive);
-						float2 size = float2(textureSize(TEXTURE(ray_material_emission_texture(material)), 0));
+						float2 size = float2(texture_size(TEXTURE(ray_material_emission_texture(material)), 0));
 						float2 a = (uv.uv1 - uv.uv0) * size;
 						float2 b = (uv.uv2 - uv.uv0) * size;
 						float texels = sqrt(abs(a.x * b.y - a.y * b.x) * 0.5);
-						float3 own = ray_material_texel_emission(material, albedo, textureLod(TEXTURE(ray_material_emission_texture(material)), (uv.uv0 + uv.uv1 + uv.uv2) / 3.0, log2(max(texels, 1.0))));
+						float3 own = ray_material_texel_emission(material, albedo, TEXTURE(ray_material_emission_texture(material)).SampleLevel((uv.uv0 + uv.uv1 + uv.uv2) / 3.0, log2(max(texels, 1.0))));
 						float3 mean = ray_material_texel_emission(material, albedo, texture_average(ray_material_emission_texture(material)));
 						return luminance(own) >= 0.01 * luminance(mean) ? own : 0.01 * mean;
 					}

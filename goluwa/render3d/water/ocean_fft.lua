@@ -78,7 +78,7 @@ function ocean_fft.GetGLSL(block, count)
 
 	for i = 1, count do
 		add(
-			"\td += textureLod(TEXTURE(%s.fft_tex[%d]), %s, 0.0).xz;",
+			"\td += TEXTURE(%s.fft_tex[%d]).SampleLevel(%s, 0.0).xz;",
 			block,
 			(i - 1) * 2,
 			uv(i)
@@ -104,13 +104,13 @@ function ocean_fft.GetGLSL(block, count)
 	for i = 1, count do
 		add("\t{")
 		add(
-			"\t\tfloat4 a = textureLod(TEXTURE(%s.fft_tex[%d]), %s, 0.0);",
+			"\t\tfloat4 a = TEXTURE(%s.fft_tex[%d]).SampleLevel(%s, 0.0);",
 			block,
 			(i - 1) * 2,
 			uv(i)
 		)
 		add(
-			"\t\tfloat4 b = textureLod(TEXTURE(%s.fft_tex[%d]), %s, 0.0);",
+			"\t\tfloat4 b = TEXTURE(%s.fft_tex[%d]).SampleLevel(%s, 0.0);",
 			block,
 			(i - 1) * 2 + 1,
 			uv(i)

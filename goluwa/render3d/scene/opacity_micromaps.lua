@@ -212,7 +212,7 @@ local function get_pipeline()
 				float2 uv0 = scene_vertex_uv(vertices, a);
 				float2 uv1 = scene_vertex_uv(vertices, b);
 				float2 uv2 = scene_vertex_uv(vertices, c);
-				float2 size = float2(textureSize(TEXTURE(job.texture), 0));
+				float2 size = float2(texture_size(TEXTURE(job.texture), 0));
 				float n = float(1u << job.level);
 				uint bits = 0u;
 
@@ -239,7 +239,7 @@ local function get_pipeline()
 
 							for (int y = first.y; y <= last.y; y++) {
 								for (int x = first.x; x <= last.x; x++) {
-									float alpha = job.alpha * textureLod(TEXTURE(job.texture), (float2(x, y) + 0.5) / size, 0.0).a;
+									float alpha = job.alpha * TEXTURE(job.texture).SampleLevel((float2(x, y) + 0.5) / size, 0.0).a;
 
 									if (alpha >= job.cutoff) any_pass = true; else any_fail = true;
 								}
@@ -256,9 +256,9 @@ local function get_pipeline()
 										float2 up = (float2(i, j) + 1.0 / 3.0) / 4.0;
 										float2 down = (float2(i, j) + 2.0 / 3.0) / 4.0;
 
-										if (job.alpha * textureLod(TEXTURE(job.texture), p0 + (p1 - p0) * up.x + (p2 - p0) * up.y, 0.0).a >= job.cutoff) passes++;
+										if (job.alpha * TEXTURE(job.texture).SampleLevel(p0 + (p1 - p0) * up.x + (p2 - p0) * up.y, 0.0).a >= job.cutoff) passes++;
 
-										if (i + j < 3 && job.alpha * textureLod(TEXTURE(job.texture), p0 + (p1 - p0) * down.x + (p2 - p0) * down.y, 0.0).a >= job.cutoff) passes++;
+										if (i + j < 3 && job.alpha * TEXTURE(job.texture).SampleLevel(p0 + (p1 - p0) * down.x + (p2 - p0) * down.y, 0.0).a >= job.cutoff) passes++;
 									}
 								}
 

@@ -847,7 +847,7 @@ function envprobe.CreatePipelines()
 
 					if (fragment.source_tex != -1) {
 						float2 uv = float2(atan2(dir.z, dir.x) / 6.28318530718 + 0.5, 0.5 - asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265359);
-						color = textureLod(TEXTURE(fragment.source_tex), uv, 0.0).rgb;
+						color = TEXTURE(fragment.source_tex).SampleLevel(uv, 0.0).rgb;
 					} else {
 						color = studio_radiance(dir);
 					}
@@ -885,7 +885,7 @@ function envprobe.CreatePipelines()
 						return;
 					}
 
-					set_color(texture(TEXTURE(probe_capture_copy.source_tex), in_uv));
+					set_color(sample_texture(TEXTURE(probe_capture_copy.source_tex), in_uv));
 				}
 			]],
 		},
@@ -916,7 +916,7 @@ function envprobe.CreatePipelines()
 						return;
 					}
 
-					float depth = texture(TEXTURE(probe_depth_data.depth_tex), in_uv).r;
+					float depth = sample_texture(TEXTURE(probe_depth_data.depth_tex), in_uv).r;
 
 					if (depth <= 0.0) {
 						set_linear_depth(1000.0);
@@ -959,7 +959,7 @@ function envprobe.CreatePipelines()
 					}
 
 					float3 dir = equirect_uv_to_dir(in_uv);
-					float depth = texture(CUBEMAP(probe_equirect_depth.source_tex), dir).r;
+					float depth = sample_texture(CUBEMAP(probe_equirect_depth.source_tex), dir).r;
 					set_linear_depth(depth);
 				}
 			]],
@@ -1016,7 +1016,7 @@ function envprobe.CreatePipelines()
 					float roughness = clamp(fragment.roughness, 0.0, 1.0);
 
 					if (roughness < 0.001) {
-						prefilteredColor = textureLod(CUBEMAP(fragment.input_texture_index), N, 0.0).rgb;
+						prefilteredColor = CUBEMAP(fragment.input_texture_index).SampleLevel(N, 0.0).rgb;
 
 						if (fragment.add_sun_disc != 0) {
 							// the stored texels are looked up mirrored in x (correct_environment_lookup_dir), so the disc goes at the mirrored direction
@@ -1048,7 +1048,7 @@ function envprobe.CreatePipelines()
 							float mipBias = max(saSample / saTexel, 1.0);
 							float lod = clamp(0.5 * log2(mipBias), 0.0, 8.0);
 
-							float3 sampledColor = textureLod(CUBEMAP(fragment.input_texture_index), L, lod).rgb;
+							float3 sampledColor = CUBEMAP(fragment.input_texture_index).SampleLevel(L, lod).rgb;
 							sampledColor = min(sampledColor, float3(65504.0));
 
 							prefilteredColor += sampledColor * NoL;
@@ -1059,7 +1059,7 @@ function envprobe.CreatePipelines()
 					if (totalWeight > 0.0001) {
 						prefilteredColor /= totalWeight;
 					} else {
-						prefilteredColor = textureLod(CUBEMAP(fragment.input_texture_index), N, 0.0).rgb;
+						prefilteredColor = CUBEMAP(fragment.input_texture_index).SampleLevel(N, 0.0).rgb;
 					}
 
 					prefilteredColor = clamp(prefilteredColor / fragment.probe_scale, float3(0.0), float3(65504.0));
@@ -1120,7 +1120,7 @@ function envprobe.CreatePipelines()
 								if (NoL <= 0.0) continue;
 
 								float solid_angle = texel_size * texel_size / (length_sq * sqrt(length_sq));
-								float3 radiance = min(textureLod(CUBEMAP(fragment.input_texture_index), texel_dir, fragment.source_lod).rgb, float3(65504.0));
+								float3 radiance = min(CUBEMAP(fragment.input_texture_index).SampleLevel(texel_dir, fragment.source_lod).rgb, float3(65504.0));
 								irradiance += radiance * (NoL * solid_angle);
 							}
 						}

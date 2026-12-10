@@ -354,10 +354,10 @@ return RenderPass.RegisterPass{
 				float screen_weight = 0.0;
 				float3 screen_seen = float3(0.0);
 
-				if (hit && target.z > -1.0 && screen_refraction_on_screen(target.xy) && textureLod(TEXTURE(camera_medium_data.depth_tex), target.xy, 0.0).r <= target.z * 1.02 + 1e-6) {
+				if (hit && target.z > -1.0 && screen_refraction_on_screen(target.xy) && TEXTURE(camera_medium_data.depth_tex).SampleLevel(target.xy, 0.0).r <= target.z * 1.02 + 1e-6) {
 					float2 edge = min(target.xy, 1.0 - target.xy);
 					screen_weight = smoothstep(0.0, ]] .. SCREEN_EDGE_BLEND .. [[, min(edge.x, edge.y));
-					screen_seen = texture(TEXTURE(camera_medium_data.source_tex), target.xy).rgb;
+					screen_seen = sample_texture(TEXTURE(camera_medium_data.source_tex), target.xy).rgb;
 
 					if (camera_medium_data.optical_tint != 0) screen_seen *= get_optical_tint(exit_pos, exit_dir, hit_t, false);
 				}
@@ -367,7 +367,7 @@ return RenderPass.RegisterPass{
 				if (camera_medium_data.refraction_rays == 0) {
 					if (!hit || target.z <= -1.0) return sample_environment_specular(camera_medium_data.env_tex, exit_dir, exit_dir, 0.0) * get_pre_exposure();
 
-					return texture(TEXTURE(camera_medium_data.source_tex), clamp(target.xy, float2(0.0), float2(1.0))).rgb;
+					return sample_texture(TEXTURE(camera_medium_data.source_tex), clamp(target.xy, float2(0.0), float2(1.0))).rgb;
 				}
 
 				float traced_t;
@@ -381,7 +381,7 @@ return RenderPass.RegisterPass{
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
 				float2 uv = get_screen_uv(pos, size);
-				float4 scene = texelFetch(TEXTURE(camera_medium_data.source_tex), pos, 0);
+				float4 scene = fetch_texel(TEXTURE(camera_medium_data.source_tex), pos, 0);
 				float depth = gbuffer_depth(pos);
 				float4 far_view = camera_medium_data.inv_projection * float4(uv * 2.0 - 1.0, 1.0, 1.0);
 				float3 view_dir = normalize((camera_medium_data.inv_view * (far_view / far_view.w)).xyz - camera_medium_data.camera_position);
@@ -469,7 +469,7 @@ return RenderPass.RegisterPass{
 
 				if (!is_screen_pos_in_bounds(pos, image_size(out_color))) return;
 
-				out_color[pos] = texelFetch(TEXTURE(camera_medium_data.source_tex), pos, 0);
+				out_color[pos] = fetch_texel(TEXTURE(camera_medium_data.source_tex), pos, 0);
 			}
 		]]
 				),

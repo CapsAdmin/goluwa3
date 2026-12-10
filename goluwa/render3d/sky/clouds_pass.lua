@@ -74,12 +74,12 @@ local function scene_distance_glsl(block)
 	return froxel_fog.GetViewDirGLSL(block) .. screen_reconstruct.GetViewDepthGLSL(block) .. [[
 		float cloud_scene_distance(int2 pixel) {
 			float2 uv = (float2(pixel) + 0.5) / ]] .. block .. [[.view_size;
-			float2 full_size = float2(textureSize(TEXTURE(]] .. block .. [[.depth_tex), 0));
+			float2 full_size = float2(texture_size(TEXTURE(]] .. block .. [[.depth_tex), 0));
 			float depth = 1.0;
 
 			for (int i = 0; i < ]] .. clouds.VIEW_DIVISOR * clouds.VIEW_DIVISOR .. [[; i++) {
 				float2 full_uv = (float2(pixel * ]] .. clouds.VIEW_DIVISOR .. [[ + int2(i % ]] .. clouds.VIEW_DIVISOR .. [[, i / ]] .. clouds.VIEW_DIVISOR .. [[)) + 0.5) / (]] .. block .. [[.view_size * ]] .. clouds.VIEW_DIVISOR .. [[.0);
-				depth = min(depth, textureLod(TEXTURE(]] .. block .. [[.depth_tex), min(full_uv, 1.0 - 0.5 / full_size), 0.0).r);
+				depth = min(depth, TEXTURE(]] .. block .. [[.depth_tex).SampleLevel(min(full_uv, 1.0 - 0.5 / full_size), 0.0).r);
 			}
 
 			return depth > 0.0 ? get_view_depth(uv, depth) * length(get_view_dir(uv)) : ]] .. string.format("%.1f", VIEW_DISTANCE) .. [[;
@@ -593,11 +593,11 @@ local reconstruct_pass = {
 			float2 tc3 = (center + 2.0) / size;
 			float2 tc12 = (center + w2 / w12) / size;
 			float4 result =
-				textureLod(TEXTURE(reconstruct_data.history_tex), float2(tc12.x, tc0.y), 0.0) * (w12.x * w0.y) +
-				textureLod(TEXTURE(reconstruct_data.history_tex), float2(tc0.x, tc12.y), 0.0) * (w0.x * w12.y) +
-				textureLod(TEXTURE(reconstruct_data.history_tex), tc12, 0.0) * (w12.x * w12.y) +
-				textureLod(TEXTURE(reconstruct_data.history_tex), float2(tc3.x, tc12.y), 0.0) * (w3.x * w12.y) +
-				textureLod(TEXTURE(reconstruct_data.history_tex), float2(tc12.x, tc3.y), 0.0) * (w12.x * w3.y);
+				TEXTURE(reconstruct_data.history_tex).SampleLevel(float2(tc12.x, tc0.y), 0.0) * (w12.x * w0.y) +
+				TEXTURE(reconstruct_data.history_tex).SampleLevel(float2(tc0.x, tc12.y), 0.0) * (w0.x * w12.y) +
+				TEXTURE(reconstruct_data.history_tex).SampleLevel(tc12, 0.0) * (w12.x * w12.y) +
+				TEXTURE(reconstruct_data.history_tex).SampleLevel(float2(tc3.x, tc12.y), 0.0) * (w3.x * w12.y) +
+				TEXTURE(reconstruct_data.history_tex).SampleLevel(float2(tc12.x, tc3.y), 0.0) * (w12.x * w3.y);
 			return max(result / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), float4(0.0));
 		}
 
@@ -607,7 +607,7 @@ local reconstruct_pass = {
 
 			if (any((pixel >= size))) return;
 
-			int2 trace_size = textureSize(TEXTURE(reconstruct_data.trace_tex), 0);
+			int2 trace_size = texture_size(TEXTURE(reconstruct_data.trace_tex), 0);
 			int2 trace_id = min(pixel / 2, trace_size - 1);
 			bool traced = all(equal(pixel & 1, reconstruct_data.trace_offset));
 			float scene = cloud_scene_distance(pixel);
@@ -621,8 +621,8 @@ local reconstruct_pass = {
 
 			for (int i = 0; i < 9; i++) {
 				int2 id = clamp(trace_id + int2(i % 3, i / 3) - 1, int2(0), trace_size - 1);
-				float4 v = texelFetch(TEXTURE(reconstruct_data.trace_tex), id, 0);
-				float2 d = texelFetch(TEXTURE(reconstruct_data.trace_depth_tex), id, 0).rg;
+				float4 v = fetch_texel(TEXTURE(reconstruct_data.trace_tex), id, 0);
+				float2 d = fetch_texel(TEXTURE(reconstruct_data.trace_depth_tex), id, 0).rg;
 				float mismatch = abs(d.y - scene) / max(d.y, scene);
 
 				if (mismatch < nearest_depth.y) {
@@ -645,8 +645,8 @@ local reconstruct_pass = {
 			float current_depth = nearest_depth.x;
 
 			if (traced) {
-				current = texelFetch(TEXTURE(reconstruct_data.trace_tex), trace_id, 0);
-				current_depth = texelFetch(TEXTURE(reconstruct_data.trace_depth_tex), trace_id, 0).r;
+				current = fetch_texel(TEXTURE(reconstruct_data.trace_tex), trace_id, 0);
+				current_depth = fetch_texel(TEXTURE(reconstruct_data.trace_depth_tex), trace_id, 0).r;
 			} else if (weight_sum > 0.0) {
 				current = sum / weight_sum;
 				current_depth = depth_sum / weight_sum;
@@ -667,11 +667,11 @@ local reconstruct_pass = {
 				float2 previous = clip.xy / clip.w * 0.5 + 0.5;
 
 				if (clip.w > 0.0 && all((previous >= float2(0.0))) && all((previous <= float2(1.0)))) {
-					float4 history_scene = textureGather(TEXTURE(reconstruct_data.history_depth_tex), previous, 1);
+					float4 history_scene = TEXTURE(reconstruct_data.history_depth_tex).GatherGreen(previous);
 
 					if (cloud_same_scene(history_scene.x, scene) && cloud_same_scene(history_scene.y, scene) && cloud_same_scene(history_scene.z, scene) && cloud_same_scene(history_scene.w, scene)) {
 						float4 history = sample_history(previous);
-						float history_depth = textureLod(TEXTURE(reconstruct_data.history_depth_tex), previous, 0.0).r;
+						float history_depth = TEXTURE(reconstruct_data.history_depth_tex).SampleLevel(previous, 0.0).r;
 
 						if (traced) {
 							result = lerp(clamp(history, low, high), current, reconstruct_data.trace_blend);

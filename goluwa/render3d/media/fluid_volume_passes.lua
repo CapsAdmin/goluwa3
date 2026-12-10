@@ -253,13 +253,13 @@ fluid_volume_passes.view = {
 		groupshared float3 shared_sky_ambient;
 
 		float3 fluid_ambient(float2 uv, float view_depth) {
-			int3 size = textureSize(froxel_gi, 0);
+			int3 size = texture_size(froxel_gi, 0);
 			int3 id = int3(int2(uv * fluid_data.froxel_size) >> 1, int(froxel_slice_coord(view_depth)));
 			id = clamp(id, int3(0), size - 1);
-			float4 gi = texelFetch(froxel_gi, id, 0);
+			float4 gi = fetch_texel(froxel_gi, id, 0);
 			float open_sky = gi.a < 0.0 ? 1.0 : gi.a;
 			float3 probe = gi.a < 0.0 ? shared_sky_ambient : gi.rgb;
-			return lerp(probe, shared_sky_ambient, open_sky) + texelFetch(froxel_gi_emitter, id, 0).rgb;
+			return lerp(probe, shared_sky_ambient, open_sky) + fetch_texel(froxel_gi_emitter, id, 0).rgb;
 		}
 
 		void main() {
@@ -279,12 +279,12 @@ fluid_volume_passes.view = {
 			float ray_scale = length(view_dir);
 			float3 ray_dir = normalize(mat3(fluid_data.inv_view) * view_dir);
 			float3 origin = fluid_data.camera_position.xyz;
-			int2 depth_size = textureSize(TEXTURE(fluid_data.depth_tex), 0);
+			int2 depth_size = texture_size(TEXTURE(fluid_data.depth_tex), 0);
 			float depth = gbuffer_depth(clamp(int2(uv * float2(depth_size)), int2(0), depth_size - 1));
 			float hit = depth > 0.0 ? get_view_depth(uv, depth) * ray_scale : 1e30;
 
 			if (fluid_data.water_distance_tex != -1) {
-				float air_distance = textureLod(TEXTURE(fluid_data.water_distance_tex), uv, 0.0).b;
+				float air_distance = TEXTURE(fluid_data.water_distance_tex).SampleLevel(uv, 0.0).b;
 
 				if (air_distance >= 0.0) hit = min(hit, air_distance);
 			}
@@ -363,7 +363,7 @@ fluid_volume_passes.view = {
 					float t = t0 + (float(s) + jitter) * dt;
 					float3 local = local_origin + local_dir * t;
 					float3 uvw = fluid_atlas_uvw(v, local);
-					float4 f = textureLod(fluid_fields_atlas, uvw, 0.0);
+					float4 f = fluid_fields_atlas.SampleLevel(uvw, 0.0);
 					float edge = fluid_edge(v, local);
 					float smoke = f.x * edge;
 					float flame = f.w * edge;
@@ -371,9 +371,9 @@ fluid_volume_passes.view = {
 
 					if (max(extinction.x, max(extinction.y, extinction.z)) < 1e-5) continue;
 
-					float4 l = textureLod(fluid_light_atlas, uvw, 0.0);
-					float4 slot_depth = textureLod(fluid_slot_depth_atlas, uvw, 0.0);
-					float4 slot_visibility = textureLod(fluid_slot_visibility_atlas, uvw, 0.0);
+					float4 l = fluid_light_atlas.SampleLevel(uvw, 0.0);
+					float4 slot_depth = fluid_slot_depth_atlas.SampleLevel(uvw, 0.0);
+					float4 slot_visibility = fluid_slot_visibility_atlas.SampleLevel(uvw, 0.0);
 					float3 world = origin + ray_dir * t;
 					float3 lit = volume_sun * l.z * v.sun_scattering * fluid_sun_phase(v, l, mu) + ambient * fluid_ambient_transmittance(v, l) + get_fluid_light_scattering(ray_dir, world, v.g, v, slot_depth, slot_visibility);
 					float3 source = smoke * v.scattering * lit + (smoke * v.absorption + flame * v.flame_absorption) * fluid_emission(f.y);

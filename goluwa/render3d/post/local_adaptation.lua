@@ -91,7 +91,7 @@ function local_adaptation.GetApplyGLSL(block_name)
 			int z1 = min(z0 + 1, LOCAL_GRID_Z - 1);
 			float2 xy = clamp(uv * float2(LOCAL_GRID_X, LOCAL_GRID_Y), float2(0.5), float2(LOCAL_GRID_X, LOCAL_GRID_Y) - 0.5);
 			float2 size = float2(LOCAL_GRID_X * LOCAL_GRID_Z, LOCAL_GRID_Y);
-			float4 cell = lerp(texture(local_grid_tex, (xy + float2(z0 * LOCAL_GRID_X, 0.0)) / size), texture(local_grid_tex, (xy + float2(z1 * LOCAL_GRID_X, 0.0)) / size), z - float(z0));
+			float4 cell = lerp(sample_texture(local_grid_tex, (xy + float2(z0 * LOCAL_GRID_X, 0.0)) / size), sample_texture(local_grid_tex, (xy + float2(z1 * LOCAL_GRID_X, 0.0)) / size), z - float(z0));
 			return float4(cell.xyz + float3(l, chroma), cell.w + 1.0);
 		}
 

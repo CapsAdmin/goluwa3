@@ -369,11 +369,11 @@ function trails.BuildPasses()
 					void main() {
 						int2 pixel = int2(frag_position.xy);
 						float transmittance = moments_transmittance(
-							texelFetch(TEXTURE(trail_draw.b0_tex), pixel, 0).r,
-							texelFetch(TEXTURE(trail_draw.moments_tex), pixel, 0),
+							fetch_texel(TEXTURE(trail_draw.b0_tex), pixel, 0).r,
+							fetch_texel(TEXTURE(trail_draw.moments_tex), pixel, 0),
 							moments_warp_depth(distance(in_position, trail_draw.camera_position), moments_depth_warp(trail_draw.depth_range, trail_draw.depth_limits))
 						);
-						float3 texel = texture(TEXTURE(trail_draw.textures[int(in_texture_slot + 0.5)]), in_uv).rgb;
+						float3 texel = sample_texture(TEXTURE(trail_draw.textures[int(in_texture_slot + 0.5)]), in_uv).rgb;
 						float n0 = frac(sin(floor(in_uv.y * 48.0 - trail_draw.time * 9.0) * 12.9898) * 43758.5453);
 						float n1 = frac(sin((floor(in_uv.y * 48.0 - trail_draw.time * 9.0) + 1.0) * 12.9898) * 43758.5453);
 						float flick = 1.0 - in_flicker * lerp(n0, n1, smoothstep(0.0, 1.0, frac(in_uv.y * 48.0 - trail_draw.time * 9.0)));

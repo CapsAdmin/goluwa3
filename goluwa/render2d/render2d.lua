@@ -1211,7 +1211,7 @@ function render2d.Initialize()
 					float2 uv = coords;
 
 					if (draw.texture_index >= 0 && (nine_patch.nine_patch_x_count > 0 || nine_patch.nine_patch_y_count > 0)) {
-						float2 tex_size = float2(textureSize(TEXTURE(draw.texture_index), 0));
+						float2 tex_size = float2(texture_size(TEXTURE(draw.texture_index), 0));
 						float2 p_logical = (coords - 0.5) * shape.rect_size + shape.sdf_rect_size * 0.5;
 
 						if (nine_patch.nine_patch_x_count > 0) {
@@ -1257,7 +1257,7 @@ function render2d.Initialize()
 				}
 
 				float get_sdf_texels_per_screen_pixel() {
-					float2 tex_size = float2(textureSize(TEXTURE(draw.sdf_texture_index), 0));
+					float2 tex_size = float2(texture_size(TEXTURE(draw.sdf_texture_index), 0));
 					float2 rate = fwidth(in_sample_uv) * tex_size;
 					if (!FLAGS_SDF_SAMPLE_UV_MODE_DIRECT) {
 						rate *= abs(draw.sdf_uv_scale);
@@ -1290,10 +1290,10 @@ function render2d.Initialize()
 				float2 read_raw_sdf(float2 coords) {
 					float2 d;
 					if (FLAGS_MSDF != 0) {
-						float4 texel = texture(TEXTURE(draw.sdf_texture_index), coords);
+						float4 texel = sample_texture(TEXTURE(draw.sdf_texture_index), coords);
 						d = float2(median_of_three(texel.rgb), texel.a);
 					} else {
-						d = texture(TEXTURE(draw.sdf_texture_index), coords).rr;
+						d = sample_texture(TEXTURE(draw.sdf_texture_index), coords).rr;
 					}
 
 					float bounds_left = min(draw.sdf_uv_bounds.x, draw.sdf_uv_bounds.z);
@@ -1376,7 +1376,7 @@ function render2d.Initialize()
 					float4 color = in_color * draw.global_color;
 
 					if (draw.texture_index >= 0) {
-						float4 tex = apply_swizzle(texture(TEXTURE(draw.texture_index), uv));
+						float4 tex = apply_swizzle(sample_texture(TEXTURE(draw.texture_index), uv));
 
 						if (FLAGS_LINEAR_TEXTURE != 0) {
 							#if GAMMA_BLEND

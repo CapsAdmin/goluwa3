@@ -144,18 +144,18 @@ return RenderPass.RegisterPass{
 
 			float3 signed_coc_at(int2 pixel, out float z) {
 				pixel = clamp(pixel, int2(0), size - 1);
-				float depth = texelFetch(TEXTURE(dof_data.depth_tex), int2((float2(pixel) + 0.5) * depth_scale), 0).r;
+				float depth = fetch_texel(TEXTURE(dof_data.depth_tex), int2((float2(pixel) + 0.5) * depth_scale), 0).r;
 				z = depth > 0.0 ? get_view_depth((float2(pixel) + 0.5) / float2(size), depth) : 1e4;
 				return (dof_data.coc_k * (dof_data.focus - z) / z + dof_data.focus_shift.rgb) / aperture;
 			}
 
 			void main() {
 				if (!pass_init()) return;
-				size = textureSize(TEXTURE(dof_data.source_tex), 0);
-				depth_scale = float2(textureSize(TEXTURE(dof_data.depth_tex), 0)) / float2(size);
+				size = texture_size(TEXTURE(dof_data.source_tex), 0);
+				depth_scale = float2(texture_size(TEXTURE(dof_data.depth_tex), 0)) / float2(size);
 				int2 pixel = pass_pixel;
 				exposure = dof_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
-				float4 center = texelFetch(TEXTURE(dof_data.source_tex), pixel, 0);
+				float4 center = fetch_texel(TEXTURE(dof_data.source_tex), pixel, 0);
 				aperture = dof_data.pre_exposure_tex != -1 ? camera_settings(get_exposure()).y : 64.0;
 				pixels_per_mm = 0.5 * length(float2(size)) / max(dof_data.lens_image_radius, 1e-3);
 				coc_scale = dof_data.coc_k / aperture;
@@ -190,7 +190,7 @@ return RenderPass.RegisterPass{
 						bokeh_coverage(source, offset, dist, spread.g, chosen.g >= 0.0 ? 1.0 : -1.0),
 						bokeh_coverage(source, offset, dist, spread.b, chosen.b >= 0.0 ? 1.0 : -1.0)
 					) / max(spread * spread, float3(1.0));
-					sum += compress_rgb(texelFetch(TEXTURE(dof_data.source_tex), clamp(p, int2(0), size - 1), 0).rgb) * weight;
+					sum += compress_rgb(fetch_texel(TEXTURE(dof_data.source_tex), clamp(p, int2(0), size - 1), 0).rgb) * weight;
 					total += weight;
 				}
 

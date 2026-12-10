@@ -163,7 +163,7 @@ function water_field.GetGLSL(block_name)
 		}
 
 		float water_field_height(float2 world_xz, float lod) {
-			return textureLod(TEXTURE($B.field_tex), water_field_uv(world_xz), lod).r;
+			return TEXTURE($B.field_tex).SampleLevel(water_field_uv(world_xz), lod).r;
 		}
 
 		float water_field_depth(float2 world_xz) {

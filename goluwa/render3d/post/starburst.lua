@@ -145,7 +145,7 @@ return {
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				int2 source_size = textureSize(source_tex, 0);
+				int2 source_size = texture_size(source_tex, 0);
 				float2 per_tile = float2(source_size) / float2(size);
 				float2 middle = (float2(pos) + 0.5) * per_tile;
 				int2 low = max(int2(floor(middle - SPREAD_WINDOW)), int2(0));
@@ -160,7 +160,7 @@ return {
 				for (int y = low.y; y < high.y; y++) {
 					for (int x = low.x; x < high.x; x++) {
 						float2 at = float2(x, y) + 0.5;
-						float3 excess = max(texelFetch(source_tex, int2(x, y), 0).rgb - textureLod(background_tex, at / float2(source_size), 0.0).rgb, float3(0.0));
+						float3 excess = max(fetch_texel(source_tex, int2(x, y), 0).rgb - background_tex.SampleLevel(at / float2(source_size), 0.0).rgb, float3(0.0));
 						float l = luminance(excess);
 
 						if (l <= 0.0) continue;
@@ -334,12 +334,12 @@ return {
 			float3 dirt_star(float2 offset) {
 				float degrees = length(offset) * dirt_degrees_per_pixel;
 				float angle = atan2(offset.y, offset.x) / 6.2831853 + 0.5;
-				float3 spread = texture(dirt_spread_tex, float2((log(degrees) - SPREAD_LOG_MIN) / SPREAD_LOG_RANGE, 0.5)).rgb;
+				float3 spread = sample_texture(dirt_spread_tex, float2((log(degrees) - SPREAD_LOG_MIN) / SPREAD_LOG_RANGE, 0.5)).rgb;
 				float3 scaled_log = log(min(degrees / CHANNEL_RATIO, float3(LENS_ANCHOR_DEGREES)));
 				float3 modulation = float3(
-					texture(dirt_modulation_tex, float2(angle, (scaled_log.r - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
-					texture(dirt_modulation_tex, float2(angle, (scaled_log.g - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
-					texture(dirt_modulation_tex, float2(angle, (scaled_log.b - PSF_LOG_MIN) / PSF_LOG_RANGE)).r
+					sample_texture(dirt_modulation_tex, float2(angle, (scaled_log.r - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
+					sample_texture(dirt_modulation_tex, float2(angle, (scaled_log.g - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
+					sample_texture(dirt_modulation_tex, float2(angle, (scaled_log.b - PSF_LOG_MIN) / PSF_LOG_RANGE)).r
 				);
 				return pow(radians(dirt_degrees_per_pixel), 2.0) * spread * max(modulation - 1.0, float3(0.0));
 			}
@@ -350,9 +350,9 @@ return {
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				float log_pre_exposure = log2(pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r));
-				float exposure = texture(exposure_tex, float2(0.5)).r / exp2(log_pre_exposure);
-				float adapting_log10 = (texture(exposure_tex, float2(0.5)).b - 3.0) * 0.30103;
+				float log_pre_exposure = log2(pre_exposure_from_exposure(sample_texture(prev_exposure_tex, float2(0.5)).r));
+				float exposure = sample_texture(exposure_tex, float2(0.5)).r / exp2(log_pre_exposure);
+				float adapting_log10 = (sample_texture(exposure_tex, float2(0.5)).b - 3.0) * 0.30103;
 				float modulation_scale = (4.9 - 3.0 * tanh(0.4 * (adapting_log10 + 1.0))) / PUPIL_REFERENCE_MM;
 				float degrees_per_pixel = 1.0 / star_data.pixels_per_degree;
 				float4 ramp = float4(0.2, 0.8, 0.7 * MAX_DEGREES, MAX_DEGREES);
@@ -361,7 +361,7 @@ return {
 				float blade_strength = 1.0;
 
 				if (star_data.lens != 0) {
-					float n = camera_settings(texture(exposure_tex, float2(0.5)).r).y;
+					float n = camera_settings(sample_texture(exposure_tex, float2(0.5)).r).y;
 					modulation_scale = 1.0;
 					degrees_per_pixel = degrees(1.0 / (star_data.pixels_per_mm * LENS_REFERENCE_MM * lens_aperture(n)));
 					ramp = float4(2.0 * degrees_per_pixel, 6.0 * degrees_per_pixel, 0.5 * LENS_ANCHOR_DEGREES, 0.7 * LENS_ANCHOR_DEGREES);
@@ -371,7 +371,7 @@ return {
 					if (star_data.lens_curvature < 1.0) blade_strength = (1.0 - lens_curvature_at(n)) / (1.0 - star_data.lens_curvature);
 				}
 
-				int2 tiles = textureSize(tile_sum_tex, 0);
+				int2 tiles = texture_size(tile_sum_tex, 0);
 				float2 per_tile = float2(size) / float2(tiles);
 				int2 home = int2(float2(pos) / per_tile);
 				int reach = int(ceil(ramp.w / degrees_per_pixel / min(per_tile.x, per_tile.y)));
@@ -384,11 +384,11 @@ return {
 
 						if (any((tile < int2(0))) || any((tile >= tiles))) continue;
 
-						float4 tile_sum = texelFetch(tile_sum_tex, tile, 0);
+						float4 tile_sum = fetch_texel(tile_sum_tex, tile, 0);
 
 						if (tile_sum.a * exposure < SOURCE_THRESHOLD) continue;
 
-						float4 tile_center = texelFetch(tile_centroid_tex, tile, 0);
+						float4 tile_center = fetch_texel(tile_centroid_tex, tile, 0);
 						float2 offset = float2(pos) + 0.5 - (tile_center.xy * float2(size) + JITTER_SIGN * 0.5 * star_data.jitter);
 						float degrees = length(offset) * degrees_per_pixel;
 						float fade = smoothstep(ramp.x, ramp.y, degrees) * (1.0 - smoothstep(ramp.z, ramp.w, degrees));
@@ -398,12 +398,12 @@ return {
 						if (fade <= 0.0) continue;
 
 						float angle = atan2(offset.y, offset.x) / 6.2831853 + 0.5;
-						float3 spread = texture(spread_tex, float2((log(degrees) - SPREAD_LOG_MIN) / SPREAD_LOG_RANGE, 0.5)).rgb;
+						float3 spread = sample_texture(spread_tex, float2((log(degrees) - SPREAD_LOG_MIN) / SPREAD_LOG_RANGE, 0.5)).rgb;
 						float3 scaled_log = log(min(degrees * modulation_scale / CHANNEL_RATIO, float3(modulation_max)));
 						float3 modulation = float3(
-							texture(modulation_tex, float2(angle, (scaled_log.r - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
-							texture(modulation_tex, float2(angle, (scaled_log.g - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
-							texture(modulation_tex, float2(angle, (scaled_log.b - PSF_LOG_MIN) / PSF_LOG_RANGE)).r
+							sample_texture(modulation_tex, float2(angle, (scaled_log.r - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
+							sample_texture(modulation_tex, float2(angle, (scaled_log.g - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
+							sample_texture(modulation_tex, float2(angle, (scaled_log.b - PSF_LOG_MIN) / PSF_LOG_RANGE)).r
 						);
 						star += tile_sum.rgb * solid_angle * spread * max(modulation - 1.0, float3(0.0)) * fade * blade_strength;
 
@@ -413,11 +413,11 @@ return {
 
 				if (star_data.lens != 0 && star_data.has_sources != 0) {
 					for (int s = 0; s < LENS_SOURCES; s++) {
-						float3 energy = texelFetch(lens_source_energy_tex, int2(s, 0), 0).rgb;
+						float3 energy = fetch_texel(lens_source_energy_tex, int2(s, 0), 0).rgb;
 
 						if (luminance(energy) * exposure < SOURCE_THRESHOLD) continue;
 
-						float4 source = texelFetch(lens_source_position_tex, int2(s, 0), 0);
+						float4 source = fetch_texel(lens_source_position_tex, int2(s, 0), 0);
 						float2 offset = float2(pos) + 0.5 - (source.xy * float2(size) + JITTER_SIGN * 0.5 * star_data.jitter);
 						float degrees = length(offset) * degrees_per_pixel;
 						float fade = smoothstep(ramp.z, ramp.w, degrees) * (1.0 - smoothstep(0.7 * LENS_FAR_DEGREES, LENS_FAR_DEGREES, degrees)) / max(source.z, 1.0);
@@ -425,12 +425,12 @@ return {
 						if (fade <= 0.0) continue;
 
 						float angle = atan2(offset.y, offset.x) / 6.2831853 + 0.5;
-						float3 spread = texture(spread_tex, float2((log(degrees) - SPREAD_LOG_MIN) / SPREAD_LOG_RANGE, 0.5)).rgb;
+						float3 spread = sample_texture(spread_tex, float2((log(degrees) - SPREAD_LOG_MIN) / SPREAD_LOG_RANGE, 0.5)).rgb;
 						float3 scaled_log = log(min(degrees / CHANNEL_RATIO, float3(modulation_max)));
 						float3 modulation = float3(
-							texture(modulation_tex, float2(angle, (scaled_log.r - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
-							texture(modulation_tex, float2(angle, (scaled_log.g - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
-							texture(modulation_tex, float2(angle, (scaled_log.b - PSF_LOG_MIN) / PSF_LOG_RANGE)).r
+							sample_texture(modulation_tex, float2(angle, (scaled_log.r - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
+							sample_texture(modulation_tex, float2(angle, (scaled_log.g - PSF_LOG_MIN) / PSF_LOG_RANGE)).r,
+							sample_texture(modulation_tex, float2(angle, (scaled_log.b - PSF_LOG_MIN) / PSF_LOG_RANGE)).r
 						);
 						star += energy * solid_angle * spread * max(modulation - 1.0, float3(0.0)) * fade * blade_strength;
 
@@ -449,7 +449,7 @@ return {
 						float turned = length((uv - previous_uv) * float2(size));
 						float travelled = length(inverse(star_data.prev_view)[3].xyz - star_data.inv_view[3].xyz);
 						float still = (1.0 - smoothstep(TURN_STILL_PIXELS, 4.0 * TURN_STILL_PIXELS, turned)) * (1.0 - smoothstep(TRAVEL_STILL_METERS, 8.0 * TRAVEL_STILL_METERS, travelled));
-						float4 history = texture(history_tex, edge_clamp_uv(previous_uv, textureSize(history_tex, 0)));
+						float4 history = sample_texture(history_tex, edge_clamp_uv(previous_uv, texture_size(history_tex, 0)));
 						star = lerp(star, history.rgb * exp2(log_pre_exposure - history.a), star_data.history_weight * still);
 					}
 				}

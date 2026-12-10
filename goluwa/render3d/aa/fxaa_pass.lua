@@ -37,7 +37,7 @@ return RenderPass.RegisterPass{
 			static float exposure;
 
 			float3 tap(float2 uv) {
-				return compress(textureLod(TEXTURE(fxaa_data.source_tex), uv, 0.0).rgb, exposure);
+				return compress(TEXTURE(fxaa_data.source_tex).SampleLevel(uv, 0.0).rgb, exposure);
 			}
 
 			float brightness(float3 c) {
@@ -46,11 +46,11 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				if (!pass_init()) return;
-				int2 size = textureSize(TEXTURE(fxaa_data.source_tex), 0);
+				int2 size = texture_size(TEXTURE(fxaa_data.source_tex), 0);
 				float2 texel = 1.0 / float2(size);
 				float2 uv = (pass_coord) * texel;
 				exposure = fxaa_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
-				float4 center = textureLod(TEXTURE(fxaa_data.source_tex), uv, 0.0);
+				float4 center = TEXTURE(fxaa_data.source_tex).SampleLevel(uv, 0.0);
 				float luma_m = brightness(compress(center.rgb, exposure));
 				float luma_nw = brightness(tap(uv + float2(-1.0, -1.0) * texel));
 				float luma_ne = brightness(tap(uv + float2(1.0, -1.0) * texel));

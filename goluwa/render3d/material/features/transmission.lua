@@ -37,7 +37,7 @@ return {
 			float amount = transmission_model.DiffuseTransmission;
 
 			if (transmission_model.TransmissionTexture != -1) {
-				amount *= luminance(texture(TEXTURE(transmission_model.TransmissionTexture), uv).rgb);
+				amount *= luminance(sample_texture(TEXTURE(transmission_model.TransmissionTexture), uv).rgb);
 			}
 
 			return clamp(amount, 0.0, 1.0);

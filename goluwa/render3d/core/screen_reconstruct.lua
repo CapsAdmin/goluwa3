@@ -101,7 +101,7 @@ function screen_reconstruct.GetGeometricNormalGLSL(block_name, options)
 			float3 %s(int2 p, float3 world_pos, float depth, float3 V) {
 				float3 fallback = normalize(gbuffer_geometric_normal(p));
 				fallback = dot(fallback, V) < 0.0 ? -fallback : fallback;
-				int2 depth_size = textureSize(TEXTURE(%s.depth_tex), 0);
+				int2 depth_size = texture_size(TEXTURE(%s.depth_tex), 0);
 				int2 max_p = depth_size - 1;
 				float2 texel = 1.0 / float2(depth_size);
 				float3 steps[2];
@@ -110,10 +110,10 @@ function screen_reconstruct.GetGeometricNormalGLSL(block_name, options)
 					int2 o = axis == 0 ? int2(1, 0) : int2(0, 1);
 					int2 p1 = clamp(p + o, int2(0), max_p);
 					int2 n1 = clamp(p - o, int2(0), max_p);
-					float d1 = texelFetch(TEXTURE(%s.depth_tex), p1, 0).r;
-					float d2 = texelFetch(TEXTURE(%s.depth_tex), clamp(p + 2 * o, int2(0), max_p), 0).r;
-					float e1 = texelFetch(TEXTURE(%s.depth_tex), n1, 0).r;
-					float e2 = texelFetch(TEXTURE(%s.depth_tex), clamp(p - 2 * o, int2(0), max_p), 0).r;
+					float d1 = fetch_texel(TEXTURE(%s.depth_tex), p1, 0).r;
+					float d2 = fetch_texel(TEXTURE(%s.depth_tex), clamp(p + 2 * o, int2(0), max_p), 0).r;
+					float e1 = fetch_texel(TEXTURE(%s.depth_tex), n1, 0).r;
+					float e2 = fetch_texel(TEXTURE(%s.depth_tex), clamp(p - 2 * o, int2(0), max_p), 0).r;
 					float positive_error = abs(2.0 * d1 - d2 - depth);
 					float negative_error = abs(2.0 * e1 - e2 - depth);
 					bool positive = positive_error < negative_error;

@@ -41,7 +41,7 @@ return {
 	},
 	material_init = [[
 		if (get_derived_metal_albedo() > 0.0 && s.metallic > 0.0 && model.AlbedoTexture != -1) {
-			float3 texel = texture(TEXTURE(model.AlbedoTexture), base_uv(uv), 2.0).rgb;
+			float3 texel = sample_texture_bias(TEXTURE(model.AlbedoTexture), base_uv(uv), 2.0).rgb;
 			float high = max(texel.r, max(texel.g, texel.b));
 			float saturation = high > 0.0 ? (high - min(texel.r, min(texel.g, texel.b))) / high : 0.0;
 			float gate = (1.0 - smoothstep(0.25, 0.55, saturation)) * smoothstep(0.02, 0.08, luminance(texel));

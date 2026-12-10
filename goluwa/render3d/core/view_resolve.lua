@@ -47,7 +47,7 @@ local function get_pipeline()
 
 					for (int y = 0; y < view_resolve_data.ratio; y++) {
 						for (int x = 0; x < view_resolve_data.ratio; x++) {
-							float4 scene = texelFetch(TEXTURE(view_resolve_data.source_tex), base + int2(x, y), 0);
+							float4 scene = fetch_texel(TEXTURE(view_resolve_data.source_tex), base + int2(x, y), 0);
 							float3 color = clamp(tonemap(scene.rgb * view_resolve_data.exposure, view_resolve_data.tonemapper), 0.0, 1.0);
 							sum += float4(color * scene.a, scene.a);
 						}

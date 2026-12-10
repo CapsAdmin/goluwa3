@@ -100,7 +100,7 @@ function terrain_shadow.GetShadowGLSL(prefix)
 
 			if (outside >= 1.0) return 1.0;
 
-			float lowest_ray = textureLod(TEXTURE(]] .. prefix .. [[.terrain_shadow_tex), uv, 0.0).r;
+			float lowest_ray = TEXTURE(]] .. prefix .. [[.terrain_shadow_tex).SampleLevel(uv, 0.0).r;
 			float margin = world_pos.y - lowest_ray;
 			float lit = smoothstep(-]] .. prefix .. [[.terrain_shadow_params.y, ]] .. prefix .. [[.terrain_shadow_params.x, margin);
 			return lerp(lit, 1.0, outside);

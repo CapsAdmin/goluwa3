@@ -361,7 +361,7 @@ local WEATHERING_GLSL = [[
 
 		if (proto.weathering.y > 0.0 && s.cavity.x >= 0 && s.weathering.z > 0.0) {
 			// only where the relief is a visible crack or joint, so growth comes out of it rather than the surface beside it
-			float cavity = textureLod(TEXTURE(s.cavity.x), uv, 1.0)[s.cavity.y] * s.weathering.z;
+			float cavity = TEXTURE(s.cavity.x).SampleLevel(uv, 1.0)[s.cavity.y] * s.weathering.z;
 			place = max(place, smoothstep(0.1, 0.3, cavity) * proto.weathering.y);
 		}
 ]] .. (
@@ -523,7 +523,7 @@ local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
 	]] .. terrain_layer_rules .. [[
 
 	float4 scatter_layer_weights(ScatterSurface s, int mask_texture, float2 uv, float3 normal, float height) {
-		float4 weights = max(textureLod(TEXTURE(mask_texture), uv, 0.0), float4(0.0));
+		float4 weights = max(TEXTURE(mask_texture).SampleLevel(uv, 0.0), float4(0.0));
 		float steepness = 1.0 - (normal.y * 0.5 + 0.5);
 		return apply_terrain_layer_rules(weights, steepness, height, s.slope_min, s.slope_max, s.slope_blend, s.cover_slope, s.cover_start, s.cover_range, s.cover_power, s.cover_blend);
 	}
@@ -532,7 +532,7 @@ local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
 		if (s.blend.x == 0) return 1.0;
 
 		if (s.blend.y >= 0) {
-			float2 modulate = textureLod(TEXTURE(s.blend.y), uv, 0.0).rg;
+			float2 modulate = TEXTURE(s.blend.y).SampleLevel(uv, 0.0).rg;
 			blend = smoothstep(clamp(modulate.g - modulate.r, 0.0, 1.0), clamp(modulate.g + modulate.r, 0.0, 1.0), blend);
 		}
 

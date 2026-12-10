@@ -103,7 +103,7 @@ local ASSEMBLE_GLSL = [[
 		if (sky_faces.index[face] < 0) return float4(0.0, 0.0, 0.0, 1.0);
 
 		float2 face_uv = float2(st.x + 1.0, 1.0 - st.y) * 0.5 * sky_faces.scale[face];
-		float4 texel = textureLod(TEXTURE(sky_faces.index[face]), face_uv, 0.0);
+		float4 texel = TEXTURE(sky_faces.index[face]).SampleLevel(face_uv, 0.0);
 		int mode = sky_faces.mode[face];
 		float3 color = mode == 0 ? pow(texel.rgb, float3(2.2)) : mode == 1 ? texel.rgb * texel.a * 16.0 : texel.rgb;
 		return float4(color, 1.0);

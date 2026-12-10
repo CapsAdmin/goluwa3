@@ -1355,7 +1355,7 @@ function surface_conditions.GetCommonGLSL(block_name)
 			float3 w = N * N;
 			w *= w;
 			w /= dot(w, float3(1.0));
-			return texture(TEXTURE(BLOCK.effect_noise_tex), P.zy * scale) * w.x + texture(TEXTURE(BLOCK.effect_noise_tex), P.xz * scale) * w.y + texture(TEXTURE(BLOCK.effect_noise_tex), P.xy * scale) * w.z;
+			return sample_texture(TEXTURE(BLOCK.effect_noise_tex), P.zy * scale) * w.x + sample_texture(TEXTURE(BLOCK.effect_noise_tex), P.xz * scale) * w.y + sample_texture(TEXTURE(BLOCK.effect_noise_tex), P.xy * scale) * w.z;
 		}
 		]] .. table.concat(out, "\n") .. [[
 		#endif

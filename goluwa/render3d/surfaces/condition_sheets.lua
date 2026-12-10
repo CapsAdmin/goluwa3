@@ -192,14 +192,14 @@ function sheets.BuildPasses()
 	}
 	local fragment_common = translucent_moments.GLSL .. glsl_common.GetBlackbodyGLSL() .. [[
 		float4 sheet_noise(float2 uv) {
-			return texture(TEXTURE(sheet_draw.noise_tex), uv);
+			return sample_texture(TEXTURE(sheet_draw.noise_tex), uv);
 		}
 
 		]] .. table.concat(functions, "\n") .. [[
 
 		float4 sample_sheet(out float distance_to_fragment) {
 			int2 pixel = int2(frag_position.xy);
-			float depth = texelFetch(TEXTURE(sheet_draw.depth_tex), pixel, 0).r;
+			float depth = fetch_texel(TEXTURE(sheet_draw.depth_tex), pixel, 0).r;
 			distance_to_fragment = distance(in_position, sheet_draw.camera_position);
 			float soft = 1.0;
 
@@ -291,8 +291,8 @@ function sheets.BuildPasses()
 
 							int2 pixel = int2(frag_position.xy);
 							float transmittance = moments_transmittance(
-								texelFetch(TEXTURE(sheet_draw.b0_tex), pixel, 0).r,
-								texelFetch(TEXTURE(sheet_draw.moments_tex), pixel, 0),
+								fetch_texel(TEXTURE(sheet_draw.b0_tex), pixel, 0).r,
+								fetch_texel(TEXTURE(sheet_draw.moments_tex), pixel, 0),
 								moments_warp_depth(distance_to_fragment, moments_depth_warp(sheet_draw.depth_range, sheet_draw.depth_limits))
 							);
 							float3 radiance = sheet.rgb / max(sheet.a, 1e-3);

@@ -643,7 +643,7 @@ function clouds.GetShadowGLSL(prefix)
 			);
 			float2 edge = abs(s.xy - 0.5) * 2.0;
 			float outside = smoothstep(0.85, 1.0, max(edge.x, edge.y));
-			float4 bsm = textureLod(TEXTURE(]] .. prefix .. [[.cloud_shadow_tex), s.xy, 0.0);
+			float4 bsm = TEXTURE(]] .. prefix .. [[.cloud_shadow_tex).SampleLevel(s.xy, 0.0);
 			float od = min(max(s.z - bsm.x, 0.0) * 1000.0 * bsm.y, bsm.z);
 			return lerp(exp(-od), ]] .. prefix .. [[.cloud_shadow_fallback, outside);
 		}
@@ -957,7 +957,7 @@ function clouds.GetGLSL(block)
 
 		// the region map at a point of the shape noise (xz in its tiles): r the slice of the shape noise to read, g the share of small clouds, b a coverage offset about -1..1, a how much shallower the clouds are
 		float4 cloud_region(float2 xz) {
-			return textureLod(TEXTURE(CLOUD_BLOCK.cloud_region_tex), xz / CLOUD_SHAPE_PERIOD, 0.0) * float4(4.0, 1.0, 4.0, 1.0) - float4(2.0, 0.0, 2.0, 0.0);
+			return TEXTURE(CLOUD_BLOCK.cloud_region_tex).SampleLevel(xz / CLOUD_SHAPE_PERIOD, 0.0) * float4(4.0, 1.0, 4.0, 1.0) - float4(2.0, 0.0, 2.0, 0.0);
 		}
 
 		// a layer's coverage: its weather map and the region map, plus with system_scale the same map read twice at incommensurate rotated scales, so cloud systems far larger than the map do not repeat; inside the coverage map its channel replaces both large scale terms
@@ -970,7 +970,7 @@ function clouds.GetGLSL(block)
 			if (vary.z > 0.0) {
 				float2 a = float2(xz.x * 0.8 - xz.y * 0.6, xz.x * 0.6 + xz.y * 0.8) / vary.z + float2(0.37, 0.71);
 				float2 b = float2(xz.x * 0.28 + xz.y * 0.96, xz.y * 0.28 - xz.x * 0.96) / (vary.z * 0.37) + float2(0.13, 0.52);
-				float system = textureLod(TEXTURE(CLOUD_BLOCK.cloud_weather_tex), a, 0.0).r * 0.6 + textureLod(TEXTURE(CLOUD_BLOCK.cloud_weather_tex), b, 0.0).r * 0.4;
+				float system = TEXTURE(CLOUD_BLOCK.cloud_weather_tex).SampleLevel(a, 0.0).r * 0.6 + TEXTURE(CLOUD_BLOCK.cloud_weather_tex).SampleLevel(b, 0.0).r * 0.4;
 				coverage += (system - 0.5) * vary.w;
 			}
 
@@ -981,7 +981,7 @@ function clouds.GetGLSL(block)
 				float2 uv = (xz - rect.xy) * rect.z;
 				float2 edge = abs(uv - 0.5) * 2.0;
 				float inside = 1.0 - smoothstep(0.9, 1.0, max(edge.x, edge.y));
-				coverage = lerp(coverage, textureLod(TEXTURE(CLOUD_BLOCK.cloud_coverage_map_tex), uv, 0.0)[channel], inside);
+				coverage = lerp(coverage, TEXTURE(CLOUD_BLOCK.cloud_coverage_map_tex).SampleLevel(uv, 0.0)[channel], inside);
 			}
 
 			return saturate(coverage + (weather.r - 0.5) * scale.w);
@@ -1006,7 +1006,7 @@ function clouds.GetGLSL(block)
 			float4 scale = CLOUD_BLOCK.cloud_layer_scale[i];
 			float4 offset = CLOUD_BLOCK.cloud_layer_offset[i];
 			float4 offset2 = CLOUD_BLOCK.cloud_layer_offset2[i];
-			float4 weather = textureLod(TEXTURE(CLOUD_BLOCK.cloud_weather_tex), (p.xz + offset.xy) / scale.x, 0.0);
+			float4 weather = TEXTURE(CLOUD_BLOCK.cloud_weather_tex).SampleLevel((p.xz + offset.xy) / scale.x, 0.0);
 			float hf = (alt - shape.x - (weather.a * 2.0 - 1.0) * vary.y) / shape.y;
 
 			if (hf <= 0.0 || hf >= 1.0) return 0.0;
@@ -1035,7 +1035,7 @@ function clouds.GetGLSL(block)
 			float top = 1.0 - regional.z * region.a;
 
 			if (heaps > 0.0) {
-				float cell = saturate((textureLod(cloud_base_noise, float3(uvw.x, offset2.x / scale.y + region.r, uvw.z), max(lod, CLOUD_TOP_CELL_LOD)).g - 0.3) / 0.4);
+				float cell = saturate((cloud_base_noise.SampleLevel(float3(uvw.x, offset2.x / scale.y + region.r, uvw.z), max(lod, CLOUD_TOP_CELL_LOD)).g - 0.3) / 0.4);
 				top *= lerp(1.0, lerp(0.3, 1.0, lerp(weather.g, cell, 0.6)), heaps);
 			}
 
@@ -1047,7 +1047,7 @@ function clouds.GetGLSL(block)
 
 			float profile = cloud_height_profile(h, style.x);
 			profile = max(profile, style.z * smoothstep(0.6, 0.8, hf) * (1.0 - smoothstep(0.92, 1.0, hf)));
-			float4 n = textureLod(cloud_base_noise, uvw, lod);
+			float4 n = cloud_base_noise.SampleLevel(uvw, lod);
 
 			float base = saturate(remap(lerp(n.r, n.a, region.g * regional.y), (1.0 - n.b) * 0.3, 1.0, 0.0, 1.0));
 			float d = pow(saturate(remap(base * profile, 1.0 - coverage, 1.0, 0.0, 1.0)), 0.7);
@@ -1060,22 +1060,22 @@ function clouds.GetGLSL(block)
 
 			if (detail) {
 				float3 duvw = (float3(p.x, alt, p.z) + offset2.yzw) / scale.z;
-				float3 swirl = textureLod(cloud_base_noise, float3(uvw.x, uvw.y * 0.5, uvw.z) * CLOUD_DETAIL_WARP_FREQUENCY + 0.31, CLOUD_DETAIL_WARP_LOD).rgb - 0.5;
+				float3 swirl = cloud_base_noise.SampleLevel(float3(uvw.x, uvw.y * 0.5, uvw.z) * CLOUD_DETAIL_WARP_FREQUENCY + 0.31, CLOUD_DETAIL_WARP_LOD).rgb - 0.5;
 				duvw += swirl * CLOUD_DETAIL_WARP_AMOUNT;
 				float detail_lod = log2(max(footprint * ]] .. clouds.DETAIL_NOISE_SIZE .. [[.0 / scale.z, 1.0));
-				float3 dn = textureLod(cloud_detail_noise, duvw, max(detail_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb;
+				float3 dn = cloud_detail_noise.SampleLevel(duvw, max(detail_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb;
 				float dfbm = dot(dn, float3(0.625, 0.25, 0.125));
 				float fine_lod = detail_lod + log2(CLOUD_FINE_DETAIL);
 				float fine_fade = 1.0 - smoothstep(1.5, 3.5, fine_lod);
 
 				if (fine_fade > 0.0) {
-					float3 region = textureLod(cloud_base_noise, float3(uvw.z, uvw.y * 0.5, uvw.x) * CLOUD_FINE_WARP_FREQUENCY + 0.67, CLOUD_DETAIL_WARP_LOD).rgb - 0.5;
+					float3 region = cloud_base_noise.SampleLevel(float3(uvw.z, uvw.y * 0.5, uvw.x) * CLOUD_FINE_WARP_FREQUENCY + 0.67, CLOUD_DETAIL_WARP_LOD).rgb - 0.5;
 					float3 turned_uvw = float3(duvw.x * 0.6 - duvw.z * 0.8, duvw.y, duvw.x * 0.8 + duvw.z * 0.6);
 					float3 fine_uvw = (turned_uvw + region * CLOUD_FINE_WARP_AMOUNT) * CLOUD_FINE_DETAIL + 0.37;
 					float3 mid_uvw = (float3(duvw.z * 0.8 + duvw.y * 0.6, duvw.x, duvw.y * 0.8 - duvw.z * 0.6) + region.gbr * CLOUD_FINE_WARP_AMOUNT) * CLOUD_MID_DETAIL + 0.71;
 					float mid_lod = max(detail_lod + log2(CLOUD_MID_DETAIL), 0.0);
-					float fine = dot(textureLod(cloud_detail_noise, fine_uvw, max(fine_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, float3(0.625, 0.25, 0.125));
-					float mid = dot(textureLod(cloud_detail_noise, mid_uvw, max(mid_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, float3(0.625, 0.25, 0.125));
+					float fine = dot(cloud_detail_noise.SampleLevel(fine_uvw, max(fine_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, float3(0.625, 0.25, 0.125));
+					float mid = dot(cloud_detail_noise.SampleLevel(mid_uvw, max(mid_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, float3(0.625, 0.25, 0.125));
 					float3 weights = lerp(float3(0.15), float3(1.0), smoothstep(0.3, 0.7, float3(region.r, region.g, region.b) + 0.5));
 					weights.x *= CLOUD_COARSE_WEIGHT;
 					weights /= weights.x + weights.y + weights.z;
@@ -1092,7 +1092,7 @@ function clouds.GetGLSL(block)
 			if (detail && body_lod < 5.0 && inside < 1.0) {
 				float3 body_uvw = (float3(p.x, alt, p.z) + offset2.yzw) / (scale.z * CLOUD_BODY_SCALE);
 				body_uvw = float3(body_uvw.x * 0.8 + body_uvw.z * 0.6, body_uvw.y, body_uvw.z * 0.8 - body_uvw.x * 0.6) + 0.53;
-				float billow = dot(textureLod(cloud_detail_noise, body_uvw, max(body_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, float3(0.7, 0.3, 0.0));
+				float billow = dot(cloud_detail_noise.SampleLevel(body_uvw, max(body_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, float3(0.7, 0.3, 0.0));
 				float dent = 1.0 - smoothstep(CLOUD_BODY_LUMP_LOW, CLOUD_BODY_LUMP_HIGH, billow);
 				d *= 1.0 - CLOUD_BODY_DEPTH * dent * (1.0 - smoothstep(CLOUD_BODY_SHELL, 1.0, inside)) * (1.0 - smoothstep(2.0, 5.0, body_lod));
 			}
@@ -1110,12 +1110,12 @@ function clouds.GetGLSL(block)
 			float4 scale = CLOUD_BLOCK.cloud_layer_scale[i];
 			float4 offset = CLOUD_BLOCK.cloud_layer_offset[i];
 			float4 offset2 = CLOUD_BLOCK.cloud_layer_offset2[i];
-			float4 weather = textureLod(TEXTURE(CLOUD_BLOCK.cloud_weather_tex), (p.xz + offset.xy) / scale.x, 0.0);
+			float4 weather = TEXTURE(CLOUD_BLOCK.cloud_weather_tex).SampleLevel((p.xz + offset.xy) / scale.x, 0.0);
 			float2 shape_uv = (p.xz + offset.zw) / scale.y;
 			float4 region = cloud_region(shape_uv);
 			float coverage = cloud_coverage(i, p.xz, weather, region);
 			float streaks = saturate((weather.b - 0.1) / 0.6);
-			float field = streaks * lerp(0.55, 1.0, textureLod(cloud_base_noise, float3(shape_uv.x, offset2.x / scale.y + region.r, shape_uv.y), 1.0).b);
+			float field = streaks * lerp(0.55, 1.0, cloud_base_noise.SampleLevel(float3(shape_uv.x, offset2.x / scale.y + region.r, shape_uv.y), 1.0).b);
 			field = saturate(remap(field, 1.0 - coverage, 1.0, 0.0, 1.0));
 			field = lerp(field, 0.6 + 0.4 * field, smoothstep(0.9, 1.0, coverage));
 			// unresolved from far away: the optical depth with the mean transmittance of the cloudy fraction, as for the volumetric layers

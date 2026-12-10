@@ -104,7 +104,7 @@ local depth_pass = {
 
 			if (any((id >= int2(froxel_data.froxel_size)))) return;
 
-			int2 size = textureSize(TEXTURE(froxel_data.depth_tex), 0);
+			int2 size = texture_size(TEXTURE(froxel_data.depth_tex), 0);
 			float2 tile_size = float2(size) / froxel_data.froxel_size;
 			int2 margin = int2(ceil(tile_size));
 			int2 first = int2(floor(float2(id) * tile_size)) - margin;
@@ -322,7 +322,7 @@ local gi_pass = {
 
 				if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) break;
 
-				float depth = textureLod(TEXTURE(froxel_data.depth_tex), uv, 0.0).r;
+				float depth = TEXTURE(froxel_data.depth_tex).SampleLevel(uv, 0.0).r;
 
 				if (depth <= 0.0) continue;
 
@@ -353,7 +353,7 @@ local gi_pass = {
 				float3 direct = float3(0.0);
 
 				#ifdef SCENE_HITS
-				if (froxel_data.froxel_lights == 0 && radiance_cache_data.radiance_cache_emitter_count > 0 && !froxel_is_hidden(child, texelFetch(tile_depth, child.xy, 0).r)) {
+				if (froxel_data.froxel_lights == 0 && radiance_cache_data.radiance_cache_emitter_count > 0 && !froxel_is_hidden(child, fetch_texel(tile_depth, child.xy, 0).r)) {
 					uint child_seed = froxel_hash(uint3(child.xy, uint(child.z) + uint(froxel_data.frame) * 128u));
 					float3 child_jitter = float3(uint3(child_seed, child_seed >> 10u, child_seed >> 20u) & 1023u) / 1023.0 - 0.5;
 					float2 child_uv = (float2(child.xy) + 0.5 + child_jitter.xy) / froxel_data.froxel_size;
@@ -393,7 +393,7 @@ local gi_pass = {
 				uint k = (start + i) & 3u;
 				int3 candidate = int3(quad.xy * 2 + int2(k & 1u, k >> 1u), quad.z);
 
-				if (all((candidate.xy < size)) && !froxel_is_hidden(candidate, texelFetch(tile_depth, candidate.xy, 0).r)) {
+				if (all((candidate.xy < size)) && !froxel_is_hidden(candidate, fetch_texel(tile_depth, candidate.xy, 0).r)) {
 					id = candidate;
 					break;
 				}
@@ -458,7 +458,7 @@ local gi_pass = {
 				return;
 			}
 
-			float4 gi = texture(TEXTURE(froxel_data.gi_screen_tex), uv);
+			float4 gi = sample_texture(TEXTURE(froxel_data.gi_screen_tex), uv);
 			// the screen's irradiance is stored over pi, like the probes'
 			out_gi[quad] = float4(gi.rgb, saturate(gi.a));
 		}
@@ -620,7 +620,7 @@ local scatter_pass = {
 
 			if (any((id.xy >= int2(froxel_data.froxel_size)))) return;
 
-			if (ATMOSPHERE_ENABLED == 0 || froxel_is_hidden(id, texelFetch(tile_depth, id.xy, 0).r)) {
+			if (ATMOSPHERE_ENABLED == 0 || froxel_is_hidden(id, fetch_texel(tile_depth, id.xy, 0).r)) {
 				out_scatter[id] = float4(0.0);
 				return;
 			}
@@ -653,17 +653,17 @@ local scatter_pass = {
 			float mu = dot(ray_dir, sun_dir);
 			float3 raymarched_shadow = fluid_sun_transmittance(world_pos, sun_dir, -1, FLUID_MODE_FROXELS);
 			float3 froxel_fluid_shadow = fluid_sun_transmittance(world_pos, sun_dir, -1, FLUID_MODE_RAYMARCH);
-			float4 gi_emitter = texelFetch(froxel_gi_emitter, int3(id.xy >> 1, id.z), 0);
+			float4 gi_emitter = fetch_texel(froxel_gi_emitter, int3(id.xy >> 1, id.z), 0);
 			float sun_ray_weight = gi_emitter.r < 0.0 ? 0.0 : 1.0;
 			float sun_visibility = get_fog_sun_visibility(world_pos, sun_dir) * lerp(1.0, gi_emitter.r, sun_ray_weight) * dot(raymarched_shadow, float3(1.0 / 3.0));
-			float3 sun_tint = texelFetch(froxel_gi_sun_tint, int3(id.xy >> 1, id.z), 0).rgb;
+			float3 sun_tint = fetch_texel(froxel_gi_sun_tint, int3(id.xy >> 1, id.z), 0).rgb;
 			float sun_rain_depth = rain_sun_depth(fog_point, sun_dir);
 			float3 fluid_sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(fog_point, sun_dir) * get_ground_fog_sun_transmittance(fog_point, sun_dir, sun_rain_depth) * sun_visibility * sun_tint;
 			sun_visibility *= dot(froxel_fluid_shadow, float3(1.0 / 3.0));
-			float4 gi = texelFetch(froxel_gi, int3(id.xy >> 1, id.z), 0);
+			float4 gi = fetch_texel(froxel_gi, int3(id.xy >> 1, id.z), 0);
 			float open_sky = gi.a < 0.0 ? 1.0 : gi.a;
 			float3 probe_ambient = gi.a < 0.0 ? shared_sky_ambient : gi.rgb;
-			float3 local_ambient = texelFetch(froxel_gi_local, int3(id.xy >> 1, id.z), 0).rgb;
+			float3 local_ambient = fetch_texel(froxel_gi_local, int3(id.xy >> 1, id.z), 0).rgb;
 			float3 ambient = lerp(probe_ambient, shared_sky_ambient, open_sky) + local_ambient;
 			float3 scattering = get_ground_fog_lit_scatter(fog_point, ambient) * per_meter;
 			float3 air_up = fog_point / length(fog_point);
@@ -700,17 +700,17 @@ local scatter_pass = {
 				int3 offset = int3(i % 3, (i / 3) % 3, i / 9) - 1;
 				int3 neighbor = id + offset;
 
-				if (any((neighbor < int3(0))) || any((neighbor.xy >= int2(froxel_data.froxel_size))) || neighbor.z >= int(FROXEL_SLICES) || froxel_is_hidden(neighbor, texelFetch(tile_depth, neighbor.xy, 0).r)) continue;
+				if (any((neighbor < int3(0))) || any((neighbor.xy >= int2(froxel_data.froxel_size))) || neighbor.z >= int(FROXEL_SLICES) || froxel_is_hidden(neighbor, fetch_texel(tile_depth, neighbor.xy, 0).r)) continue;
 
 				float w = exp2(-float(abs(offset.x) + abs(offset.y) + abs(offset.z)));
-				direct_sum += texelFetch(froxel_gi_direct, neighbor, 0).rgb * w;
+				direct_sum += fetch_texel(froxel_gi_direct, neighbor, 0).rgb * w;
 				direct_weight += w;
 			}
 
 			scattering += direct_sum / max(direct_weight, 1e-6);
 
 			if (froxel_data.froxel_lights == 1) {
-				float4 lights = textureLod(froxel_lights_volume, float3(uv, (float(id.z) + 0.5 + jitter.z) / FROXEL_SLICES), 0.0);
+				float4 lights = froxel_lights_volume.SampleLevel(float3(uv, (float(id.z) + 0.5 + jitter.z) / FROXEL_SLICES), 0.0);
 				scattering += lights.rgb / max(lights.a, 1e-3);
 			}
 
@@ -826,12 +826,12 @@ local temporal_pass = {
 
 			if (any((id.xy >= size.xy))) return;
 
-			if (froxel_is_hidden(id, texelFetch(tile_depth, id.xy, 0).r)) {
+			if (froxel_is_hidden(id, fetch_texel(tile_depth, id.xy, 0).r)) {
 				out_scatter[id] = float4(0.0);
 				return;
 			}
 
-			float4 current = texelFetch(raw_scatter, id, 0);
+			float4 current = fetch_texel(raw_scatter, id, 0);
 
 			if (current.a == 0.0) {
 				out_scatter[id] = float4(0.0);
@@ -847,7 +847,7 @@ local temporal_pass = {
 			float4 high = current;
 
 			for (int i = 0; i < 27; i++) {
-				float4 v = texelFetch(raw_scatter, clamp(id + int3(i % 3, (i / 3) % 3, i / 9) - 1, int3(0), size - 1), 0);
+				float4 v = fetch_texel(raw_scatter, clamp(id + int3(i % 3, (i / 3) % 3, i / 9) - 1, int3(0), size - 1), 0);
 
 				if (v.a > 0.0) {
 					low = min(low, v);
@@ -866,7 +866,7 @@ local temporal_pass = {
 			for (int i = 0; i < 6; i++) {
 				int3 offset = int3(i == 0 ? -1 : (i == 1 ? 1 : 0), i == 2 ? -1 : (i == 3 ? 1 : 0), i == 4 ? -1 : (i == 5 ? 1 : 0));
 				int3 neighbor = clamp(id + offset, int3(0), size - 1);
-				float4 v = texelFetch(raw_scatter, neighbor, 0);
+				float4 v = fetch_texel(raw_scatter, neighbor, 0);
 				around += v * v.a;
 				around_weight += v.a;
 			}
@@ -877,19 +877,19 @@ local temporal_pass = {
 			float4 result = current;
 
 			if (clip.w > 0.0 && all((previous >= float3(0.0))) && all((previous <= float3(1.0)))) {
-				float4 history = textureLod(history_scatter, previous, 0.0);
+				float4 history = history_scatter.SampleLevel(previous, 0.0);
 				float keep = froxel_data.history * history.a;
 
 				// the froxel lights forget where their light changed: this history forgets there too, or it keeps the trail they no longer have. the fewest frames of the cells around, not a blend: a thin beam that moved resets cells whose neighbours still hold many frames
 				if (froxel_data.froxel_lights != 0) {
-					int3 lights_size = textureSize(froxel_lights_volume, 0);
+					int3 lights_size = texture_size(froxel_lights_volume, 0);
 					float3 lights_coord = float3(uv, (float(id.z) + 0.5) / FROXEL_SLICES) * float3(lights_size) - 0.5;
 					int3 lights_base = int3(floor(lights_coord));
 					float lights_frames = 1e9;
 
 					for (int i = 0; i < 8; i++) {
 						int3 corner = clamp(lights_base + int3(i & 1, (i >> 1) & 1, i >> 2), int3(0), lights_size - 1);
-						float a = texelFetch(froxel_lights_volume, corner, 0).a;
+						float a = fetch_texel(froxel_lights_volume, corner, 0).a;
 
 						if (a > 0.0) lights_frames = min(lights_frames, a);
 					}
@@ -1055,7 +1055,7 @@ local integrate_pass = {
 
 			for (int i = 0; i < HALO_SURFACE_SAMPLES; i++) {
 				float2 uv = (float2(id) + (float2(i & 3, i >> 2) + 0.5) / 4.0) / froxel_data.froxel_size;
-				float depth = froxel_data.halo != 0 || froxel_data.droplet != 0 ? textureLod(TEXTURE(froxel_data.depth_tex), uv, 0.0).r : 0.0;
+				float depth = froxel_data.halo != 0 || froxel_data.droplet != 0 ? TEXTURE(froxel_data.depth_tex).SampleLevel(uv, 0.0).r : 0.0;
 				surface_slice[i] = depth > 0.0 ? froxel_slice_coord(get_view_depth(uv, depth)) : -1.0;
 				surface_transmittance[i] = float3(1.0);
 				surface_tau[i] = 0.0;
@@ -1064,10 +1064,10 @@ local integrate_pass = {
 			// the media are evaluated in front of the column's farthest surface, as the scatter pass places its points: a
 			// slice whose middle is past a thin roof would take the medium above it (the rain's spray), and the slice the
 			// surface lies in is partly blended in front of it, in steps along every surface
-			float surface_limit = froxel_surface_limit(texelFetch(tile_depth, id, 0).r);
+			float surface_limit = froxel_surface_limit(fetch_texel(tile_depth, id, 0).r);
 
 			for (int k = 0; k < int(FROXEL_SLICES); k++) {
-				float4 froxel = texelFetch(scatter, int3(id, k), 0);
+				float4 froxel = fetch_texel(scatter, int3(id, k), 0);
 				float step_length = (froxel_slice_depth(float(k + 1)) - froxel_slice_depth(float(k))) * ray_scale;
 				float3 mid = (froxel_data.inv_view * float4(view_dir * min(froxel_slice_depth(float(k) + 0.5), surface_limit), 1.0)).xyz;
 				float3 point = get_atmosphere_camera_origin(mid);
@@ -1084,7 +1084,7 @@ local integrate_pass = {
 				float luminance_here = dot(transmittance * froxel.rgb * weight, float3(0.2126, 0.7152, 0.0722));
 
 				if (froxel_data.halo != 0) {
-					float4 lights = textureLod(froxel_lights_volume, float3(lights_uv, (float(k) + 0.5) / FROXEL_SLICES), 0.0);
+					float4 lights = froxel_lights_volume.SampleLevel(float3(lights_uv, (float(k) + 0.5) / FROXEL_SLICES), 0.0);
 					float tau = -log(max(layer_transmittance, 1e-6)) + 0.5 * layer_extinction * step_length;
 					float distance_here = froxel_slice_depth(float(k) + 0.5) * ray_scale;
 
@@ -1125,7 +1125,7 @@ local integrate_pass = {
 				if (surface_slice[i] < 0.0) continue;
 
 				float2 uv = (float2(id) + (float2(i & 3, i >> 2) + 0.5) / 4.0) / froxel_data.froxel_size;
-				float3 source = textureLod(TEXTURE(froxel_data.source_tex), uv, 0.0).rgb / get_pre_exposure();
+				float3 source = TEXTURE(froxel_data.source_tex).SampleLevel(uv, 0.0).rgb / get_pre_exposure();
 
 				if (froxel_data.droplet != 0) {
 					float sharp_share;
@@ -1381,7 +1381,7 @@ local composite_pass = {
 		},
 	},
 	CustomDeclarations = [[
-			layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
+			[vk::binding(0, 2)] Sampler3D froxel_volume;
 		]],
 	UniformBuffers = {
 		{
@@ -1527,10 +1527,10 @@ local composite_pass = {
 			void main() {
 				if (!pass_init()) return;
 				float pre_exposure = get_pre_exposure();
-				float4 scene = texture(TEXTURE(fog_data.source_tex), in_uv);
+				float4 scene = sample_texture(TEXTURE(fog_data.source_tex), in_uv);
 				scene.rgb /= pre_exposure;
-				float depth = texture(TEXTURE(fog_data.depth_tex), in_uv).r;
-				float air_distance = fog_data.water_distance_tex != -1 ? texture(TEXTURE(fog_data.water_distance_tex), in_uv).b : -1.0;
+				float depth = sample_texture(TEXTURE(fog_data.depth_tex), in_uv).r;
+				float air_distance = fog_data.water_distance_tex != -1 ? sample_texture(TEXTURE(fog_data.water_distance_tex), in_uv).b : -1.0;
 				float3 view_dir = get_view_dir(in_uv);
 				float hit_distance = -1.0;
 
@@ -1554,9 +1554,9 @@ local composite_pass = {
 				float3 seen_behind = float3(0.0);
 
 				if (fog_data.cloud_view_tex >= 0) {
-					cloud = textureLod(TEXTURE(fog_data.cloud_view_tex), in_uv, 0.0);
+					cloud = TEXTURE(fog_data.cloud_view_tex).SampleLevel(in_uv, 0.0);
 					cloud.rgb /= CLOUD_RADIANCE_SCALE;
-					cloud_depth = textureLod(TEXTURE(fog_data.cloud_view_depth_tex), in_uv, 0.0).r;
+					cloud_depth = TEXTURE(fog_data.cloud_view_depth_tex).SampleLevel(in_uv, 0.0).r;
 
 					if (hit_distance >= 0.0 && hit_distance < cloud_depth) cloud = float4(0.0, 0.0, 0.0, 1.0);
 				}
@@ -1642,10 +1642,10 @@ local composite_pass = {
 				}
 
 				if (fog_data.fluid_scatter_tex >= 0) {
-					float4 fluid = textureLod(TEXTURE(fog_data.fluid_scatter_tex), in_uv, 0.0);
+					float4 fluid = TEXTURE(fog_data.fluid_scatter_tex).SampleLevel(in_uv, 0.0);
 
 					if (fluid.a >= 0.0) {
-						float3 fluid_transmittance = textureLod(TEXTURE(fog_data.fluid_transmittance_tex), in_uv, 0.0).rgb;
+						float3 fluid_transmittance = TEXTURE(fog_data.fluid_transmittance_tex).SampleLevel(in_uv, 0.0).rgb;
 						float3 front_transmittance;
 						float3 front_scattered = get_volumetric_fog(in_uv, fluid.a, front_transmittance);
 						color = front_scattered * skybox_feel + front_transmittance * fluid.rgb / pre_exposure + fluid_transmittance * (color - front_scattered * skybox_feel);
@@ -1654,7 +1654,7 @@ local composite_pass = {
 
 				set_color(float4(min(color * pre_exposure, float3(65504.0)), scene.a));
 				float shown = dot(color, float3(0.2126, 0.7152, 0.0722));
-				set_medium(float2(shown > 0.0 ? clamp(1.0 - dot(seen_behind, float3(0.2126, 0.7152, 0.0722)) / shown, 0.0, 1.0) : 0.0, textureLod(TEXTURE(fog_data.scatter_distance_tex), in_uv, 0.0).r));
+				set_medium(float2(shown > 0.0 ? clamp(1.0 - dot(seen_behind, float3(0.2126, 0.7152, 0.0722)) / shown, 0.0, 1.0) : 0.0, TEXTURE(fog_data.scatter_distance_tex).SampleLevel(in_uv, 0.0).r));
 			}
 		]],
 	OnPreDraw = function(self, cmd, frame, desc)

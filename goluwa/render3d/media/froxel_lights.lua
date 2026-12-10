@@ -440,7 +440,7 @@ local function descriptor_sets()
 end
 
 local DECLARATIONS = scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS) .. [[
-	layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
+	[vk::binding(0, 2)] Sampler3D froxel_volume;
 ]]
 local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. glsl_common.GetPhaseGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. "#define SCENE_HIT_SKY_RAYS 1\n#define SCENE_HIT_EMISSION false\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("froxel_lights_data") .. atmosphere.GetGLSLDefines("froxel_lights_data", "froxel_lights_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("froxel_lights_data") .. ray_materials.GetShadowRayGLSL() .. scene_emitters.GetGLSL() .. froxel_fog.GetSliceGLSL("froxel_lights_data") .. froxel_fog.GetViewDirGLSL("froxel_lights_data") .. froxel_fog.GetGLSL("froxel_lights_data") .. [[
 	#define FROXEL_LIGHTS_EMITTER 0x80000000u
@@ -909,7 +909,7 @@ froxel_lights.pass = {
 			float3 jitter = froxel_jitter(cell, frame);
 			float2 uv = froxel_uv(cell, jitter);
 			int2 column = clamp(int2(uv * froxel_lights_data.froxel_size), int2(0), int2(froxel_lights_data.froxel_size) - 1);
-			float surface = texelFetch(tile_depth, column, 0).r;
+			float surface = fetch_texel(tile_depth, column, 0).r;
 			froxel_reservoir c = froxel_reservoir(fog_sample(1.0, FROXEL_LIGHTS_EMPTY, float2(0.5)), 0.0, 0.0, 0.0);
 
 			if (froxel_slice_depth(float(cell.z) - 2.0) > surface * 1.1) {
@@ -1164,7 +1164,7 @@ froxel_lights.pass = {
 
 					for (int i = 0; i < 8; i++) {
 						int3 corner = int3(i & 1, (i >> 1) & 1, i >> 2);
-						float4 h = texelFetch(history_light, clamp(history_base + corner, int3(0), size - 1), 0);
+						float4 h = fetch_texel(history_light, clamp(history_base + corner, int3(0), size - 1), 0);
 
 						if (!(h.a > 0.0)) continue;
 
@@ -1174,8 +1174,8 @@ froxel_lights.pass = {
 						if (!(w > 0.01)) continue;
 
 						history_light_sum += h.rgb * w;
-						history_incident_sum += texelFetch(history_incident, clamp(history_base + corner, int3(0), size - 1), 0).rgb * w;
-						history_direction_sum += texelFetch(history_direction, clamp(history_base + corner, int3(0), size - 1), 0).xyz * w;
+						history_incident_sum += fetch_texel(history_incident, clamp(history_base + corner, int3(0), size - 1), 0).rgb * w;
+						history_direction_sum += fetch_texel(history_direction, clamp(history_base + corner, int3(0), size - 1), 0).xyz * w;
 						history_weight += w;
 						history_frames = min(history_frames, h.a);
 					}
@@ -1185,14 +1185,14 @@ froxel_lights.pass = {
 						// the nearest of last frame's cells at its own centre, now and then: across a cone's or a shaft's edge last frame's totals interpolated to this point differ from the total here, and a moving camera would read as a changing light
 						int3 nearest = clamp(int3(floor(history_coord + 0.5)), int3(0), size - 1);
 						mat4 prev_inv_view = froxel_lights_data.prev_inv_view;
-						float3 nearest_point = (prev_inv_view * float4(froxel_view_dir(froxel_uv(nearest, float3(0.0)), froxel_lights_data.prev_unjittered_inv_projection) * texelFetch(history_sum, nearest, 0).b, 1.0)).xyz;
+						float3 nearest_point = (prev_inv_view * float4(froxel_view_dir(froxel_uv(nearest, float3(0.0)), froxel_lights_data.prev_unjittered_inv_projection) * fetch_texel(history_sum, nearest, 0).b, 1.0)).xyz;
 						float3 nearest_fog_s;
 						float3 nearest_mie_s;
 						float3 nearest_rayleigh_s;
 						float3 nearest_air_extinction;
 						fog_media(nearest_point, nearest_fog_s, nearest_mie_s, nearest_rayleigh_s, nearest_air_extinction);
 						float lights_now = fog_local_lights(normalize(nearest_point - prev_inv_view[3].xyz), nearest_point, nearest_fog_s, nearest_mie_s, nearest_rayleigh_s); 
-						float lights_then = texelFetch(history_sum, nearest, 0).r;
+						float lights_then = fetch_texel(history_sum, nearest, 0).r;
 						// measured against the light this froxel holds, not the total: a bright light that is mostly shadowed here (a lamp inside its housing) would otherwise hide a beam that moved
 						change = max(change, abs(lights_now - lights_then) / max(max(luminance(history), luminance(light)) + luminance(local_light), 1e-30));
 						frames = max(min(min(history_frames + 1.0, froxel_lights_data.accumulate), 1.0 / (froxel_lights_data.response * change)), 1.0);
@@ -1372,9 +1372,9 @@ froxel_lights.filter_pass = {
 			float valid = visibility >= 0.0 ? 1.0 : 0.0;
 			float through = max(visibility, 0.0);
 			out_visibility[atlas] = float4(through * valid, valid, 0.0, 0.0);
-			out_incident_atlas[atlas] = float4(texelFetch(incident_volume, cell, 0).rgb * valid, 0.0);
-			out_local_atlas[atlas] = float4(texelFetch(local_incident_volume, cell, 0).rgb * through * valid, 0.0);
-			out_direction_atlas[atlas] = float4((texelFetch(direction_volume, cell, 0).xyz + texelFetch(local_direction_volume, cell, 0).xyz * through) * valid, 0.0);
+			out_incident_atlas[atlas] = float4(fetch_texel(incident_volume, cell, 0).rgb * valid, 0.0);
+			out_local_atlas[atlas] = float4(fetch_texel(local_incident_volume, cell, 0).rgb * through * valid, 0.0);
+			out_direction_atlas[atlas] = float4((fetch_texel(direction_volume, cell, 0).xyz + fetch_texel(local_direction_volume, cell, 0).xyz * through) * valid, 0.0);
 		}
 
 		void main() {
@@ -1383,13 +1383,13 @@ froxel_lights.filter_pass = {
 
 			if (any((cell >= size))) return;
 
-			float4 shadowed = texelFetch(light_volume, cell, 0);
-			float4 local_here = texelFetch(local_volume, cell, 0);
+			float4 shadowed = fetch_texel(light_volume, cell, 0);
+			float4 local_here = fetch_texel(local_volume, cell, 0);
 			shadowed.rgb += local_here.rgb;
 			int2 atlas = int2(cell.z % ATLAS_COLUMNS, cell.z / ATLAS_COLUMNS) * size.xy + cell.xy;
 			write_media_light(cell, atlas, local_here.a);
 			froxel_reservoir r = froxel_unpack(in_a[cell]);
-			uint dominant = asuint(texelFetch(sum_volume, cell, 0).g);
+			uint dominant = asuint(fetch_texel(sum_volume, cell, 0).g);
 
 			// the line to the light that gives most here: the brightest local light, or the reservoir's emitter where none reaches
 			if (dominant != FROXEL_LIGHTS_EMPTY) r.s.code = dominant;
@@ -1456,8 +1456,8 @@ froxel_lights.filter_pass = {
 
 					// the nearest cell, not a blend: cells behind a surface hold no light, and a blend that takes them in darkens the steps near geometry while the exact light beside them does not
 					int3 tap = clamp(int3(coord * float3(size)), int3(0), size - 1);
-					float4 a = texelFetch(light_volume, tap, 0);
-					float4 local_tap = texelFetch(local_volume, tap, 0);
+					float4 a = fetch_texel(light_volume, tap, 0);
+					float4 local_tap = fetch_texel(local_volume, tap, 0);
 					a.rgb += local_tap.rgb;
 
 					if (local_tap.a >= 0.0 && dominant != FROXEL_LIGHTS_EMPTY) {
@@ -1622,16 +1622,16 @@ froxel_lights.spread_pass = {
 			float2 uv0 = float2(z0 * n + c.x, c.y) / size;
 			float2 uv1 = float2(z1 * n + c.x, c.y) / size;
 			float t = clamp(c.z - 0.5 - z0, 0.0, 1.0);
-			float4 field_open = lerp(textureLod(field_history, uv0, 0.0), textureLod(field_history, uv1, 0.0), t);
+			float4 field_open = lerp(field_history.SampleLevel(uv0, 0.0), field_history.SampleLevel(uv1, 0.0), t);
 			open = field_open.a;
 
 			if (!(field_open.a > 1e-3)) return true;
 
-			single = lerp(textureLod(single_history, uv0, 0.0), textureLod(single_history, uv1, 0.0), t);
+			single = lerp(single_history.SampleLevel(uv0, 0.0), single_history.SampleLevel(uv1, 0.0), t);
 			single.rgb /= field_open.a;
-			single_toward = lerp(textureLod(single_toward_history, uv0, 0.0).xyz, textureLod(single_toward_history, uv1, 0.0).xyz, t) / field_open.a;
+			single_toward = lerp(single_toward_history.SampleLevel(uv0, 0.0).xyz, single_toward_history.SampleLevel(uv1, 0.0).xyz, t) / field_open.a;
 			field = field_open.rgb / field_open.a;
-			toward = lerp(textureLod(toward_history, uv0, 0.0).xyz, textureLod(toward_history, uv1, 0.0).xyz, t) / field_open.a;
+			toward = lerp(toward_history.SampleLevel(uv0, 0.0).xyz, toward_history.SampleLevel(uv1, 0.0).xyz, t) / field_open.a;
 			return true;
 		}
 

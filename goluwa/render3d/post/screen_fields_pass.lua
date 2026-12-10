@@ -85,10 +85,10 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				if (!pass_init()) return;
-				int2 size = textureSize(TEXTURE(sf_data.source_tex), 0);
+				int2 size = texture_size(TEXTURE(sf_data.source_tex), 0);
 				float2 uv = in_uv;
 				float aspect = float(size.x) / float(size.y);
-				float depth = texelFetch(TEXTURE(sf_data.depth_tex), int2(pass_coord * float2(textureSize(TEXTURE(sf_data.depth_tex), 0)) / float2(size)), 0).r;
+				float depth = fetch_texel(TEXTURE(sf_data.depth_tex), int2(pass_coord * float2(texture_size(TEXTURE(sf_data.depth_tex), 0)) / float2(size)), 0).r;
 				float3 world = depth > 0.0 ? get_world_pos(uv, depth) : sf_data.camera_position + get_world_ray() * (]] .. SKY_DISTANCE .. [[.0 * sf_data.view_scale);
 				float2 offset = float2(0.0);
 				float2 blur = float2(0.0);
@@ -136,9 +136,9 @@ return RenderPass.RegisterPass{
 					float t = (float(i) + jitter) / float(TAPS) - 0.5;
 					float2 sample_uv = base + blur * t;
 					float3 tap = float3(
-						texture(TEXTURE(sf_data.source_tex), sample_uv + chroma * 0.5).r,
-						texture(TEXTURE(sf_data.source_tex), sample_uv).g,
-						texture(TEXTURE(sf_data.source_tex), sample_uv - chroma * 0.5).b
+						sample_texture(TEXTURE(sf_data.source_tex), sample_uv + chroma * 0.5).r,
+						sample_texture(TEXTURE(sf_data.source_tex), sample_uv).g,
+						sample_texture(TEXTURE(sf_data.source_tex), sample_uv - chroma * 0.5).b
 					);
 					sum += compress(tap, exposure);
 				}

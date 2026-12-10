@@ -106,12 +106,12 @@ return RenderPass.RegisterPass{
 				float perceptual_roughness = sqrt(gbuffer_roughness(pixel));
 				float NoV = clamp(dot(mat3(guide_data.view) * N, V), 0.001, 1.0);
 				float3 F0 = lerp(float3(0.04), albedo, metallic);
-				float2 env_brdf = texture(TEXTURE(guide_data.brdf_lut_tex), float2(NoV, perceptual_roughness)).rg;
+				float2 env_brdf = sample_texture(TEXTURE(guide_data.brdf_lut_tex), float2(NoV, perceptual_roughness)).rg;
 				float3 specular = (F0 * env_brdf.x + float3(F90(F0)) * env_brdf.y) * GGXEnergyCompensation(F0, env_brdf);
 				set_diffuse_albedo(float4(albedo * max(1.0 - specular, float3(0.0)) * (1.0 - metallic), 1.0));
 				set_specular_albedo(float4(specular, 1.0));
 				set_normal_roughness(float4(N, perceptual_roughness));
-				float hit_distance = guide_data.hit_distance_tex != -1 ? texelFetch(TEXTURE(guide_data.hit_distance_tex), int2(uv * float2(textureSize(TEXTURE(guide_data.hit_distance_tex), 0))), 0).r : 0.0;
+				float hit_distance = guide_data.hit_distance_tex != -1 ? fetch_texel(TEXTURE(guide_data.hit_distance_tex), int2(uv * float2(texture_size(TEXTURE(guide_data.hit_distance_tex), 0))), 0).r : 0.0;
 
 				if (hit_distance <= 0.0) hit_distance = 1000.0;
 

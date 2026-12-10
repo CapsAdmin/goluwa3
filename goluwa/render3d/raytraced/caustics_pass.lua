@@ -176,8 +176,8 @@ local function filter_pass(name, vertical)
 						float w_narrow = w * exp(-0.5 * x / (NARROW_SIGMA * NARROW_SIGMA));
 						float w_wide = w * exp(-0.5 * x / (wide_sigma * wide_sigma));
 						#if VERTICAL
-						float4 q_narrow = texelFetch(TEXTURE(filter_data.narrow_tex), q, 0);
-						float4 q_wide = texelFetch(TEXTURE(filter_data.wide_tex), q, 0);
+						float4 q_narrow = fetch_texel(TEXTURE(filter_data.narrow_tex), q, 0);
+						float4 q_wide = fetch_texel(TEXTURE(filter_data.wide_tex), q, 0);
 						#else
 						uint index = uint(q.y * size.x + q.x) * 4u;
 						float4 q_narrow = float4(float3(caustic_raw[index], caustic_raw[index + 1u], caustic_raw[index + 2u]) / FIXED_POINT, float(caustic_raw[index + 3u]));
@@ -426,7 +426,7 @@ return RenderPass.RegisterPass{
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				float4 current_sample = texelFetch(TEXTURE(accumulate_data.current_tex), pos, 0);
+				float4 current_sample = fetch_texel(TEXTURE(accumulate_data.current_tex), pos, 0);
 				float3 current = current_sample.rgb;
 				float2 uv = get_screen_uv(pos, size);
 				float depth = gbuffer_depth(pos);
@@ -442,7 +442,7 @@ return RenderPass.RegisterPass{
 				float3 history = current;
 
 				if (accumulate_data.history_tex != -1 && accumulate_data.velocity_tex != -1 && depth > 0.0) {
-					float4 motion = texture(TEXTURE(accumulate_data.velocity_tex), uv);
+					float4 motion = sample_texture(TEXTURE(accumulate_data.velocity_tex), uv);
 					float2 history_pixel = (uv - motion.xy) * float2(size) - 0.5;
 					int2 base = int2(floor(history_pixel));
 					float2 f = history_pixel - float2(base);
@@ -456,12 +456,12 @@ return RenderPass.RegisterPass{
 
 						if (any((texel < int2(0))) || any((texel >= size))) continue;
 
-						float4 geometry = texelFetch(TEXTURE(accumulate_data.history_geometry_tex), texel, 0);
+						float4 geometry = fetch_texel(TEXTURE(accumulate_data.history_geometry_tex), texel, 0);
 
 						if (geometry.x <= 0.0 || abs(geometry.x - motion.z) > depth_tolerance) continue;
 
 						float w = (offset.x == 0 ? 1.0 - f.x : f.x) * (offset.y == 0 ? 1.0 - f.y : f.y) * smoothstep(0.8, 0.95, dot(oct_decode(geometry.yz), N));
-						sum += texelFetch(TEXTURE(accumulate_data.history_tex), texel, 0) * w;
+						sum += fetch_texel(TEXTURE(accumulate_data.history_tex), texel, 0) * w;
 						total += w;
 					}
 
@@ -476,7 +476,7 @@ return RenderPass.RegisterPass{
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						float3 value = texelFetch(TEXTURE(accumulate_data.current_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0).rgb;
+						float3 value = fetch_texel(TEXTURE(accumulate_data.current_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0).rgb;
 						mean += value;
 						mean_squared += value * value;
 					}

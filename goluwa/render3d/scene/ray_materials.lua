@@ -193,8 +193,8 @@ function ray_materials.GetOpticalTintGLSL()
 				float z0 = floor(cell.z - 0.5);
 				float z1 = min(z0 + 1.0, RES - 1.0);
 				float2 inside = float2(cell.x, volume.density_row * RES + cell.y);
-				float a = textureLod(TEXTURE(int(volume.density_tex)), (float2(max(z0, 0.0) * RES, 0.0) + inside) / atlas_size, 0.0).r;
-				float b = textureLod(TEXTURE(int(volume.density_tex)), (float2(z1 * RES, 0.0) + inside) / atlas_size, 0.0).r;
+				float a = TEXTURE(int(volume.density_tex)).SampleLevel((float2(max(z0, 0.0) * RES, 0.0) + inside) / atlas_size, 0.0).r;
+				float b = TEXTURE(int(volume.density_tex)).SampleLevel((float2(z1 * RES, 0.0) + inside) / atlas_size, 0.0).r;
 				sum += lerp(a, b, clamp(cell.z - 0.5 - z0, 0.0, 1.0));
 			}
 
@@ -463,15 +463,15 @@ function ray_materials.GetMaterialGLSL()
 		float3 ray_material_albedo(ray_material material, float3 P) {
 			if (material.terrain_tex >= 0) {
 				float2 uv = (P.xz - material.terrain_bounds.xy) * material.terrain_bounds.z;
-				float4 weights = max(textureLod(TEXTURE(material.terrain_tex), uv, 0.0), float4(0.0));
-				float4 weights2 = material.terrain_tex2 >= 0 ? max(textureLod(TEXTURE(material.terrain_tex2), uv, 0.0), float4(0.0)) : float4(0.0);
+				float4 weights = max(TEXTURE(material.terrain_tex).SampleLevel(uv, 0.0), float4(0.0));
+				float4 weights2 = material.terrain_tex2 >= 0 ? max(TEXTURE(material.terrain_tex2).SampleLevel(uv, 0.0), float4(0.0)) : float4(0.0);
 				float weight_sum = dot(weights, float4(1.0)) + dot(weights2, float4(1.0));
 
 				if (weight_sum <= 0.0001) return material.albedo;
 
 				weights /= weight_sum;
 				weights2 /= weight_sum;
-				float3 base = material.albedo_tex >= 0 ? textureLod(TEXTURE(material.albedo_tex), uv, 0.0).rgb : float3(1.0);
+				float3 base = material.albedo_tex >= 0 ? TEXTURE(material.albedo_tex).SampleLevel(uv, 0.0).rgb : float3(1.0);
 				float3 albedo = float3(0.0);
 
 				for (int i = 0; i < 8; i++) {
@@ -559,8 +559,8 @@ float3 ray_material_emission(scene_triangle tri, float3 albedo) {
 		float3 ray_material_sky_window(ray_material material, float3 emission, float3 dir) {
 			if (material.sky_tex < 0) return emission;
 
-			float lod = material.roughness * float(textureQueryLevels(TEXTURE(material.sky_tex)) - 1);
-			float4 sky = textureLod(TEXTURE(material.sky_tex), dir_to_equirect_uv(float3(-dir.x, dir.y, dir.z)), lod);
+			float lod = material.roughness * float(texture_levels(TEXTURE(material.sky_tex)) - 1);
+			float4 sky = TEXTURE(material.sky_tex).SampleLevel(dir_to_equirect_uv(float3(-dir.x, dir.y, dir.z)), lod);
 			return lerp(emission, emission / EMISSIVE_REFERENCE_LUMINANCE * sky.rgb * sky.a, material.sky_window);
 		}
 
@@ -579,8 +579,8 @@ float3 ray_material_emission(scene_triangle tri, float3 albedo) {
 			float v = (d11 * d20 - d01 * d21) * inv;
 			float w = (d00 * d21 - d01 * d20) * inv;
 			scene_uv uv = scene_hit_uv(instance, primitive);
-			int2 size = textureSize(TEXTURE(ray_material_emission_texture(material)), 0);
-			return ray_material_sky_window(material, ray_material_texel_emission(material, albedo, textureLod(TEXTURE(ray_material_emission_texture(material)), uv.uv0 * (1.0 - v - w) + uv.uv1 * v + uv.uv2 * w, max(log2(float(max(size.x, size.y)) / RAY_EMISSIVE_TEXELS), 0.0))), dir);
+			int2 size = texture_size(TEXTURE(ray_material_emission_texture(material)), 0);
+			return ray_material_sky_window(material, ray_material_texel_emission(material, albedo, TEXTURE(ray_material_emission_texture(material)).SampleLevel(uv.uv0 * (1.0 - v - w) + uv.uv1 * v + uv.uv2 * w, max(log2(float(max(size.x, size.y)) / RAY_EMISSIVE_TEXELS), 0.0))), dir);
 		}
 	]]
 end
@@ -632,9 +632,9 @@ function ray_materials.GetHitAlbedoGLSL()
 			float3 weights;
 			scene_uv uv;
 			float2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
-			int2 size = textureSize(TEXTURE(material.roughness_tex), 0);
+			int2 size = texture_size(TEXTURE(material.roughness_tex), 0);
 			float lod = max(log2(float(max(size.x, size.y)) / RAY_HIT_ALBEDO_UV_TEXELS), 0.0);
-			return material.roughness * lerp(material.roughness_min, material.roughness_max, textureLod(TEXTURE(material.roughness_tex), coord, lod)[material.roughness_channel]);
+			return material.roughness * lerp(material.roughness_min, material.roughness_max, TEXTURE(material.roughness_tex).SampleLevel(coord, lod)[material.roughness_channel]);
 		}
 
 		float ray_hit_metallic(ray_material material, float3 P, uint instance, uint primitive) {
@@ -643,9 +643,9 @@ function ray_materials.GetHitAlbedoGLSL()
 			float3 weights;
 			scene_uv uv;
 			float2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
-			int2 size = textureSize(TEXTURE(material.metallic_tex), 0);
+			int2 size = texture_size(TEXTURE(material.metallic_tex), 0);
 			float lod = max(log2(float(max(size.x, size.y)) / RAY_HIT_ALBEDO_UV_TEXELS), 0.0);
-			return saturate(material.metallic * textureLod(TEXTURE(material.metallic_tex), coord, lod)[material.metallic_channel]);
+			return saturate(material.metallic * TEXTURE(material.metallic_tex).SampleLevel(coord, lod)[material.metallic_channel]);
 		}
 
 		float ray_hit_transmission(ray_material material, float3 P, uint instance, uint primitive) {
@@ -654,9 +654,9 @@ function ray_materials.GetHitAlbedoGLSL()
 			float3 weights;
 			scene_uv uv;
 			float2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
-			int2 size = textureSize(TEXTURE(material.transmission_tex), 0);
+			int2 size = texture_size(TEXTURE(material.transmission_tex), 0);
 			float lod = max(log2(float(max(size.x, size.y)) / RAY_HIT_ALBEDO_UV_TEXELS), 0.0);
-			return saturate(material.transmission * luminance(textureLod(TEXTURE(material.transmission_tex), coord, lod).rgb));
+			return saturate(material.transmission * luminance(TEXTURE(material.transmission_tex).SampleLevel(coord, lod).rgb));
 		}
 
 		float3 ray_hit_albedo_plain(ray_material material, float3 P, uint instance, uint primitive) {
@@ -665,22 +665,22 @@ function ray_materials.GetHitAlbedoGLSL()
 			float3 weights;
 			scene_uv uv;
 			float2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
-			int2 size = textureSize(TEXTURE(material.albedo_tex), 0);
+			int2 size = texture_size(TEXTURE(material.albedo_tex), 0);
 			float lod = max(log2(float(max(size.x, size.y)) / RAY_HIT_ALBEDO_UV_TEXELS), 0.0);
-			float3 rgb = textureLod(TEXTURE(material.albedo_tex), coord, lod).rgb;
+			float3 rgb = TEXTURE(material.albedo_tex).SampleLevel(coord, lod).rgb;
 
 			if (material.albedo2_tex >= 0) {
 				float blend = dot(uv.blend, weights);
 
 				if (material.blend_tex >= 0) {
-					float2 modulate = textureLod(TEXTURE(material.blend_tex), coord, lod).rg;
+					float2 modulate = TEXTURE(material.blend_tex).SampleLevel(coord, lod).rg;
 					blend = smoothstep(clamp(modulate.g - modulate.r, 0.0, 1.0), clamp(modulate.g + modulate.r, 0.0, 1.0), blend);
 				}
 
 				if (blend != 0.0) {
-					int2 size2 = textureSize(TEXTURE(material.albedo2_tex), 0);
+					int2 size2 = texture_size(TEXTURE(material.albedo2_tex), 0);
 					float lod2 = max(log2(float(max(size2.x, size2.y)) / RAY_HIT_ALBEDO_UV_TEXELS), 0.0);
-					rgb = lerp(rgb, textureLod(TEXTURE(material.albedo2_tex), coord, lod2).rgb, blend);
+					rgb = lerp(rgb, TEXTURE(material.albedo2_tex).SampleLevel(coord, lod2).rgb, blend);
 				}
 			}
 
@@ -706,7 +706,7 @@ function ray_materials.GetAlphaTestGLSL()
 			if (material.alpha_test == 2) {
 				scene_uv uv = scene_hit_uv(instance, primitive);
 				float2 coord = uv.uv0 * (1.0 - barycentrics.x - barycentrics.y) + uv.uv1 * barycentrics.x + uv.uv2 * barycentrics.y;
-				alpha *= textureLod(TEXTURE(material.albedo_tex), coord, 0.0).a;
+				alpha *= TEXTURE(material.albedo_tex).SampleLevel(coord, 0.0).a;
 			}
 
 			return alpha >= material.alpha_cutoff;

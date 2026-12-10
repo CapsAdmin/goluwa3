@@ -274,7 +274,7 @@ local SHADE_GLSL = [[
 							if (lighting_data.refraction_tex < 0) {
 								channel_env[channel] = 1.0;
 							} else if (channel_thick) {
-								float scene_depth = texture(TEXTURE(lighting_data.depth_tex), screen_uv).r;
+								float scene_depth = sample_texture(TEXTURE(lighting_data.depth_tex), screen_uv).r;
 								float surface_distance = distance(lighting_data.camera_position.xyz, exit_pos);
 								float reach = 2.0 * surface_distance;
 
@@ -380,7 +380,7 @@ local SHADE_GLSL = [[
 						}
 					}
 
-					float2 env_brdf = texture(TEXTURE(lighting_data.brdf_lut_tex), float2(NdotV, perceptual_roughness)).rg;
+					float2 env_brdf = sample_texture(TEXTURE(lighting_data.brdf_lut_tex), float2(NdotV, perceptual_roughness)).rg;
 					float3 F_ambient = F_SchlickRoughness(F0, NdotV, perceptual_roughness);
 					float3 ambient_diffuse = (1.0 - F_ambient) * (1.0 - metallic) * irradiance * diffuse_albedo;
 					float3 ambient_specular = reflection * (F0 * env_brdf.x + F90(F0) * env_brdf.y) * GGXEnergyCompensation(F0, env_brdf);
@@ -475,8 +475,8 @@ local MATERIAL_GLSL = [[
 					float3 world_pos = in_position;
 					int2 pixel = int2(frag_position.xy);
 					float transmittance = moments_transmittance(
-						texelFetch(TEXTURE(lighting_data.b0_tex), pixel, 0).r,
-						texelFetch(TEXTURE(lighting_data.moments_tex), pixel, 0),
+						fetch_texel(TEXTURE(lighting_data.b0_tex), pixel, 0).r,
+						fetch_texel(TEXTURE(lighting_data.moments_tex), pixel, 0),
 						moments_warp_depth(distance(world_pos, lighting_data.camera_position.xyz), moments_depth_warp(lighting_data.depth_range, lighting_data.depth_limits))
 					);
 					float3 geometric_N = get_vertex_normal();
@@ -600,7 +600,7 @@ local function get_lighting_glsl()
 	return FRAG_COORD_GLSL .. blur.GetEdgeDefine("mirror") .. blur.GLSL .. [[
 				// a box of w pixels has the variance of a gaussian of w / sqrt(12)
 				float3 refraction_background(float2 uv, float blur_pixels) {
-					return blur_sample_sigma(TEXTURE(lighting_data.refraction_tex), uv, blur_pixels * 0.28867513, float2(textureSize(TEXTURE(lighting_data.refraction_tex), 0))).rgb;
+					return blur_sample_sigma(TEXTURE(lighting_data.refraction_tex), uv, blur_pixels * 0.28867513, float2(texture_size(TEXTURE(lighting_data.refraction_tex), 0))).rgb;
 				}
 			]] .. medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetFresnelGLSL() .. (
 			scene_hits.RAY_QUERY and
@@ -619,13 +619,13 @@ local function get_lighting_glsl()
 
 				float3 get_gi_irradiance(float2 screen_uv, float3 world_pos, float3 facing_N, float3 V, bool use_probes, out float sky_visibility) {
 					float3 irradiance;
-					bool behind_is_sky = texture(TEXTURE(lighting_data.depth_tex), screen_uv).r <= 0.0;
+					bool behind_is_sky = sample_texture(TEXTURE(lighting_data.depth_tex), screen_uv).r <= 0.0;
 
 					if (lighting_data.gi_screen_tex < 0 || behind_is_sky) {
 						sky_visibility = 1.0;
 						irradiance = sample_environment_irradiance(lighting_data.env_irradiance_tex, facing_N);
 					} else {
-						float4 gi = texture(TEXTURE(lighting_data.gi_screen_tex), screen_uv);
+						float4 gi = sample_texture(TEXTURE(lighting_data.gi_screen_tex), screen_uv);
 						sky_visibility = gi.a;
 						irradiance = gi.rgb;
 					}
@@ -718,7 +718,7 @@ local function get_lighting_glsl()
 
 							float3 hit_screen = screen_refraction_project(origin + ray_dir * hit_t);
 
-							if (hit_screen.z <= -1.0 || !screen_refraction_on_screen(hit_screen.xy) || texture(TEXTURE(lighting_data.depth_tex), hit_screen.xy).r > hit_screen.z * 1.02 + 1e-6) {
+							if (hit_screen.z <= -1.0 || !screen_refraction_on_screen(hit_screen.xy) || sample_texture(TEXTURE(lighting_data.depth_tex), hit_screen.xy).r > hit_screen.z * 1.02 + 1e-6) {
 								refraction_ray_origin[refraction_ray_count] = origin;
 								refraction_ray_dir[refraction_ray_count] = ray_dir;
 								refraction_ray_channel[refraction_ray_count] = channel;
@@ -1226,7 +1226,7 @@ local passes = {
 					scene_hits.GetDeclarationGLSL(SCENE_BINDINGS, true) or
 					""
 				) .. [[
-				layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
+				[vk::binding(0, 2)] Sampler3D froxel_volume;
 			]],
 			Shader = get_surface_shader(),
 		},
@@ -1291,7 +1291,7 @@ local passes = {
 				scene_hits.GetDeclarationGLSL(SCENE_BINDINGS, true) or
 				""
 			) .. [[
-			layout(set = 2, binding = 0) uniform sampler3D froxel_volume;
+			[vk::binding(0, 2)] Sampler3D froxel_volume;
 		]],
 		OnDraw = function(self, cmd, fb, frame, desc)
 			cmd:PipelineBarrier{
@@ -1332,7 +1332,7 @@ local passes = {
 			},
 			Shader = [[
 				void main() {
-					set_color(float4(texelFetch(TEXTURE(modulate_composite.modulate_tex), int2(frag_position.xy), 0).rgb, 1.0));
+					set_color(float4(fetch_texel(TEXTURE(modulate_composite.modulate_tex), int2(frag_position.xy), 0).rgb, 1.0));
 				}
 			]],
 		},
@@ -1376,13 +1376,13 @@ local passes = {
 			Shader = [[
 				void main() {
 					int2 pixel = int2(frag_position.xy);
-					float4 accumulated = texelFetch(TEXTURE(translucent_composite.accumulated_tex), pixel, 0);
+					float4 accumulated = fetch_texel(TEXTURE(translucent_composite.accumulated_tex), pixel, 0);
 
-					float3 additive = texelFetch(TEXTURE(translucent_composite.additive_tex), pixel, 0).rgb;
+					float3 additive = fetch_texel(TEXTURE(translucent_composite.additive_tex), pixel, 0).rgb;
 
 					if (accumulated.a <= 0.0 && dot(additive, float3(1.0)) <= 0.0) discard;
 
-					float transmittance = exp(-texelFetch(TEXTURE(translucent_composite.b0_tex), pixel, 0).r);
+					float transmittance = exp(-fetch_texel(TEXTURE(translucent_composite.b0_tex), pixel, 0).r);
 					float3 covering = accumulated.a > 0.0 ? accumulated.rgb * ((1.0 - transmittance) / accumulated.a) : float3(0.0);
 					set_color(float4(covering + additive, transmittance));
 				}

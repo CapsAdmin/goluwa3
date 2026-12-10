@@ -196,7 +196,7 @@ local function build_program(chunk_layers, slots)
 			"float2(uv.y, height)" or
 			"uv"
 		out[#out + 1] = string.format(
-			"\t{\n\t\tfloat4 m = sp_param(%d);\n\t\tfloat4 pan = sp_param(%d);\n\t\tfloat2 p = %s;\n\t\tfloat3 c = texture(TEXTURE(sp_texture(%d)), float2(dot(m.xy, p), dot(m.zw, p)) + pan.xy).rgb * pan.z;\n",
+			"\t{\n\t\tfloat4 m = sp_param(%d);\n\t\tfloat4 pan = sp_param(%d);\n\t\tfloat2 p = %s;\n\t\tfloat3 c = sample_texture(TEXTURE(sp_texture(%d)), float2(dot(m.xy, p), dot(m.zw, p)) + pan.xy).rgb * pan.z;\n",
 			a,
 			b,
 			projected,
@@ -207,7 +207,7 @@ local function build_program(chunk_layers, slots)
 			out[#out + 1] = "\t\tcolor = c;\n\t\troughness = pan.w;\n\t}\n"
 		else
 			out[#out + 1] = string.format(
-				"\t\tfloat w = texture(TEXTURE(sp_texture(%d)), weight_uv)[%d];\n\t\tcolor = lerp(color, c, w);\n\t\troughness = lerp(roughness, pan.w, w);\n\t}\n",
+				"\t\tfloat w = sample_texture(TEXTURE(sp_texture(%d)), weight_uv)[%d];\n\t\tcolor = lerp(color, c, w);\n\t\troughness = lerp(roughness, pan.w, w);\n\t}\n",
 				slots.weights[layer.weight_texture],
 				layer.weight_channel
 			)

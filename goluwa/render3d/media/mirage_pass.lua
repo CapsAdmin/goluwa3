@@ -86,7 +86,7 @@ return RenderPass.RegisterPass{
 				float3 world = get_world_pos(uv, depth);
 
 				if (heat_data.water_distance_tex != -1) {
-					float water = textureLod(TEXTURE(heat_data.water_distance_tex), uv, 0.0).b;
+					float water = TEXTURE(heat_data.water_distance_tex).SampleLevel(uv, 0.0).b;
 
 					if (water >= 0.0 && water < distance(world, heat_data.camera_position)) {
 						out_heat[pos] = float4(0.0);
@@ -140,8 +140,8 @@ return RenderPass.RegisterPass{
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				float4 scene = texelFetch(TEXTURE(mirage_data.source_tex), pos, 0);
-				float heat = texelFetch(TEXTURE(mirage_data.heat_tex), pos, 0).r;
+				float4 scene = fetch_texel(TEXTURE(mirage_data.source_tex), pos, 0);
+				float heat = fetch_texel(TEXTURE(mirage_data.heat_tex), pos, 0).r;
 
 				if (heat <= 0.0) {
 					out_color[pos] = scene;
@@ -177,7 +177,7 @@ return RenderPass.RegisterPass{
 
 				if (screen_refraction_trace(world, world + normal * (0.01 * mirage_data.view_scale), dir, distance(world, mirage_data.camera_position) * ]] .. TRACE_REACH .. [[.0, jitter, hit_uv, hit_distance)) {
 					float2 edge = min(hit_uv, 1.0 - hit_uv);
-					seen = lerp(seen, texture(TEXTURE(mirage_data.source_tex), hit_uv).rgb, smoothstep(0.0, ]] .. SCREEN_EDGE_BLEND .. [[, min(edge.x, edge.y)));
+					seen = lerp(seen, sample_texture(TEXTURE(mirage_data.source_tex), hit_uv).rgb, smoothstep(0.0, ]] .. SCREEN_EDGE_BLEND .. [[, min(edge.x, edge.y)));
 				}
 
 				out_color[pos] = float4(lerp(scene.rgb, seen, bent), scene.a);

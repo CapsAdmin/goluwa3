@@ -104,7 +104,7 @@ return RenderPass.RegisterPass{
 
 						if (any((q < float2(0.0))) || any((q > float2(size)))) break;
 
-						float h = textureLod(terrain_heights, q / float2(size), 0.0).r;
+						float h = terrain_heights.SampleLevel(q / float2(size), 0.0).r;
 						lowest_ray = max(lowest_ray, h - d * step_m * rise);
 
 						if (max_height - d * step_m * rise <= lowest_ray) break;

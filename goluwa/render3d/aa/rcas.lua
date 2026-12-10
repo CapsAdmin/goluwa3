@@ -48,16 +48,16 @@ function rcas.BuildPass(options)
 			static float exposure;
 
 			float3 load(int2 p) {
-				float3 c = max(texelFetch(TEXTURE(rcas_data.source_tex), clamp(p, int2(0), size - 1), 0).rgb * exposure, float3(0.0));
+				float3 c = max(fetch_texel(TEXTURE(rcas_data.source_tex), clamp(p, int2(0), size - 1), 0).rgb * exposure, float3(0.0));
 				return c / (max(c.r, max(c.g, c.b)) + 1.0);
 			}
 
 			void main() {
 				if (!pass_init()) return;
-				size = textureSize(TEXTURE(rcas_data.source_tex), 0);
+				size = texture_size(TEXTURE(rcas_data.source_tex), 0);
 				exposure = get_compress_exposure(rcas_data.pre_exposure_tex);
 				int2 pixel = pass_pixel;
-				float4 center = texelFetch(TEXTURE(rcas_data.source_tex), pixel, 0);
+				float4 center = fetch_texel(TEXTURE(rcas_data.source_tex), pixel, 0);
 				float3 b = load(pixel + int2(0, -1));
 				float3 d = load(pixel + int2(-1, 0));
 				float3 e = load(pixel);

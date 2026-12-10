@@ -22,7 +22,7 @@ local CUBE_GLSL = string.format(
 	[[
 	float4 fetch_triangle(int index, int k) {
 		int texel = index * %d + k;
-		return texelFetch(TEXTURE(backdrop.triangles), int2(texel %% %d, texel / %d), 0);
+		return fetch_texel(TEXTURE(backdrop.triangles), int2(texel %% %d, texel / %d), 0);
 	}
 
 	float4 sample_hit(int index, float2 bary) {
@@ -30,7 +30,7 @@ local CUBE_GLSL = string.format(
 		float4 uv01 = fetch_triangle(index, 3);
 		float4 uv2 = fetch_triangle(index, 4);
 		float2 uv = uv01.xy * (1.0 - bary.x - bary.y) + uv01.zw * bary.x + uv2.xy * bary.y;
-		return textureLod(TEXTURE(backdrop.textures[int(p0.w)]), uv, %.1f);
+		return TEXTURE(backdrop.textures[int(p0.w)]).SampleLevel(uv, %.1f);
 	}
 
 	float4 shade(float2 _uv, float3 c) {

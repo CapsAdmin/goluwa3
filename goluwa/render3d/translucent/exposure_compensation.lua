@@ -21,7 +21,7 @@ function exposure_compensation.GetGLSL()
 		float exposure_compensation_ev(int exposure_tex, float fallback) {
 			if (exposure_tex == -1) return fallback;
 
-			float current = texture(TEXTURE(exposure_tex), float2(0.5)).r;
+			float current = sample_texture(TEXTURE(exposure_tex), float2(0.5)).r;
 
 			if (current <= 0.0) return fallback;
 

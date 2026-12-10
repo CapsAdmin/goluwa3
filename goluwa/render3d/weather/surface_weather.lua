@@ -681,9 +681,9 @@ function surface_weather.GetGLSL(block_name)
 				// into streaks: there they fade to their average
 				float2 uv = float2(s.world_pos.x, -s.world_pos.z) * ]] .. block_name .. [[.snow_texture_scale;
 				float flat_w = smoothstep(0.35, 0.75, s.geometric_N.y);
-				snow_albedo = lerp(textureLod(TEXTURE(]] .. block_name .. [[.snow_albedo_tex), uv, 16.0).rgb, texture(TEXTURE(]] .. block_name .. [[.snow_albedo_tex), uv).rgb, flat_w);
-				snow_roughness = lerp(textureLod(TEXTURE(]] .. block_name .. [[.snow_roughness_tex), uv, 16.0).r, texture(TEXTURE(]] .. block_name .. [[.snow_roughness_tex), uv).r, flat_w);
-				float3 t = texture(TEXTURE(]] .. block_name .. [[.snow_normal_tex), uv).rgb * 2.0 - 1.0;
+				snow_albedo = lerp(TEXTURE(]] .. block_name .. [[.snow_albedo_tex).SampleLevel(uv, 16.0).rgb, sample_texture(TEXTURE(]] .. block_name .. [[.snow_albedo_tex), uv).rgb, flat_w);
+				snow_roughness = lerp(TEXTURE(]] .. block_name .. [[.snow_roughness_tex).SampleLevel(uv, 16.0).r, sample_texture(TEXTURE(]] .. block_name .. [[.snow_roughness_tex), uv).r, flat_w);
+				float3 t = sample_texture(TEXTURE(]] .. block_name .. [[.snow_normal_tex), uv).rgb * 2.0 - 1.0;
 				snow_normal = normalize(lerp(s.geometric_N, normalize(float3(t.x, t.z, -t.y) + s.geometric_N - float3(0.0, 1.0, 0.0)), flat_w));
 			}
 

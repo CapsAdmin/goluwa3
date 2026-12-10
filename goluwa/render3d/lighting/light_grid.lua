@@ -234,7 +234,7 @@ light_grid.pipeline = {
 			float3 box_max = box_min + level.w;
 			float radius = level.w * 0.86602540378;
 			int cell = ((l * LIGHT_GRID_DIM + c.z) * LIGHT_GRID_DIM + c.y) * LIGHT_GRID_DIM + c.x;
-			float exposure = light_grid_data.exposure_tex == -1 ? 0.0 : texture(TEXTURE(light_grid_data.exposure_tex), float2(0.5)).r;
+			float exposure = light_grid_data.exposure_tex == -1 ? 0.0 : sample_texture(TEXTURE(light_grid_data.exposure_tex), float2(0.5)).r;
 			cull_illuminance = exposure > 0.0 ? light_grid_data.cull_luminance * 3.14159265359 / exposure : 0.0;
 			bool far = id == int3(0);
 			float4 outer = light_grid_data.levels[LIGHT_GRID_LEVELS - 1];
