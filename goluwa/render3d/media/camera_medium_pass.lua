@@ -383,13 +383,13 @@ return RenderPass.RegisterPass{
 				float2 uv = get_screen_uv(pos, size);
 				float4 scene = fetch_texel(TEXTURE(camera_medium_data.source_tex), pos, 0);
 				float depth = gbuffer_depth(pos);
-				float4 far_view = camera_medium_data.inv_projection * float4(uv * 2.0 - 1.0, 1.0, 1.0);
-				float3 view_dir = normalize((camera_medium_data.inv_view * (far_view / far_view.w)).xyz - camera_medium_data.camera_position);
+				float4 far_view = mul(float4(uv * 2.0 - 1.0, 1.0, 1.0), camera_medium_data.inv_projection);
+				float3 view_dir = normalize((mul((far_view / far_view.w), camera_medium_data.inv_view)).xyz - camera_medium_data.camera_position);
 				float distance = 1.0e9;
 
 				if (depth != 0.0) {
-					float4 hit_view = camera_medium_data.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
-					distance = length((camera_medium_data.inv_view * (hit_view / hit_view.w)).xyz - camera_medium_data.camera_position);
+					float4 hit_view = mul(float4(uv * 2.0 - 1.0, depth, 1.0), camera_medium_data.inv_projection);
+					distance = length((mul((hit_view / hit_view.w), camera_medium_data.inv_view)).xyz - camera_medium_data.camera_position);
 				}
 
 				// the mean radiance over all directions, from the environment's irradiance which is stored over pi

@@ -720,13 +720,13 @@ function projected_decals.GetGLSL()
 				float4 w = float4((1.0 - st.x) * (1.0 - st.y), st.x * (1.0 - st.y), st.x * st.y, (1.0 - st.x) * st.y);
 				m.uv = float2(dot(d.u, w), dot(d.v, w));
 				m.fade = dot(d.fade, w);
-				mat2 position_st = mat2(lerp(d.a.zw - d.a.xy, d.b.xy - d.b.zw, st.y), lerp(d.b.zw - d.a.xy, d.b.xy - d.a.zw, st.x));
-				mat2 uv_st = mat2(float2(lerp(d.u.y - d.u.x, d.u.z - d.u.w, st.y), lerp(d.v.y - d.v.x, d.v.z - d.v.w, st.y)), float2(lerp(d.u.w - d.u.x, d.u.z - d.u.y, st.x), lerp(d.v.w - d.v.x, d.v.z - d.v.y, st.x)));
+				float2x2 position_st = float2x2(lerp(d.a.zw - d.a.xy, d.b.xy - d.b.zw, st.y), lerp(d.b.zw - d.a.xy, d.b.xy - d.a.zw, st.x));
+				float2x2 uv_st = float2x2(float2(lerp(d.u.y - d.u.x, d.u.z - d.u.w, st.y), lerp(d.v.y - d.v.x, d.v.z - d.v.w, st.y)), float2(lerp(d.u.w - d.u.x, d.u.z - d.u.y, st.x), lerp(d.v.w - d.v.x, d.v.z - d.v.y, st.x)));
 
 				if (abs(determinant(position_st)) < 1e-8 || abs(determinant(uv_st)) < 1e-8) return false;
 
-				mat2 uv_position = uv_st * inverse(position_st);
-				mat2 position_uv = position_st * inverse(uv_st);
+				float2x2 uv_position = mul(matrix_inverse(position_st), uv_st);
+				float2x2 position_uv = mul(matrix_inverse(uv_st), position_st);
 				m.grad_u = float3(uv_position[0][0], 0.0, uv_position[1][0]);
 				m.grad_v = float3(uv_position[0][1], 0.0, uv_position[1][1]);
 				m.T = float3(position_uv[0].x, 0.0, position_uv[0].y);
@@ -948,8 +948,8 @@ do
 
 			float3 decal_world_position(float2 pixel, float depth) {
 				float2 ndc = pixel / decal_resolve.render_size * 2.0 - 1.0;
-				float4 view_position = decal_resolve.inv_projection * float4(ndc, depth, 1.0);
-				return (decal_resolve.inv_view * float4(view_position.xyz / view_position.w, 1.0)).xyz;
+				float4 view_position = mul(float4(ndc, depth, 1.0), decal_resolve.inv_projection);
+				return (mul(float4(view_position.xyz / view_position.w, 1.0), decal_resolve.inv_view)).xyz;
 			}
 
 			float3 decal_neighbour_step(int2 pixel, int2 offset, float3 P) {

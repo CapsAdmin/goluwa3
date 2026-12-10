@@ -82,7 +82,7 @@ end
 
 local OPTICAL_VOLUME_STRUCT_GLSL = [[
 		struct optical_volume {
-			mat4 to_local;
+			float4x4 to_local;
 			float3 shape;
 			float kind;
 			float3 absorption;
@@ -188,7 +188,7 @@ function ray_materials.GetOpticalTintGLSL()
 			float sum = 0.0;
 
 			for (int i = 0; i < STEPS; i++) {
-				float3 local = (volume.to_local * float4(origin + dir * lerp(start, finish, (float(i) + 0.5) / float(STEPS)), 1.0)).xyz;
+				float3 local = (mul(float4(origin + dir * lerp(start, finish, (float(i) + 0.5) / float(STEPS)), 1.0), volume.to_local)).xyz;
 				float3 cell = clamp((local / volume.shape * 0.5 + 0.5) * RES, float3(0.5), float3(RES - 0.5));
 				float z0 = floor(cell.z - 0.5);
 				float z1 = min(z0 + 1.0, RES - 1.0);
@@ -226,7 +226,7 @@ function ray_materials.GetOpticalTintGLSL()
 				if (volume.density_tex >= 0.0) return optical_transmittance(volume.extinction * optical_fluid_density(volume, origin, dir, start, finish), finish - start);
 
 				float density = 1.0;
-				float3 mid = (volume.to_local * float4(origin + dir * (0.5 * (start + finish)), 1.0)).xyz;
+				float3 mid = (mul(float4(origin + dir * (0.5 * (start + finish)), 1.0), volume.to_local)).xyz;
 
 				if (volume.falloff > 0.0) density = exp(-(mid.y + volume.shape.y) / volume.falloff);
 
@@ -258,8 +258,8 @@ function ray_materials.GetOpticalTintGLSL()
 				return sea;
 			}
 
-			float3 local_origin = (volume.to_local * float4(origin, 1.0)).xyz;
-			float3 local_dir = (volume.to_local * float4(dir, 0.0)).xyz;
+			float3 local_origin = (mul(float4(origin, 1.0), volume.to_local)).xyz;
+			float3 local_dir = (mul(float4(dir, 0.0), volume.to_local)).xyz;
 			// the caustic photons carry light that crosses a water volume's top, either way
 			if (caustic && volume.kind < 0.5 && abs(local_dir.y) > 1e-6) {
 				float top_t = -local_origin.y / local_dir.y;

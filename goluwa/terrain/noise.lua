@@ -1,6 +1,6 @@
 local noise = {}
 noise.WORLD = [=[
-static const mat2 PN_ROT = mat2(0.80, 0.60, -0.60, 0.80);
+static const float2x2 PN_ROT = float2x2(0.80, 0.60, -0.60, 0.80);
 
 float2 pn_hash(float2 p) {
 	p = float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)));
@@ -26,7 +26,7 @@ float pn_fbm(float2 p, int octaves) {
 	for (int i = 0; i < octaves; i++) {
 		sum += pn_noise(p) * amp;
 		norm += amp;
-		p = PN_ROT * p * 2.02 + float2(1.7, 9.2);
+		p = mul(p, PN_ROT) * 2.02 + float2(1.7, 9.2);
 		amp *= 0.5;
 	}
 
@@ -45,7 +45,7 @@ float pn_ridged(float2 p, int octaves, float offset, float gain) {
 		weight = clamp(n * gain, 0.0, 1.0);
 		sum += n * amp;
 		norm += amp;
-		p = PN_ROT * p * 2.1 + float2(3.1, -4.7);
+		p = mul(p, PN_ROT) * 2.1 + float2(3.1, -4.7);
 		amp *= 0.5;
 	}
 
@@ -64,7 +64,7 @@ float pn_fbm_lod(float2 p, int octaves, float wavelength, float step) {
 	for (int i = 0; i < octaves; i++) {
 		sum += pn_noise(p) * amp * pn_octave_fade(wavelength, step);
 		norm += amp;
-		p = PN_ROT * p * 2.02 + float2(1.7, 9.2);
+		p = mul(p, PN_ROT) * 2.02 + float2(1.7, 9.2);
 		amp *= 0.5;
 		wavelength *= 0.5;
 	}
@@ -84,7 +84,7 @@ float pn_ridged_lod(float2 p, int octaves, float offset, float gain, float wavel
 		weight = clamp(n * gain, 0.0, 1.0);
 		sum += n * amp * pn_octave_fade(wavelength, step);
 		norm += amp;
-		p = PN_ROT * p * 2.1 + float2(3.1, -4.7);
+		p = mul(p, PN_ROT) * 2.1 + float2(3.1, -4.7);
 		amp *= 0.5;
 		wavelength *= 0.5;
 	}

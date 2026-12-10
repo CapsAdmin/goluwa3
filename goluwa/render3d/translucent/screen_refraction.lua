@@ -37,7 +37,7 @@ function screen_refraction.GetGLSL(block_name)
 		}
 
 		float3 screen_refraction_project(float3 world_pos) {
-			float4 clip = ]] .. block_name .. [[.projection * (]] .. block_name .. [[.view * float4(world_pos, 1.0));
+			float4 clip = mul((mul(float4(world_pos, 1.0), ]] .. block_name .. [[.view)), ]] .. block_name .. [[.projection);
 			if (clip.w <= 1e-5) return float3(-1.0);
 			return float3(clip.xy / clip.w * 0.5 + 0.5, clip.z / clip.w);
 		}

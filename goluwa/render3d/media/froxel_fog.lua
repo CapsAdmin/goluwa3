@@ -256,7 +256,7 @@ function froxel_fog.GetViewDirGLSL(block)
 	return [[
 
 		float3 get_view_dir(float2 uv) {
-			float4 p = ]] .. block .. [[.inv_projection * float4(uv * 2.0 - 1.0, 0.0, 1.0);
+			float4 p = mul(float4(uv * 2.0 - 1.0, 0.0, 1.0), ]] .. block .. [[.inv_projection);
 			return p.xyz / -p.z;
 		}
 	]]

@@ -120,7 +120,7 @@ local depth_pass = {
 			float view_depth = 1e30;
 
 			if (farthest > 0.0) {
-				mat4 inv_projection = froxel_data.inv_projection;
+				float4x4 inv_projection = froxel_data.inv_projection;
 				view_depth = -(inv_projection[2][2] * farthest + inv_projection[3][2]) / (inv_projection[2][3] * farthest + inv_projection[3][3]);
 			}
 
@@ -308,8 +308,8 @@ local gi_pass = {
 		static const float SCREEN_SUN_FAR = 150000.0;
 
 		float screen_sun_visibility(float3 P, float3 sun_dir, float jitter) {
-			float3 origin = (froxel_data.view * float4(P, 1.0)).xyz;
-			float3 dir = mat3(froxel_data.view) * sun_dir;
+			float3 origin = (mul(float4(P, 1.0), froxel_data.view)).xyz;
+			float3 dir = mul(sun_dir, float3x3(froxel_data.view));
 
 			if (dir.z > -0.05 || origin.z > -0.1) return 1.0;
 
@@ -317,7 +317,7 @@ local gi_pass = {
 
 			for (int i = 0; i < SCREEN_SUN_STEPS; i++) {
 				float3 p = origin + dir * (SCREEN_SUN_NEAR * pow(SCREEN_SUN_FAR / SCREEN_SUN_NEAR, (float(i) + jitter) / float(SCREEN_SUN_STEPS)));
-				float4 clip = froxel_data.projection * float4(p, 1.0);
+				float4 clip = mul(float4(p, 1.0), froxel_data.projection);
 				float2 uv = clip.xy / clip.w * 0.5 + 0.5;
 
 				if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) break;
@@ -359,8 +359,8 @@ local gi_pass = {
 					float2 child_uv = (float2(child.xy) + 0.5 + child_jitter.xy) / froxel_data.froxel_size;
 					bool child_covered;
 					float3 view_dir = get_view_dir(child_uv);
-					float3 C = (froxel_data.inv_view * float4(view_dir * froxel_point(child, child_uv, froxel_slice_depth(float(child.z) + 0.5 + child_jitter.z), child_covered), 1.0)).xyz;
-					float3 view_ray = normalize(mat3(froxel_data.inv_view) * view_dir);
+					float3 C = (mul(float4(view_dir * froxel_point(child, child_uv, froxel_slice_depth(float(child.z) + 0.5 + child_jitter.z), child_covered), 1.0), froxel_data.inv_view)).xyz;
+					float3 view_ray = normalize(mul(view_dir, float3x3(froxel_data.inv_view)));
 					float3 medium_point = get_atmosphere_camera_origin(C);
 					float per_meter = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
 					float3 fog_scatter = get_ground_fog_lit_scatter(medium_point, float3(per_meter));
@@ -409,7 +409,7 @@ local gi_pass = {
 			float2 uv = (float2(id.xy) + 0.5 + jitter.xy) / froxel_data.froxel_size;
 			bool covered;
 			float depth = froxel_point(id, uv, froxel_slice_depth(float(id.z) + 0.5 + jitter.z), covered);
-			float3 P = (froxel_data.inv_view * float4(get_view_dir(uv) * depth, 1.0)).xyz;
+			float3 P = (mul(float4(get_view_dir(uv) * depth, 1.0), froxel_data.inv_view)).xyz;
 			float other_visibility = -1.0;
 
 			float3 glow_body = froxel_data.atmosphere_sun_direction.y > -0.2 ? froxel_data.atmosphere_sun_direction : froxel_data.atmosphere_moon_direction;
@@ -448,7 +448,7 @@ local gi_pass = {
 				if (weight > 0.0) {
 					out_gi[quad] = float4(max(gi.rgb - local, float3(0.0)) / PI, saturate(gi.a));
 					// the emitters' light from the probes where the froxel lights leave the emitters to them: like the local lights' share, it is not held back where the sky is open
-					out_gi_local[quad] = float4((local + (froxel_data.probe_emitters != 0 ? emitters * fog_emitter_phase_gain(normalize(mat3(froxel_data.inv_view) * get_view_dir(uv)), emitters_toward) : float3(0.0))) / PI, 0.0);
+					out_gi_local[quad] = float4((local + (froxel_data.probe_emitters != 0 ? emitters * fog_emitter_phase_gain(normalize(mul(get_view_dir(uv), float3x3(froxel_data.inv_view))), emitters_toward) : float3(0.0))) / PI, 0.0);
 					return;
 				}
 			}
@@ -632,10 +632,10 @@ local scatter_pass = {
 			bool covered;
 			float depth = froxel_point(id, uv, slice_depth, covered);
 			float3 view_dir = get_view_dir(uv);
-			float3 world_pos = (froxel_data.inv_view * float4(view_dir * depth, 1.0)).xyz;
-			float3 air_pos = (froxel_data.inv_view * float4(view_dir * slice_depth, 1.0)).xyz;
+			float3 world_pos = (mul(float4(view_dir * depth, 1.0), froxel_data.inv_view)).xyz;
+			float3 air_pos = (mul(float4(view_dir * slice_depth, 1.0), froxel_data.inv_view)).xyz;
 			if (air_pos.y < world_pos.y) air_pos = world_pos;
-			float3 ray_dir = normalize(mat3(froxel_data.inv_view) * view_dir);
+			float3 ray_dir = normalize(mul(view_dir, float3x3(froxel_data.inv_view)));
 			float3 segment_origin = froxel_data.camera_position.xyz;
 			bool unused_covered;
 			float segment_end = min(froxel_slice_depth(float(id.z + 1)), froxel_point(id, uv, 1e30, unused_covered)) * length(view_dir);
@@ -858,7 +858,7 @@ local temporal_pass = {
 			float2 uv = (float2(id.xy) + 0.5) / froxel_data.froxel_size;
 			bool covered;
 			float depth = froxel_point(id, uv, froxel_slice_depth(float(id.z) + 0.5), covered);
-			float3 center = (froxel_data.inv_view * float4(get_view_dir(uv) * depth, 1.0)).xyz;
+			float3 center = (mul(float4(get_view_dir(uv) * depth, 1.0), froxel_data.inv_view)).xyz;
 
 			float4 around = current * 3.0;
 			float around_weight = 3.0;
@@ -872,7 +872,7 @@ local temporal_pass = {
 			}
 
 			current = around / around_weight;
-			float4 clip = froxel_data.prev_projection * froxel_data.prev_view * float4(center, 1.0);
+			float4 clip = mul(float4(center, 1.0), mul(froxel_data.prev_view, froxel_data.prev_projection));
 			float3 previous = float3(clip.xy / clip.w * 0.5 + 0.5, froxel_slice_coord(clip.w) / FROXEL_SLICES);
 			float4 result = current;
 
@@ -1040,7 +1040,7 @@ local integrate_pass = {
 			float3 transmittance = float3(1.0);
 			float layer_transmittance = 1.0;
 			float3 ray_origin = froxel_data.camera_position.xyz;
-			float3 ray_dir = normalize(mat3(froxel_data.inv_view) * view_dir);
+			float3 ray_dir = normalize(mul(view_dir, float3x3(froxel_data.inv_view)));
 			float2 lights_uv = (float2(id) + 0.5) / froxel_data.froxel_size;
 			// the froxel lights' light that the fog toward the camera scatters again: neighbouring rays scatter as much into this one, from around where it came from, so the composite spreads it over the screen by the fog's phase. alpha holds the scatterings on the way, weighed by the light. the spread volume already carries every scattering but at the size of its cells, so with it only the turns within a cell's radius of where the light was scattered are left to the halo, once, and alpha holds how far toward the camera they reach (the u in the composite)
 			float halo_albedo = dot(GROUND_FOG_ALBEDO, float3(0.2126, 0.7152, 0.0722));
@@ -1069,7 +1069,7 @@ local integrate_pass = {
 			for (int k = 0; k < int(FROXEL_SLICES); k++) {
 				float4 froxel = fetch_texel(scatter, int3(id, k), 0);
 				float step_length = (froxel_slice_depth(float(k + 1)) - froxel_slice_depth(float(k))) * ray_scale;
-				float3 mid = (froxel_data.inv_view * float4(view_dir * min(froxel_slice_depth(float(k) + 0.5), surface_limit), 1.0)).xyz;
+				float3 mid = (mul(float4(view_dir * min(froxel_slice_depth(float(k) + 0.5), surface_limit), 1.0), froxel_data.inv_view)).xyz;
 				float3 point = get_atmosphere_camera_origin(mid);
 				float layer_extinction = ground_fog_extinction(point) * per_meter;
 				float t0 = froxel_slice_depth(float(k)) * ray_scale;
@@ -1545,7 +1545,7 @@ local composite_pass = {
 				float scale = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
 				float froxel_end = FROXEL_FAR * length(view_dir) * scale;
 				float3 sun_dir = get_current_primary_sun_direction();
-				float3 ray_dir = normalize(mat3(fog_data.inv_view) * view_dir);
+				float3 ray_dir = normalize(mul(view_dir, float3x3(fog_data.inv_view)));
 				skybox_feel = get_skybox_feel(ray_dir, fog_data.camera_position.xyz);
 				fog_jitter = frac(52.9829189 * frac(dot(pass_coord + 5.588238 * float(fog_data.frame), float2(0.06711056, 0.00583715))));
 				float4 cloud = float4(0.0, 0.0, 0.0, 1.0);

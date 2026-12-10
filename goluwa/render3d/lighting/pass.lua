@@ -107,13 +107,13 @@ local screen_shadow_glsl = [[
 
 			float screen_space_shadow_visibility(float3 world_pos, float3 normal, float3 light_dir, float reach, bool reach_is_light) {
 				float view_scale = lighting_data.view_scale;
-				float3 start_vs = (lighting_data.view * float4(world_pos, 1.0)).xyz;
+				float3 start_vs = (mul(float4(world_pos, 1.0), lighting_data.view)).xyz;
 				float view_fade = 1.0 - smoothstep(60.0 * view_scale, 120.0 * view_scale, -start_vs.z);
 
 				if (view_fade <= 0.0) return 1.0;
 
-				start_vs += mat3(lighting_data.view) * normal * (0.004 * view_scale + 0.001 * -start_vs.z);
-				float3 dir_vs = mat3(lighting_data.view) * light_dir;
+				start_vs += mul(normal, float3x3(lighting_data.view)) * (0.004 * view_scale + 0.001 * -start_vs.z);
+				float3 dir_vs = mul(light_dir, float3x3(lighting_data.view));
 				float ray_len = reach;
 				float end_fade_start = reach_is_light ? 1.0 : 0.7;
 
@@ -125,8 +125,8 @@ local screen_shadow_glsl = [[
 				if (ray_len <= 1e-4) return 1.0;
 
 				float3 end_vs = start_vs + dir_vs * ray_len;
-				float4 h0 = lighting_data.projection * float4(start_vs, 1.0);
-				float4 h1 = lighting_data.projection * float4(end_vs, 1.0);
+				float4 h0 = mul(float4(start_vs, 1.0), lighting_data.projection);
+				float4 h1 = mul(float4(end_vs, 1.0), lighting_data.projection);
 				float k0 = 1.0 / h0.w;
 				float k1 = 1.0 / h1.w;
 				float2 p0 = h0.xy * k0 * 0.5 + 0.5;
@@ -486,8 +486,8 @@ return RenderPass.RegisterPass{
 			}
 
 			float3 get_sky_dir(float2 uv) {
-				float4 view_pos = lighting_data.inv_projection * float4(uv * 2.0 - 1.0, 1.0, 1.0);
-				return normalize(mat3(lighting_data.inv_view) * (view_pos.xyz / view_pos.w));
+				float4 view_pos = mul(float4(uv * 2.0 - 1.0, 1.0, 1.0), lighting_data.inv_projection);
+				return normalize(mul((view_pos.xyz / view_pos.w), float3x3(lighting_data.inv_view)));
 			}
 
 			float3 get_sky() {

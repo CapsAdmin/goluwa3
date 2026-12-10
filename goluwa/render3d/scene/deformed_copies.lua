@@ -190,7 +190,7 @@ local function get_pipeline()
 			]] .. vertex_layout.BuildGlslAccessors("bend_source", "BendSource") .. [[
 
 			static bend_pool_animation vertex_animation;
-			static mat4 bend_world;
+			static float4x4 bend_world;
 
 			]] .. deformation.BuildGlsl("bend_world", "compute.camera_position.xyz", "compute.pixel_scale") .. [[
 
@@ -225,7 +225,7 @@ local function get_pipeline()
 				vertex_animation.DetailTime = compute.detail_time;
 				vertex_animation.PrevDetailTime = compute.prev_detail_time;
 				bend_slot slot = BendSlots(compute.slots).s[pool.first_slot + copy];
-				bend_world = mat4(
+				bend_world = float4x4(
 					float4(slot.m[0], slot.m[4], slot.m[8], 0.0),
 					float4(slot.m[1], slot.m[5], slot.m[9], 0.0),
 					float4(slot.m[2], slot.m[6], slot.m[10], 0.0),
@@ -234,7 +234,7 @@ local function get_pipeline()
 				BendSource source = BendSource(packUint2x32(pool.source));
 				uint vertex = all(pool.remap == uint2(0u)) ? i : BendRemap(packUint2x32(pool.remap)).r[i];
 				float3 position = bend_source_position(source, vertex);
-				position += inverse(mat3(bend_world)) * deform(position, bend_source_normal(source, vertex), vertex, bend_world, false).offset;
+				position += mul(deform(position, bend_source_normal(source, vertex), vertex, bend_world, false).offset, matrix_inverse(float3x3(bend_world)));
 				BendDestination destination = BendDestination(slot.positions);
 				destination.v[i * 3u] = position.x;
 				destination.v[i * 3u + 1u] = position.y;

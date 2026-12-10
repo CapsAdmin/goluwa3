@@ -314,7 +314,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 			ray_queries and
 			ray_materials.GetShadowRayGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetBlueNoiseGLSL() .. [[
 			float get_ray_shadow_visibility(int i, int type, lights_t light, float3 P, float3 N, float3 L, bool leave_body) {
-				float4 clip = ]] .. block_name .. [[.projection * (]] .. block_name .. [[.view * float4(P, 1.0));
+				float4 clip = mul((mul(float4(P, 1.0), ]] .. block_name .. [[.view)), ]] .. block_name .. [[.projection);
 				int2 pixel = int2(floor((clip.xy / clip.w * 0.5 + 0.5) * ]] .. block_name .. [[.render_size));
 				int2 noise_size = texture_size(TEXTURE(]] .. block_name .. [[.ray_shadow_noise_tex), 0);
 				uint3 tile_hash = pcg3d(uint3(uint2(pixel / noise_size), 0x9E3779B9u));

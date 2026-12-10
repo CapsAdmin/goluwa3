@@ -224,37 +224,37 @@ local WHITE_BALANCE_GLSL = [[
 		return float2(x, y);
 	}
 
-	static const mat3 SRGB_TO_XYZ = mat3(
+	static const float3x3 SRGB_TO_XYZ = float3x3(
 		0.4124564, 0.2126729, 0.0193339,
 		0.3575761, 0.7151522, 0.1191920,
 		0.1804375, 0.0721750, 0.9503041
 	);
-	static const mat3 XYZ_TO_SRGB = mat3(
+	static const float3x3 XYZ_TO_SRGB = float3x3(
 		3.2404542, -0.9692660, 0.0556434,
 		-1.5371385, 1.8760108, -0.2040259,
 		-0.4985314, 0.0415560, 1.0572252
 	);
 
-	mat3 white_balance_matrix(float2 xy) {
-		const mat3 bradford = mat3(
+	float3x3 white_balance_matrix(float2 xy) {
+		const float3x3 bradford = float3x3(
 			0.8951, -0.7502, 0.0389,
 			0.2664, 1.7135, -0.0685,
 			-0.1614, 0.0367, 1.0296
 		);
-		const mat3 bradford_inverse = mat3(
+		const float3x3 bradford_inverse = float3x3(
 			0.9869929, 0.4323053, -0.0085287,
 			-0.1470543, 0.5183603, 0.0400428,
 			0.1599627, 0.0492912, 0.9684867
 		);
-		float3 source = bradford * float3(xy.x / xy.y, 1.0, (1.0 - xy.x - xy.y) / xy.y);
-		float3 target = bradford * float3(0.95047, 1.0, 1.08883);
+		float3 source = mul(float3(xy.x / xy.y, 1.0, (1.0 - xy.x - xy.y) / xy.y), bradford);
+		float3 target = mul(float3(0.95047, 1.0, 1.08883), bradford);
 		float3 gain = target / source;
-		mat3 adapt = bradford_inverse * mat3(gain.x, 0.0, 0.0, 0.0, gain.y, 0.0, 0.0, 0.0, gain.z) * bradford;
-		return XYZ_TO_SRGB * adapt * SRGB_TO_XYZ;
+		float3x3 adapt = mul(bradford, mul(float3x3(gain.x, 0.0, 0.0, 0.0, gain.y, 0.0, 0.0, 0.0, gain.z), bradford_inverse));
+		return mul(SRGB_TO_XYZ, mul(adapt, XYZ_TO_SRGB));
 	}
 
 	float2 rgb_to_xy(float3 rgb) {
-		float3 xyz = SRGB_TO_XYZ * rgb;
+		float3 xyz = mul(rgb, SRGB_TO_XYZ);
 		return xyz.xy / max(xyz.x + xyz.y + xyz.z, 1e-6);
 	}
 ]]
@@ -689,7 +689,7 @@ local compute_shader = [[
 				if (estimate.z > 0.5) illuminant = estimate.xy;
 			}
 
-			col = max(white_balance_matrix(illuminant) * col, float3(0.0));
+			col = max(mul(col, white_balance_matrix(illuminant)), float3(0.0));
 		}
 		float exposure = compute.has_exposure_tex != 0 ? sample_texture(exposure_tex, float2(0.5)).r : exp2(]] .. LOG_EXPOSURE_AT_EV0 .. [[ - 10.0);
 		float pre_exposure = pre_exposure_from_exposure(compute.has_exposure_tex != 0 ? sample_texture(prev_exposure_tex, float2(0.5)).r : 0.0);
@@ -768,12 +768,12 @@ local compute_shader = [[
 			if (compute.output_mode == 1) {
 				nits = pq_decode(dither(pq_encode(nits), blue_noise(pos), compute.dither_steps));
 			} else {
-				const mat3 bt709_to_bt2020 = mat3(
+				const float3x3 bt709_to_bt2020 = float3x3(
 					0.6274, 0.0691, 0.0164,
 					0.3293, 0.9195, 0.0880,
 					0.0433, 0.0114, 0.8956
 				);
-				nits = inverse(bt709_to_bt2020) * pq_decode(dither(pq_encode(bt709_to_bt2020 * nits), blue_noise(pos), compute.dither_steps));
+				nits = mul(pq_decode(dither(pq_encode(mul(nits, bt709_to_bt2020)), blue_noise(pos), compute.dither_steps)), matrix_inverse(bt709_to_bt2020));
 			}
 
 			col = LinearToSRGB(nits / compute.hdr_white);

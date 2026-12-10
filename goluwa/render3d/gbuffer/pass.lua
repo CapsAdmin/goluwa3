@@ -91,9 +91,9 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. runoff.GetGLSL("gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. surface_cache.GetGLSL("gbuffer_data", "grime_noise2") .. grime_cache.GetGLSL() .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
 					float3 get_screen_velocity(float3 world_pos, float3 prev_world_pos) {
-						float4 clip = gbuffer_data.projection * gbuffer_data.view * float4(world_pos, 1.0);
-						float4 prev_view_pos = gbuffer_data.prev_view * float4(prev_world_pos, 1.0);
-						float4 prev_clip = gbuffer_data.prev_projection * prev_view_pos;
+						float4 clip = mul(float4(world_pos, 1.0), mul(gbuffer_data.view, gbuffer_data.projection));
+						float4 prev_view_pos = mul(float4(prev_world_pos, 1.0), gbuffer_data.prev_view);
+						float4 prev_clip = mul(prev_view_pos, gbuffer_data.prev_projection);
 
 						if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) {
 							return float3(0.0, 0.0, -prev_view_pos.z);
@@ -260,7 +260,7 @@ local function build_multi_draw_pass(fragment_shader, bits, visibility_ids, vert
 		) .. model_pipeline.BuildPBRBatchRecordGlsl("gbuffer_draw.batches", "in_batch") .. [[
 struct PrismVertexData_t { float v[]; }; typealias PrismVertexData = Ptr<PrismVertexData_t>;
 struct PrismIndexData_t { uint i[]; }; typealias PrismIndexData = Ptr<PrismIndexData_t>;
-struct PrismInstanceData_t { mat4 worlds[]; }; typealias PrismInstanceData = Ptr<PrismInstanceData_t>;
+struct PrismInstanceData_t { float4x4 worlds[]; }; typealias PrismInstanceData = Ptr<PrismInstanceData_t>;
 ]] .. vertex_layout.BuildGlslAccessors("prism_vertex", "PrismVertexData")
 
 	if visibility_ids then
@@ -294,7 +294,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 		}
 
 		float get_projected_depth(float3 world_pos) {
-			float4 clip_pos = gbuffer_data.projection * gbuffer_data.view * float4(world_pos, 1.0);
+			float4 clip_pos = mul(float4(world_pos, 1.0), mul(gbuffer_data.view, gbuffer_data.projection));
 			float clip_w = max(clip_pos.w, 0.0001);
 			return clamp(clip_pos.z / clip_w, 0.0, 1.0);
 		}
@@ -310,8 +310,8 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			PrismIndexData indices;
 			bool indexed;
 			bool index_32;
-			mat4 world;
-			mat3 normal_matrix;
+			float4x4 world;
+			float3x3 normal_matrix;
 			float lift;
 			float sink;
 		};
@@ -332,11 +332,11 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 		}
 
 		float3 prism_position(PrismMesh mesh, uint index) {
-			return (mesh.world * float4(prism_vertex_position(mesh.vertices, index), 1.0)).xyz;
+			return (mul(float4(prism_vertex_position(mesh.vertices, index), 1.0), mesh.world)).xyz;
 		}
 
 		float3 prism_normal(PrismMesh mesh, uint index) {
-			return normalize(mesh.normal_matrix * prism_vertex_normal(mesh.vertices, index));
+			return normalize(mul(prism_vertex_normal(mesh.vertices, index), mesh.normal_matrix));
 		}
 
 		float2 prism_uv(PrismMesh mesh, uint index) {
@@ -471,7 +471,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			int eye_hops;
 		};
 
-		mat3 prism_frame(PrismMesh mesh, uint3 corners, float3 weights) {
+		float3x3 prism_frame(PrismMesh mesh, uint3 corners, float3 weights) {
 			float3 n = float3(0.0);
 			float4 t = float4(0.0);
 
@@ -480,10 +480,10 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 				t += prism_vertex_tangent(mesh.vertices, corners[k]) * weights[k];
 			}
 
-			float3 normal = normalize(mesh.normal_matrix * n);
-			float3 tangent = normalize(mat3(mesh.world) * t.xyz);
+			float3 normal = normalize(mul(n, mesh.normal_matrix));
+			float3 tangent = normalize(mul(t.xyz, float3x3(mesh.world)));
 			tangent = normalize(tangent - normal * dot(normal, tangent));
-			return mat3(tangent, cross(normal, tangent) * sign(t.w), normal);
+			return float3x3(tangent, cross(normal, tangent) * sign(t.w), normal);
 		}
 
 		struct ShellSample {
@@ -532,7 +532,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			return r;
 		}
 
-		SSDMData shell_trace(inout ShellState s, bool base_copy, bool side, float3 outward, inout mat3 tbn) {
+		SSDMData shell_trace(inout ShellState s, bool base_copy, bool side, float3 outward, inout float3x3 tbn) {
 			float3 eye = gbuffer_data.camera_position.xyz;
 			float3 to_fragment = in_position - eye;
 			float t_fragment = length(to_fragment);
@@ -648,7 +648,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			return data;
 		}
 
-		SSDMData get_terrain_shell_data(float shell, inout mat3 tbn) {
+		SSDMData get_terrain_shell_data(float shell, inout float3x3 tbn) {
 			ShellState s;
 			s.terrain = true;
 			s.midlevel = 0.0;
@@ -669,7 +669,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			return shell_trace(s, !side && abs(in_tangent.w) > 1.5, side, float3(out_uv.x, 0.0, out_uv.y), tbn);
 		}
 
-		SSDMData get_prism_data(float shell, float2 duv1, float2 duv2, inout mat3 tbn) {
+		SSDMData get_prism_data(float shell, float2 duv1, float2 duv2, inout float3x3 tbn) {
 			ShellState s;
 			s.terrain = false;
 			uint4 addresses = PBRBatchData(gbuffer_draw.batches).b[in_batch].addresses;
@@ -679,7 +679,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			s.mesh.indices = PrismIndexData(packUint2x32(addresses.zw));
 			s.mesh.index_32 = PBRBatchData(gbuffer_draw.batches).b[in_batch].index_is_32 != 0u;
 			s.mesh.world = PrismInstanceData(gbuffer_draw.instances).worlds[in_instance];
-			s.mesh.normal_matrix = transpose(inverse(mat3(s.mesh.world)));
+			s.mesh.normal_matrix = transpose(matrix_inverse(float3x3(s.mesh.world)));
 			s.midlevel = displacement_model.HeightMidlevel;
 			s.mesh.lift = shell;
 			s.mesh.sink = shell * s.midlevel;
@@ -709,7 +709,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			""
 		) .. [[
 
-		SSDMData get_ssdm_data(inout mat3 tbn) {
+		SSDMData get_ssdm_data(inout float3x3 tbn) {
 			SSDMData data;
 			data.uv = in_uv;
 			data.height = 0.0;
@@ -826,7 +826,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 		void main() {
 			gbuffer_set_defaults();
 			discard_lod_fade();
-			mat3 tbn = get_tbn();
+			float3x3 tbn = get_tbn();
 			SSDMData displacement = get_ssdm_data(tbn);
 			// alpha discard must come before the snow march: after it, Metal on M2 (KosmicKrisp) intermittently writes discarded fragments' garbage outputs
 			float alpha = get_alpha_uv(displacement.uv);

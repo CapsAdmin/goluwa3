@@ -118,7 +118,7 @@ local POISSON_DISK_VALUES = [==[
 local function getCascadeIndexGLSL(block_macro)
 	local src = [==[
 			int getCascadeIndex(float3 world_pos) {
-				float dist = -(@@BLOCK@@.view * float4(world_pos, 1.0)).z;
+				float dist = -(mul(float4(world_pos, 1.0), @@BLOCK@@.view)).z;
 
 				for (int i = 0; i < @@BLOCK@@.shadows.cascade_count; i++) {
 					if (dist < @@BLOCK@@.shadows.cascade_splits[i]) {
@@ -139,7 +139,7 @@ local function shadowSearchBodyGLSL(block_macro, cascade_call)
 			if (cascade_count <= 0) return 1.0;
 
 			int cascade_idx = max(getCascadeIndex(world_pos), 0);
-			float dist = -(@@BLOCK@@.view * float4(world_pos, 1.0)).z;
+			float dist = -(mul(float4(world_pos, 1.0), @@BLOCK@@.view)).z;
 			float shadow = -1.0;
 
 			for (; cascade_idx < cascade_count; cascade_idx++) {
@@ -191,8 +191,8 @@ function directional_shadows.GetMediumDirectionalShadowGLSL(block_name, result_f
 			static float shadow_texel_world_size = 0.0;
 
 
-			bool projectMediumShadowMap(mat4 light_space_matrix, float3 world_pos, out float3 proj_coords) {
-				float4 light_space_pos = light_space_matrix * float4(world_pos, 1.0);
+			bool projectMediumShadowMap(float4x4 light_space_matrix, float3 world_pos, out float3 proj_coords) {
+				float4 light_space_pos = mul(float4(world_pos, 1.0), light_space_matrix);
 				proj_coords = light_space_pos.xyz / light_space_pos.w;
 				proj_coords.xy = proj_coords.xy * 0.5 + 0.5;
 				return !(
@@ -285,14 +285,14 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 				if (search_texels <= filter_radius_texels) return -1.0;
 
 				float angle = (pcg_unorm(pcg3d(asuint(world_pos)).x) + noise_phase) * 6.2831853;
-				mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+				float2x2 rotation = float2x2(cos(angle), sin(angle), -sin(angle), cos(angle));
 				float tolerance_per_meter = tan_slope * depth_per_meter;
 				const float2 SEARCH[5] = float2[5](float2(0.0), float2(0.7, 0.0), float2(-0.7, 0.0), float2(0.0, 0.7), float2(0.0, -0.7));
 				float blocker_sum = 0.0;
 				float blocker_count = 0.0;
 
 				for (int i = 0; i < 5; i++) {
-					float2 offset = rotation * SEARCH[i] * search_texels;
+					float2 offset = mul(SEARCH[i], rotation) * search_texels;
 					float tolerance = length(offset) * texel_world_size * tolerance_per_meter;
 					float4 depths = TEXTURE(shadow_map_idx).GatherRed(proj_coords.xy + offset / shadow_size);
 					float4 blocker = float4((depths < float4(proj_coords.z - tolerance)));
@@ -315,7 +315,7 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 				float visibility = 0.0;
 
 				for (int i = 0; i < 12; i++) {
-					float2 offset = rotation * POISSON_DISK[i] * radius_texels;
+					float2 offset = mul(POISSON_DISK[i], rotation) * radius_texels;
 					float tolerance = length(offset) * texel_world_size * tolerance_per_meter;
 					float2 st = (proj_coords.xy + offset / shadow_size) * shadow_size - 0.5;
 					float2 f = frac(st);
@@ -329,7 +329,7 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 
 			float sampleShadowMap(
 				int shadow_map_idx,
-				mat4 light_space_matrix,
+				float4x4 light_space_matrix,
 				float texel_world_size,
 				float depth_quantum,
 				float3 world_pos,
@@ -349,7 +349,7 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 				float3 offset_pos = world_pos +
 					normal * (texel_world_size * (0.5 + 1.5 * slope) * filter_radius_texels * normal_bias) +
 					light_dir * max(texel_world_size * 0.25, depth_step_world) * light_bias;
-				float4 light_space_pos = light_space_matrix * float4(offset_pos, 1.0);
+				float4 light_space_pos = mul(float4(offset_pos, 1.0), light_space_matrix);
 				float3 proj_coords = light_space_pos.xyz / light_space_pos.w;
 				proj_coords.xy = proj_coords.xy * 0.5 + 0.5;
 				float2 shadow_size = float2(texture_size(TEXTURE(shadow_map_idx), 0));

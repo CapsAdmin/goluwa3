@@ -285,7 +285,7 @@ do
 	}; typealias ShadowBatchData = Ptr<ShadowBatchData_t>;
 
 	struct Constants {
-		mat4 light_space_matrix;
+		float4x4 light_space_matrix;
 		float3 light_position;
 		float light_far_plane;
 		float3 wind_camera;
@@ -312,7 +312,7 @@ local function build_shadow_multi_draw_vertex_stage(linear_depth_output)
 		type = "vertex",
 		code = SHADOW_MULTI_DRAW_COMMON_GLSL .. [[
 			struct ShadowInstanceData_t {
-				mat4 worlds[];
+				float4x4 worlds[];
 			}; typealias ShadowInstanceData = Ptr<ShadowInstanceData_t>;
 
 			struct ShadowVertexData_t {
@@ -327,7 +327,7 @@ local function build_shadow_multi_draw_vertex_stage(linear_depth_output)
 				""
 			) .. [[
 
-			static mat4 shadow_world;
+			static float4x4 shadow_world;
 			static VertexAnimation_t vertex_animation;
 
 			]] .. deformation.BuildGlsl("shadow_world", "pc.wind_camera", "pc.wind_pixel_scale") .. [[
@@ -357,10 +357,10 @@ local function build_shadow_multi_draw_vertex_stage(linear_depth_output)
 				float3 world_pos = deform(local_pos, local_normal, index, shadow_world, false).position;
 
 				if (SHADOW_BATCH[batch_index].shell_sink > 0.0) {
-					world_pos -= normalize(transpose(inverse(mat3(shadow_world))) * local_normal) * SHADOW_BATCH[batch_index].shell_sink;
+					world_pos -= normalize(mul(local_normal, transpose(matrix_inverse(float3x3(shadow_world))))) * SHADOW_BATCH[batch_index].shell_sink;
 				}
 
-				clip_position = pc.light_space_matrix * float4(world_pos, 1.0);
+				clip_position = mul(float4(world_pos, 1.0), pc.light_space_matrix);
 				out_uv = uv;
 				out_batch = batch_index;
 				]] .. (

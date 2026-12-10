@@ -969,7 +969,7 @@ function render2d.Initialize()
 			},
 			Shader = [[
 				void main() {
-					clip_position = camera.projection_view_world * float4(in_pos, 1.0);
+					clip_position = mul(float4(in_pos, 1.0), camera.projection_view_world);
 					out_uv = in_uv;
 					out_sample_uv = in_sample_uv;
 					out_color = in_color;
@@ -1227,8 +1227,8 @@ function render2d.Initialize()
 					float2 centered = color_uv - 0.5;
 					float c = cos(draw.color_uv_rotation);
 					float s = sin(draw.color_uv_rotation);
-					mat2 rot = mat2(c, -s, s, c);
-					color_uv = rot * centered + 0.5;
+					float2x2 rot = float2x2(c, -s, s, c);
+					color_uv = mul(centered, rot) + 0.5;
 					color_uv = color_uv * draw.color_uv_scale + draw.color_uv_offset;
 
 					return color_uv;
@@ -1544,7 +1544,7 @@ function render2d.Initialize()
 			},
 			Outputs = batch_vertex_outputs,
 			Passthrough = {
-				position = "in_pvw * float4(in_pos, 1.0)",
+				position = "mul(float4(in_pos, 1.0), in_pvw)",
 			},
 		}
 		batch_config.Fragment = {

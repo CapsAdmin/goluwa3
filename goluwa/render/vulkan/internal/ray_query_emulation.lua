@@ -231,9 +231,9 @@ bool rq_enter_instance(inout rq_query q, float t_far) {
 	if (!rq_slab(tlas.instances[index].box_min, tlas.instances[index].box_max, q.origin, q.world_inverse_direction, q.tmin, t_far)) return false;
 
 	float inv[12] = tlas.instances[index].inverse;
-	mat3 to_object = mat3(inv[0], inv[4], inv[8], inv[1], inv[5], inv[9], inv[2], inv[6], inv[10]);
-	float3 d = to_object * q.direction;
-	q.object_origin = to_object * q.origin + float3(inv[3], inv[7], inv[11]);
+	float3x3 to_object = float3x3(inv[0], inv[4], inv[8], inv[1], inv[5], inv[9], inv[2], inv[6], inv[10]);
+	float3 d = mul(q.direction, to_object);
+	q.object_origin = mul(q.origin, to_object) + float3(inv[3], inv[7], inv[11]);
 	q.object_direction = d;
 	q.instance_flags = tlas.instances[index].flags >> 24u;
 	q.blas = tlas.instances[index].blas;

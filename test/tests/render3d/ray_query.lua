@@ -88,7 +88,7 @@ local function trace(tlas, cmd, rays)
 				float2 barycentrics = query.CommittedTriangleBarycentrics();
 				results[r + 5u] = asuint(barycentrics.x);
 				results[r + 6u] = asuint(barycentrics.y);
-				mat4x3 to_world = query.CommittedObjectToWorld4x3();
+				float4x3 to_world = query.CommittedObjectToWorld4x3();
 				results[r + 7u] = asuint(to_world[0].x);
 				results[r + 8u] = asuint(to_world[0].y);
 				results[r + 9u] = asuint(to_world[0].z);

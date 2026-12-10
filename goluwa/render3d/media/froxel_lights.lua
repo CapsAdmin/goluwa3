@@ -479,7 +479,7 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 
 	// from this frame's camera, whichever ray the point lies on: history pixels are evaluated on last frame's rays
 	float fog_camera_transmittance(float3 x) {
-		float4 clip = froxel_lights_data.projection * froxel_lights_data.view * float4(x, 1.0);
+		float4 clip = mul(float4(x, 1.0), mul(froxel_lights_data.view, froxel_lights_data.projection));
 
 		if (!(clip.w > 0.0)) return 1.0;
 
@@ -703,8 +703,8 @@ local FROXEL_GLSL = [[
 			return float3(h & 0xffffu) / 65535.0 - 0.5;
 		}
 
-		float3 froxel_view_dir(float2 uv, mat4 inv_projection) {
-			float4 p = inv_projection * float4(uv * 2.0 - 1.0, 0.0, 1.0);
+		float3 froxel_view_dir(float2 uv, float4x4 inv_projection) {
+			float4 p = mul(float4(uv * 2.0 - 1.0, 0.0, 1.0), inv_projection);
 			return p.xyz / -p.z;
 		}
 
@@ -928,7 +928,7 @@ froxel_lights.pass = {
 			float3 view_dir = froxel_view_dir(uv, froxel_lights_data.unjittered_inv_projection);
 			float slice_depth = froxel_slice_depth(float(cell.z) + 0.5 + jitter.z);
 			float depth_share = round(min(froxel_surface_limit(surface) / slice_depth, 1.0) * 255.0) / 255.0;
-			float3 x = (froxel_lights_data.inv_view * float4(view_dir * slice_depth * depth_share, 1.0)).xyz;
+			float3 x = (mul(float4(view_dir * slice_depth * depth_share, 1.0), froxel_lights_data.inv_view)).xyz;
 			float3 dir = normalize(x - origin);
 			float segment_near = froxel_slice_depth(float(cell.z)) * length(view_dir);
 			float segment_far = min(froxel_slice_depth(float(cell.z + 1)), froxel_surface_limit(surface)) * length(view_dir);
@@ -1063,7 +1063,7 @@ froxel_lights.pass = {
 			float change = 0.0;
 
 			if (froxel_lights_data.history_valid != 0) {
-				float4 clip = froxel_lights_data.prev_projection * froxel_lights_data.prev_view * float4(x, 1.0);
+				float4 clip = mul(float4(x, 1.0), mul(froxel_lights_data.prev_view, froxel_lights_data.prev_projection));
 				float3 previous = float3((clip.xy / clip.w * 0.5 + 0.5) * float2(size.xy), froxel_slice_coord(clip.w));
 				int3 q = int3(floor(previous));
 
@@ -1071,8 +1071,8 @@ froxel_lights.pass = {
 					froxel_reservoir hr = froxel_unpack(history_a[q]);
 					// where the history reservoir sat last frame: its cell's jittered point seen by the previous camera
 					float3 prev_jitter = froxel_jitter(q, (frame + 65535u) % 65536u);
-					mat4 prev_inv_view = froxel_lights_data.prev_inv_view;
-					float3 prev_x = (prev_inv_view * float4(froxel_view_dir(froxel_uv(q, prev_jitter), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(q.z) + 0.5 + prev_jitter.z) * hr.s.t, 1.0)).xyz;
+					float4x4 prev_inv_view = froxel_lights_data.prev_inv_view;
+					float3 prev_x = (mul(float4(froxel_view_dir(froxel_uv(q, prev_jitter), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(q.z) + 0.5 + prev_jitter.z) * hr.s.t, 1.0), prev_inv_view)).xyz;
 					float3 prev_origin = prev_inv_view[3].xyz;
 					// last frame's sample is reused only where this frame would draw the same kind: a cluster here where it was a single emitter (or the other way round) covers the same light twice
 					bool same_kind = froxel_lights_data.emitter_clusters == 0 || hr.s.code == FROXEL_LIGHTS_EMPTY || ((hr.s.code & FROXEL_LIGHTS_CLUSTER) != 0u ? emitter_is_cluster(hr.s.code & ~(FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER), x) : emitter_cluster(int(hr.s.code & ~FROXEL_LIGHTS_EMITTER), x) == 0u);
@@ -1138,7 +1138,7 @@ froxel_lights.pass = {
 			// reprojected from the froxel's centre, not its jittered point: a still camera then reads the history texel itself, where a jittered lookup blends its neighbours in every frame and blurs the light more with every frame it is kept. the centre is pulled in front of the surface like the froxel's point: behind it, a moving camera reprojects it into last frame's froxels hidden behind the surface, which hold no history, and the froxel starts over every frame
 			float2 centre_uv = froxel_uv(cell, float3(0.0));
 			float centre_depth = min(froxel_slice_depth(float(cell.z) + 0.5), froxel_surface_limit(surface));
-			float3 centre = (froxel_lights_data.inv_view * float4(froxel_view_dir(centre_uv, froxel_lights_data.unjittered_inv_projection) * centre_depth, 1.0)).xyz;
+			float3 centre = (mul(float4(froxel_view_dir(centre_uv, froxel_lights_data.unjittered_inv_projection) * centre_depth, 1.0), froxel_lights_data.inv_view)).xyz;
 			// all local lights at the centre, unshadowed, against what they gave there last frame, read where the history is read: a moving or turning light shows whichever light the reservoir holds, where the sample alone misses a light it did not pick or that was shadowed
 			float3 centre_fog_s;
 			float3 centre_mie_s;
@@ -1148,7 +1148,7 @@ froxel_lights.pass = {
 			float lights_centre = fog_local_lights(normalize(centre - froxel_lights_data.inv_view[3].xyz), centre, centre_fog_s, centre_mie_s, centre_rayleigh_s); 
 
 			if (froxel_lights_data.history_valid != 0) {
-				float4 clip = froxel_lights_data.prev_projection * froxel_lights_data.prev_view * float4(centre, 1.0);
+				float4 clip = mul(float4(centre, 1.0), mul(froxel_lights_data.prev_view, froxel_lights_data.prev_projection));
 				float3 previous = float3(clip.xy / clip.w * 0.5 + 0.5, froxel_slice_coord(clip.w) / FROXEL_SLICES);
 
 				if (clip.w > 0.0 && all((previous >= float3(0.0))) && all((previous <= float3(1.0)))) {
@@ -1184,8 +1184,8 @@ froxel_lights.pass = {
 						float3 history = history_light_sum / history_weight;
 						// the nearest of last frame's cells at its own centre, now and then: across a cone's or a shaft's edge last frame's totals interpolated to this point differ from the total here, and a moving camera would read as a changing light
 						int3 nearest = clamp(int3(floor(history_coord + 0.5)), int3(0), size - 1);
-						mat4 prev_inv_view = froxel_lights_data.prev_inv_view;
-						float3 nearest_point = (prev_inv_view * float4(froxel_view_dir(froxel_uv(nearest, float3(0.0)), froxel_lights_data.prev_unjittered_inv_projection) * fetch_texel(history_sum, nearest, 0).b, 1.0)).xyz;
+						float4x4 prev_inv_view = froxel_lights_data.prev_inv_view;
+						float3 nearest_point = (mul(float4(froxel_view_dir(froxel_uv(nearest, float3(0.0)), froxel_lights_data.prev_unjittered_inv_projection) * fetch_texel(history_sum, nearest, 0).b, 1.0), prev_inv_view)).xyz;
 						float3 nearest_fog_s;
 						float3 nearest_mie_s;
 						float3 nearest_rayleigh_s;
@@ -1397,7 +1397,7 @@ froxel_lights.filter_pass = {
 			float3 view_dir = froxel_view_dir(uv, froxel_lights_data.unjittered_inv_projection);
 			float depth = froxel_slice_depth(float(cell.z) + 0.5) * r.s.t;
 			float3 origin = froxel_lights_data.camera_position.xyz;
-			float3 x = (froxel_lights_data.inv_view * float4(view_dir * depth, 1.0)).xyz;
+			float3 x = (mul(float4(view_dir * depth, 1.0), froxel_lights_data.inv_view)).xyz;
 			float3 radiance;
 			float3 L;
 			float dist;
@@ -1424,7 +1424,7 @@ froxel_lights.filter_pass = {
 
 			// one froxel's width at this depth, the step along the line
 			float step_length = max(length(froxel_view_dir(froxel_uv(cell + int3(1, 0, 0), float3(0.0)), froxel_lights_data.unjittered_inv_projection) - view_dir) * depth, 1e-3);
-			mat4 view_projection = froxel_lights_data.projection * froxel_lights_data.view;
+			float4x4 view_projection = mul(froxel_lights_data.view, froxel_lights_data.projection);
 			float taps = float(froxel_lights_data.filter_steps);
 			float3 sum_shadowed = shadowed.rgb;
 			float sum_exact = here;
@@ -1446,7 +1446,7 @@ froxel_lights.filter_pass = {
 					if (!(w > 0.0)) continue;
 
 					float3 p = x + L * t;
-					float4 clip = view_projection * float4(p, 1.0);
+					float4 clip = mul(float4(p, 1.0), view_projection);
 
 					if (!(clip.w > 0.0)) continue;
 
@@ -1721,7 +1721,7 @@ froxel_lights.spread_pass = {
 			float3 field = (single + previous_field) * scatter_x * (extinction_x > 1e-9 ? (1.0 - exp(-extinction_x * radius)) / extinction_x : radius);
 			float3 axis = normalize(float3(fog_random(), fog_random(), fog_random()) * 2.0 - 1.0 + 1e-4);
 			float angle = 6.28318530718 * fog_random();
-			mat3 turn = cos(angle) * mat3(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0) + sin(angle) * mat3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0) + (1.0 - cos(angle)) * outerProduct(axis, axis);
+			float3x3 turn = cos(angle) * float3x3(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0) + sin(angle) * float3x3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0) + (1.0 - cos(angle)) * outer_product(axis, axis);
 			float directions = float(froxel_lights_data.spread_directions);
 			float inner = radius;
 			// where the gathered light comes from, summed by its luminance: light spreading out from a lamp keeps flowing away from it, and the fog's forward phase sends far more of it on than sideways
@@ -1733,7 +1733,7 @@ froxel_lights.spread_pass = {
 				for (int i = 0; i < froxel_lights_data.spread_directions; i++) {
 					float z = 1.0 - (2.0 * float(i) + 1.0) / directions;
 					float phi = 2.39996323 * float(i + shell * 7);
-					float3 direction = turn * float3(sqrt(max(1.0 - z * z, 0.0)) * float2(cos(phi), sin(phi)), z);
+					float3 direction = mul(float3(sqrt(max(1.0 - z * z, 0.0)) * float2(cos(phi), sin(phi)), z), turn);
 					float r = lerp(inner, outer, fog_random());
 					float3 y = x + direction * r;
 					float4 single_y;

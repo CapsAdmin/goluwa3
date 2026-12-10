@@ -9,9 +9,9 @@ function screen_reconstruct.GetWorldPosGLSL(block_name, options)
 		[[
 			float3 %s(float %s) {
 				float4 clip_pos = float4(%s * 2.0 - 1.0, %s, 1.0);
-				float4 view_pos = %s.inv_projection * clip_pos;
+				float4 view_pos = mul(clip_pos, %s.inv_projection);
 				view_pos /= view_pos.w;
-				return (%s.inv_view * view_pos).xyz;
+				return (mul(view_pos, %s.inv_view)).xyz;
 			}
 	]]
 	):format(function_name, depth_name, uv_expr, depth_name, block_name, block_name)
@@ -26,9 +26,9 @@ function screen_reconstruct.GetWorldPosFromUVGLSL(block_name, options)
 		[[
 			float3 %s(float2 %s, float %s) {
 				float4 clip_pos = float4(%s * 2.0 - 1.0, %s, 1.0);
-				float4 view_pos = %s.inv_projection * clip_pos;
+				float4 view_pos = mul(clip_pos, %s.inv_projection);
 				view_pos /= view_pos.w;
-				return (%s.inv_view * view_pos).xyz;
+				return (mul(view_pos, %s.inv_view)).xyz;
 			}
 	]]
 	):format(function_name, uv_name, depth_name, uv_name, depth_name, block_name, block_name)
@@ -38,7 +38,7 @@ function screen_reconstruct.GetViewPosGLSL(block_name)
 	return (
 		[[
 			float3 get_view_pos(float2 uv, float depth) {
-				float4 view_pos = %s.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
+				float4 view_pos = mul(float4(uv * 2.0 - 1.0, depth, 1.0), %s.inv_projection);
 				return view_pos.xyz / view_pos.w;
 			}
 	]]
@@ -49,7 +49,7 @@ function screen_reconstruct.GetViewDepthGLSL(block_name)
 	return (
 		[[
 			float get_view_depth(float2 uv, float depth) {
-				float4 view_pos = %s.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
+				float4 view_pos = mul(float4(uv * 2.0 - 1.0, depth, 1.0), %s.inv_projection);
 				return -view_pos.z / view_pos.w;
 			}
 	]]
@@ -64,9 +64,9 @@ function screen_reconstruct.GetWorldRayGLSL(block_name, options)
 		[[
 			float3 %s() {
 				float4 clip_pos = float4(%s * 2.0 - 1.0, 0.0, 1.0);
-				float4 view_pos = %s.inv_projection * clip_pos;
+				float4 view_pos = mul(clip_pos, %s.inv_projection);
 				view_pos /= view_pos.w;
-				return normalize(mat3(%s.inv_view) * view_pos.xyz);
+				return normalize(mul(view_pos.xyz, float3x3(%s.inv_view)));
 			}
 	]]
 	):format(function_name, uv_expr, block_name, block_name)
@@ -81,12 +81,12 @@ function screen_reconstruct.GetViewRayFromUVGLSL(block_name, options)
 			float3 %s(float2 %s) {
 				float4 near_clip_pos = float4(%s * 2.0 - 1.0, 1.0, 1.0);
 				float4 far_clip_pos = float4(%s * 2.0 - 1.0, 0.0, 1.0);
-				float4 near_view_pos = %s.inv_projection * near_clip_pos;
-				float4 far_view_pos = %s.inv_projection * far_clip_pos;
+				float4 near_view_pos = mul(near_clip_pos, %s.inv_projection);
+				float4 far_view_pos = mul(far_clip_pos, %s.inv_projection);
 				near_view_pos /= near_view_pos.w;
 				far_view_pos /= far_view_pos.w;
 				float3 view_dir = far_view_pos.xyz - near_view_pos.xyz;
-				return normalize(mat3(%s.inv_view) * view_dir);
+				return normalize(mul(view_dir, float3x3(%s.inv_view)));
 			}
 	]]
 	):format(function_name, uv_name, uv_name, uv_name, block_name, block_name, block_name)

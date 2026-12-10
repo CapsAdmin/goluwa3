@@ -442,7 +442,7 @@ local TESS_GLSL = [[
 	struct TessJobData_t { TessJob j[]; }; typealias TessJobData = Ptr<TessJobData_t>;
 	struct TessPidData_t { TessPid p[]; }; typealias TessPidData = Ptr<TessPidData_t>;
 	struct TessWords_t { uint w[]; }; typealias TessWords = Ptr<TessWords_t>;
-	struct TessWorldData_t { mat4 w[]; }; typealias TessWorldData = Ptr<TessWorldData_t>;
+	struct TessWorldData_t { float4x4 w[]; }; typealias TessWorldData = Ptr<TessWorldData_t>;
 	struct TessPatchData_t { uint4 p[]; }; typealias TessPatchData = Ptr<TessPatchData_t>;
 	struct TessVertexData_t { float v[]; }; typealias TessVertexData = Ptr<TessVertexData_t>;
 
@@ -523,7 +523,7 @@ local COMPUTE_GLSL = [[
 	struct TessTLAS_t { tlas_instance t[]; }; typealias TessTLAS = Ptr<TessTLAS_t>;
 	struct TessInstanceData_t { instance_data d[]; }; typealias TessInstanceData = Ptr<TessInstanceData_t>;
 	struct TessRaster_t { raster_data r[]; }; typealias TessRaster = Ptr<TessRaster_t>;
-	struct TessFrustum_t { mat4 m; }; typealias TessFrustum = Ptr<TessFrustum_t>;
+	struct TessFrustum_t { float4x4 m; }; typealias TessFrustum = Ptr<TessFrustum_t>;
 	]] .. TESS_GLSL .. model_pipeline.BuildPBRBatchRecordGlsl() .. draw.WORLD_FROM_GLSL .. software_raster.RECORD_GLSL
 local compute_pipelines
 
@@ -559,11 +559,11 @@ local function get_compute_pipelines()
 			Block = compute_block,
 			Write = write_compute_block,
 			Shader = COMPUTE_GLSL .. [=[
-				float4 tess_clip(mat4 world, float3 local_position) {
-					return compute.view_projection * (world * float4(local_position, 1.0));
+				float4 tess_clip(float4x4 world, float3 local_position) {
+					return mul((mul(float4(local_position, 1.0), world)), compute.view_projection);
 				}
 
-				static mat4 tess_frustum;
+				static float4x4 tess_frustum;
 
 				void main() {
 					uint g = thread_id.x;
@@ -593,7 +593,7 @@ local function get_compute_pipelines()
 
 					if (shadow && (job.flags & 1u) != 0u) return;
 
-					mat4 world = TessWorldData(args.a[1]).w[lo * 2u];
+					float4x4 world = TessWorldData(args.a[1]).w[lo * 2u];
 					float height_scale = job.height_scale;
 					TessVertexData data = TessVertexData(job.vertices);
 					TessWords topology = TessWords(job.topology);
@@ -626,7 +626,7 @@ local function get_compute_pipelines()
 					for (int i = 0; i < 6; i++) {
 						int k = i % 3;
 						float level = i < 3 ? 0.0 : 1.0;
-						float4 c = tess_frustum * (world * float4(position[k] + dir[k] * (level * height_scale * scale[k]), 1.0));
+						float4 c = mul((mul(float4(position[k] + dir[k] * (level * height_scale * scale[k]), 1.0), world)), tess_frustum);
 						min_w = min(min_w, c.w);
 						ndc_lo = min(ndc_lo, c.xy / max(c.w, 1e-6));
 						ndc_hi = max(ndc_hi, c.xy / max(c.w, 1e-6));
@@ -658,7 +658,7 @@ local function get_compute_pipelines()
 						if (ca.w > 0.01 && cb.w > 0.01) {
 							float pixels = length((ca.xy / ca.w - cb.xy / cb.w) * 0.5 * compute.resolution);
 							float relief_pixels = height_scale * max(scale[ia], scale[ib]) * compute.focal / min(ca.w, cb.w);
-							log_rate = tess_edge_rate(distance((world * float4(position[ia], 1.0)).xyz, (world * float4(position[ib], 1.0)).xyz), pixels, relief_pixels, job.uv_size * min(scale[ia], scale[ib]), job.texel, compute.error, TESS_MAX_LOG);
+							log_rate = tess_edge_rate(distance((mul(float4(position[ia], 1.0), world)).xyz, (mul(float4(position[ib], 1.0), world)).xyz), pixels, relief_pixels, job.uv_size * min(scale[ia], scale[ib]), job.texel, compute.error, TESS_MAX_LOG);
 						}
 
 						rate[e] = log_rate;
@@ -818,7 +818,7 @@ local TESS_EVAL_GLSL = [=[
 		float4 vertex_color;
 	};
 
-	TessSample tess_evaluate(TessJob job, uint tri, uint rates, int2 q, mat4 world, TessVertexData data, TessVertexData extras, int height_texture, float seam_band) {
+	TessSample tess_evaluate(TessJob job, uint tri, uint rates, int2 q, float4x4 world, TessVertexData data, TessVertexData extras, int height_texture, float seam_band) {
 		float height_scale = job.height_scale;
 		float2 height_size = float2(texture_size(TEXTURE(height_texture), 0));
 		TessWords topology = TessWords(job.topology);
@@ -924,7 +924,7 @@ local TESS_EVAL_GLSL = [=[
 
 		// shadow maps and rays see the base mesh, so the relief rises out of it instead of sinking below it where the base would cover it
 		float3 local_position = point.base + point.dir * (point.height * height_scale * point.scale * point.displace);
-		float4 world_position = world * float4(local_position, 1.0);
+		float4 world_position = mul(float4(local_position, 1.0), world);
 		float3 texture_position = world_position.xyz;
 
 		if ((job.flags & 2u) != 0u) {
@@ -943,7 +943,7 @@ local TESS_EVAL_GLSL = [=[
 		result.world_position = world_position.xyz;
 		result.texture_position = texture_position;
 
-		if ((job.flags & 2u) != 0u) result.local_position = (inverse(world) * world_position).xyz;
+		if ((job.flags & 2u) != 0u) result.local_position = (mul(world_position, matrix_inverse(world))).xyz;
 
 		result.normal = normal;
 		result.tangent = tangent;
@@ -1021,8 +1021,8 @@ local VERTEX_MAIN = [=[
 		TessVertexData extras = TessVertexData(packUint2x32(batch_data.b[batch_index].extras_address));
 		int height_texture = batch_data.b[batch_index].m_displacement_model.HeightTexture;
 		tess_fade_texture = (job.flags & 1u) != 0u ? batch_data.b[batch_index].m_model.AlbedoTexture : -1;
-		mat4 world = TessWorldData(tess_draw.worlds).w[patch_record.x * 2u];
-		mat4 prev_world = TessWorldData(tess_draw.worlds).w[patch_record.x * 2u + 1u];
+		float4x4 world = TessWorldData(tess_draw.worlds).w[patch_record.x * 2u];
+		float4x4 prev_world = TessWorldData(tess_draw.worlds).w[patch_record.x * 2u + 1u];
 		int small = vertex_id / 3;
 		int corner_index = vertex_id % 3;
 		int r = int(sqrt(float(small)));
@@ -1047,7 +1047,7 @@ local VERTEX_MAIN = [=[
 		#endif
 		float3 local_position = sample_point.local_position;
 		float4 world_position = float4(sample_point.world_position, 1.0);
-		float4 prev_world_position = prev_world * float4(local_position, 1.0);
+		float4 prev_world_position = mul(float4(local_position, 1.0), prev_world);
 		float3 normal = sample_point.normal;
 		float4 tangent = sample_point.tangent;
 		float2 uv = sample_point.uv;
@@ -1062,12 +1062,12 @@ local VERTEX_MAIN = [=[
 			world_position.xyz += bias;
 			prev_world_position.xyz += bias;
 		}
-		mat3 normal_matrix = transpose(inverse(mat3(world)));
-		float3 world_normal = normalize(normal_matrix * normal);
+		float3x3 normal_matrix = transpose(matrix_inverse(float3x3(world)));
+		float3 world_normal = normalize(mul(normal, normal_matrix));
 		out_position = world_position.xyz;
 		out_texture_position = sample_point.texture_position;
 		out_normal = world_normal;
-		out_tangent = float4(normalize(mat3(world) * tangent.xyz), tangent.w < 0.0 ? -1.0 : 1.0);
+		out_tangent = float4(normalize(mul(tangent.xyz, float3x3(world))), tangent.w < 0.0 ? -1.0 : 1.0);
 		out_uv = uv;
 		out_texture_blend = texture_blend;
 		out_vertex_color = vertex_color;
@@ -1079,7 +1079,7 @@ local VERTEX_MAIN = [=[
 		bool local_effect = world[1][3] > 0.0;
 		out_effect_position = local_effect ? local_position : world_position.xyz;
 		out_effect_normal = local_effect ? normalize(normal) : world_normal;
-		clip_position = gbuffer_data.projection * gbuffer_data.view * float4(world_position.xyz, 1.0);
+		clip_position = mul(float4(world_position.xyz, 1.0), mul(gbuffer_data.view, gbuffer_data.projection));
 	}
 ]=]
 
@@ -1556,7 +1556,7 @@ do
 					TessVertexData data = TessVertexData(job.vertices);
 					TessVertexData extras = TessVertexData(packUint2x32(batch_data.b[job.batch].extras_address));
 					int height_texture = batch_data.b[job.batch].m_displacement_model.HeightTexture;
-					mat4 world = TessWorldData(compute.worlds).w[patch_record.x * 2u];
+					float4x4 world = TessWorldData(compute.worlds).w[patch_record.x * 2u];
 					int2 size = int2(gbuffer_data.render_size.xy);
 					int vertex_count = (n + 1) * (n + 2) / 2;
 
@@ -1569,7 +1569,7 @@ do
 						TessSample sample_point = tess_evaluate(job, tri, rates, int2(row, v - row * (row + 1) / 2), world, data, extras, height_texture, compute.seam_band);
 
 						if (cache != 0xFFFFFFFFu) tess_cache_store(compute.list + ]] .. software_raster.PATCH_CACHE_OFFSET .. [[ul + uint64_t((cache + uint(v)) * ]] .. software_raster.PATCH_SAMPLE_WORDS * 4 .. [[u), sample_point);
-						float4 clip = gbuffer_data.projection * gbuffer_data.view * float4(sample_point.world_position, 1.0);
+						float4 clip = mul(float4(sample_point.world_position, 1.0), mul(gbuffer_data.view, gbuffer_data.projection));
 						software_q[v] = int2(round((clip.xy / clip.w * 0.5 + 0.5) * float2(size) * 256.0));
 						software_z[v] = clip.z / clip.w;
 					}
@@ -1750,7 +1750,7 @@ local function get_rt_pipelines()
 
 					if (rt_job == 0xFFFFFFFFu) return;
 
-					mat4 world = TessWorldData(args.a[1]).w[lo * 2u];
+					float4x4 world = TessWorldData(args.a[1]).w[lo * 2u];
 					TessVertexData data = TessVertexData(job.vertices);
 					TessWords topology = TessWords(job.topology);
 					TessPidData pids = TessPidData(job.pids);
@@ -1762,7 +1762,7 @@ local function get_rt_pipelines()
 
 					for (uint k = 0u; k < 3u; k++) {
 						uint vertex = tess_index(job.indices, job.index_is_32, tri * 3u + k);
-						position[k] = (world * float4(tess_vertex_position(data, vertex), 1.0)).xyz;
+						position[k] = (mul(float4(tess_vertex_position(data, vertex), 1.0), world)).xyz;
 						pid[k] = topology.w[tri * 9u + k];
 						scale[k] = terrain ? 1.0 : pids.p[pid[k]].scale;
 						off_grid += abs(tess_vertex_tangent(data, vertex).w) > 1.5 ? 1 : 0;
@@ -1845,7 +1845,7 @@ local function get_rt_pipelines()
 					TessVertexData extras = TessVertexData(packUint2x32(batch_data.b[job.batch].extras_address));
 					int height_texture = batch_data.b[job.batch].m_displacement_model.HeightTexture;
 					tess_fade_texture = (job.flags & 1u) != 0u ? batch_data.b[job.batch].m_model.AlbedoTexture : -1;
-					mat4 world = TessWorldData(args.a[1]).w[a.x * 2u];
+					float4x4 world = TessWorldData(args.a[1]).w[a.x * 2u];
 					uint n = b.w;
 					uint vertex_count = (n + 1u) * (n + 2u) / 2u;
 					RTVertexData core = RTVertexData(args.a[8]);
@@ -2383,7 +2383,7 @@ do
 			TessVertexData extras = TessVertexData(packUint2x32(batch_data.b[job.batch].extras_address));
 			int height_texture = batch_data.b[job.batch].m_displacement_model.HeightTexture;
 			tess_fade_texture = -1;
-			mat4 world = TessWorldData(tess_shadow.worlds).w[patch_record.x * 2u];
+			float4x4 world = TessWorldData(tess_shadow.worlds).w[patch_record.x * 2u];
 			int small = vertex_id / 3;
 			int corner_index = vertex_id % 3;
 			int r = int(sqrt(float(small)));
@@ -2402,7 +2402,7 @@ do
 			}
 
 			TessSample sample_point = tess_evaluate(job, patch_record.y, patch_record.z, q, world, data, extras, height_texture, tess_shadow.seam_band);
-			clip_position = tess_shadow.light_space_matrix * float4(sample_point.world_position, 1.0);
+			clip_position = mul(float4(sample_point.world_position, 1.0), tess_shadow.light_space_matrix);
 		}
 	]=]
 

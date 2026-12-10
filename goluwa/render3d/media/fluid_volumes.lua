@@ -299,7 +299,7 @@ local function get_pipelines()
 
 					if (!fluid_in_grid(c)) return;
 
-					float3 world = (fluid.to_world * float4(fluid_cell_local(float3(c) + 0.5), 1.0)).xyz;
+					float3 world = (mul(float4(fluid_cell_local(float3(c) + 0.5), 1.0), fluid.to_world)).xyz;
 					float3 p = (world - fluid.wind.xyz * fluid.fill.w) / max(fluid.fill.y, 1e-4);
 					float n = value_noise3(p) * 0.5 + value_noise3(p * 2.03 + 17.1) * 0.3 + value_noise3(p * 4.11 + 41.7) * 0.2;
 					float density = fluid.fill.x * max(lerp(1.0, (n - 0.5) * 3.0 + 1.0, fluid.fill.z), 0.0);
@@ -355,13 +355,13 @@ local function get_pipelines()
 					bool solid = fluid.flags.x != 0 && c.y == 0;
 
 					if (!solid && fluid.flags.z != 0) {
-						float3 world = (fluid.to_world * float4(fluid_cell_local(float3(c) + 0.5), 1.0)).xyz;
+						float3 world = (mul(float4(fluid_cell_local(float3(c) + 0.5), 1.0), fluid.to_world)).xyz;
 						float reach = fluid.half_size.w * 0.5;
 
 						for (int axis = 0; axis < 6 && !solid; axis++) {
 							float3 dir = float3(0.0);
 							dir[axis >> 1] = (axis & 1) == 0 ? 1.0 : -1.0;
-							solid = scene_occluded(world, normalize(mat3(fluid.to_world) * dir), 0.0, reach);
+							solid = scene_occluded(world, normalize(mul(dir, float3x3(fluid.to_world))), 0.0, reach);
 						}
 					}
 
@@ -1014,7 +1014,7 @@ local function get_pipelines()
 					if (!fluid_in_grid(c)) return;
 
 					int3 atlas_c = c + int3(0, 0, fluid.size.w);
-					float3 cell_world = (fluid.to_world * float4(fluid_cell_local(float3(c) + 0.5), 1.0)).xyz;
+					float3 cell_world = (mul(float4(fluid_cell_local(float3(c) + 0.5), 1.0), fluid.to_world)).xyz;
 					float4 slot_depth = float4(0.0);
 					float4 slot_visibility = float4(1.0);
 					bool cell_solid = fluid_solid(c);
@@ -1025,7 +1025,7 @@ local function get_pipelines()
 						if (i < 0) continue;
 
 						lights_t light = scene_light(light_data.lights, i);
-						float3 light_grid_pos = ((fluid.to_local * float4(light.position.xyz, 1.0)).xyz + fluid.half_size.xyz) / fluid.half_size.w;
+						float3 light_grid_pos = ((mul(float4(light.position.xyz, 1.0), fluid.to_local)).xyz + fluid.half_size.xyz) / fluid.half_size.w;
 						slot_depth[k] = march_to(float3(c) + 0.5, light_grid_pos);
 
 						if (!cell_solid) slot_visibility[k] = get_medium_light_visibility(i, light, cell_world, normalize(light.position.xyz - cell_world));
@@ -1036,7 +1036,7 @@ local function get_pipelines()
 
 					float3 g = float3(c) + 0.5;
 					float3 sun_world = get_current_primary_sun_direction();
-					float3 sun = normalize(mat3(fluid.to_local) * sun_world);
+					float3 sun = normalize(mul(sun_world, float3x3(fluid.to_local)));
 					float2 sun_depth = march(g, sun, 0.5, 1.0, 160);
 
 					if (fluid_solid(c)) {
@@ -1074,7 +1074,7 @@ local function get_pipelines()
 					ambient_depth += march(g, normalize(up - side), 0.5, 1.5, 10).x * 0.15;
 					ambient_depth += march(g, normalize(up + other), 0.5, 1.5, 10).x * 0.15;
 					ambient_depth += march(g, normalize(up - other), 0.5, 1.5, 10).x * 0.15;
-					float3 world = (fluid.to_world * float4(fluid_cell_local(g), 1.0)).xyz;
+					float3 world = (mul(float4(fluid_cell_local(g), 1.0), fluid.to_world)).xyz;
 					float visibility = get_fluid_sun_visibility(world, sun_world);
 					out_fields[atlas_c] = s;
 					out_light[atlas_c] = float4(sun_depth.x, ambient_depth, visibility, sun_depth.y);
@@ -2299,7 +2299,7 @@ end
 function fluid_volumes.GetDeclarationGLSL(record_binding)
 	return [[
 		struct fluid_record {
-			mat4 to_local;
+			float4x4 to_local;
 			float3 half_size;
 			float cell;
 			float3 grid;
@@ -2372,7 +2372,7 @@ function fluid_volumes.GetGLSL()
 
 				if (!medium_box_intersect(v.to_local, -v.half_size, v.half_size, world, sun_dir, t0, t1)) continue;
 
-				float3 local = (v.to_local * float4(world + sun_dir * max(t0, 0.0), 1.0)).xyz;
+				float3 local = (mul(float4(world + sun_dir * max(t0, 0.0), 1.0), v.to_local)).xyz;
 				float4 l = fluid_light_atlas.SampleLevel(fluid_atlas_uvw(v, local), 0.0);
 				transmittance *= exp(-(l.x * (v.absorption + v.scattering) + l.w * v.flame_absorption));
 			}
@@ -2405,7 +2405,7 @@ function fluid_volumes.GetGLSL()
 
 				if (!medium_box_intersect(v.to_local, -v.half_size, v.half_size, world, dir, t0, t1) || t0 > distance) continue;
 
-				float3 local = (v.to_local * float4(world + dir * max(t0, 0.0), 1.0)).xyz;
+				float3 local = (mul(float4(world + dir * max(t0, 0.0), 1.0), v.to_local)).xyz;
 				float depth = fluid_slot_depth_atlas.SampleLevel(fluid_atlas_uvw(v, local), 0.0)[slot];
 				transmittance *= exp(-depth * (v.absorption + v.scattering));
 			}
@@ -2427,7 +2427,7 @@ function fluid_volumes.GetGLSL()
 			if (b <= a) return 0.0;
 
 			for (int s = 0; s < 2; s++) {
-				float3 local = (v.to_local * float4(origin + dir * lerp(a, b, 0.25 + 0.5 * float(s)), 1.0)).xyz;
+				float3 local = (mul(float4(origin + dir * lerp(a, b, 0.25 + 0.5 * float(s)), 1.0), v.to_local)).xyz;
 				float3 uvw = fluid_atlas_uvw(v, local);
 				float4 f = fluid_fields_atlas.SampleLevel(uvw, 0.0);
 				float edge = fluid_edge(v, local);

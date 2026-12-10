@@ -505,18 +505,18 @@ do
 #define UE_CAMERA_VECTOR float4(sp_to_unreal(normalize(gbuffer_data.camera_position - in_position)), 0.0)
 #define UE_VERTEX_NORMAL float4(sp_to_unreal(normalize(in_normal)), 0.0)
 #define UE_TIME gbuffer_data.time
-#define UE_TANGENT_TO_WORLD(v) float4(sp_to_unreal(sp_tbn() * (v).xyz), 0.0)
-#define UE_WORLD_TO_TANGENT(v) float4(sp_from_unreal((v).xyz) * sp_tbn(), 0.0)
+#define UE_TANGENT_TO_WORLD(v) float4(sp_to_unreal(mul((v).xyz, sp_tbn())), 0.0)
+#define UE_WORLD_TO_TANGENT(v) float4(mul(sp_tbn(), sp_from_unreal((v).xyz)), 0.0)
 float3 sp_to_unreal(float3 v) {
 	return float3(-v.z, v.x, v.y);
 }
 float3 sp_from_unreal(float3 v) {
 	return float3(v.y, v.z, -v.x);
 }
-mat3 sp_tbn() {
+float3x3 sp_tbn() {
 	float3 normal = normalize(in_normal);
 	float3 tangent = normalize(in_tangent.xyz);
-	return mat3(tangent, cross(normal, tangent) * sign(in_tangent.w), normal);
+	return float3x3(tangent, cross(normal, tangent) * sign(in_tangent.w), normal);
 }
 ]]
 		local body = program.body:gsub("ue_sample_", "sp_local_sample_")

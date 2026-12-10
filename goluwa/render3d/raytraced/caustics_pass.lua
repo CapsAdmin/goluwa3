@@ -434,7 +434,7 @@ return RenderPass.RegisterPass{
 				float view_depth = 0.0;
 
 				if (depth > 0.0) {
-					float4 view = accumulate_data.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
+					float4 view = mul(float4(uv * 2.0 - 1.0, depth, 1.0), accumulate_data.inv_projection);
 					view_depth = -view.z / view.w;
 				}
 

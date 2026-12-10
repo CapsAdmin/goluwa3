@@ -109,8 +109,8 @@ local COMMON_GLSL = wind_field.GetGLSL() .. atmosphere.GetRainGLSL(
 local GROUND_GLSL = [[
 	// the top surface under a cell from the height map, or -1e30 where the map saw nothing
 	float height_map_ground(float2 xz) {
-		mat4 m = compute.height_matrix;
-		float4 p = m * float4(xz.x, 0.0, xz.y, 1.0);
+		float4x4 m = compute.height_matrix;
+		float4 p = mul(float4(xz.x, 0.0, xz.y, 1.0), m);
 		float2 uv = p.xy / p.w * 0.5 + 0.5;
 
 		if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) return -1e30;

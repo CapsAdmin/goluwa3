@@ -499,7 +499,7 @@ local trace_pass = {
 
 			int2 pixel = min(id * 2 + cloud_data.trace_offset, int2(cloud_data.view_size) - 1);
 			float2 uv = (float2(pixel) + 0.5) / cloud_data.view_size;
-			float3 dir = normalize(mat3(cloud_data.inv_view) * get_view_dir(uv));
+			float3 dir = normalize(mul(get_view_dir(uv), float3x3(cloud_data.inv_view)));
 			float t_max = cloud_scene_distance(pixel);
 			float cloud_depth;
 			float4 c = cloud_march(cloud_data.camera_position.xyz, dir, t_max, cloud_ign(float2(id), cloud_data.cloud_frame), 1.0, cloud_depth);
@@ -662,8 +662,8 @@ local reconstruct_pass = {
 
 			if (reconstruct_data.history_valid != 0) {
 				float2 uv = (float2(pixel) + 0.5) / reconstruct_data.view_size;
-				float3 world = reconstruct_data.camera_position.xyz + normalize(mat3(reconstruct_data.inv_view) * get_view_dir(uv)) * current_depth;
-				float4 clip = reconstruct_data.prev_projection * reconstruct_data.prev_view * float4(world, 1.0);
+				float3 world = reconstruct_data.camera_position.xyz + normalize(mul(get_view_dir(uv), float3x3(reconstruct_data.inv_view))) * current_depth;
+				float4 clip = mul(float4(world, 1.0), mul(reconstruct_data.prev_view, reconstruct_data.prev_projection));
 				float2 previous = clip.xy / clip.w * 0.5 + 0.5;
 
 				if (clip.w > 0.0 && all((previous >= float2(0.0))) && all((previous <= float2(1.0)))) {

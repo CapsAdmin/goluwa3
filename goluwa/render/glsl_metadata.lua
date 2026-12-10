@@ -373,7 +373,7 @@ local function slang_type(name)
 			return (
 					{[""] = "float", i = "int", u = "uint", b = "bool", d = "double"}
 				)[prefix] .. size
-		end)
+		end):gsub("^mat([234])$", "float%1x%1"):gsub("^mat([234])x([234])$", "float%1x%2")
 	)
 end
 
@@ -669,7 +669,7 @@ end
 local PRELUDE = [[import glsl;
 uint64_t packUint2x32(uint2 v) { return uint64_t(v.x) | (uint64_t(v.y) << 32); }
 uint2 unpackUint2x32(uint64_t v) { return uint2(uint(v), uint(v >> 32)); }
-extension matrix<float, 4, 4> { __init(matrix<float, 3, 3> m) { this = mat4(float4(m[0], 0.0), float4(m[1], 0.0), float4(m[2], 0.0), float4(0.0, 0.0, 0.0, 1.0)); } }
+extension matrix<float, 4, 4> { __init(matrix<float, 3, 3> m) { this = float4x4(float4(m[0], 0.0), float4(m[1], 0.0), float4(m[2], 0.0), float4(0.0, 0.0, 0.0, 1.0)); } }
 // slang's RAY_FLAG_FORCE_OMM_2_STATE does not declare the capability it needs
 uint ray_flag_force_opacity_micromap_2_state() { spirv_asm { OpCapability RayTracingOpacityMicromapEXT; OpExtension "SPV_EXT_opacity_micromap"; }; return 1024u; }
 static const int CLUSTER_ID_NONE = -1;
@@ -723,6 +723,8 @@ static const int CLUSTER_ID_NONE = -1;
 [ForceInline] int64_t atomic_xor(__ref int64_t memory, int64_t value) { int64_t original; InterlockedXor(memory, value, original); return original; }
 [ForceInline] int64_t atomic_exchange(__ref int64_t memory, int64_t value) { int64_t original; InterlockedExchange(memory, value, original); return original; }
 [ForceInline] int64_t atomic_comp_swap(__ref int64_t memory, int64_t compare, int64_t value) { int64_t original; InterlockedCompareExchange(memory, compare, value, original); return original; }
+[ForceInline] matrix<T, R, C> outer_product<T : __BuiltinFloatingPointType, let C : int, let R : int>(vector<T, C> c, vector<T, R> r) { return spirv_asm { result:$$matrix<T, R, C> = OpOuterProduct $c $r }; }
+[ForceInline] matrix<T, N, N> matrix_inverse<T : __BuiltinFloatingPointType, let N : int>(matrix<T, N, N> m) { return spirv_asm { OpExtInst $$matrix<T, N, N> result glsl450 MatrixInverse $m }; }
 [ForceInline] T floored_mod<T : __BuiltinFloatingPointType>(T x, T y) { return spirv_asm { result:$$T = OpFMod $x $y }; }
 [ForceInline] vector<T, N> floored_mod<T : __BuiltinFloatingPointType, let N : int>(vector<T, N> x, vector<T, N> y) { return spirv_asm { result:$$vector<T, N> = OpFMod $x $y }; }
 [ForceInline] vector<T, N> floored_mod<T : __BuiltinFloatingPointType, let N : int>(vector<T, N> x, T y) { return floored_mod(x, vector<T, N>(y)); }
@@ -893,7 +895,7 @@ local function build_passthrough_vertex_shader(vertex_config, shader_outputs, sh
 			position = position:gsub(
 				"%f[%a_]" .. escape_lua_pattern("in_" .. attribute[1]) .. "%f[^%w_]",
 				string.format(
-					"mat4(in_%s_row_0, in_%s_row_1, in_%s_row_2, in_%s_row_3)",
+					"float4x4(in_%s_row_0, in_%s_row_1, in_%s_row_2, in_%s_row_3)",
 					attribute[1],
 					attribute[1],
 					attribute[1],

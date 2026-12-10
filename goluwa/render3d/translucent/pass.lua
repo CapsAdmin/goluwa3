@@ -285,7 +285,7 @@ local SHADE_GLSL = [[
 
 								queue_refracted_background(channel, world_pos, exit_pos, exit_outward, exit_dir, reach, refraction_roughness, channel_env[channel]);
 							} else {
-								float2 slope = (lighting_data.view * float4(N - facing_N, 0.0)).xy;
+								float2 slope = (mul(float4(N - facing_N, 0.0), lighting_data.view)).xy;
 								float2 uv = clamp(screen_uv + float2(slope.x, -slope.y) * (ior - 1.0), float2(0.0), float2(1.0));
 								queue_screen_read(channel, uv, refraction_roughness * lighting_data.render_size.y * 0.05, float3(1.0 / get_pre_exposure()));
 							}
@@ -458,8 +458,8 @@ local SHADE_GLSL = [[
 ]]
 local MATERIAL_GLSL = [[
 				float2 get_screen_motion(float3 world_pos, float3 prev_world_pos) {
-					float4 clip = lighting_data.projection * lighting_data.view * float4(world_pos, 1.0);
-					float4 prev_clip = lighting_data.prev_projection * lighting_data.prev_view * float4(prev_world_pos, 1.0);
+					float4 clip = mul(float4(world_pos, 1.0), mul(lighting_data.view, lighting_data.projection));
+					float4 prev_clip = mul(float4(prev_world_pos, 1.0), mul(lighting_data.prev_view, lighting_data.prev_projection));
 
 					if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) return float2(0.0);
 
@@ -485,7 +485,7 @@ local MATERIAL_GLSL = [[
 						length(ddy(geometric_N)) / max(length(ddy(world_pos)), 1e-6)
 					);
 					float3 V = normalize(lighting_data.camera_position.xyz - world_pos);
-					mat3 tbn = get_tbn();
+					float3x3 tbn = get_tbn();
 					prepare_terrain_layers(in_uv, in_position);
 					float3 N = bend_normal_to_view(get_normal(in_uv, tbn), V);
 					float3 albedo = get_albedo();
@@ -744,7 +744,7 @@ local function get_lighting_glsl()
 						}
 
 						float3 target = exit_pos + ray_dir * travel;
-						float view_depth = max(-(lighting_data.view * float4(target, 1.0)).z, 1e-3);
+						float view_depth = max(-(mul(float4(target, 1.0), lighting_data.view)).z, 1e-3);
 						float blur_pixels = roughness * travel * abs(lighting_data.projection[1][1]) * 0.5 * lighting_data.render_size.y / view_depth;
 
 						if (samples > 1) blur_pixels *= 0.5;

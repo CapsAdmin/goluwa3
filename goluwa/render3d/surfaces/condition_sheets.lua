@@ -168,7 +168,7 @@ function sheets.BuildPasses()
 						float3 view_dir = normalize(base - sheet_draw.camera_position);
 						float3 right = cross(view_dir, up);
 						float side_on = length(right);
-						right = side_on < 1e-3 ? mat3(sheet_draw.inv_view)[0] : right / side_on;
+						right = side_on < 1e-3 ? float3x3(sheet_draw.inv_view)[0] : right / side_on;
 						float3 axis = cross(right, view_dir);
 						float height = k.height * lerp(0.75, 1.25, r.z) * (0.45 + 0.55 * value) * lerp(0.45, 1.0, side_on);
 						float width = k.width * lerp(0.8, 1.2, frac(r.z * 7.31)) * (0.6 + 0.4 * value);
@@ -186,7 +186,7 @@ function sheets.BuildPasses()
 						out_phase = float2(phase.x * 1000.0, lerp(0.75, 1.3, phase.y));
 						out_kind = float(kind);
 						out_fade = lerp(0.5, 1.0, side_on);
-						clip_position = sheet_draw.projection * sheet_draw.view * float4(position, 1.0);
+						clip_position = mul(float4(position, 1.0), mul(sheet_draw.view, sheet_draw.projection));
 					}
 				]],
 	}
@@ -205,7 +205,7 @@ function sheets.BuildPasses()
 
 			if (depth > 0.0) {
 				float2 uv = frag_position.xy / float2(sheet_draw.render_size);
-				float4 view_pos = sheet_draw.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
+				float4 view_pos = mul(float4(uv * 2.0 - 1.0, depth, 1.0), sheet_draw.inv_projection);
 				soft = smoothstep(0.0, 0.6, length(view_pos.xyz / view_pos.w) - distance_to_fragment);
 			}
 

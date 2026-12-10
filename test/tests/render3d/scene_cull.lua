@@ -512,7 +512,7 @@ do
 
 					if (i >= ]] .. #positions .. [[u) return;
 
-					mat4 world = mat4(float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0, 0.0, 0.0, 1.0));
+					float4x4 world = float4x4(float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0, 0.0, 0.0, 1.0));
 					world[0][3] = fades[i];
 					world[3] = float4(positions[i], 1.0);
 					scene_stream_append(compute.streams, uint(compute.stream), 0u, world);

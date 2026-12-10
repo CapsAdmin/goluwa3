@@ -88,8 +88,8 @@ function compute_helpers.GetColorHelpersGLSL()
 			return lerp(low, high, step(0.010591, x));
 		}
 
-		mat3 rows_matrix(float3 r0, float3 r1, float3 r2) {
-			return transpose(mat3(r0, r1, r2));
+		float3x3 rows_matrix(float3 r0, float3 r1, float3 r2) {
+			return transpose(float3x3(r0, r1, r2));
 		}
 
 		float3 slog3_inverse(float3 y) {
@@ -116,10 +116,10 @@ function compute_helpers.GetColorHelpersGLSL()
 			if (tonemapper == 7) return cineon_inverse(y);
 
 			if (tonemapper == 5) {
-				return inverse(rows_matrix(float3(0.6456795, 0.2591145, 0.0952060), float3(0.0875300, 0.7596996, 0.1527704), float3(0.0369574, 0.1292809, 0.8337617))) * slog3_inverse(y);
+				return mul(slog3_inverse(y), matrix_inverse(rows_matrix(float3(0.6456795, 0.2591145, 0.0952060), float3(0.0875300, 0.7596996, 0.1527704), float3(0.0369574, 0.1292809, 0.8337617))));
 			}
 
-			return inverse(rows_matrix(float3(0.6313210, 0.2708007, 0.0978783), float3(0.0368199, 0.7930370, 0.1701431), float3(0.0173697, 0.1487892, 0.8338411))) * logc_inverse(y);
+			return mul(logc_inverse(y), matrix_inverse(rows_matrix(float3(0.6313210, 0.2708007, 0.0978783), float3(0.0368199, 0.7930370, 0.1701431), float3(0.0173697, 0.1487892, 0.8338411))));
 		}
 
 		float3 log_encode(float3 x, int tonemapper) {

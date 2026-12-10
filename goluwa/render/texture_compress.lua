@@ -205,18 +205,18 @@ local bc7_code = [[
 		}
 
 		mean /= 16.0;
-		mat4 covariance = mat4(0.0);
+		float4x4 covariance = float4x4(0.0);
 
 		for (int i = 0; i < 16; i++) {
 			float4 d = px[i] - mean;
-			covariance += mat4(d * d.x, d * d.y, d * d.z, d * d.w);
+			covariance += float4x4(d * d.x, d * d.y, d * d.z, d * d.w);
 		}
 
 		float4 axis = high - low;
 		axis = dot(axis, axis) > 1e-12 ? normalize(axis) : float4(1.0, 0.0, 0.0, 0.0);
 
 		for (int i = 0; i < 4; i++) {
-			float4 next = covariance * axis;
+			float4 next = mul(axis, covariance);
 			axis = dot(next, next) > 1e-12 ? normalize(next) : axis;
 		}
 
@@ -379,18 +379,18 @@ local bc7_code = [[
 		}
 
 		mean /= 16.0;
-		mat3 covariance = mat3(0.0);
+		float3x3 covariance = float3x3(0.0);
 
 		for (int i = 0; i < 16; i++) {
 			float3 d = color[i] - mean;
-			covariance += mat3(d * d.x, d * d.y, d * d.z);
+			covariance += float3x3(d * d.x, d * d.y, d * d.z);
 		}
 
 		float3 axis = high - low;
 		axis = dot(axis, axis) > 1e-12 ? normalize(axis) : float3(1.0, 0.0, 0.0);
 
 		for (int i = 0; i < 4; i++) {
-			float3 next = covariance * axis;
+			float3 next = mul(axis, covariance);
 			axis = dot(next, next) > 1e-12 ? normalize(next) : axis;
 		}
 

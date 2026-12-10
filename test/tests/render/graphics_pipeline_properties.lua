@@ -252,7 +252,7 @@ T.Test3D("EasyPipeline exposes push constant layout metadata", function()
 			},
 			Shader = [[
 				void main() {
-					clip_position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
+					clip_position = mul(float4(0.0, 0.0, 0.0, 1.0), camera.projection_view_world);
 				}
 			]],
 		},
@@ -309,7 +309,7 @@ T.Test3D("EasyPipeline resolves constants storage automatically", function()
 			},
 			Shader = [[
 				void main() {
-					clip_position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
+					clip_position = mul(float4(0.0, 0.0, 0.0, 1.0), camera.projection_view_world);
 				}
 			]],
 		},
@@ -462,7 +462,7 @@ T.Test3D("EasyPipeline auto constants coexist with explicit push constants", fun
 			},
 			Shader = [[
 				void main() {
-					clip_position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
+					clip_position = mul(float4(0.0, 0.0, 0.0, 1.0), camera.projection_view_world);
 				}
 			]],
 		},
@@ -524,7 +524,7 @@ T.Test3D("EasyPipeline rejects push layouts that exceed the configured budget", 
 				},
 				Shader = [[
 					void main() {
-						clip_position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
+						clip_position = mul(float4(0.0, 0.0, 0.0, 1.0), camera.projection_view_world);
 					}
 				]],
 			},

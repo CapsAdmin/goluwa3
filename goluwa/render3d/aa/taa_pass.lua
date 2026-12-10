@@ -203,15 +203,15 @@ return RenderPass.RegisterPass{
 					motion = fetch_texel(TEXTURE(inputs_data.velocity_tex), closest_pixel, 0).xy;
 					expected_depth = depth > 0.0 ? fetch_texel(TEXTURE(inputs_data.velocity_tex), pixel, 0).z : -1.0;
 				} else {
-					float4 world_pos = inputs_data.inv_view * float4(get_view_pos(closest_uv, closest_depth), 1.0);
-					float4 prev_clip = inputs_data.prev_projection * inputs_data.prev_view * float4(world_pos.xyz, 1.0);
+					float4 world_pos = mul(float4(get_view_pos(closest_uv, closest_depth), 1.0), inputs_data.inv_view);
+					float4 prev_clip = mul(float4(world_pos.xyz, 1.0), mul(inputs_data.prev_view, inputs_data.prev_projection));
 					motion = closest_uv - (prev_clip.xy / prev_clip.w * 0.5 + 0.5);
 				}
 
 				float water_distance = inputs_data.water_distance_tex != -1 ? fetch_texel(TEXTURE(inputs_data.water_distance_tex), pixel, 0).r : -1.0;
 
 				if (water_distance > 0.0) {
-					float4 water_clip = inputs_data.prev_projection * inputs_data.prev_view * float4(inputs_data.camera_position + get_view_ray(uv) * water_distance, 1.0);
+					float4 water_clip = mul(float4(inputs_data.camera_position + get_view_ray(uv) * water_distance, 1.0), mul(inputs_data.prev_view, inputs_data.prev_projection));
 					motion = uv - (water_clip.xy / water_clip.w * 0.5 + 0.5);
 					expected_depth = -1.0;
 				}
@@ -222,7 +222,7 @@ return RenderPass.RegisterPass{
 
 				// a pixel that is mostly the fog in front of its surface moves like the fog's light, from about its mean distance, not like the surface behind it: a surface hidden in fog would otherwise show its outline as the history follows it, and its depth edges reject the history of fog that is the same on both sides
 				if (medium.x > 0.0) {
-					float4 medium_clip = inputs_data.prev_projection * inputs_data.prev_view * float4(inputs_data.camera_position + get_view_ray(uv) * medium.y, 1.0);
+					float4 medium_clip = mul(float4(inputs_data.camera_position + get_view_ray(uv) * medium.y, 1.0), mul(inputs_data.prev_view, inputs_data.prev_projection));
 					motion = lerp(motion, uv - (medium_clip.xy / medium_clip.w * 0.5 + 0.5), medium.x);
 					// parallax goes with the inverse depth, so this is the depth that moves like the mixed motion
 					view_depth = 1.0 / lerp(1.0 / view_depth, 1.0 / (medium.y * -normalize(get_view_pos(uv, 0.5)).z), medium.x);
@@ -693,7 +693,7 @@ return RenderPass.RegisterPass{
 					float3 view_pos = get_view_pos(hr_uv, 0.5);
 
 					for (int i = 0; i < 2; i++) {
-						float4 previous_clip = taa_data.prev_projection * taa_data.prev_view * (taa_data.inv_view * float4(view_pos * (previous_depth_range[i] / -view_pos.z), 1.0));
+						float4 previous_clip = mul((mul(float4(view_pos * (previous_depth_range[i] / -view_pos.z), 1.0), taa_data.inv_view)), mul(taa_data.prev_view, taa_data.prev_projection));
 						relative_motion = max(relative_motion, length((hr_uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5) - motion) * float2(input_size)));
 					}
 				}

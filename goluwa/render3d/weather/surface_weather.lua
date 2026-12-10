@@ -585,11 +585,11 @@ function surface_weather.GetGLSL(block_name)
 		// the height is folded in, or the patches would run in streaks straight down steep snow
 		float snow_patches(float3 world) {
 			float2 p = world.xz + world.y * float2(0.7, -0.5);
-			const mat2 ROTATE = mat2(0.8, 0.6, -0.6, 0.8);
+			const float2x2 ROTATE = float2x2(0.8, 0.6, -0.6, 0.8);
 			float n = snow_noise(p * 0.5) * 0.55;
-			p = ROTATE * p;
+			p = mul(p, ROTATE);
 			n += snow_noise(p * 1.9) * 0.3;
-			p = ROTATE * p;
+			p = mul(p, ROTATE);
 			n += snow_noise(p * 7.3) * 0.15;
 			return clamp(n + 0.5, 0.0, 1.0);
 		}

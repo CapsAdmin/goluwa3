@@ -219,7 +219,7 @@ local COMMON_GLSL = glsl_common.GetNoiseGLSL() .. [[
 	#define SCATTER_TILE_GROUPS_PER_ROW ]] .. scatter.TILE_GROUPS_PER_ROW .. [[u
 
 	struct ScatterSurface {
-		mat4 world;
+		float4x4 world;
 		uint4 addresses;
 		uint4 extras;
 		uint4 info;
@@ -305,7 +305,7 @@ local PROTOTYPES_GLSL = [[
 ]]
 local CONFORM_GLSL = RAY_QUERY and
 	[[
-	mat4 scatter_conform(ScatterPrototype proto, mat4 world) {
+	float4x4 scatter_conform(ScatterPrototype proto, float4x4 world) {
 		if (proto.limits.z <= 0.0) return world;
 
 		float size = length(world[0].xyz);
@@ -506,12 +506,12 @@ local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
 		uint b = scatter_index(s, tri * 3u + 1u);
 		uint c = scatter_index(s, tri * 3u + 2u);
 		ScatterTriangle t;
-		t.p0 = (s.world * float4(scatter_vertex_position(data, a), 1.0)).xyz;
-		t.p1 = (s.world * float4(scatter_vertex_position(data, b), 1.0)).xyz;
-		t.p2 = (s.world * float4(scatter_vertex_position(data, c), 1.0)).xyz;
-		t.n0 = normalize(mat3(s.world) * scatter_vertex_normal(data, a));
-		t.n1 = normalize(mat3(s.world) * scatter_vertex_normal(data, b));
-		t.n2 = normalize(mat3(s.world) * scatter_vertex_normal(data, c));
+		t.p0 = (mul(float4(scatter_vertex_position(data, a), 1.0), s.world)).xyz;
+		t.p1 = (mul(float4(scatter_vertex_position(data, b), 1.0), s.world)).xyz;
+		t.p2 = (mul(float4(scatter_vertex_position(data, c), 1.0), s.world)).xyz;
+		t.n0 = normalize(mul(scatter_vertex_normal(data, a), float3x3(s.world)));
+		t.n1 = normalize(mul(scatter_vertex_normal(data, b), float3x3(s.world)));
+		t.n2 = normalize(mul(scatter_vertex_normal(data, c), float3x3(s.world)));
 		t.uv0 = scatter_vertex_uv(data, a);
 		t.uv1 = scatter_vertex_uv(data, b);
 		t.uv2 = scatter_vertex_uv(data, c);
@@ -785,7 +785,7 @@ function create_compute_passes()
 					""
 				) .. COMPUTE_GLSL .. CONFORM_GLSL .. WEATHERING_GLSL .. [[
 
-				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] RWStructuredBuffer<mat4, Std430DataLayout> scatter_baked;
+				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] RWStructuredBuffer<float4x4, Std430DataLayout> scatter_baked;
 
 				[vk::binding(]] .. BINDING_UNIT_COUNTS .. [[, 0)] RWStructuredBuffer<uint, Std430DataLayout> scatter_unit_counts;
 
@@ -900,7 +900,7 @@ function create_compute_passes()
 						uint slot = atomic_add(scatter_unit_counts[uint(compute.unit_slot)], 1u);
 
 						if (slot < uint(compute.unit_capacity)) {
-							mat4 world = mat4(
+							float4x4 world = float4x4(
 								float4(x_axis * size, priority / ground_amount),
 								float4(up * size_y, 0.0),
 								float4(z_axis * size, asfloat(proto_index)),
@@ -936,16 +936,16 @@ function create_compute_passes()
 				Shader = [[
 				[vk::binding(]] .. BINDING_SCENE .. [[, 0)] RaytracingAccelerationStructure scatter_scene;
 			]] .. COMMON_GLSL .. PROTOTYPES_GLSL .. CONFORM_GLSL .. [[
-				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] RWStructuredBuffer<mat4, Std430DataLayout> scatter_baked;
+				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] RWStructuredBuffer<float4x4, Std430DataLayout> scatter_baked;
 
-				struct ScatterPlacedSource_t { mat4 w[]; }; typealias ScatterPlacedSource = Ptr<ScatterPlacedSource_t>;
+				struct ScatterPlacedSource_t { float4x4 w[]; }; typealias ScatterPlacedSource = Ptr<ScatterPlacedSource_t>;
 
 				void main() {
 					uint i = thread_id.x;
 
 					if (i >= uint(compute.unit_count)) return;
 
-					mat4 world = ScatterPlacedSource(compute.source).w[i];
+					float4x4 world = ScatterPlacedSource(compute.source).w[i];
 					scatter_baked[uint(compute.unit_offset) + i] = scatter_conform(scatter_prototypes[asuint(world[2][3])], world);
 				}
 			]],
@@ -965,7 +965,7 @@ function create_compute_passes()
 			Block = cull_block,
 			Write = write_cull_block,
 			Shader = COMMON_GLSL .. PROTOTYPES_GLSL .. scene_draw.STREAM_GLSL .. [[
-				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] StructuredBuffer<mat4, Std430DataLayout> scatter_baked;
+				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] StructuredBuffer<float4x4, Std430DataLayout> scatter_baked;
 
 				[vk::binding(]] .. BINDING_UNITS .. [[, 0)] StructuredBuffer<uint4, Std430DataLayout> scatter_units;
 
@@ -984,7 +984,7 @@ function create_compute_passes()
 
 					if (i >= min(scatter_unit_counts[unit.z], unit.y)) return;
 
-					mat4 world = scatter_baked[unit.x + i];
+					float4x4 world = scatter_baked[unit.x + i];
 					float need = world[0][3];
 					uint proto_index = asuint(world[2][3]);
 					ScatterPrototype proto = scatter_prototypes[proto_index];

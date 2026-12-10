@@ -265,7 +265,7 @@ local function get_raster_pipeline()
 				uint pool_first_index;
 			};
 			struct SoftwareMeshes_t { mesh_row m[]; }; typealias SoftwareMeshes = Ptr<SoftwareMeshes_t>;
-			struct SoftwareWorlds_t { mat4 w[]; }; typealias SoftwareWorlds = Ptr<SoftwareWorlds_t>;
+			struct SoftwareWorlds_t { float4x4 w[]; }; typealias SoftwareWorlds = Ptr<SoftwareWorlds_t>;
 			struct SoftwareWords_t { uint v[]; }; typealias SoftwareWords = Ptr<SoftwareWords_t>;
 			struct SoftwarePositions_t { float v[]; }; typealias SoftwarePositions = Ptr<SoftwarePositions_t>;
 
@@ -281,7 +281,7 @@ local function get_raster_pipeline()
 
 				uint set = record.a.y >> 8u;
 				mesh_row mesh = SoftwareMeshes(compute.meshes).m[record.b.x];
-				mat4 world = SoftwareWorlds(compute.worlds).w[record.a.z];
+				float4x4 world = SoftwareWorlds(compute.worlds).w[record.a.z];
 				SoftwarePositions positions = SoftwarePositions(mesh.vertex_address);
 				uint stride = mesh.vertex_stride / 4u;
 				float2 size = gbuffer_data.render_size.xy;
@@ -291,7 +291,7 @@ local function get_raster_pipeline()
 				for (uint k = 0u; k < 3u; k++) {
 					uint vi = SoftwareWords(compute.indices).v[record.a.x + t * 3u + k];
 					float3 p = float3(positions.v[vi * stride], positions.v[vi * stride + 1u], positions.v[vi * stride + 2u]);
-					float4 clip = gbuffer_data.projection * gbuffer_data.view * float4((world * float4(p, 1.0)).xyz, 1.0);
+					float4 clip = mul(float4((mul(float4(p, 1.0), world)).xyz, 1.0), mul(gbuffer_data.view, gbuffer_data.projection));
 					float2 s = (clip.xy / clip.w * 0.5 + 0.5) * size;
 					q[k] = int2(round(s * 256.0));
 					z[k] = clip.z / clip.w;

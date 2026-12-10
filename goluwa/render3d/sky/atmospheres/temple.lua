@@ -107,7 +107,7 @@ return glsl_common.GetConstantsGLSL() .. [[
     {
         float t=0.0;
         float cc=cos(t*.03); float ss=sin(t*.03);
-        mat2 rot=mat2(cc,ss,-ss,cc);
+        float2x2 rot=float2x2(cc,ss,-ss,cc);
         float glow,d=1., totdist=glow=0.;
         float3 p, col=float3(0.);
         float steps;

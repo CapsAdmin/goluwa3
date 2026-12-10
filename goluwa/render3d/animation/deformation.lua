@@ -282,7 +282,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 	local still = camera_position_expr and
 		(
 			[[
-				mat4 world = ]] .. world_matrix_expr .. [[;
+				float4x4 world = ]] .. world_matrix_expr .. [[;
 				float meters = vertex_animation.Motion * length(world[1].xyz);
 				float pixels = meters * ]] .. pixel_scale_expr .. [[ / max(distance(world[3].xyz, ]] .. camera_position_expr .. [[), 0.5);
 				return 1.0 - smoothstep(1.0, 2.0, pixels);
@@ -438,15 +438,15 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 			float3 get_vertex_animation_offset_at_time(float3 world_pos, float3 world_normal, float4 vertex_color, VegetationChain vertex_chain, float anim_time, float detail_time) {
 				if (!has_vertex_animation()) return float3(0.0);
 
-				mat4 world = ]] .. world_matrix_expr .. [[;
-				mat3 world_matrix3 = mat3(world);
-				mat3 inv_world_matrix3 = inverse(world_matrix3);
+				float4x4 world = ]] .. world_matrix_expr .. [[;
+				float3x3 world_matrix3 = float3x3(world);
+				float3x3 inv_world_matrix3 = matrix_inverse(world_matrix3);
 				float3 origin = world[3].xyz;
-				float3 start_pos = inv_world_matrix3 * (world_pos - origin);
+				float3 start_pos = mul((world_pos - origin), inv_world_matrix3);
 				float3 pos = start_pos;
 				float speed = vertex_animation.BendSpeed;
 				float instance_phase = frac(sin(dot(origin, float3(12.9898, 78.233, 37.719))) * 43758.5453);
-				float2 bend_dir = normalize((inv_world_matrix3 * vertex_animation.BendDirection).xz);
+				float2 bend_dir = normalize((mul(vertex_animation.BendDirection, inv_world_matrix3)).xz);
 				if (vertex_animation.PushBending > 0.0) {
 					VegetationPushers pushers = get_vegetation_pushers();
 					int pusher_count = int(pushers.p[0].x);
@@ -458,15 +458,15 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 					if (vertex_animation.DetailBending == 2) flex = max(flex, height_fraction * height_fraction);
 					bool has_chain = vertex_chain.pivot.w > 0.5;
 					float horizontal_radius = length(world_pos.xz - origin.xz);
-					float3 pivot = has_chain ? origin + world_matrix3 * vertex_chain.pivot.xyz : float3(origin.x, lerp(origin.y, world_pos.y, smoothstep(0.1, 0.6, horizontal_radius)), origin.z);
-					float3 chain_mid = has_chain ? origin + world_matrix3 * vertex_chain.mid : lerp(pivot, world_pos, 0.5);
-					float3 chain_tip = has_chain ? origin + world_matrix3 * vertex_chain.tip : world_pos;
+					float3 pivot = has_chain ? origin + mul(vertex_chain.pivot.xyz, world_matrix3) : float3(origin.x, lerp(origin.y, world_pos.y, smoothstep(0.1, 0.6, horizontal_radius)), origin.z);
+					float3 chain_mid = has_chain ? origin + mul(vertex_chain.mid, world_matrix3) : lerp(pivot, world_pos, 0.5);
+					float3 chain_tip = has_chain ? origin + mul(vertex_chain.tip, world_matrix3) : world_pos;
 					float3 target = world_pos;
 
 					if (has_chain && vertex_animation.HasRoot > 0.5) {
-						float3 root_pivot = origin + world_matrix3 * vertex_animation.RootPivot;
-						float3 root_mid = origin + world_matrix3 * vertex_animation.RootMid;
-						float3 root_tip = origin + world_matrix3 * vertex_animation.RootTip;
+						float3 root_pivot = origin + mul(vertex_animation.RootPivot, world_matrix3);
+						float3 root_mid = origin + mul(vertex_animation.RootMid, world_matrix3);
+						float3 root_tip = origin + mul(vertex_animation.RootTip, world_matrix3);
 						float root_length = distance(root_pivot, root_tip);
 						float attached = distance(pivot, root_pivot) > 0.05 ? 1.0 - smoothstep(0.1 * root_length, 0.25 * root_length, vegetation_polyline_distance(pivot, root_pivot, root_mid, root_tip)) : 0.0;
 
@@ -480,7 +480,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 					}
 
 					float3 rotation = vegetation_polyline_turn(pushers, pusher_count, origin, plant_bound, plant_height, pivot, chain_mid, chain_tip) * (flex * vertex_animation.PushBending);
-					pos += inv_world_matrix3 * (vegetation_rotate(target, pivot, rotation) - world_pos);
+					pos += mul((vegetation_rotate(target, pivot, rotation) - world_pos), inv_world_matrix3);
 				}
 
 				if (vertex_animation.DetailBending != 0) {
@@ -498,7 +498,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 					float strength = detail_speed * vertex_animation.DetailFrequency;
 					float amplitude = strength < 0.5 ? strength * 2.0 : sqrt(strength * 2.0);
 					float2 waves_sum = (waves.xz + waves.yw) * amplitude;
-					float3 object_normal = normalize(transpose(world_matrix3) * world_normal);
+					float3 object_normal = normalize(mul(world_normal, transpose(world_matrix3)));
 					float2 facing = object_normal.xz;
 					pos.xz += facing * (waves_sum.x + dot(facing, bend_dir) * (amplitude + waves_sum.y) * 0.5) * edge_atten * vertex_animation.DetailLeafAmplitude;
 					pos.y += waves_sum.y * branch_atten * vertex_animation.DetailBranchAmplitude;
@@ -546,7 +546,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 					}
 				}
 
-				return world_matrix3 * (pos - start_pos);
+				return mul((pos - start_pos), world_matrix3);
 			}
 
 			float get_vertex_animation_still() {
@@ -604,11 +604,11 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				float snow;
 			};
 
-			Deformation deform(float3 local_position, float3 local_normal, uint vertex_index, mat4 previous_world, bool with_previous) {
-				mat4 world = ]] .. world_matrix_expr .. [[;
+			Deformation deform(float3 local_position, float3 local_normal, uint vertex_index, float4x4 previous_world, bool with_previous) {
+				float4x4 world = ]] .. world_matrix_expr .. [[;
 				Deformation deformed;
-				deformed.position = (world * float4(local_position, 1.0)).xyz;
-				deformed.previous_position = with_previous ? (previous_world * float4(get_previous_local_position(local_position, vertex_index), 1.0)).xyz : deformed.position;
+				deformed.position = (mul(float4(local_position, 1.0), world)).xyz;
+				deformed.previous_position = with_previous ? (mul(float4(get_previous_local_position(local_position, vertex_index), 1.0), previous_world)).xyz : deformed.position;
 				float3 world_normal = float3(0.0, 1.0, 0.0);
 				float4 color = float4(0.0);
 				VegetationChain chain = VegetationChain(float4(0.0), float3(0.0), float3(0.0));
@@ -618,7 +618,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 
 				if ((has_vertex_animation() || any(snow_address != uint2(0u))) && any(extras_address != uint2(0u))) {
 					DeformVertexData extras = DeformVertexData(packUint2x32(extras_address));
-					world_normal = normalize(transpose(inverse(mat3(world))) * local_normal);
+					world_normal = normalize(mul(local_normal, transpose(matrix_inverse(float3x3(world)))));
 					color = deform_vertex_color(extras, vertex_index);
 					chain = VegetationChain(deform_vertex_pivot(extras, vertex_index), deform_vertex_chain_mid(extras, vertex_index), deform_vertex_chain_tip(extras, vertex_index));
 				}

@@ -319,12 +319,12 @@ function particles.GetCollisionGLSL()
 		}
 
 		float3 particle_world_from_depth(float2 uv, float depth) {
-			float4 view_pos = particle_data.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
-			return (particle_data.inv_view * float4(view_pos.xyz / view_pos.w, 1.0)).xyz;
+			float4 view_pos = mul(float4(uv * 2.0 - 1.0, depth, 1.0), particle_data.inv_projection);
+			return (mul(float4(view_pos.xyz / view_pos.w, 1.0), particle_data.inv_view)).xyz;
 		}
 
 		bool particle_trace_scene_depth(float3 a, float3 b, out float3 hit, out float3 normal) {
-			float4 clip = particle_data.projection * particle_data.view * float4(b, 1.0);
+			float4 clip = mul(float4(b, 1.0), mul(particle_data.view, particle_data.projection));
 
 			if (clip.w <= 0.0) return false;
 
@@ -338,7 +338,7 @@ function particles.GetCollisionGLSL()
 			if (depth <= 0.0) return false;
 
 			float surface_depth = get_view_depth(uv, depth);
-			float before_depth = -(particle_data.view * float4(a, 1.0)).z;
+			float before_depth = -(mul(float4(a, 1.0), particle_data.view)).z;
 
 			if (clip.w <= surface_depth || before_depth > surface_depth || clip.w - surface_depth > max(max(0.3, surface_depth * 0.05), distance(a, b) * 1.5)) return false;
 
@@ -806,8 +806,8 @@ local vertex_outputs = {
 local function get_vertex_glsl(layer)
 	return "static const int PARTICLE_LAYER = " .. layer .. ";\n" .. particles.GetParticleGLSL() .. [[
 		float2 get_particle_screen_motion(float3 world_pos, float3 prev_world_pos) {
-			float4 clip = particle_draw.projection * particle_draw.view * float4(world_pos, 1.0);
-			float4 prev_clip = particle_draw.prev_projection * particle_draw.prev_view * float4(prev_world_pos, 1.0);
+			float4 clip = mul(float4(world_pos, 1.0), mul(particle_draw.view, particle_draw.projection));
+			float4 prev_clip = mul(float4(prev_world_pos, 1.0), mul(particle_draw.prev_view, particle_draw.prev_projection));
 
 			if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) return float2(0.0);
 
@@ -838,7 +838,7 @@ local function get_vertex_glsl(layer)
 			if (abs(p.sprite.y) > 0.5) {
 				float sprite_across = float(vertex_id & 1) * 2.0 - 1.0;
 				float sprite_along = float(vertex_id >> 1) * 2.0 - 1.0;
-				mat3 view_basis = mat3(particle_draw.inv_view);
+				float3x3 view_basis = float3x3(particle_draw.inv_view);
 				float3 sprite_position;
 
 				if (p.sprite.y < 0.0) {
@@ -864,7 +864,7 @@ local function get_vertex_glsl(layer)
 				out_motion = get_particle_screen_motion(sprite_position, sprite_position - p.velocity * particle_draw.dt);
 				out_sprite = float2(abs(p.sprite.y) - 1.0, p.sprite.z);
 				out_streak = float4(0.0);
-				clip_position = particle_draw.projection * particle_draw.view * float4(sprite_position, 1.0);
+				clip_position = mul(float4(sprite_position, 1.0), mul(particle_draw.view, particle_draw.projection));
 				return;
 			}
 
@@ -876,7 +876,7 @@ local function get_vertex_glsl(layer)
 			float drawn_width = max(width * system.streak_spread, pixel * 1.5);
 			float3 axis = head - tail;
 			float path = length(axis);
-			float3 along_dir = path > 1e-6 ? axis / path : normalize(mat3(particle_draw.inv_view)[0]);
+			float3 along_dir = path > 1e-6 ? axis / path : normalize(float3x3(particle_draw.inv_view)[0]);
 			float3 side = normalize(cross(along_dir, to_particle));
 			float core = path / (path + drawn_width);
 			float profile_average = core * system.streak_core_mean + (1.0 - core) * system.streak_cap_mean;
@@ -893,7 +893,7 @@ local function get_vertex_glsl(layer)
 			out_sprite = float2(system.streak_softness, system.streak_opacity);
 			// per particle: a seed, the streak's length in drop widths, how much its tail fades and how much it wobbles
 			out_streak = float4(frac(float(instance_id) * 0.6180339), path / drawn_width, system.streak_fade, system.streak_ripple);
-			clip_position = particle_draw.projection * particle_draw.view * float4(position, 1.0);
+			clip_position = mul(float4(position, 1.0), mul(particle_draw.view, particle_draw.projection));
 		}
 	]]
 end

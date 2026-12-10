@@ -94,7 +94,7 @@ local function glsl_matrix(name, m)
 		end
 	end
 
-	return string.format("static const mat3 %s = mat3(%s);\n", name, table.concat(values, ", "))
+	return string.format("static const float3x3 %s = float3x3(%s);\n", name, table.concat(values, ", "))
 end
 
 local srgb_to_xyz = {
@@ -130,8 +130,8 @@ function afterimage.GetApplyGLSL()
 
 		float3 apply_afterimage(float3 col, float3 excitation, float3 bleach, float4 source, float exposure, float intensity) {
 			float level = clamp(excitation.r, 0.0, 1.0);
-			float3 negative = max(CONES_TO_RGB * (RGB_TO_CONES * col * (1.0 - clamp(bleach * intensity, float3(0.0), float3(1.0)))), float3(0.0));
-			float3 source_glow = max(CONES_TO_RGB * source.rgb, float3(0.0)) * ]] .. string.format("%.4f", SOURCE_LEVEL / POSITIVE_LEVEL) .. [[;
+			float3 negative = max(mul((mul(col, RGB_TO_CONES) * (1.0 - clamp(bleach * intensity, float3(0.0), float3(1.0)))), CONES_TO_RGB), float3(0.0));
+			float3 source_glow = max(mul(source.rgb, CONES_TO_RGB), float3(0.0)) * ]] .. string.format("%.4f", SOURCE_LEVEL / POSITIVE_LEVEL) .. [[;
 			float3 cycle_glow = afterimage_ramp(1.0 - level) * (0.25 + 0.75 * level) * smoothstep(0.0, 0.1, level) * (1.0 - clamp(source.a, 0.0, 1.0));
 			return negative + (source_glow + cycle_glow) * intensity * ]] .. POSITIVE_LEVEL .. [[ / max(exposure, 1e-6);
 		}
@@ -266,7 +266,7 @@ afterimage.passes = {
 			}
 
 			void add_stimulus(float3 retinal, float weight, float half_source, inout float3 brightest, inout float3 source, inout float source_level) {
-				float3 cones = RGB_TO_CONES * retinal;
+				float3 cones = mul(retinal, RGB_TO_CONES);
 				float lum = luminance(retinal);
 				float level = lum * lum / (lum * lum + half_source * half_source) * weight;
 				brightest = max(brightest, cones * weight);
@@ -292,7 +292,7 @@ afterimage.passes = {
 				if (afterimage_data.velocity_tex != -1 && depth > 0.0) {
 					motion = fetch_texel(TEXTURE(afterimage_data.velocity_tex), int2(uv * float2(texture_size(TEXTURE(afterimage_data.velocity_tex), 0))), 0).xy;
 				} else {
-					float4 previous_clip = afterimage_data.prev_projection * mat4(mat3(afterimage_data.prev_view)) * float4(get_view_ray(uv), 1.0);
+					float4 previous_clip = mul(float4(get_view_ray(uv), 1.0), mul(float4x4(float3x3(afterimage_data.prev_view)), afterimage_data.prev_projection));
 
 					if (previous_clip.w > 0.0) motion = uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5);
 				}

@@ -315,7 +315,7 @@ local vertex_glsl = common_glsl .. [[
 		float3 to_camera = trail_draw.camera_position - position;
 		float dist = length(to_camera);
 		float3 across = cross(tangent, to_camera);
-		across = length(across) < 1e-6 ? mat3(trail_draw.inv_view)[0] : normalize(across);
+		across = length(across) < 1e-6 ? float3x3(trail_draw.inv_view)[0] : normalize(across);
 		float t = s / float(max(header.count - 1, 1));
 		float pixel = dist * 2.0 / (abs(trail_draw.projection[1][1]) * trail_draw.render_size.y);
 		float v = (s - float(header.count - header.filled)) / max(float(header.filled - 1), 1.0);
@@ -329,10 +329,10 @@ local vertex_glsl = common_glsl .. [[
 		out_texture_slot = float(header.texture_slot);
 		out_flicker = header.flicker;
 		out_exposure_compensation = header.exposure_compensation;
-		float4 clip = trail_draw.projection * trail_draw.view * float4(world, 1.0);
-		float4 prev_clip = trail_draw.prev_projection * trail_draw.prev_view * float4(world, 1.0);
+		float4 clip = mul(float4(world, 1.0), mul(trail_draw.view, trail_draw.projection));
+		float4 prev_clip = mul(float4(world, 1.0), mul(trail_draw.prev_view, trail_draw.prev_projection));
 		out_motion = clip.w > 0.0001 && prev_clip.w > 0.0001 ? (clip.xy / clip.w - prev_clip.xy / prev_clip.w) * 0.5 : float2(0.0);
-		clip_position = trail_draw.projection * trail_draw.view * float4(world, 1.0);
+		clip_position = mul(float4(world, 1.0), mul(trail_draw.view, trail_draw.projection));
 	}
 ]]
 trails.name = "trails"

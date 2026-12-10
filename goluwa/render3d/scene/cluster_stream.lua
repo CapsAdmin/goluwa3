@@ -1581,16 +1581,16 @@ local VERTEX_MAIN = [=[
 		float4 tangent = float4(cs_unfold(tn), tangent_sign);
 		tlas_instance t = CSTLAS(cs_draw.tlas).t[cand.row];
 		instance_data inst = CSInstanceData(cs_draw.instance_data).d[cand.row];
-		mat4 world = world_from(t.m, 0.0, inst.dynamic, inst.overlay);
-		mat4 prev_world = world_from(CSRaster(cs_draw.raster).r[cand.row].prev, 0.0, inst.dynamic, inst.overlay);
-		float4 world_position = world * float4(local_position, 1.0);
-		float4 prev_world_position = prev_world * float4(local_position, 1.0);
-		mat3 normal_matrix = transpose(inverse(mat3(world)));
-		float3 world_normal = normalize(normal_matrix * normal);
+		float4x4 world = world_from(t.m, 0.0, inst.dynamic, inst.overlay);
+		float4x4 prev_world = world_from(CSRaster(cs_draw.raster).r[cand.row].prev, 0.0, inst.dynamic, inst.overlay);
+		float4 world_position = mul(float4(local_position, 1.0), world);
+		float4 prev_world_position = mul(float4(local_position, 1.0), prev_world);
+		float3x3 normal_matrix = transpose(matrix_inverse(float3x3(world)));
+		float3 world_normal = normalize(mul(normal, normal_matrix));
 		out_position = world_position.xyz;
 		out_texture_position = world_position.xyz;
 		out_normal = world_normal;
-		out_tangent = float4(normalize(mat3(world) * tangent.xyz), determinant(mat3(world)) < 0.0 ? -tangent.w : tangent.w);
+		out_tangent = float4(normalize(mul(tangent.xyz, float3x3(world))), determinant(float3x3(world)) < 0.0 ? -tangent.w : tangent.w);
 		out_uv = uv;
 		out_texture_blend = 0.0;
 		out_vertex_color = float4(1.0);
@@ -1602,7 +1602,7 @@ local VERTEX_MAIN = [=[
 		bool local_effect = world[1][3] > 0.0;
 		out_effect_position = local_effect ? local_position : world_position.xyz;
 		out_effect_normal = local_effect ? normalize(normal) : world_normal;
-		clip_position = gbuffer_data.projection * gbuffer_data.view * float4(world_position.xyz, 1.0);
+		clip_position = mul(float4(world_position.xyz, 1.0), mul(gbuffer_data.view, gbuffer_data.projection));
 	}
 ]=]
 

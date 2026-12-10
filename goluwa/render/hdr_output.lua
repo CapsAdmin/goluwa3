@@ -83,12 +83,12 @@ do
 						float3 nits = lerp(low, high, step(0.04045, encoded)) * hdr_output_data.white_nits;
 
 						if (hdr_output_data.pq != 0) {
-							const mat3 bt709_to_bt2020 = mat3(
+							const float3x3 bt709_to_bt2020 = float3x3(
 								0.6274, 0.0691, 0.0164,
 								0.3293, 0.9195, 0.0880,
 								0.0433, 0.0114, 0.8956
 							);
-							set_color(float4(pq_encode(bt709_to_bt2020 * nits), 1.0));
+							set_color(float4(pq_encode(mul(nits, bt709_to_bt2020)), 1.0));
 						} else {
 							set_color(float4(nits / hdr_output_data.nits_per_unit, 1.0));
 						}

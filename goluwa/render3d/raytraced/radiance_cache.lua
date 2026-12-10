@@ -286,7 +286,7 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 	return glsl_common.GetEdgeWeightsGLSL() .. [[
 
 		float3 radiance_cache_screen_ray(float2 uv) {
-			float4 p = ]] .. block_name .. [[.inv_projection * float4(uv * 2.0 - 1.0, 0.5, 1.0);
+			float4 p = mul(float4(uv * 2.0 - 1.0, 0.5, 1.0), ]] .. block_name .. [[.inv_projection);
 			return float3(p.xy / -p.z, -1.0);
 		}
 
@@ -303,7 +303,7 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 			float3 ray_x = radiance_cache_screen_ray(uv + float2(1.0 / float(size.x), 0.0)) - ray;
 			float3 ray_y = radiance_cache_screen_ray(uv + float2(0.0, 1.0 / float(size.y))) - ray;
 			float3 P = ray * view_depth;
-			float3 n = mat3(]] .. block_name .. [[.view) * N;
+			float3 n = mul(N, float3x3(]] .. block_name .. [[.view));
 			float3 R = reflect(normalize(P), n);
 			// a gi texel stands for one of the screen pixels under it, its position is only known to about a texel
 			float plane_tolerance = view_depth * (0.01 + 2.0 * max(length(ray_x), length(ray_y)));
@@ -330,7 +330,7 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 						if (spatial <= 0.0) continue;
 
 						float4 geometry = fetch_texel(TEXTURE(]] .. block_name .. [[.gi_screen_geometry_tex), texel, 0);
-						float3 q_n = mat3(]] .. block_name .. [[.view) * geometry.xyz;
+						float3 q_n = mul(geometry.xyz, float3x3(]] .. block_name .. [[.view));
 						float3 Q = (ray + ray_x * offset.x + ray_y * offset.y) * geometry.w;
 						float w = edge_two_sided_plane_weight(n, P, q_n, Q, plane_tolerance) * edge_normal_weight(n, q_n, 16.0);
 

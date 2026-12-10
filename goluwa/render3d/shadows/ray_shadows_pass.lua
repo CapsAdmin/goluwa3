@@ -385,7 +385,7 @@ local passes = {
 
 				if (depth > 0.0) {
 					float4 clip = float4(uv * 2.0 - 1.0, depth, 1.0);
-					float4 view = shadow_data.inv_projection * clip;
+					float4 view = mul(clip, shadow_data.inv_projection);
 					view_depth = -view.z / view.w;
 				}
 

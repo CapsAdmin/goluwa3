@@ -96,9 +96,9 @@ function medium_common.GetGLSL()
 		return exp(-(fog_depth * tint + precipitation_depth) / max(sun_up, 0.05));
 	}
 
-	bool medium_box_intersect(mat4 to_local, float3 box_min, float3 box_max, float3 ray_origin, float3 ray_dir, out float t_entry, out float t_exit) {
-		float3 origin = (to_local * float4(ray_origin, 1.0)).xyz;
-		float3 dir = (to_local * float4(ray_dir, 0.0)).xyz;
+	bool medium_box_intersect(float4x4 to_local, float3 box_min, float3 box_max, float3 ray_origin, float3 ray_dir, out float t_entry, out float t_exit) {
+		float3 origin = (mul(float4(ray_origin, 1.0), to_local)).xyz;
+		float3 dir = (mul(float4(ray_dir, 0.0), to_local)).xyz;
 		dir = select((abs(dir) < float3(1e-7)), float3(1e-7), dir);
 		float3 inv = 1.0 / dir;
 		float3 ta = (box_min - origin) * inv;
@@ -108,10 +108,10 @@ function medium_common.GetGLSL()
 		return t_exit > max(t_entry, 0.0);
 	}
 
-	bool medium_volume_intersect(mat4 to_local, float3 shape, float top_offset, float3 ray_origin, float3 ray_dir, out float t_entry, out float t_exit, out bool top) {
-		float3 local_dir = (to_local * float4(ray_dir, 0.0)).xyz;
+	bool medium_volume_intersect(float4x4 to_local, float3 shape, float top_offset, float3 ray_origin, float3 ray_dir, out float t_entry, out float t_exit, out bool top) {
+		float3 local_dir = (mul(float4(ray_dir, 0.0), to_local)).xyz;
 		bool hit = medium_box_intersect(to_local, float3(-shape.x, -shape.y, -shape.z), float3(shape.x, top_offset, shape.z), ray_origin, ray_dir, t_entry, t_exit);
-		float3 local_origin = (to_local * float4(ray_origin, 1.0)).xyz;
+		float3 local_origin = (mul(float4(ray_origin, 1.0), to_local)).xyz;
 		top = local_dir.y < 0.0 && abs(t_entry - (top_offset - local_origin.y) / local_dir.y) < 1e-4;
 		return hit;
 	}

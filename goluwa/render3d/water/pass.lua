@@ -1317,7 +1317,7 @@ list.insert(
 				return optical_volumes[optical_ranges.x + i];
 			}
 
-			mat4 water_volume_to_local(int i) {
+			float4x4 water_volume_to_local(int i) {
 				return water_record(i).to_local;
 			}
 
@@ -1359,7 +1359,7 @@ list.insert(
 
 			bool is_inside_volume(int i, float3 p) {
 				float4 shape = water_volume_shape(i);
-				float3 local = (water_volume_to_local(i) * float4(p, 1.0)).xyz;
+				float3 local = (mul(float4(p, 1.0), water_volume_to_local(i))).xyz;
 				return all((abs(local.xz) <= shape.xz + 0.05)) && local.y <= 0.0 && local.y >= -shape.y - 0.05;
 			}
 
@@ -1606,7 +1606,7 @@ list.insert(
 				float2 above = float2(water_data.ocean_enabled != 0 ? world_pos.y + planet_drop(world_pos.xz) - water_data.ocean_level : 1e30, water_data.ocean_wave_info.x);
 
 				for (int i = 0; i < optical_ranges.y; i++) {
-					float3 local = (water_volume_to_local(i) * float4(world_pos, 1.0)).xyz;
+					float3 local = (mul(float4(world_pos, 1.0), water_volume_to_local(i))).xyz;
 					float4 shape = water_volume_shape(i);
 
 					if (abs(local.x) < shape.x && abs(local.z) < shape.z && world_pos.y > shape.w - 1.0 && world_pos.y - shape.w < above.x) {
@@ -1693,7 +1693,7 @@ if (w.volume >= 0) {
 			float3 get_last_frame_color(float3 world_pos, float2 uv) {
 				if (water_data.last_frame_tex == -1) return get_scene_color(uv);
 
-				float4 prev_clip = water_data.prev_projection * (water_data.prev_view * float4(world_pos, 1.0));
+				float4 prev_clip = mul((mul(float4(world_pos, 1.0), water_data.prev_view)), water_data.prev_projection);
 
 				if (prev_clip.w <= 1e-5) return get_scene_color(uv);
 
@@ -2292,7 +2292,7 @@ if (w.volume >= 0) {
 				bool near_surface = water_data.ocean_enabled != 0 && abs(camera_datum_y - water_data.ocean_level) < water_data.ocean_wave_info.x + 0.5;
 
 				for (int i = 0; i < optical_ranges.y && !near_surface; i++) {
-					float3 local = (water_volume_to_local(i) * float4(camera_origin, 1.0)).xyz;
+					float3 local = (mul(float4(camera_origin, 1.0), water_volume_to_local(i))).xyz;
 					float4 shape = water_volume_shape(i);
 					near_surface = abs(local.y) < 0.5 && abs(local.x) < shape.x + 0.5 && abs(local.z) < shape.z + 0.5;
 				}
@@ -2305,7 +2305,7 @@ if (w.volume >= 0) {
 					}
 
 					for (int i = 0; i < optical_ranges.y; i++) {
-						float3 local = (water_volume_to_local(i) * float4(camera_origin, 1.0)).xyz;
+						float3 local = (mul(float4(camera_origin, 1.0), water_volume_to_local(i))).xyz;
 						float4 shape = water_volume_shape(i);
 
 						if (abs(local.x) < shape.x + 0.5 && abs(local.z) < shape.z + 0.5 && abs(local.y) < abs(near_height)) near_height = local.y;
@@ -2442,7 +2442,7 @@ if (w.volume >= 0) {
 						alpha = sqrt(w.roughness * w.roughness + lost_variance);
 
 						if (volume_in_sea) {
-							float3 local = (water_volume_to_local(volume) * float4(surface_pos, 1.0)).xyz;
+							float3 local = (mul(float4(surface_pos, 1.0), water_volume_to_local(volume))).xyz;
 							float4 shape = water_volume_shape(volume);
 							float edge = min(shape.x - abs(local.x), shape.z - abs(local.z));
 							float inside = smoothstep(0.0, min(VOLUME_EDGE_BLEND, 0.5 * min(shape.x, shape.z)), edge);
@@ -2743,8 +2743,8 @@ list.insert(
 				}
 
 				float3 world_pos = water_resolve_data.camera_position.xyz + get_view_ray(in_uv) * current_distance;
-				float4 prev_view_pos = water_resolve_data.prev_view * float4(world_pos, 1.0);
-				float4 prev_clip = water_resolve_data.prev_projection * prev_view_pos;
+				float4 prev_view_pos = mul(float4(world_pos, 1.0), water_resolve_data.prev_view);
+				float4 prev_clip = mul(prev_view_pos, water_resolve_data.prev_projection);
 				float2 prev_uv = (prev_clip.xy / prev_clip.w) * 0.5 + 0.5;
 
 				if (prev_uv.x < 0.0 || prev_uv.x > 1.0 || prev_uv.y < 0.0 || prev_uv.y > 1.0) {

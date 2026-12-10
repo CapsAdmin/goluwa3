@@ -125,9 +125,9 @@ local function get_pipeline()
 
 			]] .. vertex_layout.BuildGlslAccessors("skin_bind", "SkinBind") .. vertex_layout.BuildGlslAccessors("skin_destination", "SkinDestination", true) .. [[
 
-			mat4x3 skin_matrix(SkinMatrices matrices, uint bone) {
+			float4x3 skin_matrix(SkinMatrices matrices, uint bone) {
 				uint o = bone * 12u;
-				return transpose(mat3x4(
+				return transpose(float3x4(
 					matrices.m[o], matrices.m[o + 1u], matrices.m[o + 2u], matrices.m[o + 3u],
 					matrices.m[o + 4u], matrices.m[o + 5u], matrices.m[o + 6u], matrices.m[o + 7u],
 					matrices.m[o + 8u], matrices.m[o + 9u], matrices.m[o + 10u], matrices.m[o + 11u]
@@ -157,7 +157,7 @@ local function get_pipeline()
 				SkinDestination destination = SkinDestination(packUint2x32(job.destination));
 				SkinBone bone = SkinBones(packUint2x32(job.bones)).b[i];
 				SkinMatrices matrices = SkinMatrices(packUint2x32(job.matrices));
-				mat4x3 m = skin_matrix(matrices, bone.indices & 0x3FFu) * bone.w0;
+				float4x3 m = skin_matrix(matrices, bone.indices & 0x3FFu) * bone.w0;
 
 				if (bone.w0 < 0.9999) {
 					if (bone.w1 > 0.0) m += skin_matrix(matrices, (bone.indices >> 10u) & 0x3FFu) * bone.w1;
@@ -184,14 +184,14 @@ local function get_pipeline()
 					}
 				}
 
-				position = m * float4(position, 1.0);
+				position = mul(float4(position, 1.0), m);
 				float3 previous = job.first != 0u ? position : skin_destination_position(destination, i);
 				SkinPrevious previous_positions = SkinPrevious(packUint2x32(job.previous));
 				previous_positions.v[i * 3u] = previous.x;
 				previous_positions.v[i * 3u + 1u] = previous.y;
 				previous_positions.v[i * 3u + 2u] = previous.z;
-				normal = normalize(mat3(m) * normal + 1e-20);
-				tangent = normalize(mat3(m) * tangent + 1e-20);
+				normal = normalize(mul(normal, float3x3(m)) + 1e-20);
+				tangent = normalize(mul(tangent, float3x3(m)) + 1e-20);
 				skin_destination_set_position(destination, i, position);
 				skin_destination_set_normal(destination, i, normal);
 				skin_destination_set_tangent(destination, i, float4(tangent, skin_destination_tangent(destination, i).w));

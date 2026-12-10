@@ -31,7 +31,7 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 	float gbuffer_view_distance(int2 pixel) {
 		float depth = gbuffer_depth(pixel);
 		float2 ndc = (float2(pixel) + 0.5) / debug_data.render_size * 2.0 - 1.0;
-		float4 view_position = debug_data.inv_projection * float4(ndc, depth, 1.0);
+		float4 view_position = mul(float4(ndc, depth, 1.0), debug_data.inv_projection);
 		return length(view_position.xyz / view_position.w);
 	}
 
@@ -105,7 +105,7 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 
 				if (len < 1.0) {
 					float3 view_normal = float3(d, sqrt(1.0 - len * len));
-					float3 sphere = debug_data.normal_source == 2 ? view_normal : normalize(mat3(debug_data.inv_view) * view_normal);
+					float3 sphere = debug_data.normal_source == 2 ? view_normal : normalize(mul(view_normal, float3x3(debug_data.inv_view)));
 					shown = sphere * 0.5 + 0.5;
 				} else if (len < 1.04) {
 					shown = float3(0.0);

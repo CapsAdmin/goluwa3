@@ -566,7 +566,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 			if (!centre_on_plane || behind_other) P = pixel_P;
 		}
 
-		view_depth = -(restir_data.view * float4(P, 1.0)).z;
+		view_depth = -(mul(float4(P, 1.0), restir_data.view)).z;
 		return true;
 	}
 
@@ -709,7 +709,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 	}
 
 	float4 restir_history_plane(float3 N, float3 previous_point) {
-		float3 normal = mat3(restir_data.prev_view) * N;
+		float3 normal = mul(N, float3x3(restir_data.prev_view));
 		return float4(normal, dot(normal, previous_point));
 	}
 
@@ -739,8 +739,8 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 			prev_uv = uv - motion.xy;
 			prev_depth = motion.z;
 		} else {
-			float4 prev_view_pos = restir_data.prev_view * float4(P, 1.0);
-			float4 prev_clip = restir_data.prev_projection * prev_view_pos;
+			float4 prev_view_pos = mul(float4(P, 1.0), restir_data.prev_view);
+			float4 prev_clip = mul(prev_view_pos, restir_data.prev_projection);
 
 			if (prev_clip.w <= 1e-5) return false;
 
@@ -825,12 +825,12 @@ local SCREEN_GI_GLSL = [[
 
 		if (restir_data.screen_gi_tex < 0) return false;
 
-		float4 view_pos = restir_data.prev_view * float4(P, 1.0);
+		float4 view_pos = mul(float4(P, 1.0), restir_data.prev_view);
 		float view_depth = -view_pos.z;
 
 		if (view_depth <= 0.01) return false;
 
-		float4 clip = restir_data.prev_projection * view_pos;
+		float4 clip = mul(view_pos, restir_data.prev_projection);
 		float2 uv = clip.xy / clip.w * 0.5 + 0.5;
 
 		if (any((uv < float2(0.0))) || any((uv >= float2(1.0)))) return false;
@@ -2285,7 +2285,7 @@ local function pass_specular_emitters()
 					float4 c = fetch_texel(TEXTURE(restir_data.specular_history_c_tex), q, 0);
 
 					if (b.w > 0.0 && a.w >= 0.0 && dot(c.xyz, specular.N) >= 0.5) {
-						float3 previous_camera = -(transpose(mat3(restir_data.prev_view)) * restir_data.prev_view[3].xyz);
+						float3 previous_camera = -(mul(restir_data.prev_view[3].xyz, transpose(float3x3(restir_data.prev_view))));
 						ids[1] = a.xyz;
 						Ws[1] = a.w;
 						receivers[1] = specular_receiver(b.xyz, normalize(c.xyz), normalize(previous_camera - b.xyz), c.w, b.w);
@@ -2902,8 +2902,8 @@ local function pass_accumulate()
 		Shader = SURFACE_GLSL .. [[
 			// last frame's screen position of the point a distance along -V from P, scaled so a point at any distance (the sky) keeps its precision
 			float2 radiance_previous_image_uv(float3 P, float3 V, float distance_behind, out float w) {
-				mat4 to_clip = restir_data.prev_projection * restir_data.prev_view;
-				float4 clip = (to_clip * float4(P, 1.0)) / (1.0 + distance_behind) + (to_clip * float4(-V, 0.0)) * (distance_behind / (1.0 + distance_behind));
+				float4x4 to_clip = mul(restir_data.prev_view, restir_data.prev_projection);
+				float4 clip = (mul(float4(P, 1.0), to_clip)) / (1.0 + distance_behind) + (mul(float4(-V, 0.0), to_clip)) * (distance_behind / (1.0 + distance_behind));
 				w = clip.w;
 				return clip.xy / max(clip.w, 1e-9) * 0.5 + 0.5;
 			}
@@ -2928,7 +2928,7 @@ local function pass_accumulate()
 				if (w_image <= 1e-9 || w_surface <= 1e-5) return false;
 
 				float2 virtual_position = position + delta * float2(size);
-				float3 previous_camera = -(transpose(mat3(restir_data.prev_view)) * restir_data.prev_view[3].xyz);
+				float3 previous_camera = -(mul(restir_data.prev_view[3].xyz, transpose(float3x3(restir_data.prev_view))));
 				// the line from last frame's camera toward the image, as a direction for an image too far to place
 				float behind = hit * dominance;
 				float3 ray = (P - previous_camera) / (1.0 + behind) - V * (behind / (1.0 + behind));
@@ -2937,7 +2937,7 @@ local function pass_accumulate()
 				if (abs(facing) < 1e-6) return false;
 
 				float3 Q = previous_camera + ray * (dot(P - previous_camera, N) / facing);
-				float expected_depth = -(restir_data.prev_view * float4(Q, 1.0)).z;
+				float expected_depth = -(mul(float4(Q, 1.0), restir_data.prev_view)).z;
 
 				if (expected_depth <= 1e-5) return false;
 
@@ -3009,7 +3009,7 @@ local function pass_accumulate()
 						float4 g = fetch_texel(TEXTURE(restir_data.history_geometry_tex), q, 0);
 						float3 previous_point = restir_previous_view_ray((float2(q) + 0.5) / float2(size) + (size == gsize ? -restir_data.jitter_shift : restir_data.jitter / float2(gsize))) * g.w;
 
-						if (g.w > 0.0 && distance(previous_point, (restir_data.prev_view * float4(P, 1.0)).xyz) <= tolerance) {
+						if (g.w > 0.0 && distance(previous_point, (mul(float4(P, 1.0), restir_data.prev_view)).xyz) <= tolerance) {
 							base = q;
 							weights = float4(1.0, 0.0, 0.0, 0.0);
 							history_found = true;
@@ -3094,7 +3094,7 @@ local function pass_accumulate()
 				float exposure_change = radiance_store_scale(restir_data.pre_exposure_tex) / radiance_store_scale(restir_data.prev_pre_exposure_tex);
 				float stored_luminance = luminance(current.rgb) * radiance_store_scale(restir_data.pre_exposure_tex);
 				float2 moments = lerp(history_moments.zw * float2(exposure_change, exposure_change * exposure_change), float2(stored_luminance, stored_luminance * stored_luminance), alpha);
-				float3 previous_camera = -(transpose(mat3(restir_data.prev_view)) * restir_data.prev_view[3].xyz);
+				float3 previous_camera = -(mul(restir_data.prev_view[3].xyz, transpose(float3x3(restir_data.prev_view))));
 				float view_turn = acos(clamp(dot(normalize(restir_data.camera_position - P), normalize(previous_camera - P)), -1.0, 1.0));
 				float lobe_width = max(gbuffer_roughness(gpos), 0.001);
 				float specular_length = min(min(history_moments.y, view_turn > 0.0 ? 0.5 * lobe_width / view_turn : history_length) + 1.0, history_length);
@@ -3324,7 +3324,7 @@ local function pass_filter(iteration)
 					float luminance_tolerance = frames < 4.0 ? 1e30 : restir_data.filter_luminance * radiance_load(float3(sqrt(max(moments.w - moments.z * moments.z, 0.0) / frames))).x + 0.01 * center_luminance + 1e-6;
 					float radius = restir_data.filter_radius * float(restir_data.filter_step) / sqrt(frames);
 					float angle = 6.28318530718 * restir_random(pos, 91u + uint(restir_data.filter_step));
-					mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+					float2x2 rotation = float2x2(cos(angle), sin(angle), -sin(angle), cos(angle));
 					float plane_tolerance = edge_plane_tolerance(view_depth) / float(restir_data.filter_step);
 					float normal_power = 16.0 * float(restir_data.filter_step * restir_data.filter_step);
 					float4 specular_sum = specular;
@@ -3336,7 +3336,7 @@ local function pass_filter(iteration)
 
 					for (int i = 0; i < 8; i++) {
 						tap_weights[i] = 0.0;
-						float2 offset = rotation * RESTIR_FILTER_TAPS[i] * radius;
+						float2 offset = mul(RESTIR_FILTER_TAPS[i], rotation) * radius;
 						int2 q = pos + int2(round(offset));
 
 						if (all(q == pos) || any((q < int2(0))) || any((q >= size))) continue;
@@ -3534,10 +3534,10 @@ local function pass_reflection_accumulate()
 				float a = roughness * roughness;
 				float behind = tracked < 1e30 ? tracked * (1.0 - a) * (sqrt(1.0 - a) + a) : 0.0;
 				float3 V = normalize(restir_data.camera_position - P);
-				mat4 to_clip = restir_data.prev_projection * restir_data.prev_view;
-				float4 clip = (to_clip * float4(P, 1.0)) / (1.0 + behind) + (to_clip * float4(-V, 0.0)) * (behind / (1.0 + behind));
-				float3 plane_point = (restir_data.prev_view * float4(P, 1.0)).xyz;
-				float3 plane_normal = mat3(restir_data.prev_view) * N;
+				float4x4 to_clip = mul(restir_data.prev_view, restir_data.prev_projection);
+				float4 clip = (mul(float4(P, 1.0), to_clip)) / (1.0 + behind) + (mul(float4(-V, 0.0), to_clip)) * (behind / (1.0 + behind));
+				float3 plane_point = (mul(float4(P, 1.0), restir_data.prev_view)).xyz;
+				float3 plane_normal = mul(N, float3x3(restir_data.prev_view));
 				float tolerance = edge_plane_tolerance(view_depth);
 				float4 history = float4(0.0);
 				float history_length = 0.0;
@@ -3639,13 +3639,13 @@ local function pass_reflection_filter()
 				float frames = max(fetch_texel(TEXTURE(restir_data.reflection_state_tex), pos, 0).w, 1.0);
 				float radius = 1.0 + 6.0 * reach / sqrt(frames);
 				float angle = 6.28318530718 * restir_random(pos, 90u);
-				mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+				float2x2 rotation = float2x2(cos(angle), sin(angle), -sin(angle), cos(angle));
 				float tolerance = edge_plane_tolerance(view_depth);
 				float4 sum = center;
 				float total = 1.0;
 
 				for (int i = 0; i < 8; i++) {
-					int2 q = pos + int2(round(rotation * REFLECTION_TAPS[i] * radius));
+					int2 q = pos + int2(round(mul(REFLECTION_TAPS[i], rotation) * radius));
 
 					if (all(q == pos) || any((q < int2(0))) || any((q >= size))) continue;
 

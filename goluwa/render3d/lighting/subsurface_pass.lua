@@ -28,7 +28,7 @@ local function get_shader(direction, combine)
 		}
 
 		float get_view_depth(float depth) {
-			mat4 inv_projection = sss_data.inv_projection;
+			float4x4 inv_projection = sss_data.inv_projection;
 			return -(inv_projection[2][2] * depth + inv_projection[3][2]) / (inv_projection[2][3] * depth + inv_projection[3][3]);
 		}
 

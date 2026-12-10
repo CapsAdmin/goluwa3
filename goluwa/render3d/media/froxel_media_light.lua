@@ -106,7 +106,7 @@ function froxel_media_light.GetGLSL(block)
 			[[
 		// the two atlas points around a world point and the weight between them, false outside the grid
 		bool froxel_media_light_coords(float3 world_pos, out float2 uv0, out float2 uv1, out float t) {
-			float4 clip = @B.projection * @B.view * float4(world_pos, 1.0);
+			float4 clip = mul(float4(world_pos, 1.0), mul(@B.view, @B.projection));
 
 			if (!(clip.w > 0.0)) return false;
 

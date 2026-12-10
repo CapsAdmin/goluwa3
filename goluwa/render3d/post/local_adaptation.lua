@@ -58,15 +58,15 @@ function local_adaptation.GetGridGLSL()
 		#define LOCAL_GRID_Z %d
 		#define LOCAL_LOG_MIN -12.0
 		#define LOCAL_LOG_MAX 20.0
-		static const mat3 LOCAL_RGB_TO_CONES = mat3(0.4490254, 0.0535360, 0.0196255, 0.5219146, 0.9241808, 0.0804399, 0.0290600, 0.0222832, 0.8999346);
-		static const mat3 LOCAL_CONES_TO_RGB = mat3(2.3893876, -0.1374524, -0.0398210, -1.3455482, 1.1617806, -0.0745014, -0.0438394, -0.0243282, 1.1143224);
+		static const float3x3 LOCAL_RGB_TO_CONES = float3x3(0.4490254, 0.0535360, 0.0196255, 0.5219146, 0.9241808, 0.0804399, 0.0290600, 0.0222832, 0.8999346);
+		static const float3x3 LOCAL_CONES_TO_RGB = float3x3(2.3893876, -0.1374524, -0.0398210, -1.3455482, 1.1617806, -0.0745014, -0.0438394, -0.0243282, 1.1143224);
 
 		float local_log_level(float3 exposed) {
 			return clamp(log2(max(luminance(exposed), 1e-6) / %.7g), LOCAL_LOG_MIN, LOCAL_LOG_MAX);
 		}
 
 		float2 local_chroma(float3 rgb) {
-			float3 cones = log2(max(LOCAL_RGB_TO_CONES * rgb, float3(1e-6)));
+			float3 cones = log2(max(mul(rgb, LOCAL_RGB_TO_CONES), float3(1e-6)));
 			return float2(cones.x - cones.y, cones.z - 0.5 * (cones.x + cones.y));
 		}
 
@@ -103,7 +103,7 @@ function local_adaptation.GetApplyGLSL(block_name)
 
 			if (BLOCK.local_white_balance != 0.0) {
 				float2 shift = -BLOCK.local_white_balance * mean.yz;
-				float3 adapted = max(LOCAL_CONES_TO_RGB * ((LOCAL_RGB_TO_CONES * col) * exp2(float3(0.5 * shift.x, -0.5 * shift.x, shift.y))), float3(0.0));
+				float3 adapted = max(mul(((mul(col, LOCAL_RGB_TO_CONES)) * exp2(float3(0.5 * shift.x, -0.5 * shift.x, shift.y))), LOCAL_CONES_TO_RGB), float3(0.0));
 				col = adapted * (luminance(col) / max(luminance(adapted), 1e-9));
 			}
 

@@ -141,16 +141,16 @@ return RenderPass.RegisterPass{
 			}
 
 			float3 get_view_pos(float2 uv, float depth) {
-				float4 v = lighting_data.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
+				float4 v = mul(float4(uv * 2.0 - 1.0, depth, 1.0), lighting_data.inv_projection);
 				return v.xyz / v.w;
 			}
 
 			void get_ambient_occlusion(float2 uv, float3 world_pos, float3 N, out float ao, out float3 bounce, out float3 bent) {
-				float3 p = (lighting_data.view * float4(world_pos, 1.0)).xyz;
+				float3 p = (mul(float4(world_pos, 1.0), lighting_data.view)).xyz;
 				float linear_depth = -p.z;
 				float3 V = normalize(-p);
-				float3 view_normal = normalize(mat3(lighting_data.view) * N);
-				float3 view_up = mat3(lighting_data.view) * float3(0.0, 1.0, 0.0);
+				float3 view_normal = normalize(mul(N, float3x3(lighting_data.view)));
+				float3 view_up = mul(float3(0.0, 1.0, 0.0), float3x3(lighting_data.view));
 
 				float probe_sky = 0.0;
 
@@ -207,7 +207,7 @@ return RenderPass.RegisterPass{
 						sample_rotation.x * offset.x - sample_rotation.y * offset.y,
 						sample_rotation.y * offset.x + sample_rotation.x * offset.y
 					);
-					float4 clip = lighting_data.projection * float4(center + circle_right * rotated.x + circle_up * rotated.y, 1.0);
+					float4 clip = mul(float4(center + circle_right * rotated.x + circle_up * rotated.y, 1.0), lighting_data.projection);
 
 					if (clip.w <= 0.0) continue;
 
@@ -226,7 +226,7 @@ return RenderPass.RegisterPass{
 
 					float inverse_length = rsqrt(length_squared);
 					float3 direction = d_pos * inverse_length;
-					float3 sample_normal = normalize(mat3(lighting_data.view) * gbuffer_normal(sample_uv));
+					float3 sample_normal = normalize(mul(gbuffer_normal(sample_uv), float3x3(lighting_data.view)));
 					bool sample_thin = gbuffer_is_thin(sample_uv);
 					float slope = rsqrt(max(dot(sample_normal, V), lighting_data.inverse_max_slope));
 					float occluder_radius = clamped_radius * SAMPLE_WEIGHT[i] * slope * inverse_length;
@@ -292,7 +292,7 @@ return RenderPass.RegisterPass{
 				bounce = total_bounce * lighting_data.gi_strength;
 				float3 open_bent = tangent * bent_tangent.x + bitangent * bent_tangent.y + view_normal * bent_tangent.z;
 				float bent_length = length(open_bent);
-				bent = bent_length > 1e-4 ? normalize(mat3(lighting_data.inv_view) * (open_bent / bent_length)) : N;
+				bent = bent_length > 1e-4 ? normalize(mul((open_bent / bent_length), float3x3(lighting_data.inv_view))) : N;
 			}
 
 			void main() {
@@ -332,7 +332,7 @@ return RenderPass.RegisterPass{
 					bent = normalize(shading_normal + float3(lean.x * horizontal_face, lean.y, lean.z * horizontal_face));
 				}
 
-				set_color(bounce, ao, bent, -(lighting_data.view * float4(world_pos, 1.0)).z);
+				set_color(bounce, ao, bent, -(mul(float4(world_pos, 1.0), lighting_data.view)).z);
 			}
 		]],
 		},
@@ -563,7 +563,7 @@ return RenderPass.RegisterPass{
 					return;
 				}
 
-				mat4 inv_projection = ao_blur_data.inv_projection;
+				float4x4 inv_projection = ao_blur_data.inv_projection;
 				float view_depth = -(inv_projection[2][2] * depth + inv_projection[3][2]) / (inv_projection[2][3] * depth + inv_projection[3][3]);
 				float depth_sigma = max(]] .. BLUR_DEPTH_SIGMA .. [[ * view_depth, 0.005);
 				int2 ao_size = texture_size(TEXTURE(ao_blur_data.ao_tex), 0);

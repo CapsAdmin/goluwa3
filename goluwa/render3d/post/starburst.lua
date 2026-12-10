@@ -441,13 +441,13 @@ return {
 				star *= strength;
 
 				if (star_data.history_weight > 0.0) {
-					float4 previous_clip = star_data.prev_projection * mat4(mat3(star_data.prev_view)) * float4(get_view_ray((float2(pos) + 0.5) / float2(size)), 1.0);
+					float4 previous_clip = mul(float4(get_view_ray((float2(pos) + 0.5) / float2(size)), 1.0), mul(float4x4(float3x3(star_data.prev_view)), star_data.prev_projection));
 					float2 previous_uv = previous_clip.xy / previous_clip.w * 0.5 + 0.5;
 
 					if (previous_clip.w > 0.0 && all((previous_uv >= float2(0.0))) && all((previous_uv <= float2(1.0)))) {
 						float2 uv = (float2(pos) + 0.5) / float2(size);
 						float turned = length((uv - previous_uv) * float2(size));
-						float travelled = length(inverse(star_data.prev_view)[3].xyz - star_data.inv_view[3].xyz);
+						float travelled = length(matrix_inverse(star_data.prev_view)[3].xyz - star_data.inv_view[3].xyz);
 						float still = (1.0 - smoothstep(TURN_STILL_PIXELS, 4.0 * TURN_STILL_PIXELS, turned)) * (1.0 - smoothstep(TRAVEL_STILL_METERS, 8.0 * TRAVEL_STILL_METERS, travelled));
 						float4 history = sample_texture(history_tex, edge_clamp_uv(previous_uv, texture_size(history_tex, 0)));
 						star = lerp(star, history.rgb * exp2(log_pre_exposure - history.a), star_data.history_weight * still);

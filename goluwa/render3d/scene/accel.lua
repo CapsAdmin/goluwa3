@@ -774,7 +774,7 @@ do
 					}
 
 					float m[12] = source.m;
-					mat3 basis = mat3(m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]);
+					float3x3 basis = float3x3(m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]);
 					float3 translation = float3(m[3], m[7], m[11]);
 
 					if (lo.x > hi.x) {
@@ -783,14 +783,14 @@ do
 						row.box_min = float3(1.0);
 						row.box_max = float3(-1.0);
 					} else {
-						float3 center = basis * ((lo + hi) * 0.5) + translation;
+						float3 center = mul(((lo + hi) * 0.5), basis) + translation;
 						float3 extent = (hi - lo) * 0.5;
 						extent = abs(basis[0]) * extent.x + abs(basis[1]) * extent.y + abs(basis[2]) * extent.z;
 						extent += (abs(center) + extent) * 1e-6 + 1e-6;
 						row.box_min = center - extent;
 						row.box_max = center + extent;
-						mat3 inv = inverse(basis);
-						float3 inv_translation = -(inv * translation);
+						float3x3 inv = matrix_inverse(basis);
+						float3 inv_translation = -(mul(translation, inv));
 						row.inverse = float[12](
 							inv[0][0], inv[1][0], inv[2][0], inv_translation.x,
 							inv[0][1], inv[1][1], inv[2][1], inv_translation.y,

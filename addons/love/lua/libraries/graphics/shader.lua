@@ -588,8 +588,8 @@ local function build_fragment_pipeline(obj, source)
 			},
 			Shader = [[
 					void main() {
-						float4 love_vertex_position = U.world_matrix * float4(in_pos, 1.0);
-						clip_position = U.projection_view_world * float4(in_pos, 1.0);
+						float4 love_vertex_position = mul(float4(in_pos, 1.0), U.world_matrix);
+						clip_position = mul(float4(in_pos, 1.0), U.projection_view_world);
 						if (U.apply_love_depth != 0) {
 							clip_position.z = clamp(1.0 - love_vertex_position.z, 0.0, 1.0) * clip_position.w;
 						}

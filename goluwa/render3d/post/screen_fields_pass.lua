@@ -78,7 +78,7 @@ return RenderPass.RegisterPass{
 			}
 
 			float2 project(float3 world, out bool visible) {
-				float4 clip = sf_data.projection * sf_data.view * float4(world, 1.0);
+				float4 clip = mul(float4(world, 1.0), mul(sf_data.view, sf_data.projection));
 				visible = clip.w > 0.0001;
 				return clip.xy / max(clip.w, 0.0001) * 0.5 + 0.5;
 			}

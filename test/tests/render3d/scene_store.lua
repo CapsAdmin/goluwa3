@@ -287,7 +287,7 @@ T.Test3D("Graphics render3d scene store traces what a stream draws only in the f
 		]] .. scene_draw.STREAM_GLSL,
 		Shader = [[
 			void main() {
-				mat4 world = mat4(float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0, 0.0, 0.0, 1.0));
+				float4x4 world = float4x4(float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0, 0.0, 0.0, 1.0));
 				world[3] = float4(0.0, 0.0, -4.0, 1.0);
 				scene_stream_append(compute.streams, uint(compute.stream), 0u, world);
 				scene_stream_append(compute.streams, uint(compute.stream), 1u, world);

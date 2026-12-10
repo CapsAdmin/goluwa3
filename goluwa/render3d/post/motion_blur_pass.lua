@@ -100,10 +100,10 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 					float4 prev_clip;
 
 					if (depth > 0.0) {
-						float4 world_pos = mb_data.inv_view * float4(get_view_pos(uv, depth), 1.0);
-						prev_clip = mb_data.prev_projection * mb_data.prev_view * float4(world_pos.xyz, 1.0);
+						float4 world_pos = mul(float4(get_view_pos(uv, depth), 1.0), mb_data.inv_view);
+						prev_clip = mul(float4(world_pos.xyz, 1.0), mul(mb_data.prev_view, mb_data.prev_projection));
 					} else {
-						prev_clip = mb_data.prev_projection * mat4(mat3(mb_data.prev_view)) * float4(get_view_ray(uv), 1.0);
+						prev_clip = mul(float4(get_view_ray(uv), 1.0), mul(float4x4(float3x3(mb_data.prev_view)), mb_data.prev_projection));
 					}
 
 					motion = prev_clip.w <= 0.0001 ? float2(0.0) : uv - (prev_clip.xy / prev_clip.w * 0.5 + 0.5);

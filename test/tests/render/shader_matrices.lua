@@ -85,20 +85,26 @@ T.Test2D("Graphics shader matrices keep glsl meaning", function()
 		]],
 		Shader = [[
 			void main() {
-				mat4 m = compute.m;
+				float4x4 m = compute.m;
 				float4 v = float4(1.0, -2.0, 3.0, 0.5);
-				put(0, m * v);
-				put(4, v * m);
+				put(0, mul(v, m));
+				put(4, mul(m, v));
 				put(8, m[1]);
 				results[12] = m[2][3];
-				mat3 n = mat3(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
+				float3x3 n = float3x3(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
 				put(16, float4(n[0], n[1].x));
-				put(20, float4(n * float3(1.0, 10.0, 100.0), 0.0));
-				put(24, float4(outerProduct(float3(1.0, 2.0, 3.0), float3(4.0, 5.0, 6.0))[1], 0.0));
-				put(28, float4(mat3(m)[2], 0.0));
-				put(32, (m * m)[0]);
+				put(20, float4(mul(float3(1.0, 10.0, 100.0), n), 0.0));
+				put(24, float4(outer_product(float3(1.0, 2.0, 3.0), float3(4.0, 5.0, 6.0))[1], 0.0));
+				put(28, float4(float3x3(m)[2], 0.0));
+				put(32, (mul(m, m))[0]);
 				put(36, transpose(m)[1]);
-				put(40, float4(mat2(1.0, 2.0, 3.0, 4.0) * float2(1.0, 10.0), 0.0, 0.0));
+				put(40, float4(mul(float2(1.0, 10.0), float2x2(1.0, 2.0, 3.0, 4.0)), 0.0, 0.0));
+				put(44, mul(mul(v, m), matrix_inverse(m)));
+				float4x4 widened = float4x4(float3x3(m));
+				put(48, widened[0]);
+				put(52, widened[3]);
+				float4x3 skin = float4x3(float3(1.0, 2.0, 3.0), float3(4.0, 5.0, 6.0), float3(7.0, 8.0, 9.0), float3(10.0, 11.0, 12.0));
+				put(56, float4(mul(v, skin), 0.0));
 			}
 		]],
 	}
@@ -129,5 +135,16 @@ T.Test2D("Graphics shader matrices keep glsl meaning", function()
 	check(32, mul_matrix_vector(m, {m[0][0], m[0][1], m[0][2], m[0][3]}, 4))
 	check(36, {m[0][1], m[1][1], m[2][1], m[3][1]})
 	check(40, {1 + 30, 2 + 40})
+	check(44, v)
+	check(48, {m[0][0], m[0][1], m[0][2], 0})
+	check(52, {0, 0, 0, 1})
+	check(
+		56,
+		{
+			v[1] + 4 * v[2] + 7 * v[3] + 10 * v[4],
+			2 * v[1] + 5 * v[2] + 8 * v[3] + 11 * v[4],
+			3 * v[1] + 6 * v[2] + 9 * v[3] + 12 * v[4],
+		}
+	)
 	results:Remove()
 end)

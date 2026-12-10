@@ -18,19 +18,19 @@ local GLSL = [[
 		}
 
 		float3 agx(float3 x, bool punchy) {
-			const mat3 inset = mat3(
+			const float3x3 inset = float3x3(
 				0.842479062253094, 0.0423282422610123, 0.0423756549057051,
 				0.0784335999999992, 0.878468636469772, 0.0784336,
 				0.0792237451477643, 0.0791661274605434, 0.879142973793104
 			);
-			const mat3 outset = mat3(
+			const float3x3 outset = float3x3(
 				1.19687900512017, -0.0528968517574562, -0.0529716355144438,
 				-0.0980208811401368, 1.15190312990417, -0.0980434501171241,
 				-0.0990297440797205, -0.0989611768448433, 1.15107367264116
 			);
 			const float min_ev = -12.47393;
 			const float max_ev = 4.026069;
-			x = clamp(log2(max(inset * x, float3(1e-10))), min_ev, max_ev);
+			x = clamp(log2(max(mul(x, inset), float3(1e-10))), min_ev, max_ev);
 			x = agx_contrast((x - min_ev) / (max_ev - min_ev));
 
 			float saturation = 1.2;
@@ -43,7 +43,7 @@ local GLSL = [[
 			float luma = luminance(x);
 			x = luma + saturation * (x - luma);
 
-			return pow(max(outset * x, float3(0.0)), float3(2.2));
+			return pow(max(mul(x, outset), float3(0.0)), float3(2.2));
 		}
 
 		float3 aces_fitted(float3 x) {
@@ -67,40 +67,40 @@ local GLSL = [[
 		}
 
 		float3 gt7_rgb_to_ictcp(float3 rgb) {
-			const mat3 rgb_to_lms = mat3(
+			const float3x3 rgb_to_lms = float3x3(
 				1688.0, 683.0, 99.0,
 				2146.0, 2951.0, 309.0,
 				262.0, 462.0, 3688.0
 			) / 4096.0;
-			const mat3 lms_to_ictcp = mat3(
+			const float3x3 lms_to_ictcp = float3x3(
 				2048.0, 6610.0, 17933.0,
 				2048.0, -13613.0, -17390.0,
 				0.0, 7003.0, -543.0
 			) / 4096.0;
-			return lms_to_ictcp * pq_encode(rgb_to_lms * rgb * 100.0);
+			return mul(pq_encode(mul(rgb, rgb_to_lms) * 100.0), lms_to_ictcp);
 		}
 
 		float3 gt7_ictcp_to_rgb(float3 ictcp) {
-			const mat3 ictcp_to_lms = mat3(
+			const float3x3 ictcp_to_lms = float3x3(
 				1.0, 1.0, 1.0,
 				0.00860904, -0.00860904, 0.560031,
 				0.11103, -0.11103, -0.320627
 			);
-			const mat3 lms_to_rgb = mat3(
+			const float3x3 lms_to_rgb = float3x3(
 				3.43661, -0.79133, -0.0259499,
 				-2.50645, 1.9836, -0.0989137,
 				0.0698454, -0.192271, 1.12486
 			);
-			return max(lms_to_rgb * pq_decode(ictcp_to_lms * ictcp) * 0.01, float3(0.0));
+			return max(mul(pq_decode(mul(ictcp, ictcp_to_lms)), lms_to_rgb) * 0.01, float3(0.0));
 		}
 
 		float3 gt7(float3 x, float peak) {
-			const mat3 bt709_to_bt2020 = mat3(
+			const float3x3 bt709_to_bt2020 = float3x3(
 				0.6274, 0.0691, 0.0164,
 				0.3293, 0.9195, 0.0880,
 				0.0433, 0.0114, 0.8956
 			);
-			const mat3 bt2020_to_bt709 = mat3(
+			const float3x3 bt2020_to_bt709 = float3x3(
 				1.6605, -0.1246, -0.0182,
 				-0.5876, 1.1329, -0.1006,
 				-0.0728, -0.0083, 1.1187
@@ -109,12 +109,12 @@ local GLSL = [[
 			const float fade_start = 0.98;
 			const float fade_end = 1.16;
 
-			float3 rgb = bt709_to_bt2020 * x;
+			float3 rgb = mul(x, bt709_to_bt2020);
 			float3 ucs = gt7_rgb_to_ictcp(rgb);
 			float3 skewed = gt7_curve(rgb, peak);
 			float chroma_scale = 1.0 - smoothstep(fade_start, fade_end, ucs.x / gt7_rgb_to_ictcp(float3(peak)).x);
 			float3 scaled = gt7_ictcp_to_rgb(float3(ucs.x, ucs.yz * chroma_scale));
-			return max(bt2020_to_bt709 * min(lerp(skewed, scaled, blend_ratio), float3(peak)), float3(0.0));
+			return max(mul(min(lerp(skewed, scaled, blend_ratio), float3(peak)), bt2020_to_bt709), float3(0.0));
 		}
 
 		float3 neutral(float3 x, float peak) {

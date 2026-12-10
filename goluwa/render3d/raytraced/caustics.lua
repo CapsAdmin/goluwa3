@@ -775,7 +775,7 @@ function caustics.GetGLSL(block_name)
 
 				if (t <= 0.0 || t >= hit_t) continue;
 
-				float3 local = (optical_volumes[i].to_local * float4(origin + dir * t, 1.0)).xyz;
+				float3 local = (mul(float4(origin + dir * t, 1.0), optical_volumes[i].to_local)).xyz;
 
 				if (abs(local.x) > optical_volumes[i].shape.x || abs(local.z) > optical_volumes[i].shape.z) continue;
 
@@ -788,7 +788,7 @@ function caustics.GetGLSL(block_name)
 
 		int caustic_water_at(float3 P) {
 			for (int i = optical_ranges.x; i < optical_ranges.x + optical_ranges.y; i++) {
-				float3 local = (optical_volumes[i].to_local * float4(P, 1.0)).xyz;
+				float3 local = (mul(float4(P, 1.0), optical_volumes[i].to_local)).xyz;
 
 				if (abs(local.x) <= optical_volumes[i].shape.x && abs(local.z) <= optical_volumes[i].shape.z && local.y <= 0.0 && local.y >= -optical_volumes[i].shape.y) return i;
 			}
@@ -1122,13 +1122,13 @@ function caustics.GetGLSL(block_name)
 		float caustic_pixel_area(float3 P, float3 Ng) {
 			float3 to_camera = $B.camera_position.xyz - P;
 			float r = length(to_camera);
-			float z = abs(($B.view * float4(P, 1.0)).z);
+			float z = abs((mul(float4(P, 1.0), $B.view)).z);
 			float pixel = 4.0 / (abs($B.projection[0][0] * $B.projection[1][1]) * $B.render_size.x * $B.render_size.y);
 			return pixel * z * z * z / (r * max(dot(Ng, to_camera) / r, 0.05));
 		}
 
 		int2 caustic_screen_pixel(float3 P, float3 Ng) {
-			float4 clip = $B.projection * ($B.view * float4(P, 1.0));
+			float4 clip = mul((mul(float4(P, 1.0), $B.view)), $B.projection);
 
 			if (clip.w <= 1e-5) return int2(-1);
 

@@ -633,7 +633,7 @@ local TABLE_DECLARATIONS = [[
 			struct CountArray_t { uint n[]; }; typealias CountArray = Ptr<CountArray_t>;
 			struct GroupArray_t { group_record g[]; }; typealias GroupArray = Ptr<GroupArray_t>;
 			struct GroupIdArray_t { uint g[]; }; typealias GroupIdArray = Ptr<GroupIdArray_t>;
-			struct WorldArray_t { mat4 w[]; }; typealias WorldArray = Ptr<WorldArray_t>;
+			struct WorldArray_t { float4x4 w[]; }; typealias WorldArray = Ptr<WorldArray_t>;
 			struct SlotArray_t { uint r[]; }; typealias SlotArray = Ptr<SlotArray_t>;
 			struct ThicknessArray_t { float t[]; }; typealias ThicknessArray = Ptr<ThicknessArray_t>;
 			struct SeenArray_t { uint s[]; }; typealias SeenArray = Ptr<SeenArray_t>;
@@ -711,7 +711,7 @@ local VIEW_CULL_GLSL = PLANE_GLSL .. [[
 				return max(min(3.14159265 * radius_pixels * radius_pixels, ARGS.viewport_pixels), 1.0);
 			}
 
-			uint place(uint group_id, float area, mat4 world, mat4 prev) {
+			uint place(uint group_id, float area, float4x4 world, float4x4 prev) {
 				group_record group = GroupArray(ARGS.group_table).g[group_id];
 				uint place = atomic_add(CountArray(ARGS.group_counts).n[group_id], 1u);
 
@@ -767,7 +767,7 @@ local SHADOW_CULL_GLSL = PLANE_GLSL .. [[
 			}
 
 			// the shadow vertex stage reads only xyz of a world position, so [1][3] carries the slot for ReadBackShadowCull
-			uint place_shadow(uint group_id, mat4 world) {
+			uint place_shadow(uint group_id, float4x4 world) {
 				group_record group = GroupArray(ARGS.group_table).g[group_id];
 				uint place = atomic_add(CountArray(ARGS.group_counts).n[group_id], 1u);
 
@@ -815,8 +815,8 @@ local SELECT_LOD_GLSL = [[
 -- the spare row of a world matrix carries per instance values to the vertex stage: lod fade, overlay slot and dynamic
 -- in the current matrix; in the previous one, which only moves positions, the history slot and the weathering age
 draw.WORLD_FROM_GLSL = [[
-			mat4 world_from(float m[12], float fade, float dynamic, float overlay) {
-				return mat4(
+			float4x4 world_from(float m[12], float fade, float dynamic, float overlay) {
+				return float4x4(
 					float4(m[0], m[4], m[8], fade),
 					float4(m[1], m[5], m[9], overlay),
 					float4(m[2], m[6], m[10], dynamic),
@@ -835,7 +835,7 @@ local OCCLUSION_GLSL = [[
 
 				for (int i = 0; i < 8; ++i) {
 					float3 corner = float3((i & 1) != 0 ? box_max.x : box_min.x, (i & 2) != 0 ? box_max.y : box_min.y, (i & 4) != 0 ? box_max.z : box_min.z);
-					float4 clip = compute.hiz_view_projection * float4(corner, 1.0);
+					float4 clip = mul(float4(corner, 1.0), compute.hiz_view_projection);
 
 					if (clip.w <= 0.0) return false;
 
@@ -1071,8 +1071,8 @@ local function get_stream_cull_pipeline()
 
 				if (i >= min(SceneStreamCounts(h.counts).n[b.x * 2u], s.room)) return;
 
-				mat4 world = SceneStreamInputs(h.inputs).w[s.first + i];
-				float3 center = mat3(world) * s.bounds.xyz + world[3].xyz;
+				float4x4 world = SceneStreamInputs(h.inputs).w[s.first + i];
+				float3 center = mul(s.bounds.xyz, float3x3(world)) + world[3].xyz;
 				float radius = s.bounds.w * sqrt(max(dot(world[0].xyz, world[0].xyz), max(dot(world[1].xyz, world[1].xyz), dot(world[2].xyz, world[2].xyz))));
 				float3 to_camera = compute.camera_position - center;
 				bool inside = dot(to_camera, to_camera) <= radius * radius;
@@ -1086,7 +1086,7 @@ local function get_stream_cull_pipeline()
 
 				world[1][3] = 0.0;
 				world[2][3] = 0.0;
-				mat4 prev = world;
+				float4x4 prev = world;
 				prev[0][3] = -1.0;
 				uint at = place(SceneStreamParts(h.parts).p[s.first_part], view_area(radius_pixels), world, prev);
 
@@ -1310,16 +1310,16 @@ local function get_cluster_pipeline()
 end
 
 local STREAM_CLUSTER_GLSL = [[
-			struct WorldReadArray_t { mat4 w[]; }; typealias WorldReadArray = Ptr<WorldReadArray_t>;
+			struct WorldReadArray_t { float4x4 w[]; }; typealias WorldReadArray = Ptr<WorldReadArray_t>;
 
-			float stream_world_scale(mat4 world) {
+			float stream_world_scale(float4x4 world) {
 				return sqrt(max(dot(world[0].xyz, world[0].xyz), max(dot(world[1].xyz, world[1].xyz), dot(world[2].xyz, world[2].xyz))));
 			}
 
-			bool stream_cluster_in_cut(cluster_record c, mat3 basis, float3 origin, float scale) {
-				if (!cluster_lod_fine_enough(c.error * scale, basis * c.lod.xyz + origin, c.lod.w * scale)) return false;
+			bool stream_cluster_in_cut(cluster_record c, float3x3 basis, float3 origin, float scale) {
+				if (!cluster_lod_fine_enough(c.error * scale, mul(c.lod.xyz, basis) + origin, c.lod.w * scale)) return false;
 
-				return c.parent_error >= 1e29 || !cluster_lod_fine_enough(c.parent_error * scale, basis * c.parent.xyz + origin, c.parent.w * scale);
+				return c.parent_error >= 1e29 || !cluster_lod_fine_enough(c.parent_error * scale, mul(c.parent.xyz, basis) + origin, c.parent.w * scale);
 			}
 ]]
 local stream_cluster_pipeline
@@ -1367,14 +1367,14 @@ local function get_stream_cluster_pipeline()
 				uint2 range = SceneStreamPartClusters(h.part_clusters).c[entry.y];
 				uint group_id = SceneStreamParts(h.parts).p[entry.y];
 				group_record group = GroupArray(ARGS.group_table).g[group_id];
-				mat4 world = WorldReadArray(ARGS.worlds).w[entry.x];
-				mat3 basis = mat3(world);
+				float4x4 world = WorldReadArray(ARGS.worlds).w[entry.x];
+				float3x3 basis = float3x3(world);
 				float3 origin = world[3].xyz;
 				float scale = stream_world_scale(world);
 
 				for (uint k = workgroup_thread_id.x; k < range.y; k += ]] .. LOCAL_SIZE .. [[u) {
 					cluster_record c = ClusterArray(ARGS.clusters).c[range.x + k];
-					float3 center = basis * c.bounds.xyz + origin;
+					float3 center = mul(c.bounds.xyz, basis) + origin;
 					float radius = c.bounds.w * scale;
 
 					if (compute.culling_enabled != 0 && outside_view(center, radius)) continue;
@@ -1799,10 +1799,10 @@ draw.STREAM_GLSL = [[
 	struct SceneStreamPartClusters_t { uint2 c[]; }; typealias SceneStreamPartClusters = Ptr<SceneStreamPartClusters_t>;
 	struct SceneStreamClusterList_t { uint n; uint pad[3]; uint2 e[]; }; typealias SceneStreamClusterList = Ptr<SceneStreamClusterList_t>;
 	struct SceneStreamBlocks_t { uint2 b[]; }; typealias SceneStreamBlocks = Ptr<SceneStreamBlocks_t>;
-	struct SceneStreamInputs_t { mat4 w[]; }; typealias SceneStreamInputs = Ptr<SceneStreamInputs_t>;
+	struct SceneStreamInputs_t { float4x4 w[]; }; typealias SceneStreamInputs = Ptr<SceneStreamInputs_t>;
 	struct SceneStreamCounts_t { uint n[]; }; typealias SceneStreamCounts = Ptr<SceneStreamCounts_t>;
 
-	uint scene_stream_append(uint64_t streams, uint stream, uint list, mat4 world) {
+	uint scene_stream_append(uint64_t streams, uint stream, uint list, float4x4 world) {
 		scene_stream_header header = SceneStreamHeader(streams).h;
 		scene_stream_record s = SceneStreamRecords(header.records).s[stream];
 		uint slot = atomic_add(SceneStreamCounts(header.counts).n[stream * 2u + list], 1u);
@@ -2405,7 +2405,7 @@ local function get_ray_pipeline()
 
 				if (s.rows == 0xFFFFFFFFu || i >= min(SceneStreamCounts(h.counts).n[b.x * 2u + 1u], s.shadow_room)) return;
 
-				mat4 world = SceneStreamInputs(h.inputs).w[s.shadow_first + i];
+				float4x4 world = SceneStreamInputs(h.inputs).w[s.shadow_first + i];
 
 				if (distance(world[3].xyz, compute.camera_position) > compute.distance) return;
 
@@ -3044,9 +3044,9 @@ local SHADOW_ROW_GLSL = SHADOW_CULL_GLSL .. [[
 				return !(((last > 0u && (inst.flags & 512u) == 0u) || (inst.flags & 128u) != 0u) && !select_shadow_lod(inst.flags, level, last, inst.lod.x, inst.lod.y, ratio));
 			}
 
-			mat4 shadow_world(uint id, uint slot) {
+			float4x4 shadow_world(uint id, uint slot) {
 				tlas_instance t = TLASArray(ARGS.tlas).t[id];
-				return mat4(
+				return float4x4(
 					float4(t.m[0], t.m[4], t.m[8], 0.0),
 					float4(t.m[1], t.m[5], t.m[9], float(slot)),
 					float4(t.m[2], t.m[6], t.m[10], 0.0),
@@ -3194,8 +3194,8 @@ local function get_shadow_stream_pipeline()
 
 				if (i >= min(SceneStreamCounts(h.counts).n[b.x * 2u + 1u], s.shadow_room)) return;
 
-				mat4 world = SceneStreamInputs(h.inputs).w[s.shadow_first + i];
-				float3 center = mat3(world) * s.bounds.xyz + world[3].xyz;
+				float4x4 world = SceneStreamInputs(h.inputs).w[s.shadow_first + i];
+				float3 center = mul(s.bounds.xyz, float3x3(world)) + world[3].xyz;
 				float radius = s.bounds.w * sqrt(max(dot(world[0].xyz, world[0].xyz), max(dot(world[1].xyz, world[1].xyz), dot(world[2].xyz, world[2].xyz))));
 
 				if (compute.culling_enabled != 0) {
@@ -3256,8 +3256,8 @@ local function get_shadow_stream_cluster_pipeline()
 				uint2 entry = SceneStreamClusterList(compute.cluster_list).e[e];
 				uint2 range = SceneStreamPartClusters(h.part_clusters).c[entry.y];
 				uint group_id = SceneStreamParts(h.parts).p[entry.y];
-				mat4 world = WorldReadArray(ARGS.worlds).w[entry.x];
-				mat3 basis = mat3(world);
+				float4x4 world = WorldReadArray(ARGS.worlds).w[entry.x];
+				float3x3 basis = float3x3(world);
 				float3 origin = world[3].xyz;
 				float scale = stream_world_scale(world);
 
@@ -3265,7 +3265,7 @@ local function get_shadow_stream_cluster_pipeline()
 					cluster_record c = ClusterArray(ARGS.clusters).c[range.x + k];
 
 					if (!stream_cluster_in_cut(c, basis, origin, scale)) continue;
-					if (compute.culling_enabled != 0 && outside_shadow(basis * c.bounds.xyz + origin, c.bounds.w * scale)) continue;
+					if (compute.culling_enabled != 0 && outside_shadow(mul(c.bounds.xyz, basis) + origin, c.bounds.w * scale)) continue;
 
 					uint index = atomic_add(CountArray(ARGS.counts).n[0], 1u);
 

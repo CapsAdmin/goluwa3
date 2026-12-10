@@ -36,7 +36,7 @@ float3 lc_value_noise(float2 x, float seed) {
 }
 
 float terrain_height(float2 world) {
-	const mat2 m = mat2(0.825, -0.6, 0.6, 0.825);
+	const float2x2 m = float2x2(0.825, -0.6, 0.6, 0.825);
 	const float erosion = 2.5;
 	const float seed = 0.303586;
 	float2 p = (world + SEED_OFFSET) / 10000.0;
@@ -66,7 +66,7 @@ float terrain_height(float2 world) {
 		d += n.yz;
 		a += b * n.x / (1.0 + dot(d, d) * erosion);
 		b *= 0.5;
-		p = m * p * 2.0;
+		p = mul(p, m) * 2.0;
 		wavelength *= 0.5;
 	}
 

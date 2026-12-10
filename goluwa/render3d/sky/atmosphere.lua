@@ -565,7 +565,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#define ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX -1
 	#endif
 	#ifndef ATMOSPHERE_GROUND_MAP_MATRIX
-	#define ATMOSPHERE_GROUND_MAP_MATRIX mat4(float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0, 0.0, 0.0, 1.0))
+	#define ATMOSPHERE_GROUND_MAP_MATRIX float4x4(float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0, 0.0, 0.0, 1.0))
 	#endif
 	#ifndef ATMOSPHERE_FOG_RAY_STRENGTH
 	#define ATMOSPHERE_FOG_RAY_STRENGTH ]] .. string.format("%.6f\n", fog_ray_strength:Get()) .. [[
@@ -656,8 +656,8 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		if (ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX < 0 || rate <= 0.0) return 0.0;
 
 		float3 world = (float3(point.x, length(point) - PLANET_RADIUS, point.z) - float3(0.0, ]] .. string.format("%.9g", SEA_LEVEL_HEIGHT) .. [[, 0.0)) / ]] .. string.format("%.9g", CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[;
-		mat4 m = ATMOSPHERE_GROUND_MAP_MATRIX;
-		float4 light_space = m * float4(world, 1.0);
+		float4x4 m = ATMOSPHERE_GROUND_MAP_MATRIX;
+		float4 light_space = mul(float4(world, 1.0), m);
 		float3 coords = light_space.xyz / light_space.w;
 		coords.xy = coords.xy * 0.5 + 0.5;
 		float2 edge = abs(coords.xy - 0.5) * 2.0;

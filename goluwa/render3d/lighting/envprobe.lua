@@ -667,7 +667,7 @@ local fullscreen_direction_vertex = {
 		void main() {
 			float2 pos = positions[vertex_id];
 			clip_position = float4(pos, 1.0, 1.0);
-			float4 world_pos = vertex.inv_projection_view * float4(pos, 1.0, 1.0);
+			float4 world_pos = mul(float4(pos, 1.0, 1.0), vertex.inv_projection_view);
 			out_direction = world_pos.xyz / world_pos.w;
 		}
 	]],

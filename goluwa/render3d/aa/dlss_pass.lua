@@ -98,13 +98,13 @@ return RenderPass.RegisterPass{
 				}
 
 				float2 uv = (float2(pixel) + 0.5) / guide_data.render_size;
-				float4 view_position = guide_data.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
+				float4 view_position = mul(float4(uv * 2.0 - 1.0, depth, 1.0), guide_data.inv_projection);
 				float3 V = normalize(-view_position.xyz / view_position.w);
 				float3 N = gbuffer_normal(pixel);
 				float3 albedo = gbuffer_albedo(pixel);
 				float metallic = gbuffer_metallic(pixel);
 				float perceptual_roughness = sqrt(gbuffer_roughness(pixel));
-				float NoV = clamp(dot(mat3(guide_data.view) * N, V), 0.001, 1.0);
+				float NoV = clamp(dot(mul(N, float3x3(guide_data.view)), V), 0.001, 1.0);
 				float3 F0 = lerp(float3(0.04), albedo, metallic);
 				float2 env_brdf = sample_texture(TEXTURE(guide_data.brdf_lut_tex), float2(NoV, perceptual_roughness)).rg;
 				float3 specular = (F0 * env_brdf.x + float3(F90(F0)) * env_brdf.y) * GGXEnergyCompensation(F0, env_brdf);
@@ -117,8 +117,8 @@ return RenderPass.RegisterPass{
 
 				float3 view_position_3d = view_position.xyz / view_position.w;
 				float view_distance = length(view_position_3d);
-				float3 image_position = (guide_data.inv_view * float4(view_position_3d / view_distance * (view_distance + hit_distance), 1.0)).xyz;
-				float4 previous_clip = guide_data.prev_projection * (guide_data.prev_view * float4(image_position, 1.0));
+				float3 image_position = (mul(float4(view_position_3d / view_distance * (view_distance + hit_distance), 1.0), guide_data.inv_view)).xyz;
+				float4 previous_clip = mul((mul(float4(image_position, 1.0), guide_data.prev_view)), guide_data.prev_projection);
 				set_specular_motion(uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5));
 			}
 		]],

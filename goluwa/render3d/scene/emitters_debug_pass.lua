@@ -75,8 +75,8 @@ return RenderPass.RegisterPass{
 			void main() {
 				if (!pass_init()) return;
 				float2 ndc = in_uv * 2.0 - 1.0;
-				float4 target = debug_data.inv_projection * float4(ndc, 0.0, 1.0);
-				float3 dir = normalize(mat3(debug_data.inv_view) * (target.xyz / -target.z));
+				float4 target = mul(float4(ndc, 0.0, 1.0), debug_data.inv_projection);
+				float3 dir = normalize(mul((target.xyz / -target.z), float3x3(debug_data.inv_view)));
 				float3 origin = debug_data.camera_position.xyz;
 				float t;
 				uint instance;

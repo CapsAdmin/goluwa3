@@ -68,7 +68,7 @@ local FI_GLSL = [[
 	}
 
 	float view_depth(float device_depth) {
-		float4 p = fi.inv_projection * float4(0.0, 0.0, device_depth, 1.0);
+		float4 p = mul(float4(0.0, 0.0, device_depth, 1.0), fi.inv_projection);
 		return min(-p.z / p.w, 1e6);
 	}
 
@@ -334,7 +334,7 @@ local DILATE_SHADER = [[
 		if (nearest > 0.0 && fi.velocity_tex != -1) {
 			mv = -fetch_texel(TEXTURE(fi.velocity_tex), nearest_pixel, 0).xy;
 		} else {
-			float4 prev_clip = fi.reproject * float4(uv * 2.0 - 1.0, nearest, 1.0);
+			float4 prev_clip = mul(float4(uv * 2.0 - 1.0, nearest, 1.0), fi.reproject);
 			mv = (prev_clip.xy / prev_clip.w * 0.5 + 0.5) - uv;
 		}
 

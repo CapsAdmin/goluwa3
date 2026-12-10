@@ -249,8 +249,8 @@ function model_pipeline.GetVertexBindings()
 	}
 end
 
-local INSTANCE_WORLD_EXPR = "mat4(in_instance_world_row_0, in_instance_world_row_1, in_instance_world_row_2, in_instance_world_row_3)"
-local INSTANCE_PREV_WORLD_EXPR = "mat4(in_instance_prev_world_row_0, in_instance_prev_world_row_1, in_instance_prev_world_row_2, in_instance_prev_world_row_3)"
+local INSTANCE_WORLD_EXPR = "float4x4(in_instance_world_row_0, in_instance_world_row_1, in_instance_world_row_2, in_instance_world_row_3)"
+local INSTANCE_PREV_WORLD_EXPR = "float4x4(in_instance_prev_world_row_0, in_instance_prev_world_row_1, in_instance_prev_world_row_2, in_instance_prev_world_row_3)"
 
 local function build_vertex_shader(options, world_expr, prev_world_expr, main_prologue)
 	local lines = {}
@@ -269,7 +269,7 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 
 	if main_prologue then lines[#lines + 1] = main_prologue end
 
-	lines[#lines + 1] = "\tmat4 world = " .. world_expr .. ";"
+	lines[#lines + 1] = "\tfloat4x4 world = " .. world_expr .. ";"
 
 	if options.lod_fade then
 		lines[#lines + 1] = "\tout_lod_fade = world[0][3];"
@@ -294,10 +294,10 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 	lines[#lines + 1] = "\tfloat4 vertex_color = in_vertex_color;"
 	lines[#lines + 1] = [[
 	float3 local_position = in_position;
-	mat3 world_matrix3 = mat3(world);
-	mat3 inv_world_matrix3 = inverse(world_matrix3);
-	float3 world_normal = normalize(transpose(inv_world_matrix3) * in_normal);
-	float3 world_tangent = normalize(world_matrix3 * in_tangent.xyz);]]
+	float3x3 world_matrix3 = float3x3(world);
+	float3x3 inv_world_matrix3 = matrix_inverse(world_matrix3);
+	float3 world_normal = normalize(mul(in_normal, transpose(inv_world_matrix3)));
+	float3 world_tangent = normalize(mul(in_tangent.xyz, world_matrix3));]]
 
 	if options.enable_vertex_animation ~= false then
 		lines[#lines + 1] = "\tDeformation deformed = deform(in_position, in_normal, uint(vertex_id), " .. (
@@ -307,17 +307,17 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 			) .. ");"
 		lines[#lines + 1] = [[
 	float3 world_position = deformed.position;
-	local_position += inv_world_matrix3 * deformed.offset;
+	local_position += mul(deformed.offset, inv_world_matrix3);
 	world_normal = normalize(lerp(world_normal, float3(0.0, 1.0, 0.0), deformed.snow));]]
 
 		if options.velocity then
 			lines[#lines + 1] = "\tfloat3 prev_world_position = deformed.previous_position;"
 		end
 	else
-		lines[#lines + 1] = "\tfloat3 world_position = (world * float4(local_position, 1.0)).xyz;"
+		lines[#lines + 1] = "\tfloat3 world_position = mul(float4(local_position, 1.0), world).xyz;"
 
 		if options.velocity then
-			lines[#lines + 1] = "\tfloat3 prev_world_position = (" .. prev_world_expr .. " * float4(in_position, 1.0)).xyz;"
+			lines[#lines + 1] = "\tfloat3 prev_world_position = mul(float4(in_position, 1.0), " .. prev_world_expr .. ").xyz;"
 		end
 	end
 
@@ -332,10 +332,10 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 
 	if options.camera_block_name then
 		lines[#lines + 1] = (
-			"\tclip_position = %s.projection * %s.view * float4(world_position, 1.0);"
+			"\tclip_position = mul(float4(world_position, 1.0), mul(%s.view, %s.projection));"
 		):format(options.camera_block_name, options.camera_block_name)
 	else
-		lines[#lines + 1] = "\tclip_position = vertex.projection_view_world * float4(local_position, 1.0);"
+		lines[#lines + 1] = "\tclip_position = mul(float4(local_position, 1.0), vertex.projection_view_world);"
 	end
 
 	lines[#lines + 1] = "\tout_position = world_position;"
@@ -842,7 +842,7 @@ do
 			CustomDeclarations = model_pipeline.BuildPBRBatchRecordGlsl() .. [[
 struct PBRBatchVertexData_t { float v[]; }; typealias PBRBatchVertexData = Ptr<PBRBatchVertexData_t>;
 ]] .. vertex_layout.BuildGlslAccessors("pbr_vertex", "PBRBatchVertexData") .. [[
-struct PBRBatchInstanceData_t { mat4 worlds[]; }; typealias PBRBatchInstanceData = Ptr<PBRBatchInstanceData_t>;
+struct PBRBatchInstanceData_t { float4x4 worlds[]; }; typealias PBRBatchInstanceData = Ptr<PBRBatchInstanceData_t>;
 struct PBRDrawGroupData_t { uint g[]; }; typealias PBRDrawGroupData = Ptr<PBRDrawGroupData_t>;
 struct PBRBatchThicknessData_t { float t[]; }; typealias PBRBatchThicknessData = Ptr<PBRBatchThicknessData_t>;
 [vk::location(]] .. batch_location .. [[)] nointerpolation out uint out_batch;
@@ -858,8 +858,8 @@ struct PBRBatchThicknessData_t { float t[]; }; typealias PBRBatchThicknessData =
 [vk::location(]] .. (
 					batch_location + 4
 				) .. [[)] nointerpolation out uint out_vertex;
-static mat4 multi_draw_instance_world;
-static mat4 multi_draw_instance_prev_world;
+static float4x4 multi_draw_instance_world;
+static float4x4 multi_draw_instance_prev_world;
 static PBRBatch_vertex_animation vertex_animation;
 
 ]],
@@ -1286,7 +1286,7 @@ function model_pipeline.BuildSurfaceSamplingGlsl()
 
 				float3 n = decode_normal_texture(sample_texture(TEXTURE(model.NormalTexture), uv));
 
-				return normalize(mat3(t, b, normal) * float3(n.xy * model.NormalMapMultiplier, n.z));
+				return normalize(mul(float3(n.xy * model.NormalMapMultiplier, n.z), float3x3(t, b, normal)));
 			}
 
 			float3 get_surface_emissive(float3 albedo) {
@@ -1647,10 +1647,10 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return smoothstep(0.3, 0.7, noise);
 			}
 
-			static const mat2 TERRAIN_TILING_TURN = mat2(0.8, 0.6, -0.6, 0.8);
+			static const float2x2 TERRAIN_TILING_TURN = float2x2(0.8, 0.6, -0.6, 0.8);
 
 			float2 terrain_tiling_variant(float2 uv) {
-				return TERRAIN_TILING_TURN * uv * 1.13 + float2(0.37, 0.71);
+				return mul(uv, TERRAIN_TILING_TURN) * 1.13 + float2(0.37, 0.71);
 			}
 
 			float4 sample_terrain_layer_texel(int tex, float2 uv, float anti_tiling) {
@@ -1670,7 +1670,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				if (anti_tiling > 0.0) {
 					float4 t2 = sample_texture(TEXTURE(tex), terrain_tiling_variant(uv));
 					float3 tn2 = t2.xyz * 2.0 - 1.0;
-					tn2.xy = tn2.xy * TERRAIN_TILING_TURN;
+					tn2.xy = mul(TERRAIN_TILING_TURN, tn2.xy);
 					float m = terrain_tiling_mask(uv) * anti_tiling;
 					tn = lerp(tn, tn2, m);
 				}
@@ -2183,7 +2183,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return N;
 			}
 
-			mat3 get_tbn() {
+			float3x3 get_tbn() {
 				float3 normal = normalize(in_normal);
 				float3 tangent = normalize(in_tangent.xyz);
 				float3 bitangent = cross(normal, tangent) * sign(in_tangent.w);
@@ -2194,7 +2194,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 					normal = get_back_normal(normal);
 				}
 
-				return mat3(tangent, bitangent, normal);
+				return float3x3(tangent, bitangent, normal);
 			}
 
 			float3 get_height_normal_tangent(float2 uv) {
@@ -2257,11 +2257,11 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return normalize(N);
 			}
 
-			float3 get_combined_normal(float2 uv, mat3 tbn) {
-				return normalize(tbn * get_normal_map(uv));
+			float3 get_combined_normal(float2 uv, float3x3 tbn) {
+				return normalize(mul(get_normal_map(uv), tbn));
 			}
 
-			float3 get_normal(float2 uv, mat3 tbn) {
+			float3 get_normal(float2 uv, float3x3 tbn) {
 				float3 N = get_combined_normal(uv, tbn);
 
 				if (has_terrain_layers()) {

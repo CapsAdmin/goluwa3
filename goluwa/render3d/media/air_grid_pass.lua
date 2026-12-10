@@ -41,8 +41,8 @@ return RenderPass.RegisterPass{
 				if (!pass_init()) return;
 				float2 uv = pass_coord / debug_data.render_size;
 				float4 clip_pos = float4(uv * 2.0 - 1.0, 0.0, 1.0);
-				float4 view_pos = debug_data.inv_projection * clip_pos;
-				float3 dir = normalize(mat3(debug_data.inv_view) * (view_pos.xyz / view_pos.w));
+				float4 view_pos = mul(clip_pos, debug_data.inv_projection);
+				float3 dir = normalize(mul((view_pos.xyz / view_pos.w), float3x3(debug_data.inv_view)));
 				float3 origin = debug_data.camera_position;
 				float3 shown = float3(0.02, 0.02, 0.03) + max(dir.y, 0.0) * float3(0.05, 0.07, 0.1);
 				float unknown = 0.0;
