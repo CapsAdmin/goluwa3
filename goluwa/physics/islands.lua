@@ -211,6 +211,8 @@ local function destroy_island(island)
 	end
 
 	island.body_set = {}
+	list.remove_value(awake_islands, island)
+	list.remove_value(pending_islands, island)
 	local pos = island_pos[island]
 
 	if pos then
@@ -772,11 +774,10 @@ function islands.UpdateSimulationIslands(bodies, candidate_pairs, constraints, s
 		local link = prev_pair_links[key]
 
 		if curr_links[key] == nil then
-			local island
+			-- a removed body has left its island already, the pair is then in the island of the other body
+			local island = is_dynamic_body(link.a) and body_island[link.a] or nil
 
-			if is_dynamic_body(link.a) then
-				island = body_island[link.a]
-			elseif is_dynamic_body(link.b) then
+			if not island and is_dynamic_body(link.b) then
 				island = body_island[link.b]
 			end
 
