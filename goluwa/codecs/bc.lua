@@ -142,9 +142,89 @@ local function decode_single_channel(src, dst, x0, y0, width, height, channel)
 	end
 end
 
--- only mode 6 (one subset, 7 bit rgba endpoints with a p bit each, 4 bit indices) is decoded
+local bc7_index_weights = {
+	[2] = {[0] = 0, 21, 43, 64},
+	[3] = {[0] = 0, 9, 18, 27, 37, 46, 55, 64},
+}
+
+local function expand_bits(value, bits)
+	return bit.bor(bit.lshift(value, 8 - bits), bit.rshift(value, 2 * bits - 8))
+end
+
+-- modes 4 and 5: rgb and alpha endpoints with separate indices, the rotation swaps one channel with alpha
+local function decode_bc7_separate_alpha_block(src, dst, x0, y0, width, height, mode)
+	local rotation, index_mode, position
+
+	if mode == 5 then
+		rotation, index_mode, position = get_bits(src, 6, 2), 0, 8
+	else
+		rotation, index_mode, position = get_bits(src, 5, 2), get_bits(src, 7, 1), 8
+	end
+
+	local color_bits = mode == 5 and 7 or 5
+	local alpha_bits = mode == 5 and 8 or 6
+	local endpoints = {}
+
+	for channel = 0, 2 do
+		endpoints[channel] = {
+			expand_bits(get_bits(src, position, color_bits), color_bits),
+			expand_bits(get_bits(src, position + color_bits, color_bits), color_bits),
+		}
+		position = position + color_bits * 2
+	end
+
+	endpoints[3] = {
+		expand_bits(get_bits(src, position, alpha_bits), alpha_bits),
+		expand_bits(get_bits(src, position + alpha_bits, alpha_bits), alpha_bits),
+	}
+	position = position + alpha_bits * 2
+	local first_bits = 2
+	local second_bits = mode == 5 and 2 or 3
+	local first_position = position
+	local second_position = position + first_bits * 16 - 1
+	local color_from_first = mode == 5 or index_mode == 0
+	local texel = {}
+
+	for i = 0, 15 do
+		local first_count = i == 0 and first_bits - 1 or first_bits
+		local second_count = i == 0 and second_bits - 1 or second_bits
+		local first_weight = bc7_index_weights[first_bits][get_bits(src, first_position, first_count)]
+		local second_weight = bc7_index_weights[second_bits][get_bits(src, second_position, second_count)]
+		first_position = first_position + first_count
+		second_position = second_position + second_count
+		local color_weight = color_from_first and first_weight or second_weight
+		local alpha_weight = color_from_first and second_weight or first_weight
+		local x, y = x0 + i % 4, y0 + math.floor(i / 4)
+
+		if x < width and y < height then
+			for channel = 0, 3 do
+				local weight = channel == 3 and alpha_weight or color_weight
+				texel[channel] = math.floor(((64 - weight) * endpoints[channel][1] + weight * endpoints[channel][2] + 32) / 64)
+			end
+
+			if rotation ~= 0 then
+				texel[3], texel[rotation - 1] = texel[rotation - 1], texel[3]
+			end
+
+			local o = (y * width + x) * 4
+
+			for channel = 0, 3 do
+				dst[o + channel] = texel[channel]
+			end
+		end
+	end
+end
+
+-- only modes 4, 5 (separate rgb and alpha indices) and 6 (one subset, 7 bit rgba endpoints with a p bit each, 4 bit
+-- indices) are decoded
 local function decode_bc7_block(src, dst, x0, y0, width, height)
-	assert(bit.band(src[0], 0x7F) == 0x40, "only bc7 mode 6 is decoded")
+	if bit.band(src[0], 0x3F) == 0x20 then
+		return decode_bc7_separate_alpha_block(src, dst, x0, y0, width, height, 5)
+	elseif bit.band(src[0], 0x1F) == 0x10 then
+		return decode_bc7_separate_alpha_block(src, dst, x0, y0, width, height, 4)
+	end
+
+	assert(bit.band(src[0], 0x7F) == 0x40, "only bc7 modes 4, 5 and 6 are decoded")
 	local endpoints = {}
 	local position = 7
 
@@ -179,7 +259,7 @@ end
 
 bc.BlockSize = {bc1 = 8, bc2 = 16, bc3 = 16, bc4 = 8, bc5 = 16, bc7 = 16}
 
--- format is "bc1" to "bc5" or "bc7" (mode 6 only); src points at the blocks of one mip; returns tightly packed
+-- format is "bc1" to "bc5" or "bc7" (modes 4, 5 and 6 only); src points at the blocks of one mip; returns tightly packed
 -- r8g8b8a8 (bc4 fills red, bc5 red and green, the other channels are left zero)
 function bc.Decode(format, src, width, height)
 	local block_size = assert(bc.BlockSize[format], format)

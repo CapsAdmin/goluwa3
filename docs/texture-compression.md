@@ -12,7 +12,7 @@
 
 ## How it works
 
-One compute invocation per block fits endpoints and writes the block into a storage buffer that is read back. bc4/bc5 use min/max endpoints refined by least squares. bc7 is mode 6 only (one subset, 7 bit rgba endpoints with a p bit each, 4 bit indices): principal axis, least squares refinement, p bit chosen by error, anchor index kept below 8 by swapping endpoints. Blocks of two colours that do not lie on one line are where the multi subset modes would help; if they are ever added, the partition tables can be read off the gpu's own decoder.
+One compute invocation per block fits endpoints and writes the block into a storage buffer that is read back. bc4/bc5 use min/max endpoints refined by least squares. bc7 tries mode 6 (one subset, 7 bit rgba endpoints with a p bit each, 4 bit indices) and modes 5 and 4 (rgb endpoints and a separately indexed alpha, with every rotation, so any one channel can vary independently of the other three) per block and keeps the one with the least error: principal axis, least squares refinement, p bit chosen by error, anchor indices kept in the lower half by swapping endpoints. Blocks of two colours that do not lie on one line are where the multi subset modes would help; if they are ever added, the partition tables can be read off the gpu's own decoder.
 
 ## Rules
 
@@ -24,4 +24,4 @@ One compute invocation per block fits endpoints and writes the block into a stor
 
 ## Verifying
 
-`goluwa/codecs/bc.lua` decodes bc4, bc5 and bc7 mode 6 on the cpu. `test/tests/render/texture_compress.lua` uploads the encoded dds as a real texture and compares the gpu's block decoder with the cpu decode, so the bit packing is checked against the hardware, not only against our own decoder. Measure quality as psnr against the source.
+`goluwa/codecs/bc.lua` decodes bc4, bc5 and bc7 modes 4, 5 and 6 on the cpu. `test/tests/render/texture_compress.lua` uploads the encoded dds as a real texture and compares the gpu's block decoder with the cpu decode, so the bit packing is checked against the hardware, not only against our own decoder. Measure quality as psnr against the source.

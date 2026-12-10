@@ -173,6 +173,38 @@ T.Test3D("texture_compress blocks decode the same on the gpu as on the cpu", fun
 	end
 end)
 
+T.Test3D("texture_compress bc7 keeps a channel that varies independently of the others", function()
+	local width, height = 32, 32
+	local pixels = ffi.new("uint8_t[?]", width * height * 4)
+
+	for y = 0, height - 1 do
+		for x = 0, width - 1 do
+			local o = (y * width + x) * 4
+			pixels[o], pixels[o + 1], pixels[o + 2], pixels[o + 3] = 127, 20 + x * 7, 127, (y % 8) * 30
+		end
+	end
+
+	local file = texture_compress.Compress{
+		pixels = pixels,
+		width = width,
+		height = height,
+		format = "bc7",
+		kind = "linear",
+		mips = false,
+	}
+	local cpu = decode_level(file, "bc7", 1)
+	local gpu = decode_on_gpu(file)
+	local worst = 0
+
+	for i = 0, width * height * 4 - 1 do
+		worst = math.max(worst, math.abs(cpu[i] - gpu[i]))
+	end
+
+	T(worst <= 1)["=="](true)
+	T(psnr(cpu, pixels, width * height, {1}) > 36)["=="](true)
+	T(psnr(cpu, pixels, width * height, {3}) > 36)["=="](true)
+end)
+
 T.Test3D("texture_compress recompress keeps a texture, edits it and blends sources on the gpu", function()
 	local width, height = 64, 64
 	local pixels = make_image(width, height)

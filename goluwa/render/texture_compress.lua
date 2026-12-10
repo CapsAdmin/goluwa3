@@ -193,22 +193,12 @@ local bc7_code = [[
 		return best;
 	}
 
-	void main() {
-		uint id = thread_id.x;
-		uint blocks_x = params[2];
-		uint blocks_y = params[3];
-
-		if (id >= blocks_x * blocks_y) return;
-
-		uint bx = id % blocks_x;
-		uint by = id / blocks_x;
-		float4 px[16];
+	uint4 encode_mode6(float4 px[16], out float total_error) {
 		float4 mean = float4(0.0);
 		float4 low = float4(1.0);
 		float4 high = float4(0.0);
 
-		for (uint i = 0u; i < 16u; i++) {
-			px[i] = load_texel(bx, by, i);
+		for (int i = 0; i < 16; i++) {
 			mean += px[i];
 			low = min(low, px[i]);
 			high = max(high, px[i]);
@@ -290,6 +280,7 @@ local bc7_code = [[
 		uint pbit1;
 		float4 r0 = quantize_endpoint(e0, q0, pbit0);
 		float4 r1 = quantize_endpoint(e1, q1, pbit1);
+		total_error = 0.0;
 
 		for (int i = 0; i < 16; i++) {
 			float4 target = px[i] * 255.0;
@@ -307,6 +298,7 @@ local bc7_code = [[
 			}
 
 			indices[i] = best;
+			total_error += best_error;
 		}
 
 		if (indices[0] >= 8u) {
@@ -338,6 +330,279 @@ local bc7_code = [[
 			uint count = i == 0 ? 3u : 4u;
 			put_bits(block, position, indices[i], count);
 			position += count;
+		}
+
+		return block;
+	}
+
+	static const uint weights2[4] = uint[4](0u, 21u, 43u, 64u);
+	static const uint weights3[8] = uint[8](0u, 9u, 18u, 27u, 37u, 46u, 55u, 64u);
+
+	uint index_weight(uint bits, uint k) {
+		return bits == 2u ? weights2[k] : weights3[k];
+	}
+
+	float4 rotate_channels(float4 c, uint rotation) {
+		if (rotation == 1u) return c.agbr;
+		if (rotation == 2u) return c.rabg;
+		if (rotation == 3u) return c.rgab;
+		return c;
+	}
+
+	// modes 4 and 5: rgb and alpha endpoints with their own indices, the rotation swaps one channel into alpha.
+	// mode 5 has 7 bit rgb, 8 bit alpha and 2 bit indices for both, mode 4 has 5 bit rgb, 6 bit alpha and 2 bit
+	// indices for one of them and 3 bit for the other (index_mode 1 gives rgb the 3 bit ones)
+	uint4 encode_separate_alpha(float4 source_px[16], uint mode, uint rotation, uint index_mode, out float total_error) {
+		uint color_bits = mode == 5u ? 7u : 5u;
+		uint alpha_bits = mode == 5u ? 8u : 6u;
+		uint color_index_bits = mode == 4u && index_mode == 1u ? 3u : 2u;
+		uint alpha_index_bits = mode == 4u && index_mode == 0u ? 3u : 2u;
+		uint color_levels = 1u << color_index_bits;
+		uint alpha_levels = 1u << alpha_index_bits;
+		float3 color[16];
+		float alpha[16];
+		float3 mean = float3(0.0);
+		float3 low = float3(1.0);
+		float3 high = float3(0.0);
+		float alpha_low = 1.0;
+		float alpha_high = 0.0;
+
+		for (int i = 0; i < 16; i++) {
+			float4 p = rotate_channels(source_px[i], rotation);
+			color[i] = p.rgb;
+			alpha[i] = p.a;
+			mean += p.rgb;
+			low = min(low, p.rgb);
+			high = max(high, p.rgb);
+			alpha_low = min(alpha_low, p.a);
+			alpha_high = max(alpha_high, p.a);
+		}
+
+		mean /= 16.0;
+		mat3 covariance = mat3(0.0);
+
+		for (int i = 0; i < 16; i++) {
+			float3 d = color[i] - mean;
+			covariance += mat3(d * d.x, d * d.y, d * d.z);
+		}
+
+		float3 axis = high - low;
+		axis = dot(axis, axis) > 1e-12 ? normalize(axis) : float3(1.0, 0.0, 0.0);
+
+		for (int i = 0; i < 4; i++) {
+			float3 next = covariance * axis;
+			axis = dot(next, next) > 1e-12 ? normalize(next) : axis;
+		}
+
+		float t_low = 1e9;
+		float t_high = -1e9;
+
+		for (int i = 0; i < 16; i++) {
+			float t = dot(color[i] - mean, axis);
+			t_low = min(t_low, t);
+			t_high = max(t_high, t);
+		}
+
+		float3 e0 = clamp(mean + axis * t_low, 0.0, 1.0);
+		float3 e1 = clamp(mean + axis * t_high, 0.0, 1.0);
+		float ea0 = alpha_low;
+		float ea1 = alpha_high;
+
+		for (int iteration = 0; iteration < 4; iteration++) {
+			float a00 = 0.0;
+			float a01 = 0.0;
+			float a11 = 0.0;
+			float3 b0 = float3(0.0);
+			float3 b1 = float3(0.0);
+			float alpha_a00 = 0.0;
+			float alpha_a01 = 0.0;
+			float alpha_a11 = 0.0;
+			float alpha_b0 = 0.0;
+			float alpha_b1 = 0.0;
+
+			for (int i = 0; i < 16; i++) {
+				uint best = 0u;
+				float best_error = 1e9;
+
+				for (uint k = 0u; k < color_levels; k++) {
+					float3 diff = interpolate(float4(e0 * 255.0, 0.0), float4(e1 * 255.0, 0.0), index_weight(color_index_bits, k)).rgb - color[i] * 255.0;
+					float error = dot(diff, diff);
+
+					if (error < best_error) {
+						best_error = error;
+						best = k;
+					}
+				}
+
+				uint best_alpha = 0u;
+				float best_alpha_error = 1e9;
+
+				for (uint k = 0u; k < alpha_levels; k++) {
+					float alpha_diff = interpolate(float4(ea0 * 255.0), float4(ea1 * 255.0), index_weight(alpha_index_bits, k)).x - alpha[i] * 255.0;
+
+					if (alpha_diff * alpha_diff < best_alpha_error) {
+						best_alpha_error = alpha_diff * alpha_diff;
+						best_alpha = k;
+					}
+				}
+
+				float t = float(index_weight(color_index_bits, best)) / 64.0;
+				a00 += (1.0 - t) * (1.0 - t);
+				a01 += t * (1.0 - t);
+				a11 += t * t;
+				b0 += (1.0 - t) * color[i];
+				b1 += t * color[i];
+				float ta = float(index_weight(alpha_index_bits, best_alpha)) / 64.0;
+				alpha_a00 += (1.0 - ta) * (1.0 - ta);
+				alpha_a01 += ta * (1.0 - ta);
+				alpha_a11 += ta * ta;
+				alpha_b0 += (1.0 - ta) * alpha[i];
+				alpha_b1 += ta * alpha[i];
+			}
+
+			float det = a00 * a11 - a01 * a01;
+
+			if (abs(det) >= 1e-6) {
+				e0 = clamp((a11 * b0 - a01 * b1) / det, 0.0, 1.0);
+				e1 = clamp((a00 * b1 - a01 * b0) / det, 0.0, 1.0);
+			}
+
+			float alpha_det = alpha_a00 * alpha_a11 - alpha_a01 * alpha_a01;
+
+			if (abs(alpha_det) >= 1e-6) {
+				ea0 = clamp((alpha_a11 * alpha_b0 - alpha_a01 * alpha_b1) / alpha_det, 0.0, 1.0);
+				ea1 = clamp((alpha_a00 * alpha_b1 - alpha_a01 * alpha_b0) / alpha_det, 0.0, 1.0);
+			}
+		}
+
+		float color_max = float((1u << color_bits) - 1u);
+		float alpha_max = float((1u << alpha_bits) - 1u);
+		uint3 q0 = uint3(floor(e0 * color_max + 0.5));
+		uint3 q1 = uint3(floor(e1 * color_max + 0.5));
+		uint qa0 = uint(floor(ea0 * alpha_max + 0.5));
+		uint qa1 = uint(floor(ea1 * alpha_max + 0.5));
+		float4 r0 = float4(
+			float3((q0 << (8u - color_bits)) | (q0 >> (2u * color_bits - 8u))),
+			float((qa0 << (8u - alpha_bits)) | (qa0 >> (2u * alpha_bits - 8u)))
+		);
+		float4 r1 = float4(
+			float3((q1 << (8u - color_bits)) | (q1 >> (2u * color_bits - 8u))),
+			float((qa1 << (8u - alpha_bits)) | (qa1 >> (2u * alpha_bits - 8u)))
+		);
+		uint indices[16];
+		uint alpha_indices[16];
+		total_error = 0.0;
+
+		for (int i = 0; i < 16; i++) {
+			uint best = 0u;
+			float best_error = 1e9;
+
+			for (uint k = 0u; k < color_levels; k++) {
+				float3 diff = interpolate(r0, r1, index_weight(color_index_bits, k)).rgb - color[i] * 255.0;
+				float error = dot(diff, diff);
+
+				if (error < best_error) {
+					best_error = error;
+					best = k;
+				}
+			}
+
+			uint best_alpha = 0u;
+			float best_alpha_error = 1e9;
+
+			for (uint k = 0u; k < alpha_levels; k++) {
+				float alpha_diff = interpolate(r0, r1, index_weight(alpha_index_bits, k)).a - alpha[i] * 255.0;
+
+				if (alpha_diff * alpha_diff < best_alpha_error) {
+					best_alpha_error = alpha_diff * alpha_diff;
+					best_alpha = k;
+				}
+			}
+
+			indices[i] = best;
+			alpha_indices[i] = best_alpha;
+			total_error += best_error + best_alpha_error;
+		}
+
+		if (indices[0] >= color_levels / 2u) {
+			uint3 swap_q = q0;
+			q0 = q1;
+			q1 = swap_q;
+
+			for (int i = 0; i < 16; i++) indices[i] = color_levels - 1u - indices[i];
+		}
+
+		if (alpha_indices[0] >= alpha_levels / 2u) {
+			uint swap_qa = qa0;
+			qa0 = qa1;
+			qa1 = swap_qa;
+
+			for (int i = 0; i < 16; i++) alpha_indices[i] = alpha_levels - 1u - alpha_indices[i];
+		}
+
+		uint4 block = uint4(0u);
+		uint position;
+
+		if (mode == 5u) {
+			put_bits(block, 0u, 0x20u, 6u);
+			put_bits(block, 6u, rotation, 2u);
+		} else {
+			put_bits(block, 0u, 0x10u, 5u);
+			put_bits(block, 5u, rotation, 2u);
+			put_bits(block, 7u, index_mode, 1u);
+		}
+
+		position = 8u;
+
+		for (int channel = 0; channel < 3; channel++) {
+			put_bits(block, position, q0[channel], color_bits);
+			put_bits(block, position + color_bits, q1[channel], color_bits);
+			position += color_bits * 2u;
+		}
+
+		put_bits(block, position, qa0, alpha_bits);
+		put_bits(block, position + alpha_bits, qa1, alpha_bits);
+		position += alpha_bits * 2u;
+		bool alpha_first = mode == 4u && index_mode == 1u;
+
+		for (int set = 0; set < 2; set++) {
+			bool is_alpha = (set == 0) == alpha_first;
+			uint bits = is_alpha ? alpha_index_bits : color_index_bits;
+
+			for (int i = 0; i < 16; i++) {
+				uint count = i == 0 ? bits - 1u : bits;
+				put_bits(block, position, is_alpha ? alpha_indices[i] : indices[i], count);
+				position += count;
+			}
+		}
+
+		return block;
+	}
+
+	void main() {
+		uint id = thread_id.x;
+		uint blocks_x = params[2];
+		uint blocks_y = params[3];
+
+		if (id >= blocks_x * blocks_y) return;
+
+		uint bx = id % blocks_x;
+		uint by = id / blocks_x;
+		float4 px[16];
+
+		for (uint i = 0u; i < 16u; i++) px[i] = load_texel(bx, by, i);
+
+		float best_error;
+		uint4 block = encode_mode6(px, best_error);
+
+		for (uint candidate_index = 0u; candidate_index < 12u; candidate_index++) {
+			float error;
+			uint4 candidate = encode_separate_alpha(px, candidate_index < 4u ? 5u : 4u, candidate_index & 3u, candidate_index >= 8u ? 1u : 0u, error);
+
+			if (error < best_error) {
+				best_error = error;
+				block = candidate;
+			}
 		}
 
 		dest[id * 4u] = block.x;
