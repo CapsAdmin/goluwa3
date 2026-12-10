@@ -39,9 +39,9 @@ T.Test3D("Graphics render multiple outputs", function()
 				type = "fragment",
 				code = [[
 					import glsl;
-					layout(location = 0) out float4 out1;
-					layout(location = 1) out float4 out2;
-					layout(location = 2) out float4 out3;
+					[vk::location(0)] out float4 out1;
+					[vk::location(1)] out float4 out2;
+					[vk::location(2)] out float4 out3;
 					void main() {
 						out1 = float4(1.0, 0.0, 0.0, 1.0);
 						out2 = float4(0.0, 1.0, 0.0, 1.0);

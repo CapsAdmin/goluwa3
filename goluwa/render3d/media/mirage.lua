@@ -99,7 +99,7 @@ function mirage.GetGLSL(block_name)
 		}
 
 		float mirage_noise(float3 p) {
-			return (value_noise3(mod(p, 4096.0)) - 0.5) / 0.185;
+			return (value_noise3(floored_mod(p, 4096.0)) - 0.5) / 0.185;
 		}
 
 		float3 mirage_drift(float rise) {

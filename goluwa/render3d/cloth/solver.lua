@@ -268,7 +268,7 @@ local function get_pipeline()
 			}
 
 			float3 get_target(ClothJob job, ClothParticle particle, uint i, float blend) {
-				if (job.targets == uint2(0u)) return particle.rest;
+				if (all(job.targets == uint2(0u))) return particle.rest;
 
 				ClothFloats targets = ClothFloats(packUint2x32(job.targets));
 				return lerp(load_vec3(targets, i), load_vec3(targets, job.particle_count + i), blend);
@@ -436,7 +436,7 @@ local function get_pipeline()
 					wind[j] = get_wind(job, x, job.wind_time);
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				float h = job.substep;
 				float inverse_h2 = 1.0 / (h * h);
 
@@ -472,7 +472,7 @@ local function get_pipeline()
 						acceleration[j] = job.gravity * particle.gravity + force;
 					}
 
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 
 					for (int j = 0; j < PER_THREAD; j++) {
 						uint i = tid + uint(j) * LOCAL_SIZE;
@@ -497,7 +497,7 @@ local function get_pipeline()
 						set_position(i, next);
 					}
 
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 
 					for (uint iteration = 0u; iteration < job.iterations; iteration++) {
 						if (job.collider_count > 0u) {
@@ -513,7 +513,7 @@ local function get_pipeline()
 								set_position(i, collide(job, colliders, get_position(i), previous[j], get_target(job, particle, i, blend), blend, previous_blend, iteration == 0u));
 							}
 
-							barrier();
+							GroupMemoryBarrierWithGroupSync();
 						}
 
 						for (uint color = 0u; color < job.color_count; color++) {
@@ -541,7 +541,7 @@ local function get_pipeline()
 								if (wb > 0.0) set_position(constraint.b, pb - d * (s * wb));
 							}
 
-							barrier();
+							GroupMemoryBarrierWithGroupSync();
 						}
 					}
 
@@ -558,7 +558,7 @@ local function get_pipeline()
 							set_position(i, collide(job, colliders, get_position(i), previous[j], get_target(job, particle, i, blend), blend, previous_blend, false));
 						}
 
-						barrier();
+						GroupMemoryBarrierWithGroupSync();
 					}
 
 				}
@@ -578,7 +578,7 @@ local function get_pipeline()
 					rendered[j] = particle.inv_mass > 0.0 ? lerp(previous[j], x, job.alpha) : get_target(job, particle, i, 1.0);
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (int j = 0; j < PER_THREAD; j++) {
 					uint i = tid + uint(j) * LOCAL_SIZE;
@@ -586,9 +586,9 @@ local function get_pipeline()
 					if (i < n) set_position(i, rendered[j]);
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
-				if (job.matrices != uint2(0u)) {
+				if (any(job.matrices != uint2(0u))) {
 					ClothFloats matrices = ClothFloats(packUint2x32(job.matrices));
 
 					for (int j = 0; j < PER_THREAD; j++) {

@@ -818,7 +818,7 @@ clouds.NOISE_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetRemapGLSL() .. [
 
 		for (int k = 0; k < 4; k++) {
 			float2 o = float2(k & 1, k >> 1);
-			uint h = pcg3d(uint3(uint2(mod(c + o, cells)), seed)).x;
+			uint h = pcg3d(uint3(uint2(floored_mod(c + o, cells)), seed)).x;
 			n[k] = dot(float2(h & 0xffffu, h >> 16u) / 32767.5 - 1.0, f - o);
 		}
 

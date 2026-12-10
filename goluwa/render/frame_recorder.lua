@@ -48,7 +48,7 @@ local COMMON = [[
 	float4 decode_pixel(uint64_t address, int row, int x, int format) {
 		FrameWords f = FrameWords(address);
 
-		if (format == 0) return unpackUnorm4x8(f.w[row + x]);
+		if (format == 0) return unpackUnorm4x8ToFloat(f.w[row + x]);
 
 		if (format == 1) {
 			float v = float((f.w[row + (x >> 2)] >> uint(8 * (x & 3))) & 255u) / 255.0;
@@ -56,13 +56,13 @@ local COMMON = [[
 		}
 
 		if (format == 2) {
-			float v = unpackHalf2x16(f.w[row + (x >> 1)])[x & 1];
+			float v = unpackHalf2x16ToFloat(f.w[row + (x >> 1)])[x & 1];
 			return float4(v, v, v, 1.0);
 		}
 
-		if (format == 3) return float4(unpackHalf2x16(f.w[row + x]), 0.0, 1.0);
+		if (format == 3) return float4(unpackHalf2x16ToFloat(f.w[row + x]), 0.0, 1.0);
 
-		if (format == 4) return float4(unpackHalf2x16(f.w[row + x * 2]), unpackHalf2x16(f.w[row + x * 2 + 1]));
+		if (format == 4) return float4(unpackHalf2x16ToFloat(f.w[row + x * 2]), unpackHalf2x16ToFloat(f.w[row + x * 2 + 1]));
 
 		if (format == 5) {
 			float v = asfloat(f.w[row + x]);
@@ -860,7 +860,7 @@ function Clip:Flow(source, config)
 
 				float2 refined = float2(best_shift);
 
-				if (best_shift != int2(0)) {
+				if (any(best_shift != int2(0))) {
 					for (int axis = 0; axis < 2; axis++) {
 						int2 step_vec = axis == 0 ? int2(1, 0) : int2(0, 1);
 						float a = block_difference(frame, origin, best_shift - step_vec);
@@ -1217,7 +1217,7 @@ do
 					int2 size = channel_size(SOURCE);
 					int2 source_pixel = local_pixel * size / half_size;
 
-					if (quadrant == int2(0, 0)) {
+					if (all(quadrant == int2(0, 0))) {
 						if (abs(source_pixel.y - int(param(1))) * half_size.y < size.y) return float4(0.0, 1.0, 1.0, 1.0);
 
 						float3 color = fetch(SOURCE, channel_frames(SOURCE) / 2, source_pixel).rgb;
@@ -1229,9 +1229,9 @@ do
 
 					float4 n = fetch(NOISE, 0, source_pixel);
 
-					if (quadrant == int2(1, 0)) return float4(heat(n.y * param(0)), 1.0);
+					if (all(quadrant == int2(1, 0))) return float4(heat(n.y * param(0)), 1.0);
 
-					if (quadrant == int2(0, 1)) return float4(heat(n.z * param(0)), 1.0);
+					if (all(quadrant == int2(0, 1))) return float4(heat(n.z * param(0)), 1.0);
 
 					int2 slice_pixel = local_pixel * channel_size(SLICE) / half_size;
 					float mean = fetch(NOISE, 0, int2(slice_pixel.x, int(param(1)))).x;

@@ -97,7 +97,7 @@ local FI_GLSL = [[
 
 		if (e.valid && !e.primary) e.high = 1.0 - e.high;
 
-		e.mv = float2(unpackHalf2x16(packed.x).x, unpackHalf2x16(packed.y).x);
+		e.mv = float2(unpackHalf2x16ToFloat(packed.x).x, unpackHalf2x16ToFloat(packed.y).x);
 		e.inpainted = false;
 		e.neg_outside = false;
 		e.pos_outside = false;

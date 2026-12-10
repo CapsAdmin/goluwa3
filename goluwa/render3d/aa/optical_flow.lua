@@ -182,21 +182,21 @@ local HISTOGRAM_SHADER = [[
 			scd_buffer[offset + i] = 0u;
 		}
 
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 		int2 coord = int2(start_x + 4u * thread_id.x, start_y + thread_id.y);
 
 		if (uint(coord.x) < stop_x) {
 			for (; uint(coord.y) < stop_y; coord.y += 128) {
 				uint4 color = uint4(current_luma[coord].r, current_luma[coord + int2(1, 0)].r, current_luma[coord + int2(2, 0)].r, current_luma[coord + int2(3, 0)].r) * LBASE;
 				uint scramble = local_index % LBASE;
-				atomicAdd(scd_buffer[color.x + scramble], 1u);
-				atomicAdd(scd_buffer[color.y + scramble], 1u);
-				atomicAdd(scd_buffer[color.z + scramble], 1u);
-				atomicAdd(scd_buffer[color.w + scramble], 1u);
+				atomic_add(scd_buffer[color.x + scramble], 1u);
+				atomic_add(scd_buffer[color.y + scramble], 1u);
+				atomic_add(scd_buffer[color.z + scramble], 1u);
+				atomic_add(scd_buffer[color.w + scramble], 1u);
 			}
 		}
 
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 		uint value = 0u;
 
 		for (uint i = 0u; i < LBASE; i++) {
@@ -229,7 +229,7 @@ local DIVERGENCE_SHADER = [[
 		int global_x = int(thread_id.x);
 		int shift = int(thread_id.y);
 		source_histogram[local_index] = float(histogram[int2(global_x, 0)].r);
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 		int index = local_index - 5;
 		float value = 1.0;
 
@@ -253,33 +253,33 @@ local DIVERGENCE_SHADER = [[
 			}
 		}
 
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 		temp_buffer[local_index] = filtered_histogram[local_index];
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 
 		for (int stride = 128; stride > 0; stride >>= 1) {
 			if (local_index < stride) temp_buffer[local_index] += temp_buffer[local_index + stride];
 
-			barrier();
+			GroupMemoryBarrierWithGroupSync();
 		}
 
 		filtered_histogram[local_index] /= temp_buffer[0];
 		float current = filtered_histogram[local_index];
 		float previous = previous_histogram[int2(global_x, 0)].r;
 		temp_buffer2[local_index] = float2(current * log(current / previous), previous * log(previous / current));
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 
 		for (int stride = 128; stride > 0; stride >>= 1) {
 			if (local_index < stride) temp_buffer2[local_index] += temp_buffer2[local_index + stride];
 
-			barrier();
+			GroupMemoryBarrierWithGroupSync();
 		}
 
 		if (local_index == 0) {
 			float2 sum = temp_buffer2[0];
 			float result = 1.0 - exp(-(abs(sum.x) + abs(sum.y)));
 			image_atomic_add(scd_temp, int2(shift, 0), uint(result / 9.0 * FACTOR));
-			memoryBarrierImage();
+			DeviceMemoryBarrier();
 			uint finished = image_atomic_add(scd_output, int2(2, 0), 1u);
 
 			if (finished == WHERE_TO_STOP) {
@@ -363,7 +363,7 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 				int2 flow_pos = group_flow + block;
 				bool flow_inside = all((flow_pos < flow_size));
 				int2 current_vector = use_prediction && flow_inside ? flow[flow_pos].xy : int2(0);
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				if (lane_block == by * 2 + bx) pixels[search_id.y & 7][search_id.x & 1] = luma4;
 
@@ -373,7 +373,7 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 					search_buffer[id] = load_packed(true, base + int2((id % SEARCH_BUFFER_WIDTH) * 4, id / SEARCH_BUFFER_WIDTH));
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				uint4 sads = uint4(0u);
 
 				for (int dy = 0; dy < COMPARE_SIZE; dy++) {
@@ -389,23 +389,23 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 					min((sads.z << 16) | encode_search_coord(int2(search_id.x * 4 + 2, search_id.y)), (sads.w << 16) | encode_search_coord(int2(search_id.x * 4 + 3, search_id.y)))
 				);
 				reduction[local_index] = best;
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (int stride = 32; stride > 0; stride >>= 1) {
 					if (local_index < stride) reduction[local_index] = min(reduction[local_index], reduction[local_index + stride]);
 
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 				}
 
 				uint min_sad = reduction[0];
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				reduction[local_index] = lane_block == by * 2 + bx ? sad4 : 0u;
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (int stride = 32; stride > 0; stride >>= 1) {
 					if (local_index < stride) reduction[local_index] += reduction[local_index + stride];
 
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 				}
 
 				uint block_sad = reduction[0];
@@ -413,7 +413,7 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 
 				if (compute.level == 0 && block_sad <= (min_sad >> 16)) new_vector = int2(0);
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				if (local_index == 0 && flow_inside) flow[flow_pos] = int4(new_vector, 0, 0);
 			}
@@ -490,7 +490,7 @@ local SCALE_SHADER = COMMON_GLSL .. [[
 		int2 nearest = source_flow[source_pos].xy;
 		nearest_vectors[lid.z][lid.y][lid.x] = nearest * 2;
 		local_region[lid.z][lid.y][lid.x] = load_packed(false, int2(gid.x * 4, gid.y * 4 + lid.z));
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 		uint total = 0u;
 
 		for (int n = 0; n < 4; n++) {
@@ -498,7 +498,7 @@ local SCALE_SHADER = COMMON_GLSL .. [[
 		}
 
 		sads[lid.z][lid.y][lid.x] = total;
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 
 		if (lid.z == 0 && inside) {
 			if (scene_changed) {

@@ -13,10 +13,10 @@ float tile_noise(float2 p, float period) {
 	float2 i = floor(p);
 	float2 f = frac(p);
 	f = f * f * (3.0 - 2.0 * f);
-	float a = tile_hash(mod(i, period));
-	float b = tile_hash(mod(i + float2(1.0, 0.0), period));
-	float c = tile_hash(mod(i + float2(0.0, 1.0), period));
-	float d = tile_hash(mod(i + float2(1.0, 1.0), period));
+	float a = tile_hash(floored_mod(i, period));
+	float b = tile_hash(floored_mod(i + float2(1.0, 0.0), period));
+	float c = tile_hash(floored_mod(i + float2(0.0, 1.0), period));
+	float d = tile_hash(floored_mod(i + float2(1.0, 1.0), period));
 	return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
@@ -64,7 +64,7 @@ float tile_cells(float2 uv, float period) {
 	for (int y = -1; y <= 1; y++) {
 		for (int x = -1; x <= 1; x++) {
 			float2 cell = float2(float(x), float(y));
-			float2 wrapped = mod(i + cell, period);
+			float2 wrapped = floored_mod(i + cell, period);
 			float2 point = cell + float2(tile_hash(wrapped), tile_hash(wrapped + 17.0));
 			best = min(best, dot(point - f, point - f));
 		}

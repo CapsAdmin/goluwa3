@@ -616,7 +616,7 @@ local scatter_pass = {
 
 			if (workgroup_thread_index == 0u) shared_sky_ambient = get_ground_fog_sky_ambient(get_atmosphere_camera_origin(froxel_data.camera_position.xyz));
 
-			barrier();
+			GroupMemoryBarrierWithGroupSync();
 
 			if (any((id.xy >= int2(froxel_data.froxel_size)))) return;
 

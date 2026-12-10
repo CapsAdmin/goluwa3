@@ -75,7 +75,7 @@ return {
 					cell_count[id] = 0u;
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				int2 tile = int2(workgroup_id.xy);
 				float2 uv = (float2(tile) + (float2(workgroup_thread_id.xy) + 0.5) / 16.0) / float2(LOCAL_GRID_X, LOCAL_GRID_Y);
 				float exposure = sample_texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(sample_texture(prev_exposure_tex, float2(0.5)).r);
@@ -83,11 +83,11 @@ return {
 				float l = local_log_level(col * exposure);
 				float2 chroma = clamp(local_chroma(col), float2(-CHROMA_OFFSET), float2(CHROMA_OFFSET));
 				int z = local_bin(l);
-				atomicAdd(cell_level[z], uint((l - LOCAL_LOG_MIN) * FIXED));
-				atomicAdd(cell_a[z], uint((chroma.x + CHROMA_OFFSET) * FIXED));
-				atomicAdd(cell_b[z], uint((chroma.y + CHROMA_OFFSET) * FIXED));
-				atomicAdd(cell_count[z], 1u);
-				barrier();
+				atomic_add(cell_level[z], uint((l - LOCAL_LOG_MIN) * FIXED));
+				atomic_add(cell_a[z], uint((chroma.x + CHROMA_OFFSET) * FIXED));
+				atomic_add(cell_b[z], uint((chroma.y + CHROMA_OFFSET) * FIXED));
+				atomic_add(cell_count[z], 1u);
+				GroupMemoryBarrierWithGroupSync();
 
 				if (id < uint(LOCAL_GRID_Z)) {
 					float count = float(cell_count[id]);

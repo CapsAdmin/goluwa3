@@ -80,7 +80,7 @@ return RenderPass.RegisterPass{
 							steps++;
 							int3 cell_brick = c >> 5;
 
-							if (cell_brick != brick) {
+							if (any(cell_brick != brick)) {
 								brick = cell_brick;
 								slot = air_grid_slot(level, brick);
 

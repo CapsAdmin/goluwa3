@@ -995,7 +995,7 @@ float4 cells(float2 p, float period) {
 	for (int y = -1; y <= 1; y++) {
 		for (int x = -1; x <= 1; x++) {
 			float2 g = float2(float(x), float(y));
-			float2 cell = mod(i + g, period);
+			float2 cell = floored_mod(i + g, period);
 			float2 o = float2(hash21(cell), hash21(cell + 31.7));
 			float d = length(g + 0.15 + 0.7 * o - f);
 

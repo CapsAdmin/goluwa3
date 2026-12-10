@@ -55,10 +55,10 @@ function hit.GetQueryGLSL()
 	return [[
 		#ifdef DEVICE_CLUSTER_ACCELERATION_STRUCTURE
 		uint scene_cluster_base(int id) {
-			return id == gl_ClusterIDNoneNV ? 0u : uint(id);
+			return id == CLUSTER_ID_NONE ? 0u : uint(id);
 		}
 		#define scene_query_primitive(q, committed) (uint(int((committed ? q.CommittedPrimitiveIndex() : q.CandidatePrimitiveIndex()))) + scene_cluster_base((committed ? q.CommittedClusterID() : q.CandidateClusterID())))
-		#define scene_shader_primitive() (uint(PrimitiveIndex()) + scene_cluster_base(gl_ClusterIDNV))
+		#define scene_shader_primitive() (uint(PrimitiveIndex()) + scene_cluster_base(GetClusterID()))
 		#define scene_hit_object_primitive(h) (h.GetPrimitiveIndex() + scene_cluster_base(h.GetClusterID()))
 		#else
 		#define scene_query_primitive(q, committed) uint(int((committed ? q.CommittedPrimitiveIndex() : q.CandidatePrimitiveIndex())))
@@ -84,7 +84,7 @@ function hit.GetEscapeGLSL(tlas_name)
 			if (query.CommittedStatus() == COMMITTED_NOTHING || !query.CommittedTriangleFrontFace()) return origin;
 
 			int cluster = query.CommittedClusterID();
-			bool approximate = cluster != gl_ClusterIDNoneNV && (uint(cluster) & 0x80000000u) != 0u;
+			bool approximate = cluster != CLUSTER_ID_NONE && (uint(cluster) & 0x80000000u) != 0u;
 			#ifdef SCENE_INSTANCE_DATA
 			approximate = approximate || (scene_instance_flags(uint(int(query.CommittedInstanceID()))) & %du) != 0u;
 			#endif

@@ -409,7 +409,7 @@ local function get_sim_glsl()
 	for i, field in ipairs(inbox_fields) do
 		inbox_members[#inbox_members + 1] = "float " .. field.name .. ";"
 		inbox_reads[#inbox_reads + 1] = string.format(
-			"m.%s = float(atomicExchange(inbox.w[index * SIM_IW + %du], 0u)) / %d.0;",
+			"m.%s = float(atomic_exchange(inbox.w[index * SIM_IW + %du], 0u)) / %d.0;",
 			field.name,
 			i - 1,
 			FIXED
@@ -419,7 +419,7 @@ local function get_sim_glsl()
 			senders[#senders + 1] = string.format(
 				"void send_%s(int cell, float value) {\n if (cell >= 0 && value > 0.0) %s(SimInbox(compute.inbox).w[uint(cell) * SIM_IW + %du], uint(value * %d.0 + 0.5));\n}\n",
 				field.name,
-				field.op == "max" and "atomicMax" or "atomicAdd",
+				field.op == "max" and "atomic_max" or "atomic_add",
 				i - 1,
 				FIXED
 			)
@@ -523,7 +523,7 @@ local function get_sim_glsl()
 			SurfaceCell c;
 			c.index = index;
 			c.position = float3(asfloat(r.w[base + 1u]), asfloat(r.w[base + 2u]), asfloat(r.w[base + 3u]));
-			c.normal = oct_decode(unpackSnorm2x16(r.w[base + 4u]));
+			c.normal = oct_decode(unpackSnorm2x16ToFloat(r.w[base + 4u]));
 			c.flags = r.w[base + 5u];
 			c.thin = (c.flags & 1u) != 0u;
 			c.flammability = asfloat(r.w[base + 6u]);
@@ -575,7 +575,7 @@ local function get_sim_glsl()
 			if (pinned != -2) return pinned;
 
 			SimHeader header = SimHeader(compute.header);
-			uint index = atomicAdd(header.count, 1u);
+			uint index = atomic_add(header.count, 1u);
 
 			if (index >= SIM_MAX) {
 				surface_cache_release(slot);
@@ -607,11 +607,11 @@ local function get_sim_glsl()
 			int3 q = int3(floor(P / compute.cell));
 
 			for (int k = 0; k < 3; k++) {
-				atomicMax(header.bounds_min[k], uint(SIM_BOUNDS_OFFSET - q[k]));
-				atomicMax(header.bounds_max[k], uint(SIM_BOUNDS_OFFSET + q[k]));
+				atomic_max(header.bounds_min[k], uint(SIM_BOUNDS_OFFSET - q[k]));
+				atomic_max(header.bounds_max[k], uint(SIM_BOUNDS_OFFSET + q[k]));
 			}
 
-			memoryBarrierBuffer();
+			DeviceMemoryBarrier();
 			r.w[base] = slot + 1u;
 			surface_cache_publish(slot, index);
 			return int(index);
@@ -671,7 +671,7 @@ local function get_sim_glsl()
 
 		void sim_site(SurfaceCell c, uint kind, float4 v) {
 			SimHeader header = SimHeader(compute.header);
-			uint i = atomicAdd(header.site_count[kind], 1u);
+			uint i = atomic_add(header.site_count[kind], 1u);
 
 			if (i >= SURFACE_CONDITION_SITES_PER_KIND) return;
 
@@ -683,7 +683,7 @@ local function get_sim_glsl()
 			site.values = v;
 			SimSites(compute.sites).s[kind * SURFACE_CONDITION_SITES_PER_KIND + i] = site;
 
-			for (int k = 0; k < 4; k++) atomicAdd(header.site_sum[kind * 4u + uint(k)], uint(v[k] * 256.0 + 0.5));
+			for (int k = 0; k < 4; k++) atomic_add(header.site_sum[kind * 4u + uint(k)], uint(v[k] * 256.0 + 0.5));
 		}
 
 		SurfaceInbox sim_receive(uint index) {
@@ -887,7 +887,7 @@ local function get_gpu()
 			uint word = uint(ops.f[b + 9u]);
 
 			if (ops.f[b + 8u] < 0.5) {
-				atomicMax(SimInbox(compute.inbox).w[uint(index) * SIM_IW + word], uint(amount * falloff * ]] .. FIXED .. [[.0 + 0.5));
+				atomic_max(SimInbox(compute.inbox).w[uint(index) * SIM_IW + word], uint(amount * falloff * ]] .. FIXED .. [[.0 + 0.5));
 			} else {
 				SimRecords(compute.records).w[uint(index) * SIM_RW + word] = asuint(amount);
 			}

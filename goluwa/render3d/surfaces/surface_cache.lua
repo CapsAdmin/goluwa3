@@ -192,7 +192,7 @@ local function get_common_glsl()
 	}
 
 	float surface_cache_unpack_drop(uint packed) {
-		return unpackUnorm2x16(packed).x * 9.0 - 1.0;
+		return unpackUnorm2x16ToFloat(packed).x * 9.0 - 1.0;
 	}
 
 	float3 surface_cache_axis(uint axis) {
@@ -266,14 +266,14 @@ function surface_cache.GetGLSL(block_name, noise2)
 
 					// a cell near a change in the scene keeps showing its old value while the one pixel that clears the
 					// stale flag queues it to be filled again
-					if ((drop & 1u) != 0u && filled != 0u && (atomicAnd(entries.e[s * SURFACE_CACHE_STRIDE + 1u], ~1u) & 1u) != 0u) {
+					if ((drop & 1u) != 0u && filled != 0u && (atomic_and(entries.e[s * SURFACE_CACHE_STRIDE + 1u], ~1u) & 1u) != 0u) {
 						SurfaceCacheRequests requests = SurfaceCacheRequests($B.surface_cache_requests);
-						uint index = atomicAdd(requests.count, 1u);
+						uint index = atomic_add(requests.count, 1u);
 
 						if (index < SURFACE_CACHE_MAX_REQUESTS) {
 							requests.r[index] = int4(c, int(s | (meta << 24u)));
 						} else {
-							atomicOr(entries.e[s * SURFACE_CACHE_STRIDE + 1u], 1u);
+							atomic_or(entries.e[s * SURFACE_CACHE_STRIDE + 1u], 1u);
 						}
 					}
 
@@ -303,7 +303,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 			}
 
 			uint s = uint(free_slot);
-			uint claimed = atomicCompSwap(entries.e[s * SURFACE_CACHE_STRIDE], free_found, check);
+			uint claimed = atomic_comp_swap(entries.e[s * SURFACE_CACHE_STRIDE], free_found, check);
 
 			// every pixel that sees a new cell tries to claim it in the same frame; the losers wait for the winner,
 			// and one that lost the slot to another cell tries again next frame rather than spreading copies
@@ -312,7 +312,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 			entries.e[s * SURFACE_CACHE_STRIDE + SURFACE_CACHE_VALUES] = 0u;
 			used.f[s] = uint($B.surface_cache_frame);
 			SurfaceCacheRequests requests = SurfaceCacheRequests($B.surface_cache_requests);
-			uint index = atomicAdd(requests.count, 1u);
+			uint index = atomic_add(requests.count, 1u);
 
 			if (index < SURFACE_CACHE_MAX_REQUESTS) {
 				requests.r[index] = int4(c, int(s | (meta << 24u)));
@@ -400,7 +400,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 					float w = w3.x * w3.y * w3.z * scale;
 					uint at = uint(s) * SURFACE_CACHE_STRIDE;
 
-					for (int i = 0; i < SURFACE_CACHE_WORDS; i++) values[i] += unpackUnorm4x8(entries.e[at + SURFACE_CACHE_VALUES + uint(i)]) * w;
+					for (int i = 0; i < SURFACE_CACHE_WORDS; i++) values[i] += unpackUnorm4x8ToFloat(entries.e[at + SURFACE_CACHE_VALUES + uint(i)]) * w;
 
 					ground += ((float(base.y + o.y) + 0.5) * cs - surface_cache_unpack_drop(entries.e[at + 1u])) * w;
 					weight += w;
@@ -485,13 +485,13 @@ function surface_cache.GetPinGLSL(block_name)
 
 			uint s = uint(free_slot);
 
-			if (atomicCompSwap(entries.e[s * SURFACE_CACHE_STRIDE], free_found, check) != free_found) return -1;
+			if (atomic_comp_swap(entries.e[s * SURFACE_CACHE_STRIDE], free_found, check) != free_found) return -1;
 
 			entries.e[s * SURFACE_CACHE_STRIDE + SURFACE_CACHE_VALUES] = 0u;
 			entries.e[s * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN] = 0u;
 			used.f[s] = uint($B.surface_cache_frame);
 			SurfaceCacheRequests requests = SurfaceCacheRequests($B.surface_cache_requests);
-			uint index = atomicAdd(requests.count, 1u);
+			uint index = atomic_add(requests.count, 1u);
 
 			if (index >= SURFACE_CACHE_MAX_REQUESTS) {
 				entries.e[s * SURFACE_CACHE_STRIDE] = SURFACE_CACHE_TOMB;
@@ -515,7 +515,7 @@ function surface_cache.GetPinGLSL(block_name)
 
 			slot = uint(s);
 			SurfaceCacheEntries entries = SurfaceCacheEntries($B.surface_cache_entries);
-			uint pin = atomicCompSwap(entries.e[slot * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN], 0u, SURFACE_CACHE_LOCKED);
+			uint pin = atomic_comp_swap(entries.e[slot * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN], 0u, SURFACE_CACHE_LOCKED);
 
 			if (pin == 0u) return -2;
 
@@ -523,12 +523,12 @@ function surface_cache.GetPinGLSL(block_name)
 		}
 
 		void surface_cache_publish(uint slot, uint record) {
-			memoryBarrierBuffer();
-			atomicExchange(SurfaceCacheEntries($B.surface_cache_entries).e[slot * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN], record + 1u);
+			DeviceMemoryBarrier();
+			atomic_exchange(SurfaceCacheEntries($B.surface_cache_entries).e[slot * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN], record + 1u);
 		}
 
 		void surface_cache_release(uint slot) {
-			atomicExchange(SurfaceCacheEntries($B.surface_cache_entries).e[slot * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN], 0u);
+			atomic_exchange(SurfaceCacheEntries($B.surface_cache_entries).e[slot * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN], 0u);
 		}
 	]]
 	):gsub("%$B", block_name)

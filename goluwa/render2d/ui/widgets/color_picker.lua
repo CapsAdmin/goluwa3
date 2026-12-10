@@ -117,7 +117,7 @@ end
 local function shade_alpha_texture(texture)
 	texture:Shade([[
 			float alpha = clamp(1.0 - uv.y, 0.0, 1.0);
-			float checker = mod(floor(uv.x * 8.0) + floor(uv.y * 32.0), 2.0);
+			float checker = floored_mod(floor(uv.x * 8.0) + floor(uv.y * 32.0), 2.0);
 			float3 checker_color = lerp(float3(1.0), float3(0.82), checker);
 			float3 rgb = lerp(checker_color, float3(1.0), -alpha+1);
 			return float4(rgb, 1.0);

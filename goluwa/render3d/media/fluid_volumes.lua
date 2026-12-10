@@ -1042,29 +1042,29 @@ local function get_pipelines()
 					if (fluid_solid(c)) {
 						out_fields[atlas_c] = float4(0.0, fluid.thermal.x, 0.0, 0.0);
 						out_light[atlas_c] = float4(sun_depth.x, 0.0, 1.0, sun_depth.y);
-						atomicAdd(stats[6], 1u);
+						atomic_add(stats[6], 1u);
 						return;
 					}
 
 					float4 s = fetch_texel(scalars, c, 0);
 
 					if (s.x > 1e-3) {
-						atomicMax(stats[0], asuint(s.x));
-						atomicAdd(stats[4], uint(s.x * 256.0));
-						atomicAdd(stats[5], uint(s.x * 16.0 * float(c.y)));
+						atomic_max(stats[0], asuint(s.x));
+						atomic_add(stats[4], uint(s.x * 256.0));
+						atomic_add(stats[5], uint(s.x * 16.0 * float(c.y)));
 					}
 
-					atomicMax(stats[1], asuint(s.y));
-					atomicMax(stats[2], asuint(s.z));
-					atomicMax(stats[3], asuint(s.w));
+					atomic_max(stats[1], asuint(s.y));
+					atomic_max(stats[2], asuint(s.z));
+					atomic_max(stats[3], asuint(s.w));
 					float intensity = (s.x * fluid.optics.x + s.w * fluid.optics.y) * blackbody_luminance(s.y) * fluid.half_size.w * fluid.half_size.w * fluid.half_size.w;
 
 					if (intensity > 1e-3) {
-						atomicAdd(stats[7], uint(intensity * 16.0));
-						atomicAdd(stats[8], uint(intensity * g.x));
-						atomicAdd(stats[9], uint(intensity * g.y));
-						atomicAdd(stats[10], uint(intensity * g.z));
-						atomicAdd(stats[11], uint(intensity * s.y / 64.0));
+						atomic_add(stats[7], uint(intensity * 16.0));
+						atomic_add(stats[8], uint(intensity * g.x));
+						atomic_add(stats[9], uint(intensity * g.y));
+						atomic_add(stats[10], uint(intensity * g.z));
+						atomic_add(stats[11], uint(intensity * s.y / 64.0));
 					}
 					float3 up = -normalize(fluid.gravity.xyz);
 					float3 side = normalize(abs(up.y) < 0.9 ? cross(up, float3(0.0, 1.0, 0.0)) : cross(up, float3(1.0, 0.0, 0.0)));

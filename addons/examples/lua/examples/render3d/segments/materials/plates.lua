@@ -23,8 +23,8 @@ local shared = [[
 		float2 f = frac(p);
 		float2 u = f * f * (3.0 - 2.0 * f);
 		return lerp(
-			lerp(hash12(mod(i, period)), hash12(mod(i + float2(1.0, 0.0), period)), u.x),
-			lerp(hash12(mod(i + float2(0.0, 1.0), period)), hash12(mod(i + float2(1.0, 1.0), period)), u.x),
+			lerp(hash12(floored_mod(i, period)), hash12(floored_mod(i + float2(1.0, 0.0), period)), u.x),
+			lerp(hash12(floored_mod(i + float2(0.0, 1.0), period)), hash12(floored_mod(i + float2(1.0, 1.0), period)), u.x),
 			u.y
 		);
 	}
@@ -51,7 +51,7 @@ local shared = [[
 		for (int y = -1; y <= 1; y++) {
 			for (int x = -1; x <= 1; x++) {
 				float2 o = float2(x, y);
-				float2 r = o + hash22(mod(i + o, scale)) * 0.8 + 0.1 - f;
+				float2 r = o + hash22(floored_mod(i + o, scale)) * 0.8 + 0.1 - f;
 				d = min(d, dot(r, r));
 			}
 		}
@@ -126,7 +126,7 @@ return {
 			Material.FromConfig{
 				Color = [[
 					float2 cell = floor(uv * 40.0);
-					float checker = mod(cell.x + cell.y, 2.0);
+					float checker = floored_mod(cell.x + cell.y, 2.0);
 					return float4(float3(lerp(0.05, 0.4, checker)), 1.0);
 				]],
 				Roughness = 0.7,

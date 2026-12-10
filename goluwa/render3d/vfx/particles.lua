@@ -907,12 +907,12 @@ local coverage_glsl = [[
 		float2 uv = in_shape.xy * 0.5 + 0.5;
 
 		if (grid_info.z > -0.5) {
-			float frame = mod(floor(in_sprite.y + 0.5), frames);
+			float frame = floored_mod(floor(in_sprite.y + 0.5), frames);
 			float4 rect = fetch_texel(TEXTURE(int(grid_info.z + 0.5)), int2(int(frame), 0), 0);
 			uv = lerp(rect.xy, rect.zw, uv);
 		} else if (frames > 1.5) {
-			float frame = mod(floor(in_sprite.y + 0.5), frames);
-			uv = (float2(mod(frame, grid.x), floor(frame / grid.x)) + uv) / grid;
+			float frame = floored_mod(floor(in_sprite.y + 0.5), frames);
+			uv = (float2(floored_mod(frame, grid.x), floor(frame / grid.x)) + uv) / grid;
 		}
 
 		return sample_texture(TEXTURE(particle_draw.sprite_textures[slot]), uv);

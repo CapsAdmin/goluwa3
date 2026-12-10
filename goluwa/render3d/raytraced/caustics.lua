@@ -1022,12 +1022,12 @@ function caustics.GetGLSL(block_name)
 
 			for (uint i = 0u; i < CAUSTIC_WORLD_PROBES; i++) {
 				uint slot = caustic_world_slot(key, i);
-				uint previous = atomicCompSwap(grid.v[slot], 0u, key);
+				uint previous = atomic_comp_swap(grid.v[slot], 0u, key);
 
 				if (previous == 0u || previous == key) {
-					atomicAdd(grid.v[slot + 1u], uint(value.r));
-					atomicAdd(grid.v[slot + 2u], uint(value.g));
-					atomicAdd(grid.v[slot + 3u], uint(value.b));
+					atomic_add(grid.v[slot + 1u], uint(value.r));
+					atomic_add(grid.v[slot + 2u], uint(value.g));
+					atomic_add(grid.v[slot + 3u], uint(value.b));
 					return;
 				}
 			}
@@ -1098,22 +1098,22 @@ function caustics.GetGLSL(block_name)
 				caustic_group_seen = 0u;
 			}
 
-			barrier();
+			GroupMemoryBarrierWithGroupSync();
 
 			int result = id < uint($B.caustic_photon_count) ? caustic_photon(id, max_events, dispersion_spread, scale) : CAUSTIC_LOST;
 
-			if (result != CAUSTIC_LOST) atomicAdd(caustic_group_landed, 1u);
+			if (result != CAUSTIC_LOST) atomic_add(caustic_group_landed, 1u);
 
-			if (result == CAUSTIC_LANDED_SEEN) atomicAdd(caustic_group_seen, 1u);
+			if (result == CAUSTIC_LANDED_SEEN) atomic_add(caustic_group_seen, 1u);
 
-			barrier();
+			GroupMemoryBarrierWithGroupSync();
 
 			if (workgroup_thread_index != 0u || caustic_group_landed == 0u || $B.caustic_stats == 0ul) return;
 
 			for (int k = 0; k < $B.caustic_caster_count; k++) {
 				if (float(id) < $B.caustic_grids[k * 2].w) {
-					atomicAdd(CausticStats($B.caustic_stats).counts[k * 2], caustic_group_landed);
-					atomicAdd(CausticStats($B.caustic_stats).counts[k * 2 + 1], caustic_group_seen);
+					atomic_add(CausticStats($B.caustic_stats).counts[k * 2], caustic_group_landed);
+					atomic_add(CausticStats($B.caustic_stats).counts[k * 2 + 1], caustic_group_seen);
 					return;
 				}
 			}
@@ -1156,10 +1156,10 @@ function caustics.GetGLSL(block_name)
 			if (any(isnan(value)) || any(isinf(value))) return;
 
 			float3 fixed_value = value * CAUSTIC_FIXED_POINT + float3(caustic_random(), caustic_random(), caustic_random());
-			atomicAdd(caustic_raw[index * 4u], uint(fixed_value.r));
-			atomicAdd(caustic_raw[index * 4u + 1u], uint(fixed_value.g));
-			atomicAdd(caustic_raw[index * 4u + 2u], uint(fixed_value.b));
-			atomicAdd(caustic_raw[index * 4u + 3u], 1u);
+			atomic_add(caustic_raw[index * 4u], uint(fixed_value.r));
+			atomic_add(caustic_raw[index * 4u + 1u], uint(fixed_value.g));
+			atomic_add(caustic_raw[index * 4u + 2u], uint(fixed_value.b));
+			atomic_add(caustic_raw[index * 4u + 3u], 1u);
 		}
 
 		float3 caustic_take(uint index) {

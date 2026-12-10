@@ -189,7 +189,7 @@ local function build_pipeline(radius, mask, bits_key)
 
 				for (int i = int(workgroup_thread_index); i < D * D * 2; i += 256) s_a[i] = 0u;
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (int line = int(workgroup_thread_index); line < 3 * D * D; line += 256) {
 					int axis = line / (D * D);
@@ -217,27 +217,27 @@ local function build_pipeline(radius, mask, bits_key)
 						int index = clamp(int(floor(hit_t / cs + (query.CommittedTriangleFrontFace() ? -1e-3 : 1e-3))), 0, D - 1);
 						int3 c = fixed_cell;
 						c[axis] = index;
-						atomicOr(s_a[(c.z * D + c.y) * 2 + (c.x >> 5)], 1u << uint(c.x & 31));
+						atomic_or(s_a[(c.z * D + c.y) * 2 + (c.x >> 5)], 1u << uint(c.x & 31));
 						t_min = max(float(index + 1) * cs, hit_t + 1e-4 * cs);
 
 						if (t_min >= len) break;
 					}
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (int i = 0; i < R; i++) {
-					grow_x(true); barrier();
-					grow_y(true); barrier();
-					grow_z(true); barrier();
-					copy_b_to_a(); barrier();
+					grow_x(true); GroupMemoryBarrierWithGroupSync();
+					grow_y(true); GroupMemoryBarrierWithGroupSync();
+					grow_z(true); GroupMemoryBarrierWithGroupSync();
+					copy_b_to_a(); GroupMemoryBarrierWithGroupSync();
 				}
 
 				for (int i = 0; i < R; i++) {
-					grow_x(false); barrier();
-					grow_y(false); barrier();
-					grow_z(false); barrier();
-					copy_b_to_a(); barrier();
+					grow_x(false); GroupMemoryBarrierWithGroupSync();
+					grow_y(false); GroupMemoryBarrierWithGroupSync();
+					grow_z(false); GroupMemoryBarrierWithGroupSync();
+					copy_b_to_a(); GroupMemoryBarrierWithGroupSync();
 				}
 
 				int3 s = brick & 7;
@@ -388,7 +388,7 @@ local function build_field_pipeline()
 
 						if (((field.w[i >> 2] >> shift) & 255u) == SOLID) break;
 
-						atomicAnd(field.w[i >> 2], ~(255u << shift));
+						atomic_and(field.w[i >> 2], ~(255u << shift));
 					}
 				} else if (compute.axis == 0) {
 					if (id >= uint(N * N)) return;
@@ -918,7 +918,7 @@ function air_grid.GetGLSL(block_name)
 			int3 s = brick & 7;
 			int slot = level * 512 + (s.z * 8 + s.y) * 8 + s.x;
 			int4 entry = AirGridTable($B.air_grid_table).e[slot];
-			return entry.w != 0 && entry.xyz == brick ? slot : -1;
+			return entry.w != 0 && all(entry.xyz == brick) ? slot : -1;
 		}
 
 		float air_grid_field_cell(int level) {
@@ -949,7 +949,7 @@ function air_grid.GetGLSL(block_name)
 
 		bool air_grid_reference(float3 a, float3 n, float3 v, float reach, out int level, out int d, out float3 p) {
 			float3 first = v != float3(0.0) ? v : n;
-			float first_reach = v != float3(0.0) ? reach : 1e30;
+			float first_reach = any(v != float3(0.0)) ? reach : 1e30;
 
 			for (level = 0; level < AIR_GRID_LEVELS; level++) {
 				float fc = air_grid_field_cell(level);
@@ -965,7 +965,7 @@ function air_grid.GetGLSL(block_name)
 					d = air_grid_sky_distance(level, p);
 				}
 
-				for (int k = 1; k <= 3 && d == AIR_GRID_SOLID && first != n; k++) {
+				for (int k = 1; k <= 3 && d == AIR_GRID_SOLID && any(first != n); k++) {
 					p = a + n * (float(k) * fc);
 					d = air_grid_sky_distance(level, p);
 				}
@@ -987,7 +987,7 @@ function air_grid.GetGLSL(block_name)
 
 						// by the normal only: a step toward the camera keeps to air along the line of sight, a step along an axis toward it can cross a thin wall into the room behind it.
 						// a normal from depth differences is off its plane by a hair, which must not make a step along the surface count as off it: it lands under the surface, in the hollow inside of the solid
-						if (n != float3(0.0) ? dot(normalize(dir), n) <= 0.25 : v != float3(0.0) && dot(normalize(dir), v) <= 0.25) continue;
+						if (any(n != float3(0.0)) ? dot(normalize(dir), n) <= 0.25 : any(v != float3(0.0)) && dot(normalize(dir), v) <= 0.25) continue;
 
 						float3 q = a + dir * (float(k) * fc);
 						int qd = air_grid_sky_distance(level, q);
@@ -1170,7 +1170,7 @@ function air_grid.GetGLSL(block_name)
 				if (start_cache.level != level) {
 					start_cache = air_grid_start(level, air_grid_cell_state(level, int3(floor((a + n * (0.75 * cs)) / cs))), 0.75);
 
-					if (start_cache.state > 0 && n != float3(0.0)) {
+					if (start_cache.state > 0 && any(n != float3(0.0))) {
 						start_cache.offset = 1.75;
 						start_cache.state = air_grid_cell_state(level, int3(floor((a + n * (1.75 * cs)) / cs)));
 					}
@@ -1202,7 +1202,7 @@ function air_grid.GetGLSL(block_name)
 				for (int i = 0; i <= count && i < int(AIR_GRID_MAX_STEPS) * 2; i++) {
 					int3 cell_brick = c >> 5;
 
-					if (cell_brick != brick) {
+					if (any(cell_brick != brick)) {
 						brick = cell_brick;
 						slot = air_grid_slot(level, brick);
 

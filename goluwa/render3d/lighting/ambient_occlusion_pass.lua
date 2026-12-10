@@ -456,7 +456,7 @@ return RenderPass.RegisterPass{
 					}
 				}
 
-				bool history_exact = history_pick == history_texel;
+				bool history_exact = all(history_pick == history_texel);
 				bool valid = history_uv.x > 0.0 && history_uv.x < 1.0 && history_uv.y > 0.0 && history_uv.y < 1.0 && history_depth > 0.0;
 				float depth_error = max(abs(history_depth - motion.z) - depth_spread, 0.0) / max(motion.z, 0.1);
 				float history_weight = 0.92 * (1.0 - smoothstep(0.05, 0.3, depth_error));

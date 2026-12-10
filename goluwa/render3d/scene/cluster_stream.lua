@@ -1140,11 +1140,11 @@ local CULL_GLSL = GLSL .. [[
 		}
 
 		uint set = cand.draw_set;
-		uint index = atomicAdd(CSState(compute.state).w[set * 4u + 1u], 1u);
+		uint index = atomic_add(CSState(compute.state).w[set * 4u + 1u], 1u);
 
 		if (index >= uint(compute.max_visible)) {
-			atomicAdd(CSState(compute.state).w[set * 4u + 1u], 0xFFFFFFFFu);
-			atomicAdd(CSState(compute.state).w[]] .. DROPPED_WORD .. [[], 1u);
+			atomic_add(CSState(compute.state).w[set * 4u + 1u], 0xFFFFFFFFu);
+			atomic_add(CSState(compute.state).w[]] .. DROPPED_WORD .. [[], 1u);
 			return;
 		}
 

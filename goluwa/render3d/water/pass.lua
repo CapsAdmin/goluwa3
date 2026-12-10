@@ -190,7 +190,7 @@ local FFT_COMMON_GLSL = [[
 			uint out_index = (tid / ns) * ns * 2u + k;
 			fft_buf[dst][out_index] = v0 + v1;
 			fft_buf[dst][out_index + ns] = v0 - v1;
-			barrier();
+			GroupMemoryBarrierWithGroupSync();
 			src = dst;
 		}
 
@@ -310,11 +310,11 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 					for (int f = 0; f < 4; f++) {
 						fft_buf[0][tid] = a[f];
 						fft_buf[0][tid + 128u] = b[f];
-						barrier();
+						GroupMemoryBarrierWithGroupSync();
 						uint result = fft_inverse(tid);
 						low[f] = fft_buf[result][tid];
 						high[f] = fft_buf[result][tid + 128u];
-						barrier();
+						GroupMemoryBarrierWithGroupSync();
 					}
 
 					out_temp0[int2(int(tid), int(row))] = float4(low[0], low[1]);
@@ -393,11 +393,11 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 					for (int f = 0; f < 4; f++) {
 						fft_buf[0][tid] = low[f];
 						fft_buf[0][tid + 128u] = high[f];
-						barrier();
+						GroupMemoryBarrierWithGroupSync();
 						uint result = fft_inverse(tid);
 						out_low[f] = fft_buf[result][tid];
 						out_high[f] = fft_buf[result][tid + 128u];
-						barrier();
+						GroupMemoryBarrierWithGroupSync();
 					}
 
 					out_displacement[low_id] = float4(out_low[0].x, out_low[1].x, out_low[0].y, out_low[1].y);

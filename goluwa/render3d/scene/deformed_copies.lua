@@ -232,7 +232,7 @@ local function get_pipeline()
 					float4(slot.m[3], slot.m[7], slot.m[11], 1.0)
 				);
 				BendSource source = BendSource(packUint2x32(pool.source));
-				uint vertex = pool.remap == uint2(0u) ? i : BendRemap(packUint2x32(pool.remap)).r[i];
+				uint vertex = all(pool.remap == uint2(0u)) ? i : BendRemap(packUint2x32(pool.remap)).r[i];
 				float3 position = bend_source_position(source, vertex);
 				position += inverse(mat3(bend_world)) * deform(position, bend_source_normal(source, vertex), vertex, bend_world, false).offset;
 				BendDestination destination = BendDestination(slot.positions);
@@ -371,7 +371,7 @@ function deformed_copies.GetAssignGLSL(pools_binding, slots_binding, counters_bi
 
 			if (range <= 0.0 || distance_to_camera > range) return 0ul;
 
-			uint k = atomicAdd(bend_counters[pool], 1u);
+			uint k = atomic_add(bend_counters[pool], 1u);
 
 			if (k >= bend_pools[pool].used) return 0ul;
 

@@ -304,7 +304,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 			float3 get_previous_local_position(float3 position, uint index) {
 				uint2 address = uint2(uint(vertex_animation.PreviousPositionsLow), uint(vertex_animation.PreviousPositionsHigh));
 
-				if (address == uint2(0u)) return position;
+				if (all(address == uint2(0u))) return position;
 
 				PreviousPositions previous = PreviousPositions(packUint2x32(address));
 				uint at = index * 3u;
@@ -616,7 +616,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 
 				uint2 snow_address = uint2(uint(vertex_animation.SnowLow), uint(vertex_animation.SnowHigh));
 
-				if ((has_vertex_animation() || snow_address != uint2(0u)) && extras_address != uint2(0u)) {
+				if ((has_vertex_animation() || any(snow_address != uint2(0u))) && any(extras_address != uint2(0u))) {
 					DeformVertexData extras = DeformVertexData(packUint2x32(extras_address));
 					world_normal = normalize(transpose(inverse(mat3(world))) * local_normal);
 					color = deform_vertex_color(extras, vertex_index);
@@ -634,7 +634,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 
 				deformed.offset += sag;
 				// the branch's width from the vertex's distance to its bending chain, the branch's own axis
-				float4 snow = snow_address == uint2(0u) || chain.pivot.w <= 0.5 ? float4(0.0) : snow_ridge_offset(snow_address, deformed.position + deformed.offset, world_normal, vegetation_polyline_distance(local_position, chain.pivot.xyz, chain.mid, chain.tip) * length(world[1].xyz));
+				float4 snow = all(snow_address == uint2(0u)) || chain.pivot.w <= 0.5 ? float4(0.0) : snow_ridge_offset(snow_address, deformed.position + deformed.offset, world_normal, vegetation_polyline_distance(local_position, chain.pivot.xyz, chain.mid, chain.tip) * length(world[1].xyz));
 				deformed.offset += snow.xyz;
 				deformed.snow = snow.w;
 				deformed.position += deformed.offset;

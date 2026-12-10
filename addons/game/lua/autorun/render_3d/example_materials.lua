@@ -209,8 +209,8 @@ local grain_shared = [[
 		float2 f = frac(p);
 		float2 u = f * f * (3.0 - 2.0 * f);
 		return lerp(
-			lerp(hash12(mod(i, period)), hash12(mod(i + float2(1.0, 0.0), period)), u.x),
-			lerp(hash12(mod(i + float2(0.0, 1.0), period)), hash12(mod(i + float2(1.0, 1.0), period)), u.x),
+			lerp(hash12(floored_mod(i, period)), hash12(floored_mod(i + float2(1.0, 0.0), period)), u.x),
+			lerp(hash12(floored_mod(i + float2(0.0, 1.0), period)), hash12(floored_mod(i + float2(1.0, 1.0), period)), u.x),
 			u.y
 		);
 	}
@@ -814,7 +814,7 @@ local showcase_materials = {
 			Albedo = [[
 					float2 g = p.xy * 14.0;
 					float weave = sin(g.x) * sin(g.y);
-					float id = mod(floor(g.x) + floor(g.y), 2.0);
+					float id = floored_mod(floor(g.x) + floor(g.y), 2.0);
 					float shade = lerp(0.85, 1.15, weave) * lerp(0.9, 1.0, id);
 					return float4(float3(0.045) * shade, 1.0);
 				]],

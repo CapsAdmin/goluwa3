@@ -157,7 +157,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				tint = float3(1.0);
 				origin = pt_origin(v, L);
 
-				if (dot(L, v.Ng) >= 0.0 || v.medium_extinction == float3(0.0)) return true;
+				if (dot(L, v.Ng) >= 0.0 || all(v.medium_extinction == float3(0.0))) return true;
 
 				bool walled;
 				float path = get_medium_exit(v.P_back, L, walled);

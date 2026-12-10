@@ -366,10 +366,10 @@ do
 					uint at = bounds_base();
 
 					for (uint i = 0u; i < 3u; i++) {
-						atomicMin(words[at + i], ordered_bits(center[i]));
-						atomicMax(words[at + 3u + i], ordered_bits(center[i]));
-						atomicMin(words[source_bounds_base(s) + i], ordered_bits(center[i]));
-						atomicMax(words[source_bounds_base(s) + 3u + i], ordered_bits(center[i]));
+						atomic_min(words[at + i], ordered_bits(center[i]));
+						atomic_max(words[at + 3u + i], ordered_bits(center[i]));
+						atomic_min(words[source_bounds_base(s) + i], ordered_bits(center[i]));
+						atomic_max(words[source_bounds_base(s) + 3u + i], ordered_bits(center[i]));
 					}
 				}
 			]]
@@ -881,7 +881,7 @@ function emitters.GetGLSL()
 
 			if ((triangle & EMITTER_DOUBLE_SIDED) != 0u) facing = abs(facing);
 
-			float receiving = normal == float3(0.0) ? 1.0 : max(dot(normal, to_point) * rsqrt(dist2), 0.0);
+			float receiving = all(normal == float3(0.0)) ? 1.0 : max(dot(normal, to_point) * rsqrt(dist2), 0.0);
 			return max(facing, 0.0) * receiving / max(dist2, radius * radius);
 		}
 
@@ -905,7 +905,7 @@ function emitters.GetGLSL()
 			float cos_o = asfloat(emitter_words[at + 7u]);
 			float3 axis = float3(asfloat(emitter_words[at + 8u]), asfloat(emitter_words[at + 9u]), asfloat(emitter_words[at + 10u]));
 
-			if (normal != float3(0.0) && dot(normal, (lo + hi) * 0.5 - origin) + dot(abs(normal), (hi - lo) * 0.5) <= 0.0) return float2(0.0);
+			if (any(normal != float3(0.0)) && dot(normal, (lo + hi) * 0.5 - origin) + dot(abs(normal), (hi - lo) * 0.5) <= 0.0) return float2(0.0);
 
 			if (node >= emitter_words[2]) {
 				bool double_sided = (emitter_words[at + 11u] & EMITTER_DOUBLE_SIDED) != 0u;
@@ -932,7 +932,7 @@ function emitters.GetGLSL()
 			float3 outside = max(max(lo - origin, origin - hi), float3(0.0));
 			float2 importance = power * cos_p / float2(max(dot(outside, outside), radius * radius), max(d2, max(r2, radius * radius)));
 
-			if (normal != float3(0.0)) {
+			if (any(normal != float3(0.0))) {
 				float cos_i = -dot(normal, wi);
 				float cos_pi = emitter_cos_sub(sqrt(max(1.0 - cos_i * cos_i, 0.0)), cos_i, sin_b, cos_b);
 
@@ -1228,7 +1228,7 @@ function emitters.GetLightGLSL()
 			int e = int(uint(emitter) & 0x03FFFFFFu);
 			scene_triangle tri = scene_hit_tri(emitter_instance(e), emitter_triangle(e) & ~EMITTER_DOUBLE_SIDED);
 			ray_material material = ray_materials[tri.material];
-			float receiving = normal == float3(0.0) ? 1.0 : max(dot(normal, dir), 1e-3);
+			float receiving = all(normal == float3(0.0)) ? 1.0 : max(dot(normal, dir), 1e-3);
 			return ray_hit_emission(tri, ray_material_albedo(material, point), point, emitter_instance(e), emitter_triangle(e) & ~EMITTER_DOUBLE_SIDED, dir) / (emitter_luminance(e, tri) * receiving) * weight;
 		}
 

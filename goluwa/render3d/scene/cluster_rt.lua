@@ -706,7 +706,7 @@ local function get_select_pipeline()
 				if (c.parent_error < 1e29 && cluster_lod_fine_enough(c.parent_error * scale, transform_point(t.m, c.parent.xyz), c.parent.w * scale)) return;
 
 				uint2 range = RangeArray(job.sub_ranges).r[r];
-				uint at = atomicAdd(InfoArray(compute.infos).i[lo].x, range.y);
+				uint at = atomic_add(InfoArray(compute.infos).i[lo].x, range.y);
 				AddressArray clas = AddressArray(job.clas_addresses);
 				RefArray refs = RefArray(compute.refs);
 

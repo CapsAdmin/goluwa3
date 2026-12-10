@@ -229,7 +229,7 @@ local function make_textures()
 	}
 	local check = pat{
 		glsl = [[
-		float s = mod(floor(uv.x * 8.0) + floor(uv.y * 8.0), 2.0);
+		float s = floored_mod(floor(uv.x * 8.0) + floor(uv.y * 8.0), 2.0);
 		return float4(float3(lerp(0.88, 1.0, s)), 1.0);
 	]],
 	}
@@ -318,7 +318,7 @@ local function make_textures()
 		float lat = asin(clamp(n.y, -1.0, 1.0));
 		float lon = atan2(n.x, n.z);
 		float2 sc = float2(lon * 1.0, lat * 1.0);
-		float checker = mod(floor(sc.x) + floor(sc.y), 2.0);
+		float checker = floored_mod(floor(sc.x) + floor(sc.y), 2.0);
 		float3 base = lerp(float3(0.96, 0.96, 0.96), float3(0.88, 0.13, 0.15), checker);
 		float3 light_dir = normalize(float3(-0.45, -0.6, 0.66));
 		float diff = max(dot(n, light_dir), 0.0);

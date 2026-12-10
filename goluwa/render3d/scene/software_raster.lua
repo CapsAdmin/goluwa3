@@ -221,7 +221,7 @@ software_raster.RASTER_GLSL = [[
 						if (w0 < bias0 || w1 < bias1 || w2 < bias2) continue;
 
 						float d = (float(w0) * z[0] + float(w1) * z[1] + float(w2) * z[2]) * inverse_area;
-						atomicMax(depth.v[y * size.x + x], (uint64_t(asuint(d)) << 32) | payload);
+						atomic_max(depth.v[y * size.x + x], (uint64_t(asuint(d)) << 32) | payload);
 					}
 				}
 			}

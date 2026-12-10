@@ -193,7 +193,7 @@ return RenderPass.RegisterPass{
 
 				uint index = workgroup_thread_index;
 				s_blur[index] = best;
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (uint stride = TILE * TILE / 2; stride > 0u; stride >>= 1u) {
 					if (index < stride) {
@@ -202,7 +202,7 @@ return RenderPass.RegisterPass{
 						if (dot(other, other) > dot(s_blur[index], s_blur[index])) s_blur[index] = other;
 					}
 
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 				}
 
 				if (index == 0u) out_tiles[tile] = float4(s_blur[0], 0.0, 0.0);

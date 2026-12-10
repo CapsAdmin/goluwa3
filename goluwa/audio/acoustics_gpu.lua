@@ -647,15 +647,15 @@ local function build_pipeline(slots)
 
 				for (int f = 0; f < ACC; f++) {
 					reduce_buffer[lid] = acc[f];
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 
 					for (uint stride = uint(GROUP_SIZE) / 2u; stride > 0u; stride >>= 1u) {
 						if (lid < stride) reduce_buffer[lid] += reduce_buffer[lid + stride];
-						barrier();
+						GroupMemoryBarrierWithGroupSync();
 					}
 
 					if (lid == 0u) result[workgroup_id.x * uint(ACC) + uint(f)] = reduce_buffer[0];
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 				}
 			}
 		]]

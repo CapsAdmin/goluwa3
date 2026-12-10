@@ -672,6 +672,7 @@ uint2 unpackUint2x32(uint64_t v) { return uint2(uint(v), uint(v >> 32)); }
 extension matrix<float, 4, 4> { __init(matrix<float, 3, 3> m) { this = mat4(float4(m[0], 0.0), float4(m[1], 0.0), float4(m[2], 0.0), float4(0.0, 0.0, 0.0, 1.0)); } }
 // slang's RAY_FLAG_FORCE_OMM_2_STATE does not declare the capability it needs
 uint ray_flag_force_opacity_micromap_2_state() { spirv_asm { OpCapability RayTracingOpacityMicromapEXT; OpExtension "SPV_EXT_opacity_micromap"; }; return 1024u; }
+static const int CLUSTER_ID_NONE = -1;
 [ForceInline] RayDesc ray_desc(float3 origin, float tmin, float3 direction, float tmax) { RayDesc ray; ray.Origin = origin; ray.TMin = tmin; ray.Direction = direction; ray.TMax = tmax; return ray; }
 [ForceInline] int2 image_size<T : ITexelElement>(readonly writeonly RWTexture2D<T> image) { uint2 size; image.GetDimensions(size.x, size.y); return int2(size); }
 [ForceInline] int3 image_size<T : ITexelElement>(readonly writeonly RWTexture2DArray<T> image) { uint3 size; image.GetDimensions(size.x, size.y, size.z); return int3(size); }
@@ -690,6 +691,41 @@ uint ray_flag_force_opacity_micromap_2_state() { spirv_asm { OpCapability RayTra
 [ForceInline] int texture_levels<T : ITexelElement>(SamplerCube<T> s) { uint2 size; uint levels; s.GetDimensions(0u, size.x, size.y, levels); return int(levels); }
 [ForceInline] int texture_levels<T : ITexelElement>(Sampler2DArray<T> s) { uint3 size; uint levels; s.GetDimensions(0u, size.x, size.y, size.z, levels); return int(levels); }
 [ForceInline] int texture_levels<T : ITexelElement>(Sampler3D<T> s) { uint3 size; uint levels; s.GetDimensions(0u, size.x, size.y, size.z, levels); return int(levels); }
+[ForceInline] uint atomic_add(__ref uint memory, uint value) { uint original; InterlockedAdd(memory, value, original); return original; }
+[ForceInline] uint atomic_max(__ref uint memory, uint value) { uint original; InterlockedMax(memory, value, original); return original; }
+[ForceInline] uint atomic_min(__ref uint memory, uint value) { uint original; InterlockedMin(memory, value, original); return original; }
+[ForceInline] uint atomic_or(__ref uint memory, uint value) { uint original; InterlockedOr(memory, value, original); return original; }
+[ForceInline] uint atomic_and(__ref uint memory, uint value) { uint original; InterlockedAnd(memory, value, original); return original; }
+[ForceInline] uint atomic_xor(__ref uint memory, uint value) { uint original; InterlockedXor(memory, value, original); return original; }
+[ForceInline] uint atomic_exchange(__ref uint memory, uint value) { uint original; InterlockedExchange(memory, value, original); return original; }
+[ForceInline] uint atomic_comp_swap(__ref uint memory, uint compare, uint value) { uint original; InterlockedCompareExchange(memory, compare, value, original); return original; }
+[ForceInline] int atomic_add(__ref int memory, int value) { int original; InterlockedAdd(memory, value, original); return original; }
+[ForceInline] int atomic_max(__ref int memory, int value) { int original; InterlockedMax(memory, value, original); return original; }
+[ForceInline] int atomic_min(__ref int memory, int value) { int original; InterlockedMin(memory, value, original); return original; }
+[ForceInline] int atomic_or(__ref int memory, int value) { int original; InterlockedOr(memory, value, original); return original; }
+[ForceInline] int atomic_and(__ref int memory, int value) { int original; InterlockedAnd(memory, value, original); return original; }
+[ForceInline] int atomic_xor(__ref int memory, int value) { int original; InterlockedXor(memory, value, original); return original; }
+[ForceInline] int atomic_exchange(__ref int memory, int value) { int original; InterlockedExchange(memory, value, original); return original; }
+[ForceInline] int atomic_comp_swap(__ref int memory, int compare, int value) { int original; InterlockedCompareExchange(memory, compare, value, original); return original; }
+[ForceInline] uint64_t atomic_add(__ref uint64_t memory, uint64_t value) { uint64_t original; InterlockedAdd(memory, value, original); return original; }
+[ForceInline] uint64_t atomic_max(__ref uint64_t memory, uint64_t value) { uint64_t original; InterlockedMax(memory, value, original); return original; }
+[ForceInline] uint64_t atomic_min(__ref uint64_t memory, uint64_t value) { uint64_t original; InterlockedMin(memory, value, original); return original; }
+[ForceInline] uint64_t atomic_or(__ref uint64_t memory, uint64_t value) { uint64_t original; InterlockedOr(memory, value, original); return original; }
+[ForceInline] uint64_t atomic_and(__ref uint64_t memory, uint64_t value) { uint64_t original; InterlockedAnd(memory, value, original); return original; }
+[ForceInline] uint64_t atomic_xor(__ref uint64_t memory, uint64_t value) { uint64_t original; InterlockedXor(memory, value, original); return original; }
+[ForceInline] uint64_t atomic_exchange(__ref uint64_t memory, uint64_t value) { uint64_t original; InterlockedExchange(memory, value, original); return original; }
+[ForceInline] uint64_t atomic_comp_swap(__ref uint64_t memory, uint64_t compare, uint64_t value) { uint64_t original; InterlockedCompareExchange(memory, compare, value, original); return original; }
+[ForceInline] int64_t atomic_add(__ref int64_t memory, int64_t value) { int64_t original; InterlockedAdd(memory, value, original); return original; }
+[ForceInline] int64_t atomic_max(__ref int64_t memory, int64_t value) { int64_t original; InterlockedMax(memory, value, original); return original; }
+[ForceInline] int64_t atomic_min(__ref int64_t memory, int64_t value) { int64_t original; InterlockedMin(memory, value, original); return original; }
+[ForceInline] int64_t atomic_or(__ref int64_t memory, int64_t value) { int64_t original; InterlockedOr(memory, value, original); return original; }
+[ForceInline] int64_t atomic_and(__ref int64_t memory, int64_t value) { int64_t original; InterlockedAnd(memory, value, original); return original; }
+[ForceInline] int64_t atomic_xor(__ref int64_t memory, int64_t value) { int64_t original; InterlockedXor(memory, value, original); return original; }
+[ForceInline] int64_t atomic_exchange(__ref int64_t memory, int64_t value) { int64_t original; InterlockedExchange(memory, value, original); return original; }
+[ForceInline] int64_t atomic_comp_swap(__ref int64_t memory, int64_t compare, int64_t value) { int64_t original; InterlockedCompareExchange(memory, compare, value, original); return original; }
+[ForceInline] T floored_mod<T : __BuiltinFloatingPointType>(T x, T y) { return spirv_asm { result:$$T = OpFMod $x $y }; }
+[ForceInline] vector<T, N> floored_mod<T : __BuiltinFloatingPointType, let N : int>(vector<T, N> x, vector<T, N> y) { return spirv_asm { result:$$vector<T, N> = OpFMod $x $y }; }
+[ForceInline] vector<T, N> floored_mod<T : __BuiltinFloatingPointType, let N : int>(vector<T, N> x, T y) { return floored_mod(x, vector<T, N>(y)); }
 #ifndef sample_texture
 #define sample_texture(s, uv) (s).SampleLevel(uv, 0.0)
 #endif

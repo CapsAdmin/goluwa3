@@ -294,7 +294,7 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 		float4 radiance_cache_screen_sample_texture(int screen_tex, float2 uv, float3 N, float view_depth, float lobe) {
 			int2 size = texture_size(TEXTURE(screen_tex), 0);
 
-			if (size == int2(]] .. block_name .. [[.render_size)) return fetch_texel(TEXTURE(screen_tex), int2(uv * float2(size)), 0);
+			if (all(size == int2(]] .. block_name .. [[.render_size))) return fetch_texel(TEXTURE(screen_tex), int2(uv * float2(size)), 0);
 
 			// the gi texels stand for their centres in the unjittered image
 			float2 position = (uv - ]] .. block_name .. [[.jitter / ]] .. block_name .. [[.render_size) * float2(size) - 0.5;
@@ -1020,7 +1020,7 @@ function radiance_cache.GetCommonGLSL()
 		}
 
 		bool radiance_cache_probe_is_current(float4 data, int3 world) {
-			return data.w >= 1.0 && int3(round(data.xyz)) == world;
+			return data.w >= 1.0 && all(int3(round(data.xyz)) == world);
 		}
 
 		int radiance_cache_probe_flags(float4 data) {
@@ -1185,7 +1185,7 @@ function radiance_cache.GetCommonGLSL()
 		}
 
 		bool radiance_cache_probe_can_be_traced(float3 probe_position, int3 world) {
-			return radiance_cache_data.radiance_cache_rt_ready != 0 && (radiance_cache_data.radiance_cache_visibility_rays == 2 || radiance_cache_data.radiance_cache_visibility_rays == 1 && probe_position != float3(world));
+			return radiance_cache_data.radiance_cache_rt_ready != 0 && (radiance_cache_data.radiance_cache_visibility_rays == 2 || radiance_cache_data.radiance_cache_visibility_rays == 1 && any(probe_position != float3(world)));
 		}
 
 		float radiance_cache_probe_weight(int c, int3 world, float kernel, float3 P, float3 N, float3 biased, float spacing, out int3 slot, out float3 probe_position) {
@@ -2003,7 +2003,7 @@ void main()
     int3 world = base + RADIANCE_CACHE_WRAP(slot - RADIANCE_CACHE_WRAP(base, n), n);
     int2 tile = int2(probe % (RADIANCE_CACHE_P * RADIANCE_CACHE_P), probe / (RADIANCE_CACHE_P * RADIANCE_CACHE_P) + RADIANCE_CACHE_P * c);
     float4 data = fetch_texel(probe_data, tile, 0);
-    bool current = data.w >= 1.0 && int3(round(data.xyz)) == world;
+    bool current = data.w >= 1.0 && all(int3(round(data.xyz)) == world);
 
     if (radiance_cache_probe_idle(data.w, current && (params.reset_mask & (1 << c)) == 0, probe, c, params.frame)) return;
 

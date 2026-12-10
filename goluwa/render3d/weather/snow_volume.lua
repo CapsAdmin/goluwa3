@@ -292,7 +292,7 @@ local function get_pipelines()
 
 				for (int k = 0; float(k) < height && at.y + k < N; k++) {
 					uint i = field_index(at + int3(0, k, 0));
-					float2 v = unpackHalf2x16(field.v[i]);
+					float2 v = unpackHalf2x16ToFloat(field.v[i]);
 					field.v[i] = packHalf2x16(float2(max(v.x, clamp(height - float(k), 0.0, 1.0)), v.y));
 				}
 			}
@@ -353,7 +353,7 @@ local function get_pipelines()
 					float cell_bottom = float(y + volume.origin.y) * volume.cell;
 					float solid = clamp((min(hi, cell_bottom + volume.cell) - max(lo, cell_bottom)) / volume.cell, 0.0, 1.0);
 					uint i = field_index(int3(column.x, y, column.y));
-					float2 v = unpackHalf2x16(field.v[i]);
+					float2 v = unpackHalf2x16ToFloat(field.v[i]);
 					v.y = max(v.y, solid);
 					v.x = max(v.x, v.y);
 					field.v[i] = packHalf2x16(v);
@@ -549,7 +549,7 @@ local function get_pipelines()
 				for (int k = -radius; k <= radius; k++) {
 					int3 q = clamp(c + axis * k, int3(0), int3(N - 1));
 					float w = exp(-float(k * k) / (2.0 * sigma * sigma));
-					sum += unpackHalf2x16(source.v[field_index(q)]) * w;
+					sum += unpackHalf2x16ToFloat(source.v[field_index(q)]) * w;
 					weights += w;
 				}
 
@@ -592,7 +592,7 @@ local function get_pipelines()
 
 				for (int y = 0; y < N; y++) {
 					uint i = field_index(int3(column.x, y, column.y));
-					float2 v = unpackHalf2x16(field.v[i]);
+					float2 v = unpackHalf2x16ToFloat(field.v[i]);
 					v.x = max(min(min(v.x, near_vegetation ? 1.0 : support), clamp(cap - float(y), 0.0, 1.0)), v.y);
 					field.v[i] = packHalf2x16(v);
 					support = v.x;
@@ -615,7 +615,7 @@ local function get_pipelines()
 			// the surface is of the snow and what it lies on together, so the snow's rim runs down onto the surface
 			// instead of ending over it, but faces are only drawn where the snow is what fills the cell inside
 			float2 cell_value(SnowField field, int3 c) {
-				return unpackHalf2x16(field.v[field_index(clamp(c, int3(0), int3(N - 1)))]);
+				return unpackHalf2x16ToFloat(field.v[field_index(clamp(c, int3(0), int3(N - 1)))]);
 			}
 
 			float value(SnowField field, int3 c) {
@@ -683,7 +683,7 @@ local function get_pipelines()
 			bool snow_face(SnowField field, int3 c, int axis, out bool inside) {
 				int3 step = axis == 0 ? int3(1, 0, 0) : axis == 1 ? int3(0, 1, 0) : int3(0, 0, 1);
 				inside = value(field, c) > ISO;
-				float2 v = unpackHalf2x16(field.v[field_index(inside ? c : c + step)]);
+				float2 v = unpackHalf2x16ToFloat(field.v[field_index(inside ? c : c + step)]);
 				return inside != (value(field, c + step) > ISO) && v.x > v.y + 1e-3;
 			}
 
@@ -756,7 +756,7 @@ local function get_pipelines()
 
 				if (map.v[i] == 0u) return;
 
-				uint vertex = atomicAdd(SnowCounter(volume.counter).n[0], 1u);
+				uint vertex = atomic_add(SnowCounter(volume.counter).n[0], 1u);
 
 				if (vertex >= uint(volume.vertex_capacity)) {
 					map.v[i] = 0u;
@@ -823,7 +823,7 @@ local function get_pipelines()
 
 					if (v[0] == 0u || v[1] == 0u || v[2] == 0u || v[3] == 0u) continue;
 
-					uint first = atomicAdd(SnowCounter(volume.counter).n[1], 2u);
+					uint first = atomic_add(SnowCounter(volume.counter).n[1], 2u);
 
 					if (first + 2u > uint(volume.capacity)) return;
 

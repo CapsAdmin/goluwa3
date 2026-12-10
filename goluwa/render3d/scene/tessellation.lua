@@ -673,13 +673,13 @@ local function get_compute_pipelines()
 
 						if (span <= compute.software_pixels * float(1u << inner)) {
 							SoftwarePatches list = SoftwarePatches(args.a[7]);
-							uint record = atomicAdd(list.count, 1u);
+							uint record = atomic_add(list.count, 1u);
 
 							if (record < min(uint(compute.capacity), ]=] .. software_raster.CAPACITY .. [=[u)) {
 								uint instance = ]=] .. BUCKETS .. [=[u * uint(compute.capacity) + record;
 								TessPatchData(args.a[3]).p[instance] = uint4(lo, tri, rates, 0u);
 								uint vertices = ((1u << inner) + 1u) * ((1u << inner) + 2u) / 2u;
-								uint cache = span <= compute.software_cache_pixels * float(1u << inner) ? atomicAdd(list.cache_cursor, vertices) : 0xFFFFFFFFu;
+								uint cache = span <= compute.software_cache_pixels * float(1u << inner) ? atomic_add(list.cache_cursor, vertices) : 0xFFFFFFFFu;
 								list.r[record] = uint4(instance, ]=] .. visibility.TESSELLATION_SET .. [=[u + job.group, cache != 0xFFFFFFFFu && cache + vertices <= uint(compute.software_cache) ? cache : 0xFFFFFFFFu, 0u);
 								return;
 							}
@@ -687,7 +687,7 @@ local function get_compute_pipelines()
 					}
 
 					uint bucket = job.group * ]=] .. BUCKETS .. [=[u + inner;
-					uint slot = atomicAdd(TessWords(args.a[2]).w[bucket * 4u + 1u], 1u);
+					uint slot = atomic_add(TessWords(args.a[2]).w[bucket * 4u + 1u], 1u);
 					TessPatchData(args.a[3]).p[TessWords(args.a[2]).w[bucket * 4u + 3u] + slot] = uint4(lo, tri, rates, 0u);
 				}
 			]=],
@@ -851,7 +851,7 @@ local TESS_EVAL_GLSL = [=[
 		float wa = float(n - q.x) / float(n);
 		float wb = float(q.x - q.y) / float(n);
 		float wc = float(q.y) / float(n);
-		int corner_id = q == int2(0, 0) ? 0 : (q == int2(n, 0) ? 1 : (q == int2(n, n) ? 2 : -1));
+		int corner_id = all(q == int2(0, 0)) ? 0 : (all(q == int2(n, 0)) ? 1 : (all(q == int2(n, n)) ? 2 : -1));
 		int edge_id = -1;
 		float edge_t = 0.0;
 
@@ -993,11 +993,11 @@ local TESS_EVAL_GLSL = [=[
 		TessSample s;
 		s.local_position = asfloat(uint3(c.w[0], c.w[1], c.w[2]));
 		s.world_position = asfloat(uint3(c.w[3], c.w[4], c.w[5]));
-		s.normal = tess_cache_oct_decode(unpackSnorm2x16(c.w[6]));
-		s.tangent = float4(tess_cache_oct_decode(unpackSnorm2x16(c.w[7])), asfloat(c.w[8]));
+		s.normal = tess_cache_oct_decode(unpackSnorm2x16ToFloat(c.w[6]));
+		s.tangent = float4(tess_cache_oct_decode(unpackSnorm2x16ToFloat(c.w[7])), asfloat(c.w[8]));
 		s.uv = asfloat(uint2(c.w[9], c.w[10]));
 		s.texture_blend = asfloat(c.w[11]);
-		s.vertex_color = unpackUnorm4x8(c.w[12]);
+		s.vertex_color = unpackUnorm4x8ToFloat(c.w[12]);
 		s.texture_position = asfloat(uint3(c.w[13], c.w[14], c.w[15]));
 		return s;
 	}
@@ -1574,7 +1574,7 @@ do
 						software_z[v] = clip.z / clip.w;
 					}
 
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 					SoftwareDepth depth = SoftwareDepth(compute.depth);
 
 					for (int small = int(workgroup_thread_id.x); small < n * n; small += ]] .. SOFTWARE_LOCAL_SIZE .. [[) {
@@ -1791,14 +1791,14 @@ local function get_rt_pipelines()
 					uint inner = max(max(rate[0], rate[1]), rate[2]);
 					uint n = 1u << inner;
 					TessWords counters = TessWords(args.a[3]);
-					uint patch_index = atomicAdd(counters.w[0], 1u);
+					uint patch_index = atomic_add(counters.w[0], 1u);
 
 					if (patch_index >= RT_PATCHES) return;
 
-					atomicAdd(counters.w[4], 1u);
-					uint vertex_base = atomicAdd(counters.w[1], (n + 1u) * (n + 2u) / 2u);
-					uint triangle_base = atomicAdd(counters.w[2], n * n);
-					uint slot = atomicAdd(RTInfos(args.a[6]).i[rt_job].x, 1u);
+					atomic_add(counters.w[4], 1u);
+					uint vertex_base = atomic_add(counters.w[1], (n + 1u) * (n + 2u) / 2u);
+					uint triangle_base = atomic_add(counters.w[2], n * n);
+					uint slot = atomic_add(RTInfos(args.a[6]).i[rt_job].x, 1u);
 					uint rates = rate[0] | (rate[1] << 4) | (rate[2] << 8) | (inner << 12);
 					TessPatchData patches = TessPatchData(args.a[4]);
 					patches.p[patch_index * 2u] = uint4(lo, tri, rates, vertex_base);

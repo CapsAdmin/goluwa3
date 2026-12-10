@@ -608,7 +608,7 @@ local function fft_pass(name, columns)
 					data[int(reversebits(uint(e)) >> (32u - LOG_N))] = v;
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				if (!COLUMNS && t == 0) {
 					float sum = 0.0;
@@ -618,7 +618,7 @@ local function fft_pass(name, columns)
 					row_energy[int2(line, 0)] = float4(sum);
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (uint s = 0u; s < LOG_N; s++) {
 					int half_size = 1 << s;
@@ -636,7 +636,7 @@ local function fft_pass(name, columns)
 						data[i1] = a - wb;
 					}
 
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 				}
 
 				for (int e = t; e < N; e += THREADS) {
@@ -975,7 +975,7 @@ lens_flare.psf_passes = {
 					for (int i = 0; i < ANGLES; i++) prefix[i + 1] = prefix[i] + raw[int2(i, ring)].r;
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				float total = prefix[ANGLES];
 				float mean = total / float(ANGLES);
@@ -1057,7 +1057,7 @@ lens_flare.psf_passes = {
 					total = sum * float(N) * float(N);
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				if (i >= ENTRIES) return;
 
@@ -1345,15 +1345,15 @@ lens_flare.passes = {
 
 				if (id == 0) count = 0u;
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (int n = id; n < total; n += THREADS) {
 					int bin = source_bin(fetch_texel(tile_sum_tex, int2(n % tiles.x, n / tiles.x), 0).a * exposure);
 
-					if (bin >= 0) atomicAdd(histogram[bin], 1u);
+					if (bin >= 0) atomic_add(histogram[bin], 1u);
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				if (id == 0) {
 					uint taken = 0u;
@@ -1369,21 +1369,21 @@ lens_flare.passes = {
 					threshold_bin = threshold;
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (int n = id; n < total; n += THREADS) {
 					int2 tile = int2(n % tiles.x, n / tiles.x);
 					float4 sum = fetch_texel(tile_sum_tex, tile, 0);
 
 					if (source_bin(sum.a * exposure) >= threshold_bin) {
-						int slot = int(atomicAdd(count, 1u));
+						int slot = int(atomic_add(count, 1u));
 						float4 tile_center = fetch_texel(tile_centroid_tex, tile, 0);
 						found_position[slot] = float4(tile_center.xy, tile_center.w, 1.0);
 						found_energy[slot] = float4(sum.rgb, sum.a);
 					}
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				if (id == 0) {
 					int found = int(count);
@@ -1428,7 +1428,7 @@ lens_flare.passes = {
 					count = uint(kept);
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (int slot = id; slot < SOURCES; slot += THREADS) {
 					bool used = slot < int(count);
@@ -1494,7 +1494,7 @@ lens_flare.passes = {
 
 				if (id == 0) count = 0u;
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				float2 size = instance_data.target_size;
 				float exposure = sample_texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(sample_texture(prev_exposure_tex, float2(0.5)).r);
@@ -1528,7 +1528,7 @@ lens_flare.passes = {
 
 					if (max(irradiance.r, max(irradiance.g, irradiance.b)) * exposure < VISIBLE_IRRADIANCE) continue;
 
-					int slot = int(atomicAdd(count, 1u)) + 1;
+					int slot = int(atomic_add(count, 1u)) + 1;
 					float reach = max(radius.r, max(radius.g, radius.b)) * 1.75 + max(blur.r, max(blur.g, blur.b)) + 1.0;
 					out_instances[int2(0, slot)] = float4(center.r * source + offsets.xy, center.g * source + offsets.zw);
 					out_instances[int2(1, slot)] = float4(center.b * source + extra.xy * pixels_per_mm, source / pixels_per_mm);
@@ -1536,7 +1536,7 @@ lens_flare.passes = {
 					out_instances[int2(3, slot)] = float4(irradiance, reach);
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				if (id == 0) out_instances[int2(0, 0)] = float4(float(count), max(stop_pixels, 1e-3), 0.0, 0.0);
 

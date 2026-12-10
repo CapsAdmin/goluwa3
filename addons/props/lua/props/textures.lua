@@ -380,7 +380,7 @@ float3 hex_cell(float2 uv) {
 	float4 pick = dot(h.xy, h.xy) < dot(h.zw, h.zw) ? float4(h.xy, c.xy) : float4(h.zw, c.zw + 0.5);
 	float2 a = abs(pick.xy);
 	float edge = 0.5 - max(a.x, dot(a, float2(0.5, 0.8660254)));
-	return float3(edge / TILES, mod(pick.z * 2.0, TILES * 2.0), mod(pick.w * 2.0, ROWS * 2.0));
+	return float3(edge / TILES, floored_mod(pick.z * 2.0, TILES * 2.0), floored_mod(pick.w * 2.0, ROWS * 2.0));
 }
 #endif
 
@@ -396,7 +396,7 @@ float3 paver_cell(float2 uv) {
 	float row = floor(y / height);
 	float fy = y - row * height;
 	float across = min(fy, height - fy) / sqrt(1.0 + slope * slope);
-	float x = uv.x + mod(row, 2.0) * length_ * 0.5;
+	float x = uv.x + floored_mod(row, 2.0) * length_ * 0.5;
 	float col = floor(x / length_);
 	float fx = x - col * length_;
 	float along = min(fx, length_ - fx);
@@ -430,7 +430,7 @@ Surface surface_at(float2 uv) {
 	float2 tile = floor(g);
 	float2 p = frac(g);
 
-	if (MIRROR) p = lerp(p, 1.0 - p, mod(tile, 2.0));
+	if (MIRROR) p = lerp(p, 1.0 - p, floored_mod(tile, 2.0));
 
 #if STYLE == 1
 	float2 cell = float2(1.0, 0.0);
@@ -492,7 +492,7 @@ Surface surface_at(float2 uv) {
 	float2 g = float2(uv.x * STAKES, uv.y * ROWS);
 	float2 cell = floor(g);
 	float2 f = frac(g);
-	bool over = TWILL > 0.5 ? mod(cell.x + cell.y, 4.0) < 2.0 : mod(cell.x + cell.y, 2.0) < 1.0;
+	bool over = TWILL > 0.5 ? floored_mod(cell.x + cell.y, 4.0) < 2.0 : floored_mod(cell.x + cell.y, 2.0) < 1.0;
 
 	float strand = smoothstep(0.0, 0.12, f.y) * smoothstep(1.0, 0.88, f.y);
 	float stake = smoothstep(0.25, 0.35, f.x) * smoothstep(0.75, 0.65, f.x);
@@ -644,7 +644,7 @@ Surface surface_at(float2 uv) {
 	float2 g = uv * SLABS;
 	float2 slab = floor(g);
 	float2 f = g - slab;
-	int id = int(mod(slab.x, SLABS) + mod(slab.y, SLABS) * 17.0);
+	int id = int(floored_mod(slab.x, SLABS) + floored_mod(slab.y, SLABS) * 17.0);
 	float2 edge2 = min(f, 1.0 - f) / SLABS;
 	float edge = min(edge2.x, edge2.y);
 	float spall = smoothstep(0.55, 0.85, fbm(uv * 90.0, int2(90), 3) * 0.5 + 0.5) * SPALL;
@@ -1222,11 +1222,11 @@ textures.AddKind(
 Surface surface_at(float2 uv) {
 	float2 p = uv * float2(COLUMNS, ROWS);
 	float row = floor(p.y);
-	float u = frac(p.x + 0.5 * mod(row, 2.0));
+	float u = frac(p.x + 0.5 * floored_mod(row, 2.0));
 	float v = frac(p.y);
 	float curve = sin(u * 3.14159);
 	float overlap = smoothstep(0.0, 0.12, v) * (0.55 + 0.45 * v);
-	float pick = hash1(int2(int(floor(p.x + 0.5 * mod(row, 2.0))), int(row)));
+	float pick = hash1(int2(int(floor(p.x + 0.5 * floored_mod(row, 2.0))), int(row)));
 	float3 albedo = lerp(COLOR_DARK, COLOR, 0.55 + 0.45 * pick) * (0.75 + 0.25 * curve);
 	float dirt = smoothstep(0.3, 0.8, fbm(uv * 3.0, int2(3), 4) * 0.5 + 0.5) * GRIME;
 	albedo = lerp(albedo, albedo * float3(0.45, 0.42, 0.36), dirt * (1.0 - curve * 0.5));

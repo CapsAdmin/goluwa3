@@ -19,7 +19,7 @@ function module.CreatePipeline(extra)
 				type = "fragment",
 				code = [[
 					import glsl;
-					layout(location = 0) out float4 out_color;
+					[vk::location(0)] out float4 out_color;
 					void main() {
 						out_color = float4(1.0, 1.0, 1.0, 1.0);
 					}

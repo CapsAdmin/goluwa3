@@ -982,7 +982,7 @@ local function get_light_shader()
 					float3 dir = normalize(get_scene_pos(uv, 0.5) - lighting_data.camera_position.xyz);
 					t.world_pos = lighting_data.camera_position.xyz + dir * asfloat(w.w[o + 2u]);
 					t.transmittance = asfloat(w.w[o + 3u]);
-					t.motion = unpackHalf2x16(w.w[o + 5u]);
+					t.motion = unpackHalf2x16ToFloat(w.w[o + 5u]);
 					uint flags = w.w[o + 6u];
 					t.unlit = (flags & 1u) != 0u;
 					t.additive = (flags & 2u) != 0u;
@@ -990,10 +990,10 @@ local function get_light_shader()
 					t.display_referred = (flags & 8u) != 0u;
 					t.vertex_tint = (flags & 16u) != 0u;
 					t.refractive = (flags & 32u) != 0u;
-					t.refraction_params = float4(unpackHalf2x16(w.w[o + 7u]), unpackHalf2x16(w.w[o + 8u]));
+					t.refraction_params = float4(unpackHalf2x16ToFloat(w.w[o + 7u]), unpackHalf2x16ToFloat(w.w[o + 8u]));
 					t.curvature = asfloat(w.w[o + 9u]);
-					t.additive_emission = float3(unpackHalf2x16(w.w[o + 10u]), unpackHalf2x16(w.w[o + 11u]).x);
-					t.tint = unpackUnorm4x8(w.w[o + 12u]);
+					t.additive_emission = float3(unpackHalf2x16ToFloat(w.w[o + 10u]), unpackHalf2x16ToFloat(w.w[o + 11u]).x);
+					t.tint = unpackUnorm4x8ToFloat(w.w[o + 12u]);
 					float2 c = float2(float(index), 0.0);
 					Surface s;
 					s.world_pos = t.world_pos;

@@ -21,7 +21,7 @@ return glsl_common.GetConstantsGLSL() .. [[
     float de(float3 pos) {
         hitfloor=0.;
         float3 p=pos;
-        p.xz=abs(.5-mod(pos.xz,1.))+.01;
+        p.xz=abs(.5-floored_mod(pos.xz,1.))+.01;
         float DEfactor=1.;
         ot=1000.;
         for (int i=0; i<Iterations; i++) {

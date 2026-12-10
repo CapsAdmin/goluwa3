@@ -123,8 +123,8 @@ function froxel_media_light.GetGLSL(block)
 			float2 cell = clamp(uv * cell_size, float2(0.5), cell_size - 0.5);
 			float z0 = clamp(floor(s), 0.0, slices - 1.0);
 			float z1 = min(z0 + 1.0, slices - 1.0);
-			uv0 = (float2(mod(z0, @B.params.w), floor(z0 / @B.params.w)) * cell_size + cell) / @B.grid.zw;
-			uv1 = (float2(mod(z1, @B.params.w), floor(z1 / @B.params.w)) * cell_size + cell) / @B.grid.zw;
+			uv0 = (float2(floored_mod(z0, @B.params.w), floor(z0 / @B.params.w)) * cell_size + cell) / @B.grid.zw;
+			uv1 = (float2(floored_mod(z1, @B.params.w), floor(z1 / @B.params.w)) * cell_size + cell) / @B.grid.zw;
 			t = clamp(s - z0, 0.0, 1.0);
 			return true;
 		}

@@ -295,8 +295,8 @@ do
 					}
 
 					for (uint count = leaves >> 1u; count > 0u; count >>= 1u) {
-						memoryBarrierBuffer();
-						barrier();
+						DeviceMemoryBarrier();
+						GroupMemoryBarrierWithGroupSync();
 
 						for (uint j = lane; j < count; j += ]] .. LOCAL_SIZE .. [[u) {
 							uint node = count - 1u + j;
@@ -797,12 +797,12 @@ do
 							inv[0][2], inv[1][2], inv[2][2], inv_translation.z
 						);
 						rq_uints_out bounds = rq_uints_out(compute.scratch);
-						atomicMin(bounds.v[0], rq_order_float(center.x));
-						atomicMin(bounds.v[1], rq_order_float(center.y));
-						atomicMin(bounds.v[2], rq_order_float(center.z));
-						atomicMax(bounds.v[3], rq_order_float(center.x));
-						atomicMax(bounds.v[4], rq_order_float(center.y));
-						atomicMax(bounds.v[5], rq_order_float(center.z));
+						atomic_min(bounds.v[0], rq_order_float(center.x));
+						atomic_min(bounds.v[1], rq_order_float(center.y));
+						atomic_min(bounds.v[2], rq_order_float(center.z));
+						atomic_max(bounds.v[3], rq_order_float(center.x));
+						atomic_max(bounds.v[4], rq_order_float(center.y));
+						atomic_max(bounds.v[5], rq_order_float(center.z));
 					}
 
 					tlas.instances[i] = row;
@@ -842,7 +842,7 @@ do
 					uint3 cell = uint3(clamp((center - lo) / max(hi - lo, float3(1e-20)) * cells, float3(0.0), float3(cells - 1.0)));
 					uint key = rq_spread(cell.x) | (rq_spread(cell.y) << 1u) | (rq_spread(cell.z) << 2u);
 					scratch.v[RQ_KEY_BASE + i] = key;
-					atomicAdd(scratch.v[RQ_BUCKET_BASE + key], 1u);
+					atomic_add(scratch.v[RQ_BUCKET_BASE + key], 1u);
 				}
 			]],
 		},
@@ -862,13 +862,13 @@ do
 					}
 
 					rq_sums[lane] = sum;
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 
 					for (uint stride = 1u; stride < ]] .. SCAN_SIZE .. [[u; stride <<= 1u) {
 						uint add = lane >= stride ? rq_sums[lane - stride] : 0u;
-						barrier();
+						GroupMemoryBarrierWithGroupSync();
 						rq_sums[lane] += add;
-						barrier();
+						GroupMemoryBarrierWithGroupSync();
 					}
 
 					uint offset = rq_sums[lane] - sum;
@@ -906,7 +906,7 @@ do
 
 					if (key == RQ_NONE) return;
 
-					uint slot = atomicAdd(scratch.v[RQ_BUCKET_BASE + key], 1u);
+					uint slot = atomic_add(scratch.v[RQ_BUCKET_BASE + key], 1u);
 					rq_uints_out(compute.tlas + uint64_t(compute.order_offset)).v[slot] = i;
 				}
 			]],
@@ -948,8 +948,8 @@ do
 					}
 
 					for (uint count = leaves >> 1u; count > 0u; count >>= 1u) {
-						memoryBarrierBuffer();
-						barrier();
+						DeviceMemoryBarrier();
+						GroupMemoryBarrierWithGroupSync();
 
 						for (uint j = lane; j < count; j += 256u) {
 							uint node = count - 1u + j;

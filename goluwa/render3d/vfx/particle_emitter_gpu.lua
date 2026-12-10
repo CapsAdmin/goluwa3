@@ -597,7 +597,7 @@ gpu.system = particles.Register{
 
 			if (e.flipbook_fps > 0.0) {
 				float start = e.flipbook_random != 0 ? floor(sequence_random.x * frames) : 0.0;
-				p.sprite.z = sequence_first + mod(start + floor(p.age * e.flipbook_fps), frames);
+				p.sprite.z = sequence_first + floored_mod(start + floor(p.age * e.flipbook_fps), frames);
 			} else {
 				p.sprite.z = sequence_first + min(floor(t * frames), frames - 1.0);
 			}

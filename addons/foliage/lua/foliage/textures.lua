@@ -981,7 +981,7 @@ void draw_raceme(inout Canvas canvas, float2 q, float2 start, float2 dir, float 
 
 		int nid = id * 53 + int(k);
 		float t = (k + 0.5) / count;
-		float side = mod(k, 2.0) < 1.0 ? -1.0 : 1.0;
+		float side = floored_mod(k, 2.0) < 1.0 ? -1.0 : 1.0;
 
 		if (t < bloom) {
 			float radius = FLOWER_RADIUS * lerp(0.75, 1.1, rand(nid, 0));
@@ -998,7 +998,7 @@ void draw_raceme(inout Canvas canvas, float2 q, float2 start, float2 dir, float 
 			if (inside > 0.0) {
 				float crinkle = gnoise(d * 7.0 + float(nid)) * 0.5 + 0.5;
 				float3 c = lerp(COLOR_PETAL, COLOR_PETAL_EDGE, smoothstep(0.5, 1.0, r / edge) * 0.5) * (0.8 + 0.3 * crinkle);
-				float lobe = mod(theta + 0.6283, TAU);
+				float lobe = floored_mod(theta + 0.6283, TAU);
 
 				if (STANDARD > 0.0 && lobe < 1.2566) {
 					float streak = pow(abs(sin(lobe * 11.0 + crinkle * 2.0)), 3.0) * smoothstep(0.85, 0.15, r);
@@ -1503,9 +1503,9 @@ Surface surface_at(float2 uv) {
 
 		for (int k = -1; k <= 1; k++) {
 			float index = floor((theta - offset) / TAU * count + 0.5) + float(k);
-			int id = stream + layer * 97 + int(mod(index, count));
+			int id = stream + layer * 97 + int(floored_mod(index, count));
 			float petal_angle = offset + index / count * TAU + (rand(id, 1) - 0.5) * 0.15;
-			float delta = mod(theta - petal_angle + PI, TAU) - PI;
+			float delta = floored_mod(theta - petal_angle + PI, TAU) - PI;
 			float len = PETAL_LENGTH * 2.0 * layer_scale * lerp(0.88, 1.06, rand(id, 2));
 			float x = r * cos(delta);
 			float y = r * sin(delta);

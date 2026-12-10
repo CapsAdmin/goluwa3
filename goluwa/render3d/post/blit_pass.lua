@@ -294,17 +294,17 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 		for (uint i = id; i < BINS; i += 256u) bins[i] = 0u;
 
 		float to_absolute = 1.0 / pre_exposure_from_exposure(sample_texture(prev_exposure_tex, float2(0.5)).r);
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 
 		for (int n = int(id); n < GRID_X * GRID_Y; n += 256) {
 			float weight;
 			float scotopic;
 			float luma = sample_luma(n, to_absolute, weight, scotopic);
 			float bin = clamp((log2(max(luma, 1e-6)) - LOG_MIN) / (LOG_MAX - LOG_MIN) * float(BINS), 0.0, float(BINS - 1));
-			atomicAdd(bins[int(bin)], uint(weight));
+			atomic_add(bins[int(bin)], uint(weight));
 		}
 
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 
 		if (id == 0u) {
 			float total = 0.0;
@@ -327,7 +327,7 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 			clamp_luma = exp2(LOG_MIN + (float(top) + 1.0) / float(BINS) * (LOG_MAX - LOG_MIN));
 		}
 
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 
 		float light = 0.0;
 		float light_weight = 0.0;
@@ -348,7 +348,7 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 		partial_weight[id] = light_weight;
 		partial_log[id] = log_light;
 		partial_log_scotopic[id] = log_scotopic;
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 
 		if (id != 0u) return;
 
@@ -798,20 +798,20 @@ local white_balance_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 
 		if (id == 0u) chroma_weight = 0u;
 
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 
 		for (int n = int(id); n < GRID_X * GRID_Y; n += 256) {
 			float2 uv = (float2(n % GRID_X, n / GRID_X) + 0.5) / float2(GRID_X, GRID_Y);
 			float3 rgb = source_tex.SampleLevel(uv, 0.0).rgb;
 			float3 chroma = clamp(rgb / max(luminance(rgb), 1e-9), float3(0.0), float3(4.0));
 			float weight = 1.0 + 3.0 * (1.0 - smoothstep(0.2, 1.0, length(uv * 2.0 - 1.0)));
-			atomicAdd(chroma_sum[0], uint(chroma.r * weight * 64.0));
-			atomicAdd(chroma_sum[1], uint(chroma.g * weight * 64.0));
-			atomicAdd(chroma_sum[2], uint(chroma.b * weight * 64.0));
-			atomicAdd(chroma_weight, uint(weight * 64.0));
+			atomic_add(chroma_sum[0], uint(chroma.r * weight * 64.0));
+			atomic_add(chroma_sum[1], uint(chroma.g * weight * 64.0));
+			atomic_add(chroma_sum[2], uint(chroma.b * weight * 64.0));
+			atomic_add(chroma_weight, uint(weight * 64.0));
 		}
 
-		barrier();
+		GroupMemoryBarrierWithGroupSync();
 
 		if (id != 0u) return;
 

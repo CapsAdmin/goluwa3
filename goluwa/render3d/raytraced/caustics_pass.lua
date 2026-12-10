@@ -488,7 +488,7 @@ return RenderPass.RegisterPass{
 				float3 spread = (1.5 * sqrt(max(mean_squared / 9.0 - mean * mean, float3(0.0))) + 0.1 * mean + 1e-4) * lerp(1e4, 1.0, dense);
 				float3 clamped = clamp(history, mean - spread, mean + spread);
 
-				if (clamped != history) history_length = min(history_length, 2.0);
+				if (any(clamped != history)) history_length = min(history_length, 2.0);
 
 				history_length = min(history_length + 1.0, accumulate_data.max_history * lerp(4.0, 1.0, dense));
 				float3 result = lerp(clamped, current, 1.0 / history_length);

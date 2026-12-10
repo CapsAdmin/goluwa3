@@ -215,7 +215,7 @@ function surface_grime.GetGLSL(block_name)
 			float3 i = floor(p);
 			float3 f = frac(p);
 			f = f * f * (3.0 - 2.0 * f);
-			float2 uv = mod(i.xy + float2(37.0, 17.0) * i.z, 256.0) + f.xy;
+			float2 uv = floored_mod(i.xy + float2(37.0, 17.0) * i.z, 256.0) + f.xy;
 			float2 slices = TEXTURE(BLOCK.grime_noise_tex).SampleLevel((uv + 0.5) / 256.0, 0.0).rg;
 			return lerp(slices.x, slices.y, f.z);
 		}
@@ -225,7 +225,7 @@ function surface_grime.GetGLSL(block_name)
 			float3 i = floor(p);
 			float3 f = frac(p);
 			f = f * f * (3.0 - 2.0 * f);
-			float2 uv = mod(i.xy + float2(37.0, 17.0) * i.z, 256.0) + f.xy;
+			float2 uv = floored_mod(i.xy + float2(37.0, 17.0) * i.z, 256.0) + f.xy;
 			float4 slices = TEXTURE(BLOCK.grime_noise_tex).SampleLevel((uv + 0.5) / 256.0, 0.0);
 			return lerp(slices.xz, slices.yw, f.z);
 		}

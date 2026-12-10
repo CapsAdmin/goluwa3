@@ -260,11 +260,11 @@ local SHADER = [=[
 		float3 v = e * float3(params[0], params[1], params[2]) + n * float3(params[3], params[4], params[5]) + u * float3(params[6], params[7], params[8]);
 		float lat = degrees(asin(clamp(v.z, -1.0, 1.0)));
 		float lon = degrees(atan2(v.y, v.x));
-		lon = params[9] + mod(lon - params[9] + 180.0, 360.0) - 180.0;
+		lon = params[9] + floored_mod(lon - params[9] + 180.0, 360.0) - 180.0;
 		float step = params[14];
 		int side = int(params[15]);
 		float gy = (lat - params[12]) / step;
-		float gx = (mod(lon - params[13] + 180.0, 360.0) - 180.0) / step;
+		float gx = (floored_mod(lon - params[13] + 180.0, 360.0) - 180.0) / step;
 		int iy = int(floor(gy));
 		int ix = int(floor(gx));
 		float3 value = float3(0.0);

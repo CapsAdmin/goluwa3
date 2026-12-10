@@ -31,7 +31,7 @@ function snow_ridges.GetGLSL()
 		float4 snow_ridge_offset(uint2 address, float3 position, float3 normal, float radius) {
 			float up = smoothstep(0.2, 0.9, normal.y);
 
-			if (address == uint2(0u) || up <= 0.0) return float4(0.0);
+			if (all(address == uint2(0u)) || up <= 0.0) return float4(0.0);
 
 			SnowRidgeHeader h = SnowRidgeHeader(packUint2x32(address));
 			float exposure;

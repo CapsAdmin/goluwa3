@@ -22,7 +22,7 @@ float3 terrain_color(float2 world, float h, float3 n) {
 	float2 local = world / size - chunk;
 	float3 hue = 0.5 + 0.5 * cos(6.2832 * (float(level) / 8.0 + float3(0.0, 0.33, 0.67)));
 	float2 cell = floor(local * 8.0);
-	float checker = mod(cell.x + cell.y, 2.0) * 0.18 + 0.82;
+	float checker = floored_mod(cell.x + cell.y, 2.0) * 0.18 + 0.82;
 	float own = 0.85 + 0.15 * frac(sin(dot(chunk, float2(12.9898, 78.233))) * 43758.5453);
 	float edge = terrain_bake.step_x / size * 1.01;
 	bool border = local.x < edge || local.y < edge || local.x > 1.0 - edge || local.y > 1.0 - edge;

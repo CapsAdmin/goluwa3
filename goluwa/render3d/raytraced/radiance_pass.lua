@@ -449,7 +449,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		int2 first = reflection_floor_div(pos * gsize, size);
 		int2 span = max(reflection_floor_div((pos + 1) * gsize, size) - first, int2(1));
 
-		if (span == int2(1)) return min(first, gsize - 1);
+		if (all(span == int2(1))) return min(first, gsize - 1);
 
 		#ifndef RESTIR_PICK_PASS
 		int picked = int(fetch_texel(TEXTURE(restir_data.pick_tex), pos, 0).r + 0.5);
@@ -477,7 +477,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 			for (int x = first.x; x <= last.x; x++) {
 				int2 q = int2(x, y);
 
-				if (q == nearest || gbuffer_depth(q) <= 0.0) continue;
+				if (all(q == nearest) || gbuffer_depth(q) <= 0.0) continue;
 
 				float2 offset = float2(q) + 0.5 - restir_data.jitter - target;
 				float distance = dot(offset, offset);
@@ -519,7 +519,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 
 		// below full resolution a gi pixel stands for its centre in the unjittered image (on the plane of the screen pixel it reads, with the normal there):
 		// the screen pixel moves with the taa jitter, which a mirror shows as its reflection jumping at a resolution taa cannot resolve
-		if (size != gsize) {
+		if (any(size != gsize)) {
 			float2 centre = (float2(pos) + 0.5) * float2(gsize) / float2(size) + restir_data.jitter;
 			float3 face = get_geometric_normal(gpos, P, depth, normalize(restir_data.camera_position - P));
 			float3 G = restir_geometric_normal(gpos, P);
@@ -555,7 +555,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 					continue;
 				}
 
-				centre_on_plane = centre_on_plane || q == nearest;
+				centre_on_plane = centre_on_plane || all(q == nearest);
 				sum += normalize(gbuffer_normal(q)) * (((i & 1) == 1 ? f.x : 1.0 - f.x) * ((i >> 1) == 1 ? f.y : 1.0 - f.y) + 1e-4);
 			}
 
@@ -674,7 +674,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		if (restir_data.ray_share == 2) return ((pos.x + pos.y + restir_data.frame) & 1) == 0;
 
 		const int2 order[4] = int2[4](int2(0, 0), int2(1, 1), int2(1, 0), int2(0, 1));
-		return (pos & 1) == order[restir_data.frame & 3];
+		return all((pos & 1) == order[restir_data.frame & 3]);
 	}
 
 	bool restir_traces(int2 pos) {
@@ -1287,14 +1287,14 @@ local HIT_RECORD_GLSL = [[
 	uint4 c = diffuse_hit[pos];
 	uint4 s = specular_hit[pos];
 	float3 origin = asfloat(a.xyz);
-	float2 offset_z_roughness = unpackHalf2x16(s.z);
+	float2 offset_z_roughness = unpackHalf2x16ToFloat(s.z);
 
-	if (reflected) origin += float3(unpackHalf2x16(c.w), offset_z_roughness.x);
+	if (reflected) origin += float3(unpackHalf2x16ToFloat(c.w), offset_z_roughness.x);
 
 	uint flags = reflected ? s.w : a.w;
 	uint instance = flags >> 8u;
 	uint primitive = reflected ? s.x : c.x;
-	float2 barycentrics = unpackUnorm2x16(reflected ? s.y : c.y);
+	float2 barycentrics = unpackUnorm2x16ToFloat(reflected ? s.y : c.y);
 	float3 dir = asfloat(b.xyz);
 	float t = asfloat(b.w);
 	radiance_hit_emission = (flags & RADIANCE_RAY_EMISSION) != 0u;
@@ -1446,13 +1446,13 @@ local function pass_rays()
 				int2 local = int2(workgroup_thread_id.xy);
 				int2 block = int2(workgroup_id.xy);
 
-				if (local == int2(0)) {
+				if (all(local == int2(0))) {
 					s_full = 0u;
 					s_edges = 0u;
 					s_any = 0u;
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				bool full = false;
 				bool inside = true;
 				bool surface[4];
@@ -1504,13 +1504,13 @@ local function pass_rays()
 					straddles = straddles || surface[i] != surface[0] || surface[0] && (dot(normals[i], normals[0]) < 0.9 || abs(dot(offset, normals[0])) > 0.1 * length(offset));
 				}
 
-				if (full) atomicOr(s_full, 1u);
+				if (full) atomic_or(s_full, 1u);
 
-				if (straddles) atomicAdd(s_edges, 1u);
+				if (straddles) atomic_add(s_edges, 1u);
 
-				if (surface[0] || surface[1] || surface[2] || surface[3]) atomicOr(s_any, 1u);
+				if (surface[0] || surface[1] || surface[2] || surface[3]) atomic_or(s_any, 1u);
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				bool block_full = s_full != 0u || restir_data.rays_edges > 0.0 && float(s_edges) > restir_data.rays_edges * 64.0;
 
 				for (int i = 0; i < 4; i++) {
@@ -1519,17 +1519,17 @@ local function pass_rays()
 					if (is_screen_pos_in_bounds(pos, size)) out_traced[pos] = float4(block_full || restir_pattern_traces(pos) ? 1.0 : 0.0);
 				}
 
-				if (local != int2(0) || s_any == 0u) return;
+				if (any(local != int2(0)) || s_any == 0u) return;
 
 				uint count = block_full ? 4u : (restir_data.ray_share == 4 ? 1u : 2u);
-				uint slot = atomicAdd(radiance_work_list.count, count);
+				uint slot = atomic_add(radiance_work_list.count, count);
 
 				for (uint k = 0u; k < count; k++) {
 					radiance_work_list.items[slot + k] = uint(block.x) | (uint(block.y) << 12u) | (k << 24u) | (block_full ? 1u << 28u : 0u);
 				}
 
-				atomicMax(radiance_work_list.groups_x, min(slot + count, ]] .. WORK_ROW_GROUPS .. [[u));
-				atomicMax(radiance_work_list.groups_y, (slot + count - 1u) / ]] .. WORK_ROW_GROUPS .. [[u + 1u);
+				atomic_max(radiance_work_list.groups_x, min(slot + count, ]] .. WORK_ROW_GROUPS .. [[u));
+				atomic_max(radiance_work_list.groups_y, (slot + count - 1u) / ]] .. WORK_ROW_GROUPS .. [[u + 1u);
 			}
 		]],
 	}
@@ -1573,12 +1573,12 @@ local function pass_trace()
 		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. WORK_POS_GLSL .. [[
 			void radiance_append_hit(int2 pos, int2 size, uint ray) {
-				uint slot = atomicAdd(radiance_hit_list.count, 1u);
+				uint slot = atomic_add(radiance_hit_list.count, 1u);
 
 				if ((slot % ]] .. HIT_SHADE_LOCAL_SIZE .. [[u) == 0u) {
 					uint group = slot / ]] .. HIT_SHADE_LOCAL_SIZE .. [[u;
-					atomicMax(radiance_hit_list.groups_x, min(group + 1u, ]] .. HIT_SHADE_ROW_GROUPS .. [[u));
-					atomicMax(radiance_hit_list.groups_y, group / ]] .. HIT_SHADE_ROW_GROUPS .. [[u + 1u);
+					atomic_max(radiance_hit_list.groups_x, min(group + 1u, ]] .. HIT_SHADE_ROW_GROUPS .. [[u));
+					atomic_max(radiance_hit_list.groups_y, group / ]] .. HIT_SHADE_ROW_GROUPS .. [[u + 1u);
 				}
 
 				radiance_hit_list.ids[slot] = uint(pos.y * size.x + pos.x) * 2u + ray;
@@ -1824,10 +1824,10 @@ local function pass_hit_sun_shadow()
 				]] .. HIT_RECORD_GLSL .. [[
 				float3 sun = asfloat(radiance_hit_sun[index * 2u + 1u].xyz);
 
-				if (sun == float3(0.0)) return;
+				if (all(sun == float3(0.0))) return;
 
 				uint4 r1 = radiance_hit_sun[index * 2u];
-				float3 sun_origin = origin + dir * t + float3(unpackHalf2x16(r1.z), unpackHalf2x16(r1.y).y);
+				float3 sun_origin = origin + dir * t + float3(unpackHalf2x16ToFloat(r1.z), unpackHalf2x16ToFloat(r1.y).y);
 
 				if (!scene_hit_visible(sun_origin, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), SCENE_HIT_MAX_DISTANCE)) return;
 
@@ -1836,7 +1836,7 @@ local function pass_hit_sun_shadow()
 					return;
 				}
 
-				float3 tint = float3(unpackHalf2x16(r1.x), unpackHalf2x16(r1.y).x);
+				float3 tint = float3(unpackHalf2x16ToFloat(r1.x), unpackHalf2x16ToFloat(r1.y).x);
 				out_b[pos] = float4(radiance_store(max(radiance_load(out_b[pos].rgb) + tint * sun, float3(0.0))), 0.0);
 			}
 		]],
@@ -1947,7 +1947,7 @@ local function pass_candidates()
 				miss = miss && (flags & RADIANCE_RAY_GUIDED) == 0u;
 				radiance_specular_ray specular = radiance_specular_setup(pos, gpos, P, N, view_depth, depth);
 				uint4 specular_d = specular_hit[pos];
-				specular.origin = origin + float3(unpackHalf2x16(diffuse_hit[pos].w), unpackHalf2x16(specular_d.z).x);
+				specular.origin = origin + float3(unpackHalf2x16ToFloat(diffuse_hit[pos].w), unpackHalf2x16ToFloat(specular_d.z).x);
 				bool specular_found = (specular_d.w & RADIANCE_RAY_HIT) != 0u;
 				float specular_t = specular_found ? asfloat(specular_ray[pos].w) : SCENE_HIT_MAX_DISTANCE;
 				bool specular_blocked = !specular_found && asfloat(specular_ray[pos].w) < 0.0;
@@ -2231,7 +2231,7 @@ local function pass_specular_emitters()
 						if (lobe_emitter < 0) continue;
 
 						e = lobe_emitter;
-						uv = unpackUnorm2x16(lobe.y);
+						uv = unpackUnorm2x16ToFloat(lobe.y);
 						tree_pdf = emitter_tree_pdf(e, origin, specular.N, 0.05);
 					} else {
 						if (!tree || !(weights[k] > 0.0)) continue;
@@ -2326,7 +2326,7 @@ local function pass_specular_emitters_spatial()
 				for (int t = 1; t < SPECULAR_EMITTER_MAX; t++) {
 					int2 tap = pos + int2((float2(restir_random(pos, 60u + uint(t)), restir_random(pos, 70u + uint(t))) * 2.0 - 1.0) * SPECULAR_EMITTER_RADIUS);
 
-					if (tap == pos || any((tap < int2(0))) || any((tap >= size))) continue;
+					if (all(tap == pos) || any((tap < int2(0))) || any((tap >= size))) continue;
 
 					float4 a = fetch_texel(TEXTURE(restir_data.specular_emitters_a_tex), tap, 0);
 					float4 b = fetch_texel(TEXTURE(restir_data.specular_emitters_b_tex), tap, 0);
@@ -2575,7 +2575,7 @@ local function pass_temporal()
 				float group_sum = 0.0;
 				float group_count = 0.0;
 				restir_group_contribution[workgroup_thread_index] = contribution;
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				for (int i = 0; i < 64; i++) {
 					float c = restir_group_contribution[i];
@@ -2760,7 +2760,7 @@ local function pass_spatial()
 
 							q = pos + int2(round(float2(cos(angle), sin(angle)) * radius));
 
-							if (q != pos && all((q >= int2(0))) && all((q < size)) && restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth) && dot(N, q_N) >= 0.9 && abs(dot(N, q_P - P)) <= plane_tolerance) {
+							if (any(q != pos) && all((q >= int2(0))) && all((q < size)) && restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth) && dot(N, q_N) >= 0.9 && abs(dot(N, q_P - P)) <= plane_tolerance) {
 								s = restir_resolve(restir_load(restir_data.reservoir_a_tex, restir_data.reservoir_b_tex, restir_data.reservoir_c_tex, q, false, q_W, q_M, q_flags));
 							}
 						}
@@ -3339,7 +3339,7 @@ local function pass_filter(iteration)
 						float2 offset = rotation * RESTIR_FILTER_TAPS[i] * radius;
 						int2 q = pos + int2(round(offset));
 
-						if (q == pos || any((q < int2(0))) || any((q >= size))) continue;
+						if (all(q == pos) || any((q < int2(0))) || any((q >= size))) continue;
 
 						int2 q_gpos;
 						float3 q_P;
@@ -3647,7 +3647,7 @@ local function pass_reflection_filter()
 				for (int i = 0; i < 8; i++) {
 					int2 q = pos + int2(round(rotation * REFLECTION_TAPS[i] * radius));
 
-					if (q == pos || any((q < int2(0))) || any((q >= size))) continue;
+					if (all(q == pos) || any((q < int2(0))) || any((q >= size))) continue;
 
 					int2 q_gpos;
 					float3 q_P;

@@ -1022,7 +1022,7 @@ end
 handlers.MaterialExpressionLandscapeVisibilityMask = handlers.MaterialExpressionLandscapeLayerSample
 handlers.MaterialExpressionTime = function(ctx, scope, props)
 	if props.Period and props.Period > 0 then
-		return emit(ctx, string.format("float4(mod(UE_TIME, %s.x))", scalar_literal(ctx, props.Period).code), 1, nil, vec(props.Period))
+		return emit(ctx, string.format("float4(floored_mod(UE_TIME, %s.x))", scalar_literal(ctx, props.Period).code), 1, nil, vec(props.Period))
 	end
 
 	return emit(ctx, "float4(UE_TIME)", 1, nil, ONE)

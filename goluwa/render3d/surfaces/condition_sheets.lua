@@ -130,7 +130,7 @@ function sheets.BuildPasses()
 				kind.sheet.glsl
 			)
 			cases[#cases + 1] = string.format(
-				"case %du: result = %s_sheet(in_uv, in_value, in_seed, mod(sheet_draw.time * in_phase.y + in_phase.x, 1000.0)); break;",
+				"case %du: result = %s_sheet(in_uv, in_value, in_seed, floored_mod(sheet_draw.time * in_phase.y + in_phase.x, 1000.0)); break;",
 				kind.index,
 				kind.name
 			)

@@ -126,11 +126,11 @@ local PACK = {
 	b10g11r11_ufloat_pack32 = {"packHalf2x16(v.xy)", "packHalf2x16(float2(v.z, 0.0))"},
 }
 local UNPACK = {
-	r8g8b8a8_unorm = "unpackUnorm4x8(w[o])",
-	r16g16_unorm = "float4(unpackUnorm2x16(w[o]), 0.0, 1.0)",
-	r16g16b16a16_unorm = "float4(unpackUnorm2x16(w[o]), unpackUnorm2x16(w[o + 1]))",
-	r16g16b16a16_sfloat = "float4(unpackHalf2x16(w[o]), unpackHalf2x16(w[o + 1]))",
-	b10g11r11_ufloat_pack32 = "float4(unpackHalf2x16(w[o]), unpackHalf2x16(w[o + 1]).x, 1.0)",
+	r8g8b8a8_unorm = "unpackUnorm4x8ToFloat(w[o])",
+	r16g16_unorm = "float4(unpackUnorm2x16ToFloat(w[o]), 0.0, 1.0)",
+	r16g16b16a16_unorm = "float4(unpackUnorm2x16ToFloat(w[o]), unpackUnorm2x16ToFloat(w[o + 1]))",
+	r16g16b16a16_sfloat = "float4(unpackHalf2x16ToFloat(w[o]), unpackHalf2x16ToFloat(w[o + 1]))",
+	b10g11r11_ufloat_pack32 = "float4(unpackHalf2x16ToFloat(w[o]), unpackHalf2x16ToFloat(w[o + 1]).x, 1.0)",
 }
 local COMMON_GLSL = string.format(
 	[[
@@ -170,13 +170,13 @@ function fragments.GetWriteGLSL(block_name)
 	out[#out + 1] = string.format(
 		[[
 		TFCounter counter = TFCounter(%s.fragment_counter);
-		uint index = atomicAdd(counter.count, 1u);
-		atomicMax(counter.peak, index + 1u);
+		uint index = atomic_add(counter.count, 1u);
+		atomic_max(counter.peak, index + 1u);
 
 		if (index >= uint(%s.fragment_capacity)) return TF_NONE;
 
 		TFWords heads = TFWords(%s.fragment_heads);
-		uint next = atomicExchange(heads.w[uint(pixel.y) * uint(%s.fragment_width) + uint(pixel.x)], index);
+		uint next = atomic_exchange(heads.w[uint(pixel.y) * uint(%s.fragment_width) + uint(pixel.x)], index);
 		TFWords w = TFWords(%s.fragment_records);
 		uint o = index * TF_WORDS;
 		w.w[o] = uint(pixel.x) | (uint(pixel.y) << 16u);

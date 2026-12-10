@@ -604,7 +604,7 @@ local function pass_update(name, texels, integrate)
 					s_guide[i] = fetch_texel(TEXTURE(radiance_cache_data.radiance_cache_guide_tex), radiance_cache_guide_texel(tile, i), 0);
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				float spacing = radiance_cache_spacing(c);
 				bool guided = radiance_cache_guide_valid(tile, world, c);
 
@@ -615,7 +615,7 @@ local function pass_update(name, texels, integrate)
 					s_mean[r] = s_ray[r].a < 0.0 ? 0.0 : sqrt(luminance(s_ray[r].rgb)) * s_q[r];
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				float3 texel_dir = radiance_cache_texel_direction(local, TEXELS);
 				float4 sum = float4(0.0);
 				float weight_sum = 0.0;
@@ -641,7 +641,7 @@ local function pass_update(name, texels, integrate)
 				""
 			) .. [[
 
-				if (local == int2(0)) {
+				if (all(local == int2(0))) {
 					float4 data = radiance_cache_probe_data(slot, c);
 					bool current = !radiance_cache_cascade_reset(c) && radiance_cache_probe_is_current(data, world) && !radiance_cache_probe_disabled(data) && !radiance_cache_probe_moved(data);
 					float4 state = current ? state_atlas[tile] : float4(0.0);
@@ -676,7 +676,7 @@ local function pass_update(name, texels, integrate)
 			) .. [[
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				atlas[texel] = lerp(result, atlas[texel], s_keep);
 			}
 		]],
@@ -1012,7 +1012,7 @@ local function pass_guide()
 				int cell = local.y * RADIANCE_CACHE_GUIDE_TEXELS + local.x;
 				float4 previous_texel = guide_atlas[tile * RADIANCE_CACHE_GUIDE_TEXELS + local];
 				s_guide[cell] = previous_texel;
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				bool guided = radiance_cache_guide_valid(tile, world, c);
 				bool has_history = guided && !radiance_cache_cascade_reset(c);
 				float previous = previous_texel.r;
@@ -1027,7 +1027,7 @@ local function pass_guide()
 					s_inner[r] = clamp(scaled - float2(ray_cell), 0.0, 1.0);
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				float sum = 0.0;
 				float weight = 0.0;
 				float all_sum = 0.0;
@@ -1070,7 +1070,7 @@ local function pass_guide()
 				uint3 aim_bits = uint3(aim * 255.0 + 0.5);
 				float stored_aim = float(aim_bits.x | (aim_bits.y << 8u) | (aim_bits.z << 16u));
 				s_value[cell] = value;
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				if (cell == 0) {
 					float total = 0.0;
@@ -1089,7 +1089,7 @@ local function pass_guide()
 					s_cdf[RADIANCE_CACHE_GUIDE_CELLS - 1] = 1.0;
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				guide_atlas[tile * RADIANCE_CACHE_GUIDE_TEXELS + local] = float4(value, (value + s_floor) / s_total, cell == RADIANCE_CACHE_GUIDE_STAMP_CELL ? radiance_cache_guide_stamp(world, c) : s_cdf[cell], stored_aim);
 			}
 		]],

@@ -723,11 +723,11 @@ function create_compute_passes()
 
 							if (abs(det) < 1e-10) continue;
 
-							barrier();
+							GroupMemoryBarrierWithGroupSync();
 
 							if (workgroup_thread_id.x == 0u) scatter_hit = 0u;
 
-							barrier();
+							GroupMemoryBarrierWithGroupSync();
 							int2 c0 = int2(floor(max(bmin.xz, compute.unit_min) / cell));
 							int2 c1 = int2(floor(min(bmax.xz, compute.unit_max) / cell));
 							int cell_width = c1.x - c0.x + 1;
@@ -740,10 +740,10 @@ function create_compute_passes()
 								float w1 = (q.x * e1.y - e1.x * q.y) / det;
 								float w2 = (e0.x * q.y - q.x * e0.y) / det;
 
-								if (w1 >= 0.0 && w2 >= 0.0 && w1 + w2 <= 1.0) atomicOr(scatter_hit, 1u);
+								if (w1 >= 0.0 && w2 >= 0.0 && w1 + w2 <= 1.0) atomic_or(scatter_hit, 1u);
 							}
 
-							barrier();
+							GroupMemoryBarrierWithGroupSync();
 
 							if (scatter_hit == 0u) continue;
 						}
@@ -757,13 +757,13 @@ function create_compute_passes()
 						for (int n = int(workgroup_thread_id.x); n < count; n += int(workgroup_size.x)) {
 							int x = t0.x + n % width;
 							int z = t0.y + n / width;
-							uint slot = atomicAdd(scatter_job_counter, 1u);
+							uint slot = atomic_add(scatter_job_counter, 1u);
 
 							if (slot >= SCATTER_MAX_JOBS) break;
 
 							scatter_jobs[slot] = uint4(surface_index | (proto_index << 12) | (uint(level) << 24), tri, uint(x), uint(z));
-							atomicMax(scatter_dispatch[0], min(slot + 1u, SCATTER_JOB_ROW));
-							atomicMax(scatter_dispatch[1], slot / SCATTER_JOB_ROW + 1u);
+							atomic_max(scatter_dispatch[0], min(slot + 1u, SCATTER_JOB_ROW));
+							atomic_max(scatter_dispatch[1], slot / SCATTER_JOB_ROW + 1u);
 						}
 					}
 				}
@@ -897,7 +897,7 @@ function create_compute_passes()
 						float3 x_axis = b1 * cos(yaw) + b2 * sin(yaw);
 						float3 z_axis = cross(x_axis, up);
 						float3 position = root - up * lerp(proto.sink.x, proto.sink.y, r_sink) * size;
-						uint slot = atomicAdd(scatter_unit_counts[uint(compute.unit_slot)], 1u);
+						uint slot = atomic_add(scatter_unit_counts[uint(compute.unit_slot)], 1u);
 
 						if (slot < uint(compute.unit_capacity)) {
 							mat4 world = mat4(

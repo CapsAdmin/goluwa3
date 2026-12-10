@@ -561,10 +561,10 @@ local HISTOGRAM_GLSL = [[
 
 		float4 v = float4(x, dot(x, float3(0.2126, 0.7152, 0.0722)));
 		int4 bin = int4(0, 1, 2, 3) * GRADE_HISTOGRAM_BINS + clamp(int4(v / BLOCK.histogram_range * float(GRADE_HISTOGRAM_BINS)), 0, GRADE_HISTOGRAM_BINS - 1);
-		atomicAdd(grade_histogram_bins[bin.r], 1u);
-		atomicAdd(grade_histogram_bins[bin.g], 1u);
-		atomicAdd(grade_histogram_bins[bin.b], 1u);
-		atomicAdd(grade_histogram_bins[bin.a], 1u);
+		atomic_add(grade_histogram_bins[bin.r], 1u);
+		atomic_add(grade_histogram_bins[bin.g], 1u);
+		atomic_add(grade_histogram_bins[bin.b], 1u);
+		atomic_add(grade_histogram_bins[bin.a], 1u);
 		return x;
 	}
 ]]

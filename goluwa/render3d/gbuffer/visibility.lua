@@ -533,7 +533,7 @@ do
 					}
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				if (!job_active) return;
 
@@ -568,9 +568,9 @@ do
 						[[
 						uint offset = ((job_slot - jobs.bases[%d]) * 3u + lane) * 3u;
 						VisibilityOffsets offsets = VisibilityOffsets(compute.offsets);
-						float2 a = unpackHalf2x16(offsets.v[offset]);
-						float2 b = unpackHalf2x16(offsets.v[offset + 1u]);
-						float2 c = unpackHalf2x16(offsets.v[offset + 2u]);
+						float2 a = unpackHalf2x16ToFloat(offsets.v[offset]);
+						float2 b = unpackHalf2x16ToFloat(offsets.v[offset + 1u]);
+						float2 c = unpackHalf2x16ToFloat(offsets.v[offset + 2u]);
 						visibility_offset = float3(a, b.x);
 						visibility_previous_offset = float3(b.y, c);
 						]],
@@ -713,9 +713,9 @@ do
 						uint bin = ((context.kind * 2u + (animated ? 1u : 0u)) * %du + context.variant) * %du + ((material * 2654435761u) ^ ((ids[i].x & 1023u) * 40503u)) %% %du;
 
 						if (compute.mode == 0) {
-							atomicAdd(jobs.counts[bin], 1u);
+							atomic_add(jobs.counts[bin], 1u);
 						} else {
-							uint index = atomicAdd(jobs.cursors[bin], 1u);
+							uint index = atomic_add(jobs.cursors[bin], 1u);
 							jobs.jobs[index] = uint2(uint(quad.x) | (uint(quad.y) << 16u), mask);
 						}
 					}
@@ -750,13 +750,13 @@ do
 					}
 
 					partial[thread] = sum;
-					barrier();
+					GroupMemoryBarrierWithGroupSync();
 
 					for (uint offset = 1u; offset < %du; offset <<= 1u) {
 						uint value = thread >= offset ? partial[thread - offset] : 0u;
-						barrier();
+						GroupMemoryBarrierWithGroupSync();
 						partial[thread] += value;
-						barrier();
+						GroupMemoryBarrierWithGroupSync();
 					}
 
 					uint base = scan_start(thread);

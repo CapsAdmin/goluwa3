@@ -100,9 +100,9 @@ function scopes.GetGLSL(block_name, binding)
 			int column = clamp(pos.x * columns / size.x, 0, columns - 1);
 			int3 level = clamp(int3(encoded / BLOCK.waveform_range * float(levels)), 0, levels - 1);
 			int3 index = ((level * columns + column) * 3) + int3(0, 1, 2);
-			atomicAdd(scope_waveform_counts[index.r], 1u);
-			atomicAdd(scope_waveform_counts[index.g], 1u);
-			atomicAdd(scope_waveform_counts[index.b], 1u);
+			atomic_add(scope_waveform_counts[index.r], 1u);
+			atomic_add(scope_waveform_counts[index.g], 1u);
+			atomic_add(scope_waveform_counts[index.b], 1u);
 		}
 	]],
 			binding,

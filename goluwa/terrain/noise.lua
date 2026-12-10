@@ -123,10 +123,10 @@ float tile_noise(float2 p, float2 period) {
 	float2 i = floor(p);
 	float2 f = frac(p);
 	f = f * f * (3.0 - 2.0 * f);
-	float a = tile_hash(mod(i, period));
-	float b = tile_hash(mod(i + float2(1.0, 0.0), period));
-	float c = tile_hash(mod(i + float2(0.0, 1.0), period));
-	float d = tile_hash(mod(i + float2(1.0, 1.0), period));
+	float a = tile_hash(floored_mod(i, period));
+	float b = tile_hash(floored_mod(i + float2(1.0, 0.0), period));
+	float c = tile_hash(floored_mod(i + float2(0.0, 1.0), period));
+	float d = tile_hash(floored_mod(i + float2(1.0, 1.0), period));
 	return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
@@ -138,10 +138,10 @@ float tile_gradient(float2 p, float period) {
 	float2 i = floor(p);
 	float2 f = frac(p);
 	float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-	float2 ga = tile_hash2(mod(i, period)) * 2.0 - 1.0;
-	float2 gb = tile_hash2(mod(i + float2(1.0, 0.0), period)) * 2.0 - 1.0;
-	float2 gc = tile_hash2(mod(i + float2(0.0, 1.0), period)) * 2.0 - 1.0;
-	float2 gd = tile_hash2(mod(i + float2(1.0, 1.0), period)) * 2.0 - 1.0;
+	float2 ga = tile_hash2(floored_mod(i, period)) * 2.0 - 1.0;
+	float2 gb = tile_hash2(floored_mod(i + float2(1.0, 0.0), period)) * 2.0 - 1.0;
+	float2 gc = tile_hash2(floored_mod(i + float2(0.0, 1.0), period)) * 2.0 - 1.0;
+	float2 gd = tile_hash2(floored_mod(i + float2(1.0, 1.0), period)) * 2.0 - 1.0;
 	return lerp(
 		lerp(dot(ga, f), dot(gb, f - float2(1.0, 0.0)), u.x),
 		lerp(dot(gc, f - float2(0.0, 1.0)), dot(gd, f - float2(1.0, 1.0)), u.x),
@@ -222,7 +222,7 @@ float3 tile_cells(float2 uv, float period) {
 	for (int y = -1; y <= 1; y++) {
 		for (int x = -1; x <= 1; x++) {
 			float2 cell = float2(float(x), float(y));
-			float2 wrapped = mod(i + cell, period);
+			float2 wrapped = floored_mod(i + cell, period);
 			float2 point = cell + tile_hash2(wrapped);
 			float d = dot(point - f, point - f);
 
@@ -246,7 +246,7 @@ float2 tile_cells2(float2 uv, float period) {
 	for (int y = -1; y <= 1; y++) {
 		for (int x = -1; x <= 1; x++) {
 			float2 cell = float2(float(x), float(y));
-			float2 point = cell + tile_hash2(mod(i + cell, period));
+			float2 point = cell + tile_hash2(floored_mod(i + cell, period));
 			float d = dot(point - f, point - f);
 
 			if (d < best) {

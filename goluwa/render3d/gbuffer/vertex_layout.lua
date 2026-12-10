@@ -158,7 +158,7 @@ uint vertex_layout_encode_normal(float3 n) {
 }
 
 float3 vertex_layout_decode_normal(uint word) {
-	return vertex_layout_oct_unfold(unpackSnorm2x16(word));
+	return vertex_layout_oct_unfold(unpackSnorm2x16ToFloat(word));
 }
 
 uint vertex_layout_encode_tangent(float4 t) {

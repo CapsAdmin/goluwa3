@@ -713,12 +713,12 @@ local VIEW_CULL_GLSL = PLANE_GLSL .. [[
 
 			uint place(uint group_id, float area, mat4 world, mat4 prev) {
 				group_record group = GroupArray(ARGS.group_table).g[group_id];
-				uint place = atomicAdd(CountArray(ARGS.group_counts).n[group_id], 1u);
+				uint place = atomic_add(CountArray(ARGS.group_counts).n[group_id], 1u);
 
 				if (place >= group.room) return 0xFFFFFFFFu;
 
 				uint at = group.base + place;
-				atomicAdd(CountArray(ARGS.group_areas).n[group_id], uint(area));
+				atomic_add(CountArray(ARGS.group_areas).n[group_id], uint(area));
 				WorldArray(ARGS.worlds).w[at] = world;
 				WorldArray(ARGS.prev_worlds).w[at] = prev;
 				return at;
@@ -769,7 +769,7 @@ local SHADOW_CULL_GLSL = PLANE_GLSL .. [[
 			// the shadow vertex stage reads only xyz of a world position, so [1][3] carries the slot for ReadBackShadowCull
 			uint place_shadow(uint group_id, mat4 world) {
 				group_record group = GroupArray(ARGS.group_table).g[group_id];
-				uint place = atomicAdd(CountArray(ARGS.group_counts).n[group_id], 1u);
+				uint place = atomic_add(CountArray(ARGS.group_counts).n[group_id], 1u);
 
 				if (place >= group.shadow_room) return 0xFFFFFFFFu;
 
@@ -1006,8 +1006,8 @@ function create_cull_pipeline()
 
 				if (at != 0xFFFFFFFFu && compute.kind != 0) {
 					float center = distance(compute.camera_position, inst.bounds.xyz);
-					atomicMin(DepthRangeArray(ARGS.translucent_range).r[0], asuint(max(center - inst.bounds.w, 0.0)));
-					atomicMax(DepthRangeArray(ARGS.translucent_range).r[1], asuint(center + inst.bounds.w));
+					atomic_min(DepthRangeArray(ARGS.translucent_range).r[0], asuint(max(center - inst.bounds.w, 0.0)));
+					atomic_max(DepthRangeArray(ARGS.translucent_range).r[1], asuint(center + inst.bounds.w));
 					float thickness = raster.thickness;
 
 					if (thickness < 0.0) {
@@ -1095,7 +1095,7 @@ local function get_stream_cull_pipeline()
 				for (uint j = 0u; j < s.part_count; j++) {
 					if (SceneStreamPartClusters(h.part_clusters).c[s.first_part + j].y == 0u) continue;
 
-					uint e = atomicAdd(SceneStreamClusterList(compute.cluster_list).n, 1u);
+					uint e = atomic_add(SceneStreamClusterList(compute.cluster_list).n, 1u);
 
 					if (e < uint(compute.cluster_list_capacity)) SceneStreamClusterList(compute.cluster_list).e[e] = uint2(at, s.first_part + j);
 				}
@@ -1272,10 +1272,10 @@ local function get_cluster_pipeline()
 				float density = float(c.index_count / 3u) / area;
 				uint variant = (density >= ARGS.ids_density || (group.set & GROUP_ALWAYS_IDS) != 0u) && (group.set & GROUP_CLASSIC_ONLY) == 0u ? ARGS.ids_remap[GROUP_VARIANT(group)] : ARGS.remap[GROUP_VARIANT(group)];
 				uint set = variant * 2u + (group.set & 1u);
-				uint index = atomicAdd(CountArray(ARGS.counts).n[set], 1u);
+				uint index = atomic_add(CountArray(ARGS.counts).n[set], 1u);
 
 				if (index >= uint(compute.cluster_capacity)) {
-					atomicAdd(CountArray(ARGS.counts).n[set], 0xFFFFFFFFu);
+					atomic_add(CountArray(ARGS.counts).n[set], 0xFFFFFFFFu);
 					return;
 				}
 
@@ -1290,7 +1290,7 @@ local function get_cluster_pipeline()
 					radius_pixels < ARGS.software_radius &&
 					depth - radius > 0.01
 				) {
-					uint record = atomicAdd(SoftwareHeader(ARGS.software_header).count, 1u);
+					uint record = atomic_add(SoftwareHeader(ARGS.software_header).count, 1u);
 					software = record < ]] .. software_raster.CAPACITY .. [[u;
 
 					if (software) {
@@ -1386,10 +1386,10 @@ local function get_stream_cluster_pipeline()
 					float density = float(c.index_count / 3u) / area;
 					uint variant = (density >= ARGS.ids_density || (group.set & GROUP_ALWAYS_IDS) != 0u) && (group.set & GROUP_CLASSIC_ONLY) == 0u ? ARGS.ids_remap[GROUP_VARIANT(group)] : ARGS.remap[GROUP_VARIANT(group)];
 					uint set = variant * 2u + (group.set & 1u);
-					uint index = atomicAdd(CountArray(ARGS.counts).n[set], 1u);
+					uint index = atomic_add(CountArray(ARGS.counts).n[set], 1u);
 
 					if (index >= uint(compute.cluster_capacity)) {
-						atomicAdd(CountArray(ARGS.counts).n[set], 0xFFFFFFFFu);
+						atomic_add(CountArray(ARGS.counts).n[set], 0xFFFFFFFFu);
 						continue;
 					}
 
@@ -1436,12 +1436,12 @@ local function create_finalize_pipeline(name, declarations, write)
 
 				mesh_row mesh = MeshArray(ARGS.meshes).m[group.mesh_row];
 			#ifdef SHADOW
-				uint at = atomicAdd(CountArray(ARGS.counts).n[0], 1u);
+				uint at = atomic_add(CountArray(ARGS.counts).n[0], 1u);
 			#else
 				float density = float(instance_count) * float(mesh.triangle_count) / max(float(CountArray(ARGS.group_areas).n[group.owner]), 1.0);
 				uint variant = (density >= ARGS.ids_density || (group.set & GROUP_ALWAYS_IDS) != 0u) && (group.set & GROUP_CLASSIC_ONLY) == 0u ? ARGS.ids_remap[GROUP_VARIANT(group)] : ARGS.remap[GROUP_VARIANT(group)];
 				uint set = variant * 2u + (group.set & 1u);
-				uint at = uint(compute.capacity) * set + atomicAdd(CountArray(ARGS.counts).n[set], 1u);
+				uint at = uint(compute.capacity) * set + atomic_add(CountArray(ARGS.counts).n[set], 1u);
 			#endif
 				CommandArray(ARGS.commands).c[at] = draw_command(mesh.triangle_count * 3u, instance_count, mesh.pool_first_index, 0, base);
 				GroupIdArray(ARGS.draw_groups).g[at] = group_id;
@@ -1805,7 +1805,7 @@ draw.STREAM_GLSL = [[
 	uint scene_stream_append(uint64_t streams, uint stream, uint list, mat4 world) {
 		scene_stream_header header = SceneStreamHeader(streams).h;
 		scene_stream_record s = SceneStreamRecords(header.records).s[stream];
-		uint slot = atomicAdd(SceneStreamCounts(header.counts).n[stream * 2u + list], 1u);
+		uint slot = atomic_add(SceneStreamCounts(header.counts).n[stream * 2u + list], 1u);
 
 		if (slot < (list == 0u ? s.room : s.shadow_room)) {
 			SceneStreamInputs(header.inputs).w[(list == 0u ? s.first : s.shadow_first) + slot] = world;
@@ -2409,7 +2409,7 @@ local function get_ray_pipeline()
 
 				if (distance(world[3].xyz, compute.camera_position) > compute.distance) return;
 
-				uint slot = atomicAdd(SceneStreamCounts(h.counts).n[]] .. MAX_STREAMS * 2 .. [[u + b.x], 1u);
+				uint slot = atomic_add(SceneStreamCounts(h.counts).n[]] .. MAX_STREAMS * 2 .. [[u + b.x], 1u);
 
 				if (slot >= s.ray_room) return;
 
@@ -3133,10 +3133,10 @@ local function get_shadow_cluster_pipeline()
 
 				if (at == 0xFFFFFFFFu) return;
 
-				uint index = atomicAdd(CountArray(ARGS.counts).n[0], 1u);
+				uint index = atomic_add(CountArray(ARGS.counts).n[0], 1u);
 
 				if (index >= uint(compute.command_capacity)) {
-					atomicAdd(CountArray(ARGS.counts).n[0], 0xFFFFFFFFu);
+					atomic_add(CountArray(ARGS.counts).n[0], 0xFFFFFFFFu);
 					return;
 				}
 
@@ -3215,7 +3215,7 @@ local function get_shadow_stream_pipeline()
 				for (uint j = 0u; j < s.part_count; j++) {
 					if (SceneStreamPartClusters(h.part_clusters).c[s.first_part + j].y == 0u) continue;
 
-					uint e = atomicAdd(SceneStreamClusterList(compute.cluster_list).n, 1u);
+					uint e = atomic_add(SceneStreamClusterList(compute.cluster_list).n, 1u);
 
 					if (e < uint(compute.cluster_list_capacity)) SceneStreamClusterList(compute.cluster_list).e[e] = uint2(at, s.first_part + j);
 				}
@@ -3267,10 +3267,10 @@ local function get_shadow_stream_cluster_pipeline()
 					if (!stream_cluster_in_cut(c, basis, origin, scale)) continue;
 					if (compute.culling_enabled != 0 && outside_shadow(basis * c.bounds.xyz + origin, c.bounds.w * scale)) continue;
 
-					uint index = atomicAdd(CountArray(ARGS.counts).n[0], 1u);
+					uint index = atomic_add(CountArray(ARGS.counts).n[0], 1u);
 
 					if (index >= uint(compute.command_capacity)) {
-						atomicAdd(CountArray(ARGS.counts).n[0], 0xFFFFFFFFu);
+						atomic_add(CountArray(ARGS.counts).n[0], 0xFFFFFFFFu);
 						continue;
 					}
 

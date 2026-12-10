@@ -236,7 +236,7 @@ light_grid.pipeline = {
 			int cell = ((l * LIGHT_GRID_DIM + c.z) * LIGHT_GRID_DIM + c.y) * LIGHT_GRID_DIM + c.x;
 			float exposure = light_grid_data.exposure_tex == -1 ? 0.0 : sample_texture(TEXTURE(light_grid_data.exposure_tex), float2(0.5)).r;
 			cull_illuminance = exposure > 0.0 ? light_grid_data.cull_luminance * 3.14159265359 / exposure : 0.0;
-			bool far = id == int3(0);
+			bool far = all(id == int3(0));
 			float4 outer = light_grid_data.levels[LIGHT_GRID_LEVELS - 1];
 			float3 outer_min = outer.xyz;
 			float3 outer_max = outer.xyz + outer.w * float(LIGHT_GRID_DIM);
@@ -251,7 +251,7 @@ light_grid.pipeline = {
 			}
 
 			for (int base = 0; base < count; base += LIGHT_GRID_GROUP) {
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 
 				if (base + local_index < count) {
 					lights_t light = scene_light(light_grid_data.lights, base + local_index);
@@ -262,7 +262,7 @@ light_grid.pipeline = {
 					group_power[local_index] = light.color.a * light.params.w;
 				}
 
-				barrier();
+				GroupMemoryBarrierWithGroupSync();
 				int n = min(LIGHT_GRID_GROUP, count - base);
 
 				for (int half_word = 0; half_word < 2 && half_word * 32 < n; half_word++) {

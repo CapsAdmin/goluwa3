@@ -671,7 +671,7 @@ local function get_helpers_glsl()
 		}
 
 		float3 overlay_hsv(float3 c) {
-			float3 rgb = clamp(abs(mod(c.x * 6.0 + float3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+			float3 rgb = clamp(abs(floored_mod(c.x * 6.0 + float3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
 			rgb = rgb * rgb * (3.0 - 2.0 * rgb);
 			return c.z * lerp(float3(1.0), rgb, c.y);
 		}
