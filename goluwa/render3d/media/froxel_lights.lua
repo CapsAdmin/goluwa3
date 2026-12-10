@@ -899,7 +899,7 @@ froxel_lights.pass = {
 	Shader = COMMON_GLSL .. FROXEL_GLSL .. [[
 		void main() {
 			int3 cell = int3(thread_id);
-			int3 size = imageSize(out_a);
+			int3 size = image_size(out_a);
 
 			if (any((cell >= size))) return;
 
@@ -913,14 +913,14 @@ froxel_lights.pass = {
 			froxel_reservoir c = froxel_reservoir(fog_sample(1.0, FROXEL_LIGHTS_EMPTY, float2(0.5)), 0.0, 0.0, 0.0);
 
 			if (froxel_slice_depth(float(cell.z) - 2.0) > surface * 1.1) {
-				imageStore(out_a, cell, froxel_pack(c));
-				imageStore(out_light, cell, float4(0.0));
-				imageStore(out_local, cell, float4(0.0, 0.0, 0.0, -1.0));
-				imageStore(out_local_incident, cell, float4(0.0));
-				imageStore(out_local_direction, cell, float4(0.0));
-				imageStore(out_incident, cell, float4(0.0));
-				imageStore(out_direction, cell, float4(0.0));
-				imageStore(out_sum, cell, float4(0.0, asfloat(FROXEL_LIGHTS_EMPTY), 0.0, 0.0));
+				out_a[cell] = froxel_pack(c);
+				out_light[cell] = float4(0.0);
+				out_local[cell] = float4(0.0, 0.0, 0.0, -1.0);
+				out_local_incident[cell] = float4(0.0);
+				out_local_direction[cell] = float4(0.0);
+				out_incident[cell] = float4(0.0);
+				out_direction[cell] = float4(0.0);
+				out_sum[cell] = float4(0.0, asfloat(FROXEL_LIGHTS_EMPTY), 0.0, 0.0);
 				return;
 			}
 
@@ -1068,7 +1068,7 @@ froxel_lights.pass = {
 				int3 q = int3(floor(previous));
 
 				if (clip.w > 0.0 && all((q >= int3(0))) && all((q < size))) {
-					froxel_reservoir hr = froxel_unpack(imageLoad(history_a, q));
+					froxel_reservoir hr = froxel_unpack(history_a[q]);
 					// where the history reservoir sat last frame: its cell's jittered point seen by the previous camera
 					float3 prev_jitter = froxel_jitter(q, (frame + 65535u) % 65536u);
 					mat4 prev_inv_view = froxel_lights_data.prev_inv_view;
@@ -1204,16 +1204,16 @@ froxel_lights.pass = {
 			}
 
 			out_res.s.t = depth_share;
-			imageStore(out_a, cell, froxel_pack(out_res));
+			out_a[cell] = froxel_pack(out_res);
 			// the history holds the emitters' light only: the local lights are exact each frame and a moving one is never carried over
-			imageStore(out_light, cell, float4(min(light, float3(65000.0)), frames));
-			imageStore(out_incident, cell, float4(min(incident, float3(65000.0)), 0.0));
-			imageStore(out_direction, cell, float4(clamp(incident_direction, float3(-65000.0), float3(65000.0)), 0.0));
+			out_light[cell] = float4(min(light, float3(65000.0)), frames);
+			out_incident[cell] = float4(min(incident, float3(65000.0)), 0.0);
+			out_direction[cell] = float4(clamp(incident_direction, float3(-65000.0), float3(65000.0)), 0.0);
 			// how much of the local lights' light gets here past the scene, for the other media in the froxels; a froxel without local light lets all of it through
-			imageStore(out_local_incident, cell, float4(min(local_incident, float3(65000.0)), 0.0));
-			imageStore(out_local_direction, cell, float4(clamp(local_direction, float3(-65000.0), float3(65000.0)), 0.0));
-			imageStore(out_local, cell, float4(min(local_light, float3(65000.0)), local_unshadowed > 0.0 ? clamp(luminance(local_light) / local_unshadowed, 0.0, 1.0) : 1.0));
-			imageStore(out_sum, cell, float4(lights_centre, asfloat(dominant), centre_depth, 0.0));
+			out_local_incident[cell] = float4(min(local_incident, float3(65000.0)), 0.0);
+			out_local_direction[cell] = float4(clamp(local_direction, float3(-65000.0), float3(65000.0)), 0.0);
+			out_local[cell] = float4(min(local_light, float3(65000.0)), local_unshadowed > 0.0 ? clamp(luminance(local_light) / local_unshadowed, 0.0, 1.0) : 1.0);
+			out_sum[cell] = float4(lights_centre, asfloat(dominant), centre_depth, 0.0);
 		}
 	]],
 }
@@ -1371,15 +1371,15 @@ froxel_lights.filter_pass = {
 		void write_media_light(int3 cell, int2 atlas, float visibility) {
 			float valid = visibility >= 0.0 ? 1.0 : 0.0;
 			float through = max(visibility, 0.0);
-			imageStore(out_visibility, atlas, float4(through * valid, valid, 0.0, 0.0));
-			imageStore(out_incident_atlas, atlas, float4(texelFetch(incident_volume, cell, 0).rgb * valid, 0.0));
-			imageStore(out_local_atlas, atlas, float4(texelFetch(local_incident_volume, cell, 0).rgb * through * valid, 0.0));
-			imageStore(out_direction_atlas, atlas, float4((texelFetch(direction_volume, cell, 0).xyz + texelFetch(local_direction_volume, cell, 0).xyz * through) * valid, 0.0));
+			out_visibility[atlas] = float4(through * valid, valid, 0.0, 0.0);
+			out_incident_atlas[atlas] = float4(texelFetch(incident_volume, cell, 0).rgb * valid, 0.0);
+			out_local_atlas[atlas] = float4(texelFetch(local_incident_volume, cell, 0).rgb * through * valid, 0.0);
+			out_direction_atlas[atlas] = float4((texelFetch(direction_volume, cell, 0).xyz + texelFetch(local_direction_volume, cell, 0).xyz * through) * valid, 0.0);
 		}
 
 		void main() {
 			int3 cell = int3(thread_id);
-			int3 size = imageSize(out_filtered);
+			int3 size = image_size(out_filtered);
 
 			if (any((cell >= size))) return;
 
@@ -1388,7 +1388,7 @@ froxel_lights.filter_pass = {
 			shadowed.rgb += local_here.rgb;
 			int2 atlas = int2(cell.z % ATLAS_COLUMNS, cell.z / ATLAS_COLUMNS) * size.xy + cell.xy;
 			write_media_light(cell, atlas, local_here.a);
-			froxel_reservoir r = froxel_unpack(imageLoad(in_a, cell));
+			froxel_reservoir r = froxel_unpack(in_a[cell]);
 			uint dominant = asuint(texelFetch(sum_volume, cell, 0).g);
 
 			// the line to the light that gives most here: the brightest local light, or the reservoir's emitter where none reaches
@@ -1404,7 +1404,7 @@ froxel_lights.filter_pass = {
 			float3 shadow_target;
 
 			if (froxel_lights_data.filter_steps <= 0 || !(shadowed.a > 0.0) || !fog_light(r.s, x, radiance, L, dist, shadow_target)) {
-				imageStore(out_filtered, cell, float4(shadowed.rgb * shadowed.a, shadowed.a));
+				out_filtered[cell] = float4(shadowed.rgb * shadowed.a, shadowed.a);
 				return;
 			}
 
@@ -1418,7 +1418,7 @@ froxel_lights.filter_pass = {
 			float here = luminance(radiance * fog_phase(dot(normalize(x - origin), L), fog_s, mie_s, rayleigh_s));
 
 			if (!(here > 0.0)) {
-				imageStore(out_filtered, cell, float4(shadowed.rgb * shadowed.a, shadowed.a));
+				out_filtered[cell] = float4(shadowed.rgb * shadowed.a, shadowed.a);
 				return;
 			}
 
@@ -1495,7 +1495,7 @@ froxel_lights.filter_pass = {
 
 			if (any(isnan(light)) || any(isinf(light))) light = shadowed.rgb;
 
-			imageStore(out_filtered, cell, float4(min(light * shadowed.a, float3(65000.0)), shadowed.a));
+			out_filtered[cell] = float4(min(light * shadowed.a, float3(65000.0)), shadowed.a);
 
 			if (visibility_weight > 0.0) write_media_light(cell, atlas, sum_visibility / visibility_weight);
 		}
@@ -1771,10 +1771,10 @@ froxel_lights.spread_pass = {
 				open = lerp(previous_open, open, 0.25);
 			}
 
-			imageStore(out_field, texel, float4(min(field, float3(65000.0)) * open, open));
-			imageStore(out_toward, texel, float4(clamp(toward, float3(-65000.0), float3(65000.0)) * open, 0.0));
-			imageStore(out_single, texel, float4(min(single, float3(65000.0)) * open, frames));
-			imageStore(out_single_toward, texel, float4(clamp(single_toward, float3(-65000.0), float3(65000.0)) * open, 0.0));
+			out_field[texel] = float4(min(field, float3(65000.0)) * open, open);
+			out_toward[texel] = float4(clamp(toward, float3(-65000.0), float3(65000.0)) * open, 0.0);
+			out_single[texel] = float4(min(single, float3(65000.0)) * open, frames);
+			out_single_toward[texel] = float4(clamp(single_toward, float3(-65000.0), float3(65000.0)) * open, 0.0);
 		}
 	]],
 }

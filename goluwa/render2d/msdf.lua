@@ -52,7 +52,7 @@ local function get_pipelines()
 
 				void main() {
 					int2 pos = int2(thread_id.xy);
-					int2 size = imageSize(out_tex);
+					int2 size = image_size(out_tex);
 					if (pos.x >= size.x || pos.y >= size.y) return;
 					float2 p = float2(pos) + 0.5;
 
@@ -106,7 +106,7 @@ local function get_pipelines()
 					float3 sd = float3(best_r.signed_dist, best_g.signed_dist, best_b.signed_dist);
 					float3 v = clamp(sd / compute.max_dist + 0.5, 0.0, 1.0);
 					float a = clamp(d_sign * nearest / compute.max_dist + 0.5, 0.0, 1.0);
-					imageStore(out_tex, pos, float4(v, a));
+					out_tex[pos] = float4(v, a);
 				}
 			]],
 		},

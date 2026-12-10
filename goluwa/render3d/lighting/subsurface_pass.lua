@@ -47,7 +47,7 @@ local function get_shader(direction, combine)
 			]] or
 			[[
 			if (center.a <= 0.0) {
-				imageStore(out_color, pos, float4(0.0));
+				out_color[pos] = float4(0.0);
 				return;
 			}
 			]]
@@ -106,12 +106,12 @@ local function get_shader(direction, combine)
 			combine and
 			[[
 			float3 albedo = max(gbuffer_albedo(pos), float3(MIN_ALBEDO));
-			float4 color = imageLoad(scene_color, pos);
+			float4 color = scene_color[pos];
 			color.rgb = max(color.rgb + original.a * (result - original.rgb) * albedo, float3(0.0));
-			imageStore(scene_color, pos, color);
+			scene_color[pos] = color;
 			]] or
 			[[
-			imageStore(out_color, pos, float4(result, center.a));
+			out_color[pos] = float4(result, center.a);
 			]]
 		) .. [[
 		}

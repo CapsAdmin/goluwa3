@@ -1,6 +1,6 @@
 # Shaders
 
-Shaders are Slang compiled by `goluwa/bindings/slang.lua` (located by `render/slang_locator.lua`, cached by `render/vulkan/internal/shader_module.lua`). The pipelines stitch them together from Lua strings. Code is Slang and uses Slang names (`float3`, `lerp`, `frac`, `asuint`, `ddx`, `select`). Every shader still starts with `import glsl;` (the pipeline header, or `glsl_metadata.PRELUDE` for hand built ones) for what has not moved over yet: `texelFetch`, `imageStore`, `rayQueryEXT`, `mod`, matrices (`mat4`, `m * v`), `equal`, atomics and barriers. Config blocks and attributes still name types the GLSL way (`"vec3"`); generators turn them into Slang names with `glsl_metadata.slang_type`. `PRELUDE` also adds what the glsl module lacks (`packUint2x32`, `mat4(mat3)`, cluster ids, the opacity micromap ray flag).
+Shaders are Slang compiled by `goluwa/bindings/slang.lua` (located by `render/slang_locator.lua`, cached by `render/vulkan/internal/shader_module.lua`). The pipelines stitch them together from Lua strings. Code is Slang and uses Slang names (`float3`, `lerp`, `frac`, `asuint`, `ddx`, `select`). Every shader still starts with `import glsl;` (the pipeline header, or `glsl_metadata.PRELUDE` for hand built ones) for what has not moved over yet: `texture`, `texelFetch`, `rayQueryEXT`, `mod`, matrices (`mat4`, `m * v`), `equal`, atomics and barriers. Config blocks and attributes still name types the GLSL way (`"vec3"`); generators turn them into Slang names with `glsl_metadata.slang_type`. `PRELUDE` also adds what the glsl module lacks (`packUint2x32`, `mat4(mat3)`, cluster ids, the opacity micromap ray flag).
 
 ## Entry points
 
@@ -24,7 +24,9 @@ Varyings are globals: `[vk::location(n)] nointerpolation in uint in_batch;`, `[v
 - Push constants and uniform buffers are `[vk::push_constant] ConstantBuffer<T>` and `[vk::binding(b, s)] ConstantBuffer<T>`. Buffers are scalar by default; a block that was std140 or std430 says so: `ConstantBuffer<T, Std140DataLayout>`.
 - Storage buffers are `RWStructuredBuffer<T>` / `StructuredBuffer<T>` (`.getCount()`, not `.length()`), or `GLSLShaderStorageBuffer<Block>` for a struct with fixed members and an unsized array (it keeps `.length()` and atomics on members). Coherent ones are `globallycoherent`.
 - Buffer device addresses are pointers: `struct Words_t { uint v[]; }; typealias Words = Ptr<Words_t>;` keeps the GLSL style `Words(address).v[i]`; `uint64_t(ptr)` gives the address back.
-- Images and samplers keep the GLSL form (`layout(set = 0, binding = 1, rgba16f) uniform image2D img;`); `imageLoad`/`imageStore` reject coherent images.
+- Storage images are `[vk::binding(b, s)] [vk::image_format("rgba16f")] writeonly RWTexture2D<float4> img;`, read and written as `img[p]`. `glsl_metadata.build_storage_image_declaration` makes them from a config's `Format`, `Access` and GLSL named `Type` (`"uimage2D"`). Single channel integer images (`r32ui`, `r32i`) hold scalars and drop the access qualifier, so atomics work on them: `image_atomic_add/max/min(img, p, v)` return the old value. `image_size(img)` returns an int vector like `imageSize`.
+- Index a texel's component with a runtime value through `img.Load(p)[i]`: `img[p][i]` takes a texel pointer, which is only valid for scalar images.
+- Samplers keep the GLSL form for now (`layout(set = 0, binding = 1) uniform sampler2D tex;`).
 
 ## Pitfalls
 

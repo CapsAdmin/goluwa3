@@ -300,9 +300,9 @@ local function build_down(storage_format, edge_define, format, edge)
 		void main() {
 			int2 p = int2(thread_id.xy);
 
-			if (any((p >= imageSize(out_level)))) return;
+			if (any((p >= image_size(out_level)))) return;
 
-			imageStore(out_level, p, BLUR_STORE(blur_downsample(source, compute.lod, p, compute.exact)));
+			out_level[p] = BLUR_STORE(blur_downsample(source, compute.lod, p, compute.exact));
 		}
 	]],
 	}
@@ -341,11 +341,11 @@ local function build_up(storage_format, edge_define, format, edge)
 		void main() {
 			int2 p = int2(thread_id.xy);
 
-			if (any((p >= imageSize(out_level)))) return;
+			if (any((p >= image_size(out_level)))) return;
 
 			float4 weight = compute.weight_index >= 0 ? compute.weight * texelFetch(weights_tex, int2(compute.weight_index, 0), 0) : compute.weight;
 			float4 result = weight * texelFetch(level_tex, p, int(compute.level_lod)) + blur_upsample(coarse_tex, compute.coarse_lod, p, compute.coarse_exact);
-			imageStore(out_level, p, BLUR_STORE(result));
+			out_level[p] = BLUR_STORE(result);
 		}
 	]],
 	}
@@ -365,9 +365,9 @@ local function build_copy(storage_format, edge_define, format, edge)
 			void main() {
 				int2 p = int2(thread_id.xy);
 
-				if (any((p >= imageSize(out_level)))) return;
+				if (any((p >= image_size(out_level)))) return;
 
-				imageStore(out_level, p, BLUR_STORE(texelFetch(source, p, 0)));
+				out_level[p] = BLUR_STORE(texelFetch(source, p, 0));
 			}
 		]],
 	}
@@ -427,9 +427,9 @@ local function build_far(storage_format, edge_define, format, edge)
 				int k = p.x / far_data.level_width;
 				int x = p.x - k * far_data.level_width;
 
-				if (k >= far_data.count || p.y >= imageSize(out_far).y) return;
+				if (k >= far_data.count || p.y >= image_size(out_far).y) return;
 
-				imageStore(out_far, p, blur_gaussian(level_tex, far_data.lod, float2(x, p.y), far_data.exact, float2(1.0, 0.0), far_data.far[k].a, far_data.cutoff));
+				out_far[p] = blur_gaussian(level_tex, far_data.lod, float2(x, p.y), far_data.exact, float2(1.0, 0.0), far_data.far[k].a, far_data.cutoff);
 			}
 		]],
 		},
@@ -462,7 +462,7 @@ local function build_far(storage_format, edge_define, format, edge)
 			void main() {
 				int2 p = int2(thread_id.xy);
 
-				if (any((p >= imageSize(out_level)))) return;
+				if (any((p >= image_size(out_level)))) return;
 
 				bool textured = far_data.weight_index >= 0;
 				float4 result = far_data.weight * (textured ? texelFetch(weights_tex, int2(far_data.weight_index, 0), 0) : float4(1.0)) * texelFetch(level_tex, p, int(far_data.lod));
@@ -488,7 +488,7 @@ local function build_far(storage_format, edge_define, format, edge)
 					result += float4(weight, 0.0) * sum / total;
 				}
 
-				imageStore(out_level, p, BLUR_STORE(result));
+				out_level[p] = BLUR_STORE(result);
 			}
 		]],
 		},
@@ -524,9 +524,9 @@ local function build_gaussian(storage_format, edge_define, format, edge)
 		void main() {
 			int2 p = int2(thread_id.xy);
 
-			if (any((p >= imageSize(out_tex)))) return;
+			if (any((p >= image_size(out_tex)))) return;
 
-			imageStore(out_tex, p, BLUR_STORE(blur_gaussian(source, compute.lod, float2(p), compute.exact, compute.axis, compute.sigma, ]] .. blur.FAR_CUTOFF .. [[.0)));
+			out_tex[p] = BLUR_STORE(blur_gaussian(source, compute.lod, float2(p), compute.exact, compute.axis, compute.sigma, ]] .. blur.FAR_CUTOFF .. [[.0));
 		}
 	]],
 	}

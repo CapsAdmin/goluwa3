@@ -240,12 +240,12 @@ local function get_prefilter()
 			void main() {
 				int2 p = int2(thread_id.xy);
 
-				if (any((p >= imageSize(out_level)))) return;
+				if (any((p >= image_size(out_level)))) return;
 
 				bloom_exposure = compute.has_exposure != 0 ? texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r) : 1.0;
 				float2 c = 2.0 * float2(p) + 0.5;
 				float4 sum = 0.25 * (bloom_fetch(c + float2(-0.75, -0.75)) + bloom_fetch(c + float2(0.75, -0.75)) + bloom_fetch(c + float2(-0.75, 0.75)) + bloom_fetch(c + float2(0.75, 0.75)));
-				imageStore(out_level, p, float4(blur_quantize_r11g11b10(sum.rgb), 1.0));
+				out_level[p] = float4(blur_quantize_r11g11b10(sum.rgb), 1.0);
 			}
 		]],
 	}

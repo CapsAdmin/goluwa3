@@ -141,7 +141,7 @@ return {
 		]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_sum);
+				int2 size = image_size(out_sum);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -187,8 +187,8 @@ return {
 				float compact = 1.0 - smoothstep(COMPACT_SPREAD, 2.0 * COMPACT_SPREAD, spread);
 				sum *= compact;
 				weight *= compact;
-				imageStore(out_sum, pos, float4(sum, weight));
-				imageStore(out_centroid, pos, float4(weight > 0.0 ? weighted_position / (weight / compact) : float2(0.0), weight, spread));
+				out_sum[pos] = float4(sum, weight);
+				out_centroid[pos] = float4(weight > 0.0 ? weighted_position / (weight / compact) : float2(0.0), weight, spread);
 			}
 		]],
 	},
@@ -346,7 +346,7 @@ return {
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_star);
+				int2 size = image_size(out_star);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -454,7 +454,7 @@ return {
 					}
 				}
 
-				imageStore(out_star, pos, float4(star, log_pre_exposure));
+				out_star[pos] = float4(star, log_pre_exposure);
 			}
 		]],
 	},

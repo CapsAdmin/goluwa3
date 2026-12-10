@@ -1785,9 +1785,14 @@ do
 
 		return table.concat{
 			glsl_meta.PRELUDE,
-			"layout(set = 0, binding = 0, ",
-			glsl_meta.STORAGE_IMAGE_FORMATS[self.format],
-			") uniform writeonly image2DArray shade_target;\n",
+			glsl_meta.build_storage_image_declaration(
+				0,
+				0,
+				glsl_meta.STORAGE_IMAGE_FORMATS[self.format],
+				"writeonly",
+				"image2DArray",
+				"shade_target"
+			),
 			string.format(
 				"layout(set = 1, binding = 0) uniform sampler2D textures[%d];\nlayout(set = 1, binding = 1) uniform samplerCube cubemaps[%d];\n",
 				bindless_capacities.textures,
@@ -1818,7 +1823,7 @@ float3 shade_cube_dir(float2 p, uint face) {
 }
 
 void main() {
-	int3 size = imageSize(shade_target);
+	int3 size = image_size(shade_target);
 	int3 id = int3(thread_id);
 	if (id.x >= size.x || id.y >= size.y) return;
 	float2 uv = SHADE_PIXEL / float2(size.xy);
@@ -1833,7 +1838,7 @@ void main() {
 	color.rgb = lerp(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 ]] or
 			"",
-			"\timageStore(shade_target, id, color);\n}\n",
+			"\tshade_target[id] = color;\n}\n",
 		}
 	end
 

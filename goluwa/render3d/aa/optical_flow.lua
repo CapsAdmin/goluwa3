@@ -86,15 +86,15 @@ local COMMON_GLSL = [[
 	uint load_packed(bool second, int2 p) {
 		int2 size = luma_size();
 		int2 q = int2(clamp(p.x, 0, size.x - 4), clamp(p.y, 0, size.y - 1));
-		uint l0 = second ? imageLoad(previous_luma, q).r : imageLoad(current_luma, q).r;
-		uint l1 = second ? imageLoad(previous_luma, q + int2(1, 0)).r : imageLoad(current_luma, q + int2(1, 0)).r;
-		uint l2 = second ? imageLoad(previous_luma, q + int2(2, 0)).r : imageLoad(current_luma, q + int2(2, 0)).r;
-		uint l3 = second ? imageLoad(previous_luma, q + int2(3, 0)).r : imageLoad(current_luma, q + int2(3, 0)).r;
+		uint l0 = second ? previous_luma[q].r : current_luma[q].r;
+		uint l1 = second ? previous_luma[q + int2(1, 0)].r : current_luma[q + int2(1, 0)].r;
+		uint l2 = second ? previous_luma[q + int2(2, 0)].r : current_luma[q + int2(2, 0)].r;
+		uint l3 = second ? previous_luma[q + int2(3, 0)].r : current_luma[q + int2(3, 0)].r;
 		return packed_luma(size.x, p.x, max(l0, 1u), max(l1, 1u), max(l2, 1u), max(l3, 1u));
 	}
 
 	bool is_scene_changed() {
-		return compute.frame_index <= 5 || (imageLoad(scd_output, int2(1, 0)).r & 0xfu) != 0u;
+		return compute.frame_index <= 5 || (scd_output[int2(1, 0)].r & 0xfu) != 0u;
 	}
 ]]
 
@@ -121,7 +121,7 @@ local CLEAR_DECLARATIONS = [[
 ]]
 local CLEAR_SHADER = [[
 	void main() {
-		imageStore(histogram, int2(thread_id.x, 0), uint4(0u));
+		histogram[int2(thread_id.x, 0)] = uint4(0u);
 	}
 ]]
 local LUMA_IMAGES = {
@@ -136,7 +136,7 @@ local LUMA_SHADER = [[
 		if (any((p >= int2(compute.display_width, compute.display_height)))) return;
 
 		float3 c = texelFetch(TEXTURE(compute.scene_tex), p, 0).rgb;
-		imageStore(luma, p, uint4(uint(clamp(dot(c, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0) * 255.0)));
+		luma[p] = uint4(uint(clamp(dot(c, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0) * 255.0));
 	}
 ]]
 local PYRAMID_IMAGES = {
@@ -149,11 +149,11 @@ local PYRAMID_SHADER = [[
 	void main() {
 		int2 p = int2(thread_id.xy);
 
-		if (any((p >= imageSize(target)))) return;
+		if (any((p >= image_size(target)))) return;
 
-		int2 size = imageSize(source) - 1;
-		uint sum = imageLoad(source, min(p * 2, size)).r + imageLoad(source, min(p * 2 + int2(1, 0), size)).r + imageLoad(source, min(p * 2 + int2(0, 1), size)).r + imageLoad(source, min(p * 2 + int2(1, 1), size)).r;
-		imageStore(target, p, uint4(sum / 4u));
+		int2 size = image_size(source) - 1;
+		uint sum = source[min(p * 2, size)].r + source[min(p * 2 + int2(1, 0), size)].r + source[min(p * 2 + int2(0, 1), size)].r + source[min(p * 2 + int2(1, 1), size)].r;
+		target[p] = uint4(sum / 4u);
 	}
 ]]
 local HISTOGRAM_IMAGES = {
@@ -187,7 +187,7 @@ local HISTOGRAM_SHADER = [[
 
 		if (uint(coord.x) < stop_x) {
 			for (; uint(coord.y) < stop_y; coord.y += 128) {
-				uint4 color = uint4(imageLoad(current_luma, coord).r, imageLoad(current_luma, coord + int2(1, 0)).r, imageLoad(current_luma, coord + int2(2, 0)).r, imageLoad(current_luma, coord + int2(3, 0)).r) * LBASE;
+				uint4 color = uint4(current_luma[coord].r, current_luma[coord + int2(1, 0)].r, current_luma[coord + int2(2, 0)].r, current_luma[coord + int2(3, 0)].r) * LBASE;
 				uint scramble = local_index % LBASE;
 				atomicAdd(scd_buffer[color.x + scramble], 1u);
 				atomicAdd(scd_buffer[color.y + scramble], 1u);
@@ -203,7 +203,7 @@ local HISTOGRAM_SHADER = [[
 			value += scd_buffer[offset + i];
 		}
 
-		imageAtomicAdd(histogram, int2(256u * thread_id.z + local_index, 0), value);
+		image_atomic_add(histogram, int2(256u * thread_id.z + local_index, 0), value);
 	}
 ]]
 local DIVERGENCE_IMAGES = {
@@ -228,7 +228,7 @@ local DIVERGENCE_SHADER = [[
 		int local_index = int(workgroup_thread_index);
 		int global_x = int(thread_id.x);
 		int shift = int(thread_id.y);
-		source_histogram[local_index] = float(imageLoad(histogram, int2(global_x, 0)).r);
+		source_histogram[local_index] = float(histogram[int2(global_x, 0)].r);
 		barrier();
 		int index = local_index - 5;
 		float value = 1.0;
@@ -265,7 +265,7 @@ local DIVERGENCE_SHADER = [[
 
 		filtered_histogram[local_index] /= temp_buffer[0];
 		float current = filtered_histogram[local_index];
-		float previous = imageLoad(previous_histogram, int2(global_x, 0)).r;
+		float previous = previous_histogram[int2(global_x, 0)].r;
 		temp_buffer2[local_index] = float2(current * log(current / previous), previous * log(previous / current));
 		barrier();
 
@@ -278,29 +278,29 @@ local DIVERGENCE_SHADER = [[
 		if (local_index == 0) {
 			float2 sum = temp_buffer2[0];
 			float result = 1.0 - exp(-(abs(sum.x) + abs(sum.y)));
-			imageAtomicAdd(scd_temp, int2(shift, 0), uint(result / 9.0 * FACTOR));
+			image_atomic_add(scd_temp, int2(shift, 0), uint(result / 9.0 * FACTOR));
 			memoryBarrierImage();
-			uint finished = imageAtomicAdd(scd_output, int2(2, 0), 1u);
+			uint finished = image_atomic_add(scd_output, int2(2, 0), 1u);
 
 			if (finished == WHERE_TO_STOP) {
-				uint r0 = imageAtomicAdd(scd_temp, int2(0, 0), 0u);
-				uint r1 = imageAtomicAdd(scd_temp, int2(1, 0), 0u);
-				uint r2 = imageAtomicAdd(scd_temp, int2(2, 0), 0u);
+				uint r0 = image_atomic_add(scd_temp, int2(0, 0), 0u);
+				uint r1 = image_atomic_add(scd_temp, int2(1, 0), 0u);
+				uint r2 = image_atomic_add(scd_temp, int2(2, 0), 0u);
 				float scene_change = float(min(r0, min(r1, r2))) / FACTOR;
-				uint history = imageAtomicAdd(scd_output, int2(1, 0), 0u) << 1;
+				uint history = image_atomic_add(scd_output, int2(1, 0), 0u) << 1;
 
 				if (scene_change > 0.45) history |= 1u;
 
-				imageStore(scd_output, int2(0, 0), uint4(asuint(scene_change)));
-				imageStore(scd_output, int2(1, 0), uint4(history));
-				imageStore(scd_output, int2(2, 0), uint4(0u));
-				imageStore(scd_temp, int2(0, 0), uint4(0u));
-				imageStore(scd_temp, int2(1, 0), uint4(0u));
-				imageStore(scd_temp, int2(2, 0), uint4(0u));
+				scd_output[int2(0, 0)] = uint4(asuint(scene_change));
+				scd_output[int2(1, 0)] = uint4(history);
+				scd_output[int2(2, 0)] = uint4(0u);
+				scd_temp[int2(0, 0)] = uint4(0u);
+				scd_temp[int2(1, 0)] = uint4(0u);
+				scd_temp[int2(2, 0)] = uint4(0u);
 			}
 		}
 
-		if (shift == 1) imageStore(next_histogram, int2(global_x, 0), float4(current));
+		if (shift == 1) next_histogram[int2(global_x, 0)] = float4(current);
 	}
 ]]
 local SEARCH_IMAGES = {
@@ -341,13 +341,13 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 		int lane_block = ((local_index >> 1) & 1) | (((local_index >> 5) & 1) << 1);
 		int2 pixel = (group << 4) + search_id * int2(4, 1);
 		int2 group_flow = group << 1;
-		int2 flow_size = imageSize(flow);
+		int2 flow_size = image_size(flow);
 
 		if (is_scene_changed()) {
 			if ((search_id.y & 7) == 0 && (search_id.x & 1) == 0) {
 				int2 q = pixel >> 3;
 
-				if (all((q < flow_size))) imageStore(flow, q, int4(0));
+				if (all((q < flow_size))) flow[q] = int4(0);
 			}
 
 			return;
@@ -362,7 +362,7 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 				int2 block = int2(bx, by);
 				int2 flow_pos = group_flow + block;
 				bool flow_inside = all((flow_pos < flow_size));
-				int2 current_vector = use_prediction && flow_inside ? imageLoad(flow, flow_pos).xy : int2(0);
+				int2 current_vector = use_prediction && flow_inside ? flow[flow_pos].xy : int2(0);
 				barrier();
 
 				if (lane_block == by * 2 + bx) pixels[search_id.y & 7][search_id.x & 1] = luma4;
@@ -415,7 +415,7 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 
 				barrier();
 
-				if (local_index == 0 && flow_inside) imageStore(flow, flow_pos, int4(new_vector, 0, 0));
+				if (local_index == 0 && flow_inside) flow[flow_pos] = int4(new_vector, 0, 0);
 			}
 		}
 	}
@@ -429,7 +429,7 @@ local FILTER_DECLARATIONS = [[
 local FILTER_SHADER = [[
 	void main() {
 		int2 p = int2(thread_id.xy);
-		int2 size = imageSize(source_flow);
+		int2 size = image_size(source_flow);
 
 		if (any((p >= size))) return;
 
@@ -439,7 +439,7 @@ local FILTER_SHADER = [[
 		for (int x = -1; x < 2; x++) {
 			for (int y = -1; y < 2; y++) {
 				int2 q = p + int2(x, y);
-				vectors[idx] = all((uint2(q) < uint2(size))) ? imageLoad(source_flow, q).xy : int2(0);
+				vectors[idx] = all((uint2(q) < uint2(size))) ? source_flow[q].xy : int2(0);
 				idx++;
 			}
 		}
@@ -457,7 +457,7 @@ local FILTER_SHADER = [[
 			best = min((total << 4) | uint(i), best);
 		}
 
-		imageStore(target_flow, p, int4(vectors[best & 0xFu], 0, 0));
+		target_flow[p] = int4(vectors[best & 0xFu], 0, 0);
 	}
 ]]
 local SCALE_IMAGES = {
@@ -482,12 +482,12 @@ local SCALE_SHADER = COMMON_GLSL .. [[
 	void main() {
 		int3 gid = int3(thread_id);
 		int3 lid = int3(workgroup_thread_id);
-		bool inside = all((gid.xy < imageSize(next_flow)));
+		bool inside = all((gid.xy < image_size(next_flow)));
 		bool scene_changed = is_scene_changed();
 		int x_offset = (lid.z % 2) - 1 + gid.x % 2;
 		int y_offset = (lid.z / 2) - 1 + gid.y % 2;
-		int2 source_pos = clamp(int2(gid.x / 2 + x_offset, gid.y / 2 + y_offset), int2(0), imageSize(source_flow) - 1);
-		int2 nearest = imageLoad(source_flow, source_pos).xy;
+		int2 source_pos = clamp(int2(gid.x / 2 + x_offset, gid.y / 2 + y_offset), int2(0), image_size(source_flow) - 1);
+		int2 nearest = source_flow[source_pos].xy;
 		nearest_vectors[lid.z][lid.y][lid.x] = nearest * 2;
 		local_region[lid.z][lid.y][lid.x] = load_packed(false, int2(gid.x * 4, gid.y * 4 + lid.z));
 		barrier();
@@ -502,7 +502,7 @@ local SCALE_SHADER = COMMON_GLSL .. [[
 
 		if (lid.z == 0 && inside) {
 			if (scene_changed) {
-				imageStore(next_flow, gid.xy, int4(0));
+				next_flow[gid.xy] = int4(0);
 				return;
 			}
 
@@ -516,7 +516,7 @@ local SCALE_SHADER = COMMON_GLSL .. [[
 				}
 			}
 
-			imageStore(next_flow, gid.xy, int4(nearest_vectors[best_id][lid.y][lid.x], 0, 0));
+			next_flow[gid.xy] = int4(nearest_vectors[best_id][lid.y][lid.x], 0, 0);
 		}
 	}
 ]]

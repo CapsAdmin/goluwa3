@@ -1050,13 +1050,13 @@ local function pass_pick()
 		Shader = "#define RESTIR_PICK_PASS\n" .. SURFACE_GLSL .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_pick);
+				int2 size = image_size(out_pick);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
 				int2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
 				int2 picked = restir_gbuffer_pos(pos, size, gsize) - reflection_floor_div(pos * gsize, size);
-				imageStore(out_pick, pos, float4(float(picked.x + picked.y * 256)));
+				out_pick[pos] = float4(float(picked.x + picked.y * 256));
 			}
 		]],
 	}
@@ -1281,14 +1281,14 @@ local HIT_RECORD_GLSL = [[
 	if (index >= radiance_hit_list.count) return;
 
 	uint id = radiance_hit_list.ids[index];
-	int2 size = imageSize(diffuse_origin);
+	int2 size = image_size(diffuse_origin);
 	uint pixel = id >> 1u;
 	int2 pos = int2(int(pixel % uint(size.x)), int(pixel / uint(size.x)));
 	bool reflected = (id & 1u) != 0u;
-	uint4 a = imageLoad(diffuse_origin, pos);
-	uint4 b = reflected ? imageLoad(specular_ray, pos) : imageLoad(diffuse_ray, pos);
-	uint4 c = imageLoad(diffuse_hit, pos);
-	uint4 s = imageLoad(specular_hit, pos);
+	uint4 a = diffuse_origin[pos];
+	uint4 b = reflected ? specular_ray[pos] : diffuse_ray[pos];
+	uint4 c = diffuse_hit[pos];
+	uint4 s = specular_hit[pos];
 	float3 origin = asfloat(a.xyz);
 	float2 offset_z_roughness = unpackHalf2x16(s.z);
 
@@ -1445,7 +1445,7 @@ local function pass_rays()
 			groupshared uint s_any;
 
 			void main() {
-				int2 size = imageSize(out_traced);
+				int2 size = image_size(out_traced);
 				int2 local = int2(workgroup_thread_id.xy);
 				int2 block = int2(workgroup_id.xy);
 
@@ -1519,7 +1519,7 @@ local function pass_rays()
 				for (int i = 0; i < 4; i++) {
 					int2 pos = block * ]] .. WORK_BLOCK .. [[ + local * 2 + int2(i & 1, i >> 1);
 
-					if (is_screen_pos_in_bounds(pos, size)) imageStore(out_traced, pos, float4(block_full || restir_pattern_traces(pos) ? 1.0 : 0.0));
+					if (is_screen_pos_in_bounds(pos, size)) out_traced[pos] = float4(block_full || restir_pattern_traces(pos) ? 1.0 : 0.0);
 				}
 
 				if (local != int2(0) || s_any == 0u) return;
@@ -1588,7 +1588,7 @@ local function pass_trace()
 			}
 
 			void main() {
-				int2 size = imageSize(diffuse_origin);
+				int2 size = image_size(diffuse_origin);
 				int2 pos;
 
 				if (!restir_work_pos(pos) || !is_screen_pos_in_bounds(pos, size)) return;
@@ -1704,8 +1704,8 @@ local function pass_trace()
 					pdf = (1.0 - guided_share) * max(ray_cosine, 1e-4) / RESTIR_PI + (probe_share > 0.0 ? probe_share * radiance_cache_guide_density(dir, guide_tile) : 0.0) + ((dot(dir, cone_axes[0]) >= 1.0 - RESTIR_CONE_ONE_MINUS_COS ? own_share : 0.0) + (dot(dir, cone_axes[1]) >= 1.0 - RESTIR_CONE_ONE_MINUS_COS ? cone_share - own_share : 0.0)) / (6.28318530718 * RESTIR_CONE_ONE_MINUS_COS * 0.999);
 				}
 
-				imageStore(diffuse_origin, pos, uint4(asuint(origin), flags | (instance << 8u)));
-				imageStore(diffuse_ray, pos, uint4(asuint(dir), asuint(t)));
+				diffuse_origin[pos] = uint4(asuint(origin), flags | (instance << 8u));
+				diffuse_ray[pos] = uint4(asuint(dir), asuint(t));
 				uint diffuse_primitive = primitive;
 				uint diffuse_barycentrics = packUnorm2x16(barycentrics);
 
@@ -1727,9 +1727,9 @@ local function pass_trace()
 				}
 
 				float3 specular_offset = specular.origin - origin;
-				imageStore(diffuse_hit, pos, uint4(diffuse_primitive, diffuse_barycentrics, asuint(pdf), packHalf2x16(specular_offset.xy)));
-				imageStore(specular_ray, pos, uint4(asuint(specular.R), asuint(t)));
-				imageStore(specular_hit, pos, uint4(primitive, packUnorm2x16(barycentrics), packHalf2x16(float2(specular_offset.z, specular.environment_roughness)), flags | (instance << 8u)));
+				diffuse_hit[pos] = uint4(diffuse_primitive, diffuse_barycentrics, asuint(pdf), packHalf2x16(specular_offset.xy));
+				specular_ray[pos] = uint4(asuint(specular.R), asuint(t));
+				specular_hit[pos] = uint4(primitive, packUnorm2x16(barycentrics), packHalf2x16(float2(specular_offset.z, specular.environment_roughness)), flags | (instance << 8u));
 			}
 		]],
 	}
@@ -1781,11 +1781,11 @@ local function pass_hit_shade()
 				float3 tint = float3(1.0);
 
 				if (reflected) {
-					imageStore(out_d, pos, float4(radiance_store(L), 0.0));
+					out_d[pos] = float4(radiance_store(L), 0.0);
 				} else {
 					scene_triangle tri = scene_hit_tri(instance, primitive);
-					imageStore(out_b, pos, float4(radiance_store(restir_hit_sample(origin, dir, true, t, instance, primitive, barycentrics, false, L).L), 0.0));
-					imageStore(out_c, pos, float4(dot(tri.normal, dir) > 0.0 ? -tri.normal : tri.normal, 0.0));
+					out_b[pos] = float4(radiance_store(restir_hit_sample(origin, dir, true, t, instance, primitive, barycentrics, false, L).L), 0.0);
+					out_c[pos] = float4(dot(tri.normal, dir) > 0.0 ? -tri.normal : tri.normal, 0.0);
 					tint = restir_hit_tint;
 				}
 
@@ -1835,12 +1835,12 @@ local function pass_hit_sun_shadow()
 				if (!scene_hit_visible(sun_origin, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), SCENE_HIT_MAX_DISTANCE)) return;
 
 				if (reflected) {
-					imageStore(out_d, pos, float4(radiance_store(radiance_load(imageLoad(out_d, pos).rgb) + sun), 0.0));
+					out_d[pos] = float4(radiance_store(radiance_load(out_d[pos].rgb) + sun), 0.0);
 					return;
 				}
 
 				float3 tint = float3(unpackHalf2x16(r1.x), unpackHalf2x16(r1.y).x);
-				imageStore(out_b, pos, float4(radiance_store(max(radiance_load(imageLoad(out_b, pos).rgb) + tint * sun, float3(0.0))), 0.0));
+				out_b[pos] = float4(radiance_store(max(radiance_load(out_b[pos].rgb) + tint * sun, float3(0.0))), 0.0);
 			}
 		]],
 	}
@@ -1887,7 +1887,7 @@ local function pass_candidates()
 		]] .. TRACE_RECORD_GLSL .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. WORK_POS_GLSL .. [[
 			void main() {
-				int2 size = imageSize(out_a);
+				int2 size = image_size(out_a);
 				int2 pos;
 
 				if (!restir_work_pos(pos) || !is_screen_pos_in_bounds(pos, size)) return;
@@ -1899,15 +1899,15 @@ local function pass_candidates()
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || !scene_hits_ready()) {
-					imageStore(out_a, pos, float4(0.0));
-					imageStore(out_b, pos, float4(0.0));
-					imageStore(out_c, pos, float4(0.0));
-					imageStore(out_d, pos, float4(0.0));
-					imageStore(out_e, pos, float4(0.0));
+					out_a[pos] = float4(0.0);
+					out_b[pos] = float4(0.0);
+					out_c[pos] = float4(0.0);
+					out_d[pos] = float4(0.0);
+					out_e[pos] = float4(0.0);
 					return;
 				}
 
-				uint4 diffuse_a = imageLoad(diffuse_origin, pos);
+				uint4 diffuse_a = diffuse_origin[pos];
 				float3 origin = asfloat(diffuse_a.xyz);
 				uint flags = diffuse_a.w & 0xFFu;
 				uint frame = uint(restir_data.frame);
@@ -1931,8 +1931,8 @@ local function pass_candidates()
 				bool have_emitters = emitter_count > 0 && restir_random(pos, 53u) < emitter_share && emitter_candidates(uint(pos.y * size.x + pos.x), frame, origin, N, 0.05, emitter_triangles, emitter_weights);
 
 				if ((flags & RADIANCE_RAY_DIFFUSE) != 0u) {
-					uint4 diffuse_b = imageLoad(diffuse_ray, pos);
-					uint4 diffuse_c = imageLoad(diffuse_hit, pos);
+					uint4 diffuse_b = diffuse_ray[pos];
+					uint4 diffuse_c = diffuse_hit[pos];
 					float3 dir = asfloat(diffuse_b.xyz);
 					float t = asfloat(diffuse_b.w);
 					miss = (flags & RADIANCE_RAY_HIT) == 0u;
@@ -1940,7 +1940,7 @@ local function pass_candidates()
 					if (miss) {
 						chosen = restir_hit_sample(origin, dir, false, t, 0u, 0u, float2(0.0), false, float3(0.0));
 					} else {
-						chosen = restir_sample(origin + dir * t, imageLoad(out_c, pos).xyz, radiance_load(imageLoad(out_b, pos).rgb), RESTIR_SURFACE, float3(0.0));
+						chosen = restir_sample(origin + dir * t, out_c[pos].xyz, radiance_load(out_b[pos].rgb), RESTIR_SURFACE, float3(0.0));
 					}
 
 					chosen_target = luminance(chosen.L) * max(dot(N, dir), 1e-4);
@@ -1949,12 +1949,12 @@ local function pass_candidates()
 
 				miss = miss && (flags & RADIANCE_RAY_GUIDED) == 0u;
 				radiance_specular_ray specular = radiance_specular_setup(pos, gpos, P, N, view_depth, depth);
-				uint4 specular_d = imageLoad(specular_hit, pos);
-				specular.origin = origin + float3(unpackHalf2x16(imageLoad(diffuse_hit, pos).w), unpackHalf2x16(specular_d.z).x);
+				uint4 specular_d = specular_hit[pos];
+				specular.origin = origin + float3(unpackHalf2x16(diffuse_hit[pos].w), unpackHalf2x16(specular_d.z).x);
 				bool specular_found = (specular_d.w & RADIANCE_RAY_HIT) != 0u;
-				float specular_t = specular_found ? asfloat(imageLoad(specular_ray, pos).w) : SCENE_HIT_MAX_DISTANCE;
-				bool specular_blocked = !specular_found && asfloat(imageLoad(specular_ray, pos).w) < 0.0;
-				float3 specular_L = specular_found ? radiance_load(imageLoad(out_d, pos).rgb) : specular_blocked ? float3(0.0) : sample_environment_specular_lod(restir_data.env_tex, specular.R, specular.N, specular.environment_roughness, specular.roughness > REFLECTION_MIRROR_THRESHOLD ? 1.0 : 0.0);
+				float specular_t = specular_found ? asfloat(specular_ray[pos].w) : SCENE_HIT_MAX_DISTANCE;
+				bool specular_blocked = !specular_found && asfloat(specular_ray[pos].w) < 0.0;
+				float3 specular_L = specular_found ? radiance_load(out_d[pos].rgb) : specular_blocked ? float3(0.0) : sample_environment_specular_lod(restir_data.env_tex, specular.R, specular.N, specular.environment_roughness, specular.roughness > REFLECTION_MIRROR_THRESHOLD ? 1.0 : 0.0);
 					if (have_emitters) {
 							float sum = 0.0;
 
@@ -2023,12 +2023,12 @@ local function pass_candidates()
 					w_sum *= kept;
 				}
 
-				imageStore(out_a, pos, float4(restir_stored_x(chosen), w_sum));
-				imageStore(out_b, pos, float4(radiance_store(chosen.L), radiance_store(float3(chosen_target)).x));
-				imageStore(out_c, pos, float4(chosen.n, float(chosen.kind | (miss ? RESTIR_FLAG_MISS : 0) | ((flags & RADIANCE_RAY_GUIDE_MIX) != 0u ? RESTIR_FLAG_GUIDE_MIX : 0))));
+				out_a[pos] = float4(restir_stored_x(chosen), w_sum);
+				out_b[pos] = float4(radiance_store(chosen.L), radiance_store(float3(chosen_target)).x);
+				out_c[pos] = float4(chosen.n, float(chosen.kind | (miss ? RESTIR_FLAG_MISS : 0) | ((flags & RADIANCE_RAY_GUIDE_MIX) != 0u ? RESTIR_FLAG_GUIDE_MIX : 0)));
 				float4 specular_result = radiance_specular_finish(specular, specular_L, specular_t);
-				imageStore(out_d, pos, float4(radiance_store(specular_result.rgb), specular_result.a));
-				imageStore(out_e, pos, float4(specular_t));
+				out_d[pos] = float4(radiance_store(specular_result.rgb), specular_result.a);
+				out_e[pos] = float4(specular_t);
 			}
 		]],
 	}
@@ -2158,7 +2158,7 @@ local function specular_emitter_pass(config)
 		]] .. config.declarations .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(config.emitter_candidates) .. WORK_POS_GLSL .. SPECULAR_EMITTER_GLSL .. [[
 			void main() {
-				int2 size = imageSize(out_sample);
+				int2 size = image_size(out_sample);
 				int2 pos;
 
 				if (!restir_work_pos(pos) || !is_screen_pos_in_bounds(pos, size)) return;
@@ -2177,9 +2177,9 @@ local function specular_emitter_pass(config)
 				}
 
 				if (!receives) {
-					imageStore(out_sample, pos, float4(0.0));
-					imageStore(out_receiver, pos, float4(0.0));
-					imageStore(out_normal, pos, float4(0.0));
+					out_sample[pos] = float4(0.0);
+					out_receiver[pos] = float4(0.0);
+					out_normal[pos] = float4(0.0);
 					return;
 				}
 
@@ -2221,7 +2221,7 @@ local function pass_specular_emitters()
 				float chosen_target = 0.0;
 				int triangles[EMITTER_CANDIDATES];
 				float weights[EMITTER_CANDIDATES];
-				uint4 lobe = imageLoad(specular_hit, pos);
+				uint4 lobe = specular_hit[pos];
 				int lobe_emitter = !specular.lobe_below && (lobe.w & RADIANCE_RAY_HIT) != 0u ? emitter_of(lobe.w >> 8u, lobe.x) : -1;
 				bool tree = emitter_candidates(index, frame, origin, specular.N, 0.05, triangles, weights);
 
@@ -2297,9 +2297,9 @@ local function pass_specular_emitters()
 				}
 ]],
 		finish = [[
-				imageStore(out_sample, pos, float4(picked_id, W));
-				imageStore(out_receiver, pos, float4(P, total_M));
-				imageStore(out_normal, pos, float4(specular.N, specular.roughness));
+				out_sample[pos] = float4(picked_id, W);
+				out_receiver[pos] = float4(P, total_M);
+				out_normal[pos] = float4(specular.N, specular.roughness);
 ]],
 	}
 end
@@ -2349,9 +2349,9 @@ local function pass_specular_emitters_spatial()
 
 				if (W > 0.0 && (dist <= 0.02 * restir_data.view_scale || dot(specular.geometric_N, to_x) <= 0.0 || !scene_hit_visible(origin, to_x / dist, dist - 0.02 * restir_data.view_scale))) W = 0.0;
 
-				imageStore(out_sample, pos, float4(picked_id, W));
-				imageStore(out_receiver, pos, float4(P, total_M));
-				imageStore(out_normal, pos, float4(specular.N, specular.roughness));
+				out_sample[pos] = float4(picked_id, W);
+				out_receiver[pos] = float4(P, total_M);
+				out_normal[pos] = float4(specular.N, specular.roughness);
 
 				if (!specular.sample_emitters || !(W > 0.0)) return;
 
@@ -2361,8 +2361,8 @@ local function pass_specular_emitters_spatial()
 
 				if (any(isnan(estimate)) || any(isinf(estimate))) return;
 
-				float4 result = imageLoad(candidate_specular, pos);
-				imageStore(candidate_specular, pos, float4(radiance_store(radiance_load(result.rgb) + radiance_specular_weighted_estimate(estimate, result.a, specular.N, specular.V, specular.roughness)), result.a));
+				float4 result = candidate_specular[pos];
+				candidate_specular[pos] = float4(radiance_store(radiance_load(result.rgb) + radiance_specular_weighted_estimate(estimate, result.a, specular.N, specular.V, specular.roughness)), result.a);
 ]],
 	}
 end
@@ -2406,7 +2406,7 @@ local function pass_temporal()
 			void main() {
 				radiance_hit_emission = radiance_cache_data.radiance_cache_emitter_count == 0;
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_a);
+				int2 size = image_size(out_a);
 				restir_sample chosen = restir_sample(float3(0.0), float3(0.0), float3(0.0), RESTIR_EMPTY, float3(0.0));
 				restir_sample fresh = chosen;
 				float W = 0.0;
@@ -2598,22 +2598,22 @@ local function pass_temporal()
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
 				if (!surface) {
-					imageStore(out_a, pos, float4(0.0));
-					imageStore(out_b, pos, float4(0.0));
-					imageStore(out_c, pos, float4(0.0));
-					imageStore(out_geometry, pos, float4(0.0, 0.0, 0.0, RESTIR_SKY_DEPTH));
-					imageStore(out_receiver, pos, float4(0.0));
-					imageStore(out_geometric_normal, pos, float4(0.0));
+					out_a[pos] = float4(0.0);
+					out_b[pos] = float4(0.0);
+					out_c[pos] = float4(0.0);
+					out_geometry[pos] = float4(0.0, 0.0, 0.0, RESTIR_SKY_DEPTH);
+					out_receiver[pos] = float4(0.0);
+					out_geometric_normal[pos] = float4(0.0);
 					return;
 				}
 
-				imageStore(out_a, pos, float4(restir_stored_x(chosen), W));
-				imageStore(out_b, pos, float4(radiance_store(chosen.L), M));
-				imageStore(out_c, pos, float4(chosen.n, float(chosen.kind | flags)));
-				imageStore(out_geometry, pos, float4(N, view_depth));
+				out_a[pos] = float4(restir_stored_x(chosen), W);
+				out_b[pos] = float4(radiance_store(chosen.L), M);
+				out_c[pos] = float4(chosen.n, float(chosen.kind | flags));
+				out_geometry[pos] = float4(N, view_depth);
 				// w: whether the pixel had a history to resample, which a short one from moving fast still is
-				imageStore(out_receiver, pos, float4(kept ? receiver : P, had_history ? 1.0 : 0.0));
-				imageStore(out_geometric_normal, pos, float4(restir_geometric_normal(gpos, P), 0.0));
+				out_receiver[pos] = float4(kept ? receiver : P, had_history ? 1.0 : 0.0);
+				out_geometric_normal[pos] = float4(restir_geometric_normal(gpos, P), 0.0);
 			}
 		]],
 	}
@@ -2666,7 +2666,7 @@ local function pass_spatial()
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_raw);
+				int2 size = image_size(out_raw);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -2677,13 +2677,13 @@ local function pass_spatial()
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth)) {
-					imageStore(out_raw, pos, float4(0.0, 0.0, 0.0, 1.0));
-					imageStore(out_effective, pos, float4(0.0, 0.0, 0.0, 1.0));
-					imageStore(out_specular, pos, float4(0.0));
-					imageStore(out_a, pos, float4(0.0));
-					imageStore(out_b, pos, float4(0.0));
-					imageStore(out_c, pos, float4(0.0));
-					imageStore(out_receiver, pos, float4(0.0));
+					out_raw[pos] = float4(0.0, 0.0, 0.0, 1.0);
+					out_effective[pos] = float4(0.0, 0.0, 0.0, 1.0);
+					out_specular[pos] = float4(0.0);
+					out_a[pos] = float4(0.0);
+					out_b[pos] = float4(0.0);
+					out_c[pos] = float4(0.0);
+					out_receiver[pos] = float4(0.0);
 					return;
 				}
 
@@ -2841,15 +2841,15 @@ local function pass_spatial()
 				}
 
 				float sky = (sky_flags & RESTIR_FLAG_MISS) == 0 ? 0.0 : (sky_flags & RESTIR_FLAG_GUIDE_MIX) != 0 ? 1.0 / max(1.0 - restir_data.guided, 0.05) : 1.0;
-				imageStore(out_raw, pos, float4(radiance_store(irradiance), sky));
-				imageStore(out_effective, pos, float4(radiance_store(effective), sky));
+				out_raw[pos] = float4(radiance_store(irradiance), sky);
+				out_effective[pos] = float4(radiance_store(effective), sky);
 				// the ray's weight stays the denominator: its weighted light and the reservoirs' estimate both average to the light over the lobe times that weight's mean
 				float4 ray_specular = texelFetch(TEXTURE(restir_data.candidate_specular_tex), pos, 0);
 				ray_specular.rgb = radiance_load(ray_specular.rgb);
 
 				if (!any(isnan(specular_excess)) && !any(isinf(specular_excess))) ray_specular.rgb += radiance_specular_weighted_estimate(specular_excess, ray_specular.a, specular_N, V, specular_roughness);
 
-				imageStore(out_specular, pos, float4(radiance_store(ray_specular.rgb), ray_specular.a));
+				out_specular[pos] = float4(radiance_store(ray_specular.rgb), ray_specular.a);
 
 				if (!(picked_W >= 0.0 && picked_W < 1e30)) {
 					picked_W = 0.0;
@@ -2863,10 +2863,10 @@ local function pass_spatial()
 					picked_W = area_factor > 1e-6 ? picked_W / area_factor : 0.0;
 				}
 
-				imageStore(out_a, pos, float4(restir_stored_x(picked), picked_W));
-				imageStore(out_b, pos, float4(radiance_store(picked.L), picked_M));
-				imageStore(out_c, pos, float4(picked.n, float(picked.kind | (flags & ~3))));
-				imageStore(out_receiver, pos, float4(picked_receiver, 0.0));
+				out_a[pos] = float4(restir_stored_x(picked), picked_W);
+				out_b[pos] = float4(radiance_store(picked.L), picked_M);
+				out_c[pos] = float4(picked.n, float(picked.kind | (flags & ~3)));
+				out_receiver[pos] = float4(picked_receiver, 0.0);
 			}
 		]],
 	}
@@ -2958,7 +2958,7 @@ local function pass_accumulate()
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -2969,11 +2969,11 @@ local function pass_accumulate()
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth)) {
-					imageStore(out_color, pos, float4(0.0, 0.0, 0.0, 1.0));
-					imageStore(out_moments, pos, float4(0.0));
-					imageStore(out_irradiance, pos, float4(0.0));
-					imageStore(out_specular, pos, float4(0.0));
-					imageStore(out_tracking, pos, float4(0.0));
+					out_color[pos] = float4(0.0, 0.0, 0.0, 1.0);
+					out_moments[pos] = float4(0.0);
+					out_irradiance[pos] = float4(0.0);
+					out_specular[pos] = float4(0.0);
+					out_tracking[pos] = float4(0.0);
 					return;
 				}
 
@@ -3186,15 +3186,15 @@ local function pass_accumulate()
 				}
 
 				float4 accumulated = lerp(history, current, alpha);
-				imageStore(out_color, pos, float4(radiance_store(accumulated.rgb), accumulated.a));
-				imageStore(out_moments, pos, float4(history_length, specular_length, moments));
+				out_color[pos] = float4(radiance_store(accumulated.rgb), accumulated.a);
+				out_moments[pos] = float4(history_length, specular_length, moments);
 				float3 tracking = history_tracking.xyz;
 				float3 raw_tracking = float3(raw_inverse * raw_weight, raw_weight, raw_inverse * raw_inverse * raw_weight);
 
 				if (raw_inverse > 0.0) tracking = history_tracking.y > 0.0 ? lerp(history_tracking.xyz, raw_tracking, max(1.0 / specular_length, 0.1)) : raw_tracking;
 
-				imageStore(out_tracking, pos, float4(tracking, history_tracking.w));
-				imageStore(out_irradiance, pos, float4(radiance_store(lerp(history_irradiance, radiance_load(texelFetch(TEXTURE(restir_data.raw_tex), pos, 0).rgb), alpha)), 1.0));
+				out_tracking[pos] = float4(tracking, history_tracking.w);
+				out_irradiance[pos] = float4(radiance_store(lerp(history_irradiance, radiance_load(texelFetch(TEXTURE(restir_data.raw_tex), pos, 0).rgb), alpha)), 1.0);
 				float4 accumulated_specular = history_specular;
 
 				if (traced) {
@@ -3219,7 +3219,7 @@ local function pass_accumulate()
 					accumulated_specular = lerp(float4(clamp(history_specular.rgb, specular_mean - specular_spread, specular_mean + specular_spread), history_specular.a), raw_specular, 1.0 / specular_length);
 				}
 
-				imageStore(out_specular, pos, float4(radiance_store(accumulated_specular.rgb), accumulated_specular.a));
+				out_specular[pos] = float4(radiance_store(accumulated_specular.rgb), accumulated_specular.a);
 			}
 		]],
 	}
@@ -3295,7 +3295,7 @@ local function pass_filter(iteration)
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -3306,9 +3306,9 @@ local function pass_filter(iteration)
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth)) {
-					imageStore(out_color, pos, float4(0.0, 0.0, 0.0, 1.0));
-					imageStore(out_geometry, pos, float4(0.0, 0.0, 0.0, RESTIR_SKY_DEPTH));
-					imageStore(out_specular, pos, float4(0.0));
+					out_color[pos] = float4(0.0, 0.0, 0.0, 1.0);
+					out_geometry[pos] = float4(0.0, 0.0, 0.0, RESTIR_SKY_DEPTH);
+					out_specular[pos] = float4(0.0);
 					return;
 				}
 
@@ -3386,9 +3386,9 @@ local function pass_filter(iteration)
 				}
 
 				// the alpha is the accumulated sky visibility, carried through unfiltered
-				imageStore(out_color, pos, min(float4(result, center.a), float4(65000.0)));
-				imageStore(out_geometry, pos, float4(N, view_depth));
-				imageStore(out_specular, pos, min(specular, float4(65000.0)));
+				out_color[pos] = min(float4(result, center.a), float4(65000.0));
+				out_geometry[pos] = float4(N, view_depth);
+				out_specular[pos] = min(specular, float4(65000.0));
 			}
 		]],
 	}
@@ -3419,7 +3419,7 @@ local function pass_reflection_trace()
 		Shader = candidate_glsl(2) .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_raw);
+				int2 size = image_size(out_raw);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -3430,8 +3430,8 @@ local function pass_reflection_trace()
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || sqrt(gbuffer_roughness(gpos)) >= restir_data.reflection_roughness || !scene_hits_ready()) {
-					imageStore(out_raw, pos, float4(0.0));
-					imageStore(out_hit, pos, float4(-1.0));
+					out_raw[pos] = float4(0.0);
+					out_hit[pos] = float4(-1.0);
 					return;
 				}
 
@@ -3461,8 +3461,8 @@ local function pass_reflection_trace()
 				}
 
 				float4 result = radiance_specular_finish(specular, L, t);
-				imageStore(out_raw, pos, float4(radiance_store(result.rgb), result.a));
-				imageStore(out_hit, pos, float4(found ? t : SCENE_HIT_MAX_DISTANCE));
+				out_raw[pos] = float4(radiance_store(result.rgb), result.a);
+				out_hit[pos] = float4(found ? t : SCENE_HIT_MAX_DISTANCE);
 			}
 		]],
 	}
@@ -3489,7 +3489,7 @@ local function pass_reflection_accumulate()
 		Shader = SURFACE_GLSL .. glsl_common.GetOctahedralGLSL() .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -3500,8 +3500,8 @@ local function pass_reflection_accumulate()
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || sqrt(gbuffer_roughness(gpos)) >= restir_data.reflection_roughness) {
-					imageStore(out_color, pos, float4(0.0));
-					imageStore(out_state, pos, float4(0.0));
+					out_color[pos] = float4(0.0);
+					out_state[pos] = float4(0.0);
 					return;
 				}
 
@@ -3589,8 +3589,8 @@ local function pass_reflection_accumulate()
 					result = raw.a > 1e-4 ? lerp(history, raw, 1.0 / frames) : history;
 				}
 
-				imageStore(out_color, pos, float4(radiance_store(result.rgb), result.a));
-				imageStore(out_state, pos, float4(oct_encode(N), view_depth, frames));
+				out_color[pos] = float4(radiance_store(result.rgb), result.a);
+				out_state[pos] = float4(oct_encode(N), view_depth, frames);
 			}
 		]],
 	}
@@ -3615,7 +3615,7 @@ local function pass_reflection_filter()
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -3627,7 +3627,7 @@ local function pass_reflection_filter()
 				float roughness = 1.0;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || (roughness = sqrt(gbuffer_roughness(gpos))) >= restir_data.reflection_roughness) {
-					imageStore(out_color, pos, float4(0.0));
+					out_color[pos] = float4(0.0);
 					return;
 				}
 
@@ -3635,7 +3635,7 @@ local function pass_reflection_filter()
 				float reach = smoothstep(REFLECTION_MIRROR_THRESHOLD, restir_data.reflection_roughness, roughness);
 
 				if (reach <= 0.0) {
-					imageStore(out_color, pos, center);
+					out_color[pos] = center;
 					return;
 				}
 
@@ -3670,7 +3670,7 @@ local function pass_reflection_filter()
 					total += w;
 				}
 
-				imageStore(out_color, pos, sum / total);
+				out_color[pos] = sum / total;
 			}
 		]],
 	}

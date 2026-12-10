@@ -26,7 +26,7 @@ local mapping_pass = {
 			int2 full_size = sizes[output_pos.y / 4];
 			int2 half_size = (full_size + 1) / 2;
 			int2 pos = int2(output_pos.x % 3, output_pos.x / 3) * (half_size - 1) / 2;
-			imageStore(out_mapped, output_pos, float4(get_reflection_gbuffer_pos(pos, output_pos.y % 4, full_size, half_size), pos));
+			out_mapped[output_pos] = float4(get_reflection_gbuffer_pos(pos, output_pos.y % 4, full_size, half_size), pos);
 		}
 	]],
 }

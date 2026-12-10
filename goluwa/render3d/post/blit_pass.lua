@@ -387,7 +387,7 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 		if (!(prev.r > 0.0)) prev.b = metered_ev;
 
 		if (compute.hold != 0 && prev.r > 0.0) {
-			imageStore(out_exposure, int2(0, 0), float4(prev.r, metered_ev, prev.b, prev.a));
+			out_exposure[int2(0, 0)] = float4(prev.r, metered_ev, prev.b, prev.a);
 			return;
 		}
 
@@ -400,7 +400,7 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 		float tau = log_target > log_prev ? compute.tau_darken : compute.tau_brighten;
 		float k = 1.0 - exp(-compute.dt / tau);
 		float adapted_k = 1.0 - exp(-compute.dt / (metered_ev < prev.b ? compute.tau_darken : compute.tau_brighten));
-		imageStore(out_exposure, int2(0, 0), float4(exp2(log_prev + (log_target - log_prev) * k), metered_ev, prev.b + (metered_ev - prev.b) * adapted_k, prev.a + (lift - prev.a) * adapted_k));
+		out_exposure[int2(0, 0)] = float4(exp2(log_prev + (log_target - log_prev) * k), metered_ev, prev.b + (metered_ev - prev.b) * adapted_k, prev.a + (lift - prev.a) * adapted_k);
 	}
 ]]
 local exposure_feedback_pass = {
@@ -541,7 +541,7 @@ glare_pass = {
 																	]] .. blur.GetEdgeDefine("mirror") .. blur.GLSL .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. [[
 		void main() {
 			int2 pos = get_screen_pos();
-			int2 size = imageSize(out_glare);
+			int2 size = image_size(out_glare);
 
 			if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -558,7 +558,7 @@ glare_pass = {
 
 			if (compute.has_traced_ghosts != 0) glare += texture(traced_ghost_tex, edge_clamp_uv(uv, textureSize(traced_ghost_tex, 0))).rgb * exposure;
 
-			imageStore(out_glare, pos, float4(glare, 1.0));
+			out_glare[pos] = float4(glare, 1.0);
 		}
 	]],
 }
@@ -612,12 +612,12 @@ local compute_shader = [[
 
 	void main() {
 		int2 pos = get_screen_pos();
-		int2 size = imageSize(out_color);
+		int2 size = image_size(out_color);
 
 		if (!is_screen_pos_in_bounds(pos, size)) return;
 
 		if (compute.has_source_tex == 0) {
-			imageStore(out_color, pos, float4(1.0, 0.0, 1.0, 1.0));
+			out_color[pos] = float4(1.0, 0.0, 1.0, 1.0);
 			return;
 		}
 
@@ -779,7 +779,7 @@ local compute_shader = [[
 			col = LinearToSRGB(nits / compute.hdr_white);
 		}
 
-		imageStore(out_color, pos, float4(col, 1.0));
+		out_color[pos] = float4(col, 1.0);
 	}
 ]]
 local white_balance_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
@@ -820,9 +820,9 @@ local white_balance_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 		xy.x = clamp(xy.x, 0.28, 0.44);
 		float locus = -3.0 * xy.x * xy.x + 2.87 * xy.x - 0.275;
 		xy.y = clamp(xy.y, locus - 0.02, locus + 0.02);
-		float4 prev = imageLoad(white_balance_state, int2(0, 0));
+		float4 prev = white_balance_state[int2(0, 0)];
 		float k = 1.0 - exp(-compute.dt / compute.tau);
-		imageStore(white_balance_state, int2(0, 0), float4(prev.z > 0.5 ? lerp(prev.xy, xy, k) : xy, 1.0, 1.0));
+		white_balance_state[int2(0, 0)] = float4(prev.z > 0.5 ? lerp(prev.xy, xy, k) : xy, 1.0, 1.0);
 	}
 ]]
 local white_balance_feedback_pass = {

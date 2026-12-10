@@ -277,11 +277,11 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 					c[2] = float2(0.0);
 					c[3] = float2(0.0);
 					int2 id = int2(int(u), int(row));
-					float omega_index = imageLoad(in_omega, id).x;
+					float omega_index = in_omega[id].x;
 
 					if (omega_index == 0.0) return;
 
-					float4 h0 = imageLoad(in_h0, id);
+					float4 h0 = in_h0[id];
 					int n = int(u) - (u >= 128u ? 256 : 0);
 					int m = int(row) - (row >= 128u ? 256 : 0);
 					float2 kv = float2(float(n), float(m)) * (6.28318530718 / TILE_SIZE);
@@ -317,10 +317,10 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 						barrier();
 					}
 
-					imageStore(out_temp0, int2(int(tid), int(row)), float4(low[0], low[1]));
-					imageStore(out_temp1, int2(int(tid), int(row)), float4(low[2], low[3]));
-					imageStore(out_temp0, int2(int(tid + 128u), int(row)), float4(high[0], high[1]));
-					imageStore(out_temp1, int2(int(tid + 128u), int(row)), float4(high[2], high[3]));
+					out_temp0[int2(int(tid), int(row))] = float4(low[0], low[1]);
+					out_temp1[int2(int(tid), int(row))] = float4(low[2], low[3]);
+					out_temp0[int2(int(tid + 128u), int(row))] = float4(high[0], high[1]);
+					out_temp1[int2(int(tid + 128u), int(row))] = float4(high[2], high[3]);
 				}
 			]],
 		}
@@ -381,10 +381,10 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 					uint column = workgroup_id.x;
 					int2 low_id = int2(int(column), int(tid));
 					int2 high_id = int2(int(column), int(tid + 128u));
-					float4 t0_low = imageLoad(in_temp0, low_id);
-					float4 t1_low = imageLoad(in_temp1, low_id);
-					float4 t0_high = imageLoad(in_temp0, high_id);
-					float4 t1_high = imageLoad(in_temp1, high_id);
+					float4 t0_low = in_temp0[low_id];
+					float4 t1_low = in_temp1[low_id];
+					float4 t0_high = in_temp0[high_id];
+					float4 t1_high = in_temp1[high_id];
 					float2 low[4] = float2[4](t0_low.xy, t0_low.zw, t1_low.xy, t1_low.zw);
 					float2 high[4] = float2[4](t0_high.xy, t0_high.zw, t1_high.xy, t1_high.zw);
 					float2 out_low[4];
@@ -400,10 +400,10 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 						barrier();
 					}
 
-					imageStore(out_displacement, low_id, float4(out_low[0].x, out_low[1].x, out_low[0].y, out_low[1].y));
-					imageStore(out_derivatives, low_id, float4(out_low[2].x, out_low[2].y, out_low[3].x, out_low[3].y));
-					imageStore(out_displacement, high_id, float4(out_high[0].x, out_high[1].x, out_high[0].y, out_high[1].y));
-					imageStore(out_derivatives, high_id, float4(out_high[2].x, out_high[2].y, out_high[3].x, out_high[3].y));
+					out_displacement[low_id] = float4(out_low[0].x, out_low[1].x, out_low[0].y, out_low[1].y);
+					out_derivatives[low_id] = float4(out_low[2].x, out_low[2].y, out_low[3].x, out_low[3].y);
+					out_displacement[high_id] = float4(out_high[0].x, out_high[1].x, out_high[0].y, out_high[1].y);
+					out_derivatives[high_id] = float4(out_high[2].x, out_high[2].y, out_high[3].x, out_high[3].y);
 				}
 			]],
 		}
@@ -900,11 +900,11 @@ list.insert(
 			static float2 in_uv;
 
 			void set_color(float4 color) {
-				imageStore(out_color, water_pixel, color);
+				out_color[water_pixel] = color;
 			}
 
 			void set_water_distance(float4 distance) {
-				imageStore(out_water_distance, water_pixel, distance);
+				out_water_distance[water_pixel] = distance;
 			}
 			]] .. post_source.GetPreExposureGLSL("water_data") .. [[
 
@@ -2598,7 +2598,7 @@ if (w.volume >= 0) {
 
 			void main() {
 				water_pixel = int2(thread_id.xy);
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (any((water_pixel >= size))) return;
 

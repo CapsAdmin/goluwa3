@@ -104,7 +104,7 @@ local function pass_filter(iteration)
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_visibility);
+				int2 size = image_size(out_visibility);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -112,7 +112,7 @@ local function pass_filter(iteration)
 				float depth = gbuffer_depth(pos);
 
 				if (depth <= 0.0) {
-					imageStore(out_visibility, pos, center);
+					out_visibility[pos] = center;
 					return;
 				}
 
@@ -153,7 +153,7 @@ local function pass_filter(iteration)
 				}
 
 				float2 visibility = float2(total.x > 0.0 ? sum.r / total.x : center.r, total.y > 0.0 ? sum.g / total.y : center.g);
-				imageStore(out_visibility, pos, float4(visibility, center.ba));
+				out_visibility[pos] = float4(visibility, center.ba);
 			}
 		]],
 	}
@@ -202,21 +202,21 @@ local passes = {
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_raw);
+				int2 size = image_size(out_raw);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
 				float depth = gbuffer_depth(pos);
 
 				if (depth <= 0.0) {
-					imageStore(out_raw, pos, float4(1.0, 1.0, 0.0, 0.0));
+					out_raw[pos] = float4(1.0, 1.0, 0.0, 0.0);
 					return;
 				}
 
 				float3 P = get_world_pos((float2(pos) + 0.5) / float2(size), depth);
 				float3 V = normalize(lighting_data.camera_position.xyz - P);
 				float3 N = bend_normal_to_view(gbuffer_normal(pos), V);
-				imageStore(out_raw, pos, trace_ray_shadows(P, N, get_geometric_normal(pos, P, depth, V), normalize(gbuffer_geometric_normal(pos)), gbuffer_is_lit_from_behind(pos)));
+				out_raw[pos] = trace_ray_shadows(P, N, get_geometric_normal(pos, P, depth, V), normalize(gbuffer_geometric_normal(pos)), gbuffer_is_lit_from_behind(pos));
 			}
 		]],
 	},
@@ -293,7 +293,7 @@ local passes = {
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_visibility);
+				int2 size = image_size(out_visibility);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -389,9 +389,9 @@ local passes = {
 					view_depth = -view.z / view.w;
 				}
 
-				imageStore(out_visibility, pos, visibility);
-				imageStore(out_moments, pos, float4(history_length, view_depth, squared));
-				imageStore(out_normal, pos, float4(oct_encode(N), 0.0, 0.0));
+				out_visibility[pos] = visibility;
+				out_moments[pos] = float4(history_length, view_depth, squared);
+				out_normal[pos] = float4(oct_encode(N), 0.0, 0.0);
 			}
 		]],
 	},

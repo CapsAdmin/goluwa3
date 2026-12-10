@@ -170,22 +170,22 @@ local noise_pass = {
 				float small_worley = cloud_worley_fbm(p, int3(8), 170u);
 				float small = saturate(remap(small_perlin, small_worley - 1.0, 1.0, 0.0, 1.0));
 				float cells = worley_channel(p, 8, 20u);
-				imageStore(out_base, id, float4(
+				out_base[id] = float4(
 					saturate((perlin_worley - 0.54) / 0.26),
 					cells,
 					cells * 0.625 + worley_channel(p, 16, 30u) * 0.25 + worley_channel(p, 32, 40u) * 0.125,
 					saturate((small - 0.54) / 0.26)
-				));
+				);
 			}
 
 			if (all((id < int3(DETAIL_SIZE)))) {
 				float3 p = (float3(id) + 0.5) / float(DETAIL_SIZE);
-				imageStore(out_detail, id, float4(
+				out_detail[id] = float4(
 					worley_channel(p, 2, 50u),
 					worley_channel(p, 4, 60u),
 					worley_channel(p, 8, 70u),
 					1.0
-				));
+				);
 			}
 
 			int tiles = WEATHER_SIZE / BASE_SIZE;
@@ -205,7 +205,7 @@ local noise_pass = {
 				float fibres = saturate(0.5 + 1.1 * cloud_perlin_fbm(p + warp, int3(3, 28, 1), 4, 130u));
 				float veil = saturate(0.5 + 1.0 * cloud_perlin_fbm(p, int3(4, 4, 1), 3, 140u));
 				float base = saturate(0.5 + 1.1 * cloud_perlin_fbm(p, int3(8, 8, 1), 3, 150u));
-				imageStore(out_weather, pixel, float4(coverage, height, fibres * lerp(0.4, 1.0, veil), base));
+				out_weather[pixel] = float4(coverage, height, fibres * lerp(0.4, 1.0, veil), base);
 			}
 
 			int region_tiles = REGION_SIZE / BASE_SIZE;
@@ -218,7 +218,7 @@ local noise_pass = {
 				float small = smoothstep(-0.2, 0.2, cloud_region_noise(p, SHAPE_PERIOD / 12.0, 2u) + 0.5 * cloud_region_noise(p, SHAPE_PERIOD / 6.0, 3u));
 				float coverage = (cloud_region_noise(p, SHAPE_PERIOD / 24.0, 4u) + 0.6 * cloud_region_noise(p, SHAPE_PERIOD / 12.0, 5u) + 0.35 * cloud_region_noise(p, SHAPE_PERIOD / 6.0, 6u)) * 2.3;
 				float shallow = smoothstep(-0.25, 0.25, cloud_region_noise(p, SHAPE_PERIOD / 8.0, 7u) + 0.5 * cloud_region_noise(p, SHAPE_PERIOD / 4.0, 8u));
-				imageStore(out_region, pixel, float4(slice * 0.25 + 0.5, small, coverage * 0.25 + 0.5, shallow));
+				out_region[pixel] = float4(slice * 0.25 + 0.5, small, coverage * 0.25 + 0.5, shallow);
 			}
 		}
 	]],
@@ -275,7 +275,7 @@ local shadow_pass = {
 	Shader = cloud_glsl() .. [[
 		void main() {
 			int2 id = int2(thread_id.xy);
-			int2 size = imageSize(out_shadow);
+			int2 size = image_size(out_shadow);
 
 			if (any((id >= size))) return;
 
@@ -288,11 +288,11 @@ local shadow_pass = {
 			float od = cloud_march_optical_depth(origin, -dir, distance * 1.5, 0.5, front, back);
 
 			if (od <= 0.0) {
-				imageStore(out_shadow, id, float4(0.0));
+				out_shadow[id] = float4(0.0);
 				return;
 			}
 
-			imageStore(out_shadow, id, float4(front * 0.001, od / max(back - front, 1.0), od, 0.0));
+			out_shadow[id] = float4(front * 0.001, od / max(back - front, 1.0), od, 0.0);
 		}
 	]],
 }
@@ -349,7 +349,7 @@ local rain_pass = {
 
 		void main() {
 			int2 id = int2(thread_id.xy);
-			int2 size = imageSize(out_rain);
+			int2 size = image_size(out_rain);
 
 			if (any((id >= size))) return;
 
@@ -372,7 +372,7 @@ local rain_pass = {
 				}
 			}
 
-			imageStore(out_rain, id, float4(share / 5.0, share > 0.0 ? min(base / share, cloud_data.rain_depth.z) : cloud_data.rain_depth.z, 0.0, 0.0));
+			out_rain[id] = float4(share / 5.0, share > 0.0 ? min(base / share, cloud_data.rain_depth.z) : cloud_data.rain_depth.z, 0.0, 0.0);
 		}
 	]],
 }
@@ -412,7 +412,7 @@ local sky_pass = {
 	Shader = cloud_glsl() .. [[
 		void main() {
 			int2 id = int2(thread_id.xy);
-			int2 size = imageSize(out_sky);
+			int2 size = image_size(out_sky);
 
 			if (any((id >= size))) return;
 
@@ -426,13 +426,13 @@ local sky_pass = {
 			float4 c = cloud_march(origin, dir, ]] .. string.format("%.1f", VIEW_DISTANCE) .. [[, cloud_ign(float2(id), cloud_data.cloud_frame), 0.5, depth);
 
 			if (c.a >= 1.0) {
-				imageStore(out_sky, id, float4(0.0, 0.0, 0.0, 1.0));
+				out_sky[id] = float4(0.0, 0.0, 0.0, 1.0);
 				return;
 			}
 
 			float3 air_transmittance;
 			float3 air = integrate_scattering(get_atmosphere_camera_origin(origin), dir, 0.0, depth * 0.001, ATMOSPHERE_SKY_SUN_DIRECTION, 8, float2(1.0), 1.0, air_transmittance);
-			imageStore(out_sky, id, float4(((1.0 - c.a) * air + air_transmittance * c.rgb) * CLOUD_RADIANCE_SCALE, c.a));
+			out_sky[id] = float4(((1.0 - c.a) * air + air_transmittance * c.rgb) * CLOUD_RADIANCE_SCALE, c.a);
 		}
 	]],
 }
@@ -495,7 +495,7 @@ local trace_pass = {
 		void main() {
 			int2 id = int2(thread_id.xy);
 
-			if (any((id >= imageSize(out_trace)))) return;
+			if (any((id >= image_size(out_trace)))) return;
 
 			int2 pixel = min(id * 2 + cloud_data.trace_offset, int2(cloud_data.view_size) - 1);
 			float2 uv = (float2(pixel) + 0.5) / cloud_data.view_size;
@@ -503,8 +503,8 @@ local trace_pass = {
 			float t_max = cloud_scene_distance(pixel);
 			float cloud_depth;
 			float4 c = cloud_march(cloud_data.camera_position.xyz, dir, t_max, cloud_ign(float2(id), cloud_data.cloud_frame), 1.0, cloud_depth);
-			imageStore(out_trace, id, float4(c.rgb * CLOUD_RADIANCE_SCALE, c.a));
-			imageStore(out_depth, id, float4(cloud_depth, t_max, 0.0, 0.0));
+			out_trace[id] = float4(c.rgb * CLOUD_RADIANCE_SCALE, c.a);
+			out_depth[id] = float4(cloud_depth, t_max, 0.0, 0.0);
 		}
 	]],
 }
@@ -683,8 +683,8 @@ local reconstruct_pass = {
 				}
 			}
 
-			imageStore(out_view, pixel, result);
-			imageStore(out_depth, pixel, float4(result_depth, scene, 0.0, 0.0));
+			out_view[pixel] = result;
+			out_depth[pixel] = float4(result_depth, scene, 0.0, 0.0);
 		}
 	]],
 }

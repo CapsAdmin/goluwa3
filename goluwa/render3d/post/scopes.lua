@@ -184,7 +184,7 @@ scopes.resolve_pass = {
 			scope_waveform_counts[index] = 0u;
 			scope_waveform_counts[index + 1] = 0u;
 			scope_waveform_counts[index + 2] = 0u;
-			imageStore(out_waveform, p, float4(clamp(log(1.0 + counts) / compute.density, 0.0, 1.0), 1.0));
+			out_waveform[p] = float4(clamp(log(1.0 + counts) / compute.density, 0.0, 1.0), 1.0);
 		}
 	]],
 }

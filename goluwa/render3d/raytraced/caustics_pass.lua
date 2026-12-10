@@ -136,9 +136,9 @@ local function filter_pass(name, vertical)
 			void main() {
 				int2 pos = get_screen_pos();
 				#if VERTICAL
-				int2 size = imageSize(out_caustics);
+				int2 size = image_size(out_caustics);
 				#else
-				int2 size = imageSize(out_narrow);
+				int2 size = image_size(out_narrow);
 				#endif
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
@@ -198,10 +198,10 @@ local function filter_pass(name, vertical)
 				caustic_raw[index + 1u] = 0u;
 				caustic_raw[index + 2u] = 0u;
 				caustic_raw[index + 3u] = 0u;
-				imageStore(out_caustics, pos, float4(lerp(wide.rgb, narrow.rgb, smoothstep(0.25 * filter_data.photons, filter_data.photons, narrow.a)), wide.a));
+				out_caustics[pos] = float4(lerp(wide.rgb, narrow.rgb, smoothstep(0.25 * filter_data.photons, filter_data.photons, narrow.a)), wide.a);
 				#else
-				imageStore(out_narrow, pos, narrow);
-				imageStore(out_wide, pos, wide);
+				out_narrow[pos] = narrow;
+				out_wide[pos] = wide;
 				#endif
 			}
 		]],
@@ -422,7 +422,7 @@ return RenderPass.RegisterPass{
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("accumulate_data") .. post_source.GetPreExposureGLSL("accumulate_data") .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_caustics);
+				int2 size = image_size(out_caustics);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -492,8 +492,8 @@ return RenderPass.RegisterPass{
 
 				history_length = min(history_length + 1.0, accumulate_data.max_history * lerp(4.0, 1.0, dense));
 				float3 result = lerp(clamped, current, 1.0 / history_length);
-				imageStore(out_caustics, pos, float4(max(result, float3(0.0)), history_length));
-				imageStore(out_geometry, pos, float4(view_depth, oct_encode(N), 0.0));
+				out_caustics[pos] = float4(max(result, float3(0.0)), history_length);
+				out_geometry[pos] = float4(view_depth, oct_encode(N), 0.0);
 			}
 		]],
 		},

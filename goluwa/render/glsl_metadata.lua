@@ -675,6 +675,12 @@ int rayQueryGetIntersectionClusterIdNV(rayQueryEXT q, bool committed) { return c
 #endif
 uint ray_flags_force_opacity_micromap_2_state() { spirv_asm { OpCapability RayTracingOpacityMicromapEXT; OpExtension "SPV_EXT_opacity_micromap"; }; return 1024u; }
 #define gl_RayFlagsForceOpacityMicromap2StateEXT ray_flags_force_opacity_micromap_2_state()
+[ForceInline] int2 image_size<T : ITexelElement>(readonly writeonly RWTexture2D<T> image) { uint2 size; image.GetDimensions(size.x, size.y); return int2(size); }
+[ForceInline] int3 image_size<T : ITexelElement>(readonly writeonly RWTexture2DArray<T> image) { uint3 size; image.GetDimensions(size.x, size.y, size.z); return int3(size); }
+[ForceInline] int3 image_size<T : ITexelElement>(readonly writeonly RWTexture3D<T> image) { uint3 size; image.GetDimensions(size.x, size.y, size.z); return int3(size); }
+[ForceInline] uint image_atomic_add(RWTexture2D<uint> image, int2 at, uint value) { uint original; InterlockedAdd(image[at], value, original); return original; }
+[ForceInline] uint image_atomic_max(RWTexture2D<uint> image, int2 at, uint value) { uint original; InterlockedMax(image[at], value, original); return original; }
+[ForceInline] uint image_atomic_min(RWTexture2D<uint> image, int2 at, uint value) { uint original; InterlockedMin(image[at], value, original); return original; }
 ]]
 
 local function build_shader_header(
@@ -973,6 +979,29 @@ local STORAGE_IMAGE_FORMATS = {
 	b10g11r11_ufloat_pack32 = "r11f_g11f_b10f",
 }
 
+local function build_storage_image_declaration(set, binding, format, access, image_type, name)
+	local prefix, shape = image_type:match("^([iu]?)image(%w+)$")
+	local element = ({[""] = "float", u = "uint", i = "int"})[prefix]
+
+	-- atomics need a read write image of single values
+	if format == "r32ui" or format == "r32i" then
+		access = nil
+	else
+		element = element .. "4"
+	end
+
+	return string.format(
+		"[vk::binding(%d, %d)] [vk::image_format(\"%s\")] %sRWTexture%s<%s> %s;\n",
+		binding,
+		set,
+		format,
+		access and access .. " " or "",
+		shape,
+		element,
+		name
+	)
+end
+
 local function get_color_formats(config)
 	local formats = {}
 	local debug_views = {}
@@ -1048,6 +1077,7 @@ return {
 	normalize_fragment_adapter = normalize_fragment_adapter,
 	get_color_formats = get_color_formats,
 	STORAGE_IMAGE_FORMATS = STORAGE_IMAGE_FORMATS,
+	build_storage_image_declaration = build_storage_image_declaration,
 	build_shader_header = build_shader_header,
 	PRELUDE = PRELUDE,
 	build_device_defines = build_device_defines,

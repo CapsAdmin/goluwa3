@@ -92,7 +92,7 @@ return {
 				if (id < uint(LOCAL_GRID_Z)) {
 					float count = float(cell_count[id]);
 					float3 sum = float3(float(cell_level[id]), float(cell_a[id]), float(cell_b[id])) / FIXED + float3(LOCAL_LOG_MIN, -CHROMA_OFFSET, -CHROMA_OFFSET) * count;
-					imageStore(out_grid, int2(tile.x + int(id) * LOCAL_GRID_X, tile.y), float4(sum, count));
+					out_grid[int2(tile.x + int(id) * LOCAL_GRID_X, tile.y)] = float4(sum, count);
 				}
 			}
 		]],
@@ -158,7 +158,7 @@ return {
 					}
 				}
 
-				imageStore(out_grid, pos, sum / 1024.0);
+				out_grid[pos] = sum / 1024.0;
 			}
 		]],
 	},

@@ -546,7 +546,7 @@ do
 				}
 				first_image = first_image or name
 				writers[#writers + 1] = string.format(
-					"void set_%s(%s value) { imageStore(%s, pass_pixel, %s); }\n",
+					"void set_%s(%s value) { %s[pass_pixel] = %s; }\n",
 					info.Attachment,
 					value_type,
 					name,
@@ -566,7 +566,7 @@ do
 			"static int2 pass_pixel;\nstatic int2 pass_size;\nstatic float2 pass_coord;\nstatic float2 in_uv;\n",
 			"bool pass_init() {\n",
 			"\tpass_pixel = int2(thread_id.xy);\n",
-			"\tpass_size = imageSize(",
+			"\tpass_size = image_size(",
 			first_image,
 			");\n",
 			"\tpass_coord = float2(pass_pixel) + 0.5;\n",
@@ -611,14 +611,7 @@ do
 				stageFlags = "compute",
 				set_index = 0,
 			}
-			declarations[#declarations + 1] = string.format(
-				"layout(set = 0, binding = %d, %s) uniform %s%s %s;\n",
-				next_binding,
-				info.Format,
-				info.Access and info.Access .. " " or "",
-				info.Type or "image2D",
-				info.Name
-			)
+			declarations[#declarations + 1] = glsl_meta.build_storage_image_declaration(0, next_binding, info.Format, info.Access, info.Type or "image2D", info.Name)
 			binding_of_name[info.Name] = next_binding
 			next_binding = next_binding + 1
 		end

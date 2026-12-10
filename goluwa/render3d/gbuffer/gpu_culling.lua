@@ -40,13 +40,13 @@ function gpu_culling.Initialize()
 
 			void main() {
 				int2 pos = int2(thread_id.xy);
-				int2 dst_size = imageSize(out_hiz);
+				int2 dst_size = image_size(out_hiz);
 
 				if (any((pos >= dst_size))) return;
 
 				int2 src_size = textureSize(source_depth_tex, 0);
 				if (any((pos >= src_size))) return;
-				imageStore(out_hiz, pos, float4(texelFetch(source_depth_tex, pos, 0).r, 0.0, 0.0, 1.0));
+				out_hiz[pos] = float4(texelFetch(source_depth_tex, pos, 0).r, 0.0, 0.0, 1.0);
 			}
 		]],
 		}
@@ -64,11 +64,11 @@ function gpu_culling.Initialize()
 
 			void main() {
 				int2 pos = int2(thread_id.xy);
-				int2 dst_size = imageSize(out_hiz);
+				int2 dst_size = image_size(out_hiz);
 
 				if (any((pos >= dst_size))) return;
 
-				int2 src_size = imageSize(source_hiz);
+				int2 src_size = image_size(source_hiz);
 				int2 src_base = pos * 2;
 				int2 src_last = src_base + 1;
 
@@ -79,11 +79,11 @@ function gpu_culling.Initialize()
 
 				for (int y = src_base.y; y <= src_last.y; ++y) {
 					for (int x = src_base.x; x <= src_last.x; ++x) {
-						min_depth = min(min_depth, imageLoad(source_hiz, int2(x, y)).r);
+						min_depth = min(min_depth, source_hiz[int2(x, y)].r);
 					}
 				}
 
-				imageStore(out_hiz, pos, float4(min_depth, 0.0, 0.0, 1.0));
+				out_hiz[pos] = float4(min_depth, 0.0, 0.0, 1.0);
 			}
 		]],
 		}

@@ -50,7 +50,7 @@ local decode_pass = {
 			if (x == 7) value = float4(gbuffer_secondary_specular(uv), gbuffer_secondary_specular_roughness(uv), gbuffer_sheen(uv), gbuffer_sheen_roughness(uv));
 			if (x == 8) value = float4(gbuffer_specular_tint(uv), 0.0, 0.0, 0.0);
 
-			if (x < 9) imageStore(out_decoded, int2(x, 0), value);
+			if (x < 9) out_decoded[int2(x, 0)] = value;
 		}
 	]],
 }

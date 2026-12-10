@@ -89,7 +89,7 @@ local function get_pipelines()
 				void main() {
 					int2 p = int2(thread_id.xy);
 					if (p.x >= 288 || p.y >= 224) return;
-					imageStore(target, p, uint4(0));
+					target[p] = uint4(0);
 				}
 			]],
 		},
@@ -132,15 +132,15 @@ local function get_pipelines()
 
 					if (n < W) {
 						int o = n * 2;
-						uint lo = imageLoad(idx, int2(o % W, o / W)).r & 255u;
+						uint lo = idx[int2(o % W, o / W)].r & 255u;
 						o++;
-						uint hi = imageLoad(idx, int2(o % W, o / W)).r & 255u;
+						uint hi = idx[int2(o % W, o / W)].r & 255u;
 						c = lo | (hi << 8);
 					} else {
-						c = pal16(imageLoad(idx, int2(n % W, n / W)).r & 255u);
+						c = pal16(idx[int2(n % W, n / W)].r & 255u);
 					}
 
-					imageStore(out_tex, p, float4(float(c >> 11) / 31.0, float((c >> 5) & 63u) / 63.0, float(c & 31u) / 31.0, 1.0));
+					out_tex[p] = float4(float(c >> 11) / 31.0, float((c >> 5) & 63u) / 63.0, float(c & 31u) / 31.0, 1.0);
 				}
 			]],
 		},
@@ -191,7 +191,7 @@ local function get_pipelines()
 						if (aux[i] == uint(n)) v = aux[200 + i];
 					}
 
-					imageStore(idx_out, p, uint4(v));
+					idx_out[p] = uint4(v);
 				}
 			]],
 		},
@@ -228,7 +228,7 @@ local function get_pipelines()
 				int old_value(int j, int c) {
 					if (j == 223) return int(aux[c]);
 
-					return int(imageLoad(pt_in, int2(c, j)).r);
+					return int(pt_in[int2(c, j)].r);
 				}
 
 				// the value the visit of cell (j, c) reads: the old value, unless column c - 1 (visited just before)
@@ -272,7 +272,7 @@ local function get_pipelines()
 					} else {
 						int j = r + 1;
 						bool written = false;
-						nv = int(imageLoad(pt_in, p).r);
+						nv = int(pt_in[p].r);
 
 						if (c <= 285) {
 							int v = read_value(j, c + 1);
@@ -302,11 +302,11 @@ local function get_pipelines()
 						}
 					}
 
-					imageStore(pt_out, p, uint4(uint(nv)));
+					pt_out[p] = uint4(uint(nv));
 
 					int i = background(p);
 					int j = nv >> 3;
-					imageStore(idx_out, p, uint4(uint(j > i ? j : ((i + j) >> 1) + 1)));
+					idx_out[p] = uint4(uint(j > i ? j : ((i + j) >> 1) + 1));
 				}
 			]],
 		},
@@ -338,15 +338,15 @@ local function get_pipelines()
 					if (p.y == 223) {
 						v = line;
 					} else {
-						v = p.y == 222 ? line : int(imageLoad(fire_in, int2(p.x, p.y + 1)).r);
+						v = p.y == 222 ? line : int(fire_in[int2(p.x, p.y + 1)].r);
 						if (v > 0) v--;
 					}
 
-					imageStore(fire_out, p, uint4(uint(v)));
+					fire_out[p] = uint4(uint(v));
 
 					int i = background(p);
 					int j = v / 8;
-					imageStore(idx_out, p, uint4(uint(j > i ? j : ((i + j) / 2) + 1)));
+					idx_out[p] = uint4(uint(j > i ? j : ((i + j) / 2) + 1));
 				}
 			]],
 		},
@@ -385,7 +385,7 @@ local function get_pipelines()
 				}
 
 				int height(int2 q) {
-					return int(imageLoad(page_cur, q).r) + blob(q);
+					return int(page_cur[q].r) + blob(q);
 				}
 
 				void main() {
@@ -395,9 +395,9 @@ local function get_pipelines()
 					int c = 0;
 
 					if (p.x >= 1 && p.x <= 286 && p.y >= 1 && p.y <= 222) {
-						int a = int(imageLoad(page_cur, p).r);
-						int dx = a - int(imageLoad(page_cur, p + int2(1, 0)).r);
-						int dy = a - int(imageLoad(page_cur, p + int2(0, 1)).r);
+						int a = int(page_cur[p].r);
+						int dx = a - int(page_cur[p + int2(1, 0)].r);
+						int dy = a - int(page_cur[p + int2(0, 1)].r);
 						int q = p.y * W + p.x + W * (dy >> 3) + (dx >> 3);
 
 						if (q > H * W) q = (q % W) + ((H - ((q - H * W) / W)) * W);
@@ -408,11 +408,11 @@ local function get_pipelines()
 
 						int sum = height(p + int2(0, 1)) + height(p + int2(0, -1)) + height(p + int2(1, 0)) + height(p + int2(-1, 0))
 							+ height(p + int2(-1, -1)) + height(p + int2(1, -1)) + height(p + int2(-1, 1)) + height(p + int2(1, 1));
-						int newh = (sum >> 2) - int(imageLoad(page_next, p).r);
-						imageStore(page_next, p, uint4(uint(newh - (newh >> 5))));
+						int newh = (sum >> 2) - int(page_next[p].r);
+						page_next[p] = uint4(uint(newh - (newh >> 5)));
 					}
 
-					imageStore(idx_out, p, uint4(uint(c)));
+					idx_out[p] = uint4(uint(c));
 				}
 			]],
 		},
@@ -442,7 +442,7 @@ local function get_pipelines()
 						}
 					}
 
-					if (s != 0) imageStore(page_cur, p, uint4(uint(int(imageLoad(page_cur, p).r) + s)));
+					if (s != 0) page_cur[p] = uint4(uint(int(page_cur[p].r) + s));
 				}
 			]],
 		},

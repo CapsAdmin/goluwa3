@@ -398,11 +398,11 @@ media_reference.pass = {
 
 				if (any(isnan(sum)) || any(isinf(sum))) sum = float3(0.0);
 
-				float4 mean = media_reference_data.count > 0 ? imageLoad(accum, pos) : float4(0.0);
+				float4 mean = media_reference_data.count > 0 ? accum[pos] : float4(0.0);
 				float count = mean.a + float(media_reference_data.samples);
 				mean = float4(mean.rgb + (sum - mean.rgb * float(media_reference_data.samples)) / count, count);
-				imageStore(accum, pos, mean);
-				imageStore(out_color, pos, float4(min(mean.rgb * get_pre_exposure(), float3(65000.0)), t_max));
+				accum[pos] = mean;
+				out_color[pos] = float4(min(mean.rgb * get_pre_exposure(), float3(65000.0)), t_max);
 			}
 		]],
 }

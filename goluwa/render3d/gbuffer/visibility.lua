@@ -242,7 +242,7 @@ do
 
 			uint4 visibility_job_id(uint2 job) {
 				uint first = uint(firstbitlow(job.y));
-				return imageLoad(visibility_ids, int2(job.x & 0xFFFFu, job.x >> 16u) * 2 + int2(first & 1u, first >> 1u));
+				return visibility_ids[int2(job.x & 0xFFFFu, job.x >> 16u) * 2 + int2(first & 1u, first >> 1u)];
 			}
 
 			void visibility_prepare(uint4 id, uint vertex) {
@@ -410,7 +410,7 @@ do
 
 			table.insert(
 				stores,
-				string.format("\t\timageStore(visibility_target_%d, pixel, out_%d);", i - 1, i - 1)
+				string.format("\t\tvisibility_target_%d[pixel] = out_%d;", i - 1, i - 1)
 			)
 		end
 
@@ -465,7 +465,7 @@ do
 
 				uint2 job = jobs.jobs[jobs.bases[compute.bin] + job_index];
 				int2 pixel = int2(job.x & 0xFFFFu, job.x >> 16u) * 2 + int2(lane & 1u, lane >> 1u);
-				uint4 id = ((job.y >> lane) & 1u) != 0u ? imageLoad(visibility_ids, pixel) : visibility_job_id(job);
+				uint4 id = ((job.y >> lane) & 1u) != 0u ? visibility_ids[pixel] : visibility_job_id(job);
 				VisibilityVertex v0;
 				VisibilityVertex v1;
 				VisibilityVertex v2;
@@ -672,7 +672,7 @@ do
 
 				void main() {
 					int2 quad = int2(thread_id.xy);
-					int2 size = imageSize(visibility_ids);
+					int2 size = image_size(visibility_ids);
 
 					if (any((quad * 2 >= size))) return;
 
@@ -680,7 +680,7 @@ do
 
 					for (int i = 0; i < 4; i++) {
 						int2 p = quad * 2 + int2(i & 1, i >> 1);
-						ids[i] = all((p < size)) ? imageLoad(visibility_ids, p) : uint4(0u);
+						ids[i] = all((p < size)) ? visibility_ids[p] : uint4(0u);
 					}
 
 					VisibilityJobs jobs = VisibilityJobs(compute.jobs);

@@ -126,7 +126,7 @@ local GAME_FIELD_GLSL = [[
 
 	Entry load_game_mv(float2 uv) {
 		int2 p = clamp(int2(uv * float2(render_size())), int2(0), render_size() - 1);
-		Entry e = unpack_entry(uint2(imageLoad(game_x, p).r, imageLoad(game_y, p).r));
+		Entry e = unpack_entry(uint2(game_x[p].r, game_y[p].r));
 
 		if (!e.valid) {
 			int2 size = render_size();
@@ -164,7 +164,7 @@ local OF_FIELD_GLSL = [[
 
 			if (on_screen(q, size)) {
 				float w = bilinear_weights[i];
-				Entry s = unpack_entry(uint2(imageLoad(of_x, q).r, imageLoad(of_y, q).r));
+				Entry s = unpack_entry(uint2(of_x[q].r, of_y[q].r));
 				e.mv += s.mv * w;
 				e.high += s.high * w;
 				e.low += s.low * w;
@@ -289,11 +289,11 @@ local CLEAR_SHADER = [[
 
 		if (!on_screen(p, render_size())) return;
 
-		imageStore(prev_depth, p, uint4(0u));
-		imageStore(interp_depth, p, uint4(0u));
-		imageStore(game_x, p, uint4(0u));
-		imageStore(game_y, p, uint4(0u));
-		imageStore(disocclusion, p, float4(0.0));
+		prev_depth[p] = uint4(0u);
+		interp_depth[p] = uint4(0u);
+		game_x[p] = uint4(0u);
+		game_y[p] = uint4(0u);
+		disocclusion[p] = float4(0.0);
 	}
 ]]
 local DILATE_IMAGES = {
@@ -345,15 +345,15 @@ local DILATE_SHADER = [[
 			if (dot(blurred, blurred) > dot(mv, mv)) mv = blurred;
 		}
 
-		imageStore(dilated_depth, p, float4(nearest));
-		imageStore(dilated_motion, p, float4(mv, 0.0, 0.0));
+		dilated_depth[p] = float4(nearest);
+		dilated_motion[p] = float4(mv, 0.0, 0.0);
 		float2 scatter_mv = mv * float(length(mv * display_size()) > 0.1);
 		bilinear((float2(p) + 0.5) / float2(size) + scatter_mv, size);
 
 		for (int i = 0; i < 4; i++) {
 			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
-			if (bilinear_weights[i] > FI_EPSILON && on_screen(q, size)) imageAtomicMax(prev_depth, q, asuint(nearest));
+			if (bilinear_weights[i] > FI_EPSILON && on_screen(q, size)) image_atomic_max(prev_depth, q, asuint(nearest));
 		}
 	}
 ]]
@@ -371,13 +371,13 @@ local INTERP_DEPTH_SHADER = [[
 
 		if (!on_screen(p, size)) return;
 
-		float depth = imageLoad(dilated_depth, p).r;
-		bilinear((float2(p) + 0.5) / float2(size) + imageLoad(dilated_motion, p).xy * 0.5, size);
+		float depth = dilated_depth[p].r;
+		bilinear((float2(p) + 0.5) / float2(size) + dilated_motion[p].xy * 0.5, size);
 
 		for (int i = 0; i < 4; i++) {
 			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
-			if (bilinear_weights[i] > FI_EPSILON && on_screen(q, size)) imageAtomicMax(interp_depth, q, asuint(depth));
+			if (bilinear_weights[i] > FI_EPSILON && on_screen(q, size)) image_atomic_max(interp_depth, q, asuint(depth));
 		}
 	}
 ]]
@@ -402,8 +402,8 @@ local GAME_FIELD_SHADER = [[
 		if (!on_screen(p, size)) return;
 
 		float2 uv = (float2(p) + 0.5) / float2(size);
-		float depth = imageLoad(dilated_depth, p).r;
-		float2 mv = imageLoad(dilated_motion, p).xy;
+		float depth = dilated_depth[p].r;
+		float2 mv = dilated_motion[p].xy;
 		float2 mv_half = mv * 0.5;
 		float2 interpolated_uv = uv + mv_half;
 		uint high_primary = priority_from_view_depth(view_depth(depth) / fi.view_scale);
@@ -417,8 +417,8 @@ local GAME_FIELD_SHADER = [[
 			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
 			if (on_screen(q, size)) {
-				imageAtomicMax(game_x, q, primary.x);
-				imageAtomicMax(game_y, q, primary.y);
+				image_atomic_max(game_x, q, primary.x);
+				image_atomic_max(game_y, q, primary.y);
 			}
 		}
 
@@ -440,7 +440,7 @@ local GAME_FIELD_SHADER = [[
 				write_secondary = on_screen(q, size);
 
 				if (write_secondary) {
-					uint existing = max(imageAtomicMax(game_x, q, secondary.x), imageAtomicMax(game_y, q, secondary.y));
+					uint existing = max(image_atomic_max(game_x, q, secondary.x), image_atomic_max(game_y, q, secondary.y));
 					primary_hits += uint((existing & PRIMARY_BIT) != 0u);
 					write_secondary = primary_hits <= 3u;
 				}
@@ -461,19 +461,19 @@ local GAME_PYRAMID_SHADER = [[
 		if (compute.mode == 0) {
 			if (!on_screen(p, render_size())) return float4(0.0);
 
-			Entry e = unpack_entry(uint2(imageLoad(game_x, p).r, imageLoad(game_y, p).r));
+			Entry e = unpack_entry(uint2(game_x[p].r, game_y[p].r));
 			return float4(e.mv, e.high, e.low);
 		}
 
-		if (!on_screen(p, imageSize(source_mip))) return float4(0.0);
+		if (!on_screen(p, image_size(source_mip))) return float4(0.0);
 
-		return imageLoad(source_mip, p);
+		return source_mip[p];
 	}
 
 	void main() {
 		int2 p = int2(thread_id.xy);
 
-		if (!on_screen(p, imageSize(target_mip))) return;
+		if (!on_screen(p, image_size(target_mip))) return;
 
 		float4 sum = float4(0.0);
 		float weight = 0.0;
@@ -485,7 +485,7 @@ local GAME_PYRAMID_SHADER = [[
 			weight += w;
 		}
 
-		imageStore(target_mip, p, sum / (weight > FI_EPSILON ? weight : 1.0));
+		target_mip[p] = sum / (weight > FI_EPSILON ? weight : 1.0);
 	}
 ]]
 local DISOCCLUSION_IMAGES = {
@@ -500,7 +500,7 @@ local DISOCCLUSION_DECLARATIONS = [[
 ]]
 local DISOCCLUSION_SHADER = GAME_FIELD_GLSL .. [[
 	float estimated_depth(int index, int2 p) {
-		return index == 0 ? asfloat(imageLoad(prev_depth, p).r) : imageLoad(dilated_depth, p).r;
+		return index == 0 ? asfloat(prev_depth[p].r) : dilated_depth[p].r;
 	}
 
 	float depth_clip(int index, float2 uv, float current_depth) {
@@ -535,14 +535,14 @@ local DISOCCLUSION_SHADER = GAME_FIELD_GLSL .. [[
 
 		if (!on_screen(p, size)) return;
 
-		float depth = asfloat(imageLoad(interp_depth, p).r);
+		float depth = asfloat(interp_depth[p].r);
 		float2 uv = (float2(p) + 0.5) / float2(size);
 		Entry game = load_game_mv(uv);
 		float2 mask = float2(1.0 - depth_clip(0, uv + game.mv, depth), 1.0 - depth_clip(1, uv - game.mv, depth));
 		mask = float2((mask >= float2(FI_EPSILON)));
 		mask.x = clamp(mask.x + float(!on_screen(int2((uv + game.mv * 2.0) * float2(size)), size)), 0.0, 1.0);
 		mask.y = clamp(mask.y + float(!on_screen(int2((uv - game.mv * 2.0) * float2(size)), size)), 0.0, 1.0);
-		imageStore(disocclusion, p, float4(mask, 0.0, 0.0));
+		disocclusion[p] = float4(mask, 0.0, 0.0);
 	}
 ]]
 local SETUP_IMAGES = {
@@ -558,15 +558,15 @@ local SETUP_SHADER = [[
 		int2 p = int2(thread_id.xy);
 
 		if (p == int2(0)) {
-			bool scene_changed = compute.optical_flow != 0 && (imageLoad(scd_output, int2(1, 0)).r & 0xfu) != 0u;
-			uint frames = compute.reset != 0 ? 1u : imageLoad(counter, int2(0)).r + 1u;
-			imageStore(counter, int2(0), uint4(scene_changed ? 0u : frames));
+			bool scene_changed = compute.optical_flow != 0 && (scd_output[int2(1, 0)].r & 0xfu) != 0u;
+			uint frames = compute.reset != 0 ? 1u : counter[int2(0)].r + 1u;
+			counter[int2(0)] = uint4(scene_changed ? 0u : frames);
 		}
 
 		if (!on_screen(p, int2(fi.of_size))) return;
 
-		imageStore(of_x, p, uint4(0u));
-		imageStore(of_y, p, uint4(0u));
+		of_x[p] = uint4(0u);
+		of_y[p] = uint4(0u);
 	}
 ]]
 local OF_VECTOR_FIELD_IMAGES = {
@@ -578,7 +578,7 @@ local OF_VECTOR_FIELD_DECLARATIONS = [[
 ]]
 local OF_VECTOR_FIELD_SHADER = [[
 	float2 load_flow(int2 q) {
-		return on_screen(q, imageSize(flow)) ? float2(imageLoad(flow, q).xy) * fi.of_scale : float2(0.0);
+		return on_screen(q, image_size(flow)) ? float2(flow[q].xy) * fi.of_scale : float2(0.0);
 	}
 
 	void main() {
@@ -633,8 +633,8 @@ local OF_VECTOR_FIELD_SHADER = [[
 			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
 			if (on_screen(q, size)) {
-				imageAtomicMax(of_x, q, packed.x);
-				imageAtomicMax(of_y, q, packed.y);
+				image_atomic_max(of_x, q, packed.x);
+				image_atomic_max(of_y, q, packed.y);
 			}
 		}
 	}
@@ -675,10 +675,10 @@ local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
 
 		if (!on_screen(p, size)) return;
 
-		uint frames_since_reset = imageLoad(counter, int2(0)).r;
+		uint frames_since_reset = counter[int2(0)].r;
 
 		if (frames_since_reset == 0u) {
-			imageStore(interpolated, p, float4(texelFetch(TEXTURE(fi.scene_tex), p, 0).rgb, 0.0));
+			interpolated[p] = float4(texelFetch(TEXTURE(fi.scene_tex), p, 0).rgb, 0.0);
 			return;
 		}
 
@@ -712,7 +712,7 @@ local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
 		float game_bias = clamp(game_similarity / max(FI_EPSILON, of_similarity), 0.0, 1.0);
 		game_bias = lerp(game_bias, 1.0, float(frames_since_reset < 10u || compute.optical_flow == 0));
 		color = lerp(of_color, color, game_bias);
-		imageStore(interpolated, p, float4(color, inpainting));
+		interpolated[p] = float4(color, inpainting);
 	}
 ]]
 local COLOR_PYRAMID_IMAGES = {
@@ -727,19 +727,19 @@ local COLOR_PYRAMID_SHADER = [[
 		if (compute.mode == 0) {
 			if (!on_screen(p, display_size())) return float4(0.0);
 
-			float4 c = imageLoad(interpolated, p);
+			float4 c = interpolated[p];
 			return float4(c.rgb, clamp(1.0 - c.w, 0.0, 1.0));
 		}
 
-		if (!on_screen(p, imageSize(source_mip))) return float4(0.0);
+		if (!on_screen(p, image_size(source_mip))) return float4(0.0);
 
-		return imageLoad(source_mip, p);
+		return source_mip[p];
 	}
 
 	void main() {
 		int2 p = int2(thread_id.xy);
 
-		if (!on_screen(p, imageSize(target_mip))) return;
+		if (!on_screen(p, image_size(target_mip))) return;
 
 		float4 v[4];
 		float sum = 0.0;
@@ -749,7 +749,7 @@ local COLOR_PYRAMID_SHADER = [[
 			sum += v[i].w;
 		}
 
-		imageStore(target_mip, p, sum == 0.0 ? float4(0.0) : (v[0] * v[0].w + v[1] * v[1].w + v[2] * v[2].w + v[3] * v[3].w) / sum);
+		target_mip[p] = sum == 0.0 ? float4(0.0) : (v[0] * v[0].w + v[1] * v[1].w + v[2] * v[2].w + v[3] * v[3].w) / sum;
 	}
 ]]
 local INPAINTING_IMAGES = {
@@ -781,7 +781,7 @@ local INPAINTING_SHADER = [[
 
 		if (!on_screen(p, size)) return;
 
-		float4 interpolated_color = imageLoad(interpolated, p);
+		float4 interpolated_color = interpolated[p];
 
 		if (interpolated_color.w <= FI_EPSILON) return;
 
@@ -797,7 +797,7 @@ local INPAINTING_SHADER = [[
 		}
 
 		float3 inpainted = sum.w > 0.0 ? sum.rgb / sum.w : interpolated_color.rgb;
-		imageStore(interpolated, p, float4(lerp(interpolated_color.rgb, inpainted, interpolated_color.w), 1.0));
+		interpolated[p] = float4(lerp(interpolated_color.rgb, inpainted, interpolated_color.w), 1.0);
 	}
 ]]
 

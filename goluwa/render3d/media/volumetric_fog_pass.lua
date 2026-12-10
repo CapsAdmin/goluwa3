@@ -124,7 +124,7 @@ local depth_pass = {
 				view_depth = -(inv_projection[2][2] * farthest + inv_projection[3][2]) / (inv_projection[2][3] * farthest + inv_projection[3][3]);
 			}
 
-			imageStore(out_depth, id, float4(view_depth));
+			out_depth[id] = float4(view_depth);
 		}
 	]],
 }
@@ -341,9 +341,9 @@ local gi_pass = {
 
 			if (any((quad.xy * 2 >= size))) return;
 
-			imageStore(out_gi_emitter, quad, float4(-1.0, -1.0, 0.0, -1.0));
-			imageStore(out_gi_local, quad, float4(0.0));
-			imageStore(out_gi_sun_tint, quad, float4(1.0));
+			out_gi_emitter[quad] = float4(-1.0, -1.0, 0.0, -1.0);
+			out_gi_local[quad] = float4(0.0);
+			out_gi_sun_tint[quad] = float4(1.0);
 
 			for (int k = 0; k < 4; k++) {
 				int3 child = int3(quad.xy * 2 + int2(k & 1, k >> 1), quad.z);
@@ -383,7 +383,7 @@ local gi_pass = {
 				}
 				#endif
 
-				imageStore(out_gi_direct, child, float4(direct, 0.0));
+				out_gi_direct[child] = float4(direct, 0.0);
 			}
 
 			uint start = froxel_hash(uint3(quad.xy, uint(quad.z) + uint(froxel_data.frame) * 128u));
@@ -400,7 +400,7 @@ local gi_pass = {
 			}
 
 			if (id.x < 0) {
-				imageStore(out_gi, quad, float4(-1.0));
+				out_gi[quad] = float4(-1.0);
 				return;
 			}
 
@@ -420,22 +420,22 @@ local gi_pass = {
 			float3 glow_dir = normalize(float3(other_horizontal.x * sqrt(1.0 - other_elevation * other_elevation), other_elevation, other_horizontal.y * sqrt(1.0 - other_elevation * other_elevation)) + cone * 0.1);
 			float sun_visibility = screen_sun_visibility(P, glow_body, jitter.z + 0.5);
 			float glow_screen_visibility = screen_sun_visibility(P, glow_dir, jitter.x + 0.5);
-			imageStore(out_gi_emitter, quad, float4(sun_visibility, glow_screen_visibility, 0.0, -1.0));
+			out_gi_emitter[quad] = float4(sun_visibility, glow_screen_visibility, 0.0, -1.0);
 
 			#ifdef SCENE_HITS
 			{
 				other_visibility = scene_hit_visible(P, glow_dir, SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
 				float3 sun_ray = normalize(glow_body + cone.zxy * 0.005);
 				sun_visibility *= scene_hit_visible(P, sun_ray, SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
-				imageStore(out_gi_emitter, quad, float4(sun_visibility, glow_screen_visibility, 0.0, other_visibility));
+				out_gi_emitter[quad] = float4(sun_visibility, glow_screen_visibility, 0.0, other_visibility);
 
-				if (sun_visibility > 0.0 && froxel_data.light_transmittance != 0) imageStore(out_gi_sun_tint, quad, float4(get_optical_tint_ray(P, sun_ray, SCENE_HIT_MAX_DISTANCE, false, false), 1.0));
+				if (sun_visibility > 0.0 && froxel_data.light_transmittance != 0) out_gi_sun_tint[quad] = float4(get_optical_tint_ray(P, sun_ray, SCENE_HIT_MAX_DISTANCE, false, false), 1.0);
 			}
 			#endif
 
 			if (gi_available()) {
 				if (!gi_in_volume(P)) {
-					imageStore(out_gi, quad, float4(-1.0));
+					out_gi[quad] = float4(-1.0);
 					return;
 				}
 
@@ -446,21 +446,21 @@ local gi_pass = {
 				float4 gi = gi_sample_medium(P, weight, local, emitters, emitters_toward);
 
 				if (weight > 0.0) {
-					imageStore(out_gi, quad, float4(max(gi.rgb - local, float3(0.0)) / PI, saturate(gi.a)));
+					out_gi[quad] = float4(max(gi.rgb - local, float3(0.0)) / PI, saturate(gi.a));
 					// the emitters' light from the probes where the froxel lights leave the emitters to them: like the local lights' share, it is not held back where the sky is open
-					imageStore(out_gi_local, quad, float4((local + (froxel_data.probe_emitters != 0 ? emitters * fog_emitter_phase_gain(normalize(mat3(froxel_data.inv_view) * get_view_dir(uv)), emitters_toward) : float3(0.0))) / PI, 0.0));
+					out_gi_local[quad] = float4((local + (froxel_data.probe_emitters != 0 ? emitters * fog_emitter_phase_gain(normalize(mat3(froxel_data.inv_view) * get_view_dir(uv)), emitters_toward) : float3(0.0))) / PI, 0.0);
 					return;
 				}
 			}
 
 			if (froxel_data.gi_screen_tex < 0) {
-				imageStore(out_gi, quad, float4(-1.0));
+				out_gi[quad] = float4(-1.0);
 				return;
 			}
 
 			float4 gi = texture(TEXTURE(froxel_data.gi_screen_tex), uv);
 			// the screen's irradiance is stored over pi, like the probes'
-			imageStore(out_gi, quad, float4(gi.rgb, saturate(gi.a)));
+			out_gi[quad] = float4(gi.rgb, saturate(gi.a));
 		}
 	]],
 }
@@ -621,7 +621,7 @@ local scatter_pass = {
 			if (any((id.xy >= int2(froxel_data.froxel_size)))) return;
 
 			if (ATMOSPHERE_ENABLED == 0 || froxel_is_hidden(id, texelFetch(tile_depth, id.xy, 0).r)) {
-				imageStore(out_scatter, id, float4(0.0));
+				out_scatter[id] = float4(0.0);
 				return;
 			}
 
@@ -733,7 +733,7 @@ local scatter_pass = {
 				scattering += min((smoke * v.absorption + flame * v.flame_absorption) * fluid_emission(f.y), float3(60000.0));
 			}
 
-			imageStore(out_scatter, id, float4(scattering, covered ? 0.0 : 1.0));
+			out_scatter[id] = float4(scattering, covered ? 0.0 : 1.0);
 		}
 	]],
 }
@@ -827,19 +827,19 @@ local temporal_pass = {
 			if (any((id.xy >= size.xy))) return;
 
 			if (froxel_is_hidden(id, texelFetch(tile_depth, id.xy, 0).r)) {
-				imageStore(out_scatter, id, float4(0.0));
+				out_scatter[id] = float4(0.0);
 				return;
 			}
 
 			float4 current = texelFetch(raw_scatter, id, 0);
 
 			if (current.a == 0.0) {
-				imageStore(out_scatter, id, float4(0.0));
+				out_scatter[id] = float4(0.0);
 				return;
 			}
 
 			if (froxel_data.history <= 0.0) {
-				imageStore(out_scatter, id, current);
+				out_scatter[id] = current;
 				return;
 			}
 
@@ -902,7 +902,7 @@ local temporal_pass = {
 
 			result.a = 1.0;
 
-			imageStore(out_scatter, id, result);
+			out_scatter[id] = result;
 		}
 	]],
 }
@@ -1114,8 +1114,8 @@ local integrate_pass = {
 
 				transmittance *= step_transmittance;
 				layer_transmittance *= exp(-(layer_extinction + dot(volume_extinction, float3(1.0 / 3.0))) * step_length);
-				imageStore(out_integrated, int3(id, k), float4(scattered, froxel.a));
-				imageStore(out_integrated, int3(id, k + int(FROXEL_SLICES)), float4(transmittance, layer_transmittance));
+				out_integrated[int3(id, k)] = float4(scattered, froxel.a);
+				out_integrated[int3(id, k + int(FROXEL_SLICES))] = float4(transmittance, layer_transmittance);
 			}
 
 			float3 droplet = float3(0.0);
@@ -1149,9 +1149,9 @@ local integrate_pass = {
 				}
 			}
 
-			imageStore(out_halo, id, float4(min(halo, float3(65000.0)), min(halo_scatterings, 65000.0)));
-			imageStore(out_droplet, id, float4(min(droplet, float3(65000.0)), min(droplet_depth, 65000.0)));
-			imageStore(out_scatter_distance, id, float4(min(scattered_luminance > 0.0 ? scattered_distance / scattered_luminance : FROXEL_FAR * ray_scale, 65000.0)));
+			out_halo[id] = float4(min(halo, float3(65000.0)), min(halo_scatterings, 65000.0));
+			out_droplet[id] = float4(min(droplet, float3(65000.0)), min(droplet_depth, 65000.0));
+			out_scatter_distance[id] = float4(min(scattered_luminance > 0.0 ? scattered_distance / scattered_luminance : FROXEL_FAR * ray_scale, 65000.0));
 		}
 	]],
 }
@@ -1279,7 +1279,7 @@ local halo_resolve_pass = {
 
 			if (any((id >= int2(halo_resolve_data.halo_size)))) return;
 
-			imageStore(out_halo, id, float4(min(froxel_halo((float2(id) + 0.5) / halo_resolve_data.halo_size), float3(65000.0)), 1.0));
+			out_halo[id] = float4(min(froxel_halo((float2(id) + 0.5) / halo_resolve_data.halo_size), float3(65000.0)), 1.0);
 		}
 	]],
 }
@@ -1363,7 +1363,7 @@ local droplet_resolve_pass = {
 
 			if (any((id >= int2(droplet_resolve_data.size)))) return;
 
-			imageStore(out_droplet, id, float4(min(froxel_droplet_spread((float2(id) + 0.5) / droplet_resolve_data.size), float3(65000.0)), 1.0));
+			out_droplet[id] = float4(min(froxel_droplet_spread((float2(id) + 0.5) / droplet_resolve_data.size), float3(65000.0)), 1.0);
 		}
 	]],
 }

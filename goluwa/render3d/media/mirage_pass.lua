@@ -68,7 +68,7 @@ return RenderPass.RegisterPass{
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("heat_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("heat_data") .. glsl_common.GetSunHorizonVisibilityGLSL() .. directional_shadows.GetMediumDirectionalShadowGLSL("heat_data", "get_mirage_sun_visibility") .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_heat);
+				int2 size = image_size(out_heat);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -78,7 +78,7 @@ return RenderPass.RegisterPass{
 				float facing = dot(normal, sun);
 
 				if (depth == 0.0 || facing <= 0.0) {
-					imageStore(out_heat, pos, float4(0.0));
+					out_heat[pos] = float4(0.0);
 					return;
 				}
 
@@ -89,13 +89,13 @@ return RenderPass.RegisterPass{
 					float water = textureLod(TEXTURE(heat_data.water_distance_tex), uv, 0.0).b;
 
 					if (water >= 0.0 && water < distance(world, heat_data.camera_position)) {
-						imageStore(out_heat, pos, float4(0.0));
+						out_heat[pos] = float4(0.0);
 						return;
 					}
 				}
 
 				float absorbed = (1.0 - luminance(gbuffer_albedo(pos))) * heat_data.mirage_sun_irradiance * facing * get_mirage_sun_visibility(world + normal * (0.05 * heat_data.view_scale), sun);
-				imageStore(out_heat, pos, float4(absorbed * heat_data.mirage_dryness / heat_data.mirage_heat_loss));
+				out_heat[pos] = float4(absorbed * heat_data.mirage_dryness / heat_data.mirage_heat_loss);
 			}
 		]],
 		},
@@ -136,7 +136,7 @@ return RenderPass.RegisterPass{
 			Shader = glsl_common.GetConstantsGLSL() .. glsl_common.GetNoiseGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("mirage_data") .. post_source.GetPreExposureGLSL("mirage_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("mirage_data") .. screen_refraction.GetGLSL("mirage_data") .. ibl.GetEnvironmentGLSLCode() .. mirage.GetGLSL("mirage_data") .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -144,7 +144,7 @@ return RenderPass.RegisterPass{
 				float heat = texelFetch(TEXTURE(mirage_data.heat_tex), pos, 0).r;
 
 				if (heat <= 0.0) {
-					imageStore(out_color, pos, scene);
+					out_color[pos] = scene;
 					return;
 				}
 
@@ -155,7 +155,7 @@ return RenderPass.RegisterPass{
 				float grazing = -dot(view_dir, normal);
 
 				if (grazing <= 0.0) {
-					imageStore(out_color, pos, scene);
+					out_color[pos] = scene;
 					return;
 				}
 
@@ -165,7 +165,7 @@ return RenderPass.RegisterPass{
 				float bent = 1.0 - smoothstep(critical - pixel_angle, critical + pixel_angle, asin(min(grazing, 1.0)));
 
 				if (bent <= 0.0) {
-					imageStore(out_color, pos, scene);
+					out_color[pos] = scene;
 					return;
 				}
 
@@ -180,7 +180,7 @@ return RenderPass.RegisterPass{
 					seen = lerp(seen, texture(TEXTURE(mirage_data.source_tex), hit_uv).rgb, smoothstep(0.0, ]] .. SCREEN_EDGE_BLEND .. [[, min(edge.x, edge.y)));
 				}
 
-				imageStore(out_color, pos, float4(lerp(scene.rgb, seen, bent), scene.a));
+				out_color[pos] = float4(lerp(scene.rgb, seen, bent), scene.a);
 			}
 		]],
 		},

@@ -240,8 +240,8 @@ local function pass_shade()
 			) .. caustics.GetHitGLSL() .. [[
 
 			void store_ray(int2 pos, float4 ray, float3 local) {
-				imageStore(out_ray, pos, float4(min(ray.rgb, float3(RADIANCE_CACHE_RAY_MAX)), ray.a));
-				imageStore(out_ray_local, pos, float4(min(local, float3(RADIANCE_CACHE_RAY_MAX)), 0.0));
+				out_ray[pos] = float4(min(ray.rgb, float3(RADIANCE_CACHE_RAY_MAX)), ray.a);
+				out_ray_local[pos] = float4(min(local, float3(RADIANCE_CACHE_RAY_MAX)), 0.0);
 			}
 
 			float3 radiance_cache_direct_light(float3 P, float3 N, float3 V, hit_brdf brdf, float3 transmitted, float transmission_scattering, bool sun_visible, float radius, float4 u, out float3 local) {
@@ -353,7 +353,7 @@ local function pass_shade()
 
 			void main() {
 				int2 pos = get_screen_pos().yx;
-				int2 size = imageSize(out_ray);
+				int2 size = image_size(out_ray);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -644,7 +644,7 @@ local function pass_update(name, texels, integrate)
 				if (local == int2(0)) {
 					float4 data = radiance_cache_probe_data(slot, c);
 					bool current = !radiance_cache_cascade_reset(c) && radiance_cache_probe_is_current(data, world) && !radiance_cache_probe_disabled(data) && !radiance_cache_probe_moved(data);
-					float4 state = current ? imageLoad(state_atlas, tile) : float4(0.0);
+					float4 state = current ? state_atlas[tile] : float4(0.0);
 					float probe_mean = 0.0;
 					float probe_weight = 0.0;
 
@@ -669,7 +669,7 @@ local function pass_update(name, texels, integrate)
 					state.x = min(state.x, min(min(radiance_cache_change_age(probe_origin, average), radiance_cache_light_change_age(probe_origin, average)), RADIANCE_CACHE_CHANGE_HISTORY));
 					s_keep = min(keep, state.x / (state.x + 1.0));
 					state.x = min(state.x + 1.0, 1024.0);
-					imageStore(state_atlas, tile, state);
+					state_atlas[tile] = state;
 					]] .. (
 				integrate.probe or
 				""
@@ -677,7 +677,7 @@ local function pass_update(name, texels, integrate)
 				}
 
 				barrier();
-				imageStore(atlas, texel, lerp(result, imageLoad(atlas, texel), s_keep));
+				atlas[texel] = lerp(result, atlas[texel], s_keep);
 			}
 		]],
 	}
@@ -778,7 +778,7 @@ local IRRADIANCE_INTEGRATE = {
 		for (int k = 0; k < 3; k++) {
 			int2 texel = radiance_cache_medium_texel(tile, k);
 			// the texture starts undefined, a NaN there survives a mix weighted 0
-			imageStore(probe_atlas, texel, s_keep > 0.0 ? lerp(medium[k], imageLoad(probe_atlas, texel), s_keep) : medium[k]);
+			probe_atlas[texel] = s_keep > 0.0 ? lerp(medium[k], probe_atlas[texel], s_keep) : medium[k];
 		}
 	]],
 	result = [[
@@ -864,7 +864,7 @@ local function pass_probe_data()
 			}
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_data);
+				int2 size = image_size(out_data);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -875,7 +875,7 @@ local function pass_probe_data()
 
 				int3 slot = radiance_cache_slot_from_index(probe, c);
 				int3 world = radiance_cache_world_from_slot(slot, c);
-				float4 previous = imageLoad(out_data, pos);
+				float4 previous = out_data[pos];
 
 				if (radiance_cache_probe_idle(previous.w, !radiance_cache_cascade_reset(c) && radiance_cache_probe_is_current(previous, world), probe, c, uint(radiance_cache_data.radiance_cache_frame))) return;
 
@@ -950,7 +950,7 @@ local function pass_probe_data()
 				if (min_distance > 0.0 && closest_front < 0.2 * min_distance) disabled = true;
 
 				bool relocated = dot(offset - previous_offset, offset - previous_offset) > 1e-8 * spacing * spacing;
-				imageStore(out_data, pos, float4(float3(world) + offset / spacing, 1.0 + smoothed + (relocated ? 2.0 : 0.0) + (disabled ? 4.0 : 0.0)));
+				out_data[pos] = float4(float3(world) + offset / spacing, 1.0 + smoothed + (relocated ? 2.0 : 0.0) + (disabled ? 4.0 : 0.0));
 			}
 		]],
 	}
@@ -1010,7 +1010,7 @@ local function pass_guide()
 				int3 slot = radiance_cache_slot_from_index(probe, c);
 				int3 world = radiance_cache_world_from_slot(slot, c);
 				int cell = local.y * RADIANCE_CACHE_GUIDE_TEXELS + local.x;
-				float4 previous_texel = imageLoad(guide_atlas, tile * RADIANCE_CACHE_GUIDE_TEXELS + local);
+				float4 previous_texel = guide_atlas[tile * RADIANCE_CACHE_GUIDE_TEXELS + local];
 				s_guide[cell] = previous_texel;
 				barrier();
 				bool guided = radiance_cache_guide_valid(tile, world, c);
@@ -1090,11 +1090,7 @@ local function pass_guide()
 				}
 
 				barrier();
-				imageStore(
-					guide_atlas,
-					tile * RADIANCE_CACHE_GUIDE_TEXELS + local,
-					float4(value, (value + s_floor) / s_total, cell == RADIANCE_CACHE_GUIDE_STAMP_CELL ? radiance_cache_guide_stamp(world, c) : s_cdf[cell], stored_aim)
-				);
+				guide_atlas[tile * RADIANCE_CACHE_GUIDE_TEXELS + local] = float4(value, (value + s_floor) / s_total, cell == RADIANCE_CACHE_GUIDE_STAMP_CELL ? radiance_cache_guide_stamp(world, c) : s_cdf[cell], stored_aim);
 			}
 		]],
 	}
@@ -1156,7 +1152,7 @@ local function pass_probe_debug()
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -1262,7 +1258,7 @@ local function pass_probe_debug()
 					}
 				}
 
-				imageStore(out_color, pos, result);
+				out_color[pos] = result;
 			}
 		]],
 	}
@@ -1378,7 +1374,7 @@ local function pass_scene_debug()
 		]] .. screen_reconstruct.GetWorldRayGLSL("radiance_cache_data") .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -1420,7 +1416,7 @@ local function pass_scene_debug()
 					color = lerp(color * 12.92, 1.055 * pow(color, float3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
 				}
 
-				imageStore(out_color, pos, float4(color, 1.0));
+				out_color[pos] = float4(color, 1.0);
 			}
 		]],
 	}

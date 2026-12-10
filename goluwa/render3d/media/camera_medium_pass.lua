@@ -376,7 +376,7 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -460,16 +460,16 @@ return RenderPass.RegisterPass{
 					seen = seen * view.transmittance + view.inscatter;
 				}
 
-				imageStore(out_color, pos, float4(seen, scene.a));
+				out_color[pos] = float4(seen, scene.a);
 			}
 		]] or
 					[[
 			void main() {
 				int2 pos = get_screen_pos();
 
-				if (!is_screen_pos_in_bounds(pos, imageSize(out_color))) return;
+				if (!is_screen_pos_in_bounds(pos, image_size(out_color))) return;
 
-				imageStore(out_color, pos, texelFetch(TEXTURE(camera_medium_data.source_tex), pos, 0));
+				out_color[pos] = texelFetch(TEXTURE(camera_medium_data.source_tex), pos, 0);
 			}
 		]]
 				),

@@ -175,7 +175,7 @@ return RenderPass.RegisterPass{
 			void main() {
 				init_blur();
 				int2 tile = int2(workgroup_id.xy);
-				int2 tiles = imageSize(out_tiles);
+				int2 tiles = image_size(out_tiles);
 				int2 local_id = int2(workgroup_thread_id.xy);
 				int2 first = tile * TILE;
 				// the scaled image rounds its size, so the last row and column of tiles take the remaining pixels
@@ -205,7 +205,7 @@ return RenderPass.RegisterPass{
 					barrier();
 				}
 
-				if (index == 0u) imageStore(out_tiles, tile, float4(s_blur[0], 0.0, 0.0));
+				if (index == 0u) out_tiles[tile] = float4(s_blur[0], 0.0, 0.0);
 			}
 		]],
 		},
@@ -245,7 +245,7 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				int2 tile = int2(thread_id.xy);
-				int2 tiles = imageSize(out_neighbors);
+				int2 tiles = image_size(out_neighbors);
 
 				if (any((tile >= tiles))) return;
 
@@ -262,7 +262,7 @@ return RenderPass.RegisterPass{
 					}
 				}
 
-				imageStore(out_neighbors, tile, float4(best, 0.0, 0.0));
+				out_neighbors[tile] = float4(best, 0.0, 0.0);
 			}
 		]],
 		},

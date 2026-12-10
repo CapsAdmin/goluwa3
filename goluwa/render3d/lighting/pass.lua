@@ -344,7 +344,7 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_direct_diffuse);
+				int2 size = image_size(out_direct_diffuse);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -375,9 +375,9 @@ return RenderPass.RegisterPass{
 				finish_surface_features(surface);
 				float3 direct_specular;
 				float3 direct_diffuse = get_direct_light(surface, direct_specular);
-				imageStore(out_direct_diffuse, pos, float4(min(direct_diffuse * get_pre_exposure(), float3(65504.0)), screen_shadow_term));
+				out_direct_diffuse[pos] = float4(min(direct_diffuse * get_pre_exposure(), float3(65504.0)), screen_shadow_term);
 				// alpha: the direct diffuse light without the albedo, which the next frame's gi weighs emitters against
-				imageStore(out_direct_specular, pos, float4(min(direct_specular * get_pre_exposure(), float3(65504.0)), min(luminance(direct_diffuse) / max(luminance(surface.albedo), 0.04) * get_pre_exposure(), 65504.0)));
+				out_direct_specular[pos] = float4(min(direct_specular * get_pre_exposure(), float3(65504.0)), min(luminance(direct_diffuse) / max(luminance(surface.albedo), 0.04) * get_pre_exposure(), 65504.0));
 			}
 		]],
 		},
@@ -416,7 +416,7 @@ return RenderPass.RegisterPass{
 			]] .. light_declarations,
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
 			float2 get_compute_uv() {
-				return get_screen_uv(get_screen_pos(), imageSize(out_color));
+				return get_screen_uv(get_screen_pos(), image_size(out_color));
 			}
 
 			static float2 in_uv;
@@ -432,8 +432,8 @@ return RenderPass.RegisterPass{
 					value.rgb = lerp(value.rgb, overlay.rgb, overlay.a);
 				}
 
-				imageStore(out_color, get_screen_pos(), value);
-				imageStore(out_subsurface_diffuse, get_screen_pos(), subsurface_diffuse_out);
+				out_color[get_screen_pos()] = value;
+				out_subsurface_diffuse[get_screen_pos()] = subsurface_diffuse_out;
 			}
 
 			]] .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. surface_weather.GetRainSurfaceGLSL("lighting_data") .. screen_shadow_glsl .. light_glsl .. [[
@@ -492,7 +492,7 @@ return RenderPass.RegisterPass{
 
 			float3 get_sky() {
 				float3 sky_dir = get_sky_dir(in_uv);
-				float2 sky_texel = 1.0 / float2(imageSize(out_color));
+				float2 sky_texel = 1.0 / float2(image_size(out_color));
 				float3 sky_dir_dx = get_sky_dir(in_uv + float2(sky_texel.x, 0.0)) - sky_dir;
 				float3 sky_dir_dy = get_sky_dir(in_uv + float2(0.0, sky_texel.y)) - sky_dir;
 				float3 sun_dir = get_primary_sun_direction();
@@ -632,7 +632,7 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 				in_uv = get_compute_uv();
@@ -753,7 +753,7 @@ return RenderPass.RegisterPass{
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fallback_data") .. post_source.GetPreExposureGLSL("fallback_data") .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -762,13 +762,13 @@ return RenderPass.RegisterPass{
 				float scale = fallback_data.pre_exposure_tex == -1 ? fallback_data.unexposed_scale : ]] .. string.format("%.1f", render3d.EMISSIVE_REFERENCE_LUMINANCE) .. [[ * get_pre_exposure();
 
 				if (gbuffer_depth(uv) == 0.0) {
-					imageStore(out_color, pos, float4(float3(0.5 * scale), 1.0));
+					out_color[pos] = float4(float3(0.5 * scale), 1.0);
 					return;
 				}
 
 				float alpha = gbuffer_alpha(uv);
 				float3 color = (gbuffer_albedo(uv) + gbuffer_emissive(uv)) * scale;
-				imageStore(out_color, pos, float4(min(color, float3(65504.0)), alpha));
+				out_color[pos] = float4(min(color, float3(65504.0)), alpha);
 			}
 		]],
 		},

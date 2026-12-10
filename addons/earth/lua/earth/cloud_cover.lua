@@ -279,7 +279,7 @@ local SHADER = [=[
 			}
 		}
 
-		imageStore(out_map, pixel, float4(clamp(value, 0.0, 1.0), 1.0));
+		out_map[pixel] = float4(clamp(value, 0.0, 1.0), 1.0);
 	}
 ]=]
 local pipeline

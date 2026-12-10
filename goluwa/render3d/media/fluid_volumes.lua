@@ -264,7 +264,7 @@ local OBSTACLES = {Name = "obstacles", Format = "r8", Access = "readonly", Type 
 local MOTION = {Name = "motion", Format = "rgba16f", Access = "readonly", Type = "image3D"}
 local SOLID_GLSL = [[
 	bool fluid_solid(int3 c) {
-		return fluid_in_grid(c) && imageLoad(obstacles, c).r > 0.5;
+		return fluid_in_grid(c) && obstacles[c].r > 0.5;
 	}
 ]]
 
@@ -317,11 +317,11 @@ local function get_pipelines()
 						density *= pow(clamp(1.0 - (fluid.shape.w > 0.5 ? length(edge) : max(edge.x, max(edge.y, edge.z))), 0.0, 1.0), fluid.shape.z);
 					}
 					float4 scalars = float4(density, fluid.thermal.x, 0.0, 0.0);
-					imageStore(velocity_a, c, float4(fluid.wind.xyz, 0.0));
-					imageStore(velocity_b, c, float4(fluid.wind.xyz, 0.0));
-					imageStore(scalars_a, c, scalars);
-					imageStore(scalars_b, c, scalars);
-					imageStore(pressure, c, float4(0.0));
+					velocity_a[c] = float4(fluid.wind.xyz, 0.0);
+					velocity_b[c] = float4(fluid.wind.xyz, 0.0);
+					scalars_a[c] = scalars;
+					scalars_b[c] = scalars;
+					pressure[c] = float4(0.0);
 				}
 			]],
 		}
@@ -365,7 +365,7 @@ local function get_pipelines()
 						}
 					}
 
-					imageStore(out_obstacles, c, float4(solid ? 1.0 : 0.0));
+					out_obstacles[c] = float4(solid ? 1.0 : 0.0);
 				}
 			]],
 		}
@@ -418,10 +418,10 @@ local function get_pipelines()
 
 					int3 source = c + fluid.shift.xyz;
 					bool inside = fluid_in_grid(source);
-					imageStore(velocity_target, c, inside ? imageLoad(velocity_source, source) : float4(fluid.wind.xyz, 0.0));
-					imageStore(scalars_target, c, inside ? imageLoad(scalars_source, source) : float4(0.0, fluid.thermal.x, 0.0, 0.0));
-					imageStore(obstacles_target, c, inside ? imageLoad(obstacles_source, source) : float4(0.0));
-					imageStore(pressure, c, float4(0.0));
+					velocity_target[c] = inside ? velocity_source[source] : float4(fluid.wind.xyz, 0.0);
+					scalars_target[c] = inside ? scalars_source[source] : float4(0.0, fluid.thermal.x, 0.0, 0.0);
+					obstacles_target[c] = inside ? obstacles_source[source] : float4(0.0);
+					pressure[c] = float4(0.0);
 				}
 			]],
 		}
@@ -455,7 +455,7 @@ local function get_pipelines()
 
 					if (!fluid_in_grid(c)) return;
 
-					bool solid = imageLoad(static_obstacles, c).r > 0.5;
+					bool solid = static_obstacles[c].r > 0.5;
 					float3 local = fluid_cell_local(float3(c) + 0.5);
 					float3 velocity = float3(0.0);
 					float weight = 0.0;
@@ -482,8 +482,8 @@ local function get_pipelines()
 						}
 					}
 
-					imageStore(out_obstacles, c, float4(solid ? 1.0 : 0.0));
-					imageStore(out_motion, c, float4(velocity, solid ? 1.0 : weight * pusher_data.drag));
+					out_obstacles[c] = float4(solid ? 1.0 : 0.0);
+					out_motion[c] = float4(velocity, solid ? 1.0 : weight * pusher_data.drag);
 				}
 			]],
 		}
@@ -511,10 +511,10 @@ local function get_pipelines()
 
 					if (!fluid_in_grid(c)) return;
 
-					float4 m = imageLoad(motion, c);
+					float4 m = motion[c];
 
 					if (fluid_solid(c)) {
-						imageStore(out_velocity, c, float4(m.xyz, 0.0));
+						out_velocity[c] = float4(m.xyz, 0.0);
 						return;
 					}
 
@@ -548,7 +548,7 @@ local function get_pipelines()
 					}
 
 					advected = lerp(advected, m.xyz, m.w);
-					imageStore(out_velocity, c, float4(advected, 0.0));
+					out_velocity[c] = float4(advected, 0.0);
 				}
 			]],
 		}
@@ -577,7 +577,7 @@ local function get_pipelines()
 					float3 g = float3(c) + 0.5;
 					float3 back = g - fluid.forces.w * texelFetch(velocity, c, 0).xyz / fluid.half_size.w;
 					float4 inflow = float4(0.0, fluid.thermal.x, 0.0, 0.0);
-					imageStore(out_predicted, c, lerp(textureLod(scalars, fluid_grid_uvw(back), 0.0), inflow, fluid_outside(back)));
+					out_predicted[c] = lerp(textureLod(scalars, fluid_grid_uvw(back), 0.0), inflow, fluid_outside(back));
 				}
 			]],
 		}
@@ -611,7 +611,7 @@ local function get_pipelines()
 					float ambient = fluid.thermal.x;
 
 					if (fluid_solid(c)) {
-						imageStore(out_scalars, c, float4(0.0, ambient, 0.0, 0.0));
+						out_scalars[c] = float4(0.0, ambient, 0.0, 0.0);
 						return;
 					}
 
@@ -670,7 +670,7 @@ local function get_pipelines()
 					smoke *= dissipation;
 					fuel *= dissipation;
 					temperature = ambient + (temperature - ambient) * exp(-fluid.decay.y * dt);
-					imageStore(out_scalars, c, max(float4(smoke, temperature, fuel, flame), float4(0.0)));
+					out_scalars[c] = max(float4(smoke, temperature, fuel, flame), float4(0.0));
 				}
 			]],
 		}
@@ -687,7 +687,7 @@ local function get_pipelines()
 			]],
 			Shader = COMMON_GLSL .. [[
 				float3 v(int3 c) {
-					return imageLoad(velocity, clamp(c, int3(0), fluid.size.xyz - 1)).xyz;
+					return velocity[clamp(c, int3(0), fluid.size.xyz - 1)].xyz;
 				}
 
 				void main() {
@@ -702,7 +702,7 @@ local function get_pipelines()
 					float3 b = v(c - int3(0, 0, 1));
 					float3 f = v(c + int3(0, 0, 1));
 					float3 curl = float3((u.z - d.z) - (f.y - b.y), (f.x - b.x) - (r.z - l.z), (r.y - l.y) - (u.x - d.x)) / (2.0 * fluid.half_size.w);
-					imageStore(out_curl, c, float4(curl, length(curl)));
+					out_curl[c] = float4(curl, length(curl));
 				}
 			]],
 		}
@@ -719,7 +719,7 @@ local function get_pipelines()
 			]],
 			Shader = COMMON_GLSL .. [[
 				float magnitude(int3 c) {
-					return imageLoad(curl, clamp(c, int3(0), fluid.size.xyz - 1)).w;
+					return curl[clamp(c, int3(0), fluid.size.xyz - 1)].w;
 				}
 
 				void main() {
@@ -736,8 +736,8 @@ local function get_pipelines()
 
 					if (eta_length < 1e-6) return;
 
-					float3 force = fluid.forces.z * fluid.half_size.w * cross(eta / eta_length, imageLoad(curl, c).xyz);
-					imageStore(velocity, c, imageLoad(velocity, c) + float4(force * fluid.forces.w, 0.0));
+					float3 force = fluid.forces.z * fluid.half_size.w * cross(eta / eta_length, curl[c].xyz);
+					velocity[c] = velocity[c] + float4(force * fluid.forces.w, 0.0);
 				}
 			]],
 		}
@@ -762,8 +762,8 @@ local function get_pipelines()
 			Shader = COMMON_GLSL .. SOLID_GLSL .. [[
 				float3 v(int3 c, float3 center) {
 					if (!fluid_in_grid(c)) return center;
-					if (fluid_solid(c)) return imageLoad(motion, c).xyz;
-					return imageLoad(velocity, c).xyz;
+					if (fluid_solid(c)) return motion[c].xyz;
+					return velocity[c].xyz;
 				}
 
 				void main() {
@@ -771,13 +771,13 @@ local function get_pipelines()
 
 					if (!fluid_in_grid(c)) return;
 
-					float3 center = imageLoad(velocity, c).xyz;
+					float3 center = velocity[c].xyz;
 					float divergence = (
 						v(c + int3(1, 0, 0), center).x - v(c - int3(1, 0, 0), center).x +
 						v(c + int3(0, 1, 0), center).y - v(c - int3(0, 1, 0), center).y +
 						v(c + int3(0, 0, 1), center).z - v(c - int3(0, 0, 1), center).z
 					) / (2.0 * fluid.half_size.w);
-					imageStore(out_divergence, c, float4(divergence));
+					out_divergence[c] = float4(divergence);
 				}
 			]],
 		}
@@ -816,7 +816,7 @@ local function get_pipelines()
 					int3 c = int3(thread_id);
 					c.x = c.x * 2 + ((c.y + c.z + compute.parity) & 1);
 
-					if (!in_grid(c) || imageLoad(obstacles, c).r > 0.5) return;
+					if (!in_grid(c) || obstacles[c].r > 0.5) return;
 
 					float sum = 0.0;
 					float count = 0.0;
@@ -827,17 +827,17 @@ local function get_pipelines()
 
 						if (!in_grid(n)) {
 							count += 1.0;
-						} else if (imageLoad(obstacles, n).r < 0.5) {
-							sum += imageLoad(pressure, n).r;
+						} else if (obstacles[n].r < 0.5) {
+							sum += pressure[n].r;
 							count += 1.0;
 						}
 					}
 
 					if (count == 0.0) return;
 
-					float p = imageLoad(pressure, c).r;
-					float solved = (sum - compute.cell * compute.cell * imageLoad(divergence, c).r) / count;
-					imageStore(pressure, c, float4(lerp(p, solved, compute.omega)));
+					float p = pressure[c].r;
+					float solved = (sum - compute.cell * compute.cell * divergence[c].r) / count;
+					pressure[c] = float4(lerp(p, solved, compute.omega));
 				}
 			]],
 		}
@@ -858,7 +858,7 @@ local function get_pipelines()
 				float p(int3 c, float center) {
 					if (!fluid_in_grid(c)) return 0.0;
 					if (fluid_solid(c)) return center;
-					return imageLoad(pressure, c).r;
+					return pressure[c].r;
 				}
 
 				void main() {
@@ -867,27 +867,27 @@ local function get_pipelines()
 					if (!fluid_in_grid(c)) return;
 
 					if (fluid_solid(c)) {
-						imageStore(velocity, c, float4(imageLoad(motion, c).xyz, 0.0));
+						velocity[c] = float4(motion[c].xyz, 0.0);
 						return;
 					}
 
-					float center = imageLoad(pressure, c).r;
+					float center = pressure[c].r;
 					float3 gradient = float3(
 						p(c + int3(1, 0, 0), center) - p(c - int3(1, 0, 0), center),
 						p(c + int3(0, 1, 0), center) - p(c - int3(0, 1, 0), center),
 						p(c + int3(0, 0, 1), center) - p(c - int3(0, 0, 1), center)
 					) / (2.0 * fluid.half_size.w);
-					float3 u = imageLoad(velocity, c).xyz - gradient;
+					float3 u = velocity[c].xyz - gradient;
 
 					for (int axis = 0; axis < 3; axis++) {
 						int3 o = int3(0);
 						o[axis] = 1;
 
-						if (fluid_solid(c + o)) u[axis] = min(u[axis], imageLoad(motion, c + o)[axis]);
-						if (fluid_solid(c - o)) u[axis] = max(u[axis], imageLoad(motion, c - o)[axis]);
+						if (fluid_solid(c + o)) u[axis] = min(u[axis], motion.Load(c + o)[axis]);
+						if (fluid_solid(c - o)) u[axis] = max(u[axis], motion.Load(c - o)[axis]);
 					}
 
-					imageStore(velocity, c, float4(u, 0.0));
+					velocity[c] = float4(u, 0.0);
 				}
 			]],
 		}
@@ -909,7 +909,7 @@ local function get_pipelines()
 					if (any((c >= int3(DENSITY_RES)))) return;
 
 					float density = textureLod(scalars, (float3(c) + 0.5) / float(DENSITY_RES), 0.0).x;
-					imageStore(out_density, int2(c.z * DENSITY_RES + c.x, fluid.density_row.x * DENSITY_RES + c.y), float4(max(density, 0.0)));
+					out_density[int2(c.z * DENSITY_RES + c.x, fluid.density_row.x * DENSITY_RES + c.y)] = float4(max(density, 0.0));
 				}
 			]],
 		}
@@ -1031,8 +1031,8 @@ local function get_pipelines()
 						if (!cell_solid) slot_visibility[k] = get_medium_light_visibility(i, light, cell_world, normalize(light.position.xyz - cell_world));
 					}
 
-					imageStore(out_slot_depth, atlas_c, slot_depth);
-					imageStore(out_slot_visibility, atlas_c, slot_visibility);
+					out_slot_depth[atlas_c] = slot_depth;
+					out_slot_visibility[atlas_c] = slot_visibility;
 
 					float3 g = float3(c) + 0.5;
 					float3 sun_world = get_current_primary_sun_direction();
@@ -1040,8 +1040,8 @@ local function get_pipelines()
 					float2 sun_depth = march(g, sun, 0.5, 1.0, 160);
 
 					if (fluid_solid(c)) {
-						imageStore(out_fields, atlas_c, float4(0.0, fluid.thermal.x, 0.0, 0.0));
-						imageStore(out_light, atlas_c, float4(sun_depth.x, 0.0, 1.0, sun_depth.y));
+						out_fields[atlas_c] = float4(0.0, fluid.thermal.x, 0.0, 0.0);
+						out_light[atlas_c] = float4(sun_depth.x, 0.0, 1.0, sun_depth.y);
 						atomicAdd(stats[6], 1u);
 						return;
 					}
@@ -1076,8 +1076,8 @@ local function get_pipelines()
 					ambient_depth += march(g, normalize(up - other), 0.5, 1.5, 10).x * 0.15;
 					float3 world = (fluid.to_world * float4(fluid_cell_local(g), 1.0)).xyz;
 					float visibility = get_fluid_sun_visibility(world, sun_world);
-					imageStore(out_fields, atlas_c, s);
-					imageStore(out_light, atlas_c, float4(sun_depth.x, ambient_depth, visibility, sun_depth.y));
+					out_fields[atlas_c] = s;
+					out_light[atlas_c] = float4(sun_depth.x, ambient_depth, visibility, sun_depth.y);
 				}
 			]],
 		}

@@ -40,9 +40,9 @@ local function reference_pass()
 				int x = int(thread_id.x);
 				float2 uvs[]] .. #patches .. [[] = float2[]] .. #patches .. [[](]] .. table.concat(uvs, ", ") .. [[);
 
-				if (x < ]] .. #patches .. [[) imageStore(out_patch, int2(x, 0), float4(test_chart(uvs[x]), 1.0));
-				if (x == ]] .. #patches .. [[) imageStore(out_patch, int2(x, 0), float4(test_chart(float2(0.01, 0.01)), 1.0));
-				if (x == ]] .. #patches + 1 .. [[) imageStore(out_patch, int2(x, 0), float4(test_chart(float2(0.0, 0.0)), 1.0));
+				if (x < ]] .. #patches .. [[) out_patch[int2(x, 0)] = float4(test_chart(uvs[x]), 1.0);
+				if (x == ]] .. #patches .. [[) out_patch[int2(x, 0)] = float4(test_chart(float2(0.01, 0.01)), 1.0);
+				if (x == ]] .. #patches + 1 .. [[) out_patch[int2(x, 0)] = float4(test_chart(float2(0.0, 0.0)), 1.0);
 			}
 		]],
 	}

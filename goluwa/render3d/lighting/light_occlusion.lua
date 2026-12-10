@@ -293,7 +293,7 @@ local function build_trace_pipeline()
 					}
 				}
 
-				imageStore(light_oct_map, int3(p, slot), float4(moments / float(LIGHT_OCCL_SUBS * LIGHT_OCCL_SUBS), 0.0, 0.0));
+				light_oct_map[int3(p, slot)] = float4(moments / float(LIGHT_OCCL_SUBS * LIGHT_OCCL_SUBS), 0.0, 0.0);
 			}
 		]]
 			),
@@ -368,11 +368,11 @@ local function build_blur_pipeline(horizontal)
 
 				for (int i = -blur_data.radius; i <= blur_data.radius; i++) {
 					float w = exp(-float(i * i) / (2.0 * SIGMA * SIGMA));
-					sum += imageLoad(blur_src, int3(oct_wrap(p + axis * i, n), src_layer)).rg * w;
+					sum += blur_src[int3(oct_wrap(p + axis * i, n), src_layer)].rg * w;
 					weight_sum += w;
 				}
 
-				imageStore(blur_dst, int3(p, dst_layer), float4(sum / weight_sum, 0.0, 0.0));
+				blur_dst[int3(p, dst_layer)] = float4(sum / weight_sum, 0.0, 0.0);
 			}
 		]],
 	}
@@ -392,7 +392,7 @@ local function build_mip_pipeline(levels)
 			Type = "image2DArray",
 		}
 		stores[#stores + 1] = (
-			"if (level == %d) imageStore(mip_%d, int3(p, slot), float4(sum, 0.0, 0.0));"
+			"if (level == %d) mip_%d[int3(p, slot)] = float4(sum, 0.0, 0.0);"
 		):format(level, level)
 	end
 
@@ -421,7 +421,7 @@ local function build_mip_pipeline(levels)
 			void main() {
 				int level = int(thread_id.z) / mip_data.slot_count + 1;
 				int slot = mip_data.slot_at_z[int(thread_id.z) % mip_data.slot_count];
-				int size = imageSize(mip_src).x >> level;
+				int size = image_size(mip_src).x >> level;
 				int2 p = int2(thread_id.xy);
 
 				if (p.x >= size || p.y >= size) return;
@@ -431,7 +431,7 @@ local function build_mip_pipeline(levels)
 
 				for (int y = 0; y < span; y++) {
 					for (int x = 0; x < span; x++) {
-						sum += imageLoad(mip_src, int3(p * span + int2(x, y), slot)).rg;
+						sum += mip_src[int3(p * span + int2(x, y), slot)].rg;
 					}
 				}
 

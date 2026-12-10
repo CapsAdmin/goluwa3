@@ -129,8 +129,8 @@ return RenderPass.RegisterPass{
 			]] .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data", {function_name = "get_world_pos_uv"}) .. [[
 
 			void set_color(float3 bounce, float ao, float3 bent, float view_depth) {
-				imageStore(out_color, get_screen_pos(), float4(bounce, ao));
-				imageStore(out_bent_normal, get_screen_pos(), float4(bent, view_depth));
+				out_color[get_screen_pos()] = float4(bounce, ao);
+				out_bent_normal[get_screen_pos()] = float4(bent, view_depth);
 			}
 
 ]] .. screen_reconstruct.GetGeometricNormalGLSL("lighting_data", {world_pos_function = "get_world_pos_uv"}) .. [[
@@ -297,7 +297,7 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -401,7 +401,7 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -409,8 +409,8 @@ return RenderPass.RegisterPass{
 				float4 current_bent = texelFetch(TEXTURE(temporal_data.raw_bent_tex), pos, 0);
 
 				if (temporal_data.history_ao_tex == -1 || temporal_data.velocity_tex == -1 || current_bent.w == 0.0) {
-					imageStore(out_color, pos, current);
-					imageStore(out_bent_normal, pos, current_bent);
+					out_color[pos] = current;
+					out_bent_normal[pos] = current_bent;
 					return;
 				}
 
@@ -462,8 +462,8 @@ return RenderPass.RegisterPass{
 				float history_weight = 0.92 * (1.0 - smoothstep(0.05, 0.3, depth_error));
 
 				if (!valid || history_weight <= 0.0) {
-					imageStore(out_color, pos, current);
-					imageStore(out_bent_normal, pos, current_bent);
+					out_color[pos] = current;
+					out_bent_normal[pos] = current_bent;
 					return;
 				}
 
@@ -496,8 +496,8 @@ return RenderPass.RegisterPass{
 				history = clamp(history, mean - 2.0 * sigma, mean + 2.0 * sigma);
 				history_weight *= 1.0 - smoothstep(wide_error, 3.0 * wide_error + 0.02, abs(history.a - wide_mean.a));
 				float4 history_bent = history_exact ? texture(TEXTURE(temporal_data.history_bent_tex), history_uv) : texelFetch(TEXTURE(temporal_data.history_bent_tex), history_pick, 0);
-				imageStore(out_color, pos, lerp(current, history, history_weight));
-				imageStore(out_bent_normal, pos, float4(lerp(current_bent.xyz, history_bent.xyz, history_weight), current_bent.w));
+				out_color[pos] = lerp(current, history, history_weight);
+				out_bent_normal[pos] = float4(lerp(current_bent.xyz, history_bent.xyz, history_weight), current_bent.w);
 			}
 		]],
 		},
@@ -546,13 +546,13 @@ return RenderPass.RegisterPass{
 			]] .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("ao_blur_data") .. [[
 
 			void set_color(float4 bounce_ao, float3 bent) {
-				imageStore(out_color, get_screen_pos(), bounce_ao);
-				imageStore(out_bent_normal, get_screen_pos(), float4(bent, 1.0));
+				out_color[get_screen_pos()] = bounce_ao;
+				out_bent_normal[get_screen_pos()] = float4(bent, 1.0);
 			}
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_color);
+				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 

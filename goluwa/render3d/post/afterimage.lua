@@ -276,7 +276,7 @@ afterimage.passes = {
 
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_excitation);
+				int2 size = image_size(out_excitation);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -321,9 +321,9 @@ afterimage.passes = {
 				source_state = float4(max(source_state.rgb * exp(-afterimage_data.dt * source_rate), source), max(source_state.a * exp(-afterimage_data.dt * source_rate), source_level));
 				float3 rate = brightest / half_bleach;
 				bleach = (bleach + afterimage_data.dt * rate) / (1.0 + afterimage_data.dt * (rate + 1.0 / (RECOVERY_SECONDS * afterimage_data.time_scale)));
-				imageStore(out_excitation, pos, float4(float3(excitation), 1.0));
-				imageStore(out_bleach, pos, float4(clamp(bleach, float3(0.0), float3(1.0)), 1.0));
-				imageStore(out_source, pos, source_state);
+				out_excitation[pos] = float4(float3(excitation), 1.0);
+				out_bleach[pos] = float4(clamp(bleach, float3(0.0), float3(1.0)), 1.0);
+				out_source[pos] = source_state;
 			}
 		]],
 	},
@@ -371,7 +371,7 @@ afterimage.passes = {
 																				]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_excitation);
+				int2 size = image_size(out_excitation);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -390,9 +390,9 @@ afterimage.passes = {
 					}
 				}
 
-				imageStore(out_excitation, pos, float4(excitation, 1.0));
-				imageStore(out_bleach, pos, float4(bleach, 1.0));
-				imageStore(out_source, pos, source);
+				out_excitation[pos] = float4(excitation, 1.0);
+				out_bleach[pos] = float4(bleach, 1.0);
+				out_source[pos] = source;
 			}
 		]],
 	},

@@ -939,8 +939,8 @@ do
 		local loads, stores = {}, {}
 
 		for _, i in ipairs(used_targets) do
-			list.insert(loads, string.format("float4 t%d = imageLoad(gbuffer_target_%d, pixel);", i, i))
-			list.insert(stores, string.format("imageStore(gbuffer_target_%d, pixel, t%d);", i, i))
+			list.insert(loads, string.format("float4 t%d = gbuffer_target_%d[pixel];", i, i))
+			list.insert(stores, string.format("gbuffer_target_%d[pixel] = t%d;", i, i))
 		end
 
 		local albedo = "t" .. index.albedo

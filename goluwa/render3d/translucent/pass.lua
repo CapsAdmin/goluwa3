@@ -1031,9 +1031,9 @@ local function get_light_shader()
 						index = TFWords(lighting_data.fragment_records).w[index * TF_WORDS + 1u];
 					}
 
-					imageStore(out_color, pixel, imageLoad(out_color, pixel) + color);
-					imageStore(out_motion, pixel, imageLoad(out_motion, pixel) + motion);
-					imageStore(out_additive, pixel, imageLoad(out_additive, pixel) + float4(additive, 0.0));
+					out_color[pixel] = out_color[pixel] + color;
+					out_motion[pixel] = out_motion[pixel] + motion;
+					out_additive[pixel] = out_additive[pixel] + float4(additive, 0.0);
 				}
 	]]
 end

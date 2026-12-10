@@ -81,7 +81,7 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				int2 id = int2(thread_id.xy);
-				int2 size = imageSize(out_shadow);
+				int2 size = image_size(out_shadow);
 
 				if (any((id >= size))) return;
 
@@ -113,7 +113,7 @@ return RenderPass.RegisterPass{
 					}
 				}
 
-				imageStore(out_shadow, id, float4(lowest_ray, 0.0, 0.0, 0.0));
+				out_shadow[id] = float4(lowest_ray, 0.0, 0.0, 0.0);
 			}
 		]],
 		},

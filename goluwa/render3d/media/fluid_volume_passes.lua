@@ -270,7 +270,7 @@ fluid_volume_passes.view = {
 			barrier();
 
 			int2 id = int2(thread_id.xy);
-			int2 size = imageSize(out_scatter);
+			int2 size = image_size(out_scatter);
 
 			if (any((id >= size))) return;
 
@@ -325,8 +325,8 @@ fluid_volume_passes.view = {
 			}
 
 			if (count == 0) {
-				imageStore(out_scatter, id, float4(0.0, 0.0, 0.0, -1.0));
-				imageStore(out_transmittance, id, float4(1.0));
+				out_scatter[id] = float4(0.0, 0.0, 0.0, -1.0);
+				out_transmittance[id] = float4(1.0);
 				return;
 			}
 
@@ -390,8 +390,8 @@ fluid_volume_passes.view = {
 			}
 
 			float fluid_depth = weight_sum > 1e-5 ? depth_sum / weight_sum : -1.0;
-			imageStore(out_scatter, id, float4(min(scattered * get_pre_exposure(), float3(65000.0)), fluid_depth));
-			imageStore(out_transmittance, id, float4(transmittance, 1.0));
+			out_scatter[id] = float4(min(scattered * get_pre_exposure(), float3(65000.0)), fluid_depth);
+			out_transmittance[id] = float4(transmittance, 1.0);
 		}
 	]],
 }

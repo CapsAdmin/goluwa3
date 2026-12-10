@@ -97,7 +97,7 @@ function snow_press.GetGLSL(image_name, block_name)
 
 			if (any((local_cell < int2(0))) || any(greaterThanEqual(local_cell, int2(]] .. block_name .. [[.press_size)))) return top;
 
-			uint v = imageLoad(]] .. image_name .. [[, cell & (]] .. block_name .. [[.press_size - 1)).r;
+			uint v = ]] .. image_name .. [[[cell & (]] .. block_name .. [[.press_size - 1)].r;
 			return v == 0xFFFFFFFFu ? top : min(asfloat(v) - ]] .. string.format("%.1f", snow_press.HEIGHT_OFFSET) .. [[, top);
 		}
 
@@ -169,14 +169,14 @@ local function get_window_pipeline()
 				if (t.x >= window.size || t.y >= window.size) return;
 
 				if (window.clear_all != 0 || cell_of(t, window.origin) != cell_of(t, window.previous_origin)) {
-					imageStore(press_map, t, uint4(0xFFFFFFFFu));
+					press_map[t] = uint4(0xFFFFFFFFu);
 					return;
 				}
 
 				if (window.refill > 0.0) {
-					uint v = imageLoad(press_map, t).r;
+					uint v = press_map[t].r;
 
-					if (v != 0xFFFFFFFFu) imageStore(press_map, t, uint4(asuint(asfloat(v) + window.refill)));
+					if (v != 0xFFFFFFFFu) press_map[t] = uint4(asuint(asfloat(v) + window.refill));
 				}
 			}
 		]],
@@ -245,7 +245,7 @@ local function get_stamp_pipeline()
 
 				if (outside > 0.5) return;
 
-				imageAtomicMin(press_map, cell & (stamp.size - 1), asuint(height + ]] .. string.format("%.1f", snow_press.HEIGHT_OFFSET) .. [[));
+				image_atomic_min(press_map, cell & (stamp.size - 1), asuint(height + ]] .. string.format("%.1f", snow_press.HEIGHT_OFFSET) .. [[));
 			}
 		]],
 	}

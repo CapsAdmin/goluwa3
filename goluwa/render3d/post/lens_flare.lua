@@ -601,7 +601,7 @@ local function fft_pass(name, columns)
 
 				for (int e = t; e < N; e += THREADS) {
 					int2 p = COLUMNS ? int2(line, e) : int2(e, line);
-					float2 v = imageLoad(field, p).xy;
+					float2 v = field[p].xy;
 
 					if (!COLUMNS && ((p.x + p.y) & 1) != 0) v = -v;
 
@@ -615,7 +615,7 @@ local function fft_pass(name, columns)
 
 					for (int e = 0; e < N; e++) sum += dot(data[e], data[e]);
 
-					imageStore(row_energy, int2(line, 0), float4(sum));
+					row_energy[int2(line, 0)] = float4(sum);
 				}
 
 				barrier();
@@ -640,7 +640,7 @@ local function fft_pass(name, columns)
 				}
 
 				for (int e = t; e < N; e += THREADS) {
-					imageStore(field, COLUMNS ? int2(line, e) : int2(e, line), float4(data[e], 0.0, 0.0));
+					field[COLUMNS ? int2(line, e) : int2(e, line)] = float4(data[e], 0.0, 0.0);
 				}
 			}
 		]],
@@ -751,7 +751,7 @@ lens_flare.psf_passes = {
 					}
 				}
 
-				imageStore(out_vignette, pos, float4(passed / max(inside, 1.0)));
+				out_vignette[pos] = float4(passed / max(inside, 1.0));
 			}
 		]],
 	},
@@ -813,7 +813,7 @@ lens_flare.psf_passes = {
 					}
 				}
 
-				imageStore(field, pos, float4(value, 0.0, 0.0, 0.0));
+				field[pos] = float4(value, 0.0, 0.0, 0.0);
 			}
 		]],
 	},
@@ -861,8 +861,8 @@ lens_flare.psf_passes = {
 					if (!inside) continue;
 
 					int2 wrapped = (texel + int2(4 * N)) % N;
-					float current = imageLoad(field, wrapped).r;
-					imageStore(field, wrapped, float4(line ? current * b.w : 0.0, 0.0, 0.0, 0.0));
+					float current = field[wrapped].r;
+					field[wrapped] = float4(line ? current * b.w : 0.0, 0.0, 0.0, 0.0);
 				}
 			}
 		]],
@@ -894,7 +894,7 @@ lens_flare.psf_passes = {
 		Shader = [[
 								]] .. PSF_GLSL .. [[
 			float power_at(int x, int y) {
-				float2 v = imageLoad(field, int2(x, y)).xy;
+				float2 v = field[int2(x, y)].xy;
 				return dot(v, v);
 			}
 
@@ -921,7 +921,7 @@ lens_flare.psf_passes = {
 					}
 				}
 
-				imageStore(raw, pos, float4(value));
+				raw[pos] = float4(value);
 			}
 		]],
 	},
@@ -972,7 +972,7 @@ lens_flare.psf_passes = {
 				if (t == 0) {
 					prefix[0] = 0.0;
 
-					for (int i = 0; i < ANGLES; i++) prefix[i + 1] = prefix[i] + imageLoad(raw, int2(i, ring)).r;
+					for (int i = 0; i < ANGLES; i++) prefix[i + 1] = prefix[i] + raw[int2(i, ring)].r;
 				}
 
 				barrier();
@@ -984,10 +984,10 @@ lens_flare.psf_passes = {
 
 				for (int angle = t; angle < ANGLES; angle += THREADS) {
 					float value = window_sum(angle - width / 2, width, total) / float(width);
-					imageStore(modulation, int2(angle, ring), float4(mean > 0.0 ? value / mean : 1.0));
+					modulation[int2(angle, ring)] = float4(mean > 0.0 ? value / mean : 1.0);
 				}
 
-				if (t == 0) imageStore(ring_means, int2(ring, 0), float4(mean / 16.0));
+				if (t == 0) ring_means[int2(ring, 0)] = float4(mean / 16.0);
 			}
 		]],
 	},
@@ -1040,10 +1040,10 @@ lens_flare.psf_passes = {
 			float ring_mean(float degrees) {
 				float ring = (log(degrees) - LOG_MIN) / RING_STEP - 0.5;
 
-				if (ring <= 0.0) return imageLoad(ring_means, int2(0, 0)).r;
+				if (ring <= 0.0) return ring_means[int2(0, 0)].r;
 
 				int low = min(int(floor(ring)), RADII - 2);
-				return lerp(imageLoad(ring_means, int2(low, 0)).r, imageLoad(ring_means, int2(low + 1, 0)).r, ring - float(low));
+				return lerp(ring_means[int2(low, 0)].r, ring_means[int2(low + 1, 0)].r, ring - float(low));
 			}
 
 			void main() {
@@ -1052,7 +1052,7 @@ lens_flare.psf_passes = {
 				if (i == 0) {
 					float sum = 0.0;
 
-					for (int r = 0; r < N; r++) sum += imageLoad(row_energy, int2(r, 0)).r;
+					for (int r = 0; r < N; r++) sum += row_energy[int2(r, 0)].r;
 
 					total = sum * float(N) * float(N);
 				}
@@ -1071,7 +1071,7 @@ lens_flare.psf_passes = {
 					value[c] = mean / (total * TEXEL_RADIANS * TEXEL_RADIANS) / (ratio * ratio);
 				}
 
-				imageStore(spread, int2(i, 0), float4(value, 0.0));
+				spread[int2(i, 0)] = float4(value, 0.0);
 			}
 		]],
 	},
@@ -1196,9 +1196,9 @@ lens_flare.bloom_passes = {
 					total += sum;
 				}
 
-				imageStore(out_weights, int2(0, 0), float4(total, 1.0));
+				out_weights[int2(0, 0)] = float4(total, 1.0);
 
-				for (int i = 0; i < bloom_lens.band_count; i++) imageStore(out_weights, int2(i + 1, 0), float4(energy[i] / max(total, float3(1e-12)), 1.0));
+				for (int i = 0; i < bloom_lens.band_count; i++) out_weights[int2(i + 1, 0)] = float4(energy[i] / max(total, float3(1e-12)), 1.0);
 			}
 		]],
 	},
@@ -1244,7 +1244,7 @@ lens_flare.passes = {
 											]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_sum);
+				int2 size = image_size(out_sum);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -1274,8 +1274,8 @@ lens_flare.passes = {
 
 				float2 mean = weight > 0.0 ? first / weight : float2(0.0);
 				float spread = weight > 0.0 ? sqrt(max(second / weight - dot(mean, mean), 0.0)) : 0.0;
-				imageStore(out_sum, pos, float4(sum, weight));
-				imageStore(out_centroid, pos, float4(mean / float2(source_size), weight, spread));
+				out_sum[pos] = float4(sum, weight);
+				out_centroid[pos] = float4(mean / float2(source_size), weight, spread);
 			}
 		]],
 	},
@@ -1432,8 +1432,8 @@ lens_flare.passes = {
 
 				for (int slot = id; slot < SOURCES; slot += THREADS) {
 					bool used = slot < int(count);
-					imageStore(out_position, int2(slot, 0), used ? found_position[slot] : float4(0.0));
-					imageStore(out_energy, int2(slot, 0), used ? float4(found_energy[slot].rgb, 1.0) : float4(0.0));
+					out_position[int2(slot, 0)] = used ? found_position[slot] : float4(0.0);
+					out_energy[int2(slot, 0)] = used ? float4(found_energy[slot].rgb, 1.0) : float4(0.0);
 				}
 			}
 		]],
@@ -1530,17 +1530,17 @@ lens_flare.passes = {
 
 					int slot = int(atomicAdd(count, 1u)) + 1;
 					float reach = max(radius.r, max(radius.g, radius.b)) * 1.75 + max(blur.r, max(blur.g, blur.b)) + 1.0;
-					imageStore(out_instances, int2(0, slot), float4(center.r * source + offsets.xy, center.g * source + offsets.zw));
-					imageStore(out_instances, int2(1, slot), float4(center.b * source + extra.xy * pixels_per_mm, source / pixels_per_mm));
-					imageStore(out_instances, int2(2, slot), float4(sign(scale) * radius, float(g)));
-					imageStore(out_instances, int2(3, slot), float4(irradiance, reach));
+					out_instances[int2(0, slot)] = float4(center.r * source + offsets.xy, center.g * source + offsets.zw);
+					out_instances[int2(1, slot)] = float4(center.b * source + extra.xy * pixels_per_mm, source / pixels_per_mm);
+					out_instances[int2(2, slot)] = float4(sign(scale) * radius, float(g));
+					out_instances[int2(3, slot)] = float4(irradiance, reach);
 				}
 
 				barrier();
 
-				if (id == 0) imageStore(out_instances, int2(0, 0), float4(float(count), max(stop_pixels, 1e-3), 0.0, 0.0));
+				if (id == 0) out_instances[int2(0, 0)] = float4(float(count), max(stop_pixels, 1e-3), 0.0, 0.0);
 
-				if (id < 3) imageStore(out_instances, int2(id + 1, 0), float4(0.0));
+				if (id < 3) out_instances[int2(id + 1, 0)] = float4(0.0);
 			}
 		]],
 	},
@@ -1577,7 +1577,7 @@ lens_flare.passes = {
 														]] .. compute_helpers.GetScreenHelpersGLSL() .. exposure_model.GetCameraSettingsGLSL("ghost_data") .. lens.GetGLSL("ghost_data") .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(out_ghosts);
+				int2 size = image_size(out_ghosts);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
@@ -1617,7 +1617,7 @@ lens_flare.passes = {
 					}
 				}
 
-				imageStore(out_ghosts, pos, float4(sum, 1.0));
+				out_ghosts[pos] = float4(sum, 1.0);
 			}
 		]],
 	},
@@ -1675,7 +1675,7 @@ lens_flare.passes = {
 
 			void main() {
 				int2 pos = int2(thread_id.xy);
-				int2 size = imageSize(out_position);
+				int2 size = image_size(out_position);
 
 				if (pos.x >= size.x || pos.y >= size.y) return;
 
@@ -1683,7 +1683,7 @@ lens_flare.passes = {
 				channel = row % 3;
 				int ghost = (row / 3) % MAX_GHOSTS;
 				int source = row / (3 * MAX_GHOSTS);
-				imageStore(out_stop, pos, float4(0.0));
+				out_stop[pos] = float4(0.0);
 				float3 energy = texelFetch(source_energy_tex, int2(source, 0), 0).rgb;
 				float n = camera_settings(texture(exposure_tex, float2(0.5)).r).y;
 				stop_radius = lens_stop_radius(n);
@@ -1691,7 +1691,7 @@ lens_flare.passes = {
 				float pixels_per_mm = 0.5 * length(target_size) / trace_data.lens_image_radius;
 
 				if (ghost >= trace_data.lens_ghost_count || energy.r + energy.g + energy.b <= 0.0 || !ghost_is_traced(source, texelFetch(ghost_tex, int2(1, ghost), 0).g, stop_radius * pixels_per_mm, trace_data.traced, texelFetch(ghost_tex, int2(7, ghost), 0).z)) {
-					imageStore(out_position, pos, float4(0.0, 0.0, 0.0, -1.0));
+					out_position[pos] = float4(0.0, 0.0, 0.0, -1.0);
 					return;
 				}
 
@@ -1724,7 +1724,7 @@ lens_flare.passes = {
 				for (int k = i + 1; k <= surface_count && alive; k++) refract_at(k, medium_index(k - 1), medium_index(k));
 
 				if (!alive || ray_d.z <= 0.0) {
-					imageStore(out_position, pos, float4(0.0, 0.0, 0.0, -1.0));
+					out_position[pos] = float4(0.0, 0.0, 0.0, -1.0);
 					return;
 				}
 
@@ -1732,8 +1732,8 @@ lens_flare.passes = {
 				float actual = length(ray_p.xy) / trace_data.lens_actual_radius;
 				float ratio = texture(warp_tex, float2((min(actual, 1.0) * (WARP_ENTRIES - 1.0) + 0.5) / WARP_ENTRIES, 0.5)).g;
 				float2 ideal = -ray_p.xy / max(length(ray_p.xy), 1e-9) * actual * ratio * 0.5 * length(target_size);
-				imageStore(out_position, pos, float4(ideal + 0.5 * target_size, transmission, clearance));
-				imageStore(out_stop, pos, float4(stop_q, 0.0, 0.0));
+				out_position[pos] = float4(ideal + 0.5 * target_size, transmission, clearance);
+				out_stop[pos] = float4(stop_q, 0.0, 0.0);
 			}
 		]],
 	},

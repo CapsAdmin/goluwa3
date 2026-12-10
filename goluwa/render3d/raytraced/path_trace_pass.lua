@@ -1023,12 +1023,12 @@ return RenderPass.RegisterPass{
 			Shader = GLSL .. [[
 			void main() {
 				int2 pos = get_screen_pos();
-				int2 size = imageSize(path_accum);
+				int2 size = image_size(path_accum);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				float4 raster = imageLoad(scene_color, pos);
-				float4 accum = lighting_data.pt_samples_before > 0 ? imageLoad(path_accum, pos) : float4(0.0);
+				float4 raster = scene_color[pos];
+				float4 accum = lighting_data.pt_samples_before > 0 ? path_accum[pos] : float4(0.0);
 				float3 caustic = float3(0.0);
 
 				if (lighting_data.pt_trace != 0 && lighting_data.pt_caustics != 0) caustic = caustic_take(uint(pos.y * size.x + pos.x)) / get_pre_exposure();
@@ -1037,9 +1037,9 @@ return RenderPass.RegisterPass{
 				float3 emissive;
 
 				if (!pt_primary(pos, size, lighting_data.pt_trace != 0, primary, emissive)) {
-					imageStore(path_accum, pos, accum);
-					imageStore(path_raster, pos, float4(0.0));
-					imageStore(path_view, pos, float4(float3(0.02), 1.0));
+					path_accum[pos] = accum;
+					path_raster[pos] = float4(0.0);
+					path_view[pos] = float4(float3(0.02), 1.0);
 					return;
 				}
 
@@ -1061,11 +1061,11 @@ return RenderPass.RegisterPass{
 						accum = float4(accum.rgb + (sum - accum.rgb * float(lighting_data.pt_samples_per_frame)) / count, count);
 					}
 
-					imageStore(path_accum, pos, accum);
+					path_accum[pos] = accum;
 				}
 
 				float3 raster_radiance = raster.rgb / get_pre_exposure();
-				imageStore(path_raster, pos, float4(raster_radiance, 1.0));
+				path_raster[pos] = float4(raster_radiance, 1.0);
 
 				int view = lighting_data.pt_view;
 
@@ -1076,7 +1076,7 @@ return RenderPass.RegisterPass{
 					float grey = shown / (1.0 + shown);
 					float difference = accum.a > 0.0 ? clamp(log2(max(raster_level, 1e-9) / max(path_level, 1e-9)) / max(lighting_data.pt_difference_stops, 1e-3), -1.0, 1.0) : 0.0;
 					float3 tint = difference > 0.0 ? float3(1.0, 0.1, 0.1) : float3(0.1, 0.35, 1.0);
-					imageStore(path_view, pos, float4(lerp(float3(grey), tint * max(grey, 0.3), abs(difference)), 1.0));
+					path_view[pos] = float4(lerp(float3(grey), tint * max(grey, 0.3), abs(difference)), 1.0);
 					return;
 				}
 
@@ -1094,8 +1094,8 @@ return RenderPass.RegisterPass{
 					if (float(pos.x) < split + 0.5) color = float3(0.0);
 				}
 
-				imageStore(scene_color, pos, float4(min(color * get_pre_exposure(), float3(65504.0)), raster.a));
-				imageStore(scene_subsurface_diffuse, pos, float4(0.0));
+				scene_color[pos] = float4(min(color * get_pre_exposure(), float3(65504.0)), raster.a);
+				scene_subsurface_diffuse[pos] = float4(0.0);
 			}
 		]],
 		},
