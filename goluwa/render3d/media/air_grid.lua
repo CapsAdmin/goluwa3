@@ -4,6 +4,7 @@ local event = import("goluwa/event.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
@@ -432,6 +433,18 @@ local function build_field_pipeline()
 	}
 end
 
+local air_grid_pipelines = pipeline_registry.Register{
+	Name = "air_grid",
+	Group = "media",
+	Create = function()
+		return {
+			field_pipeline = build_field_pipeline(),
+			pipeline = build_pipeline(close_radius:Get(), instances.MASK_GI_SOLID, "bits_address"),
+			vegetation_pipeline = build_pipeline(0, instances.MASK_SEE_THROUGH, "vegetation_bits_address"),
+		}
+	end,
+}
+
 local function get_state()
 	if state then return state end
 
@@ -507,11 +520,12 @@ local function get_state()
 		}
 	end
 
+	local pipelines = air_grid_pipelines:Create()
 	state = {
 		field_buffers = field_buffers,
 		field_addresses = {field_buffers[1]:GetDeviceAddress(), field_buffers[2]:GetDeviceAddress()},
 		field_levels = field_levels,
-		field_pipeline = build_field_pipeline(),
+		field_pipeline = pipelines.field_pipeline,
 		field_params = {},
 		levels = levels,
 		bits = bits,
@@ -524,8 +538,8 @@ local function get_state()
 		table_address = 0,
 		order = order,
 		dirty_queue = bridge.CreateDirtyQueue(true),
-		pipeline = build_pipeline(close_radius:Get(), instances.MASK_GI_SOLID, "bits_address"),
-		vegetation_pipeline = build_pipeline(0, instances.MASK_SEE_THROUGH, "vegetation_bits_address"),
+		pipeline = pipelines.pipeline,
+		vegetation_pipeline = pipelines.vegetation_pipeline,
 		built = 0,
 		awaiting_ready = true,
 		missing_serial = math.huge,

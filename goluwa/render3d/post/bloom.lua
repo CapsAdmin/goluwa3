@@ -4,6 +4,7 @@ local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local blur = import("goluwa/render/blur.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local exposure_model = import("goluwa/render3d/post/exposure.lua")
@@ -195,35 +196,35 @@ do
 end
 
 local prefilter
-
-local function get_prefilter()
-	if prefilter then return prefilter end
-
-	prefilter = EasyPipelineCompute.New{
-		Name = "bloom_prefilter",
-		DescriptorSetCount = blur.DESCRIPTOR_RING,
-		StorageImages = {{Name = "out_level", Format = "r11f_g11f_b10f", Access = "writeonly"}},
-		SampledImages = {
-			{Name = "source_tex"},
-			{Name = "layer_tex"},
-			{Name = "exposure_tex"},
-			{Name = "prev_exposure_tex"},
-		},
-		Block = {
-			{"exact", "vec2"},
-			{"threshold", "float"},
-			{"has_layer", "int"},
-			{"has_exposure", "int"},
-		},
-		Write = function(self, block)
-			block.exact[0] = self.bloom_exact_x
-			block.exact[1] = self.bloom_exact_y
-			block.threshold = self.bloom_threshold
-			block.has_layer = self.bloom_has_layer
-			block.has_exposure = self.bloom_has_exposure
-			return block
-		end,
-		Shader = blur.GetEdgeDefine("mirror") .. glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureFromExposureGLSL() .. render3d.bloom_threshold_glsl .. blur.GLSL .. [[
+local prefilter_pipeline = pipeline_registry.Register{
+	Name = "bloom_prefilter",
+	Group = "post",
+	Create = function()
+		return EasyPipelineCompute.New{
+			Name = "bloom_prefilter",
+			DescriptorSetCount = blur.DESCRIPTOR_RING,
+			StorageImages = {{Name = "out_level", Format = "r11f_g11f_b10f", Access = "writeonly"}},
+			SampledImages = {
+				{Name = "source_tex"},
+				{Name = "layer_tex"},
+				{Name = "exposure_tex"},
+				{Name = "prev_exposure_tex"},
+			},
+			Block = {
+				{"exact", "vec2"},
+				{"threshold", "float"},
+				{"has_layer", "int"},
+				{"has_exposure", "int"},
+			},
+			Write = function(self, block)
+				block.exact[0] = self.bloom_exact_x
+				block.exact[1] = self.bloom_exact_y
+				block.threshold = self.bloom_threshold
+				block.has_layer = self.bloom_has_layer
+				block.has_exposure = self.bloom_has_exposure
+				return block
+			end,
+			Shader = blur.GetEdgeDefine("mirror") .. glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureFromExposureGLSL() .. render3d.bloom_threshold_glsl .. blur.GLSL .. [[
 			static float bloom_exposure;
 
 			float4 bloom_fetch(float2 p) {
@@ -248,7 +249,14 @@ local function get_prefilter()
 				out_level[p] = float4(blur_quantize_r11g11b10(sum.rgb), 1.0);
 			}
 		]],
-	}
+		}
+	end,
+}
+
+local function get_prefilter()
+	if prefilter then return prefilter end
+
+	prefilter = prefilter_pipeline:Create()
 	return prefilter
 end
 

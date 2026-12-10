@@ -4,6 +4,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local Texture = import("goluwa/render/texture.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local hit = import("goluwa/render3d/scene/hit.lua")
 local bridge = import("goluwa/render3d/scene/bridge.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
@@ -529,19 +530,39 @@ function light_occlusion.SetCapacity(cmd, capacity)
 	end
 end
 
+local trace_pipeline = pipeline_registry.Register{
+	Name = "light_occlusion_trace",
+	Group = "lighting",
+	Create = build_trace_pipeline,
+}
+local blur_pipelines = pipeline_registry.Register{
+	Name = "light_occlusion_blur",
+	Group = "lighting",
+	Create = function()
+		return {build_blur_pipeline(true), build_blur_pipeline(false)}
+	end,
+}
+local mip_pipeline = pipeline_registry.Register{
+	Name = "light_occlusion_mip",
+	Group = "lighting",
+	Create = function()
+		return build_mip_pipeline(get_mip_count(oct_size:Get()))
+	end,
+}
+
 local function ensure_resources()
 	ensure_map_texture()
 
 	if not light_occlusion.trace_pipeline then
-		light_occlusion.trace_pipeline = build_trace_pipeline()
+		light_occlusion.trace_pipeline = trace_pipeline:Create()
 	end
 
 	if not light_occlusion.blur_pipelines then
-		light_occlusion.blur_pipelines = {build_blur_pipeline(true), build_blur_pipeline(false)}
+		light_occlusion.blur_pipelines = blur_pipelines:Create()
 	end
 
 	if not light_occlusion.mip_pipeline then
-		light_occlusion.mip_pipeline = build_mip_pipeline(light_occlusion.map_levels)
+		light_occlusion.mip_pipeline = mip_pipeline:Create()
 	end
 end
 

@@ -2,6 +2,7 @@ local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local cluster_rt = import("goluwa/render3d/scene/cluster_rt.lua")
@@ -51,10 +52,11 @@ end
 
 local fetch = {source = 0, destination = 0, count = 0, wide = 0}
 local fetch_pipeline
-
-local function get_fetch_pipeline()
-	fetch_pipeline = fetch_pipeline or
-		EasyPipelineCompute.New{
+local fetch_pipeline_entry = pipeline_registry.Register{
+	Name = "deformed_clusters_indices",
+	Group = "scene",
+	Create = function()
+		return EasyPipelineCompute.New{
 			Name = "deformed_clusters_indices",
 			LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
 			Block = {
@@ -71,28 +73,33 @@ local function get_fetch_pipeline()
 				return block
 			end,
 			Shader = [[
-				struct FetchSource_t { uint i[]; }; typealias FetchSource = Ptr<FetchSource_t>;
-				struct FetchDestination_t { uint i[]; }; typealias FetchDestination = Ptr<FetchDestination_t>;
+			struct FetchSource_t { uint i[]; }; typealias FetchSource = Ptr<FetchSource_t>;
+			struct FetchDestination_t { uint i[]; }; typealias FetchDestination = Ptr<FetchDestination_t>;
 
-				void main() {
-					uint k = workgroup_id.y * ]] .. ROW * LOCAL_SIZE .. [[u + thread_id.x;
+			void main() {
+				uint k = workgroup_id.y * ]] .. ROW * LOCAL_SIZE .. [[u + thread_id.x;
 
-					if (k >= uint(compute.count)) return;
+				if (k >= uint(compute.count)) return;
 
-					FetchSource source = FetchSource(compute.source);
-					uint index;
+				FetchSource source = FetchSource(compute.source);
+				uint index;
 
-					if (compute.wide != 0) {
-						index = source.i[k];
-					} else {
-						uint word = source.i[k >> 1u];
-						index = (k & 1u) != 0u ? word >> 16u : word & 0xFFFFu;
-					}
-
-					FetchDestination(compute.destination).i[k] = index;
+				if (compute.wide != 0) {
+					index = source.i[k];
+				} else {
+					uint word = source.i[k >> 1u];
+					index = (k & 1u) != 0u ? word >> 16u : word & 0xFFFFu;
 				}
-			]],
+
+				FetchDestination(compute.destination).i[k] = index;
+			}
+		]],
 		}
+	end,
+}
+
+local function get_fetch_pipeline()
+	fetch_pipeline = fetch_pipeline or fetch_pipeline_entry:Create()
 	return fetch_pipeline
 end
 
@@ -304,10 +311,11 @@ end
 local pending_templates = {}
 local gather = {source = 0, remap = 0, destination = 0, count = 0}
 local gather_pipeline
-
-local function get_gather_pipeline()
-	gather_pipeline = gather_pipeline or
-		EasyPipelineCompute.New{
+local gather_pipeline_entry = pipeline_registry.Register{
+	Name = "deformed_clusters_rest_positions",
+	Group = "scene",
+	Create = function()
+		return EasyPipelineCompute.New{
 			Name = "deformed_clusters_rest_positions",
 			LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
 			Block = {
@@ -324,25 +332,30 @@ local function get_gather_pipeline()
 				return block
 			end,
 			Shader = [[
-				struct GatherSource_t { float v[]; }; typealias GatherSource = Ptr<GatherSource_t>;
-				struct GatherRemap_t { uint r[]; }; typealias GatherRemap = Ptr<GatherRemap_t>;
-				struct GatherDestination_t { float v[]; }; typealias GatherDestination = Ptr<GatherDestination_t>;
+			struct GatherSource_t { float v[]; }; typealias GatherSource = Ptr<GatherSource_t>;
+			struct GatherRemap_t { uint r[]; }; typealias GatherRemap = Ptr<GatherRemap_t>;
+			struct GatherDestination_t { float v[]; }; typealias GatherDestination = Ptr<GatherDestination_t>;
 
-				]] .. vertex_layout.BuildGlslAccessors("gather_source", "GatherSource") .. [[
+			]] .. vertex_layout.BuildGlslAccessors("gather_source", "GatherSource") .. [[
 
-				void main() {
-					uint i = workgroup_id.y * ]] .. ROW * LOCAL_SIZE .. [[u + thread_id.x;
+			void main() {
+				uint i = workgroup_id.y * ]] .. ROW * LOCAL_SIZE .. [[u + thread_id.x;
 
-					if (i >= uint(compute.count)) return;
+				if (i >= uint(compute.count)) return;
 
-					float3 position = gather_source_position(GatherSource(compute.source), GatherRemap(compute.remap).r[i]);
-					GatherDestination destination = GatherDestination(compute.destination);
-					destination.v[i * 3u] = position.x;
-					destination.v[i * 3u + 1u] = position.y;
-					destination.v[i * 3u + 2u] = position.z;
-				}
-			]],
+				float3 position = gather_source_position(GatherSource(compute.source), GatherRemap(compute.remap).r[i]);
+				GatherDestination destination = GatherDestination(compute.destination);
+				destination.v[i * 3u] = position.x;
+				destination.v[i * 3u + 1u] = position.y;
+				destination.v[i * 3u + 2u] = position.z;
+			}
+		]],
 		}
+	end,
+}
+
+local function get_gather_pipeline()
+	gather_pipeline = gather_pipeline or gather_pipeline_entry:Create()
 	return gather_pipeline
 end
 

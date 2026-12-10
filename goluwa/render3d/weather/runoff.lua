@@ -2,6 +2,7 @@ local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local system = import("goluwa/system.lua")
@@ -169,38 +170,15 @@ local function build_pipeline(name, body)
 	}
 end
 
-local function get_state()
-	if state then return state end
-
-	local count = runoff.SIZE * runoff.SIZE
-
-	local function buffer(stride, label)
-		return render.CreateBuffer{
-			byte_size = count * stride,
-			buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
-			memory_property = {"device_local"},
-			label = label,
-		}
-	end
-
-	state = {
-		cells = {buffer(16, "runoff cells a"), buffer(16, "runoff cells b")},
-		flux = buffer(16, "runoff flux"),
-		current = 1,
-		params = {
-			shift = ffi.new("int[2]"),
-			origin = ffi.new("float[2]"),
-			height_matrix = ffi.new("float[16]"),
-			rain_rect = ffi.new("float[4]"),
-			wind = ffi.new("float[3]"),
-			camera_point = ffi.new("float[3]"),
-		},
-		cleared = false,
-	}
-	-- a cell's ground, the water it gains from the rain and loses, its velocity from the flux through it
-	state.shift_pipeline = build_pipeline(
-		"shift",
-		[[
+local rain_runoff_pipelines = pipeline_registry.Register{
+	Name = "rain_runoff",
+	Group = "weather",
+	Create = function()
+		local pipelines = {}
+		-- a cell's ground, the water it gains from the rain and loses, its velocity from the flux through it
+		pipelines.shift_pipeline = build_pipeline(
+			"shift",
+			[[
 		void main() {
 			int2 p = int2(thread_id.xy);
 
@@ -212,10 +190,10 @@ local function get_state()
 			RunoffFlux(compute.flux).f[cell_index(p)] = float4(0.0);
 		}
 	]]
-	)
-	state.source_pipeline = build_pipeline(
-		"source",
-		[[
+		)
+		pipelines.source_pipeline = build_pipeline(
+			"source",
+			[[
 		float relief(float2 xz) {
 			return wind_field_noise(float3(xz / ]] .. string.format("%.3f", runoff.RELIEF_SCALE) .. [[, 7.3)).x * ]] .. string.format("%.4f", runoff.RELIEF) .. [[;
 		}
@@ -244,11 +222,11 @@ local function get_state()
 			cells.c[i] = c;
 		}
 	]]
-	)
-	-- the flux through the pipes to each neighbour, from the difference of their water levels; only reads the cells
-	state.flux_pipeline = build_pipeline(
-		"flux",
-		[[
+		)
+		-- the flux through the pipes to each neighbour, from the difference of their water levels; only reads the cells
+		pipelines.flux_pipeline = build_pipeline(
+			"flux",
+			[[
 		static const float G = 9.81;
 		static const float MANNING = ]] .. string.format("%.4f", runoff.MANNING) .. [[;
 
@@ -298,10 +276,10 @@ local function get_state()
 			RunoffFlux(compute.flux).f[i] = out_flux;
 		}
 	]]
-	)
-	state.water_pipeline = build_pipeline(
-		"water",
-		[[
+		)
+		pipelines.water_pipeline = build_pipeline(
+			"water",
+			[[
 		void main() {
 			int2 p = int2(thread_id.xy);
 
@@ -324,7 +302,44 @@ local function get_state()
 			cells.c[i] = c;
 		}
 	]]
-	)
+		)
+		return pipelines
+	end,
+}
+
+local function get_state()
+	if state then return state end
+
+	local count = runoff.SIZE * runoff.SIZE
+
+	local function buffer(stride, label)
+		return render.CreateBuffer{
+			byte_size = count * stride,
+			buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+			memory_property = {"device_local"},
+			label = label,
+		}
+	end
+
+	state = {
+		cells = {buffer(16, "runoff cells a"), buffer(16, "runoff cells b")},
+		flux = buffer(16, "runoff flux"),
+		current = 1,
+		params = {
+			shift = ffi.new("int[2]"),
+			origin = ffi.new("float[2]"),
+			height_matrix = ffi.new("float[16]"),
+			rain_rect = ffi.new("float[4]"),
+			wind = ffi.new("float[3]"),
+			camera_point = ffi.new("float[3]"),
+		},
+		cleared = false,
+	}
+
+	for key, pipeline in pairs(rain_runoff_pipelines:Create()) do
+		state[key] = pipeline
+	end
+
 	return state
 end
 

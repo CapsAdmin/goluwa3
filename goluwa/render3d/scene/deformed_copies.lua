@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
@@ -117,8 +118,8 @@ local pipeline
 local pools_table, slots_table
 local job_base, job_count, group_count = 0, 0, 0
 
-local function get_pipeline()
-	if pipeline then return pipeline end
+local function ensure_jobs_buffer()
+	if jobs_buffer then return end
 
 	jobs_buffer = render.CreateBuffer{
 		byte_size = ffi.sizeof(Job) * MAX_JOBS * RING,
@@ -127,52 +128,59 @@ local function get_pipeline()
 		label = "vegetation bend jobs",
 	}
 	job_data = ffi.cast(JobPtr, jobs_buffer:Map())
-	pipeline = EasyPipelineCompute.New{
-		Name = "deformed_copies",
-		DescriptorSetCount = 1,
-		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		DescriptorSets = {
-			{
-				type = "storage_buffer",
-				binding_index = 0,
-				stageFlags = "compute",
-				set_index = 0,
-				args = function()
-					return {jobs_buffer, jobs_buffer.size}
-				end,
+end
+
+local deformed_copies_pipeline = pipeline_registry.Register{
+	Name = "deformed_copies",
+	Group = "scene",
+	Create = function()
+		ensure_jobs_buffer()
+		return EasyPipelineCompute.New{
+			Name = "deformed_copies",
+			DescriptorSetCount = 1,
+			LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
+			DescriptorSets = {
+				{
+					type = "storage_buffer",
+					binding_index = 0,
+					stageFlags = "compute",
+					set_index = 0,
+					args = function()
+						return {jobs_buffer, jobs_buffer.size}
+					end,
+				},
 			},
-		},
-		Block = {
-			{"camera_position", "vec4"},
-			{"pools", "uint64_t"},
-			{"slots", "uint64_t"},
-			{"pixel_scale", "float"},
-			{"time", "float"},
-			{"prev_time", "float"},
-			{"detail_time", "float"},
-			{"prev_detail_time", "float"},
-			{"job_base", "int"},
-			{"job_count", "int"},
-			{"group_count", "int"},
-		},
-		Write = function(self, block)
-			local position, pixel_scale = deformation.GetView()
-			block.camera_position[0] = position.x
-			block.camera_position[1] = position.y
-			block.camera_position[2] = position.z
-			block.pools = pools_table:GetAddress()
-			block.slots = slots_table:GetAddress()
-			block.pixel_scale = pixel_scale
-			block.time = atmosphere.GetWindTime()
-			block.prev_time = atmosphere.GetPreviousWindTime()
-			block.detail_time = atmosphere.GetWindDetailTime()
-			block.prev_detail_time = atmosphere.GetPreviousWindDetailTime()
-			block.job_base = job_base
-			block.job_count = job_count
-			block.group_count = group_count
-			return block
-		end,
-		Shader = [[
+			Block = {
+				{"camera_position", "vec4"},
+				{"pools", "uint64_t"},
+				{"slots", "uint64_t"},
+				{"pixel_scale", "float"},
+				{"time", "float"},
+				{"prev_time", "float"},
+				{"detail_time", "float"},
+				{"prev_detail_time", "float"},
+				{"job_base", "int"},
+				{"job_count", "int"},
+				{"group_count", "int"},
+			},
+			Write = function(self, block)
+				local position, pixel_scale = deformation.GetView()
+				block.camera_position[0] = position.x
+				block.camera_position[1] = position.y
+				block.camera_position[2] = position.z
+				block.pools = pools_table:GetAddress()
+				block.slots = slots_table:GetAddress()
+				block.pixel_scale = pixel_scale
+				block.time = atmosphere.GetWindTime()
+				block.prev_time = atmosphere.GetPreviousWindTime()
+				block.detail_time = atmosphere.GetWindDetailTime()
+				block.prev_detail_time = atmosphere.GetPreviousWindDetailTime()
+				block.job_base = job_base
+				block.job_count = job_count
+				block.group_count = group_count
+				return block
+			end,
+			Shader = [[
 			struct BendSource_t { float v[]; }; typealias BendSource = Ptr<BendSource_t>;
 			struct BendDestination_t { float v[]; }; typealias BendDestination = Ptr<BendDestination_t>;
 			]] .. BEND_POOL_GLSL .. [[
@@ -211,8 +219,8 @@ local function get_pipeline()
 				BendJob job = jobs[uint(compute.job_base) + low];
 				bend_pool pool = BendPools(compute.pools).p[job.pool];
 				uint groups_per_copy = (pool.vertex_count + ]] .. (
-				LOCAL_SIZE - 1
-			) .. [[u) / ]] .. LOCAL_SIZE .. [[u;
+					LOCAL_SIZE - 1
+				) .. [[u) / ]] .. LOCAL_SIZE .. [[u;
 				uint copy_group = flat_group - job.group_start;
 				uint copy = copy_group / groups_per_copy;
 				uint i = (copy_group - copy * groups_per_copy) * ]] .. LOCAL_SIZE .. [[u + workgroup_thread_id.x;
@@ -241,7 +249,14 @@ local function get_pipeline()
 				destination.v[i * 3u + 2u] = position.z;
 			}
 		]],
-	}
+		}
+	end,
+}
+
+local function get_pipeline()
+	if pipeline then return pipeline end
+
+	pipeline = deformed_copies_pipeline:Create()
 	return pipeline
 end
 

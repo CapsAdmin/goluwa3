@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
@@ -683,6 +684,30 @@ local function build_pipeline()
 	}
 end
 
+local surface_cache_pipelines = pipeline_registry.Register{
+	Name = "surface_cache",
+	Group = "surfaces",
+	Create = function()
+		return {
+			pipeline = build_pipeline(),
+			unpin_pipeline = EasyPipelineCompute.New{
+				Name = "surface_cache_unpin",
+				LocalSize = {x = GROUP, y = 1, z = 1},
+				Block = {{"entries", "uint64_t"}},
+				Write = function(self, block)
+					block.entries = state.entries
+					return block
+				end,
+				Shader = get_common_glsl() .. [[
+				void main() {
+					SurfaceCacheEntries(compute.entries).e[thread_id.x * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN] = 0u;
+				}
+			]],
+			},
+		}
+	end,
+}
+
 local function get_state()
 	if state then return state end
 
@@ -700,26 +725,14 @@ local function get_state()
 		end
 	end)
 
+	local pipelines = surface_cache_pipelines:Create()
 	state = {
 		buffers = {entries, used, requests[1], requests[2]},
 		entries = entries:GetDeviceAddress(),
 		used = used:GetDeviceAddress(),
 		requests = {requests[1]:GetDeviceAddress(), requests[2]:GetDeviceAddress()},
-		pipeline = build_pipeline(),
-		unpin_pipeline = EasyPipelineCompute.New{
-			Name = "surface_cache_unpin",
-			LocalSize = {x = GROUP, y = 1, z = 1},
-			Block = {{"entries", "uint64_t"}},
-			Write = function(self, block)
-				block.entries = state.entries
-				return block
-			end,
-			Shader = get_common_glsl() .. [[
-				void main() {
-					SurfaceCacheEntries(compute.entries).e[thread_id.x * SURFACE_CACHE_STRIDE + SURFACE_CACHE_PIN] = 0u;
-				}
-			]],
-		},
+		pipeline = pipelines.pipeline,
+		unpin_pipeline = pipelines.unpin_pipeline,
 		dirty_queue = bridge.CreateDirtyQueue(true),
 		params = {},
 		pending_boxes = {},

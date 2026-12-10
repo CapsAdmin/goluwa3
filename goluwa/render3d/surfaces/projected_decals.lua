@@ -862,6 +862,7 @@ end
 
 do
 	local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+	local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 	local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 	local gpu_timing = import("goluwa/render/gpu_timing.lua")
 	local STORAGE_FORMATS = {
@@ -1000,43 +1001,51 @@ do
 		]=]
 	end
 
+	local pipeline_entry = pipeline_registry.Register{
+		Name = "projected_decals",
+		Group = "surfaces",
+		Create = function()
+			local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
+			local render3d = import("goluwa/render3d/render3d.lua")
+			local shader = build_shader(gbuffer_layout)
+			local storage_images = {}
+
+			for _, i in ipairs(used_targets) do
+				local format = gbuffer_layout.targets[i].format
+				list.insert(
+					storage_images,
+					{Name = "gbuffer_target_" .. i, Format = assert(STORAGE_FORMATS[format], format)}
+				)
+			end
+
+			return EasyPipelineCompute.New{
+				Name = "projected_decals",
+				DescriptorSetCount = SLOTS,
+				StorageImages = storage_images,
+				UniformBuffers = {
+					{
+						Name = "decal_resolve",
+						Block = {
+							render3d.camera_block,
+							{"depth_tex", "int"},
+							{"decals", "uint64_t"},
+						},
+						Write = function(self, block)
+							block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
+							block.decals = projected_decals.GetAddress(self)
+							return block
+						end,
+					},
+				},
+				Shader = shader,
+			}
+		end,
+	}
+
 	local function get_pipeline()
 		if pipeline then return pipeline end
 
-		local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
-		local render3d = import("goluwa/render3d/render3d.lua")
-		local shader = build_shader(gbuffer_layout)
-		local storage_images = {}
-
-		for _, i in ipairs(used_targets) do
-			local format = gbuffer_layout.targets[i].format
-			list.insert(
-				storage_images,
-				{Name = "gbuffer_target_" .. i, Format = assert(STORAGE_FORMATS[format], format)}
-			)
-		end
-
-		pipeline = EasyPipelineCompute.New{
-			Name = "projected_decals",
-			DescriptorSetCount = SLOTS,
-			StorageImages = storage_images,
-			UniformBuffers = {
-				{
-					Name = "decal_resolve",
-					Block = {
-						render3d.camera_block,
-						{"depth_tex", "int"},
-						{"decals", "uint64_t"},
-					},
-					Write = function(self, block)
-						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
-						block.decals = projected_decals.GetAddress(self)
-						return block
-					end,
-				},
-			},
-			Shader = shader,
-		}
+		pipeline = pipeline_entry:Create()
 		return pipeline
 	end
 

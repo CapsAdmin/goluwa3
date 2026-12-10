@@ -3,6 +3,7 @@ local render = import("goluwa/render/render.lua")
 local event = import("goluwa/event.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local VertexBuffer = import("goluwa/render/vertex_buffer.lua")
 local IndexBuffer = import("goluwa/render/index_buffer.lua")
 local index_pool = import("goluwa/render3d/model/index_pool.lua")
@@ -249,14 +250,16 @@ local function new_pipeline(name, local_size, shader, traces, presses)
 	}
 end
 
-local function get_pipelines()
-	if state.pile then return state end
-
-	-- one thread a column: the first solid surface down it, traced along the fall from above every cascade
-	state.surface = new_pipeline(
-		"snow_volume_surface",
-		{x = 8, y = 8, z = 1},
-		[[
+local pipelines_entry = pipeline_registry.Register{
+	Name = "snow_volume",
+	Group = "weather",
+	Create = function()
+		local pipelines = {}
+		-- one thread a column: the first solid surface down it, traced along the fall from above every cascade
+		pipelines.surface = new_pipeline(
+			"snow_volume_surface",
+			{x = 8, y = 8, z = 1},
+			[[
 			void main() {
 				int2 column = int2(thread_id.xy);
 
@@ -277,16 +280,16 @@ local function get_pipelines()
 				for (int k = 0; k < SNOW_CROSSINGS; k++) columns.c[i].crossing[k] = -1e9;
 			}
 		]],
-		true
-	)
-	-- one thread a column: each cell of vegetation in it and each surface the fall lands on (where the column enters a
-	-- solid; the ground under a roof too) catch the snow that reaches them along the fall (vegetation a share, a surface
-	-- as much as its slope holds), and it piles up over what caught it; each cell holds how full it is of snow or what
-	-- it lies on, and what the column is inside of is full (all below where it never leaves: a sheet, an open mesh)
-	state.pile = new_pipeline(
-		"snow_volume_pile",
-		{x = 8, y = 8, z = 1},
-		[[
+			true
+		)
+		-- one thread a column: each cell of vegetation in it and each surface the fall lands on (where the column enters a
+		-- solid; the ground under a roof too) catch the snow that reaches them along the fall (vegetation a share, a surface
+		-- as much as its slope holds), and it piles up over what caught it; each cell holds how full it is of snow or what
+		-- it lies on, and what the column is inside of is full (all below where it never leaves: a sheet, an open mesh)
+		pipelines.pile = new_pipeline(
+			"snow_volume_pile",
+			{x = 8, y = 8, z = 1},
+			[[
 			void pile(SnowField field, int3 at, float height) {
 				if (volume.snow == 0) return;
 
@@ -525,13 +528,13 @@ local function get_pipelines()
 				if (inside) fill_solid(field, column, entered, bottom_world);
 			}
 		]],
-		true
-	)
-	-- separable blur, one axis a dispatch (pass 0 x, 1 z, 2 y), ping-ponging between the two fields
-	state.blur = new_pipeline(
-		"snow_volume_blur",
-		{x = 64, y = 1, z = 1},
-		[[
+			true
+		)
+		-- separable blur, one axis a dispatch (pass 0 x, 1 z, 2 y), ping-ponging between the two fields
+		pipelines.blur = new_pipeline(
+			"snow_volume_blur",
+			{x = 64, y = 1, z = 1},
+			[[
 			void main() {
 				uint i = thread_id.x;
 
@@ -556,15 +559,15 @@ local function get_pipelines()
 				target.v[i] = packHalf2x16(sum / weights);
 			}
 		]]
-	)
-	-- one thread a column, from the bottom up: a cell is no fuller of snow than the cell under it is of snow or what
-	-- it lies on, so the blur rounds the snow off over what it lies on but never hangs it out past its edges or over a
-	-- slope too steep for it; not within the blur's reach of vegetation, where snow hangs over its edges and a cut
-	-- column by column would stand it in pillars
-	state.support = new_pipeline(
-		"snow_volume_support",
-		{x = 8, y = 8, z = 1},
-		[[
+		)
+		-- one thread a column, from the bottom up: a cell is no fuller of snow than the cell under it is of snow or what
+		-- it lies on, so the blur rounds the snow off over what it lies on but never hangs it out past its edges or over a
+		-- slope too steep for it; not within the blur's reach of vegetation, where snow hangs over its edges and a cut
+		-- column by column would stand it in pillars
+		pipelines.support = new_pipeline(
+			"snow_volume_support",
+			{x = 8, y = 8, z = 1},
+			[[
 			void main() {
 				int2 column = int2(thread_id.xy);
 
@@ -599,15 +602,15 @@ local function get_pipelines()
 				}
 			}
 		]],
-		false,
-		true
-	)
-	-- the surface where the blurred snow is half full, by surface nets, as an indexed mesh: a vertex in each cell the
-	-- surface crosses (the mean of where it crosses the cell's edges), shared by the quads across the crossed edges
-	-- around it; normals from the field's gradient, so it shades smoothly. Three passes over the cells: which need a
-	-- vertex (marked in the first field, free after the blur), the vertices, then the quads; and one clearing the
-	-- indices, so what the last build left past this one's quads draws nothing
-	local extract_glsl = [[
+			false,
+			true
+		)
+		-- the surface where the blurred snow is half full, by surface nets, as an indexed mesh: a vertex in each cell the
+		-- surface crosses (the mean of where it crosses the cell's edges), shared by the quads across the crossed edges
+		-- around it; normals from the field's gradient, so it shades smoothly. Three passes over the cells: which need a
+		-- vertex (marked in the first field, free after the blur), the vertices, then the quads; and one clearing the
+		-- indices, so what the last build left past this one's quads draws nothing
+		local extract_glsl = [[
 			static const float ISO = 0.5;
 			static const int3 CORNERS[8] = int3[8](int3(0, 0, 0), int3(1, 0, 0), int3(0, 1, 0), int3(1, 1, 0), int3(0, 0, 1), int3(1, 0, 1), int3(0, 1, 1), int3(1, 1, 1));
 			static const int2 EDGES[12] = int2[12](int2(0, 1), int2(2, 3), int2(4, 5), int2(6, 7), int2(0, 2), int2(1, 3), int2(4, 6), int2(5, 7), int2(0, 4), int2(1, 5), int2(2, 6), int2(3, 7));
@@ -695,10 +698,10 @@ local function get_pipelines()
 				return all((c >= int3(1))) && all((c < int3(N - 1)));
 			}
 	]]
-	state.clear = new_pipeline(
-		"snow_volume_clear",
-		{x = 64, y = 1, z = 1},
-		[[
+		pipelines.clear = new_pipeline(
+			"snow_volume_clear",
+			{x = 64, y = 1, z = 1},
+			[[
 			struct SnowIndices_t { uint i[]; }; typealias SnowIndices = Ptr<SnowIndices_t>;
 
 			void main() {
@@ -710,12 +713,12 @@ local function get_pipelines()
 				SnowIndices(volume.pool_indices).i[index] = 0u;
 			}
 		]]
-	)
-	-- a cell needs a vertex when a drawn face crosses one of its cube's edges, the edges of the faces it is a corner of
-	state.mark = new_pipeline(
-		"snow_volume_mark",
-		{x = 64, y = 1, z = 1},
-		extract_glsl .. [[
+		)
+		-- a cell needs a vertex when a drawn face crosses one of its cube's edges, the edges of the faces it is a corner of
+		pipelines.mark = new_pipeline(
+			"snow_volume_mark",
+			{x = 64, y = 1, z = 1},
+			extract_glsl .. [[
 			void main() {
 				uint i = thread_id.x;
 
@@ -742,11 +745,11 @@ local function get_pipelines()
 				SnowField(volume.field_a).v[i] = needed;
 			}
 		]]
-	)
-	state.vertices = new_pipeline(
-		"snow_volume_vertices",
-		{x = 64, y = 1, z = 1},
-		extract_glsl .. [[
+		)
+		pipelines.vertices = new_pipeline(
+			"snow_volume_vertices",
+			{x = 64, y = 1, z = 1},
+			extract_glsl .. [[
 			void main() {
 				uint i = thread_id.x;
 
@@ -788,13 +791,13 @@ local function get_pipelines()
 				emit(SnowVertices(volume.vertices), vertex, p, n, t * volume.cell, packed);
 			}
 		]],
-		false,
-		true
-	)
-	state.quads = new_pipeline(
-		"snow_volume_quads",
-		{x = 64, y = 1, z = 1},
-		extract_glsl .. [[
+			false,
+			true
+		)
+		pipelines.quads = new_pipeline(
+			"snow_volume_quads",
+			{x = 64, y = 1, z = 1},
+			extract_glsl .. [[
 			struct SnowIndices_t { uint i[]; }; typealias SnowIndices = Ptr<SnowIndices_t>;
 
 			void main() {
@@ -841,7 +844,18 @@ local function get_pipelines()
 				}
 			}
 		]]
-	)
+		)
+		return pipelines
+	end,
+}
+
+local function get_pipelines()
+	if state.pile then return state end
+
+	for key, pipeline in pairs(pipelines_entry:Create()) do
+		state[key] = pipeline
+	end
+
 	return state
 end
 

@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local system = import("goluwa/system.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
@@ -62,33 +63,34 @@ local function get_buffers()
 	return buffers
 end
 
-local function get_pipeline()
-	if pipeline then return pipeline end
-
-	pipeline = EasyPipelineCompute.New{
-		Name = "skinning",
-		DescriptorSetCount = 1,
-		LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
-		DescriptorSets = {
-			{
-				type = "storage_buffer",
-				binding_index = 0,
-				stageFlags = "compute",
-				set_index = 0,
-				args = function()
-					local jobs = get_buffers().jobs
-					return {jobs, jobs.size}
-				end,
+local skinning_pipeline = pipeline_registry.Register{
+	Name = "skinning",
+	Group = "animation",
+	Create = function()
+		return EasyPipelineCompute.New{
+			Name = "skinning",
+			DescriptorSetCount = 1,
+			LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
+			DescriptorSets = {
+				{
+					type = "storage_buffer",
+					binding_index = 0,
+					stageFlags = "compute",
+					set_index = 0,
+					args = function()
+						local jobs = get_buffers().jobs
+						return {jobs, jobs.size}
+					end,
+				},
 			},
-		},
-		Block = {{"job_base", "int"}, {"job_count", "int"}, {"group_count", "int"}},
-		Write = function(self, block)
-			block.job_base = job_base
-			block.job_count = job_count
-			block.group_count = group_count
-			return block
-		end,
-		Shader = [[
+			Block = {{"job_base", "int"}, {"job_count", "int"}, {"group_count", "int"}},
+			Write = function(self, block)
+				block.job_base = job_base
+				block.job_count = job_count
+				block.group_count = group_count
+				return block
+			end,
+			Shader = [[
 			struct SkinBind_t { float v[]; }; typealias SkinBind = Ptr<SkinBind_t>;
 			struct SkinDestination_t { float v[]; }; typealias SkinDestination = Ptr<SkinDestination_t>;
 			struct SkinPrevious_t { float v[]; }; typealias SkinPrevious = Ptr<SkinPrevious_t>;
@@ -197,7 +199,14 @@ local function get_pipeline()
 				skin_destination_set_tangent(destination, i, float4(tangent, skin_destination_tangent(destination, i).w));
 			}
 		]],
-	}
+		}
+	end,
+}
+
+local function get_pipeline()
+	if pipeline then return pipeline end
+
+	pipeline = skinning_pipeline:Create()
 	return pipeline
 end
 

@@ -3,6 +3,7 @@ local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Texture = import("goluwa/render/texture.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local RigidBody = import("goluwa/physics/rigid_body.lua")
 local snow_press = {}
 -- where lying snow has been pressed down, as the height of the pressed snow in the world over a square around the
@@ -129,35 +130,35 @@ function snow_press.WriteBlock(block)
 end
 
 local shared = {}
-
 -- clears what the square left behind when it moved (or everything), and lifts pressed snow by the snow fallen since
-local function get_window_pipeline()
-	if shared.window then return shared.window end
-
-	shared.window = EasyPipelineCompute.New{
-		Name = "snow_press_window",
-		DescriptorSetCount = 1,
-		StorageImages = {{Name = "press_map", Format = "r32ui", Type = "uimage2D"}},
-		UniformBuffers = {
-			{
-				Name = "window",
-				Block = {
-					{"origin", "ivec2"},
-					{"previous_origin", "ivec2"},
-					{"size", "int"},
-					{"texel", "float"},
-					{"clear_all", "int"},
-					{"refill", "float"},
+local window_pipeline = pipeline_registry.Register{
+	Name = "snow_press_window",
+	Group = "weather",
+	Create = function()
+		return EasyPipelineCompute.New{
+			Name = "snow_press_window",
+			DescriptorSetCount = 1,
+			StorageImages = {{Name = "press_map", Format = "r32ui", Type = "uimage2D"}},
+			UniformBuffers = {
+				{
+					Name = "window",
+					Block = {
+						{"origin", "ivec2"},
+						{"previous_origin", "ivec2"},
+						{"size", "int"},
+						{"texel", "float"},
+						{"clear_all", "int"},
+						{"refill", "float"},
+					},
+					Write = function(self, block)
+						write_window(block)
+						block.clear_all = state.window_clear_all and 1 or 0
+						block.refill = state.window_refill
+						return block
+					end,
 				},
-				Write = function(self, block)
-					write_window(block)
-					block.clear_all = state.window_clear_all and 1 or 0
-					block.refill = state.window_refill
-					return block
-				end,
 			},
-		},
-		Shader = [[
+			Shader = [[
 			// the cell of the square at origin that wraps onto texel t
 			int2 cell_of(int2 t, int2 origin) {
 				return origin + ((t - origin) & (window.size - 1));
@@ -180,48 +181,55 @@ local function get_window_pipeline()
 				}
 			}
 		]],
-	}
+		}
+	end,
+}
+
+local function get_window_pipeline()
+	if shared.window then return shared.window end
+
+	shared.window = window_pipeline:Create()
 	return shared.window
 end
 
 local stamp_block = {}
+local stamp_pipeline = pipeline_registry.Register{
+	Name = "snow_press_stamp",
+	Group = "weather",
+	Create = function()
+		return EasyPipelineCompute.New{
+			Name = "snow_press_stamp",
+			DescriptorSetCount = 1,
+			StorageImages = {{Name = "press_map", Format = "r32ui", Type = "uimage2D"}},
+			UniformBuffers = {
+				{
+					Name = "stamp",
+					Block = {
+						{"origin", "ivec2"},
+						{"previous_origin", "ivec2"},
+						{"size", "int"},
+						{"texel", "float"},
+						{"reach", "int"},
+						{"count", "int"},
+						{"place", "vec4", MAX_STAMPS},
+						{"shape", "vec4", MAX_STAMPS},
+					},
+					Write = function(self, block)
+						write_window(block)
+						block.reach = stamp_block.reach
+						block.count = stamp_block.count
 
-local function get_stamp_pipeline()
-	if shared.stamp then return shared.stamp end
+						for i = 0, stamp_block.count - 1 do
+							local s = stamp_block.list[stamp_block.first + i]
+							block.place[i][0], block.place[i][1], block.place[i][2], block.place[i][3] = s[1], s[2], s[3], s[6]
+							block.shape[i][0], block.shape[i][1] = s[4], s[5]
+						end
 
-	shared.stamp = EasyPipelineCompute.New{
-		Name = "snow_press_stamp",
-		DescriptorSetCount = 1,
-		StorageImages = {{Name = "press_map", Format = "r32ui", Type = "uimage2D"}},
-		UniformBuffers = {
-			{
-				Name = "stamp",
-				Block = {
-					{"origin", "ivec2"},
-					{"previous_origin", "ivec2"},
-					{"size", "int"},
-					{"texel", "float"},
-					{"reach", "int"},
-					{"count", "int"},
-					{"place", "vec4", MAX_STAMPS},
-					{"shape", "vec4", MAX_STAMPS},
+						return block
+					end,
 				},
-				Write = function(self, block)
-					write_window(block)
-					block.reach = stamp_block.reach
-					block.count = stamp_block.count
-
-					for i = 0, stamp_block.count - 1 do
-						local s = stamp_block.list[stamp_block.first + i]
-						block.place[i][0], block.place[i][1], block.place[i][2], block.place[i][3] = s[1], s[2], s[3], s[6]
-						block.shape[i][0], block.shape[i][1] = s[4], s[5]
-					end
-
-					return block
-				end,
 			},
-		},
-		Shader = [[
+			Shader = [[
 			void main() {
 				int index = int(thread_id.z);
 
@@ -248,7 +256,14 @@ local function get_stamp_pipeline()
 				image_atomic_min(press_map, cell & (stamp.size - 1), asuint(height + ]] .. string.format("%.1f", snow_press.HEIGHT_OFFSET) .. [[));
 			}
 		]],
-	}
+		}
+	end,
+}
+
+local function get_stamp_pipeline()
+	if shared.stamp then return shared.stamp end
+
+	shared.stamp = stamp_pipeline:Create()
 	return shared.stamp
 end
 

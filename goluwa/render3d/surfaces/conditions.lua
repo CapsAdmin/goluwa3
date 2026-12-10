@@ -5,6 +5,7 @@ local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
 local Texture = import("goluwa/render/texture.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local Entity = import("goluwa/entities/entity.lua")
@@ -779,46 +780,14 @@ local function create_host_buffer(size, usage, label)
 end
 
 local MATERIAL_CAPACITY = 65536
-
-local function get_gpu()
-	if gpu then return gpu end
-
-	gpu = {
-		records = create_device_buffer(surface_conditions.MAX_CELLS * RECORD_BYTES, "surface_condition_records"),
-		inbox = create_device_buffer(surface_conditions.MAX_CELLS * INBOX_WORDS * 4, "surface_condition_inbox"),
-		header = create_device_buffer(HEADER_BYTES, "surface_condition_header"),
-		sites = create_device_buffer(
-			#kinds * surface_conditions.SITES_PER_KIND * SITE_BYTES,
-			"surface_condition_sites"
-		),
-		materials = create_host_buffer(
-			MATERIAL_CAPACITY * 8,
-			{"storage_buffer", "shader_device_address"},
-			"surface_condition_materials"
-		),
-		ops = create_host_buffer(
-			(RING + 1) * surface_conditions.MAX_OPS * OP_FLOATS * 4,
-			{"storage_buffer", "shader_device_address"},
-			"surface_condition_ops"
-		),
-		readback = create_host_buffer((RING + 1) * READBACK_BYTES, {"transfer_dst"}, "surface_condition_readback"),
-		mirrors = {},
-		slots = {},
-		params = {},
-		frame = 0,
-		tick = 0,
-		accumulator = 0,
-		generation = surface_cache.generation,
-		materials_written = -1,
-		sky = Vec3(0, 1, 0),
-		sky_serial = 1,
-		copy = ffi.typeof("$[?]", vulkan.vk.VkBufferCopy)(1 + #light_kinds),
-	}
-	gpu.readback_ptr = ffi.cast("uint8_t *", gpu.readback:Map())
-	gpu.ops_ptr = ffi.cast("float *", gpu.ops:Map())
-	gpu.apply = create_pipeline(
-		"surface_condition_apply",
-		[[
+local surface_conditions_pipelines = pipeline_registry.Register{
+	Name = "surface_conditions",
+	Group = "surfaces",
+	Create = function()
+		local pipelines = {}
+		pipelines.apply = create_pipeline(
+			"surface_condition_apply",
+			[[
 		void main() {
 			uint id = thread_id.x;
 			SimOps ops = SimOps(compute.ops);
@@ -893,10 +862,10 @@ local function get_gpu()
 			}
 		}
 	]]
-	)
-	gpu.step = create_pipeline(
-		"surface_condition_step",
-		[[
+		)
+		pipelines.step = create_pipeline(
+			"surface_condition_step",
+			[[
 		void main() {
 			uint index = thread_id.x;
 
@@ -908,7 +877,52 @@ local function get_gpu()
 			sim_step_cell(index);
 		}
 	]]
-	)
+		)
+		return pipelines
+	end,
+}
+
+local function get_gpu()
+	if gpu then return gpu end
+
+	gpu = {
+		records = create_device_buffer(surface_conditions.MAX_CELLS * RECORD_BYTES, "surface_condition_records"),
+		inbox = create_device_buffer(surface_conditions.MAX_CELLS * INBOX_WORDS * 4, "surface_condition_inbox"),
+		header = create_device_buffer(HEADER_BYTES, "surface_condition_header"),
+		sites = create_device_buffer(
+			#kinds * surface_conditions.SITES_PER_KIND * SITE_BYTES,
+			"surface_condition_sites"
+		),
+		materials = create_host_buffer(
+			MATERIAL_CAPACITY * 8,
+			{"storage_buffer", "shader_device_address"},
+			"surface_condition_materials"
+		),
+		ops = create_host_buffer(
+			(RING + 1) * surface_conditions.MAX_OPS * OP_FLOATS * 4,
+			{"storage_buffer", "shader_device_address"},
+			"surface_condition_ops"
+		),
+		readback = create_host_buffer((RING + 1) * READBACK_BYTES, {"transfer_dst"}, "surface_condition_readback"),
+		mirrors = {},
+		slots = {},
+		params = {},
+		frame = 0,
+		tick = 0,
+		accumulator = 0,
+		generation = surface_cache.generation,
+		materials_written = -1,
+		sky = Vec3(0, 1, 0),
+		sky_serial = 1,
+		copy = ffi.typeof("$[?]", vulkan.vk.VkBufferCopy)(1 + #light_kinds),
+	}
+	gpu.readback_ptr = ffi.cast("uint8_t *", gpu.readback:Map())
+	gpu.ops_ptr = ffi.cast("float *", gpu.ops:Map())
+
+	for key, pipeline in pairs(surface_conditions_pipelines:Create()) do
+		gpu[key] = pipeline
+	end
+
 	return gpu
 end
 
