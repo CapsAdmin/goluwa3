@@ -1263,7 +1263,6 @@ local passes = {
 			{
 				Name = "out_color",
 				Format = "rgba16f",
-				Access = "coherent",
 				DstStage = "fragment",
 				GetTexture = function()
 					return render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("color")
@@ -1272,7 +1271,6 @@ local passes = {
 			{
 				Name = "out_motion",
 				Format = "rgba16f",
-				Access = "coherent",
 				DstStage = "fragment",
 				GetTexture = function()
 					return render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("motion")
@@ -1281,7 +1279,6 @@ local passes = {
 			{
 				Name = "out_additive",
 				Format = "rgba16f",
-				Access = "coherent",
 				DstStage = "fragment",
 				GetTexture = function()
 					return render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("additive")
