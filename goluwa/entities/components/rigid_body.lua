@@ -56,7 +56,7 @@ local function pack_shape_entry(entry)
 		Rotation = wire.Pack(entry.Rotation or entry.rotation),
 	}
 
-	for _, key in ipairs(Collider.DATA_KEYS) do
+	for _, key in ipairs(Collider.GetDataKeys()) do
 		if entry[key] ~= nil then packed[key] = wire.Pack(entry[key]) end
 	end
 

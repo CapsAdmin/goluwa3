@@ -182,7 +182,10 @@ META.FieldLayout = {
 	"sweep_hit_local_vertices",
 	"sweep_local_vertices",
 }
-META.DATA_KEYS = DATA_KEYS
+
+function META.GetDataKeys()
+	return DATA_KEYS
+end
 
 for i = 1, #DATA_KEYS do
 	META.FieldLayout[#META.FieldLayout + 1] = DATA_KEYS[i]

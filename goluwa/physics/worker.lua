@@ -637,6 +637,17 @@ do
 	end
 end
 
+function handlers.hot_reload()
+	local module_path = input:decode()
+	local loaded = import.loaded[module_path] ~= nil
+
+	if loaded then
+		import("goluwa/filesystem/watcher.lua").ReloadModule(module_path)
+	end
+
+	output:encode(loaded)
+end
+
 function handlers.stats()
 	local method = input:decode()
 	output:encode((stats[method](stats)))

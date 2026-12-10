@@ -62,6 +62,17 @@ function physics.Initialize(config)
 	RigidBody.Physics = physics.instance
 	remote.Start(config)
 
+	-- a saved module also reloads in the physics state; one only the physics state loaded must not run in this one
+	event.AddListener("FileSaved", "physics_state", function(path)
+		local module_path = import.SourceToPath("@" .. path)
+
+		if not module_path then return end
+
+		if remote.Query("hot_reload", module_path) and import.loaded[module_path] == nil then
+			return true
+		end
+	end)
+
 	event.AddListener(
 		"Update",
 		"physics",
