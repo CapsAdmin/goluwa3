@@ -341,7 +341,7 @@ void earth_layers(float2 p, float h, float3 n, out float4 a, out float4 b) {
 	// steep ground, and grey ground without a class, is rock whatever else
 	float rock = max(
 		smoothstep(0.3, 0.5, 1.0 - n.y),
-		(1.0 - smoothstep(0.08, 0.16, saturation)) * smoothstep(0.08, 0.2, brightest) * (1.0 - b.y) * float(classes == int4(0))
+		(1.0 - smoothstep(0.08, 0.16, saturation)) * smoothstep(0.08, 0.2, brightest) * (1.0 - b.y) * float(all(classes == int4(0)))
 	);
 	a *= 1.0 - rock;
 	b *= 1.0 - rock;

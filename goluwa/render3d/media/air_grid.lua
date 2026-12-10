@@ -316,7 +316,7 @@ local function build_field_pipeline()
 				int slot = compute.level * 512 + (s.z * 8 + s.y) * 8 + s.x;
 				int4 entry = FieldTable(compute.table).e[slot];
 
-				if (entry.w == 0 || entry.xyz != brick) return false;
+				if (entry.w == 0 || any(entry.xyz != brick)) return false;
 
 				int3 l = fine & 31;
 				FieldBits bits = FieldBits(compute.bits);

@@ -895,7 +895,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			float4 weathering = surface.grime > 0.0 ? grime_cache_sample(surface.world_pos, surface.geometric_N, gbuffer_data.camera_position.xyz, grime_ground) : float4(0.0);
 
 			if (gbuffer_data.grime_debug != 0 && surface.grime > 0.0) {
-				surface.albedo = weathering == float4(0.0) ? float3(1.0, 0.0, 1.0) : max(float3(weathering.x, weathering.z, weathering.w), float3(weathering.y));
+				surface.albedo = all(weathering == float4(0.0)) ? float3(1.0, 0.0, 1.0) : max(float3(weathering.x, weathering.z, weathering.w), float3(weathering.y));
 			}
 
 			apply_surface_grime(surface, weathering, float2(in_instance_weathering.x, grime_ground), surface.texture_cavity > 0.0 ? get_texture_cavity(displacement.uv) * surface.texture_cavity : 0.0);

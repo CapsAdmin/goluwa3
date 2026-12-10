@@ -557,7 +557,7 @@ local SETUP_SHADER = [[
 	void main() {
 		int2 p = int2(thread_id.xy);
 
-		if (p == int2(0)) {
+		if (all(p == int2(0))) {
 			bool scene_changed = compute.optical_flow != 0 && (scd_output[int2(1, 0)].r & 0xfu) != 0u;
 			uint frames = compute.reset != 0 ? 1u : counter[int2(0)].r + 1u;
 			counter[int2(0)] = uint4(scene_changed ? 0u : frames);
