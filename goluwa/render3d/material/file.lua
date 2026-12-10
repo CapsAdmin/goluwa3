@@ -19,6 +19,7 @@ material_file.TextureFiles = {
 	Albedo2 = "albedo2.dds",
 	Normal2 = "normal2.dds",
 	MetallicRoughness2 = "metallicroughness2.dds",
+	Cavity = "cavity.dds",
 }
 material_file.SRGBSlots = {Albedo = true, Albedo2 = true, Emissive = true}
 local SKIPPED_PROPERTIES = {Name = true, OriginalMaterial = true}

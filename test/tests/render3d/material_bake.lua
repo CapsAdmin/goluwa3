@@ -91,6 +91,7 @@ T3D_equivalence("material_bake reproduces a material's albedo, normal and roughn
 	material_bake.Apply(copy, material_bake.CreateTextures(baked))
 	T(copy.baked)["=="](true)
 	T(copy:GetNormalTextureAlphaIsRoughness())["=="](false)
+	T(copy:GetCavityTexture() ~= nil)["=="](true)
 	local after = material_bake.Render(copy, SIZE, SIZE)
 	local checks = {
 		{1, {0, 1, 2}, 12, "albedo"},

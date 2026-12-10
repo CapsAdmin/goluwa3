@@ -283,8 +283,9 @@ local BAKE_FRAGMENT = [[
 				}
 				set_bake_albedo(float4(albedo, alpha));
 				set_bake_normal(float4(n.xy * 0.5 + 0.5, 0.0, 1.0));
-				set_bake_mr(float4(s.metallic, sqrt(s.roughness_alpha), clamp(s.specular * 0.5, 0.0, 1.0), estimate_cavity(uv)));
+				set_bake_mr(float4(s.metallic, sqrt(s.roughness_alpha), clamp(s.specular * 0.5, 0.0, 1.0), 0.0));
 				set_bake_emissive(float4(get_emissive(uv) / EMISSIVE_REFERENCE_LUMINANCE, 1.0));
+				set_bake_cavity(estimate_cavity(uv));
 			}
 ]]
 local get_fragment_source
@@ -325,6 +326,7 @@ local function create_pipeline()
 			{"r8g8b8a8_unorm", {"bake_normal", "rgba"}},
 			{"r8g8b8a8_unorm", {"bake_mr", "rgba"}},
 			{"r8g8b8a8_srgb", {"bake_emissive", "rgba"}},
+			{"r8_unorm", {"bake_cavity", "r"}},
 		},
 		RasterizationSamples = "1",
 		Vertex = model_pipeline.CreateVertexStage{
@@ -357,8 +359,14 @@ function material_bake.Render(material, width, height, skip_normal_estimate)
 	local framebuffer = Framebuffer.New{
 		width = width,
 		height = height,
-		formats = {"r8g8b8a8_srgb", "r8g8b8a8_unorm", "r8g8b8a8_unorm", "r8g8b8a8_srgb"},
-		clear_colors = {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
+		formats = {
+			"r8g8b8a8_srgb",
+			"r8g8b8a8_unorm",
+			"r8g8b8a8_unorm",
+			"r8g8b8a8_srgb",
+			"r8_unorm",
+		},
+		clear_colors = {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
 		wrap_s = "repeat",
 		wrap_t = "repeat",
 		attachment_names = pipeline.attachment_index_of_name,
@@ -450,6 +458,12 @@ function material_bake.Bake(material, width, height)
 		MetallicRoughness = texture_compress.Recompress{
 			sources = {{texture = framebuffer:GetAttachment("bake_mr")}},
 			format = "bc7",
+			kind = "linear",
+			wrap = true,
+		},
+		Cavity = texture_compress.Recompress{
+			sources = {{texture = framebuffer:GetAttachment("bake_cavity")}},
+			format = "bc4",
 			kind = "linear",
 			wrap = true,
 		},
@@ -630,7 +644,7 @@ function material_bake.Apply(material, textures)
 	material:SetNormalTexture(textures.Normal)
 	material:SetMetallicRoughnessTexture(textures.MetallicRoughness)
 	material:SetMetallicRoughnessIsMR(true)
-	material:SetMetallicRoughnessAlphaIsCavity(true)
+	material:SetCavityTexture(textures.Cavity)
 	material:SetTextureCavity(1)
 	material:SetPackedSpecularScale(2)
 	material:SetAlbedo2Texture(textures.Albedo2)
@@ -723,7 +737,7 @@ end
 local FILES = material_file.TextureFiles
 
 local function slots_of(material)
-	local slots = {"Albedo", "Normal", "MetallicRoughness"}
+	local slots = {"Albedo", "Normal", "MetallicRoughness", "Cavity"}
 
 	if material_bake.Emits(material) then slots[#slots + 1] = "Emissive" end
 

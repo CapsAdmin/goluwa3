@@ -1216,11 +1216,9 @@ local function write_surface(out, surface, pipeline)
 	out.weathering[0] = scatter.GetSurfaceWeathering(surface)
 	out.weathering[1] = material:GetMoss()
 	out.weathering[2] = material:GetTextureCavity()
-	local cavity_texture = material:GetMetallicRoughnessAlphaIsCavity() and
-		material:GetMetallicRoughnessTexture() or
-		material:GetRoughnessTexture()
+	local cavity_texture = material:GetCavityTexture() or material:GetRoughnessTexture()
 	out.cavity[0] = cavity_texture and pipeline:GetTextureIndex(cavity_texture) or -1
-	out.cavity[1] = material:GetMetallicRoughnessAlphaIsCavity() and 3 or 1
+	out.cavity[1] = material:GetCavityTexture() and 0 or 1
 end
 
 local function write_prototype(out, proto)

@@ -36,6 +36,7 @@ Material:GetSet(
 	{type = "render_texture", callback = "InvalidateRayMaterial"}
 )
 Material:GetSet("MetallicRoughness2Texture", nil, {type = "render_texture"})
+Material:GetSet("CavityTexture", nil, {type = "render_texture"})
 Material:GetSet("PackedSpecularScale", 0.0, {requires = "MetallicRoughnessTexture"})
 Material:GetSet(
 	"MetallicTexture",
@@ -186,11 +187,6 @@ Material:GetSet("InvertRoughnessTexture", false, {callback = "InvalidateFlags"})
 Material:GetSet("MetallicFromRoughnessMask", false, {callback = "InvalidateFlags"})
 Material:GetSet(
 	"MetallicRoughnessIsMR",
-	false,
-	{callback = "InvalidateFlags", requires = "MetallicRoughnessTexture"}
-)
-Material:GetSet(
-	"MetallicRoughnessAlphaIsCavity",
 	false,
 	{callback = "InvalidateFlags", requires = "MetallicRoughnessTexture"}
 )
@@ -664,7 +660,6 @@ local FLAGS = {
 	"SnowSurface",
 	"BentNormals",
 	"MetallicRoughnessIsMR",
-	"MetallicRoughnessAlphaIsCavity",
 	"HeightTextureIsAlpha",
 	"VertexTint",
 	"Unlit",

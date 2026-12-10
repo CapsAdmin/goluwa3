@@ -97,6 +97,7 @@ local PBR_AUX_FIELDS = {
 		getter = "GetMetallicRoughness2Texture",
 	},
 	{type = "float", name = "PackedSpecularScale", getter = "GetPackedSpecularScale"},
+	{type = "texture", name = "CavityTexture", getter = "GetCavityTexture"},
 	{type = "texture", name = "EmissiveTexture", getter = "GetEmissiveTexture"},
 	{type = "vec4", name = "EmissiveMultiplier", getter = "GetEmissiveMultiplier"},
 	{type = "texture", name = "MetallicTexture", getter = "GetMetallicTexture"},
@@ -1090,6 +1091,7 @@ do
 				material:GetMetallicRoughnessTexture() ~= nil or
 				material:GetMetallicTexture() ~= nil or
 				material:GetRoughnessTexture() ~= nil or
+				material:GetCavityTexture() ~= nil or
 				material:GetEmissiveTexture() ~= nil or
 				material:GetAlbedoAlphaIsEmissive() or
 				material:GetAdditive() or
@@ -2300,7 +2302,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			}
 
 			float get_texture_cavity(float2 uv) {
-				if (MetallicRoughnessAlphaIsCavity && aux_model.MetallicRoughnessTexture != -1) return texture(TEXTURE(aux_model.MetallicRoughnessTexture), uv).a;
+				if (aux_model.CavityTexture != -1) return texture(TEXTURE(aux_model.CavityTexture), uv).r;
 
 				return aux_model.RoughnessTexture != -1 ? texture(TEXTURE(aux_model.RoughnessTexture), uv).g : 0.0;
 			}
