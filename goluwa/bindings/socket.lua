@@ -1291,6 +1291,14 @@ do
 		return ok, err, num
 	end
 
+	local level_options = {socket = SO, tcp = TCP}
+
+	local function option_level(key)
+		if TCP.lookup[key] and not SO.lookup[key] then return "tcp" end
+
+		return "socket"
+	end
+
 	local timeval = ffi.typeof[[
 		struct {
 			long tv_sec;
@@ -1301,7 +1309,7 @@ do
 	function meta:set_option(key, val, level)
 		if not self.fd then return nil, "closed", errno.EBADF end
 
-		level = level or "socket"
+		level = level or option_level(key)
 
 		if
 			ffi.os == "Windows" and
@@ -1338,14 +1346,10 @@ do
 			end
 		end
 
-		local env = SO
-
-		if level == "tcp" then env = TCP end
-
 		return socket.setsockopt(
 			self.fd,
 			SOL.strict_lookup(level),
-			env.strict_lookup(key),
+			level_options[level].strict_lookup(key),
 			ffi.cast("void *", val),
 			ffi.sizeof(val)
 		)
@@ -1354,7 +1358,7 @@ do
 	function meta:get_option(key, level)
 		if not self.fd then return nil, "closed", errno.EBADF end
 
-		level = level or "socket"
+		level = level or option_level(key)
 
 		if
 			ffi.os == "Windows" and
@@ -1363,10 +1367,6 @@ do
 		then
 			return self._broadcast_fake or 0
 		end
-
-		local env = SO
-
-		if level == "tcp" then env = TCP end
 
 		local val
 		local size
@@ -1387,7 +1387,7 @@ do
 		local ok, err, num = socket.getsockopt(
 			self.fd,
 			SOL.strict_lookup(level),
-			env.strict_lookup(key),
+			level_options[level].strict_lookup(key),
 			ffi.cast("void *", val),
 			size
 		)
