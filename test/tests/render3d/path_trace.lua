@@ -75,7 +75,7 @@ local function with_scene(settings, build, check)
 	if not ok then error(err, 0) end
 end
 
-T.Test3DRayTracing("Graphics render3d path tracer direct light matches the raster direct light", function(draw)
+T.Slow(T.Test3DRayTracing, "Graphics render3d path tracer direct light matches the raster direct light", function(draw)
 	with_scene({
 		r_pass_path_trace = true,
 		path_trace_bounces = 0,
@@ -110,7 +110,7 @@ T.Test3DRayTracing("Graphics render3d path tracer direct light matches the raste
 	end)
 end)
 
-T.Test3DRayTracing("Graphics render3d path tracer lights a sealed room only from its emitter", function(draw)
+T.Slow(T.Test3DRayTracing, "Graphics render3d path tracer lights a sealed room only from its emitter", function(draw)
 	local emitter
 
 	with_scene({r_pass_path_trace = true, path_trace_bounces = 8, path_trace_view = "path"}, function(polygon3d, created)
@@ -180,7 +180,7 @@ local function add_sun(created, direction)
 	created[#created + 1] = sun
 end
 
-T.Test3DRayTracing("Graphics render3d path tracer shades hits with their normal maps", function(draw)
+T.Slow(T.Test3DRayTracing, "Graphics render3d path tracer shades hits with their normal maps", function(draw)
 	local wall_material = Material.New{ColorMultiplier = Color(0.8, 0.8, 0.8, 1), MetallicMultiplier = 0}
 	local tilted = solid_texture(218, 128, 255, 255)
 
@@ -222,7 +222,7 @@ T.Test3DRayTracing("Graphics render3d path tracer shades hits with their normal 
 	tilted:Remove()
 end)
 
-T.Test3DRayTracing("Graphics render3d path tracer shades terrain hits with their layer normal maps", function(draw)
+T.Slow(T.Test3DRayTracing, "Graphics render3d path tracer shades terrain hits with their layer normal maps", function(draw)
 	local weights = solid_texture(255, 0, 0, 0)
 	local tilted = solid_texture(218, 128, 255, 255)
 	local floor_material = Material.New{ColorMultiplier = Color(0.8, 0.8, 0.8, 1), MetallicMultiplier = 0}
@@ -270,7 +270,7 @@ T.Test3DRayTracing("Graphics render3d path tracer shades terrain hits with their
 	tilted:Remove()
 end)
 
-T.Test3DRayTracing("Graphics render3d path tracer softens shadows by the light's source radius", function(draw)
+T.Slow(T.Test3DRayTracing, "Graphics render3d path tracer softens shadows by the light's source radius", function(draw)
 	local light
 
 	with_scene({r_pass_path_trace = true, path_trace_bounces = 0, path_trace_view = "path"}, function(polygon3d, created)
@@ -328,7 +328,7 @@ T.Test3DRayTracing("Graphics render3d path tracer softens shadows by the light's
 	end)
 end)
 
-T.Test3DRayTracing("Graphics render3d ray traced shadows match the path traced direct light", function(draw)
+T.Slow(T.Test3DRayTracing, "Graphics render3d ray traced shadows match the path traced direct light", function(draw)
 	with_scene({
 		r_pass_path_trace = true,
 		r_ray_shadows = true,
@@ -360,7 +360,7 @@ T.Test3DRayTracing("Graphics render3d ray traced shadows match the path traced d
 	end)
 end)
 
-T.Test3DRayTracing("Graphics render3d path tracer lights the far side of a transmissive leaf like the raster", function(draw)
+T.Slow(T.Test3DRayTracing, "Graphics render3d path tracer lights the far side of a transmissive leaf like the raster", function(draw)
 	local plane = Polygon3D.New()
 	shapes.BuildPlane(plane, Vec3(0, 0, 0), Vec3(0, 1, 0), 1, 1)
 	plane:BuildBoundingBox()

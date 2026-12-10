@@ -7,7 +7,7 @@ local weather = import("goluwa/render3d/weather/weather.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 
-T.Test3DRayTracing("Graphics render3d radiance specular of metals matches the path tracer", function(draw)
+T.Slow(T.Test3DRayTracing, "Graphics render3d radiance specular of metals matches the path tracer", function(draw)
 	for _, case in ipairs{
 		{0, 1, 0.05},
 		{0.1, 1, 0.05},
@@ -27,7 +27,7 @@ T.Test3DRayTracing("Graphics render3d radiance specular of metals matches the pa
 	end
 end)
 
-T.Test3DRayTracing("Graphics render3d light bounced off a metal floor matches the path tracer", function(draw)
+T.Slow(T.Test3DRayTracing, "Graphics render3d light bounced off a metal floor matches the path tracer", function(draw)
 	local r = radiance_specular_helpers.Measure(
 		draw,
 		0,
