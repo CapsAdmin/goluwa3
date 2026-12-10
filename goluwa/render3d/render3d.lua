@@ -15,6 +15,7 @@ local Camera3D = import("goluwa/render3d/core/camera3d.lua")
 local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local gbuffer_inspect = import("goluwa/render3d/gbuffer/inspect.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local envprobe = import("goluwa/render3d/lighting/envprobe.lua")
@@ -447,15 +448,42 @@ render3d.default_pass_paths = default_pass_paths
 render3d.bundles = render3d.bundles or table.weak("k")
 render3d.bundle_of_pipelines = render3d.bundle_of_pipelines or table.weak("k")
 local bundle_of_pipelines = render3d.bundle_of_pipelines
+local get_sorted_passes
 
-local function get_sorted_passes()
-	local names = {}
+do
+	local registered_passes = table.weak("k")
 
-	for i, path in ipairs(default_pass_paths) do
-		names[i] = import(path):GetName()
+	local function register_pass_pipelines(pass)
+		if registered_passes[pass] then return end
+
+		registered_passes[pass] = true
+
+		for _, source_config in ipairs(list.flatten(pass:GetPipelines())) do
+			pipeline_registry.Register{
+				Name = source_config.Name,
+				Group = "render3d " .. pass:GetName(),
+				Create = function()
+					return create_pipeline(table.copy(source_config))
+				end,
+			}
+		end
 	end
 
-	return RenderPass.GetSorted(names)
+	function get_sorted_passes()
+		local names = {}
+
+		for i, path in ipairs(default_pass_paths) do
+			names[i] = import(path):GetName()
+		end
+
+		local sorted = RenderPass.GetSorted(names)
+
+		for _, pass in ipairs(sorted) do
+			register_pass_pipelines(pass)
+		end
+
+		return sorted
+	end
 end
 
 render3d.GetSortedPasses = get_sorted_passes
