@@ -938,6 +938,17 @@ local function get_mesh(cascade)
 	cascade.primitive = primitive_entity:AddComponent("visual_primitive")
 end
 
+function snow_volume.ReleaseMeshes()
+	for _, cascade in ipairs(state.cascades) do
+		if cascade.entity then
+			cascade.entity:Remove()
+			cascade.entity, cascade.visual, cascade.primitive = nil, nil, nil
+			cascade.polygon, cascade.vertex_buffer, cascade.index_buffer = nil, nil, nil
+			cascade.key = nil
+		end
+	end
+end
+
 -- the height of the ground under the camera, read back from the coarsest cascade's columns a few frames after it is
 -- built (the middle of five around the camera, so a roof or a pole under it does not count), so the cascades sit
 -- around the ground rather than the camera, which may be far above it

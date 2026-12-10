@@ -757,7 +757,6 @@ function weather.Initialize()
 					surface_weather.ground_dust > 0
 				)
 		)
-
 		local wind = atmosphere.GetWind()
 		local snowing = precipitation.GetSnow() > precipitation.GetRain() or
 			precipitation.GetRain() == 0 and
@@ -791,6 +790,27 @@ function weather.Initialize()
 		weather.time = weather.time + dt * weather.time_scale
 		weather.UpdateSky()
 	end)
+end
+
+function weather.Shutdown()
+	event.RemoveListener("Update", "weather_runoff")
+	event.RemoveListener("Update", "weather_fall")
+	event.RemoveListener("Update", "weather")
+
+	for _, shadow_map in pairs(weather.shadow_maps) do
+		shadow_map:Remove()
+	end
+
+	weather.shadow_maps = {}
+	snow_volume.ReleaseMeshes()
+	runoff.SetHeightMap(nil)
+	atmosphere.SetGroundMap(nil)
+	weather.runoff_map:Remove()
+	weather.runoff_map = nil
+	weather.runoff_caster:Remove()
+	weather.runoff_caster = nil
+	weather.light:Remove()
+	weather.light = nil
 end
 
 return weather
