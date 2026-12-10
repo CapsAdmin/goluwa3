@@ -527,7 +527,7 @@ local function texture(name, width, height, format)
 		height = height,
 		format = format,
 		image = {
-			usage = {"storage", "sampled", "transfer_dst"},
+			usage = {"storage", "sampled", "transfer_dst", "transfer_src"},
 			properties = "device_local",
 		},
 		sampler = false,
