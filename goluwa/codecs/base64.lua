@@ -29,31 +29,41 @@ function base64.Encode(data)
 		)
 end
 
-function base64.Decode(data)
-	data = string.gsub(data, "[^" .. b .. "=]", "")
-	return (
-		data:gsub(".", function(x)
-			if (x == "=") then return "" end
+do
+	local ffi = require("ffi")
+	local band, bor, lshift, rshift = bit.band, bit.bor, bit.lshift, bit.rshift
+	local bytes_t = ffi.typeof("uint8_t[?]")
+	local const_bytes_ptr_t = ffi.typeof("const uint8_t *")
+	local decode_map = ffi.new("int8_t[256]")
+	ffi.fill(decode_map, 256, 0xFF)
 
-			local r, f = "", (b:find(x) - 1)
+	for i = 1, #b do
+		decode_map[b:byte(i)] = i - 1
+	end
 
-			for i = 6, 1, -1 do
-				r = r .. (f % 2 ^ i - f % 2 ^ (i - 1) > 0 and "1" or "0")
+	function base64.Decode(data)
+		local len = #data
+		local input = ffi.cast(const_bytes_ptr_t, data)
+		local output = bytes_t(math.floor(len * 3 / 4) + 3)
+		local acc, bits, n = 0, 0, 0
+
+		for i = 0, len - 1 do
+			local v = decode_map[input[i]]
+
+			if v >= 0 then
+				acc = bor(lshift(acc, 6), v)
+				bits = bits + 6
+
+				if bits >= 8 then
+					bits = bits - 8
+					output[n] = band(rshift(acc, bits), 0xFF)
+					n = n + 1
+				end
 			end
+		end
 
-			return r
-		end):gsub("%d%d%d?%d?%d?%d?%d?%d?", function(x)
-			if (#x ~= 8) then return "" end
-
-			local c = 0
-
-			for i = 1, 8 do
-				c = c + (x:sub(i, i) == "1" and 2 ^ (8 - i) or 0)
-			end
-
-			return string.char(c)
-		end)
-	)
+		return ffi.string(output, n)
+	end
 end
 
 return base64
