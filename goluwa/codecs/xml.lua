@@ -176,6 +176,11 @@ function xml.Decode(s)
 			local comment_end = find(s, "-->", lt_pos + 4, true)
 
 			if comment_end then pos = comment_end + 3 else pos = len + 1 end
+		elseif sub(s, lt_pos, lt_pos + 8) == "<![CDATA[" then
+			local cdata_end = find(s, "]]>", lt_pos + 9, true) or len + 1
+			t.n = t.n + 1
+			t[t.n] = {text = sub(s, lt_pos + 9, cdata_end - 1)}
+			pos = cdata_end + 3
 		else
 			local gt_pos = find(s, ">", lt_pos + 1, true)
 

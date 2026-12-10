@@ -145,3 +145,11 @@ T.Test("doctype declaration", function()
 	local doc = xml.Decode("<!DOCTYPE html><html/>")
 	T(doc.children[1].tag)["=="]("html")
 end)
+
+T.Test("cdata sections keep their raw text", function()
+	local doc = xml.Decode("<a><png><![CDATA[x<y>&z]]><![CDATA[w]]></png><b>t</b></a>")
+	local png = doc.children[1].children[1]
+	T(png.children[1].text)["=="]("x<y>&z")
+	T(png.children[2].text)["=="]("w")
+	T(doc.children[1].children[2].children[1].text)["=="]("t")
+end)
