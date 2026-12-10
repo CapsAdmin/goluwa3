@@ -1274,6 +1274,8 @@ do
 	end
 
 	function meta:set_blocking(b)
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		local ok, err, num = socket.blocking(self.fd, b)
 
 		if ok then self.blocking = b end
@@ -1289,6 +1291,8 @@ do
 	]]
 
 	function meta:set_option(key, val, level)
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		level = level or "socket"
 
 		if
@@ -1340,6 +1344,8 @@ do
 	end
 
 	function meta:get_option(key, level)
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		level = level or "socket"
 
 		if
@@ -1432,6 +1438,8 @@ do
 	-- address: the host's numeric address when it was resolved already (the host still names it to the connection, tls
 	-- sends it as the server name)
 	function meta:connect(host, service, address)
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		local res, err = M.find_first_address_info(address or host, service, nil, self.family, self.socket_type, self.protocol)
 
 		if not res then return res, err end
@@ -1469,6 +1477,8 @@ do
 	end
 
 	function meta:bind(host, service)
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		if host == "*" then host = nil end
 
 		local res, err = M.find_first_address_info(host, service, nil, self.family, self.socket_type, self.protocol)
@@ -1479,11 +1489,15 @@ do
 	end
 
 	function meta:listen(max_connections)
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		max_connections = max_connections or e.SOMAXCONN
 		return socket.listen(self.fd, max_connections)
 	end
 
 	function meta:accept()
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		local address = sockaddr_in()
 		local fd, err, num = socket.accept(
 			self.fd,
@@ -1524,6 +1538,8 @@ do
 	end
 
 	function meta:poll(timeout, ...)
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		local results, count = M.poll({{self, {...}}}, timeout)
 
 		if not results then return results, count end
@@ -1537,7 +1553,14 @@ do
 		local ip, service, num = self:get_peer_name()
 		local ip2, service2, _ = self:get_name()
 
-		if not ip and (num == errno.ECONNRESET or num == errno.ENOTSOCK) then
+		if
+			not ip and
+			(
+				num == errno.ECONNRESET or
+				num == errno.ENOTSOCK or
+				num == errno.EBADF
+			)
+		then
 			return false, service, num
 		end
 
@@ -1549,6 +1572,8 @@ do
 	end
 
 	function meta:get_peer_name()
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		local data = sockaddr_in()
 		local len = ffi.new("unsigned int[1]", ffi.sizeof(data))
 		local ok, err, num = socket.getpeername(self.fd, ffi.cast(sockaddr_ptr, data), len)
@@ -1559,6 +1584,8 @@ do
 	end
 
 	function meta:get_name()
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		local data = sockaddr_in()
 		local len = ffi.new("unsigned int[1]", ffi.sizeof(data))
 		local ok, err, num = socket.getsockname(self.fd, ffi.cast(sockaddr_ptr, data), len)
@@ -1577,6 +1604,8 @@ do
 	end
 
 	function meta:send(data, flags, addr)
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		flags = flags or default_flags
 
 		if self.on_send then return self:on_send(data, flags) end
@@ -1609,6 +1638,8 @@ do
 	local int_box = ffi.typeof("int[1]")
 
 	function meta:receive(size, flags, return_address)
+		if not self.fd then return nil, "closed", errno.EBADF end
+
 		size = size or 64000
 		local buff = self.receive_buffer
 
