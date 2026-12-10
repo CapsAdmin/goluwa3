@@ -214,20 +214,20 @@ local function light_limit_glsl(block_name, light_limit)
 				uint light_bits = light_grid_word(light_cell, w, ]] .. block_name .. [[.light_count);
 
 				while (light_bits != 0u) {
-					int i = w * 32 + findLSB(light_bits);
+					int i = w * 32 + firstbitlow(light_bits);
 					light_bits &= light_bits - 1u;
 					lights_t light = scene_light(]] .. block_name .. [[.lights, i);
 
 					if (get_light_type(light) == 0) continue;
 
-					vec3 L;
+					float3 L;
 					float attenuation = 1.0;
 
 					if (!get_light_vector_and_attenuation(light, s.world_pos, L, attenuation)) continue;
 
 					if ((dot(s.N, L) <= 0.0 || dot(s.vertex_N, L) <= 0.0) && !(]] .. surface_features.GetLitFromBehindExpressionGLSL() .. [[)) continue;
 
-					vec3 radiance = light.color.rgb * light.color.a * attenuation;
+					float3 radiance = light.color.rgb * light.color.a * attenuation;
 					float weight = max(max(radiance.r, radiance.g), radiance.b);
 
 					if (weight > light_limit_top[]] .. last .. [[]) {
@@ -271,8 +271,8 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 		]] .. directional_shadows.GetLocalDirectionalShadowGLSL(block_name) .. [[
 
 		#ifndef OPTICAL_RAYS
-		vec3 get_light_transmittance(vec3 origin, vec3 dir, float distance, float search_radius, bool local, bool caustic) {
-			return vec3(1.0);
+		float3 get_light_transmittance(float3 origin, float3 dir, float distance, float search_radius, bool local, bool caustic) {
+			return float3(1.0);
 		}
 		#endif
 
@@ -284,7 +284,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 			scene_hit.GetEscapeStubGLSL()
 		) .. [[
 
-		float get_contact_visibility(vec3 origin, vec3 dir, float distance, bool leave_body) {
+		float get_contact_visibility(float3 origin, float3 dir, float distance, bool leave_body) {
 			]] .. (
 			ray_queries and
 			[[
@@ -313,15 +313,15 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 		]] .. (
 			ray_queries and
 			ray_materials.GetShadowRayGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetBlueNoiseGLSL() .. [[
-			float get_ray_shadow_visibility(int i, int type, lights_t light, vec3 P, vec3 N, vec3 L, bool leave_body) {
-				vec4 clip = ]] .. block_name .. [[.projection * (]] .. block_name .. [[.view * vec4(P, 1.0));
-				ivec2 pixel = ivec2(floor((clip.xy / clip.w * 0.5 + 0.5) * ]] .. block_name .. [[.render_size));
-				ivec2 noise_size = textureSize(TEXTURE(]] .. block_name .. [[.ray_shadow_noise_tex), 0);
-				uvec3 tile_hash = pcg3d(uvec3(uvec2(pixel / noise_size), 0x9E3779B9u));
-				vec2 noise = blue_noise_r2(blue_noise_texel(TEXTURE(]] .. block_name .. [[.ray_shadow_noise_tex), pixel).rg + vec2(pcg_unorm(tile_hash.x), pcg_unorm(tile_hash.y)), float(]] .. block_name .. [[.ray_shadow_frame % 64));
-				vec3 side = dot(N, L) < 0.0 || leave_body ? -N : N;
-				vec3 origin = scene_escape_tessellation(P + side * (0.0001 * ]] .. block_name .. [[.view_scale + 0.0001 * distance(P, ]] .. block_name .. [[.camera_position)), side, ]] .. string.format("%.3f", RAY_ESCAPE) .. [[ * ]] .. block_name .. [[.view_scale);
-				vec3 axis = L;
+			float get_ray_shadow_visibility(int i, int type, lights_t light, float3 P, float3 N, float3 L, bool leave_body) {
+				float4 clip = ]] .. block_name .. [[.projection * (]] .. block_name .. [[.view * float4(P, 1.0));
+				int2 pixel = int2(floor((clip.xy / clip.w * 0.5 + 0.5) * ]] .. block_name .. [[.render_size));
+				int2 noise_size = textureSize(TEXTURE(]] .. block_name .. [[.ray_shadow_noise_tex), 0);
+				uint3 tile_hash = pcg3d(uint3(uint2(pixel / noise_size), 0x9E3779B9u));
+				float2 noise = blue_noise_r2(blue_noise_texel(TEXTURE(]] .. block_name .. [[.ray_shadow_noise_tex), pixel).rg + float2(pcg_unorm(tile_hash.x), pcg_unorm(tile_hash.y)), float(]] .. block_name .. [[.ray_shadow_frame % 64));
+				float3 side = dot(N, L) < 0.0 || leave_body ? -N : N;
+				float3 origin = scene_escape_tessellation(P + side * (0.0001 * ]] .. block_name .. [[.view_scale + 0.0001 * distance(P, ]] .. block_name .. [[.camera_position)), side, ]] .. string.format("%.3f", RAY_ESCAPE) .. [[ * ]] .. block_name .. [[.view_scale);
+				float3 axis = L;
 				float one_minus_cos = 0.0;
 				float center_distance = 0.0;
 				float disc_share = 1.0;
@@ -343,17 +343,17 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 					}
 				}
 
-				vec3 T = normalize(cross(abs(axis.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), axis));
-				vec3 B = cross(axis, T);
+				float3 T = normalize(cross(abs(axis.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0), axis));
+				float3 B = cross(axis, T);
 				int samples = one_minus_cos > 0.0 ? ]] .. block_name .. [[.ray_shadow_samples : 1;
 				float visible = 0.0;
 
 				for (int k = 0; k < samples; k++) {
-					vec2 xi = blue_noise_r2(noise, float((i * samples + k) * 64));
-					float cone = xi.x * (pcg_unorm(pcg3d(uvec3(uvec2(pixel), uint(]] .. block_name .. [[.ray_shadow_frame * samples + k))).x) < disc_share ? one_minus_cos : spread_one_minus_cos);
+					float2 xi = blue_noise_r2(noise, float((i * samples + k) * 64));
+					float cone = xi.x * (pcg_unorm(pcg3d(uint3(uint2(pixel), uint(]] .. block_name .. [[.ray_shadow_frame * samples + k))).x) < disc_share ? one_minus_cos : spread_one_minus_cos);
 					float sin_theta = sqrt(max(cone * (2.0 - cone), 0.0));
 					float phi = 6.2831853 * xi.y;
-					vec3 dir = normalize(T * (sin_theta * cos(phi)) + B * (sin_theta * sin(phi)) + axis * (1.0 - cone));
+					float3 dir = normalize(T * (sin_theta * cos(phi)) + B * (sin_theta * sin(phi)) + axis * (1.0 - cone));
 
 					// a ray toward the part of a large light below the surface grazes the surface it starts on and hits it by rounding, as speckle
 					if (dot(dir, side) <= 0.0) continue;
@@ -365,7 +365,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 					} else if (type == 2) {
 						dist = light.params.x;
 					} else if (one_minus_cos > 0.0) {
-						vec3 to_center = light.position.xyz - origin;
+						float3 to_center = light.position.xyz - origin;
 						float along = dot(to_center, dir);
 						dist = along - sqrt(max(along * along - dot(to_center, to_center) + light.direction.w * light.direction.w, 0.0)) - 0.05 * ]] .. block_name .. [[.view_scale;
 					} else {
@@ -378,51 +378,51 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				return visible / float(samples);
 			}
 
-			static ivec2 ray_shadow_pixel = ivec2(-1);
+			static int2 ray_shadow_pixel = int2(-1);
 
-			float get_ray_shadow_factor(int i, int type, lights_t light, vec3 P, vec3 N, vec3 L, bool leave_body) {
+			float get_ray_shadow_factor(int i, int type, lights_t light, float3 P, float3 N, float3 L, bool leave_body) {
 				if (ray_shadow_pixel.x < 0 || ]] .. block_name .. [[.ray_shadow_tex < 0) return get_ray_shadow_visibility(i, type, light, P, N, L, leave_body);
 
-				vec4 filtered = texelFetch(TEXTURE(]] .. block_name .. [[.ray_shadow_tex), ray_shadow_pixel, 0);
+				float4 filtered = texelFetch(TEXTURE(]] .. block_name .. [[.ray_shadow_tex), ray_shadow_pixel, 0);
 				return type == 0 ? filtered.r : filtered.g;
 			}
 			]] or
 			[[
-			float get_ray_shadow_visibility(int i, int type, lights_t light, vec3 P, vec3 N, vec3 L, bool leave_body) {
+			float get_ray_shadow_visibility(int i, int type, lights_t light, float3 P, float3 N, float3 L, bool leave_body) {
 				return 1.0;
 			}
 
-			float get_ray_shadow_factor(int i, int type, lights_t light, vec3 P, vec3 N, vec3 L, bool leave_body) {
+			float get_ray_shadow_factor(int i, int type, lights_t light, float3 P, float3 N, float3 L, bool leave_body) {
 				return 1.0;
 			}
 			]]
 		) .. [[
 
-		float get_medium_assumed_thickness(vec3 P) {
+		float get_medium_assumed_thickness(float3 P) {
 			return ]] .. block_name .. [[.medium_thickness + max(P.y - ]] .. block_name .. [[.medium_base_height, 0.0) * ]] .. block_name .. [[.medium_thickness_per_height;
 		}
 
-		vec4 get_medium_slot_extinction(int slot) {
+		float4 get_medium_slot_extinction(int slot) {
 			return ]] .. block_name .. [[.medium_slots[slot * ]] .. media.SLOT_STRIDE .. [[];
 		}
 
-		vec4 get_medium_slot_scattering(int slot) {
+		float4 get_medium_slot_scattering(int slot) {
 			return ]] .. block_name .. [[.medium_slots[slot * ]] .. media.SLOT_STRIDE .. [[ + 1];
 		}
 
-		vec3 get_medium_slot_porous_scattering(int slot) {
+		float3 get_medium_slot_porous_scattering(int slot) {
 			return ]] .. block_name .. [[.medium_slots[slot * ]] .. media.SLOT_STRIDE .. [[ + 2].rgb;
 		}
 
-		vec3 get_medium_slot_tint_ratio(int slot) {
+		float3 get_medium_slot_tint_ratio(int slot) {
 			return ]] .. block_name .. [[.medium_slots[slot * ]] .. media.SLOT_STRIDE .. [[ + 3].rgb;
 		}
 
-		vec3 get_medium_slot_deep_color(int slot) {
+		float3 get_medium_slot_deep_color(int slot) {
 			return ]] .. block_name .. [[.medium_slots[slot * ]] .. media.SLOT_STRIDE .. [[ + 4].rgb;
 		}
 
-		vec3 get_medium_slot_porous_color(int slot) {
+		float3 get_medium_slot_porous_color(int slot) {
 			return ]] .. block_name .. [[.medium_slots[slot * ]] .. media.SLOT_STRIDE .. [[ + 5].rgb;
 		}
 
@@ -444,25 +444,25 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 		]] .. optical_rays.GetMediumPathGLSL(ray_queries) .. [[
 
-		float get_medium_local_thickness(vec3 P, vec3 N, vec3 G, float cap) {
-			vec3 up = abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-			vec3 tangent = normalize(cross(up, N));
-			vec3 bitangent = cross(N, tangent);
-			vec3 origin = P - G * 0.02;
-			uvec3 hash_v = floatBitsToUint(P) * 1664525u + 1013904223u;
+		float get_medium_local_thickness(float3 P, float3 N, float3 G, float cap) {
+			float3 up = abs(N.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+			float3 tangent = normalize(cross(up, N));
+			float3 bitangent = cross(N, tangent);
+			float3 origin = P - G * 0.02;
+			uint3 hash_v = asuint(P) * 1664525u + 1013904223u;
 			hash_v.x += hash_v.y * hash_v.z;
 			hash_v.y += hash_v.z * hash_v.x;
 			hash_v.z += hash_v.x * hash_v.y;
 			hash_v ^= hash_v >> 16u;
 			hash_v.x += hash_v.y * hash_v.z;
-			float rotation = 6.2831853 * fract(float(hash_v.x >> 8u) / 16777216.0 + ]] .. block_name .. [[.medium_noise_phase);
-			float stratum = fract(float(hash_v.y >> 8u) / 16777216.0 + ]] .. block_name .. [[.medium_noise_phase * 1.6180339);
+			float rotation = 6.2831853 * frac(float(hash_v.x >> 8u) / 16777216.0 + ]] .. block_name .. [[.medium_noise_phase);
+			float stratum = frac(float(hash_v.y >> 8u) / 16777216.0 + ]] .. block_name .. [[.medium_noise_phase * 1.6180339);
 			float sum = 0.0;
 
 			for (int i = 0; i < 6; i++) {
 				float azimuth = float(i) * 2.3999632 + rotation;
-				float depression = mix(0.2, 1.1, fract(float(i) / 6.0 + stratum));
-				vec3 dir = normalize(tangent * (cos(azimuth) * cos(depression)) + bitangent * (sin(azimuth) * cos(depression)) - N * sin(depression));
+				float depression = lerp(0.2, 1.1, frac(float(i) / 6.0 + stratum));
+				float3 dir = normalize(tangent * (cos(azimuth) * cos(depression)) + bitangent * (sin(azimuth) * cos(depression)) - N * sin(depression));
 				float t = get_medium_light_path(origin, dir, cap);
 				sum += t > 0.0 ? t : cap;
 			}
@@ -473,10 +473,10 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 		#define LIGHT_MIN_SCREEN_RADIANCE 0.001
 		#define LIGHT_TRANSMITTANCE_MIN_SCREEN_RADIANCE 0.002
 
-		vec3 get_primary_sun_direction() {
-			vec3 sunDir = ]] .. block_name .. [[.primary_sun_direction.xyz;
+		float3 get_primary_sun_direction() {
+			float3 sunDir = ]] .. block_name .. [[.primary_sun_direction.xyz;
 			if (length(sunDir) < 0.0001) {
-				sunDir = vec3(0.0, 1.0, 0.0);
+				sunDir = float3(0.0, 1.0, 0.0);
 			}
 			return normalize(sunDir);
 		}
@@ -487,31 +487,31 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 		]] .. render3d.GetEmissiveGLSL() .. surface_features.GetDefaultFunctionGLSL() .. surface_features.GetFinishFunctionGLSL() .. [[
 
-		float get_light_visibility_at(int i, int type, vec3 position, vec3 L, vec3 light_position, float light_range) {
+		float get_light_visibility_at(int i, int type, float3 position, float3 L, float3 light_position, float light_range) {
 			if (type == 0) {
 				if (i == ]] .. block_name .. [[.shadows.directional_shadow_light_index && ]] .. block_name .. [[.shadows.shadow_map_indices[0] >= 0) return calculateShadow(position, L, L);
 			} else if (type == 1 || type == 3) {
 				lights_t light = scene_light(]] .. block_name .. [[.lights, i);
-				return light_oct_shadow_factor(light.slots.x, light_position, light_range, position, light.direction.w, vec3(0.0));
+				return light_oct_shadow_factor(light.slots.x, light_position, light_range, position, light.direction.w, float3(0.0));
 			}
 
 			return 1.0;
 		}
 
 		#if SURFACE_RAY_SHADOWS
-		vec4 trace_ray_shadows(vec3 P, vec3 N, vec3 geometric_N, vec3 vertex_N, bool lit_from_behind) {
-			vec4 sums = vec4(0.0);
+		float4 trace_ray_shadows(float3 P, float3 N, float3 geometric_N, float3 vertex_N, bool lit_from_behind) {
+			float4 sums = float4(0.0);
 			int light_cell = light_grid_cell(P);
 
 			for (int w = 0; w < light_grid_words(]] .. block_name .. [[.light_count); w++) {
 				uint light_bits = light_grid_word(light_cell, w, ]] .. block_name .. [[.light_count);
 
 				while (light_bits != 0u) {
-					int i = w * 32 + findLSB(light_bits);
+					int i = w * 32 + firstbitlow(light_bits);
 					light_bits &= light_bits - 1u;
 					lights_t light = scene_light(]] .. block_name .. [[.lights, i);
 					int type = get_light_type(light);
-					vec3 L;
+					float3 L;
 					float attenuation = 1.0;
 
 					if (!get_light_vector_and_attenuation(light, P, L, attenuation)) continue;
@@ -520,7 +520,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 					if ((NoL <= 0.0 || dot(vertex_N, L) <= 0.0) && !lit_from_behind) continue;
 
-					vec3 radiance = light.color.rgb * light.color.a * attenuation;
+					float3 radiance = light.color.rgb * light.color.a * attenuation;
 					float weight = max(max(radiance.r, radiance.g), radiance.b) * max(abs(NoL), 0.05);
 
 					if (weight * get_exposure() < LIGHT_MIN_SCREEN_RADIANCE) continue;
@@ -528,25 +528,25 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 					float visible = get_ray_shadow_visibility(i, type, light, P, geometric_N, L, NoL > 0.0 && dot(geometric_N, L) < 0.0) * weight;
 
 					if (type == 0) {
-						sums.xz += vec2(visible, weight);
+						sums.xz += float2(visible, weight);
 					} else {
-						sums.yw += vec2(visible, weight);
+						sums.yw += float2(visible, weight);
 					}
 				}
 			}
 
-			return vec4(sums.z > 0.0 ? sums.x / sums.z : 1.0, sums.w > 0.0 ? sums.y / sums.w : 1.0, sums.z > 0.0 ? 1.0 : 0.0, sums.w > 0.0 ? 1.0 : 0.0);
+			return float4(sums.z > 0.0 ? sums.x / sums.z : 1.0, sums.w > 0.0 ? sums.y / sums.w : 1.0, sums.z > 0.0 ? 1.0 : 0.0, sums.w > 0.0 ? 1.0 : 0.0);
 		}
 		#endif
 
-		vec3 get_direct_light(in Surface s, out vec3 specular)
+		float3 get_direct_light(in Surface s, out float3 specular)
 		{
-			vec3 diffuse = vec3(0.0);
-			specular = vec3(0.0);
-			vec4 direct_lut = texture(TEXTURE(]] .. block_name .. [[.brdf_lut_tex), vec2(s.NdotV, s.perceptual_roughness));
-			vec2 direct_env_brdf = direct_lut.rg;
-			vec3 energy_compensation = GGXEnergyCompensation(s.F0, direct_env_brdf);
-			vec3 diffuse_view = max(1.0 - (s.F0 * direct_env_brdf.x + F90(s.F0) * direct_env_brdf.y) * energy_compensation, vec3(0.0)) * (1.0 - s.metallic);
+			float3 diffuse = float3(0.0);
+			specular = float3(0.0);
+			float4 direct_lut = texture(TEXTURE(]] .. block_name .. [[.brdf_lut_tex), float2(s.NdotV, s.perceptual_roughness));
+			float2 direct_env_brdf = direct_lut.rg;
+			float3 energy_compensation = GGXEnergyCompensation(s.F0, direct_env_brdf);
+			float3 diffuse_view = max(1.0 - (s.F0 * direct_env_brdf.x + F90(s.F0) * direct_env_brdf.y) * energy_compensation, float3(0.0)) * (1.0 - s.metallic);
 
 			int light_cell = light_grid_cell(s.world_pos);
 			]] .. light_limit_select .. [[
@@ -555,17 +555,17 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 			uint light_bits = light_grid_word(light_cell, w, ]] .. block_name .. [[.light_count);
 
 			while (light_bits != 0u) {
-				int i = w * 32 + findLSB(light_bits);
+				int i = w * 32 + firstbitlow(light_bits);
 				light_bits &= light_bits - 1u;
 				lights_t light = scene_light(]] .. block_name .. [[.lights, i);
 				int type = get_light_type(light);
-				vec3 L;
+				float3 L;
 				float attenuation = 1.0;
 				if (!get_light_vector_and_attenuation(light, s.world_pos, L, attenuation)) {
 					continue;
 				}
 
-				vec3 unshadowed_radiance = light.color.rgb * light.color.a * attenuation;
+				float3 unshadowed_radiance = light.color.rgb * light.color.a * attenuation;
 				]] .. light_limit_skip .. [[
 
 				if (type == 0) unshadowed_radiance *= get_ground_fog_sun_transmittance(get_atmosphere_camera_origin(s.world_pos), L) * get_sun_transmittance_from_origin(s.world_pos, L);
@@ -580,9 +580,9 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				float scatter_floor = 0.0;
 				]] .. surface_features.GetDirectFloorGLSL() .. [[
 				// a facet that faces away from the light while its smooth shading normal does not would shadow itself in a hard step along the facets, so its test starts toward the light and the shading ends the light at the terminator
-				vec3 shadow_N = dot(s.geometric_N, L) > 0.0 ? s.geometric_N : normalize(s.geometric_N + L);
+				float3 shadow_N = dot(s.geometric_N, L) > 0.0 ? s.geometric_N : normalize(s.geometric_N + L);
 				]] .. surface_features.GetDirectShadowGLSL() .. [[
-				vec3 H = normalize(s.V + L);
+				float3 H = normalize(s.V + L);
 				float NoL = saturate(dot(s.N, L));
 				float NoH = saturate(dot(s.N, H));
 				float LoH = saturate(dot(L, H));
@@ -607,7 +607,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 					// the map cannot see occluders closer than a few texels (single sided walls meeting at a corner), inside the soft filter's receiver plane tolerance, or with a penumbra under a texel
 					if (shadow_factor > 0.0 && ]] .. block_name .. [[.shadows.sun_contact_ray > 0.0) {
-						vec3 contact_side = leave_body ? -s.geometric_N : shadow_N;
+						float3 contact_side = leave_body ? -s.geometric_N : shadow_N;
 						shadow_factor *= get_contact_visibility(scene_escape_tessellation(s.world_pos + contact_side * (0.0001 * ]] .. block_name .. [[.view_scale + 0.0001 * distance(s.world_pos, ]] .. block_name .. [[.camera_position)), contact_side, ]] .. string.format("%.3f", RAY_ESCAPE) .. [[ * ]] .. block_name .. [[.view_scale), L, max(shadow_texel_world_size * ]] .. block_name .. [[.shadows.sun_contact_ray, shadow_ray_reach), leave_body);
 					}
 				}
@@ -625,7 +625,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 					shadow_factor = light_oct_shadow_factor(light.slots.x, light.position.xyz, light.params.x, s.world_pos, light.direction.w, shadow_N);
 
 					if (shadow_factor > 0.0 && light.slots.x >= 0 && ]] .. block_name .. [[.bvh_oct_contact > 0.0) {
-						vec3 contact_side = leave_body ? -s.geometric_N : shadow_N;
+						float3 contact_side = leave_body ? -s.geometric_N : shadow_N;
 						float light_distance = distance(light.position.xyz, s.world_pos);
 						shadow_factor *= get_contact_visibility(scene_escape_tessellation(s.world_pos + contact_side * (0.0001 * ]] .. block_name .. [[.view_scale + 0.0001 * distance(s.world_pos, ]] .. block_name .. [[.camera_position)), contact_side, ]] .. string.format("%.3f", RAY_ESCAPE) .. [[ * ]] .. block_name .. [[.view_scale), L, min(light_distance * 3.5449077 / float(]] .. block_name .. [[.bvh_oct_size) * ]] .. block_name .. [[.bvh_oct_contact, light_distance - light.direction.w - 0.05 * ]] .. block_name .. [[.view_scale), leave_body);
 					}
@@ -666,7 +666,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				}
 				#endif
 
-				vec3 radiance = unshadowed_radiance * shadow_factor;
+				float3 radiance = unshadowed_radiance * shadow_factor;
 
 				#ifdef FLUID_SHADOWS
 				if (type == 0 && shadow_factor > 0.0) radiance *= fluid_sun_transmittance(s.world_pos, L, -1, -1);
@@ -680,7 +680,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				if (]] .. block_name .. [[.light_transmittance != 0 && brightest * shadow_factor * get_exposure() >= LIGHT_TRANSMITTANCE_MIN_SCREEN_RADIANCE) {
 					float glass_distance = type == 0 ? OPTICAL_SUN_DISTANCE : (type == 2 ? 50.0 : max(length(light.position.xyz - s.world_pos) - 0.05 * ]] .. block_name .. [[.view_scale, 0.0));
 					float glass_search = type == 0 && shadow_factor < 0.999 ? clamp(shadow_texel_world_size * 3.0, 0.05 * ]] .. block_name .. [[.view_scale, 0.5 * ]] .. block_name .. [[.view_scale) : 0.0;
-					vec3 glass_origin = s.world_pos + shadow_N * 0.02 * ]] .. block_name .. [[.view_scale;
+					float3 glass_origin = s.world_pos + shadow_N * 0.02 * ]] .. block_name .. [[.view_scale;
 
 					radiance *= get_light_transmittance(glass_origin, L, glass_distance, glass_search, type != 0, ]] .. block_name .. [[.caustics != 0 && caustic_covered(i, light.position.xyz, s.world_pos));
 				}
@@ -706,10 +706,10 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 				float D = D_GGXAlpha(lobe_alpha, NoH) * lobe_energy;
 				float V_func = V_SmithGGXCorrelated(s.roughness_alpha, s.NdotV, NoL);
-				vec3 F = F_Surface(s.F0, 0.04 * s.specular, s.metallic, LoH);
+				float3 F = F_Surface(s.F0, 0.04 * s.specular, s.metallic, LoH);
 
-				vec3 Fr = (D * V_func) * F * energy_compensation;
-				vec3 Fd = Fd_EON(s.albedo, s.diffuse_roughness, NoL, s.NdotV, dot(L, s.V)) * diffuse_view * GGXDiffuseCoupling(s.F0, texture(TEXTURE(]] .. block_name .. [[.brdf_lut_tex), vec2(NoL, s.perceptual_roughness)).rg, direct_lut.ba);
+				float3 Fr = (D * V_func) * F * energy_compensation;
+				float3 Fd = Fd_EON(s.albedo, s.diffuse_roughness, NoL, s.NdotV, dot(L, s.V)) * diffuse_view * GGXDiffuseCoupling(s.F0, texture(TEXTURE(]] .. block_name .. [[.brdf_lut_tex), float2(NoL, s.perceptual_roughness)).rg, direct_lut.ba);
 
 				float diffuse_weight = 1.0;
 				]] .. surface_features.GetDirectLayerGLSL() .. [[

@@ -32,7 +32,7 @@ preview.EXPOSURE_GAIN_EV = 4
 preview.EMISSIVE_SCALE = 1 / 40000
 local MAIN = [[
 	void main() {
-		vec3 normal = normalize(in_normal);
+		float3 normal = normalize(in_normal);
 		Surface s;
 		default_surface_features(s);
 		s.world_pos = in_position;
@@ -40,7 +40,7 @@ local MAIN = [[
 		s.N = normal;
 		s.geometric_N = normal;
 		float checker = mod(floor(in_uv.x * 8.0) + floor(in_uv.y * 8.0), 2.0);
-		s.albedo = vec3(mix(0.5, 0.8, checker));
+		s.albedo = float3(lerp(0.5, 0.8, checker));
 		s.metallic = 0.0;
 		s.roughness_alpha = 0.16;
 
@@ -69,19 +69,19 @@ local MAIN = [[
 		l.color_b = preview_data.color_b;
 		l.params = preview_data.params;
 		l.uv_space = 0;
-		l.uv_scale = vec2(0.0);
+		l.uv_scale = float2(0.0);
 
 		SurfaceWeather w = SurfaceWeather(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0);
 		overlay_apply_layer(s, w, l, c, EXPOSURE_GAIN_EV, in_uv);
 
-		vec3 light = normalize(preview_data.light_direction.xyz);
-		vec3 half_vector = normalize(light + s.V);
+		float3 light = normalize(preview_data.light_direction.xyz);
+		float3 half_vector = normalize(light + s.V);
 		float alpha = max(s.roughness_alpha, 0.02);
 		float specular = pow(max(dot(s.N, half_vector), 0.0), 2.0 / alpha - 2.0) * (1.0 - alpha) * 0.5;
 		float diffuse = max(dot(s.N, light), 0.0) + 0.15 * (0.5 + 0.5 * s.N.y);
-		vec3 f0 = mix(vec3(0.04), s.albedo, s.metallic);
-		vec3 color = (s.albedo * (1.0 - s.metallic) * diffuse + f0 * specular) + s.emissive * PREVIEW_EMISSIVE_SCALE;
-		set_color(vec4(1.0 - exp(-color), 1.0));
+		float3 f0 = lerp(float3(0.04), s.albedo, s.metallic);
+		float3 color = (s.albedo * (1.0 - s.metallic) * diffuse + f0 * specular) + s.emissive * PREVIEW_EMISSIVE_SCALE;
+		set_color(float4(1.0 - exp(-color), 1.0));
 	}
 ]]
 local frame = {world = Matrix44()}

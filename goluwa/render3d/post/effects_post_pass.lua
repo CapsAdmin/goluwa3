@@ -15,7 +15,7 @@ local passes = {
 		OnDraw = function(self, cmd)
 			translucent_extras.DrawPost(cmd)
 		end,
-		Fragment = {Shader = "void main() { set_color(vec4(0.0)); }"},
+		Fragment = {Shader = "void main() { set_color(float4(0.0)); }"},
 	},
 }
 
@@ -50,10 +50,10 @@ table.insert(
 		Shader = [[
 				void main() {
 				if (!pass_init()) return;
-					ivec2 pixel = pass_pixel;
-					vec4 scene = texelFetch(TEXTURE(effects_post_data.source_tex), pixel, 0);
-					vec4 layer = textureLod(TEXTURE(effects_post_data.layer_tex), pass_coord / vec2(textureSize(TEXTURE(effects_post_data.source_tex), 0)), 0.0);
-					set_color(vec4(scene.rgb * (1.0 - min(layer.a, 1.0)) + layer.rgb, scene.a));
+					int2 pixel = pass_pixel;
+					float4 scene = texelFetch(TEXTURE(effects_post_data.source_tex), pixel, 0);
+					float4 layer = textureLod(TEXTURE(effects_post_data.layer_tex), pass_coord / float2(textureSize(TEXTURE(effects_post_data.source_tex), 0)), 0.0);
+					set_color(float4(scene.rgb * (1.0 - min(layer.a, 1.0)) + layer.rgb, scene.a));
 				}
 			]],
 	}

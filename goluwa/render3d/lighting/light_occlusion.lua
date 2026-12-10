@@ -273,27 +273,27 @@ local function build_trace_pipeline()
 			static const int LIGHT_OCCL_SUBS = ]] .. subs:Get() .. [[;
 
 			void main() {
-				ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+				int2 p = int2(gl_GlobalInvocationID.xy);
 				int slot = oct_data.slot_at_z[gl_GlobalInvocationID.z];
-				vec4 light = oct_data.trace_positions[gl_GlobalInvocationID.z];
+				float4 light = oct_data.trace_positions[gl_GlobalInvocationID.z];
 				int size = oct_data.oct_size;
 
 				if (p.x >= size || p.y >= size) return;
 
-				vec2 moments = vec2(0.0);
-				vec2 uv0 = vec2(p) / float(size);
-				vec2 uv_step = vec2(1.0) / (float(size) * float(LIGHT_OCCL_SUBS));
+				float2 moments = float2(0.0);
+				float2 uv0 = float2(p) / float(size);
+				float2 uv_step = float2(1.0) / (float(size) * float(LIGHT_OCCL_SUBS));
 				scene_trace_hit hit;
 
 				for (int sy = 0; sy < LIGHT_OCCL_SUBS; sy++) {
 					for (int sx = 0; sx < LIGHT_OCCL_SUBS; sx++) {
-						vec3 dir = oct_decode((uv0 + (vec2(sx, sy) + 0.5) * uv_step) * 2.0 - 1.0);
+						float3 dir = oct_decode((uv0 + (float2(sx, sy) + 0.5) * uv_step) * 2.0 - 1.0);
 						float dist = scene_trace(light.xyz, dir, LIGHT_OCCL_T_MIN, light.w, hit) ? hit.distance : light.w;
-						moments += vec2(dist, dist * dist);
+						moments += float2(dist, dist * dist);
 					}
 				}
 
-				imageStore(light_oct_map, ivec3(p, slot), vec4(moments / float(LIGHT_OCCL_SUBS * LIGHT_OCCL_SUBS), 0.0, 0.0));
+				imageStore(light_oct_map, int3(p, slot), float4(moments / float(LIGHT_OCCL_SUBS * LIGHT_OCCL_SUBS), 0.0, 0.0));
 			}
 		]]
 			),
@@ -336,24 +336,24 @@ local function build_blur_pipeline(horizontal)
 			static const bool HORIZONTAL = ]] .. tostring(horizontal) .. [[;
 			static const float SIGMA = ]] .. string.format("%.4f", math.max(blur:Get(), 0.5) * 0.5 + 0.25) .. [[;
 
-			ivec2 oct_wrap(ivec2 p, int n) {
+			int2 oct_wrap(int2 p, int n) {
 				if (p.x < 0) {
-					p = ivec2(-p.x - 1, n - 1 - p.y);
+					p = int2(-p.x - 1, n - 1 - p.y);
 				} else if (p.x >= n) {
-					p = ivec2(2 * n - 1 - p.x, n - 1 - p.y);
+					p = int2(2 * n - 1 - p.x, n - 1 - p.y);
 				}
 
 				if (p.y < 0) {
-					p = ivec2(n - 1 - p.x, -p.y - 1);
+					p = int2(n - 1 - p.x, -p.y - 1);
 				} else if (p.y >= n) {
-					p = ivec2(n - 1 - p.x, 2 * n - 1 - p.y);
+					p = int2(n - 1 - p.x, 2 * n - 1 - p.y);
 				}
 
 				return p;
 			}
 
 			void main() {
-				ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+				int2 p = int2(gl_GlobalInvocationID.xy);
 				int n = blur_data.oct_size;
 
 				if (p.x >= n || p.y >= n) return;
@@ -362,17 +362,17 @@ local function build_blur_pipeline(horizontal)
 				int slot = blur_data.slot_at_z[z];
 				int src_layer = HORIZONTAL ? slot : z;
 				int dst_layer = HORIZONTAL ? z : slot;
-				ivec2 axis = HORIZONTAL ? ivec2(1, 0) : ivec2(0, 1);
-				vec2 sum = vec2(0.0);
+				int2 axis = HORIZONTAL ? int2(1, 0) : int2(0, 1);
+				float2 sum = float2(0.0);
 				float weight_sum = 0.0;
 
 				for (int i = -blur_data.radius; i <= blur_data.radius; i++) {
 					float w = exp(-float(i * i) / (2.0 * SIGMA * SIGMA));
-					sum += imageLoad(blur_src, ivec3(oct_wrap(p + axis * i, n), src_layer)).rg * w;
+					sum += imageLoad(blur_src, int3(oct_wrap(p + axis * i, n), src_layer)).rg * w;
 					weight_sum += w;
 				}
 
-				imageStore(blur_dst, ivec3(p, dst_layer), vec4(sum / weight_sum, 0.0, 0.0));
+				imageStore(blur_dst, int3(p, dst_layer), float4(sum / weight_sum, 0.0, 0.0));
 			}
 		]],
 	}
@@ -392,7 +392,7 @@ local function build_mip_pipeline(levels)
 			Type = "image2DArray",
 		}
 		stores[#stores + 1] = (
-			"if (level == %d) imageStore(mip_%d, ivec3(p, slot), vec4(sum, 0.0, 0.0));"
+			"if (level == %d) imageStore(mip_%d, int3(p, slot), float4(sum, 0.0, 0.0));"
 		):format(level, level)
 	end
 
@@ -422,16 +422,16 @@ local function build_mip_pipeline(levels)
 				int level = int(gl_GlobalInvocationID.z) / mip_data.slot_count + 1;
 				int slot = mip_data.slot_at_z[int(gl_GlobalInvocationID.z) % mip_data.slot_count];
 				int size = imageSize(mip_src).x >> level;
-				ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+				int2 p = int2(gl_GlobalInvocationID.xy);
 
 				if (p.x >= size || p.y >= size) return;
 
 				int span = 1 << level;
-				vec2 sum = vec2(0.0);
+				float2 sum = float2(0.0);
 
 				for (int y = 0; y < span; y++) {
 					for (int x = 0; x < span; x++) {
-						sum += imageLoad(mip_src, ivec3(p * span + ivec2(x, y), slot)).rg;
+						sum += imageLoad(mip_src, int3(p * span + int2(x, y), slot)).rg;
 					}
 				}
 
@@ -924,11 +924,11 @@ do
 	for k = 0, SAMPLING_TAPS - 1 do
 		local angle = k * 2.39996323
 		local radius = math.sqrt((k + 0.5) / SAMPLING_TAPS)
-		offsets[k + 1] = string.format("vec2(%.9f, %.9f)", math.cos(angle) * radius, math.sin(angle) * radius)
+		offsets[k + 1] = string.format("float2(%.9f, %.9f)", math.cos(angle) * radius, math.sin(angle) * radius)
 	end
 
 	sampling_tap_offsets_glsl = string.format(
-		"static const vec2 LIGHT_OCCL_TAP_OFFSETS[%d] = vec2[%d](%s);\n",
+		"static const float2 LIGHT_OCCL_TAP_OFFSETS[%d] = float2[%d](%s);\n",
 		SAMPLING_TAPS,
 		SAMPLING_TAPS,
 		table.concat(offsets, ", ")
@@ -943,7 +943,7 @@ function light_occlusion.GetSamplingGLSL(data_block)
 
 		]] .. glsl_common.GetOctahedralGLSL() .. [[
 
-		float light_oct_chebyshev(vec2 moments, float dist, float bleed) {
+		float light_oct_chebyshev(float2 moments, float dist, float bleed) {
 			if (moments.x <= 0.0) return 1.0;
 
 			float bias = ]] .. data_block .. [[.bvh_oct_bias;
@@ -956,17 +956,17 @@ function light_occlusion.GetSamplingGLSL(data_block)
 			return clamp((variance / (variance + d * d) - bleed) / (1.0 - bleed), 0.0, 1.0);
 		}
 
-		vec2 light_oct_wrap(vec2 uv) {
-			if (uv.x < 0.0) uv = vec2(-uv.x, 1.0 - uv.y);
-			else if (uv.x > 1.0) uv = vec2(2.0 - uv.x, 1.0 - uv.y);
+		float2 light_oct_wrap(float2 uv) {
+			if (uv.x < 0.0) uv = float2(-uv.x, 1.0 - uv.y);
+			else if (uv.x > 1.0) uv = float2(2.0 - uv.x, 1.0 - uv.y);
 
-			if (uv.y < 0.0) uv = vec2(1.0 - uv.x, -uv.y);
-			else if (uv.y > 1.0) uv = vec2(1.0 - uv.x, 2.0 - uv.y);
+			if (uv.y < 0.0) uv = float2(1.0 - uv.x, -uv.y);
+			else if (uv.y > 1.0) uv = float2(1.0 - uv.x, 2.0 - uv.y);
 
 			return uv;
 		}
 
-		float light_oct_receiver_depth(vec2 uv, vec3 to_pos, vec3 normal, float dist) {
+		float light_oct_receiver_depth(float2 uv, float3 to_pos, float3 normal, float dist) {
 			float facing = dot(normal, oct_decode(uv * 2.0 - 1.0));
 
 			if (facing > -0.05) return dist;
@@ -974,14 +974,14 @@ function light_occlusion.GetSamplingGLSL(data_block)
 			return min(dot(normal, to_pos) / facing, dist * 4.0);
 		}
 
-		float light_oct_shadow_factor(int slot, vec3 light_pos, float range, vec3 world_pos, float source_radius, vec3 normal) {
+		float light_oct_shadow_factor(int slot, float3 light_pos, float range, float3 world_pos, float source_radius, float3 normal) {
 			if (slot < 0) return 1.0;
-			vec3 to_pos = world_pos - light_pos;
+			float3 to_pos = world_pos - light_pos;
 			float dist = length(to_pos);
 
 			if (dist >= range) return 1.0;
 
-			vec3 uv = vec3(oct_encode(to_pos / max(dist, 1e-5)) * 0.5 + 0.5, float(slot));
+			float3 uv = float3(oct_encode(to_pos / max(dist, 1e-5)) * 0.5 + 0.5, float(slot));
 			float bleed = ]] .. data_block .. [[.bvh_oct_bleed_reduction;
 
 			if (source_radius <= 0.0 || dist <= source_radius || ]] .. data_block .. [[.bvh_oct_soft == 0) return light_oct_chebyshev(textureLod(light_oct_map, uv, 0.0).rg, dist, bleed);
@@ -996,10 +996,10 @@ function light_occlusion.GetSamplingGLSL(data_block)
 
 			if (sharp <= 0.01 && coarse <= 0.01) return 0.0;
 
-			vec3 center_dir = oct_decode(uv.xy * 2.0 - 1.0);
-			vec2 step = vec2(clamp(uv.x + 1.0 / map_size, 0.0, 1.0) - uv.x, clamp(uv.y + 1.0 / map_size, 0.0, 1.0) - uv.y);
-			step = mix(-vec2(1.0 / map_size), step, greaterThan(abs(step), vec2(0.5 / map_size)));
-			float angle_per_uv = 0.5 * (acos(clamp(dot(center_dir, oct_decode(vec2(uv.x + step.x, uv.y) * 2.0 - 1.0)), -1.0, 1.0)) / abs(step.x) + acos(clamp(dot(center_dir, oct_decode(vec2(uv.x, uv.y + step.y) * 2.0 - 1.0)), -1.0, 1.0)) / abs(step.y));
+			float3 center_dir = oct_decode(uv.xy * 2.0 - 1.0);
+			float2 step = float2(clamp(uv.x + 1.0 / map_size, 0.0, 1.0) - uv.x, clamp(uv.y + 1.0 / map_size, 0.0, 1.0) - uv.y);
+			step = select((abs(step) > float2(0.5 / map_size)), step, -float2(1.0 / map_size));
+			float angle_per_uv = 0.5 * (acos(clamp(dot(center_dir, oct_decode(float2(uv.x + step.x, uv.y) * 2.0 - 1.0)), -1.0, 1.0)) / abs(step.x) + acos(clamp(dot(center_dir, oct_decode(float2(uv.x, uv.y + step.y) * 2.0 - 1.0)), -1.0, 1.0)) / abs(step.y));
 			float texel_angle = angle_per_uv / map_size;
 			float tap_spread = 2.0 / sqrt(float(LIGHT_OCCL_TAPS));
 			float search_lod = clamp(log2(search * tap_spread / texel_angle) - 3.0, 0.0, max_lod);
@@ -1007,8 +1007,8 @@ function light_occlusion.GetSamplingGLSL(data_block)
 			float blocker_count = 0.0;
 
 			for (int k = 0; k < LIGHT_OCCL_TAPS; k++) {
-				vec2 tap = light_oct_wrap(uv.xy + LIGHT_OCCL_TAP_OFFSETS[k] * search / angle_per_uv);
-				float mean = textureLod(light_oct_map, vec3(tap, uv.z), search_lod).r;
+				float2 tap = light_oct_wrap(uv.xy + LIGHT_OCCL_TAP_OFFSETS[k] * search / angle_per_uv);
+				float mean = textureLod(light_oct_map, float3(tap, uv.z), search_lod).r;
 
 				if (mean > 0.0 && mean * (1.0 + ]] .. data_block .. [[.bvh_oct_bias) < light_oct_receiver_depth(tap, to_pos, normal, dist)) {
 					blocker_sum += 1.0 / max(mean, 0.05);
@@ -1024,8 +1024,8 @@ function light_occlusion.GetSamplingGLSL(data_block)
 			float visibility = 0.0;
 
 			for (int k = 0; k < LIGHT_OCCL_TAPS; k++) {
-				vec2 tap = light_oct_wrap(uv.xy + LIGHT_OCCL_TAP_OFFSETS[k] * penumbra / angle_per_uv);
-				visibility += light_oct_chebyshev(textureLod(light_oct_map, vec3(tap, uv.z), lod).rg, light_oct_receiver_depth(tap, to_pos, normal, dist), tap_bleed);
+				float2 tap = light_oct_wrap(uv.xy + LIGHT_OCCL_TAP_OFFSETS[k] * penumbra / angle_per_uv);
+				visibility += light_oct_chebyshev(textureLod(light_oct_map, float3(tap, uv.z), lod).rg, light_oct_receiver_depth(tap, to_pos, normal, dist), tap_bleed);
 			}
 
 			return visibility / float(LIGHT_OCCL_TAPS);

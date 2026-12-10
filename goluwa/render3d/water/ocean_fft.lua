@@ -73,8 +73,8 @@ function ocean_fft.GetGLSL(block, count)
 		return string.format("p / %.6f + %.8f", water.FFT_CASCADES[i].size, HALF_TEXEL)
 	end
 
-	add("vec2 fft_displacement(vec2 p) {")
-	add("\tvec2 d = vec2(0.0);")
+	add("float2 fft_displacement(float2 p) {")
+	add("\tfloat2 d = float2(0.0);")
 
 	for i = 1, count do
 		add(
@@ -88,42 +88,42 @@ function ocean_fft.GetGLSL(block, count)
 	add("\treturn d;")
 	add("}")
 	add("")
-	add("vec2 fft_undisplace(vec2 world_xz, float choppiness) {")
-	add("\tvec2 p = world_xz;")
+	add("float2 fft_undisplace(float2 world_xz, float choppiness) {")
+	add("\tfloat2 p = world_xz;")
 	add("\tfor (int i = 0; i < 4; i++) p = world_xz - choppiness * fft_displacement(p);")
 	add("\treturn p;")
 	add("}")
 	add("")
 	add(
-		"void fft_surface(vec2 p, float choppiness, out float height, out vec3 normal, out float jacobian) {"
+		"void fft_surface(float2 p, float choppiness, out float height, out float3 normal, out float jacobian) {"
 	)
 	add("\theight = 0.0;")
-	add("\tvec2 slope = vec2(0.0);")
-	add("\tvec3 folds = vec3(0.0);")
+	add("\tfloat2 slope = float2(0.0);")
+	add("\tfloat3 folds = float3(0.0);")
 
 	for i = 1, count do
 		add("\t{")
 		add(
-			"\t\tvec4 a = textureLod(TEXTURE(%s.fft_tex[%d]), %s, 0.0);",
+			"\t\tfloat4 a = textureLod(TEXTURE(%s.fft_tex[%d]), %s, 0.0);",
 			block,
 			(i - 1) * 2,
 			uv(i)
 		)
 		add(
-			"\t\tvec4 b = textureLod(TEXTURE(%s.fft_tex[%d]), %s, 0.0);",
+			"\t\tfloat4 b = textureLod(TEXTURE(%s.fft_tex[%d]), %s, 0.0);",
 			block,
 			(i - 1) * 2 + 1,
 			uv(i)
 		)
 		add("\t\theight += a.y;")
 		add("\t\tslope += b.xy;")
-		add("\t\tfolds += vec3(b.zw, a.w);")
+		add("\t\tfolds += float3(b.zw, a.w);")
 		add("\t}")
 	end
 
 	add("\tfolds *= choppiness;")
-	add("\tvec3 tangent_x = vec3(1.0 + folds.x, slope.x, folds.z);")
-	add("\tvec3 tangent_z = vec3(folds.z, slope.y, 1.0 + folds.y);")
+	add("\tfloat3 tangent_x = float3(1.0 + folds.x, slope.x, folds.z);")
+	add("\tfloat3 tangent_z = float3(folds.z, slope.y, 1.0 + folds.y);")
 	add("\tnormal = normalize(cross(tangent_z, tangent_x));")
 	add("\tjacobian = (1.0 + folds.x) * (1.0 + folds.y) - folds.z * folds.z;")
 	add("}")

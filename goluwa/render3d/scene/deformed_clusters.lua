@@ -335,7 +335,7 @@ local function get_gather_pipeline()
 
 					if (i >= uint(compute.count)) return;
 
-					vec3 position = gather_source_position(GatherSource(compute.source), GatherRemap(compute.remap).r[i]);
+					float3 position = gather_source_position(GatherSource(compute.source), GatherRemap(compute.remap).r[i]);
 					GatherDestination destination = GatherDestination(compute.destination);
 					destination.v[i * 3u] = position.x;
 					destination.v[i * 3u + 1u] = position.y;
@@ -616,10 +616,10 @@ local function get_args_pipeline(pool_glsl)
 				};
 				struct BendPools_t { bend_pool p[]; }; typealias BendPools = Ptr<BendPools_t>;
 				struct BendSlots_t { bend_slot s[]; }; typealias BendSlots = Ptr<BendSlots_t>;
-				struct ClusterTable_t { uvec4 c[]; }; typealias ClusterTable = Ptr<ClusterTable_t>;
+				struct ClusterTable_t { uint4 c[]; }; typealias ClusterTable = Ptr<ClusterTable_t>;
 				struct TemplateArray_t { uint64_t a[]; }; typealias TemplateArray = Ptr<TemplateArray_t>;
 				struct ArgsArray_t { cluster_instantiate_args a[]; }; typealias ArgsArray = Ptr<ArgsArray_t>;
-				struct InfoArray_t { uvec4 i[]; }; typealias InfoArray = Ptr<InfoArray_t>;
+				struct InfoArray_t { uint4 i[]; }; typealias InfoArray = Ptr<InfoArray_t>;
 				struct AddressArray_t { uint64_t a[]; }; typealias AddressArray = Ptr<AddressArray_t>;
 				struct CountArray_t { uint c[]; }; typealias CountArray = Ptr<CountArray_t>;
 				struct BendJob {
@@ -667,7 +667,7 @@ local function get_args_pipeline(pool_glsl)
 
 					if (cluster == 0u) {
 						uint b = job.copy_start + copy;
-						InfoArray(compute.infos).i[b] = uvec4(pool.cluster_count, 8u, unpackUint2x32(compute.clas_addresses + uint64_t(t * 8u)));
+						InfoArray(compute.infos).i[b] = uint4(pool.cluster_count, 8u, unpackUint2x32(compute.clas_addresses + uint64_t(t * 8u)));
 						AddressArray(compute.destinations).a[b] = slot.blas + uint64_t(compute.ring) * uint64_t(pool.blas_stride);
 					}
 				}

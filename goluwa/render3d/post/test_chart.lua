@@ -132,7 +132,7 @@ local function vec3_list(colors)
 	local parts = {}
 
 	for i, color in ipairs(colors) do
-		parts[i] = string.format("vec3(%.9f, %.9f, %.9f)", color[1], color[2], color[3])
+		parts[i] = string.format("float3(%.9f, %.9f, %.9f)", color[1], color[2], color[3])
 	end
 
 	return table.concat(parts, ", ")
@@ -145,15 +145,15 @@ function test_chart.GetGLSL()
 		blocks[#blocks + 1] = string.format(
 			[[
 		{
-			vec2 area = (uv - vec2(%.9f, %.9f)) / vec2(%.9f, %.9f);
+			float2 area = (uv - float2(%.9f, %.9f)) / float2(%.9f, %.9f);
 
-			if (all(greaterThanEqual(area, vec2(0.0))) && all(lessThan(area, vec2(1.0)))) {
-				vec3 palette[%d] = vec3[%d](%s);
-				vec2 cell = area * vec2(%d.0, %d.0);
-				vec2 inside = fract(cell);
-				ivec2 index = ivec2(floor(cell));
+			if (all((area >= float2(0.0))) && all((area < float2(1.0)))) {
+				float3 palette[%d] = float3[%d](%s);
+				float2 cell = area * float2(%d.0, %d.0);
+				float2 inside = frac(cell);
+				int2 index = int2(floor(cell));
 
-				if (all(greaterThan(inside, vec2(%.9f))) && all(lessThan(inside, vec2(%.9f)))) color = palette[index.y * %d + index.x];
+				if (all((inside > float2(%.9f))) && all((inside < float2(%.9f)))) color = palette[index.y * %d + index.x];
 			}
 		}]],
 			region.x,
@@ -173,8 +173,8 @@ function test_chart.GetGLSL()
 
 	return string.format(
 		[[
-	vec3 test_chart(vec2 uv) {
-		vec3 color = vec3(%.9f);
+	float3 test_chart(float2 uv) {
+		float3 color = float3(%.9f);
 %s
 		return color;
 	}

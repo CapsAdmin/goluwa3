@@ -115,9 +115,9 @@ local function get_vignette()
 		},
 	}
 	vignette:Shade[[
-		vec2 p = uv * 2.0 - 1.0;
-		float v = smoothstep(0.7, 1.45, length(p * vec2(1.0, 1.15)));
-		return vec4(vec3(v), v);
+		float2 p = uv * 2.0 - 1.0;
+		float v = smoothstep(0.7, 1.45, length(p * float2(1.0, 1.15)));
+		return float4(float3(v), v);
 	]]
 	return vignette
 end

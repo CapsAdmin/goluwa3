@@ -259,108 +259,108 @@ do
 			static const float BEATEN_ROUGHNESS = %f;
 			static const float BEATEN_RATE = %f;
 
-			vec3 rain_hash(vec3 p) {
-				p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+			float3 rain_hash(float3 p) {
+				p = frac(p * float3(0.1031, 0.1030, 0.0973));
 				p += dot(p, p.yxz + 33.33);
-				return fract((p.xxy + p.yxx) * p.zyx);
+				return frac((p.xxy + p.yxx) * p.zyx);
 			}
 
-			vec4 rain_noise(vec3 x) {
-				vec3 i = floor(x);
-				vec3 f = fract(x);
-				vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-				vec3 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-				vec3 ga = rain_hash(i) * 2.0 - 1.0;
-				vec3 gb = rain_hash(i + vec3(1.0, 0.0, 0.0)) * 2.0 - 1.0;
-				vec3 gc = rain_hash(i + vec3(0.0, 1.0, 0.0)) * 2.0 - 1.0;
-				vec3 gd = rain_hash(i + vec3(1.0, 1.0, 0.0)) * 2.0 - 1.0;
-				vec3 ge = rain_hash(i + vec3(0.0, 0.0, 1.0)) * 2.0 - 1.0;
-				vec3 gf = rain_hash(i + vec3(1.0, 0.0, 1.0)) * 2.0 - 1.0;
-				vec3 gg = rain_hash(i + vec3(0.0, 1.0, 1.0)) * 2.0 - 1.0;
-				vec3 gh = rain_hash(i + vec3(1.0, 1.0, 1.0)) * 2.0 - 1.0;
+			float4 rain_noise(float3 x) {
+				float3 i = floor(x);
+				float3 f = frac(x);
+				float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+				float3 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+				float3 ga = rain_hash(i) * 2.0 - 1.0;
+				float3 gb = rain_hash(i + float3(1.0, 0.0, 0.0)) * 2.0 - 1.0;
+				float3 gc = rain_hash(i + float3(0.0, 1.0, 0.0)) * 2.0 - 1.0;
+				float3 gd = rain_hash(i + float3(1.0, 1.0, 0.0)) * 2.0 - 1.0;
+				float3 ge = rain_hash(i + float3(0.0, 0.0, 1.0)) * 2.0 - 1.0;
+				float3 gf = rain_hash(i + float3(1.0, 0.0, 1.0)) * 2.0 - 1.0;
+				float3 gg = rain_hash(i + float3(0.0, 1.0, 1.0)) * 2.0 - 1.0;
+				float3 gh = rain_hash(i + float3(1.0, 1.0, 1.0)) * 2.0 - 1.0;
 				float va = dot(ga, f);
-				float vb = dot(gb, f - vec3(1.0, 0.0, 0.0));
-				float vc = dot(gc, f - vec3(0.0, 1.0, 0.0));
-				float vd = dot(gd, f - vec3(1.0, 1.0, 0.0));
-				float ve = dot(ge, f - vec3(0.0, 0.0, 1.0));
-				float vf = dot(gf, f - vec3(1.0, 0.0, 1.0));
-				float vg = dot(gg, f - vec3(0.0, 1.0, 1.0));
-				float vh = dot(gh, f - vec3(1.0, 1.0, 1.0));
-				return vec4(
+				float vb = dot(gb, f - float3(1.0, 0.0, 0.0));
+				float vc = dot(gc, f - float3(0.0, 1.0, 0.0));
+				float vd = dot(gd, f - float3(1.0, 1.0, 0.0));
+				float ve = dot(ge, f - float3(0.0, 0.0, 1.0));
+				float vf = dot(gf, f - float3(1.0, 0.0, 1.0));
+				float vg = dot(gg, f - float3(0.0, 1.0, 1.0));
+				float vh = dot(gh, f - float3(1.0, 1.0, 1.0));
+				return float4(
 					va + u.x * (vb - va) + u.y * (vc - va) + u.z * (ve - va) + u.x * u.y * (va - vb - vc + vd) + u.y * u.z * (va - vc - ve + vg) + u.z * u.x * (va - vb - ve + vf) + (-va + vb + vc - vd + ve - vf - vg + vh) * u.x * u.y * u.z,
 					ga + u.x * (gb - ga) + u.y * (gc - ga) + u.z * (ge - ga) + u.x * u.y * (ga - gb - gc + gd) + u.y * u.z * (ga - gc - ge + gg) + u.z * u.x * (ga - gb - ge + gf) + (-ga + gb + gc - gd + ge - gf - gg + gh) * u.x * u.y * u.z +
-					du * (vec3(vb, vc, ve) - va + u.yzx * vec3(va - vb - vc + vd, va - vc - ve + vg, va - vb - ve + vf) + u.zxy * vec3(va - vb - ve + vf, va - vb - vc + vd, va - vc - ve + vg) + u.yzx * u.zxy * (-va + vb + vc - vd + ve - vf - vg + vh))
+					du * (float3(vb, vc, ve) - va + u.yzx * float3(va - vb - vc + vd, va - vc - ve + vg, va - vb - ve + vf) + u.zxy * float3(va - vb - ve + vf, va - vb - vc + vd, va - vc - ve + vg) + u.yzx * u.zxy * (-va + vb + vc - vd + ve - vf - vg + vh))
 				);
 			}
 
-			vec3 get_rain_agitation_slope(vec3 p, vec3 N, vec3 drift) {
-				vec3 scale = vec3(1.0, AGITATION_STREAK, 1.0) / AGITATION_SIZE;
-				vec3 gradient = vec3(0.0);
+			float3 get_rain_agitation_slope(float3 p, float3 N, float3 drift) {
+				float3 scale = float3(1.0, AGITATION_STREAK, 1.0) / AGITATION_SIZE;
+				float3 gradient = float3(0.0);
 				float weight_sum = 0.0;
 
 				for (int copy = 0; copy < 2; copy++) {
-					float cycle = fract(BLOCK.rain_time / FLOW_PERIOD + float(copy) * 0.5);
+					float cycle = frac(BLOCK.rain_time / FLOW_PERIOD + float(copy) * 0.5);
 					float weight = 1.0 - abs(cycle * 2.0 - 1.0);
 					float t = cycle * FLOW_PERIOD;
-					vec3 moved = p - drift * t - N * (AGITATION_SPEED * AGITATION_SIZE * t);
-					vec3 q = moved * scale + vec3(float(copy) * 31.7 + floor(BLOCK.rain_time / FLOW_PERIOD + float(copy) * 0.5) * 7.3);
+					float3 moved = p - drift * t - N * (AGITATION_SPEED * AGITATION_SIZE * t);
+					float3 q = moved * scale + float3(float(copy) * 31.7 + floor(BLOCK.rain_time / FLOW_PERIOD + float(copy) * 0.5) * 7.3);
 					gradient += (rain_noise(q).yzw + 0.6 * rain_noise(q * 2.3 + 17.1).yzw) * weight;
 					weight_sum += weight * weight;
 				}
 
-				return gradient * inversesqrt(max(weight_sum, 1e-4)) * vec3(1.0, AGITATION_STREAK, 1.0) * BLOCK.rain_agitation;
+				return gradient * rsqrt(max(weight_sum, 1e-4)) * float3(1.0, AGITATION_STREAK, 1.0) * BLOCK.rain_agitation;
 			}
 
 			// the share of the rain rate falling at a point on the ground: under the clouds that rain, moved in sheets and
 			// streaks by the wind (rain_motion, the same as the rain in the air)
-			float get_rain_surface_rate(vec3 world_pos) {
-				vec3 point = vec3(world_pos.x * METERS_TO_UNITS, RAIN_SURFACE_GROUND + world_pos.y * METERS_TO_UNITS, world_pos.z * METERS_TO_UNITS);
+			float get_rain_surface_rate(float3 world_pos) {
+				float3 point = float3(world_pos.x * METERS_TO_UNITS, RAIN_SURFACE_GROUND + world_pos.y * METERS_TO_UNITS, world_pos.z * METERS_TO_UNITS);
 				return surface_rain_column(point).x * surface_rain_motion(point);
 			}
 
 			// the slope of the rings a splash leaves and in z its foam: the crown of droplets and the bubble
 			// on running water a splash drifts with it, so the cells are searched around where splashes halfway through
 			// their life came from
-			vec3 get_rain_splash(vec2 p, float chance, vec2 velocity) {
-				vec2 slope = vec2(0.0);
+			float3 get_rain_splash(float2 p, float chance, float2 velocity) {
+				float2 slope = float2(0.0);
 				float foam = 0.0;
 
 				for (int layer = 0; layer < SPLASH_LAYERS; layer++) {
-					vec2 q = p / SPLASH_CELL + vec2(float(layer) * 0.37, float(layer) * 0.71);
-					vec2 cell = floor(q - velocity * (0.5 * SPLASH_LIFETIME / SPLASH_CELL));
+					float2 q = p / SPLASH_CELL + float2(float(layer) * 0.37, float(layer) * 0.71);
+					float2 cell = floor(q - velocity * (0.5 * SPLASH_LIFETIME / SPLASH_CELL));
 
 					for (int y = -1; y <= 1; y++) {
 						for (int x = -1; x <= 1; x++) {
-							vec2 c = cell + vec2(x, y);
-							float t = BLOCK.rain_time / SPLASH_LIFETIME + rain_hash(vec3(c, float(layer))).x;
-							vec3 drop = rain_hash(vec3(c + floor(t) * 17.13, float(layer) + 7.0));
+							float2 c = cell + float2(x, y);
+							float t = BLOCK.rain_time / SPLASH_LIFETIME + rain_hash(float3(c, float(layer))).x;
+							float3 drop = rain_hash(float3(c + floor(t) * 17.13, float(layer) + 7.0));
 
 							if (drop.z >= chance) continue;
 
-							float age = fract(t);
-							vec2 delta = (q - c - drop.xy) * SPLASH_CELL - velocity * (age * SPLASH_LIFETIME);
+							float age = frac(t);
+							float2 delta = (q - c - drop.xy) * SPLASH_CELL - velocity * (age * SPLASH_LIFETIME);
 							float d = length(delta);
 
 							if (d < 1e-5) continue;
 
 							// drops differ in size, hit at a slant and break the water unevenly: each splash gets its own
 							// size and a wobble of its rings around it, and its crown throws a few separate droplets
-							vec3 shape = rain_hash(vec3(c + floor(t) * 5.71, float(layer) + 13.0));
+							float3 shape = rain_hash(float3(c + floor(t) * 5.71, float(layer) + 13.0));
 							float size = 0.5 + shape.x;
-							float angle = atan(delta.y, delta.x);
+							float angle = atan2(delta.y, delta.x);
 							float wobble = 1.0 + 0.18 * sin(3.0 * angle + shape.y * 6.2832) + 0.1 * sin(5.0 * angle + shape.z * 6.2832);
 							float ring = d / (wobble * size);
 							// the crown breaks into a few clumps of droplets and the bubbles have ragged edges: noise over the
 							// splash, never a regular pattern
-							vec2 local = delta / size;
-							float clumps = smoothstep(0.15, 0.45, rain_noise(vec3(local * 90.0, shape.z * 53.0)).x);
+							float2 local = delta / size;
+							float clumps = smoothstep(0.15, 0.45, rain_noise(float3(local * 90.0, shape.z * 53.0)).x);
 							float crown = (ring - min(age / CROWN_SHARE, 1.0) * CROWN_RADIUS) / (SPLASH_WIDTH * 0.6);
 							foam = max(foam, max(1.0 - abs(crown), 0.0) * clumps * (1.0 - smoothstep(0.3 * CROWN_SHARE, CROWN_SHARE, age)));
 
-							if (fract(drop.z * 13.7) < 0.3) {
-								float pick = fract(drop.z * 7.31);
+							if (frac(drop.z * 13.7) < 0.3) {
+								float pick = frac(drop.z * 7.31);
 								float bubble = BUBBLE_RADIUS * size * (0.3 + 1.4 * pick * pick * pick);
-								float ragged = d * (1.0 + 0.35 * rain_noise(vec3(delta / bubble * 1.5, shape.y * 29.0)).x);
+								float ragged = d * (1.0 + 0.35 * rain_noise(float3(delta / bubble * 1.5, shape.y * 29.0)).x);
 								foam = max(foam, (1.0 - smoothstep(0.6 * bubble, bubble, ragged)) * (1.0 - age) * (0.5 + 0.5 * shape.x));
 							}
 
@@ -376,7 +376,7 @@ do
 					}
 				}
 
-				return vec3(slope, foam);
+				return float3(slope, foam);
 			}
 
 			// runoff running over a surface: low waves across the flow, carried at its speed. two copies of the pattern, each
@@ -384,44 +384,44 @@ do
 			// stretch it. the noise stays in world space; only the slope along the flow is kept, which turns it into waves
 			// across it. in rain the water also carries the bubbles drops beat into it, flecks gathered in patches; foam is
 			// how much of the surface they cover where resolved is 1 and their mean elsewhere
-			vec3 get_runoff_ripple_slope(vec3 p, vec2 velocity, float bubbles, float resolved, out float foam) {
-				vec2 along = velocity / length(velocity);
+			float3 get_runoff_ripple_slope(float3 p, float2 velocity, float bubbles, float resolved, out float foam) {
+				float2 along = velocity / length(velocity);
 				float gradient = 0.0;
 				float weight_sum = 0.0;
 				foam = 0.0;
 
 				for (int copy = 0; copy < 2; copy++) {
-					float cycle = fract(BLOCK.rain_time / RUNOFF_RIPPLE_PERIOD + float(copy) * 0.5);
+					float cycle = frac(BLOCK.rain_time / RUNOFF_RIPPLE_PERIOD + float(copy) * 0.5);
 					float weight = 1.0 - abs(cycle * 2.0 - 1.0);
-					vec2 moved = p.xz - velocity * (cycle * RUNOFF_RIPPLE_PERIOD);
+					float2 moved = p.xz - velocity * (cycle * RUNOFF_RIPPLE_PERIOD);
 					float seed = float(copy) * 31.7 + floor(BLOCK.rain_time / RUNOFF_RIPPLE_PERIOD + float(copy) * 0.5) * 7.3;
-					vec3 q = vec3(moved / RUNOFF_RIPPLE_LENGTH, seed);
-					vec3 n = rain_noise(q).yzw + 0.5 * rain_noise(q * 2.1 + 11.3).yzw;
+					float3 q = float3(moved / RUNOFF_RIPPLE_LENGTH, seed);
+					float3 n = rain_noise(q).yzw + 0.5 * rain_noise(q * 2.1 + 11.3).yzw;
 					gradient += dot(n.xy, along) * weight;
 
 					if (bubbles > 0.0 && resolved > 0.0) {
-						float patches = smoothstep(0.0, 0.2, rain_noise(vec3(moved / RUNOFF_FOAM_PATCH, seed + 5.3)).x);
-						float flecks = smoothstep(0.32 - 0.2 * bubbles, 0.42 - 0.2 * bubbles, rain_noise(vec3(moved / RUNOFF_FOAM_FLECK, seed * 3.1)).x);
+						float patches = smoothstep(0.0, 0.2, rain_noise(float3(moved / RUNOFF_FOAM_PATCH, seed + 5.3)).x);
+						float flecks = smoothstep(0.32 - 0.2 * bubbles, 0.42 - 0.2 * bubbles, rain_noise(float3(moved / RUNOFF_FOAM_FLECK, seed * 3.1)).x);
 						foam += flecks * patches * weight;
 					}
 
 					weight_sum += weight * weight;
 				}
 
-				foam = mix(RUNOFF_FOAM_MEAN * bubbles, foam, resolved);
-				gradient *= inversesqrt(max(weight_sum, 1e-4)) * RUNOFF_RIPPLE_SLOPE;
-				return vec3(along.x, 0.0, along.y) * gradient;
+				foam = lerp(RUNOFF_FOAM_MEAN * bubbles, foam, resolved);
+				gradient *= rsqrt(max(weight_sum, 1e-4)) * RUNOFF_RIPPLE_SLOPE;
+				return float3(along.x, 0.0, along.y) * gradient;
 			}
 
 			// bends and roughens the water coat for falling rain and returns how much of the surface is foam
-			float apply_rain_surface(vec3 world_pos, float footprint, float rain, inout vec3 coat_N, inout float coat_alpha) {
+			float apply_rain_surface(float3 world_pos, float footprint, float rain, inout float3 coat_N, inout float coat_alpha) {
 				if (rain <= 0.0) return 0.0;
 
-				vec3 N = coat_N;
-				vec3 slope = vec3(0.0);
+				float3 N = coat_N;
+				float3 slope = float3(0.0);
 				float spread = 0.0;
 				float foam = 0.0;
-				vec3 water = N.y > 0.5 ? get_runoff_water(world_pos, N) : vec3(0.0);
+				float3 water = N.y > 0.5 ? get_runoff_water(world_pos, N) : float3(0.0);
 				float flowing = get_runoff_flowing(water);
 
 				if (flowing > 0.0) {
@@ -440,7 +440,7 @@ do
 
 					if (resolved > 0.0) {
 						// the film runs downhill, and where the runoff gathers enough water it moves with that
-						vec3 drift = mix((N * N.y - vec3(0.0, 1.0, 0.0)) * FLOW_SPEED, vec3(water.y, 0.0, water.z), flowing);
+						float3 drift = lerp((N * N.y - float3(0.0, 1.0, 0.0)) * FLOW_SPEED, float3(water.y, 0.0, water.z), flowing);
 						slope += get_rain_agitation_slope(world_pos, N, drift - N * dot(drift, N)) * (resolved * agitation);
 					}
 
@@ -455,24 +455,24 @@ do
 						float splash_resolved = 1.0 - smoothstep(SPLASH_WIDTH * 0.3, SPLASH_WIDTH, footprint);
 
 						if (splash_resolved > 0.0) {
-							vec3 splash = get_rain_splash(world_pos.xz, chance, flowing > 0.0 ? water.yz : vec2(0.0));
-							slope += vec3(splash.x, 0.0, splash.y) * (flatness * splash_resolved);
+							float3 splash = get_rain_splash(world_pos.xz, chance, flowing > 0.0 ? water.yz : float2(0.0));
+							slope += float3(splash.x, 0.0, splash.y) * (flatness * splash_resolved);
 							splash_foam = splash.z * splash_resolved;
 						}
 
 						foam = max(foam, (splash_foam + BLOCK.foam_mean * rate * (1.0 - splash_resolved)) * flatness * rain);
 
-						spread = length(vec2(spread, BLOCK.splash_alpha * agitation * flatness * (1.0 - splash_resolved)));
+						spread = length(float2(spread, BLOCK.splash_alpha * agitation * flatness * (1.0 - splash_resolved)));
 					}
 
 					float beaten = BEATEN_ROUGHNESS * (1.0 - exp(-BLOCK.rain_surface_rate * rate / BEATEN_RATE)) * flatness;
-					spread = length(vec2(spread, beaten));
+					spread = length(float2(spread, beaten));
 				}
 
 				slope -= N * dot(slope, N);
 				coat_N = normalize(N - slope * rain);
 				spread *= rain;
-				coat_alpha = mix(min(sqrt(coat_alpha * coat_alpha + spread * spread), 1.0), 1.0, foam);
+				coat_alpha = lerp(min(sqrt(coat_alpha * coat_alpha + spread * spread), 1.0), 1.0, foam);
 				return foam;
 			}
 		]]
@@ -508,7 +508,7 @@ function surface_weather.GetGLSL(block_name)
 		):format(surface_weather.SNOW_FULL_COVER_DEPTH) .. [[;
 		static const float RAIN_POOL_SLOPE = 0.98;
 		// puddles: water stands on ground this flat; the depression field's broad scale (m) and the film over the water
-		static const vec2 PUDDLE_SLOPE = vec2(0.96, 0.995);
+		static const float2 PUDDLE_SLOPE = float2(0.96, 0.995);
 		static const float PUDDLE_SCALE = 4.0;
 		// at full puddles about this much of open flat ground is under water
 		static const float PUDDLE_MOST = 0.7;
@@ -516,14 +516,14 @@ function surface_weather.GetGLSL(block_name)
 		static const float PUDDLE_RIM = 0.12;
 
 		float grime_cover(float amount, float m, float soft);
-		float grime_fbm(vec3 p);
-		vec4 grime_detail(vec3 P, vec3 N);
+		float grime_fbm(float3 p);
+		float4 grime_detail(float3 P, float3 N);
 
 		// how low a point of flat ground lies, 0..1, the lowest filling first: broad undulation no flat surface is free of,
 		// the stains of the grime detail mask for ragged shores and the cavity the grime cache found (w.hollow)
-		float get_puddle_depression(vec3 P, vec3 N, float hollow) {
+		float get_puddle_depression(float3 P, float3 N, float hollow) {
 			// the noise bunches around its middle; stretched so the share under water follows the amount
-			float broad = grime_fbm(vec3(P.x, 0.0, P.z) / PUDDLE_SCALE + 3.3);
+			float broad = grime_fbm(float3(P.x, 0.0, P.z) / PUDDLE_SCALE + 3.3);
 			float shore = grime_detail(P, N).x;
 			return clamp(0.5 + (broad - 0.5) * 3.2 + (shore - 0.5) * 0.25 + hollow * 0.5, 0.0, 1.0);
 		}
@@ -539,20 +539,20 @@ function surface_weather.GetGLSL(block_name)
 
 		// whether the snow volume's mesh of cascade level gives way at p to another cascade's, dithered over the band
 		// where they hand over (the antialiasing blends it)
-		bool snow_volume_handed_over(vec3 p, int level) {
-			vec2 share = sky_columns_share(]] .. block_name .. [[.sky_columns, p, level);
+		bool snow_volume_handed_over(float3 p, int level) {
+			float2 share = sky_columns_share(]] .. block_name .. [[.sky_columns, p, level);
 
-			if (all(greaterThanEqual(share, vec2(1.0)))) return false;
+			if (all((share >= float2(1.0)))) return false;
 
-			vec2 pixel = gl_FragCoord.xy + 5.588238 * float(]] .. block_name .. [[.surface_frame);
-			float dither = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+			float2 pixel = gl_FragCoord.xy + 5.588238 * float(]] .. block_name .. [[.surface_frame);
+			float dither = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
 			return dither >= share.x || dither < 1.0 - share.y;
 		}
 
 		// the share of the falling rain or snow that reaches a point on a surface facing normal: what the sky columns
 		// traced (a soft edge under a shelter, a share less through each piece of vegetation above), and all of it facing
 		// the fall beyond them
-		float get_precipitation_exposure(vec3 world_pos, vec3 normal) {
+		float get_precipitation_exposure(float3 world_pos, float3 normal) {
 			float facing = smoothstep(-0.3, 0.2, dot(normal, ]] .. block_name .. [[.precipitation_direction));
 			float traced;
 
@@ -561,30 +561,30 @@ function surface_weather.GetGLSL(block_name)
 			return facing;
 		}
 
-		vec2 snow_gradient(vec2 cell) {
-			uvec2 v = uvec2(ivec2(cell) + 32768) * uvec2(1664525u, 1013904223u);
+		float2 snow_gradient(float2 cell) {
+			uint2 v = uint2(int2(cell) + 32768) * uint2(1664525u, 1013904223u);
 			v.x += v.y * 1664525u;
 			v.y += v.x * 1664525u;
 			v ^= v >> 16u;
 			v.x += v.y * 1664525u;
 			float angle = float(v.x) * (6.2831853 / 4294967296.0);
-			return vec2(cos(angle), sin(angle));
+			return float2(cos(angle), sin(angle));
 		}
 
-		float snow_noise(vec2 p) {
-			vec2 i = floor(p);
-			vec2 f = fract(p);
-			vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-			return mix(
-				mix(dot(snow_gradient(i), f), dot(snow_gradient(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0)), u.x),
-				mix(dot(snow_gradient(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0)), dot(snow_gradient(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0)), u.x),
+		float snow_noise(float2 p) {
+			float2 i = floor(p);
+			float2 f = frac(p);
+			float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+			return lerp(
+				lerp(dot(snow_gradient(i), f), dot(snow_gradient(i + float2(1.0, 0.0)), f - float2(1.0, 0.0)), u.x),
+				lerp(dot(snow_gradient(i + float2(0.0, 1.0)), f - float2(0.0, 1.0)), dot(snow_gradient(i + float2(1.0, 1.0)), f - float2(1.0, 1.0)), u.x),
 				u.y
 			);
 		}
 
 		// the height is folded in, or the patches would run in streaks straight down steep snow
-		float snow_patches(vec3 world) {
-			vec2 p = world.xz + world.y * vec2(0.7, -0.5);
+		float snow_patches(float3 world) {
+			float2 p = world.xz + world.y * float2(0.7, -0.5);
 			const mat2 ROTATE = mat2(0.8, 0.6, -0.6, 0.8);
 			float n = snow_noise(p * 0.5) * 0.55;
 			p = ROTATE * p;
@@ -595,19 +595,19 @@ function surface_weather.GetGLSL(block_name)
 		}
 
 		// how much snow a point of a cut out card (leaves) could clump (0 to 1): on cards that face up and get snow
-		float snow_leaf_amount(vec3 world_pos, vec3 normal) {
+		float snow_leaf_amount(float3 world_pos, float3 normal) {
 			float snow_depth = ]] .. block_name .. [[.surface_snow_depth;
 
 			if (snow_depth <= 0.0) return 0.0;
 
-			vec3 up_normal = normal.y < 0.0 ? -normal : normal;
+			float3 up_normal = normal.y < 0.0 ? -normal : normal;
 			float exposure = get_precipitation_exposure(world_pos, up_normal);
 			return clamp(snow_depth / ]] .. string.format("%.3f", surface_weather.SNOW_CLUMP_DEPTH) .. [[, 0.0, 1.0) * exposure * smoothstep(0.1, 0.6, up_normal.y);
 		}
 
 		// whether snow clumps over a point of a card that could clump amount there and is as leafy as density around it
 		// (0 to 1): clumps fill the gaps between leaves, never the card's empty corners
-		float snow_leaf_clump(vec3 world_pos, float amount, float density) {
+		float snow_leaf_clump(float3 world_pos, float amount, float density) {
 			float noise = snow_patches(world_pos * 6.0);
 			return smoothstep(noise, noise + 0.05, amount * min(density * 3.0, 1.0) - 0.1);
 		}
@@ -615,12 +615,12 @@ function surface_weather.GetGLSL(block_name)
 		void apply_surface_wetness(inout Surface s, inout SurfaceWeather w, float wet) {
 			if (wet <= w.wet) return;
 
-			float darkest = mix(1.0, 0.2, w.porosity);
-			s.albedo *= mix(1.0, darkest, wet) / mix(1.0, darkest, w.wet);
+			float darkest = lerp(1.0, 0.2, w.porosity);
+			s.albedo *= lerp(1.0, darkest, wet) / lerp(1.0, darkest, w.wet);
 			w.wet = wet;
 			float pooling = smoothstep(RAIN_RUNOFF_SLOPE, RAIN_POOL_SLOPE, s.geometric_N.y);
-			float film_roughness = mix(RAIN_RUNOFF_ROUGHNESS, ]] .. block_name .. [[.rain_clearcoat_roughness, pooling);
-			add_surface_film(w, wet * ]] .. block_name .. [[.rain_clearcoat * mix(RAIN_RUNOFF_FILM, 1.0, pooling), film_roughness * film_roughness);
+			float film_roughness = lerp(RAIN_RUNOFF_ROUGHNESS, ]] .. block_name .. [[.rain_clearcoat_roughness, pooling);
+			add_surface_film(w, wet * ]] .. block_name .. [[.rain_clearcoat * lerp(RAIN_RUNOFF_FILM, 1.0, pooling), film_roughness * film_roughness);
 		}
 
 		float apply_surface_weather(inout Surface s, inout SurfaceWeather w) {
@@ -644,7 +644,7 @@ function surface_weather.GetGLSL(block_name)
 			// how much stands where the wetness allows: a dry place holds no puddles, whatever the amount
 			float puddles = ]] .. block_name .. [[.surface_puddles * min(wetness, 1.0) * exposure * smoothstep(PUDDLE_SLOPE.x, PUDDLE_SLOPE.y, s.geometric_N.y);
 			// the runoff's water where this surface is the ground it ran over: standing deep enough it covers the surface
-			vec3 runoff = s.geometric_N.y > 0.5 ? get_runoff_water(s.world_pos, s.geometric_N) : vec3(0.0);
+			float3 runoff = s.geometric_N.y > 0.5 ? get_runoff_water(s.world_pos, s.geometric_N) : float3(0.0);
 			// scaled by the wetness, so the slider takes the water away as it takes the wetness
 			float running = smoothstep(RUNOFF_FILM.x, RUNOFF_FILM.y, runoff.x) * min(wetness, 1.0);
 			// the waves running over it move against the history the antialiasing keeps
@@ -656,7 +656,7 @@ function surface_weather.GetGLSL(block_name)
 				float rim = max(puddles > 0.0 ? grime_cover(min(puddles * PUDDLE_MOST + PUDDLE_RIM, 1.0), m, 0.15) : 0.0, smoothstep(0.0, RUNOFF_FILM.y, runoff.x));
 				apply_surface_wetness(s, w, max(rim, water));
 				// standing water fills over the surface's own relief and mirrors
-				s.N = normalize(mix(s.N, s.geometric_N, water));
+				s.N = normalize(lerp(s.N, s.geometric_N, water));
 				add_surface_film(w, water, PUDDLE_ROUGHNESS * PUDDLE_ROUGHNESS);
 				w.rain = max(w.rain, water);
 			}
@@ -672,28 +672,28 @@ function surface_weather.GetGLSL(block_name)
 			if (cover <= 0.0) return 0.0;
 
 			float snow_wetness = ]] .. block_name .. [[.surface_snow_wetness;
-			vec3 snow_albedo = vec3(0.9);
+			float3 snow_albedo = float3(0.9);
 			float snow_roughness = 0.75;
-			vec3 snow_normal = s.geometric_N;
+			float3 snow_normal = s.geometric_N;
 
 			if (]] .. block_name .. [[.snow_albedo_tex >= 0) {
 				// the textures are laid from above, so on steep snow (a print's wall, a ridge's side) they would stretch
 				// into streaks: there they fade to their average
-				vec2 uv = vec2(s.world_pos.x, -s.world_pos.z) * ]] .. block_name .. [[.snow_texture_scale;
+				float2 uv = float2(s.world_pos.x, -s.world_pos.z) * ]] .. block_name .. [[.snow_texture_scale;
 				float flat_w = smoothstep(0.35, 0.75, s.geometric_N.y);
-				snow_albedo = mix(textureLod(TEXTURE(]] .. block_name .. [[.snow_albedo_tex), uv, 16.0).rgb, texture(TEXTURE(]] .. block_name .. [[.snow_albedo_tex), uv).rgb, flat_w);
-				snow_roughness = mix(textureLod(TEXTURE(]] .. block_name .. [[.snow_roughness_tex), uv, 16.0).r, texture(TEXTURE(]] .. block_name .. [[.snow_roughness_tex), uv).r, flat_w);
-				vec3 t = texture(TEXTURE(]] .. block_name .. [[.snow_normal_tex), uv).rgb * 2.0 - 1.0;
-				snow_normal = normalize(mix(s.geometric_N, normalize(vec3(t.x, t.z, -t.y) + s.geometric_N - vec3(0.0, 1.0, 0.0)), flat_w));
+				snow_albedo = lerp(textureLod(TEXTURE(]] .. block_name .. [[.snow_albedo_tex), uv, 16.0).rgb, texture(TEXTURE(]] .. block_name .. [[.snow_albedo_tex), uv).rgb, flat_w);
+				snow_roughness = lerp(textureLod(TEXTURE(]] .. block_name .. [[.snow_roughness_tex), uv, 16.0).r, texture(TEXTURE(]] .. block_name .. [[.snow_roughness_tex), uv).r, flat_w);
+				float3 t = texture(TEXTURE(]] .. block_name .. [[.snow_normal_tex), uv).rgb * 2.0 - 1.0;
+				snow_normal = normalize(lerp(s.geometric_N, normalize(float3(t.x, t.z, -t.y) + s.geometric_N - float3(0.0, 1.0, 0.0)), flat_w));
 			}
 
-			snow_albedo *= mix(1.0, 0.6 / 0.9, snow_wetness) * mix(1.0, 0.85, surface_snow_packed);
-			snow_roughness *= mix(1.0, 0.55 / 0.75, snow_wetness) * mix(1.0, 0.7, surface_snow_packed);
-			snow_normal = normalize(mix(snow_normal, s.geometric_N, surface_snow_packed * 0.6));
-			s.albedo = mix(s.albedo, snow_albedo, cover);
-			s.roughness_alpha = mix(s.roughness_alpha, snow_roughness * snow_roughness, cover);
+			snow_albedo *= lerp(1.0, 0.6 / 0.9, snow_wetness) * lerp(1.0, 0.85, surface_snow_packed);
+			snow_roughness *= lerp(1.0, 0.55 / 0.75, snow_wetness) * lerp(1.0, 0.7, surface_snow_packed);
+			snow_normal = normalize(lerp(snow_normal, s.geometric_N, surface_snow_packed * 0.6));
+			s.albedo = lerp(s.albedo, snow_albedo, cover);
+			s.roughness_alpha = lerp(s.roughness_alpha, snow_roughness * snow_roughness, cover);
 			s.metallic *= 1.0 - cover;
-			s.N = normalize(mix(s.N, snow_normal, cover));
+			s.N = normalize(lerp(s.N, snow_normal, cover));
 			w.rain *= 1.0 - cover;
 			w.snow = cover;
 			return cover;

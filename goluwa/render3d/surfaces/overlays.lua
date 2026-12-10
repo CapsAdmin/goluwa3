@@ -548,54 +548,54 @@ end
 
 local function get_helpers_glsl()
 	return glsl_common.GetNoiseGLSL() .. exposure_compensation.GetGLSL() .. [[
-		struct OverlayLayer {]] .. LAYER_FIELDS:gsub("float ([%w_]+)%[4%];", "vec4 %1;"):gsub("float ([%w_]+)%[2%];", "vec2 %1;"):gsub("int32_t", "int") .. [[};
+		struct OverlayLayer {]] .. LAYER_FIELDS:gsub("float ([%w_]+)%[4%];", "float4 %1;"):gsub("float ([%w_]+)%[2%];", "float2 %1;"):gsub("int32_t", "int") .. [[};
 
 		struct OverlayContext {
-			vec3 P;
-			vec3 N;
-			vec3 V;
-			vec3 world_pos;
-			vec3 center;
+			float3 P;
+			float3 N;
+			float3 V;
+			float3 world_pos;
+			float3 center;
 			float radius;
 			float height;
 			float ndv;
 		};
 
-		vec4 overlay_noise(OverlayContext c, float scale) {
-			vec3 w = c.N * c.N;
+		float4 overlay_noise(OverlayContext c, float scale) {
+			float3 w = c.N * c.N;
 			w *= w;
-			w /= dot(w, vec3(1.0));
+			w /= dot(w, float3(1.0));
 			return texture(TEXTURE(BLOCK.overlay_noise_tex), c.P.zy * scale) * w.x + texture(TEXTURE(BLOCK.overlay_noise_tex), c.P.xz * scale) * w.y + texture(TEXTURE(BLOCK.overlay_noise_tex), c.P.xy * scale) * w.z;
 		}
 
-		vec4 overlay_noise_at(OverlayContext c, vec3 offset, float scale) {
+		float4 overlay_noise_at(OverlayContext c, float3 offset, float scale) {
 			c.P += offset;
 			return overlay_noise(c, scale);
 		}
 
 		struct OverlayCell {
-			vec3 id;
+			float3 id;
 			float edge;
 			float nearest;
-			vec3 offset;
+			float3 offset;
 		};
 
-		OverlayCell overlay_voronoi(vec3 p) {
-			vec3 base = floor(p);
-			vec3 f = p - base;
+		OverlayCell overlay_voronoi(float3 p) {
+			float3 base = floor(p);
+			float3 f = p - base;
 			float nearest = 8.0;
 			float second = 8.0;
 			OverlayCell cell;
-			cell.id = vec3(0.0);
-			cell.offset = vec3(0.0);
+			cell.id = float3(0.0);
+			cell.offset = float3(0.0);
 
 			for (int z = -1; z <= 1; z++) {
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						vec3 g = vec3(x, y, z);
-						uvec3 h = pcg3d(uvec3(ivec3(base + g) + 32768));
-						vec3 r = vec3(pcg_unorm(h.x), pcg_unorm(h.y), pcg_unorm(h.z));
-						vec3 d = g + r - f;
+						float3 g = float3(x, y, z);
+						uint3 h = pcg3d(uint3(int3(base + g) + 32768));
+						float3 r = float3(pcg_unorm(h.x), pcg_unorm(h.y), pcg_unorm(h.z));
+						float3 d = g + r - f;
 						float dist = dot(d, d);
 
 						if (dist < nearest) {
@@ -615,49 +615,49 @@ local function get_helpers_glsl()
 			return cell;
 		}
 
-		float overlay_fbm(vec3 p, int octaves) {
+		float overlay_fbm(float3 p, int octaves) {
 			float value = 0.0;
 			float amplitude = 0.5;
 
 			for (int i = 0; i < octaves; i++) {
 				value += amplitude * value_noise3(p);
-				p = p * 2.0 + vec3(1.7, 9.2, 3.1);
+				p = p * 2.0 + float3(1.7, 9.2, 3.1);
 				amplitude *= 0.5;
 			}
 
 			return value;
 		}
 
-		vec3 overlay_gradient(vec3 cell, float angle) {
-			uvec3 h = pcg3d(uvec3(ivec3(cell) + 32768));
-			vec3 g = vec3(pcg_unorm(h.x), pcg_unorm(h.y), pcg_unorm(h.z)) * 2.0 - 1.0;
-			vec3 axis = vec3(0.57735);
+		float3 overlay_gradient(float3 cell, float angle) {
+			uint3 h = pcg3d(uint3(int3(cell) + 32768));
+			float3 g = float3(pcg_unorm(h.x), pcg_unorm(h.y), pcg_unorm(h.z)) * 2.0 - 1.0;
+			float3 axis = float3(0.57735);
 			float cs = cos(angle);
 			float sn = sin(angle);
 			return g * cs + cross(axis, g) * sn + axis * (dot(axis, g) * (1.0 - cs));
 		}
 
-		vec4 overlay_gradient_noise(vec3 p, float angle) {
-			vec3 i = floor(p);
-			vec3 f = fract(p);
-			vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-			vec3 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-			vec3 ga = overlay_gradient(i, angle);
-			vec3 gb = overlay_gradient(i + vec3(1.0, 0.0, 0.0), angle);
-			vec3 gc = overlay_gradient(i + vec3(0.0, 1.0, 0.0), angle);
-			vec3 gd = overlay_gradient(i + vec3(1.0, 1.0, 0.0), angle);
-			vec3 ge = overlay_gradient(i + vec3(0.0, 0.0, 1.0), angle);
-			vec3 gf = overlay_gradient(i + vec3(1.0, 0.0, 1.0), angle);
-			vec3 gg = overlay_gradient(i + vec3(0.0, 1.0, 1.0), angle);
-			vec3 gh = overlay_gradient(i + vec3(1.0, 1.0, 1.0), angle);
+		float4 overlay_gradient_noise(float3 p, float angle) {
+			float3 i = floor(p);
+			float3 f = frac(p);
+			float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+			float3 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+			float3 ga = overlay_gradient(i, angle);
+			float3 gb = overlay_gradient(i + float3(1.0, 0.0, 0.0), angle);
+			float3 gc = overlay_gradient(i + float3(0.0, 1.0, 0.0), angle);
+			float3 gd = overlay_gradient(i + float3(1.0, 1.0, 0.0), angle);
+			float3 ge = overlay_gradient(i + float3(0.0, 0.0, 1.0), angle);
+			float3 gf = overlay_gradient(i + float3(1.0, 0.0, 1.0), angle);
+			float3 gg = overlay_gradient(i + float3(0.0, 1.0, 1.0), angle);
+			float3 gh = overlay_gradient(i + float3(1.0, 1.0, 1.0), angle);
 			float va = dot(ga, f);
-			float vb = dot(gb, f - vec3(1.0, 0.0, 0.0));
-			float vc = dot(gc, f - vec3(0.0, 1.0, 0.0));
-			float vd = dot(gd, f - vec3(1.0, 1.0, 0.0));
-			float ve = dot(ge, f - vec3(0.0, 0.0, 1.0));
-			float vf = dot(gf, f - vec3(1.0, 0.0, 1.0));
-			float vg = dot(gg, f - vec3(0.0, 1.0, 1.0));
-			float vh = dot(gh, f - vec3(1.0, 1.0, 1.0));
+			float vb = dot(gb, f - float3(1.0, 0.0, 0.0));
+			float vc = dot(gc, f - float3(0.0, 1.0, 0.0));
+			float vd = dot(gd, f - float3(1.0, 1.0, 0.0));
+			float ve = dot(ge, f - float3(0.0, 0.0, 1.0));
+			float vf = dot(gf, f - float3(1.0, 0.0, 1.0));
+			float vg = dot(gg, f - float3(0.0, 1.0, 1.0));
+			float vh = dot(gh, f - float3(1.0, 1.0, 1.0));
 			float k1 = vb - va;
 			float k2 = vc - va;
 			float k3 = ve - va;
@@ -666,26 +666,26 @@ local function get_helpers_glsl()
 			float k6 = va - vb - ve + vf;
 			float k7 = -va + vb + vc - vd + ve - vf - vg + vh;
 			float value = va + u.x * k1 + u.y * k2 + u.z * k3 + u.x * u.y * k4 + u.y * u.z * k5 + u.z * u.x * k6 + u.x * u.y * u.z * k7;
-			vec3 gradient = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.z * (ge - ga) + u.x * u.y * (ga - gb - gc + gd) + u.y * u.z * (ga - gc - ge + gg) + u.z * u.x * (ga - gb - ge + gf) + u.x * u.y * u.z * (-ga + gb + gc - gd + ge - gf - gg + gh) + du * (vec3(k1, k2, k3) + u.yzx * vec3(k4, k5, k6) + u.zxy * vec3(k6, k4, k5) + u.yzx * u.zxy * k7);
-			return vec4(gradient, value);
+			float3 gradient = ga + u.x * (gb - ga) + u.y * (gc - ga) + u.z * (ge - ga) + u.x * u.y * (ga - gb - gc + gd) + u.y * u.z * (ga - gc - ge + gg) + u.z * u.x * (ga - gb - ge + gf) + u.x * u.y * u.z * (-ga + gb + gc - gd + ge - gf - gg + gh) + du * (float3(k1, k2, k3) + u.yzx * float3(k4, k5, k6) + u.zxy * float3(k6, k4, k5) + u.yzx * u.zxy * k7);
+			return float4(gradient, value);
 		}
 
-		vec3 overlay_hsv(vec3 c) {
-			vec3 rgb = clamp(abs(mod(c.x * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+		float3 overlay_hsv(float3 c) {
+			float3 rgb = clamp(abs(mod(c.x * 6.0 + float3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
 			rgb = rgb * rgb * (3.0 - 2.0 * rgb);
-			return c.z * mix(vec3(1.0), rgb, c.y);
+			return c.z * lerp(float3(1.0), rgb, c.y);
 		}
 
 		float overlay_hash(float x) {
-			return pcg_unorm(pcg3d(uvec3(floatBitsToUint(x), 7u, 13u)).x);
+			return pcg_unorm(pcg3d(uint3(asuint(x), 7u, 13u)).x);
 		}
 
-		float overlay_hash2(vec2 x) {
-			return pcg_unorm(pcg3d(uvec3(floatBitsToUint(x.x), floatBitsToUint(x.y), 31u)).x);
+		float overlay_hash2(float2 x) {
+			return pcg_unorm(pcg3d(uint3(asuint(x.x), asuint(x.y), 31u)).x);
 		}
 
-		vec3 overlay_hue(float h) {
-			return clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+		float3 overlay_hue(float h) {
+			return clamp(abs(frac(h + float3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
 		}
 
 		float overlay_reveal(float height, float progress, float jitter) {
@@ -701,40 +701,40 @@ local function get_helpers_glsl()
 		}
 
 		void overlay_bump(inout Surface s, float height, float strength) {
-			vec3 dpdx = dFdx(s.world_pos);
-			vec3 dpdy = dFdy(s.world_pos);
-			vec3 r1 = cross(dpdy, s.N);
-			vec3 r2 = cross(s.N, dpdx);
+			float3 dpdx = ddx(s.world_pos);
+			float3 dpdy = ddy(s.world_pos);
+			float3 r1 = cross(dpdy, s.N);
+			float3 r2 = cross(s.N, dpdx);
 			float det = dot(dpdx, r1);
-			vec3 grad = sign(det) * (dFdx(height) * r1 + dFdy(height) * r2) * strength;
+			float3 grad = sign(det) * (ddx(height) * r1 + ddy(height) * r2) * strength;
 			s.N = normalize(abs(det) * s.N - grad);
 		}
 
-		void overlay_bump_gradient(inout Surface s, OverlayContext c, vec3 local_gradient, float strength) {
-			vec3 dpdx = dFdx(s.world_pos);
-			vec3 dpdy = dFdy(s.world_pos);
-			vec3 r1 = cross(dpdy, s.N);
-			vec3 r2 = cross(s.N, dpdx);
+		void overlay_bump_gradient(inout Surface s, OverlayContext c, float3 local_gradient, float strength) {
+			float3 dpdx = ddx(s.world_pos);
+			float3 dpdy = ddy(s.world_pos);
+			float3 r1 = cross(dpdy, s.N);
+			float3 r2 = cross(s.N, dpdx);
 			float det = dot(dpdx, r1);
-			float dhdx = dot(local_gradient, dFdx(c.P));
-			float dhdy = dot(local_gradient, dFdy(c.P));
-			vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2) * strength;
+			float dhdx = dot(local_gradient, ddx(c.P));
+			float dhdy = dot(local_gradient, ddy(c.P));
+			float3 grad = sign(det) * (dhdx * r1 + dhdy * r2) * strength;
 			s.N = normalize(abs(det) * s.N - grad);
 		}
 
 		void overlay_set_roughness(inout Surface s, float roughness, float amount) {
-			s.roughness_alpha = mix(s.roughness_alpha, roughness * roughness, amount);
+			s.roughness_alpha = lerp(s.roughness_alpha, roughness * roughness, amount);
 		}
 
-		void overlay_tilt(inout Surface s, vec3 tilt, float amount) {
-			s.N = normalize(mix(s.N, normalize(s.geometric_N + tilt - s.geometric_N * dot(tilt, s.geometric_N)), amount));
+		void overlay_tilt(inout Surface s, float3 tilt, float amount) {
+			s.N = normalize(lerp(s.N, normalize(s.geometric_N + tilt - s.geometric_N * dot(tilt, s.geometric_N)), amount));
 		}
 
 	]]
 end
 
 local APPLY_LAYER_GLSL = [[
-	void overlay_apply_layer(inout Surface s, inout SurfaceWeather w, OverlayLayer l, OverlayContext c, float exposure_gain_ev, vec2 uv) {
+	void overlay_apply_layer(inout Surface s, inout SurfaceWeather w, OverlayLayer l, OverlayContext c, float exposure_gain_ev, float2 uv) {
 		float age = BLOCK.overlay_time - l.start;
 
 		if (age < 0.0) return;
@@ -750,11 +750,11 @@ local APPLY_LAYER_GLSL = [[
 		OverlayContext layer_context = c;
 
 		if (l.uv_space != 0) {
-			layer_context.P = vec3(uv * l.uv_scale, 0.0);
-			layer_context.N = vec3(0.0, 0.0, 1.0);
+			layer_context.P = float3(uv * l.uv_scale, 0.0);
+			layer_context.N = float3(0.0, 0.0, 1.0);
 		}
 
-		vec3 emissive_before = s.emissive;
+		float3 emissive_before = s.emissive;
 
 		switch (l.kind) {
 			CASES
@@ -793,7 +793,7 @@ function surface_overlays.GetGLSL(block_name)
 		get_helpers_glsl() .. table.concat(functions, "\n") .. APPLY_LAYER_GLSL:gsub("CASES", table.concat(cases, "\n")) .. [[
 
 		struct OverlaySlot {
-			vec3 center;
+			float3 center;
 			float radius;
 			OverlayLayer layers[]] .. surface_overlays.MAX_LAYERS .. [[];
 		};
@@ -802,7 +802,7 @@ function surface_overlays.GetGLSL(block_name)
 
 		]] .. shader_features.GetDefaultGLSL("overlays") .. [[
 
-		void apply_surface_overlays(inout Surface s, inout SurfaceWeather w, float slot_value, vec3 noise_P, vec3 noise_N, vec2 uv) {
+		void apply_surface_overlays(inout Surface s, inout SurfaceWeather w, float slot_value, float3 noise_P, float3 noise_N, float2 uv) {
 			int slot_index = int(slot_value + 0.5);
 
 			if (SURFACE_OVERLAYS == 0 || slot_index <= 0 || BLOCK.overlay_slots == 0ul) return;

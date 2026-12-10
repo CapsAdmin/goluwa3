@@ -36,7 +36,7 @@ local OUTPUT_FLOATS = RAY_BASE + MAX_RAYS * RAY_FLOATS
 local float_ptr = ffi.typeof("float *")
 
 local function glsl_vec3(t)
-	return ("vec3(%f, %f, %f)"):format(t[1], t[2], t[3])
+	return ("float3(%f, %f, %f)"):format(t[1], t[2], t[3])
 end
 
 local function build_pipeline(slots)
@@ -135,9 +135,9 @@ local function build_pipeline(slots)
 		},
 		CustomDeclarations = hit.GetSceneGLSL("acoustic_scene", BINDING_TLAS) .. hit.GetGLSL(BINDING_HIT) .. (
 				[[
-			[vk::binding(%d, 0)] StructuredBuffer<vec4, Std430DataLayout> queries;
+			[vk::binding(%d, 0)] StructuredBuffer<float4, Std430DataLayout> queries;
 			[vk::binding(%d, 0)] RWStructuredBuffer<float, Std430DataLayout> result;
-			[vk::binding(%d, 0)] StructuredBuffer<vec4, Std430DataLayout> acoustic_materials;
+			[vk::binding(%d, 0)] StructuredBuffer<float4, Std430DataLayout> acoustic_materials;
 		]]
 			):format(BINDING_QUERIES, BINDING_OUTPUT, BINDING_MATERIALS),
 		Shader = hit.GetTraceGLSL("acoustic_scene", instances.MASK_SELF) .. (
@@ -185,20 +185,20 @@ local function build_pipeline(slots)
 				return float(state >> 8u) / 16777216.0;
 			}
 
-			vec3 acoustic_cosine(vec3 n, float u1, float u2) {
+			float3 acoustic_cosine(float3 n, float u1, float u2) {
 				float r = sqrt(u1);
 				float phi = 6.283185307 * u2;
-				vec3 t = abs(n.x) > 0.5 ? vec3(-n.y, n.x, 0.0) : vec3(0.0, -n.z, n.y);
+				float3 t = abs(n.x) > 0.5 ? float3(-n.y, n.x, 0.0) : float3(0.0, -n.z, n.y);
 				t = normalize(t);
-				vec3 b = cross(n, t);
+				float3 b = cross(n, t);
 				return t * (r * cos(phi)) + b * (r * sin(phi)) + n * sqrt(max(0.0, 1.0 - u1));
 			}
 
 			struct acoustic_material {
-				vec3 absorption;
-				vec3 scattering;
-				vec3 rain;
-				vec3 wind;
+				float3 absorption;
+				float3 scattering;
+				float3 rain;
+				float3 wind;
 				float density;
 				float surface_mass;
 			};
@@ -217,8 +217,8 @@ local function build_pipeline(slots)
 					return m;
 				}
 
-				vec4 a = acoustic_materials[row * 4u];
-				vec4 b = acoustic_materials[row * 4u + 1u];
+				float4 a = acoustic_materials[row * 4u];
+				float4 b = acoustic_materials[row * 4u + 1u];
 				m.absorption = a.xyz;
 				m.density = a.w;
 				m.scattering = b.xyz;
@@ -233,8 +233,8 @@ local function build_pipeline(slots)
 				return 1.0 / (1.0 + x * x);
 			}
 
-			vec3 acoustic_chain(int count, float mass[MAX_LEAVES], float cosines[MAX_LEAVES], float gaps[MAX_LEAVES], float speed) {
-				vec3 bands = vec3(0.0);
+			float3 acoustic_chain(int count, float mass[MAX_LEAVES], float cosines[MAX_LEAVES], float gaps[MAX_LEAVES], float speed) {
+				float3 bands = float3(0.0);
 
 				for (int b = 0; b < 3; b++) {
 					float sum = 0.0;
@@ -271,15 +271,15 @@ local function build_pipeline(slots)
 			}
 
 			struct acoustic_wall {
-				vec3 tau;
-				vec3 exit_normal;
-				vec3 rain;
+				float3 tau;
+				float3 exit_normal;
+				float3 rain;
 				float solid;
 				float exit_t;
 				bool found;
 			};
 
-			acoustic_wall acoustic_transmit(vec3 origin, vec3 dir, float tmin, float tmax) {
+			acoustic_wall acoustic_transmit(float3 origin, float3 dir, float tmin, float tmax) {
 				float mass[MAX_LEAVES];
 				float cosines[MAX_LEAVES];
 				float gaps[MAX_LEAVES];
@@ -290,8 +290,8 @@ local function build_pipeline(slots)
 				acoustic_wall wall;
 				wall.solid = 0.0;
 				wall.exit_t = 0.0;
-				wall.exit_normal = vec3(0.0);
-				wall.rain = vec3(0.0);
+				wall.exit_normal = float3(0.0);
+				wall.rain = float3(0.0);
 				wall.found = false;
 				scene_trace_hit h;
 				scene_trace_hit back;
@@ -302,8 +302,8 @@ local function build_pipeline(slots)
 					acoustic_material material = acoustic_material_of(h.instance);
 					float m = material.surface_mass;
 					float e = h.distance;
-					vec3 exit_normal = -h.normal;
-					vec3 rain = material.rain;
+					float3 exit_normal = -h.normal;
+					float3 rain = material.rain;
 
 					if (h.front_face && scene_trace(origin, dir, h.distance + step_size, tmax, back) && !back.front_face) {
 						e = back.distance;
@@ -325,36 +325,36 @@ local function build_pipeline(slots)
 					wall.found = true;
 				}
 
-				wall.tau = count == 0 ? vec3(1.0) : acoustic_chain(count, mass, cosines, gaps, acoustic.params.x);
+				wall.tau = count == 0 ? float3(1.0) : acoustic_chain(count, mass, cosines, gaps, acoustic.params.x);
 				return wall;
 			}
 
-			void acoustic_gather_surface(acoustic_material material, vec3 position, vec3 n, vec3 scale, inout vec3 rain, inout vec3 wind) {
-				vec3 p = position + n * acoustic.air.w;
-				vec3 up = acoustic.rain_up.xyz;
+			void acoustic_gather_surface(acoustic_material material, float3 position, float3 n, float3 scale, inout float3 rain, inout float3 wind) {
+				float3 p = position + n * acoustic.air.w;
+				float3 up = acoustic.rain_up.xyz;
 				float flux = dot(n, up);
 
-				if (flux > 0.0 && dot(material.rain, vec3(1.0)) > 0.0 && !scene_occluded(p, up, 0.0, acoustic.params.y)) {
+				if (flux > 0.0 && dot(material.rain, float3(1.0)) > 0.0 && !scene_occluded(p, up, 0.0, acoustic.params.y)) {
 					rain += scale * material.rain * flux;
 				}
 
-				if (acoustic.upwind.w > 0.0 && dot(material.wind, vec3(1.0)) > 0.0 && !scene_occluded(p, acoustic.upwind.xyz, 0.0, acoustic.limits.z)) {
+				if (acoustic.upwind.w > 0.0 && dot(material.wind, float3(1.0)) > 0.0 && !scene_occluded(p, acoustic.upwind.xyz, 0.0, acoustic.limits.z)) {
 					wind += scale * material.wind;
 				}
 			}
 
-			void acoustic_gather_escape(vec3 dir, vec3 scale, inout vec3 rain) {
+			void acoustic_gather_escape(float3 dir, float3 scale, inout float3 rain) {
 				if (dot(dir, acoustic.rain_up.xyz) < 0.0) rain += scale * DEFAULT_RAIN;
 			}
 
-			void acoustic_gather_wall(vec3 p, vec3 dir, vec3 w, inout vec3 rain, inout vec3 wind) {
+			void acoustic_gather_wall(float3 p, float3 dir, float3 w, inout float3 rain, inout float3 wind) {
 				acoustic_wall wall = acoustic_transmit(p, dir, 0.0, acoustic.limits.x);
 
 				if (!wall.found) return;
 
-				vec3 scale = w * wall.tau;
-				vec3 exit_point = p + dir * wall.exit_t;
-				vec3 up = acoustic.rain_up.xyz;
+				float3 scale = w * wall.tau;
+				float3 exit_point = p + dir * wall.exit_t;
+				float3 up = acoustic.rain_up.xyz;
 				float flux = dot(wall.exit_normal, up);
 
 				if (flux > 0.0 && !scene_occluded(exit_point + wall.exit_normal * acoustic.air.w, up, 0.0, acoustic.params.y)) {
@@ -382,18 +382,18 @@ local function build_pipeline(slots)
 
 					if (q >= uint(acoustic.extra.x)) return;
 
-					vec4 a = queries[q * 3u];
-					vec4 b = queries[q * 3u + 1u];
-					vec4 c = queries[q * 3u + 2u];
-					vec4 r = vec4(-1.0, 0.0, 0.0, 0.0);
-					vec3 absorption = vec3(0.0);
+					float4 a = queries[q * 3u];
+					float4 b = queries[q * 3u + 1u];
+					float4 c = queries[q * 3u + 2u];
+					float4 r = float4(-1.0, 0.0, 0.0, 0.0);
+					float3 absorption = float3(0.0);
 					float scattering = 0.0;
-					vec3 tau = vec3(1.0);
+					float3 tau = float3(1.0);
 					float solid = 0.0;
 
 					if (b.w > a.w && scene_trace(a.xyz, b.xyz, a.w, b.w, hit)) {
 						acoustic_material material = acoustic_material_of(hit.instance);
-						r = vec4(hit.distance, hit.normal);
+						r = float4(hit.distance, hit.normal);
 						absorption = material.absorption;
 						scattering = material.scattering.y;
 
@@ -432,23 +432,23 @@ local function build_pipeline(slots)
 					float offset = acoustic.air.w;
 					float min_p = acoustic.limits.w;
 					bool gather = acoustic.rain_up.w > 0.0;
-					vec3 air = acoustic.air.xyz;
+					float3 air = acoustic.air.xyz;
 					int source_count = acoustic.counts.w;
 					int settled_bounce = acoustic.counts.y / 2;
 					float z = 1.0 - 2.0 * (float(id) + 0.5) / float(ray_count);
 					float rr = sqrt(max(0.0, 1.0 - z * z));
 					float phi = float(id) * 2.399963229728653;
-					vec3 local_dir = vec3(cos(phi) * rr, sin(phi) * rr, z);
-					vec3 dir = vec3(dot(acoustic.rotation[0].xyz, local_dir), dot(acoustic.rotation[1].xyz, local_dir), dot(acoustic.rotation[2].xyz, local_dir));
-					vec3 first_dir = dir;
-					vec3 origin = acoustic.listener.xyz;
+					float3 local_dir = float3(cos(phi) * rr, sin(phi) * rr, z);
+					float3 dir = float3(dot(acoustic.rotation[0].xyz, local_dir), dot(acoustic.rotation[1].xyz, local_dir), dot(acoustic.rotation[2].xyz, local_dir));
+					float3 first_dir = dir;
+					float3 origin = acoustic.listener.xyz;
 					float tmin = acoustic.listener.w;
 					float path_length = 0.0;
-					vec3 w = vec3(1.0);
-					vec3 rain = vec3(0.0);
-					vec3 wind = vec3(0.0);
-					vec3 escape_point = vec3(0.0);
-					vec3 escape_w = vec3(0.0);
+					float3 w = float3(1.0);
+					float3 rain = float3(0.0);
+					float3 wind = float3(0.0);
+					float3 escape_point = float3(0.0);
+					float3 escape_w = float3(0.0);
 					bool escaped = false;
 					uint rng = acoustic_hash(id * 9781u + uint(acoustic.extra.y));
 					acc[0] = 1.0;
@@ -466,7 +466,7 @@ local function build_pipeline(slots)
 							acc[2] += 1.0;
 							escaped = true;
 
-							vec3 rain_before = rain;
+							float3 rain_before = rain;
 
 							if (gather) acoustic_gather_escape(dir, w, rain);
 
@@ -485,17 +485,17 @@ local function build_pipeline(slots)
 						}
 
 						acoustic_material material = acoustic_material_of(hit.instance);
-						vec3 n = hit.normal;
-						vec3 hit_point = origin + dir * distance;
+						float3 n = hit.normal;
+						float3 hit_point = origin + dir * distance;
 
-						if (acoustic.snow.z > 0.0 && n.y > acoustic.snow.w && !scene_occluded(hit_point + n * offset, vec3(0.0, 1.0, 0.0), 0.0, open_distance)) {
-							material.absorption = mix(material.absorption, SNOW_ABSORPTION, acoustic.snow.xyz);
-							material.scattering = mix(material.scattering, SNOW_SCATTERING, acoustic.snow.xyz);
-							material.rain = mix(material.rain, SNOW_RAIN, acoustic.snow.xyz);
+						if (acoustic.snow.z > 0.0 && n.y > acoustic.snow.w && !scene_occluded(hit_point + n * offset, float3(0.0, 1.0, 0.0), 0.0, open_distance)) {
+							material.absorption = lerp(material.absorption, SNOW_ABSORPTION, acoustic.snow.xyz);
+							material.scattering = lerp(material.scattering, SNOW_SCATTERING, acoustic.snow.xyz);
+							material.rain = lerp(material.rain, SNOW_RAIN, acoustic.snow.xyz);
 						}
 
-						vec3 absorption = material.absorption;
-						vec3 scattering = material.scattering;
+						float3 absorption = material.absorption;
+						float3 scattering = material.scattering;
 
 						if (bounce == 0 && int(id) < acoustic.counts.z) {
 							uint s = SAMPLE_BASE + id * uint(SAMPLE_FLOATS);
@@ -515,8 +515,8 @@ local function build_pipeline(slots)
 							result[s + 13u] = scattering.z;
 						}
 
-						vec3 rain_before = rain;
-						vec3 wind_before = wind;
+						float3 rain_before = rain;
+						float3 wind_before = wind;
 
 						if (gather) {
 							acoustic_gather_surface(material, hit_point, n, w, rain, wind);
@@ -529,7 +529,7 @@ local function build_pipeline(slots)
 						acc[1] += 1.0;
 						acc[3] += distance;
 						path_length += distance;
-						vec3 p = hit_point + n * offset;
+						float3 p = hit_point + n * offset;
 						bool settled = bounce >= settled_bounce;
 
 						if (settled) {
@@ -562,15 +562,15 @@ local function build_pipeline(slots)
 							}
 						}
 
-						vec3 reflect = vec3(1.0) - absorption;
-						vec3 log_reflect = log(max(reflect, vec3(1e-6)));
+						float3 reflect = float3(1.0) - absorption;
+						float3 log_reflect = log(max(reflect, float3(1e-6)));
 						acc[5] += log_reflect.x;
 						acc[6] += log_reflect.y;
 						acc[7] += log_reflect.z;
 
 						for (int s = 0; s < source_count; s++) {
-							vec4 source = acoustic.sources[s];
-							vec3 to_source = source.xyz - p;
+							float4 source = acoustic.sources[s];
+							float3 to_source = source.xyz - p;
 							float d2 = dot(to_source, to_source);
 							float d = sqrt(d2);
 							float cos_s = dot(to_source, n) / max(d, 1e-6);
@@ -578,7 +578,7 @@ local function build_pipeline(slots)
 							if (cos_s > 0.0 && d > clearance && !scene_occluded(p, to_source / d, 0.0, d - clearance)) {
 								float total = path_length + d;
 								float t = total / speed - source.w;
-								vec3 e = (4.0 * cos_s / max(d2, MIN_SOURCE_D2)) * w * reflect * exp(-air * total);
+								float3 e = (4.0 * cos_s / max(d2, MIN_SOURCE_D2)) * w * reflect * exp(-air * total);
 								int base = STATS_FLOATS + s * SOURCE_FLOATS;
 
 								if (settled) {
@@ -588,7 +588,7 @@ local function build_pipeline(slots)
 								}
 
 								if ((bounce > 0 || acoustic.timing.y > 0.5) && t > acoustic.timing.x) {
-									vec3 arrival = acoustic.timing.y > 0.5 ? -to_source / d : first_dir;
+									float3 arrival = acoustic.timing.y > 0.5 ? -to_source / d : first_dir;
 									acc[base + 3] += e.x;
 									acc[base + 4] += e.y;
 									acc[base + 5] += e.z;
@@ -617,7 +617,7 @@ local function build_pipeline(slots)
 							w *= scattering / probability;
 						} else {
 							dir -= 2.0 * dot(dir, n) * n;
-							w *= (vec3(1.0) - scattering) / (1.0 - probability);
+							w *= (float3(1.0) - scattering) / (1.0 - probability);
 						}
 					}
 

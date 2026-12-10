@@ -48,7 +48,7 @@ return function(options)
         float dist_from_edge = min(dist_from_left, dist_from_right);
         float alpha_x = clamp(dist_from_edge / glow_radius_px, 0.0, 1.0);
         float alpha = alpha_y * alpha_x * pow(sin(uv.x * 3.14159265359), 1.5);
-        return vec4(1.0, 1.0, 1.0, alpha);
+        return float4(1.0, 1.0, 1.0, alpha);
     ]],
 		core_thickness,
 		glow_radius,

@@ -106,33 +106,33 @@ local function create_preview_pipeline()
 			]] .. model_pipeline.BuildSurfaceSamplingGlsl() .. [[
 
 			void main() {
-				vec4 albedo = get_surface_color();
+				float4 albedo = get_surface_color();
 
 				discard_surface_alpha(albedo);
 				// opaque materials may keep roughness or a mask in albedo alpha, which is not coverage
 				float coverage = AlphaTest ? albedo.a : 1.0;
 
-				vec3 normal = get_surface_normal(in_normal, in_tangent, in_uv);
+				float3 normal = get_surface_normal(in_normal, in_tangent, in_uv);
 
 				// the target is srgb, so this stores normal * 0.5 + 0.5 as plain bytes
 				if (preview_data.LightingParams.y > 0.5) {
-					vec3 c = normal * 0.5 + 0.5;
-					set_color(vec4(mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)), coverage));
+					float3 c = normal * 0.5 + 0.5;
+					set_color(float4(lerp(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4)), step(0.04045, c)), coverage));
 					return;
 				}
-				vec3 light_dir = normalize(preview_data.LightDirectionStrength.xyz);
-				vec3 view_dir = normalize(preview_data.ViewDirection.xyz);
+				float3 light_dir = normalize(preview_data.LightDirectionStrength.xyz);
+				float3 view_dir = normalize(preview_data.ViewDirection.xyz);
 				float metallic = clamp(model.MetallicMultiplier, 0.0, 1.0);
 				float roughness = clamp(model.RoughnessMultiplier, 0.05, 1.0);
 				float n_dot_l = max(dot(normal, light_dir), 0.0);
 				float diffuse = n_dot_l * preview_data.LightDirectionStrength.w;
-				float shininess = mix(200.0, 6.0, roughness);
+				float shininess = lerp(200.0, 6.0, roughness);
 				float highlight = pow(max(dot(normal, normalize(light_dir + view_dir)), 0.0), shininess) * n_dot_l * (1.0 - roughness * 0.75);
-				vec3 specular_color = mix(vec3(0.04), albedo.rgb, metallic);
-				vec3 lit = albedo.rgb * (preview_data.LightingParams.x + diffuse);
+				float3 specular_color = lerp(float3(0.04), albedo.rgb, metallic);
+				float3 lit = albedo.rgb * (preview_data.LightingParams.x + diffuse);
 				lit += specular_color * highlight * preview_data.LightDirectionStrength.w;
 				lit += get_surface_emissive(albedo.rgb);
-				set_color(vec4(lit, coverage));
+				set_color(float4(lit, coverage));
 			}
 		]],
 		},

@@ -385,7 +385,7 @@ do
 		if is_color(source) then
 			return constant_texture(
 				string.format(
-					"return vec4(%f, %f, %f, %f);",
+					"return float4(%f, %f, %f, %f);",
 					source.r or 0,
 					source.g or 0,
 					source.b or 0,
@@ -395,7 +395,7 @@ do
 		end
 
 		if type(source) == "number" then
-			return constant_texture(string.format("return vec4(%f);", source))
+			return constant_texture(string.format("return float4(%f);", source))
 		end
 
 		if type(source) ~= "string" then return source end

@@ -379,86 +379,86 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 	#define RESTIR_CONE_NEIGHBOUR_RADIUS 8.0
 
 	float radiance_store_scale(int exposure_tex) {
-		float exposure = exposure_tex == -1 ? 0.0 : texture(TEXTURE(exposure_tex), vec2(0.5)).r;
+		float exposure = exposure_tex == -1 ? 0.0 : texture(TEXTURE(exposure_tex), float2(0.5)).r;
 		return exposure > 0.0 ? exposure / ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 	}
 
-	vec3 radiance_store(vec3 L) {
-		return min(L * radiance_store_scale(restir_data.pre_exposure_tex), vec3(65000.0));
+	float3 radiance_store(float3 L) {
+		return min(L * radiance_store_scale(restir_data.pre_exposure_tex), float3(65000.0));
 	}
 
-	vec3 radiance_load(vec3 stored) {
+	float3 radiance_load(float3 stored) {
 		return stored / radiance_store_scale(restir_data.pre_exposure_tex);
 	}
 
-	vec3 radiance_load_history(vec3 stored) {
+	float3 radiance_load_history(float3 stored) {
 		return stored / radiance_store_scale(restir_data.prev_pre_exposure_tex);
 	}
 
 	struct restir_sample {
-		vec3 x;
-		vec3 n;
-		vec3 L;
+		float3 x;
+		float3 n;
+		float3 L;
 		int kind;
-		vec3 id;
+		float3 id;
 	};
 
-	vec3 restir_stored_x(restir_sample s) {
+	float3 restir_stored_x(restir_sample s) {
 		return s.kind == RESTIR_EMITTER ? s.id : s.x;
 	}
 
 	// an emitter sample's contribution weight crosses frames per area of the emitter, which a moving emitter keeps, and is turned into solid angle at its receiver from where the emitter is now: kept per solid angle, a sample whose emitter moved closer keeps its old weight under a larger target and flares
-	float restir_emitter_area_factor(restir_sample s, vec3 receiver) {
-		vec3 to_receiver = receiver - s.x;
+	float restir_emitter_area_factor(restir_sample s, float3 receiver) {
+		float3 to_receiver = receiver - s.x;
 		float d2 = dot(to_receiver, to_receiver);
-		return abs(dot(s.n, to_receiver)) * inversesqrt(max(d2, 1e-12)) / max(d2, 1e-12);
+		return abs(dot(s.n, to_receiver)) * rsqrt(max(d2, 1e-12)) / max(d2, 1e-12);
 	}
 
-	vec3 restir_emitter_id(uint instance, uint primitive, vec2 uv, bool flipped) {
-		uvec2 q = uvec2(clamp(uv, 0.0, 1.0) * 2047.0 + 0.5);
-		return vec3(float(instance), float(primitive), float(q.x | (q.y << 11u) | (flipped ? 1u << 22u : 0u)));
+	float3 restir_emitter_id(uint instance, uint primitive, float2 uv, bool flipped) {
+		uint2 q = uint2(clamp(uv, 0.0, 1.0) * 2047.0 + 0.5);
+		return float3(float(instance), float(primitive), float(q.x | (q.y << 11u) | (flipped ? 1u << 22u : 0u)));
 	}
 
-	vec3 restir_previous_view_ray(vec2 uv);
-	vec4 restir_history_plane(vec3 N, vec3 previous_point);
-	float restir_history_tolerance(float prev_depth, ivec2 size);
-	bool restir_history_matches(ivec2 q, ivec2 size, vec3 G, vec4 plane, float tolerance);
+	float3 restir_previous_view_ray(float2 uv);
+	float4 restir_history_plane(float3 N, float3 previous_point);
+	float restir_history_tolerance(float prev_depth, int2 size);
+	bool restir_history_matches(int2 q, int2 size, float3 G, float4 plane, float tolerance);
 
 	// whether the surface screen pixel q shows is the one gi pixel pos stood for last frame
-	bool restir_pick_holds_history(ivec2 q, ivec2 pos, ivec2 size, ivec2 gsize) {
+	bool restir_pick_holds_history(int2 q, int2 pos, int2 size, int2 gsize) {
 		float q_depth = gbuffer_depth(q);
 
 		if (q_depth <= 0.0 || restir_data.velocity_tex == -1) return false;
 
-		vec2 uv = (vec2(q) + 0.5) / vec2(gsize);
-		vec3 motion = texture(TEXTURE(restir_data.velocity_tex), uv).rgb;
+		float2 uv = (float2(q) + 0.5) / float2(gsize);
+		float3 motion = texture(TEXTURE(restir_data.velocity_tex), uv).rgb;
 
 		if (motion.z <= 1e-5) return false;
 
-		vec3 Q = get_world_pos(uv, q_depth);
-		vec3 G = normalize(gbuffer_geometric_normal(q));
+		float3 Q = get_world_pos(uv, q_depth);
+		float3 G = normalize(gbuffer_geometric_normal(q));
 
 		if (dot(G, restir_data.camera_position - Q) < 0.0) G = -G;
 
-		vec4 plane = restir_history_plane(G, restir_previous_view_ray(uv - motion.xy) * motion.z);
-		return restir_history_matches(ivec2(floor(((vec2(pos) + 0.5) / vec2(size) - motion.xy) * vec2(size))), size, G, plane, restir_history_tolerance(motion.z, size));
+		float4 plane = restir_history_plane(G, restir_previous_view_ray(uv - motion.xy) * motion.z);
+		return restir_history_matches(int2(floor(((float2(pos) + 0.5) / float2(size) - motion.xy) * float2(size))), size, G, plane, restir_history_tolerance(motion.z, size));
 	}
 
 	// below full resolution a gi pixel takes the screen pixel whose jittered sample lands nearest its centre: any other pick (rotating, or the nearest surface) shows another surface every frame under the taa jitter at edges and on thin things, never keeps its history and flickers
-	ivec2 restir_gbuffer_pos(ivec2 pos, ivec2 size, ivec2 gsize) {
-		ivec2 first = reflection_floor_div(pos * gsize, size);
-		ivec2 span = max(reflection_floor_div((pos + 1) * gsize, size) - first, ivec2(1));
+	int2 restir_gbuffer_pos(int2 pos, int2 size, int2 gsize) {
+		int2 first = reflection_floor_div(pos * gsize, size);
+		int2 span = max(reflection_floor_div((pos + 1) * gsize, size) - first, int2(1));
 
-		if (span == ivec2(1)) return min(first, gsize - 1);
+		if (span == int2(1)) return min(first, gsize - 1);
 
 		#ifndef RESTIR_PICK_PASS
 		int picked = int(texelFetch(TEXTURE(restir_data.pick_tex), pos, 0).r + 0.5);
-		return min(first + ivec2(picked & 255, picked >> 8), gsize - 1);
+		return min(first + int2(picked & 255, picked >> 8), gsize - 1);
 		#endif
 
-		ivec2 last = min(first + span, gsize) - 1;
-		vec2 target = (vec2(pos) + 0.5) * vec2(gsize) / vec2(size);
-		ivec2 nearest = clamp(ivec2(floor(target + restir_data.jitter)), first, last);
+		int2 last = min(first + span, gsize) - 1;
+		float2 target = (float2(pos) + 0.5) * float2(gsize) / float2(size);
+		int2 nearest = clamp(int2(floor(target + restir_data.jitter)), first, last);
 
 		if (restir_data.sticky_pick == 0) return nearest;
 
@@ -468,18 +468,18 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		if (nearest_surface && history && restir_pick_holds_history(nearest, pos, size, gsize)) return nearest;
 
 		// a pixel of the block that still shows last frame's surface, else the nearest one with a surface: a gi pixel standing for the sky lights nothing and loses the history of the thing in front
-		ivec2 kept = nearest;
+		int2 kept = nearest;
 		float kept_distance = 1e30;
-		ivec2 surface = nearest;
+		int2 surface = nearest;
 		float surface_distance = 1e30;
 
 		for (int y = first.y; y <= last.y; y++) {
 			for (int x = first.x; x <= last.x; x++) {
-				ivec2 q = ivec2(x, y);
+				int2 q = int2(x, y);
 
 				if (q == nearest || gbuffer_depth(q) <= 0.0) continue;
 
-				vec2 offset = vec2(q) + 0.5 - restir_data.jitter - target;
+				float2 offset = float2(q) + 0.5 - restir_data.jitter - target;
 				float distance = dot(offset, offset);
 
 				if (distance < surface_distance) {
@@ -499,32 +499,32 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		return nearest_surface ? nearest : surface;
 	}
 
-	vec3 restir_geometric_normal(ivec2 gpos, vec3 P) {
-		vec3 G = normalize(gbuffer_geometric_normal(gpos));
+	float3 restir_geometric_normal(int2 gpos, float3 P) {
+		float3 G = normalize(gbuffer_geometric_normal(gpos));
 		return dot(G, restir_data.camera_position - P) < 0.0 ? -G : G;
 	}
 
-	bool restir_surface(ivec2 pos, ivec2 size, out ivec2 gpos, out vec3 P, out vec3 N, out float view_depth, out float depth) {
-		ivec2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
+	bool restir_surface(int2 pos, int2 size, out int2 gpos, out float3 P, out float3 N, out float view_depth, out float depth) {
+		int2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
 		gpos = restir_gbuffer_pos(pos, size, gsize);
 		depth = gbuffer_depth(gpos);
-		P = vec3(0.0);
-		N = vec3(0.0);
+		P = float3(0.0);
+		N = float3(0.0);
 		view_depth = RESTIR_SKY_DEPTH;
 
 		if (depth <= 0.0) return false;
 
-		P = get_world_pos((vec2(gpos) + 0.5) / vec2(gsize), depth);
+		P = get_world_pos((float2(gpos) + 0.5) / float2(gsize), depth);
 		N = normalize(gbuffer_normal(gpos));
 
 		// below full resolution a gi pixel stands for its centre in the unjittered image (on the plane of the screen pixel it reads, with the normal there):
 		// the screen pixel moves with the taa jitter, which a mirror shows as its reflection jumping at a resolution taa cannot resolve
 		if (size != gsize) {
-			vec2 centre = (vec2(pos) + 0.5) * vec2(gsize) / vec2(size) + restir_data.jitter;
-			vec3 face = get_geometric_normal(gpos, P, depth, normalize(restir_data.camera_position - P));
-			vec3 G = restir_geometric_normal(gpos, P);
-			vec3 dir = get_world_pos(centre / vec2(gsize), depth) - restir_data.camera_position;
-			vec3 pixel_P = P;
+			float2 centre = (float2(pos) + 0.5) * float2(gsize) / float2(size) + restir_data.jitter;
+			float3 face = get_geometric_normal(gpos, P, depth, normalize(restir_data.camera_position - P));
+			float3 G = restir_geometric_normal(gpos, P);
+			float3 dir = get_world_pos(centre / float2(gsize), depth) - restir_data.camera_position;
+			float3 pixel_P = P;
 			float facing = dot(dir, face);
 
 			if (abs(facing) > 1e-6 * length(dir)) {
@@ -533,22 +533,22 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 				if (t > 0.5 && t < 2.0) P = restir_data.camera_position + dir * t;
 			}
 
-			ivec2 base = ivec2(floor(centre - 0.5));
-			vec2 f = centre - 0.5 - vec2(base);
+			int2 base = int2(floor(centre - 0.5));
+			float2 f = centre - 0.5 - float2(base);
 			float tolerance = 0.01 * distance(P, restir_data.camera_position);
-			vec3 sum = vec3(0.0);
-			ivec2 nearest = clamp(ivec2(floor(centre)), ivec2(0), gsize - 1);
+			float3 sum = float3(0.0);
+			int2 nearest = clamp(int2(floor(centre)), int2(0), gsize - 1);
 			bool centre_on_plane = false;
 			bool behind_other = false;
 
 			for (int i = 0; i < 4; i++) {
-				ivec2 q = clamp(base + ivec2(i & 1, i >> 1), ivec2(0), gsize - 1);
+				int2 q = clamp(base + int2(i & 1, i >> 1), int2(0), gsize - 1);
 				float q_depth = gbuffer_depth(q);
 
 				if (q_depth <= 0.0) continue;
 
-				vec3 Q = get_world_pos((vec2(q) + 0.5) / vec2(gsize), q_depth);
-				vec3 q_G = restir_geometric_normal(q, Q);
+				float3 Q = get_world_pos((float2(q) + 0.5) / float2(gsize), q_depth);
+				float3 q_G = restir_geometric_normal(q, Q);
 
 				if (abs(dot(Q - P, face)) > tolerance || dot(q_G, G) < 0.9) {
 					behind_other = behind_other || dot(P - Q, q_G) < 0.0;
@@ -566,7 +566,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 			if (!centre_on_plane || behind_other) P = pixel_P;
 		}
 
-		view_depth = -(restir_data.view * vec4(P, 1.0)).z;
+		view_depth = -(restir_data.view * float4(P, 1.0)).z;
 		return true;
 	}
 
@@ -577,25 +577,25 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 
 	// a pixel at a crease reconstructs a hair behind one of its two planes, lift it off every neighbouring pixel's plane it lies on
 	#ifdef SCENE_HITS
-	bool trace_scene_hit(vec3 origin, vec3 dir, float t_min, float t_max, out float t, out uint instance, out uint primitive, out vec2 barycentrics);
+	bool trace_scene_hit(float3 origin, float3 dir, float t_min, float t_max, out float t, out uint instance, out uint primitive, out float2 barycentrics);
 	#endif
 
-	vec3 restir_crease_ray_origin(ivec2 gpos, vec3 P, vec3 N, float view_depth, float depth, out bool crease) {
-		vec3 V = normalize(restir_data.camera_position - P);
+	float3 restir_crease_ray_origin(int2 gpos, float3 P, float3 N, float view_depth, float depth, out bool crease) {
+		float3 V = normalize(restir_data.camera_position - P);
 		float offset = 0.01 * restir_data.view_scale + 0.001 * view_depth;
-		vec3 pull = get_geometric_normal(gpos, P, depth, V);
-		ivec2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
+		float3 pull = get_geometric_normal(gpos, P, depth, V);
+		int2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
 		crease = false;
 
 		for (int i = 0; i < 4; i++) {
-			ivec2 q = clamp(gpos + ivec2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0), ivec2(0), gsize - 1);
+			int2 q = clamp(gpos + int2(i == 0 ? 1 : i == 1 ? -1 : 0, i == 2 ? 1 : i == 3 ? -1 : 0), int2(0), gsize - 1);
 			float q_depth = gbuffer_depth(q);
 
 			if (q_depth <= 0.0) continue;
 
-			vec3 q_N = normalize(gbuffer_normal(q));
+			float3 q_N = normalize(gbuffer_normal(q));
 
-			if (dot(q_N, pull) < 0.99 && abs(dot(P - get_world_pos((vec2(q) + 0.5) / vec2(gsize), q_depth), q_N)) < offset) {
+			if (dot(q_N, pull) < 0.99 && abs(dot(P - get_world_pos((float2(q) + 0.5) / float2(gsize), q_depth), q_N)) < offset) {
 				pull += q_N;
 				crease = true;
 			}
@@ -607,7 +607,7 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		float t;
 		uint instance;
 		uint primitive;
-		vec2 barycentrics;
+		float2 barycentrics;
 
 		if (trace_scene_hit(P, pull, 0.1 * offset, offset, t, instance, primitive, barycentrics) && dot(scene_hit_tri(instance, primitive).normal, pull) > 0.0) offset = 0.5 * t;
 		#endif
@@ -615,16 +615,16 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		return scene_escape_tessellation(P + pull * offset, pull, 0.1 * restir_data.view_scale);
 	}
 
-	vec3 restir_ray_origin(ivec2 gpos, vec3 P, vec3 N, float view_depth, float depth) {
+	float3 restir_ray_origin(int2 gpos, float3 P, float3 N, float view_depth, float depth) {
 		bool crease;
 		return restir_crease_ray_origin(gpos, P, N, view_depth, depth, crease);
 	}
 
-	restir_sample restir_load(int a_tex, int b_tex, int c_tex, ivec2 pos, bool history, out float W, out float M, out int flags) {
-		vec4 a = texelFetch(TEXTURE(a_tex), pos, 0);
-		vec4 b = texelFetch(TEXTURE(b_tex), pos, 0);
+	restir_sample restir_load(int a_tex, int b_tex, int c_tex, int2 pos, bool history, out float W, out float M, out int flags) {
+		float4 a = texelFetch(TEXTURE(a_tex), pos, 0);
+		float4 b = texelFetch(TEXTURE(b_tex), pos, 0);
 		b.rgb = history ? radiance_load_history(b.rgb) : radiance_load(b.rgb);
-		vec4 c = texelFetch(TEXTURE(c_tex), pos, 0);
+		float4 c = texelFetch(TEXTURE(c_tex), pos, 0);
 		flags = int(c.w + 0.5);
 		W = a.w;
 		M = b.w;
@@ -635,15 +635,15 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 			flags = 0;
 		}
 
-		return restir_sample(a.xyz, c.xyz, max(b.rgb, vec3(0.0)), flags & 3, a.xyz);
+		return restir_sample(a.xyz, c.xyz, max(b.rgb, float3(0.0)), flags & 3, a.xyz);
 	}
 
-	float restir_receiver_cosine(restir_sample s, vec3 P, vec3 N, out vec3 dir, out float dist) {
+	float restir_receiver_cosine(restir_sample s, float3 P, float3 N, out float3 dir, out float dist) {
 		if (s.kind == RESTIR_SKY) {
 			dir = s.x;
 			dist = 1e30;
 		} else {
-			vec3 to_sample = s.x - P;
+			float3 to_sample = s.x - P;
 			dist = length(to_sample);
 			dir = to_sample / max(dist, 1e-6);
 
@@ -653,94 +653,94 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		return max(dot(N, dir), 0.0);
 	}
 
-	float restir_jacobian(restir_sample s, vec3 R, vec3 Q) {
+	float restir_jacobian(restir_sample s, float3 R, float3 Q) {
 		if (!restir_is_point(s.kind)) return 1.0;
 
-		vec3 to_r = R - s.x;
-		vec3 to_q = Q - s.x;
+		float3 to_r = R - s.x;
+		float3 to_q = Q - s.x;
 		float r2 = dot(to_r, to_r);
 		float q2 = dot(to_q, to_q);
-		float cos_r = dot(s.n, to_r) * inversesqrt(max(r2, 1e-12));
-		float cos_q = dot(s.n, to_q) * inversesqrt(max(q2, 1e-12));
+		float cos_r = dot(s.n, to_r) * rsqrt(max(r2, 1e-12));
+		float cos_q = dot(s.n, to_q) * rsqrt(max(q2, 1e-12));
 
 		if (cos_r <= 0.0 || cos_q <= 1e-4) return 0.0;
 
 		return cos_r / cos_q * q2 / max(r2, 1e-12);
 	}
 
-	bool restir_pattern_traces(ivec2 pos) {
+	bool restir_pattern_traces(int2 pos) {
 		if (restir_data.ray_share <= 1) return true;
 
 		if (restir_data.ray_share == 2) return ((pos.x + pos.y + restir_data.frame) & 1) == 0;
 
-		const ivec2 order[4] = ivec2[4](ivec2(0, 0), ivec2(1, 1), ivec2(1, 0), ivec2(0, 1));
+		const int2 order[4] = int2[4](int2(0, 0), int2(1, 1), int2(1, 0), int2(0, 1));
 		return (pos & 1) == order[restir_data.frame & 3];
 	}
 
-	bool restir_traces(ivec2 pos) {
+	bool restir_traces(int2 pos) {
 		return restir_data.ray_share <= 1 || texelFetch(TEXTURE(restir_data.traced_tex), pos, 0).r > 0.5;
 	}
 
-	float restir_random(ivec2 pos, uint stream) {
-		return float(pcg3d(uvec3(uvec2(pos), (uint(restir_data.frame) << 8u) + stream)).x >> 8u) / 16777216.0;
+	float restir_random(int2 pos, uint stream) {
+		return float(pcg3d(uint3(uint2(pos), (uint(restir_data.frame) << 8u) + stream)).x >> 8u) / 16777216.0;
 	}
 
 	// last frame's view space ray through an image position, scaled to a view depth of one
-	vec3 restir_previous_view_ray(vec2 uv) {
-		vec2 ndc = uv * 2.0 - 1.0;
-		return vec3((ndc.x + restir_data.prev_projection[2][0]) / restir_data.prev_projection[0][0], (ndc.y + restir_data.prev_projection[2][1]) / restir_data.prev_projection[1][1], -1.0);
+	float3 restir_previous_view_ray(float2 uv) {
+		float2 ndc = uv * 2.0 - 1.0;
+		return float3((ndc.x + restir_data.prev_projection[2][0]) / restir_data.prev_projection[0][0], (ndc.y + restir_data.prev_projection[2][1]) / restir_data.prev_projection[1][1], -1.0);
 	}
 
 	// how far a history texel lies off the pixel's plane (last frame's view space normal and offset): a surface seen at a grazing angle changes its depth by far more than the tolerance between the jittered or rotated points a texel stands for, but stays on its plane
-	float restir_history_plane_distance(ivec2 q, ivec2 size, vec4 plane, out vec4 g) {
-		ivec2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
+	float restir_history_plane_distance(int2 q, int2 size, float4 plane, out float4 g) {
+		int2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
 		g = texelFetch(TEXTURE(restir_data.history_geometry_tex), q, 0);
-		return abs(dot(plane.xyz, restir_previous_view_ray((vec2(q) + 0.5) / vec2(size) + (size == gsize ? -restir_data.jitter_shift : restir_data.jitter / vec2(gsize))) * g.w) - plane.w);
+		return abs(dot(plane.xyz, restir_previous_view_ray((float2(q) + 0.5) / float2(size) + (size == gsize ? -restir_data.jitter_shift : restir_data.jitter / float2(gsize))) * g.w) - plane.w);
 	}
 
 	// G is the geometric normal: a normal map makes neighbouring pixels of one surface look like different ones
-	bool restir_history_matches(ivec2 q, ivec2 size, vec3 G, vec4 plane, float tolerance) {
-		if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) return false;
+	bool restir_history_matches(int2 q, int2 size, float3 G, float4 plane, float tolerance) {
+		if (any((q < int2(0))) || any((q >= size))) return false;
 
-		vec4 g;
+		float4 g;
 		float distance = restir_history_plane_distance(q, size, plane, g);
-		vec3 history_G = texelFetch(TEXTURE(restir_data.history_geometric_normal_tex), q, 0).xyz;
+		float3 history_G = texelFetch(TEXTURE(restir_data.history_geometric_normal_tex), q, 0).xyz;
 		return dot(history_G, history_G) > 0.25 && distance <= tolerance && dot(history_G, G) >= 0.8;
 	}
 
-	vec4 restir_history_plane(vec3 N, vec3 previous_point) {
-		vec3 normal = mat3(restir_data.prev_view) * N;
-		return vec4(normal, dot(normal, previous_point));
+	float4 restir_history_plane(float3 N, float3 previous_point) {
+		float3 normal = mat3(restir_data.prev_view) * N;
+		return float4(normal, dot(normal, previous_point));
 	}
 
 	// the plane distance a texel may be off by: the point it stands for is known to about a texel, plus a share of the depth
-	float restir_history_tolerance(float prev_depth, ivec2 size) {
+	float restir_history_tolerance(float prev_depth, int2 size) {
 		return prev_depth * (0.01 + 4.0 * abs(restir_data.inv_projection[1][1]) / float(size.y)) + 0.01;
 	}
 
 	// the gi pixel's centre is reprojected, not the screen pixel it samples this frame, or a still view resamples its history bilinearly every frame and smears it. below full resolution that centre is fixed in the unjittered image, so the jitter between the frames is not added
-	bool restir_history_taps(ivec2 pos, ivec2 gpos, vec3 P, vec3 G, ivec2 size, out ivec2 base, out vec4 weights, out vec4 plane, out float tolerance, out float moved, out vec2 position) {
-		weights = vec4(0.0);
-		base = ivec2(0);
-		plane = vec4(0.0);
+	bool restir_history_taps(int2 pos, int2 gpos, float3 P, float3 G, int2 size, out int2 base, out float4 weights, out float4 plane, out float tolerance, out float moved, out float2 position) {
+		weights = float4(0.0);
+		base = int2(0);
+		plane = float4(0.0);
 		tolerance = 0.0;
 		moved = 0.0;
-		position = vec2(-1.0);
+		position = float2(-1.0);
 
 		if (restir_data.history_valid == 0) return false;
 
-		ivec2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
-		vec2 uv = (vec2(gpos) + 0.5) / vec2(gsize);
-		vec2 prev_uv;
+		int2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
+		float2 uv = (float2(gpos) + 0.5) / float2(gsize);
+		float2 prev_uv;
 		float prev_depth;
 
 		if (restir_data.velocity_tex != -1) {
-			vec3 motion = texture(TEXTURE(restir_data.velocity_tex), uv).rgb;
+			float3 motion = texture(TEXTURE(restir_data.velocity_tex), uv).rgb;
 			prev_uv = uv - motion.xy;
 			prev_depth = motion.z;
 		} else {
-			vec4 prev_view_pos = restir_data.prev_view * vec4(P, 1.0);
-			vec4 prev_clip = restir_data.prev_projection * prev_view_pos;
+			float4 prev_view_pos = restir_data.prev_view * float4(P, 1.0);
+			float4 prev_clip = restir_data.prev_projection * prev_view_pos;
 
 			if (prev_clip.w <= 1e-5) return false;
 
@@ -751,32 +751,32 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		if (prev_depth <= 1e-5) return false;
 
 		plane = restir_history_plane(G, restir_previous_view_ray(prev_uv) * prev_depth);
-		prev_uv += (size == gsize ? restir_data.jitter_shift : vec2(0.0)) + (vec2(pos) + 0.5) / vec2(size) - uv;
+		prev_uv += (size == gsize ? restir_data.jitter_shift : float2(0.0)) + (float2(pos) + 0.5) / float2(size) - uv;
 
-		if (any(lessThan(prev_uv, vec2(0.0))) || any(greaterThan(prev_uv, vec2(1.0)))) return false;
+		if (any((prev_uv < float2(0.0))) || any((prev_uv > float2(1.0)))) return false;
 
-		position = prev_uv * vec2(size) - 0.5;
-		moved = length(position - vec2(pos));
-		base = ivec2(floor(position));
-		vec2 f = position - vec2(base);
+		position = prev_uv * float2(size) - 0.5;
+		moved = length(position - float2(pos));
+		base = int2(floor(position));
+		float2 f = position - float2(base);
 		tolerance = restir_history_tolerance(prev_depth, size);
 
 		for (int i = 0; i < 4; i++) {
-			if (!restir_history_matches(base + ivec2(i & 1, i >> 1), size, G, plane, tolerance)) continue;
+			if (!restir_history_matches(base + int2(i & 1, i >> 1), size, G, plane, tolerance)) continue;
 
 			weights[i] = ((i & 1) == 1 ? f.x : 1.0 - f.x) * ((i >> 1) == 1 ? f.y : 1.0 - f.y) + 1e-4;
 		}
 
-		return dot(weights, vec4(1.0)) > 0.0;
+		return dot(weights, float4(1.0)) > 0.0;
 	}
 
 	// a thin thing (a fence, a leaf) under the jitter: the 4 texels around last frame's position hold what is behind it half the time, the nearest ring around them with a texel that holds this surface carries its history
-	bool restir_history_search(vec2 position, ivec2 size, vec3 G, vec4 plane, float tolerance, out ivec2 found) {
-		found = ivec2(-1);
+	bool restir_history_search(float2 position, int2 size, float3 G, float4 plane, float tolerance, out int2 found) {
+		found = int2(-1);
 
 		if (restir_data.temporal_search == 0 || position.x <= -1.0) return false;
 
-		ivec2 nearest = ivec2(floor(position + 0.5));
+		int2 nearest = int2(floor(position + 0.5));
 
 		for (int ring = 1; ring <= 2; ring++) {
 			float best = 1e30;
@@ -785,11 +785,11 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 				for (int x = -ring; x <= ring; x++) {
 					if (max(abs(x), abs(y)) != ring && ring > 1) continue;
 
-					ivec2 q = nearest + ivec2(x, y);
+					int2 q = nearest + int2(x, y);
 
 					if (!restir_history_matches(q, size, G, plane, tolerance)) continue;
 
-					vec4 g;
+					float4 g;
 					float error = restir_history_plane_distance(q, size, plane, g);
 
 					if (error < best) {
@@ -808,10 +808,10 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 local HIT_GI_SHARE_GLSL = [[
 	static float restir_hit_gi_share = 1.0;
 
-	void restir_pick_hit_gi(ivec2 group) {
+	void restir_pick_hit_gi(int2 group) {
 		int period = int(round(1.0 / restir_data.hit_gi_share));
 		// a hashed phase per group: a linear one lines the groups that look up on the same frame up into diagonal bands
-		int phase = int(pcg3d(uvec3(uvec2(group), 0x2545F491u)).x % uint(max(period, 1)));
+		int phase = int(pcg3d(uint3(uint2(group), 0x2545F491u)).x % uint(max(period, 1)));
 		restir_hit_gi_share = period <= 1 || (phase + restir_data.frame) % period == 0 ? 1.0 / float(max(period, 1)) : 0.0;
 	}
 ]]
@@ -820,24 +820,24 @@ local SCREEN_GI_GLSL = [[
 	#define SCENE_HIT_SCREEN_GI
 
 	// a hit this close to the ray's origin (the other wall at a crease) reads the accumulated estimate, not the raw one: the screen there holds light partly from the receiver itself, and with reservoirs keeping the samples whose noisy read came out high, the raw loop between two walls glows along every crease
-	bool scene_hit_screen_gi(vec3 P, vec3 N, float t, out vec3 irradiance) {
-		irradiance = vec3(0.0);
+	bool scene_hit_screen_gi(float3 P, float3 N, float t, out float3 irradiance) {
+		irradiance = float3(0.0);
 
 		if (restir_data.screen_gi_tex < 0) return false;
 
-		vec4 view_pos = restir_data.prev_view * vec4(P, 1.0);
+		float4 view_pos = restir_data.prev_view * float4(P, 1.0);
 		float view_depth = -view_pos.z;
 
 		if (view_depth <= 0.01) return false;
 
-		vec4 clip = restir_data.prev_projection * view_pos;
-		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+		float4 clip = restir_data.prev_projection * view_pos;
+		float2 uv = clip.xy / clip.w * 0.5 + 0.5;
 
-		if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return false;
+		if (any((uv < float2(0.0))) || any((uv >= float2(1.0)))) return false;
 
-		ivec2 size = textureSize(TEXTURE(restir_data.screen_gi_tex), 0);
-		ivec2 texel = min(ivec2(uv * vec2(size)), size - 1);
-		vec4 geometry = texelFetch(TEXTURE(restir_data.screen_geometry_tex), texel, 0);
+		int2 size = textureSize(TEXTURE(restir_data.screen_gi_tex), 0);
+		int2 texel = min(int2(uv * float2(size)), size - 1);
+		float4 geometry = texelFetch(TEXTURE(restir_data.screen_geometry_tex), texel, 0);
 
 		if (dot(geometry.xyz, N) < 0.8 || abs(geometry.w - view_depth) > 0.02 * view_depth + 0.02) return false;
 
@@ -847,14 +847,14 @@ local SCREEN_GI_GLSL = [[
 ]]
 local RESOLVE_GLSL = [[
 	// frames since a light that moved, turned or changed in the last second last did so, the youngest of those the receiver sees (one ray toward it: the local lights in its light grid cell, and the emissive objects as a sphere around their recent path) and that give it more than a tenth of its last denoised gi; RESTIR_NO_CHANGE without one. history is held to that many frames, so the old light does not trail behind and the new one accumulates from the change on. the test must not read this frame's or a reservoir's noisy estimate, cutting the dark ones and keeping the bright ones brightens everything
-	float restir_light_change_age(vec3 origin, float gi_luminance) {
+	float restir_light_change_age(float3 origin, float gi_luminance) {
 		float age = RESTIR_NO_CHANGE;
 
 		for (int i = 0; i < restir_data.changed_light_count; i++) {
 			if (restir_data.changed_light_intensities[i].y >= age) continue;
 
-			vec4 sphere = restir_data.changed_lights[i];
-			vec3 to_light = sphere.xyz - origin;
+			float4 sphere = restir_data.changed_lights[i];
+			float3 to_light = sphere.xyz - origin;
 			float dist = length(to_light);
 			float d = max(dist - sphere.w, 0.05 * restir_data.view_scale);
 
@@ -871,14 +871,14 @@ local RESOLVE_GLSL = [[
 			uint light_bits = light_grid_word(light_cell, w, restir_data.light_count);
 
 			while (light_bits != 0u) {
-				int i = w * 32 + findLSB(light_bits);
+				int i = w * 32 + firstbitlow(light_bits);
 				light_bits &= light_bits - 1u;
 				lights_t light = scene_light(restir_data.lights, i);
 				float light_age = float(restir_data.light_frame - light.slots.y);
 
 				if (light_age >= age || light_age >= ]] .. scene_lights.CHANGE_FRAMES .. [[.0 || get_light_type(light) == 0) continue;
 
-				vec3 to_light = light.position.xyz - origin;
+				float3 to_light = light.position.xyz - origin;
 				float dist = length(to_light);
 				float d = max(dist, 0.05 * restir_data.view_scale);
 
@@ -892,8 +892,8 @@ local RESOLVE_GLSL = [[
 	}
 
 	// aimed at the sample's point lifted off its own surface
-	bool restir_sample_visible(vec3 origin, restir_sample s) {
-		vec3 to_sample = s.kind == RESTIR_SKY ? s.x * SCENE_HIT_MAX_DISTANCE : s.x + s.n * 0.01 * restir_data.view_scale - origin;
+	bool restir_sample_visible(float3 origin, restir_sample s) {
+		float3 to_sample = s.kind == RESTIR_SKY ? s.x * SCENE_HIT_MAX_DISTANCE : s.x + s.n * 0.01 * restir_data.view_scale - origin;
 		float ray_length = length(to_sample);
 		return scene_hit_visible(origin, to_sample / ray_length, s.kind == RESTIR_SKY ? ray_length : max(ray_length - 0.03 * restir_data.view_scale, 0.0));
 	}
@@ -902,10 +902,10 @@ local RESOLVE_GLSL = [[
 		if (s.kind != RESTIR_EMITTER) return s;
 
 		// the instance and primitive were stored in an earlier frame, the id may have gone to another mesh since
-		if (!scene_hit_exists(uint(s.id.x), uint(s.id.y))) return restir_sample(vec3(0.0), vec3(0.0), vec3(0.0), RESTIR_EMPTY, vec3(0.0));
+		if (!scene_hit_exists(uint(s.id.x), uint(s.id.y))) return restir_sample(float3(0.0), float3(0.0), float3(0.0), RESTIR_EMPTY, float3(0.0));
 
 		uint packed = uint(s.id.z);
-		vec2 uv = vec2(float(packed & 2047u), float((packed >> 11u) & 2047u)) / 2047.0;
+		float2 uv = float2(float(packed & 2047u), float((packed >> 11u) & 2047u)) / 2047.0;
 		scene_triangle tri = scene_hit_tri(uint(s.id.x), uint(s.id.y));
 		s.x = tri.v0 + tri.e1 * uv.x + tri.e2 * uv.y;
 		s.n = (packed & (1u << 22u)) != 0u ? tri.normal : -tri.normal;
@@ -913,36 +913,36 @@ local RESOLVE_GLSL = [[
 	}
 ]]
 local TRACE_GLSL = "#define SCENE_HIT_GI_SHARE restir_hit_gi_share\n#define SCENE_HIT_SKY_RAYS 1\nstatic bool radiance_hit_emission = true;\n#define SCENE_HIT_EMISSION radiance_hit_emission\nstatic bool radiance_hit_bounce = true;\n#define SCENE_HIT_BOUNCE radiance_hit_bounce\n" .. NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. glsl_common.GetBlueNoiseGLSL() .. SURFACE_GLSL .. SCREEN_GI_GLSL .. HIT_GI_SHARE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. [[
-			vec3 restir_cosine_direction(vec3 N, vec2 xi) {
-				vec3 up = abs(N.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-				vec3 T = normalize(cross(up, N));
-				vec3 B = cross(N, T);
+			float3 restir_cosine_direction(float3 N, float2 xi) {
+				float3 up = abs(N.y) < 0.999 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+				float3 T = normalize(cross(up, N));
+				float3 B = cross(N, T);
 				float phi = 6.28318530718 * xi.x;
 				float r = sqrt(xi.y);
 				return normalize(T * (r * cos(phi)) + B * (r * sin(phi)) + N * sqrt(max(1.0 - xi.y, 0.0)));
 			}
 
-			static vec3 restir_hit_tint = vec3(1.0);
+			static float3 restir_hit_tint = float3(1.0);
 
-			restir_sample restir_hit_sample(vec3 origin, vec3 dir, bool hit, float t, uint instance, uint primitive, vec2 barycentrics, bool emitter, vec3 shaded) {
+			restir_sample restir_hit_sample(float3 origin, float3 dir, bool hit, float t, uint instance, uint primitive, float2 barycentrics, bool emitter, float3 shaded) {
 				restir_sample s;
 
 				if (!hit) {
-					s = restir_sample(dir, vec3(0.0), radiance_cache_sky(dir), RESTIR_SKY, vec3(0.0));
+					s = restir_sample(dir, float3(0.0), radiance_cache_sky(dir), RESTIR_SKY, float3(0.0));
 					t = SCENE_HIT_MAX_DISTANCE;
 				} else {
 					scene_triangle tri = scene_hit_tri(instance, primitive);
-					vec3 hit_N = -tri.normal;
+					float3 hit_N = -tri.normal;
 
 					if (dot(hit_N, dir) > 0.0) hit_N = -hit_N;
 
-					vec3 P = origin + dir * t;
+					float3 P = origin + dir * t;
 					s = emitter ?
 						restir_sample(P, hit_N, ray_hit_emission(tri, ray_material_albedo(ray_materials[tri.material], P), P, instance, primitive, dir), RESTIR_EMITTER, restir_emitter_id(instance, primitive, barycentrics, dot(hit_N, tri.normal) > 0.0)) :
-						restir_sample(P, hit_N, shaded, RESTIR_SURFACE, vec3(0.0));
+						restir_sample(P, hit_N, shaded, RESTIR_SURFACE, float3(0.0));
 				}
 
-				restir_hit_tint = vec3(1.0);
+				restir_hit_tint = float3(1.0);
 
 				if (restir_data.optical_tint != 0) {
 					restir_hit_tint = get_optical_tint(origin, dir, t, hit);
@@ -951,22 +951,22 @@ local TRACE_GLSL = "#define SCENE_HIT_GI_SHARE restir_hit_gi_share\n#define SCEN
 					if (hit) s.L += optical_inscatter_lit(origin, dir, t, radiance_cache_fog_ambient(), radiance_cache_data.radiance_cache_sun_radiance.rgb, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), true, scene_hit_random(origin + dir * t, 0x51));
 				}
 
-				s.L = min(max(s.L, vec3(0.0)), vec3(1e9));
+				s.L = min(max(s.L, float3(0.0)), float3(1e9));
 				return s;
 			}
 
-			restir_sample restir_trace(vec3 origin, vec3 dir, bool emitter, out bool miss) {
+			restir_sample restir_trace(float3 origin, float3 dir, bool emitter, out bool miss) {
 				float t;
 				uint instance;
 				uint primitive;
-				vec2 barycentrics;
+				float2 barycentrics;
 				scene_hit_coarse_alpha = true;
 				miss = !trace_scene_hit(origin, dir, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
-				return restir_hit_sample(origin, dir, !miss, t, instance, primitive, barycentrics, emitter, miss || emitter ? vec3(0.0) : shade_scene_hit(origin, dir, 1.0, t, instance, primitive, barycentrics));
+				return restir_hit_sample(origin, dir, !miss, t, instance, primitive, barycentrics, emitter, miss || emitter ? float3(0.0) : shade_scene_hit(origin, dir, 1.0, t, instance, primitive, barycentrics));
 			}
 ]] .. RESOLVE_GLSL
 local SPECULAR_LOBE_GLSL = scene_hits.CONSTANTS_GLSL .. surface_weather.GetRainSurfaceGLSL("restir_data") .. ibl.GetBRDFGLSLCode() .. [[
-	float radiance_specular_roughness(ivec2 gbuffer_pos, vec3 world_pos, float footprint, inout vec3 N) {
+	float radiance_specular_roughness(int2 gbuffer_pos, float3 world_pos, float footprint, inout float3 N) {
 		float roughness = sqrt(gbuffer_roughness(gbuffer_pos));
 		]] .. surface_features.GetReflectionGLSL() .. [[
 
@@ -974,14 +974,14 @@ local SPECULAR_LOBE_GLSL = scene_hits.CONSTANTS_GLSL .. surface_weather.GetRainS
 	}
 
 	// the roughness and normal after the surface features that change the lobe (clearcoat, rain), the normal bent toward the view
-	float radiance_specular_lobe_setup(ivec2 gpos, vec3 P, vec3 V, vec3 geometric_N, float view_depth, inout vec3 N) {
+	float radiance_specular_lobe_setup(int2 gpos, float3 P, float3 V, float3 geometric_N, float view_depth, inout float3 N) {
 		float footprint = view_depth / sqrt(max(abs(dot(geometric_N, V)), 0.01)) * 2.0 * restir_data.inv_projection[1][1] / float(textureSize(TEXTURE(restir_data.depth_tex), 0).y);
 		float roughness = radiance_specular_roughness(gpos, P, footprint, N);
 		N = bend_normal_to_view(N, V);
 		return roughness;
 	}
 
-	float radiance_specular_weight(vec3 N, vec3 V, float roughness, vec3 L) {
+	float radiance_specular_weight(float3 N, float3 V, float roughness, float3 L) {
 		float a2 = max(roughness * roughness, 0.001);
 		a2 *= a2;
 		float NoV = max(dot(N, V), 1e-4);
@@ -1001,31 +1001,31 @@ local SPECULAR_LOBE_GLSL = scene_hits.CONSTANTS_GLSL .. surface_weather.GetRainS
 		return radiance_cache_data.radiance_cache_emitter_count > 0 && roughness >= max(restir_data.specular_emitter_roughness, REFLECTION_MIRROR_THRESHOLD * 3.0) ? 1.0 - smoothstep(0.35, 0.6, roughness) : 0.0;
 	}
 
-	bool radiance_specular_samples_emitters(ivec2 pos, float roughness) {
+	bool radiance_specular_samples_emitters(int2 pos, float roughness) {
 		return restir_random(pos, 52u) < radiance_specular_emitter_share(roughness);
 	}
 
 	// the part of a reservoir sample's light the ray's clamp would have cut off its hit: sky is never clamped, and emission is not when the ray leaves it to its emitter sample
-	vec3 radiance_specular_clipped(restir_sample s, float limit, bool emission_sampled) {
-		if (s.kind == RESTIR_SKY || (s.kind == RESTIR_EMITTER && emission_sampled)) return vec3(0.0);
+	float3 radiance_specular_clipped(restir_sample s, float limit, bool emission_sampled) {
+		if (s.kind == RESTIR_SKY || (s.kind == RESTIR_EMITTER && emission_sampled)) return float3(0.0);
 
 		float l = luminance(s.L);
-		return l > limit ? s.L * (1.0 - limit / l) : vec3(0.0);
+		return l > limit ? s.L * (1.0 - limit / l) : float3(0.0);
 	}
 
 	// the mean of a ray's weight over the lobe (radiance_specular_finish), the integral of D G2 / (4 NoV)
-	float radiance_specular_mean_weight(vec3 N, vec3 V, float roughness) {
-		vec2 dfg = textureLod(TEXTURE(restir_data.brdf_lut_tex), vec2(max(dot(N, V), 1e-4), roughness), 0.0).rg;
-		return mix(1.0, dfg.x + dfg.y, smoothstep(REFLECTION_MIRROR_THRESHOLD, REFLECTION_MIRROR_THRESHOLD * 3.0, roughness));
+	float radiance_specular_mean_weight(float3 N, float3 V, float roughness) {
+		float2 dfg = textureLod(TEXTURE(restir_data.brdf_lut_tex), float2(max(dot(N, V), 1e-4), roughness), 0.0).rg;
+		return lerp(1.0, dfg.x + dfg.y, smoothstep(REFLECTION_MIRROR_THRESHOLD, REFLECTION_MIRROR_THRESHOLD * 3.0, roughness));
 	}
 
 	// an estimate of the light over the lobe enters the ray's weighted sum scaled by this frame's ray weight over its mean: added unweighted it lands on a weight sum near zero wherever the rays leave the surface (a grazing view, where most of the lobe lies below), and the resolved light is a dot that never settles on foliage and wires
-	vec3 radiance_specular_weighted_estimate(vec3 estimate, float ray_weight, vec3 N, vec3 V, float roughness) {
+	float3 radiance_specular_weighted_estimate(float3 estimate, float ray_weight, float3 N, float3 V, float roughness) {
 		return estimate * (ray_weight / max(radiance_specular_mean_weight(N, V, roughness), 1e-4));
 	}
 
 	// what a weighted ray averages to per solid angle of light: the visible normal density of the reflected direction times its masking weight, D G2 / (4 NoV)
-	float radiance_specular_lobe(vec3 N, vec3 V, float roughness, vec3 L) {
+	float radiance_specular_lobe(float3 N, float3 V, float roughness, float3 L) {
 		if (dot(N, L) <= 0.0) return 0.0;
 
 		float alpha = max(0.001, roughness * roughness);
@@ -1049,14 +1049,14 @@ local function pass_pick()
 		UniformBuffers = {restir_uniform(false)},
 		Shader = "#define RESTIR_PICK_PASS\n" .. SURFACE_GLSL .. [[
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_pick);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_pick);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
-				ivec2 picked = restir_gbuffer_pos(pos, size, gsize) - reflection_floor_div(pos * gsize, size);
-				imageStore(out_pick, pos, vec4(float(picked.x + picked.y * 256)));
+				int2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
+				int2 picked = restir_gbuffer_pos(pos, size, gsize) - reflection_floor_div(pos * gsize, size);
+				imageStore(out_pick, pos, float4(float(picked.x + picked.y * 256)));
 			}
 		]],
 	}
@@ -1159,7 +1159,7 @@ local function hit_sun_glsl()
 	return string.format(
 		[[
 	struct RadianceHitSun {
-		uvec4 records[];
+		uint4 records[];
 	};
 	[vk::binding(%d, 0)] GLSLShaderStorageBuffer<RadianceHitSun, Std430DataLayout> radiance_hit_sun;
 ]],
@@ -1244,8 +1244,8 @@ local WORK_LIST_GLSL = string.format(
 )
 local WORK_POS_GLSL = string.format(
 	[[
-	bool restir_work_pos(out ivec2 pos) {
-		pos = ivec2(-1);
+	bool restir_work_pos(out int2 pos) {
+		pos = int2(-1);
 
 		if (restir_data.ray_share <= 1) {
 			pos = get_screen_pos();
@@ -1257,17 +1257,17 @@ local WORK_POS_GLSL = string.format(
 		if (index >= radiance_work_list.count) return false;
 
 		uint item = radiance_work_list.items[index];
-		ivec2 block = ivec2(int(item & 0xFFFu), int((item >> 12u) & 0xFFFu)) * %d;
+		int2 block = int2(int(item & 0xFFFu), int((item >> 12u) & 0xFFFu)) * %d;
 		int sub = int((item >> 24u) & 3u);
-		ivec2 local = ivec2(gl_LocalInvocationID.xy);
+		int2 local = int2(gl_LocalInvocationID.xy);
 
 		if ((item & (1u << 28u)) != 0u) {
-			pos = block + ivec2(sub & 1, sub >> 1) * 8 + local;
+			pos = block + int2(sub & 1, sub >> 1) * 8 + local;
 		} else if (restir_data.ray_share == 4) {
-			const ivec2 order[4] = ivec2[4](ivec2(0, 0), ivec2(1, 1), ivec2(1, 0), ivec2(0, 1));
+			const int2 order[4] = int2[4](int2(0, 0), int2(1, 1), int2(1, 0), int2(0, 1));
 			pos = block + local * 2 + order[restir_data.frame & 3];
 		} else {
-			pos = block + ivec2(local.x * 2 + ((local.y + restir_data.frame) & 1), sub * 8 + local.y);
+			pos = block + int2(local.x * 2 + ((local.y + restir_data.frame) & 1), sub * 8 + local.y);
 		}
 
 		return true;
@@ -1281,25 +1281,25 @@ local HIT_RECORD_GLSL = [[
 	if (index >= radiance_hit_list.count) return;
 
 	uint id = radiance_hit_list.ids[index];
-	ivec2 size = imageSize(diffuse_origin);
+	int2 size = imageSize(diffuse_origin);
 	uint pixel = id >> 1u;
-	ivec2 pos = ivec2(int(pixel % uint(size.x)), int(pixel / uint(size.x)));
+	int2 pos = int2(int(pixel % uint(size.x)), int(pixel / uint(size.x)));
 	bool reflected = (id & 1u) != 0u;
-	uvec4 a = imageLoad(diffuse_origin, pos);
-	uvec4 b = reflected ? imageLoad(specular_ray, pos) : imageLoad(diffuse_ray, pos);
-	uvec4 c = imageLoad(diffuse_hit, pos);
-	uvec4 s = imageLoad(specular_hit, pos);
-	vec3 origin = uintBitsToFloat(a.xyz);
-	vec2 offset_z_roughness = unpackHalf2x16(s.z);
+	uint4 a = imageLoad(diffuse_origin, pos);
+	uint4 b = reflected ? imageLoad(specular_ray, pos) : imageLoad(diffuse_ray, pos);
+	uint4 c = imageLoad(diffuse_hit, pos);
+	uint4 s = imageLoad(specular_hit, pos);
+	float3 origin = asfloat(a.xyz);
+	float2 offset_z_roughness = unpackHalf2x16(s.z);
 
-	if (reflected) origin += vec3(unpackHalf2x16(c.w), offset_z_roughness.x);
+	if (reflected) origin += float3(unpackHalf2x16(c.w), offset_z_roughness.x);
 
 	uint flags = reflected ? s.w : a.w;
 	uint instance = flags >> 8u;
 	uint primitive = reflected ? s.x : c.x;
-	vec2 barycentrics = unpackUnorm2x16(reflected ? s.y : c.y);
-	vec3 dir = uintBitsToFloat(b.xyz);
-	float t = uintBitsToFloat(b.w);
+	float2 barycentrics = unpackUnorm2x16(reflected ? s.y : c.y);
+	float3 dir = asfloat(b.xyz);
+	float t = asfloat(b.w);
 	radiance_hit_emission = (flags & RADIANCE_RAY_EMISSION) != 0u;
 	radiance_hit_bounce = (flags & RADIANCE_RAY_BOUNCE) != 0u;
 	scene_hit_coarse_alpha = (flags & RADIANCE_RAY_COARSE_ALPHA) != 0u;
@@ -1320,24 +1320,24 @@ local function candidate_glsl(emitter_candidates)
 	return TRACE_GLSL .. "#define EMITTER_CANDIDATES " .. emitter_candidates .. "\n" .. scene_emitters.GetGLSL() .. scene_emitters.GetLightGLSL() .. SPECULAR_LOBE_GLSL .. scene_hits.GetDirectionGLSL() .. [[
 
 			struct radiance_specular_ray {
-				vec3 V;
-				vec3 N;
-				vec3 geometric_N;
-				vec3 R;
-				vec3 origin;
+				float3 V;
+				float3 N;
+				float3 geometric_N;
+				float3 R;
+				float3 origin;
 				float roughness;
 				float environment_roughness;
 				bool lobe_below;
 				bool sample_emitters;
 			};
 
-			radiance_specular_ray radiance_specular_setup(ivec2 pos, ivec2 gpos, vec3 P, vec3 N, float view_depth, float depth) {
+			radiance_specular_ray radiance_specular_setup(int2 pos, int2 gpos, float3 P, float3 N, float view_depth, float depth) {
 				radiance_specular_ray ray;
 				ray.V = normalize(restir_data.camera_position - P);
 				ray.geometric_N = get_geometric_normal(gpos, P, depth, ray.V);
 				ray.N = N;
 				ray.roughness = radiance_specular_lobe_setup(gpos, P, ray.V, ray.geometric_N, view_depth, ray.N);
-				ray.R = reflection_direction(ray.N, ray.V, ray.roughness, vec2(restir_random(pos, 50u), restir_random(pos, 51u)), ray.environment_roughness);
+				ray.R = reflection_direction(ray.N, ray.V, ray.roughness, float2(restir_random(pos, 50u), restir_random(pos, 51u)), ray.environment_roughness);
 				ray.lobe_below = dot(ray.N, ray.R) <= 0.0;
 				ray.R = reflection_above(ray.geometric_N, reflection_above(ray.N, ray.R, 0.001), 0.01);
 				// an emitter sample reads low across a broad lobe, where the rays find the large emitters well: a pixel chooses one estimator of the two, so the mean holds
@@ -1345,26 +1345,26 @@ local function candidate_glsl(emitter_candidates)
 				return ray;
 			}
 
-			vec3 radiance_specular_origin(vec3 P, vec3 geometric_N, float view_depth) {
+			float3 radiance_specular_origin(float3 P, float3 geometric_N, float view_depth) {
 				return scene_escape_tessellation(P + geometric_N * (0.0002 + 0.0001 * view_depth), geometric_N, 0.1 * restir_data.view_scale);
 			}
 
-			vec4 radiance_specular_finish(radiance_specular_ray ray, vec3 radiance, float hit_t) {
+			float4 radiance_specular_finish(radiance_specular_ray ray, float3 radiance, float hit_t) {
 				radiance = scene_radiance_through_air(radiance, ray.origin, ray.R, hit_t, SCENE_HIT_MAX_DISTANCE, ray.roughness > REFLECTION_MIRROR_THRESHOLD * 3.0 ? scene_hit_random(ray.origin + ray.R * hit_t, 0x53) : -1.0);
 
 				if (ray.roughness > REFLECTION_MIRROR_THRESHOLD && hit_t < SCENE_HIT_MAX_DISTANCE) {
 					radiance = reflection_limit_hit(radiance, radiance_specular_hit_limit());
 				}
 
-				float ray_weight = mix(1.0, ray.lobe_below ? 0.0 : radiance_specular_weight(ray.N, ray.V, ray.roughness, ray.R), smoothstep(REFLECTION_MIRROR_THRESHOLD, REFLECTION_MIRROR_THRESHOLD * 3.0, ray.roughness));
+				float ray_weight = lerp(1.0, ray.lobe_below ? 0.0 : radiance_specular_weight(ray.N, ray.V, ray.roughness, ray.R), smoothstep(REFLECTION_MIRROR_THRESHOLD, REFLECTION_MIRROR_THRESHOLD * 3.0, ray.roughness));
 				radiance *= ray_weight;
 
 				if (any(isnan(radiance)) || any(isinf(radiance))) {
-					radiance = vec3(0.0);
+					radiance = float3(0.0);
 					ray_weight = 0.0;
 				}
 
-				return vec4(radiance, ray_weight);
+				return float4(radiance, ray_weight);
 			}
 
 ]]
@@ -1445,11 +1445,11 @@ local function pass_rays()
 			groupshared uint s_any;
 
 			void main() {
-				ivec2 size = imageSize(out_traced);
-				ivec2 local = ivec2(gl_LocalInvocationID.xy);
-				ivec2 block = ivec2(gl_WorkGroupID.xy);
+				int2 size = imageSize(out_traced);
+				int2 local = int2(gl_LocalInvocationID.xy);
+				int2 block = int2(gl_WorkGroupID.xy);
 
-				if (local == ivec2(0)) {
+				if (local == int2(0)) {
 					s_full = 0u;
 					s_edges = 0u;
 					s_any = 0u;
@@ -1459,29 +1459,29 @@ local function pass_rays()
 				bool full = false;
 				bool inside = true;
 				bool surface[4];
-				vec3 points[4];
-				vec3 normals[4];
+				float3 points[4];
+				float3 normals[4];
 
 				for (int i = 0; i < 4; i++) {
-					ivec2 pos = block * ]] .. WORK_BLOCK .. [[ + local * 2 + ivec2(i & 1, i >> 1);
+					int2 pos = block * ]] .. WORK_BLOCK .. [[ + local * 2 + int2(i & 1, i >> 1);
 					surface[i] = false;
-					points[i] = vec3(0.0);
-					normals[i] = vec3(0.0);
+					points[i] = float3(0.0);
+					normals[i] = float3(0.0);
 
 					if (!is_screen_pos_in_bounds(pos, size)) {
 						inside = false;
 						continue;
 					}
 
-					ivec2 gpos;
-					vec3 P;
-					vec3 N;
+					int2 gpos;
+					float3 P;
+					float3 N;
 					float view_depth;
 					float depth;
 
 					if (!restir_surface(pos, size, gpos, P, N, view_depth, depth)) continue;
 
-					vec3 G = restir_geometric_normal(gpos, P);
+					float3 G = restir_geometric_normal(gpos, P);
 					surface[i] = true;
 					points[i] = P;
 					normals[i] = G;
@@ -1489,21 +1489,21 @@ local function pass_rays()
 					if (sqrt(gbuffer_roughness(gpos)) < restir_data.rays_smooth) full = true;
 
 					if (restir_data.rays_disocclusion != 0) {
-						ivec2 base;
-						vec4 weights;
-						vec4 plane;
+						int2 base;
+						float4 weights;
+						float4 plane;
 						float tolerance;
 						float moved;
-						vec2 position;
+						float2 position;
 
-						if (!restir_history_taps(pos, gpos, P, G, size, base, weights, plane, tolerance, moved, position) || texelFetch(TEXTURE(restir_data.accum_history_moments_tex), clamp(ivec2(floor(position + 0.5)), ivec2(0), size - 1), 0).x < RESTIR_SETTLED_HISTORY) full = true;
+						if (!restir_history_taps(pos, gpos, P, G, size, base, weights, plane, tolerance, moved, position) || texelFetch(TEXTURE(restir_data.accum_history_moments_tex), clamp(int2(floor(position + 0.5)), int2(0), size - 1), 0).x < RESTIR_SETTLED_HISTORY) full = true;
 					}
 				}
 
 				bool straddles = false;
 
 				for (int i = 1; i < 4 && inside; i++) {
-					vec3 offset = points[i] - points[0];
+					float3 offset = points[i] - points[0];
 					straddles = straddles || surface[i] != surface[0] || surface[0] && (dot(normals[i], normals[0]) < 0.9 || abs(dot(offset, normals[0])) > 0.1 * length(offset));
 				}
 
@@ -1517,12 +1517,12 @@ local function pass_rays()
 				bool block_full = s_full != 0u || restir_data.rays_edges > 0.0 && float(s_edges) > restir_data.rays_edges * 64.0;
 
 				for (int i = 0; i < 4; i++) {
-					ivec2 pos = block * ]] .. WORK_BLOCK .. [[ + local * 2 + ivec2(i & 1, i >> 1);
+					int2 pos = block * ]] .. WORK_BLOCK .. [[ + local * 2 + int2(i & 1, i >> 1);
 
-					if (is_screen_pos_in_bounds(pos, size)) imageStore(out_traced, pos, vec4(block_full || restir_pattern_traces(pos) ? 1.0 : 0.0));
+					if (is_screen_pos_in_bounds(pos, size)) imageStore(out_traced, pos, float4(block_full || restir_pattern_traces(pos) ? 1.0 : 0.0));
 				}
 
-				if (local != ivec2(0) || s_any == 0u) return;
+				if (local != int2(0) || s_any == 0u) return;
 
 				uint count = block_full ? 4u : (restir_data.ray_share == 4 ? 1u : 2u);
 				uint slot = atomicAdd(radiance_work_list.count, count);
@@ -1575,7 +1575,7 @@ local function pass_trace()
 		end,
 		CustomDeclarations = TRACE_RECORD_GLSL .. HIT_LIST_GLSL .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. WORK_POS_GLSL .. [[
-			void radiance_append_hit(ivec2 pos, ivec2 size, uint ray) {
+			void radiance_append_hit(int2 pos, int2 size, uint ray) {
 				uint slot = atomicAdd(radiance_hit_list.count, 1u);
 
 				if ((slot % ]] .. HIT_SHADE_LOCAL_SIZE .. [[u) == 0u) {
@@ -1588,14 +1588,14 @@ local function pass_trace()
 			}
 
 			void main() {
-				ivec2 size = imageSize(diffuse_origin);
-				ivec2 pos;
+				int2 size = imageSize(diffuse_origin);
+				int2 pos;
 
 				if (!restir_work_pos(pos) || !is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 gpos;
-				vec3 P;
-				vec3 N;
+				int2 gpos;
+				float3 P;
+				float3 N;
 				float view_depth;
 				float depth;
 
@@ -1603,29 +1603,29 @@ local function pass_trace()
 
 				restir_pick_hit_gi(restir_data.ray_share <= 1 ? pos >> 3 : pos >> 4);
 				bool crease;
-				vec3 origin = restir_crease_ray_origin(gpos, P, N, view_depth, depth, crease);
-				vec3 geometric_N = normalize(origin - P);
+				float3 origin = restir_crease_ray_origin(gpos, P, N, view_depth, depth, crease);
+				float3 geometric_N = normalize(origin - P);
 				uint frame = uint(restir_data.frame);
 				float guided_share = 0.0;
-				vec2 xi = vec2(0.5);
+				float2 xi = float2(0.5);
 
 				// the noise tile repeats every 64 pixels: each tile copy takes its own random shift per frame, or pixels a tile apart take the same ray every frame and their shared error never averages out
 				if (restir_data.blue_noise_tex >= 0) {
-					uvec3 tile_hash = pcg3d(uvec3(uvec2(pos / textureSize(TEXTURE(restir_data.blue_noise_tex), 0)), frame));
-					xi = fract(blue_noise_texel(TEXTURE(restir_data.blue_noise_tex), pos).rg + vec2(pcg_unorm(tile_hash.x), pcg_unorm(tile_hash.y)));
+					uint3 tile_hash = pcg3d(uint3(uint2(pos / textureSize(TEXTURE(restir_data.blue_noise_tex), 0)), frame));
+					xi = frac(blue_noise_texel(TEXTURE(restir_data.blue_noise_tex), pos).rg + float2(pcg_unorm(tile_hash.x), pcg_unorm(tile_hash.y)));
 				}
 
-				vec3 dir = restir_cosine_direction(N, xi);
-				ivec2 guide_tile = ivec2(0);
+				float3 dir = restir_cosine_direction(N, xi);
+				int2 guide_tile = int2(0);
 
 				if (restir_data.guided > 0.0 && radiance_cache_data.radiance_cache_cascade_count > 0 && radiance_cache_data.radiance_cache_guide_tex >= 0 && radiance_cache_data.radiance_cache_uniform_rays < RADIANCE_CACHE_RAYS) {
 					for (int c = 0; c < radiance_cache_data.radiance_cache_cascade_count; c++) {
 						float spacing = radiance_cache_spacing(c);
-						vec3 grid = (P + N * (0.5 * spacing)) / spacing - vec3(radiance_cache_volume_base(c));
+						float3 grid = (P + N * (0.5 * spacing)) / spacing - float3(radiance_cache_volume_base(c));
 
-						if (any(lessThan(grid, vec3(0.0))) || any(greaterThan(grid, vec3(radiance_cache_volume_size(c) - 1)))) continue;
+						if (any((grid < float3(0.0))) || any((grid > float3(radiance_cache_volume_size(c) - 1)))) continue;
 
-						ivec3 world = radiance_cache_volume_base(c) + ivec3(floor(grid + 0.5));
+						int3 world = radiance_cache_volume_base(c) + int3(floor(grid + 0.5));
 						guide_tile = radiance_cache_tile(radiance_cache_slot(world, c), c);
 
 						if (radiance_cache_guide_valid(guide_tile, world, c)) guided_share = restir_data.guided;
@@ -1634,11 +1634,11 @@ local function pass_trace()
 					}
 				}
 
-				vec3 cone_axes[2] = vec3[2](N, N);
+				float3 cone_axes[2] = float3[2](N, N);
 				float cone_peaks[2] = float[2](0.0, 0.0);
 
 				if (restir_data.guided > 0.0 && restir_data.history_valid != 0) {
-					ivec2 taps[2] = ivec2[2](pos, clamp(pos + ivec2((vec2(restir_random(pos, 45u), restir_random(pos, 46u)) * 2.0 - 1.0) * RESTIR_CONE_NEIGHBOUR_RADIUS), ivec2(0), size - 1));
+					int2 taps[2] = int2[2](pos, clamp(pos + int2((float2(restir_random(pos, 45u), restir_random(pos, 46u)) * 2.0 - 1.0) * RESTIR_CONE_NEIGHBOUR_RADIUS), int2(0), size - 1));
 
 					for (int k = 0; k < 2; k++) {
 						float h_W;
@@ -1663,16 +1663,16 @@ local function pass_trace()
 				bool guided = pick < guided_share;
 
 				if (pick < cone_share) {
-					vec3 cone_axis = pick < own_share ? cone_axes[0] : cone_axes[1];
+					float3 cone_axis = pick < own_share ? cone_axes[0] : cone_axes[1];
 					float phi = 6.28318530718 * restir_random(pos, 41u);
 					// sampled a hair inside the cone the pdf tests, or a direction on its rim can round outside it and lose the cone's density
 					float cos_theta = 1.0 - restir_random(pos, 42u) * RESTIR_CONE_ONE_MINUS_COS * 0.999;
 					float sin_theta = sqrt(max(1.0 - cos_theta * cos_theta, 0.0));
-					vec3 up = abs(cone_axis.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-					vec3 T = normalize(cross(up, cone_axis));
+					float3 up = abs(cone_axis.y) < 0.999 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+					float3 T = normalize(cross(up, cone_axis));
 					dir = normalize(T * (sin_theta * cos(phi)) + cross(cone_axis, T) * (sin_theta * sin(phi)) + cone_axis * cos_theta);
 				} else if (guided) {
-					dir = radiance_cache_guide_sample(restir_random(pos, 41u), vec2(restir_random(pos, 42u), restir_random(pos, 43u)), restir_random(pos, 44u), guide_tile);
+					dir = radiance_cache_guide_sample(restir_random(pos, 41u), float2(restir_random(pos, 42u), restir_random(pos, 43u)), restir_random(pos, 44u), guide_tile);
 				} else {
 					float below = dot(dir, geometric_N);
 
@@ -1686,7 +1686,7 @@ local function pass_trace()
 				float t = SCENE_HIT_MAX_DISTANCE;
 				uint instance = 0u;
 				uint primitive = 0u;
-				vec2 barycentrics = vec2(0.0);
+				float2 barycentrics = float2(0.0);
 				float pdf = 1.0;
 
 				if (traces_diffuse) {
@@ -1704,8 +1704,8 @@ local function pass_trace()
 					pdf = (1.0 - guided_share) * max(ray_cosine, 1e-4) / RESTIR_PI + (probe_share > 0.0 ? probe_share * radiance_cache_guide_density(dir, guide_tile) : 0.0) + ((dot(dir, cone_axes[0]) >= 1.0 - RESTIR_CONE_ONE_MINUS_COS ? own_share : 0.0) + (dot(dir, cone_axes[1]) >= 1.0 - RESTIR_CONE_ONE_MINUS_COS ? cone_share - own_share : 0.0)) / (6.28318530718 * RESTIR_CONE_ONE_MINUS_COS * 0.999);
 				}
 
-				imageStore(diffuse_origin, pos, uvec4(floatBitsToUint(origin), flags | (instance << 8u)));
-				imageStore(diffuse_ray, pos, uvec4(floatBitsToUint(dir), floatBitsToUint(t)));
+				imageStore(diffuse_origin, pos, uint4(asuint(origin), flags | (instance << 8u)));
+				imageStore(diffuse_ray, pos, uint4(asuint(dir), asuint(t)));
 				uint diffuse_primitive = primitive;
 				uint diffuse_barycentrics = packUnorm2x16(barycentrics);
 
@@ -1726,10 +1726,10 @@ local function pass_trace()
 					radiance_append_hit(pos, size, 1u);
 				}
 
-				vec3 specular_offset = specular.origin - origin;
-				imageStore(diffuse_hit, pos, uvec4(diffuse_primitive, diffuse_barycentrics, floatBitsToUint(pdf), packHalf2x16(specular_offset.xy)));
-				imageStore(specular_ray, pos, uvec4(floatBitsToUint(specular.R), floatBitsToUint(t)));
-				imageStore(specular_hit, pos, uvec4(primitive, packUnorm2x16(barycentrics), packHalf2x16(vec2(specular_offset.z, specular.environment_roughness)), flags | (instance << 8u)));
+				float3 specular_offset = specular.origin - origin;
+				imageStore(diffuse_hit, pos, uint4(diffuse_primitive, diffuse_barycentrics, asuint(pdf), packHalf2x16(specular_offset.xy)));
+				imageStore(specular_ray, pos, uint4(asuint(specular.R), asuint(t)));
+				imageStore(specular_hit, pos, uint4(primitive, packUnorm2x16(barycentrics), packHalf2x16(float2(specular_offset.z, specular.environment_roughness)), flags | (instance << 8u)));
 			}
 		]],
 	}
@@ -1777,21 +1777,21 @@ local function pass_hit_shade()
 		Shader = "#define SCENE_HIT_DEFER_SUN_SHADOW\n" .. candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
-				vec3 L = shade_scene_hit(origin, dir, reflected ? offset_z_roughness.y : 1.0, t, instance, primitive, barycentrics);
-				vec3 tint = vec3(1.0);
+				float3 L = shade_scene_hit(origin, dir, reflected ? offset_z_roughness.y : 1.0, t, instance, primitive, barycentrics);
+				float3 tint = float3(1.0);
 
 				if (reflected) {
-					imageStore(out_d, pos, vec4(radiance_store(L), 0.0));
+					imageStore(out_d, pos, float4(radiance_store(L), 0.0));
 				} else {
 					scene_triangle tri = scene_hit_tri(instance, primitive);
-					imageStore(out_b, pos, vec4(radiance_store(restir_hit_sample(origin, dir, true, t, instance, primitive, barycentrics, false, L).L), 0.0));
-					imageStore(out_c, pos, vec4(dot(tri.normal, dir) > 0.0 ? -tri.normal : tri.normal, 0.0));
+					imageStore(out_b, pos, float4(radiance_store(restir_hit_sample(origin, dir, true, t, instance, primitive, barycentrics, false, L).L), 0.0));
+					imageStore(out_c, pos, float4(dot(tri.normal, dir) > 0.0 ? -tri.normal : tri.normal, 0.0));
 					tint = restir_hit_tint;
 				}
 
-				vec3 sun_offset = scene_hit_deferred_sun_origin - (origin + dir * t);
-				radiance_hit_sun.records[index * 2u] = uvec4(packHalf2x16(tint.rg), packHalf2x16(vec2(tint.b, sun_offset.z)), packHalf2x16(sun_offset.xy), 0u);
-				radiance_hit_sun.records[index * 2u + 1u] = uvec4(floatBitsToUint(scene_hit_deferred_sun), 0u);
+				float3 sun_offset = scene_hit_deferred_sun_origin - (origin + dir * t);
+				radiance_hit_sun.records[index * 2u] = uint4(packHalf2x16(tint.rg), packHalf2x16(float2(tint.b, sun_offset.z)), packHalf2x16(sun_offset.xy), 0u);
+				radiance_hit_sun.records[index * 2u + 1u] = uint4(asuint(scene_hit_deferred_sun), 0u);
 			}
 		]],
 	}
@@ -1825,22 +1825,22 @@ local function pass_hit_sun_shadow()
 		Shader = candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
-				vec3 sun = uintBitsToFloat(radiance_hit_sun.records[index * 2u + 1u].xyz);
+				float3 sun = asfloat(radiance_hit_sun.records[index * 2u + 1u].xyz);
 
-				if (sun == vec3(0.0)) return;
+				if (sun == float3(0.0)) return;
 
-				uvec4 r1 = radiance_hit_sun.records[index * 2u];
-				vec3 sun_origin = origin + dir * t + vec3(unpackHalf2x16(r1.z), unpackHalf2x16(r1.y).y);
+				uint4 r1 = radiance_hit_sun.records[index * 2u];
+				float3 sun_origin = origin + dir * t + float3(unpackHalf2x16(r1.z), unpackHalf2x16(r1.y).y);
 
 				if (!scene_hit_visible(sun_origin, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), SCENE_HIT_MAX_DISTANCE)) return;
 
 				if (reflected) {
-					imageStore(out_d, pos, vec4(radiance_store(radiance_load(imageLoad(out_d, pos).rgb) + sun), 0.0));
+					imageStore(out_d, pos, float4(radiance_store(radiance_load(imageLoad(out_d, pos).rgb) + sun), 0.0));
 					return;
 				}
 
-				vec3 tint = vec3(unpackHalf2x16(r1.x), unpackHalf2x16(r1.y).x);
-				imageStore(out_b, pos, vec4(radiance_store(max(radiance_load(imageLoad(out_b, pos).rgb) + tint * sun, vec3(0.0))), 0.0));
+				float3 tint = float3(unpackHalf2x16(r1.x), unpackHalf2x16(r1.y).x);
+				imageStore(out_b, pos, float4(radiance_store(max(radiance_load(imageLoad(out_b, pos).rgb) + tint * sun, float3(0.0))), 0.0));
 			}
 		]],
 	}
@@ -1887,32 +1887,32 @@ local function pass_candidates()
 		]] .. TRACE_RECORD_GLSL .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. WORK_POS_GLSL .. [[
 			void main() {
-				ivec2 size = imageSize(out_a);
-				ivec2 pos;
+				int2 size = imageSize(out_a);
+				int2 pos;
 
 				if (!restir_work_pos(pos) || !is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 gpos;
-				vec3 P;
-				vec3 N;
+				int2 gpos;
+				float3 P;
+				float3 N;
 				float view_depth;
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || !scene_hits_ready()) {
-					imageStore(out_a, pos, vec4(0.0));
-					imageStore(out_b, pos, vec4(0.0));
-					imageStore(out_c, pos, vec4(0.0));
-					imageStore(out_d, pos, vec4(0.0));
-					imageStore(out_e, pos, vec4(0.0));
+					imageStore(out_a, pos, float4(0.0));
+					imageStore(out_b, pos, float4(0.0));
+					imageStore(out_c, pos, float4(0.0));
+					imageStore(out_d, pos, float4(0.0));
+					imageStore(out_e, pos, float4(0.0));
 					return;
 				}
 
-				uvec4 diffuse_a = imageLoad(diffuse_origin, pos);
-				vec3 origin = uintBitsToFloat(diffuse_a.xyz);
+				uint4 diffuse_a = imageLoad(diffuse_origin, pos);
+				float3 origin = asfloat(diffuse_a.xyz);
 				uint flags = diffuse_a.w & 0xFFu;
 				uint frame = uint(restir_data.frame);
 				bool miss = false;
-				restir_sample chosen = restir_sample(vec3(0.0), vec3(0.0), vec3(0.0), RESTIR_EMPTY, vec3(0.0));
+				restir_sample chosen = restir_sample(float3(0.0), float3(0.0), float3(0.0), RESTIR_EMPTY, float3(0.0));
 				float chosen_target = 0.0;
 				float w_sum = 0.0;
 				int emitter_count = radiance_cache_data.radiance_cache_emitter_count;
@@ -1931,30 +1931,30 @@ local function pass_candidates()
 				bool have_emitters = emitter_count > 0 && restir_random(pos, 53u) < emitter_share && emitter_candidates(uint(pos.y * size.x + pos.x), frame, origin, N, 0.05, emitter_triangles, emitter_weights);
 
 				if ((flags & RADIANCE_RAY_DIFFUSE) != 0u) {
-					uvec4 diffuse_b = imageLoad(diffuse_ray, pos);
-					uvec4 diffuse_c = imageLoad(diffuse_hit, pos);
-					vec3 dir = uintBitsToFloat(diffuse_b.xyz);
-					float t = uintBitsToFloat(diffuse_b.w);
+					uint4 diffuse_b = imageLoad(diffuse_ray, pos);
+					uint4 diffuse_c = imageLoad(diffuse_hit, pos);
+					float3 dir = asfloat(diffuse_b.xyz);
+					float t = asfloat(diffuse_b.w);
 					miss = (flags & RADIANCE_RAY_HIT) == 0u;
 
 					if (miss) {
-						chosen = restir_hit_sample(origin, dir, false, t, 0u, 0u, vec2(0.0), false, vec3(0.0));
+						chosen = restir_hit_sample(origin, dir, false, t, 0u, 0u, float2(0.0), false, float3(0.0));
 					} else {
-						chosen = restir_sample(origin + dir * t, imageLoad(out_c, pos).xyz, radiance_load(imageLoad(out_b, pos).rgb), RESTIR_SURFACE, vec3(0.0));
+						chosen = restir_sample(origin + dir * t, imageLoad(out_c, pos).xyz, radiance_load(imageLoad(out_b, pos).rgb), RESTIR_SURFACE, float3(0.0));
 					}
 
 					chosen_target = luminance(chosen.L) * max(dot(N, dir), 1e-4);
-					w_sum = chosen_target / uintBitsToFloat(diffuse_c.z);
+					w_sum = chosen_target / asfloat(diffuse_c.z);
 				}
 
 				miss = miss && (flags & RADIANCE_RAY_GUIDED) == 0u;
 				radiance_specular_ray specular = radiance_specular_setup(pos, gpos, P, N, view_depth, depth);
-				uvec4 specular_d = imageLoad(specular_hit, pos);
-				specular.origin = origin + vec3(unpackHalf2x16(imageLoad(diffuse_hit, pos).w), unpackHalf2x16(specular_d.z).x);
+				uint4 specular_d = imageLoad(specular_hit, pos);
+				specular.origin = origin + float3(unpackHalf2x16(imageLoad(diffuse_hit, pos).w), unpackHalf2x16(specular_d.z).x);
 				bool specular_found = (specular_d.w & RADIANCE_RAY_HIT) != 0u;
-				float specular_t = specular_found ? uintBitsToFloat(imageLoad(specular_ray, pos).w) : SCENE_HIT_MAX_DISTANCE;
-				bool specular_blocked = !specular_found && uintBitsToFloat(imageLoad(specular_ray, pos).w) < 0.0;
-				vec3 specular_L = specular_found ? radiance_load(imageLoad(out_d, pos).rgb) : specular_blocked ? vec3(0.0) : sample_environment_specular_lod(restir_data.env_tex, specular.R, specular.N, specular.environment_roughness, specular.roughness > REFLECTION_MIRROR_THRESHOLD ? 1.0 : 0.0);
+				float specular_t = specular_found ? asfloat(imageLoad(specular_ray, pos).w) : SCENE_HIT_MAX_DISTANCE;
+				bool specular_blocked = !specular_found && asfloat(imageLoad(specular_ray, pos).w) < 0.0;
+				float3 specular_L = specular_found ? radiance_load(imageLoad(out_d, pos).rgb) : specular_blocked ? float3(0.0) : sample_environment_specular_lod(restir_data.env_tex, specular.R, specular.N, specular.environment_roughness, specular.roughness > REFLECTION_MIRROR_THRESHOLD ? 1.0 : 0.0);
 					if (have_emitters) {
 							float sum = 0.0;
 
@@ -1977,21 +1977,21 @@ local function pass_candidates()
 
 							int emitter = int(uint(emitter_triangles[chosen_k]) | (uint(chosen_k) << 26u));
 							float weight = sum > 0.0 ? sum / float(EMITTER_CANDIDATES) : 0.0;
-							vec3 point = weight > 0.0 ? emitter_candidate_point(uint(pos.y * size.x + pos.x), frame, emitter) : origin;
-						vec3 to_point = point - origin;
+							float3 point = weight > 0.0 ? emitter_candidate_point(uint(pos.y * size.x + pos.x), frame, emitter) : origin;
+						float3 to_point = point - origin;
 						float dist = length(to_point);
-						vec3 L_dir = to_point / max(dist, 1e-6);
+						float3 L_dir = to_point / max(dist, 1e-6);
 						float cosine = dot(N, L_dir);
 
 						if (weight > 0.0 && cosine > 0.0 && dist > 0.02 * restir_data.view_scale && scene_hit_visible(origin, L_dir, dist - 0.02 * restir_data.view_scale)) {
 							int e = int(uint(emitter) & 0x03FFFFFFu);
 							scene_triangle tri = scene_hit_tri(emitter_instance(e), emitter_triangle(e) & ~EMITTER_DOUBLE_SIDED);
 							ray_material material = ray_materials[tri.material];
-							vec3 emitter_N = -tri.normal;
+							float3 emitter_N = -tri.normal;
 
 							if (dot(emitter_N, L_dir) > 0.0) emitter_N = -emitter_N;
 
-							vec3 L = ray_hit_emission(tri, ray_material_albedo(material, point), point, emitter_instance(e), emitter_triangle(e) & ~EMITTER_DOUBLE_SIDED, L_dir);
+							float3 L = ray_hit_emission(tri, ray_material_albedo(material, point), point, emitter_instance(e), emitter_triangle(e) & ~EMITTER_DOUBLE_SIDED, L_dir);
 
 							if (restir_data.light_transmittance != 0) L *= get_light_transmittance(origin, L_dir, dist, 0.0, true, false);
 
@@ -2002,7 +2002,7 @@ local function pass_candidates()
 								w_sum += w;
 
 								if (restir_random(pos, 1u) * w_sum < w) {
-									vec2 uv = emitter_random(uint(pos.y * size.x + pos.x), frame, uint(emitter) >> 26u).yz;
+									float2 uv = emitter_random(uint(pos.y * size.x + pos.x), frame, uint(emitter) >> 26u).yz;
 
 									if (uv.x + uv.y > 1.0) uv = 1.0 - uv;
 
@@ -2023,12 +2023,12 @@ local function pass_candidates()
 					w_sum *= kept;
 				}
 
-				imageStore(out_a, pos, vec4(restir_stored_x(chosen), w_sum));
-				imageStore(out_b, pos, vec4(radiance_store(chosen.L), radiance_store(vec3(chosen_target)).x));
-				imageStore(out_c, pos, vec4(chosen.n, float(chosen.kind | (miss ? RESTIR_FLAG_MISS : 0) | ((flags & RADIANCE_RAY_GUIDE_MIX) != 0u ? RESTIR_FLAG_GUIDE_MIX : 0))));
-				vec4 specular_result = radiance_specular_finish(specular, specular_L, specular_t);
-				imageStore(out_d, pos, vec4(radiance_store(specular_result.rgb), specular_result.a));
-				imageStore(out_e, pos, vec4(specular_t));
+				imageStore(out_a, pos, float4(restir_stored_x(chosen), w_sum));
+				imageStore(out_b, pos, float4(radiance_store(chosen.L), radiance_store(float3(chosen_target)).x));
+				imageStore(out_c, pos, float4(chosen.n, float(chosen.kind | (miss ? RESTIR_FLAG_MISS : 0) | ((flags & RADIANCE_RAY_GUIDE_MIX) != 0u ? RESTIR_FLAG_GUIDE_MIX : 0))));
+				float4 specular_result = radiance_specular_finish(specular, specular_L, specular_t);
+				imageStore(out_d, pos, float4(radiance_store(specular_result.rgb), specular_result.a));
+				imageStore(out_e, pos, float4(specular_t));
 			}
 		]],
 	}
@@ -2039,15 +2039,15 @@ local SPECULAR_EMITTER_GLSL = [[
 	#define SPECULAR_EMITTER_RADIUS 12.0
 
 	struct specular_receiver {
-		vec3 P;
-		vec3 N;
-		vec3 V;
+		float3 P;
+		float3 N;
+		float3 V;
 		float roughness;
 		float M;
 	};
 
 	// the density radiance_specular_setup draws a ray's direction at, per solid angle
-	float specular_lobe_pdf(specular_receiver r, vec3 dir) {
+	float specular_lobe_pdf(specular_receiver r, float3 dir) {
 		float a = max(0.001, r.roughness * r.roughness);
 		float NoV = max(dot(r.N, r.V), 1e-4);
 		float G1 = 2.0 * NoV / (NoV + sqrt(a * a + (1.0 - a * a) * NoV * NoV));
@@ -2055,33 +2055,33 @@ local SPECULAR_EMITTER_GLSL = [[
 	}
 
 	// the light an emitter point sends through a receiver's lobe, per unit of the emitter's area: the rays are averaged unweighted over the visible normal distribution, so it enters at that density of its direction
-	vec3 specular_emitter_value(specular_receiver r, vec3 x, vec3 n, vec3 L, out float target) {
-		vec3 to_x = x - r.P;
+	float3 specular_emitter_value(specular_receiver r, float3 x, float3 n, float3 L, out float target) {
+		float3 to_x = x - r.P;
 		float d2 = dot(to_x, to_x);
-		vec3 dir = to_x * inversesqrt(max(d2, 1e-12));
+		float3 dir = to_x * rsqrt(max(d2, 1e-12));
 		float cos_e = -dot(n, dir);
 		target = 0.0;
 
-		if (cos_e <= 0.0 || dot(r.N, dir) <= 0.0 || d2 <= 1e-8) return vec3(0.0);
+		if (cos_e <= 0.0 || dot(r.N, dir) <= 0.0 || d2 <= 1e-8) return float3(0.0);
 
-		vec3 value = L * (specular_lobe_pdf(r, dir) * radiance_specular_weight(r.N, r.V, r.roughness, dir) * cos_e / d2);
+		float3 value = L * (specular_lobe_pdf(r, dir) * radiance_specular_weight(r.N, r.V, r.roughness, dir) * cos_e / d2);
 		target = luminance(value);
 
 		if (!(target > 0.0) || isinf(target)) {
 			target = 0.0;
-			return vec3(0.0);
+			return float3(0.0);
 		}
 
 		return value;
 	}
 
 	// generalized balance heuristic over the reservoirs of several receivers, confidence as the weight of each: every sample's target at every receiver. the first receiver is the one resampled for
-	void specular_emitter_combine(int count, vec3 ids[SPECULAR_EMITTER_MAX], float Ws[SPECULAR_EMITTER_MAX], specular_receiver receivers[SPECULAR_EMITTER_MAX], ivec2 pos, uint stream, out vec3 picked_id, out float W, out vec3 picked_value, out vec3 picked_x, out float total_M) {
+	void specular_emitter_combine(int count, float3 ids[SPECULAR_EMITTER_MAX], float Ws[SPECULAR_EMITTER_MAX], specular_receiver receivers[SPECULAR_EMITTER_MAX], int2 pos, uint stream, out float3 picked_id, out float W, out float3 picked_value, out float3 picked_x, out float total_M) {
 		float w_sum = 0.0;
 		float picked_target = 0.0;
-		picked_id = vec3(0.0);
-		picked_value = vec3(0.0);
-		picked_x = vec3(0.0);
+		picked_id = float3(0.0);
+		picked_value = float3(0.0);
+		picked_x = float3(0.0);
 		total_M = 0.0;
 
 		for (int i = 0; i < count; i++) {
@@ -2089,11 +2089,11 @@ local SPECULAR_EMITTER_GLSL = [[
 
 			if (!(Ws[i] > 0.0) || !scene_hit_exists(uint(ids[i].x), uint(ids[i].y))) continue;
 
-			restir_sample s = restir_resolve(restir_sample(vec3(0.0), vec3(0.0), vec3(0.0), RESTIR_EMITTER, ids[i]));
+			restir_sample s = restir_resolve(restir_sample(float3(0.0), float3(0.0), float3(0.0), RESTIR_EMITTER, ids[i]));
 			scene_triangle tri = scene_hit_tri(uint(ids[i].x), uint(ids[i].y));
-			vec3 L = ray_hit_emission(tri, ray_material_albedo(ray_materials[tri.material], s.x), s.x, uint(ids[i].x), uint(ids[i].y), normalize(s.x - receivers[0].P));
+			float3 L = ray_hit_emission(tri, ray_material_albedo(ray_materials[tri.material], s.x), s.x, uint(ids[i].x), uint(ids[i].y), normalize(s.x - receivers[0].P));
 			float target_here;
-			vec3 value = specular_emitter_value(receivers[0], s.x, s.n, L, target_here);
+			float3 value = specular_emitter_value(receivers[0], s.x, s.n, L, target_here);
 
 			if (!(target_here > 0.0)) continue;
 
@@ -2158,14 +2158,14 @@ local function specular_emitter_pass(config)
 		]] .. config.declarations .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(config.emitter_candidates) .. WORK_POS_GLSL .. SPECULAR_EMITTER_GLSL .. [[
 			void main() {
-				ivec2 size = imageSize(out_sample);
-				ivec2 pos;
+				int2 size = imageSize(out_sample);
+				int2 pos;
 
 				if (!restir_work_pos(pos) || !is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 gpos;
-				vec3 P;
-				vec3 N;
+				int2 gpos;
+				float3 P;
+				float3 N;
 				float view_depth;
 				float depth;
 				radiance_specular_ray specular;
@@ -2177,26 +2177,26 @@ local function specular_emitter_pass(config)
 				}
 
 				if (!receives) {
-					imageStore(out_sample, pos, vec4(0.0));
-					imageStore(out_receiver, pos, vec4(0.0));
-					imageStore(out_normal, pos, vec4(0.0));
+					imageStore(out_sample, pos, float4(0.0));
+					imageStore(out_receiver, pos, float4(0.0));
+					imageStore(out_normal, pos, float4(0.0));
 					return;
 				}
 
-				vec3 origin = radiance_specular_origin(P, specular.geometric_N, view_depth);
-				vec3 ids[SPECULAR_EMITTER_MAX];
+				float3 origin = radiance_specular_origin(P, specular.geometric_N, view_depth);
+				float3 ids[SPECULAR_EMITTER_MAX];
 				float Ws[SPECULAR_EMITTER_MAX];
 				specular_receiver receivers[SPECULAR_EMITTER_MAX];
 				int count = 1;
 				receivers[0] = specular_receiver(P, specular.N, specular.V, specular.roughness, 1.0);
-				ids[0] = vec3(0.0);
+				ids[0] = float3(0.0);
 				Ws[0] = 0.0;
 				]] .. config.gather .. [[
 
-				vec3 picked_id;
+				float3 picked_id;
 				float W;
-				vec3 picked_value;
-				vec3 picked_x;
+				float3 picked_value;
+				float3 picked_x;
 				float total_M;
 				specular_emitter_combine(count, ids, Ws, receivers, pos, ]] .. config.stream .. [[u, picked_id, W, picked_value, picked_x, total_M);
 				]] .. config.finish .. [[
@@ -2221,13 +2221,13 @@ local function pass_specular_emitters()
 				float chosen_target = 0.0;
 				int triangles[EMITTER_CANDIDATES];
 				float weights[EMITTER_CANDIDATES];
-				uvec4 lobe = imageLoad(specular_hit, pos);
+				uint4 lobe = imageLoad(specular_hit, pos);
 				int lobe_emitter = !specular.lobe_below && (lobe.w & RADIANCE_RAY_HIT) != 0u ? emitter_of(lobe.w >> 8u, lobe.x) : -1;
 				bool tree = emitter_candidates(index, frame, origin, specular.N, 0.05, triangles, weights);
 
 				for (int k = 0; k <= EMITTER_CANDIDATES; k++) {
 					int e;
-					vec2 uv;
+					float2 uv;
 					float tree_pdf;
 
 					if (k == EMITTER_CANDIDATES) {
@@ -2250,16 +2250,16 @@ local function pass_specular_emitters()
 					uint instance = emitter_instance(e);
 					uint primitive = emitter_triangle(e) & ~EMITTER_DOUBLE_SIDED;
 					scene_triangle tri = scene_hit_tri(instance, primitive);
-					vec3 x = tri.v0 + tri.e1 * uv.x + tri.e2 * uv.y;
-					vec3 dir = normalize(x - origin);
-					vec3 n = dot(tri.normal, dir) > 0.0 ? -tri.normal : tri.normal;
-					vec3 L = ray_hit_emission(tri, ray_material_albedo(ray_materials[tri.material], x), x, instance, primitive, dir);
+					float3 x = tri.v0 + tri.e1 * uv.x + tri.e2 * uv.y;
+					float3 dir = normalize(x - origin);
+					float3 n = dot(tri.normal, dir) > 0.0 ? -tri.normal : tri.normal;
+					float3 L = ray_hit_emission(tri, ray_material_albedo(ray_materials[tri.material], x), x, instance, primitive, dir);
 					float target;
 					specular_emitter_value(receivers[0], x, n, L, target);
-					vec3 to_x = x - P;
+					float3 to_x = x - P;
 					float d2 = dot(to_x, to_x);
 					// balance heuristic over the tree's picks, uniform on the triangle, and the lobe's ray, both per unit of emitter area
-					float source_pdf = float(EMITTER_CANDIDATES) * tree_pdf / (0.5 * length(cross(tri.e1, tri.e2))) + specular_lobe_pdf(receivers[0], to_x * inversesqrt(d2)) * max(-dot(n, to_x), 0.0) * inversesqrt(d2) / d2;
+					float source_pdf = float(EMITTER_CANDIDATES) * tree_pdf / (0.5 * length(cross(tri.e1, tri.e2))) + specular_lobe_pdf(receivers[0], to_x * rsqrt(d2)) * max(-dot(n, to_x), 0.0) * rsqrt(d2) / d2;
 					float w = target / source_pdf;
 
 					if (!(w > 0.0) || isinf(w)) continue;
@@ -2274,21 +2274,21 @@ local function pass_specular_emitters()
 
 				Ws[0] = chosen_target > 0.0 ? w_sum / chosen_target : 0.0;
 
-				ivec2 base;
-				vec4 tap_weights;
-				vec4 plane;
+				int2 base;
+				float4 tap_weights;
+				float4 plane;
 				float tolerance;
 				float moved;
-				vec2 position;
+				float2 position;
 
 				if (restir_data.history_valid != 0 && restir_history_taps(pos, gpos, P, restir_geometric_normal(gpos, P), size, base, tap_weights, plane, tolerance, moved, position)) {
-					ivec2 q = clamp(ivec2(floor(position + 0.5)), ivec2(0), size - 1);
-					vec4 a = texelFetch(TEXTURE(restir_data.specular_history_a_tex), q, 0);
-					vec4 b = texelFetch(TEXTURE(restir_data.specular_history_b_tex), q, 0);
-					vec4 c = texelFetch(TEXTURE(restir_data.specular_history_c_tex), q, 0);
+					int2 q = clamp(int2(floor(position + 0.5)), int2(0), size - 1);
+					float4 a = texelFetch(TEXTURE(restir_data.specular_history_a_tex), q, 0);
+					float4 b = texelFetch(TEXTURE(restir_data.specular_history_b_tex), q, 0);
+					float4 c = texelFetch(TEXTURE(restir_data.specular_history_c_tex), q, 0);
 
 					if (b.w > 0.0 && a.w >= 0.0 && dot(c.xyz, specular.N) >= 0.5) {
-						vec3 previous_camera = -(transpose(mat3(restir_data.prev_view)) * restir_data.prev_view[3].xyz);
+						float3 previous_camera = -(transpose(mat3(restir_data.prev_view)) * restir_data.prev_view[3].xyz);
 						ids[1] = a.xyz;
 						Ws[1] = a.w;
 						receivers[1] = specular_receiver(b.xyz, normalize(c.xyz), normalize(previous_camera - b.xyz), c.w, b.w);
@@ -2297,9 +2297,9 @@ local function pass_specular_emitters()
 				}
 ]],
 		finish = [[
-				imageStore(out_sample, pos, vec4(picked_id, W));
-				imageStore(out_receiver, pos, vec4(P, total_M));
-				imageStore(out_normal, pos, vec4(specular.N, specular.roughness));
+				imageStore(out_sample, pos, float4(picked_id, W));
+				imageStore(out_receiver, pos, float4(P, total_M));
+				imageStore(out_normal, pos, float4(specular.N, specular.roughness));
 ]],
 	}
 end
@@ -2321,19 +2321,19 @@ local function pass_specular_emitters_spatial()
 		},
 		declarations = "",
 		gather = [[
-				vec4 own = texelFetch(TEXTURE(restir_data.specular_emitters_a_tex), pos, 0);
+				float4 own = texelFetch(TEXTURE(restir_data.specular_emitters_a_tex), pos, 0);
 				ids[0] = own.xyz;
 				Ws[0] = own.w;
 				receivers[0].M = max(texelFetch(TEXTURE(restir_data.specular_emitters_b_tex), pos, 0).w, 1.0);
 
 				for (int t = 1; t < SPECULAR_EMITTER_MAX; t++) {
-					ivec2 tap = pos + ivec2((vec2(restir_random(pos, 60u + uint(t)), restir_random(pos, 70u + uint(t))) * 2.0 - 1.0) * SPECULAR_EMITTER_RADIUS);
+					int2 tap = pos + int2((float2(restir_random(pos, 60u + uint(t)), restir_random(pos, 70u + uint(t))) * 2.0 - 1.0) * SPECULAR_EMITTER_RADIUS);
 
-					if (tap == pos || any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, size))) continue;
+					if (tap == pos || any((tap < int2(0))) || any((tap >= size))) continue;
 
-					vec4 a = texelFetch(TEXTURE(restir_data.specular_emitters_a_tex), tap, 0);
-					vec4 b = texelFetch(TEXTURE(restir_data.specular_emitters_b_tex), tap, 0);
-					vec4 c = texelFetch(TEXTURE(restir_data.specular_emitters_c_tex), tap, 0);
+					float4 a = texelFetch(TEXTURE(restir_data.specular_emitters_a_tex), tap, 0);
+					float4 b = texelFetch(TEXTURE(restir_data.specular_emitters_b_tex), tap, 0);
+					float4 c = texelFetch(TEXTURE(restir_data.specular_emitters_c_tex), tap, 0);
 
 					if (!(b.w > 0.0) || !(a.w >= 0.0) || dot(c.xyz, specular.N) < 0.8 || abs(dot(b.xyz - P, specular.geometric_N)) > 0.05 * view_depth) continue;
 
@@ -2344,25 +2344,25 @@ local function pass_specular_emitters_spatial()
 				}
 ]],
 		finish = [[
-				vec3 to_x = picked_x - origin;
+				float3 to_x = picked_x - origin;
 				float dist = length(to_x);
 
 				if (W > 0.0 && (dist <= 0.02 * restir_data.view_scale || dot(specular.geometric_N, to_x) <= 0.0 || !scene_hit_visible(origin, to_x / dist, dist - 0.02 * restir_data.view_scale))) W = 0.0;
 
-				imageStore(out_sample, pos, vec4(picked_id, W));
-				imageStore(out_receiver, pos, vec4(P, total_M));
-				imageStore(out_normal, pos, vec4(specular.N, specular.roughness));
+				imageStore(out_sample, pos, float4(picked_id, W));
+				imageStore(out_receiver, pos, float4(P, total_M));
+				imageStore(out_normal, pos, float4(specular.N, specular.roughness));
 
 				if (!specular.sample_emitters || !(W > 0.0)) return;
 
-				vec3 estimate = picked_value * W;
+				float3 estimate = picked_value * W;
 
 				if (restir_data.light_transmittance != 0) estimate *= get_light_transmittance(origin, to_x / dist, dist, 0.0, true, false);
 
 				if (any(isnan(estimate)) || any(isinf(estimate))) return;
 
-				vec4 result = imageLoad(candidate_specular, pos);
-				imageStore(candidate_specular, pos, vec4(radiance_store(radiance_load(result.rgb) + radiance_specular_weighted_estimate(estimate, result.a, specular.N, specular.V, specular.roughness)), result.a));
+				float4 result = imageLoad(candidate_specular, pos);
+				imageStore(candidate_specular, pos, float4(radiance_store(radiance_load(result.rgb) + radiance_specular_weighted_estimate(estimate, result.a, specular.N, specular.V, specular.roughness)), result.a));
 ]],
 	}
 end
@@ -2405,9 +2405,9 @@ local function pass_temporal()
 
 			void main() {
 				radiance_hit_emission = radiance_cache_data.radiance_cache_emitter_count == 0;
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_a);
-				restir_sample chosen = restir_sample(vec3(0.0), vec3(0.0), vec3(0.0), RESTIR_EMPTY, vec3(0.0));
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_a);
+				restir_sample chosen = restir_sample(float3(0.0), float3(0.0), float3(0.0), RESTIR_EMPTY, float3(0.0));
 				restir_sample fresh = chosen;
 				float W = 0.0;
 				float fresh_W = 0.0;
@@ -2415,17 +2415,17 @@ local function pass_temporal()
 				int flags = 0;
 				bool had_history = false;
 				float contribution = 0.0;
-				vec3 receiver = vec3(0.0);
+				float3 receiver = float3(0.0);
 				bool kept = false;
-				ivec2 gpos;
-				vec3 P;
-				vec3 N;
+				int2 gpos;
+				float3 P;
+				float3 N;
 				float view_depth;
 				float depth;
 				bool surface = is_screen_pos_in_bounds(pos, size) && restir_surface(pos, size, gpos, P, N, view_depth, depth) && scene_hits_ready();
 
 				if (surface) {
-					vec3 G = restir_geometric_normal(gpos, P);
+					float3 G = restir_geometric_normal(gpos, P);
 					uint frame = uint(restir_data.frame);
 					bool traces = restir_traces(pos);
 					bool miss = false;
@@ -2435,19 +2435,19 @@ local function pass_temporal()
 					int candidate_flags = 0;
 
 					if (traces) {
-						vec4 candidate_a = texelFetch(TEXTURE(restir_data.candidate_a_tex), pos, 0);
-						vec4 candidate_b = texelFetch(TEXTURE(restir_data.candidate_b_tex), pos, 0);
-						vec4 candidate_c = texelFetch(TEXTURE(restir_data.candidate_c_tex), pos, 0);
+						float4 candidate_a = texelFetch(TEXTURE(restir_data.candidate_a_tex), pos, 0);
+						float4 candidate_b = texelFetch(TEXTURE(restir_data.candidate_b_tex), pos, 0);
+						float4 candidate_c = texelFetch(TEXTURE(restir_data.candidate_c_tex), pos, 0);
 						candidate_flags = int(candidate_c.w + 0.5);
 						chosen = restir_resolve(restir_sample(candidate_a.xyz, candidate_c.xyz, radiance_load(candidate_b.rgb), candidate_flags & 3, candidate_a.xyz));
 						w_sum = candidate_a.w;
-						chosen_target = radiance_load(vec3(candidate_b.w)).x;
+						chosen_target = radiance_load(float3(candidate_b.w)).x;
 						miss = (candidate_flags & RESTIR_FLAG_MISS) != 0;
 					}
 
 					// the candidates weighed their sample from the lifted ray origin, history and neighbours weigh from the surface point: mixing the two targets darkens creases, where near hit points look different from each
 					if (traces) {
-						vec3 fresh_dir;
+						float3 fresh_dir;
 						float fresh_dist;
 						float target_here = luminance(chosen.L) * restir_receiver_cosine(chosen, P, N, fresh_dir, fresh_dist);
 						w_sum = chosen_target > 0.0 ? w_sum * target_here / chosen_target : 0.0;
@@ -2464,20 +2464,20 @@ local function pass_temporal()
 
 					// the age rides above the flags in the half float channel, which holds integers up to 2048 exactly
 					if (light_changed) flags |= RESTIR_FLAG_LIGHT_CHANGED | (int(min(change_age, RESTIR_CHANGE_AGE_LIMIT)) << 7);
-					ivec2 base;
-					vec4 weights;
+					int2 base;
+					float4 weights;
 
-					vec4 plane;
+					float4 plane;
 					float tolerance;
 
 					float moved;
-					vec2 position;
+					float2 position;
 
 					bool history = restir_data.temporal != 0 && restir_history_taps(pos, gpos, P, G, size, base, weights, plane, tolerance, moved, position);
-					ivec2 q = ivec2(0);
+					int2 q = int2(0);
 
 					if (history) {
-						float pick = restir_random(pos, 2u) * dot(weights, vec4(1.0));
+						float pick = restir_random(pos, 2u) * dot(weights, float4(1.0));
 						int tap = 3;
 
 						for (int i = 0; i < 3; i++) {
@@ -2491,9 +2491,9 @@ local function pass_temporal()
 
 						while (tap > 0 && weights[tap] <= 0.0) tap--;
 
-						q = base + ivec2(tap & 1, tap >> 1);
+						q = base + int2(tap & 1, tap >> 1);
 						// permutation sampling: the frame swaps reservoirs with a neighbour, so a lucky sample does not sit in one spot for its whole history
-						ivec2 permuted = q ^ ivec2(int(frame) & 1, (int(frame) >> 1) & 1);
+						int2 permuted = q ^ int2(int(frame) & 1, (int(frame) >> 1) & 1);
 
 						// only with a new sample to weigh against: alone, a neighbour's hit point beside a crease enters with its full reconnection jacobian and sits there as a dot
 						if (traces && restir_data.permutation != 0 && restir_history_matches(permuted, size, G, plane, tolerance)) q = permuted;
@@ -2510,19 +2510,19 @@ local function pass_temporal()
 						restir_sample h = restir_resolve(restir_load(restir_data.history_a_tex, restir_data.history_b_tex, restir_data.history_c_tex, q, true, h_W, h_M, h_flags));
 						// a sample carried along with the motion for its whole history draws a streak, so a moving pixel keeps a shorter one
 						h_M = min(h_M, restir_data.max_history / (1.0 + moved));
-						vec3 h_dir;
+						float3 h_dir;
 						float h_dist;
 						float h_cosine = restir_receiver_cosine(h, P, N, h_dir, h_dist);
-						vec3 h_receiver = texelFetch(TEXTURE(restir_data.history_receiver_tex), q, 0).xyz;
+						float3 h_receiver = texelFetch(TEXTURE(restir_data.history_receiver_tex), q, 0).xyz;
 
 						if (h.kind == RESTIR_EMITTER) h_W *= restir_emitter_area_factor(h, h_receiver);
-						vec3 h_normal = texelFetch(TEXTURE(restir_data.history_geometry_tex), q, 0).xyz;
+						float3 h_normal = texelFetch(TEXTURE(restir_data.history_geometry_tex), q, 0).xyz;
 
 						if (restir_data.validation != 0 && h.kind != RESTIR_EMPTY && h_M > 1.0 && ((pos.x + pos.y * 2 + int(frame)) & 3) == 0) {
 							// retraced from where the sample was found: from this frame's screen pixel it often lands on another leaf or edge and the history is thrown away
 							bool h_miss;
-							vec3 h_origin = h_receiver + h_normal * (0.01 * restir_data.view_scale + 0.001 * view_depth);
-							vec3 to_h = h.kind == RESTIR_SKY ? h.x : normalize(h.x - h_origin);
+							float3 h_origin = h_receiver + h_normal * (0.01 * restir_data.view_scale + 0.001 * view_depth);
+							float3 to_h = h.kind == RESTIR_SKY ? h.x : normalize(h.x - h_origin);
 							restir_sample retraced = restir_trace(h_origin, to_h, h.kind == RESTIR_EMITTER, h_miss);
 							bool moved = retraced.kind != h.kind || (restir_is_point(h.kind) && distance(retraced.x, h.x) > 0.05 * distance(h.x, h_origin) + 0.02);
 							float ratio = max(luminance(retraced.L), luminance(h.L)) / max(min(luminance(retraced.L), luminance(h.L)), 1e-6);
@@ -2548,7 +2548,7 @@ local function pass_temporal()
 							kept = true;
 						} else if (h.kind != RESTIR_EMPTY && h_M > 0.0) {
 							// balance heuristic weights, not sample counts: with the receiver jittering, counts let a hit point next to it ratchet its weight up
-							vec3 unused_dir;
+							float3 unused_dir;
 							float unused_dist;
 							float fresh_there = h_M * luminance(chosen.L) * restir_receiver_cosine(chosen, h_receiver, h_normal, unused_dir, unused_dist) * restir_jacobian(chosen, h_receiver, P);
 
@@ -2598,22 +2598,22 @@ local function pass_temporal()
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
 				if (!surface) {
-					imageStore(out_a, pos, vec4(0.0));
-					imageStore(out_b, pos, vec4(0.0));
-					imageStore(out_c, pos, vec4(0.0));
-					imageStore(out_geometry, pos, vec4(0.0, 0.0, 0.0, RESTIR_SKY_DEPTH));
-					imageStore(out_receiver, pos, vec4(0.0));
-					imageStore(out_geometric_normal, pos, vec4(0.0));
+					imageStore(out_a, pos, float4(0.0));
+					imageStore(out_b, pos, float4(0.0));
+					imageStore(out_c, pos, float4(0.0));
+					imageStore(out_geometry, pos, float4(0.0, 0.0, 0.0, RESTIR_SKY_DEPTH));
+					imageStore(out_receiver, pos, float4(0.0));
+					imageStore(out_geometric_normal, pos, float4(0.0));
 					return;
 				}
 
-				imageStore(out_a, pos, vec4(restir_stored_x(chosen), W));
-				imageStore(out_b, pos, vec4(radiance_store(chosen.L), M));
-				imageStore(out_c, pos, vec4(chosen.n, float(chosen.kind | flags)));
-				imageStore(out_geometry, pos, vec4(N, view_depth));
+				imageStore(out_a, pos, float4(restir_stored_x(chosen), W));
+				imageStore(out_b, pos, float4(radiance_store(chosen.L), M));
+				imageStore(out_c, pos, float4(chosen.n, float(chosen.kind | flags)));
+				imageStore(out_geometry, pos, float4(N, view_depth));
 				// w: whether the pixel had a history to resample, which a short one from moving fast still is
-				imageStore(out_receiver, pos, vec4(kept ? receiver : P, had_history ? 1.0 : 0.0));
-				imageStore(out_geometric_normal, pos, vec4(restir_geometric_normal(gpos, P), 0.0));
+				imageStore(out_receiver, pos, float4(kept ? receiver : P, had_history ? 1.0 : 0.0));
+				imageStore(out_geometric_normal, pos, float4(restir_geometric_normal(gpos, P), 0.0));
 			}
 		]],
 	}
@@ -2665,25 +2665,25 @@ local function pass_spatial()
 		Shader = NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. SURFACE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. RESOLVE_GLSL .. SPECULAR_LOBE_GLSL .. [[
 
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_raw);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_raw);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 gpos;
-				vec3 P;
-				vec3 N;
+				int2 gpos;
+				float3 P;
+				float3 N;
 				float view_depth;
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth)) {
-					imageStore(out_raw, pos, vec4(0.0, 0.0, 0.0, 1.0));
-					imageStore(out_effective, pos, vec4(0.0, 0.0, 0.0, 1.0));
-					imageStore(out_specular, pos, vec4(0.0));
-					imageStore(out_a, pos, vec4(0.0));
-					imageStore(out_b, pos, vec4(0.0));
-					imageStore(out_c, pos, vec4(0.0));
-					imageStore(out_receiver, pos, vec4(0.0));
+					imageStore(out_raw, pos, float4(0.0, 0.0, 0.0, 1.0));
+					imageStore(out_effective, pos, float4(0.0, 0.0, 0.0, 1.0));
+					imageStore(out_specular, pos, float4(0.0));
+					imageStore(out_a, pos, float4(0.0));
+					imageStore(out_b, pos, float4(0.0));
+					imageStore(out_c, pos, float4(0.0));
+					imageStore(out_receiver, pos, float4(0.0));
 					return;
 				}
 
@@ -2691,21 +2691,21 @@ local function pass_spatial()
 				float M;
 				int flags;
 				restir_sample own = restir_resolve(restir_load(restir_data.reservoir_a_tex, restir_data.reservoir_b_tex, restir_data.reservoir_c_tex, pos, false, W, M, flags));
-				vec3 dir;
+				float3 dir;
 				float dist;
 				float own_cosine = restir_receiver_cosine(own, P, N, dir, dist);
 				float own_target = luminance(own.L) * own_cosine;
-				vec3 irradiance = own.L * (own_cosine * W);
+				float3 irradiance = own.L * (own_cosine * W);
 				// the lighting multiplies the irradiance by the EON response to uniform light, each sample knows where its light came from: backscatter toward the camera reflects up to twice that
-				vec3 V = normalize(restir_data.camera_position - P);
+				float3 V = normalize(restir_data.camera_position - P);
 				float NoV = max(dot(N, V), 1e-4);
-				vec3 albedo = gbuffer_albedo(gpos);
+				float3 albedo = gbuffer_albedo(gpos);
 				float diffuse_roughness = gbuffer_diffuse_roughness(gpos);
-				vec3 response = max(EON_directional_albedo(albedo, diffuse_roughness, NoV), vec3(1e-4));
-				bool weigh = all(greaterThan(response, vec3(1e-3)));
-				vec3 effective = weigh && own_cosine > 0.0 ? irradiance * Fd_EON(albedo, diffuse_roughness, own_cosine, NoV, dot(dir, V)) * RESTIR_PI / response : irradiance;
+				float3 response = max(EON_directional_albedo(albedo, diffuse_roughness, NoV), float3(1e-4));
+				bool weigh = all((response > float3(1e-3)));
+				float3 effective = weigh && own_cosine > 0.0 ? irradiance * Fd_EON(albedo, diffuse_roughness, own_cosine, NoV, dot(dir, V)) * RESTIR_PI / response : irradiance;
 				// the specular ray's hits are clamped against fireflies, and what the clamp cuts off comes from this pixel's reservoir instead: weighed by the lobe rather than the cosine it estimates the same light over the lobe, and drawn by light it finds the bright things that the ray hits rarely. clamped part plus cut part is the whole, so the mean holds without the ray's speckle. the neighbours would lower its noise a little, but carrying the lobe through their loop costs the pass a quarter of its occupancy
-				vec3 specular_N = N;
+				float3 specular_N = N;
 				float specular_roughness = 0.0;
 				bool specular_clipped = false;
 				float specular_limit = 1e30;
@@ -2718,7 +2718,7 @@ local function pass_spatial()
 					specular_emission_sampled = radiance_specular_samples_emitters(pos, specular_roughness);
 				}
 
-				vec3 specular_excess = specular_clipped && own_cosine > 0.0 ? radiance_specular_clipped(own, specular_limit, specular_emission_sampled) * (radiance_specular_lobe(specular_N, V, specular_roughness, dir) * W) : vec3(0.0);
+				float3 specular_excess = specular_clipped && own_cosine > 0.0 ? radiance_specular_clipped(own, specular_limit, specular_emission_sampled) * (radiance_specular_lobe(specular_N, V, specular_roughness, dir) * W) : float3(0.0);
 				restir_sample picked = own;
 				float picked_target = own_target;
 				float picked_sum = 0.0;
@@ -2728,7 +2728,7 @@ local function pass_spatial()
 
 				// pairwise mis: neighbours get little say over light only this pixel can find (the wall beside it in a crease)
 				if (restir_data.spatial != 0 && scene_hits_ready()) {
-					vec3 origin = restir_ray_origin(gpos, P, N, view_depth, depth);
+					float3 origin = restir_ray_origin(gpos, P, N, view_depth, depth);
 					float turn = restir_random(pos, 4u) * 6.28318530718;
 					float plane_tolerance = 0.01 + 0.02 * view_depth;
 					// a disoccluded pixel has only its own fresh sample and nothing for the denoiser to average, it reuses more neighbours. a moving one keeps a short history and does not: the whole screen moves and the pass would cost four times as much
@@ -2736,20 +2736,20 @@ local function pass_spatial()
 					float k = float(count);
 					float own_weight = 0.0;
 					float valid = 0.0;
-					vec3 neighbours = vec3(0.0);
-					vec3 effective_neighbours = vec3(0.0);
+					float3 neighbours = float3(0.0);
+					float3 effective_neighbours = float3(0.0);
 
 					for (int i = 0; i < count; i++) {
-						ivec2 q_gpos;
-						vec3 q_P;
-						vec3 q_N;
+						int2 q_gpos;
+						float3 q_P;
+						float3 q_N;
 						float q_view_depth;
 						float q_depth;
 						float q_W;
 						float q_M = 0.0;
 						int q_flags;
 						restir_sample s;
-						ivec2 q = pos;
+						int2 q = pos;
 
 						// a neighbour on another surface or without a reservoir is a wasted sample (foliage, thin geometry): it is drawn again, closer. the choice depends only on the geometry, not on the samples, so the weights hold
 						for (int attempt = 0; attempt <= restir_data.spatial_retries && q_M <= 0.0; attempt++) {
@@ -2761,9 +2761,9 @@ local function pass_spatial()
 								radius = sqrt(restir_random(pos, 192u + uint(i * 4 + attempt))) * restir_data.spatial_radius / float(1 << attempt);
 							}
 
-							q = pos + ivec2(round(vec2(cos(angle), sin(angle)) * radius));
+							q = pos + int2(round(float2(cos(angle), sin(angle)) * radius));
 
-							if (q != pos && all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, size)) && restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth) && dot(N, q_N) >= 0.9 && abs(dot(N, q_P - P)) <= plane_tolerance) {
+							if (q != pos && all((q >= int2(0))) && all((q < size)) && restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth) && dot(N, q_N) >= 0.9 && abs(dot(N, q_P - P)) <= plane_tolerance) {
 								s = restir_resolve(restir_load(restir_data.reservoir_a_tex, restir_data.reservoir_b_tex, restir_data.reservoir_c_tex, q, false, q_W, q_M, q_flags));
 							}
 						}
@@ -2776,7 +2776,7 @@ local function pass_spatial()
 						valid += 1.0;
 						picked_M += q_M;
 
-						vec3 q_dir;
+						float3 q_dir;
 						float q_dist;
 						float own_at_q = q_M * luminance(own.L) * restir_receiver_cosine(own, q_P, q_N, q_dir, q_dist) * restir_jacobian(own, q_P, P);
 
@@ -2785,7 +2785,7 @@ local function pass_spatial()
 
 						own_weight += own_target * M / k + own_at_q > 0.0 ? own_target * M / k / (own_target * M / k + own_at_q) : 1.0;
 						float jacobian = restir_jacobian(s, P, q_P);
-						vec3 s_dir;
+						float3 s_dir;
 						float s_dist;
 						float s_cosine = restir_receiver_cosine(s, P, N, s_dir, s_dist);
 
@@ -2796,7 +2796,7 @@ local function pass_spatial()
 						float target_here = luminance(s.L) * s_cosine * M / k;
 						float target_there = q_M * luminance(s.L) * restir_receiver_cosine(s, q_P, q_N, q_dir, q_dist) / jacobian;
 						float weight = target_there / (target_here + target_there);
-						vec3 term = s.L * (weight * s_cosine * jacobian * q_W);
+						float3 term = s.L * (weight * s_cosine * jacobian * q_W);
 						neighbours += term;
 						effective_neighbours += weigh ? term * Fd_EON(albedo, diffuse_roughness, s_cosine, NoV, dot(s_dir, V)) * RESTIR_PI / response : term;
 						float w = luminance(s.L) * s_cosine * weight * jacobian * q_W;
@@ -2828,45 +2828,45 @@ local function pass_spatial()
 				irradiance /= RESTIR_PI;
 				effective /= RESTIR_PI;
 
-				if (any(isnan(irradiance)) || any(isinf(irradiance))) irradiance = vec3(0.0);
+				if (any(isnan(irradiance)) || any(isinf(irradiance))) irradiance = float3(0.0);
 
-				if (any(isnan(effective)) || any(isinf(effective))) effective = vec3(0.0);
+				if (any(isnan(effective)) || any(isinf(effective))) effective = float3(0.0);
 
 				int sky_flags = flags;
 
 				if ((flags & RESTIR_FLAG_TRACED) == 0) {
-					const ivec2 order[4] = ivec2[4](ivec2(0, 0), ivec2(1, 1), ivec2(1, 0), ivec2(0, 1));
-					ivec2 partner = restir_data.ray_share == 2 ? pos + ivec2(pos.x + 1 < size.x ? 1 : -1, 0) : (pos & ~1) + order[restir_data.frame & 3];
-					sky_flags = int(texelFetch(TEXTURE(restir_data.reservoir_c_tex), clamp(partner, ivec2(0), size - 1), 0).w + 0.5);
+					const int2 order[4] = int2[4](int2(0, 0), int2(1, 1), int2(1, 0), int2(0, 1));
+					int2 partner = restir_data.ray_share == 2 ? pos + int2(pos.x + 1 < size.x ? 1 : -1, 0) : (pos & ~1) + order[restir_data.frame & 3];
+					sky_flags = int(texelFetch(TEXTURE(restir_data.reservoir_c_tex), clamp(partner, int2(0), size - 1), 0).w + 0.5);
 				}
 
 				float sky = (sky_flags & RESTIR_FLAG_MISS) == 0 ? 0.0 : (sky_flags & RESTIR_FLAG_GUIDE_MIX) != 0 ? 1.0 / max(1.0 - restir_data.guided, 0.05) : 1.0;
-				imageStore(out_raw, pos, vec4(radiance_store(irradiance), sky));
-				imageStore(out_effective, pos, vec4(radiance_store(effective), sky));
+				imageStore(out_raw, pos, float4(radiance_store(irradiance), sky));
+				imageStore(out_effective, pos, float4(radiance_store(effective), sky));
 				// the ray's weight stays the denominator: its weighted light and the reservoirs' estimate both average to the light over the lobe times that weight's mean
-				vec4 ray_specular = texelFetch(TEXTURE(restir_data.candidate_specular_tex), pos, 0);
+				float4 ray_specular = texelFetch(TEXTURE(restir_data.candidate_specular_tex), pos, 0);
 				ray_specular.rgb = radiance_load(ray_specular.rgb);
 
 				if (!any(isnan(specular_excess)) && !any(isinf(specular_excess))) ray_specular.rgb += radiance_specular_weighted_estimate(specular_excess, ray_specular.a, specular_N, V, specular_roughness);
 
-				imageStore(out_specular, pos, vec4(radiance_store(ray_specular.rgb), ray_specular.a));
+				imageStore(out_specular, pos, float4(radiance_store(ray_specular.rgb), ray_specular.a));
 
 				if (!(picked_W >= 0.0 && picked_W < 1e30)) {
 					picked_W = 0.0;
 					picked_M = 0.0;
 				}
 
-				vec3 picked_receiver = picked_own ? texelFetch(TEXTURE(restir_data.receiver_tex), pos, 0).xyz : P;
+				float3 picked_receiver = picked_own ? texelFetch(TEXTURE(restir_data.receiver_tex), pos, 0).xyz : P;
 
 				if (picked.kind == RESTIR_EMITTER) {
 					float area_factor = restir_emitter_area_factor(picked, picked_receiver);
 					picked_W = area_factor > 1e-6 ? picked_W / area_factor : 0.0;
 				}
 
-				imageStore(out_a, pos, vec4(restir_stored_x(picked), picked_W));
-				imageStore(out_b, pos, vec4(radiance_store(picked.L), picked_M));
-				imageStore(out_c, pos, vec4(picked.n, float(picked.kind | (flags & ~3))));
-				imageStore(out_receiver, pos, vec4(picked_receiver, 0.0));
+				imageStore(out_a, pos, float4(restir_stored_x(picked), picked_W));
+				imageStore(out_b, pos, float4(radiance_store(picked.L), picked_M));
+				imageStore(out_c, pos, float4(picked.n, float(picked.kind | (flags & ~3))));
+				imageStore(out_receiver, pos, float4(picked_receiver, 0.0));
 			}
 		]],
 	}
@@ -2904,100 +2904,100 @@ local function pass_accumulate()
 		UniformBuffers = {restir_uniform(false)},
 		Shader = SURFACE_GLSL .. [[
 			// last frame's screen position of the point a distance along -V from P, scaled so a point at any distance (the sky) keeps its precision
-			vec2 radiance_previous_image_uv(vec3 P, vec3 V, float distance_behind, out float w) {
+			float2 radiance_previous_image_uv(float3 P, float3 V, float distance_behind, out float w) {
 				mat4 to_clip = restir_data.prev_projection * restir_data.prev_view;
-				vec4 clip = (to_clip * vec4(P, 1.0)) / (1.0 + distance_behind) + (to_clip * vec4(-V, 0.0)) * (distance_behind / (1.0 + distance_behind));
+				float4 clip = (to_clip * float4(P, 1.0)) / (1.0 + distance_behind) + (to_clip * float4(-V, 0.0)) * (distance_behind / (1.0 + distance_behind));
 				w = clip.w;
 				return clip.xy / max(clip.w, 1e-9) * 0.5 + 0.5;
 			}
 
 			// how far, in pixels, the image at a hit distance moves on the screen between last frame and this one, relative to the surface
-			vec2 radiance_image_shift(vec3 P, vec3 V, float hit, ivec2 size) {
+			float2 radiance_image_shift(float3 P, float3 V, float hit, int2 size) {
 				float w_surface;
 				float w_image;
-				return (radiance_previous_image_uv(P, V, hit, w_image) - radiance_previous_image_uv(P, V, 0.0, w_surface)) * vec2(size);
+				return (radiance_previous_image_uv(P, V, hit, w_image) - radiance_previous_image_uv(P, V, 0.0, w_surface)) * float2(size);
 			}
 
-			bool radiance_virtual_taps(vec3 P, vec3 N, vec3 V, float hit, float dominance, vec2 position, ivec2 size, vec4 plane, out ivec2 base, out vec4 weights) {
-				base = ivec2(0);
-				weights = vec4(0.0);
+			bool radiance_virtual_taps(float3 P, float3 N, float3 V, float hit, float dominance, float2 position, int2 size, float4 plane, out int2 base, out float4 weights) {
+				base = int2(0);
+				weights = float4(0.0);
 
 				if (position.x <= -1.0 || !(hit > 0.0)) return false;
 
 				float w_surface;
 				float w_image;
-				vec2 delta = radiance_previous_image_uv(P, V, hit * dominance, w_image) - radiance_previous_image_uv(P, V, 0.0, w_surface);
+				float2 delta = radiance_previous_image_uv(P, V, hit * dominance, w_image) - radiance_previous_image_uv(P, V, 0.0, w_surface);
 
 				if (w_image <= 1e-9 || w_surface <= 1e-5) return false;
 
-				vec2 virtual_position = position + delta * vec2(size);
-				vec3 previous_camera = -(transpose(mat3(restir_data.prev_view)) * restir_data.prev_view[3].xyz);
+				float2 virtual_position = position + delta * float2(size);
+				float3 previous_camera = -(transpose(mat3(restir_data.prev_view)) * restir_data.prev_view[3].xyz);
 				// the line from last frame's camera toward the image, as a direction for an image too far to place
 				float behind = hit * dominance;
-				vec3 ray = (P - previous_camera) / (1.0 + behind) - V * (behind / (1.0 + behind));
+				float3 ray = (P - previous_camera) / (1.0 + behind) - V * (behind / (1.0 + behind));
 				float facing = dot(ray, N);
 
 				if (abs(facing) < 1e-6) return false;
 
-				vec3 Q = previous_camera + ray * (dot(P - previous_camera, N) / facing);
-				float expected_depth = -(restir_data.prev_view * vec4(Q, 1.0)).z;
+				float3 Q = previous_camera + ray * (dot(P - previous_camera, N) / facing);
+				float expected_depth = -(restir_data.prev_view * float4(Q, 1.0)).z;
 
 				if (expected_depth <= 1e-5) return false;
 
-				base = ivec2(floor(virtual_position));
-				vec2 f = virtual_position - vec2(base);
+				base = int2(floor(virtual_position));
+				float2 f = virtual_position - float2(base);
 
 				for (int i = 0; i < 4; i++) {
-					if (!restir_history_matches(base + ivec2(i & 1, i >> 1), size, N, plane, restir_history_tolerance(expected_depth, size))) continue;
+					if (!restir_history_matches(base + int2(i & 1, i >> 1), size, N, plane, restir_history_tolerance(expected_depth, size))) continue;
 
 					weights[i] = ((i & 1) == 1 ? f.x : 1.0 - f.x) * ((i >> 1) == 1 ? f.y : 1.0 - f.y) + 1e-4;
 				}
 
-				return dot(weights, vec4(1.0)) > 0.0;
+				return dot(weights, float4(1.0)) > 0.0;
 			}
 
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_color);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 gpos;
-				vec3 P;
-				vec3 N;
+				int2 gpos;
+				float3 P;
+				float3 N;
 				float view_depth;
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth)) {
-					imageStore(out_color, pos, vec4(0.0, 0.0, 0.0, 1.0));
-					imageStore(out_moments, pos, vec4(0.0));
-					imageStore(out_irradiance, pos, vec4(0.0));
-					imageStore(out_specular, pos, vec4(0.0));
-					imageStore(out_tracking, pos, vec4(0.0));
+					imageStore(out_color, pos, float4(0.0, 0.0, 0.0, 1.0));
+					imageStore(out_moments, pos, float4(0.0));
+					imageStore(out_irradiance, pos, float4(0.0));
+					imageStore(out_specular, pos, float4(0.0));
+					imageStore(out_tracking, pos, float4(0.0));
 					return;
 				}
 
-				vec3 G = restir_geometric_normal(gpos, P);
-				vec4 current = texelFetch(TEXTURE(restir_data.raw_effective_tex), pos, 0);
+				float3 G = restir_geometric_normal(gpos, P);
+				float4 current = texelFetch(TEXTURE(restir_data.raw_effective_tex), pos, 0);
 				current.rgb = radiance_load(current.rgb);
-				vec4 history = vec4(0.0);
-				vec4 history_moments = vec4(0.0);
-				vec3 history_irradiance = vec3(0.0);
-				vec4 history_specular = vec4(0.0);
-				vec4 history_tracking = vec4(0.0);
-				ivec2 base;
-				vec4 weights;
+				float4 history = float4(0.0);
+				float4 history_moments = float4(0.0);
+				float3 history_irradiance = float3(0.0);
+				float4 history_specular = float4(0.0);
+				float4 history_tracking = float4(0.0);
+				int2 base;
+				float4 weights;
 
-				vec4 plane;
+				float4 plane;
 				float tolerance;
 
 				float moved;
-				vec2 position;
+				float2 position;
 
 				bool history_found = restir_history_taps(pos, gpos, P, G, size, base, weights, plane, tolerance, moved, position);
 
 				if (!history_found && restir_history_search(position, size, G, plane, tolerance, base)) {
-					weights = vec4(1.0, 0.0, 0.0, 0.0);
+					weights = float4(1.0, 0.0, 0.0, 0.0);
 					history_found = true;
 				}
 
@@ -3005,16 +3005,16 @@ local function pass_accumulate()
 				bool crossed = false;
 
 				if (!history_found && restir_data.sticky_pick != 0 && position.x > -1.0) {
-					ivec2 q = ivec2(floor(position + 0.5));
+					int2 q = int2(floor(position + 0.5));
 
-					if (all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, size))) {
-						ivec2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
-						vec4 g = texelFetch(TEXTURE(restir_data.history_geometry_tex), q, 0);
-						vec3 previous_point = restir_previous_view_ray((vec2(q) + 0.5) / vec2(size) + (size == gsize ? -restir_data.jitter_shift : restir_data.jitter / vec2(gsize))) * g.w;
+					if (all((q >= int2(0))) && all((q < size))) {
+						int2 gsize = textureSize(TEXTURE(restir_data.depth_tex), 0);
+						float4 g = texelFetch(TEXTURE(restir_data.history_geometry_tex), q, 0);
+						float3 previous_point = restir_previous_view_ray((float2(q) + 0.5) / float2(size) + (size == gsize ? -restir_data.jitter_shift : restir_data.jitter / float2(gsize))) * g.w;
 
-						if (g.w > 0.0 && distance(previous_point, (restir_data.prev_view * vec4(P, 1.0)).xyz) <= tolerance) {
+						if (g.w > 0.0 && distance(previous_point, (restir_data.prev_view * float4(P, 1.0)).xyz) <= tolerance) {
 							base = q;
-							weights = vec4(1.0, 0.0, 0.0, 0.0);
+							weights = float4(1.0, 0.0, 0.0, 0.0);
 							history_found = true;
 							crossed = true;
 						}
@@ -3027,14 +3027,14 @@ local function pass_accumulate()
 					for (int i = 0; i < 4; i++) {
 						if (weights[i] <= 0.0) continue;
 
-						ivec2 q = base + ivec2(i & 1, i >> 1);
-						vec4 value = texelFetch(TEXTURE(restir_data.accum_history_tex), q, 0);
+						int2 q = base + int2(i & 1, i >> 1);
+						float4 value = texelFetch(TEXTURE(restir_data.accum_history_tex), q, 0);
 						value.rgb = radiance_load_history(value.rgb);
-						vec4 moments = texelFetch(TEXTURE(restir_data.accum_history_moments_tex), q, 0);
-						vec3 plain = radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_irradiance_tex), q, 0).rgb);
-						vec4 specular = texelFetch(TEXTURE(restir_data.accum_history_specular_tex), q, 0);
+						float4 moments = texelFetch(TEXTURE(restir_data.accum_history_moments_tex), q, 0);
+						float3 plain = radiance_load_history(texelFetch(TEXTURE(restir_data.accum_history_irradiance_tex), q, 0).rgb);
+						float4 specular = texelFetch(TEXTURE(restir_data.accum_history_specular_tex), q, 0);
 						specular.rgb = radiance_load_history(specular.rgb);
-						vec4 tracking = texelFetch(TEXTURE(restir_data.accum_history_tracking_tex), q, 0);
+						float4 tracking = texelFetch(TEXTURE(restir_data.accum_history_tracking_tex), q, 0);
 
 						if (any(isnan(value)) || any(isnan(moments)) || any(isnan(plain)) || any(isnan(specular)) || any(isnan(tracking))) continue;
 
@@ -3059,7 +3059,7 @@ local function pass_accumulate()
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						ivec2 q = clamp(pos + ivec2(x, y), ivec2(0), size - 1);
+						int2 q = clamp(pos + int2(x, y), int2(0), size - 1);
 
 						if ((int(texelFetch(TEXTURE(restir_data.reservoir_c_tex), q, 0).w + 0.5) & RESTIR_FLAG_CHANGED) != 0) history_length = min(history_length, 2.0);
 					}
@@ -3073,22 +3073,22 @@ local function pass_accumulate()
 
 				// a moving pixel would smear its resampled history along the edge over the longer history
 				if (history_found && moved < 2.0 && restir_data.edge_accumulation != accumulation) {
-					const ivec2 ring[8] = ivec2[8](ivec2(-2, -2), ivec2(0, -2), ivec2(2, -2), ivec2(-2, 0), ivec2(2, 0), ivec2(-2, 2), ivec2(0, 2), ivec2(2, 2));
-					ivec2 centre = ivec2(floor(position + 0.5));
+					const int2 ring[8] = int2[8](int2(-2, -2), int2(0, -2), int2(2, -2), int2(-2, 0), int2(2, 0), int2(-2, 2), int2(0, 2), int2(2, 2));
+					int2 centre = int2(floor(position + 0.5));
 					float inside = 0.0;
 					float other = 0.0;
 
 					for (int i = 0; i < 8; i++) {
-						ivec2 q = centre + ring[i];
+						int2 q = centre + ring[i];
 
-						if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+						if (any((q < int2(0))) || any((q >= size))) continue;
 
 						inside += 1.0;
 
 						if (!restir_history_matches(q, size, G, plane, tolerance)) other += 1.0;
 					}
 
-					accumulation = mix(accumulation, restir_data.edge_accumulation, min(2.0 * other / max(inside, 1.0), 1.0) * smoothstep(2.0, 1.0, moved));
+					accumulation = lerp(accumulation, restir_data.edge_accumulation, min(2.0 * other / max(inside, 1.0), 1.0) * smoothstep(2.0, 1.0, moved));
 				}
 
 				history_length = min(history_length + 1.0, min(accumulation, restir_data.history_cap));
@@ -3096,8 +3096,8 @@ local function pass_accumulate()
 				// the luminance moments are kept pre-exposed like the light, last frame's under last frame's exposure
 				float exposure_change = radiance_store_scale(restir_data.pre_exposure_tex) / radiance_store_scale(restir_data.prev_pre_exposure_tex);
 				float stored_luminance = luminance(current.rgb) * radiance_store_scale(restir_data.pre_exposure_tex);
-				vec2 moments = mix(history_moments.zw * vec2(exposure_change, exposure_change * exposure_change), vec2(stored_luminance, stored_luminance * stored_luminance), alpha);
-				vec3 previous_camera = -(transpose(mat3(restir_data.prev_view)) * restir_data.prev_view[3].xyz);
+				float2 moments = lerp(history_moments.zw * float2(exposure_change, exposure_change * exposure_change), float2(stored_luminance, stored_luminance * stored_luminance), alpha);
+				float3 previous_camera = -(transpose(mat3(restir_data.prev_view)) * restir_data.prev_view[3].xyz);
 				float view_turn = acos(clamp(dot(normalize(restir_data.camera_position - P), normalize(previous_camera - P)), -1.0, 1.0));
 				float lobe_width = max(gbuffer_roughness(gpos), 0.001);
 				float specular_length = min(min(history_moments.y, view_turn > 0.0 ? 0.5 * lobe_width / view_turn : history_length) + 1.0, history_length);
@@ -3105,26 +3105,26 @@ local function pass_accumulate()
 				float wander = (1.0 - exp2(-200.0 * lobe_width)) * pow(sqrt(lobe_width), 0.25);
 				float surface_distance = distance(restir_data.camera_position, P);
 				float raw_inverse = traced ? 1.0 / (surface_distance + max(texelFetch(TEXTURE(restir_data.candidate_hit_tex), pos, 0).r, 0.0)) : 0.0;
-				vec4 ray_specular = texelFetch(TEXTURE(restir_data.candidate_specular_tex), pos, 0);
+				float4 ray_specular = texelFetch(TEXTURE(restir_data.candidate_specular_tex), pos, 0);
 				ray_specular.rgb = radiance_load(ray_specular.rgb);
 				float raw_weight = traced ? luminance(ray_specular.rgb) + 1e-6 : 0.0;
 				float history_inverse = history_tracking.y > 0.0 ? history_tracking.x / history_tracking.y : 0.0;
 				float history_inverse_spread = history_tracking.y > 0.0 ? sqrt(max(history_tracking.z / history_tracking.y - history_inverse * history_inverse, 0.0)) : 0.0;
-				float inverse = history_found && history_inverse > 0.0 ? (raw_inverse > 0.0 ? mix(raw_inverse, history_inverse, wander) : history_inverse) : raw_inverse;
+				float inverse = history_found && history_inverse > 0.0 ? (raw_inverse > 0.0 ? lerp(raw_inverse, history_inverse, wander) : history_inverse) : raw_inverse;
 				float curvature = 0.0;
 				float curved = 0.0;
 
 				for (int i = 0; i < 4; i++) {
-					ivec2 q = pos + ivec2(i == 0 ? 2 : (i == 1 ? -2 : 0), i == 2 ? 2 : (i == 3 ? -2 : 0));
-					ivec2 q_gpos;
-					vec3 q_P;
-					vec3 q_N;
+					int2 q = pos + int2(i == 0 ? 2 : (i == 1 ? -2 : 0), i == 2 ? 2 : (i == 3 ? -2 : 0));
+					int2 q_gpos;
+					float3 q_P;
+					float3 q_N;
 					float q_view_depth;
 					float q_depth;
 
-					if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)) || !restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth)) continue;
+					if (any((q < int2(0))) || any((q >= size)) || !restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth)) continue;
 
-					vec3 d = q_P - P;
+					float3 d = q_P - P;
 					float d2 = dot(d, d);
 
 					if (!(d2 > 0.0) || abs(dot(G, d)) > 0.5 * sqrt(d2)) continue;
@@ -3138,23 +3138,23 @@ local function pass_accumulate()
 				float hit = inverse > 0.0 ? max(1.0 / inverse - surface_distance, 0.0) : 0.0;
 				hit /= 1.0 + bend * hit;
 				float dominance = (1.0 - lobe_width) * (sqrt(1.0 - lobe_width) + lobe_width);
-				vec3 V_view = normalize(restir_data.camera_position - P);
-				ivec2 virtual_base;
-				vec4 virtual_weights;
+				float3 V_view = normalize(restir_data.camera_position - P);
+				int2 virtual_base;
+				float4 virtual_weights;
 
 				if (restir_data.specular_tracking != 0 && history_found && radiance_virtual_taps(P, G, V_view, hit, dominance, position, size, plane, virtual_base, virtual_weights)) {
-					vec4 virtual_specular = vec4(0.0);
-					vec4 virtual_tracking = vec4(0.0);
+					float4 virtual_specular = float4(0.0);
+					float4 virtual_tracking = float4(0.0);
 					float virtual_length = 0.0;
 					float total = 0.0;
 
 					for (int i = 0; i < 4; i++) {
 						if (virtual_weights[i] <= 0.0) continue;
 
-						ivec2 q = virtual_base + ivec2(i & 1, i >> 1);
-						vec4 specular = texelFetch(TEXTURE(restir_data.accum_history_specular_tex), q, 0);
+						int2 q = virtual_base + int2(i & 1, i >> 1);
+						float4 specular = texelFetch(TEXTURE(restir_data.accum_history_specular_tex), q, 0);
 						specular.rgb = radiance_load_history(specular.rgb);
-						vec4 tracking = texelFetch(TEXTURE(restir_data.accum_history_tracking_tex), q, 0);
+						float4 tracking = texelFetch(TEXTURE(restir_data.accum_history_tracking_tex), q, 0);
 						float tracked_length = texelFetch(TEXTURE(restir_data.accum_history_moments_tex), q, 0).y;
 
 						if (any(isnan(specular)) || any(isnan(tracking)) || isnan(tracked_length)) continue;
@@ -3170,10 +3170,10 @@ local function pass_accumulate()
 						virtual_tracking /= total;
 						virtual_length /= total;
 						float virtual_inverse = virtual_tracking.y > 0.0 ? virtual_tracking.x / virtual_tracking.y : inverse;
-						float confidence = mix(1.0 - clamp(20.0 * abs(inverse - virtual_inverse) / max(max(inverse, virtual_inverse), 1e-12), 0.0, 1.0), 1.0, smoothstep(0.0, 0.5, wander));
+						float confidence = lerp(1.0 - clamp(20.0 * abs(inverse - virtual_inverse) / max(max(inverse, virtual_inverse), 1e-12), 0.0, 1.0), 1.0, smoothstep(0.0, 0.5, wander));
 						history_specular = virtual_specular;
 						history_tracking = virtual_tracking;
-						specular_length = min(mix(1.0, virtual_length, confidence) + 1.0, history_length);
+						specular_length = min(lerp(1.0, virtual_length, confidence) + 1.0, history_length);
 						float near_inverse = history_inverse + history_inverse_spread;
 						float far_inverse = max(history_inverse - history_inverse_spread, 1e-9);
 						float near_hit = max(1.0 / near_inverse - surface_distance, 0.0);
@@ -3185,25 +3185,25 @@ local function pass_accumulate()
 					}
 				}
 
-				vec4 accumulated = mix(history, current, alpha);
-				imageStore(out_color, pos, vec4(radiance_store(accumulated.rgb), accumulated.a));
-				imageStore(out_moments, pos, vec4(history_length, specular_length, moments));
-				vec3 tracking = history_tracking.xyz;
-				vec3 raw_tracking = vec3(raw_inverse * raw_weight, raw_weight, raw_inverse * raw_inverse * raw_weight);
+				float4 accumulated = lerp(history, current, alpha);
+				imageStore(out_color, pos, float4(radiance_store(accumulated.rgb), accumulated.a));
+				imageStore(out_moments, pos, float4(history_length, specular_length, moments));
+				float3 tracking = history_tracking.xyz;
+				float3 raw_tracking = float3(raw_inverse * raw_weight, raw_weight, raw_inverse * raw_inverse * raw_weight);
 
-				if (raw_inverse > 0.0) tracking = history_tracking.y > 0.0 ? mix(history_tracking.xyz, raw_tracking, max(1.0 / specular_length, 0.1)) : raw_tracking;
+				if (raw_inverse > 0.0) tracking = history_tracking.y > 0.0 ? lerp(history_tracking.xyz, raw_tracking, max(1.0 / specular_length, 0.1)) : raw_tracking;
 
-				imageStore(out_tracking, pos, vec4(tracking, history_tracking.w));
-				imageStore(out_irradiance, pos, vec4(radiance_store(mix(history_irradiance, radiance_load(texelFetch(TEXTURE(restir_data.raw_tex), pos, 0).rgb), alpha)), 1.0));
-				vec4 accumulated_specular = history_specular;
+				imageStore(out_tracking, pos, float4(tracking, history_tracking.w));
+				imageStore(out_irradiance, pos, float4(radiance_store(lerp(history_irradiance, radiance_load(texelFetch(TEXTURE(restir_data.raw_tex), pos, 0).rgb), alpha)), 1.0));
+				float4 accumulated_specular = history_specular;
 
 				if (traced) {
-					vec3 specular_mean = vec3(0.0);
-					vec3 specular_squared = vec3(0.0);
+					float3 specular_mean = float3(0.0);
+					float3 specular_squared = float3(0.0);
 
 					for (int y = -1; y <= 1; y++) {
 						for (int x = -1; x <= 1; x++) {
-							vec3 value = radiance_load(texelFetch(TEXTURE(restir_data.raw_specular_tex), clamp(pos + ivec2(x, y), ivec2(0), size - 1), 0).rgb);
+							float3 value = radiance_load(texelFetch(TEXTURE(restir_data.raw_specular_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0).rgb);
 							specular_mean += value;
 							specular_squared += value * value;
 						}
@@ -3211,15 +3211,15 @@ local function pass_accumulate()
 
 					specular_mean /= 9.0;
 					// a reflected thing that moved leaves the history behind: the history is held in what this frame's neighbourhood shows
-					vec3 specular_spread = 3.0 * sqrt(max(specular_squared / 9.0 - specular_mean * specular_mean, vec3(0.0))) + 0.05 * specular_mean + 1e-3;
+					float3 specular_spread = 3.0 * sqrt(max(specular_squared / 9.0 - specular_mean * specular_mean, float3(0.0))) + 0.05 * specular_mean + 1e-3;
 					// a rough lobe is its own noise and a clamp to the neighbourhood of heavy tailed samples (an emitter sample) darkens it: only a smooth surface holds its history
-					specular_spread = mix(specular_spread, vec3(1e30), smoothstep(0.1, 0.3, sqrt(lobe_width)));
-					vec4 raw_specular = texelFetch(TEXTURE(restir_data.raw_specular_tex), pos, 0);
+					specular_spread = lerp(specular_spread, float3(1e30), smoothstep(0.1, 0.3, sqrt(lobe_width)));
+					float4 raw_specular = texelFetch(TEXTURE(restir_data.raw_specular_tex), pos, 0);
 					raw_specular.rgb = radiance_load(raw_specular.rgb);
-					accumulated_specular = mix(vec4(clamp(history_specular.rgb, specular_mean - specular_spread, specular_mean + specular_spread), history_specular.a), raw_specular, 1.0 / specular_length);
+					accumulated_specular = lerp(float4(clamp(history_specular.rgb, specular_mean - specular_spread, specular_mean + specular_spread), history_specular.a), raw_specular, 1.0 / specular_length);
 				}
 
-				imageStore(out_specular, pos, vec4(radiance_store(accumulated_specular.rgb), accumulated_specular.a));
+				imageStore(out_specular, pos, float4(radiance_store(accumulated_specular.rgb), accumulated_specular.a));
 			}
 		]],
 	}
@@ -3277,12 +3277,12 @@ local function pass_filter(iteration)
 				"0"
 			) .. [[
 
-			vec4 restir_filter_specular(ivec2 q) {
+			float4 restir_filter_specular(int2 q) {
 				return texelFetch(TEXTURE(restir_data.filter_specular_source_tex), q, 0);
 			}
 
-			vec4 restir_filter_color(ivec2 q) {
-				vec4 color = texelFetch(TEXTURE(restir_data.filter_source_tex), q, 0);
+			float4 restir_filter_color(int2 q) {
+				float4 color = texelFetch(TEXTURE(restir_data.filter_source_tex), q, 0);
 
 				#if RESTIR_FILTER_FIRST
 				color.rgb = radiance_load(color.rgb);
@@ -3291,69 +3291,69 @@ local function pass_filter(iteration)
 				return color;
 			}
 
-			static const vec2 RESTIR_FILTER_TAPS[8] = vec2[8](vec2(-0.613, 0.617), vec2(0.170, -0.040), vec2(-0.299, 0.791), vec2(0.645, 0.493), vec2(-0.651, -0.717), vec2(0.421, 0.027), vec2(-0.817, 0.035), vec2(0.977, -0.168));
+			static const float2 RESTIR_FILTER_TAPS[8] = float2[8](float2(-0.613, 0.617), float2(0.170, -0.040), float2(-0.299, 0.791), float2(0.645, 0.493), float2(-0.651, -0.717), float2(0.421, 0.027), float2(-0.817, 0.035), float2(0.977, -0.168));
 
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_color);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 gpos;
-				vec3 P;
-				vec3 N;
+				int2 gpos;
+				float3 P;
+				float3 N;
 				float view_depth;
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth)) {
-					imageStore(out_color, pos, vec4(0.0, 0.0, 0.0, 1.0));
-					imageStore(out_geometry, pos, vec4(0.0, 0.0, 0.0, RESTIR_SKY_DEPTH));
-					imageStore(out_specular, pos, vec4(0.0));
+					imageStore(out_color, pos, float4(0.0, 0.0, 0.0, 1.0));
+					imageStore(out_geometry, pos, float4(0.0, 0.0, 0.0, RESTIR_SKY_DEPTH));
+					imageStore(out_specular, pos, float4(0.0));
 					return;
 				}
 
-				vec4 center = restir_filter_color(pos);
-				vec4 specular = restir_filter_specular(pos);
+				float4 center = restir_filter_color(pos);
+				float4 specular = restir_filter_specular(pos);
 				// a smooth surface keeps its reflection sharp: the specular is only averaged out as far as its lobe is wide
 				float specular_reach = 9.0 * smoothstep(0.04, 0.6, sqrt(gbuffer_roughness(gpos)));
-				vec3 result = center.rgb;
+				float3 result = center.rgb;
 
 				if (restir_data.filter_enabled != 0) {
 					// a settled pixel blurs little and keeps its detail, a fresh one (disoccluded, light just changed) blurs wide. the taps turn every pixel and frame, so what one pass leaves moves around and averages out over time instead of printing a fixed pattern
-					vec4 moments = texelFetch(TEXTURE(restir_data.accum_moments_tex), pos, 0);
+					float4 moments = texelFetch(TEXTURE(restir_data.accum_moments_tex), pos, 0);
 					float frames = max(moments.x, 1.0);
 					float center_luminance = luminance(center.rgb);
 					// a settled pixel turns away neighbours further off its light than its noise, which keeps the soft shadows of small things. a pixel with a few frames has no noise estimate worth trusting and blurs by plane and normal only, or its own heavy tailed sample would turn every neighbour away and stay a blotch
-					float luminance_tolerance = frames < 4.0 ? 1e30 : restir_data.filter_luminance * radiance_load(vec3(sqrt(max(moments.w - moments.z * moments.z, 0.0) / frames))).x + 0.01 * center_luminance + 1e-6;
+					float luminance_tolerance = frames < 4.0 ? 1e30 : restir_data.filter_luminance * radiance_load(float3(sqrt(max(moments.w - moments.z * moments.z, 0.0) / frames))).x + 0.01 * center_luminance + 1e-6;
 					float radius = restir_data.filter_radius * float(restir_data.filter_step) / sqrt(frames);
 					float angle = 6.28318530718 * restir_random(pos, 91u + uint(restir_data.filter_step));
 					mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
 					float plane_tolerance = edge_plane_tolerance(view_depth) / float(restir_data.filter_step);
 					float normal_power = 16.0 * float(restir_data.filter_step * restir_data.filter_step);
-					vec4 specular_sum = specular;
+					float4 specular_sum = specular;
 					float specular_total = 1.0;
-					vec3 tap_values[8];
+					float3 tap_values[8];
 					float tap_weights[8];
-					vec3 geometric_sum = center.rgb;
+					float3 geometric_sum = center.rgb;
 					float geometric_total = 1.0;
 
 					for (int i = 0; i < 8; i++) {
 						tap_weights[i] = 0.0;
-						vec2 offset = rotation * RESTIR_FILTER_TAPS[i] * radius;
-						ivec2 q = pos + ivec2(round(offset));
+						float2 offset = rotation * RESTIR_FILTER_TAPS[i] * radius;
+						int2 q = pos + int2(round(offset));
 
-						if (q == pos || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+						if (q == pos || any((q < int2(0))) || any((q >= size))) continue;
 
-						ivec2 q_gpos;
-						vec3 q_P;
-						vec3 q_N;
+						int2 q_gpos;
+						float3 q_P;
+						float3 q_N;
 						float q_view_depth;
 						float q_depth;
 
 						if (!restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth)) continue;
 
-						vec4 value = restir_filter_color(q);
-						vec4 q_specular = restir_filter_specular(q);
+						float4 value = restir_filter_color(q);
+						float4 q_specular = restir_filter_specular(q);
 
 						if (any(isnan(value)) || any(isnan(q_specular))) continue;
 
@@ -3370,7 +3370,7 @@ local function pass_filter(iteration)
 					// the light is compared with the taps' mean on this surface, not with the pixel's own value: a pixel holding one rare bright sample would turn every neighbour away and stay a speckle, while across a shadow's edge most taps still differ from the mean and are turned away
 					float mean_luminance = luminance(geometric_sum / geometric_total);
 					float center_w = max(exp(-abs(center_luminance - mean_luminance) / luminance_tolerance), 0.05);
-					vec3 sum = center.rgb * center_w;
+					float3 sum = center.rgb * center_w;
 					float total = center_w;
 
 					for (int i = 0; i < 8; i++) {
@@ -3386,9 +3386,9 @@ local function pass_filter(iteration)
 				}
 
 				// the alpha is the accumulated sky visibility, carried through unfiltered
-				imageStore(out_color, pos, min(vec4(result, center.a), vec4(65000.0)));
-				imageStore(out_geometry, pos, vec4(N, view_depth));
-				imageStore(out_specular, pos, min(specular, vec4(65000.0)));
+				imageStore(out_color, pos, min(float4(result, center.a), float4(65000.0)));
+				imageStore(out_geometry, pos, float4(N, view_depth));
+				imageStore(out_specular, pos, min(specular, float4(65000.0)));
 			}
 		]],
 	}
@@ -3418,20 +3418,20 @@ local function pass_reflection_trace()
 		CustomDeclarations = TRACE_RECORD_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. [[
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_raw);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_raw);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 gpos;
-				vec3 P;
-				vec3 N;
+				int2 gpos;
+				float3 P;
+				float3 N;
 				float view_depth;
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || sqrt(gbuffer_roughness(gpos)) >= restir_data.reflection_roughness || !scene_hits_ready()) {
-					imageStore(out_raw, pos, vec4(0.0));
-					imageStore(out_hit, pos, vec4(-1.0));
+					imageStore(out_raw, pos, float4(0.0));
+					imageStore(out_hit, pos, float4(-1.0));
 					return;
 				}
 
@@ -3440,29 +3440,29 @@ local function pass_reflection_trace()
 				radiance_hit_bounce = false;
 				radiance_specular_ray specular = radiance_specular_setup(pos, gpos, P, N, view_depth, depth);
 				bool crease;
-				vec3 origin = restir_crease_ray_origin(gpos, P, N, view_depth, depth, crease);
+				float3 origin = restir_crease_ray_origin(gpos, P, N, view_depth, depth, crease);
 				specular.origin = crease ? origin : radiance_specular_origin(P, specular.geometric_N, view_depth);
 				scene_hit_coarse_alpha = specular.roughness > REFLECTION_MIRROR_THRESHOLD * 3.0;
 				float t = SCENE_HIT_MAX_DISTANCE;
 				uint instance = 0u;
 				uint primitive = 0u;
-				vec2 barycentrics = vec2(0.0);
+				float2 barycentrics = float2(0.0);
 				bool found = trace_scene_hit(specular.origin, specular.R, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
-				vec3 L;
+				float3 L;
 
 				if (air_grid_ray_crosses_wall(specular.origin, specular.geometric_N, normalize(restir_data.camera_position - P), distance(restir_data.camera_position, P), specular.R, t)) {
 					found = false;
 					t = SCENE_HIT_MAX_DISTANCE;
-					L = vec3(0.0);
+					L = float3(0.0);
 				} else if (found) {
 					L = shade_scene_hit(specular.origin, specular.R, specular.environment_roughness, t, instance, primitive, barycentrics);
 				} else {
 					L = sample_environment_specular_lod(restir_data.env_tex, specular.R, specular.N, specular.environment_roughness, specular.roughness > REFLECTION_MIRROR_THRESHOLD ? 1.0 : 0.0);
 				}
 
-				vec4 result = radiance_specular_finish(specular, L, t);
-				imageStore(out_raw, pos, vec4(radiance_store(result.rgb), result.a));
-				imageStore(out_hit, pos, vec4(found ? t : SCENE_HIT_MAX_DISTANCE));
+				float4 result = radiance_specular_finish(specular, L, t);
+				imageStore(out_raw, pos, float4(radiance_store(result.rgb), result.a));
+				imageStore(out_hit, pos, float4(found ? t : SCENE_HIT_MAX_DISTANCE));
 			}
 		]],
 	}
@@ -3488,38 +3488,38 @@ local function pass_reflection_accumulate()
 		UniformBuffers = {restir_uniform(false)},
 		Shader = SURFACE_GLSL .. glsl_common.GetOctahedralGLSL() .. [[
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_color);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 gpos;
-				vec3 P;
-				vec3 N;
+				int2 gpos;
+				float3 P;
+				float3 N;
 				float view_depth;
 				float depth;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || sqrt(gbuffer_roughness(gpos)) >= restir_data.reflection_roughness) {
-					imageStore(out_color, pos, vec4(0.0));
-					imageStore(out_state, pos, vec4(0.0));
+					imageStore(out_color, pos, float4(0.0));
+					imageStore(out_state, pos, float4(0.0));
 					return;
 				}
 
 				float roughness = sqrt(gbuffer_roughness(gpos));
-				vec4 raw = texelFetch(TEXTURE(restir_data.reflection_raw_tex), pos, 0);
+				float4 raw = texelFetch(TEXTURE(restir_data.reflection_raw_tex), pos, 0);
 				raw.rgb = radiance_load(raw.rgb);
-				vec3 m1 = vec3(0.0);
-				vec3 m2 = vec3(0.0);
+				float3 m1 = float3(0.0);
+				float3 m2 = float3(0.0);
 				float count = 0.0;
 				float tracked = 1e30;
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						ivec2 q = clamp(pos + ivec2(x, y), ivec2(0), size - 1);
-						vec4 r = texelFetch(TEXTURE(restir_data.reflection_raw_tex), q, 0);
+						int2 q = clamp(pos + int2(x, y), int2(0), size - 1);
+						float4 r = texelFetch(TEXTURE(restir_data.reflection_raw_tex), q, 0);
 
 						if (r.a > 1e-4) {
-							vec3 c = radiance_load(r.rgb) / r.a;
+							float3 c = radiance_load(r.rgb) / r.a;
 							m1 += c;
 							m2 += c * c;
 							count += 1.0;
@@ -3531,41 +3531,41 @@ local function pass_reflection_accumulate()
 					}
 				}
 
-				vec3 mean = m1 / max(count, 1.0);
-				vec3 spread = sqrt(max(m2 / max(count, 1.0) - mean * mean, vec3(0.0)));
+				float3 mean = m1 / max(count, 1.0);
+				float3 spread = sqrt(max(m2 / max(count, 1.0) - mean * mean, float3(0.0)));
 				// the reflected image moves with the point a hit distance behind the surface, a rough lobe's less so
 				float a = roughness * roughness;
 				float behind = tracked < 1e30 ? tracked * (1.0 - a) * (sqrt(1.0 - a) + a) : 0.0;
-				vec3 V = normalize(restir_data.camera_position - P);
+				float3 V = normalize(restir_data.camera_position - P);
 				mat4 to_clip = restir_data.prev_projection * restir_data.prev_view;
-				vec4 clip = (to_clip * vec4(P, 1.0)) / (1.0 + behind) + (to_clip * vec4(-V, 0.0)) * (behind / (1.0 + behind));
-				vec3 plane_point = (restir_data.prev_view * vec4(P, 1.0)).xyz;
-				vec3 plane_normal = mat3(restir_data.prev_view) * N;
+				float4 clip = (to_clip * float4(P, 1.0)) / (1.0 + behind) + (to_clip * float4(-V, 0.0)) * (behind / (1.0 + behind));
+				float3 plane_point = (restir_data.prev_view * float4(P, 1.0)).xyz;
+				float3 plane_normal = mat3(restir_data.prev_view) * N;
 				float tolerance = edge_plane_tolerance(view_depth);
-				vec4 history = vec4(0.0);
+				float4 history = float4(0.0);
 				float history_length = 0.0;
 				float total = 0.0;
 
 				if (restir_data.history_valid != 0 && clip.w > 1e-9) {
-					vec2 position = (clip.xy / clip.w * 0.5 + 0.5) * vec2(size) - 0.5;
-					ivec2 base = ivec2(floor(position));
-					vec2 f = position - vec2(base);
+					float2 position = (clip.xy / clip.w * 0.5 + 0.5) * float2(size) - 0.5;
+					int2 base = int2(floor(position));
+					float2 f = position - float2(base);
 
 					for (int i = 0; i < 4; i++) {
-						ivec2 q = base + ivec2(i & 1, i >> 1);
+						int2 q = base + int2(i & 1, i >> 1);
 
-						if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+						if (any((q < int2(0))) || any((q >= size))) continue;
 
-						vec4 state = texelFetch(TEXTURE(restir_data.reflection_history_state_tex), q, 0);
+						float4 state = texelFetch(TEXTURE(restir_data.reflection_history_state_tex), q, 0);
 
 						if (state.w <= 0.0 || dot(oct_decode(state.xy), N) < 0.9) continue;
 
-						vec3 previous_point = restir_previous_view_ray((vec2(q) + 0.5) / vec2(size) - restir_data.jitter_shift) * state.z;
+						float3 previous_point = restir_previous_view_ray((float2(q) + 0.5) / float2(size) - restir_data.jitter_shift) * state.z;
 
 						if (abs(dot(plane_normal, previous_point - plane_point)) > tolerance) continue;
 
 						float w = ((i & 1) == 1 ? f.x : 1.0 - f.x) * ((i >> 1) == 1 ? f.y : 1.0 - f.y) + 1e-4;
-						vec4 value = texelFetch(TEXTURE(restir_data.reflection_history_tex), q, 0);
+						float4 value = texelFetch(TEXTURE(restir_data.reflection_history_tex), q, 0);
 						value.rgb = radiance_load_history(value.rgb);
 
 						if (any(isnan(value))) continue;
@@ -3576,21 +3576,21 @@ local function pass_reflection_accumulate()
 					}
 				}
 
-				vec4 result = raw;
+				float4 result = raw;
 				float frames = 1.0;
 
 				if (total > 0.0) {
 					history /= total;
 					history_length /= total;
-					frames = min(history_length + 1.0, mix(4.0, 32.0, smoothstep(0.02, restir_data.reflection_roughness, roughness)));
+					frames = min(history_length + 1.0, lerp(4.0, 32.0, smoothstep(0.02, restir_data.reflection_roughness, roughness)));
 
 					if (history.a > 1e-4 && count > 0.0) history.rgb = clamp(history.rgb / history.a, mean - 2.0 * spread - 0.02 * mean, mean + 2.0 * spread + 0.02 * mean) * history.a;
 
-					result = raw.a > 1e-4 ? mix(history, raw, 1.0 / frames) : history;
+					result = raw.a > 1e-4 ? lerp(history, raw, 1.0 / frames) : history;
 				}
 
-				imageStore(out_color, pos, vec4(radiance_store(result.rgb), result.a));
-				imageStore(out_state, pos, vec4(oct_encode(N), view_depth, frames));
+				imageStore(out_color, pos, float4(radiance_store(result.rgb), result.a));
+				imageStore(out_state, pos, float4(oct_encode(N), view_depth, frames));
 			}
 		]],
 	}
@@ -3611,27 +3611,27 @@ local function pass_reflection_filter()
 		StorageImages = {output("out_color", "rgba16f", "restir_reflection", "writeonly")},
 		UniformBuffers = {restir_uniform(false)},
 		Shader = scene_hits.CONSTANTS_GLSL .. SURFACE_GLSL .. [[
-			static const vec2 REFLECTION_TAPS[8] = vec2[8](vec2(-0.613, 0.617), vec2(0.170, -0.040), vec2(-0.299, 0.791), vec2(0.645, 0.493), vec2(-0.651, -0.717), vec2(0.421, 0.027), vec2(-0.817, 0.035), vec2(0.977, -0.168));
+			static const float2 REFLECTION_TAPS[8] = float2[8](float2(-0.613, 0.617), float2(0.170, -0.040), float2(-0.299, 0.791), float2(0.645, 0.493), float2(-0.651, -0.717), float2(0.421, 0.027), float2(-0.817, 0.035), float2(0.977, -0.168));
 
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_color);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 gpos;
-				vec3 P;
-				vec3 N;
+				int2 gpos;
+				float3 P;
+				float3 N;
 				float view_depth;
 				float depth;
 				float roughness = 1.0;
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || (roughness = sqrt(gbuffer_roughness(gpos))) >= restir_data.reflection_roughness) {
-					imageStore(out_color, pos, vec4(0.0));
+					imageStore(out_color, pos, float4(0.0));
 					return;
 				}
 
-				vec4 center = texelFetch(TEXTURE(restir_data.reflection_accum_tex), pos, 0);
+				float4 center = texelFetch(TEXTURE(restir_data.reflection_accum_tex), pos, 0);
 				float reach = smoothstep(REFLECTION_MIRROR_THRESHOLD, restir_data.reflection_roughness, roughness);
 
 				if (reach <= 0.0) {
@@ -3644,24 +3644,24 @@ local function pass_reflection_filter()
 				float angle = 6.28318530718 * restir_random(pos, 90u);
 				mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
 				float tolerance = edge_plane_tolerance(view_depth);
-				vec4 sum = center;
+				float4 sum = center;
 				float total = 1.0;
 
 				for (int i = 0; i < 8; i++) {
-					ivec2 q = pos + ivec2(round(rotation * REFLECTION_TAPS[i] * radius));
+					int2 q = pos + int2(round(rotation * REFLECTION_TAPS[i] * radius));
 
-					if (q == pos || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+					if (q == pos || any((q < int2(0))) || any((q >= size))) continue;
 
-					ivec2 q_gpos;
-					vec3 q_P;
-					vec3 q_N;
+					int2 q_gpos;
+					float3 q_P;
+					float3 q_N;
 					float q_view_depth;
 					float q_depth;
 
 					if (!restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth)) continue;
 
 					float q_roughness = sqrt(gbuffer_roughness(q_gpos));
-					vec4 value = texelFetch(TEXTURE(restir_data.reflection_accum_tex), q, 0);
+					float4 value = texelFetch(TEXTURE(restir_data.reflection_accum_tex), q, 0);
 
 					if (value.a <= 1e-4 || any(isnan(value))) continue;
 

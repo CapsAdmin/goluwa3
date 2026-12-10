@@ -80,12 +80,12 @@ return RenderPass.RegisterPass{
 			static const float GROWTH_TEXELS = 48.0;
 
 			void main() {
-				ivec2 id = ivec2(gl_GlobalInvocationID.xy);
-				ivec2 size = imageSize(out_shadow);
+				int2 id = int2(gl_GlobalInvocationID.xy);
+				int2 size = imageSize(out_shadow);
 
-				if (any(greaterThanEqual(id, size))) return;
+				if (any((id >= size))) return;
 
-				vec3 sun = ts_data.sun_direction.xyz;
+				float3 sun = ts_data.sun_direction.xyz;
 				float max_height = ts_data.sun_direction.w;
 				float step_m = ts_data.field.x;
 				float horizontal = length(sun.xz);
@@ -94,17 +94,17 @@ return RenderPass.RegisterPass{
 				if (sun.y <= 0.0) {
 					lowest_ray = 1.0e6;
 				} else if (horizontal > 1.0e-4) {
-					vec2 dir = sun.xz / horizontal;
+					float2 dir = sun.xz / horizontal;
 					float rise = sun.y / horizontal;
 					float d = START_TEXELS;
-					vec2 origin = vec2(id) + 0.5;
+					float2 origin = float2(id) + 0.5;
 
 					for (int i = 0; i < MAX_STEPS; i++) {
-						vec2 q = origin + dir * d;
+						float2 q = origin + dir * d;
 
-						if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(size)))) break;
+						if (any((q < float2(0.0))) || any((q > float2(size)))) break;
 
-						float h = textureLod(terrain_heights, q / vec2(size), 0.0).r;
+						float h = textureLod(terrain_heights, q / float2(size), 0.0).r;
 						lowest_ray = max(lowest_ray, h - d * step_m * rise);
 
 						if (max_height - d * step_m * rise <= lowest_ray) break;
@@ -113,7 +113,7 @@ return RenderPass.RegisterPass{
 					}
 				}
 
-				imageStore(out_shadow, id, vec4(lowest_ray, 0.0, 0.0, 0.0));
+				imageStore(out_shadow, id, float4(lowest_ray, 0.0, 0.0, 0.0));
 			}
 		]],
 		},

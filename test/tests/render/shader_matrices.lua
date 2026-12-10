@@ -79,26 +79,26 @@ T.Test2D("Graphics shader matrices keep glsl meaning", function()
 		CustomDeclarations = [[
 			[vk::binding(0, 0)] RWStructuredBuffer<float> results;
 
-			void put(int at, vec4 v) {
+			void put(int at, float4 v) {
 				for (int i = 0; i < 4; i++) results[at + i] = v[i];
 			}
 		]],
 		Shader = [[
 			void main() {
 				mat4 m = compute.m;
-				vec4 v = vec4(1.0, -2.0, 3.0, 0.5);
+				float4 v = float4(1.0, -2.0, 3.0, 0.5);
 				put(0, m * v);
 				put(4, v * m);
 				put(8, m[1]);
 				results[12] = m[2][3];
 				mat3 n = mat3(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0);
-				put(16, vec4(n[0], n[1].x));
-				put(20, vec4(n * vec3(1.0, 10.0, 100.0), 0.0));
-				put(24, vec4(outerProduct(vec3(1.0, 2.0, 3.0), vec3(4.0, 5.0, 6.0))[1], 0.0));
-				put(28, vec4(mat3(m)[2], 0.0));
+				put(16, float4(n[0], n[1].x));
+				put(20, float4(n * float3(1.0, 10.0, 100.0), 0.0));
+				put(24, float4(outerProduct(float3(1.0, 2.0, 3.0), float3(4.0, 5.0, 6.0))[1], 0.0));
+				put(28, float4(mat3(m)[2], 0.0));
 				put(32, (m * m)[0]);
 				put(36, transpose(m)[1]);
-				put(40, vec4(mat2(1.0, 2.0, 3.0, 4.0) * vec2(1.0, 10.0), 0.0, 0.0));
+				put(40, float4(mat2(1.0, 2.0, 3.0, 4.0) * float2(1.0, 10.0), 0.0, 0.0));
 			}
 		]],
 	}

@@ -10,8 +10,8 @@ function module.CreatePipeline(extra)
 				code = [[
 					import glsl;
 					void main() {
-						vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-						gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+						float2 uv = float2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
+						gl_Position = float4(uv * 2.0 - 1.0, 0.0, 1.0);
 					}
 				]],
 			},
@@ -19,9 +19,9 @@ function module.CreatePipeline(extra)
 				type = "fragment",
 				code = [[
 					import glsl;
-					layout(location = 0) out vec4 out_color;
+					layout(location = 0) out float4 out_color;
 					void main() {
-						out_color = vec4(1.0, 1.0, 1.0, 1.0);
+						out_color = float4(1.0, 1.0, 1.0, 1.0);
 					}
 				]],
 			},
@@ -40,7 +40,7 @@ function module.CreateEasyPipeline(extra)
 		Fragment = {
 			Shader = [[
 				void main() {
-					out_color = vec4(1.0, 1.0, 1.0, 1.0);
+					out_color = float4(1.0, 1.0, 1.0, 1.0);
 				}
 			]],
 		},

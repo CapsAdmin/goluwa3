@@ -10,7 +10,7 @@ lut_bake.CacheDirectory = "storage/cache/luts/"
 local VERSION = 1
 local GROUP_SIZE = 64
 local DECLARATIONS = [[
-	[vk::binding(0, 0)] RWStructuredBuffer<vec4, Std430DataLayout> dest;
+	[vk::binding(0, 0)] RWStructuredBuffer<float4, Std430DataLayout> dest;
 	[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> params;
 ]]
 local MAIN = [[
@@ -23,9 +23,9 @@ local MAIN = [[
 		int r = int(id) % size;
 		int g = (int(id) / size) % size;
 		int b = int(id) / (size * size);
-		vec3 encoded = vec3(r, g, b) / float(size - 1);
-		vec3 display = bake_transform(log_decode(encoded, int(params[1])));
-		dest[id] = vec4(LinearToSRGB(clamp(display, 0.0, 1.0)), 1.0);
+		float3 encoded = float3(r, g, b) / float(size - 1);
+		float3 display = bake_transform(log_decode(encoded, int(params[1])));
+		dest[id] = float4(LinearToSRGB(clamp(display, 0.0, 1.0)), 1.0);
 	}
 ]]
 
@@ -42,7 +42,7 @@ local function check(config)
 	)
 	assert(
 		type(config.glsl) == "string",
-		"lut_bake: glsl must define vec3 bake_transform(vec3 x)"
+		"lut_bake: glsl must define float3 bake_transform(float3 x)"
 	)
 	local encoding = tonemappers.indices[config.encoding]
 	assert(encoding and encoding >= 5, "lut_bake: encoding must be slog3, logc or cineon")

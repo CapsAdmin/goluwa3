@@ -11,13 +11,13 @@ tonemappers.indices = {
 	cineon = 7,
 }
 local GLSL = [[
-		vec3 agx_contrast(vec3 x) {
-			vec3 x2 = x * x;
-			vec3 x4 = x2 * x2;
+		float3 agx_contrast(float3 x) {
+			float3 x2 = x * x;
+			float3 x4 = x2 * x2;
 			return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
 		}
 
-		vec3 agx(vec3 x, bool punchy) {
+		float3 agx(float3 x, bool punchy) {
 			const mat3 inset = mat3(
 				0.842479062253094, 0.0423282422610123, 0.0423756549057051,
 				0.0784335999999992, 0.878468636469772, 0.0784336,
@@ -30,27 +30,27 @@ local GLSL = [[
 			);
 			const float min_ev = -12.47393;
 			const float max_ev = 4.026069;
-			x = clamp(log2(max(inset * x, vec3(1e-10))), min_ev, max_ev);
+			x = clamp(log2(max(inset * x, float3(1e-10))), min_ev, max_ev);
 			x = agx_contrast((x - min_ev) / (max_ev - min_ev));
 
 			float saturation = 1.2;
 
 			if (punchy) {
-				x = pow(max(x, vec3(0.0)), vec3(1.35));
+				x = pow(max(x, float3(0.0)), float3(1.35));
 				saturation = 1.4;
 			}
 
 			float luma = luminance(x);
 			x = luma + saturation * (x - luma);
 
-			return pow(max(outset * x, vec3(0.0)), vec3(2.2));
+			return pow(max(outset * x, float3(0.0)), float3(2.2));
 		}
 
-		vec3 aces_fitted(vec3 x) {
+		float3 aces_fitted(float3 x) {
 			return (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
 		}
 
-		vec3 gt7_curve(vec3 x, float peak) {
+		float3 gt7_curve(float3 x, float peak) {
 			const float alpha = 0.25;
 			const float mid = 0.538;
 			const float linear_section = 0.444;
@@ -59,14 +59,14 @@ local GLSL = [[
 			float ka = peak * linear_section + peak * k;
 			float kb = -peak * k * exp(linear_section / k);
 			float kc = -1.0 / (k * peak);
-			vec3 t = clamp(x / mid, 0.0, 1.0);
-			vec3 weight_linear = t * t * (3.0 - 2.0 * t);
-			vec3 toe = mid * pow(x / mid, vec3(toe_strength));
-			vec3 shoulder = ka + kb * exp(x * kc);
-			return mix(mix(toe, x, weight_linear), shoulder, step(linear_section * peak, x));
+			float3 t = clamp(x / mid, 0.0, 1.0);
+			float3 weight_linear = t * t * (3.0 - 2.0 * t);
+			float3 toe = mid * pow(x / mid, float3(toe_strength));
+			float3 shoulder = ka + kb * exp(x * kc);
+			return lerp(lerp(toe, x, weight_linear), shoulder, step(linear_section * peak, x));
 		}
 
-		vec3 gt7_rgb_to_ictcp(vec3 rgb) {
+		float3 gt7_rgb_to_ictcp(float3 rgb) {
 			const mat3 rgb_to_lms = mat3(
 				1688.0, 683.0, 99.0,
 				2146.0, 2951.0, 309.0,
@@ -80,7 +80,7 @@ local GLSL = [[
 			return lms_to_ictcp * pq_encode(rgb_to_lms * rgb * 100.0);
 		}
 
-		vec3 gt7_ictcp_to_rgb(vec3 ictcp) {
+		float3 gt7_ictcp_to_rgb(float3 ictcp) {
 			const mat3 ictcp_to_lms = mat3(
 				1.0, 1.0, 1.0,
 				0.00860904, -0.00860904, 0.560031,
@@ -91,10 +91,10 @@ local GLSL = [[
 				-2.50645, 1.9836, -0.0989137,
 				0.0698454, -0.192271, 1.12486
 			);
-			return max(lms_to_rgb * pq_decode(ictcp_to_lms * ictcp) * 0.01, vec3(0.0));
+			return max(lms_to_rgb * pq_decode(ictcp_to_lms * ictcp) * 0.01, float3(0.0));
 		}
 
-		vec3 gt7(vec3 x, float peak) {
+		float3 gt7(float3 x, float peak) {
 			const mat3 bt709_to_bt2020 = mat3(
 				0.6274, 0.0691, 0.0164,
 				0.3293, 0.9195, 0.0880,
@@ -109,15 +109,15 @@ local GLSL = [[
 			const float fade_start = 0.98;
 			const float fade_end = 1.16;
 
-			vec3 rgb = bt709_to_bt2020 * x;
-			vec3 ucs = gt7_rgb_to_ictcp(rgb);
-			vec3 skewed = gt7_curve(rgb, peak);
-			float chroma_scale = 1.0 - smoothstep(fade_start, fade_end, ucs.x / gt7_rgb_to_ictcp(vec3(peak)).x);
-			vec3 scaled = gt7_ictcp_to_rgb(vec3(ucs.x, ucs.yz * chroma_scale));
-			return max(bt2020_to_bt709 * min(mix(skewed, scaled, blend_ratio), vec3(peak)), vec3(0.0));
+			float3 rgb = bt709_to_bt2020 * x;
+			float3 ucs = gt7_rgb_to_ictcp(rgb);
+			float3 skewed = gt7_curve(rgb, peak);
+			float chroma_scale = 1.0 - smoothstep(fade_start, fade_end, ucs.x / gt7_rgb_to_ictcp(float3(peak)).x);
+			float3 scaled = gt7_ictcp_to_rgb(float3(ucs.x, ucs.yz * chroma_scale));
+			return max(bt2020_to_bt709 * min(lerp(skewed, scaled, blend_ratio), float3(peak)), float3(0.0));
 		}
 
-		vec3 neutral(vec3 x, float peak) {
+		float3 neutral(float3 x, float peak) {
 			const float start = 0.76;
 			const float desaturation = 0.15;
 			float m = max(x.r, max(x.g, x.b));
@@ -128,11 +128,11 @@ local GLSL = [[
 			float new_peak = peak - d * d / (m + d - start);
 			x *= new_peak / m;
 			float g = 1.0 - 1.0 / (desaturation * (m - new_peak) + 1.0);
-			return mix(x, vec3(new_peak), g);
+			return lerp(x, float3(new_peak), g);
 		}
 
-		vec3 tonemap(vec3 x, int tonemapper) {
-			x = max(x, vec3(0.0));
+		float3 tonemap(float3 x, int tonemapper) {
+			x = max(x, float3(0.0));
 
 			if (tonemapper >= 5) return neutral(x, 1.0);
 

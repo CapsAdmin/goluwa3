@@ -9,13 +9,13 @@ return {
 	ColorB = {0.1, 0.08, 0.04, 1},
 	Params = {{Default = 18, Max = 40, Min = 0, Name = "Emissive"}},
 	Source = [[
-vec4 big = overlay_noise(c, l.scale);
-vec4 fine = overlay_noise(c, l.scale * 3.1);
+float4 big = overlay_noise(c, l.scale);
+float4 fine = overlay_noise(c, l.scale * 3.1);
 float field = big.r * 0.6 + fine.g * 0.4;
-float reach = grow * 1.1 * mix(1.0, 0.0, 1.0 - outro);
+float reach = grow * 1.1 * lerp(1.0, 0.0, 1.0 - outro);
 float cover = smoothstep(0.0, 0.07, reach - field) * outro;
 float frontier = (1.0 - smoothstep(0.0, 0.22, reach - field)) * cover;
-s.albedo = mix(s.albedo, mix(l.color_b.rgb, l.color_b.rgb * vec3(1.6, 1.8, 0.8), fine.r), cover * 0.9 * l.intensity);
+s.albedo = lerp(s.albedo, lerp(l.color_b.rgb, l.color_b.rgb * float3(1.6, 1.8, 0.8), fine.r), cover * 0.9 * l.intensity);
 s.metallic *= 1.0 - cover;
 overlay_set_roughness(s, 0.9, cover);
 overlay_tilt(s, (fine.rgb - 0.5) * 0.9, cover * 0.7);

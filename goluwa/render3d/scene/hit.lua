@@ -76,7 +76,7 @@ function hit.GetEscapeGLSL(tlas_name)
 		#ifndef SCENE_ESCAPE_TESSELLATION
 		#define SCENE_ESCAPE_TESSELLATION
 		#ifdef DEVICE_CLUSTER_ACCELERATION_STRUCTURE
-		vec3 scene_escape_tessellation(vec3 origin, vec3 side, float reach) {
+		float3 scene_escape_tessellation(float3 origin, float3 side, float reach) {
 			rayQueryEXT query;
 			rayQueryInitializeEXT(query, %s, gl_RayFlagsOpaqueEXT, 0x%02X, origin, 0.0, side, reach);
 			while (rayQueryProceedEXT(query)) {}
@@ -94,7 +94,7 @@ function hit.GetEscapeGLSL(tlas_name)
 			return origin + side * (rayQueryGetIntersectionTEXT(query, true) + 0.0005);
 		}
 		#else
-		vec3 scene_escape_tessellation(vec3 origin, vec3 side, float reach) {
+		float3 scene_escape_tessellation(float3 origin, float3 side, float reach) {
 			return origin;
 		}
 		#endif
@@ -110,7 +110,7 @@ function hit.GetEscapeStubGLSL()
 	return [[
 		#ifndef SCENE_ESCAPE_TESSELLATION
 		#define SCENE_ESCAPE_TESSELLATION
-		vec3 scene_escape_tessellation(vec3 origin, vec3 side, float reach) {
+		float3 scene_escape_tessellation(float3 origin, float3 side, float reach) {
 			return origin;
 		}
 		#endif
@@ -137,8 +137,8 @@ function hit.GetCoreGLSL()
 			uint material_row;
 			uint flags;
 			uint mask_lod;
-			vec4 bounds;
-			vec2 lod;
+			float4 bounds;
+			float2 lod;
 			float dynamic;
 			float overlay;
 			float weathering;
@@ -159,19 +159,19 @@ function hit.GetCoreGLSL()
 		#define SCENE_INSTANCE_ALPHA_TEST 2u
 
 		struct scene_triangle {
-			vec3 v0;
-			vec3 e1;
-			vec3 e2;
-			vec3 normal;
-			vec3 emissive;
+			float3 v0;
+			float3 e1;
+			float3 e2;
+			float3 normal;
+			float3 emissive;
 			uint material;
 		};
 
 		struct scene_uv {
-			vec2 uv0;
-			vec2 uv1;
-			vec2 uv2;
-			vec3 blend;
+			float2 uv0;
+			float2 uv1;
+			float2 uv2;
+			float3 blend;
 		};
 
 		uint scene_mesh_index(scene_mesh mesh, uint k) {
@@ -185,12 +185,12 @@ function hit.GetCoreGLSL()
 			return (k & 1u) != 0u ? word >> 16u : word & 0xFFFFu;
 		}
 
-		vec3 scene_hit_world(scene_tlas_instance t, SceneVertexData vertices, uint vertex) {
-			vec3 p = scene_vertex_position(vertices, vertex);
-			return vec3(
-				dot(vec3(t.m[0], t.m[1], t.m[2]), p) + t.m[3],
-				dot(vec3(t.m[4], t.m[5], t.m[6]), p) + t.m[7],
-				dot(vec3(t.m[8], t.m[9], t.m[10]), p) + t.m[11]
+		float3 scene_hit_world(scene_tlas_instance t, SceneVertexData vertices, uint vertex) {
+			float3 p = scene_vertex_position(vertices, vertex);
+			return float3(
+				dot(float3(t.m[0], t.m[1], t.m[2]), p) + t.m[3],
+				dot(float3(t.m[4], t.m[5], t.m[6]), p) + t.m[7],
+				dot(float3(t.m[8], t.m[9], t.m[10]), p) + t.m[11]
 			);
 		}
 
@@ -242,23 +242,23 @@ function hit.GetGLSL(binding)
 			scene_mesh mesh = scene_meshes[scene_hit_row(instance, triangle)];
 			scene_tlas_instance t = scene_tlas_instances[instance];
 			SceneVertexData vertices = SceneVertexData(mesh.vertex_address);
-			vec3 p0 = scene_hit_world(t, vertices, scene_mesh_index(mesh, triangle * 3u));
-			vec3 p1 = scene_hit_world(t, vertices, scene_mesh_index(mesh, triangle * 3u + 1u));
-			vec3 p2 = scene_hit_world(t, vertices, scene_mesh_index(mesh, triangle * 3u + 2u));
+			float3 p0 = scene_hit_world(t, vertices, scene_mesh_index(mesh, triangle * 3u));
+			float3 p1 = scene_hit_world(t, vertices, scene_mesh_index(mesh, triangle * 3u + 1u));
+			float3 p2 = scene_hit_world(t, vertices, scene_mesh_index(mesh, triangle * 3u + 2u));
 			scene_triangle tri;
 			tri.v0 = p0;
 			tri.e1 = p1 - p0;
 			tri.e2 = p2 - p0;
 			tri.normal = normalize(cross(tri.e1, tri.e2));
-			tri.emissive = vec3(0.0);
+			tri.emissive = float3(0.0);
 			tri.material = data.material_row;
 			return tri;
 		}
 
-		float scene_hit_texture_lod(scene_triangle tri, scene_uv uv, ivec2 size, float width) {
+		float scene_hit_texture_lod(scene_triangle tri, scene_uv uv, int2 size, float width) {
 			float area = 0.5 * length(cross(tri.e1, tri.e2));
-			vec2 d1 = uv.uv1 - uv.uv0;
-			vec2 d2 = uv.uv2 - uv.uv0;
+			float2 d1 = uv.uv1 - uv.uv0;
+			float2 d2 = uv.uv2 - uv.uv0;
 			float uv_area = 0.5 * abs(d1.x * d2.y - d1.y * d2.x);
 			float texels = uv_area * float(size.x) * float(size.y);
 
@@ -279,49 +279,49 @@ function hit.GetGLSL(binding)
 			uv.uv1 = scene_vertex_uv(vertices, b);
 			uv.uv2 = scene_vertex_uv(vertices, c);
 			SceneVertexData extras = SceneVertexData(mesh.extras_address);
-			uv.blend = vec3(scene_vertex_texture_blend(extras, a), scene_vertex_texture_blend(extras, b), scene_vertex_texture_blend(extras, c));
+			uv.blend = float3(scene_vertex_texture_blend(extras, a), scene_vertex_texture_blend(extras, b), scene_vertex_texture_blend(extras, c));
 			return uv;
 		}
 
-		vec3 scene_hit_smooth_normal(uint instance, uint primitive, vec2 barycentrics) {
+		float3 scene_hit_smooth_normal(uint instance, uint primitive, float2 barycentrics) {
 			uint triangle = primitive;
 			scene_mesh mesh = scene_meshes[scene_hit_row(instance, triangle)];
 			SceneVertexData vertices = SceneVertexData(mesh.vertex_address);
 			uint a = scene_mesh_index(mesh, triangle * 3u);
 			uint b = scene_mesh_index(mesh, triangle * 3u + 1u);
 			uint c = scene_mesh_index(mesh, triangle * 3u + 2u);
-			vec3 n0 = scene_vertex_normal(vertices, a);
-			vec3 n1 = scene_vertex_normal(vertices, b);
-			vec3 n2 = scene_vertex_normal(vertices, c);
-			vec3 local_normal = n0 * (1.0 - barycentrics.x - barycentrics.y) + n1 * barycentrics.x + n2 * barycentrics.y;
+			float3 n0 = scene_vertex_normal(vertices, a);
+			float3 n1 = scene_vertex_normal(vertices, b);
+			float3 n2 = scene_vertex_normal(vertices, c);
+			float3 local_normal = n0 * (1.0 - barycentrics.x - barycentrics.y) + n1 * barycentrics.x + n2 * barycentrics.y;
 
 			if (dot(local_normal, local_normal) < 1e-8) return -scene_hit_tri(instance, primitive).normal;
 
 			scene_tlas_instance t = scene_tlas_instances[instance];
-			return normalize(vec3(
-				dot(vec3(t.m[0], t.m[1], t.m[2]), local_normal),
-				dot(vec3(t.m[4], t.m[5], t.m[6]), local_normal),
-				dot(vec3(t.m[8], t.m[9], t.m[10]), local_normal)
+			return normalize(float3(
+				dot(float3(t.m[0], t.m[1], t.m[2]), local_normal),
+				dot(float3(t.m[4], t.m[5], t.m[6]), local_normal),
+				dot(float3(t.m[8], t.m[9], t.m[10]), local_normal)
 			));
 		}
 
-		vec4 scene_hit_smooth_tangent(uint instance, uint primitive, vec2 barycentrics) {
+		float4 scene_hit_smooth_tangent(uint instance, uint primitive, float2 barycentrics) {
 			uint triangle = primitive;
 			scene_mesh mesh = scene_meshes[scene_hit_row(instance, triangle)];
 			SceneVertexData vertices = SceneVertexData(mesh.vertex_address);
 			uint a = scene_mesh_index(mesh, triangle * 3u);
 			uint b = scene_mesh_index(mesh, triangle * 3u + 1u);
 			uint c = scene_mesh_index(mesh, triangle * 3u + 2u);
-			vec4 tangent_a = scene_vertex_tangent(vertices, a);
-			vec3 t0 = tangent_a.xyz;
-			vec3 t1 = scene_vertex_tangent(vertices, b).xyz;
-			vec3 t2 = scene_vertex_tangent(vertices, c).xyz;
-			vec3 local_tangent = t0 * (1.0 - barycentrics.x - barycentrics.y) + t1 * barycentrics.x + t2 * barycentrics.y;
+			float4 tangent_a = scene_vertex_tangent(vertices, a);
+			float3 t0 = tangent_a.xyz;
+			float3 t1 = scene_vertex_tangent(vertices, b).xyz;
+			float3 t2 = scene_vertex_tangent(vertices, c).xyz;
+			float3 local_tangent = t0 * (1.0 - barycentrics.x - barycentrics.y) + t1 * barycentrics.x + t2 * barycentrics.y;
 			scene_tlas_instance t = scene_tlas_instances[instance];
-			return vec4(
-				dot(vec3(t.m[0], t.m[1], t.m[2]), local_tangent),
-				dot(vec3(t.m[4], t.m[5], t.m[6]), local_tangent),
-				dot(vec3(t.m[8], t.m[9], t.m[10]), local_tangent),
+			return float4(
+				dot(float3(t.m[0], t.m[1], t.m[2]), local_tangent),
+				dot(float3(t.m[4], t.m[5], t.m[6]), local_tangent),
+				dot(float3(t.m[8], t.m[9], t.m[10]), local_tangent),
 				tangent_a.w < 0.0 ? -1.0 : 1.0
 			);
 		}
@@ -344,16 +344,16 @@ function hit.GetTraceGLSL(tlas_name, skip_mask)
 		""
 	return [[
 		struct scene_trace_hit {
-			vec3 position;
-			vec3 normal;
-			vec3 emissive;
+			float3 position;
+			float3 normal;
+			float3 emissive;
 			float distance;
 			uint instance;
 			uint primitive;
 			bool front_face;
 		};
 
-		bool scene_trace(vec3 origin, vec3 dir, float t_min, float t_max, out scene_trace_hit hit) {
+		bool scene_trace(float3 origin, float3 dir, float t_min, float t_max, out scene_trace_hit hit) {
 			float start = t_min;
 
 			for (int attempt = 0; attempt < 8; attempt++) {
@@ -402,7 +402,7 @@ function hit.GetOccludedGLSL(tlas_name, skip_mask)
 		"gl_RayFlagsOpaqueEXT" or
 		"gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT"
 	return [[
-		bool scene_occluded(vec3 origin, vec3 dir, float t_min, float t_max) {
+		bool scene_occluded(float3 origin, float3 dir, float t_min, float t_max) {
 			float start = t_min;
 
 			for (int attempt = 0; attempt < 8; attempt++) {
@@ -425,16 +425,16 @@ end
 function hit.GetStubTraceGLSL()
 	return [[
 		struct scene_trace_hit {
-			vec3 position;
-			vec3 normal;
-			vec3 emissive;
+			float3 position;
+			float3 normal;
+			float3 emissive;
 			float distance;
 			uint instance;
 			uint primitive;
 			bool front_face;
 		};
 
-		bool scene_trace(vec3 origin, vec3 dir, float t_min, float t_max, out scene_trace_hit hit) {
+		bool scene_trace(float3 origin, float3 dir, float t_min, float t_max, out scene_trace_hit hit) {
 			return false;
 		}
 	]] .. hit.GetStubOccludedGLSL()
@@ -442,7 +442,7 @@ end
 
 function hit.GetStubOccludedGLSL()
 	return [[
-		bool scene_occluded(vec3 origin, vec3 dir, float t_min, float t_max) {
+		bool scene_occluded(float3 origin, float3 dir, float t_min, float t_max) {
 			return false;
 		}
 	]]

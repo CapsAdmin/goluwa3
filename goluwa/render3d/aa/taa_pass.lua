@@ -61,8 +61,8 @@ local REPROJECT_GLSL = [[
 	static const float FP16_MIN = 6.10e-05;
 	static const float FP16_MAX = 65504.0;
 
-	bool is_uv_inside(vec2 uv) {
-		return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
+	bool is_uv_inside(float2 uv) {
+		return all((uv >= float2(0.0))) && all((uv <= float2(1.0)));
 	}
 
 	float min_divided_by_max(float a, float b) {
@@ -176,16 +176,16 @@ return RenderPass.RegisterPass{
 			Shader = REPROJECT_GLSL .. gbuffer_layout.GetDecodeGLSL("inputs_data") .. "\n" .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("inputs_data") .. EXPOSURE_GLSL .. screen_reconstruct.GetViewRayFromUVGLSL("inputs_data") .. screen_reconstruct.GetViewDepthGLSL("inputs_data") .. screen_reconstruct.GetViewPosGLSL("inputs_data") .. [[
 			void main() {
 				if (!pass_init()) return;
-				ivec2 size = textureSize(TEXTURE(inputs_data.depth_tex), 0);
-				ivec2 pixel = pass_pixel;
-				vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+				int2 size = textureSize(TEXTURE(inputs_data.depth_tex), 0);
+				int2 pixel = pass_pixel;
+				float2 uv = (float2(pixel) + 0.5) / float2(size);
 				float depth = texelFetch(TEXTURE(inputs_data.depth_tex), pixel, 0).r;
 				float closest_depth = 0.0;
-				ivec2 closest_pixel = pixel;
+				int2 closest_pixel = pixel;
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						ivec2 p = clamp(pixel + ivec2(x, y), ivec2(0), size - 1);
+						int2 p = clamp(pixel + int2(x, y), int2(0), size - 1);
 						float d = texelFetch(TEXTURE(inputs_data.depth_tex), p, 0).r;
 
 						if (d > closest_depth) {
@@ -195,37 +195,37 @@ return RenderPass.RegisterPass{
 					}
 				}
 
-				vec2 closest_uv = (vec2(closest_pixel) + 0.5) / vec2(size);
-				vec2 motion;
+				float2 closest_uv = (float2(closest_pixel) + 0.5) / float2(size);
+				float2 motion;
 				float expected_depth = -1.0;
 
 				if (closest_depth > 0.0 && inputs_data.velocity_tex != -1) {
 					motion = texelFetch(TEXTURE(inputs_data.velocity_tex), closest_pixel, 0).xy;
 					expected_depth = depth > 0.0 ? texelFetch(TEXTURE(inputs_data.velocity_tex), pixel, 0).z : -1.0;
 				} else {
-					vec4 world_pos = inputs_data.inv_view * vec4(get_view_pos(closest_uv, closest_depth), 1.0);
-					vec4 prev_clip = inputs_data.prev_projection * inputs_data.prev_view * vec4(world_pos.xyz, 1.0);
+					float4 world_pos = inputs_data.inv_view * float4(get_view_pos(closest_uv, closest_depth), 1.0);
+					float4 prev_clip = inputs_data.prev_projection * inputs_data.prev_view * float4(world_pos.xyz, 1.0);
 					motion = closest_uv - (prev_clip.xy / prev_clip.w * 0.5 + 0.5);
 				}
 
 				float water_distance = inputs_data.water_distance_tex != -1 ? texelFetch(TEXTURE(inputs_data.water_distance_tex), pixel, 0).r : -1.0;
 
 				if (water_distance > 0.0) {
-					vec4 water_clip = inputs_data.prev_projection * inputs_data.prev_view * vec4(inputs_data.camera_position + get_view_ray(uv) * water_distance, 1.0);
+					float4 water_clip = inputs_data.prev_projection * inputs_data.prev_view * float4(inputs_data.camera_position + get_view_ray(uv) * water_distance, 1.0);
 					motion = uv - (water_clip.xy / water_clip.w * 0.5 + 0.5);
 					expected_depth = -1.0;
 				}
 
 				float view_depth = depth > 0.0 ? get_view_depth(uv, depth) : FP16_MAX;
 				// the sky counts as all medium, but has no surface to hide: its pixels keep the dilated motion of thin geometry in front of it
-				vec2 medium = inputs_data.medium_tex != -1 && depth > 0.0 ? textureLod(TEXTURE(inputs_data.medium_tex), uv, 0.0).rg : vec2(0.0);
+				float2 medium = inputs_data.medium_tex != -1 && depth > 0.0 ? textureLod(TEXTURE(inputs_data.medium_tex), uv, 0.0).rg : float2(0.0);
 
 				// a pixel that is mostly the fog in front of its surface moves like the fog's light, from about its mean distance, not like the surface behind it: a surface hidden in fog would otherwise show its outline as the history follows it, and its depth edges reject the history of fog that is the same on both sides
 				if (medium.x > 0.0) {
-					vec4 medium_clip = inputs_data.prev_projection * inputs_data.prev_view * vec4(inputs_data.camera_position + get_view_ray(uv) * medium.y, 1.0);
-					motion = mix(motion, uv - (medium_clip.xy / medium_clip.w * 0.5 + 0.5), medium.x);
+					float4 medium_clip = inputs_data.prev_projection * inputs_data.prev_view * float4(inputs_data.camera_position + get_view_ray(uv) * medium.y, 1.0);
+					motion = lerp(motion, uv - (medium_clip.xy / medium_clip.w * 0.5 + 0.5), medium.x);
 					// parallax goes with the inverse depth, so this is the depth that moves like the mixed motion
-					view_depth = 1.0 / mix(1.0 / view_depth, 1.0 / (medium.y * -normalize(get_view_pos(uv, 0.5)).z), medium.x);
+					view_depth = 1.0 / lerp(1.0 / view_depth, 1.0 / (medium.y * -normalize(get_view_pos(uv, 0.5)).z), medium.x);
 
 					if (medium.x > 0.5) expected_depth = -1.0;
 				}
@@ -234,14 +234,14 @@ return RenderPass.RegisterPass{
 				float transparency = 0.0;
 
 				if (inputs_data.translucent_motion_tex != -1) {
-					vec4 translucent = texelFetch(TEXTURE(inputs_data.translucent_motion_tex), pixel, 0);
+					float4 translucent = texelFetch(TEXTURE(inputs_data.translucent_motion_tex), pixel, 0);
 					float coverage = min(translucent.b, 1.0);
-					float emission = dot(texelFetch(TEXTURE(inputs_data.translucent_additive_tex), pixel, 0).rgb, vec3(1.0));
+					float emission = dot(texelFetch(TEXTURE(inputs_data.translucent_additive_tex), pixel, 0).rgb, float3(1.0));
 					reactive = max(reactive, max(smoothstep(0.0, 0.02, emission), 0.6 * smoothstep(0.0, 0.2, coverage)));
 
 					if (coverage > 0.0) {
-						vec2 translucent_motion = translucent.rg / translucent.b;
-						transparency = 2.0 * min(coverage, 1.0 - coverage) * smoothstep(0.5, 2.0, length((translucent_motion - motion) * vec2(size)));
+						float2 translucent_motion = translucent.rg / translucent.b;
+						transparency = 2.0 * min(coverage, 1.0 - coverage) * smoothstep(0.5, 2.0, length((translucent_motion - motion) * float2(size)));
 
 						if (coverage > 0.5) {
 							motion = translucent_motion;
@@ -251,10 +251,10 @@ return RenderPass.RegisterPass{
 				}
 
 				float exposure = get_compress_exposure(inputs_data.pre_exposure_tex);
-				float luma = compress(max(texelFetch(TEXTURE(inputs_data.source_tex), pixel, 0).rgb, vec3(0.0)), exposure).x;
-				set_inputs(vec4(motion, expected_depth, luma));
+				float luma = compress(max(texelFetch(TEXTURE(inputs_data.source_tex), pixel, 0).rgb, float3(0.0)), exposure).x;
+				set_inputs(float4(motion, expected_depth, luma));
 				set_view_depth(min(view_depth, FP16_MAX));
-				set_translucency(vec2(reactive, transparency));
+				set_translucency(float2(reactive, transparency));
 			}
 		]],
 		},
@@ -296,11 +296,11 @@ return RenderPass.RegisterPass{
 			},
 			Shader = REPROJECT_GLSL .. [[
 			static const float LUMA_ENVELOPE_BLEND = 0.125;
-			static const ivec2 CROSS[5] = ivec2[5](ivec2(0, 0), ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
+			static const int2 CROSS[5] = int2[5](int2(0, 0), int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1));
 
-			static ivec2 size;
+			static int2 size;
 
-			float minimum_difference(float current_set[5], vec2 previous_ranges[9]) {
+			float minimum_difference(float current_set[5], float2 previous_ranges[9]) {
 				float min_diff = FP16_MAX;
 
 				for (int i = 0; i < 5; i++) {
@@ -321,50 +321,50 @@ return RenderPass.RegisterPass{
 			void main() {
 				if (!pass_init()) return;
 				size = textureSize(TEXTURE(reactivity_data.inputs_tex), 0);
-				ivec2 pixel = pass_pixel;
-				vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
-				vec4 inputs = texelFetch(TEXTURE(reactivity_data.inputs_tex), pixel, 0);
-				vec2 motion = inputs.xy;
+				int2 pixel = pass_pixel;
+				float2 uv = (float2(pixel) + 0.5) / float2(size);
+				float4 inputs = texelFetch(TEXTURE(reactivity_data.inputs_tex), pixel, 0);
+				float2 motion = inputs.xy;
 				float expected_depth = inputs.z;
-				vec2 prev_uv = uv - motion + reactivity_data.jitter_delta;
+				float2 prev_uv = uv - motion + reactivity_data.jitter_delta;
 				bool inside = reactivity_data.history_valid != 0 && is_uv_inside(prev_uv);
 				float disocclusion = 0.0;
 				float shading_difference = 0.0;
-				ivec2 reprojected_pixel = clamp(ivec2((uv - motion) * vec2(size)), ivec2(0), size - 1);
+				int2 reprojected_pixel = clamp(int2((uv - motion) * float2(size)), int2(0), size - 1);
 				float luma = max(inputs.w, FP16_MIN);
-				vec2 luma_envelope = vec2(luma);
+				float2 luma_envelope = float2(luma);
 
 				if (inside) {
-					ivec2 prev_base = ivec2(floor(prev_uv * vec2(size)));
+					int2 prev_base = int2(floor(prev_uv * float2(size)));
 					float relative_motion = 0.0;
 					float current_set[5];
-					vec2 previous_ranges[9];
+					float2 previous_ranges[9];
 
 					for (int y = -1; y <= 1; y++) {
 						for (int x = -1; x <= 1; x++) {
-							ivec2 p = clamp(prev_base + ivec2(x, y), ivec2(0), size - 1);
-							vec4 previous = texelFetch(TEXTURE(reactivity_data.prev_inputs_tex), p, 0);
-							relative_motion = max(relative_motion, length((previous.xy - motion) * vec2(size)));
-							previous_ranges[(y + 1) * 3 + x + 1] = texelFetch(TEXTURE(reactivity_data.prev_luma_envelope_tex), clamp(reprojected_pixel + ivec2(x, y), ivec2(0), size - 1), 0).rg;
+							int2 p = clamp(prev_base + int2(x, y), int2(0), size - 1);
+							float4 previous = texelFetch(TEXTURE(reactivity_data.prev_inputs_tex), p, 0);
+							relative_motion = max(relative_motion, length((previous.xy - motion) * float2(size)));
+							previous_ranges[(y + 1) * 3 + x + 1] = texelFetch(TEXTURE(reactivity_data.prev_luma_envelope_tex), clamp(reprojected_pixel + int2(x, y), int2(0), size - 1), 0).rg;
 						}
 					}
 
 					if (expected_depth > 0.0) {
-						vec4 previous_depth = textureGather(TEXTURE(reactivity_data.prev_view_depth_tex), prev_uv, 0);
+						float4 previous_depth = textureGather(TEXTURE(reactivity_data.prev_view_depth_tex), prev_uv, 0);
 						disocclusion = smoothstep(0.02, 0.1, (expected_depth - max(max(previous_depth.x, previous_depth.y), max(previous_depth.z, previous_depth.w))) / expected_depth) * smoothstep(0.25, 1.0, relative_motion);
 					}
 
 					for (int i = 0; i < 5; i++) {
-						current_set[i] = max(texelFetch(TEXTURE(reactivity_data.inputs_tex), clamp(pixel + CROSS[i], ivec2(0), size - 1), 0).w, FP16_MIN);
+						current_set[i] = max(texelFetch(TEXTURE(reactivity_data.inputs_tex), clamp(pixel + CROSS[i], int2(0), size - 1), 0).w, FP16_MIN);
 					}
 
 					shading_difference = minimum_difference(current_set, previous_ranges);
-					vec2 previous_envelope = previous_ranges[4];
-					luma_envelope = disocclusion > 0.5 ? luma_envelope : vec2(min(luma, mix(previous_envelope.x, luma, LUMA_ENVELOPE_BLEND)), max(luma, mix(previous_envelope.y, luma, LUMA_ENVELOPE_BLEND)));
+					float2 previous_envelope = previous_ranges[4];
+					luma_envelope = disocclusion > 0.5 ? luma_envelope : float2(min(luma, lerp(previous_envelope.x, luma, LUMA_ENVELOPE_BLEND)), max(luma, lerp(previous_envelope.y, luma, LUMA_ENVELOPE_BLEND)));
 				}
 
-				float velocity_4k = length(motion * vec2(3840.0, 2160.0));
-				float reprojected_velocity_4k = length(texelFetch(TEXTURE(reactivity_data.inputs_tex), reprojected_pixel, 0).xy * vec2(3840.0, 2160.0));
+				float velocity_4k = length(motion * float2(3840.0, 2160.0));
+				float reprojected_velocity_4k = length(texelFetch(TEXTURE(reactivity_data.inputs_tex), reprojected_pixel, 0).xy * float2(3840.0, 2160.0));
 				float divergence = velocity_4k > 0.0 ?
 					(1.0 - clamp(reprojected_velocity_4k / velocity_4k, 0.0, 1.0)) *
 					min_divided_by_max(texelFetch(TEXTURE(reactivity_data.view_depth_tex), reprojected_pixel, 0).r, texelFetch(TEXTURE(reactivity_data.view_depth_tex), pixel, 0).r) *
@@ -374,12 +374,12 @@ return RenderPass.RegisterPass{
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						reactive_input = max(reactive_input, texelFetch(TEXTURE(reactivity_data.translucency_tex), clamp(pixel + ivec2(x, y), ivec2(0), size - 1), 0).r);
+						reactive_input = max(reactive_input, texelFetch(TEXTURE(reactivity_data.translucency_tex), clamp(pixel + int2(x, y), int2(0), size - 1), 0).r);
 					}
 				}
 
 				float transparency = texelFetch(TEXTURE(reactivity_data.translucency_tex), pixel, 0).g;
-				set_masks(vec4(max(divergence, transparency), disocclusion, shading_difference, reactive_input));
+				set_masks(float4(max(divergence, transparency), disocclusion, shading_difference, reactive_input));
 				set_luma_envelope(luma_envelope);
 			}
 		]],
@@ -419,23 +419,23 @@ return RenderPass.RegisterPass{
 			Shader = REPROJECT_GLSL .. [[
 			void main() {
 				if (!pass_init()) return;
-				ivec2 size = textureSize(TEXTURE(shading_data.masks_tex), 0);
-				ivec2 pixel = pass_pixel;
-				vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
-				vec4 masks = texelFetch(TEXTURE(shading_data.masks_tex), pixel, 0);
+				int2 size = textureSize(TEXTURE(shading_data.masks_tex), 0);
+				int2 pixel = pass_pixel;
+				float2 uv = (float2(pixel) + 0.5) / float2(size);
+				float4 masks = texelFetch(TEXTURE(shading_data.masks_tex), pixel, 0);
 				float reactive = clamp(masks.x, 0.0, 1.0);
 				float disocclusion = clamp(masks.y, 0.0, 1.0);
 				float shading_change = 0.0;
 
 				for (int level = 0; level < 3; level++) {
 					int block = 1 << level;
-					ivec2 base = (pixel / block) * block;
+					int2 base = (pixel / block) * block;
 					float difference = 0.0;
 					float sign_sum = 0.0;
 
 					for (int y = 0; y < block; y++) {
 						for (int x = 0; x < block; x++) {
-							float d = texelFetch(TEXTURE(shading_data.masks_tex), min(base + ivec2(x, y), size - 1), 0).z;
+							float d = texelFetch(TEXTURE(shading_data.masks_tex), min(base + int2(x, y), size - 1), 0).z;
 							difference += d;
 							sign_sum += d != 0.0 ? sign(d) : 0.0;
 						}
@@ -447,13 +447,13 @@ return RenderPass.RegisterPass{
 				}
 
 				shading_change = clamp(max(shading_change, masks.w), 0.0, 1.0);
-				vec4 inputs = texelFetch(TEXTURE(shading_data.inputs_tex), pixel, 0);
-				vec2 prev_uv = uv - inputs.xy + shading_data.jitter_delta;
-				vec4 luma_history = vec4(0.0);
+				float4 inputs = texelFetch(TEXTURE(shading_data.inputs_tex), pixel, 0);
+				float2 prev_uv = uv - inputs.xy + shading_data.jitter_delta;
+				float4 luma_history = float4(0.0);
 				float instability = 0.0;
 
-				vec2 prev_motion = texelFetch(TEXTURE(shading_data.prev_inputs_tex), clamp(ivec2(prev_uv * vec2(size)), ivec2(0), size - 1), 0).xy;
-				bool same_motion = length((prev_motion - inputs.xy) * vec2(3840.0, 2160.0)) < 2.0;
+				float2 prev_motion = texelFetch(TEXTURE(shading_data.prev_inputs_tex), clamp(int2(prev_uv * float2(size)), int2(0), size - 1), 0).xy;
+				bool same_motion = length((prev_motion - inputs.xy) * float2(3840.0, 2160.0)) < 2.0;
 
 				if (shading_data.history_valid != 0 && is_uv_inside(prev_uv) && disocclusion < 0.1 && shading_change < 0.1 && same_motion) {
 					luma_history = textureLod(TEXTURE(shading_data.prev_luma_history_tex), prev_uv, 0.0);
@@ -470,12 +470,12 @@ return RenderPass.RegisterPass{
 						instability = float(max_similarity > similarity0);
 					}
 
-					luma_history = vec4(luma, luma_history.xyz);
+					luma_history = float4(luma, luma_history.xyz);
 					instability *= float(luma_history.w != 0.0);
-					instability *= (1.0 - clamp(length(inputs.xy * vec2(3840.0, 2160.0)) / 20.0, 0.0, 1.0)) * (1.0 - disocclusion) * (1.0 - reactive) * (1.0 - shading_change);
+					instability *= (1.0 - clamp(length(inputs.xy * float2(3840.0, 2160.0)) / 20.0, 0.0, 1.0)) * (1.0 - disocclusion) * (1.0 - reactive) * (1.0 - shading_change);
 				}
 
-				set_reactivity(vec4(reactive, disocclusion, shading_change, instability));
+				set_reactivity(float4(reactive, disocclusion, shading_change, instability));
 				set_luma_history(luma_history);
 			}
 		]],
@@ -551,16 +551,16 @@ return RenderPass.RegisterPass{
 			static const float LOCK_MAX = 2.0;
 			static const float ENVELOPE_BLEND = 0.125;
 
-			static ivec2 input_size;
+			static int2 input_size;
 			static float exposure;
 
-			float load_luma(ivec2 p) {
-				return compress(max(texelFetch(TEXTURE(taa_data.source_tex), clamp(p, ivec2(0), input_size - 1), 0).rgb, vec3(0.0)), exposure).x;
+			float load_luma(int2 p) {
+				return compress(max(texelFetch(TEXTURE(taa_data.source_tex), clamp(p, int2(0), input_size - 1), 0).rgb, float3(0.0)), exposure).x;
 			}
 
-			float thin_feature_confidence(ivec2 p) {
+			float thin_feature_confidence(int2 p) {
 				float samples[9];
-				const ivec2 offsets[9] = ivec2[9](ivec2(0, 0), ivec2(-1, -1), ivec2(0, -1), ivec2(1, -1), ivec2(-1, 0), ivec2(1, 0), ivec2(-1, 1), ivec2(0, 1), ivec2(1, 1));
+				const int2 offsets[9] = int2[9](int2(0, 0), int2(-1, -1), int2(0, -1), int2(1, -1), int2(-1, 0), int2(1, 0), int2(-1, 1), int2(0, 1), int2(1, 1));
 				float luma_min = 3.402823466e+38;
 				float luma_max = 1.175494351e-38;
 
@@ -601,100 +601,100 @@ return RenderPass.RegisterPass{
 				return ((25.0 / 16.0) * a * a - (25.0 / 16.0 - 1.0)) * (b * b);
 			}
 
-			vec2 clamp_uv(vec2 uv, vec2 size) {
-				return clamp(uv, vec2(0.5) / size, vec2(1.0) - vec2(0.5) / size);
+			float2 clamp_uv(float2 uv, float2 size) {
+				return clamp(uv, float2(0.5) / size, float2(1.0) - float2(0.5) / size);
 			}
 
-			vec3 fetch_history(int history_tex, vec2 uv, float history_scale, bool compressed) {
-				vec3 c = textureLod(TEXTURE(history_tex), uv, 0.0).rgb * history_scale;
+			float3 fetch_history(int history_tex, float2 uv, float history_scale, bool compressed) {
+				float3 c = textureLod(TEXTURE(history_tex), uv, 0.0).rgb * history_scale;
 				return compressed ? compress(c, exposure) : c;
 			}
 
-			vec3 sample_history(int history_tex, vec2 uv, vec2 size, float history_scale, bool compressed) {
-				vec2 position = uv * size;
-				vec2 center = floor(position - 0.5) + 0.5;
-				vec2 f = position - center;
-				vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-				vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-				vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-				vec2 w3 = f * f * (-0.5 + 0.5 * f);
-				vec2 w12 = w1 + w2;
-				vec2 tc0 = clamp_uv((center - 1.0) / size, size);
-				vec2 tc3 = clamp_uv((center + 2.0) / size, size);
-				vec2 tc12 = clamp_uv((center + w2 / w12) / size, size);
-				vec3 tap_top = fetch_history(history_tex, vec2(tc12.x, tc0.y), history_scale, compressed);
-				vec3 tap_left = fetch_history(history_tex, vec2(tc0.x, tc12.y), history_scale, compressed);
-				vec3 tap_middle = fetch_history(history_tex, vec2(tc12.x, tc12.y), history_scale, compressed);
-				vec3 tap_right = fetch_history(history_tex, vec2(tc3.x, tc12.y), history_scale, compressed);
-				vec3 tap_bottom = fetch_history(history_tex, vec2(tc12.x, tc3.y), history_scale, compressed);
-				vec4 result =
-					vec4(tap_top, 1.0) * (w12.x * w0.y) +
-					vec4(tap_left, 1.0) * (w0.x * w12.y) +
-					vec4(tap_middle, 1.0) * (w12.x * w12.y) +
-					vec4(tap_right, 1.0) * (w3.x * w12.y) +
-					vec4(tap_bottom, 1.0) * (w12.x * w3.y);
-				vec3 history = result.rgb / result.a;
+			float3 sample_history(int history_tex, float2 uv, float2 size, float history_scale, bool compressed) {
+				float2 position = uv * size;
+				float2 center = floor(position - 0.5) + 0.5;
+				float2 f = position - center;
+				float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+				float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+				float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+				float2 w3 = f * f * (-0.5 + 0.5 * f);
+				float2 w12 = w1 + w2;
+				float2 tc0 = clamp_uv((center - 1.0) / size, size);
+				float2 tc3 = clamp_uv((center + 2.0) / size, size);
+				float2 tc12 = clamp_uv((center + w2 / w12) / size, size);
+				float3 tap_top = fetch_history(history_tex, float2(tc12.x, tc0.y), history_scale, compressed);
+				float3 tap_left = fetch_history(history_tex, float2(tc0.x, tc12.y), history_scale, compressed);
+				float3 tap_middle = fetch_history(history_tex, float2(tc12.x, tc12.y), history_scale, compressed);
+				float3 tap_right = fetch_history(history_tex, float2(tc3.x, tc12.y), history_scale, compressed);
+				float3 tap_bottom = fetch_history(history_tex, float2(tc12.x, tc3.y), history_scale, compressed);
+				float4 result =
+					float4(tap_top, 1.0) * (w12.x * w0.y) +
+					float4(tap_left, 1.0) * (w0.x * w12.y) +
+					float4(tap_middle, 1.0) * (w12.x * w12.y) +
+					float4(tap_right, 1.0) * (w3.x * w12.y) +
+					float4(tap_bottom, 1.0) * (w12.x * w3.y);
+				float3 history = result.rgb / result.a;
 				return clamp(history, min(min(min(tap_top, tap_left), min(tap_middle, tap_right)), tap_bottom), max(max(max(tap_top, tap_left), max(tap_middle, tap_right)), tap_bottom));
 			}
 
 			void main() {
 				if (!pass_init()) return;
 				input_size = textureSize(TEXTURE(taa_data.source_tex), 0);
-				vec2 output_size = vec2(textureSize(TEXTURE(taa_data.history_tex), 0));
-				ivec2 pixel = pass_pixel;
-				vec2 hr_uv = (vec2(pixel) + 0.5) / output_size;
+				float2 output_size = float2(textureSize(TEXTURE(taa_data.history_tex), 0));
+				int2 pixel = pass_pixel;
+				float2 hr_uv = (float2(pixel) + 0.5) / output_size;
 				exposure = get_compress_exposure(taa_data.pre_exposure_tex);
 
-				ivec2 nucleus = clamp(ivec2(hr_uv * vec2(input_size)), ivec2(0), input_size - 1);
-				vec2 motion = texelFetch(TEXTURE(taa_data.inputs_tex), nucleus, 0).xy;
+				int2 nucleus = clamp(int2(hr_uv * float2(input_size)), int2(0), input_size - 1);
+				float2 motion = texelFetch(TEXTURE(taa_data.inputs_tex), nucleus, 0).xy;
 				float view_depth = texelFetch(TEXTURE(taa_data.view_depth_tex), nucleus, 0).r;
-				vec2 lr_uv_jittered = hr_uv + taa_data.jitter / vec2(input_size);
-				vec4 reactivity = clamp(textureLod(TEXTURE(taa_data.reactivity_tex), clamp_uv(lr_uv_jittered, vec2(input_size)), 0.0), 0.0, 1.0);
+				float2 lr_uv_jittered = hr_uv + taa_data.jitter / float2(input_size);
+				float4 reactivity = clamp(textureLod(TEXTURE(taa_data.reactivity_tex), clamp_uv(lr_uv_jittered, float2(input_size)), 0.0), 0.0, 1.0);
 				float reactive = reactivity.x;
 				float disocclusion = reactivity.y;
 				float shading_change = reactivity.z;
 				float luma_instability = reactivity.w;
 
-				vec2 reprojected_uv = hr_uv - motion;
+				float2 reprojected_uv = hr_uv - motion;
 				bool existing_sample = taa_data.history_valid != 0 && is_uv_inside(reprojected_uv);
-				float velocity_4k = length(motion * vec2(3840.0, 2160.0));
+				float velocity_4k = length(motion * float2(3840.0, 2160.0));
 
-				vec2 history_state = existing_sample ? textureLod(TEXTURE(taa_data.history_state_tex), clamp_uv(reprojected_uv, output_size), 0.0).rg : vec2(0.0);
+				float2 history_state = existing_sample ? textureLod(TEXTURE(taa_data.history_state_tex), clamp_uv(reprojected_uv, output_size), 0.0).rg : float2(0.0);
 				float accumulation = clamp(history_state.x, 0.0, 1.0);
-				accumulation = mix(accumulation, 0.0, shading_change);
-				accumulation = mix(accumulation, min(MIN_DISOCCLUSION_ACCUMULATION, accumulation), disocclusion);
+				accumulation = lerp(accumulation, 0.0, shading_change);
+				accumulation = lerp(accumulation, min(MIN_DISOCCLUSION_ACCUMULATION, accumulation), disocclusion);
 				accumulation *= float(round(accumulation * 100.0) > 1.0);
 				float stored_accumulation = clamp(accumulation + ACCUMULATION_ADDED_PER_FRAME, 0.0, 1.0);
 				bool initial_sample = accumulation == 0.0;
 
 				float relative_motion = 0.0;
-				ivec2 previous_nucleus = clamp(ivec2((reprojected_uv + taa_data.jitter_delta) * vec2(input_size)), ivec2(0), input_size - 1);
+				int2 previous_nucleus = clamp(int2((reprojected_uv + taa_data.jitter_delta) * float2(input_size)), int2(0), input_size - 1);
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						vec2 neighbour_motion = texelFetch(TEXTURE(taa_data.inputs_tex), clamp(nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).xy;
-						vec2 previous_motion = texelFetch(TEXTURE(taa_data.prev_inputs_tex), clamp(previous_nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).xy;
-						relative_motion = max(relative_motion, max(length((neighbour_motion - motion) * vec2(input_size)), length((previous_motion - motion) * vec2(input_size))));
+						float2 neighbour_motion = texelFetch(TEXTURE(taa_data.inputs_tex), clamp(nucleus + int2(x, y), int2(0), input_size - 1), 0).xy;
+						float2 previous_motion = texelFetch(TEXTURE(taa_data.prev_inputs_tex), clamp(previous_nucleus + int2(x, y), int2(0), input_size - 1), 0).xy;
+						relative_motion = max(relative_motion, max(length((neighbour_motion - motion) * float2(input_size)), length((previous_motion - motion) * float2(input_size))));
 					}
 				}
 
 				// what was around here last frame moves with the camera like points at its depths: when the camera starts moving, a surface leaving still pixels shows no motion difference in either frame's vectors
-				vec2 previous_depth_range = vec2(FP16_MAX, 0.0);
+				float2 previous_depth_range = float2(FP16_MAX, 0.0);
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						float d = texelFetch(TEXTURE(taa_data.prev_view_depth_tex), clamp(previous_nucleus + ivec2(x, y), ivec2(0), input_size - 1), 0).r;
+						float d = texelFetch(TEXTURE(taa_data.prev_view_depth_tex), clamp(previous_nucleus + int2(x, y), int2(0), input_size - 1), 0).r;
 
-						if (d < FP16_MAX) previous_depth_range = vec2(min(previous_depth_range.x, d), max(previous_depth_range.y, d));
+						if (d < FP16_MAX) previous_depth_range = float2(min(previous_depth_range.x, d), max(previous_depth_range.y, d));
 					}
 				}
 
 				if (previous_depth_range.x < FP16_MAX) {
-					vec3 view_pos = get_view_pos(hr_uv, 0.5);
+					float3 view_pos = get_view_pos(hr_uv, 0.5);
 
 					for (int i = 0; i < 2; i++) {
-						vec4 previous_clip = taa_data.prev_projection * taa_data.prev_view * (taa_data.inv_view * vec4(view_pos * (previous_depth_range[i] / -view_pos.z), 1.0));
-						relative_motion = max(relative_motion, length((hr_uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5) - motion) * vec2(input_size)));
+						float4 previous_clip = taa_data.prev_projection * taa_data.prev_view * (taa_data.inv_view * float4(view_pos * (previous_depth_range[i] / -view_pos.z), 1.0));
+						relative_motion = max(relative_motion, length((hr_uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5) - motion) * float2(input_size)));
 					}
 				}
 
@@ -703,10 +703,10 @@ return RenderPass.RegisterPass{
 				// the lock follows this pixel's motion: a thin feature moving across it has left once it drifted about half a pixel
 				lock = max(0.0, lock - (lock_decrease + 2.0 * relative_motion) * LOCK_MAX);
 				float lock_contribution = clamp(clamp(lock - LOCK_THRESHOLD, 0.0, 1.0) * (LOCK_MAX - LOCK_THRESHOLD), 0.0, 1.0);
-				vec2 lr_scale = vec2(input_size) / output_size;
-				ivec2 landing = ivec2(ceil(vec2(pixel) * lr_scale + taa_data.jitter - 0.5));
+				float2 lr_scale = float2(input_size) / output_size;
+				int2 landing = int2(ceil(float2(pixel) * lr_scale + taa_data.jitter - 0.5));
 
-				if (all(lessThan(vec2(landing) + 0.5 - taa_data.jitter, (vec2(pixel) + 1.0) * lr_scale)) && all(greaterThanEqual(landing, ivec2(0))) && all(lessThan(landing, input_size))) {
+				if (all((float2(landing) + 0.5 - taa_data.jitter < (float2(pixel) + 1.0) * lr_scale)) && all((landing >= int2(0))) && all((landing < input_size))) {
 					float new_lock = thin_feature_confidence(landing) * (1.0 - reactive);
 
 					if (new_lock > 0.01) lock = min(lock + new_lock, LOCK_MAX);
@@ -715,10 +715,10 @@ return RenderPass.RegisterPass{
 				lock = max(0.0, lock - 0.1 / taa_data.jitter_phase_count * (1.0 - lock_decrease));
 				lock *= float(is_uv_inside(hr_uv + motion));
 
-				vec3 history = vec3(0.0);
-				vec3 linear_history = vec3(0.0);
-				vec3 previous_envelope_min = vec3(FP16_MAX);
-				vec3 previous_envelope_max = vec3(-FP16_MAX);
+				float3 history = float3(0.0);
+				float3 linear_history = float3(0.0);
+				float3 previous_envelope_min = float3(FP16_MAX);
+				float3 previous_envelope_max = float3(-FP16_MAX);
 
 				if (existing_sample && !initial_sample) {
 					previous_envelope_min = textureLod(TEXTURE(taa_data.envelope_min_history_tex), clamp_uv(reprojected_uv, output_size), 0.0).rgb;
@@ -728,43 +728,43 @@ return RenderPass.RegisterPass{
 					linear_history = sample_history(taa_data.linear_history_tex, reprojected_uv, output_size, history_scale, false);
 				}
 
-				float history_weight = min(accumulation, mix(accumulation, 0.15, clamp(velocity_4k / 0.5, 0.0, 1.0)));
+				float history_weight = min(accumulation, lerp(accumulation, 0.15, clamp(velocity_4k / 0.5, 0.0, 1.0)));
 
-				vec2 src_output_pos = (vec2(pixel) + 0.5) * vec2(input_size) / output_size;
-				ivec2 src_input_pos = ivec2(floor(src_output_pos));
-				vec2 src_unjittered_pos = vec2(src_input_pos) + 0.5 - taa_data.jitter;
-				vec2 base_offset = src_unjittered_pos - src_output_pos;
-				bvec2 flip = greaterThan(src_unjittered_pos, src_output_pos);
-				ivec2 offset_tl = ivec2(flip.x ? -2 : -1, flip.y ? -2 : -1);
+				float2 src_output_pos = (float2(pixel) + 0.5) * float2(input_size) / output_size;
+				int2 src_input_pos = int2(floor(src_output_pos));
+				float2 src_unjittered_pos = float2(src_input_pos) + 0.5 - taa_data.jitter;
+				float2 base_offset = src_unjittered_pos - src_output_pos;
+				bool2 flip = (src_unjittered_pos > src_output_pos);
+				int2 offset_tl = int2(flip.x ? -2 : -1, flip.y ? -2 : -1);
 
 				float kernel_bias_max = min(1.99, output_size.x / float(input_size.x));
 				float kernel_bias_min = max(1.0, (1.0 + kernel_bias_max) * 0.3);
 				float kernel_bias_weight = min(1.0 - disocclusion * 0.5, min(1.0 - shading_change, clamp(history_weight * 5.0, 0.0, 1.0)));
-				float kernel_bias = mix(kernel_bias_min, kernel_bias_max, kernel_bias_weight);
+				float kernel_bias = lerp(kernel_bias_min, kernel_bias_max, kernel_bias_weight);
 
-				vec3 upsampled = vec3(0.0);
+				float3 upsampled = float3(0.0);
 				float upsampled_weight = 0.0;
-				vec3 box_center = vec3(0.0);
-				vec3 linear_center = vec3(0.0);
-				vec3 box_vec = vec3(0.0);
-				vec3 aabb_min = vec3(1e9);
-				vec3 aabb_max = vec3(-1e9);
+				float3 box_center = float3(0.0);
+				float3 linear_center = float3(0.0);
+				float3 box_vec = float3(0.0);
+				float3 aabb_min = float3(1e9);
+				float3 aabb_max = float3(-1e9);
 				float box_weight = 0.0;
 				float farthest_view_depth = 0.0;
 
 				for (int row = 0; row < 3; row++) {
 					for (int col = 0; col < 3; col++) {
-						ivec2 col_row = ivec2(flip.x ? 3 - col : col, flip.y ? 3 - row : row);
-						vec2 sample_offset = base_offset + vec2(offset_tl + col_row);
-						ivec2 sample_pos = src_input_pos + offset_tl + col_row;
-						ivec2 clamped_pos = clamp(sample_pos, ivec2(0), input_size - 1);
-						float on_screen = float(all(greaterThanEqual(sample_pos, ivec2(0))) && all(lessThan(sample_pos, input_size)));
-						vec3 linear = max(texelFetch(TEXTURE(taa_data.source_tex), clamped_pos, 0).rgb, vec3(0.0));
-						vec3 c = compress(linear, exposure);
+						int2 col_row = int2(flip.x ? 3 - col : col, flip.y ? 3 - row : row);
+						float2 sample_offset = base_offset + float2(offset_tl + col_row);
+						int2 sample_pos = src_input_pos + offset_tl + col_row;
+						int2 clamped_pos = clamp(sample_pos, int2(0), input_size - 1);
+						float on_screen = float(all((sample_pos >= int2(0))) && all((sample_pos < input_size)));
+						float3 linear = max(texelFetch(TEXTURE(taa_data.source_tex), clamped_pos, 0).rgb, float3(0.0));
+						float3 c = compress(linear, exposure);
 						farthest_view_depth = max(farthest_view_depth, texelFetch(TEXTURE(taa_data.view_depth_tex), clamped_pos, 0).r);
 
 						if (!initial_sample) {
-							vec2 biased = sample_offset * kernel_bias;
+							float2 biased = sample_offset * kernel_bias;
 							float w = on_screen * lanczos2_approx_sq(dot(biased, biased));
 							upsampled += c * w;
 							upsampled_weight += w;
@@ -807,42 +807,42 @@ return RenderPass.RegisterPass{
 						max(1.0 - accumulation, max(sqrt(reactive), shading_change))
 					)
 				);
-				vec3 scaled_box_vec = box_vec * vec3(1.7, 1.0, 1.0) * mix(3.0, 1.0, box_t);
+				float3 scaled_box_vec = box_vec * float3(1.7, 1.0, 1.0) * lerp(3.0, 1.0, box_t);
 				float envelope_reset = max(max(ENVELOPE_BLEND, smoothstep(0.25, 1.0, relative_motion)), max(disocclusion, max(shading_change, reactive)));
 
 				// light from a moving light (a highlight sliding over a still surface) has no motion vectors: the envelope would keep each frame's highlight
 				if (taa_data.light_change_tex != -1) {
-					ivec2 change_size = textureSize(TEXTURE(taa_data.light_change_tex), 0);
+					int2 change_size = textureSize(TEXTURE(taa_data.light_change_tex), 0);
 
-					if ((int(texelFetch(TEXTURE(taa_data.light_change_tex), clamp(ivec2(hr_uv * vec2(change_size)), ivec2(0), change_size - 1), 0).w + 0.5) & 64) != 0) envelope_reset = 1.0;
+					if ((int(texelFetch(TEXTURE(taa_data.light_change_tex), clamp(int2(hr_uv * float2(change_size)), int2(0), change_size - 1), 0).w + 0.5) & 64) != 0) envelope_reset = 1.0;
 				}
 				bool has_sample = upsampled_weight > 0.0;
-				vec3 envelope_min = has_sample ? min(upsampled, mix(previous_envelope_min, upsampled, envelope_reset)) : envelope_reset > 0.5 ? vec3(FP16_MAX) : previous_envelope_min;
-				vec3 envelope_max = has_sample ? max(upsampled, mix(previous_envelope_max, upsampled, envelope_reset)) : envelope_reset > 0.5 ? vec3(-FP16_MAX) : previous_envelope_max;
-				vec3 box_low = min(max(box_center - scaled_box_vec, aabb_min), envelope_min);
-				vec3 box_high = max(min(box_center + scaled_box_vec, aabb_max), envelope_max);
-				vec3 history_offset = history - box_center;
+				float3 envelope_min = has_sample ? min(upsampled, lerp(previous_envelope_min, upsampled, envelope_reset)) : envelope_reset > 0.5 ? float3(FP16_MAX) : previous_envelope_min;
+				float3 envelope_max = has_sample ? max(upsampled, lerp(previous_envelope_max, upsampled, envelope_reset)) : envelope_reset > 0.5 ? float3(-FP16_MAX) : previous_envelope_max;
+				float3 box_low = min(max(box_center - scaled_box_vec, aabb_min), envelope_min);
+				float3 box_high = max(min(box_center + scaled_box_vec, aabb_max), envelope_max);
+				float3 history_offset = history - box_center;
 				// clip toward the neighbourhood mean with each side's own reach: centring on the middle of the bounds pulls history of either side of an edge toward a mix of both
-				vec3 reach = max(mix(box_center - box_low, box_high - box_center, step(0.0, history_offset)), vec3(1.193e-7));
+				float3 reach = max(lerp(box_center - box_low, box_high - box_center, step(0.0, history_offset)), float3(1.193e-7));
 				float outside = length(history_offset / reach);
 
 				if (outside > 1.0) {
-					vec3 clamped = box_center + history_offset / outside;
+					float3 clamped = box_center + history_offset / outside;
 					float kept = clamp(max(luma_instability, lock_contribution) * accumulation * (1.0 - disocclusion), 0.0, 1.0);
-					history = mix(clamped, history, kept);
-					linear_blend = mix(linear_blend, 1.0, (1.0 - kept) * (1.0 - 1.0 / outside));
+					history = lerp(clamped, history, kept);
+					linear_blend = lerp(linear_blend, 1.0, (1.0 - kept) * (1.0 - 1.0 / outside));
 				}
 
 				history_weight *= float(history_weight > FP16_MIN);
 				history_weight = max(FP16_MIN, history_weight + upsampled_weight);
-				vec3 result = mix(history, upsampled, clamp(upsampled_weight / history_weight, 0.0, 1.0));
+				float3 result = lerp(history, upsampled, clamp(upsampled_weight / history_weight, 0.0, 1.0));
 				result.x = min(result.x, FP16_MAX * exposure / (1.0 + FP16_MAX * exposure));
-				set_color(vec4(decompress(result, exposure), view_depth));
-				set_history_state(vec2(stored_accumulation, lock));
-				set_linear_color(vec4(min(mix(linear_history, linear_center, linear_blend), vec3(FP16_MAX)), 1.0));
+				set_color(float4(decompress(result, exposure), view_depth));
+				set_history_state(float2(stored_accumulation, lock));
+				set_linear_color(float4(min(lerp(linear_history, linear_center, linear_blend), float3(FP16_MAX)), 1.0));
 				// a reset frame's sample still blends in the surface that just left, so the envelope restarts from the next frame
-				set_envelope_min(vec4(envelope_reset > 0.5 ? vec3(FP16_MAX) : envelope_min, 0.0));
-				set_envelope_max(vec4(envelope_reset > 0.5 ? vec3(-FP16_MAX) : envelope_max, 0.0));
+				set_envelope_min(float4(envelope_reset > 0.5 ? float3(FP16_MAX) : envelope_min, 0.0));
+				set_envelope_max(float4(envelope_reset > 0.5 ? float3(-FP16_MAX) : envelope_max, 0.0));
 			}
 		]],
 		},

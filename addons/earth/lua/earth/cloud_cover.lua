@@ -247,19 +247,19 @@ local SHADER = [=[
 
 	void main() {
 		int texels = int(params[16]);
-		ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+		int2 pixel = int2(gl_GlobalInvocationID.xy);
 
 		if (pixel.x >= texels || pixel.y >= texels) return;
 
 		float size = params[11];
-		vec2 world = (vec2(pixel) + 0.5) / float(texels) * size - size * 0.5;
+		float2 world = (float2(pixel) + 0.5) / float(texels) * size - size * 0.5;
 		float radius = params[10];
 		float e = world.x / radius;
 		float n = -world.y / radius;
 		float u = sqrt(max(1.0 - e * e - n * n, 0.0));
-		vec3 v = e * vec3(params[0], params[1], params[2]) + n * vec3(params[3], params[4], params[5]) + u * vec3(params[6], params[7], params[8]);
+		float3 v = e * float3(params[0], params[1], params[2]) + n * float3(params[3], params[4], params[5]) + u * float3(params[6], params[7], params[8]);
 		float lat = degrees(asin(clamp(v.z, -1.0, 1.0)));
-		float lon = degrees(atan(v.y, v.x));
+		float lon = degrees(atan2(v.y, v.x));
 		lon = params[9] + mod(lon - params[9] + 180.0, 360.0) - 180.0;
 		float step = params[14];
 		int side = int(params[15]);
@@ -267,7 +267,7 @@ local SHADER = [=[
 		float gx = (mod(lon - params[13] + 180.0, 360.0) - 180.0) / step;
 		int iy = int(floor(gy));
 		int ix = int(floor(gx));
-		vec3 value = vec3(0.0);
+		float3 value = float3(0.0);
 
 		for (int j = 0; j < 4; j++) {
 			int row = clamp(iy + j - 1, 0, side - 1) * side;
@@ -275,11 +275,11 @@ local SHADER = [=[
 
 			for (int i = 0; i < 4; i++) {
 				int at = ]=] .. PARAMS .. [=[ + row + clamp(ix + i - 1, 0, side - 1);
-				value += wy * cloud_cover_bspline(gx - float(ix), i) * vec3(params[at], params[at + side * side], params[at + 2 * side * side]);
+				value += wy * cloud_cover_bspline(gx - float(ix), i) * float3(params[at], params[at + side * side], params[at + 2 * side * side]);
 			}
 		}
 
-		imageStore(out_map, pixel, vec4(clamp(value, 0.0, 1.0), 1.0));
+		imageStore(out_map, pixel, float4(clamp(value, 0.0, 1.0), 1.0));
 	}
 ]=]
 local pipeline

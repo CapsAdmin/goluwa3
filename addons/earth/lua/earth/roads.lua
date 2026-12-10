@@ -35,10 +35,10 @@ float road_line(float u, float center, float width) {
 }
 
 float road_dash(float v) {
-	return 1.0 - smoothstep(0.25 - texel * 2.0, 0.25, fract(v * 2.0));
+	return 1.0 - smoothstep(0.25 - texel * 2.0, 0.25, frac(v * 2.0));
 }
 
-float road_paint(vec2 uv) {
+float road_paint(float2 uv) {
 	float paint = 0.0;
 #if ROAD_STYLE >= 2
 	paint = max(paint, road_line(uv.x, 0.5, ROAD_STYLE == 4 ? 0.012 : 0.02) * (ROAD_STYLE == 4 ? 1.0 : road_dash(uv.y)));
@@ -51,15 +51,15 @@ float road_paint(vec2 uv) {
 	paint = max(paint, road_line(uv.x, 0.27, 0.008) * road_dash(uv.y));
 	paint = max(paint, road_line(uv.x, 0.73, 0.008) * road_dash(uv.y));
 #endif
-	return paint * (0.75 + 0.25 * smoothstep(-0.2, 0.3, tile_fbm(uv, vec2(12.0), 4, 0.5)));
+	return paint * (0.75 + 0.25 * smoothstep(-0.2, 0.3, tile_fbm(uv, float2(12.0), 4, 0.5)));
 }
 
-float road_grain(vec2 uv) {
-	return tile_fbm(uv, vec2(256.0), 3, 0.5);
+float road_grain(float2 uv) {
+	return tile_fbm(uv, float2(256.0), 3, 0.5);
 }
 ]=]
 local HEIGHT = [=[
-float layer_height(vec2 uv) {
+float layer_height(float2 uv) {
 	return 0.5 + road_grain(uv) * 0.3 + road_paint(uv) * 0.15;
 }
 ]=]
@@ -68,10 +68,10 @@ float layer_height(vec2 uv) {
 local ALBEDO = [=[
 	float grain = road_grain(uv);
 #if ROAD_STYLE == 1
-	return vec4(vec3(0.92 + grain * 0.12) * (0.95 + 0.1 * tile_fbm(uv, vec2(6.0), 3, 0.5)), 1.0);
+	return float4(float3(0.92 + grain * 0.12) * (0.95 + 0.1 * tile_fbm(uv, float2(6.0), 3, 0.5)), 1.0);
 #else
-	vec3 asphalt = vec3(0.07, 0.07, 0.068) * (0.9 + grain * 0.25) * (0.95 + 0.1 * tile_fbm(uv, vec2(6.0), 3, 0.5));
-	return vec4(mix(asphalt, vec3(0.72, 0.72, 0.68), road_paint(uv)), 1.0);
+	float3 asphalt = float3(0.07, 0.07, 0.068) * (0.9 + grain * 0.25) * (0.95 + 0.1 * tile_fbm(uv, float2(6.0), 3, 0.5));
+	return float4(lerp(asphalt, float3(0.72, 0.72, 0.68), road_paint(uv)), 1.0);
 #endif
 ]=]
 local materials

@@ -74,17 +74,17 @@ return RenderPass.RegisterPass{
 			Shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. "#define SCENE_HIT_SKY_RAYS 1\n#define SCENE_HIT_EMISSION false\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("debug_data") .. atmosphere.GetGLSLDefines("debug_data", "debug_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("debug_data") .. scene_emitters.GetGLSL() .. [[
 			void main() {
 				if (!pass_init()) return;
-				vec2 ndc = in_uv * 2.0 - 1.0;
-				vec4 target = debug_data.inv_projection * vec4(ndc, 0.0, 1.0);
-				vec3 dir = normalize(mat3(debug_data.inv_view) * (target.xyz / -target.z));
-				vec3 origin = debug_data.camera_position.xyz;
+				float2 ndc = in_uv * 2.0 - 1.0;
+				float4 target = debug_data.inv_projection * float4(ndc, 0.0, 1.0);
+				float3 dir = normalize(mat3(debug_data.inv_view) * (target.xyz / -target.z));
+				float3 origin = debug_data.camera_position.xyz;
 				float t;
 				uint instance;
 				uint primitive;
-				vec2 barycentrics;
+				float2 barycentrics;
 
 				if (!scene_hits_ready() || !trace_scene_interval(origin, dir, 0.0, 100000.0, t, instance, primitive, barycentrics)) {
-					set_color(vec4(0.0, 0.0, 0.0, 1.0));
+					set_color(float4(0.0, 0.0, 0.0, 1.0));
 					return;
 				}
 
@@ -93,25 +93,25 @@ return RenderPass.RegisterPass{
 				float shade = 0.04 + 0.08 * abs(dot(tri.normal, dir));
 
 				if (e < 0) {
-					set_color(vec4(vec3(shade), 1.0));
+					set_color(float4(float3(shade), 1.0));
 					return;
 				}
 
 				uint leaf = emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 2u];
 				uint at = emitter_words[3] + leaf * EMITTER_NODE_WORDS;
-				vec3 color_power = vec3(uintBitsToFloat(emitter_words[at + 13u]), uintBitsToFloat(emitter_words[at + 14u]), uintBitsToFloat(emitter_words[at + 15u]));
-				vec3 shown;
+				float3 color_power = float3(asfloat(emitter_words[at + 13u]), asfloat(emitter_words[at + 14u]), asfloat(emitter_words[at + 15u]));
+				float3 shown;
 
 				if (debug_data.debug_view == ]] .. VIEWS.clusters .. [[) {
 					uint cluster = emitter_cluster(e, origin);
-					uvec3 h = pcg3d(uvec3(cluster == 0u ? uint(e) : cluster, cluster == 0u ? 7u : 3u, 0x9e37u));
-					vec3 hue = vec3(h & 0xffu) / 255.0;
+					uint3 h = pcg3d(uint3(cluster == 0u ? uint(e) : cluster, cluster == 0u ? 7u : 3u, 0x9e37u));
+					float3 hue = float3(h & 0xffu) / 255.0;
 					shown = cluster == 0u ? hue * 0.15 : hue;
 				} else {
 					shown = color_power / max(0.5 * length(cross(tri.e1, tri.e2)), 1e-12) * get_pre_exposure();
 				}
 
-				set_color(vec4(shown, 1.0));
+				set_color(float4(shown, 1.0));
 			}
 		]],
 		},

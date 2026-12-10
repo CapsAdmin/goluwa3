@@ -20,46 +20,46 @@ local DECLARATIONS = string.format(
 )
 local CUBE_GLSL = string.format(
 	[[
-	vec4 fetch_triangle(int index, int k) {
+	float4 fetch_triangle(int index, int k) {
 		int texel = index * %d + k;
-		return texelFetch(TEXTURE(backdrop.triangles), ivec2(texel %% %d, texel / %d), 0);
+		return texelFetch(TEXTURE(backdrop.triangles), int2(texel %% %d, texel / %d), 0);
 	}
 
-	vec4 sample_hit(int index, vec2 bary) {
-		vec4 p0 = fetch_triangle(index, 0);
-		vec4 uv01 = fetch_triangle(index, 3);
-		vec4 uv2 = fetch_triangle(index, 4);
-		vec2 uv = uv01.xy * (1.0 - bary.x - bary.y) + uv01.zw * bary.x + uv2.xy * bary.y;
+	float4 sample_hit(int index, float2 bary) {
+		float4 p0 = fetch_triangle(index, 0);
+		float4 uv01 = fetch_triangle(index, 3);
+		float4 uv2 = fetch_triangle(index, 4);
+		float2 uv = uv01.xy * (1.0 - bary.x - bary.y) + uv01.zw * bary.x + uv2.xy * bary.y;
 		return textureLod(TEXTURE(backdrop.textures[int(p0.w)]), uv, %.1f);
 	}
 
-	vec4 shade(vec2 _uv, vec3 c) {
+	float4 shade(float2 _uv, float3 c) {
 		// the cube is z up like the source skyboxes the atmosphere samples, unreal is the same with y mirrored
-		vec3 dir = normalize(vec3(c.x, -c.y, c.z));
+		float3 dir = normalize(float3(c.x, -c.y, c.z));
 		// the nearest opaque hit and the nearest translucent ones in front of it
 		float opaque_t = 1e30;
 		int opaque_index = -1;
-		vec2 opaque_bary = vec2(0.0);
+		float2 opaque_bary = float2(0.0);
 		float hit_t[4] = float[4](1e30, 1e30, 1e30, 1e30);
 		int hit_index[4] = int[4](-1, -1, -1, -1);
-		vec2 hit_bary[4];
+		float2 hit_bary[4];
 
 		for (int i = 0; i < backdrop.count; i++) {
-			vec3 a = fetch_triangle(i, 0).xyz;
-			vec3 e1 = fetch_triangle(i, 1).xyz - a;
-			vec3 e2 = fetch_triangle(i, 2).xyz - a;
-			vec3 p = cross(dir, e2);
+			float3 a = fetch_triangle(i, 0).xyz;
+			float3 e1 = fetch_triangle(i, 1).xyz - a;
+			float3 e2 = fetch_triangle(i, 2).xyz - a;
+			float3 p = cross(dir, e2);
 			float det = dot(e1, p);
 
 			if (abs(det) < 1e-9) continue;
 
 			float inv = 1.0 / det;
-			vec3 s = -a;
+			float3 s = -a;
 			float u = dot(s, p) * inv;
 
 			if (u < 0.0 || u > 1.0) continue;
 
-			vec3 q = cross(s, e1);
+			float3 q = cross(s, e1);
 			float v = dot(dir, q) * inv;
 
 			if (v < 0.0 || u + v > 1.0) continue;
@@ -70,12 +70,12 @@ local CUBE_GLSL = string.format(
 
 			int mode = int(fetch_triangle(i, 1).w);
 
-			if (mode == 1 && sample_hit(i, vec2(u, v)).a < fetch_triangle(i, 2).w) continue;
+			if (mode == 1 && sample_hit(i, float2(u, v)).a < fetch_triangle(i, 2).w) continue;
 
 			if (mode <= 1) {
 				opaque_t = t;
 				opaque_index = i;
-				opaque_bary = vec2(u, v);
+				opaque_bary = float2(u, v);
 				continue;
 			}
 
@@ -92,19 +92,19 @@ local CUBE_GLSL = string.format(
 
 			hit_t[slot] = t;
 			hit_index[slot] = i;
-			hit_bary[slot] = vec2(u, v);
+			hit_bary[slot] = float2(u, v);
 		}
 
-		vec3 color = opaque_index >= 0 ? sample_hit(opaque_index, opaque_bary).rgb : vec3(0.0);
+		float3 color = opaque_index >= 0 ? sample_hit(opaque_index, opaque_bary).rgb : float3(0.0);
 
 		for (int k = 3; k >= 0; k--) {
 			if (hit_index[k] < 0 || hit_t[k] >= opaque_t) continue;
 
-			vec4 texel = sample_hit(hit_index[k], hit_bary[k]);
+			float4 texel = sample_hit(hit_index[k], hit_bary[k]);
 			int mode = int(fetch_triangle(hit_index[k], 1).w);
 
 			if (mode == 2) {
-				color = mix(color, texel.rgb, texel.a);
+				color = lerp(color, texel.rgb, texel.a);
 			} else if (mode == 3) {
 				color += texel.rgb;
 			} else {
@@ -112,7 +112,7 @@ local CUBE_GLSL = string.format(
 			}
 		}
 
-		return vec4(color, 1.0);
+		return float4(color, 1.0);
 	}
 ]],
 	TEXELS_PER_TRIANGLE,

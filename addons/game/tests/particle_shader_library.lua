@@ -100,7 +100,7 @@ T.Test("a particle shader source defines the hook functions it wants and the res
 	T(glsl:find("#define visibility shader_" .. id .. "_visibility", 1, true) ~= nil)["=="](true)
 	T(glsl:find("#define Gain (e.params[0].x)", 1, true) ~= nil)["=="](true)
 	T(
-		glsl:find("#define Tilt (vec3(e.params[0].y, e.params[0].z, e.params[0].w))", 1, true) ~= nil
+		glsl:find("#define Tilt (float3(e.params[0].y, e.params[0].z, e.params[0].w))", 1, true) ~= nil
 	)["=="](true)
 	T(glsl:find("#undef Gain", 1, true) ~= nil)["=="](true)
 	T(glsl:find("#line 1 " .. id .. "\n", 1, true) ~= nil)["=="](true)
@@ -120,8 +120,18 @@ T.Test("a particle shader source defines the hook functions it wants and the res
 			) ~= nil
 	)["=="](true)
 	T(glsl:find("case " .. id .. ": shader_" .. id .. "_spawn", 1, true) == nil)["=="](true)
-	T(shader_module.ParseError("error[E30015]: undefined identifier\n --> 0:3:5\n  |\n3 | foo\n  |     ^ undefined identifier 'foo'.\n"))["=="]("error[E30015]: undefined identifier\n --> 0:3:5\n  |\n3 | foo\n  |     ^ undefined identifier 'foo'.\n")
-	T(shader_module.ParseError("error[E30015]: undefined identifier\n --> " .. id .. ":2:9\n  |\n2 | return x;\n  |        ^ undefined identifier 'x'.\n"))["=="]("test_visibility line 2: undefined identifier 'x'.")
+	T(
+		shader_module.ParseError(
+			"error[E30015]: undefined identifier\n --> 0:3:5\n  |\n3 | foo\n  |     ^ undefined identifier 'foo'.\n"
+		)
+	)["=="](
+		"error[E30015]: undefined identifier\n --> 0:3:5\n  |\n3 | foo\n  |     ^ undefined identifier 'foo'.\n"
+	)
+	T(
+		shader_module.ParseError(
+			"error[E30015]: undefined identifier\n --> " .. id .. ":2:9\n  |\n2 | return x;\n  |        ^ undefined identifier 'x'.\n"
+		)
+	)["=="]("test_visibility line 2: undefined identifier 'x'.")
 	shader_module.Remove("test_visibility")
 	shader_module.Remove("test_update")
 end)

@@ -296,63 +296,63 @@ local lens_data_block = {
 	{"traced", "int"},
 }
 local RAY_GLSL = [[
-			static const vec3 CHANNEL_WAVELENGTH = vec3(]] .. table.concat(eye_glare.CHANNEL_WAVELENGTH, ".0, ") .. [[.0);
+			static const float3 CHANNEL_WAVELENGTH = float3(]] .. table.concat(eye_glare.CHANNEL_WAVELENGTH, ".0, ") .. [[.0);
 			static const float DESIGN_WAVELENGTH = ]] .. string.format("%.1f", lens.DESIGN_WAVELENGTH) .. [[;
 			static const float BAND_HALF_WIDTH = 20.0;
 			static int surface_count;
 			static int channel;
-			static vec4 coating0;
-			static vec4 coating1;
-			static vec3 ray_p;
-			static vec3 ray_d;
-			static vec3 ray_n;
+			static float4 coating0;
+			static float4 coating1;
+			static float3 ray_p;
+			static float3 ray_d;
+			static float3 ray_n;
 			static float transmission;
 			static float clearance;
-			static vec2 stop_q;
+			static float2 stop_q;
 			static bool stop_seen;
 			static bool alive;
 			static float stop_radius;
 
-			vec4 surface_shape(int k) {
-				return texelFetch(surface_tex, ivec2(0, k - 1), 0);
+			float4 surface_shape(int k) {
+				return texelFetch(surface_tex, int2(0, k - 1), 0);
 			}
 
-			vec2 surface_decenter(int k) {
-				return texelFetch(surface_tex, ivec2(2, k - 1), 0).xy;
+			float2 surface_decenter(int k) {
+				return texelFetch(surface_tex, int2(2, k - 1), 0).xy;
 			}
 
 			float medium_index(int k) {
-				return k == 0 ? 1.0 : texelFetch(surface_tex, ivec2(1, k - 1), 0)[channel];
+				return k == 0 ? 1.0 : texelFetch(surface_tex, int2(1, k - 1), 0)[channel];
 			}
 
 			bool is_coated(int k) {
-				return texelFetch(surface_tex, ivec2(1, k - 1), 0).w > 0.5;
+				return texelFetch(surface_tex, int2(1, k - 1), 0).w > 0.5;
 			}
 
-			vec2 complex_div(vec2 a, vec2 b) {
-				return vec2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / dot(b, b);
+			float2 complex_div(float2 a, float2 b) {
+				return float2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / dot(b, b);
 			}
 
 			float stack_reflectance(float sin_air, float n_glass, float wavelength, bool p_polarized) {
 				float cos_air = sqrt(max(1.0 - sin_air * sin_air, 1e-8));
 				float eta_air = p_polarized ? 1.0 / cos_air : cos_air;
-				vec2 m11 = vec2(1.0, 0.0);
-				vec2 m12 = vec2(0.0);
-				vec2 m21 = vec2(0.0);
-				vec2 m22 = vec2(1.0, 0.0);
+				float2 m11 = float2(1.0, 0.0);
+				float2 m12 = float2(0.0);
+				float2 m21 = float2(0.0);
+				float2 m22 = float2(1.0, 0.0);
 				int layers = int(coating1.w + 0.5);
 
 				for (int l = 0; l < layers; l++) {
-					vec2 layer = l == 0 ? coating0.xy : (l == 1 ? coating0.zw : coating1.xy);
+					float2 layer = l == 0 ? coating0.xy : (l == 1 ? coating0.zw : coating1.xy);
 					float cos_layer = sqrt(max(1.0 - sin_air * sin_air / (layer.x * layer.x), 1e-8));
 					float eta = p_polarized ? layer.x / cos_layer : layer.x * cos_layer;
 					float phase = 6.2831853 * layer.y * DESIGN_WAVELENGTH / wavelength * cos_layer;
 					float c = cos(phase);
 					float s = sin(phase);
-					vec2 a11 = m11 * c + vec2(-m12.y, m12.x) * (eta * s);
-					vec2 a12 = vec2(-m11.y, m11.x) * (s / eta) + m12 * c;
-					vec2 a21 = m21 * c + vec2(-m22.y, m22.x) * (eta * s);
-					vec2 a22 = vec2(-m21.y, m21.x) * (s / eta) + m22 * c;
+					float2 a11 = m11 * c + float2(-m12.y, m12.x) * (eta * s);
+					float2 a12 = float2(-m11.y, m11.x) * (s / eta) + m12 * c;
+					float2 a21 = m21 * c + float2(-m22.y, m22.x) * (eta * s);
+					float2 a22 = float2(-m21.y, m21.x) * (s / eta) + m22 * c;
 					m11 = a11;
 					m12 = a12;
 					m21 = a21;
@@ -361,9 +361,9 @@ local RAY_GLSL = [[
 
 				float cos_glass = sqrt(max(1.0 - sin_air * sin_air / (n_glass * n_glass), 1e-8));
 				float eta_glass = p_polarized ? n_glass / cos_glass : n_glass * cos_glass;
-				vec2 b = m11 + m12 * eta_glass;
-				vec2 c = m21 + m22 * eta_glass;
-				vec2 r = complex_div(eta_air * b - c, eta_air * b + c);
+				float2 b = m11 + m12 * eta_glass;
+				float2 c = m21 + m22 * eta_glass;
+				float2 r = complex_div(eta_air * b - c, eta_air * b + c);
 				return dot(r, r);
 			}
 
@@ -396,15 +396,15 @@ local RAY_GLSL = [[
 			}
 
 			void hit_surface(int k) {
-				vec4 shape = surface_shape(k);
-				vec2 decenter = surface_decenter(k);
+				float4 shape = surface_shape(k);
+				float2 decenter = surface_decenter(k);
 
 				if (shape.x == 0.0) {
 					ray_p += (shape.y - ray_p.z) / ray_d.z * ray_d;
-					ray_n = vec3(0.0, 0.0, ray_d.z > 0.0 ? -1.0 : 1.0);
+					ray_n = float3(0.0, 0.0, ray_d.z > 0.0 ? -1.0 : 1.0);
 				} else {
-					vec3 center = vec3(decenter, shape.y + shape.x);
-					vec3 oc = ray_p - center;
+					float3 center = float3(decenter, shape.y + shape.x);
+					float3 oc = ray_p - center;
 					float b = dot(oc, ray_d);
 					float disc = b * b - (dot(oc, oc) - shape.x * shape.x);
 
@@ -462,7 +462,7 @@ local RAY_GLSL = [[
 
 				if (!alive) return;
 
-				transmission *= surface_shape(k).w > 1.5 ? texelFetch(surface_tex, ivec2(1, k - 1), 0)[channel] : interface_reflectance(k, n1, n2, -dot(ray_n, ray_d));
+				transmission *= surface_shape(k).w > 1.5 ? texelFetch(surface_tex, int2(1, k - 1), 0)[channel] : interface_reflectance(k, n1, n2, -dot(ray_n, ray_d));
 				ray_d = reflect(ray_d, ray_n);
 			}
 
@@ -504,7 +504,7 @@ local trace_glsl = [[
 	static const int TRACE_SOURCES = ]] .. lens.TRACE_SOURCES .. [[;
 	static const float TRACE_EXTENT = ]] .. string.format("%.3f", lens.TRACE_EXTENT) .. [[;
 	static const float TRACE_MIN_RADIUS = ]] .. string.format("%.3f", lens.TRACE_MIN_RADIUS) .. [[;
-	static const vec2 JITTER_SIGN = vec2(-1.0, -1.0);
+	static const float2 JITTER_SIGN = float2(-1.0, -1.0);
 
 	bool ghost_is_traced(int source, float scale, float stop_pixels, int traced, float diffraction_order) {
 		return traced != 0 && diffraction_order < 0.5 && source < TRACE_SOURCES && abs(scale) * stop_pixels >= TRACE_MIN_RADIUS;
@@ -593,19 +593,19 @@ local function fft_pass(name, columns)
 		},
 		Shader = [[
 									static const bool COLUMNS = ]] .. tostring(columns) .. [[;
-			groupshared vec2 data[]] .. eye_psf.GRID .. [[];
+			groupshared float2 data[]] .. eye_psf.GRID .. [[];
 		]] .. PSF_GLSL .. [[
 			void main() {
 				int line = int(gl_WorkGroupID.x);
 				int t = int(gl_LocalInvocationID.x);
 
 				for (int e = t; e < N; e += THREADS) {
-					ivec2 p = COLUMNS ? ivec2(line, e) : ivec2(e, line);
-					vec2 v = imageLoad(field, p).xy;
+					int2 p = COLUMNS ? int2(line, e) : int2(e, line);
+					float2 v = imageLoad(field, p).xy;
 
 					if (!COLUMNS && ((p.x + p.y) & 1) != 0) v = -v;
 
-					data[int(bitfieldReverse(uint(e)) >> (32u - LOG_N))] = v;
+					data[int(reversebits(uint(e)) >> (32u - LOG_N))] = v;
 				}
 
 				barrier();
@@ -615,7 +615,7 @@ local function fft_pass(name, columns)
 
 					for (int e = 0; e < N; e++) sum += dot(data[e], data[e]);
 
-					imageStore(row_energy, ivec2(line, 0), vec4(sum));
+					imageStore(row_energy, int2(line, 0), float4(sum));
 				}
 
 				barrier();
@@ -628,10 +628,10 @@ local function fft_pass(name, columns)
 						int i0 = ((k >> s) << (s + 1u)) + j;
 						int i1 = i0 + half_size;
 						float angle = -3.14159265358979 * float(j) / float(half_size);
-						vec2 w = vec2(cos(angle), sin(angle));
-						vec2 a = data[i0];
-						vec2 b = data[i1];
-						vec2 wb = vec2(w.x * b.x - w.y * b.y, w.x * b.y + w.y * b.x);
+						float2 w = float2(cos(angle), sin(angle));
+						float2 a = data[i0];
+						float2 b = data[i1];
+						float2 wb = float2(w.x * b.x - w.y * b.y, w.x * b.y + w.y * b.x);
 						data[i0] = a + wb;
 						data[i1] = a - wb;
 					}
@@ -640,7 +640,7 @@ local function fft_pass(name, columns)
 				}
 
 				for (int e = t; e < N; e += THREADS) {
-					imageStore(field, COLUMNS ? ivec2(line, e) : ivec2(e, line), vec4(data[e], 0.0, 0.0));
+					imageStore(field, COLUMNS ? int2(line, e) : int2(e, line), float4(data[e], 0.0, 0.0));
 				}
 			}
 		]],
@@ -685,23 +685,23 @@ lens_flare.psf_passes = {
 			},
 		},
 		Shader = [[
-												static const ivec2 SIZE = ivec2(]] .. lens.VIGNETTE_FIELDS .. [[, ]] .. lens.VIGNETTE_APERTURES .. [[);
+												static const int2 SIZE = int2(]] .. lens.VIGNETTE_FIELDS .. [[, ]] .. lens.VIGNETTE_APERTURES .. [[);
 			static const int GRID = 24;
 			static const float EXTENT = 1.6;
 		]] .. lens.GetGLSL("vignette_data") .. RAY_GLSL .. [[
 			static float slope;
 
-			void start_ray(vec2 entrance) {
-				ray_p = vec3(entrance - vec2(slope, 0.0), -1.0);
-				ray_d = normalize(vec3(slope, 0.0, 1.0));
+			void start_ray(float2 entrance) {
+				ray_p = float3(entrance - float2(slope, 0.0), -1.0);
+				ray_d = normalize(float3(slope, 0.0, 1.0));
 				transmission = 1.0;
 				clearance = 1.0;
-				stop_q = vec2(0.0);
+				stop_q = float2(0.0);
 				stop_seen = false;
 				alive = true;
 			}
 
-			bool stop_point(vec2 entrance, out vec2 point) {
+			bool stop_point(float2 entrance, out float2 point) {
 				start_ray(entrance);
 
 				for (int k = 1; k <= surface_count && alive && !stop_seen; k++) refract_at(k, medium_index(k - 1), medium_index(k));
@@ -711,7 +711,7 @@ lens_flare.psf_passes = {
 			}
 
 			void main() {
-				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(gl_GlobalInvocationID.xy);
 
 				if (pos.x >= SIZE.x || pos.y >= SIZE.y) return;
 
@@ -720,17 +720,17 @@ lens_flare.psf_passes = {
 				stop_radius = lens_stop_radius(n);
 				channel = 1;
 				surface_count = textureSize(surface_tex, 0).y - 1;
-				coating0 = texelFetch(surface_tex, ivec2(0, surface_count), 0);
-				coating1 = texelFetch(surface_tex, ivec2(1, surface_count), 0);
+				coating0 = texelFetch(surface_tex, int2(0, surface_count), 0);
+				coating1 = texelFetch(surface_tex, int2(1, surface_count), 0);
 				slope = float(pos.x) / float(SIZE.x - 1) * vignette_data.lens_corner_tan;
-				vec2 chief = vec2(texelFetch(chief_tex, ivec2(pos.x, 0), 0).r, 0.0);
+				float2 chief = float2(texelFetch(chief_tex, int2(pos.x, 0), 0).r, 0.0);
 				float step_size = 0.01 * stop_radius / abs(vignette_data.lens_main_a1);
-				vec2 center, along_x, along_y;
-				vec2 jacobian = vec2(vignette_data.lens_main_a1);
-				vec2 stop_center = vec2(0.0);
+				float2 center, along_x, along_y;
+				float2 jacobian = float2(vignette_data.lens_main_a1);
+				float2 stop_center = float2(0.0);
 
-				if (stop_point(chief, center) && stop_point(chief + vec2(step_size, 0.0), along_x) && stop_point(chief + vec2(0.0, step_size), along_y)) {
-					jacobian = vec2(along_x.x - center.x, along_y.y - center.y) / step_size;
+				if (stop_point(chief, center) && stop_point(chief + float2(step_size, 0.0), along_x) && stop_point(chief + float2(0.0, step_size), along_y)) {
+					jacobian = float2(along_x.x - center.x, along_y.y - center.y) / step_size;
 					stop_center = center;
 				}
 				float inside = 0.0;
@@ -738,7 +738,7 @@ lens_flare.psf_passes = {
 
 				for (int gy = 0; gy < GRID; gy++) {
 					for (int gx = 0; gx < GRID; gx++) {
-						vec2 a = ((vec2(gx, gy) + 0.5) / float(GRID) * 2.0 - 1.0) * EXTENT;
+						float2 a = ((float2(gx, gy) + 0.5) / float(GRID) * 2.0 - 1.0) * EXTENT;
 
 						if (lens_shape_distance(a, curvature) > 0.0) continue;
 
@@ -751,7 +751,7 @@ lens_flare.psf_passes = {
 					}
 				}
 
-				imageStore(out_vignette, pos, vec4(passed / max(inside, 1.0)));
+				imageStore(out_vignette, pos, float4(passed / max(inside, 1.0)));
 			}
 		]],
 	},
@@ -794,7 +794,7 @@ lens_flare.psf_passes = {
 		Shader = [[
 					]] .. PSF_GLSL .. [[
 			void main() {
-				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(gl_GlobalInvocationID.xy);
 				float value = 1.0;
 
 				if (compute.aperture != 0) {
@@ -802,18 +802,18 @@ lens_flare.psf_passes = {
 
 					for (int sy = 0; sy < 2; sy++) {
 						for (int sx = 0; sx < 2; sx++) {
-							vec2 q = (vec2(pos) + vec2(sx, sy) * 0.5 - 0.25 - float(N / 2)) / compute.radius;
+							float2 q = (float2(pos) + float2(sx, sy) * 0.5 - 0.25 - float(N / 2)) / compute.radius;
 
 							if (dot(q, q) > 2.6) continue;
 
-							float polygon = texture(TEXTURE(compute.aperture_tex), vec2(atan(q.y, q.x) / 6.2831853, 0.5)).r;
+							float polygon = texture(TEXTURE(compute.aperture_tex), float2(atan2(q.y, q.x) / 6.2831853, 0.5)).r;
 
-							if (length(q) <= compute.scale * mix(polygon, 1.0, compute.curvature)) value += 0.25;
+							if (length(q) <= compute.scale * lerp(polygon, 1.0, compute.curvature)) value += 0.25;
 						}
 					}
 				}
 
-				imageStore(field, pos, vec4(value, 0.0, 0.0, 0.0));
+				imageStore(field, pos, float4(value, 0.0, 0.0, 0.0));
 			}
 		]],
 	},
@@ -840,29 +840,29 @@ lens_flare.psf_passes = {
 		]] .. PSF_GLSL .. [[
 			void main() {
 				int index = int(gl_WorkGroupID.x);
-				ivec2 base = ivec2((index % PER_ROW) * 2, index / PER_ROW);
-				vec4 a = texelFetch(primitives, base, 0);
-				vec4 b = texelFetch(primitives, base + ivec2(1, 0), 0);
+				int2 base = int2((index % PER_ROW) * 2, index / PER_ROW);
+				float4 a = texelFetch(primitives, base, 0);
+				float4 b = texelFetch(primitives, base + int2(1, 0), 0);
 				bool line = a.x > 0.5;
-				vec2 start = a.yz;
-				vec2 end_point = line ? start + b.xy * a.w : start;
+				float2 start = a.yz;
+				float2 end_point = line ? start + b.xy * a.w : start;
 				float reach = line ? b.z : a.w;
-				ivec2 low = ivec2(floor(min(start, end_point) - reach - 1.0));
-				ivec2 high = ivec2(ceil(max(start, end_point) + reach + 1.0));
+				int2 low = int2(floor(min(start, end_point) - reach - 1.0));
+				int2 high = int2(ceil(max(start, end_point) + reach + 1.0));
 				int width = high.x - low.x + 1;
 				int count = width * (high.y - low.y + 1);
 
 				for (int i = int(gl_LocalInvocationID.x); i < count; i += THREADS) {
-					ivec2 texel = low + ivec2(i % width, i / width);
-					vec2 d = vec2(texel) - start;
+					int2 texel = low + int2(i % width, i / width);
+					float2 d = float2(texel) - start;
 					float along = dot(d, b.xy);
 					bool inside = line ? abs(d.x * b.y - d.y * b.x) < 0.5 * b.z && along >= 0.0 && along <= a.w : dot(d, d) <= a.w * a.w;
 
 					if (!inside) continue;
 
-					ivec2 wrapped = (texel + ivec2(4 * N)) % N;
+					int2 wrapped = (texel + int2(4 * N)) % N;
 					float current = imageLoad(field, wrapped).r;
-					imageStore(field, wrapped, vec4(line ? current * b.w : 0.0, 0.0, 0.0, 0.0));
+					imageStore(field, wrapped, float4(line ? current * b.w : 0.0, 0.0, 0.0, 0.0));
 				}
 			}
 		]],
@@ -894,12 +894,12 @@ lens_flare.psf_passes = {
 		Shader = [[
 								]] .. PSF_GLSL .. [[
 			float power_at(int x, int y) {
-				vec2 v = imageLoad(field, ivec2(x, y)).xy;
+				float2 v = imageLoad(field, int2(x, y)).xy;
 				return dot(v, v);
 			}
 
 			void main() {
-				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(gl_GlobalInvocationID.xy);
 
 				if (pos.y >= RADII) return;
 
@@ -910,18 +910,18 @@ lens_flare.psf_passes = {
 
 					for (int sub = 0; sub < 4; sub++) {
 						float angle = (float(pos.x) + (float(sub) + 0.5) / 4.0) / float(ANGLES) * 6.2831853;
-						vec2 f = vec2(N / 2) + vec2(cos(angle), sin(angle)) * texels;
-						ivec2 c = ivec2(floor(f));
-						vec2 t = f - vec2(c);
-						value += mix(
-							mix(power_at(c.x, c.y), power_at(c.x + 1, c.y), t.x),
-							mix(power_at(c.x, c.y + 1), power_at(c.x + 1, c.y + 1), t.x),
+						float2 f = float2(N / 2) + float2(cos(angle), sin(angle)) * texels;
+						int2 c = int2(floor(f));
+						float2 t = f - float2(c);
+						value += lerp(
+							lerp(power_at(c.x, c.y), power_at(c.x + 1, c.y), t.x),
+							lerp(power_at(c.x, c.y + 1), power_at(c.x + 1, c.y + 1), t.x),
 							t.y
 						);
 					}
 				}
 
-				imageStore(raw, pos, vec4(value));
+				imageStore(raw, pos, float4(value));
 			}
 		]],
 	},
@@ -972,7 +972,7 @@ lens_flare.psf_passes = {
 				if (t == 0) {
 					prefix[0] = 0.0;
 
-					for (int i = 0; i < ANGLES; i++) prefix[i + 1] = prefix[i] + imageLoad(raw, ivec2(i, ring)).r;
+					for (int i = 0; i < ANGLES; i++) prefix[i + 1] = prefix[i] + imageLoad(raw, int2(i, ring)).r;
 				}
 
 				barrier();
@@ -984,10 +984,10 @@ lens_flare.psf_passes = {
 
 				for (int angle = t; angle < ANGLES; angle += THREADS) {
 					float value = window_sum(angle - width / 2, width, total) / float(width);
-					imageStore(modulation, ivec2(angle, ring), vec4(mean > 0.0 ? value / mean : 1.0));
+					imageStore(modulation, int2(angle, ring), float4(mean > 0.0 ? value / mean : 1.0));
 				}
 
-				if (t == 0) imageStore(ring_means, ivec2(ring, 0), vec4(mean / 16.0));
+				if (t == 0) imageStore(ring_means, int2(ring, 0), float4(mean / 16.0));
 			}
 		]],
 	},
@@ -1029,7 +1029,7 @@ lens_flare.psf_passes = {
 			static const float SPREAD_LOG_RANGE = ]] .. string.format("%.9f", math.log(STAR_SPREAD_MAX_DEGREES) - math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
 			static const float ANCHOR = ]] .. string.format("%.6f", lens.GetStarAnchorDegrees()) .. [[;
 			static const float TEXEL_RADIANS = ]] .. string.format("%.12e", math.rad(eye_psf.GetDegreesPerTexel())) .. [[;
-			static const vec3 CHANNEL_RATIO = vec3(]] .. string.format(
+			static const float3 CHANNEL_RATIO = float3(]] .. string.format(
 				"%.6f, %.6f, %.6f",
 				eye_glare.CHANNEL_WAVELENGTH[1] / eye_glare.REFERENCE_WAVELENGTH,
 				eye_glare.CHANNEL_WAVELENGTH[2] / eye_glare.REFERENCE_WAVELENGTH,
@@ -1040,10 +1040,10 @@ lens_flare.psf_passes = {
 			float ring_mean(float degrees) {
 				float ring = (log(degrees) - LOG_MIN) / RING_STEP - 0.5;
 
-				if (ring <= 0.0) return imageLoad(ring_means, ivec2(0, 0)).r;
+				if (ring <= 0.0) return imageLoad(ring_means, int2(0, 0)).r;
 
 				int low = min(int(floor(ring)), RADII - 2);
-				return mix(imageLoad(ring_means, ivec2(low, 0)).r, imageLoad(ring_means, ivec2(low + 1, 0)).r, ring - float(low));
+				return lerp(imageLoad(ring_means, int2(low, 0)).r, imageLoad(ring_means, int2(low + 1, 0)).r, ring - float(low));
 			}
 
 			void main() {
@@ -1052,7 +1052,7 @@ lens_flare.psf_passes = {
 				if (i == 0) {
 					float sum = 0.0;
 
-					for (int r = 0; r < N; r++) sum += imageLoad(row_energy, ivec2(r, 0)).r;
+					for (int r = 0; r < N; r++) sum += imageLoad(row_energy, int2(r, 0)).r;
 
 					total = sum * float(N) * float(N);
 				}
@@ -1062,7 +1062,7 @@ lens_flare.psf_passes = {
 				if (i >= ENTRIES) return;
 
 				float degrees = exp(SPREAD_LOG_MIN + (float(i) + 0.5) / float(ENTRIES) * SPREAD_LOG_RANGE);
-				vec3 value;
+				float3 value;
 
 				for (int c = 0; c < 3; c++) {
 					float ratio = CHANNEL_RATIO[c];
@@ -1071,7 +1071,7 @@ lens_flare.psf_passes = {
 					value[c] = mean / (total * TEXEL_RADIANS * TEXEL_RADIANS) / (ratio * ratio);
 				}
 
-				imageStore(spread, ivec2(i, 0), vec4(value, 0.0));
+				imageStore(spread, int2(i, 0), float4(value, 0.0));
 			}
 		]],
 	},
@@ -1156,35 +1156,35 @@ lens_flare.bloom_passes = {
 			static const float REFERENCE_MM = ]] .. string.format("%.3f", eye_psf.PUPIL_DIAMETER * 1000) .. [[;
 			static const float SPREAD_LOG_MIN = ]] .. string.format("%.6f", math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
 			static const float SPREAD_LOG_RANGE = ]] .. string.format("%.6f", math.log(STAR_SPREAD_MAX_DEGREES) - math.log(STAR_SPREAD_MIN_DEGREES)) .. [[;
-			static const vec3 CHANNEL_WAVELENGTH = vec3(]] .. table.concat(eye_glare.CHANNEL_WAVELENGTH, ".0, ") .. [[.0);
+			static const float3 CHANNEL_WAVELENGTH = float3(]] .. table.concat(eye_glare.CHANNEL_WAVELENGTH, ".0, ") .. [[.0);
 			static const float SMEAR_CORRELATION = ]] .. string.format("%.9f", lens.SMEAR_CORRELATION) .. [[;
 		]] .. exposure_model.GetCameraSettingsGLSL("bloom_lens") .. lens.GetGLSL("bloom_lens") .. [[
-			vec3 spread_at(sampler2D tex, float degrees) {
+			float3 spread_at(sampler2D tex, float degrees) {
 				float t = (log(degrees) - SPREAD_LOG_MIN) / SPREAD_LOG_RANGE;
 
-				if (t >= 1.0) return vec3(0.0);
+				if (t >= 1.0) return float3(0.0);
 
-				return texture(tex, vec2(clamp(t, 0.0, 1.0), 0.5)).rgb;
+				return texture(tex, float2(clamp(t, 0.0, 1.0), 0.5)).rgb;
 			}
 
 			void main() {
-				float n = lens_aperture(camera_settings(texture(exposure_tex, vec2(0.5)).r).y);
+				float n = lens_aperture(camera_settings(texture(exposure_tex, float2(0.5)).r).y);
 				float reference_scale = bloom_lens.lens_effective_focal / n / REFERENCE_MM;
 				float pixels_per_degree = 0.5 * length(bloom_lens.window_size) / bloom_lens.lens_image_radius * bloom_lens.lens_effective_focal * 0.01745329;
 				float smear_share = 1.0 - exp(-bloom_lens.smear * bloom_lens.smear);
-				vec3 smear_sigma = CHANNEL_WAVELENGTH * 1e-9 / (6.2831853 * SMEAR_CORRELATION) * 1.41421356 * max(bloom_lens.smear, 1.0);
-				vec3 energy[MAX_GAUSSIANS];
-				vec3 total = vec3(0.0);
+				float3 smear_sigma = CHANNEL_WAVELENGTH * 1e-9 / (6.2831853 * SMEAR_CORRELATION) * 1.41421356 * max(bloom_lens.smear, 1.0);
+				float3 energy[MAX_GAUSSIANS];
+				float3 total = float3(0.0);
 
 				for (int i = 0; i < bloom_lens.band_count; i++) {
 					float low = log2(max(bloom_lens.bands[i].x, MIN_PIXELS) / pixels_per_degree);
 					float high = log2(bloom_lens.bands[i].y / pixels_per_degree);
-					vec3 sum = vec3(0.0);
+					float3 sum = float3(0.0);
 
 					for (int s = 0; s < STEPS && high > low; s++) {
 						float d = exp2(low + (float(s) + 0.5) * (high - low) / float(STEPS));
 						float r = radians(d);
-						vec3 spread = spread_at(diffraction_tex, d * reference_scale) * reference_scale * reference_scale;
+						float3 spread = spread_at(diffraction_tex, d * reference_scale) * reference_scale * reference_scale;
 
 						if (bloom_lens.has_dirt != 0) spread += spread_at(dirt_tex, d);
 
@@ -1196,9 +1196,9 @@ lens_flare.bloom_passes = {
 					total += sum;
 				}
 
-				imageStore(out_weights, ivec2(0, 0), vec4(total, 1.0));
+				imageStore(out_weights, int2(0, 0), float4(total, 1.0));
 
-				for (int i = 0; i < bloom_lens.band_count; i++) imageStore(out_weights, ivec2(i + 1, 0), vec4(energy[i] / max(total, vec3(1e-12)), 1.0));
+				for (int i = 0; i < bloom_lens.band_count; i++) imageStore(out_weights, int2(i + 1, 0), float4(energy[i] / max(total, float3(1e-12)), 1.0));
 			}
 		]],
 	},
@@ -1243,26 +1243,26 @@ lens_flare.passes = {
 		Shader = [[
 											]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_sum);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_sum);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				ivec2 source_size = textureSize(source_tex, 0);
-				vec2 per_tile = vec2(source_size) / vec2(size);
-				vec2 middle = (vec2(pos) + 0.5) * per_tile;
-				ivec2 low = max(ivec2(floor(middle - per_tile)), ivec2(0));
-				ivec2 high = min(ivec2(ceil(middle + per_tile)), source_size);
-				vec3 sum = vec3(0.0);
+				int2 source_size = textureSize(source_tex, 0);
+				float2 per_tile = float2(source_size) / float2(size);
+				float2 middle = (float2(pos) + 0.5) * per_tile;
+				int2 low = max(int2(floor(middle - per_tile)), int2(0));
+				int2 high = min(int2(ceil(middle + per_tile)), source_size);
+				float3 sum = float3(0.0);
 				float weight = 0.0;
-				vec2 first = vec2(0.0);
+				float2 first = float2(0.0);
 				float second = 0.0;
 
 				for (int y = low.y; y < high.y; y++) {
 					for (int x = low.x; x < high.x; x++) {
-						vec2 at = vec2(x, y) + 0.5;
-						vec3 color = texelFetch(source_tex, ivec2(x, y), 0).rgb;
-						vec2 tent = max(1.0 - abs(at - middle) / per_tile, vec2(0.0));
+						float2 at = float2(x, y) + 0.5;
+						float3 color = texelFetch(source_tex, int2(x, y), 0).rgb;
+						float2 tent = max(1.0 - abs(at - middle) / per_tile, float2(0.0));
 						float share = tent.x * tent.y;
 						float l = luminance(color) * share;
 						sum += color * share;
@@ -1272,10 +1272,10 @@ lens_flare.passes = {
 					}
 				}
 
-				vec2 mean = weight > 0.0 ? first / weight : vec2(0.0);
+				float2 mean = weight > 0.0 ? first / weight : float2(0.0);
 				float spread = weight > 0.0 ? sqrt(max(second / weight - dot(mean, mean), 0.0)) : 0.0;
-				imageStore(out_sum, pos, vec4(sum, weight));
-				imageStore(out_centroid, pos, vec4(mean / vec2(source_size), weight, spread));
+				imageStore(out_sum, pos, float4(sum, weight));
+				imageStore(out_centroid, pos, float4(mean / float2(source_size), weight, spread));
 			}
 		]],
 	},
@@ -1326,8 +1326,8 @@ lens_flare.passes = {
 			groupshared uint histogram[BINS];
 			groupshared int threshold_bin;
 			groupshared uint count;
-			groupshared vec4 found_position[SOURCES];
-			groupshared vec4 found_energy[SOURCES];
+			groupshared float4 found_position[SOURCES];
+			groupshared float4 found_energy[SOURCES];
 		]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			int source_bin(float exposed) {
 				if (exposed <= 0.0) return -1;
@@ -1337,9 +1337,9 @@ lens_flare.passes = {
 
 			void main() {
 				int id = int(gl_LocalInvocationIndex);
-				ivec2 tiles = textureSize(tile_sum_tex, 0);
+				int2 tiles = textureSize(tile_sum_tex, 0);
 				int total = tiles.x * tiles.y;
-				float exposure = texture(exposure_tex, vec2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, vec2(0.5)).r);
+				float exposure = texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r);
 
 				for (int b = id; b < BINS; b += THREADS) histogram[b] = 0u;
 
@@ -1348,7 +1348,7 @@ lens_flare.passes = {
 				barrier();
 
 				for (int n = id; n < total; n += THREADS) {
-					int bin = source_bin(texelFetch(tile_sum_tex, ivec2(n % tiles.x, n / tiles.x), 0).a * exposure);
+					int bin = source_bin(texelFetch(tile_sum_tex, int2(n % tiles.x, n / tiles.x), 0).a * exposure);
 
 					if (bin >= 0) atomicAdd(histogram[bin], 1u);
 				}
@@ -1372,14 +1372,14 @@ lens_flare.passes = {
 				barrier();
 
 				for (int n = id; n < total; n += THREADS) {
-					ivec2 tile = ivec2(n % tiles.x, n / tiles.x);
-					vec4 sum = texelFetch(tile_sum_tex, tile, 0);
+					int2 tile = int2(n % tiles.x, n / tiles.x);
+					float4 sum = texelFetch(tile_sum_tex, tile, 0);
 
 					if (source_bin(sum.a * exposure) >= threshold_bin) {
 						int slot = int(atomicAdd(count, 1u));
-						vec4 tile_center = texelFetch(tile_centroid_tex, tile, 0);
-						found_position[slot] = vec4(tile_center.xy, tile_center.w, 1.0);
-						found_energy[slot] = vec4(sum.rgb, sum.a);
+						float4 tile_center = texelFetch(tile_centroid_tex, tile, 0);
+						found_position[slot] = float4(tile_center.xy, tile_center.w, 1.0);
+						found_energy[slot] = float4(sum.rgb, sum.a);
 					}
 				}
 
@@ -1389,8 +1389,8 @@ lens_flare.passes = {
 					int found = int(count);
 
 					for (int a = 1; a < found; a++) {
-						vec4 position = found_position[a];
-						vec4 energy = found_energy[a];
+						float4 position = found_position[a];
+						float4 energy = found_energy[a];
 						int b = a - 1;
 
 						while (b >= 0 && found_energy[b].a < energy.a) {
@@ -1403,14 +1403,14 @@ lens_flare.passes = {
 						found_energy[b + 1] = energy;
 					}
 
-					vec2 merge_distance = 1.0 / vec2(tiles);
+					float2 merge_distance = 1.0 / float2(tiles);
 					int kept = 0;
 
 					for (int a = 0; a < found; a++) {
 						int into = -1;
 
 						for (int b = 0; b < kept; b++) {
-							if (all(lessThan(abs(found_position[b].xy - found_position[a].xy), merge_distance))) {
+							if (all((abs(found_position[b].xy - found_position[a].xy) < merge_distance))) {
 								into = b;
 								break;
 							}
@@ -1432,8 +1432,8 @@ lens_flare.passes = {
 
 				for (int slot = id; slot < SOURCES; slot += THREADS) {
 					bool used = slot < int(count);
-					imageStore(out_position, ivec2(slot, 0), used ? found_position[slot] : vec4(0.0));
-					imageStore(out_energy, ivec2(slot, 0), used ? vec4(found_energy[slot].rgb, 1.0) : vec4(0.0));
+					imageStore(out_position, int2(slot, 0), used ? found_position[slot] : float4(0.0));
+					imageStore(out_energy, int2(slot, 0), used ? float4(found_energy[slot].rgb, 1.0) : float4(0.0));
 				}
 			}
 		]],
@@ -1496,9 +1496,9 @@ lens_flare.passes = {
 
 				barrier();
 
-				vec2 size = instance_data.target_size;
-				float exposure = texture(exposure_tex, vec2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, vec2(0.5)).r);
-				float n = camera_settings(texture(exposure_tex, vec2(0.5)).r).y;
+				float2 size = instance_data.target_size;
+				float exposure = texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r);
+				float n = camera_settings(texture(exposure_tex, float2(0.5)).r).y;
 				float pixels_per_mm = 0.5 * length(size) / instance_data.lens_image_radius;
 				float stop_pixels = lens_stop_radius(n) * pixels_per_mm;
 
@@ -1508,39 +1508,39 @@ lens_flare.passes = {
 
 					if (g >= instance_data.lens_ghost_count) continue;
 
-					vec3 energy = texelFetch(source_energy_tex, ivec2(s, 0), 0).rgb;
+					float3 energy = texelFetch(source_energy_tex, int2(s, 0), 0).rgb;
 
 					if (energy.r + energy.g + energy.b <= 0.0) continue;
 
-					vec3 center = texelFetch(ghost_tex, ivec2(0, g), 0).rgb;
-					vec3 scale = texelFetch(ghost_tex, ivec2(1, g), 0).rgb;
+					float3 center = texelFetch(ghost_tex, int2(0, g), 0).rgb;
+					float3 scale = texelFetch(ghost_tex, int2(1, g), 0).rgb;
 
-					vec4 offsets = texelFetch(ghost_tex, ivec2(6, g), 0) * pixels_per_mm;
-					vec4 extra = texelFetch(ghost_tex, ivec2(7, g), 0);
+					float4 offsets = texelFetch(ghost_tex, int2(6, g), 0) * pixels_per_mm;
+					float4 extra = texelFetch(ghost_tex, int2(7, g), 0);
 
 					if (ghost_is_traced(s, scale.g, stop_pixels, instance_data.traced, extra.z)) continue;
 
-					vec4 position = texelFetch(source_position_tex, ivec2(s, 0), 0);
-					vec2 source = position.xy * size + JITTER_SIGN * 0.5 * instance_data.jitter - 0.5 * size;
-					vec3 blur = max(abs(center) * position.z, vec3(1.0));
-					vec3 radius = sqrt(scale * scale * stop_pixels * stop_pixels + 0.25 * blur * blur);
-					vec3 irradiance = energy * texelFetch(ghost_tex, ivec2(2, g), 0).rgb * instance_data.ghost_intensity / (3.14159265 * radius * radius);
+					float4 position = texelFetch(source_position_tex, int2(s, 0), 0);
+					float2 source = position.xy * size + JITTER_SIGN * 0.5 * instance_data.jitter - 0.5 * size;
+					float3 blur = max(abs(center) * position.z, float3(1.0));
+					float3 radius = sqrt(scale * scale * stop_pixels * stop_pixels + 0.25 * blur * blur);
+					float3 irradiance = energy * texelFetch(ghost_tex, int2(2, g), 0).rgb * instance_data.ghost_intensity / (3.14159265 * radius * radius);
 
 					if (max(irradiance.r, max(irradiance.g, irradiance.b)) * exposure < VISIBLE_IRRADIANCE) continue;
 
 					int slot = int(atomicAdd(count, 1u)) + 1;
 					float reach = max(radius.r, max(radius.g, radius.b)) * 1.75 + max(blur.r, max(blur.g, blur.b)) + 1.0;
-					imageStore(out_instances, ivec2(0, slot), vec4(center.r * source + offsets.xy, center.g * source + offsets.zw));
-					imageStore(out_instances, ivec2(1, slot), vec4(center.b * source + extra.xy * pixels_per_mm, source / pixels_per_mm));
-					imageStore(out_instances, ivec2(2, slot), vec4(sign(scale) * radius, float(g)));
-					imageStore(out_instances, ivec2(3, slot), vec4(irradiance, reach));
+					imageStore(out_instances, int2(0, slot), float4(center.r * source + offsets.xy, center.g * source + offsets.zw));
+					imageStore(out_instances, int2(1, slot), float4(center.b * source + extra.xy * pixels_per_mm, source / pixels_per_mm));
+					imageStore(out_instances, int2(2, slot), float4(sign(scale) * radius, float(g)));
+					imageStore(out_instances, int2(3, slot), float4(irradiance, reach));
 				}
 
 				barrier();
 
-				if (id == 0) imageStore(out_instances, ivec2(0, 0), vec4(float(count), max(stop_pixels, 1e-3), 0.0, 0.0));
+				if (id == 0) imageStore(out_instances, int2(0, 0), float4(float(count), max(stop_pixels, 1e-3), 0.0, 0.0));
 
-				if (id < 3) imageStore(out_instances, ivec2(id + 1, 0), vec4(0.0));
+				if (id < 3) imageStore(out_instances, int2(id + 1, 0), float4(0.0));
 			}
 		]],
 	},
@@ -1576,38 +1576,38 @@ lens_flare.passes = {
 		Shader = [[
 														]] .. compute_helpers.GetScreenHelpersGLSL() .. exposure_model.GetCameraSettingsGLSL("ghost_data") .. lens.GetGLSL("ghost_data") .. [[
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_ghosts);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_ghosts);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				float n = camera_settings(texture(exposure_tex, vec2(0.5)).r).y;
+				float n = camera_settings(texture(exposure_tex, float2(0.5)).r).y;
 				float stop_radius = lens_stop_radius(n);
 				float curvature = lens_curvature_at(n);
-				vec4 header = texelFetch(instance_tex, ivec2(0, 0), 0);
+				float4 header = texelFetch(instance_tex, int2(0, 0), 0);
 				int count = int(header.x + 0.5);
 				float stop_pixels = header.y;
-				vec2 from_center = vec2(pos) + 0.5 - 0.5 * vec2(size);
-				vec3 sum = vec3(0.0);
+				float2 from_center = float2(pos) + 0.5 - 0.5 * float2(size);
+				float3 sum = float3(0.0);
 
 				for (int i = 1; i <= count; i++) {
-					vec4 centers = texelFetch(instance_tex, ivec2(0, i), 0);
-					vec4 brightness = texelFetch(instance_tex, ivec2(3, i), 0);
+					float4 centers = texelFetch(instance_tex, int2(0, i), 0);
+					float4 brightness = texelFetch(instance_tex, int2(3, i), 0);
 
 					if (length(from_center - centers.zw) > brightness.w) continue;
 
-					vec4 rest = texelFetch(instance_tex, ivec2(1, i), 0);
-					vec4 radius = texelFetch(instance_tex, ivec2(2, i), 0);
+					float4 rest = texelFetch(instance_tex, int2(1, i), 0);
+					float4 radius = texelFetch(instance_tex, int2(2, i), 0);
 					int g = int(radius.w + 0.5);
-					vec4 disks0 = texelFetch(ghost_tex, ivec2(3, g), 0);
-					vec4 disks1 = texelFetch(ghost_tex, ivec2(4, g), 0);
-					vec2 field_mm = rest.zw;
-					vec2 ghost_centers[3] = vec2[3](centers.xy, centers.zw, rest.xy);
+					float4 disks0 = texelFetch(ghost_tex, int2(3, g), 0);
+					float4 disks1 = texelFetch(ghost_tex, int2(4, g), 0);
+					float2 field_mm = rest.zw;
+					float2 ghost_centers[3] = float2[3](centers.xy, centers.zw, rest.xy);
 
 					for (int c = 0; c < 3; c++) {
 						float r = abs(radius[c]);
-						float softness = max(r - abs(texelFetch(ghost_tex, ivec2(1, g), 0)[c]) * stop_pixels, 0.0) * 2.0 + 1.0;
-						vec2 q = (from_center - ghost_centers[c]) / radius[c];
+						float softness = max(r - abs(texelFetch(ghost_tex, int2(1, g), 0)[c]) * stop_pixels, 0.0) * 2.0 + 1.0;
+						float2 q = (from_center - ghost_centers[c]) / radius[c];
 						float d = lens_shape_distance(q, curvature);
 						d = max(d, lens_disk_distance(q, field_mm, disks0.xy, stop_radius));
 						d = max(d, lens_disk_distance(q, field_mm, disks0.zw, stop_radius));
@@ -1617,7 +1617,7 @@ lens_flare.passes = {
 					}
 				}
 
-				imageStore(out_ghosts, pos, vec4(sum, 1.0));
+				imageStore(out_ghosts, pos, float4(sum, 1.0));
 			}
 		]],
 	},
@@ -1674,8 +1674,8 @@ lens_flare.passes = {
 		]] .. RAY_GLSL .. [[
 
 			void main() {
-				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
-				ivec2 size = imageSize(out_position);
+				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 size = imageSize(out_position);
 
 				if (pos.x >= size.x || pos.y >= size.y) return;
 
@@ -1683,33 +1683,33 @@ lens_flare.passes = {
 				channel = row % 3;
 				int ghost = (row / 3) % MAX_GHOSTS;
 				int source = row / (3 * MAX_GHOSTS);
-				imageStore(out_stop, pos, vec4(0.0));
-				vec3 energy = texelFetch(source_energy_tex, ivec2(source, 0), 0).rgb;
-				float n = camera_settings(texture(exposure_tex, vec2(0.5)).r).y;
+				imageStore(out_stop, pos, float4(0.0));
+				float3 energy = texelFetch(source_energy_tex, int2(source, 0), 0).rgb;
+				float n = camera_settings(texture(exposure_tex, float2(0.5)).r).y;
 				stop_radius = lens_stop_radius(n);
-				vec2 target_size = trace_data.target_size;
+				float2 target_size = trace_data.target_size;
 				float pixels_per_mm = 0.5 * length(target_size) / trace_data.lens_image_radius;
 
-				if (ghost >= trace_data.lens_ghost_count || energy.r + energy.g + energy.b <= 0.0 || !ghost_is_traced(source, texelFetch(ghost_tex, ivec2(1, ghost), 0).g, stop_radius * pixels_per_mm, trace_data.traced, texelFetch(ghost_tex, ivec2(7, ghost), 0).z)) {
-					imageStore(out_position, pos, vec4(0.0, 0.0, 0.0, -1.0));
+				if (ghost >= trace_data.lens_ghost_count || energy.r + energy.g + energy.b <= 0.0 || !ghost_is_traced(source, texelFetch(ghost_tex, int2(1, ghost), 0).g, stop_radius * pixels_per_mm, trace_data.traced, texelFetch(ghost_tex, int2(7, ghost), 0).z)) {
+					imageStore(out_position, pos, float4(0.0, 0.0, 0.0, -1.0));
 					return;
 				}
 
 				surface_count = textureSize(surface_tex, 0).y - 1;
-				coating0 = texelFetch(surface_tex, ivec2(0, surface_count), 0);
-				coating1 = texelFetch(surface_tex, ivec2(1, surface_count), 0);
-				vec4 path = texelFetch(ghost_tex, ivec2(5, ghost), 0);
+				coating0 = texelFetch(surface_tex, int2(0, surface_count), 0);
+				coating1 = texelFetch(surface_tex, int2(1, surface_count), 0);
+				float4 path = texelFetch(ghost_tex, int2(5, ghost), 0);
 				int i = int(path.x + 0.5);
 				int j = int(path.y + 0.5);
-				vec2 source_px = texelFetch(source_position_tex, ivec2(source, 0), 0).xy * target_size + JITTER_SIGN * 0.5 * trace_data.jitter - 0.5 * target_size;
-				vec2 slope = (-source_px / pixels_per_mm - texelFetch(surface_tex, ivec2(2, surface_count), 0).xy) / trace_data.lens_focal;
-				vec2 grid = vec2(pos.x % GRID, pos.x / GRID) / float(GRID - 1) * 2.0 - 1.0;
-				vec2 entrance = (grid * TRACE_EXTENT * stop_radius - path.w * slope) / path.z;
-				ray_p = vec3(entrance - slope, -1.0);
-				ray_d = normalize(vec3(slope, 1.0));
+				float2 source_px = texelFetch(source_position_tex, int2(source, 0), 0).xy * target_size + JITTER_SIGN * 0.5 * trace_data.jitter - 0.5 * target_size;
+				float2 slope = (-source_px / pixels_per_mm - texelFetch(surface_tex, int2(2, surface_count), 0).xy) / trace_data.lens_focal;
+				float2 grid = float2(pos.x % GRID, pos.x / GRID) / float(GRID - 1) * 2.0 - 1.0;
+				float2 entrance = (grid * TRACE_EXTENT * stop_radius - path.w * slope) / path.z;
+				ray_p = float3(entrance - slope, -1.0);
+				ray_d = normalize(float3(slope, 1.0));
 				transmission = 1.0;
 				clearance = 1.0;
-				stop_q = vec2(0.0);
+				stop_q = float2(0.0);
 				stop_seen = false;
 				alive = true;
 
@@ -1724,16 +1724,16 @@ lens_flare.passes = {
 				for (int k = i + 1; k <= surface_count && alive; k++) refract_at(k, medium_index(k - 1), medium_index(k));
 
 				if (!alive || ray_d.z <= 0.0) {
-					imageStore(out_position, pos, vec4(0.0, 0.0, 0.0, -1.0));
+					imageStore(out_position, pos, float4(0.0, 0.0, 0.0, -1.0));
 					return;
 				}
 
 				ray_p += (trace_data.lens_sensor_z - ray_p.z) / ray_d.z * ray_d;
 				float actual = length(ray_p.xy) / trace_data.lens_actual_radius;
-				float ratio = texture(warp_tex, vec2((min(actual, 1.0) * (WARP_ENTRIES - 1.0) + 0.5) / WARP_ENTRIES, 0.5)).g;
-				vec2 ideal = -ray_p.xy / max(length(ray_p.xy), 1e-9) * actual * ratio * 0.5 * length(target_size);
-				imageStore(out_position, pos, vec4(ideal + 0.5 * target_size, transmission, clearance));
-				imageStore(out_stop, pos, vec4(stop_q, 0.0, 0.0));
+				float ratio = texture(warp_tex, float2((min(actual, 1.0) * (WARP_ENTRIES - 1.0) + 0.5) / WARP_ENTRIES, 0.5)).g;
+				float2 ideal = -ray_p.xy / max(length(ray_p.xy), 1e-9) * actual * ratio * 0.5 * length(target_size);
+				imageStore(out_position, pos, float4(ideal + 0.5 * target_size, transmission, clearance));
+				imageStore(out_stop, pos, float4(stop_q, 0.0, 0.0));
 			}
 		]],
 	},
@@ -1756,36 +1756,36 @@ lens_flare.passes = {
 				static const int MAX_GHOSTS = ]] .. lens.MAX_GHOSTS .. [[;
 				static const float TRACE_EXTENT = ]] .. string.format("%.3f", lens.TRACE_EXTENT) .. [[;
 				static const float MIN_CELL_PIXELS = ]] .. string.format("%.3f", MIN_CELL_PIXELS) .. [[;
-				static const ivec2 CORNERS[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
+				static const int2 CORNERS[6] = int2[6](int2(0, 0), int2(1, 0), int2(1, 1), int2(0, 0), int2(1, 1), int2(0, 1));
 
-				vec4 traced_vertex(ivec2 g) {
-					return texelFetch(TEXTURE(raster_data.position_tex), ivec2(g.x + g.y * GRID, gl_InstanceIndex), 0);
+				float4 traced_vertex(int2 g) {
+					return texelFetch(TEXTURE(raster_data.position_tex), int2(g.x + g.y * GRID, gl_InstanceIndex), 0);
 				}
 
-				vec2 neighbour_position(ivec2 g, vec4 self_vertex) {
-					if (any(lessThan(g, ivec2(0))) || any(greaterThanEqual(g, ivec2(GRID)))) return self_vertex.xy;
+				float2 neighbour_position(int2 g, float4 self_vertex) {
+					if (any((g < int2(0))) || any((g >= int2(GRID)))) return self_vertex.xy;
 
-					vec4 v = traced_vertex(g);
+					float4 v = traced_vertex(g);
 					return v.w < -0.5 ? self_vertex.xy : v.xy;
 				}
 
 				void main() {
 					int quad = gl_VertexIndex / 6;
-					ivec2 cell = ivec2(quad % (GRID - 1), quad / (GRID - 1));
-					ivec2 g = cell + CORNERS[gl_VertexIndex % 6];
-					vec4 v = traced_vertex(g);
-					bool quad_alive = v.w > -0.5 && traced_vertex(cell).w > -0.5 && traced_vertex(cell + ivec2(1, 0)).w > -0.5 && traced_vertex(cell + ivec2(0, 1)).w > -0.5 && traced_vertex(cell + ivec2(1, 1)).w > -0.5;
+					int2 cell = int2(quad % (GRID - 1), quad / (GRID - 1));
+					int2 g = cell + CORNERS[gl_VertexIndex % 6];
+					float4 v = traced_vertex(g);
+					bool quad_alive = v.w > -0.5 && traced_vertex(cell).w > -0.5 && traced_vertex(cell + int2(1, 0)).w > -0.5 && traced_vertex(cell + int2(0, 1)).w > -0.5 && traced_vertex(cell + int2(1, 1)).w > -0.5;
 
 					if (!quad_alive) {
-						gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-						out_stop = vec2(0.0);
+						gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+						out_stop = float2(0.0);
 						out_clearance = -1.0;
-						out_intensity = vec3(0.0);
+						out_intensity = float3(0.0);
 						return;
 					}
 
-					vec2 dx = neighbour_position(g + ivec2(1, 0), v) - neighbour_position(g - ivec2(1, 0), v);
-					vec2 dy = neighbour_position(g + ivec2(0, 1), v) - neighbour_position(g - ivec2(0, 1), v);
+					float2 dx = neighbour_position(g + int2(1, 0), v) - neighbour_position(g - int2(1, 0), v);
+					float2 dy = neighbour_position(g + int2(0, 1), v) - neighbour_position(g - int2(0, 1), v);
 					float span_x = float(min(g.x + 1, GRID - 1) - max(g.x - 1, 0));
 					float span_y = float(min(g.y + 1, GRID - 1) - max(g.y - 1, 0));
 					int channel = gl_InstanceIndex % 3;
@@ -1793,19 +1793,19 @@ lens_flare.passes = {
 					int ghost = (gl_InstanceIndex / 3) % MAX_GHOSTS;
 					int first_channel = gl_InstanceIndex - channel;
 					float dispersion = distance(
-						texelFetch(TEXTURE(raster_data.position_tex), ivec2(g.x + g.y * GRID, first_channel), 0).xy,
-						texelFetch(TEXTURE(raster_data.position_tex), ivec2(g.x + g.y * GRID, first_channel + 2), 0).xy
+						texelFetch(TEXTURE(raster_data.position_tex), int2(g.x + g.y * GRID, first_channel), 0).xy,
+						texelFetch(TEXTURE(raster_data.position_tex), int2(g.x + g.y * GRID, first_channel + 2), 0).xy
 					);
-					float extent = abs(texelFetch(TEXTURE(raster_data.ghost_tex), ivec2(0, ghost), 0).g) * texelFetch(TEXTURE(raster_data.source_position_tex), ivec2(source, 0), 0).z;
+					float extent = abs(texelFetch(TEXTURE(raster_data.ghost_tex), int2(0, ghost), 0).g) * texelFetch(TEXTURE(raster_data.source_position_tex), int2(source, 0), 0).z;
 					float smear = max(0.5 * dispersion, 2.0 * extent);
 					float cell_pixels = max(abs(dx.x * dy.y - dx.y * dy.x) / (span_x * span_y), max(MIN_CELL_PIXELS, smear * smear));
 					float cell_share = pow(2.0 * TRACE_EXTENT / float(GRID - 1), 2.0) / 3.14159265;
-					float energy = texelFetch(TEXTURE(raster_data.energy_tex), ivec2(source, 0), 0)[channel];
-					vec3 intensity = vec3(0.0);
+					float energy = texelFetch(TEXTURE(raster_data.energy_tex), int2(source, 0), 0)[channel];
+					float3 intensity = float3(0.0);
 					intensity[channel] = energy * v.z * cell_share / cell_pixels * raster_data.ghost_intensity;
-					vec2 target = vec2(raster_data.target_size);
-					gl_Position = vec4(v.xy / target * 2.0 - 1.0, 0.0, 1.0);
-					out_stop = texelFetch(TEXTURE(raster_data.stop_tex), ivec2(g.x + g.y * GRID, gl_InstanceIndex), 0).xy;
+					float2 target = float2(raster_data.target_size);
+					gl_Position = float4(v.xy / target * 2.0 - 1.0, 0.0, 1.0);
+					out_stop = texelFetch(TEXTURE(raster_data.stop_tex), int2(g.x + g.y * GRID, gl_InstanceIndex), 0).xy;
 					out_clearance = v.w;
 					out_intensity = intensity;
 				}
@@ -1815,11 +1815,11 @@ lens_flare.passes = {
 			UniformBuffers = {raster_block},
 			Shader = exposure_model.GetCameraSettingsGLSL("raster_data") .. lens.GetGLSL("raster_data") .. [[
 				void main() {
-					float n = camera_settings(texture(TEXTURE(raster_data.exposure_tex), vec2(0.5)).r).y;
+					float n = camera_settings(texture(TEXTURE(raster_data.exposure_tex), float2(0.5)).r).y;
 					float d = lens_shape_distance(in_stop, lens_curvature_at(n));
 					float aperture = clamp(0.5 - d / max(fwidth(d), 1e-4), 0.0, 1.0);
 					float clear = clamp(0.5 + in_clearance / max(fwidth(in_clearance), 1e-5), 0.0, 1.0);
-					set_lens_traced(vec4(in_intensity * aperture * clear, 0.0));
+					set_lens_traced(float4(in_intensity * aperture * clear, 0.0));
 				}
 			]],
 		},

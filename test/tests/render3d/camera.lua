@@ -111,7 +111,7 @@ local function TestCamera(name, cb, opts)
 				height = 1,
 				format = "r8g8b8a8_unorm",
 			}
-			white_tex:Shade("return vec4(1, 1, 1, 1);")
+			white_tex:Shade("return float4(1, 1, 1, 1);")
 		end
 
 		do

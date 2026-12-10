@@ -22,14 +22,14 @@ return {
 		float chipping;
 		float moss;
 		float texture_cavity;
-		vec3 chip_color;
+		float3 chip_color;
 	]],
 	surface_default = [[
 		s.grime = 0.0;
 		s.chipping = 0.0;
 		s.moss = 0.0;
 		s.texture_cavity = 0.0;
-		s.chip_color = vec3(0.5);
+		s.chip_color = float3(0.5);
 	]],
 	material_init = [[
 		s.grime = get_grime();

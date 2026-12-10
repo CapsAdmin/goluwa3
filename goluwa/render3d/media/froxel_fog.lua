@@ -255,8 +255,8 @@ end
 function froxel_fog.GetViewDirGLSL(block)
 	return [[
 
-		vec3 get_view_dir(vec2 uv) {
-			vec4 p = ]] .. block .. [[.inv_projection * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+		float3 get_view_dir(float2 uv) {
+			float4 p = ]] .. block .. [[.inv_projection * float4(uv * 2.0 - 1.0, 0.0, 1.0);
 			return p.xyz / -p.z;
 		}
 	]]
@@ -265,7 +265,7 @@ end
 function froxel_fog.GetPointGLSL(block)
 	return screen_reconstruct.GetViewDepthGLSL(block) .. [[
 
-		float froxel_point(ivec3 id, vec2 uv, float depth, out bool covered) {
+		float froxel_point(int3 id, float2 uv, float depth, out bool covered) {
 			float surface_depth = texelFetch(tile_depth, id.xy, 0).r;
 			float air_distance = ]] .. block .. [[.water_distance_tex != -1 ? textureLod(TEXTURE(]] .. block .. [[.water_distance_tex), uv, 0.0).b : -1.0;
 
@@ -280,26 +280,26 @@ end
 function froxel_fog.GetGLSL(block)
 	return [[
 
-		void froxel_sample(vec2 uv, float s, out vec4 front, out vec4 back) {
+		void froxel_sample(float2 uv, float s, out float4 front, out float4 back) {
 			float z = clamp(s - 0.5, 0.5, FROXEL_SLICES - 0.5);
 			float front_z = z / (2.0 * FROXEL_SLICES);
 			float back_z = (FROXEL_SLICES + z) / (2.0 * FROXEL_SLICES);
-			vec2 size = vec2(textureSize(froxel_volume, 0).xy);
-			vec2 p = uv * size - 0.5;
-			vec2 base = floor(p);
-			vec2 f = p - base;
-			front = vec4(0.0);
-			back = vec4(0.0);
+			float2 size = float2(textureSize(froxel_volume, 0).xy);
+			float2 p = uv * size - 0.5;
+			float2 base = floor(p);
+			float2 f = p - base;
+			front = float4(0.0);
+			back = float4(0.0);
 			float total = 0.0;
 
 			for (int i = 0; i < 4; i++) {
-				vec2 corner = vec2(i & 1, i >> 1);
-				vec2 column = (clamp(base + corner, vec2(0.0), size - 1.0) + 0.5) / size;
-				vec4 f_sample = textureLod(froxel_volume, vec3(column, front_z), 0.0);
-				vec2 w2 = mix(1.0 - f, f, corner);
+				float2 corner = float2(i & 1, i >> 1);
+				float2 column = (clamp(base + corner, float2(0.0), size - 1.0) + 0.5) / size;
+				float4 f_sample = textureLod(froxel_volume, float3(column, front_z), 0.0);
+				float2 w2 = lerp(1.0 - f, f, corner);
 				float weight = w2.x * w2.y * f_sample.a;
 				front += f_sample * weight;
-				back += textureLod(froxel_volume, vec3(column, back_z), 0.0) * weight;
+				back += textureLod(froxel_volume, float3(column, back_z), 0.0) * weight;
 				total += weight;
 			}
 
@@ -307,47 +307,47 @@ function froxel_fog.GetGLSL(block)
 				front /= total;
 				back /= total;
 			} else {
-				front = textureLod(froxel_volume, vec3(uv, front_z), 0.0);
-				back = textureLod(froxel_volume, vec3(uv, back_z), 0.0);
+				front = textureLod(froxel_volume, float3(uv, front_z), 0.0);
+				back = textureLod(froxel_volume, float3(uv, back_z), 0.0);
 			}
 		}
 
-		vec3 get_volumetric_fog(vec2 uv, float hit_distance, out vec3 transmittance) {
-			vec3 view_dir = get_view_dir(uv);
+		float3 get_volumetric_fog(float2 uv, float hit_distance, out float3 transmittance) {
+			float3 view_dir = get_view_dir(uv);
 			float ray_scale = length(view_dir);
 			float s = froxel_slice_coord(hit_distance < 0.0 ? FROXEL_FAR : min(hit_distance / ray_scale, FROXEL_FAR));
 			float near = clamp(s, 0.0, 1.0);
-			vec4 front, back;
+			float4 front, back;
 			froxel_sample(uv, s, front, back);
-			transmittance = mix(vec3(1.0), back.rgb, near);
+			transmittance = lerp(float3(1.0), back.rgb, near);
 			return front.rgb * near;
 		}
 
-		float get_fog_layer_transmittance(vec2 uv, float hit_distance) {
+		float get_fog_layer_transmittance(float2 uv, float hit_distance) {
 			float ray_scale = length(get_view_dir(uv));
 			float s = froxel_slice_coord(hit_distance < 0.0 ? FROXEL_FAR : min(hit_distance / ray_scale, FROXEL_FAR));
-			vec4 front, back;
+			float4 front, back;
 			froxel_sample(uv, s, front, back);
-			return mix(1.0, back.a, clamp(s, 0.0, 1.0));
+			return lerp(1.0, back.a, clamp(s, 0.0, 1.0));
 		}
 	]]
 end
 
 -- a cubic B-spline read of a rectangle inside an atlas, in four bilinear taps: bilinear alone shows a coarse texture's texels as squares. p is in the rectangle's texels
 froxel_fog.BSPLINE_GLSL = [[
-	vec4 texture_bspline(int tex, vec2 p, vec2 origin, vec2 rect_size, vec2 atlas_size) {
+	float4 texture_bspline(int tex, float2 p, float2 origin, float2 rect_size, float2 atlas_size) {
 		p -= 0.5;
-		vec2 base = floor(p);
-		vec2 f = p - base;
-		vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
-		vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
-		vec2 w3 = f * f * f / 6.0;
-		vec2 w2 = 1.0 - w0 - w1 - w3;
-		vec2 s0 = w0 + w1;
-		vec2 s1 = w2 + w3;
-		vec2 t0 = origin + clamp(base - 0.5 + w1 / s0, vec2(0.5), rect_size - 0.5);
-		vec2 t1 = origin + clamp(base + 1.5 + w3 / s1, vec2(0.5), rect_size - 0.5);
-		return textureLod(TEXTURE(tex), vec2(t0.x, t0.y) / atlas_size, 0.0) * s0.x * s0.y + textureLod(TEXTURE(tex), vec2(t1.x, t0.y) / atlas_size, 0.0) * s1.x * s0.y + textureLod(TEXTURE(tex), vec2(t0.x, t1.y) / atlas_size, 0.0) * s0.x * s1.y + textureLod(TEXTURE(tex), vec2(t1.x, t1.y) / atlas_size, 0.0) * s1.x * s1.y;
+		float2 base = floor(p);
+		float2 f = p - base;
+		float2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+		float2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+		float2 w3 = f * f * f / 6.0;
+		float2 w2 = 1.0 - w0 - w1 - w3;
+		float2 s0 = w0 + w1;
+		float2 s1 = w2 + w3;
+		float2 t0 = origin + clamp(base - 0.5 + w1 / s0, float2(0.5), rect_size - 0.5);
+		float2 t1 = origin + clamp(base + 1.5 + w3 / s1, float2(0.5), rect_size - 0.5);
+		return textureLod(TEXTURE(tex), float2(t0.x, t0.y) / atlas_size, 0.0) * s0.x * s0.y + textureLod(TEXTURE(tex), float2(t1.x, t0.y) / atlas_size, 0.0) * s1.x * s0.y + textureLod(TEXTURE(tex), float2(t0.x, t1.y) / atlas_size, 0.0) * s0.x * s1.y + textureLod(TEXTURE(tex), float2(t1.x, t1.y) / atlas_size, 0.0) * s1.x * s1.y;
 	}
 ]]
 froxel_fog.halo_block = {{"halo_tex", "int"}, {"droplet_tex", "int"}, {"halo_size", "vec2"}}
@@ -363,16 +363,16 @@ end
 function froxel_fog.GetHaloGLSL(block)
 	return froxel_fog.BSPLINE_GLSL .. (
 			[[
-		vec3 froxel_halo(vec2 uv) {
-			if (@@BLOCK@@.halo_tex < 0) return vec3(0.0);
+		float3 froxel_halo(float2 uv) {
+			if (@@BLOCK@@.halo_tex < 0) return float3(0.0);
 
-			return texture_bspline(@@BLOCK@@.halo_tex, uv * @@BLOCK@@.halo_size, vec2(0.0), @@BLOCK@@.halo_size, @@BLOCK@@.halo_size).rgb;
+			return texture_bspline(@@BLOCK@@.halo_tex, uv * @@BLOCK@@.halo_size, float2(0.0), @@BLOCK@@.halo_size, @@BLOCK@@.halo_size).rgb;
 		}
 
-		vec3 froxel_droplet(vec2 uv) {
-			if (@@BLOCK@@.droplet_tex < 0) return vec3(0.0);
+		float3 froxel_droplet(float2 uv) {
+			if (@@BLOCK@@.droplet_tex < 0) return float3(0.0);
 
-			return texture_bspline(@@BLOCK@@.droplet_tex, uv * @@BLOCK@@.halo_size, vec2(0.0), @@BLOCK@@.halo_size, @@BLOCK@@.halo_size).rgb;
+			return texture_bspline(@@BLOCK@@.droplet_tex, uv * @@BLOCK@@.halo_size, float2(0.0), @@BLOCK@@.halo_size, @@BLOCK@@.halo_size).rgb;
 		}
 	]]
 		):gsub("@@BLOCK@@", block)

@@ -112,18 +112,18 @@ end
 
 local function sample_shadow_texture(texture, uv)
 	-- one mip sharper than the shadow texel's footprint: mip 0 misses the cache on every fragment of a far cascade, and the footprint mip thins alpha tested foliage
-	return "texture(textures[nonuniformEXT(max(" .. texture .. ", 0))], " .. uv .. ", -1.0)"
+	return "texture(textures[NonUniformResourceIndex(max(" .. texture .. ", 0))], " .. uv .. ", -1.0)"
 end
 
 local function build_shadow_alpha_glsl(block)
 	return (
 			[[
-			vec2 base_uv(vec2 uv) {
-				return vec2(dot(%s.base_transform_u.xy, uv) + %s.base_transform_u.z, dot(%s.base_transform_v.xy, uv) + %s.base_transform_v.z);
+			float2 base_uv(float2 uv) {
+				return float2(dot(%s.base_transform_u.xy, uv) + %s.base_transform_u.z, dot(%s.base_transform_v.xy, uv) + %s.base_transform_v.z);
 			}
 
-			vec2 bump_uv(vec2 uv) {
-				return vec2(dot(%s.bump_transform_u.xy, uv) + %s.bump_transform_u.z, dot(%s.bump_transform_v.xy, uv) + %s.bump_transform_v.z);
+			float2 bump_uv(float2 uv) {
+				return float2(dot(%s.bump_transform_u.xy, uv) + %s.bump_transform_u.z, dot(%s.bump_transform_v.xy, uv) + %s.bump_transform_v.z);
 			}
 		]]
 		):format(block, block, block, block, block, block, block, block) .. model_pipeline.BuildAlphaSamplingGlsl{
@@ -247,7 +247,7 @@ do
 	local fields = {}
 
 	for _, field in ipairs(deformation.GetBlock()) do
-		fields[#fields + 1] = "\t\t" .. field[2] .. " " .. field[1] .. ";"
+		fields[#fields + 1] = "\t\t" .. glsl_meta.slang_type(field[2]) .. " " .. field[1] .. ";"
 	end
 
 	SHADOW_MULTI_DRAW_COMMON_GLSL = glsl_meta.PRELUDE .. [[
@@ -258,8 +258,8 @@ do
 	};
 
 	struct ShadowBatch {
-		uvec4 addresses;
-		uvec2 extras_address;
+		uint4 addresses;
+		uint2 extras_address;
 		uint index_is_32;
 		int albedo_texture_index;
 ]] .. table.concat(
@@ -272,10 +272,10 @@ do
 		float color_multiplier_a;
 		float alpha_cutoff;
 		int normal_texture_index;
-		vec4 base_transform_u;
-		vec4 base_transform_v;
-		vec4 bump_transform_u;
-		vec4 bump_transform_v;
+		float4 base_transform_u;
+		float4 base_transform_v;
+		float4 bump_transform_u;
+		float4 bump_transform_v;
 		float shell_sink;
 		VertexAnimation_t anim;
 	};
@@ -286,9 +286,9 @@ do
 
 	struct Constants {
 		mat4 light_space_matrix;
-		vec3 light_position;
+		float3 light_position;
 		float light_far_plane;
-		vec3 wind_camera;
+		float3 wind_camera;
 		float wind_pixel_scale;
 		float time;
 		float prev_time;
@@ -319,11 +319,11 @@ local function build_shadow_multi_draw_vertex_stage(linear_depth_output)
 				float v[];
 			}; typealias ShadowVertexData = Ptr<ShadowVertexData_t>;
 
-			layout(location = 0) out vec2 out_uv;
+			layout(location = 0) out float2 out_uv;
 			layout(location = 1) nointerpolation out uint out_batch;
 			]] .. (
 				linear_depth_output and
-				"layout(location = 2) out vec3 out_world_pos;" or
+				"layout(location = 2) out float3 out_world_pos;" or
 				""
 			) .. [[
 
@@ -336,31 +336,31 @@ local function build_shadow_multi_draw_vertex_stage(linear_depth_output)
 
 			void main() {
 				uint batch_index = pc.draw_groups != 0ul ? ShadowDrawGroups(pc.draw_groups).g[gl_DrawID] : uint(gl_DrawID);
-				uvec4 addresses = SHADOW_BATCH[batch_index].addresses;
+				uint4 addresses = SHADOW_BATCH[batch_index].addresses;
 
 				if (addresses.x == 0u && addresses.y == 0u) {
-					gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+					gl_Position = float4(2.0, 2.0, 2.0, 1.0);
 					return;
 				}
 
 				uint index = uint(gl_VertexIndex);
 				ShadowVertexData data = ShadowVertexData(packUint2x32(addresses.xy));
-				vec3 local_pos = shadow_vertex_position(data, index);
-				vec2 uv = shadow_vertex_uv(data, index);
+				float3 local_pos = shadow_vertex_position(data, index);
+				float2 uv = shadow_vertex_uv(data, index);
 				shadow_world = ShadowInstanceData(pc.instances).worlds[gl_InstanceIndex];
 				vertex_animation = SHADOW_BATCH[batch_index].anim;
 				vertex_animation.Time = pc.time;
 				vertex_animation.PrevTime = pc.prev_time;
 				vertex_animation.DetailTime = pc.detail_time;
 				vertex_animation.PrevDetailTime = pc.detail_time;
-				vec3 local_normal = shadow_vertex_normal(data, index);
-				vec3 world_pos = deform(local_pos, local_normal, index, shadow_world, false).position;
+				float3 local_normal = shadow_vertex_normal(data, index);
+				float3 world_pos = deform(local_pos, local_normal, index, shadow_world, false).position;
 
 				if (SHADOW_BATCH[batch_index].shell_sink > 0.0) {
 					world_pos -= normalize(transpose(inverse(mat3(shadow_world))) * local_normal) * SHADOW_BATCH[batch_index].shell_sink;
 				}
 
-				gl_Position = pc.light_space_matrix * vec4(world_pos, 1.0);
+				gl_Position = pc.light_space_matrix * float4(world_pos, 1.0);
 				out_uv = uv;
 				out_batch = batch_index;
 				]] .. (
@@ -379,11 +379,11 @@ local function build_shadow_multi_draw_fragment_stage(bindless_texture_capacity,
 		type = "fragment",
 		code = SHADOW_MULTI_DRAW_COMMON_GLSL .. [[
 			layout(set = 1, binding = 0) uniform sampler2D textures[]] .. bindless_texture_capacity .. [[];
-			layout(location = 0) in vec2 in_uv;
+			layout(location = 0) in float2 in_uv;
 			layout(location = 1) nointerpolation in uint in_batch;
 			]] .. (
 				linear_depth_output and
-				"layout(location = 2) in vec3 in_world_pos;\nlayout(location = 0) out float out_distance;" or
+				"layout(location = 2) in float3 in_world_pos;\nlayout(location = 0) out float out_distance;" or
 				""
 			) .. "\n" .. Material.FlagSet:BuildGlsl("SHADOW_BATCH[in_batch].flags") .. build_shadow_alpha_glsl("SHADOW_BATCH[in_batch]") .. model_pipeline.BuildAlphaDiscardGlsl("SHADOW_BATCH[in_batch].alpha_cutoff", "alpha") .. (
 				linear_depth_output and
@@ -1689,11 +1689,7 @@ local shadows = pvars.Setup2{
 pvars.EndGroup()
 
 function ShadowMap:IsEnabled()
-	return self.enabled and
-		(
-			self.role == "runoff" or
-			shadows:Get()
-		)
+	return self.enabled and (self.role == "runoff" or shadows:Get())
 end
 
 function ShadowMap:SetEnabled(enabled)

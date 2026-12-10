@@ -134,7 +134,6 @@ T.Test3D("Graphics render3d particles do nothing without precipitation", functio
 	if not ok then error(err, 0) end
 end)
 
-
 local function count_alive(records, count)
 	local alive = 0
 
@@ -146,7 +145,6 @@ local function count_alive(records, count)
 
 	return alive
 end
-
 
 T.Test3D("Graphics render3d particle emitter spawns the number its rate and bursts ask for", function(draw)
 	init()
@@ -239,7 +237,7 @@ T.Test3D("Graphics render3d particle shaders run their glsl hooks with params, d
 			end
 
 			T(checked)["=="](32)
-			define("p.velocity += vec3(0.0, 0.0, 1.0) * Push * dt;")
+			define("p.velocity += float3(0.0, 0.0, 1.0) * Push * dt;")
 			particles.Recompile()
 			emitter:Burst(32)
 			step(draw, 4)
@@ -264,7 +262,7 @@ T.Test3D("Graphics render3d particle shaders run their glsl hooks with params, d
 			local failed, message = pcall(particles.Recompile)
 			T(failed)["=="](false)
 			T(particle_shaders.ParseError(message):find("test_shader line 2", 1, true) ~= nil)["=="](true)
-			define("p.velocity += vec3(0.0, 0.0, 1.0) * Push * dt;")
+			define("p.velocity += float3(0.0, 0.0, 1.0) * Push * dt;")
 			particles.Recompile()
 			step(draw, 2)
 		end,

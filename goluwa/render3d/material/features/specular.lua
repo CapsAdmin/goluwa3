@@ -14,9 +14,9 @@ return {
 	},
 	weather = [[
 
-		s.specular = mix(s.specular, 0.45, w.snow);
+		s.specular = lerp(s.specular, 0.45, w.snow);
 	]],
 	surface_decode = [[
-		s.F0 = mix(vec3(0.04 * s.specular), s.albedo, s.metallic);
+		s.F0 = lerp(float3(0.04 * s.specular), s.albedo, s.metallic);
 	]],
 }

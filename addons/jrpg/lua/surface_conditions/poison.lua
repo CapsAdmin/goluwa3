@@ -29,7 +29,7 @@ return {
 		poison -= dt / ]] .. f(DECAY_TIME) .. [[ + c.heat * ]] .. f(BURN_OFF) .. [[ * dt;
 
 		if (c.poison_volume > 0.3 && sim_random() < dt * ]] .. f(FLOW_RATE) .. [[) {
-			int neighbor = sim_reach(c, sim_random_tangent(c, vec3(0.0, -1.5, 0.0)));
+			int neighbor = sim_reach(c, sim_random_tangent(c, float3(0.0, -1.5, 0.0)));
 
 			if (neighbor >= 0) {
 				SurfaceCell n = sim_load(uint(neighbor));
@@ -47,7 +47,7 @@ return {
 		return c.poison > 0.0;
 	]],
 	site = [[
-		return vec4(smoothstep(0.1, 0.6, c.poison) * (1.0 + c.heat * 3.0), 0.0, 0.0, 0.0);
+		return float4(smoothstep(0.1, 0.6, c.poison) * (1.0 + c.heat * 3.0), 0.0, 0.0, 0.0);
 	]],
 	particles = {
 		{
@@ -72,22 +72,22 @@ return {
 	},
 	glsl = {
 		common = [[
-			vec3 poison_bubbles(vec3 P, float time) {
-				vec3 slope = vec3(0.0);
+			float3 poison_bubbles(float3 P, float time) {
+				float3 slope = float3(0.0);
 
 				for (int layer = 0; layer < 2; layer++) {
-					vec2 q = P.xz / 0.11 + vec2(float(layer) * 0.43, float(layer) * 0.71);
-					vec2 cell = floor(q);
+					float2 q = P.xz / 0.11 + float2(float(layer) * 0.43, float(layer) * 0.71);
+					float2 cell = floor(q);
 
 					for (int y = -1; y <= 1; y++) {
 						for (int x = -1; x <= 1; x++) {
-							vec2 c = cell + vec2(x, y);
-							vec3 r = pcg3d_unorm(uvec3(uvec2(ivec2(c) + 32768), uint(layer) + 5u));
-							float cycle = time / mix(1.5, 4.0, r.z) + r.x * 7.0;
-							float age = fract(cycle);
-							vec3 r2 = pcg3d_unorm(uvec3(uvec2(ivec2(c) + 32768), uint(floor(cycle)) * 4u + uint(layer)));
-							vec2 delta = q - c - (0.2 + r2.xy * 0.6);
-							float radius = mix(0.05, 0.4, r2.z) * smoothstep(0.0, 0.85, age) * (1.0 - smoothstep(0.92, 1.0, age));
+							float2 c = cell + float2(x, y);
+							float3 r = pcg3d_unorm(uint3(uint2(int2(c) + 32768), uint(layer) + 5u));
+							float cycle = time / lerp(1.5, 4.0, r.z) + r.x * 7.0;
+							float age = frac(cycle);
+							float3 r2 = pcg3d_unorm(uint3(uint2(int2(c) + 32768), uint(floor(cycle)) * 4u + uint(layer)));
+							float2 delta = q - c - (0.2 + r2.xy * 0.6);
+							float radius = lerp(0.05, 0.4, r2.z) * smoothstep(0.0, 0.85, age) * (1.0 - smoothstep(0.92, 1.0, age));
 							float d2 = dot(delta, delta);
 
 							if (radius <= 0.0 || d2 >= radius * radius) continue;
@@ -104,21 +104,21 @@ return {
 		]],
 		surface = [[
 			if (e.poison > 0.0) {
-				vec4 broad = effect_noise(e.P, e.N, 0.42);
-				float threshold = mix(0.1, 0.75, broad.r);
+				float4 broad = effect_noise(e.P, e.N, 0.42);
+				float threshold = lerp(0.1, 0.75, broad.r);
 				float cover = smoothstep(threshold - 0.05, threshold + 0.05, e.poison * 1.1);
 				float depth = smoothstep(threshold, threshold + 0.45, e.poison);
-				vec3 sludge = mix(vec3(0.12, 0.25, 0.02), vec3(0.025, 0.07, 0.008), depth);
-				s.albedo = mix(s.albedo, sludge, cover);
+				float3 sludge = lerp(float3(0.12, 0.25, 0.02), float3(0.025, 0.07, 0.008), depth);
+				s.albedo = lerp(s.albedo, sludge, cover);
 				s.metallic *= 1.0 - cover;
-				s.roughness_alpha = mix(s.roughness_alpha, 0.25, cover);
-				add_surface_film(w, cover * mix(0.6, 1.0, depth), 0.002);
+				s.roughness_alpha = lerp(s.roughness_alpha, 0.25, cover);
+				add_surface_film(w, cover * lerp(0.6, 1.0, depth), 0.002);
 
 				float flat_surface = smoothstep(0.6, 0.9, s.geometric_N.y);
-				vec3 bubbles = poison_bubbles(e.P, BLOCK.effect_time) * depth * flat_surface;
-				s.coat_smooth_N = normalize(s.coat_smooth_N - vec3(bubbles.x, 0.0, bubbles.z) * 0.6);
-				float pulse = effect_noise(e.P + vec3(BLOCK.effect_time * 0.05, 0.0, 0.0), e.N, 0.7).g;
-				s.emissive += vec3(0.25, 1.0, 0.06) * cover * (0.015 + 0.06 * pulse * depth + bubbles.y * 0.25);
+				float3 bubbles = poison_bubbles(e.P, BLOCK.effect_time) * depth * flat_surface;
+				s.coat_smooth_N = normalize(s.coat_smooth_N - float3(bubbles.x, 0.0, bubbles.z) * 0.6);
+				float pulse = effect_noise(e.P + float3(BLOCK.effect_time * 0.05, 0.0, 0.0), e.N, 0.7).g;
+				s.emissive += float3(0.25, 1.0, 0.06) * cover * (0.015 + 0.06 * pulse * depth + bubbles.y * 0.25);
 			}
 		]],
 	},

@@ -18,7 +18,7 @@ function gbuffer_inspect.GetEntries()
 	local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 	entries = {
 		{name = "albedo", sheet = "albedo", glsl = "gbuffer_albedo(pixel)"},
-		{name = "alpha", sheet = "alpha", glsl = "vec3(gbuffer_alpha(pixel))"},
+		{name = "alpha", sheet = "alpha", glsl = "float3(gbuffer_alpha(pixel))"},
 	}
 
 	for _, field in ipairs(gbuffer_layout.fields) do
@@ -28,7 +28,7 @@ function gbuffer_inspect.GetEntries()
 				accessor .. "(pixel) * 0.5 + 0.5"
 			)
 			or
-			string.format("vec3(%s(pixel) / %.6f)", accessor, field.max or 1)
+			string.format("float3(%s(pixel) / %.6f)", accessor, field.max or 1)
 		entries[#entries + 1] = {
 			name = field.name,
 			sheet = field.sheet or field.name,
@@ -45,12 +45,12 @@ function gbuffer_inspect.GetEntries()
 	entries[#entries + 1] = {
 		name = "depth",
 		sheet = "depth",
-		glsl = "vec3(1.0 - exp(-gbuffer_view_distance(pixel) / 40.0))",
+		glsl = "float3(1.0 - exp(-gbuffer_view_distance(pixel) / 40.0))",
 	}
 	entries[#entries + 1] = {
 		name = "velocity",
 		sheet = "velocity",
-		glsl = "vec3(abs(gbuffer_fetch_nearest(GBUFFER.velocity_tex, pixel).rg) * 200.0, 0.0)",
+		glsl = "float3(abs(gbuffer_fetch_nearest(GBUFFER.velocity_tex, pixel).rg) * 200.0, 0.0)",
 	}
 
 	for i, entry in ipairs(entries) do

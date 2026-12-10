@@ -12,7 +12,7 @@ local SHORE_X = 140
 local WIND_STEP = 1
 local MAX_WIND = 30
 local HEIGHT_GLSL = [=[
-float terrain_height(vec2 p) {
+float terrain_height(float2 p) {
 	float s = p.x - ]=] .. SHORE_X .. [=[.0 + 18.0 * sin(p.y / 83.0) + 7.0 * sin(p.y / 29.0 + 1.0);
 	float sea = -40.0 * (1.0 - exp(min(s, 0.0) / 240.0));
 	float beach = 7.0 * (1.0 - exp(-max(s, 0.0) / 45.0));
@@ -21,14 +21,14 @@ float terrain_height(vec2 p) {
 }
 ]=]
 local SPLAT_GLSL = [=[
-vec4 terrain_splat(vec2 p, float h, vec3 n) {
+float4 terrain_splat(float2 p, float h, float3 n) {
 	float inland = smoothstep(4.0, 6.5, h);
-	return vec4(1.0 - inland, inland, 0.0, 0.0);
+	return float4(1.0 - inland, inland, 0.0, 0.0);
 }
 ]=]
 local COLOR_GLSL = [=[
-vec3 terrain_color(vec2 p, float h, vec3 n) {
-	return vec3(0.5, 0.45, 0.37);
+float3 terrain_color(float2 p, float h, float3 n) {
+	return float3(0.5, 0.45, 0.37);
 }
 ]=]
 

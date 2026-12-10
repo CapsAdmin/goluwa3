@@ -633,19 +633,19 @@ function clouds.GetShadowGLSL(prefix)
 	return [[
 		#ifndef CLOUD_SHADOW_GLSL
 		#define CLOUD_SHADOW_GLSL
-		float get_cloud_shadow(vec3 world_pos) {
+		float get_cloud_shadow(float3 world_pos) {
 			if (]] .. prefix .. [[.cloud_shadow_tex < 0) return ]] .. prefix .. [[.cloud_shadow_fallback;
 
-			vec3 s = vec3(
+			float3 s = float3(
 				dot(]] .. prefix .. [[.cloud_shadow_axes[0].xyz, world_pos) + ]] .. prefix .. [[.cloud_shadow_axes[0].w,
 				dot(]] .. prefix .. [[.cloud_shadow_axes[1].xyz, world_pos) + ]] .. prefix .. [[.cloud_shadow_axes[1].w,
 				dot(]] .. prefix .. [[.cloud_shadow_axes[2].xyz, world_pos) + ]] .. prefix .. [[.cloud_shadow_axes[2].w
 			);
-			vec2 edge = abs(s.xy - 0.5) * 2.0;
+			float2 edge = abs(s.xy - 0.5) * 2.0;
 			float outside = smoothstep(0.85, 1.0, max(edge.x, edge.y));
-			vec4 bsm = textureLod(TEXTURE(]] .. prefix .. [[.cloud_shadow_tex), s.xy, 0.0);
+			float4 bsm = textureLod(TEXTURE(]] .. prefix .. [[.cloud_shadow_tex), s.xy, 0.0);
 			float od = min(max(s.z - bsm.x, 0.0) * 1000.0 * bsm.y, bsm.z);
-			return mix(exp(-od), ]] .. prefix .. [[.cloud_shadow_fallback, outside);
+			return lerp(exp(-od), ]] .. prefix .. [[.cloud_shadow_fallback, outside);
 		}
 		#endif
 	]]
@@ -747,44 +747,44 @@ end
 
 clouds.NOISE_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetRemapGLSL() .. [[
 
-	vec3 cloud_random3(ivec3 c, ivec3 period, uint seed) {
-		uvec3 w = uvec3((c + period * 64) % period);
-		return vec3(pcg3d(w + uvec3(seed, seed * 7u, seed * 13u)) & 0xffffu) / 65535.0;
+	float3 cloud_random3(int3 c, int3 period, uint seed) {
+		uint3 w = uint3((c + period * 64) % period);
+		return float3(pcg3d(w + uint3(seed, seed * 7u, seed * 13u)) & 0xffffu) / 65535.0;
 	}
 
-	float cloud_gradient(ivec3 c, vec3 f, ivec3 o, ivec3 period, uint seed) {
-		return dot(cloud_random3(c + o, period, seed) * 2.0 - 1.0, f - vec3(o));
+	float cloud_gradient(int3 c, float3 f, int3 o, int3 period, uint seed) {
+		return dot(cloud_random3(c + o, period, seed) * 2.0 - 1.0, f - float3(o));
 	}
 
-	float cloud_perlin(vec3 p, ivec3 period, uint seed) {
-		ivec3 c = ivec3(floor(p));
-		vec3 f = p - vec3(c);
-		vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-		return mix(
-			mix(
-				mix(cloud_gradient(c, f, ivec3(0, 0, 0), period, seed), cloud_gradient(c, f, ivec3(1, 0, 0), period, seed), u.x),
-				mix(cloud_gradient(c, f, ivec3(0, 1, 0), period, seed), cloud_gradient(c, f, ivec3(1, 1, 0), period, seed), u.x),
+	float cloud_perlin(float3 p, int3 period, uint seed) {
+		int3 c = int3(floor(p));
+		float3 f = p - float3(c);
+		float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+		return lerp(
+			lerp(
+				lerp(cloud_gradient(c, f, int3(0, 0, 0), period, seed), cloud_gradient(c, f, int3(1, 0, 0), period, seed), u.x),
+				lerp(cloud_gradient(c, f, int3(0, 1, 0), period, seed), cloud_gradient(c, f, int3(1, 1, 0), period, seed), u.x),
 				u.y
 			),
-			mix(
-				mix(cloud_gradient(c, f, ivec3(0, 0, 1), period, seed), cloud_gradient(c, f, ivec3(1, 0, 1), period, seed), u.x),
-				mix(cloud_gradient(c, f, ivec3(0, 1, 1), period, seed), cloud_gradient(c, f, ivec3(1, 1, 1), period, seed), u.x),
+			lerp(
+				lerp(cloud_gradient(c, f, int3(0, 0, 1), period, seed), cloud_gradient(c, f, int3(1, 0, 1), period, seed), u.x),
+				lerp(cloud_gradient(c, f, int3(0, 1, 1), period, seed), cloud_gradient(c, f, int3(1, 1, 1), period, seed), u.x),
 				u.y
 			),
 			u.z
 		);
 	}
 
-	float cloud_worley(vec3 p, ivec3 period, uint seed) {
-		ivec3 c = ivec3(floor(p));
-		vec3 f = p - vec3(c);
+	float cloud_worley(float3 p, int3 period, uint seed) {
+		int3 c = int3(floor(p));
+		float3 f = p - float3(c);
 		float d = 1e9;
 
 		for (int z = -1; z <= 1; z++) {
 			for (int y = -1; y <= 1; y++) {
 				for (int x = -1; x <= 1; x++) {
-					ivec3 o = ivec3(x, y, z);
-					vec3 r = vec3(o) + cloud_random3(c + o, period, seed) - f;
+					int3 o = int3(x, y, z);
+					float3 r = float3(o) + cloud_random3(c + o, period, seed) - f;
 					d = min(d, dot(r, r));
 				}
 			}
@@ -793,13 +793,13 @@ clouds.NOISE_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetRemapGLSL() .. [
 		return 1.0 - clamp(sqrt(d), 0.0, 1.0);
 	}
 
-	float cloud_perlin_fbm(vec3 p, ivec3 freq, int octaves, uint seed) {
+	float cloud_perlin_fbm(float3 p, int3 freq, int octaves, uint seed) {
 		float sum = 0.0;
 		float amplitude = 1.0;
 		float total = 0.0;
 
 		for (int i = 0; i < octaves; i++) {
-			sum += cloud_perlin(p * vec3(freq), freq, seed + uint(i)) * amplitude;
+			sum += cloud_perlin(p * float3(freq), freq, seed + uint(i)) * amplitude;
 			total += amplitude;
 			amplitude *= 0.5;
 			freq *= 2;
@@ -809,26 +809,26 @@ clouds.NOISE_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetRemapGLSL() .. [
 	}
 
 	// gradient noise over p 0..1 with this many cells per side, repeating over it, about -1..1
-	float cloud_region_noise(vec2 p, float cells, uint seed) {
-		vec2 q = p * cells;
-		vec2 c = floor(q);
-		vec2 f = q - c;
-		vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-		vec4 n;
+	float cloud_region_noise(float2 p, float cells, uint seed) {
+		float2 q = p * cells;
+		float2 c = floor(q);
+		float2 f = q - c;
+		float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+		float4 n;
 
 		for (int k = 0; k < 4; k++) {
-			vec2 o = vec2(k & 1, k >> 1);
-			uint h = pcg3d(uvec3(uvec2(mod(c + o, cells)), seed)).x;
-			n[k] = dot(vec2(h & 0xffffu, h >> 16u) / 32767.5 - 1.0, f - o);
+			float2 o = float2(k & 1, k >> 1);
+			uint h = pcg3d(uint3(uint2(mod(c + o, cells)), seed)).x;
+			n[k] = dot(float2(h & 0xffffu, h >> 16u) / 32767.5 - 1.0, f - o);
 		}
 
-		return mix(mix(n.x, n.y, u.x), mix(n.z, n.w, u.x), u.y);
+		return lerp(lerp(n.x, n.y, u.x), lerp(n.z, n.w, u.x), u.y);
 	}
 
-	float cloud_worley_fbm(vec3 p, ivec3 freq, uint seed) {
-		return cloud_worley(p * vec3(freq), freq, seed) * 0.625 +
-			cloud_worley(p * vec3(freq * 2), freq * 2, seed + 1u) * 0.25 +
-			cloud_worley(p * vec3(freq * 4), freq * 4, seed + 2u) * 0.125;
+	float cloud_worley_fbm(float3 p, int3 freq, uint seed) {
+		return cloud_worley(p * float3(freq), freq, seed) * 0.625 +
+			cloud_worley(p * float3(freq * 2), freq * 2, seed + 1u) * 0.25 +
+			cloud_worley(p * float3(freq * 4), freq * 4, seed + 2u) * 0.125;
 	}
 
 ]]
@@ -875,18 +875,18 @@ function clouds.GetGLSL(block)
 		static const float CLOUD_UNRESOLVED_DEPTH = ]] .. clouds.UNRESOLVED_DEPTH .. [[;
 
 		struct cloud_ray_t {
-			vec3 origin;
-			vec3 dir;
+			float3 origin;
+			float3 dir;
 			float h0;
 			float b;
 		};
 
-		cloud_ray_t cloud_ray(vec3 origin, vec3 dir) {
+		cloud_ray_t cloud_ray(float3 origin, float3 dir) {
 			cloud_ray_t r;
 			r.origin = origin;
 			r.dir = dir;
-			vec3 q = vec3(origin.x, origin.y + CLOUD_EYE_HEIGHT, origin.z);
-			r.h0 = (dot(q, q) + 2.0 * CLOUD_PLANET_RADIUS * q.y) / (length(vec3(q.x, q.y + CLOUD_PLANET_RADIUS, q.z)) + CLOUD_PLANET_RADIUS);
+			float3 q = float3(origin.x, origin.y + CLOUD_EYE_HEIGHT, origin.z);
+			r.h0 = (dot(q, q) + 2.0 * CLOUD_PLANET_RADIUS * q.y) / (length(float3(q.x, q.y + CLOUD_PLANET_RADIUS, q.z)) + CLOUD_PLANET_RADIUS);
 			r.b = dot(q, dir) + CLOUD_PLANET_RADIUS * dir.y;
 			return r;
 		}
@@ -897,40 +897,40 @@ function clouds.GetGLSL(block)
 			return (r.h0 * (2.0 * CLOUD_PLANET_RADIUS + r.h0) + k) / (sqrt(max(rh * rh + k, 0.0)) + CLOUD_PLANET_RADIUS);
 		}
 
-		vec2 cloud_sphere(cloud_ray_t r, float a) {
+		float2 cloud_sphere(cloud_ray_t r, float a) {
 			float c = (r.h0 - a) * (2.0 * CLOUD_PLANET_RADIUS + r.h0 + a);
 			float disc = r.b * r.b - c;
 
-			if (disc < 0.0) return vec2(1e30, -1e30);
+			if (disc < 0.0) return float2(1e30, -1e30);
 
 			float s = sqrt(disc);
 			float q = r.b >= 0.0 ? -r.b - s : -r.b + s;
 
-			if (abs(q) < 1e-6) return vec2(0.0);
+			if (abs(q) < 1e-6) return float2(0.0);
 
 			float t0 = q;
 			float t1 = c / q;
-			return vec2(min(t0, t1), max(t0, t1));
+			return float2(min(t0, t1), max(t0, t1));
 		}
 
-		int cloud_shell(cloud_ray_t r, float a0, float a1, float t_max, out vec4 seg) {
-			seg = vec4(0.0);
-			vec2 outer = cloud_sphere(r, a1);
+		int cloud_shell(cloud_ray_t r, float a0, float a1, float t_max, out float4 seg) {
+			seg = float4(0.0);
+			float2 outer = cloud_sphere(r, a1);
 			float s0 = max(outer.x, 0.0);
 			float e0 = min(outer.y, t_max);
 
 			if (e0 <= s0) return 0;
 
-			vec2 inner = cloud_sphere(r, a0);
+			float2 inner = cloud_sphere(r, a0);
 
 			if (inner.x > inner.y) {
-				seg.xy = vec2(s0, e0);
+				seg.xy = float2(s0, e0);
 				return 1;
 			}
 
 			int n = 0;
-			vec2 a = vec2(s0, min(e0, inner.x));
-			vec2 b = vec2(max(s0, inner.y), e0);
+			float2 a = float2(s0, min(e0, inner.x));
+			float2 b = float2(max(s0, inner.y), e0);
 
 			if (a.y > a.x) {
 				seg.xy = a;
@@ -945,31 +945,31 @@ function clouds.GetGLSL(block)
 			return n;
 		}
 
-		vec3 cloud_up(vec3 p) {
-			return normalize(vec3(p.x, p.y + CLOUD_EYE_HEIGHT + CLOUD_PLANET_RADIUS, p.z));
+		float3 cloud_up(float3 p) {
+			return normalize(float3(p.x, p.y + CLOUD_EYE_HEIGHT + CLOUD_PLANET_RADIUS, p.z));
 		}
 
 		float cloud_height_profile(float hf, float type) {
-			float bottom = smoothstep(0.0, mix(0.08, 0.15, type), hf);
-			float top = 1.0 - smoothstep(mix(0.7, 0.25, type), 1.0, hf);
+			float bottom = smoothstep(0.0, lerp(0.08, 0.15, type), hf);
+			float top = 1.0 - smoothstep(lerp(0.7, 0.25, type), 1.0, hf);
 			return bottom * top;
 		}
 
 		// the region map at a point of the shape noise (xz in its tiles): r the slice of the shape noise to read, g the share of small clouds, b a coverage offset about -1..1, a how much shallower the clouds are
-		vec4 cloud_region(vec2 xz) {
-			return textureLod(TEXTURE(CLOUD_BLOCK.cloud_region_tex), xz / CLOUD_SHAPE_PERIOD, 0.0) * vec4(4.0, 1.0, 4.0, 1.0) - vec4(2.0, 0.0, 2.0, 0.0);
+		float4 cloud_region(float2 xz) {
+			return textureLod(TEXTURE(CLOUD_BLOCK.cloud_region_tex), xz / CLOUD_SHAPE_PERIOD, 0.0) * float4(4.0, 1.0, 4.0, 1.0) - float4(2.0, 0.0, 2.0, 0.0);
 		}
 
 		// a layer's coverage: its weather map and the region map, plus with system_scale the same map read twice at incommensurate rotated scales, so cloud systems far larger than the map do not repeat; inside the coverage map its channel replaces both large scale terms
-		float cloud_coverage(int i, vec2 xz, vec4 weather, vec4 region) {
-			vec4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
-			vec4 scale = CLOUD_BLOCK.cloud_layer_scale[i];
-			vec4 vary = CLOUD_BLOCK.cloud_layer_vary[i];
+		float cloud_coverage(int i, float2 xz, float4 weather, float4 region) {
+			float4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
+			float4 scale = CLOUD_BLOCK.cloud_layer_scale[i];
+			float4 vary = CLOUD_BLOCK.cloud_layer_vary[i];
 			float coverage = shape.z + region.b * CLOUD_BLOCK.cloud_layer_region[i].x;
 
 			if (vary.z > 0.0) {
-				vec2 a = vec2(xz.x * 0.8 - xz.y * 0.6, xz.x * 0.6 + xz.y * 0.8) / vary.z + vec2(0.37, 0.71);
-				vec2 b = vec2(xz.x * 0.28 + xz.y * 0.96, xz.y * 0.28 - xz.x * 0.96) / (vary.z * 0.37) + vec2(0.13, 0.52);
+				float2 a = float2(xz.x * 0.8 - xz.y * 0.6, xz.x * 0.6 + xz.y * 0.8) / vary.z + float2(0.37, 0.71);
+				float2 b = float2(xz.x * 0.28 + xz.y * 0.96, xz.y * 0.28 - xz.x * 0.96) / (vary.z * 0.37) + float2(0.13, 0.52);
 				float system = textureLod(TEXTURE(CLOUD_BLOCK.cloud_weather_tex), a, 0.0).r * 0.6 + textureLod(TEXTURE(CLOUD_BLOCK.cloud_weather_tex), b, 0.0).r * 0.4;
 				coverage += (system - 0.5) * vary.w;
 			}
@@ -977,11 +977,11 @@ function clouds.GetGLSL(block)
 			int channel = int(vary.x);
 
 			if (channel >= 0 && CLOUD_BLOCK.cloud_coverage_map_tex >= 0) {
-				vec4 rect = CLOUD_BLOCK.cloud_coverage_map_rect;
-				vec2 uv = (xz - rect.xy) * rect.z;
-				vec2 edge = abs(uv - 0.5) * 2.0;
+				float4 rect = CLOUD_BLOCK.cloud_coverage_map_rect;
+				float2 uv = (xz - rect.xy) * rect.z;
+				float2 edge = abs(uv - 0.5) * 2.0;
 				float inside = 1.0 - smoothstep(0.9, 1.0, max(edge.x, edge.y));
-				coverage = mix(coverage, textureLod(TEXTURE(CLOUD_BLOCK.cloud_coverage_map_tex), uv, 0.0)[channel], inside);
+				coverage = lerp(coverage, textureLod(TEXTURE(CLOUD_BLOCK.cloud_coverage_map_tex), uv, 0.0)[channel], inside);
 			}
 
 			return saturate(coverage + (weather.r - 0.5) * scale.w);
@@ -995,27 +995,27 @@ function clouds.GetGLSL(block)
 			return step(cloud_unresolved_pick, smoothstep(2.5, 3.5, log2(max(footprint * ]] .. clouds.BASE_NOISE_SIZE .. [[.0 / CLOUD_BLOCK.cloud_layer_scale[i].y, 1.0))));
 		}
 
-		float cloud_density_shaded(int i, vec3 p, float alt, bool detail, float footprint, out float shade) {
+		float cloud_density_shaded(int i, float3 p, float alt, bool detail, float footprint, out float shade) {
 			shade = 0.0;
-			vec4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
-			vec4 vary = CLOUD_BLOCK.cloud_layer_vary[i];
+			float4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
+			float4 vary = CLOUD_BLOCK.cloud_layer_vary[i];
 
 			if (alt <= shape.x - vary.y || alt >= shape.x + shape.y + vary.y) return 0.0;
 
-			vec4 style = CLOUD_BLOCK.cloud_layer_style[i];
-			vec4 scale = CLOUD_BLOCK.cloud_layer_scale[i];
-			vec4 offset = CLOUD_BLOCK.cloud_layer_offset[i];
-			vec4 offset2 = CLOUD_BLOCK.cloud_layer_offset2[i];
-			vec4 weather = textureLod(TEXTURE(CLOUD_BLOCK.cloud_weather_tex), (p.xz + offset.xy) / scale.x, 0.0);
+			float4 style = CLOUD_BLOCK.cloud_layer_style[i];
+			float4 scale = CLOUD_BLOCK.cloud_layer_scale[i];
+			float4 offset = CLOUD_BLOCK.cloud_layer_offset[i];
+			float4 offset2 = CLOUD_BLOCK.cloud_layer_offset2[i];
+			float4 weather = textureLod(TEXTURE(CLOUD_BLOCK.cloud_weather_tex), (p.xz + offset.xy) / scale.x, 0.0);
 			float hf = (alt - shape.x - (weather.a * 2.0 - 1.0) * vary.y) / shape.y;
 
 			if (hf <= 0.0 || hf >= 1.0) return 0.0;
 
-			vec2 shape_xz = (p.xz + offset.zw) / scale.y;
-			vec4 region = cloud_region(shape_xz);
-			vec4 regional = CLOUD_BLOCK.cloud_layer_region[i];
+			float2 shape_xz = (p.xz + offset.zw) / scale.y;
+			float4 region = cloud_region(shape_xz);
+			float4 regional = CLOUD_BLOCK.cloud_layer_region[i];
 			float coverage = cloud_coverage(i, p.xz, weather, region);
-			coverage = mix(coverage, saturate(coverage * 1.4 + 0.25), style.z * smoothstep(0.65, 0.9, hf));
+			coverage = lerp(coverage, saturate(coverage * 1.4 + 0.25), style.z * smoothstep(0.65, 0.9, hf));
 
 			if (coverage <= 0.0) return 0.0;
 
@@ -1029,14 +1029,14 @@ function clouds.GetGLSL(block)
 			}
 
 			float far_density = far * unresolved;
-			vec3 uvw = vec3(shape_xz.x, (alt + offset2.x) / scale.y + region.r, shape_xz.y);
+			float3 uvw = float3(shape_xz.x, (alt + offset2.x) / scale.y + region.r, shape_xz.y);
 			float lod = log2(max(footprint * ]] .. clouds.BASE_NOISE_SIZE .. [[.0 / scale.y, 1.0));
 			float heaps = style.x * (1.0 - style.z);
 			float top = 1.0 - regional.z * region.a;
 
 			if (heaps > 0.0) {
-				float cell = saturate((textureLod(cloud_base_noise, vec3(uvw.x, offset2.x / scale.y + region.r, uvw.z), max(lod, CLOUD_TOP_CELL_LOD)).g - 0.3) / 0.4);
-				top *= mix(1.0, mix(0.3, 1.0, mix(weather.g, cell, 0.6)), heaps);
+				float cell = saturate((textureLod(cloud_base_noise, float3(uvw.x, offset2.x / scale.y + region.r, uvw.z), max(lod, CLOUD_TOP_CELL_LOD)).g - 0.3) / 0.4);
+				top *= lerp(1.0, lerp(0.3, 1.0, lerp(weather.g, cell, 0.6)), heaps);
 			}
 
 			float h = hf / top;
@@ -1047,87 +1047,87 @@ function clouds.GetGLSL(block)
 
 			float profile = cloud_height_profile(h, style.x);
 			profile = max(profile, style.z * smoothstep(0.6, 0.8, hf) * (1.0 - smoothstep(0.92, 1.0, hf)));
-			vec4 n = textureLod(cloud_base_noise, uvw, lod);
+			float4 n = textureLod(cloud_base_noise, uvw, lod);
 
-			float base = saturate(remap(mix(n.r, n.a, region.g * regional.y), (1.0 - n.b) * 0.3, 1.0, 0.0, 1.0));
+			float base = saturate(remap(lerp(n.r, n.a, region.g * regional.y), (1.0 - n.b) * 0.3, 1.0, 0.0, 1.0));
 			float d = pow(saturate(remap(base * profile, 1.0 - coverage, 1.0, 0.0, 1.0)), 0.7);
-			d *= mix(1.0, mix(0.6, 1.0, smoothstep(0.0, 0.5, hf)), style.x);
-			d = mix(d, profile * (0.55 + 0.45 * base), smoothstep(0.9, 1.0, coverage));
+			d *= lerp(1.0, lerp(0.6, 1.0, smoothstep(0.0, 0.5, hf)), style.x);
+			d = lerp(d, profile * (0.55 + 0.45 * base), smoothstep(0.9, 1.0, coverage));
 
 			if (d <= 0.0) return far_density;
 
 			float inside = d;
 
 			if (detail) {
-				vec3 duvw = (vec3(p.x, alt, p.z) + offset2.yzw) / scale.z;
-				vec3 swirl = textureLod(cloud_base_noise, vec3(uvw.x, uvw.y * 0.5, uvw.z) * CLOUD_DETAIL_WARP_FREQUENCY + 0.31, CLOUD_DETAIL_WARP_LOD).rgb - 0.5;
+				float3 duvw = (float3(p.x, alt, p.z) + offset2.yzw) / scale.z;
+				float3 swirl = textureLod(cloud_base_noise, float3(uvw.x, uvw.y * 0.5, uvw.z) * CLOUD_DETAIL_WARP_FREQUENCY + 0.31, CLOUD_DETAIL_WARP_LOD).rgb - 0.5;
 				duvw += swirl * CLOUD_DETAIL_WARP_AMOUNT;
 				float detail_lod = log2(max(footprint * ]] .. clouds.DETAIL_NOISE_SIZE .. [[.0 / scale.z, 1.0));
-				vec3 dn = textureLod(cloud_detail_noise, duvw, max(detail_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb;
-				float dfbm = dot(dn, vec3(0.625, 0.25, 0.125));
+				float3 dn = textureLod(cloud_detail_noise, duvw, max(detail_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb;
+				float dfbm = dot(dn, float3(0.625, 0.25, 0.125));
 				float fine_lod = detail_lod + log2(CLOUD_FINE_DETAIL);
 				float fine_fade = 1.0 - smoothstep(1.5, 3.5, fine_lod);
 
 				if (fine_fade > 0.0) {
-					vec3 region = textureLod(cloud_base_noise, vec3(uvw.z, uvw.y * 0.5, uvw.x) * CLOUD_FINE_WARP_FREQUENCY + 0.67, CLOUD_DETAIL_WARP_LOD).rgb - 0.5;
-					vec3 turned_uvw = vec3(duvw.x * 0.6 - duvw.z * 0.8, duvw.y, duvw.x * 0.8 + duvw.z * 0.6);
-					vec3 fine_uvw = (turned_uvw + region * CLOUD_FINE_WARP_AMOUNT) * CLOUD_FINE_DETAIL + 0.37;
-					vec3 mid_uvw = (vec3(duvw.z * 0.8 + duvw.y * 0.6, duvw.x, duvw.y * 0.8 - duvw.z * 0.6) + region.gbr * CLOUD_FINE_WARP_AMOUNT) * CLOUD_MID_DETAIL + 0.71;
+					float3 region = textureLod(cloud_base_noise, float3(uvw.z, uvw.y * 0.5, uvw.x) * CLOUD_FINE_WARP_FREQUENCY + 0.67, CLOUD_DETAIL_WARP_LOD).rgb - 0.5;
+					float3 turned_uvw = float3(duvw.x * 0.6 - duvw.z * 0.8, duvw.y, duvw.x * 0.8 + duvw.z * 0.6);
+					float3 fine_uvw = (turned_uvw + region * CLOUD_FINE_WARP_AMOUNT) * CLOUD_FINE_DETAIL + 0.37;
+					float3 mid_uvw = (float3(duvw.z * 0.8 + duvw.y * 0.6, duvw.x, duvw.y * 0.8 - duvw.z * 0.6) + region.gbr * CLOUD_FINE_WARP_AMOUNT) * CLOUD_MID_DETAIL + 0.71;
 					float mid_lod = max(detail_lod + log2(CLOUD_MID_DETAIL), 0.0);
-					float fine = dot(textureLod(cloud_detail_noise, fine_uvw, max(fine_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, vec3(0.625, 0.25, 0.125));
-					float mid = dot(textureLod(cloud_detail_noise, mid_uvw, max(mid_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, vec3(0.625, 0.25, 0.125));
-					vec3 weights = mix(vec3(0.15), vec3(1.0), smoothstep(0.3, 0.7, vec3(region.r, region.g, region.b) + 0.5));
+					float fine = dot(textureLod(cloud_detail_noise, fine_uvw, max(fine_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, float3(0.625, 0.25, 0.125));
+					float mid = dot(textureLod(cloud_detail_noise, mid_uvw, max(mid_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, float3(0.625, 0.25, 0.125));
+					float3 weights = lerp(float3(0.15), float3(1.0), smoothstep(0.3, 0.7, float3(region.r, region.g, region.b) + 0.5));
 					weights.x *= CLOUD_COARSE_WEIGHT;
 					weights /= weights.x + weights.y + weights.z;
 					float multi = dfbm * weights.x + mid * weights.y + fine * weights.z;
-					dfbm = mix(dfbm, mix(dfbm, multi, CLOUD_FINE_DETAIL_AMOUNT), fine_fade);
+					dfbm = lerp(dfbm, lerp(dfbm, multi, CLOUD_FINE_DETAIL_AMOUNT), fine_fade);
 				}
 
-				float erode = mix(dfbm, 1.0 - dfbm, saturate(hf * 5.0));
+				float erode = lerp(dfbm, 1.0 - dfbm, saturate(hf * 5.0));
 				d = saturate(remap(d, erode * style.y * (1.0 - smoothstep(2.0, 4.0, detail_lod) * (1.0 - fine_fade)), 1.0, 0.0, 1.0));
 			}
 
 			float body_lod = log2(max(footprint * ]] .. clouds.DETAIL_NOISE_SIZE .. [[.0 / (scale.z * CLOUD_BODY_SCALE), 1.0));
 
 			if (detail && body_lod < 5.0 && inside < 1.0) {
-				vec3 body_uvw = (vec3(p.x, alt, p.z) + offset2.yzw) / (scale.z * CLOUD_BODY_SCALE);
-				body_uvw = vec3(body_uvw.x * 0.8 + body_uvw.z * 0.6, body_uvw.y, body_uvw.z * 0.8 - body_uvw.x * 0.6) + 0.53;
-				float billow = dot(textureLod(cloud_detail_noise, body_uvw, max(body_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, vec3(0.7, 0.3, 0.0));
+				float3 body_uvw = (float3(p.x, alt, p.z) + offset2.yzw) / (scale.z * CLOUD_BODY_SCALE);
+				body_uvw = float3(body_uvw.x * 0.8 + body_uvw.z * 0.6, body_uvw.y, body_uvw.z * 0.8 - body_uvw.x * 0.6) + 0.53;
+				float billow = dot(textureLod(cloud_detail_noise, body_uvw, max(body_lod, float(CLOUD_BLOCK.cloud_detail_min_mip))).rgb, float3(0.7, 0.3, 0.0));
 				float dent = 1.0 - smoothstep(CLOUD_BODY_LUMP_LOW, CLOUD_BODY_LUMP_HIGH, billow);
 				d *= 1.0 - CLOUD_BODY_DEPTH * dent * (1.0 - smoothstep(CLOUD_BODY_SHELL, 1.0, inside)) * (1.0 - smoothstep(2.0, 5.0, body_lod));
 			}
 
-			return mix(d * shape.w, unresolved, far);
+			return lerp(d * shape.w, unresolved, far);
 		}
 
-		float cloud_density(int i, vec3 p, float alt, bool detail, float footprint) {
+		float cloud_density(int i, float3 p, float alt, bool detail, float footprint) {
 			float shade;
 			return cloud_density_shaded(i, p, alt, detail, footprint, shade);
 		}
 
-		float cloud_flat_optical_depth(int i, vec3 p) {
-			vec4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
-			vec4 scale = CLOUD_BLOCK.cloud_layer_scale[i];
-			vec4 offset = CLOUD_BLOCK.cloud_layer_offset[i];
-			vec4 offset2 = CLOUD_BLOCK.cloud_layer_offset2[i];
-			vec4 weather = textureLod(TEXTURE(CLOUD_BLOCK.cloud_weather_tex), (p.xz + offset.xy) / scale.x, 0.0);
-			vec2 shape_uv = (p.xz + offset.zw) / scale.y;
-			vec4 region = cloud_region(shape_uv);
+		float cloud_flat_optical_depth(int i, float3 p) {
+			float4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
+			float4 scale = CLOUD_BLOCK.cloud_layer_scale[i];
+			float4 offset = CLOUD_BLOCK.cloud_layer_offset[i];
+			float4 offset2 = CLOUD_BLOCK.cloud_layer_offset2[i];
+			float4 weather = textureLod(TEXTURE(CLOUD_BLOCK.cloud_weather_tex), (p.xz + offset.xy) / scale.x, 0.0);
+			float2 shape_uv = (p.xz + offset.zw) / scale.y;
+			float4 region = cloud_region(shape_uv);
 			float coverage = cloud_coverage(i, p.xz, weather, region);
 			float streaks = saturate((weather.b - 0.1) / 0.6);
-			float field = streaks * mix(0.55, 1.0, textureLod(cloud_base_noise, vec3(shape_uv.x, offset2.x / scale.y + region.r, shape_uv.y), 1.0).b);
+			float field = streaks * lerp(0.55, 1.0, textureLod(cloud_base_noise, float3(shape_uv.x, offset2.x / scale.y + region.r, shape_uv.y), 1.0).b);
 			field = saturate(remap(field, 1.0 - coverage, 1.0, 0.0, 1.0));
-			field = mix(field, 0.6 + 0.4 * field, smoothstep(0.9, 1.0, coverage));
+			field = lerp(field, 0.6 + 0.4 * field, smoothstep(0.9, 1.0, coverage));
 			// unresolved from far away: the optical depth with the mean transmittance of the cloudy fraction, as for the volumetric layers
 			float footprint = distance(p, CLOUD_BLOCK.camera_position.xyz) * 2.0 / (abs(CLOUD_BLOCK.projection[1][1]) * CLOUD_BLOCK.render_size.y);
 			float lod = log2(max(footprint * ]] .. clouds.BASE_NOISE_SIZE .. [[.0 / scale.y, 1.0));
 			float cloudy = saturate(1.0 - (1.0 - coverage) / max(streaks, 1e-3));
 			float unresolved = -log(1.0 - cloudy * (1.0 - exp(-shape.w)));
-			return mix(field * shape.w, unresolved, smoothstep(2.5, 3.5, lod));
+			return lerp(field * shape.w, unresolved, smoothstep(2.5, 3.5, lod));
 		}
 
-		float cloud_light_optical_depth(int i, vec3 p, float alt, vec3 L, float L_up, int steps, float jitter, float footprint) {
-			vec4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
+		float cloud_light_optical_depth(int i, float3 p, float alt, float3 L, float L_up, int steps, float jitter, float footprint) {
+			float4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
 			float step_size = shape.y * 0.025;
 			float t = 0.0;
 			float od = 0.0;
@@ -1146,19 +1146,19 @@ function clouds.GetGLSL(block)
 			return od;
 		}
 
-		float cloud_upper_transmittance(int i, vec3 p, float alt, vec3 L, float L_up) {
+		float cloud_upper_transmittance(int i, float3 p, float alt, float3 L, float L_up) {
 			const float COLUMN_FOOTPRINT = 400.0;
 			float top = CLOUD_BLOCK.cloud_layer_shape[i].x + CLOUD_BLOCK.cloud_layer_shape[i].y + CLOUD_BLOCK.cloud_layer_vary[i].y;
 			float od = 0.0;
 
 			for (int j = 0; j < CLOUD_BLOCK.cloud_layer_count; j++) {
-				vec4 shape = CLOUD_BLOCK.cloud_layer_shape[j];
+				float4 shape = CLOUD_BLOCK.cloud_layer_shape[j];
 
 				if (j == i || shape.x - CLOUD_BLOCK.cloud_layer_vary[j].y < top) continue;
 
 				float mid = shape.x + shape.y * 0.5;
 				float s = (mid - alt) / L_up;
-				vec3 q = p + L * s;
+				float3 q = p + L * s;
 
 				if (CLOUD_BLOCK.cloud_layer_style[j].w > 0.5) {
 					od += cloud_flat_optical_depth(j, q) / L_up;
@@ -1170,24 +1170,24 @@ function clouds.GetGLSL(block)
 			return exp(-od);
 		}
 
-		vec4 cloud_march(vec3 origin, vec3 dir, float t_max, float jitter, float quality, out float depth) {
-			cloud_unresolved_pick = fract(jitter * 13.71 + 0.21);
+		float4 cloud_march(float3 origin, float3 dir, float t_max, float jitter, float quality, out float depth) {
+			cloud_unresolved_pick = frac(jitter * 13.71 + 0.21);
 			cloud_ray_t r = cloud_ray(origin, dir);
-			vec2 ground = cloud_sphere(r, 0.0);
+			float2 ground = cloud_sphere(r, 0.0);
 
 			if (ground.x > 0.0 && ground.x <= ground.y) t_max = min(t_max, ground.x);
 			int count = 0;
-			vec2 segs[CLOUD_MAX_SEGMENTS];
+			float2 segs[CLOUD_MAX_SEGMENTS];
 			int seg_layer[CLOUD_MAX_SEGMENTS];
 
 			for (int i = 0; i < CLOUD_BLOCK.cloud_layer_count; i++) {
-				vec4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
-				vec4 seg;
+				float4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
+				float4 seg;
 				float vary = CLOUD_BLOCK.cloud_layer_vary[i].y;
 				int n = cloud_shell(r, shape.x - vary, shape.x + shape.y + vary, t_max, seg);
 
 				for (int k = 0; k < n; k++) {
-					vec2 s = k == 0 ? seg.xy : seg.zw;
+					float2 s = k == 0 ? seg.xy : seg.zw;
 					int j = count;
 
 					while (j > 0 && segs[j - 1].x > s.x) {
@@ -1204,18 +1204,18 @@ function clouds.GetGLSL(block)
 
 			depth = count > 0 ? segs[count - 1].y : t_max;
 
-			if (count == 0) return vec4(0.0, 0.0, 0.0, 1.0);
+			if (count == 0) return float4(0.0, 0.0, 0.0, 1.0);
 
-			vec3 L = normalize(CLOUD_BLOCK.cloud_light_direction.xyz);
+			float3 L = normalize(CLOUD_BLOCK.cloud_light_direction.xyz);
 			float mu = dot(dir, L);
-			vec3 first_point = origin + dir * segs[0].x;
-			vec3 light = CLOUD_BLOCK.cloud_light_illuminance.rgb * sample_transmittance_lut(get_atmosphere_camera_origin(first_point), L);
-			vec3 sky_origin = get_atmosphere_camera_origin(first_point);
-			vec3 sky_irradiance = get_sky_irradiance_clear(sky_origin);
-			vec3 ambient_top = sky_irradiance / PI;
+			float3 first_point = origin + dir * segs[0].x;
+			float3 light = CLOUD_BLOCK.cloud_light_illuminance.rgb * sample_transmittance_lut(get_atmosphere_camera_origin(first_point), L);
+			float3 sky_origin = get_atmosphere_camera_origin(first_point);
+			float3 sky_irradiance = get_sky_irradiance_clear(sky_origin);
+			float3 ambient_top = sky_irradiance / PI;
 			float light_up = max(dot(normalize(sky_origin), L), 0.0);
-			vec3 ambient_bottom = 0.15 / PI * (light * light_up * CLOUD_BLOCK.cloud_mean_transmittance + sky_irradiance);
-			vec3 radiance = vec3(0.0);
+			float3 ambient_bottom = 0.15 / PI * (light * light_up * CLOUD_BLOCK.cloud_mean_transmittance + sky_irradiance);
+			float3 radiance = float3(0.0);
 			float transmittance = 1.0;
 			float depth_sum = 0.0;
 			float depth_weight = 0.0;
@@ -1224,24 +1224,24 @@ function clouds.GetGLSL(block)
 
 			for (int s = 0; s < count && transmittance > CLOUD_HIDDEN_TRANSMITTANCE; s++) {
 				int i = seg_layer[s];
-				vec4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
+				float4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
 				float t0 = segs[s].x;
 				float t1 = segs[s].y;
 				float length_ = t1 - t0;
 
 				if (CLOUD_BLOCK.cloud_layer_style[i].w > 0.5) {
 					float t = 0.5 * (t0 + t1);
-					vec3 p = origin + dir * t;
-					vec3 up = cloud_up(p);
+					float3 p = origin + dir * t;
+					float3 up = cloud_up(p);
 					float slant = clamp(length_ / shape.y, 1.0, 40.0);
 					float od = cloud_flat_optical_depth(i, p) * slant;
 
 					if (od > 1e-4) {
 						float L_up = dot(up, L);
 						float T = exp(-od);
-						float phase = mix(phase_henyey_greenstein(mu, 0.75), phase_henyey_greenstein(mu, -0.1), 0.3);
+						float phase = lerp(phase_henyey_greenstein(mu, 0.75), phase_henyey_greenstein(mu, -0.1), 0.3);
 						float upper = L_up > 0.01 ? cloud_upper_transmittance(i, p, shape.x + shape.y * 0.5, L, L_up) : 0.0;
-						vec3 S = light * phase * upper * smoothstep(-0.05, 0.05, L_up) + ambient_top;
+						float3 S = light * phase * upper * smoothstep(-0.05, 0.05, L_up) + ambient_top;
 						radiance += transmittance * (1.0 - T) * S;
 						depth_sum += t * transmittance * (1.0 - T);
 						depth_weight += transmittance * (1.0 - T);
@@ -1280,7 +1280,7 @@ function clouds.GetGLSL(block)
 					dt = min(dt, t1 - t);
 					float ts = t + dt * 0.5;
 					t += dt;
-					vec3 p = origin + dir * ts;
+					float3 p = origin + dir * ts;
 					float alt = cloud_altitude(r, ts);
 					float shade;
 					float view_footprint = quality >= 1.0 ? min(footprint_dt, max(ts * pixel_angle, 0.5)) : footprint_dt;
@@ -1301,31 +1301,31 @@ function clouds.GetGLSL(block)
 						continue;
 					}
 
-					vec3 up = cloud_up(p);
+					float3 up = cloud_up(p);
 					float L_up = dot(up, L);
 					if (light_reuse <= 0) {
-						light_od = cloud_light_optical_depth(i, p, alt, L, max(L_up, 0.02), light_steps, fract(jitter * 7.31 + 0.37), view_footprint);
+						light_od = cloud_light_optical_depth(i, p, alt, L, max(L_up, 0.02), light_steps, frac(jitter * 7.31 + 0.37), view_footprint);
 						light_reuse = CLOUD_LIGHT_REUSE;
 					}
 
 					light_reuse--;
 					float upper = L_up > 0.01 ? cloud_upper_transmittance(i, p, alt, L, L_up) : 1.0;
 					float hf = saturate((alt - shape.x) / shape.y);
-					float depth_powder = pow(density / shape.w, mix(0.5, 1.6, shade)) * 0.95 + 0.05;
+					float depth_powder = pow(density / shape.w, lerp(0.5, 1.6, shade)) * 0.95 + 0.05;
 					float height_powder = pow(smoothstep(0.02, 0.2, shade), 0.8) * 0.85 + 0.15;
 					// unresolved clouds are a thin average medium, but they are lit as the cloud tops they stand for, not as a thin wisp's edge
 					float unresolved = cloud_unresolved(i, view_footprint);
-					float powder = mix(mix(1.0, depth_powder * height_powder, saturate(mu * -0.5 + 0.6)), 1.0, unresolved);
-					float base_shadow = mix(mix(0.55, 1.0, smoothstep(-0.1, 0.45, shade)), 1.0, unresolved);
-					float diffusion = CLOUD_DIFFUSION * exp(-light_od * 0.03) * mix(0.35, 1.0, smoothstep(0.0, 0.45, shade));
-					vec3 sun = light * CLOUD_SUN_SCALE * ((medium_multiple_scattering(vec3(light_od), mu, CLOUD_FORWARD_G, CLOUD_BACK_G, CLOUD_BACK_SHARE, 1.0).x + diffusion) * upper * powder * base_shadow * smoothstep(-0.1, 0.02, L_up));
+					float powder = lerp(lerp(1.0, depth_powder * height_powder, saturate(mu * -0.5 + 0.6)), 1.0, unresolved);
+					float base_shadow = lerp(lerp(0.55, 1.0, smoothstep(-0.1, 0.45, shade)), 1.0, unresolved);
+					float diffusion = CLOUD_DIFFUSION * exp(-light_od * 0.03) * lerp(0.35, 1.0, smoothstep(0.0, 0.45, shade));
+					float3 sun = light * CLOUD_SUN_SCALE * ((medium_multiple_scattering(float3(light_od), mu, CLOUD_FORWARD_G, CLOUD_BACK_G, CLOUD_BACK_SHARE, 1.0).x + diffusion) * upper * powder * base_shadow * smoothstep(-0.1, 0.02, L_up));
 					float column = shape.w * shape.y * ]] .. string.format("%.3f", MEAN_SHAPE_DENSITY * 0.05) .. [[;
 					float sky_od = cloud_density(i, p + up * CLOUD_SKY_PROBE_NEAR, alt + CLOUD_SKY_PROBE_NEAR, false, max(CLOUD_SKY_PROBE_NEAR, view_footprint)) * (CLOUD_SKY_PROBE_NEAR * 2.0)
 						+ cloud_density(i, p + up * CLOUD_SKY_PROBE_FAR, alt + CLOUD_SKY_PROBE_FAR, false, max(CLOUD_SKY_PROBE_FAR, view_footprint)) * (CLOUD_SKY_PROBE_FAR * 1.17)
 						+ density * 25.0;
 					float sky_visibility = 0.3 + 0.7 / (sky_od * 0.35 + 1.0);
-					vec3 ambient = (ambient_top * exp(-column * (1.0 - hf)) + ambient_bottom * exp(-column * hf)) * sky_visibility * CLOUD_AMBIENT_SCALE;
-					vec3 S = density * (sun + ambient);
+					float3 ambient = (ambient_top * exp(-column * (1.0 - hf)) + ambient_bottom * exp(-column * hf)) * sky_visibility * CLOUD_AMBIENT_SCALE;
+					float3 S = density * (sun + ambient);
 					float T = exp(-density * dt);
 					radiance += transmittance * (S - S * T) / density;
 					depth_sum += ts * transmittance * (1.0 - T);
@@ -1338,23 +1338,23 @@ function clouds.GetGLSL(block)
 
 			transmittance *= smoothstep(CLOUD_HIDDEN_TRANSMITTANCE, CLOUD_HIDDEN_TRANSMITTANCE * 10.0, transmittance);
 
-			return vec4(radiance, transmittance);
+			return float4(radiance, transmittance);
 		}
 
-		float cloud_march_optical_depth(vec3 origin, vec3 dir, float t_max, float jitter, out float front, out float back) {
+		float cloud_march_optical_depth(float3 origin, float3 dir, float t_max, float jitter, out float front, out float back) {
 			cloud_ray_t r = cloud_ray(origin, dir);
 			float od = 0.0;
 			front = 1e30;
 			back = 0.0;
 
 			for (int i = 0; i < CLOUD_BLOCK.cloud_layer_count; i++) {
-				vec4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
-				vec4 seg;
+				float4 shape = CLOUD_BLOCK.cloud_layer_shape[i];
+				float4 seg;
 				float vary = CLOUD_BLOCK.cloud_layer_vary[i].y;
 				int n = cloud_shell(r, shape.x - vary, shape.x + shape.y + vary, t_max, seg);
 
 				for (int k = 0; k < n; k++) {
-					vec2 s = k == 0 ? seg.xy : seg.zw;
+					float2 s = k == 0 ? seg.xy : seg.zw;
 
 					if (CLOUD_BLOCK.cloud_layer_style[i].w > 0.5) {
 						float t = 0.5 * (s.x + s.y);

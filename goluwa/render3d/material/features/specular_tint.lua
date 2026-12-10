@@ -16,8 +16,8 @@ return {
 	},
 	surface_finish = [[
 		if (s.specular_tint > 0.0) {
-			vec3 chroma = s.albedo / max(max(s.albedo.r, max(s.albedo.g, s.albedo.b)), 0.001);
-			s.F0 *= mix(vec3(1.0), chroma, s.specular_tint * (1.0 - s.metallic));
+			float3 chroma = s.albedo / max(max(s.albedo.r, max(s.albedo.g, s.albedo.b)), 0.001);
+			s.F0 *= lerp(float3(1.0), chroma, s.specular_tint * (1.0 - s.metallic));
 		}
 	]],
 }

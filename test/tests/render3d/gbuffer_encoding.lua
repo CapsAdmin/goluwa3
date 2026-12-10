@@ -35,22 +35,22 @@ local decode_pass = {
 	Shader = gbuffer_layout.GetDecodeGLSL("decode_data") .. [[
 		void main() {
 			int x = int(gl_GlobalInvocationID.x);
-			vec2 uv = vec2(0.5);
-			ivec2 pixel = textureSize(TEXTURE(decode_data.depth_tex), 0) / 2;
-			vec4 value = vec4(0.0);
+			float2 uv = float2(0.5);
+			int2 pixel = textureSize(TEXTURE(decode_data.depth_tex), 0) / 2;
+			float4 value = float4(0.0);
 
-			if (x == 0) value = vec4(gbuffer_albedo(uv), gbuffer_alpha(uv));
-			if (x == 1) value = vec4(gbuffer_normal(uv), gbuffer_specular(uv) * 0.04);
-			if (x == 2) value = vec4(gbuffer_metallic(uv), gbuffer_roughness(uv), 0.0, gbuffer_transmission(uv));
-			if (x == 3) value = vec4(gbuffer_transmission_color(uv), gbuffer_transmission_scattering(uv));
-			if (x == 4) value = vec4(gbuffer_normal(pixel), gbuffer_specular(pixel) * 0.04);
-			if (x == 5) value = vec4(gbuffer_clearcoat(uv), gbuffer_clearcoat_roughness(uv), gbuffer_clearcoat_rain(uv), 0.0);
-			if (x == 6) value = vec4(gbuffer_geometric_normal(uv), 0.0);
+			if (x == 0) value = float4(gbuffer_albedo(uv), gbuffer_alpha(uv));
+			if (x == 1) value = float4(gbuffer_normal(uv), gbuffer_specular(uv) * 0.04);
+			if (x == 2) value = float4(gbuffer_metallic(uv), gbuffer_roughness(uv), 0.0, gbuffer_transmission(uv));
+			if (x == 3) value = float4(gbuffer_transmission_color(uv), gbuffer_transmission_scattering(uv));
+			if (x == 4) value = float4(gbuffer_normal(pixel), gbuffer_specular(pixel) * 0.04);
+			if (x == 5) value = float4(gbuffer_clearcoat(uv), gbuffer_clearcoat_roughness(uv), gbuffer_clearcoat_rain(uv), 0.0);
+			if (x == 6) value = float4(gbuffer_geometric_normal(uv), 0.0);
 
-			if (x == 7) value = vec4(gbuffer_secondary_specular(uv), gbuffer_secondary_specular_roughness(uv), gbuffer_sheen(uv), gbuffer_sheen_roughness(uv));
-			if (x == 8) value = vec4(gbuffer_specular_tint(uv), 0.0, 0.0, 0.0);
+			if (x == 7) value = float4(gbuffer_secondary_specular(uv), gbuffer_secondary_specular_roughness(uv), gbuffer_sheen(uv), gbuffer_sheen_roughness(uv));
+			if (x == 8) value = float4(gbuffer_specular_tint(uv), 0.0, 0.0, 0.0);
 
-			if (x < 9) imageStore(out_decoded, ivec2(x, 0), value);
+			if (x < 9) imageStore(out_decoded, int2(x, 0), value);
 		}
 	]],
 }

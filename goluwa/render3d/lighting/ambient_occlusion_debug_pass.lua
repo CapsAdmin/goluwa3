@@ -47,27 +47,27 @@ return RenderPass.RegisterPass{
 			Shader = post_source.GetPreExposureGLSL("debug_data") .. [[
 			void main() {
 				if (!pass_init()) return;
-				ivec2 pixel = pass_pixel;
-				vec4 bounce_ao = texelFetch(TEXTURE(debug_data.ao_tex), pixel, 0);
+				int2 pixel = pass_pixel;
+				float4 bounce_ao = texelFetch(TEXTURE(debug_data.ao_tex), pixel, 0);
 				float reference = 0.03 * debug_data.primary_sun_illuminance;
-				vec3 shown;
+				float3 shown;
 
 				if (debug_data.view == ]] .. ambient_occlusion.DEBUG_BOUNCE_RAW .. [[) bounce_ao = texelFetch(TEXTURE(debug_data.raw_tex), pixel / 2, 0);
 				else if (debug_data.view == ]] .. ambient_occlusion.DEBUG_BOUNCE_TEMPORAL .. [[) bounce_ao = texelFetch(TEXTURE(debug_data.temporal_tex), pixel / 2, 0);
 
 				if (debug_data.view == ]] .. ambient_occlusion.DEBUG_AO .. [[) {
-					shown = vec3(bounce_ao.a);
+					shown = float3(bounce_ao.a);
 				} else if (debug_data.view == ]] .. ambient_occlusion.DEBUG_AO_AMPLIFIED .. [[) {
-					shown = vec3(clamp(1.0 - 4.0 * (1.0 - bounce_ao.a), 0.0, 1.0));
+					shown = float3(clamp(1.0 - 4.0 * (1.0 - bounce_ao.a), 0.0, 1.0));
 				} else if (debug_data.view == ]] .. ambient_occlusion.DEBUG_BOUNCE .. [[ || debug_data.view == ]] .. ambient_occlusion.DEBUG_BOUNCE_RAW .. [[ || debug_data.view == ]] .. ambient_occlusion.DEBUG_BOUNCE_TEMPORAL .. [[) {
-					vec3 radiance = bounce_ao.rgb / get_pre_exposure();
+					float3 radiance = bounce_ao.rgb / get_pre_exposure();
 					shown = radiance / (radiance + reference);
 				} else {
-					vec3 bent = texelFetch(TEXTURE(debug_data.bent_tex), pixel, 0).xyz;
-					shown = (length(bent) > 0.01 ? normalize(bent) * 0.5 + 0.5 : vec3(0.0));
+					float3 bent = texelFetch(TEXTURE(debug_data.bent_tex), pixel, 0).xyz;
+					shown = (length(bent) > 0.01 ? normalize(bent) * 0.5 + 0.5 : float3(0.0));
 				}
 
-				set_color(vec4(shown, 1.0));
+				set_color(float4(shown, 1.0));
 			}
 		]],
 		},

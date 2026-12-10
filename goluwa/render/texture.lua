@@ -1779,8 +1779,8 @@ do
 		local declarations = config.custom_declarations or ""
 		bindless_capacities = bindless_capacities or render.GetBindlessDescriptorCapacities()
 
-		if not glsl:find("vec4 shade") then
-			glsl = "vec4 shade(vec2 uv, vec3 _cube_dir) {\n" .. glsl .. "\n}\n"
+		if not glsl:find("float4 shade") then
+			glsl = "float4 shade(float2 uv, float3 _cube_dir) {\n" .. glsl .. "\n}\n"
 		end
 
 		return table.concat{
@@ -1794,11 +1794,11 @@ do
 				bindless_capacities.cubemaps
 			),
 			[[
-#define TEXTURE(idx) textures[nonuniformEXT(max(idx, 0))]
-#define CUBEMAP(idx) cubemaps[nonuniformEXT(max(idx, 0))]
-#define SHADE_PIXEL (vec2(gl_GlobalInvocationID.xy) + 0.5)
+#define TEXTURE(idx) textures[NonUniformResourceIndex(max(idx, 0))]
+#define CUBEMAP(idx) cubemaps[NonUniformResourceIndex(max(idx, 0))]
+#define SHADE_PIXEL (float2(gl_GlobalInvocationID.xy) + 0.5)
 static bool shade_skipped = false;
-#define SHADE_SKIP { shade_skipped = true; return vec4(0.0); }
+#define SHADE_SKIP { shade_skipped = true; return float4(0.0); }
 ]],
 			declarations,
 			"\n",
@@ -1808,30 +1808,30 @@ static bool shade_skipped = false;
 			glsl,
 			"\n",
 			[[
-vec3 shade_cube_dir(vec2 p, uint face) {
-	if (face == 0u) return vec3(1.0, -p.y, -p.x);
-	if (face == 1u) return vec3(-1.0, -p.y, p.x);
-	if (face == 2u) return vec3(p.x, 1.0, p.y);
-	if (face == 3u) return vec3(p.x, -1.0, -p.y);
-	if (face == 4u) return vec3(p.x, -p.y, 1.0);
-	return vec3(-p.x, -p.y, -1.0);
+float3 shade_cube_dir(float2 p, uint face) {
+	if (face == 0u) return float3(1.0, -p.y, -p.x);
+	if (face == 1u) return float3(-1.0, -p.y, p.x);
+	if (face == 2u) return float3(p.x, 1.0, p.y);
+	if (face == 3u) return float3(p.x, -1.0, -p.y);
+	if (face == 4u) return float3(p.x, -p.y, 1.0);
+	return float3(-p.x, -p.y, -1.0);
 }
 
 [numthreads(8, 8, 1)]
 void main() {
-	ivec3 size = imageSize(shade_target);
-	ivec3 id = ivec3(gl_GlobalInvocationID);
+	int3 size = imageSize(shade_target);
+	int3 id = int3(gl_GlobalInvocationID);
 	if (id.x >= size.x || id.y >= size.y) return;
-	vec2 uv = SHADE_PIXEL / vec2(size.xy);
-	vec4 color = shade(uv, normalize(shade_cube_dir(uv * 2.0 - 1.0, gl_GlobalInvocationID.z)));
+	float2 uv = SHADE_PIXEL / float2(size.xy);
+	float4 color = shade(uv, normalize(shade_cube_dir(uv * 2.0 - 1.0, gl_GlobalInvocationID.z)));
 ]],
 			config.load_op == "load" and
 			"\tif (shade_skipped) return;\n" or
-			"\tif (shade_skipped) color = vec4(0.0);\n",
+			"\tif (shade_skipped) color = float4(0.0);\n",
 			self.format:ends_with("_srgb") and
 			[[
-	vec3 c = clamp(color.rgb, 0.0, 1.0);
-	color.rgb = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+	float3 c = clamp(color.rgb, 0.0, 1.0);
+	color.rgb = lerp(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 ]] or
 			"",
 			"\timageStore(shade_target, id, color);\n}\n",

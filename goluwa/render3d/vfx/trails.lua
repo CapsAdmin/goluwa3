@@ -243,15 +243,15 @@ local common_glsl = [[
 	static const int TRAIL_MAX_POINTS = ]] .. trails.MAX_POINTS .. [[;
 
 	struct TrailHeader {
-		vec3 tint;
+		float3 tint;
 		float alpha;
 		float radius_start;
 		float radius_end;
 		float uv_scale;
 		float uv_offset;
-		vec3 center;
+		float3 center;
 		float drift;
-		vec3 tint_end;
+		float3 tint_end;
 		float flicker;
 		float taper;
 		float exposure_compensation;
@@ -263,18 +263,18 @@ local common_glsl = [[
 	};
 
 	struct TrailHeaderBuffer_t { TrailHeader h[]; }; typealias TrailHeaderBuffer = Ptr<TrailHeaderBuffer_t>;
-	struct TrailPointBuffer_t { vec4 p[]; }; typealias TrailPointBuffer = Ptr<TrailPointBuffer_t>;
+	struct TrailPointBuffer_t { float4 p[]; }; typealias TrailPointBuffer = Ptr<TrailPointBuffer_t>;
 ]]
 local vertex_glsl = common_glsl .. [[
 	static const int TRAIL_SUBDIVISIONS = ]] .. trails.SUBDIVISIONS .. [[;
 
-	vec3 trail_position(int slot, TrailHeader header, int logical, float now) {
-		vec3 sum = vec3(0.0);
+	float3 trail_position(int slot, TrailHeader header, int logical, float now) {
+		float3 sum = float3(0.0);
 		float weights[3] = float[](1.0, 2.0, 1.0);
 
 		for (int k = 0; k < 3; k++) {
 			int index = clamp(logical + k - 1, 0, header.count - 1);
-			vec4 p = TrailPointBuffer(trail_draw.points).p[slot * TRAIL_MAX_POINTS + (header.head + index) % header.count];
+			float4 p = TrailPointBuffer(trail_draw.points).p[slot * TRAIL_MAX_POINTS + (header.head + index) % header.count];
 			sum += (p.xyz + (p.xyz - header.center) * header.drift * max(now - p.w, 0.0)) * weights[k];
 		}
 
@@ -287,15 +287,15 @@ local vertex_glsl = common_glsl .. [[
 		float side = float(gl_VertexIndex & 1) * 2.0 - 1.0;
 
 		if (header.live == 0) {
-			gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-			out_position = vec3(0.0);
-			out_uv = vec2(0.0);
-			out_tint = vec3(0.0);
+			gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+			out_position = float3(0.0);
+			out_uv = float2(0.0);
+			out_tint = float3(0.0);
 			out_alpha = 0.0;
 			out_texture_slot = 0.0;
 			out_flicker = 0.0;
 			out_exposure_compensation = 0.0;
-			out_motion = vec2(0.0);
+			out_motion = float2(0.0);
 			return;
 		}
 
@@ -303,36 +303,36 @@ local vertex_glsl = common_glsl .. [[
 		float s = min(float(gl_VertexIndex >> 1) / float(TRAIL_SUBDIVISIONS), float(header.count - 1));
 		int j = min(int(floor(s)), header.count - 2);
 		float u = s - float(j);
-		vec3 p0 = trail_position(slot, header, j - 1, now);
-		vec3 p1 = trail_position(slot, header, j, now);
-		vec3 p2 = trail_position(slot, header, j + 1, now);
-		vec3 p3 = trail_position(slot, header, j + 2, now);
-		vec3 a = -p0 + p2;
-		vec3 b = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3;
-		vec3 c = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
-		vec3 position = 0.5 * (2.0 * p1 + a * u + b * u * u + c * u * u * u);
-		vec3 tangent = 0.5 * (a + 2.0 * b * u + 3.0 * c * u * u);
-		vec3 to_camera = trail_draw.camera_position - position;
+		float3 p0 = trail_position(slot, header, j - 1, now);
+		float3 p1 = trail_position(slot, header, j, now);
+		float3 p2 = trail_position(slot, header, j + 1, now);
+		float3 p3 = trail_position(slot, header, j + 2, now);
+		float3 a = -p0 + p2;
+		float3 b = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3;
+		float3 c = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
+		float3 position = 0.5 * (2.0 * p1 + a * u + b * u * u + c * u * u * u);
+		float3 tangent = 0.5 * (a + 2.0 * b * u + 3.0 * c * u * u);
+		float3 to_camera = trail_draw.camera_position - position;
 		float dist = length(to_camera);
-		vec3 across = cross(tangent, to_camera);
+		float3 across = cross(tangent, to_camera);
 		across = length(across) < 1e-6 ? mat3(trail_draw.inv_view)[0] : normalize(across);
 		float t = s / float(max(header.count - 1, 1));
 		float pixel = dist * 2.0 / (abs(trail_draw.projection[1][1]) * trail_draw.render_size.y);
 		float v = (s - float(header.count - header.filled)) / max(float(header.filled - 1), 1.0);
 		float taper = header.taper > 0.0 ? smoothstep(0.0, 1.0, clamp(v / header.taper, 0.0, 1.0)) * smoothstep(0.0, 1.0, clamp((1.0 - v) / header.taper, 0.0, 1.0)) : 1.0;
-		float radius = max(mix(header.radius_start, header.radius_end, t), pixel * 0.75) * taper;
-		vec3 world = position + across * side * radius;
+		float radius = max(lerp(header.radius_start, header.radius_end, t), pixel * 0.75) * taper;
+		float3 world = position + across * side * radius;
 		out_position = world;
-		out_uv = vec2(side * 0.5 + 0.5, t * header.uv_scale + header.uv_offset);
-		out_tint = mix(header.tint_end, header.tint, t);
+		out_uv = float2(side * 0.5 + 0.5, t * header.uv_scale + header.uv_offset);
+		out_tint = lerp(header.tint_end, header.tint, t);
 		out_alpha = header.alpha;
 		out_texture_slot = float(header.texture_slot);
 		out_flicker = header.flicker;
 		out_exposure_compensation = header.exposure_compensation;
-		vec4 clip = trail_draw.projection * trail_draw.view * vec4(world, 1.0);
-		vec4 prev_clip = trail_draw.prev_projection * trail_draw.prev_view * vec4(world, 1.0);
-		out_motion = clip.w > 0.0001 && prev_clip.w > 0.0001 ? (clip.xy / clip.w - prev_clip.xy / prev_clip.w) * 0.5 : vec2(0.0);
-		gl_Position = trail_draw.projection * trail_draw.view * vec4(world, 1.0);
+		float4 clip = trail_draw.projection * trail_draw.view * float4(world, 1.0);
+		float4 prev_clip = trail_draw.prev_projection * trail_draw.prev_view * float4(world, 1.0);
+		out_motion = clip.w > 0.0001 && prev_clip.w > 0.0001 ? (clip.xy / clip.w - prev_clip.xy / prev_clip.w) * 0.5 : float2(0.0);
+		gl_Position = trail_draw.projection * trail_draw.view * float4(world, 1.0);
 	}
 ]]
 trails.name = "trails"
@@ -367,22 +367,22 @@ function trails.BuildPasses()
 				UniformBuffers = {draw_block},
 				Shader = post_source.GetPreExposureGLSL("trail_draw") .. exposure_compensation.GetGLSL() .. translucent_moments.GLSL .. render3d.GetEmissiveGLSL() .. [[
 					void main() {
-						ivec2 pixel = ivec2(gl_FragCoord.xy);
+						int2 pixel = int2(gl_FragCoord.xy);
 						float transmittance = moments_transmittance(
 							texelFetch(TEXTURE(trail_draw.b0_tex), pixel, 0).r,
 							texelFetch(TEXTURE(trail_draw.moments_tex), pixel, 0),
 							moments_warp_depth(distance(in_position, trail_draw.camera_position), moments_depth_warp(trail_draw.depth_range, trail_draw.depth_limits))
 						);
-						vec3 texel = texture(TEXTURE(trail_draw.textures[int(in_texture_slot + 0.5)]), in_uv).rgb;
-						float n0 = fract(sin(floor(in_uv.y * 48.0 - trail_draw.time * 9.0) * 12.9898) * 43758.5453);
-						float n1 = fract(sin((floor(in_uv.y * 48.0 - trail_draw.time * 9.0) + 1.0) * 12.9898) * 43758.5453);
-						float flick = 1.0 - in_flicker * mix(n0, n1, smoothstep(0.0, 1.0, fract(in_uv.y * 48.0 - trail_draw.time * 9.0)));
-						vec3 emission = min(texel * in_tint * EMISSIVE_REFERENCE_LUMINANCE, vec3(EMISSIVE_MAX_LUMINANCE)) * in_alpha * flick * get_pre_exposure() * effect_exposure_gain(trail_draw.pre_exposure_tex, in_exposure_compensation);
-						set_color(vec4(0.0));
-						float coverage = trail_draw.motion_enabled != 0 ? clamp(dot(texel, vec3(0.3333)) * 4.0, 0.0, 1.0) * clamp(in_alpha * 8.0, 0.0, 1.0) : 0.0;
-						set_motion(vec4(in_motion * coverage, coverage, 0.0) * transmittance);
-						set_additive(vec4(min(emission, vec3(65504.0)), 0.0) * transmittance);
-						set_modulate(vec4(1.0));
+						float3 texel = texture(TEXTURE(trail_draw.textures[int(in_texture_slot + 0.5)]), in_uv).rgb;
+						float n0 = frac(sin(floor(in_uv.y * 48.0 - trail_draw.time * 9.0) * 12.9898) * 43758.5453);
+						float n1 = frac(sin((floor(in_uv.y * 48.0 - trail_draw.time * 9.0) + 1.0) * 12.9898) * 43758.5453);
+						float flick = 1.0 - in_flicker * lerp(n0, n1, smoothstep(0.0, 1.0, frac(in_uv.y * 48.0 - trail_draw.time * 9.0)));
+						float3 emission = min(texel * in_tint * EMISSIVE_REFERENCE_LUMINANCE, float3(EMISSIVE_MAX_LUMINANCE)) * in_alpha * flick * get_pre_exposure() * effect_exposure_gain(trail_draw.pre_exposure_tex, in_exposure_compensation);
+						set_color(float4(0.0));
+						float coverage = trail_draw.motion_enabled != 0 ? clamp(dot(texel, float3(0.3333)) * 4.0, 0.0, 1.0) * clamp(in_alpha * 8.0, 0.0, 1.0) : 0.0;
+						set_motion(float4(in_motion * coverage, coverage, 0.0) * transmittance);
+						set_additive(float4(min(emission, float3(65504.0)), 0.0) * transmittance);
+						set_modulate(float4(1.0));
 					}
 				]],
 			},

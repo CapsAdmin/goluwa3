@@ -28,18 +28,18 @@ function snow_ridges.GetGLSL()
 
 		// how far a point on something that sways is raised by the snow on it (xyz) and how snowy it is (w, 0 to 1):
 		// upward faces get as much as the snow volume traced to them
-		vec4 snow_ridge_offset(uvec2 address, vec3 position, vec3 normal, float radius) {
+		float4 snow_ridge_offset(uint2 address, float3 position, float3 normal, float radius) {
 			float up = smoothstep(0.2, 0.9, normal.y);
 
-			if (address == uvec2(0u) || up <= 0.0) return vec4(0.0);
+			if (address == uint2(0u) || up <= 0.0) return float4(0.0);
 
 			SnowRidgeHeader h = SnowRidgeHeader(packUint2x32(address));
 			float exposure;
 
-			if (!sky_columns_exposure(h.columns, position, normal, exposure)) return vec4(0.0);
+			if (!sky_columns_exposure(h.columns, position, normal, exposure)) return float4(0.0);
 
 			float snowy = up * up * exposure;
-			return vec4(0.0, min(h.height, h.rise * 2.0 * radius) * snowy, 0.0, snowy);
+			return float4(0.0, min(h.height, h.rise * 2.0 * radius) * snowy, 0.0, snowy);
 		}
 	]]
 end

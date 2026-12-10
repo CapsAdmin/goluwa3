@@ -66,7 +66,7 @@ float earth_carve(float h, float sd, float level) {
 
 	if (sd < 0.0) return min(h, max(profile, min(h, %f)));
 
-	return mix(max(h, profile), h, smoothstep(%f, %f, sd));
+	return lerp(max(h, profile), h, smoothstep(%f, %f, sd));
 }
 
 float earth_water_noise(float sd) {

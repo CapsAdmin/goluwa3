@@ -44,8 +44,8 @@ end
 
 local SUN_ONE_MINUS_COS = 2 * math.sin(atmosphere.SUN_ANGULAR_RADIUS / 2) ^ 2
 local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. [[
-			static vec2 in_uv;
-			static ivec2 in_pixel;
+			static float2 in_uv;
+			static int2 in_pixel;
 			static float in_view_depth;
 
 			]] .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. surface_weather.GetRainSurfaceGLSL("lighting_data") .. optical_rays.GetGLSL() .. surface_lighting.GetGLSL("lighting_data", true) .. ray_materials.GetMaterialGLSL() .. ray_materials.GetAlphaTestGLSL() .. surface_features.GetDecodeFunctionGLSL() .. [[
@@ -71,12 +71,12 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return float(((word >> 22u) ^ word) >> 8u) / 16777216.0;
 			}
 
-			void pt_basis(vec3 n, out vec3 t, out vec3 b) {
+			void pt_basis(float3 n, out float3 t, out float3 b) {
 				float s = n.z >= 0.0 ? 1.0 : -1.0;
 				float a = -1.0 / (s + n.z);
 				float c = n.x * n.y * a;
-				t = vec3(1.0 + s * n.x * n.x * a, s * c, -s * n.x);
-				b = vec3(c, s + n.y * n.y * a, -n.y);
+				t = float3(1.0 + s * n.x * n.x * a, s * c, -s * n.x);
+				b = float3(c, s + n.y * n.y * a, -n.y);
 			}
 
 			#define PT_PROCEED(query) \
@@ -86,7 +86,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					if ((lighting_data.pt_caustics != 0 && candidate_material.caustic != 0) || (candidate_material.transparent == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), rayQueryGetIntersectionBarycentricsEXT(query, false)))) rayQueryConfirmIntersectionEXT(query); \
 				}
 
-			bool pt_trace(vec3 origin, vec3 dir, out float t, out uint instance, out uint primitive, out vec2 barycentrics) {
+			bool pt_trace(float3 origin, float3 dir, out float t, out uint instance, out uint primitive, out float2 barycentrics) {
 				rayQueryEXT query;
 				rayQueryInitializeEXT(query, scene_tlas, gl_RayFlagsNoneEXT, PT_MASK, origin, 0.0, dir, lighting_data.hit_max_distance);
 
@@ -101,45 +101,45 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return true;
 			}
 
-			vec3 pt_offset(vec3 P, vec3 Ng) {
-				vec3 magnitude = abs(P);
+			float3 pt_offset(float3 P, float3 Ng) {
+				float3 magnitude = abs(P);
 				return P + Ng * (0.0005 * lighting_data.view_scale + 4e-6 * max(max(magnitude.x, magnitude.y), magnitude.z));
 			}
 
 			struct pt_vertex {
-				vec3 P;
-				vec3 N;
-				vec3 Ng;
-				vec3 V;
-				vec3 albedo;
-				vec3 F0;
+				float3 P;
+				float3 N;
+				float3 Ng;
+				float3 V;
+				float3 albedo;
+				float3 F0;
 				float alpha;
 				float perceptual_roughness;
 				float diffuse_roughness;
 				float metallic;
 				float dielectric_f0;
 				float NoV;
-				vec3 energy_compensation;
-				vec3 diffuse_view;
-				vec2 average_env_brdf;
+				float3 energy_compensation;
+				float3 diffuse_view;
+				float2 average_env_brdf;
 				float specular_chance;
-				vec3 P_back;
+				float3 P_back;
 				float transmission;
-				vec3 transmission_color;
+				float3 transmission_color;
 				float transmission_scattering;
 				float transmission_chance;
-				vec3 medium_extinction;
+				float3 medium_extinction;
 			};
 
 			void pt_prepare(inout pt_vertex v) {
 				v.N = bend_normal_to_view(v.N, v.V);
 				v.alpha = max(v.alpha, 0.0015);
 				v.NoV = max(dot(v.N, v.V), 0.001);
-				vec4 brdf_lut = textureLod(TEXTURE(lighting_data.brdf_lut_tex), vec2(v.NoV, v.perceptual_roughness), 0.0);
-				vec2 env_brdf = brdf_lut.rg;
+				float4 brdf_lut = textureLod(TEXTURE(lighting_data.brdf_lut_tex), float2(v.NoV, v.perceptual_roughness), 0.0);
+				float2 env_brdf = brdf_lut.rg;
 				v.energy_compensation = GGXEnergyCompensation(v.F0, env_brdf);
-				vec3 specular_albedo = (v.F0 * env_brdf.x + F90(v.F0) * env_brdf.y) * v.energy_compensation;
-				v.diffuse_view = max(1.0 - specular_albedo, vec3(0.0)) * (1.0 - v.metallic);
+				float3 specular_albedo = (v.F0 * env_brdf.x + F90(v.F0) * env_brdf.y) * v.energy_compensation;
+				v.diffuse_view = max(1.0 - specular_albedo, float3(0.0)) * (1.0 - v.metallic);
 				v.average_env_brdf = brdf_lut.ba;
 				float specular = luminance(specular_albedo);
 				float diffuse = luminance(v.albedo * v.diffuse_view);
@@ -148,16 +148,16 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				v.transmission_chance = v.transmission > 0.0 ? clamp(transmitted / max(transmitted + diffuse, 1e-6), 0.1, 0.9) : 0.0;
 			}
 
-			vec3 pt_origin(pt_vertex v, vec3 L) {
+			float3 pt_origin(pt_vertex v, float3 L) {
 				return dot(L, v.Ng) < 0.0 ? v.P_back : pt_offset(v.P, v.Ng);
 			}
 
 			// light carried through a medium body leaves at its far side, the same exit the lighting takes
-			bool pt_leave(pt_vertex v, vec3 L, out vec3 origin, out vec3 tint) {
-				tint = vec3(1.0);
+			bool pt_leave(pt_vertex v, float3 L, out float3 origin, out float3 tint) {
+				tint = float3(1.0);
 				origin = pt_origin(v, L);
 
-				if (dot(L, v.Ng) >= 0.0 || v.medium_extinction == vec3(0.0)) return true;
+				if (dot(L, v.Ng) >= 0.0 || v.medium_extinction == float3(0.0)) return true;
 
 				bool walled;
 				float path = get_medium_exit(v.P_back, L, walled);
@@ -169,7 +169,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return true;
 			}
 
-			vec3 pt_bsdf(pt_vertex v, vec3 L, out float pdf) {
+			float3 pt_bsdf(pt_vertex v, float3 L, out float pdf) {
 				pdf = 0.0;
 				float NoL = dot(v.N, L);
 				float NgoL = dot(v.Ng, L);
@@ -179,29 +179,29 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					return v.transmission * v.transmission_color * v.albedo * (1.0 - v.metallic) * transmission_phase(v.V, L, -NoL, v.transmission_scattering);
 				}
 
-				if (NoL <= 0.0 || NgoL <= 0.0) return vec3(0.0);
+				if (NoL <= 0.0 || NgoL <= 0.0) return float3(0.0);
 
-				vec3 H = normalize(v.V + L);
+				float3 H = normalize(v.V + L);
 				float NoH = saturate(dot(v.N, H));
 				float LoH = saturate(dot(L, H));
 				float D = D_GGXAlpha(v.alpha, NoH);
 				float a2 = v.alpha * v.alpha;
 				float G1 = 2.0 * v.NoV / (v.NoV + sqrt(a2 + (1.0 - a2) * v.NoV * v.NoV));
 				pdf = v.specular_chance * G1 * D / (4.0 * v.NoV) + (1.0 - v.specular_chance) * (1.0 - v.transmission_chance) * NoL / PT_PI;
-				vec3 Fr = D * V_SmithGGXCorrelated(v.alpha, v.NoV, NoL) * F_Surface(v.F0, v.dielectric_f0, v.metallic, LoH) * v.energy_compensation;
-				vec3 Fd = Fd_EON(v.albedo, v.diffuse_roughness, NoL, v.NoV, dot(L, v.V)) * v.diffuse_view * GGXDiffuseCoupling(v.F0, textureLod(TEXTURE(lighting_data.brdf_lut_tex), vec2(NoL, v.perceptual_roughness), 0.0).rg, v.average_env_brdf);
+				float3 Fr = D * V_SmithGGXCorrelated(v.alpha, v.NoV, NoL) * F_Surface(v.F0, v.dielectric_f0, v.metallic, LoH) * v.energy_compensation;
+				float3 Fd = Fd_EON(v.albedo, v.diffuse_roughness, NoL, v.NoV, dot(L, v.V)) * v.diffuse_view * GGXDiffuseCoupling(v.F0, textureLod(TEXTURE(lighting_data.brdf_lut_tex), float2(NoL, v.perceptual_roughness), 0.0).rg, v.average_env_brdf);
 				return Fr + Fd;
 			}
 
-			vec3 pt_sample_direction(pt_vertex v) {
-				vec3 T;
-				vec3 B;
+			float3 pt_sample_direction(pt_vertex v) {
+				float3 T;
+				float3 B;
 				pt_basis(v.N, T, B);
 				float u = pt_random();
-				vec2 xi = vec2(pt_random(), pt_random());
+				float2 xi = float2(pt_random(), pt_random());
 
 				if (u < v.specular_chance) {
-					vec3 H_local = ImportanceSampleGGXVNDF(vec3(dot(v.V, T), dot(v.V, B), dot(v.V, v.N)), v.alpha, xi);
+					float3 H_local = ImportanceSampleGGXVNDF(float3(dot(v.V, T), dot(v.V, B), dot(v.V, v.N)), v.alpha, xi);
 					return reflect(-v.V, normalize(T * H_local.x + B * H_local.y + v.N * H_local.z));
 				}
 
@@ -216,18 +216,18 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return a2 / max(a2 + b * b, 1e-30);
 			}
 
-			vec3 pt_sun_irradiance(lights_t light, vec3 P) {
-				vec3 axis = -get_light_direction(light);
+			float3 pt_sun_irradiance(lights_t light, float3 P) {
+				float3 axis = -get_light_direction(light);
 				return light.color.rgb * light.color.a * get_ground_fog_sun_transmittance(get_atmosphere_camera_origin(P), axis) * get_cloud_shadow(P);
 			}
 
 			struct pt_sun_spread {
-				vec3 axis;
+				float3 axis;
 				float disc_share;
 				float cone_one_minus_cos;
 			};
 
-			pt_sun_spread pt_get_sun_spread(lights_t light, vec3 P) {
+			pt_sun_spread pt_get_sun_spread(lights_t light, float3 P) {
 				pt_sun_spread spread;
 				spread.axis = -get_light_direction(light);
 				float cone_radius;
@@ -236,15 +236,15 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return spread;
 			}
 
-			float pt_sun_pdf(pt_sun_spread spread, vec3 dir) {
+			float pt_sun_pdf(pt_sun_spread spread, float3 dir) {
 				float one_minus_cos = 1.0 - dot(dir, spread.axis);
 				return (one_minus_cos <= PT_SUN_ONE_MINUS_COS ? spread.disc_share / PT_SUN_SOLID_ANGLE : 0.0) +
 					(one_minus_cos <= spread.cone_one_minus_cos ? (1.0 - spread.disc_share) / (2.0 * PT_PI * spread.cone_one_minus_cos) : 0.0);
 			}
 
-			vec3 pt_sample_cone(vec3 axis, float one_minus_cos_max) {
-				vec3 T;
-				vec3 B;
+			float3 pt_sample_cone(float3 axis, float one_minus_cos_max) {
+				float3 T;
+				float3 B;
 				pt_basis(axis, T, B);
 				float one_minus_cos = pt_random() * one_minus_cos_max;
 				float sin_theta = sqrt(max(one_minus_cos * (2.0 - one_minus_cos), 0.0));
@@ -261,30 +261,30 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return sin2 / (1.0 + sqrt(1.0 - sin2));
 			}
 
-			float pt_light_weight(lights_t light, vec3 N, vec3 axis, float one_minus_cos, float attenuation) {
+			float pt_light_weight(lights_t light, float3 N, float3 axis, float one_minus_cos, float attenuation) {
 				float cos_axis = dot(N, axis);
 				float cos_cone = 1.0 - one_minus_cos;
 				float reach = cos_axis >= cos_cone ? 1.0 : cos_axis * cos_cone + sqrt(max(1.0 - cos_axis * cos_axis, 0.0)) * sqrt(max(one_minus_cos * (2.0 - one_minus_cos), 0.0));
 				return luminance(light.color.rgb) * light.color.a * attenuation * max(reach, 0.0);
 			}
 
-			float pt_vertex_light_weight(pt_vertex v, lights_t light, vec3 axis, float one_minus_cos, float attenuation) {
+			float pt_vertex_light_weight(pt_vertex v, lights_t light, float3 axis, float one_minus_cos, float attenuation) {
 				float weight = pt_light_weight(light, v.N, axis, one_minus_cos, attenuation);
 				return v.transmission > 0.0 ? max(weight, pt_light_weight(light, -v.N, axis, one_minus_cos, attenuation)) : weight;
 			}
 
-			float pt_sphere_distance(vec3 origin, vec3 dir, vec3 center, float radius) {
-				vec3 to_center = center - origin;
+			float pt_sphere_distance(float3 origin, float3 dir, float3 center, float radius) {
+				float3 to_center = center - origin;
 				float along = dot(to_center, dir);
 				return along - sqrt(max(along * along - dot(to_center, to_center) + radius * radius, 0.0));
 			}
 
-			vec3 pt_direct(pt_vertex v, out float light_total) {
-				vec3 radiance = vec3(0.0);
+			float3 pt_direct(pt_vertex v, out float light_total) {
+				float3 radiance = float3(0.0);
 				light_total = 0.0;
 				int picked = -1;
 				float picked_weight = 0.0;
-				vec3 picked_axis = vec3(0.0);
+				float3 picked_axis = float3(0.0);
 				float picked_attenuation = 0.0;
 				float picked_one_minus_cos = 0.0;
 				float u = pt_random();
@@ -295,16 +295,16 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					if (type == 0) {
 						pt_sun_spread spread = pt_get_sun_spread(light, v.P);
-						vec3 L = pt_sample_cone(spread.axis, pt_random() < spread.disc_share ? PT_SUN_ONE_MINUS_COS : spread.cone_one_minus_cos);
+						float3 L = pt_sample_cone(spread.axis, pt_random() < spread.disc_share ? PT_SUN_ONE_MINUS_COS : spread.cone_one_minus_cos);
 						float sun_pdf = pt_sun_pdf(spread, L);
 						float bsdf_pdf;
-						vec3 f = pt_bsdf(v, L, bsdf_pdf);
+						float3 f = pt_bsdf(v, L, bsdf_pdf);
 
 						if (bsdf_pdf <= 0.0) continue;
 
-						vec3 contribution = f * abs(dot(v.N, L)) * pt_sun_irradiance(light, v.P);
-						vec3 origin;
-						vec3 tint;
+						float3 contribution = f * abs(dot(v.N, L)) * pt_sun_irradiance(light, v.P);
+						float3 origin;
+						float3 tint;
 
 						if (max(max(contribution.r, contribution.g), contribution.b) <= 0.0 || !pt_leave(v, L, origin, tint) || !ray_shadow_visible(origin, L, lighting_data.hit_max_distance, 0u, false)) continue;
 
@@ -316,7 +316,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 						continue;
 					}
 
-					vec3 axis;
+					float3 axis;
 					float attenuation;
 
 					if (!get_light_vector_and_attenuation(light, v.P, axis, attenuation)) continue;
@@ -344,16 +344,16 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				if (picked < 0) return radiance;
 
 				lights_t light = scene_light(lighting_data.lights, picked);
-				vec3 L = picked_one_minus_cos > 0.0 ? pt_sample_cone(picked_axis, picked_one_minus_cos) : picked_axis;
+				float3 L = picked_one_minus_cos > 0.0 ? pt_sample_cone(picked_axis, picked_one_minus_cos) : picked_axis;
 				float bsdf_pdf;
-				vec3 f = pt_bsdf(v, L, bsdf_pdf);
+				float3 f = pt_bsdf(v, L, bsdf_pdf);
 
 				if (bsdf_pdf <= 0.0) return radiance;
 
 				float pick = picked_weight / light_total;
-				vec3 contribution = f * abs(dot(v.N, L)) * light.color.rgb * light.color.a * picked_attenuation / pick;
-				vec3 origin;
-				vec3 tint;
+				float3 contribution = f * abs(dot(v.N, L)) * light.color.rgb * light.color.a * picked_attenuation / pick;
+				float3 origin;
+				float3 tint;
 
 				if (!pt_leave(v, L, origin, tint)) return radiance;
 
@@ -376,8 +376,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return radiance + contribution;
 			}
 
-			vec3 pt_light_hit(pt_vertex v, vec3 origin, vec3 dir, float bsdf_pdf, float scene_distance, float light_total) {
-				vec3 radiance = vec3(0.0);
+			float3 pt_light_hit(pt_vertex v, float3 origin, float3 dir, float bsdf_pdf, float scene_distance, float light_total) {
+				float3 radiance = float3(0.0);
 
 				for (int i = 0; i < lighting_data.light_count; i++) {
 					lights_t light = scene_light(lighting_data.lights, i);
@@ -385,7 +385,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					if (type != 1 && type != 3) continue;
 
-					vec3 axis;
+					float3 axis;
 					float attenuation;
 
 					if (!get_light_vector_and_attenuation(light, v.P, axis, attenuation)) continue;
@@ -400,7 +400,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					float solid_angle = 2.0 * PT_PI * one_minus_cos;
 					float pick = light_total > 0.0 ? pt_vertex_light_weight(v, light, axis, one_minus_cos, attenuation) / light_total : 0.0;
-					vec3 contribution = light.color.rgb * light.color.a * attenuation / solid_angle * pt_power_heuristic(bsdf_pdf, pick / solid_angle);
+					float3 contribution = light.color.rgb * light.color.a * attenuation / solid_angle * pt_power_heuristic(bsdf_pdf, pick / solid_angle);
 
 					if (lighting_data.optical_tint != 0) contribution *= get_optical_tint(origin, dir, dist, false);
 
@@ -410,8 +410,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return radiance;
 			}
 
-			vec3 pt_light_hit_bent(vec3 origin, vec3 dir, float scene_distance, bool primary, vec3 primary_P) {
-				vec3 radiance = vec3(0.0);
+			float3 pt_light_hit_bent(float3 origin, float3 dir, float scene_distance, bool primary, float3 primary_P) {
+				float3 radiance = float3(0.0);
 
 				for (int i = 0; i < lighting_data.light_count; i++) {
 					lights_t light = scene_light(lighting_data.lights, i);
@@ -419,7 +419,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					if (type != 1 && type != 3) continue;
 
-					vec3 axis;
+					float3 axis;
 					float attenuation;
 
 					if (!get_light_vector_and_attenuation(light, origin, axis, attenuation)) continue;
@@ -434,7 +434,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					if (primary && caustic_covered(i, light.position.xyz, primary_P)) continue;
 
-					vec3 contribution = light.color.rgb * light.color.a * attenuation / (2.0 * PT_PI * one_minus_cos);
+					float3 contribution = light.color.rgb * light.color.a * attenuation / (2.0 * PT_PI * one_minus_cos);
 
 					if (lighting_data.optical_tint != 0) contribution *= get_optical_tint(origin, dir, dist, false);
 
@@ -444,17 +444,17 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return radiance;
 			}
 
-			vec3 pt_sky(vec3 dir) {
-				if (lighting_data.env_tex == -1) return vec3(0.0);
+			float3 pt_sky(float3 dir) {
+				if (lighting_data.env_tex == -1) return float3(0.0);
 
 				// mip 0 holds the sun disc, which pt_sun_hit adds
 				float lod = dot(dir, ATMOSPHERE_SKY_SUN_DIRECTION) > 0.9998 ? 1.0 : 0.0;
-				vec4 stored = textureLod(TEXTURE(lighting_data.env_tex), dir_to_equirect_uv(correct_environment_lookup_dir(dir)), lod);
+				float4 stored = textureLod(TEXTURE(lighting_data.env_tex), dir_to_equirect_uv(correct_environment_lookup_dir(dir)), lod);
 				return stored.rgb * stored.a;
 			}
 
-			vec3 pt_sun_hit(vec3 dir, vec3 P, float bsdf_pdf, bool bent, bool primary) {
-				vec3 radiance = vec3(0.0);
+			float3 pt_sun_hit(float3 dir, float3 P, float bsdf_pdf, bool bent, bool primary) {
+				float3 radiance = float3(0.0);
 
 				for (int i = 0; i < lighting_data.light_count; i++) {
 					lights_t light = scene_light(lighting_data.lights, i);
@@ -466,81 +466,81 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					if (sun_pdf <= 0.0) continue;
 
 					// the photons carry the sun through glass and water tops to the first surface
-					float weight = bent ? (primary && caustic_covered(i, vec3(0.0), P) ? 0.0 : 1.0) : pt_power_heuristic(bsdf_pdf, sun_pdf);
+					float weight = bent ? (primary && caustic_covered(i, float3(0.0), P) ? 0.0 : 1.0) : pt_power_heuristic(bsdf_pdf, sun_pdf);
 					radiance += pt_sun_irradiance(light, P) * sun_pdf * weight;
 				}
 
 				return radiance;
 			}
 
-			vec3 pt_decode_normal(vec4 texel, bool ssbump) {
+			float3 pt_decode_normal(float4 texel, bool ssbump) {
 				if (!ssbump) {
-					vec2 xy = texel.xy * 2.0 - 1.0;
-					return vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+					float2 xy = texel.xy * 2.0 - 1.0;
+					return float3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
 				}
 
-				vec3 w = sqrt(texel.rgb);
-				return normalize(w.r * vec3(0.81649661, 0.0, 0.57735026) + w.g * vec3(-0.40824821, 0.70710677, 0.57735026) + w.b * vec3(-0.40824821, -0.70710677, 0.57735026));
+				float3 w = sqrt(texel.rgb);
+				return normalize(w.r * float3(0.81649661, 0.0, 0.57735026) + w.g * float3(-0.40824821, 0.70710677, 0.57735026) + w.b * float3(-0.40824821, -0.70710677, 0.57735026));
 			}
 
-			vec3 pt_normal_map(ray_material material, uint instance, uint primitive, vec2 barycentrics, vec3 N, vec2 coord, float blend) {
-				vec4 tangent = scene_hit_smooth_tangent(instance, primitive, barycentrics);
+			float3 pt_normal_map(ray_material material, uint instance, uint primitive, float2 barycentrics, float3 N, float2 coord, float blend) {
+				float4 tangent = scene_hit_smooth_tangent(instance, primitive, barycentrics);
 
 				if (dot(tangent.xyz, tangent.xyz) < 1e-12) return N;
 
 				bool ssbump = material.normal_ssbump != 0;
-				vec2 bump_coord = vec2(dot(material.bump_transform_u.xy, coord) + material.bump_transform_u.z, dot(material.bump_transform_v.xy, coord) + material.bump_transform_v.z);
-				vec3 n = pt_decode_normal(textureLod(TEXTURE(material.normal_tex), bump_coord, 0.0), ssbump);
-				n = normalize(vec3(n.xy * material.normal_scale, n.z));
+				float2 bump_coord = float2(dot(material.bump_transform_u.xy, coord) + material.bump_transform_u.z, dot(material.bump_transform_v.xy, coord) + material.bump_transform_v.z);
+				float3 n = pt_decode_normal(textureLod(TEXTURE(material.normal_tex), bump_coord, 0.0), ssbump);
+				n = normalize(float3(n.xy * material.normal_scale, n.z));
 
-				if (material.normal2_tex >= 0 && blend != 0.0) n = normalize(mix(n, pt_decode_normal(textureLod(TEXTURE(material.normal2_tex), coord, 0.0), ssbump), blend));
+				if (material.normal2_tex >= 0 && blend != 0.0) n = normalize(lerp(n, pt_decode_normal(textureLod(TEXTURE(material.normal2_tex), coord, 0.0), ssbump), blend));
 
-				n = normalize(vec3(n.xy * lighting_data.normal_map_strength, n.z));
-				vec3 T = normalize(tangent.xyz);
-				vec3 B = cross(N, T) * tangent.w;
+				n = normalize(float3(n.xy * lighting_data.normal_map_strength, n.z));
+				float3 T = normalize(tangent.xyz);
+				float3 B = cross(N, T) * tangent.w;
 				return normalize(T * n.x + B * n.y + N * n.z);
 			}
 
-			vec3 pt_terrain_layer_normal(int tex, vec3 P, float scale, vec3 blend, vec3 N) {
+			float3 pt_terrain_layer_normal(int tex, float3 P, float scale, float3 blend, float3 N) {
 				float safe_scale = max(scale, 0.0001);
-				vec3 n = vec3(0.0);
+				float3 n = float3(0.0);
 
 				for (int a = 0; a < 3; a++) {
 					float w = a == 0 ? blend.y : (a == 1 ? blend.x : blend.z);
 
 					if (w <= 0.001) continue;
 
-					vec3 t = textureLod(TEXTURE(tex), (a == 0 ? P.xz : (a == 1 ? vec2(-P.z, -P.y) : vec2(P.x, -P.y))) / safe_scale, 0.0).xyz * 2.0 - 1.0;
-					t.xy *= a == 1 ? vec2(-1.0) : (a == 2 ? vec2(1.0, -1.0) : vec2(1.0));
-					vec3 tn = vec3(t.xy + (a == 0 ? N.xz : (a == 1 ? N.zy : N.xy)), abs(t.z) * (a == 0 ? N.y : (a == 1 ? N.x : N.z)));
+					float3 t = textureLod(TEXTURE(tex), (a == 0 ? P.xz : (a == 1 ? float2(-P.z, -P.y) : float2(P.x, -P.y))) / safe_scale, 0.0).xyz * 2.0 - 1.0;
+					t.xy *= a == 1 ? float2(-1.0) : (a == 2 ? float2(1.0, -1.0) : float2(1.0));
+					float3 tn = float3(t.xy + (a == 0 ? N.xz : (a == 1 ? N.zy : N.xy)), abs(t.z) * (a == 0 ? N.y : (a == 1 ? N.x : N.z)));
 					n += (a == 0 ? tn.xzy : (a == 1 ? tn.zyx : tn.xyz)) * w;
 				}
 
 				return n;
 			}
 
-			vec3 pt_terrain_normal(ray_material material, vec2 coord, vec3 P) {
-				vec3 N = vec3(0.0, 1.0, 0.0);
+			float3 pt_terrain_normal(ray_material material, float2 coord, float3 P) {
+				float3 N = float3(0.0, 1.0, 0.0);
 
 				if (material.normal_tex >= 0) {
-					vec2 xz = textureLod(TEXTURE(material.normal_tex), coord, 0.0).xy * 2.0 - 1.0;
-					N = normalize(vec3(xz.x, sqrt(max(1.0 - dot(xz, xz), 0.0)), xz.y));
+					float2 xz = textureLod(TEXTURE(material.normal_tex), coord, 0.0).xy * 2.0 - 1.0;
+					N = normalize(float3(xz.x, sqrt(max(1.0 - dot(xz, xz), 0.0)), xz.y));
 				}
 
-				vec4 weights = max(textureLod(TEXTURE(material.terrain_tex), coord, 0.0), vec4(0.0));
-				vec4 weights2 = material.terrain_tex2 >= 0 ? max(textureLod(TEXTURE(material.terrain_tex2), coord, 0.0), vec4(0.0)) : vec4(0.0);
-				float weight_sum = dot(weights, vec4(1.0)) + dot(weights2, vec4(1.0));
+				float4 weights = max(textureLod(TEXTURE(material.terrain_tex), coord, 0.0), float4(0.0));
+				float4 weights2 = material.terrain_tex2 >= 0 ? max(textureLod(TEXTURE(material.terrain_tex2), coord, 0.0), float4(0.0)) : float4(0.0);
+				float weight_sum = dot(weights, float4(1.0)) + dot(weights2, float4(1.0));
 
 				if (weight_sum <= 0.0001) return N;
 
 				weights /= weight_sum;
 				weights2 /= weight_sum;
-				vec3 sharp = abs(N);
-				sharp = pow(sharp / max(max(sharp.x, sharp.y), max(sharp.z, 0.0001)), vec3(max(material.terrain_triplanar_sharpness, 1.0)));
+				float3 sharp = abs(N);
+				sharp = pow(sharp / max(max(sharp.x, sharp.y), max(sharp.z, 0.0001)), float3(max(material.terrain_triplanar_sharpness, 1.0)));
 				sharp /= max(sharp.x + sharp.y + sharp.z, 0.0001);
-				vec3 blend = max(sharp - 0.05, vec3(0.0));
+				float3 blend = max(sharp - 0.05, float3(0.0));
 				blend /= max(blend.x + blend.y + blend.z, 0.0001);
-				vec3 n = vec3(0.0);
+				float3 n = float3(0.0);
 				float normal_weight = 0.0;
 
 				for (int k = 0; k < (material.terrain_tex2 >= 0 ? 8 : 4); k++) {
@@ -555,31 +555,31 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					normal_weight += weight;
 				}
 
-				return normal_weight > 0.001 ? normalize(mix(N, normalize(n), normal_weight)) : N;
+				return normal_weight > 0.001 ? normalize(lerp(N, normalize(n), normal_weight)) : N;
 			}
 
-			bool pt_hit_vertex(vec3 dir, uint instance, uint primitive, vec2 barycentrics, out pt_vertex v, out vec3 emission) {
+			bool pt_hit_vertex(float3 dir, uint instance, uint primitive, float2 barycentrics, out pt_vertex v, out float3 emission) {
 				scene_triangle tri = scene_hit_tri(instance, primitive);
 				ray_material material = ray_materials[tri.material];
-				vec3 Ng = -tri.normal;
+				float3 Ng = -tri.normal;
 				bool back = dot(dir, Ng) > 0.0;
-				emission = vec3(0.0);
+				emission = float3(0.0);
 
 				if (back && material.double_sided == 0) return false;
 
-				vec3 P = tri.v0 + tri.e1 * barycentrics.x + tri.e2 * barycentrics.y;
+				float3 P = tri.v0 + tri.e1 * barycentrics.x + tri.e2 * barycentrics.y;
 				scene_uv uv = scene_hit_uv(instance, primitive);
-				vec3 weights = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics);
-				vec2 coord = uv.uv0 * weights.x + uv.uv1 * weights.y + uv.uv2 * weights.z;
+				float3 weights = float3(1.0 - barycentrics.x - barycentrics.y, barycentrics);
+				float2 coord = uv.uv0 * weights.x + uv.uv1 * weights.y + uv.uv2 * weights.z;
 				float blend = dot(uv.blend, weights);
 
 				if (material.blend_tex >= 0) {
-					vec2 modulate = textureLod(TEXTURE(material.blend_tex), coord, 0.0).rg;
+					float2 modulate = textureLod(TEXTURE(material.blend_tex), coord, 0.0).rg;
 					blend = smoothstep(clamp(modulate.g - modulate.r, 0.0, 1.0), clamp(modulate.g + modulate.r, 0.0, 1.0), blend);
 				}
 
-				vec3 N = scene_hit_smooth_normal(instance, primitive, barycentrics);
-				vec3 albedo = ray_material_albedo(material, P);
+				float3 N = scene_hit_smooth_normal(instance, primitive, barycentrics);
+				float3 albedo = ray_material_albedo(material, P);
 				float roughness = material.roughness;
 				float metallic = material.metallic;
 
@@ -589,14 +589,14 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					if (material.normal_tex >= 0) N = pt_normal_map(material, instance, primitive, barycentrics, N, coord, blend);
 
 					if (material.albedo_tex >= 0) {
-						vec3 rgb = textureLod(TEXTURE(material.albedo_tex), coord, 0.0).rgb;
+						float3 rgb = textureLod(TEXTURE(material.albedo_tex), coord, 0.0).rgb;
 
-						if (material.albedo2_tex >= 0) rgb = mix(rgb, textureLod(TEXTURE(material.albedo2_tex), coord, 0.0).rgb, blend);
+						if (material.albedo2_tex >= 0) rgb = lerp(rgb, textureLod(TEXTURE(material.albedo2_tex), coord, 0.0).rgb, blend);
 
 						albedo = material.albedo * rgb;
 					}
 
-					if (material.roughness_tex >= 0) roughness *= mix(material.roughness_min, material.roughness_max, textureLod(TEXTURE(material.roughness_tex), coord, 0.0)[material.roughness_channel]);
+					if (material.roughness_tex >= 0) roughness *= lerp(material.roughness_min, material.roughness_max, textureLod(TEXTURE(material.roughness_tex), coord, 0.0)[material.roughness_channel]);
 
 					if (material.metallic_tex >= 0) metallic *= textureLod(TEXTURE(material.metallic_tex), coord, 0.0)[material.metallic_channel];
 				}
@@ -626,7 +626,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				metallic = clamp(metallic, 0.0, 1.0);
 				bool medium_body = ray_material_has_medium(material) && material.medium_transmission > 0.0;
 				v.transmission = medium_body ? material.medium_transmission : material.transmission;
-				v.medium_extinction = medium_body ? material.medium_extinction : vec3(0.0);
+				v.medium_extinction = medium_body ? material.medium_extinction : float3(0.0);
 
 				if (material.transmission_tex >= 0) v.transmission *= luminance(textureLod(TEXTURE(material.transmission_tex), coord, 0.0).rgb);
 
@@ -643,16 +643,16 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				v.metallic = metallic;
 				v.dielectric_f0 = 0.04 * material.specular;
 				v.diffuse_roughness = material.diffuse_roughness;
-				v.F0 = mix(vec3(v.dielectric_f0), albedo, metallic);
+				v.F0 = lerp(float3(v.dielectric_f0), albedo, metallic);
 				v.alpha = clamp(roughness * roughness, 0.002, 1.0);
 				v.perceptual_roughness = sqrt(v.alpha);
 				pt_prepare(v);
 				return true;
 			}
 
-			vec3 pt_path(pt_vertex v) {
-				vec3 radiance = vec3(0.0);
-				vec3 throughput = vec3(1.0);
+			float3 pt_path(pt_vertex v) {
+				float3 radiance = float3(0.0);
+				float3 throughput = float3(1.0);
 				float wavelength = 0.0;
 				bool caustics = lighting_data.pt_caustics != 0;
 
@@ -662,9 +662,9 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					if (bounce >= lighting_data.pt_bounces) break;
 
-					vec3 L = pt_sample_direction(v);
+					float3 L = pt_sample_direction(v);
 					float pdf;
-					vec3 f = pt_bsdf(v, L, pdf);
+					float3 f = pt_bsdf(v, L, pdf);
 
 					if (pdf <= 0.0) break;
 
@@ -678,20 +678,20 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 						throughput /= survive;
 					}
 
-					vec3 origin;
-					vec3 tint;
+					float3 origin;
+					float3 tint;
 
 					if (!pt_leave(v, L, origin, tint)) break;
 
 					throughput *= tint;
-					vec3 dir = L;
+					float3 dir = L;
 					bool through_glass = false;
 					bool through_water = false;
 					bool surface = false;
 					float t;
 					uint instance;
 					uint primitive;
-					vec2 barycentrics;
+					float2 barycentrics;
 
 					for (int event = 0; event <= lighting_data.caustic_bounces; event++) {
 						bool hit = pt_trace(origin, dir, t, instance, primitive, barycentrics);
@@ -724,18 +724,18 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 							break;
 						}
 
-						vec3 P = origin + dir * t;
-						vec3 Ng = -tri.normal;
+						float3 P = origin + dir * t;
+						float3 Ng = -tri.normal;
 						bool entering = dot(dir, Ng) < 0.0;
 
 						if (!entering) throughput *= caustic_body_tint(material, t, instance, primitive, barycentrics);
 
 						if (wavelength <= 0.0 && caustic_splits(material.medium_ior, material.abbe, lighting_data.caustic_dispersion_spread)) {
-							wavelength = mix(CAUSTIC_WAVELENGTH_MIN, CAUSTIC_WAVELENGTH_MAX, pt_random());
+							wavelength = lerp(CAUSTIC_WAVELENGTH_MIN, CAUSTIC_WAVELENGTH_MAX, pt_random());
 							throughput *= caustic_spectrum(wavelength);
 						}
 
-						vec3 N = scene_hit_smooth_normal(instance, primitive, barycentrics);
+						float3 N = scene_hit_smooth_normal(instance, primitive, barycentrics);
 
 						if (dot(N, Ng) <= 0.0) N = Ng;
 
@@ -750,7 +750,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					if (!surface) break;
 
-					vec3 emission;
+					float3 emission;
 
 					if (!pt_hit_vertex(dir, instance, primitive, barycentrics, v, emission)) break;
 
@@ -760,25 +760,25 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return radiance;
 			}
 
-			bool pt_primary(ivec2 pos, ivec2 size, bool refine, out pt_vertex primary, out vec3 emissive) {
+			bool pt_primary(int2 pos, int2 size, bool refine, out pt_vertex primary, out float3 emissive) {
 				in_uv = get_screen_uv(pos, size);
 				in_pixel = pos;
 				float depth = gbuffer_depth(in_uv);
-				emissive = vec3(0.0);
+				emissive = float3(0.0);
 
 				if (depth == 0.0 || gbuffer_alpha(in_uv) == 0.0) return false;
 
 				in_view_depth = -(lighting_data.inv_projection[2][2] * depth + lighting_data.inv_projection[3][2]) / (lighting_data.inv_projection[2][3] * depth + lighting_data.inv_projection[3][3]);
-				vec3 world_pos = get_world_pos(depth);
-				vec3 V = normalize(lighting_data.camera_position.xyz - world_pos);
-				vec3 N = bend_normal_to_view(gbuffer_normal(in_uv), V);
+				float3 world_pos = get_world_pos(depth);
+				float3 V = normalize(lighting_data.camera_position.xyz - world_pos);
+				float3 N = bend_normal_to_view(gbuffer_normal(in_uv), V);
 
 				Surface surface;
 				surface.NdotV = max(dot(N, V), 0.001);
 				surface.world_pos = world_pos;
 				surface.V = V;
 				surface.N = N;
-				surface.geometric_N = get_geometric_normal(ivec2(in_uv * vec2(textureSize(TEXTURE(lighting_data.depth_tex), 0))), world_pos, depth, V);
+				surface.geometric_N = get_geometric_normal(int2(in_uv * float2(textureSize(TEXTURE(lighting_data.depth_tex), 0))), world_pos, depth, V);
 				decode_surface_features(surface, in_uv, size);
 				finish_surface_features(surface);
 
@@ -793,10 +793,10 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					float t;
 					uint instance;
 					uint primitive;
-					vec2 barycentrics;
+					float2 barycentrics;
 
 					if (pt_trace(lighting_data.camera_position.xyz, -V, t, instance, primitive, barycentrics) && abs(t - camera_distance) < tolerance) {
-						vec3 Ng = -scene_hit_tri(instance, primitive).normal;
+						float3 Ng = -scene_hit_tri(instance, primitive).normal;
 						primary.Ng = dot(Ng, V) < 0.0 ? -Ng : Ng;
 						primary.P = pt_offset(lighting_data.camera_position.xyz - V * t, primary.Ng);
 						primary.P_back = pt_offset(lighting_data.camera_position.xyz - V * t, -primary.Ng);
@@ -813,7 +813,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				primary.dielectric_f0 = 0.04 * surface.specular;
 				primary.diffuse_roughness = surface.diffuse_roughness;
 				primary.transmission = surface.medium_transmission > 0.0 ? surface.medium_transmission : surface.transmission;
-				primary.medium_extinction = surface.medium_transmission > 0.0 ? surface.medium_extinction : vec3(0.0);
+				primary.medium_extinction = surface.medium_transmission > 0.0 ? surface.medium_extinction : float3(0.0);
 				primary.transmission_color = surface.transmission_color;
 				primary.transmission_scattering = surface.transmission_scattering;
 				pt_prepare(primary);
@@ -927,18 +927,18 @@ return RenderPass.RegisterPass{
 			},
 			CustomDeclarations = declarations,
 			Shader = GLSL .. [[
-			bool caustic_land(vec3 P, vec3 Ng, vec3 incoming, vec3 flux) {
-				ivec2 pixel = caustic_screen_pixel(P, Ng);
+			bool caustic_land(float3 P, float3 Ng, float3 incoming, float3 flux) {
+				int2 pixel = caustic_screen_pixel(P, Ng);
 
 				if (pixel.x < 0) return false;
 
 				pt_vertex primary;
-				vec3 emissive;
+				float3 emissive;
 
-				if (!pt_primary(pixel, ivec2(lighting_data.render_size), false, primary, emissive)) return false;
+				if (!pt_primary(pixel, int2(lighting_data.render_size), false, primary, emissive)) return false;
 
 				float pdf;
-				vec3 f = pt_bsdf(primary, -incoming, pdf);
+				float3 f = pt_bsdf(primary, -incoming, pdf);
 				caustic_add(uint(pixel.y) * uint(lighting_data.render_size.x) + uint(pixel.x), f * flux / caustic_pixel_area(P, Ng) * get_pre_exposure());
 				return true;
 			}
@@ -946,7 +946,7 @@ return RenderPass.RegisterPass{
 			void main() {
 				uint id = gl_GlobalInvocationID.y * ]] .. PHOTON_ROW .. [[u + gl_GlobalInvocationID.x;
 
-				uvec4 seed = pcg4d(uvec4(id, uint(lighting_data.pt_samples_before), 0x2545F491u, 0x68E31DA4u));
+				uint4 seed = pcg4d(uint4(id, uint(lighting_data.pt_samples_before), 0x2545F491u, 0x68E31DA4u));
 				caustic_rng = seed.x ^ seed.w;
 				caustic_run(id, lighting_data.caustic_bounces, lighting_data.caustic_dispersion_spread, lighting_data.view_scale);
 			}
@@ -1022,35 +1022,35 @@ return RenderPass.RegisterPass{
 		]] .. declarations,
 			Shader = GLSL .. [[
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(path_accum);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(path_accum);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				vec4 raster = imageLoad(scene_color, pos);
-				vec4 accum = lighting_data.pt_samples_before > 0 ? imageLoad(path_accum, pos) : vec4(0.0);
-				vec3 caustic = vec3(0.0);
+				float4 raster = imageLoad(scene_color, pos);
+				float4 accum = lighting_data.pt_samples_before > 0 ? imageLoad(path_accum, pos) : float4(0.0);
+				float3 caustic = float3(0.0);
 
 				if (lighting_data.pt_trace != 0 && lighting_data.pt_caustics != 0) caustic = caustic_take(uint(pos.y * size.x + pos.x)) / get_pre_exposure();
 
 				pt_vertex primary;
-				vec3 emissive;
+				float3 emissive;
 
 				if (!pt_primary(pos, size, lighting_data.pt_trace != 0, primary, emissive)) {
 					imageStore(path_accum, pos, accum);
-					imageStore(path_raster, pos, vec4(0.0));
-					imageStore(path_view, pos, vec4(vec3(0.02), 1.0));
+					imageStore(path_raster, pos, float4(0.0));
+					imageStore(path_view, pos, float4(float3(0.02), 1.0));
 					return;
 				}
 
-				vec3 frame_color = vec3(0.0);
+				float3 frame_color = float3(0.0);
 
 				if (lighting_data.pt_trace != 0) {
-					vec3 sum = vec3(0.0);
+					float3 sum = float3(0.0);
 					uint frame_sample = uint(lighting_data.pt_samples_before);
 
 					for (int s = 0; s < lighting_data.pt_samples_per_frame; s++) {
-						uvec4 seed = pcg4d(uvec4(uint(pos.x), uint(pos.y), frame_sample + uint(s), 0x9E3779B9u));
+						uint4 seed = pcg4d(uint4(uint(pos.x), uint(pos.y), frame_sample + uint(s), 0x9E3779B9u));
 						pt_rng = seed.x ^ seed.y;
 						sum += emissive + caustic + pt_path(primary);
 					}
@@ -1058,14 +1058,14 @@ return RenderPass.RegisterPass{
 					if (!any(isnan(sum)) && !any(isinf(sum))) {
 						frame_color = sum / float(lighting_data.pt_samples_per_frame);
 						float count = accum.a + float(lighting_data.pt_samples_per_frame);
-						accum = vec4(accum.rgb + (sum - accum.rgb * float(lighting_data.pt_samples_per_frame)) / count, count);
+						accum = float4(accum.rgb + (sum - accum.rgb * float(lighting_data.pt_samples_per_frame)) / count, count);
 					}
 
 					imageStore(path_accum, pos, accum);
 				}
 
-				vec3 raster_radiance = raster.rgb / get_pre_exposure();
-				imageStore(path_raster, pos, vec4(raster_radiance, 1.0));
+				float3 raster_radiance = raster.rgb / get_pre_exposure();
+				imageStore(path_raster, pos, float4(raster_radiance, 1.0));
 
 				int view = lighting_data.pt_view;
 
@@ -1075,14 +1075,14 @@ return RenderPass.RegisterPass{
 					float shown = (accum.a > 0.0 ? path_level : raster_level) * get_exposure();
 					float grey = shown / (1.0 + shown);
 					float difference = accum.a > 0.0 ? clamp(log2(max(raster_level, 1e-9) / max(path_level, 1e-9)) / max(lighting_data.pt_difference_stops, 1e-3), -1.0, 1.0) : 0.0;
-					vec3 tint = difference > 0.0 ? vec3(1.0, 0.1, 0.1) : vec3(0.1, 0.35, 1.0);
-					imageStore(path_view, pos, vec4(mix(vec3(grey), tint * max(grey, 0.3), abs(difference)), 1.0));
+					float3 tint = difference > 0.0 ? float3(1.0, 0.1, 0.1) : float3(0.1, 0.35, 1.0);
+					imageStore(path_view, pos, float4(lerp(float3(grey), tint * max(grey, 0.3), abs(difference)), 1.0));
 					return;
 				}
 
 				if (accum.a <= 0.0) return;
 
-				vec3 color = lighting_data.pt_raw != 0 ? frame_color : accum.rgb;
+				float3 color = lighting_data.pt_raw != 0 ? frame_color : accum.rgb;
 
 				if (view == 1) return;
 
@@ -1091,11 +1091,11 @@ return RenderPass.RegisterPass{
 
 					if (float(pos.x) < split - 0.5) return;
 
-					if (float(pos.x) < split + 0.5) color = vec3(0.0);
+					if (float(pos.x) < split + 0.5) color = float3(0.0);
 				}
 
-				imageStore(scene_color, pos, vec4(min(color * get_pre_exposure(), vec3(65504.0)), raster.a));
-				imageStore(scene_subsurface_diffuse, pos, vec4(0.0));
+				imageStore(scene_color, pos, float4(min(color * get_pre_exposure(), float3(65504.0)), raster.a));
+				imageStore(scene_subsurface_diffuse, pos, float4(0.0));
 			}
 		]],
 		},

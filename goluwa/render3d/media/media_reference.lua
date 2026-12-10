@@ -171,23 +171,23 @@ media_reference.pass = {
 	end,
 	CustomDeclarations = shared.declarations,
 	Shader = shared.glsl .. gbuffer_layout.GetDecodeGLSL("media_reference_data") .. screen_reconstruct.GetViewDepthGLSL("media_reference_data") .. string.format("#define MEDIA_REFERENCE_FAR %.1f\n", media_reference.FAR) .. [[
-			void fog_reference_medium(vec3 x, out vec3 extinction, out vec3 fog_s, out vec3 mie_s, out vec3 rayleigh_s) {
-				vec3 air_extinction;
+			void fog_reference_medium(float3 x, out float3 extinction, out float3 fog_s, out float3 mie_s, out float3 rayleigh_s) {
+				float3 air_extinction;
 				fog_media(x, fog_s, mie_s, rayleigh_s, air_extinction);
 				extinction = ground_fog_extinction(get_atmosphere_camera_origin(x)) * CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER * GROUND_FOG_TINT + air_extinction;
 			}
 
-			float fog_reference_majorant(vec3 camera) {
+			float fog_reference_majorant(float3 camera) {
 				float per_meter = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
-				vec3 ground = get_atmosphere_camera_origin(vec3(camera.x, min(camera.y, 0.0) - 50.0, camera.z));
-				vec3 tint = GROUND_FOG_TINT;
+				float3 ground = get_atmosphere_camera_origin(float3(camera.x, min(camera.y, 0.0) - 50.0, camera.z));
+				float3 tint = GROUND_FOG_TINT;
 				float fog = (ATMOSPHERE_GROUND_FOG_EXTINCTION * (1.0 + GROUND_FOG_NOISE_DENSITY) + ATMOSPHERE_PRECIPITATION_EXTINCTION) * per_meter * max(max(tint.r, tint.g), tint.b);
-				vec3 air = (MIE_BETA_EXT * mie_density(ground) + RAYLEIGH_BETA * rayleigh_density(ground)) * per_meter;
+				float3 air = (MIE_BETA_EXT * mie_density(ground) + RAYLEIGH_BETA * rayleigh_density(ground)) * per_meter;
 				return 1.05 * (fog + max(max(air.r, air.g), air.b)) + 1e-9;
 			}
 
-			vec3 fog_reference_transmittance(vec3 origin, vec3 dir, float dist, float majorant) {
-				vec3 transmittance = vec3(1.0);
+			float3 fog_reference_transmittance(float3 origin, float3 dir, float dist, float majorant) {
+				float3 transmittance = float3(1.0);
 				float t = 0.0;
 
 				for (int i = 0; i < 4096; i++) {
@@ -195,24 +195,24 @@ media_reference.pass = {
 
 					if (t >= dist) break;
 
-					vec3 extinction;
-					vec3 fog_s;
-					vec3 mie_s;
-					vec3 rayleigh_s;
+					float3 extinction;
+					float3 fog_s;
+					float3 mie_s;
+					float3 rayleigh_s;
 					fog_reference_medium(origin + dir * t, extinction, fog_s, mie_s, rayleigh_s);
-					transmittance *= max(1.0 - extinction / majorant, vec3(0.0));
+					transmittance *= max(1.0 - extinction / majorant, float3(0.0));
 
-					if (max(max(transmittance.r, transmittance.g), transmittance.b) < 1e-4) return vec3(0.0);
+					if (max(max(transmittance.r, transmittance.g), transmittance.b) < 1e-4) return float3(0.0);
 				}
 
 				return transmittance;
 			}
 
-			vec3 fog_reference_phase(float mu, vec3 fog_s, vec3 mie_s, vec3 rayleigh_s) {
+			float3 fog_reference_phase(float mu, float3 fog_s, float3 mie_s, float3 rayleigh_s) {
 				return fog_s * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + mie_s * mie_phase(mu) + rayleigh_s * phase_rayleigh(mu);
 			}
 
-			vec3 fog_reference_sample_hg(vec3 forward, float g) {
+			float3 fog_reference_sample_hg(float3 forward, float g) {
 				float u = fog_random();
 				float cos_theta;
 
@@ -225,12 +225,12 @@ media_reference.pass = {
 
 				float sin_theta = sqrt(max(1.0 - cos_theta * cos_theta, 0.0));
 				float phi = 6.28318530718 * fog_random();
-				vec3 t = normalize(abs(forward.y) < 0.99 ? cross(forward, vec3(0.0, 1.0, 0.0)) : cross(forward, vec3(1.0, 0.0, 0.0)));
-				vec3 b = cross(forward, t);
+				float3 t = normalize(abs(forward.y) < 0.99 ? cross(forward, float3(0.0, 1.0, 0.0)) : cross(forward, float3(1.0, 0.0, 0.0)));
+				float3 b = cross(forward, t);
 				return normalize(t * (sin_theta * cos(phi)) + b * (sin_theta * sin(phi)) + forward * cos_theta);
 			}
 
-			vec3 fog_reference_light(vec3 x, vec3 dir, vec3 fog_s, vec3 mie_s, vec3 rayleigh_s, float majorant) {
+			float3 fog_reference_light(float3 x, float3 dir, float3 fog_s, float3 mie_s, float3 rayleigh_s, float majorant) {
 				float scatter = luminance(fog_s + mie_s + rayleigh_s);
 				float local_sum = 0.0;
 				uint local_pick = FROXEL_LIGHTS_EMPTY;
@@ -241,14 +241,14 @@ media_reference.pass = {
 					uint bits = light_grid_word(light_cell, word, froxel_lights_data.light_count);
 
 					while (bits != 0u) {
-						int i = word * 32 + findLSB(bits);
+						int i = word * 32 + firstbitlow(bits);
 						bits &= bits - 1u;
-						vec3 radiance;
-						vec3 L;
+						float3 radiance;
+						float3 L;
 						float dist;
-						vec3 shadow_target;
+						float3 shadow_target;
 
-						if (!fog_light(fog_sample(0.0, uint(i), vec2(0.5)), x, radiance, L, dist, shadow_target)) continue;
+						if (!fog_light(fog_sample(0.0, uint(i), float2(0.5)), x, radiance, L, dist, shadow_target)) continue;
 
 						float w = luminance(radiance * fog_reference_phase(dot(dir, L), fog_s, mie_s, rayleigh_s));
 
@@ -263,21 +263,21 @@ media_reference.pass = {
 					}
 				}
 
-				float emitter_estimate = froxel_lights_data.emitter_count > 0 ? emitter_bound(x, vec3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS) * scatter / (4.0 * PI) : 0.0;
+				float emitter_estimate = froxel_lights_data.emitter_count > 0 ? emitter_bound(x, float3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS) * scatter / (4.0 * PI) : 0.0;
 
-				if (!(emitter_estimate + local_sum > 0.0)) return vec3(0.0);
+				if (!(emitter_estimate + local_sum > 0.0)) return float3(0.0);
 
 				float emitter_share = emitter_estimate / (emitter_estimate + local_sum);
 				fog_sample s;
 				s.t = 0.0;
-				s.uv = vec2(fog_random(), fog_random());
+				s.uv = float2(fog_random(), fog_random());
 				float pdf;
 
 				if (fog_random() < emitter_share) {
 					float tree_pdf;
-					int e = emitter_tree_pick(fog_random(), fog_rng, fog_random() < 0.5, x, vec3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS, tree_pdf);
+					int e = emitter_tree_pick(fog_random(), fog_rng, fog_random() < 0.5, x, float3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS, tree_pdf);
 
-					if (e < 0 || !(tree_pdf > 0.0)) return vec3(0.0);
+					if (e < 0 || !(tree_pdf > 0.0)) return float3(0.0);
 
 					if (s.uv.x + s.uv.y > 1.0) s.uv = 1.0 - s.uv;
 
@@ -285,41 +285,41 @@ media_reference.pass = {
 					scene_triangle tri = scene_hit_tri(emitter_instance(e), emitter_triangle(e) & ~EMITTER_DOUBLE_SIDED);
 					pdf = emitter_share * tree_pdf / max(0.5 * length(cross(tri.e1, tri.e2)), 1e-12);
 				} else {
-					if (local_pick == FROXEL_LIGHTS_EMPTY) return vec3(0.0);
+					if (local_pick == FROXEL_LIGHTS_EMPTY) return float3(0.0);
 
 					s.code = local_pick;
 					pdf = (1.0 - emitter_share) * local_weight / local_sum;
 				}
 
-				vec3 radiance;
-				vec3 L;
+				float3 radiance;
+				float3 L;
 				float dist;
-				vec3 shadow_target;
+				float3 shadow_target;
 
-				if (!fog_light(s, x, radiance, L, dist, shadow_target)) return vec3(0.0);
+				if (!fog_light(s, x, radiance, L, dist, shadow_target)) return float3(0.0);
 
-				vec3 to_target = shadow_target - x;
+				float3 to_target = shadow_target - x;
 				float target_dist = length(to_target);
 
-				if (target_dist > 1e-4 && !scene_hit_visible(x, to_target / target_dist, max(target_dist - max(0.01, target_dist * 0.002), 0.0))) return vec3(0.0);
+				if (target_dist > 1e-4 && !scene_hit_visible(x, to_target / target_dist, max(target_dist - max(0.01, target_dist * 0.002), 0.0))) return float3(0.0);
 
 				return radiance * fog_reference_phase(dot(dir, L), fog_s, mie_s, rayleigh_s) * fog_reference_transmittance(x, L, dist, majorant) / pdf;
 			}
 
-			vec3 fog_reference_path(vec3 camera_origin, vec3 camera_dir, float t_max, float majorant) {
-				vec3 radiance = vec3(0.0);
-				vec3 throughput = vec3(1.0);
-				vec3 origin = camera_origin;
-				vec3 dir = camera_dir;
+			float3 fog_reference_path(float3 camera_origin, float3 camera_dir, float t_max, float majorant) {
+				float3 radiance = float3(0.0);
+				float3 throughput = float3(1.0);
+				float3 origin = camera_origin;
+				float3 dir = camera_dir;
 				float segment = t_max;
 
 				for (int bounce = 0; bounce < media_reference_data.bounces; bounce++) {
 					float t = 0.0;
 					bool collided = false;
-					vec3 x;
-					vec3 fog_s;
-					vec3 mie_s;
-					vec3 rayleigh_s;
+					float3 x;
+					float3 fog_s;
+					float3 mie_s;
+					float3 rayleigh_s;
 
 					for (int i = 0; i < 4096; i++) {
 						t -= log(1.0 - fog_random()) / majorant;
@@ -327,7 +327,7 @@ media_reference.pass = {
 						if (t >= segment) break;
 
 						x = origin + dir * t;
-						vec3 extinction;
+						float3 extinction;
 						fog_reference_medium(x, extinction, fog_s, mie_s, rayleigh_s);
 						float real = clamp(max(max(extinction.r, extinction.g), extinction.b) / majorant, 0.0, 1.0);
 
@@ -337,7 +337,7 @@ media_reference.pass = {
 							break;
 						}
 
-						throughput *= max(vec3(majorant) - extinction, vec3(0.0)) / (majorant * (1.0 - real));
+						throughput *= max(float3(majorant) - extinction, float3(0.0)) / (majorant * (1.0 - real));
 					}
 
 					if (!collided) break;
@@ -351,7 +351,7 @@ media_reference.pass = {
 					if (!(total > 0.0)) break;
 
 					float pick = fog_random() * total;
-					vec3 next = pick < fog_w ? fog_reference_sample_hg(dir, GROUND_FOG_MIE_G) : (pick < fog_w + mie_w ? fog_reference_sample_hg(dir, MIE_G) : fog_reference_sample_hg(dir, 0.0));
+					float3 next = pick < fog_w ? fog_reference_sample_hg(dir, GROUND_FOG_MIE_G) : (pick < fog_w + mie_w ? fog_reference_sample_hg(dir, MIE_G) : fog_reference_sample_hg(dir, 0.0));
 					float mu = dot(dir, next);
 					float pdf = (fog_w * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + mie_w * phase_henyey_greenstein(mu, MIE_G) + rayleigh_w / (4.0 * PI)) / total;
 
@@ -376,33 +376,33 @@ media_reference.pass = {
 			}
 
 			void main() {
-				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(gl_GlobalInvocationID.xy);
 
-				if (any(greaterThanEqual(pos, ivec2(media_reference_data.size)))) return;
+				if (any((pos >= int2(media_reference_data.size)))) return;
 
-				vec2 uv = (vec2(pos) + 0.5) / media_reference_data.size;
-				vec3 view_dir = get_view_dir(uv);
-				vec3 origin = froxel_lights_data.camera_position.xyz;
-				vec3 dir = normalize(mat3(froxel_lights_data.inv_view) * view_dir);
-				ivec2 depth_size = textureSize(TEXTURE(media_reference_data.depth_tex), 0);
-				float depth = gbuffer_depth(clamp(ivec2(uv * vec2(depth_size)), ivec2(0), depth_size - 1));
+				float2 uv = (float2(pos) + 0.5) / media_reference_data.size;
+				float3 view_dir = get_view_dir(uv);
+				float3 origin = froxel_lights_data.camera_position.xyz;
+				float3 dir = normalize(mat3(froxel_lights_data.inv_view) * view_dir);
+				int2 depth_size = textureSize(TEXTURE(media_reference_data.depth_tex), 0);
+				float depth = gbuffer_depth(clamp(int2(uv * float2(depth_size)), int2(0), depth_size - 1));
 				float t_max = depth > 0.0 ? min(get_view_depth(uv, depth) * length(view_dir), MEDIA_REFERENCE_FAR) : MEDIA_REFERENCE_FAR;
 				float majorant = fog_reference_majorant(origin);
-				vec3 sum = vec3(0.0);
+				float3 sum = float3(0.0);
 
 				for (int k = 0; k < media_reference_data.samples; k++) {
-					uvec3 h = pcg3d(uvec3(uvec2(pos), uint(media_reference_data.count + k) * 7919u + 13u));
+					uint3 h = pcg3d(uint3(uint2(pos), uint(media_reference_data.count + k) * 7919u + 13u));
 					fog_rng = h.x ^ h.y ^ h.z;
 					sum += fog_reference_path(origin, dir, t_max, majorant);
 				}
 
-				if (any(isnan(sum)) || any(isinf(sum))) sum = vec3(0.0);
+				if (any(isnan(sum)) || any(isinf(sum))) sum = float3(0.0);
 
-				vec4 mean = media_reference_data.count > 0 ? imageLoad(accum, pos) : vec4(0.0);
+				float4 mean = media_reference_data.count > 0 ? imageLoad(accum, pos) : float4(0.0);
 				float count = mean.a + float(media_reference_data.samples);
-				mean = vec4(mean.rgb + (sum - mean.rgb * float(media_reference_data.samples)) / count, count);
+				mean = float4(mean.rgb + (sum - mean.rgb * float(media_reference_data.samples)) / count, count);
 				imageStore(accum, pos, mean);
-				imageStore(out_color, pos, vec4(min(mean.rgb * get_pre_exposure(), vec3(65000.0)), t_max));
+				imageStore(out_color, pos, float4(min(mean.rgb * get_pre_exposure(), float3(65000.0)), t_max));
 			}
 		]],
 }
@@ -412,21 +412,21 @@ function media_reference.GetCompositeGLSL(block)
 	return (
 		(
 			[[
-		vec3 media_reference_inscatter(vec2 uv, float hit_distance) {
-			if (@B.media_reference_tex < 0) return vec3(0.0);
+		float3 media_reference_inscatter(float2 uv, float hit_distance) {
+			if (@B.media_reference_tex < 0) return float3(0.0);
 
 			float target = hit_distance < 0.0 ? @FAR : min(hit_distance, @FAR);
-			vec2 size = vec2(textureSize(TEXTURE(@B.media_reference_tex), 0));
-			vec2 p = uv * size - 0.5;
-			vec2 base = floor(p);
-			vec2 f = p - base;
-			vec3 sum = vec3(0.0);
+			float2 size = float2(textureSize(TEXTURE(@B.media_reference_tex), 0));
+			float2 p = uv * size - 0.5;
+			float2 base = floor(p);
+			float2 f = p - base;
+			float3 sum = float3(0.0);
 			float total = 0.0;
 
 			for (int i = 0; i < 4; i++) {
-				vec2 corner = vec2(i & 1, i >> 1);
-				vec4 v = texelFetch(TEXTURE(@B.media_reference_tex), ivec2(clamp(base + corner, vec2(0.0), size - 1.0)), 0);
-				vec2 w2 = mix(1.0 - f, f, corner);
+				float2 corner = float2(i & 1, i >> 1);
+				float4 v = texelFetch(TEXTURE(@B.media_reference_tex), int2(clamp(base + corner, float2(0.0), size - 1.0)), 0);
+				float2 w2 = lerp(1.0 - f, f, corner);
 				float w = w2.x * w2.y * exp(-abs(v.a - target) / max(0.05 * target, 0.05)) + 1e-6;
 				sum += v.rgb * w;
 				total += w;

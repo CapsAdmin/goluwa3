@@ -128,7 +128,7 @@ local function build_pipeline(radius, mask, bits_key)
 			layout(set = 0, binding = 0) uniform accelerationStructureEXT air_tlas;
 		]],
 		Shader = [[
-			struct AirJobs_t { ivec4 j[]; }; typealias AirJobs = Ptr<AirJobs_t>;
+			struct AirJobs_t { int4 j[]; }; typealias AirJobs = Ptr<AirJobs_t>;
 			struct AirBits_t { uint w[]; }; typealias AirBits = Ptr<AirBits_t>;
 
 			#define R ]] .. radius .. [[
@@ -143,10 +143,10 @@ local function build_pipeline(radius, mask, bits_key)
 
 			static const uint64_t ROW_MASK = D == 64 ? ~0ul : ((1ul << uint64_t(D)) - 1ul);
 
-			uint64_t row_a(int r) { return packUint2x32(uvec2(s_a[r * 2], s_a[r * 2 + 1])); }
-			uint64_t row_b(int r) { return packUint2x32(uvec2(s_b[r * 2], s_b[r * 2 + 1])); }
-			void set_a(int r, uint64_t v) { uvec2 u = unpackUint2x32(v & ROW_MASK); s_a[r * 2] = u.x; s_a[r * 2 + 1] = u.y; }
-			void set_b(int r, uint64_t v) { uvec2 u = unpackUint2x32(v & ROW_MASK); s_b[r * 2] = u.x; s_b[r * 2 + 1] = u.y; }
+			uint64_t row_a(int r) { return packUint2x32(uint2(s_a[r * 2], s_a[r * 2 + 1])); }
+			uint64_t row_b(int r) { return packUint2x32(uint2(s_b[r * 2], s_b[r * 2 + 1])); }
+			void set_a(int r, uint64_t v) { uint2 u = unpackUint2x32(v & ROW_MASK); s_a[r * 2] = u.x; s_a[r * 2 + 1] = u.y; }
+			void set_b(int r, uint64_t v) { uint2 u = unpackUint2x32(v & ROW_MASK); s_b[r * 2] = u.x; s_b[r * 2 + 1] = u.y; }
 
 			// rows are indexed by z * D + y and hold x in their bits
 			void grow_x(bool grow) {
@@ -181,11 +181,11 @@ local function build_pipeline(radius, mask, bits_key)
 			}
 
 			void main() {
-				ivec4 job = AirJobs(compute.jobs).j[gl_WorkGroupID.x];
+				int4 job = AirJobs(compute.jobs).j[gl_WorkGroupID.x];
 				int level = job.w;
 				float cs = compute.cell * float(1 << level);
-				ivec3 brick = job.xyz;
-				vec3 base = vec3(brick * 32 - APRON) * cs;
+				int3 brick = job.xyz;
+				float3 base = float3(brick * 32 - APRON) * cs;
 
 				for (int i = int(gl_LocalInvocationIndex); i < D * D * 2; i += 256) s_a[i] = 0u;
 
@@ -195,9 +195,9 @@ local function build_pipeline(radius, mask, bits_key)
 					int axis = line / (D * D);
 					int u = line % D;
 					int v = (line / D) % D;
-					ivec3 fixed_cell = axis == 0 ? ivec3(0, u, v) : axis == 1 ? ivec3(u, 0, v) : ivec3(u, v, 0);
-					vec3 dir = axis == 0 ? vec3(1, 0, 0) : axis == 1 ? vec3(0, 1, 0) : vec3(0, 0, 1);
-					vec3 origin = base + (vec3(fixed_cell) + 0.5 * (1.0 - dir)) * cs;
+					int3 fixed_cell = axis == 0 ? int3(0, u, v) : axis == 1 ? int3(u, 0, v) : int3(u, v, 0);
+					float3 dir = axis == 0 ? float3(1, 0, 0) : axis == 1 ? float3(0, 1, 0) : float3(0, 0, 1);
+					float3 origin = base + (float3(fixed_cell) + 0.5 * (1.0 - dir)) * cs;
 					float len = float(D) * cs;
 					float t_min = 0.0;
 
@@ -215,7 +215,7 @@ local function build_pipeline(radius, mask, bits_key)
 						// surface met from behind front facing)
 						float hit_t = rayQueryGetIntersectionTEXT(query, true);
 						int index = clamp(int(floor(hit_t / cs + (rayQueryGetIntersectionFrontFaceEXT(query, true) ? -1e-3 : 1e-3))), 0, D - 1);
-						ivec3 c = fixed_cell;
+						int3 c = fixed_cell;
 						c[axis] = index;
 						atomicOr(s_a[(c.z * D + c.y) * 2 + (c.x >> 5)], 1u << uint(c.x & 31));
 						t_min = max(float(index + 1) * cs, hit_t + 1e-4 * cs);
@@ -240,7 +240,7 @@ local function build_pipeline(radius, mask, bits_key)
 					copy_b_to_a(); barrier();
 				}
 
-				ivec3 s = brick & 7;
+				int3 s = brick & 7;
 				uint slot = uint(level * 512 + (s.z * 8 + s.y) * 8 + s.x);
 				AirBits out_bits = AirBits(compute.bits);
 
@@ -292,7 +292,7 @@ local function build_field_pipeline()
 		]],
 		Shader = [[
 			struct FieldBits_t { uint w[]; }; typealias FieldBits = Ptr<FieldBits_t>;
-			struct FieldTable_t { ivec4 e[]; }; typealias FieldTable = Ptr<FieldTable_t>;
+			struct FieldTable_t { int4 e[]; }; typealias FieldTable = Ptr<FieldTable_t>;
 			struct FieldData_t { uint w[]; }; typealias FieldData = Ptr<FieldData_t>;
 
 			#define N ]] .. air_grid.FIELD .. [[
@@ -301,7 +301,7 @@ local function build_field_pipeline()
 			#define FAR 254u
 			#define MASK ]] .. string.format("0x%02Xu", instances.MASK_GI_SOLID) .. [[
 
-			uint field_index(ivec3 h) {
+			uint field_index(int3 h) {
 				return uint((h.z * N + h.y) * N + h.x);
 			}
 
@@ -310,15 +310,15 @@ local function build_field_pipeline()
 			}
 
 			// a field cell is 2x2x2 grid cells and never straddles a brick
-			bool any_solid(ivec3 fine) {
-				ivec3 brick = fine >> 5;
-				ivec3 s = brick & 7;
+			bool any_solid(int3 fine) {
+				int3 brick = fine >> 5;
+				int3 s = brick & 7;
 				int slot = compute.level * 512 + (s.z * 8 + s.y) * 8 + s.x;
-				ivec4 entry = FieldTable(compute.table).e[slot];
+				int4 entry = FieldTable(compute.table).e[slot];
 
 				if (entry.w == 0 || entry.xyz != brick) return false;
 
-				ivec3 l = fine & 31;
+				int3 l = fine & 31;
 				FieldBits bits = FieldBits(compute.bits);
 				uint base = uint(slot) * 1024u;
 				uint rows = bits.w[base + uint(l.z * 32 + l.y)] | bits.w[base + uint(l.z * 32 + l.y + 1)] | bits.w[base + uint((l.z + 1) * 32 + l.y)] | bits.w[base + uint((l.z + 1) * 32 + l.y + 1)];
@@ -340,7 +340,7 @@ local function build_field_pipeline()
 			void main() {
 				uint id = gl_GlobalInvocationID.x;
 				FieldData field = FieldData(compute.dst);
-				ivec3 origin = ivec3(compute.origin_x, compute.origin_y, compute.origin_z);
+				int3 origin = int3(compute.origin_x, compute.origin_y, compute.origin_z);
 
 				if (compute.mode == 0) {
 					if (id >= uint(N * N * N / 4)) return;
@@ -349,17 +349,17 @@ local function build_field_pipeline()
 
 					for (uint k = 0u; k < 4u; k++) {
 						uint i = id * 4u + k;
-						ivec3 h = ivec3(int(i) % N, (int(i) / N) % N, int(i) / (N * N));
-						ivec3 world = origin + h;
+						int3 h = int3(int(i) % N, (int(i) / N) % N, int(i) / (N * N));
+						int3 world = origin + h;
 						uint v = FAR;
 
 						if (any_solid(world * 2)) {
 							v = SOLID;
-						} else if (compute.coarse != 0ul && (any(equal(h, ivec3(0))) || any(equal(h, ivec3(N - 1))))) {
+						} else if (compute.coarse != 0ul && (any(equal(h, int3(0))) || any(equal(h, int3(N - 1))))) {
 							// the border has no neighbours outside, it starts from the coarser level's distance
-							ivec3 ch = (world >> 1) - ivec3(compute.coarse_x, compute.coarse_y, compute.coarse_z);
+							int3 ch = (world >> 1) - int3(compute.coarse_x, compute.coarse_y, compute.coarse_z);
 
-							if (all(greaterThanEqual(ch, ivec3(0))) && all(lessThan(ch, ivec3(N)))) {
+							if (all((ch >= int3(0))) && all((ch < int3(N)))) {
 								uint cv = read_value(FieldData(compute.coarse), field_index(ch));
 
 								if (cv < FAR) v = min(cv * 2u + 1u, FAR);
@@ -373,17 +373,17 @@ local function build_field_pipeline()
 				} else if (compute.mode == 1) {
 					if (id >= uint(N * N)) return;
 
-					ivec2 xz = ivec2(int(id) % N, int(id) / N);
-					vec3 top = (vec3(origin + ivec3(xz.x, N, xz.y)) + vec3(0.5, 0.0, 0.5)) * compute.cell;
+					int2 xz = int2(int(id) % N, int(id) / N);
+					float3 top = (float3(origin + int3(xz.x, N, xz.y)) + float3(0.5, 0.0, 0.5)) * compute.cell;
 					rayQueryEXT query;
-					rayQueryInitializeEXT(query, air_tlas, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, MASK, top, 0.0, vec3(0.0, 1.0, 0.0), 1e5);
+					rayQueryInitializeEXT(query, air_tlas, gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, MASK, top, 0.0, float3(0.0, 1.0, 0.0), 1e5);
 
 					while (rayQueryProceedEXT(query)) {}
 
 					if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT) return;
 
 					for (int y = N - 1; y >= 0; y--) {
-						uint i = field_index(ivec3(xz.x, y, xz.y));
+						uint i = field_index(int3(xz.x, y, xz.y));
 						uint shift = (i & 3u) * 8u;
 
 						if (((field.w[i >> 2] >> shift) & 255u) == SOLID) break;
@@ -399,7 +399,7 @@ local function build_field_pipeline()
 
 					for (int n = 0; n < N; n++) {
 						int x = compute.dir > 0 ? n : N - 1 - n;
-						uint i = field_index(ivec3(x, y, z));
+						uint i = field_index(int3(x, y, z));
 						uint shift = (i & 3u) * 8u;
 						uint word = field.w[i >> 2];
 						uint v = relax((word >> shift) & 255u, prev);
@@ -415,7 +415,7 @@ local function build_field_pipeline()
 
 					for (int n = 0; n < N; n++) {
 						int along = compute.dir > 0 ? n : N - 1 - n;
-						ivec3 h = compute.axis == 1 ? ivec3(x4 * 4, along, other) : ivec3(x4 * 4, other, along);
+						int3 h = compute.axis == 1 ? int3(x4 * 4, along, other) : int3(x4 * 4, other, along);
 						uint word_index = field_index(h) >> 2;
 						uint word = field.w[word_index];
 						uint result = 0u;
@@ -894,7 +894,7 @@ function air_grid.GetGLSL(block_name)
 		#define AIR_GRID_EMBEDDED -2.0
 		#define AIR_GRID_CLEAR 2.0
 		struct AirGridBits_t { uint w[]; }; typealias AirGridBits = Ptr<AirGridBits_t>;
-		struct AirGridTable_t { ivec4 e[]; }; typealias AirGridTable = Ptr<AirGridTable_t>;
+		struct AirGridTable_t { int4 e[]; }; typealias AirGridTable = Ptr<AirGridTable_t>;
 		struct AirGridField_t { uint w[]; }; typealias AirGridField = Ptr<AirGridField_t>;
 		#define AIR_GRID_FIELD ]] .. air_grid.FIELD .. [[
 
@@ -910,14 +910,14 @@ function air_grid.GetGLSL(block_name)
 			return $B.air_grid_cell * float(1 << level);
 		}
 
-		int air_grid_slot(int level, ivec3 brick) {
-			ivec4 origin = ivec4($B.air_grid_origin[level]);
+		int air_grid_slot(int level, int3 brick) {
+			int4 origin = int4($B.air_grid_origin[level]);
 
-			if (origin.w == 0 || any(lessThan(brick, origin.xyz)) || any(greaterThanEqual(brick, origin.xyz + 8))) return -1;
+			if (origin.w == 0 || any((brick < origin.xyz)) || any((brick >= origin.xyz + 8))) return -1;
 
-			ivec3 s = brick & 7;
+			int3 s = brick & 7;
 			int slot = level * 512 + (s.z * 8 + s.y) * 8 + s.x;
-			ivec4 entry = AirGridTable($B.air_grid_table).e[slot];
+			int4 entry = AirGridTable($B.air_grid_table).e[slot];
 			return entry.w != 0 && entry.xyz == brick ? slot : -1;
 		}
 
@@ -927,14 +927,14 @@ function air_grid.GetGLSL(block_name)
 
 		// distance from open sky through air in field cells (2x2x2 grid cells) of the level, AIR_GRID_FAR where
 		// the sky is out of reach, AIR_GRID_SOLID in solid cells and -1 outside the level's field
-		int air_grid_sky_distance(int level, vec3 p) {
-			vec4 origin = $B.air_grid_field_origin[level];
+		int air_grid_sky_distance(int level, float3 p) {
+			float4 origin = $B.air_grid_field_origin[level];
 
 			if (origin.w == 0.0) return -1;
 
-			ivec3 h = ivec3(floor(p / air_grid_field_cell(level))) - ivec3(origin.xyz);
+			int3 h = int3(floor(p / air_grid_field_cell(level))) - int3(origin.xyz);
 
-			if (any(lessThan(h, ivec3(0))) || any(greaterThanEqual(h, ivec3(AIR_GRID_FIELD)))) return -1;
+			if (any((h < int3(0))) || any((h >= int3(AIR_GRID_FIELD)))) return -1;
 
 			uint i = uint((h.z * AIR_GRID_FIELD + h.y) * AIR_GRID_FIELD + h.x);
 			uint64_t base = (origin.w == 1.0 ? $B.air_grid_field_a : $B.air_grid_field_b) + uint64_t(level) * AIR_GRID_FIELD_BYTES;
@@ -945,11 +945,11 @@ function air_grid.GetGLSL(block_name)
 		// found it), or a point in air with both zero. v sees the point through air for reach (the hit distance
 		// back along a ray), so the air is looked for along it first: the normal can point through a floor a sphere
 		// rests on, or into the other wall in a corner. false when the grid cannot tell
-		float air_grid_segment(vec3 a, vec3 n, vec3 b, bool march);
+		float air_grid_segment(float3 a, float3 n, float3 b, bool march);
 
-		bool air_grid_reference(vec3 a, vec3 n, vec3 v, float reach, out int level, out int d, out vec3 p) {
-			vec3 first = v != vec3(0.0) ? v : n;
-			float first_reach = v != vec3(0.0) ? reach : 1e30;
+		bool air_grid_reference(float3 a, float3 n, float3 v, float reach, out int level, out int d, out float3 p) {
+			float3 first = v != float3(0.0) ? v : n;
+			float first_reach = v != float3(0.0) ? reach : 1e30;
 
 			for (level = 0; level < AIR_GRID_LEVELS; level++) {
 				float fc = air_grid_field_cell(level);
@@ -978,18 +978,18 @@ function air_grid.GetGLSL(block_name)
 				// its own side: behind it is the inside of whatever it is the surface of, which reads as sealed air
 				if (d == AIR_GRID_SOLID) {
 					int best = -1;
-					vec3 best_p = p;
+					float3 best_p = p;
 
 					for (int k = 1; k <= 3; k++) for (int i = 0; i < 27; i++) {
-						vec3 dir = vec3(ivec3(i % 3, (i / 3) % 3, i / 9) - 1);
+						float3 dir = float3(int3(i % 3, (i / 3) % 3, i / 9) - 1);
 
 						if (i == 13) continue;
 
 						// by the normal only: a step toward the camera keeps to air along the line of sight, a step along an axis toward it can cross a thin wall into the room behind it.
 						// a normal from depth differences is off its plane by a hair, which must not make a step along the surface count as off it: it lands under the surface, in the hollow inside of the solid
-						if (n != vec3(0.0) ? dot(normalize(dir), n) <= 0.25 : v != vec3(0.0) && dot(normalize(dir), v) <= 0.25) continue;
+						if (n != float3(0.0) ? dot(normalize(dir), n) <= 0.25 : v != float3(0.0) && dot(normalize(dir), v) <= 0.25) continue;
 
-						vec3 q = a + dir * (float(k) * fc);
+						float3 q = a + dir * (float(k) * fc);
 						int qd = air_grid_sky_distance(level, q);
 
 						if (qd < 0 || qd == AIR_GRID_SOLID || qd <= best) continue;
@@ -1019,7 +1019,7 @@ function air_grid.GetGLSL(block_name)
 		// the open side, and a reference that landed on the wrong side of a thin wall must not reject the dark one
 		// instead. p is a point in air from air_grid_reference
 		// p_distance is air_grid_sky_distance(0, p), read once by a lookup that tests one point against many probes
-		bool air_grid_unreachable_from(vec3 p, int p_distance, vec3 b) {
+		bool air_grid_unreachable_from(float3 p, int p_distance, float3 b) {
 			for (int level = 0; level < AIR_GRID_LEVELS; level++) {
 				int da = level == 0 ? p_distance : air_grid_sky_distance(level, p);
 				int db = air_grid_sky_distance(level, b);
@@ -1034,7 +1034,7 @@ function air_grid.GetGLSL(block_name)
 				// nearer open sky
 				if (db == AIR_GRID_SOLID) {
 					for (int i = 0; i < 6; i++) {
-						vec3 step = vec3(0.0);
+						float3 step = float3(0.0);
 						step[i >> 1] = (i & 1) == 0 ? fc : -fc;
 						int side = air_grid_sky_distance(level, b + step);
 
@@ -1044,39 +1044,39 @@ function air_grid.GetGLSL(block_name)
 					if (db == AIR_GRID_SOLID) return false;
 				}
 
-				ivec3 moved = abs(ivec3(floor(b / fc)) - ivec3(floor(p / fc)));
+				int3 moved = abs(int3(floor(b / fc)) - int3(floor(p / fc)));
 				return da - db > moved.x + moved.y + moved.z + 2;
 			}
 
 			return false;
 		}
 
-		bool air_grid_unreachable(vec3 p, vec3 b) {
+		bool air_grid_unreachable(float3 p, float3 b) {
 			return air_grid_unreachable_from(p, air_grid_sky_distance(0, p), b);
 		}
 
 		// where the distance from open sky jumps by more along a ray than the ray travelled, the ray went through
 		// a wall the grid has sealed: a crack between meshes the ray tracer let it through. returns how far along
 		// the ray the jump was found, or -1. a, n, v and v_reach as a, n, v and reach of air_grid_reference
-		float air_grid_ray_wall_distance(vec3 a, vec3 n, vec3 v, float v_reach, vec3 dir, float len) {
+		float air_grid_ray_wall_distance(float3 a, float3 n, float3 v, float v_reach, float3 dir, float len) {
 			if ($B.air_grid_ray_check == 0) return -1.0;
 
 			int level;
 			int previous;
-			vec3 start;
+			float3 start;
 
 			// light leaking out of enclosed air is the problem, a ray from open air has nothing to leak into
 			if (!air_grid_reference(a, n, v, v_reach, level, previous, start) || previous == 0) return -1.0;
 
 			float fc = air_grid_field_cell(level);
-			vec3 previous_p = start;
+			float3 previous_p = start;
 			float along = 0.0;
 			float reach = len - fc;
 
 			// a ray that leaves a level's field goes on in the next coarser one, the last sample read again there
 			for (int i = 0; i < 64 && along < reach; i++) {
 				along = min(along + 4.0 * fc, reach);
-				vec3 q = start + dir * along;
+				float3 q = start + dir * along;
 				int d = air_grid_sky_distance(level, q);
 
 				while (d < 0 && level < AIR_GRID_LEVELS - 1) {
@@ -1095,7 +1095,7 @@ function air_grid.GetGLSL(block_name)
 				}
 
 				if (d != AIR_GRID_SOLID) {
-					ivec3 moved = abs(ivec3(floor(q / fc)) - ivec3(floor(previous_p / fc)));
+					int3 moved = abs(int3(floor(q / fc)) - int3(floor(previous_p / fc)));
 
 					if (abs(d - previous) > moved.x + moved.y + moved.z + 2) return along;
 
@@ -1109,28 +1109,28 @@ function air_grid.GetGLSL(block_name)
 			return -1.0;
 		}
 
-		bool air_grid_ray_crosses_wall(vec3 a, vec3 n, vec3 v, float v_reach, vec3 dir, float len) {
+		bool air_grid_ray_crosses_wall(float3 a, float3 n, float3 v, float v_reach, float3 dir, float len) {
 			return air_grid_ray_wall_distance(a, n, v, v_reach, dir, len) >= 0.0;
 		}
 
 		// -1 when the brick is not built, 0 air, 1 solid
 		// whether vegetation (leaves, needles) fills cell c of the level: 1 or 0, -1 where the level is not built
-		int air_grid_cell_vegetation(int level, ivec3 c) {
+		int air_grid_cell_vegetation(int level, int3 c) {
 			int slot = air_grid_slot(level, c >> 5);
 
 			if (slot < 0) return -1;
 
-			ivec3 local_cell = c & 31;
+			int3 local_cell = c & 31;
 			uint word = AirGridBits($B.air_grid_vegetation_bits).w[uint(slot) * 1024u + uint(local_cell.z * 32 + local_cell.y)];
 			return int((word >> uint(local_cell.x)) & 1u);
 		}
 
-		int air_grid_cell_state(int level, ivec3 c) {
+		int air_grid_cell_state(int level, int3 c) {
 			int slot = air_grid_slot(level, c >> 5);
 
 			if (slot < 0) return -1;
 
-			ivec3 local_cell = c & 31;
+			int3 local_cell = c & 31;
 			uint word = AirGridBits($B.air_grid_bits).w[uint(slot) * 1024u + uint(local_cell.z * 32 + local_cell.y)];
 			return int((word >> uint(local_cell.x)) & 1u);
 		}
@@ -1147,7 +1147,7 @@ function air_grid.GetGLSL(block_name)
 			float offset;
 		};
 
-		float air_grid_segment_from(vec3 a, vec3 n, vec3 b, bool march, inout air_grid_start start_cache) {
+		float air_grid_segment_from(float3 a, float3 n, float3 b, bool march, inout air_grid_start start_cache) {
 			if (!air_grid_available()) return AIR_GRID_UNKNOWN;
 
 			float len = length(b - a);
@@ -1160,7 +1160,7 @@ function air_grid.GetGLSL(block_name)
 
 			for (; level < AIR_GRID_LEVELS; level++) {
 				float cs = air_grid_cell_size(level);
-				ivec3 end_cell = ivec3(floor(b / cs));
+				int3 end_cell = int3(floor(b / cs));
 				int end_state = air_grid_cell_state(level, end_cell);
 
 				if (end_state < 0) continue;
@@ -1168,15 +1168,15 @@ function air_grid.GetGLSL(block_name)
 				if (end_state > 0) return AIR_GRID_EMBEDDED;
 
 				if (start_cache.level != level) {
-					start_cache = air_grid_start(level, air_grid_cell_state(level, ivec3(floor((a + n * (0.75 * cs)) / cs))), 0.75);
+					start_cache = air_grid_start(level, air_grid_cell_state(level, int3(floor((a + n * (0.75 * cs)) / cs))), 0.75);
 
-					if (start_cache.state > 0 && n != vec3(0.0)) {
+					if (start_cache.state > 0 && n != float3(0.0)) {
 						start_cache.offset = 1.75;
-						start_cache.state = air_grid_cell_state(level, ivec3(floor((a + n * (1.75 * cs)) / cs)));
+						start_cache.state = air_grid_cell_state(level, int3(floor((a + n * (1.75 * cs)) / cs)));
 					}
 				}
 
-				vec3 start = a + n * (start_cache.offset * cs);
+				float3 start = a + n * (start_cache.offset * cs);
 				int start_state = start_cache.state;
 
 				if (start_state < 0) continue;
@@ -1185,22 +1185,22 @@ function air_grid.GetGLSL(block_name)
 
 				if (!march) return AIR_GRID_UNKNOWN;
 
-				vec3 pa = start / cs;
-				vec3 d = (b - start) / cs;
-				ivec3 c = ivec3(floor(pa));
-				ivec3 step_dir = ivec3(sign(d));
-				vec3 inv = 1.0 / max(abs(d), vec3(1e-9));
-				vec3 t_max = (step(0.0, d) * (vec3(c) + 1.0 - pa) + step(d, vec3(0.0)) * (pa - vec3(c))) * inv;
-				t_max = mix(t_max, vec3(1e30), equal(step_dir, ivec3(0)));
-				vec3 t_delta = mix(inv, vec3(1e30), equal(step_dir, ivec3(0)));
+				float3 pa = start / cs;
+				float3 d = (b - start) / cs;
+				int3 c = int3(floor(pa));
+				int3 step_dir = int3(sign(d));
+				float3 inv = 1.0 / max(abs(d), float3(1e-9));
+				float3 t_max = (step(0.0, d) * (float3(c) + 1.0 - pa) + step(d, float3(0.0)) * (pa - float3(c))) * inv;
+				t_max = select(equal(step_dir, int3(0)), float3(1e30), t_max);
+				float3 t_delta = select(equal(step_dir, int3(0)), float3(1e30), inv);
 				int count = abs(end_cell.x - c.x) + abs(end_cell.y - c.y) + abs(end_cell.z - c.z);
-				ivec3 brick = ivec3(-2147483647);
+				int3 brick = int3(-2147483647);
 				int slot = -1;
 				bool known = true;
 				float t = 0.0;
 
 				for (int i = 0; i <= count && i < int(AIR_GRID_MAX_STEPS) * 2; i++) {
-					ivec3 cell_brick = c >> 5;
+					int3 cell_brick = c >> 5;
 
 					if (cell_brick != brick) {
 						brick = cell_brick;
@@ -1212,7 +1212,7 @@ function air_grid.GetGLSL(block_name)
 						}
 					}
 
-					ivec3 local_cell = c & 31;
+					int3 local_cell = c & 31;
 					uint word = AirGridBits($B.air_grid_bits).w[uint(slot) * 1024u + uint(local_cell.z * 32 + local_cell.y)];
 
 					if ((word & (1u << uint(local_cell.x))) != 0u) return t;
@@ -1238,7 +1238,7 @@ function air_grid.GetGLSL(block_name)
 			return AIR_GRID_UNKNOWN;
 		}
 
-		float air_grid_segment(vec3 a, vec3 n, vec3 b, bool march) {
+		float air_grid_segment(float3 a, float3 n, float3 b, bool march) {
 			air_grid_start start_cache = air_grid_start(-1, 0, 0.0);
 			return air_grid_segment_from(a, n, b, march, start_cache);
 		}

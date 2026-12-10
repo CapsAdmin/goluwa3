@@ -11,6 +11,7 @@ local store = import("goluwa/render3d/scene/store.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local vegetation_pushers = import("goluwa/render3d/scatter/vegetation_pushers.lua")
 local deformation = import("goluwa/render3d/animation/deformation.lua")
+local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local Buffer = import("goluwa/render/vulkan/internal/buffer.lua")
 local objects = import("goluwa/objects/objects.lua")
@@ -50,7 +51,7 @@ for i, field in ipairs(deformation.GetBlock()) do
 			"int32_t " .. name .. ";" or
 			"float " .. name .. ";"
 		)
-	animation_glsl[i] = kind .. " " .. name .. ";"
+	animation_glsl[i] = glsl_meta.slang_type(kind) .. " " .. name .. ";"
 end
 
 local Animation = ffi.typeof("struct { " .. table.concat(animation_fields, " ") .. " }")
@@ -95,11 +96,11 @@ local BEND_POOL_GLSL = [[
 		uint used;
 		float motion;
 		uint vertex_count;
-		uvec2 source;
-		uvec2 remap;
-		uvec2 clusters;
-		uvec2 templates;
-		uvec2 omm;
+		uint2 source;
+		uint2 remap;
+		uint2 clusters;
+		uint2 templates;
+		uint2 omm;
 		uint cluster_count;
 		uint blas_stride;
 		bend_pool_animation animation;
@@ -225,14 +226,14 @@ local function get_pipeline()
 				vertex_animation.PrevDetailTime = compute.prev_detail_time;
 				bend_slot slot = BendSlots(compute.slots).s[pool.first_slot + copy];
 				bend_world = mat4(
-					vec4(slot.m[0], slot.m[4], slot.m[8], 0.0),
-					vec4(slot.m[1], slot.m[5], slot.m[9], 0.0),
-					vec4(slot.m[2], slot.m[6], slot.m[10], 0.0),
-					vec4(slot.m[3], slot.m[7], slot.m[11], 1.0)
+					float4(slot.m[0], slot.m[4], slot.m[8], 0.0),
+					float4(slot.m[1], slot.m[5], slot.m[9], 0.0),
+					float4(slot.m[2], slot.m[6], slot.m[10], 0.0),
+					float4(slot.m[3], slot.m[7], slot.m[11], 1.0)
 				);
 				BendSource source = BendSource(packUint2x32(pool.source));
-				uint vertex = pool.remap == uvec2(0u) ? i : BendRemap(packUint2x32(pool.remap)).r[i];
-				vec3 position = bend_source_position(source, vertex);
+				uint vertex = pool.remap == uint2(0u) ? i : BendRemap(packUint2x32(pool.remap)).r[i];
+				float3 position = bend_source_position(source, vertex);
 				position += inverse(mat3(bend_world)) * deform(position, bend_source_normal(source, vertex), vertex, bend_world, false).offset;
 				BendDestination destination = BendDestination(slot.positions);
 				destination.v[i * 3u] = position.x;

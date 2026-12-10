@@ -92,22 +92,22 @@ end
 -- the pressed height over a world point, bilinear between texels and never above top (what is there unpressed)
 function snow_press.GetGLSL(image_name, block_name)
 	return [[
-		float snow_pressed_cell(ivec2 cell, float top) {
-			ivec2 local_cell = cell - ]] .. block_name .. [[.press_origin;
+		float snow_pressed_cell(int2 cell, float top) {
+			int2 local_cell = cell - ]] .. block_name .. [[.press_origin;
 
-			if (any(lessThan(local_cell, ivec2(0))) || any(greaterThanEqual(local_cell, ivec2(]] .. block_name .. [[.press_size)))) return top;
+			if (any((local_cell < int2(0))) || any(greaterThanEqual(local_cell, int2(]] .. block_name .. [[.press_size)))) return top;
 
 			uint v = imageLoad(]] .. image_name .. [[, cell & (]] .. block_name .. [[.press_size - 1)).r;
-			return v == 0xFFFFFFFFu ? top : min(uintBitsToFloat(v) - ]] .. string.format("%.1f", snow_press.HEIGHT_OFFSET) .. [[, top);
+			return v == 0xFFFFFFFFu ? top : min(asfloat(v) - ]] .. string.format("%.1f", snow_press.HEIGHT_OFFSET) .. [[, top);
 		}
 
-		float snow_pressed_height(vec3 p, float top) {
-			vec2 f = p.xz / ]] .. block_name .. [[.press_texel - 0.5;
-			ivec2 c = ivec2(floor(f));
-			vec2 w = f - vec2(c);
-			return mix(
-				mix(snow_pressed_cell(c, top), snow_pressed_cell(c + ivec2(1, 0), top), w.x),
-				mix(snow_pressed_cell(c + ivec2(0, 1), top), snow_pressed_cell(c + ivec2(1, 1), top), w.x),
+		float snow_pressed_height(float3 p, float top) {
+			float2 f = p.xz / ]] .. block_name .. [[.press_texel - 0.5;
+			int2 c = int2(floor(f));
+			float2 w = f - float2(c);
+			return lerp(
+				lerp(snow_pressed_cell(c, top), snow_pressed_cell(c + int2(1, 0), top), w.x),
+				lerp(snow_pressed_cell(c + int2(0, 1), top), snow_pressed_cell(c + int2(1, 1), top), w.x),
 				w.y
 			);
 		}
@@ -159,24 +159,24 @@ local function get_window_pipeline()
 		},
 		Shader = [[
 			// the cell of the square at origin that wraps onto texel t
-			ivec2 cell_of(ivec2 t, ivec2 origin) {
+			int2 cell_of(int2 t, int2 origin) {
 				return origin + ((t - origin) & (window.size - 1));
 			}
 
 			void main() {
-				ivec2 t = ivec2(gl_GlobalInvocationID.xy);
+				int2 t = int2(gl_GlobalInvocationID.xy);
 
 				if (t.x >= window.size || t.y >= window.size) return;
 
 				if (window.clear_all != 0 || cell_of(t, window.origin) != cell_of(t, window.previous_origin)) {
-					imageStore(press_map, t, uvec4(0xFFFFFFFFu));
+					imageStore(press_map, t, uint4(0xFFFFFFFFu));
 					return;
 				}
 
 				if (window.refill > 0.0) {
 					uint v = imageLoad(press_map, t).r;
 
-					if (v != 0xFFFFFFFFu) imageStore(press_map, t, uvec4(floatBitsToUint(uintBitsToFloat(v) + window.refill)));
+					if (v != 0xFFFFFFFFu) imageStore(press_map, t, uint4(asuint(asfloat(v) + window.refill)));
 				}
 			}
 		]],
@@ -227,17 +227,17 @@ local function get_stamp_pipeline()
 
 				if (index >= stamp.count) return;
 
-				vec4 place = stamp.place[index];
-				vec2 shape = stamp.shape[index].xy;
-				ivec2 center = ivec2(floor(place.xz / stamp.texel));
-				ivec2 cell = center + ivec2(gl_GlobalInvocationID.xy) - stamp.reach;
-				ivec2 local_cell = cell - stamp.origin;
+				float4 place = stamp.place[index];
+				float2 shape = stamp.shape[index].xy;
+				int2 center = int2(floor(place.xz / stamp.texel));
+				int2 cell = center + int2(gl_GlobalInvocationID.xy) - stamp.reach;
+				int2 local_cell = cell - stamp.origin;
 
-				if (any(lessThan(local_cell, ivec2(0))) || any(greaterThanEqual(local_cell, ivec2(stamp.size)))) return;
+				if (any((local_cell < int2(0))) || any((local_cell >= int2(stamp.size)))) return;
 
-				vec2 d = (vec2(cell) + 0.5) * stamp.texel - place.xz;
-				vec2 along = vec2(cos(place.w), sin(place.w));
-				vec2 e = vec2(dot(d, along), dot(d, vec2(-along.y, along.x))) / shape;
+				float2 d = (float2(cell) + 0.5) * stamp.texel - place.xz;
+				float2 along = float2(cos(place.w), sin(place.w));
+				float2 e = float2(dot(d, along), dot(d, float2(-along.y, along.x))) / shape;
 				float r = length(e);
 				// outside the ellipse the print's wall rises steeply by how far out it is
 				float outside = max(r - 1.0, 0.0) * min(shape.x, shape.y);
@@ -245,7 +245,7 @@ local function get_stamp_pipeline()
 
 				if (outside > 0.5) return;
 
-				imageAtomicMin(press_map, cell & (stamp.size - 1), floatBitsToUint(height + ]] .. string.format("%.1f", snow_press.HEIGHT_OFFSET) .. [[));
+				imageAtomicMin(press_map, cell & (stamp.size - 1), asuint(height + ]] .. string.format("%.1f", snow_press.HEIGHT_OFFSET) .. [[));
 			}
 		]],
 	}

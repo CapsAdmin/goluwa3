@@ -6,13 +6,13 @@ local tiles = import("goluwa/terrain/tiles.lua")
 local function create_source()
 	return ShaderSource.New{
 		HeightGLSL = [[
-			float terrain_height(vec2 world) {
+			float terrain_height(float2 world) {
 				return 5.0 + world.x * 0.5 + world.y * 0.25;
 			}
 		]],
 		SplatGLSL = [[
-			vec4 terrain_splat(vec2 world, float h, vec3 n) {
-				return vec4(1.0, 0.0, 0.0, 0.0);
+			float4 terrain_splat(float2 world, float h, float3 n) {
+				return float4(1.0, 0.0, 0.0, 0.0);
 			}
 		]],
 		MinHeight = 0,
@@ -69,18 +69,18 @@ end)
 T.Test3D("Terrain shader source derives the splat and color from the baked height field", function()
 	local source = ShaderSource.New{
 		HeightGLSL = [[
-			float terrain_height(vec2 world) {
+			float terrain_height(float2 world) {
 				return 10.0 + world.x * 0.5;
 			}
 		]],
 		SplatGLSL = [[
-			vec4 terrain_splat(vec2 world, float h, vec3 n) {
-				return vec4(h / 100.0, n.y, 0.0, 1.0);
+			float4 terrain_splat(float2 world, float h, float3 n) {
+				return float4(h / 100.0, n.y, 0.0, 1.0);
 			}
 		]],
 		ColorGLSL = [[
-			vec3 terrain_color(vec2 world, float h, vec3 n) {
-				return vec3(h / 100.0, 0.0, 0.0);
+			float3 terrain_color(float2 world, float h, float3 n) {
+				return float3(h / 100.0, 0.0, 0.0);
 			}
 		]],
 		MinHeight = 0,

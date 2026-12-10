@@ -132,7 +132,7 @@ local function get_pipeline()
 
 			#define NONE 0xFFFFFFFFu
 			struct ClothParticle {
-				vec3 rest;
+				float3 rest;
 				float inv_mass;
 				float pull;
 				float gravity;
@@ -155,30 +155,30 @@ local function get_pipeline()
 				float sign;
 			};
 			struct ClothCollider {
-				vec3 a0;
-				vec3 b0;
-				vec3 a1;
-				vec3 b1;
-				vec3 axis_x;
-				vec3 axis_y;
-				vec3 axis_z;
-				vec3 half_extents;
+				float3 a0;
+				float3 b0;
+				float3 a1;
+				float3 b1;
+				float3 axis_x;
+				float3 axis_y;
+				float3 axis_z;
+				float3 half_extents;
 				float radius_a;
 				float radius_b;
 				uint kind;
 				float unused;
 			};
 			struct ClothMesh {
-				uvec2 bind;
-				uvec2 destination;
-				uvec2 previous;
+				uint2 bind;
+				uint2 destination;
+				uint2 previous;
 				uint first_output;
 				uint count_and_first;
 			};
 			struct ClothParticles_t { ClothParticle p[]; }; typealias ClothParticles = Ptr<ClothParticles_t>;
 			struct ClothConstraints_t { ClothConstraint c[]; }; typealias ClothConstraints = Ptr<ClothConstraints_t>;
 			struct ClothUints_t { uint v[]; }; typealias ClothUints = Ptr<ClothUints_t>;
-			struct ClothPairs_t { uvec2 v[]; }; typealias ClothPairs = Ptr<ClothPairs_t>;
+			struct ClothPairs_t { uint2 v[]; }; typealias ClothPairs = Ptr<ClothPairs_t>;
 			struct ClothOutputs_t { ClothOutput o[]; }; typealias ClothOutputs = Ptr<ClothOutputs_t>;
 			struct ClothColliders_t { ClothCollider c[]; }; typealias ClothColliders = Ptr<ClothColliders_t>;
 			struct ClothMeshes_t { ClothMesh m[]; }; typealias ClothMeshes = Ptr<ClothMeshes_t>;
@@ -186,21 +186,21 @@ local function get_pipeline()
 			struct ClothBind_t { float v[]; }; typealias ClothBind = Ptr<ClothBind_t>;
 			struct ClothDestination_t { float v[]; }; typealias ClothDestination = Ptr<ClothDestination_t>;
 			struct ClothJob {
-				uvec2 particles;
-				uvec2 constraints;
-				uvec2 colors;
-				uvec2 adjacency;
-				uvec2 outputs;
-				uvec2 state;
-				uvec2 targets;
-				uvec2 colliders;
-				uvec2 meshes;
-				uvec2 matrices;
+				uint2 particles;
+				uint2 constraints;
+				uint2 colors;
+				uint2 adjacency;
+				uint2 outputs;
+				uint2 state;
+				uint2 targets;
+				uint2 colliders;
+				uint2 meshes;
+				uint2 matrices;
 				float frame[12];
 				float world[12];
 				float to_model[9];
-				vec3 gravity;
-				vec3 wind;
+				float3 gravity;
+				float3 wind;
 				float wind_time;
 				float turbulence;
 				float substep;
@@ -229,101 +229,101 @@ local function get_pipeline()
 			groupshared float shared_z[MAX_PARTICLES];
 			groupshared float shared_inv_mass[MAX_PARTICLES];
 
-			vec3 get_position(uint i) {
-				return vec3(shared_x[i], shared_y[i], shared_z[i]);
+			float3 get_position(uint i) {
+				return float3(shared_x[i], shared_y[i], shared_z[i]);
 			}
 
-			void set_position(uint i, vec3 p) {
+			void set_position(uint i, float3 p) {
 				shared_x[i] = p.x;
 				shared_y[i] = p.y;
 				shared_z[i] = p.z;
 			}
 
-			vec3 load_vec3(ClothFloats f, uint i) {
-				return vec3(f.v[i * 3u], f.v[i * 3u + 1u], f.v[i * 3u + 2u]);
+			float3 load_vec3(ClothFloats f, uint i) {
+				return float3(f.v[i * 3u], f.v[i * 3u + 1u], f.v[i * 3u + 2u]);
 			}
 
-			void store_vec3(ClothFloats f, uint i, vec3 value) {
+			void store_vec3(ClothFloats f, uint i, float3 value) {
 				f.v[i * 3u] = value.x;
 				f.v[i * 3u + 1u] = value.y;
 				f.v[i * 3u + 2u] = value.z;
 			}
 
-			vec3 rotate_between(vec3 from, vec3 to, vec3 v) {
-				vec3 axis = cross(from, to);
+			float3 rotate_between(float3 from, float3 to, float3 v) {
+				float3 axis = cross(from, to);
 				float c = dot(from, to);
 				return v * c + cross(axis, v) + axis * (dot(axis, v) / max(1.0 + c, 1e-4));
 			}
 
-			vec3 surface_normal(ClothPairs adjacency, ClothParticle particle, uint index) {
-				vec3 p = get_position(index);
-				vec3 n = vec3(0.0);
+			float3 surface_normal(ClothPairs adjacency, ClothParticle particle, uint index) {
+				float3 p = get_position(index);
+				float3 n = float3(0.0);
 
 				for (uint k = particle.adjacency_start; k < particle.adjacency_start + particle.adjacency_count; k++) {
-					uvec2 pair = adjacency.v[k];
+					uint2 pair = adjacency.v[k];
 					n += cross(get_position(pair.x) - p, get_position(pair.y) - p);
 				}
 
 				return n;
 			}
 
-			vec3 get_target(ClothJob job, ClothParticle particle, uint i, float blend) {
-				if (job.targets == uvec2(0u)) return particle.rest;
+			float3 get_target(ClothJob job, ClothParticle particle, uint i, float blend) {
+				if (job.targets == uint2(0u)) return particle.rest;
 
 				ClothFloats targets = ClothFloats(packUint2x32(job.targets));
-				return mix(load_vec3(targets, i), load_vec3(targets, job.particle_count + i), blend);
+				return lerp(load_vec3(targets, i), load_vec3(targets, job.particle_count + i), blend);
 			}
 
-			vec3 get_wind(ClothJob job, vec3 p, float time) {
-				vec3 wind = job.wind;
+			float3 get_wind(ClothJob job, float3 p, float time) {
+				float3 wind = job.wind;
 				float speed = length(wind);
 
-				if (speed == 0.0) return vec3(0.0);
+				if (speed == 0.0) return float3(0.0);
 
-				vec3 world_position = vec3(
+				float3 world_position = float3(
 					job.world[0] * p.x + job.world[1] * p.y + job.world[2] * p.z + job.world[3],
 					job.world[4] * p.x + job.world[5] * p.y + job.world[6] * p.z + job.world[7],
 					job.world[8] * p.x + job.world[9] * p.y + job.world[10] * p.z + job.world[11]
 				);
-				vec3 q = (world_position - wind * time) * 0.7;
-				vec3 turbulence = vec3(
+				float3 q = (world_position - wind * time) * 0.7;
+				float3 turbulence = float3(
 					sin(q.y * 1.7 + time * 2.3) + sin(q.z * 2.9 - time * 3.1),
 					sin(q.z * 1.3 + time * 1.9) + sin(q.x * 2.3 + time * 2.7),
 					sin(q.x * 1.9 - time * 2.1) + sin(q.y * 2.7 + time * 3.3)
-				) * vec3(0.5, 0.15, 0.5);
-				vec3 w = wind_at(world_position, wind, time) + turbulence * (speed * job.turbulence);
-				return vec3(
+				) * float3(0.5, 0.15, 0.5);
+				float3 w = wind_at(world_position, wind, time) + turbulence * (speed * job.turbulence);
+				return float3(
 					job.to_model[0] * w.x + job.to_model[1] * w.y + job.to_model[2] * w.z,
 					job.to_model[3] * w.x + job.to_model[4] * w.y + job.to_model[5] * w.z,
 					job.to_model[6] * w.x + job.to_model[7] * w.y + job.to_model[8] * w.z
 				);
 			}
 
-			void apply_friction(ClothJob job, vec3 x, inout vec3 previous, vec3 moved, vec3 normal) {
-				vec3 relative = x - previous - moved;
+			void apply_friction(ClothJob job, float3 x, inout float3 previous, float3 moved, float3 normal) {
+				float3 relative = x - previous - moved;
 				previous += (relative - normal * dot(relative, normal)) * job.friction;
 			}
 
-			vec3 collide(ClothJob job, ClothColliders colliders, vec3 x, inout vec3 previous, vec3 target, float blend, float previous_blend, bool friction) {
+			float3 collide(ClothJob job, ClothColliders colliders, float3 x, inout float3 previous, float3 target, float blend, float previous_blend, bool friction) {
 				bool toward_target = (job.flags & 2u) != 0u;
 
 				for (uint c = 0u; c < job.collider_count; c++) {
 					ClothCollider collider = colliders.c[c];
 
 					if (collider.kind == 0u) {
-						vec3 a = mix(collider.a0, collider.a1, blend);
-						vec3 ab = mix(collider.b0, collider.b1, blend) - a;
+						float3 a = lerp(collider.a0, collider.a1, blend);
+						float3 ab = lerp(collider.b0, collider.b1, blend) - a;
 						float length_squared = dot(ab, ab);
 						float t = length_squared > 0.0 ? clamp(dot(x - a, ab) / length_squared, 0.0, 1.0) : 0.0;
-						vec3 closest = a + ab * t;
-						float radius = mix(collider.radius_a, collider.radius_b, t) + job.thickness;
-						vec3 d = x - closest;
+						float3 closest = a + ab * t;
+						float radius = lerp(collider.radius_a, collider.radius_b, t) + job.thickness;
+						float3 d = x - closest;
 						float distance_squared = dot(d, d);
 
 						if (distance_squared >= radius * radius) continue;
 
 						if (toward_target) {
-							vec3 to_target = target - closest;
+							float3 to_target = target - closest;
 							float target_squared = dot(to_target, to_target);
 
 							if (target_squared > 1e-12 && dot(to_target, d) < 0.0) {
@@ -334,46 +334,46 @@ local function get_pipeline()
 
 						if (distance_squared <= 1e-12) continue;
 
-						vec3 normal = d * inversesqrt(distance_squared);
+						float3 normal = d * rsqrt(distance_squared);
 						x = closest + normal * radius;
 
 						if (friction) {
-							vec3 pa = mix(collider.a0, collider.a1, previous_blend);
-							vec3 pb = mix(collider.b0, collider.b1, previous_blend);
+							float3 pa = lerp(collider.a0, collider.a1, previous_blend);
+							float3 pb = lerp(collider.b0, collider.b1, previous_blend);
 							apply_friction(job, x, previous, closest - (pa + (pb - pa) * t), normal);
 						}
 					} else {
-						vec3 center = mix(collider.a0, collider.a1, blend);
-						vec3 offset = x - center;
-						vec3 local_position = vec3(dot(offset, collider.axis_x), dot(offset, collider.axis_y), dot(offset, collider.axis_z));
-						vec3 inner = max(collider.half_extents - collider.radius_a, vec3(0.0));
+						float3 center = lerp(collider.a0, collider.a1, blend);
+						float3 offset = x - center;
+						float3 local_position = float3(dot(offset, collider.axis_x), dot(offset, collider.axis_y), dot(offset, collider.axis_z));
+						float3 inner = max(collider.half_extents - collider.radius_a, float3(0.0));
 						float rounding = collider.radius_a + job.thickness;
-						vec3 clamped = clamp(local_position, -inner, inner);
-						vec3 delta = local_position - clamped;
+						float3 clamped = clamp(local_position, -inner, inner);
+						float3 delta = local_position - clamped;
 						float distance_squared = dot(delta, delta);
-						vec3 local_normal;
+						float3 local_normal;
 
 						if (distance_squared > 1e-12) {
 							if (distance_squared >= rounding * rounding) continue;
 
-							local_normal = delta * inversesqrt(distance_squared);
+							local_normal = delta * rsqrt(distance_squared);
 							local_position = clamped + local_normal * rounding;
 						} else {
-							vec3 gap = inner - abs(local_position);
-							vec3 side = vec3(
+							float3 gap = inner - abs(local_position);
+							float3 side = float3(
 								local_position.x >= 0.0 ? 1.0 : -1.0,
 								local_position.y >= 0.0 ? 1.0 : -1.0,
 								local_position.z >= 0.0 ? 1.0 : -1.0
 							);
 
 							if (gap.x <= gap.y && gap.x <= gap.z) {
-								local_normal = vec3(side.x, 0.0, 0.0);
+								local_normal = float3(side.x, 0.0, 0.0);
 								local_position.x = side.x * (inner.x + rounding);
 							} else if (gap.y <= gap.z) {
-								local_normal = vec3(0.0, side.y, 0.0);
+								local_normal = float3(0.0, side.y, 0.0);
 								local_position.y = side.y * (inner.y + rounding);
 							} else {
-								local_normal = vec3(0.0, 0.0, side.z);
+								local_normal = float3(0.0, 0.0, side.z);
 								local_position.z = side.z * (inner.z + rounding);
 							}
 						}
@@ -381,8 +381,8 @@ local function get_pipeline()
 						x = center + collider.axis_x * local_position.x + collider.axis_y * local_position.y + collider.axis_z * local_position.z;
 
 						if (friction) {
-							vec3 normal = collider.axis_x * local_normal.x + collider.axis_y * local_normal.y + collider.axis_z * local_normal.z;
-							apply_friction(job, x, previous, center - mix(collider.a0, collider.a1, previous_blend), normal);
+							float3 normal = collider.axis_x * local_normal.x + collider.axis_y * local_normal.y + collider.axis_z * local_normal.z;
+							apply_friction(job, x, previous, center - lerp(collider.a0, collider.a1, previous_blend), normal);
 						}
 					}
 				}
@@ -401,30 +401,30 @@ local function get_pipeline()
 				ClothColliders colliders = ClothColliders(packUint2x32(job.colliders));
 				ClothFloats state = ClothFloats(packUint2x32(job.state));
 				bool reset = (job.flags & 1u) != 0u;
-				vec3 previous[PER_THREAD];
-				vec3 acceleration[PER_THREAD];
-				vec3 wind[PER_THREAD];
+				float3 previous[PER_THREAD];
+				float3 acceleration[PER_THREAD];
+				float3 wind[PER_THREAD];
 
 				for (int j = 0; j < PER_THREAD; j++) {
 					uint i = tid + uint(j) * LOCAL_SIZE;
-					previous[j] = vec3(0.0);
+					previous[j] = float3(0.0);
 
 					if (i >= n) continue;
 
-					vec3 x;
+					float3 x;
 
 					if (reset) {
 						x = get_target(job, particles.p[i], i, 0.0);
 						previous[j] = x;
 					} else {
 						x = load_vec3(state, i);
-						vec3 p = load_vec3(state, n + i);
-						x = vec3(
+						float3 p = load_vec3(state, n + i);
+						x = float3(
 							job.frame[0] * x.x + job.frame[1] * x.y + job.frame[2] * x.z + job.frame[3],
 							job.frame[4] * x.x + job.frame[5] * x.y + job.frame[6] * x.z + job.frame[7],
 							job.frame[8] * x.x + job.frame[9] * x.y + job.frame[10] * x.z + job.frame[11]
 						);
-						previous[j] = vec3(
+						previous[j] = float3(
 							job.frame[0] * p.x + job.frame[1] * p.y + job.frame[2] * p.z + job.frame[3],
 							job.frame[4] * p.x + job.frame[5] * p.y + job.frame[6] * p.z + job.frame[7],
 							job.frame[8] * p.x + job.frame[9] * p.y + job.frame[10] * p.z + job.frame[11]
@@ -446,7 +446,7 @@ local function get_pipeline()
 
 					for (int j = 0; j < PER_THREAD; j++) {
 						uint i = tid + uint(j) * LOCAL_SIZE;
-						acceleration[j] = vec3(0.0);
+						acceleration[j] = float3(0.0);
 
 						if (i >= n) continue;
 
@@ -454,15 +454,15 @@ local function get_pipeline()
 
 						if (particle.inv_mass <= 0.0) continue;
 
-						vec3 x = get_position(i);
-						vec3 relative = wind[j] - (x - previous[j]) / h;
+						float3 x = get_position(i);
+						float3 relative = wind[j] - (x - previous[j]) / h;
 						float speed = length(relative);
-						vec3 force;
+						float3 force;
 
 						if (particle.adjacency_count > 0u) {
-							vec3 normal = surface_normal(adjacency, particle, i);
+							float3 normal = surface_normal(adjacency, particle, i);
 							float area = length(normal);
-							normal = area > 0.0 ? normal / area : vec3(0.0);
+							normal = area > 0.0 ? normal / area : float3(0.0);
 							float along = dot(relative, normal);
 							force = speed * (normal * (along * job.pressure) + (relative - normal * along) * job.skin);
 						} else {
@@ -482,14 +482,14 @@ local function get_pipeline()
 						ClothParticle particle = particles.p[i];
 
 						if (particle.inv_mass <= 0.0) {
-							vec3 target = get_target(job, particle, i, blend);
+							float3 target = get_target(job, particle, i, blend);
 							previous[j] = target;
 							set_position(i, target);
 							continue;
 						}
 
-						vec3 x = get_position(i);
-						vec3 next = x + (x - previous[j]) * job.damping + acceleration[j] * (h * h);
+						float3 x = get_position(i);
+						float3 next = x + (x - previous[j]) * job.damping + acceleration[j] * (h * h);
 						previous[j] = x;
 
 						if (particle.pull > 0.0) next += (get_target(job, particle, i, blend) - next) * particle.pull;
@@ -523,9 +523,9 @@ local function get_pipeline()
 								ClothConstraint constraint = constraints.c[k];
 								float wa = shared_inv_mass[constraint.a];
 								float wb = shared_inv_mass[constraint.b];
-								vec3 pa = get_position(constraint.a);
-								vec3 pb = get_position(constraint.b);
-								vec3 d = pb - pa;
+								float3 pa = get_position(constraint.a);
+								float3 pb = get_position(constraint.b);
+								float3 d = pb - pa;
 								float len = length(d);
 
 								if (len < 1e-9) continue;
@@ -563,19 +563,19 @@ local function get_pipeline()
 
 				}
 
-				vec3 rendered[PER_THREAD];
+				float3 rendered[PER_THREAD];
 
 				for (int j = 0; j < PER_THREAD; j++) {
 					uint i = tid + uint(j) * LOCAL_SIZE;
-					rendered[j] = vec3(0.0);
+					rendered[j] = float3(0.0);
 
 					if (i >= n) continue;
 
-					vec3 x = get_position(i);
+					float3 x = get_position(i);
 					store_vec3(state, i, x);
 					store_vec3(state, n + i, previous[j]);
 					ClothParticle particle = particles.p[i];
-					rendered[j] = particle.inv_mass > 0.0 ? mix(previous[j], x, job.alpha) : get_target(job, particle, i, 1.0);
+					rendered[j] = particle.inv_mass > 0.0 ? lerp(previous[j], x, job.alpha) : get_target(job, particle, i, 1.0);
 				}
 
 				barrier();
@@ -588,7 +588,7 @@ local function get_pipeline()
 
 				barrier();
 
-				if (job.matrices != uvec2(0u)) {
+				if (job.matrices != uint2(0u)) {
 					ClothFloats matrices = ClothFloats(packUint2x32(job.matrices));
 
 					for (int j = 0; j < PER_THREAD; j++) {
@@ -600,7 +600,7 @@ local function get_pipeline()
 
 						if (particle.bone < 0 || particle.inv_mass <= 0.0) continue;
 
-						vec3 delta = rendered[j] - get_target(job, particle, i, 1.0);
+						float3 delta = rendered[j] - get_target(job, particle, i, 1.0);
 						uint o = uint(particle.bone) * 12u;
 						matrices.v[o + 3u] += delta.x;
 						matrices.v[o + 7u] += delta.y;
@@ -621,19 +621,19 @@ local function get_pipeline()
 
 					for (uint v = tid; v < count; v += LOCAL_SIZE) {
 						ClothOutput output_vertex = outputs.o[mesh.first_output + v];
-						vec3 bind_normal = cloth_bind_normal(bind, v);
-						vec4 bind_tangent = cloth_bind_tangent(bind, v);
-						vec3 position;
-						vec3 normal;
-						vec3 tangent;
+						float3 bind_normal = cloth_bind_normal(bind, v);
+						float4 bind_tangent = cloth_bind_tangent(bind, v);
+						float3 position;
+						float3 normal;
+						float3 tangent;
 
 						if (output_vertex.before == NONE) {
 							normal = normalize(surface_normal(adjacency, particles.p[output_vertex.particle], output_vertex.particle) + 1e-20) * output_vertex.sign;
 							position = get_position(output_vertex.particle);
 							tangent = rotate_between(bind_normal, normal, bind_tangent.xyz);
 						} else {
-							vec3 rest_direction = normalize(particles.p[output_vertex.after].rest - particles.p[output_vertex.before].rest);
-							vec3 direction = normalize(get_position(output_vertex.after) - get_position(output_vertex.before) + 1e-20);
+							float3 rest_direction = normalize(particles.p[output_vertex.after].rest - particles.p[output_vertex.before].rest);
+							float3 direction = normalize(get_position(output_vertex.after) - get_position(output_vertex.before) + 1e-20);
 							position = get_position(output_vertex.particle) + rotate_between(rest_direction, direction, cloth_bind_position(bind, v) - particles.p[output_vertex.particle].rest);
 							normal = rotate_between(rest_direction, direction, bind_normal);
 							tangent = rotate_between(rest_direction, direction, bind_tangent.xyz);
@@ -642,7 +642,7 @@ local function get_pipeline()
 						store_vec3(previous_positions, v, first ? position : cloth_destination_position(destination, v));
 						cloth_destination_set_position(destination, v, position);
 						cloth_destination_set_normal(destination, v, normal);
-						cloth_destination_set_tangent(destination, v, vec4(normalize(tangent + 1e-20), bind_tangent.w));
+						cloth_destination_set_tangent(destination, v, float4(normalize(tangent + 1e-20), bind_tangent.w));
 					}
 				}
 			}

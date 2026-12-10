@@ -40,8 +40,8 @@ return {
 	},
 	surface_members = [[
 
-		vec3 coat_smooth_N;
-		vec3 coat_N;
+		float3 coat_smooth_N;
+		float3 coat_N;
 	]],
 	surface_default = [[
 		s.coat_smooth_N = s.geometric_N;
@@ -50,7 +50,7 @@ return {
 	weather = [[
 
 		if (w.film > s.clearcoat) {
-			s.clearcoat_alpha = mix(s.clearcoat_alpha, w.film_alpha, (w.film - s.clearcoat) / w.film);
+			s.clearcoat_alpha = lerp(s.clearcoat_alpha, w.film_alpha, (w.film - s.clearcoat) / w.film);
 			s.clearcoat = w.film;
 		}
 
@@ -66,7 +66,7 @@ return {
 
 		if (s.clearcoat > 0.0) {
 			float footprint = length(s.world_pos - lighting_data.camera_position.xyz) * 2.0 * abs(lighting_data.inv_projection[1][1]) / float(size.y) / sqrt(max(dot(s.geometric_N, s.V), 0.01));
-			s.albedo = mix(s.albedo, vec3(FOAM_ALBEDO), apply_rain_surface(s.world_pos, footprint, s.clearcoat_rain, s.coat_N, s.clearcoat_alpha));
+			s.albedo = lerp(s.albedo, float3(FOAM_ALBEDO), apply_rain_surface(s.world_pos, footprint, s.clearcoat_rain, s.coat_N, s.clearcoat_alpha));
 		}
 	]],
 	lit_from_behind = "s.clearcoat > 0.0",
@@ -78,8 +78,8 @@ return {
 
 		if (gbuffer_clearcoat(gbuffer_pos) > 0.5) {
 			float coat_alpha = gbuffer_clearcoat_roughness(gbuffer_pos);
-			vec3 coat_N = gbuffer_geometric_normal(gbuffer_pos);
-			vec3 rain_N = coat_N;
+			float3 coat_N = gbuffer_geometric_normal(gbuffer_pos);
+			float3 rain_N = coat_N;
 			apply_rain_surface(world_pos, footprint, gbuffer_clearcoat_rain(gbuffer_pos), rain_N, coat_alpha);
 			N = coat_N;
 			roughness = sqrt(coat_alpha);
@@ -111,7 +111,7 @@ return {
 			float coat_NdotV = max(dot(s.coat_N, s.V), 0.001);
 			float coat_roughness = sqrt(clamp(s.clearcoat_alpha, 0.0, 1.0));
 			float Fc = F_SchlickScalar(CLEARCOAT_F0, coat_NdotV) * s.clearcoat;
-			vec3 coat_reflection = get_reflection(s.coat_N, coat_roughness, s.V, s.world_pos, sky_visibility, reflection_gi, SpecularOcclusion(coat_NdotV, ambient_occlusion, coat_roughness));
+			float3 coat_reflection = get_reflection(s.coat_N, coat_roughness, s.V, s.world_pos, sky_visibility, reflection_gi, SpecularOcclusion(coat_NdotV, ambient_occlusion, coat_roughness));
 			ambient_diffuse *= 1.0 - Fc;
 			ambient_specular = ambient_specular * (1.0 - Fc) + coat_reflection * Fc;
 		}

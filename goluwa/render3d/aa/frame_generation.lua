@@ -30,21 +30,21 @@ local FI_GLSL = [[
 	static const uint PRIORITY_LOW_OFFSET = 16u;
 	static const uint PRIORITY_HIGH_OFFSET = 21u;
 	static const uint PRIMARY_BIT = 0x80000000u;
-	static const ivec2 BILINEAR_OFFSETS[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
+	static const int2 BILINEAR_OFFSETS[4] = int2[4](int2(0, 0), int2(1, 0), int2(0, 1), int2(1, 1));
 
-	ivec2 render_size() {
-		return ivec2(fi.render_size);
+	int2 render_size() {
+		return int2(fi.render_size);
 	}
 
-	ivec2 display_size() {
-		return ivec2(fi.display_size);
+	int2 display_size() {
+		return int2(fi.display_size);
 	}
 
-	bool on_screen(ivec2 p, ivec2 size) {
-		return all(lessThan(uvec2(p), uvec2(size)));
+	bool on_screen(int2 p, int2 size) {
+		return all((uint2(p) < uint2(size)));
 	}
 
-	bool uv_inside(vec2 uv) {
+	bool uv_inside(float2 uv) {
 		return uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0;
 	}
 
@@ -53,32 +53,32 @@ local FI_GLSL = [[
 		return m != 0.0 ? min(a, b) / m : 0.0;
 	}
 
-	float luminance_of(vec3 c) {
-		return dot(c, vec3(0.2126, 0.7152, 0.0722));
+	float luminance_of(float3 c) {
+		return dot(c, float3(0.2126, 0.7152, 0.0722));
 	}
 
-	static ivec2 bilinear_base;
-	static vec4 bilinear_weights;
+	static int2 bilinear_base;
+	static float4 bilinear_weights;
 
-	void bilinear(vec2 uv, ivec2 size) {
-		vec2 p = uv * vec2(size) - 0.5;
-		bilinear_base = ivec2(floor(p));
-		vec2 f = fract(p);
-		bilinear_weights = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+	void bilinear(float2 uv, int2 size) {
+		float2 p = uv * float2(size) - 0.5;
+		bilinear_base = int2(floor(p));
+		float2 f = frac(p);
+		bilinear_weights = float4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
 	}
 
 	float view_depth(float device_depth) {
-		vec4 p = fi.inv_projection * vec4(0.0, 0.0, device_depth, 1.0);
+		float4 p = fi.inv_projection * float4(0.0, 0.0, device_depth, 1.0);
 		return min(-p.z / p.w, 1e6);
 	}
 
-	uvec2 pack_entry(bool primary, uint high, uint low, vec2 mv) {
+	uint2 pack_entry(bool primary, uint high, uint low, float2 mv) {
 		uint priority = (primary ? PRIMARY_BIT : 0u) | ((high & PRIORITY_HIGH_MAX) << PRIORITY_HIGH_OFFSET) | ((low & PRIORITY_LOW_MAX) << PRIORITY_LOW_OFFSET);
-		return uvec2(priority | (packHalf2x16(vec2(mv.x, 0.0)) & 0xFFFFu), priority | (packHalf2x16(vec2(mv.y, 0.0)) & 0xFFFFu));
+		return uint2(priority | (packHalf2x16(float2(mv.x, 0.0)) & 0xFFFFu), priority | (packHalf2x16(float2(mv.y, 0.0)) & 0xFFFFu));
 	}
 
 	struct Entry {
-		vec2 mv;
+		float2 mv;
 		float high;
 		float low;
 		bool valid;
@@ -88,7 +88,7 @@ local FI_GLSL = [[
 		bool pos_outside;
 	};
 
-	Entry unpack_entry(uvec2 packed) {
+	Entry unpack_entry(uint2 packed) {
 		Entry e;
 		e.high = float((packed.x >> PRIORITY_HIGH_OFFSET) & PRIORITY_HIGH_MAX) / float(PRIORITY_HIGH_MAX);
 		e.low = float((packed.x >> PRIORITY_LOW_OFFSET) & PRIORITY_LOW_MAX) / float(PRIORITY_LOW_MAX);
@@ -97,7 +97,7 @@ local FI_GLSL = [[
 
 		if (e.valid && !e.primary) e.high = 1.0 - e.high;
 
-		e.mv = vec2(unpackHalf2x16(packed.x).x, unpackHalf2x16(packed.y).x);
+		e.mv = float2(unpackHalf2x16(packed.x).x, unpackHalf2x16(packed.y).x);
 		e.inpainted = false;
 		e.neg_outside = false;
 		e.pos_outside = false;
@@ -105,16 +105,16 @@ local FI_GLSL = [[
 	}
 ]]
 local GAME_FIELD_GLSL = [[
-	vec4 mv_inpainting_level(vec2 uv, int mip, ivec2 size) {
+	float4 mv_inpainting_level(float2 uv, int mip, int2 size) {
 		bilinear(uv, size);
 		float sum = 0.0;
-		vec4 color = vec4(0.0);
+		float4 color = float4(0.0);
 
 		for (int i = 0; i < 4; i++) {
-			ivec2 p = bilinear_base + BILINEAR_OFFSETS[i];
+			int2 p = bilinear_base + BILINEAR_OFFSETS[i];
 
 			if (on_screen(p, size)) {
-				vec4 s = texelFetch(TEXTURE(fi.game_pyramid_tex), p, mip);
+				float4 s = texelFetch(TEXTURE(fi.game_pyramid_tex), p, mip);
 				float w = bilinear_weights[i] * float(s.z > 0.0) * s.z;
 				sum += w;
 				color += s * w;
@@ -124,13 +124,13 @@ local GAME_FIELD_GLSL = [[
 		return color / (sum > 0.0 ? sum : 1.0);
 	}
 
-	Entry load_game_mv(vec2 uv) {
-		ivec2 p = clamp(ivec2(uv * vec2(render_size())), ivec2(0), render_size() - 1);
-		Entry e = unpack_entry(uvec2(imageLoad(game_x, p).r, imageLoad(game_y, p).r));
+	Entry load_game_mv(float2 uv) {
+		int2 p = clamp(int2(uv * float2(render_size())), int2(0), render_size() - 1);
+		Entry e = unpack_entry(uint2(imageLoad(game_x, p).r, imageLoad(game_y, p).r));
 
 		if (!e.valid) {
-			ivec2 size = render_size();
-			vec4 v = vec4(0.0);
+			int2 size = render_size();
+			float4 v = float4(0.0);
 
 			for (int mip = 0; mip < fi.game_pyramid_mips && v.w == 0.0; mip++) {
 				size /= 2;
@@ -149,22 +149,22 @@ local GAME_FIELD_GLSL = [[
 	}
 ]]
 local OF_FIELD_GLSL = [[
-	ivec2 of_size() {
-		return ivec2(fi.of_size);
+	int2 of_size() {
+		return int2(fi.of_size);
 	}
 
-	Entry sample_of_field(vec2 uv) {
-		ivec2 size = of_size();
+	Entry sample_of_field(float2 uv) {
+		int2 size = of_size();
 		bilinear(uv, size);
-		Entry e = unpack_entry(uvec2(0u));
+		Entry e = unpack_entry(uint2(0u));
 		float weight_sum = 0.0;
 
 		for (int i = 0; i < 4; i++) {
-			ivec2 q = bilinear_base + BILINEAR_OFFSETS[i];
+			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
 			if (on_screen(q, size)) {
 				float w = bilinear_weights[i];
-				Entry s = unpack_entry(uvec2(imageLoad(of_x, q).r, imageLoad(of_y, q).r));
+				Entry s = unpack_entry(uint2(imageLoad(of_x, q).r, imageLoad(of_y, q).r));
 				e.mv += s.mv * w;
 				e.high += s.high * w;
 				e.low += s.low * w;
@@ -183,7 +183,7 @@ local OF_FIELD_GLSL = [[
 		return e;
 	}
 
-	float normalized_dot3(vec3 a, vec3 b) {
+	float normalized_dot3(float3 a, float3 b) {
 		float m = max(length(a), length(b));
 		return m > 0.0 ? dot(a / m, b / m) : 1.0;
 	}
@@ -285,15 +285,15 @@ local CLEAR_DECLARATIONS = [[
 ]]
 local CLEAR_SHADER = [[
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+		int2 p = int2(gl_GlobalInvocationID.xy);
 
 		if (!on_screen(p, render_size())) return;
 
-		imageStore(prev_depth, p, uvec4(0u));
-		imageStore(interp_depth, p, uvec4(0u));
-		imageStore(game_x, p, uvec4(0u));
-		imageStore(game_y, p, uvec4(0u));
-		imageStore(disocclusion, p, vec4(0.0));
+		imageStore(prev_depth, p, uint4(0u));
+		imageStore(interp_depth, p, uint4(0u));
+		imageStore(game_x, p, uint4(0u));
+		imageStore(game_y, p, uint4(0u));
+		imageStore(disocclusion, p, float4(0.0));
 	}
 ]]
 local DILATE_IMAGES = {
@@ -304,19 +304,19 @@ local DILATE_IMAGES = {
 local DILATE_DECLARATIONS = [[
 ]]
 local DILATE_SHADER = [[
-	static const ivec2 NEIGHBOURS[9] = ivec2[9](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(0, -1), ivec2(-1, 0), ivec2(-1, 1), ivec2(1, 1), ivec2(-1, -1), ivec2(1, -1));
+	static const int2 NEIGHBOURS[9] = int2[9](int2(0, 0), int2(1, 0), int2(0, 1), int2(0, -1), int2(-1, 0), int2(-1, 1), int2(1, 1), int2(-1, -1), int2(1, -1));
 
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-		ivec2 size = render_size();
+		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 size = render_size();
 
 		if (!on_screen(p, size)) return;
 
 		float nearest = texelFetch(TEXTURE(fi.depth_tex), p, 0).r;
-		ivec2 nearest_pixel = p;
+		int2 nearest_pixel = p;
 
 		for (int i = 1; i < 9; i++) {
-			ivec2 q = p + NEIGHBOURS[i];
+			int2 q = p + NEIGHBOURS[i];
 
 			if (on_screen(q, size)) {
 				float d = texelFetch(TEXTURE(fi.depth_tex), q, 0).r;
@@ -328,32 +328,32 @@ local DILATE_SHADER = [[
 			}
 		}
 
-		vec2 uv = (vec2(nearest_pixel) + 0.5) / vec2(size);
-		vec2 mv;
+		float2 uv = (float2(nearest_pixel) + 0.5) / float2(size);
+		float2 mv;
 
 		if (nearest > 0.0 && fi.velocity_tex != -1) {
 			mv = -texelFetch(TEXTURE(fi.velocity_tex), nearest_pixel, 0).xy;
 		} else {
-			vec4 prev_clip = fi.reproject * vec4(uv * 2.0 - 1.0, nearest, 1.0);
+			float4 prev_clip = fi.reproject * float4(uv * 2.0 - 1.0, nearest, 1.0);
 			mv = (prev_clip.xy / prev_clip.w * 0.5 + 0.5) - uv;
 		}
 
 		// a motion blur trail lies outside the moving silhouette, over pixels whose own vectors are the background's; the blur's weighted motion moves it with what left it
 		if (fi.blurred_motion_tex != -1) {
-			vec2 blurred = -textureLod(TEXTURE(fi.blurred_motion_tex), (vec2(p) + 0.5) / vec2(size), 0.0).xy;
+			float2 blurred = -textureLod(TEXTURE(fi.blurred_motion_tex), (float2(p) + 0.5) / float2(size), 0.0).xy;
 
 			if (dot(blurred, blurred) > dot(mv, mv)) mv = blurred;
 		}
 
-		imageStore(dilated_depth, p, vec4(nearest));
-		imageStore(dilated_motion, p, vec4(mv, 0.0, 0.0));
-		vec2 scatter_mv = mv * float(length(mv * display_size()) > 0.1);
-		bilinear((vec2(p) + 0.5) / vec2(size) + scatter_mv, size);
+		imageStore(dilated_depth, p, float4(nearest));
+		imageStore(dilated_motion, p, float4(mv, 0.0, 0.0));
+		float2 scatter_mv = mv * float(length(mv * display_size()) > 0.1);
+		bilinear((float2(p) + 0.5) / float2(size) + scatter_mv, size);
 
 		for (int i = 0; i < 4; i++) {
-			ivec2 q = bilinear_base + BILINEAR_OFFSETS[i];
+			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
-			if (bilinear_weights[i] > FI_EPSILON && on_screen(q, size)) imageAtomicMax(prev_depth, q, floatBitsToUint(nearest));
+			if (bilinear_weights[i] > FI_EPSILON && on_screen(q, size)) imageAtomicMax(prev_depth, q, asuint(nearest));
 		}
 	}
 ]]
@@ -366,18 +366,18 @@ local INTERP_DEPTH_DECLARATIONS = [[
 ]]
 local INTERP_DEPTH_SHADER = [[
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-		ivec2 size = render_size();
+		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 size = render_size();
 
 		if (!on_screen(p, size)) return;
 
 		float depth = imageLoad(dilated_depth, p).r;
-		bilinear((vec2(p) + 0.5) / vec2(size) + imageLoad(dilated_motion, p).xy * 0.5, size);
+		bilinear((float2(p) + 0.5) / float2(size) + imageLoad(dilated_motion, p).xy * 0.5, size);
 
 		for (int i = 0; i < 4; i++) {
-			ivec2 q = bilinear_base + BILINEAR_OFFSETS[i];
+			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
-			if (bilinear_weights[i] > FI_EPSILON && on_screen(q, size)) imageAtomicMax(interp_depth, q, floatBitsToUint(depth));
+			if (bilinear_weights[i] > FI_EPSILON && on_screen(q, size)) imageAtomicMax(interp_depth, q, asuint(depth));
 		}
 	}
 ]]
@@ -396,25 +396,25 @@ local GAME_FIELD_SHADER = [[
 	}
 
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-		ivec2 size = render_size();
+		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 size = render_size();
 
 		if (!on_screen(p, size)) return;
 
-		vec2 uv = (vec2(p) + 0.5) / vec2(size);
+		float2 uv = (float2(p) + 0.5) / float2(size);
 		float depth = imageLoad(dilated_depth, p).r;
-		vec2 mv = imageLoad(dilated_motion, p).xy;
-		vec2 mv_half = mv * 0.5;
-		vec2 interpolated_uv = uv + mv_half;
+		float2 mv = imageLoad(dilated_motion, p).xy;
+		float2 mv_half = mv * 0.5;
+		float2 interpolated_uv = uv + mv_half;
 		uint high_primary = priority_from_view_depth(view_depth(depth) / fi.view_scale);
 		float prev_luma = 0.001 + luminance_of(textureLod(TEXTURE(fi.history_tex), uv + mv, 0.0).rgb);
 		float curr_luma = 0.001 + luminance_of(textureLod(TEXTURE(fi.scene_tex), uv, 0.0).rgb);
 		uint low = uint(round(min_divided_by_max(prev_luma, curr_luma) * float(PRIORITY_LOW_MAX))) * uint(uv_inside(uv + mv));
-		uvec2 primary = pack_entry(true, high_primary, low, mv_half);
+		uint2 primary = pack_entry(true, high_primary, low, mv_half);
 		bilinear(interpolated_uv, size);
 
 		for (int i = 0; i < 4; i++) {
-			ivec2 q = bilinear_base + BILINEAR_OFFSETS[i];
+			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
 			if (on_screen(q, size)) {
 				imageAtomicMax(game_x, q, primary.x);
@@ -422,21 +422,21 @@ local GAME_FIELD_SHADER = [[
 			}
 		}
 
-		if (length(mv_half * vec2(size)) > FI_EPSILON) {
+		if (length(mv_half * float2(size)) > FI_EPSILON) {
 			bool write_secondary = true;
 			uint primary_hits = 0u;
-			float step_scale = length(1.0 / vec2(size));
-			vec2 step_mv = normalize(mv);
-			float break_distance = min(length(mv_half), length(vec2(0.5)));
+			float step_scale = length(1.0 / float2(size));
+			float2 step_mv = normalize(mv);
+			float break_distance = min(length(mv_half), length(float2(0.5)));
 
 			for (float scale = step_scale; scale <= break_distance && write_secondary; scale += step_scale) {
-				vec2 secondary_uv = interpolated_uv - step_mv * scale;
+				float2 secondary_uv = interpolated_uv - step_mv * scale;
 				bilinear(secondary_uv, size);
 				uint high_secondary = max(1u, PRIORITY_HIGH_MAX - high_primary);
-				vec2 to_center = normalize(vec2(0.5) - secondary_uv);
+				float2 to_center = normalize(float2(0.5) - secondary_uv);
 				uint low_secondary = uint(max(0.0, dot(to_center, step_mv)) * float(PRIORITY_LOW_MAX));
-				uvec2 secondary = pack_entry(false, high_secondary, low_secondary, mv_half);
-				ivec2 q = bilinear_base;
+				uint2 secondary = pack_entry(false, high_secondary, low_secondary, mv_half);
+				int2 q = bilinear_base;
 				write_secondary = on_screen(q, size);
 
 				if (write_secondary) {
@@ -457,29 +457,29 @@ local GAME_PYRAMID_IMAGES = {
 local GAME_PYRAMID_DECLARATIONS = [[
 ]]
 local GAME_PYRAMID_SHADER = [[
-	vec4 load_source(ivec2 p) {
+	float4 load_source(int2 p) {
 		if (compute.mode == 0) {
-			if (!on_screen(p, render_size())) return vec4(0.0);
+			if (!on_screen(p, render_size())) return float4(0.0);
 
-			Entry e = unpack_entry(uvec2(imageLoad(game_x, p).r, imageLoad(game_y, p).r));
-			return vec4(e.mv, e.high, e.low);
+			Entry e = unpack_entry(uint2(imageLoad(game_x, p).r, imageLoad(game_y, p).r));
+			return float4(e.mv, e.high, e.low);
 		}
 
-		if (!on_screen(p, imageSize(source_mip))) return vec4(0.0);
+		if (!on_screen(p, imageSize(source_mip))) return float4(0.0);
 
 		return imageLoad(source_mip, p);
 	}
 
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+		int2 p = int2(gl_GlobalInvocationID.xy);
 
 		if (!on_screen(p, imageSize(target_mip))) return;
 
-		vec4 sum = vec4(0.0);
+		float4 sum = float4(0.0);
 		float weight = 0.0;
 
 		for (int i = 0; i < 4; i++) {
-			vec4 s = load_source(p * 2 + BILINEAR_OFFSETS[i]);
+			float4 s = load_source(p * 2 + BILINEAR_OFFSETS[i]);
 			float w = float(s.z > 0.0);
 			sum += s * w;
 			weight += w;
@@ -499,19 +499,19 @@ local DISOCCLUSION_IMAGES = {
 local DISOCCLUSION_DECLARATIONS = [[
 ]]
 local DISOCCLUSION_SHADER = GAME_FIELD_GLSL .. [[
-	float estimated_depth(int index, ivec2 p) {
-		return index == 0 ? uintBitsToFloat(imageLoad(prev_depth, p).r) : imageLoad(dilated_depth, p).r;
+	float estimated_depth(int index, int2 p) {
+		return index == 0 ? asfloat(imageLoad(prev_depth, p).r) : imageLoad(dilated_depth, p).r;
 	}
 
-	float depth_clip(int index, vec2 uv, float current_depth) {
-		ivec2 size = render_size();
+	float depth_clip(int index, float2 uv, float current_depth) {
+		int2 size = render_size();
 		float current_view = view_depth(current_depth);
 		bilinear(uv, size);
 		float depth = 0.0;
 		float weight_sum = 0.0;
 
 		for (int i = 0; i < 4; i++) {
-			ivec2 q = bilinear_base + BILINEAR_OFFSETS[i];
+			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 			float w = bilinear_weights[i];
 
 			if (on_screen(q, size) && w > FI_EPSILON) {
@@ -519,7 +519,7 @@ local DISOCCLUSION_SHADER = GAME_FIELD_GLSL .. [[
 				float difference = current_view - previous_view;
 
 				if (difference > 0.0) {
-					float required_separation = 1.37e-05 * fi.kfov * length(vec2(size)) * min(current_view, previous_view);
+					float required_separation = 1.37e-05 * fi.kfov * length(float2(size)) * min(current_view, previous_view);
 					depth += float(required_separation / difference >= 1.0) * w;
 					weight_sum += w;
 				}
@@ -530,19 +530,19 @@ local DISOCCLUSION_SHADER = GAME_FIELD_GLSL .. [[
 	}
 
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-		ivec2 size = render_size();
+		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 size = render_size();
 
 		if (!on_screen(p, size)) return;
 
-		float depth = uintBitsToFloat(imageLoad(interp_depth, p).r);
-		vec2 uv = (vec2(p) + 0.5) / vec2(size);
+		float depth = asfloat(imageLoad(interp_depth, p).r);
+		float2 uv = (float2(p) + 0.5) / float2(size);
 		Entry game = load_game_mv(uv);
-		vec2 mask = vec2(1.0 - depth_clip(0, uv + game.mv, depth), 1.0 - depth_clip(1, uv - game.mv, depth));
-		mask = vec2(greaterThanEqual(mask, vec2(FI_EPSILON)));
-		mask.x = clamp(mask.x + float(!on_screen(ivec2((uv + game.mv * 2.0) * vec2(size)), size)), 0.0, 1.0);
-		mask.y = clamp(mask.y + float(!on_screen(ivec2((uv - game.mv * 2.0) * vec2(size)), size)), 0.0, 1.0);
-		imageStore(disocclusion, p, vec4(mask, 0.0, 0.0));
+		float2 mask = float2(1.0 - depth_clip(0, uv + game.mv, depth), 1.0 - depth_clip(1, uv - game.mv, depth));
+		mask = float2((mask >= float2(FI_EPSILON)));
+		mask.x = clamp(mask.x + float(!on_screen(int2((uv + game.mv * 2.0) * float2(size)), size)), 0.0, 1.0);
+		mask.y = clamp(mask.y + float(!on_screen(int2((uv - game.mv * 2.0) * float2(size)), size)), 0.0, 1.0);
+		imageStore(disocclusion, p, float4(mask, 0.0, 0.0));
 	}
 ]]
 local SETUP_IMAGES = {
@@ -555,18 +555,18 @@ local SETUP_DECLARATIONS = [[
 ]]
 local SETUP_SHADER = [[
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+		int2 p = int2(gl_GlobalInvocationID.xy);
 
-		if (p == ivec2(0)) {
-			bool scene_changed = compute.optical_flow != 0 && (imageLoad(scd_output, ivec2(1, 0)).r & 0xfu) != 0u;
-			uint frames = compute.reset != 0 ? 1u : imageLoad(counter, ivec2(0)).r + 1u;
-			imageStore(counter, ivec2(0), uvec4(scene_changed ? 0u : frames));
+		if (p == int2(0)) {
+			bool scene_changed = compute.optical_flow != 0 && (imageLoad(scd_output, int2(1, 0)).r & 0xfu) != 0u;
+			uint frames = compute.reset != 0 ? 1u : imageLoad(counter, int2(0)).r + 1u;
+			imageStore(counter, int2(0), uint4(scene_changed ? 0u : frames));
 		}
 
-		if (!on_screen(p, ivec2(fi.of_size))) return;
+		if (!on_screen(p, int2(fi.of_size))) return;
 
-		imageStore(of_x, p, uvec4(0u));
-		imageStore(of_y, p, uvec4(0u));
+		imageStore(of_x, p, uint4(0u));
+		imageStore(of_y, p, uint4(0u));
 	}
 ]]
 local OF_VECTOR_FIELD_IMAGES = {
@@ -577,22 +577,22 @@ local OF_VECTOR_FIELD_IMAGES = {
 local OF_VECTOR_FIELD_DECLARATIONS = [[
 ]]
 local OF_VECTOR_FIELD_SHADER = [[
-	vec2 load_flow(ivec2 q) {
-		return on_screen(q, imageSize(flow)) ? vec2(imageLoad(flow, q).xy) * fi.of_scale : vec2(0.0);
+	float2 load_flow(int2 q) {
+		return on_screen(q, imageSize(flow)) ? float2(imageLoad(flow, q).xy) * fi.of_scale : float2(0.0);
 	}
 
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-		ivec2 size = ivec2(fi.of_size);
+		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 size = int2(fi.of_size);
 
 		if (!on_screen(p, size)) return;
 
-		vec2 average = vec2(0.0);
+		float2 average = float2(0.0);
 		float weight_sum = 0.0;
 
 		for (int y = -1; y <= 1; y++) {
 			for (int x = -1; x <= 1; x++) {
-				vec2 v = load_flow(p + ivec2(x, y));
+				float2 v = load_flow(p + int2(x, y));
 				float len = length(v * display_size());
 				float w = max(0.0, 512.0 - len) * float(len > 1.0);
 				average += v * w;
@@ -601,12 +601,12 @@ local OF_VECTOR_FIELD_SHADER = [[
 		}
 
 		average /= max(weight_sum, 1e-30);
-		vec2 vector = vec2(0.0);
+		float2 vector = float2(0.0);
 		weight_sum = 0.0;
 
 		for (int y = -1; y <= 1; y++) {
 			for (int x = -1; x <= 1; x++) {
-				vec2 v = load_flow(p + ivec2(x, y));
+				float2 v = load_flow(p + int2(x, y));
 				float len = length(v * display_size());
 				float w = pow(max(dot(average, v), 0.0), 1.25) * max(0.0, 512.0 - len) * float(len > 1.0);
 				vector += v * w;
@@ -616,21 +616,21 @@ local OF_VECTOR_FIELD_SHADER = [[
 
 		if (weight_sum > FI_EPSILON) vector /= weight_sum;
 
-		vec2 uv = (vec2(p) + 0.5) / vec2(size);
-		vec2 mv_half = vector * 0.5;
+		float2 uv = (float2(p) + 0.5) / float2(size);
+		float2 mv_half = vector * 0.5;
 		float prev_luma = 0.001 + luminance_of(textureLod(TEXTURE(fi.history_tex), uv + vector, 0.0).rgb);
 		float curr_luma = 0.001 + luminance_of(textureLod(TEXTURE(fi.scene_tex), uv, 0.0).rgb);
 		float velocity = length(vector * display_size());
-		uint high = uint(velocity > 1.0) * uint(clamp(velocity / length(vec2(display_size()) * 0.05), 0.0, 1.0) * float(PRIORITY_HIGH_MAX));
+		uint high = uint(velocity > 1.0) * uint(clamp(velocity / length(float2(display_size()) * 0.05), 0.0, 1.0) * float(PRIORITY_HIGH_MAX));
 
 		if (high == 0u) return;
 
 		uint low = uint(round(min_divided_by_max(prev_luma, curr_luma) * float(PRIORITY_LOW_MAX))) * uint(uv_inside(uv + vector));
-		uvec2 packed = pack_entry(true, high, low, mv_half);
+		uint2 packed = pack_entry(true, high, low, mv_half);
 		bilinear(uv + mv_half, size);
 
 		for (int i = 0; i < 4; i++) {
-			ivec2 q = bilinear_base + BILINEAR_OFFSETS[i];
+			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
 			if (on_screen(q, size)) {
 				imageAtomicMax(of_x, q, packed.x);
@@ -650,14 +650,14 @@ local INTERPOLATION_IMAGES = {
 local INTERPOLATION_DECLARATIONS = [[
 ]]
 local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
-	vec4 sample_source(bool current, vec2 uv) {
-		ivec2 size = display_size();
+	float4 sample_source(bool current, float2 uv) {
+		int2 size = display_size();
 		bilinear(uv, size);
-		vec3 color = vec3(0.0);
+		float3 color = float3(0.0);
 		float weight_sum = 0.0;
 
 		for (int i = 0; i < 4; i++) {
-			ivec2 q = bilinear_base + BILINEAR_OFFSETS[i];
+			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
 			if (on_screen(q, size)) {
 				float w = bilinear_weights[i];
@@ -666,33 +666,33 @@ local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
 			}
 		}
 
-		return vec4(weight_sum != 0.0 ? color / weight_sum : vec3(0.0), weight_sum);
+		return float4(weight_sum != 0.0 ? color / weight_sum : float3(0.0), weight_sum);
 	}
 
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-		ivec2 size = display_size();
+		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 size = display_size();
 
 		if (!on_screen(p, size)) return;
 
-		uint frames_since_reset = imageLoad(counter, ivec2(0)).r;
+		uint frames_since_reset = imageLoad(counter, int2(0)).r;
 
 		if (frames_since_reset == 0u) {
-			imageStore(interpolated, p, vec4(texelFetch(TEXTURE(fi.scene_tex), p, 0).rgb, 0.0));
+			imageStore(interpolated, p, float4(texelFetch(TEXTURE(fi.scene_tex), p, 0).rgb, 0.0));
 			return;
 		}
 
-		vec2 uv = (vec2(p) + 0.5) / vec2(size);
+		float2 uv = (float2(p) + 0.5) / float2(size);
 		Entry game = load_game_mv(uv);
 		Entry of = sample_of_field(uv);
-		vec2 disocclusion = vec2(equal(clamp(textureLod(TEXTURE(fi.disocclusion_tex), uv, 0.0).xy, 0.0, 1.0), vec2(1.0)));
-		vec4 previous = sample_source(false, uv + game.mv);
-		vec4 current = sample_source(true, uv - game.mv);
+		float2 disocclusion = float2(equal(clamp(textureLod(TEXTURE(fi.disocclusion_tex), uv, 0.0).xy, 0.0, 1.0), float2(1.0)));
+		float4 previous = sample_source(false, uv + game.mv);
+		float4 current = sample_source(true, uv - game.mv);
 		disocclusion.x *= float(!game.pos_outside);
 		disocclusion.y *= float(!game.neg_outside);
 		float inpainting = length(disocclusion) <= FI_EPSILON ? 1.0 : 0.0;
 		float t = 0.5 + 0.5 * (1.0 - disocclusion.x) - 0.5 * (1.0 - disocclusion.y);
-		vec3 color = mix(previous.rgb, current.rgb, clamp(t, 0.0, 1.0));
+		float3 color = lerp(previous.rgb, current.rgb, clamp(t, 0.0, 1.0));
 
 		if (previous.w == 0.0) {
 			color = current.rgb;
@@ -702,17 +702,17 @@ local INTERPOLATION_SHADER = GAME_FIELD_GLSL .. OF_FIELD_GLSL .. [[
 
 		if (previous.w == 0.0 && current.w == 0.0) inpainting = 1.0;
 
-		vec4 previous_of = sample_source(false, uv + of.mv);
-		vec4 current_of = sample_source(true, uv - of.mv);
+		float4 previous_of = sample_source(false, uv + of.mv);
+		float4 current_of = sample_source(true, uv - of.mv);
 		float of_t = previous_of.w > 0.0 && current_of.w > 0.0 ? 0.5 : previous_of.w > 0.0 ? 0.0 : 1.0;
-		vec3 of_color = mix(previous_of.rgb, current_of.rgb, of_t);
+		float3 of_color = lerp(previous_of.rgb, current_of.rgb, of_t);
 		float disoccluded = clamp(1.0 - min(disocclusion.x, disocclusion.y), 0.0, 1.0);
 		float of_similarity = normalized_dot3(previous_of.rgb, current_of.rgb);
-		float game_similarity = mix(max(FI_EPSILON, normalized_dot3(previous.rgb, current.rgb)), 1.0, disoccluded);
+		float game_similarity = lerp(max(FI_EPSILON, normalized_dot3(previous.rgb, current.rgb)), 1.0, disoccluded);
 		float game_bias = clamp(game_similarity / max(FI_EPSILON, of_similarity), 0.0, 1.0);
-		game_bias = mix(game_bias, 1.0, float(frames_since_reset < 10u || compute.optical_flow == 0));
-		color = mix(of_color, color, game_bias);
-		imageStore(interpolated, p, vec4(color, inpainting));
+		game_bias = lerp(game_bias, 1.0, float(frames_since_reset < 10u || compute.optical_flow == 0));
+		color = lerp(of_color, color, game_bias);
+		imageStore(interpolated, p, float4(color, inpainting));
 	}
 ]]
 local COLOR_PYRAMID_IMAGES = {
@@ -723,25 +723,25 @@ local COLOR_PYRAMID_IMAGES = {
 local COLOR_PYRAMID_DECLARATIONS = [[
 ]]
 local COLOR_PYRAMID_SHADER = [[
-	vec4 load_source(ivec2 p) {
+	float4 load_source(int2 p) {
 		if (compute.mode == 0) {
-			if (!on_screen(p, display_size())) return vec4(0.0);
+			if (!on_screen(p, display_size())) return float4(0.0);
 
-			vec4 c = imageLoad(interpolated, p);
-			return vec4(c.rgb, clamp(1.0 - c.w, 0.0, 1.0));
+			float4 c = imageLoad(interpolated, p);
+			return float4(c.rgb, clamp(1.0 - c.w, 0.0, 1.0));
 		}
 
-		if (!on_screen(p, imageSize(source_mip))) return vec4(0.0);
+		if (!on_screen(p, imageSize(source_mip))) return float4(0.0);
 
 		return imageLoad(source_mip, p);
 	}
 
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+		int2 p = int2(gl_GlobalInvocationID.xy);
 
 		if (!on_screen(p, imageSize(target_mip))) return;
 
-		vec4 v[4];
+		float4 v[4];
 		float sum = 0.0;
 
 		for (int i = 0; i < 4; i++) {
@@ -749,7 +749,7 @@ local COLOR_PYRAMID_SHADER = [[
 			sum += v[i].w;
 		}
 
-		imageStore(target_mip, p, sum == 0.0 ? vec4(0.0) : (v[0] * v[0].w + v[1] * v[1].w + v[2] * v[2].w + v[3] * v[3].w) / sum);
+		imageStore(target_mip, p, sum == 0.0 ? float4(0.0) : (v[0] * v[0].w + v[1] * v[1].w + v[2] * v[2].w + v[3] * v[3].w) / sum);
 	}
 ]]
 local INPAINTING_IMAGES = {
@@ -758,17 +758,17 @@ local INPAINTING_IMAGES = {
 local INPAINTING_DECLARATIONS = [[
 ]]
 local INPAINTING_SHADER = [[
-	vec4 inpainting_level(vec2 uv, int mip, ivec2 size) {
+	float4 inpainting_level(float2 uv, int mip, int2 size) {
 		bilinear(uv, size);
-		vec4 color = vec4(0.0);
+		float4 color = float4(0.0);
 
 		for (int i = 0; i < 4; i++) {
-			ivec2 q = bilinear_base + BILINEAR_OFFSETS[i];
+			int2 q = bilinear_base + BILINEAR_OFFSETS[i];
 
 			if (on_screen(q, size)) {
-				vec4 s = texelFetch(TEXTURE(fi.color_pyramid_tex), q, mip);
+				float4 s = texelFetch(TEXTURE(fi.color_pyramid_tex), q, mip);
 				float w = bilinear_weights[i] * float(s.w > 0.0);
-				color += vec4(s.rgb * w, w);
+				color += float4(s.rgb * w, w);
 			}
 		}
 
@@ -776,28 +776,28 @@ local INPAINTING_SHADER = [[
 	}
 
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-		ivec2 size = display_size();
+		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 size = display_size();
 
 		if (!on_screen(p, size)) return;
 
-		vec4 interpolated_color = imageLoad(interpolated, p);
+		float4 interpolated_color = imageLoad(interpolated, p);
 
 		if (interpolated_color.w <= FI_EPSILON) return;
 
-		vec2 uv = (vec2(p) + 0.5) / vec2(size);
-		vec4 sum = vec4(0.0);
-		ivec2 mip_size = size;
+		float2 uv = (float2(p) + 0.5) / float2(size);
+		float4 sum = float4(0.0);
+		int2 mip_size = size;
 
 		for (int mip = 0; mip < min(10, fi.color_pyramid_mips); mip++) {
 			mip_size /= 2;
-			vec4 c = inpainting_level(uv, mip, mip_size);
+			float4 c = inpainting_level(uv, mip, mip_size);
 
-			if (c.w > 0.0) sum += vec4(c.rgb / c.w, 1.0) * pow(1.0 - float(mip) / 10.0, 3.0) * c.w;
+			if (c.w > 0.0) sum += float4(c.rgb / c.w, 1.0) * pow(1.0 - float(mip) / 10.0, 3.0) * c.w;
 		}
 
-		vec3 inpainted = sum.w > 0.0 ? sum.rgb / sum.w : interpolated_color.rgb;
-		imageStore(interpolated, p, vec4(mix(interpolated_color.rgb, inpainted, interpolated_color.w), 1.0));
+		float3 inpainted = sum.w > 0.0 ? sum.rgb / sum.w : interpolated_color.rgb;
+		imageStore(interpolated, p, float4(lerp(interpolated_color.rgb, inpainted, interpolated_color.w), 1.0));
 	}
 ]]
 
@@ -1120,10 +1120,10 @@ local function get_compose_pipeline(format)
 			},
 			Shader = [[
 				void main() {
-					ivec2 pixel = ivec2(gl_FragCoord.xy);
-					vec3 scene = texelFetch(TEXTURE(compose_data.scene_tex), pixel, 0).rgb;
-					vec4 ui = texelFetch(TEXTURE(compose_data.ui_tex), pixel, 0);
-					set_color(vec4(scene * (1.0 - ui.a) + ui.rgb, 1.0));
+					int2 pixel = int2(gl_FragCoord.xy);
+					float3 scene = texelFetch(TEXTURE(compose_data.scene_tex), pixel, 0).rgb;
+					float4 ui = texelFetch(TEXTURE(compose_data.ui_tex), pixel, 0);
+					set_color(float4(scene * (1.0 - ui.a) + ui.rgb, 1.0));
 				}
 			]],
 		},

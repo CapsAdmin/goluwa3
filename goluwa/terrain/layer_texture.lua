@@ -39,7 +39,7 @@ function layer_texture.BakeHeight(config)
 	local size = config.Size or 512
 	local texture = make_texture(size)
 	texture:Shade(
-		"float h = clamp(layer_height(uv), 0.0, 1.0); return vec4(h, h, h, 1.0);",
+		"float h = clamp(layer_height(uv), 0.0, 1.0); return float4(h, h, h, 1.0);",
 		{header = build_header(config, size)}
 	)
 	return texture
@@ -50,13 +50,13 @@ function layer_texture.BakeNormal(config)
 	local depth = config.Depth or 0.05
 	local header = build_header(config, size) .. string.format(
 			[=[
-vec3 layer_normal(vec2 uv) {
-	float hl = layer_height(uv - vec2(texel, 0.0));
-	float hr = layer_height(uv + vec2(texel, 0.0));
-	float hd = layer_height(uv - vec2(0.0, texel));
-	float hu = layer_height(uv + vec2(0.0, texel));
+float3 layer_normal(float2 uv) {
+	float hl = layer_height(uv - float2(texel, 0.0));
+	float hr = layer_height(uv + float2(texel, 0.0));
+	float hd = layer_height(uv - float2(0.0, texel));
+	float hu = layer_height(uv + float2(0.0, texel));
 	float depth = %f;
-	return normalize(vec3((hl - hr) * depth, (hd - hu) * depth, texel * 2.0));
+	return normalize(float3((hl - hr) * depth, (hd - hu) * depth, texel * 2.0));
 }
 ]=],
 			depth
@@ -64,8 +64,8 @@ vec3 layer_normal(vec2 uv) {
 	local texture = make_texture(size)
 	texture:Shade(
 		[=[
-		vec3 n = layer_normal(uv);
-		return vec4(n * 0.5 + 0.5, 1.0);
+		float3 n = layer_normal(uv);
+		return float4(n * 0.5 + 0.5, 1.0);
 	]=],
 		{header = header}
 	)

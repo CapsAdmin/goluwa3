@@ -425,8 +425,8 @@ local function trace_hit_plane_distance()
 		Shader = [[
 			void main() {
 				rayQueryEXT query;
-				vec3 dir = normalize(vec3(0.1, 0.05, -1.0));
-				rayQueryInitializeEXT(query, scene, gl_RayFlagsOpaqueEXT, 0xFF, vec3(0.0), 0.0, dir, 100.0);
+				float3 dir = normalize(float3(0.1, 0.05, -1.0));
+				rayQueryInitializeEXT(query, scene, gl_RayFlagsOpaqueEXT, 0xFF, float3(0.0), 0.0, dir, 100.0);
 				while (rayQueryProceedEXT(query)) {}
 
 				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
@@ -1005,7 +1005,7 @@ T.Test3D("Graphics render3d cluster lod draws and casts the cut of every gpu wri
 	local positions = {}
 
 	for i, d in ipairs(DISTANCES) do
-		positions[i] = string.format("vec3(0.0, -4.0, %f)", -d)
+		positions[i] = string.format("float3(0.0, -4.0, %f)", -d)
 	end
 
 	local producer = EasyPipelineCompute.New{
@@ -1024,15 +1024,15 @@ T.Test3D("Graphics render3d cluster lod draws and casts the cut of every gpu wri
 		CustomDeclarations = [[
 		]] .. scene_draw.STREAM_GLSL,
 		Shader = [[
-			static const vec3 positions[]] .. #positions .. [[] = vec3[](]] .. table.concat(positions, ", ") .. [[);
+			static const float3 positions[]] .. #positions .. [[] = float3[](]] .. table.concat(positions, ", ") .. [[);
 
 			void main() {
 				uint i = gl_GlobalInvocationID.x;
 
 				if (i >= ]] .. #positions .. [[u) return;
 
-				mat4 world = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
-				world[3] = vec4(positions[i], 1.0);
+				mat4 world = mat4(float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0, 0.0, 0.0, 1.0));
+				world[3] = float4(positions[i], 1.0);
 				scene_stream_append(compute.streams, uint(compute.stream), 0u, world);
 				scene_stream_append(compute.streams, uint(compute.stream), 1u, world);
 			}

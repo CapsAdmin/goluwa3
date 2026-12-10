@@ -24,13 +24,13 @@ local POOL = {x = 60, z = 20, width = 20, length = 12, depth = 2.2}
 local HEADER = noise.WORLD .. string.format(
 		[=[
 static const float LAND_HEIGHT = %f;
-static const vec4 LAKE = vec4(%f, %f, %f, %f);
-static const vec4 POND = vec4(%f, %f, %f, %f);
-static const vec4 SWAMP = vec4(%f, %f, %f, %f);
-static const vec3 RIVER = vec3(%f, %f, %f);
-static const vec4 POOL = vec4(%f, %f, %f, %f);
+static const float4 LAKE = float4(%f, %f, %f, %f);
+static const float4 POND = float4(%f, %f, %f, %f);
+static const float4 SWAMP = float4(%f, %f, %f, %f);
+static const float3 RIVER = float3(%f, %f, %f);
+static const float4 POOL = float4(%f, %f, %f, %f);
 
-float basin(vec2 p, vec4 b, float depth) {
+float basin(float2 p, float4 b, float depth) {
 	float r = length(p - b.xy) / b.z;
 	float bowl = 1.0 - clamp(r, 0.0, 1.0);
 	return b.w - depth * pow(bowl, 0.7) * smoothstep(0.0, 0.25, bowl) + smoothstep(0.75, 1.0, r) * 1.2;
@@ -38,7 +38,7 @@ float basin(vec2 p, vec4 b, float depth) {
 
 float smin(float a, float b, float k) {
 	float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
-	return mix(b, a, h) - k * h * (1.0 - h);
+	return lerp(b, a, h) - k * h * (1.0 - h);
 }
 ]=],
 		LAND_HEIGHT,
@@ -63,54 +63,54 @@ float smin(float a, float b, float k) {
 		POOL.length
 	)
 local HEIGHT_GLSL = [=[
-float terrain_height(vec2 p) {
+float terrain_height(float2 p) {
 	float step = terrain_bake_step();
-	float coast = -18.0 + pn_noise(vec2(p.x * 0.006, 1.3)) * 14.0;
+	float coast = -18.0 + pn_noise(float2(p.x * 0.006, 1.3)) * 14.0;
 	float d = p.y - coast;
 	float land = LAND_HEIGHT + 1.0 + pn_fbm_lod(p * 0.012, 4, 83.0, step) * 0.9 + smoothstep(60.0, 260.0, p.y) * 28.0 * (0.6 + 0.4 * pn_noise(p * 0.004));
-	float beach = mix(-1.5, LAND_HEIGHT, smoothstep(-25.0, 10.0, d));
-	float h = mix(beach, land, smoothstep(0.0, 30.0, d));
+	float beach = lerp(-1.5, LAND_HEIGHT, smoothstep(-25.0, 10.0, d));
+	float h = lerp(beach, land, smoothstep(0.0, 30.0, d));
 	h = max(h - max(-d - 15.0, 0.0) * 0.25, -40.0);
 	h += pn_fbm_lod(p * 0.05, 3, 20.0, step) * (d < 0.0 ? 0.6 : 0.25);
 
 	h = smin(h, basin(p, LAKE, 7.0 + pn_noise(p * 0.05) * 1.5), 3.0);
 	h = smin(h, basin(p, POND, 1.8), 1.5);
-	float swamp = basin(p, vec4(SWAMP.xy, SWAMP.z * (0.85 + 0.25 * pn_noise(p * 0.04)), SWAMP.w), 1.1);
+	float swamp = basin(p, float4(SWAMP.xy, SWAMP.z * (0.85 + 0.25 * pn_noise(p * 0.04)), SWAMP.w), 1.1);
 	swamp += max(pn_fbm_lod(p * 0.09, 3, 11.0, step) - 0.15, 0.0) * 2.4;
 	h = smin(h, swamp, 2.0);
 
-	float center = RIVER.x + sin(p.x * 0.025) * 9.0 + pn_noise(vec2(p.x * 0.01, 7.0)) * 6.0;
+	float center = RIVER.x + sin(p.x * 0.025) * 9.0 + pn_noise(float2(p.x * 0.01, 7.0)) * 6.0;
 	float across = abs(p.y - center) / RIVER.y;
 	float bed = RIVER.z - 1.6 * (1.0 - smoothstep(0.0, 1.0, across)) + smoothstep(0.8, 1.6, across) * 1.4;
 	h = smin(h, bed, 1.5);
 
-	vec2 to_pool = abs(p - POOL.xy) - POOL.zw * 0.5;
+	float2 to_pool = abs(p - POOL.xy) - POOL.zw * 0.5;
 	float pool_deck = max(to_pool.x, to_pool.y);
-	h = mix(LAND_HEIGHT, h, smoothstep(8.0, 20.0, pool_deck));
+	h = lerp(LAND_HEIGHT, h, smoothstep(8.0, 20.0, pool_deck));
 	if (pool_deck < 0.3) h = LAND_HEIGHT - 3.0;
 	return h;
 }
 ]=]
 local SPLAT_GLSL = [=[
-vec4 terrain_splat(vec2 p, float h, vec3 n) {
+float4 terrain_splat(float2 p, float h, float3 n) {
 	float slope = 1.0 - n.y;
 	float breakup = pn_fbm(p * 0.05, 3);
-	float coast = -18.0 + pn_noise(vec2(p.x * 0.006, 1.3)) * 14.0;
+	float coast = -18.0 + pn_noise(float2(p.x * 0.006, 1.3)) * 14.0;
 	float sand = 1.0 - smoothstep(4.0, 16.0, p.y - coast + breakup * 6.0);
 	float wet = 1.0 - smoothstep(LAND_HEIGHT - 0.7, LAND_HEIGHT + 0.1, h + breakup * 0.4);
 	float rock = smoothstep(0.25, 0.45, slope + breakup * 0.1);
-	vec4 w;
+	float4 w;
 	w.x = sand;
 	w.w = rock * (1.0 - sand);
 	w.z = wet * (1.0 - sand) * (1.0 - rock);
 	w.y = max(1.0 - w.x - w.z - w.w, 0.0);
-	return w / max(dot(w, vec4(1.0)), 0.0001);
+	return w / max(dot(w, float4(1.0)), 0.0001);
 }
 ]=]
 local COLOR_GLSL = [=[
-vec3 terrain_color(vec2 p, float h, vec3 n) {
-	float patches = pn_fbm(p * 0.01 + vec2(1.0, 7.0), 3);
-	return clamp(mix(vec3(0.75, 1.0, 0.7), vec3(1.0, 0.95, 0.8), smoothstep(-0.2, 0.5, patches)) * (0.9 + pn_fbm(p * 0.004, 2) * 0.1), 0.0, 1.0);
+float3 terrain_color(float2 p, float h, float3 n) {
+	float patches = pn_fbm(p * 0.01 + float2(1.0, 7.0), 3);
+	return clamp(lerp(float3(0.75, 1.0, 0.7), float3(1.0, 0.95, 0.8), smoothstep(-0.2, 0.5, patches)) * (0.9 + pn_fbm(p * 0.004, 2) * 0.1), 0.0, 1.0);
 }
 ]=]
 
@@ -239,12 +239,12 @@ local function tile_material(width, height, tile_size, color, grout)
 	return Material.FromConfig{
 		Albedo = string.format(
 			[[
-				vec2 cell = uv * vec2(%f, %f);
-				vec2 f = abs(fract(cell) - 0.5);
+				float2 cell = uv * float2(%f, %f);
+				float2 f = abs(frac(cell) - 0.5);
 				float line = smoothstep(0.44, 0.47, max(f.x, f.y));
-				float shade = fract(sin(dot(floor(cell), vec2(12.9898, 78.233))) * 43758.5453) * 0.06;
-				vec3 tile = vec3(%f, %f, %f) * (0.97 + shade);
-				return vec4(mix(tile, vec3(%f, %f, %f), line), 1.0);
+				float shade = frac(sin(dot(floor(cell), float2(12.9898, 78.233))) * 43758.5453) * 0.06;
+				float3 tile = float3(%f, %f, %f) * (0.97 + shade);
+				return float4(lerp(tile, float3(%f, %f, %f), line), 1.0);
 			]],
 			width / tile_size,
 			height / tile_size,

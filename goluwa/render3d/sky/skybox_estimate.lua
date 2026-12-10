@@ -37,29 +37,29 @@ local FloatPointer = ffi.typeof("const float *")
 -- the sample grid: azimuth across, elevation 0 to 90 degrees up
 local GRID_GLSL = (
 	[[
-	vec3 get_grid_dir(int index) {
+	float3 get_grid_dir(int index) {
 		float azimuth = (float(index %% %d) + 0.5) / %d.0 * 6.28318531;
 		float elevation = (float(index / %d) + 0.5) / %d.0 * 1.57079633;
-		return vec3(cos(elevation) * cos(azimuth), sin(elevation), cos(elevation) * sin(azimuth));
+		return float3(cos(elevation) * cos(azimuth), sin(elevation), cos(elevation) * sin(azimuth));
 	}
 ]]
 ):format(WIDTH, WIDTH, WIDTH, HEIGHT)
 -- clouds have texture and clear sky, painted or not, is smooth: the cloud measure is the log luminance difference
 -- between a fine and a coarse mip, averaged over a ring of nearby directions; SKYBOX_DETAIL names the push constants
 local DETAIL_GLSL = [[
-	float get_skybox_luminance(vec3 dir, float lod) {
-		vec2 yaw = SKYBOX_DETAIL.yaw;
-		vec3 d = vec3(dir.x * yaw.x - dir.z * yaw.y, dir.y, dir.x * yaw.y + dir.z * yaw.x);
-		return log(max(dot(textureLod(CUBEMAP(SKYBOX_DETAIL.cube_index), vec3(-d.z, -d.x, d.y), lod).rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-9));
+	float get_skybox_luminance(float3 dir, float lod) {
+		float2 yaw = SKYBOX_DETAIL.yaw;
+		float3 d = float3(dir.x * yaw.x - dir.z * yaw.y, dir.y, dir.x * yaw.y + dir.z * yaw.x);
+		return log(max(dot(textureLod(CUBEMAP(SKYBOX_DETAIL.cube_index), float3(-d.z, -d.x, d.y), lod).rgb, float3(0.2126, 0.7152, 0.0722)), 1e-9));
 	}
 
-	float get_skybox_detail(vec3 dir) {
+	float get_skybox_detail(float3 dir) {
 		return abs(get_skybox_luminance(dir, SKYBOX_DETAIL.lods.x) - get_skybox_luminance(dir, SKYBOX_DETAIL.lods.y));
 	}
 
-	float get_skybox_cloud(vec3 dir) {
-		vec3 tangent = normalize(cross(dir, abs(dir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-		vec3 bitangent = cross(dir, tangent);
+	float get_skybox_cloud(float3 dir) {
+		float3 tangent = normalize(cross(dir, abs(dir.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+		float3 bitangent = cross(dir, tangent);
 		float detail = get_skybox_detail(dir);
 
 		for (int i = 0; i < 8; i++) {
@@ -91,9 +91,9 @@ local Constants = ffi.typeof([[struct {
 }]])
 local DECLARATIONS = [[
 	struct SkyboxSampleConstants {
-		vec2 yaw;
-		vec2 lods;
-		vec2 detail;
+		float2 yaw;
+		float2 lods;
+		float2 detail;
 		float ring;
 		float lod;
 		int cube_index;
@@ -103,11 +103,11 @@ local DECLARATIONS = [[
 ]]
 local SAMPLE_GLSL = GRID_GLSL .. DETAIL_GLSL .. (
 		[[
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
-		vec3 dir = get_grid_dir(int(uv.x * %d.0) + int(uv.y * %d.0) * %d);
-		vec2 yaw = skybox_sample.yaw;
-		vec3 d = vec3(dir.x * yaw.x - dir.z * yaw.y, dir.y, dir.x * yaw.y + dir.z * yaw.x);
-		return vec4(textureLod(CUBEMAP(skybox_sample.cube_index), vec3(-d.z, -d.x, d.y), skybox_sample.lod).rgb, get_skybox_cloud(dir));
+	float4 shade(float2 uv, float3 _cube_dir) {
+		float3 dir = get_grid_dir(int(uv.x * %d.0) + int(uv.y * %d.0) * %d);
+		float2 yaw = skybox_sample.yaw;
+		float3 d = float3(dir.x * yaw.x - dir.z * yaw.y, dir.y, dir.x * yaw.y + dir.z * yaw.x);
+		return float4(textureLod(CUBEMAP(skybox_sample.cube_index), float3(-d.z, -d.x, d.y), skybox_sample.lod).rgb, get_skybox_cloud(dir));
 	}
 ]]
 	):format(WIDTH, HEIGHT, WIDTH)
@@ -195,10 +195,10 @@ end
 -- one row per candidate sun elevation, one column per sample direction, for the current aerosol
 local CANDIDATE_GLSL = GRID_GLSL .. (
 		[[
-	vec3 get_sky_ray(vec2 uv, out vec3 sun_dir) {
+	float3 get_sky_ray(float2 uv, out float3 sun_dir) {
 		float elevation = radians(%f + float(int(uv.y * %d.0)) * %f);
-		vec2 azimuth = sky_view.sun_direction.xz;
-		sun_dir = vec3(cos(elevation) * azimuth.x, sin(elevation), cos(elevation) * azimuth.y);
+		float2 azimuth = sky_view.sun_direction.xz;
+		sun_dir = float3(cos(elevation) * azimuth.x, sin(elevation), cos(elevation) * azimuth.y);
 		return get_grid_dir(int(uv.x * %d.0));
 	}
 ]]
@@ -436,13 +436,13 @@ end
 
 do
 	local MASK_GLSL = DETAIL_GLSL .. [[
-		vec4 shade(vec2 uv, vec3 _cube_dir) {
-			vec3 dir = normalize(vec3((uv.x - 0.5) * skybox_mask.size, skybox_mask.height, (uv.y - 0.5) * skybox_mask.size));
+		float4 shade(float2 uv, float3 _cube_dir) {
+			float3 dir = normalize(float3((uv.x - 0.5) * skybox_mask.size, skybox_mask.height, (uv.y - 0.5) * skybox_mask.size));
 			float cloud = get_skybox_cloud(dir);
 			float elevation = degrees(asin(dir.y));
 			float sun = degrees(acos(clamp(dot(dir, skybox_mask.sun_direction), -1.0, 1.0)));
 			float trust = smoothstep(skybox_mask.min_elevation, skybox_mask.min_elevation + 5.0, elevation) * smoothstep(skybox_mask.sun_exclusion, skybox_mask.sun_exclusion * 2.0, sun);
-			return vec4(mix(skybox_mask.fallback, cloud, trust), trust, cloud, 1.0);
+			return float4(lerp(skybox_mask.fallback, cloud, trust), trust, cloud, 1.0);
 		}
 	]]
 	local Constants = ffi.typeof([[struct {
@@ -460,11 +460,11 @@ do
 	}]])
 	local DECLARATIONS = [[
 		struct SkyboxMaskConstants {
-			vec3 sun_direction;
+			float3 sun_direction;
 			float size;
-			vec2 yaw;
-			vec2 detail;
-			vec2 lods;
+			float2 yaw;
+			float2 detail;
+			float2 lods;
 			float ring;
 			float height;
 			float min_elevation;

@@ -125,7 +125,7 @@ function sheets.BuildPasses()
 	for _, kind in ipairs(kinds) do
 		if kind.sheet then
 			functions[#functions + 1] = string.format(
-				"vec4 %s_sheet(vec2 uv, float value, float seed, float time) {\n%s\n}\n",
+				"float4 %s_sheet(float2 uv, float value, float seed, float time) {\n%s\n}\n",
 				kind.name,
 				kind.sheet.glsl
 			)
@@ -151,72 +151,72 @@ function sheets.BuildPasses()
 						float value = live ? site.values[k.value_index] : 0.0;
 
 						if (sheet >= uint(k.count) || value <= 0.002) {
-							gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-							out_position = vec3(0.0);
-							out_uv = vec2(0.0);
+							gl_Position = float4(2.0, 2.0, 2.0, 1.0);
+							out_position = float3(0.0);
+							out_uv = float2(0.0);
 							out_value = 0.0;
 							out_seed = 0.0;
-							out_phase = vec2(0.0);
+							out_phase = float2(0.0);
 							out_kind = 0.0;
 							out_fade = 0.0;
 							return;
 						}
 
-						vec3 r = pcg3d_unorm(uvec3(site.kind_seed >> 4u, sheet, 51u));
-						vec3 up = vec3(0.0, 1.0, 0.0);
-						vec3 base = site.position + site.normal * k.lift + vec3(r.x - 0.5, 0.0, r.y - 0.5) * 2.0 * k.spread;
-						vec3 view_dir = normalize(base - sheet_draw.camera_position);
-						vec3 right = cross(view_dir, up);
+						float3 r = pcg3d_unorm(uint3(site.kind_seed >> 4u, sheet, 51u));
+						float3 up = float3(0.0, 1.0, 0.0);
+						float3 base = site.position + site.normal * k.lift + float3(r.x - 0.5, 0.0, r.y - 0.5) * 2.0 * k.spread;
+						float3 view_dir = normalize(base - sheet_draw.camera_position);
+						float3 right = cross(view_dir, up);
 						float side_on = length(right);
 						right = side_on < 1e-3 ? mat3(sheet_draw.inv_view)[0] : right / side_on;
-						vec3 axis = cross(right, view_dir);
-						float height = k.height * mix(0.75, 1.25, r.z) * (0.45 + 0.55 * value) * mix(0.45, 1.0, side_on);
-						float width = k.width * mix(0.8, 1.2, fract(r.z * 7.31)) * (0.6 + 0.4 * value);
+						float3 axis = cross(right, view_dir);
+						float height = k.height * lerp(0.75, 1.25, r.z) * (0.45 + 0.55 * value) * lerp(0.45, 1.0, side_on);
+						float width = k.width * lerp(0.8, 1.2, frac(r.z * 7.31)) * (0.6 + 0.4 * value);
 						float across = float(gl_VertexIndex & 1) * 2.0 - 1.0;
 						float along = float(gl_VertexIndex >> 1);
-						vec3 lean = vec3(sheet_draw.wind.x, 0.0, sheet_draw.wind.z) * 0.08 * height;
+						float3 lean = float3(sheet_draw.wind.x, 0.0, sheet_draw.wind.z) * 0.08 * height;
 						float lean_length = length(lean);
 						lean *= min(lean_length, height * 1.4) / max(lean_length, 1e-4);
-						vec3 position = base + right * across * width * 0.5 + axis * (along - 0.1) * height + lean * along;
+						float3 position = base + right * across * width * 0.5 + axis * (along - 0.1) * height + lean * along;
 						out_position = position;
-						out_uv = vec2(across, along);
+						out_uv = float2(across, along);
 						out_value = value;
-						out_seed = fract(r.x * 13.1 + r.y * 7.7);
-						vec3 phase = pcg3d_unorm(uvec3(site.kind_seed >> 4u, sheet, 77u));
-						out_phase = vec2(phase.x * 1000.0, mix(0.75, 1.3, phase.y));
+						out_seed = frac(r.x * 13.1 + r.y * 7.7);
+						float3 phase = pcg3d_unorm(uint3(site.kind_seed >> 4u, sheet, 77u));
+						out_phase = float2(phase.x * 1000.0, lerp(0.75, 1.3, phase.y));
 						out_kind = float(kind);
-						out_fade = mix(0.5, 1.0, side_on);
-						gl_Position = sheet_draw.projection * sheet_draw.view * vec4(position, 1.0);
+						out_fade = lerp(0.5, 1.0, side_on);
+						gl_Position = sheet_draw.projection * sheet_draw.view * float4(position, 1.0);
 					}
 				]],
 	}
 	local fragment_common = translucent_moments.GLSL .. glsl_common.GetBlackbodyGLSL() .. [[
-		vec4 sheet_noise(vec2 uv) {
+		float4 sheet_noise(float2 uv) {
 			return texture(TEXTURE(sheet_draw.noise_tex), uv);
 		}
 
 		]] .. table.concat(functions, "\n") .. [[
 
-		vec4 sample_sheet(out float distance_to_fragment) {
-			ivec2 pixel = ivec2(gl_FragCoord.xy);
+		float4 sample_sheet(out float distance_to_fragment) {
+			int2 pixel = int2(gl_FragCoord.xy);
 			float depth = texelFetch(TEXTURE(sheet_draw.depth_tex), pixel, 0).r;
 			distance_to_fragment = distance(in_position, sheet_draw.camera_position);
 			float soft = 1.0;
 
 			if (depth > 0.0) {
-				vec2 uv = gl_FragCoord.xy / vec2(sheet_draw.render_size);
-				vec4 view_pos = sheet_draw.inv_projection * vec4(uv * 2.0 - 1.0, depth, 1.0);
+				float2 uv = gl_FragCoord.xy / float2(sheet_draw.render_size);
+				float4 view_pos = sheet_draw.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
 				soft = smoothstep(0.0, 0.6, length(view_pos.xyz / view_pos.w) - distance_to_fragment);
 			}
 
 			soft *= smoothstep(0.2, 0.8, distance_to_fragment) * in_fade;
-			vec4 result = vec4(0.0);
+			float4 result = float4(0.0);
 
 			switch (uint(in_kind + 0.5)) {
 				]] .. table.concat(cases, "\n") .. [[
 			}
 
-			return vec4(result.rgb * soft, min(result.a * ]] .. string.format("%.3f", sheets.OPACITY) .. [[, 0.98) * soft);
+			return float4(result.rgb * soft, min(result.a * ]] .. string.format("%.3f", sheets.OPACITY) .. [[, 0.98) * soft);
 		}
 	]]
 	local blend = {
@@ -250,7 +250,7 @@ function sheets.BuildPasses()
 					Shader = fragment_common .. [[
 						void main() {
 							float distance_to_fragment;
-							vec4 sheet = sample_sheet(distance_to_fragment);
+							float4 sheet = sample_sheet(distance_to_fragment);
 
 							if (sheet.a <= 0.001) discard;
 
@@ -258,7 +258,7 @@ function sheets.BuildPasses()
 							float depth = moments_warp_depth(distance_to_fragment, moments_depth_warp(sheet_draw.depth_range, sheet_draw.depth_limits));
 							float depth2 = depth * depth;
 							set_b0(absorbance);
-							set_moments(vec4(depth, depth2, depth2 * depth, depth2 * depth2) * absorbance);
+							set_moments(float4(depth, depth2, depth2 * depth, depth2 * depth2) * absorbance);
 						}
 					]],
 				},
@@ -285,21 +285,21 @@ function sheets.BuildPasses()
 					Shader = post_source.GetPreExposureGLSL("sheet_draw") .. fragment_common .. [[
 						void main() {
 							float distance_to_fragment;
-							vec4 sheet = sample_sheet(distance_to_fragment);
+							float4 sheet = sample_sheet(distance_to_fragment);
 
-							if (sheet.a <= 0.001 && dot(sheet.rgb, vec3(1.0)) <= 0.0) discard;
+							if (sheet.a <= 0.001 && dot(sheet.rgb, float3(1.0)) <= 0.0) discard;
 
-							ivec2 pixel = ivec2(gl_FragCoord.xy);
+							int2 pixel = int2(gl_FragCoord.xy);
 							float transmittance = moments_transmittance(
 								texelFetch(TEXTURE(sheet_draw.b0_tex), pixel, 0).r,
 								texelFetch(TEXTURE(sheet_draw.moments_tex), pixel, 0),
 								moments_warp_depth(distance_to_fragment, moments_depth_warp(sheet_draw.depth_range, sheet_draw.depth_limits))
 							);
-							vec3 radiance = sheet.rgb / max(sheet.a, 1e-3);
-							set_color(vec4(min(radiance * sheet.a * get_pre_exposure(), vec3(65504.0)), sheet.a) * transmittance);
-							set_motion(vec4(0.0));
-							set_additive(vec4(min(sheet.rgb * ]] .. string.format("%.3f", sheets.GLOW) .. [[ * transmittance * get_pre_exposure(), vec3(65504.0)), 0.0));
-							set_modulate(vec4(1.0));
+							float3 radiance = sheet.rgb / max(sheet.a, 1e-3);
+							set_color(float4(min(radiance * sheet.a * get_pre_exposure(), float3(65504.0)), sheet.a) * transmittance);
+							set_motion(float4(0.0));
+							set_additive(float4(min(sheet.rgb * ]] .. string.format("%.3f", sheets.GLOW) .. [[ * transmittance * get_pre_exposure(), float3(65504.0)), 0.0));
+							set_modulate(float4(1.0));
 						}
 					]],
 				},

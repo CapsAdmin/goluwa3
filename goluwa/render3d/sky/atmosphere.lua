@@ -49,8 +49,8 @@ atmosphere.GROUND_FOG_TOP_SOFTNESS = 0.3
 do
 	local tint = media.GetTint("fog")
 	local albedo = media.GetAlbedo("fog")
-	atmosphere.GROUND_FOG_TINT_GLSL = string.format("vec3(%.5f, %.5f, %.5f)", tint.x, tint.y, tint.z)
-	atmosphere.GROUND_FOG_ALBEDO_GLSL = string.format("vec3(%.5f, %.5f, %.5f)", albedo.x, albedo.y, albedo.z)
+	atmosphere.GROUND_FOG_TINT_GLSL = string.format("float3(%.5f, %.5f, %.5f)", tint.x, tint.y, tint.z)
+	atmosphere.GROUND_FOG_ALBEDO_GLSL = string.format("float3(%.5f, %.5f, %.5f)", albedo.x, albedo.y, albedo.z)
 end
 
 local SKY_VIEW_LUT_WIDTH = 1024
@@ -298,12 +298,12 @@ function atmosphere.GetRainMotionGLSL(prefix, wind, time, camera_point)
 	end
 	local eddy = wind_field.OCTAVES[1].scale
 	return [[
-	float ]] .. prefix .. [[rain_motion(vec3 point) {
-		vec3 wind = ]] .. wind .. [[;
+	float ]] .. prefix .. [[rain_motion(float3 point) {
+		float3 wind = ]] .. wind .. [[;
 		float time = ]] .. time .. [[;
 		float speed = length(wind.xz);
-		vec3 p = vec3(point.x, length(point) - RAIN_PLANET_RADIUS, point.z) / ]] .. f(CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[;
-		vec3 q = p - vec3(wind.x, -]] .. f(atmosphere.RAIN_FALL_SPEED) .. [[, wind.z) * time;
+		float3 p = float3(point.x, length(point) - RAIN_PLANET_RADIUS, point.z) / ]] .. f(CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[;
+		float3 q = p - float3(wind.x, -]] .. f(atmosphere.RAIN_FALL_SPEED) .. [[, wind.z) * time;
 
 		if (speed > 0.0) {
 			// the gust fronts carry the rain on by the integral of their speed over the mean
@@ -314,16 +314,16 @@ function atmosphere.GetRainMotionGLSL(prefix, wind, time, camera_point)
 
 		// the media are sampled in cells about a fifth of their distance deep: detail finer than that would alias into noise
 		float footprint = distance(point, ]] .. camera_point .. [[) / ]] .. f(CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[ * 0.2;
-		vec3 eddy = wind_field_noise(vec3(q.x / ]] .. f(eddy) .. [[ + 5.1, q.z / ]] .. f(eddy) .. [[, time * speed / ]] .. f(eddy) .. [[ * ]] .. f(wind_field.EVOLUTION) .. [[));
-		q.xz += vec2(eddy.z, -eddy.y) * ]] .. f(atmosphere.RAIN_SWIRL_BEND * eddy * wind_field.TURBULENCE / wind_field.GRADIENT_RMS) .. [[;
-		float sheet = wind_field_noise(vec3(q.x / ]] .. f(atmosphere.RAIN_SHEET.scale) .. [[, q.y / ]] .. f(atmosphere.RAIN_SHEET.height) .. [[, q.z / ]] .. f(atmosphere.RAIN_SHEET.scale) .. [[)).x;
-		float swirl = wind_field_noise(vec3(q.x / ]] .. f(atmosphere.RAIN_SWIRL.scale) .. [[ + 7.7, q.y / ]] .. f(atmosphere.RAIN_SWIRL.height) .. [[, q.z / ]] .. f(atmosphere.RAIN_SWIRL.scale) .. [[)).x;
+		float3 eddy = wind_field_noise(float3(q.x / ]] .. f(eddy) .. [[ + 5.1, q.z / ]] .. f(eddy) .. [[, time * speed / ]] .. f(eddy) .. [[ * ]] .. f(wind_field.EVOLUTION) .. [[));
+		q.xz += float2(eddy.z, -eddy.y) * ]] .. f(atmosphere.RAIN_SWIRL_BEND * eddy * wind_field.TURBULENCE / wind_field.GRADIENT_RMS) .. [[;
+		float sheet = wind_field_noise(float3(q.x / ]] .. f(atmosphere.RAIN_SHEET.scale) .. [[, q.y / ]] .. f(atmosphere.RAIN_SHEET.height) .. [[, q.z / ]] .. f(atmosphere.RAIN_SHEET.scale) .. [[)).x;
+		float swirl = wind_field_noise(float3(q.x / ]] .. f(atmosphere.RAIN_SWIRL.scale) .. [[ + 7.7, q.y / ]] .. f(atmosphere.RAIN_SWIRL.height) .. [[, q.z / ]] .. f(atmosphere.RAIN_SWIRL.scale) .. [[)).x;
 		float sheet_amount = ]] .. f(atmosphere.RAIN_SHEET.amount) .. [[ * (1.0 - smoothstep(0.5, 1.5, footprint / ]] .. f(atmosphere.RAIN_SHEET.scale) .. [[));
 		float swirl_amount = ]] .. f(atmosphere.RAIN_SWIRL.amount) .. [[ * (1.0 - smoothstep(0.5, 1.5, footprint / ]] .. f(atmosphere.RAIN_SWIRL.scale) .. [[));
 		float spread = ]] .. f(
 			atmosphere.RAIN_SPREAD / math.sqrt(atmosphere.RAIN_SHEET.amount ^ 2 + atmosphere.RAIN_SWIRL.amount ^ 2)
-		) .. [[ * length(vec2(sheet_amount, swirl_amount));
-		float n = ((sheet - 0.5) * sheet_amount + (swirl - 0.5) * swirl_amount) / (]] .. f(wind_field.VALUE_RMS) .. [[ * max(length(vec2(sheet_amount, swirl_amount)), 1e-4));
+		) .. [[ * length(float2(sheet_amount, swirl_amount));
+		float n = ((sheet - 0.5) * sheet_amount + (swirl - 0.5) * swirl_amount) / (]] .. f(wind_field.VALUE_RMS) .. [[ * max(length(float2(sheet_amount, swirl_amount)), 1e-4));
 		return exp(spread * n - 0.5 * spread * spread);
 	}
 	]]
@@ -344,28 +344,28 @@ function atmosphere.GetRainGLSL(prefix, extinction, top, map_index, map_rect)
 
 		// x the share of the rain rate that falls through a point's column, y the altitude the rain falls from there (the
 		// cloud base above it); without a rain map it rains everywhere at the full rate
-		vec2 PREFIXrain_column(vec3 point) {
-			if (MAP_INDEX < 0) return vec2(1.0, TOP);
+		float2 PREFIXrain_column(float3 point) {
+			if (MAP_INDEX < 0) return float2(1.0, TOP);
 
-			vec4 rect = MAP_RECT;
-			vec2 uv = (point.xz - rect.xy) * rect.z;
-			vec2 edge = abs(uv - 0.5) * 2.0;
-			vec2 column = textureLod(TEXTURE(MAP_INDEX), uv, 0.0).rg;
-			return mix(column, vec2(rect.w, TOP), smoothstep(0.85, 1.0, max(edge.x, edge.y)));
+			float4 rect = MAP_RECT;
+			float2 uv = (point.xz - rect.xy) * rect.z;
+			float2 edge = abs(uv - 0.5) * 2.0;
+			float2 column = textureLod(TEXTURE(MAP_INDEX), uv, 0.0).rg;
+			return lerp(column, float2(rect.w, TOP), smoothstep(0.85, 1.0, max(edge.x, edge.y)));
 		}
 
 		// the extinction of rain goes with the rain rate to the power 0.67, as the full rate's extinction does
-		float PREFIXrain_extinction(vec3 point) {
+		float PREFIXrain_extinction(float3 point) {
 			if (EXTINCTION <= 0.0) return 0.0;
 
-			vec2 column = PREFIXrain_column(point);
+			float2 column = PREFIXrain_column(point);
 			float altitude = length(point) - RAIN_PLANET_RADIUS;
 			return EXTINCTION * pow(max(column.x, 0.0), 0.67) * (1.0 - smoothstep(column.y - RAIN_TOP_SOFTNESS, column.y, altitude));
 		}
 
 		// the optical depth of rain from a point toward a light, up to where the rain starts; with a rain map the path
 		// crosses the columns it passes, so the side of a shower facing the sun is lit and its far side shadowed
-		float PREFIXrain_sun_depth(vec3 point, vec3 light_dir) {
+		float PREFIXrain_sun_depth(float3 point, float3 light_dir) {
 			if (EXTINCTION <= 0.0) return 0.0;
 
 			float altitude = length(point) - RAIN_PLANET_RADIUS;
@@ -401,8 +401,8 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	) .. [[;
 	static const float GROUND_FOG_TOP_SOFTNESS = ]] .. atmosphere.GROUND_FOG_TOP_SOFTNESS .. [[;
 	static const float GROUND_FOG_MIE_G = ]] .. string.format("%.4f", media.presets.fog.PhaseG) .. [[;
-	static const vec3 GROUND_FOG_TINT = ]] .. atmosphere.GROUND_FOG_TINT_GLSL .. [[;
-	static const vec3 GROUND_FOG_ALBEDO = ]] .. atmosphere.GROUND_FOG_ALBEDO_GLSL .. [[;
+	static const float3 GROUND_FOG_TINT = ]] .. atmosphere.GROUND_FOG_TINT_GLSL .. [[;
+	static const float3 GROUND_FOG_ALBEDO = ]] .. atmosphere.GROUND_FOG_ALBEDO_GLSL .. [[;
 	static const float GROUND_FOG_IRRADIANCE_FRACTION = 0.33;
 	static const float GROUND_FOG_IRRADIANCE_THICKNESS = 1.685;
 	static const int GROUND_FOG_OCTAVES = 3;
@@ -410,7 +410,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	static const float GROUND_FOG_OCTAVE_EXTINCTION = 0.544;
 	static const float GROUND_FOG_OCTAVE_PHASE = 0.669;
 	static const float GROUND_FOG_OCTAVE_THICKNESS = 0.929;
-	#define AEROSOL_SPECTRUM vec3(pow(]] .. string.format("%.2f", AEROSOL_BAND_WAVELENGTH[1]) .. [[ / 550.0, -ATMOSPHERE_AEROSOL_SHAPE.x), pow(]] .. string.format("%.2f", AEROSOL_BAND_WAVELENGTH[2]) .. [[ / 550.0, -ATMOSPHERE_AEROSOL_SHAPE.x), pow(]] .. string.format("%.2f", AEROSOL_BAND_WAVELENGTH[3]) .. [[ / 550.0, -ATMOSPHERE_AEROSOL_SHAPE.x))
+	#define AEROSOL_SPECTRUM float3(pow(]] .. string.format("%.2f", AEROSOL_BAND_WAVELENGTH[1]) .. [[ / 550.0, -ATMOSPHERE_AEROSOL_SHAPE.x), pow(]] .. string.format("%.2f", AEROSOL_BAND_WAVELENGTH[2]) .. [[ / 550.0, -ATMOSPHERE_AEROSOL_SHAPE.x), pow(]] .. string.format("%.2f", AEROSOL_BAND_WAVELENGTH[3]) .. [[ / 550.0, -ATMOSPHERE_AEROSOL_SHAPE.x))
 	#define AEROSOL_ALBEDO (ATMOSPHERE_AEROSOL_SHAPE.y)
 	#define MIE_BETA_EXT (ATMOSPHERE_AEROSOL_EXTINCTION * AEROSOL_SPECTRUM)
 	#define MIE_BETA (MIE_BETA_EXT * AEROSOL_ALBEDO)
@@ -418,10 +418,10 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#define MIE_SCALE_HEIGHT (ATMOSPHERE_AEROSOL_SHAPE.w)
 	static const float OZONE_CENTER_HEIGHT = 25.0;
 	static const float OZONE_WIDTH = 15.0;
-	static const vec3 RAYLEIGH_BETA = vec3(]] .. string.format("%.7g, %.7g, %.7g", RAYLEIGH_BAND[1], RAYLEIGH_BAND[2], RAYLEIGH_BAND[3]) .. [[);
-	static const vec3 OZONE_BETA_ABS = vec3(]] .. string.format("%.7g, %.7g, %.7g", OZONE_BAND[1], OZONE_BAND[2], OZONE_BAND[3]) .. [[);
-	static const vec3 GROUND_ALBEDO = vec3(0.30, 0.27, 0.22);
-	static const vec3 SUN_COLOR = vec3(]] .. string.format(
+	static const float3 RAYLEIGH_BETA = float3(]] .. string.format("%.7g, %.7g, %.7g", RAYLEIGH_BAND[1], RAYLEIGH_BAND[2], RAYLEIGH_BAND[3]) .. [[);
+	static const float3 OZONE_BETA_ABS = float3(]] .. string.format("%.7g, %.7g, %.7g", OZONE_BAND[1], OZONE_BAND[2], OZONE_BAND[3]) .. [[);
+	static const float3 GROUND_ALBEDO = float3(0.30, 0.27, 0.22);
+	static const float3 SUN_COLOR = float3(]] .. string.format(
 		"%.4f, %.4f, %.4f",
 		atmosphere.SUN_COLOR.x,
 		atmosphere.SUN_COLOR.y,
@@ -433,7 +433,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 
 	#endif
 	#ifndef ATMOSPHERE_FOG_COLOR
-	#define ATMOSPHERE_FOG_COLOR vec4(0.0)
+	#define ATMOSPHERE_FOG_COLOR float4(0.0)
 	#endif
 	#ifndef ATMOSPHERE_ENABLED
 	#define ATMOSPHERE_ENABLED 1
@@ -463,7 +463,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#define ATMOSPHERE_ENVIRONMENT_INTENSITY 1.0
 	#endif
 	#ifndef ATMOSPHERE_SKY_SUN_DIRECTION
-	#define ATMOSPHERE_SKY_SUN_DIRECTION vec3(0.0, 1.0, 0.0)
+	#define ATMOSPHERE_SKY_SUN_DIRECTION float3(0.0, 1.0, 0.0)
 	#endif
 	#ifndef ATMOSPHERE_SKYBOX_TEXTURE_INDEX
 	#define ATMOSPHERE_SKYBOX_TEXTURE_INDEX -1
@@ -472,7 +472,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#define ATMOSPHERE_SKYBOX_MATCH 0.0
 	#define ATMOSPHERE_SKYBOX_TINT 0.0
 	#define ATMOSPHERE_SKYBOX_MATCH_LOD 0.0
-	#define ATMOSPHERE_SKYBOX_YAW vec2(1.0, 0.0)
+	#define ATMOSPHERE_SKYBOX_YAW float2(1.0, 0.0)
 	#define ATMOSPHERE_SKYBOX_FEEL 0.0
 	#define ATMOSPHERE_SKYBOX_FEEL_LOD 0.0
 	#endif
@@ -480,7 +480,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#define ATMOSPHERE_SUN_DISC_ILLUMINANCE ATMOSPHERE_SUN_ILLUMINANCE
 	#endif
 	#ifndef ATMOSPHERE_MOON_DIRECTION
-	#define ATMOSPHERE_MOON_DIRECTION vec3(0.0, -1.0, 0.0)
+	#define ATMOSPHERE_MOON_DIRECTION float3(0.0, -1.0, 0.0)
 	#endif
 	#ifndef ATMOSPHERE_MOON_SKY_SCALE
 	#define ATMOSPHERE_MOON_SKY_SCALE 0.0
@@ -492,13 +492,13 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#define ATMOSPHERE_MOON_ANGULAR_RADIUS 0.0
 	#endif
 	#ifndef ATMOSPHERE_CELESTIAL_X
-	#define ATMOSPHERE_CELESTIAL_X vec3(1.0, 0.0, 0.0)
+	#define ATMOSPHERE_CELESTIAL_X float3(1.0, 0.0, 0.0)
 	#endif
 	#ifndef ATMOSPHERE_CELESTIAL_Y
-	#define ATMOSPHERE_CELESTIAL_Y vec3(0.0, 1.0, 0.0)
+	#define ATMOSPHERE_CELESTIAL_Y float3(0.0, 1.0, 0.0)
 	#endif
 	#ifndef ATMOSPHERE_CELESTIAL_Z
-	#define ATMOSPHERE_CELESTIAL_Z vec3(0.0, 0.0, 1.0)
+	#define ATMOSPHERE_CELESTIAL_Z float3(0.0, 0.0, 1.0)
 	#endif
 	#ifndef ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX
 	#define ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX -1
@@ -539,19 +539,19 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#define ATMOSPHERE_RAIN_MAP_TEXTURE_INDEX -1
 	#endif
 	#ifndef ATMOSPHERE_RAIN_MAP_RECT
-	#define ATMOSPHERE_RAIN_MAP_RECT vec4(0.0, 0.0, 0.0, 1.0)
+	#define ATMOSPHERE_RAIN_MAP_RECT float4(0.0, 0.0, 0.0, 1.0)
 	#endif
 	#ifndef ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX
 	#define ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX -1
 	#endif
 	#ifndef ATMOSPHERE_WIND
-	#define ATMOSPHERE_WIND vec3(0.0)
+	#define ATMOSPHERE_WIND float3(0.0)
 	#endif
 	#ifndef ATMOSPHERE_WIND_TIME
 	#define ATMOSPHERE_WIND_TIME 0.0
 	#endif
 	#ifndef ATMOSPHERE_CAMERA_POINT
-	#define ATMOSPHERE_CAMERA_POINT vec3(0.0, PLANET_RADIUS, 0.0)
+	#define ATMOSPHERE_CAMERA_POINT float3(0.0, PLANET_RADIUS, 0.0)
 	#endif
 	#ifndef ATMOSPHERE_RAIN_RATE
 	#define ATMOSPHERE_RAIN_RATE 0.0
@@ -565,25 +565,25 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#define ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX -1
 	#endif
 	#ifndef ATMOSPHERE_GROUND_MAP_MATRIX
-	#define ATMOSPHERE_GROUND_MAP_MATRIX mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+	#define ATMOSPHERE_GROUND_MAP_MATRIX mat4(float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0, 0.0, 0.0, 1.0))
 	#endif
 	#ifndef ATMOSPHERE_FOG_RAY_STRENGTH
 	#define ATMOSPHERE_FOG_RAY_STRENGTH ]] .. string.format("%.6f\n", fog_ray_strength:Get()) .. [[
 	#endif
 
-	float rayleigh_density(vec3 point) {
+	float rayleigh_density(float3 point) {
 		float altitude = length(point) - PLANET_RADIUS;
 		return exp(-max(altitude, 0.0) / RAYLEIGH_SCALE_HEIGHT);
 	}
 
-	float mie_density(vec3 point) {
+	float mie_density(float3 point) {
 		float altitude = length(point) - PLANET_RADIUS;
 		float boundary_aerosols = exp(-max(altitude, 0.0) / MIE_SCALE_HEIGHT);
 		float upper_haze = 0.07 * exp(-max(altitude, 0.0) / 8.0);
 		return boundary_aerosols + upper_haze;
 	}
 
-	float ozone_density(vec3 point) {
+	float ozone_density(float3 point) {
 		float altitude = length(point) - PLANET_RADIUS;
 		return max(0.0, 1.0 - abs(altitude - OZONE_CENTER_HEIGHT) / OZONE_WIDTH);
 	}
@@ -592,8 +592,8 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	static const float GROUND_FOG_NOISE_HEIGHT = 0.7;
 	static const float GROUND_FOG_NOISE_DENSITY = 0.6;
 
-	float ground_fog_hash(ivec3 cell) {
-		uvec3 v = uvec3(cell) * 1664525u + 1013904223u;
+	float ground_fog_hash(int3 cell) {
+		uint3 v = uint3(cell) * 1664525u + 1013904223u;
 		v.x += v.y * v.z;
 		v.y += v.z * v.x;
 		v.z += v.x * v.y;
@@ -604,20 +604,20 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		return float(v.x ^ v.y ^ v.z) * (1.0 / 4294967296.0);
 	}
 
-	float ground_fog_value_noise(vec3 p) {
-		vec3 base = floor(p);
-		vec3 f = p - base;
+	float ground_fog_value_noise(float3 p) {
+		float3 base = floor(p);
+		float3 f = p - base;
 		f = f * f * (3.0 - 2.0 * f);
-		ivec3 c = ivec3(base);
-		return mix(
-			mix(
-				mix(ground_fog_hash(c), ground_fog_hash(c + ivec3(1, 0, 0)), f.x),
-				mix(ground_fog_hash(c + ivec3(0, 1, 0)), ground_fog_hash(c + ivec3(1, 1, 0)), f.x),
+		int3 c = int3(base);
+		return lerp(
+			lerp(
+				lerp(ground_fog_hash(c), ground_fog_hash(c + int3(1, 0, 0)), f.x),
+				lerp(ground_fog_hash(c + int3(0, 1, 0)), ground_fog_hash(c + int3(1, 1, 0)), f.x),
 				f.y
 			),
-			mix(
-				mix(ground_fog_hash(c + ivec3(0, 0, 1)), ground_fog_hash(c + ivec3(1, 0, 1)), f.x),
-				mix(ground_fog_hash(c + ivec3(0, 1, 1)), ground_fog_hash(c + ivec3(1, 1, 1)), f.x),
+			lerp(
+				lerp(ground_fog_hash(c + int3(0, 0, 1)), ground_fog_hash(c + int3(1, 0, 1)), f.x),
+				lerp(ground_fog_hash(c + int3(0, 1, 1)), ground_fog_hash(c + int3(1, 1, 1)), f.x),
 				f.y
 			),
 			f.z
@@ -632,11 +632,11 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		"ATMOSPHERE_RAIN_MAP_RECT"
 	) .. atmosphere.GetRainMotionGLSL("", "ATMOSPHERE_WIND", "ATMOSPHERE_WIND_TIME", "ATMOSPHERE_CAMERA_POINT") .. [[
 
-	float ground_fog_mist_extinction(vec3 point) {
+	float ground_fog_mist_extinction(float3 point) {
 		if (GROUND_FOG_ENABLED < 0.5 || ATMOSPHERE_GROUND_FOG_EXTINCTION <= 0.0) return 0.0;
 
 		float altitude = max(length(point) - PLANET_RADIUS, 0.0);
-		vec3 noise_point = vec3(point.x, altitude, point.z) / GROUND_FOG_NOISE_CELL;
+		float3 noise_point = float3(point.x, altitude, point.z) / GROUND_FOG_NOISE_CELL;
 		float noise = (ground_fog_value_noise(noise_point) * 0.65 + ground_fog_value_noise(noise_point * 2.7 + 17.0) * 0.35 - 0.5) * 2.0;
 		altitude = max(altitude - noise * GROUND_FOG_NOISE_HEIGHT * GROUND_FOG_SCALE_HEIGHT, 0.0);
 		float height_falloff = exp(-max(altitude - GROUND_FOG_START_HEIGHT, 0.0) / GROUND_FOG_SCALE_HEIGHT);
@@ -652,26 +652,26 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	// below (the ground map), nothing under a roof (the point is below the top surface), nothing past the map's square.
 	// four taps half a metre apart soften its edges, or a roof's edge cuts the dense layer off sharper than the froxels
 	// resolve and steps show
-	float rain_spray_extinction(vec3 point, float rate) {
+	float rain_spray_extinction(float3 point, float rate) {
 		if (ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX < 0 || rate <= 0.0) return 0.0;
 
-		vec3 world = (vec3(point.x, length(point) - PLANET_RADIUS, point.z) - vec3(0.0, ]] .. string.format("%.9g", SEA_LEVEL_HEIGHT) .. [[, 0.0)) / ]] .. string.format("%.9g", CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[;
+		float3 world = (float3(point.x, length(point) - PLANET_RADIUS, point.z) - float3(0.0, ]] .. string.format("%.9g", SEA_LEVEL_HEIGHT) .. [[, 0.0)) / ]] .. string.format("%.9g", CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[;
 		mat4 m = ATMOSPHERE_GROUND_MAP_MATRIX;
-		vec4 light_space = m * vec4(world, 1.0);
-		vec3 coords = light_space.xyz / light_space.w;
+		float4 light_space = m * float4(world, 1.0);
+		float3 coords = light_space.xyz / light_space.w;
 		coords.xy = coords.xy * 0.5 + 0.5;
-		vec2 edge = abs(coords.xy - 0.5) * 2.0;
+		float2 edge = abs(coords.xy - 0.5) * 2.0;
 
 		if (max(edge.x, edge.y) >= 1.0) return 0.0;
 
 		// the map's uv moves by m[0].xy / 2 per metre along x and m[2].xy / 2 along z
-		static const vec2 TAPS[4] = vec2[4](vec2(0.25, 0.25), vec2(-0.25, 0.25), vec2(0.25, -0.25), vec2(-0.25, -0.25));
+		static const float2 TAPS[4] = float2[4](float2(0.25, 0.25), float2(-0.25, 0.25), float2(0.25, -0.25), float2(-0.25, -0.25));
 		float sum = 0.0;
 
 		for (int i = 0; i < 4; i++) {
-			vec2 uv = coords.xy + vec2(m[0].x, m[0].y) * 0.5 * TAPS[i].x + vec2(m[2].x, m[2].y) * 0.5 * TAPS[i].y;
-			ivec2 size = textureSize(TEXTURE(ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX), 0);
-			float stored = texelFetch(TEXTURE(ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX), clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0).r;
+			float2 uv = coords.xy + float2(m[0].x, m[0].y) * 0.5 * TAPS[i].x + float2(m[2].x, m[2].y) * 0.5 * TAPS[i].y;
+			int2 size = textureSize(TEXTURE(ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX), 0);
+			float stored = texelFetch(TEXTURE(ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX), clamp(int2(uv * float2(size)), int2(0), size - 1), 0).r;
 			// the depth's change per meter straight up carries its sign, whichever way the map's depth runs
 			float height = (coords.z - stored) / m[1].z;
 
@@ -686,7 +686,7 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	) .. [[ * rate * sum * 0.25 * (1.0 - smoothstep(0.8, 1.0, max(edge.x, edge.y)));
 	}
 
-	float rain_moving_extinction(vec3 point) {
+	float rain_moving_extinction(float3 point) {
 		float rain = rain_extinction(point);
 
 		if (rain <= 0.0) return 0.0;
@@ -695,19 +695,19 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		return rain * motion + rain_spray_extinction(ATMOSPHERE_SPRAY_POINT(point), ATMOSPHERE_RAIN_RATE * rain_column(point).x * motion);
 	}
 
-	float ground_fog_extinction(vec3 point) {
+	float ground_fog_extinction(float3 point) {
 		return ground_fog_mist_extinction(point) + rain_moving_extinction(point);
 	}
 
 	// for paths toward a light: the rain's motion averages out along them
-	float ground_fog_mean_extinction(vec3 point) {
+	float ground_fog_mean_extinction(float3 point) {
 		return ground_fog_mist_extinction(point) + rain_extinction(point);
 	}
 
-	vec3 get_rain_phase(float mu) {
-		if (ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX < 0) return vec3(phase_henyey_greenstein(mu, GROUND_FOG_MIE_G));
+	float3 get_rain_phase(float mu) {
+		if (ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX < 0) return float3(phase_henyey_greenstein(mu, GROUND_FOG_MIE_G));
 
-		return textureLod(TEXTURE(ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX), vec2(acos(clamp(mu, -1.0, 1.0)) / PI, 0.5), 0.0).rgb;
+		return textureLod(TEXTURE(ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX), float2(acos(clamp(mu, -1.0, 1.0)) / PI, 0.5), 0.0).rgb;
 	}
 
 
@@ -731,27 +731,27 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		return clamp((horizon_distance * horizon_distance - rho * rho - d * d) / (2.0 * radius * d), -1.0, 1.0);
 	}
 
-	vec2 get_transmittance_lut_uv(float radius, float mu) {
+	float2 get_transmittance_lut_uv(float radius, float mu) {
 		float horizon_distance = sqrt(ATMOSPHERE_RADIUS * ATMOSPHERE_RADIUS - PLANET_RADIUS * PLANET_RADIUS);
 		float rho = sqrt(max(radius * radius - PLANET_RADIUS * PLANET_RADIUS, 0.0));
 		float d_min = ATMOSPHERE_RADIUS - radius;
 		float d = -radius * mu + sqrt(max(radius * radius * (mu * mu - 1.0) + ATMOSPHERE_RADIUS * ATMOSPHERE_RADIUS, 0.0));
 		float u = clamp((d - d_min) / max(rho + horizon_distance - d_min, 1e-5), 0.0, 1.0);
 		float v = sqrt(clamp((radius - PLANET_RADIUS) / max(ATMOSPHERE_RADIUS - PLANET_RADIUS, 1e-5), 0.0, 1.0));
-		return vec2(u, v);
+		return float2(u, v);
 	}
 
-	vec3 sample_transmittance_lut(vec3 sample_point, vec3 light_dir) {
-		if (ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX == -1) return vec3(1.0);
+	float3 sample_transmittance_lut(float3 sample_point, float3 light_dir) {
+		if (ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX == -1) return float3(1.0);
 		float radius = max(length(sample_point), PLANET_RADIUS);
 		float mu = dot(sample_point, light_dir) / max(length(sample_point), 1e-5);
-		if (mu < -sqrt(max(1.0 - PLANET_RADIUS * PLANET_RADIUS / (radius * radius), 0.0))) return vec3(0.0);
+		if (mu < -sqrt(max(1.0 - PLANET_RADIUS * PLANET_RADIUS / (radius * radius), 0.0))) return float3(0.0);
 		return texture(TEXTURE(ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX), get_transmittance_lut_uv(radius, mu)).rgb;
 	}
 
 	]] .. scattering.LOOKUP_GLSL .. [[
 
-	vec3 compute_view_tau(float rayleigh_od, float mie_od, float ozone_od) {
+	float3 compute_view_tau(float rayleigh_od, float mie_od, float ozone_od) {
 		return RAYLEIGH_BETA * rayleigh_od + MIE_BETA_EXT * mie_od + OZONE_BETA_ABS * ozone_od;
 	}
 
@@ -764,15 +764,15 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		#endif
 	}
 
-	vec3 integrate_scattering(vec3 ray_origin, vec3 ray_dir, float t_near, float t_far, vec3 sun_dir, int steps, vec2 single_scatter_visibility, float multi_scatter_visibility, out vec3 view_transmittance) {
+	float3 integrate_scattering(float3 ray_origin, float3 ray_dir, float t_near, float t_far, float3 sun_dir, int steps, float2 single_scatter_visibility, float multi_scatter_visibility, out float3 view_transmittance) {
 		float segment = t_far - t_near;
 		float rayleigh_od = 0.0;
 		float mie_od = 0.0;
 		float ozone_od = 0.0;
-		vec3 total = vec3(0.0);
+		float3 total = float3(0.0);
 		float mu = dot(ray_dir, sun_dir);
-		vec3 phase_r = RAYLEIGH_BETA * (phase_rayleigh(mu) * single_scatter_visibility.x);
-		vec3 phase_m = MIE_BETA * (mie_phase(mu) * single_scatter_visibility.y);
+		float3 phase_r = RAYLEIGH_BETA * (phase_rayleigh(mu) * single_scatter_visibility.x);
+		float3 phase_m = MIE_BETA * (mie_phase(mu) * single_scatter_visibility.y);
 
 		for (int i = 0; i < steps; i++) {
 			float s0 = float(i) / float(steps);
@@ -780,45 +780,45 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 			float t0 = t_near + get_march_distance(s0, segment);
 			float step_size = get_march_distance(s1, segment) - get_march_distance(s0, segment);
 			float t = t0 + ATMOSPHERE_SCATTER_JITTER * step_size;
-			vec3 sample_point = ray_origin + ray_dir * t;
+			float3 sample_point = ray_origin + ray_dir * t;
 			float density_r = rayleigh_density(sample_point);
 			float density_m = mie_density(sample_point);
 			float density_o = ozone_density(sample_point);
 			rayleigh_od += density_r * step_size;
 			mie_od += density_m * step_size;
 			ozone_od += density_o * step_size;
-			vec3 view_t = exp(-compute_view_tau(rayleigh_od, mie_od, ozone_od));
-			vec3 sun_t = sample_transmittance_lut(sample_point, sun_dir) * ATMOSPHERE_CLOUD_SHADOW(sample_point);
-			vec3 single = (phase_r * density_r + phase_m * density_m) * sun_t;
+			float3 view_t = exp(-compute_view_tau(rayleigh_od, mie_od, ozone_od));
+			float3 sun_t = sample_transmittance_lut(sample_point, sun_dir) * ATMOSPHERE_CLOUD_SHADOW(sample_point);
+			float3 single = (phase_r * density_r + phase_m * density_m) * sun_t;
 			total += single * view_t * step_size;
 		}
 
 		view_transmittance = exp(-compute_view_tau(rayleigh_od, mie_od, ozone_od));
-		vec3 multi = vec3(0.0);
+		float3 multi = float3(0.0);
 
 		if (ATMOSPHERE_SCATTERING_TEXTURE_INDEX != -1) {
-			vec3 start_point = ray_origin + ray_dir * t_near;
+			float3 start_point = ray_origin + ray_dir * t_near;
 			float r_start = length(start_point);
-			vec3 up_start = start_point / r_start;
+			float3 up_start = start_point / r_start;
 			multi = sc_lookup(ATMOSPHERE_SCATTERING_TEXTURE_INDEX, r_start, dot(up_start, ray_dir), dot(up_start, sun_dir), mu);
-			vec3 end_point = ray_origin + ray_dir * t_far;
+			float3 end_point = ray_origin + ray_dir * t_far;
 			float r_end = length(end_point);
-			vec3 up_end = end_point / r_end;
+			float3 up_end = end_point / r_end;
 			multi -= view_transmittance * sc_lookup(ATMOSPHERE_SCATTERING_TEXTURE_INDEX, r_end, dot(up_end, ray_dir), dot(up_end, sun_dir), mu);
 		}
 
-		return (total + max(multi, vec3(0.0)) * multi_scatter_visibility) * ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR;
+		return (total + max(multi, float3(0.0)) * multi_scatter_visibility) * ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR;
 	}
 
-	bool get_atmosphere_segment(vec3 ray_origin, vec3 ray_dir, out float t_near, out float t_far, out bool hits_ground) {
-		vec2 atmosphere_hit = ray_sphere_intersect(ray_origin, ray_dir, ATMOSPHERE_RADIUS);
+	bool get_atmosphere_segment(float3 ray_origin, float3 ray_dir, out float t_near, out float t_far, out bool hits_ground) {
+		float2 atmosphere_hit = ray_sphere_intersect(ray_origin, ray_dir, ATMOSPHERE_RADIUS);
 		hits_ground = false;
 
 		if (atmosphere_hit.y <= 0.0) return false;
 
 		t_near = max(atmosphere_hit.x, 0.0);
 		t_far = atmosphere_hit.y;
-		vec2 ground_hit = ray_sphere_intersect(ray_origin, ray_dir, PLANET_RADIUS);
+		float2 ground_hit = ray_sphere_intersect(ray_origin, ray_dir, PLANET_RADIUS);
 
 		if (ground_hit.x > t_near) {
 			t_far = min(t_far, ground_hit.x);
@@ -828,12 +828,12 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		return t_far - t_near > 1e-5;
 	}
 
-	vec3 get_sky_view_forward(vec3 up, vec3 sun_dir) {
-		vec3 projected_sun = sun_dir - up * dot(sun_dir, up);
+	float3 get_sky_view_forward(float3 up, float3 sun_dir) {
+		float3 projected_sun = sun_dir - up * dot(sun_dir, up);
 		float projected_length = length(projected_sun);
 
 		if (projected_length < 1e-4) {
-			vec3 fallback_axis = abs(up.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+			float3 fallback_axis = abs(up.y) < 0.999 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
 			projected_sun = normalize(cross(cross(up, fallback_axis), up));
 		} else {
 			projected_sun /= projected_length;
@@ -842,20 +842,20 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 		return projected_sun;
 	}
 
-	vec3 get_sky_lookup_dir(vec3 dir, vec3 ray_origin, vec3 sun_dir) {
-		vec3 up = normalize(ray_origin);
+	float3 get_sky_lookup_dir(float3 dir, float3 ray_origin, float3 sun_dir) {
+		float3 up = normalize(ray_origin);
 		float horizon_elevation = -acos(clamp(PLANET_RADIUS / length(ray_origin), 0.0, 1.0)) + 0.0005;
 
 		if (asin(clamp(dot(dir, up), -1.0, 1.0)) >= horizon_elevation) return dir;
 
-		vec3 horizontal = dir - up * dot(dir, up);
+		float3 horizontal = dir - up * dot(dir, up);
 		horizontal = length(horizontal) > 1e-4 ? normalize(horizontal) : get_sky_view_forward(up, sun_dir);
 		return normalize(horizontal * cos(horizon_elevation) + up * sin(horizon_elevation));
 	}
 
-	vec3 get_atmosphere_camera_origin(vec3 cam_pos) {
-		vec3 world_camera_offset = cam_pos * ]] .. string.format("%.17g", CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[;
-		return vec3(
+	float3 get_atmosphere_camera_origin(float3 cam_pos) {
+		float3 world_camera_offset = cam_pos * ]] .. string.format("%.17g", CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER) .. [[;
+		return float3(
 			world_camera_offset.x,
 			PLANET_RADIUS + ]] .. string.format("%.17g", SEA_LEVEL_HEIGHT) .. [[ + world_camera_offset.y,
 			world_camera_offset.z
@@ -896,30 +896,30 @@ local transmittance_glsl = build_atmosphere_shader_prelude(
 
 	]] .. glsl_array("SPECTRAL_RAYLEIGH", SPECTRUM.rayleigh) .. glsl_array("SPECTRAL_OZONE", SPECTRUM.ozone) .. glsl_array("SPECTRAL_WEIGHT_R", SPECTRUM.weights[1]) .. glsl_array("SPECTRAL_WEIGHT_G", SPECTRUM.weights[2]) .. glsl_array("SPECTRAL_WEIGHT_B", SPECTRUM.weights[3]) .. [[
 
-	vec2 ray_sphere_intersect_normalized(vec3 ray_origin, vec3 ray_dir, float sphere_radius) {
-		vec3 oc = ray_origin / sphere_radius;
+	float2 ray_sphere_intersect_normalized(float3 ray_origin, float3 ray_dir, float sphere_radius) {
+		float3 oc = ray_origin / sphere_radius;
 		float b = dot(oc, ray_dir);
 		float c = dot(oc, oc) - 1.0;
 		float discriminant = b * b - c;
 
 		if (discriminant < -1e-6) {
-			return vec2(-1.0, -1.0);
+			return float2(-1.0, -1.0);
 		}
 
 		float sqrt_d = sqrt(max(discriminant, 0.0));
-		return vec2((-b - sqrt_d) * sphere_radius, (-b + sqrt_d) * sphere_radius);
+		return float2((-b - sqrt_d) * sphere_radius, (-b + sqrt_d) * sphere_radius);
 	}
 
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
+	float4 shade(float2 uv, float3 _cube_dir) {
 		float radius = get_lut_radius(uv.y);
 		float mu = get_transmittance_lut_mu(radius, uv.x);
-		vec3 ray_origin = vec3(0.0, radius, 0.0);
+		float3 ray_origin = float3(0.0, radius, 0.0);
 		float sin_theta = sqrt(max(1.0 - mu * mu, 0.0));
-		vec3 ray_dir = normalize(vec3(sin_theta, mu, 0.0));
-		vec2 atmosphere_hit = ray_sphere_intersect_normalized(ray_origin, ray_dir, ATMOSPHERE_RADIUS);
+		float3 ray_dir = normalize(float3(sin_theta, mu, 0.0));
+		float2 atmosphere_hit = ray_sphere_intersect_normalized(ray_origin, ray_dir, ATMOSPHERE_RADIUS);
 		float ray_length = atmosphere_hit.y;
 
-		if (ray_length <= 0.0) return vec4(1.0);
+		if (ray_length <= 0.0) return float4(1.0);
 
 		float rayleigh_od = 0.0;
 		float mie_od = 0.0;
@@ -936,21 +936,21 @@ local transmittance_glsl = build_atmosphere_shader_prelude(
 				float u1 = float(i + 1) / float(TRANSMITTANCE_STEPS);
 				float u = 0.5 * (u0 + u1);
 				float step_size = half_length * (u1 * u1 * u1 - u0 * u0 * u0);
-				vec3 sample_point = ray_origin + ray_dir * (closest + direction * half_length * u * u * u);
+				float3 sample_point = ray_origin + ray_dir * (closest + direction * half_length * u * u * u);
 				rayleigh_od += rayleigh_density(sample_point) * step_size;
 				mie_od += mie_density(sample_point) * step_size;
 				ozone_od += ozone_density(sample_point) * step_size;
 			}
 		}
 
-		vec3 transmitted = vec3(0.0);
+		float3 transmitted = float3(0.0);
 
 		for (int i = 0; i < SPECTRAL_COUNT; i++) {
 			float t = exp(-(SPECTRAL_RAYLEIGH[i] * rayleigh_od + ATMOSPHERE_AEROSOL_EXTINCTION * pow((float(SPECTRAL_FIRST_WAVELENGTH) + float(SPECTRAL_STEP) * float(i)) / 550.0, -ATMOSPHERE_AEROSOL_SHAPE.x) * mie_od + SPECTRAL_OZONE[i] * ozone_od));
-			transmitted += vec3(SPECTRAL_WEIGHT_R[i], SPECTRAL_WEIGHT_G[i], SPECTRAL_WEIGHT_B[i]) * t;
+			transmitted += float3(SPECTRAL_WEIGHT_R[i], SPECTRAL_WEIGHT_G[i], SPECTRAL_WEIGHT_B[i]) * t;
 		}
 
-		return vec4(max(transmitted, vec3(0.0)), 1.0);
+		return float4(max(transmitted, float3(0.0)), 1.0);
 	}
 ]],
 	"#define ATMOSPHERE_AEROSOL_EXTINCTION aerosol.extinction\n#define ATMOSPHERE_AEROSOL_SHAPE aerosol.shape\n"
@@ -961,7 +961,7 @@ local AerosolConstants = ffi.typeof([[struct {
 }]])
 local AEROSOL_DECLARATIONS = [[
 	struct AerosolConstants {
-		vec4 shape;
+		float4 shape;
 		float extinction;
 	};
 [vk::push_constant] ConstantBuffer<AerosolConstants, Std430DataLayout> aerosol;
@@ -985,11 +985,11 @@ local SkyViewConstants = ffi.typeof([[struct {
 }]])
 local SKY_VIEW_DECLARATIONS = [[
 	struct SkyViewConstants {
-		vec3 camera_position;
+		float3 camera_position;
 		float sun_illuminance;
-		vec3 sun_direction;
+		float3 sun_direction;
 		float aerosol_extinction;
-		vec4 aerosol_shape;
+		float4 aerosol_shape;
 		int transmittance_index;
 		int scattering_index;
 	};
@@ -999,29 +999,29 @@ local sky_view_glsl = build_atmosphere_shader_prelude(
 	[[
 	static const int SKY_VIEW_STEPS = ]] .. SKY_VIEW_STEPS .. [[;
 
-	vec3 get_sky_view_ray_dir(vec2 uv, vec3 up) {
-		vec3 forward = get_sky_view_forward(up, sky_view.sun_direction);
-		vec3 right = normalize(cross(forward, up));
+	float3 get_sky_view_ray_dir(float2 uv, float3 up) {
+		float3 forward = get_sky_view_forward(up, sky_view.sun_direction);
+		float3 right = normalize(cross(forward, up));
 		float azimuth = (uv.x * 2.0 - 1.0) * PI;
 		float elevation = (uv.y * uv.y - 0.5) * PI;
 		float cos_elevation = cos(elevation);
-		vec3 horizontal = cos(azimuth) * forward + sin(azimuth) * right;
+		float3 horizontal = cos(azimuth) * forward + sin(azimuth) * right;
 		return normalize(horizontal * cos_elevation + up * sin(elevation));
 	}
 
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
-		vec3 ray_origin = sky_view.camera_position;
-		vec3 up = normalize(ray_origin);
-		vec3 ray_dir = get_sky_lookup_dir(get_sky_view_ray_dir(uv, up), ray_origin, sky_view.sun_direction);
+	float4 shade(float2 uv, float3 _cube_dir) {
+		float3 ray_origin = sky_view.camera_position;
+		float3 up = normalize(ray_origin);
+		float3 ray_dir = get_sky_lookup_dir(get_sky_view_ray_dir(uv, up), ray_origin, sky_view.sun_direction);
 		float t_near;
 		float t_far;
 		bool hits_ground;
 
-		if (!get_atmosphere_segment(ray_origin, ray_dir, t_near, t_far, hits_ground)) return vec4(0.0, 0.0, 0.0, 1.0);
+		if (!get_atmosphere_segment(ray_origin, ray_dir, t_near, t_far, hits_ground)) return float4(0.0, 0.0, 0.0, 1.0);
 
-		vec3 view_transmittance;
-		vec3 scattered_light = integrate_scattering(ray_origin, ray_dir, t_near, t_far, sky_view.sun_direction, SKY_VIEW_STEPS, vec2(1.0), 1.0, view_transmittance);
-		return vec4(scattered_light, dot(view_transmittance, vec3(1.0 / 3.0)));
+		float3 view_transmittance;
+		float3 scattered_light = integrate_scattering(ray_origin, ray_dir, t_near, t_far, sky_view.sun_direction, SKY_VIEW_STEPS, float2(1.0), 1.0, view_transmittance);
+		return float4(scattered_light, dot(view_transmittance, float3(1.0 / 3.0)));
 	}
 ]],
 	"#define ATMOSPHERE_LOG_MARCH 1\n#define ATMOSPHERE_SUN_ILLUMINANCE sky_view.sun_illuminance\n" .. "#define ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX sky_view.transmittance_index\n" .. "#define ATMOSPHERE_SCATTERING_TEXTURE_INDEX sky_view.scattering_index\n" .. "#define ATMOSPHERE_AEROSOL_EXTINCTION sky_view.aerosol_extinction\n" .. "#define ATMOSPHERE_AEROSOL_SHAPE sky_view.aerosol_shape\n"
@@ -1037,29 +1037,29 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 	]] .. atmosphere.DROPLET_SPREAD_GLSL .. [[
 	static const float CLOUD_RADIANCE_SCALE = ]] .. string.format("%.8f", atmosphere.CLOUD_RADIANCE_SCALE) .. [[;
 
-	vec4 get_atmosphere_from_origin(vec3 ray_origin, vec3 dir, vec3 sun_dir) {
+	float4 get_atmosphere_from_origin(float3 ray_origin, float3 dir, float3 sun_dir) {
 		float t_near;
 		float t_far;
 		bool hits_ground;
 
-		if (!get_atmosphere_segment(ray_origin, dir, t_near, t_far, hits_ground)) return vec4(0.0, 0.0, 0.0, 1.0);
+		if (!get_atmosphere_segment(ray_origin, dir, t_near, t_far, hits_ground)) return float4(0.0, 0.0, 0.0, 1.0);
 
-		vec3 view_transmittance;
-		vec3 scattered_light = integrate_scattering(ray_origin, dir, t_near, t_far, sun_dir, PRIMARY_STEPS, vec2(1.0), 1.0, view_transmittance);
-		return vec4(scattered_light, dot(view_transmittance, vec3(1.0 / 3.0)));
+		float3 view_transmittance;
+		float3 scattered_light = integrate_scattering(ray_origin, dir, t_near, t_far, sun_dir, PRIMARY_STEPS, float2(1.0), 1.0, view_transmittance);
+		return float4(scattered_light, dot(view_transmittance, float3(1.0 / 3.0)));
 	}
 
-	vec4 get_atmosphere(vec3 dir, vec3 sun_dir, vec3 cam_pos) {
+	float4 get_atmosphere(float3 dir, float3 sun_dir, float3 cam_pos) {
 		return get_atmosphere_from_origin(get_atmosphere_camera_origin(cam_pos), normalize(dir), sun_dir);
 	}
 
-	vec2 get_sky_view_lut_uv(vec3 dir, vec3 sun_dir, vec3 ray_origin) {
-		vec3 up = normalize(ray_origin);
-		vec3 forward = get_sky_view_forward(up, sun_dir);
-		vec3 right = normalize(cross(forward, up));
+	float2 get_sky_view_lut_uv(float3 dir, float3 sun_dir, float3 ray_origin) {
+		float3 up = normalize(ray_origin);
+		float3 forward = get_sky_view_forward(up, sun_dir);
+		float3 right = normalize(cross(forward, up));
 		float elevation = asin(clamp(dot(dir, up), -1.0, 1.0));
 		float encoded_v = clamp(elevation / PI + 0.5, 0.0, 1.0);
-		vec3 horizontal = dir - up * dot(dir, up);
+		float3 horizontal = dir - up * dot(dir, up);
 		float horizontal_length = length(horizontal);
 
 		if (horizontal_length > 1e-4) {
@@ -1068,48 +1068,48 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 			horizontal = forward;
 		}
 
-		float azimuth = atan(dot(horizontal, right), dot(horizontal, forward));
+		float azimuth = atan2(dot(horizontal, right), dot(horizontal, forward));
 		float u = azimuth / (2.0 * PI) + 0.5;
 		float v = sqrt(encoded_v);
-		return vec2(u, clamp(v, 0.0, 1.0));
+		return float2(u, clamp(v, 0.0, 1.0));
 	}
 
-	vec2 get_cloud_sky_uv(vec3 dir) {
-		float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;
+	float2 get_cloud_sky_uv(float3 dir) {
+		float u = atan2(dir.z, dir.x) / (2.0 * PI) + 0.5;
 		float e = asin(clamp(dir.y, -1.0, 1.0)) / (0.5 * PI);
-		return vec2(u, 0.5 + 0.5 * sign(e) * sqrt(abs(e)));
+		return float2(u, 0.5 + 0.5 * sign(e) * sqrt(abs(e)));
 	}
 
-	vec3 apply_sky_clouds(vec3 sky, vec3 dir, vec3 tint) {
+	float3 apply_sky_clouds(float3 sky, float3 dir, float3 tint) {
 		if (ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX == -1) return sky;
 
-		vec4 clouds = textureLod(TEXTURE(ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX), get_cloud_sky_uv(dir), 0.0);
+		float4 clouds = textureLod(TEXTURE(ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX), get_cloud_sky_uv(dir), 0.0);
 		return sky * clouds.a + clouds.rgb * tint / CLOUD_RADIANCE_SCALE;
 	}
 
-	vec3 get_skybox_cube_dir(vec3 dir) {
-		vec2 yaw = ATMOSPHERE_SKYBOX_YAW;
-		vec3 d = vec3(dir.x * yaw.x - dir.z * yaw.y, dir.y, dir.x * yaw.y + dir.z * yaw.x);
-		return vec3(-d.z, -d.x, d.y);
+	float3 get_skybox_cube_dir(float3 dir) {
+		float2 yaw = ATMOSPHERE_SKYBOX_YAW;
+		float3 d = float3(dir.x * yaw.x - dir.z * yaw.y, dir.y, dir.x * yaw.y + dir.z * yaw.x);
+		return float3(-d.z, -d.x, d.y);
 	}
 
-	vec3 blend_skybox(vec3 air, vec3 dir) {
-		vec3 cube_dir = get_skybox_cube_dir(dir);
-		vec3 sky = textureLod(CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX), cube_dir, 0.0).rgb;
-		vec3 sky_low = textureLod(CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX), cube_dir, ATMOSPHERE_SKYBOX_MATCH_LOD).rgb;
-		vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-		vec3 relit = sky * dot(air, luma) / max(dot(sky_low, luma), 1e-6);
-		vec3 tinted = air * sky / max(sky_low, vec3(1e-6));
-		vec3 matched = mix(relit, tinted, ATMOSPHERE_SKYBOX_TINT);
-		return mix(air, mix(sky * ATMOSPHERE_SKYBOX_INTENSITY, matched, ATMOSPHERE_SKYBOX_MATCH), ATMOSPHERE_SKYBOX_BLEND);
+	float3 blend_skybox(float3 air, float3 dir) {
+		float3 cube_dir = get_skybox_cube_dir(dir);
+		float3 sky = textureLod(CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX), cube_dir, 0.0).rgb;
+		float3 sky_low = textureLod(CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX), cube_dir, ATMOSPHERE_SKYBOX_MATCH_LOD).rgb;
+		float3 luma = float3(0.2126, 0.7152, 0.0722);
+		float3 relit = sky * dot(air, luma) / max(dot(sky_low, luma), 1e-6);
+		float3 tinted = air * sky / max(sky_low, float3(1e-6));
+		float3 matched = lerp(relit, tinted, ATMOSPHERE_SKYBOX_TINT);
+		return lerp(air, lerp(sky * ATMOSPHERE_SKYBOX_INTENSITY, matched, ATMOSPHERE_SKYBOX_MATCH), ATMOSPHERE_SKYBOX_BLEND);
 	}
 
-	vec4 sample_sky_view_lut_from_origin(vec3 dir, vec3 ray_origin) {
+	float4 sample_sky_view_lut_from_origin(float3 dir, float3 ray_origin) {
 		if (ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX == -1) {
 			return get_atmosphere_from_origin(ray_origin, dir, ATMOSPHERE_SKY_SUN_DIRECTION);
 		}
 
-		vec4 sky = texture(TEXTURE(ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX), get_sky_view_lut_uv(dir, ATMOSPHERE_SKY_SUN_DIRECTION, ray_origin));
+		float4 sky = texture(TEXTURE(ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX), get_sky_view_lut_uv(dir, ATMOSPHERE_SKY_SUN_DIRECTION, ray_origin));
 
 		if (ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX != -1) {
 			sky.rgb += texture(TEXTURE(ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX), get_sky_view_lut_uv(dir, ATMOSPHERE_MOON_DIRECTION, ray_origin)).rgb * ATMOSPHERE_MOON_SKY_SCALE;
@@ -1118,35 +1118,35 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		return sky;
 	}
 
-	vec4 sample_sky_view_lut(vec3 dir, vec3 cam_pos) {
+	float4 sample_sky_view_lut(float3 dir, float3 cam_pos) {
 		return sample_sky_view_lut_from_origin(normalize(dir), get_atmosphere_camera_origin(cam_pos));
 	}
 
 	// the skybox's colour without its texture: a heavily blurred skybox over the air in the same direction, scaled to
 	// keep the air's luminance; directions below the horizon take the horizon's
-	vec3 get_skybox_feel(vec3 dir, vec3 cam_pos) {
-		if (ATMOSPHERE_SKYBOX_TEXTURE_INDEX == -1 || ATMOSPHERE_SKYBOX_FEEL <= 0.0) return vec3(1.0);
+	float3 get_skybox_feel(float3 dir, float3 cam_pos) {
+		if (ATMOSPHERE_SKYBOX_TEXTURE_INDEX == -1 || ATMOSPHERE_SKYBOX_FEEL <= 0.0) return float3(1.0);
 
-		vec3 d = normalize(vec3(dir.x, max(dir.y, 0.05), dir.z));
-		vec3 sky = textureLod(CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX), get_skybox_cube_dir(d), ATMOSPHERE_SKYBOX_FEEL_LOD).rgb;
-		vec3 air = max(sample_sky_view_lut(d, cam_pos).rgb, vec3(1e-9));
-		vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-		vec3 feel = pow(max(sky, vec3(1e-9)) / air, vec3(ATMOSPHERE_SKYBOX_FEEL));
+		float3 d = normalize(float3(dir.x, max(dir.y, 0.05), dir.z));
+		float3 sky = textureLod(CUBEMAP(ATMOSPHERE_SKYBOX_TEXTURE_INDEX), get_skybox_cube_dir(d), ATMOSPHERE_SKYBOX_FEEL_LOD).rgb;
+		float3 air = max(sample_sky_view_lut(d, cam_pos).rgb, float3(1e-9));
+		float3 luma = float3(0.2126, 0.7152, 0.0722);
+		float3 feel = pow(max(sky, float3(1e-9)) / air, float3(ATMOSPHERE_SKYBOX_FEEL));
 		return feel * dot(air, luma) / max(dot(air * feel, luma), 1e-9);
 	}
 
-	vec3 get_sky_irradiance_sample(vec3 dir, vec3 ray_origin, bool with_clouds) {
-		vec3 sky = sample_sky_view_lut_from_origin(dir, ray_origin).rgb;
-		return with_clouds ? apply_sky_clouds(sky, dir, vec3(1.0)) : sky;
+	float3 get_sky_irradiance_sample(float3 dir, float3 ray_origin, bool with_clouds) {
+		float3 sky = sample_sky_view_lut_from_origin(dir, ray_origin).rgb;
+		return with_clouds ? apply_sky_clouds(sky, dir, float3(1.0)) : sky;
 	}
 
-	vec3 get_sky_irradiance_ex(vec3 ray_origin, bool with_clouds) {
-		vec3 up = normalize(ray_origin);
-		vec3 forward = get_sky_view_forward(up, ATMOSPHERE_SKY_SUN_DIRECTION);
-		vec3 right = normalize(cross(forward, up));
+	float3 get_sky_irradiance_ex(float3 ray_origin, bool with_clouds) {
+		float3 up = normalize(ray_origin);
+		float3 forward = get_sky_view_forward(up, ATMOSPHERE_SKY_SUN_DIRECTION);
+		float3 right = normalize(cross(forward, up));
 		const float cos_elevation = 0.8660254;
 		const float sin_elevation = 0.5;
-		vec3 radiance = get_sky_irradiance_sample(up, ray_origin, with_clouds) * 0.25;
+		float3 radiance = get_sky_irradiance_sample(up, ray_origin, with_clouds) * 0.25;
 		radiance += get_sky_irradiance_sample(normalize(forward * cos_elevation + up * sin_elevation), ray_origin, with_clouds) * 0.1875;
 		radiance += get_sky_irradiance_sample(normalize(-forward * cos_elevation + up * sin_elevation), ray_origin, with_clouds) * 0.1875;
 		radiance += get_sky_irradiance_sample(normalize(right * cos_elevation + up * sin_elevation), ray_origin, with_clouds) * 0.1875;
@@ -1154,35 +1154,35 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		return radiance * PI;
 	}
 
-	vec3 get_sky_irradiance(vec3 ray_origin) {
+	float3 get_sky_irradiance(float3 ray_origin) {
 		return get_sky_irradiance_ex(ray_origin, true);
 	}
 
-	vec3 get_sky_irradiance_clear(vec3 ray_origin) {
+	float3 get_sky_irradiance_clear(float3 ray_origin) {
 		return get_sky_irradiance_ex(ray_origin, false);
 	}
 
-	void get_sky_hemisphere_integrals(vec3 point, bool with_clouds, out vec3 mean_radiance, out vec3 irradiance) {
-		mean_radiance = vec3(0.0);
-		irradiance = vec3(0.0);
+	void get_sky_hemisphere_integrals(float3 point, bool with_clouds, out float3 mean_radiance, out float3 irradiance) {
+		mean_radiance = float3(0.0);
+		irradiance = float3(0.0);
 
 		if (ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX == -1) return;
 
 		float r = length(point);
-		vec3 up = point / r;
+		float3 up = point / r;
 		sc_ambient(ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX, r, dot(up, ATMOSPHERE_SKY_SUN_DIRECTION), mean_radiance, irradiance);
 		mean_radiance *= ATMOSPHERE_SUN_DISC_ILLUMINANCE * SUN_COLOR;
 		irradiance *= ATMOSPHERE_SUN_DISC_ILLUMINANCE * SUN_COLOR;
-		vec3 moon_mean_radiance;
-		vec3 moon_irradiance;
+		float3 moon_mean_radiance;
+		float3 moon_irradiance;
 		sc_ambient(ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX, r, dot(up, ATMOSPHERE_MOON_DIRECTION), moon_mean_radiance, moon_irradiance);
 		mean_radiance += moon_mean_radiance * ATMOSPHERE_SUN_DISC_ILLUMINANCE * ATMOSPHERE_MOON_SKY_SCALE * SUN_COLOR;
 		irradiance += moon_irradiance * ATMOSPHERE_SUN_DISC_ILLUMINANCE * ATMOSPHERE_MOON_SKY_SCALE * SUN_COLOR;
 
 		if (!with_clouds || ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX == -1) return;
 
-		vec3 forward = get_sky_view_forward(up, ATMOSPHERE_SKY_SUN_DIRECTION);
-		vec3 right = normalize(cross(forward, up));
+		float3 forward = get_sky_view_forward(up, ATMOSPHERE_SKY_SUN_DIRECTION);
+		float3 right = normalize(cross(forward, up));
 		const int zenith_steps = 4;
 		const int azimuth_steps = 8;
 		float d_theta = 1.5707963 / float(zenith_steps);
@@ -1191,8 +1191,8 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		float weight_cos = 0.0;
 		float alpha = 0.0;
 		float alpha_cos = 0.0;
-		vec3 light = vec3(0.0);
-		vec3 light_cos = vec3(0.0);
+		float3 light = float3(0.0);
+		float3 light_cos = float3(0.0);
 
 		for (int i = 0; i < zenith_steps; i++) {
 			float theta = (float(i) + 0.5) * d_theta;
@@ -1200,8 +1200,8 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 
 			for (int j = 0; j < azimuth_steps; j++) {
 				float phi = (float(j) + 0.5) * d_phi;
-				vec3 dir = up * cos(theta) + (forward * cos(phi) + right * sin(phi)) * sin(theta);
-				vec4 clouds = textureLod(TEXTURE(ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX), get_cloud_sky_uv(dir), 0.0);
+				float3 dir = up * cos(theta) + (forward * cos(phi) + right * sin(phi)) * sin(theta);
+				float4 clouds = textureLod(TEXTURE(ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX), get_cloud_sky_uv(dir), 0.0);
 				clouds.rgb /= CLOUD_RADIANCE_SCALE;
 				weight += solid_angle;
 				weight_cos += solid_angle * cos(theta);
@@ -1216,23 +1216,23 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		irradiance = irradiance * (alpha_cos / weight_cos) + light_cos;
 	}
 
-	vec3 get_sun_and_moon_ground_irradiance(vec3 ray_origin) {
-		vec3 up = normalize(ray_origin);
-		vec3 sun = ATMOSPHERE_SUN_DISC_ILLUMINANCE * sample_transmittance_lut(ray_origin, ATMOSPHERE_SKY_SUN_DIRECTION) * max(dot(up, ATMOSPHERE_SKY_SUN_DIRECTION), 0.0);
-		vec3 moon = ATMOSPHERE_SUN_DISC_ILLUMINANCE * ATMOSPHERE_MOON_SKY_SCALE * sample_transmittance_lut(ray_origin, ATMOSPHERE_MOON_DIRECTION) * max(dot(up, ATMOSPHERE_MOON_DIRECTION), 0.0);
+	float3 get_sun_and_moon_ground_irradiance(float3 ray_origin) {
+		float3 up = normalize(ray_origin);
+		float3 sun = ATMOSPHERE_SUN_DISC_ILLUMINANCE * sample_transmittance_lut(ray_origin, ATMOSPHERE_SKY_SUN_DIRECTION) * max(dot(up, ATMOSPHERE_SKY_SUN_DIRECTION), 0.0);
+		float3 moon = ATMOSPHERE_SUN_DISC_ILLUMINANCE * ATMOSPHERE_MOON_SKY_SCALE * sample_transmittance_lut(ray_origin, ATMOSPHERE_MOON_DIRECTION) * max(dot(up, ATMOSPHERE_MOON_DIRECTION), 0.0);
 		return (sun + moon) * SUN_COLOR;
 	}
 
-	vec3 get_ground_radiance(vec3 ray_origin) {
-		vec3 mean_radiance;
-		vec3 sky_irradiance;
+	float3 get_ground_radiance(float3 ray_origin) {
+		float3 mean_radiance;
+		float3 sky_irradiance;
 		get_sky_hemisphere_integrals(ray_origin, true, mean_radiance, sky_irradiance);
 		return GROUND_ALBEDO / PI * (get_sun_and_moon_ground_irradiance(ray_origin) + sky_irradiance);
 	}
 
 	bool get_ground_fog_segment_with_ground_clip(
-		vec3 ray_origin,
-		vec3 ray_dir,
+		float3 ray_origin,
+		float3 ray_dir,
 		float max_distance,
 		bool clip_to_ground,
 		out float fog_near,
@@ -1241,11 +1241,11 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		if (GROUND_FOG_ENABLED < 0.5) return false;
 
 		float fog_outer_radius = PLANET_RADIUS + max(GROUND_FOG_TOP_HEIGHT, ATMOSPHERE_PRECIPITATION_EXTINCTION > 0.0 ? ATMOSPHERE_PRECIPITATION_TOP_HEIGHT : 0.0);
-		vec2 fog_hit = ray_sphere_intersect(ray_origin, ray_dir, fog_outer_radius);
+		float2 fog_hit = ray_sphere_intersect(ray_origin, ray_dir, fog_outer_radius);
 
 		if (fog_hit.y <= 0.0) return false;
 
-		vec2 ground_hit = ray_sphere_intersect(ray_origin, ray_dir, PLANET_RADIUS);
+		float2 ground_hit = ray_sphere_intersect(ray_origin, ray_dir, PLANET_RADIUS);
 		float origin_radius = length(ray_origin);
 		float fog_far = fog_hit.y;
 
@@ -1264,8 +1264,8 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 	}
 
 	bool get_ground_fog_segment(
-		vec3 ray_origin,
-		vec3 ray_dir,
+		float3 ray_origin,
+		float3 ray_dir,
 		float max_distance,
 		out float fog_near,
 		out float fog_length
@@ -1280,36 +1280,36 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		);
 	}
 
-	vec3 ground_fog_sun_transmittance(float altitude, float sun_up, float fog_extinction, float precipitation_extinction) {
-		if (GROUND_FOG_ENABLED < 0.5) return vec3(1.0);
+	float3 ground_fog_sun_transmittance(float altitude, float sun_up, float fog_extinction, float precipitation_extinction) {
+		if (GROUND_FOG_ENABLED < 0.5) return float3(1.0);
 
 		return exponential_layer_transmittance(altitude, sun_up, fog_extinction, precipitation_extinction, GROUND_FOG_SCALE_HEIGHT, GROUND_FOG_START_HEIGHT, GROUND_FOG_TOP_HEIGHT, GROUND_FOG_TINT);
 	}
 
 	// the sun light's color already holds the transmittance at the world origin, this turns it into the transmittance at a world position, so far points on the planet see their own sun elevation
-	vec3 get_sun_transmittance_from_origin(vec3 world_pos, vec3 sun_dir) {
-		vec3 reference = sample_transmittance_lut(get_atmosphere_camera_origin(vec3(0.0)), sun_dir);
-		return sample_transmittance_lut(get_atmosphere_camera_origin(world_pos), sun_dir) / max(reference, vec3(1e-6));
+	float3 get_sun_transmittance_from_origin(float3 world_pos, float3 sun_dir) {
+		float3 reference = sample_transmittance_lut(get_atmosphere_camera_origin(float3(0.0)), sun_dir);
+		return sample_transmittance_lut(get_atmosphere_camera_origin(world_pos), sun_dir) / max(reference, float3(1e-6));
 	}
 
 	// the environment probe holds the sky light where it was captured; this turns it into the sky light at a world position, so far points on the planet get their own sun elevation and the night side its darkness
-	vec3 get_sky_light_from(vec3 world_pos, vec3 captured_pos) {
-		if (ATMOSPHERE_ENABLED == 0 || ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX == -1) return vec3(1.0);
+	float3 get_sky_light_from(float3 world_pos, float3 captured_pos) {
+		if (ATMOSPHERE_ENABLED == 0 || ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX == -1) return float3(1.0);
 
-		vec3 mean_radiance;
-		vec3 at_point;
-		vec3 at_capture;
+		float3 mean_radiance;
+		float3 at_point;
+		float3 at_capture;
 		get_sky_hemisphere_integrals(get_atmosphere_camera_origin(world_pos), false, mean_radiance, at_point);
 		get_sky_hemisphere_integrals(get_atmosphere_camera_origin(captured_pos), false, mean_radiance, at_capture);
 		// below the horizon both integrals reach zero, and their ratio would remove all indirect light, the local lights' too
-		return mix(vec3(1.0), at_point / max(at_capture, vec3(1e-9)), greaterThan(at_capture, vec3(1e-6)));
+		return select((at_capture > float3(1e-6)), at_point / max(at_capture, float3(1e-9)), float3(1.0));
 	}
 
-	vec3 get_ground_fog_sun_transmittance(vec3 point, vec3 sun_dir, float rain_depth) {
+	float3 get_ground_fog_sun_transmittance(float3 point, float3 sun_dir, float rain_depth) {
 		return ground_fog_sun_transmittance(length(point) - PLANET_RADIUS, dot(normalize(point), sun_dir), ATMOSPHERE_GROUND_FOG_EXTINCTION, 0.0) * exp(-rain_depth);
 	}
 
-	vec3 get_ground_fog_sun_transmittance(vec3 point, vec3 sun_dir) {
+	float3 get_ground_fog_sun_transmittance(float3 point, float3 sun_dir) {
 		return get_ground_fog_sun_transmittance(point, sun_dir, rain_sun_depth(point, sun_dir));
 	}
 
@@ -1318,24 +1318,24 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		cone_radius = sqrt(SUN_ANGULAR_RADIUS * SUN_ANGULAR_RADIUS + DROPLET_PEAK_RADIUS * DROPLET_PEAK_RADIUS * max(droplet_depth, 1.0));
 	}
 
-	float get_ground_fog_layer_optical_depth(vec3 point) {
+	float get_ground_fog_layer_optical_depth(float3 point) {
 		float thickness = GROUND_FOG_TOP_HEIGHT - GROUND_FOG_START_HEIGHT;
-		vec2 rain = rain_column(point);
+		float2 rain = rain_column(point);
 		return ATMOSPHERE_GROUND_FOG_EXTINCTION * GROUND_FOG_SCALE_HEIGHT * (1.0 - exp(-thickness / GROUND_FOG_SCALE_HEIGHT)) + ATMOSPHERE_PRECIPITATION_EXTINCTION * pow(max(rain.x, 0.0), 0.67) * max(rain.y - GROUND_FOG_START_HEIGHT, 0.0);
 	}
 
-	vec3 get_ground_fog_sky_ambient(vec3 ray_origin) {
-		vec3 mean_radiance;
-		vec3 sky_irradiance;
+	float3 get_ground_fog_sky_ambient(float3 ray_origin) {
+		float3 mean_radiance;
+		float3 sky_irradiance;
 		get_sky_hemisphere_integrals(ray_origin, true, mean_radiance, sky_irradiance);
-		vec3 up = normalize(ray_origin);
-		vec3 sun_irradiance = get_sun_and_moon_ground_irradiance(ray_origin);
-		vec3 sky_light = 0.5 * (mean_radiance + GROUND_ALBEDO / PI * (sky_irradiance + sun_irradiance));
+		float3 up = normalize(ray_origin);
+		float3 sun_irradiance = get_sun_and_moon_ground_irradiance(ray_origin);
+		float3 sky_light = 0.5 * (mean_radiance + GROUND_ALBEDO / PI * (sky_irradiance + sun_irradiance));
 		float thickness = 1.0 - exp(-get_ground_fog_layer_optical_depth(ray_origin));
 		return sky_light * (1.0 - thickness) + (sky_irradiance + sun_irradiance) * (GROUND_FOG_IRRADIANCE_FRACTION * pow(thickness, GROUND_FOG_IRRADIANCE_THICKNESS) / PI);
 	}
 
-	vec3 get_ground_fog_lit_scatter(vec3 point, vec3 lit) {
+	float3 get_ground_fog_lit_scatter(float3 point, float3 lit) {
 		if (ATMOSPHERE_FOG_COLOR.w > 0.5) lit *= ATMOSPHERE_FOG_COLOR.rgb;
 
 		return lit * (ground_fog_mist_extinction(point) * GROUND_FOG_TINT * GROUND_FOG_ALBEDO + rain_moving_extinction(point));
@@ -1343,13 +1343,13 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 
 	// the light of a sun or moon that the ground fog and the rain at a point scatter toward -ray_dir: the fog by its
 	// octaves, the rain's single scattering by the drops' phase (the rainbows) and its higher orders by the fog's octaves
-	vec3 get_ground_fog_sun_scatter(vec3 point, vec3 ray_dir, vec3 sun_dir, float illuminance, float rain_depth) {
+	float3 get_ground_fog_sun_scatter(float3 point, float3 ray_dir, float3 sun_dir, float illuminance, float rain_depth) {
 		float altitude = length(point) - PLANET_RADIUS;
 		float sun_up = dot(normalize(point), sun_dir);
 		float mu = dot(ray_dir, sun_dir);
 		float thickness = pow(1.0 - exp(-get_ground_fog_layer_optical_depth(point)), GROUND_FOG_OCTAVE_THICKNESS);
-		vec3 first = ground_fog_sun_transmittance(altitude, sun_up, ATMOSPHERE_GROUND_FOG_EXTINCTION, 0.0) * exp(-rain_depth);
-		vec3 higher = vec3(0.0);
+		float3 first = ground_fog_sun_transmittance(altitude, sun_up, ATMOSPHERE_GROUND_FOG_EXTINCTION, 0.0) * exp(-rain_depth);
+		float3 higher = float3(0.0);
 		float a = GROUND_FOG_OCTAVE_SCATTER;
 		float b = GROUND_FOG_OCTAVE_EXTINCTION;
 		float c = GROUND_FOG_OCTAVE_PHASE;
@@ -1361,46 +1361,46 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 			c *= GROUND_FOG_OCTAVE_PHASE;
 		}
 
-		vec3 light = illuminance * SUN_COLOR * sample_transmittance_lut(point, sun_dir) * ATMOSPHERE_FOG_RAY_STRENGTH;
+		float3 light = illuminance * SUN_COLOR * sample_transmittance_lut(point, sun_dir) * ATMOSPHERE_FOG_RAY_STRENGTH;
 
 		if (ATMOSPHERE_FOG_COLOR.w > 0.5) light *= ATMOSPHERE_FOG_COLOR.rgb;
 
 		float rain = rain_moving_extinction(point);
-		return light * (ground_fog_mist_extinction(point) * GROUND_FOG_TINT * GROUND_FOG_ALBEDO * (first * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + higher) + (rain > 0.0 ? rain * (first * get_rain_phase(mu) + higher) : vec3(0.0)));
+		return light * (ground_fog_mist_extinction(point) * GROUND_FOG_TINT * GROUND_FOG_ALBEDO * (first * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + higher) + (rain > 0.0 ? rain * (first * get_rain_phase(mu) + higher) : float3(0.0)));
 	}
 
-	vec3 get_ground_fog_in_scatter(vec3 point, vec3 ray_dir, vec3 sun_dir, float sun_visibility, vec3 ambient) {
+	float3 get_ground_fog_in_scatter(float3 point, float3 ray_dir, float3 sun_dir, float sun_visibility, float3 ambient) {
 		return get_ground_fog_lit_scatter(point, ambient) + get_ground_fog_sun_scatter(point, ray_dir, sun_dir, ATMOSPHERE_SUN_ILLUMINANCE, rain_sun_depth(point, sun_dir)) * clamp(sun_visibility, 0.0, 1.0);
 	}
 
 	struct GroundFogSegment {
-		vec3 scattered;
-		vec3 transmittance;
+		float3 scattered;
+		float3 transmittance;
 	};
 
 	GroundFogSegment integrate_ground_fog_segment(
-		vec3 ray_origin,
-		vec3 ray_dir,
+		float3 ray_origin,
+		float3 ray_dir,
 		float fog_near,
 		float fog_length,
-		vec3 sun_dir,
+		float3 sun_dir,
 		float sun_visibility,
-		vec3 gi_irradiance,
+		float3 gi_irradiance,
 		float sky_visibility
 	) {
-		if (ATMOSPHERE_ENABLED == 0) return GroundFogSegment(vec3(0.0), vec3(1.0));
+		if (ATMOSPHERE_ENABLED == 0) return GroundFogSegment(float3(0.0), float3(1.0));
 
 		float step_size = fog_length / float(AERIAL_PERSPECTIVE_STEPS);
-		vec3 ambient = mix(gi_irradiance / PI, get_ground_fog_sky_ambient(ray_origin), clamp(sky_visibility, 0.0, 1.0));
-		vec3 transmittance = vec3(1.0);
-		vec3 scattered = vec3(0.0);
+		float3 ambient = lerp(gi_irradiance / PI, get_ground_fog_sky_ambient(ray_origin), clamp(sky_visibility, 0.0, 1.0));
+		float3 transmittance = float3(1.0);
+		float3 scattered = float3(0.0);
 
 		for (int i = 0; i < AERIAL_PERSPECTIVE_STEPS; i++) {
-			vec3 sample_point = ray_origin + ray_dir * (fog_near + (float(i) + 0.5) * step_size);
-			vec3 extinction = ground_fog_extinction(sample_point) * GROUND_FOG_TINT;
-			vec3 step_transmittance = exp(-extinction * step_size);
-			vec3 in_scatter = get_ground_fog_in_scatter(sample_point, ray_dir, sun_dir, sun_visibility, ambient);
-			vec3 weight = mix(vec3(step_size), (1.0 - step_transmittance) / max(extinction, vec3(1e-9)), greaterThan(extinction, vec3(1e-9)));
+			float3 sample_point = ray_origin + ray_dir * (fog_near + (float(i) + 0.5) * step_size);
+			float3 extinction = ground_fog_extinction(sample_point) * GROUND_FOG_TINT;
+			float3 step_transmittance = exp(-extinction * step_size);
+			float3 in_scatter = get_ground_fog_in_scatter(sample_point, ray_dir, sun_dir, sun_visibility, ambient);
+			float3 weight = select((extinction > float3(1e-9)), (1.0 - step_transmittance) / max(extinction, float3(1e-9)), float3(step_size));
 			scattered += transmittance * in_scatter * weight;
 			transmittance *= step_transmittance;
 		}
@@ -1408,25 +1408,25 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		return GroundFogSegment(scattered, transmittance);
 	}
 
-	vec3 apply_ground_fog_segment(
-		vec3 scene_color,
-		vec3 ray_origin,
-		vec3 ray_dir,
+	float3 apply_ground_fog_segment(
+		float3 scene_color,
+		float3 ray_origin,
+		float3 ray_dir,
 		float fog_near,
 		float fog_length,
-		vec3 sun_dir,
+		float3 sun_dir,
 		float sun_visibility,
-		vec3 gi_irradiance,
+		float3 gi_irradiance,
 		float sky_visibility
 	) {
 		GroundFogSegment fog = integrate_ground_fog_segment(ray_origin, ray_dir, fog_near, fog_length, sun_dir, sun_visibility, gi_irradiance, sky_visibility);
 		return scene_color * fog.transmittance + fog.scattered;
 	}
 
-	vec3 apply_ground_fog_ray(vec3 scene_color, vec3 ray_dir, vec3 sun_dir, vec3 cam_pos, float max_distance, float sun_visibility, vec3 gi_irradiance, float sky_visibility) {
+	float3 apply_ground_fog_ray(float3 scene_color, float3 ray_dir, float3 sun_dir, float3 cam_pos, float max_distance, float sun_visibility, float3 gi_irradiance, float sky_visibility) {
 		if (ATMOSPHERE_ENABLED == 0) return scene_color;
 
-		vec3 ray_origin = get_atmosphere_camera_origin(cam_pos);
+		float3 ray_origin = get_atmosphere_camera_origin(cam_pos);
 		float fog_near;
 		float fog_length;
 
@@ -1437,21 +1437,21 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		return apply_ground_fog_segment(scene_color, ray_origin, normalize(ray_dir), fog_near, fog_length, sun_dir, sun_visibility, gi_irradiance, sky_visibility);
 	}
 
-	vec3 get_sun_disc(vec3 dir, vec3 cam_pos, float pixel_angle) {
-		vec3 sun_dir = ATMOSPHERE_SKY_SUN_DIRECTION;
+	float3 get_sun_disc(float3 dir, float3 cam_pos, float pixel_angle) {
+		float3 sun_dir = ATMOSPHERE_SKY_SUN_DIRECTION;
 		float d = length(normalize(dir) - sun_dir);
 
-		if (d > SUN_ANGULAR_RADIUS + 0.5 * pixel_angle) return vec3(0.0);
+		if (d > SUN_ANGULAR_RADIUS + 0.5 * pixel_angle) return float3(0.0);
 
-		vec3 ray_origin = get_atmosphere_camera_origin(cam_pos);
+		float3 ray_origin = get_atmosphere_camera_origin(cam_pos);
 
-		if (ray_sphere_intersect(ray_origin, dir, PLANET_RADIUS).x > 0.0) return vec3(0.0);
+		if (ray_sphere_intersect(ray_origin, dir, PLANET_RADIUS).x > 0.0) return float3(0.0);
 
 		float edge = clamp((SUN_ANGULAR_RADIUS - d) / pixel_angle + 0.5, 0.0, 1.0);
 		float r = min(d / SUN_ANGULAR_RADIUS, 1.0);
 		float mu = sqrt(1.0 - r * r);
-		const vec3 LIMB_DARKENING = vec3(0.50, 0.62, 0.72);
-		vec3 limb = (1.0 - LIMB_DARKENING * (1.0 - mu)) / (1.0 - LIMB_DARKENING / 3.0);
+		const float3 LIMB_DARKENING = float3(0.50, 0.62, 0.72);
+		float3 limb = (1.0 - LIMB_DARKENING * (1.0 - mu)) / (1.0 - LIMB_DARKENING / 3.0);
 		float solid_angle = PI * (SUN_ANGULAR_RADIUS * SUN_ANGULAR_RADIUS + pixel_angle * pixel_angle / 12.0);
 		return ATMOSPHERE_SUN_DISC_ILLUMINANCE / solid_angle * SUN_COLOR * limb * edge * sample_transmittance_lut(ray_origin, sun_dir);
 	}
@@ -2092,19 +2092,19 @@ function atmosphere.ShadeSkyRadiance(target, rays_glsl, direction)
 	target:Shade(
 		build_atmosphere_shader_prelude(
 			rays_glsl .. [[
-			vec4 shade(vec2 uv, vec3 _cube_dir) {
-				vec3 ray_origin = sky_view.camera_position;
-				vec3 sun_dir;
-				vec3 ray_dir = get_sky_ray(uv, sun_dir);
+			float4 shade(float2 uv, float3 _cube_dir) {
+				float3 ray_origin = sky_view.camera_position;
+				float3 sun_dir;
+				float3 ray_dir = get_sky_ray(uv, sun_dir);
 				float t_near;
 				float t_far;
 				bool hits_ground;
 
-				if (!get_atmosphere_segment(ray_origin, ray_dir, t_near, t_far, hits_ground)) return vec4(0.0, 0.0, 0.0, 1.0);
+				if (!get_atmosphere_segment(ray_origin, ray_dir, t_near, t_far, hits_ground)) return float4(0.0, 0.0, 0.0, 1.0);
 
-				vec3 view_transmittance;
-				vec3 scattered_light = integrate_scattering(ray_origin, ray_dir, t_near, t_far, sun_dir, ]] .. SKY_VIEW_STEPS .. [[, vec2(1.0), 1.0, view_transmittance);
-				return vec4(scattered_light, dot(view_transmittance, vec3(1.0 / 3.0)));
+				float3 view_transmittance;
+				float3 scattered_light = integrate_scattering(ray_origin, ray_dir, t_near, t_far, sun_dir, ]] .. SKY_VIEW_STEPS .. [[, float2(1.0), 1.0, view_transmittance);
+				return float4(scattered_light, dot(view_transmittance, float3(1.0 / 3.0)));
 			}
 		]],
 			"#define ATMOSPHERE_LOG_MARCH 1\n#define ATMOSPHERE_SUN_ILLUMINANCE sky_view.sun_illuminance\n" .. "#define ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX sky_view.transmittance_index\n" .. "#define ATMOSPHERE_SCATTERING_TEXTURE_INDEX sky_view.scattering_index\n" .. "#define ATMOSPHERE_AEROSOL_EXTINCTION sky_view.aerosol_extinction\n" .. "#define ATMOSPHERE_AEROSOL_SHAPE sky_view.aerosol_shape\n"
@@ -2426,23 +2426,23 @@ do
 end
 
 function atmosphere.GetGLSLDefines(uniform_name, sun_illuminance_expr)
-	return "#define ATMOSPHERE_SUN_ILLUMINANCE " .. sun_illuminance_expr .. "\n" .. "#define ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_transmittance_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_source_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_ambient_texture_index\n" .. "#define ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_sky_view_texture_index\n" .. "#define ATMOSPHERE_STARS_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_stars_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_environment_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_INTENSITY " .. uniform_name .. ".atmosphere_environment_intensity\n" .. "#define ATMOSPHERE_SKYBOX_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_skybox_texture_index\n" .. "#define ATMOSPHERE_SKYBOX_INTENSITY " .. uniform_name .. ".atmosphere_skybox_intensity\n" .. "#define ATMOSPHERE_SKYBOX_BLEND " .. uniform_name .. ".atmosphere_skybox_blend\n" .. "#define ATMOSPHERE_SKYBOX_MATCH " .. uniform_name .. ".atmosphere_skybox_match\n" .. "#define ATMOSPHERE_SKYBOX_TINT " .. uniform_name .. ".atmosphere_skybox_tint\n" .. "#define ATMOSPHERE_SKYBOX_MATCH_LOD " .. uniform_name .. ".atmosphere_skybox_match_lod\n" .. "#define ATMOSPHERE_SKYBOX_YAW " .. uniform_name .. ".atmosphere_skybox_yaw\n" .. "#define ATMOSPHERE_SKYBOX_FEEL " .. uniform_name .. ".atmosphere_skybox_feel\n" .. "#define ATMOSPHERE_SKYBOX_FEEL_LOD " .. uniform_name .. ".atmosphere_skybox_feel_lod\n" .. "#define ATMOSPHERE_GROUND_FOG_EXTINCTION " .. uniform_name .. ".atmosphere_ground_fog_extinction\n" .. "#define GROUND_FOG_SCALE_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_scale_height\n" .. "#define GROUND_FOG_START_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_start_height\n" .. "#define GROUND_FOG_TOP_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_top_height\n" .. "#define ATMOSPHERE_PRECIPITATION_EXTINCTION " .. uniform_name .. ".atmosphere_precipitation_extinction\n" .. "#define ATMOSPHERE_PRECIPITATION_TOP_HEIGHT " .. uniform_name .. ".atmosphere_precipitation_top_height\n" .. "#define ATMOSPHERE_RAIN_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_map_texture_index\n" .. "#define ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_phase_texture_index\n" .. "#define ATMOSPHERE_RAIN_MAP_RECT " .. uniform_name .. ".atmosphere_rain_map_rect\n" .. "#define ATMOSPHERE_WIND " .. uniform_name .. ".atmosphere_wind\n" .. "#define ATMOSPHERE_WIND_TIME " .. uniform_name .. ".atmosphere_wind_time\n" .. "#define ATMOSPHERE_CAMERA_POINT " .. uniform_name .. ".atmosphere_camera_point\n" .. "#define ATMOSPHERE_RAIN_RATE " .. uniform_name .. ".atmosphere_rain_rate\n" .. "#define ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_ground_map_texture_index\n" .. "#define ATMOSPHERE_GROUND_MAP_MATRIX " .. uniform_name .. ".atmosphere_ground_map_matrix\n" .. "#define ATMOSPHERE_AEROSOL_EXTINCTION " .. uniform_name .. ".atmosphere_aerosol_extinction\n" .. "#define ATMOSPHERE_AEROSOL_SHAPE vec4(" .. uniform_name .. ".atmosphere_aerosol_angstrom, " .. uniform_name .. ".atmosphere_aerosol_albedo, " .. uniform_name .. ".atmosphere_aerosol_g, " .. uniform_name .. ".atmosphere_aerosol_scale_height)\n" .. "#define ATMOSPHERE_FOG_RAY_STRENGTH " .. uniform_name .. ".atmosphere_fog_ray_strength\n" .. "#define ATMOSPHERE_FOG_COLOR " .. uniform_name .. ".atmosphere_fog_color\n" .. "#define ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_cloud_sky_texture_index\n" .. "#define ATMOSPHERE_CLOUD_TRANSMITTANCE " .. uniform_name .. ".atmosphere_cloud_transmittance\n" .. "#define ATMOSPHERE_SKY_SUN_DIRECTION " .. uniform_name .. ".atmosphere_sun_direction\n" .. "#define ATMOSPHERE_SUN_DISC_ILLUMINANCE " .. uniform_name .. ".atmosphere_sun_disc_illuminance\n" .. "#define ATMOSPHERE_MOON_DIRECTION " .. uniform_name .. ".atmosphere_moon_direction\n" .. "#define ATMOSPHERE_MOON_SKY_SCALE " .. uniform_name .. ".atmosphere_moon_sky_scale\n" .. "#define ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_moon_sky_view_texture_index\n" .. "#define ATMOSPHERE_MOON_ANGULAR_RADIUS " .. uniform_name .. ".atmosphere_moon_angular_radius\n" .. "#define ATMOSPHERE_CELESTIAL_X " .. uniform_name .. ".atmosphere_celestial_x\n" .. "#define ATMOSPHERE_CELESTIAL_Y " .. uniform_name .. ".atmosphere_celestial_y\n" .. "#define ATMOSPHERE_CELESTIAL_Z " .. uniform_name .. ".atmosphere_celestial_z\n" .. "#define ATMOSPHERE_ENABLED " .. uniform_name .. ".atmosphere_enabled\n"
+	return "#define ATMOSPHERE_SUN_ILLUMINANCE " .. sun_illuminance_expr .. "\n" .. "#define ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_transmittance_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_source_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_ambient_texture_index\n" .. "#define ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_sky_view_texture_index\n" .. "#define ATMOSPHERE_STARS_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_stars_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_environment_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_INTENSITY " .. uniform_name .. ".atmosphere_environment_intensity\n" .. "#define ATMOSPHERE_SKYBOX_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_skybox_texture_index\n" .. "#define ATMOSPHERE_SKYBOX_INTENSITY " .. uniform_name .. ".atmosphere_skybox_intensity\n" .. "#define ATMOSPHERE_SKYBOX_BLEND " .. uniform_name .. ".atmosphere_skybox_blend\n" .. "#define ATMOSPHERE_SKYBOX_MATCH " .. uniform_name .. ".atmosphere_skybox_match\n" .. "#define ATMOSPHERE_SKYBOX_TINT " .. uniform_name .. ".atmosphere_skybox_tint\n" .. "#define ATMOSPHERE_SKYBOX_MATCH_LOD " .. uniform_name .. ".atmosphere_skybox_match_lod\n" .. "#define ATMOSPHERE_SKYBOX_YAW " .. uniform_name .. ".atmosphere_skybox_yaw\n" .. "#define ATMOSPHERE_SKYBOX_FEEL " .. uniform_name .. ".atmosphere_skybox_feel\n" .. "#define ATMOSPHERE_SKYBOX_FEEL_LOD " .. uniform_name .. ".atmosphere_skybox_feel_lod\n" .. "#define ATMOSPHERE_GROUND_FOG_EXTINCTION " .. uniform_name .. ".atmosphere_ground_fog_extinction\n" .. "#define GROUND_FOG_SCALE_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_scale_height\n" .. "#define GROUND_FOG_START_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_start_height\n" .. "#define GROUND_FOG_TOP_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_top_height\n" .. "#define ATMOSPHERE_PRECIPITATION_EXTINCTION " .. uniform_name .. ".atmosphere_precipitation_extinction\n" .. "#define ATMOSPHERE_PRECIPITATION_TOP_HEIGHT " .. uniform_name .. ".atmosphere_precipitation_top_height\n" .. "#define ATMOSPHERE_RAIN_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_map_texture_index\n" .. "#define ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_phase_texture_index\n" .. "#define ATMOSPHERE_RAIN_MAP_RECT " .. uniform_name .. ".atmosphere_rain_map_rect\n" .. "#define ATMOSPHERE_WIND " .. uniform_name .. ".atmosphere_wind\n" .. "#define ATMOSPHERE_WIND_TIME " .. uniform_name .. ".atmosphere_wind_time\n" .. "#define ATMOSPHERE_CAMERA_POINT " .. uniform_name .. ".atmosphere_camera_point\n" .. "#define ATMOSPHERE_RAIN_RATE " .. uniform_name .. ".atmosphere_rain_rate\n" .. "#define ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_ground_map_texture_index\n" .. "#define ATMOSPHERE_GROUND_MAP_MATRIX " .. uniform_name .. ".atmosphere_ground_map_matrix\n" .. "#define ATMOSPHERE_AEROSOL_EXTINCTION " .. uniform_name .. ".atmosphere_aerosol_extinction\n" .. "#define ATMOSPHERE_AEROSOL_SHAPE float4(" .. uniform_name .. ".atmosphere_aerosol_angstrom, " .. uniform_name .. ".atmosphere_aerosol_albedo, " .. uniform_name .. ".atmosphere_aerosol_g, " .. uniform_name .. ".atmosphere_aerosol_scale_height)\n" .. "#define ATMOSPHERE_FOG_RAY_STRENGTH " .. uniform_name .. ".atmosphere_fog_ray_strength\n" .. "#define ATMOSPHERE_FOG_COLOR " .. uniform_name .. ".atmosphere_fog_color\n" .. "#define ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_cloud_sky_texture_index\n" .. "#define ATMOSPHERE_CLOUD_TRANSMITTANCE " .. uniform_name .. ".atmosphere_cloud_transmittance\n" .. "#define ATMOSPHERE_SKY_SUN_DIRECTION " .. uniform_name .. ".atmosphere_sun_direction\n" .. "#define ATMOSPHERE_SUN_DISC_ILLUMINANCE " .. uniform_name .. ".atmosphere_sun_disc_illuminance\n" .. "#define ATMOSPHERE_MOON_DIRECTION " .. uniform_name .. ".atmosphere_moon_direction\n" .. "#define ATMOSPHERE_MOON_SKY_SCALE " .. uniform_name .. ".atmosphere_moon_sky_scale\n" .. "#define ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_moon_sky_view_texture_index\n" .. "#define ATMOSPHERE_MOON_ANGULAR_RADIUS " .. uniform_name .. ".atmosphere_moon_angular_radius\n" .. "#define ATMOSPHERE_CELESTIAL_X " .. uniform_name .. ".atmosphere_celestial_x\n" .. "#define ATMOSPHERE_CELESTIAL_Y " .. uniform_name .. ".atmosphere_celestial_y\n" .. "#define ATMOSPHERE_CELESTIAL_Z " .. uniform_name .. ".atmosphere_celestial_z\n" .. "#define ATMOSPHERE_ENABLED " .. uniform_name .. ".atmosphere_enabled\n"
 end
 
 local celestial_discs_glsl = [[
-	vec3 get_celestial_discs(vec3 dir, vec3 dir_dx, vec3 dir_dy, vec3 cam_pos) {
+	float3 get_celestial_discs(float3 dir, float3 dir_dx, float3 dir_dy, float3 cam_pos) {
 		float pixel_angle = max(length(dir_dx), length(dir_dy));
 
 		if (
 			length(dir - ATMOSPHERE_SKY_SUN_DIRECTION) > SUN_ANGULAR_RADIUS + pixel_angle &&
 			length(dir - ATMOSPHERE_MOON_DIRECTION) > ATMOSPHERE_MOON_ANGULAR_RADIUS + pixel_angle
-		) return vec3(0.0);
+		) return float3(0.0);
 
-		vec3 sum = vec3(0.0);
+		float3 sum = float3(0.0);
 
 		for (int y = 0; y < 4; y++) {
 			for (int x = 0; x < 4; x++) {
-				vec3 sample_dir = normalize(dir + dir_dx * ((float(x) + 0.5) / 4.0 - 0.5) + dir_dy * ((float(y) + 0.5) / 4.0 - 0.5));
+				float3 sample_dir = normalize(dir + dir_dx * ((float(x) + 0.5) / 4.0 - 0.5) + dir_dy * ((float(y) + 0.5) / 4.0 - 0.5));
 				sum += get_sun_disc(sample_dir, cam_pos, pixel_angle / 4.0) + get_moon_disc(sample_dir, cam_pos, pixel_angle / 4.0);
 			}
 		}
@@ -2469,40 +2469,40 @@ function atmosphere.GetGLSLMainCode(dir_var, sun_dir_var, cam_pos_var, options)
 
 	return [[
 		{
-			vec3 atmos_dir = normalize(]] .. dir_var .. [[);
-			vec3 atmos_sun_dir = normalize(]] .. sun_dir_var .. [[);
-			vec3 atmos_cam_pos = ]] .. cam_pos_var .. [[;
-			vec3 skybox_feel = get_skybox_feel(atmos_dir, atmos_cam_pos);
+			float3 atmos_dir = normalize(]] .. dir_var .. [[);
+			float3 atmos_sun_dir = normalize(]] .. sun_dir_var .. [[);
+			float3 atmos_cam_pos = ]] .. cam_pos_var .. [[;
+			float3 skybox_feel = get_skybox_feel(atmos_dir, atmos_cam_pos);
 
 			if (ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX != -1) {
-				vec2 environment_uv = vec2(atan(atmos_dir.z, atmos_dir.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(atmos_dir.y, -1.0, 1.0)) / PI);
+				float2 environment_uv = float2(atan2(atmos_dir.z, atmos_dir.x) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(atmos_dir.y, -1.0, 1.0)) / PI);
 				sky_color_output = textureLod(TEXTURE(ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX), environment_uv, 0.0).rgb * ATMOSPHERE_ENVIRONMENT_INTENSITY;
 			} else if (ATMOSPHERE_ENABLED == 0) {
-				sky_color_output = vec3(0.0);
+				sky_color_output = float3(0.0);
 			} else {
-				vec4 atmosphere_sample = sample_sky_view_lut(atmos_dir, atmos_cam_pos);
+				float4 atmosphere_sample = sample_sky_view_lut(atmos_dir, atmos_cam_pos);
 				bool atmosphere_air = ]] .. (
 			options.air or
 			"true"
 		) .. [[;
-				vec3 air = atmosphere_sample.rgb * skybox_feel;
-				vec3 atmosphere_color = atmosphere_air ? air : vec3(0.0);
+				float3 air = atmosphere_sample.rgb * skybox_feel;
+				float3 atmosphere_color = atmosphere_air ? air : float3(0.0);
 				float sky_object_weight = 1.0;
 
 				if (ATMOSPHERE_SKYBOX_TEXTURE_INDEX != -1) {
 					sky_object_weight = 1.0 - ATMOSPHERE_SKYBOX_BLEND * (1.0 - ATMOSPHERE_SKYBOX_MATCH);
-					vec3 skybox_color = blend_skybox(air, atmos_dir);
+					float3 skybox_color = blend_skybox(air, atmos_dir);
 					// without air the volumetric fog pass adds it over the sky, so leave only what is behind it
-					atmosphere_color = atmosphere_air ? skybox_color : max(skybox_color - air, vec3(0.0));
+					atmosphere_color = atmosphere_air ? skybox_color : max(skybox_color - air, float3(0.0));
 				}
 
 				]] .. disc_code .. [[
-				vec3 space_color;
+				float3 space_color;
 
 				if (ATMOSPHERE_STARS_TEXTURE_INDEX != -1) {
-					float u = atan(atmos_dir.z, atmos_dir.x) / (2.0 * PI) + 0.5;
+					float u = atan2(atmos_dir.z, atmos_dir.x) / (2.0 * PI) + 0.5;
 					float v = asin(clamp(atmos_dir.y, -1.0, 1.0)) / PI + 0.5;
-					space_color = texture(TEXTURE(ATMOSPHERE_STARS_TEXTURE_INDEX), vec2(u, -v)).rgb;
+					space_color = texture(TEXTURE(ATMOSPHERE_STARS_TEXTURE_INDEX), float2(u, -v)).rgb;
 				} else {
 					space_color = get_night_sky(atmos_dir);
 				}

@@ -655,19 +655,19 @@ local fullscreen_direction_vertex = {
 		},
 	},
 	CustomDeclarations = [[
-		layout(location = 0) out vec3 out_direction;
+		layout(location = 0) out float3 out_direction;
 	]],
 	Shader = [[
-		static vec2 positions[3] = vec2[](
-			vec2(-1.0, -1.0),
-			vec2( 3.0, -1.0),
-			vec2(-1.0,  3.0)
+		static float2 positions[3] = float2[](
+			float2(-1.0, -1.0),
+			float2( 3.0, -1.0),
+			float2(-1.0,  3.0)
 		);
 
 		void main() {
-			vec2 pos = positions[gl_VertexIndex];
-			gl_Position = vec4(pos, 1.0, 1.0);
-			vec4 world_pos = vertex.inv_projection_view * vec4(pos, 1.0, 1.0);
+			float2 pos = positions[gl_VertexIndex];
+			gl_Position = float4(pos, 1.0, 1.0);
+			float4 world_pos = vertex.inv_projection_view * float4(pos, 1.0, 1.0);
 			out_direction = world_pos.xyz / world_pos.w;
 		}
 	]],
@@ -752,23 +752,23 @@ function envprobe.CreatePipelines()
 				},
 			},
 			CustomDeclarations = [[
-				layout(location = 0) in vec3 in_direction;
+				layout(location = 0) in float3 in_direction;
 				]] .. atmosphere.GetGLSLDefines("fragment", "fragment.sun_illuminance") .. atmosphere.GetGLSLCode() .. [[
 			]],
 			Shader = [[
 
 				void main() {
-					vec3 sky_color_output;
+					float3 sky_color_output;
 					]] .. atmosphere.GetGLSLMainCode(
 					"in_direction",
 					"fragment.sun_direction.xyz",
 					"fragment.camera_position.xyz",
 					{include_sun_disc = false}
 				) .. [[
-					vec3 probe_ray_dir = normalize(in_direction);
-					vec3 probe_sun_dir = length(fragment.sun_direction.xyz) > 0.0001
+					float3 probe_ray_dir = normalize(in_direction);
+					float3 probe_sun_dir = length(fragment.sun_direction.xyz) > 0.0001
 						? normalize(fragment.sun_direction.xyz)
-						: vec3(0.0, 1.0, 0.0);
+						: float3(0.0, 1.0, 0.0);
 
 					if (probe_ray_dir.y < 0.0 && ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX == -1) {
 						sky_color_output = get_ground_radiance(get_atmosphere_camera_origin(fragment.camera_position.xyz));
@@ -781,11 +781,11 @@ function envprobe.CreatePipelines()
 						fragment.camera_position.xyz,
 						-1.0,
 						get_fog_sun_horizon_visibility(probe_sun_dir),
-						vec3(0.0),
+						float3(0.0),
 						1.0
 					);
-					sky_color_output = clamp(sky_color_output, vec3(0.0), vec3(65504.0));
-					set_color(vec4(sky_color_output, 1.0));
+					sky_color_output = clamp(sky_color_output, float3(0.0), float3(65504.0));
+					set_color(float4(sky_color_output, 1.0));
 					set_linear_depth(1000.0);
 				}
 			]],
@@ -822,37 +822,37 @@ function envprobe.CreatePipelines()
 				},
 			},
 			CustomDeclarations = [[
-				layout(location = 0) in vec3 in_direction;
+				layout(location = 0) in float3 in_direction;
 			]],
 			Shader = [[
 
-				float studio_box(vec3 dir, vec3 center, float inner, float outer) {
+				float studio_box(float3 dir, float3 center, float inner, float outer) {
 					return smoothstep(cos(outer), cos(inner), dot(dir, normalize(center)));
 				}
 
-				vec3 studio_radiance(vec3 dir) {
+				float3 studio_radiance(float3 dir) {
 					float h = dir.y;
-					vec3 color = h >= 0.0
-						? mix(vec3(0.2, 0.21, 0.23), vec3(0.42, 0.44, 0.48), smoothstep(0.0, 1.0, h))
-						: mix(vec3(0.16, 0.15, 0.14), vec3(0.05, 0.05, 0.055), smoothstep(0.0, 0.8, -h));
-					color += vec3(11.0, 10.6, 10.0) * studio_box(dir, vec3(-0.35, 0.95, 0.75), 0.22, 0.45);
-					color += vec3(1.6, 1.8, 2.2) * studio_box(dir, vec3(0.95, 0.25, -0.35), 0.35, 0.7);
-					color += vec3(5.0, 5.0, 5.4) * studio_box(dir, vec3(-0.2, 0.55, -1.0), 0.16, 0.38);
+					float3 color = h >= 0.0
+						? lerp(float3(0.2, 0.21, 0.23), float3(0.42, 0.44, 0.48), smoothstep(0.0, 1.0, h))
+						: lerp(float3(0.16, 0.15, 0.14), float3(0.05, 0.05, 0.055), smoothstep(0.0, 0.8, -h));
+					color += float3(11.0, 10.6, 10.0) * studio_box(dir, float3(-0.35, 0.95, 0.75), 0.22, 0.45);
+					color += float3(1.6, 1.8, 2.2) * studio_box(dir, float3(0.95, 0.25, -0.35), 0.35, 0.7);
+					color += float3(5.0, 5.0, 5.4) * studio_box(dir, float3(-0.2, 0.55, -1.0), 0.16, 0.38);
 					return color;
 				}
 
 				void main() {
-					vec3 dir = normalize(in_direction);
-					vec3 color;
+					float3 dir = normalize(in_direction);
+					float3 color;
 
 					if (fragment.source_tex != -1) {
-						vec2 uv = vec2(atan(dir.z, dir.x) / 6.28318530718 + 0.5, 0.5 - asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265359);
+						float2 uv = float2(atan2(dir.z, dir.x) / 6.28318530718 + 0.5, 0.5 - asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265359);
 						color = textureLod(TEXTURE(fragment.source_tex), uv, 0.0).rgb;
 					} else {
 						color = studio_radiance(dir);
 					}
 
-					set_color(vec4(clamp(color * fragment.intensity, vec3(0.0), vec3(65504.0)), 1.0));
+					set_color(float4(clamp(color * fragment.intensity, float3(0.0), float3(65504.0)), 1.0));
 					set_linear_depth(1000.0);
 				}
 			]],
@@ -881,7 +881,7 @@ function envprobe.CreatePipelines()
 
 				void main() {
 					if (probe_capture_copy.source_tex == -1) {
-						set_color(vec4(0.0, 0.0, 0.0, 1.0));
+						set_color(float4(0.0, 0.0, 0.0, 1.0));
 						return;
 					}
 
@@ -923,7 +923,7 @@ function envprobe.CreatePipelines()
 						return;
 					}
 
-					vec3 world_pos = get_world_pos(in_uv, depth);
+					float3 world_pos = get_world_pos(in_uv, depth);
 					float radial_depth = length(world_pos - probe_depth_data.camera_position.xyz);
 					set_linear_depth(radial_depth);
 				}
@@ -958,7 +958,7 @@ function envprobe.CreatePipelines()
 						return;
 					}
 
-					vec3 dir = equirect_uv_to_dir(in_uv);
+					float3 dir = equirect_uv_to_dir(in_uv);
 					float depth = texture(CUBEMAP(probe_equirect_depth.source_tex), dir).r;
 					set_linear_depth(depth);
 				}
@@ -1006,13 +1006,13 @@ function envprobe.CreatePipelines()
 			Shader = [[
 
 				void main() {
-					vec3 N = equirect_uv_to_dir(in_uv);
-					vec3 R = N;
-					vec3 V = R;
+					float3 N = equirect_uv_to_dir(in_uv);
+					float3 R = N;
+					float3 V = R;
 
 					static const uint SAMPLE_COUNT = 512u;
 					float totalWeight = 0.0;
-					vec3 prefilteredColor = vec3(0.0);
+					float3 prefilteredColor = float3(0.0);
 					float roughness = clamp(fragment.roughness, 0.0, 1.0);
 
 					if (roughness < 0.001) {
@@ -1020,19 +1020,19 @@ function envprobe.CreatePipelines()
 
 						if (fragment.add_sun_disc != 0) {
 							// the stored texels are looked up mirrored in x (correct_environment_lookup_dir), so the disc goes at the mirrored direction
-							const vec3 MIRROR = vec3(-1.0, 1.0, 1.0);
-							vec3 texel_dir = equirect_uv_to_dir(in_uv) * MIRROR;
-							prefilteredColor += get_celestial_discs(texel_dir, equirect_uv_to_dir(in_uv + dFdx(in_uv)) * MIRROR - texel_dir, equirect_uv_to_dir(in_uv + dFdy(in_uv)) * MIRROR - texel_dir, fragment.camera_position.xyz);
+							const float3 MIRROR = float3(-1.0, 1.0, 1.0);
+							float3 texel_dir = equirect_uv_to_dir(in_uv) * MIRROR;
+							prefilteredColor += get_celestial_discs(texel_dir, equirect_uv_to_dir(in_uv + ddx(in_uv)) * MIRROR - texel_dir, equirect_uv_to_dir(in_uv + ddy(in_uv)) * MIRROR - texel_dir, fragment.camera_position.xyz);
 						}
 
-						set_color(vec4(min(prefilteredColor / fragment.probe_scale, vec3(65504.0)), fragment.probe_scale));
+						set_color(float4(min(prefilteredColor / fragment.probe_scale, float3(65504.0)), fragment.probe_scale));
 						return;
 					}
 
 					for(uint i = 0u; i < SAMPLE_COUNT; ++i) {
-						vec2 Xi = Hammersley(i, SAMPLE_COUNT);
-						vec3 H  = ImportanceSampleGGX(Xi, N, roughness);
-						vec3 L  = normalize(2.0 * dot(V, H) * H - V);
+						float2 Xi = Hammersley(i, SAMPLE_COUNT);
+						float3 H  = ImportanceSampleGGX(Xi, N, roughness);
+						float3 L  = normalize(2.0 * dot(V, H) * H - V);
 
 						float NoL = max(dot(N, L), 0.0);
 						if(NoL > 0.0) {
@@ -1048,8 +1048,8 @@ function envprobe.CreatePipelines()
 							float mipBias = max(saSample / saTexel, 1.0);
 							float lod = clamp(0.5 * log2(mipBias), 0.0, 8.0);
 
-							vec3 sampledColor = textureLod(CUBEMAP(fragment.input_texture_index), L, lod).rgb;
-							sampledColor = min(sampledColor, vec3(65504.0));
+							float3 sampledColor = textureLod(CUBEMAP(fragment.input_texture_index), L, lod).rgb;
+							sampledColor = min(sampledColor, float3(65504.0));
 
 							prefilteredColor += sampledColor * NoL;
 							totalWeight      += NoL;
@@ -1062,8 +1062,8 @@ function envprobe.CreatePipelines()
 						prefilteredColor = textureLod(CUBEMAP(fragment.input_texture_index), N, 0.0).rgb;
 					}
 
-					prefilteredColor = clamp(prefilteredColor / fragment.probe_scale, vec3(0.0), vec3(65504.0));
-					set_color(vec4(prefilteredColor, fragment.probe_scale));
+					prefilteredColor = clamp(prefilteredColor / fragment.probe_scale, float3(0.0), float3(65504.0));
+					set_color(float4(prefilteredColor, fragment.probe_scale));
 				}
 			]],
 		},
@@ -1095,38 +1095,38 @@ function envprobe.CreatePipelines()
 			]],
 			Shader = [[
 
-				vec3 get_cube_texel_direction(int face, vec2 uv) {
-					if (face == 0) return vec3(1.0, uv.y, uv.x);
-					if (face == 1) return vec3(-1.0, uv.y, uv.x);
-					if (face == 2) return vec3(uv.x, 1.0, uv.y);
-					if (face == 3) return vec3(uv.x, -1.0, uv.y);
-					if (face == 4) return vec3(uv.x, uv.y, 1.0);
-					return vec3(uv.x, uv.y, -1.0);
+				float3 get_cube_texel_direction(int face, float2 uv) {
+					if (face == 0) return float3(1.0, uv.y, uv.x);
+					if (face == 1) return float3(-1.0, uv.y, uv.x);
+					if (face == 2) return float3(uv.x, 1.0, uv.y);
+					if (face == 3) return float3(uv.x, -1.0, uv.y);
+					if (face == 4) return float3(uv.x, uv.y, 1.0);
+					return float3(uv.x, uv.y, -1.0);
 				}
 
 				void main() {
-					vec3 N = equirect_uv_to_dir(in_uv);
-					vec3 irradiance = vec3(0.0);
+					float3 N = equirect_uv_to_dir(in_uv);
+					float3 irradiance = float3(0.0);
 					float texel_size = 2.0 / float(IRRADIANCE_SOURCE_SIZE);
 
 					for (int face = 0; face < 6; face++) {
 						for (int y = 0; y < IRRADIANCE_SOURCE_SIZE; y++) {
 							for (int x = 0; x < IRRADIANCE_SOURCE_SIZE; x++) {
-								vec2 uv = (vec2(float(x), float(y)) + 0.5) * texel_size - 1.0;
-								vec3 texel_dir = get_cube_texel_direction(face, uv);
+								float2 uv = (float2(float(x), float(y)) + 0.5) * texel_size - 1.0;
+								float3 texel_dir = get_cube_texel_direction(face, uv);
 								float length_sq = dot(texel_dir, texel_dir);
-								float NoL = dot(N, texel_dir) * inversesqrt(length_sq);
+								float NoL = dot(N, texel_dir) * rsqrt(length_sq);
 
 								if (NoL <= 0.0) continue;
 
 								float solid_angle = texel_size * texel_size / (length_sq * sqrt(length_sq));
-								vec3 radiance = min(textureLod(CUBEMAP(fragment.input_texture_index), texel_dir, fragment.source_lod).rgb, vec3(65504.0));
+								float3 radiance = min(textureLod(CUBEMAP(fragment.input_texture_index), texel_dir, fragment.source_lod).rgb, float3(65504.0));
 								irradiance += radiance * (NoL * solid_angle);
 							}
 						}
 					}
 
-					set_color(vec4(irradiance / (3.14159265359 * fragment.probe_scale), fragment.probe_scale));
+					set_color(float4(irradiance / (3.14159265359 * fragment.probe_scale), fragment.probe_scale));
 				}
 			]],
 		},

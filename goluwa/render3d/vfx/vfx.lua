@@ -64,15 +64,15 @@ do
 		local columns, rows = definition.Columns, definition.Rows
 		return glsl_common.GetNoiseGLSL() .. string.format(
 				[[
-			static const vec2 FLIPBOOK_GRID = vec2(%d.0, %d.0);
+			static const float2 FLIPBOOK_GRID = float2(%d.0, %d.0);
 			static const float FLIPBOOK_FRAMES = %d.0;
 			#line 1 1
 			%s
 
-			vec4 shade(vec2 uv, vec3 _cube_dir) {
-				vec2 cell = floor(uv * FLIPBOOK_GRID);
+			float4 shade(float2 uv, float3 _cube_dir) {
+				float2 cell = floor(uv * FLIPBOOK_GRID);
 				float frame = cell.y * FLIPBOOK_GRID.x + cell.x;
-				return %s(fract(uv * FLIPBOOK_GRID), frame / FLIPBOOK_FRAMES * 6.2831853, frame);
+				return %s(frac(uv * FLIPBOOK_GRID), frame / FLIPBOOK_FRAMES * 6.2831853, frame);
 			}
 		]],
 				columns,

@@ -26,7 +26,7 @@ local function get_pipeline()
 			return block
 		end,
 		CustomDeclarations = [[
-			[vk::binding(0, 0)] StructuredBuffer<vec4, Std430DataLayout> rays;
+			[vk::binding(0, 0)] StructuredBuffer<float4, Std430DataLayout> rays;
 			[vk::binding(1, 0)] RWStructuredBuffer<uint, Std430DataLayout> results;
 			layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
 		]],
@@ -36,8 +36,8 @@ local function get_pipeline()
 
 				if (i >= uint(compute.count)) return;
 
-				vec3 origin = rays[i * 2u].xyz;
-				vec3 direction = rays[i * 2u + 1u].xyz;
+				float3 origin = rays[i * 2u].xyz;
+				float3 direction = rays[i * 2u + 1u].xyz;
 				rayQueryEXT query;
 				rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, 0xFF, origin, 0.0, direction, 100000.0);
 

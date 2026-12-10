@@ -265,17 +265,17 @@ function particles.GetParticleGLSL()
 	return [[
 
 		struct Particle {
-			vec3 position;
+			float3 position;
 			float age;
-			vec3 velocity;
+			float3 velocity;
 			float life;
-			vec3 radiance;
+			float3 radiance;
 			float visibility;
-			vec3 light;
+			float3 light;
 			float width;
-			uvec3 user;
+			uint3 user;
 			uint spare;
-			vec4 sprite;
+			float4 sprite;
 		};
 
 		struct ParticleBuffer_t { Particle p[]; }; typealias ParticleBuffer = Ptr<ParticleBuffer_t>;
@@ -286,27 +286,27 @@ end
 function particles.GetCollisionGLSL()
 	return sky_columns.GetGLSL() .. [[
 
-		static vec3 particle_previous;
+		static float3 particle_previous;
 
 		// whether pos lies under the topmost surface along the fall (the sky columns), and where the fall through it meets
 		// that surface
-		bool particle_probe_sky(vec3 pos, out vec3 surface, out vec3 normal) {
+		bool particle_probe_sky(float3 pos, out float3 surface, out float3 normal) {
 			return sky_columns_surface(particle_data.sky_columns, pos, surface, normal) && surface.y > pos.y + 0.05;
 		}
 
 		// the share of particles falling with this spread (sideways metres per metre fallen) that reach pos through open
 		// sky: the sky columns tested on a disc across the fall, as wide as the drift over the distance pos is below the
 		// surface that shelters it plus base_radius, turned by seed
-		float particle_sky_open(vec3 pos, float spread, float base_radius, float seed) {
-			vec3 surface;
-			vec3 normal;
+		float particle_sky_open(float3 pos, float spread, float base_radius, float seed) {
+			float3 surface;
+			float3 normal;
 
 			if (!sky_columns_surface(particle_data.sky_columns, pos, surface, normal)) return 1.0;
 
 			float radius = min(spread * max(surface.y - pos.y, 0.0) + base_radius, 8.0);
-			vec3 fall = particle_data.precipitation_direction;
-			vec3 side = normalize(cross(fall, abs(fall.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-			vec3 other = cross(fall, side);
+			float3 fall = particle_data.precipitation_direction;
+			float3 side = normalize(cross(fall, abs(fall.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+			float3 other = cross(fall, side);
 			float open = 0.0;
 
 			for (int i = 0; i < 8; i++) {
@@ -318,27 +318,27 @@ function particles.GetCollisionGLSL()
 			return open / 8.0;
 		}
 
-		vec3 particle_world_from_depth(vec2 uv, float depth) {
-			vec4 view_pos = particle_data.inv_projection * vec4(uv * 2.0 - 1.0, depth, 1.0);
-			return (particle_data.inv_view * vec4(view_pos.xyz / view_pos.w, 1.0)).xyz;
+		float3 particle_world_from_depth(float2 uv, float depth) {
+			float4 view_pos = particle_data.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
+			return (particle_data.inv_view * float4(view_pos.xyz / view_pos.w, 1.0)).xyz;
 		}
 
-		bool particle_trace_scene_depth(vec3 a, vec3 b, out vec3 hit, out vec3 normal) {
-			vec4 clip = particle_data.projection * particle_data.view * vec4(b, 1.0);
+		bool particle_trace_scene_depth(float3 a, float3 b, out float3 hit, out float3 normal) {
+			float4 clip = particle_data.projection * particle_data.view * float4(b, 1.0);
 
 			if (clip.w <= 0.0) return false;
 
-			vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+			float2 uv = clip.xy / clip.w * 0.5 + 0.5;
 
-			if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return false;
+			if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) return false;
 
-			ivec2 pixel = clamp(ivec2(uv * vec2(textureSize(TEXTURE(particle_data.depth_tex), 0))), ivec2(0), textureSize(TEXTURE(particle_data.depth_tex), 0) - 1);
+			int2 pixel = clamp(int2(uv * float2(textureSize(TEXTURE(particle_data.depth_tex), 0))), int2(0), textureSize(TEXTURE(particle_data.depth_tex), 0) - 1);
 			float depth = gbuffer_depth(pixel);
 
 			if (depth <= 0.0) return false;
 
 			float surface_depth = get_view_depth(uv, depth);
-			float before_depth = -(particle_data.view * vec4(a, 1.0)).z;
+			float before_depth = -(particle_data.view * float4(a, 1.0)).z;
 
 			if (clip.w <= surface_depth || before_depth > surface_depth || clip.w - surface_depth > max(max(0.3, surface_depth * 0.05), distance(a, b) * 1.5)) return false;
 
@@ -350,8 +350,8 @@ function particles.GetCollisionGLSL()
 			return true;
 		}
 
-		bool particle_trace_rays(vec3 a, vec3 b, float radius, out vec3 hit, out vec3 normal) {
-			vec3 step = b - a;
+		bool particle_trace_rays(float3 a, float3 b, float radius, out float3 hit, out float3 normal) {
+			float3 step = b - a;
 			float length_of_step = length(step);
 
 			if (particle_data.bvh_ready == 0 || length_of_step < 1e-5) return false;
@@ -365,10 +365,10 @@ function particles.GetCollisionGLSL()
 			return true;
 		}
 
-		bool particle_trace(int mode, vec3 a, vec3 b, float radius, out vec3 hit, out vec3 normal) {
+		bool particle_trace(int mode, float3 a, float3 b, float radius, out float3 hit, out float3 normal) {
 			if (mode == 1) {
-				vec3 surface;
-				vec3 surface_normal;
+				float3 surface;
+				float3 surface_normal;
 
 				// only a step that crossed the surface hits it: one that drifts in under a roof from the side is not on it
 				return !particle_probe_sky(a, surface, surface_normal) && particle_probe_sky(b, hit, normal) && distance(b, hit) <= distance(a, b) + 0.05;
@@ -379,12 +379,12 @@ function particles.GetCollisionGLSL()
 			return particle_trace_rays(a, b, radius, hit, normal);
 		}
 
-		void particle_stick(inout Particle p, vec3 hit, vec3 normal) {
+		void particle_stick(inout Particle p, float3 hit, float3 normal) {
 			p.position = hit + normal * p.width * 0.5;
-			p.velocity = vec3(0.0);
+			p.velocity = float3(0.0);
 		}
 
-		void particle_bounce(inout Particle p, vec3 hit, vec3 normal, float restitution, float friction) {
+		void particle_bounce(inout Particle p, float3 hit, float3 normal, float restitution, float friction) {
 			float along = dot(p.velocity, normal);
 			p.velocity = (p.velocity - along * normal) * (1.0 - friction) - along * restitution * normal;
 			p.position = hit + normal * (p.width * 0.5 + 0.002);
@@ -422,7 +422,7 @@ function particles.GetSimulationGLSL()
 				%s
 			}
 
-			void %s_collide(uint index, inout Particle p, vec3 previous, vec3 hit, vec3 normal) {
+			void %s_collide(uint index, inout Particle p, float3 previous, float3 hit, float3 normal) {
 				%s
 			}
 
@@ -475,14 +475,14 @@ function particles.GetSimulationGLSL()
 
 	return particles.GetCollisionGLSL() .. table.concat(functions, "\n") .. [[
 
-		vec3 get_particle_irradiance(vec3 P, vec3 N) {
-			vec3 environment = sample_environment_irradiance(particle_data.env_irradiance_tex, N);
+		float3 get_particle_irradiance(float3 P, float3 N) {
+			float3 environment = sample_environment_irradiance(particle_data.env_irradiance_tex, N);
 
 			if (!gi_available() || !gi_in_volume(P)) return environment;
 
 			float weight;
-			vec4 probes = gi_sample_irradiance(P, N, vec3(0.0), radiance_cache_data.radiance_cache_smooth_blend != 0, RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT, weight);
-			return mix(environment, medium_probe_ambient(P, probes.rgb), saturate(weight / ]] .. gi.MIN_WEIGHT .. [[));
+			float4 probes = gi_sample_irradiance(P, N, float3(0.0), radiance_cache_data.radiance_cache_smooth_blend != 0, RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT, weight);
+			return lerp(environment, medium_probe_ambient(P, probes.rgb), saturate(weight / ]] .. gi.MIN_WEIGHT .. [[));
 		}
 
 		float get_particle_forward_fraction(float g) {
@@ -491,13 +491,13 @@ function particles.GetSimulationGLSL()
 			return (1.0 - g * g) / (2.0 * g) * (1.0 / (1.0 - g) - 1.0 / sqrt(1.0 + g * g));
 		}
 
-		vec3 get_particle_radiance(vec3 P, vec3 view_dir, float g) {
+		float3 get_particle_radiance(float3 P, float3 view_dir, float g) {
 			float forward_fraction = get_particle_forward_fraction(g);
-			vec3 sun_dir = get_current_primary_sun_direction();
-			vec3 point = get_atmosphere_camera_origin(P);
+			float3 sun_dir = get_current_primary_sun_direction();
+			float3 point = get_atmosphere_camera_origin(P);
 			// the fluid volumes (smoke, gas) toward the sun, as every light path through the media sees them
-			vec3 sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(point, sun_dir) * get_ground_fog_sun_transmittance(point, sun_dir) * get_particle_sun_visibility(P, sun_dir) * optical_range_tint(optical_ranges.z, optical_ranges.w, P, sun_dir, 1e4, true, false, false);
-			vec3 radiance = sun * phase_henyey_greenstein(dot(view_dir, sun_dir), g);
+			float3 sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(point, sun_dir) * get_ground_fog_sun_transmittance(point, sun_dir) * get_particle_sun_visibility(P, sun_dir) * optical_range_tint(optical_ranges.z, optical_ranges.w, P, sun_dir, 1e4, true, false, false);
+			float3 radiance = sun * phase_henyey_greenstein(dot(view_dir, sun_dir), g);
 			// the environment and probes store irradiance over pi, the radiance an even sky of it would have
 			radiance += get_particle_irradiance(P, view_dir) * forward_fraction + get_particle_irradiance(P, -view_dir) * (1.0 - forward_fraction);
 			return radiance + get_local_light_scattering(view_dir, P, g);
@@ -539,13 +539,13 @@ function particles.GetSimulationGLSL()
 
 			if (fresh) {
 				uint generation = p.user.x + 1u;
-				p = Particle(vec3(0.0), 0.0, vec3(0.0), 0.0, vec3(0.0), 0.0, vec3(0.0), 0.0, uvec3(generation, 0u, 0u), 0u, vec4(0.0));
+				p = Particle(float3(0.0), 0.0, float3(0.0), 0.0, float3(0.0), 0.0, float3(0.0), 0.0, uint3(generation, 0u, 0u), 0u, float4(0.0));
 
 				switch (system_index) {
 					]] .. table.concat(spawns, "\n") .. [[
 				}
 
-				if (generation == 1u && system.scheduled == 0) p.age = pcg3d_unorm(uvec3(index, system_index, 977u)).x * p.life;
+				if (generation == 1u && system.scheduled == 0) p.age = pcg3d_unorm(uint3(index, system_index, 977u)).x * p.life;
 			} else {
 				p.age += dt;
 				particle_previous = p.position;
@@ -554,8 +554,8 @@ function particles.GetSimulationGLSL()
 					]] .. table.concat(updates, "\n") .. [[
 				}
 
-				vec3 hit;
-				vec3 normal;
+				float3 hit;
+				float3 normal;
 
 				int mode = system.collision;
 
@@ -588,14 +588,14 @@ function particles.GetSimulationGLSL()
 			p.visibility = visibility;
 
 			if (visibility > 0.0 && system.lit != 0 && (fresh || was_hidden || (index + uint(particle_data.frame)) % ]] .. particles.RELIGHT_INTERVAL .. [[u == 0u)) {
-				vec3 view_dir = (p.position - particle_data.camera_position) / max(distance_to_camera, 1e-4);
+				float3 view_dir = (p.position - particle_data.camera_position) / max(distance_to_camera, 1e-4);
 				float g = system.scatter_g;
 
 				switch (system_index) {
 					]] .. table.concat(phases, "\n") .. [[
 				}
 
-				vec3 light = get_particle_radiance(p.position, view_dir, g) * system.albedo.rgb;
+				float3 light = get_particle_radiance(p.position, view_dir, g) * system.albedo.rgb;
 				p.light = light;
 			}
 
@@ -805,11 +805,11 @@ local vertex_outputs = {
 
 local function get_vertex_glsl(layer)
 	return "static const int PARTICLE_LAYER = " .. layer .. ";\n" .. particles.GetParticleGLSL() .. [[
-		vec2 get_particle_screen_motion(vec3 world_pos, vec3 prev_world_pos) {
-			vec4 clip = particle_draw.projection * particle_draw.view * vec4(world_pos, 1.0);
-			vec4 prev_clip = particle_draw.prev_projection * particle_draw.prev_view * vec4(prev_world_pos, 1.0);
+		float2 get_particle_screen_motion(float3 world_pos, float3 prev_world_pos) {
+			float4 clip = particle_draw.projection * particle_draw.view * float4(world_pos, 1.0);
+			float4 prev_clip = particle_draw.prev_projection * particle_draw.prev_view * float4(prev_world_pos, 1.0);
 
-			if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) return vec2(0.0);
+			if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) return float2(0.0);
 
 			return (clip.xy / clip.w - prev_clip.xy / prev_clip.w) * 0.5;
 		}
@@ -823,103 +823,103 @@ local function get_vertex_glsl(layer)
 			Particle p = ParticleBufferRead(particle_draw.pools[system_index]).p[gl_InstanceIndex - system.first];
 
 			if ((system.after_aa != 0 && particle_draw.layer_active != 0) != (PARTICLE_LAYER == 1)) {
-				gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+				gl_Position = float4(2.0, 2.0, 2.0, 1.0);
 				return;
 			}
 
 			if (p.visibility <= 0.0) {
-				gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+				gl_Position = float4(2.0, 2.0, 2.0, 1.0);
 				return;
 			}
 
-			vec3 camera = particle_draw.camera_position;
-			vec3 head = p.position;
+			float3 camera = particle_draw.camera_position;
+			float3 head = p.position;
 
 			if (abs(p.sprite.y) > 0.5) {
 				float sprite_across = float(gl_VertexIndex & 1) * 2.0 - 1.0;
 				float sprite_along = float(gl_VertexIndex >> 1) * 2.0 - 1.0;
 				mat3 view_basis = mat3(particle_draw.inv_view);
-				vec3 sprite_position;
+				float3 sprite_position;
 
 				if (p.sprite.y < 0.0) {
-					vec3 in_view_plane = p.velocity - view_basis[2] * dot(p.velocity, view_basis[2]);
+					float3 in_view_plane = p.velocity - view_basis[2] * dot(p.velocity, view_basis[2]);
 					float flat_speed = length(in_view_plane);
-					vec3 streak_dir = flat_speed > 1e-4 ? in_view_plane / flat_speed : view_basis[1];
+					float3 streak_dir = flat_speed > 1e-4 ? in_view_plane / flat_speed : view_basis[1];
 					float streak_length = p.width + flat_speed * p.sprite.x;
-					vec3 streak_center = head - streak_dir * (streak_length - p.width) * 0.5;
+					float3 streak_center = head - streak_dir * (streak_length - p.width) * 0.5;
 					sprite_position = streak_center + streak_dir * sprite_along * streak_length * 0.5 + cross(view_basis[2], streak_dir) * sprite_across * p.width * 0.5;
 				} else {
 					float sprite_cos = cos(p.sprite.x);
 					float sprite_sin = sin(p.sprite.x);
-					vec2 corner = vec2(sprite_cos * sprite_across - sprite_sin * sprite_along, sprite_sin * sprite_across + sprite_cos * sprite_along);
-					vec3 sprite_right = (p.spare & 4u) != 0u ? vec3(1.0, 0.0, 0.0) : view_basis[0];
-					vec3 sprite_up = (p.spare & 4u) != 0u ? vec3(0.0, 0.0, 1.0) : view_basis[1];
+					float2 corner = float2(sprite_cos * sprite_across - sprite_sin * sprite_along, sprite_sin * sprite_across + sprite_cos * sprite_along);
+					float3 sprite_right = (p.spare & 4u) != 0u ? float3(1.0, 0.0, 0.0) : view_basis[0];
+					float3 sprite_up = (p.spare & 4u) != 0u ? float3(0.0, 0.0, 1.0) : view_basis[1];
 					sprite_position = head + (sprite_right * corner.x + sprite_up * corner.y) * p.width * 0.5;
 				}
 
 				out_position = sprite_position;
 				out_radiance = p.radiance;
 				out_alpha = system.coverage_scale * p.visibility;
-				out_shape = vec3((p.spare & 2u) != 0u ? -sprite_across : sprite_across, sprite_along, (p.spare & 8u) != 0u ? -2.0 : -1.0);
+				out_shape = float3((p.spare & 2u) != 0u ? -sprite_across : sprite_across, sprite_along, (p.spare & 8u) != 0u ? -2.0 : -1.0);
 				out_motion = get_particle_screen_motion(sprite_position, sprite_position - p.velocity * particle_draw.dt);
-				out_sprite = vec2(abs(p.sprite.y) - 1.0, p.sprite.z);
-				out_streak = vec4(0.0);
-				gl_Position = particle_draw.projection * particle_draw.view * vec4(sprite_position, 1.0);
+				out_sprite = float2(abs(p.sprite.y) - 1.0, p.sprite.z);
+				out_streak = float4(0.0);
+				gl_Position = particle_draw.projection * particle_draw.view * float4(sprite_position, 1.0);
 				return;
 			}
 
-			vec3 tail = head - p.velocity * min(system.streak_time, p.age);
-			vec3 to_particle = head - camera;
+			float3 tail = head - p.velocity * min(system.streak_time, p.age);
+			float3 to_particle = head - camera;
 			float dist = length(to_particle);
 			float width = p.width;
 			float pixel = dist * 2.0 / (abs(particle_draw.projection[1][1]) * particle_draw.render_size.y);
 			float drawn_width = max(width * system.streak_spread, pixel * 1.5);
-			vec3 axis = head - tail;
+			float3 axis = head - tail;
 			float path = length(axis);
-			vec3 along_dir = path > 1e-6 ? axis / path : normalize(mat3(particle_draw.inv_view)[0]);
-			vec3 side = normalize(cross(along_dir, to_particle));
+			float3 along_dir = path > 1e-6 ? axis / path : normalize(mat3(particle_draw.inv_view)[0]);
+			float3 side = normalize(cross(along_dir, to_particle));
 			float core = path / (path + drawn_width);
 			float profile_average = core * system.streak_core_mean + (1.0 - core) * system.streak_cap_mean;
 			float alpha = width / (path + drawn_width) * (width / drawn_width) * system.coverage_scale * p.visibility;
 			int corner = gl_VertexIndex;
 			float across = float(corner & 1) * 2.0 - 1.0;
 			float along = float(corner >> 1) * 2.0 - 1.0;
-			vec3 position = mix(tail, head, along * 0.5 + 0.5) + along_dir * along * drawn_width * 0.5 + side * across * drawn_width * 0.5;
+			float3 position = lerp(tail, head, along * 0.5 + 0.5) + along_dir * along * drawn_width * 0.5 + side * across * drawn_width * 0.5;
 			out_position = position;
 			out_radiance = p.radiance;
 			out_alpha = alpha / profile_average;
-			out_shape = vec3(across, along, core);
+			out_shape = float3(across, along, core);
 			out_motion = get_particle_screen_motion(position, position - p.velocity * particle_draw.dt);
-			out_sprite = vec2(system.streak_softness, system.streak_opacity);
+			out_sprite = float2(system.streak_softness, system.streak_opacity);
 			// per particle: a seed, the streak's length in drop widths, how much its tail fades and how much it wobbles
-			out_streak = vec4(fract(float(gl_InstanceIndex) * 0.6180339), path / drawn_width, system.streak_fade, system.streak_ripple);
-			gl_Position = particle_draw.projection * particle_draw.view * vec4(position, 1.0);
+			out_streak = float4(frac(float(gl_InstanceIndex) * 0.6180339), path / drawn_width, system.streak_fade, system.streak_ripple);
+			gl_Position = particle_draw.projection * particle_draw.view * float4(position, 1.0);
 		}
 	]]
 end
 
 local coverage_glsl = [[
-	vec4 get_particle_sprite() {
+	float4 get_particle_sprite() {
 		int slot = int(in_sprite.x + 0.5);
-		vec4 grid_info = particle_draw.sprite_grids[slot];
-		vec2 grid = grid_info.xy;
+		float4 grid_info = particle_draw.sprite_grids[slot];
+		float2 grid = grid_info.xy;
 		float frames = grid.x * grid.y;
-		vec2 uv = in_shape.xy * 0.5 + 0.5;
+		float2 uv = in_shape.xy * 0.5 + 0.5;
 
 		if (grid_info.z > -0.5) {
 			float frame = mod(floor(in_sprite.y + 0.5), frames);
-			vec4 rect = texelFetch(TEXTURE(int(grid_info.z + 0.5)), ivec2(int(frame), 0), 0);
-			uv = mix(rect.xy, rect.zw, uv);
+			float4 rect = texelFetch(TEXTURE(int(grid_info.z + 0.5)), int2(int(frame), 0), 0);
+			uv = lerp(rect.xy, rect.zw, uv);
 		} else if (frames > 1.5) {
 			float frame = mod(floor(in_sprite.y + 0.5), frames);
-			uv = (vec2(mod(frame, grid.x), floor(frame / grid.x)) + uv) / grid;
+			uv = (float2(mod(frame, grid.x), floor(frame / grid.x)) + uv) / grid;
 		}
 
 		return texture(TEXTURE(particle_draw.sprite_textures[slot]), uv);
 	}
 
-	vec3 get_particle_tint() {
-		return in_shape.z < -0.5 ? get_particle_sprite().rgb : vec3(1.0);
+	float3 get_particle_tint() {
+		return in_shape.z < -0.5 ? get_particle_sprite().rgb : float3(1.0);
 	}
 
 	// how much of what is behind a particle it hides: a clear drop passes most of it on, bent, and only adds its own light
@@ -929,7 +929,7 @@ local coverage_glsl = [[
 
 	float get_particle_alpha() {
 		if (in_shape.z < -0.5) {
-			vec4 sprite = get_particle_sprite();
+			float4 sprite = get_particle_sprite();
 			float sprite_alpha = in_shape.z < -1.5 ? max(sprite.r, max(sprite.g, sprite.b)) : sprite.a;
 			return min(in_alpha * sprite_alpha, 1.0);
 		}
@@ -942,11 +942,11 @@ local coverage_glsl = [[
 		// along its length as it oscillates; both keep the streak's mean coverage
 		if (in_streak.z > 0.0) {
 			float t = in_shape.y * 0.5 + 0.5;
-			shade *= mix(1.0, 2.0 * t, in_streak.z);
+			shade *= lerp(1.0, 2.0 * t, in_streak.z);
 		}
 
 		if (in_streak.w > 0.0) {
-			float cycles = in_streak.y / mix(3.0, 7.0, in_streak.x);
+			float cycles = in_streak.y / lerp(3.0, 7.0, in_streak.x);
 			float phase = (in_shape.y * 0.5 + 0.5) * cycles + in_streak.x * 17.0;
 			float wobble = sin(phase * 6.2831853) * 0.6 + sin(phase * 2.71 * 6.2831853 + 1.3) * 0.4;
 			shade *= 1.0 + in_streak.w * wobble;
@@ -1010,7 +1010,7 @@ function particles.BuildPasses()
 						float depth = moments_warp_depth(distance(in_position, particle_draw.camera_position), moments_depth_warp(particle_draw.depth_range, particle_draw.depth_limits));
 						float depth2 = depth * depth;
 						set_b0(absorbance);
-						set_moments(vec4(depth, depth2, depth2 * depth, depth2 * depth2) * absorbance);
+						set_moments(float4(depth, depth2, depth2 * depth, depth2 * depth2) * absorbance);
 					}
 				]],
 			},
@@ -1048,17 +1048,17 @@ function particles.BuildPasses()
 				UniformBuffers = {draw_block},
 				Shader = post_source.GetPreExposureGLSL("particle_draw") .. translucent_moments.GLSL .. coverage_glsl .. [[
 					void main() {
-						ivec2 pixel = ivec2(gl_FragCoord.xy);
+						int2 pixel = int2(gl_FragCoord.xy);
 						float transmittance = moments_transmittance(
 							texelFetch(TEXTURE(particle_draw.b0_tex), pixel, 0).r,
 							texelFetch(TEXTURE(particle_draw.moments_tex), pixel, 0),
 							moments_warp_depth(distance(in_position, particle_draw.camera_position), moments_depth_warp(particle_draw.depth_range, particle_draw.depth_limits))
 						);
 						float alpha = get_particle_alpha();
-						set_color(vec4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), vec3(65504.0)), alpha * get_particle_occlusion()) * transmittance);
-						set_motion(vec4(in_motion, 1.0, 0.0) * transmittance);
-						set_additive(vec4(0.0));
-						set_modulate(vec4(1.0));
+						set_color(float4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), float3(65504.0)), alpha * get_particle_occlusion()) * transmittance);
+						set_motion(float4(in_motion, 1.0, 0.0) * transmittance);
+						set_additive(float4(0.0));
+						set_modulate(float4(1.0));
 					}
 				]],
 			},
@@ -1119,7 +1119,7 @@ function particles.BuildPostPasses()
 				Shader = post_source.GetPreExposureGLSL("particle_draw") .. coverage_glsl .. [[
 					void main() {
 						float alpha = get_particle_alpha();
-						set_color(vec4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), vec3(65504.0)), alpha * get_particle_occlusion()));
+						set_color(float4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), float3(65504.0)), alpha * get_particle_occlusion()));
 					}
 				]],
 			},

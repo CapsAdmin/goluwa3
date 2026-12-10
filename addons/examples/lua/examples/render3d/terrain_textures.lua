@@ -26,16 +26,16 @@ _G.terrain_textures_preview = Terrain.New{
 	Source = ShaderSource.New{
 		Header = noise.WORLD .. string.format("const float STRIP_WIDTH = %f;\n", STRIP_WIDTH),
 		HeightGLSL = [=[
-			float terrain_height(vec2 world) {
+			float terrain_height(float2 world) {
 				float hills = pn_fbm(world * 0.08, 3) * 2.5;
-				float mound = exp(-dot(world - vec2(0.0, -8.0), world - vec2(0.0, -8.0)) * 0.02) * 3.0;
+				float mound = exp(-dot(world - float2(0.0, -8.0), world - float2(0.0, -8.0)) * 0.02) * 3.0;
 				return hills + mound;
 			}
 		]=],
 		SplatGLSL = [=[
-			vec4 terrain_splat(vec2 world, float h, vec3 n) {
+			float4 terrain_splat(float2 world, float h, float3 n) {
 				float strip = (world.x + STRIP_WIDTH * 2.0) / STRIP_WIDTH;
-				vec4 w = vec4(0.0);
+				float4 w = float4(0.0);
 				w.x = 1.0 - smoothstep(0.75, 1.25, strip);
 				w.y = smoothstep(0.75, 1.25, strip) * (1.0 - smoothstep(1.75, 2.25, strip));
 				w.z = smoothstep(1.75, 2.25, strip) * (1.0 - smoothstep(2.75, 3.25, strip));

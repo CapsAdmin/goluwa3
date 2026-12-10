@@ -114,7 +114,7 @@ T.Test2DFrames("FrameRecorder rolling keeps the last frames and previous() sees 
 				{
 					name = "change",
 					format = "r16f",
-					glsl = [[vec4 preprocess(ivec2 pixel) { return abs(source(pixel) - previous(pixel)); }]],
+					glsl = [[float4 preprocess(int2 pixel) { return abs(source(pixel) - previous(pixel)); }]],
 				},
 			},
 		}

@@ -322,20 +322,17 @@ do
 		if type_name == "fragment" and code:find("pervertex in", 1, true) then
 			local params = {}
 			local copies = {}
-			code = code:gsub(
-				"layout%s*%(%s*location%s*=%s*(%d+)%s*%)%s*([%w%s]-)in%s+([%w_]+)%s+([%w_]+)%s*(%[?%d*%]?)%s*;",
-				function(location, qualifiers, input_type, name, array)
-					params[#params + 1] = "[vk::location(" .. location .. ")] " .. qualifiers .. input_type .. " " .. name .. "_param"
+			code = code:gsub("layout%s*%(%s*location%s*=%s*(%d+)%s*%)%s*([%w%s]-)in%s+([%w_]+)%s+([%w_]+)%s*(%[?%d*%]?)%s*;", function(location, qualifiers, input_type, name, array)
+				params[#params + 1] = "[vk::location(" .. location .. ")] " .. qualifiers .. input_type .. " " .. name .. "_param"
 
-					if qualifiers:find("pervertex", 1, true) then
-						copies[#copies + 1] = "\tfor (uint i = 0u; i < 3u; i++) " .. name .. "[i] = GetAttributeAtVertex(" .. name .. "_param, i);\n"
-					else
-						copies[#copies + 1] = "\t" .. name .. " = " .. name .. "_param;\n"
-					end
-
-					return "static " .. input_type .. " " .. name .. array .. ";"
+				if qualifiers:find("pervertex", 1, true) then
+					copies[#copies + 1] = "\tfor (uint i = 0u; i < 3u; i++) " .. name .. "[i] = GetAttributeAtVertex(" .. name .. "_param, i);\n"
+				else
+					copies[#copies + 1] = "\t" .. name .. " = " .. name .. "_param;\n"
 				end
-			)
+
+				return "static " .. input_type .. " " .. name .. array .. ";"
+			end)
 			code = code:gsub("void%s+main%s*%(%s*%)", "void fragment_main()", 1) .. "\nvoid main(" .. table.concat(params, ", ") .. ") {\n" .. table.concat(copies) .. "\tfragment_main();\n}\n"
 		end
 
@@ -482,10 +479,10 @@ do
 		if fullscreen then
 			config.Vertex = {
 				Shader = [[
-				layout(location = 0) out vec2 out_uv;
+				layout(location = 0) out float2 out_uv;
 				void main() {
-					vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-					gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+					float2 uv = float2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
+					gl_Position = float4(uv * 2.0 - 1.0, 0.0, 1.0);
 					out_uv = uv;
 				}
 			]],
@@ -495,7 +492,7 @@ do
 					config.Fragment.CustomDeclarations or
 					""
 				) .. [[
-			layout(location = 0) in vec2 in_uv;
+			layout(location = 0) in float2 in_uv;
 		]]
 		end
 
@@ -546,12 +543,12 @@ do
 					end
 
 					max_component = math.max(max_component, 1)
-					local scalar, vector = "float", "vec"
+					local scalar, vector = "float", "float"
 
 					if actual_format:ends_with("_uint") then
-						scalar, vector = "uint", "uvec"
+						scalar, vector = "uint", "uint"
 					elseif actual_format:ends_with("_sint") then
-						scalar, vector = "int", "ivec"
+						scalar, vector = "int", "int"
 					end
 
 					local output_type = max_component == 1 and scalar or vector .. max_component
@@ -583,9 +580,9 @@ do
 					local out_name = "out_" .. (i - 1)
 
 					if config.DualSourceBlend and i == 1 then
-						fragment_outputs = fragment_outputs .. "static vec4 out_0;\n"
+						fragment_outputs = fragment_outputs .. "static float4 out_0;\n"
 					else
-						fragment_outputs = fragment_outputs .. string.format("layout(location = %d) out vec4 %s;\n", i - 1, out_name)
+						fragment_outputs = fragment_outputs .. string.format("layout(location = %d) out float4 %s;\n", i - 1, out_name)
 					end
 
 					if i == 1 then
@@ -605,7 +602,7 @@ do
 		end
 
 		if config.DualSourceBlend then
-			fragment_outputs = fragment_outputs .. "static vec4 out_color_dual;\n"
+			fragment_outputs = fragment_outputs .. "static float4 out_color_dual;\n"
 		end
 
 		local constant_resolution = resolve_constant_placement(config, possible_stages)
@@ -946,25 +943,60 @@ do
 		local fragment_input = ""
 
 		for i, attr in ipairs(shader_inputs) do
-			vertex_input = vertex_input .. string.format("layout(location = %d) in %s in_%s;\n", i - 1, attr[2], attr[1])
+			vertex_input = vertex_input .. string.format(
+					"layout(location = %d) in %s in_%s;\n",
+					i - 1,
+					glsl_meta.slang_type(attr[2]),
+					attr[1]
+				)
 		end
 
 		for i, attr in ipairs(shader_outputs) do
-			vertex_output = vertex_output .. string.format("layout(location = %d) out %s out_%s;\n", i - 1, attr[2], attr[1])
-			tess_control_input = tess_control_input .. string.format("layout(location = %d) in %s in_%s[];\n", i - 1, attr[2], attr[1])
+			vertex_output = vertex_output .. string.format(
+					"layout(location = %d) out %s out_%s;\n",
+					i - 1,
+					glsl_meta.slang_type(attr[2]),
+					attr[1]
+				)
+			tess_control_input = tess_control_input .. string.format(
+					"layout(location = %d) in %s in_%s[];\n",
+					i - 1,
+					glsl_meta.slang_type(attr[2]),
+					attr[1]
+				)
 		end
 
 		for i, attr in ipairs(tess_control_outputs) do
-			tess_control_output = tess_control_output .. string.format("layout(location = %d) out %s out_%s[];\n", i - 1, attr[2], attr[1])
-			tess_eval_input = tess_eval_input .. string.format("layout(location = %d) in %s in_%s[];\n", i - 1, attr[2], attr[1])
+			tess_control_output = tess_control_output .. string.format(
+					"layout(location = %d) out %s out_%s[];\n",
+					i - 1,
+					glsl_meta.slang_type(attr[2]),
+					attr[1]
+				)
+			tess_eval_input = tess_eval_input .. string.format(
+					"layout(location = %d) in %s in_%s[];\n",
+					i - 1,
+					glsl_meta.slang_type(attr[2]),
+					attr[1]
+				)
 		end
 
 		for i, attr in ipairs(tess_eval_outputs) do
-			tess_eval_output = tess_eval_output .. string.format("layout(location = %d) out %s out_%s;\n", i - 1, attr[2], attr[1])
+			tess_eval_output = tess_eval_output .. string.format(
+					"layout(location = %d) out %s out_%s;\n",
+					i - 1,
+					glsl_meta.slang_type(attr[2]),
+					attr[1]
+				)
 		end
 
 		for i, attr in ipairs(final_fragment_inputs) do
-			fragment_input = fragment_input .. string.format("layout(location = %d) in %s in_%s;\n", i - 1, attr[2], attr[1])
+			fragment_input = fragment_input .. string.format(
+					"layout(location = %d) in %s in_%s;\n",
+					i - 1,
+					glsl_meta.slang_type(attr[2]),
+					attr[1]
+				)
 		end
 
 		if config.Vertex and not resolved_vertex_shader and config.Vertex.Passthrough then
@@ -979,8 +1011,8 @@ do
 				resolved_fragment_shader = resolved_fragment_shader:gsub("void%s+main%s*%(%s*%)", "void fragment_main()", 1) .. [=[
 
 				struct DualSourceOutput {
-					[vk::location(0)] vec4 color : SV_Target0;
-					[vk::location(0)] [vk::index(1)] vec4 dual : SV_Target1;
+					[vk::location(0)] float4 color : SV_Target0;
+					[vk::location(0)] [vk::index(1)] float4 dual : SV_Target1;
 				};
 
 				DualSourceOutput main() {

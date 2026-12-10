@@ -178,9 +178,9 @@ if os.getenv("MICRO_ROCKS") ~= "0" then
 		Roughness = 0.85,
 		Metallic = 0,
 		AlbedoTexture = Material.ResolveTexture([[
-			float n = fract(sin(dot(floor(uv * vec2(64.0, 32.0)), vec2(12.9898, 78.233))) * 43758.5453);
-			float veins = smoothstep(0.45, 0.5, abs(fract(uv.x * 7.0 + uv.y * 3.0) - 0.5));
-			return vec4(vec3(0.75 + 0.25 * n) * (1.0 - 0.35 * veins), 1.0);
+			float n = frac(sin(dot(floor(uv * float2(64.0, 32.0)), float2(12.9898, 78.233))) * 43758.5453);
+			float veins = smoothstep(0.45, 0.5, abs(frac(uv.x * 7.0 + uv.y * 3.0) - 0.5));
+			return float4(float3(0.75 + 0.25 * n) * (1.0 - 0.35 * veins), 1.0);
 		]]),
 	}
 	local seed = 1
@@ -223,13 +223,13 @@ if os.getenv("MICRO_GROUND") ~= "0" then
 			Roughness = 0.9,
 			Metallic = 0,
 			AlbedoTexture = Material.ResolveTexture([[
-				float n = fract(sin(dot(floor(uv * 16.0), vec2(12.9898, 78.233))) * 43758.5453);
-				return vec4(vec3(0.8 + 0.2 * n), 1.0);
+				float n = frac(sin(dot(floor(uv * 16.0), float2(12.9898, 78.233))) * 43758.5453);
+				return float4(float3(0.8 + 0.2 * n), 1.0);
 			]]),
 			HeightTexture = Material.ResolveTexture([[
-				vec2 p = uv * 6.2831853;
+				float2 p = uv * 6.2831853;
 				float h = 0.5 + 0.25 * sin(p.x * 1.3) * sin(p.y * 1.1) + 0.15 * sin(p.x * 4.7 + p.y * 3.1) + 0.1 * sin(p.x * 13.0) * sin(p.y * 11.0);
-				return vec4(clamp(h, 0.0, 1.0));
+				return float4(clamp(h, 0.0, 1.0));
 			]]),
 			HeightScale = 0.05,
 			HeightTessellate = true,

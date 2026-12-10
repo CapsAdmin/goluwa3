@@ -21,7 +21,7 @@ local function create_compute_pipeline()
 		},
 		Shader = [[
 			void main() {
-				imageStore(out_color, ivec2(gl_GlobalInvocationID.xy), vec4(1.0));
+				imageStore(out_color, int2(gl_GlobalInvocationID.xy), float4(1.0));
 			}
 		]],
 	}

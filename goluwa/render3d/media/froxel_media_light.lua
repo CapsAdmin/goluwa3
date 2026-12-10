@@ -105,109 +105,109 @@ function froxel_media_light.GetGLSL(block)
 		(
 			[[
 		// the two atlas points around a world point and the weight between them, false outside the grid
-		bool froxel_media_light_coords(vec3 world_pos, out vec2 uv0, out vec2 uv1, out float t) {
-			vec4 clip = @B.projection * @B.view * vec4(world_pos, 1.0);
+		bool froxel_media_light_coords(float3 world_pos, out float2 uv0, out float2 uv1, out float t) {
+			float4 clip = @B.projection * @B.view * float4(world_pos, 1.0);
 
 			if (!(clip.w > 0.0)) return false;
 
-			vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+			float2 uv = clip.xy / clip.w * 0.5 + 0.5;
 
-			if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return false;
+			if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) return false;
 
 			float slices = @B.params.z;
 			float s = slices * log(1.0 + clip.w / @B.params.x) / log(1.0 + @B.params.y / @B.params.x) - 0.5;
 
 			if (s < -0.5 || s > slices - 0.5) return false;
 
-			vec2 cell_size = @B.grid.xy;
-			vec2 cell = clamp(uv * cell_size, vec2(0.5), cell_size - 0.5);
+			float2 cell_size = @B.grid.xy;
+			float2 cell = clamp(uv * cell_size, float2(0.5), cell_size - 0.5);
 			float z0 = clamp(floor(s), 0.0, slices - 1.0);
 			float z1 = min(z0 + 1.0, slices - 1.0);
-			uv0 = (vec2(mod(z0, @B.params.w), floor(z0 / @B.params.w)) * cell_size + cell) / @B.grid.zw;
-			uv1 = (vec2(mod(z1, @B.params.w), floor(z1 / @B.params.w)) * cell_size + cell) / @B.grid.zw;
+			uv0 = (float2(mod(z0, @B.params.w), floor(z0 / @B.params.w)) * cell_size + cell) / @B.grid.zw;
+			uv1 = (float2(mod(z1, @B.params.w), floor(z1 / @B.params.w)) * cell_size + cell) / @B.grid.zw;
 			t = clamp(s - z0, 0.0, 1.0);
 			return true;
 		}
 
 		// how much of the local lights' light gets here past the scene, -1 outside the grid or behind a surface, where the caller falls back to its own visibility
-		float froxel_light_visibility(vec3 world_pos) {
-			vec2 uv0;
-			vec2 uv1;
+		float froxel_light_visibility(float3 world_pos) {
+			float2 uv0;
+			float2 uv1;
 			float t;
 
 			if (@B.visibility_tex < 0 || !froxel_media_light_coords(world_pos, uv0, uv1, t)) return -1.0;
 
-			vec2 v = mix(textureLod(TEXTURE(@B.visibility_tex), uv0, 0.0).rg, textureLod(TEXTURE(@B.visibility_tex), uv1, 0.0).rg, t);
+			float2 v = lerp(textureLod(TEXTURE(@B.visibility_tex), uv0, 0.0).rg, textureLod(TEXTURE(@B.visibility_tex), uv1, 0.0).rg, t);
 			return v.y > 0.5 ? v.x / v.y : -1.0;
 		}
 
 		// light that scattered more than once arriving here, from the world space volume around the camera, and where it comes from summed by its luminance (its length over the light's luminance is how one sided it is); nothing outside it or when it is not spread
-		vec3 froxel_multiple_scattering(vec3 world_pos, out vec3 toward) {
-			toward = vec3(0.0);
+		float3 froxel_multiple_scattering(float3 world_pos, out float3 toward) {
+			toward = float3(0.0);
 
-			if (@B.spread_tex < 0) return vec3(0.0);
+			if (@B.spread_tex < 0) return float3(0.0);
 
 			float n = float(@B.spread_size);
-			vec3 c = (world_pos - @B.spread_grid.xyz) / @B.spread_grid.w;
+			float3 c = (world_pos - @B.spread_grid.xyz) / @B.spread_grid.w;
 
-			if (any(lessThan(c, vec3(0.0))) || any(greaterThan(c, vec3(n)))) return vec3(0.0);
+			if (any((c < float3(0.0))) || any((c > float3(n)))) return float3(0.0);
 
-			c = clamp(c, vec3(0.5), vec3(n - 0.5));
+			c = clamp(c, float3(0.5), float3(n - 0.5));
 			float z0 = floor(c.z - 0.5);
 			float z1 = min(z0 + 1.0, n - 1.0);
-			vec2 size = vec2(n * n, n);
-			vec2 uv0 = vec2(z0 * n + c.x, c.y) / size;
-			vec2 uv1 = vec2(z1 * n + c.x, c.y) / size;
+			float2 size = float2(n * n, n);
+			float2 uv0 = float2(z0 * n + c.x, c.y) / size;
+			float2 uv1 = float2(z1 * n + c.x, c.y) / size;
 			float t = clamp(c.z - 0.5 - z0, 0.0, 1.0);
 			// stored times how open each cell is (outside the scene's surfaces), its alpha
-			vec4 field = mix(textureLod(TEXTURE(@B.spread_tex), uv0, 0.0), textureLod(TEXTURE(@B.spread_tex), uv1, 0.0), t);
+			float4 field = lerp(textureLod(TEXTURE(@B.spread_tex), uv0, 0.0), textureLod(TEXTURE(@B.spread_tex), uv1, 0.0), t);
 
-			if (!(field.a > 1e-3)) return vec3(0.0);
+			if (!(field.a > 1e-3)) return float3(0.0);
 
-			toward = mix(textureLod(TEXTURE(@B.spread_toward_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.spread_toward_tex), uv1, 0.0).xyz, t) / field.a;
+			toward = lerp(textureLod(TEXTURE(@B.spread_toward_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.spread_toward_tex), uv1, 0.0).xyz, t) / field.a;
 			return field.rgb / field.a;
 		}
 
 		// the light that scattered more than once that a medium with the Henyey-Greenstein phase g scatters into direction out, per unit of its scattering: the light's own spread of directions taken as a Henyey-Greenstein lobe as one sided as it is, and the two lobes combined by multiplying their g
-		vec3 froxel_multiple_scattering(vec3 world_pos, vec3 out_dir, float g) {
-			vec3 toward;
-			vec3 light = froxel_multiple_scattering(world_pos, toward);
+		float3 froxel_multiple_scattering(float3 world_pos, float3 out_dir, float g) {
+			float3 toward;
+			float3 light = froxel_multiple_scattering(world_pos, toward);
 			float length_toward = length(toward);
 
 			if (length_toward <= 0.0) return light / (4.0 * PI);
 
-			float one_sided = clamp(length_toward / max(dot(light, vec3(0.2126, 0.7152, 0.0722)), 1e-30), 0.0, 1.0);
+			float one_sided = clamp(length_toward / max(dot(light, float3(0.2126, 0.7152, 0.0722)), 1e-30), 0.0, 1.0);
 			return light * phase_henyey_greenstein(dot(out_dir, -toward / length_toward), g * one_sided);
 		}
 
 		// the emitters' light arriving here before any medium scatters it, and with local lights the local lights' light too (shadowed by the scene), the mean direction toward all of it, and how much it comes from that direction (1) rather than from all around (0)
-		vec3 froxel_incident_light(vec3 world_pos, bool local_lights, out vec3 direction, out float alignment) {
-			direction = vec3(0.0, 1.0, 0.0);
+		float3 froxel_incident_light(float3 world_pos, bool local_lights, out float3 direction, out float alignment) {
+			direction = float3(0.0, 1.0, 0.0);
 			alignment = 0.0;
-			vec2 uv0;
-			vec2 uv1;
+			float2 uv0;
+			float2 uv1;
 			float t;
 
-			if (@B.incident_tex < 0 || !froxel_media_light_coords(world_pos, uv0, uv1, t)) return vec3(0.0);
+			if (@B.incident_tex < 0 || !froxel_media_light_coords(world_pos, uv0, uv1, t)) return float3(0.0);
 
-			float valid = mix(textureLod(TEXTURE(@B.visibility_tex), uv0, 0.0).g, textureLod(TEXTURE(@B.visibility_tex), uv1, 0.0).g, t);
+			float valid = lerp(textureLod(TEXTURE(@B.visibility_tex), uv0, 0.0).g, textureLod(TEXTURE(@B.visibility_tex), uv1, 0.0).g, t);
 
-			if (!(valid > 0.5)) return vec3(0.0);
+			if (!(valid > 0.5)) return float3(0.0);
 
-			vec3 light = mix(textureLod(TEXTURE(@B.incident_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.incident_tex), uv1, 0.0).rgb, t) / valid;
+			float3 light = lerp(textureLod(TEXTURE(@B.incident_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.incident_tex), uv1, 0.0).rgb, t) / valid;
 
-			vec3 summed = mix(textureLod(TEXTURE(@B.direction_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.direction_tex), uv1, 0.0).xyz, t) / valid;
+			float3 summed = lerp(textureLod(TEXTURE(@B.direction_tex), uv0, 0.0).xyz, textureLod(TEXTURE(@B.direction_tex), uv1, 0.0).xyz, t) / valid;
 
 			if (local_lights) {
-				vec3 spread_toward;
-				light += mix(textureLod(TEXTURE(@B.local_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.local_tex), uv1, 0.0).rgb, t) / valid + froxel_multiple_scattering(world_pos, spread_toward);
+				float3 spread_toward;
+				light += lerp(textureLod(TEXTURE(@B.local_tex), uv0, 0.0).rgb, textureLod(TEXTURE(@B.local_tex), uv1, 0.0).rgb, t) / valid + froxel_multiple_scattering(world_pos, spread_toward);
 				summed += spread_toward;
 			}
 			float length_summed = length(summed);
 
 			if (length_summed > 0.0) {
 				direction = summed / length_summed;
-				alignment = clamp(length_summed / max(dot(light, vec3(0.2126, 0.7152, 0.0722)), 1e-30), 0.0, 1.0);
+				alignment = clamp(length_summed / max(dot(light, float3(0.2126, 0.7152, 0.0722)), 1e-30), 0.0, 1.0);
 			}
 
 			return light;

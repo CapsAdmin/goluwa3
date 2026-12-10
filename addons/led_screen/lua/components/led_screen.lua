@@ -54,27 +54,27 @@ local EXPAND_DECLARATIONS = [[
 		int mode;
 		int source_srgb;
 		int mask;
-		vec3 mono;
+		float3 mono;
 		float scale;
 	};
 [vk::push_constant] ConstantBuffer<LedConstants> led;
 ]]
 local EXPAND_GLSL = (
 	[[
-	vec3 srgb_encode(vec3 c) {
+	float3 srgb_encode(float3 c) {
 		c = clamp(c, 0.0, 1.0);
-		return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+		return lerp(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 	}
 
-	vec3 srgb_decode(vec3 c) {
-		return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+	float3 srgb_decode(float3 c) {
+		return lerp(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4)), step(0.04045, c));
 	}
 
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
-		ivec2 pixel = ivec2(SHADE_PIXEL);
-		ivec2 cell = pixel / led.dots;
-		ivec2 source_cell = ivec2(cell.x, led.rows - 1 - cell.y);
-		vec3 drive = texelFetch(TEXTURE(led.source), source_cell, 0).rgb;
+	float4 shade(float2 uv, float3 _cube_dir) {
+		int2 pixel = int2(SHADE_PIXEL);
+		int2 cell = pixel / led.dots;
+		int2 source_cell = int2(cell.x, led.rows - 1 - cell.y);
+		float3 drive = texelFetch(TEXTURE(led.source), source_cell, 0).rgb;
 
 		if (led.source_srgb != 0) drive = srgb_encode(drive);
 
@@ -86,9 +86,9 @@ local EXPAND_GLSL = (
 			drive = floor(clamp(drive, 0.0, 1.0) * float(led.levels) + 0.5) / float(led.levels);
 		}
 
-		vec2 p = (vec2(pixel - cell * led.dots) + 0.5) / float(led.dots) - 0.5;
+		float2 p = (float2(pixel - cell * led.dots) + 0.5) / float(led.dots) - 0.5;
 		float mask = clamp((%.3f - length(p)) * float(led.dots) + 0.5, 0.0, 1.0);
-		return vec4(srgb_decode(drive) * mask * texelFetch(TEXTURE(led.mask), source_cell, 0).r * led.scale, 1.0);
+		return float4(srgb_decode(drive) * mask * texelFetch(TEXTURE(led.mask), source_cell, 0).r * led.scale, 1.0);
 	}
 ]]
 ):format(LED_RADIUS)
@@ -103,26 +103,26 @@ local FACE_DECLARATIONS = [[
 [vk::push_constant] ConstantBuffer<LedFaceConstants> face;
 ]]
 local FACE_GLSL = [[
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
-		ivec2 pixel = ivec2(SHADE_PIXEL);
-		ivec2 cell = pixel / face.dots;
+	float4 shade(float2 uv, float3 _cube_dir) {
+		int2 pixel = int2(SHADE_PIXEL);
+		int2 cell = pixel / face.dots;
 
-		if (texelFetch(TEXTURE(face.mask), ivec2(cell.x, face.rows - 1 - cell.y), 0).r < 0.5) return vec4(vec3(0.02), 1.0);
+		if (texelFetch(TEXTURE(face.mask), int2(cell.x, face.rows - 1 - cell.y), 0).r < 0.5) return float4(float3(0.02), 1.0);
 
-		vec2 p = (vec2(pixel - cell * face.dots) + 0.5) / float(face.dots) - 0.5;
+		float2 p = (float2(pixel - cell * face.dots) + 0.5) / float(face.dots) - 0.5;
 		float texel = 1.0 / float(face.dots);
-		vec2 q = abs(p) - vec2(0.3);
+		float2 q = abs(p) - float2(0.3);
 		float package = clamp((0.06 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0))) / texel + 0.5, 0.0, 1.0);
 		float lens = clamp((0.27 - length(p)) / texel + 0.5, 0.0, 1.0);
-		vec3 color = mix(vec3(0.02), vec3(0.045), package);
-		color = mix(color, vec3(0.16, 0.16, 0.15), lens);
-		ivec2 module_cell = cell % ivec2(face.module_columns, face.module_rows);
-		vec2 seam = vec2(
+		float3 color = lerp(float3(0.02), float3(0.045), package);
+		color = lerp(color, float3(0.16, 0.16, 0.15), lens);
+		int2 module_cell = cell % int2(face.module_columns, face.module_rows);
+		float2 seam = float2(
 			module_cell.x == 0 ? p.x + 0.5 : module_cell.x == face.module_columns - 1 ? 0.5 - p.x : 1.0,
 			module_cell.y == 0 ? p.y + 0.5 : module_cell.y == face.module_rows - 1 ? 0.5 - p.y : 1.0
 		);
-		color *= mix(0.3, 1.0, step(0.04, min(seam.x, seam.y)));
-		return vec4(color, 1.0);
+		color *= lerp(0.3, 1.0, step(0.04, min(seam.x, seam.y)));
+		return float4(color, 1.0);
 	}
 ]]
 

@@ -216,34 +216,34 @@ local function make_textures()
 
 	local pinstripe = pat{
 		glsl = [[
-		float s = step(0.5, fract((uv.x + uv.y) * 4.0));
-		return vec4(vec3(mix(0.84, 1.0, s)), 1.0);
+		float s = step(0.5, frac((uv.x + uv.y) * 4.0));
+		return float4(float3(lerp(0.84, 1.0, s)), 1.0);
 	]],
 	}
 	local dots = pat{
 		glsl = [[
-		float d = length(fract(uv * 4.0) - 0.5);
+		float d = length(frac(uv * 4.0) - 0.5);
 		float s = step(d, 0.16);
-		return vec4(vec3(mix(0.8, 1.0, s)), 1.0);
+		return float4(float3(lerp(0.8, 1.0, s)), 1.0);
 	]],
 	}
 	local check = pat{
 		glsl = [[
 		float s = mod(floor(uv.x * 8.0) + floor(uv.y * 8.0), 2.0);
-		return vec4(vec3(mix(0.88, 1.0, s)), 1.0);
+		return float4(float3(lerp(0.88, 1.0, s)), 1.0);
 	]],
 	}
 	local stripes = pat{
 		glsl = [[
-		float s = step(0.5, fract((uv.x + uv.y) * 2.0));
-		return vec4(vec3(mix(0.68, 1.0, s)), 1.0);
+		float s = step(0.5, frac((uv.x + uv.y) * 2.0));
+		return float4(float3(lerp(0.68, 1.0, s)), 1.0);
 	]],
 	}
 	local zigzag = pat{
 		glsl = [[
-		float v = fract(uv.y * 2.0 + abs(fract(uv.x * 2.0) - 0.5));
+		float v = frac(uv.y * 2.0 + abs(frac(uv.x * 2.0) - 0.5));
 		float s = step(0.5, v);
-		return vec4(vec3(mix(0.78, 1.0, s)), 1.0);
+		return float4(float3(lerp(0.78, 1.0, s)), 1.0);
 	]],
 	}
 	local brushed = pat{
@@ -251,26 +251,26 @@ local function make_textures()
 		h = 16,
 		glsl = [[
 		float row = floor(uv.y * 16.0);
-		float n = fract(sin(row * 1.1781 * 3.0) * 43758.5453);
+		float n = frac(sin(row * 1.1781 * 3.0) * 43758.5453);
 		float fine = 0.85 + 0.15 * sin(uv.x * 90.0 + n * 6.28);
-		return vec4(vec3(mix(0.78, 1.0, n) * fine), 1.0);
+		return float4(float3(lerp(0.78, 1.0, n) * fine), 1.0);
 	]],
 	}
 	local scanlines = pat{
 		w = 8,
 		h = 4,
 		glsl = [[
-		float s = step(0.5, fract(uv.y * 2.0));
-		return vec4(vec3(mix(0.75, 1.0, s)), 1.0);
+		float s = step(0.5, frac(uv.y * 2.0));
+		return float4(float3(lerp(0.75, 1.0, s)), 1.0);
 	]],
 	}
 	local grid = pat{
 		w = 32,
 		h = 32,
 		glsl = [[
-		vec2 f = fract(uv * 2.0);
+		float2 f = frac(uv * 2.0);
 		float g = min(f.x, f.y) < 0.05 ? 1.0 : 0.0;
-		return vec4(vec3(mix(1.0, 0.86, g)), 1.0);
+		return float4(float3(lerp(1.0, 0.86, g)), 1.0);
 	]],
 	}
 	local starfield = Texture.New{
@@ -284,21 +284,21 @@ local function make_textures()
 		},
 	}
 	starfield:Shade([[
-		vec2 p = uv * vec2(24.0, 13.5);
-		vec2 cell = floor(p);
-		vec2 f = fract(p) - 0.5;
-		float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-		float h2 = fract(h * 731.7);
-		vec2 sp = (vec2(fract(h * 12.3), fract(h * 45.7)) - 0.5) * 0.85;
+		float2 p = uv * float2(24.0, 13.5);
+		float2 cell = floor(p);
+		float2 f = frac(p) - 0.5;
+		float h = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
+		float h2 = frac(h * 731.7);
+		float2 sp = (float2(frac(h * 12.3), frac(h * 45.7)) - 0.5) * 0.85;
 		float d = length(f - sp);
 		float star = smoothstep(0.06, 0.0, d) * step(0.5, h);
 		float big = smoothstep(0.16, 0.0, d) * step(0.9, h) * 0.4;
-		vec3 hot = h2 > 0.8 ? vec3(1.0, 0.3, 0.85) : (h2 > 0.6 ? vec3(0.3, 0.9, 1.0) : vec3(0.85, 0.9, 1.0));
-		vec3 bg = mix(vec3(0.035, 0.025, 0.14), vec3(0.10, 0.04, 0.26), uv.y);
+		float3 hot = h2 > 0.8 ? float3(1.0, 0.3, 0.85) : (h2 > 0.6 ? float3(0.3, 0.9, 1.0) : float3(0.85, 0.9, 1.0));
+		float3 bg = lerp(float3(0.035, 0.025, 0.14), float3(0.10, 0.04, 0.26), uv.y);
 		float neb = 0.5 + 0.5 * sin(uv.x * 8.2 + 1.3) * sin(uv.y * 5.1 + 0.4);
-		bg += vec3(0.06, 0.02, 0.12) * neb * 0.6;
-		vec3 col = bg + hot * star * (0.5 + 0.5 * h2) + vec3(0.6, 0.7, 1.0) * big;
-		return vec4(col, 1.0);
+		bg += float3(0.06, 0.02, 0.12) * neb * 0.6;
+		float3 col = bg + hot * star * (0.5 + 0.5 * h2) + float3(0.6, 0.7, 1.0) * big;
+		return float4(col, 1.0);
 	]])
 	local ball = Texture.New{
 		width = 256,
@@ -311,21 +311,21 @@ local function make_textures()
 		},
 	}
 	ball:Shade([[
-		vec2 c = uv - 0.5;
+		float2 c = uv - 0.5;
 		float r = length(c) * 2.0;
-		if (r > 1.0) return vec4(0.0);
-		vec3 n = normalize(vec3(c, sqrt(max(1.0 - r * r, 0.0))));
+		if (r > 1.0) return float4(0.0);
+		float3 n = normalize(float3(c, sqrt(max(1.0 - r * r, 0.0))));
 		float lat = asin(clamp(n.y, -1.0, 1.0));
-		float lon = atan(n.x, n.z);
-		vec2 sc = vec2(lon * 1.0, lat * 1.0);
+		float lon = atan2(n.x, n.z);
+		float2 sc = float2(lon * 1.0, lat * 1.0);
 		float checker = mod(floor(sc.x) + floor(sc.y), 2.0);
-		vec3 base = mix(vec3(0.96, 0.96, 0.96), vec3(0.88, 0.13, 0.15), checker);
-		vec3 light_dir = normalize(vec3(-0.45, -0.6, 0.66));
+		float3 base = lerp(float3(0.96, 0.96, 0.96), float3(0.88, 0.13, 0.15), checker);
+		float3 light_dir = normalize(float3(-0.45, -0.6, 0.66));
 		float diff = max(dot(n, light_dir), 0.0);
-		float spec = pow(max(dot(normalize(n + light_dir), vec3(0.0, 0.0, 1.0)), 0.0), 28.0);
-		vec3 col = base * (0.42 + 0.58 * diff) + vec3(spec) * 0.55;
+		float spec = pow(max(dot(normalize(n + light_dir), float3(0.0, 0.0, 1.0)), 0.0), 28.0);
+		float3 col = base * (0.42 + 0.58 * diff) + float3(spec) * 0.55;
 		float aa = smoothstep(1.0, 0.96, r);
-		return vec4(col, aa);
+		return float4(col, aa);
 	]])
 
 	local function vgrad(stops)

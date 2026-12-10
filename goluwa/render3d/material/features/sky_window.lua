@@ -15,8 +15,8 @@ return {
 	},
 	surface_finish = [[
 		if (s.sky_window > 0.0) {
-			vec3 sky = sample_environment_specular(lighting_data.env_tex, -s.V, -s.V, s.perceptual_roughness);
-			s.emissive = mix(s.emissive, s.emissive / EMISSIVE_REFERENCE_LUMINANCE * sky, s.sky_window);
+			float3 sky = sample_environment_specular(lighting_data.env_tex, -s.V, -s.V, s.perceptual_roughness);
+			s.emissive = lerp(s.emissive, s.emissive / EMISSIVE_REFERENCE_LUMINANCE * sky, s.sky_window);
 		}
 	]],
 }

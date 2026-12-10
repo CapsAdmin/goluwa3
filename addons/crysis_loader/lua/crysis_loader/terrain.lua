@@ -61,24 +61,24 @@ do
 	local ATLAS_NODE_GLSL = [[
 		static const float DIFFUSE_SCALE = ]] .. string.format("%.4f", mtl_material.DIFFUSE_SCALE) .. [[;
 		static const float ALBEDO_SCALE = ]] .. string.format("%.4f", mtl_material.ALBEDO_SCALE) .. [[;
-		vec2 cell = uv * float(atlas_node.span) - vec2(atlas_node.x, atlas_node.y);
+		float2 cell = uv * float(atlas_node.span) - float2(atlas_node.x, atlas_node.y);
 
-		if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, vec2(1.0)))) SHADE_SKIP;
+		if (any((cell < float2(0.0))) || any((cell >= float2(1.0)))) SHADE_SKIP;
 
-		vec4 texel = texture(TEXTURE(atlas_node.source), cell);
+		float4 texel = texture(TEXTURE(atlas_node.source), cell);
 		float red = (texel.r + 0.001012) * (31.0 / 30.0);
-		vec3 color = vec3(red, texel.g, 1.0 - red - texel.g) * 3.0 * texel.b;
+		float3 color = float3(red, texel.g, 1.0 - red - texel.g) * 3.0 * texel.b;
 		color = clamp(color * DIFFUSE_SCALE, 0.0, 1.0) * ALBEDO_SCALE;
-		return vec4(color, 1.0);
+		return float4(color, 1.0);
 	]]
 	local ATLAS_NODE_PLAIN_GLSL = [[
 		static const float ALBEDO_SCALE = ]] .. string.format("%.4f", mtl_material.ALBEDO_SCALE) .. [[;
-		vec2 cell = uv * float(atlas_node.span) - vec2(atlas_node.x, atlas_node.y);
+		float2 cell = uv * float(atlas_node.span) - float2(atlas_node.x, atlas_node.y);
 
-		if (any(lessThan(cell, vec2(0.0))) || any(greaterThanEqual(cell, vec2(1.0)))) SHADE_SKIP;
+		if (any((cell < float2(0.0))) || any((cell >= float2(1.0)))) SHADE_SKIP;
 
-		vec4 texel = texture(TEXTURE(atlas_node.source), cell);
-		return vec4(texel.rgb * ALBEDO_SCALE, 1.0);
+		float4 texel = texture(TEXTURE(atlas_node.source), cell);
+		return float4(texel.rgb * ALBEDO_SCALE, 1.0);
 	]]
 	local LINEAR_CLAMP = {
 		min_filter = "linear",

@@ -1,4 +1,5 @@
 local ffi = require("ffi")
+local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local render = import("goluwa/render/render.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
@@ -222,7 +223,7 @@ do
 	local ANIMATE_ARGS_OFFSET = ARGS_OFFSET + BINS * 12
 	local JOBS_HEADER = string.format(
 		[[
-		struct VisibilityJobs_t { uint counts[%d]; uint cursors[%d]; uint totals[%d]; uint bases[%d]; uint args[%d]; uint animate[4]; uvec2 jobs[]; }; typealias VisibilityJobs = Ptr<VisibilityJobs_t>;
+		struct VisibilityJobs_t { uint counts[%d]; uint cursors[%d]; uint totals[%d]; uint bases[%d]; uint args[%d]; uint animate[4]; uint2 jobs[]; }; typealias VisibilityJobs = Ptr<VisibilityJobs_t>;
 	]],
 		BINS * MATERIAL_BINS,
 		BINS * MATERIAL_BINS,
@@ -239,12 +240,12 @@ do
 			struct VisibilityContexts_t { VisibilityContext c[]; }; typealias VisibilityContexts = Ptr<VisibilityContexts_t>;
 			struct VisibilityOffsets_t { uint v[]; }; typealias VisibilityOffsets = Ptr<VisibilityOffsets_t>;
 
-			uvec4 visibility_job_id(uvec2 job) {
-				uint first = uint(findLSB(job.y));
-				return imageLoad(visibility_ids, ivec2(job.x & 0xFFFFu, job.x >> 16u) * 2 + ivec2(first & 1u, first >> 1u));
+			uint4 visibility_job_id(uint2 job) {
+				uint first = uint(firstbitlow(job.y));
+				return imageLoad(visibility_ids, int2(job.x & 0xFFFFu, job.x >> 16u) * 2 + int2(first & 1u, first >> 1u));
 			}
 
-			void visibility_prepare(uvec4 id, uint vertex) {
+			void visibility_prepare(uint4 id, uint vertex) {
 				VisibilityContext context = VisibilityContexts(compute.contexts).c[(id.x & 1023u) - 1u];
 				gbuffer_draw.batches = context.batches;
 				gbuffer_draw.instances = context.instances;
@@ -311,16 +312,22 @@ do
 			static int visibility_vertex_index;
 			static int visibility_instance_index;
 			static int visibility_draw_id;
-			static vec4 visibility_clip;
-			static vec3 visibility_offset;
-			static vec3 visibility_previous_offset;
+			static float4 visibility_clip;
+			static float3 visibility_offset;
+			static float3 visibility_previous_offset;
 			]],
 		}
 
 		for _, output in ipairs(vertex.Outputs) do
 			table.insert(
 				lines,
-				string.format("static %s out_%s;\nstatic %s in_%s;", output[2], output[1], output[2], output[1])
+				string.format(
+					"static %s out_%s;\nstatic %s in_%s;",
+					glsl_meta.slang_type(output[2]),
+					output[1],
+					glsl_meta.slang_type(output[2]),
+					output[1]
+				)
 			)
 		end
 
@@ -348,7 +355,7 @@ do
 		)
 		local lines = {
 			-- slang's glsl texture() samples the top mip in a compute shader even with quad derivatives, Sample takes the implicit level
-			"vec4 visibility_texture(Sampler2D s, vec2 uv) { return s.Sample(uv); }\nvec4 visibility_texture(Sampler2D s, vec2 uv, float bias) { return s.SampleBias(uv, bias); }\n#define texture visibility_texture",
+			"float4 visibility_texture(Sampler2D s, float2 uv) { return s.Sample(uv); }\nfloat4 visibility_texture(Sampler2D s, float2 uv, float bias) { return s.SampleBias(uv, bias); }\n#define texture visibility_texture",
 			build_vertex_glsl(
 				vertex,
 				animated and
@@ -356,15 +363,15 @@ do
 					"#define VERTEX_ANIMATION_STATIC",
 				kind
 			),
-			"static vec4 visibility_frag_coord;\nstatic bool visibility_front_facing;\n#define PBR_BACK_FACE visibility_front_facing",
+			"static float4 visibility_frag_coord;\nstatic bool visibility_front_facing;\n#define PBR_BACK_FACE visibility_front_facing",
 		}
-		local vertex_fields = {"vec4 clip;"}
+		local vertex_fields = {"float4 clip;"}
 		local store = {"\t\t\tv.clip = visibility_clip;"}
 		local interpolate = {}
 
 		for _, output in ipairs(vertex.Outputs) do
 			local name, type = output[1], output[2]
-			table.insert(vertex_fields, string.format("%s %s;", type, name))
+			table.insert(vertex_fields, string.format("%s %s;", glsl_meta.slang_type(type), name))
 			table.insert(store, string.format("\t\t\tv.%s = out_%s;", name, name))
 			table.insert(
 				interpolate,
@@ -385,7 +392,7 @@ do
 		local stores = {}
 
 		for i, target in ipairs(gbuffer_layout.targets) do
-			table.insert(lines, string.format("static vec4 out_%d = vec4(0.0);", i - 1))
+			table.insert(lines, string.format("static float4 out_%d = float4(0.0);", i - 1))
 
 			for _, channel in ipairs(target.channels) do
 				local name, swizzle = channel[1], channel[2]
@@ -394,7 +401,7 @@ do
 					string.format(
 						"void set_%s(%s val) { out_%d.%s = val; }",
 						name,
-						#swizzle == 1 and "float" or "vec" .. #swizzle,
+						#swizzle == 1 and "float" or "float" .. #swizzle,
 						i - 1,
 						swizzle
 					)
@@ -407,7 +414,7 @@ do
 			)
 		end
 
-		table.insert(lines, "void set_visibility(uvec4 val) {}")
+		table.insert(lines, "void set_visibility(uint4 val) {}")
 		table.insert(
 			lines,
 			"#undef model\n#undef terrain_model\n" .. strip_locations(fragment_declarations)
@@ -443,7 +450,7 @@ do
 				lines,
 				string.format(
 					[[
-			float visibility_cross(vec2 a, vec2 b) {
+			float visibility_cross(float2 a, float2 b) {
 				return a.x * b.y - a.y * b.x;
 			}
 
@@ -456,21 +463,21 @@ do
 
 				if (job_index >= jobs.totals[compute.bin]) return;
 
-				uvec2 job = jobs.jobs[jobs.bases[compute.bin] + job_index];
-				ivec2 pixel = ivec2(job.x & 0xFFFFu, job.x >> 16u) * 2 + ivec2(lane & 1u, lane >> 1u);
-				uvec4 id = ((job.y >> lane) & 1u) != 0u ? imageLoad(visibility_ids, pixel) : visibility_job_id(job);
+				uint2 job = jobs.jobs[jobs.bases[compute.bin] + job_index];
+				int2 pixel = int2(job.x & 0xFFFFu, job.x >> 16u) * 2 + int2(lane & 1u, lane >> 1u);
+				uint4 id = ((job.y >> lane) & 1u) != 0u ? imageLoad(visibility_ids, pixel) : visibility_job_id(job);
 				VisibilityVertex v0;
 				VisibilityVertex v1;
 				VisibilityVertex v2;
 %s
-				vec2 ndc = (vec2(pixel) + 0.5) / gbuffer_data.render_size.xy * 2.0 - 1.0;
-				vec2 a0 = v0.clip.xy - ndc * v0.clip.w;
-				vec2 a1 = v1.clip.xy - ndc * v1.clip.w;
-				vec2 a2 = v2.clip.xy - ndc * v2.clip.w;
-				vec3 b = vec3(visibility_cross(a1, a2), visibility_cross(a2, a0), visibility_cross(a0, a1));
+				float2 ndc = (float2(pixel) + 0.5) / gbuffer_data.render_size.xy * 2.0 - 1.0;
+				float2 a0 = v0.clip.xy - ndc * v0.clip.w;
+				float2 a1 = v1.clip.xy - ndc * v1.clip.w;
+				float2 a2 = v2.clip.xy - ndc * v2.clip.w;
+				float3 b = float3(visibility_cross(a1, a2), visibility_cross(a2, a0), visibility_cross(a0, a1));
 				b /= b.x + b.y + b.z;
 %s
-				visibility_frag_coord = vec4(vec2(pixel) + 0.5, 0.0, 1.0);
+				visibility_frag_coord = float4(float2(pixel) + 0.5, 0.0, 1.0);
 				visibility_front_facing = dot(v0.clip.xyw, cross(v1.clip.xyw, v2.clip.xyw)) %s 0.0;
 				]] .. (
 							kinds[kind].before_fragment or
@@ -499,7 +506,7 @@ do
 				[[
 			groupshared VisibilityVertex visibility_vertices[%d];
 
-			float visibility_cross(vec2 a, vec2 b) {
+			float visibility_cross(float2 a, float2 b) {
 				return a.x * b.y - a.y * b.x;
 			}
 
@@ -511,8 +518,8 @@ do
 				VisibilityJobs jobs = VisibilityJobs(compute.jobs);
 				bool job_active = job_index < jobs.totals[compute.bin];
 				uint job_slot = jobs.bases[compute.bin] + job_index;
-				uvec2 job = job_active ? jobs.jobs[job_slot] : uvec2(0u, 1u);
-				ivec2 pixel = ivec2(job.x & 0xFFFFu, job.x >> 16u) * 2 + ivec2(lane & 1u, lane >> 1u);
+				uint2 job = job_active ? jobs.jobs[job_slot] : uint2(0u, 1u);
+				int2 pixel = int2(job.x & 0xFFFFu, job.x >> 16u) * 2 + int2(lane & 1u, lane >> 1u);
 
 				if (job_active) {
 					visibility_prepare(visibility_job_id(job), min(lane, 2u));
@@ -533,14 +540,14 @@ do
 				VisibilityVertex v0 = visibility_vertices[quad * 3u];
 				VisibilityVertex v1 = visibility_vertices[quad * 3u + 1u];
 				VisibilityVertex v2 = visibility_vertices[quad * 3u + 2u];
-				vec2 ndc = (vec2(pixel) + 0.5) / gbuffer_data.render_size.xy * 2.0 - 1.0;
-				vec2 a0 = v0.clip.xy - ndc * v0.clip.w;
-				vec2 a1 = v1.clip.xy - ndc * v1.clip.w;
-				vec2 a2 = v2.clip.xy - ndc * v2.clip.w;
-				vec3 b = vec3(visibility_cross(a1, a2), visibility_cross(a2, a0), visibility_cross(a0, a1));
+				float2 ndc = (float2(pixel) + 0.5) / gbuffer_data.render_size.xy * 2.0 - 1.0;
+				float2 a0 = v0.clip.xy - ndc * v0.clip.w;
+				float2 a1 = v1.clip.xy - ndc * v1.clip.w;
+				float2 a2 = v2.clip.xy - ndc * v2.clip.w;
+				float3 b = float3(visibility_cross(a1, a2), visibility_cross(a2, a0), visibility_cross(a0, a1));
 				b /= b.x + b.y + b.z;
 %s
-				visibility_frag_coord = vec4(vec2(pixel) + 0.5, 0.0, 1.0);
+				visibility_frag_coord = float4(float2(pixel) + 0.5, 0.0, 1.0);
 				visibility_front_facing = dot(v0.clip.xyw, cross(v1.clip.xyw, v2.clip.xyw)) %s 0.0;
 				]] .. (
 						kinds[kind].before_fragment or
@@ -561,11 +568,11 @@ do
 						[[
 						uint offset = ((job_slot - jobs.bases[%d]) * 3u + lane) * 3u;
 						VisibilityOffsets offsets = VisibilityOffsets(compute.offsets);
-						vec2 a = unpackHalf2x16(offsets.v[offset]);
-						vec2 b = unpackHalf2x16(offsets.v[offset + 1u]);
-						vec2 c = unpackHalf2x16(offsets.v[offset + 2u]);
-						visibility_offset = vec3(a, b.x);
-						visibility_previous_offset = vec3(b.y, c);
+						float2 a = unpackHalf2x16(offsets.v[offset]);
+						float2 b = unpackHalf2x16(offsets.v[offset + 1u]);
+						float2 c = unpackHalf2x16(offsets.v[offset + 2u]);
+						visibility_offset = float3(a, b.x);
+						visibility_previous_offset = float3(b.y, c);
 						]],
 						VARIANTS
 					) or
@@ -664,16 +671,16 @@ do
 				struct VisibilityDrawGroups_t { uint g[]; }; typealias VisibilityDrawGroups = Ptr<VisibilityDrawGroups_t>;
 
 				void main() {
-					ivec2 quad = ivec2(gl_GlobalInvocationID.xy);
-					ivec2 size = imageSize(visibility_ids);
+					int2 quad = int2(gl_GlobalInvocationID.xy);
+					int2 size = imageSize(visibility_ids);
 
-					if (any(greaterThanEqual(quad * 2, size))) return;
+					if (any((quad * 2 >= size))) return;
 
-					uvec4 ids[4];
+					uint4 ids[4];
 
 					for (int i = 0; i < 4; i++) {
-						ivec2 p = quad * 2 + ivec2(i & 1, i >> 1);
-						ids[i] = all(lessThan(p, size)) ? imageLoad(visibility_ids, p) : uvec4(0u);
+						int2 p = quad * 2 + int2(i & 1, i >> 1);
+						ids[i] = all((p < size)) ? imageLoad(visibility_ids, p) : uint4(0u);
 					}
 
 					VisibilityJobs jobs = VisibilityJobs(compute.jobs);
@@ -709,7 +716,7 @@ do
 							atomicAdd(jobs.counts[bin], 1u);
 						} else {
 							uint index = atomicAdd(jobs.cursors[bin], 1u);
-							jobs.jobs[index] = uvec2(uint(quad.x) | (uint(quad.y) << 16u), mask);
+							jobs.jobs[index] = uint2(uint(quad.x) | (uint(quad.y) << 16u), mask);
 						}
 					}
 				}
@@ -816,14 +823,14 @@ do
 
 					if (job_index >= jobs.animate[3]) return;
 
-					visibility_offset = vec3(0.0);
-					visibility_previous_offset = vec3(0.0);
+					visibility_offset = float3(0.0);
+					visibility_previous_offset = float3(0.0);
 					visibility_prepare(visibility_job_id(jobs.jobs[jobs.bases[%d] + job_index]), vertex);
 					visibility_vertex_main();
 					uint offset = (job_index * 3u + vertex) * 3u;
 					VisibilityOffsets offsets = VisibilityOffsets(compute.offsets);
 					offsets.v[offset] = packHalf2x16(visibility_offset.xy);
-					offsets.v[offset + 1u] = packHalf2x16(vec2(visibility_offset.z, visibility_previous_offset.x));
+					offsets.v[offset + 1u] = packHalf2x16(float2(visibility_offset.z, visibility_previous_offset.x));
 					offsets.v[offset + 2u] = packHalf2x16(visibility_previous_offset.yz);
 				}
 			]],

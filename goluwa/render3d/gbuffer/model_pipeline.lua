@@ -1,4 +1,5 @@
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
+local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local ffi = require("ffi")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Material = import("goluwa/render3d/material/material.lua")
@@ -275,7 +276,7 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 
 	if options.instance_overlay then
 		lines[#lines + 1] = "\tout_instance_overlay = " .. (options.instance_overlay_expr or "0.0") .. ";"
-		lines[#lines + 1] = "\tout_instance_weathering = vec2(" .. (
+		lines[#lines + 1] = "\tout_instance_weathering = float2(" .. (
 				options.instance_weathering_expr or
 				"0.0"
 			) .. ", world[3].y);"
@@ -289,13 +290,13 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 		lines[#lines + 1] = "\tout_instance_thickness = " .. options.instance_thickness_expr .. ";"
 	end
 
-	lines[#lines + 1] = "\tvec4 vertex_color = in_vertex_color;"
+	lines[#lines + 1] = "\tfloat4 vertex_color = in_vertex_color;"
 	lines[#lines + 1] = [[
-	vec3 local_position = in_position;
+	float3 local_position = in_position;
 	mat3 world_matrix3 = mat3(world);
 	mat3 inv_world_matrix3 = inverse(world_matrix3);
-	vec3 world_normal = normalize(transpose(inv_world_matrix3) * in_normal);
-	vec3 world_tangent = normalize(world_matrix3 * in_tangent.xyz);]]
+	float3 world_normal = normalize(transpose(inv_world_matrix3) * in_normal);
+	float3 world_tangent = normalize(world_matrix3 * in_tangent.xyz);]]
 
 	if options.enable_vertex_animation ~= false then
 		lines[#lines + 1] = "\tDeformation deformed = deform(in_position, in_normal, uint(gl_VertexIndex), " .. (
@@ -304,23 +305,23 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 				"world, false"
 			) .. ");"
 		lines[#lines + 1] = [[
-	vec3 world_position = deformed.position;
+	float3 world_position = deformed.position;
 	local_position += inv_world_matrix3 * deformed.offset;
-	world_normal = normalize(mix(world_normal, vec3(0.0, 1.0, 0.0), deformed.snow));]]
+	world_normal = normalize(lerp(world_normal, float3(0.0, 1.0, 0.0), deformed.snow));]]
 
 		if options.velocity then
-			lines[#lines + 1] = "\tvec3 prev_world_position = deformed.previous_position;"
+			lines[#lines + 1] = "\tfloat3 prev_world_position = deformed.previous_position;"
 		end
 	else
-		lines[#lines + 1] = "\tvec3 world_position = (world * vec4(local_position, 1.0)).xyz;"
+		lines[#lines + 1] = "\tfloat3 world_position = (world * float4(local_position, 1.0)).xyz;"
 
 		if options.velocity then
-			lines[#lines + 1] = "\tvec3 prev_world_position = (" .. prev_world_expr .. " * vec4(in_position, 1.0)).xyz;"
+			lines[#lines + 1] = "\tfloat3 prev_world_position = (" .. prev_world_expr .. " * float4(in_position, 1.0)).xyz;"
 		end
 	end
 
 	if options.shell_offset_expr then
-		lines[#lines + 1] = "\tvec3 shell_offset = " .. options.shell_offset_expr .. ";"
+		lines[#lines + 1] = "\tfloat3 shell_offset = " .. options.shell_offset_expr .. ";"
 		lines[#lines + 1] = "\tworld_position += shell_offset;"
 
 		if options.velocity then
@@ -330,10 +331,10 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 
 	if options.camera_block_name then
 		lines[#lines + 1] = (
-			"\tgl_Position = %s.projection * %s.view * vec4(world_position, 1.0);"
+			"\tgl_Position = %s.projection * %s.view * float4(world_position, 1.0);"
 		):format(options.camera_block_name, options.camera_block_name)
 	else
-		lines[#lines + 1] = "\tgl_Position = vertex.projection_view_world * vec4(local_position, 1.0);"
+		lines[#lines + 1] = "\tgl_Position = vertex.projection_view_world * float4(local_position, 1.0);"
 	end
 
 	lines[#lines + 1] = "\tout_position = world_position;"
@@ -351,7 +352,7 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 	if options.normal then lines[#lines + 1] = "\tout_normal = world_normal;" end
 
 	if options.tangent then
-		lines[#lines + 1] = "\tout_tangent = vec4(world_tangent, in_tangent.w);"
+		lines[#lines + 1] = "\tout_tangent = float4(world_tangent, in_tangent.w);"
 	end
 
 	if options.uv then lines[#lines + 1] = "\tout_uv = in_uv;" end
@@ -613,8 +614,8 @@ do
 		}
 		local glsl = {}
 		local glsl_fields = {
-			"\tuvec4 addresses;",
-			"\tuvec2 extras_address;",
+			"\tuint4 addresses;",
+			"\tuint2 extras_address;",
 			"\tuint index_is_32;",
 			"\tuint back_index;",
 		}
@@ -626,7 +627,7 @@ do
 
 			for _, field in ipairs(info.block) do
 				c_fields[#c_fields + 1] = FFI_FIELD[field[2]]:format(field[1])
-				glsl[#glsl + 1] = "\t" .. field[2] .. " " .. field[1] .. ";"
+				glsl[#glsl + 1] = "\t" .. glsl_meta.slang_type(field[2]) .. " " .. field[1] .. ";"
 			end
 
 			glsl[#glsl + 1] = "};"
@@ -671,7 +672,7 @@ do
 				parts[i + 1] = string.format("%.9e", floats[i])
 			end
 
-			return def.type .. "(" .. table.concat(parts, ", ") .. ")"
+			return glsl_meta.slang_type(def.type) .. "(" .. table.concat(parts, ", ") .. ")"
 		end
 
 		local lines = {}
@@ -792,7 +793,7 @@ do
 		for _, field in ipairs(vertex_layout.Fields) do
 			fetch[#fetch + 1] = string.format(
 				"\t%s in_%s = pbr_vertex_%s(%s, vertex_index);",
-				field.glsl,
+				glsl_meta.slang_type(field.glsl),
 				field.name,
 				field.alias:lower(),
 				field.group == "core" and "data" or "extras"
@@ -810,10 +811,10 @@ do
 	out_draw = uint(gl_DrawID);
 	out_vertex = uint(gl_VertexIndex);
 	PBRBatchData batch_data = PBRBatchData(]] .. options.batches_expr .. [[);
-	uvec4 addresses = batch_data.b[batch_index].addresses;
+	uint4 addresses = batch_data.b[batch_index].addresses;
 
 	if (addresses.x == 0u && addresses.y == 0u) {
-		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+		gl_Position = float4(2.0, 2.0, 2.0, 1.0);
 		return;
 	}
 
@@ -1106,26 +1107,26 @@ end
 function model_pipeline.BuildAlphaDiscardGlsl(alpha_cutoff_expr, coverage_expr, phase_expr)
 	local decal = phase_expr and
 		[[
-					float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + $PHASE * 9.04165, vec2(0.06711056, 0.00583715))));
+					float noise = frac(52.9829189 * frac(dot(gl_FragCoord.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
 					if (alpha <= noise) discard;
 		]] or
 		[[
-					if (fract(dot(vec2(171.0, 231.0) + alpha * 0.00001, gl_FragCoord.xy) / 103.0) > alpha) discard;
+					if (frac(dot(float2(171.0, 231.0) + alpha * 0.00001, gl_FragCoord.xy) / 103.0) > alpha) discard;
 		]]
 	local alpha_test = phase_expr and
 		[[
 					if (AlphaCoverage) {
-						float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + $PHASE * 9.04165, vec2(0.06711056, 0.00583715))));
+						float noise = frac(52.9829189 * frac(dot(gl_FragCoord.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
 						if (alpha <= noise) discard;
 					} else {
 						float coverage = clamp((alpha - $CUTOFF) / max(fwidth(alpha), 0.0001) + 0.5, 0.0, 1.0);
-						float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + $PHASE * 9.04165, vec2(0.06711056, 0.00583715))));
+						float noise = frac(52.9829189 * frac(dot(gl_FragCoord.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
 						if (coverage <= noise) discard;
 					}
 		]] or
 		[[
 					if (AlphaCoverage) {
-						if (fract(dot(vec2(171.0, 231.0) + alpha * 0.00001, gl_FragCoord.xy) / 103.0) > alpha) discard;
+						if (frac(dot(float2(171.0, 231.0) + alpha * 0.00001, gl_FragCoord.xy) / 103.0) > alpha) discard;
 					} else if (alpha < $CUTOFF) {
 						discard;
 					}
@@ -1137,7 +1138,7 @@ function model_pipeline.BuildAlphaDiscardGlsl(alpha_cutoff_expr, coverage_expr, 
 				} else if (Decal) {
 ]] .. decal .. [[
 				} else if (Translucent) {
-					if (fract(dot(vec2(171.0, 231.0) + alpha * 0.00001, gl_FragCoord.xy) / 103.0) > ($COVERAGE)) discard;
+					if (frac(dot(float2(171.0, 231.0) + alpha * 0.00001, gl_FragCoord.xy) / 103.0) > ($COVERAGE)) discard;
 				}
 			}
 		]]
@@ -1156,7 +1157,7 @@ end
 function model_pipeline.BuildAlphaSamplingGlsl(options)
 	return (
 		[[
-			float get_alpha_uv(vec2 uv) {
+			float get_alpha_uv(float2 uv) {
 				%s
 
 				if (NormalAlphaIsCoverage && %s != -1) {
@@ -1174,7 +1175,7 @@ function model_pipeline.BuildAlphaSamplingGlsl(options)
 				}
 
 				if (Additive) {
-					vec3 albedo = %s;
+					float3 albedo = %s;
 					return max(albedo.r, max(albedo.g, albedo.b)) * %s;
 				}
 
@@ -1189,18 +1190,18 @@ function model_pipeline.BuildAlphaSamplingGlsl(options)
 			(
 				[[
 			// how much of the area around uv is covered (the alpha around it): where a card's leaves are
-			float get_alpha_density(vec2 uv) {
+			float get_alpha_density(float2 uv) {
 				if (ALBEDO == -1) return get_alpha_uv(uv);
 
 				float density = 0.0;
 
 				for (int i = 0; i < 8; i++) {
 					float angle = float(i) * 0.7853982;
-					density += texture(TEXTURE(ALBEDO), base_uv(uv + vec2(cos(angle), sin(angle)) * 0.05)).a;
+					density += texture(TEXTURE(ALBEDO), base_uv(uv + float2(cos(angle), sin(angle)) * 0.05)).a;
 				}
 
 				// and less toward the card's edge, or a clump would end in the card's straight border
-				vec2 edge = min(fract(uv), 1.0 - fract(uv));
+				float2 edge = min(frac(uv), 1.0 - frac(uv));
 				return density / 8.0 * smoothstep(0.0, 0.15, min(edge.x, edge.y));
 			}
 			]]
@@ -1225,22 +1226,22 @@ end
 
 function model_pipeline.BuildNormalDecodeGlsl()
 	return [[
-			vec3 decode_normal_map(vec2 xy) {
+			float3 decode_normal_map(float2 xy) {
 				xy = xy * 2.0 - 1.0;
 
-				return vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+				return float3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
 			}
 
-			vec3 decode_normal_texture(vec4 texel) {
+			float3 decode_normal_texture(float4 texel) {
 				if (!NormalTextureIsSSBump) {
 					return decode_normal_map(texel.xy);
 				}
 
-				vec3 w = sqrt(texel.rgb);
-				vec3 n = normalize(
-					w.r * vec3(0.81649661, 0.0, 0.57735026) +
-					w.g * vec3(-0.40824821, 0.70710677, 0.57735026) +
-					w.b * vec3(-0.40824821, -0.70710677, 0.57735026)
+				float3 w = sqrt(texel.rgb);
+				float3 n = normalize(
+					w.r * float3(0.81649661, 0.0, 0.57735026) +
+					w.g * float3(-0.40824821, 0.70710677, 0.57735026) +
+					w.b * float3(-0.40824821, -0.70710677, 0.57735026)
 				);
 
 				return n;
@@ -1251,14 +1252,14 @@ end
 function model_pipeline.BuildSurfaceSamplingGlsl()
 	return Material.FlagSet:BuildGlsl("model.Flags") .. model_pipeline.BuildNormalDecodeGlsl() .. [[
 
-			vec4 get_surface_color() {
-				vec4 color = model.ColorMultiplier;
+			float4 get_surface_color() {
+				float4 color = model.ColorMultiplier;
 
 				if (model.AlbedoTexture != -1) {
-					vec4 texel = texture(TEXTURE(model.AlbedoTexture), in_uv);
+					float4 texel = texture(TEXTURE(model.AlbedoTexture), in_uv);
 
 					if (BlendTintByBaseAlpha) {
-						color = vec4(mix(vec3(1.0), color.rgb, texel.a) * texel.rgb, color.a);
+						color = float4(lerp(float3(1.0), color.rgb, texel.a) * texel.rgb, color.a);
 					} else {
 						color *= texel;
 					}
@@ -1267,26 +1268,26 @@ function model_pipeline.BuildSurfaceSamplingGlsl()
 				return color;
 			}
 
-			void discard_surface_alpha(vec4 color) {
+			void discard_surface_alpha(float4 color) {
 				if (AlphaTest && color.a < model.AlphaCutoff) discard;
 			}
 
-			vec3 get_surface_normal(vec3 normal, vec4 tangent, vec2 uv) {
+			float3 get_surface_normal(float3 normal, float4 tangent, float2 uv) {
 				normal = normalize(normal);
 
 				if (model.NormalTexture == -1) {
 					return normal;
 				}
 
-				vec3 t = normalize(tangent.xyz);
-				vec3 b = cross(normal, t) * tangent.w;
+				float3 t = normalize(tangent.xyz);
+				float3 b = cross(normal, t) * tangent.w;
 
-				vec3 n = decode_normal_texture(texture(TEXTURE(model.NormalTexture), uv));
+				float3 n = decode_normal_texture(texture(TEXTURE(model.NormalTexture), uv));
 
-				return normalize(mat3(t, b, normal) * vec3(n.xy * model.NormalMapMultiplier, n.z));
+				return normalize(mat3(t, b, normal) * float3(n.xy * model.NormalMapMultiplier, n.z));
 			}
 
-			vec3 get_surface_emissive(vec3 albedo) {
+			float3 get_surface_emissive(float3 albedo) {
 				if (Additive) {
 					return albedo * model.EmissiveMultiplier.rgb * model.EmissiveMultiplier.a;
 				}
@@ -1302,12 +1303,12 @@ function model_pipeline.BuildSurfaceSamplingGlsl()
 				}
 
 				if (model.EmissiveTexture != -1) {
-					vec3 texel = texture(TEXTURE(model.EmissiveTexture), in_uv).rgb;
-					vec3 emissive = EmissiveTextureIsColor ? texel : albedo * texel.r;
+					float3 texel = texture(TEXTURE(model.EmissiveTexture), in_uv).rgb;
+					float3 emissive = EmissiveTextureIsColor ? texel : albedo * texel.r;
 					return emissive * model.EmissiveMultiplier.rgb * model.EmissiveMultiplier.a;
 				}
 
-				return vec3(0.0);
+				return float3(0.0);
 			}
 	]]
 end
@@ -1402,32 +1403,32 @@ model_pipeline.TERRAIN_RELIEF_GLSL = projected_decals.GetGLSL() .. [=[
 				return TERRAIN_LAYERS != 0 && terrain_model.TerrainMaterialTexture != -1;
 			}
 
-			vec3 get_terrain_world_normal(vec2 uv) {
+			float3 get_terrain_world_normal(float2 uv) {
 				if (model.NormalTexture == -1) {
-					return vec3(0.0, 1.0, 0.0);
+					return float3(0.0, 1.0, 0.0);
 				}
 
-				vec2 n = texture(TEXTURE(model.NormalTexture), uv).xy * 2.0 - 1.0;
-				return normalize(vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y));
+				float2 n = texture(TEXTURE(model.NormalTexture), uv).xy * 2.0 - 1.0;
+				return normalize(float3(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y));
 			}
 
 			// the side projections are oriented like CryEngine's terrain texgen (CTerrainNode::SetupTexGenParams), so ported levels line up; tangent space normals flip with them in sample_terrain_layer_normal_triplanar
-			vec2 terrain_side_x_uv(vec3 p) {
-				return vec2(-p.z, -p.y);
+			float2 terrain_side_x_uv(float3 p) {
+				return float2(-p.z, -p.y);
 			}
 
-			vec2 terrain_side_z_uv(vec3 p) {
-				return vec2(p.x, -p.y);
+			float2 terrain_side_z_uv(float3 p) {
+				return float2(p.x, -p.y);
 			}
 
-			vec3 get_terrain_triplanar_weights(vec3 normal) {
-				vec3 w = abs(normal);
-				w = pow(w / max(max(w.x, w.y), max(w.z, 0.0001)), vec3(max(terrain_model.TerrainTriplanarSharpness, 1.0)));
+			float3 get_terrain_triplanar_weights(float3 normal) {
+				float3 w = abs(normal);
+				w = pow(w / max(max(w.x, w.y), max(w.z, 0.0001)), float3(max(terrain_model.TerrainTriplanarSharpness, 1.0)));
 				return w / max(w.x + w.y + w.z, 0.0001);
 			}
 
-			float sample_terrain_layer_height(int height_tex, vec3 p, float safe_scale, vec3 blend, vec2 gx[3], vec2 gy[3]) {
-				vec2 uv[3] = vec2[3](terrain_side_x_uv(p) / safe_scale, p.xz / safe_scale, terrain_side_z_uv(p) / safe_scale);
+			float sample_terrain_layer_height(int height_tex, float3 p, float safe_scale, float3 blend, float2 gx[3], float2 gy[3]) {
+				float2 uv[3] = float2[3](terrain_side_x_uv(p) / safe_scale, p.xz / safe_scale, terrain_side_z_uv(p) / safe_scale);
 				float h = 0.0;
 
 				for (int i = 0; i < 3; i++) {
@@ -1442,34 +1443,34 @@ model_pipeline.TERRAIN_RELIEF_GLSL = projected_decals.GetGLSL() .. [=[
 ]=] .. terrain_layer_rules .. [=[
 
 
-			void get_terrain_material_weights_both_uv(vec2 uv, vec3 N, float world_y, out vec4 weights, out vec4 weights2) {
-				weights = vec4(0.0);
-				weights2 = vec4(0.0);
+			void get_terrain_material_weights_both_uv(float2 uv, float3 N, float world_y, out float4 weights, out float4 weights2) {
+				weights = float4(0.0);
+				weights2 = float4(0.0);
 
 				if (!has_terrain_layers()) {
 					return;
 				}
 
-				weights = max(texture(TEXTURE(terrain_model.TerrainMaterialTexture), uv), vec4(0.0));
+				weights = max(texture(TEXTURE(terrain_model.TerrainMaterialTexture), uv), float4(0.0));
 
 				if (terrain_model.TerrainMaterial2Texture != -1) {
-					weights2 = max(texture(TEXTURE(terrain_model.TerrainMaterial2Texture), uv), vec4(0.0));
+					weights2 = max(texture(TEXTURE(terrain_model.TerrainMaterial2Texture), uv), float4(0.0));
 				}
 
 				float steepness = 1.0 - (N.y * 0.5 + 0.5);
 				bool has_second_set = terrain_model.TerrainMaterial2Texture != -1;
 
-				if (any(greaterThan(terrain_model.TerrainLayerSlopeMin, vec4(-1.0))) || any(lessThan(terrain_model.TerrainLayerSlopeMax, vec4(2.0)))) {
+				if (any((terrain_model.TerrainLayerSlopeMin > float4(-1.0))) || any((terrain_model.TerrainLayerSlopeMax < float4(2.0)))) {
 					weights *= get_terrain_slope_mask(steepness, terrain_model.TerrainLayerSlopeMin, terrain_model.TerrainLayerSlopeMax, terrain_model.TerrainLayerSlopeBlend);
 				}
 
-				if (has_second_set && (any(greaterThan(terrain_model.TerrainLayerSlopeMin2, vec4(-1.0))) || any(lessThan(terrain_model.TerrainLayerSlopeMax2, vec4(2.0))))) {
+				if (has_second_set && (any((terrain_model.TerrainLayerSlopeMin2 > float4(-1.0))) || any((terrain_model.TerrainLayerSlopeMax2 < float4(2.0))))) {
 					weights2 *= get_terrain_slope_mask(steepness, terrain_model.TerrainLayerSlopeMin2, terrain_model.TerrainLayerSlopeMax2, terrain_model.TerrainLayerSlopeBlend2);
 				}
 
-				bool has_cover = any(greaterThan(terrain_model.TerrainLayerCoverSlope, vec4(0.0))) || (has_second_set && any(greaterThan(terrain_model.TerrainLayerCoverSlope2, vec4(0.0))));
-				vec4 cover = vec4(0.0);
-				vec4 cover2 = vec4(0.0);
+				bool has_cover = any((terrain_model.TerrainLayerCoverSlope > float4(0.0))) || (has_second_set && any((terrain_model.TerrainLayerCoverSlope2 > float4(0.0))));
+				float4 cover = float4(0.0);
+				float4 cover2 = float4(0.0);
 
 				if (has_cover) {
 					cover = get_terrain_cover(steepness, world_y, terrain_model.TerrainLayerCoverSlope, terrain_model.TerrainLayerCoverStart, terrain_model.TerrainLayerCoverRange, terrain_model.TerrainLayerCoverPower, terrain_model.TerrainLayerCoverBlend);
@@ -1477,19 +1478,19 @@ model_pipeline.TERRAIN_RELIEF_GLSL = projected_decals.GetGLSL() .. [=[
 				}
 
 
-				weights *= vec4(lessThanEqual(terrain_model.TerrainLayerCoverSlope, vec4(0.0)));
-				weights2 *= vec4(lessThanEqual(terrain_model.TerrainLayerCoverSlope2, vec4(0.0)));
-				float weight_sum = dot(weights, vec4(1.0)) + dot(weights2, vec4(1.0));
+				weights *= float4((terrain_model.TerrainLayerCoverSlope <= float4(0.0)));
+				weights2 *= float4((terrain_model.TerrainLayerCoverSlope2 <= float4(0.0)));
+				float weight_sum = dot(weights, float4(1.0)) + dot(weights2, float4(1.0));
 
 				if (weight_sum > 0.0001) {
 					weights /= weight_sum;
 					weights2 /= weight_sum;
 				} else {
-					weights = vec4(0.0);
-					weights2 = vec4(0.0);
+					weights = float4(0.0);
+					weights2 = float4(0.0);
 				}
 
-				float cover_sum = dot(cover, vec4(1.0)) + dot(cover2, vec4(1.0));
+				float cover_sum = dot(cover, float4(1.0)) + dot(cover2, float4(1.0));
 
 				if (has_cover && cover_sum > 0.0001) {
 					float covered = max(max(max(cover.x, cover.y), max(cover.z, cover.w)), max(max(cover2.x, cover2.y), max(cover2.z, cover2.w)));
@@ -1499,23 +1500,23 @@ model_pipeline.TERRAIN_RELIEF_GLSL = projected_decals.GetGLSL() .. [=[
 			}
 
 		struct TerrainShellWeights {
-			vec4 weights;
-			vec4 weights2;
-			vec3 blend;
-			vec2 uv;
+			float4 weights;
+			float4 weights2;
+			float3 blend;
+			float2 uv;
 		};
 
-		TerrainShellWeights terrain_shell_weights(vec2 uv, vec3 normal, float world_y) {
+		TerrainShellWeights terrain_shell_weights(float2 uv, float3 normal, float world_y) {
 			TerrainShellWeights w;
 			w.uv = clamp(uv, 0.0, 1.0);
 			get_terrain_material_weights_both_uv(w.uv, normal, world_y, w.weights, w.weights2);
-			vec3 blend = get_terrain_triplanar_weights(normal);
-			blend = max(blend - 0.2, vec3(0.0));
+			float3 blend = get_terrain_triplanar_weights(normal);
+			blend = max(blend - 0.2, float3(0.0));
 			w.blend = blend / max(blend.x + blend.y + blend.z, 0.0001);
 			return w;
 		}
 
-		float terrain_shell_relief_set(vec4 weights, ivec4 height_textures, vec4 height_scales, vec4 scales, vec4 height_blend, vec4 cover_slope, vec4 cover_depth, vec3 q, vec3 blend, vec2 gx[3], vec2 gy[3], inout float weight_sum, inout float cover_amount, inout float cover_level) {
+		float terrain_shell_relief_set(float4 weights, int4 height_textures, float4 height_scales, float4 scales, float4 height_blend, float4 cover_slope, float4 cover_depth, float3 q, float3 blend, float2 gx[3], float2 gy[3], inout float weight_sum, inout float cover_amount, inout float cover_level) {
 			float relief = 0.0;
 
 			for (int i = 0; i < 4; i++) {
@@ -1531,7 +1532,7 @@ model_pipeline.TERRAIN_RELIEF_GLSL = projected_decals.GetGLSL() .. [=[
 					continue;
 				}
 
-				float w = weights[i] * mix(1.0, h * 2.0, height_blend[i]);
+				float w = weights[i] * lerp(1.0, h * 2.0, height_blend[i]);
 				weight_sum += w;
 
 				if (height_textures[i] != -1) {
@@ -1542,24 +1543,24 @@ model_pipeline.TERRAIN_RELIEF_GLSL = projected_decals.GetGLSL() .. [=[
 			return relief;
 		}
 
-		float terrain_shell_relief(vec3 q, TerrainShellWeights w, vec2 gx[3], vec2 gy[3]) {
+		float terrain_shell_relief(float3 q, TerrainShellWeights w, float2 gx[3], float2 gy[3]) {
 			float weight_sum = 0.0;
 			float cover_amount = 0.0;
 			float cover_level = 0.0;
-			float relief = terrain_shell_relief_set(w.weights, ivec4(terrain_model.TerrainLayer1HeightTexture, terrain_model.TerrainLayer2HeightTexture, terrain_model.TerrainLayer3HeightTexture, terrain_model.TerrainLayer4HeightTexture), terrain_model.TerrainLayerHeightScales, terrain_model.TerrainLayerScales, terrain_model.TerrainLayerHeightBlend, terrain_model.TerrainLayerCoverSlope, terrain_model.TerrainLayerCoverDepth, q, w.blend, gx, gy, weight_sum, cover_amount, cover_level);
+			float relief = terrain_shell_relief_set(w.weights, int4(terrain_model.TerrainLayer1HeightTexture, terrain_model.TerrainLayer2HeightTexture, terrain_model.TerrainLayer3HeightTexture, terrain_model.TerrainLayer4HeightTexture), terrain_model.TerrainLayerHeightScales, terrain_model.TerrainLayerScales, terrain_model.TerrainLayerHeightBlend, terrain_model.TerrainLayerCoverSlope, terrain_model.TerrainLayerCoverDepth, q, w.blend, gx, gy, weight_sum, cover_amount, cover_level);
 
 			if (terrain_model.TerrainMaterial2Texture != -1) {
-				relief += terrain_shell_relief_set(w.weights2, ivec4(terrain_model.TerrainLayer5HeightTexture, terrain_model.TerrainLayer6HeightTexture, terrain_model.TerrainLayer7HeightTexture, terrain_model.TerrainLayer8HeightTexture), terrain_model.TerrainLayerHeightScales2, terrain_model.TerrainLayerScales2, terrain_model.TerrainLayerHeightBlend2, terrain_model.TerrainLayerCoverSlope2, terrain_model.TerrainLayerCoverDepth2, q, w.blend, gx, gy, weight_sum, cover_amount, cover_level);
+				relief += terrain_shell_relief_set(w.weights2, int4(terrain_model.TerrainLayer5HeightTexture, terrain_model.TerrainLayer6HeightTexture, terrain_model.TerrainLayer7HeightTexture, terrain_model.TerrainLayer8HeightTexture), terrain_model.TerrainLayerHeightScales2, terrain_model.TerrainLayerScales2, terrain_model.TerrainLayerHeightBlend2, terrain_model.TerrainLayerCoverSlope2, terrain_model.TerrainLayerCoverDepth2, q, w.blend, gx, gy, weight_sum, cover_amount, cover_level);
 			}
 
 			float base = weight_sum > 0.0001 ? relief / weight_sum : 0.0;
 
 			if (cover_amount > 0.0) {
-				base = mix(base, max(base, cover_level / cover_amount), min(cover_amount, 1.0));
+				base = lerp(base, max(base, cover_level / cover_amount), min(cover_amount, 1.0));
 			}
 
 			float scale = terrain_model.TerrainLayerScales.y;
-			return projected_decal_relief(packUint2x32(uvec2(uint(terrain_model.TerrainDecalsLow), uint(terrain_model.TerrainDecalsHigh))), q, vec3(gx[1].x, 0.0, gx[1].y) * scale, vec3(gy[1].x, 0.0, gy[1].y) * scale, base);
+			return projected_decal_relief(packUint2x32(uint2(uint(terrain_model.TerrainDecalsLow), uint(terrain_model.TerrainDecalsHigh))), q, float3(gx[1].x, 0.0, gx[1].y) * scale, float3(gy[1].x, 0.0, gy[1].y) * scale, base);
 		}
 
 #endif
@@ -1571,7 +1572,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 		LIGHT_GLSL .. "#define EMISSIVE_LIGHTS " .. lights_block_name .. ".lights\n" or
 		""
 	local glsl = glsl_common.GetLuminanceGLSL() .. lights_glsl .. Material.FlagSet:BuildGlsl("model.Flags") .. surface_programs.GetGLSL(program_source) .. [=[
-			vec3 get_surface_camera_position() {
+			float3 get_surface_camera_position() {
 				return ]=] .. camera_block_name .. [=[.camera_position;
 			}
 
@@ -1585,12 +1586,12 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return displacement_model.HeightTexture != -1 && displacement_model.HeightScale > 0.0;
 			}
 
-			float get_height_sample(vec2 uv) {
+			float get_height_sample(float2 uv) {
 				if (!has_heightmap()) {
 					return 1.0;
 				}
 
-				vec4 texel = texture(TEXTURE(displacement_model.HeightTexture), uv);
+				float4 texel = texture(TEXTURE(displacement_model.HeightTexture), uv);
 				return HeightTextureIsAlpha ? texel.a : texel.r;
 			}
 
@@ -1598,24 +1599,24 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return clamp(displacement_model.HeightLayers, 4, 64);
 			}
 
-			vec2 base_uv(vec2 uv) {
-				return vec2(dot(detail_model.BaseTextureTransformU.xy, uv) + detail_model.BaseTextureTransformU.z, dot(detail_model.BaseTextureTransformV.xy, uv) + detail_model.BaseTextureTransformV.z);
+			float2 base_uv(float2 uv) {
+				return float2(dot(detail_model.BaseTextureTransformU.xy, uv) + detail_model.BaseTextureTransformU.z, dot(detail_model.BaseTextureTransformV.xy, uv) + detail_model.BaseTextureTransformV.z);
 			}
 
-			vec2 bump_uv(vec2 uv) {
-				return vec2(dot(detail_model.BumpTransformU.xy, uv) + detail_model.BumpTransformU.z, dot(detail_model.BumpTransformV.xy, uv) + detail_model.BumpTransformV.z);
+			float2 bump_uv(float2 uv) {
+				return float2(dot(detail_model.BumpTransformU.xy, uv) + detail_model.BumpTransformU.z, dot(detail_model.BumpTransformV.xy, uv) + detail_model.BumpTransformV.z);
 			}
 
-			vec2 texture2_uv(vec2 uv) {
-				return vec2(dot(detail_model.Texture2TransformU.xy, uv) + detail_model.Texture2TransformU.z, dot(detail_model.Texture2TransformV.xy, uv) + detail_model.Texture2TransformV.z);
+			float2 texture2_uv(float2 uv) {
+				return float2(dot(detail_model.Texture2TransformU.xy, uv) + detail_model.Texture2TransformU.z, dot(detail_model.Texture2TransformV.xy, uv) + detail_model.Texture2TransformV.z);
 			}
 
-			float get_texture_blend_uv(vec2 uv) {
+			float get_texture_blend_uv(float2 uv) {
 				if (detail_model.BlendTexture == -1) {
 					return in_texture_blend;
 				}
 
-				vec2 modulate = texture(TEXTURE(detail_model.BlendTexture), uv).rg;
+				float2 modulate = texture(TEXTURE(detail_model.BlendTexture), uv).rg;
 				return smoothstep(clamp(modulate.g - modulate.r, 0.0, 1.0), clamp(modulate.g + modulate.r, 0.0, 1.0), in_texture_blend);
 			}
 
@@ -1626,57 +1627,57 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 ]=] .. model_pipeline.TERRAIN_RELIEF_GLSL .. [=[
 
 			struct TerrainLayerUV {
-				vec2 x;
-				vec2 y;
-				vec2 z;
+				float2 x;
+				float2 y;
+				float2 z;
 			};
 
-			float terrain_tiling_hash(vec2 p) {
-				return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+			float terrain_tiling_hash(float2 p) {
+				return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
 			}
 
-			float terrain_tiling_mask(vec2 uv) {
-				vec2 p = uv * 0.37 + vec2(17.3, 5.1);
-				vec2 i = floor(p);
-				vec2 f = fract(p);
+			float terrain_tiling_mask(float2 uv) {
+				float2 p = uv * 0.37 + float2(17.3, 5.1);
+				float2 i = floor(p);
+				float2 f = frac(p);
 				f = f * f * (3.0 - 2.0 * f);
-				float noise = mix(mix(terrain_tiling_hash(i), terrain_tiling_hash(i + vec2(1.0, 0.0)), f.x), mix(terrain_tiling_hash(i + vec2(0.0, 1.0)), terrain_tiling_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+				float noise = lerp(lerp(terrain_tiling_hash(i), terrain_tiling_hash(i + float2(1.0, 0.0)), f.x), lerp(terrain_tiling_hash(i + float2(0.0, 1.0)), terrain_tiling_hash(i + float2(1.0, 1.0)), f.x), f.y);
 				return smoothstep(0.3, 0.7, noise);
 			}
 
 			static const mat2 TERRAIN_TILING_TURN = mat2(0.8, 0.6, -0.6, 0.8);
 
-			vec2 terrain_tiling_variant(vec2 uv) {
-				return TERRAIN_TILING_TURN * uv * 1.13 + vec2(0.37, 0.71);
+			float2 terrain_tiling_variant(float2 uv) {
+				return TERRAIN_TILING_TURN * uv * 1.13 + float2(0.37, 0.71);
 			}
 
-			vec4 sample_terrain_layer_texel(int tex, vec2 uv, float anti_tiling) {
-				vec4 t = texture(TEXTURE(tex), uv);
+			float4 sample_terrain_layer_texel(int tex, float2 uv, float anti_tiling) {
+				float4 t = texture(TEXTURE(tex), uv);
 
 				if (anti_tiling > 0.0) {
-					t = mix(t, texture(TEXTURE(tex), terrain_tiling_variant(uv)), terrain_tiling_mask(uv) * anti_tiling);
+					t = lerp(t, texture(TEXTURE(tex), terrain_tiling_variant(uv)), terrain_tiling_mask(uv) * anti_tiling);
 				}
 
 				return t;
 			}
 
-			vec3 sample_terrain_layer_normal_texel(int tex, vec2 uv, float anti_tiling) {
-				vec4 t = texture(TEXTURE(tex), uv);
-				vec3 tn = t.xyz * 2.0 - 1.0;
+			float3 sample_terrain_layer_normal_texel(int tex, float2 uv, float anti_tiling) {
+				float4 t = texture(TEXTURE(tex), uv);
+				float3 tn = t.xyz * 2.0 - 1.0;
 
 				if (anti_tiling > 0.0) {
-					vec4 t2 = texture(TEXTURE(tex), terrain_tiling_variant(uv));
-					vec3 tn2 = t2.xyz * 2.0 - 1.0;
+					float4 t2 = texture(TEXTURE(tex), terrain_tiling_variant(uv));
+					float3 tn2 = t2.xyz * 2.0 - 1.0;
 					tn2.xy = tn2.xy * TERRAIN_TILING_TURN;
 					float m = terrain_tiling_mask(uv) * anti_tiling;
-					tn = mix(tn, tn2, m);
+					tn = lerp(tn, tn2, m);
 				}
 
 				return tn;
 			}
 
-			vec4 sample_terrain_layer_triplanar(ivec3 tex, TerrainLayerUV uv, vec3 blend, float anti_tiling) {
-				vec4 result = vec4(0.0);
+			float4 sample_terrain_layer_triplanar(int3 tex, TerrainLayerUV uv, float3 blend, float anti_tiling) {
+				float4 result = float4(0.0);
 
 				for (int a = 0; a < 3; a++) {
 					float w = a == 0 ? blend.y : (a == 1 ? blend.x : blend.z);
@@ -1689,23 +1690,23 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return result;
 			}
 
-			vec3 sample_terrain_layer_normal_triplanar(ivec3 tex, TerrainLayerUV uv, vec3 blend, vec3 N, float anti_tiling, int detail_tex, float detail_tiling, float detail_scale) {
-				vec3 n = vec3(0.0);
+			float3 sample_terrain_layer_normal_triplanar(int3 tex, TerrainLayerUV uv, float3 blend, float3 N, float anti_tiling, int detail_tex, float detail_tiling, float detail_scale) {
+				float3 n = float3(0.0);
 
 				for (int a = 0; a < 3; a++) {
 					float w = a == 0 ? blend.y : (a == 1 ? blend.x : blend.z);
 
 					if (w > 0.001) {
-						vec2 axis_uv = a == 0 ? uv.y : (a == 1 ? uv.x : uv.z);
-						vec3 t = sample_terrain_layer_normal_texel(a == 0 ? tex.y : (a == 1 ? tex.x : tex.z), axis_uv, anti_tiling);
+						float2 axis_uv = a == 0 ? uv.y : (a == 1 ? uv.x : uv.z);
+						float3 t = sample_terrain_layer_normal_texel(a == 0 ? tex.y : (a == 1 ? tex.x : tex.z), axis_uv, anti_tiling);
 
 						if (detail_tex != -1) {
-							vec2 detail_uv = axis_uv * detail_tiling;
+							float2 detail_uv = axis_uv * detail_tiling;
 							t.xy += (texture(TEXTURE(detail_tex), detail_uv).xy + texture(TEXTURE(detail_tex), detail_uv * 2.0).xy - 1.0) * detail_scale;
 						}
 
-						t.xy *= a == 1 ? vec2(-1.0) : (a == 2 ? vec2(1.0, -1.0) : vec2(1.0));
-						vec3 tn = vec3(t.xy + (a == 0 ? N.xz : (a == 1 ? N.zy : N.xy)), abs(t.z) * (a == 0 ? N.y : (a == 1 ? N.x : N.z)));
+						t.xy *= a == 1 ? float2(-1.0) : (a == 2 ? float2(1.0, -1.0) : float2(1.0));
+						float3 tn = float3(t.xy + (a == 0 ? N.xz : (a == 1 ? N.zy : N.xy)), abs(t.z) * (a == 0 ? N.y : (a == 1 ? N.x : N.z)));
 						n += (a == 0 ? tn.xzy : (a == 1 ? tn.zyx : tn.xyz)) * w;
 					}
 				}
@@ -1713,9 +1714,9 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return n;
 			}
 
-			TerrainLayerUV get_terrain_layer_uv(int height_tex, vec3 world_pos, vec3 scales, vec3 blend, vec3 N, vec3 V, float displacement) {
+			TerrainLayerUV get_terrain_layer_uv(int height_tex, float3 world_pos, float3 scales, float3 blend, float3 N, float3 V, float displacement) {
 				float safe_scale = max(scales.y, 0.0001);
-				vec3 p = world_pos;
+				float3 p = world_pos;
 
 				if (height_tex != -1 && displacement > 0.0) {
 					const int STEPS = 24;
@@ -1724,9 +1725,9 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 					float depth = displacement * safe_scale * fade;
 
 					if (depth > 0.0) {
-						vec2 gx[3] = vec2[3](dFdx(terrain_side_x_uv(world_pos)) / safe_scale, dFdx(world_pos.xz) / safe_scale, dFdx(terrain_side_z_uv(world_pos)) / safe_scale);
-						vec2 gy[3] = vec2[3](dFdy(terrain_side_x_uv(world_pos)) / safe_scale, dFdy(world_pos.xz) / safe_scale, dFdy(terrain_side_z_uv(world_pos)) / safe_scale);
-						vec3 to_top = V * (depth / max(facing, 0.05));
+						float2 gx[3] = float2[3](ddx(terrain_side_x_uv(world_pos)) / safe_scale, ddx(world_pos.xz) / safe_scale, ddx(terrain_side_z_uv(world_pos)) / safe_scale);
+						float2 gy[3] = float2[3](ddy(terrain_side_x_uv(world_pos)) / safe_scale, ddy(world_pos.xz) / safe_scale, ddy(terrain_side_z_uv(world_pos)) / safe_scale);
+						float3 to_top = V * (depth / max(facing, 0.05));
 						float level = 1.0;
 						float prev_level = 1.0;
 						float height = sample_terrain_layer_height(height_tex, world_pos + to_top, safe_scale, blend, gx, gy);
@@ -1758,31 +1759,31 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			}
 
 			struct TerrainLayerSample {
-				vec3 albedo;
+				float3 albedo;
 				float roughness;
-				vec3 normal;
+				float3 normal;
 				float normal_weight;
-				vec4 weights;
-				vec4 weights2;
+				float4 weights;
+				float4 weights2;
 			};
 
-			float get_terrain_layer_height_factor(int height_tex, vec3 world_pos, float scale, vec3 blend, float amount, float weight) {
+			float get_terrain_layer_height_factor(int height_tex, float3 world_pos, float scale, float3 blend, float amount, float weight) {
 				if (height_tex == -1 || amount <= 0.0 || weight <= 0.001) {
 					return 1.0;
 				}
 
 				float safe_scale = max(scale, 0.0001);
-				vec2 uv = blend.y >= blend.x && blend.y >= blend.z ? world_pos.xz / safe_scale : (blend.x >= blend.z ? terrain_side_x_uv(world_pos) / safe_scale : terrain_side_z_uv(world_pos) / safe_scale);
-				return mix(1.0, texture(TEXTURE(height_tex), uv).r * 2.0, amount);
+				float2 uv = blend.y >= blend.x && blend.y >= blend.z ? world_pos.xz / safe_scale : (blend.x >= blend.z ? terrain_side_x_uv(world_pos) / safe_scale : terrain_side_z_uv(world_pos) / safe_scale);
+				return lerp(1.0, texture(TEXTURE(height_tex), uv).r * 2.0, amount);
 			}
 
 			static TerrainLayerSample terrain_layer_cache;
 
-			vec4 terrain_layer_average(ivec3 tex, vec3 blend) {
+			float4 terrain_layer_average(int3 tex, float3 blend) {
 				return texture_average(tex.x) * blend.x + texture_average(tex.y) * blend.y + texture_average(tex.z) * blend.z;
 			}
 
-			void accumulate_terrain_layer(inout TerrainLayerSample s, vec3 base, ivec3 albedo_tex, ivec3 normal_tex, int height_tex, vec3 world_pos, vec3 blend, vec3 N, vec3 V, float distance_to_camera, float weight, vec3 scale, vec3 detail_strengths, float additive_detail, float displacement, vec4 far, float fade_distance, float fade_distance_xy, float anti_tiling, int detail_tex, float detail_tiling, float detail_scale) {
+			void accumulate_terrain_layer(inout TerrainLayerSample s, float3 base, int3 albedo_tex, int3 normal_tex, int height_tex, float3 world_pos, float3 blend, float3 N, float3 V, float distance_to_camera, float weight, float3 scale, float3 detail_strengths, float additive_detail, float displacement, float4 far, float fade_distance, float fade_distance_xy, float anti_tiling, int detail_tex, float detail_tiling, float detail_scale) {
 				if (weight <= 0.001) {
 					return;
 				}
@@ -1794,10 +1795,10 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				if (fade_distance > 0.0) {
 					float fade_up = 1.0 - sqrt(max(1.0 - pow(min(distance_to_camera / fade_distance, 1.0), 4.0), 0.0));
 					float fade_side = fade_distance_xy > 0.0 ? 1.0 - sqrt(max(1.0 - pow(min(distance_to_camera / fade_distance_xy, 1.0), 4.0), 0.0)) : fade_up;
-					fade = mix(fade_side, fade_up, blend.y);
+					fade = lerp(fade_side, fade_up, blend.y);
 				}
-				vec4 albedo = vec4(0.0);
-				vec3 n = vec3(0.0);
+				float4 albedo = float4(0.0);
+				float3 n = float3(0.0);
 				anti_tiling *= 1.0 - smoothstep(100.0, 200.0, distance_to_camera);
 
 				for (int i = 0; i < 3; i++) {
@@ -1807,7 +1808,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 						continue;
 					}
 
-					TerrainLayerUV uv = get_terrain_layer_uv(i == 0 ? height_tex : -1, world_pos, i == 0 ? scale : vec3(i == 1 ? far.x : far.z), blend, N, V, i == 0 ? displacement * weight : 0.0);
+					TerrainLayerUV uv = get_terrain_layer_uv(i == 0 ? height_tex : -1, world_pos, i == 0 ? scale : float3(i == 1 ? far.x : far.z), blend, N, V, i == 0 ? displacement * weight : 0.0);
 
 					if (albedo_tex.y != -1) {
 						albedo += sample_terrain_layer_triplanar(albedo_tex, uv, blend, anti_tiling) * w;
@@ -1833,11 +1834,11 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				if (albedo_tex.y != -1) {
 					if (detail_strength > 0.0) {
 						if (additive_detail > 0.0) {
-							vec3 detail = albedo.rgb - terrain_layer_average(albedo_tex, blend).rgb * fade - 0.5 * (1.0 - fade);
-							albedo.rgb = max(base + detail * detail_strength, vec3(0.0)) * mix(additive_detail, 1.0, fade);
+							float3 detail = albedo.rgb - terrain_layer_average(albedo_tex, blend).rgb * fade - 0.5 * (1.0 - fade);
+							albedo.rgb = max(base + detail * detail_strength, float3(0.0)) * lerp(additive_detail, 1.0, fade);
 						} else {
-							vec3 average = terrain_layer_average(albedo_tex, blend).rgb;
-							albedo.rgb = base * mix(vec3(1.0), albedo.rgb / max(average, vec3(0.01)), detail_strength);
+							float3 average = terrain_layer_average(albedo_tex, blend).rgb;
+							albedo.rgb = base * lerp(float3(1.0), albedo.rgb / max(average, float3(0.01)), detail_strength);
 						}
 						albedo.a = 1.0;
 					} else {
@@ -1977,23 +1978,23 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return -1;
 			}
 
-			void compute_terrain_layer_sample(vec2 uv, vec3 world_pos) {
+			void compute_terrain_layer_sample(float2 uv, float3 world_pos) {
 				TerrainLayerSample s;
-				s.albedo = vec3(0.0);
+				s.albedo = float3(0.0);
 				s.roughness = 0.0;
-				s.normal = vec3(0.0);
+				s.normal = float3(0.0);
 				s.normal_weight = 0.0;
-				vec3 N = get_terrain_world_normal(uv);
-				vec4 weights, weights2;
+				float3 N = get_terrain_world_normal(uv);
+				float4 weights, weights2;
 				get_terrain_material_weights_both_uv(uv, N, in_position.y, weights, weights2);
 				s.weights = weights;
 				s.weights2 = weights2;
-				vec3 blend = max(get_terrain_triplanar_weights(N) - 0.05, vec3(0.0));
+				float3 blend = max(get_terrain_triplanar_weights(N) - 0.05, float3(0.0));
 				blend /= max(blend.x + blend.y + blend.z, 0.0001);
-				vec4 scales = terrain_model.TerrainLayerScales;
-				vec4 detail = terrain_model.TerrainLayerDetailStrength;
-				vec4 additive_detail = terrain_model.TerrainLayerAdditiveDetail;
-				vec3 base = model.AlbedoTexture != -1 ? texture(TEXTURE(model.AlbedoTexture), uv).rgb : vec3(1.0);
+				float4 scales = terrain_model.TerrainLayerScales;
+				float4 detail = terrain_model.TerrainLayerDetailStrength;
+				float4 additive_detail = terrain_model.TerrainLayerAdditiveDetail;
+				float3 base = model.AlbedoTexture != -1 ? texture(TEXTURE(model.AlbedoTexture), uv).rgb : float3(1.0);
 
 				if (terrain_layers_hidden()) {
 					s.albedo = base;
@@ -2003,56 +2004,56 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 					return;
 				}
 
-				vec3 to_camera = get_surface_camera_position() - world_pos;
-				vec3 V = normalize(to_camera);
+				float3 to_camera = get_surface_camera_position() - world_pos;
+				float3 V = normalize(to_camera);
 				float distance_to_camera = length(to_camera);
 				float fade = 1.0 - pow(min(distance_to_camera / max(terrain_model.TerrainLayerHeightDistance, 0.001), 1.0), 4.0);
 				fade *= terrain_model.TerrainShell > 0.0 ? 0.0 : 1.0;
-				vec4 displacement = terrain_model.TerrainLayerHeightScales * fade;
+				float4 displacement = terrain_model.TerrainLayerHeightScales * fade;
 
 
-				ivec4 height_textures = ivec4(terrain_model.TerrainLayer1HeightTexture, terrain_model.TerrainLayer2HeightTexture, terrain_model.TerrainLayer3HeightTexture, terrain_model.TerrainLayer4HeightTexture);
+				int4 height_textures = int4(terrain_model.TerrainLayer1HeightTexture, terrain_model.TerrainLayer2HeightTexture, terrain_model.TerrainLayer3HeightTexture, terrain_model.TerrainLayer4HeightTexture);
 
-				vec4 height_blend = terrain_model.TerrainLayerHeightBlend;
-				vec4 height_blend2 = terrain_model.TerrainLayerHeightBlend2;
+				float4 height_blend = terrain_model.TerrainLayerHeightBlend;
+				float4 height_blend2 = terrain_model.TerrainLayerHeightBlend2;
 				bool has_second_set = terrain_model.TerrainMaterial2Texture != -1;
 
-				if (dot(height_blend, vec4(1.0)) + (has_second_set ? dot(height_blend2, vec4(1.0)) : 0.0) > 0.0) {
+				if (dot(height_blend, float4(1.0)) + (has_second_set ? dot(height_blend2, float4(1.0)) : 0.0) > 0.0) {
 					for (int i = 0; i < 4; i++) {
 						weights[i] *= get_terrain_layer_height_factor(height_textures[i], world_pos, scales[i], blend, height_blend[i], weights[i]);
 					}
 
 					if (has_second_set) {
-						ivec4 height_textures2 = ivec4(terrain_model.TerrainLayer5HeightTexture, terrain_model.TerrainLayer6HeightTexture, terrain_model.TerrainLayer7HeightTexture, terrain_model.TerrainLayer8HeightTexture);
+						int4 height_textures2 = int4(terrain_model.TerrainLayer5HeightTexture, terrain_model.TerrainLayer6HeightTexture, terrain_model.TerrainLayer7HeightTexture, terrain_model.TerrainLayer8HeightTexture);
 
 						for (int i = 0; i < 4; i++) {
 							weights2[i] *= get_terrain_layer_height_factor(height_textures2[i], world_pos, terrain_model.TerrainLayerScales2[i], blend, height_blend2[i], weights2[i]);
 						}
 					}
 
-					float weight_sum = dot(weights, vec4(1.0)) + dot(weights2, vec4(1.0));
+					float weight_sum = dot(weights, float4(1.0)) + dot(weights2, float4(1.0));
 					weights /= max(weight_sum, 0.0001);
 					weights2 /= max(weight_sum, 0.0001);
 				}
 
-				vec4 far_scales = terrain_model.TerrainLayerFarScales;
-				vec4 far_distances = terrain_model.TerrainLayerFarDistances;
-				vec4 far_scales_b = terrain_model.TerrainLayerFarScaleB;
-				vec4 far_distances_b = terrain_model.TerrainLayerFarDistanceB;
-				vec4 fade_distances = terrain_model.TerrainLayerFadeDistance;
-				vec4 anti_tiling = terrain_model.TerrainLayerAntiTiling;
+				float4 far_scales = terrain_model.TerrainLayerFarScales;
+				float4 far_distances = terrain_model.TerrainLayerFarDistances;
+				float4 far_scales_b = terrain_model.TerrainLayerFarScaleB;
+				float4 far_distances_b = terrain_model.TerrainLayerFarDistanceB;
+				float4 fade_distances = terrain_model.TerrainLayerFadeDistance;
+				float4 anti_tiling = terrain_model.TerrainLayerAntiTiling;
 
 				for (int k = 0; k < (has_second_set ? 8 : 4); k++) {
 					int i = k & 3;
 					bool second = k >= 4;
-					accumulate_terrain_layer(s, base, ivec3(terrain_layer_side_x_texture(k), terrain_layer_albedo_texture(k), terrain_layer_side_z_texture(k)), ivec3(terrain_layer_side_x_normal_texture(k), terrain_layer_normal_texture(k), terrain_layer_side_z_normal_texture(k)), terrain_layer_height_texture(k), world_pos, blend, N, V, distance_to_camera, second ? weights2[i] : weights[i], second ? vec3(terrain_model.TerrainLayerScalesSideX2[i], terrain_model.TerrainLayerScales2[i], terrain_model.TerrainLayerScalesSideZ2[i]) : vec3(terrain_model.TerrainLayerScalesSideX[i], terrain_model.TerrainLayerScales[i], terrain_model.TerrainLayerScalesSideZ[i]), second ? vec3(terrain_model.TerrainLayerDetailStrengthSideX2[i], terrain_model.TerrainLayerDetailStrength2[i], terrain_model.TerrainLayerDetailStrengthSideZ2[i]) : vec3(terrain_model.TerrainLayerDetailStrengthSideX[i], terrain_model.TerrainLayerDetailStrength[i], terrain_model.TerrainLayerDetailStrengthSideZ[i]), second ? terrain_model.TerrainLayerAdditiveDetail2[i] : terrain_model.TerrainLayerAdditiveDetail[i], (second ? terrain_model.TerrainLayerHeightScales2[i] : terrain_model.TerrainLayerHeightScales[i]) * fade, second ? vec4(terrain_model.TerrainLayerFarScales2[i], terrain_model.TerrainLayerFarDistances2[i], terrain_model.TerrainLayerFarScaleB2[i], terrain_model.TerrainLayerFarDistanceB2[i]) : vec4(terrain_model.TerrainLayerFarScales[i], terrain_model.TerrainLayerFarDistances[i], terrain_model.TerrainLayerFarScaleB[i], terrain_model.TerrainLayerFarDistanceB[i]), second ? terrain_model.TerrainLayerFadeDistance2[i] : terrain_model.TerrainLayerFadeDistance[i], second ? terrain_model.TerrainLayerFadeDistanceXY2[i] : terrain_model.TerrainLayerFadeDistanceXY[i], second ? terrain_model.TerrainLayerAntiTiling2[i] : terrain_model.TerrainLayerAntiTiling[i], terrain_layer_detail_texture(k), second ? terrain_model.TerrainLayerDetailBumpTiling2[i] : terrain_model.TerrainLayerDetailBumpTiling[i], second ? terrain_model.TerrainLayerDetailBumpScale2[i] : terrain_model.TerrainLayerDetailBumpScale[i]);
+					accumulate_terrain_layer(s, base, int3(terrain_layer_side_x_texture(k), terrain_layer_albedo_texture(k), terrain_layer_side_z_texture(k)), int3(terrain_layer_side_x_normal_texture(k), terrain_layer_normal_texture(k), terrain_layer_side_z_normal_texture(k)), terrain_layer_height_texture(k), world_pos, blend, N, V, distance_to_camera, second ? weights2[i] : weights[i], second ? float3(terrain_model.TerrainLayerScalesSideX2[i], terrain_model.TerrainLayerScales2[i], terrain_model.TerrainLayerScalesSideZ2[i]) : float3(terrain_model.TerrainLayerScalesSideX[i], terrain_model.TerrainLayerScales[i], terrain_model.TerrainLayerScalesSideZ[i]), second ? float3(terrain_model.TerrainLayerDetailStrengthSideX2[i], terrain_model.TerrainLayerDetailStrength2[i], terrain_model.TerrainLayerDetailStrengthSideZ2[i]) : float3(terrain_model.TerrainLayerDetailStrengthSideX[i], terrain_model.TerrainLayerDetailStrength[i], terrain_model.TerrainLayerDetailStrengthSideZ[i]), second ? terrain_model.TerrainLayerAdditiveDetail2[i] : terrain_model.TerrainLayerAdditiveDetail[i], (second ? terrain_model.TerrainLayerHeightScales2[i] : terrain_model.TerrainLayerHeightScales[i]) * fade, second ? float4(terrain_model.TerrainLayerFarScales2[i], terrain_model.TerrainLayerFarDistances2[i], terrain_model.TerrainLayerFarScaleB2[i], terrain_model.TerrainLayerFarDistanceB2[i]) : float4(terrain_model.TerrainLayerFarScales[i], terrain_model.TerrainLayerFarDistances[i], terrain_model.TerrainLayerFarScaleB[i], terrain_model.TerrainLayerFarDistanceB[i]), second ? terrain_model.TerrainLayerFadeDistance2[i] : terrain_model.TerrainLayerFadeDistance[i], second ? terrain_model.TerrainLayerFadeDistanceXY2[i] : terrain_model.TerrainLayerFadeDistanceXY[i], second ? terrain_model.TerrainLayerAntiTiling2[i] : terrain_model.TerrainLayerAntiTiling[i], terrain_layer_detail_texture(k), second ? terrain_model.TerrainLayerDetailBumpTiling2[i] : terrain_model.TerrainLayerDetailBumpTiling[i], second ? terrain_model.TerrainLayerDetailBumpScale2[i] : terrain_model.TerrainLayerDetailBumpScale[i]);
 				}
 
 				if (s.normal_weight > 0.001) {
-					vec3 layer_normal = normalize(s.normal);
+					float3 layer_normal = normalize(s.normal);
 					float along = dot(layer_normal, N);
 					layer_normal = normalize(N * along + (layer_normal - N * along) * ]=] .. camera_block_name .. [=[.normal_map_strength);
-					s.normal = normalize(mix(N, layer_normal, s.normal_weight));
+					s.normal = normalize(lerp(N, layer_normal, s.normal_weight));
 				} else {
 					s.normal = N;
 				}
@@ -2060,11 +2061,11 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				terrain_layer_cache = s;
 			}
 
-			void prepare_terrain_layers(vec2 uv, vec3 world_pos) {
+			void prepare_terrain_layers(float2 uv, float3 world_pos) {
 				if (has_terrain_layers()) compute_terrain_layer_sample(uv, world_pos);
 			}
 
-			float get_terrain_weighted_value(vec4 values, vec4 values2) {
+			float get_terrain_weighted_value(float4 values, float4 values2) {
 				if (terrain_layers_hidden()) {
 					return 1.0;
 				}
@@ -2072,24 +2073,24 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return dot(terrain_layer_cache.weights, values) + dot(terrain_layer_cache.weights2, values2);
 			}
 
-			vec3 get_terrain_albedo_uv(vec2 uv, vec3 world_pos) {
-				if (!terrain_layers_hidden() && dot(terrain_layer_cache.weights, vec4(1.0)) + dot(terrain_layer_cache.weights2, vec4(1.0)) <= 0.0001) {
+			float3 get_terrain_albedo_uv(float2 uv, float3 world_pos) {
+				if (!terrain_layers_hidden() && dot(terrain_layer_cache.weights, float4(1.0)) + dot(terrain_layer_cache.weights2, float4(1.0)) <= 0.0001) {
 					return color_model.ColorMultiplier.rgb;
 				}
 
 				return terrain_layer_cache.albedo * color_model.ColorMultiplier.rgb;
 			}
 
-			vec3 blend_ground_color(vec3 albedo, vec3 world_pos) {
+			float3 blend_ground_color(float3 albedo, float3 world_pos) {
 				if (detail_model.GroundColorTexture == -1) return albedo;
 
-				vec4 m = detail_model.GroundColorUV;
-				vec2 ground_uv = vec2(dot(world_pos.xz, m.xy), dot(world_pos.xz, m.zw));
-				vec3 ground = texture(TEXTURE(detail_model.GroundColorTexture), ground_uv).rgb;
-				return mix(albedo, ground, detail_model.GroundColorBlend);
+				float4 m = detail_model.GroundColorUV;
+				float2 ground_uv = float2(dot(world_pos.xz, m.xy), dot(world_pos.xz, m.zw));
+				float3 ground = texture(TEXTURE(detail_model.GroundColorTexture), ground_uv).rgb;
+				return lerp(albedo, ground, detail_model.GroundColorBlend);
 			}
 
-			vec3 get_albedo_world(vec2 uv, vec3 world_pos) {
+			float3 get_albedo_world(float2 uv, float3 world_pos) {
 				if (surface_program_active()) return surface_program_eval(uv).albedo * color_model.ColorMultiplier.rgb;
 
 				if (has_terrain_layers()) {
@@ -2100,12 +2101,12 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 					return blend_ground_color(color_model.ColorMultiplier.rgb, world_pos);
 				}
 
-				vec4 albedo_texel = texture(TEXTURE(model.AlbedoTexture), base_uv(uv));
-				vec3 rgb1 = albedo_texel.rgb;
-				vec3 tint = color_model.ColorMultiplier.rgb;
+				float4 albedo_texel = texture(TEXTURE(model.AlbedoTexture), base_uv(uv));
+				float3 rgb1 = albedo_texel.rgb;
+				float3 tint = color_model.ColorMultiplier.rgb;
 
 				if (BlendTintByBaseAlpha) {
-					tint = mix(vec3(1.0), tint, albedo_texel.a);
+					tint = lerp(float3(1.0), tint, albedo_texel.a);
 				}
 
 				if (MultiplyAlbedo2 && detail_model.Albedo2Texture != -1) {
@@ -2114,40 +2115,40 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 					float blend = get_texture_blend_uv(uv);
 
 					if (blend != 0) {
-						vec3 rgb2 = texture(TEXTURE(detail_model.Albedo2Texture), texture2_uv(uv)).rgb;
-						rgb1 = mix(rgb1, rgb2, blend);
+						float3 rgb2 = texture(TEXTURE(detail_model.Albedo2Texture), texture2_uv(uv)).rgb;
+						rgb1 = lerp(rgb1, rgb2, blend);
 					}
 				}
 
 				if (detail_model.DetailTexture != -1) {
-					vec2 detail_uv = uv * detail_model.DetailTiling;
+					float2 detail_uv = uv * detail_model.DetailTiling;
 					float detail = texture(TEXTURE(detail_model.DetailTexture), detail_uv).a + texture(TEXTURE(detail_model.DetailTexture), detail_uv * 2.0).a;
-					rgb1 = mix(rgb1, rgb1 * detail, detail_model.DetailBlendAmount);
+					rgb1 = lerp(rgb1, rgb1 * detail, detail_model.DetailBlendAmount);
 				}
 
 				if (detail_model.DetailColorTexture != -1) {
-					vec3 detail_color = texture(TEXTURE(detail_model.DetailColorTexture), base_uv(uv) * detail_model.DetailTiling).rgb;
+					float3 detail_color = texture(TEXTURE(detail_model.DetailColorTexture), base_uv(uv) * detail_model.DetailTiling).rgb;
 
 					if (detail_model.DetailColorMode < 1.5) {
-						rgb1 *= mix(vec3(1.0), detail_color * 1.9922, detail_model.DetailBlendAmount);
+						rgb1 *= lerp(float3(1.0), detail_color * 1.9922, detail_model.DetailBlendAmount);
 					} else {
-						vec3 gamma = pow(max(rgb1, vec3(0.0)), vec3(1.0 / 2.2));
+						float3 gamma = pow(max(rgb1, float3(0.0)), float3(1.0 / 2.2));
 						detail_color *= 0.9961;
-						vec3 screen = 1.0 - (1.0 - detail_color) * (1.0 - gamma) * 2.0;
-						vec3 multiply = detail_color * gamma * 2.0;
-						vec3 overlay = mix(multiply, screen, greaterThanEqual(gamma, vec3(0.5)));
-						rgb1 = mix(rgb1, pow(max(overlay, vec3(0.0)), vec3(2.2)), detail_model.DetailBlendAmount);
+						float3 screen = 1.0 - (1.0 - detail_color) * (1.0 - gamma) * 2.0;
+						float3 multiply = detail_color * gamma * 2.0;
+						float3 overlay = select((gamma >= float3(0.5)), screen, multiply);
+						rgb1 = lerp(rgb1, pow(max(overlay, float3(0.0)), float3(2.2)), detail_model.DetailBlendAmount);
 					}
 				}
 
 				return blend_ground_color(rgb1 * tint, world_pos);
 			}
 
-			vec3 get_albedo_uv(vec2 uv) {
+			float3 get_albedo_uv(float2 uv) {
 				return get_albedo_world(uv, in_position);
 			}
 
-			vec3 get_albedo() {
+			float3 get_albedo() {
 				return get_albedo_uv(in_uv);
 			}
 
@@ -2161,17 +2162,17 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			density = true,
 		} .. model_pipeline.BuildAlphaDiscardGlsl("factor_model.AlphaCutoff", nil, camera_block_name .. ".noise_phase") .. [[
 
-			vec3 get_back_normal(vec3 N) {
+			float3 get_back_normal(float3 N) {
 				if (BentNormals) {
-					vec3 face = normalize(cross(dFdx(in_position), dFdy(in_position)));
+					float3 face = normalize(cross(ddx(in_position), ddy(in_position)));
 					return N - 2.0 * dot(N, face) * face;
 				}
 
 				return -N;
 			}
 
-			vec3 get_vertex_normal() {
-				vec3 N = normalize(in_normal);
+			float3 get_vertex_normal() {
+				float3 N = normalize(in_normal);
 
 				if (DoubleSided && gl_FrontFacing) {
 					N = get_back_normal(N);
@@ -2181,9 +2182,9 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			}
 
 			mat3 get_tbn() {
-				vec3 normal = normalize(in_normal);
-				vec3 tangent = normalize(in_tangent.xyz);
-				vec3 bitangent = cross(normal, tangent) * sign(in_tangent.w);
+				float3 normal = normalize(in_normal);
+				float3 tangent = normalize(in_tangent.xyz);
+				float3 bitangent = cross(normal, tangent) * sign(in_tangent.w);
 
 				if (DoubleSided && gl_FrontFacing) {
 					tangent = -tangent;
@@ -2194,27 +2195,27 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return mat3(tangent, bitangent, normal);
 			}
 
-			vec3 get_height_normal_tangent(vec2 uv) {
-				vec2 texel = 1.0 / vec2(textureSize(TEXTURE(displacement_model.HeightTexture), 0));
-				float left = get_height_sample(uv - vec2(texel.x, 0.0));
-				float right = get_height_sample(uv + vec2(texel.x, 0.0));
-				float down = get_height_sample(uv - vec2(0.0, texel.y));
-				float up = get_height_sample(uv + vec2(0.0, texel.y));
-				return normalize(vec3((left - right) / (2.0 * texel.x), (down - up) / (2.0 * texel.y), 1.0 / displacement_model.HeightScale));
+			float3 get_height_normal_tangent(float2 uv) {
+				float2 texel = 1.0 / float2(textureSize(TEXTURE(displacement_model.HeightTexture), 0));
+				float left = get_height_sample(uv - float2(texel.x, 0.0));
+				float right = get_height_sample(uv + float2(texel.x, 0.0));
+				float down = get_height_sample(uv - float2(0.0, texel.y));
+				float up = get_height_sample(uv + float2(0.0, texel.y));
+				return normalize(float3((left - right) / (2.0 * texel.x), (down - up) / (2.0 * texel.y), 1.0 / displacement_model.HeightScale));
 			}
 
 			]] .. model_pipeline.BuildNormalDecodeGlsl() .. [[
-			vec3 get_normal_map(vec2 uv) {
+			float3 get_normal_map(float2 uv) {
 				if (surface_program_active()) {
-					vec3 n = surface_program_eval(uv).normal;
-					return normalize(vec3(n.xy * factor_model.NormalMapMultiplier, n.z));
+					float3 n = surface_program_eval(uv).normal;
+					return normalize(float3(n.xy * factor_model.NormalMapMultiplier, n.z));
 				}
 
-				vec3 N = vec3(0.0, 0.0, 1.0);
+				float3 N = float3(0.0, 0.0, 1.0);
 
 				if (model.NormalTexture != -1) {
 					N = decode_normal_texture(texture(TEXTURE(model.NormalTexture), bump_uv(uv)));
-					N = normalize(vec3(N.xy * factor_model.NormalMapMultiplier, N.z));
+					N = normalize(float3(N.xy * factor_model.NormalMapMultiplier, N.z));
 				} else if (has_heightmap()) {
 					N = get_height_normal_tangent(uv);
 				}
@@ -2223,43 +2224,43 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 					float blend = get_texture_blend_uv(uv);
 
 					if (blend != 0) {
-						N = normalize(mix(N, decode_normal_texture(texture(TEXTURE(detail_model.Normal2Texture), uv)), blend));
+						N = normalize(lerp(N, decode_normal_texture(texture(TEXTURE(detail_model.Normal2Texture), uv)), blend));
 					}
 				}
 
-				N = normalize(vec3(N.xy * ]] .. camera_block_name .. [[.normal_map_strength, N.z));
+				N = normalize(float3(N.xy * ]] .. camera_block_name .. [[.normal_map_strength, N.z));
 
 				if (detail_model.DetailTexture != -1) {
-					vec2 detail_uv = uv * detail_model.DetailTiling;
-					vec2 detail = texture(TEXTURE(detail_model.DetailTexture), detail_uv).xy + texture(TEXTURE(detail_model.DetailTexture), detail_uv * 2.0).xy;
+					float2 detail_uv = uv * detail_model.DetailTiling;
+					float2 detail = texture(TEXTURE(detail_model.DetailTexture), detail_uv).xy + texture(TEXTURE(detail_model.DetailTexture), detail_uv * 2.0).xy;
 					detail = (detail - 1.0) * detail_model.DetailBumpScale;
 					N.xy += detail;
 				}
 
 				if (detail_model.DetailNormalTexture != -1) {
-					vec3 detail_normal = decode_normal_map(texture(TEXTURE(detail_model.DetailNormalTexture), base_uv(uv) * detail_model.DetailTiling).xy);
-					detail_normal = mix(vec3(0.0, 0.0, 1.0), detail_normal, detail_model.DetailBlendAmount * detail_model.DetailBumpScale);
-					N = normalize(N * detail_normal.z + vec3(N.z * detail_normal.z * detail_normal.xy, 0.0));
+					float3 detail_normal = decode_normal_map(texture(TEXTURE(detail_model.DetailNormalTexture), base_uv(uv) * detail_model.DetailTiling).xy);
+					detail_normal = lerp(float3(0.0, 0.0, 1.0), detail_normal, detail_model.DetailBlendAmount * detail_model.DetailBumpScale);
+					N = normalize(N * detail_normal.z + float3(N.z * detail_normal.z * detail_normal.xy, 0.0));
 				}
 
 				if (micro_detail_model.MicroDetailTexture != -1 && micro_detail_model.MicroDetailNormal > 0.0) {
-					vec2 grain_uv = uv * micro_detail_model.MicroDetailTiling;
-					vec2 texel = 1.0 / vec2(textureSize(TEXTURE(micro_detail_model.MicroDetailTexture), 0));
+					float2 grain_uv = uv * micro_detail_model.MicroDetailTiling;
+					float2 texel = 1.0 / float2(textureSize(TEXTURE(micro_detail_model.MicroDetailTexture), 0));
 					float height = texture(TEXTURE(micro_detail_model.MicroDetailTexture), grain_uv).r;
-					float right = texture(TEXTURE(micro_detail_model.MicroDetailTexture), grain_uv + vec2(texel.x, 0.0)).r;
-					float up = texture(TEXTURE(micro_detail_model.MicroDetailTexture), grain_uv + vec2(0.0, texel.y)).r;
-					N.xy -= vec2(right - height, up - height) * micro_detail_model.MicroDetailNormal;
+					float right = texture(TEXTURE(micro_detail_model.MicroDetailTexture), grain_uv + float2(texel.x, 0.0)).r;
+					float up = texture(TEXTURE(micro_detail_model.MicroDetailTexture), grain_uv + float2(0.0, texel.y)).r;
+					N.xy -= float2(right - height, up - height) * micro_detail_model.MicroDetailNormal;
 				}
 
 				return normalize(N);
 			}
 
-			vec3 get_combined_normal(vec2 uv, mat3 tbn) {
+			float3 get_combined_normal(float2 uv, mat3 tbn) {
 				return normalize(tbn * get_normal_map(uv));
 			}
 
-			vec3 get_normal(vec2 uv, mat3 tbn) {
-				vec3 N = get_combined_normal(uv, tbn);
+			float3 get_normal(float2 uv, mat3 tbn) {
+				float3 N = get_combined_normal(uv, tbn);
 
 				if (has_terrain_layers()) {
 					return terrain_layer_cache.normal;
@@ -2268,17 +2269,17 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return N;
 			}
 
-			float get_normal_alpha(vec2 uv) {
+			float get_normal_alpha(float2 uv) {
 				float alpha = texture(TEXTURE(model.NormalTexture), bump_uv(uv)).a;
 
 				if (detail_model.Normal2Texture != -1) {
-					alpha = mix(alpha, texture(TEXTURE(detail_model.Normal2Texture), uv).a, get_texture_blend_uv(uv));
+					alpha = lerp(alpha, texture(TEXTURE(detail_model.Normal2Texture), uv).a, get_texture_blend_uv(uv));
 				}
 
 				return alpha;
 			}
 
-			float get_gloss(vec2 uv) {
+			float get_gloss(float2 uv) {
 				if (SpecularFromRoughnessMask) {
 					float mask = 1.0;
 
@@ -2298,13 +2299,13 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return 1.0;
 			}
 
-			float get_texture_cavity(vec2 uv) {
+			float get_texture_cavity(float2 uv) {
 				if (MetallicRoughnessAlphaIsCavity && aux_model.MetallicRoughnessTexture != -1) return texture(TEXTURE(aux_model.MetallicRoughnessTexture), uv).a;
 
 				return aux_model.RoughnessTexture != -1 ? texture(TEXTURE(aux_model.RoughnessTexture), uv).g : 0.0;
 			}
 
-			float get_roughness_texel(vec2 uv) {
+			float get_roughness_texel(float2 uv) {
 				if (surface_program_active()) return surface_program_eval(uv).roughness;
 
 				if (model.AlbedoTexture != -1 && AlbedoTextureAlphaIsRoughness) {
@@ -2319,7 +2320,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 					float roughness = texture(TEXTURE(aux_model.MetallicRoughnessTexture), uv).g;
 
 					if (aux_model.MetallicRoughness2Texture != -1) {
-						roughness = mix(roughness, texture(TEXTURE(aux_model.MetallicRoughness2Texture), uv).g, get_texture_blend_uv(uv));
+						roughness = lerp(roughness, texture(TEXTURE(aux_model.MetallicRoughness2Texture), uv).g, get_texture_blend_uv(uv));
 					}
 
 					return roughness;
@@ -2328,7 +2329,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return -1.0;
 			}
 
-			float get_metallic(vec2 uv) {
+			float get_metallic(float2 uv) {
 				if (surface_program_active()) return clamp(surface_program_eval(uv).metallic, 0.0, 1.0);
 
 				float val = 1.0;
@@ -2346,10 +2347,10 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				if (aux_model.MetallicTexture != -1) {
 					val = texture(TEXTURE(aux_model.MetallicTexture), uv).r;
 				} else if (aux_model.MetallicRoughnessTexture != -1) {
-					vec3 packed_texel = texture(TEXTURE(aux_model.MetallicRoughnessTexture), uv).rgb;
+					float3 packed_texel = texture(TEXTURE(aux_model.MetallicRoughnessTexture), uv).rgb;
 
 					if (aux_model.MetallicRoughness2Texture != -1) {
-						packed_texel = mix(packed_texel, texture(TEXTURE(aux_model.MetallicRoughness2Texture), uv).rgb, get_texture_blend_uv(uv));
+						packed_texel = lerp(packed_texel, texture(TEXTURE(aux_model.MetallicRoughness2Texture), uv).rgb, get_texture_blend_uv(uv));
 					}
 
 					val = MetallicRoughnessIsMR ? packed_texel.r : packed_texel.b;
@@ -2365,7 +2366,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return val;
 			}
 
-			float get_roughness(vec2 uv) {
+			float get_roughness(float2 uv) {
 				if (surface_program_active()) {
 					float roughness = clamp(surface_program_eval(uv).roughness, 0.0, 1.0);
 					return clamp(roughness * roughness, 0.002, 1.0);
@@ -2383,7 +2384,7 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 						return clamp(val * val, 0.002, 1.0);
 					}
 				} else {
-					val = mix(factor_model.RoughnessMin, factor_model.RoughnessMax, val);
+					val = lerp(factor_model.RoughnessMin, factor_model.RoughnessMax, val);
 				}
 
 				val *= factor_model.RoughnessMultiplier;
@@ -2395,21 +2396,21 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 				return val;
 			}
 
-			float get_antialiased_roughness(vec3 N, float alpha) {
-				vec3 dx = dFdx(N);
-				vec3 dy = dFdy(N);
+			float get_antialiased_roughness(float3 N, float alpha) {
+				float3 dx = ddx(N);
+				float3 dy = ddy(N);
 				float kernel = 2.0 * 0.15915494 * (dot(dx, dx) + dot(dy, dy)) * smoothstep(0.0, 0.05, alpha);
 				return sqrt(clamp(alpha * alpha + min(kernel, 0.18), 0.0, 1.0));
 			}
 
 			]] .. render3d.GetEmissiveGLSL() .. [[
 
-			vec3 get_emissive(vec2 uv) {
+			float3 get_emissive(float2 uv) {
 				if (surface_program_active()) {
-					return min(max(surface_program_eval(uv).emissive, vec3(0.0)) * EMISSIVE_REFERENCE_LUMINANCE, vec3(EMISSIVE_MAX_LUMINANCE));
+					return min(max(surface_program_eval(uv).emissive, float3(0.0)) * EMISSIVE_REFERENCE_LUMINANCE, float3(EMISSIVE_MAX_LUMINANCE));
 				}
 
-				vec3 emissive = vec3(0.0);
+				float3 emissive = float3(0.0);
 
 				if (Additive) {
 					emissive = get_albedo_uv(uv) * aux_model.EmissiveMultiplier.rgb * aux_model.EmissiveMultiplier.a;
@@ -2420,29 +2421,29 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 					}
 					emissive = get_albedo_uv(uv) * mask * aux_model.EmissiveMultiplier.rgb * aux_model.EmissiveMultiplier.a;
 				} else if (aux_model.EmissiveTexture != -1) {
-					vec3 texel = texture(TEXTURE(aux_model.EmissiveTexture), uv).rgb;
-					vec3 source = EmissiveTextureIsColor ? mix(texel, texel * get_albedo_uv(uv), factor_model.EmissiveAlbedoFactor) : get_albedo_uv(uv) * texel.r;
+					float3 texel = texture(TEXTURE(aux_model.EmissiveTexture), uv).rgb;
+					float3 source = EmissiveTextureIsColor ? lerp(texel, texel * get_albedo_uv(uv), factor_model.EmissiveAlbedoFactor) : get_albedo_uv(uv) * texel.r;
 					emissive = source * aux_model.EmissiveMultiplier.rgb * aux_model.EmissiveMultiplier.a;
 				} else if (aux_model.MetallicTexture != -1 && MetallicTextureAlphaIsEmissive) {
 					float mask = texture(TEXTURE(aux_model.MetallicTexture), uv).a;
 					emissive = get_albedo_uv(uv) * mask * aux_model.EmissiveMultiplier.rgb * aux_model.EmissiveMultiplier.a;
 				} else {
-					return vec3(0.0);
+					return float3(0.0);
 				}
 
-				return min(emissive * EMISSIVE_REFERENCE_LUMINANCE, vec3(EMISSIVE_MAX_LUMINANCE));
+				return min(emissive * EMISSIVE_REFERENCE_LUMINANCE, float3(EMISSIVE_MAX_LUMINANCE));
 			}
 
 			]] .. surface_features.GetGetterGLSL() .. [[
 
-			float get_specular(vec2 uv) {
+			float get_specular(float2 uv) {
 				float val = factor_model.SpecularMultiplier * get_gloss(uv);
 
 				if (aux_model.PackedSpecularScale > 0.0 && aux_model.MetallicRoughnessTexture != -1) {
 					float packed_specular = texture(TEXTURE(aux_model.MetallicRoughnessTexture), uv).b;
 
 					if (aux_model.MetallicRoughness2Texture != -1) {
-						packed_specular = mix(packed_specular, texture(TEXTURE(aux_model.MetallicRoughness2Texture), uv).b, get_texture_blend_uv(uv));
+						packed_specular = lerp(packed_specular, texture(TEXTURE(aux_model.MetallicRoughness2Texture), uv).b, get_texture_blend_uv(uv));
 					}
 
 					val = factor_model.SpecularMultiplier * packed_specular * aux_model.PackedSpecularScale;

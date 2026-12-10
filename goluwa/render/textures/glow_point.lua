@@ -13,8 +13,8 @@ local tex = Texture.New{
 	},
 }
 tex:Shade([[
-	float dist = distance(uv, vec2(0.5));
+	float dist = distance(uv, float2(0.5));
 	float alpha = 1.0 - clamp(dist / 0.5, 0.0, 1.0);
-	return vec4(1.0, 1.0, 1.0, pow(alpha, 8));
+	return float4(1.0, 1.0, 1.0, pow(alpha, 8));
 ]])
 return tex

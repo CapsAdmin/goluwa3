@@ -103,12 +103,12 @@ local function pass_filter(iteration)
 		Shader = compute_helpers.GetScreenHelpersGLSL() .. glsl_common.GetEdgeWeightsGLSL() .. gbuffer_layout.GetDecodeGLSL("shadow_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shadow_data") .. [[
 
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_visibility);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_visibility);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				vec4 center = texelFetch(TEXTURE(shadow_data.source_tex), pos, 0);
+				float4 center = texelFetch(TEXTURE(shadow_data.source_tex), pos, 0);
 				float depth = gbuffer_depth(pos);
 
 				if (depth <= 0.0) {
@@ -116,24 +116,24 @@ local function pass_filter(iteration)
 					return;
 				}
 
-				vec4 moments = texelFetch(TEXTURE(shadow_data.moments_tex), pos, 0);
-				vec2 deviation = sqrt(max(moments.zw - center.rg * center.rg, vec2(0.0)) / max(moments.x, 1.0));
+				float4 moments = texelFetch(TEXTURE(shadow_data.moments_tex), pos, 0);
+				float2 deviation = sqrt(max(moments.zw - center.rg * center.rg, float2(0.0)) / max(moments.x, 1.0));
 				// a few frames of history give no deviation to trust yet
-				vec2 tolerance = moments.x < 4.0 ? vec2(1e3) : shadow_data.deviations * deviation + 0.02;
-				vec3 P = get_world_pos((vec2(pos) + 0.5) / vec2(size), depth);
-				vec3 N = gbuffer_normal(pos);
+				float2 tolerance = moments.x < 4.0 ? float2(1e3) : shadow_data.deviations * deviation + 0.02;
+				float3 P = get_world_pos((float2(pos) + 0.5) / float2(size), depth);
+				float3 N = gbuffer_normal(pos);
 				float view_depth = distance(P, shadow_data.camera_position.xyz);
 				float plane_tolerance = edge_plane_tolerance(view_depth);
-				vec4 sum = vec4(0.0);
-				vec2 total = vec2(0.0);
+				float4 sum = float4(0.0);
+				float2 total = float2(0.0);
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						ivec2 q = pos + ivec2(x, y) * shadow_data.step;
+						int2 q = pos + int2(x, y) * shadow_data.step;
 
-						if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+						if (any((q < int2(0))) || any((q >= size))) continue;
 
-						vec4 value = texelFetch(TEXTURE(shadow_data.source_tex), q, 0);
+						float4 value = texelFetch(TEXTURE(shadow_data.source_tex), q, 0);
 						float w = (x == 0 ? 0.5 : 0.25) * (y == 0 ? 0.5 : 0.25);
 
 						if (q != pos) {
@@ -141,19 +141,19 @@ local function pass_filter(iteration)
 
 							if (q_depth <= 0.0) continue;
 
-							vec3 q_P = get_world_pos((vec2(q) + 0.5) / vec2(size), q_depth);
+							float3 q_P = get_world_pos((float2(q) + 0.5) / float2(size), q_depth);
 							w *= edge_plane_weight(N, P, q_P, plane_tolerance) * edge_normal_weight(N, gbuffer_normal(q), 16.0);
 						}
 
-						vec2 wv = w * value.ba * exp(-abs(value.rg - center.rg) / tolerance);
+						float2 wv = w * value.ba * exp(-abs(value.rg - center.rg) / tolerance);
 						sum.rg += value.rg * wv;
 						sum.ba += value.ba * w;
 						total += wv;
 					}
 				}
 
-				vec2 visibility = vec2(total.x > 0.0 ? sum.r / total.x : center.r, total.y > 0.0 ? sum.g / total.y : center.g);
-				imageStore(out_visibility, pos, vec4(visibility, center.ba));
+				float2 visibility = float2(total.x > 0.0 ? sum.r / total.x : center.r, total.y > 0.0 ? sum.g / total.y : center.g);
+				imageStore(out_visibility, pos, float4(visibility, center.ba));
 			}
 		]],
 	}
@@ -201,21 +201,21 @@ local passes = {
 		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. "\n" .. optical_rays.GetGLSL() .. ray_materials.GetAlphaTestGLSL() .. surface_lighting.GetGLSL("lighting_data", true) .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data") .. screen_reconstruct.GetGeometricNormalGLSL("lighting_data", {world_pos_function = "get_world_pos"}) .. [[
 
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_raw);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_raw);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
 				float depth = gbuffer_depth(pos);
 
 				if (depth <= 0.0) {
-					imageStore(out_raw, pos, vec4(1.0, 1.0, 0.0, 0.0));
+					imageStore(out_raw, pos, float4(1.0, 1.0, 0.0, 0.0));
 					return;
 				}
 
-				vec3 P = get_world_pos((vec2(pos) + 0.5) / vec2(size), depth);
-				vec3 V = normalize(lighting_data.camera_position.xyz - P);
-				vec3 N = bend_normal_to_view(gbuffer_normal(pos), V);
+				float3 P = get_world_pos((float2(pos) + 0.5) / float2(size), depth);
+				float3 V = normalize(lighting_data.camera_position.xyz - P);
+				float3 N = bend_normal_to_view(gbuffer_normal(pos), V);
 				imageStore(out_raw, pos, trace_ray_shadows(P, N, get_geometric_normal(pos, P, depth, V), normalize(gbuffer_geometric_normal(pos)), gbuffer_is_lit_from_behind(pos)));
 			}
 		]],
@@ -292,47 +292,47 @@ local passes = {
 		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("shadow_data") .. [[
 
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_visibility);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_visibility);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				vec4 current = texelFetch(TEXTURE(shadow_data.raw_tex), pos, 0);
-				vec2 uv = get_screen_uv(pos, size);
+				float4 current = texelFetch(TEXTURE(shadow_data.raw_tex), pos, 0);
+				float2 uv = get_screen_uv(pos, size);
 				float history_length = 0.0;
-				vec4 history = current;
-				vec2 history_squared = current.rg * current.rg;
-				vec3 N = gbuffer_normal(pos);
+				float4 history = current;
+				float2 history_squared = current.rg * current.rg;
+				float3 N = gbuffer_normal(pos);
 
 				if (shadow_data.history_tex != -1 && shadow_data.velocity_tex != -1 && gbuffer_depth(pos) > 0.0) {
-					vec4 motion = texture(TEXTURE(shadow_data.velocity_tex), uv);
-					vec2 history_pixel = (uv - motion.xy) * vec2(size) - 0.5;
-					ivec2 base = ivec2(floor(history_pixel));
-					vec2 f = history_pixel - vec2(base);
+					float4 motion = texture(TEXTURE(shadow_data.velocity_tex), uv);
+					float2 history_pixel = (uv - motion.xy) * float2(size) - 0.5;
+					int2 base = int2(floor(history_pixel));
+					float2 f = history_pixel - float2(base);
 					float depth_tolerance = 0.05 * motion.z + 0.02 * shadow_data.view_scale;
 					float total = 0.0;
 					float length_sum = 0.0;
-					vec2 has_sum = vec2(0.0);
-					vec2 visibility_sum = vec2(0.0);
-					vec2 squared_sum = vec2(0.0);
-					vec2 visibility_total = vec2(0.0);
+					float2 has_sum = float2(0.0);
+					float2 visibility_sum = float2(0.0);
+					float2 squared_sum = float2(0.0);
+					float2 visibility_total = float2(0.0);
 
 					for (int tap = 0; tap < 4; tap++) {
-						ivec2 offset = ivec2(tap & 1, tap >> 1);
-						ivec2 texel = base + offset;
+						int2 offset = int2(tap & 1, tap >> 1);
+						int2 texel = base + offset;
 
-						if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, size))) continue;
+						if (any((texel < int2(0))) || any((texel >= size))) continue;
 
-						vec4 moments = texelFetch(TEXTURE(shadow_data.history_moments_tex), texel, 0);
+						float4 moments = texelFetch(TEXTURE(shadow_data.history_moments_tex), texel, 0);
 
 						if (moments.y <= 0.0 || abs(moments.y - motion.z) > depth_tolerance) continue;
 
-						vec4 value = texelFetch(TEXTURE(shadow_data.history_tex), texel, 0);
+						float4 value = texelFetch(TEXTURE(shadow_data.history_tex), texel, 0);
 						// a pixel on an edge shows one surface or the other as the jitter moves, and averaging both lights a crevice with the light its lip receives
-						vec3 history_N = oct_decode(texelFetch(TEXTURE(shadow_data.history_normal_tex), texel, 0).rg);
+						float3 history_N = oct_decode(texelFetch(TEXTURE(shadow_data.history_normal_tex), texel, 0).rg);
 						float w = (offset.x == 0 ? 1.0 - f.x : f.x) * (offset.y == 0 ? 1.0 - f.y : f.y) * smoothstep(0.8, 0.95, dot(history_N, N));
 						// a pixel without a group's light holds a placeholder visibility of one, averaged in it lights a shadowed surface the jitter or motion puts there
-						vec2 wv = w * value.ba;
+						float2 wv = w * value.ba;
 						total += w;
 						length_sum += w * moments.x;
 						has_sum += w * value.ba;
@@ -344,54 +344,54 @@ local passes = {
 					if (total > 1e-3) {
 						history_length = length_sum / total;
 						history.ba = has_sum / total;
-						history.rg = mix(current.rg, visibility_sum / max(visibility_total, vec2(1e-6)), greaterThan(visibility_total, vec2(1e-6)));
-						history_squared = mix(history.rg * history.rg, squared_sum / max(visibility_total, vec2(1e-6)), greaterThan(visibility_total, vec2(1e-6)));
+						history.rg = select((visibility_total > float2(1e-6)), visibility_sum / max(visibility_total, float2(1e-6)), current.rg);
+						history_squared = select((visibility_total > float2(1e-6)), squared_sum / max(visibility_total, float2(1e-6)), history.rg * history.rg);
 					}
 				}
 
-				vec2 mean = vec2(0.0);
-				vec2 mean_squared = vec2(0.0);
-				vec2 count = vec2(0.0);
+				float2 mean = float2(0.0);
+				float2 mean_squared = float2(0.0);
+				float2 count = float2(0.0);
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						vec4 value = texelFetch(TEXTURE(shadow_data.raw_tex), clamp(pos + ivec2(x, y), ivec2(0), size - 1), 0);
+						float4 value = texelFetch(TEXTURE(shadow_data.raw_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0);
 						mean += value.rg * value.ba;
 						mean_squared += value.rg * value.rg * value.ba;
 						count += value.ba;
 					}
 				}
 
-				mean /= max(count, vec2(1.0));
-				vec2 spread = mix(vec2(1.0), 1.5 * sqrt(max(mean_squared / max(count, vec2(1.0)) - mean * mean, vec2(0.0))) + 0.3, greaterThan(count, vec2(0.0)));
-				vec2 clamped = clamp(history.rg, mean - spread, mean + spread);
+				mean /= max(count, float2(1.0));
+				float2 spread = select((count > float2(0.0)), 1.5 * sqrt(max(mean_squared / max(count, float2(1.0)) - mean * mean, float2(0.0))) + 0.3, float2(1.0));
+				float2 clamped = clamp(history.rg, mean - spread, mean + spread);
 
 				if (clamped != history.rg) history_length = min(history_length, 3.0);
 
 				history.rg = clamped;
 				history_length = min(history_length + 1.0, shadow_data.max_history);
 				float alpha = 1.0 / history_length;
-				vec2 history_weight = history.ba * (1.0 - alpha);
-				vec2 current_weight = current.ba * alpha;
-				vec2 weight = max(history_weight + current_weight, vec2(1e-6));
-				vec2 present = vec2(greaterThan(history_weight + current_weight, vec2(0.0)));
-				vec4 visibility = vec4(
-					mix(vec2(1.0), (history.rg * history_weight + current.rg * current_weight) / weight, present),
-					mix(history.ba, current.ba, alpha)
+				float2 history_weight = history.ba * (1.0 - alpha);
+				float2 current_weight = current.ba * alpha;
+				float2 weight = max(history_weight + current_weight, float2(1e-6));
+				float2 present = float2((history_weight + current_weight > float2(0.0)));
+				float4 visibility = float4(
+					lerp(float2(1.0), (history.rg * history_weight + current.rg * current_weight) / weight, present),
+					lerp(history.ba, current.ba, alpha)
 				);
-				vec2 squared = mix(vec2(1.0), (history_squared * history_weight + current.rg * current.rg * current_weight) / weight, present);
+				float2 squared = lerp(float2(1.0), (history_squared * history_weight + current.rg * current.rg * current_weight) / weight, present);
 				float view_depth = 0.0;
 				float depth = gbuffer_depth(pos);
 
 				if (depth > 0.0) {
-					vec4 clip = vec4(uv * 2.0 - 1.0, depth, 1.0);
-					vec4 view = shadow_data.inv_projection * clip;
+					float4 clip = float4(uv * 2.0 - 1.0, depth, 1.0);
+					float4 view = shadow_data.inv_projection * clip;
 					view_depth = -view.z / view.w;
 				}
 
 				imageStore(out_visibility, pos, visibility);
-				imageStore(out_moments, pos, vec4(history_length, view_depth, squared));
-				imageStore(out_normal, pos, vec4(oct_encode(N), 0.0, 0.0));
+				imageStore(out_moments, pos, float4(history_length, view_depth, squared));
+				imageStore(out_normal, pos, float4(oct_encode(N), 0.0, 0.0));
 			}
 		]],
 	},

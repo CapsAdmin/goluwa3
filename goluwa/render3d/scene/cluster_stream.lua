@@ -1033,27 +1033,27 @@ local GLSL = [[
 		uint geometry;
 		uint page;
 		uint cluster_count;
-		vec4 sphere;
+		float4 sphere;
 		float error;
 		uint batch;
 		uint draw_set;
 		uint pad;
 	};
 	struct cs_cluster {
-		vec4 bounds;
-		vec4 lod_sphere;
+		float4 bounds;
+		float4 lod_sphere;
 		float lod_error;
 		int gen;
 		uint group_index;
 		uint data_offset;
 		uint counts;
-		ivec3 pos_min;
-		ivec2 uv_min;
+		int3 pos_min;
+		int2 uv_min;
 		uint bits;
 		uint bits2;
 	};
 	struct cs_geometry {
-		vec3 pos_min;
+		float3 pos_min;
 		float pos_step;
 		float uv_step;
 		uint residency_base;
@@ -1064,15 +1064,15 @@ local GLSL = [[
 	struct CSClusters_t { cs_cluster c[]; }; typealias CSClusters = Ptr<CSClusters_t>;
 	struct CSWords_t { uint w[]; }; typealias CSWords = Ptr<CSWords_t>;
 	struct CSGeometries_t { cs_geometry g[]; }; typealias CSGeometries = Ptr<CSGeometries_t>;
-	struct CSVisible_t { uvec2 v[]; }; typealias CSVisible = Ptr<CSVisible_t>;
+	struct CSVisible_t { uint2 v[]; }; typealias CSVisible = Ptr<CSVisible_t>;
 	struct CSState_t { uint w[]; }; typealias CSState = Ptr<CSState_t>;
 	]] .. instances.TLAS_INSTANCE_GLSL .. instances.RASTER_DATA_GLSL .. instances.INSTANCE_DATA_GLSL .. [[
 	struct CSTLAS_t { tlas_instance t[]; }; typealias CSTLAS = Ptr<CSTLAS_t>;
 	struct CSRaster_t { raster_data r[]; }; typealias CSRaster = Ptr<CSRaster_t>;
 	struct CSInstanceData_t { instance_data d[]; }; typealias CSInstanceData = Ptr<CSInstanceData_t>;
 
-	vec3 cs_transform(float m[12], vec3 p) {
-		return vec3(
+	float3 cs_transform(float m[12], float3 p) {
+		return float3(
 			m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3],
 			m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7],
 			m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]
@@ -1080,7 +1080,7 @@ local GLSL = [[
 	}
 
 	float cs_scale(float m[12]) {
-		return max(length(vec3(m[0], m[4], m[8])), max(length(vec3(m[1], m[5], m[9])), length(vec3(m[2], m[6], m[10]))));
+		return max(length(float3(m[0], m[4], m[8])), max(length(float3(m[1], m[5], m[9])), length(float3(m[2], m[6], m[10]))));
 	}
 
 	uint cs_bits(uint64_t words, uint at, uint count) {
@@ -1097,12 +1097,12 @@ local GLSL = [[
 	}
 ]]
 local CULL_GLSL = GLSL .. [[
-	float cs_projected(float error, vec3 center, float radius) {
+	float cs_projected(float error, float3 center, float radius) {
 		float d = max(distance(center, compute.camera_position) - radius, 0.0001);
 		return error * compute.focal / d;
 	}
 
-	bool cs_outside(vec4 plane, vec3 center, float radius) {
+	bool cs_outside(float4 plane, float3 center, float radius) {
 		return dot(plane.xyz, center) + plane.w < -radius;
 	}
 
@@ -1132,7 +1132,7 @@ local CULL_GLSL = GLSL .. [[
 			if (finer_resident && cs_projected(c.lod_error * scale, cs_transform(t.m, c.lod_sphere.xyz), c.lod_sphere.w * scale) > compute.pixel_error) return;
 		}
 
-		vec3 center = cs_transform(t.m, c.bounds.xyz);
+		float3 center = cs_transform(t.m, c.bounds.xyz);
 		float radius = c.bounds.w * scale;
 
 		for (int i = 0; i < 6; i++) {
@@ -1148,7 +1148,7 @@ local CULL_GLSL = GLSL .. [[
 			return;
 		}
 
-		CSVisible(compute.visible).v[set * uint(compute.max_visible) + index] = uvec2(candidate_index, lane);
+		CSVisible(compute.visible).v[set * uint(compute.max_visible) + index] = uint2(candidate_index, lane);
 	}
 ]]
 local compute_block = {
@@ -1508,15 +1508,15 @@ local draw_block = {
 	end,
 }
 local VERTEX_MAIN = [=[
-	vec3 cs_unfold(vec2 p) {
-		vec3 n = vec3(p, 1.0 - abs(p.x) - abs(p.y));
+	float3 cs_unfold(float2 p) {
+		float3 n = float3(p, 1.0 - abs(p.x) - abs(p.y));
 		float t = max(-n.z, 0.0);
-		n.xy += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
+		n.xy += float2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
 		return normalize(n);
 	}
 
 	void main() {
-		uvec2 entry = CSVisible(cs_draw.visible).v[gl_InstanceIndex];
+		uint2 entry = CSVisible(cs_draw.visible).v[gl_InstanceIndex];
 		cs_candidate cand = CSCandidates(cs_draw.candidates).c[entry.x];
 		uint64_t page = cs_draw.pool + uint64_t(cand.page) * 16ul;
 		cs_cluster c = CSClusters(page).c[entry.y];
@@ -1527,7 +1527,7 @@ local VERTEX_MAIN = [=[
 		out_triangle = triangle;
 
 		if (triangle >= triangle_count) {
-			gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+			gl_Position = float4(2.0, 2.0, 2.0, 1.0);
 			return;
 		}
 
@@ -1543,19 +1543,19 @@ local VERTEX_MAIN = [=[
 		uint64_t index_words = words + uint64_t(((vertex_count * vertex_bits + 31u) >> 5u) * 4u);
 		uint local_vertex = cs_bits(index_words, uint(gl_VertexIndex) * index_bits, index_bits);
 		uint at = local_vertex * vertex_bits;
-		ivec3 q;
+		int3 q;
 		q.x = int(cs_bits(words, at, bx)) + c.pos_min.x;
 		at += bx;
 		q.y = int(cs_bits(words, at, by)) + c.pos_min.y;
 		at += by;
 		q.z = int(cs_bits(words, at, bz)) + c.pos_min.z;
 		at += bz;
-		ivec2 quv;
+		int2 quv;
 		quv.x = int(cs_bits(words, at, bu)) + c.uv_min.x;
 		at += bu;
 		quv.y = int(cs_bits(words, at, bv)) + c.uv_min.y;
 		at += bv;
-		vec2 n;
+		float2 n;
 		n.x = float(cs_bits(words, at, ]=] .. format.NORMAL_BITS .. [=[u)) / ]=] .. (
 		2 ^ format.NORMAL_BITS - 1
 	) .. [=[.0 * 2.0 - 1.0;
@@ -1564,7 +1564,7 @@ local VERTEX_MAIN = [=[
 		2 ^ format.NORMAL_BITS - 1
 	) .. [=[.0 * 2.0 - 1.0;
 		at += ]=] .. format.NORMAL_BITS .. [=[u;
-		vec2 tn;
+		float2 tn;
 		tn.x = float(cs_bits(words, at, ]=] .. format.TANGENT_BITS .. [=[u)) / ]=] .. (
 		2 ^ format.TANGENT_BITS - 1
 	) .. [=[.0 * 2.0 - 1.0;
@@ -1575,34 +1575,34 @@ local VERTEX_MAIN = [=[
 		at += ]=] .. format.TANGENT_BITS .. [=[u;
 		float tangent_sign = cs_bits(words, at, 1u) == 1u ? -1.0 : 1.0;
 		cs_geometry geometry = CSGeometries(cs_draw.geometries).g[cand.geometry];
-		vec3 local_position = geometry.pos_min + vec3(q) * geometry.pos_step;
-		vec2 uv = vec2(quv) * geometry.uv_step;
-		vec3 normal = cs_unfold(n);
-		vec4 tangent = vec4(cs_unfold(tn), tangent_sign);
+		float3 local_position = geometry.pos_min + float3(q) * geometry.pos_step;
+		float2 uv = float2(quv) * geometry.uv_step;
+		float3 normal = cs_unfold(n);
+		float4 tangent = float4(cs_unfold(tn), tangent_sign);
 		tlas_instance t = CSTLAS(cs_draw.tlas).t[cand.row];
 		instance_data inst = CSInstanceData(cs_draw.instance_data).d[cand.row];
 		mat4 world = world_from(t.m, 0.0, inst.dynamic, inst.overlay);
 		mat4 prev_world = world_from(CSRaster(cs_draw.raster).r[cand.row].prev, 0.0, inst.dynamic, inst.overlay);
-		vec4 world_position = world * vec4(local_position, 1.0);
-		vec4 prev_world_position = prev_world * vec4(local_position, 1.0);
+		float4 world_position = world * float4(local_position, 1.0);
+		float4 prev_world_position = prev_world * float4(local_position, 1.0);
 		mat3 normal_matrix = transpose(inverse(mat3(world)));
-		vec3 world_normal = normalize(normal_matrix * normal);
+		float3 world_normal = normalize(normal_matrix * normal);
 		out_position = world_position.xyz;
 		out_texture_position = world_position.xyz;
 		out_normal = world_normal;
-		out_tangent = vec4(normalize(mat3(world) * tangent.xyz), determinant(mat3(world)) < 0.0 ? -tangent.w : tangent.w);
+		out_tangent = float4(normalize(mat3(world) * tangent.xyz), determinant(mat3(world)) < 0.0 ? -tangent.w : tangent.w);
 		out_uv = uv;
 		out_texture_blend = 0.0;
-		out_vertex_color = vec4(1.0);
+		out_vertex_color = float4(1.0);
 		out_prev_position = prev_world_position.xyz;
 		out_lod_fade = 0.0;
 		out_instance_overlay = world[1][3];
-		out_instance_weathering = vec2(0.0, world[3].y);
+		out_instance_weathering = float2(0.0, world[3].y);
 		out_instance_dynamic = world[2][3];
 		bool local_effect = world[1][3] > 0.0;
 		out_effect_position = local_effect ? local_position : world_position.xyz;
 		out_effect_normal = local_effect ? normalize(normal) : world_normal;
-		gl_Position = gbuffer_data.projection * gbuffer_data.view * vec4(world_position.xyz, 1.0);
+		gl_Position = gbuffer_data.projection * gbuffer_data.view * float4(world_position.xyz, 1.0);
 	}
 ]=]
 

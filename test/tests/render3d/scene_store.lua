@@ -34,9 +34,9 @@ local function trace(tlas, cmd, results, origin)
 			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
 		]],
 		Shader = ([[
-			void trace(int slot, vec3 dir) {
+			void trace(int slot, float3 dir) {
 				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene, gl_RayFlagsOpaqueEXT, 0xFF, vec3(%f, %f, %f), 0.0, dir, 100.0);
+				rayQueryInitializeEXT(query, scene, gl_RayFlagsOpaqueEXT, 0xFF, float3(%f, %f, %f), 0.0, dir, 100.0);
 				while (rayQueryProceedEXT(query)) {}
 
 				if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
@@ -47,12 +47,12 @@ local function trace(tlas, cmd, results, origin)
 				results[slot * 4] = 1u;
 				results[slot * 4 + 1] = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
 				results[slot * 4 + 2] = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
-				results[slot * 4 + 3] = floatBitsToUint(rayQueryGetIntersectionTEXT(query, true));
+				results[slot * 4 + 3] = asuint(rayQueryGetIntersectionTEXT(query, true));
 			}
 
 			void main() {
-				trace(0, vec3(0.0, 0.0, -1.0));
-				trace(1, vec3(0.0, 1.0, 0.0));
+				trace(0, float3(0.0, 0.0, -1.0));
+				trace(1, float3(0.0, 1.0, 0.0));
 			}
 		]]):format(origin[1], origin[2], origin[3]),
 	}
@@ -287,8 +287,8 @@ T.Test3D("Graphics render3d scene store traces what a stream draws only in the f
 		]] .. scene_draw.STREAM_GLSL,
 		Shader = [[
 			void main() {
-				mat4 world = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
-				world[3] = vec4(0.0, 0.0, -4.0, 1.0);
+				mat4 world = mat4(float4(1.0, 0.0, 0.0, 0.0), float4(0.0, 1.0, 0.0, 0.0), float4(0.0, 0.0, 1.0, 0.0), float4(0.0, 0.0, 0.0, 1.0));
+				world[3] = float4(0.0, 0.0, -4.0, 1.0);
 				scene_stream_append(compute.streams, uint(compute.stream), 0u, world);
 				scene_stream_append(compute.streams, uint(compute.stream), 1u, world);
 			}

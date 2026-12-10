@@ -18,9 +18,9 @@ local ENCODINGS = {
 	emissive = {format = "bc7", kind = "srgb", srgb = true},
 }
 local DECODE = {
-	srgb = "return vec4(to_linear(t.rgb), t.a);",
+	srgb = "return float4(to_linear(t.rgb), t.a);",
 	linear = "return t;",
-	normal = "vec2 xy = t.xy * 2.0 - 1.0; return vec4(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)), 1.0);",
+	normal = "float2 xy = t.xy * 2.0 - 1.0; return float4(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)), 1.0);",
 }
 
 local function parameter_name(value)
@@ -176,10 +176,10 @@ end
 
 -- a bake has no surface: it is white, at the origin, facing the camera, at time zero
 local BAKE_PIXEL_INPUTS = [[
-#define UE_VERTEX_COLOR vec4(1.0)
-#define UE_WORLD_POSITION vec4(0.0)
-#define UE_CAMERA_VECTOR vec4(0.0, 0.0, 1.0, 0.0)
-#define UE_VERTEX_NORMAL vec4(0.0, 0.0, 1.0, 0.0)
+#define UE_VERTEX_COLOR float4(1.0)
+#define UE_WORLD_POSITION float4(0.0)
+#define UE_CAMERA_VECTOR float4(0.0, 0.0, 1.0, 0.0)
+#define UE_VERTEX_NORMAL float4(0.0, 0.0, 1.0, 0.0)
 #define UE_TIME 0.0
 #define UE_TANGENT_TO_WORLD(v) (v)
 #define UE_WORLD_TO_TANGENT(v) (v)
@@ -187,25 +187,25 @@ local BAKE_PIXEL_INPUTS = [[
 
 local function bake_shader(program, params, final)
 	local out = {
-		"static ivec2 out_size;\nstatic vec2 ue_uv0;\n#define UE_UV(k) vec4(ue_uv0, 0.0, 0.0)\n" .. BAKE_PIXEL_INPUTS,
+		"static int2 out_size;\nstatic float2 ue_uv0;\n#define UE_UV(k) float4(ue_uv0, 0.0, 0.0)\n" .. BAKE_PIXEL_INPUTS,
 	}
 
 	if params[1] then
 		local values = {}
 
 		for i, v in ipairs(params) do
-			values[i] = string.format("vec4(%.9g, %.9g, %.9g, %.9g)", v[1], v[2], v[3], v[4])
+			values[i] = string.format("float4(%.9g, %.9g, %.9g, %.9g)", v[1], v[2], v[3], v[4])
 		end
 
-		out[#out + 1] = "const vec4 ue_params[" .. #params .. "] = vec4[](" .. table.concat(values, ", ") .. ");\n#define UE_PARAM(i) ue_params[i]\n"
+		out[#out + 1] = "const float4 ue_params[" .. #params .. "] = float4[](" .. table.concat(values, ", ") .. ");\n#define UE_PARAM(i) ue_params[i]\n"
 	end
 
 	for i, kind in ipairs(program.kinds) do
 		out[#out + 1] = string.format(
 			[[
-vec4 ue_sample_%d(vec2 uv, float log_scale) {
+float4 ue_sample_%d(float2 uv, float log_scale) {
 	float lod = max(0.0, log2(float(max(source_size(%d).x, source_size(%d).y)) / float(max(out_size.x, out_size.y))) + log_scale);
-	vec4 t = textureLod(source_%d, uv, lod);
+	float4 t = textureLod(source_%d, uv, lod);
 	%s
 }
 ]],
@@ -217,7 +217,7 @@ vec4 ue_sample_%d(vec2 uv, float log_scale) {
 		)
 	end
 
-	out[#out + 1] = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) {\n\tout_size = size;\n\tue_uv0 = (vec2(position) + 0.5) / vec2(size);\n"
+	out[#out + 1] = "float4 edit(int2 position, int2 size, float4 texel) {\n\tout_size = size;\n\tue_uv0 = (float2(position) + 0.5) / float2(size);\n"
 	out[#out + 1] = program.body
 	out[#out + 1] = "\n\treturn " .. final .. ";\n}\n"
 	return table.concat(out)
@@ -314,7 +314,7 @@ function unreal_material.Describe(project, pkg, export)
 		(
 			normal.n < 3 and
 			string.format(
-				"vec3(%s.xy, sqrt(max(1.0 - dot(%s.xy, %s.xy), 0.0)))",
+				"float3(%s.xy, sqrt(max(1.0 - dot(%s.xy, %s.xy), 0.0)))",
 				normal.code,
 				normal.code,
 				normal.code
@@ -353,7 +353,7 @@ function unreal_material.Describe(project, pkg, export)
 			desc,
 			"albedo",
 			string.format(
-				"vec4(from_linear(clamp(%s.xyz, 0.0, 1.0)), clamp(%s.x, 0.0, 1.0))",
+				"float4(from_linear(clamp(%s.xyz, 0.0, 1.0)), clamp(%s.x, 0.0, 1.0))",
 				base.code,
 				opacity.code
 			)
@@ -365,7 +365,7 @@ function unreal_material.Describe(project, pkg, export)
 			desc,
 			"normal",
 			string.format(
-				"vec4(normalize(%s + vec3(0.0, 0.0, 1e-6)).xy * 0.5 + 0.5, 0.0, 1.0)",
+				"float4(normalize(%s + float3(0.0, 0.0, 1e-6)).xy * 0.5 + 0.5, 0.0, 1.0)",
 				normal_code
 			)
 		)
@@ -379,7 +379,7 @@ function unreal_material.Describe(project, pkg, export)
 			desc,
 			"metallic_roughness",
 			string.format(
-				"vec4(1.0, clamp(%s.x, 0.0, 1.0), clamp(%s.x, 0.0, 1.0), 1.0)",
+				"float4(1.0, clamp(%s.x, 0.0, 1.0), clamp(%s.x, 0.0, 1.0), 1.0)",
 				roughness.code,
 				metallic.code
 			)
@@ -400,7 +400,7 @@ function unreal_material.Describe(project, pkg, export)
 				make_output(
 					desc,
 					"emissive",
-					string.format("vec4(from_linear(clamp(%s.xyz / %.9g, 0.0, 1.0)), 1.0)", emissive.code, scale)
+					string.format("float4(from_linear(clamp(%s.xyz / %.9g, 0.0, 1.0)), 1.0)", emissive.code, scale)
 				)
 			end
 		end
@@ -481,7 +481,7 @@ do
 	local DECODE = {
 		srgb = "return t;",
 		linear = "return t;",
-		normal = "vec2 xy = t.xy * 2.0 - 1.0; return vec4(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)), 1.0);",
+		normal = "float2 xy = t.xy * 2.0 - 1.0; return float4(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)), 1.0);",
 	}
 
 	-- the program as a surface program: params from its buffer, textures bindless, every uv set live
@@ -491,7 +491,7 @@ do
 
 		for i, kind in ipairs(program.kinds) do
 			out[#out + 1] = string.format(
-				"vec4 sp_local_sample_%d(vec2 uv, float log_scale) {\n\tvec4 t = texture(TEXTURE(sp_texture(%d)), uv);\n\t%s\n}\n",
+				"float4 sp_local_sample_%d(float2 uv, float log_scale) {\n\tfloat4 t = texture(TEXTURE(sp_texture(%d)), uv);\n\t%s\n}\n",
 				i - 1,
 				i - 1,
 				DECODE[kind]
@@ -501,31 +501,31 @@ do
 		-- unreal space is (-z, x, y) of the engine's, in centimeters
 		out[#out + 1] = [[
 #define UE_VERTEX_COLOR in_vertex_color
-#define UE_WORLD_POSITION vec4(vec3(-in_position.z, in_position.x, in_position.y) * 100.0, 0.0)
-#define UE_CAMERA_VECTOR vec4(sp_to_unreal(normalize(gbuffer_data.camera_position - in_position)), 0.0)
-#define UE_VERTEX_NORMAL vec4(sp_to_unreal(normalize(in_normal)), 0.0)
+#define UE_WORLD_POSITION float4(float3(-in_position.z, in_position.x, in_position.y) * 100.0, 0.0)
+#define UE_CAMERA_VECTOR float4(sp_to_unreal(normalize(gbuffer_data.camera_position - in_position)), 0.0)
+#define UE_VERTEX_NORMAL float4(sp_to_unreal(normalize(in_normal)), 0.0)
 #define UE_TIME gbuffer_data.time
-#define UE_TANGENT_TO_WORLD(v) vec4(sp_to_unreal(sp_tbn() * (v).xyz), 0.0)
-#define UE_WORLD_TO_TANGENT(v) vec4(sp_from_unreal((v).xyz) * sp_tbn(), 0.0)
-vec3 sp_to_unreal(vec3 v) {
-	return vec3(-v.z, v.x, v.y);
+#define UE_TANGENT_TO_WORLD(v) float4(sp_to_unreal(sp_tbn() * (v).xyz), 0.0)
+#define UE_WORLD_TO_TANGENT(v) float4(sp_from_unreal((v).xyz) * sp_tbn(), 0.0)
+float3 sp_to_unreal(float3 v) {
+	return float3(-v.z, v.x, v.y);
 }
-vec3 sp_from_unreal(vec3 v) {
-	return vec3(v.y, v.z, -v.x);
+float3 sp_from_unreal(float3 v) {
+	return float3(v.y, v.z, -v.x);
 }
 mat3 sp_tbn() {
-	vec3 normal = normalize(in_normal);
-	vec3 tangent = normalize(in_tangent.xyz);
+	float3 normal = normalize(in_normal);
+	float3 tangent = normalize(in_tangent.xyz);
 	return mat3(tangent, cross(normal, tangent) * sign(in_tangent.w), normal);
 }
 ]]
 		local body = program.body:gsub("ue_sample_", "sp_local_sample_")
-		out[#out + 1] = "void SP_MAIN(vec2 uv, inout SurfaceProgramResult r) {\n" .. body .. "\n"
+		out[#out + 1] = "void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {\n" .. body .. "\n"
 		out[#out + 1] = "\tr.albedo = clamp(" .. program.base_color .. ".xyz, 0.0, 1.0);\n"
 		out[#out + 1] = "\tr.alpha = clamp(" .. program.opacity .. ".x, 0.0, 1.0);\n"
 
 		if program.normal then
-			out[#out + 1] = "\tr.normal = normalize(" .. program.normal .. " + vec3(0.0, 0.0, 1e-6));\n"
+			out[#out + 1] = "\tr.normal = normalize(" .. program.normal .. " + float3(0.0, 0.0, 1e-6));\n"
 		end
 
 		out[#out + 1] = "\tr.roughness = " .. program.roughness .. ".x;\n"
@@ -538,7 +538,7 @@ mat3 sp_tbn() {
 		out[#out + 1] = "}\n"
 		local source = table.concat(out)
 		source = source:gsub("UE_PARAM%((%d+)%)", "sp_param(%1)")
-		source = source:gsub("UE_UV%((%d)%)", "vec4(sp_uv(uv, %1), 0.0, 0.0)")
+		source = source:gsub("UE_UV%((%d)%)", "float4(sp_uv(uv, %1), 0.0, 0.0)")
 		return source
 	end
 end

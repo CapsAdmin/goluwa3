@@ -9,12 +9,12 @@ return {
 	ColorB = {0.02, 0, 0.05, 1},
 	Params = {{Default = 6, Max = 40, Min = 0, Name = "Emissive"}},
 	Source = [[
-vec4 big = overlay_noise_at(c, vec3(0.0, t * 0.04, 0.0), l.scale);
-vec4 fine = overlay_noise_at(c, vec3(t * 0.05, 0.0, 0.0), l.scale * 2.7);
+float4 big = overlay_noise_at(c, float3(0.0, t * 0.04, 0.0), l.scale);
+float4 fine = overlay_noise_at(c, float3(t * 0.05, 0.0, 0.0), l.scale * 2.7);
 float spread = smoothstep(0.0, 0.25, grow * 1.2 - big.r * 0.6);
 float m = spread * fade;
-s.albedo = mix(s.albedo, l.color_b.rgb, m * 0.92);
-s.metallic = mix(s.metallic, 0.0, m);
+s.albedo = lerp(s.albedo, l.color_b.rgb, m * 0.92);
+s.metallic = lerp(s.metallic, 0.0, m);
 overlay_set_roughness(s, 0.32, m);
 float crack = 1.0 - smoothstep(0.0, 0.1, big.b);
 float fine_crack = 1.0 - smoothstep(0.0, 0.06, fine.b);

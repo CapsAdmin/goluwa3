@@ -9,17 +9,17 @@ local float_array = ffi.typeof("float[?]")
 local KINDS = {linear = 0, srgb = 1, normal = 2}
 local GROUP_SIZE = 64
 local declarations = [[
-	[vk::binding(0, 0)] RWStructuredBuffer<vec4, Std430DataLayout> source;
+	[vk::binding(0, 0)] RWStructuredBuffer<float4, Std430DataLayout> source;
 	[vk::binding(1, 0)] RWStructuredBuffer<uint, Std430DataLayout> dest;
 	[vk::binding(2, 0)] RWStructuredBuffer<uint, Std430DataLayout> params;
 ]]
 local float_declarations = [[
-	[vk::binding(0, 0)] RWStructuredBuffer<vec4, Std430DataLayout> source;
-	[vk::binding(1, 0)] RWStructuredBuffer<vec4, Std430DataLayout> dest;
+	[vk::binding(0, 0)] RWStructuredBuffer<float4, Std430DataLayout> source;
+	[vk::binding(1, 0)] RWStructuredBuffer<float4, Std430DataLayout> dest;
 	[vk::binding(2, 0)] RWStructuredBuffer<uint, Std430DataLayout> params;
 ]]
 local block_common = [[
-	vec4 load_texel(uint bx, uint by, uint i) {
+	float4 load_texel(uint bx, uint by, uint i) {
 		uint width = params[0];
 		uint height = params[1];
 		uint x = min(bx * 4u + (i & 3u), width - 1u);
@@ -27,7 +27,7 @@ local block_common = [[
 		return source[y * width + x];
 	}
 
-	void put_bits(inout uvec4 block, uint position, uint value, uint count) {
+	void put_bits(inout uint4 block, uint position, uint value, uint count) {
 		uint word = position >> 5u;
 		uint shift = position & 31u;
 		block[word] |= value << shift;
@@ -37,7 +37,7 @@ local block_common = [[
 ]]
 local single_channel_code = [[
 	// encodes one channel of the block as bc4, returns the 8 bytes as two uints
-	uvec2 encode_channel(float values[16]) {
+	uint2 encode_channel(float values[16]) {
 		float low = 1.0;
 		float high = 0.0;
 
@@ -158,34 +158,34 @@ local single_channel_code = [[
 
 		uint first = uint(a0_byte) | (uint(a1_byte) << 8u) | ((low_bits & 0xFFFFu) << 16u);
 		uint second = (low_bits >> 16u) | (high_bits << 14u);
-		return uvec2(first, second);
+		return uint2(first, second);
 	}
 ]]
 local bc7_code = [[
 	static const uint weights[16] = uint[16](0u, 4u, 9u, 13u, 17u, 21u, 26u, 30u, 34u, 38u, 43u, 47u, 51u, 55u, 60u, 64u);
 
-	vec4 interpolate(vec4 e0, vec4 e1, uint weight) {
+	float4 interpolate(float4 e0, float4 e1, uint weight) {
 		return floor((float(64u - weight) * e0 + float(weight) * e1 + 32.0) / 64.0);
 	}
 
 	// 7 bit endpoint with a shared p bit: returns the 8 bit reconstruction, the p bit in .w of pbit
-	vec4 quantize_endpoint(vec4 target, out uvec4 q, out uint pbit) {
+	float4 quantize_endpoint(float4 target, out uint4 q, out uint pbit) {
 		float best_error = 1e9;
-		vec4 best = vec4(0.0);
+		float4 best = float4(0.0);
 		pbit = 0u;
-		q = uvec4(0u);
+		q = uint4(0u);
 
 		for (uint p = 0u; p < 2u; p++) {
-			vec4 scaled = target * 255.0;
-			vec4 q7 = clamp(floor((scaled - float(p)) / 2.0 + 0.5), 0.0, 127.0);
-			vec4 recon = q7 * 2.0 + float(p);
-			vec4 diff = (recon - scaled) * vec4(1.0, 1.0, 1.0, 4.0);
+			float4 scaled = target * 255.0;
+			float4 q7 = clamp(floor((scaled - float(p)) / 2.0 + 0.5), 0.0, 127.0);
+			float4 recon = q7 * 2.0 + float(p);
+			float4 diff = (recon - scaled) * float4(1.0, 1.0, 1.0, 4.0);
 			float error = dot(diff, diff);
 
 			if (error < best_error) {
 				best_error = error;
 				best = recon;
-				q = uvec4(q7);
+				q = uint4(q7);
 				pbit = p;
 			}
 		}
@@ -202,10 +202,10 @@ local bc7_code = [[
 
 		uint bx = id % blocks_x;
 		uint by = id / blocks_x;
-		vec4 px[16];
-		vec4 mean = vec4(0.0);
-		vec4 low = vec4(1.0);
-		vec4 high = vec4(0.0);
+		float4 px[16];
+		float4 mean = float4(0.0);
+		float4 low = float4(1.0);
+		float4 high = float4(0.0);
 
 		for (uint i = 0u; i < 16u; i++) {
 			px[i] = load_texel(bx, by, i);
@@ -218,15 +218,15 @@ local bc7_code = [[
 		mat4 covariance = mat4(0.0);
 
 		for (int i = 0; i < 16; i++) {
-			vec4 d = px[i] - mean;
+			float4 d = px[i] - mean;
 			covariance += mat4(d * d.x, d * d.y, d * d.z, d * d.w);
 		}
 
-		vec4 axis = high - low;
-		axis = dot(axis, axis) > 1e-12 ? normalize(axis) : vec4(1.0, 0.0, 0.0, 0.0);
+		float4 axis = high - low;
+		axis = dot(axis, axis) > 1e-12 ? normalize(axis) : float4(1.0, 0.0, 0.0, 0.0);
 
 		for (int i = 0; i < 4; i++) {
-			vec4 next = covariance * axis;
+			float4 next = covariance * axis;
 			axis = dot(next, next) > 1e-12 ? normalize(next) : axis;
 		}
 
@@ -239,26 +239,26 @@ local bc7_code = [[
 			t_high = max(t_high, t);
 		}
 
-		vec4 e0 = clamp(mean + axis * t_low, 0.0, 1.0);
-		vec4 e1 = clamp(mean + axis * t_high, 0.0, 1.0);
+		float4 e0 = clamp(mean + axis * t_low, 0.0, 1.0);
+		float4 e1 = clamp(mean + axis * t_high, 0.0, 1.0);
 		uint indices[16];
 
 		for (int iteration = 0; iteration < 4; iteration++) {
-			vec4 p0 = e0 * 255.0;
-			vec4 p1 = e1 * 255.0;
+			float4 p0 = e0 * 255.0;
+			float4 p1 = e1 * 255.0;
 			float a00 = 0.0;
 			float a01 = 0.0;
 			float a11 = 0.0;
-			vec4 b0 = vec4(0.0);
-			vec4 b1 = vec4(0.0);
+			float4 b0 = float4(0.0);
+			float4 b1 = float4(0.0);
 
 			for (int i = 0; i < 16; i++) {
-				vec4 target = px[i] * 255.0;
+				float4 target = px[i] * 255.0;
 				uint best = 0u;
 				float best_error = 1e9;
 
 				for (uint k = 0u; k < 16u; k++) {
-					vec4 diff = interpolate(p0, p1, weights[k]) - target;
+					float4 diff = interpolate(p0, p1, weights[k]) - target;
 					float error = dot(diff, diff);
 
 					if (error < best_error) {
@@ -284,20 +284,20 @@ local bc7_code = [[
 			e1 = clamp((a00 * b1 - a01 * b0) / det, 0.0, 1.0);
 		}
 
-		uvec4 q0;
-		uvec4 q1;
+		uint4 q0;
+		uint4 q1;
 		uint pbit0;
 		uint pbit1;
-		vec4 r0 = quantize_endpoint(e0, q0, pbit0);
-		vec4 r1 = quantize_endpoint(e1, q1, pbit1);
+		float4 r0 = quantize_endpoint(e0, q0, pbit0);
+		float4 r1 = quantize_endpoint(e1, q1, pbit1);
 
 		for (int i = 0; i < 16; i++) {
-			vec4 target = px[i] * 255.0;
+			float4 target = px[i] * 255.0;
 			uint best = 0u;
 			float best_error = 1e9;
 
 			for (uint k = 0u; k < 16u; k++) {
-				vec4 diff = interpolate(r0, r1, weights[k]) - target;
+				float4 diff = interpolate(r0, r1, weights[k]) - target;
 				float error = dot(diff, diff);
 
 				if (error < best_error) {
@@ -310,7 +310,7 @@ local bc7_code = [[
 		}
 
 		if (indices[0] >= 8u) {
-			uvec4 swap_q = q0;
+			uint4 swap_q = q0;
 			q0 = q1;
 			q1 = swap_q;
 			uint swap_p = pbit0;
@@ -320,7 +320,7 @@ local bc7_code = [[
 			for (int i = 0; i < 16; i++) indices[i] = 15u - indices[i];
 		}
 
-		uvec4 block = uvec4(0u);
+		uint4 block = uint4(0u);
 		put_bits(block, 0u, 0x40u, 7u);
 		uint position = 7u;
 
@@ -368,32 +368,32 @@ local downsample_code = [[
 
 		uint x = id % dst_width;
 		uint y = id / dst_width;
-		vec4 sum = vec4(0.0);
+		float4 sum = float4(0.0);
 
 		for (uint i = 0u; i < 4u; i++) {
 			uint sx = x * 2u + (i & 1u);
 			uint sy = y * 2u + (i >> 1u);
 			sx = wrap == 1u ? sx % src_width : min(sx, src_width - 1u);
 			sy = wrap == 1u ? sy % src_height : min(sy, src_height - 1u);
-			vec4 texel = source[sy * src_width + sx];
+			float4 texel = source[sy * src_width + sx];
 
 			if (kind == 1u) {
-				texel.rgb = vec3(to_linear(texel.r), to_linear(texel.g), to_linear(texel.b));
+				texel.rgb = float3(to_linear(texel.r), to_linear(texel.g), to_linear(texel.b));
 			} else if (kind == 2u) {
-				vec2 xy = texel.xy * 2.0 - 1.0;
-				texel.xyz = vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+				float2 xy = texel.xy * 2.0 - 1.0;
+				texel.xyz = float3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
 			}
 
 			sum += texel;
 		}
 
-		vec4 average = sum / 4.0;
+		float4 average = sum / 4.0;
 
 		if (kind == 1u) {
-			average.rgb = vec3(from_linear(average.r), from_linear(average.g), from_linear(average.b));
+			average.rgb = float3(from_linear(average.r), from_linear(average.g), from_linear(average.b));
 		} else if (kind == 2u) {
-			vec3 n = normalize(average.xyz);
-			average.xyz = vec3(n.xy * 0.5 + 0.5, n.z * 0.5 + 0.5);
+			float3 n = normalize(average.xyz);
+			average.xyz = float3(n.xy * 0.5 + 0.5, n.z * 0.5 + 0.5);
 		}
 
 		dest[id] = average;
@@ -482,13 +482,13 @@ local function get_encoder(format)
 					float green[16];
 
 					for (uint i = 0u; i < 16u; i++) {
-						vec4 texel = load_texel(bx, by, i);
+						float4 texel = load_texel(bx, by, i);
 						red[i] = texel.r;
 						green[i] = texel.g;
 					}
 
-					uvec2 r = encode_channel(red);
-					uvec2 g = encode_channel(green);
+					uint2 r = encode_channel(red);
+					uint2 g = encode_channel(green);
 					dest[id * 4u] = r.x;
 					dest[id * 4u + 1u] = r.y;
 					dest[id * 4u + 2u] = g.x;
@@ -518,7 +518,7 @@ local function get_encoder(format)
 					values[i] = load_texel(bx, by, i)[channel];
 				}
 
-				uvec2 packed_block = encode_channel(values);
+				uint2 packed_block = encode_channel(values);
 				dest[id * 2u] = packed_block.x;
 				dest[id * 2u + 1u] = packed_block.y;
 			}
@@ -676,7 +676,7 @@ end
 local MAX_SOURCES = 8
 local EDIT_PARAM_COUNT = 16
 local edit_header = [[
-	[vk::binding(0, 0)] RWStructuredBuffer<vec4, Std430DataLayout> dest;
+	[vk::binding(0, 0)] RWStructuredBuffer<float4, Std430DataLayout> dest;
 	[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> edit_params;
 ]] .. "\t#define EDIT_PARAM_COUNT " .. EDIT_PARAM_COUNT .. "\n"
 local edit_helpers
@@ -686,7 +686,7 @@ do
 
 	for i = 1, MAX_SOURCES - 1 do
 		fetch_cases[i] = string.format(
-			"\t\tif (index == %d) return texelFetch(source_%d, clamp(position, ivec2(0), textureSize(source_%d, 0) - 1), 0);\n",
+			"\t\tif (index == %d) return texelFetch(source_%d, clamp(position, int2(0), textureSize(source_%d, 0) - 1), 0);\n",
 			i,
 			i,
 			i
@@ -694,7 +694,7 @@ do
 		size_cases[i] = string.format("\t\tif (index == %d) return textureSize(source_%d, 0);\n", i, i)
 	end
 
-	edit_helpers = "\tvec4 fetch(int index, ivec2 position) {\n" .. table.concat(fetch_cases) .. "\t\treturn texelFetch(source_0, clamp(position, ivec2(0), textureSize(source_0, 0) - 1), 0);\n\t}\n\n" .. "\tivec2 source_size(int index) {\n" .. table.concat(size_cases) .. "\t\treturn textureSize(source_0, 0);\n\t}\n\n" .. [[
+	edit_helpers = "\tfloat4 fetch(int index, int2 position) {\n" .. table.concat(fetch_cases) .. "\t\treturn texelFetch(source_0, clamp(position, int2(0), textureSize(source_0, 0) - 1), 0);\n\t}\n\n" .. "\tint2 source_size(int index) {\n" .. table.concat(size_cases) .. "\t\treturn textureSize(source_0, 0);\n\t}\n\n" .. [[
 	float to_linear(float c) {
 		return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
 	}
@@ -703,28 +703,28 @@ do
 		return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
 	}
 
-	vec3 to_linear(vec3 c) {
-		return vec3(to_linear(c.r), to_linear(c.g), to_linear(c.b));
+	float3 to_linear(float3 c) {
+		return float3(to_linear(c.r), to_linear(c.g), to_linear(c.b));
 	}
 
-	vec3 from_linear(vec3 c) {
-		return vec3(from_linear(c.r), from_linear(c.g), from_linear(c.b));
+	float3 from_linear(float3 c) {
+		return float3(from_linear(c.r), from_linear(c.g), from_linear(c.b));
 	}
 ]]
 end
 
 local edit_main = [[
 	void main() {
-		ivec2 size = ivec2(edit_params[EDIT_PARAM_COUNT], edit_params[EDIT_PARAM_COUNT + 1]);
+		int2 size = int2(edit_params[EDIT_PARAM_COUNT], edit_params[EDIT_PARAM_COUNT + 1]);
 		uint id = gl_GlobalInvocationID.x;
 
 		if (id >= uint(size.x * size.y)) return;
 
-		ivec2 position = ivec2(int(id % uint(size.x)), int(id / uint(size.x)));
+		int2 position = int2(int(id % uint(size.x)), int(id / uint(size.x)));
 		dest[id] = edit(position, size, fetch(0, position));
 	}
 ]]
-local default_edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return texel; }"
+local default_edit = "float4 edit(int2 position, int2 size, float4 texel) { return texel; }"
 local edit_pipelines = {}
 local edit_pipeline_count = 0
 

@@ -31,7 +31,7 @@ return {
 		},
 	},
 	getters = [[
-		float get_transmission(vec2 uv) {
+		float get_transmission(float2 uv) {
 			if (!Transmissive) return 0.0;
 
 			float amount = transmission_model.DiffuseTransmission;
@@ -48,9 +48,9 @@ return {
 			return clamp(transmission_model.TransmissionScattering, 0.0, 1.0);
 		}
 
-		vec3 get_transmission_color() {
-			if (!Transmissive) return vec3(1.0);
-			vec3 tint = transmission_model.TransmissionColor.rgb;
+		float3 get_transmission_color() {
+			if (!Transmissive) return float3(1.0);
+			float3 tint = transmission_model.TransmissionColor.rgb;
 			return tint / max(luminance(tint), 0.001);
 		}
 	]],
@@ -93,24 +93,24 @@ return {
 	gbuffer_lit_from_behind = "gbuffer_transmission(c) > 0.0",
 	lit_from_behind = "s.transmission > 0.0",
 	encoders = [[
-		vec2 gbuffer_encode_transmission_tint(vec3 tint) {
-			return vec2(gbuffer_encode_transmission_tint_r(tint.r), gbuffer_encode_transmission_tint_b(tint.b));
+		float2 gbuffer_encode_transmission_tint(float3 tint) {
+			return float2(gbuffer_encode_transmission_tint_r(tint.r), gbuffer_encode_transmission_tint_b(tint.b));
 		}
 	]],
 	decoders = [[
-		vec3 gbuffer_transmission_color(COORD c) {
+		float3 gbuffer_transmission_color(COORD c) {
 			float r = gbuffer_transmission_tint_r(c);
 			float b = gbuffer_transmission_tint_b(c);
-			return vec3(r, max((1.0 - 0.2126 * r - 0.0722 * b) / 0.7152, 0.0), b);
+			return float3(r, max((1.0 - 0.2126 * r - 0.0722 * b) / 0.7152, 0.0), b);
 		}
 	]],
 	common = media.GetTransmissionPhaseGLSL(),
 	surface_members = [[
 
-		vec3 transmission_color;
+		float3 transmission_color;
 	]],
 	surface_default = [[
-		s.transmission_color = vec3(1.0);
+		s.transmission_color = float3(1.0);
 	]],
 	material_init = [[
 		s.transmission_color = get_transmission_color();
@@ -126,7 +126,7 @@ return {
 		s.transmission_color = gbuffer_transmission_color(uv);
 	]],
 	gbuffer_write = [[
-		vec2 transmission_tint = gbuffer_encode_transmission_tint(s.transmission_color);
+		float2 transmission_tint = gbuffer_encode_transmission_tint(s.transmission_color);
 		set_transmission_tint_r(transmission_tint.x);
 		set_transmission_tint_b(transmission_tint.y);
 	]],
@@ -143,9 +143,9 @@ return {
 	]],
 	indirect = [[
 		if (s.transmission > 0.0) {
-			vec3 front_sky = sample_environment_irradiance(lighting_data.env_irradiance_tex, s.N) * sky_visibility;
-			vec3 back_sky = sample_environment_irradiance(lighting_data.env_irradiance_tex, -s.N) * sky_visibility;
-			vec3 back_irradiance = back_sky + max(irradiance - front_sky, vec3(0.0));
+			float3 front_sky = sample_environment_irradiance(lighting_data.env_irradiance_tex, s.N) * sky_visibility;
+			float3 back_sky = sample_environment_irradiance(lighting_data.env_irradiance_tex, -s.N) * sky_visibility;
+			float3 back_irradiance = back_sky + max(irradiance - front_sky, float3(0.0));
 			ambient_diffuse += s.transmission * s.transmission_color * s.albedo * (1.0 - s.metallic) * back_irradiance * ambient_occlusion;
 		}
 	]],

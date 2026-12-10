@@ -232,29 +232,29 @@ local function write_pusher_block(self, block)
 end
 
 local COMMON_GLSL = [[
-	ivec3 fluid_dims() {
+	int3 fluid_dims() {
 		return fluid.size.xyz;
 	}
 
-	bool fluid_in_grid(ivec3 c) {
-		return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, fluid.size.xyz));
+	bool fluid_in_grid(int3 c) {
+		return all((c >= int3(0))) && all((c < fluid.size.xyz));
 	}
 
-	vec3 fluid_cell_local(vec3 g) {
+	float3 fluid_cell_local(float3 g) {
 		return g * fluid.half_size.w - fluid.half_size.xyz;
 	}
 
-	vec3 fluid_grid_uvw(vec3 g) {
-		return g / vec3(fluid.size.xyz);
+	float3 fluid_grid_uvw(float3 g) {
+		return g / float3(fluid.size.xyz);
 	}
 
-	float fluid_outside(vec3 g) {
-		vec3 d = max(max(-g, g - vec3(fluid.size.xyz)), vec3(0.0));
+	float fluid_outside(float3 g) {
+		float3 d = max(max(-g, g - float3(fluid.size.xyz)), float3(0.0));
 		return clamp(max(d.x, max(d.y, d.z)), 0.0, 1.0);
 	}
 
-	float fluid_emitter_weight(int i, vec3 local) {
-		vec4 sphere = fluid.emitters[i].sphere;
+	float fluid_emitter_weight(int i, float3 local) {
+		float4 sphere = fluid.emitters[i].sphere;
 		float d = length(local - sphere.xyz) / max(sphere.w, 1e-4);
 		float w = clamp(1.0 - d, 0.0, 1.0);
 		return w * w * (3.0 - 2.0 * w);
@@ -263,7 +263,7 @@ local COMMON_GLSL = [[
 local OBSTACLES = {Name = "obstacles", Format = "r8", Access = "readonly", Type = "image3D"}
 local MOTION = {Name = "motion", Format = "rgba16f", Access = "readonly", Type = "image3D"}
 local SOLID_GLSL = [[
-	bool fluid_solid(ivec3 c) {
+	bool fluid_solid(int3 c) {
 		return fluid_in_grid(c) && imageLoad(obstacles, c).r > 0.5;
 	}
 ]]
@@ -295,33 +295,33 @@ local function get_pipelines()
 			]],
 			Shader = glsl_common.GetNoiseGLSL() .. COMMON_GLSL .. [[
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
-					vec3 world = (fluid.to_world * vec4(fluid_cell_local(vec3(c) + 0.5), 1.0)).xyz;
-					vec3 p = (world - fluid.wind.xyz * fluid.fill.w) / max(fluid.fill.y, 1e-4);
+					float3 world = (fluid.to_world * float4(fluid_cell_local(float3(c) + 0.5), 1.0)).xyz;
+					float3 p = (world - fluid.wind.xyz * fluid.fill.w) / max(fluid.fill.y, 1e-4);
 					float n = value_noise3(p) * 0.5 + value_noise3(p * 2.03 + 17.1) * 0.3 + value_noise3(p * 4.11 + 41.7) * 0.2;
-					float density = fluid.fill.x * max(mix(1.0, (n - 0.5) * 3.0 + 1.0, fluid.fill.z), 0.0);
-					vec3 local = fluid_cell_local(vec3(c) + 0.5);
+					float density = fluid.fill.x * max(lerp(1.0, (n - 0.5) * 3.0 + 1.0, fluid.fill.z), 0.0);
+					float3 local = fluid_cell_local(float3(c) + 0.5);
 
 					if (fluid.shape.x > 0.0) density *= exp(-(local.y + fluid.half_size.y) / fluid.shape.x);
 
 					if (fluid.shape.y > 0.0) {
-						vec3 inside = fluid.half_size.xyz - abs(local);
+						float3 inside = fluid.half_size.xyz - abs(local);
 						density *= smoothstep(0.0, fluid.shape.y, min(inside.x, min(inside.y, inside.z)));
 					}
 
 					if (fluid.shape.z > 0.0) {
-						vec3 edge = abs(local) / fluid.half_size.xyz;
+						float3 edge = abs(local) / fluid.half_size.xyz;
 						density *= pow(clamp(1.0 - (fluid.shape.w > 0.5 ? length(edge) : max(edge.x, max(edge.y, edge.z))), 0.0, 1.0), fluid.shape.z);
 					}
-					vec4 scalars = vec4(density, fluid.thermal.x, 0.0, 0.0);
-					imageStore(velocity_a, c, vec4(fluid.wind.xyz, 0.0));
-					imageStore(velocity_b, c, vec4(fluid.wind.xyz, 0.0));
+					float4 scalars = float4(density, fluid.thermal.x, 0.0, 0.0);
+					imageStore(velocity_a, c, float4(fluid.wind.xyz, 0.0));
+					imageStore(velocity_b, c, float4(fluid.wind.xyz, 0.0));
 					imageStore(scalars_a, c, scalars);
 					imageStore(scalars_b, c, scalars);
-					imageStore(pressure, c, vec4(0.0));
+					imageStore(pressure, c, float4(0.0));
 				}
 			]],
 		}
@@ -348,24 +348,24 @@ local function get_pipelines()
 					hit.GetStubOccludedGLSL()
 				) .. [[
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
 					bool solid = fluid.flags.x != 0 && c.y == 0;
 
 					if (!solid && fluid.flags.z != 0) {
-						vec3 world = (fluid.to_world * vec4(fluid_cell_local(vec3(c) + 0.5), 1.0)).xyz;
+						float3 world = (fluid.to_world * float4(fluid_cell_local(float3(c) + 0.5), 1.0)).xyz;
 						float reach = fluid.half_size.w * 0.5;
 
 						for (int axis = 0; axis < 6 && !solid; axis++) {
-							vec3 dir = vec3(0.0);
+							float3 dir = float3(0.0);
 							dir[axis >> 1] = (axis & 1) == 0 ? 1.0 : -1.0;
 							solid = scene_occluded(world, normalize(mat3(fluid.to_world) * dir), 0.0, reach);
 						}
 					}
 
-					imageStore(out_obstacles, c, vec4(solid ? 1.0 : 0.0));
+					imageStore(out_obstacles, c, float4(solid ? 1.0 : 0.0));
 				}
 			]],
 		}
@@ -412,16 +412,16 @@ local function get_pipelines()
 			]],
 			Shader = COMMON_GLSL .. [[
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
-					ivec3 source = c + fluid.shift.xyz;
+					int3 source = c + fluid.shift.xyz;
 					bool inside = fluid_in_grid(source);
-					imageStore(velocity_target, c, inside ? imageLoad(velocity_source, source) : vec4(fluid.wind.xyz, 0.0));
-					imageStore(scalars_target, c, inside ? imageLoad(scalars_source, source) : vec4(0.0, fluid.thermal.x, 0.0, 0.0));
-					imageStore(obstacles_target, c, inside ? imageLoad(obstacles_source, source) : vec4(0.0));
-					imageStore(pressure, c, vec4(0.0));
+					imageStore(velocity_target, c, inside ? imageLoad(velocity_source, source) : float4(fluid.wind.xyz, 0.0));
+					imageStore(scalars_target, c, inside ? imageLoad(scalars_source, source) : float4(0.0, fluid.thermal.x, 0.0, 0.0));
+					imageStore(obstacles_target, c, inside ? imageLoad(obstacles_source, source) : float4(0.0));
+					imageStore(pressure, c, float4(0.0));
 				}
 			]],
 		}
@@ -451,26 +451,26 @@ local function get_pipelines()
 			]],
 			Shader = COMMON_GLSL .. [[
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
 					bool solid = imageLoad(static_obstacles, c).r > 0.5;
-					vec3 local = fluid_cell_local(vec3(c) + 0.5);
-					vec3 velocity = vec3(0.0);
+					float3 local = fluid_cell_local(float3(c) + 0.5);
+					float3 velocity = float3(0.0);
 					float weight = 0.0;
 					float reach = pusher_data.reach * fluid.half_size.w;
 
 					for (int i = 0; i < pusher_data.count && !solid; i++) {
-						vec4 center = pusher_data.pushers[i].center;
-						vec3 d = local - center.xyz;
-						vec3 p = vec3(dot(d, pusher_data.pushers[i].axis_x.xyz), dot(d, pusher_data.pushers[i].axis_y.xyz), dot(d, pusher_data.pushers[i].axis_z.xyz));
-						vec3 q = abs(p) - (pusher_data.pushers[i].half_size.xyz - center.w);
-						float dist = length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0) - center.w;
+						float4 center = pusher_data.pushers[i].center;
+						float3 d = local - center.xyz;
+						float3 p = float3(dot(d, pusher_data.pushers[i].axis_x.xyz), dot(d, pusher_data.pushers[i].axis_y.xyz), dot(d, pusher_data.pushers[i].axis_z.xyz));
+						float3 q = abs(p) - (pusher_data.pushers[i].half_size.xyz - center.w);
+						float dist = length(max(q, float3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0) - center.w;
 
 						if (dist >= reach) continue;
 
-						vec3 v = pusher_data.pushers[i].velocity.xyz + cross(pusher_data.pushers[i].spin.xyz, d);
+						float3 v = pusher_data.pushers[i].velocity.xyz + cross(pusher_data.pushers[i].spin.xyz, d);
 
 						if (dist <= 0.0) {
 							solid = true;
@@ -482,8 +482,8 @@ local function get_pipelines()
 						}
 					}
 
-					imageStore(out_obstacles, c, vec4(solid ? 1.0 : 0.0));
-					imageStore(out_motion, c, vec4(velocity, solid ? 1.0 : weight * pusher_data.drag));
+					imageStore(out_obstacles, c, float4(solid ? 1.0 : 0.0));
+					imageStore(out_motion, c, float4(velocity, solid ? 1.0 : weight * pusher_data.drag));
 				}
 			]],
 		}
@@ -507,33 +507,33 @@ local function get_pipelines()
 			]],
 			Shader = glsl_common.GetNoiseGLSL() .. COMMON_GLSL .. SOLID_GLSL .. [[
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
-					vec4 m = imageLoad(motion, c);
+					float4 m = imageLoad(motion, c);
 
 					if (fluid_solid(c)) {
-						imageStore(out_velocity, c, vec4(m.xyz, 0.0));
+						imageStore(out_velocity, c, float4(m.xyz, 0.0));
 						return;
 					}
 
 					float dt = fluid.forces.w;
-					vec3 g = vec3(c) + 0.5;
-					vec3 u = texelFetch(velocity, c, 0).xyz;
-					vec3 back = g - dt * u / fluid.half_size.w;
-					vec3 advected = mix(textureLod(velocity, fluid_grid_uvw(back), 0.0).xyz, fluid.wind.xyz, fluid_outside(back));
-					vec4 s = texelFetch(scalars, c, 0);
+					float3 g = float3(c) + 0.5;
+					float3 u = texelFetch(velocity, c, 0).xyz;
+					float3 back = g - dt * u / fluid.half_size.w;
+					float3 advected = lerp(textureLod(velocity, fluid_grid_uvw(back), 0.0).xyz, fluid.wind.xyz, fluid_outside(back));
+					float4 s = texelFetch(scalars, c, 0);
 					float ambient = fluid.thermal.x;
-					vec3 up = -normalize(fluid.gravity.xyz);
+					float3 up = -normalize(fluid.gravity.xyz);
 					float lift = fluid.forces.x * (s.y - ambient) / ambient - fluid.forces.y * s.x;
 					advected += dt * length(fluid.gravity.xyz) * lift * up;
-					vec3 local = fluid_cell_local(g);
+					float3 local = fluid_cell_local(g);
 
 					if (fluid.turbulence.x > 0.0) {
 						float time = fluid.fill.w;
-						vec3 q = local / max(fluid.turbulence.y, 1e-4) + vec3(0.37, -0.53, 0.29) * time / max(fluid.turbulence.y, 1e-4);
-						vec3 swirl = vec3(value_noise3(q), value_noise3(q + vec3(31.7, 7.1, 3.3)), value_noise3(q + vec3(5.9, 71.3, 17.9))) - 0.5;
+						float3 q = local / max(fluid.turbulence.y, 1e-4) + float3(0.37, -0.53, 0.29) * time / max(fluid.turbulence.y, 1e-4);
+						float3 swirl = float3(value_noise3(q), value_noise3(q + float3(31.7, 7.1, 3.3)), value_noise3(q + float3(5.9, 71.3, 17.9))) - 0.5;
 						advected += dt * fluid.turbulence.x * 2.0 * swirl;
 					}
 
@@ -542,13 +542,13 @@ local function get_pipelines()
 
 						if (w <= 0.0) continue;
 
-						vec4 v = fluid.emitters[i].velocity;
-						vec3 outward = local - fluid.emitters[i].sphere.xyz;
-						advected = mix(advected, v.xyz + outward / max(length(outward), 1e-4) * v.w, w * fluid.emitters[i].amounts.w);
+						float4 v = fluid.emitters[i].velocity;
+						float3 outward = local - fluid.emitters[i].sphere.xyz;
+						advected = lerp(advected, v.xyz + outward / max(length(outward), 1e-4) * v.w, w * fluid.emitters[i].amounts.w);
 					}
 
-					advected = mix(advected, m.xyz, m.w);
-					imageStore(out_velocity, c, vec4(advected, 0.0));
+					advected = lerp(advected, m.xyz, m.w);
+					imageStore(out_velocity, c, float4(advected, 0.0));
 				}
 			]],
 		}
@@ -570,14 +570,14 @@ local function get_pipelines()
 			]],
 			Shader = COMMON_GLSL .. [[
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
-					vec3 g = vec3(c) + 0.5;
-					vec3 back = g - fluid.forces.w * texelFetch(velocity, c, 0).xyz / fluid.half_size.w;
-					vec4 inflow = vec4(0.0, fluid.thermal.x, 0.0, 0.0);
-					imageStore(out_predicted, c, mix(textureLod(scalars, fluid_grid_uvw(back), 0.0), inflow, fluid_outside(back)));
+					float3 g = float3(c) + 0.5;
+					float3 back = g - fluid.forces.w * texelFetch(velocity, c, 0).xyz / fluid.half_size.w;
+					float4 inflow = float4(0.0, fluid.thermal.x, 0.0, 0.0);
+					imageStore(out_predicted, c, lerp(textureLod(scalars, fluid_grid_uvw(back), 0.0), inflow, fluid_outside(back)));
 				}
 			]],
 		}
@@ -604,56 +604,56 @@ local function get_pipelines()
 			]],
 			Shader = COMMON_GLSL .. SOLID_GLSL .. [[
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
 					float ambient = fluid.thermal.x;
 
 					if (fluid_solid(c)) {
-						imageStore(out_scalars, c, vec4(0.0, ambient, 0.0, 0.0));
+						imageStore(out_scalars, c, float4(0.0, ambient, 0.0, 0.0));
 						return;
 					}
 
 					float dt = fluid.forces.w;
-					vec3 g = vec3(c) + 0.5;
-					vec3 step_cells = dt * texelFetch(velocity, c, 0).xyz / fluid.half_size.w;
-					vec3 back = g - step_cells;
-					vec4 inflow = vec4(0.0, ambient, 0.0, 0.0);
-					vec4 hat = texelFetch(predicted, c, 0);
-					vec4 hat_back = mix(textureLod(predicted, fluid_grid_uvw(g + step_cells), 0.0), inflow, fluid_outside(g + step_cells));
-					vec4 result = hat + 0.5 * (texelFetch(scalars, c, 0) - hat_back);
-					ivec3 base = ivec3(floor(back - 0.5));
-					vec4 low = vec4(1e30);
-					vec4 high = vec4(-1e30);
+					float3 g = float3(c) + 0.5;
+					float3 step_cells = dt * texelFetch(velocity, c, 0).xyz / fluid.half_size.w;
+					float3 back = g - step_cells;
+					float4 inflow = float4(0.0, ambient, 0.0, 0.0);
+					float4 hat = texelFetch(predicted, c, 0);
+					float4 hat_back = lerp(textureLod(predicted, fluid_grid_uvw(g + step_cells), 0.0), inflow, fluid_outside(g + step_cells));
+					float4 result = hat + 0.5 * (texelFetch(scalars, c, 0) - hat_back);
+					int3 base = int3(floor(back - 0.5));
+					float4 low = float4(1e30);
+					float4 high = float4(-1e30);
 
 					for (int i = 0; i < 8; i++) {
-						vec4 v = texelFetch(scalars, clamp(base + ivec3(i & 1, (i >> 1) & 1, i >> 2), ivec3(0), fluid.size.xyz - 1), 0);
+						float4 v = texelFetch(scalars, clamp(base + int3(i & 1, (i >> 1) & 1, i >> 2), int3(0), fluid.size.xyz - 1), 0);
 						low = min(low, v);
 						high = max(high, v);
 					}
 
 					float outside = fluid_outside(back);
-					low = mix(low, min(low, inflow), outside);
-					high = mix(high, max(high, inflow), outside);
-					result = mix(result, hat, vec4(lessThan(result, low)) + vec4(greaterThan(result, high)));
+					low = lerp(low, min(low, inflow), outside);
+					high = lerp(high, max(high, inflow), outside);
+					result = lerp(result, hat, float4((result < low)) + float4((result > high)));
 					result.yzw = hat.yzw;
 					float smoke = result.x;
 					float temperature = result.y;
 					float fuel = result.z;
 					float flame = result.w;
-					vec3 local = fluid_cell_local(g);
+					float3 local = fluid_cell_local(g);
 
 					for (int i = 0; i < fluid.flags.y; i++) {
 						float w = fluid_emitter_weight(i, local);
 
 						if (w <= 0.0) continue;
 
-						vec4 amounts = fluid.emitters[i].amounts;
+						float4 amounts = fluid.emitters[i].amounts;
 						smoke += amounts.x * w * dt;
 						fuel += amounts.z * w * dt;
 
-						if (amounts.y > temperature) temperature = mix(temperature, amounts.y, w * amounts.w);
+						if (amounts.y > temperature) temperature = lerp(temperature, amounts.y, w * amounts.w);
 					}
 
 					if (fuel > 0.0 && temperature > fluid.combustion.x) {
@@ -670,7 +670,7 @@ local function get_pipelines()
 					smoke *= dissipation;
 					fuel *= dissipation;
 					temperature = ambient + (temperature - ambient) * exp(-fluid.decay.y * dt);
-					imageStore(out_scalars, c, max(vec4(smoke, temperature, fuel, flame), vec4(0.0)));
+					imageStore(out_scalars, c, max(float4(smoke, temperature, fuel, flame), float4(0.0)));
 				}
 			]],
 		}
@@ -686,23 +686,23 @@ local function get_pipelines()
 			CustomDeclarations = [[
 			]],
 			Shader = COMMON_GLSL .. [[
-				vec3 v(ivec3 c) {
-					return imageLoad(velocity, clamp(c, ivec3(0), fluid.size.xyz - 1)).xyz;
+				float3 v(int3 c) {
+					return imageLoad(velocity, clamp(c, int3(0), fluid.size.xyz - 1)).xyz;
 				}
 
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
-					vec3 l = v(c - ivec3(1, 0, 0));
-					vec3 r = v(c + ivec3(1, 0, 0));
-					vec3 d = v(c - ivec3(0, 1, 0));
-					vec3 u = v(c + ivec3(0, 1, 0));
-					vec3 b = v(c - ivec3(0, 0, 1));
-					vec3 f = v(c + ivec3(0, 0, 1));
-					vec3 curl = vec3((u.z - d.z) - (f.y - b.y), (f.x - b.x) - (r.z - l.z), (r.y - l.y) - (u.x - d.x)) / (2.0 * fluid.half_size.w);
-					imageStore(out_curl, c, vec4(curl, length(curl)));
+					float3 l = v(c - int3(1, 0, 0));
+					float3 r = v(c + int3(1, 0, 0));
+					float3 d = v(c - int3(0, 1, 0));
+					float3 u = v(c + int3(0, 1, 0));
+					float3 b = v(c - int3(0, 0, 1));
+					float3 f = v(c + int3(0, 0, 1));
+					float3 curl = float3((u.z - d.z) - (f.y - b.y), (f.x - b.x) - (r.z - l.z), (r.y - l.y) - (u.x - d.x)) / (2.0 * fluid.half_size.w);
+					imageStore(out_curl, c, float4(curl, length(curl)));
 				}
 			]],
 		}
@@ -718,26 +718,26 @@ local function get_pipelines()
 			CustomDeclarations = [[
 			]],
 			Shader = COMMON_GLSL .. [[
-				float magnitude(ivec3 c) {
-					return imageLoad(curl, clamp(c, ivec3(0), fluid.size.xyz - 1)).w;
+				float magnitude(int3 c) {
+					return imageLoad(curl, clamp(c, int3(0), fluid.size.xyz - 1)).w;
 				}
 
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
-					vec3 eta = vec3(
-						magnitude(c + ivec3(1, 0, 0)) - magnitude(c - ivec3(1, 0, 0)),
-						magnitude(c + ivec3(0, 1, 0)) - magnitude(c - ivec3(0, 1, 0)),
-						magnitude(c + ivec3(0, 0, 1)) - magnitude(c - ivec3(0, 0, 1))
+					float3 eta = float3(
+						magnitude(c + int3(1, 0, 0)) - magnitude(c - int3(1, 0, 0)),
+						magnitude(c + int3(0, 1, 0)) - magnitude(c - int3(0, 1, 0)),
+						magnitude(c + int3(0, 0, 1)) - magnitude(c - int3(0, 0, 1))
 					);
 					float eta_length = length(eta);
 
 					if (eta_length < 1e-6) return;
 
-					vec3 force = fluid.forces.z * fluid.half_size.w * cross(eta / eta_length, imageLoad(curl, c).xyz);
-					imageStore(velocity, c, imageLoad(velocity, c) + vec4(force * fluid.forces.w, 0.0));
+					float3 force = fluid.forces.z * fluid.half_size.w * cross(eta / eta_length, imageLoad(curl, c).xyz);
+					imageStore(velocity, c, imageLoad(velocity, c) + float4(force * fluid.forces.w, 0.0));
 				}
 			]],
 		}
@@ -760,24 +760,24 @@ local function get_pipelines()
 			CustomDeclarations = [[
 			]],
 			Shader = COMMON_GLSL .. SOLID_GLSL .. [[
-				vec3 v(ivec3 c, vec3 center) {
+				float3 v(int3 c, float3 center) {
 					if (!fluid_in_grid(c)) return center;
 					if (fluid_solid(c)) return imageLoad(motion, c).xyz;
 					return imageLoad(velocity, c).xyz;
 				}
 
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
-					vec3 center = imageLoad(velocity, c).xyz;
+					float3 center = imageLoad(velocity, c).xyz;
 					float divergence = (
-						v(c + ivec3(1, 0, 0), center).x - v(c - ivec3(1, 0, 0), center).x +
-						v(c + ivec3(0, 1, 0), center).y - v(c - ivec3(0, 1, 0), center).y +
-						v(c + ivec3(0, 0, 1), center).z - v(c - ivec3(0, 0, 1), center).z
+						v(c + int3(1, 0, 0), center).x - v(c - int3(1, 0, 0), center).x +
+						v(c + int3(0, 1, 0), center).y - v(c - int3(0, 1, 0), center).y +
+						v(c + int3(0, 0, 1), center).z - v(c - int3(0, 0, 1), center).z
 					) / (2.0 * fluid.half_size.w);
-					imageStore(out_divergence, c, vec4(divergence));
+					imageStore(out_divergence, c, float4(divergence));
 				}
 			]],
 		}
@@ -808,12 +808,12 @@ local function get_pipelines()
 			CustomDeclarations = [[
 			]],
 			Shader = [[
-				bool in_grid(ivec3 c) {
-					return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(compute.nx, compute.ny, compute.nz)));
+				bool in_grid(int3 c) {
+					return all((c >= int3(0))) && all((c < int3(compute.nx, compute.ny, compute.nz)));
 				}
 
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 					c.x = c.x * 2 + ((c.y + c.z + compute.parity) & 1);
 
 					if (!in_grid(c) || imageLoad(obstacles, c).r > 0.5) return;
@@ -822,7 +822,7 @@ local function get_pipelines()
 					float count = 0.0;
 
 					for (int i = 0; i < 6; i++) {
-						ivec3 n = c;
+						int3 n = c;
 						n[i >> 1] += (i & 1) == 0 ? 1 : -1;
 
 						if (!in_grid(n)) {
@@ -837,7 +837,7 @@ local function get_pipelines()
 
 					float p = imageLoad(pressure, c).r;
 					float solved = (sum - compute.cell * compute.cell * imageLoad(divergence, c).r) / count;
-					imageStore(pressure, c, vec4(mix(p, solved, compute.omega)));
+					imageStore(pressure, c, float4(lerp(p, solved, compute.omega)));
 				}
 			]],
 		}
@@ -855,39 +855,39 @@ local function get_pipelines()
 			CustomDeclarations = [[
 			]],
 			Shader = COMMON_GLSL .. SOLID_GLSL .. [[
-				float p(ivec3 c, float center) {
+				float p(int3 c, float center) {
 					if (!fluid_in_grid(c)) return 0.0;
 					if (fluid_solid(c)) return center;
 					return imageLoad(pressure, c).r;
 				}
 
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
 					if (fluid_solid(c)) {
-						imageStore(velocity, c, vec4(imageLoad(motion, c).xyz, 0.0));
+						imageStore(velocity, c, float4(imageLoad(motion, c).xyz, 0.0));
 						return;
 					}
 
 					float center = imageLoad(pressure, c).r;
-					vec3 gradient = vec3(
-						p(c + ivec3(1, 0, 0), center) - p(c - ivec3(1, 0, 0), center),
-						p(c + ivec3(0, 1, 0), center) - p(c - ivec3(0, 1, 0), center),
-						p(c + ivec3(0, 0, 1), center) - p(c - ivec3(0, 0, 1), center)
+					float3 gradient = float3(
+						p(c + int3(1, 0, 0), center) - p(c - int3(1, 0, 0), center),
+						p(c + int3(0, 1, 0), center) - p(c - int3(0, 1, 0), center),
+						p(c + int3(0, 0, 1), center) - p(c - int3(0, 0, 1), center)
 					) / (2.0 * fluid.half_size.w);
-					vec3 u = imageLoad(velocity, c).xyz - gradient;
+					float3 u = imageLoad(velocity, c).xyz - gradient;
 
 					for (int axis = 0; axis < 3; axis++) {
-						ivec3 o = ivec3(0);
+						int3 o = int3(0);
 						o[axis] = 1;
 
 						if (fluid_solid(c + o)) u[axis] = min(u[axis], imageLoad(motion, c + o)[axis]);
 						if (fluid_solid(c - o)) u[axis] = max(u[axis], imageLoad(motion, c - o)[axis]);
 					}
 
-					imageStore(velocity, c, vec4(u, 0.0));
+					imageStore(velocity, c, float4(u, 0.0));
 				}
 			]],
 		}
@@ -904,12 +904,12 @@ local function get_pipelines()
 			UniformBuffers = {FLUID_UBO},
 			Shader = "static const int DENSITY_RES = " .. fluid_volumes.DENSITY_RES .. ";\n" .. [[
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
-					if (any(greaterThanEqual(c, ivec3(DENSITY_RES)))) return;
+					if (any((c >= int3(DENSITY_RES)))) return;
 
-					float density = textureLod(scalars, (vec3(c) + 0.5) / float(DENSITY_RES), 0.0).x;
-					imageStore(out_density, ivec2(c.z * DENSITY_RES + c.x, fluid.density_row.x * DENSITY_RES + c.y), vec4(max(density, 0.0)));
+					float density = textureLod(scalars, (float3(c) + 0.5) / float(DENSITY_RES), 0.0).x;
+					imageStore(out_density, int2(c.z * DENSITY_RES + c.x, fluid.density_row.x * DENSITY_RES + c.y), float4(max(density, 0.0)));
 				}
 			]],
 		}
@@ -968,18 +968,18 @@ local function get_pipelines()
 
 			]],
 			Shader = glsl_common.GetBlackbodyGLSL() .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("light_data") .. atmosphere.GetGLSLDefines("light_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("light_data", "get_fluid_sun_visibility") .. scene_lights.GetPointShadowGLSL("light_data") .. light_occlusion.GetSamplingGLSL("light_data") .. medium_lighting.GetLightVisibilityGLSL("light_data") .. COMMON_GLSL .. SOLID_GLSL .. [[
-				vec2 march(vec3 g, vec3 dir, float first, float growth, int steps) {
-					vec2 depth = vec2(0.0);
+				float2 march(float3 g, float3 dir, float first, float growth, int steps) {
+					float2 depth = float2(0.0);
 					float t = first;
 					float previous = 0.0;
 
 					for (int i = 0; i < steps; i++) {
-						vec3 p = g + dir * t;
+						float3 p = g + dir * t;
 
 						if (fluid_outside(p) > 0.0) break;
 
-						vec4 s = textureLod(scalars, fluid_grid_uvw(p), 0.0);
-						depth += vec2(s.x, s.w) * ((t - previous) * fluid.half_size.w);
+						float4 s = textureLod(scalars, fluid_grid_uvw(p), 0.0);
+						depth += float2(s.x, s.w) * ((t - previous) * fluid.half_size.w);
 						previous = t;
 						t = t * growth + 1.0;
 
@@ -989,16 +989,16 @@ local function get_pipelines()
 					return depth;
 				}
 
-				float march_to(vec3 g, vec3 target) {
-					vec3 to = target - g;
+				float march_to(float3 g, float3 target) {
+					float3 to = target - g;
 					float distance = min(length(to), 160.0);
 					int steps = max(int(ceil(distance)), 1);
 					float step_length = distance / float(steps);
-					vec3 dir = to / max(length(to), 1e-4);
+					float3 dir = to / max(length(to), 1e-4);
 					float depth = 0.0;
 
 					for (int i = 0; i < steps; i++) {
-						vec3 p = g + dir * ((float(i) + 0.5) * step_length);
+						float3 p = g + dir * ((float(i) + 0.5) * step_length);
 
 						if (fluid_outside(p) > 0.0) break;
 
@@ -1009,14 +1009,14 @@ local function get_pipelines()
 				}
 
 				void main() {
-					ivec3 c = ivec3(gl_GlobalInvocationID);
+					int3 c = int3(gl_GlobalInvocationID);
 
 					if (!fluid_in_grid(c)) return;
 
-					ivec3 atlas_c = c + ivec3(0, 0, fluid.size.w);
-					vec3 cell_world = (fluid.to_world * vec4(fluid_cell_local(vec3(c) + 0.5), 1.0)).xyz;
-					vec4 slot_depth = vec4(0.0);
-					vec4 slot_visibility = vec4(1.0);
+					int3 atlas_c = c + int3(0, 0, fluid.size.w);
+					float3 cell_world = (fluid.to_world * float4(fluid_cell_local(float3(c) + 0.5), 1.0)).xyz;
+					float4 slot_depth = float4(0.0);
+					float4 slot_visibility = float4(1.0);
 					bool cell_solid = fluid_solid(c);
 
 					for (int k = 0; k < 4; k++) {
@@ -1025,8 +1025,8 @@ local function get_pipelines()
 						if (i < 0) continue;
 
 						lights_t light = scene_light(light_data.lights, i);
-						vec3 light_grid_pos = ((fluid.to_local * vec4(light.position.xyz, 1.0)).xyz + fluid.half_size.xyz) / fluid.half_size.w;
-						slot_depth[k] = march_to(vec3(c) + 0.5, light_grid_pos);
+						float3 light_grid_pos = ((fluid.to_local * float4(light.position.xyz, 1.0)).xyz + fluid.half_size.xyz) / fluid.half_size.w;
+						slot_depth[k] = march_to(float3(c) + 0.5, light_grid_pos);
 
 						if (!cell_solid) slot_visibility[k] = get_medium_light_visibility(i, light, cell_world, normalize(light.position.xyz - cell_world));
 					}
@@ -1034,29 +1034,29 @@ local function get_pipelines()
 					imageStore(out_slot_depth, atlas_c, slot_depth);
 					imageStore(out_slot_visibility, atlas_c, slot_visibility);
 
-					vec3 g = vec3(c) + 0.5;
-					vec3 sun_world = get_current_primary_sun_direction();
-					vec3 sun = normalize(mat3(fluid.to_local) * sun_world);
-					vec2 sun_depth = march(g, sun, 0.5, 1.0, 160);
+					float3 g = float3(c) + 0.5;
+					float3 sun_world = get_current_primary_sun_direction();
+					float3 sun = normalize(mat3(fluid.to_local) * sun_world);
+					float2 sun_depth = march(g, sun, 0.5, 1.0, 160);
 
 					if (fluid_solid(c)) {
-						imageStore(out_fields, atlas_c, vec4(0.0, fluid.thermal.x, 0.0, 0.0));
-						imageStore(out_light, atlas_c, vec4(sun_depth.x, 0.0, 1.0, sun_depth.y));
+						imageStore(out_fields, atlas_c, float4(0.0, fluid.thermal.x, 0.0, 0.0));
+						imageStore(out_light, atlas_c, float4(sun_depth.x, 0.0, 1.0, sun_depth.y));
 						atomicAdd(stats[6], 1u);
 						return;
 					}
 
-					vec4 s = texelFetch(scalars, c, 0);
+					float4 s = texelFetch(scalars, c, 0);
 
 					if (s.x > 1e-3) {
-						atomicMax(stats[0], floatBitsToUint(s.x));
+						atomicMax(stats[0], asuint(s.x));
 						atomicAdd(stats[4], uint(s.x * 256.0));
 						atomicAdd(stats[5], uint(s.x * 16.0 * float(c.y)));
 					}
 
-					atomicMax(stats[1], floatBitsToUint(s.y));
-					atomicMax(stats[2], floatBitsToUint(s.z));
-					atomicMax(stats[3], floatBitsToUint(s.w));
+					atomicMax(stats[1], asuint(s.y));
+					atomicMax(stats[2], asuint(s.z));
+					atomicMax(stats[3], asuint(s.w));
 					float intensity = (s.x * fluid.optics.x + s.w * fluid.optics.y) * blackbody_luminance(s.y) * fluid.half_size.w * fluid.half_size.w * fluid.half_size.w;
 
 					if (intensity > 1e-3) {
@@ -1066,18 +1066,18 @@ local function get_pipelines()
 						atomicAdd(stats[10], uint(intensity * g.z));
 						atomicAdd(stats[11], uint(intensity * s.y / 64.0));
 					}
-					vec3 up = -normalize(fluid.gravity.xyz);
-					vec3 side = normalize(abs(up.y) < 0.9 ? cross(up, vec3(0.0, 1.0, 0.0)) : cross(up, vec3(1.0, 0.0, 0.0)));
-					vec3 other = cross(up, side);
+					float3 up = -normalize(fluid.gravity.xyz);
+					float3 side = normalize(abs(up.y) < 0.9 ? cross(up, float3(0.0, 1.0, 0.0)) : cross(up, float3(1.0, 0.0, 0.0)));
+					float3 other = cross(up, side);
 					float ambient_depth = march(g, up, 0.5, 1.5, 10).x * 0.4;
 					ambient_depth += march(g, normalize(up + side), 0.5, 1.5, 10).x * 0.15;
 					ambient_depth += march(g, normalize(up - side), 0.5, 1.5, 10).x * 0.15;
 					ambient_depth += march(g, normalize(up + other), 0.5, 1.5, 10).x * 0.15;
 					ambient_depth += march(g, normalize(up - other), 0.5, 1.5, 10).x * 0.15;
-					vec3 world = (fluid.to_world * vec4(fluid_cell_local(g), 1.0)).xyz;
+					float3 world = (fluid.to_world * float4(fluid_cell_local(g), 1.0)).xyz;
 					float visibility = get_fluid_sun_visibility(world, sun_world);
 					imageStore(out_fields, atlas_c, s);
-					imageStore(out_light, atlas_c, vec4(sun_depth.x, ambient_depth, visibility, sun_depth.y));
+					imageStore(out_light, atlas_c, float4(sun_depth.x, ambient_depth, visibility, sun_depth.y));
 				}
 			]],
 		}
@@ -1731,7 +1731,12 @@ local function write_params(volume, state, dt, with_splats)
 	params.half = Vec3(state.nx, state.ny, state.nz) * (state.cell / 2)
 	params.gravity = rotate_vector(to_local, Vec3(0, -fluid_volumes.GRAVITY, 0))
 	local center_x, center_y, center_z = to_world:GetTranslation()
-	params.wind = rotate_vector(to_local, Vec3(wind_field.Sample(center_x, center_y, center_z, atmosphere.GetWindTime(), atmosphere.GetWind())))
+	params.wind = rotate_vector(
+		to_local,
+		Vec3(
+			wind_field.Sample(center_x, center_y, center_z, atmosphere.GetWindTime(), atmosphere.GetWind())
+		)
+	)
 	params.fill = volume:GetFill()
 	params.noise_scale = volume:GetNoiseScale()
 	params.noise_amount = volume:GetNoiseAmount()
@@ -2295,24 +2300,24 @@ function fluid_volumes.GetDeclarationGLSL(record_binding)
 	return [[
 		struct fluid_record {
 			mat4 to_local;
-			vec3 half_size;
+			float3 half_size;
 			float cell;
-			vec3 grid;
+			float3 grid;
 			float atlas_z;
-			vec3 absorption;
+			float3 absorption;
 			float g;
-			vec3 scattering;
+			float3 scattering;
 			float flame_absorption;
 			float floor;
 			int mode;
-			ivec4 light_slots;
+			int4 light_slots;
 			float sun_scattering;
 			float pad;
 		};
 
 		struct FluidRecords {
-			ivec4 m_fluid_counts;
-			vec4 m_fluid_atlas_inv;
+			int4 m_fluid_counts;
+			float4 m_fluid_atlas_inv;
 			fluid_record m_fluid_records[]] .. fluid_volumes.MAX_VOLUMES .. [[];
 		};
 [vk::binding(]] .. record_binding .. [[, 0)] GLSLShaderStorageBuffer<FluidRecords, ScalarDataLayout> FluidRecords_block;
@@ -2329,33 +2334,33 @@ function fluid_volumes.GetGLSL()
 
 		#define FLUID_MODE_FROXELS ]] .. fluid_volumes.MODES.froxels .. [[
 
-		vec3 fluid_atlas_uvw(fluid_record v, vec3 local) {
-			vec3 c = clamp((local + v.half_size) / v.cell, vec3(0.5), v.grid - 0.5);
-			return (c + vec3(0.0, 0.0, v.atlas_z)) * fluid_atlas_inv.xyz;
+		float3 fluid_atlas_uvw(fluid_record v, float3 local) {
+			float3 c = clamp((local + v.half_size) / v.cell, float3(0.5), v.grid - 0.5);
+			return (c + float3(0.0, 0.0, v.atlas_z)) * fluid_atlas_inv.xyz;
 		}
 
-		float fluid_edge(fluid_record v, vec3 local) {
-			vec3 inside = (v.half_size - abs(local)) / (1.5 * v.cell);
+		float fluid_edge(fluid_record v, float3 local) {
+			float3 inside = (v.half_size - abs(local)) / (1.5 * v.cell);
 			float bottom = v.floor > 0.5 ? 1.0 : inside.y;
 			inside.y = local.y > 0.0 ? inside.y : bottom;
 			return clamp(min(inside.x, min(inside.y, inside.z)), 0.0, 1.0);
 		}
 
-		vec3 fluid_emission(float kelvin) {
+		float3 fluid_emission(float kelvin) {
 			return effect_blackbody(kelvin) * blackbody_luminance(kelvin);
 		}
 
-		vec3 fluid_sun_phase(fluid_record v, vec4 light, float mu) {
-			vec3 depth = light.x * (v.absorption + v.scattering) + light.w * v.flame_absorption;
-			return medium_multiple_scattering(depth, mu, v.g, 0.0, 0.0, 1.0 - dot(exp(-depth), vec3(1.0 / 3.0)));
+		float3 fluid_sun_phase(fluid_record v, float4 light, float mu) {
+			float3 depth = light.x * (v.absorption + v.scattering) + light.w * v.flame_absorption;
+			return medium_multiple_scattering(depth, mu, v.g, 0.0, 0.0, 1.0 - dot(exp(-depth), float3(1.0 / 3.0)));
 		}
 
-		vec3 fluid_ambient_transmittance(fluid_record v, vec4 light) {
+		float3 fluid_ambient_transmittance(fluid_record v, float4 light) {
 			return exp(-light.y * (v.absorption + v.scattering));
 		}
 
-		vec3 fluid_sun_transmittance(vec3 world, vec3 sun_dir, int skip_index, int skip_mode) {
-			vec3 transmittance = vec3(1.0);
+		float3 fluid_sun_transmittance(float3 world, float3 sun_dir, int skip_index, int skip_mode) {
+			float3 transmittance = float3(1.0);
 
 			for (int i = 0; i < fluid_counts.x; i++) {
 				fluid_record v = fluid_records[i];
@@ -2367,27 +2372,27 @@ function fluid_volumes.GetGLSL()
 
 				if (!medium_box_intersect(v.to_local, -v.half_size, v.half_size, world, sun_dir, t0, t1)) continue;
 
-				vec3 local = (v.to_local * vec4(world + sun_dir * max(t0, 0.0), 1.0)).xyz;
-				vec4 l = textureLod(fluid_light_atlas, fluid_atlas_uvw(v, local), 0.0);
+				float3 local = (v.to_local * float4(world + sun_dir * max(t0, 0.0), 1.0)).xyz;
+				float4 l = textureLod(fluid_light_atlas, fluid_atlas_uvw(v, local), 0.0);
 				transmittance *= exp(-(l.x * (v.absorption + v.scattering) + l.w * v.flame_absorption));
 			}
 
 			return transmittance;
 		}
 
-		vec3 fluid_light_slot_transmittance(fluid_record v, vec4 depths, vec4 visibility, int light_index) {
+		float3 fluid_light_slot_transmittance(fluid_record v, float4 depths, float4 visibility, int light_index) {
 			for (int k = 0; k < 4; k++) {
 				if (v.light_slots[k] == light_index) return exp(-depths[k] * (v.absorption + v.scattering)) * visibility[k];
 			}
 
-			return vec3(1.0);
+			return float3(1.0);
 		}
 
-		vec3 fluid_local_light_transmittance(vec3 world, vec3 light_position, int light_index) {
-			vec3 transmittance = vec3(1.0);
-			vec3 to_light = light_position - world;
+		float3 fluid_local_light_transmittance(float3 world, float3 light_position, int light_index) {
+			float3 transmittance = float3(1.0);
+			float3 to_light = light_position - world;
 			float distance = length(to_light);
-			vec3 dir = to_light / max(distance, 1e-4);
+			float3 dir = to_light / max(distance, 1e-4);
 
 			for (int i = 0; i < fluid_counts.x; i++) {
 				fluid_record v = fluid_records[i];
@@ -2400,7 +2405,7 @@ function fluid_volumes.GetGLSL()
 
 				if (!medium_box_intersect(v.to_local, -v.half_size, v.half_size, world, dir, t0, t1) || t0 > distance) continue;
 
-				vec3 local = (v.to_local * vec4(world + dir * max(t0, 0.0), 1.0)).xyz;
+				float3 local = (v.to_local * float4(world + dir * max(t0, 0.0), 1.0)).xyz;
 				float depth = textureLod(fluid_slot_depth_atlas, fluid_atlas_uvw(v, local), 0.0)[slot];
 				transmittance *= exp(-depth * (v.absorption + v.scattering));
 			}
@@ -2408,9 +2413,9 @@ function fluid_volumes.GetGLSL()
 			return transmittance;
 		}
 
-		float fluid_segment_sample(fluid_record v, vec3 origin, vec3 dir, float t0, float t1, out vec4 fields, out vec4 light) {
-			fields = vec4(0.0);
-			light = vec4(0.0);
+		float fluid_segment_sample(fluid_record v, float3 origin, float3 dir, float t0, float t1, out float4 fields, out float4 light) {
+			fields = float4(0.0);
+			light = float4(0.0);
 			float a;
 			float b;
 
@@ -2422,27 +2427,27 @@ function fluid_volumes.GetGLSL()
 			if (b <= a) return 0.0;
 
 			for (int s = 0; s < 2; s++) {
-				vec3 local = (v.to_local * vec4(origin + dir * mix(a, b, 0.25 + 0.5 * float(s)), 1.0)).xyz;
-				vec3 uvw = fluid_atlas_uvw(v, local);
-				vec4 f = textureLod(fluid_fields_atlas, uvw, 0.0);
+				float3 local = (v.to_local * float4(origin + dir * lerp(a, b, 0.25 + 0.5 * float(s)), 1.0)).xyz;
+				float3 uvw = fluid_atlas_uvw(v, local);
+				float4 f = textureLod(fluid_fields_atlas, uvw, 0.0);
 				float edge = fluid_edge(v, local);
-				fields += 0.5 * vec4(f.x * edge, f.y, f.z, f.w * edge);
+				fields += 0.5 * float4(f.x * edge, f.y, f.z, f.w * edge);
 				light += 0.5 * textureLod(fluid_light_atlas, uvw, 0.0);
 			}
 
 			return (b - a) / max(t1 - t0, 1e-6);
 		}
 
-		vec3 fluid_froxel_segment_extinction(vec3 origin, vec3 dir, float t0, float t1) {
-			vec3 extinction = vec3(0.0);
+		float3 fluid_froxel_segment_extinction(float3 origin, float3 dir, float t0, float t1) {
+			float3 extinction = float3(0.0);
 
 			for (int i = 0; i < fluid_counts.x; i++) {
 				fluid_record v = fluid_records[i];
 
 				if (v.mode != FLUID_MODE_FROXELS) continue;
 
-				vec4 f;
-				vec4 l;
+				float4 f;
+				float4 l;
 				float coverage = fluid_segment_sample(v, origin, dir, t0, t1, f, l);
 				extinction += coverage * (f.x * (v.absorption + v.scattering) + f.w * v.flame_absorption);
 			}

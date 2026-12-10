@@ -229,9 +229,9 @@ local function get_macros(entry)
 		elseif param.Type == "bool" then
 			value = ("(%s > 0.5)"):format(parts[1])
 		elseif param.Type == "vec3" then
-			value = ("vec3(%s)"):format(table.concat(parts, ", "))
+			value = ("float3(%s)"):format(table.concat(parts, ", "))
 		else
-			value = ("vec4(%s)"):format(table.concat(parts, ", "))
+			value = ("float4(%s)"):format(table.concat(parts, ", "))
 		end
 
 		defines[#defines + 1] = ("#define %s (%s)"):format(param.Name, value)

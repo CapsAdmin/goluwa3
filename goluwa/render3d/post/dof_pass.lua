@@ -117,49 +117,49 @@ return RenderPass.RegisterPass{
 
 			static const int SAMPLES = ]] .. SAMPLES .. [[;
 
-			static ivec2 size;
-			static vec2 depth_scale;
+			static int2 size;
+			static float2 depth_scale;
 			static float coc_scale;
 			static float aperture;
 			static float pixels_per_mm;
 			static float exposure;
 
-			vec3 compress_rgb(vec3 c) {
+			float3 compress_rgb(float3 c) {
 				c *= exposure;
 				return c / (1.0 + luminance(c));
 			}
 
-			vec3 decompress_rgb(vec3 c) {
-				c = max(c, vec3(0.0));
+			float3 decompress_rgb(float3 c) {
+				c = max(c, float3(0.0));
 				return c / max(1.0 - luminance(c), 1e-6) / exposure;
 			}
 
-			float bokeh_coverage(ivec2 source, vec2 offset, float dist, float spread, float side) {
+			float bokeh_coverage(int2 source, float2 offset, float dist, float spread, float side) {
 				if (dof_data.lens_on == 0) return clamp(spread - dist + 1.0, 0.0, 1.0);
 
-				vec2 q = side * offset / max(spread, 0.5);
-				vec2 field_mm = (vec2(source) + 0.5 - 0.5 * vec2(size)) / pixels_per_mm;
+				float2 q = side * offset / max(spread, 0.5);
+				float2 field_mm = (float2(source) + 0.5 - 0.5 * float2(size)) / pixels_per_mm;
 				return clamp(1.0 - lens_bokeh_distance(q, field_mm, aperture) * spread, 0.0, 1.0);
 			}
 
-			vec3 signed_coc_at(ivec2 pixel, out float z) {
-				pixel = clamp(pixel, ivec2(0), size - 1);
-				float depth = texelFetch(TEXTURE(dof_data.depth_tex), ivec2((vec2(pixel) + 0.5) * depth_scale), 0).r;
-				z = depth > 0.0 ? get_view_depth((vec2(pixel) + 0.5) / vec2(size), depth) : 1e4;
+			float3 signed_coc_at(int2 pixel, out float z) {
+				pixel = clamp(pixel, int2(0), size - 1);
+				float depth = texelFetch(TEXTURE(dof_data.depth_tex), int2((float2(pixel) + 0.5) * depth_scale), 0).r;
+				z = depth > 0.0 ? get_view_depth((float2(pixel) + 0.5) / float2(size), depth) : 1e4;
 				return (dof_data.coc_k * (dof_data.focus - z) / z + dof_data.focus_shift.rgb) / aperture;
 			}
 
 			void main() {
 				if (!pass_init()) return;
 				size = textureSize(TEXTURE(dof_data.source_tex), 0);
-				depth_scale = vec2(textureSize(TEXTURE(dof_data.depth_tex), 0)) / vec2(size);
-				ivec2 pixel = pass_pixel;
+				depth_scale = float2(textureSize(TEXTURE(dof_data.depth_tex), 0)) / float2(size);
+				int2 pixel = pass_pixel;
 				exposure = dof_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
-				vec4 center = texelFetch(TEXTURE(dof_data.source_tex), pixel, 0);
+				float4 center = texelFetch(TEXTURE(dof_data.source_tex), pixel, 0);
 				aperture = dof_data.pre_exposure_tex != -1 ? camera_settings(get_exposure()).y : 64.0;
-				pixels_per_mm = 0.5 * length(vec2(size)) / max(dof_data.lens_image_radius, 1e-3);
+				pixels_per_mm = 0.5 * length(float2(size)) / max(dof_data.lens_image_radius, 1e-3);
 				coc_scale = dof_data.coc_k / aperture;
-				vec3 shift = abs(dof_data.focus_shift.rgb) / aperture;
+				float3 shift = abs(dof_data.focus_shift.rgb) / aperture;
 				float radius = min(coc_scale * 4.0 + max(shift.r, max(shift.g, shift.b)), dof_data.max_radius);
 
 				if (radius < 0.75) {
@@ -168,33 +168,33 @@ return RenderPass.RegisterPass{
 				}
 
 				float center_z;
-				vec3 center_signed = signed_coc_at(pixel, center_z);
-				vec3 center_coc = min(abs(center_signed), vec3(dof_data.max_radius));
-				float angle_offset = fract(52.9829189 * fract(dot(pass_coord, vec2(0.06711056, 0.00583715)) + float(dof_data.frame % 8) * 0.618034)) * 6.2831853;
-				vec3 total = 1.0 / max(center_coc * center_coc, vec3(1.0));
-				vec3 sum = compress_rgb(center.rgb) * total;
+				float3 center_signed = signed_coc_at(pixel, center_z);
+				float3 center_coc = min(abs(center_signed), float3(dof_data.max_radius));
+				float angle_offset = frac(52.9829189 * frac(dot(pass_coord, float2(0.06711056, 0.00583715)) + float(dof_data.frame % 8) * 0.618034)) * 6.2831853;
+				float3 total = 1.0 / max(center_coc * center_coc, float3(1.0));
+				float3 sum = compress_rgb(center.rgb) * total;
 
 				for (int i = 0; i < SAMPLES; i++) {
 					float dist = sqrt((float(i) + 0.5) / float(SAMPLES)) * radius;
 					float angle = float(i) * 2.39996323 + angle_offset;
-					ivec2 p = pixel + ivec2(round(vec2(cos(angle), sin(angle)) * dist));
+					int2 p = pixel + int2(round(float2(cos(angle), sin(angle)) * dist));
 					float z;
-					vec3 signed_coc = signed_coc_at(p, z);
+					float3 signed_coc = signed_coc_at(p, z);
 					bool nearer = z < center_z;
-					vec3 chosen = nearer ? signed_coc : center_signed;
-					vec3 spread = min(abs(chosen), vec3(dof_data.max_radius));
-					ivec2 source = nearer ? p : pixel;
-					vec2 offset = vec2(pixel - p);
-					vec3 weight = vec3(
+					float3 chosen = nearer ? signed_coc : center_signed;
+					float3 spread = min(abs(chosen), float3(dof_data.max_radius));
+					int2 source = nearer ? p : pixel;
+					float2 offset = float2(pixel - p);
+					float3 weight = float3(
 						bokeh_coverage(source, offset, dist, spread.r, chosen.r >= 0.0 ? 1.0 : -1.0),
 						bokeh_coverage(source, offset, dist, spread.g, chosen.g >= 0.0 ? 1.0 : -1.0),
 						bokeh_coverage(source, offset, dist, spread.b, chosen.b >= 0.0 ? 1.0 : -1.0)
-					) / max(spread * spread, vec3(1.0));
-					sum += compress_rgb(texelFetch(TEXTURE(dof_data.source_tex), clamp(p, ivec2(0), size - 1), 0).rgb) * weight;
+					) / max(spread * spread, float3(1.0));
+					sum += compress_rgb(texelFetch(TEXTURE(dof_data.source_tex), clamp(p, int2(0), size - 1), 0).rgb) * weight;
 					total += weight;
 				}
 
-				set_color(vec4(decompress_rgb(sum / total), center.a));
+				set_color(float4(decompress_rgb(sum / total), center.a));
 			}
 		]],
 		},

@@ -3,9 +3,9 @@ local format = {}
 format.NO_PARENT_ERROR = 1e30
 format.CLUSTER_GLSL = [[
 	struct cluster_record {
-		vec4 lod;
-		vec4 parent;
-		vec4 bounds;
+		float4 lod;
+		float4 parent;
+		float4 bounds;
 		float error;
 		float parent_error;
 		uint first_index;

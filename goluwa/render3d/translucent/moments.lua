@@ -6,36 +6,36 @@ translucent_moments.GLSL = [[
 	#define TRANSLUCENT_MOMENTS_GLSL
 	struct TranslucentDepthRange_t { uint bits[2]; }; typealias TranslucentDepthRange = Ptr<TranslucentDepthRange_t>;
 
-	vec2 moments_depth_warp(uint64_t range, vec4 limits) {
+	float2 moments_depth_warp(uint64_t range, float4 limits) {
 		float near = limits.x;
 		float far = limits.y;
 
 		if (range != 0ul) {
 			TranslucentDepthRange gpu = TranslucentDepthRange(range);
-			near = min(near, uintBitsToFloat(gpu.bits[0]));
-			far = max(far, uintBitsToFloat(gpu.bits[1]));
+			near = min(near, asfloat(gpu.bits[0]));
+			far = max(far, asfloat(gpu.bits[1]));
 		}
 
 		near = clamp(near, limits.z, limits.w);
 		far = max(min(far, limits.w), near * 1.01);
 		float scale = 2.0 / (log(far) - log(near));
-		return vec2(scale, -log(near) * scale - 1.0);
+		return float2(scale, -log(near) * scale - 1.0);
 	}
 
-	float moments_warp_depth(float distance, vec2 warp) {
+	float moments_warp_depth(float distance, float2 warp) {
 		return clamp(log(max(distance, 1e-4)) * warp.x + warp.y, -1.0, 1.0);
 	}
 
-	float moments_transmittance(float b0, vec4 moments, float depth) {
+	float moments_transmittance(float b0, float4 moments, float depth) {
 		if (b0 < 0.00100050033) return 1.0;
 
-		vec4 b = mix(moments / b0, vec4(0.0, 0.375, 0.0, 0.375), 5e-7);
+		float4 b = lerp(moments / b0, float4(0.0, 0.375, 0.0, 0.375), 5e-7);
 		float L21D11 = fma(-b.x, b.y, b.z);
 		float D11 = fma(-b.x, b.x, b.y);
 		float inv_D11 = 1.0 / D11;
 		float L21 = L21D11 * inv_D11;
 		float D22 = fma(-L21D11, L21, fma(-b.y, b.y, b.w));
-		vec3 c = vec3(1.0, depth, depth * depth);
+		float3 c = float3(1.0, depth, depth * depth);
 		c.y -= b.x;
 		c.z -= b.y + L21 * c.y;
 		c.y *= inv_D11;
@@ -45,8 +45,8 @@ translucent_moments.GLSL = [[
 		float p = c.y / c.z;
 		float q = c.x / c.z;
 		float r = sqrt(p * p * 0.25 - q);
-		vec3 z = vec3(depth, -p * 0.5 - r, -p * 0.5 + r);
-		vec3 f = vec3(0.25, z.y < z.x ? 1.0 : 0.0, z.z < z.x ? 1.0 : 0.0);
+		float3 z = float3(depth, -p * 0.5 - r, -p * 0.5 + r);
+		float3 f = float3(0.25, z.y < z.x ? 1.0 : 0.0, z.z < z.x ? 1.0 : 0.0);
 		float f01 = (f.y - f.x) / (z.y - z.x);
 		float f12 = (f.z - f.y) / (z.z - z.y);
 		float f012 = (f12 - f01) / (z.z - z.x);

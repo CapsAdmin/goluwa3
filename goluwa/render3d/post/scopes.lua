@@ -91,15 +91,15 @@ function scopes.GetGLSL(block_name, binding)
 			[[
 		[vk::binding(%d, 0)] RWStructuredBuffer<uint, Std430DataLayout> scope_waveform_counts;
 
-		void scope_waveform(vec3 encoded, ivec2 pos, ivec2 size) {
+		void scope_waveform(float3 encoded, int2 pos, int2 size) {
 			int columns = BLOCK.waveform_columns;
 
 			if (columns == 0 || pos.y %% %d != 0) return;
 
 			int levels = columns / 2;
 			int column = clamp(pos.x * columns / size.x, 0, columns - 1);
-			ivec3 level = clamp(ivec3(encoded / BLOCK.waveform_range * float(levels)), 0, levels - 1);
-			ivec3 index = ((level * columns + column) * 3) + ivec3(0, 1, 2);
+			int3 level = clamp(int3(encoded / BLOCK.waveform_range * float(levels)), 0, levels - 1);
+			int3 index = ((level * columns + column) * 3) + int3(0, 1, 2);
 			atomicAdd(scope_waveform_counts[index.r], 1u);
 			atomicAdd(scope_waveform_counts[index.g], 1u);
 			atomicAdd(scope_waveform_counts[index.b], 1u);
@@ -174,17 +174,17 @@ scopes.resolve_pass = {
 	]],
 	Shader = [[
 		void main() {
-			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+			int2 p = int2(gl_GlobalInvocationID.xy);
 			int columns = compute.columns;
 
 			if (p.x >= columns || p.y >= columns / 2) return;
 
 			int index = (p.y * columns + p.x) * 3;
-			vec3 counts = vec3(scope_waveform_counts[index], scope_waveform_counts[index + 1], scope_waveform_counts[index + 2]);
+			float3 counts = float3(scope_waveform_counts[index], scope_waveform_counts[index + 1], scope_waveform_counts[index + 2]);
 			scope_waveform_counts[index] = 0u;
 			scope_waveform_counts[index + 1] = 0u;
 			scope_waveform_counts[index + 2] = 0u;
-			imageStore(out_waveform, p, vec4(clamp(log(1.0 + counts) / compute.density, 0.0, 1.0), 1.0));
+			imageStore(out_waveform, p, float4(clamp(log(1.0 + counts) / compute.density, 0.0, 1.0), 1.0));
 		}
 	]],
 }

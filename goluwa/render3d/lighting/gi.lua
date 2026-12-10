@@ -98,20 +98,20 @@ function gi.GetCommonGLSL()
 			return radiance_cache_data.radiance_cache_cascade_count > 0;
 		}
 
-		bool gi_in_volume(vec3 P) {
+		bool gi_in_volume(float3 P) {
 			return radiance_cache_in_volume(P);
 		}
 
-		bool gi_covers(vec3 P, float weight) {
+		bool gi_covers(float3 P, float weight) {
 			return weight > 0.0 || radiance_cache_data.gi_mode == GI_MODE_CACHE && radiance_cache_in_volume(P);
 		}
 
-		vec4 gi_sample_irradiance_pair(vec3 P, vec3 N, vec3 L, vec3 L2, vec3 V, bool smooth_blend, float visibility_min_weight, out float weight, out vec4 second) {
+		float4 gi_sample_irradiance_pair(float3 P, float3 N, float3 L, float3 L2, float3 V, bool smooth_blend, float visibility_min_weight, out float weight, out float4 second) {
 			return radiance_cache_sample_irradiance_pair(P, N, L, L2, V, smooth_blend, visibility_min_weight, weight, second);
 		}
 
-		vec4 gi_sample_irradiance(vec3 P, vec3 N, vec3 V, bool smooth_blend, float visibility_min_weight, out float weight) {
-			vec4 second;
+		float4 gi_sample_irradiance(float3 P, float3 N, float3 V, bool smooth_blend, float visibility_min_weight, out float weight) {
+			float4 second;
 			return gi_sample_irradiance_pair(P, N, N, N, V, smooth_blend, visibility_min_weight, weight, second);
 		}
 	]]
@@ -120,7 +120,7 @@ end
 function gi.GetMediumGLSL()
 	return radiance_cache.GetMediumGLSL() .. [[
 
-		vec4 gi_sample_medium(vec3 P, out float weight, out vec3 local, out vec3 emitters, out vec3 emitters_toward) {
+		float4 gi_sample_medium(float3 P, out float weight, out float3 local, out float3 emitters, out float3 emitters_toward) {
 				return radiance_cache_sample_medium(P, weight, local, emitters, emitters_toward);
 		}
 	]]

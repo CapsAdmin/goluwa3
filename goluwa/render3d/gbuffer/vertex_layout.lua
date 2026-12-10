@@ -1,4 +1,5 @@
 local ffi = require("ffi")
+local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local vertex_layout = {}
 local FLOAT_SIZE = ffi.sizeof("float")
 local FIELDS = {
@@ -138,38 +139,38 @@ assert(
 vertex_layout.PACKING_GLSL = [[
 #ifndef VERTEX_LAYOUT_PACKING
 #define VERTEX_LAYOUT_PACKING
-vec2 vertex_layout_oct_fold(vec3 n) {
+float2 vertex_layout_oct_fold(float3 n) {
 	n /= max(abs(n.x) + abs(n.y) + abs(n.z), 1e-20);
-	vec2 p = n.xy;
-	if (n.z < 0.0) p = (1.0 - abs(p.yx)) * vec2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+	float2 p = n.xy;
+	if (n.z < 0.0) p = (1.0 - abs(p.yx)) * float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
 	return p;
 }
 
-vec3 vertex_layout_oct_unfold(vec2 p) {
-	vec3 n = vec3(p, 1.0 - abs(p.x) - abs(p.y));
+float3 vertex_layout_oct_unfold(float2 p) {
+	float3 n = float3(p, 1.0 - abs(p.x) - abs(p.y));
 	float t = max(-n.z, 0.0);
-	n.xy += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
+	n.xy += float2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
 	return normalize(n);
 }
 
-uint vertex_layout_encode_normal(vec3 n) {
+uint vertex_layout_encode_normal(float3 n) {
 	return packSnorm2x16(vertex_layout_oct_fold(n));
 }
 
-vec3 vertex_layout_decode_normal(uint word) {
+float3 vertex_layout_decode_normal(uint word) {
 	return vertex_layout_oct_unfold(unpackSnorm2x16(word));
 }
 
-uint vertex_layout_encode_tangent(vec4 t) {
-	uvec2 q = uvec2(round(clamp(vertex_layout_oct_fold(t.xyz), -1.0, 1.0) * 8191.0) + 8192.0);
+uint vertex_layout_encode_tangent(float4 t) {
+	uint2 q = uint2(round(clamp(vertex_layout_oct_fold(t.xyz), -1.0, 1.0) * 8191.0) + 8192.0);
 	uint magnitude = uint(clamp(round(abs(t.w)), 1.0, 4.0)) - 1u;
 	return q.x | (q.y << 14) | (t.w < 0.0 ? 0x10000000u : 0u) | (magnitude << 29);
 }
 
-vec4 vertex_layout_decode_tangent(uint word) {
-	vec2 p = clamp((vec2(float(word & 0x3FFFu), float((word >> 14) & 0x3FFFu)) - 8192.0) / 8191.0, -1.0, 1.0);
+float4 vertex_layout_decode_tangent(uint word) {
+	float2 p = clamp((float2(float(word & 0x3FFFu), float((word >> 14) & 0x3FFFu)) - 8192.0) / 8191.0, -1.0, 1.0);
 	float magnitude = float(((word >> 29) & 3u) + 1u);
-	return vec4(vertex_layout_oct_unfold(p), (word & 0x10000000u) != 0u ? -magnitude : magnitude);
+	return float4(vertex_layout_oct_unfold(p), (word & 0x10000000u) != 0u ? -magnitude : magnitude);
 }
 #endif
 ]]
@@ -400,7 +401,7 @@ function vertex_layout.BuildInputDecodeGlsl()
 		if field.packing then
 			lines[#lines + 1] = (
 				"\t%s in_%s = vertex_layout_decode_%s(in_packed_%s);"
-			):format(field.glsl, field.name, field.packing, field.name)
+			):format(glsl_meta.slang_type(field.glsl), field.name, field.packing, field.name)
 		end
 	end
 
@@ -418,13 +419,13 @@ function vertex_layout.BuildGlslAccessors(prefix, type_name, writable)
 				"at_vertex * %du + %du"
 			):format(vertex_layout.CoreFloatStride, field.group_float_offset)
 			lines[#lines + 1] = (
-				"%s %s_%s(%s b, uint at_vertex) {\n\treturn vertex_layout_decode_%s(floatBitsToUint(b.v[%s]));\n}\n"
-			):format(field.glsl, prefix, name, type_name, field.packing, at)
+				"%s %s_%s(%s b, uint at_vertex) {\n\treturn vertex_layout_decode_%s(asuint(b.v[%s]));\n}\n"
+			):format(glsl_meta.slang_type(field.glsl), prefix, name, type_name, field.packing, at)
 
 			if writable then
 				lines[#lines + 1] = (
-					"void %s_set_%s(%s b, uint at_vertex, %s value) {\n\tb.v[%s] = uintBitsToFloat(vertex_layout_encode_%s(value));\n}\n"
-				):format(prefix, name, type_name, field.glsl, at, field.packing)
+					"void %s_set_%s(%s b, uint at_vertex, %s value) {\n\tb.v[%s] = asfloat(vertex_layout_encode_%s(value));\n}\n"
+				):format(prefix, name, type_name, glsl_meta.slang_type(field.glsl), at, field.packing)
 			end
 
 			goto continue
@@ -451,10 +452,10 @@ function vertex_layout.BuildGlslAccessors(prefix, type_name, writable)
 			components[1] or
 			(
 				"%s(%s)"
-			):format(field.glsl, table.concat(components, ", "))
+			):format(glsl_meta.slang_type(field.glsl), table.concat(components, ", "))
 		lines[#lines + 1] = (
 			"%s %s_%s(%s b, uint at_vertex) {\n\treturn %s;\n}\n"
-		):format(field.glsl, prefix, name, type_name, value)
+		):format(glsl_meta.slang_type(field.glsl), prefix, name, type_name, value)
 
 		if writable then
 			lines[#lines + 1] = (
@@ -463,7 +464,7 @@ function vertex_layout.BuildGlslAccessors(prefix, type_name, writable)
 				prefix,
 				name,
 				type_name,
-				field.glsl,
+				glsl_meta.slang_type(field.glsl),
 				table.concat(assignments, "\n")
 			)
 		end

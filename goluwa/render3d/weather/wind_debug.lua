@@ -60,20 +60,20 @@ wind_debug.tracers = particles.Register{
 		static const float WIND_TRACER_BOX = ]] .. string.format("%.1f", TRACER_BOX) .. [[;
 	]],
 	spawn = [[
-		vec3 r = pcg3d_unorm(uvec3(index, generation, 29u));
-		vec3 r2 = pcg3d_unorm(uvec3(index, generation, 83u));
-		p.position = particle_data.camera_position + vec3(r.x - 0.5, r.y * 0.3 - 0.05, r.z - 0.5) * WIND_TRACER_BOX;
+		float3 r = pcg3d_unorm(uint3(index, generation, 29u));
+		float3 r2 = pcg3d_unorm(uint3(index, generation, 83u));
+		p.position = particle_data.camera_position + float3(r.x - 0.5, r.y * 0.3 - 0.05, r.z - 0.5) * WIND_TRACER_BOX;
 		p.width = 0.04;
 		p.velocity = wind_at(p.position, wind_tracers_data.mean, wind_tracers_data.time);
-		p.life = mix(3.0, 6.0, r2.x);
+		p.life = lerp(3.0, 6.0, r2.x);
 	]],
 	update = [[
 		p.velocity = wind_at(p.position, wind_tracers_data.mean, wind_tracers_data.time);
 		p.position += p.velocity * dt;
-		vec2 offset = p.position.xz - particle_data.camera_position.xz;
-		vec2 wrapped = (fract(offset / WIND_TRACER_BOX + 0.5) - 0.5) * WIND_TRACER_BOX;
+		float2 offset = p.position.xz - particle_data.camera_position.xz;
+		float2 wrapped = (frac(offset / WIND_TRACER_BOX + 0.5) - 0.5) * WIND_TRACER_BOX;
 
-		if (any(greaterThan(abs(wrapped - offset), vec2(0.01)))) {
+		if (any((abs(wrapped - offset) > float2(0.01)))) {
 			p.position.xz = particle_data.camera_position.xz + wrapped;
 			particle_previous = p.position;
 		}
@@ -81,7 +81,7 @@ wind_debug.tracers = particles.Register{
 	shade = [[
 		float mean = max(length(wind_tracers_data.mean), 1e-3);
 		float ratio = length(p.velocity) / mean;
-		vec3 color = ratio < 1.0 ? mix(vec3(0.1, 0.35, 1.0), vec3(1.0), saturate(ratio * 2.0 - 1.0)) : mix(vec3(1.0), vec3(1.0, 0.15, 0.05), saturate((ratio - 1.0) * 2.0));
+		float3 color = ratio < 1.0 ? lerp(float3(0.1, 0.35, 1.0), float3(1.0), saturate(ratio * 2.0 - 1.0)) : lerp(float3(1.0), float3(1.0, 0.15, 0.05), saturate((ratio - 1.0) * 2.0));
 		p.radiance = color * (0.6 / get_exposure());
 	]],
 }

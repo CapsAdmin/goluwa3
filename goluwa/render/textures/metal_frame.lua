@@ -41,23 +41,23 @@ return function(options)
 	float bevel = ]] .. f(bevel) .. [[;
 	float cornerRadius = ]] .. f(corner_radius) .. [[;
 
-	vec2 p = uv - vec2(0.5);
-	vec2 halfSize = vec2(0.5 - cornerRadius);
-	vec2 d = abs(p) - halfSize;
-	float sdRect = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - cornerRadius;
+	float2 p = uv - float2(0.5);
+	float2 halfSize = float2(0.5 - cornerRadius);
+	float2 d = abs(p) - halfSize;
+	float sdRect = length(max(d, float2(0.0))) + min(max(d.x, d.y), 0.0) - cornerRadius;
 	float dEdge = -sdRect;
 
 	float outerMask = smoothstep(frameOuter - bevel, frameOuter, dEdge);
 	float innerMask = 1.0 - smoothstep(frameInner - bevel, frameInner, dEdge);
 	float frameMask = outerMask * innerMask;
 
-	vec2 grad;
+	float2 grad;
 	if (d.x > 0.0 && d.y > 0.0) {
 		grad = normalize(d) * sign(p);
 	} else if (d.x > d.y) {
-		grad = vec2(sign(p.x), 0.0);
+		grad = float2(sign(p.x), 0.0);
 	} else {
-		grad = vec2(0.0, sign(p.y));
+		grad = float2(0.0, sign(p.y));
 	}
 	grad = -grad;
 
@@ -66,28 +66,28 @@ return function(options)
 	float t = clamp((dEdge - frameMid) / frameHalf, -1.0, 1.0);
 	float profileSlope = -t * ]] .. f(profile_strength) .. [[;
 
-	vec2 tangent = vec2(-grad.y, grad.x);
+	float2 tangent = float2(-grad.y, grad.x);
 	float alongBar = dot(p, tangent);
 	float longCurve = alongBar * ]] .. f(long_curve) .. [[;
 
-	vec3 N = normalize(vec3(
+	float3 N = normalize(float3(
 		grad * profileSlope + tangent * longCurve,
 		1.0
 	));
 
-	vec3 L = normalize(vec3(]] .. f(light_x) .. [[, ]] .. f(light_y) .. [[, ]] .. f(light_z) .. [[));
-	vec3 V = vec3(0.0, 0.0, 1.0);
-	vec3 H = normalize(L + V);
+	float3 L = normalize(float3(]] .. f(light_x) .. [[, ]] .. f(light_y) .. [[, ]] .. f(light_z) .. [[));
+	float3 V = float3(0.0, 0.0, 1.0);
+	float3 H = normalize(L + V);
 
 	float NdotL = max(dot(N, L), 0.0);
 	float NdotH = max(dot(N, H), 0.0);
 	float spec = pow(NdotH, ]] .. f(specular_power) .. [[);
 
-	vec3 baseColor = vec3(]] .. f(base_color.r or 0.6) .. [[, ]] .. f(base_color.g or 0.63) .. [[, ]] .. f(base_color.b or 0.65) .. [[);
+	float3 baseColor = float3(]] .. f(base_color.r or 0.6) .. [[, ]] .. f(base_color.g or 0.63) .. [[, ]] .. f(base_color.b or 0.65) .. [[);
 	float ambient = ]] .. f(ambient) .. [[;
-	vec3 color = baseColor * (ambient + (1.0 - ambient) * NdotL) + vec3(0.9, 0.9, 0.95) * spec * ]] .. f(specular_strength) .. [[;
+	float3 color = baseColor * (ambient + (1.0 - ambient) * NdotL) + float3(0.9, 0.9, 0.95) * spec * ]] .. f(specular_strength) .. [[;
 
-	return vec4(color, frameMask);
+	return float4(color, frameMask);
 ]]
 	)
 	local outer_px = math.ceil(frame_outer * width)

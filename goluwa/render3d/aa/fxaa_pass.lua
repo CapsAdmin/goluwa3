@@ -36,26 +36,26 @@ return RenderPass.RegisterPass{
 
 			static float exposure;
 
-			vec3 tap(vec2 uv) {
+			float3 tap(float2 uv) {
 				return compress(textureLod(TEXTURE(fxaa_data.source_tex), uv, 0.0).rgb, exposure);
 			}
 
-			float brightness(vec3 c) {
+			float brightness(float3 c) {
 				return sqrt(max(c.x, 0.0));
 			}
 
 			void main() {
 				if (!pass_init()) return;
-				ivec2 size = textureSize(TEXTURE(fxaa_data.source_tex), 0);
-				vec2 texel = 1.0 / vec2(size);
-				vec2 uv = (pass_coord) * texel;
+				int2 size = textureSize(TEXTURE(fxaa_data.source_tex), 0);
+				float2 texel = 1.0 / float2(size);
+				float2 uv = (pass_coord) * texel;
 				exposure = fxaa_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
-				vec4 center = textureLod(TEXTURE(fxaa_data.source_tex), uv, 0.0);
+				float4 center = textureLod(TEXTURE(fxaa_data.source_tex), uv, 0.0);
 				float luma_m = brightness(compress(center.rgb, exposure));
-				float luma_nw = brightness(tap(uv + vec2(-1.0, -1.0) * texel));
-				float luma_ne = brightness(tap(uv + vec2(1.0, -1.0) * texel));
-				float luma_sw = brightness(tap(uv + vec2(-1.0, 1.0) * texel));
-				float luma_se = brightness(tap(uv + vec2(1.0, 1.0) * texel));
+				float luma_nw = brightness(tap(uv + float2(-1.0, -1.0) * texel));
+				float luma_ne = brightness(tap(uv + float2(1.0, -1.0) * texel));
+				float luma_sw = brightness(tap(uv + float2(-1.0, 1.0) * texel));
+				float luma_se = brightness(tap(uv + float2(1.0, 1.0) * texel));
 				float luma_min = min(luma_m, min(min(luma_nw, luma_ne), min(luma_sw, luma_se)));
 				float luma_max = max(luma_m, max(max(luma_nw, luma_ne), max(luma_sw, luma_se)));
 
@@ -64,14 +64,14 @@ return RenderPass.RegisterPass{
 					return;
 				}
 
-				vec2 dir = vec2(-((luma_nw + luma_ne) - (luma_sw + luma_se)), (luma_nw + luma_sw) - (luma_ne + luma_se));
+				float2 dir = float2(-((luma_nw + luma_ne) - (luma_sw + luma_se)), (luma_nw + luma_sw) - (luma_ne + luma_se));
 				float reduce = max((luma_nw + luma_ne + luma_sw + luma_se) * 0.03125, 1.0 / 128.0);
 				dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), -8.0, 8.0) * texel;
-				vec3 a = 0.5 * (tap(uv + dir * (1.0 / 3.0 - 0.5)) + tap(uv + dir * (2.0 / 3.0 - 0.5)));
-				vec3 b = a * 0.5 + 0.25 * (tap(uv + dir * -0.5) + tap(uv + dir * 0.5));
+				float3 a = 0.5 * (tap(uv + dir * (1.0 / 3.0 - 0.5)) + tap(uv + dir * (2.0 / 3.0 - 0.5)));
+				float3 b = a * 0.5 + 0.25 * (tap(uv + dir * -0.5) + tap(uv + dir * 0.5));
 				float luma_b = brightness(b);
-				vec3 result = (luma_b < luma_min || luma_b > luma_max) ? a : b;
-				set_color(vec4(decompress(result, exposure), center.a));
+				float3 result = (luma_b < luma_min || luma_b > luma_max) ? a : b;
+				set_color(float4(decompress(result, exposure), center.a));
 			}
 		]],
 		},

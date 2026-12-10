@@ -80,60 +80,60 @@ float terrain_tile_step() {
 }
 ]]
 local BAKE_HELPERS = [[
-vec2 terrain_bake_world_pos() {
-	vec2 pixel = SHADE_PIXEL - vec2(0.5);
-	return vec2(terrain_bake.origin_x, terrain_bake.origin_z) + pixel * vec2(terrain_bake.step_x, terrain_bake.step_z);
+float2 terrain_bake_world_pos() {
+	float2 pixel = SHADE_PIXEL - float2(0.5);
+	return float2(terrain_bake.origin_x, terrain_bake.origin_z) + pixel * float2(terrain_bake.step_x, terrain_bake.step_z);
 }
 
-float terrain_bake_field(vec2 p) {
-	vec2 t = (p - vec2(terrain_bake.field_origin_x, terrain_bake.field_origin_z)) / terrain_bake.field_step;
-	ivec2 i0 = ivec2(floor(t));
-	vec2 f = t - vec2(i0);
+float terrain_bake_field(float2 p) {
+	float2 t = (p - float2(terrain_bake.field_origin_x, terrain_bake.field_origin_z)) / terrain_bake.field_step;
+	int2 i0 = int2(floor(t));
+	float2 f = t - float2(i0);
 	int last = terrain_bake.field_size - 1;
-	ivec2 i1 = clamp(i0 + 1, ivec2(0), ivec2(last));
-	i0 = clamp(i0, ivec2(0), ivec2(last));
-	float h00 = texelFetch(TEXTURE(terrain_bake.field_texture), ivec2(i0.x, i0.y), 0).r;
-	float h10 = texelFetch(TEXTURE(terrain_bake.field_texture), ivec2(i1.x, i0.y), 0).r;
-	float h01 = texelFetch(TEXTURE(terrain_bake.field_texture), ivec2(i0.x, i1.y), 0).r;
-	float h11 = texelFetch(TEXTURE(terrain_bake.field_texture), ivec2(i1.x, i1.y), 0).r;
-	return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+	int2 i1 = clamp(i0 + 1, int2(0), int2(last));
+	i0 = clamp(i0, int2(0), int2(last));
+	float h00 = texelFetch(TEXTURE(terrain_bake.field_texture), int2(i0.x, i0.y), 0).r;
+	float h10 = texelFetch(TEXTURE(terrain_bake.field_texture), int2(i1.x, i0.y), 0).r;
+	float h01 = texelFetch(TEXTURE(terrain_bake.field_texture), int2(i0.x, i1.y), 0).r;
+	float h11 = texelFetch(TEXTURE(terrain_bake.field_texture), int2(i1.x, i1.y), 0).r;
+	return lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
 }
 
-vec3 terrain_bake_normal(vec2 p) {
+float3 terrain_bake_normal(float2 p) {
 	float s = terrain_bake.sample_step;
-	float h_left = terrain_bake_field(p - vec2(s, 0.0));
-	float h_right = terrain_bake_field(p + vec2(s, 0.0));
-	float h_down = terrain_bake_field(p - vec2(0.0, s));
-	float h_up = terrain_bake_field(p + vec2(0.0, s));
-	return normalize(vec3(h_left - h_right, 2.0 * s, h_down - h_up));
+	float h_left = terrain_bake_field(p - float2(s, 0.0));
+	float h_right = terrain_bake_field(p + float2(s, 0.0));
+	float h_down = terrain_bake_field(p - float2(0.0, s));
+	float h_up = terrain_bake_field(p + float2(0.0, s));
+	return normalize(float3(h_left - h_right, 2.0 * s, h_down - h_up));
 }
 ]]
 local HEIGHT_BAKE = [[
-	vec2 p = terrain_bake_world_pos();
+	float2 p = terrain_bake_world_pos();
 	float h = terrain_height(p) - planet_drop(p);
-	return vec4(h, h, h, 1.0);
+	return float4(h, h, h, 1.0);
 ]]
 local NORMAL_BAKE = [[
-	vec3 n = terrain_bake_normal(terrain_bake_world_pos());
-	return vec4(n.x * 0.5 + 0.5, n.z * 0.5 + 0.5, n.y * 0.5 + 0.5, 1.0);
+	float3 n = terrain_bake_normal(terrain_bake_world_pos());
+	return float4(n.x * 0.5 + 0.5, n.z * 0.5 + 0.5, n.y * 0.5 + 0.5, 1.0);
 ]]
 local SPLAT_BAKE = [[
-	vec2 p = terrain_bake_world_pos();
+	float2 p = terrain_bake_world_pos();
 	float h = terrain_bake_field(p) + planet_drop(p);
-	vec3 n = terrain_bake_normal(p);
+	float3 n = terrain_bake_normal(p);
 	return terrain_splat(p, h, n);
 ]]
 local SPLAT2_BAKE = [[
-	vec2 p = terrain_bake_world_pos();
+	float2 p = terrain_bake_world_pos();
 	float h = terrain_bake_field(p) + planet_drop(p);
-	vec3 n = terrain_bake_normal(p);
+	float3 n = terrain_bake_normal(p);
 	return terrain_splat2(p, h, n);
 ]]
 local COLOR_BAKE = [[
-	vec2 p = terrain_bake_world_pos();
+	float2 p = terrain_bake_world_pos();
 	float h = terrain_bake_field(p) + planet_drop(p);
-	vec3 n = terrain_bake_normal(p);
-	return vec4(terrain_color(p, h, n), 1.0);
+	float3 n = terrain_bake_normal(p);
+	return float4(terrain_color(p, h, n), 1.0);
 ]]
 
 local function make_bake_texture(self, size, format, cmd, nearest)

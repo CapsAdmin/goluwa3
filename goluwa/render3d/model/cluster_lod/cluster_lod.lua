@@ -129,8 +129,8 @@ do
 
 	function cluster_lod.GetViewGLSL(block_name)
 		return [[
-			bool cluster_lod_fine_enough(float error, vec3 center, float radius) {
-				float depth = dot(]] .. block_name .. [[.cluster_view_w_row, vec4(center, 1.0));
+			bool cluster_lod_fine_enough(float error, float3 center, float radius) {
+				float depth = dot(]] .. block_name .. [[.cluster_view_w_row, float4(center, 1.0));
 				// nothing behind the camera is drawn, rays and shadow casters there take the cut by distance
 				if (depth < -radius) depth = distance(]] .. block_name .. [[.cluster_camera, center);
 				return error * ]] .. block_name .. [[.cluster_error_scale <= max(depth - radius, 0.0001);

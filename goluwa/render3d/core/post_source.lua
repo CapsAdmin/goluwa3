@@ -122,7 +122,7 @@ end
 function post_source.GetPreExposureGLSL(block_name)
 	return "\n#ifndef GOLUWA_PRE_EXPOSURE\n#define GOLUWA_PRE_EXPOSURE\n" .. post_source.GetPreExposureFromExposureGLSL() .. [[
 		float read_pre_exposure(int texture_index) {
-			return texture_index == -1 ? 1.0 : pre_exposure_from_exposure(texture(TEXTURE(texture_index), vec2(0.5)).r);
+			return texture_index == -1 ? 1.0 : pre_exposure_from_exposure(texture(TEXTURE(texture_index), float2(0.5)).r);
 		}
 
 		float get_pre_exposure() {
@@ -142,25 +142,25 @@ end
 
 function post_source.GetCompressGLSL()
 	return glsl_common.GetLuminanceGLSL() .. [[
-		vec3 rgb_to_ycocg(vec3 c) {
-			return vec3(
+		float3 rgb_to_ycocg(float3 c) {
+			return float3(
 				0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
 				0.5 * c.r - 0.5 * c.b,
 				-0.25 * c.r + 0.5 * c.g - 0.25 * c.b
 			);
 		}
 
-		vec3 ycocg_to_rgb(vec3 c) {
-			return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+		float3 ycocg_to_rgb(float3 c) {
+			return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
 		}
 
-		vec3 compress(vec3 c, float exposure) {
+		float3 compress(float3 c, float exposure) {
 			c *= exposure;
 			return rgb_to_ycocg(c / (1.0 + luminance(c)));
 		}
 
-		vec3 decompress(vec3 c, float exposure) {
-			vec3 rgb = max(ycocg_to_rgb(c), vec3(0.0));
+		float3 decompress(float3 c, float exposure) {
+			float3 rgb = max(ycocg_to_rgb(c), float3(0.0));
 			return rgb / max(1.0 - luminance(rgb), 1e-6) / exposure;
 		}
 	]]

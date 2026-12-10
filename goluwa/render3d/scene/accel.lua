@@ -247,7 +247,7 @@ do
 					float nodes[];
 				}; typealias rq_blas_out = Ptr<rq_blas_out_t>;
 
-				void rq_store_node(rq_blas_out blas, uint node, vec3 lo, vec3 hi) {
+				void rq_store_node(rq_blas_out blas, uint node, float3 lo, float3 hi) {
 					uint at = node * 6u;
 					blas.nodes[at] = lo.x;
 					blas.nodes[at + 1u] = lo.y;
@@ -277,15 +277,15 @@ do
 					}
 
 					for (uint leaf = lane; leaf < leaves; leaf += ]] .. LOCAL_SIZE .. [[u) {
-						vec3 lo = vec3(1e30);
-						vec3 hi = vec3(-1e30);
+						float3 lo = float3(1e30);
+						float3 hi = float3(-1e30);
 
 						for (uint k = 0u; k < ]] .. ray_query_emulation.LEAF_TRIANGLES .. [[u; k++) {
 							uint primitive = leaf * ]] .. ray_query_emulation.LEAF_TRIANGLES .. [[u + k;
 
 							if (primitive >= triangle_count) break;
 
-							vec3 v0, v1, v2;
+							float3 v0, v1, v2;
 							rq_triangle_vertices(compute.vertices, compute.indices, stride, index_kind, primitive, v0, v1, v2);
 							lo = min(lo, min(v0, min(v1, v2)));
 							hi = max(hi, max(v0, max(v1, v2)));
@@ -302,13 +302,13 @@ do
 							uint node = count - 1u + j;
 							uint left = (node * 2u + 1u) * 6u;
 							uint right = left + 6u;
-							vec3 lo = min(
-								vec3(blas.nodes[left], blas.nodes[left + 1u], blas.nodes[left + 2u]),
-								vec3(blas.nodes[right], blas.nodes[right + 1u], blas.nodes[right + 2u])
+							float3 lo = min(
+								float3(blas.nodes[left], blas.nodes[left + 1u], blas.nodes[left + 2u]),
+								float3(blas.nodes[right], blas.nodes[right + 1u], blas.nodes[right + 2u])
 							);
-							vec3 hi = max(
-								vec3(blas.nodes[left + 3u], blas.nodes[left + 4u], blas.nodes[left + 5u]),
-								vec3(blas.nodes[right + 3u], blas.nodes[right + 4u], blas.nodes[right + 5u])
+							float3 hi = max(
+								float3(blas.nodes[left + 3u], blas.nodes[left + 4u], blas.nodes[left + 5u]),
+								float3(blas.nodes[right + 3u], blas.nodes[right + 4u], blas.nodes[right + 5u])
 							);
 							rq_store_node(blas, node, lo, hi);
 						}
@@ -713,12 +713,12 @@ do
 		struct rq_floats_out_t { float v[]; }; typealias rq_floats_out = Ptr<rq_floats_out_t>;
 
 		uint rq_order_float(float f) {
-			uint bits = floatBitsToUint(f);
+			uint bits = asuint(f);
 			return (bits & 0x80000000u) != 0u ? ~bits : bits | 0x80000000u;
 		}
 
 		float rq_unorder_float(uint u) {
-			return uintBitsToFloat((u & 0x80000000u) != 0u ? u & 0x7FFFFFFFu : ~u);
+			return asfloat((u & 0x80000000u) != 0u ? u & 0x7FFFFFFFu : ~u);
 		}
 	]]
 	local BLOCK = {
@@ -764,33 +764,33 @@ do
 					row.custom_and_mask = source.custom_and_mask;
 					row.flags = source.flags;
 					row.blas = source.blas;
-					vec3 lo = vec3(1.0);
-					vec3 hi = vec3(-1.0);
+					float3 lo = float3(1.0);
+					float3 hi = float3(-1.0);
 
 					if (source.blas != 0ul && (source.custom_and_mask >> 24u) != 0u) {
 						rq_blas_ref blas = rq_blas_ref(source.blas);
-						lo = vec3(blas.nodes[0], blas.nodes[1], blas.nodes[2]);
-						hi = vec3(blas.nodes[3], blas.nodes[4], blas.nodes[5]);
+						lo = float3(blas.nodes[0], blas.nodes[1], blas.nodes[2]);
+						hi = float3(blas.nodes[3], blas.nodes[4], blas.nodes[5]);
 					}
 
 					float m[12] = source.m;
 					mat3 basis = mat3(m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]);
-					vec3 translation = vec3(m[3], m[7], m[11]);
+					float3 translation = float3(m[3], m[7], m[11]);
 
 					if (lo.x > hi.x) {
 						row.custom_and_mask &= 0xFFFFFFu;
 						row.inverse = float[12](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-						row.box_min = vec3(1.0);
-						row.box_max = vec3(-1.0);
+						row.box_min = float3(1.0);
+						row.box_max = float3(-1.0);
 					} else {
-						vec3 center = basis * ((lo + hi) * 0.5) + translation;
-						vec3 extent = (hi - lo) * 0.5;
+						float3 center = basis * ((lo + hi) * 0.5) + translation;
+						float3 extent = (hi - lo) * 0.5;
 						extent = abs(basis[0]) * extent.x + abs(basis[1]) * extent.y + abs(basis[2]) * extent.z;
 						extent += (abs(center) + extent) * 1e-6 + 1e-6;
 						row.box_min = center - extent;
 						row.box_max = center + extent;
 						mat3 inv = inverse(basis);
-						vec3 inv_translation = -(inv * translation);
+						float3 inv_translation = -(inv * translation);
 						row.inverse = float[12](
 							inv[0][0], inv[1][0], inv[2][0], inv_translation.x,
 							inv[0][1], inv[1][1], inv[2][1], inv_translation.y,
@@ -835,11 +835,11 @@ do
 						return;
 					}
 
-					vec3 lo = vec3(rq_unorder_float(scratch.v[0]), rq_unorder_float(scratch.v[1]), rq_unorder_float(scratch.v[2]));
-					vec3 hi = vec3(rq_unorder_float(scratch.v[3]), rq_unorder_float(scratch.v[4]), rq_unorder_float(scratch.v[5]));
-					vec3 center = (tlas.instances[i].box_min + tlas.instances[i].box_max) * 0.5;
+					float3 lo = float3(rq_unorder_float(scratch.v[0]), rq_unorder_float(scratch.v[1]), rq_unorder_float(scratch.v[2]));
+					float3 hi = float3(rq_unorder_float(scratch.v[3]), rq_unorder_float(scratch.v[4]), rq_unorder_float(scratch.v[5]));
+					float3 center = (tlas.instances[i].box_min + tlas.instances[i].box_max) * 0.5;
 					float cells = float(1u << ]] .. ray_query_emulation.MORTON_BITS .. [[u);
-					uvec3 cell = uvec3(clamp((center - lo) / max(hi - lo, vec3(1e-20)) * cells, vec3(0.0), vec3(cells - 1.0)));
+					uint3 cell = uint3(clamp((center - lo) / max(hi - lo, float3(1e-20)) * cells, float3(0.0), float3(cells - 1.0)));
 					uint key = rq_spread(cell.x) | (rq_spread(cell.y) << 1u) | (rq_spread(cell.z) << 2u);
 					scratch.v[RQ_KEY_BASE + i] = key;
 					atomicAdd(scratch.v[RQ_BUCKET_BASE + key], 1u);
@@ -914,7 +914,7 @@ do
 		tree = {
 			local_size = 256,
 			shader = [[
-				void rq_store_node(rq_floats_out nodes, uint node, vec3 lo, vec3 hi) {
+				void rq_store_node(rq_floats_out nodes, uint node, float3 lo, float3 hi) {
 					uint at = node * 6u;
 					nodes.v[at] = lo.x;
 					nodes.v[at + 1u] = lo.y;
@@ -934,8 +934,8 @@ do
 					uint first_leaf = leaves - 1u;
 
 					for (uint leaf = lane; leaf < leaves; leaf += 256u) {
-						vec3 lo = vec3(1e30);
-						vec3 hi = vec3(-1e30);
+						float3 lo = float3(1e30);
+						float3 hi = float3(-1e30);
 						uint end = min(live, (leaf + 1u) * RQ_LEAF_INSTANCES);
 
 						for (uint item = leaf * RQ_LEAF_INSTANCES; item < end; item++) {
@@ -955,8 +955,8 @@ do
 							uint node = count - 1u + j;
 							uint left = (node * 2u + 1u) * 6u;
 							uint right = left + 6u;
-							vec3 lo = min(vec3(nodes.v[left], nodes.v[left + 1u], nodes.v[left + 2u]), vec3(nodes.v[right], nodes.v[right + 1u], nodes.v[right + 2u]));
-							vec3 hi = max(vec3(nodes.v[left + 3u], nodes.v[left + 4u], nodes.v[left + 5u]), vec3(nodes.v[right + 3u], nodes.v[right + 4u], nodes.v[right + 5u]));
+							float3 lo = min(float3(nodes.v[left], nodes.v[left + 1u], nodes.v[left + 2u]), float3(nodes.v[right], nodes.v[right + 1u], nodes.v[right + 2u]));
+							float3 hi = max(float3(nodes.v[left + 3u], nodes.v[left + 4u], nodes.v[left + 5u]), float3(nodes.v[right + 3u], nodes.v[right + 4u], nodes.v[right + 5u]));
 							rq_store_node(nodes, node, lo, hi);
 						}
 					}

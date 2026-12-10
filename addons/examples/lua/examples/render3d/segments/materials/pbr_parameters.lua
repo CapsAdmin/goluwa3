@@ -24,35 +24,35 @@ return {
 		local shared = [[
 			#define TEXELS 1024.0
 
-			float hash12(vec2 p) {
-				vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+			float hash12(float2 p) {
+				float3 p3 = frac(float3(p.xyx) * 0.1031);
 				p3 += dot(p3, p3.yzx + 33.33);
-				return fract((p3.x + p3.y) * p3.z);
+				return frac((p3.x + p3.y) * p3.z);
 			}
 
-			vec2 hash22(vec2 p) {
-				vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+			float2 hash22(float2 p) {
+				float3 p3 = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
 				p3 += dot(p3, p3.yzx + 33.33);
-				return fract((p3.xx + p3.yz) * p3.zy);
+				return frac((p3.xx + p3.yz) * p3.zy);
 			}
 
-			float noise(vec2 p, vec2 period) {
-				vec2 i = floor(p);
-				vec2 f = fract(p);
-				vec2 u = f * f * (3.0 - 2.0 * f);
-				return mix(
-					mix(hash12(mod(i, period)), hash12(mod(i + vec2(1.0, 0.0), period)), u.x),
-					mix(hash12(mod(i + vec2(0.0, 1.0), period)), hash12(mod(i + vec2(1.0, 1.0), period)), u.x),
+			float noise(float2 p, float2 period) {
+				float2 i = floor(p);
+				float2 f = frac(p);
+				float2 u = f * f * (3.0 - 2.0 * f);
+				return lerp(
+					lerp(hash12(mod(i, period)), hash12(mod(i + float2(1.0, 0.0), period)), u.x),
+					lerp(hash12(mod(i + float2(0.0, 1.0), period)), hash12(mod(i + float2(1.0, 1.0), period)), u.x),
 					u.y
 				);
 			}
 
-			float fbm(vec2 uv, float period, int octaves) {
+			float fbm(float2 uv, float period, int octaves) {
 				float sum = 0.0;
 				float amplitude = 0.5;
 
 				for (int i = 0; i < octaves; i++) {
-					sum += noise(uv * period, vec2(period)) * amplitude;
+					sum += noise(uv * period, float2(period)) * amplitude;
 					period *= 2.0;
 					amplitude *= 0.5;
 				}
@@ -60,20 +60,20 @@ return {
 				return sum / (1.0 - amplitude * 2.0);
 			}
 
-			vec4 height_to_normal(float h, float hu, float hv, float strength) {
-				return vec4(normalize(vec3((h - hu) * strength, (h - hv) * strength, 1.0)) * 0.5 + 0.5, 1.0);
+			float4 height_to_normal(float h, float hu, float hv, float strength) {
+				return float4(normalize(float3((h - hu) * strength, (h - hv) * strength, 1.0)) * 0.5 + 0.5, 1.0);
 			}
 
-			float dents_height(vec2 uv) {
-				vec2 p = uv * 14.0;
-				vec2 i = floor(p);
-				vec2 f = fract(p);
+			float dents_height(float2 uv) {
+				float2 p = uv * 14.0;
+				float2 i = floor(p);
+				float2 f = frac(p);
 				float d = 1e9;
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						vec2 o = vec2(x, y);
-						vec2 r = o + hash22(mod(i + o, 14.0)) * 0.8 + 0.1 - f;
+						float2 o = float2(x, y);
+						float2 r = o + hash22(mod(i + o, 14.0)) * 0.8 + 0.1 - f;
 						d = min(d, dot(r, r));
 					}
 				}
@@ -81,51 +81,51 @@ return {
 				return d;
 			}
 
-			float brushed_height(vec2 uv) {
-				return noise(vec2(uv.x * 6.0, uv.y * 900.0), vec2(6.0, 900.0)) * 0.7 + noise(vec2(uv.x * 48.0, uv.y * 300.0), vec2(48.0, 300.0)) * 0.3;
+			float brushed_height(float2 uv) {
+				return noise(float2(uv.x * 6.0, uv.y * 900.0), float2(6.0, 900.0)) * 0.7 + noise(float2(uv.x * 48.0, uv.y * 300.0), float2(48.0, 300.0)) * 0.3;
 			}
 
-			float scratches_height(vec2 uv) {
+			float scratches_height(float2 uv) {
 				float groove = 0.0;
 
 				for (int i = 0; i < 90; i++) {
-					vec2 r = hash22(vec2(i, 3.7));
-					vec2 s = hash22(vec2(i, 11.3));
+					float2 r = hash22(float2(i, 3.7));
+					float2 s = hash22(float2(i, 11.3));
 					float angle = s.x < 0.7 ? 0.2 + s.x * 0.5 : s.x * 9.0;
-					vec2 dir = vec2(cos(angle), sin(angle));
-					vec2 d = fract(uv - r + 0.5) - 0.5;
-					float t = clamp(dot(d, dir), 0.0, mix(0.03, 0.4, s.y * s.y));
-					float width = mix(0.0005, 0.0015, hash12(vec2(i, 5.1)));
-					groove = max(groove, smoothstep(width, 0.0, length(d - dir * t)) * mix(0.3, 1.0, hash12(vec2(i, 9.9))));
+					float2 dir = float2(cos(angle), sin(angle));
+					float2 d = frac(uv - r + 0.5) - 0.5;
+					float t = clamp(dot(d, dir), 0.0, lerp(0.03, 0.4, s.y * s.y));
+					float width = lerp(0.0005, 0.0015, hash12(float2(i, 5.1)));
+					groove = max(groove, smoothstep(width, 0.0, length(d - dir * t)) * lerp(0.3, 1.0, hash12(float2(i, 9.9))));
 				}
 
 				return 1.0 - groove;
 			}
 
-			float paint_wear(vec2 uv) {
+			float paint_wear(float2 uv) {
 				float n = fbm(uv, 5.0, 7);
 				return smoothstep(0.6, 0.61, n) + smoothstep(0.635, 0.645, n);
 			}
 
-			float fine_bumps_height(vec2 uv) {
-				vec2 cell = fract(uv * 48.0) - 0.5;
+			float fine_bumps_height(float2 uv) {
+				float2 cell = frac(uv * 48.0) - 0.5;
 				return sqrt(max(1.0 - dot(cell, cell) / 0.2, 0.0));
 			}
 
-			float corrugated_height(vec2 uv) {
+			float corrugated_height(float2 uv) {
 				return 0.5 + 0.5 * sin(uv.y * 6.2831853 * 160.0);
 			}
 
-			float leaf_mask(vec2 uv) {
-				vec2 p = (vec2(uv.x, 1.0 - uv.y) - 0.5) * 2.0;
+			float leaf_mask(float2 uv) {
+				float2 p = (float2(uv.x, 1.0 - uv.y) - 0.5) * 2.0;
 				float half_width = 0.85 * pow(max(1.0 - p.y * p.y, 0.0), 0.8) * (1.0 - 0.25 * p.y);
 				return step(abs(p.x), half_width) * step(p.y, 0.92) + step(abs(p.x), 0.02) * step(0.9, p.y);
 			}
 
-			float leaf_veins(vec2 uv) {
-				vec2 p = (vec2(uv.x, 1.0 - uv.y) - 0.5) * 2.0;
+			float leaf_veins(float2 uv) {
+				float2 p = (float2(uv.x, 1.0 - uv.y) - 0.5) * 2.0;
 				float midrib = smoothstep(0.025, 0.01, abs(p.x));
-				float side = smoothstep(0.08, 0.02, abs(fract(p.y * 5.0 - abs(p.x) * 3.0) - 0.5)) * smoothstep(0.02, 0.1, abs(p.x));
+				float side = smoothstep(0.08, 0.02, abs(frac(p.y * 5.0 - abs(p.x) * 3.0) - 0.5)) * smoothstep(0.02, 0.1, abs(p.x));
 				return max(midrib, side * 0.6);
 			}
 		]]
@@ -133,7 +133,7 @@ return {
 		local function normal_map(height_function, strength)
 			return (
 				[[
-				vec2 e = vec2(1.0 / TEXELS, 0.0);
+				float2 e = float2(1.0 / TEXELS, 0.0);
 				float h = %s(uv);
 				return height_to_normal(h, %s(uv + e.xy), %s(uv + e.yx), %s);
 			]]
@@ -147,8 +147,8 @@ return {
 
 		local grid = material{
 			Color = [[
-				vec2 line = step(0.95, fract(uv * 12.0));
-				return vec4(vec3(mix(0.6, 0.05, max(line.x, line.y))), 1.0);
+				float2 line = step(0.95, frac(uv * 12.0));
+				return float4(float3(lerp(0.6, 0.05, max(line.x, line.y))), 1.0);
 			]],
 			Roughness = 0.6,
 			Metallic = 0,
@@ -737,8 +737,8 @@ return {
 			function(t)
 				return material{
 					Color = [[
-						vec3 bands[4] = vec3[4](vec3(0.8, 0.45, 0.35), vec3(0.33, 0.18, 0.12), vec3(0.15, 0.3, 0.45), vec3(0.85, 0.8, 0.6));
-						return vec4(bands[int(fract(uv.x * 2.0) * 4.0)], 1.0);
+						float3 bands[4] = float3[4](float3(0.8, 0.45, 0.35), float3(0.33, 0.18, 0.12), float3(0.15, 0.3, 0.45), float3(0.85, 0.8, 0.6));
+						return float4(bands[int(frac(uv.x * 2.0) * 4.0)], 1.0);
 					]],
 					Roughness = 0.55,
 					Metallic = 0,
@@ -1154,7 +1154,7 @@ return {
 			-8.75,
 			material{
 				Color = Color(0.95, 0.95, 0.95, 1),
-				Roughness = "return vec4(uv.x);",
+				Roughness = "return float4(uv.x);",
 				Metallic = 1,
 			}
 		)
@@ -1164,7 +1164,7 @@ return {
 			material{
 				Color = Color(1, 0.78, 0.34, 1),
 				Roughness = 0.3,
-				Metallic = "return vec4(uv.x);",
+				Metallic = "return float4(uv.x);",
 			}
 		)
 		swatch(
@@ -1172,8 +1172,8 @@ return {
 			-3.75,
 			material{
 				Color = Color(0.9, 0.9, 0.9, 1),
-				Roughness = "return vec4(uv.y);",
-				Metallic = "return vec4(uv.x);",
+				Roughness = "return float4(uv.y);",
+				Metallic = "return float4(uv.x);",
 			}
 		)
 		swatch(
@@ -1182,13 +1182,13 @@ return {
 			material{
 				Color = [[
 					float wear = paint_wear(uv);
-					vec3 paint = vec3(0.05, 0.12, 0.3) * mix(0.85, 1.1, fbm(uv, 40.0, 3));
-					return vec4(mix(mix(paint, vec3(0.3, 0.07, 0.04), min(wear, 1.0)), vec3(0.56, 0.57, 0.58), max(wear - 1.0, 0.0)), 1.0);
+					float3 paint = float3(0.05, 0.12, 0.3) * lerp(0.85, 1.1, fbm(uv, 40.0, 3));
+					return float4(lerp(lerp(paint, float3(0.3, 0.07, 0.04), min(wear, 1.0)), float3(0.56, 0.57, 0.58), max(wear - 1.0, 0.0)), 1.0);
 				]],
-				Metallic = "return vec4(max(paint_wear(uv) - 1.0, 0.0));",
+				Metallic = "return float4(max(paint_wear(uv) - 1.0, 0.0));",
 				Roughness = [[
 					float wear = paint_wear(uv);
-					return vec4(mix(mix(0.35, 0.5, fbm(uv, 24.0, 4)), mix(0.6, 0.3, wear - 1.0), step(0.5, wear)));
+					return float4(lerp(lerp(0.35, 0.5, fbm(uv, 24.0, 4)), lerp(0.6, 0.3, wear - 1.0), step(0.5, wear)));
 				]],
 				Normal = normal_map("-paint_wear", "3.0"),
 			}
@@ -1198,9 +1198,9 @@ return {
 			1.25,
 			material{
 				Color = Color(0.56, 0.57, 0.58, 1),
-				Roughness = "return vec4(mix(0.2, 0.35, fbm(uv, 16.0, 4)));",
+				Roughness = "return float4(lerp(0.2, 0.35, fbm(uv, 16.0, 4)));",
 				Metallic = 1,
-				Normal = normal_map("dents_height", "mix(1.0, 40.0, uv.x)"),
+				Normal = normal_map("dents_height", "lerp(1.0, 40.0, uv.x)"),
 			}
 		)
 		swatch(
@@ -1209,7 +1209,7 @@ return {
 			material{
 				Color = Color(0.91, 0.92, 0.92, 1),
 				Metallic = 1,
-				Roughness = "return vec4(mix(0.2, 0.35, brushed_height(uv)));",
+				Roughness = "return float4(lerp(0.2, 0.35, brushed_height(uv)));",
 				Normal = normal_map("brushed_height", "2.0"),
 			}
 		)
@@ -1217,9 +1217,9 @@ return {
 			"scratched_copper",
 			6.25,
 			material{
-				Color = "return vec4(vec3(0.95, 0.64, 0.54) * mix(0.75, 1.0, fbm(uv, 6.0, 5)), 1.0);",
+				Color = "return float4(float3(0.95, 0.64, 0.54) * lerp(0.75, 1.0, fbm(uv, 6.0, 5)), 1.0);",
 				Metallic = 1,
-				Roughness = "return vec4(mix(mix(0.15, 0.4, fbm(uv, 8.0, 6)), 0.5, 1.0 - scratches_height(uv)));",
+				Roughness = "return float4(lerp(lerp(0.15, 0.4, fbm(uv, 8.0, 6)), 0.5, 1.0 - scratches_height(uv)));",
 				Normal = normal_map("scratches_height", "20.0"),
 			}
 		)
@@ -1228,7 +1228,7 @@ return {
 			8.75,
 			material{
 				Color = Color(0.02, 0.02, 0.02, 1),
-				Roughness = "return vec4(uv.x);",
+				Roughness = "return float4(uv.x);",
 				RoughnessMultiplier = 0.2,
 				Metallic = 0,
 				SpecularFromRoughnessMask = true,
@@ -1277,14 +1277,14 @@ return {
 			Size = Vec3(0.9, 1.5, 0.002),
 			Material = material{
 				Color = [[
-					vec3 leaf = mix(vec3(0.05, 0.14, 0.02), vec3(0.16, 0.25, 0.06), leaf_veins(uv)) * mix(0.85, 1.1, fbm(uv, 8.0, 4));
-					return vec4(leaf, leaf_mask(uv));
+					float3 leaf = lerp(float3(0.05, 0.14, 0.02), float3(0.16, 0.25, 0.06), leaf_veins(uv)) * lerp(0.85, 1.1, fbm(uv, 8.0, 4));
+					return float4(leaf, leaf_mask(uv));
 				]],
 				AlphaTest = true,
 				Roughness = 0.45,
 				Metallic = 0,
 				DiffuseTransmission = 0.5,
-				Transmission = "return vec4(1.0 - leaf_veins(uv) * 0.6);",
+				Transmission = "return float4(1.0 - leaf_veins(uv) * 0.6);",
 				TransmissionColor = Color(0.55, 1, 0.1, 1),
 				TransmissionScattering = 0.6,
 			},

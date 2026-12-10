@@ -12,18 +12,18 @@ local set_name = os.getenv("SCATTER_SET") or "crysis_meadow"
 local scatter_set = presets[set_name] or ScatterSet.GetGrass()
 set_name = scatter_set:GetName()
 local HEIGHT_GLSL = [=[
-float terrain_height(vec2 w) {
+float terrain_height(float2 w) {
 	return 8.0 + 3.0 * sin(w.x * 0.045) * cos(w.y * 0.037) + 1.2 * sin(w.x * 0.31 + w.y * 0.17) * sin(w.y * 0.23);
 }
 ]=]
 local SPLAT_GLSL = [=[
-vec4 terrain_splat(vec2 world, float h, vec3 n) {
-	return vec4(1.0, 0.0, 0.0, 0.0);
+float4 terrain_splat(float2 world, float h, float3 n) {
+	return float4(1.0, 0.0, 0.0, 0.0);
 }
 ]=]
 local COLOR_GLSL = [=[
-vec3 terrain_color(vec2 world, float h, vec3 n) {
-	return vec3(1.0);
+float3 terrain_color(float2 world, float h, float3 n) {
+	return float3(1.0);
 }
 ]=]
 local textures = terrain_textures.grass

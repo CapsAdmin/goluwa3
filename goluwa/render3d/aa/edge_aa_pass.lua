@@ -60,38 +60,38 @@ return RenderPass.RegisterPass{
 			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("edge_data") .. [[
 
-			static ivec2 size;
+			static int2 size;
 			static float exposure;
 
-			float get_brightness(ivec2 p) {
-				p = clamp(p, ivec2(0), size - 1);
+			float get_brightness(int2 p) {
+				p = clamp(p, int2(0), size - 1);
 				return sqrt(max(compress(texelFetch(TEXTURE(edge_data.source_tex), p, 0).rgb, exposure).x, 0.0));
 			}
 
 			void main() {
 				if (!pass_init()) return;
 				size = textureSize(TEXTURE(edge_data.source_tex), 0);
-				ivec2 pixel = pass_pixel;
+				int2 pixel = pass_pixel;
 				exposure = edge_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 
 				float c = get_brightness(pixel);
-				float l = get_brightness(pixel + ivec2(-1, 0));
-				float t = get_brightness(pixel + ivec2(0, -1));
-				float r = get_brightness(pixel + ivec2(1, 0));
-				float b = get_brightness(pixel + ivec2(0, 1));
-				vec2 delta = abs(vec2(c - l, c - t));
-				vec2 edges = step(vec2(edge_data.threshold), delta);
+				float l = get_brightness(pixel + int2(-1, 0));
+				float t = get_brightness(pixel + int2(0, -1));
+				float r = get_brightness(pixel + int2(1, 0));
+				float b = get_brightness(pixel + int2(0, 1));
+				float2 delta = abs(float2(c - l, c - t));
+				float2 edges = step(float2(edge_data.threshold), delta);
 
-				if (dot(edges, vec2(1.0)) == 0.0) {
-					set_color(vec4(0.0));
+				if (dot(edges, float2(1.0)) == 0.0) {
+					set_color(float4(0.0));
 					return;
 				}
 
-				float ll = get_brightness(pixel + ivec2(-2, 0));
-				float tt = get_brightness(pixel + ivec2(0, -2));
+				float ll = get_brightness(pixel + int2(-2, 0));
+				float tt = get_brightness(pixel + int2(0, -2));
 				float max_delta = max(max(delta.x, delta.y), max(max(abs(c - r), abs(c - b)), max(abs(l - ll), abs(t - tt))));
 				edges *= step(max_delta, 2.0 * delta);
-				set_color(vec4(edges, 0.0, 0.0));
+				set_color(float4(edges, 0.0, 0.0));
 			}
 		]],
 		},
@@ -114,22 +114,22 @@ return RenderPass.RegisterPass{
 			},
 			Shader = [[
 			static const int MAX_SEARCH = ]] .. MAX_SEARCH .. [[;
-			static ivec2 size;
+			static int2 size;
 
-			vec2 get_edges(ivec2 q) {
-				if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) return vec2(0.0);
+			float2 get_edges(int2 q) {
+				if (any((q < int2(0))) || any((q >= size))) return float2(0.0);
 
 				return texelFetch(TEXTURE(weights_data.edges_tex), q, 0).rg;
 			}
 
-			vec2 split_area(float h0, float h1) {
-				if (h0 >= 0.0 && h1 >= 0.0) return vec2(0.5 * (h0 + h1), 0.0);
+			float2 split_area(float h0, float h1) {
+				if (h0 >= 0.0 && h1 >= 0.0) return float2(0.5 * (h0 + h1), 0.0);
 
-				if (h0 <= 0.0 && h1 <= 0.0) return vec2(0.0, -0.5 * (h0 + h1));
+				if (h0 <= 0.0 && h1 <= 0.0) return float2(0.0, -0.5 * (h0 + h1));
 
 				float hp = max(h0, h1);
 				float hn = -min(h0, h1);
-				return vec2(hp * hp, hn * hn) * 0.5 / (hp + hn);
+				return float2(hp * hp, hn * hn) * 0.5 / (hp + hn);
 			}
 
 			float line_height(float x, float len, int left, int right) {
@@ -145,9 +145,9 @@ return RenderPass.RegisterPass{
 				return start * (1.0 - 2.0 * x / len);
 			}
 
-			vec2 line_weights(ivec2 p, bool horizontal) {
-				ivec2 along = horizontal ? ivec2(1, 0) : ivec2(0, 1);
-				ivec2 negative = horizontal ? ivec2(0, -1) : ivec2(-1, 0);
+			float2 line_weights(int2 p, bool horizontal) {
+				int2 along = horizontal ? int2(1, 0) : int2(0, 1);
+				int2 negative = horizontal ? int2(0, -1) : int2(-1, 0);
 				int line_channel = horizontal ? 1 : 0;
 				int cross_channel = horizontal ? 0 : 1;
 				int behind = MAX_SEARCH;
@@ -156,7 +156,7 @@ return RenderPass.RegisterPass{
 				int right = 0;
 
 				for (int k = 0; k < MAX_SEARCH; k++) {
-					ivec2 q = p - along * k;
+					int2 q = p - along * k;
 					float turns_negative = get_edges(q + negative)[cross_channel];
 					float turns_positive = get_edges(q)[cross_channel];
 
@@ -173,7 +173,7 @@ return RenderPass.RegisterPass{
 				}
 
 				for (int k = 0; k < MAX_SEARCH; k++) {
-					ivec2 q = p + along * (k + 1);
+					int2 q = p + along * (k + 1);
 					float turns_negative = get_edges(q + negative)[cross_channel];
 					float turns_positive = get_edges(q)[cross_channel];
 
@@ -189,12 +189,12 @@ return RenderPass.RegisterPass{
 					}
 				}
 
-				if (left == 0 && right == 0) return vec2(0.0);
+				if (left == 0 && right == 0) return float2(0.0);
 
 				float len = float(behind + ahead + 1);
 				float x0 = float(behind);
 				float x1 = x0 + 1.0;
-				vec2 area;
+				float2 area;
 
 				if (left == right && x0 < 0.5 * len && x1 > 0.5 * len) {
 					float middle = 0.5 * len;
@@ -203,15 +203,15 @@ return RenderPass.RegisterPass{
 					area = split_area(line_height(x0, len, left, right), line_height(x1, len, left, right));
 				}
 
-				return vec2(area.y, area.x);
+				return float2(area.y, area.x);
 			}
 
 			void main() {
 				if (!pass_init()) return;
 				size = textureSize(TEXTURE(weights_data.edges_tex), 0);
-				ivec2 pixel = pass_pixel;
-				vec2 edges = get_edges(pixel);
-				vec4 weights = vec4(0.0);
+				int2 pixel = pass_pixel;
+				float2 edges = get_edges(pixel);
+				float4 weights = float4(0.0);
 
 				if (edges.y > 0.0) weights.xy = line_weights(pixel, true);
 
@@ -245,10 +245,10 @@ return RenderPass.RegisterPass{
 			Shader = [[
 ]] .. post_source.GetCompressGLSL() .. post_source.GetPreExposureGLSL("blend_data") .. [[
 
-			static ivec2 size;
+			static int2 size;
 
-			vec4 get_weights(ivec2 q) {
-				if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) return vec4(0.0);
+			float4 get_weights(int2 q) {
+				if (any((q < int2(0))) || any((q >= size))) return float4(0.0);
 
 				return texelFetch(TEXTURE(blend_data.weights_tex), q, 0);
 			}
@@ -256,13 +256,13 @@ return RenderPass.RegisterPass{
 			void main() {
 				if (!pass_init()) return;
 				size = textureSize(TEXTURE(blend_data.source_tex), 0);
-				ivec2 pixel = pass_pixel;
-				vec4 center = texelFetch(TEXTURE(blend_data.source_tex), pixel, 0);
-				vec4 own = get_weights(pixel);
+				int2 pixel = pass_pixel;
+				float4 center = texelFetch(TEXTURE(blend_data.source_tex), pixel, 0);
+				float4 own = get_weights(pixel);
 				float up = own.x;
 				float left = own.z;
-				float down = get_weights(pixel + ivec2(0, 1)).y;
-				float right = get_weights(pixel + ivec2(1, 0)).w;
+				float down = get_weights(pixel + int2(0, 1)).y;
+				float right = get_weights(pixel + int2(1, 0)).w;
 
 				if (up + down >= left + right) {
 					left = 0.0;
@@ -280,13 +280,13 @@ return RenderPass.RegisterPass{
 				}
 
 				float exposure = blend_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
-				vec3 mixed = compress(center.rgb, exposure) * (1.0 - min(total, 1.0));
+				float3 mixed = compress(center.rgb, exposure) * (1.0 - min(total, 1.0));
 				float scale = 1.0 / max(total, 1.0);
-				mixed += compress(texelFetch(TEXTURE(blend_data.source_tex), clamp(pixel + ivec2(0, -1), ivec2(0), size - 1), 0).rgb, exposure) * up * scale;
-				mixed += compress(texelFetch(TEXTURE(blend_data.source_tex), clamp(pixel + ivec2(0, 1), ivec2(0), size - 1), 0).rgb, exposure) * down * scale;
-				mixed += compress(texelFetch(TEXTURE(blend_data.source_tex), clamp(pixel + ivec2(-1, 0), ivec2(0), size - 1), 0).rgb, exposure) * left * scale;
-				mixed += compress(texelFetch(TEXTURE(blend_data.source_tex), clamp(pixel + ivec2(1, 0), ivec2(0), size - 1), 0).rgb, exposure) * right * scale;
-				set_color(vec4(decompress(mixed, exposure), center.a));
+				mixed += compress(texelFetch(TEXTURE(blend_data.source_tex), clamp(pixel + int2(0, -1), int2(0), size - 1), 0).rgb, exposure) * up * scale;
+				mixed += compress(texelFetch(TEXTURE(blend_data.source_tex), clamp(pixel + int2(0, 1), int2(0), size - 1), 0).rgb, exposure) * down * scale;
+				mixed += compress(texelFetch(TEXTURE(blend_data.source_tex), clamp(pixel + int2(-1, 0), int2(0), size - 1), 0).rgb, exposure) * left * scale;
+				mixed += compress(texelFetch(TEXTURE(blend_data.source_tex), clamp(pixel + int2(1, 0), int2(0), size - 1), 0).rgb, exposure) * right * scale;
+				set_color(float4(decompress(mixed, exposure), center.a));
 			}
 		]],
 		},

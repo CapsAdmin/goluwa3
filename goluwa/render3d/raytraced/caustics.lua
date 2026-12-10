@@ -620,17 +620,17 @@ end
 function caustics.GetCoverageGLSL(block_name, function_name)
 	return (
 		[[
-		bool NAME(int light, vec3 light_position, vec3 P) {
-			vec2 uv = vec2(dot(P, $B.caustic_sun_u.xyz), dot(P, $B.caustic_sun_v.xyz));
+		bool NAME(int light, float3 light_position, float3 P) {
+			float2 uv = float2(dot(P, $B.caustic_sun_u.xyz), dot(P, $B.caustic_sun_v.xyz));
 
 			for (int k = 0; k < $B.caustic_caster_count; k++) {
-				vec4 meta = $B.caustic_rects[k * 2 + 1];
+				float4 meta = $B.caustic_rects[k * 2 + 1];
 
 				if (int(meta.z) != light) continue;
 
-				vec4 rect = $B.caustic_rects[k * 2];
+				float4 rect = $B.caustic_rects[k * 2];
 
-				if (meta.w > 0.5 ? dot(normalize(P - light_position), rect.xyz) >= rect.w : all(greaterThanEqual(uv, rect.xy)) && all(lessThan(uv, rect.zw))) return true;
+				if (meta.w > 0.5 ? dot(normalize(P - light_position), rect.xyz) >= rect.w : all((uv >= rect.xy)) && all((uv < rect.zw))) return true;
 			}
 
 			return false;
@@ -651,13 +651,13 @@ function caustics.GetWorldGLSL(block_name)
 			[[
 		struct CausticWorldGrid_t { uint v[]; }; typealias CausticWorldGrid = Ptr<CausticWorldGrid_t>;
 
-		uint caustic_world_key(vec3 P, vec3 N, out float cell) {
+		uint caustic_world_key(float3 P, float3 N, out float cell) {
 			float level = max(floor(log2(max(distance(P, $B.caustic_world_origin.xyz), 1e-3) / CAUSTIC_WORLD_NEAR)), 0.0);
 			cell = CAUSTIC_WORLD_CELL * exp2(level);
-			ivec3 q = ivec3(floor(P / cell));
-			vec3 a = abs(N);
+			int3 q = int3(floor(P / cell));
+			float3 a = abs(N);
 			int axis = a.x > a.y && a.x > a.z ? 0 : (a.y > a.z ? 1 : 2);
-			uvec4 h = pcg4d(uvec4(uvec3(q), uint(level) * 8u + uint(axis * 2) + (N[axis] < 0.0 ? 1u : 0u)));
+			uint4 h = pcg4d(uint4(uint3(q), uint(level) * 8u + uint(axis * 2) + (N[axis] < 0.0 ? 1u : 0u)));
 			return max(h.x ^ h.y, 1u);
 		}
 
@@ -665,8 +665,8 @@ function caustics.GetWorldGLSL(block_name)
 			return ((key + probe) & (CAUSTIC_WORLD_ENTRIES - 1u)) * 8u;
 		}
 
-		vec3 caustic_world_irradiance(vec3 P, vec3 N) {
-			if ($B.caustic_world_grid == 0ul) return vec3(0.0);
+		float3 caustic_world_irradiance(float3 P, float3 N) {
+			if ($B.caustic_world_grid == 0ul) return float3(0.0);
 
 			float cell;
 			uint key = caustic_world_key(P, N, cell);
@@ -675,10 +675,10 @@ function caustics.GetWorldGLSL(block_name)
 			for (uint i = 0u; i < CAUSTIC_WORLD_PROBES; i++) {
 				uint slot = caustic_world_slot(key, i);
 
-				if (grid.v[slot] == key) return vec3(uintBitsToFloat(grid.v[slot + 4u]), uintBitsToFloat(grid.v[slot + 5u]), uintBitsToFloat(grid.v[slot + 6u]));
+				if (grid.v[slot] == key) return float3(asfloat(grid.v[slot + 4u]), asfloat(grid.v[slot + 5u]), asfloat(grid.v[slot + 6u]));
 			}
 
-			return vec3(0.0);
+			return float3(0.0);
 		}
 	]]
 		):gsub("%$B", block_name)
@@ -715,12 +715,12 @@ function caustics.GetGLSL(block_name)
 			return exp(-0.5 * t * t);
 		}
 
-		vec3 caustic_spectrum(float nm) {
+		float3 caustic_spectrum(float nm) {
 			float x = 1.056 * caustic_lobe(nm, 599.8, 37.9, 31.0) + 0.362 * caustic_lobe(nm, 442.0, 16.0, 26.7) - 0.065 * caustic_lobe(nm, 501.1, 20.4, 26.2);
 			float y = 0.821 * caustic_lobe(nm, 568.8, 46.9, 40.5) + 0.286 * caustic_lobe(nm, 530.9, 16.3, 31.1);
 			float z = 1.217 * caustic_lobe(nm, 437.0, 11.8, 36.0) + 0.681 * caustic_lobe(nm, 459.0, 26.0, 13.8);
-			vec3 rgb = max(vec3(3.2406 * x - 1.5372 * y - 0.4986 * z, -0.9689 * x + 1.8758 * y + 0.0415 * z, 0.0557 * x - 0.2040 * y + 1.0570 * z), vec3(0.0));
-			return rgb * vec3(NORMALIZATION);
+			float3 rgb = max(float3(3.2406 * x - 1.5372 * y - 0.4986 * z, -0.9689 * x + 1.8758 * y + 0.0415 * z, 0.0557 * x - 0.2040 * y + 1.0570 * z), float3(0.0));
+			return rgb * float3(NORMALIZATION);
 		}
 
 		float caustic_ior(float ior, float abbe, float nm) {
@@ -735,23 +735,23 @@ function caustics.GetGLSL(block_name)
 			return dispersion_spread >= 0.0 && abbe > 0.0 && (ior - 1.0) / abbe >= dispersion_spread;
 		}
 
-		void caustic_basis(vec3 n, out vec3 t, out vec3 b) {
+		void caustic_basis(float3 n, out float3 t, out float3 b) {
 			float s = n.z >= 0.0 ? 1.0 : -1.0;
 			float a = -1.0 / (s + n.z);
 			float c = n.x * n.y * a;
-			t = vec3(1.0 + s * n.x * n.x * a, s * c, -s * n.x);
-			b = vec3(c, s + n.y * n.y * a, -n.y);
+			t = float3(1.0 + s * n.x * n.x * a, s * c, -s * n.x);
+			b = float3(c, s + n.y * n.y * a, -n.y);
 		}
 
-		vec3 caustic_scatter(vec3 dir, vec3 N, float alpha, float eta, out bool refracted) {
-			vec3 m = N;
+		float3 caustic_scatter(float3 dir, float3 N, float alpha, float eta, out bool refracted) {
+			float3 m = N;
 
 			if (alpha > 1e-3) {
-				vec3 T;
-				vec3 B;
+				float3 T;
+				float3 B;
 				caustic_basis(N, T, B);
-				vec3 V = -dir;
-				vec3 h = ImportanceSampleGGXVNDF(vec3(dot(V, T), dot(V, B), dot(V, N)), alpha, vec2(caustic_random(), caustic_random()));
+				float3 V = -dir;
+				float3 h = ImportanceSampleGGXVNDF(float3(dot(V, T), dot(V, B), dot(V, N)), alpha, float2(caustic_random(), caustic_random()));
 				m = normalize(T * h.x + B * h.y + N * h.z);
 			}
 
@@ -759,12 +759,12 @@ function caustics.GetGLSL(block_name)
 
 			if (cos_i <= 0.0) m = N;
 
-			vec3 out_dir = refract(dir, m, eta);
+			float3 out_dir = refract(dir, m, eta);
 			refracted = dot(out_dir, out_dir) > 1e-6 && caustic_random() >= fresnel_dielectric(max(dot(-dir, m), 0.0), eta);
 			return refracted ? normalize(out_dir) : reflect(dir, m);
 		}
 
-		int caustic_water_top(vec3 origin, vec3 dir, float max_t, out float hit_t) {
+		int caustic_water_top(float3 origin, float3 dir, float max_t, out float hit_t) {
 			hit_t = max_t;
 			int hit = -1;
 
@@ -775,7 +775,7 @@ function caustics.GetGLSL(block_name)
 
 				if (t <= 0.0 || t >= hit_t) continue;
 
-				vec3 local = (optical_volumes[i].to_local * vec4(origin + dir * t, 1.0)).xyz;
+				float3 local = (optical_volumes[i].to_local * float4(origin + dir * t, 1.0)).xyz;
 
 				if (abs(local.x) > optical_volumes[i].shape.x || abs(local.z) > optical_volumes[i].shape.z) continue;
 
@@ -786,9 +786,9 @@ function caustics.GetGLSL(block_name)
 			return hit;
 		}
 
-		int caustic_water_at(vec3 P) {
+		int caustic_water_at(float3 P) {
 			for (int i = optical_ranges.x; i < optical_ranges.x + optical_ranges.y; i++) {
-				vec3 local = (optical_volumes[i].to_local * vec4(P, 1.0)).xyz;
+				float3 local = (optical_volumes[i].to_local * float4(P, 1.0)).xyz;
 
 				if (abs(local.x) <= optical_volumes[i].shape.x && abs(local.z) <= optical_volumes[i].shape.z && local.y <= 0.0 && local.y >= -optical_volumes[i].shape.y) return i;
 			}
@@ -796,23 +796,23 @@ function caustics.GetGLSL(block_name)
 			return -1;
 		}
 
-		float caustic_water_exit(int volume, vec3 origin, vec3 dir) {
+		float caustic_water_exit(int volume, float3 origin, float3 dir) {
 			float entry;
 			float exit;
 
-			if (!medium_box_intersect(optical_volumes[volume].to_local, -optical_volumes[volume].shape, vec3(optical_volumes[volume].shape.x, 0.0, optical_volumes[volume].shape.z), origin, dir, entry, exit)) return 0.0;
+			if (!medium_box_intersect(optical_volumes[volume].to_local, -optical_volumes[volume].shape, float3(optical_volumes[volume].shape.x, 0.0, optical_volumes[volume].shape.z), origin, dir, entry, exit)) return 0.0;
 
 			return exit;
 		}
 
-		vec3 caustic_body_tint(ray_material material, float distance, uint instance, uint primitive, vec2 barycentrics) {
-			vec3 through = ray_material_has_medium(material) ? medium_transmittance(material.medium_extinction, medium_scattering_at(material.medium_scattering, material.medium_porous_scattering, material.medium_porosity), material.medium_g, distance) : optical_glass_through(material, instance, primitive, barycentrics);
+		float3 caustic_body_tint(ray_material material, float distance, uint instance, uint primitive, float2 barycentrics) {
+			float3 through = ray_material_has_medium(material) ? medium_transmittance(material.medium_extinction, medium_scattering_at(material.medium_scattering, material.medium_porous_scattering, material.medium_porosity), material.medium_g, distance) : optical_glass_through(material, instance, primitive, barycentrics);
 
-			return clamp(material.glass_refraction * through + (1.0 - material.glass_refraction) * (1.0 - material.glass_covering), vec3(0.0), vec3(1.0));
+			return clamp(material.glass_refraction * through + (1.0 - material.glass_refraction) * (1.0 - material.glass_covering), float3(0.0), float3(1.0));
 		}
 
-		vec3 caustic_offset(vec3 P, vec3 N, float scale) {
-			vec3 magnitude = abs(P);
+		float3 caustic_offset(float3 P, float3 N, float scale) {
+			float3 magnitude = abs(P);
 			return P + N * (0.0005 * scale + 4e-6 * max(max(magnitude.x, magnitude.y), magnitude.z));
 		}
 
@@ -820,14 +820,14 @@ function caustics.GetGLSL(block_name)
 		#define CAUSTIC_LANDED 1
 		#define CAUSTIC_DISPERSED 2
 
-		int caustic_trace(vec3 origin, vec3 dir, inout vec3 flux, float wavelength, float footprint, int max_events, float dispersion_spread, float scale, out vec3 hit_P, out vec3 hit_Ng, out vec3 hit_dir, out float travelled) {
+		int caustic_trace(float3 origin, float3 dir, inout float3 flux, float wavelength, float footprint, int max_events, float dispersion_spread, float scale, out float3 hit_P, out float3 hit_Ng, out float3 hit_dir, out float travelled) {
 			int events = 0;
 			travelled = 0.0;
 			int water = caustic_water_at(origin);
 			int glass_depth = 0;
 			float max_t = CAUSTIC_RAY_DISTANCE;
-			hit_P = vec3(0.0);
-			hit_Ng = vec3(0.0);
+			hit_P = float3(0.0);
+			hit_Ng = float3(0.0);
 			hit_dir = dir;
 
 			for (int segment = 0; segment < 32; segment++) {
@@ -858,15 +858,15 @@ function caustics.GetGLSL(block_name)
 				if (top >= 0) {
 					if (++events > max_events) return CAUSTIC_LOST;
 
-					vec3 P = origin + dir * top_t;
+					float3 P = origin + dir * top_t;
 					optical_volume volume = optical_volumes[top];
 
 					if (wavelength <= 0.0 && caustic_splits(volume.ior, volume.abbe, dispersion_spread)) return CAUSTIC_DISPERSED;
 
-					vec2 grad;
-					vec3 hess = vec3(0.0);
-					medium_surface_gradient(vec4(volume.wave, volume.wave_length, volume.wind_direction, volume.foam), volume.flow, P.xz, footprint, grad, hess);
-					vec3 up = normalize(vec3(-grad.x, 1.0, -grad.y));
+					float2 grad;
+					float3 hess = float3(0.0);
+					medium_surface_gradient(float4(volume.wave, volume.wave_length, volume.wind_direction, volume.foam), volume.flow, P.xz, footprint, grad, hess);
+					float3 up = normalize(float3(-grad.x, 1.0, -grad.y));
 					bool entering = dir.y < 0.0;
 					float ior = caustic_ior(volume.ior, volume.abbe, wavelength);
 					bool refracted;
@@ -883,11 +883,11 @@ function caustics.GetGLSL(block_name)
 
 				uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
 				uint primitive = scene_query_primitive(query, true);
-				vec2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+				float2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
 				scene_triangle tri = scene_hit_tri(instance, primitive);
 				ray_material material = ray_materials[tri.material];
-				vec3 P = origin + dir * t;
-				vec3 Ng = -tri.normal;
+				float3 P = origin + dir * t;
+				float3 Ng = -tri.normal;
 				bool entering = dot(dir, Ng) < 0.0;
 
 				if (material.glass == 0) {
@@ -911,7 +911,7 @@ function caustics.GetGLSL(block_name)
 
 				if (wavelength <= 0.0 && caustic_splits(material.medium_ior, material.abbe, dispersion_spread)) return CAUSTIC_DISPERSED;
 
-				vec3 N = scene_hit_smooth_normal(instance, primitive, barycentrics);
+				float3 N = scene_hit_smooth_normal(instance, primitive, barycentrics);
 
 				if (dot(N, Ng) <= 0.0) N = Ng;
 
@@ -929,10 +929,10 @@ function caustics.GetGLSL(block_name)
 			return CAUSTIC_LOST;
 		}
 
-		bool caustic_emit(uint id, out vec3 origin, out vec3 dir, out vec3 flux, out float footprint, out float stratum, out int lamp) {
-			origin = vec3(0.0);
-			dir = vec3(0.0);
-			flux = vec3(0.0);
+		bool caustic_emit(uint id, out float3 origin, out float3 dir, out float3 flux, out float footprint, out float stratum, out int lamp) {
+			origin = float3(0.0);
+			dir = float3(0.0);
+			flux = float3(0.0);
 			footprint = 0.0;
 			stratum = 0.0;
 			lamp = -1;
@@ -944,20 +944,20 @@ function caustics.GetGLSL(block_name)
 
 			if (k >= $B.caustic_caster_count) return false;
 
-			vec4 rect = $B.caustic_rects[k * 2];
-			vec4 meta = $B.caustic_rects[k * 2 + 1];
-			vec4 cell = $B.caustic_grids[k * 2];
-			vec4 grid = $B.caustic_grids[k * 2 + 1];
+			float4 rect = $B.caustic_rects[k * 2];
+			float4 meta = $B.caustic_rects[k * 2 + 1];
+			float4 cell = $B.caustic_grids[k * 2];
+			float4 grid = $B.caustic_grids[k * 2 + 1];
 			uint local_id = id - uint(cell.z);
 			uint tile = local_id / 64u;
 			uint inner = local_id % 64u;
 			uint tiles_x = uint(grid.x) / 8u;
-			uvec2 in_tile = uvec2(inner % 8u, inner / 8u);
-			vec2 cell_index = vec2((tile % tiles_x) * 8u + in_tile.x, (tile / tiles_x) * 8u + in_tile.y);
+			uint2 in_tile = uint2(inner % 8u, inner / 8u);
+			float2 cell_index = float2((tile % tiles_x) * 8u + in_tile.x, (tile / tiles_x) * 8u + in_tile.y);
 			uint diagonal = in_tile.x ^ in_tile.y;
 			uint bayer = ((in_tile.x & 1u) << 5u) | ((diagonal & 1u) << 4u) | ((in_tile.x & 2u) << 2u) | ((diagonal & 2u) << 1u) | ((in_tile.x & 4u) >> 1u) | ((diagonal & 4u) >> 2u);
 			stratum = (float(bayer) + caustic_random()) / 64.0;
-			vec2 uv = (cell_index + vec2(caustic_random(), caustic_random())) * cell.xy;
+			float2 uv = (cell_index + float2(caustic_random(), caustic_random())) * cell.xy;
 			int light_index = int(meta.z);
 			lights_t light = scene_light($B.lights, light_index);
 
@@ -965,13 +965,13 @@ function caustics.GetGLSL(block_name)
 				float one_minus_cos = uv.x * (1.0 - rect.w);
 				float sin_theta = sqrt(max(one_minus_cos * (2.0 - one_minus_cos), 0.0));
 				float phi = 6.28318530718 * uv.y;
-				vec3 T;
-				vec3 B;
+				float3 T;
+				float3 B;
 				caustic_basis(rect.xyz, T, B);
 				dir = normalize(T * (sin_theta * cos(phi)) + B * (sin_theta * sin(phi)) + rect.xyz * (1.0 - one_minus_cos));
 
 				for (int j = 0; j < k; j++) {
-					vec4 other = $B.caustic_rects[j * 2 + 1];
+					float4 other = $B.caustic_rects[j * 2 + 1];
 
 					if (other.w > 0.5 && int(other.z) == light_index && dot(dir, $B.caustic_rects[j * 2].xyz) >= $B.caustic_rects[j * 2].w) return false;
 				}
@@ -986,11 +986,11 @@ function caustics.GetGLSL(block_name)
 				return true;
 			}
 
-			vec3 S = $B.caustic_sun.xyz;
-			vec3 T = $B.caustic_sun_u.xyz;
-			vec3 B = $B.caustic_sun_v.xyz;
+			float3 S = $B.caustic_sun.xyz;
+			float3 T = $B.caustic_sun_u.xyz;
+			float3 B = $B.caustic_sun_v.xyz;
 			uv += rect.xy;
-			vec3 P = T * uv.x + B * uv.y + S * meta.x;
+			float3 P = T * uv.x + B * uv.y + S * meta.x;
 			float one_minus_cos = caustic_random() * (1.0 - cos(SUN_ANGULAR_RADIUS));
 			float sin_theta = sqrt(max(one_minus_cos * (2.0 - one_minus_cos), 0.0));
 			float phi = 6.28318530718 * caustic_random();
@@ -1000,11 +1000,11 @@ function caustics.GetGLSL(block_name)
 			for (int j = 0; j < k; j++) {
 				if ($B.caustic_rects[j * 2 + 1].w > 0.5) continue;
 
-				vec4 other = $B.caustic_rects[j * 2];
-				vec3 p = origin + dir * ((dot(origin, S) - $B.caustic_rects[j * 2 + 1].x) / -dot(dir, S));
-				vec2 other_uv = vec2(dot(p, T), dot(p, B));
+				float4 other = $B.caustic_rects[j * 2];
+				float3 p = origin + dir * ((dot(origin, S) - $B.caustic_rects[j * 2 + 1].x) / -dot(dir, S));
+				float2 other_uv = float2(dot(p, T), dot(p, B));
 
-				if (all(greaterThanEqual(other_uv, other.xy)) && all(lessThan(other_uv, other.zw))) return false;
+				if (all((other_uv >= other.xy)) && all((other_uv < other.zw))) return false;
 			}
 
 			flux = light.color.rgb * light.color.a * get_ground_fog_sun_transmittance(get_atmosphere_camera_origin(P), S) * get_cloud_shadow(P) * (cell.x * cell.y);
@@ -1012,13 +1012,13 @@ function caustics.GetGLSL(block_name)
 			return true;
 		}
 
-		void caustic_world_add(vec3 P, vec3 N, vec3 flux) {
+		void caustic_world_add(float3 P, float3 N, float3 flux) {
 			if ($B.caustic_world_grid == 0ul) return;
 
 			float cell;
 			uint key = caustic_world_key(P, N, cell);
 			CausticWorldGrid grid = CausticWorldGrid($B.caustic_world_grid);
-			vec3 value = flux / (cell * cell) * CAUSTIC_WORLD_FIXED_POINT + vec3(caustic_random(), caustic_random(), caustic_random());
+			float3 value = flux / (cell * cell) * CAUSTIC_WORLD_FIXED_POINT + float3(caustic_random(), caustic_random(), caustic_random());
 
 			for (uint i = 0u; i < CAUSTIC_WORLD_PROBES; i++) {
 				uint slot = caustic_world_slot(key, i);
@@ -1033,12 +1033,12 @@ function caustics.GetGLSL(block_name)
 			}
 		}
 
-		bool caustic_land(vec3 P, vec3 Ng, vec3 incoming, vec3 flux);
+		bool caustic_land(float3 P, float3 Ng, float3 incoming, float3 flux);
 
-		bool caustic_lamp_falloff(int lamp, vec3 emitted, float travelled, inout vec3 flux) {
+		bool caustic_lamp_falloff(int lamp, float3 emitted, float travelled, inout float3 flux) {
 			if (lamp < 0) return true;
 
-			vec3 L;
+			float3 L;
 			float attenuation;
 
 			if (!get_light_vector_and_attenuation(scene_light($B.lights, lamp), scene_light($B.lights, lamp).position.xyz + emitted * travelled, L, attenuation)) return false;
@@ -1050,9 +1050,9 @@ function caustics.GetGLSL(block_name)
 		#define CAUSTIC_LANDED_SEEN 3
 
 		int caustic_photon(uint id, int max_events, float dispersion_spread, float scale) {
-			vec3 origin;
-			vec3 dir;
-			vec3 flux;
+			float3 origin;
+			float3 dir;
+			float3 flux;
 			float footprint;
 			float stratum;
 			int lamp;
@@ -1060,11 +1060,11 @@ function caustics.GetGLSL(block_name)
 			if (!caustic_emit(id, origin, dir, flux, footprint, stratum, lamp) || max(max(flux.r, flux.g), flux.b) <= 0.0) return CAUSTIC_LOST;
 
 			uint rng = caustic_rng;
-			vec3 P;
-			vec3 Ng;
-			vec3 incoming;
+			float3 P;
+			float3 Ng;
+			float3 incoming;
 			float travelled;
-			vec3 white = flux;
+			float3 white = flux;
 			int result = caustic_trace(origin, dir, white, 0.0, footprint, max_events, dispersion_spread, scale, P, Ng, incoming, travelled);
 
 			if (result == CAUSTIC_LANDED && caustic_lamp_falloff(lamp, dir, travelled, white)) return caustic_land(P, Ng, incoming, white) ? CAUSTIC_LANDED_SEEN : CAUSTIC_LANDED;
@@ -1075,8 +1075,8 @@ function caustics.GetGLSL(block_name)
 
 			for (int band = 0; band < 3; band++) {
 				caustic_rng = rng;
-				float wavelength = mix(CAUSTIC_WAVELENGTH_MIN, CAUSTIC_WAVELENGTH_MAX, (float(band) + stratum) / 3.0);
-				vec3 colored = flux * caustic_spectrum(wavelength) / 3.0;
+				float wavelength = lerp(CAUSTIC_WAVELENGTH_MIN, CAUSTIC_WAVELENGTH_MAX, (float(band) + stratum) / 3.0);
+				float3 colored = flux * caustic_spectrum(wavelength) / 3.0;
 
 				if (caustic_trace(origin, dir, colored, wavelength, footprint, max_events, dispersion_spread, scale, P, Ng, incoming, travelled) == CAUSTIC_LANDED && caustic_lamp_falloff(lamp, dir, travelled, colored)) {
 					landed = max(landed, caustic_land(P, Ng, incoming, colored) ? CAUSTIC_LANDED_SEEN : CAUSTIC_LANDED);
@@ -1119,51 +1119,51 @@ function caustics.GetGLSL(block_name)
 			}
 		}
 
-		float caustic_pixel_area(vec3 P, vec3 Ng) {
-			vec3 to_camera = $B.camera_position.xyz - P;
+		float caustic_pixel_area(float3 P, float3 Ng) {
+			float3 to_camera = $B.camera_position.xyz - P;
 			float r = length(to_camera);
-			float z = abs(($B.view * vec4(P, 1.0)).z);
+			float z = abs(($B.view * float4(P, 1.0)).z);
 			float pixel = 4.0 / (abs($B.projection[0][0] * $B.projection[1][1]) * $B.render_size.x * $B.render_size.y);
 			return pixel * z * z * z / (r * max(dot(Ng, to_camera) / r, 0.05));
 		}
 
-		ivec2 caustic_screen_pixel(vec3 P, vec3 Ng) {
-			vec4 clip = $B.projection * ($B.view * vec4(P, 1.0));
+		int2 caustic_screen_pixel(float3 P, float3 Ng) {
+			float4 clip = $B.projection * ($B.view * float4(P, 1.0));
 
-			if (clip.w <= 1e-5) return ivec2(-1);
+			if (clip.w <= 1e-5) return int2(-1);
 
-			vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+			float2 uv = clip.xy / clip.w * 0.5 + 0.5;
 
-			if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return ivec2(-1);
+			if (any((uv < float2(0.0))) || any((uv >= float2(1.0)))) return int2(-1);
 
-			vec3 to_camera = $B.camera_position.xyz - P;
+			float3 to_camera = $B.camera_position.xyz - P;
 
-			if (dot(Ng, to_camera) <= 0.0) return ivec2(-1);
+			if (dot(Ng, to_camera) <= 0.0) return int2(-1);
 
-			ivec2 pixel = ivec2(uv * $B.render_size);
+			int2 pixel = int2(uv * $B.render_size);
 			float depth = gbuffer_depth(pixel);
 
-			if (depth <= 0.0) return ivec2(-1);
+			if (depth <= 0.0) return int2(-1);
 
-			vec3 G = get_world_pos_at((vec2(pixel) + 0.5) / $B.render_size, depth);
+			float3 G = get_world_pos_at((float2(pixel) + 0.5) / $B.render_size, depth);
 
-			if (abs(dot(Ng, G - P)) > 0.01 * $B.view_scale + 0.004 * length(to_camera)) return ivec2(-1);
+			if (abs(dot(Ng, G - P)) > 0.01 * $B.view_scale + 0.004 * length(to_camera)) return int2(-1);
 
 			return pixel;
 		}
 
-		void caustic_add(uint index, vec3 value) {
+		void caustic_add(uint index, float3 value) {
 			if (any(isnan(value)) || any(isinf(value))) return;
 
-			vec3 fixed_value = value * CAUSTIC_FIXED_POINT + vec3(caustic_random(), caustic_random(), caustic_random());
+			float3 fixed_value = value * CAUSTIC_FIXED_POINT + float3(caustic_random(), caustic_random(), caustic_random());
 			atomicAdd(caustic_raw[index * 4u], uint(fixed_value.r));
 			atomicAdd(caustic_raw[index * 4u + 1u], uint(fixed_value.g));
 			atomicAdd(caustic_raw[index * 4u + 2u], uint(fixed_value.b));
 			atomicAdd(caustic_raw[index * 4u + 3u], 1u);
 		}
 
-		vec3 caustic_take(uint index) {
-			vec3 value = vec3(caustic_raw[index * 4u], caustic_raw[index * 4u + 1u], caustic_raw[index * 4u + 2u]) / CAUSTIC_FIXED_POINT;
+		float3 caustic_take(uint index) {
+			float3 value = float3(caustic_raw[index * 4u], caustic_raw[index * 4u + 1u], caustic_raw[index * 4u + 2u]) / CAUSTIC_FIXED_POINT;
 			caustic_raw[index * 4u] = 0u;
 			caustic_raw[index * 4u + 1u] = 0u;
 			caustic_raw[index * 4u + 2u] = 0u;

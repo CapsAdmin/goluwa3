@@ -21,12 +21,12 @@ local mapping_pass = {
 	},
 	Shader = ibl.GetReflectionQuadGLSL() .. [[
 		void main() {
-			ivec2 output_pos = ivec2(gl_GlobalInvocationID.xy);
-			const ivec2 sizes[7] = ivec2[7](ivec2(8,6), ivec2(9,6), ivec2(8,7), ivec2(9,7), ivec2(1,1), ivec2(801,481), ivec2(3440,1369));
-			ivec2 full_size = sizes[output_pos.y / 4];
-			ivec2 half_size = (full_size + 1) / 2;
-			ivec2 pos = ivec2(output_pos.x % 3, output_pos.x / 3) * (half_size - 1) / 2;
-			imageStore(out_mapped, output_pos, vec4(get_reflection_gbuffer_pos(pos, output_pos.y % 4, full_size, half_size), pos));
+			int2 output_pos = int2(gl_GlobalInvocationID.xy);
+			const int2 sizes[7] = int2[7](int2(8,6), int2(9,6), int2(8,7), int2(9,7), int2(1,1), int2(801,481), int2(3440,1369));
+			int2 full_size = sizes[output_pos.y / 4];
+			int2 half_size = (full_size + 1) / 2;
+			int2 pos = int2(output_pos.x % 3, output_pos.x / 3) * (half_size - 1) / 2;
+			imageStore(out_mapped, output_pos, float4(get_reflection_gbuffer_pos(pos, output_pos.y % 4, full_size, half_size), pos));
 		}
 	]],
 }

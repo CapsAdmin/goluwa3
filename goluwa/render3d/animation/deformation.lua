@@ -5,6 +5,7 @@ local system = import("goluwa/system.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local vegetation_pushers = import("goluwa/render3d/scatter/vegetation_pushers.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local snow_ridges = import("goluwa/render3d/weather/snow_ridges.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
@@ -115,7 +116,7 @@ do
 		local fields = {}
 
 		for i, field in ipairs(FIELDS) do
-			fields[i] = "\t\t\t\t" .. field[2] .. " " .. field[1] .. ";"
+			fields[i] = "\t\t\t\t" .. glsl_meta.slang_type(field[2]) .. " " .. field[1] .. ";"
 		end
 
 		return (
@@ -292,122 +293,122 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 	return wind_field.GetGLSL() .. [[
 
 			struct VegetationChain {
-				vec4 pivot;
-				vec3 mid;
-				vec3 tip;
+				float4 pivot;
+				float3 mid;
+				float3 tip;
 			};
 
-			struct VegetationPushers_t { vec4 p[]; }; typealias VegetationPushers = Ptr<VegetationPushers_t>;
+			struct VegetationPushers_t { float4 p[]; }; typealias VegetationPushers = Ptr<VegetationPushers_t>;
 			struct PreviousPositions_t { float p[]; }; typealias PreviousPositions = Ptr<PreviousPositions_t>;
 
-			vec3 get_previous_local_position(vec3 position, uint index) {
-				uvec2 address = uvec2(uint(vertex_animation.PreviousPositionsLow), uint(vertex_animation.PreviousPositionsHigh));
+			float3 get_previous_local_position(float3 position, uint index) {
+				uint2 address = uint2(uint(vertex_animation.PreviousPositionsLow), uint(vertex_animation.PreviousPositionsHigh));
 
-				if (address == uvec2(0u)) return position;
+				if (address == uint2(0u)) return position;
 
 				PreviousPositions previous = PreviousPositions(packUint2x32(address));
 				uint at = index * 3u;
-				return vec3(previous.p[at], previous.p[at + 1u], previous.p[at + 2u]);
+				return float3(previous.p[at], previous.p[at + 1u], previous.p[at + 2u]);
 			}
 
 			VegetationPushers get_vegetation_pushers() {
-				return VegetationPushers(packUint2x32(uvec2(uint(vertex_animation.PushersLow), uint(vertex_animation.PushersHigh))));
+				return VegetationPushers(packUint2x32(uint2(uint(vertex_animation.PushersLow), uint(vertex_animation.PushersHigh))));
 			}
 
-			vec4 vegetation_push(vec3 point, vec4 shape, vec3 half_size, bool over_root, vec3 shared_direction, float reach) {
-				vec3 q = point - shape.xyz;
-				vec3 core = max(half_size - vec3(shape.w), vec3(0.0));
-				vec3 d = abs(q) - core;
-				vec3 outside = max(d, vec3(0.0));
+			float4 vegetation_push(float3 point, float4 shape, float3 half_size, bool over_root, float3 shared_direction, float reach) {
+				float3 q = point - shape.xyz;
+				float3 core = max(half_size - float3(shape.w), float3(0.0));
+				float3 d = abs(q) - core;
+				float3 outside = max(d, float3(0.0));
 				float outside_length = length(outside);
 				float surface;
-				vec3 normal;
+				float3 normal;
 
 				if (outside_length > 0.0001) {
 					surface = outside_length - shape.w;
-					normal = vec3(q.x >= 0.0 ? 1.0 : -1.0, q.y >= 0.0 ? 1.0 : -1.0, q.z >= 0.0 ? 1.0 : -1.0) * outside / outside_length;
+					normal = float3(q.x >= 0.0 ? 1.0 : -1.0, q.y >= 0.0 ? 1.0 : -1.0, q.z >= 0.0 ? 1.0 : -1.0) * outside / outside_length;
 				} else if (over_root) {
 					surface = -(q.y + half_size.y);
-					normal = vec3(0.0, -1.0, 0.0);
+					normal = float3(0.0, -1.0, 0.0);
 				} else {
 					surface = max(d.x, max(d.y, d.z)) - shape.w;
 
-					if (d.x > d.y && d.x > d.z) normal = vec3(q.x >= 0.0 ? 1.0 : -1.0, 0.0, 0.0);
-					else if (d.y > d.z) normal = vec3(0.0, q.y >= 0.0 ? 1.0 : -1.0, 0.0);
-					else normal = vec3(0.0, 0.0, q.z >= 0.0 ? 1.0 : -1.0);
+					if (d.x > d.y && d.x > d.z) normal = float3(q.x >= 0.0 ? 1.0 : -1.0, 0.0, 0.0);
+					else if (d.y > d.z) normal = float3(0.0, q.y >= 0.0 ? 1.0 : -1.0, 0.0);
+					else normal = float3(0.0, 0.0, q.z >= 0.0 ? 1.0 : -1.0);
 				}
 
 				float penetration = reach - surface;
 
-				if (penetration <= 0.0) return vec4(0.0);
+				if (penetration <= 0.0) return float4(0.0);
 
-				if (!over_root) normal = normalize(mix(normal, shared_direction, smoothstep(0.0, -0.4, surface)) + vec3(0.0001));
+				if (!over_root) normal = normalize(lerp(normal, shared_direction, smoothstep(0.0, -0.4, surface)) + float3(0.0001));
 
 				float t = clamp(penetration / reach, 0.0, 1.0);
-				return vec4(normal, penetration * t * t * (3.0 - 2.0 * t));
+				return float4(normal, penetration * t * t * (3.0 - 2.0 * t));
 			}
 
-			vec3 vegetation_rotate(vec3 point, vec3 pivot, vec3 rotation) {
+			float3 vegetation_rotate(float3 point, float3 pivot, float3 rotation) {
 				float angle = min(length(rotation), 1.0);
 
 				if (angle < 0.0001) return point;
 
-				vec3 axis = normalize(rotation);
-				vec3 arm = point - pivot;
+				float3 axis = normalize(rotation);
+				float3 arm = point - pivot;
 				return pivot + arm * cos(angle) + cross(axis, arm) * sin(angle) + axis * (dot(axis, arm) * (1.0 - cos(angle)));
 			}
 
-			float vegetation_polyline_distance(vec3 point, vec3 a, vec3 b, vec3 c) {
-				vec3 ab = b - a;
-				vec3 bc = c - b;
-				vec3 on_ab = a + ab * clamp(dot(point - a, ab) / max(dot(ab, ab), 0.000001), 0.0, 1.0);
-				vec3 on_bc = b + bc * clamp(dot(point - b, bc) / max(dot(bc, bc), 0.000001), 0.0, 1.0);
+			float vegetation_polyline_distance(float3 point, float3 a, float3 b, float3 c) {
+				float3 ab = b - a;
+				float3 bc = c - b;
+				float3 on_ab = a + ab * clamp(dot(point - a, ab) / max(dot(ab, ab), 0.000001), 0.0, 1.0);
+				float3 on_bc = b + bc * clamp(dot(point - b, bc) / max(dot(bc, bc), 0.000001), 0.0, 1.0);
 				return min(distance(point, on_ab), distance(point, on_bc));
 			}
 
-			vec3 vegetation_polyline_turn(VegetationPushers pushers, int pusher_count, vec3 origin, float plant_bound, float plant_height, vec3 pivot, vec3 mid, vec3 tip) {
-				vec3 chain = tip - pivot;
-				vec3 chain_direction = dot(chain, chain) > 0.0001 ? normalize(chain) : vec3(0.0, 1.0, 0.0);
-				vec3 turn = vec3(0.0);
-				vec3 chain_center = (pivot + tip) * 0.5;
+			float3 vegetation_polyline_turn(VegetationPushers pushers, int pusher_count, float3 origin, float plant_bound, float plant_height, float3 pivot, float3 mid, float3 tip) {
+				float3 chain = tip - pivot;
+				float3 chain_direction = dot(chain, chain) > 0.0001 ? normalize(chain) : float3(0.0, 1.0, 0.0);
+				float3 turn = float3(0.0);
+				float3 chain_center = (pivot + tip) * 0.5;
 				float chain_radius = max(distance(chain_center, pivot), distance(chain_center, mid));
 
 				for (int i = 0; i < pusher_count; i++) {
 					int base = 1 + i * ]] .. vegetation_pushers.STRIDE .. [[;
 					float rounding = pushers.p[base].w;
-					vec3 half_size = pushers.p[base + 1].xyz;
+					float3 half_size = pushers.p[base + 1].xyz;
 					float reach = (0.4 + 0.5 * min(max(half_size.x, half_size.z), 1.5)) * pushers.p[0].z;
-					float contact_reach = length(max(half_size - vec3(rounding), vec3(0.0))) + rounding + reach + chain_radius;
+					float contact_reach = length(max(half_size - float3(rounding), float3(0.0))) + rounding + reach + chain_radius;
 
 					if (distance(chain_center, pushers.p[base].xyz) > contact_reach + pushers.p[base + 1].w) continue;
 
 					for (int j = 0; j < ]] .. vegetation_pushers.POSES .. [[; j++) {
-						vec4 pose = pushers.p[base + 2 + j];
-						vec4 shape = vec4(pose.xyz, rounding);
+						float4 pose = pushers.p[base + 2 + j];
+						float4 shape = float4(pose.xyz, rounding);
 
 						if (pose.w == 0.0 || distance(chain_center, shape.xyz) > contact_reach || distance(origin, shape.xyz) > plant_bound + reach + length(half_size)) continue;
 
 						// a dynamic plant's own collision body would otherwise push it: skip a body of about the plant's height that holds the plant's root
-						vec3 root_offset = origin - shape.xyz;
+						float3 root_offset = origin - shape.xyz;
 						if (abs(root_offset.x) < half_size.x && abs(root_offset.z) < half_size.z && root_offset.y > -half_size.y - 0.3 && root_offset.y < half_size.y && half_size.y * 2.0 > plant_height * 0.3 && half_size.y * 2.0 < plant_height * 1.2) continue;
 				
-						vec2 away = origin.xz - shape.xz;
+						float2 away = origin.xz - shape.xz;
 						float away_length = length(away);
-						vec3 shared_direction = away_length > 0.001 ? vec3(away.x, 0.0, away.y) / away_length : vec3(1.0, 0.0, 0.0);
-						vec3 shared_sideways = shared_direction - chain_direction * dot(shared_direction, chain_direction);
+						float3 shared_direction = away_length > 0.001 ? float3(away.x, 0.0, away.y) / away_length : float3(1.0, 0.0, 0.0);
+						float3 shared_sideways = shared_direction - chain_direction * dot(shared_direction, chain_direction);
 				
 						if (dot(shared_sideways, shared_sideways) < 0.09) {
-							shared_direction = abs(chain_direction.y) < 0.9 ? normalize(cross(chain_direction, vec3(0.0, 1.0, 0.0))) : vec3(1.0, 0.0, 0.0);
+							shared_direction = abs(chain_direction.y) < 0.9 ? normalize(cross(chain_direction, float3(0.0, 1.0, 0.0))) : float3(1.0, 0.0, 0.0);
 						}
 				
 						bool over_root = origin.y < shape.y - half_size.y - 0.05;
-						vec3 best = vec3(0.0);
+						float3 best = float3(0.0);
 				
 						for (int k = 0; k < 4; k++) {
-							vec3 sample_point = k == 0 ? mix(pivot, mid, 0.5) : (k == 1 ? mid : (k == 2 ? mix(mid, tip, 0.5) : tip));
-							vec3 sample_arm = sample_point - pivot;
-							vec4 contact = vegetation_push(sample_point, shape, half_size, over_root, shared_direction, reach);
-							vec3 candidate = cross(sample_arm, contact.xyz * contact.w) / max(dot(sample_arm, sample_arm), 0.0625);
+							float3 sample_point = k == 0 ? lerp(pivot, mid, 0.5) : (k == 1 ? mid : (k == 2 ? lerp(mid, tip, 0.5) : tip));
+							float3 sample_arm = sample_point - pivot;
+							float4 contact = vegetation_push(sample_point, shape, half_size, over_root, shared_direction, reach);
+							float3 candidate = cross(sample_arm, contact.xyz * contact.w) / max(dot(sample_arm, sample_arm), 0.0625);
 				
 							if (dot(candidate, candidate) > dot(best, best)) best = candidate;
 						}
@@ -429,48 +430,48 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				#endif
 			}
 
-			vec4 vegetation_smooth_triangle_wave(vec4 x) {
-				vec4 t = abs(fract(x + 0.5) * 2.0 - 1.0);
+			float4 vegetation_smooth_triangle_wave(float4 x) {
+				float4 t = abs(frac(x + 0.5) * 2.0 - 1.0);
 				return t * t * (3.0 - 2.0 * t);
 			}
 
-			vec3 get_vertex_animation_offset_at_time(vec3 world_pos, vec3 world_normal, vec4 vertex_color, VegetationChain vertex_chain, float anim_time, float detail_time) {
-				if (!has_vertex_animation()) return vec3(0.0);
+			float3 get_vertex_animation_offset_at_time(float3 world_pos, float3 world_normal, float4 vertex_color, VegetationChain vertex_chain, float anim_time, float detail_time) {
+				if (!has_vertex_animation()) return float3(0.0);
 
 				mat4 world = ]] .. world_matrix_expr .. [[;
 				mat3 world_matrix3 = mat3(world);
 				mat3 inv_world_matrix3 = inverse(world_matrix3);
-				vec3 origin = world[3].xyz;
-				vec3 start_pos = inv_world_matrix3 * (world_pos - origin);
-				vec3 pos = start_pos;
+				float3 origin = world[3].xyz;
+				float3 start_pos = inv_world_matrix3 * (world_pos - origin);
+				float3 pos = start_pos;
 				float speed = vertex_animation.BendSpeed;
-				float instance_phase = fract(sin(dot(origin, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-				vec2 bend_dir = normalize((inv_world_matrix3 * vertex_animation.BendDirection).xz);
+				float instance_phase = frac(sin(dot(origin, float3(12.9898, 78.233, 37.719))) * 43758.5453);
+				float2 bend_dir = normalize((inv_world_matrix3 * vertex_animation.BendDirection).xz);
 				if (vertex_animation.PushBending > 0.0) {
 					VegetationPushers pushers = get_vegetation_pushers();
 					int pusher_count = int(pushers.p[0].x);
 					float plant_bound = (vertex_animation.PushRadius + vertex_animation.BendHeight) * length(world_matrix3[0]);
 					float plant_height = vertex_animation.BendHeight * length(world_matrix3[0]);
-					vec4 push_color = clamp(vertex_color, 0.0, 1.0);
+					float4 push_color = clamp(vertex_color, 0.0, 1.0);
 					float height_fraction = clamp(pos.y / max(vertex_animation.BendHeight, 0.01), 0.0, 1.0);
 					float flex = vertex_animation.DetailBending == 0 ? 0.1 : clamp(0.2 + 0.8 * (1.0 - push_color.b) + 0.25 * push_color.r, 0.0, 1.0);
 					if (vertex_animation.DetailBending == 2) flex = max(flex, height_fraction * height_fraction);
 					bool has_chain = vertex_chain.pivot.w > 0.5;
 					float horizontal_radius = length(world_pos.xz - origin.xz);
-					vec3 pivot = has_chain ? origin + world_matrix3 * vertex_chain.pivot.xyz : vec3(origin.x, mix(origin.y, world_pos.y, smoothstep(0.1, 0.6, horizontal_radius)), origin.z);
-					vec3 chain_mid = has_chain ? origin + world_matrix3 * vertex_chain.mid : mix(pivot, world_pos, 0.5);
-					vec3 chain_tip = has_chain ? origin + world_matrix3 * vertex_chain.tip : world_pos;
-					vec3 target = world_pos;
+					float3 pivot = has_chain ? origin + world_matrix3 * vertex_chain.pivot.xyz : float3(origin.x, lerp(origin.y, world_pos.y, smoothstep(0.1, 0.6, horizontal_radius)), origin.z);
+					float3 chain_mid = has_chain ? origin + world_matrix3 * vertex_chain.mid : lerp(pivot, world_pos, 0.5);
+					float3 chain_tip = has_chain ? origin + world_matrix3 * vertex_chain.tip : world_pos;
+					float3 target = world_pos;
 
 					if (has_chain && vertex_animation.HasRoot > 0.5) {
-						vec3 root_pivot = origin + world_matrix3 * vertex_animation.RootPivot;
-						vec3 root_mid = origin + world_matrix3 * vertex_animation.RootMid;
-						vec3 root_tip = origin + world_matrix3 * vertex_animation.RootTip;
+						float3 root_pivot = origin + world_matrix3 * vertex_animation.RootPivot;
+						float3 root_mid = origin + world_matrix3 * vertex_animation.RootMid;
+						float3 root_tip = origin + world_matrix3 * vertex_animation.RootTip;
 						float root_length = distance(root_pivot, root_tip);
 						float attached = distance(pivot, root_pivot) > 0.05 ? 1.0 - smoothstep(0.1 * root_length, 0.25 * root_length, vegetation_polyline_distance(pivot, root_pivot, root_mid, root_tip)) : 0.0;
 
 						if (attached > 0.0) {
-							vec3 root_rotation = vegetation_polyline_turn(pushers, pusher_count, origin, plant_bound, plant_height, root_pivot, root_mid, root_tip) * (vertex_animation.RootFlex * vertex_animation.PushBending * attached);
+							float3 root_rotation = vegetation_polyline_turn(pushers, pusher_count, origin, plant_bound, plant_height, root_pivot, root_mid, root_tip) * (vertex_animation.RootFlex * vertex_animation.PushBending * attached);
 							target = vegetation_rotate(target, root_pivot, root_rotation);
 							pivot = vegetation_rotate(pivot, root_pivot, root_rotation);
 							chain_mid = vegetation_rotate(chain_mid, root_pivot, root_rotation);
@@ -478,12 +479,12 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 						}
 					}
 
-					vec3 rotation = vegetation_polyline_turn(pushers, pusher_count, origin, plant_bound, plant_height, pivot, chain_mid, chain_tip) * (flex * vertex_animation.PushBending);
+					float3 rotation = vegetation_polyline_turn(pushers, pusher_count, origin, plant_bound, plant_height, pivot, chain_mid, chain_tip) * (flex * vertex_animation.PushBending);
 					pos += inv_world_matrix3 * (vegetation_rotate(target, pivot, rotation) - world_pos);
 				}
 
 				if (vertex_animation.DetailBending != 0) {
-					vec4 color = clamp(vertex_color, 0.0, 1.0);
+					float4 color = clamp(vertex_color, 0.0, 1.0);
 					bool threads = vertex_animation.DetailBending == 3;
 					float edge_atten = threads ? 0.0 : color.r;
 					float branch_atten = threads ? color.r : 1.0 - color.b;
@@ -491,14 +492,14 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 					if (vertex_animation.DetailBending == 2) detail_speed *= pos.y;
 
 					float branch_phase = color.g + instance_phase * 7.0;
-					float vertex_phase = dot(pos, vec3(vertex_animation.DetailPhase + branch_phase));
-					vec2 waves_in = detail_time + vec2(vertex_phase, branch_phase);
-					vec4 waves = vegetation_smooth_triangle_wave(waves_in.xxyy * vec4(1.975, 0.793, 0.375, 0.193)) - 0.5;
+					float vertex_phase = dot(pos, float3(vertex_animation.DetailPhase + branch_phase));
+					float2 waves_in = detail_time + float2(vertex_phase, branch_phase);
+					float4 waves = vegetation_smooth_triangle_wave(waves_in.xxyy * float4(1.975, 0.793, 0.375, 0.193)) - 0.5;
 					float strength = detail_speed * vertex_animation.DetailFrequency;
 					float amplitude = strength < 0.5 ? strength * 2.0 : sqrt(strength * 2.0);
-					vec2 waves_sum = (waves.xz + waves.yw) * amplitude;
-					vec3 object_normal = normalize(transpose(world_matrix3) * world_normal);
-					vec2 facing = object_normal.xz;
+					float2 waves_sum = (waves.xz + waves.yw) * amplitude;
+					float3 object_normal = normalize(transpose(world_matrix3) * world_normal);
+					float2 facing = object_normal.xz;
 					pos.xz += facing * (waves_sum.x + dot(facing, bend_dir) * (amplitude + waves_sum.y) * 0.5) * edge_atten * vertex_animation.DetailLeafAmplitude;
 					pos.y += waves_sum.y * branch_atten * vertex_animation.DetailBranchAmplitude;
 					pos.xz += bend_dir * ((amplitude + waves_sum.y) * 0.5 * branch_atten * vertex_animation.DetailBranchAmplitude);
@@ -506,31 +507,31 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 					if (threads && vertex_chain.pivot.w > 0.5) {
 						float thread_length = max(vertex_chain.pivot.y - vertex_chain.tip.y, 0.2);
 						float along_thread = clamp((vertex_chain.pivot.y - start_pos.y) / thread_length, 0.0, 1.0);
-						float thread_phase = fract(sin(dot(vertex_chain.pivot.xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2832 + instance_phase * 6.2832;
+						float thread_phase = frac(sin(dot(vertex_chain.pivot.xyz, float3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2832 + instance_phase * 6.2832;
 						float swing = detail_time * 3.1416 / sqrt(thread_length) + thread_phase - along_thread * 1.8;
 						float angle = amplitude * vertex_animation.DetailBranchAmplitude;
 						float swing_along = angle * (0.6 + 0.5 * sin(swing) + 0.2 * sin(swing * 2.3 + 1.1));
 						float swing_across = angle * 0.35 * sin(swing * 0.77 + 2.0);
 						float reach = thread_length * (1.0 - color.b);
-						pos.xz += (bend_dir * swing_along + vec2(-bend_dir.y, bend_dir.x) * swing_across) * reach;
+						pos.xz += (bend_dir * swing_along + float2(-bend_dir.y, bend_dir.x) * swing_across) * reach;
 						pos.y += 0.5 * (swing_along * swing_along + swing_across * swing_across) * reach;
 					}
 				}
 
 				if (vertex_animation.MainBending > 0.0) {
-					vec2 bend = bend_dir * vertex_animation.MainBending;
+					float2 bend = bend_dir * vertex_animation.MainBending;
 
-					vec3 mean = vertex_animation.Wind;
-					vec2 local_wind = wind_at_coarse(origin, mean, anim_time).xz / max(length(mean.xz), 1e-3);
-					vec2 world_dir = vertex_animation.BendDirection.xz;
+					float3 mean = vertex_animation.Wind;
+					float2 local_wind = wind_at_coarse(origin, mean, anim_time).xz / max(length(mean.xz), 1e-3);
+					float2 world_dir = vertex_animation.BendDirection.xz;
 					float gust = (dot(local_wind, world_dir) - 1.0) / ]] .. wind_field.GUST .. [[;
-					float turn = dot(local_wind, vec2(-world_dir.y, world_dir.x)) / ]] .. wind_field.GUST .. [[;
+					float turn = dot(local_wind, float2(-world_dir.y, world_dir.x)) / ]] .. wind_field.GUST .. [[;
 					float sway_time = anim_time * 6.2832 * 1.2 / sqrt(max(vertex_animation.BendHeight, 0.5)) + instance_phase * 6.2832;
 					float strength = 0.6 + 0.4 * gust;
 					float along = 0.25 * gust + 0.15 * strength * sin(sway_time);
 					float across = 0.12 * strength * sin(sway_time * 1.13 + 1.3);
 					across += 0.12 * turn;
-					bend += (bend_dir * along + vec2(-bend_dir.y, bend_dir.x) * across) * vertex_animation.MainBending;
+					bend += (bend_dir * along + float2(-bend_dir.y, bend_dir.x) * across) * vertex_animation.MainBending;
 					bend *= 0.015;
 
 					float bend_factor = pos.y / vertex_animation.BendHeight + 1.0;
@@ -539,7 +540,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 					float len = length(pos);
 
 					if (len > 0.0) {
-						vec3 bent = pos;
+						float3 bent = pos;
 						bent.xz += bend * bend_factor;
 						pos = normalize(bent) * len;
 					}
@@ -552,25 +553,25 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				]] .. still .. [[
 			}
 
-			vec3 get_vertex_animation_offset_still(vec3 world_pos, vec3 world_normal, vec4 vertex_color, VegetationChain vertex_chain, float anim_time, float detail_time) {
-				if (!has_vertex_animation()) return vec3(0.0);
+			float3 get_vertex_animation_offset_still(float3 world_pos, float3 world_normal, float4 vertex_color, VegetationChain vertex_chain, float anim_time, float detail_time) {
+				if (!has_vertex_animation()) return float3(0.0);
 
 				float still = get_vertex_animation_still();
 
 				if (still <= 0.0) return get_vertex_animation_offset_at_time(world_pos, world_normal, vertex_color, vertex_chain, anim_time, detail_time);
 
-				vec3 at_rest = get_vertex_animation_offset_at_time(world_pos, world_normal, vertex_color, vertex_chain, 0.0, 0.0);
+				float3 at_rest = get_vertex_animation_offset_at_time(world_pos, world_normal, vertex_color, vertex_chain, 0.0, 0.0);
 
 				if (still >= 1.0) return at_rest;
 
-				return mix(get_vertex_animation_offset_at_time(world_pos, world_normal, vertex_color, vertex_chain, anim_time, detail_time), at_rest, still);
+				return lerp(get_vertex_animation_offset_at_time(world_pos, world_normal, vertex_color, vertex_chain, anim_time, detail_time), at_rest, still);
 			}
 
-			vec3 get_vertex_animation_offset(vec3 world_pos, vec3 world_normal, vec4 vertex_color, VegetationChain vertex_chain) {
+			float3 get_vertex_animation_offset(float3 world_pos, float3 world_normal, float4 vertex_color, VegetationChain vertex_chain) {
 				#ifdef VERTEX_ANIMATION_OFFSET
 				return VERTEX_ANIMATION_OFFSET;
 				#else
-				vec3 offset = get_vertex_animation_offset_still(world_pos, world_normal, vertex_color, vertex_chain, vertex_animation.Time, vertex_animation.DetailTime);
+				float3 offset = get_vertex_animation_offset_still(world_pos, world_normal, vertex_color, vertex_chain, vertex_animation.Time, vertex_animation.DetailTime);
 				#ifdef VERTEX_ANIMATION_RECORD
 				VERTEX_ANIMATION_RECORD = offset;
 				#endif
@@ -578,11 +579,11 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				#endif
 			}
 
-			vec3 get_previous_vertex_animation_offset(vec3 world_pos, vec3 world_normal, vec4 vertex_color, VegetationChain vertex_chain) {
+			float3 get_previous_vertex_animation_offset(float3 world_pos, float3 world_normal, float4 vertex_color, VegetationChain vertex_chain) {
 				#ifdef VERTEX_ANIMATION_PREVIOUS_OFFSET
 				return VERTEX_ANIMATION_PREVIOUS_OFFSET;
 				#else
-				vec3 offset = get_vertex_animation_offset_still(world_pos, world_normal, vertex_color, vertex_chain, vertex_animation.PrevTime, vertex_animation.PrevDetailTime);
+				float3 offset = get_vertex_animation_offset_still(world_pos, world_normal, vertex_color, vertex_chain, vertex_animation.PrevTime, vertex_animation.PrevDetailTime);
 				#ifdef VERTEX_ANIMATION_PREVIOUS_RECORD
 				VERTEX_ANIMATION_PREVIOUS_RECORD = offset;
 				#endif
@@ -596,26 +597,26 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 			]] .. vertex_layout.BuildGlslAccessors("deform_vertex", "DeformVertexData") .. [[
 
 			struct Deformation {
-				vec3 position;
-				vec3 previous_position;
-				vec3 offset;
+				float3 position;
+				float3 previous_position;
+				float3 offset;
 				// how snowy the vertex is (snow_ridge_offset), for its normal to face up with the snow on it
 				float snow;
 			};
 
-			Deformation deform(vec3 local_position, vec3 local_normal, uint vertex_index, mat4 previous_world, bool with_previous) {
+			Deformation deform(float3 local_position, float3 local_normal, uint vertex_index, mat4 previous_world, bool with_previous) {
 				mat4 world = ]] .. world_matrix_expr .. [[;
 				Deformation deformed;
-				deformed.position = (world * vec4(local_position, 1.0)).xyz;
-				deformed.previous_position = with_previous ? (previous_world * vec4(get_previous_local_position(local_position, vertex_index), 1.0)).xyz : deformed.position;
-				vec3 world_normal = vec3(0.0, 1.0, 0.0);
-				vec4 color = vec4(0.0);
-				VegetationChain chain = VegetationChain(vec4(0.0), vec3(0.0), vec3(0.0));
-				uvec2 extras_address = uvec2(uint(vertex_animation.ExtrasLow), uint(vertex_animation.ExtrasHigh));
+				deformed.position = (world * float4(local_position, 1.0)).xyz;
+				deformed.previous_position = with_previous ? (previous_world * float4(get_previous_local_position(local_position, vertex_index), 1.0)).xyz : deformed.position;
+				float3 world_normal = float3(0.0, 1.0, 0.0);
+				float4 color = float4(0.0);
+				VegetationChain chain = VegetationChain(float4(0.0), float3(0.0), float3(0.0));
+				uint2 extras_address = uint2(uint(vertex_animation.ExtrasLow), uint(vertex_animation.ExtrasHigh));
 
-				uvec2 snow_address = uvec2(uint(vertex_animation.SnowLow), uint(vertex_animation.SnowHigh));
+				uint2 snow_address = uint2(uint(vertex_animation.SnowLow), uint(vertex_animation.SnowHigh));
 
-				if ((has_vertex_animation() || snow_address != uvec2(0u)) && extras_address != uvec2(0u)) {
+				if ((has_vertex_animation() || snow_address != uint2(0u)) && extras_address != uint2(0u)) {
 					DeformVertexData extras = DeformVertexData(packUint2x32(extras_address));
 					world_normal = normalize(transpose(inverse(mat3(world))) * local_normal);
 					color = deform_vertex_color(extras, vertex_index);
@@ -623,17 +624,17 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				}
 
 				deformed.offset = get_vertex_animation_offset(deformed.position, world_normal, color, chain);
-				vec3 sag = vec3(0.0);
+				float3 sag = float3(0.0);
 
 				if (vertex_animation.SnowSag > 0.0) {
-					vec2 out_from_middle = deformed.position.xz - world[3].xz;
+					float2 out_from_middle = deformed.position.xz - world[3].xz;
 					float crown = max(vertex_animation.PushRadius * length(world[0].xyz), 0.5);
 					sag.y = -vertex_animation.SnowSag * dot(out_from_middle, out_from_middle) / crown;
 				}
 
 				deformed.offset += sag;
 				// the branch's width from the vertex's distance to its bending chain, the branch's own axis
-				vec4 snow = snow_address == uvec2(0u) || chain.pivot.w <= 0.5 ? vec4(0.0) : snow_ridge_offset(snow_address, deformed.position + deformed.offset, world_normal, vegetation_polyline_distance(local_position, chain.pivot.xyz, chain.mid, chain.tip) * length(world[1].xyz));
+				float4 snow = snow_address == uint2(0u) || chain.pivot.w <= 0.5 ? float4(0.0) : snow_ridge_offset(snow_address, deformed.position + deformed.offset, world_normal, vegetation_polyline_distance(local_position, chain.pivot.xyz, chain.mid, chain.tip) * length(world[1].xyz));
 				deformed.offset += snow.xyz;
 				deformed.snow = snow.w;
 				deformed.position += deformed.offset;

@@ -134,32 +134,32 @@ local function filter_pass(name, vertical)
 			#define NARROW_SIGMA 1.0
 
 			void main() {
-				ivec2 pos = get_screen_pos();
+				int2 pos = get_screen_pos();
 				#if VERTICAL
-				ivec2 size = imageSize(out_caustics);
+				int2 size = imageSize(out_caustics);
 				#else
-				ivec2 size = imageSize(out_narrow);
+				int2 size = imageSize(out_narrow);
 				#endif
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
 				float depth = gbuffer_depth(pos);
-				vec4 narrow = vec4(0.0);
-				vec4 wide = vec4(0.0);
+				float4 narrow = float4(0.0);
+				float4 wide = float4(0.0);
 				float narrow_total = 0.0;
 				float wide_total = 0.0;
 
 				if (depth > 0.0) {
-					vec3 P = get_world_pos((vec2(pos) + 0.5) / vec2(size), depth);
-					vec3 N = gbuffer_normal(pos);
+					float3 P = get_world_pos((float2(pos) + 0.5) / float2(size), depth);
+					float3 N = gbuffer_normal(pos);
 					float plane_tolerance = 0.01 * filter_data.view_scale + 0.005 * distance(P, filter_data.camera_position.xyz);
 					int radius = max(filter_data.radius, 2);
 					float wide_sigma = float(radius) * 0.5;
 
 					for (int i = -radius; i <= radius; i++) {
-						ivec2 q = pos + (VERTICAL != 0 ? ivec2(0, i) : ivec2(i, 0));
+						int2 q = pos + (VERTICAL != 0 ? int2(0, i) : int2(i, 0));
 
-						if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+						if (any((q < int2(0))) || any((q >= size))) continue;
 
 						float w = 1.0;
 
@@ -168,7 +168,7 @@ local function filter_pass(name, vertical)
 
 							if (q_depth <= 0.0) continue;
 
-							vec3 Q = get_world_pos((vec2(q) + 0.5) / vec2(size), q_depth);
+							float3 Q = get_world_pos((float2(q) + 0.5) / float2(size), q_depth);
 							w = edge_plane_weight(N, P, Q, plane_tolerance) * edge_normal_weight(N, gbuffer_normal(q), 8.0);
 						}
 
@@ -176,29 +176,29 @@ local function filter_pass(name, vertical)
 						float w_narrow = w * exp(-0.5 * x / (NARROW_SIGMA * NARROW_SIGMA));
 						float w_wide = w * exp(-0.5 * x / (wide_sigma * wide_sigma));
 						#if VERTICAL
-						vec4 q_narrow = texelFetch(TEXTURE(filter_data.narrow_tex), q, 0);
-						vec4 q_wide = texelFetch(TEXTURE(filter_data.wide_tex), q, 0);
+						float4 q_narrow = texelFetch(TEXTURE(filter_data.narrow_tex), q, 0);
+						float4 q_wide = texelFetch(TEXTURE(filter_data.wide_tex), q, 0);
 						#else
 						uint index = uint(q.y * size.x + q.x) * 4u;
-						vec4 q_narrow = vec4(vec3(caustic_raw[index], caustic_raw[index + 1u], caustic_raw[index + 2u]) / FIXED_POINT, float(caustic_raw[index + 3u]));
-						vec4 q_wide = q_narrow;
+						float4 q_narrow = float4(float3(caustic_raw[index], caustic_raw[index + 1u], caustic_raw[index + 2u]) / FIXED_POINT, float(caustic_raw[index + 3u]));
+						float4 q_wide = q_narrow;
 						#endif
-						narrow += vec4(q_narrow.rgb, q_narrow.a) * w_narrow;
-						wide += vec4(q_wide.rgb, q_wide.a) * w_wide;
+						narrow += float4(q_narrow.rgb, q_narrow.a) * w_narrow;
+						wide += float4(q_wide.rgb, q_wide.a) * w_wide;
 						narrow_total += w_narrow;
 						wide_total += w_wide;
 					}
 				}
 
-				narrow.rgb = narrow_total > 0.0 ? narrow.rgb / narrow_total : vec3(0.0);
-				wide.rgb = wide_total > 0.0 ? wide.rgb / wide_total : vec3(0.0);
+				narrow.rgb = narrow_total > 0.0 ? narrow.rgb / narrow_total : float3(0.0);
+				wide.rgb = wide_total > 0.0 ? wide.rgb / wide_total : float3(0.0);
 				#if VERTICAL
 				uint index = uint(pos.y * size.x + pos.x) * 4u;
 				caustic_raw[index] = 0u;
 				caustic_raw[index + 1u] = 0u;
 				caustic_raw[index + 2u] = 0u;
 				caustic_raw[index + 3u] = 0u;
-				imageStore(out_caustics, pos, vec4(mix(wide.rgb, narrow.rgb, smoothstep(0.25 * filter_data.photons, filter_data.photons, narrow.a)), wide.a));
+				imageStore(out_caustics, pos, float4(lerp(wide.rgb, narrow.rgb, smoothstep(0.25 * filter_data.photons, filter_data.photons, narrow.a)), wide.a));
 				#else
 				imageStore(out_narrow, pos, narrow);
 				imageStore(out_wide, pos, wide);
@@ -266,9 +266,9 @@ return RenderPass.RegisterPass{
 			},
 			CustomDeclarations = light_grid.GetGLSL(BINDING_LIGHT_GRID) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS) .. caustics.GetBufferDeclarationGLSL(BINDING_RAW),
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. "\n" .. optical_rays.GetGLSL() .. ray_materials.GetAlphaTestGLSL() .. surface_lighting.GetGLSL("lighting_data", true) .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data", {function_name = "get_world_pos_at"}) .. caustics.GetGLSL("lighting_data") .. [[
-			bool caustic_land(vec3 P, vec3 Ng, vec3 incoming, vec3 flux) {
+			bool caustic_land(float3 P, float3 Ng, float3 incoming, float3 flux) {
 				caustic_world_add(P, Ng, flux * get_pre_exposure());
-				ivec2 pixel = caustic_screen_pixel(P, Ng);
+				int2 pixel = caustic_screen_pixel(P, Ng);
 
 				if (pixel.x < 0) return false;
 
@@ -279,7 +279,7 @@ return RenderPass.RegisterPass{
 			void main() {
 				uint id = gl_GlobalInvocationID.y * ]] .. PHOTON_ROW .. [[u + gl_GlobalInvocationID.x;
 
-				uvec4 seed = pcg4d(uvec4(id, uint(lighting_data.caustic_frame), 0x2545F491u, 0x9E3779B9u));
+				uint4 seed = pcg4d(uint4(id, uint(lighting_data.caustic_frame), 0x2545F491u, 0x9E3779B9u));
 				caustic_rng = seed.x ^ seed.w;
 				caustic_run(id, lighting_data.caustic_bounces, lighting_data.caustic_dispersion_spread, lighting_data.view_scale);
 			}
@@ -331,9 +331,9 @@ return RenderPass.RegisterPass{
 
 				if (grid.v[slot] == 0u) return;
 
-				vec3 irradiance = vec3(grid.v[slot + 1u], grid.v[slot + 2u], grid.v[slot + 3u]) / (CAUSTIC_WORLD_FIXED_POINT * get_pre_exposure());
+				float3 irradiance = float3(grid.v[slot + 1u], grid.v[slot + 2u], grid.v[slot + 3u]) / (CAUSTIC_WORLD_FIXED_POINT * get_pre_exposure());
 				float frames = min(float(grid.v[slot + 7u]) + 1.0, world_data.history);
-				vec3 smoothed = mix(vec3(uintBitsToFloat(grid.v[slot + 4u]), uintBitsToFloat(grid.v[slot + 5u]), uintBitsToFloat(grid.v[slot + 6u])), irradiance, 1.0 / frames);
+				float3 smoothed = lerp(float3(asfloat(grid.v[slot + 4u]), asfloat(grid.v[slot + 5u]), asfloat(grid.v[slot + 6u])), irradiance, 1.0 / frames);
 
 				if (max(max(smoothed.r, smoothed.g), smoothed.b) < 1e-4) {
 					for (uint i = 0u; i < 8u; i++) grid.v[slot + i] = 0u;
@@ -344,9 +344,9 @@ return RenderPass.RegisterPass{
 				grid.v[slot + 1u] = 0u;
 				grid.v[slot + 2u] = 0u;
 				grid.v[slot + 3u] = 0u;
-				grid.v[slot + 4u] = floatBitsToUint(smoothed.r);
-				grid.v[slot + 5u] = floatBitsToUint(smoothed.g);
-				grid.v[slot + 6u] = floatBitsToUint(smoothed.b);
+				grid.v[slot + 4u] = asuint(smoothed.r);
+				grid.v[slot + 5u] = asuint(smoothed.g);
+				grid.v[slot + 6u] = asuint(smoothed.b);
 				grid.v[slot + 7u] = uint(frames);
 			}
 		]],
@@ -421,42 +421,42 @@ return RenderPass.RegisterPass{
 			},
 			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("accumulate_data") .. post_source.GetPreExposureGLSL("accumulate_data") .. [[
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_caustics);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_caustics);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				vec4 current_sample = texelFetch(TEXTURE(accumulate_data.current_tex), pos, 0);
-				vec3 current = current_sample.rgb;
-				vec2 uv = get_screen_uv(pos, size);
+				float4 current_sample = texelFetch(TEXTURE(accumulate_data.current_tex), pos, 0);
+				float3 current = current_sample.rgb;
+				float2 uv = get_screen_uv(pos, size);
 				float depth = gbuffer_depth(pos);
-				vec3 N = gbuffer_normal(pos);
+				float3 N = gbuffer_normal(pos);
 				float view_depth = 0.0;
 
 				if (depth > 0.0) {
-					vec4 view = accumulate_data.inv_projection * vec4(uv * 2.0 - 1.0, depth, 1.0);
+					float4 view = accumulate_data.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
 					view_depth = -view.z / view.w;
 				}
 
 				float history_length = 0.0;
-				vec3 history = current;
+				float3 history = current;
 
 				if (accumulate_data.history_tex != -1 && accumulate_data.velocity_tex != -1 && depth > 0.0) {
-					vec4 motion = texture(TEXTURE(accumulate_data.velocity_tex), uv);
-					vec2 history_pixel = (uv - motion.xy) * vec2(size) - 0.5;
-					ivec2 base = ivec2(floor(history_pixel));
-					vec2 f = history_pixel - vec2(base);
+					float4 motion = texture(TEXTURE(accumulate_data.velocity_tex), uv);
+					float2 history_pixel = (uv - motion.xy) * float2(size) - 0.5;
+					int2 base = int2(floor(history_pixel));
+					float2 f = history_pixel - float2(base);
 					float depth_tolerance = 0.05 * motion.z + 0.02 * accumulate_data.view_scale;
 					float total = 0.0;
-					vec4 sum = vec4(0.0);
+					float4 sum = float4(0.0);
 
 					for (int tap = 0; tap < 4; tap++) {
-						ivec2 offset = ivec2(tap & 1, tap >> 1);
-						ivec2 texel = base + offset;
+						int2 offset = int2(tap & 1, tap >> 1);
+						int2 texel = base + offset;
 
-						if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, size))) continue;
+						if (any((texel < int2(0))) || any((texel >= size))) continue;
 
-						vec4 geometry = texelFetch(TEXTURE(accumulate_data.history_geometry_tex), texel, 0);
+						float4 geometry = texelFetch(TEXTURE(accumulate_data.history_geometry_tex), texel, 0);
 
 						if (geometry.x <= 0.0 || abs(geometry.x - motion.z) > depth_tolerance) continue;
 
@@ -471,12 +471,12 @@ return RenderPass.RegisterPass{
 					}
 				}
 
-				vec3 mean = vec3(0.0);
-				vec3 mean_squared = vec3(0.0);
+				float3 mean = float3(0.0);
+				float3 mean_squared = float3(0.0);
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						vec3 value = texelFetch(TEXTURE(accumulate_data.current_tex), clamp(pos + ivec2(x, y), ivec2(0), size - 1), 0).rgb;
+						float3 value = texelFetch(TEXTURE(accumulate_data.current_tex), clamp(pos + int2(x, y), int2(0), size - 1), 0).rgb;
 						mean += value;
 						mean_squared += value * value;
 					}
@@ -485,15 +485,15 @@ return RenderPass.RegisterPass{
 				mean /= 9.0;
 				// a few photons are noise, not motion: clamping them to their neighbours keeps the history from ever averaging them
 				float dense = smoothstep(accumulate_data.photons, 4.0 * accumulate_data.photons, current_sample.a);
-				vec3 spread = (1.5 * sqrt(max(mean_squared / 9.0 - mean * mean, vec3(0.0))) + 0.1 * mean + 1e-4) * mix(1e4, 1.0, dense);
-				vec3 clamped = clamp(history, mean - spread, mean + spread);
+				float3 spread = (1.5 * sqrt(max(mean_squared / 9.0 - mean * mean, float3(0.0))) + 0.1 * mean + 1e-4) * lerp(1e4, 1.0, dense);
+				float3 clamped = clamp(history, mean - spread, mean + spread);
 
 				if (clamped != history) history_length = min(history_length, 2.0);
 
-				history_length = min(history_length + 1.0, accumulate_data.max_history * mix(4.0, 1.0, dense));
-				vec3 result = mix(clamped, current, 1.0 / history_length);
-				imageStore(out_caustics, pos, vec4(max(result, vec3(0.0)), history_length));
-				imageStore(out_geometry, pos, vec4(view_depth, oct_encode(N), 0.0));
+				history_length = min(history_length + 1.0, accumulate_data.max_history * lerp(4.0, 1.0, dense));
+				float3 result = lerp(clamped, current, 1.0 / history_length);
+				imageStore(out_caustics, pos, float4(max(result, float3(0.0)), history_length));
+				imageStore(out_geometry, pos, float4(view_depth, oct_encode(N), 0.0));
 			}
 		]],
 		},

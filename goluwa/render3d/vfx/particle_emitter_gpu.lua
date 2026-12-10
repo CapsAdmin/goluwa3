@@ -180,8 +180,8 @@ gpu.base_declarations = glsl_common.GetNoiseGLSL() .. "#define GPU_EMITTER_COUNT
 			float size_high[EMITTER_CURVE_SAMPLES];
 			float emissive_low[EMITTER_CURVE_SAMPLES];
 			float emissive_high[EMITTER_CURVE_SAMPLES];
-			vec4 color_low[EMITTER_CURVE_SAMPLES];
-			vec4 color_high[EMITTER_CURVE_SAMPLES];
+			float4 color_low[EMITTER_CURVE_SAMPLES];
+			float4 color_high[EMITTER_CURVE_SAMPLES];
 		};
 
 		struct EmitterCurves_t { EmitterCurve curves[]; }; typealias EmitterCurves = Ptr<EmitterCurves_t>;
@@ -199,25 +199,25 @@ gpu.base_declarations = glsl_common.GetNoiseGLSL() .. "#define GPU_EMITTER_COUNT
 			return emitters_data.emitters[slot].enabled != 0 && uint(emitters_data.emitters[slot].uid) == p.user.z;
 		}
 
-		vec3 emitter_flow_potential(vec3 q) {
-			return vec3(value_noise3(q), value_noise3(q + 31.4), value_noise3(q + 71.7));
+		float3 emitter_flow_potential(float3 q) {
+			return float3(value_noise3(q), value_noise3(q + 31.4), value_noise3(q + 71.7));
 		}
 
-		vec3 emitter_flow(vec3 position, float scale, float seed) {
-			vec3 q = position * scale + vec3(seed, 0.0, 0.0);
+		float3 emitter_flow(float3 position, float scale, float seed) {
+			float3 q = position * scale + float3(seed, 0.0, 0.0);
 			float e = 0.15;
-			vec3 dx = emitter_flow_potential(q + vec3(e, 0.0, 0.0)) - emitter_flow_potential(q - vec3(e, 0.0, 0.0));
-			vec3 dy = emitter_flow_potential(q + vec3(0.0, e, 0.0)) - emitter_flow_potential(q - vec3(0.0, e, 0.0));
-			vec3 dz = emitter_flow_potential(q + vec3(0.0, 0.0, e)) - emitter_flow_potential(q - vec3(0.0, 0.0, e));
-			return vec3(dy.z - dz.y, dz.x - dx.z, dx.y - dy.x) / (2.0 * e);
+			float3 dx = emitter_flow_potential(q + float3(e, 0.0, 0.0)) - emitter_flow_potential(q - float3(e, 0.0, 0.0));
+			float3 dy = emitter_flow_potential(q + float3(0.0, e, 0.0)) - emitter_flow_potential(q - float3(0.0, e, 0.0));
+			float3 dz = emitter_flow_potential(q + float3(0.0, 0.0, e)) - emitter_flow_potential(q - float3(0.0, 0.0, e));
+			return float3(dy.z - dz.y, dz.x - dx.z, dx.y - dy.x) / (2.0 * e);
 		}
 
-		vec3 emitter_random_a(emitters_t e, uint index, Particle p) {
-			return pcg3d_unorm(uvec3(index, p.user.x, uint(e.seed) + 32452843u));
+		float3 emitter_random_a(emitters_t e, uint index, Particle p) {
+			return pcg3d_unorm(uint3(index, p.user.x, uint(e.seed) + 32452843u));
 		}
 
-		vec3 emitter_random_b(emitters_t e, uint index, Particle p) {
-			return pcg3d_unorm(uvec3(index, p.user.x, uint(e.seed) + 49979687u));
+		float3 emitter_random_b(emitters_t e, uint index, Particle p) {
+			return pcg3d_unorm(uint3(index, p.user.x, uint(e.seed) + 49979687u));
 		}
 
 		float emitter_curve_size(uint slot, float t, float r) {
@@ -225,9 +225,9 @@ gpu.base_declarations = glsl_common.GetNoiseGLSL() .. "#define GPU_EMITTER_COUNT
 			float x = clamp(t, 0.0, 1.0) * float(EMITTER_CURVE_SAMPLES - 1);
 			uint i = min(uint(x), uint(EMITTER_CURVE_SAMPLES - 2));
 			float f = x - float(i);
-			float low = mix(buf.curves[slot].size_low[i], buf.curves[slot].size_low[i + 1u], f);
-			float high = mix(buf.curves[slot].size_high[i], buf.curves[slot].size_high[i + 1u], f);
-			return mix(low, high, r);
+			float low = lerp(buf.curves[slot].size_low[i], buf.curves[slot].size_low[i + 1u], f);
+			float high = lerp(buf.curves[slot].size_high[i], buf.curves[slot].size_high[i + 1u], f);
+			return lerp(low, high, r);
 		}
 
 		float emitter_curve_emissive(uint slot, float t, float r) {
@@ -235,33 +235,33 @@ gpu.base_declarations = glsl_common.GetNoiseGLSL() .. "#define GPU_EMITTER_COUNT
 			float x = clamp(t, 0.0, 1.0) * float(EMITTER_CURVE_SAMPLES - 1);
 			uint i = min(uint(x), uint(EMITTER_CURVE_SAMPLES - 2));
 			float f = x - float(i);
-			float low = mix(buf.curves[slot].emissive_low[i], buf.curves[slot].emissive_low[i + 1u], f);
-			float high = mix(buf.curves[slot].emissive_high[i], buf.curves[slot].emissive_high[i + 1u], f);
-			return mix(low, high, r);
+			float low = lerp(buf.curves[slot].emissive_low[i], buf.curves[slot].emissive_low[i + 1u], f);
+			float high = lerp(buf.curves[slot].emissive_high[i], buf.curves[slot].emissive_high[i + 1u], f);
+			return lerp(low, high, r);
 		}
 
-		vec4 emitter_curve_color(uint slot, float t, float r) {
+		float4 emitter_curve_color(uint slot, float t, float r) {
 			EmitterCurves buf = EmitterCurves(emitters_data.curves);
 			float x = clamp(t, 0.0, 1.0) * float(EMITTER_CURVE_SAMPLES - 1);
 			uint i = min(uint(x), uint(EMITTER_CURVE_SAMPLES - 2));
 			float f = x - float(i);
-			vec4 low = mix(buf.curves[slot].color_low[i], buf.curves[slot].color_low[i + 1u], f);
-			vec4 high = mix(buf.curves[slot].color_high[i], buf.curves[slot].color_high[i + 1u], f);
-			return mix(low, high, r);
+			float4 low = lerp(buf.curves[slot].color_low[i], buf.curves[slot].color_low[i + 1u], f);
+			float4 high = lerp(buf.curves[slot].color_high[i], buf.curves[slot].color_high[i + 1u], f);
+			return lerp(low, high, r);
 		}
 
 		float emitter_size_at(emitters_t e, uint index, Particle p, float f) {
 			return emitter_curve_size(p.user.y, f, emitter_random_a(e, index, p).y);
 		}
 
-		vec4 emitter_color_at(emitters_t e, uint index, Particle p, float f) {
+		float4 emitter_color_at(emitters_t e, uint index, Particle p, float f) {
 			return emitter_curve_color(p.user.y, f, emitter_random_a(e, index, p).z);
 		}
 
-		vec3 get_random_unit_vector(vec2 r) {
+		float3 get_random_unit_vector(float2 r) {
 			float z = r.x * 2.0 - 1.0;
 			float phi = 6.2831853 * r.y;
-			return vec3(sqrt(1.0 - z * z) * vec2(cos(phi), sin(phi)), z);
+			return float3(sqrt(1.0 - z * z) * float2(cos(phi), sin(phi)), z);
 		}
 ]]
 gpu.system = particles.Register{
@@ -517,16 +517,16 @@ gpu.system = particles.Register{
 		}
 
 		emitters_t e = emitters_data.emitters[slot];
-		vec3 r = pcg3d_unorm(uvec3(index, generation, uint(e.seed)));
-		vec3 r2 = pcg3d_unorm(uvec3(index, generation, uint(e.seed) + 7919u));
-		vec3 r3 = pcg3d_unorm(uvec3(index, generation, uint(e.seed) + 104729u));
-		vec3 axis = e.axis;
-		vec3 across = normalize(cross(axis, abs(axis.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-		vec3 along = cross(axis, across);
+		float3 r = pcg3d_unorm(uint3(index, generation, uint(e.seed)));
+		float3 r2 = pcg3d_unorm(uint3(index, generation, uint(e.seed) + 7919u));
+		float3 r3 = pcg3d_unorm(uint3(index, generation, uint(e.seed) + 104729u));
+		float3 axis = e.axis;
+		float3 across = normalize(cross(axis, abs(axis.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+		float3 along = cross(axis, across);
 		float radius = e.shape_size.x * 0.5;
 		float base_angle = 6.2831853 * r.x;
-		vec3 offset = vec3(0.0);
-		vec3 radial = vec3(0.0);
+		float3 offset = float3(0.0);
+		float3 radial = float3(0.0);
 
 		if (e.shape == 1) {
 			radial = get_random_unit_vector(r.xy);
@@ -537,35 +537,35 @@ gpu.system = particles.Register{
 			offset = across * (r.x - 0.5) * e.shape_size.x + axis * (r.y - 0.5) * e.shape_size.y + along * (r.z - 0.5) * e.shape_size.z;
 		}
 
-		float cos_theta = mix(1.0, cos(e.spread), r2.x);
+		float cos_theta = lerp(1.0, cos(e.spread), r2.x);
 		float phi = 6.2831853 * r2.y;
-		vec3 direction = axis * cos_theta + (across * cos(phi) + along * sin(phi)) * sqrt(1.0 - cos_theta * cos_theta);
+		float3 direction = axis * cos_theta + (across * cos(phi) + along * sin(phi)) * sqrt(1.0 - cos_theta * cos_theta);
 
 		if (e.shape == 1) direction = radial;
 
-		vec3 flat_direction = direction - axis * dot(direction, axis);
+		float3 flat_direction = direction - axis * dot(direction, axis);
 
-		if (length(flat_direction) > 1e-4) direction = normalize(mix(direction, flat_direction, e.flatten));
+		if (length(flat_direction) > 1e-4) direction = normalize(lerp(direction, flat_direction, e.flatten));
 
 		// what the rate spawns is spread over the step, or a fast emitter at a low frame rate leaves one slab per frame; bursts happen at once
 		uint local_index = index - uint(e.first);
 		int order = int((local_index + uint(e.count) - uint(e.cursor)) % uint(e.count)) - e.burst_count;
 		float fraction = order < 0 ? 1.0 : (float(order) + r2.z) / float(max(e.spawn_count - e.burst_count, 1));
 		float elapsed = (1.0 - fraction) * particle_data.dt;
-		p.position = e.path != 0 ? mix(e.previous, e.position, fraction) + offset : e.position + offset;
-		p.velocity = direction * mix(e.speed_min, e.speed_max, r3.y) + e.velocity;
-		float gravity = 9.81 * mix(e.gravity_min, e.gravity_max, emitter_random_b(e, index, p).y);
+		p.position = e.path != 0 ? lerp(e.previous, e.position, fraction) + offset : e.position + offset;
+		p.velocity = direction * lerp(e.speed_min, e.speed_max, r3.y) + e.velocity;
+		float gravity = 9.81 * lerp(e.gravity_min, e.gravity_max, emitter_random_b(e, index, p).y);
 		p.position += p.velocity * elapsed;
 		p.position.y -= 0.5 * gravity * elapsed * elapsed;
 		p.velocity.y -= gravity * elapsed;
 		p.age = elapsed;
-		p.life = mix(e.life_min, e.life_max, r3.z);
+		p.life = lerp(e.life_min, e.life_max, r3.z);
 		p.width = emitter_size_at(e, index, p, 0.0);
 		p.user.y = slot;
 		p.user.z = uint(e.uid);
-		p.sprite = e.stretch > 0.0 ? vec4(e.stretch, -float(e.sprite_slot), 0.0, 1.0) : vec4(r.x * 6.2831853, float(e.sprite_slot), 0.0, 1.0);
+		p.sprite = e.stretch > 0.0 ? float4(e.stretch, -float(e.sprite_slot), 0.0, 1.0) : float4(r.x * 6.2831853, float(e.sprite_slot), 0.0, 1.0);
 
-		if (e.flip_random > 0.0 && pcg3d_unorm(uvec3(index, generation, uint(e.seed) + 86028121u)).x < e.flip_random) p.spare |= 2u;
+		if (e.flip_random > 0.0 && pcg3d_unorm(uint3(index, generation, uint(e.seed) + 86028121u)).x < e.flip_random) p.spare |= 2u;
 
 		if (e.orientation == 1) p.spare |= 4u;
 
@@ -582,18 +582,18 @@ gpu.system = particles.Register{
 
 		emitters_t e = emitters_data.emitters[slot];
 		float t = clamp(p.age / p.life, 0.0, 1.0);
-		vec3 random_a = emitter_random_a(e, index, p);
-		vec3 random_b = emitter_random_b(e, index, p);
+		float3 random_a = emitter_random_a(e, index, p);
+		float3 random_b = emitter_random_b(e, index, p);
 		p.width = emitter_curve_size(slot, t, random_a.y) * p.sprite.w;
 
 		if (p.sprite.y > 0.0 && (e.spin_min != 0.0 || e.spin_max != 0.0)) {
-			p.sprite.x += mix(e.spin_min, e.spin_max, random_a.x) * dt;
+			p.sprite.x += lerp(e.spin_min, e.spin_max, random_a.x) * dt;
 		}
 
 		if (e.flipbook_frames > 1) {
 			float frames = float(e.flipbook_sequence_frames);
-			vec3 sequence_random = pcg3d_unorm(uvec3(index, p.user.x, uint(e.seed) + 15485863u));
-			float sequence_first = floor(mix(e.sequence_min, e.sequence_max + 0.999, sequence_random.y)) * frames;
+			float3 sequence_random = pcg3d_unorm(uint3(index, p.user.x, uint(e.seed) + 15485863u));
+			float sequence_first = floor(lerp(e.sequence_min, e.sequence_max + 0.999, sequence_random.y)) * frames;
 
 			if (e.flipbook_fps > 0.0) {
 				float start = e.flipbook_random != 0 ? floor(sequence_random.x * frames) : 0.0;
@@ -606,14 +606,14 @@ gpu.system = particles.Register{
 		if (e.min_speed > 0.0 && p.age > 0.1 && dot(p.velocity, p.velocity) < e.min_speed * e.min_speed) p.age += dt * 4.0;
 
 		if ((p.spare & 1u) != 0u) {
-			p.velocity = vec3(0.0);
+			p.velocity = float3(0.0);
 			return;
 		}
 
-		p.velocity.y -= 9.81 * mix(e.gravity_min, e.gravity_max, random_b.y) * dt;
+		p.velocity.y -= 9.81 * lerp(e.gravity_min, e.gravity_max, random_b.y) * dt;
 
 		if (e.swirl != 0.0) {
-			vec3 around = p.position - e.position;
+			float3 around = p.position - e.position;
 			around -= e.axis * dot(around, e.axis);
 			float around_length = length(around);
 
@@ -623,13 +623,13 @@ gpu.system = particles.Register{
 		if (e.flow > 0.0) p.velocity += emitter_flow(p.position, e.flow_scale, float(e.seed)) * e.flow * dt;
 
 		if (e.fizzle > 0.0 && t > e.fizzle_start) {
-			vec3 q = p.position * 60.0 + vec3(float(e.uid) * 3.1, p.age * 6.0, float(index) * 0.37);
-			vec3 scatter = vec3(value_noise3(q), value_noise3(q + 17.3), value_noise3(q + 41.7)) - 0.5;
+			float3 q = p.position * 60.0 + float3(float(e.uid) * 3.1, p.age * 6.0, float(index) * 0.37);
+			float3 scatter = float3(value_noise3(q), value_noise3(q + 17.3), value_noise3(q + 41.7)) - 0.5;
 			p.velocity += normalize(scatter + 1e-4) * e.fizzle * smoothstep(e.fizzle_start, 1.0, t) * dt;
 		}
 
 		emitter_shader_update(e, index, dt, t, p);
-		p.velocity *= exp(-mix(e.drag_min, e.drag_max, random_b.x) * dt);
+		p.velocity *= exp(-lerp(e.drag_min, e.drag_max, random_b.x) * dt);
 		p.position += p.velocity * dt;
 	]],
 	visibility = [[
@@ -638,10 +638,10 @@ gpu.system = particles.Register{
 		if (!get_particle_emitter(p, slot)) return 0.0;
 
 		emitters_t e = emitters_data.emitters[slot];
-		float seed = fract(sin(p.life * 12345.678) * 43758.5453);
-		float twinkle = 0.5 + 0.5 * sin(p.age * mix(18.0, 60.0, seed) + seed * 6.2831853);
+		float seed = frac(sin(p.life * 12345.678) * 43758.5453);
+		float twinkle = 0.5 + 0.5 * sin(p.age * lerp(18.0, 60.0, seed) + seed * 6.2831853);
 		float t = clamp(p.age / p.life, 0.0, 1.0);
-		return emitter_curve_color(slot, t, emitter_random_a(e, index, p).z).a * mix(1.0, twinkle * twinkle, e.sparkle) * emitter_shader_visibility(e, index, t, p);
+		return emitter_curve_color(slot, t, emitter_random_a(e, index, p).z).a * lerp(1.0, twinkle * twinkle, e.sparkle) * emitter_shader_visibility(e, index, t, p);
 	]],
 	shade = [[
 		uint slot;
@@ -649,12 +649,12 @@ gpu.system = particles.Register{
 		if (!get_particle_emitter(p, slot)) return;
 
 		emitters_t e = emitters_data.emitters[slot];
-		vec3 tint = emitter_curve_color(slot, clamp(p.age / p.life, 0.0, 1.0), emitter_random_a(e, index, p).z).rgb;
-		float luma = dot(tint, vec3(0.2126, 0.7152, 0.0722));
-		float jitter = fract(sin(p.life * 4321.987 + 3.7) * 24634.6345);
-		tint = max(mix(vec3(luma), tint, 1.0 + (jitter - 0.5) * 2.0 * e.saturation_jitter), vec3(0.0));
+		float3 tint = emitter_curve_color(slot, clamp(p.age / p.life, 0.0, 1.0), emitter_random_a(e, index, p).z).rgb;
+		float luma = dot(tint, float3(0.2126, 0.7152, 0.0722));
+		float jitter = frac(sin(p.life * 4321.987 + 3.7) * 24634.6345);
+		tint = max(lerp(float3(luma), tint, 1.0 + (jitter - 0.5) * 2.0 * e.saturation_jitter), float3(0.0));
 		float emissive = emitter_curve_emissive(slot, clamp(p.age / p.life, 0.0, 1.0), emitter_random_b(e, index, p).z);
-		p.radiance = tint * ((e.lit != 0 ? p.light : vec3(0.0)) + emissive * effect_exposure_gain(particle_data.pre_exposure_tex, e.exposure_compensation));
+		p.radiance = tint * ((e.lit != 0 ? p.light : float3(0.0)) + emissive * effect_exposure_gain(particle_data.pre_exposure_tex, e.exposure_compensation));
 		emitter_shader_shade(e, index, clamp(p.age / p.life, 0.0, 1.0), p);
 	]],
 	phase = [[

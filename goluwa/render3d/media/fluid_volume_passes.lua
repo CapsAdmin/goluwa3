@@ -188,7 +188,8 @@ fluid_volume_passes.view = {
 				{"water_distance_tex", "int"},
 				{"lights", "uint64_t"},
 				{"light_count", "int"},
-				{"shadows", scene_lights.BuildShadowsBlockLayout()}, medium_lighting.GetFroxelLightBlockField(),
+				{"shadows", scene_lights.BuildShadowsBlockLayout()},
+				medium_lighting.GetFroxelLightBlockField(),
 				atmosphere.GetBlockLayout(),
 			},
 			Write = function(self, block)
@@ -231,7 +232,7 @@ fluid_volume_passes.view = {
 	CustomDeclarations = [[
 	]] .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. fluid_volume_passes.GetDeclarationGLSL(),
 	Shader = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fluid_data") .. screen_reconstruct.GetViewDepthGLSL("fluid_data") .. post_source.GetPreExposureGLSL("fluid_data") .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("fluid_data") .. atmosphere.GetGLSLDefines("fluid_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. fluid_volumes.GetGLSL() .. [[
-		float get_medium_light_visibility(int i, lights_t light, vec3 world_pos, vec3 L) {
+		float get_medium_light_visibility(int i, lights_t light, float3 world_pos, float3 L) {
 			return 1.0;
 		}
 	]] .. medium_lighting.GetFroxelLightGLSL("fluid_data") .. medium_lighting.GetLocalLightsGLSL(
@@ -241,7 +242,7 @@ fluid_volume_passes.view = {
 				visibility = false,
 				emitters = true,
 				name = "get_fluid_light_scattering",
-				params = "float g, fluid_record fv, vec4 slot_depth, vec4 slot_visibility",
+				params = "float g, fluid_record fv, float4 slot_depth, float4 slot_visibility",
 				attenuation = "fluid_light_slot_transmittance(fv, slot_depth, slot_visibility, i)",
 			}
 		) .. froxel_fog.GetSliceGLSL("fluid_data") .. froxel_fog.GetViewDirGLSL("fluid_data") .. [[
@@ -249,37 +250,37 @@ fluid_volume_passes.view = {
 
 		#define FLUID_STEP_CELLS ]] .. string.format("%.4f", fluid_volume_passes.STEP_CELLS) .. [[
 
-		groupshared vec3 shared_sky_ambient;
+		groupshared float3 shared_sky_ambient;
 
-		vec3 fluid_ambient(vec2 uv, float view_depth) {
-			ivec3 size = textureSize(froxel_gi, 0);
-			ivec3 id = ivec3(ivec2(uv * fluid_data.froxel_size) >> 1, int(froxel_slice_coord(view_depth)));
-			id = clamp(id, ivec3(0), size - 1);
-			vec4 gi = texelFetch(froxel_gi, id, 0);
+		float3 fluid_ambient(float2 uv, float view_depth) {
+			int3 size = textureSize(froxel_gi, 0);
+			int3 id = int3(int2(uv * fluid_data.froxel_size) >> 1, int(froxel_slice_coord(view_depth)));
+			id = clamp(id, int3(0), size - 1);
+			float4 gi = texelFetch(froxel_gi, id, 0);
 			float open_sky = gi.a < 0.0 ? 1.0 : gi.a;
-			vec3 probe = gi.a < 0.0 ? shared_sky_ambient : gi.rgb;
-			return mix(probe, shared_sky_ambient, open_sky) + texelFetch(froxel_gi_emitter, id, 0).rgb;
+			float3 probe = gi.a < 0.0 ? shared_sky_ambient : gi.rgb;
+			return lerp(probe, shared_sky_ambient, open_sky) + texelFetch(froxel_gi_emitter, id, 0).rgb;
 		}
 
 		void main() {
 			if (gl_LocalInvocationIndex == 0u) {
-				shared_sky_ambient = ATMOSPHERE_ENABLED != 0 ? get_ground_fog_sky_ambient(get_atmosphere_camera_origin(fluid_data.camera_position.xyz)) : vec3(0.0);
+				shared_sky_ambient = ATMOSPHERE_ENABLED != 0 ? get_ground_fog_sky_ambient(get_atmosphere_camera_origin(fluid_data.camera_position.xyz)) : float3(0.0);
 			}
 
 			barrier();
 
-			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
-			ivec2 size = imageSize(out_scatter);
+			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 size = imageSize(out_scatter);
 
-			if (any(greaterThanEqual(id, size))) return;
+			if (any((id >= size))) return;
 
-			vec2 uv = (vec2(id) + 0.5) / vec2(size);
-			vec3 view_dir = get_view_dir(uv);
+			float2 uv = (float2(id) + 0.5) / float2(size);
+			float3 view_dir = get_view_dir(uv);
 			float ray_scale = length(view_dir);
-			vec3 ray_dir = normalize(mat3(fluid_data.inv_view) * view_dir);
-			vec3 origin = fluid_data.camera_position.xyz;
-			ivec2 depth_size = textureSize(TEXTURE(fluid_data.depth_tex), 0);
-			float depth = gbuffer_depth(clamp(ivec2(uv * vec2(depth_size)), ivec2(0), depth_size - 1));
+			float3 ray_dir = normalize(mat3(fluid_data.inv_view) * view_dir);
+			float3 origin = fluid_data.camera_position.xyz;
+			int2 depth_size = textureSize(TEXTURE(fluid_data.depth_tex), 0);
+			float depth = gbuffer_depth(clamp(int2(uv * float2(depth_size)), int2(0), depth_size - 1));
 			float hit = depth > 0.0 ? get_view_depth(uv, depth) * ray_scale : 1e30;
 
 			if (fluid_data.water_distance_tex != -1) {
@@ -324,24 +325,24 @@ fluid_volume_passes.view = {
 			}
 
 			if (count == 0) {
-				imageStore(out_scatter, id, vec4(0.0, 0.0, 0.0, -1.0));
-				imageStore(out_transmittance, id, vec4(1.0));
+				imageStore(out_scatter, id, float4(0.0, 0.0, 0.0, -1.0));
+				imageStore(out_transmittance, id, float4(1.0));
 				return;
 			}
 
-			vec3 sun_dir = get_current_primary_sun_direction();
+			float3 sun_dir = get_current_primary_sun_direction();
 			float mu = dot(ray_dir, sun_dir);
-			vec3 sun = vec3(0.0);
+			float3 sun = float3(0.0);
 
 			if (ATMOSPHERE_ENABLED != 0) {
-				vec3 point = get_atmosphere_camera_origin(origin + ray_dir * entries[0]);
+				float3 point = get_atmosphere_camera_origin(origin + ray_dir * entries[0]);
 				sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(point, sun_dir) * get_ground_fog_sun_transmittance(point, sun_dir);
 			}
 
-			uvec3 h = pcg3d(uvec3(id, uint(fluid_data.frame)));
+			uint3 h = pcg3d(uint3(id, uint(fluid_data.frame)));
 			float jitter = pcg_unorm(h.x);
-			vec3 scattered = vec3(0.0);
-			vec3 transmittance = vec3(1.0);
+			float3 scattered = float3(0.0);
+			float3 transmittance = float3(1.0);
 			float depth_sum = 0.0;
 			float weight_sum = 0.0;
 
@@ -352,35 +353,35 @@ fluid_volume_passes.view = {
 				float t1 = exits[k];
 				int steps = clamp(int(ceil((t1 - t0) / (v.cell * FLUID_STEP_CELLS))), 4, FLUID_MAX_STEPS);
 				float dt = (t1 - t0) / float(steps);
-				vec3 local_origin = (v.to_local * vec4(origin, 1.0)).xyz;
-				vec3 local_dir = (v.to_local * vec4(ray_dir, 0.0)).xyz;
-				vec3 ambient = fluid_ambient(uv, 0.5 * (t0 + t1) / ray_scale);
-				vec3 volume_sun = sun * fluid_sun_transmittance(origin + ray_dir * (0.5 * (t0 + t1)), sun_dir, index, -1);
-				vec3 extinction_unit = v.absorption + v.scattering;
+				float3 local_origin = (v.to_local * float4(origin, 1.0)).xyz;
+				float3 local_dir = (v.to_local * float4(ray_dir, 0.0)).xyz;
+				float3 ambient = fluid_ambient(uv, 0.5 * (t0 + t1) / ray_scale);
+				float3 volume_sun = sun * fluid_sun_transmittance(origin + ray_dir * (0.5 * (t0 + t1)), sun_dir, index, -1);
+				float3 extinction_unit = v.absorption + v.scattering;
 
 				for (int s = 0; s < steps; s++) {
 					float t = t0 + (float(s) + jitter) * dt;
-					vec3 local = local_origin + local_dir * t;
-					vec3 uvw = fluid_atlas_uvw(v, local);
-					vec4 f = textureLod(fluid_fields_atlas, uvw, 0.0);
+					float3 local = local_origin + local_dir * t;
+					float3 uvw = fluid_atlas_uvw(v, local);
+					float4 f = textureLod(fluid_fields_atlas, uvw, 0.0);
 					float edge = fluid_edge(v, local);
 					float smoke = f.x * edge;
 					float flame = f.w * edge;
-					vec3 extinction = smoke * extinction_unit + flame * v.flame_absorption;
+					float3 extinction = smoke * extinction_unit + flame * v.flame_absorption;
 
 					if (max(extinction.x, max(extinction.y, extinction.z)) < 1e-5) continue;
 
-					vec4 l = textureLod(fluid_light_atlas, uvw, 0.0);
-					vec4 slot_depth = textureLod(fluid_slot_depth_atlas, uvw, 0.0);
-					vec4 slot_visibility = textureLod(fluid_slot_visibility_atlas, uvw, 0.0);
-					vec3 world = origin + ray_dir * t;
-					vec3 lit = volume_sun * l.z * v.sun_scattering * fluid_sun_phase(v, l, mu) + ambient * fluid_ambient_transmittance(v, l) + get_fluid_light_scattering(ray_dir, world, v.g, v, slot_depth, slot_visibility);
-					vec3 source = smoke * v.scattering * lit + (smoke * v.absorption + flame * v.flame_absorption) * fluid_emission(f.y);
-					vec3 step_transmittance = exp(-extinction * dt);
-					scattered += transmittance * (source - source * step_transmittance) / max(extinction, vec3(1e-6));
-					float before = dot(transmittance, vec3(1.0 / 3.0));
+					float4 l = textureLod(fluid_light_atlas, uvw, 0.0);
+					float4 slot_depth = textureLod(fluid_slot_depth_atlas, uvw, 0.0);
+					float4 slot_visibility = textureLod(fluid_slot_visibility_atlas, uvw, 0.0);
+					float3 world = origin + ray_dir * t;
+					float3 lit = volume_sun * l.z * v.sun_scattering * fluid_sun_phase(v, l, mu) + ambient * fluid_ambient_transmittance(v, l) + get_fluid_light_scattering(ray_dir, world, v.g, v, slot_depth, slot_visibility);
+					float3 source = smoke * v.scattering * lit + (smoke * v.absorption + flame * v.flame_absorption) * fluid_emission(f.y);
+					float3 step_transmittance = exp(-extinction * dt);
+					scattered += transmittance * (source - source * step_transmittance) / max(extinction, float3(1e-6));
+					float before = dot(transmittance, float3(1.0 / 3.0));
 					transmittance *= step_transmittance;
-					float weight = before - dot(transmittance, vec3(1.0 / 3.0));
+					float weight = before - dot(transmittance, float3(1.0 / 3.0));
 					depth_sum += weight * t;
 					weight_sum += weight;
 				}
@@ -389,8 +390,8 @@ fluid_volume_passes.view = {
 			}
 
 			float fluid_depth = weight_sum > 1e-5 ? depth_sum / weight_sum : -1.0;
-			imageStore(out_scatter, id, vec4(min(scattered * get_pre_exposure(), vec3(65000.0)), fluid_depth));
-			imageStore(out_transmittance, id, vec4(transmittance, 1.0));
+			imageStore(out_scatter, id, float4(min(scattered * get_pre_exposure(), float3(65000.0)), fluid_depth));
+			imageStore(out_transmittance, id, float4(transmittance, 1.0));
 		}
 	]],
 }

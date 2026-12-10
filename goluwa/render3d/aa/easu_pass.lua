@@ -44,19 +44,19 @@ return RenderPass.RegisterPass{
 				},
 			},
 			Shader = post_source.GetPreExposureGLSL("easu_data") .. [[
-			static ivec2 input_size;
+			static int2 input_size;
 			static float exposure;
 
-			vec3 load(ivec2 p) {
-				vec3 c = max(texelFetch(TEXTURE(easu_data.source_tex), clamp(p, ivec2(0), input_size - 1), 0).rgb * exposure, vec3(0.0));
+			float3 load(int2 p) {
+				float3 c = max(texelFetch(TEXTURE(easu_data.source_tex), clamp(p, int2(0), input_size - 1), 0).rgb * exposure, float3(0.0));
 				return c / (max(c.r, max(c.g, c.b)) + 1.0);
 			}
 
-			float luma(vec3 c) {
+			float luma(float3 c) {
 				return c.b * 0.5 + (c.r * 0.5 + c.g);
 			}
 
-			void accumulate_direction(inout vec2 dir, inout float len, float w, float a, float b, float c, float d, float e) {
+			void accumulate_direction(inout float2 dir, inout float len, float w, float a, float b, float c, float d, float e) {
 				float dc = d - c;
 				float cb = c - b;
 				float length_x = clamp(abs(d - b) / max(max(abs(dc), abs(cb)), 1e-8), 0.0, 1.0);
@@ -69,8 +69,8 @@ return RenderPass.RegisterPass{
 				len += length_y * length_y * w;
 			}
 
-			void tap(inout vec3 color, inout float weight, vec2 offset, vec2 dir, vec2 len, float lobe, float clip, vec3 c) {
-				vec2 v = vec2(offset.x * dir.x + offset.y * dir.y, offset.x * -dir.y + offset.y * dir.x) * len;
+			void tap(inout float3 color, inout float weight, float2 offset, float2 dir, float2 len, float lobe, float clip, float3 c) {
+				float2 v = float2(offset.x * dir.x + offset.y * dir.y, offset.x * -dir.y + offset.y * dir.x) * len;
 				float d2 = min(dot(v, v), clip);
 				float wb = 2.0 / 5.0 * d2 - 1.0;
 				float wa = lobe * d2 - 1.0;
@@ -86,26 +86,26 @@ return RenderPass.RegisterPass{
 				if (!pass_init()) return;
 				input_size = textureSize(TEXTURE(easu_data.source_tex), 0);
 				exposure = easu_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
-				ivec2 pixel = pass_pixel;
-				vec2 pp = (vec2(pixel) + 0.5) * vec2(input_size) / easu_data.output_size - 0.5;
-				vec2 fp = floor(pp);
+				int2 pixel = pass_pixel;
+				float2 pp = (float2(pixel) + 0.5) * float2(input_size) / easu_data.output_size - 0.5;
+				float2 fp = floor(pp);
 				pp -= fp;
-				ivec2 o = ivec2(fp);
-				vec3 b = load(o + ivec2(0, -1));
-				vec3 c = load(o + ivec2(1, -1));
-				vec3 e = load(o + ivec2(-1, 0));
-				vec3 f = load(o);
-				vec3 g = load(o + ivec2(1, 0));
-				vec3 h = load(o + ivec2(2, 0));
-				vec3 i = load(o + ivec2(-1, 1));
-				vec3 j = load(o + ivec2(0, 1));
-				vec3 k = load(o + ivec2(1, 1));
-				vec3 l = load(o + ivec2(2, 1));
-				vec3 n = load(o + ivec2(0, 2));
-				vec3 oo = load(o + ivec2(1, 2));
+				int2 o = int2(fp);
+				float3 b = load(o + int2(0, -1));
+				float3 c = load(o + int2(1, -1));
+				float3 e = load(o + int2(-1, 0));
+				float3 f = load(o);
+				float3 g = load(o + int2(1, 0));
+				float3 h = load(o + int2(2, 0));
+				float3 i = load(o + int2(-1, 1));
+				float3 j = load(o + int2(0, 1));
+				float3 k = load(o + int2(1, 1));
+				float3 l = load(o + int2(2, 1));
+				float3 n = load(o + int2(0, 2));
+				float3 oo = load(o + int2(1, 2));
 				float bl = luma(b), cl = luma(c), el = luma(e), fl = luma(f), gl = luma(g), hl = luma(h);
 				float il = luma(i), jl = luma(j), kl = luma(k), ll = luma(l), nl = luma(n), ol = luma(oo);
-				vec2 dir = vec2(0.0);
+				float2 dir = float2(0.0);
 				float len = 0.0;
 				accumulate_direction(dir, len, (1.0 - pp.x) * (1.0 - pp.y), bl, el, fl, gl, jl);
 				accumulate_direction(dir, len, pp.x * (1.0 - pp.y), cl, fl, gl, hl, kl);
@@ -113,34 +113,34 @@ return RenderPass.RegisterPass{
 				accumulate_direction(dir, len, pp.x * pp.y, gl, jl, kl, ll, ol);
 				float dir_r = dot(dir, dir);
 				bool zero = dir_r < 1.0 / 32768.0;
-				dir_r = zero ? 1.0 : inversesqrt(dir_r);
+				dir_r = zero ? 1.0 : rsqrt(dir_r);
 				dir.x = zero ? 1.0 : dir.x;
 				dir *= dir_r;
 				len = len * 0.5;
 				len *= len;
 				float stretch = dot(dir, dir) / max(abs(dir.x), abs(dir.y));
-				vec2 len2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);
+				float2 len2 = float2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);
 				float lobe = 0.5 + ((1.0 / 4.0 - 0.04) - 0.5) * len;
 				float clip = 1.0 / lobe;
-				vec3 min4 = min(min(f, g), min(j, k));
-				vec3 max4 = max(max(f, g), max(j, k));
-				vec3 color = vec3(0.0);
+				float3 min4 = min(min(f, g), min(j, k));
+				float3 max4 = max(max(f, g), max(j, k));
+				float3 color = float3(0.0);
 				float weight = 0.0;
-				tap(color, weight, vec2(0.0, -1.0) - pp, dir, len2, lobe, clip, b);
-				tap(color, weight, vec2(1.0, -1.0) - pp, dir, len2, lobe, clip, c);
-				tap(color, weight, vec2(-1.0, 1.0) - pp, dir, len2, lobe, clip, i);
-				tap(color, weight, vec2(0.0, 1.0) - pp, dir, len2, lobe, clip, j);
-				tap(color, weight, vec2(0.0, 0.0) - pp, dir, len2, lobe, clip, f);
-				tap(color, weight, vec2(-1.0, 0.0) - pp, dir, len2, lobe, clip, e);
-				tap(color, weight, vec2(1.0, 1.0) - pp, dir, len2, lobe, clip, k);
-				tap(color, weight, vec2(2.0, 1.0) - pp, dir, len2, lobe, clip, l);
-				tap(color, weight, vec2(2.0, 0.0) - pp, dir, len2, lobe, clip, h);
-				tap(color, weight, vec2(1.0, 0.0) - pp, dir, len2, lobe, clip, g);
-				tap(color, weight, vec2(1.0, 2.0) - pp, dir, len2, lobe, clip, oo);
-				tap(color, weight, vec2(0.0, 2.0) - pp, dir, len2, lobe, clip, n);
-				vec3 result = min(max4, max(min4, color / weight));
-				float alpha = texelFetch(TEXTURE(easu_data.source_tex), clamp(o + ivec2(round(pp)), ivec2(0), input_size - 1), 0).a;
-				set_color(vec4(result / max(1.0 - max(result.r, max(result.g, result.b)), 1e-6) / exposure, alpha));
+				tap(color, weight, float2(0.0, -1.0) - pp, dir, len2, lobe, clip, b);
+				tap(color, weight, float2(1.0, -1.0) - pp, dir, len2, lobe, clip, c);
+				tap(color, weight, float2(-1.0, 1.0) - pp, dir, len2, lobe, clip, i);
+				tap(color, weight, float2(0.0, 1.0) - pp, dir, len2, lobe, clip, j);
+				tap(color, weight, float2(0.0, 0.0) - pp, dir, len2, lobe, clip, f);
+				tap(color, weight, float2(-1.0, 0.0) - pp, dir, len2, lobe, clip, e);
+				tap(color, weight, float2(1.0, 1.0) - pp, dir, len2, lobe, clip, k);
+				tap(color, weight, float2(2.0, 1.0) - pp, dir, len2, lobe, clip, l);
+				tap(color, weight, float2(2.0, 0.0) - pp, dir, len2, lobe, clip, h);
+				tap(color, weight, float2(1.0, 0.0) - pp, dir, len2, lobe, clip, g);
+				tap(color, weight, float2(1.0, 2.0) - pp, dir, len2, lobe, clip, oo);
+				tap(color, weight, float2(0.0, 2.0) - pp, dir, len2, lobe, clip, n);
+				float3 result = min(max4, max(min4, color / weight));
+				float alpha = texelFetch(TEXTURE(easu_data.source_tex), clamp(o + int2(round(pp)), int2(0), input_size - 1), 0).a;
+				set_color(float4(result / max(1.0 - max(result.r, max(result.g, result.b)), 1e-6) / exposure, alpha));
 			}
 		]],
 		},

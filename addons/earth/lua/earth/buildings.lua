@@ -33,14 +33,14 @@ local PHOTO_METERS = 1.7
 local FACADE = {
 	Size = 256,
 	Header = [=[
-float facade_window(vec2 uv) {
-	vec2 d = abs(uv - vec2(0.5, 0.55)) - vec2(0.24, 0.24);
+float facade_window(float2 uv) {
+	float2 d = abs(uv - float2(0.5, 0.55)) - float2(0.24, 0.24);
 	return max(d.x, d.y);
 }
 ]=],
 	Height = [=[
-float layer_height(vec2 uv) {
-	uv = fract(uv);
+float layer_height(float2 uv) {
+	uv = frac(uv);
 	float window = facade_window(uv);
 	float frame = smoothstep(0.0, 0.004, -window) * (1.0 - smoothstep(-0.03, -0.026, window));
 	float glass = smoothstep(0.03, 0.026, -window);
@@ -49,16 +49,16 @@ float layer_height(vec2 uv) {
 }
 ]=],
 	Albedo = [=[
-	vec2 f = fract(uv);
+	float2 f = frac(uv);
 	float window = facade_window(f);
 	float glass = smoothstep(0.0, -0.004, window + 0.03);
 	float frame = smoothstep(0.0, -0.004, window) * (1.0 - glass);
 	float band = 1.0 - smoothstep(0.02, 0.03, f.y);
 	float dirt = tile_fbm(uv, 6.0, 4, 0.5) * 0.12 + smoothstep(0.3, 0.0, f.y) * 0.06;
-	vec3 plaster = vec3(1.0 - dirt - band * 0.15);
-	vec3 col = mix(plaster, vec3(0.75), frame);
-	col = mix(col, vec3(0.06, 0.07, 0.08) + 0.05 * f.y, glass);
-	return vec4(col, 1.0);
+	float3 plaster = float3(1.0 - dirt - band * 0.15);
+	float3 col = lerp(plaster, float3(0.75), frame);
+	col = lerp(col, float3(0.06, 0.07, 0.08) + 0.05 * f.y, glass);
+	return float4(col, 1.0);
 ]=],
 	Depth = 0.6,
 }

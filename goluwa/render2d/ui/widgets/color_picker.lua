@@ -95,10 +95,10 @@ local function shade_sv_texture(texture, hue)
 	local hue_color = Color.FromHSV(hue, 1, 1)
 	texture:Shade(
 		[[
-			vec3 hue_color = vec3(]] .. hue_color.r .. ", " .. hue_color.g .. ", " .. hue_color.b .. [[);
-			vec3 saturated = mix(vec3(1.0), hue_color, clamp(uv.x, 0.0, 1.0));
+			float3 hue_color = float3(]] .. hue_color.r .. ", " .. hue_color.g .. ", " .. hue_color.b .. [[);
+			float3 saturated = lerp(float3(1.0), hue_color, clamp(uv.x, 0.0, 1.0));
 			float value = clamp(uv.y, 0.0, 1.0);
-			return vec4(saturated * value, 1.0);
+			return float4(saturated * value, 1.0);
 		]]
 	)
 end
@@ -106,11 +106,11 @@ end
 local function shade_hue_texture(texture)
 	texture:Shade([[
 			float hue = clamp(1.0 - uv.y, 0.0, 1.0);
-			vec3 c = vec3(-hue + 1, 1.0, 1.0);
-			vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
-			vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
-			vec3 rgb = c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
-			return vec4(rgb, 1.0);
+			float3 c = float3(-hue + 1, 1.0, 1.0);
+			float4 K = float4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+			float3 p = abs(frac(c.xxx + K.xyz) * 6.0 - K.www);
+			float3 rgb = c.z * lerp(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+			return float4(rgb, 1.0);
 		]])
 end
 
@@ -118,9 +118,9 @@ local function shade_alpha_texture(texture)
 	texture:Shade([[
 			float alpha = clamp(1.0 - uv.y, 0.0, 1.0);
 			float checker = mod(floor(uv.x * 8.0) + floor(uv.y * 32.0), 2.0);
-			vec3 checker_color = mix(vec3(1.0), vec3(0.82), checker);
-			vec3 rgb = mix(checker_color, vec3(1.0), -alpha+1);
-			return vec4(rgb, 1.0);
+			float3 checker_color = lerp(float3(1.0), float3(0.82), checker);
+			float3 rgb = lerp(checker_color, float3(1.0), -alpha+1);
+			return float4(rgb, 1.0);
 		]])
 end
 

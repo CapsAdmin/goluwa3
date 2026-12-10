@@ -259,7 +259,7 @@ T.Test("Graphics render3d grade tone curves blend through their shapes", functio
 end)
 
 local INPUTS = [[
-	vec3 inputs[5] = vec3[5](vec3(0.5), vec3(1.0, 0.0, 0.0), SRGBToLinear(vec3(0.25)), vec3(0.2), vec3(2.0, 0.5, 0.5));
+	float3 inputs[5] = float3[5](float3(0.5), float3(1.0, 0.0, 0.0), SRGBToLinear(float3(0.25)), float3(0.2), float3(2.0, 0.5, 0.5));
 ]]
 local inputs = {
 	{0.5, 0.5, 0.5},
@@ -299,8 +299,8 @@ local grade_pass = {
 			int x = int(gl_GlobalInvocationID.x);
 			]] .. INPUTS .. [[
 
-			if (x < 4) imageStore(out_graded, ivec2(x, 0), vec4(grade_display(inputs[x]), 1.0));
-			if (x == 4) imageStore(out_graded, ivec2(x, 0), vec4(grade_display_hdr(inputs[x]), 1.0));
+			if (x < 4) imageStore(out_graded, int2(x, 0), float4(grade_display(inputs[x]), 1.0));
+			if (x == 4) imageStore(out_graded, int2(x, 0), float4(grade_display_hdr(inputs[x]), 1.0));
 		}
 	]],
 }
@@ -405,8 +405,8 @@ histogram_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("
 	void main() {
 		int x = int(gl_GlobalInvocationID.x);
 
-		if (x == 0) imageStore(out_graded, ivec2(x, 0), vec4(grade_display(vec3(0.5, 0.2, 1.0)), 1.0));
-		if (x == 4) imageStore(out_graded, ivec2(x, 0), vec4(grade_display_hdr(vec3(2.0, 0.5, 0.0)), 1.0));
+		if (x == 0) imageStore(out_graded, int2(x, 0), float4(grade_display(float3(0.5, 0.2, 1.0)), 1.0));
+		if (x == 4) imageStore(out_graded, int2(x, 0), float4(grade_display_hdr(float3(2.0, 0.5, 0.0)), 1.0));
 	}
 ]]
 
@@ -540,8 +540,8 @@ lut_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_
 		int x = int(gl_GlobalInvocationID.x);
 		]] .. INPUTS .. [[
 
-		if (x < 4) imageStore(out_graded, ivec2(x, 0), vec4(grade_display(inputs[x]), 1.0));
-		if (x == 4) imageStore(out_graded, ivec2(x, 0), vec4(grade_display_hdr(inputs[x]), 1.0));
+		if (x < 4) imageStore(out_graded, int2(x, 0), float4(grade_display(inputs[x]), 1.0));
+		if (x == 4) imageStore(out_graded, int2(x, 0), float4(grade_display_hdr(inputs[x]), 1.0));
 	}
 ]]
 
@@ -882,7 +882,7 @@ local encoder_pass = log_test_pass(
 	15,
 	1,
 	[[
-	if (x < 15) imageStore(out_graded, ivec2(x, 0), vec4(log_encode(inputs[x % 5], 5 + x / 5), 1.0));
+	if (x < 15) imageStore(out_graded, int2(x, 0), float4(log_encode(inputs[x % 5], 5 + x / 5), 1.0));
 ]]
 )
 
@@ -893,8 +893,8 @@ local function log_mode_pass(kind)
 		2,
 		string.format(
 			[[
-		if (x < 5 && y == 0) imageStore(out_graded, ivec2(x, 0), vec4(grade_display_log(clamp(log_encode(inputs[x], %d), 0.0, 1.0), clamp(tonemap(inputs[x], 4), 0.0, 1.0)), 1.0));
-		if (x < 5 && y == 1) imageStore(out_graded, ivec2(x, 1), vec4(grade_display(clamp(tonemap(inputs[x], 4), 0.0, 1.0)), 1.0));
+		if (x < 5 && y == 0) imageStore(out_graded, int2(x, 0), float4(grade_display_log(clamp(log_encode(inputs[x], %d), 0.0, 1.0), clamp(tonemap(inputs[x], 4), 0.0, 1.0)), 1.0));
+		if (x < 5 && y == 1) imageStore(out_graded, int2(x, 1), float4(grade_display(clamp(tonemap(inputs[x], 4), 0.0, 1.0)), 1.0));
 	]],
 			kind
 		)
@@ -1170,16 +1170,16 @@ tetra_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grad
 			local colors = {}
 
 			for i, c in ipairs(TETRA_COLORS) do
-				colors[i] = string.format("vec3(%.9f, %.9f, %.9f)", c[1], c[2], c[3])
+				colors[i] = string.format("float3(%.9f, %.9f, %.9f)", c[1], c[2], c[3])
 			end
 
 			return string.format(
 				[[
 	void main() {
 		int x = int(gl_GlobalInvocationID.x);
-		vec3 colors[%d] = vec3[%d](%s);
+		float3 colors[%d] = float3[%d](%s);
 
-		if (x < %d) imageStore(out_graded, ivec2(x, 0), vec4(grade_display(SRGBToLinear(colors[x])), 1.0));
+		if (x < %d) imageStore(out_graded, int2(x, 0), float4(grade_display(SRGBToLinear(colors[x])), 1.0));
 	}
 ]],
 				#TETRA_COLORS,

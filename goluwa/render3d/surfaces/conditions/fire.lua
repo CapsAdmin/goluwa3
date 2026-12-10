@@ -81,7 +81,7 @@ return {
 			int reaches = sim_random() < heat ? 2 : 1;
 
 			for (int k = 0; k < reaches; k++) {
-				vec3 t = sim_random_tangent(c, vec3(sim_wind.x * ]] .. f(WIND_BIAS) .. [[, up, sim_wind.z * ]] .. f(WIND_BIAS) .. [[));
+				float3 t = sim_random_tangent(c, float3(sim_wind.x * ]] .. f(WIND_BIAS) .. [[, up, sim_wind.z * ]] .. f(WIND_BIAS) .. [[));
 				int neighbor = sim_reach(c, t);
 
 				if (neighbor >= 0) send_ignite(neighbor, heat * ]] .. f(SPREAD) .. [[ * (1.0 + max(t.y, 0.0)));
@@ -99,7 +99,7 @@ return {
 	-- flame, smoke and embers
 	site = [[
 		float flame = smoothstep(0.15, 0.55, c.heat) * smoothstep(0.0, 0.06, c.fuel);
-		return vec4(flame, c.heat * (1.0 - flame * 0.4), flame * 0.8 + c.heat * 0.05, 0.0);
+		return float4(flame, c.heat * (1.0 - flame * 0.4), flame * 0.8 + c.heat * 0.05, 0.0);
 	]],
 	light = {
 		color = Color(1, 0.5, 0.18, 1),
@@ -117,22 +117,22 @@ return {
 		Value = 0,
 		glsl = [[
 			float rise = time * 2.0;
-			vec2 base_uv = vec2(uv.x * 0.3 + seed * 5.31, uv.y * 0.4);
-			float warp = sheet_noise(base_uv * 0.7 + vec2(seed * 2.7, -rise * 0.12)).r - 0.5;
-			float coarse = sheet_noise(base_uv + vec2(warp * 0.15, -rise * 0.3)).r;
-			float fine = sheet_noise(base_uv * 2.1 + vec2(warp * 0.3, -rise * 0.6)).g;
+			float2 base_uv = float2(uv.x * 0.3 + seed * 5.31, uv.y * 0.4);
+			float warp = sheet_noise(base_uv * 0.7 + float2(seed * 2.7, -rise * 0.12)).r - 0.5;
+			float coarse = sheet_noise(base_uv + float2(warp * 0.15, -rise * 0.3)).r;
+			float fine = sheet_noise(base_uv * 2.1 + float2(warp * 0.3, -rise * 0.6)).g;
 			float n = clamp(coarse * 0.6 + fine * 0.5 - 0.05, 0.0, 1.0);
-			float flicker = sheet_noise(vec2(seed * 9.1, time * 0.45)).r;
-			float tall = mix(0.55, 1.0, value) * mix(0.75, 1.15, flicker);
+			float flicker = sheet_noise(float2(seed * 9.1, time * 0.45)).r;
+			float tall = lerp(0.55, 1.0, value) * lerp(0.75, 1.15, flicker);
 			float y = max(uv.y - 0.1, 0.0) / (0.75 * tall);
 			float x = (uv.x * 1.3 + warp * 0.9 * y) / max(1.0 - y * 0.65, 0.1);
 			float envelope = clamp(1.0 - y, 0.0, 1.0) * clamp(1.0 - x * x, 0.0, 1.0);
-			float flame = envelope * mix(0.5, 1.7, n * n);
+			float flame = envelope * lerp(0.5, 1.7, n * n);
 			float density = smoothstep(0.18, 0.5, flame) * smoothstep(0.02, 0.1 + fine * 0.3, uv.y);
 			float core = smoothstep(0.45, 1.0, flame);
-			float kelvin = mix(1150.0, 2300.0, core);
-			float luminance = mix(900.0, 15000.0, core * core) * density;
-			return vec4(effect_blackbody(kelvin) * luminance * value, density);
+			float kelvin = lerp(1150.0, 2300.0, core);
+			float luminance = lerp(900.0, 15000.0, core * core) * density;
+			return float4(effect_blackbody(kelvin) * luminance * value, density);
 		]],
 	},
 	particles = {
@@ -183,31 +183,31 @@ return {
 		]],
 		surface = string.format(
 			[[
-			vec3 CHARCOAL_COLOR = medium_body_reflectance(vec3(%.5f, %.5f, %.5f), vec3(%.5f, %.5f, %.5f), %.4f);
-			vec3 ASH_COLOR = medium_body_reflectance(vec3(%.5f, %.5f, %.5f), vec3(%.5f, %.5f, %.5f), %.4f);
+			float3 CHARCOAL_COLOR = medium_body_reflectance(float3(%.5f, %.5f, %.5f), float3(%.5f, %.5f, %.5f), %.4f);
+			float3 ASH_COLOR = medium_body_reflectance(float3(%.5f, %.5f, %.5f), float3(%.5f, %.5f, %.5f), %.4f);
 
 			if (e.heat > 0.0 || e.burnt > 0.0) {
-				vec4 broad = effect_noise(e.P, e.N, 0.31);
-				vec4 cracks = effect_noise(e.P, e.N, 1.9);
+				float4 broad = effect_noise(e.P, e.N, 0.31);
+				float4 cracks = effect_noise(e.P, e.N, 1.9);
 				float burnt = e.burnt * 1.2;
-				float threshold = mix(0.12, 0.85, broad.r);
+				float threshold = lerp(0.12, 0.85, broad.r);
 				float charred = smoothstep(threshold - 0.07, threshold + 0.07, burnt);
 				float scorch = smoothstep(threshold - 0.5, threshold - 0.02, burnt) * (1.0 - charred);
 				float crack = 1.0 - smoothstep(0.02, 0.16, cracks.b);
 				float cold = 1.0 - smoothstep(0.0, 0.2, e.heat);
 				float ash = smoothstep(0.7, 1.0, e.burnt) * cold * smoothstep(0.35, 0.8, cracks.a);
-				vec3 charcoal = CHARCOAL_COLOR * mix(0.55, 1.5, cracks.a);
-				s.albedo = mix(s.albedo, s.albedo * vec3(0.42, 0.3, 0.2), scorch * 0.85);
-				s.albedo = mix(s.albedo, mix(charcoal, ASH_COLOR, ash * 0.75), charred);
-				s.roughness_alpha = mix(s.roughness_alpha, 0.8, charred);
+				float3 charcoal = CHARCOAL_COLOR * lerp(0.55, 1.5, cracks.a);
+				s.albedo = lerp(s.albedo, s.albedo * float3(0.42, 0.3, 0.2), scorch * 0.85);
+				s.albedo = lerp(s.albedo, lerp(charcoal, ASH_COLOR, ash * 0.75), charred);
+				s.roughness_alpha = lerp(s.roughness_alpha, 0.8, charred);
 				s.metallic *= 1.0 - charred;
-				vec3 crack_tilt = (vec3(cracks.a, fract(cracks.a * 7.31), fract(cracks.a * 13.7)) - 0.5) * 0.5;
+				float3 crack_tilt = (float3(cracks.a, frac(cracks.a * 7.31), frac(cracks.a * 13.7)) - 0.5) * 0.5;
 				s.N = normalize(s.N + (crack_tilt - s.geometric_N * dot(crack_tilt, s.geometric_N)) * charred * (1.0 - crack));
-				float pulse = effect_noise(e.P + vec3(0.0, -BLOCK.effect_time * 0.25, 0.0), e.N, 0.8).g;
-				float glow = smoothstep(0.0, 0.7, e.heat) * mix(0.35, 1.0, pulse);
+				float pulse = effect_noise(e.P + float3(0.0, -BLOCK.effect_time * 0.25, 0.0), e.N, 0.8).g;
+				float glow = smoothstep(0.0, 0.7, e.heat) * lerp(0.35, 1.0, pulse);
 				float front = (1.0 - smoothstep(0.0, 0.12, abs(burnt - threshold))) * smoothstep(0.1, 0.4, e.heat);
 				float embers = crack * charred * glow;
-				float kelvin = mix(850.0, 1350.0, clamp(e.heat * pulse * 1.3, 0.0, 1.0));
+				float kelvin = lerp(850.0, 1350.0, clamp(e.heat * pulse * 1.3, 0.0, 1.0));
 				s.emissive += effect_blackbody(kelvin) * (embers * 2.5 + front * 5.0) * e.heat;
 				consumed = max(consumed, charred * smoothstep(0.55, 0.95, e.burnt));
 			}

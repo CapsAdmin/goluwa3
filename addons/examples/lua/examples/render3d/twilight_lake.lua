@@ -33,46 +33,46 @@ local SUN_ELEVATION = tonumber(os.getenv("TWILIGHT_SUN_ELEVATION") or 4)
 local SUN_AZIMUTH = tonumber(os.getenv("TWILIGHT_SUN_AZIMUTH") or 145)
 local HEIGHT_GLSL = (
 	[=[
-static const vec2 LAKE = vec2(%f, %f);
-static const vec2 LAKE_RADII = vec2(%f, %f);
-static const vec2 CAMP = vec2(%f, %f);
+static const float2 LAKE = float2(%f, %f);
+static const float2 LAKE_RADII = float2(%f, %f);
+static const float2 CAMP = float2(%f, %f);
 static const float CAMP_HEIGHT = %f;
-static const vec2 HILLS_WEST = vec2(%f, %f);
-static const vec2 HILLS_EAST = vec2(%f, %f);
+static const float2 HILLS_WEST = float2(%f, %f);
+static const float2 HILLS_EAST = float2(%f, %f);
 
-float lake_distance(vec2 p) {
+float lake_distance(float2 p) {
 	return length((p - LAKE) / LAKE_RADII);
 }
 
-float land_height(vec2 p) {
+float land_height(float2 p) {
 	float d = lake_distance(p);
 	float rolling = 2.5 * sin(p.x * 0.011 + 0.7) * cos(p.y * 0.013) + 1.5 * sin(p.x * 0.027 + p.y * 0.019 + 1.3);
 	float h = 2.0 + 4.0 * smoothstep(0.9, 1.6, d) + rolling * smoothstep(0.95, 1.8, d);
-	vec2 w = (p - HILLS_WEST) / vec2(380.0, 300.0);
-	vec2 e = (p - HILLS_EAST) / vec2(320.0, 260.0);
+	float2 w = (p - HILLS_WEST) / float2(380.0, 300.0);
+	float2 e = (p - HILLS_EAST) / float2(320.0, 260.0);
 	h += (52.0 * exp(-dot(w, w)) + 28.0 * exp(-dot(e, e))) * smoothstep(1.0, 1.7, d);
 	return h + 16.0 * smoothstep(1.2, 2.8, d);
 }
 
-float mountain_height(vec2 p, float bake_step) {
+float mountain_height(float2 p, float bake_step) {
 	float ring = smoothstep(2.2, 6.0, lake_distance(p));
-	float behind = mix(0.45, 1.0, smoothstep(250.0, -500.0, p.y));
-	float ridges = pn_ridged_lod(p / 1100.0 + vec2(8.0, 3.0), 6, 1.0, 2.0, 1100.0, bake_step);
-	float mass = pn_fbm_lod(p / 2500.0 + vec2(2.0, 9.0), 3, 2500.0, bake_step);
+	float behind = lerp(0.45, 1.0, smoothstep(250.0, -500.0, p.y));
+	float ridges = pn_ridged_lod(p / 1100.0 + float2(8.0, 3.0), 6, 1.0, 2.0, 1100.0, bake_step);
+	float mass = pn_fbm_lod(p / 2500.0 + float2(2.0, 9.0), 3, 2500.0, bake_step);
 	return ring * behind * (160.0 + 900.0 * ridges + 250.0 * mass);
 }
 
-float camp_amount(vec2 p) {
+float camp_amount(float2 p) {
 	return smoothstep(75.0, 28.0, length(p - CAMP));
 }
 
-float terrain_height(vec2 p) {
+float terrain_height(float2 p) {
 	float bake_step = terrain_bake_step();
 	float h = land_height(p) + mountain_height(p, bake_step);
-	h = mix(h, -9.0, smoothstep(1.18, 0.62, lake_distance(p)));
+	h = lerp(h, -9.0, smoothstep(1.18, 0.62, lake_distance(p)));
 	float camp = camp_amount(p);
 	float detail = pn_fbm_lod(p / 40.0, 3, 40.0, bake_step);
-	return mix(h, CAMP_HEIGHT, camp) + detail * 0.8 * (1.0 - camp);
+	return lerp(h, CAMP_HEIGHT, camp) + detail * 0.8 * (1.0 - camp);
 }
 ]=]
 ):format(
@@ -89,44 +89,44 @@ float terrain_height(vec2 p) {
 	HILLS_EAST.z
 )
 local SPLAT_GLSL = [=[
-float forest_amount(vec2 p, float breakup) {
-	float west = smoothstep(1.0, 0.45, length((p - HILLS_WEST) / vec2(520.0, 420.0)) + breakup * 0.5);
-	float groves = smoothstep(0.6, 0.72, pn_fbm(p * 0.005 + vec2(11.0, 2.0), 3) * 0.5 + 0.5);
+float forest_amount(float2 p, float breakup) {
+	float west = smoothstep(1.0, 0.45, length((p - HILLS_WEST) / float2(520.0, 420.0)) + breakup * 0.5);
+	float groves = smoothstep(0.6, 0.72, pn_fbm(p * 0.005 + float2(11.0, 2.0), 3) * 0.5 + 0.5);
 	return clamp(max(west, groves * 0.9) * (1.0 - camp_amount(p)), 0.0, 1.0);
 }
 
-vec4 terrain_splat(vec2 p, float h, vec3 n) {
+float4 terrain_splat(float2 p, float h, float3 n) {
 	float slope = 1.0 - n.y;
-	float fine = pn_fbm(p * 0.03 + vec2(9.0, -4.0), 3) * 0.5;
-	float breakup = pn_fbm(p * 0.006 + vec2(3.0, 5.0), 3) * 0.5;
+	float fine = pn_fbm(p * 0.03 + float2(9.0, -4.0), 3) * 0.5;
+	float breakup = pn_fbm(p * 0.006 + float2(3.0, 5.0), 3) * 0.5;
 	float rock = smoothstep(0.2, 0.38, slope + fine * 0.1);
 	rock = max(rock, smoothstep(220.0, 340.0, h + breakup * 60.0));
 	float camp = smoothstep(0.25, 0.9, camp_amount(p) + fine * 0.2) * (1.0 - rock);
 	float forest = forest_amount(p, breakup);
-	vec4 w;
+	float4 w;
 	w.w = camp;
 	w.z = rock;
 	w.y = forest * (1.0 - rock) * (1.0 - camp);
 	w.x = max(1.0 - w.w - w.z - w.y, 0.0);
-	return w / max(dot(w, vec4(1.0)), 0.0001);
+	return w / max(dot(w, float4(1.0)), 0.0001);
 }
 ]=]
 local SPLAT2_GLSL = [=[
-vec4 terrain_splat2(vec2 p, float h, vec3 n) {
-	float fine = pn_fbm(p * 0.03 + vec2(9.0, -4.0), 3) * 0.5;
+float4 terrain_splat2(float2 p, float h, float3 n) {
+	float fine = pn_fbm(p * 0.03 + float2(9.0, -4.0), 3) * 0.5;
 	float sand = 1.0 - smoothstep(0.7, 2.2, h + fine * 1.4);
-	return vec4(sand, 0.0, 0.0, 0.0);
+	return float4(sand, 0.0, 0.0, 0.0);
 }
 ]=]
 local COLOR_GLSL = [=[
-vec3 terrain_color(vec2 world, float h, vec3 n) {
-	float patches = pn_fbm(world * 0.008 + vec2(1.0, 7.0), 3);
-	float shade = 0.92 + pn_fbm(world * 0.003 + vec2(8.0, 3.0), 2) * 0.1;
-	vec3 lush = vec3(0.72, 1.0, 0.5);
-	vec3 dry = vec3(1.0, 0.9, 0.62);
+float3 terrain_color(float2 world, float h, float3 n) {
+	float patches = pn_fbm(world * 0.008 + float2(1.0, 7.0), 3);
+	float shade = 0.92 + pn_fbm(world * 0.003 + float2(8.0, 3.0), 2) * 0.1;
+	float3 lush = float3(0.72, 1.0, 0.5);
+	float3 dry = float3(1.0, 0.9, 0.62);
 	float wet = 1.0 - smoothstep(0.0, 1.5, h);
 	float green = 1.0 - smoothstep(60.0, 220.0, h);
-	vec3 tint = mix(vec3(1.0), mix(lush, dry, smoothstep(0.1, 0.5, patches) * 0.5), green);
+	float3 tint = lerp(float3(1.0), lerp(lush, dry, smoothstep(0.1, 0.5, patches) * 0.5), green);
 	return clamp(tint * shade * (1.0 - wet * 0.35), 0.0, 1.0);
 }
 ]=]
@@ -318,78 +318,78 @@ local PAVILION = Vec3(-15, CAMP_HEIGHT, -63)
 local FIRE = Vec3(15, CAMP_HEIGHT, -34)
 local WOOD_HEADER = [=[
 float hash11(float p) {
-	p = fract(p * 0.1031);
+	p = frac(p * 0.1031);
 	p *= p + 33.33;
 	p *= p + p;
-	return fract(p);
+	return frac(p);
 }
 
-float hash21(vec2 p) {
-	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+float hash21(float2 p) {
+	float3 p3 = frac(float3(p.xyx) * 0.1031);
 	p3 += dot(p3, p3.yzx + 33.33);
-	return fract((p3.x + p3.y) * p3.z);
+	return frac((p3.x + p3.y) * p3.z);
 }
 
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
+float vnoise(float2 p) {
+	float2 i = floor(p);
+	float2 f = frac(p);
+	float2 u = f * f * (3.0 - 2.0 * f);
+	return lerp(lerp(hash21(i), hash21(i + float2(1.0, 0.0)), u.x), lerp(hash21(i + float2(0.0, 1.0)), hash21(i + float2(1.0, 1.0)), u.x), u.y);
 }
 
-float fbm(vec2 p) {
+float fbm(float2 p) {
 	float sum = 0.0;
 	float amp = 0.5;
 
 	for (int i = 0; i < 5; i++) {
 		sum += vnoise(p) * amp;
-		p = p * 2.03 + vec2(3.1, 1.7);
+		p = p * 2.03 + float2(3.1, 1.7);
 		amp *= 0.5;
 	}
 
 	return sum;
 }
 
-vec3 boards(vec2 uv, float rows, float length_units) {
+float3 boards(float2 uv, float rows, float length_units) {
 	float row = floor(uv.y * rows);
 	float row_hash = hash11(row * 7.13);
 	float u = uv.x * length_units + row_hash * 13.0;
-	float joint = hash21(vec2(floor(u), row));
-	vec2 local = vec2(fract(u), fract(uv.y * rows));
+	float joint = hash21(float2(floor(u), row));
+	float2 local = float2(frac(u), frac(uv.y * rows));
 	float gap = smoothstep(0.0, 0.05, local.y) * smoothstep(0.0, 0.05, 1.0 - local.y);
 	gap *= smoothstep(0.0, 0.012, local.x) * smoothstep(0.0, 0.012, 1.0 - local.x);
-	float grain = fbm(vec2(uv.x * 5.0 + joint * 9.0, uv.y * rows * 16.0 + joint * 40.0));
+	float grain = fbm(float2(uv.x * 5.0 + joint * 9.0, uv.y * rows * 16.0 + joint * 40.0));
 	float rings = 0.5 + 0.5 * sin((uv.y * rows * 9.0 + grain * 5.0 + joint * 20.0) * 3.14159);
-	return vec3(gap * (0.7 + 0.3 * grain), mix(0.75, 1.15, joint), mix(grain, rings, 0.35));
+	return float3(gap * (0.7 + 0.3 * grain), lerp(0.75, 1.15, joint), lerp(grain, rings, 0.35));
 }
 ]=]
 
 local function wood_textures(rows, length_units, dark, light, roughness)
 	local height = (
 		[=[
-		vec3 b = boards(uv, %f, %f);
-		return vec4(b.x * (0.6 + 0.4 * b.z));
+		float3 b = boards(uv, %f, %f);
+		return float4(b.x * (0.6 + 0.4 * b.z));
 	]=]
 	):format(rows, length_units)
 	local albedo = (
 		[=[
-		vec3 b = boards(uv, %f, %f);
-		vec3 wood = mix(vec3(%f, %f, %f), vec3(%f, %f, %f), b.z * b.y * 0.8 + 0.1);
-		wood *= mix(0.85, 1.15, fbm(uv * vec2(3.0, %f * 2.0)));
-		return vec4(wood * (0.25 + 0.75 * b.x), 1.0);
+		float3 b = boards(uv, %f, %f);
+		float3 wood = lerp(float3(%f, %f, %f), float3(%f, %f, %f), b.z * b.y * 0.8 + 0.1);
+		wood *= lerp(0.85, 1.15, fbm(uv * float2(3.0, %f * 2.0)));
+		return float4(wood * (0.25 + 0.75 * b.x), 1.0);
 	]=]
 	):format(rows, length_units, dark[1], dark[2], dark[3], light[1], light[2], light[3], rows)
 	local normal = (
 		[=[
 		float e = 1.0 / 1024.0;
-		vec3 c = boards(uv, %f, %f);
+		float3 c = boards(uv, %f, %f);
 		float h0 = c.x * (0.6 + 0.4 * c.z);
-		vec3 cx = boards(uv + vec2(e, 0.0), %f, %f);
-		vec3 cy = boards(uv + vec2(0.0, e), %f, %f);
+		float3 cx = boards(uv + float2(e, 0.0), %f, %f);
+		float3 cy = boards(uv + float2(0.0, e), %f, %f);
 		float hx = cx.x * (0.6 + 0.4 * cx.z);
 		float hy = cy.x * (0.6 + 0.4 * cy.z);
-		vec3 n = normalize(vec3(-(hx - h0) * 6.0, -(hy - h0) * 6.0, 1.0));
-		return vec4(n * 0.5 + 0.5, 1.0);
+		float3 n = normalize(float3(-(hx - h0) * 6.0, -(hy - h0) * 6.0, 1.0));
+		return float4(n * 0.5 + 0.5, 1.0);
 	]=]
 	):format(rows, length_units, rows, length_units, rows, length_units)
 	return {
@@ -397,7 +397,7 @@ local function wood_textures(rows, length_units, dark, light, roughness)
 		Normal = Material.ResolveTexture(normal, WOOD_HEADER),
 		Roughness = Material.ResolveTexture(
 			(
-				"float s = boards(uv, %f, %f).x; return vec4(mix(1.0, %f, s));"
+				"float s = boards(uv, %f, %f).x; return float4(lerp(1.0, %f, s));"
 			):format(rows, length_units, roughness),
 			WOOD_HEADER
 		),
@@ -985,18 +985,18 @@ end
 
 do
 	local COBBLE_HEADER = WOOD_HEADER .. [=[
-vec4 cells(vec2 p, float period) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
+float4 cells(float2 p, float period) {
+	float2 i = floor(p);
+	float2 f = frac(p);
 	float d1 = 8.0;
 	float d2 = 8.0;
-	vec2 id = vec2(0.0);
+	float2 id = float2(0.0);
 
 	for (int y = -1; y <= 1; y++) {
 		for (int x = -1; x <= 1; x++) {
-			vec2 g = vec2(float(x), float(y));
-			vec2 cell = mod(i + g, period);
-			vec2 o = vec2(hash21(cell), hash21(cell + 31.7));
+			float2 g = float2(float(x), float(y));
+			float2 cell = mod(i + g, period);
+			float2 o = float2(hash21(cell), hash21(cell + 31.7));
 			float d = length(g + 0.15 + 0.7 * o - f);
 
 			if (d < d1) {
@@ -1009,25 +1009,25 @@ vec4 cells(vec2 p, float period) {
 		}
 	}
 
-	return vec4(d1, d2, id);
+	return float4(d1, d2, id);
 }
 
-float cobble_height(vec2 uv) {
-	vec4 c = cells(uv * 7.0, 7.0);
+float cobble_height(float2 uv) {
+	float4 c = cells(uv * 7.0, 7.0);
 	float edge = smoothstep(0.0, 0.2, c.y - c.x);
 	return edge * (0.55 + 0.35 * (1.0 - c.x * 0.8)) * (0.9 + 0.1 * fbm(uv * 70.0));
 }
 ]=]
 	local albedo = Material.ResolveTexture(
 		[=[
-		vec4 c = cells(uv * 7.0, 7.0);
+		float4 c = cells(uv * 7.0, 7.0);
 		float edge = smoothstep(0.0, 0.2, c.y - c.x);
 		float tone = hash21(c.zw + 4.3);
-		vec3 stone = mix(vec3(0.13, 0.125, 0.12), vec3(0.3, 0.27, 0.23), tone);
-		stone = mix(stone, stone * vec3(0.8, 0.95, 0.7), smoothstep(0.55, 0.8, fbm(uv * 25.0 + c.zw)) * 0.7);
+		float3 stone = lerp(float3(0.13, 0.125, 0.12), float3(0.3, 0.27, 0.23), tone);
+		stone = lerp(stone, stone * float3(0.8, 0.95, 0.7), smoothstep(0.55, 0.8, fbm(uv * 25.0 + c.zw)) * 0.7);
 		stone *= 0.8 + 0.4 * fbm(uv * 90.0);
-		vec3 mortar = vec3(0.035, 0.04, 0.025);
-		return vec4(mix(mortar, stone, edge), 1.0);
+		float3 mortar = float3(0.035, 0.04, 0.025);
+		return float4(lerp(mortar, stone, edge), 1.0);
 	]=],
 		COBBLE_HEADER
 	)
@@ -1035,14 +1035,14 @@ float cobble_height(vec2 uv) {
 		[=[
 		float e = 1.0 / 1024.0;
 		float h0 = cobble_height(uv);
-		float hx = cobble_height(uv + vec2(e, 0.0));
-		float hy = cobble_height(uv + vec2(0.0, e));
-		vec3 n = normalize(vec3(-(hx - h0) * 4.0, -(hy - h0) * 4.0, 1.0));
-		return vec4(n * 0.5 + 0.5, 1.0);
+		float hx = cobble_height(uv + float2(e, 0.0));
+		float hy = cobble_height(uv + float2(0.0, e));
+		float3 n = normalize(float3(-(hx - h0) * 4.0, -(hy - h0) * 4.0, 1.0));
+		return float4(n * 0.5 + 0.5, 1.0);
 	]=],
 		COBBLE_HEADER
 	)
-	local height = Material.ResolveTexture("return vec4(cobble_height(uv));", COBBLE_HEADER)
+	local height = Material.ResolveTexture("return float4(cobble_height(uv));", COBBLE_HEADER)
 	local cobbles = Material.FromConfig{
 		Albedo = albedo,
 		Roughness = 0.82,

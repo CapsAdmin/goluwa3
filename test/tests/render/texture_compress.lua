@@ -117,9 +117,9 @@ local function decode_on_gpu(dds_data)
 
 				if (id >= %du) return;
 
-				ivec2 position = ivec2(int(id %% %du), int(id / %du));
-				vec4 texel = texelFetch(test_texture, position, 0);
-				uvec4 bytes = uvec4(round(texel * 255.0));
+				int2 position = int2(int(id %% %du), int(id / %du));
+				float4 texel = texelFetch(test_texture, position, 0);
+				uint4 bytes = uint4(round(texel * 255.0));
 				texels[id] = bytes.r | (bytes.g << 8u) | (bytes.b << 16u) | (bytes.a << 24u);
 			}
 		]]):format(width * height, width, width),
@@ -197,7 +197,7 @@ T.Test3D("texture_compress recompress keeps a texture, edits it and blends sourc
 		format = "bc7",
 		kind = "linear",
 		mips = false,
-		edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(texel.rgb * edit_params[0], texel.a); }",
+		edit = "float4 edit(int2 position, int2 size, float4 texel) { return float4(texel.rgb * edit_params[0], texel.a); }",
 		params = {0.5},
 	}
 	local dimmed = decode_level(halved, "bc7", 1)
@@ -226,7 +226,7 @@ T.Test3D("texture_compress recompress keeps a texture, edits it and blends sourc
 		format = "bc7",
 		kind = "linear",
 		mips = false,
-		edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return mix(texel, fetch(1, position), 0.5); }",
+		edit = "float4 edit(int2 position, int2 size, float4 texel) { return lerp(texel, fetch(1, position), 0.5); }",
 	}
 	local mixed = decode_level(blended, "bc7", 1)
 	local target = ffi.new("uint8_t[?]", width * height * 4)

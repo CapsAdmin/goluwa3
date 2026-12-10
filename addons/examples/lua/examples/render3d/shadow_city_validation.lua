@@ -149,31 +149,31 @@ local fence_material = Material.New()
 local coarse_fence_material = Material.New()
 fence_material:SetAlbedoTexture(
 	Material.ResolveTexture([[
-			vec2 tiled = uv * vec2(20.0, 12.0);
-			vec2 local = abs(fract(tiled) - 0.5);
+			float2 tiled = uv * float2(20.0, 12.0);
+			float2 local = abs(frac(tiled) - 0.5);
 			float wire = 1.0 - step(0.055, min(local.x, local.y));
-			vec3 wire_color = vec3(0.72, 0.76, 0.78);
-			return vec4(wire_color, wire);
+			float3 wire_color = float3(0.72, 0.76, 0.78);
+			return float4(wire_color, wire);
 		]])
 )
-fence_material:SetRoughnessTexture(Material.ResolveTexture("return vec4(0.78);"))
-fence_material:SetMetallicTexture(Material.ResolveTexture("return vec4(0.12);"))
+fence_material:SetRoughnessTexture(Material.ResolveTexture("return float4(0.78);"))
+fence_material:SetMetallicTexture(Material.ResolveTexture("return float4(0.12);"))
 fence_material:SetAlphaTest(true)
 fence_material:SetAlphaCutoff(0.5)
 fence_material:SetDoubleSided(true)
 coarse_fence_material:SetAlbedoTexture(
 	Material.ResolveTexture([[
-			vec2 tiled = uv * vec2(4.0, 2.0);
-			vec2 local = fract(tiled);
+			float2 tiled = uv * float2(4.0, 2.0);
+			float2 local = frac(tiled);
 			float vertical_bar = step(0.34, local.x);
 			float horizontal_bar = step(0.34, local.y);
 			float alpha = max(vertical_bar, horizontal_bar);
-			vec3 bar_color = vec3(0.76, 0.80, 0.82);
-			return vec4(bar_color, alpha);
+			float3 bar_color = float3(0.76, 0.80, 0.82);
+			return float4(bar_color, alpha);
 		]])
 )
-coarse_fence_material:SetRoughnessTexture(Material.ResolveTexture("return vec4(0.78);"))
-coarse_fence_material:SetMetallicTexture(Material.ResolveTexture("return vec4(0.12);"))
+coarse_fence_material:SetRoughnessTexture(Material.ResolveTexture("return float4(0.78);"))
+coarse_fence_material:SetMetallicTexture(Material.ResolveTexture("return float4(0.12);"))
 coarse_fence_material:SetAlphaTest(true)
 coarse_fence_material:SetAlphaCutoff(0.5)
 coarse_fence_material:SetDoubleSided(true)

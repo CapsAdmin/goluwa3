@@ -134,7 +134,7 @@ local function get_previous_exposure_texture()
 	return post_source.GetExposureTexture(true)
 end
 
-local ROD_RESPONSE_GLSL = "static const vec3 ROD_RESPONSE = vec3(0.0329, 0.7652, 0.2017);\n"
+local ROD_RESPONSE_GLSL = "static const float3 ROD_RESPONSE = float3(0.0329, 0.7652, 0.2017);\n"
 local ADAPTATION_GLSL = [[
 	static const float ADAPTATION_EV_MIN = -10.0;
 	static const float ADAPTATION_EV_MAX = 22.0;
@@ -204,7 +204,7 @@ local ADAPTATION_GLSL = [[
 ]]
 local WHITE_BALANCE_GLSL = [[
 
-	vec2 illuminant_xy(float t) {
+	float2 illuminant_xy(float t) {
 		t = clamp(t, 2000.0, 25000.0);
 		float x;
 		float y;
@@ -221,7 +221,7 @@ local WHITE_BALANCE_GLSL = [[
 			y = -3.0 * x * x + 2.87 * x - 0.275;
 		}
 
-		return vec2(x, y);
+		return float2(x, y);
 	}
 
 	static const mat3 SRGB_TO_XYZ = mat3(
@@ -235,7 +235,7 @@ local WHITE_BALANCE_GLSL = [[
 		-0.4985314, 0.0415560, 1.0572252
 	);
 
-	mat3 white_balance_matrix(vec2 xy) {
+	mat3 white_balance_matrix(float2 xy) {
 		const mat3 bradford = mat3(
 			0.8951, -0.7502, 0.0389,
 			0.2664, 1.7135, -0.0685,
@@ -246,15 +246,15 @@ local WHITE_BALANCE_GLSL = [[
 			-0.1470543, 0.5183603, 0.0400428,
 			0.1599627, 0.0492912, 0.9684867
 		);
-		vec3 source = bradford * vec3(xy.x / xy.y, 1.0, (1.0 - xy.x - xy.y) / xy.y);
-		vec3 target = bradford * vec3(0.95047, 1.0, 1.08883);
-		vec3 gain = target / source;
+		float3 source = bradford * float3(xy.x / xy.y, 1.0, (1.0 - xy.x - xy.y) / xy.y);
+		float3 target = bradford * float3(0.95047, 1.0, 1.08883);
+		float3 gain = target / source;
 		mat3 adapt = bradford_inverse * mat3(gain.x, 0.0, 0.0, 0.0, gain.y, 0.0, 0.0, 0.0, gain.z) * bradford;
 		return XYZ_TO_SRGB * adapt * SRGB_TO_XYZ;
 	}
 
-	vec2 rgb_to_xy(vec3 rgb) {
-		vec3 xyz = SRGB_TO_XYZ * rgb;
+	float2 rgb_to_xy(float3 rgb) {
+		float3 xyz = SRGB_TO_XYZ * rgb;
 		return xyz.xy / max(xyz.x + xyz.y + xyz.z, 1e-6);
 	}
 ]]
@@ -281,9 +281,9 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 	]] .. ROD_RESPONSE_GLSL .. ADAPTATION_GLSL .. [[
 
 	float sample_luma(int n, float to_absolute, out float weight, out float scotopic) {
-		vec2 uv = (vec2(n % GRID_X, n / GRID_X) + 0.5) / vec2(GRID_X, GRID_Y);
+		float2 uv = (float2(n % GRID_X, n / GRID_X) + 0.5) / float2(GRID_X, GRID_Y);
 		weight = 1.0 + 3.0 * (1.0 - smoothstep(0.2, 1.0, length(uv * 2.0 - 1.0)));
-		vec3 rgb = textureLod(source_tex, uv, 0.0).rgb * to_absolute;
+		float3 rgb = textureLod(source_tex, uv, 0.0).rgb * to_absolute;
 		scotopic = SCOTOPIC_PER_PHOTOPIC_D65 * dot(rgb, ROD_RESPONSE);
 		return luminance(rgb);
 	}
@@ -293,7 +293,7 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 
 		for (uint i = id; i < BINS; i += 256u) bins[i] = 0u;
 
-		float to_absolute = 1.0 / pre_exposure_from_exposure(texture(prev_exposure_tex, vec2(0.5)).r);
+		float to_absolute = 1.0 / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r);
 		barrier();
 
 		for (int n = int(id); n < GRID_X * GRID_Y; n += 256) {
@@ -382,12 +382,12 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 		if (compute.lock != 0) ev = compute.lock_ev;
 
 		float log_target = ]] .. LOG_EXPOSURE_AT_EV0 .. [[ - ev;
-		vec4 prev = texture(prev_exposure_tex, vec2(0.5));
+		float4 prev = texture(prev_exposure_tex, float2(0.5));
 
 		if (!(prev.r > 0.0)) prev.b = metered_ev;
 
 		if (compute.hold != 0 && prev.r > 0.0) {
-			imageStore(out_exposure, ivec2(0, 0), vec4(prev.r, metered_ev, prev.b, prev.a));
+			imageStore(out_exposure, int2(0, 0), float4(prev.r, metered_ev, prev.b, prev.a));
 			return;
 		}
 
@@ -400,7 +400,7 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 		float tau = log_target > log_prev ? compute.tau_darken : compute.tau_brighten;
 		float k = 1.0 - exp(-compute.dt / tau);
 		float adapted_k = 1.0 - exp(-compute.dt / (metered_ev < prev.b ? compute.tau_darken : compute.tau_brighten));
-		imageStore(out_exposure, ivec2(0, 0), vec4(exp2(log_prev + (log_target - log_prev) * k), metered_ev, prev.b + (metered_ev - prev.b) * adapted_k, prev.a + (lift - prev.a) * adapted_k));
+		imageStore(out_exposure, int2(0, 0), float4(exp2(log_prev + (log_target - log_prev) * k), metered_ev, prev.b + (metered_ev - prev.b) * adapted_k, prev.a + (lift - prev.a) * adapted_k));
 	}
 ]]
 local exposure_feedback_pass = {
@@ -540,15 +540,15 @@ glare_pass = {
 	Shader = [[
 																	]] .. blur.GetEdgeDefine("mirror") .. blur.GLSL .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. [[
 		void main() {
-			ivec2 pos = get_screen_pos();
-			ivec2 size = imageSize(out_glare);
+			int2 pos = get_screen_pos();
+			int2 size = imageSize(out_glare);
 
 			if (!is_screen_pos_in_bounds(pos, size)) return;
 
-			vec2 uv = get_screen_uv(pos, size);
-			float exposure = texture(exposure_tex, vec2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, vec2(0.5)).r);
-			vec3 strength = compute.lens_bloom != 0 ? min(texelFetch(lens_bloom_tex, ivec2(0, 0), 0).rgb * compute.bloom_scale, vec3(1.0)) : compute.bloom_strength.rgb;
-			vec3 glare = blur_read_bspline(bloom_tex, 0.0, uv * compute.bloom_exact - 0.5, compute.bloom_exact).rgb * strength * exposure;
+			float2 uv = get_screen_uv(pos, size);
+			float exposure = texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r);
+			float3 strength = compute.lens_bloom != 0 ? min(texelFetch(lens_bloom_tex, int2(0, 0), 0).rgb * compute.bloom_scale, float3(1.0)) : compute.bloom_strength.rgb;
+			float3 glare = blur_read_bspline(bloom_tex, 0.0, uv * compute.bloom_exact - 0.5, compute.bloom_exact).rgb * strength * exposure;
 
 			if (compute.floor > 0.0) glare *= glare / (glare + compute.floor);
 
@@ -558,7 +558,7 @@ glare_pass = {
 
 			if (compute.has_traced_ghosts != 0) glare += texture(traced_ghost_tex, edge_clamp_uv(uv, textureSize(traced_ghost_tex, 0))).rgb * exposure;
 
-			imageStore(out_glare, pos, vec4(glare, 1.0));
+			imageStore(out_glare, pos, float4(glare, 1.0));
 		}
 	]],
 }
@@ -569,13 +569,13 @@ end
 
 local compute_shader = [[
 															static const float LENS_WARP_ENTRIES = ]] .. lens.WARP_ENTRIES .. [[.0;
-	static const vec2 LENS_VIGNETTE_SIZE = vec2(]] .. lens.VIGNETTE_FIELDS .. [[.0, ]] .. lens.VIGNETTE_APERTURES .. [[.0);
+	static const float2 LENS_VIGNETTE_SIZE = float2(]] .. lens.VIGNETTE_FIELDS .. [[.0, ]] .. lens.VIGNETTE_APERTURES .. [[.0);
 	]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. glsl_common.GetBlueNoiseGLSL() .. compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("compute", true, true, 18) .. scopes.GetGLSL("compute", 19) .. test_chart.GetGLSL() .. afterimage.GetApplyGLSL() .. WHITE_BALANCE_GLSL .. local_adaptation.GetApplyGLSL("compute") .. [[
 
 	static float effective_paper_white;
 
-	vec3 tonemap_hdr(vec3 x, float peak, int tonemapper) {
-		x = max(x, vec3(0.0));
+	float3 tonemap_hdr(float3 x, float peak, int tonemapper) {
+		x = max(x, float3(0.0));
 
 		if (tonemapper == 3) {
 			float paper_white = effective_paper_white / 100.0;
@@ -587,12 +587,12 @@ local compute_shader = [[
 		const float knee = 0.6;
 		float m = max(x.r, max(x.g, x.b));
 
-		if (m <= knee) return mix(tonemap(x, tonemapper), x, smoothstep(0.25, 0.45, m));
+		if (m <= knee) return lerp(tonemap(x, tonemapper), x, smoothstep(0.25, 0.45, m));
 
 		float range = peak - knee;
 		float mapped = knee + range * (1.0 - exp(-(m - knee) / range));
 		float compressed = 1.0 - mapped / m;
-		return mix(x * (mapped / m), vec3(mapped), compressed * compressed);
+		return lerp(x * (mapped / m), float3(mapped), compressed * compressed);
 	}
 
 	]] .. ROD_RESPONSE_GLSL .. render3d.bloom_threshold_glsl .. [[
@@ -605,29 +605,29 @@ local compute_shader = [[
 		return (word >> 22u) ^ word;
 	}
 
-	vec3 blue_noise(ivec2 pos) {
-		vec3 noise = vec3(blue_noise_texel(blue_noise_tex, pos).rg, blue_noise_texel(blue_noise_tex, pos + ivec2(37, 19)).r);
-		return fract(noise + 0.61803398875 * float(compute.frame % 16));
+	float3 blue_noise(int2 pos) {
+		float3 noise = float3(blue_noise_texel(blue_noise_tex, pos).rg, blue_noise_texel(blue_noise_tex, pos + int2(37, 19)).r);
+		return frac(noise + 0.61803398875 * float(compute.frame % 16));
 	}
 
 	void main() {
-		ivec2 pos = get_screen_pos();
-		ivec2 size = imageSize(out_color);
+		int2 pos = get_screen_pos();
+		int2 size = imageSize(out_color);
 
 		if (!is_screen_pos_in_bounds(pos, size)) return;
 
 		if (compute.has_source_tex == 0) {
-			imageStore(out_color, pos, vec4(1.0, 0.0, 1.0, 1.0));
+			imageStore(out_color, pos, float4(1.0, 0.0, 1.0, 1.0));
 			return;
 		}
 
-		vec2 uv = get_screen_uv(pos, size);
-		vec2 glare_uv = uv;
-		float lens_field = length((uv - 0.5) * vec2(size)) / (0.5 * length(vec2(size)));
-		vec4 scene;
+		float2 uv = get_screen_uv(pos, size);
+		float2 glare_uv = uv;
+		float lens_field = length((uv - 0.5) * float2(size)) / (0.5 * length(float2(size)));
+		float4 scene;
 
 		if (compute.debug_passthrough == 0 && lens_data.lens_warp != 0) {
-			vec3 ratio = texture(lens_warp_tex, vec2((lens_field * (LENS_WARP_ENTRIES - 1.0) + 0.5) / LENS_WARP_ENTRIES, 0.5)).rgb;
+			float3 ratio = texture(lens_warp_tex, float2((lens_field * (LENS_WARP_ENTRIES - 1.0) + 0.5) / LENS_WARP_ENTRIES, 0.5)).rgb;
 
 			ratio *= exp2((lens_data.lens_distortion - 1.0) * log2(ratio.g));
 
@@ -644,29 +644,29 @@ local compute_shader = [[
 		float vignette = 1.0;
 
 		if (compute.debug_passthrough == 0 && lens_data.lens_vignette != 0 && compute.has_exposure_tex != 0) {
-			float n = lens_aperture(camera_settings(texture(exposure_tex, vec2(0.5)).r).y);
+			float n = lens_aperture(camera_settings(texture(exposure_tex, float2(0.5)).r).y);
 			float aperture = clamp(log2(n / lens_data.lens_aperture_min) / log2(LENS_APERTURE_MAX / lens_data.lens_aperture_min), 0.0, 1.0);
-			float ideal_field = length((glare_uv - 0.5) * vec2(size)) / (0.5 * length(vec2(size)));
-			vignette = texture(lens_vignette_tex, (vec2(min(ideal_field, 1.0), aperture) * (LENS_VIGNETTE_SIZE - 1.0) + 0.5) / LENS_VIGNETTE_SIZE).r;
-			vignette *= texture(lens_warp_tex, vec2((min(lens_field, 1.0) * (LENS_WARP_ENTRIES - 1.0) + 0.5) / LENS_WARP_ENTRIES, 0.5)).a;
+			float ideal_field = length((glare_uv - 0.5) * float2(size)) / (0.5 * length(float2(size)));
+			vignette = texture(lens_vignette_tex, (float2(min(ideal_field, 1.0), aperture) * (LENS_VIGNETTE_SIZE - 1.0) + 0.5) / LENS_VIGNETTE_SIZE).r;
+			vignette *= texture(lens_warp_tex, float2((min(lens_field, 1.0) * (LENS_WARP_ENTRIES - 1.0) + 0.5) / LENS_WARP_ENTRIES, 0.5)).a;
 		}
 
-		vec3 col = scene.rgb * vignette;
+		float3 col = scene.rgb * vignette;
 		float glare_keep = compute.has_fields != 0 ? scene.a : 1.0;
 
 		if (compute.debug_passthrough == 0 && compute.eye_defocus != 0 && compute.has_exposure_tex != 0) {
-			float pupil_mm = 4.9 - 3.0 * tanh(0.4 * (log((exp2(texture(exposure_tex, vec2(0.5)).b - 3.0))) * 0.4342945 + 1.0));
-			vec2 radius = 0.5 * pupil_mm * 1e-3 * vec2(0.35, 0.9) * (180.0 / 3.14159265) * compute.pixels_per_degree;
-			vec2 texel = 1.0 / vec2(textureSize(source_tex, 0));
-			vec2 sum = vec2(col.r, col.b);
-			float angle_offset = 6.2831853 * fract(52.9829189 * fract(dot(vec2(pos), vec2(0.06711056, 0.00583715))));
+			float pupil_mm = 4.9 - 3.0 * tanh(0.4 * (log((exp2(texture(exposure_tex, float2(0.5)).b - 3.0))) * 0.4342945 + 1.0));
+			float2 radius = 0.5 * pupil_mm * 1e-3 * float2(0.35, 0.9) * (180.0 / 3.14159265) * compute.pixels_per_degree;
+			float2 texel = 1.0 / float2(textureSize(source_tex, 0));
+			float2 sum = float2(col.r, col.b);
+			float angle_offset = 6.2831853 * frac(52.9829189 * frac(dot(float2(pos), float2(0.06711056, 0.00583715))));
 
 			if (max(radius.x, radius.y) > 0.3) {
 				for (int i = 0; i < 8; i++) {
 					float f = (float(i) + 0.5) / 8.0;
 					float angle = 2.39996323 * float(i) + angle_offset;
-					vec2 offset = vec2(cos(angle), sin(angle)) * sqrt(f) * texel;
-					sum += vec2(
+					float2 offset = float2(cos(angle), sin(angle)) * sqrt(f) * texel;
+					sum += float2(
 						texture(source_tex, clamp(uv + offset * radius.x, 0.5 * texel, 1.0 - 0.5 * texel)).r,
 						texture(source_tex, clamp(uv + offset * radius.y, 0.5 * texel, 1.0 - 0.5 * texel)).b
 					);
@@ -678,40 +678,40 @@ local compute_shader = [[
 		}
 
 		if (compute.debug_passthrough == 0 && compute.white_balance_on != 0) {
-			vec2 illuminant = vec2(0.3127, 0.3290);
+			float2 illuminant = float2(0.3127, 0.3290);
 
 			if (compute.white_balance > 0.0) {
 				illuminant = illuminant_xy(compute.white_balance);
 				illuminant.y += compute.white_balance_tint * 0.02;
 			} else {
-				vec4 estimate = texture(white_balance_tex, vec2(0.5));
+				float4 estimate = texture(white_balance_tex, float2(0.5));
 
 				if (estimate.z > 0.5) illuminant = estimate.xy;
 			}
 
-			col = max(white_balance_matrix(illuminant) * col, vec3(0.0));
+			col = max(white_balance_matrix(illuminant) * col, float3(0.0));
 		}
-		float exposure = compute.has_exposure_tex != 0 ? texture(exposure_tex, vec2(0.5)).r : exp2(]] .. LOG_EXPOSURE_AT_EV0 .. [[ - 10.0);
-		float pre_exposure = pre_exposure_from_exposure(compute.has_exposure_tex != 0 ? texture(prev_exposure_tex, vec2(0.5)).r : 0.0);
+		float exposure = compute.has_exposure_tex != 0 ? texture(exposure_tex, float2(0.5)).r : exp2(]] .. LOG_EXPOSURE_AT_EV0 .. [[ - 10.0);
+		float pre_exposure = pre_exposure_from_exposure(compute.has_exposure_tex != 0 ? texture(prev_exposure_tex, float2(0.5)).r : 0.0);
 		exposure /= pre_exposure;
 
-		float adapted_ev = compute.has_exposure_tex != 0 ? texture(exposure_tex, vec2(0.5)).b : 10.0;
+		float adapted_ev = compute.has_exposure_tex != 0 ? texture(exposure_tex, float2(0.5)).b : 10.0;
 		float display_scale = pow(min(exp2(adapted_ev - 3.0) / 64.0, 1.0), compute.viewer_adaptation);
 		effective_paper_white = compute.hdr_paper_white * display_scale;
 		float pixel_log10 = log(max(luminance(col) / pre_exposure, 1e-9)) * 0.4342945;
 		float cones = smoothstep(compute.night_vision_log10_threshold - 1.5, compute.night_vision_log10_threshold + 1.5, max((adapted_ev - 3.0) * 0.30103, pixel_log10));
 
 		if (compute.debug_passthrough == 0 && compute.has_bloom_tex != 0) {
-			vec3 bloomed = scene.rgb * vignette * bloom_threshold_weight(scene.rgb, exposure, compute.bloom_threshold);
-			vec3 bloom_share = lens_data.lens_bloom != 0 ? min(texelFetch(lens_bloom_tex, ivec2(0, 0), 0).rgb * lens_data.bloom_scale, vec3(1.0)) : compute.bloom_strength.rgb;
-			col = max(col - bloom_share * bloomed + texture(glare_tex, glare_uv).rgb * glare_keep / exposure, vec3(0.0));
+			float3 bloomed = scene.rgb * vignette * bloom_threshold_weight(scene.rgb, exposure, compute.bloom_threshold);
+			float3 bloom_share = lens_data.lens_bloom != 0 ? min(texelFetch(lens_bloom_tex, int2(0, 0), 0).rgb * lens_data.bloom_scale, float3(1.0)) : compute.bloom_strength.rgb;
+			col = max(col - bloom_share * bloomed + texture(glare_tex, glare_uv).rgb * glare_keep / exposure, float3(0.0));
 		}
 
 		if (compute.debug_passthrough == 0 && compute.local_adaptation != 0) col = apply_local_adaptation(col, uv, exposure);
 
 		if (compute.debug_passthrough == 0 && compute.has_afterimage != 0) col = apply_afterimage(col, texture_catmull_rom(afterimage_tex, uv).rgb, texture_catmull_rom(afterimage_bleach_tex, uv).rgb, texture_catmull_rom(afterimage_source_tex, uv), exposure, compute.afterimage_intensity);
 
-		if (compute.debug_passthrough == 0) col = mix(col, vec3(dot(max(col, vec3(0.0)), ROD_RESPONSE)), (1.0 - cones) * compute.night_vision);
+		if (compute.debug_passthrough == 0) col = lerp(col, float3(dot(max(col, float3(0.0)), ROD_RESPONSE)), (1.0 - cones) * compute.night_vision);
 
 		if (compute.debug_passthrough == 0 && compute.eye_noise > 0.0) {
 			float shown = max(luminance(col) * exposure, 0.0);
@@ -719,18 +719,18 @@ local compute_shader = [[
 			uint h = pcg_hash(uint(pos.x / 2) + pcg_hash(uint(pos.y / 2) + pcg_hash(uint(compute.frame) + 7919u)));
 			float noise = float(h & 0xffffu) / 65535.0 + float(h >> 16) / 65535.0 - 1.0;
 			float deviation = compute.eye_noise * dark_adapted * (0.0025 + 0.015 * sqrt(shown));
-			col = max(col + vec3(0.75, 0.35, 1.0) * (noise * deviation / max(exposure * display_scale, 1e-6)), vec3(0.0));
+			col = max(col + float3(0.75, 0.35, 1.0) * (noise * deviation / max(exposure * display_scale, 1e-6)), float3(0.0));
 		}
 
 		if (compute.debug_passthrough == 0 && compute.grain != 0 && compute.has_exposure_tex != 0) {
-			float iso = camera_settings(texture(exposure_tex, vec2(0.5)).r).x;
+			float iso = camera_settings(texture(exposure_tex, float2(0.5)).r).x;
 			uint h = pcg_hash(uint(pos.x) + pcg_hash(uint(pos.y) + pcg_hash(uint(compute.frame))));
 			float grain = float(h & 0xffffu) / 65535.0 + float(h >> 16) / 65535.0 - 1.0;
 			col *= 1.0 + 0.006 * sqrt(max(iso / 100.0 - 1.0, 0.0)) * grain;
 		}
 
 		if (compute.debug_passthrough == 0 && compute.has_exposure_tex != 0) {
-			float lift = texture(exposure_tex, vec2(0.5)).a;
+			float lift = texture(exposure_tex, float2(0.5)).a;
 			float shown = max(luminance(col) * exposure, 0.0);
 			col *= lift * (1.0 + shown) / (1.0 + lift * shown);
 		}
@@ -741,29 +741,29 @@ local compute_shader = [[
 			if (compute.debug_passthrough != 0) {
 				col = clamp(col, 0.0, 1.0);
 			} else if (compute.tonemapper >= 5) {
-				vec3 exposed = col * exposure;
+				float3 exposed = col * exposure;
 				col = grade_display_log(clamp(log_encode(exposed, compute.tonemapper), 0.0, 1.0), clamp(tonemap(exposed, 4), 0.0, 1.0)) * display_scale;
 			} else {
 				col = grade_display(clamp(tonemap(col * exposure, compute.tonemapper), 0.0, 1.0)) * display_scale;
 			}
 
-			scope_waveform(LinearToSRGB(max(col, vec3(0.0))), pos, size);
+			scope_waveform(LinearToSRGB(max(col, float3(0.0))), pos, size);
 			col = SRGBToLinear(dither(LinearToSRGB(col), blue_noise(pos), compute.dither_steps));
 
 			if (compute.requires_manual_gamma == 1) col = LinearToSRGB(col);
 		} else {
-			vec3 nits;
+			float3 nits;
 
 			if (compute.debug_passthrough != 0) {
 				nits = clamp(col, 0.0, 1.0) * compute.hdr_paper_white;
 			} else if (compute.tonemapper >= 5) {
-				vec3 exposed = col * exposure;
+				float3 exposed = col * exposure;
 				nits = grade_display_log(clamp(log_encode(exposed, compute.tonemapper), 0.0, 1.0), clamp(tonemap(exposed, 4), 0.0, 1.0)) * effective_paper_white;
 			} else {
 				nits = grade_display_hdr(tonemap_hdr(col * exposure, compute.hdr_peak / effective_paper_white, compute.tonemapper)) * effective_paper_white;
 			}
 
-			scope_waveform(LinearToSRGB(max(nits / compute.hdr_paper_white, vec3(0.0))), pos, size);
+			scope_waveform(LinearToSRGB(max(nits / compute.hdr_paper_white, float3(0.0))), pos, size);
 
 			if (compute.output_mode == 1) {
 				nits = pq_decode(dither(pq_encode(nits), blue_noise(pos), compute.dither_steps));
@@ -779,7 +779,7 @@ local compute_shader = [[
 			col = LinearToSRGB(nits / compute.hdr_white);
 		}
 
-		imageStore(out_color, pos, vec4(col, 1.0));
+		imageStore(out_color, pos, float4(col, 1.0));
 	}
 ]]
 local white_balance_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
@@ -801,9 +801,9 @@ local white_balance_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 		barrier();
 
 		for (int n = int(id); n < GRID_X * GRID_Y; n += 256) {
-			vec2 uv = (vec2(n % GRID_X, n / GRID_X) + 0.5) / vec2(GRID_X, GRID_Y);
-			vec3 rgb = textureLod(source_tex, uv, 0.0).rgb;
-			vec3 chroma = clamp(rgb / max(luminance(rgb), 1e-9), vec3(0.0), vec3(4.0));
+			float2 uv = (float2(n % GRID_X, n / GRID_X) + 0.5) / float2(GRID_X, GRID_Y);
+			float3 rgb = textureLod(source_tex, uv, 0.0).rgb;
+			float3 chroma = clamp(rgb / max(luminance(rgb), 1e-9), float3(0.0), float3(4.0));
 			float weight = 1.0 + 3.0 * (1.0 - smoothstep(0.2, 1.0, length(uv * 2.0 - 1.0)));
 			atomicAdd(chroma_sum[0], uint(chroma.r * weight * 64.0));
 			atomicAdd(chroma_sum[1], uint(chroma.g * weight * 64.0));
@@ -815,14 +815,14 @@ local white_balance_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 
 		if (id != 0u) return;
 
-		vec3 mean = vec3(float(chroma_sum[0]), float(chroma_sum[1]), float(chroma_sum[2])) / max(float(chroma_weight), 1.0);
-		vec2 xy = rgb_to_xy(mean);
+		float3 mean = float3(float(chroma_sum[0]), float(chroma_sum[1]), float(chroma_sum[2])) / max(float(chroma_weight), 1.0);
+		float2 xy = rgb_to_xy(mean);
 		xy.x = clamp(xy.x, 0.28, 0.44);
 		float locus = -3.0 * xy.x * xy.x + 2.87 * xy.x - 0.275;
 		xy.y = clamp(xy.y, locus - 0.02, locus + 0.02);
-		vec4 prev = imageLoad(white_balance_state, ivec2(0, 0));
+		float4 prev = imageLoad(white_balance_state, int2(0, 0));
 		float k = 1.0 - exp(-compute.dt / compute.tau);
-		imageStore(white_balance_state, ivec2(0, 0), vec4(prev.z > 0.5 ? mix(prev.xy, xy, k) : xy, 1.0, 1.0));
+		imageStore(white_balance_state, int2(0, 0), float4(prev.z > 0.5 ? lerp(prev.xy, xy, k) : xy, 1.0, 1.0));
 	}
 ]]
 local white_balance_feedback_pass = {
@@ -1163,11 +1163,11 @@ for _, pass in ipairs{
 				},
 			},
 			Shader = [[
-				layout(location = 0) out vec4 frag_color;
+				layout(location = 0) out float4 frag_color;
 
 				void main() {
 					if (blit_present.source_tex == -1) {
-						frag_color = vec4(1.0, 0.0, 1.0, 1.0);
+						frag_color = float4(1.0, 0.0, 1.0, 1.0);
 						return;
 					}
 
@@ -1202,10 +1202,10 @@ for _, pass in ipairs{
 				},
 			},
 			Shader = [[
-				layout(location = 0) out vec4 frag_color;
+				layout(location = 0) out float4 frag_color;
 
 				void main() {
-					frag_color = vec4(texture(TEXTURE(blit_present.source_tex), in_uv).rgb * blit_present.scale, 1.0);
+					frag_color = float4(texture(TEXTURE(blit_present.source_tex), in_uv).rgb * blit_present.scale, 1.0);
 				}
 			]],
 		},

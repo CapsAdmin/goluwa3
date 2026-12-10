@@ -160,7 +160,7 @@ local function get_common_glsl()
 	#define SURFACE_CACHE_LOCKED 0xFFFFFFFFu
 	struct SurfaceCacheEntries_t { uint e[]; }; typealias SurfaceCacheEntries = Ptr<SurfaceCacheEntries_t>;
 	struct SurfaceCacheUsed_t { uint f[]; }; typealias SurfaceCacheUsed = Ptr<SurfaceCacheUsed_t>;
-	struct SurfaceCacheRequests_t { uint count; uint pad0; uint pad1; uint pad2; ivec4 r[]; }; typealias SurfaceCacheRequests = Ptr<SurfaceCacheRequests_t>;
+	struct SurfaceCacheRequests_t { uint count; uint pad0; uint pad1; uint pad2; int4 r[]; }; typealias SurfaceCacheRequests = Ptr<SurfaceCacheRequests_t>;
 
 	uint surface_cache_mix(uint h) {
 		h ^= h >> 16u;
@@ -171,38 +171,38 @@ local function get_common_glsl()
 		return h;
 	}
 
-	uint surface_cache_hash(ivec3 c, uint meta, uint seed) {
+	uint surface_cache_hash(int3 c, uint meta, uint seed) {
 		return surface_cache_mix(uint(c.x) * 73856093u ^ surface_cache_mix(uint(c.y) * 19349663u ^ surface_cache_mix(uint(c.z) * 83492791u ^ meta * 2654435761u ^ seed)));
 	}
 
 	// how far below a cell's centre the ground is, -1 to 8 metres in the low 16 bits; the lowest is the stale flag
 	uint surface_cache_pack_drop(float drop) {
-		return packUnorm2x16(vec2((drop + 1.0) / 9.0, 0.0)) & 0xFFFEu;
+		return packUnorm2x16(float2((drop + 1.0) / 9.0, 0.0)) & 0xFFFEu;
 	}
 
 	// where a cell is to within half a metre, 16 bits per axis (32 km across), in the high half of the drop word and a
 	// word of its own
-	uvec2 surface_cache_pack_place(vec3 p, uint drop) {
-		uvec3 q = uvec3(clamp(round(p * 2.0) + 32768.0, 0.0, 65535.0));
-		return uvec2(drop | (q.x << 16u), q.y | (q.z << 16u));
+	uint2 surface_cache_pack_place(float3 p, uint drop) {
+		uint3 q = uint3(clamp(round(p * 2.0) + 32768.0, 0.0, 65535.0));
+		return uint2(drop | (q.x << 16u), q.y | (q.z << 16u));
 	}
 
-	vec3 surface_cache_unpack_place(uint a, uint b) {
-		return (vec3(float(a >> 16u), float(b & 0xFFFFu), float(b >> 16u)) - 32768.0) * 0.5;
+	float3 surface_cache_unpack_place(uint a, uint b) {
+		return (float3(float(a >> 16u), float(b & 0xFFFFu), float(b >> 16u)) - 32768.0) * 0.5;
 	}
 
 	float surface_cache_unpack_drop(uint packed) {
 		return unpackUnorm2x16(packed).x * 9.0 - 1.0;
 	}
 
-	vec3 surface_cache_axis(uint axis) {
-		vec3 n = vec3(0.0);
+	float3 surface_cache_axis(uint axis) {
+		float3 n = float3(0.0);
 		n[axis >> 1u] = (axis & 1u) == 0u ? 1.0 : -1.0;
 		return n;
 	}
 
-	uint surface_cache_axis_of(vec3 N) {
-		vec3 a = abs(N);
+	uint surface_cache_axis_of(float3 N) {
+		float3 a = abs(N);
 		return a.x > a.y && a.x > a.z ? (N.x > 0.0 ? 0u : 1u) : a.y > a.z ? (N.y > 0.0 ? 2u : 3u) : (N.z > 0.0 ? 4u : 5u);
 	}
 ]]
@@ -210,7 +210,7 @@ end
 
 -- the slot of a cell, or -1 when it is not in the table; never claims it
 local FIND_GLSL = [[
-	int surface_cache_find(ivec3 c, uint meta) {
+	int surface_cache_find(int3 c, uint meta) {
 		uint mask = uint($B.surface_cache_mask);
 		uint h = surface_cache_hash(c, meta, 0u);
 		uint check = surface_cache_mix(h ^ 0x9e3779b9u) | 2u;
@@ -236,7 +236,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 		get_common_glsl() .. FIND_GLSL .. [[
 		// the slot of the cell holding a surface point at level once it is filled, or -1; a missing cell is claimed and
 		// queued for the fill pass
-		int surface_cache_cell(ivec3 c, uint meta) {
+		int surface_cache_cell(int3 c, uint meta) {
 			uint mask = uint($B.surface_cache_mask);
 			uint h = surface_cache_hash(c, meta, 0u);
 			uint slot = h & mask;
@@ -244,7 +244,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 			SurfaceCacheEntries entries = SurfaceCacheEntries($B.surface_cache_entries);
 
 			SurfaceCacheUsed used = SurfaceCacheUsed($B.surface_cache_used);
-			uvec2 pixel = uvec2(gl_FragCoord.xy) + uvec2($B.surface_cache_frame, $B.surface_cache_frame >> 2);
+			uint2 pixel = uint2(gl_FragCoord.xy) + uint2($B.surface_cache_frame, $B.surface_cache_frame >> 2);
 			bool refresh = (pixel.x & 3u) == 0u && (pixel.y & 3u) == 0u;
 			int free_slot = -1;
 			uint free_found = 0u;
@@ -271,7 +271,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 						uint index = atomicAdd(requests.count, 1u);
 
 						if (index < SURFACE_CACHE_MAX_REQUESTS) {
-							requests.r[index] = ivec4(c, int(s | (meta << 24u)));
+							requests.r[index] = int4(c, int(s | (meta << 24u)));
 						} else {
 							atomicOr(entries.e[s * SURFACE_CACHE_STRIDE + 1u], 1u);
 						}
@@ -315,7 +315,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 			uint index = atomicAdd(requests.count, 1u);
 
 			if (index < SURFACE_CACHE_MAX_REQUESTS) {
-				requests.r[index] = ivec4(c, int(s | (meta << 24u)));
+				requests.r[index] = int4(c, int(s | (meta << 24u)));
 			} else {
 				entries.e[s * SURFACE_CACHE_STRIDE] = SURFACE_CACHE_TOMB;
 			}
@@ -327,16 +327,16 @@ function surface_cache.GetGLSL(block_name, noise2)
 		// size, and blended with smooth weights, so the grid reads as ragged patches rather than soft squares. Along the
 		// axis the surface faces only the layer of cells it lies in: the fill finds the surface along that axis anyway, so
 		// blending two layers would only double the cells a view needs
-		void surface_cache_grid(vec3 P, vec3 N, uint axis, float cs, out ivec3 base, out vec3 f) {
-			vec3 q = P / cs;
-			vec2 coarse = $N(q * 0.7 + 3.1);
-			vec2 fine = $N(q * 2.3 + 7.9);
-			vec2 last = $N(vec3(q.xy * 0.7, q.z * 2.3) + 41.7);
-			vec3 warp = vec3(coarse, last.x) - 0.5 + (vec3(fine, last.y) - 0.5) * 0.5;
+		void surface_cache_grid(float3 P, float3 N, uint axis, float cs, out int3 base, out float3 f) {
+			float3 q = P / cs;
+			float2 coarse = $N(q * 0.7 + 3.1);
+			float2 fine = $N(q * 2.3 + 7.9);
+			float2 last = $N(float3(q.xy * 0.7, q.z * 2.3) + 41.7);
+			float3 warp = float3(coarse, last.x) - 0.5 + (float3(fine, last.y) - 0.5) * 0.5;
 			warp -= N * dot(warp, N);
-			vec3 g = (P + warp * cs * 1.6 + N * cs * 0.5) / cs - 0.5;
-			base = ivec3(floor(g));
-			f = g - vec3(base);
+			float3 g = (P + warp * cs * 1.6 + N * cs * 0.5) / cs - 0.5;
+			base = int3(floor(g));
+			f = g - float3(base);
 			f = f * f * (3.0 - 2.0 * f);
 			uint along = axis >> 1u;
 			base[along] = int(floor(g[along] + 0.5));
@@ -345,7 +345,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 
 		// the records of the pinned cells around a surface point (0 where there is none, else the record + 1) and their
 		// weights, blended like the other cells
-		void surface_cache_pinned(vec3 P, vec3 N, out uint records[4], out float weights[4]) {
+		void surface_cache_pinned(float3 P, float3 N, out uint records[4], out float weights[4]) {
 			for (int k = 0; k < 4; k++) {
 				records[k] = 0u;
 				weights[k] = 0.0;
@@ -354,15 +354,15 @@ function surface_cache.GetGLSL(block_name, noise2)
 			if ($B.surface_cache_mask < 0) return;
 
 			uint axis = surface_cache_axis_of(N);
-			ivec3 base;
-			vec3 f;
+			int3 base;
+			float3 f;
 			surface_cache_grid(P, N, axis, $B.surface_cache_cell * float(1 << SURFACE_CACHE_PIN_LEVEL), base, f);
 			uint along = axis >> 1u;
 			uint meta = uint(SURFACE_CACHE_PIN_LEVEL) | (axis << 4u);
 			SurfaceCacheEntries entries = SurfaceCacheEntries($B.surface_cache_entries);
 
 			for (int k = 0; k < 4; k++) {
-				ivec3 o = ivec3(0);
+				int3 o = int3(0);
 				o[(along + 1u) % 3u] = k & 1;
 				o[(along + 2u) % 3u] = k >> 1;
 				int s = surface_cache_find(base + o, meta);
@@ -373,27 +373,27 @@ function surface_cache.GetGLSL(block_name, noise2)
 
 				if (record == 0u || record == SURFACE_CACHE_LOCKED) continue;
 
-				vec3 w3 = mix(1.0 - f, f, vec3(o));
+				float3 w3 = lerp(1.0 - f, f, float3(o));
 				records[k] = record;
 				weights[k] = w3.x * w3.y * w3.z;
 			}
 		}
 
 		// the cells of one level around a surface point, weighted by scale, added to values, ground and weight
-		void surface_cache_level(vec3 P, vec3 N, uint axis, int level, float scale, inout vec4 values[SURFACE_CACHE_WORDS], inout float ground, inout float weight) {
+		void surface_cache_level(float3 P, float3 N, uint axis, int level, float scale, inout float4 values[SURFACE_CACHE_WORDS], inout float ground, inout float weight) {
 			float cs = $B.surface_cache_cell * float(1 << level);
 			uint meta = uint(level) | (axis << 4u);
-			ivec3 base;
-			vec3 f;
+			int3 base;
+			float3 f;
 			surface_cache_grid(P, N, axis, cs, base, f);
 			uint along = axis >> 1u;
 			SurfaceCacheEntries entries = SurfaceCacheEntries($B.surface_cache_entries);
 
 			for (int k = 0; k < 4; k++) {
-				ivec3 o = ivec3(0);
+				int3 o = int3(0);
 				o[(along + 1u) % 3u] = k & 1;
 				o[(along + 2u) % 3u] = k >> 1;
-				vec3 w3 = mix(1.0 - f, f, vec3(o));
+				float3 w3 = lerp(1.0 - f, f, float3(o));
 				int s = surface_cache_cell(base + o, meta);
 
 				if (s >= 0) {
@@ -411,8 +411,8 @@ function surface_cache.GetGLSL(block_name, noise2)
 		// the channels' words at a surface point (each as four unorm8, 0 until filled) from the cells around it that are
 		// filled; ground_y becomes the height of the ground below the point (what it stands on, whatever object that is),
 		// and is left alone without the cache
-		void surface_cache_sample(vec3 P, vec3 N, vec3 camera, inout float ground_y, out vec4 values[SURFACE_CACHE_WORDS]) {
-			for (int i = 0; i < SURFACE_CACHE_WORDS; i++) values[i] = vec4(0.0);
+		void surface_cache_sample(float3 P, float3 N, float3 camera, inout float ground_y, out float4 values[SURFACE_CACHE_WORDS]) {
+			for (int i = 0; i < SURFACE_CACHE_WORDS; i++) values[i] = float4(0.0);
 
 			if ($B.surface_cache_mask < 0) return;
 
@@ -432,7 +432,7 @@ function surface_cache.GetGLSL(block_name, noise2)
 			// until a cell is filled nothing knows where the ground is, so nothing grows from it
 			ground_y = weight > 0.001 ? ground / weight : -1e9;
 
-			for (int i = 0; i < SURFACE_CACHE_WORDS; i++) values[i] = weight > 0.001 ? values[i] / weight : vec4(0.0);
+			for (int i = 0; i < SURFACE_CACHE_WORDS; i++) values[i] = weight > 0.001 ? values[i] / weight : float4(0.0);
 		}
 	]]
 	):gsub("%$B", block_name):gsub("%$N", noise2)
@@ -446,7 +446,7 @@ end
 function surface_cache.GetPinGLSL(block_name)
 	return (
 		get_common_glsl() .. FIND_GLSL .. [[
-		int surface_cache_pin_slot(ivec3 c, uint meta) {
+		int surface_cache_pin_slot(int3 c, uint meta) {
 			uint mask = uint($B.surface_cache_mask);
 			uint h = surface_cache_hash(c, meta, 0u);
 			uint check = surface_cache_mix(h ^ 0x9e3779b9u) | 2u;
@@ -498,18 +498,18 @@ function surface_cache.GetPinGLSL(block_name)
 				return -1;
 			}
 
-			requests.r[index] = ivec4(c, int(s | (meta << 24u)));
+			requests.r[index] = int4(c, int(s | (meta << 24u)));
 			return int(s);
 		}
 
-		int surface_cache_pin(vec3 P, vec3 N, out uint slot) {
+		int surface_cache_pin(float3 P, float3 N, out uint slot) {
 			slot = 0u;
 
 			if ($B.surface_cache_mask < 0) return -1;
 
 			uint axis = surface_cache_axis_of(N);
 			float cs = $B.surface_cache_cell * float(1 << SURFACE_CACHE_PIN_LEVEL);
-			int s = surface_cache_pin_slot(ivec3(floor((P + N * cs * 0.5) / cs)), uint(SURFACE_CACHE_PIN_LEVEL) | (axis << 4u));
+			int s = surface_cache_pin_slot(int3(floor((P + N * cs * 0.5) / cs)), uint(SURFACE_CACHE_PIN_LEVEL) | (axis << 4u));
 
 			if (s < 0) return -1;
 
@@ -579,14 +579,14 @@ local function build_pipeline()
 
 			#define CAPACITY ]] .. surface_cache.CAPACITY .. [[u
 			struct SurfaceCacheInstanceData_t { float f[]; }; typealias SurfaceCacheInstanceData = Ptr<SurfaceCacheInstanceData_t>;
-			struct SurfaceCacheBoxes_t { vec3 b[]; }; typealias SurfaceCacheBoxes = Ptr<SurfaceCacheBoxes_t>;
+			struct SurfaceCacheBoxes_t { float3 b[]; }; typealias SurfaceCacheBoxes = Ptr<SurfaceCacheBoxes_t>;
 			#define SWEEP ]] .. SWEEP .. [[u
 
 			static float hit_age;
 
 			// distance to the first hit within reach, or reach; hit_age is how long what it hit has stood there (its
 			// weathering age)
-			float trace(vec3 origin, vec3 dir, float reach) {
+			float trace(float3 origin, float3 dir, float reach) {
 				rayQueryEXT query;
 				rayQueryInitializeEXT(query, surface_cache_tlas, gl_RayFlagsOpaqueEXT, MASK, origin, 0.0, dir, reach);
 
@@ -626,11 +626,11 @@ local function build_pipeline()
 					uint key = entries.e[id * SURFACE_CACHE_STRIDE];
 
 					if (key > SURFACE_CACHE_TOMB) {
-						vec3 p = surface_cache_unpack_place(entries.e[id * SURFACE_CACHE_STRIDE + 1u], entries.e[id * SURFACE_CACHE_STRIDE + 2u]);
+						float3 p = surface_cache_unpack_place(entries.e[id * SURFACE_CACHE_STRIDE + 1u], entries.e[id * SURFACE_CACHE_STRIDE + 2u]);
 						SurfaceCacheBoxes boxes = SurfaceCacheBoxes(compute.boxes);
 
 						for (int k = 0; k < compute.box_count; k++) {
-							if (all(greaterThan(p, boxes.b[k * 2] - 9.0)) && all(lessThan(p, boxes.b[k * 2 + 1] + 9.0))) {
+							if (all((p > boxes.b[k * 2] - 9.0)) && all((p < boxes.b[k * 2 + 1] + 9.0))) {
 								entries.e[id * SURFACE_CACHE_STRIDE + 1u] |= 1u;
 								break;
 							}
@@ -644,20 +644,20 @@ local function build_pipeline()
 
 				if (id >= min(requests.count, SURFACE_CACHE_MAX_REQUESTS)) return;
 
-				ivec4 request = requests.r[id];
+				int4 request = requests.r[id];
 				uint slot = uint(request.w) & 0xFFFFFFu;
 				uint meta = uint(request.w) >> 24u;
 				uint level = meta & 15u;
-				vec3 n = surface_cache_axis(meta >> 4u);
+				float3 n = surface_cache_axis(meta >> 4u);
 				float cs = compute.cell * float(1u << level);
-				vec3 center = (vec3(request.xyz) + 0.5) * cs;
+				float3 center = (float3(request.xyz) + 0.5) * cs;
 				// the surface the cell is about lies somewhere across it along its axis; the rays start just off it
 				float found = trace(center + n * cs, -n, cs * 2.0);
 				float eps = max(cs * 0.1, 0.004);
-				vec3 origin = found < cs * 2.0 ? center + n * (cs - found + eps) : center;
-				vec3 axis = abs(n.x) > 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-				vec3 t1 = normalize(cross(n, axis));
-				vec3 t2 = cross(n, t1);
+				float3 origin = found < cs * 2.0 ? center + n * (cs - found + eps) : center;
+				float3 axis = abs(n.x) > 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
+				float3 t1 = normalize(cross(n, axis));
+				float3 t2 = cross(n, t1);
 				uint values[SURFACE_CACHE_WORDS];
 
 				for (int i = 0; i < SURFACE_CACHE_WORDS; i++) values[i] = 0u;
@@ -667,9 +667,9 @@ local function build_pipeline()
 				// the ground is the first thing straight down from the surface that also reaches 30 cm out in front of it: the
 				// floor at the foot of a wall or a balcony slab, what an object stands on, the surface itself for a floor, but
 				// not a narrow sill or trim, which the second ray falls past
-				vec3 out_front = vec3(n.x, 0.0, n.z) * 0.3;
-				float ground_y = origin.y - max(trace(origin, vec3(0.0, -1.0, 0.0), 7.0), trace(origin + out_front, vec3(0.0, -1.0, 0.0), 7.0));
-				uvec2 place = surface_cache_pack_place(center, surface_cache_pack_drop(center.y - ground_y));
+				float3 out_front = float3(n.x, 0.0, n.z) * 0.3;
+				float ground_y = origin.y - max(trace(origin, float3(0.0, -1.0, 0.0), 7.0), trace(origin + out_front, float3(0.0, -1.0, 0.0), 7.0));
+				uint2 place = surface_cache_pack_place(center, surface_cache_pack_drop(center.y - ground_y));
 				uint at = slot * SURFACE_CACHE_STRIDE;
 				entries.e[at + 1u] = place.x;
 				entries.e[at + 2u] = place.y;

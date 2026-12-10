@@ -35,7 +35,7 @@ local gradient_tex = Texture.New{
 		wrap_t = "clamp_to_edge",
 	},
 }
-gradient_tex:Shade([[ return vec4(uv.x, uv.y, 0.5, 1.0); ]])
+gradient_tex:Shade([[ return float4(uv.x, uv.y, 0.5, 1.0); ]])
 local msdf_tex = Texture.New{
 	width = 64,
 	height = 64,
@@ -49,19 +49,19 @@ local msdf_tex = Texture.New{
 	},
 }
 msdf_tex:Shade([[
-	vec2 center = vec2(0.5);
+	float2 center = float2(0.5);
 	float radius = 0.4;
 	float texels = 64.0;
-	vec2 to_center = center - uv;
+	float2 to_center = center - uv;
 	float d = (radius - length(to_center)) * texels;
-	vec2 normal = normalize(to_center);
+	float2 normal = normalize(to_center);
 	float r = d + normal.x;
 	float g = d + normal.y;
 	float b = d;
 	float spread = 10.0;
-	vec3 msdf = vec3(r, g, b) / (spread * 2.0) + 0.5;
+	float3 msdf = float3(r, g, b) / (spread * 2.0) + 0.5;
 	msdf = clamp(msdf, 0.0, 1.0);
-	return vec4(msdf, 1.0);
+	return float4(msdf, 1.0);
 ]])
 local sdf_tex = Texture.New{
 	width = 64,
@@ -76,13 +76,13 @@ local sdf_tex = Texture.New{
 	},
 }
 sdf_tex:Shade([[
-	vec2 center = vec2(0.5);
+	float2 center = float2(0.5);
 	float radius = 0.4;
 	float texels = 64.0;
 	float d = (radius - length(uv - center)) * texels;
 	float normalized = d / (10.0 * 2.0) + 0.5;
 	normalized = clamp(normalized, 0.0, 1.0);
-	return vec4(normalized);
+	return float4(normalized);
 ]])
 
 local function draw_circle(x, y, w, h, tex, use_msdf, outline, softness)

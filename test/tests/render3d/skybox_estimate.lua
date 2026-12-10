@@ -34,12 +34,12 @@ do
 		local cube = new_cube(256, "r16g16b16a16_sfloat")
 		cube:Shade(
 			[[
-				vec4 shade(vec2 uv, vec3 c) {
-					vec3 e = vec3(-c.y, c.z, -c.x);
-					vec3 h = normalize(vec3(e.x, 0.0, e.z) + vec3(1e-6));
-					float azimuth = atan(-h.x, h.z);
+				float4 shade(float2 uv, float3 c) {
+					float3 e = float3(-c.y, c.z, -c.x);
+					float3 h = normalize(float3(e.x, 0.0, e.z) + float3(1e-6));
+					float azimuth = atan2(-h.x, h.z);
 					float v = sqrt(clamp(asin(clamp(e.y, -1.0, 1.0)) / 3.14159265 + 0.5, 0.0, 1.0));
-					return vec4(textureLod(TEXTURE(sky_lut.index), vec2(azimuth / 6.28318531 + 0.5, v), 0.0).rgb * 1e-4, 1.0);
+					return float4(textureLod(TEXTURE(sky_lut.index), float2(azimuth / 6.28318531 + 0.5, v), 0.0).rgb * 1e-4, 1.0);
 				}
 			]],
 			{
@@ -77,17 +77,17 @@ T.Test3D("Graphics skybox coverage map puts clouds where the skybox has them", f
 	local cube = new_cube(256, "r16g16b16a16_sfloat")
 	-- a smooth sky with a textured patch between azimuth 20 and 110 degrees and elevation 20 and 60 degrees
 	cube:Shade([[
-		vec4 shade(vec2 uv, vec3 c) {
-			vec3 e = vec3(-c.y, c.z, -c.x);
-			vec3 sky = vec3(0.3, 0.5, 1.0) * (1.5 - e.y);
-			float azimuth = degrees(atan(e.x, e.z));
+		float4 shade(float2 uv, float3 c) {
+			float3 e = float3(-c.y, c.z, -c.x);
+			float3 sky = float3(0.3, 0.5, 1.0) * (1.5 - e.y);
+			float azimuth = degrees(atan2(e.x, e.z));
 			float elevation = degrees(asin(clamp(e.y, -1.0, 1.0)));
 
 			if (azimuth > 20.0 && azimuth < 110.0 && elevation > 20.0 && elevation < 60.0) {
-				sky *= 1.0 + 0.8 * sin(dot(e, vec3(0.8, 0.3, 0.5)) * 110.0) * sin(dot(e, vec3(-0.4, 0.6, 0.7)) * 97.0);
+				sky *= 1.0 + 0.8 * sin(dot(e, float3(0.8, 0.3, 0.5)) * 110.0) * sin(dot(e, float3(-0.4, 0.6, 0.7)) * 97.0);
 			}
 
-			return vec4(sky, 1.0);
+			return float4(sky, 1.0);
 		}
 	]])
 	local height = 1500
@@ -129,15 +129,15 @@ end)
 
 T.Test3D("Graphics skybox estimate calls a smooth grey sky overcast and a blue one not", function()
 	for _, case in ipairs{
-		{tint = "vec3(0.62, 0.64, 0.66)", overcast = true},
-		{tint = "vec3(0.3, 0.5, 1.0)", overcast = false},
+		{tint = "float3(0.62, 0.64, 0.66)", overcast = true},
+		{tint = "float3(0.3, 0.5, 1.0)", overcast = false},
 	} do
 		local cube = new_cube(256, "r16g16b16a16_sfloat")
 		cube:Shade(
 			(
 				[[
-			vec4 shade(vec2 uv, vec3 c) {
-				return vec4(%s * (1.5 - c.z), 1.0);
+			float4 shade(float2 uv, float3 c) {
+				return float4(%s * (1.5 - c.z), 1.0);
 			}
 		]]
 			):format(case.tint)

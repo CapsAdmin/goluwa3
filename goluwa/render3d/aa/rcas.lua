@@ -44,11 +44,11 @@ function rcas.BuildPass(options)
 
 			static const float RCAS_LIMIT = 0.25 - 1.0 / 16.0;
 
-			static ivec2 size;
+			static int2 size;
 			static float exposure;
 
-			vec3 load(ivec2 p) {
-				vec3 c = max(texelFetch(TEXTURE(rcas_data.source_tex), clamp(p, ivec2(0), size - 1), 0).rgb * exposure, vec3(0.0));
+			float3 load(int2 p) {
+				float3 c = max(texelFetch(TEXTURE(rcas_data.source_tex), clamp(p, int2(0), size - 1), 0).rgb * exposure, float3(0.0));
 				return c / (max(c.r, max(c.g, c.b)) + 1.0);
 			}
 
@@ -56,13 +56,13 @@ function rcas.BuildPass(options)
 				if (!pass_init()) return;
 				size = textureSize(TEXTURE(rcas_data.source_tex), 0);
 				exposure = get_compress_exposure(rcas_data.pre_exposure_tex);
-				ivec2 pixel = pass_pixel;
-				vec4 center = texelFetch(TEXTURE(rcas_data.source_tex), pixel, 0);
-				vec3 b = load(pixel + ivec2(0, -1));
-				vec3 d = load(pixel + ivec2(-1, 0));
-				vec3 e = load(pixel);
-				vec3 f = load(pixel + ivec2(1, 0));
-				vec3 h = load(pixel + ivec2(0, 1));
+				int2 pixel = pass_pixel;
+				float4 center = texelFetch(TEXTURE(rcas_data.source_tex), pixel, 0);
+				float3 b = load(pixel + int2(0, -1));
+				float3 d = load(pixel + int2(-1, 0));
+				float3 e = load(pixel);
+				float3 f = load(pixel + int2(1, 0));
+				float3 h = load(pixel + int2(0, 1));
 				float b_l = b.b * 0.5 + (b.r * 0.5 + b.g);
 				float d_l = d.b * 0.5 + (d.r * 0.5 + d.g);
 				float e_l = e.b * 0.5 + (e.r * 0.5 + e.g);
@@ -71,15 +71,15 @@ function rcas.BuildPass(options)
 				float noise = 0.25 * (b_l + d_l + f_l + h_l) - e_l;
 				float luma_range = max(max(max(b_l, d_l), max(e_l, f_l)), h_l) - min(min(min(b_l, d_l), min(e_l, f_l)), h_l);
 				noise = -0.5 * clamp(abs(noise) / max(luma_range, 1e-6), 0.0, 1.0) + 1.0;
-				vec3 min4 = min(min(b, d), min(f, h));
-				vec3 max4 = max(max(b, d), max(f, h));
+				float3 min4 = min(min(b, d), min(f, h));
+				float3 max4 = max(max(b, d), max(f, h));
 				float lower_limiter = clamp(e_l / max(min(min(b_l, d_l), min(f_l, h_l)), 1e-6), 0.0, 1.0);
-				vec3 hit_min = min4 / max(4.0 * max4, vec3(1e-6)) * lower_limiter;
-				vec3 hit_max = (1.0 - max4) / min(4.0 * min4 - 4.0, vec3(-1e-6));
-				vec3 lobe_rgb = max(-hit_min, hit_max);
+				float3 hit_min = min4 / max(4.0 * max4, float3(1e-6)) * lower_limiter;
+				float3 hit_max = (1.0 - max4) / min(4.0 * min4 - 4.0, float3(-1e-6));
+				float3 lobe_rgb = max(-hit_min, hit_max);
 				float lobe = max(-RCAS_LIMIT, min(max(lobe_rgb.r, max(lobe_rgb.g, lobe_rgb.b)), 0.0)) * rcas_data.sharpness * noise;
-				vec3 sharpened = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
-				set_color(vec4(sharpened / max(1.0 - max(sharpened.r, max(sharpened.g, sharpened.b)), 1e-6) / exposure, center.a));
+				float3 sharpened = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
+				set_color(float4(sharpened / max(1.0 - max(sharpened.r, max(sharpened.g, sharpened.b)), 1e-6) / exposure, center.a));
 			}
 		]],
 	}

@@ -546,14 +546,14 @@ do
 					)
 				local name = "out_" .. info.Attachment
 				local components = #debug_views[index].swizzle
-				local value_type = components == 1 and "float" or "vec" .. components
+				local value_type = components == 1 and "float" or "float" .. components
 				local padded = components == 4 and
 					"value" or
 					components == 3 and
-					"vec4(value, 1.0)" or
+					"float4(value, 1.0)" or
 					components == 2 and
-					"vec4(value, 0.0, 0.0)" or
-					"vec4(value, 0.0, 0.0, 0.0)"
+					"float4(value, 0.0, 0.0)" or
+					"float4(value, 0.0, 0.0, 0.0)"
 				images[i] = {
 					Name = name,
 					Format = qualifier,
@@ -580,15 +580,15 @@ do
 		expanded.StorageImages = images
 		return expanded,
 		table.concat{
-			"static ivec2 pass_pixel;\nstatic ivec2 pass_size;\nstatic vec2 pass_coord;\nstatic vec2 in_uv;\n",
+			"static int2 pass_pixel;\nstatic int2 pass_size;\nstatic float2 pass_coord;\nstatic float2 in_uv;\n",
 			"bool pass_init() {\n",
-			"\tpass_pixel = ivec2(gl_GlobalInvocationID.xy);\n",
+			"\tpass_pixel = int2(gl_GlobalInvocationID.xy);\n",
 			"\tpass_size = imageSize(",
 			first_image,
 			");\n",
-			"\tpass_coord = vec2(pass_pixel) + 0.5;\n",
-			"\tin_uv = pass_coord / vec2(pass_size);\n",
-			"\treturn all(lessThan(pass_pixel, pass_size));\n}\n",
+			"\tpass_coord = float2(pass_pixel) + 0.5;\n",
+			"\tin_uv = pass_coord / float2(pass_size);\n",
+			"\treturn all((pass_pixel < pass_size));\n}\n",
 			table.concat(writers),
 		}
 	end

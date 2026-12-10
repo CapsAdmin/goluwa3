@@ -132,8 +132,8 @@ function sky_columns.GetGLSL()
 		#define SKY_COLUMNS_GLSL
 		struct SkyColumnsHeader_t {
 			uint64_t columns[]] .. m .. [[];
-			ivec4 origin[]] .. m .. [[];
-			vec4 fall[]] .. m .. [[];
+			int4 origin[]] .. m .. [[];
+			float4 fall[]] .. m .. [[];
 			float cell[]] .. m .. [[];
 			int ready[]] .. m .. [[];
 			float pass;
@@ -151,7 +151,7 @@ function sky_columns.GetGLSL()
 		// cascade of the snow volume that holds it: on one of its column's surfaces what the volume traced to it,
 		// elsewhere under the first nothing, above the first (in a crown) a share less for each piece of vegetation
 		// the fall crossed above it; filtered over the four columns around it. False where no cascade holds the point
-		bool sky_columns_exposure(uint64_t address, vec3 world_pos, vec3 normal, out float exposure) {
+		bool sky_columns_exposure(uint64_t address, float3 world_pos, float3 normal, out float exposure) {
 			exposure = 0.0;
 
 			if (address == 0ul) return false;
@@ -162,19 +162,19 @@ function sky_columns.GetGLSL()
 				if (h.ready[c] == 0) continue;
 
 				float cell = h.cell[c];
-				vec3 p = world_pos + normal * cell;
-				vec4 fall = h.fall[c];
-				vec2 local = (p.xz - fall.xy * (p.y - fall.z)) / cell - vec2(h.origin[c].xz) - 0.5;
+				float3 p = world_pos + normal * cell;
+				float4 fall = h.fall[c];
+				float2 local = (p.xz - fall.xy * (p.y - fall.z)) / cell - float2(h.origin[c].xz) - 0.5;
 
-				if (any(lessThan(local, vec2(2.0))) || any(greaterThanEqual(local, vec2(float(h.size) - 3.0)))) continue;
+				if (any((local < float2(2.0))) || any((local >= float2(float(h.size) - 3.0)))) continue;
 
-				ivec2 corner = ivec2(floor(local));
-				vec2 f = local - vec2(corner);
+				int2 corner = int2(floor(local));
+				float2 f = local - float2(corner);
 				SkyColumnList list = SkyColumnList(h.columns[c]);
 				float tolerance = cell * ]] .. string.format("%.3f", sky_columns.SURFACE_CELLS) .. [[;
 
 				for (int k = 0; k < 4; k++) {
-					ivec2 tap = corner + ivec2(k & 1, k >> 1);
+					int2 tap = corner + int2(k & 1, k >> 1);
 					SnowColumn column = list.c[tap.y * h.size + tap.x];
 					float over = p.y - column.surface[0];
 					float value = 0.0;
@@ -206,9 +206,9 @@ function sky_columns.GetGLSL()
 		// the finest cascade holding p, unfiltered (a filtered height at a roof edge would hang between the roof and the
 		// ground), with its normal from the columns beside it where they lie on the same surface; false where no cascade
 		// holds p or nothing solid is below its column
-		bool sky_columns_surface(uint64_t address, vec3 p, out vec3 surface, out vec3 normal) {
+		bool sky_columns_surface(uint64_t address, float3 p, out float3 surface, out float3 normal) {
 			surface = p;
-			normal = vec3(0.0, 1.0, 0.0);
+			normal = float3(0.0, 1.0, 0.0);
 
 			if (address == 0ul) return false;
 
@@ -218,10 +218,10 @@ function sky_columns.GetGLSL()
 				if (h.ready[c] == 0) continue;
 
 				float cell = h.cell[c];
-				vec4 fall = h.fall[c];
-				ivec2 column = ivec2(floor((p.xz - fall.xy * (p.y - fall.z)) / cell)) - h.origin[c].xz;
+				float4 fall = h.fall[c];
+				int2 column = int2(floor((p.xz - fall.xy * (p.y - fall.z)) / cell)) - h.origin[c].xz;
 
-				if (any(lessThan(column, ivec2(1))) || any(greaterThanEqual(column, ivec2(h.size - 2)))) continue;
+				if (any((column < int2(1))) || any((column >= int2(h.size - 2)))) continue;
 
 				SkyColumnList list = SkyColumnList(h.columns[c]);
 				float here = list.c[column.y * h.size + column.x].surface[0];
@@ -230,9 +230,9 @@ function sky_columns.GetGLSL()
 
 				float rise_x = list.c[column.y * h.size + column.x + 1].surface[0] - here;
 				float rise_z = list.c[(column.y + 1) * h.size + column.x].surface[0] - here;
-				vec3 sky = normalize(vec3(fall.x, 1.0, fall.y));
+				float3 sky = normalize(float3(fall.x, 1.0, fall.y));
 				surface = p - sky * ((p.y - here) / sky.y);
-				normal = normalize(vec3(abs(rise_x) < cell * 2.0 ? -rise_x : 0.0, cell, abs(rise_z) < cell * 2.0 ? -rise_z : 0.0));
+				normal = normalize(float3(abs(rise_x) < cell * 2.0 ? -rise_x : 0.0, cell, abs(rise_z) < cell * 2.0 ? -rise_z : 0.0));
 				return true;
 			}
 
@@ -240,21 +240,21 @@ function sky_columns.GetGLSL()
 		}
 
 		// how far inside cascade c's square p is, from 0 at HANDOVER of its cells inside its edge to 1 BLEND cells on
-		float sky_columns_inside(SkyColumnsHeader h, int c, vec3 p) {
-			vec4 fall = h.fall[c];
-			vec3 local = vec3(p.x - fall.x * (p.y - fall.z), p.y, p.z - fall.y * (p.y - fall.z)) / h.cell[c] - vec3(h.origin[c].xyz);
-			vec3 edge = min(local, vec3(float(h.size)) - local);
+		float sky_columns_inside(SkyColumnsHeader h, int c, float3 p) {
+			float4 fall = h.fall[c];
+			float3 local = float3(p.x - fall.x * (p.y - fall.z), p.y, p.z - fall.y * (p.y - fall.z)) / h.cell[c] - float3(h.origin[c].xyz);
+			float3 edge = min(local, float3(float(h.size)) - local);
 			return clamp((min(edge.x, min(edge.y, edge.z)) - ]] .. sky_columns.HANDOVER .. [[.0) / ]] .. sky_columns.BLEND .. [[.0, 0.0, 1.0);
 		}
 
 		// the share of cascade level's snow mesh drawn at p, as how much it keeps toward the edge of its own square
 		// (handing over to the next coarser one, x) and how much finer cascades leave it (y): it is drawn where a dither
 		// value is below x and at or above 1 - y, so a cascade and the next finer one draw opposite pixels of the band
-		vec2 sky_columns_share(uint64_t address, vec3 p, int level) {
-			if (address == 0ul) return vec2(1.0);
+		float2 sky_columns_share(uint64_t address, float3 p, int level) {
+			if (address == 0ul) return float2(1.0);
 
 			SkyColumnsHeader h = SkyColumnsHeader(address);
-			vec2 share = vec2(1.0);
+			float2 share = float2(1.0);
 
 			if (level + 1 < h.count && h.ready[level + 1] != 0) share.x = sky_columns_inside(h, level, p);
 

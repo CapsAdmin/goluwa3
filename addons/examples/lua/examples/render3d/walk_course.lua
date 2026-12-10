@@ -46,9 +46,9 @@ local function spawn_stairs(base_center, step_count, step_size, material)
 end
 
 local walk_material = Material.FromConfig{
-	Albedo = "return vec4(0.22, 0.20, 0.18, 1.0);",
-	Metallic = "return vec4(0.0);",
-	Roughness = "return vec4(0.88);",
+	Albedo = "return float4(0.22, 0.20, 0.18, 1.0);",
+	Metallic = "return float4(0.0);",
+	Roughness = "return float4(0.88);",
 }
 spawn_static_box(Vec3(-10, -3.5, 3.5), Vec3(18, 1, 14), walk_material)
 spawn_stairs(Vec3(-16, -3.0, 0), 6, Vec3(1.1, 0.45, 4.5), walk_material)

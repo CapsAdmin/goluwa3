@@ -6,19 +6,19 @@ local Vec2 = import("goluwa/structs/vec2.lua")
 local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 local shared = import("addons/love/lua/libraries/graphics/shared.lua")
 local love_srgb_helper = [[
-vec3 love_srgb_to_linear(vec3 c) {
-	vec3 low = c / 12.92;
-	vec3 high = pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4));
-	return mix(low, high, step(vec3(0.0031308), c));
+float3 love_srgb_to_linear(float3 c) {
+	float3 low = c / 12.92;
+	float3 high = pow(max((c + 0.055) / 1.055, float3(0.0)), float3(2.4));
+	return lerp(low, high, step(float3(0.0031308), c));
 }
 
-vec3 love_linear_to_srgb(vec3 c) {
-	vec3 low = c * 12.92;
-	vec3 high = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-	return mix(low, high, step(vec3(0.0031308), c));
+float3 love_linear_to_srgb(float3 c) {
+	float3 low = c * 12.92;
+	float3 high = 1.055 * pow(max(c, float3(0.0)), float3(1.0 / 2.4)) - 0.055;
+	return lerp(low, high, step(float3(0.0031308), c));
 }
 
-vec4 love_authored_texel(int tex, vec4 c) {
+float4 love_authored_texel(int tex, float4 c) {
 	if (tex == U.texture_index && U.texture_is_srgb != 0) c.rgb = love_linear_to_srgb(c.rgb);
 	return c;
 }
@@ -318,10 +318,10 @@ local function build_volume_uniform_declarations(uniforms)
 		if uniform.kind == "VolumeImage" then
 			if #lines == 0 then
 				lines[#lines + 1] = [[
-						vec4 love_volume_texel_fetch(int tex, ivec3 coords, int lod, ivec4 info) {
-							if (tex < 0) return vec4(0.0);
-							if (coords.z < 0 || coords.z >= info.z) return vec4(0.0);
-							return texelFetch(TEXTURE(tex), ivec2(coords.x, coords.y + coords.z * info.y), lod);
+						float4 love_volume_texel_fetch(int tex, int3 coords, int lod, int4 info) {
+							if (tex < 0) return float4(0.0);
+							if (coords.z < 0 || coords.z >= info.z) return float4(0.0);
+							return texelFetch(TEXTURE(tex), int2(coords.x, coords.y + coords.z * info.y), lod);
 						}
 					]]
 			end
@@ -586,8 +586,8 @@ local function build_fragment_pipeline(obj, source)
 			},
 			Shader = [[
 					void main() {
-						vec4 love_vertex_position = U.world_matrix * vec4(in_pos, 1.0);
-						gl_Position = U.projection_view_world * vec4(in_pos, 1.0);
+						float4 love_vertex_position = U.world_matrix * float4(in_pos, 1.0);
+						gl_Position = U.projection_view_world * float4(in_pos, 1.0);
 						if (U.apply_love_depth != 0) {
 							gl_Position.z = clamp(1.0 - love_vertex_position.z, 0.0, 1.0) * gl_Position.w;
 						}
@@ -617,13 +617,13 @@ local function build_fragment_pipeline(obj, source)
 			},
 			CustomDeclarations = love_srgb_helper .. table.concat(defines, "\n") .. [[
 
-					vec4 love_texel(int tex, vec2 coords) {
-						if (tex < 0) return vec4(0.0);
+					float4 love_texel(int tex, float2 coords) {
+						if (tex < 0) return float4(0.0);
 						return love_authored_texel(tex, texture(TEXTURE(tex), coords));
 					}
 
-					vec4 love_image_texelFetch(int tex, ivec2 coords, int lod) {
-						if (tex < 0) return vec4(0.0);
+					float4 love_image_texelFetch(int tex, int2 coords, int lod) {
+						if (tex < 0) return float4(0.0);
 						return texelFetch(TEXTURE(tex), coords, lod);
 					}
 				]] .. (
@@ -638,8 +638,8 @@ local function build_fragment_pipeline(obj, source)
 				stripped_source,
 				[[
 					void main() {
-						vec4 love_color = in_color * U.global_color;
-						vec2 love_texture_coords = in_uv * U.uv_scale + U.uv_offset;
+						float4 love_color = in_color * U.global_color;
+						float2 love_texture_coords = in_uv * U.uv_scale + U.uv_offset;
 						out_color = effect(love_color, U.texture_index, love_texture_coords, gl_FragCoord.xy);
 						out_color.rgb = love_srgb_to_linear(out_color.rgb);
 						out_color.a *= U.alpha_multiplier;
@@ -723,17 +723,17 @@ local function build_vertex_fragment_pipeline(obj, source)
 
 	if #attributes > 0 then
 		love_texel_helper = [[
-					vec4 love_texel(int tex, vec2 coords) {
-						if (tex < 0) return vec4(0.0);
-						vec2 tex_size = vec2(textureSize(TEXTURE(tex), 0));
-						vec2 pixel = floor(clamp(coords, vec2(0.0), vec2(0.999999)) * tex_size);
-						return love_authored_texel(tex, texture(TEXTURE(tex), (pixel + 0.5) / max(tex_size, vec2(1.0))));
+					float4 love_texel(int tex, float2 coords) {
+						if (tex < 0) return float4(0.0);
+						float2 tex_size = float2(textureSize(TEXTURE(tex), 0));
+						float2 pixel = floor(clamp(coords, float2(0.0), float2(0.999999)) * tex_size);
+						return love_authored_texel(tex, texture(TEXTURE(tex), (pixel + 0.5) / max(tex_size, float2(1.0))));
 					}
 		]]
 	else
 		love_texel_helper = [[
-					vec4 love_texel(int tex, vec2 coords) {
-						if (tex < 0) return vec4(0.0);
+					float4 love_texel(int tex, float2 coords) {
+						if (tex < 0) return float4(0.0);
 						return love_authored_texel(tex, texture(TEXTURE(tex), coords));
 					}
 		]]
@@ -770,8 +770,8 @@ local function build_vertex_fragment_pipeline(obj, source)
 					void main() {
 						out_uv = in_uv;
 						out_color = in_color;
-						vec4 love_local_vertex_position = vec4(in_pos, 1.0);
-						vec4 love_depth_position = position(U.world_matrix, love_local_vertex_position);
+						float4 love_local_vertex_position = float4(in_pos, 1.0);
+						float4 love_depth_position = position(U.world_matrix, love_local_vertex_position);
 						gl_Position = position(U.projection_view_world, love_local_vertex_position);
 						if (U.apply_love_depth != 0) {
 							gl_Position.z = clamp(1.0 - love_depth_position.z, 0.0, 1.0) * gl_Position.w;
@@ -805,8 +805,8 @@ local function build_vertex_fragment_pipeline(obj, source)
 					#define extern
 
 			]] .. love_texel_helper .. [[
-					vec4 love_image_texelFetch(int tex, ivec2 coords, int lod) {
-						if (tex < 0) return vec4(0.0);
+					float4 love_image_texelFetch(int tex, int2 coords, int lod) {
+						if (tex < 0) return float4(0.0);
 						return texelFetch(TEXTURE(tex), coords, lod);
 					}
 
@@ -823,8 +823,8 @@ local function build_vertex_fragment_pipeline(obj, source)
 				cleaned_fragment,
 				[[
 					void main() {
-						vec4 love_color = in_color * U.global_color;
-						vec2 love_texture_coords = in_uv * U.uv_scale + U.uv_offset;
+						float4 love_color = in_color * U.global_color;
+						float2 love_texture_coords = in_uv * U.uv_scale + U.uv_offset;
 						]] .. (
 						has_fragment_effect and
 						"out_color = effect(love_color, U.texture_index, love_texture_coords, gl_FragCoord.xy);" or

@@ -39,14 +39,14 @@ function gpu_culling.Initialize()
 			Shader = [[
 
 			void main() {
-				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
-				ivec2 dst_size = imageSize(out_hiz);
+				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 dst_size = imageSize(out_hiz);
 
-				if (any(greaterThanEqual(pos, dst_size))) return;
+				if (any((pos >= dst_size))) return;
 
-				ivec2 src_size = textureSize(source_depth_tex, 0);
-				if (any(greaterThanEqual(pos, src_size))) return;
-				imageStore(out_hiz, pos, vec4(texelFetch(source_depth_tex, pos, 0).r, 0.0, 0.0, 1.0));
+				int2 src_size = textureSize(source_depth_tex, 0);
+				if (any((pos >= src_size))) return;
+				imageStore(out_hiz, pos, float4(texelFetch(source_depth_tex, pos, 0).r, 0.0, 0.0, 1.0));
 			}
 		]],
 		}
@@ -63,14 +63,14 @@ function gpu_culling.Initialize()
 			Shader = [[
 
 			void main() {
-				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
-				ivec2 dst_size = imageSize(out_hiz);
+				int2 pos = int2(gl_GlobalInvocationID.xy);
+				int2 dst_size = imageSize(out_hiz);
 
-				if (any(greaterThanEqual(pos, dst_size))) return;
+				if (any((pos >= dst_size))) return;
 
-				ivec2 src_size = imageSize(source_hiz);
-				ivec2 src_base = pos * 2;
-				ivec2 src_last = src_base + 1;
+				int2 src_size = imageSize(source_hiz);
+				int2 src_base = pos * 2;
+				int2 src_last = src_base + 1;
 
 				if (pos.x == dst_size.x - 1) src_last.x = src_size.x - 1;
 				if (pos.y == dst_size.y - 1) src_last.y = src_size.y - 1;
@@ -79,11 +79,11 @@ function gpu_culling.Initialize()
 
 				for (int y = src_base.y; y <= src_last.y; ++y) {
 					for (int x = src_base.x; x <= src_last.x; ++x) {
-						min_depth = min(min_depth, imageLoad(source_hiz, ivec2(x, y)).r);
+						min_depth = min(min_depth, imageLoad(source_hiz, int2(x, y)).r);
 					}
 				}
 
-				imageStore(out_hiz, pos, vec4(min_depth, 0.0, 0.0, 1.0));
+				imageStore(out_hiz, pos, float4(min_depth, 0.0, 0.0, 1.0));
 			}
 		]],
 		}

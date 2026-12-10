@@ -346,11 +346,11 @@ function surface_conditions.GetSitesGLSL()
 		#define SURFACE_CONDITION_SITES
 		#define SURFACE_CONDITION_SITES_PER_KIND ]] .. surface_conditions.SITES_PER_KIND .. [[u
 		struct SurfaceConditionSite {
-			vec3 position;
+			float3 position;
 			uint kind_seed;
-			vec3 normal;
+			float3 normal;
 			float spare0;
-			vec4 values;
+			float4 values;
 		};
 
 		struct SurfaceConditionSites_t { SurfaceConditionSite s[]; }; typealias SurfaceConditionSites = Ptr<SurfaceConditionSites_t>;
@@ -401,8 +401,8 @@ local function get_sim_glsl()
 
 	for _, name in ipairs(fields) do
 		members[#members + 1] = "float " .. name .. ";"
-		loads[#loads + 1] = string.format("c.%s = uintBitsToFloat(r.w[base + %du]);", name, field_word[name])
-		stores[#stores + 1] = string.format("r.w[base + %du] = floatBitsToUint(c.%s);", field_word[name], name)
+		loads[#loads + 1] = string.format("c.%s = asfloat(r.w[base + %du]);", name, field_word[name])
+		stores[#stores + 1] = string.format("r.w[base + %du] = asuint(c.%s);", field_word[name], name)
 		zeros[#zeros + 1] = "c." .. name .. " = 0.0;"
 	end
 
@@ -448,9 +448,9 @@ local function get_sim_glsl()
 		end
 
 		if kind.site then
-			functions[#functions + 1] = kind_function(kind, "site", {"vec4", "SurfaceCell c"}, kind.site, "return vec4(0.0);")
+			functions[#functions + 1] = kind_function(kind, "site", {"float4", "SurfaceCell c"}, kind.site, "return float4(0.0);")
 			site_calls[#site_calls + 1] = string.format(
-				"{ vec4 v = %s_site(c); if (any(greaterThan(v, vec4(0.0)))) sim_site(c, %du, v); }",
+				"{ float4 v = %s_site(c); if (any((v > float4(0.0)))) sim_site(c, %du, v); }",
 				kind.name,
 				kind.index
 			)
@@ -477,14 +477,14 @@ local function get_sim_glsl()
 			uint site_count[]] .. MAX_KINDS .. [[];
 			uint site_sum[]] .. MAX_KINDS * 4 .. [[];
 		}; typealias SimHeader = Ptr<SimHeader_t>;
-		struct SimMaterials_t { vec2 m[]; }; typealias SimMaterials = Ptr<SimMaterials_t>;
+		struct SimMaterials_t { float2 m[]; }; typealias SimMaterials = Ptr<SimMaterials_t>;
 		struct SimOps_t { float f[]; }; typealias SimOps = Ptr<SimOps_t>;
 		struct SimSites_t { SurfaceConditionSite s[]; }; typealias SimSites = Ptr<SimSites_t>;
 
 		struct SurfaceCell {
 			uint index;
-			vec3 position;
-			vec3 normal;
+			float3 position;
+			float3 normal;
 			float flammability;
 			bool thin;
 			uint flags;
@@ -503,14 +503,14 @@ local function get_sim_glsl()
 			return float((w >> 22u) ^ w) / 4294967296.0;
 		}
 
-		vec3 sim_random_tangent(SurfaceCell c, vec3 bias) {
-			vec3 n = c.normal;
-			vec3 r = vec3(sim_random(), sim_random(), sim_random()) * 2.0 - 1.0 + bias;
+		float3 sim_random_tangent(SurfaceCell c, float3 bias) {
+			float3 n = c.normal;
+			float3 r = float3(sim_random(), sim_random(), sim_random()) * 2.0 - 1.0 + bias;
 			r -= n * dot(r, n);
 			float l = length(r);
 
 			if (l < 1e-4) {
-				r = abs(n.y) < 0.9 ? vec3(n.z, 0.0, -n.x) : vec3(1.0, 0.0, 0.0);
+				r = abs(n.y) < 0.9 ? float3(n.z, 0.0, -n.x) : float3(1.0, 0.0, 0.0);
 				l = length(r);
 			}
 
@@ -522,11 +522,11 @@ local function get_sim_glsl()
 			uint base = index * SIM_RW;
 			SurfaceCell c;
 			c.index = index;
-			c.position = vec3(uintBitsToFloat(r.w[base + 1u]), uintBitsToFloat(r.w[base + 2u]), uintBitsToFloat(r.w[base + 3u]));
+			c.position = float3(asfloat(r.w[base + 1u]), asfloat(r.w[base + 2u]), asfloat(r.w[base + 3u]));
 			c.normal = oct_decode(unpackSnorm2x16(r.w[base + 4u]));
 			c.flags = r.w[base + 5u];
 			c.thin = (c.flags & 1u) != 0u;
-			c.flammability = uintBitsToFloat(r.w[base + 6u]);
+			c.flammability = asfloat(r.w[base + 6u]);
 			]] .. table.concat(loads, "\n") .. [[
 			return c;
 		}
@@ -540,9 +540,9 @@ local function get_sim_glsl()
 
 		// the first static surface along a ray: things that move are passed through, so the field only lies on the
 		// static world
-		bool sim_trace(vec3 origin, vec3 dir, float reach, out vec3 P, out vec3 N, out uint instance) {
-			P = vec3(0.0);
-			N = vec3(0.0, 1.0, 0.0);
+		bool sim_trace(float3 origin, float3 dir, float reach, out float3 P, out float3 N, out uint instance) {
+			P = float3(0.0);
+			N = float3(0.0, 1.0, 0.0);
 			instance = 0u;
 			rayQueryEXT q;
 			rayQueryInitializeEXT(q, sim_tlas, gl_RayFlagsNoOpaqueEXT, SIM_MASK, origin, 0.0, dir, reach);
@@ -568,7 +568,7 @@ local function get_sim_glsl()
 
 		// the cell of the surface at P facing N, made and pinned in the surface cache when it is not one yet; -1 when it
 		// cannot be had this step
-		int sim_cell(vec3 P, vec3 N, uint instance) {
+		int sim_cell(float3 P, float3 N, uint instance) {
 			uint slot;
 			int pinned = surface_cache_pin(P, N, slot);
 
@@ -582,7 +582,7 @@ local function get_sim_glsl()
 				return -1;
 			}
 
-			vec2 material = SimMaterials(compute.materials).m[min(scene_instances[instance].material_row, uint(compute.material_count) - 1u)];
+			float2 material = SimMaterials(compute.materials).m[min(scene_instances[instance].material_row, uint(compute.material_count) - 1u)];
 			SurfaceCell c;
 			c.index = index;
 			c.position = P;
@@ -594,17 +594,17 @@ local function get_sim_glsl()
 			]] .. table.concat(inits, "\n") .. [[
 			SimRecords r = SimRecords(compute.records);
 			uint base = index * SIM_RW;
-			r.w[base + 1u] = floatBitsToUint(P.x);
-			r.w[base + 2u] = floatBitsToUint(P.y);
-			r.w[base + 3u] = floatBitsToUint(P.z);
+			r.w[base + 1u] = asuint(P.x);
+			r.w[base + 2u] = asuint(P.y);
+			r.w[base + 3u] = asuint(P.z);
 			r.w[base + 4u] = packSnorm2x16(oct_encode(N));
-			r.w[base + 6u] = floatBitsToUint(c.flammability);
+			r.w[base + 6u] = asuint(c.flammability);
 			sim_store(c);
 			SimInbox inbox = SimInbox(compute.inbox);
 
 			for (uint i = 0u; i < SIM_IW; i++) inbox.w[index * SIM_IW + i] = 0u;
 
-			ivec3 q = ivec3(floor(P / compute.cell));
+			int3 q = int3(floor(P / compute.cell));
 
 			for (int k = 0; k < 3; k++) {
 				atomicMax(header.bounds_min[k], uint(SIM_BOUNDS_OFFSET - q[k]));
@@ -618,17 +618,17 @@ local function get_sim_glsl()
 		}
 
 		// a neighbouring surface a step along t: straight ahead, over an edge down the far side, or back under a lip
-		int sim_reach(SurfaceCell c, vec3 t) {
+		int sim_reach(SurfaceCell c, float3 t) {
 			float step = compute.cell * 1.5;
 			float lift = compute.cell * 0.4;
-			vec3 o = c.position + c.normal * lift;
-			vec3 P;
-			vec3 N;
+			float3 o = c.position + c.normal * lift;
+			float3 P;
+			float3 N;
 			uint instance;
 			bool found = sim_trace(o, t, step, P, N, instance);
 
 			if (!found) {
-				vec3 s = o + t * step;
+				float3 s = o + t * step;
 				found = sim_trace(s, -c.normal, lift + compute.cell, P, N, instance);
 
 				if (!found) found = sim_trace(s - c.normal * (lift + compute.cell * 0.5), -t, step, P, N, instance);
@@ -641,11 +641,11 @@ local function get_sim_glsl()
 		}
 
 		int sim_above(SurfaceCell c, float height) {
-			vec3 P;
-			vec3 N;
+			float3 P;
+			float3 N;
 			uint instance;
 
-			if (!sim_trace(c.position + vec3(0.0, compute.cell * 0.5, 0.0), vec3(0.0, 1.0, 0.0), height, P, N, instance)) return -1;
+			if (!sim_trace(c.position + float3(0.0, compute.cell * 0.5, 0.0), float3(0.0, 1.0, 0.0), height, P, N, instance)) return -1;
 
 			return sim_cell(P, N, instance);
 		}
@@ -659,8 +659,8 @@ local function get_sim_glsl()
 			uint serial = uint(compute.sky_serial) & 0xFFFFFFu;
 
 			if ((c.flags >> 8u) != serial) {
-				vec3 P;
-				vec3 N;
+				float3 P;
+				float3 N;
 				uint instance;
 				bool blocked = sim_trace(c.position + c.normal * 0.1, compute.sky.xyz, 60.0, P, N, instance);
 				c.flags = (c.flags & 1u) | (blocked ? 0u : 2u) | (serial << 8u);
@@ -669,7 +669,7 @@ local function get_sim_glsl()
 			return (c.flags & 2u) != 0u ? compute.weather : 0.0;
 		}
 
-		void sim_site(SurfaceCell c, uint kind, vec4 v) {
+		void sim_site(SurfaceCell c, uint kind, float4 v) {
 			SimHeader header = SimHeader(compute.header);
 			uint i = atomicAdd(header.site_count[kind], 1u);
 
@@ -836,28 +836,28 @@ local function get_gpu()
 			if (op < 0) return;
 
 			uint b = uint(op) * 16u;
-			vec3 position = vec3(ops.f[b], ops.f[b + 1u], ops.f[b + 2u]);
+			float3 position = float3(ops.f[b], ops.f[b + 1u], ops.f[b + 2u]);
 			float radius = ops.f[b + 3u];
-			vec3 n = vec3(ops.f[b + 4u], ops.f[b + 5u], ops.f[b + 6u]);
+			float3 n = float3(ops.f[b + 4u], ops.f[b + 5u], ops.f[b + 6u]);
 			float amount = ops.f[b + 7u];
 			uint ray = id - uint(ops.f[b + 10u]);
 			int steps = int(ops.f[b + 11u]);
 			float spacing = ops.f[b + 12u];
 			float reach = ops.f[b + 13u];
 			uint side = uint(steps * 2 + 1);
-			vec3 origin;
-			vec3 dir;
+			float3 origin;
+			float3 dir;
 			float distance_limit;
 
 			if (ray < side * side) {
-				vec3 jitter = pcg3d_unorm(uvec3(ray, uint(ops.f[b + 14u]), 17u)) - 0.5;
+				float3 jitter = pcg3d_unorm(uint3(ray, uint(ops.f[b + 14u]), 17u)) - 0.5;
 				float u = (float(int(ray % side) - steps) + jitter.x * 0.6) * spacing;
 				float v = (float(int(ray / side) - steps) + jitter.y * 0.6) * spacing;
 
 				if (u * u + v * v > (radius + spacing * 0.5) * (radius + spacing * 0.5)) return;
 
-				vec3 U = normalize(cross(abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), n));
-				vec3 V = cross(n, U);
+				float3 U = normalize(cross(abs(n.y) > 0.9 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0), n));
+				float3 V = cross(n, U);
 				origin = position + n * reach + U * u + V * v;
 				dir = -n;
 				distance_limit = reach * 2.0;
@@ -865,13 +865,13 @@ local function get_gpu()
 				float k = float(ray - side * side);
 				float y = 1.0 - (k + 0.5) / 14.0 * 2.0;
 				float r = sqrt(1.0 - y * y);
-				dir = vec3(cos(k * 2.39996323) * r, y, sin(k * 2.39996323) * r);
+				dir = float3(cos(k * 2.39996323) * r, y, sin(k * 2.39996323) * r);
 				origin = position + n * 0.1;
 				distance_limit = radius + compute.cell;
 			}
 
-			vec3 P;
-			vec3 N;
+			float3 P;
+			float3 N;
 			uint instance;
 
 			if (!sim_trace(origin, dir, distance_limit, P, N, instance)) return;
@@ -889,7 +889,7 @@ local function get_gpu()
 			if (ops.f[b + 8u] < 0.5) {
 				atomicMax(SimInbox(compute.inbox).w[uint(index) * SIM_IW + word], uint(amount * falloff * ]] .. FIXED .. [[.0 + 0.5));
 			} else {
-				SimRecords(compute.records).w[uint(index) * SIM_RW + word] = floatBitsToUint(amount);
+				SimRecords(compute.records).w[uint(index) * SIM_RW + word] = asuint(amount);
 			}
 		}
 	]]
@@ -1227,24 +1227,24 @@ do
 		}
 		noise_texture:Shade(
 			glsl_common.GetHashGLSL() .. [[
-			vec2 noise_gradient(ivec2 c, int period, uint seed) {
+			float2 noise_gradient(int2 c, int period, uint seed) {
 				c = ((c % period) + period) % period;
-				float a = pcg_unorm(pcg3d(uvec3(uvec2(c), seed)).x) * 6.2831853;
-				return vec2(cos(a), sin(a));
+				float a = pcg_unorm(pcg3d(uint3(uint2(c), seed)).x) * 6.2831853;
+				return float2(cos(a), sin(a));
 			}
 
-			float gradient_noise(vec2 p, int period, uint seed) {
-				ivec2 i = ivec2(floor(p));
-				vec2 f = fract(p);
-				vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+			float gradient_noise(float2 p, int period, uint seed) {
+				int2 i = int2(floor(p));
+				float2 f = frac(p);
+				float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 				float a = dot(noise_gradient(i, period, seed), f);
-				float b = dot(noise_gradient(i + ivec2(1, 0), period, seed), f - vec2(1.0, 0.0));
-				float c = dot(noise_gradient(i + ivec2(0, 1), period, seed), f - vec2(0.0, 1.0));
-				float d = dot(noise_gradient(i + ivec2(1, 1), period, seed), f - vec2(1.0, 1.0));
-				return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+				float b = dot(noise_gradient(i + int2(1, 0), period, seed), f - float2(1.0, 0.0));
+				float c = dot(noise_gradient(i + int2(0, 1), period, seed), f - float2(0.0, 1.0));
+				float d = dot(noise_gradient(i + int2(1, 1), period, seed), f - float2(1.0, 1.0));
+				return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
 			}
 
-			float fbm(vec2 uv, int period, int octaves, uint seed) {
+			float fbm(float2 uv, int period, int octaves, uint seed) {
 				float sum = 0.0;
 				float amplitude = 0.5;
 				float norm = 0.0;
@@ -1259,23 +1259,23 @@ do
 				return clamp(sum / norm * 1.6 + 0.5, 0.0, 1.0);
 			}
 
-			vec2 cell_point(ivec2 c, int period) {
+			float2 cell_point(int2 c, int period) {
 				c = ((c % period) + period) % period;
-				return pcg3d_unorm(uvec3(uvec2(c), 913u)).xy;
+				return pcg3d_unorm(uint3(uint2(c), 913u)).xy;
 			}
 
-			vec2 voronoi(vec2 uv, int period) {
-				vec2 p = uv * float(period);
-				ivec2 i = ivec2(floor(p));
-				vec2 f = fract(p);
-				vec2 nearest_offset = vec2(0.0);
-				ivec2 nearest_cell = i;
+			float2 voronoi(float2 uv, int period) {
+				float2 p = uv * float(period);
+				int2 i = int2(floor(p));
+				float2 f = frac(p);
+				float2 nearest_offset = float2(0.0);
+				int2 nearest_cell = i;
 				float nearest = 8.0;
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
-						ivec2 g = ivec2(x, y);
-						vec2 r = vec2(g) + cell_point(i + g, period) - f;
+						int2 g = int2(x, y);
+						float2 r = float2(g) + cell_point(i + g, period) - f;
 						float d = dot(r, r);
 
 						if (d < nearest) {
@@ -1290,21 +1290,21 @@ do
 
 				for (int y = -2; y <= 2; y++) {
 					for (int x = -2; x <= 2; x++) {
-						ivec2 g = ivec2(floor(nearest_offset + f)) + ivec2(x, y);
-						vec2 r = vec2(g) + cell_point(i + g, period) - f;
-						vec2 delta = r - nearest_offset;
+						int2 g = int2(floor(nearest_offset + f)) + int2(x, y);
+						float2 r = float2(g) + cell_point(i + g, period) - f;
+						float2 delta = r - nearest_offset;
 
 						if (dot(delta, delta) > 1e-5) edge = min(edge, dot(0.5 * (nearest_offset + r), normalize(delta)));
 					}
 				}
 
-				ivec2 wrapped = ((nearest_cell % period) + period) % period;
-				return vec2(edge, pcg_unorm(pcg3d(uvec3(uvec2(wrapped), 77u)).x));
+				int2 wrapped = ((nearest_cell % period) + period) % period;
+				return float2(edge, pcg_unorm(pcg3d(uint3(uint2(wrapped), 77u)).x));
 			}
 
-			vec4 shade(vec2 uv, vec3 _cube_dir) {
-				vec2 cracks = voronoi(uv, 12);
-				return vec4(fbm(uv, 4, 5, 3u), fbm(uv, 16, 4, 101u), clamp(cracks.x * 2.0, 0.0, 1.0), cracks.y);
+			float4 shade(float2 uv, float3 _cube_dir) {
+				float2 cracks = voronoi(uv, 12);
+				return float4(fbm(uv, 4, 5, 3u), fbm(uv, 16, 4, 101u), clamp(cracks.x * 2.0, 0.0, 1.0), cracks.y);
 			}
 		]]
 		)
@@ -1351,10 +1351,10 @@ function surface_conditions.GetCommonGLSL(block_name)
 		medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetOctahedralGLSL() .. glsl_common.GetBlackbodyGLSL() .. [[
 		#ifndef GOLUWA_SURFACE_EFFECTS_COMMON
 		#define GOLUWA_SURFACE_EFFECTS_COMMON
-		vec4 effect_noise(vec3 P, vec3 N, float scale) {
-			vec3 w = N * N;
+		float4 effect_noise(float3 P, float3 N, float scale) {
+			float3 w = N * N;
 			w *= w;
-			w /= dot(w, vec3(1.0));
+			w /= dot(w, float3(1.0));
 			return texture(TEXTURE(BLOCK.effect_noise_tex), P.zy * scale) * w.x + texture(TEXTURE(BLOCK.effect_noise_tex), P.xz * scale) * w.y + texture(TEXTURE(BLOCK.effect_noise_tex), P.xy * scale) * w.z;
 		}
 		]] .. table.concat(out, "\n") .. [[
@@ -1375,7 +1375,7 @@ function surface_conditions.GetGLSL(block_name)
 	for _, name in ipairs(channels) do
 		members[#members + 1] = "float " .. name .. ";"
 		defaults[#defaults + 1] = "e." .. name .. " = 0.0;"
-		reads[#reads + 1] = string.format("e.%s += uintBitsToFloat(r.w[base + %du]) * w;", name, field_word[name])
+		reads[#reads + 1] = string.format("e.%s += asfloat(r.w[base + %du]) * w;", name, field_word[name])
 		scales[#scales + 1] = string.format("e.%s *= coverage;", name)
 	end
 
@@ -1396,13 +1396,13 @@ function surface_conditions.GetGLSL(block_name)
 
 		struct SurfaceConditions {
 			]] .. table.concat(members, "\n") .. [[
-			vec3 P;
-			vec3 N;
+			float3 P;
+			float3 N;
 		};
 
 		// the field at a surface point from the pinned cells of the surface cache around it, renormalised over the cells
 		// that exist, so its edges are soft
-		bool sample_surface_condition_field(vec3 P, vec3 N, inout SurfaceConditions e) {
+		bool sample_surface_condition_field(float3 P, float3 N, inout SurfaceConditions e) {
 			uint records[4];
 			float weights[4];
 			surface_cache_pinned(P, N, records, weights);
@@ -1425,13 +1425,13 @@ function surface_conditions.GetGLSL(block_name)
 			return true;
 		}
 
-		bool sample_surface_conditions(vec3 P, vec3 N, float dynamic, vec3 noise_P, vec3 noise_N, out SurfaceConditions e) {
+		bool sample_surface_conditions(float3 P, float3 N, float dynamic, float3 noise_P, float3 noise_N, out SurfaceConditions e) {
 			]] .. table.concat(defaults, "\n") .. [[
 			e.P = noise_P;
 			e.N = normalize(noise_N);
 			bool found = false;
 
-			if (SURFACE_CONDITIONS != 0 && dynamic < 0.5 && BLOCK.effect_active != 0 && all(greaterThanEqual(P, BLOCK.effect_min)) && all(lessThanEqual(P, BLOCK.effect_max))) {
+			if (SURFACE_CONDITIONS != 0 && dynamic < 0.5 && BLOCK.effect_active != 0 && all((P >= BLOCK.effect_min)) && all((P <= BLOCK.effect_max))) {
 				found = sample_surface_condition_field(P, N, e);
 			}
 

@@ -1515,8 +1515,8 @@ function lens.GetGLSL(b)
 		static const float LENS_APERTURE_MAX = ]] .. string.format("%.1f", lens.APERTURE_MAX) .. [[;
 
 		float lens_aperture_radius(float angle, float curvature) {
-			float polygon = texture(TEXTURE(]] .. b .. [[.lens_aperture_tex), vec2(angle / 6.2831853, 0.5)).r;
-			return mix(polygon, 1.0, curvature);
+			float polygon = texture(TEXTURE(]] .. b .. [[.lens_aperture_tex), float2(angle / 6.2831853, 0.5)).r;
+			return lerp(polygon, 1.0, curvature);
 		}
 
 		float lens_aperture_area(float curvature) {
@@ -1530,24 +1530,24 @@ function lens.GetGLSL(b)
 
 		float lens_curvature_at(float n) {
 			float open = clamp(1.0 - log2(lens_aperture(n) / ]] .. b .. [[.lens_aperture_min) / ]] .. string.format("%.3f", lens.OPENING_STOPS) .. [[, 0.0, 1.0);
-			return mix(]] .. b .. [[.lens_curvature, 1.0, open);
+			return lerp(]] .. b .. [[.lens_curvature, 1.0, open);
 		}
 
 		float lens_stop_radius(float n) {
 			return ]] .. b .. [[.lens_stop_scale * ]] .. b .. [[.lens_focal / (2.0 * lens_aperture(n));
 		}
 
-		float lens_shape_distance(vec2 q, float curvature) {
+		float lens_shape_distance(float2 q, float curvature) {
 			float scale = sqrt(3.14159265 / lens_aperture_area(curvature));
-			return length(q) - scale * lens_aperture_radius(atan(q.y, q.x), curvature);
+			return length(q) - scale * lens_aperture_radius(atan2(q.y, q.x), curvature);
 		}
 
-		float lens_disk_distance(vec2 q, vec2 field_mm, vec2 disk, float stop_radius) {
+		float lens_disk_distance(float2 q, float2 field_mm, float2 disk, float stop_radius) {
 			float radius = disk.y < 0.0 ? -disk.y : disk.y / stop_radius;
 			return length(q - disk.x * field_mm / stop_radius) - radius;
 		}
 
-		float lens_bokeh_distance(vec2 q, vec2 field_mm, float n) {
+		float lens_bokeh_distance(float2 q, float2 field_mm, float n) {
 			float stop_radius = lens_stop_radius(n);
 			float d = lens_shape_distance(q, lens_curvature_at(n));
 			d = max(d, lens_disk_distance(q, field_mm, ]] .. b .. [[.lens_main_disks0.xy, stop_radius));

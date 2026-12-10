@@ -45,7 +45,7 @@ do
 		for id, class in ipairs(road_grid.CLASSES) do
 			local v = class[index]
 			values[id] = type(v) == "table" and
-				string.format("vec3(%f, %f, %f)", v[1], v[2], v[3]) or
+				string.format("float3(%f, %f, %f)", v[1], v[2], v[3]) or
 				string.format("%f", v)
 		end
 
@@ -57,9 +57,9 @@ do
 		[=[
 static const float EARTH_ROAD_HALF_WIDTH[%d] = float[](0.0, %s);
 static const float EARTH_ROAD_SHOULDER[%d] = float[](0.0, %s);
-static const vec3 EARTH_ROAD_COLOR[%d] = vec3[](vec3(0.0), %s);
+static const float3 EARTH_ROAD_COLOR[%d] = float3[](float3(0.0), %s);
 static const float EARTH_ROAD_COVER[%d] = float[](0.0, %s);
-static const vec3 EARTH_ROAD_UNPAVED = vec3(%f, %f, %f);
+static const float3 EARTH_ROAD_UNPAVED = float3(%f, %f, %f);
 ]=],
 		count,
 		array(2),

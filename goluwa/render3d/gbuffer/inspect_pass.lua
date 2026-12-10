@@ -28,18 +28,18 @@ end
 
 local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 		[[
-	float gbuffer_view_distance(ivec2 pixel) {
+	float gbuffer_view_distance(int2 pixel) {
 		float depth = gbuffer_depth(pixel);
-		vec2 ndc = (vec2(pixel) + 0.5) / debug_data.render_size * 2.0 - 1.0;
-		vec4 view_position = debug_data.inv_projection * vec4(ndc, depth, 1.0);
+		float2 ndc = (float2(pixel) + 0.5) / debug_data.render_size * 2.0 - 1.0;
+		float4 view_position = debug_data.inv_projection * float4(ndc, depth, 1.0);
 		return length(view_position.xyz / view_position.w);
 	}
 
-	vec3 inspect_entry(int index, ivec2 pixel) {
-		if (index != %d && gbuffer_depth(pixel) == 0.0) return vec3(0.06);
+	float3 inspect_entry(int index, int2 pixel) {
+		if (index != %d && gbuffer_depth(pixel) == 0.0) return float3(0.06);
 
 		%s
-		return vec3(0.0);
+		return float3(0.0);
 	}
 
 	bool inspect_is_normal(int index) {
@@ -62,63 +62,63 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 		return -1;
 	}
 
-	vec4 inspect_target(int index, ivec2 pixel) {
+	float4 inspect_target(int index, int2 pixel) {
 		%s
-		return vec4(0.0);
+		return float4(0.0);
 	}
 
 	void main() {
 		if (!pass_init()) return;
-		ivec2 pixel = pass_pixel;
-		vec3 shown = vec3(0.0);
+		int2 pixel = pass_pixel;
+		float3 shown = float3(0.0);
 
 		if (debug_data.mode == %d || debug_data.mode == %d) {
 			int count = debug_data.count;
 			int columns = max(int(ceil(sqrt(float(count)))), 1);
 			int rows = (count + columns - 1) / columns;
-			vec2 cell = debug_data.render_size / vec2(float(columns), float(rows));
-			ivec2 tile = ivec2(pass_coord / cell);
+			float2 cell = debug_data.render_size / float2(float(columns), float(rows));
+			int2 tile = int2(pass_coord / cell);
 			int index = tile.y * columns + tile.x;
 
 			if (index < count) {
-				vec2 local = (pass_coord - vec2(tile) * cell) / cell;
-				ivec2 sample_pixel = ivec2(local * debug_data.render_size);
+				float2 local = (pass_coord - float2(tile) * cell) / cell;
+				int2 sample_pixel = int2(local * debug_data.render_size);
 
 				if (debug_data.mode == %d) {
 					shown = inspect_target(index, sample_pixel).rgb;
 				} else {
 					int entry = inspect_nth_entry(index);
-					shown = entry >= 0 ? inspect_entry(entry, sample_pixel) : vec3(0.0);
+					shown = entry >= 0 ? inspect_entry(entry, sample_pixel) : float3(0.0);
 				}
 
-				if (min(min(local.x, local.y), min(1.0 - local.x, 1.0 - local.y)) < 0.004) shown = vec3(0.0);
+				if (min(min(local.x, local.y), min(1.0 - local.x, 1.0 - local.y)) < 0.004) shown = float3(0.0);
 			}
 		} else if (debug_data.mode == %d) {
 			shown = inspect_entry(debug_data.index, pixel);
 
 			if (inspect_is_normal(debug_data.index)) {
 				float radius = debug_data.render_size.y * 0.1;
-				vec2 offset = vec2(debug_data.render_size.x - radius * 1.4, debug_data.render_size.y - radius * 1.4);
-				vec2 d = (pass_coord - offset) / radius;
+				float2 offset = float2(debug_data.render_size.x - radius * 1.4, debug_data.render_size.y - radius * 1.4);
+				float2 d = (pass_coord - offset) / radius;
 				d.y = -d.y;
 				float len = length(d);
 
 				if (len < 1.0) {
-					vec3 view_normal = vec3(d, sqrt(1.0 - len * len));
-					vec3 sphere = debug_data.normal_source == 2 ? view_normal : normalize(mat3(debug_data.inv_view) * view_normal);
+					float3 view_normal = float3(d, sqrt(1.0 - len * len));
+					float3 sphere = debug_data.normal_source == 2 ? view_normal : normalize(mat3(debug_data.inv_view) * view_normal);
 					shown = sphere * 0.5 + 0.5;
 				} else if (len < 1.04) {
-					shown = vec3(0.0);
+					shown = float3(0.0);
 				}
 			}
 		} else {
-			vec4 raw = inspect_target(debug_data.index, pixel);
+			float4 raw = inspect_target(debug_data.index, pixel);
 
 			if (debug_data.channel == 0) shown = raw.rgb;
-			else shown = vec3(raw[debug_data.channel - 1]);
+			else shown = float3(raw[debug_data.channel - 1]);
 		}
 
-		set_color(vec4(shown, 1.0));
+		set_color(float4(shown, 1.0));
 	}
 ]]
 	):format(

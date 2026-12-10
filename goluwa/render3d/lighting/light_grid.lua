@@ -71,8 +71,8 @@ local function declarations(binding)
 		#define LIGHT_GRID_LEVELS %d
 		#define LIGHT_GRID_DIM %d
 		struct LightGrid {
-			vec4 m_light_grid_levels[LIGHT_GRID_LEVELS];
-			ivec4 m_light_grid_info;
+			float4 m_light_grid_levels[LIGHT_GRID_LEVELS];
+			int4 m_light_grid_info;
 			uint m_light_grid_cells[];
 		};
 		[vk::binding(%d, 0)] GLSLShaderStorageBuffer<LightGrid, Std430DataLayout> LightGrid_block;
@@ -88,12 +88,12 @@ end
 
 function light_grid.GetGLSL(binding)
 	return declarations(binding) .. [[
-		int light_grid_cell(vec3 P) {
+		int light_grid_cell(float3 P) {
 			for (int l = 0; l < light_grid_info.x; l++) {
-				vec4 level = light_grid_levels[l];
-				ivec3 c = ivec3(floor((P - level.xyz) / level.w));
+				float4 level = light_grid_levels[l];
+				int3 c = int3(floor((P - level.xyz) / level.w));
 
-				if (all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, ivec3(LIGHT_GRID_DIM)))) {
+				if (all((c >= int3(0))) && all((c < int3(LIGHT_GRID_DIM)))) {
 					return ((l * LIGHT_GRID_DIM + c.z) * LIGHT_GRID_DIM + c.y) * LIGHT_GRID_DIM + c.x;
 				}
 			}
@@ -182,33 +182,33 @@ light_grid.pipeline = {
 	CustomDeclarations = declarations(BINDING_GRID),
 	Shader = scene_lights.GetLightGLSLCode() .. [[
 		static const int LIGHT_GRID_GROUP = 64;
-		groupshared vec4 group_position[LIGHT_GRID_GROUP];
-		groupshared vec4 group_direction[LIGHT_GRID_GROUP];
-		groupshared vec4 group_params[LIGHT_GRID_GROUP];
-		groupshared vec4 group_falloff[LIGHT_GRID_GROUP];
+		groupshared float4 group_position[LIGHT_GRID_GROUP];
+		groupshared float4 group_direction[LIGHT_GRID_GROUP];
+		groupshared float4 group_params[LIGHT_GRID_GROUP];
+		groupshared float4 group_falloff[LIGHT_GRID_GROUP];
 		groupshared float group_power[LIGHT_GRID_GROUP];
 		static float cull_illuminance;
 
-		bool light_grid_reaches(int i, vec3 box_min, vec3 box_max, float radius) {
-			vec4 position = group_position[i];
+		bool light_grid_reaches(int i, float3 box_min, float3 box_max, float radius) {
+			float4 position = group_position[i];
 			int type = int(position.w);
 
 			if (type == 0) return true;
 
 			float range = group_params[i].x;
-			vec3 d = position.xyz - clamp(position.xyz, box_min, box_max);
+			float3 d = position.xyz - clamp(position.xyz, box_min, box_max);
 
 			if (dot(d, d) >= range * range) return false;
 
-			vec4 falloff = group_falloff[i];
+			float4 falloff = group_falloff[i];
 			float nearest = length(d);
 
 			if (group_power[i] < cull_illuminance * max(falloff.x + nearest * (falloff.y + nearest * falloff.z), 0.0025)) return false;
 
 			if (type == 1) return true;
 
-			vec3 from_light = (box_min + box_max) * 0.5 - position.xyz;
-			vec3 direction = normalize(group_direction[i].xyz);
+			float3 from_light = (box_min + box_max) * 0.5 - position.xyz;
+			float3 direction = normalize(group_direction[i].xyz);
 			float axial = dot(from_light, direction);
 
 			if (type == 2) return axial - radius <= 0.2 * (length(from_light) + radius);
@@ -223,23 +223,23 @@ light_grid.pipeline = {
 		}
 
 		void main() {
-			ivec3 id = ivec3(gl_GlobalInvocationID);
+			int3 id = int3(gl_GlobalInvocationID);
 			int l = id.z / LIGHT_GRID_DIM;
 			int local_index = int(gl_LocalInvocationIndex);
 			int count = light_grid_data.light_count;
 			int words = light_grid_data.words;
-			ivec3 c = ivec3(id.xy, id.z % LIGHT_GRID_DIM);
-			vec4 level = light_grid_data.levels[l];
-			vec3 box_min = level.xyz + vec3(c) * level.w;
-			vec3 box_max = box_min + level.w;
+			int3 c = int3(id.xy, id.z % LIGHT_GRID_DIM);
+			float4 level = light_grid_data.levels[l];
+			float3 box_min = level.xyz + float3(c) * level.w;
+			float3 box_max = box_min + level.w;
 			float radius = level.w * 0.86602540378;
 			int cell = ((l * LIGHT_GRID_DIM + c.z) * LIGHT_GRID_DIM + c.y) * LIGHT_GRID_DIM + c.x;
-			float exposure = light_grid_data.exposure_tex == -1 ? 0.0 : texture(TEXTURE(light_grid_data.exposure_tex), vec2(0.5)).r;
+			float exposure = light_grid_data.exposure_tex == -1 ? 0.0 : texture(TEXTURE(light_grid_data.exposure_tex), float2(0.5)).r;
 			cull_illuminance = exposure > 0.0 ? light_grid_data.cull_luminance * 3.14159265359 / exposure : 0.0;
-			bool far = id == ivec3(0);
-			vec4 outer = light_grid_data.levels[LIGHT_GRID_LEVELS - 1];
-			vec3 outer_min = outer.xyz;
-			vec3 outer_max = outer.xyz + outer.w * float(LIGHT_GRID_DIM);
+			bool far = id == int3(0);
+			float4 outer = light_grid_data.levels[LIGHT_GRID_LEVELS - 1];
+			float3 outer_min = outer.xyz;
+			float3 outer_max = outer.xyz + outer.w * float(LIGHT_GRID_DIM);
 			int far_cell = LIGHT_GRID_LEVELS * LIGHT_GRID_DIM * LIGHT_GRID_DIM * LIGHT_GRID_DIM;
 
 			if (far) {
@@ -247,7 +247,7 @@ light_grid.pipeline = {
 					light_grid_levels[i] = light_grid_data.levels[i];
 				}
 
-				light_grid_info = ivec4(LIGHT_GRID_LEVELS, words, 0, 0);
+				light_grid_info = int4(LIGHT_GRID_LEVELS, words, 0, 0);
 			}
 
 			for (int base = 0; base < count; base += LIGHT_GRID_GROUP) {
@@ -275,10 +275,10 @@ light_grid.pipeline = {
 						if (light_grid_reaches(k, box_min, box_max, radius)) bits |= 1u << uint(b);
 
 						if (far) {
-							vec4 position = group_position[k];
+							float4 position = group_position[k];
 							float range = group_params[k].x;
 
-							if (int(position.w) == 0 || int(position.w) == 2 || any(lessThan(position.xyz - range, outer_min)) || any(greaterThan(position.xyz + range, outer_max))) far_bits |= 1u << uint(b);
+							if (int(position.w) == 0 || int(position.w) == 2 || any((position.xyz - range < outer_min)) || any((position.xyz + range > outer_max))) far_bits |= 1u << uint(b);
 						}
 					}
 

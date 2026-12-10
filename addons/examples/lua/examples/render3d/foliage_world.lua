@@ -22,40 +22,40 @@ local RIDGE_X, RIDGE_Z = -340, -60
 local SCATTER_CEILING = 54
 local HEIGHT_GLSL = (
 	[=[
-static const vec2 MESA = vec2(%f, %f);
-static const vec2 MESA_HALF = vec2(%f, %f);
+static const float2 MESA = float2(%f, %f);
+static const float2 MESA_HALF = float2(%f, %f);
 static const float MESA_TOP = %f;
-static const vec2 LAKE = vec2(%f, %f);
+static const float2 LAKE = float2(%f, %f);
 static const float LAKE_RADIUS = %f;
-static const vec2 FOREST = vec2(%f, %f);
-static const vec2 RIDGE = vec2(%f, %f);
+static const float2 FOREST = float2(%f, %f);
+static const float2 RIDGE = float2(%f, %f);
 
-float ridge_amount(vec2 p) {
-	vec2 r = (p - RIDGE) / vec2(55.0, 260.0);
+float ridge_amount(float2 p) {
+	float2 r = (p - RIDGE) / float2(55.0, 260.0);
 	return exp(-dot(r, r));
 }
 
-float world_base(vec2 p) {
+float world_base(float2 p) {
 	float h = 13.0 + 5.0 * sin(p.x * 0.011) * cos(p.y * 0.013) + 3.0 * sin(p.x * 0.023 + p.y * 0.017 + 1.3);
-	vec2 f = (p - FOREST) / 230.0;
+	float2 f = (p - FOREST) / 230.0;
 	h += 24.0 * exp(-dot(f, f));
 	h += 34.0 * ridge_amount(p) * (0.75 + 0.25 * sin(p.y * 0.021));
-	return mix(h, -7.0, smoothstep(1.35, 0.55, length(p - LAKE) / LAKE_RADIUS));
+	return lerp(h, -7.0, smoothstep(1.35, 0.55, length(p - LAKE) / LAKE_RADIUS));
 }
 
-float mesa_amount(vec2 p, float bake_step) {
-	vec2 q = abs(p - MESA) - MESA_HALF;
+float mesa_amount(float2 p, float bake_step) {
+	float2 q = abs(p - MESA) - MESA_HALF;
 	float outside = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
 	float south = smoothstep(MESA.y + MESA_HALF.y - 10.0, MESA.y + MESA_HALF.y + 10.0, p.y);
 	float ragged = pn_fbm_lod(p / 30.0, 3, 30.0, bake_step) * 7.0 + pn_fbm_lod(p / 90.0 + 4.0, 2, 90.0, bake_step) * 12.0;
-	return 1.0 - smoothstep(0.0, mix(22.0, 200.0, south), outside + ragged * (1.0 - south));
+	return 1.0 - smoothstep(0.0, lerp(22.0, 200.0, south), outside + ragged * (1.0 - south));
 }
 
-float terrain_height(vec2 world) {
+float terrain_height(float2 world) {
 	float bake_step = terrain_bake_step();
 	float mesa = mesa_amount(world, bake_step);
 	float detail = pn_fbm_lod(world / 40.0, 3, 40.0, bake_step);
-	return mix(world_base(world), MESA_TOP, mesa) + detail * 0.8 * (1.0 - mesa);
+	return lerp(world_base(world), MESA_TOP, mesa) + detail * 0.8 * (1.0 - mesa);
 }
 ]=]
 ):format(
@@ -73,34 +73,34 @@ float terrain_height(vec2 world) {
 	RIDGE_Z
 )
 local SPLAT_GLSL = [=[
-vec4 terrain_splat(vec2 world, float h, vec3 n) {
-	vec2 p = world;
+float4 terrain_splat(float2 world, float h, float3 n) {
+	float2 p = world;
 	float slope = 1.0 - n.y;
-	float fine = pn_fbm(p * 0.03 + vec2(9.0, -4.0), 3) * 0.5;
-	float breakup = pn_fbm(p * 0.006 + vec2(3.0, 5.0), 3) * 0.5;
+	float fine = pn_fbm(p * 0.03 + float2(9.0, -4.0), 3) * 0.5;
+	float breakup = pn_fbm(p * 0.006 + float2(3.0, 5.0), 3) * 0.5;
 	float rock = smoothstep(0.22, 0.4, slope + fine * 0.1);
 	float ridge = pow(ridge_amount(p), 0.4);
 	rock = max(rock, smoothstep(20.0, 28.0, h + breakup * 10.0) * ridge);
 	float lake = length(p - LAKE) / LAKE_RADIUS;
 	float sand = (1.0 - smoothstep(2.0, 4.5, h + fine * 2.0)) * step(lake, 1.7) * smoothstep(-0.25, 0.25, (p.x - LAKE.x) / LAKE_RADIUS + breakup);
 	float forest = smoothstep(1.05, 0.8, length((p - FOREST) / 270.0) + breakup * 0.6);
-	forest = max(forest, smoothstep(0.62, 0.7, pn_fbm(p * 0.005 + vec2(11.0, 2.0), 3) * 0.5 + 0.5 + fine * 0.1) * (1.0 - ridge));
-	vec4 w;
+	forest = max(forest, smoothstep(0.62, 0.7, pn_fbm(p * 0.005 + float2(11.0, 2.0), 3) * 0.5 + 0.5 + fine * 0.1) * (1.0 - ridge));
+	float4 w;
 	w.w = sand * (1.0 - rock);
 	w.z = rock;
 	w.y = forest * (1.0 - rock) * (1.0 - w.w);
 	w.x = max(1.0 - w.w - w.z - w.y, 0.0);
-	return w / max(dot(w, vec4(1.0)), 0.0001);
+	return w / max(dot(w, float4(1.0)), 0.0001);
 }
 ]=]
 local COLOR_GLSL = [=[
-vec3 terrain_color(vec2 world, float h, vec3 n) {
-	float patches = pn_fbm(world * 0.008 + vec2(1.0, 7.0), 3);
-	float shade = 0.92 + pn_fbm(world * 0.003 + vec2(8.0, 3.0), 2) * 0.1;
-	vec3 tint = mix(vec3(1.0), vec3(1.0, 0.92, 0.7), smoothstep(0.05, 0.45, patches) * 0.35);
-	float breakup = pn_fbm(world * 0.006 + vec2(3.0, 5.0), 3) * 0.5;
+float3 terrain_color(float2 world, float h, float3 n) {
+	float patches = pn_fbm(world * 0.008 + float2(1.0, 7.0), 3);
+	float shade = 0.92 + pn_fbm(world * 0.003 + float2(8.0, 3.0), 2) * 0.1;
+	float3 tint = lerp(float3(1.0), float3(1.0, 0.92, 0.7), smoothstep(0.05, 0.45, patches) * 0.35);
+	float breakup = pn_fbm(world * 0.006 + float2(3.0, 5.0), 3) * 0.5;
 	float forest = smoothstep(1.05, 0.8, length((world - FOREST) / 270.0) + breakup * 0.6);
-	tint *= mix(vec3(1.0), vec3(0.55, 0.5, 0.42), forest);
+	tint *= lerp(float3(1.0), float3(0.55, 0.5, 0.42), forest);
 	float wet = 1.0 - smoothstep(0.0, 1.5, h);
 	return clamp(tint * shade * (1.0 - wet * 0.35), 0.0, 1.0);
 }

@@ -49,7 +49,7 @@ function render3d.GetBloomFloor()
 end
 
 render3d.bloom_threshold_glsl = [[
-	float bloom_threshold_weight(vec3 color, float exposure, float threshold) {
+	float bloom_threshold_weight(float3 color, float exposure, float threshold) {
 		if (threshold <= 0.0) return 1.0;
 
 		float luma = luminance(color) * exposure;
@@ -226,26 +226,26 @@ local function get_prefilter()
 		Shader = blur.GetEdgeDefine("mirror") .. glsl_common.GetLuminanceGLSL() .. post_source.GetPreExposureFromExposureGLSL() .. render3d.bloom_threshold_glsl .. blur.GLSL .. [[
 			static float bloom_exposure;
 
-			vec4 bloom_fetch(vec2 p) {
-				vec2 q = clamp(blur_edge_position(p, compute.exact), vec2(0.0), compute.exact - 1.0);
-				vec2 uv = (q + 0.5) / vec2(textureSize(source_tex, 0));
-				vec3 color = textureLod(source_tex, uv, 0.0).rgb;
+			float4 bloom_fetch(float2 p) {
+				float2 q = clamp(blur_edge_position(p, compute.exact), float2(0.0), compute.exact - 1.0);
+				float2 uv = (q + 0.5) / float2(textureSize(source_tex, 0));
+				float3 color = textureLod(source_tex, uv, 0.0).rgb;
 
 				if (compute.has_layer != 0) color += textureLod(layer_tex, uv, 0.0).rgb;
 
 				color *= bloom_threshold_weight(color, bloom_exposure, compute.threshold);
-				return vec4(any(isnan(color)) || any(isinf(color)) ? vec3(0.0) : color, 1.0);
+				return float4(any(isnan(color)) || any(isinf(color)) ? float3(0.0) : color, 1.0);
 			}
 
 			void main() {
-				ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+				int2 p = int2(gl_GlobalInvocationID.xy);
 
-				if (any(greaterThanEqual(p, imageSize(out_level)))) return;
+				if (any((p >= imageSize(out_level)))) return;
 
-				bloom_exposure = compute.has_exposure != 0 ? texture(exposure_tex, vec2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, vec2(0.5)).r) : 1.0;
-				vec2 c = 2.0 * vec2(p) + 0.5;
-				vec4 sum = 0.25 * (bloom_fetch(c + vec2(-0.75, -0.75)) + bloom_fetch(c + vec2(0.75, -0.75)) + bloom_fetch(c + vec2(-0.75, 0.75)) + bloom_fetch(c + vec2(0.75, 0.75)));
-				imageStore(out_level, p, vec4(blur_quantize_r11g11b10(sum.rgb), 1.0));
+				bloom_exposure = compute.has_exposure != 0 ? texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r) : 1.0;
+				float2 c = 2.0 * float2(p) + 0.5;
+				float4 sum = 0.25 * (bloom_fetch(c + float2(-0.75, -0.75)) + bloom_fetch(c + float2(0.75, -0.75)) + bloom_fetch(c + float2(-0.75, 0.75)) + bloom_fetch(c + float2(0.75, 0.75)));
+				imageStore(out_level, p, float4(blur_quantize_r11g11b10(sum.rgb), 1.0));
 			}
 		]],
 	}

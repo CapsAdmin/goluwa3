@@ -180,13 +180,13 @@ local function get_pipeline()
 			[vk::binding(3, 0)] StructuredBuffer<omm_job, ScalarDataLayout> omm_jobs;
 			[vk::binding(4, 0)] StructuredBuffer<uint, ScalarDataLayout> omm_cells;
 			struct OmmWords_t { uint w[]; }; typealias OmmWords = Ptr<OmmWords_t>;
-			struct OmmTriangles_t { uvec2 t[]; }; typealias OmmTriangles = Ptr<OmmTriangles_t>;
+			struct OmmTriangles_t { uint2 t[]; }; typealias OmmTriangles = Ptr<OmmTriangles_t>;
 
 			#define MAX_TEXEL_SPAN ]] .. MAX_TEXEL_SPAN .. [[
 
 		]],
 		Shader = [[
-			vec2 omm_uv(vec2 uv0, vec2 uv1, vec2 uv2, vec2 corner, float n) {
+			float2 omm_uv(float2 uv0, float2 uv1, float2 uv2, float2 corner, float n) {
 				return uv0 + (uv1 - uv0) * (corner.x / n) + (uv2 - uv0) * (corner.y / n);
 			}
 
@@ -201,7 +201,7 @@ local function get_pipeline()
 				uint word = flat_index % words_per_triangle;
 
 				if (word == 0u) {
-					OmmTriangles(job.triangle_address).t[triangle] = uvec2(triangle * words_per_triangle * 4u, job.level | (2u << 16u));
+					OmmTriangles(job.triangle_address).t[triangle] = uint2(triangle * words_per_triangle * 4u, job.level | (2u << 16u));
 				}
 
 				scene_mesh mesh = scene_meshes[job.mesh_row];
@@ -209,10 +209,10 @@ local function get_pipeline()
 				uint a = scene_mesh_index(mesh, triangle * 3u);
 				uint b = scene_mesh_index(mesh, triangle * 3u + 1u);
 				uint c = scene_mesh_index(mesh, triangle * 3u + 2u);
-				vec2 uv0 = scene_vertex_uv(vertices, a);
-				vec2 uv1 = scene_vertex_uv(vertices, b);
-				vec2 uv2 = scene_vertex_uv(vertices, c);
-				vec2 size = vec2(textureSize(TEXTURE(job.texture), 0));
+				float2 uv0 = scene_vertex_uv(vertices, a);
+				float2 uv1 = scene_vertex_uv(vertices, b);
+				float2 uv2 = scene_vertex_uv(vertices, c);
+				float2 size = float2(textureSize(TEXTURE(job.texture), 0));
 				float n = float(1u << job.level);
 				uint bits = 0u;
 
@@ -221,17 +221,17 @@ local function get_pipeline()
 					float iu = float(cell & 0xFFu);
 					float iv = float((cell >> 8u) & 0xFFu);
 					bool down = (cell >> 16u) != 0u;
-					vec2 p0 = omm_uv(uv0, uv1, uv2, down ? vec2(iu + 1.0, iv) : vec2(iu, iv), n);
-					vec2 p1 = omm_uv(uv0, uv1, uv2, down ? vec2(iu, iv + 1.0) : vec2(iu + 1.0, iv), n);
-					vec2 p2 = omm_uv(uv0, uv1, uv2, down ? vec2(iu + 1.0, iv + 1.0) : vec2(iu, iv + 1.0), n);
-					vec2 low = min(min(p0, p1), p2) * size;
-					vec2 high = max(max(p0, p1), p2) * size;
+					float2 p0 = omm_uv(uv0, uv1, uv2, down ? float2(iu + 1.0, iv) : float2(iu, iv), n);
+					float2 p1 = omm_uv(uv0, uv1, uv2, down ? float2(iu, iv + 1.0) : float2(iu + 1.0, iv), n);
+					float2 p2 = omm_uv(uv0, uv1, uv2, down ? float2(iu + 1.0, iv + 1.0) : float2(iu, iv + 1.0), n);
+					float2 low = min(min(p0, p1), p2) * size;
+					float2 high = max(max(p0, p1), p2) * size;
 					uint state = 2u;
 
-					if (all(lessThan(abs(low), vec2(1e6))) && all(lessThan(abs(high), vec2(1e6)))) {
-						ivec2 first = ivec2(floor(low)) - 1;
-						ivec2 last = ivec2(floor(high)) + 1;
-						ivec2 span = last - first + 1;
+					if (all((abs(low) < float2(1e6))) && all((abs(high) < float2(1e6)))) {
+						int2 first = int2(floor(low)) - 1;
+						int2 last = int2(floor(high)) + 1;
+						int2 span = last - first + 1;
 
 						if (span.x <= MAX_TEXEL_SPAN && span.y <= MAX_TEXEL_SPAN) {
 							bool any_pass = false;
@@ -239,7 +239,7 @@ local function get_pipeline()
 
 							for (int y = first.y; y <= last.y; y++) {
 								for (int x = first.x; x <= last.x; x++) {
-									float alpha = job.alpha * textureLod(TEXTURE(job.texture), (vec2(x, y) + 0.5) / size, 0.0).a;
+									float alpha = job.alpha * textureLod(TEXTURE(job.texture), (float2(x, y) + 0.5) / size, 0.0).a;
 
 									if (alpha >= job.cutoff) any_pass = true; else any_fail = true;
 								}
@@ -253,8 +253,8 @@ local function get_pipeline()
 
 								for (int j = 0; j < 4; j++) {
 									for (int i = 0; i < 4 - j; i++) {
-										vec2 up = (vec2(i, j) + 1.0 / 3.0) / 4.0;
-										vec2 down = (vec2(i, j) + 2.0 / 3.0) / 4.0;
+										float2 up = (float2(i, j) + 1.0 / 3.0) / 4.0;
+										float2 down = (float2(i, j) + 2.0 / 3.0) / 4.0;
 
 										if (job.alpha * textureLod(TEXTURE(job.texture), p0 + (p1 - p0) * up.x + (p2 - p0) * up.y, 0.0).a >= job.cutoff) passes++;
 

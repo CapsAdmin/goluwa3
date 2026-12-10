@@ -1,12 +1,12 @@
 local bit = require("bit")
 local glsl_common = {}
-glsl_common.LUMINANCE_WEIGHTS = "vec3(0.2126, 0.7152, 0.0722)"
+glsl_common.LUMINANCE_WEIGHTS = "float3(0.2126, 0.7152, 0.0722)"
 
 function glsl_common.GetLuminanceGLSL()
 	return [[
 		#ifndef GLSL_COMMON_LUMINANCE
 		#define GLSL_COMMON_LUMINANCE
-		float luminance(vec3 color) {
+		float luminance(float3 color) {
 			return dot(color, ]] .. glsl_common.LUMINANCE_WEIGHTS .. [[);
 		}
 		#endif
@@ -21,15 +21,15 @@ function glsl_common.GetEdgeWeightsGLSL()
 			return 0.01 + 0.01 * view_depth;
 		}
 
-		float edge_plane_weight(vec3 N, vec3 P, vec3 Q, float tolerance) {
+		float edge_plane_weight(float3 N, float3 P, float3 Q, float tolerance) {
 			return exp(-abs(dot(N, Q - P)) / tolerance);
 		}
 
-		float edge_two_sided_plane_weight(vec3 N, vec3 P, vec3 q_N, vec3 Q, float tolerance) {
+		float edge_two_sided_plane_weight(float3 N, float3 P, float3 q_N, float3 Q, float tolerance) {
 			return exp(-max(abs(dot(N, Q - P)), abs(dot(q_N, P - Q))) / tolerance);
 		}
 
-		float edge_normal_weight(vec3 N, vec3 q_N, float power) {
+		float edge_normal_weight(float3 N, float3 q_N, float power) {
 			return pow(max(dot(N, q_N), 0.0), power);
 		}
 		#endif
@@ -40,15 +40,15 @@ function glsl_common.GetPQGLSL()
 	return [[
 		#ifndef GLSL_COMMON_PQ
 		#define GLSL_COMMON_PQ
-		vec3 pq_encode(vec3 nits) {
-			vec3 y = pow(clamp(nits / 10000.0, 0.0, 1.0), vec3(0.1593017578125));
-			return pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), vec3(78.84375));
+		float3 pq_encode(float3 nits) {
+			float3 y = pow(clamp(nits / 10000.0, 0.0, 1.0), float3(0.1593017578125));
+			return pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), float3(78.84375));
 		}
 
-		vec3 pq_decode(vec3 n) {
-			vec3 np = pow(clamp(n, 0.0, 1.0), vec3(1.0 / 78.84375));
-			vec3 l = max(np - 0.8359375, vec3(0.0)) / (18.8515625 - 18.6875 * np);
-			return pow(l, vec3(1.0 / 0.1593017578125)) * 10000.0;
+		float3 pq_decode(float3 n) {
+			float3 np = pow(clamp(n, 0.0, 1.0), float3(1.0 / 78.84375));
+			float3 l = max(np - 0.8359375, float3(0.0)) / (18.8515625 - 18.6875 * np);
+			return pow(l, float3(1.0 / 0.1593017578125)) * 10000.0;
 		}
 		#endif
 	]]
@@ -58,13 +58,13 @@ function glsl_common.GetSRGBGLSL()
 	return [[
 		#ifndef GLSL_COMMON_SRGB
 		#define GLSL_COMMON_SRGB
-		vec3 linear_to_srgb(vec3 c) {
+		float3 linear_to_srgb(float3 c) {
 			c = clamp(c, 0.0, 1.0);
-			return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+			return lerp(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(float3(0.0031308), c));
 		}
 
-		vec3 srgb_to_linear(vec3 c) {
-			return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+		float3 srgb_to_linear(float3 c) {
+			return lerp(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4)), step(float3(0.04045), c));
 		}
 		#endif
 	]]
@@ -74,19 +74,19 @@ function glsl_common.GetOctahedralGLSL()
 	return [[
 		#ifndef GLSL_COMMON_OCTAHEDRAL
 		#define GLSL_COMMON_OCTAHEDRAL
-		vec2 oct_encode(vec3 n) {
+		float2 oct_encode(float3 n) {
 			n /= abs(n.x) + abs(n.y) + abs(n.z);
-			vec2 p = n.xy;
+			float2 p = n.xy;
 
-			if (n.z < 0.0) p = (1.0 - abs(p.yx)) * vec2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+			if (n.z < 0.0) p = (1.0 - abs(p.yx)) * float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
 
 			return p;
 		}
 
-		vec3 oct_decode(vec2 p) {
-			vec3 n = vec3(p, 1.0 - abs(p.x) - abs(p.y));
+		float3 oct_decode(float2 p) {
+			float3 n = float3(p, 1.0 - abs(p.x) - abs(p.y));
 
-			if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+			if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * float2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
 
 			return normalize(n);
 		}
@@ -98,17 +98,17 @@ function glsl_common.GetRaySphereGLSL()
 	return [[
 		#ifndef GLSL_COMMON_RAY_SPHERE
 		#define GLSL_COMMON_RAY_SPHERE
-		vec2 ray_sphere_intersect(vec3 ray_origin, vec3 ray_dir, float sphere_radius) {
+		float2 ray_sphere_intersect(float3 ray_origin, float3 ray_dir, float sphere_radius) {
 			float b = dot(ray_origin, ray_dir);
 			float c = dot(ray_origin, ray_origin) - sphere_radius * sphere_radius;
 			float discriminant = b * b - c;
 
 			if (discriminant < 0.0) {
-				return vec2(-1.0, -1.0);
+				return float2(-1.0, -1.0);
 			}
 
 			float sqrt_d = sqrt(discriminant);
-			return vec2(-b - sqrt_d, -b + sqrt_d);
+			return float2(-b - sqrt_d, -b + sqrt_d);
 		}
 		#endif
 	]]
@@ -146,12 +146,12 @@ function glsl_common.GetBlueNoiseGLSL()
 	return [[
 		#ifndef GLSL_COMMON_BLUE_NOISE
 		#define GLSL_COMMON_BLUE_NOISE
-		vec4 blue_noise_texel(sampler2D tex, ivec2 pixel) {
+		float4 blue_noise_texel(sampler2D tex, int2 pixel) {
 			return texelFetch(tex, pixel % textureSize(tex, 0), 0);
 		}
 
-		vec2 blue_noise_r2(vec2 xi, float steps) {
-			return fract(xi + steps * vec2(0.7548776662, 0.5698402910));
+		float2 blue_noise_r2(float2 xi, float steps) {
+			return frac(xi + steps * float2(0.7548776662, 0.5698402910));
 		}
 		#endif
 	]]
@@ -172,17 +172,17 @@ function glsl_common.GetEquirectGLSL()
 	return [[
 		#ifndef GLSL_COMMON_EQUIRECT
 		#define GLSL_COMMON_EQUIRECT
-		vec3 equirect_uv_to_dir(vec2 uv) {
+		float3 equirect_uv_to_dir(float2 uv) {
 			float phi = (uv.x - 0.5) * 6.28318530718;
 			float theta = (uv.y - 0.5) * 3.14159265359;
 			float ct = cos(theta);
-			return normalize(vec3(ct * cos(phi), sin(theta), ct * sin(phi)));
+			return normalize(float3(ct * cos(phi), sin(theta), ct * sin(phi)));
 		}
 
-		vec2 dir_to_equirect_uv(vec3 dir) {
-			float phi = atan(dir.z, dir.x);
+		float2 dir_to_equirect_uv(float3 dir) {
+			float phi = atan2(dir.z, dir.x);
 			float theta = asin(clamp(dir.y, -1.0, 1.0));
-			return vec2(phi * 0.15915494309 + 0.5, theta * 0.31830988618 + 0.5);
+			return float2(phi * 0.15915494309 + 0.5, theta * 0.31830988618 + 0.5);
 		}
 		#endif
 	]]
@@ -192,7 +192,7 @@ function glsl_common.GetSunHorizonVisibilityGLSL()
 	return [[
 		#ifndef GLSL_COMMON_SUN_HORIZON_VISIBILITY
 		#define GLSL_COMMON_SUN_HORIZON_VISIBILITY
-		float get_fog_sun_horizon_visibility(vec3 sun_dir) {
+		float get_fog_sun_horizon_visibility(float3 sun_dir) {
 			return smoothstep(-0.08, 0.02, sun_dir.y);
 		}
 		#endif
@@ -220,7 +220,7 @@ function glsl_common.GetHashGLSL()
 	return [[
 		#ifndef GLSL_COMMON_HASH
 		#define GLSL_COMMON_HASH
-		uvec3 pcg3d(uvec3 v) {
+		uint3 pcg3d(uint3 v) {
 			v = v * 1664525u + 1013904223u;
 			v.x += v.y * v.z;
 			v.y += v.z * v.x;
@@ -232,7 +232,7 @@ function glsl_common.GetHashGLSL()
 			return v;
 		}
 
-		uvec4 pcg4d(uvec4 v) {
+		uint4 pcg4d(uint4 v) {
 			v = v * 1664525u + 1013904223u;
 			v.x += v.y * v.w;
 			v.y += v.z * v.x;
@@ -250,8 +250,8 @@ function glsl_common.GetHashGLSL()
 			return float(h >> 8u) * (1.0 / 16777216.0);
 		}
 
-		vec3 pcg3d_unorm(uvec3 v) {
-			return vec3(pcg3d(v) >> 8u) * (1.0 / 16777216.0);
+		float3 pcg3d_unorm(uint3 v) {
+			return float3(pcg3d(v) >> 8u) * (1.0 / 16777216.0);
 		}
 		#endif
 	]]
@@ -307,34 +307,34 @@ function glsl_common.GetNoiseGLSL()
 	return glsl_common.GetHashGLSL() .. [[
 		#ifndef GLSL_COMMON_NOISE
 		#define GLSL_COMMON_NOISE
-		float value_noise3(vec3 p) {
-			vec3 i = floor(p);
-			vec3 f = fract(p);
+		float value_noise3(float3 p) {
+			float3 i = floor(p);
+			float3 f = frac(p);
 			f = f * f * (3.0 - 2.0 * f);
-			uvec3 c = uvec3(ivec3(i) + 32768);
-			return mix(
-				mix(
-					mix(pcg_unorm(pcg3d(c).x), pcg_unorm(pcg3d(c + uvec3(1, 0, 0)).x), f.x),
-					mix(pcg_unorm(pcg3d(c + uvec3(0, 1, 0)).x), pcg_unorm(pcg3d(c + uvec3(1, 1, 0)).x), f.x),
+			uint3 c = uint3(int3(i) + 32768);
+			return lerp(
+				lerp(
+					lerp(pcg_unorm(pcg3d(c).x), pcg_unorm(pcg3d(c + uint3(1, 0, 0)).x), f.x),
+					lerp(pcg_unorm(pcg3d(c + uint3(0, 1, 0)).x), pcg_unorm(pcg3d(c + uint3(1, 1, 0)).x), f.x),
 					f.y
 				),
-				mix(
-					mix(pcg_unorm(pcg3d(c + uvec3(0, 0, 1)).x), pcg_unorm(pcg3d(c + uvec3(1, 0, 1)).x), f.x),
-					mix(pcg_unorm(pcg3d(c + uvec3(0, 1, 1)).x), pcg_unorm(pcg3d(c + uvec3(1, 1, 1)).x), f.x),
+				lerp(
+					lerp(pcg_unorm(pcg3d(c + uint3(0, 0, 1)).x), pcg_unorm(pcg3d(c + uint3(1, 0, 1)).x), f.x),
+					lerp(pcg_unorm(pcg3d(c + uint3(0, 1, 1)).x), pcg_unorm(pcg3d(c + uint3(1, 1, 1)).x), f.x),
 					f.y
 				),
 				f.z
 			);
 		}
 
-		float value_noise2(vec2 p) {
-			vec2 i = floor(p);
-			vec2 f = fract(p);
+		float value_noise2(float2 p) {
+			float2 i = floor(p);
+			float2 f = frac(p);
 			f = f * f * (3.0 - 2.0 * f);
-			uvec3 c = uvec3(uvec2(ivec2(i) + 32768), 0u);
-			return mix(
-				mix(pcg_unorm(pcg3d(c).x), pcg_unorm(pcg3d(c + uvec3(1, 0, 0)).x), f.x),
-				mix(pcg_unorm(pcg3d(c + uvec3(0, 1, 0)).x), pcg_unorm(pcg3d(c + uvec3(1, 1, 0)).x), f.x),
+			uint3 c = uint3(uint2(int2(i) + 32768), 0u);
+			return lerp(
+				lerp(pcg_unorm(pcg3d(c).x), pcg_unorm(pcg3d(c + uint3(1, 0, 0)).x), f.x),
+				lerp(pcg_unorm(pcg3d(c + uint3(0, 1, 0)).x), pcg_unorm(pcg3d(c + uint3(1, 1, 0)).x), f.x),
 				f.y
 			);
 		}
@@ -346,14 +346,14 @@ function glsl_common.GetBlackbodyGLSL()
 	return [[
 		#ifndef GLSL_COMMON_BLACKBODY
 		#define GLSL_COMMON_BLACKBODY
-		vec3 effect_blackbody(float kelvin) {
+		float3 effect_blackbody(float kelvin) {
 			float t = kelvin / 100.0;
-			vec3 c;
+			float3 c;
 			c.r = t <= 66.0 ? 1.0 : clamp(1.29293618606 * pow(t - 60.0, -0.1332047592), 0.0, 1.0);
 			c.g = t <= 66.0 ? clamp(0.39008157876 * log(t) - 0.63184144378, 0.0, 1.0) : clamp(1.12989086089 * pow(t - 60.0, -0.0755148492), 0.0, 1.0);
 			c.b = t >= 66.0 ? 1.0 : (t <= 19.0 ? 0.0 : clamp(0.54320678911 * log(t - 10.0) - 1.19625408914, 0.0, 1.0));
-			c = pow(c, vec3(2.2));
-			return c / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+			c = pow(c, float3(2.2));
+			return c / max(dot(c, float3(0.2126, 0.7152, 0.0722)), 1e-4);
 		}
 
 		// planck radiance weighted by the photopic curve, fit within 5% from 800 to 3000 kelvin

@@ -285,31 +285,31 @@ end
 function radiance_cache.GetScreenSampleGLSL(block_name)
 	return glsl_common.GetEdgeWeightsGLSL() .. [[
 
-		vec3 radiance_cache_screen_ray(vec2 uv) {
-			vec4 p = ]] .. block_name .. [[.inv_projection * vec4(uv * 2.0 - 1.0, 0.5, 1.0);
-			return vec3(p.xy / -p.z, -1.0);
+		float3 radiance_cache_screen_ray(float2 uv) {
+			float4 p = ]] .. block_name .. [[.inv_projection * float4(uv * 2.0 - 1.0, 0.5, 1.0);
+			return float3(p.xy / -p.z, -1.0);
 		}
 
 		// lobe 0 is the diffuse estimate, above it the specular one is also stopped by how far apart the reflection directions are
-		vec4 radiance_cache_screen_sample_texture(int screen_tex, vec2 uv, vec3 N, float view_depth, float lobe) {
-			ivec2 size = textureSize(TEXTURE(screen_tex), 0);
+		float4 radiance_cache_screen_sample_texture(int screen_tex, float2 uv, float3 N, float view_depth, float lobe) {
+			int2 size = textureSize(TEXTURE(screen_tex), 0);
 
-			if (size == ivec2(]] .. block_name .. [[.render_size)) return texelFetch(TEXTURE(screen_tex), ivec2(uv * vec2(size)), 0);
+			if (size == int2(]] .. block_name .. [[.render_size)) return texelFetch(TEXTURE(screen_tex), int2(uv * float2(size)), 0);
 
 			// the gi texels stand for their centres in the unjittered image
-			vec2 position = (uv - ]] .. block_name .. [[.jitter / ]] .. block_name .. [[.render_size) * vec2(size) - 0.5;
-			ivec2 base = ivec2(floor(position));
-			vec3 ray = radiance_cache_screen_ray(uv);
-			vec3 ray_x = radiance_cache_screen_ray(uv + vec2(1.0 / float(size.x), 0.0)) - ray;
-			vec3 ray_y = radiance_cache_screen_ray(uv + vec2(0.0, 1.0 / float(size.y))) - ray;
-			vec3 P = ray * view_depth;
-			vec3 n = mat3(]] .. block_name .. [[.view) * N;
-			vec3 R = reflect(normalize(P), n);
+			float2 position = (uv - ]] .. block_name .. [[.jitter / ]] .. block_name .. [[.render_size) * float2(size) - 0.5;
+			int2 base = int2(floor(position));
+			float3 ray = radiance_cache_screen_ray(uv);
+			float3 ray_x = radiance_cache_screen_ray(uv + float2(1.0 / float(size.x), 0.0)) - ray;
+			float3 ray_y = radiance_cache_screen_ray(uv + float2(0.0, 1.0 / float(size.y))) - ray;
+			float3 P = ray * view_depth;
+			float3 n = mat3(]] .. block_name .. [[.view) * N;
+			float3 R = reflect(normalize(P), n);
 			// a gi texel stands for one of the screen pixels under it, its position is only known to about a texel
 			float plane_tolerance = view_depth * (0.01 + 2.0 * max(length(ray_x), length(ray_y)));
-			vec4 sum = vec4(0.0);
+			float4 sum = float4(0.0);
 			float total = 0.0;
-			vec4 best = vec4(0.0);
+			float4 best = float4(0.0);
 			float best_weight = -1.0;
 
 			// the outer ring is only read where no texel of the bilinear quad lies on this surface
@@ -320,23 +320,23 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 					for (int x = -1; x <= 2; x++) {
 						if ((x >= 0 && x <= 1 && y >= 0 && y <= 1) != (ring == 0)) continue;
 
-						ivec2 texel = base + ivec2(x, y);
+						int2 texel = base + int2(x, y);
 
-						if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, size))) continue;
+						if (any((texel < int2(0))) || any((texel >= size))) continue;
 
-						vec2 offset = vec2(texel) - position;
+						float2 offset = float2(texel) - position;
 						float spatial = ring == 0 ? (1.0 - abs(offset.x)) * (1.0 - abs(offset.y)) : 0.01;
 
 						if (spatial <= 0.0) continue;
 
-						vec4 geometry = texelFetch(TEXTURE(]] .. block_name .. [[.gi_screen_geometry_tex), texel, 0);
-						vec3 q_n = mat3(]] .. block_name .. [[.view) * geometry.xyz;
-						vec3 Q = (ray + ray_x * offset.x + ray_y * offset.y) * geometry.w;
+						float4 geometry = texelFetch(TEXTURE(]] .. block_name .. [[.gi_screen_geometry_tex), texel, 0);
+						float3 q_n = mat3(]] .. block_name .. [[.view) * geometry.xyz;
+						float3 Q = (ray + ray_x * offset.x + ray_y * offset.y) * geometry.w;
 						float w = edge_two_sided_plane_weight(n, P, q_n, Q, plane_tolerance) * edge_normal_weight(n, q_n, 16.0);
 
 						if (lobe > 0.0) w *= pow(max(dot(R, reflect(normalize(Q), q_n)), 0.0), lobe);
 
-						vec4 value = texelFetch(TEXTURE(screen_tex), texel, 0);
+						float4 value = texelFetch(TEXTURE(screen_tex), texel, 0);
 
 						if (w > best_weight) {
 							best_weight = w;
@@ -353,28 +353,28 @@ function radiance_cache.GetScreenSampleGLSL(block_name)
 			return (sum + best * 1e-3) / (total + 1e-3);
 		}
 
-		vec4 radiance_cache_screen_sample(vec2 uv, vec3 N, float view_depth) {
+		float4 radiance_cache_screen_sample(float2 uv, float3 N, float view_depth) {
 			return radiance_cache_screen_sample_texture(]] .. block_name .. [[.gi_screen_tex, uv, N, view_depth, 0.0);
 		}
 
-		vec4 radiance_cache_screen_specular_sample(vec2 uv, vec3 N, float view_depth, float perceptual_roughness) {
+		float4 radiance_cache_screen_specular_sample(float2 uv, float3 N, float view_depth, float perceptual_roughness) {
 			float limit = ]] .. block_name .. [[.gi_screen_reflection_roughness;
-			vec4 reflection = vec4(0.0);
+			float4 reflection = float4(0.0);
 
 			if (]] .. block_name .. [[.gi_screen_reflection_tex >= 0 && perceptual_roughness < limit) {
-				ivec2 size = textureSize(TEXTURE(]] .. block_name .. [[.gi_screen_reflection_tex), 0);
-				reflection = texelFetch(TEXTURE(]] .. block_name .. [[.gi_screen_reflection_tex), min(ivec2(uv * vec2(size)), size - 1), 0);
+				int2 size = textureSize(TEXTURE(]] .. block_name .. [[.gi_screen_reflection_tex), 0);
+				reflection = texelFetch(TEXTURE(]] .. block_name .. [[.gi_screen_reflection_tex), min(int2(uv * float2(size)), size - 1), 0);
 
-				if (reflection.a > 1e-4 && perceptual_roughness < 0.75 * limit) return vec4(reflection.rgb / reflection.a, 1.0);
+				if (reflection.a > 1e-4 && perceptual_roughness < 0.75 * limit) return float4(reflection.rgb / reflection.a, 1.0);
 			}
 
 			float a = max(perceptual_roughness * perceptual_roughness, 0.02);
-			vec4 weighted = radiance_cache_screen_sample_texture(]] .. block_name .. [[.gi_screen_specular_tex, uv, N, view_depth, 2.0 / (a * a));
-			vec3 upsampled = weighted.rgb / max(weighted.a, 1e-4);
+			float4 weighted = radiance_cache_screen_sample_texture(]] .. block_name .. [[.gi_screen_specular_tex, uv, N, view_depth, 2.0 / (a * a));
+			float3 upsampled = weighted.rgb / max(weighted.a, 1e-4);
 
-			if (reflection.a > 1e-4) upsampled = mix(reflection.rgb / reflection.a, upsampled, smoothstep(0.75 * limit, limit, perceptual_roughness));
+			if (reflection.a > 1e-4) upsampled = lerp(reflection.rgb / reflection.a, upsampled, smoothstep(0.75 * limit, limit, perceptual_roughness));
 
-			return vec4(upsampled, 1.0);
+			return float4(upsampled, 1.0);
 		}
 	]]
 end
@@ -810,39 +810,39 @@ function radiance_cache.GetRayDirectionGLSL()
 		#define RADIANCE_CACHE_GUIDE_FETCH(texel) texelFetch(TEXTURE(radiance_cache_data.radiance_cache_guide_tex), texel, 0)
 		#endif
 
-		vec3 radiance_cache_fibonacci(uint index, uint count, vec4 q) {
+		float3 radiance_cache_fibonacci(uint index, uint count, float4 q) {
 			const float golden = 0.61803398875;
-			float phi = 6.28318530718 * fract(float(index) * golden);
+			float phi = 6.28318530718 * frac(float(index) * golden);
 			float cos_theta = 1.0 - (2.0 * float(index) + 1.0) / float(count);
 			float sin_theta = sqrt(max(0.0, 1.0 - cos_theta * cos_theta));
-			vec3 v = vec3(cos(phi) * sin_theta, sin(phi) * sin_theta, cos_theta);
+			float3 v = float3(cos(phi) * sin_theta, sin(phi) * sin_theta, cos_theta);
 			return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 		}
 
-		float radiance_cache_guide_stamp(ivec3 world, int c) {
+		float radiance_cache_guide_stamp(int3 world, int c) {
 			uint h = uint(world.x) * 73856093u ^ uint(world.y) * 19349663u ^ uint(world.z) * 83492791u ^ uint(c + 1) * 2654435761u;
 			return float(h & 0xFFFFFFu) + 1.0;
 		}
 
-		ivec2 radiance_cache_guide_texel(ivec2 tile, int cell) {
-			return tile * RADIANCE_CACHE_GUIDE_TEXELS + ivec2(cell % RADIANCE_CACHE_GUIDE_TEXELS, cell / RADIANCE_CACHE_GUIDE_TEXELS);
+		int2 radiance_cache_guide_texel(int2 tile, int cell) {
+			return tile * RADIANCE_CACHE_GUIDE_TEXELS + int2(cell % RADIANCE_CACHE_GUIDE_TEXELS, cell / RADIANCE_CACHE_GUIDE_TEXELS);
 		}
 
-		bool radiance_cache_guide_valid(ivec2 tile, ivec3 world, int c) {
+		bool radiance_cache_guide_valid(int2 tile, int3 world, int c) {
 			return RADIANCE_CACHE_GUIDE_FETCH(radiance_cache_guide_texel(tile, RADIANCE_CACHE_GUIDE_STAMP_CELL)).b == radiance_cache_guide_stamp(world, c);
 		}
 
-		vec3 radiance_cache_guide_aim_stored(float stored) {
+		float3 radiance_cache_guide_aim_stored(float stored) {
 			uint v = uint(stored);
-			return vec3(float(v & 255u), float((v >> 8u) & 255u), float((v >> 16u) & 255u)) / 255.0;
+			return float3(float(v & 255u), float((v >> 8u) & 255u), float((v >> 16u) & 255u)) / 255.0;
 		}
 
-		vec3 radiance_cache_guide_aim(float stored) {
-			vec3 aim = radiance_cache_guide_aim_stored(stored);
-			return vec3(clamp(aim.xy, vec2(RADIANCE_CACHE_AIM_SIZE * 0.5), vec2(1.0 - RADIANCE_CACHE_AIM_SIZE * 0.5)), aim.z * RADIANCE_CACHE_AIM_SHARE);
+		float3 radiance_cache_guide_aim(float stored) {
+			float3 aim = radiance_cache_guide_aim_stored(stored);
+			return float3(clamp(aim.xy, float2(RADIANCE_CACHE_AIM_SIZE * 0.5), float2(1.0 - RADIANCE_CACHE_AIM_SIZE * 0.5)), aim.z * RADIANCE_CACHE_AIM_SHARE);
 		}
 
-		vec3 radiance_cache_guide_sample(float u, vec2 inner, float aim_pick, ivec2 tile) {
+		float3 radiance_cache_guide_sample(float u, float2 inner, float aim_pick, int2 tile) {
 			int lo = 0;
 			int hi = RADIANCE_CACHE_GUIDE_CELLS - 1;
 
@@ -856,27 +856,27 @@ function radiance_cache.GetRayDirectionGLSL()
 				}
 			}
 
-			vec3 aim = radiance_cache_guide_aim(RADIANCE_CACHE_GUIDE_FETCH(radiance_cache_guide_texel(tile, lo)).a);
+			float3 aim = radiance_cache_guide_aim(RADIANCE_CACHE_GUIDE_FETCH(radiance_cache_guide_texel(tile, lo)).a);
 
 			if (aim_pick < aim.z) inner = aim.xy + (inner - 0.5) * RADIANCE_CACHE_AIM_SIZE;
 
-			vec2 p = (vec2(lo % RADIANCE_CACHE_GUIDE_TEXELS, lo / RADIANCE_CACHE_GUIDE_TEXELS) + inner) / float(RADIANCE_CACHE_GUIDE_TEXELS) * 2.0 - 1.0;
+			float2 p = (float2(lo % RADIANCE_CACHE_GUIDE_TEXELS, lo / RADIANCE_CACHE_GUIDE_TEXELS) + inner) / float(RADIANCE_CACHE_GUIDE_TEXELS) * 2.0 - 1.0;
 			return oct_decode(p);
 		}
 
-		float radiance_cache_guide_density(vec3 d, ivec2 tile) {
-			vec2 scaled = (oct_encode(d) * 0.5 + 0.5) * float(RADIANCE_CACHE_GUIDE_TEXELS);
-			ivec2 cell = clamp(ivec2(scaled), ivec2(0), ivec2(RADIANCE_CACHE_GUIDE_TEXELS - 1));
-			vec4 texel = RADIANCE_CACHE_GUIDE_FETCH(tile * RADIANCE_CACHE_GUIDE_TEXELS + cell);
-			vec3 aim = radiance_cache_guide_aim(texel.a);
-			vec2 offset = abs(clamp(scaled - vec2(cell), 0.0, 1.0) - aim.xy);
-			float in_cell = (1.0 - aim.z) + (all(lessThanEqual(offset, vec2(RADIANCE_CACHE_AIM_SIZE * 0.5))) ? aim.z / (RADIANCE_CACHE_AIM_SIZE * RADIANCE_CACHE_AIM_SIZE) : 0.0);
-			vec3 a = abs(d);
+		float radiance_cache_guide_density(float3 d, int2 tile) {
+			float2 scaled = (oct_encode(d) * 0.5 + 0.5) * float(RADIANCE_CACHE_GUIDE_TEXELS);
+			int2 cell = clamp(int2(scaled), int2(0), int2(RADIANCE_CACHE_GUIDE_TEXELS - 1));
+			float4 texel = RADIANCE_CACHE_GUIDE_FETCH(tile * RADIANCE_CACHE_GUIDE_TEXELS + cell);
+			float3 aim = radiance_cache_guide_aim(texel.a);
+			float2 offset = abs(clamp(scaled - float2(cell), 0.0, 1.0) - aim.xy);
+			float in_cell = (1.0 - aim.z) + (all((offset <= float2(RADIANCE_CACHE_AIM_SIZE * 0.5))) ? aim.z / (RADIANCE_CACHE_AIM_SIZE * RADIANCE_CACHE_AIM_SIZE) : 0.0);
+			float3 a = abs(d);
 			float l1 = a.x + a.y + a.z;
 			return texel.g * in_cell * float(RADIANCE_CACHE_GUIDE_TEXELS * RADIANCE_CACHE_GUIDE_TEXELS) * 0.25 / (l1 * l1 * l1);
 		}
 
-		vec3 radiance_cache_ray_direction(uint index, uint uniform_count, vec4 q, ivec2 tile, bool guided) {
+		float3 radiance_cache_ray_direction(uint index, uint uniform_count, float4 q, int2 tile, bool guided) {
 			if (index < uniform_count) return radiance_cache_fibonacci(index, uniform_count, q);
 
 			uint k = index - uniform_count;
@@ -884,11 +884,11 @@ function radiance_cache.GetRayDirectionGLSL()
 
 			if (!guided) return radiance_cache_fibonacci(k, guided_count, q);
 
-			vec3 jitter = fract(abs(q.xyz) * 1000.0 + q.w * 7.0);
-			return radiance_cache_guide_sample(fract((float(k) + 0.5) / float(guided_count) + jitter.x), fract(vec2(0.7548776662, 0.5698402910) * float(k) + jitter.yz), fract(float(k) * 0.8191725134 + jitter.y * 7.0), tile);
+			float3 jitter = frac(abs(q.xyz) * 1000.0 + q.w * 7.0);
+			return radiance_cache_guide_sample(frac((float(k) + 0.5) / float(guided_count) + jitter.x), frac(float2(0.7548776662, 0.5698402910) * float(k) + jitter.yz), frac(float(k) * 0.8191725134 + jitter.y * 7.0), tile);
 		}
 
-		float radiance_cache_ray_weight(vec3 d, uint uniform_count, ivec2 tile, bool guided) {
+		float radiance_cache_ray_weight(float3 d, uint uniform_count, int2 tile, bool guided) {
 			if (!guided || uniform_count >= uint(RADIANCE_CACHE_RAYS)) return 1.0;
 
 			float share = float(uniform_count) / float(RADIANCE_CACHE_RAYS);
@@ -911,176 +911,176 @@ function radiance_cache.GetCommonGLSL()
 			"radiance_cache_data.radiance_cache_rain_rect"
 		) .. [[
 
-		vec3 radiance_cache_ground_fog_sun_transmittance(vec3 P, vec3 L) {
-			vec4 fog = radiance_cache_data.radiance_cache_ground_fog;
-			vec4 range = radiance_cache_data.radiance_cache_ground_fog_range;
-			vec3 point = vec3(P.x * ]] .. string.format("%.17g", atmosphere.METERS_TO_UNITS) .. [[, ]] .. string.format("%.17g", atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT) .. [[ + P.y * ]] .. string.format("%.17g", atmosphere.METERS_TO_UNITS) .. [[, P.z * ]] .. string.format("%.17g", atmosphere.METERS_TO_UNITS) .. [[);
+		float3 radiance_cache_ground_fog_sun_transmittance(float3 P, float3 L) {
+			float4 fog = radiance_cache_data.radiance_cache_ground_fog;
+			float4 range = radiance_cache_data.radiance_cache_ground_fog_range;
+			float3 point = float3(P.x * ]] .. string.format("%.17g", atmosphere.METERS_TO_UNITS) .. [[, ]] .. string.format("%.17g", atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT) .. [[ + P.y * ]] .. string.format("%.17g", atmosphere.METERS_TO_UNITS) .. [[, P.z * ]] .. string.format("%.17g", atmosphere.METERS_TO_UNITS) .. [[);
 			return exponential_layer_transmittance(length(point) - RAIN_PLANET_RADIUS, L.y, fog.x, 0.0, fog.z, range.x, range.y, ]] .. atmosphere.GROUND_FOG_TINT_GLSL .. [[) * exp(-radiance_cache_rain_sun_depth(point, L));
 		}
 
-		ivec3 radiance_cache_volume_base(int c) {
-			return ivec3(radiance_cache_data.radiance_cache_cascades[c].xyz);
+		int3 radiance_cache_volume_base(int c) {
+			return int3(radiance_cache_data.radiance_cache_cascades[c].xyz);
 		}
 
 		float radiance_cache_spacing(int c) {
 			return radiance_cache_data.radiance_cache_cascades[c].w;
 		}
 
-		ivec3 radiance_cache_volume_size(int c) {
-			return ivec3(radiance_cache_data.radiance_cache_cascade_size[c].xyz);
+		int3 radiance_cache_volume_size(int c) {
+			return int3(radiance_cache_data.radiance_cache_cascade_size[c].xyz);
 		}
 
 		int radiance_cache_probe_count(int c) {
-			ivec3 n = radiance_cache_volume_size(c);
+			int3 n = radiance_cache_volume_size(c);
 			return n.x * n.y * n.z;
 		}
 
-		ivec3 radiance_cache_slot(ivec3 world, int c) {
+		int3 radiance_cache_slot(int3 world, int c) {
 			return RADIANCE_CACHE_WRAP(world, radiance_cache_volume_size(c));
 		}
 
-		int radiance_cache_probe_index(ivec3 slot, int c) {
-			ivec3 n = radiance_cache_volume_size(c);
+		int radiance_cache_probe_index(int3 slot, int c) {
+			int3 n = radiance_cache_volume_size(c);
 			return slot.x + n.x * (slot.y + n.y * slot.z);
 		}
 
-		ivec3 radiance_cache_slot_from_index(int index, int c) {
-			ivec3 n = radiance_cache_volume_size(c);
-			return ivec3(index % n.x, (index / n.x) % n.y, index / (n.x * n.y));
+		int3 radiance_cache_slot_from_index(int index, int c) {
+			int3 n = radiance_cache_volume_size(c);
+			return int3(index % n.x, (index / n.x) % n.y, index / (n.x * n.y));
 		}
 
-		ivec2 radiance_cache_ray_texel(uint ray, ivec3 slot, int c) {
-			return ivec2(int(ray) + RADIANCE_CACHE_RAY_STRIDE * c, radiance_cache_probe_index(slot, c));
+		int2 radiance_cache_ray_texel(uint ray, int3 slot, int c) {
+			return int2(int(ray) + RADIANCE_CACHE_RAY_STRIDE * c, radiance_cache_probe_index(slot, c));
 		}
 
-		ivec3 radiance_cache_world_from_slot(ivec3 slot, int c) {
-			ivec3 base = radiance_cache_volume_base(c);
+		int3 radiance_cache_world_from_slot(int3 slot, int c) {
+			int3 base = radiance_cache_volume_base(c);
 			return base + RADIANCE_CACHE_WRAP(slot - radiance_cache_slot(base, c), radiance_cache_volume_size(c));
 		}
 
-		ivec2 radiance_cache_tile_from_index(int index, int c) {
-			return ivec2(index % (RADIANCE_CACHE_P * RADIANCE_CACHE_P), index / (RADIANCE_CACHE_P * RADIANCE_CACHE_P) + RADIANCE_CACHE_P * c);
+		int2 radiance_cache_tile_from_index(int index, int c) {
+			return int2(index % (RADIANCE_CACHE_P * RADIANCE_CACHE_P), index / (RADIANCE_CACHE_P * RADIANCE_CACHE_P) + RADIANCE_CACHE_P * c);
 		}
 
-		ivec2 radiance_cache_tile(ivec3 slot, int c) {
+		int2 radiance_cache_tile(int3 slot, int c) {
 			return radiance_cache_tile_from_index(radiance_cache_probe_index(slot, c), c);
 		}
 
-		ivec2 radiance_cache_medium_texel(ivec2 tile, int k) {
-			return ivec2(tile.x * 3 + k, tile.y);
+		int2 radiance_cache_medium_texel(int2 tile, int k) {
+			return int2(tile.x * 3 + k, tile.y);
 		}
 
-		bool radiance_cache_in_volume(vec3 P) {
+		bool radiance_cache_in_volume(float3 P) {
 			if (radiance_cache_data.radiance_cache_cascade_count == 0) return false;
 
 			int c = radiance_cache_data.radiance_cache_cascade_count - 1;
-			vec3 grid = P / radiance_cache_spacing(c) - vec3(radiance_cache_volume_base(c));
-			return all(greaterThanEqual(grid, vec3(0.0))) && all(lessThanEqual(grid, vec3(radiance_cache_volume_size(c) - 1)));
+			float3 grid = P / radiance_cache_spacing(c) - float3(radiance_cache_volume_base(c));
+			return all((grid >= float3(0.0))) && all((grid <= float3(radiance_cache_volume_size(c) - 1)));
 		}
 
-		float radiance_cache_pack_direction(vec3 d) {
+		float radiance_cache_pack_direction(float3 d) {
 			const float levels = float((1u << RADIANCE_CACHE_DIRECTION_BITS) - 1u);
-			uvec2 q = uvec2((oct_encode(d) * 0.5 + 0.5) * levels + 0.5);
+			uint2 q = uint2((oct_encode(d) * 0.5 + 0.5) * levels + 0.5);
 			return float(q.x | (q.y << RADIANCE_CACHE_DIRECTION_BITS)) - RADIANCE_CACHE_DIRECTION_OFFSET;
 		}
 
-		vec3 radiance_cache_unpack_direction(float packed) {
+		float3 radiance_cache_unpack_direction(float packed) {
 			const uint mask = (1u << RADIANCE_CACHE_DIRECTION_BITS) - 1u;
 			uint v = uint(packed + RADIANCE_CACHE_DIRECTION_OFFSET);
-			return oct_decode(vec2(v & mask, v >> RADIANCE_CACHE_DIRECTION_BITS) / float(mask) * 2.0 - 1.0);
+			return oct_decode(float2(v & mask, v >> RADIANCE_CACHE_DIRECTION_BITS) / float(mask) * 2.0 - 1.0);
 		}
 
-		vec3 radiance_cache_texel_direction(ivec2 texel, int texels) {
+		float3 radiance_cache_texel_direction(int2 texel, int texels) {
 			int last = texels - 1;
 			bool border_x = texel.x == 0 || texel.x == last;
 			bool border_y = texel.y == 0 || texel.y == last;
-			ivec2 src = texel;
+			int2 src = texel;
 
 			if (border_x && border_y) {
-				src = ivec2(texel.x == 0 ? last - 1 : 1, texel.y == 0 ? last - 1 : 1);
+				src = int2(texel.x == 0 ? last - 1 : 1, texel.y == 0 ? last - 1 : 1);
 			} else if (border_y) {
-				src = ivec2(last - texel.x, texel.y == 0 ? 1 : last - 1);
+				src = int2(last - texel.x, texel.y == 0 ? 1 : last - 1);
 			} else if (border_x) {
-				src = ivec2(texel.x == 0 ? 1 : last - 1, last - texel.y);
+				src = int2(texel.x == 0 ? 1 : last - 1, last - texel.y);
 			}
 
-			vec2 uv = (vec2(src - 1) + 0.5) / float(texels - 2);
+			float2 uv = (float2(src - 1) + 0.5) / float(texels - 2);
 			return oct_decode(uv * 2.0 - 1.0);
 		}
 
-		vec2 radiance_cache_atlas_uv(ivec3 slot, int c, vec3 dir, int texels) {
-			vec2 atlas_size = vec2(RADIANCE_CACHE_P * RADIANCE_CACHE_P * texels, RADIANCE_CACHE_P * RADIANCE_CACHE_CASCADES * texels);
-			vec2 oct = oct_encode(dir) * 0.5 + 0.5;
-			vec2 pixel = vec2(radiance_cache_tile(slot, c) * texels) + 1.0 + oct * float(texels - 2);
+		float2 radiance_cache_atlas_uv(int3 slot, int c, float3 dir, int texels) {
+			float2 atlas_size = float2(RADIANCE_CACHE_P * RADIANCE_CACHE_P * texels, RADIANCE_CACHE_P * RADIANCE_CACHE_CASCADES * texels);
+			float2 oct = oct_encode(dir) * 0.5 + 0.5;
+			float2 pixel = float2(radiance_cache_tile(slot, c) * texels) + 1.0 + oct * float(texels - 2);
 			return pixel / atlas_size;
 		}
 
-		vec4 radiance_cache_probe_data(ivec3 slot, int c) {
+		float4 radiance_cache_probe_data(int3 slot, int c) {
 			return texelFetch(TEXTURE(radiance_cache_data.radiance_cache_probe_data_tex), radiance_cache_tile(slot, c), 0);
 		}
 
-		bool radiance_cache_probe_is_current(vec4 data, ivec3 world) {
-			return data.w >= 1.0 && ivec3(round(data.xyz)) == world;
+		bool radiance_cache_probe_is_current(float4 data, int3 world) {
+			return data.w >= 1.0 && int3(round(data.xyz)) == world;
 		}
 
-		int radiance_cache_probe_flags(vec4 data) {
+		int radiance_cache_probe_flags(float4 data) {
 			return int((data.w - 1.0) * 0.5);
 		}
 
-		bool radiance_cache_probe_moved(vec4 data) {
+		bool radiance_cache_probe_moved(float4 data) {
 			return (radiance_cache_probe_flags(data) & 1) != 0;
 		}
 
-		bool radiance_cache_probe_disabled(vec4 data) {
+		bool radiance_cache_probe_disabled(float4 data) {
 			return (radiance_cache_probe_flags(data) & 2) != 0;
 		}
 
-		float radiance_cache_probe_backfaces(vec4 data) {
+		float radiance_cache_probe_backfaces(float4 data) {
 			return data.w - 1.0 - 2.0 * float(radiance_cache_probe_flags(data));
 		}
 
-		vec3 radiance_cache_local_share(vec3 P) {
-			if (radiance_cache_data.radiance_cache_medium_tex < 0) return vec3(0.0);
+		float3 radiance_cache_local_share(float3 P) {
+			if (radiance_cache_data.radiance_cache_medium_tex < 0) return float3(0.0);
 
 			for (int c = 0; c < radiance_cache_data.radiance_cache_cascade_count; c++) {
-				vec3 grid = P / radiance_cache_spacing(c);
-				ivec3 base_world = ivec3(floor(grid));
-				vec3 alpha = grid - vec3(base_world);
-				ivec3 volume_min = radiance_cache_volume_base(c);
-				ivec3 volume_max = volume_min + radiance_cache_volume_size(c) - 1;
+				float3 grid = P / radiance_cache_spacing(c);
+				int3 base_world = int3(floor(grid));
+				float3 alpha = grid - float3(base_world);
+				int3 volume_min = radiance_cache_volume_base(c);
+				int3 volume_max = volume_min + radiance_cache_volume_size(c) - 1;
 
-				if (any(lessThan(base_world, volume_min)) || any(greaterThan(base_world + 1, volume_max))) continue;
+				if (any((base_world < volume_min)) || any((base_world + 1 > volume_max))) continue;
 
-				vec3 local = vec3(0.0);
-				vec3 total = vec3(0.0);
+				float3 local = float3(0.0);
+				float3 total = float3(0.0);
 
 				for (int i = 0; i < 8; i++) {
-					ivec3 offset = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-					ivec3 world = base_world + offset;
-					ivec3 slot = radiance_cache_slot(world, c);
-					vec4 data = radiance_cache_probe_data(slot, c);
+					int3 offset = int3(i & 1, (i >> 1) & 1, i >> 2);
+					int3 world = base_world + offset;
+					int3 slot = radiance_cache_slot(world, c);
+					float4 data = radiance_cache_probe_data(slot, c);
 
 					if (!radiance_cache_probe_is_current(data, world) || radiance_cache_probe_disabled(data)) continue;
 
-					vec3 kernel = mix(1.0 - alpha, alpha, vec3(offset));
+					float3 kernel = lerp(1.0 - alpha, alpha, float3(offset));
 					float w = kernel.x * kernel.y * kernel.z;
-					ivec2 tile = radiance_cache_tile(slot, c);
-					vec3 emitters = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 2), 0).rgb;
+					int2 tile = radiance_cache_tile(slot, c);
+					float3 emitters = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 2), 0).rgb;
 					local += (texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).rgb + emitters) * w;
 					total += (texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).rgb + emitters) * w;
 				}
 
-				return clamp(local / max(total, vec3(1e-6)), 0.0, 1.0);
+				return clamp(local / max(total, float3(1e-6)), 0.0, 1.0);
 			}
 
-			return vec3(0.0);
+			return float3(0.0);
 		}
 
-		float radiance_cache_change_age(vec3 P, float mean_luminance) {
+		float radiance_cache_change_age(float3 P, float mean_luminance) {
 			float age = 1e9;
 
 			for (int i = 0; i < radiance_cache_data.radiance_cache_changed_light_count; i++) {
-				vec4 sphere = radiance_cache_data.radiance_cache_changed_lights[i];
+				float4 sphere = radiance_cache_data.radiance_cache_changed_lights[i];
 				float d = max(distance(sphere.xyz, P) - sphere.w, 0.05);
 
 				if (radiance_cache_data.radiance_cache_changed_light_intensities[i].x / (3.14159265 * d * d) > 0.1 * mean_luminance) age = min(age, radiance_cache_data.radiance_cache_changed_light_intensities[i].y);
@@ -1089,15 +1089,15 @@ function radiance_cache.GetCommonGLSL()
 			return age;
 		}
 
-		vec3 radiance_cache_probe_origin(ivec3 slot, int c, ivec3 world) {
-			vec4 data = radiance_cache_probe_data(slot, c);
-			return (radiance_cache_probe_is_current(data, world) ? data.xyz : vec3(world)) * radiance_cache_spacing(c);
+		float3 radiance_cache_probe_origin(int3 slot, int c, int3 world) {
+			float4 data = radiance_cache_probe_data(slot, c);
+			return (radiance_cache_probe_is_current(data, world) ? data.xyz : float3(world)) * radiance_cache_spacing(c);
 		}
 
-		vec3 radiance_cache_sky(vec3 dir) {
-			if (radiance_cache_data.radiance_cache_env_tex < 0) return vec3(0.0);
+		float3 radiance_cache_sky(float3 dir) {
+			if (radiance_cache_data.radiance_cache_env_tex < 0) return float3(0.0);
 
-			vec4 stored = textureLod(
+			float4 stored = textureLod(
 				TEXTURE(radiance_cache_data.radiance_cache_env_tex),
 				dir_to_equirect_uv(correct_environment_lookup_dir(dir)),
 				1.0
@@ -1105,32 +1105,32 @@ function radiance_cache.GetCommonGLSL()
 			return stored.rgb * stored.a * radiance_cache_data.radiance_cache_sky_intensity;
 		}
 
-		vec3 radiance_cache_bounce_albedo(vec3 albedo) {
-			float grey = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-			vec3 boosted = max(vec3(grey) + (albedo - grey) * radiance_cache_data.radiance_cache_bounce_saturation, vec3(0.0)) * radiance_cache_data.radiance_cache_bounce_gain;
+		float3 radiance_cache_bounce_albedo(float3 albedo) {
+			float grey = dot(albedo, float3(0.2126, 0.7152, 0.0722));
+			float3 boosted = max(float3(grey) + (albedo - grey) * radiance_cache_data.radiance_cache_bounce_saturation, float3(0.0)) * radiance_cache_data.radiance_cache_bounce_gain;
 			// an albedo of 1 or more makes the multi-bounce feedback create light and run away
-			return min(boosted, max(albedo, vec3(0.95)));
+			return min(boosted, max(albedo, float3(0.95)));
 		}
 
 		// the mean radiance over all directions: the environment's irradiance is stored over pi, so each half's mean is half of it
-		vec3 radiance_cache_fog_ambient() {
-			return 0.5 * (sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, vec3(0.0, 1.0, 0.0)) + sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, vec3(0.0, -1.0, 0.0)));
+		float3 radiance_cache_fog_ambient() {
+			return 0.5 * (sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, float3(0.0, 1.0, 0.0)) + sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, float3(0.0, -1.0, 0.0)));
 		}
 
 		bool radiance_cache_cascade_reset(int c) {
 			return (radiance_cache_data.radiance_cache_reset_mask & (1 << c)) != 0;
 		}
 
-		bool radiance_cache_probe_is_idle(ivec3 slot, ivec3 world, int probe, int c) {
-			vec4 data = radiance_cache_probe_data(slot, c);
+		bool radiance_cache_probe_is_idle(int3 slot, int3 world, int probe, int c) {
+			float4 data = radiance_cache_probe_data(slot, c);
 			return radiance_cache_probe_idle(data.w, !radiance_cache_cascade_reset(c) && radiance_cache_probe_is_current(data, world), probe, c, uint(radiance_cache_data.radiance_cache_frame));
 		}
 
-		vec3 radiance_cache_ray(uint index, ivec2 tile, bool guided) {
+		float3 radiance_cache_ray(uint index, int2 tile, bool guided) {
 			return radiance_cache_ray_direction(index, uint(radiance_cache_data.radiance_cache_uniform_rays), radiance_cache_data.radiance_cache_rotation, tile, guided);
 		}
 
-		float radiance_cache_ray_q(vec3 d, ivec2 tile, bool guided) {
+		float radiance_cache_ray_q(float3 d, int2 tile, bool guided) {
 			return radiance_cache_ray_weight(d, uint(radiance_cache_data.radiance_cache_uniform_rays), tile, guided);
 		}
 
@@ -1149,7 +1149,7 @@ function radiance_cache.GetCommonGLSL()
 		// how far the ray came for a lookup at a ray hit, -1 for a drawn point. a ray hit lies on the traced surface, only a drawn point can sit below relief that is traced coarser than it is drawn
 		static float radiance_cache_hit_distance = -1.0;
 
-		vec3 radiance_cache_probe_ray_origin(vec3 P, vec3 N, float spacing) {
+		float3 radiance_cache_probe_ray_origin(float3 P, float3 N, float spacing) {
 			#ifdef RADIANCE_CACHE_VISIBILITY_RAYS
 			if (radiance_cache_hit_distance >= 0.0) return P + N * (0.02 * spacing);
 
@@ -1159,9 +1159,9 @@ function radiance_cache.GetCommonGLSL()
 			#endif
 		}
 
-		float radiance_cache_probe_hit_fraction(vec3 origin, vec3 probe_pos) {
+		float radiance_cache_probe_hit_fraction(float3 origin, float3 probe_pos) {
 			#ifdef RADIANCE_CACHE_VISIBILITY_RAYS
-			vec3 to_probe_ray = probe_pos - origin;
+			float3 to_probe_ray = probe_pos - origin;
 			float len = length(to_probe_ray);
 
 			// a ray query with a nan or zero direction is undefined
@@ -1180,33 +1180,33 @@ function radiance_cache.GetCommonGLSL()
 			#endif
 		}
 
-		bool radiance_cache_probe_hidden(vec3 origin, vec3 probe_pos) {
+		bool radiance_cache_probe_hidden(float3 origin, float3 probe_pos) {
 			return radiance_cache_probe_hit_fraction(origin, probe_pos) <= 1.0;
 		}
 
-		float radiance_cache_probe_grid_fraction(vec3 from, vec3 N, vec3 probe_pos, inout air_grid_start start_cache) {
+		float radiance_cache_probe_grid_fraction(float3 from, float3 N, float3 probe_pos, inout air_grid_start start_cache) {
 			return air_grid_segment_from(from, N, probe_pos, radiance_cache_data.air_grid_probe_visibility != 0, start_cache);
 		}
 
-		bool radiance_cache_probe_can_be_traced(vec3 probe_position, ivec3 world) {
-			return radiance_cache_data.radiance_cache_rt_ready != 0 && (radiance_cache_data.radiance_cache_visibility_rays == 2 || radiance_cache_data.radiance_cache_visibility_rays == 1 && probe_position != vec3(world));
+		bool radiance_cache_probe_can_be_traced(float3 probe_position, int3 world) {
+			return radiance_cache_data.radiance_cache_rt_ready != 0 && (radiance_cache_data.radiance_cache_visibility_rays == 2 || radiance_cache_data.radiance_cache_visibility_rays == 1 && probe_position != float3(world));
 		}
 
-		float radiance_cache_probe_weight(int c, ivec3 world, float kernel, vec3 P, vec3 N, vec3 biased, float spacing, out ivec3 slot, out vec3 probe_position) {
+		float radiance_cache_probe_weight(int c, int3 world, float kernel, float3 P, float3 N, float3 biased, float spacing, out int3 slot, out float3 probe_position) {
 			slot = radiance_cache_slot(world, c);
-			vec4 data = radiance_cache_probe_data(slot, c);
+			float4 data = radiance_cache_probe_data(slot, c);
 			probe_position = data.xyz;
 
 			if (!radiance_cache_probe_is_current(data, world) || radiance_cache_probe_disabled(data)) return 0.0;
 
-			vec3 probe_pos = data.xyz * spacing;
-			vec3 to_probe = normalize(probe_pos - P);
+			float3 probe_pos = data.xyz * spacing;
+			float3 to_probe = normalize(probe_pos - P);
 			float w = (dot(to_probe, N) + 1.0) * 0.5;
 			w = w * w + 0.2;
 
-			vec3 probe_to_point = biased - probe_pos;
+			float3 probe_to_point = biased - probe_pos;
 			float dist = length(probe_to_point);
-			vec2 moments = textureLod(
+			float2 moments = textureLod(
 				TEXTURE(radiance_cache_data.radiance_cache_distance_tex),
 				radiance_cache_atlas_uv(slot, c, probe_to_point / max(dist, 1e-4), RADIANCE_CACHE_DISTANCE_TEXELS),
 				0.0
@@ -1230,25 +1230,25 @@ function radiance_cache.GetCommonGLSL()
 
 		#ifdef RADIANCE_CACHE_VISIBILITY_STATS
 		static float radiance_cache_stats_hidden_share = 0.0;
-		static vec3 radiance_cache_stats_unoccluded = vec3(0.0);
+		static float3 radiance_cache_stats_unoccluded = float3(0.0);
 		#endif
 
-		bool radiance_cache_probe_needs_trace(float w, float luma, vec4 sum, float visibility_min_weight) {
+		bool radiance_cache_probe_needs_trace(float w, float luma, float4 sum, float visibility_min_weight) {
 			return visibility_min_weight < RADIANCE_CACHE_NO_VISIBILITY_RAYS && (w >= visibility_min_weight || w * luma > RADIANCE_CACHE_VISIBILITY_MIN_SHARE * luminance(sum.rgb));
 		}
 
-		vec4 radiance_cache_sample_cascade_pair(int c, vec3 P, vec3 N, vec3 L, vec3 L2, vec3 V, bool smooth_blend, float visibility_min_weight, out float weight, out vec4 second) {
+		float4 radiance_cache_sample_cascade_pair(int c, float3 P, float3 N, float3 L, float3 L2, float3 V, bool smooth_blend, float visibility_min_weight, out float weight, out float4 second) {
 			weight = 0.0;
-			second = vec4(0.0);
+			second = float4(0.0);
 			#ifdef RADIANCE_CACHE_VISIBILITY_STATS
 			float stats_total = 0.0;
 			float stats_hidden = 0.0;
-			vec3 stats_sum = vec3(0.0);
+			float3 stats_sum = float3(0.0);
 			radiance_cache_stats_hidden_share = 0.0;
-			radiance_cache_stats_unoccluded = vec3(0.0);
+			radiance_cache_stats_unoccluded = float3(0.0);
 			#endif
 
-			if (radiance_cache_cascade_reset(c)) return vec4(0.0);
+			if (radiance_cache_cascade_reset(c)) return float4(0.0);
 
 			float spacing = radiance_cache_spacing(c);
 			float bias_scale = min(spacing, ]] .. string.format("%.17g", radiance_cache.BIAS_MAX_SPACING) .. [[ * radiance_cache_data.radiance_cache_view_scale);
@@ -1257,44 +1257,44 @@ function radiance_cache.GetCommonGLSL()
 
 			if (radiance_cache_hit_distance >= 0.0) view_bias = min(view_bias, 0.5 * radiance_cache_hit_distance);
 
-			vec3 biased = P + N * (radiance_cache_data.radiance_cache_normal_bias * bias_scale) + V * view_bias;
-			vec3 grid = biased / spacing;
+			float3 biased = P + N * (radiance_cache_data.radiance_cache_normal_bias * bias_scale) + V * view_bias;
+			float3 grid = biased / spacing;
 			int side = smooth_blend ? 3 : 2;
-			ivec3 base_world = smooth_blend ? ivec3(floor(grid + 0.5)) - 1 : ivec3(floor(grid));
-			vec3 alpha = grid - vec3(base_world) - (smooth_blend ? 1.0 : 0.0);
-			vec3 below = 0.5 * (0.5 - alpha) * (0.5 - alpha);
-			vec3 middle = 0.75 - alpha * alpha;
-			vec3 above = 0.5 * (0.5 + alpha) * (0.5 + alpha);
-			ivec3 volume_min = radiance_cache_volume_base(c);
-			ivec3 volume_max = volume_min + radiance_cache_volume_size(c) - 1;
-			vec4 sum = vec4(0.0);
-			vec4 second_sum = vec4(0.0);
-			vec4 hidden_sum = vec4(0.0);
-			vec4 hidden_second_sum = vec4(0.0);
-			vec4 leak_sum = vec4(0.0);
-			vec4 leak_second_sum = vec4(0.0);
+			int3 base_world = smooth_blend ? int3(floor(grid + 0.5)) - 1 : int3(floor(grid));
+			float3 alpha = grid - float3(base_world) - (smooth_blend ? 1.0 : 0.0);
+			float3 below = 0.5 * (0.5 - alpha) * (0.5 - alpha);
+			float3 middle = 0.75 - alpha * alpha;
+			float3 above = 0.5 * (0.5 + alpha) * (0.5 + alpha);
+			int3 volume_min = radiance_cache_volume_base(c);
+			int3 volume_max = volume_min + radiance_cache_volume_size(c) - 1;
+			float4 sum = float4(0.0);
+			float4 second_sum = float4(0.0);
+			float4 hidden_sum = float4(0.0);
+			float4 hidden_second_sum = float4(0.0);
+			float4 leak_sum = float4(0.0);
+			float4 leak_second_sum = float4(0.0);
 			float leak_weight = 0.0;
 			float hidden_weight = 0.0;
 			float hidden_luma = 1e30;
 			float hidden_second_luma = 1e30;
-			vec3 ray_origin = P;
+			float3 ray_origin = P;
 			bool have_ray_origin = false;
 			int grid_level;
 			int grid_distance;
-			vec3 grid_air;
+			float3 grid_air;
 			bool grid_reference = air_grid_available() && air_grid_reference(P, N, V, radiance_cache_hit_distance >= 0.0 ? radiance_cache_hit_distance : 1e30, grid_level, grid_distance, grid_air);
 			int grid_air_distance = grid_reference ? air_grid_sky_distance(0, grid_air) : -1;
 			air_grid_start grid_start = air_grid_start(-1, 0, 0.0);
 
 			for (int i = 0; i < side * side * side; i++) {
-				ivec3 offset = ivec3(i % side, (i / side) % side, i / (side * side));
-				ivec3 world = base_world + offset;
+				int3 offset = int3(i % side, (i / side) % side, i / (side * side));
+				int3 world = base_world + offset;
 
-				if (any(lessThan(world, volume_min)) || any(greaterThan(world, volume_max))) continue;
+				if (any((world < volume_min)) || any((world > volume_max))) continue;
 
-				vec3 kernel = smooth_blend ? mix(mix(below, middle, equal(offset, ivec3(1))), above, equal(offset, ivec3(2))) : mix(1.0 - alpha, alpha, vec3(offset));
-				ivec3 slot;
-				vec3 probe_position;
+				float3 kernel = smooth_blend ? select(equal(offset, int3(2)), above, select(equal(offset, int3(1)), middle, below)) : lerp(1.0 - alpha, alpha, float3(offset));
+				int3 slot;
+				float3 probe_position;
 				float w = radiance_cache_probe_weight(c, world, kernel.x * kernel.y * kernel.z, P, N, biased, spacing, slot, probe_position);
 
 				if (w <= 0.0) continue;
@@ -1302,8 +1302,8 @@ function radiance_cache.GetCommonGLSL()
 				// a probe in air the point's air does not connect to is not hidden behind something, it is elsewhere
 				if (grid_reference && air_grid_unreachable_from(grid_air, grid_air_distance, probe_position * spacing)) continue;
 
-				vec4 irradiance = textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, L, RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0);
-				vec4 irradiance2 = textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, L2, RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0);
+				float4 irradiance = textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, L, RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0);
+				float4 irradiance2 = textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, L2, RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0);
 				bool trace = radiance_cache_probe_needs_trace(w, luminance(irradiance.rgb), sum, visibility_min_weight) || radiance_cache_probe_needs_trace(w, luminance(irradiance2.rgb), sum, visibility_min_weight);
 
 				float hit_fraction = 2.0;
@@ -1361,8 +1361,8 @@ function radiance_cache.GetCommonGLSL()
 
 			if (weight <= 0.0 && hidden_weight > 0.0) {
 				radiance_cache_all_hidden = true;
-				vec4 fallback = hidden_sum / hidden_weight;
-				vec4 fallback_second = hidden_second_sum / hidden_weight;
+				float4 fallback = hidden_sum / hidden_weight;
+				float4 fallback_second = hidden_second_sum / hidden_weight;
 				fallback.rgb *= min(1.0, hidden_luma / max(luminance(fallback.rgb), 1e-6));
 				fallback_second.rgb *= min(1.0, hidden_second_luma / max(luminance(fallback_second.rgb), 1e-6));
 				second = fallback_second;
@@ -1370,17 +1370,17 @@ function radiance_cache.GetCommonGLSL()
 			}
 
 			if (weight <= 0.0) {
-				second = vec4(0.0);
-				return vec4(0.0);
+				second = float4(0.0);
+				return float4(0.0);
 			}
 
-			vec4 visible = sum / weight;
-			vec4 visible_second = second_sum / weight;
+			float4 visible = sum / weight;
+			float4 visible_second = second_sum / weight;
 			float total = weight;
 
 			if (leak_weight > 0.0) {
-				vec4 leak = leak_sum / leak_weight;
-				vec4 leak_second = leak_second_sum / leak_weight;
+				float4 leak = leak_sum / leak_weight;
+				float4 leak_second = leak_second_sum / leak_weight;
 				leak.rgb *= min(1.0, RADIANCE_CACHE_HIDDEN_LEAK_RATIO * luminance(visible.rgb) / max(luminance(leak.rgb), 1e-6));
 				leak_second.rgb *= min(1.0, RADIANCE_CACHE_HIDDEN_LEAK_RATIO * luminance(visible_second.rgb) / max(luminance(leak_second.rgb), 1e-6));
 				leak_weight = min(leak_weight, RADIANCE_CACHE_HIDDEN_LEAK_SHARE * weight);
@@ -1396,9 +1396,9 @@ function radiance_cache.GetCommonGLSL()
 			return visible;
 		}
 
-		float radiance_cache_cascade_blend(int c, vec3 P, bool smooth_blend) {
-			vec3 grid = P / radiance_cache_spacing(c) - vec3(radiance_cache_volume_base(c));
-			vec3 edge = min(grid, vec3(radiance_cache_volume_size(c) - 1) - grid);
+		float radiance_cache_cascade_blend(int c, float3 P, bool smooth_blend) {
+			float3 grid = P / radiance_cache_spacing(c) - float3(radiance_cache_volume_base(c));
+			float3 edge = min(grid, float3(radiance_cache_volume_size(c) - 1) - grid);
 			int holds = int(radiance_cache_data.radiance_cache_cascade_size[c].w);
 
 			if ((holds & 1) != 0) edge.x = 1e9;
@@ -1410,10 +1410,10 @@ function radiance_cache.GetCommonGLSL()
 			return clamp((min(edge.x, min(edge.y, edge.z)) - (smooth_blend ? 1.5 : 1.0)) / radiance_cache_data.radiance_cache_cascade_blend, 0.0, 1.0);
 		}
 
-		vec4 radiance_cache_sample_irradiance_pair(vec3 P, vec3 N, vec3 L, vec3 L2, vec3 V, bool smooth_blend, float visibility_min_weight, out float weight, out vec4 second) {
+		float4 radiance_cache_sample_irradiance_pair(float3 P, float3 N, float3 L, float3 L2, float3 V, bool smooth_blend, float visibility_min_weight, out float weight, out float4 second) {
 			weight = 0.0;
-			second = vec4(0.0);
-			vec4 result = vec4(0.0);
+			second = float4(0.0);
+			float4 result = float4(0.0);
 			int count = radiance_cache_data.radiance_cache_cascade_count;
 			int first = 0;
 			float keep = 1.0;
@@ -1428,19 +1428,19 @@ function radiance_cache.GetCommonGLSL()
 
 			#ifdef RADIANCE_CACHE_VISIBILITY_STATS
 			float fine_hidden_share = 0.0;
-			vec3 fine_unoccluded = vec3(0.0);
+			float3 fine_unoccluded = float3(0.0);
 			#endif
 
 			bool fine_all_hidden = false;
-			vec4 hidden_answer = vec4(0.0);
-			vec4 hidden_second = vec4(0.0);
+			float4 hidden_answer = float4(0.0);
+			float4 hidden_second = float4(0.0);
 
 			// the cascade and the coarser one it fades into share one call site: two inline the whole lookup twice into every consumer
 			for (int c = first; c < min(first + 2, count); c++) {
 				radiance_cache_all_hidden = false;
 				float cascade_weight;
-				vec4 cascade_second;
-				vec4 cascade = radiance_cache_sample_cascade_pair(c, P, N, L, L2, V, smooth_blend, visibility_min_weight, cascade_weight, cascade_second);
+				float4 cascade_second;
+				float4 cascade = radiance_cache_sample_cascade_pair(c, P, N, L, L2, V, smooth_blend, visibility_min_weight, cascade_weight, cascade_second);
 
 				if (c == first) {
 					result = cascade;
@@ -1465,14 +1465,14 @@ function radiance_cache.GetCommonGLSL()
 				}
 
 				#ifdef RADIANCE_CACHE_VISIBILITY_STATS
-				radiance_cache_stats_hidden_share = cascade_weight > 0.0 ? mix(radiance_cache_stats_hidden_share, fine_hidden_share, keep) : fine_hidden_share;
-				radiance_cache_stats_unoccluded = cascade_weight > 0.0 ? mix(radiance_cache_stats_unoccluded, fine_unoccluded, keep) : fine_unoccluded;
+				radiance_cache_stats_hidden_share = cascade_weight > 0.0 ? lerp(radiance_cache_stats_hidden_share, fine_hidden_share, keep) : fine_hidden_share;
+				radiance_cache_stats_unoccluded = cascade_weight > 0.0 ? lerp(radiance_cache_stats_unoccluded, fine_unoccluded, keep) : fine_unoccluded;
 				#endif
 
 				if (cascade_weight > 0.0) {
-					weight = mix(cascade_weight, weight, keep);
-					result = mix(cascade, result, keep);
-					second = mix(cascade_second, second, keep);
+					weight = lerp(cascade_weight, weight, keep);
+					result = lerp(cascade, result, keep);
+					second = lerp(cascade_second, second, keep);
 				}
 			}
 
@@ -1493,8 +1493,8 @@ function radiance_cache.GetCommonGLSL()
 			return result;
 		}
 
-		vec4 radiance_cache_sample_irradiance(vec3 P, vec3 N, vec3 L, vec3 V, bool smooth_blend, float visibility_min_weight, out float weight) {
-			vec4 second;
+		float4 radiance_cache_sample_irradiance(float3 P, float3 N, float3 L, float3 V, bool smooth_blend, float visibility_min_weight, out float weight) {
+			float4 second;
 			return radiance_cache_sample_irradiance_pair(P, N, L, L, V, smooth_blend, visibility_min_weight, weight, second);
 		}
 	]]
@@ -1502,46 +1502,46 @@ end
 
 function radiance_cache.GetMediumGLSL()
 	return [[
-		vec4 radiance_cache_medium_cascade(int c, vec3 P, out float weight, out vec3 local, out vec3 emitters, out vec3 emitters_toward) {
+		float4 radiance_cache_medium_cascade(int c, float3 P, out float weight, out float3 local, out float3 emitters, out float3 emitters_toward) {
 			weight = 0.0;
-			local = vec3(0.0);
-			emitters = vec3(0.0);
-			emitters_toward = vec3(0.0);
+			local = float3(0.0);
+			emitters = float3(0.0);
+			emitters_toward = float3(0.0);
 
-			if (radiance_cache_cascade_reset(c)) return vec4(0.0);
+			if (radiance_cache_cascade_reset(c)) return float4(0.0);
 
 			float spacing = radiance_cache_spacing(c);
-			vec3 grid = P / spacing;
-			ivec3 base_world = ivec3(floor(grid));
-			vec3 alpha = grid - vec3(base_world);
-			ivec3 volume_min = radiance_cache_volume_base(c);
-			ivec3 volume_max = volume_min + radiance_cache_volume_size(c) - 1;
-			vec4 sum = vec4(0.0);
+			float3 grid = P / spacing;
+			int3 base_world = int3(floor(grid));
+			float3 alpha = grid - float3(base_world);
+			int3 volume_min = radiance_cache_volume_base(c);
+			int3 volume_max = volume_min + radiance_cache_volume_size(c) - 1;
+			float4 sum = float4(0.0);
 			int grid_level;
 			int grid_distance;
-			vec3 grid_air;
-			bool grid_reference = air_grid_available() && air_grid_reference(P, vec3(0.0), vec3(0.0), 0.0, grid_level, grid_distance, grid_air);
+			float3 grid_air;
+			bool grid_reference = air_grid_available() && air_grid_reference(P, float3(0.0), float3(0.0), 0.0, grid_level, grid_distance, grid_air);
 			int grid_air_distance = grid_reference ? air_grid_sky_distance(0, grid_air) : -1;
 			air_grid_start grid_start = air_grid_start(-1, 0, 0.0);
 
 			for (int i = 0; i < 8; i++) {
-				ivec3 offset = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-				ivec3 world = base_world + offset;
+				int3 offset = int3(i & 1, (i >> 1) & 1, i >> 2);
+				int3 world = base_world + offset;
 
-				if (any(lessThan(world, volume_min)) || any(greaterThan(world, volume_max))) continue;
+				if (any((world < volume_min)) || any((world > volume_max))) continue;
 
-				ivec3 slot = radiance_cache_slot(world, c);
-				vec4 data = radiance_cache_probe_data(slot, c);
+				int3 slot = radiance_cache_slot(world, c);
+				float4 data = radiance_cache_probe_data(slot, c);
 
 				if (!radiance_cache_probe_is_current(data, world) || radiance_cache_probe_disabled(data)) continue;
 
-				vec3 probe_pos = data.xyz * spacing;
+				float3 probe_pos = data.xyz * spacing;
 
 				if (grid_reference && air_grid_unreachable_from(grid_air, grid_air_distance, probe_pos)) continue;
 
-				vec3 probe_to_point = P - probe_pos;
+				float3 probe_to_point = P - probe_pos;
 				float dist = length(probe_to_point);
-				vec2 moments = textureLod(
+				float2 moments = textureLod(
 					TEXTURE(radiance_cache_data.radiance_cache_distance_tex),
 					radiance_cache_atlas_uv(slot, c, probe_to_point / max(dist, 1e-4), RADIANCE_CACHE_DISTANCE_TEXELS),
 					0.0
@@ -1559,29 +1559,29 @@ function radiance_cache.GetMediumGLSL()
 
 				if (w < 0.2) w *= w * w / 0.04;
 
-				vec3 kernel = mix(1.0 - alpha, alpha, vec3(offset));
+				float3 kernel = lerp(1.0 - alpha, alpha, float3(offset));
 				w *= kernel.x * kernel.y * kernel.z;
 
 				if (w <= 0.0) continue;
 
-				ivec2 tile = radiance_cache_tile(slot, c);
-				vec4 lit = vec4(
+				int2 tile = radiance_cache_tile(slot, c);
+				float4 lit = float4(
 					PI * texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).rgb,
-					textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, vec3(0.0, 1.0, 0.0), RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0).a
+					textureLod(TEXTURE(radiance_cache_data.radiance_cache_irradiance_tex), radiance_cache_atlas_uv(slot, c, float3(0.0, 1.0, 0.0), RADIANCE_CACHE_IRRADIANCE_TEXELS), 0.0).a
 				);
 				bool trace = w >= RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT || w * luminance(lit.rgb) > RADIANCE_CACHE_VISIBILITY_MIN_SHARE * luminance(sum.rgb);
 
 				if (trace) {
-					float grid_fraction = radiance_cache_probe_grid_fraction(P, vec3(0.0), probe_pos, grid_start);
+					float grid_fraction = radiance_cache_probe_grid_fraction(P, float3(0.0), probe_pos, grid_start);
 
 					if (grid_fraction < 0.0 ? (radiance_cache_probe_can_be_traced(data.xyz, world) ? radiance_cache_probe_hidden(P, probe_pos) : grid_fraction == AIR_GRID_EMBEDDED) : grid_fraction <= 1.0) continue;
 				}
 
 				sum += lit * w;
 				local += PI * texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).rgb * w;
-				vec4 emitter_texel = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 2), 0);
+				float4 emitter_texel = texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 2), 0);
 				emitters += PI * emitter_texel.rgb * w;
-				emitters_toward += vec3(
+				emitters_toward += float3(
 					texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 0), 0).a,
 					texelFetch(TEXTURE(radiance_cache_data.radiance_cache_medium_tex), radiance_cache_medium_texel(tile, 1), 0).a,
 					emitter_texel.a
@@ -1596,13 +1596,13 @@ function radiance_cache.GetMediumGLSL()
 		}
 
 		// emitters is the emitters' light the probes sampled apart from the rest (in neither the result nor local), averaged over directions like them, and emitters_toward where it comes from: its directions averaged by luminance, as long as 1 where all of it comes from one way
-		vec4 radiance_cache_sample_medium(vec3 P, out float weight, out vec3 local, out vec3 emitters, out vec3 emitters_toward) {
+		float4 radiance_cache_sample_medium(float3 P, out float weight, out float3 local, out float3 emitters, out float3 emitters_toward) {
 			weight = 0.0;
-			local = vec3(0.0);
-			emitters = vec3(0.0);
-			emitters_toward = vec3(0.0);
+			local = float3(0.0);
+			emitters = float3(0.0);
+			emitters_toward = float3(0.0);
 			int count = radiance_cache_data.radiance_cache_cascade_count;
-			vec4 result = vec4(0.0);
+			float4 result = float4(0.0);
 
 			for (int c = 0; c < count; c++) {
 				float fine = c == count - 1 ? 1.0 : radiance_cache_cascade_blend(c, P, false);
@@ -1622,17 +1622,17 @@ function radiance_cache.GetMediumGLSL()
 				if (keep >= 1.0) break;
 
 				float coarse_weight;
-				vec3 coarse_local;
-				vec3 coarse_emitters;
-				vec3 coarse_emitters_toward;
-				vec4 coarse = radiance_cache_medium_cascade(c + 1, P, coarse_weight, coarse_local, coarse_emitters, coarse_emitters_toward);
+				float3 coarse_local;
+				float3 coarse_emitters;
+				float3 coarse_emitters_toward;
+				float4 coarse = radiance_cache_medium_cascade(c + 1, P, coarse_weight, coarse_local, coarse_emitters, coarse_emitters_toward);
 
 				if (coarse_weight > 0.0) {
-					weight = mix(coarse_weight, weight, keep);
-					result = mix(coarse, result, keep);
-					local = mix(coarse_local, local, keep);
-					emitters = mix(coarse_emitters, emitters, keep);
-					emitters_toward = mix(coarse_emitters_toward, emitters_toward, keep);
+					weight = lerp(coarse_weight, weight, keep);
+					result = lerp(coarse, result, keep);
+					local = lerp(coarse_local, local, keep);
+					emitters = lerp(coarse_emitters, emitters, keep);
+					emitters_toward = lerp(coarse_emitters_toward, emitters_toward, keep);
 				}
 
 				break;
@@ -1968,10 +1968,10 @@ layout(set = 0, binding = 4) uniform sampler2D guide;
 ]] .. radiance_cache.GetRayDirectionGLSL() .. payload_glsl .. scene_hit.GetGLSL(10) .. ray_materials.GetMaterialDeclarationsGLSL(9) .. scene_emitters.GetDeclarationGLSL(6) .. scene_emitters.GetGLSL() .. [[
 struct Params
 {
-    vec4 cascades[RADIANCE_CACHE_CASCADES];
-    vec4 size[RADIANCE_CACHE_CASCADES];
-    vec4 rotation;
-    vec4 sun_direction;
+    float4 cascades[RADIANCE_CACHE_CASCADES];
+    float4 size[RADIANCE_CACHE_CASCADES];
+    float4 rotation;
+    float4 sun_direction;
     float max_ray_distance;
     float tmin;
     int emitter_count;
@@ -1982,12 +1982,12 @@ struct Params
     int reset_mask;
 };
 [vk::binding(0, 0)] ConstantBuffer<Params, Std140DataLayout> params;
-[vk::binding(1, 0)] RWStructuredBuffer<uvec4, Std430DataLayout> hits;
+[vk::binding(1, 0)] RWStructuredBuffer<uint4, Std430DataLayout> hits;
 layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
 layout(set = 0, binding = 3) uniform sampler2D probe_data;
 static Payload payload;
 
-void radiance_cache_trace(uint flags, vec3 origin, float t_min, vec3 dir, float t_max) {
+void radiance_cache_trace(uint flags, float3 origin, float t_min, float3 dir, float t_max) {
     RayDesc ray;
     ray.Origin = origin;
     ray.TMin = t_min;
@@ -2006,31 +2006,31 @@ void main()
 
     payload.seed = ray * 747796405u + uint(probe) * 2891336453u + uint(c) * 277803737u + params.frame * 2654435761u;
 
-    ivec3 n = ivec3(params.size[c].xyz);
+    int3 n = int3(params.size[c].xyz);
 
     if (probe >= n.x * n.y * n.z) return;
 
-    ivec3 base = ivec3(params.cascades[c].xyz);
-    ivec3 slot = ivec3(probe % n.x, (probe / n.x) % n.y, probe / (n.x * n.y));
-    ivec3 world = base + RADIANCE_CACHE_WRAP(slot - RADIANCE_CACHE_WRAP(base, n), n);
-    ivec2 tile = ivec2(probe % (RADIANCE_CACHE_P * RADIANCE_CACHE_P), probe / (RADIANCE_CACHE_P * RADIANCE_CACHE_P) + RADIANCE_CACHE_P * c);
-    vec4 data = texelFetch(probe_data, tile, 0);
-    bool current = data.w >= 1.0 && ivec3(round(data.xyz)) == world;
+    int3 base = int3(params.cascades[c].xyz);
+    int3 slot = int3(probe % n.x, (probe / n.x) % n.y, probe / (n.x * n.y));
+    int3 world = base + RADIANCE_CACHE_WRAP(slot - RADIANCE_CACHE_WRAP(base, n), n);
+    int2 tile = int2(probe % (RADIANCE_CACHE_P * RADIANCE_CACHE_P), probe / (RADIANCE_CACHE_P * RADIANCE_CACHE_P) + RADIANCE_CACHE_P * c);
+    float4 data = texelFetch(probe_data, tile, 0);
+    bool current = data.w >= 1.0 && int3(round(data.xyz)) == world;
 
     if (radiance_cache_probe_idle(data.w, current && (params.reset_mask & (1 << c)) == 0, probe, c, params.frame)) return;
 
-    vec3 origin = (current ? data.xyz : vec3(world)) * params.cascades[c].w;
+    float3 origin = (current ? data.xyz : float3(world)) * params.cascades[c].w;
     uint index = uint(probe + RADIANCE_CACHE_P * RADIANCE_CACHE_P * RADIANCE_CACHE_P * c) * uint(RADIANCE_CACHE_RAY_STRIDE) + ray;
     const uint shadow_flags = RADIANCE_CACHE_SCENE_FLAGS | gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT;
 
     if (ray >= RADIANCE_CACHE_RAYS) {
-        uvec4 result = uvec4(floatBitsToUint(-1.0), 0u, 0u, 0u);
+        uint4 result = uint4(asuint(-1.0), 0u, 0u, 0u);
 
         if (params.emitter_count > 0) {
             int emitter;
-            vec3 point;
-            float weight = emitter_pick_sample(index, params.frame, origin, vec3(0.0), params.light_radius * params.cascades[c].w, emitter, point);
-            vec3 to_point = point - origin;
+            float3 point;
+            float weight = emitter_pick_sample(index, params.frame, origin, float3(0.0), params.light_radius * params.cascades[c].w, emitter, point);
+            float3 to_point = point - origin;
             float dist = length(to_point);
 
             if (weight > 0.0 && dist > (0.04 * params.cascades[0].w)) {
@@ -2038,7 +2038,7 @@ void main()
                 payload.sun = 0u;
                 radiance_cache_trace(shadow_flags, origin, 0.0, to_point / dist, dist - (0.04 * params.cascades[0].w));
 
-                if (payload.hit_t < 0.0) result = uvec4(floatBitsToUint(weight), uint(emitter), 0u, 0u);
+                if (payload.hit_t < 0.0) result = uint4(asuint(weight), uint(emitter), 0u, 0u);
             }
         }
 
@@ -2046,7 +2046,7 @@ void main()
         return;
     }
 
-    vec3 dir = radiance_cache_ray_direction(ray, uint(params.uniform_rays), params.rotation, tile, radiance_cache_guide_valid(tile, world, c));
+    float3 dir = radiance_cache_ray_direction(ray, uint(params.uniform_rays), params.rotation, tile, radiance_cache_guide_valid(tile, world, c));
     payload.sun = 0u;
     float pull = RADIANCE_CACHE_ORIGIN_PULL * params.cascades[c].w;
     radiance_cache_trace(RADIANCE_CACHE_SCENE_FLAGS, origin - dir * pull, params.tmin, dir, params.max_ray_distance + pull);
@@ -2056,25 +2056,25 @@ void main()
     uint sun_visible = 0u;
 
     if (hit_t >= 0.0 && params.sun_direction.w > 0.0) {
-        vec3 hit_normal = -scene_hit_tri(instance, primitive).normal;
+        float3 hit_normal = -scene_hit_tri(instance, primitive).normal;
 
         if (dot(dir, hit_normal) > 0.0) hit_normal = -hit_normal;
 
-        vec3 sun_direction = normalize(params.sun_direction.xyz);
+        float3 sun_direction = normalize(params.sun_direction.xyz);
         float side = dot(hit_normal, sun_direction) > 0.0 ? 1.0 : (ray_materials[scene_instance_material(instance)].transmission > 0.0 ? -1.0 : 0.0);
 
         if (side != 0.0) {
             payload.hit_t = 1.0;
             payload.sun = 1u;
             // from back along the ray, air it just crossed: any offset along the normal can cross a surface the hit one touches (a sphere resting on a floor, two planes meeting at a seam) and find the sun beyond it
-            vec3 sun_origin = side > 0.0 ? origin + dir * (hit_t - min(0.04 * params.cascades[0].w, 0.5 * hit_t)) : origin + dir * hit_t - hit_normal * (0.04 * params.cascades[0].w);
+            float3 sun_origin = side > 0.0 ? origin + dir * (hit_t - min(0.04 * params.cascades[0].w, 0.5 * hit_t)) : origin + dir * hit_t - hit_normal * (0.04 * params.cascades[0].w);
             radiance_cache_trace(shadow_flags, sun_origin, 0.0, sun_direction, params.max_ray_distance);
 
             if (payload.hit_t < 0.0) sun_visible = 1u;
         }
     }
 
-    hits[index] = uvec4(floatBitsToUint(hit_t), instance, primitive, sun_visible);
+    hits[index] = uint4(asuint(hit_t), instance, primitive, sun_visible);
 }
 ]]
 local closesthit_glsl = [[
@@ -2091,7 +2091,7 @@ void main(inout Payload payload, BuiltInTriangleIntersectionAttributes attribute
 local function build_anyhit_glsl()
 	return [[
 layout(set = 1, binding = 0) uniform sampler2D textures[]] .. render.GetBindlessDescriptorCapacities().textures .. [[];
-#define TEXTURE(idx) textures[nonuniformEXT(max(idx, 0))]
+#define TEXTURE(idx) textures[NonUniformResourceIndex(max(idx, 0))]
 ]] .. payload_glsl .. scene_hit.GetGLSL(10) .. ray_materials.GetMaterialDeclarationsGLSL(9) .. ray_materials.GetAlphaTestGLSL() .. medium_common.GetGLSL() .. [[
 
 void main(inout Payload payload, BuiltInTriangleIntersectionAttributes attributes)

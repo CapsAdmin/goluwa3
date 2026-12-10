@@ -55,12 +55,12 @@ return {
 	common = medium_common.GetGLSL(),
 	surface_members = [[
 
-		vec3 medium_scatter;
-		vec3 medium_extinction;
-		vec3 medium_scattering;
-		vec3 medium_tint_ratio;
-		vec3 medium_deep;
-		vec3 medium_porous;
+		float3 medium_scatter;
+		float3 medium_extinction;
+		float3 medium_scattering;
+		float3 medium_tint_ratio;
+		float3 medium_deep;
+		float3 medium_porous;
 		float medium_g;
 		float medium_density;
 		float medium_cover;
@@ -71,12 +71,12 @@ return {
 		bool medium_walled;
 	]],
 	surface_default = [[
-		s.medium_scatter = vec3(0.0);
-		s.medium_extinction = vec3(0.0);
-		s.medium_scattering = vec3(0.0);
-		s.medium_tint_ratio = vec3(0.0);
-		s.medium_deep = vec3(0.0);
-		s.medium_porous = vec3(0.0);
+		s.medium_scatter = float3(0.0);
+		s.medium_extinction = float3(0.0);
+		s.medium_scattering = float3(0.0);
+		s.medium_tint_ratio = float3(0.0);
+		s.medium_deep = float3(0.0);
+		s.medium_porous = float3(0.0);
 		s.medium_g = 0.0;
 		s.medium_density = 0.0;
 		s.medium_cover = 0.0;
@@ -97,15 +97,15 @@ return {
 	]],
 	surface_finish = [[
 		s.medium_cover = 0.0;
-		s.medium_scatter = vec3(0.0);
+		s.medium_scatter = float3(0.0);
 		s.medium_thickness = 0.0;
 
 		s.medium_transmission = 0.0;
 
 		if (s.medium_slot > 0.0 && s.transmission > 0.0) {
 			int medium_slot = int(s.medium_slot + 0.5);
-			vec4 slot_extinction = get_medium_slot_extinction(medium_slot);
-			vec4 slot_scattering = get_medium_slot_scattering(medium_slot);
+			float4 slot_extinction = get_medium_slot_extinction(medium_slot);
+			float4 slot_scattering = get_medium_slot_scattering(medium_slot);
 			s.medium_extinction = slot_extinction.rgb;
 			s.medium_density = slot_extinction.a;
 			s.medium_scattering = slot_scattering.rgb;
@@ -118,8 +118,8 @@ return {
 			s.transmission = 0.0;
 		} else if (s.medium_slot > 0.0) {
 			int medium_slot = int(s.medium_slot + 0.5);
-			vec4 slot_extinction = get_medium_slot_extinction(medium_slot);
-			vec4 slot_scattering = get_medium_slot_scattering(medium_slot);
+			float4 slot_extinction = get_medium_slot_extinction(medium_slot);
+			float4 slot_scattering = get_medium_slot_scattering(medium_slot);
 			s.medium_extinction = slot_extinction.rgb;
 			s.medium_density = slot_extinction.a;
 			s.medium_g = slot_scattering.a;
@@ -155,8 +155,8 @@ return {
 			s.medium_scattering = medium_scattering_at(slot_scattering.rgb, get_medium_slot_porous_scattering(medium_slot), s.medium_porosity);
 
 			float body = 1.0 - 0.6 * s.medium_porosity;
-			float fake_depth = 4.0 * strength * mix(0.5, 1.0, min(abs(dot(s.N, s.V)), 0.8) / 0.8) * body;
-			vec3 tint = exp(-fake_depth * s.medium_tint_ratio);
+			float fake_depth = 4.0 * strength * lerp(0.5, 1.0, min(abs(dot(s.N, s.V)), 0.8) / 0.8) * body;
+			float3 tint = exp(-fake_depth * s.medium_tint_ratio);
 			float assumed_thickness = min(get_medium_assumed_thickness(s.world_pos), MEDIUM_MAX_PATH);
 			float view_path = assumed_thickness > 0.0 ? 0.0 : get_medium_light_path(s.world_pos - s.geometric_N * 0.003, -s.V, MEDIUM_MAX_PATH);
 			s.medium_thickness = assumed_thickness;
@@ -169,15 +169,15 @@ return {
 			if (view_path > 0.0) {
 				s.medium_scatter = medium_scatter_color(s.medium_extinction, s.medium_scattering, s.medium_g, view_path);
 			} else {
-				s.medium_scatter = mix(tint, s.medium_porous, s.medium_porosity * s.medium_porosity);
+				s.medium_scatter = lerp(tint, s.medium_porous, s.medium_porosity * s.medium_porosity);
 			}
 
 			if (snow_mask) {
 				s.medium_cover = saturate(5.4545 * (pow(max(s.albedo.b, 0.0), 1.0 / 2.2) - 0.325) - 1.5);
 			}
 
-			s.albedo = mix(s.medium_scatter, mix(s.albedo, s.medium_porous, slope_snow), max(s.medium_cover, s.medium_porosity));
-			float rough = mix(sqrt(s.roughness_alpha), 0.85, s.medium_porosity);
+			s.albedo = lerp(s.medium_scatter, lerp(s.albedo, s.medium_porous, slope_snow), max(s.medium_cover, s.medium_porosity));
+			float rough = lerp(sqrt(s.roughness_alpha), 0.85, s.medium_porosity);
 			s.perceptual_roughness = max(s.perceptual_roughness, rough);
 			s.roughness_alpha = max(s.roughness_alpha, rough * rough);
 			s.F0 *= 1.0 - 0.8 * s.medium_porosity;
@@ -189,10 +189,10 @@ return {
 	compose = [[
 		if (s.medium_slot > 0.0 && s.medium_back > 0.5 && get_medium_assumed_thickness(s.world_pos) <= 0.0) {
 			float inside_distance = min(distance(lighting_data.camera_position.xyz, s.world_pos), MEDIUM_VIEW_DEPTH_CAP);
-			vec3 transmit = medium_transmittance(s.medium_extinction, s.medium_scattering, s.medium_g, inside_distance);
+			float3 transmit = medium_transmittance(s.medium_extinction, s.medium_scattering, s.medium_g, inside_distance);
 			float medium_sky_visibility;
-			vec3 medium = s.medium_deep * get_gi_irradiance(s.N, medium_sky_visibility);
-			compose_color = mix(medium, compose_color, transmit);
+			float3 medium = s.medium_deep * get_gi_irradiance(s.N, medium_sky_visibility);
+			compose_color = lerp(medium, compose_color, transmit);
 		}
 	]],
 	lit_from_behind = "s.medium_slot > 0.0",
@@ -206,13 +206,13 @@ return {
 	direct = [[
 		if (s.medium_slot > 0.0) {
 			float diffusion = 1.0 - exp(-s.medium_thickness * medium_reduced_scattering(s.medium_scattering, s.medium_g));
-			float surface_light = shadow_factor * mix(saturate(dot(s.N, L)), saturate((dot(s.N, L) + 0.5) / 1.5) / 1.5, diffusion) * mix(1.0, medium_scatter_probability(s.medium_scattering, s.medium_thickness), s.medium_body);
+			float surface_light = shadow_factor * lerp(saturate(dot(s.N, L)), saturate((dot(s.N, L) + 0.5) / 1.5) / 1.5, diffusion) * lerp(1.0, medium_scatter_probability(s.medium_scattering, s.medium_thickness), s.medium_body);
 			diffuse += (1.0 - max(s.medium_cover, s.medium_porosity)) * s.medium_scatter * unshadowed_radiance * surface_light * (1.0 - s.metallic) / PI;
 		}
 
 		if (s.medium_transmission > 0.0) {
 			float entry_weight = saturate(-dot(s.N, L));
-			vec3 transmitted_bound = s.medium_transmission * s.transmission_color * s.albedo * (1.0 - s.metallic) * transmission_phase(s.V, L, entry_weight, s.transmission_scattering) * entry_weight * unshadowed_radiance;
+			float3 transmitted_bound = s.medium_transmission * s.transmission_color * s.albedo * (1.0 - s.metallic) * transmission_phase(s.V, L, entry_weight, s.transmission_scattering) * entry_weight * unshadowed_radiance;
 
 			if (entry_weight > 0.0 && max(max(transmitted_bound.r, transmitted_bound.g), transmitted_bound.b) * get_exposure() >= LIGHT_MIN_SCREEN_RADIANCE) {
 				bool walled;
@@ -228,9 +228,9 @@ return {
 	]],
 	indirect = [[
 		if (s.medium_transmission > 0.0 && !s.medium_walled) {
-			vec3 front_sky = sample_environment_irradiance(lighting_data.env_irradiance_tex, s.N) * sky_visibility;
-			vec3 back_sky = sample_environment_irradiance(lighting_data.env_irradiance_tex, -s.N) * sky_visibility;
-			vec3 back_irradiance = back_sky + max(irradiance - front_sky, vec3(0.0));
+			float3 front_sky = sample_environment_irradiance(lighting_data.env_irradiance_tex, s.N) * sky_visibility;
+			float3 back_sky = sample_environment_irradiance(lighting_data.env_irradiance_tex, -s.N) * sky_visibility;
+			float3 back_irradiance = back_sky + max(irradiance - front_sky, float3(0.0));
 			ambient_diffuse += s.medium_transmission * s.transmission_color * s.albedo * (1.0 - s.metallic) * optical_transmittance(s.medium_extinction, s.medium_thickness) * back_irradiance * ambient_occlusion;
 		} else if (s.medium_slot > 0.0) {
 			float medium_matte = max(s.medium_cover, s.medium_porosity);
@@ -238,18 +238,18 @@ return {
 			float medium_body = 1.0 - medium_matte;
 
 			if (medium_body > 0.0) {
-				vec3 back_irradiance = irradiance;
+				float3 back_irradiance = irradiance;
 
 				if (radiance_cache_data.radiance_cache_cascade_count > 0 && radiance_cache_in_volume(s.world_pos)) {
 					float back_weight;
-					vec4 back_probes = radiance_cache_sample_irradiance(s.world_pos, -s.N, -s.N, s.V, radiance_cache_data.radiance_cache_smooth_blend != 0, RADIANCE_CACHE_NO_VISIBILITY_RAYS, back_weight);
+					float4 back_probes = radiance_cache_sample_irradiance(s.world_pos, -s.N, -s.N, s.V, radiance_cache_data.radiance_cache_smooth_blend != 0, RADIANCE_CACHE_NO_VISIBILITY_RAYS, back_weight);
 
 					if (back_weight > 0.0) back_irradiance = back_probes.rgb;
 				}
 				float far_side = get_medium_assumed_thickness(s.world_pos) > 0.0 ? s.medium_thickness : get_medium_light_path(s.world_pos - s.geometric_N * 0.003, -s.N, MEDIUM_MAX_PATH);
-				vec3 through = medium_transmittance(s.medium_extinction, s.medium_scattering, s.medium_g, far_side);
+				float3 through = medium_transmittance(s.medium_extinction, s.medium_scattering, s.medium_g, far_side);
 				float in_scatter = 0.3 * (1.0 - exp(-far_side * medium_reduced_scattering(s.medium_scattering, s.medium_g)));
-				ambient_diffuse += medium_body * s.medium_scatter * (in_scatter * mix(1.0, medium_scatter_probability(s.medium_scattering, s.medium_thickness), s.medium_body) * irradiance + (1.0 - in_scatter) * MEDIUM_TRANSMIT_SHARE * through * back_irradiance) * ambient_occlusion * (1.0 - s.metallic);
+				ambient_diffuse += medium_body * s.medium_scatter * (in_scatter * lerp(1.0, medium_scatter_probability(s.medium_scattering, s.medium_thickness), s.medium_body) * irradiance + (1.0 - in_scatter) * MEDIUM_TRANSMIT_SHARE * through * back_irradiance) * ambient_occlusion * (1.0 - s.metallic);
 			}
 		}
 	]],

@@ -123,14 +123,14 @@ local PACK = {
 	r16g16_unorm = {"packUnorm2x16(v.xy)"},
 	r16g16b16a16_unorm = {"packUnorm2x16(v.xy)", "packUnorm2x16(v.zw)"},
 	r16g16b16a16_sfloat = {"packHalf2x16(v.xy)", "packHalf2x16(v.zw)"},
-	b10g11r11_ufloat_pack32 = {"packHalf2x16(v.xy)", "packHalf2x16(vec2(v.z, 0.0))"},
+	b10g11r11_ufloat_pack32 = {"packHalf2x16(v.xy)", "packHalf2x16(float2(v.z, 0.0))"},
 }
 local UNPACK = {
 	r8g8b8a8_unorm = "unpackUnorm4x8(w[o])",
-	r16g16_unorm = "vec4(unpackUnorm2x16(w[o]), 0.0, 1.0)",
-	r16g16b16a16_unorm = "vec4(unpackUnorm2x16(w[o]), unpackUnorm2x16(w[o + 1]))",
-	r16g16b16a16_sfloat = "vec4(unpackHalf2x16(w[o]), unpackHalf2x16(w[o + 1]))",
-	b10g11r11_ufloat_pack32 = "vec4(unpackHalf2x16(w[o]), unpackHalf2x16(w[o + 1]).x, 1.0)",
+	r16g16_unorm = "float4(unpackUnorm2x16(w[o]), 0.0, 1.0)",
+	r16g16b16a16_unorm = "float4(unpackUnorm2x16(w[o]), unpackUnorm2x16(w[o + 1]))",
+	r16g16b16a16_sfloat = "float4(unpackHalf2x16(w[o]), unpackHalf2x16(w[o + 1]))",
+	b10g11r11_ufloat_pack32 = "float4(unpackHalf2x16(w[o]), unpackHalf2x16(w[o + 1]).x, 1.0)",
 }
 local COMMON_GLSL = string.format(
 	[[
@@ -145,10 +145,10 @@ local COMMON_GLSL = string.format(
 -- the gbuffer's encoders write the fragment's Surface into these instead of render targets
 function fragments.GetWriteGLSL(block_name)
 	local out = {COMMON_GLSL}
-	local SWIZZLE_TYPES = {"float", "vec2", "vec3", "vec4"}
+	local SWIZZLE_TYPES = {"float", "float2", "float3", "float4"}
 
 	for i, target in ipairs(gbuffer_layout.targets) do
-		out[#out + 1] = string.format("static vec4 tf_target_%d = vec4(0.0);\n", i)
+		out[#out + 1] = string.format("static float4 tf_target_%d = float4(0.0);\n", i)
 
 		for _, channel in ipairs(target.channels) do
 			local swizzle = channel[2]
@@ -163,10 +163,10 @@ function fragments.GetWriteGLSL(block_name)
 	end
 
 	if gbuffer_layout.visibility then
-		out[#out + 1] = "void set_visibility(uvec4 v) {}\n"
+		out[#out + 1] = "void set_visibility(uint4 v) {}\n"
 	end
 
-	out[#out + 1] = "uint tf_alloc(ivec2 pixel) {\n"
+	out[#out + 1] = "uint tf_alloc(int2 pixel) {\n"
 	out[#out + 1] = string.format(
 		[[
 		TFCounter counter = TFCounter(%s.fragment_counter);
@@ -191,7 +191,7 @@ function fragments.GetWriteGLSL(block_name)
 	void tf_store_targets(uint index) {
 		TFWords w = TFWords(%s.fragment_records);
 		uint o = index * TF_WORDS;
-		vec4 v;
+		float4 v;
 ]],
 		block_name,
 		block_name,
@@ -244,7 +244,7 @@ function fragments.GetReadGLSL(block_name)
 		"struct TFTargets { " .. table.concat(block_fields, " ") .. " };\n",
 	}
 	fetch[#fetch + 1] = "static const TFTargets tf_targets = TFTargets(" .. table.concat(block_values, ", ") .. ");\n"
-	fetch[#fetch + 1] = "vec4 tf_fetch(int target, int index) {\n"
+	fetch[#fetch + 1] = "float4 tf_fetch(int target, int index) {\n"
 	fetch[#fetch + 1] = string.format("\tTFWords tf = TFWords(%s.fragment_records);\n", block_name)
 
 	for i, target in ipairs(gbuffer_layout.targets) do
@@ -256,12 +256,12 @@ function fragments.GetReadGLSL(block_name)
 		)
 	end
 
-	fetch[#fetch + 1] = "\treturn vec4(0.0);\n}\n"
+	fetch[#fetch + 1] = "\treturn float4(0.0);\n}\n"
 	local decode = gbuffer_layout.GetDecodeGLSL("tf_targets")
 	decode = decode:gsub("texture%(TEXTURE%(tex%), uv%)", "tf_fetch(tex, int(uv.x))")
 	decode = decode:gsub("texelFetch%(TEXTURE%(tex%), pixel, 0%)", "tf_fetch(tex, pixel.x)")
 	decode = decode:gsub(
-		"ivec2 size = textureSize%(TEXTURE%(tex%), 0%);%s*return texelFetch%(TEXTURE%(tex%), clamp%(ivec2%(uv %* vec2%(size%)%), ivec2%(0%), size %- 1%), 0%);",
+		"int2 size = textureSize%(TEXTURE%(tex%), 0%);%s*return texelFetch%(TEXTURE%(tex%), clamp%(int2%(uv %* float2%(size%)%), int2%(0%), size %- 1%), 0%);",
 		"return tf_fetch(tex, int(uv.x));"
 	)
 	assert(

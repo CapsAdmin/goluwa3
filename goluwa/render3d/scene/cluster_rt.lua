@@ -663,16 +663,16 @@ local function get_select_pipeline()
 			struct JobArray_t { cluster_job j[]; }; typealias JobArray = Ptr<JobArray_t>;
 			struct ClusterArray_t { cluster_record c[]; }; typealias ClusterArray = Ptr<ClusterArray_t>;
 			struct TLASArray_t { tlas_instance t[]; }; typealias TLASArray = Ptr<TLASArray_t>;
-			struct RangeArray_t { uvec2 r[]; }; typealias RangeArray = Ptr<RangeArray_t>;
+			struct RangeArray_t { uint2 r[]; }; typealias RangeArray = Ptr<RangeArray_t>;
 			struct AddressArray_t { uint64_t a[]; }; typealias AddressArray = Ptr<AddressArray_t>;
 			struct RefArray_t { uint64_t a[]; }; typealias RefArray = Ptr<RefArray_t>;
-			struct InfoArray_t { uvec4 i[]; }; typealias InfoArray = Ptr<InfoArray_t>;
+			struct InfoArray_t { uint4 i[]; }; typealias InfoArray = Ptr<InfoArray_t>;
 
-			vec3 transform_point(float m[12], vec3 p) {
-				return vec3(
-					dot(vec3(m[0], m[1], m[2]), p) + m[3],
-					dot(vec3(m[4], m[5], m[6]), p) + m[7],
-					dot(vec3(m[8], m[9], m[10]), p) + m[11]
+			float3 transform_point(float m[12], float3 p) {
+				return float3(
+					dot(float3(m[0], m[1], m[2]), p) + m[3],
+					dot(float3(m[4], m[5], m[6]), p) + m[7],
+					dot(float3(m[8], m[9], m[10]), p) + m[11]
 				);
 			}
 
@@ -700,12 +700,12 @@ local function get_select_pipeline()
 
 				cluster_record c = ClusterArray(compute.clusters).c[job.record_base + r];
 				tlas_instance t = TLASArray(compute.tlas).t[job.instance];
-				float scale = max(length(vec3(t.m[0], t.m[4], t.m[8])), max(length(vec3(t.m[1], t.m[5], t.m[9])), length(vec3(t.m[2], t.m[6], t.m[10]))));
+				float scale = max(length(float3(t.m[0], t.m[4], t.m[8])), max(length(float3(t.m[1], t.m[5], t.m[9])), length(float3(t.m[2], t.m[6], t.m[10]))));
 
 				if (!cluster_lod_fine_enough(c.error * scale, transform_point(t.m, c.lod.xyz), c.lod.w * scale)) return;
 				if (c.parent_error < 1e29 && cluster_lod_fine_enough(c.parent_error * scale, transform_point(t.m, c.parent.xyz), c.parent.w * scale)) return;
 
-				uvec2 range = RangeArray(job.sub_ranges).r[r];
+				uint2 range = RangeArray(job.sub_ranges).r[r];
 				uint at = atomicAdd(InfoArray(compute.infos).i[lo].x, range.y);
 				AddressArray clas = AddressArray(job.clas_addresses);
 				RefArray refs = RefArray(compute.refs);

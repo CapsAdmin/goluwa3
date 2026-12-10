@@ -44,30 +44,30 @@ return RenderPass.RegisterPass{
 				},
 			},
 			Shader = glsl_common.GetNoiseGLSL() .. gbuffer_layout.GetDecodeGLSL("shimmer_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("shimmer_data") .. screen_reconstruct.GetViewRayFromUVGLSL("shimmer_data") .. screen_refraction.GetGLSL("shimmer_data") .. mirage.GetGLSL("shimmer_data") .. [[
-				ivec2 render_pixel(vec2 uv) {
-					ivec2 size = textureSize(TEXTURE(shimmer_data.depth_tex), 0);
-					return clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+				int2 render_pixel(float2 uv) {
+					int2 size = textureSize(TEXTURE(shimmer_data.depth_tex), 0);
+					return clamp(int2(uv * float2(size)), int2(0), size - 1);
 				}
 
 				void main() {
 				if (!pass_init()) return;
-					vec2 uv = in_uv;
-					vec4 scene = texture(TEXTURE(shimmer_data.source_tex), uv);
-					ivec2 pixel = render_pixel(uv);
+					float2 uv = in_uv;
+					float4 scene = texture(TEXTURE(shimmer_data.source_tex), uv);
+					int2 pixel = render_pixel(uv);
 					float depth = gbuffer_depth(pixel);
-					vec3 camera = shimmer_data.camera_position;
-					vec3 target = depth > 0.0 ? get_world_pos(uv, depth) : camera + get_view_ray(uv) * (]] .. SKY_DISTANCE .. [[.0 * shimmer_data.view_scale);
+					float3 camera = shimmer_data.camera_position;
+					float3 target = depth > 0.0 ? get_world_pos(uv, depth) : camera + get_view_ray(uv) * (]] .. SKY_DISTANCE .. [[.0 * shimmer_data.view_scale);
 					float heat = texelFetch(TEXTURE(shimmer_data.heat_tex), pixel, 0).r;
-					vec3 ground = target;
-					vec3 normal = heat > 0.0 ? gbuffer_geometric_normal(pixel) : vec3(0.0, 1.0, 0.0);
+					float3 ground = target;
+					float3 normal = heat > 0.0 ? gbuffer_geometric_normal(pixel) : float3(0.0, 1.0, 0.0);
 
 					if (heat <= 0.0) {
 						for (int i = 0; i < ]] .. GROUND_TAPS .. [[; i++) {
-							vec3 below = screen_refraction_project(target - vec3(0.0, ]] .. GROUND_SEARCH_START .. [[ * exp2(float(i)) * shimmer_data.view_scale, 0.0));
+							float3 below = screen_refraction_project(target - float3(0.0, ]] .. GROUND_SEARCH_START .. [[ * exp2(float(i)) * shimmer_data.view_scale, 0.0));
 
 							if (!screen_refraction_on_screen(below.xy)) break;
 
-							ivec2 tap = render_pixel(below.xy);
+							int2 tap = render_pixel(below.xy);
 							float tap_heat = texelFetch(TEXTURE(shimmer_data.heat_tex), tap, 0).r;
 
 							if (tap_heat <= 0.0) continue;
@@ -91,9 +91,9 @@ return RenderPass.RegisterPass{
 					float angle = mirage_arrival_angle(mirage_path_cn2(heat, camera_height * meters, max(dot(target - ground, normal), 0.0) * meters, range * meters));
 					float footprint = range * 2.0 / (abs(shimmer_data.projection[1][1]) * float(textureSize(TEXTURE(shimmer_data.source_tex), 0).y));
 					float eddy_size = ]] .. string.format("%.9g", mirage.EDDY_SIZE) .. [[ * shimmer_data.view_scale;
-					vec3 eddy = (camera + (target - camera) * (distance(camera, ground) / range) - mirage_drift(mirage_convective_velocity(heat))) / max(eddy_size, ]] .. CELL_PIXELS .. [[.0 * footprint);
-					vec2 wobble = vec2(mirage_noise(eddy), mirage_noise(eddy + vec3(17.3, 41.1, 7.7))) * angle * min(eddy_size / footprint, 1.0);
-					set_color(texture(TEXTURE(shimmer_data.source_tex), uv + wobble * vec2(shimmer_data.projection[0][0], shimmer_data.projection[1][1]) * 0.5));
+					float3 eddy = (camera + (target - camera) * (distance(camera, ground) / range) - mirage_drift(mirage_convective_velocity(heat))) / max(eddy_size, ]] .. CELL_PIXELS .. [[.0 * footprint);
+					float2 wobble = float2(mirage_noise(eddy), mirage_noise(eddy + float3(17.3, 41.1, 7.7))) * angle * min(eddy_size / footprint, 1.0);
+					set_color(texture(TEXTURE(shimmer_data.source_tex), uv + wobble * float2(shimmer_data.projection[0][0], shimmer_data.projection[1][1]) * 0.5));
 				}
 			]],
 		},

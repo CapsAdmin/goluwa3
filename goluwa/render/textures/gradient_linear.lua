@@ -13,6 +13,6 @@ local tex = Texture.New{
 	},
 }
 tex:Shade([[
-	return vec4(1.0, 1.0, 1.0, 1.0 - smoothstep(0.0, 0.5, uv.x));
+	return float4(1.0, 1.0, 1.0, 1.0 - smoothstep(0.0, 0.5, uv.x));
 ]])
 return tex

@@ -79,34 +79,34 @@ local DECLARATIONS = [[
 	struct SkyFaces {
 		int index[6];
 		int mode[6];
-		vec2 scale[6];
+		float2 scale[6];
 	};
 [vk::push_constant] ConstantBuffer<SkyFaces, Std430DataLayout> sky_faces;
 ]]
 local ASSEMBLE_GLSL = [[
-	vec4 shade(vec2 uv, vec3 c) {
-		vec3 a = abs(c);
+	float4 shade(float2 uv, float3 c) {
+		float3 a = abs(c);
 		int face;
-		vec2 st;
+		float2 st;
 
 		if (a.x >= a.y && a.x >= a.z) {
 			face = c.x > 0.0 ? 0 : 1;
-			st = c.x > 0.0 ? vec2(-c.y, c.z) / c.x : vec2(c.y, c.z) / -c.x;
+			st = c.x > 0.0 ? float2(-c.y, c.z) / c.x : float2(c.y, c.z) / -c.x;
 		} else if (a.y >= a.z) {
 			face = c.y > 0.0 ? 2 : 3;
-			st = c.y > 0.0 ? vec2(c.x, c.z) / c.y : vec2(-c.x, c.z) / -c.y;
+			st = c.y > 0.0 ? float2(c.x, c.z) / c.y : float2(-c.x, c.z) / -c.y;
 		} else {
 			face = c.z > 0.0 ? 4 : 5;
-			st = c.z > 0.0 ? vec2(-c.y, -c.x) / c.z : vec2(-c.y, c.x) / -c.z;
+			st = c.z > 0.0 ? float2(-c.y, -c.x) / c.z : float2(-c.y, c.x) / -c.z;
 		}
 
-		if (sky_faces.index[face] < 0) return vec4(0.0, 0.0, 0.0, 1.0);
+		if (sky_faces.index[face] < 0) return float4(0.0, 0.0, 0.0, 1.0);
 
-		vec2 face_uv = vec2(st.x + 1.0, 1.0 - st.y) * 0.5 * sky_faces.scale[face];
-		vec4 texel = textureLod(TEXTURE(sky_faces.index[face]), face_uv, 0.0);
+		float2 face_uv = float2(st.x + 1.0, 1.0 - st.y) * 0.5 * sky_faces.scale[face];
+		float4 texel = textureLod(TEXTURE(sky_faces.index[face]), face_uv, 0.0);
 		int mode = sky_faces.mode[face];
-		vec3 color = mode == 0 ? pow(texel.rgb, vec3(2.2)) : mode == 1 ? texel.rgb * texel.a * 16.0 : texel.rgb;
-		return vec4(color, 1.0);
+		float3 color = mode == 0 ? pow(texel.rgb, float3(2.2)) : mode == 1 ? texel.rgb * texel.a * 16.0 : texel.rgb;
+		return float4(color, 1.0);
 	}
 ]]
 

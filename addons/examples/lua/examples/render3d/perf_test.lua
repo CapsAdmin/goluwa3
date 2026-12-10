@@ -43,7 +43,7 @@ local function solid_texture(r, g, b, a)
 			wrap_t = "repeat",
 		},
 	}
-	tex:Shade(string.format("return vec4(%f, %f, %f, %f);", r, g, b, a or 1))
+	tex:Shade(string.format("return float4(%f, %f, %f, %f);", r, g, b, a or 1))
 	return tex
 end
 

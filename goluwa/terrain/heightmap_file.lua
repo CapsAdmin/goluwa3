@@ -83,7 +83,7 @@ function heightmap_file.Save(directory, data, options)
 			directory .. "color.dds",
 			texture_compress.Recompress{
 				sources = {{texture = data.color}},
-				edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(from_linear(texel.rgb), texel.a); }",
+				edit = "float4 edit(int2 position, int2 size, float4 texel) { return float4(from_linear(texel.rgb), texel.a); }",
 				format = "bc7",
 				kind = "srgb",
 			}

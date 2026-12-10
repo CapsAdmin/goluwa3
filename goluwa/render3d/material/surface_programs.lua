@@ -50,12 +50,12 @@ function surface_programs.GetGLSL(source)
 	local out = {
 		[[
 struct SurfaceProgramResult {
-	vec3 albedo;
+	float3 albedo;
 	float alpha;
-	vec3 normal;
+	float3 normal;
 	float roughness;
 	float metallic;
-	vec3 emissive;
+	float3 emissive;
 };
 ]],
 	}
@@ -66,7 +66,7 @@ bool surface_program_active() {
 	return false;
 }
 
-SurfaceProgramResult surface_program_eval(vec2 uv) {
+SurfaceProgramResult surface_program_eval(float2 uv) {
 	SurfaceProgramResult r;
 	return r;
 }
@@ -75,10 +75,10 @@ SurfaceProgramResult surface_program_eval(vec2 uv) {
 	end
 
 	out[#out + 1] = [[
-struct SurfaceProgramParams_t { vec4 v[]; }; typealias SurfaceProgramParams = Ptr<SurfaceProgramParams_t>;
+struct SurfaceProgramParams_t { float4 v[]; }; typealias SurfaceProgramParams = Ptr<SurfaceProgramParams_t>;
 
-vec4 sp_param(int i) {
-	return SurfaceProgramParams(packUint2x32(uvec2(uint(aux_model.SurfaceProgramParamsLow), uint(aux_model.SurfaceProgramParamsHigh)))).v[i];
+float4 sp_param(int i) {
+	return SurfaceProgramParams(packUint2x32(uint2(uint(aux_model.SurfaceProgramParamsLow), uint(aux_model.SurfaceProgramParamsHigh)))).v[i];
 }
 
 int sp_texture(int i) {
@@ -92,7 +92,7 @@ int sp_texture(int i) {
 	return -1;
 }
 
-vec2 sp_uv(vec2 uv, int k) {
+float2 sp_uv(float2 uv, int k) {
 	if (k == 1) return in_uv12.xy;
 	if (k == 2) return in_uv12.zw;
 	return uv;
@@ -103,22 +103,22 @@ vec2 sp_uv(vec2 uv, int k) {
 	out[#out + 1] = [[
 
 static SurfaceProgramResult surface_program_cache;
-static vec2 surface_program_cache_uv = vec2(-1e30);
+static float2 surface_program_cache_uv = float2(-1e30);
 
 bool surface_program_active() {
 	return true;
 }
 
-SurfaceProgramResult surface_program_eval(vec2 uv) {
+SurfaceProgramResult surface_program_eval(float2 uv) {
 	if (uv == surface_program_cache_uv) return surface_program_cache;
 
 	SurfaceProgramResult r;
-	r.albedo = vec3(0.5);
+	r.albedo = float3(0.5);
 	r.alpha = 1.0;
-	r.normal = vec3(0.0, 0.0, 1.0);
+	r.normal = float3(0.0, 0.0, 1.0);
 	r.roughness = 0.5;
 	r.metallic = 0.0;
-	r.emissive = vec3(0.0);
+	r.emissive = float3(0.0);
 	SP_MAIN(uv, r);
 	surface_program_cache = r;
 	surface_program_cache_uv = uv;

@@ -100,23 +100,23 @@ local function get_pipeline()
 			};
 			struct SkinBones_t { SkinBone b[]; }; typealias SkinBones = Ptr<SkinBones_t>;
 			struct SkinMatrices_t { float m[]; }; typealias SkinMatrices = Ptr<SkinMatrices_t>;
-			struct MorphRanges_t { uvec2 r[]; }; typealias MorphRanges = Ptr<MorphRanges_t>;
+			struct MorphRanges_t { uint2 r[]; }; typealias MorphRanges = Ptr<MorphRanges_t>;
 			struct MorphEntry {
-				vec3 delta;
-				vec3 normal_delta;
+				float3 delta;
+				float3 normal_delta;
 				uint entry_side;
 			};
 			struct MorphEntries_t { MorphEntry e[]; }; typealias MorphEntries = Ptr<MorphEntries_t>;
 			struct MorphWeights_t { float w[]; }; typealias MorphWeights = Ptr<MorphWeights_t>;
 			struct SkinJob {
-				uvec2 bind;
-				uvec2 destination;
-				uvec2 previous;
-				uvec2 bones;
-				uvec2 matrices;
-				uvec2 morph_ranges;
-				uvec2 morph_entries;
-				uvec2 morph_weights;
+				uint2 bind;
+				uint2 destination;
+				uint2 previous;
+				uint2 bones;
+				uint2 matrices;
+				uint2 morph_ranges;
+				uint2 morph_entries;
+				uint2 morph_weights;
 				uint count;
 				uint group_start;
 				uint first;
@@ -164,12 +164,12 @@ local function get_pipeline()
 					if (bone.w2 > 0.0) m += skin_matrix(matrices, (bone.indices >> 20u) & 0x3FFu) * bone.w2;
 				}
 
-				vec3 position = skin_bind_position(bind, i);
-				vec3 normal = skin_bind_normal(bind, i);
-				vec3 tangent = skin_bind_tangent(bind, i).xyz;
+				float3 position = skin_bind_position(bind, i);
+				float3 normal = skin_bind_normal(bind, i);
+				float3 tangent = skin_bind_tangent(bind, i).xyz;
 
 				if (job.morph_ranges.x != 0u || job.morph_ranges.y != 0u) {
-					uvec2 range = MorphRanges(packUint2x32(job.morph_ranges)).r[i];
+					uint2 range = MorphRanges(packUint2x32(job.morph_ranges)).r[i];
 					MorphEntries entries = MorphEntries(packUint2x32(job.morph_entries));
 					MorphWeights weights = MorphWeights(packUint2x32(job.morph_weights));
 
@@ -184,8 +184,8 @@ local function get_pipeline()
 					}
 				}
 
-				position = m * vec4(position, 1.0);
-				vec3 previous = job.first != 0u ? position : skin_destination_position(destination, i);
+				position = m * float4(position, 1.0);
+				float3 previous = job.first != 0u ? position : skin_destination_position(destination, i);
 				SkinPrevious previous_positions = SkinPrevious(packUint2x32(job.previous));
 				previous_positions.v[i * 3u] = previous.x;
 				previous_positions.v[i * 3u + 1u] = previous.y;
@@ -194,7 +194,7 @@ local function get_pipeline()
 				tangent = normalize(mat3(m) * tangent + 1e-20);
 				skin_destination_set_position(destination, i, position);
 				skin_destination_set_normal(destination, i, normal);
-				skin_destination_set_tangent(destination, i, vec4(tangent, skin_destination_tangent(destination, i).w));
+				skin_destination_set_tangent(destination, i, float4(tangent, skin_destination_tangent(destination, i).w));
 			}
 		]],
 	}

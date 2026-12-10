@@ -20,7 +20,7 @@ T.Test3D("vfx textures and flipbooks come from data files and are edited in plac
 	local original = center()
 	T(original)[">"](100)
 	local red = table.copy(vfx.Files.Source.glow)
-	red.Source = "return vec4(1.0, 0.0, 0.0, 1.0);"
+	red.Source = "return float4(1.0, 0.0, 0.0, 1.0);"
 	vfx.UpdateFile("glow", red)
 	T(vfx.GetTexture("glow") == glow)["=="](true)
 	local r, g = center()
@@ -38,7 +38,7 @@ T.Test3D("vfx textures and flipbooks come from data files and are edited in plac
 		Columns = 2,
 		Rows = 2,
 		TileSize = 32,
-		Source = "vec4 flipbook_frame(vec2 local, float phase, float frame) { return vec4(1.0); }",
+		Source = "float4 flipbook_frame(float2 local, float phase, float frame) { return float4(1.0); }",
 	}
 	ok, err = pcall(vfx.UpdateFile, "glow", wrong_kind)
 	T(ok)["=="](false)
@@ -54,11 +54,11 @@ T.Test("vfx texture data is checked when registered", function()
 	end
 
 	T(
-		broken("bad-name", {Source = "return vec4(1.0);"}):find("letters", 1, true) ~= nil
+		broken("bad-name", {Source = "return float4(1.0);"}):find("letters", 1, true) ~= nil
 	)["=="](true)
 	T(broken("bad_source", {}):find("Source", 1, true) ~= nil)["=="](true)
 	T(
-		broken("bad_size", {Size = 1.5, Source = "return vec4(1.0);"}):find("Size", 1, true) ~= nil
+		broken("bad_size", {Size = 1.5, Source = "return float4(1.0);"}):find("Size", 1, true) ~= nil
 	)["=="](true)
 	T(
 		broken("bad_grid", {Columns = 0, Rows = 1, TileSize = 16, Source = "flipbook_frame"}):find("Columns", 1, true) ~= nil
@@ -66,7 +66,7 @@ T.Test("vfx texture data is checked when registered", function()
 	T(
 		broken(
 				"bad_flipbook",
-				{Columns = 1, Rows = 1, TileSize = 16, Source = "return vec4(1.0);"}
+				{Columns = 1, Rows = 1, TileSize = 16, Source = "return float4(1.0);"}
 			):find("flipbook_frame", 1, true) ~= nil
 	)["=="](true)
 	T(table.has_value(vfx.GetFileNames(), "bad_flipbook") and true or false)["=="](false)

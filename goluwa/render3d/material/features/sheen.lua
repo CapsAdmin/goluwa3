@@ -51,19 +51,19 @@ return {
 		);
 
 		float get_sheen_albedo(float NoV, float roughness) {
-			vec2 grid = vec2(saturate(NoV), saturate((roughness - 0.07) / 0.93)) * 7.0;
-			ivec2 cell = min(ivec2(grid), ivec2(6));
-			vec2 weight = grid - vec2(cell);
+			float2 grid = float2(saturate(NoV), saturate((roughness - 0.07) / 0.93)) * 7.0;
+			int2 cell = min(int2(grid), int2(6));
+			float2 weight = grid - float2(cell);
 			int index = cell.y * 8 + cell.x;
-			float low = mix(SHEEN_ALBEDO_TABLE[index], SHEEN_ALBEDO_TABLE[index + 1], weight.x);
-			float high = mix(SHEEN_ALBEDO_TABLE[index + 8], SHEEN_ALBEDO_TABLE[index + 9], weight.x);
-			return mix(low, high, weight.y);
+			float low = lerp(SHEEN_ALBEDO_TABLE[index], SHEEN_ALBEDO_TABLE[index + 1], weight.x);
+			float high = lerp(SHEEN_ALBEDO_TABLE[index + 8], SHEEN_ALBEDO_TABLE[index + 9], weight.x);
+			return lerp(low, high, weight.y);
 		}
 	]],
 	direct_layer = [[
 		if (s.sheen > 0.0) {
 			float sheen_NoL = saturate(dot(s.N, L));
-			vec3 sheen_color = s.sheen * s.albedo / max(max(s.albedo.r, max(s.albedo.g, s.albedo.b)), 0.001);
+			float3 sheen_color = s.sheen * s.albedo / max(max(s.albedo.r, max(s.albedo.g, s.albedo.b)), 0.001);
 			specular += D_Charlie(s.sheen_roughness, saturate(dot(s.N, H))) * V_Neubelt(s.NdotV, sheen_NoL) * sheen_color * radiance * sheen_NoL;
 			float sheen_scaling = min(1.0 - s.sheen * get_sheen_albedo(s.NdotV, s.sheen_roughness), 1.0 - s.sheen * get_sheen_albedo(sheen_NoL, s.sheen_roughness));
 			radiance *= max(sheen_scaling, 0.0);
@@ -73,7 +73,7 @@ return {
 		if (s.sheen > 0.0) {
 			float lobe_albedo = get_sheen_albedo(s.NdotV, s.sheen_roughness);
 			float sheen_albedo = s.sheen * lobe_albedo;
-			vec3 sheen_color = s.sheen * s.albedo / max(max(s.albedo.r, max(s.albedo.g, s.albedo.b)), 0.001);
+			float3 sheen_color = s.sheen * s.albedo / max(max(s.albedo.r, max(s.albedo.g, s.albedo.b)), 0.001);
 			ambient_diffuse *= 1.0 - sheen_albedo;
 			ambient_specular = ambient_specular * (1.0 - sheen_albedo) + sheen_color * lobe_albedo * irradiance * ambient_occlusion;
 		}

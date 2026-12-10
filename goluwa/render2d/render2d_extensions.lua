@@ -40,13 +40,13 @@ function render2d.CreateGradient(config)
 		local rad = math.rad(angle)
 		local s, c = math.sin(rad), math.cos(rad)
 		glsl = [[
-				vec2 dir = vec2(]] .. s .. [[, ]] .. -c .. [[);
+				float2 dir = float2(]] .. s .. [[, ]] .. -c .. [[);
 				float t = dot(uv - 0.5, dir) + 0.5;
 				t = clamp(t, 0.0, 1.0);
 			]]
 	elseif mode == "radial" then
 		glsl = [[
-				float t = distance(uv, vec2(0.5)) * 2.0;
+				float t = distance(uv, float2(0.5)) * 2.0;
 				t = clamp(t, 0.0, 1.0);
 			]]
 	end
@@ -55,16 +55,16 @@ function render2d.CreateGradient(config)
 		return a.pos < b.pos
 	end)
 
-	local ramp = "vec4 res = vec4(0.0);\n"
+	local ramp = "float4 res = float4(0.0);\n"
 
 	if #stops == 0 then
-		ramp = ramp .. "res = vec4(1.0);\n"
+		ramp = ramp .. "res = float4(1.0);\n"
 	elseif #stops == 1 then
 		local c = stops[1].color
-		ramp = ramp .. "res = vec4(" .. c.r .. "," .. c.g .. "," .. c.b .. "," .. c.a .. ");\n"
+		ramp = ramp .. "res = float4(" .. c.r .. "," .. c.g .. "," .. c.b .. "," .. c.a .. ");\n"
 	elseif #stops == 2 then
 		local s1, s2 = stops[1], stops[2]
-		local mix_code = "res = mix(vec4(" .. s1.color.r .. "," .. s1.color.g .. "," .. s1.color.b .. "," .. s1.color.a .. "), vec4(" .. s2.color.r .. "," .. s2.color.g .. "," .. s2.color.b .. "," .. s2.color.a .. "), clamp((t - " .. s1.pos .. ") / (" .. s2.pos .. " - " .. s1.pos .. "), 0.0, 1.0));\n"
+		local mix_code = "res = lerp(float4(" .. s1.color.r .. "," .. s1.color.g .. "," .. s1.color.b .. "," .. s1.color.a .. "), float4(" .. s2.color.r .. "," .. s2.color.g .. "," .. s2.color.b .. "," .. s2.color.a .. "), clamp((t - " .. s1.pos .. ") / (" .. s2.pos .. " - " .. s1.pos .. "), 0.0, 1.0));\n"
 		ramp = ramp .. mix_code
 	else
 		for i = 1, #stops - 1 do
@@ -76,7 +76,7 @@ function render2d.CreateGradient(config)
 
 			ramp = ramp .. "if (" .. cond .. ") {\n"
 			ramp = ramp .. "  float fac = clamp((t - " .. s1.pos .. ") / (" .. s2.pos .. " - " .. s1.pos .. "), 0.0, 1.0);\n"
-			ramp = ramp .. "  res = mix(vec4(" .. s1.color.r .. "," .. s1.color.g .. "," .. s1.color.b .. "," .. s1.color.a .. "), vec4(" .. s2.color.r .. "," .. s2.color.g .. "," .. s2.color.b .. "," .. s2.color.a .. "), fac);\n"
+			ramp = ramp .. "  res = lerp(float4(" .. s1.color.r .. "," .. s1.color.g .. "," .. s1.color.b .. "," .. s1.color.a .. "), float4(" .. s2.color.r .. "," .. s2.color.g .. "," .. s2.color.b .. "," .. s2.color.a .. "), fac);\n"
 			ramp = ramp .. "}\n"
 		end
 	end
@@ -101,9 +101,9 @@ function render2d.CreateGradient(config)
 		ramp = ramp .. string.format(
 				[[
 				{
-					float dth = fract(sin(dot(SHADE_PIXEL, vec2(12.9898, 78.233))) * 43758.5453);
+					float dth = frac(sin(dot(SHADE_PIXEL, float2(12.9898, 78.233))) * 43758.5453);
 					res.rgb += (dth - 0.5) * (%.9f / 255.0);
-					res.rgb = clamp(res.rgb, vec3(0.0), vec3(1.0));
+					res.rgb = clamp(res.rgb, float3(0.0), float3(1.0));
 				}
 				return res;
 			]],

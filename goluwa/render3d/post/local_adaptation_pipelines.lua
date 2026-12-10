@@ -76,12 +76,12 @@ return {
 				}
 
 				barrier();
-				ivec2 tile = ivec2(gl_WorkGroupID.xy);
-				vec2 uv = (vec2(tile) + (vec2(gl_LocalInvocationID.xy) + 0.5) / 16.0) / vec2(LOCAL_GRID_X, LOCAL_GRID_Y);
-				float exposure = texture(exposure_tex, vec2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, vec2(0.5)).r);
-				vec3 col = textureLod(source_tex, uv, 0.0).rgb;
+				int2 tile = int2(gl_WorkGroupID.xy);
+				float2 uv = (float2(tile) + (float2(gl_LocalInvocationID.xy) + 0.5) / 16.0) / float2(LOCAL_GRID_X, LOCAL_GRID_Y);
+				float exposure = texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r);
+				float3 col = textureLod(source_tex, uv, 0.0).rgb;
 				float l = local_log_level(col * exposure);
-				vec2 chroma = clamp(local_chroma(col), vec2(-CHROMA_OFFSET), vec2(CHROMA_OFFSET));
+				float2 chroma = clamp(local_chroma(col), float2(-CHROMA_OFFSET), float2(CHROMA_OFFSET));
 				int z = local_bin(l);
 				atomicAdd(cell_level[z], uint((l - LOCAL_LOG_MIN) * FIXED));
 				atomicAdd(cell_a[z], uint((chroma.x + CHROMA_OFFSET) * FIXED));
@@ -91,8 +91,8 @@ return {
 
 				if (id < uint(LOCAL_GRID_Z)) {
 					float count = float(cell_count[id]);
-					vec3 sum = vec3(float(cell_level[id]), float(cell_a[id]), float(cell_b[id])) / FIXED + vec3(LOCAL_LOG_MIN, -CHROMA_OFFSET, -CHROMA_OFFSET) * count;
-					imageStore(out_grid, ivec2(tile.x + int(id) * LOCAL_GRID_X, tile.y), vec4(sum, count));
+					float3 sum = float3(float(cell_level[id]), float(cell_a[id]), float(cell_b[id])) / FIXED + float3(LOCAL_LOG_MIN, -CHROMA_OFFSET, -CHROMA_OFFSET) * count;
+					imageStore(out_grid, int2(tile.x + int(id) * LOCAL_GRID_X, tile.y), float4(sum, count));
 				}
 			}
 		]],
@@ -136,14 +136,14 @@ return {
 
 						
 			void main() {
-				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(gl_GlobalInvocationID.xy);
 
 				if (pos.x >= LOCAL_GRID_X * LOCAL_GRID_Z || pos.y >= LOCAL_GRID_Y) return;
 
-				ivec3 cell = ivec3(pos.x % LOCAL_GRID_X, pos.y, pos.x / LOCAL_GRID_X);
+				int3 cell = int3(pos.x % LOCAL_GRID_X, pos.y, pos.x / LOCAL_GRID_X);
 				const float w5[5] = float[5](1.0, 4.0, 6.0, 4.0, 1.0);
 				const float w3[3] = float[3](1.0, 2.0, 1.0);
-				vec4 sum = vec4(0.0);
+				float4 sum = float4(0.0);
 
 				for (int dz = -1; dz <= 1; dz++) {
 					int z = cell.z + dz;
@@ -152,8 +152,8 @@ return {
 
 					for (int dy = -2; dy <= 2; dy++) {
 						for (int dx = -2; dx <= 2; dx++) {
-							ivec2 xy = clamp(cell.xy + ivec2(dx, dy), ivec2(0), ivec2(LOCAL_GRID_X - 1, LOCAL_GRID_Y - 1));
-							sum += texelFetch(grid_tex, ivec2(xy.x + z * LOCAL_GRID_X, xy.y), 0) * w5[dx + 2] * w5[dy + 2] * w3[dz + 1];
+							int2 xy = clamp(cell.xy + int2(dx, dy), int2(0), int2(LOCAL_GRID_X - 1, LOCAL_GRID_Y - 1));
+							sum += texelFetch(grid_tex, int2(xy.x + z * LOCAL_GRID_X, xy.y), 0) * w5[dx + 2] * w5[dy + 2] * w3[dz + 1];
 						}
 					}
 				}

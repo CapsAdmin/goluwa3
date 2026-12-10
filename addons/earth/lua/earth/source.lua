@@ -37,36 +37,36 @@ local LINEAR = {
 -- texture1: heights (meters), texture2: imagery, texture3: water (signed distance, level), texture4: land (class / 255),
 -- texture5: roads (distance and class / 255), texture6: canopy (tallest and blurred, meters / 255)
 local HEADER = noise.WORLD .. road_grid.GLSL .. [=[
-vec4 earth_info(int x, int y) {
-	return texelFetch(TEXTURE(terrain_bake.texture0), ivec2(x, y), 0);
+float4 earth_info(int x, int y) {
+	return texelFetch(TEXTURE(terrain_bake.texture0), int2(x, y), 0);
 }
 
-vec4 earth_map(vec2 p) {
-	vec4 domain = earth_info(0, ]=] .. GRID .. [=[);
-	vec2 t = clamp((p - domain.xy) / domain.z, vec2(0.0), vec2(]=] .. (
+float4 earth_map(float2 p) {
+	float4 domain = earth_info(0, ]=] .. GRID .. [=[);
+	float2 t = clamp((p - domain.xy) / domain.z, float2(0.0), float2(]=] .. (
 		GRID - 1
 	) .. [=[.0 - 0.0001));
-	ivec2 i = ivec2(t);
-	vec2 f = t - vec2(i);
-	return mix(
-		mix(earth_info(i.x, i.y), earth_info(i.x + 1, i.y), f.x),
-		mix(earth_info(i.x, i.y + 1), earth_info(i.x + 1, i.y + 1), f.x),
+	int2 i = int2(t);
+	float2 f = t - float2(i);
+	return lerp(
+		lerp(earth_info(i.x, i.y), earth_info(i.x + 1, i.y), f.x),
+		lerp(earth_info(i.x, i.y + 1), earth_info(i.x + 1, i.y + 1), f.x),
 		f.y
 	);
 }
 
-float earth_height_texel(ivec2 c, ivec2 last) {
-	return texelFetch(TEXTURE(terrain_bake.texture1), clamp(c, ivec2(0), last), 0).r;
+float earth_height_texel(int2 c, int2 last) {
+	return texelFetch(TEXTURE(terrain_bake.texture1), clamp(c, int2(0), last), 0).r;
 }
 
-ivec2 earth_height_last() {
-	return ivec2(earth_info(1, ]=] .. GRID .. [=[).yz) - 1;
+int2 earth_height_last() {
+	return int2(earth_info(1, ]=] .. GRID .. [=[).yz) - 1;
 }
 
-vec4 earth_catmull_rom(float t) {
+float4 earth_catmull_rom(float t) {
 	float t2 = t * t;
 	float t3 = t2 * t;
-	return vec4(
+	return float4(
 		-0.5 * t3 + t2 - 0.5 * t,
 		1.5 * t3 - 2.5 * t2 + 1.0,
 		-1.5 * t3 + 2.0 * t2 + 0.5 * t,
@@ -74,21 +74,21 @@ vec4 earth_catmull_rom(float t) {
 	);
 }
 
-float earth_mosaic_height(vec2 m) {
-	ivec2 last = earth_height_last();
-	vec2 t = m - 0.5;
-	ivec2 base = ivec2(floor(t)) - 1;
-	vec2 f = fract(t);
-	vec4 wx = earth_catmull_rom(f.x);
-	vec4 wy = earth_catmull_rom(f.y);
+float earth_mosaic_height(float2 m) {
+	int2 last = earth_height_last();
+	float2 t = m - 0.5;
+	int2 base = int2(floor(t)) - 1;
+	float2 f = frac(t);
+	float4 wx = earth_catmull_rom(f.x);
+	float4 wy = earth_catmull_rom(f.y);
 	float h = 0.0;
 
 	for (int y = 0; y < 4; y++) {
-		vec4 row = vec4(
-			earth_height_texel(base + ivec2(0, y), last),
-			earth_height_texel(base + ivec2(1, y), last),
-			earth_height_texel(base + ivec2(2, y), last),
-			earth_height_texel(base + ivec2(3, y), last)
+		float4 row = float4(
+			earth_height_texel(base + int2(0, y), last),
+			earth_height_texel(base + int2(1, y), last),
+			earth_height_texel(base + int2(2, y), last),
+			earth_height_texel(base + int2(3, y), last)
 		);
 		h += dot(row, wx) * wy[y];
 	}
@@ -96,123 +96,123 @@ float earth_mosaic_height(vec2 m) {
 	return h;
 }
 
-vec3 earth_photo(vec2 p) {
-	vec2 m = earth_map(p).zw;
-	return texture(TEXTURE(terrain_bake.texture2), m / vec2(textureSize(TEXTURE(terrain_bake.texture2), 0))).rgb;
+float3 earth_photo(float2 p) {
+	float2 m = earth_map(p).zw;
+	return texture(TEXTURE(terrain_bake.texture2), m / float2(textureSize(TEXTURE(terrain_bake.texture2), 0))).rgb;
 }
 
-int earth_land_texel(ivec2 c, ivec2 last) {
-	return int(texelFetch(TEXTURE(terrain_bake.texture4), clamp(c, ivec2(0), last), 0).r * 255.0 + 0.5);
+int earth_land_texel(int2 c, int2 last) {
+	return int(texelFetch(TEXTURE(terrain_bake.texture4), clamp(c, int2(0), last), 0).r * 255.0 + 0.5);
 }
 
 // the distance to the nearest road's edge in meters (negative on it, ]=] .. road_grid.RANGE .. [=[ far from roads) and its class
 // (0 for none, plus ]=] .. road_grid.UNPAVED .. [=[ when unpaved) at a height mosaic position
-vec2 earth_road(vec2 m) {
-	vec4 road = earth_info(6, ]=] .. GRID .. [=[);
+float2 earth_road(float2 m) {
+	float4 road = earth_info(6, ]=] .. GRID .. [=[);
 
-	if (road.w == 0.0) return vec2(]=] .. road_grid.RANGE .. [=[.0, 0.0);
+	if (road.w == 0.0) return float2(]=] .. road_grid.RANGE .. [=[.0, 0.0);
 
-	ivec2 last = ivec2(earth_info(7, ]=] .. GRID .. [=[).xy) - 1;
-	vec2 t = m * road.x + road.yz - 0.5;
-	ivec2 i = ivec2(floor(t));
-	vec2 f = t - vec2(i);
-	float d00 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i, ivec2(0), last), 0).r;
-	float d10 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i + ivec2(1, 0), ivec2(0), last), 0).r;
-	float d01 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i + ivec2(0, 1), ivec2(0), last), 0).r;
-	float d11 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i + ivec2(1, 1), ivec2(0), last), 0).r;
-	float d = mix(mix(d00, d10, f.x), mix(d01, d11, f.x), f.y);
-	float class_value = texelFetch(TEXTURE(terrain_bake.texture5), clamp(ivec2(floor(t + 0.5)), ivec2(0), last), 0).g;
-	return vec2((d * 2.0 - 1.0) * ]=] .. road_grid.RANGE .. [=[.0, floor(class_value * 255.0 + 0.5));
+	int2 last = int2(earth_info(7, ]=] .. GRID .. [=[).xy) - 1;
+	float2 t = m * road.x + road.yz - 0.5;
+	int2 i = int2(floor(t));
+	float2 f = t - float2(i);
+	float d00 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i, int2(0), last), 0).r;
+	float d10 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i + int2(1, 0), int2(0), last), 0).r;
+	float d01 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i + int2(0, 1), int2(0), last), 0).r;
+	float d11 = texelFetch(TEXTURE(terrain_bake.texture5), clamp(i + int2(1, 1), int2(0), last), 0).r;
+	float d = lerp(lerp(d00, d10, f.x), lerp(d01, d11, f.x), f.y);
+	float class_value = texelFetch(TEXTURE(terrain_bake.texture5), clamp(int2(floor(t + 0.5)), int2(0), last), 0).g;
+	return float2((d * 2.0 - 1.0) * ]=] .. road_grid.RANGE .. [=[.0, floor(class_value * 255.0 + 0.5));
 }
 
 // how much of a texel of the given size a road takes, by its distance and class
-float earth_road_area(vec2 road, float texel) {
+float earth_road_area(float2 road, float texel) {
 	int id = int(road.y) % ]=] .. road_grid.UNPAVED .. [=[;
 	return (1.0 - smoothstep(-0.5 * texel, 0.5 * texel, road.x)) * min(2.0 * EARTH_ROAD_HALF_WIDTH[id] / texel, 1.0);
 }
 
 // how much of a texel the road's colour covers the photo
-float earth_road_cover(vec2 road, float texel) {
+float earth_road_cover(float2 road, float texel) {
 	return earth_road_area(road, texel) * EARTH_ROAD_COVER[int(road.y) % ]=] .. road_grid.UNPAVED .. [=[];
 }
 
 // the tallest canopy in a texel and the canopy around it blurred to the height data's scale, meters, at a height mosaic
 // position, 0 without a canopy mosaic
-vec2 earth_canopy(vec2 m) {
-	vec4 canopy = earth_info(0, ]=] .. (
+float2 earth_canopy(float2 m) {
+	float4 canopy = earth_info(0, ]=] .. (
 		GRID + 1
 	) .. [=[);
 
-	if (canopy.w == 0.0) return vec2(0.0);
+	if (canopy.w == 0.0) return float2(0.0);
 
-	ivec2 last = ivec2(earth_info(1, ]=] .. (
+	int2 last = int2(earth_info(1, ]=] .. (
 		GRID + 1
 	) .. [=[).xy) - 1;
-	vec2 t = m * canopy.x + canopy.yz - 0.5;
-	ivec2 i = ivec2(floor(t));
-	vec2 f = t - vec2(i);
-	vec2 c00 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i, ivec2(0), last), 0).rg;
-	vec2 c10 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i + ivec2(1, 0), ivec2(0), last), 0).rg;
-	vec2 c01 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i + ivec2(0, 1), ivec2(0), last), 0).rg;
-	vec2 c11 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i + ivec2(1, 1), ivec2(0), last), 0).rg;
-	return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y) * 255.0;
+	float2 t = m * canopy.x + canopy.yz - 0.5;
+	int2 i = int2(floor(t));
+	float2 f = t - float2(i);
+	float2 c00 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i, int2(0), last), 0).rg;
+	float2 c10 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i + int2(1, 0), int2(0), last), 0).rg;
+	float2 c01 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i + int2(0, 1), int2(0), last), 0).rg;
+	float2 c11 = texelFetch(TEXTURE(terrain_bake.texture6), clamp(i + int2(1, 1), int2(0), last), 0).rg;
+	return lerp(lerp(c00, c10, f.x), lerp(c01, c11, f.x), f.y) * 255.0;
 }
 
 // the land classes of the four land mosaic texels around a world position and their bilinear weights, class 0 without
 // a land mosaic; the position is moved by a little noise first, so the polygons' straight edges do not show
-void earth_land(vec2 p, out ivec4 classes, out vec4 weights) {
-	vec4 land = earth_info(4, ]=] .. GRID .. [=[);
+void earth_land(float2 p, out int4 classes, out float4 weights) {
+	float4 land = earth_info(4, ]=] .. GRID .. [=[);
 
 	if (land.w == 0.0) {
-		classes = ivec4(0);
-		weights = vec4(1.0, 0.0, 0.0, 0.0);
+		classes = int4(0);
+		weights = float4(1.0, 0.0, 0.0, 0.0);
 		return;
 	}
 
-	vec2 warp = vec2(pn_fbm(p / 40.0 + vec2(3.1, 7.7), 3), pn_fbm(p / 40.0 + vec2(-5.3, 1.9), 3)) * 12.0;
-	vec2 t = earth_map(p + warp).xy * land.x + land.yz - 0.5;
-	ivec2 last = ivec2(earth_info(5, ]=] .. GRID .. [=[).xy) - 1;
-	ivec2 i = ivec2(floor(t));
-	vec2 f = t - vec2(i);
-	classes = ivec4(
+	float2 warp = float2(pn_fbm(p / 40.0 + float2(3.1, 7.7), 3), pn_fbm(p / 40.0 + float2(-5.3, 1.9), 3)) * 12.0;
+	float2 t = earth_map(p + warp).xy * land.x + land.yz - 0.5;
+	int2 last = int2(earth_info(5, ]=] .. GRID .. [=[).xy) - 1;
+	int2 i = int2(floor(t));
+	float2 f = t - float2(i);
+	classes = int4(
 		earth_land_texel(i, last),
-		earth_land_texel(i + ivec2(1, 0), last),
-		earth_land_texel(i + ivec2(0, 1), last),
-		earth_land_texel(i + ivec2(1, 1), last)
+		earth_land_texel(i + int2(1, 0), last),
+		earth_land_texel(i + int2(0, 1), last),
+		earth_land_texel(i + int2(1, 1), last)
 	);
-	weights = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+	weights = float4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
 }
 ]=]
 local HEIGHT_GLSL = [=[
-float earth_mosaic_bilinear(vec2 m) {
-	ivec2 last = earth_height_last();
-	vec2 t = m - 0.5;
-	ivec2 i = ivec2(floor(t));
-	vec2 f = t - vec2(i);
-	return mix(
-		mix(earth_height_texel(i, last), earth_height_texel(i + ivec2(1, 0), last), f.x),
-		mix(earth_height_texel(i + ivec2(0, 1), last), earth_height_texel(i + ivec2(1, 1), last), f.x),
+float earth_mosaic_bilinear(float2 m) {
+	int2 last = earth_height_last();
+	float2 t = m - 0.5;
+	int2 i = int2(floor(t));
+	float2 f = t - float2(i);
+	return lerp(
+		lerp(earth_height_texel(i, last), earth_height_texel(i + int2(1, 0), last), f.x),
+		lerp(earth_height_texel(i + int2(0, 1), last), earth_height_texel(i + int2(1, 1), last), f.x),
 		f.y
 	);
 }
 
-vec2 earth_water_texel(ivec2 c, ivec2 last) {
-	return texelFetch(TEXTURE(terrain_bake.texture3), clamp(c, ivec2(0), last), 0).rg;
+float2 earth_water_texel(int2 c, int2 last) {
+	return texelFetch(TEXTURE(terrain_bake.texture3), clamp(c, int2(0), last), 0).rg;
 }
 
 // the signed distance to the shore and the water level at a height mosaic position, far from water without a mosaic
-vec2 earth_water(vec2 m) {
-	vec4 water = earth_info(2, ]=] .. GRID .. [=[);
+float2 earth_water(float2 m) {
+	float4 water = earth_info(2, ]=] .. GRID .. [=[);
 
-	if (water.w == 0.0) return vec2(]=] .. water_grid.FAR .. [=[.0, 0.0);
+	if (water.w == 0.0) return float2(]=] .. water_grid.FAR .. [=[.0, 0.0);
 
-	ivec2 last = ivec2(earth_info(3, ]=] .. GRID .. [=[).xy) - 1;
-	vec2 t = m * water.x + water.yz - 0.5;
-	ivec2 i = ivec2(floor(t));
-	vec2 f = t - vec2(i);
-	return mix(
-		mix(earth_water_texel(i, last), earth_water_texel(i + ivec2(1, 0), last), f.x),
-		mix(earth_water_texel(i + ivec2(0, 1), last), earth_water_texel(i + ivec2(1, 1), last), f.x),
+	int2 last = int2(earth_info(3, ]=] .. GRID .. [=[).xy) - 1;
+	float2 t = m * water.x + water.yz - 0.5;
+	int2 i = int2(floor(t));
+	float2 f = t - float2(i);
+	return lerp(
+		lerp(earth_water_texel(i, last), earth_water_texel(i + int2(1, 0), last), f.x),
+		lerp(earth_water_texel(i + int2(0, 1), last), earth_water_texel(i + int2(1, 1), last), f.x),
 		f.y
 	);
 }
@@ -224,37 +224,37 @@ vec2 earth_water(vec2 m) {
 static const float EARTH_LAND_RELIEF[11] = float[](1.0, 1.0, 1.0, 0.7, 0.25, 0.25, 1.0, 0.6, 1.5, 0.3, 1.0);
 
 // height data coarser than 4 m is a surface model with the trees in it (objects.lua relies on the same threshold)
-float terrain_height(vec2 p) {
-	vec2 m = earth_map(p).xy;
+float terrain_height(float2 p) {
+	float2 m = earth_map(p).xy;
 	float ground = earth_mosaic_height(m);
 	float h = ground;
 	float spacing = earth_info(0, ]=] .. GRID .. [=[).w;
-	vec2 water = earth_water(m);
+	float2 water = earth_water(m);
 
 	if (h > 0.0 && spacing >= 4.0) {
 		ground -= min(]=] .. CANOPY_SINK .. [=[ * earth_canopy(m).y * earth_water_noise(water.x), max(ground - 0.5, 0.0));
 		h = ground;
 		float pixel = earth_info(1, ]=] .. GRID .. [=[).x;
-		vec2 slope = vec2(
-			earth_mosaic_bilinear(m + vec2(1.0, 0.0)) - earth_mosaic_bilinear(m - vec2(1.0, 0.0)),
-			earth_mosaic_bilinear(m + vec2(0.0, 1.0)) - earth_mosaic_bilinear(m - vec2(0.0, 1.0))
+		float2 slope = float2(
+			earth_mosaic_bilinear(m + float2(1.0, 0.0)) - earth_mosaic_bilinear(m - float2(1.0, 0.0)),
+			earth_mosaic_bilinear(m + float2(0.0, 1.0)) - earth_mosaic_bilinear(m - float2(0.0, 1.0))
 		) / (2.0 * pixel);
 		float wavelength = spacing * 2.0;
-		float detail = pn_fbm_lod(p / wavelength + vec2(31.7, -12.3), 4, wavelength, terrain_tile_step());
-		ivec4 classes;
-		vec4 weights;
+		float detail = pn_fbm_lod(p / wavelength + float2(31.7, -12.3), 4, wavelength, terrain_tile_step());
+		int4 classes;
+		float4 weights;
 		earth_land(p, classes, weights);
 		float relief = dot(
 			weights,
-			vec4(EARTH_LAND_RELIEF[classes.x], EARTH_LAND_RELIEF[classes.y], EARTH_LAND_RELIEF[classes.z], EARTH_LAND_RELIEF[classes.w])
+			float4(EARTH_LAND_RELIEF[classes.x], EARTH_LAND_RELIEF[classes.y], EARTH_LAND_RELIEF[classes.z], EARTH_LAND_RELIEF[classes.w])
 		);
 		h += detail * spacing * (0.04 + 0.3 * min(length(slope), 1.0)) * relief * smoothstep(0.0, 4.0, h) * earth_water_noise(water.x);
 	}
 
-	vec2 road = earth_road(m);
+	float2 road = earth_road(m);
 
 	if (road.y > 0.0) {
-		h = mix(ground, h, smoothstep(0.0, max(EARTH_ROAD_SHOULDER[int(road.y) % ]=] .. road_grid.UNPAVED .. [=[], 0.5), road.x));
+		h = lerp(ground, h, smoothstep(0.0, max(EARTH_ROAD_SHOULDER[int(road.y) % ]=] .. road_grid.UNPAVED .. [=[], 0.5), road.x));
 	}
 
 	return earth_carve(h, water.x, water.y);
@@ -263,9 +263,9 @@ float terrain_height(vec2 p) {
 -- layers: grass, forest floor, rock, crop, then sand, snow, dirt and gravel
 local LAYERS_GLSL = [=[
 // layers 1 to 4 in a, 5 to 8 in b; veg is how green the photo is, snow how snow-like
-void earth_class_layers(int land_class, float veg, float snow, float sandy, float low, out vec4 a, out vec4 b) {
-	a = vec4(0.0);
-	b = vec4(0.0);
+void earth_class_layers(int land_class, float veg, float snow, float sandy, float low, out float4 a, out float4 b) {
+	a = float4(0.0);
+	b = float4(0.0);
 
 	if (land_class == 1) { // forest
 		a.y = 0.55 + 0.35 * veg;
@@ -307,23 +307,23 @@ void earth_class_layers(int land_class, float veg, float snow, float sandy, floa
 	}
 }
 
-void earth_layers(vec2 p, float h, vec3 n, out vec4 a, out vec4 b) {
-	vec3 c = earth_photo(p);
+void earth_layers(float2 p, float h, float3 n, out float4 a, out float4 b) {
+	float3 c = earth_photo(p);
 	float brightest = max(c.r, max(c.g, c.b));
 	float saturation = (brightest - min(c.r, min(c.g, c.b))) / max(brightest, 0.001);
 	float veg = smoothstep(0.08, 0.3, (2.0 * c.g - c.r - c.b) / max(c.r + c.g + c.b, 0.001));
 	float snow = smoothstep(0.35, 0.55, brightest) * (1.0 - smoothstep(0.1, 0.25, saturation));
 	float sandy = smoothstep(0.15, 0.3, brightest) * smoothstep(0.2, 0.35, saturation) * step(c.g, c.r);
 	float low = 1.0 - smoothstep(1.0, 4.0, h);
-	ivec4 classes;
-	vec4 weights;
+	int4 classes;
+	float4 weights;
 	earth_land(p, classes, weights);
-	a = vec4(0.0);
-	b = vec4(0.0);
+	a = float4(0.0);
+	b = float4(0.0);
 
 	for (int k = 0; k < 4; k++) {
 		if (weights[k] > 0.0) {
-			vec4 ca, cb;
+			float4 ca, cb;
 			earth_class_layers(classes[k], veg, snow, sandy, low, ca, cb);
 			a += ca * weights[k];
 			b += cb * weights[k];
@@ -331,7 +331,7 @@ void earth_layers(vec2 p, float h, vec3 n, out vec4 a, out vec4 b) {
 	}
 
 	// under trees the ground is forest floor, whatever the class says
-	vec2 m = earth_map(p).xy;
+	float2 m = earth_map(p).xy;
 	float cover = smoothstep(2.0, 6.0, earth_canopy(m).x);
 	float moved = cover * (a.x + a.w + b.z);
 	a.x *= 1.0 - cover;
@@ -341,12 +341,12 @@ void earth_layers(vec2 p, float h, vec3 n, out vec4 a, out vec4 b) {
 	// steep ground, and grey ground without a class, is rock whatever else
 	float rock = max(
 		smoothstep(0.3, 0.5, 1.0 - n.y),
-		(1.0 - smoothstep(0.08, 0.16, saturation)) * smoothstep(0.08, 0.2, brightest) * (1.0 - b.y) * float(classes == ivec4(0))
+		(1.0 - smoothstep(0.08, 0.16, saturation)) * smoothstep(0.08, 0.2, brightest) * (1.0 - b.y) * float(classes == int4(0))
 	);
 	a *= 1.0 - rock;
 	b *= 1.0 - rock;
 	a.z += rock;
-	float sum = max(dot(a, vec4(1.0)) + dot(b, vec4(1.0)), 0.0001);
+	float sum = max(dot(a, float4(1.0)) + dot(b, float4(1.0)), 0.0001);
 	a /= sum;
 	b /= sum;
 	float bed = 1.0 - smoothstep(-1.0, 0.5, earth_water(m).x);
@@ -355,7 +355,7 @@ void earth_layers(vec2 p, float h, vec3 n, out vec4 a, out vec4 b) {
 	b.z += bed;
 	// roads take their whole area from the layers scatter grows on: paved ones are gravel (under the road's colour),
 	// unpaved ones dirt
-	vec2 road = earth_road(m);
+	float2 road = earth_road(m);
 
 	if (road.y > 0.0) {
 		float area = earth_road_area(road, terrain_bake_step());
@@ -370,29 +370,29 @@ void earth_layers(vec2 p, float h, vec3 n, out vec4 a, out vec4 b) {
 	}
 }
 
-vec4 terrain_splat(vec2 p, float h, vec3 n) {
-	vec4 a, b;
+float4 terrain_splat(float2 p, float h, float3 n) {
+	float4 a, b;
 	earth_layers(p, h, n, a, b);
 	return a;
 }
 ]=]
 local SPLAT2_GLSL = [=[
-vec4 terrain_splat2(vec2 p, float h, vec3 n) {
-	vec4 a, b;
+float4 terrain_splat2(float2 p, float h, float3 n) {
+	float4 a, b;
 	earth_layers(p, h, n, a, b);
 	return b;
 }
 ]=]
 local COLOR_GLSL = [=[
-vec3 terrain_color(vec2 p, float h, vec3 n) {
-	vec3 c = earth_photo(p);
-	vec2 road = earth_road(earth_map(p).xy);
+float3 terrain_color(float2 p, float h, float3 n) {
+	float3 c = earth_photo(p);
+	float2 road = earth_road(earth_map(p).xy);
 
 	if (road.y > 0.0) {
 		int id = int(road.y) % ]=] .. road_grid.UNPAVED .. [=[;
-		vec3 surface = road.y >= ]=] .. road_grid.UNPAVED .. [=[.0 ? EARTH_ROAD_UNPAVED : EARTH_ROAD_COLOR[id];
-		surface *= 0.85 + 0.3 * smoothstep(0.02, 0.25, dot(c, vec3(0.3, 0.59, 0.11)));
-		c = mix(c, surface, earth_road_cover(road, terrain_bake_step()));
+		float3 surface = road.y >= ]=] .. road_grid.UNPAVED .. [=[.0 ? EARTH_ROAD_UNPAVED : EARTH_ROAD_COLOR[id];
+		surface *= 0.85 + 0.3 * smoothstep(0.02, 0.25, dot(c, float3(0.3, 0.59, 0.11)));
+		c = lerp(c, surface, earth_road_cover(road, terrain_bake_step()));
 	}
 
 	return c;

@@ -969,7 +969,7 @@ function render2d.Initialize()
 			},
 			Shader = [[
 				void main() {
-					gl_Position = camera.projection_view_world * vec4(in_pos, 1.0);
+					gl_Position = camera.projection_view_world * float4(in_pos, 1.0);
 					out_uv = in_uv;
 					out_sample_uv = in_sample_uv;
 					out_color = in_color;
@@ -1041,18 +1041,18 @@ function render2d.Initialize()
 					1 or
 					0
 				) .. "\n" .. [[
-				float sd_rect(vec2 coords) {
+				float sd_rect(float2 coords) {
 
-					vec2 quad_size = shape.rect_size;
-					vec2 logical_size = shape.sdf_rect_size;
-					vec4 radius = shape.border_radius;
+					float2 quad_size = shape.rect_size;
+					float2 logical_size = shape.sdf_rect_size;
+					float4 radius = shape.border_radius;
 
 					float min_dim = min(logical_size.x, logical_size.y);
 					if (FLAGS_CLAMP_BORDER_RADIUS != 0) {
 						radius = clamp(radius, 0.0, min_dim * 0.5);
 					}
-					vec2 p = (coords - 0.5) * quad_size;
-					vec2 b = logical_size * 0.5;
+					float2 p = (coords - 0.5) * quad_size;
+					float2 b = logical_size * 0.5;
 
 					float rad;
 					if (p.x < 0.0 && p.y > 0.0) rad = radius.x;
@@ -1060,15 +1060,15 @@ function render2d.Initialize()
 					else if (p.x > 0.0 && p.y < 0.0) rad = radius.z;
 					else rad = radius.w;
 
-					vec2 sharp_q = abs(p) - b;
-					float sharp_rect = min(max(sharp_q.x, sharp_q.y), 0.0) + length(max(sharp_q, vec2(0.0)));
+					float2 sharp_q = abs(p) - b;
+					float sharp_rect = min(max(sharp_q.x, sharp_q.y), 0.0) + length(max(sharp_q, float2(0.0)));
 					float half_dim = min_dim * 0.5;
 					float full_dim = min_dim;
 
 					if (rad < 0.0) {
 						float concave = -rad;
-						vec2 corner_sign = vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
-						vec2 edge_local = max(vec2(0.0), b - p * corner_sign);
+						float2 corner_sign = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+						float2 edge_local = max(float2(0.0), b - p * corner_sign);
 						float span = max(concave, 0.0001);
 						float sag = concave * 0.5;
 						float edge_t_x = clamp(edge_local.x / span, 0.0, 1.0);
@@ -1087,14 +1087,14 @@ function render2d.Initialize()
 					}
 
 					float inset = min(rad, half_dim);
-					vec2 q = abs(p) - b + inset;
+					float2 q = abs(p) - b + inset;
 
 					if (rad > full_dim && half_dim > 0.001) {
 						float mirror_rad = max(0.0, full_dim * 2.0 - rad);
 						float norm_rad = mirror_rad / max(half_dim, 0.0001);
 						float exp_p = clamp(2.0 / max(norm_rad, 0.0001), 0.1, 200.0);
-						vec2 corner = clamp(b - abs(p), vec2(0.0), vec2(half_dim));
-						vec2 np = corner / max(half_dim, 0.0001);
+						float2 corner = clamp(b - abs(p), float2(0.0), float2(half_dim));
+						float2 np = corner / max(half_dim, 0.0001);
 						float lp = pow(pow(np.x, exp_p) + pow(np.y, exp_p), 1.0 / exp_p);
 						float notch = (1.0 - lp) * half_dim-min(2, exp_p);
 						return max(sharp_rect, notch);
@@ -1106,17 +1106,17 @@ function render2d.Initialize()
 						if (inset < 0.001) return length(q);
 						float norm_rad = rad / max(half_dim, 0.0001);
 						float exp_p = clamp(2.0 / max(norm_rad, 0.0001), 0.1, 200.0);
-						vec2 np = q / inset;
+						float2 np = q / inset;
 						float lp = pow(pow(np.x, exp_p) + pow(np.y, exp_p), 1.0 / exp_p);
 						return (lp - 1.0) * inset;
 					}
 				}
 
-				float sd_circle(vec2 p, float r) {
+				float sd_circle(float2 p, float r) {
 					return length(p) - r;
 				}
 
-				float sd_ellipse( in vec2 p, in vec2 r )
+				float sd_ellipse( in float2 p, in float2 r )
 				{
 					p = abs(p);
 					p = max(p,(p-r).yx);
@@ -1125,40 +1125,40 @@ function render2d.Initialize()
 					return p.x - (r.y*sqrt(m-d*d)-r.x*d)*r.x/m;
 				}
 
-				float sd_box( in vec2 p, in vec2 b )
+				float sd_box( in float2 p, in float2 b )
 				{
-					vec2 d = abs(p)-b;
+					float2 d = abs(p)-b;
 					return length(max(d,0.0)) + min(max(d.x,d.y),0.0);
 				}
 
-				float sd_rounded_box(vec2 p, vec2 b, vec4 r) {
+				float sd_rounded_box(float2 p, float2 b, float4 r) {
 					r.xy = (p.x > 0.0) ? r.xy : r.zw;
 					r.x = (p.y > 0.0) ? r.x : r.y;
-					vec2 q = abs(p) - b + r.x;
-					return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r.x;
+					float2 q = abs(p) - b + r.x;
+					return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r.x;
 				}
 
-				float sd_chamfered_box(vec2 p, vec2 b, vec4 r) {
-					vec2 ap = abs(p);
-					vec2 q = ap - b;
+				float sd_chamfered_box(float2 p, float2 b, float4 r) {
+					float2 ap = abs(p);
+					float2 q = ap - b;
 					float sx = step(0.0, p.x);
 					float sy = step(0.0, p.y);
-					float rad = mix(mix(r.z, r.x, sx), mix(r.w, r.y, sx), sy);
+					float rad = lerp(lerp(r.z, r.x, sx), lerp(r.w, r.y, sx), sy);
 					float e = q.x + q.y + rad;
 					float h = clamp(0.5 * (q.y - q.x + rad), 0.0, rad);
-					float seg = length(vec2(q.x + h, q.y + rad - h)) * sign(e);
-					vec2 m = max(q, vec2(0.0));
+					float seg = length(float2(q.x + h, q.y + rad - h)) * sign(e);
+					float2 m = max(q, float2(0.0));
 					float outd = length(m);
 					float ind = min(max(q.x, q.y), 0.0);
 					return max(ind + outd, min(max(e, 0.0), seg));
 				}
 
-				float sd_line( in vec2 p, vec2 a, vec2 b )
+				float sd_line( in float2 p, float2 a, float2 b )
 				{
-					vec2 pa = p-a, ba = b-a;
+					float2 pa = p-a, ba = b-a;
 					float s = (ba.x*ba.y>0.0)?1.0:-1.0;
 					float h = clamp( (pa.y+s*pa.x)/(ba.y+s*ba.x), 0.0, 1.0 );
-					vec2 q = abs(pa-h*ba);
+					float2 q = abs(pa-h*ba);
 					return max(q.x,q.y);
 				}
 
@@ -1207,12 +1207,12 @@ function render2d.Initialize()
 					return (curr_src + (x - curr_tgt)) / sw;
 				}
 
-				vec2 get_uv_color(vec2 coords) {
-					vec2 uv = coords;
+				float2 get_uv_color(float2 coords) {
+					float2 uv = coords;
 
 					if (draw.texture_index >= 0 && (nine_patch.nine_patch_x_count > 0 || nine_patch.nine_patch_y_count > 0)) {
-						vec2 tex_size = vec2(textureSize(TEXTURE(draw.texture_index), 0));
-						vec2 p_logical = (coords - 0.5) * shape.rect_size + shape.sdf_rect_size * 0.5;
+						float2 tex_size = float2(textureSize(TEXTURE(draw.texture_index), 0));
+						float2 p_logical = (coords - 0.5) * shape.rect_size + shape.sdf_rect_size * 0.5;
 
 						if (nine_patch.nine_patch_x_count > 0) {
 							uv.x = map_nine_patch(p_logical.x, shape.sdf_rect_size.x, tex_size.x, nine_patch.nine_patch_x_stretch, nine_patch.nine_patch_x_count);
@@ -1223,8 +1223,8 @@ function render2d.Initialize()
 						}
 					}
 
-					vec2 color_uv = uv;
-					vec2 centered = color_uv - 0.5;
+					float2 color_uv = uv;
+					float2 centered = color_uv - 0.5;
 					float c = cos(draw.color_uv_rotation);
 					float s = sin(draw.color_uv_rotation);
 					mat2 rot = mat2(c, -s, s, c);
@@ -1234,8 +1234,8 @@ function render2d.Initialize()
 					return color_uv;
 				}
 
-				vec2 get_uv_sdf(vec2 coords) {
-					vec2 uv = coords;
+				float2 get_uv_sdf(float2 coords) {
+					float2 uv = coords;
 					if (draw.sdf_texture_index != -1) {
 						uv = FLAGS_SDF_SAMPLE_UV_MODE_DIRECT ? in_sample_uv : (in_sample_uv * draw.sdf_uv_scale + draw.sdf_uv_offset);
 					}
@@ -1245,20 +1245,20 @@ function render2d.Initialize()
 					float bounds_top = min(draw.sdf_uv_bounds.y, draw.sdf_uv_bounds.w);
 					float bounds_bottom = max(draw.sdf_uv_bounds.y, draw.sdf_uv_bounds.w);
 					
-					uv = clamp(uv, vec2(bounds_left, bounds_top), vec2(bounds_right, bounds_bottom));
+					uv = clamp(uv, float2(bounds_left, bounds_top), float2(bounds_right, bounds_bottom));
 
 					return uv;
 				}
 
 				float get_sdf_screen_scale() {
 					if (shape.rect_size.x <= 0.0 || shape.rect_size.y <= 0.0) return 1.0;
-					vec2 fw = fwidth(in_uv) * shape.rect_size;
+					float2 fw = fwidth(in_uv) * shape.rect_size;
 					return max(1.0 / max(fw.x, 1e-6), 1.0 / max(fw.y, 1e-6));
 				}
 
 				float get_sdf_texels_per_screen_pixel() {
-					vec2 tex_size = vec2(textureSize(TEXTURE(draw.sdf_texture_index), 0));
-					vec2 rate = fwidth(in_sample_uv) * tex_size;
+					float2 tex_size = float2(textureSize(TEXTURE(draw.sdf_texture_index), 0));
+					float2 rate = fwidth(in_sample_uv) * tex_size;
 					if (!FLAGS_SDF_SAMPLE_UV_MODE_DIRECT) {
 						rate *= abs(draw.sdf_uv_scale);
 					}
@@ -1273,7 +1273,7 @@ function render2d.Initialize()
 					
 				float compute_sdf_alpha(float d, float d_far) {
 					float glow = clamp((shape.sdf_softness - 0.75) * 2.0, 0.0, 1.0);
-					float alpha = edge(mix(d, d_far, glow));
+					float alpha = edge(lerp(d, d_far, glow));
 
 					float outline = shape.outline_width * get_sdf_screen_scale();
 
@@ -1283,15 +1283,15 @@ function render2d.Initialize()
 					return pow(max(alpha, 0.0), shape.sdf_gamma);
 				}
 				
-				float median_of_three(vec3 s) {
+				float median_of_three(float3 s) {
 					return max(min(s.r, s.g), min(max(s.r, s.g), s.b));
 				}
 
-				vec2 read_raw_sdf(vec2 coords) {
-					vec2 d;
+				float2 read_raw_sdf(float2 coords) {
+					float2 d;
 					if (FLAGS_MSDF != 0) {
-						vec4 texel = texture(TEXTURE(draw.sdf_texture_index), coords);
-						d = vec2(median_of_three(texel.rgb), texel.a);
+						float4 texel = texture(TEXTURE(draw.sdf_texture_index), coords);
+						d = float2(median_of_three(texel.rgb), texel.a);
 					} else {
 						d = texture(TEXTURE(draw.sdf_texture_index), coords).rr;
 					}
@@ -1307,18 +1307,18 @@ function render2d.Initialize()
 					return d;
 				}
 					
-				vec2 get_sdf_distances(vec2 coords) {
+				float2 get_sdf_distances(float2 coords) {
 					if (draw.sdf_texture_index != -1) {
 						float range = shape.sdf_texel_range;
-						vec2 d = read_raw_sdf(coords);
+						float2 d = read_raw_sdf(coords);
 						d *= range;
 						d -= shape.sdf_threshold * range;
 						d += shape.sdf_bias * range;
 						d /= max(get_sdf_texels_per_screen_pixel(), 1e-6);
 						return d;
 					} else if (FLAGS_SHAPE != 0) {
-						vec2 p = (coords - 0.5) * shape.rect_size;
-						vec2 b = shape.sdf_rect_size * 0.5;
+						float2 p = (coords - 0.5) * shape.rect_size;
+						float2 b = shape.sdf_rect_size * 0.5;
 						float d;
 						if (FLAGS_SHAPE_RECT) {
 							d = sd_box(p, b);
@@ -1331,40 +1331,40 @@ function render2d.Initialize()
 						} else if (FLAGS_SHAPE_ELLIPSE) {
 							d = sd_ellipse(p, b);
 						}
-						return vec2((-d) * get_sdf_screen_scale());
+						return float2((-d) * get_sdf_screen_scale());
 					} else if (shape.sdf_rect_size.x > 0.0 && shape.sdf_rect_size.y > 0.0) {
 						float d = sd_rect(coords);
-						return vec2((-d) * get_sdf_screen_scale());
+						return float2((-d) * get_sdf_screen_scale());
 					}
-					return vec2(1.0);
+					return float2(1.0);
 				}
 
-				float get_sdf_distance(vec2 coords) {
+				float get_sdf_distance(float2 coords) {
 					return get_sdf_distances(coords).x;
 				}
 
-				vec4 apply_swizzle(vec4 tex) {
-					if (FLAGS_SWIZZLE_RRR) return vec4(tex.rrr, 1.0);
-					if (FLAGS_SWIZZLE_GGG) return vec4(tex.ggg, 1.0);
-					if (FLAGS_SWIZZLE_BBB) return vec4(tex.bbb, 1.0);
-					if (FLAGS_SWIZZLE_AAA) return vec4(tex.aaa, 1.0);
-					if (FLAGS_SWIZZLE_RGB) return vec4(tex.rgb, 1.0);
+				float4 apply_swizzle(float4 tex) {
+					if (FLAGS_SWIZZLE_RRR) return float4(tex.rrr, 1.0);
+					if (FLAGS_SWIZZLE_GGG) return float4(tex.ggg, 1.0);
+					if (FLAGS_SWIZZLE_BBB) return float4(tex.bbb, 1.0);
+					if (FLAGS_SWIZZLE_AAA) return float4(tex.aaa, 1.0);
+					if (FLAGS_SWIZZLE_RGB) return float4(tex.rgb, 1.0);
 					return tex;
 				}
 
-				vec3 srgb_to_linear(vec3 c) {
-					vec3 low = c / 12.92;
-					vec3 high = pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4));
-					return mix(low, high, step(vec3(0.04045), c));
+				float3 srgb_to_linear(float3 c) {
+					float3 low = c / 12.92;
+					float3 high = pow(max((c + 0.055) / 1.055, float3(0.0)), float3(2.4));
+					return lerp(low, high, step(float3(0.04045), c));
 				}
 
-				vec3 linear_to_srgb(vec3 c) {
-					vec3 low = c * 12.92;
-					vec3 high = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-					return mix(low, high, step(vec3(0.0031308), c));
+				float3 linear_to_srgb(float3 c) {
+					float3 low = c * 12.92;
+					float3 high = 1.055 * pow(max(c, float3(0.0)), float3(1.0 / 2.4)) - 0.055;
+					return lerp(low, high, step(float3(0.0031308), c));
 				}
 
-				vec3 srgb_to_working(vec3 c) {
+				float3 srgb_to_working(float3 c) {
 					#if GAMMA_BLEND
 					return c;
 					#else
@@ -1372,17 +1372,17 @@ function render2d.Initialize()
 					#endif
 				}
 
-				vec4 sample_fragment_color(vec2 uv) {
-					vec4 color = in_color * draw.global_color;
+				float4 sample_fragment_color(float2 uv) {
+					float4 color = in_color * draw.global_color;
 
 					if (draw.texture_index >= 0) {
-						vec4 tex = apply_swizzle(texture(TEXTURE(draw.texture_index), uv));
+						float4 tex = apply_swizzle(texture(TEXTURE(draw.texture_index), uv));
 
 						if (FLAGS_LINEAR_TEXTURE != 0) {
 							#if GAMMA_BLEND
 							tex.rgb = linear_to_srgb(tex.rgb);
 							#else
-							return vec4(srgb_to_linear(color.rgb) * tex.rgb, color.a * tex.a);
+							return float4(srgb_to_linear(color.rgb) * tex.rgb, color.a * tex.a);
 							#endif
 						}
 
@@ -1396,31 +1396,31 @@ function render2d.Initialize()
 				
 				void main()
 				{
-					vec2 color_uv = get_uv_color(in_uv);
+					float2 color_uv = get_uv_color(in_uv);
 					out_color = sample_fragment_color(color_uv);
 					
-					vec2 sdf_uv = get_uv_sdf(in_uv);
-					vec2 distances = get_sdf_distances(sdf_uv);
+					float2 sdf_uv = get_uv_sdf(in_uv);
+					float2 distances = get_sdf_distances(sdf_uv);
 					float d = distances.x;
 					float base_alpha = out_color.a;
 					float plain_alpha = compute_sdf_alpha(d, distances.y);
-					vec3 subpixel_alpha = vec3(0.0);
+					float3 subpixel_alpha = float3(0.0);
 
 					if (FLAGS_SUBPIXEL != 0 && draw.sdf_texture_index != -1) {
-						vec2 axis = vec2(1.0, 0.0);
-						vec3 offsets = vec3(-1.0 / 3.0, 0.0, 1.0 / 3.0);
+						float2 axis = float2(1.0, 0.0);
+						float3 offsets = float3(-1.0 / 3.0, 0.0, 1.0 / 3.0);
 						if (FLAGS_SUBPIXEL_BGR) offsets = offsets.bgr;
-						if (FLAGS_SUBPIXEL_VRGB) axis = vec2(0.0, 1.0);
-						if (FLAGS_SUBPIXEL_VBGR) { axis = vec2(0.0, 1.0); offsets = offsets.bgr; }
-						if (FLAGS_SUBPIXEL_RWBG) offsets = vec3(-0.375, 0.375, 0.125);
-						if (FLAGS_SUBPIXEL_BWRG) offsets = vec3(0.125, 0.375, -0.375);
+						if (FLAGS_SUBPIXEL_VRGB) axis = float2(0.0, 1.0);
+						if (FLAGS_SUBPIXEL_VBGR) { axis = float2(0.0, 1.0); offsets = offsets.bgr; }
+						if (FLAGS_SUBPIXEL_RWBG) offsets = float3(-0.375, 0.375, 0.125);
+						if (FLAGS_SUBPIXEL_BWRG) offsets = float3(0.125, 0.375, -0.375);
 
-						vec2 gradient = vec2(dFdx(d), dFdy(d));
+						float2 gradient = float2(ddx(d), ddy(d));
 						float gradient_length = length(gradient);
-						vec2 edge_normal = gradient_length > 1e-5 ? gradient / gradient_length : axis;
+						float2 edge_normal = gradient_length > 1e-5 ? gradient / gradient_length : axis;
 						float along = abs(dot(edge_normal, axis));
 						float tap_width = max(shape.sdf_softness * 2.0 * (along / 3.0 + sqrt(max(1.0 - along * along, 0.0))), 1e-4);
-						vec2 uv_axis = dFdx(sdf_uv) * axis.x + dFdy(sdf_uv) * axis.y;
+						float2 uv_axis = ddx(sdf_uv) * axis.x + ddy(sdf_uv) * axis.y;
 
 						for (int c = 0; c < 3; c++) {
 							float sum = 0.0;
@@ -1433,8 +1433,8 @@ function render2d.Initialize()
 							subpixel_alpha[c] = sum / 9.0;
 						}
 
-						subpixel_alpha -= vec3(dot(subpixel_alpha, vec3(1.0 / 3.0)));
-						subpixel_alpha = clamp(vec3(plain_alpha) + subpixel_alpha * shape.subpixel_strength, 0.0, 1.0);
+						subpixel_alpha -= float3(dot(subpixel_alpha, float3(1.0 / 3.0)));
+						subpixel_alpha = clamp(float3(plain_alpha) + subpixel_alpha * shape.subpixel_strength, 0.0, 1.0);
 					}
 
 					out_color.a *= plain_alpha;
@@ -1444,17 +1444,17 @@ function render2d.Initialize()
 							d = -d;
 
 						float t = clamp(d / max(shape.bevel_width * get_sdf_screen_scale(), 1e-5), 0.0, 1.0);
-						float tilt_t  =  mix(smoothstep(1, 0.0, t), t, shape.bevel_height);
+						float tilt_t  =  lerp(smoothstep(1, 0.0, t), t, shape.bevel_height);
 
 						float eps = 0.0005*2;
-						float dx = get_sdf_distance(sdf_uv + vec2(eps, 0.0)) - get_sdf_distance(sdf_uv - vec2(eps, 0.0));
-						float dy = get_sdf_distance(sdf_uv + vec2(0.0, eps)) - get_sdf_distance(sdf_uv - vec2(0.0, eps));
-						vec3 normal = normalize(vec3(normalize(vec2(dx, dy)) * tilt_t, 1.0));
+						float dx = get_sdf_distance(sdf_uv + float2(eps, 0.0)) - get_sdf_distance(sdf_uv - float2(eps, 0.0));
+						float dy = get_sdf_distance(sdf_uv + float2(0.0, eps)) - get_sdf_distance(sdf_uv - float2(0.0, eps));
+						float3 normal = normalize(float3(normalize(float2(dx, dy)) * tilt_t, 1.0));
 
-						vec3 light_color = srgb_to_working(draw.light_color);
-						vec3 lit_color = srgb_to_working(draw.ambient_color);
+						float3 light_color = srgb_to_working(draw.light_color);
+						float3 lit_color = srgb_to_working(draw.ambient_color);
 
-						vec3 light_dir = normalize(vec3(
+						float3 light_dir = normalize(float3(
 							-cos(shape.light_angle),
 							-sin(shape.light_angle),
 							1.0
@@ -1463,8 +1463,8 @@ function render2d.Initialize()
 						float diff = max(dot(normal, light_dir), 0.0);
 						lit_color *= light_color * diff;
 
-						vec3 view_dir = vec3(0.0, 0.0, 1.0);
-						vec3 reflect_dir = reflect(-light_dir, normal);
+						float3 view_dir = float3(0.0, 0.0, 1.0);
+						float3 reflect_dir = reflect(-light_dir, normal);
 						float spec = pow(max(dot(view_dir, reflect_dir), 0.0), shape.light_shininess);
 						lit_color += light_color * spec;
 
@@ -1472,7 +1472,7 @@ function render2d.Initialize()
 					}
 
 					#if DUAL_SOURCE
-					out_color_dual = FLAGS_SUBPIXEL != 0 && draw.sdf_texture_index != -1 ? vec4(subpixel_alpha * base_alpha, out_color.a) : vec4(out_color.a);
+					out_color_dual = FLAGS_SUBPIXEL != 0 && draw.sdf_texture_index != -1 ? float4(subpixel_alpha * base_alpha, out_color.a) : float4(out_color.a);
 					#endif
 
 					if (out_color.a <= 0.0) discard;
@@ -1544,7 +1544,7 @@ function render2d.Initialize()
 			},
 			Outputs = batch_vertex_outputs,
 			Passthrough = {
-				position = "in_pvw * vec4(in_pos, 1.0)",
+				position = "in_pvw * float4(in_pos, 1.0)",
 			},
 		}
 		batch_config.Fragment = {
@@ -2594,7 +2594,10 @@ do
 		if dont_multiply then
 			mat:Identity()
 		else
-			Matrix44.CopyFrom(mat, render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos - 1])
+			Matrix44.CopyFrom(
+				mat,
+				render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos - 1]
+			)
 		end
 	end
 

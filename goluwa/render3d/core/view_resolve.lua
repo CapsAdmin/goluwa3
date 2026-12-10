@@ -42,19 +42,19 @@ local function get_pipeline()
 			CustomDeclarations = compute_helpers.GetColorHelpersGLSL(),
 			Shader = [[
 				void main() {
-					ivec2 base = ivec2(gl_FragCoord.xy) * view_resolve_data.ratio;
-					vec4 sum = vec4(0.0);
+					int2 base = int2(gl_FragCoord.xy) * view_resolve_data.ratio;
+					float4 sum = float4(0.0);
 
 					for (int y = 0; y < view_resolve_data.ratio; y++) {
 						for (int x = 0; x < view_resolve_data.ratio; x++) {
-							vec4 scene = texelFetch(TEXTURE(view_resolve_data.source_tex), base + ivec2(x, y), 0);
-							vec3 color = clamp(tonemap(scene.rgb * view_resolve_data.exposure, view_resolve_data.tonemapper), 0.0, 1.0);
-							sum += vec4(color * scene.a, scene.a);
+							float4 scene = texelFetch(TEXTURE(view_resolve_data.source_tex), base + int2(x, y), 0);
+							float3 color = clamp(tonemap(scene.rgb * view_resolve_data.exposure, view_resolve_data.tonemapper), 0.0, 1.0);
+							sum += float4(color * scene.a, scene.a);
 						}
 					}
 
 					sum /= float(view_resolve_data.ratio * view_resolve_data.ratio);
-					set_color(sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a) : vec4(0.0));
+					set_color(sum.a > 0.0 ? float4(sum.rgb / sum.a, sum.a) : float4(0.0));
 				}
 			]],
 		},

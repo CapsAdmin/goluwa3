@@ -58,7 +58,7 @@ function surface_features.New(source_list)
 			if member == nil then member = field.name end
 
 			if member then
-				local type = field.kind == "octa" and "vec3" or "float"
+				local type = field.kind == "octa" and "float3" or "float"
 				table.insert(generated.surface_members, string.format("%s %s;", type, member))
 
 				if field.kind ~= "octa" then
@@ -245,21 +245,21 @@ function surface_features.New(source_list)
 		};
 
 		struct Surface {
-			vec3 F0;
+			float3 F0;
 			float NdotV;
 			float perceptual_roughness;
-			vec3 world_pos;
-			vec3 V;
-			vec3 N;
-			vec3 geometric_N;
-			vec3 vertex_N;
+			float3 world_pos;
+			float3 V;
+			float3 N;
+			float3 geometric_N;
+			float3 vertex_N;
 			]] .. join("surface_members") .. [[
 		};
 
 		void add_surface_film(inout SurfaceWeather w, float film, float film_alpha) {
 			if (film <= w.film) return;
 
-			w.film_alpha = mix(w.film_alpha, film_alpha, (film - w.film) / film);
+			w.film_alpha = lerp(w.film_alpha, film_alpha, (film - w.film) / film);
 			w.film = film;
 		}
 		#endif
@@ -271,7 +271,7 @@ function surface_features.New(source_list)
 	end
 
 	function self.GetInitFunctionGLSL()
-		return "void init_surface_features(inout Surface s, vec2 uv) {\n" .. join("surface_default") .. "\n" .. join("material_init") .. "\n}\n"
+		return "void init_surface_features(inout Surface s, float2 uv) {\n" .. join("surface_default") .. "\n" .. join("material_init") .. "\n}\n"
 	end
 
 	function self.GetPrepareWeatherFunctionGLSL()
@@ -303,7 +303,7 @@ function surface_features.New(source_list)
 
 	function self.GetDecodeFunctionGLSL()
 		return build_function(
-			"void decode_surface_features(inout Surface s, vec2 uv, ivec2 size)",
+			"void decode_surface_features(inout Surface s, float2 uv, int2 size)",
 			"surface_decode"
 		)
 	end

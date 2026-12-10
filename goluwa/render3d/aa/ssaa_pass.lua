@@ -136,9 +136,9 @@ return RenderPass.RegisterPass{
 
 			void main() {
 				if (!pass_init()) return;
-				ivec2 pixel = pass_pixel;
-				vec4 current = texelFetch(TEXTURE(ssaa_data.source_tex), pixel, 0);
-				vec3 history = texelFetch(TEXTURE(ssaa_data.history_tex), pixel, 0).rgb;
+				int2 pixel = pass_pixel;
+				float4 current = texelFetch(TEXTURE(ssaa_data.source_tex), pixel, 0);
+				float3 history = texelFetch(TEXTURE(ssaa_data.history_tex), pixel, 0).rgb;
 
 				if (ssaa_data.weight >= 1.0) {
 					set_color(current);
@@ -147,8 +147,8 @@ return RenderPass.RegisterPass{
 
 				float exposure = ssaa_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 				history *= get_pre_exposure() / get_previous_pre_exposure();
-				vec3 result = mix(compress(history, exposure), compress(current.rgb, exposure), ssaa_data.weight);
-				set_color(vec4(decompress(result, exposure), current.a));
+				float3 result = lerp(compress(history, exposure), compress(current.rgb, exposure), ssaa_data.weight);
+				set_color(float4(decompress(result, exposure), current.a));
 			}
 		]],
 		},

@@ -19,7 +19,7 @@ return {
 		return c.wet > 0.0;
 	]],
 	site = [[
-		return vec4(min(c.wet, c.heat) * 2.0, 0.0, 0.0, 0.0);
+		return float4(min(c.wet, c.heat) * 2.0, 0.0, 0.0, 0.0);
 	]],
 	particles = {
 		{

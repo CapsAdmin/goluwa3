@@ -334,13 +334,13 @@ function exposure.GetCameraSettingsGLSL(block_name)
 	return [[
 		static const float CAMERA_LOG_EXPOSURE_AT_EV0 = ]] .. exposure.LOG_EXPOSURE_AT_EV0 .. [[;
 
-		vec3 camera_settings(float exposure) {
+		float3 camera_settings(float exposure) {
 			float ev = CAMERA_LOG_EXPOSURE_AT_EV0 - log2(max(exposure, 1e-9));
 			float light = exp2(ev);
 
-			if (]] .. b .. [[.camera_mode < 0) return vec3(]] .. ISO_BASE .. [[.0, 64.0, 1.0 / 60.0);
+			if (]] .. b .. [[.camera_mode < 0) return float3(]] .. ISO_BASE .. [[.0, 64.0, 1.0 / 60.0);
 
-			if (]] .. b .. [[.camera_mode == 3) return vec3(]] .. b .. [[.camera_iso, ]] .. b .. [[.camera_aperture, ]] .. b .. [[.camera_shutter);
+			if (]] .. b .. [[.camera_mode == 3) return float3(]] .. b .. [[.camera_iso, ]] .. b .. [[.camera_aperture, ]] .. b .. [[.camera_shutter);
 
 			float n;
 			float t;
@@ -357,7 +357,7 @@ function exposure.GetCameraSettingsGLSL(block_name)
 				n = clamp(sqrt(light * t), ]] .. b .. [[.camera_aperture_min, ]] .. b .. [[.camera_aperture_max);
 			}
 
-			return vec3(clamp(]] .. ISO_BASE .. [[.0 * n * n / (t * light), ]] .. ISO_MIN .. [[.0, ]] .. ISO_MAX .. [[.0), n, t);
+			return float3(clamp(]] .. ISO_BASE .. [[.0 * n * n / (t * light), ]] .. ISO_MIN .. [[.0, ]] .. ISO_MAX .. [[.0), n, t);
 		}
 	]]
 end

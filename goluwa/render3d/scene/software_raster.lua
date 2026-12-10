@@ -48,13 +48,13 @@ local patch_pixels = pvars.Setup2{
 pvars.EndGroup()
 software_raster.RECORD_GLSL = [[
 	struct software_record {
-		uvec4 a;
-		uvec4 b;
+		uint4 a;
+		uint4 b;
 	};
 	struct SoftwareRecords_t { software_record r[]; }; typealias SoftwareRecords = Ptr<SoftwareRecords_t>;
 	struct SoftwareHeader_t { uint count; uint y; uint z; uint pad; }; typealias SoftwareHeader = Ptr<SoftwareHeader_t>;
 	struct SoftwareDepth_t { uint64_t v[]; }; typealias SoftwareDepth = Ptr<SoftwareDepth_t>;
-	struct SoftwarePatches_t { uint count; uint y; uint z; uint cache_cursor; uvec4 r[]; }; typealias SoftwarePatches = Ptr<SoftwarePatches_t>;
+	struct SoftwarePatches_t { uint count; uint y; uint z; uint cache_cursor; uint4 r[]; }; typealias SoftwarePatches = Ptr<SoftwarePatches_t>;
 ]]
 local buffers
 local depth_buffer
@@ -162,15 +162,15 @@ function software_raster.SetCameraBlock(block)
 end
 
 software_raster.RASTER_GLSL = [[
-			int64_t software_edge(ivec2 a, ivec2 b, ivec2 p) {
+			int64_t software_edge(int2 a, int2 b, int2 p) {
 				return int64_t(b.x - a.x) * int64_t(p.y - a.y) - int64_t(b.y - a.y) * int64_t(p.x - a.x);
 			}
 
-			bool software_owner(ivec2 a, ivec2 b) {
+			bool software_owner(int2 a, int2 b) {
 				return b.y < a.y || (b.y == a.y && b.x > a.x);
 			}
 
-			void software_raster_triangle(ivec2 q[3], float z[3], bool cull, uint64_t payload, SoftwareDepth depth, ivec2 size) {
+			void software_raster_triangle(int2 q[3], float z[3], bool cull, uint64_t payload, SoftwareDepth depth, int2 size) {
 				int64_t area = software_edge(q[0], q[1], q[2]);
 
 				if (area == 0l) return;
@@ -188,7 +188,7 @@ software_raster.RASTER_GLSL = [[
 	) .. [[) return;
 
 				if (area < 0l) {
-					ivec2 swap_q = q[1];
+					int2 swap_q = q[1];
 					q[1] = q[2];
 					q[2] = swap_q;
 					float swap_z = z[1];
@@ -197,12 +197,12 @@ software_raster.RASTER_GLSL = [[
 					area = -area;
 				}
 
-				ivec2 lo = min(q[0], min(q[1], q[2]));
-				ivec2 hi = max(q[0], max(q[1], q[2]));
-				ivec2 first = max((lo - 128 + 255) >> 8, ivec2(0));
-				ivec2 last = min((hi - 128) >> 8, size - 1);
+				int2 lo = min(q[0], min(q[1], q[2]));
+				int2 hi = max(q[0], max(q[1], q[2]));
+				int2 first = max((lo - 128 + 255) >> 8, int2(0));
+				int2 last = min((hi - 128) >> 8, size - 1);
 
-				if (any(lessThan(last, first))) return;
+				if (any((last < first))) return;
 
 				if ((last.x - first.x + 1) * (last.y - first.y + 1) > ]] .. software_raster.MAX_PIXELS .. [[) return;
 
@@ -213,7 +213,7 @@ software_raster.RASTER_GLSL = [[
 
 				for (int y = first.y; y <= last.y; y++) {
 					for (int x = first.x; x <= last.x; x++) {
-						ivec2 p = ivec2(x * 256 + 128, y * 256 + 128);
+						int2 p = int2(x * 256 + 128, y * 256 + 128);
 						int64_t w0 = software_edge(q[1], q[2], p);
 						int64_t w1 = software_edge(q[2], q[0], p);
 						int64_t w2 = software_edge(q[0], q[1], p);
@@ -221,7 +221,7 @@ software_raster.RASTER_GLSL = [[
 						if (w0 < bias0 || w1 < bias1 || w2 < bias2) continue;
 
 						float d = (float(w0) * z[0] + float(w1) * z[1] + float(w2) * z[2]) * inverse_area;
-						atomicMax(depth.v[y * size.x + x], (uint64_t(floatBitsToUint(d)) << 32) | payload);
+						atomicMax(depth.v[y * size.x + x], (uint64_t(asuint(d)) << 32) | payload);
 					}
 				}
 			}
@@ -284,20 +284,20 @@ local function get_raster_pipeline()
 				mat4 world = SoftwareWorlds(compute.worlds).w[record.a.z];
 				SoftwarePositions positions = SoftwarePositions(mesh.vertex_address);
 				uint stride = mesh.vertex_stride / 4u;
-				vec2 size = gbuffer_data.render_size.xy;
-				ivec2 q[3];
+				float2 size = gbuffer_data.render_size.xy;
+				int2 q[3];
 				float z[3];
 
 				for (uint k = 0u; k < 3u; k++) {
 					uint vi = SoftwareWords(compute.indices).v[record.a.x + t * 3u + k];
-					vec3 p = vec3(positions.v[vi * stride], positions.v[vi * stride + 1u], positions.v[vi * stride + 2u]);
-					vec4 clip = gbuffer_data.projection * gbuffer_data.view * vec4((world * vec4(p, 1.0)).xyz, 1.0);
-					vec2 s = (clip.xy / clip.w * 0.5 + 0.5) * size;
-					q[k] = ivec2(round(s * 256.0));
+					float3 p = float3(positions.v[vi * stride], positions.v[vi * stride + 1u], positions.v[vi * stride + 2u]);
+					float4 clip = gbuffer_data.projection * gbuffer_data.view * float4((world * float4(p, 1.0)).xyz, 1.0);
+					float2 s = (clip.xy / clip.w * 0.5 + 0.5) * size;
+					q[k] = int2(round(s * 256.0));
 					z[k] = clip.z / clip.w;
 				}
 
-				software_raster_triangle(q, z, (set & 1u) == 0u, uint64_t((record_index << 7u) | t), SoftwareDepth(compute.depth), ivec2(size));
+				software_raster_triangle(q, z, (set & 1u) == 0u, uint64_t((record_index << 7u) | t), SoftwareDepth(compute.depth), int2(size));
 			}
 		]],
 	}
@@ -440,7 +440,7 @@ function software_raster.BuildEmitPass(base)
 			struct SoftwareEmitWords_t { uint v[]; }; typealias SoftwareEmitWords = Ptr<SoftwareEmitWords_t>;
 
 			void main() {
-				ivec2 pixel = ivec2(gl_FragCoord.xy);
+				int2 pixel = int2(gl_FragCoord.xy);
 				uint64_t value = SoftwareDepth(software_emit.depth).v[pixel.y * software_emit.width + pixel.x];
 
 				if (value == 0ul) discard;
@@ -448,12 +448,12 @@ function software_raster.BuildEmitPass(base)
 				uint payload = uint(value & 0xFFFFFFFFul);
 
 				if ((payload & 0x80000000u) != 0u) {
-					uvec4 software_patch = SoftwarePatches(software_emit.patches).r[(payload >> 12u) & 0x7FFFFu];
+					uint4 software_patch = SoftwarePatches(software_emit.patches).r[(payload >> 12u) & 0x7FFFFu];
 					uint context = SoftwareContexts(software_emit.contexts).c[software_patch.y];
 
 					if (context == 0u) discard;
 
-					set_visibility(uvec4(context, software_patch.x, payload & 4095u, 0u));
+					set_visibility(uint4(context, software_patch.x, payload & 4095u, 0u));
 				} else {
 					software_record record = SoftwareRecords(software_emit.records).r[payload >> 7u];
 					uint context = SoftwareContexts(software_emit.contexts).c[record.a.y >> 8u];
@@ -463,9 +463,9 @@ function software_raster.BuildEmitPass(base)
 					SoftwareEmitWords indices = SoftwareEmitWords(software_emit.indices);
 					uint first = record.a.x + (payload & 127u) * 3u;
 					uint v1 = indices.v[first + 1u];
-					set_visibility(uvec4(context | (record.a.w << 10u), record.a.z, indices.v[first] | (v1 << 21u), (v1 >> 11u) | (indices.v[first + 2u] << 10u)));
+					set_visibility(uint4(context | (record.a.w << 10u), record.a.z, indices.v[first] | (v1 << 21u), (v1 >> 11u) | (indices.v[first + 2u] << 10u)));
 				}
-				gl_FragDepth = uintBitsToFloat(uint(value >> 32ul));
+				gl_FragDepth = asfloat(uint(value >> 32ul));
 			}
 		]],
 	}

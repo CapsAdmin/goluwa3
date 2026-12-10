@@ -91,11 +91,11 @@ function terrain_shadow.GetShadowGLSL(prefix)
 	return [[
 		#ifndef TERRAIN_SHADOW_GLSL
 		#define TERRAIN_SHADOW_GLSL
-		float get_terrain_shadow(vec3 world_pos) {
+		float get_terrain_shadow(float3 world_pos) {
 			if (]] .. prefix .. [[.terrain_shadow_tex < 0) return 1.0;
 
-			vec2 uv = (world_pos.xz - ]] .. prefix .. [[.terrain_shadow_field.xy) * ]] .. prefix .. [[.terrain_shadow_field.z;
-			vec2 edge = abs(uv - 0.5) * 2.0;
+			float2 uv = (world_pos.xz - ]] .. prefix .. [[.terrain_shadow_field.xy) * ]] .. prefix .. [[.terrain_shadow_field.z;
+			float2 edge = abs(uv - 0.5) * 2.0;
 			float outside = smoothstep(0.9, 1.0, max(edge.x, edge.y));
 
 			if (outside >= 1.0) return 1.0;
@@ -103,7 +103,7 @@ function terrain_shadow.GetShadowGLSL(prefix)
 			float lowest_ray = textureLod(TEXTURE(]] .. prefix .. [[.terrain_shadow_tex), uv, 0.0).r;
 			float margin = world_pos.y - lowest_ray;
 			float lit = smoothstep(-]] .. prefix .. [[.terrain_shadow_params.y, ]] .. prefix .. [[.terrain_shadow_params.x, margin);
-			return mix(lit, 1.0, outside);
+			return lerp(lit, 1.0, outside);
 		}
 		#endif
 	]]

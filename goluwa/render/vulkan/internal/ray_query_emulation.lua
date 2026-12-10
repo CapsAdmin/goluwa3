@@ -41,7 +41,7 @@ function ray_query_emulation.GetBLASSize(triangle_count)
 end
 
 ray_query_emulation.TRIANGLE_GLSL = [[
-	struct rq_vec3_ref_t { vec3 v; }; typealias rq_vec3_ref = Ptr<rq_vec3_ref_t>;
+	struct rq_vec3_ref_t { float3 v; }; typealias rq_vec3_ref = Ptr<rq_vec3_ref_t>;
 	struct rq_uint_ref_t { uint v; }; typealias rq_uint_ref = Ptr<rq_uint_ref_t>;
 
 	uint rq_index(uint64_t indices, uint kind, uint i) {
@@ -54,7 +54,7 @@ ray_query_emulation.TRIANGLE_GLSL = [[
 		return (address & 2ul) != 0ul ? word >> 16u : word & 0xFFFFu;
 	}
 
-	void rq_triangle_vertices(uint64_t vertices, uint64_t indices, uint stride, uint kind, uint primitive, out vec3 v0, out vec3 v1, out vec3 v2) {
+	void rq_triangle_vertices(uint64_t vertices, uint64_t indices, uint stride, uint kind, uint primitive, out float3 v0, out float3 v1, out float3 v2) {
 		uint first = primitive * 3u;
 		v0 = rq_vec3_ref(vertices + uint64_t(rq_index(indices, kind, first)) * uint64_t(stride)).v;
 		v1 = rq_vec3_ref(vertices + uint64_t(rq_index(indices, kind, first + 1u)) * uint64_t(stride)).v;
@@ -68,8 +68,8 @@ ray_query_emulation.STRUCTS_GLSL = [[
 		uint flags;
 		uint64_t blas;
 		float inverse[12];
-		vec3 box_min;
-		vec3 box_max;
+		float3 box_min;
+		float3 box_max;
 	};
 
 	struct rq_blas_ref_t {
@@ -124,27 +124,27 @@ struct rq_floats_ref_t { float v[]; }; typealias rq_floats_ref = Ptr<rq_floats_r
 
 ]] .. ray_query_emulation.TRIANGLE_GLSL .. [[
 
-bool rq_slab(vec3 lo, vec3 hi, vec3 origin, vec3 inverse_direction, float tmin, float t_far) {
-	vec3 t0 = (lo - origin) * inverse_direction;
-	vec3 t1 = (hi - origin) * inverse_direction;
-	vec3 near3 = min(t0, t1);
-	vec3 far3 = max(t0, t1);
+bool rq_slab(float3 lo, float3 hi, float3 origin, float3 inverse_direction, float tmin, float t_far) {
+	float3 t0 = (lo - origin) * inverse_direction;
+	float3 t1 = (hi - origin) * inverse_direction;
+	float3 near3 = min(t0, t1);
+	float3 far3 = max(t0, t1);
 	float near = max(max(near3.x, near3.y), max(near3.z, tmin));
 	float far = min(min(far3.x, far3.y), min(far3.z, t_far));
 	// conservative so rays along a box face or edge are not lost to rounding
 	return near <= far * 1.0000004 + 1e-7;
 }
 
-vec3 rq_inverse_direction(vec3 d) {
-	return 1.0 / mix(d, mix(vec3(1e-30), vec3(-1e-30), lessThan(d, vec3(0.0))), lessThan(abs(d), vec3(1e-30)));
+float3 rq_inverse_direction(float3 d) {
+	return 1.0 / select((abs(d) < float3(1e-30)), select((d < float3(0.0)), float3(-1e-30), float3(1e-30)), d);
 }
 
 struct rq_query {
 	uint64_t tlas;
 	uint flags;
 	uint cull_mask;
-	vec3 origin;
-	vec3 direction;
+	float3 origin;
+	float3 direction;
 	float tmin;
 	float tmax;
 	uint64_t order;
@@ -160,27 +160,27 @@ struct rq_query {
 	uint64_t blas;
 	uint first_leaf;
 	uint triangle_count;
-	vec3 object_origin;
-	vec3 object_direction;
-	vec3 inverse_direction;
-	vec3 world_inverse_direction;
-	uvec3 axes;
-	vec3 shear;
+	float3 object_origin;
+	float3 object_direction;
+	float3 inverse_direction;
+	float3 world_inverse_direction;
+	uint3 axes;
+	float3 shear;
 	bool done;
 	bool committed;
 	float committed_t;
-	vec2 committed_barycentrics;
+	float2 committed_barycentrics;
 	uint committed_instance;
 	uint committed_primitive;
 	bool committed_front;
 	float candidate_t;
-	vec2 candidate_barycentrics;
+	float2 candidate_barycentrics;
 	uint candidate_instance;
 	uint candidate_primitive;
 	bool candidate_front;
 };
 
-void rq_Initialize(inout rq_query q, uint64_t tlas, uint flags, uint cull_mask, vec3 origin, float tmin, vec3 direction, float tmax) {
+void rq_Initialize(inout rq_query q, uint64_t tlas, uint flags, uint cull_mask, float3 origin, float tmin, float3 direction, float tmax) {
 	q.tlas = tlas;
 	q.flags = flags;
 	q.cull_mask = cull_mask & 0xFFu;
@@ -202,21 +202,21 @@ void rq_Initialize(inout rq_query q, uint64_t tlas, uint flags, uint cull_mask, 
 	q.blas = 0ul;
 	q.first_leaf = 0u;
 	q.triangle_count = 0u;
-	q.object_origin = vec3(0.0);
-	q.object_direction = vec3(0.0);
-	q.inverse_direction = vec3(0.0);
+	q.object_origin = float3(0.0);
+	q.object_direction = float3(0.0);
+	q.inverse_direction = float3(0.0);
 	q.world_inverse_direction = rq_inverse_direction(direction);
-	q.axes = uvec3(0u, 1u, 2u);
-	q.shear = vec3(0.0);
+	q.axes = uint3(0u, 1u, 2u);
+	q.shear = float3(0.0);
 	q.done = false;
 	q.committed = false;
 	q.committed_t = tmax;
-	q.committed_barycentrics = vec2(0.0);
+	q.committed_barycentrics = float2(0.0);
 	q.committed_instance = 0u;
 	q.committed_primitive = 0u;
 	q.committed_front = false;
 	q.candidate_t = tmax;
-	q.candidate_barycentrics = vec2(0.0);
+	q.candidate_barycentrics = float2(0.0);
 	q.candidate_instance = 0u;
 	q.candidate_primitive = 0u;
 	q.candidate_front = false;
@@ -232,8 +232,8 @@ bool rq_enter_instance(inout rq_query q, float t_far) {
 
 	float inv[12] = tlas.instances[index].inverse;
 	mat3 to_object = mat3(inv[0], inv[4], inv[8], inv[1], inv[5], inv[9], inv[2], inv[6], inv[10]);
-	vec3 d = to_object * q.direction;
-	q.object_origin = to_object * q.origin + vec3(inv[3], inv[7], inv[11]);
+	float3 d = to_object * q.direction;
+	q.object_origin = to_object * q.origin + float3(inv[3], inv[7], inv[11]);
 	q.object_direction = d;
 	q.instance_flags = tlas.instances[index].flags >> 24u;
 	q.blas = tlas.instances[index].blas;
@@ -241,7 +241,7 @@ bool rq_enter_instance(inout rq_query q, float t_far) {
 	q.first_leaf = blas.leaf_count - 1u;
 	q.triangle_count = blas.triangle_count;
 	q.inverse_direction = rq_inverse_direction(d);
-	vec3 a = abs(d);
+	float3 a = abs(d);
 	uint kz = a.x > a.y ? (a.x > a.z ? 0u : 2u) : (a.y > a.z ? 1u : 2u);
 	uint kx = kz == 2u ? 0u : kz + 1u;
 	uint ky = kx == 2u ? 0u : kx + 1u;
@@ -252,32 +252,32 @@ bool rq_enter_instance(inout rq_query q, float t_far) {
 		ky = swap;
 	}
 
-	q.axes = uvec3(kx, ky, kz);
-	q.shear = vec3(d[kx] / d[kz], d[ky] / d[kz], 1.0 / d[kz]);
+	q.axes = uint3(kx, ky, kz);
+	q.shear = float3(d[kx] / d[kz], d[ky] / d[kz], 1.0 / d[kz]);
 	return true;
 }
 
 bool rq_box(rq_query q, float t_far) {
 	rq_blas_ref blas = rq_blas_ref(q.blas);
 	uint at = q.node * 6u;
-	vec3 lo = vec3(blas.nodes[at], blas.nodes[at + 1u], blas.nodes[at + 2u]);
-	vec3 hi = vec3(blas.nodes[at + 3u], blas.nodes[at + 4u], blas.nodes[at + 5u]);
+	float3 lo = float3(blas.nodes[at], blas.nodes[at + 1u], blas.nodes[at + 2u]);
+	float3 hi = float3(blas.nodes[at + 3u], blas.nodes[at + 4u], blas.nodes[at + 5u]);
 
 	if (lo.x > hi.x) return false;
 
 	return rq_slab(lo, hi, q.object_origin, q.inverse_direction, q.tmin, t_far);
 }
 
-bool rq_triangle(rq_query q, uint primitive, float t_far, out float t, out vec2 barycentrics, out bool front) {
+bool rq_triangle(rq_query q, uint primitive, float t_far, out float t, out float2 barycentrics, out bool front) {
 	t = 0.0;
-	barycentrics = vec2(0.0);
+	barycentrics = float2(0.0);
 	front = false;
 	rq_blas_ref blas = rq_blas_ref(q.blas);
-	vec3 v0, v1, v2;
+	float3 v0, v1, v2;
 	rq_triangle_vertices(blas.vertices, blas.indices, blas.stride, blas.index_kind, primitive, v0, v1, v2);
-	vec3 a = v0 - q.object_origin;
-	vec3 b = v1 - q.object_origin;
-	vec3 c = v2 - q.object_origin;
+	float3 a = v0 - q.object_origin;
+	float3 b = v1 - q.object_origin;
+	float3 c = v2 - q.object_origin;
 	uint kx = q.axes.x;
 	uint ky = q.axes.y;
 	uint kz = q.axes.z;
@@ -302,7 +302,7 @@ bool rq_triangle(rq_query q, uint primitive, float t_far, out float t, out vec2 
 	if (!(hit_t >= q.tmin && hit_t <= t_far)) return false;
 
 	t = hit_t;
-	barycentrics = vec2(v, w) / det;
+	barycentrics = float2(v, w) / det;
 	// vulkan's clockwise front face is in left handed terms: in object space the front is counterclockwise seen from the ray origin
 	front = dot(cross(v1 - v0, v2 - v0), q.object_direction) < 0.0;
 	return true;
@@ -325,8 +325,8 @@ bool rq_next_instance(inout rq_query q, float t_far) {
 		if (q.leaf_item == RQ_NONE) {
 			rq_floats_ref nodes = rq_floats_ref(q.tlas_nodes);
 			uint at = q.tlas_node * 6u;
-			vec3 lo = vec3(nodes.v[at], nodes.v[at + 1u], nodes.v[at + 2u]);
-			vec3 hi = vec3(nodes.v[at + 3u], nodes.v[at + 4u], nodes.v[at + 5u]);
+			float3 lo = float3(nodes.v[at], nodes.v[at + 1u], nodes.v[at + 2u]);
+			float3 hi = float3(nodes.v[at + 3u], nodes.v[at + 4u], nodes.v[at + 5u]);
 
 			if (lo.x > hi.x || !rq_slab(lo, hi, q.origin, q.world_inverse_direction, q.tmin, t_far)) {
 				q.tlas_node = rq_next_in_tree(q.tlas_node);
@@ -398,7 +398,7 @@ bool rq_Proceed(inout rq_query q) {
 			uint primitive = q.triangle;
 			q.triangle += 1u;
 			float t;
-			vec2 barycentrics;
+			float2 barycentrics;
 			bool front;
 
 			if (!rq_triangle(q, primitive, t_far, t, barycentrics, front)) continue;
@@ -481,7 +481,7 @@ float rq_GetIntersectionT(rq_query q, bool committed) {
 	return committed ? q.committed_t : q.candidate_t;
 }
 
-vec2 rq_GetIntersectionBarycentrics(rq_query q, bool committed) {
+float2 rq_GetIntersectionBarycentrics(rq_query q, bool committed) {
 	return committed ? q.committed_barycentrics : q.candidate_barycentrics;
 }
 
@@ -533,12 +533,12 @@ mat4x3 rq_GetIntersectionWorldToObject(rq_query q, bool committed) {
 	);
 }
 
-vec3 rq_GetIntersectionObjectRayOrigin(rq_query q, bool committed) {
-	return rq_GetIntersectionWorldToObject(q, committed) * vec4(q.origin, 1.0);
+float3 rq_GetIntersectionObjectRayOrigin(rq_query q, bool committed) {
+	return rq_GetIntersectionWorldToObject(q, committed) * float4(q.origin, 1.0);
 }
 
-vec3 rq_GetIntersectionObjectRayDirection(rq_query q, bool committed) {
-	return rq_GetIntersectionWorldToObject(q, committed) * vec4(q.direction, 0.0);
+float3 rq_GetIntersectionObjectRayDirection(rq_query q, bool committed) {
+	return rq_GetIntersectionWorldToObject(q, committed) * float4(q.direction, 0.0);
 }
 
 float rq_GetRayTMin(rq_query q) {
@@ -549,22 +549,19 @@ uint rq_GetRayFlags(rq_query q) {
 	return q.flags;
 }
 
-vec3 rq_GetWorldRayOrigin(rq_query q) {
+float3 rq_GetWorldRayOrigin(rq_query q) {
 	return q.origin;
 }
 
-vec3 rq_GetWorldRayDirection(rq_query q) {
+float3 rq_GetWorldRayDirection(rq_query q) {
 	return q.direction;
 }
 ]]
 
 function ray_query_emulation.Rewrite(glsl)
-	glsl = glsl:gsub(
-		"layout%s*%(%s*set%s*=%s*(%d+)%s*,%s*binding%s*=%s*(%d+)%s*%)%s*uniform%s+accelerationStructureEXT%s+([%w_]+)%s*;",
-		function(set, binding, name)
-			return "[vk::binding(" .. binding .. ", " .. set .. ")] StructuredBuffer<uint64_t> rq_scene_" .. name .. ";\n#define " .. name .. " rq_scene_" .. name .. "[0]\n"
-		end
-	)
+	glsl = glsl:gsub("layout%s*%(%s*set%s*=%s*(%d+)%s*,%s*binding%s*=%s*(%d+)%s*%)%s*uniform%s+accelerationStructureEXT%s+([%w_]+)%s*;", function(set, binding, name)
+		return "[vk::binding(" .. binding .. ", " .. set .. ")] StructuredBuffer<uint64_t> rq_scene_" .. name .. ";\n#define " .. name .. " rq_scene_" .. name .. "[0]\n"
+	end)
 	glsl = glsl:gsub("%f[%w_]rayQueryEXT%f[^%w_]", "rq_query")
 	glsl = glsl:gsub("%f[%w_]rayQuery(%w+)EXT%f[^%w_]", "rq_%1")
 	glsl = glsl:gsub("%f[%w_]gl_RayFlags(%w+)EXT%f[^%w_]", "rq_flags_%1")

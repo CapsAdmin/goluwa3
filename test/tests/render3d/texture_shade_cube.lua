@@ -20,7 +20,7 @@ end
 T.Test3D("Graphics Texture:Shade gives every cube texel its own direction", function()
 	local size = 16
 	local cube = new_cube(size, "r32g32b32a32_sfloat")
-	cube:Shade("vec4 shade(vec2 uv, vec3 dir) { return vec4(dir, 1.0); }")
+	cube:Shade("float4 shade(float2 uv, float3 dir) { return float4(dir, 1.0); }")
 	local pixels = cube:Download{base_array_layer = 0}:Resolve()
 	local worst = 0
 

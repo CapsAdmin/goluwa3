@@ -68,8 +68,8 @@ do
 			edge = edge * edge * (3.0 - 2.0 * edge);
 			float t = uv.y * 6.2831853;
 			float streaks = 0.5 + 0.5 * sin(uv.x * 23.0 + sin(t) * 2.0) * cos(uv.x * 9.0 - t * 2.0);
-			float a = edge * mix(0.35, 1.0, streaks) * smoothstep(0.0, 0.3, uv.y) * pow(1.0 - clamp(uv.y, 0.0, 1.0), 1.2);
-			return vec4(vec3(a), a);
+			float a = edge * lerp(0.35, 1.0, streaks) * smoothstep(0.0, 0.3, uv.y) * pow(1.0 - clamp(uv.y, 0.0, 1.0), 1.2);
+			return float4(float3(a), a);
 		]]
 		return streak
 	end
@@ -97,7 +97,7 @@ do
 			float d = length(uv * 2.0 - 1.0);
 			float a = clamp(1.0 - d, 0.0, 1.0);
 			a = a * a * a * 0.8 + exp(-d * d * 14.0) * 0.3;
-			return vec4(vec3(a), a);
+			return float4(float3(a), a);
 		]]
 		return glow
 	end

@@ -447,33 +447,33 @@ function grade.WriteBlock(block)
 end
 
 local LUT_GLSL = [[
-	vec3 grade_lut_shaper(vec3 v) {
+	float3 grade_lut_shaper(float3 v) {
 		int last = BLOCK.lut_size_1d - 1;
-		vec3 f = clamp((v - BLOCK.lut_shaper_min) / (BLOCK.lut_shaper_max - BLOCK.lut_shaper_min), 0.0, 1.0) * float(last);
-		ivec3 i0 = ivec3(floor(f));
-		ivec3 i1 = min(i0 + 1, ivec3(last));
-		vec3 w = f - vec3(i0);
-		return vec3(
-			mix(texelFetch(grade_lut_1d_tex, ivec2(i0.x, 0), 0).r, texelFetch(grade_lut_1d_tex, ivec2(i1.x, 0), 0).r, w.x),
-			mix(texelFetch(grade_lut_1d_tex, ivec2(i0.y, 0), 0).g, texelFetch(grade_lut_1d_tex, ivec2(i1.y, 0), 0).g, w.y),
-			mix(texelFetch(grade_lut_1d_tex, ivec2(i0.z, 0), 0).b, texelFetch(grade_lut_1d_tex, ivec2(i1.z, 0), 0).b, w.z)
+		float3 f = clamp((v - BLOCK.lut_shaper_min) / (BLOCK.lut_shaper_max - BLOCK.lut_shaper_min), 0.0, 1.0) * float(last);
+		int3 i0 = int3(floor(f));
+		int3 i1 = min(i0 + 1, int3(last));
+		float3 w = f - float3(i0);
+		return float3(
+			lerp(texelFetch(grade_lut_1d_tex, int2(i0.x, 0), 0).r, texelFetch(grade_lut_1d_tex, int2(i1.x, 0), 0).r, w.x),
+			lerp(texelFetch(grade_lut_1d_tex, int2(i0.y, 0), 0).g, texelFetch(grade_lut_1d_tex, int2(i1.y, 0), 0).g, w.y),
+			lerp(texelFetch(grade_lut_1d_tex, int2(i0.z, 0), 0).b, texelFetch(grade_lut_1d_tex, int2(i1.z, 0), 0).b, w.z)
 		);
 	}
 
-	vec3 grade_lut_cube(vec3 v) {
+	float3 grade_lut_cube(float3 v) {
 		int size = BLOCK.lut_size_3d;
-		vec3 f = clamp((v - BLOCK.lut_domain_min) / (BLOCK.lut_domain_max - BLOCK.lut_domain_min), 0.0, 1.0) * float(size - 1);
-		ivec3 i0 = ivec3(floor(f));
-		ivec3 i1 = min(i0 + 1, ivec3(size - 1));
-		vec3 w = f - vec3(i0);
-		vec3 c000 = texelFetch(grade_lut_3d_tex, ivec2(i0.b * size + i0.r, i0.g), 0).rgb;
-		vec3 c100 = texelFetch(grade_lut_3d_tex, ivec2(i0.b * size + i1.r, i0.g), 0).rgb;
-		vec3 c010 = texelFetch(grade_lut_3d_tex, ivec2(i0.b * size + i0.r, i1.g), 0).rgb;
-		vec3 c110 = texelFetch(grade_lut_3d_tex, ivec2(i0.b * size + i1.r, i1.g), 0).rgb;
-		vec3 c001 = texelFetch(grade_lut_3d_tex, ivec2(i1.b * size + i0.r, i0.g), 0).rgb;
-		vec3 c101 = texelFetch(grade_lut_3d_tex, ivec2(i1.b * size + i1.r, i0.g), 0).rgb;
-		vec3 c011 = texelFetch(grade_lut_3d_tex, ivec2(i1.b * size + i0.r, i1.g), 0).rgb;
-		vec3 c111 = texelFetch(grade_lut_3d_tex, ivec2(i1.b * size + i1.r, i1.g), 0).rgb;
+		float3 f = clamp((v - BLOCK.lut_domain_min) / (BLOCK.lut_domain_max - BLOCK.lut_domain_min), 0.0, 1.0) * float(size - 1);
+		int3 i0 = int3(floor(f));
+		int3 i1 = min(i0 + 1, int3(size - 1));
+		float3 w = f - float3(i0);
+		float3 c000 = texelFetch(grade_lut_3d_tex, int2(i0.b * size + i0.r, i0.g), 0).rgb;
+		float3 c100 = texelFetch(grade_lut_3d_tex, int2(i0.b * size + i1.r, i0.g), 0).rgb;
+		float3 c010 = texelFetch(grade_lut_3d_tex, int2(i0.b * size + i0.r, i1.g), 0).rgb;
+		float3 c110 = texelFetch(grade_lut_3d_tex, int2(i0.b * size + i1.r, i1.g), 0).rgb;
+		float3 c001 = texelFetch(grade_lut_3d_tex, int2(i1.b * size + i0.r, i0.g), 0).rgb;
+		float3 c101 = texelFetch(grade_lut_3d_tex, int2(i1.b * size + i1.r, i0.g), 0).rgb;
+		float3 c011 = texelFetch(grade_lut_3d_tex, int2(i1.b * size + i0.r, i1.g), 0).rgb;
+		float3 c111 = texelFetch(grade_lut_3d_tex, int2(i1.b * size + i1.r, i1.g), 0).rgb;
 
 		if (w.r > w.g) {
 			if (w.g > w.b) return c000 + (c100 - c000) * w.r + (c110 - c100) * w.g + (c111 - c110) * w.b;
@@ -490,12 +490,12 @@ local LUT_GLSL = [[
 		return c000 + (c001 - c000) * w.b + (c011 - c001) * w.g + (c111 - c011) * w.r;
 	}
 
-	vec3 grade_lut(vec3 x) {
-		vec3 v = x;
+	float3 grade_lut(float3 x) {
+		float3 v = x;
 
 		int space = (BLOCK.lut_mode >> 2) & 3;
 
-		if (space == 1) v = pow(SRGBToLinear(x), vec3(1.0 / 2.4));
+		if (space == 1) v = pow(SRGBToLinear(x), float3(1.0 / 2.4));
 		else if (space == 2) v = SRGBToLinear(x);
 
 		if (BLOCK.lut_size_1d > 0) v = grade_lut_shaper(v);
@@ -503,50 +503,50 @@ local LUT_GLSL = [[
 		if (BLOCK.lut_size_3d > 0) v = grade_lut_cube(v);
 
 		v = clamp(v, 0.0, 1.0);
-		vec3 y = v;
+		float3 y = v;
 
-		if (space == 1) y = LinearToSRGB(pow(v, vec3(2.4)));
+		if (space == 1) y = LinearToSRGB(pow(v, float3(2.4)));
 		else if (space == 2) y = LinearToSRGB(v);
 
-		return mix(x, y, BLOCK.lut_strength);
+		return lerp(x, y, BLOCK.lut_strength);
 	}
 
-	vec3 grade_lut_log(vec3 v, vec3 plain) {
+	float3 grade_lut_log(float3 v, float3 plain) {
 		if (BLOCK.lut_size_1d > 0) v = grade_lut_shaper(v);
 
 		if (BLOCK.lut_size_3d > 0) v = grade_lut_cube(v);
 
-		vec3 y = clamp(v, 0.0, 1.0);
+		float3 y = clamp(v, 0.0, 1.0);
 		int space = (BLOCK.lut_mode >> 2) & 3;
 
-		if (space == 1) y = LinearToSRGB(pow(y, vec3(2.4)));
+		if (space == 1) y = LinearToSRGB(pow(y, float3(2.4)));
 		else if (space == 2) y = LinearToSRGB(y);
 
-		return mix(plain, y, BLOCK.lut_strength);
+		return lerp(plain, y, BLOCK.lut_strength);
 	}
 ]]
 local LUT_STUB = [[
-	vec3 grade_lut(vec3 x) {
+	float3 grade_lut(float3 x) {
 		return x;
 	}
 
-	vec3 grade_lut_log(vec3 v, vec3 plain) {
+	float3 grade_lut_log(float3 v, float3 plain) {
 		return plain;
 	}
 ]]
 local CURVE_GLSL = [[
-	vec3 grade_curve(vec3 x) {
+	float3 grade_curve(float3 x) {
 		if (BLOCK.grade_curve == 0) return x;
 
 		int last = %d;
-		vec3 f = clamp(x / %s, 0.0, 1.0) * float(last);
-		ivec3 i0 = ivec3(floor(f));
-		ivec3 i1 = min(i0 + 1, ivec3(last));
-		vec3 w = f - vec3(i0);
-		return vec3(
-			mix(texelFetch(grade_curve_tex, ivec2(i0.x, 0), 0).r, texelFetch(grade_curve_tex, ivec2(i1.x, 0), 0).r, w.x),
-			mix(texelFetch(grade_curve_tex, ivec2(i0.y, 0), 0).g, texelFetch(grade_curve_tex, ivec2(i1.y, 0), 0).g, w.y),
-			mix(texelFetch(grade_curve_tex, ivec2(i0.z, 0), 0).b, texelFetch(grade_curve_tex, ivec2(i1.z, 0), 0).b, w.z)
+		float3 f = clamp(x / %s, 0.0, 1.0) * float(last);
+		int3 i0 = int3(floor(f));
+		int3 i1 = min(i0 + 1, int3(last));
+		float3 w = f - float3(i0);
+		return float3(
+			lerp(texelFetch(grade_curve_tex, int2(i0.x, 0), 0).r, texelFetch(grade_curve_tex, int2(i1.x, 0), 0).r, w.x),
+			lerp(texelFetch(grade_curve_tex, int2(i0.y, 0), 0).g, texelFetch(grade_curve_tex, int2(i1.y, 0), 0).g, w.y),
+			lerp(texelFetch(grade_curve_tex, int2(i0.z, 0), 0).b, texelFetch(grade_curve_tex, int2(i1.z, 0), 0).b, w.z)
 		) + max(x - %s, 0.0);
 	}
 ]]
@@ -556,11 +556,11 @@ local HISTOGRAM_GLSL = [[
 
 	[vk::binding(%d, 0)] RWStructuredBuffer<uint, Std430DataLayout> grade_histogram_bins;
 
-	vec3 grade_histogram(vec3 x) {
-		if (BLOCK.histogram == 0 || any(notEqual(gl_GlobalInvocationID.xy %% GRADE_HISTOGRAM_STRIDE, uvec2(0)))) return x;
+	float3 grade_histogram(float3 x) {
+		if (BLOCK.histogram == 0 || any(notEqual(gl_GlobalInvocationID.xy %% GRADE_HISTOGRAM_STRIDE, uint2(0)))) return x;
 
-		vec4 v = vec4(x, dot(x, vec3(0.2126, 0.7152, 0.0722)));
-		ivec4 bin = ivec4(0, 1, 2, 3) * GRADE_HISTOGRAM_BINS + clamp(ivec4(v / BLOCK.histogram_range * float(GRADE_HISTOGRAM_BINS)), 0, GRADE_HISTOGRAM_BINS - 1);
+		float4 v = float4(x, dot(x, float3(0.2126, 0.7152, 0.0722)));
+		int4 bin = int4(0, 1, 2, 3) * GRADE_HISTOGRAM_BINS + clamp(int4(v / BLOCK.histogram_range * float(GRADE_HISTOGRAM_BINS)), 0, GRADE_HISTOGRAM_BINS - 1);
 		atomicAdd(grade_histogram_bins[bin.r], 1u);
 		atomicAdd(grade_histogram_bins[bin.g], 1u);
 		atomicAdd(grade_histogram_bins[bin.b], 1u);
@@ -569,12 +569,12 @@ local HISTOGRAM_GLSL = [[
 	}
 ]]
 local HISTOGRAM_STUB = [[
-	vec3 grade_histogram(vec3 x) {
+	float3 grade_histogram(float3 x) {
 		return x;
 	}
 ]]
 local CURVE_STUB = [[
-	vec3 grade_curve(vec3 x) {
+	float3 grade_curve(float3 x) {
 		return x;
 	}
 ]]
@@ -594,26 +594,26 @@ function grade.GetGLSL(block_name, with_lut, with_curve, binding_histogram)
 	return (
 		(
 			lut .. [[
-		vec3 grade_controls(vec3 x) {
+		float3 grade_controls(float3 x) {
 			if (BLOCK.grade_on == 0) return x;
 
-			if (BLOCK.grade_brightness != 0.0) x = pow(max(x, vec3(0.0)), vec3(exp2(-0.8 * BLOCK.grade_brightness)));
+			if (BLOCK.grade_brightness != 0.0) x = pow(max(x, float3(0.0)), float3(exp2(-0.8 * BLOCK.grade_brightness)));
 
 			if (BLOCK.grade_contrast != 0.0) {
 				float p = exp2(0.75 * BLOCK.grade_contrast);
 				float to_pivot = -1.0 / log2(BLOCK.grade_contrast_pivot);
-				vec3 t = pow(max(x, vec3(0.0)), vec3(to_pivot));
-				vec3 a = pow(t, vec3(p));
-				vec3 b = pow(1.0 - t, vec3(p));
-				x = pow(a / (a + b), vec3(1.0 / to_pivot));
+				float3 t = pow(max(x, float3(0.0)), float3(to_pivot));
+				float3 a = pow(t, float3(p));
+				float3 b = pow(1.0 - t, float3(p));
+				x = pow(a / (a + b), float3(1.0 / to_pivot));
 			}
 
 			float saturation = max(1.0 + BLOCK.grade_saturation, 0.0);
-			x = mix(vec3(dot(x, vec3(0.2126, 0.7152, 0.0722))), x, saturation);
-			return x * vec3(1.0 + 0.15 * BLOCK.grade_warmth, 1.0, 1.0 - 0.15 * BLOCK.grade_warmth);
+			x = lerp(float3(dot(x, float3(0.2126, 0.7152, 0.0722))), x, saturation);
+			return x * float3(1.0 + 0.15 * BLOCK.grade_warmth, 1.0, 1.0 - 0.15 * BLOCK.grade_warmth);
 		}
 
-		vec3 grade_encoded(vec3 x) {
+		float3 grade_encoded(float3 x) {
 			if ((BLOCK.lut_mode & 3) == 3) x = grade_lut(x);
 
 			x = grade_controls(x);
@@ -623,15 +623,15 @@ function grade.GetGLSL(block_name, with_lut, with_curve, binding_histogram)
 			return x;
 		}
 
-		vec3 grade_display(vec3 c) {
+		float3 grade_display(float3 c) {
 			if (BLOCK.grade_on == 0 && BLOCK.grade_curve == 0 && BLOCK.histogram == 0 && (BLOCK.lut_mode & 1) == 0) return c;
 
-			vec3 x = clamp(grade_curve(grade_histogram(LinearToSRGB(clamp(c, 0.0, 1.0)))), 0.0, 1.0);
+			float3 x = clamp(grade_curve(grade_histogram(LinearToSRGB(clamp(c, 0.0, 1.0)))), 0.0, 1.0);
 			return SRGBToLinear(clamp(grade_encoded(x), 0.0, 1.0));
 		}
 
-		vec3 grade_display_log(vec3 encoded, vec3 plain) {
-			vec3 x = clamp(encoded, 0.0, 1.0);
+		float3 grade_display_log(float3 encoded, float3 plain) {
+			float3 x = clamp(encoded, 0.0, 1.0);
 
 			if ((BLOCK.lut_mode & 16) != 0) x = LinearToSRGB(plain);
 
@@ -641,12 +641,12 @@ function grade.GetGLSL(block_name, with_lut, with_curve, binding_histogram)
 			return SRGBToLinear(clamp(grade_controls(x), 0.0, 1.0));
 		}
 
-		vec3 grade_display_hdr(vec3 c) {
-			if (BLOCK.grade_curve != 0 || BLOCK.histogram != 0) c = SRGBToLinear(max(grade_curve(grade_histogram(LinearToSRGB(max(c, vec3(0.0))))), vec3(0.0)));
+		float3 grade_display_hdr(float3 c) {
+			if (BLOCK.grade_curve != 0 || BLOCK.histogram != 0) c = SRGBToLinear(max(grade_curve(grade_histogram(LinearToSRGB(max(c, float3(0.0))))), float3(0.0)));
 
 			if (BLOCK.grade_on == 0 && (BLOCK.lut_mode & 1) == 0) return c;
 
-			vec3 sdr = min(c, vec3(1.0));
+			float3 sdr = min(c, float3(1.0));
 			return SRGBToLinear(clamp(grade_encoded(LinearToSRGB(sdr)), 0.0, 1.0)) + (c - sdr);
 		}
 	]]

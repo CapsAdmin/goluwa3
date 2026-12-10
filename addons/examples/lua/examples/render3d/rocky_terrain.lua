@@ -3,12 +3,12 @@ local ShaderSource = import("goluwa/terrain/shader_source.lua")
 local noise = import("goluwa/terrain/noise.lua")
 local terrain_textures = import("lua/autorun/render_3d/terrain_textures.lua")
 local HEADER = [=[
-float bed_offset(vec2 world) {
+float bed_offset(float2 world) {
 	return world.y - sin(world.x * 0.012) * 70.0;
 }
 ]=]
 local HEIGHT_GLSL = [=[
-float terrain_height(vec2 world) {
+float terrain_height(float2 world) {
 	float v = abs(bed_offset(world));
 	float bank = smoothstep(30.0, 220.0, v);
 	float hills = pn_fbm(world * 0.006, 5) * 90.0;
@@ -17,7 +17,7 @@ float terrain_height(vec2 world) {
 }
 ]=]
 local SPLAT_GLSL = [=[
-vec4 terrain_splat(vec2 world, float h, vec3 n) {
+float4 terrain_splat(float2 world, float h, float3 n) {
 	float steepness = 1.0 - (n.y * 0.5 + 0.5);
 	float v = abs(bed_offset(world));
 	float bed = 1.0 - smoothstep(25.0, 70.0, v);
@@ -27,7 +27,7 @@ vec4 terrain_splat(vec2 world, float h, vec3 n) {
 	float gravel = bed * (1.0 - boulders) + (1.0 - boulders) * smoothstep(0.4, 0.7, pn_fbm(world * 0.02 + 3.0, 3)) * 0.45;
 	float rest = max(1.0 - boulders - gravel, 0.0);
 	float grass = rest * smoothstep(0.45, 0.6, pn_fbm(world * 0.015 + 7.0, 3));
-	vec4 w = vec4(gravel, boulders, rest - grass, grass);
+	float4 w = float4(gravel, boulders, rest - grass, grass);
 	return w / max(w.x + w.y + w.z + w.w, 0.001);
 }
 ]=]

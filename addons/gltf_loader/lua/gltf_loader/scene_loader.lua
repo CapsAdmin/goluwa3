@@ -204,13 +204,13 @@ local spec_gloss_push_constant_t = ffi.typeof("int[1]")
 local function shade_spec_gloss_to_metallic_roughness(metallic_roughness_texture, spec_gloss_texture)
 	metallic_roughness_texture:Shade(
 		[[
-			vec4 spec_gloss_sample = texture(TEXTURE(spec_gloss.source_tex), uv);
+			float4 spec_gloss_sample = texture(TEXTURE(spec_gloss.source_tex), uv);
 			float roughness = clamp(1.0 - spec_gloss_sample.a, 0.0, 1.0);
 			float max_c = max(spec_gloss_sample.r, max(spec_gloss_sample.g, spec_gloss_sample.b));
 			float min_c = min(spec_gloss_sample.r, min(spec_gloss_sample.g, spec_gloss_sample.b));
 			float saturation = max_c > 0.0 ? (max_c - min_c) / max_c : 0.0;
 			float metallic = saturation > 0.1 ? max_c : 0.0;
-			return vec4(0.0, roughness, metallic, 1.0);
+			return float4(0.0, roughness, metallic, 1.0);
 		]],
 		{
 			textures = {spec_gloss_texture},

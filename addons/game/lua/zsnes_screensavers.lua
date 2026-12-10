@@ -37,38 +37,38 @@ local common = [[
 ]]
 local background_glsl = [[
 
-	int background(ivec2 p) {
+	int background(int2 p) {
 		if (p.x < 16 || p.x >= 272 || p.y < 0 || p.y >= H) return 0;
 
-		vec2 g = vec2(p.x - 16, p.y);
-		vec3 col;
+		float2 g = float2(p.x - 16, p.y);
+		float3 col;
 
 		if (compute.scene != 0) {
-			vec3 sum = vec3(0.0);
+			float3 sum = float3(0.0);
 
 			for (int j = 0; j < 4; j++) {
 				for (int i = 0; i < 4; i++) {
-					sum += textureLod(scene_tex, (g + (vec2(i, j) + 0.5) / 4.0) / vec2(256.0, 224.0), 0.0).rgb;
+					sum += textureLod(scene_tex, (g + (float2(i, j) + 0.5) / 4.0) / float2(256.0, 224.0), 0.0).rgb;
 				}
 			}
 
 			col = clamp(sum / 16.0, 0.0, 1.0);
 			} else {
-				vec2 uv = g / vec2(256.0, 224.0);
-				float t = length((uv - 0.5) * vec2(1.14, 1.0)) * 4.0 + sin(uv.x * 12.0) * 0.3 + sin(uv.y * 9.0) * 0.3;
-				col = (0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67)))) * (0.35 + 0.65 * (0.5 + 0.5 * sin(t * 9.0)));
+				float2 uv = g / float2(256.0, 224.0);
+				float t = length((uv - 0.5) * float2(1.14, 1.0)) * 4.0 + sin(uv.x * 12.0) * 0.3 + sin(uv.y * 9.0) * 0.3;
+				col = (0.5 + 0.5 * cos(6.28318 * (t + float3(0.0, 0.33, 0.67)))) * (0.35 + 0.65 * (0.5 + 0.5 * sin(t * 9.0)));
 
 				if (g.y > 160.0 && (((int(g.x) >> 4) + (int(g.y) >> 4)) & 1) == 0) col *= 0.4;
 			}
 
-			ivec3 c = ivec3(col * 31.0 + 0.5);
+			int3 c = int3(col * 31.0 + 0.5);
 			return multab[(c.r + c.g + c.b) / 2];
 		}
 
 		int background_linear(int n) {
 			if (n < 0) return 0;
 
-			return background(ivec2(n % W, n / W));
+			return background(int2(n % W, n / W));
 		}
 	]]
 local pipelines
@@ -87,9 +87,9 @@ local function get_pipelines()
 			Shader = [[
 
 				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+					int2 p = int2(gl_GlobalInvocationID.xy);
 					if (p.x >= 288 || p.y >= 224) return;
-					imageStore(target, p, uvec4(0));
+					imageStore(target, p, uint4(0));
 				}
 			]],
 		},
@@ -124,7 +124,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+					int2 p = int2(gl_GlobalInvocationID.xy);
 					if (p.x >= 256 || p.y >= 224) return;
 
 					int n = p.y * W + p.x + 16;
@@ -132,15 +132,15 @@ local function get_pipelines()
 
 					if (n < W) {
 						int o = n * 2;
-						uint lo = imageLoad(idx, ivec2(o % W, o / W)).r & 255u;
+						uint lo = imageLoad(idx, int2(o % W, o / W)).r & 255u;
 						o++;
-						uint hi = imageLoad(idx, ivec2(o % W, o / W)).r & 255u;
+						uint hi = imageLoad(idx, int2(o % W, o / W)).r & 255u;
 						c = lo | (hi << 8);
 					} else {
-						c = pal16(imageLoad(idx, ivec2(n % W, n / W)).r & 255u);
+						c = pal16(imageLoad(idx, int2(n % W, n / W)).r & 255u);
 					}
 
-					imageStore(out_tex, p, vec4(float(c >> 11) / 31.0, float((c >> 5) & 63u) / 63.0, float(c & 31u) / 31.0, 1.0));
+					imageStore(out_tex, p, float4(float(c >> 11) / 31.0, float((c >> 5) & 63u) / 63.0, float(c & 31u) / 31.0, 1.0));
 				}
 			]],
 		},
@@ -173,7 +173,7 @@ local function get_pipelines()
 				);
 
 				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+					int2 p = int2(gl_GlobalInvocationID.xy);
 					if (p.x >= W || p.y >= H) return;
 
 					int n = p.y * W + p.x;
@@ -191,7 +191,7 @@ local function get_pipelines()
 						if (aux[i] == uint(n)) v = aux[200 + i];
 					}
 
-					imageStore(idx_out, p, uvec4(v));
+					imageStore(idx_out, p, uint4(v));
 				}
 			]],
 		},
@@ -228,7 +228,7 @@ local function get_pipelines()
 				int old_value(int j, int c) {
 					if (j == 223) return int(aux[c]);
 
-					return int(imageLoad(pt_in, ivec2(c, j)).r);
+					return int(imageLoad(pt_in, int2(c, j)).r);
 				}
 
 				// the value the visit of cell (j, c) reads: the old value, unless column c - 1 (visited just before)
@@ -260,7 +260,7 @@ local function get_pipelines()
 				}
 
 				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+					int2 p = int2(gl_GlobalInvocationID.xy);
 					if (p.x >= W || p.y >= H) return;
 
 					int c = p.x;
@@ -302,11 +302,11 @@ local function get_pipelines()
 						}
 					}
 
-					imageStore(pt_out, p, uvec4(uint(nv)));
+					imageStore(pt_out, p, uint4(uint(nv)));
 
 					int i = background(p);
 					int j = nv >> 3;
-					imageStore(idx_out, p, uvec4(uint(j > i ? j : ((i + j) >> 1) + 1)));
+					imageStore(idx_out, p, uint4(uint(j > i ? j : ((i + j) >> 1) + 1)));
 				}
 			]],
 		},
@@ -329,7 +329,7 @@ local function get_pipelines()
 				[vk::binding(3, 0)] StructuredBuffer<uint, Std430DataLayout> aux;
 
 				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+					int2 p = int2(gl_GlobalInvocationID.xy);
 					if (p.x >= W || p.y >= H) return;
 
 					int line = int(aux[compute.line_offset + p.x]);
@@ -338,15 +338,15 @@ local function get_pipelines()
 					if (p.y == 223) {
 						v = line;
 					} else {
-						v = p.y == 222 ? line : int(imageLoad(fire_in, ivec2(p.x, p.y + 1)).r);
+						v = p.y == 222 ? line : int(imageLoad(fire_in, int2(p.x, p.y + 1)).r);
 						if (v > 0) v--;
 					}
 
-					imageStore(fire_out, p, uvec4(uint(v)));
+					imageStore(fire_out, p, uint4(uint(v)));
 
 					int i = background(p);
 					int j = v / 8;
-					imageStore(idx_out, p, uvec4(uint(j > i ? j : ((i + j) / 2) + 1)));
+					imageStore(idx_out, p, uint4(uint(j > i ? j : ((i + j) / 2) + 1)));
 				}
 			]],
 		},
@@ -367,12 +367,12 @@ local function get_pipelines()
 			Shader = common .. background_glsl .. [[
 				[vk::binding(3, 0)] StructuredBuffer<int, Std430DataLayout> aux;
 
-				int blob(ivec2 q) {
+				int blob(int2 q) {
 					int s = 0;
 
 					for (int i = 0; i < aux[0]; i++) {
 						int o = 1 + i * 8;
-						ivec2 d = q - ivec2(aux[o], aux[o + 1]);
+						int2 d = q - int2(aux[o], aux[o + 1]);
 
 						if (d.x >= aux[o + 2] && d.x < aux[o + 3] && d.y >= aux[o + 4] && d.y < aux[o + 5]) {
 							int sq = d.x * d.x + d.y * d.y;
@@ -384,20 +384,20 @@ local function get_pipelines()
 					return s;
 				}
 
-				int height(ivec2 q) {
+				int height(int2 q) {
 					return int(imageLoad(page_cur, q).r) + blob(q);
 				}
 
 				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+					int2 p = int2(gl_GlobalInvocationID.xy);
 					if (p.x >= W || p.y >= H) return;
 
 					int c = 0;
 
 					if (p.x >= 1 && p.x <= 286 && p.y >= 1 && p.y <= 222) {
 						int a = int(imageLoad(page_cur, p).r);
-						int dx = a - int(imageLoad(page_cur, p + ivec2(1, 0)).r);
-						int dy = a - int(imageLoad(page_cur, p + ivec2(0, 1)).r);
+						int dx = a - int(imageLoad(page_cur, p + int2(1, 0)).r);
+						int dy = a - int(imageLoad(page_cur, p + int2(0, 1)).r);
 						int q = p.y * W + p.x + W * (dy >> 3) + (dx >> 3);
 
 						if (q > H * W) q = (q % W) + ((H - ((q - H * W) / W)) * W);
@@ -406,13 +406,13 @@ local function get_pipelines()
 
 						c = clamp(background_linear(q) - (dx >> 1), 1, 31);
 
-						int sum = height(p + ivec2(0, 1)) + height(p + ivec2(0, -1)) + height(p + ivec2(1, 0)) + height(p + ivec2(-1, 0))
-							+ height(p + ivec2(-1, -1)) + height(p + ivec2(1, -1)) + height(p + ivec2(-1, 1)) + height(p + ivec2(1, 1));
+						int sum = height(p + int2(0, 1)) + height(p + int2(0, -1)) + height(p + int2(1, 0)) + height(p + int2(-1, 0))
+							+ height(p + int2(-1, -1)) + height(p + int2(1, -1)) + height(p + int2(-1, 1)) + height(p + int2(1, 1));
 						int newh = (sum >> 2) - int(imageLoad(page_next, p).r);
-						imageStore(page_next, p, uvec4(uint(newh - (newh >> 5))));
+						imageStore(page_next, p, uint4(uint(newh - (newh >> 5))));
 					}
 
-					imageStore(idx_out, p, uvec4(uint(c)));
+					imageStore(idx_out, p, uint4(uint(c)));
 				}
 			]],
 		},
@@ -426,14 +426,14 @@ local function get_pipelines()
 				[vk::binding(1, 0)] StructuredBuffer<int, Std430DataLayout> aux;
 
 				void main() {
-					ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+					int2 p = int2(gl_GlobalInvocationID.xy);
 					if (p.x >= W || p.y >= H) return;
 
 					int s = 0;
 
 					for (int i = 0; i < aux[0]; i++) {
 						int o = 1 + i * 8;
-						ivec2 d = p - ivec2(aux[o], aux[o + 1]);
+						int2 d = p - int2(aux[o], aux[o + 1]);
 
 						if (d.x >= aux[o + 2] && d.x < aux[o + 3] && d.y >= aux[o + 4] && d.y < aux[o + 5]) {
 							int sq = d.x * d.x + d.y * d.y;
@@ -442,7 +442,7 @@ local function get_pipelines()
 						}
 					}
 
-					if (s != 0) imageStore(page_cur, p, uvec4(uint(int(imageLoad(page_cur, p).r) + s)));
+					if (s != 0) imageStore(page_cur, p, uint4(uint(int(imageLoad(page_cur, p).r) + s)));
 				}
 			]],
 		},

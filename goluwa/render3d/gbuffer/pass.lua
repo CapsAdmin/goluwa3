@@ -90,23 +90,23 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 			CustomDeclarations = shader_features.GetDefines(bits),
 			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. runoff.GetGLSL("gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. surface_cache.GetGLSL("gbuffer_data", "grime_noise2") .. grime_cache.GetGLSL() .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
-					vec3 get_screen_velocity(vec3 world_pos, vec3 prev_world_pos) {
-						vec4 clip = gbuffer_data.projection * gbuffer_data.view * vec4(world_pos, 1.0);
-						vec4 prev_view_pos = gbuffer_data.prev_view * vec4(prev_world_pos, 1.0);
-						vec4 prev_clip = gbuffer_data.prev_projection * prev_view_pos;
+					float3 get_screen_velocity(float3 world_pos, float3 prev_world_pos) {
+						float4 clip = gbuffer_data.projection * gbuffer_data.view * float4(world_pos, 1.0);
+						float4 prev_view_pos = gbuffer_data.prev_view * float4(prev_world_pos, 1.0);
+						float4 prev_clip = gbuffer_data.prev_projection * prev_view_pos;
 
 						if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) {
-							return vec3(0.0, 0.0, -prev_view_pos.z);
+							return float3(0.0, 0.0, -prev_view_pos.z);
 						}
 
-						vec2 uv = (clip.xy / clip.w) * 0.5;
-						vec2 prev_uv = (prev_clip.xy / prev_clip.w) * 0.5;
-						return vec3(uv - prev_uv, -prev_view_pos.z);
+						float2 uv = (clip.xy / clip.w) * 0.5;
+						float2 prev_uv = (prev_clip.xy / prev_clip.w) * 0.5;
+						return float3(uv - prev_uv, -prev_view_pos.z);
 					}
 
 					void discard_lod_fade() {
 						float fade = in_lod_fade;
-						float t = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+						float t = frac(52.9829189 * frac(dot(gl_FragCoord.xy, float2(0.06711056, 0.00583715))));
 
 						if (Billboard) {
 							float facing = abs(dot(normalize(in_normal), normalize(gbuffer_data.camera_position.xyz - in_position)));
@@ -121,8 +121,8 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 						if (fade > 0.0 ? t >= 1.0 - fade : t < -fade) discard;
 					}
 
-					void write_velocity(vec3 world_pos, vec3 prev_world_pos) {
-						vec3 motion = get_screen_velocity(world_pos, prev_world_pos);
+					void write_velocity(float3 world_pos, float3 prev_world_pos) {
+						float3 motion = get_screen_velocity(world_pos, prev_world_pos);
 						set_velocity(motion.xy);
 						set_prev_view_depth(motion.z);
 					}
@@ -289,19 +289,19 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			""
 		) .. [[
 		struct SSDMData {
-			vec2 uv;
+			float2 uv;
 			float height;
-			vec3 world_pos;
-			vec3 texture_pos;
-			vec3 normal;
+			float3 world_pos;
+			float3 texture_pos;
+			float3 normal;
 		};
 
-		vec3 get_view_dir_world(vec3 world_pos) {
+		float3 get_view_dir_world(float3 world_pos) {
 			return normalize(gbuffer_data.camera_position.xyz - world_pos);
 		}
 
-		float get_projected_depth(vec3 world_pos) {
-			vec4 clip_pos = gbuffer_data.projection * gbuffer_data.view * vec4(world_pos, 1.0);
+		float get_projected_depth(float3 world_pos) {
+			float4 clip_pos = gbuffer_data.projection * gbuffer_data.view * float4(world_pos, 1.0);
 			float clip_w = max(clip_pos.w, 0.0001);
 			return clamp(clip_pos.z / clip_w, 0.0, 1.0);
 		}
@@ -338,23 +338,23 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			return (index & 1u) != 0u ? word >> 16 : word & 0xFFFFu;
 		}
 
-		vec3 prism_position(PrismMesh mesh, uint index) {
-			return (mesh.world * vec4(prism_vertex_position(mesh.vertices, index), 1.0)).xyz;
+		float3 prism_position(PrismMesh mesh, uint index) {
+			return (mesh.world * float4(prism_vertex_position(mesh.vertices, index), 1.0)).xyz;
 		}
 
-		vec3 prism_normal(PrismMesh mesh, uint index) {
+		float3 prism_normal(PrismMesh mesh, uint index) {
 			return normalize(mesh.normal_matrix * prism_vertex_normal(mesh.vertices, index));
 		}
 
-		vec2 prism_uv(PrismMesh mesh, uint index) {
+		float2 prism_uv(PrismMesh mesh, uint index) {
 			return prism_vertex_uv(mesh.vertices, index);
 		}
 
-		bool prism_locate(PrismMesh mesh, inout uint tri, vec3 p, int max_hops, out float lambda, out vec2 uv, out uvec3 corners, out vec3 weights) {
+		bool prism_locate(PrismMesh mesh, inout uint tri, float3 p, int max_hops, out float lambda, out float2 uv, out uint3 corners, out float3 weights) {
 			uint i0 = 0u;
 			uint i1 = 0u;
 			uint i2 = 0u;
-			vec3 b = vec3(1.0, 0.0, 0.0);
+			float3 b = float3(1.0, 0.0, 0.0);
 			bool inside = false;
 			lambda = 0.0;
 
@@ -362,35 +362,35 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 				i0 = prism_index(mesh, tri, 0u);
 				i1 = prism_index(mesh, tri, 1u);
 				i2 = prism_index(mesh, tri, 2u);
-				vec3 n0 = prism_normal(mesh, i0);
-				vec3 n1 = prism_normal(mesh, i1);
-				vec3 n2 = prism_normal(mesh, i2);
-				vec3 b0 = prism_position(mesh, i0) - n0 * mesh.sink;
-				vec3 b1 = prism_position(mesh, i1) - n1 * mesh.sink;
-				vec3 b2 = prism_position(mesh, i2) - n2 * mesh.sink;
-				vec3 d0 = n0 * mesh.lift;
-				vec3 d1 = n1 * mesh.lift;
-				vec3 d2 = n2 * mesh.lift;
-				vec3 face = normalize(cross(b1 - b0, b2 - b0));
+				float3 n0 = prism_normal(mesh, i0);
+				float3 n1 = prism_normal(mesh, i1);
+				float3 n2 = prism_normal(mesh, i2);
+				float3 b0 = prism_position(mesh, i0) - n0 * mesh.sink;
+				float3 b1 = prism_position(mesh, i1) - n1 * mesh.sink;
+				float3 b2 = prism_position(mesh, i2) - n2 * mesh.sink;
+				float3 d0 = n0 * mesh.lift;
+				float3 d1 = n1 * mesh.lift;
+				float3 d2 = n2 * mesh.lift;
+				float3 face = normalize(cross(b1 - b0, b2 - b0));
 				float rise = dot(d0 + d1 + d2, face) / 3.0;
 				lambda = dot(p - b0, face) / (abs(rise) < 1e-6 ? 1e-6 : rise);
 
 				for (int k = 0; k < 3; k++) {
-					vec3 v0 = b0 + d0 * lambda;
+					float3 v0 = b0 + d0 * lambda;
 					float f = dot(p - v0, cross(b1 + d1 * lambda - v0, b2 + d2 * lambda - v0));
 					float l2 = lambda + 1e-3;
-					vec3 w0 = b0 + d0 * l2;
+					float3 w0 = b0 + d0 * l2;
 					float f2 = dot(p - w0, cross(b1 + d1 * l2 - w0, b2 + d2 * l2 - w0));
 					float df = (f2 - f) / 1e-3;
 					lambda -= abs(df) > 1e-12 ? f / df : 0.0;
 				}
 
-				vec3 v0 = b0 + d0 * lambda;
-				vec3 e1 = b1 + d1 * lambda - v0;
-				vec3 e2 = b2 + d2 * lambda - v0;
-				vec3 n = cross(e1, e2);
+				float3 v0 = b0 + d0 * lambda;
+				float3 e1 = b1 + d1 * lambda - v0;
+				float3 e2 = b2 + d2 * lambda - v0;
+				float3 n = cross(e1, e2);
 				float nn = max(dot(n, n), 1e-20);
-				vec3 w = p - v0;
+				float3 w = p - v0;
 				b.y = dot(cross(w, e2), n) / nn;
 				b.z = dot(cross(e1, w), n) / nn;
 				b.x = 1.0 - b.y - b.z;
@@ -411,26 +411,26 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 				tri = uint(next + 0.5);
 			}
 
-			b = max(b, vec3(0.0));
+			b = max(b, float3(0.0));
 			b /= max(b.x + b.y + b.z, 1e-6);
 			uv = prism_uv(mesh, i0) * b.x + prism_uv(mesh, i1) * b.y + prism_uv(mesh, i2) * b.z;
-			corners = uvec3(i0, i1, i2);
+			corners = uint3(i0, i1, i2);
 			weights = b;
 			return inside;
 		}
 
-		float terrain_shell_ground(vec2 uv, out float plane_cos) {
-			ivec2 size = textureSize(TEXTURE(terrain_model.TerrainHeightTexture), 0);
-			vec2 q = clamp(uv * vec2(size - 3) + 1.0, vec2(0.0), vec2(size - 1));
-			ivec2 cell = min(ivec2(q), size - 2);
-			vec2 f = q - vec2(cell);
+		float terrain_shell_ground(float2 uv, out float plane_cos) {
+			int2 size = textureSize(TEXTURE(terrain_model.TerrainHeightTexture), 0);
+			float2 q = clamp(uv * float2(size - 3) + 1.0, float2(0.0), float2(size - 1));
+			int2 cell = min(int2(q), size - 2);
+			float2 f = q - float2(cell);
 			float h00 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell, 0).r;
-			float h10 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell + ivec2(1, 0), 0).r;
-			float h01 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell + ivec2(0, 1), 0).r;
-			float h11 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell + ivec2(1, 1), 0).r;
+			float h10 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell + int2(1, 0), 0).r;
+			float h01 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell + int2(0, 1), 0).r;
+			float h11 = texelFetch(TEXTURE(terrain_model.TerrainHeightTexture), cell + int2(1, 1), 0).r;
 			float spacing = terrain_model.TerrainBounds.z / float(size.x - 3);
-			vec2 slope = f.x > f.y ? vec2(h10 - h00, h11 - h10) : vec2(h11 - h01, h01 - h00);
-			plane_cos = inversesqrt(1.0 + dot(slope, slope) / (spacing * spacing));
+			float2 slope = f.x > f.y ? float2(h10 - h00, h11 - h10) : float2(h11 - h01, h01 - h00);
+			plane_cos = rsqrt(1.0 + dot(slope, slope) / (spacing * spacing));
 			return h00 + dot(slope, f);
 		}
 
@@ -438,20 +438,20 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 		static const float TERRAIN_SHELL_RELIEF_SLOPE = 0.9;
 
 		struct TerrainShellCoarse {
-			vec3 normal;
+			float3 normal;
 			float max_relief;
 		};
 
-		TerrainShellCoarse terrain_shell_coarse(vec2 uv) {
+		TerrainShellCoarse terrain_shell_coarse(float2 uv) {
 			TerrainShellCoarse c;
 			c.normal = get_terrain_world_normal(uv);
-			vec4 present = step(vec4(0.001), texture(TEXTURE(terrain_model.TerrainMaterialTexture), uv)) + step(vec4(0.001), terrain_model.TerrainLayerCoverSlope);
-			vec4 relief = (terrain_model.TerrainLayerHeightScales * terrain_model.TerrainLayerScales + terrain_model.TerrainLayerCoverDepth) * min(present, vec4(1.0));
+			float4 present = step(float4(0.001), texture(TEXTURE(terrain_model.TerrainMaterialTexture), uv)) + step(float4(0.001), terrain_model.TerrainLayerCoverSlope);
+			float4 relief = (terrain_model.TerrainLayerHeightScales * terrain_model.TerrainLayerScales + terrain_model.TerrainLayerCoverDepth) * min(present, float4(1.0));
 			c.max_relief = max(max(relief.x, relief.y), max(relief.z, relief.w));
 
 			if (terrain_model.TerrainMaterial2Texture != -1) {
-				vec4 present2 = step(vec4(0.001), texture(TEXTURE(terrain_model.TerrainMaterial2Texture), uv)) + step(vec4(0.001), terrain_model.TerrainLayerCoverSlope2);
-				vec4 relief2 = (terrain_model.TerrainLayerHeightScales2 * terrain_model.TerrainLayerScales2 + terrain_model.TerrainLayerCoverDepth2) * min(present2, vec4(1.0));
+				float4 present2 = step(float4(0.001), texture(TEXTURE(terrain_model.TerrainMaterial2Texture), uv)) + step(float4(0.001), terrain_model.TerrainLayerCoverSlope2);
+				float4 relief2 = (terrain_model.TerrainLayerHeightScales2 * terrain_model.TerrainLayerScales2 + terrain_model.TerrainLayerCoverDepth2) * min(present2, float4(1.0));
 				c.max_relief = max(c.max_relief, max(max(relief2.x, relief2.y), max(relief2.z, relief2.w)));
 			}
 
@@ -463,13 +463,13 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			PrismMesh mesh;
 			uint tri;
 			float midlevel;
-			vec2 duv1;
-			vec2 duv2;
-			vec3 bounds;
+			float2 duv1;
+			float2 duv2;
+			float3 bounds;
 			TerrainShellWeights weights;
 			TerrainShellCoarse coarse;
-			vec2 gx[3];
-			vec2 gy[3];
+			float2 gx[3];
+			float2 gy[3];
 			float shell;
 			float lift;
 			float max_step;
@@ -478,17 +478,17 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			int eye_hops;
 		};
 
-		mat3 prism_frame(PrismMesh mesh, uvec3 corners, vec3 weights) {
-			vec3 n = vec3(0.0);
-			vec4 t = vec4(0.0);
+		mat3 prism_frame(PrismMesh mesh, uint3 corners, float3 weights) {
+			float3 n = float3(0.0);
+			float4 t = float4(0.0);
 
 			for (int k = 0; k < 3; k++) {
 				n += prism_vertex_normal(mesh.vertices, corners[k]) * weights[k];
 				t += prism_vertex_tangent(mesh.vertices, corners[k]) * weights[k];
 			}
 
-			vec3 normal = normalize(mesh.normal_matrix * n);
-			vec3 tangent = normalize(mat3(mesh.world) * t.xyz);
+			float3 normal = normalize(mesh.normal_matrix * n);
+			float3 tangent = normalize(mat3(mesh.world) * t.xyz);
 			tangent = normalize(tangent - normal * dot(normal, tangent));
 			return mat3(tangent, cross(normal, tangent) * sign(t.w), normal);
 		}
@@ -497,26 +497,26 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			bool valid;
 			float level;
 			float clearance;
-			vec2 uv;
-			uvec3 corners;
-			vec3 weights;
-			vec3 foot;
+			float2 uv;
+			uint3 corners;
+			float3 weights;
+			float3 foot;
 		};
 
-		ShellSample shell_sample(inout ShellState s, vec3 p) {
+		ShellSample shell_sample(inout ShellState s, float3 p) {
 			ShellSample r;
 
 			if (s.terrain) {
-				vec2 uv = (p.xz - s.bounds.xy) / s.bounds.z;
+				float2 uv = (p.xz - s.bounds.xy) / s.bounds.z;
 				s.coarse = terrain_shell_coarse(clamp(uv, 0.0, 1.0));
-				vec3 normal = s.coarse.normal;
+				float3 normal = s.coarse.normal;
 				float plane_cos;
 				float height = (p.y - terrain_shell_ground(uv, plane_cos)) * plane_cos;
-				vec3 foot = p - normal * height;
+				float3 foot = p - normal * height;
 				r.foot = foot;
 				r.uv = (foot.xz - s.bounds.xy) / s.bounds.z;
 				float margin = 0.95 / float(textureSize(TEXTURE(terrain_model.TerrainHeightTexture), 0).x - 3);
-				r.valid = all(greaterThanEqual(r.uv, vec2(-margin))) && all(lessThanEqual(r.uv, vec2(1.0 + margin)));
+				r.valid = all((r.uv >= float2(-margin))) && all((r.uv <= float2(1.0 + margin)));
 				r.level = height / s.lift;
 				float headroom = height - s.coarse.max_relief;
 
@@ -539,11 +539,11 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			return r;
 		}
 
-		SSDMData shell_trace(inout ShellState s, bool base_copy, bool side, vec3 outward, inout mat3 tbn) {
-			vec3 eye = gbuffer_data.camera_position.xyz;
-			vec3 to_fragment = in_position - eye;
+		SSDMData shell_trace(inout ShellState s, bool base_copy, bool side, float3 outward, inout mat3 tbn) {
+			float3 eye = gbuffer_data.camera_position.xyz;
+			float3 to_fragment = in_position - eye;
 			float t_fragment = length(to_fragment);
-			vec3 dir = to_fragment / t_fragment;
+			float3 dir = to_fragment / t_fragment;
 			float facing = dot(dir, normalize(in_normal));
 			bool entering = side ? dot(dir, outward) < 0.0 : !base_copy && facing < 0.0;
 			float t = t_fragment;
@@ -556,7 +556,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 				flat_data.height = (h - s.midlevel) * s.lift;
 				flat_data.world_pos = in_position + dir * ((1.0 - h) * s.lift / max(-facing, 0.25));
 				flat_data.texture_pos = flat_data.world_pos;
-				flat_data.normal = vec3(0.0);
+				flat_data.normal = float3(0.0);
 				return flat_data;
 			}
 
@@ -640,12 +640,12 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			data.height = (clamp(hit.level, 0.0, 1.0) - s.midlevel) * s.lift;
 			data.world_pos = eye + dir * hi;
 			data.texture_pos = hit.foot;
-			data.normal = vec3(0.0);
+			data.normal = float3(0.0);
 
 			if (s.terrain) {
-				vec3 n = s.coarse.normal;
-				vec3 t1 = normalize(cross(n, abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-				vec3 t2 = cross(n, t1);
+				float3 n = s.coarse.normal;
+				float3 t1 = normalize(cross(n, abs(n.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+				float3 t2 = cross(n, t1);
 				float e = max(hi * pixel_angle, 0.005);
 				float center = hit.level * s.lift - hit.clearance;
 				float dx = terrain_shell_relief(hit.foot + t1 * e, s.weights, s.gx, s.gy) - center;
@@ -666,20 +666,20 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			s.escape = 1.25;
 			s.hops = 0;
 			s.eye_hops = 0;
-			s.weights.uv = vec2(-1.0);
+			s.weights.uv = float2(-1.0);
 			float scale = max(terrain_model.TerrainLayerScales.y, 0.0001);
-			s.gx = vec2[3](dFdx(terrain_side_x_uv(in_position)) / scale, dFdx(in_position.xz) / scale, dFdx(terrain_side_z_uv(in_position)) / scale);
-			s.gy = vec2[3](dFdy(terrain_side_x_uv(in_position)) / scale, dFdy(in_position.xz) / scale, dFdy(terrain_side_z_uv(in_position)) / scale);
-			vec2 edge = min(in_uv, 1.0 - in_uv);
+			s.gx = float2[3](ddx(terrain_side_x_uv(in_position)) / scale, ddx(in_position.xz) / scale, ddx(terrain_side_z_uv(in_position)) / scale);
+			s.gy = float2[3](ddy(terrain_side_x_uv(in_position)) / scale, ddy(in_position.xz) / scale, ddy(terrain_side_z_uv(in_position)) / scale);
+			float2 edge = min(in_uv, 1.0 - in_uv);
 			bool side = min(edge.x, edge.y) < 1e-4;
-			vec2 out_uv = edge.x < edge.y ? vec2(in_uv.x < 0.5 ? -1.0 : 1.0, 0.0) : vec2(0.0, in_uv.y < 0.5 ? -1.0 : 1.0);
-			return shell_trace(s, !side && abs(in_tangent.w) > 1.5, side, vec3(out_uv.x, 0.0, out_uv.y), tbn);
+			float2 out_uv = edge.x < edge.y ? float2(in_uv.x < 0.5 ? -1.0 : 1.0, 0.0) : float2(0.0, in_uv.y < 0.5 ? -1.0 : 1.0);
+			return shell_trace(s, !side && abs(in_tangent.w) > 1.5, side, float3(out_uv.x, 0.0, out_uv.y), tbn);
 		}
 
-		SSDMData get_prism_data(float shell, vec2 duv1, vec2 duv2, inout mat3 tbn) {
+		SSDMData get_prism_data(float shell, float2 duv1, float2 duv2, inout mat3 tbn) {
 			ShellState s;
 			s.terrain = false;
-			uvec4 addresses = PBRBatchData(gbuffer_draw.batches).b[in_batch].addresses;
+			uint4 addresses = PBRBatchData(gbuffer_draw.batches).b[in_batch].addresses;
 			s.mesh.vertices = PrismVertexData(packUint2x32(addresses.xy));
 			s.mesh.extras = PrismVertexData(packUint2x32(PBRBatchData(gbuffer_draw.batches).b[in_batch].extras_address));
 			s.mesh.indexed = (addresses.z | addresses.w) != 0u;
@@ -701,12 +701,12 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			s.eye_hops = gbuffer_data.eye_near_height_shell != 0 ? 256 : 0;
 			bool side = abs(in_tangent.w) > 2.5;
 
-			vec3 face = normalize(cross(dFdx(in_position), dFdy(in_position)));
-			vec3 outward = face;
+			float3 face = normalize(cross(ddx(in_position), ddy(in_position)));
+			float3 outward = face;
 
 			if (side) {
 				s.tri = uint(prism_vertex_pivot(s.mesh.extras, prism_index(s.mesh, in_triangle, 0u)).x + 0.5);
-				vec3 middle = (prism_position(s.mesh, prism_index(s.mesh, s.tri, 0u)) + prism_position(s.mesh, prism_index(s.mesh, s.tri, 1u)) + prism_position(s.mesh, prism_index(s.mesh, s.tri, 2u))) / 3.0;
+				float3 middle = (prism_position(s.mesh, prism_index(s.mesh, s.tri, 0u)) + prism_position(s.mesh, prism_index(s.mesh, s.tri, 1u)) + prism_position(s.mesh, prism_index(s.mesh, s.tri, 2u))) / 3.0;
 				outward = face * sign(dot(face, in_position - middle));
 			}
 
@@ -726,11 +726,11 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			"in_texture_position" or
 			"in_position"
 		) .. [[;
-			data.normal = vec3(0.0);
-			vec3 dp1 = dFdx(in_position);
-			vec3 dp2 = dFdy(in_position);
-			vec2 duv1 = dFdx(in_uv);
-			vec2 duv2 = dFdy(in_uv);
+			data.normal = float3(0.0);
+			float3 dp1 = ddx(in_position);
+			float3 dp2 = ddy(in_position);
+			float2 duv1 = ddx(in_uv);
+			float2 duv2 = ddy(in_uv);
 
 ]] .. (
 			prism and
@@ -757,21 +757,21 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			""
 		) .. [[
 
-			vec3 N = tbn[2];
-			vec3 dp2perp = cross(dp2, N);
-			vec3 dp1perp = cross(N, dp1);
+			float3 N = tbn[2];
+			float3 dp2perp = cross(dp2, N);
+			float3 dp1perp = cross(N, dp1);
 			float det = dot(dp1, dp2perp);
 
 			if (abs(det) < 1e-12) {
 				return data;
 			}
 
-			vec3 grad_u = (dp2perp * duv1.x + dp1perp * duv2.x) / det;
-			vec3 grad_v = (dp2perp * duv1.y + dp1perp * duv2.y) / det;
-			vec3 V = get_view_dir_world(in_position);
+			float3 grad_u = (dp2perp * duv1.x + dp1perp * duv2.x) / det;
+			float3 grad_v = (dp2perp * duv1.y + dp1perp * duv2.y) / det;
+			float3 V = get_view_dir_world(in_position);
 			float facing = dot(V, N);
 			float view_n = max(facing, 0.05);
-			vec2 height_size = vec2(textureSize(TEXTURE(displacement_model.HeightTexture), 0));
+			float2 height_size = float2(textureSize(TEXTURE(displacement_model.HeightTexture), 0));
 			float texels_per_pixel = max(length(duv1 * height_size), length(duv2 * height_size));
 			float fade = (1.0 - smoothstep(2.0, 6.0, texels_per_pixel)) * smoothstep(0.04, 0.2, facing);
 
@@ -780,14 +780,14 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			}
 
 			float thickness = displacement_model.HeightScale * fade / sqrt(max(length(grad_u) * length(grad_v), 1e-12));
-			vec2 uv_per_depth = -vec2(dot(grad_u, V), dot(grad_v, V)) / view_n;
+			float2 uv_per_depth = -float2(dot(grad_u, V), dot(grad_v, V)) / view_n;
 			float midlevel = displacement_model.HeightMidlevel;
 			int layer_count = clamp(int(float(get_height_layers()) * (0.5 + 1.5 * (1.0 - view_n))), 4, 64);
 			float layer_height = 1.0 / float(layer_count);
-			vec2 top_uv = in_uv - uv_per_depth * (1.0 - midlevel) * thickness;
-			vec2 uv_step = uv_per_depth * thickness * layer_height;
+			float2 top_uv = in_uv - uv_per_depth * (1.0 - midlevel) * thickness;
+			float2 uv_step = uv_per_depth * thickness * layer_height;
 			float level = 1.0;
-			vec2 current_uv = top_uv;
+			float2 current_uv = top_uv;
 			float current_height = textureGrad(TEXTURE(displacement_model.HeightTexture), current_uv, duv1, duv2).r;
 			float previous_level = level;
 
@@ -810,7 +810,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 
 				for (int i = 0; i < 5; i++) {
 					float mid = 0.5 * (below + above);
-					vec2 mid_uv = top_uv + uv_per_depth * (1.0 - mid) * thickness;
+					float2 mid_uv = top_uv + uv_per_depth * (1.0 - mid) * thickness;
 					float mid_height = textureGrad(TEXTURE(displacement_model.HeightTexture), mid_uv, duv1, duv2).r;
 
 					if (mid <= mid_height) {
@@ -830,7 +830,11 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			return data;
 		}
 
-		void ]] .. (depth_less and "ssdm_main" or "main") .. [[() {
+		void ]] .. (
+			depth_less and
+			"ssdm_main" or
+			"main"
+		) .. [[() {
 			gbuffer_set_defaults();
 			discard_lod_fade();
 			mat3 tbn = get_tbn();
@@ -842,7 +846,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 				alpha *= 1.0 - in_texture_blend;
 			}
 
-			if (Decal && DecalBorder && (any(lessThan(displacement.uv, vec2(0.0))) || any(greaterThan(displacement.uv, vec2(1.0))))) discard;
+			if (Decal && DecalBorder && (any((displacement.uv < float2(0.0))) || any((displacement.uv > float2(1.0))))) discard;
 
 			if (Decal && decal_model.DecalAlphaClean > 0.0) {
 				alpha = clamp((alpha - decal_model.DecalAlphaClean) / (1.0 - 2.0 * decal_model.DecalAlphaClean), 0.0, 1.0);
@@ -879,8 +883,8 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			[[
 			set_visibility(]] .. (
 				tessellated and
-				"uvec4(uint(gbuffer_draw.context), in_patch, in_primitive, 0u)" or
-				"uvec4(uint(gbuffer_draw.context) | (in_draw << 10u), in_instance, in_vertex[0] | (in_vertex[1] << 21u), (in_vertex[1] >> 11u) | (in_vertex[2] << 10u))"
+				"uint4(uint(gbuffer_draw.context), in_patch, in_primitive, 0u)" or
+				"uint4(uint(gbuffer_draw.context) | (in_draw << 10u), in_instance, in_vertex[0] | (in_vertex[1] << 21u), (in_vertex[1] >> 11u) | (in_vertex[2] << 10u))"
 			) .. [[);
 			return;
 			]] or
@@ -899,13 +903,13 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			surface.N = dot(displacement.normal, displacement.normal) > 0.0 ? displacement.normal : get_normal(displacement.uv, tbn);
 			#if SURFACE_PARAMS_GRIME
 			float grime_ground = in_instance_weathering.y;
-			vec4 weathering = surface.grime > 0.0 ? grime_cache_sample(surface.world_pos, surface.geometric_N, gbuffer_data.camera_position.xyz, grime_ground) : vec4(0.0);
+			float4 weathering = surface.grime > 0.0 ? grime_cache_sample(surface.world_pos, surface.geometric_N, gbuffer_data.camera_position.xyz, grime_ground) : float4(0.0);
 
 			if (gbuffer_data.grime_debug != 0 && surface.grime > 0.0) {
-				surface.albedo = weathering == vec4(0.0) ? vec3(1.0, 0.0, 1.0) : max(vec3(weathering.x, weathering.z, weathering.w), vec3(weathering.y));
+				surface.albedo = weathering == float4(0.0) ? float3(1.0, 0.0, 1.0) : max(float3(weathering.x, weathering.z, weathering.w), float3(weathering.y));
 			}
 
-			apply_surface_grime(surface, weathering, vec2(in_instance_weathering.x, grime_ground), surface.texture_cavity > 0.0 ? get_texture_cavity(displacement.uv) * surface.texture_cavity : 0.0);
+			apply_surface_grime(surface, weathering, float2(in_instance_weathering.x, grime_ground), surface.texture_cavity > 0.0 ? get_texture_cavity(displacement.uv) * surface.texture_cavity : 0.0);
 			#endif
 			apply_ground_dust(surface, gbuffer_data.ground_dust, in_instance_weathering.y);
 			SurfaceWeather weather;
@@ -927,7 +931,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			if (has_conditions) {
 				float consumed = apply_surface_conditions(surface, weather, conditions);
 
-				if (AlphaTest && consumed > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+				if (AlphaTest && consumed > frac(52.9829189 * frac(dot(gl_FragCoord.xy, float2(0.06711056, 0.00583715))))) discard;
 			}
 
 			apply_surface_overlays(surface, weather, in_instance_overlay, in_effect_position, in_effect_normal, in_uv);
@@ -946,10 +950,10 @@ local function build_ssdm_fragment_shader(write_depth, prism, nearer, tessellate
 			]] .. (
 			write_depth and
 			[[
-			vec3 depth_position = displacement.world_pos;
+			float3 depth_position = displacement.world_pos;
 
 			if (Decal && surface_snow_force <= 0.0) {
-				vec3 to_camera = gbuffer_data.camera_position.xyz - depth_position;
+				float3 to_camera = gbuffer_data.camera_position.xyz - depth_position;
 				float camera_distance = max(length(to_camera), 0.0001);
 				depth_position += to_camera / camera_distance * (camera_distance * DECAL_DEPTH_BIAS_RELATIVE + DECAL_DEPTH_BIAS_ABSOLUTE);
 			}

@@ -63,22 +63,22 @@ end
 local function cloud_glsl()
 	return atmosphere.GetGLSLDefines("cloud_data", "cloud_data.atmosphere_sun_disc_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. clouds.GetGLSL("cloud_data") .. [[
 
-		float cloud_ign(vec2 pixel, int frame) {
+		float cloud_ign(float2 pixel, int frame) {
 			pixel += 5.588238 * float(frame % 64);
-			return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+			return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
 		}
 	]]
 end
 
 local function scene_distance_glsl(block)
 	return froxel_fog.GetViewDirGLSL(block) .. screen_reconstruct.GetViewDepthGLSL(block) .. [[
-		float cloud_scene_distance(ivec2 pixel) {
-			vec2 uv = (vec2(pixel) + 0.5) / ]] .. block .. [[.view_size;
-			vec2 full_size = vec2(textureSize(TEXTURE(]] .. block .. [[.depth_tex), 0));
+		float cloud_scene_distance(int2 pixel) {
+			float2 uv = (float2(pixel) + 0.5) / ]] .. block .. [[.view_size;
+			float2 full_size = float2(textureSize(TEXTURE(]] .. block .. [[.depth_tex), 0));
 			float depth = 1.0;
 
 			for (int i = 0; i < ]] .. clouds.VIEW_DIVISOR * clouds.VIEW_DIVISOR .. [[; i++) {
-				vec2 full_uv = (vec2(pixel * ]] .. clouds.VIEW_DIVISOR .. [[ + ivec2(i % ]] .. clouds.VIEW_DIVISOR .. [[, i / ]] .. clouds.VIEW_DIVISOR .. [[)) + 0.5) / (]] .. block .. [[.view_size * ]] .. clouds.VIEW_DIVISOR .. [[.0);
+				float2 full_uv = (float2(pixel * ]] .. clouds.VIEW_DIVISOR .. [[ + int2(i % ]] .. clouds.VIEW_DIVISOR .. [[, i / ]] .. clouds.VIEW_DIVISOR .. [[)) + 0.5) / (]] .. block .. [[.view_size * ]] .. clouds.VIEW_DIVISOR .. [[.0);
 				depth = min(depth, textureLod(TEXTURE(]] .. block .. [[.depth_tex), min(full_uv, 1.0 - 0.5 / full_size), 0.0).r);
 			}
 
@@ -152,25 +152,25 @@ local noise_pass = {
 		static const int REGION_SIZE = ]] .. clouds.REGION_SIZE .. [[;
 		static const float SHAPE_PERIOD = ]] .. clouds.SHAPE_PERIOD .. [[.0;
 
-		float worley_channel(vec3 p, int freq, uint seed) {
-			return saturate((cloud_worley_fbm(p, ivec3(freq), seed) - 0.32) / 0.32);
+		float worley_channel(float3 p, int freq, uint seed) {
+			return saturate((cloud_worley_fbm(p, int3(freq), seed) - 0.32) / 0.32);
 		}
 
 		void main() {
-			ivec3 id = ivec3(gl_GlobalInvocationID);
+			int3 id = int3(gl_GlobalInvocationID);
 
-			if (any(greaterThanEqual(id, ivec3(BASE_SIZE)))) return;
+			if (any((id >= int3(BASE_SIZE)))) return;
 
 			{
-				vec3 p = (vec3(id) + 0.5) / float(BASE_SIZE);
-				float perlin = saturate(0.5 + 0.8 * cloud_perlin_fbm(p, ivec3(4), 6, 0u));
-				float worley = cloud_worley_fbm(p, ivec3(4), 10u);
+				float3 p = (float3(id) + 0.5) / float(BASE_SIZE);
+				float perlin = saturate(0.5 + 0.8 * cloud_perlin_fbm(p, int3(4), 6, 0u));
+				float worley = cloud_worley_fbm(p, int3(4), 10u);
 				float perlin_worley = saturate(remap(perlin, worley - 1.0, 1.0, 0.0, 1.0));
-				float small_perlin = saturate(0.5 + 0.8 * cloud_perlin_fbm(p, ivec3(8), 5, 160u));
-				float small_worley = cloud_worley_fbm(p, ivec3(8), 170u);
+				float small_perlin = saturate(0.5 + 0.8 * cloud_perlin_fbm(p, int3(8), 5, 160u));
+				float small_worley = cloud_worley_fbm(p, int3(8), 170u);
 				float small = saturate(remap(small_perlin, small_worley - 1.0, 1.0, 0.0, 1.0));
 				float cells = worley_channel(p, 8, 20u);
-				imageStore(out_base, id, vec4(
+				imageStore(out_base, id, float4(
 					saturate((perlin_worley - 0.54) / 0.26),
 					cells,
 					cells * 0.625 + worley_channel(p, 16, 30u) * 0.25 + worley_channel(p, 32, 40u) * 0.125,
@@ -178,9 +178,9 @@ local noise_pass = {
 				));
 			}
 
-			if (all(lessThan(id, ivec3(DETAIL_SIZE)))) {
-				vec3 p = (vec3(id) + 0.5) / float(DETAIL_SIZE);
-				imageStore(out_detail, id, vec4(
+			if (all((id < int3(DETAIL_SIZE)))) {
+				float3 p = (float3(id) + 0.5) / float(DETAIL_SIZE);
+				imageStore(out_detail, id, float4(
 					worley_channel(p, 2, 50u),
 					worley_channel(p, 4, 60u),
 					worley_channel(p, 8, 70u),
@@ -191,34 +191,34 @@ local noise_pass = {
 			int tiles = WEATHER_SIZE / BASE_SIZE;
 
 			if (id.z < tiles * tiles) {
-				ivec2 pixel = id.xy + ivec2(id.z % tiles, id.z / tiles) * BASE_SIZE;
-				vec3 p = vec3((vec2(pixel) + 0.5) / float(WEATHER_SIZE), 0.0);
-				float patches = saturate(0.5 + 0.9 * cloud_perlin_fbm(p, ivec3(3, 3, 1), 5, 80u));
-				float cells = cloud_worley_fbm(p, ivec3(6, 6, 1), 90u);
-				float coverage = saturate(mix(patches, cells, 0.35) * 1.15 - 0.075);
-				float height = saturate(0.5 + 0.9 * cloud_perlin_fbm(p, ivec3(5, 5, 1), 3, 100u));
-				vec3 warp = vec3(
-					cloud_perlin_fbm(p, ivec3(3, 3, 1), 3, 110u),
-					cloud_perlin_fbm(p, ivec3(3, 3, 1), 3, 120u),
+				int2 pixel = id.xy + int2(id.z % tiles, id.z / tiles) * BASE_SIZE;
+				float3 p = float3((float2(pixel) + 0.5) / float(WEATHER_SIZE), 0.0);
+				float patches = saturate(0.5 + 0.9 * cloud_perlin_fbm(p, int3(3, 3, 1), 5, 80u));
+				float cells = cloud_worley_fbm(p, int3(6, 6, 1), 90u);
+				float coverage = saturate(lerp(patches, cells, 0.35) * 1.15 - 0.075);
+				float height = saturate(0.5 + 0.9 * cloud_perlin_fbm(p, int3(5, 5, 1), 3, 100u));
+				float3 warp = float3(
+					cloud_perlin_fbm(p, int3(3, 3, 1), 3, 110u),
+					cloud_perlin_fbm(p, int3(3, 3, 1), 3, 120u),
 					0.0
 				) * 0.06;
-				float fibres = saturate(0.5 + 1.1 * cloud_perlin_fbm(p + warp, ivec3(3, 28, 1), 4, 130u));
-				float veil = saturate(0.5 + 1.0 * cloud_perlin_fbm(p, ivec3(4, 4, 1), 3, 140u));
-				float base = saturate(0.5 + 1.1 * cloud_perlin_fbm(p, ivec3(8, 8, 1), 3, 150u));
-				imageStore(out_weather, pixel, vec4(coverage, height, fibres * mix(0.4, 1.0, veil), base));
+				float fibres = saturate(0.5 + 1.1 * cloud_perlin_fbm(p + warp, int3(3, 28, 1), 4, 130u));
+				float veil = saturate(0.5 + 1.0 * cloud_perlin_fbm(p, int3(4, 4, 1), 3, 140u));
+				float base = saturate(0.5 + 1.1 * cloud_perlin_fbm(p, int3(8, 8, 1), 3, 150u));
+				imageStore(out_weather, pixel, float4(coverage, height, fibres * lerp(0.4, 1.0, veil), base));
 			}
 
 			int region_tiles = REGION_SIZE / BASE_SIZE;
 
 			if (id.z < region_tiles * region_tiles) {
-				ivec2 pixel = id.xy + ivec2(id.z % region_tiles, id.z / region_tiles) * BASE_SIZE;
-				vec2 p = (vec2(pixel) + 0.5) / float(REGION_SIZE);
+				int2 pixel = id.xy + int2(id.z % region_tiles, id.z / region_tiles) * BASE_SIZE;
+				float2 p = (float2(pixel) + 0.5) / float(REGION_SIZE);
 				// cells in tiles of the shape noise: the slice moves over 3 (unlike a sideways warp it keeps vertical columns of the noise vertical), the rest over 4 to 24
 				float slice = cloud_region_noise(p, SHAPE_PERIOD / 3.0, 1u) * 1.5;
 				float small = smoothstep(-0.2, 0.2, cloud_region_noise(p, SHAPE_PERIOD / 12.0, 2u) + 0.5 * cloud_region_noise(p, SHAPE_PERIOD / 6.0, 3u));
 				float coverage = (cloud_region_noise(p, SHAPE_PERIOD / 24.0, 4u) + 0.6 * cloud_region_noise(p, SHAPE_PERIOD / 12.0, 5u) + 0.35 * cloud_region_noise(p, SHAPE_PERIOD / 6.0, 6u)) * 2.3;
 				float shallow = smoothstep(-0.25, 0.25, cloud_region_noise(p, SHAPE_PERIOD / 8.0, 7u) + 0.5 * cloud_region_noise(p, SHAPE_PERIOD / 4.0, 8u));
-				imageStore(out_region, pixel, vec4(slice * 0.25 + 0.5, small, coverage * 0.25 + 0.5, shallow));
+				imageStore(out_region, pixel, float4(slice * 0.25 + 0.5, small, coverage * 0.25 + 0.5, shallow));
 			}
 		}
 	]],
@@ -274,25 +274,25 @@ local shadow_pass = {
 	]] .. NOISE_DECLARATIONS,
 	Shader = cloud_glsl() .. [[
 		void main() {
-			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
-			ivec2 size = imageSize(out_shadow);
+			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 size = imageSize(out_shadow);
 
-			if (any(greaterThanEqual(id, size))) return;
+			if (any((id >= size))) return;
 
-			vec2 uv = (vec2(id) + 0.5) / vec2(size) - 0.5;
-			vec3 dir = cloud_data.shadow_dir.xyz;
+			float2 uv = (float2(id) + 0.5) / float2(size) - 0.5;
+			float3 dir = cloud_data.shadow_dir.xyz;
 			float distance = cloud_data.shadow_dir.w;
-			vec3 origin = cloud_data.shadow_center.xyz + (cloud_data.shadow_right.xyz * uv.x + cloud_data.shadow_up.xyz * uv.y) * cloud_data.shadow_right.w + dir * distance;
+			float3 origin = cloud_data.shadow_center.xyz + (cloud_data.shadow_right.xyz * uv.x + cloud_data.shadow_up.xyz * uv.y) * cloud_data.shadow_right.w + dir * distance;
 			float front;
 			float back;
 			float od = cloud_march_optical_depth(origin, -dir, distance * 1.5, 0.5, front, back);
 
 			if (od <= 0.0) {
-				imageStore(out_shadow, id, vec4(0.0));
+				imageStore(out_shadow, id, float4(0.0));
 				return;
 			}
 
-			imageStore(out_shadow, id, vec4(front * 0.001, od / max(back - front, 1.0), od, 0.0));
+			imageStore(out_shadow, id, float4(front * 0.001, od / max(back - front, 1.0), od, 0.0));
 		}
 	]],
 }
@@ -348,20 +348,20 @@ local rain_pass = {
 		static const float RAIN_SPREAD_TEXELS = 1.5;
 
 		void main() {
-			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
-			ivec2 size = imageSize(out_rain);
+			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 size = imageSize(out_rain);
 
-			if (any(greaterThanEqual(id, size))) return;
+			if (any((id >= size))) return;
 
-			vec2 xz = cloud_data.rain_area.xy + (vec2(id) + 0.5) / vec2(size) * cloud_data.rain_area.z;
-			vec3 dir = cloud_data.rain_dir.xyz;
+			float2 xz = cloud_data.rain_area.xy + (float2(id) + 0.5) / float2(size) * cloud_data.rain_area.z;
+			float3 dir = cloud_data.rain_dir.xyz;
 			float spread = cloud_data.rain_area.z / float(size.x) * RAIN_SPREAD_TEXELS;
 			float share = 0.0;
 			float base = 0.0;
 
 			for (int i = 0; i < 5; i++) {
-				vec2 offset = i == 0 ? vec2(0.0) : vec2(i == 1 ? 1.0 : i == 2 ? -1.0 : 0.0, i == 3 ? 1.0 : i == 4 ? -1.0 : 0.0) * spread;
-				vec3 origin = vec3(xz.x + offset.x, cloud_data.rain_area.w, xz.y + offset.y);
+				float2 offset = i == 0 ? float2(0.0) : float2(i == 1 ? 1.0 : i == 2 ? -1.0 : 0.0, i == 3 ? 1.0 : i == 4 ? -1.0 : 0.0) * spread;
+				float3 origin = float3(xz.x + offset.x, cloud_data.rain_area.w, xz.y + offset.y);
 				float front;
 				float back;
 				float s = smoothstep(cloud_data.rain_depth.x, cloud_data.rain_depth.y, cloud_march_optical_depth(origin, dir, cloud_data.rain_dir.w, 0.5, front, back));
@@ -372,7 +372,7 @@ local rain_pass = {
 				}
 			}
 
-			imageStore(out_rain, id, vec4(share / 5.0, share > 0.0 ? min(base / share, cloud_data.rain_depth.z) : cloud_data.rain_depth.z, 0.0, 0.0));
+			imageStore(out_rain, id, float4(share / 5.0, share > 0.0 ? min(base / share, cloud_data.rain_depth.z) : cloud_data.rain_depth.z, 0.0, 0.0));
 		}
 	]],
 }
@@ -411,28 +411,28 @@ local sky_pass = {
 	]] .. NOISE_DECLARATIONS,
 	Shader = cloud_glsl() .. [[
 		void main() {
-			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
-			ivec2 size = imageSize(out_sky);
+			int2 id = int2(gl_GlobalInvocationID.xy);
+			int2 size = imageSize(out_sky);
 
-			if (any(greaterThanEqual(id, size))) return;
+			if (any((id >= size))) return;
 
-			vec2 uv = (vec2(id) + 0.5) / vec2(size);
+			float2 uv = (float2(id) + 0.5) / float2(size);
 			float azimuth = (uv.x - 0.5) * 2.0 * PI;
 			float s = (uv.y - 0.5) * 2.0;
 			float elevation = sign(s) * s * s * 0.5 * PI;
-			vec3 dir = vec3(cos(azimuth) * cos(elevation), sin(elevation), sin(azimuth) * cos(elevation));
-			vec3 origin = cloud_data.camera_position.xyz;
+			float3 dir = float3(cos(azimuth) * cos(elevation), sin(elevation), sin(azimuth) * cos(elevation));
+			float3 origin = cloud_data.camera_position.xyz;
 			float depth;
-			vec4 c = cloud_march(origin, dir, ]] .. string.format("%.1f", VIEW_DISTANCE) .. [[, cloud_ign(vec2(id), cloud_data.cloud_frame), 0.5, depth);
+			float4 c = cloud_march(origin, dir, ]] .. string.format("%.1f", VIEW_DISTANCE) .. [[, cloud_ign(float2(id), cloud_data.cloud_frame), 0.5, depth);
 
 			if (c.a >= 1.0) {
-				imageStore(out_sky, id, vec4(0.0, 0.0, 0.0, 1.0));
+				imageStore(out_sky, id, float4(0.0, 0.0, 0.0, 1.0));
 				return;
 			}
 
-			vec3 air_transmittance;
-			vec3 air = integrate_scattering(get_atmosphere_camera_origin(origin), dir, 0.0, depth * 0.001, ATMOSPHERE_SKY_SUN_DIRECTION, 8, vec2(1.0), 1.0, air_transmittance);
-			imageStore(out_sky, id, vec4(((1.0 - c.a) * air + air_transmittance * c.rgb) * CLOUD_RADIANCE_SCALE, c.a));
+			float3 air_transmittance;
+			float3 air = integrate_scattering(get_atmosphere_camera_origin(origin), dir, 0.0, depth * 0.001, ATMOSPHERE_SKY_SUN_DIRECTION, 8, float2(1.0), 1.0, air_transmittance);
+			imageStore(out_sky, id, float4(((1.0 - c.a) * air + air_transmittance * c.rgb) * CLOUD_RADIANCE_SCALE, c.a));
 		}
 	]],
 }
@@ -493,18 +493,18 @@ local trace_pass = {
 	]] .. NOISE_DECLARATIONS,
 	Shader = cloud_glsl() .. scene_distance_glsl("cloud_data") .. [[
 		void main() {
-			ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+			int2 id = int2(gl_GlobalInvocationID.xy);
 
-			if (any(greaterThanEqual(id, imageSize(out_trace)))) return;
+			if (any((id >= imageSize(out_trace)))) return;
 
-			ivec2 pixel = min(id * 2 + cloud_data.trace_offset, ivec2(cloud_data.view_size) - 1);
-			vec2 uv = (vec2(pixel) + 0.5) / cloud_data.view_size;
-			vec3 dir = normalize(mat3(cloud_data.inv_view) * get_view_dir(uv));
+			int2 pixel = min(id * 2 + cloud_data.trace_offset, int2(cloud_data.view_size) - 1);
+			float2 uv = (float2(pixel) + 0.5) / cloud_data.view_size;
+			float3 dir = normalize(mat3(cloud_data.inv_view) * get_view_dir(uv));
 			float t_max = cloud_scene_distance(pixel);
 			float cloud_depth;
-			vec4 c = cloud_march(cloud_data.camera_position.xyz, dir, t_max, cloud_ign(vec2(id), cloud_data.cloud_frame), 1.0, cloud_depth);
-			imageStore(out_trace, id, vec4(c.rgb * CLOUD_RADIANCE_SCALE, c.a));
-			imageStore(out_depth, id, vec4(cloud_depth, t_max, 0.0, 0.0));
+			float4 c = cloud_march(cloud_data.camera_position.xyz, dir, t_max, cloud_ign(float2(id), cloud_data.cloud_frame), 1.0, cloud_depth);
+			imageStore(out_trace, id, float4(c.rgb * CLOUD_RADIANCE_SCALE, c.a));
+			imageStore(out_depth, id, float4(cloud_depth, t_max, 0.0, 0.0));
 		}
 	]],
 }
@@ -579,69 +579,69 @@ local reconstruct_pass = {
 		t.view_valid = true
 	end,
 	Shader = scene_distance_glsl("reconstruct_data") .. [[
-		vec4 sample_history(vec2 uv) {
-			vec2 size = reconstruct_data.view_size;
-			vec2 position = uv * size;
-			vec2 center = floor(position - 0.5) + 0.5;
-			vec2 f = position - center;
-			vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-			vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-			vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-			vec2 w3 = f * f * (-0.5 + 0.5 * f);
-			vec2 w12 = w1 + w2;
-			vec2 tc0 = (center - 1.0) / size;
-			vec2 tc3 = (center + 2.0) / size;
-			vec2 tc12 = (center + w2 / w12) / size;
-			vec4 result =
-				textureLod(TEXTURE(reconstruct_data.history_tex), vec2(tc12.x, tc0.y), 0.0) * (w12.x * w0.y) +
-				textureLod(TEXTURE(reconstruct_data.history_tex), vec2(tc0.x, tc12.y), 0.0) * (w0.x * w12.y) +
+		float4 sample_history(float2 uv) {
+			float2 size = reconstruct_data.view_size;
+			float2 position = uv * size;
+			float2 center = floor(position - 0.5) + 0.5;
+			float2 f = position - center;
+			float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+			float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+			float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+			float2 w3 = f * f * (-0.5 + 0.5 * f);
+			float2 w12 = w1 + w2;
+			float2 tc0 = (center - 1.0) / size;
+			float2 tc3 = (center + 2.0) / size;
+			float2 tc12 = (center + w2 / w12) / size;
+			float4 result =
+				textureLod(TEXTURE(reconstruct_data.history_tex), float2(tc12.x, tc0.y), 0.0) * (w12.x * w0.y) +
+				textureLod(TEXTURE(reconstruct_data.history_tex), float2(tc0.x, tc12.y), 0.0) * (w0.x * w12.y) +
 				textureLod(TEXTURE(reconstruct_data.history_tex), tc12, 0.0) * (w12.x * w12.y) +
-				textureLod(TEXTURE(reconstruct_data.history_tex), vec2(tc3.x, tc12.y), 0.0) * (w3.x * w12.y) +
-				textureLod(TEXTURE(reconstruct_data.history_tex), vec2(tc12.x, tc3.y), 0.0) * (w12.x * w3.y);
-			return max(result / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), vec4(0.0));
+				textureLod(TEXTURE(reconstruct_data.history_tex), float2(tc3.x, tc12.y), 0.0) * (w3.x * w12.y) +
+				textureLod(TEXTURE(reconstruct_data.history_tex), float2(tc12.x, tc3.y), 0.0) * (w12.x * w3.y);
+			return max(result / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), float4(0.0));
 		}
 
 		void main() {
-			ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-			ivec2 size = ivec2(reconstruct_data.view_size);
+			int2 pixel = int2(gl_GlobalInvocationID.xy);
+			int2 size = int2(reconstruct_data.view_size);
 
-			if (any(greaterThanEqual(pixel, size))) return;
+			if (any((pixel >= size))) return;
 
-			ivec2 trace_size = textureSize(TEXTURE(reconstruct_data.trace_tex), 0);
-			ivec2 trace_id = min(pixel / 2, trace_size - 1);
+			int2 trace_size = textureSize(TEXTURE(reconstruct_data.trace_tex), 0);
+			int2 trace_id = min(pixel / 2, trace_size - 1);
 			bool traced = all(equal(pixel & 1, reconstruct_data.trace_offset));
 			float scene = cloud_scene_distance(pixel);
-			vec4 low = vec4(1e30);
-			vec4 high = vec4(-1e30);
-			vec4 sum = vec4(0.0);
+			float4 low = float4(1e30);
+			float4 high = float4(-1e30);
+			float4 sum = float4(0.0);
 			float depth_sum = 0.0;
 			float weight_sum = 0.0;
-			vec4 nearest = vec4(0.0, 0.0, 0.0, 1.0);
-			vec2 nearest_depth = vec2(scene, 1e30);
+			float4 nearest = float4(0.0, 0.0, 0.0, 1.0);
+			float2 nearest_depth = float2(scene, 1e30);
 
 			for (int i = 0; i < 9; i++) {
-				ivec2 id = clamp(trace_id + ivec2(i % 3, i / 3) - 1, ivec2(0), trace_size - 1);
-				vec4 v = texelFetch(TEXTURE(reconstruct_data.trace_tex), id, 0);
-				vec2 d = texelFetch(TEXTURE(reconstruct_data.trace_depth_tex), id, 0).rg;
+				int2 id = clamp(trace_id + int2(i % 3, i / 3) - 1, int2(0), trace_size - 1);
+				float4 v = texelFetch(TEXTURE(reconstruct_data.trace_tex), id, 0);
+				float2 d = texelFetch(TEXTURE(reconstruct_data.trace_depth_tex), id, 0).rg;
 				float mismatch = abs(d.y - scene) / max(d.y, scene);
 
 				if (mismatch < nearest_depth.y) {
 					nearest = v;
-					nearest_depth = vec2(d.x, mismatch);
+					nearest_depth = float2(d.x, mismatch);
 				}
 
 				if (!cloud_same_scene(d.y, scene)) continue;
 
 				low = min(low, v);
 				high = max(high, v);
-				vec2 offset = abs(vec2(min(id * 2 + reconstruct_data.trace_offset, size - 1) - pixel));
+				float2 offset = abs(float2(min(id * 2 + reconstruct_data.trace_offset, size - 1) - pixel));
 				float w = max(1.0 - offset.x * 0.5, 0.001) * max(1.0 - offset.y * 0.5, 0.001);
 				sum += v * w;
 				depth_sum += d.x * w;
 				weight_sum += w;
 			}
 
-			vec4 current = nearest;
+			float4 current = nearest;
 			float current_depth = nearest_depth.x;
 
 			if (traced) {
@@ -657,24 +657,24 @@ local reconstruct_pass = {
 				high = current;
 			}
 
-			vec4 result = current;
+			float4 result = current;
 			float result_depth = current_depth;
 
 			if (reconstruct_data.history_valid != 0) {
-				vec2 uv = (vec2(pixel) + 0.5) / reconstruct_data.view_size;
-				vec3 world = reconstruct_data.camera_position.xyz + normalize(mat3(reconstruct_data.inv_view) * get_view_dir(uv)) * current_depth;
-				vec4 clip = reconstruct_data.prev_projection * reconstruct_data.prev_view * vec4(world, 1.0);
-				vec2 previous = clip.xy / clip.w * 0.5 + 0.5;
+				float2 uv = (float2(pixel) + 0.5) / reconstruct_data.view_size;
+				float3 world = reconstruct_data.camera_position.xyz + normalize(mat3(reconstruct_data.inv_view) * get_view_dir(uv)) * current_depth;
+				float4 clip = reconstruct_data.prev_projection * reconstruct_data.prev_view * float4(world, 1.0);
+				float2 previous = clip.xy / clip.w * 0.5 + 0.5;
 
-				if (clip.w > 0.0 && all(greaterThanEqual(previous, vec2(0.0))) && all(lessThanEqual(previous, vec2(1.0)))) {
-					vec4 history_scene = textureGather(TEXTURE(reconstruct_data.history_depth_tex), previous, 1);
+				if (clip.w > 0.0 && all((previous >= float2(0.0))) && all((previous <= float2(1.0)))) {
+					float4 history_scene = textureGather(TEXTURE(reconstruct_data.history_depth_tex), previous, 1);
 
 					if (cloud_same_scene(history_scene.x, scene) && cloud_same_scene(history_scene.y, scene) && cloud_same_scene(history_scene.z, scene) && cloud_same_scene(history_scene.w, scene)) {
-						vec4 history = sample_history(previous);
+						float4 history = sample_history(previous);
 						float history_depth = textureLod(TEXTURE(reconstruct_data.history_depth_tex), previous, 0.0).r;
 
 						if (traced) {
-							result = mix(clamp(history, low, high), current, reconstruct_data.trace_blend);
+							result = lerp(clamp(history, low, high), current, reconstruct_data.trace_blend);
 						} else {
 							result = clamp(history, low - 0.05 * (high - low), high + 0.05 * (high - low));
 							result_depth = history_depth;
@@ -684,7 +684,7 @@ local reconstruct_pass = {
 			}
 
 			imageStore(out_view, pixel, result);
-			imageStore(out_depth, pixel, vec4(result_depth, scene, 0.0, 0.0));
+			imageStore(out_depth, pixel, float4(result_depth, scene, 0.0, 0.0));
 		}
 	]],
 }

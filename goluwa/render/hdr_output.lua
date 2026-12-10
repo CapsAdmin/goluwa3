@@ -77,10 +77,10 @@ do
 				CustomDeclarations = glsl_common.GetPQGLSL(),
 				Shader = [[
 					void main() {
-						vec3 encoded = texelFetch(TEXTURE(hdr_output_data.source_tex), ivec2(gl_FragCoord.xy), 0).rgb;
-						vec3 low = encoded / 12.92;
-						vec3 high = pow(max((encoded + 0.055) / 1.055, vec3(0.0)), vec3(2.4));
-						vec3 nits = mix(low, high, step(0.04045, encoded)) * hdr_output_data.white_nits;
+						float3 encoded = texelFetch(TEXTURE(hdr_output_data.source_tex), int2(gl_FragCoord.xy), 0).rgb;
+						float3 low = encoded / 12.92;
+						float3 high = pow(max((encoded + 0.055) / 1.055, float3(0.0)), float3(2.4));
+						float3 nits = lerp(low, high, step(0.04045, encoded)) * hdr_output_data.white_nits;
 
 						if (hdr_output_data.pq != 0) {
 							const mat3 bt709_to_bt2020 = mat3(
@@ -88,9 +88,9 @@ do
 								0.3293, 0.9195, 0.0880,
 								0.0433, 0.0114, 0.8956
 							);
-							set_color(vec4(pq_encode(bt709_to_bt2020 * nits), 1.0));
+							set_color(float4(pq_encode(bt709_to_bt2020 * nits), 1.0));
 						} else {
-							set_color(vec4(nits / hdr_output_data.nits_per_unit, 1.0));
+							set_color(float4(nits / hdr_output_data.nits_per_unit, 1.0));
 						}
 					}
 				]],

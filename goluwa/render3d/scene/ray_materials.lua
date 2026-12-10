@@ -83,14 +83,14 @@ end
 local OPTICAL_VOLUME_STRUCT_GLSL = [[
 		struct optical_volume {
 			mat4 to_local;
-			vec3 shape;
+			float3 shape;
 			float kind;
-			vec3 absorption;
+			float3 absorption;
 			float ior;
-			vec3 scattering;
+			float3 scattering;
 			float g;
-			vec3 extinction;
-			vec3 molecular;
+			float3 extinction;
+			float3 molecular;
 			float wave;
 			float surface_y;
 			float falloff;
@@ -105,9 +105,9 @@ local OPTICAL_VOLUME_STRUCT_GLSL = [[
 			float closed;
 			float wave_length;
 			float wind_direction;
-			vec2 flow;
-			vec3 bounds_min;
-			vec3 bounds_max;
+			float2 flow;
+			float3 bounds_min;
+			float3 bounds_max;
 			float density_tex;
 			float density_row;
 		};
@@ -117,8 +117,8 @@ function ray_materials.GetOpticalDeclarationsGLSL(binding)
 	return OPTICAL_VOLUME_STRUCT_GLSL .. [[
 
 		struct OpticalVolumes {
-			ivec3 m_optical_counts;
-			ivec4 m_optical_ranges;
+			int3 m_optical_counts;
+			int4 m_optical_ranges;
 			int m_optical_layer;
 			optical_volume m_optical_volumes[]] .. ray_materials.OPTICAL_VOLUME_SLOTS .. [[];
 		};
@@ -134,7 +134,7 @@ end
 function ray_materials.GetOpticalTintGLSL()
 	return planet.GLSL .. medium_common.GetGLSL() .. [[
 
-		vec3 optical_layer_depth(optical_volume volume, vec3 origin, vec3 dir, float distance) {
+		float3 optical_layer_depth(optical_volume volume, float3 origin, float3 dir, float distance) {
 			float top = volume.shape.y;
 			float start = volume.surface_y;
 			float scale_height = volume.falloff;
@@ -142,14 +142,14 @@ function ray_materials.GetOpticalTintGLSL()
 			float to = distance;
 
 			if (abs(dir.y) < 1e-5) {
-				if (origin.y >= top) return vec3(0.0);
+				if (origin.y >= top) return float3(0.0);
 			} else {
 				float top_distance = (top - origin.y) / dir.y;
 
 				if (dir.y > 0.0) to = min(to, top_distance); else from = max(from, top_distance);
 			}
 
-			if (to <= from) return vec3(0.0);
+			if (to <= from) return float3(0.0);
 
 			float below = 0.0;
 			float above = 0.0;
@@ -164,50 +164,50 @@ function ray_materials.GetOpticalTintGLSL()
 				above = scale_height / dir.y * (exp(-(origin.y + dir.y * above_from - start) / scale_height) - exp(-(origin.y + dir.y * above_to - start) / scale_height));
 			}
 
-			return volume.extinction * (below + above) + vec3(volume.softness * (to - from));
+			return volume.extinction * (below + above) + float3(volume.softness * (to - from));
 		}
 
 		// a fog record's world box: a segment that misses it is not tinted, found without reading the record or its transform
-		bool optical_fog_missed(int index, vec3 origin, vec3 dir, float distance) {
+		bool optical_fog_missed(int index, float3 origin, float3 dir, float distance) {
 			if (!(optical_volumes[index].kind > 0.5 && optical_volumes[index].kind < 1.5)) return false;
 
-			vec3 inv = 1.0 / mix(dir, vec3(1e-7), lessThan(abs(dir), vec3(1e-7)));
-			vec3 ta = (optical_volumes[index].bounds_min - origin) * inv;
-			vec3 tb = (optical_volumes[index].bounds_max - origin) * inv;
-			vec3 near = min(ta, tb);
-			vec3 far = max(ta, tb);
+			float3 inv = 1.0 / select((abs(dir) < float3(1e-7)), float3(1e-7), dir);
+			float3 ta = (optical_volumes[index].bounds_min - origin) * inv;
+			float3 tb = (optical_volumes[index].bounds_max - origin) * inv;
+			float3 near = min(ta, tb);
+			float3 far = max(ta, tb);
 			float entry = max(max(near.x, near.y), near.z);
 			return min(min(far.x, far.y), far.z) <= max(entry, 0.0) || entry >= distance;
 		}
 
 		// a fluid volume's mean density over the part of a ray inside it, from its slices in the density atlas, a few midpoints
-		float optical_fluid_density(optical_volume volume, vec3 origin, vec3 dir, float start, float finish) {
+		float optical_fluid_density(optical_volume volume, float3 origin, float3 dir, float start, float finish) {
 			const float RES = ]] .. fluid_volumes.DENSITY_RES .. [[.0;
 			static const int STEPS = 4;
-			vec2 atlas_size = vec2(RES * RES, RES * ]] .. fluid_volumes.MAX_VOLUMES .. [[.0);
+			float2 atlas_size = float2(RES * RES, RES * ]] .. fluid_volumes.MAX_VOLUMES .. [[.0);
 			float sum = 0.0;
 
 			for (int i = 0; i < STEPS; i++) {
-				vec3 local = (volume.to_local * vec4(origin + dir * mix(start, finish, (float(i) + 0.5) / float(STEPS)), 1.0)).xyz;
-				vec3 cell = clamp((local / volume.shape * 0.5 + 0.5) * RES, vec3(0.5), vec3(RES - 0.5));
+				float3 local = (volume.to_local * float4(origin + dir * lerp(start, finish, (float(i) + 0.5) / float(STEPS)), 1.0)).xyz;
+				float3 cell = clamp((local / volume.shape * 0.5 + 0.5) * RES, float3(0.5), float3(RES - 0.5));
 				float z0 = floor(cell.z - 0.5);
 				float z1 = min(z0 + 1.0, RES - 1.0);
-				vec2 inside = vec2(cell.x, volume.density_row * RES + cell.y);
-				float a = textureLod(TEXTURE(int(volume.density_tex)), (vec2(max(z0, 0.0) * RES, 0.0) + inside) / atlas_size, 0.0).r;
-				float b = textureLod(TEXTURE(int(volume.density_tex)), (vec2(z1 * RES, 0.0) + inside) / atlas_size, 0.0).r;
-				sum += mix(a, b, clamp(cell.z - 0.5 - z0, 0.0, 1.0));
+				float2 inside = float2(cell.x, volume.density_row * RES + cell.y);
+				float a = textureLod(TEXTURE(int(volume.density_tex)), (float2(max(z0, 0.0) * RES, 0.0) + inside) / atlas_size, 0.0).r;
+				float b = textureLod(TEXTURE(int(volume.density_tex)), (float2(z1 * RES, 0.0) + inside) / atlas_size, 0.0).r;
+				sum += lerp(a, b, clamp(cell.z - 0.5 - z0, 0.0, 1.0));
 			}
 
 			return sum / float(STEPS);
 		}
 
-		vec3 optical_volume_tint(int index, vec3 origin, vec3 dir, float distance, bool light_ray, bool with_layer, bool caustic) {
-			if (optical_fog_missed(index, origin, dir, distance)) return vec3(1.0);
+		float3 optical_volume_tint(int index, float3 origin, float3 dir, float distance, bool light_ray, bool with_layer, bool caustic) {
+			if (optical_fog_missed(index, origin, dir, distance)) return float3(1.0);
 
 			optical_volume volume = optical_volumes[index];
 
 			if (volume.kind > 2.5) {
-				if (!with_layer) return vec3(1.0);
+				if (!with_layer) return float3(1.0);
 
 				return exp(-optical_layer_depth(volume, origin, dir, distance));
 			}
@@ -216,22 +216,22 @@ function ray_materials.GetOpticalTintGLSL()
 				float fog_entry;
 				float fog_exit;
 
-				if (!medium_box_intersect(volume.to_local, -volume.shape, volume.shape, origin, dir, fog_entry, fog_exit)) return vec3(1.0);
+				if (!medium_box_intersect(volume.to_local, -volume.shape, volume.shape, origin, dir, fog_entry, fog_exit)) return float3(1.0);
 
 				float start = clamp(fog_entry, 0.0, distance);
 				float finish = min(fog_exit, distance);
 
-				if (finish <= start) return vec3(1.0);
+				if (finish <= start) return float3(1.0);
 
 				if (volume.density_tex >= 0.0) return optical_transmittance(volume.extinction * optical_fluid_density(volume, origin, dir, start, finish), finish - start);
 
 				float density = 1.0;
-				vec3 mid = (volume.to_local * vec4(origin + dir * (0.5 * (start + finish)), 1.0)).xyz;
+				float3 mid = (volume.to_local * float4(origin + dir * (0.5 * (start + finish)), 1.0)).xyz;
 
 				if (volume.falloff > 0.0) density = exp(-(mid.y + volume.shape.y) / volume.falloff);
 
 				if (volume.core_falloff > 0.0) {
-					vec3 edge = abs(mid) / volume.shape;
+					float3 edge = abs(mid) / volume.shape;
 					density *= pow(clamp(1.0 - (volume.core_sphere > 0.5 ? length(edge) : max(edge.x, max(edge.y, edge.z))), 0.0, 1.0), volume.core_falloff);
 				}
 
@@ -239,11 +239,11 @@ function ray_materials.GetOpticalTintGLSL()
 			}
 
 			if (volume.kind > 1.5) {
-				vec3 sea = vec3(0.0);
+				float3 sea = float3(0.0);
 
 				for (int w = 0; w < 3; w++) {
 					float level = volume.surface_y + (float(w) - 1.0) * volume.wave;
-					vec2 hit = planet_sphere_intersect(origin, dir, level);
+					float2 hit = planet_sphere_intersect(origin, dir, level);
 					float path = max(min(hit.y, distance) - max(hit.x, 0.0), 0.0);
 
 					if (light_ray && hit.x <= 0.0 && hit.y > 0.0 && hit.y < distance) {
@@ -258,17 +258,17 @@ function ray_materials.GetOpticalTintGLSL()
 				return sea;
 			}
 
-			vec3 local_origin = (volume.to_local * vec4(origin, 1.0)).xyz;
-			vec3 local_dir = (volume.to_local * vec4(dir, 0.0)).xyz;
+			float3 local_origin = (volume.to_local * float4(origin, 1.0)).xyz;
+			float3 local_dir = (volume.to_local * float4(dir, 0.0)).xyz;
 			// the caustic photons carry light that crosses a water volume's top, either way
 			if (caustic && volume.kind < 0.5 && abs(local_dir.y) > 1e-6) {
 				float top_t = -local_origin.y / local_dir.y;
-				vec3 crossing = local_origin + local_dir * top_t;
+				float3 crossing = local_origin + local_dir * top_t;
 
-				if (top_t > 0.0 && top_t < distance && abs(crossing.x) <= volume.shape.x && abs(crossing.z) <= volume.shape.z) return vec3(0.0);
+				if (top_t > 0.0 && top_t < distance && abs(crossing.x) <= volume.shape.x && abs(crossing.z) <= volume.shape.z) return float3(0.0);
 			}
 
-			vec3 averaged = vec3(0.0);
+			float3 averaged = float3(0.0);
 
 			for (int w = 0; w < 3; w++) {
 				float top = (float(w) - 1.0) * volume.wave;
@@ -295,8 +295,8 @@ function ray_materials.GetOpticalTintGLSL()
 			return averaged;
 		}
 
-		vec3 optical_range_tint(int first, int count, vec3 origin, vec3 dir, float distance, bool light_ray, bool with_layer, bool caustic) {
-			vec3 transmitted = vec3(1.0);
+		float3 optical_range_tint(int first, int count, float3 origin, float3 dir, float distance, bool light_ray, bool with_layer, bool caustic) {
+			float3 transmitted = float3(1.0);
 
 			for (int k = 0; k < count; k++) {
 				transmitted *= optical_volume_tint(first + k, origin, dir, distance, light_ray, with_layer, caustic);
@@ -305,8 +305,8 @@ function ray_materials.GetOpticalTintGLSL()
 			return transmitted;
 		}
 
-		vec3 optical_inscatter(vec3 origin, vec3 dir, float distance, vec3 ambient, vec3 ambient_visibility, vec3 sun_radiance, vec3 sun_dir, vec3 sun_visibility, bool with_layer) {
-			vec3 scattered = vec3(0.0);
+		float3 optical_inscatter(float3 origin, float3 dir, float distance, float3 ambient, float3 ambient_visibility, float3 sun_radiance, float3 sun_dir, float3 sun_visibility, bool with_layer) {
+			float3 scattered = float3(0.0);
 
 			for (int i = 0; i < optical_counts.z; i++) {
 				if (optical_fog_missed(i, origin, dir, distance)) continue;
@@ -316,15 +316,15 @@ function ray_materials.GetOpticalTintGLSL()
 
 				if (!(is_fog || (volume.kind > 2.5 && with_layer))) continue;
 
-				vec3 albedo = volume.scattering / max(volume.extinction, vec3(1e-9));
+				float3 albedo = volume.scattering / max(volume.extinction, float3(1e-9));
 				float mu = dot(dir, sun_dir);
-				vec3 previous = vec3(1.0);
+				float3 previous = float3(1.0);
 
 				for (int k = 0; k < 3; k++) {
-					vec3 transmittance_end = optical_volume_tint(i, origin, dir, distance * float(k + 1) / 3.0, false, true, false);
-					vec3 middle = origin + dir * (distance * (float(k) + 0.5) / 3.0);
-					vec3 sun_transmittance = optical_volume_tint(i, middle, sun_dir, 1.0e5, false, true, false);
-					vec3 sun_phase = medium_multiple_scattering(-log(max(sun_transmittance, vec3(1e-6))), mu, volume.g, 0.0, 0.0, 1.0 - dot(sun_transmittance, vec3(1.0 / 3.0)));
+					float3 transmittance_end = optical_volume_tint(i, origin, dir, distance * float(k + 1) / 3.0, false, true, false);
+					float3 middle = origin + dir * (distance * (float(k) + 0.5) / 3.0);
+					float3 sun_transmittance = optical_volume_tint(i, middle, sun_dir, 1.0e5, false, true, false);
+					float3 sun_phase = medium_multiple_scattering(-log(max(sun_transmittance, float3(1e-6))), mu, volume.g, 0.0, 0.0, 1.0 - dot(sun_transmittance, float3(1.0 / 3.0)));
 					scattered += (ambient * ambient_visibility[k] + sun_radiance * sun_visibility[k] * volume.sun_scattering * sun_phase) * albedo * (previous - transmittance_end);
 					previous = transmittance_end;
 				}
@@ -339,18 +339,18 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 	return [[
 
 		struct ray_material {
-			vec3 albedo;
+			float3 albedo;
 			int albedo_tex;
 			int double_sided;
 			int terrain_tex;
-			ivec4 terrain_layer_tex;
-			vec3 terrain_bounds;
-			vec4 terrain_detail;
-			vec4 terrain_additive_detail;
+			int4 terrain_layer_tex;
+			float3 terrain_bounds;
+			float4 terrain_detail;
+			float4 terrain_additive_detail;
 			int terrain_tex2;
-			ivec4 terrain_layer_tex2;
-			vec4 terrain_detail2;
-			vec4 terrain_additive_detail2;
+			int4 terrain_layer_tex2;
+			float4 terrain_detail2;
+			float4 terrain_additive_detail2;
 			uint decals_low;
 			uint decals_high;
 			int decal_receiver;
@@ -372,9 +372,9 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 			float roughness_max;
 			int roughness_tex;
 			int roughness_channel;
-			vec3 emissive;
+			float3 emissive;
 			int emissive_alpha;
-			vec3 emissive_scale;
+			float3 emissive_scale;
 			int emissive_tex;
 			int emissive_color;
 			float emissive_albedo;
@@ -382,9 +382,9 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 			int sky_tex;
 			float sky_window;
 			int emissive_light;
-			vec3 medium_extinction;
-			vec3 medium_scattering;
-			vec3 medium_porous_scattering;
+			float3 medium_extinction;
+			float3 medium_scattering;
+			float3 medium_porous_scattering;
 			float medium_g;
 			float medium_porosity;
 			float medium_porosity_low;
@@ -401,16 +401,16 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 			int normal2_tex;
 			int normal_ssbump;
 			float normal_scale;
-			vec3 bump_transform_u;
-			vec3 bump_transform_v;
-			ivec4 terrain_layer_normal_tex;
-			ivec4 terrain_layer_normal_tex2;
-			vec4 terrain_scales;
-			vec4 terrain_scales2;
+			float3 bump_transform_u;
+			float3 bump_transform_v;
+			int4 terrain_layer_normal_tex;
+			int4 terrain_layer_normal_tex2;
+			float4 terrain_scales;
+			float4 terrain_scales2;
 			float terrain_triplanar_sharpness;
 			float transmission;
 			int transmission_tex;
-			vec3 transmission_color;
+			float3 transmission_color;
 			float transmission_scattering;
 			float specular;
 			float diffuse_roughness;
@@ -420,8 +420,8 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 		]] .. OPTICAL_VOLUME_STRUCT_GLSL .. [[
 
 		struct RadianceCacheMaterials {
-			ivec3 m_optical_counts;
-			ivec4 m_optical_ranges;
+			int3 m_optical_counts;
+			int4 m_optical_ranges;
 			int m_optical_layer;
 			optical_volume m_optical_volumes[]] .. ray_materials.OPTICAL_VOLUME_SLOTS .. [[];
 			ray_material m_ray_materials[];
@@ -444,13 +444,13 @@ function ray_materials.GetMaterialGLSL()
 	return medium_common.GetGLSL() .. glsl_common.GetEquirectGLSL() .. projected_decals.GetGLSL() .. [[
 
 		// a zero N skips the facing test of box decals
-		bool ray_material_decals(ray_material material, vec3 P, vec3 N, float lod, inout ProjectedDecalSurface s) {
+		bool ray_material_decals(ray_material material, float3 P, float3 N, float lod, inout ProjectedDecalSurface s) {
 			if (material.decal_receiver == 0) return false;
 
-			return apply_projected_decals(packUint2x32(uvec2(material.decals_low, material.decals_high)), P, vec3(0.0), vec3(0.0), N, material.decal_receiver, lod, s);
+			return apply_projected_decals(packUint2x32(uint2(material.decals_low, material.decals_high)), P, float3(0.0), float3(0.0), N, material.decal_receiver, lod, s);
 		}
 
-		vec3 ray_material_decal_albedo(ray_material material, vec3 P, vec3 N, vec3 albedo) {
+		float3 ray_material_decal_albedo(ray_material material, float3 P, float3 N, float3 albedo) {
 			ProjectedDecalSurface s;
 			s.albedo = albedo;
 			s.N = N;
@@ -460,22 +460,22 @@ function ray_materials.GetMaterialGLSL()
 			return s.albedo;
 		}
 
-		vec3 ray_material_albedo(ray_material material, vec3 P) {
+		float3 ray_material_albedo(ray_material material, float3 P) {
 			if (material.terrain_tex >= 0) {
-				vec2 uv = (P.xz - material.terrain_bounds.xy) * material.terrain_bounds.z;
-				vec4 weights = max(textureLod(TEXTURE(material.terrain_tex), uv, 0.0), vec4(0.0));
-				vec4 weights2 = material.terrain_tex2 >= 0 ? max(textureLod(TEXTURE(material.terrain_tex2), uv, 0.0), vec4(0.0)) : vec4(0.0);
-				float weight_sum = dot(weights, vec4(1.0)) + dot(weights2, vec4(1.0));
+				float2 uv = (P.xz - material.terrain_bounds.xy) * material.terrain_bounds.z;
+				float4 weights = max(textureLod(TEXTURE(material.terrain_tex), uv, 0.0), float4(0.0));
+				float4 weights2 = material.terrain_tex2 >= 0 ? max(textureLod(TEXTURE(material.terrain_tex2), uv, 0.0), float4(0.0)) : float4(0.0);
+				float weight_sum = dot(weights, float4(1.0)) + dot(weights2, float4(1.0));
 
 				if (weight_sum <= 0.0001) return material.albedo;
 
 				weights /= weight_sum;
 				weights2 /= weight_sum;
-				vec3 base = material.albedo_tex >= 0 ? textureLod(TEXTURE(material.albedo_tex), uv, 0.0).rgb : vec3(1.0);
-				vec3 albedo = vec3(0.0);
+				float3 base = material.albedo_tex >= 0 ? textureLod(TEXTURE(material.albedo_tex), uv, 0.0).rgb : float3(1.0);
+				float3 albedo = float3(0.0);
 
 				for (int i = 0; i < 8; i++) {
-					vec3 layer = base;
+					float3 layer = base;
 					bool second = i >= 4;
 					int slot = second ? i - 4 : i;
 					int layer_tex = second ? material.terrain_layer_tex2[slot] : material.terrain_layer_tex[slot];
@@ -484,14 +484,14 @@ function ray_materials.GetMaterialGLSL()
 					if (weight <= 0.0) continue;
 
 					if (layer_tex >= 0) {
-						vec3 average = texture_average(layer_tex).rgb;
+						float3 average = texture_average(layer_tex).rgb;
 						float detail = second ? material.terrain_detail2[slot] : material.terrain_detail[slot];
 						float additive = second ? material.terrain_additive_detail2[slot] : material.terrain_additive_detail[slot];
 
 						if (detail <= 0.0) {
 							layer = average * base;
 						} else if (additive > 0.0) {
-							layer = max(base + (average - 0.5) * detail, vec3(0.0)) * additive;
+							layer = max(base + (average - 0.5) * detail, float3(0.0)) * additive;
 						}
 					}
 
@@ -501,7 +501,7 @@ function ray_materials.GetMaterialGLSL()
 				return albedo * material.albedo;
 			}
 
-			vec3 albedo = material.albedo;
+			float3 albedo = material.albedo;
 
 			if (material.albedo_tex >= 0) {
 				albedo *= texture_average(material.albedo_tex).rgb;
@@ -510,24 +510,24 @@ function ray_materials.GetMaterialGLSL()
 			return albedo;
 		}
 
-vec3 ray_medium_albedo(ray_material material, vec3 albedo) {
+float3 ray_medium_albedo(ray_material material, float3 albedo) {
 	if (!ray_material_has_medium(material)) return albedo;
 
 	float brightness = pow(max(luminance(albedo), 0.0), 1.0 / 2.2);
 	float porosity = max(material.medium_porosity, smoothstep(material.medium_porosity_low, material.medium_porosity_high, brightness));
-	vec3 scattering = medium_scattering_at(material.medium_scattering, material.medium_porous_scattering, porosity);
-	return mix(medium_scatter_color(material.medium_extinction, scattering, material.medium_g, material.medium_thickness) * MEDIUM_BOUNCE_SHARE, albedo, porosity);
+	float3 scattering = medium_scattering_at(material.medium_scattering, material.medium_porous_scattering, porosity);
+	return lerp(medium_scatter_color(material.medium_extinction, scattering, material.medium_g, material.medium_thickness) * MEDIUM_BOUNCE_SHARE, albedo, porosity);
 }
 
-vec3 ray_material_emission(scene_triangle tri, vec3 albedo) {
+float3 ray_material_emission(scene_triangle tri, float3 albedo) {
 			ray_material material = ray_materials[tri.material];
-			vec3 emission = material.emissive * albedo * EMISSIVE_REFERENCE_LUMINANCE;
+			float3 emission = material.emissive * albedo * EMISSIVE_REFERENCE_LUMINANCE;
 
 			if (material.emissive_alpha != 0 && material.albedo_tex >= 0) {
 				emission *= texture_average(material.albedo_tex).a;
 			}
 
-			return min(emission, vec3(EMISSIVE_MAX_LUMINANCE));
+			return min(emission, float3(EMISSIVE_MAX_LUMINANCE));
 		}
 
 		#ifndef RAY_EMISSIVE_TEXELS
@@ -542,34 +542,34 @@ vec3 ray_material_emission(scene_triangle tri, vec3 albedo) {
 			return material.emissive_alpha != 0 && material.albedo_tex >= 0 ? material.albedo_tex : material.emissive_tex;
 		}
 
-		vec3 ray_material_texel_emission(ray_material material, vec3 albedo, vec4 texel) {
+		float3 ray_material_texel_emission(ray_material material, float3 albedo, float4 texel) {
 			bool alpha_mask = material.emissive_alpha != 0 && material.albedo_tex >= 0;
-			vec3 source;
+			float3 source;
 
 			if (alpha_mask) {
 				source = albedo * clamp((texel.a - material.emissive_floor) / (1.0 - material.emissive_floor), 0.0, 1.0);
 			} else {
-				source = material.emissive_color != 0 ? mix(texel.rgb, texel.rgb * albedo, material.emissive_albedo) : albedo * texel.r;
+				source = material.emissive_color != 0 ? lerp(texel.rgb, texel.rgb * albedo, material.emissive_albedo) : albedo * texel.r;
 			}
 
-			return min(material.emissive_scale * source * EMISSIVE_REFERENCE_LUMINANCE, vec3(EMISSIVE_MAX_LUMINANCE));
+			return min(material.emissive_scale * source * EMISSIVE_REFERENCE_LUMINANCE, float3(EMISSIVE_MAX_LUMINANCE));
 		}
 
 		// dir is the direction the emitter is seen in, a sky window shows the sky behind it along it
-		vec3 ray_material_sky_window(ray_material material, vec3 emission, vec3 dir) {
+		float3 ray_material_sky_window(ray_material material, float3 emission, float3 dir) {
 			if (material.sky_tex < 0) return emission;
 
 			float lod = material.roughness * float(textureQueryLevels(TEXTURE(material.sky_tex)) - 1);
-			vec4 sky = textureLod(TEXTURE(material.sky_tex), dir_to_equirect_uv(vec3(-dir.x, dir.y, dir.z)), lod);
-			return mix(emission, emission / EMISSIVE_REFERENCE_LUMINANCE * sky.rgb * sky.a, material.sky_window);
+			float4 sky = textureLod(TEXTURE(material.sky_tex), dir_to_equirect_uv(float3(-dir.x, dir.y, dir.z)), lod);
+			return lerp(emission, emission / EMISSIVE_REFERENCE_LUMINANCE * sky.rgb * sky.a, material.sky_window);
 		}
 
-		vec3 ray_hit_emission(scene_triangle tri, vec3 albedo, vec3 P, uint instance, uint primitive, vec3 dir) {
+		float3 ray_hit_emission(scene_triangle tri, float3 albedo, float3 P, uint instance, uint primitive, float3 dir) {
 			ray_material material = ray_materials[tri.material];
 
 			if (!ray_material_emission_textured(material)) return ray_material_sky_window(material, ray_material_emission(tri, albedo), dir);
 
-			vec3 p = P - tri.v0;
+			float3 p = P - tri.v0;
 			float d00 = dot(tri.e1, tri.e1);
 			float d01 = dot(tri.e1, tri.e2);
 			float d11 = dot(tri.e2, tri.e2);
@@ -579,7 +579,7 @@ vec3 ray_material_emission(scene_triangle tri, vec3 albedo) {
 			float v = (d11 * d20 - d01 * d21) * inv;
 			float w = (d00 * d21 - d01 * d20) * inv;
 			scene_uv uv = scene_hit_uv(instance, primitive);
-			ivec2 size = textureSize(TEXTURE(ray_material_emission_texture(material)), 0);
+			int2 size = textureSize(TEXTURE(ray_material_emission_texture(material)), 0);
 			return ray_material_sky_window(material, ray_material_texel_emission(material, albedo, textureLod(TEXTURE(ray_material_emission_texture(material)), uv.uv0 * (1.0 - v - w) + uv.uv1 * v + uv.uv2 * w, max(log2(float(max(size.x, size.y)) / RAY_EMISSIVE_TEXELS), 0.0))), dir);
 		}
 	]]
@@ -588,19 +588,19 @@ end
 function ray_materials.GetHitAlbedoGLSL()
 	if not hit_textures:Get() then
 		return [[
-			vec3 ray_hit_albedo(ray_material material, vec3 P, uint instance, uint primitive) {
-				return ray_medium_albedo(material, ray_material_decal_albedo(material, P, vec3(0.0), ray_material_albedo(material, P)));
+			float3 ray_hit_albedo(ray_material material, float3 P, uint instance, uint primitive) {
+				return ray_medium_albedo(material, ray_material_decal_albedo(material, P, float3(0.0), ray_material_albedo(material, P)));
 			}
 
-			float ray_hit_roughness(ray_material material, vec3 P, uint instance, uint primitive) {
+			float ray_hit_roughness(ray_material material, float3 P, uint instance, uint primitive) {
 				return material.roughness;
 			}
 
-			float ray_hit_transmission(ray_material material, vec3 P, uint instance, uint primitive) {
+			float ray_hit_transmission(ray_material material, float3 P, uint instance, uint primitive) {
 				return saturate(material.transmission);
 			}
 
-			float ray_hit_metallic(ray_material material, vec3 P, uint instance, uint primitive) {
+			float ray_hit_metallic(ray_material material, float3 P, uint instance, uint primitive) {
 				return saturate(material.metallic);
 			}
 		]]
@@ -610,9 +610,9 @@ function ray_materials.GetHitAlbedoGLSL()
 
 		#define RAY_HIT_ALBEDO_UV_TEXELS ]] .. string.format("%.1f", hit_texels:Get()) .. [[
 
-		vec2 ray_hit_coord(vec3 P, uint instance, uint primitive, out vec3 weights, out scene_uv uv) {
+		float2 ray_hit_coord(float3 P, uint instance, uint primitive, out float3 weights, out scene_uv uv) {
 			scene_triangle tri = scene_hit_tri(instance, primitive);
-			vec3 p = P - tri.v0;
+			float3 p = P - tri.v0;
 			float d00 = dot(tri.e1, tri.e1);
 			float d01 = dot(tri.e1, tri.e2);
 			float d11 = dot(tri.e2, tri.e2);
@@ -621,74 +621,74 @@ function ray_materials.GetHitAlbedoGLSL()
 			float inv = 1.0 / (d00 * d11 - d01 * d01);
 			float v = (d11 * d20 - d01 * d21) * inv;
 			float w = (d00 * d21 - d01 * d20) * inv;
-			weights = vec3(1.0 - v - w, v, w);
+			weights = float3(1.0 - v - w, v, w);
 			uv = scene_hit_uv(instance, primitive);
 			return uv.uv0 * weights.x + uv.uv1 * weights.y + uv.uv2 * weights.z;
 		}
 
-		float ray_hit_roughness(ray_material material, vec3 P, uint instance, uint primitive) {
+		float ray_hit_roughness(ray_material material, float3 P, uint instance, uint primitive) {
 			if (material.terrain_tex >= 0 || material.roughness_tex < 0) return material.roughness;
 
-			vec3 weights;
+			float3 weights;
 			scene_uv uv;
-			vec2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
-			ivec2 size = textureSize(TEXTURE(material.roughness_tex), 0);
+			float2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
+			int2 size = textureSize(TEXTURE(material.roughness_tex), 0);
 			float lod = max(log2(float(max(size.x, size.y)) / RAY_HIT_ALBEDO_UV_TEXELS), 0.0);
-			return material.roughness * mix(material.roughness_min, material.roughness_max, textureLod(TEXTURE(material.roughness_tex), coord, lod)[material.roughness_channel]);
+			return material.roughness * lerp(material.roughness_min, material.roughness_max, textureLod(TEXTURE(material.roughness_tex), coord, lod)[material.roughness_channel]);
 		}
 
-		float ray_hit_metallic(ray_material material, vec3 P, uint instance, uint primitive) {
+		float ray_hit_metallic(ray_material material, float3 P, uint instance, uint primitive) {
 			if (material.terrain_tex >= 0 || material.metallic_tex < 0) return saturate(material.metallic);
 
-			vec3 weights;
+			float3 weights;
 			scene_uv uv;
-			vec2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
-			ivec2 size = textureSize(TEXTURE(material.metallic_tex), 0);
+			float2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
+			int2 size = textureSize(TEXTURE(material.metallic_tex), 0);
 			float lod = max(log2(float(max(size.x, size.y)) / RAY_HIT_ALBEDO_UV_TEXELS), 0.0);
 			return saturate(material.metallic * textureLod(TEXTURE(material.metallic_tex), coord, lod)[material.metallic_channel]);
 		}
 
-		float ray_hit_transmission(ray_material material, vec3 P, uint instance, uint primitive) {
+		float ray_hit_transmission(ray_material material, float3 P, uint instance, uint primitive) {
 			if (material.transmission <= 0.0 || material.transmission_tex < 0) return saturate(material.transmission);
 
-			vec3 weights;
+			float3 weights;
 			scene_uv uv;
-			vec2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
-			ivec2 size = textureSize(TEXTURE(material.transmission_tex), 0);
+			float2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
+			int2 size = textureSize(TEXTURE(material.transmission_tex), 0);
 			float lod = max(log2(float(max(size.x, size.y)) / RAY_HIT_ALBEDO_UV_TEXELS), 0.0);
 			return saturate(material.transmission * luminance(textureLod(TEXTURE(material.transmission_tex), coord, lod).rgb));
 		}
 
-		vec3 ray_hit_albedo_plain(ray_material material, vec3 P, uint instance, uint primitive) {
+		float3 ray_hit_albedo_plain(ray_material material, float3 P, uint instance, uint primitive) {
 			if (material.terrain_tex >= 0 || material.albedo_tex < 0) return ray_material_albedo(material, P);
 
-			vec3 weights;
+			float3 weights;
 			scene_uv uv;
-			vec2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
-			ivec2 size = textureSize(TEXTURE(material.albedo_tex), 0);
+			float2 coord = ray_hit_coord(P, instance, primitive, weights, uv);
+			int2 size = textureSize(TEXTURE(material.albedo_tex), 0);
 			float lod = max(log2(float(max(size.x, size.y)) / RAY_HIT_ALBEDO_UV_TEXELS), 0.0);
-			vec3 rgb = textureLod(TEXTURE(material.albedo_tex), coord, lod).rgb;
+			float3 rgb = textureLod(TEXTURE(material.albedo_tex), coord, lod).rgb;
 
 			if (material.albedo2_tex >= 0) {
 				float blend = dot(uv.blend, weights);
 
 				if (material.blend_tex >= 0) {
-					vec2 modulate = textureLod(TEXTURE(material.blend_tex), coord, lod).rg;
+					float2 modulate = textureLod(TEXTURE(material.blend_tex), coord, lod).rg;
 					blend = smoothstep(clamp(modulate.g - modulate.r, 0.0, 1.0), clamp(modulate.g + modulate.r, 0.0, 1.0), blend);
 				}
 
 				if (blend != 0.0) {
-					ivec2 size2 = textureSize(TEXTURE(material.albedo2_tex), 0);
+					int2 size2 = textureSize(TEXTURE(material.albedo2_tex), 0);
 					float lod2 = max(log2(float(max(size2.x, size2.y)) / RAY_HIT_ALBEDO_UV_TEXELS), 0.0);
-					rgb = mix(rgb, textureLod(TEXTURE(material.albedo2_tex), coord, lod2).rgb, blend);
+					rgb = lerp(rgb, textureLod(TEXTURE(material.albedo2_tex), coord, lod2).rgb, blend);
 				}
 			}
 
 			return material.albedo * rgb;
 		}
 
-		vec3 ray_hit_albedo(ray_material material, vec3 P, uint instance, uint primitive) {
-			return ray_medium_albedo(material, ray_material_decal_albedo(material, P, vec3(0.0), ray_hit_albedo_plain(material, P, instance, primitive)));
+		float3 ray_hit_albedo(ray_material material, float3 P, uint instance, uint primitive) {
+			return ray_medium_albedo(material, ray_material_decal_albedo(material, P, float3(0.0), ray_hit_albedo_plain(material, P, instance, primitive)));
 		}
 	]]
 end
@@ -696,7 +696,7 @@ end
 function ray_materials.GetAlphaTestGLSL()
 	return [[
 
-		bool ray_alpha_passes(uint instance, uint primitive, vec2 barycentrics) {
+		bool ray_alpha_passes(uint instance, uint primitive, float2 barycentrics) {
 			ray_material material = ray_materials[scene_instance_material(instance)];
 
 			if (material.alpha_test == 0) return true;
@@ -705,7 +705,7 @@ function ray_materials.GetAlphaTestGLSL()
 
 			if (material.alpha_test == 2) {
 				scene_uv uv = scene_hit_uv(instance, primitive);
-				vec2 coord = uv.uv0 * (1.0 - barycentrics.x - barycentrics.y) + uv.uv1 * barycentrics.x + uv.uv2 * barycentrics.y;
+				float2 coord = uv.uv0 * (1.0 - barycentrics.x - barycentrics.y) + uv.uv1 * barycentrics.x + uv.uv2 * barycentrics.y;
 				alpha *= textureLod(TEXTURE(material.albedo_tex), coord, 0.0).a;
 			}
 
@@ -716,9 +716,9 @@ end
 
 function ray_materials.GetShadowRayGLSL()
 	return [[
-		bool ray_alpha_passes(uint instance, uint primitive, vec2 barycentrics);
+		bool ray_alpha_passes(uint instance, uint primitive, float2 barycentrics);
 
-		bool ray_shadow_visible(vec3 origin, vec3 dir, float dist, uint skip_mask, bool leave_body) {
+		bool ray_shadow_visible(float3 origin, float3 dir, float dist, uint skip_mask, bool leave_body) {
 			float start = 0.0;
 
 			for (int attempt = 0; attempt < 8; attempt++) {

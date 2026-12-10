@@ -16,11 +16,11 @@ return {
 			Color = Color(0.55, 0.5, 0.45, 1),
 			Roughness = 0.85,
 			HeightTexture = Material.ResolveTexture([[
-				vec2 cell = uv * 3.0;
-				vec2 c = fract(cell) - 0.5;
+				float2 cell = uv * 3.0;
+				float2 c = frac(cell) - 0.5;
 				float stone = 1.0 - smoothstep(0.3, 0.48, max(abs(c.x), abs(c.y)));
 				float bumps = sin(uv.x * 41.0) * sin(uv.y * 37.0);
-				return vec4(stone * (0.8 + 0.2 * bumps));
+				return float4(stone * (0.8 + 0.2 * bumps));
 			]]),
 			HeightScale = 0.03,
 			HeightTessellate = true,
@@ -29,8 +29,8 @@ return {
 			Color = Color(0.75, 0.72, 0.68, 1),
 			Roughness = 0.6,
 			HeightTexture = Material.ResolveTexture([[
-				float ridge = abs(fract(uv.x * 9.0) - 0.5) * 2.0;
-				return vec4(smoothstep(0.2, 0.8, ridge));
+				float ridge = abs(frac(uv.x * 9.0) - 0.5) * 2.0;
+				return float4(smoothstep(0.2, 0.8, ridge));
 			]]),
 			HeightScale = 0.05,
 			HeightTessellate = true,

@@ -137,19 +137,19 @@ end
 
 local BAKE_FRAGMENT = [[
 
-			vec3 blurred_albedo(vec2 uv, float radius) {
-				vec3 sum = vec3(0.0);
+			float3 blurred_albedo(float2 uv, float radius) {
+				float3 sum = float3(0.0);
 
 				for (int i = 0; i < 12; i++) {
 					float angle = float(i) * 2.399963;
 					float distance = sqrt((float(i) + 0.5) / 12.0) * radius;
-					sum += get_albedo_world(uv + vec2(cos(angle), sin(angle)) * distance, vec3(0.0));
+					sum += get_albedo_world(uv + float2(cos(angle), sin(angle)) * distance, float3(0.0));
 				}
 
 				return sum / 12.0;
 			}
 
-			vec3 estimate_albedo(vec3 albedo, vec2 uv) {
+			float3 estimate_albedo(float3 albedo, float2 uv) {
 				if (bake_data.estimate_albedo == 0) return albedo;
 
 				float lum = max(luminance(albedo), 0.001);
@@ -158,10 +158,10 @@ local BAKE_FRAGMENT = [[
 					float mid_lum = max(luminance(blurred_albedo(uv, 0.06)), 0.001);
 					float coarse_lum = max(luminance(blurred_albedo(uv, 0.3)), 0.001);
 					float global_lum = 0.25 * (
-						luminance(blurred_albedo(uv + vec2(0.25, 0.25), 0.3)) +
-						luminance(blurred_albedo(uv + vec2(0.75, 0.25), 0.3)) +
-						luminance(blurred_albedo(uv + vec2(0.25, 0.75), 0.3)) +
-						luminance(blurred_albedo(uv + vec2(0.75, 0.75), 0.3))
+						luminance(blurred_albedo(uv + float2(0.25, 0.25), 0.3)) +
+						luminance(blurred_albedo(uv + float2(0.75, 0.25), 0.3)) +
+						luminance(blurred_albedo(uv + float2(0.25, 0.75), 0.3)) +
+						luminance(blurred_albedo(uv + float2(0.75, 0.75), 0.3))
 					);
 					albedo *= clamp(pow(global_lum / coarse_lum, bake_data.estimate_flatten), 0.6, 1.6);
 					albedo *= clamp(pow(lum / mid_lum, -bake_data.estimate_local_contrast), 0.7, 1.4);
@@ -171,64 +171,64 @@ local BAKE_FRAGMENT = [[
 				float saturation = high > 0.001 ? (high - min(albedo.r, min(albedo.g, albedo.b))) / high : 0.0;
 
 				if (saturation > 0.001) {
-					albedo = vec3(high) - (vec3(high) - albedo) * (pow(saturation, bake_data.estimate_saturation) / saturation);
+					albedo = float3(high) - (float3(high) - albedo) * (pow(saturation, bake_data.estimate_saturation) / saturation);
 				}
 
-				vec3 smooth_albedo = blurred_albedo(uv, bake_data.estimate_texel * 4.0);
+				float3 smooth_albedo = blurred_albedo(uv, bake_data.estimate_texel * 4.0);
 				float local_lum = luminance(smooth_albedo);
 				float darkness = 1.0 - smoothstep(0.003, 0.02, local_lum);
-				albedo = mix(albedo, smooth_albedo, 0.5 * darkness);
+				albedo = lerp(albedo, smooth_albedo, 0.5 * darkness);
 				float lift = clamp(0.035 / max(local_lum, 0.0005), 1.0, 6.0);
-				vec2 grain_seed = gl_FragCoord.xy;
-				float grain = fract(sin(dot(grain_seed, vec2(12.9898, 78.233))) * 43758.5453) + fract(sin(dot(grain_seed, vec2(39.3468, 11.135))) * 24634.6345) - 1.0;
-				albedo = albedo * lift + vec3(0.006) + vec3(grain * 0.0006 * lift * darkness);
+				float2 grain_seed = gl_FragCoord.xy;
+				float grain = frac(sin(dot(grain_seed, float2(12.9898, 78.233))) * 43758.5453) + frac(sin(dot(grain_seed, float2(39.3468, 11.135))) * 24634.6345) - 1.0;
+				albedo = albedo * lift + float3(0.006) + float3(grain * 0.0006 * lift * darkness);
 				return albedo * min(1.0, 0.9 / max(max(albedo.r, albedo.g), max(albedo.b, 0.001)));
 			}
 
-			float noise_hash(vec2 p) {
-				return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+			float noise_hash(float2 p) {
+				return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
 			}
 
-			float value_noise(vec2 p) {
-				vec2 cell = floor(p);
-				vec2 f = fract(p);
+			float value_noise(float2 p) {
+				float2 cell = floor(p);
+				float2 f = frac(p);
 				f = f * f * (3.0 - 2.0 * f);
-				return mix(mix(noise_hash(cell), noise_hash(cell + vec2(1.0, 0.0)), f.x), mix(noise_hash(cell + vec2(0.0, 1.0)), noise_hash(cell + vec2(1.0, 1.0)), f.x), f.y);
+				return lerp(lerp(noise_hash(cell), noise_hash(cell + float2(1.0, 0.0)), f.x), lerp(noise_hash(cell + float2(0.0, 1.0)), noise_hash(cell + float2(1.0, 1.0)), f.x), f.y);
 			}
 
-			float shading_height(vec2 uv) {
-				vec2 source_size = vec2(textureSize(TEXTURE(model.AlbedoTexture), 0));
+			float shading_height(float2 uv) {
+				float2 source_size = float2(textureSize(TEXTURE(model.AlbedoTexture), 0));
 				float source_texel = 1.0 / max(source_size.x, source_size.y);
-				vec2 warp = (vec2(value_noise(uv * source_size * 0.9), value_noise(uv * source_size * 0.9 + 17.3)) - 0.5) * bake_data.estimate_normal_noise / source_size;
-				vec2 p = uv + warp;
+				float2 warp = (float2(value_noise(uv * source_size * 0.9), value_noise(uv * source_size * 0.9 + 17.3)) - 0.5) * bake_data.estimate_normal_noise / source_size;
+				float2 p = uv + warp;
 				float small = max(luminance(blurred_albedo(p, source_texel * 2.0)), 0.002);
 				float large = max(luminance(blurred_albedo(p, source_texel * 16.0)), 0.002);
 				float height = clamp(log(small / large), -0.6, 0.15) + (value_noise(uv * source_size * 2.3 + 5.1) - 0.5) * 0.06 * bake_data.estimate_normal_noise;
 				return height * smoothstep(0.01, 0.04, small);
 			}
 
-			vec3 estimate_normal(vec3 n, vec2 uv) {
-				vec2 source_size = vec2(textureSize(TEXTURE(model.AlbedoTexture), 0));
+			float3 estimate_normal(float3 n, float2 uv) {
+				float2 source_size = float2(textureSize(TEXTURE(model.AlbedoTexture), 0));
 				float step_size = bake_data.estimate_texel * 1.5;
-				vec2 slope = vec2(
-					shading_height(uv + vec2(step_size, 0.0)) - shading_height(uv - vec2(step_size, 0.0)),
-					shading_height(uv + vec2(0.0, step_size)) - shading_height(uv - vec2(0.0, step_size))
+				float2 slope = float2(
+					shading_height(uv + float2(step_size, 0.0)) - shading_height(uv - float2(step_size, 0.0)),
+					shading_height(uv + float2(0.0, step_size)) - shading_height(uv - float2(0.0, step_size))
 				) * (2.0 / (step_size * max(source_size.x, source_size.y)));
-				return normalize(vec3(n.xy - slope * bake_data.estimate_normal_strength, n.z));
+				return normalize(float3(n.xy - slope * bake_data.estimate_normal_strength, n.z));
 			}
 
-			float estimate_roughness(float perceptual, vec2 uv) {
+			float estimate_roughness(float perceptual, float2 uv) {
 				float radius = bake_data.estimate_texel * 3.0;
 				float lum_mean = 0.0;
 				float lum_square = 0.0;
-				vec2 slope_mean = vec2(0.0);
-				vec2 slope_square = vec2(0.0);
+				float2 slope_mean = float2(0.0);
+				float2 slope_square = float2(0.0);
 
 				for (int i = 0; i < 12; i++) {
 					float angle = float(i) * 2.399963;
-					vec2 offset = vec2(cos(angle), sin(angle)) * sqrt((float(i) + 0.5) / 12.0) * radius;
-					float lum = luminance(get_albedo_world(uv + offset, vec3(0.0)));
-					vec2 slope = get_normal_map(uv + offset).xy;
+					float2 offset = float2(cos(angle), sin(angle)) * sqrt((float(i) + 0.5) / 12.0) * radius;
+					float lum = luminance(get_albedo_world(uv + offset, float3(0.0)));
+					float2 slope = get_normal_map(uv + offset).xy;
 					lum_mean += lum;
 					lum_square += lum * lum;
 					slope_mean += slope;
@@ -236,7 +236,7 @@ local BAKE_FRAGMENT = [[
 				}
 
 				lum_mean /= 12.0;
-				vec2 slope_variance = max(slope_square / 12.0 - (slope_mean / 12.0) * (slope_mean / 12.0), vec2(0.0));
+				float2 slope_variance = max(slope_square / 12.0 - (slope_mean / 12.0) * (slope_mean / 12.0), float2(0.0));
 				float contrast = sqrt(max(lum_square / 12.0 - lum_mean * lum_mean, 0.0)) / max(lum_mean, 0.02);
 				float alpha = perceptual * perceptual;
 				alpha = sqrt(alpha * alpha + 2.0 * (slope_variance.x + slope_variance.y));
@@ -246,7 +246,7 @@ local BAKE_FRAGMENT = [[
 			// how recessed a point of the texture's relief is (grooves, joints, pits), for grime to settle in: from the
 			// normal map, the normals around a point leaning toward it; without one, from albedo shading like the normal
 			// estimate (a spot darker than its surroundings is recessed)
-			float estimate_cavity(vec2 uv) {
+			float estimate_cavity(float2 uv) {
 				if (model.NormalTexture == -1) {
 					return model.AlbedoTexture != -1 ? clamp(-shading_height(uv) * 2.5, 0.0, 1.0) : 0.0;
 				}
@@ -255,7 +255,7 @@ local BAKE_FRAGMENT = [[
 
 				for (int i = 0; i < 16; i++) {
 					float angle = float(i % 8) * 0.7853982 + float(i / 8) * 0.3926991;
-					vec2 dir = vec2(cos(angle), sin(angle));
+					float2 dir = float2(cos(angle), sin(angle));
 					float radius = bake_data.estimate_texel * (i < 8 ? 2.0 : 6.0);
 					cavity -= dot(dir, get_normal_map(uv + dir * radius).xy) * (i < 8 ? 0.6 : 0.4);
 				}
@@ -264,7 +264,7 @@ local BAKE_FRAGMENT = [[
 			}
 
 			void main() {
-				vec2 uv = in_uv;
+				float2 uv = in_uv;
 				Surface s;
 				init_surface_features(s, uv);
 
@@ -274,17 +274,17 @@ local BAKE_FRAGMENT = [[
 				}
 
 				float alpha = get_alpha_uv(uv);
-				vec3 albedo = estimate_albedo(get_albedo_world(uv, vec3(0.0)), uv);
+				float3 albedo = estimate_albedo(get_albedo_world(uv, float3(0.0)), uv);
 
-				vec3 n = get_normal_map(uv);
+				float3 n = get_normal_map(uv);
 
 				if (bake_data.estimate_normal != 0 && model.NormalTexture == -1 && !has_heightmap() && model.AlbedoTexture != -1) {
 					n = estimate_normal(n, uv);
 				}
-				set_bake_albedo(vec4(albedo, alpha));
-				set_bake_normal(vec4(n.xy * 0.5 + 0.5, 0.0, 1.0));
-				set_bake_mr(vec4(s.metallic, sqrt(s.roughness_alpha), clamp(s.specular * 0.5, 0.0, 1.0), estimate_cavity(uv)));
-				set_bake_emissive(vec4(get_emissive(uv) / EMISSIVE_REFERENCE_LUMINANCE, 1.0));
+				set_bake_albedo(float4(albedo, alpha));
+				set_bake_normal(float4(n.xy * 0.5 + 0.5, 0.0, 1.0));
+				set_bake_mr(float4(s.metallic, sqrt(s.roughness_alpha), clamp(s.specular * 0.5, 0.0, 1.0), estimate_cavity(uv)));
+				set_bake_emissive(float4(get_emissive(uv) / EMISSIVE_REFERENCE_LUMINANCE, 1.0));
 			}
 ]]
 local get_fragment_source
@@ -436,7 +436,7 @@ function material_bake.Bake(material, width, height)
 			) or
 			texture_compress.Recompress{
 				sources = {{texture = framebuffer:GetAttachment("bake_albedo")}},
-				edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(from_linear(texel.rgb), texel.a); }",
+				edit = "float4 edit(int2 position, int2 size, float4 texel) { return float4(from_linear(texel.rgb), texel.a); }",
 				format = "bc7",
 				kind = "srgb",
 				wrap = true,
@@ -480,7 +480,7 @@ function material_bake.Bake(material, width, height)
 		local framebuffer2 = material_bake.Render(layer2, width2, height2, true)
 		result.Albedo2 = texture_compress.Recompress{
 			sources = {{texture = framebuffer2:GetAttachment("bake_albedo")}},
-			edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(from_linear(texel.rgb), texel.a); }",
+			edit = "float4 edit(int2 position, int2 size, float4 texel) { return float4(from_linear(texel.rgb), texel.a); }",
 			format = "bc7",
 			kind = "srgb",
 			wrap = true,
@@ -521,7 +521,7 @@ function material_bake.Bake(material, width, height)
 			sources = {{texture = framebuffer:GetAttachment("bake_emissive")}},
 			-- alpha is unused; an opaque 255 forces bc7 mode 6's shared p bit to 1, so black would encode as 1/255,
 			-- which glows at the emissive reference luminance
-			edit = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(from_linear(texel.rgb), 0.0); }",
+			edit = "float4 edit(int2 position, int2 size, float4 texel) { return float4(from_linear(texel.rgb), 0.0); }",
 			format = "bc7",
 			kind = "srgb",
 			wrap = true,

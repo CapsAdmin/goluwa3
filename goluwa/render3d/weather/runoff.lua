@@ -92,31 +92,31 @@ local COMMON_GLSL = wind_field.GetGLSL() .. atmosphere.GetRainGLSL(
 	struct RunoffCell {
 		float depth;
 		float ground;
-		vec2 velocity;
+		float2 velocity;
 	};
 
 	struct RunoffCells_t { RunoffCell c[]; }; typealias RunoffCells = Ptr<RunoffCells_t>;
-	struct RunoffFlux_t { vec4 f[]; }; typealias RunoffFlux = Ptr<RunoffFlux_t>;
+	struct RunoffFlux_t { float4 f[]; }; typealias RunoffFlux = Ptr<RunoffFlux_t>;
 
-	uint cell_index(ivec2 p) {
+	uint cell_index(int2 p) {
 		return uint(p.y * SIZE + p.x);
 	}
 
-	bool inside(ivec2 p) {
-		return all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, ivec2(SIZE)));
+	bool inside(int2 p) {
+		return all((p >= int2(0))) && all((p < int2(SIZE)));
 	}
 ]]
 local GROUND_GLSL = [[
 	// the top surface under a cell from the height map, or -1e30 where the map saw nothing
-	float height_map_ground(vec2 xz) {
+	float height_map_ground(float2 xz) {
 		mat4 m = compute.height_matrix;
-		vec4 p = m * vec4(xz.x, 0.0, xz.y, 1.0);
-		vec2 uv = p.xy / p.w * 0.5 + 0.5;
+		float4 p = m * float4(xz.x, 0.0, xz.y, 1.0);
+		float2 uv = p.xy / p.w * 0.5 + 0.5;
 
-		if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return -1e30;
+		if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) return -1e30;
 
-		ivec2 size = textureSize(TEXTURE(compute.height_texture), 0);
-		float stored = texelFetch(TEXTURE(compute.height_texture), min(ivec2(uv * vec2(size)), size - 1), 0).r;
+		int2 size = textureSize(TEXTURE(compute.height_texture), 0);
+		float stored = texelFetch(TEXTURE(compute.height_texture), min(int2(uv * float2(size)), size - 1), 0).r;
 
 		if (stored <= 0.0 || stored >= 1.0) return -1e30;
 
@@ -202,39 +202,39 @@ local function get_state()
 		"shift",
 		[[
 		void main() {
-			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+			int2 p = int2(gl_GlobalInvocationID.xy);
 
 			if (!inside(p)) return;
 
-			ivec2 from = p + ivec2(compute.shift_x, compute.shift_z);
+			int2 from = p + int2(compute.shift_x, compute.shift_z);
 			RunoffCells cells = RunoffCells(compute.cells);
-			cells.c[cell_index(p)] = inside(from) ? RunoffCells(compute.previous).c[cell_index(from)] : RunoffCell(0.0, -1e30, vec2(0.0));
-			RunoffFlux(compute.flux).f[cell_index(p)] = vec4(0.0);
+			cells.c[cell_index(p)] = inside(from) ? RunoffCells(compute.previous).c[cell_index(from)] : RunoffCell(0.0, -1e30, float2(0.0));
+			RunoffFlux(compute.flux).f[cell_index(p)] = float4(0.0);
 		}
 	]]
 	)
 	state.source_pipeline = build_pipeline(
 		"source",
 		[[
-		float relief(vec2 xz) {
-			return wind_field_noise(vec3(xz / ]] .. string.format("%.3f", runoff.RELIEF_SCALE) .. [[, 7.3)).x * ]] .. string.format("%.4f", runoff.RELIEF) .. [[;
+		float relief(float2 xz) {
+			return wind_field_noise(float3(xz / ]] .. string.format("%.3f", runoff.RELIEF_SCALE) .. [[, 7.3)).x * ]] .. string.format("%.4f", runoff.RELIEF) .. [[;
 		}
 
 		void main() {
-			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+			int2 p = int2(gl_GlobalInvocationID.xy);
 
 			if (!inside(p)) return;
 
 			RunoffCells cells = RunoffCells(compute.cells);
 			uint i = cell_index(p);
 			RunoffCell c = cells.c[i];
-			vec2 xz = compute.origin + (vec2(p) + 0.5) * CELL;
+			float2 xz = compute.origin + (float2(p) + 0.5) * CELL;
 			float ground = height_map_ground(xz);
 			ground = ground > -1e29 ? ground + relief(xz) : ground;
 
 			// the rain falling on this cell, at its local rate, less what soaks away
 			if (ground > -1e29) {
-				vec3 point = vec3(xz.x * ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[, ]] .. string.format("%.9g", atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT) .. [[ + ground * ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[, xz.y * ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[);
+				float3 point = float3(xz.x * ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[, ]] .. string.format("%.9g", atmosphere.PLANET_RADIUS + atmosphere.SEA_LEVEL_HEIGHT) .. [[ + ground * ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[, xz.y * ]] .. string.format("%.9g", atmosphere.METERS_TO_UNITS) .. [[);
 				c.depth = max(c.depth + compute.dt * (compute.rain * runoff_rain_column(point).x * runoff_rain_motion(point) - compute.loss), 0.0);
 			} else {
 				c.depth = 0.0;
@@ -254,7 +254,7 @@ local function get_state()
 		static const float MANNING = ]] .. string.format("%.4f", runoff.MANNING) .. [[;
 
 		void main() {
-			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+			int2 p = int2(gl_GlobalInvocationID.xy);
 
 			if (!inside(p)) return;
 
@@ -262,12 +262,12 @@ local function get_state()
 			uint i = cell_index(p);
 			RunoffCell c = cells.c[i];
 			float level = c.ground + c.depth;
-			const ivec2 OFFSETS[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
-			vec4 flux = RunoffFlux(compute.flux).f[i];
-			vec4 out_flux;
+			const int2 OFFSETS[4] = int2[4](int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1));
+			float4 flux = RunoffFlux(compute.flux).f[i];
+			float4 out_flux;
 
 			for (int k = 0; k < 4; k++) {
-				ivec2 q = p + OFFSETS[k];
+				int2 q = p + OFFSETS[k];
 				// past the grid's edge, and where the map saw nothing, the water drains away
 				float other = level - 1.0;
 				float other_depth = 0.0;
@@ -303,7 +303,7 @@ local function get_state()
 		"water",
 		[[
 		void main() {
-			ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+			int2 p = int2(gl_GlobalInvocationID.xy);
 
 			if (!inside(p)) return;
 
@@ -311,16 +311,16 @@ local function get_state()
 			RunoffFlux flux = RunoffFlux(compute.flux);
 			uint i = cell_index(p);
 			RunoffCell c = cells.c[i];
-			vec4 out_flux = flux.f[i];
+			float4 out_flux = flux.f[i];
 			// what flows in from each neighbour is its flux toward this cell
-			float from_left = p.x > 0 ? flux.f[cell_index(p + ivec2(-1, 0))].y : 0.0;
-			float from_right = p.x < SIZE - 1 ? flux.f[cell_index(p + ivec2(1, 0))].x : 0.0;
-			float from_down = p.y > 0 ? flux.f[cell_index(p + ivec2(0, -1))].w : 0.0;
-			float from_up = p.y < SIZE - 1 ? flux.f[cell_index(p + ivec2(0, 1))].z : 0.0;
+			float from_left = p.x > 0 ? flux.f[cell_index(p + int2(-1, 0))].y : 0.0;
+			float from_right = p.x < SIZE - 1 ? flux.f[cell_index(p + int2(1, 0))].x : 0.0;
+			float from_down = p.y > 0 ? flux.f[cell_index(p + int2(0, -1))].w : 0.0;
+			float from_up = p.y < SIZE - 1 ? flux.f[cell_index(p + int2(0, 1))].z : 0.0;
 			float before = c.depth;
 			c.depth = max(c.depth + compute.dt * (from_left + from_right + from_down + from_up - out_flux.x - out_flux.y - out_flux.z - out_flux.w) / (CELL * CELL), 0.0);
 			float mean = max(0.5 * (before + c.depth), 1e-4);
-			c.velocity = vec2(from_left - out_flux.x + out_flux.y - from_right, from_down - out_flux.z + out_flux.w - from_up) * 0.5 / (CELL * mean);
+			c.velocity = float2(from_left - out_flux.x + out_flux.y - from_right, from_down - out_flux.z + out_flux.w - from_up) * 0.5 / (CELL * mean);
 			cells.c[i] = c;
 		}
 	]]
@@ -453,16 +453,16 @@ function runoff.GetGLSL(block_name)
 		struct RunoffSample {
 			float depth;
 			float ground;
-			vec2 velocity;
+			float2 velocity;
 		};
 
 		struct RunoffSamples_t { RunoffSample c[]; }; typealias RunoffSamples = Ptr<RunoffSamples_t>;
 
 		// runoff water this deep (m) starts to cover a surface and covers it fully
-		static const vec2 RUNOFF_FILM = vec2(0.0005, 0.003);
+		static const float2 RUNOFF_FILM = float2(0.0005, 0.003);
 		// water running this fast (m/s) starts to and fully shows waves across its flow, about this far apart, at this
 		// slope; the pattern is renewed over this many seconds
-		static const vec2 RUNOFF_RIPPLE_SPEED = vec2(0.03, 0.3);
+		static const float2 RUNOFF_RIPPLE_SPEED = float2(0.03, 0.3);
 		static const float RUNOFF_RIPPLE_LENGTH = 0.12;
 		static const float RUNOFF_RIPPLE_SLOPE = 0.3;
 		static const float RUNOFF_RIPPLE_PERIOD = 0.8;
@@ -474,7 +474,7 @@ function runoff.GetGLSL(block_name)
 		static const float RUNOFF_FOAM_MEAN = 0.12;
 		static const float RUNOFF_FOAM_RATE = 60.0;
 
-		float get_runoff_flowing(vec3 water) {
+		float get_runoff_flowing(float3 water) {
 			return smoothstep(RUNOFF_FILM.x, RUNOFF_FILM.y, water.x) * smoothstep(RUNOFF_RIPPLE_SPEED.x, RUNOFF_RIPPLE_SPEED.y, length(water.yz));
 		}
 
@@ -483,27 +483,27 @@ function runoff.GetGLSL(block_name)
 		// millimetre of water at an edge has no meaningful speed of its own. a cell counts where its ground continues this
 		// surface's plane, so a slope does not take the water of the floor at its foot (which runs toward it) or the
 		// floor that of the slope
-		vec3 get_runoff_water(vec3 world_pos, vec3 normal) {
-			if (BLOCK.runoff_cells == 0ul) return vec3(0.0);
+		float3 get_runoff_water(float3 world_pos, float3 normal) {
+			if (BLOCK.runoff_cells == 0ul) return float3(0.0);
 
 			int size = int(BLOCK.runoff_origin.w);
-			vec2 g = (world_pos.xz - BLOCK.runoff_origin.xy) / BLOCK.runoff_origin.z - 0.5;
-			ivec2 base = ivec2(floor(g)) - 1;
-			vec2 f = g - floor(g);
+			float2 g = (world_pos.xz - BLOCK.runoff_origin.xy) / BLOCK.runoff_origin.z - 0.5;
+			int2 base = int2(floor(g)) - 1;
+			float2 f = g - floor(g);
 
-			if (any(lessThan(base, ivec2(0))) || any(greaterThan(base + 3, ivec2(size - 1)))) return vec3(0.0);
+			if (any((base < int2(0))) || any((base + 3 > int2(size - 1)))) return float3(0.0);
 
-			vec2 f2 = f * f;
-			vec2 f3 = f2 * f;
-			vec2 wx[4] = vec2[4]((1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0, (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0, f3 / 6.0);
+			float2 f2 = f * f;
+			float2 f3 = f2 * f;
+			float2 wx[4] = float2[4]((1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0, (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0, f3 / 6.0);
 			RunoffSamples cells = RunoffSamples(BLOCK.runoff_cells);
 			float depth = 0.0;
-			vec2 momentum = vec2(0.0);
+			float2 momentum = float2(0.0);
 
 			for (int y = 0; y < 4; y++) {
 				for (int x = 0; x < 4; x++) {
 					RunoffSample c = cells.c[(base.y + y) * size + base.x + x];
-					vec2 offset = BLOCK.runoff_origin.xy + (vec2(base + ivec2(x, y)) + 0.5) * BLOCK.runoff_origin.z - world_pos.xz;
+					float2 offset = BLOCK.runoff_origin.xy + (float2(base + int2(x, y)) + 0.5) * BLOCK.runoff_origin.z - world_pos.xz;
 					float plane = world_pos.y - dot(normal.xz, offset) / normal.y;
 					float w = wx[x].x * wx[y].y * (1.0 - smoothstep(0.03, 0.08, abs(c.ground - plane)));
 					depth += c.depth * w;
@@ -511,7 +511,7 @@ function runoff.GetGLSL(block_name)
 				}
 			}
 
-			return vec3(depth, momentum / max(depth, 1e-6));
+			return float3(depth, momentum / max(depth, 1e-6));
 		}
 	]]
 	):gsub("BLOCK%.", block_name .. "."),

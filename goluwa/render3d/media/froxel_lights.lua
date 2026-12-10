@@ -451,7 +451,7 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 	struct fog_sample {
 		float t;
 		uint code;
-		vec2 uv;
+		float2 uv;
 	};
 
 	static uint fog_rng;
@@ -462,37 +462,37 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		return float((w >> 22u) ^ w) * (1.0 / 4294967296.0);
 	}
 
-	void fog_media(vec3 x, out vec3 fog_s, out vec3 mie_s, out vec3 rayleigh_s, out vec3 air_extinction) {
-		vec3 point = get_atmosphere_camera_origin(x);
+	void fog_media(float3 x, out float3 fog_s, out float3 mie_s, out float3 rayleigh_s, out float3 air_extinction) {
+		float3 point = get_atmosphere_camera_origin(x);
 		float per_meter = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
 		float density_m = mie_density(point);
 		float density_r = rayleigh_density(point);
-		fog_s = get_ground_fog_lit_scatter(point, vec3(per_meter));
+		fog_s = get_ground_fog_lit_scatter(point, float3(per_meter));
 		mie_s = MIE_BETA * density_m * per_meter;
 		rayleigh_s = RAYLEIGH_BETA * density_r * per_meter;
 		air_extinction = (MIE_BETA_EXT * density_m + RAYLEIGH_BETA * density_r) * per_meter;
 	}
 
-	vec3 fog_phase(float mu, vec3 fog_s, vec3 mie_s, vec3 rayleigh_s) {
+	float3 fog_phase(float mu, float3 fog_s, float3 mie_s, float3 rayleigh_s) {
 		return fog_s * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + mie_s * mie_phase(mu) + rayleigh_s * phase_rayleigh(mu);
 	}
 
 	// from this frame's camera, whichever ray the point lies on: history pixels are evaluated on last frame's rays
-	float fog_camera_transmittance(vec3 x) {
-		vec4 clip = froxel_lights_data.projection * froxel_lights_data.view * vec4(x, 1.0);
+	float fog_camera_transmittance(float3 x) {
+		float4 clip = froxel_lights_data.projection * froxel_lights_data.view * float4(x, 1.0);
 
 		if (!(clip.w > 0.0)) return 1.0;
 
-		vec3 transmittance;
-		get_volumetric_fog(clamp(clip.xy / clip.w * 0.5 + 0.5, vec2(0.0), vec2(1.0)), distance(x, froxel_lights_data.camera_position.xyz), transmittance);
+		float3 transmittance;
+		get_volumetric_fog(clamp(clip.xy / clip.w * 0.5 + 0.5, float2(0.0), float2(1.0)), distance(x, froxel_lights_data.camera_position.xyz), transmittance);
 		// a point behind what this view sees reads froxels marked unknown (-1): a negative target turns the MIS weights into gains and a sample's weight grows without bound as it spreads
-		return clamp(dot(transmittance, vec3(1.0 / 3.0)), 0.0, 1.0);
+		return clamp(dot(transmittance, float3(1.0 / 3.0)), 0.0, 1.0);
 	}
 
 	// light arriving at x from the sample's light, before the medium, the phase and visibility; shadow_target is where a shadow ray goes
-	bool fog_light(fog_sample s, vec3 x, out vec3 radiance, out vec3 L, out float dist, out vec3 shadow_target) {
-		radiance = vec3(0.0);
-		L = vec3(0.0, 1.0, 0.0);
+	bool fog_light(fog_sample s, float3 x, out float3 radiance, out float3 L, out float dist, out float3 shadow_target) {
+		radiance = float3(0.0);
+		L = float3(0.0, 1.0, 0.0);
 		dist = 0.0;
 		shadow_target = x;
 
@@ -511,8 +511,8 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 			uint instance = emitter_instance(e);
 			uint triangle_id = emitter_triangle(e);
 			scene_triangle tri = scene_hit_tri(instance, triangle_id & ~EMITTER_DOUBLE_SIDED);
-			vec3 point = emitter_point(tri, s.uv);
-			vec3 to_point = point - x;
+			float3 point = emitter_point(tri, s.uv);
+			float3 to_point = point - x;
 			float dist2 = dot(to_point, to_point);
 			dist = sqrt(dist2);
 			L = to_point / max(dist, 1e-6);
@@ -543,9 +543,9 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		radiance = light.color.rgb * light.color.a * attenuation;
 		dist = dot(light.position.xyz - x, L);
 		// a point on the side of the source sphere that faces x: a point on its far side lies inside whatever the light is mounted in
-		vec3 toward = -L;
-		vec3 T = normalize(cross(abs(toward.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), toward));
-		vec3 B = cross(toward, T);
+		float3 toward = -L;
+		float3 T = normalize(cross(abs(toward.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0), toward));
+		float3 B = cross(toward, T);
 		float r = sqrt(s.uv.x);
 		float phi = 6.28318530718 * s.uv.y;
 		shadow_target = light.position.xyz + (T * (r * cos(phi)) + B * (r * sin(phi)) + toward * sqrt(max(1.0 - r * r, 0.0))) * light.direction.w;
@@ -558,7 +558,7 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 	static const float FROXEL_LIGHTS_OCTAVE_THICKNESS = 0.936;
 
 	// fixed steps, not jittered: the reuse weights need a sample's target to be the same each time it is evaluated
-	vec3 fog_layer_depth(vec3 x, vec3 L, float dist) {
+	float3 fog_layer_depth(float3 x, float3 L, float dist) {
 		const int STEPS = 8;
 		float depth = 0.0;
 
@@ -570,61 +570,61 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 	}
 
 	// what reaches x of the light toward shadow_target: nothing past an opaque surface, the tint of the glass on the way
-	vec3 fog_light_through(vec3 x, vec3 shadow_target) {
-		vec3 to_target = shadow_target - x;
+	float3 fog_light_through(float3 x, float3 shadow_target) {
+		float3 to_target = shadow_target - x;
 		float target_dist = length(to_target);
 
-		if (target_dist <= 1e-4) return vec3(1.0);
+		if (target_dist <= 1e-4) return float3(1.0);
 
-		vec3 L = to_target / target_dist;
+		float3 L = to_target / target_dist;
 		float reach = max(target_dist - max(0.01, target_dist * 0.002), 0.0);
 
-		if (!ray_shadow_visible(x, L, reach, ]] .. string.format("0x%02Xu", scene_instances.MASK_LIGHT_BODY) .. [[, false)) return vec3(0.0);
+		if (!ray_shadow_visible(x, L, reach, ]] .. string.format("0x%02Xu", scene_instances.MASK_LIGHT_BODY) .. [[, false)) return float3(0.0);
 
-		return froxel_lights_data.light_transmittance != 0 ? get_optical_tint_ray(x, L, reach, false, false) : vec3(1.0);
+		return froxel_lights_data.light_transmittance != 0 ? get_optical_tint_ray(x, L, reach, false, false) : float3(1.0);
 	}
 
 	// the light the sample scatters at x toward a camera looking along dir, as it leaves x: the camera transmittance only enters the multiple scattering octaves, whose extinction is scaled over the whole path
-	vec3 fog_inscatter(vec3 x, vec3 dir, fog_sample s, float camera_transmittance, bool shadowed) {
-		vec3 radiance;
-		vec3 L;
+	float3 fog_inscatter(float3 x, float3 dir, fog_sample s, float camera_transmittance, bool shadowed) {
+		float3 radiance;
+		float3 L;
 		float dist;
-		vec3 shadow_target;
+		float3 shadow_target;
 
-		if (!fog_light(s, x, radiance, L, dist, shadow_target)) return vec3(0.0);
+		if (!fog_light(s, x, radiance, L, dist, shadow_target)) return float3(0.0);
 
-		vec3 fog_s;
-		vec3 mie_s;
-		vec3 rayleigh_s;
-		vec3 air_extinction;
+		float3 fog_s;
+		float3 mie_s;
+		float3 rayleigh_s;
+		float3 air_extinction;
 		fog_media(x, fog_s, mie_s, rayleigh_s, air_extinction);
 		float mu = dot(dir, L);
-		vec3 fog_depth = fog_layer_depth(x, L, dist);
-		vec3 light_transmittance = exp(-air_extinction * dist - fog_depth) * get_medium_volume_tint(x, L, dist, true, false, false);
-		vec3 fog_part = fog_s * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) * light_transmittance;
+		float3 fog_depth = fog_layer_depth(x, L, dist);
+		float3 light_transmittance = exp(-air_extinction * dist - fog_depth) * get_medium_volume_tint(x, L, dist, true, false, false);
+		float3 fog_part = fog_s * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) * light_transmittance;
 
 		if (froxel_lights_data.multiple_scattering != 0 && dot(fog_s, fog_s) > 0.0) {
-			vec3 path_transmittance = light_transmittance * camera_transmittance;
-			vec3 thickness = pow(1.0 - exp(-fog_depth) * camera_transmittance, vec3(FROXEL_LIGHTS_OCTAVE_THICKNESS));
+			float3 path_transmittance = light_transmittance * camera_transmittance;
+			float3 thickness = pow(1.0 - exp(-fog_depth) * camera_transmittance, float3(FROXEL_LIGHTS_OCTAVE_THICKNESS));
 			float a = FROXEL_LIGHTS_OCTAVE_SCATTER;
 			float b = FROXEL_LIGHTS_OCTAVE_EXTINCTION;
 
 			for (int n = 1; n < FROXEL_LIGHTS_OCTAVES; n++) {
-				fog_part += a / (4.0 * PI) * thickness * fog_s * pow(path_transmittance, vec3(b)) / max(camera_transmittance, 1e-4);
+				fog_part += a / (4.0 * PI) * thickness * fog_s * pow(path_transmittance, float3(b)) / max(camera_transmittance, 1e-4);
 				a *= FROXEL_LIGHTS_OCTAVE_SCATTER;
 				b *= FROXEL_LIGHTS_OCTAVE_EXTINCTION;
 			}
 		}
 
-		vec3 f = radiance * ((mie_s * mie_phase(mu) + rayleigh_s * phase_rayleigh(mu)) * light_transmittance + fog_part);
+		float3 f = radiance * ((mie_s * mie_phase(mu) + rayleigh_s * phase_rayleigh(mu)) * light_transmittance + fog_part);
 
-		if (dot(f, f) <= 0.0) return vec3(0.0);
+		if (dot(f, f) <= 0.0) return float3(0.0);
 
 		return shadowed ? f * fog_light_through(x, shadow_target) : f;
 	}
 
 		// all local lights in x's light grid cell, unshadowed
-		float fog_local_lights(vec3 dir, vec3 x, vec3 fog_s, vec3 mie_s, vec3 rayleigh_s) {
+		float fog_local_lights(float3 dir, float3 x, float3 fog_s, float3 mie_s, float3 rayleigh_s) {
 			float sum = 0.0;
 			int light_cell = light_grid_cell(x);
 
@@ -632,14 +632,14 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 				uint bits = light_grid_word(light_cell, word, froxel_lights_data.light_count);
 
 				while (bits != 0u) {
-					int i = word * 32 + findLSB(bits);
+					int i = word * 32 + firstbitlow(bits);
 					bits &= bits - 1u;
-					vec3 radiance;
-					vec3 L;
+					float3 radiance;
+					float3 L;
 					float dist;
-					vec3 shadow_target;
+					float3 shadow_target;
 
-					if (fog_light(fog_sample(0.0, uint(i), vec2(0.5)), x, radiance, L, dist, shadow_target)) sum += luminance(radiance * fog_phase(dot(dir, L), fog_s, mie_s, rayleigh_s));
+					if (fog_light(fog_sample(0.0, uint(i), float2(0.5)), x, radiance, L, dist, shadow_target)) sum += luminance(radiance * fog_phase(dot(dir, L), fog_s, mie_s, rayleigh_s));
 				}
 			}
 
@@ -663,22 +663,22 @@ local FROXEL_GLSL = [[
 		};
 
 		// the light's uv is kept at 10 bits, so a candidate is quantized before its target is evaluated: the same sample gives the same target every frame
-		vec2 froxel_quantize(vec2 uv) {
-			return (floor(clamp(uv, vec2(0.0), vec2(0.99999)) * 1024.0) + 0.5) / 1024.0;
+		float2 froxel_quantize(float2 uv) {
+			return (floor(clamp(uv, float2(0.0), float2(0.99999)) * 1024.0) + 0.5) / 1024.0;
 		}
 
-		uvec4 froxel_pack(froxel_reservoir r) {
-			uvec2 q = uvec2(r.s.uv * 1024.0);
+		uint4 froxel_pack(froxel_reservoir r) {
+			uint2 q = uint2(r.s.uv * 1024.0);
 			uint depth_share = uint(round(clamp(r.s.t, 0.0, 1.0) * 255.0));
-			return uvec4(r.s.code, q.x | (q.y << 10u) | (uint(min(r.M, 15.0)) << 20u) | (depth_share << 24u), floatBitsToUint(r.W), floatBitsToUint(r.p));
+			return uint4(r.s.code, q.x | (q.y << 10u) | (uint(min(r.M, 15.0)) << 20u) | (depth_share << 24u), asuint(r.W), asuint(r.p));
 		}
 
-		froxel_reservoir froxel_unpack(uvec4 a) {
+		froxel_reservoir froxel_unpack(uint4 a) {
 			froxel_reservoir r;
-			r.s = fog_sample(float(a.y >> 24u) / 255.0, a.x, (vec2(a.y & 1023u, (a.y >> 10u) & 1023u) + 0.5) / 1024.0);
+			r.s = fog_sample(float(a.y >> 24u) / 255.0, a.x, (float2(a.y & 1023u, (a.y >> 10u) & 1023u) + 0.5) / 1024.0);
 			r.M = float((a.y >> 20u) & 15u);
-			r.W = uintBitsToFloat(a.z);
-			r.p = uintBitsToFloat(a.w);
+			r.W = asfloat(a.z);
+			r.p = asfloat(a.w);
 			return r;
 		}
 
@@ -698,47 +698,47 @@ local FROXEL_GLSL = [[
 		static const int FROXEL_LIGHTS_LOCAL_SAMPLES = 4;
 		static const float FROXEL_LIGHTS_SAMPLE_ANGLE = 0.4;
 
-		vec3 froxel_jitter(ivec3 cell, uint frame) {
-			uvec3 h = pcg3d(uvec3(uvec2(cell.xy), uint(cell.z) + frame * 128u));
-			return vec3(h & 0xffffu) / 65535.0 - 0.5;
+		float3 froxel_jitter(int3 cell, uint frame) {
+			uint3 h = pcg3d(uint3(uint2(cell.xy), uint(cell.z) + frame * 128u));
+			return float3(h & 0xffffu) / 65535.0 - 0.5;
 		}
 
-		vec3 froxel_view_dir(vec2 uv, mat4 inv_projection) {
-			vec4 p = inv_projection * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+		float3 froxel_view_dir(float2 uv, mat4 inv_projection) {
+			float4 p = inv_projection * float4(uv * 2.0 - 1.0, 0.0, 1.0);
 			return p.xyz / -p.z;
 		}
 
 		// the grid's own size, not the froxels': the textures span the screen at ceil(froxels / divisor) cells, and every lookup by screen position reads them that way
-		vec2 froxel_uv(ivec3 cell, vec3 jitter) {
-			return (vec2(cell.xy) + 0.5 + jitter.xy) / ceil(froxel_lights_data.froxel_size / froxel_lights_data.divisor);
+		float2 froxel_uv(int3 cell, float3 jitter) {
+			return (float2(cell.xy) + 0.5 + jitter.xy) / ceil(froxel_lights_data.froxel_size / froxel_lights_data.divisor);
 		}
 
 		// an emitter sample's light arriving at x before any medium scatters it: the reservoirs pick and reuse by this, so the fog's in-scatter and the light other media take from it both follow from the same sample, and dividing a phase back out of a weight never spikes where the fog scatters little
-		vec3 froxel_incident(vec3 x, fog_sample s, bool shadowed, out vec3 L) {
-			vec3 radiance;
+		float3 froxel_incident(float3 x, fog_sample s, bool shadowed, out float3 L) {
+			float3 radiance;
 			float dist;
-			vec3 shadow_target;
-			L = vec3(0.0);
+			float3 shadow_target;
+			L = float3(0.0);
 
-			if (!fog_light(s, x, radiance, L, dist, shadow_target)) return vec3(0.0);
+			if (!fog_light(s, x, radiance, L, dist, shadow_target)) return float3(0.0);
 
-			vec3 fog_s;
-			vec3 mie_s;
-			vec3 rayleigh_s;
-			vec3 air_extinction;
+			float3 fog_s;
+			float3 mie_s;
+			float3 rayleigh_s;
+			float3 air_extinction;
 			fog_media(x, fog_s, mie_s, rayleigh_s, air_extinction);
-			vec3 incident = radiance * exp(-air_extinction * dist - fog_layer_depth(x, L, dist)) * get_medium_volume_tint(x, L, dist, true, false, false);
+			float3 incident = radiance * exp(-air_extinction * dist - fog_layer_depth(x, L, dist)) * get_medium_volume_tint(x, L, dist, true, false, false);
 
 			return shadowed && dot(incident, incident) > 0.0 ? incident * fog_light_through(x, shadow_target) : incident;
 		}
 
-		vec3 froxel_incident(vec3 x, fog_sample s, bool shadowed) {
-			vec3 L;
+		float3 froxel_incident(float3 x, fog_sample s, bool shadowed) {
+			float3 L;
 			return froxel_incident(x, s, shadowed, L);
 		}
 
 		// the in-scatter at x toward the camera at origin, as a luminance target
-		vec3 froxel_target(vec3 x, vec3 origin, fog_sample s, bool shadowed) {
+		float3 froxel_target(float3 x, float3 origin, fog_sample s, bool shadowed) {
 			return fog_inscatter(x, normalize(x - origin), s, fog_camera_transmittance(x), shadowed);
 		}
 
@@ -898,55 +898,55 @@ froxel_lights.pass = {
 	CustomDeclarations = DECLARATIONS,
 	Shader = COMMON_GLSL .. FROXEL_GLSL .. [[
 		void main() {
-			ivec3 cell = ivec3(gl_GlobalInvocationID);
-			ivec3 size = imageSize(out_a);
+			int3 cell = int3(gl_GlobalInvocationID);
+			int3 size = imageSize(out_a);
 
-			if (any(greaterThanEqual(cell, size))) return;
+			if (any((cell >= size))) return;
 
 			uint frame = uint(froxel_lights_data.frame);
-			uvec3 h = pcg3d(uvec3(uvec2(cell.xy), uint(cell.z) + frame * 128u + 7u));
+			uint3 h = pcg3d(uint3(uint2(cell.xy), uint(cell.z) + frame * 128u + 7u));
 			fog_rng = h.x ^ h.y ^ h.z;
-			vec3 jitter = froxel_jitter(cell, frame);
-			vec2 uv = froxel_uv(cell, jitter);
-			ivec2 column = clamp(ivec2(uv * froxel_lights_data.froxel_size), ivec2(0), ivec2(froxel_lights_data.froxel_size) - 1);
+			float3 jitter = froxel_jitter(cell, frame);
+			float2 uv = froxel_uv(cell, jitter);
+			int2 column = clamp(int2(uv * froxel_lights_data.froxel_size), int2(0), int2(froxel_lights_data.froxel_size) - 1);
 			float surface = texelFetch(tile_depth, column, 0).r;
-			froxel_reservoir c = froxel_reservoir(fog_sample(1.0, FROXEL_LIGHTS_EMPTY, vec2(0.5)), 0.0, 0.0, 0.0);
+			froxel_reservoir c = froxel_reservoir(fog_sample(1.0, FROXEL_LIGHTS_EMPTY, float2(0.5)), 0.0, 0.0, 0.0);
 
 			if (froxel_slice_depth(float(cell.z) - 2.0) > surface * 1.1) {
 				imageStore(out_a, cell, froxel_pack(c));
-				imageStore(out_light, cell, vec4(0.0));
-				imageStore(out_local, cell, vec4(0.0, 0.0, 0.0, -1.0));
-				imageStore(out_local_incident, cell, vec4(0.0));
-				imageStore(out_local_direction, cell, vec4(0.0));
-				imageStore(out_incident, cell, vec4(0.0));
-				imageStore(out_direction, cell, vec4(0.0));
-				imageStore(out_sum, cell, vec4(0.0, uintBitsToFloat(FROXEL_LIGHTS_EMPTY), 0.0, 0.0));
+				imageStore(out_light, cell, float4(0.0));
+				imageStore(out_local, cell, float4(0.0, 0.0, 0.0, -1.0));
+				imageStore(out_local_incident, cell, float4(0.0));
+				imageStore(out_local_direction, cell, float4(0.0));
+				imageStore(out_incident, cell, float4(0.0));
+				imageStore(out_direction, cell, float4(0.0));
+				imageStore(out_sum, cell, float4(0.0, asfloat(FROXEL_LIGHTS_EMPTY), 0.0, 0.0));
 				return;
 			}
 
-			vec3 origin = froxel_lights_data.camera_position.xyz;
-			vec3 view_dir = froxel_view_dir(uv, froxel_lights_data.unjittered_inv_projection);
+			float3 origin = froxel_lights_data.camera_position.xyz;
+			float3 view_dir = froxel_view_dir(uv, froxel_lights_data.unjittered_inv_projection);
 			float slice_depth = froxel_slice_depth(float(cell.z) + 0.5 + jitter.z);
 			float depth_share = round(min(froxel_surface_limit(surface) / slice_depth, 1.0) * 255.0) / 255.0;
-			vec3 x = (froxel_lights_data.inv_view * vec4(view_dir * slice_depth * depth_share, 1.0)).xyz;
-			vec3 dir = normalize(x - origin);
+			float3 x = (froxel_lights_data.inv_view * float4(view_dir * slice_depth * depth_share, 1.0)).xyz;
+			float3 dir = normalize(x - origin);
 			float segment_near = froxel_slice_depth(float(cell.z)) * length(view_dir);
 			float segment_far = min(froxel_slice_depth(float(cell.z + 1)), froxel_surface_limit(surface)) * length(view_dir);
-			vec3 fog_s;
-			vec3 mie_s;
-			vec3 rayleigh_s;
-			vec3 air_extinction;
+			float3 fog_s;
+			float3 mie_s;
+			float3 rayleigh_s;
+			float3 air_extinction;
 			fog_media(x, fog_s, mie_s, rayleigh_s, air_extinction);
 			float scatter = luminance(fog_s + mie_s + rayleigh_s);
 			float w_sum = 0.0;
 			float chosen_target = 0.0;
 			int count = froxel_lights_data.emitter_candidates;
 			// local lights are few per cell: each is evaluated with its own shadow ray, so a froxel that forgot its history after a light moved shows that light at once, where a random pick among them shows whichever it drew (often one that is shadowed here) and the froxel goes dark for a frame
-			vec3 local_light = vec3(0.0);
+			float3 local_light = float3(0.0);
 			float local_unshadowed = 0.0;
 			// the local lights' light arriving here before any medium scatters it and before the shadow test, and where it comes from: other media take it times the visibility the filter smooths
-			vec3 local_incident = vec3(0.0);
-			vec3 local_direction = vec3(0.0);
+			float3 local_incident = float3(0.0);
+			float3 local_direction = float3(0.0);
 			uint dominant = FROXEL_LIGHTS_EMPTY;
 			float dominant_light = 0.0;
 
@@ -957,42 +957,42 @@ froxel_lights.pass = {
 					uint bits = light_grid_word(light_cell, word, froxel_lights_data.light_count);
 
 					while (bits != 0u) {
-						int i = word * 32 + findLSB(bits);
+						int i = word * 32 + firstbitlow(bits);
 						bits &= bits - 1u;
-						fog_sample ls = fog_sample(1.0, uint(i), vec2(fog_random(), fog_random()));
+						fog_sample ls = fog_sample(1.0, uint(i), float2(fog_random(), fog_random()));
 						// the froxel's mean along its depth, by points drawn with the density of the light's own falloff 1 / (h^2 + r^2 + (t - along)^2) (equi-angular): the falloff cancels, and a point drawn close to the light no longer spikes the froxel
 						lights_t source = scene_light(froxel_lights_data.lights, i);
 						bool equiangular = segment_far > segment_near && source.falloff.y == 0.0 && source.falloff.z == 1.0;
 						float along = dot(source.position.xyz - origin, dir);
-						vec3 off_axis = source.position.xyz - origin - dir * along;
+						float3 off_axis = source.position.xyz - origin - dir * along;
 						float h = sqrt(dot(off_axis, off_axis) + max(source.falloff.x, 1e-8));
 						float angle_near = atan((segment_near - along) / h);
 						float angle_far = atan((segment_far - along) / h);
 						// more where the direction to the light turns a lot across the froxel: its phase, profile and shadows change along it
 						int samples = equiangular ? clamp(int(ceil((angle_far - angle_near) / FROXEL_LIGHTS_SAMPLE_ANGLE)), 1, FROXEL_LIGHTS_LOCAL_SAMPLES) : 1;
-						vec3 f = vec3(0.0);
-						vec3 f_unshadowed = vec3(0.0);
+						float3 f = float3(0.0);
+						float3 f_unshadowed = float3(0.0);
 						float stratum = fog_random();
 
 						for (int k = 0; k < samples; k++) {
-							vec3 sample_x = x;
+							float3 sample_x = x;
 							float sample_weight = 1.0;
 
 							if (equiangular) {
-								float t = along + h * tan(mix(angle_near, angle_far, (float(k) + stratum) / float(samples)));
+								float t = along + h * tan(lerp(angle_near, angle_far, (float(k) + stratum) / float(samples)));
 								sample_x = origin + dir * t;
 								sample_weight = (angle_far - angle_near) * (h * h + (t - along) * (t - along)) / (h * (segment_far - segment_near));
 							}
 
-							vec3 sample_f = froxel_target(sample_x, origin, ls, false) * sample_weight / float(samples);
+							float3 sample_f = froxel_target(sample_x, origin, ls, false) * sample_weight / float(samples);
 
 							if (dot(sample_f, sample_f) <= 0.0) continue;
 
 							f_unshadowed += sample_f;
-							vec3 radiance;
-							vec3 L;
+							float3 radiance;
+							float3 L;
 							float dist;
-							vec3 shadow_target;
+							float3 shadow_target;
 							fog_light(ls, sample_x, radiance, L, dist, shadow_target);
 
 							f += sample_f * fog_light_through(sample_x, shadow_target);
@@ -1001,12 +1001,12 @@ froxel_lights.pass = {
 						if (dot(f_unshadowed, f_unshadowed) <= 0.0) continue;
 
 						local_unshadowed += luminance(f_unshadowed);
-						vec3 radiance;
-						vec3 L;
+						float3 radiance;
+						float3 L;
 						float dist;
-						vec3 shadow_target;
+						float3 shadow_target;
 						fog_light(ls, x, radiance, L, dist, shadow_target);
-						vec3 arriving = froxel_incident(x, ls, false);
+						float3 arriving = froxel_incident(x, ls, false);
 						local_incident += arriving;
 						local_direction += L * luminance(arriving);
 
@@ -1024,10 +1024,10 @@ froxel_lights.pass = {
 				for (int k = 0; k < (froxel_lights_data.emitter_count > 0 ? count : 0); k++) {
 					fog_sample s;
 					s.t = 1.0;
-					s.uv = vec2(fog_random(), fog_random());
+					s.uv = float2(fog_random(), fog_random());
 					float tree_pdf;
 					uint cluster;
-					int e = emitter_tree_walk(fog_random(), fog_rng, fog_random() < 0.5, x, vec3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS, froxel_lights_data.emitter_clusters != 0, tree_pdf, cluster);
+					int e = emitter_tree_walk(fog_random(), fog_rng, fog_random() < 0.5, x, float3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS, froxel_lights_data.emitter_clusters != 0, tree_pdf, cluster);
 
 					if ((e < 0 && cluster == 0u) || !(tree_pdf > 0.0)) continue;
 
@@ -1051,7 +1051,7 @@ froxel_lights.pass = {
 			}
 
 			c.M = 1.0;
-			vec3 chosen_incident = vec3(0.0);
+			float3 chosen_incident = float3(0.0);
 
 			if (chosen_target > 0.0) {
 				chosen_incident = froxel_incident(x, c.s, true);
@@ -1063,23 +1063,23 @@ froxel_lights.pass = {
 			float change = 0.0;
 
 			if (froxel_lights_data.history_valid != 0) {
-				vec4 clip = froxel_lights_data.prev_projection * froxel_lights_data.prev_view * vec4(x, 1.0);
-				vec3 previous = vec3((clip.xy / clip.w * 0.5 + 0.5) * vec2(size.xy), froxel_slice_coord(clip.w));
-				ivec3 q = ivec3(floor(previous));
+				float4 clip = froxel_lights_data.prev_projection * froxel_lights_data.prev_view * float4(x, 1.0);
+				float3 previous = float3((clip.xy / clip.w * 0.5 + 0.5) * float2(size.xy), froxel_slice_coord(clip.w));
+				int3 q = int3(floor(previous));
 
-				if (clip.w > 0.0 && all(greaterThanEqual(q, ivec3(0))) && all(lessThan(q, size))) {
+				if (clip.w > 0.0 && all((q >= int3(0))) && all((q < size))) {
 					froxel_reservoir hr = froxel_unpack(imageLoad(history_a, q));
 					// where the history reservoir sat last frame: its cell's jittered point seen by the previous camera
-					vec3 prev_jitter = froxel_jitter(q, (frame + 65535u) % 65536u);
+					float3 prev_jitter = froxel_jitter(q, (frame + 65535u) % 65536u);
 					mat4 prev_inv_view = froxel_lights_data.prev_inv_view;
-					vec3 prev_x = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(q, prev_jitter), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(q.z) + 0.5 + prev_jitter.z) * hr.s.t, 1.0)).xyz;
-					vec3 prev_origin = prev_inv_view[3].xyz;
+					float3 prev_x = (prev_inv_view * float4(froxel_view_dir(froxel_uv(q, prev_jitter), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(q.z) + 0.5 + prev_jitter.z) * hr.s.t, 1.0)).xyz;
+					float3 prev_origin = prev_inv_view[3].xyz;
 					// last frame's sample is reused only where this frame would draw the same kind: a cluster here where it was a single emitter (or the other way round) covers the same light twice
 					bool same_kind = froxel_lights_data.emitter_clusters == 0 || hr.s.code == FROXEL_LIGHTS_EMPTY || ((hr.s.code & FROXEL_LIGHTS_CLUSTER) != 0u ? emitter_is_cluster(hr.s.code & ~(FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER), x) : emitter_cluster(int(hr.s.code & ~FROXEL_LIGHTS_EMITTER), x) == 0u);
 
 					if (hr.s.code != FROXEL_LIGHTS_EMPTY && hr.M > 0.0 && same_kind) {
 						hr.M = min(hr.M, froxel_lights_data.history);
-						vec3 incident_h = froxel_incident(x, hr.s, true);
+						float3 incident_h = froxel_incident(x, hr.s, true);
 						float pc_h = luminance(incident_h);
 						float ph_c = c.p > 0.0 ? luminance(froxel_incident(prev_x, c.s, true)) : 0.0;
 						// how much the sample's emitter changed: its power, and how far it moved against how far it is, the light falling off with the square of the distance. the sample's own point is not evaluated again: a swaying bulb turns its triangles and an animated screen changes its texels while the light they give here stays the same
@@ -1110,95 +1110,95 @@ froxel_lights.pass = {
 			}
 
 			// the emitters' light arriving here before any medium scatters it, and where it comes from (summed directions weighed by it), for other media to apply their own phase to; the fog's in-scatter from the same sample
-			vec3 incident = chosen_incident * out_res.W;
-			vec3 light = luminance(chosen_incident) > 0.0 ? froxel_target(x, origin, out_res.s, false) * out_res.W : vec3(0.0);
-			vec3 incident_direction = vec3(0.0);
-			vec3 emitter_radiance;
-			vec3 emitter_L;
+			float3 incident = chosen_incident * out_res.W;
+			float3 light = luminance(chosen_incident) > 0.0 ? froxel_target(x, origin, out_res.s, false) * out_res.W : float3(0.0);
+			float3 incident_direction = float3(0.0);
+			float3 emitter_radiance;
+			float3 emitter_L;
 			float emitter_dist;
-			vec3 emitter_target;
+			float3 emitter_target;
 
 			if (luminance(incident) > 0.0 && fog_light(out_res.s, x, emitter_radiance, emitter_L, emitter_dist, emitter_target)) incident_direction = emitter_L * luminance(incident);
 
-			if (any(isnan(light)) || any(isinf(light))) light = vec3(0.0);
+			if (any(isnan(light)) || any(isinf(light))) light = float3(0.0);
 
 			if (any(isnan(incident)) || any(isinf(incident)) || any(isnan(incident_direction))) {
-				incident = vec3(0.0);
-				incident_direction = vec3(0.0);
+				incident = float3(0.0);
+				incident_direction = float3(0.0);
 			}
 
-			if (any(isnan(local_light)) || any(isinf(local_light))) local_light = vec3(0.0);
+			if (any(isnan(local_light)) || any(isinf(local_light))) local_light = float3(0.0);
 
 			if (any(isnan(local_incident)) || any(isinf(local_incident)) || any(isnan(local_direction))) {
-				local_incident = vec3(0.0);
-				local_direction = vec3(0.0);
+				local_incident = float3(0.0);
+				local_direction = float3(0.0);
 			}
 
 			float frames = 1.0;
 			// reprojected from the froxel's centre, not its jittered point: a still camera then reads the history texel itself, where a jittered lookup blends its neighbours in every frame and blurs the light more with every frame it is kept. the centre is pulled in front of the surface like the froxel's point: behind it, a moving camera reprojects it into last frame's froxels hidden behind the surface, which hold no history, and the froxel starts over every frame
-			vec2 centre_uv = froxel_uv(cell, vec3(0.0));
+			float2 centre_uv = froxel_uv(cell, float3(0.0));
 			float centre_depth = min(froxel_slice_depth(float(cell.z) + 0.5), froxel_surface_limit(surface));
-			vec3 centre = (froxel_lights_data.inv_view * vec4(froxel_view_dir(centre_uv, froxel_lights_data.unjittered_inv_projection) * centre_depth, 1.0)).xyz;
+			float3 centre = (froxel_lights_data.inv_view * float4(froxel_view_dir(centre_uv, froxel_lights_data.unjittered_inv_projection) * centre_depth, 1.0)).xyz;
 			// all local lights at the centre, unshadowed, against what they gave there last frame, read where the history is read: a moving or turning light shows whichever light the reservoir holds, where the sample alone misses a light it did not pick or that was shadowed
-			vec3 centre_fog_s;
-			vec3 centre_mie_s;
-			vec3 centre_rayleigh_s;
-			vec3 centre_air_extinction;
+			float3 centre_fog_s;
+			float3 centre_mie_s;
+			float3 centre_rayleigh_s;
+			float3 centre_air_extinction;
 			fog_media(centre, centre_fog_s, centre_mie_s, centre_rayleigh_s, centre_air_extinction);
 			float lights_centre = fog_local_lights(normalize(centre - froxel_lights_data.inv_view[3].xyz), centre, centre_fog_s, centre_mie_s, centre_rayleigh_s); 
 
 			if (froxel_lights_data.history_valid != 0) {
-				vec4 clip = froxel_lights_data.prev_projection * froxel_lights_data.prev_view * vec4(centre, 1.0);
-				vec3 previous = vec3(clip.xy / clip.w * 0.5 + 0.5, froxel_slice_coord(clip.w) / FROXEL_SLICES);
+				float4 clip = froxel_lights_data.prev_projection * froxel_lights_data.prev_view * float4(centre, 1.0);
+				float3 previous = float3(clip.xy / clip.w * 0.5 + 0.5, froxel_slice_coord(clip.w) / FROXEL_SLICES);
 
-				if (clip.w > 0.0 && all(greaterThanEqual(previous, vec3(0.0))) && all(lessThanEqual(previous, vec3(1.0)))) {
+				if (clip.w > 0.0 && all((previous >= float3(0.0))) && all((previous <= float3(1.0)))) {
 					// the cells around weighed by position only, and the fewest frames among them: weighed by their frames, a cell that just forgot a moved light is outvoted by neighbours that still hold it, and the old light flows back in
-					vec3 history_coord = previous * vec3(size) - 0.5;
-					ivec3 history_base = ivec3(floor(history_coord));
-					vec3 history_f = history_coord - vec3(history_base);
-					vec3 history_light_sum = vec3(0.0);
-					vec3 history_incident_sum = vec3(0.0);
-					vec3 history_direction_sum = vec3(0.0);
+					float3 history_coord = previous * float3(size) - 0.5;
+					int3 history_base = int3(floor(history_coord));
+					float3 history_f = history_coord - float3(history_base);
+					float3 history_light_sum = float3(0.0);
+					float3 history_incident_sum = float3(0.0);
+					float3 history_direction_sum = float3(0.0);
 					float history_weight = 0.0;
 					float history_frames = 1e9;
 
 					for (int i = 0; i < 8; i++) {
-						ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
-						vec4 h = texelFetch(history_light, clamp(history_base + corner, ivec3(0), size - 1), 0);
+						int3 corner = int3(i & 1, (i >> 1) & 1, i >> 2);
+						float4 h = texelFetch(history_light, clamp(history_base + corner, int3(0), size - 1), 0);
 
 						if (!(h.a > 0.0)) continue;
 
-						vec3 w3 = mix(1.0 - history_f, history_f, vec3(corner));
+						float3 w3 = lerp(1.0 - history_f, history_f, float3(corner));
 						float w = w3.x * w3.y * w3.z;
 
 						if (!(w > 0.01)) continue;
 
 						history_light_sum += h.rgb * w;
-						history_incident_sum += texelFetch(history_incident, clamp(history_base + corner, ivec3(0), size - 1), 0).rgb * w;
-						history_direction_sum += texelFetch(history_direction, clamp(history_base + corner, ivec3(0), size - 1), 0).xyz * w;
+						history_incident_sum += texelFetch(history_incident, clamp(history_base + corner, int3(0), size - 1), 0).rgb * w;
+						history_direction_sum += texelFetch(history_direction, clamp(history_base + corner, int3(0), size - 1), 0).xyz * w;
 						history_weight += w;
 						history_frames = min(history_frames, h.a);
 					}
 
 					if (history_weight > 1e-4) {
-						vec3 history = history_light_sum / history_weight;
+						float3 history = history_light_sum / history_weight;
 						// the nearest of last frame's cells at its own centre, now and then: across a cone's or a shaft's edge last frame's totals interpolated to this point differ from the total here, and a moving camera would read as a changing light
-						ivec3 nearest = clamp(ivec3(floor(history_coord + 0.5)), ivec3(0), size - 1);
+						int3 nearest = clamp(int3(floor(history_coord + 0.5)), int3(0), size - 1);
 						mat4 prev_inv_view = froxel_lights_data.prev_inv_view;
-						vec3 nearest_point = (prev_inv_view * vec4(froxel_view_dir(froxel_uv(nearest, vec3(0.0)), froxel_lights_data.prev_unjittered_inv_projection) * texelFetch(history_sum, nearest, 0).b, 1.0)).xyz;
-						vec3 nearest_fog_s;
-						vec3 nearest_mie_s;
-						vec3 nearest_rayleigh_s;
-						vec3 nearest_air_extinction;
+						float3 nearest_point = (prev_inv_view * float4(froxel_view_dir(froxel_uv(nearest, float3(0.0)), froxel_lights_data.prev_unjittered_inv_projection) * texelFetch(history_sum, nearest, 0).b, 1.0)).xyz;
+						float3 nearest_fog_s;
+						float3 nearest_mie_s;
+						float3 nearest_rayleigh_s;
+						float3 nearest_air_extinction;
 						fog_media(nearest_point, nearest_fog_s, nearest_mie_s, nearest_rayleigh_s, nearest_air_extinction);
 						float lights_now = fog_local_lights(normalize(nearest_point - prev_inv_view[3].xyz), nearest_point, nearest_fog_s, nearest_mie_s, nearest_rayleigh_s); 
 						float lights_then = texelFetch(history_sum, nearest, 0).r;
 						// measured against the light this froxel holds, not the total: a bright light that is mostly shadowed here (a lamp inside its housing) would otherwise hide a beam that moved
 						change = max(change, abs(lights_now - lights_then) / max(max(luminance(history), luminance(light)) + luminance(local_light), 1e-30));
 						frames = max(min(min(history_frames + 1.0, froxel_lights_data.accumulate), 1.0 / (froxel_lights_data.response * change)), 1.0);
-						light = mix(history, light, 1.0 / frames);
-						incident = mix(history_incident_sum / history_weight, incident, 1.0 / frames);
-						incident_direction = mix(history_direction_sum / history_weight, incident_direction, 1.0 / frames);
+						light = lerp(history, light, 1.0 / frames);
+						incident = lerp(history_incident_sum / history_weight, incident, 1.0 / frames);
+						incident_direction = lerp(history_direction_sum / history_weight, incident_direction, 1.0 / frames);
 					}
 				}
 			}
@@ -1206,14 +1206,14 @@ froxel_lights.pass = {
 			out_res.s.t = depth_share;
 			imageStore(out_a, cell, froxel_pack(out_res));
 			// the history holds the emitters' light only: the local lights are exact each frame and a moving one is never carried over
-			imageStore(out_light, cell, vec4(min(light, vec3(65000.0)), frames));
-			imageStore(out_incident, cell, vec4(min(incident, vec3(65000.0)), 0.0));
-			imageStore(out_direction, cell, vec4(clamp(incident_direction, vec3(-65000.0), vec3(65000.0)), 0.0));
+			imageStore(out_light, cell, float4(min(light, float3(65000.0)), frames));
+			imageStore(out_incident, cell, float4(min(incident, float3(65000.0)), 0.0));
+			imageStore(out_direction, cell, float4(clamp(incident_direction, float3(-65000.0), float3(65000.0)), 0.0));
 			// how much of the local lights' light gets here past the scene, for the other media in the froxels; a froxel without local light lets all of it through
-			imageStore(out_local_incident, cell, vec4(min(local_incident, vec3(65000.0)), 0.0));
-			imageStore(out_local_direction, cell, vec4(clamp(local_direction, vec3(-65000.0), vec3(65000.0)), 0.0));
-			imageStore(out_local, cell, vec4(min(local_light, vec3(65000.0)), local_unshadowed > 0.0 ? clamp(luminance(local_light) / local_unshadowed, 0.0, 1.0) : 1.0));
-			imageStore(out_sum, cell, vec4(lights_centre, uintBitsToFloat(dominant), centre_depth, 0.0));
+			imageStore(out_local_incident, cell, float4(min(local_incident, float3(65000.0)), 0.0));
+			imageStore(out_local_direction, cell, float4(clamp(local_direction, float3(-65000.0), float3(65000.0)), 0.0));
+			imageStore(out_local, cell, float4(min(local_light, float3(65000.0)), local_unshadowed > 0.0 ? clamp(luminance(local_light) / local_unshadowed, 0.0, 1.0) : 1.0));
+			imageStore(out_sum, cell, float4(lights_centre, asfloat(dominant), centre_depth, 0.0));
 		}
 	]],
 }
@@ -1368,65 +1368,65 @@ froxel_lights.filter_pass = {
 	CustomDeclarations = DECLARATIONS,
 	Shader = COMMON_GLSL .. FROXEL_GLSL .. "static const int ATLAS_COLUMNS = " .. ATLAS_COLUMNS .. ";\n" .. [[
 		// what other media read, valid in g and premultiplied by it: a lookup that blends in cells behind a surface reads less valid, not darker. the local lights' light is taken times the visibility, which the filter smooths along the light
-		void write_media_light(ivec3 cell, ivec2 atlas, float visibility) {
+		void write_media_light(int3 cell, int2 atlas, float visibility) {
 			float valid = visibility >= 0.0 ? 1.0 : 0.0;
 			float through = max(visibility, 0.0);
-			imageStore(out_visibility, atlas, vec4(through * valid, valid, 0.0, 0.0));
-			imageStore(out_incident_atlas, atlas, vec4(texelFetch(incident_volume, cell, 0).rgb * valid, 0.0));
-			imageStore(out_local_atlas, atlas, vec4(texelFetch(local_incident_volume, cell, 0).rgb * through * valid, 0.0));
-			imageStore(out_direction_atlas, atlas, vec4((texelFetch(direction_volume, cell, 0).xyz + texelFetch(local_direction_volume, cell, 0).xyz * through) * valid, 0.0));
+			imageStore(out_visibility, atlas, float4(through * valid, valid, 0.0, 0.0));
+			imageStore(out_incident_atlas, atlas, float4(texelFetch(incident_volume, cell, 0).rgb * valid, 0.0));
+			imageStore(out_local_atlas, atlas, float4(texelFetch(local_incident_volume, cell, 0).rgb * through * valid, 0.0));
+			imageStore(out_direction_atlas, atlas, float4((texelFetch(direction_volume, cell, 0).xyz + texelFetch(local_direction_volume, cell, 0).xyz * through) * valid, 0.0));
 		}
 
 		void main() {
-			ivec3 cell = ivec3(gl_GlobalInvocationID);
-			ivec3 size = imageSize(out_filtered);
+			int3 cell = int3(gl_GlobalInvocationID);
+			int3 size = imageSize(out_filtered);
 
-			if (any(greaterThanEqual(cell, size))) return;
+			if (any((cell >= size))) return;
 
-			vec4 shadowed = texelFetch(light_volume, cell, 0);
-			vec4 local_here = texelFetch(local_volume, cell, 0);
+			float4 shadowed = texelFetch(light_volume, cell, 0);
+			float4 local_here = texelFetch(local_volume, cell, 0);
 			shadowed.rgb += local_here.rgb;
-			ivec2 atlas = ivec2(cell.z % ATLAS_COLUMNS, cell.z / ATLAS_COLUMNS) * size.xy + cell.xy;
+			int2 atlas = int2(cell.z % ATLAS_COLUMNS, cell.z / ATLAS_COLUMNS) * size.xy + cell.xy;
 			write_media_light(cell, atlas, local_here.a);
 			froxel_reservoir r = froxel_unpack(imageLoad(in_a, cell));
-			uint dominant = floatBitsToUint(texelFetch(sum_volume, cell, 0).g);
+			uint dominant = asuint(texelFetch(sum_volume, cell, 0).g);
 
 			// the line to the light that gives most here: the brightest local light, or the reservoir's emitter where none reaches
 			if (dominant != FROXEL_LIGHTS_EMPTY) r.s.code = dominant;
-			vec2 uv = froxel_uv(cell, vec3(0.0));
-			vec3 view_dir = froxel_view_dir(uv, froxel_lights_data.unjittered_inv_projection);
+			float2 uv = froxel_uv(cell, float3(0.0));
+			float3 view_dir = froxel_view_dir(uv, froxel_lights_data.unjittered_inv_projection);
 			float depth = froxel_slice_depth(float(cell.z) + 0.5) * r.s.t;
-			vec3 origin = froxel_lights_data.camera_position.xyz;
-			vec3 x = (froxel_lights_data.inv_view * vec4(view_dir * depth, 1.0)).xyz;
-			vec3 radiance;
-			vec3 L;
+			float3 origin = froxel_lights_data.camera_position.xyz;
+			float3 x = (froxel_lights_data.inv_view * float4(view_dir * depth, 1.0)).xyz;
+			float3 radiance;
+			float3 L;
 			float dist;
-			vec3 shadow_target;
+			float3 shadow_target;
 
 			if (froxel_lights_data.filter_steps <= 0 || !(shadowed.a > 0.0) || !fog_light(r.s, x, radiance, L, dist, shadow_target)) {
-				imageStore(out_filtered, cell, vec4(shadowed.rgb * shadowed.a, shadowed.a));
+				imageStore(out_filtered, cell, float4(shadowed.rgb * shadowed.a, shadowed.a));
 				return;
 			}
 
-			vec3 fog_s;
-			vec3 mie_s;
-			vec3 rayleigh_s;
-			vec3 air_extinction;
+			float3 fog_s;
+			float3 mie_s;
+			float3 rayleigh_s;
+			float3 air_extinction;
 			fog_media(x, fog_s, mie_s, rayleigh_s, air_extinction);
 			// the light's own falloff, cone and phase at a point on the line, with the medium's extinction taken as here: smooth and exact, it carries a step's shadowed light to this froxel
 			float extinction = luminance(air_extinction + fog_s / max(luminance(GROUND_FOG_ALBEDO), 1e-3));
 			float here = luminance(radiance * fog_phase(dot(normalize(x - origin), L), fog_s, mie_s, rayleigh_s));
 
 			if (!(here > 0.0)) {
-				imageStore(out_filtered, cell, vec4(shadowed.rgb * shadowed.a, shadowed.a));
+				imageStore(out_filtered, cell, float4(shadowed.rgb * shadowed.a, shadowed.a));
 				return;
 			}
 
 			// one froxel's width at this depth, the step along the line
-			float step_length = max(length(froxel_view_dir(froxel_uv(cell + ivec3(1, 0, 0), vec3(0.0)), froxel_lights_data.unjittered_inv_projection) - view_dir) * depth, 1e-3);
+			float step_length = max(length(froxel_view_dir(froxel_uv(cell + int3(1, 0, 0), float3(0.0)), froxel_lights_data.unjittered_inv_projection) - view_dir) * depth, 1e-3);
 			mat4 view_projection = froxel_lights_data.projection * froxel_lights_data.view;
 			float taps = float(froxel_lights_data.filter_steps);
-			vec3 sum_shadowed = shadowed.rgb;
+			float3 sum_shadowed = shadowed.rgb;
 			float sum_exact = here;
 			float sum_visibility = max(local_here.a, 0.0);
 			float visibility_weight = local_here.a >= 0.0 ? 1.0 : 0.0;
@@ -1445,36 +1445,36 @@ froxel_lights.filter_pass = {
 
 					if (!(w > 0.0)) continue;
 
-					vec3 p = x + L * t;
-					vec4 clip = view_projection * vec4(p, 1.0);
+					float3 p = x + L * t;
+					float4 clip = view_projection * float4(p, 1.0);
 
 					if (!(clip.w > 0.0)) continue;
 
-					vec3 coord = vec3(clip.xy / clip.w * 0.5 + 0.5, froxel_slice_coord(clip.w) / FROXEL_SLICES);
+					float3 coord = float3(clip.xy / clip.w * 0.5 + 0.5, froxel_slice_coord(clip.w) / FROXEL_SLICES);
 
-					if (any(lessThan(coord, vec3(0.0))) || any(greaterThan(coord, vec3(1.0)))) continue;
+					if (any((coord < float3(0.0))) || any((coord > float3(1.0)))) continue;
 
 					// the nearest cell, not a blend: cells behind a surface hold no light, and a blend that takes them in darkens the steps near geometry while the exact light beside them does not
-					ivec3 tap = clamp(ivec3(coord * vec3(size)), ivec3(0), size - 1);
-					vec4 a = texelFetch(light_volume, tap, 0);
-					vec4 local_tap = texelFetch(local_volume, tap, 0);
+					int3 tap = clamp(int3(coord * float3(size)), int3(0), size - 1);
+					float4 a = texelFetch(light_volume, tap, 0);
+					float4 local_tap = texelFetch(local_volume, tap, 0);
 					a.rgb += local_tap.rgb;
 
 					if (local_tap.a >= 0.0 && dominant != FROXEL_LIGHTS_EMPTY) {
 						sum_visibility += local_tap.a * w;
 						visibility_weight += w;
 					}
-					vec3 p_radiance;
-					vec3 p_L;
+					float3 p_radiance;
+					float3 p_L;
 					float p_dist;
-					vec3 p_target;
+					float3 p_target;
 
 					if (!(a.a > 0.0) || !fog_light(r.s, p, p_radiance, p_L, p_dist, p_target)) continue;
 
-					vec3 p_fog_s;
-					vec3 p_mie_s;
-					vec3 p_rayleigh_s;
-					vec3 p_air_extinction;
+					float3 p_fog_s;
+					float3 p_mie_s;
+					float3 p_rayleigh_s;
+					float3 p_air_extinction;
 					fog_media(p, p_fog_s, p_mie_s, p_rayleigh_s, p_air_extinction);
 					float exact = luminance(p_radiance * fog_phase(dot(normalize(p - origin), p_L), p_fog_s, p_mie_s, p_rayleigh_s)) * exp(extinction * t);
 
@@ -1491,11 +1491,11 @@ froxel_lights.filter_pass = {
 			// an emitter's light here is averaged over the whole emitter, and near it the one point the reservoir holds is no measure of that: the ratio to its exact light spikes. a cluster's light is already its emitters' light together, and only small seen from here
 			if ((r.s.code & (FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER)) == FROXEL_LIGHTS_EMITTER) filter_share *= smoothstep(4.0, 16.0, dist / sqrt(fog_emitter_area(int(r.s.code & ~FROXEL_LIGHTS_EMITTER))));
 
-			vec3 light = mix(shadowed.rgb, sum_shadowed * (here / sum_exact), filter_share);
+			float3 light = lerp(shadowed.rgb, sum_shadowed * (here / sum_exact), filter_share);
 
 			if (any(isnan(light)) || any(isinf(light))) light = shadowed.rgb;
 
-			imageStore(out_filtered, cell, vec4(min(light * shadowed.a, vec3(65000.0)), shadowed.a));
+			imageStore(out_filtered, cell, float4(min(light * shadowed.a, float3(65000.0)), shadowed.a));
 
 			if (visibility_weight > 0.0) write_media_light(cell, atlas, sum_visibility / visibility_weight);
 		}
@@ -1583,18 +1583,18 @@ froxel_lights.spread_pass = {
 	CustomDeclarations = DECLARATIONS,
 	Shader = COMMON_GLSL .. FROXEL_GLSL .. [[
 		// the fog's scattering and extinction per meter at p
-		void spread_medium(vec3 p, out float scatter, out float extinction) {
-			vec3 fog_s;
-			vec3 mie_s;
-			vec3 rayleigh_s;
-			vec3 air_extinction;
+		void spread_medium(float3 p, out float scatter, out float extinction) {
+			float3 fog_s;
+			float3 mie_s;
+			float3 rayleigh_s;
+			float3 air_extinction;
 			fog_media(p, fog_s, mie_s, rayleigh_s, air_extinction);
 			scatter = luminance(fog_s + mie_s + rayleigh_s);
 			extinction = luminance(air_extinction) + ground_fog_mean_extinction(get_atmosphere_camera_origin(p)) * CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER * luminance(GROUND_FOG_TINT);
 		}
 
 		// 4 pi times the Henyey-Greenstein phase that sends light of this spread of directions on toward the cell it was gathered from, which lies opposite direction: the light's own lobe and the fog's phase combined by multiplying their g
-		float spread_phase(vec3 light, vec3 toward, vec3 direction) {
+		float spread_phase(float3 light, float3 toward, float3 direction) {
 			float length_toward = length(toward);
 
 			if (length_toward <= 0.0) return 1.0;
@@ -1604,128 +1604,128 @@ froxel_lights.spread_pass = {
 		}
 
 		// last frame's volume at a world point, its slices side by side; false outside it. the cells are stored times how much of them lies outside the scene's surfaces, which the field's alpha holds, and divided by it here: a cell inside the ground would pull the fog above it toward its nothing
-		bool spread_sample(vec4 grid, vec3 p, out vec4 single, out vec3 single_toward, out vec3 field, out vec3 toward, out float open) {
+		bool spread_sample(float4 grid, float3 p, out float4 single, out float3 single_toward, out float3 field, out float3 toward, out float open) {
 			float n = float(froxel_lights_data.spread_size);
-			vec3 c = (p - grid.xyz) / grid.w;
-			single = vec4(0.0);
-			single_toward = vec3(0.0);
-			field = vec3(0.0);
-			toward = vec3(0.0);
+			float3 c = (p - grid.xyz) / grid.w;
+			single = float4(0.0);
+			single_toward = float3(0.0);
+			field = float3(0.0);
+			toward = float3(0.0);
 			open = 0.0;
 
-			if (any(lessThan(c, vec3(0.0))) || any(greaterThan(c, vec3(n)))) return false;
+			if (any((c < float3(0.0))) || any((c > float3(n)))) return false;
 
-			c = clamp(c, vec3(0.5), vec3(n - 0.5));
+			c = clamp(c, float3(0.5), float3(n - 0.5));
 			float z0 = floor(c.z - 0.5);
 			float z1 = min(z0 + 1.0, n - 1.0);
-			vec2 size = vec2(n * n, n);
-			vec2 uv0 = vec2(z0 * n + c.x, c.y) / size;
-			vec2 uv1 = vec2(z1 * n + c.x, c.y) / size;
+			float2 size = float2(n * n, n);
+			float2 uv0 = float2(z0 * n + c.x, c.y) / size;
+			float2 uv1 = float2(z1 * n + c.x, c.y) / size;
 			float t = clamp(c.z - 0.5 - z0, 0.0, 1.0);
-			vec4 field_open = mix(textureLod(field_history, uv0, 0.0), textureLod(field_history, uv1, 0.0), t);
+			float4 field_open = lerp(textureLod(field_history, uv0, 0.0), textureLod(field_history, uv1, 0.0), t);
 			open = field_open.a;
 
 			if (!(field_open.a > 1e-3)) return true;
 
-			single = mix(textureLod(single_history, uv0, 0.0), textureLod(single_history, uv1, 0.0), t);
+			single = lerp(textureLod(single_history, uv0, 0.0), textureLod(single_history, uv1, 0.0), t);
 			single.rgb /= field_open.a;
-			single_toward = mix(textureLod(single_toward_history, uv0, 0.0).xyz, textureLod(single_toward_history, uv1, 0.0).xyz, t) / field_open.a;
+			single_toward = lerp(textureLod(single_toward_history, uv0, 0.0).xyz, textureLod(single_toward_history, uv1, 0.0).xyz, t) / field_open.a;
 			field = field_open.rgb / field_open.a;
-			toward = mix(textureLod(toward_history, uv0, 0.0).xyz, textureLod(toward_history, uv1, 0.0).xyz, t) / field_open.a;
+			toward = lerp(textureLod(toward_history, uv0, 0.0).xyz, textureLod(toward_history, uv1, 0.0).xyz, t) / field_open.a;
 			return true;
 		}
 
 		void main() {
-			ivec3 cell = ivec3(gl_GlobalInvocationID);
+			int3 cell = int3(gl_GlobalInvocationID);
 			int n = froxel_lights_data.spread_size;
 
-			if (any(greaterThanEqual(cell, ivec3(n)))) return;
+			if (any((cell >= int3(n)))) return;
 
-			uvec3 h = pcg3d(uvec3(uvec2(cell.xy), uint(cell.z) + uint(froxel_lights_data.frame) * 128u + 57u));
+			uint3 h = pcg3d(uint3(uint2(cell.xy), uint(cell.z) + uint(froxel_lights_data.frame) * 128u + 57u));
 			fog_rng = h.x ^ h.y ^ h.z;
-			vec4 grid = froxel_lights_data.spread_grid;
-			vec4 prev_grid = froxel_lights_data.spread_prev_grid;
-			vec3 x = grid.xyz + (vec3(cell) + 0.5) * grid.w;
-			ivec2 texel = ivec2(cell.z * n + cell.x, cell.y);
+			float4 grid = froxel_lights_data.spread_grid;
+			float4 prev_grid = froxel_lights_data.spread_prev_grid;
+			float3 x = grid.xyz + (float3(cell) + 0.5) * grid.w;
+			int2 texel = int2(cell.z * n + cell.x, cell.y);
 			bool history = froxel_lights_data.spread_history != 0;
 			float scatter_x;
 			float extinction_x;
 			spread_medium(x, scatter_x, extinction_x);
 			// the once scattered light at a random point in the cell, averaged over frames: the cell's mean, where its centre alone misjudges a light's 1 / r^2 peak inside it
-			vec3 point = x + (vec3(fog_random(), fog_random(), fog_random()) - 0.5) * grid.w;
+			float3 point = x + (float3(fog_random(), fog_random(), fog_random()) - 0.5) * grid.w;
 			// every local light exactly, shadowed, and where it comes from summed by its luminance
-			vec3 single_toward = vec3(0.0);
-			vec3 local = vec3(0.0);
+			float3 single_toward = float3(0.0);
+			float3 local = float3(0.0);
 			int light_cell = light_grid_cell(point);
 
 			for (int word = 0; word < light_grid_words(froxel_lights_data.light_count); word++) {
 				uint bits = light_grid_word(light_cell, word, froxel_lights_data.light_count);
 
 				while (bits != 0u) {
-					int i = word * 32 + findLSB(bits);
+					int i = word * 32 + firstbitlow(bits);
 					bits &= bits - 1u;
-					vec3 L;
-					vec3 incident = froxel_incident(point, fog_sample(1.0, uint(i), vec2(fog_random(), fog_random())), true, L);
+					float3 L;
+					float3 incident = froxel_incident(point, fog_sample(1.0, uint(i), float2(fog_random(), fog_random())), true, L);
 					local += incident;
 					single_toward += L * luminance(incident);
 				}
 			}
 
 			// one emitter sample
-			vec3 emitter = vec3(0.0);
+			float3 emitter = float3(0.0);
 
 			if (froxel_lights_data.emitter_count > 0) {
 				fog_sample s;
 				s.t = 1.0;
-				s.uv = vec2(fog_random(), fog_random());
+				s.uv = float2(fog_random(), fog_random());
 
 				if (s.uv.x + s.uv.y > 1.0) s.uv = 1.0 - s.uv;
 
 				float tree_pdf;
-				int e = emitter_tree_pick(fog_random(), fog_rng, fog_random() < 0.5, point, vec3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS, tree_pdf);
+				int e = emitter_tree_pick(fog_random(), fog_rng, fog_random() < 0.5, point, float3(0.0), FROXEL_LIGHTS_EMITTER_RADIUS, tree_pdf);
 
 				if (e >= 0 && tree_pdf > 0.0) {
 					s.code = uint(e) | FROXEL_LIGHTS_EMITTER;
-					vec3 L;
+					float3 L;
 					emitter = froxel_incident(point, s, true, L) * fog_emitter_area(e) / tree_pdf;
 					single_toward += L * luminance(emitter);
 				}
 			}
 
-			vec3 single = local + emitter;
+			float3 single = local + emitter;
 
 			if (any(isnan(single)) || any(isinf(single)) || any(isnan(single_toward)) || any(isinf(single_toward))) {
-				single = vec3(0.0);
-				single_toward = vec3(0.0);
+				single = float3(0.0);
+				single_toward = float3(0.0);
 			}
 
 			float frames = 1.0;
-			vec4 previous_single;
-			vec3 previous_single_toward;
-			vec3 previous_field;
-			vec3 previous_toward;
+			float4 previous_single;
+			float3 previous_single_toward;
+			float3 previous_field;
+			float3 previous_toward;
 			float previous_open;
 			bool had_field = history && spread_sample(prev_grid, x, previous_single, previous_single_toward, previous_field, previous_toward, previous_open);
 
 			if (had_field && previous_single.a > 0.0) {
 				frames = min(previous_single.a + 1.0, froxel_lights_data.accumulate);
-				single = mix(previous_single.rgb, single, 1.0 / frames);
-				single_toward = mix(previous_single_toward, single_toward, 1.0 / frames);
+				single = lerp(previous_single.rgb, single, 1.0 / frames);
+				single_toward = lerp(previous_single_toward, single_toward, 1.0 / frames);
 			}
 
 			// whether the cell's centre lies inside the scene's surfaces: one of two opposite rays meets a surface from behind. averaged over frames into how open the cell is
-			vec3 probe = normalize(vec3(fog_random(), fog_random(), fog_random()) * 2.0 - 1.0 + 1e-4);
+			float3 probe = normalize(float3(fog_random(), fog_random(), fog_random()) * 2.0 - 1.0 + 1e-4);
 			float open = scene_hit_inside(x, probe, grid.w * float(n)) || scene_hit_inside(x, -probe, grid.w * float(n)) ? 0.0 : 1.0;
 			// its own light over a sphere of its volume: the integral of exp(-extinction * r) / (4 pi r^2) over it is (1 - exp(-extinction * R)) / extinction
 			float radius = pow(3.0 / (4.0 * PI), 1.0 / 3.0) * grid.w;
-			vec3 field = (single + previous_field) * scatter_x * (extinction_x > 1e-9 ? (1.0 - exp(-extinction_x * radius)) / extinction_x : radius);
-			vec3 axis = normalize(vec3(fog_random(), fog_random(), fog_random()) * 2.0 - 1.0 + 1e-4);
+			float3 field = (single + previous_field) * scatter_x * (extinction_x > 1e-9 ? (1.0 - exp(-extinction_x * radius)) / extinction_x : radius);
+			float3 axis = normalize(float3(fog_random(), fog_random(), fog_random()) * 2.0 - 1.0 + 1e-4);
 			float angle = 6.28318530718 * fog_random();
 			mat3 turn = cos(angle) * mat3(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0) + sin(angle) * mat3(0.0, axis.z, -axis.y, -axis.z, 0.0, axis.x, axis.y, -axis.x, 0.0) + (1.0 - cos(angle)) * outerProduct(axis, axis);
 			float directions = float(froxel_lights_data.spread_directions);
 			float inner = radius;
 			// where the gathered light comes from, summed by its luminance: light spreading out from a lamp keeps flowing away from it, and the fog's forward phase sends far more of it on than sideways
-			vec3 toward = vec3(0.0);
+			float3 toward = float3(0.0);
 
 			for (int shell = 0; shell < froxel_lights_data.spread_shells; shell++) {
 				float outer = inner * 2.0;
@@ -1733,13 +1733,13 @@ froxel_lights.spread_pass = {
 				for (int i = 0; i < froxel_lights_data.spread_directions; i++) {
 					float z = 1.0 - (2.0 * float(i) + 1.0) / directions;
 					float phi = 2.39996323 * float(i + shell * 7);
-					vec3 direction = turn * vec3(sqrt(max(1.0 - z * z, 0.0)) * vec2(cos(phi), sin(phi)), z);
-					float r = mix(inner, outer, fog_random());
-					vec3 y = x + direction * r;
-					vec4 single_y;
-					vec3 single_toward_y;
-					vec3 field_y;
-					vec3 toward_y;
+					float3 direction = turn * float3(sqrt(max(1.0 - z * z, 0.0)) * float2(cos(phi), sin(phi)), z);
+					float r = lerp(inner, outer, fog_random());
+					float3 y = x + direction * r;
+					float4 single_y;
+					float3 single_toward_y;
+					float3 field_y;
+					float3 toward_y;
 					float open_y;
 
 					if (!history || !spread_sample(prev_grid, y, single_y, single_toward_y, field_y, toward_y, open_y)) continue;
@@ -1751,7 +1751,7 @@ froxel_lights.spread_pass = {
 					float extinction_y;
 					spread_medium(y, scatter_y, extinction_y);
 					// y scatters its light on toward x by the fog's phase, the light's spread of directions at y taken as a Henyey-Greenstein lobe as one sided as it is
-					vec3 gathered = (single_y.rgb * spread_phase(single_y.rgb, single_toward_y, direction) + field_y * spread_phase(field_y, toward_y, direction)) * scatter_y * (outer - inner) / directions * exp(-0.5 * (extinction_x + extinction_y) * r);
+					float3 gathered = (single_y.rgb * spread_phase(single_y.rgb, single_toward_y, direction) + field_y * spread_phase(field_y, toward_y, direction)) * scatter_y * (outer - inner) / directions * exp(-0.5 * (extinction_x + extinction_y) * r);
 					field += gathered;
 					toward += direction * luminance(gathered);
 				}
@@ -1760,21 +1760,21 @@ froxel_lights.spread_pass = {
 			}
 
 			if (any(isnan(field)) || any(isinf(field)) || any(isnan(toward)) || any(isinf(toward))) {
-				field = vec3(0.0);
-				toward = vec3(0.0);
+				field = float3(0.0);
+				toward = float3(0.0);
 			}
 
 			// the random shells averaged over frames; the volume it converges to is the same
 			if (had_field) {
-				field = mix(previous_field, field, 0.25);
-				toward = mix(previous_toward, toward, 0.25);
-				open = mix(previous_open, open, 0.25);
+				field = lerp(previous_field, field, 0.25);
+				toward = lerp(previous_toward, toward, 0.25);
+				open = lerp(previous_open, open, 0.25);
 			}
 
-			imageStore(out_field, texel, vec4(min(field, vec3(65000.0)) * open, open));
-			imageStore(out_toward, texel, vec4(clamp(toward, vec3(-65000.0), vec3(65000.0)) * open, 0.0));
-			imageStore(out_single, texel, vec4(min(single, vec3(65000.0)) * open, frames));
-			imageStore(out_single_toward, texel, vec4(clamp(single_toward, vec3(-65000.0), vec3(65000.0)) * open, 0.0));
+			imageStore(out_field, texel, float4(min(field, float3(65000.0)) * open, open));
+			imageStore(out_toward, texel, float4(clamp(toward, float3(-65000.0), float3(65000.0)) * open, 0.0));
+			imageStore(out_single, texel, float4(min(single, float3(65000.0)) * open, frames));
+			imageStore(out_single_toward, texel, float4(clamp(single_toward, float3(-65000.0), float3(65000.0)) * open, 0.0));
 		}
 	]],
 }

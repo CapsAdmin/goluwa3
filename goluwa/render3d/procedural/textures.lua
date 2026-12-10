@@ -16,14 +16,14 @@ local COMMON = glsl_common.GetHashGLSL() .. [[
 #define TAU 6.28318530718
 
 struct Surface {
-	vec3 albedo;
+	float3 albedo;
 	float alpha;
 	float height;
 	float roughness;
 	float transmission;
 };
 
-Surface surface(vec3 albedo, float alpha, float height, float roughness, float transmission) {
+Surface surface(float3 albedo, float alpha, float height, float roughness, float transmission) {
 	Surface s;
 	s.albedo = albedo;
 	s.alpha = alpha;
@@ -33,41 +33,41 @@ Surface surface(vec3 albedo, float alpha, float height, float roughness, float t
 	return s;
 }
 
-float hash1(ivec2 c) { return pcg_unorm(pcg3d(uvec3(uvec2(c), SEED)).x); }
-vec2 hash2(ivec2 c) { return vec2(pcg3d(uvec3(uvec2(c), SEED)).xy >> 8u) * (1.0 / 16777216.0); }
-float hash1(ivec3 c) { return pcg_unorm(pcg4d(uvec4(uvec3(c), SEED)).x); }
-vec3 hash3(ivec3 c) { return vec3(pcg4d(uvec4(uvec3(c), SEED)).xyz >> 8u) * (1.0 / 16777216.0); }
+float hash1(int2 c) { return pcg_unorm(pcg3d(uint3(uint2(c), SEED)).x); }
+float2 hash2(int2 c) { return float2(pcg3d(uint3(uint2(c), SEED)).xy >> 8u) * (1.0 / 16777216.0); }
+float hash1(int3 c) { return pcg_unorm(pcg4d(uint4(uint3(c), SEED)).x); }
+float3 hash3(int3 c) { return float3(pcg4d(uint4(uint3(c), SEED)).xyz >> 8u) * (1.0 / 16777216.0); }
 
-float rand(int s, int n) { return pcg_unorm(pcg4d(uvec4(uint(s), uint(n), SEED, 40503u)).x); }
+float rand(int s, int n) { return pcg_unorm(pcg4d(uint4(uint(s), uint(n), SEED, 40503u)).x); }
 
-ivec2 wrap(ivec2 c, ivec2 period) { return ((c % period) + period) % period; }
+int2 wrap(int2 c, int2 period) { return ((c % period) + period) % period; }
 
-vec2 grad2(ivec2 c) {
+float2 grad2(int2 c) {
 	float a = hash1(c) * TAU;
-	return vec2(cos(a), sin(a));
+	return float2(cos(a), sin(a));
 }
 
-float gnoise(vec2 p, ivec2 period) {
-	vec2 i = floor(p);
-	vec2 f = p - i;
-	ivec2 c = ivec2(i);
-	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+float gnoise(float2 p, int2 period) {
+	float2 i = floor(p);
+	float2 f = p - i;
+	int2 c = int2(i);
+	float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 	float a = dot(grad2(wrap(c, period)), f);
-	float b = dot(grad2(wrap(c + ivec2(1, 0), period)), f - vec2(1.0, 0.0));
-	float d = dot(grad2(wrap(c + ivec2(0, 1), period)), f - vec2(0.0, 1.0));
-	float e = dot(grad2(wrap(c + ivec2(1, 1), period)), f - vec2(1.0, 1.0));
-	return mix(mix(a, b, u.x), mix(d, e, u.x), u.y) * 1.4142;
+	float b = dot(grad2(wrap(c + int2(1, 0), period)), f - float2(1.0, 0.0));
+	float d = dot(grad2(wrap(c + int2(0, 1), period)), f - float2(0.0, 1.0));
+	float e = dot(grad2(wrap(c + int2(1, 1), period)), f - float2(1.0, 1.0));
+	return lerp(lerp(a, b, u.x), lerp(d, e, u.x), u.y) * 1.4142;
 }
 
-float gnoise(vec2 p) { return gnoise(p, ivec2(1 << 20)); }
+float gnoise(float2 p) { return gnoise(p, int2(1 << 20)); }
 
-float fbm(vec2 p, ivec2 period, int octaves) {
+float fbm(float2 p, int2 period, int octaves) {
 	float sum = 0.0;
 	float amplitude = 0.5;
 	float norm = 0.0;
 
 	for (int i = 0; i < octaves; i++) {
-		sum += gnoise(p + vec2(float(i * 17), float(i * 31)), period) * amplitude;
+		sum += gnoise(p + float2(float(i * 17), float(i * 31)), period) * amplitude;
 		norm += amplitude;
 		p *= 2.0;
 		period *= 2;
@@ -77,66 +77,66 @@ float fbm(vec2 p, ivec2 period, int octaves) {
 	return sum / norm;
 }
 
-float fbm(vec2 p, int octaves) { return fbm(p, ivec2(1 << 20), octaves); }
+float fbm(float2 p, int octaves) { return fbm(p, int2(1 << 20), octaves); }
 
-vec3 voronoi(vec2 p, ivec2 period, float jitter) {
-	ivec2 c = ivec2(floor(p));
-	vec2 f = p - vec2(c);
+float3 voronoi(float2 p, int2 period, float jitter) {
+	int2 c = int2(floor(p));
+	float2 f = p - float2(c);
 	float f1 = 8.0;
 	float f2 = 8.0;
 	float id = 0.0;
 
 	for (int y = -1; y <= 1; y++) {
 		for (int x = -1; x <= 1; x++) {
-			ivec2 o = ivec2(x, y);
-			ivec2 cell = wrap(c + o, period);
-			vec2 point = vec2(o) + 0.5 + (hash2(cell) - 0.5) * jitter;
+			int2 o = int2(x, y);
+			int2 cell = wrap(c + o, period);
+			float2 point = float2(o) + 0.5 + (hash2(cell) - 0.5) * jitter;
 			float d = length(point - f);
 
 			if (d < f1) {
 				f2 = f1;
 				f1 = d;
-				id = hash1(cell + ivec2(7, 13));
+				id = hash1(cell + int2(7, 13));
 			} else if (d < f2) {
 				f2 = d;
 			}
 		}
 	}
 
-	return vec3(f1, f2, id);
+	return float3(f1, f2, id);
 }
 
-vec3 grad3(ivec3 c) {
-	return normalize(hash3(c) * 2.0 - 1.0 + vec3(0.0001));
+float3 grad3(int3 c) {
+	return normalize(hash3(c) * 2.0 - 1.0 + float3(0.0001));
 }
 
-float gnoise3(vec3 p) {
-	vec3 i = floor(p);
-	vec3 f = p - i;
-	ivec3 c = ivec3(i);
-	vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+float gnoise3(float3 p) {
+	float3 i = floor(p);
+	float3 f = p - i;
+	int3 c = int3(i);
+	float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 	float n000 = dot(grad3(c), f);
-	float n100 = dot(grad3(c + ivec3(1, 0, 0)), f - vec3(1, 0, 0));
-	float n010 = dot(grad3(c + ivec3(0, 1, 0)), f - vec3(0, 1, 0));
-	float n110 = dot(grad3(c + ivec3(1, 1, 0)), f - vec3(1, 1, 0));
-	float n001 = dot(grad3(c + ivec3(0, 0, 1)), f - vec3(0, 0, 1));
-	float n101 = dot(grad3(c + ivec3(1, 0, 1)), f - vec3(1, 0, 1));
-	float n011 = dot(grad3(c + ivec3(0, 1, 1)), f - vec3(0, 1, 1));
-	float n111 = dot(grad3(c + ivec3(1, 1, 1)), f - vec3(1, 1, 1));
-	return mix(
-		mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
-		mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
+	float n100 = dot(grad3(c + int3(1, 0, 0)), f - float3(1, 0, 0));
+	float n010 = dot(grad3(c + int3(0, 1, 0)), f - float3(0, 1, 0));
+	float n110 = dot(grad3(c + int3(1, 1, 0)), f - float3(1, 1, 0));
+	float n001 = dot(grad3(c + int3(0, 0, 1)), f - float3(0, 0, 1));
+	float n101 = dot(grad3(c + int3(1, 0, 1)), f - float3(1, 0, 1));
+	float n011 = dot(grad3(c + int3(0, 1, 1)), f - float3(0, 1, 1));
+	float n111 = dot(grad3(c + int3(1, 1, 1)), f - float3(1, 1, 1));
+	return lerp(
+		lerp(lerp(n000, n100, u.x), lerp(n010, n110, u.x), u.y),
+		lerp(lerp(n001, n101, u.x), lerp(n011, n111, u.x), u.y),
 		u.z
 	) * 1.6;
 }
 
-float fbm3(vec3 p, int octaves) {
+float fbm3(float3 p, int octaves) {
 	float sum = 0.0;
 	float amplitude = 0.5;
 	float norm = 0.0;
 
 	for (int i = 0; i < octaves; i++) {
-		sum += gnoise3(p + vec3(float(i) * 17.3)) * amplitude;
+		sum += gnoise3(p + float3(float(i) * 17.3)) * amplitude;
 		norm += amplitude;
 		p *= 2.03;
 		amplitude *= 0.5;
@@ -145,9 +145,9 @@ float fbm3(vec3 p, int octaves) {
 	return sum / norm;
 }
 
-vec3 voronoi3(vec3 p) {
-	ivec3 c = ivec3(floor(p));
-	vec3 f = p - vec3(c);
+float3 voronoi3(float3 p) {
+	int3 c = int3(floor(p));
+	float3 f = p - float3(c);
 	float f1 = 8.0;
 	float f2 = 8.0;
 	float id = 0.0;
@@ -155,14 +155,14 @@ vec3 voronoi3(vec3 p) {
 	for (int z = -1; z <= 1; z++) {
 		for (int y = -1; y <= 1; y++) {
 			for (int x = -1; x <= 1; x++) {
-				ivec3 o = ivec3(x, y, z);
-				vec3 point = vec3(o) + hash3(c + o);
+				int3 o = int3(x, y, z);
+				float3 point = float3(o) + hash3(c + o);
 				float d = length(point - f);
 
 				if (d < f1) {
 					f2 = f1;
 					f1 = d;
-					id = hash1(c + o + ivec3(11, 3, 5));
+					id = hash1(c + o + int3(11, 3, 5));
 				} else if (d < f2) {
 					f2 = d;
 				}
@@ -170,29 +170,29 @@ vec3 voronoi3(vec3 p) {
 		}
 	}
 
-	return vec3(f1, f2, id);
+	return float3(f1, f2, id);
 }
 
-vec2 segment(vec2 p, vec2 a, vec2 b) {
-	vec2 ab = b - a;
+float2 segment(float2 p, float2 a, float2 b) {
+	float2 ab = b - a;
 	float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
-	return vec2(length(p - a - ab * t), t);
+	return float2(length(p - a - ab * t), t);
 }
 
-vec2 bezier(vec2 a, vec2 b, vec2 c, float t) {
-	return mix(mix(a, b, t), mix(b, c, t), t);
+float2 bezier(float2 a, float2 b, float2 c, float t) {
+	return lerp(lerp(a, b, t), lerp(b, c, t), t);
 }
 
 float coverage(float distance_in_pixels) {
 	return clamp(distance_in_pixels + 0.5, 0.0, 1.0);
 }
 
-vec3 vary(vec3 color, float amount, float r) {
+float3 vary(float3 color, float amount, float r) {
 	return color * (1.0 + (r * 2.0 - 1.0) * amount);
 }
 
 struct Canvas {
-	vec3 color;
+	float3 color;
 	float alpha;
 	float height;
 	float roughness;
@@ -201,7 +201,7 @@ struct Canvas {
 
 Canvas canvas() {
 	Canvas c;
-	c.color = vec3(0.0);
+	c.color = float3(0.0);
 	c.alpha = 0.0;
 	c.height = 0.0;
 	c.roughness = 0.0;
@@ -209,7 +209,7 @@ Canvas canvas() {
 	return c;
 }
 
-void paint(inout Canvas c, vec3 color, float cover, float height, float roughness, float transmission) {
+void paint(inout Canvas c, float3 color, float cover, float height, float roughness, float transmission) {
 	c.color = color * cover + c.color * (1.0 - cover);
 	c.alpha = cover + c.alpha * (1.0 - cover);
 	c.height = height * cover + c.height * (1.0 - cover);
@@ -224,33 +224,33 @@ Surface finish(Canvas c) {
 ]]
 local NORMAL = [[
 #ifndef CUSTOM_NORMAL
-vec3 surface_normal(vec2 uv) {
-	vec2 e = 1.0 / SIZE;
+float3 surface_normal(float2 uv) {
+	float2 e = 1.0 / SIZE;
 	Surface s = surface_at(uv);
-	Surface sx = surface_at(uv + vec2(e.x, 0.0));
-	Surface sy = surface_at(uv + vec2(0.0, e.y));
+	Surface sx = surface_at(uv + float2(e.x, 0.0));
+	Surface sy = surface_at(uv + float2(0.0, e.y));
 	float hx = sx.alpha < 0.5 ? s.height : sx.height;
 	float hy = sy.alpha < 0.5 ? s.height : sy.height;
-	return normalize(vec3((s.height - hx) / e.x * BUMP, (s.height - hy) / e.y * BUMP, 1.0));
+	return normalize(float3((s.height - hx) / e.x * BUMP, (s.height - hy) / e.y * BUMP, 1.0));
 }
 #endif
 ]]
 local MAIN = {
 	albedo = [[
-vec4 shade(vec2 uv, vec3 dir) {
+float4 shade(float2 uv, float3 dir) {
 	Surface s = surface_at(uv);
-	return vec4(max(s.albedo, vec3(0.0)), clamp(s.alpha, 0.0, 1.0));
+	return float4(max(s.albedo, float3(0.0)), clamp(s.alpha, 0.0, 1.0));
 }
 ]],
 	normal = [[
-vec4 shade(vec2 uv, vec3 dir) {
-	return vec4(surface_normal(uv) * 0.5 + 0.5, 1.0);
+float4 shade(float2 uv, float3 dir) {
+	return float4(surface_normal(uv) * 0.5 + 0.5, 1.0);
 }
 ]],
 	-- green is how far each texel sits below its surroundings (grooves, joints, pits) at a fine and a broad radius, so
 	-- grime and moss can settle into the relief at render time without the height map
 	roughness = [[
-vec4 shade(vec2 uv, vec3 dir) {
+float4 shade(float2 uv, float3 dir) {
 	Surface s = surface_at(uv);
 	float cavity = 0.0;
 
@@ -260,28 +260,28 @@ vec4 shade(vec2 uv, vec3 dir) {
 
 		for (int i = 0; i < 4; i++) {
 			float angle = float(i) * 1.5707963 + float(ring) * 0.7853982;
-			around += surface_at(uv + vec2(cos(angle), sin(angle)) * radius).height;
+			around += surface_at(uv + float2(cos(angle), sin(angle)) * radius).height;
 		}
 
 		cavity = max(cavity, (around / 4.0 - s.height) * BUMP / radius * 2.0);
 	}
 
-	return vec4(clamp(s.alpha > 0.0 ? s.roughness : ROUGHNESS, 0.0, 1.0), clamp(cavity, 0.0, 1.0), 0.0, 1.0);
+	return float4(clamp(s.alpha > 0.0 ? s.roughness : ROUGHNESS, 0.0, 1.0), clamp(cavity, 0.0, 1.0), 0.0, 1.0);
 }
 ]],
 	height = [[
-vec4 shade(vec2 uv, vec3 dir) {
-	return vec4(vec3(clamp(surface_at(uv).height, 0.0, 1.0)), 1.0);
+float4 shade(float2 uv, float3 dir) {
+	return float4(float3(clamp(surface_at(uv).height, 0.0, 1.0)), 1.0);
 }
 ]],
 	blend = [[
-vec4 shade(vec2 uv, vec3 dir) {
-	return vec4(blend_at(uv), 0.0, 1.0);
+float4 shade(float2 uv, float3 dir) {
+	return float4(blend_at(uv), 0.0, 1.0);
 }
 ]],
 	transmission = [[
-vec4 shade(vec2 uv, vec3 dir) {
-	return vec4(vec3(clamp(surface_at(uv).transmission, 0.0, 1.0)), 1.0);
+float4 shade(float2 uv, float3 dir) {
+	return float4(float3(clamp(surface_at(uv).transmission, 0.0, 1.0)), 1.0);
 }
 ]],
 }
@@ -317,7 +317,7 @@ local function build_constants(kind_name, kind, config)
 			"static const uint SEED = %uu;"
 		):format(config.seed % 2147483648),
 		(
-			"static const vec2 SIZE = vec2(%d.0, %d.0);"
+			"static const float2 SIZE = float2(%d.0, %d.0);"
 		):format(config.width, config.height),
 	}
 	local keys = {}
@@ -348,7 +348,7 @@ local function build_constants(kind_name, kind, config)
 				r, g, b = srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b)
 			end
 
-			lines[#lines + 1] = ("static const vec3 %s = vec3(%.6f, %.6f, %.6f);"):format(name, r, g, b)
+			lines[#lines + 1] = ("static const float3 %s = float3(%.6f, %.6f, %.6f);"):format(name, r, g, b)
 		elseif type(value) == "boolean" then
 			lines[#lines + 1] = ("static const bool %s = %s;"):format(name, tostring(value))
 		else

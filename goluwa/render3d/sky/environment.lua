@@ -12,23 +12,23 @@ local SAMPLER = {
 local MAP_WIDTH = 2048
 local SHADER_WRAPPER = [[
 
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
+	float4 shade(float2 uv, float3 _cube_dir) {
 		float phi = (uv.x - 0.5) * 6.28318530718;
 		float theta = (0.5 - uv.y) * 3.14159265359;
-		vec3 dir = vec3(cos(theta) * cos(phi), sin(theta), cos(theta) * sin(phi));
-		vec3 sun = normalize(vec3(%.6f, %.6f, %.6f));
+		float3 dir = float3(cos(theta) * cos(phi), sin(theta), cos(theta) * sin(phi));
+		float3 sun = normalize(float3(%.6f, %.6f, %.6f));
 		float ground = %.6f;
-		vec3 color = get_atmosphere(dir, sun, vec3(0.0));
+		float3 color = get_atmosphere(dir, sun, float3(0.0));
 
 		if (ground > 0.0 && dir.y < 0.0) {
-			vec3 horizon = get_atmosphere(normalize(vec3(dir.x, 0.0, dir.z)), sun, vec3(0.0));
-			vec3 overhead = get_atmosphere(vec3(0.0, 1.0, 0.0), sun, vec3(0.0));
-			color = mix(horizon, ground * 0.5 * (horizon + overhead), smoothstep(0.0, -0.08, dir.y));
+			float3 horizon = get_atmosphere(normalize(float3(dir.x, 0.0, dir.z)), sun, float3(0.0));
+			float3 overhead = get_atmosphere(float3(0.0, 1.0, 0.0), sun, float3(0.0));
+			color = lerp(horizon, ground * 0.5 * (horizon + overhead), smoothstep(0.0, -0.08, dir.y));
 		}
 
-		if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
+		if (any(isnan(color)) || any(isinf(color))) color = float3(0.0);
 
-		return vec4(max(color, vec3(0.0)), 1.0);
+		return float4(max(color, float3(0.0)), 1.0);
 	}
 ]]
 local cache = {}

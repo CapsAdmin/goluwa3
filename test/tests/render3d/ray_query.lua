@@ -63,11 +63,11 @@ local function trace(tlas, cmd, rays)
 			void main() {
 				uint i = gl_GlobalInvocationID.x;
 				uint b = i * ]] .. RAY_WORDS .. [[u;
-				vec3 origin = uintBitsToFloat(uvec3(rays[b], rays[b + 1u], rays[b + 2u]));
-				vec3 dir = uintBitsToFloat(uvec3(rays[b + 4u], rays[b + 5u], rays[b + 6u]));
+				float3 origin = asfloat(uint3(rays[b], rays[b + 1u], rays[b + 2u]));
+				float3 dir = asfloat(uint3(rays[b + 4u], rays[b + 5u], rays[b + 6u]));
 				bool confirm = rays[b + 10u] != 0u;
 				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene, rays[b + 8u], rays[b + 9u], origin, uintBitsToFloat(rays[b + 3u]), dir, uintBitsToFloat(rays[b + 7u]));
+				rayQueryInitializeEXT(query, scene, rays[b + 8u], rays[b + 9u], origin, asfloat(rays[b + 3u]), dir, asfloat(rays[b + 7u]));
 
 				while (rayQueryProceedEXT(query)) {
 					if (confirm) rayQueryConfirmIntersectionEXT(query);
@@ -83,18 +83,18 @@ local function trace(tlas, cmd, rays)
 				results[r] = 1u;
 				results[r + 1u] = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
 				results[r + 2u] = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
-				results[r + 3u] = floatBitsToUint(rayQueryGetIntersectionTEXT(query, true));
+				results[r + 3u] = asuint(rayQueryGetIntersectionTEXT(query, true));
 				results[r + 4u] = rayQueryGetIntersectionFrontFaceEXT(query, true) ? 1u : 0u;
-				vec2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
-				results[r + 5u] = floatBitsToUint(barycentrics.x);
-				results[r + 6u] = floatBitsToUint(barycentrics.y);
+				float2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+				results[r + 5u] = asuint(barycentrics.x);
+				results[r + 6u] = asuint(barycentrics.y);
 				mat4x3 to_world = rayQueryGetIntersectionObjectToWorldEXT(query, true);
-				results[r + 7u] = floatBitsToUint(to_world[0].x);
-				results[r + 8u] = floatBitsToUint(to_world[0].y);
-				results[r + 9u] = floatBitsToUint(to_world[0].z);
-				results[r + 10u] = floatBitsToUint(to_world[3].x);
-				results[r + 11u] = floatBitsToUint(to_world[3].y);
-				results[r + 12u] = floatBitsToUint(to_world[3].z);
+				results[r + 7u] = asuint(to_world[0].x);
+				results[r + 8u] = asuint(to_world[0].y);
+				results[r + 9u] = asuint(to_world[0].z);
+				results[r + 10u] = asuint(to_world[3].x);
+				results[r + 11u] = asuint(to_world[3].y);
+				results[r + 12u] = asuint(to_world[3].z);
 			}
 		]],
 	}

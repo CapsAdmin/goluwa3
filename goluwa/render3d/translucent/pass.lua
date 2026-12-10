@@ -89,10 +89,10 @@ local TRANSLUCENT_GLSL = [[
 				#define TRANSLUCENT_INPUT
 				struct TranslucentInput {
 					Surface surface;
-					vec2 frag_coord;
-					vec3 world_pos;
+					float2 frag_coord;
+					float3 world_pos;
 					float transmittance;
-					vec2 motion;
+					float2 motion;
 					float curvature;
 					bool unlit;
 					bool additive;
@@ -100,48 +100,48 @@ local TRANSLUCENT_GLSL = [[
 					bool display_referred;
 					bool vertex_tint;
 					bool refractive;
-					vec4 tint;
-					vec3 additive_emission;
-					vec4 refraction_params;
+					float4 tint;
+					float3 additive_emission;
+					float4 refraction_params;
 				};
 
 				struct TranslucentOutput {
-					vec4 color;
-					vec4 motion;
-					vec3 additive;
+					float4 color;
+					float4 motion;
+					float3 additive;
 				};
 
 				#endif
 ]]
 -- the pixel the lit fragment covers, for the refraction and reflection noise
-local FRAG_COORD_GLSL = "\n#ifndef TL_FRAG_COORD\n#define TL_FRAG_COORD\nstatic vec2 tl_frag_coord;\n#endif\n"
+local FRAG_COORD_GLSL = "\n#ifndef TL_FRAG_COORD\n#define TL_FRAG_COORD\nstatic float2 tl_frag_coord;\n#endif\n"
 local SHADE_GLSL = [[
 				TranslucentOutput translucent_shade(TranslucentInput t) {
 					TranslucentOutput o;
-					o.color = vec4(0.0);
-					o.motion = vec4(0.0);
-					o.additive = vec3(0.0);
+					o.color = float4(0.0);
+					o.motion = float4(0.0);
+					o.additive = float3(0.0);
 					tl_frag_coord = t.frag_coord;
 					refraction_ray_count = 0;
 					screen_read_count = 0;
-					vec2 screen_uv = t.frag_coord / lighting_data.render_size;
-					vec3 world_pos = t.world_pos;
+					float2 screen_uv = t.frag_coord / lighting_data.render_size;
+					float3 world_pos = t.world_pos;
 					float transmittance = t.transmittance;
-					vec3 fog_transmittance = vec3(1.0);
+					float3 fog_transmittance = float3(1.0);
 					// the halo and the droplet spread are fog in front too: the composite added them under this surface, so what covers the screen there must bring their share back
-					vec3 fog_scattered = lighting_data.fog != 0 ? get_volumetric_fog(screen_uv, distance(world_pos, lighting_data.camera_position.xyz), fog_transmittance) + froxel_halo(screen_uv) + froxel_droplet(screen_uv) : vec3(0.0);
+					float3 fog_scattered = lighting_data.fog != 0 ? get_volumetric_fog(screen_uv, distance(world_pos, lighting_data.camera_position.xyz), fog_transmittance) + froxel_halo(screen_uv) + froxel_droplet(screen_uv) : float3(0.0);
 
 					if (t.unlit) {
-						o.additive = min(t.additive_emission * fog_transmittance, vec3(65504.0)) * transmittance;
+						o.additive = min(t.additive_emission * fog_transmittance, float3(65504.0)) * transmittance;
 						return o;
 					}
 
-					vec2 motion = t.motion;
-					vec3 geometric_N = t.surface.geometric_N;
+					float2 motion = t.motion;
+					float3 geometric_N = t.surface.geometric_N;
 					float curvature = t.curvature;
-					vec3 V = normalize(lighting_data.camera_position.xyz - world_pos);
-					vec3 N = t.surface.N;
-					vec3 albedo = t.surface.albedo;
+					float3 V = normalize(lighting_data.camera_position.xyz - world_pos);
+					float3 N = t.surface.N;
+					float3 albedo = t.surface.albedo;
 					float alpha = t.surface.alpha;
 					float metallic = t.surface.metallic;
 					float roughness = t.surface.roughness_alpha;
@@ -150,12 +150,12 @@ local SHADE_GLSL = [[
 					bool refractive = t.refractive;
 					float refraction_roughness = roughness;
 					float ior_f0 = (t.refraction_params.y - 1.0) / (t.refraction_params.y + 1.0);
-					vec3 F0 = t.simple_lighting ? vec3(0.04) : mix(vec3(refractive ? ior_f0 * ior_f0 : t.surface.specular * 0.04), albedo, metallic);
+					float3 F0 = t.simple_lighting ? float3(0.04) : lerp(float3(refractive ? ior_f0 * ior_f0 : t.surface.specular * 0.04), albedo, metallic);
 					float NdotV = max(dot(N, V), 0.001);
-					vec3 diffuse_albedo = albedo * (refractive ? 1.0 - refraction_amount : alpha);
+					float3 diffuse_albedo = albedo * (refractive ? 1.0 - refraction_amount : alpha);
 					float specular_coverage = refractive ? 1.0 : smoothstep(0.0, 0.1, alpha);
 
-					vec3 direct_specular;
+					float3 direct_specular;
 					Surface surface = t.surface;
 					surface.F0 = F0;
 					surface.NdotV = NdotV;
@@ -166,21 +166,21 @@ local SHADE_GLSL = [[
 					surface.V = V;
 					surface.N = N;
 					finish_surface_features(surface);
-					vec3 direct_diffuse = get_direct_light(surface, direct_specular);
+					float3 direct_diffuse = get_direct_light(surface, direct_specular);
 
 					if (t.simple_lighting) {
-						vec3 simple_irradiance = sample_environment_irradiance(lighting_data.env_irradiance_tex, N);
+						float3 simple_irradiance = sample_environment_irradiance(lighting_data.env_irradiance_tex, N);
 
 						if (gi_available() && gi_in_volume(world_pos)) {
 							float simple_weight;
-							vec4 simple_probes = gi_sample_irradiance(world_pos, N, V, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, simple_weight);
-							simple_irradiance = mix(simple_irradiance, simple_probes.rgb, saturate(simple_weight / ]] .. gi.MIN_WEIGHT .. [[));
+							float4 simple_probes = gi_sample_irradiance(world_pos, N, V, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, simple_weight);
+							simple_irradiance = lerp(simple_irradiance, simple_probes.rgb, saturate(simple_weight / ]] .. gi.MIN_WEIGHT .. [[));
 						}
 
-						vec3 simple_color = direct_diffuse + simple_irradiance * albedo * alpha;
+						float3 simple_color = direct_diffuse + simple_irradiance * albedo * alpha;
 						simple_color = simple_color * fog_transmittance + fog_scattered * alpha;
-						o.color = vec4(min(simple_color * get_pre_exposure(), vec3(65504.0)), alpha) * transmittance;
-						o.motion = vec4(motion, 1.0, 0.0) * alpha * transmittance;
+						o.color = float4(min(simple_color * get_pre_exposure(), float3(65504.0)), alpha) * transmittance;
+						o.motion = float4(motion, 1.0, 0.0) * alpha * transmittance;
 						return o;
 					}
 
@@ -191,17 +191,17 @@ local SHADE_GLSL = [[
 					traced_only = traced_weight >= 1.0 && scene_hits_ready();
 					#endif
 					float sky_visibility = 1.0;
-					vec3 irradiance = vec3(0.0);
+					float3 irradiance = float3(0.0);
 					bool gi_known = !(refractive && refraction_amount >= 1.0 && traced_only);
 					bool use_probes = !(refractive && refraction_amount >= 1.0);
 
 					exit_world_pos = world_pos;
 					exit_N = N;
 					exit_perceptual_roughness = sqrt(refraction_roughness);
-					vec3 raw_R = reflect(-V, N);
-					vec3 reflection = vec3(0.0);
+					float3 raw_R = reflect(-V, N);
+					float3 reflection = float3(0.0);
 
-					vec3 trace_origin = world_pos + (dot(geometric_N, V) < 0.0 ? -geometric_N : geometric_N) * 0.02 * lighting_data.view_scale;
+					float3 trace_origin = world_pos + (dot(geometric_N, V) < 0.0 ? -geometric_N : geometric_N) * 0.02 * lighting_data.view_scale;
 					int reflection_rays = 0;
 					float reflection_limit = 0.0;
 					#ifdef SCENE_HITS
@@ -214,28 +214,28 @@ local SHADE_GLSL = [[
 
 					bool refracts = refractive && !t.additive;
 					int channel_count = t.refraction_params.z > 0.0 ? 3 : 1;
-					vec3 channel_known[3] = vec3[3](vec3(0.0), vec3(0.0), vec3(0.0));
+					float3 channel_known[3] = float3[3](float3(0.0), float3(0.0), float3(0.0));
 					float channel_env[3] = float[3](0.0, 0.0, 0.0);
-					vec3 channel_exit_dir[3] = vec3[3](vec3(0.0), vec3(0.0), vec3(0.0));
+					float3 channel_exit_dir[3] = float3[3](float3(0.0), float3(0.0), float3(0.0));
 					float exit_transmitted = 0.0;
 					float path_length = 0.0;
 					float flat_exit = 0.0;
 					bool thick_body = t.refraction_params.w > 0.0;
 
 					if (refracts) {
-						vec3 I = -V;
-						vec3 facing_N = dot(geometric_N, V) < 0.0 ? -geometric_N : geometric_N;
-						vec3 channel_ior = screen_refraction_dispersed_ior(t.refraction_params.y, t.refraction_params.z);
+						float3 I = -V;
+						float3 facing_N = dot(geometric_N, V) < 0.0 ? -geometric_N : geometric_N;
+						float3 channel_ior = screen_refraction_dispersed_ior(t.refraction_params.y, t.refraction_params.z);
 
 						for (int channel = 0; channel < channel_count; channel++) {
 							float ior = channel_ior[channel];
 							float eta = 1.0 / ior;
-							vec3 T = refract(I, N, eta);
-							vec3 exit_pos = world_pos;
-							vec3 exit_dir;
-							vec3 exit_outward = facing_N;
+							float3 T = refract(I, N, eta);
+							float3 exit_pos = world_pos;
+							float3 exit_dir;
+							float3 exit_outward = facing_N;
 							float traced_distance = 0.0;
-							vec3 traced_normal = vec3(0.0);
+							float3 traced_normal = float3(0.0);
 							#ifdef OPTICAL_RAYS
 							traced_distance = get_body_exit(world_pos, T, MEDIUM_MAX_PATH, traced_normal);
 							#endif
@@ -256,7 +256,7 @@ local SHADE_GLSL = [[
 								float sphere_length = 2.0 * radius * cos_in;
 								float slab_length = t.refraction_params.w / cos_in;
 								exit_pos = world_pos + T * min(sphere_length, slab_length);
-								vec3 exit_N = sphere_length < slab_length ? normalize(exit_pos - (world_pos - facing_N * radius)) : -facing_N;
+								float3 exit_N = sphere_length < slab_length ? normalize(exit_pos - (world_pos - facing_N * radius)) : -facing_N;
 								exit_outward = exit_N;
 								float channel_transmitted;
 								exit_dir = screen_refraction_exit(T, exit_N, ior, channel_transmitted);
@@ -279,15 +279,15 @@ local SHADE_GLSL = [[
 								float reach = 2.0 * surface_distance;
 
 								if (scene_depth > 0.0) {
-									vec3 scene_pos = get_scene_pos(screen_uv, scene_depth);
+									float3 scene_pos = get_scene_pos(screen_uv, scene_depth);
 									reach = 3.0 * max(distance(lighting_data.camera_position.xyz, scene_pos) - surface_distance, 0.0) + 0.5;
 								}
 
 								queue_refracted_background(channel, world_pos, exit_pos, exit_outward, exit_dir, reach, refraction_roughness, channel_env[channel]);
 							} else {
-								vec2 slope = (lighting_data.view * vec4(N - facing_N, 0.0)).xy;
-								vec2 uv = clamp(screen_uv + vec2(slope.x, -slope.y) * (ior - 1.0), vec2(0.0), vec2(1.0));
-								queue_screen_read(channel, uv, refraction_roughness * lighting_data.render_size.y * 0.05, vec3(1.0 / get_pre_exposure()));
+								float2 slope = (lighting_data.view * float4(N - facing_N, 0.0)).xy;
+								float2 uv = clamp(screen_uv + float2(slope.x, -slope.y) * (ior - 1.0), float2(0.0), float2(1.0));
+								queue_screen_read(channel, uv, refraction_roughness * lighting_data.render_size.y * 0.05, float3(1.0 / get_pre_exposure()));
 							}
 						}
 
@@ -298,20 +298,20 @@ local SHADE_GLSL = [[
 					}
 
 					// every call site inlines the whole hit shading and gi lookup, so reflection and refraction rays share one trace call
-					vec3 reflection_sum = vec3(0.0);
+					float3 reflection_sum = float3(0.0);
 					#ifdef SCENE_HITS
 
 					for (int ray = 0; ray < reflection_rays + refraction_ray_count; ray++) {
 						bool reflected = ray < reflection_rays;
 						int k = ray - reflection_rays;
-						vec3 origin = trace_origin;
-						vec3 dir = raw_R;
-						vec3 trace_N = N;
+						float3 origin = trace_origin;
+						float3 dir = raw_R;
+						float3 trace_N = N;
 						float environment_roughness = perceptual_roughness;
 
 						if (reflected) {
 							if (reflection_rough) {
-								vec2 xi = pcg3d_unorm(uvec3(uvec2(t.frag_coord), uint(lighting_data.frame_index) * 16u + uint(ray))).xy;
+								float2 xi = pcg3d_unorm(uint3(uint2(t.frag_coord), uint(lighting_data.frame_index) * 16u + uint(ray))).xy;
 								dir = reflection_above(N, reflection_direction(N, V, perceptual_roughness, xi, environment_roughness), 0.001);
 							}
 						} else {
@@ -322,7 +322,7 @@ local SHADE_GLSL = [[
 						}
 
 						float traced_t;
-						vec3 traced = trace_scene_radiance(origin, dir, trace_N, environment_roughness, SCENE_HIT_MAX_DISTANCE, traced_t);
+						float3 traced = trace_scene_radiance(origin, dir, trace_N, environment_roughness, SCENE_HIT_MAX_DISTANCE, traced_t);
 
 						if (reflected) {
 							if (reflection_rough && traced_t < SCENE_HIT_MAX_DISTANCE) traced = reflection_limit_hit(traced, reflection_limit);
@@ -346,7 +346,7 @@ local SHADE_GLSL = [[
 
 					if (gi_known || exit_needs_gi) {
 						float gi_sky_visibility;
-						vec3 gi_irradiance = get_gi_irradiance(screen_uv, world_pos, dot(geometric_N, V) < 0.0 ? -geometric_N : geometric_N, V, gi_known ? use_probes : true, gi_sky_visibility);
+						float3 gi_irradiance = get_gi_irradiance(screen_uv, world_pos, dot(geometric_N, V) < 0.0 ? -geometric_N : geometric_N, V, gi_known ? use_probes : true, gi_sky_visibility);
 						exit_irradiance = gi_irradiance;
 						exit_sky_visibility = gi_sky_visibility;
 
@@ -357,19 +357,19 @@ local SHADE_GLSL = [[
 					}
 
 					if (!traced_only) {
-						vec3 R = get_specular_dominant_direction(raw_R, N, perceptual_roughness);
-						vec3 sky_reflection = sample_environment_specular(lighting_data.env_tex, raw_R, N, perceptual_roughness);
-						reflection = blend_probe_reflections(mix(irradiance, sky_reflection, sky_visibility), R, perceptual_roughness, world_pos);
+						float3 R = get_specular_dominant_direction(raw_R, N, perceptual_roughness);
+						float3 sky_reflection = sample_environment_specular(lighting_data.env_tex, raw_R, N, perceptual_roughness);
+						reflection = blend_probe_reflections(lerp(irradiance, sky_reflection, sky_visibility), R, perceptual_roughness, world_pos);
 					}
 
 					#ifdef SCENE_HITS
-					if (reflection_rays > 0) reflection = mix(reflection, reflection_sum / float(reflection_rays), traced_weight);
+					if (reflection_rays > 0) reflection = lerp(reflection, reflection_sum / float(reflection_rays), traced_weight);
 					#endif
 
-					vec3 background = vec3(0.0);
+					float3 background = float3(0.0);
 
 					for (int channel = 0; refracts && channel < channel_count; channel++) {
-						vec3 channel_background = channel_known[channel];
+						float3 channel_background = channel_known[channel];
 
 						if (channel_env[channel] > 0.0) channel_background += channel_env[channel] * (fog_scattered + fog_transmittance * get_exit_environment(channel_exit_dir[channel]));
 
@@ -380,88 +380,88 @@ local SHADE_GLSL = [[
 						}
 					}
 
-					vec2 env_brdf = texture(TEXTURE(lighting_data.brdf_lut_tex), vec2(NdotV, perceptual_roughness)).rg;
-					vec3 F_ambient = F_SchlickRoughness(F0, NdotV, perceptual_roughness);
-					vec3 ambient_diffuse = (1.0 - F_ambient) * (1.0 - metallic) * irradiance * diffuse_albedo;
-					vec3 ambient_specular = reflection * (F0 * env_brdf.x + F90(F0) * env_brdf.y) * GGXEnergyCompensation(F0, env_brdf);
+					float2 env_brdf = texture(TEXTURE(lighting_data.brdf_lut_tex), float2(NdotV, perceptual_roughness)).rg;
+					float3 F_ambient = F_SchlickRoughness(F0, NdotV, perceptual_roughness);
+					float3 ambient_diffuse = (1.0 - F_ambient) * (1.0 - metallic) * irradiance * diffuse_albedo;
+					float3 ambient_specular = reflection * (F0 * env_brdf.x + F90(F0) * env_brdf.y) * GGXEnergyCompensation(F0, env_brdf);
 					float fresnel_front = fresnel_dielectric(NdotV, 1.0 / t.refraction_params.y);
-					vec3 pane_reflectance = vec3(fresnel_front);
-					vec3 pane_transmittance = vec3(1.0 - fresnel_front);
+					float3 pane_reflectance = float3(fresnel_front);
+					float3 pane_transmittance = float3(1.0 - fresnel_front);
 
 					int glass_medium = int(t.surface.medium_slot + 0.5);
-					vec3 glass_extinction = glass_medium > 0 ? get_medium_slot_extinction(glass_medium).rgb + get_medium_slot_scattering(glass_medium).rgb * (1.0 - get_medium_slot_scattering(glass_medium).a) : vec3(0.0);
+					float3 glass_extinction = glass_medium > 0 ? get_medium_slot_extinction(glass_medium).rgb + get_medium_slot_scattering(glass_medium).rgb * (1.0 - get_medium_slot_scattering(glass_medium).a) : float3(0.0);
 
 					if (refractive && !thick_body) {
-						vec3 tau = glass_medium > 0 ? albedo * optical_transmittance(glass_extinction, max(get_medium_assumed_thickness(world_pos), MEDIUM_PANE_PATH)) : albedo;
-						vec3 bounces = 1.0 - fresnel_front * fresnel_front * tau * tau;
+						float3 tau = glass_medium > 0 ? albedo * optical_transmittance(glass_extinction, max(get_medium_assumed_thickness(world_pos), MEDIUM_PANE_PATH)) : albedo;
+						float3 bounces = 1.0 - fresnel_front * fresnel_front * tau * tau;
 						pane_reflectance = fresnel_front + (1.0 - fresnel_front) * (1.0 - fresnel_front) * fresnel_front * tau * tau / bounces;
 						pane_transmittance = (1.0 - fresnel_front) * (1.0 - fresnel_front) * tau / bounces;
 					}
 
 
 					if (t.additive) {
-						vec3 specular = (direct_specular + ambient_specular) * specular_coverage * get_pre_exposure();
+						float3 specular = (direct_specular + ambient_specular) * specular_coverage * get_pre_exposure();
 
 						if (t.vertex_tint) {
 							specular *= t.tint.rgb / max(max(t.tint.r, max(t.tint.g, t.tint.b)), 1e-4) * t.tint.a;
 						}
 
-						vec3 diffuse = t.display_referred ? vec3(0.0) : (direct_diffuse + ambient_diffuse) * get_pre_exposure();
+						float3 diffuse = t.display_referred ? float3(0.0) : (direct_diffuse + ambient_diffuse) * get_pre_exposure();
 
 						if (t.vertex_tint) diffuse *= t.tint.rgb * t.tint.a;
 
-						vec3 added = t.additive_emission + diffuse + specular;
-						o.additive = min(added * fog_transmittance, vec3(65504.0)) * transmittance;
+						float3 added = t.additive_emission + diffuse + specular;
+						o.additive = min(added * fog_transmittance, float3(65504.0)) * transmittance;
 						return o;
 					}
 
 					if (!refractive) {
-						vec3 emissive = t.surface.emissive * alpha;
-						vec3 color = direct_diffuse + ambient_diffuse + (direct_specular + ambient_specular) * specular_coverage + emissive;
+						float3 emissive = t.surface.emissive * alpha;
+						float3 color = direct_diffuse + ambient_diffuse + (direct_specular + ambient_specular) * specular_coverage + emissive;
 						color = color * fog_transmittance + fog_scattered * alpha;
-						o.color = vec4(min(color * get_pre_exposure(), vec3(65504.0)), alpha) * transmittance;
-						o.motion = vec4(motion, 1.0, 0.0) * alpha * transmittance;
+						o.color = float4(min(color * get_pre_exposure(), float3(65504.0)), alpha) * transmittance;
+						o.motion = float4(motion, 1.0, 0.0) * alpha * transmittance;
 						return o;
 					}
 
-					vec3 transmission = pane_transmittance;
-					vec3 reflectance = pane_reflectance;
+					float3 transmission = pane_transmittance;
+					float3 reflectance = pane_reflectance;
 
 					if (thick_body) {
 						float inside = path_length / float(channel_count);
-						vec3 absorbed = glass_medium > 0 ? optical_transmittance(glass_extinction, inside) : albedo;
+						float3 absorbed = glass_medium > 0 ? optical_transmittance(glass_extinction, inside) : albedo;
 						transmission = (1.0 - fresnel_front) * absorbed * (exit_transmitted / float(channel_count));
-						reflectance = vec3(fresnel_front);
+						reflectance = float3(fresnel_front);
 
 						float slab = flat_exit / float(channel_count);
 
 						if (slab > 0.0) {
-							vec3 bounces = 1.0 - fresnel_front * fresnel_front * absorbed * absorbed;
-							vec3 slab_reflectance = fresnel_front + (1.0 - fresnel_front) * (1.0 - fresnel_front) * fresnel_front * absorbed * absorbed / bounces;
-							vec3 slab_transmittance = (1.0 - fresnel_front) * (1.0 - fresnel_front) * absorbed / bounces;
-							transmission = mix(transmission, slab_transmittance, slab);
-							reflectance = mix(reflectance, slab_reflectance, slab);
+							float3 bounces = 1.0 - fresnel_front * fresnel_front * absorbed * absorbed;
+							float3 slab_reflectance = fresnel_front + (1.0 - fresnel_front) * (1.0 - fresnel_front) * fresnel_front * absorbed * absorbed / bounces;
+							float3 slab_transmittance = (1.0 - fresnel_front) * (1.0 - fresnel_front) * absorbed / bounces;
+							transmission = lerp(transmission, slab_transmittance, slab);
+							reflectance = lerp(reflectance, slab_reflectance, slab);
 						}
 					}
 
 					float schlick_front = F0.x + (1.0 - F0.x) * pow(1.0 - NdotV, 5.0);
-					vec3 reflectance_scale = reflectance / max(schlick_front, 1e-4);
+					float3 reflectance_scale = reflectance / max(schlick_front, 1e-4);
 					ambient_specular *= reflectance_scale;
 					direct_specular *= reflectance_scale;
 					transmission *= (1.0 - metallic) * refraction_amount;
-					vec3 emissive = t.surface.emissive;
-					vec3 color = (direct_diffuse + ambient_diffuse + direct_specular + ambient_specular + emissive) * fog_transmittance + fog_scattered * (1.0 - transmission) + background * transmission;
-					o.color = vec4(min(color * (alpha * get_pre_exposure()), vec3(65504.0)), alpha) * transmittance;
-					o.motion = vec4(motion, 1.0, 0.0) * alpha * transmittance * (1.0 - dot(transmission, vec3(1.0 / 3.0)));
+					float3 emissive = t.surface.emissive;
+					float3 color = (direct_diffuse + ambient_diffuse + direct_specular + ambient_specular + emissive) * fog_transmittance + fog_scattered * (1.0 - transmission) + background * transmission;
+					o.color = float4(min(color * (alpha * get_pre_exposure()), float3(65504.0)), alpha) * transmittance;
+					o.motion = float4(motion, 1.0, 0.0) * alpha * transmittance * (1.0 - dot(transmission, float3(1.0 / 3.0)));
 					return o;
 								}
 ]]
 local MATERIAL_GLSL = [[
-				vec2 get_screen_motion(vec3 world_pos, vec3 prev_world_pos) {
-					vec4 clip = lighting_data.projection * lighting_data.view * vec4(world_pos, 1.0);
-					vec4 prev_clip = lighting_data.prev_projection * lighting_data.prev_view * vec4(prev_world_pos, 1.0);
+				float2 get_screen_motion(float3 world_pos, float3 prev_world_pos) {
+					float4 clip = lighting_data.projection * lighting_data.view * float4(world_pos, 1.0);
+					float4 prev_clip = lighting_data.prev_projection * lighting_data.prev_view * float4(prev_world_pos, 1.0);
 
-					if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) return vec2(0.0);
+					if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) return float2(0.0);
 
 					return (clip.xy / clip.w - prev_clip.xy / prev_clip.w) * 0.5;
 				}
@@ -472,27 +472,27 @@ local MATERIAL_GLSL = [[
 
 					if (AlphaTest && alpha < factor_model.AlphaCutoff) discard;
 
-					vec3 world_pos = in_position;
-					ivec2 pixel = ivec2(gl_FragCoord.xy);
+					float3 world_pos = in_position;
+					int2 pixel = int2(gl_FragCoord.xy);
 					float transmittance = moments_transmittance(
 						texelFetch(TEXTURE(lighting_data.b0_tex), pixel, 0).r,
 						texelFetch(TEXTURE(lighting_data.moments_tex), pixel, 0),
 						moments_warp_depth(distance(world_pos, lighting_data.camera_position.xyz), moments_depth_warp(lighting_data.depth_range, lighting_data.depth_limits))
 					);
-					vec3 geometric_N = get_vertex_normal();
+					float3 geometric_N = get_vertex_normal();
 					float curvature = max(
-						length(dFdx(geometric_N)) / max(length(dFdx(world_pos)), 1e-6),
-						length(dFdy(geometric_N)) / max(length(dFdy(world_pos)), 1e-6)
+						length(ddx(geometric_N)) / max(length(ddx(world_pos)), 1e-6),
+						length(ddy(geometric_N)) / max(length(ddy(world_pos)), 1e-6)
 					);
-					vec3 V = normalize(lighting_data.camera_position.xyz - world_pos);
+					float3 V = normalize(lighting_data.camera_position.xyz - world_pos);
 					mat3 tbn = get_tbn();
 					prepare_terrain_layers(in_uv, in_position);
-					vec3 N = bend_normal_to_view(get_normal(in_uv, tbn), V);
-					vec3 albedo = get_albedo();
+					float3 N = bend_normal_to_view(get_normal(in_uv, tbn), V);
+					float3 albedo = get_albedo();
 					float metallic = get_metallic(in_uv);
 					float roughness = get_antialiased_roughness(N, get_roughness(in_uv));
 					float overlay_cover = 0.0;
-					vec3 overlay_emissive = vec3(0.0);
+					float3 overlay_emissive = float3(0.0);
 
 					if (in_instance_overlay > 0.0) {
 						Surface overlay_surface;
@@ -504,7 +504,7 @@ local MATERIAL_GLSL = [[
 						overlay_surface.metallic = metallic;
 						overlay_surface.N = N;
 						overlay_surface.alpha = 0.0;
-						overlay_surface.emissive = vec3(0.0);
+						overlay_surface.emissive = float3(0.0);
 						SurfaceWeather overlay_weather = SurfaceWeather(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0);
 						apply_surface_overlays(overlay_surface, overlay_weather, in_instance_overlay, in_effect_position, in_effect_normal, in_uv);
 						albedo = overlay_surface.albedo;
@@ -522,13 +522,13 @@ local MATERIAL_GLSL = [[
 					t.display_referred = DisplayReferred;
 					t.vertex_tint = VertexTint;
 					t.tint = in_vertex_color;
-					t.additive_emission = vec3(0.0);
+					t.additive_emission = float3(0.0);
 
 					if (Unlit) {
-						vec3 unlit_emission = DisplayReferred ? get_albedo_uv(in_uv) * color_model.ColorMultiplier.a / PRE_EXPOSURE_HEADROOM : get_emissive(in_uv) * color_model.ColorMultiplier.a * get_pre_exposure();
+						float3 unlit_emission = DisplayReferred ? get_albedo_uv(in_uv) * color_model.ColorMultiplier.a / PRE_EXPOSURE_HEADROOM : get_emissive(in_uv) * color_model.ColorMultiplier.a * get_pre_exposure();
 
 						if (VertexTint) {
-							unlit_emission = DisplayReferred ? unlit_emission * in_vertex_color.rgb * in_vertex_color.a : min(get_emissive(in_uv) * in_vertex_color.rgb, vec3(EMISSIVE_MAX_LUMINANCE)) * in_vertex_color.a * get_pre_exposure();
+							unlit_emission = DisplayReferred ? unlit_emission * in_vertex_color.rgb * in_vertex_color.a : min(get_emissive(in_uv) * in_vertex_color.rgb, float3(EMISSIVE_MAX_LUMINANCE)) * in_vertex_color.a * get_pre_exposure();
 						}
 
 						if (!DisplayReferred) unlit_emission *= effect_exposure_gain(lighting_data.exposure_compensation_tex, color_model.ExposureCompensation);
@@ -542,11 +542,11 @@ local MATERIAL_GLSL = [[
 					}
 
 					if (!Unlit && Modulate && !SimpleLighting) {
-						vec3 factor = 4.5948 * albedo * color_model.ColorMultiplier.rgb;
-						set_color(vec4(0.0));
-						set_motion(vec4(0.0));
-						set_additive(vec4(0.0));
-						set_modulate(vec4(mix(vec3(1.0), factor, transmittance * color_model.ColorMultiplier.a), 1.0));
+						float3 factor = 4.5948 * albedo * color_model.ColorMultiplier.rgb;
+						set_color(float4(0.0));
+						set_motion(float4(0.0));
+						set_additive(float4(0.0));
+						set_modulate(float4(lerp(float3(1.0), factor, transmittance * color_model.ColorMultiplier.a), 1.0));
 						return false;
 					}
 
@@ -556,10 +556,10 @@ local MATERIAL_GLSL = [[
 					}
 
 					if (Additive && !Unlit) {
-						vec3 emission = DisplayReferred ? get_albedo_uv(in_uv) * color_model.ColorMultiplier.a / PRE_EXPOSURE_HEADROOM : get_emissive(in_uv) * color_model.ColorMultiplier.a * get_pre_exposure();
+						float3 emission = DisplayReferred ? get_albedo_uv(in_uv) * color_model.ColorMultiplier.a / PRE_EXPOSURE_HEADROOM : get_emissive(in_uv) * color_model.ColorMultiplier.a * get_pre_exposure();
 
 						if (VertexTint) {
-							emission = DisplayReferred ? emission * in_vertex_color.rgb * in_vertex_color.a : min(get_emissive(in_uv) * in_vertex_color.rgb, vec3(EMISSIVE_MAX_LUMINANCE)) * in_vertex_color.a * get_pre_exposure();
+							emission = DisplayReferred ? emission * in_vertex_color.rgb * in_vertex_color.a : min(get_emissive(in_uv) * in_vertex_color.rgb, float3(EMISSIVE_MAX_LUMINANCE)) * in_vertex_color.a * get_pre_exposure();
 						}
 
 						if (!DisplayReferred) emission *= effect_exposure_gain(lighting_data.exposure_compensation_tex, color_model.ExposureCompensation);
@@ -587,7 +587,7 @@ local MATERIAL_GLSL = [[
 					t.motion = get_screen_motion(world_pos, in_prev_position);
 					t.curvature = curvature;
 					t.refractive = !SimpleLighting && refraction.amount > 0.0;
-					t.refraction_params = vec4(refraction.amount * (1.0 - overlay_cover), refraction.ior, refraction.abbe, refraction.thickness);
+					t.refraction_params = float4(refraction.amount * (1.0 - overlay_cover), refraction.ior, refraction.abbe, refraction.thickness);
 					return true;
 				}
 ]]
@@ -599,8 +599,8 @@ end
 local function get_lighting_glsl()
 	return FRAG_COORD_GLSL .. blur.GetEdgeDefine("mirror") .. blur.GLSL .. [[
 				// a box of w pixels has the variance of a gaussian of w / sqrt(12)
-				vec3 refraction_background(vec2 uv, float blur_pixels) {
-					return blur_sample_sigma(TEXTURE(lighting_data.refraction_tex), uv, blur_pixels * 0.28867513, vec2(textureSize(TEXTURE(lighting_data.refraction_tex), 0))).rgb;
+				float3 refraction_background(float2 uv, float blur_pixels) {
+					return blur_sample_sigma(TEXTURE(lighting_data.refraction_tex), uv, blur_pixels * 0.28867513, float2(textureSize(TEXTURE(lighting_data.refraction_tex), 0))).rgb;
 				}
 			]] .. medium_common.GetGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetFresnelGLSL() .. (
 			scene_hits.RAY_QUERY and
@@ -612,20 +612,20 @@ local function get_lighting_glsl()
 			or
 			""
 		) .. screen_refraction.GetGLSL("lighting_data") .. froxel_fog.GetSliceGLSL("lighting_data") .. froxel_fog.GetViewDirGLSL("lighting_data") .. [[
-				float get_fog_sun_visibility(vec3 world_pos, vec3 sun_dir) {
+				float get_fog_sun_visibility(float3 world_pos, float3 sun_dir) {
 					return calculateShadow(world_pos, sun_dir, sun_dir) * get_cloud_shadow(world_pos);
 				}
 			]] .. froxel_fog.GetGLSL("lighting_data") .. froxel_fog.GetHaloGLSL("lighting_data") .. [[
 
-				vec3 get_gi_irradiance(vec2 screen_uv, vec3 world_pos, vec3 facing_N, vec3 V, bool use_probes, out float sky_visibility) {
-					vec3 irradiance;
+				float3 get_gi_irradiance(float2 screen_uv, float3 world_pos, float3 facing_N, float3 V, bool use_probes, out float sky_visibility) {
+					float3 irradiance;
 					bool behind_is_sky = texture(TEXTURE(lighting_data.depth_tex), screen_uv).r <= 0.0;
 
 					if (lighting_data.gi_screen_tex < 0 || behind_is_sky) {
 						sky_visibility = 1.0;
 						irradiance = sample_environment_irradiance(lighting_data.env_irradiance_tex, facing_N);
 					} else {
-						vec4 gi = texture(TEXTURE(lighting_data.gi_screen_tex), screen_uv);
+						float4 gi = texture(TEXTURE(lighting_data.gi_screen_tex), screen_uv);
 						sky_visibility = gi.a;
 						irradiance = gi.rgb;
 					}
@@ -633,23 +633,23 @@ local function get_lighting_glsl()
 					if (!use_probes || !gi_available() || !gi_in_volume(world_pos)) return irradiance;
 
 					float weight;
-					vec4 probes = gi_sample_irradiance(world_pos, facing_N, V, radiance_cache_data.radiance_cache_smooth_blend != 0, RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT, weight);
+					float4 probes = gi_sample_irradiance(world_pos, facing_N, V, radiance_cache_data.radiance_cache_smooth_blend != 0, RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT, weight);
 					float confidence = saturate(weight / ]] .. gi.MIN_WEIGHT .. [[);
-					sky_visibility = mix(sky_visibility, probes.a, confidence);
-					return mix(irradiance, probes.rgb, confidence);
+					sky_visibility = lerp(sky_visibility, probes.a, confidence);
+					return lerp(irradiance, probes.rgb, confidence);
 				}
 
 ]] .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data", {function_name = "get_scene_pos"}) .. [[
 
-				static vec3 exit_irradiance;
+				static float3 exit_irradiance;
 				static float exit_sky_visibility;
-				static vec3 exit_world_pos;
-				static vec3 exit_N;
+				static float3 exit_world_pos;
+				static float3 exit_N;
 				static float exit_perceptual_roughness;
 
-				vec3 get_exit_environment(vec3 dir) {
+				float3 get_exit_environment(float3 dir) {
 					return blend_probe_reflections(
-						mix(exit_irradiance, sample_environment_specular(lighting_data.env_tex, dir, exit_N, exit_perceptual_roughness), exit_sky_visibility),
+						lerp(exit_irradiance, sample_environment_specular(lighting_data.env_tex, dir, exit_N, exit_perceptual_roughness), exit_sky_visibility),
 						dir,
 						exit_perceptual_roughness,
 						exit_world_pos
@@ -658,19 +658,19 @@ local function get_lighting_glsl()
 
 				static const int MAX_REFRACTION_RAYS = 12;
 				static int refraction_ray_count = 0;
-				static vec3 refraction_ray_origin[MAX_REFRACTION_RAYS];
-				static vec3 refraction_ray_dir[MAX_REFRACTION_RAYS];
+				static float3 refraction_ray_origin[MAX_REFRACTION_RAYS];
+				static float3 refraction_ray_dir[MAX_REFRACTION_RAYS];
 				static int refraction_ray_channel[MAX_REFRACTION_RAYS];
 				static float refraction_ray_weight[MAX_REFRACTION_RAYS];
 
 				static const int MAX_SCREEN_READS = 12;
 				static int screen_read_count = 0;
-				static vec2 screen_read_uv[MAX_SCREEN_READS];
+				static float2 screen_read_uv[MAX_SCREEN_READS];
 				static float screen_read_blur[MAX_SCREEN_READS];
-				static vec3 screen_read_scale[MAX_SCREEN_READS];
+				static float3 screen_read_scale[MAX_SCREEN_READS];
 				static int screen_read_channel[MAX_SCREEN_READS];
 
-				void queue_screen_read(int channel, vec2 uv, float blur_pixels, vec3 scale) {
+				void queue_screen_read(int channel, float2 uv, float blur_pixels, float3 scale) {
 					screen_read_uv[screen_read_count] = uv;
 					screen_read_blur[screen_read_count] = blur_pixels;
 					screen_read_scale[screen_read_count] = scale;
@@ -679,22 +679,22 @@ local function get_lighting_glsl()
 				}
 
 				// the environment, scene traces and screen reads are left to the caller (env_weight, refraction_ray_*, screen_read_*), so each has one call site
-				void queue_refracted_background(int channel, vec3 surface_pos, vec3 exit_pos, vec3 exit_normal, vec3 dir, float reach, float roughness, out float env_weight) {
-					vec3 hash_state = pcg3d_unorm(uvec3(uvec2(tl_frag_coord), uint(lighting_data.time * 60.0)));
+				void queue_refracted_background(int channel, float3 surface_pos, float3 exit_pos, float3 exit_normal, float3 dir, float reach, float roughness, out float env_weight) {
+					float3 hash_state = pcg3d_unorm(uint3(uint2(tl_frag_coord), uint(lighting_data.time * 60.0)));
 					float spin = hash_state.x;
 					float jitter = hash_state.y;
 
 					env_weight = 0.0;
 
 					int samples = roughness < 0.04 ? 1 : 4;
-					vec3 tangent = normalize(cross(dir, abs(dir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-					vec3 bitangent = cross(dir, tangent);
+					float3 tangent = normalize(cross(dir, abs(dir.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+					float3 bitangent = cross(dir, tangent);
 					float weight = 1.0 / float(samples);
 
 					float to_absolute = 1.0 / get_pre_exposure();
 
 					for (int s = 0; s < samples; s++) {
-						vec3 ray_dir = dir;
+						float3 ray_dir = dir;
 
 						if (samples > 1) {
 							float radius = roughness * sqrt((float(s) + jitter) / float(samples));
@@ -702,13 +702,13 @@ local function get_lighting_glsl()
 							ray_dir = normalize(dir + (tangent * cos(phi) + bitangent * sin(phi)) * radius);
 						}
 
-						vec2 uv;
+						float2 uv;
 						float travel;
-						vec3 through_tint = vec3(1.0);
+						float3 through_tint = float3(1.0);
 						#ifdef SCENE_HITS
 						if (lighting_data.refraction_rays != 0 && scene_hits_ready()) {
 							// a ray that leaves a solid nearly along its surface must start outside it, or it meets the solid again
-							vec3 origin = exit_pos + exit_normal * 0.05 * lighting_data.view_scale + ray_dir * 0.02 * lighting_data.view_scale;
+							float3 origin = exit_pos + exit_normal * 0.05 * lighting_data.view_scale + ray_dir * 0.02 * lighting_data.view_scale;
 							float hit_t = scene_hit_distance(origin, ray_dir, SCENE_HIT_MAX_DISTANCE);
 
 							if (hit_t >= SCENE_HIT_MAX_DISTANCE) {
@@ -716,7 +716,7 @@ local function get_lighting_glsl()
 								continue;
 							}
 
-							vec3 hit_screen = screen_refraction_project(origin + ray_dir * hit_t);
+							float3 hit_screen = screen_refraction_project(origin + ray_dir * hit_t);
 
 							if (hit_screen.z <= -1.0 || !screen_refraction_on_screen(hit_screen.xy) || texture(TEXTURE(lighting_data.depth_tex), hit_screen.xy).r > hit_screen.z * 1.02 + 1e-6) {
 								refraction_ray_origin[refraction_ray_count] = origin;
@@ -735,16 +735,16 @@ local function get_lighting_glsl()
 						} else
 						#endif
 						if (!screen_refraction_trace(surface_pos, exit_pos, ray_dir, reach, jitter, uv, travel)) {
-							float outside = length(uv - clamp(uv, vec2(0.0), vec2(1.0)));
+							float outside = length(uv - clamp(uv, float2(0.0), float2(1.0)));
 							float edge_blur = 1.0 + outside * lighting_data.render_size.y * 0.25;
 							float far_outside = smoothstep(0.5, 2.0, outside);
-							queue_screen_read(channel, clamp(uv, vec2(0.0), vec2(1.0)), edge_blur, vec3((1.0 - far_outside) * weight * to_absolute));
+							queue_screen_read(channel, clamp(uv, float2(0.0), float2(1.0)), edge_blur, float3((1.0 - far_outside) * weight * to_absolute));
 							env_weight += far_outside * weight;
 							continue;
 						}
 
-						vec3 target = exit_pos + ray_dir * travel;
-						float view_depth = max(-(lighting_data.view * vec4(target, 1.0)).z, 1e-3);
+						float3 target = exit_pos + ray_dir * travel;
+						float view_depth = max(-(lighting_data.view * float4(target, 1.0)).z, 1e-3);
 						float blur_pixels = roughness * travel * abs(lighting_data.projection[1][1]) * 0.5 * lighting_data.render_size.y / view_depth;
 
 						if (samples > 1) blur_pixels *= 0.5;
@@ -764,8 +764,8 @@ local FORWARD_MAIN = [[
 					TranslucentOutput o = translucent_shade(t);
 					set_color(o.color);
 					set_motion(o.motion);
-					set_additive(vec4(o.additive, 0.0));
-					set_modulate(vec4(1.0));
+					set_additive(float4(o.additive, 0.0));
+					set_modulate(float4(1.0));
 				}
 ]]
 -- the deferred material pass stores each lit fragment for translucent_light instead of lighting it
@@ -773,31 +773,31 @@ local DEFERRED_MAIN = [[
 				// storing a fragment is a side effect, which would run before the depth test without this; translucent draws write no depth, so testing early is exact
 				[earlydepthstencil]
 				void main() {
-					set_color(vec4(0.0));
-					set_motion(vec4(0.0));
-					set_additive(vec4(0.0));
-					set_modulate(vec4(1.0));
+					set_color(float4(0.0));
+					set_motion(float4(0.0));
+					set_additive(float4(0.0));
+					set_modulate(float4(1.0));
 					TranslucentInput t;
 
 					if (!translucent_material(t)) return;
 
-					uint index = tf_alloc(ivec2(gl_FragCoord.xy));
+					uint index = tf_alloc(int2(gl_FragCoord.xy));
 
 					if (index == TF_NONE) return;
 
 					gbuffer_set_defaults();
 					write_surface_features(t.surface);
 					tf_store_targets(index);
-					tf_store(index, 2u, floatBitsToUint(distance(t.world_pos, lighting_data.camera_position.xyz)));
-					tf_store(index, 3u, floatBitsToUint(t.transmittance));
-					tf_store(index, 4u, floatBitsToUint(t.surface.alpha));
+					tf_store(index, 2u, asuint(distance(t.world_pos, lighting_data.camera_position.xyz)));
+					tf_store(index, 3u, asuint(t.transmittance));
+					tf_store(index, 4u, asuint(t.surface.alpha));
 					tf_store(index, 5u, packHalf2x16(t.motion));
 					tf_store(index, 6u, (t.unlit ? 1u : 0u) | (t.additive ? 2u : 0u) | (t.simple_lighting ? 4u : 0u) | (t.display_referred ? 8u : 0u) | (t.vertex_tint ? 16u : 0u) | (t.refractive ? 32u : 0u));
 					tf_store(index, 7u, packHalf2x16(t.refraction_params.xy));
 					tf_store(index, 8u, packHalf2x16(t.refraction_params.zw));
-					tf_store(index, 9u, floatBitsToUint(t.curvature));
-					tf_store(index, 10u, packHalf2x16(min(t.additive_emission.xy, vec2(65504.0))));
-					tf_store(index, 11u, packHalf2x16(vec2(min(t.additive_emission.z, 65504.0), 0.0)));
+					tf_store(index, 9u, asuint(t.curvature));
+					tf_store(index, 10u, packHalf2x16(min(t.additive_emission.xy, float2(65504.0))));
+					tf_store(index, 11u, packHalf2x16(float2(min(t.additive_emission.z, 65504.0), 0.0)));
 					tf_store(index, 12u, packUnorm4x8(clamp(t.tint, 0.0, 1.0)));
 				}
 ]]
@@ -977,11 +977,11 @@ local function get_light_shader()
 					uint o = index * TF_WORDS;
 					uint pixel = w.w[o];
 					TranslucentInput t;
-					t.frag_coord = vec2(float(pixel & 0xFFFFu), float(pixel >> 16u)) + 0.5;
-					vec2 uv = t.frag_coord / lighting_data.render_size;
-					vec3 dir = normalize(get_scene_pos(uv, 0.5) - lighting_data.camera_position.xyz);
-					t.world_pos = lighting_data.camera_position.xyz + dir * uintBitsToFloat(w.w[o + 2u]);
-					t.transmittance = uintBitsToFloat(w.w[o + 3u]);
+					t.frag_coord = float2(float(pixel & 0xFFFFu), float(pixel >> 16u)) + 0.5;
+					float2 uv = t.frag_coord / lighting_data.render_size;
+					float3 dir = normalize(get_scene_pos(uv, 0.5) - lighting_data.camera_position.xyz);
+					t.world_pos = lighting_data.camera_position.xyz + dir * asfloat(w.w[o + 2u]);
+					t.transmittance = asfloat(w.w[o + 3u]);
 					t.motion = unpackHalf2x16(w.w[o + 5u]);
 					uint flags = w.w[o + 6u];
 					t.unlit = (flags & 1u) != 0u;
@@ -990,27 +990,27 @@ local function get_light_shader()
 					t.display_referred = (flags & 8u) != 0u;
 					t.vertex_tint = (flags & 16u) != 0u;
 					t.refractive = (flags & 32u) != 0u;
-					t.refraction_params = vec4(unpackHalf2x16(w.w[o + 7u]), unpackHalf2x16(w.w[o + 8u]));
-					t.curvature = uintBitsToFloat(w.w[o + 9u]);
-					t.additive_emission = vec3(unpackHalf2x16(w.w[o + 10u]), unpackHalf2x16(w.w[o + 11u]).x);
+					t.refraction_params = float4(unpackHalf2x16(w.w[o + 7u]), unpackHalf2x16(w.w[o + 8u]));
+					t.curvature = asfloat(w.w[o + 9u]);
+					t.additive_emission = float3(unpackHalf2x16(w.w[o + 10u]), unpackHalf2x16(w.w[o + 11u]).x);
 					t.tint = unpackUnorm4x8(w.w[o + 12u]);
-					vec2 c = vec2(float(index), 0.0);
+					float2 c = float2(float(index), 0.0);
 					Surface s;
 					s.world_pos = t.world_pos;
 					s.V = -dir;
 					s.N = gbuffer_normal(c);
 					s.geometric_N = normalize(gbuffer_geometric_normal(c));
 					s.vertex_N = s.geometric_N;
-					decode_surface_features(s, c, ivec2(lighting_data.render_size));
-					s.alpha = uintBitsToFloat(w.w[o + 4u]);
+					decode_surface_features(s, c, int2(lighting_data.render_size));
+					s.alpha = asfloat(w.w[o + 4u]);
 					t.surface = s;
 					return t;
 				}
 
 				void main() {
-					ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+					int2 pixel = int2(gl_GlobalInvocationID.xy);
 
-					if (any(greaterThanEqual(pixel, ivec2(lighting_data.render_size))) || lighting_data.fragment_heads == 0ul) return;
+					if (any((pixel >= int2(lighting_data.render_size))) || lighting_data.fragment_heads == 0ul) return;
 
 					TFWords heads = TFWords(lighting_data.fragment_heads);
 					uint slot = uint(pixel.y) * uint(lighting_data.fragment_width) + uint(pixel.x);
@@ -1019,9 +1019,9 @@ local function get_light_shader()
 					if (index == TF_NONE) return;
 
 					heads.w[slot] = TF_NONE;
-					vec4 color = vec4(0.0);
-					vec4 motion = vec4(0.0);
-					vec3 additive = vec3(0.0);
+					float4 color = float4(0.0);
+					float4 motion = float4(0.0);
+					float3 additive = float3(0.0);
 
 					while (index != TF_NONE) {
 						TranslucentOutput o = translucent_shade(tf_read(index));
@@ -1033,7 +1033,7 @@ local function get_light_shader()
 
 					imageStore(out_color, pixel, imageLoad(out_color, pixel) + color);
 					imageStore(out_motion, pixel, imageLoad(out_motion, pixel) + motion);
-					imageStore(out_additive, pixel, imageLoad(out_additive, pixel) + vec4(additive, 0.0));
+					imageStore(out_additive, pixel, imageLoad(out_additive, pixel) + float4(additive, 0.0));
 				}
 	]]
 end
@@ -1097,7 +1097,7 @@ local passes = {
 			event.Call("Draw3DTranslucent")
 			translucent_extras.Draw("moments", cmd)
 		end,
-		Fragment = {Shader = "void main() { set_b0(0.0); set_moments(vec4(0.0)); }"},
+		Fragment = {Shader = "void main() { set_b0(0.0); set_moments(float4(0.0)); }"},
 	},
 	{
 		Name = "translucent_moments_surface",
@@ -1131,7 +1131,7 @@ local passes = {
 					float depth = moments_warp_depth(distance(in_position, translucent_camera.camera_position), moments_depth_warp(moments_data.depth_range, moments_data.depth_limits));
 					float depth2 = depth * depth;
 					set_b0(absorbance);
-					set_moments(vec4(depth, depth2, depth2 * depth, depth2 * depth2) * absorbance);
+					set_moments(float4(depth, depth2, depth2 * depth, depth2 * depth2) * absorbance);
 				}
 			]],
 		},
@@ -1172,7 +1172,7 @@ local passes = {
 			translucent_extras.Draw("accumulate", cmd)
 		end,
 		Fragment = {
-			Shader = "void main() { set_color(vec4(0.0)); set_motion(vec4(0.0)); set_additive(vec4(0.0)); set_modulate(vec4(1.0)); }",
+			Shader = "void main() { set_color(float4(0.0)); set_motion(float4(0.0)); set_additive(float4(0.0)); set_modulate(float4(1.0)); }",
 		},
 	},
 	{
@@ -1332,7 +1332,7 @@ local passes = {
 			},
 			Shader = [[
 				void main() {
-					set_color(vec4(texelFetch(TEXTURE(modulate_composite.modulate_tex), ivec2(gl_FragCoord.xy), 0).rgb, 1.0));
+					set_color(float4(texelFetch(TEXTURE(modulate_composite.modulate_tex), int2(gl_FragCoord.xy), 0).rgb, 1.0));
 				}
 			]],
 		},
@@ -1375,16 +1375,16 @@ local passes = {
 			},
 			Shader = [[
 				void main() {
-					ivec2 pixel = ivec2(gl_FragCoord.xy);
-					vec4 accumulated = texelFetch(TEXTURE(translucent_composite.accumulated_tex), pixel, 0);
+					int2 pixel = int2(gl_FragCoord.xy);
+					float4 accumulated = texelFetch(TEXTURE(translucent_composite.accumulated_tex), pixel, 0);
 
-					vec3 additive = texelFetch(TEXTURE(translucent_composite.additive_tex), pixel, 0).rgb;
+					float3 additive = texelFetch(TEXTURE(translucent_composite.additive_tex), pixel, 0).rgb;
 
-					if (accumulated.a <= 0.0 && dot(additive, vec3(1.0)) <= 0.0) discard;
+					if (accumulated.a <= 0.0 && dot(additive, float3(1.0)) <= 0.0) discard;
 
 					float transmittance = exp(-texelFetch(TEXTURE(translucent_composite.b0_tex), pixel, 0).r);
-					vec3 covering = accumulated.a > 0.0 ? accumulated.rgb * ((1.0 - transmittance) / accumulated.a) : vec3(0.0);
-					set_color(vec4(covering + additive, transmittance));
+					float3 covering = accumulated.a > 0.0 ? accumulated.rgb * ((1.0 - transmittance) / accumulated.a) : float3(0.0);
+					set_color(float4(covering + additive, transmittance));
 				}
 			]],
 		},
@@ -1472,7 +1472,10 @@ local function build_multi_draw_pass(source, uniform_buffers, with_thickness, bi
 	fragment.CustomDeclarations = (
 			source.Fragment.CustomDeclarations or
 			""
-		) .. shader_features.GetDefines(bits) .. string.format("layout(location = %d) nointerpolation in uint in_batch;\n", pass.Vertex.BatchLocation) .. model_pipeline.BuildPBRBatchRecordGlsl("translucent_draw.batches", "in_batch")
+		) .. shader_features.GetDefines(bits) .. string.format(
+			"layout(location = %d) nointerpolation in uint in_batch;\n",
+			pass.Vertex.BatchLocation
+		) .. model_pipeline.BuildPBRBatchRecordGlsl("translucent_draw.batches", "in_batch")
 
 	if with_thickness then
 		fragment.CustomDeclarations = fragment.CustomDeclarations .. [[

@@ -32,18 +32,18 @@ T.Pending("Graphics Polygon3D environment map reflection colors", function(draw)
 		env_tex:Shade([[
 			float theta = uv.y * 3.14159265359;
 			float phi = uv.x * 6.28318530718;
-			vec3 dir = vec3(
+			float3 dir = float3(
 				sin(theta) * sin(phi),
 				cos(theta),
 				sin(theta) * cos(phi)
 			);
-			vec3 a = abs(dir);
+			float3 a = abs(dir);
 			if (a.x >= a.y && a.x >= a.z) {
-				return dir.x > 0.0 ? vec4(1, 1, 0, 1) : vec4(0, 0, 1, 1); -- +X: Yellow (Right), -X: Blue (Left)
+				return dir.x > 0.0 ? float4(1, 1, 0, 1) : float4(0, 0, 1, 1); -- +X: Yellow (Right), -X: Blue (Left)
 			} else if (a.y >= a.z) {
-				return dir.y > 0.0 ? vec4(0, 1, 0, 1) : vec4(1, 0, 1, 1); -- +Y: Green (Up), -Y: Pink (Down)
+				return dir.y > 0.0 ? float4(0, 1, 0, 1) : float4(1, 0, 1, 1); -- +Y: Green (Up), -Y: Pink (Down)
 			} else {
-				return dir.z > 0.0 ? vec4(1, 0, 0, 1) : vec4(0, 1, 1, 1); -- +Z: Red (Back), -Z: Teal (Front)
+				return dir.z > 0.0 ? float4(1, 0, 0, 1) : float4(0, 1, 1, 1); -- +Z: Red (Back), -Z: Teal (Front)
 			}
 		]])
 		envprobe.SetStarsTexture(env_tex)

@@ -16,7 +16,7 @@ local function reference_pass()
 	local uvs = {}
 
 	for i, patch in ipairs(patches) do
-		uvs[i] = string.format("vec2(%.9f, %.9f)", patch.uv[1], patch.uv[2])
+		uvs[i] = string.format("float2(%.9f, %.9f)", patch.uv[1], patch.uv[2])
 	end
 
 	return {
@@ -38,11 +38,11 @@ local function reference_pass()
 		Shader = test_chart.GetGLSL() .. [[
 			void main() {
 				int x = int(gl_GlobalInvocationID.x);
-				vec2 uvs[]] .. #patches .. [[] = vec2[]] .. #patches .. [[](]] .. table.concat(uvs, ", ") .. [[);
+				float2 uvs[]] .. #patches .. [[] = float2[]] .. #patches .. [[](]] .. table.concat(uvs, ", ") .. [[);
 
-				if (x < ]] .. #patches .. [[) imageStore(out_patch, ivec2(x, 0), vec4(test_chart(uvs[x]), 1.0));
-				if (x == ]] .. #patches .. [[) imageStore(out_patch, ivec2(x, 0), vec4(test_chart(vec2(0.01, 0.01)), 1.0));
-				if (x == ]] .. #patches + 1 .. [[) imageStore(out_patch, ivec2(x, 0), vec4(test_chart(vec2(0.0, 0.0)), 1.0));
+				if (x < ]] .. #patches .. [[) imageStore(out_patch, int2(x, 0), float4(test_chart(uvs[x]), 1.0));
+				if (x == ]] .. #patches .. [[) imageStore(out_patch, int2(x, 0), float4(test_chart(float2(0.01, 0.01)), 1.0));
+				if (x == ]] .. #patches + 1 .. [[) imageStore(out_patch, int2(x, 0), float4(test_chart(float2(0.0, 0.0)), 1.0));
 			}
 		]],
 	}

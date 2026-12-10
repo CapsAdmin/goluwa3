@@ -14,32 +14,32 @@ local ROUGHNESS_REMAP = 0.5
 local EDITS = {
 	normal = string.format(
 		[[
-		vec4 edit(ivec2 position, ivec2 size, vec4 texel) {
-			vec2 t = vec2(texel.r + texel.g - 1.003922, texel.r - texel.g);
-			vec3 n = normalize(vec3(t, 1.0 - abs(t.x) - abs(t.y)));
+		float4 edit(int2 position, int2 size, float4 texel) {
+			float2 t = float2(texel.r + texel.g - 1.003922, texel.r - texel.g);
+			float3 n = normalize(float3(t, 1.0 - abs(t.x) - abs(t.y)));
 			n.y = -n.y;
 			// alyx reflects prefiltered cubemaps whose mip at roughness r is as blurred as ggx at 1.43 r^2
-			return vec4(n.xy * 0.5 + 0.5, 0.0, mix(texel.b, min(1.43 * texel.b * texel.b, 1.0), %.4f));
+			return float4(n.xy * 0.5 + 0.5, 0.0, lerp(texel.b, min(1.43 * texel.b * texel.b, 1.0), %.4f));
 		}
 	]],
 		ROUGHNESS_REMAP
 	),
 	detail_normal = [[
-		vec4 edit(ivec2 position, ivec2 size, vec4 texel) {
-			vec2 t = vec2(texel.r + texel.g - 1.003922, texel.r - texel.g);
-			vec3 n = normalize(vec3(t, 1.0 - abs(t.x) - abs(t.y)));
+		float4 edit(int2 position, int2 size, float4 texel) {
+			float2 t = float2(texel.r + texel.g - 1.003922, texel.r - texel.g);
+			float3 n = normalize(float3(t, 1.0 - abs(t.x) - abs(t.y)));
 			n.y = -n.y;
-			return vec4(n.xy * 0.5 + 0.5, 0.0, 1.0);
+			return float4(n.xy * 0.5 + 0.5, 0.0, 1.0);
 		}
 	]],
 	tint_mask = [[
-		vec4 edit(ivec2 position, ivec2 size, vec4 texel) {
-			ivec2 mask_size = source_size(1);
-			return vec4(texel.rgb, fetch(1, position * mask_size / size).r);
+		float4 edit(int2 position, int2 size, float4 texel) {
+			int2 mask_size = source_size(1);
+			return float4(texel.rgb, fetch(1, position * mask_size / size).r);
 		}
 	]],
-	channel = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return texel; }",
-	blend_mask = "vec4 edit(ivec2 position, ivec2 size, vec4 texel) { return vec4(0.1, texel.r, 0.0, 0.0); }",
+	channel = "float4 edit(int2 position, int2 size, float4 texel) { return texel; }",
+	blend_mask = "float4 edit(int2 position, int2 size, float4 texel) { return float4(0.1, texel.r, 0.0, 0.0); }",
 }
 local CONFIGS = {
 	normal = {format = "bc7", kind = "linear"},

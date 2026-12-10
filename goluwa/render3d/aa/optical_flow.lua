@@ -33,20 +33,20 @@ local function write_push(self, block)
 end
 
 local COMMON_GLSL = [[
-	ivec2 display_size() {
-		return ivec2(compute.display_width, compute.display_height);
+	int2 display_size() {
+		return int2(compute.display_width, compute.display_height);
 	}
 
-	ivec2 luma_size() {
-		return max(display_size() >> compute.level, ivec2(1));
+	int2 luma_size() {
+		return max(display_size() >> compute.level, int2(1));
 	}
 
 	uint sad(uint a, uint b) {
 		return uint(abs(int(a & 0xffu) - int(b & 0xffu)) + abs(int((a >> 8) & 0xffu) - int((b >> 8) & 0xffu)) + abs(int((a >> 16) & 0xffu) - int((b >> 16) & 0xffu)) + abs(int(a >> 24) - int(b >> 24)));
 	}
 
-	uvec4 qsad(uint a0, uint a1, uint b) {
-		uvec4 result;
+	uint4 qsad(uint a0, uint a1, uint b) {
+		uint4 result;
 		result.x = sad(a0, b);
 		a0 = (a0 >> 8) | ((a1 & 0xffu) << 24);
 		a1 >>= 8;
@@ -83,18 +83,18 @@ local COMMON_GLSL = [[
 		return packed;
 	}
 
-	uint load_packed(bool second, ivec2 p) {
-		ivec2 size = luma_size();
-		ivec2 q = ivec2(clamp(p.x, 0, size.x - 4), clamp(p.y, 0, size.y - 1));
+	uint load_packed(bool second, int2 p) {
+		int2 size = luma_size();
+		int2 q = int2(clamp(p.x, 0, size.x - 4), clamp(p.y, 0, size.y - 1));
 		uint l0 = second ? imageLoad(previous_luma, q).r : imageLoad(current_luma, q).r;
-		uint l1 = second ? imageLoad(previous_luma, q + ivec2(1, 0)).r : imageLoad(current_luma, q + ivec2(1, 0)).r;
-		uint l2 = second ? imageLoad(previous_luma, q + ivec2(2, 0)).r : imageLoad(current_luma, q + ivec2(2, 0)).r;
-		uint l3 = second ? imageLoad(previous_luma, q + ivec2(3, 0)).r : imageLoad(current_luma, q + ivec2(3, 0)).r;
+		uint l1 = second ? imageLoad(previous_luma, q + int2(1, 0)).r : imageLoad(current_luma, q + int2(1, 0)).r;
+		uint l2 = second ? imageLoad(previous_luma, q + int2(2, 0)).r : imageLoad(current_luma, q + int2(2, 0)).r;
+		uint l3 = second ? imageLoad(previous_luma, q + int2(3, 0)).r : imageLoad(current_luma, q + int2(3, 0)).r;
 		return packed_luma(size.x, p.x, max(l0, 1u), max(l1, 1u), max(l2, 1u), max(l3, 1u));
 	}
 
 	bool is_scene_changed() {
-		return compute.frame_index <= 5 || (imageLoad(scd_output, ivec2(1, 0)).r & 0xfu) != 0u;
+		return compute.frame_index <= 5 || (imageLoad(scd_output, int2(1, 0)).r & 0xfu) != 0u;
 	}
 ]]
 
@@ -121,7 +121,7 @@ local CLEAR_DECLARATIONS = [[
 ]]
 local CLEAR_SHADER = [[
 	void main() {
-		imageStore(histogram, ivec2(gl_GlobalInvocationID.x, 0), uvec4(0u));
+		imageStore(histogram, int2(gl_GlobalInvocationID.x, 0), uint4(0u));
 	}
 ]]
 local LUMA_IMAGES = {
@@ -131,12 +131,12 @@ local LUMA_DECLARATIONS = [[
 ]]
 local LUMA_SHADER = [[
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+		int2 p = int2(gl_GlobalInvocationID.xy);
 
-		if (any(greaterThanEqual(p, ivec2(compute.display_width, compute.display_height)))) return;
+		if (any((p >= int2(compute.display_width, compute.display_height)))) return;
 
-		vec3 c = texelFetch(TEXTURE(compute.scene_tex), p, 0).rgb;
-		imageStore(luma, p, uvec4(uint(clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0) * 255.0)));
+		float3 c = texelFetch(TEXTURE(compute.scene_tex), p, 0).rgb;
+		imageStore(luma, p, uint4(uint(clamp(dot(c, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0) * 255.0)));
 	}
 ]]
 local PYRAMID_IMAGES = {
@@ -147,13 +147,13 @@ local PYRAMID_DECLARATIONS = [[
 ]]
 local PYRAMID_SHADER = [[
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+		int2 p = int2(gl_GlobalInvocationID.xy);
 
-		if (any(greaterThanEqual(p, imageSize(target)))) return;
+		if (any((p >= imageSize(target)))) return;
 
-		ivec2 size = imageSize(source) - 1;
-		uint sum = imageLoad(source, min(p * 2, size)).r + imageLoad(source, min(p * 2 + ivec2(1, 0), size)).r + imageLoad(source, min(p * 2 + ivec2(0, 1), size)).r + imageLoad(source, min(p * 2 + ivec2(1, 1), size)).r;
-		imageStore(target, p, uvec4(sum / 4u));
+		int2 size = imageSize(source) - 1;
+		uint sum = imageLoad(source, min(p * 2, size)).r + imageLoad(source, min(p * 2 + int2(1, 0), size)).r + imageLoad(source, min(p * 2 + int2(0, 1), size)).r + imageLoad(source, min(p * 2 + int2(1, 1), size)).r;
+		imageStore(target, p, uint4(sum / 4u));
 	}
 ]]
 local HISTOGRAM_IMAGES = {
@@ -183,11 +183,11 @@ local HISTOGRAM_SHADER = [[
 		}
 
 		barrier();
-		ivec2 coord = ivec2(start_x + 4u * gl_GlobalInvocationID.x, start_y + gl_GlobalInvocationID.y);
+		int2 coord = int2(start_x + 4u * gl_GlobalInvocationID.x, start_y + gl_GlobalInvocationID.y);
 
 		if (uint(coord.x) < stop_x) {
 			for (; uint(coord.y) < stop_y; coord.y += 128) {
-				uvec4 color = uvec4(imageLoad(current_luma, coord).r, imageLoad(current_luma, coord + ivec2(1, 0)).r, imageLoad(current_luma, coord + ivec2(2, 0)).r, imageLoad(current_luma, coord + ivec2(3, 0)).r) * LBASE;
+				uint4 color = uint4(imageLoad(current_luma, coord).r, imageLoad(current_luma, coord + int2(1, 0)).r, imageLoad(current_luma, coord + int2(2, 0)).r, imageLoad(current_luma, coord + int2(3, 0)).r) * LBASE;
 				uint scramble = local_index % LBASE;
 				atomicAdd(scd_buffer[color.x + scramble], 1u);
 				atomicAdd(scd_buffer[color.y + scramble], 1u);
@@ -203,7 +203,7 @@ local HISTOGRAM_SHADER = [[
 			value += scd_buffer[offset + i];
 		}
 
-		imageAtomicAdd(histogram, ivec2(256u * gl_GlobalInvocationID.z + local_index, 0), value);
+		imageAtomicAdd(histogram, int2(256u * gl_GlobalInvocationID.z + local_index, 0), value);
 	}
 ]]
 local DIVERGENCE_IMAGES = {
@@ -222,13 +222,13 @@ local DIVERGENCE_SHADER = [[
 	groupshared float source_histogram[256];
 	groupshared float filtered_histogram[256];
 	groupshared float temp_buffer[256];
-	groupshared vec2 temp_buffer2[256];
+	groupshared float2 temp_buffer2[256];
 
 	void main() {
 		int local_index = int(gl_LocalInvocationIndex);
 		int global_x = int(gl_GlobalInvocationID.x);
 		int shift = int(gl_GlobalInvocationID.y);
-		source_histogram[local_index] = float(imageLoad(histogram, ivec2(global_x, 0)).r);
+		source_histogram[local_index] = float(imageLoad(histogram, int2(global_x, 0)).r);
 		barrier();
 		int index = local_index - 5;
 		float value = 1.0;
@@ -265,8 +265,8 @@ local DIVERGENCE_SHADER = [[
 
 		filtered_histogram[local_index] /= temp_buffer[0];
 		float current = filtered_histogram[local_index];
-		float previous = imageLoad(previous_histogram, ivec2(global_x, 0)).r;
-		temp_buffer2[local_index] = vec2(current * log(current / previous), previous * log(previous / current));
+		float previous = imageLoad(previous_histogram, int2(global_x, 0)).r;
+		temp_buffer2[local_index] = float2(current * log(current / previous), previous * log(previous / current));
 		barrier();
 
 		for (int stride = 128; stride > 0; stride >>= 1) {
@@ -276,31 +276,31 @@ local DIVERGENCE_SHADER = [[
 		}
 
 		if (local_index == 0) {
-			vec2 sum = temp_buffer2[0];
+			float2 sum = temp_buffer2[0];
 			float result = 1.0 - exp(-(abs(sum.x) + abs(sum.y)));
-			imageAtomicAdd(scd_temp, ivec2(shift, 0), uint(result / 9.0 * FACTOR));
+			imageAtomicAdd(scd_temp, int2(shift, 0), uint(result / 9.0 * FACTOR));
 			memoryBarrierImage();
-			uint finished = imageAtomicAdd(scd_output, ivec2(2, 0), 1u);
+			uint finished = imageAtomicAdd(scd_output, int2(2, 0), 1u);
 
 			if (finished == WHERE_TO_STOP) {
-				uint r0 = imageAtomicAdd(scd_temp, ivec2(0, 0), 0u);
-				uint r1 = imageAtomicAdd(scd_temp, ivec2(1, 0), 0u);
-				uint r2 = imageAtomicAdd(scd_temp, ivec2(2, 0), 0u);
+				uint r0 = imageAtomicAdd(scd_temp, int2(0, 0), 0u);
+				uint r1 = imageAtomicAdd(scd_temp, int2(1, 0), 0u);
+				uint r2 = imageAtomicAdd(scd_temp, int2(2, 0), 0u);
 				float scene_change = float(min(r0, min(r1, r2))) / FACTOR;
-				uint history = imageAtomicAdd(scd_output, ivec2(1, 0), 0u) << 1;
+				uint history = imageAtomicAdd(scd_output, int2(1, 0), 0u) << 1;
 
 				if (scene_change > 0.45) history |= 1u;
 
-				imageStore(scd_output, ivec2(0, 0), uvec4(floatBitsToUint(scene_change)));
-				imageStore(scd_output, ivec2(1, 0), uvec4(history));
-				imageStore(scd_output, ivec2(2, 0), uvec4(0u));
-				imageStore(scd_temp, ivec2(0, 0), uvec4(0u));
-				imageStore(scd_temp, ivec2(1, 0), uvec4(0u));
-				imageStore(scd_temp, ivec2(2, 0), uvec4(0u));
+				imageStore(scd_output, int2(0, 0), uint4(asuint(scene_change)));
+				imageStore(scd_output, int2(1, 0), uint4(history));
+				imageStore(scd_output, int2(2, 0), uint4(0u));
+				imageStore(scd_temp, int2(0, 0), uint4(0u));
+				imageStore(scd_temp, int2(1, 0), uint4(0u));
+				imageStore(scd_temp, int2(2, 0), uint4(0u));
 			}
 		}
 
-		if (shift == 1) imageStore(next_histogram, ivec2(global_x, 0), vec4(current));
+		if (shift == 1) imageStore(next_histogram, int2(global_x, 0), float4(current));
 	}
 ]]
 local SEARCH_IMAGES = {
@@ -325,29 +325,29 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 	groupshared uint search_buffer[SEARCH_BUFFER_HEIGHT * SEARCH_BUFFER_WIDTH];
 	groupshared uint reduction[64];
 
-	uint encode_search_coord(ivec2 coord) {
-		uvec2 a = uvec2(abs(coord - 8));
+	uint encode_search_coord(int2 coord) {
+		uint2 a = uint2(abs(coord - 8));
 		return (a.y << 12) | (a.x << 8) | uint(coord.y << 4) | uint(coord.x);
 	}
 
-	ivec2 decode_search_coord(uint bits) {
-		return ivec2(int(bits & 0xfu) - SEARCH_RADIUS, int((bits >> 4) & 0xfu) - SEARCH_RADIUS);
+	int2 decode_search_coord(uint bits) {
+		return int2(int(bits & 0xfu) - SEARCH_RADIUS, int((bits >> 4) & 0xfu) - SEARCH_RADIUS);
 	}
 
 	void main() {
 		int local_index = int(gl_LocalInvocationIndex);
-		ivec2 group = ivec2(gl_WorkGroupID.xy);
-		ivec2 search_id = ivec2(local_index & 3, (local_index >> 2) & 15);
+		int2 group = int2(gl_WorkGroupID.xy);
+		int2 search_id = int2(local_index & 3, (local_index >> 2) & 15);
 		int lane_block = ((local_index >> 1) & 1) | (((local_index >> 5) & 1) << 1);
-		ivec2 pixel = (group << 4) + search_id * ivec2(4, 1);
-		ivec2 group_flow = group << 1;
-		ivec2 flow_size = imageSize(flow);
+		int2 pixel = (group << 4) + search_id * int2(4, 1);
+		int2 group_flow = group << 1;
+		int2 flow_size = imageSize(flow);
 
 		if (is_scene_changed()) {
 			if ((search_id.y & 7) == 0 && (search_id.x & 1) == 0) {
-				ivec2 q = pixel >> 3;
+				int2 q = pixel >> 3;
 
-				if (all(lessThan(q, flow_size))) imageStore(flow, q, ivec4(0));
+				if (all((q < flow_size))) imageStore(flow, q, int4(0));
 			}
 
 			return;
@@ -359,22 +359,22 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 
 		for (int by = 0; by < 2; by++) {
 			for (int bx = 0; bx < 2; bx++) {
-				ivec2 block = ivec2(bx, by);
-				ivec2 flow_pos = group_flow + block;
-				bool flow_inside = all(lessThan(flow_pos, flow_size));
-				ivec2 current_vector = use_prediction && flow_inside ? imageLoad(flow, flow_pos).xy : ivec2(0);
+				int2 block = int2(bx, by);
+				int2 flow_pos = group_flow + block;
+				bool flow_inside = all((flow_pos < flow_size));
+				int2 current_vector = use_prediction && flow_inside ? imageLoad(flow, flow_pos).xy : int2(0);
 				barrier();
 
 				if (lane_block == by * 2 + bx) pixels[search_id.y & 7][search_id.x & 1] = luma4;
 
-				ivec2 base = (group << 4) + block * 8 + current_vector - ivec2(SEARCH_RADIUS);
+				int2 base = (group << 4) + block * 8 + current_vector - int2(SEARCH_RADIUS);
 
 				for (int id = local_index; id < SEARCH_BUFFER_WIDTH * SEARCH_BUFFER_HEIGHT; id += 64) {
-					search_buffer[id] = load_packed(true, base + ivec2((id % SEARCH_BUFFER_WIDTH) * 4, id / SEARCH_BUFFER_WIDTH));
+					search_buffer[id] = load_packed(true, base + int2((id % SEARCH_BUFFER_WIDTH) * 4, id / SEARCH_BUFFER_WIDTH));
 				}
 
 				barrier();
-				uvec4 sads = uvec4(0u);
+				uint4 sads = uint4(0u);
 
 				for (int dy = 0; dy < COMPARE_SIZE; dy++) {
 					int row = (search_id.y + dy) * SEARCH_BUFFER_WIDTH;
@@ -385,8 +385,8 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 				}
 
 				uint best = min(
-					min((sads.x << 16) | encode_search_coord(ivec2(search_id.x * 4 + 0, search_id.y)), (sads.y << 16) | encode_search_coord(ivec2(search_id.x * 4 + 1, search_id.y))),
-					min((sads.z << 16) | encode_search_coord(ivec2(search_id.x * 4 + 2, search_id.y)), (sads.w << 16) | encode_search_coord(ivec2(search_id.x * 4 + 3, search_id.y)))
+					min((sads.x << 16) | encode_search_coord(int2(search_id.x * 4 + 0, search_id.y)), (sads.y << 16) | encode_search_coord(int2(search_id.x * 4 + 1, search_id.y))),
+					min((sads.z << 16) | encode_search_coord(int2(search_id.x * 4 + 2, search_id.y)), (sads.w << 16) | encode_search_coord(int2(search_id.x * 4 + 3, search_id.y)))
 				);
 				reduction[local_index] = best;
 				barrier();
@@ -409,13 +409,13 @@ local SEARCH_SHADER = COMMON_GLSL .. [[
 				}
 
 				uint block_sad = reduction[0];
-				ivec2 new_vector = current_vector + decode_search_coord(min_sad);
+				int2 new_vector = current_vector + decode_search_coord(min_sad);
 
-				if (compute.level == 0 && block_sad <= (min_sad >> 16)) new_vector = ivec2(0);
+				if (compute.level == 0 && block_sad <= (min_sad >> 16)) new_vector = int2(0);
 
 				barrier();
 
-				if (local_index == 0 && flow_inside) imageStore(flow, flow_pos, ivec4(new_vector, 0, 0));
+				if (local_index == 0 && flow_inside) imageStore(flow, flow_pos, int4(new_vector, 0, 0));
 			}
 		}
 	}
@@ -428,18 +428,18 @@ local FILTER_DECLARATIONS = [[
 ]]
 local FILTER_SHADER = [[
 	void main() {
-		ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-		ivec2 size = imageSize(source_flow);
+		int2 p = int2(gl_GlobalInvocationID.xy);
+		int2 size = imageSize(source_flow);
 
-		if (any(greaterThanEqual(p, size))) return;
+		if (any((p >= size))) return;
 
-		ivec2 vectors[9];
+		int2 vectors[9];
 		int idx = 0;
 
 		for (int x = -1; x < 2; x++) {
 			for (int y = -1; y < 2; y++) {
-				ivec2 q = p + ivec2(x, y);
-				vectors[idx] = all(lessThan(uvec2(q), uvec2(size))) ? imageLoad(source_flow, q).xy : ivec2(0);
+				int2 q = p + int2(x, y);
+				vectors[idx] = all((uint2(q) < uint2(size))) ? imageLoad(source_flow, q).xy : int2(0);
 				idx++;
 			}
 		}
@@ -450,14 +450,14 @@ local FILTER_SHADER = [[
 			uint total = 0u;
 
 			for (int j = 0; j < 9; j++) {
-				ivec2 delta = vectors[i] - vectors[j];
+				int2 delta = vectors[i] - vectors[j];
 				total = uint(delta.x * delta.x) + uint(delta.y * delta.y) + total;
 			}
 
 			best = min((total << 4) | uint(i), best);
 		}
 
-		imageStore(target_flow, p, ivec4(vectors[best & 0xFu], 0, 0));
+		imageStore(target_flow, p, int4(vectors[best & 0xFu], 0, 0));
 	}
 ]]
 local SCALE_IMAGES = {
@@ -475,26 +475,26 @@ local SCALE_IMAGES = {
 local SCALE_DECLARATIONS = [[
 ]]
 local SCALE_SHADER = COMMON_GLSL .. [[
-	groupshared ivec2 nearest_vectors[4][4][4];
+	groupshared int2 nearest_vectors[4][4][4];
 	groupshared uint local_region[4][4][4];
 	groupshared uint sads[4][4][4];
 
 	void main() {
-		ivec3 gid = ivec3(gl_GlobalInvocationID);
-		ivec3 lid = ivec3(gl_LocalInvocationID);
-		bool inside = all(lessThan(gid.xy, imageSize(next_flow)));
+		int3 gid = int3(gl_GlobalInvocationID);
+		int3 lid = int3(gl_LocalInvocationID);
+		bool inside = all((gid.xy < imageSize(next_flow)));
 		bool scene_changed = is_scene_changed();
 		int x_offset = (lid.z % 2) - 1 + gid.x % 2;
 		int y_offset = (lid.z / 2) - 1 + gid.y % 2;
-		ivec2 source_pos = clamp(ivec2(gid.x / 2 + x_offset, gid.y / 2 + y_offset), ivec2(0), imageSize(source_flow) - 1);
-		ivec2 nearest = imageLoad(source_flow, source_pos).xy;
+		int2 source_pos = clamp(int2(gid.x / 2 + x_offset, gid.y / 2 + y_offset), int2(0), imageSize(source_flow) - 1);
+		int2 nearest = imageLoad(source_flow, source_pos).xy;
 		nearest_vectors[lid.z][lid.y][lid.x] = nearest * 2;
-		local_region[lid.z][lid.y][lid.x] = load_packed(false, ivec2(gid.x * 4, gid.y * 4 + lid.z));
+		local_region[lid.z][lid.y][lid.x] = load_packed(false, int2(gid.x * 4, gid.y * 4 + lid.z));
 		barrier();
 		uint total = 0u;
 
 		for (int n = 0; n < 4; n++) {
-			total += sad(local_region[n][lid.y][lid.x], load_packed(true, ivec2(gid.x * 4, gid.y * 4 + n) + nearest));
+			total += sad(local_region[n][lid.y][lid.x], load_packed(true, int2(gid.x * 4, gid.y * 4 + n) + nearest));
 		}
 
 		sads[lid.z][lid.y][lid.x] = total;
@@ -502,7 +502,7 @@ local SCALE_SHADER = COMMON_GLSL .. [[
 
 		if (lid.z == 0 && inside) {
 			if (scene_changed) {
-				imageStore(next_flow, gid.xy, ivec4(0));
+				imageStore(next_flow, gid.xy, int4(0));
 				return;
 			}
 
@@ -516,7 +516,7 @@ local SCALE_SHADER = COMMON_GLSL .. [[
 				}
 			}
 
-			imageStore(next_flow, gid.xy, ivec4(nearest_vectors[best_id][lid.y][lid.x], 0, 0));
+			imageStore(next_flow, gid.xy, int4(nearest_vectors[best_id][lid.y][lid.x], 0, 0));
 		}
 	}
 ]]

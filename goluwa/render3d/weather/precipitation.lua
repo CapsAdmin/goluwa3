@@ -238,18 +238,18 @@ local function get_common_glsl()
 		#define PRECIPITATION_COMMON
 		#define PRECIPITATION_BOX (]] .. string.format("%.1f", BOX_SIZE) .. [[ * particle_data.view_scale)
 
-		vec3 wrap_into_camera_box(vec3 position) {
-			vec3 camera = particle_data.camera_position;
-			return camera + (fract((position - camera) / PRECIPITATION_BOX + 0.5) - 0.5) * PRECIPITATION_BOX;
+		float3 wrap_into_camera_box(float3 position) {
+			float3 camera = particle_data.camera_position;
+			return camera + (frac((position - camera) / PRECIPITATION_BOX + 0.5) - 0.5) * PRECIPITATION_BOX;
 		}
 
-		vec3 get_camera_box_position(vec3 unorm) {
+		float3 get_camera_box_position(float3 unorm) {
 			return particle_data.camera_position + (unorm - 0.5) * PRECIPITATION_BOX;
 		}
 
 		// the first surface the rain meets under pos, along the fall (the sky columns)
-		bool precipitation_surface(vec3 pos, out vec3 surface) {
-			vec3 normal;
+		bool precipitation_surface(float3 pos, out float3 surface) {
+			float3 normal;
 			return sky_columns_surface(particle_data.sky_columns, pos, surface, normal);
 		}
 		#endif
@@ -292,23 +292,23 @@ precipitation.rain = particles.Register{
 		static const float RAIN_MIN_DIAMETER = ]] .. string.format("%.2f", RAIN_MIN_DIAMETER) .. [[;
 		static const float RAIN_MAX_DIAMETER = ]] .. string.format("%.2f", RAIN_MAX_DIAMETER) .. [[;
 
-		vec3 get_rain_velocity(float diameter, vec3 position) {
-			return wind_at(position, rain_data.wind, rain_data.wind_time) - vec3(0.0, 9.65 - 10.3 * exp(-0.6 * diameter), 0.0);
+		float3 get_rain_velocity(float diameter, float3 position) {
+			return wind_at(position, rain_data.wind, rain_data.wind_time) - float3(0.0, 9.65 - 10.3 * exp(-0.6 * diameter), 0.0);
 		}
 	]],
 	spawn = [[
-		vec3 r = pcg3d_unorm(uvec3(index, generation, 17u));
-		vec3 r2 = pcg3d_unorm(uvec3(index, generation, 101u));
+		float3 r = pcg3d_unorm(uint3(index, generation, 17u));
+		float3 r2 = pcg3d_unorm(uint3(index, generation, 101u));
 		float diameter = min(RAIN_MIN_DIAMETER - log(max(r2.x, 1e-7)) / rain_data.lambda, RAIN_MAX_DIAMETER);
 		p.width = diameter * 0.001;
 		p.position = get_camera_box_position(r);
 		p.velocity = get_rain_velocity(diameter, p.position);
-		p.life = mix(8.0, 16.0, r2.y);
+		p.life = lerp(8.0, 16.0, r2.y);
 	]],
 	update = [[
 
 		p.velocity = get_rain_velocity(p.width * 1000.0, p.position);
-		vec3 moved = p.position + p.velocity * dt;
+		float3 moved = p.position + p.velocity * dt;
 		p.position = wrap_into_camera_box(moved);
 
 		if (distance(moved, p.position) > 0.01) particle_previous = p.position;
@@ -317,13 +317,13 @@ precipitation.rain = particles.Register{
 	collide = "p.life = 0.0;",
 	visibility = [[
 
-		vec3 point = get_atmosphere_camera_origin(p.position);
-		vec2 column = rain_column(point);
+		float3 point = get_atmosphere_camera_origin(p.position);
+		float2 column = rain_column(point);
 
-		if (pcg3d_unorm(uvec3(index, 0u, 311u)).x >= column.x * rain_motion(point) || length(point) - PLANET_RADIUS > column.y) return 0.0;
+		if (pcg3d_unorm(uint3(index, 0u, 311u)).x >= column.x * rain_motion(point) || length(point) - PLANET_RADIUS > column.y) return 0.0;
 
-		vec3 surface;
-		vec3 normal;
+		float3 surface;
+		float3 normal;
 		return particle_probe_sky(p.position, surface, normal) ? 0.0 : 1.0;
 	]],
 }
@@ -365,34 +365,34 @@ precipitation.splash = particles.Register{
 	spawn = [[
 		// the group's splash in this window of time: where it hit, whether the rain there makes one
 		uint group = index / SPLASH_GROUP;
-		float phase = pcg3d_unorm(uvec3(group, 0u, 397u)).x;
+		float phase = pcg3d_unorm(uint3(group, 0u, 397u)).x;
 		float clock = rain_splash_data.time / SPLASH_WINDOW + phase;
 		uint window = uint(floor(clock));
-		float since = fract(clock) * SPLASH_WINDOW;
-		vec3 e = pcg3d_unorm(uvec3(group, window, 401u));
+		float since = frac(clock) * SPLASH_WINDOW;
+		float3 e = pcg3d_unorm(uint3(group, window, 401u));
 		float radius = SPLASH_BOX * 0.5;
 		// a disc around the camera, thinning toward its rim so it ends where nothing is left to fade
-		vec2 disc = vec2(cos(e.y * 6.2832), sin(e.y * 6.2832)) * sqrt(e.x) * radius;
-		vec3 surface;
-		bool found = precipitation_surface(particle_data.camera_position + vec3(disc.x, 10.0 * particle_data.view_scale, disc.y), surface);
-		vec3 beside;
+		float2 disc = float2(cos(e.y * 6.2832), sin(e.y * 6.2832)) * sqrt(e.x) * radius;
+		float3 surface;
+		bool found = precipitation_surface(particle_data.camera_position + float3(disc.x, 10.0 * particle_data.view_scale, disc.y), surface);
+		float3 beside;
 		// only flat ground throws droplets up: slanted rain also meets walls, where they would hang in the air
-		bool level = found && precipitation_surface(particle_data.camera_position + vec3(disc.x + 0.05, 10.0 * particle_data.view_scale, disc.y), beside) && abs(beside.y - surface.y) < 0.03;
-		vec3 point = get_atmosphere_camera_origin(surface);
+		bool level = found && precipitation_surface(particle_data.camera_position + float3(disc.x + 0.05, 10.0 * particle_data.view_scale, disc.y), beside) && abs(beside.y - surface.y) < 0.03;
+		float3 point = get_atmosphere_camera_origin(surface);
 		float share = level ? rain_column(point).x * rain_motion(point) * (1.0 - smoothstep(0.25, 1.0, length(disc) / radius)) : 0.0;
 		bool splash = e.z * SPLASH_HEADROOM < share;
 		// this droplet's own throw: mostly low and slow, now and then a high one, any way round
-		vec3 d = pcg3d_unorm(uvec3(index, window, 419u));
-		vec3 d2 = pcg3d_unorm(uvec3(index, window, 421u));
+		float3 d = pcg3d_unorm(uint3(index, window, 419u));
+		float3 d2 = pcg3d_unorm(uint3(index, window, 421u));
 		float up = 0.35 + 1.1 * d.x * d.x * d.x;
 		float out_speed = 0.15 + 0.9 * d.y * d.y;
-		vec3 thrown = vec3(cos(d.z * 6.2832) * out_speed, up, sin(d.z * 6.2832) * out_speed) + rain_splash_data.wind * 0.05;
-		vec3 start = surface + vec3(0.0, 0.003, 0.0) + vec3(d2.y - 0.5, 0.0, d2.z - 0.5) * 0.02;
-		p.position = start + thrown * since - vec3(0.0, 4.905 * since * since, 0.0);
-		p.velocity = thrown - vec3(0.0, 9.81 * since, 0.0);
-		p.width = splash ? mix(0.0008, 0.003, d2.x * d2.x) : 0.0;
+		float3 thrown = float3(cos(d.z * 6.2832) * out_speed, up, sin(d.z * 6.2832) * out_speed) + rain_splash_data.wind * 0.05;
+		float3 start = surface + float3(0.0, 0.003, 0.0) + float3(d2.y - 0.5, 0.0, d2.z - 0.5) * 0.02;
+		p.position = start + thrown * since - float3(0.0, 4.905 * since * since, 0.0);
+		p.velocity = thrown - float3(0.0, 9.81 * since, 0.0);
+		p.width = splash ? lerp(0.0008, 0.003, d2.x * d2.x) : 0.0;
 		p.life = max(SPLASH_WINDOW - since, 0.01);
-		p.user.y = floatBitsToUint(surface.y);
+		p.user.y = asuint(surface.y);
 	]],
 	update = [[
 		p.velocity.y -= 9.81 * dt;
@@ -400,7 +400,7 @@ precipitation.splash = particles.Register{
 	]],
 	visibility = [[
 		// a droplet that fell back is gone until its group's next splash
-		return p.width > 0.0 && p.position.y > uintBitsToFloat(p.user.y) ? 1.0 : 0.0;
+		return p.width > 0.0 && p.position.y > asfloat(p.user.y) ? 1.0 : 0.0;
 	]],
 }
 precipitation.drip = particles.Register{
@@ -436,45 +436,45 @@ precipitation.drip = particles.Register{
 		static const float DRIP_REACH = ]] .. string.format("%.2f", DRIP_REACH) .. [[;
 		static const float DRIP_DROP = ]] .. string.format("%.2f", DRIP_DROP) .. [[;
 		static const float DRIP_SPACING = ]] .. string.format("%.2f", DRIP_SPACING) .. [[;
-		static const vec2 DRIP_WIDTH = vec2(0.005, 0.011);
-		static const vec2 DRIP_STAY = vec2(]] .. string.format("%.1f, %.1f", DRIP_STAY[1], DRIP_STAY[2]) .. [[);
-		static const vec2 DRIP_INTERVAL = vec2(]] .. string.format("%.2f, %.2f", DRIP_INTERVAL[1], DRIP_INTERVAL[2]) .. [[);
+		static const float2 DRIP_WIDTH = float2(0.005, 0.011);
+		static const float2 DRIP_STAY = float2(]] .. string.format("%.1f, %.1f", DRIP_STAY[1], DRIP_STAY[2]) .. [[);
+		static const float2 DRIP_INTERVAL = float2(]] .. string.format("%.2f, %.2f", DRIP_INTERVAL[1], DRIP_INTERVAL[2]) .. [[);
 
 		// the lip the slot drips from is kept in sprite.xzw (sprite.y stays 0, it marks sprite particles), the age it lets
 		// go of the next drop at in user.z and the height of the ground the drops land on in user.y: with slanted rain the
 		// shelter map counts the fall under the lip as sheltered, so its collision would never see them land
 		void drip_release(inout Particle p, uint index, float share) {
-			float r = pcg3d_unorm(uvec3(index, floatBitsToUint(p.age), 521u)).x;
-			p.position = vec3(p.sprite.x, p.sprite.z, p.sprite.w);
-			p.velocity = vec3(0.0, -0.2, 0.0);
+			float r = pcg3d_unorm(uint3(index, asuint(p.age), 521u)).x;
+			p.position = float3(p.sprite.x, p.sprite.z, p.sprite.w);
+			p.velocity = float3(0.0, -0.2, 0.0);
 			float strength = (p.width - DRIP_WIDTH.x) / (DRIP_WIDTH.y - DRIP_WIDTH.x);
-			p.user.z = floatBitsToUint(p.age + mix(DRIP_INTERVAL.x, DRIP_INTERVAL.y, r) / max(rain_drip_data.chance * share * (0.1 + 1.5 * strength), 0.02));
+			p.user.z = asuint(p.age + lerp(DRIP_INTERVAL.x, DRIP_INTERVAL.y, r) / max(rain_drip_data.chance * share * (0.1 + 1.5 * strength), 0.02));
 		}
 
-		float drip_height(vec3 pos) {
-			vec3 s;
+		float drip_height(float3 pos) {
+			float3 s;
 			precipitation_surface(pos, s);
 			return s.y;
 		}
 	]],
 	spawn = [[
-		vec3 r = pcg3d_unorm(uvec3(index, generation, 503u));
-		vec3 r2 = pcg3d_unorm(uvec3(index, generation, 509u));
-		vec3 above = particle_data.camera_position + vec3((r.x - 0.5) * DRIP_BOX, 10.0 * particle_data.view_scale, (r.y - 0.5) * DRIP_BOX);
-		vec3 dir = vec3(cos(r.z * 6.2832), 0.0, sin(r.z * 6.2832));
-		vec3 top;
-		vec3 out_surface;
-		vec3 inner;
+		float3 r = pcg3d_unorm(uint3(index, generation, 503u));
+		float3 r2 = pcg3d_unorm(uint3(index, generation, 509u));
+		float3 above = particle_data.camera_position + float3((r.x - 0.5) * DRIP_BOX, 10.0 * particle_data.view_scale, (r.y - 0.5) * DRIP_BOX);
+		float3 dir = float3(cos(r.z * 6.2832), 0.0, sin(r.z * 6.2832));
+		float3 top;
+		float3 out_surface;
+		float3 inner;
 		// a lip is flat just inside it: with slanted rain the map also sees walls, whose height changes everywhere
 		bool edge = precipitation_surface(above, top) && precipitation_surface(above + dir * DRIP_REACH, out_surface) && top.y - out_surface.y > DRIP_DROP && precipitation_surface(above - dir * 0.1, inner) && abs(inner.y - top.y) < 0.05;
 		float lo = 0.0;
 		float hi = DRIP_REACH;
-		vec3 last = top;
+		float3 last = top;
 
 		if (edge) {
 			for (int i = 0; i < 5; i++) {
 				float mid = 0.5 * (lo + hi);
-				vec3 s;
+				float3 s;
 				precipitation_surface(above + dir * mid, s);
 
 				if (top.y - s.y > DRIP_DROP) {
@@ -488,56 +488,56 @@ precipitation.drip = particles.Register{
 
 		// the surface the rain meets lies along its slant, not under the column the lookup started from: the lip is that
 		// last hit on the roof, nudged off it
-		vec3 lip = last + dir * 0.02;
+		float3 lip = last + dir * 0.02;
 		float strength = 0.0;
 
 		if (edge) {
 			// the edge's own direction from the heights around the lip, then the nearest drip point along it
-			vec3 inside = above + dir * (lo - 0.02);
-			vec2 slope = vec2(drip_height(inside + vec3(0.1, 0.0, 0.0)) - drip_height(inside - vec3(0.1, 0.0, 0.0)), drip_height(inside + vec3(0.0, 0.0, 0.1)) - drip_height(inside - vec3(0.0, 0.0, 0.1)));
-			vec2 outward = length(slope) > 1e-3 ? -normalize(slope) : dir.xz;
-			vec2 along_dir = vec2(-outward.y, outward.x);
+			float3 inside = above + dir * (lo - 0.02);
+			float2 slope = float2(drip_height(inside + float3(0.1, 0.0, 0.0)) - drip_height(inside - float3(0.1, 0.0, 0.0)), drip_height(inside + float3(0.0, 0.0, 0.1)) - drip_height(inside - float3(0.0, 0.0, 0.1)));
+			float2 outward = length(slope) > 1e-3 ? -normalize(slope) : dir.xz;
+			float2 along_dir = float2(-outward.y, outward.x);
 			float along = dot(lip.xz, along_dir);
 			// water gathers unevenly: each stretch of edge has its drip point somewhere in it, and how strongly it drips
 			// (some steadily, most now and then, some not at all) is kept in the drop's width, so it lasts the slot's stay
 			float cell = floor(along / DRIP_SPACING);
-			vec3 h = pcg3d_unorm(uvec3(ivec3(int(cell), int(floor(dot(lip.xz, outward) / 0.3)), int(floor(lip.y / 0.3)))));
+			float3 h = pcg3d_unorm(uint3(int3(int(cell), int(floor(dot(lip.xz, outward) / 0.3)), int(floor(lip.y / 0.3)))));
 			lip.xz += along_dir * ((cell + 0.1 + 0.8 * h.x) * DRIP_SPACING - along);
 			strength = h.z < 0.35 ? 0.0 : h.y * h.y;
 		}
-		vec3 point = get_atmosphere_camera_origin(lip);
+		float3 point = get_atmosphere_camera_origin(lip);
 		float share = rain_column(point).x * rain_motion(point);
 		edge = edge && strength > 0.0 && r2.x < rain_drip_data.chance * share;
-		p.sprite = vec4(lip.x, 0.0, lip.y - 0.03, lip.z);
-		p.user.y = floatBitsToUint(out_surface.y);
-		p.width = edge ? mix(DRIP_WIDTH.x, DRIP_WIDTH.y, strength) : 0.0;
-		p.life = edge ? mix(DRIP_STAY.x, DRIP_STAY.y, r2.z) : mix(0.02, 0.1, r2.z);
+		p.sprite = float4(lip.x, 0.0, lip.y - 0.03, lip.z);
+		p.user.y = asuint(out_surface.y);
+		p.width = edge ? lerp(DRIP_WIDTH.x, DRIP_WIDTH.y, strength) : 0.0;
+		p.life = edge ? lerp(DRIP_STAY.x, DRIP_STAY.y, r2.z) : lerp(0.02, 0.1, r2.z);
 
 		if (edge) drip_release(p, index, share);
 	]],
 	update = [[
 		if (p.width <= 0.0) return;
 
-		if (p.age < uintBitsToFloat(p.user.z)) {
-			p.position = vec3(p.sprite.x, p.sprite.z, p.sprite.w);
-			p.velocity = vec3(0.0);
+		if (p.age < asfloat(p.user.z)) {
+			p.position = float3(p.sprite.x, p.sprite.z, p.sprite.w);
+			p.velocity = float3(0.0);
 			particle_previous = p.position;
 			return;
 		}
 
 		// a falling drop reaches its terminal speed and the wind takes it along
 		p.velocity.y = max(p.velocity.y - 9.81 * dt, -8.5);
-		p.velocity.xz = mix(p.velocity.xz, rain_drip_data.wind.xz, 1.0 - exp(-dt * 0.4));
+		p.velocity.xz = lerp(p.velocity.xz, rain_drip_data.wind.xz, 1.0 - exp(-dt * 0.4));
 		p.position += p.velocity * dt;
 
-		if (p.position.y <= uintBitsToFloat(p.user.y)) {
-			vec3 lip = get_atmosphere_camera_origin(vec3(p.sprite.x, p.sprite.z, p.sprite.w));
+		if (p.position.y <= asfloat(p.user.y)) {
+			float3 lip = get_atmosphere_camera_origin(float3(p.sprite.x, p.sprite.z, p.sprite.w));
 			drip_release(p, index, rain_column(lip).x * rain_motion(lip));
 			particle_previous = p.position;
 		}
 	]],
 	visibility = [[
-		return p.width > 0.0 && p.age >= uintBitsToFloat(p.user.z) ? 1.0 : 0.0;
+		return p.width > 0.0 && p.age >= asfloat(p.user.z) ? 1.0 : 0.0;
 	]],
 }
 precipitation.snow = particles.Register{
@@ -596,7 +596,7 @@ precipitation.snow = particles.Register{
 		// to the 4.5, so below the cap that weights the exponential size spectrum into a gamma of shape 5.5 (five
 		// exponentials and half a squared normal), and above it the spectrum stays as it is
 		float sample_snow_melted(uint index, uint generation) {
-			vec3 pick = pcg3d_unorm(uvec3(index, generation, 307u));
+			float3 pick = pcg3d_unorm(uint3(index, generation, 307u));
 
 			if (pick.x >= snow_data.near_share) {
 				float span = 1.0 - exp(-snow_data.lambda * (SNOW_MAX_MELTED_DIAMETER - snow_data.cap_melted));
@@ -604,17 +604,17 @@ precipitation.snow = particles.Register{
 			}
 
 			for (uint k = 0u; k < 8u; k++) {
-				vec3 a = pcg3d_unorm(uvec3(index, generation, 311u + k * 3u));
-				vec3 b = pcg3d_unorm(uvec3(index, generation, 312u + k * 3u));
+				float3 a = pcg3d_unorm(uint3(index, generation, 311u + k * 3u));
+				float3 b = pcg3d_unorm(uint3(index, generation, 312u + k * 3u));
 				float z = sqrt(-2.0 * log(max(b.x, 1e-7))) * cos(6.2831853 * b.y);
 				float melted = (-log(max(a.x * a.y * a.z, 1e-30)) - log(max(b.z * pick.z, 1e-30)) + 0.5 * z * z) / snow_data.lambda;
 
 				if (melted >= SNOW_MIN_MELTED_DIAMETER && melted <= snow_data.cap_melted) return melted;
 
-				pick.z = fract(pick.z * 7.31 + 0.137);
+				pick.z = frac(pick.z * 7.31 + 0.137);
 			}
 
-			return mix(SNOW_MIN_MELTED_DIAMETER, snow_data.cap_melted, pick.y);
+			return lerp(SNOW_MIN_MELTED_DIAMETER, snow_data.cap_melted, pick.y);
 		}
 		// the eddies a flake falls through, too small for the wind field: this wide, this fast in still air and this share
 		// of the wind's speed faster in wind, turning over at this rate per second
@@ -638,61 +638,61 @@ precipitation.snow = particles.Register{
 		}
 
 		SnowSway get_snow_sway(uint index, uint generation, float diameter) {
-			vec3 r = pcg3d_unorm(uvec3(index, generation, 53u));
-			vec3 r2 = pcg3d_unorm(uvec3(index, generation, 211u));
+			float3 r = pcg3d_unorm(uint3(index, generation, 53u));
+			float3 r2 = pcg3d_unorm(uint3(index, generation, 211u));
 			float loose = get_snow_looseness(diameter);
-			return SnowSway(mix(2.0, 5.0, r2.y) * mix(1.0, 0.5, loose), mix(0.03, 0.2, r2.z) * mix(1.0, 2.5, loose) * (1.0 - 0.5 * snow_data.wetness), r.x * 61.0, mix(0.15, 0.6, loose) * r.y);
+			return SnowSway(lerp(2.0, 5.0, r2.y) * lerp(1.0, 0.5, loose), lerp(0.03, 0.2, r2.z) * lerp(1.0, 2.5, loose) * (1.0 - 0.5 * snow_data.wetness), r.x * 61.0, lerp(0.15, 0.6, loose) * r.y);
 		}
 
-		vec3 get_snow_sway_offset(SnowSway s, float t) {
+		float3 get_snow_sway_offset(SnowSway s, float t) {
 			float w = s.angular;
-			return s.amplitude * vec3(sin(w * t + s.phase) + s.irregular * sin(2.7 * w * t + 2.0 * s.phase), 0.0, cos(0.7 * w * t + s.phase) + s.irregular * cos(1.9 * w * t + 3.0 * s.phase));
+			return s.amplitude * float3(sin(w * t + s.phase) + s.irregular * sin(2.7 * w * t + 2.0 * s.phase), 0.0, cos(0.7 * w * t + s.phase) + s.irregular * cos(1.9 * w * t + 3.0 * s.phase));
 		}
 
-		vec3 get_snow_sway_velocity(SnowSway s, float t) {
+		float3 get_snow_sway_velocity(SnowSway s, float t) {
 			float w = s.angular;
-			return s.amplitude * w * vec3(cos(w * t + s.phase) + 2.7 * s.irregular * cos(2.7 * w * t + 2.0 * s.phase), 0.0, -0.7 * sin(0.7 * w * t + s.phase) - 1.9 * s.irregular * sin(1.9 * w * t + 3.0 * s.phase));
+			return s.amplitude * w * float3(cos(w * t + s.phase) + 2.7 * s.irregular * cos(2.7 * w * t + 2.0 * s.phase), 0.0, -0.7 * sin(0.7 * w * t + s.phase) - 1.9 * s.irregular * sin(1.9 * w * t + 3.0 * s.phase));
 		}
 
-		vec3 get_snow_eddy(vec3 p) {
+		float3 get_snow_eddy(float3 p) {
 			float speed = SNOW_EDDY_SPEED + SNOW_EDDY_GUST * length(snow_data.wind.xz);
-			vec3 q = (p - snow_data.wind * snow_data.wind_time) / SNOW_EDDY_SCALE;
+			float3 q = (p - snow_data.wind * snow_data.wind_time) / SNOW_EDDY_SCALE;
 			float t = snow_data.wind_time * SNOW_EDDY_EVOLUTION;
-			vec3 a = wind_field_noise(vec3(q.x, q.z, t + q.y * 0.5));
-			vec3 b = wind_field_noise(vec3(q.z + 17.3, q.x - 4.1, t + 9.7 + q.y * 0.5));
-			return speed * vec3(a.z / SNOW_EDDY_GRADIENT_RMS, 0.5 * (b.x - 0.5) / SNOW_EDDY_VALUE_RMS, -a.y / SNOW_EDDY_GRADIENT_RMS);
+			float3 a = wind_field_noise(float3(q.x, q.z, t + q.y * 0.5));
+			float3 b = wind_field_noise(float3(q.z + 17.3, q.x - 4.1, t + 9.7 + q.y * 0.5));
+			return speed * float3(a.z / SNOW_EDDY_GRADIENT_RMS, 0.5 * (b.x - 0.5) / SNOW_EDDY_VALUE_RMS, -a.y / SNOW_EDDY_GRADIENT_RMS);
 		}
 
 		// flakes of one size still fall at different speeds (their shape, how rimed they are), by fall
-		vec3 get_snow_velocity(float diameter, float fall, vec3 position) {
-			return wind_at(position, snow_data.wind, snow_data.wind_time) + get_snow_eddy(position) - vec3(0.0, 0.8 * fall * pow(diameter, 0.16) * (1.0 + snow_data.wetness) * mix(1.0, 0.65, get_snow_looseness(diameter)), 0.0);
+		float3 get_snow_velocity(float diameter, float fall, float3 position) {
+			return wind_at(position, snow_data.wind, snow_data.wind_time) + get_snow_eddy(position) - float3(0.0, 0.8 * fall * pow(diameter, 0.16) * (1.0 + snow_data.wetness) * lerp(1.0, 0.65, get_snow_looseness(diameter)), 0.0);
 		}
 	]],
 	spawn = [[
-		vec3 r = pcg3d_unorm(uvec3(index, generation, 53u));
-		vec3 r2 = pcg3d_unorm(uvec3(index, generation, 211u));
+		float3 r = pcg3d_unorm(uint3(index, generation, 53u));
+		float3 r2 = pcg3d_unorm(uint3(index, generation, 211u));
 		float melted = sample_snow_melted(index, generation);
 		float diameter = sqrt(melted * melted * melted / SNOW_DENSITY_SCALE) * (1.0 + snow_data.wetness);
 		p.width = diameter * 0.001;
 		p.position = particle_data.camera_position + (r - 0.5) * get_snow_box(p.width);
-		p.velocity = get_snow_velocity(diameter, mix(0.8, 1.25, pcg3d_unorm(uvec3(index, generation, 97u)).x), p.position);
-		p.life = mix(12.0, 24.0, r2.y);
+		p.velocity = get_snow_velocity(diameter, lerp(0.8, 1.25, pcg3d_unorm(uint3(index, generation, 97u)).x), p.position);
+		p.life = lerp(12.0, 24.0, r2.y);
 	]],
 	update = [[
 
 		if (p.user.y == 1u) {
-			p.velocity = vec3(0.0);
+			p.velocity = float3(0.0);
 
-			if (p.age - uintBitsToFloat(p.user.z) >= SNOW_LAND_TIME) p.life = 0.0;
+			if (p.age - asfloat(p.user.z) >= SNOW_LAND_TIME) p.life = 0.0;
 
 			return;
 		}
 
 		SnowSway sway = get_snow_sway(index, p.user.x, p.width * 1000.0);
-		vec3 velocity = get_snow_velocity(p.width * 1000.0, mix(0.8, 1.25, pcg3d_unorm(uvec3(index, p.user.x, 97u)).x), p.position);
-		vec3 moved = p.position + velocity * dt + get_snow_sway_offset(sway, p.age) - get_snow_sway_offset(sway, p.age - dt);
+		float3 velocity = get_snow_velocity(p.width * 1000.0, lerp(0.8, 1.25, pcg3d_unorm(uint3(index, p.user.x, 97u)).x), p.position);
+		float3 moved = p.position + velocity * dt + get_snow_sway_offset(sway, p.age) - get_snow_sway_offset(sway, p.age - dt);
 		float box = get_snow_box(p.width);
-		p.position = particle_data.camera_position + (fract((moved - particle_data.camera_position) / box + 0.5) - 0.5) * box;
+		p.position = particle_data.camera_position + (frac((moved - particle_data.camera_position) / box + 0.5) - 0.5) * box;
 		p.velocity = velocity + get_snow_sway_velocity(sway, p.age);
 
 		if (distance(moved, p.position) > 0.01) particle_previous = p.position;
@@ -701,18 +701,18 @@ precipitation.snow = particles.Register{
 	collide = [[
 		particle_stick(p, hit, normal);
 		p.user.y = 1u;
-		p.user.z = floatBitsToUint(p.age);
+		p.user.z = asuint(p.age);
 	]],
 	visibility = [[
 
-		if (p.user.y == 1u) return 1.0 - smoothstep(0.0, SNOW_LAND_TIME, p.age - uintBitsToFloat(p.user.z));
+		if (p.user.y == 1u) return 1.0 - smoothstep(0.0, SNOW_LAND_TIME, p.age - asfloat(p.user.z));
 
 		float box = get_snow_box(p.width);
 		float within = 1.0 - smoothstep(0.35 * box, 0.5 * box, distance(p.position, particle_data.camera_position));
 		// flakes drift with the eddies about this far sideways per metre they fall, and sway about the base radius, so
 		// they reach some way in under a shelter
 		float spread = (SNOW_EDDY_SPEED + SNOW_EDDY_GUST * length(snow_data.wind.xz)) / 0.9;
-		return within * particle_sky_open(p.position, spread, 0.2, fract(float(index) * 0.6180339));
+		return within * particle_sky_open(p.position, spread, 0.2, frac(float(index) * 0.6180339));
 	]],
 }
 return precipitation

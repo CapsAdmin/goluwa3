@@ -98,12 +98,12 @@ function mirage.GetGLSL(block_name)
 			return sqrt(2.0 * ]] .. constant(mirage.AIR_REFRACTIVITY) .. [[ * (1.0 / air - 1.0 / (air + heat)));
 		}
 
-		float mirage_noise(vec3 p) {
+		float mirage_noise(float3 p) {
 			return (value_noise3(mod(p, 4096.0)) - 0.5) / 0.185;
 		}
 
-		vec3 mirage_drift(float rise) {
-			return (]] .. block_name .. [[.mirage_wind + vec3(0.0, rise, 0.0)) * ]] .. block_name .. [[.mirage_time * ]] .. block_name .. [[.view_scale;
+		float3 mirage_drift(float rise) {
+			return (]] .. block_name .. [[.mirage_wind + float3(0.0, rise, 0.0)) * ]] .. block_name .. [[.mirage_time * ]] .. block_name .. [[.view_scale;
 		}
 
 		float mirage_heat_flux(float heat) {

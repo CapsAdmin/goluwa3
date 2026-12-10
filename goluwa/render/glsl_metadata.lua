@@ -366,13 +366,24 @@ local function normalize_block_type_name(name)
 	return type_name
 end
 
+-- config blocks and attributes name types the glsl way, shaders take slang's names
+local function slang_type(name)
+	return (
+		name:gsub("^([iubd]?)vec([234])$", function(prefix, size)
+			return (
+					{[""] = "float", i = "int", u = "uint", b = "bool", d = "double"}
+				)[prefix] .. size
+		end)
+	)
+end
+
 local function build_glsl_fields(fields)
 	local glsl_fields = ""
 	local struct_definitions = {}
 
 	for _, field in ipairs(fields) do
 		local info = get_field_info(field)
-		local type_name = info.glsl_type
+		local type_name = not info.is_struct and slang_type(info.glsl_type)
 
 		if info.is_struct then
 			local struct_name = info.name .. "_t"
@@ -384,9 +395,9 @@ local function build_glsl_fields(fields)
 				local sf_array_size = struct_field[3]
 
 				if sf_array_size then
-					struct_code = struct_code .. string.format("    %s %s[%d];\n", sf_type, sf_name, sf_array_size)
+					struct_code = struct_code .. string.format("    %s %s[%d];\n", slang_type(sf_type), sf_name, sf_array_size)
 				else
-					struct_code = struct_code .. string.format("    %s %s;\n", sf_type, sf_name)
+					struct_code = struct_code .. string.format("    %s %s;\n", slang_type(sf_type), sf_name)
 				end
 			end
 
@@ -656,9 +667,9 @@ end
 
 -- what slang's glsl module lacks, for every shader that is written against it
 local PRELUDE = [[import glsl;
-uint64_t packUint2x32(uvec2 v) { return uint64_t(v.x) | (uint64_t(v.y) << 32); }
-uvec2 unpackUint2x32(uint64_t v) { return uvec2(uint(v), uint(v >> 32)); }
-extension matrix<float, 4, 4> { __init(matrix<float, 3, 3> m) { this = mat4(vec4(m[0], 0.0), vec4(m[1], 0.0), vec4(m[2], 0.0), vec4(0.0, 0.0, 0.0, 1.0)); } }
+uint64_t packUint2x32(uint2 v) { return uint64_t(v.x) | (uint64_t(v.y) << 32); }
+uint2 unpackUint2x32(uint64_t v) { return uint2(uint(v), uint(v >> 32)); }
+extension matrix<float, 4, 4> { __init(matrix<float, 3, 3> m) { this = mat4(float4(m[0], 0.0), float4(m[1], 0.0), float4(m[2], 0.0), float4(0.0, 0.0, 0.0, 1.0)); } }
 #ifdef DEVICE_CLUSTER_ACCELERATION_STRUCTURE
 int rayQueryGetIntersectionClusterIdNV(rayQueryEXT q, bool committed) { return committed ? q.CommittedClusterID() : q.CandidateClusterID(); }
 #endif
@@ -680,8 +691,8 @@ local function build_shader_header(
 	[vk::binding(1, 1)] SamplerCube cubemaps[%d];
 	[vk::binding(2, 1)] Texture2D texture_views[%d];
 	[vk::binding(3, 1)] SamplerState texture_samplers[%d];
-	#define TEXTURE(idx) textures[nonuniformEXT(max(idx, 0))]
-	#define CUBEMAP(idx) cubemaps[nonuniformEXT(max(idx, 0))]]=],
+	#define TEXTURE(idx) textures[NonUniformResourceIndex(max(idx, 0))]
+	#define CUBEMAP(idx) cubemaps[NonUniformResourceIndex(max(idx, 0))]]=],
 			bindless_texture_capacity,
 			bindless_cubemap_capacity,
 			bindless_view_capacity or 256,
@@ -697,14 +708,14 @@ local function build_shader_header(
 	-- some loaded textures stop their mips above 1x1 (source 2 at 8x4): a read of the smallest mip at one point is a corner, not the mean, so each bilinear tap averages a 2x2 block of it
 	return header .. [[
 
-	vec4 texture_average(int idx) {
+	float4 texture_average(int idx) {
 		int level = textureQueryLevels(TEXTURE(idx)) - 1;
-		ivec2 taps = clamp(textureSize(TEXTURE(idx), level) / 2, ivec2(1), ivec2(4));
-		vec4 sum = vec4(0.0);
+		int2 taps = clamp(textureSize(TEXTURE(idx), level) / 2, int2(1), int2(4));
+		float4 sum = float4(0.0);
 
 		for (int y = 0; y < taps.y; y++) {
 			for (int x = 0; x < taps.x; x++) {
-				sum += textureLod(TEXTURE(idx), (vec2(x, y) + 0.5) / vec2(taps), float(level));
+				sum += textureLod(TEXTURE(idx), (float2(x, y) + 0.5) / float2(taps), float(level));
 			}
 		}
 
@@ -1012,6 +1023,7 @@ return {
 	typeof = typeof,
 	build_ffi_type = build_ffi_type,
 	build_glsl_fields = build_glsl_fields,
+	slang_type = slang_type,
 	build_field_descriptors = build_field_descriptors,
 	verify_layout = verify_layout,
 	build_ffi_struct = build_ffi_struct,

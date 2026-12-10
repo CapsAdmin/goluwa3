@@ -6,7 +6,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local BASE_CHUNK_SIZE = 64
 local debug_terrain = {}
 local HEIGHT_GLSL = [=[
-float terrain_height(vec2 p) {
+float terrain_height(float2 p) {
 	return 18.0 * sin(p.x / 310.0) * cos(p.y / 260.0) +
 		7.0 * sin(p.x / 97.0 + p.y / 131.0) +
 		55.0 * sin(p.x / 1700.0 + 1.0) * sin(p.y / 1400.0) +
@@ -15,19 +15,19 @@ float terrain_height(vec2 p) {
 ]=]
 local COLOR_GLSL = string.format(
 	[=[
-vec3 terrain_color(vec2 world, float h, vec3 n) {
+float3 terrain_color(float2 world, float h, float3 n) {
 	int level = terrain_bake.layer0;
 	float size = %f * exp2(float(level));
-	vec2 chunk = floor(world / size);
-	vec2 local = world / size - chunk;
-	vec3 hue = 0.5 + 0.5 * cos(6.2832 * (float(level) / 8.0 + vec3(0.0, 0.33, 0.67)));
-	vec2 cell = floor(local * 8.0);
+	float2 chunk = floor(world / size);
+	float2 local = world / size - chunk;
+	float3 hue = 0.5 + 0.5 * cos(6.2832 * (float(level) / 8.0 + float3(0.0, 0.33, 0.67)));
+	float2 cell = floor(local * 8.0);
 	float checker = mod(cell.x + cell.y, 2.0) * 0.18 + 0.82;
-	float own = 0.85 + 0.15 * fract(sin(dot(chunk, vec2(12.9898, 78.233))) * 43758.5453);
+	float own = 0.85 + 0.15 * frac(sin(dot(chunk, float2(12.9898, 78.233))) * 43758.5453);
 	float edge = terrain_bake.step_x / size * 1.01;
 	bool border = local.x < edge || local.y < edge || local.x > 1.0 - edge || local.y > 1.0 - edge;
-	vec3 color = hue * checker * own;
-	return border ? vec3(1.0) : color;
+	float3 color = hue * checker * own;
+	return border ? float3(1.0) : color;
 }
 ]=],
 	BASE_CHUNK_SIZE

@@ -54,9 +54,9 @@ float visibility(emitters_t e, uint index, float t, Particle p) {
 }
 
 void shade(emitters_t e, uint index, float t, inout Particle p) {
-	vec3 linear = emitter_color_at(e, index, p, t).rgb;
-	vec3 curved = emitter_color_at(e, index, p, pow(t, ColorCurve)).rgb;
-	p.radiance *= curved / max(linear, vec3(1e-4));
+	float3 linear = emitter_color_at(e, index, p, t).rgb;
+	float3 curved = emitter_color_at(e, index, p, pow(t, ColorCurve)).rgb;
+	p.radiance *= curved / max(linear, float3(1e-4));
 }
 ]],
 	Preview = {Emitter = "puff_preview", Offset = {0, 0, 0}},

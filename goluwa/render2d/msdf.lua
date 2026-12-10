@@ -51,10 +51,10 @@ local function get_pipelines()
 				}
 
 				void main() {
-					ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
-					ivec2 size = imageSize(out_tex);
+					int2 pos = int2(gl_GlobalInvocationID.xy);
+					int2 size = imageSize(out_tex);
 					if (pos.x >= size.x || pos.y >= size.y) return;
-					vec2 p = vec2(pos) + 0.5;
+					float2 p = float2(pos) + 0.5;
 
 					int winding = 0;
 					for (int i = 0; i < compute.num_edges; i++) {
@@ -76,22 +76,22 @@ local function get_pipelines()
 
 					for (int i = 0; i < compute.num_edges; i++) {
 						int idx = i * 6;
-						vec2 a = vec2(edge_buf.edges[idx], edge_buf.edges[idx + 1]);
-						vec2 b = vec2(edge_buf.edges[idx + 2], edge_buf.edges[idx + 3]);
+						float2 a = float2(edge_buf.edges[idx], edge_buf.edges[idx + 1]);
+						float2 b = float2(edge_buf.edges[idx + 2], edge_buf.edges[idx + 3]);
 						int channel = int(edge_buf.edges[idx + 4] + 0.5);
 						float side = edge_buf.edges[idx + 5];
 
-						vec2 ab = b - a;
-						vec2 ap = p - a;
+						float2 ab = b - a;
+						float2 ap = p - a;
 						float len2 = max(dot(ab, ab), 1e-12);
 						float t = dot(ap, ab) / len2;
-						vec2 q = ap - ab * clamp(t, 0.0, 1.0);
+						float2 q = ap - ab * clamp(t, 0.0, 1.0);
 						float dist = length(q);
 						float signed_dist = d_sign * dist;
 						float ortho = 0.0;
 
 						if (compute.pseudo != 0 && (t <= 0.0 || t >= 1.0)) {
-							float perp = (ab.x * ap.y - ab.y * ap.x) * inversesqrt(len2);
+							float perp = (ab.x * ap.y - ab.y * ap.x) * rsqrt(len2);
 							ortho = abs(dot(q, ab)) / max(dist * sqrt(len2), 1e-9);
 							signed_dist = side * perp;
 						}
@@ -103,10 +103,10 @@ local function get_pipelines()
 						if ((channel & 4) != 0) consider(best_b, dist, ortho, signed_dist);
 					}
 
-					vec3 sd = vec3(best_r.signed_dist, best_g.signed_dist, best_b.signed_dist);
-					vec3 v = clamp(sd / compute.max_dist + 0.5, 0.0, 1.0);
+					float3 sd = float3(best_r.signed_dist, best_g.signed_dist, best_b.signed_dist);
+					float3 v = clamp(sd / compute.max_dist + 0.5, 0.0, 1.0);
 					float a = clamp(d_sign * nearest / compute.max_dist + 0.5, 0.0, 1.0);
-					imageStore(out_tex, pos, vec4(v, a));
+					imageStore(out_tex, pos, float4(v, a));
 				}
 			]],
 		},

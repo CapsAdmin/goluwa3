@@ -162,29 +162,28 @@ local COMMON_GLSL = [[
 	struct SnowVegetation_t { uint column[]; }; typealias SnowVegetation = Ptr<SnowVegetation_t>;
 	#define N ]] .. snow_volume.SIZE .. [[
 
-	uint field_index(ivec3 c) {
+	uint field_index(int3 c) {
 		return uint((c.z * N + c.y) * N + c.x);
 	}
 
 	// the grid is sheared along the fall: its columns lean with the wind (each cell's x and z move by the fall's lean
 	// times its height over base) so snow stacks along the fall, out from a windward side, while its horizontal axes
 	// stay on the world's
-	vec2 fall_lean() {
+	float2 fall_lean() {
 		return volume.sky.xz / volume.sky.y;
 	}
 
-	vec3 unshear(vec3 p) {
-		vec2 lean = fall_lean() * (p.y - volume.base);
-		return vec3(p.x + lean.x, p.y, p.z + lean.y);
+	float3 unshear(float3 p) {
+		float2 lean = fall_lean() * (p.y - volume.base);
+		return float3(p.x + lean.x, p.y, p.z + lean.y);
 	}
 ]]
-
 -- the first hit along a ray that stays still: things that move (FLAG_MOVING, which stays on creatures standing
 -- still) are passed through, so they neither catch snow nor shelter what is under them from rain and snow
 local TRACE_GLSL = [[
 	struct SnowInstances_t { uint w[]; }; typealias SnowInstances = Ptr<SnowInstances_t>;
 
-	bool snow_trace(uint flags, uint mask, vec3 origin, float tmin, vec3 dir, float tmax, out float t, out bool front_face) {
+	bool snow_trace(uint flags, uint mask, float3 origin, float tmin, float3 dir, float tmax, out float t, out bool front_face) {
 		t = tmax;
 		front_face = false;
 
@@ -259,14 +258,14 @@ local function get_pipelines()
 		{x = 8, y = 8, z = 1},
 		[[
 			void main() {
-				ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+				int2 column = int2(gl_GlobalInvocationID.xy);
 
 				if (column.x >= N || column.y >= N) return;
 
-				vec2 xz = (vec2(volume.origin.xz + column) + 0.5) * volume.cell;
+				float2 xz = (float2(volume.origin.xz + column) + 0.5) * volume.cell;
 				float t;
 				bool front;
-				bool hit = snow_trace(gl_RayFlagsOpaqueEXT, SOLID_MASK, unshear(vec3(xz.x, volume.top, xz.y)), 0.0, -volume.sky.xyz, 1e5, t, front);
+				bool hit = snow_trace(gl_RayFlagsOpaqueEXT, SOLID_MASK, unshear(float3(xz.x, volume.top, xz.y)), 0.0, -volume.sky.xyz, 1e5, t, front);
 				uint i = uint(column.y * N + column.x);
 				SnowColumns columns = SnowColumns(volume.columns);
 				columns.c[i].surface[0] = hit ? volume.top - t * volume.sky.y : -1e9;
@@ -288,20 +287,20 @@ local function get_pipelines()
 		"snow_volume_pile",
 		{x = 8, y = 8, z = 1},
 		[[
-			void pile(SnowField field, ivec3 at, float height) {
+			void pile(SnowField field, int3 at, float height) {
 				if (volume.snow == 0) return;
 
 				for (int k = 0; float(k) < height && at.y + k < N; k++) {
-					uint i = field_index(at + ivec3(0, k, 0));
-					vec2 v = unpackHalf2x16(field.v[i]);
-					field.v[i] = packHalf2x16(vec2(max(v.x, clamp(height - float(k), 0.0, 1.0)), v.y));
+					uint i = field_index(at + int3(0, k, 0));
+					float2 v = unpackHalf2x16(field.v[i]);
+					field.v[i] = packHalf2x16(float2(max(v.x, clamp(height - float(k), 0.0, 1.0)), v.y));
 				}
 			}
 
 			static const int SLOPE_REACH = 2;
 
-			float height_at(ivec2 column, float fallback) {
-				if (any(lessThan(column, ivec2(0))) || any(greaterThanEqual(column, ivec2(N)))) return fallback;
+			float height_at(int2 column, float fallback) {
+				if (any((column < int2(0))) || any((column >= int2(N)))) return fallback;
 
 				float h = SnowColumns(volume.columns).c[column.y * N + column.x].surface[0];
 				return h < -1e8 ? fallback : h;
@@ -310,7 +309,7 @@ local function get_pipelines()
 			// how much the surface rises over SLOPE_REACH columns along one axis, from the columns on either side; where
 			// they disagree (an edge dropping away, a ridge) the gentler side, so the tops of rails and the brims of boxes
 			// hold snow
-			float rise_along(ivec2 column, float here, ivec2 axis) {
+			float rise_along(int2 column, float here, int2 axis) {
 				float a = height_at(column + axis * SLOPE_REACH, here) - here;
 				float b = here - height_at(column - axis * SLOPE_REACH, here);
 				return a * b <= 0.0 ? 0.0 : (abs(a) < abs(b) ? a : b);
@@ -321,16 +320,16 @@ local function get_pipelines()
 			// how far the surface runs on from a column before it drops away (in cells, the nearest way): snow stacks
 			// no higher than the snow's rise times that, so it rounds off over a brim and stays a ridge on a rail; a drop
 			// shallower than the snow is filled by the snow below it, so relief that small is buried
-			float edge_distance(ivec2 column, float here, int reach) {
-				const ivec2 WAYS[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+			float edge_distance(int2 column, float here, int reach) {
+				const int2 WAYS[4] = int2[4](int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1));
 				float nearest = float(reach);
 				here -= volume.depth_cells * volume.cell;
 
 				for (int w = 0; w < 4; w++) {
 					for (int k = 1; k <= reach && float(k) < nearest; k++) {
-						ivec2 next = column + WAYS[w] * k;
+						int2 next = column + WAYS[w] * k;
 
-						if (any(lessThan(next, ivec2(0))) || any(greaterThanEqual(next, ivec2(N)))) break;
+						if (any((next < int2(0))) || any((next >= int2(N)))) break;
 
 						if (height_at(next, -1e9) < here - float(k) * volume.cell * 1.5) {
 							nearest = float(k) - 0.5;
@@ -344,7 +343,7 @@ local function get_pipelines()
 
 			// the column (world heights) is inside something from hi down to lo: those cells are full of it, partly
 			// where it starts or ends inside one
-			void fill_solid(SnowField field, ivec2 column, float hi, float lo) {
+			void fill_solid(SnowField field, int2 column, float hi, float lo) {
 				if (volume.snow == 0) return;
 
 				int top = min(int(floor(hi / volume.cell)) - volume.origin.y, N - 1);
@@ -353,8 +352,8 @@ local function get_pipelines()
 				for (int y = low; y <= top; y++) {
 					float cell_bottom = float(y + volume.origin.y) * volume.cell;
 					float solid = clamp((min(hi, cell_bottom + volume.cell) - max(lo, cell_bottom)) / volume.cell, 0.0, 1.0);
-					uint i = field_index(ivec3(column.x, y, column.y));
-					vec2 v = unpackHalf2x16(field.v[i]);
+					uint i = field_index(int3(column.x, y, column.y));
+					float2 v = unpackHalf2x16(field.v[i]);
 					v.y = max(v.y, solid);
 					v.x = max(v.x, v.y);
 					field.v[i] = packHalf2x16(v);
@@ -368,23 +367,23 @@ local function get_pipelines()
 			// above every cascade: the share of a cone as wide as the fall spreads that nothing solid blocks (so a
 			// shelter's edge is soft, the softer the further below it), each piece of vegetation on the way catching
 			// its share, except within buried of the point (low vegetation the snow buries: grass, shrubs)
-			float exposure(vec3 point, float buried) {
-				vec3 sky = volume.sky.xyz;
+			float exposure(float3 point, float buried) {
+				float3 sky = volume.sky.xyz;
 				float reach = (volume.top - point.y) / sky.y;
 
 				if (reach <= 0.0) return 1.0;
 
-				vec3 across = normalize(cross(sky, abs(sky.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
-				vec3 along = cross(sky, across);
+				float3 across = normalize(cross(sky, abs(sky.z) < 0.9 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0)));
+				float3 along = cross(sky, across);
 				// a turn of the cone per point, so its few rays leave noise the blur takes out rather than bands
-				float turn = fract(sin(dot(floor(point.xz / volume.cell), vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+				float turn = frac(sin(dot(floor(point.xz / volume.cell), float2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
 				float sky_share = 0.0;
 				float hit_t;
 				bool front;
 
 				for (int i = 0; i < SPREAD_RAYS; i++) {
 					float angle = float(i) * 2.3999632 + turn;
-					vec3 dir = normalize(sky + (across * cos(angle) + along * sin(angle)) * volume.spread * sqrt((float(i) + 0.5) / float(SPREAD_RAYS)));
+					float3 dir = normalize(sky + (across * cos(angle) + along * sin(angle)) * volume.spread * sqrt((float(i) + 0.5) / float(SPREAD_RAYS)));
 					if (!snow_trace(gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT, SOLID_MASK, point, 1e-3, dir, (volume.top - point.y) / dir.y, hit_t, front)) sky_share += 1.0 / float(SPREAD_RAYS);
 				}
 
@@ -408,7 +407,7 @@ local function get_pipelines()
 			// snow lands on a surface at height here in the column with the share reaching it: as much as its slope holds,
 			// judged in the world from the leaning columns either side, against gravity or, turned toward the falling
 			// snow, against the fall (wind packs snow onto a windward side), and no more than rises from its edge
-			void land(SnowField field, ivec2 column, float here, float reaching) {
+			void land(SnowField field, int2 column, float here, float reaching) {
 				if (volume.snow == 0) return;
 
 				float in_cells = here / volume.cell - float(volume.origin.y);
@@ -416,22 +415,22 @@ local function get_pipelines()
 
 				if (y_surface < 0 || y_surface >= N) return;
 
-				vec2 lean = fall_lean();
+				float2 lean = fall_lean();
 				float run = float(SLOPE_REACH) * volume.cell;
-				float rise_x = rise_along(column, here, ivec2(1, 0));
-				float rise_z = rise_along(column, here, ivec2(0, 1));
-				vec3 across_x = vec3(run + lean.x * rise_x, rise_x, lean.y * rise_x);
-				vec3 across_z = vec3(lean.x * rise_z, rise_z, run + lean.y * rise_z);
-				vec3 normal = normalize(cross(across_z, across_x));
+				float rise_x = rise_along(column, here, int2(1, 0));
+				float rise_z = rise_along(column, here, int2(0, 1));
+				float3 across_x = float3(run + lean.x * rise_x, rise_x, lean.y * rise_x);
+				float3 across_z = float3(lean.x * rise_z, rise_z, run + lean.y * rise_z);
+				float3 normal = normalize(cross(across_z, across_x));
 				float hold = smoothstep(volume.hold_up, volume.full_up, max(normal.y, dot(normal, volume.sky.xyz)));
 				float amount = volume.depth_cells * reaching * hold;
 				int reach = min(int(ceil(amount / volume.rise)) + 1, EDGE_REACH);
 				amount = min(amount, volume.rise * edge_distance(column, here, reach));
-				pile(field, ivec3(column.x, y_surface, column.y), fract(in_cells) + amount);
+				pile(field, int3(column.x, y_surface, column.y), frac(in_cells) + amount);
 			}
 
 			void main() {
-				ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+				int2 column = int2(gl_GlobalInvocationID.xy);
 
 				if (column.x >= N || column.y >= N) return;
 
@@ -440,13 +439,13 @@ local function get_pipelines()
 				uint column_index = uint(column.y * N + column.x);
 
 				if (volume.snow != 0) {
-					for (int y = 0; y < N; y++) field.v[field_index(ivec3(column.x, y, column.y))] = 0u;
+					for (int y = 0; y < N; y++) field.v[field_index(int3(column.x, y, column.y))] = 0u;
 
 					vegetation.column[column_index] = 0u;
 				}
 
 				float surface = height_at(column, -1e9);
-				vec2 xz = (vec2(volume.origin.xz + column) + 0.5) * volume.cell;
+				float2 xz = (float2(volume.origin.xz + column) + 0.5) * volume.cell;
 				float bottom = float(volume.origin.y) * volume.cell;
 				float y_world = volume.top;
 				SnowColumns columns = SnowColumns(volume.columns);
@@ -460,7 +459,7 @@ local function get_pipelines()
 					float t;
 					bool front_face;
 
-					if (!snow_trace(gl_RayFlagsOpaqueEXT, VEGETATION_MASK, unshear(vec3(xz.x, y_world, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y, t, front_face)) break;
+					if (!snow_trace(gl_RayFlagsOpaqueEXT, VEGETATION_MASK, unshear(float3(xz.x, y_world, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y, t, front_face)) break;
 
 					float hit = y_world - t * volume.sky.y;
 					int y = int(floor(hit / volume.cell)) - volume.origin.y;
@@ -468,8 +467,8 @@ local function get_pipelines()
 					if (k < SNOW_CROSSINGS) columns.c[column_index].crossing[k] = hit;
 
 					if (volume.snow != 0 && y >= 0 && y < N) {
-						ivec3 local_cell = ivec3(column.x, y, column.y);
-						float caught = exposure(unshear(vec3(xz.x, hit, xz.y)), 0.0) * volume.catch;
+						int3 local_cell = int3(column.x, y, column.y);
+						float caught = exposure(unshear(float3(xz.x, hit, xz.y)), 0.0) * volume.catch;
 						pile(field, local_cell, volume.depth_cells * caught * volume.loft);
 						vegetation.column[column_index] = 1u;
 					}
@@ -495,14 +494,14 @@ local function get_pipelines()
 					float t;
 					bool front_face;
 
-					if (!snow_trace(gl_RayFlagsOpaqueEXT, SOLID_MASK, unshear(vec3(xz.x, y_from, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y, t, front_face)) break;
+					if (!snow_trace(gl_RayFlagsOpaqueEXT, SOLID_MASK, unshear(float3(xz.x, y_from, xz.y)), 0.0, -volume.sky.xyz, reach / volume.sky.y, t, front_face)) break;
 
 					float hit = y_from - t * volume.sky.y;
 					// the scene is wound clockwise, so a ray entering a solid hits what ray queries call its back face
 					bool front = !front_face;
 
 					if (front && !inside) {
-						float reaching = exposure(unshear(vec3(xz.x, hit, xz.y)) + volume.sky.xyz * 1e-3, volume.depth_cells * volume.cell);
+						float reaching = exposure(unshear(float3(xz.x, hit, xz.y)) + volume.sky.xyz * 1e-3, volume.depth_cells * volume.cell);
 
 						if (landed < SNOW_SURFACES) {
 							columns.c[column_index].surface[landed] = hit;
@@ -538,17 +537,17 @@ local function get_pipelines()
 
 				if (i >= uint(N * N * N)) return;
 
-				ivec3 c = ivec3(int(i % uint(N)), int((i / uint(N)) % uint(N)), int(i / uint(N * N)));
-				ivec3 axis = volume.pass == 0 ? ivec3(1, 0, 0) : volume.pass == 1 ? ivec3(0, 0, 1) : ivec3(0, 1, 0);
+				int3 c = int3(int(i % uint(N)), int((i / uint(N)) % uint(N)), int(i / uint(N * N)));
+				int3 axis = volume.pass == 0 ? int3(1, 0, 0) : volume.pass == 1 ? int3(0, 0, 1) : int3(0, 1, 0);
 				int radius = volume.pass == 2 ? ]] .. snow_volume.BLUR_UP .. [[ : volume.blur_across;
 				SnowField source = SnowField(volume.pass == 1 ? volume.field_b : volume.field_a);
 				SnowField target = SnowField(volume.pass == 1 ? volume.field_a : volume.field_b);
 				float sigma = float(radius) * 0.6 + 0.4;
-				vec2 sum = vec2(0.0);
+				float2 sum = float2(0.0);
 				float weights = 0.0;
 
 				for (int k = -radius; k <= radius; k++) {
-					ivec3 q = clamp(c + axis * k, ivec3(0), ivec3(N - 1));
+					int3 q = clamp(c + axis * k, int3(0), int3(N - 1));
 					float w = exp(-float(k * k) / (2.0 * sigma * sigma));
 					sum += unpackHalf2x16(source.v[field_index(q)]) * w;
 					weights += w;
@@ -567,7 +566,7 @@ local function get_pipelines()
 		{x = 8, y = 8, z = 1},
 		[[
 			void main() {
-				ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+				int2 column = int2(gl_GlobalInvocationID.xy);
 
 				if (column.x >= N || column.y >= N) return;
 
@@ -586,14 +585,14 @@ local function get_pipelines()
 				// surface is one on another layer (the ground under a roof) and leaves it alone
 				float surface = SnowColumns(volume.columns).c[column.y * N + column.x].surface[0];
 				float depth = volume.depth_cells * volume.cell;
-				float pressed = snow_pressed_height(unshear(vec3((vec2(volume.origin.xz + column) + 0.5) * volume.cell, surface).xzy), 1e9);
+				float pressed = snow_pressed_height(unshear(float3((float2(volume.origin.xz + column) + 0.5) * volume.cell, surface).xzy), 1e9);
 				float cap = pressed < 1e8 && pressed >= surface - depth ? max(pressed, surface + depth * volume.press_packed) / volume.cell - float(volume.origin.y) : 1e9;
 				SnowField field = SnowField(volume.field_b);
 				float support = 1.0;
 
 				for (int y = 0; y < N; y++) {
-					uint i = field_index(ivec3(column.x, y, column.y));
-					vec2 v = unpackHalf2x16(field.v[i]);
+					uint i = field_index(int3(column.x, y, column.y));
+					float2 v = unpackHalf2x16(field.v[i]);
 					v.x = max(min(min(v.x, near_vegetation ? 1.0 : support), clamp(cap - float(y), 0.0, 1.0)), v.y);
 					field.v[i] = packHalf2x16(v);
 					support = v.x;
@@ -610,16 +609,16 @@ local function get_pipelines()
 	-- indices, so what the last build left past this one's quads draws nothing
 	local extract_glsl = [[
 			static const float ISO = 0.5;
-			static const ivec3 CORNERS[8] = ivec3[8](ivec3(0, 0, 0), ivec3(1, 0, 0), ivec3(0, 1, 0), ivec3(1, 1, 0), ivec3(0, 0, 1), ivec3(1, 0, 1), ivec3(0, 1, 1), ivec3(1, 1, 1));
-			static const ivec2 EDGES[12] = ivec2[12](ivec2(0, 1), ivec2(2, 3), ivec2(4, 5), ivec2(6, 7), ivec2(0, 2), ivec2(1, 3), ivec2(4, 6), ivec2(5, 7), ivec2(0, 4), ivec2(1, 5), ivec2(2, 6), ivec2(3, 7));
+			static const int3 CORNERS[8] = int3[8](int3(0, 0, 0), int3(1, 0, 0), int3(0, 1, 0), int3(1, 1, 0), int3(0, 0, 1), int3(1, 0, 1), int3(0, 1, 1), int3(1, 1, 1));
+			static const int2 EDGES[12] = int2[12](int2(0, 1), int2(2, 3), int2(4, 5), int2(6, 7), int2(0, 2), int2(1, 3), int2(4, 6), int2(5, 7), int2(0, 4), int2(1, 5), int2(2, 6), int2(3, 7));
 
 			// the surface is of the snow and what it lies on together, so the snow's rim runs down onto the surface
 			// instead of ending over it, but faces are only drawn where the snow is what fills the cell inside
-			vec2 cell_value(SnowField field, ivec3 c) {
-				return unpackHalf2x16(field.v[field_index(clamp(c, ivec3(0), ivec3(N - 1)))]);
+			float2 cell_value(SnowField field, int3 c) {
+				return unpackHalf2x16(field.v[field_index(clamp(c, int3(0), int3(N - 1)))]);
 			}
 
-			float value(SnowField field, ivec3 c) {
+			float value(SnowField field, int3 c) {
 				return cell_value(field, c).x;
 			}
 
@@ -628,7 +627,7 @@ local function get_pipelines()
 
 			// where the surface crosses cell c (corners c to c + 1), in cells, the field's gradient there and how
 			// thick the snow is under it (in cells, the four columns through it summed down to where the snow ends)
-			void net_vertex(SnowField field, ivec3 c, out vec3 position, out vec3 normal, out float thickness) {
+			void net_vertex(SnowField field, int3 c, out float3 position, out float3 normal, out float thickness) {
 				float v[8];
 
 				for (int k = 0; k < 8; k++) v[k] = value(field, c + CORNERS[k]);
@@ -636,10 +635,10 @@ local function get_pipelines()
 				thickness = 0.0;
 
 				for (int k = 0; k < 4; k++) {
-					ivec3 column = c + ivec3(k & 1, 1, k >> 1);
+					int3 column = c + int3(k & 1, 1, k >> 1);
 
 					for (int y = 0; y < THICKNESS_REACH; y++) {
-						vec2 cv = cell_value(field, column - ivec3(0, y, 0));
+						float2 cv = cell_value(field, column - int3(0, y, 0));
 
 						if (cv.y >= 0.999) break;
 
@@ -647,7 +646,7 @@ local function get_pipelines()
 					}
 				}
 
-				vec3 sum = vec3(0.0);
+				float3 sum = float3(0.0);
 				float count = 0.0;
 
 				for (int e = 0; e < 12; e++) {
@@ -656,44 +655,44 @@ local function get_pipelines()
 
 					if ((a > ISO) == (b > ISO)) continue;
 
-					sum += mix(vec3(CORNERS[EDGES[e].x]), vec3(CORNERS[EDGES[e].y]), clamp((ISO - a) / (b - a), 0.0, 1.0));
+					sum += lerp(float3(CORNERS[EDGES[e].x]), float3(CORNERS[EDGES[e].y]), clamp((ISO - a) / (b - a), 0.0, 1.0));
 					count += 1.0;
 				}
 
-				position = vec3(c) + (count > 0.0 ? sum / count : vec3(0.5));
-				vec3 gradient = vec3(
+				position = float3(c) + (count > 0.0 ? sum / count : float3(0.5));
+				float3 gradient = float3(
 					(v[1] + v[3] + v[5] + v[7]) - (v[0] + v[2] + v[4] + v[6]),
 					(v[2] + v[3] + v[6] + v[7]) - (v[0] + v[1] + v[4] + v[5]),
 					(v[4] + v[5] + v[6] + v[7]) - (v[0] + v[1] + v[2] + v[3])
 				);
-				normal = -normalize(gradient + vec3(0.0, 1e-6, 0.0));
+				normal = -normalize(gradient + float3(0.0, 1e-6, 0.0));
 			}
 
-			void emit(SnowVertices vertices, uint vertex, vec3 position, vec3 normal, float thickness, float packed) {
+			void emit(SnowVertices vertices, uint vertex, float3 position, float3 normal, float thickness, float packed) {
 				snow_vertices_set_position(vertices, vertex, position);
 				snow_vertices_set_normal(vertices, vertex, normal);
 				// the cascade in the middle of its unit, so it reads the same however the uv is interpolated
-				snow_vertices_set_uv(vertices, vertex, vec2(thickness, float(volume.level) + 0.25 + packed * 0.5));
-				snow_vertices_set_tangent(vertices, vertex, vec4(normalize(cross(normal, abs(normal.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), 1.0));
+				snow_vertices_set_uv(vertices, vertex, float2(thickness, float(volume.level) + 0.25 + packed * 0.5));
+				snow_vertices_set_tangent(vertices, vertex, float4(normalize(cross(normal, abs(normal.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0))), 1.0));
 			}
 
 
 			// whether the face across the edge from c along axis is drawn: the surface crosses it and any snow is in the
 			// cell inside, so the mesh runs on past the snow's rim as far as the blur spread it (where its vertices sink,
 			// RIM_SINK) and its edge, the cells' outline, lies inside what the snow lies on
-			bool snow_face(SnowField field, ivec3 c, int axis, out bool inside) {
-				ivec3 step = axis == 0 ? ivec3(1, 0, 0) : axis == 1 ? ivec3(0, 1, 0) : ivec3(0, 0, 1);
+			bool snow_face(SnowField field, int3 c, int axis, out bool inside) {
+				int3 step = axis == 0 ? int3(1, 0, 0) : axis == 1 ? int3(0, 1, 0) : int3(0, 0, 1);
 				inside = value(field, c) > ISO;
-				vec2 v = unpackHalf2x16(field.v[field_index(inside ? c : c + step)]);
+				float2 v = unpackHalf2x16(field.v[field_index(inside ? c : c + step)]);
 				return inside != (value(field, c + step) > ISO) && v.x > v.y + 1e-3;
 			}
 
-			ivec3 cell_of(uint i) {
-				return ivec3(int(i % uint(N)), int((i / uint(N)) % uint(N)), int(i / uint(N * N)));
+			int3 cell_of(uint i) {
+				return int3(int(i % uint(N)), int((i / uint(N)) % uint(N)), int(i / uint(N * N)));
 			}
 
-			bool interior(ivec3 c) {
-				return all(greaterThanEqual(c, ivec3(1))) && all(lessThan(c, ivec3(N - 1)));
+			bool interior(int3 c) {
+				return all((c >= int3(1))) && all((c < int3(N - 1)));
 			}
 	]]
 	state.clear = new_pipeline(
@@ -722,17 +721,17 @@ local function get_pipelines()
 
 				if (i >= uint(N * N * N)) return;
 
-				ivec3 c = cell_of(i);
+				int3 c = cell_of(i);
 				SnowField field = SnowField(volume.field_b);
 				uint needed = 0u;
 
-				if (all(lessThan(c, ivec3(N - 1)))) {
+				if (all((c < int3(N - 1)))) {
 					for (int axis = 0; axis < 3 && needed == 0u; axis++) {
-						ivec3 u = axis == 0 ? ivec3(0, 1, 0) : ivec3(1, 0, 0);
-						ivec3 w = axis == 2 ? ivec3(0, 1, 0) : ivec3(0, 0, 1);
+						int3 u = axis == 0 ? int3(0, 1, 0) : int3(1, 0, 0);
+						int3 w = axis == 2 ? int3(0, 1, 0) : int3(0, 0, 1);
 
 						for (int k = 0; k < 4; k++) {
-							ivec3 edge = c + ((k & 1) != 0 ? u : ivec3(0)) + ((k & 2) != 0 ? w : ivec3(0));
+							int3 edge = c + ((k & 1) != 0 ? u : int3(0)) + ((k & 2) != 0 ? w : int3(0));
 							bool inside;
 
 							if (interior(edge) && snow_face(field, edge, axis, inside)) needed = 1u;
@@ -765,20 +764,20 @@ local function get_pipelines()
 				}
 
 				map.v[i] = vertex + 1u;
-				vec3 p;
-				vec3 n;
+				float3 p;
+				float3 n;
 				float t;
-				ivec3 c = cell_of(i);
+				int3 c = cell_of(i);
 				SnowField field = SnowField(volume.field_b);
 				net_vertex(field, c, p, n, t);
-				vec2 lean = fall_lean();
-				p = unshear(vec3(volume.origin.xyz) * volume.cell + (p + 0.5) * volume.cell);
-				n = normalize(vec3(n.x, n.y - lean.x * n.x - lean.y * n.z, n.z));
+				float2 lean = fall_lean();
+				p = unshear(float3(volume.origin.xyz) * volume.cell + (p + 0.5) * volume.cell);
+				n = normalize(float3(n.x, n.y - lean.x * n.x - lean.y * n.z, n.z));
 				// how much snow is around the vertex: none past the rim, where it sinks into what the snow lies on
 				float snow = 0.0;
 
 				for (int k = 0; k < 8; k++) {
-					vec2 v = cell_value(field, c + CORNERS[k]);
+					float2 v = cell_value(field, c + CORNERS[k]);
 					snow = max(snow, (v.x - v.y) * volume.cell);
 				}
 
@@ -803,7 +802,7 @@ local function get_pipelines()
 
 				if (i >= uint(N * N * N)) return;
 
-				ivec3 c = cell_of(i);
+				int3 c = cell_of(i);
 
 				if (!interior(c)) return;
 
@@ -818,8 +817,8 @@ local function get_pipelines()
 					if (!snow_face(field, c, axis, inside)) continue;
 
 					// the four cells around the edge from c along the axis
-					ivec3 u = axis == 0 ? ivec3(0, 1, 0) : ivec3(1, 0, 0);
-					ivec3 w = axis == 2 ? ivec3(0, 1, 0) : ivec3(0, 0, 1);
+					int3 u = axis == 0 ? int3(0, 1, 0) : int3(1, 0, 0);
+					int3 w = axis == 2 ? int3(0, 1, 0) : int3(0, 0, 1);
 					uint v[4] = uint[4](map.v[field_index(c)], map.v[field_index(c - u)], map.v[field_index(c - u - w)], map.v[field_index(c - w)]);
 
 					if (v[0] == 0u || v[1] == 0u || v[2] == 0u || v[3] == 0u) continue;
@@ -1033,7 +1032,15 @@ local function build(cmd, tlas, cascade, snow)
 
 		if cascade.visual then cascade.visual:SetVisible(false) end
 
-		sky_columns.SetCascade(cascade.index, cascade.columns_address, cascade.origin, cascade.cell, sky.x / sky.y, sky.z / sky.y, params.base)
+		sky_columns.SetCascade(
+			cascade.index,
+			cascade.columns_address,
+			cascade.origin,
+			cascade.cell,
+			sky.x / sky.y,
+			sky.z / sky.y,
+			params.base
+		)
 		return
 	end
 
@@ -1132,7 +1139,12 @@ local function update()
 			local lean = size
 			local x0, z0 = cascade.origin[1] * cell - lean, cascade.origin[3] * cell - lean
 
-			if box[1] < x0 + size + lean * 2 and box[4] > x0 and box[3] < z0 + size + lean * 2 and box[6] > z0 then
+			if
+				box[1] < x0 + size + lean * 2 and
+				box[4] > x0 and
+				box[3] < z0 + size + lean * 2 and
+				box[6] > z0
+			then
 				cascade.stale = true
 			end
 		end
@@ -1160,7 +1172,8 @@ local function update()
 		-- the index pool copies only its cpu side when it grows, so the indices written into it are rewritten then
 		local key = table.concat(cascade.origin, " ") .. string.format(" %.2f %.2f ", sky.x, sky.z) .. (
 				snow and
-				surface_weather.snow_depth .. " " .. tostring(index_pool.GetBuffer():GetDeviceAddress()) or
+				surface_weather.snow_depth .. " " .. tostring(index_pool.GetBuffer():GetDeviceAddress())
+				or
 				"columns"
 			)
 

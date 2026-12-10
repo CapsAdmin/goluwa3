@@ -37,7 +37,7 @@ local function emit(ctx, code, n, const, peak, scale)
 
 	ctx.temp_count = ctx.temp_count + 1
 	local name = "t" .. ctx.temp_count
-	ctx.lines[#ctx.lines + 1] = string.format("\tvec4 %s = %s;", name, code)
+	ctx.lines[#ctx.lines + 1] = string.format("\tfloat4 %s = %s;", name, code)
 	return {code = name, n = n, peak = peak or ONE, scale = scale or 1}
 end
 
@@ -98,7 +98,7 @@ local function swizzle(ctx, v, channels)
 		local index = ({x = 1, y = 2, z = 3, w = 4})[c]
 		local const = v.const and vec(v.const[index])
 		local peak = v.peak and vec(v.peak[index]) or ONE
-		return emit(ctx, string.format("vec4(%s.%s)", v.code, c), 1, const, peak, v.scale)
+		return emit(ctx, string.format("float4(%s.%s)", v.code, c), 1, const, peak, v.scale)
 	end
 
 	local parts = {}
@@ -124,7 +124,7 @@ local function swizzle(ctx, v, channels)
 		end
 	end
 
-	return emit(ctx, "vec4(" .. table.concat(parts, ", ") .. ")", #channels, const, peak, v.scale)
+	return emit(ctx, "float4(" .. table.concat(parts, ", ") .. ")", #channels, const, peak, v.scale)
 end
 
 local function components(v)
@@ -276,7 +276,7 @@ local function blend_normals(ctx, base, detail)
 	return emit(
 		ctx,
 		string.format(
-			"vec4(normalize((%s.xyz + vec3(0.0, 0.0, 1.0)) * dot(%s.xyz + vec3(0.0, 0.0, 1.0), %s.xyz * vec3(-1.0, -1.0, 1.0)) / (%s.z + 1.0) - %s.xyz * vec3(-1.0, -1.0, 1.0)), 0.0)",
+			"float4(normalize((%s.xyz + float3(0.0, 0.0, 1.0)) * dot(%s.xyz + float3(0.0, 0.0, 1.0), %s.xyz * float3(-1.0, -1.0, 1.0)) / (%s.z + 1.0) - %s.xyz * float3(-1.0, -1.0, 1.0)), 0.0)",
 			base.code,
 			base.code,
 			detail.code,
@@ -301,7 +301,7 @@ ENGINE_FUNCTIONS.HeightLerp = function(ctx, call)
 	local alpha = emit(
 		ctx,
 		string.format(
-			"vec4(clamp(mix(-%s.x, 1.0 + %s.x, clamp(%s.x - 1.0 + %s.x * 2.0, 0.0, 1.0)), 0.0, 1.0))",
+			"float4(clamp(lerp(-%s.x, 1.0 + %s.x, clamp(%s.x - 1.0 + %s.x * 2.0, 0.0, 1.0)), 0.0, 1.0))",
 			contrast.code,
 			contrast.code,
 			height.code,
@@ -316,7 +316,7 @@ ENGINE_FUNCTIONS.HeightLerp = function(ctx, call)
 
 	return emit(
 		ctx,
-		string.format("mix(%s, %s, %s.x)", a.code, b.code, alpha.code),
+		string.format("lerp(%s, %s, %s.x)", a.code, b.code, alpha.code),
 		math.max(a.n, b.n),
 		nil,
 		map4(math.max, a.peak or ONE, b.peak or ONE)
@@ -324,7 +324,7 @@ ENGINE_FUNCTIONS.HeightLerp = function(ctx, call)
 end
 ENGINE_FUNCTIONS.DetailTexturing = function(ctx, call)
 	local scale = call.input("Scale", scalar_literal(ctx, 1))
-	local detail_uv = emit(ctx, string.format("vec4(%s.xy * %s.x, 0.0, 0.0)", ctx.uv.code, scale.code), 2, nil, ONE)
+	local detail_uv = emit(ctx, string.format("float4(%s.xy * %s.x, 0.0, 0.0)", ctx.uv.code, scale.code), 2, nil, ONE)
 
 	if call.output == "Normal" then
 		local normal = call.texture("Normal")
@@ -337,7 +337,7 @@ ENGINE_FUNCTIONS.DetailTexturing = function(ctx, call)
 		local detail_value = sample_texture(ctx, detail, detail_uv)
 		local scaled = emit(
 			ctx,
-			string.format("vec4(normalize(vec3(%s.xy * %s.x, %s.z)), 0.0)", detail_value.code, intensity.code, detail_value.code),
+			string.format("float4(normalize(float3(%s.xy * %s.x, %s.z)), 0.0)", detail_value.code, intensity.code, detail_value.code),
 			3,
 			nil,
 			ONE
@@ -355,7 +355,7 @@ ENGINE_FUNCTIONS.DetailTexturing = function(ctx, call)
 	local detail_value = sample_texture(ctx, detail, detail_uv)
 	return emit(
 		ctx,
-		string.format("%s + (%s - vec4(0.5)) * %s.x", base.code, detail_value.code, intensity.code),
+		string.format("%s + (%s - float4(0.5)) * %s.x", base.code, detail_value.code, intensity.code),
 		3,
 		nil,
 		ONE
@@ -370,13 +370,13 @@ ENGINE_FUNCTIONS.ConvertFromDiffSpec = function(ctx, call)
 end
 ENGINE_FUNCTIONS.PowerToRoughness = function(ctx, call)
 	local power = call.input("Power", scalar_literal(ctx, 16))
-	return unary(ctx, power, "vec4(sqrt(sqrt(2.0 / (max(%s.x, 0.0) + 2.0))))", function(x)
+	return unary(ctx, power, "float4(sqrt(sqrt(2.0 / (max(%s.x, 0.0) + 2.0))))", function(x)
 		return math.sqrt(math.sqrt(2 / (math.max(x, 0) + 2)))
 	end, 1)
 end
 ENGINE_FUNCTIONS.SafeNormalize = function(ctx, call)
 	local v = call.input("Vector", scalar_literal(ctx, 0))
-	return emit(ctx, string.format("vec4(normalize(%s.xyz + vec3(1e-9)), 0.0)", v.code), 3, nil, ONE)
+	return emit(ctx, string.format("float4(normalize(%s.xyz + float3(1e-9)), 0.0)", v.code), 3, nil, ONE)
 end
 ENGINE_FUNCTIONS.FuzzyShading = function(ctx, call)
 	return call.input("BaseColor", scalar_literal(ctx, 0.5))
@@ -389,10 +389,10 @@ ENGINE_FUNCTIONS.WorldAlignedTexture = function(ctx, call)
 
 	local size = call.input("TextureSize", literal(ctx, {128, 128, 128, 0}, 3))
 	local position = call.input("WorldPosition", emit(ctx, "UE_WORLD_POSITION", 3, nil, ONE))
-	local p = emit(ctx, string.format("%s / max(%s, vec4(1e-3))", position.code, size.code), 3, nil, ONE)
+	local p = emit(ctx, string.format("%s / max(%s, float4(1e-3))", position.code, size.code), 3, nil, ONE)
 
 	local function planar(axes)
-		return sample_texture(ctx, texture, emit(ctx, string.format("vec4(%s.%s, 0.0, 0.0)", p.code, axes), 2, nil, ONE), 4)
+		return sample_texture(ctx, texture, emit(ctx, string.format("float4(%s.%s, 0.0, 0.0)", p.code, axes), 2, nil, ONE), 4)
 	end
 
 	local z = planar("xy")
@@ -402,7 +402,7 @@ ENGINE_FUNCTIONS.WorldAlignedTexture = function(ctx, call)
 	local x, y = planar("yz"), planar("xz")
 	local weights = emit(
 		ctx,
-		"vec4(pow(abs(UE_VERTEX_NORMAL.xyz), vec3(4.0)) / max(dot(pow(abs(UE_VERTEX_NORMAL.xyz), vec3(4.0)), vec3(1.0)), 1e-6), 0.0)",
+		"float4(pow(abs(UE_VERTEX_NORMAL.xyz), float3(4.0)) / max(dot(pow(abs(UE_VERTEX_NORMAL.xyz), float3(4.0)), float3(1.0)), 1e-6), 0.0)",
 		3,
 		nil,
 		ONE
@@ -604,7 +604,7 @@ handlers.MaterialExpressionTextureCoordinate = function(ctx, scope, props)
 	local tiling = literal(ctx, {u, v, 0, 0}, 2)
 	return emit(
 		ctx,
-		string.format("vec4(UE_UV(%d).xy * %s.xy, 0.0, 0.0)", math.min(props.CoordinateIndex or 0, 2), tiling.code),
+		string.format("float4(UE_UV(%d).xy * %s.xy, 0.0, 0.0)", math.min(props.CoordinateIndex or 0, 2), tiling.code),
 		2,
 		nil,
 		{u, v, 0, 0},
@@ -668,7 +668,7 @@ handlers.MaterialExpressionDivide = function(ctx, scope, props)
 	end, a, b)
 	local v = emit(
 		ctx,
-		string.format("%s / mix(%s, vec4(1e-6), vec4(lessThan(abs(%s), vec4(1e-6))))", a.code, b.code, b.code),
+		string.format("%s / lerp(%s, float4(1e-6), float4((abs(%s) < float4(1e-6))))", a.code, b.code, b.code),
 		math.max(a.n, b.n),
 		const,
 		peak
@@ -690,7 +690,7 @@ handlers.MaterialExpressionLinearInterpolate = function(ctx, scope, props)
 
 	return emit(
 		ctx,
-		string.format("mix(%s, %s, %s)", a.code, b.code, alpha.code),
+		string.format("lerp(%s, %s, %s)", a.code, b.code, alpha.code),
 		math.max(a.n, b.n),
 		const,
 		peak,
@@ -698,7 +698,7 @@ handlers.MaterialExpressionLinearInterpolate = function(ctx, scope, props)
 	)
 end
 handlers.MaterialExpressionOneMinus = function(ctx, scope, props)
-	return unary(ctx, material_graph.CompileInput(ctx, scope, props.Input, scalar_literal(ctx, 0)), "vec4(1.0) - %s", function(x)
+	return unary(ctx, material_graph.CompileInput(ctx, scope, props.Input, scalar_literal(ctx, 0)), "float4(1.0) - %s", function(x)
 		return 1 - x
 	end)
 end
@@ -707,7 +707,7 @@ handlers.MaterialExpressionPower = function(ctx, scope, props)
 		ctx,
 		material_graph.CompileInput(ctx, scope, props.Base, scalar_literal(ctx, 0)),
 		material_graph.CompileInput(ctx, scope, props.Exponent, scalar_literal(ctx, props.ConstExponent or 2)),
-		"pow(max(%s, vec4(0.0)), %s)",
+		"pow(max(%s, float4(0.0)), %s)",
 		function(x, y)
 			return math.max(x, 0) ^ y
 		end
@@ -737,10 +737,10 @@ end
 handlers.MaterialExpressionAbs = simple_unary("abs(%s)", math.abs)
 handlers.MaterialExpressionFloor = simple_unary("floor(%s)", math.floor)
 handlers.MaterialExpressionCeil = simple_unary("ceil(%s)", math.ceil)
-handlers.MaterialExpressionFrac = simple_unary("fract(%s)", function(x)
+handlers.MaterialExpressionFrac = simple_unary("frac(%s)", function(x)
 	return x - math.floor(x)
 end)
-handlers.MaterialExpressionSquareRoot = simple_unary("sqrt(max(%s, vec4(0.0)))", function(x)
+handlers.MaterialExpressionSquareRoot = simple_unary("sqrt(max(%s, float4(0.0)))", function(x)
 	return math.sqrt(math.max(x, 0))
 end)
 handlers.MaterialExpressionSine = function(ctx, scope, props)
@@ -851,7 +851,7 @@ handlers.MaterialExpressionAppendVector = function(ctx, scope, props)
 
 	return emit(
 		ctx,
-		"vec4(" .. table.concat(parts, ", ") .. ")",
+		"float4(" .. table.concat(parts, ", ") .. ")",
 		n,
 		all_const(a, b) and {consts[1], consts[2], consts[3], consts[4]} or nil,
 		ONE,
@@ -863,16 +863,16 @@ handlers.MaterialExpressionDotProduct = function(ctx, scope, props)
 	local b = material_graph.CompileInput(ctx, scope, props.B, scalar_literal(ctx, 0))
 	local n = math.max(a.n, b.n)
 	local s = ({"x", "xy", "xyz", "xyzw"})[n]
-	return emit(ctx, string.format("vec4(dot(%s.%s, %s.%s))", a.code, s, b.code, s), 1, nil, ONE)
+	return emit(ctx, string.format("float4(dot(%s.%s, %s.%s))", a.code, s, b.code, s), 1, nil, ONE)
 end
 handlers.MaterialExpressionCrossProduct = function(ctx, scope, props)
 	local a = material_graph.CompileInput(ctx, scope, props.A, scalar_literal(ctx, 0))
 	local b = material_graph.CompileInput(ctx, scope, props.B, scalar_literal(ctx, 0))
-	return emit(ctx, string.format("vec4(cross(%s.xyz, %s.xyz), 0.0)", a.code, b.code), 3, nil, ONE)
+	return emit(ctx, string.format("float4(cross(%s.xyz, %s.xyz), 0.0)", a.code, b.code), 3, nil, ONE)
 end
 handlers.MaterialExpressionNormalize = function(ctx, scope, props)
 	local v = material_graph.CompileInput(ctx, scope, props.VectorInput, scalar_literal(ctx, 0))
-	return emit(ctx, string.format("vec4(normalize(%s.xyz + vec3(1e-9)), 0.0)", v.code), 3, nil, ONE)
+	return emit(ctx, string.format("float4(normalize(%s.xyz + float3(1e-9)), 0.0)", v.code), 3, nil, ONE)
 end
 handlers.MaterialExpressionDesaturation = function(ctx, scope, props)
 	local v = material_graph.CompileInput(ctx, scope, props.Input, scalar_literal(ctx, 0))
@@ -881,7 +881,7 @@ handlers.MaterialExpressionDesaturation = function(ctx, scope, props)
 	return emit(
 		ctx,
 		string.format(
-			"mix(%s, vec4(dot(%s.xyz, %s.xyz)), %s)",
+			"lerp(%s, float4(dot(%s.xyz, %s.xyz)), %s)",
 			v.code,
 			v.code,
 			color_literal(ctx, factors, 3).code,
@@ -939,7 +939,7 @@ handlers.MaterialExpressionDistance = function(ctx, scope, props)
 	local a = material_graph.CompileInput(ctx, scope, props.A, scalar_literal(ctx, 0))
 	local b = material_graph.CompileInput(ctx, scope, props.B, scalar_literal(ctx, 0))
 	local s = ({"x", "xy", "xyz", "xyzw"})[math.max(a.n, b.n)]
-	return emit(ctx, string.format("vec4(distance(%s.%s, %s.%s))", a.code, s, b.code, s), 1, nil, ONE)
+	return emit(ctx, string.format("float4(distance(%s.%s, %s.%s))", a.code, s, b.code, s), 1, nil, ONE)
 end
 -- per pixel values come from UE_* macros: the surface program defines them from the fragment (in unreal space),
 -- the uv space bake as constants of a surface facing the camera
@@ -962,7 +962,7 @@ handlers.MaterialExpressionVertexNormalWS = function(ctx, scope, props)
 end
 handlers.MaterialExpressionPixelNormalWS = handlers.MaterialExpressionVertexNormalWS
 handlers.MaterialExpressionReflectionVectorWS = function(ctx, scope, props)
-	return emit(ctx, "vec4(reflect(-UE_CAMERA_VECTOR.xyz, UE_VERTEX_NORMAL.xyz), 0.0)", 3, nil, ONE)
+	return emit(ctx, "float4(reflect(-UE_CAMERA_VECTOR.xyz, UE_VERTEX_NORMAL.xyz), 0.0)", 3, nil, ONE)
 end
 -- tangent and world space are converted; local, view and camera space are taken as world
 handlers.MaterialExpressionTransform = function(ctx, scope, props)
@@ -975,7 +975,7 @@ handlers.MaterialExpressionTransform = function(ctx, scope, props)
 	if from_tangent == to_tangent then return v end
 
 	local macro = from_tangent and "UE_TANGENT_TO_WORLD" or "UE_WORLD_TO_TANGENT"
-	return emit(ctx, string.format("%s(vec4(%s.xyz, 0.0))", macro, v.code), 3, nil, ONE)
+	return emit(ctx, string.format("%s(float4(%s.xyz, 0.0))", macro, v.code), 3, nil, ONE)
 end
 -- landscape layers map world position (centimeters) onto a plane
 handlers.MaterialExpressionLandscapeLayerCoords = function(ctx, scope, props)
@@ -985,7 +985,7 @@ handlers.MaterialExpressionLandscapeLayerCoords = function(ctx, scope, props)
 	local factors = literal(ctx, {1 / scale, props.MappingPanU or 0, props.MappingPanV or 0, 0}, 3)
 	return emit(
 		ctx,
-		string.format("vec4(UE_WORLD_POSITION.%s * %s.x + %s.yz, 0.0, 0.0)", axes, factors.code, factors.code),
+		string.format("float4(UE_WORLD_POSITION.%s * %s.x + %s.yz, 0.0, 0.0)", axes, factors.code, factors.code),
 		2,
 		nil,
 		ONE,
@@ -1022,10 +1022,10 @@ end
 handlers.MaterialExpressionLandscapeVisibilityMask = handlers.MaterialExpressionLandscapeLayerSample
 handlers.MaterialExpressionTime = function(ctx, scope, props)
 	if props.Period and props.Period > 0 then
-		return emit(ctx, string.format("vec4(mod(UE_TIME, %s.x))", scalar_literal(ctx, props.Period).code), 1, nil, vec(props.Period))
+		return emit(ctx, string.format("float4(mod(UE_TIME, %s.x))", scalar_literal(ctx, props.Period).code), 1, nil, vec(props.Period))
 	end
 
-	return emit(ctx, "vec4(UE_TIME)", 1, nil, ONE)
+	return emit(ctx, "float4(UE_TIME)", 1, nil, ONE)
 end
 handlers.MaterialExpressionFresnel = function(ctx, scope, props)
 	local exponent = input_or_const(ctx, scope, props, "ExponentIn", "Exponent", 5)
@@ -1036,7 +1036,7 @@ handlers.MaterialExpressionFresnel = function(ctx, scope, props)
 	return emit(
 		ctx,
 		string.format(
-			"vec4(%s.x + (1.0 - %s.x) * pow(1.0 - max(dot(normalize(%s + vec3(1e-6)), UE_CAMERA_VECTOR.xyz), 0.0), max(%s.x, 0.0)))",
+			"float4(%s.x + (1.0 - %s.x) * pow(1.0 - max(dot(normalize(%s + float3(1e-6)), UE_CAMERA_VECTOR.xyz), 0.0), max(%s.x, 0.0)))",
 			base.code,
 			base.code,
 			normal,

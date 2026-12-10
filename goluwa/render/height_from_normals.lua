@@ -8,8 +8,8 @@ local GROUP_SIZE = 64
 local TWO_PI = 2 * math.pi
 local pipelines = {}
 local complex_buffers = [[
-	[vk::binding(0, 0)] RWStructuredBuffer<vec2, Std430DataLayout> source;
-	[vk::binding(1, 0)] RWStructuredBuffer<vec2, Std430DataLayout> dest;
+	[vk::binding(0, 0)] RWStructuredBuffer<float2, Std430DataLayout> source;
+	[vk::binding(1, 0)] RWStructuredBuffer<float2, Std430DataLayout> dest;
 	[vk::binding(2, 0)] RWStructuredBuffer<float, Std430DataLayout> params;
 ]]
 local shaders = {}
@@ -17,7 +17,7 @@ shaders.gradient = {
 	StorageBuffers = {{binding_index = 0}, {binding_index = 1}},
 	SampledImages = {{Name = "normals"}},
 	declarations = [[
-		[vk::binding(0, 0)] RWStructuredBuffer<vec2, Std430DataLayout> dest;
+		[vk::binding(0, 0)] RWStructuredBuffer<float2, Std430DataLayout> dest;
 		[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> params;
 	]],
 	Shader = [[
@@ -27,9 +27,9 @@ shaders.gradient = {
 
 			if (id >= uint(n * n)) return;
 
-			vec2 xy = texelFetch(normals, ivec2(int(id) % n, int(id) / n), 0).xy * 2.0 - 1.0;
+			float2 xy = texelFetch(normals, int2(int(id) % n, int(id) / n), 0).xy * 2.0 - 1.0;
 			float nz = sqrt(max(1.0 - dot(xy, xy), 0.0025));
-			dest[id] = vec2(-xy.x / nz, -xy.y / nz * params[1]);
+			dest[id] = float2(-xy.x / nz, -xy.y / nz * params[1]);
 		}
 	]],
 }
@@ -50,12 +50,12 @@ shaders.fft = {
 
 			uint base = (id / half_n) * line_stride;
 			uint j = id % half_n;
-			vec2 in0 = source[base + j * stride];
-			vec2 in1 = source[base + (j + half_n) * stride];
+			float2 in0 = source[base + j * stride];
+			float2 in1 = source[base + (j + half_n) * stride];
 			uint k = j % ns;
 			float angle = direction * 6.28318530718 * float(k) / float(2u * ns);
-			vec2 twiddle = vec2(cos(angle), sin(angle));
-			vec2 t = vec2(in1.x * twiddle.x - in1.y * twiddle.y, in1.x * twiddle.y + in1.y * twiddle.x);
+			float2 twiddle = float2(cos(angle), sin(angle));
+			float2 t = float2(in1.x * twiddle.x - in1.y * twiddle.y, in1.x * twiddle.y + in1.y * twiddle.x);
 			uint out0 = (j / ns) * 2u * ns + k;
 			dest[base + out0 * stride] = in0 + t;
 			dest[base + (out0 + ns) * stride] = in0 - t;
@@ -78,31 +78,31 @@ shaders.solve = {
 			uint v = id / n;
 
 			if (u == 0u && v == 0u) {
-				dest[id] = vec2(0.0);
+				dest[id] = float2(0.0);
 				return;
 			}
 
-			vec2 f_k = source[id];
-			vec2 f_mirror = source[((n - v) % n) * n + (n - u) % n];
+			float2 f_k = source[id];
+			float2 f_mirror = source[((n - v) % n) * n + (n - u) % n];
 			f_mirror.y = -f_mirror.y;
-			vec2 p_k = 0.5 * (f_k + f_mirror);
-			vec2 difference = 0.5 * (f_k - f_mirror);
-			vec2 q_k = vec2(difference.y, -difference.x);
+			float2 p_k = 0.5 * (f_k + f_mirror);
+			float2 difference = 0.5 * (f_k - f_mirror);
+			float2 q_k = float2(difference.y, -difference.x);
 			float fu = (u <= n / 2u ? float(u) : float(u) - float(n)) * 6.28318530718 / float(n);
 			float fv = (v <= n / 2u ? float(v) : float(v) - float(n)) * 6.28318530718 / float(n);
-			vec2 s = fu * p_k + fv * q_k;
-			float cycles = length(vec2(fu, fv)) * float(n) / 6.28318530718;
+			float2 s = fu * p_k + fv * q_k;
+			float cycles = length(float2(fu, fv)) * float(n) / 6.28318530718;
 			float weight = cutoff > 0.0 ? smoothstep(cutoff * 0.5, cutoff, cycles) : 1.0;
 
 			if (height_cut > 0.0) weight *= 1.0 - smoothstep(height_cut, height_cut * 2.0, cycles);
-			dest[id] = vec2(s.y, -s.x) / (fu * fu + fv * fv) * weight;
+			dest[id] = float2(s.y, -s.x) / (fu * fu + fv * fv) * weight;
 		}
 	]],
 }
 shaders.finalize = {
 	StorageBuffers = {{binding_index = 0}, {binding_index = 1}, {binding_index = 2}},
 	declarations = [[
-		[vk::binding(0, 0)] RWStructuredBuffer<vec2, Std430DataLayout> source;
+		[vk::binding(0, 0)] RWStructuredBuffer<float2, Std430DataLayout> source;
 		[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> dest;
 		[vk::binding(2, 0)] RWStructuredBuffer<float, Std430DataLayout> params;
 	]],

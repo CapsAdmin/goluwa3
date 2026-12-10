@@ -14,7 +14,7 @@ local width = pvars.Setup2{
 	help = "scales how far light travels under the skin, 1 is human skin (the profile is in millimeters)",
 }
 pvars.EndGroup()
-local DIRECTIONS = {horizontal = "ivec2(1, 0)", vertical = "ivec2(0, 1)"}
+local DIRECTIONS = {horizontal = "int2(1, 0)", vertical = "int2(0, 1)"}
 
 local function get_shader(direction, combine)
 	return compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("sss_data") .. [[
@@ -22,8 +22,8 @@ local function get_shader(direction, combine)
 		static const int TAPS = ]] .. TAPS .. [[;
 		static const float EXTENT_MM = ]] .. EXTENT_MM .. [[.0;
 		static const float MIN_ALBEDO = ]] .. string.format("%.3f", render3d.SUBSURFACE_MIN_ALBEDO) .. [[;
-		vec3 profile(float distance_mm, vec3 scatter_mm) {
-			vec3 x = abs(distance_mm) / max(scatter_mm, vec3(0.02));
+		float3 profile(float distance_mm, float3 scatter_mm) {
+			float3 x = abs(distance_mm) / max(scatter_mm, float3(0.02));
 			return exp(-x) + exp(-x / 3.0);
 		}
 
@@ -33,21 +33,21 @@ local function get_shader(direction, combine)
 		}
 
 		void main() {
-			ivec2 pos = get_screen_pos();
-			ivec2 size = textureSize(TEXTURE(sss_data.source_tex), 0);
+			int2 pos = get_screen_pos();
+			int2 size = textureSize(TEXTURE(sss_data.source_tex), 0);
 
 			if (!is_screen_pos_in_bounds(pos, size)) return;
 
-			vec4 center = texelFetch(TEXTURE(sss_data.source_tex), pos, 0);
+			float4 center = texelFetch(TEXTURE(sss_data.source_tex), pos, 0);
 			]] .. (
 			combine and
 			[[
-			vec4 original = texelFetch(TEXTURE(sss_data.diffuse_tex), pos, 0);
+			float4 original = texelFetch(TEXTURE(sss_data.diffuse_tex), pos, 0);
 			if (original.a <= 0.0) return;
 			]] or
 			[[
 			if (center.a <= 0.0) {
-				imageStore(out_color, pos, vec4(0.0));
+				imageStore(out_color, pos, float4(0.0));
 				return;
 			}
 			]]
@@ -56,16 +56,16 @@ local function get_shader(direction, combine)
 			float center_depth = gbuffer_depth(pos);
 			float view_depth = get_view_depth(center_depth);
 			float pixels_per_meter = sss_data.projection[0][0] * 0.5 * float(size.x) / view_depth;
-			vec3 tint = gbuffer_subsurface_tint(pos);
+			float3 tint = gbuffer_subsurface_tint(pos);
 			float width = sss_data.width * gbuffer_subsurface_radius(pos);
 			float extent_pixels = EXTENT_MM * 0.001 * width * pixels_per_meter;
-			vec3 result = center.rgb;
+			float3 result = center.rgb;
 
 			if (extent_pixels >= ]] .. MIN_EXTENT_PIXELS .. [[) {
-				vec3 sum = vec3(0.0);
-				vec3 total = vec3(0.0);
+				float3 sum = float3(0.0);
+				float3 total = float3(0.0);
 
-				float jitter = fract(52.9829189 * fract(dot(vec2(pos), vec2(0.06711056, 0.00583715))) + sss_data.noise_phase * 0.618034 + ]] .. (
+				float jitter = frac(52.9829189 * frac(dot(float2(pos), float2(0.06711056, 0.00583715))) + sss_data.noise_phase * 0.618034 + ]] .. (
 			combine and
 			"0.37" or
 			"0.0"
@@ -78,7 +78,7 @@ local function get_shader(direction, combine)
 					float offset = t * extent_pixels;
 					float base = floor(offset);
 					float allowed = 0.004 + 1.5 * abs(t) * EXTENT_MM * 0.001 * width;
-					vec3 weight = profile(t * EXTENT_MM, tint) * spacing;
+					float3 weight = profile(t * EXTENT_MM, tint) * spacing;
 
 					// the tap sits between two pixels: each is read with its own depth test, so the blend never reaches across an edge
 					for (int side = 0; side < 2; side++) {
@@ -86,11 +86,11 @@ local function get_shader(direction, combine)
 
 						if (share <= 0.0) continue;
 
-						ivec2 p = pos + ]] .. DIRECTIONS[direction] .. [[ * (int(base) + side);
+						int2 p = pos + ]] .. DIRECTIONS[direction] .. [[ * (int(base) + side);
 
-						if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size))) continue;
+						if (any((p < int2(0))) || any((p >= size))) continue;
 
-						vec4 tap = texelFetch(TEXTURE(sss_data.source_tex), p, 0);
+						float4 tap = texelFetch(TEXTURE(sss_data.source_tex), p, 0);
 
 						if (tap.a <= 0.0 || abs(get_view_depth(gbuffer_depth(p)) - view_depth) >= allowed) continue;
 
@@ -99,19 +99,19 @@ local function get_shader(direction, combine)
 					}
 				}
 
-				result = total.r > 0.0 ? sum / max(total, vec3(1e-6)) : center.rgb;
+				result = total.r > 0.0 ? sum / max(total, float3(1e-6)) : center.rgb;
 			}
 
 			]] .. (
 			combine and
 			[[
-			vec3 albedo = max(gbuffer_albedo(pos), vec3(MIN_ALBEDO));
-			vec4 color = imageLoad(scene_color, pos);
-			color.rgb = max(color.rgb + original.a * (result - original.rgb) * albedo, vec3(0.0));
+			float3 albedo = max(gbuffer_albedo(pos), float3(MIN_ALBEDO));
+			float4 color = imageLoad(scene_color, pos);
+			color.rgb = max(color.rgb + original.a * (result - original.rgb) * albedo, float3(0.0));
 			imageStore(scene_color, pos, color);
 			]] or
 			[[
-			imageStore(out_color, pos, vec4(result, center.a));
+			imageStore(out_color, pos, float4(result, center.a));
 			]]
 		) .. [[
 		}

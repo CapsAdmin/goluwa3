@@ -111,18 +111,18 @@ local function build_wind_at(name, octaves, count, comment)
 	return [[
 		// ]] .. comment .. [[
 
-		vec3 ]] .. name .. [[(vec3 p, vec3 mean, float time) {
+		float3 ]] .. name .. [[(float3 p, float3 mean, float time) {
 			float speed = length(mean.xz);
 
 			if (speed <= 0.0) return mean;
 
-			vec2 q = p.xz - mean.xz * time;
-			vec3 swirl = vec3(0.0);
+			float2 q = p.xz - mean.xz * time;
+			float3 swirl = float3(0.0);
 			]] .. table.concat(octaves, "\n", 1, count) .. [[
 
 			swirl *= ]] .. glsl_number(wind_field.TURBULENCE / wind_field.GRADIENT_RMS / wind_field.GetOctaveNorm()) .. [[ * speed;
 			float gust = 1.0 + ]] .. glsl_number(wind_field.GUST) .. [[ * wind_gust(p.xz, mean, time);
-			return vec3(mean.x * gust + swirl.x, mean.y + swirl.z * ]] .. glsl_number(wind_field.VERTICAL * wind_field.GRADIENT_RMS / wind_field.VALUE_RMS) .. [[, mean.z * gust + swirl.y);
+			return float3(mean.x * gust + swirl.x, mean.y + swirl.z * ]] .. glsl_number(wind_field.VERTICAL * wind_field.GRADIENT_RMS / wind_field.VALUE_RMS) .. [[, mean.z * gust + swirl.y);
 		}
 	]]
 end
@@ -134,8 +134,8 @@ function wind_field.GetGLSL()
 		octaves[i] = string.format(
 			[[
 			{
-				vec3 n = wind_field_noise(vec3(q.x / %s + %s, q.y / %s, time * speed / %s * %s + %s));
-				swirl += vec3(n.z, -n.y, n.x - 0.5) * %s;
+				float3 n = wind_field_noise(float3(q.x / %s + %s, q.y / %s, time * speed / %s * %s + %s));
+				swirl += float3(n.z, -n.y, n.x - 0.5) * %s;
 			}]],
 			glsl_number(octave.scale),
 			glsl_number(i * 17.3),
@@ -150,7 +150,7 @@ function wind_field.GetGLSL()
 	return "\n" .. [[
 		#ifndef WIND_FIELD_GLSL
 		#define WIND_FIELD_GLSL
-		float wind_field_hash(ivec3 c) {
+		float wind_field_hash(int3 c) {
 			// the constant keeps cell (0, 0, 0) from hashing to 0, which every step after would keep
 			uint h = (uint(c.x) * 0x8da6b343u) ^ (uint(c.y) * 0xd8163841u) ^ (uint(c.z) * 0xcb1ab31fu) ^ 0x9e3779b9u;
 			h ^= h >> 16u;
@@ -162,20 +162,20 @@ function wind_field.GetGLSL()
 		}
 
 		// value noise over p and its derivatives in x and y
-		vec3 wind_field_noise(vec3 p) {
-			vec3 i = floor(p);
-			vec3 f = p - i;
-			vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-			vec3 du = 30.0 * f * f * (f - 1.0) * (f - 1.0);
-			ivec3 c = ivec3(i);
+		float3 wind_field_noise(float3 p) {
+			float3 i = floor(p);
+			float3 f = p - i;
+			float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+			float3 du = 30.0 * f * f * (f - 1.0) * (f - 1.0);
+			int3 c = int3(i);
 			float a = wind_field_hash(c);
-			float b = wind_field_hash(c + ivec3(1, 0, 0));
-			float cc = wind_field_hash(c + ivec3(0, 1, 0));
-			float d = wind_field_hash(c + ivec3(1, 1, 0));
-			float e = wind_field_hash(c + ivec3(0, 0, 1));
-			float ff = wind_field_hash(c + ivec3(1, 0, 1));
-			float g = wind_field_hash(c + ivec3(0, 1, 1));
-			float h = wind_field_hash(c + ivec3(1, 1, 1));
+			float b = wind_field_hash(c + int3(1, 0, 0));
+			float cc = wind_field_hash(c + int3(0, 1, 0));
+			float d = wind_field_hash(c + int3(1, 1, 0));
+			float e = wind_field_hash(c + int3(0, 0, 1));
+			float ff = wind_field_hash(c + int3(1, 0, 1));
+			float g = wind_field_hash(c + int3(0, 1, 1));
+			float h = wind_field_hash(c + int3(1, 1, 1));
 			float k1 = b - a;
 			float k2 = cc - a;
 			float k3 = e - a;
@@ -183,7 +183,7 @@ function wind_field.GetGLSL()
 			float k5 = a - cc - e + g;
 			float k6 = a - b - e + ff;
 			float k7 = -a + b + cc - d + e - ff - g + h;
-			return vec3(
+			return float3(
 				a + k1 * u.x + k2 * u.y + k3 * u.z + k4 * u.x * u.y + k5 * u.y * u.z + k6 * u.z * u.x + k7 * u.x * u.y * u.z,
 				du.x * (k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z),
 				du.y * (k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x)
@@ -191,7 +191,7 @@ function wind_field.GetGLSL()
 		}
 
 		// the gust fronts, about -1..1, travelling with the mean wind
-		float wind_gust(vec2 xz, vec3 mean, float time) {
+		float wind_gust(float2 xz, float3 mean, float time) {
 			float speed = length(mean.xz);
 
 			if (speed <= 0.0) return 0.0;

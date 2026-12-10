@@ -31,7 +31,7 @@ local COMBINE_RGB = {
 	"%A.rgb * %B.rgb * %modulate",
 	"%A.rgb + %B.rgb",
 	"%A.rgb - %B.rgb",
-	"mix(%B.rgb, %A.rgb, %m)",
+	"lerp(%B.rgb, %A.rgb, %m)",
 	"%A.rgb + %B.rgb * %m",
 	"%M.rgb",
 }
@@ -66,7 +66,7 @@ end
 function Generator:Var(expression)
 	self.count = self.count + 1
 	local name = "v" .. self.count
-	self.lines[#self.lines + 1] = string.format("\tvec4 %s = %s;\n", name, expression)
+	self.lines[#self.lines + 1] = string.format("\tfloat4 %s = %s;\n", name, expression)
 	return name
 end
 
@@ -89,17 +89,17 @@ function Generator:Slot(texture)
 end
 
 function Generator:Expr(node, uv)
-	if not node then return self:Var("vec4(1.0)") end
+	if not node then return self:Var("float4(1.0)") end
 
 	if node.texture then
 		return self:Var(
 			string.format("texture(TEXTURE(shade_textures.index[%d]), %s)", self:Slot(node.texture), uv)
 		)
 	elseif node.scale then
-		return self:Expr(node.scale, string.format("(%s) * vec2(%.6f, %.6f)", uv, node.u, node.v))
+		return self:Expr(node.scale, string.format("(%s) * float2(%.6f, %.6f)", uv, node.u, node.v))
 	elseif node.constant then
 		local c = node.constant
-		return self:Var(string.format("vec4(%.6f, %.6f, %.6f, %.6f)", c[1], c[2], c[3], c[4]))
+		return self:Var(string.format("float4(%.6f, %.6f, %.6f, %.6f)", c[1], c[2], c[3], c[4]))
 	end
 
 	local a = self:Expr(node.a, uv)
@@ -118,7 +118,7 @@ function Generator:Expr(node, uv)
 
 	return self:Var(
 		string.format(
-			"clamp(vec4(%s, %s), 0.0, 1.0)",
+			"clamp(float4(%s, %s), 0.0, 1.0)",
 			fill(COMBINE_RGB[node.combine] or COMBINE_RGB[0]),
 			fill(COMBINE_ALPHA[node.alpha] or COMBINE_ALPHA[0])
 		)
@@ -196,7 +196,7 @@ function compose.Outputs(desc, uses_alpha)
 				rgb = rgb .. " * (1.0 - " .. gen:Expr(desc.emissive_mask, "uv") .. ".a)"
 			end
 
-			out.albedo = gen:Draw(desc.name .. ":albedo", string.format("vec4(%s, %s)", rgb, alpha), true)
+			out.albedo = gen:Draw(desc.name .. ":albedo", string.format("float4(%s, %s)", rgb, alpha), true)
 		end
 	end
 
@@ -206,7 +206,7 @@ function compose.Outputs(desc, uses_alpha)
 		out.roughness = gen:Draw(
 			desc.name .. ":roughness",
 			string.format(
-				"vec4(mix(%.3f, %.3f, %s.a), 0.0, 0.0, 1.0)",
+				"float4(lerp(%.3f, %.3f, %s.a), 0.0, 0.0, 1.0)",
 				compose.ROUGHNESS,
 				compose.GLOSSY_ROUGHNESS,
 				mask
@@ -221,7 +221,7 @@ function compose.Outputs(desc, uses_alpha)
 		out.emissive = gen:Draw(
 			desc.name .. ":lamp",
 			string.format(
-				"vec4(%s * smoothstep(%.3f, %.3f, dot(%s, vec3(0.2126, 0.7152, 0.0722))), 1.0)",
+				"float4(%s * smoothstep(%.3f, %.3f, dot(%s, float3(0.2126, 0.7152, 0.0722))), 1.0)",
 				rgb,
 				compose.LAMP_GLOW_START,
 				compose.LAMP_GLOW_FULL,
@@ -240,7 +240,7 @@ function compose.Outputs(desc, uses_alpha)
 				rgb = rgb .. " * " .. gen:Expr(desc.emissive_mask, "uv") .. ".a"
 			end
 
-			out.emissive = gen:Draw(desc.name .. ":emissive", "vec4(" .. rgb .. ", 1.0)", true)
+			out.emissive = gen:Draw(desc.name .. ":emissive", "float4(" .. rgb .. ", 1.0)", true)
 		end
 	end
 

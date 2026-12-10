@@ -21,14 +21,14 @@ end
 -- after the froxel light GLSL and gi.GetMediumGLSL: the probes' light for a medium at P from their irradiance there. the irradiance holds the emitters' direct light through the probes' emitter samples, and where the froxel lights cover P they give a medium that light already; the mean of the probes' rays leaves it out
 function medium_lighting.GetProbeAmbientGLSL(data_block)
 	return [[
-		vec3 medium_probe_ambient(vec3 P, vec3 irradiance) {
+		float3 medium_probe_ambient(float3 P, float3 irradiance) {
 			if (]] .. data_block .. [[.froxel_light.emitter_count == 0 || froxel_light_visibility(P) < 0.0) return irradiance;
 
 			float weight;
-			vec3 local;
-			vec3 emitters;
-			vec3 emitters_toward;
-			vec4 medium = gi_sample_medium(P, weight, local, emitters, emitters_toward);
+			float3 local;
+			float3 emitters;
+			float3 emitters_toward;
+			float4 medium = gi_sample_medium(P, weight, local, emitters, emitters_toward);
 			// the medium is the probes' mean radiance times pi; the irradiance is stored over pi, the radiance of an even sky
 			return weight > 0.0 ? medium.rgb / 3.14159265 : irradiance;
 		}
@@ -45,10 +45,10 @@ function medium_lighting.GetSunHelpersGLSL(data_block)
 			return -1;
 		}
 
-		vec3 get_current_primary_sun_direction() {
+		float3 get_current_primary_sun_direction() {
 			int sun_index = get_current_primary_sun_index();
 
-			if (sun_index < 0) return vec3(0.0, 1.0, 0.0);
+			if (sun_index < 0) return float3(0.0, 1.0, 0.0);
 
 			return normalize(-scene_light(]] .. data_block .. [[.lights, sun_index).direction.xyz);
 		}
@@ -77,25 +77,25 @@ end
 
 function medium_lighting.GetLightVisibilityGLSL(data_block)
 	return medium_lighting.GetFroxelLightGLSL(data_block) .. [[
-		float calculateLocalDirectionalMediumShadow(vec3 world_pos, vec3 light_dir) {
+		float calculateLocalDirectionalMediumShadow(float3 world_pos, float3 light_dir) {
 			int shadow_map_idx = ]] .. data_block .. [[.shadows.local_directional_shadow_map_index;
 
 			if (shadow_map_idx < 0) return 1.0;
 
-			vec3 proj_coords;
+			float3 proj_coords;
 
 			if (!projectMediumShadowMap(]] .. data_block .. [[.shadows.local_directional_light_space_matrix, world_pos, proj_coords)) return 1.0;
 
 			return sampleMediumShadowProjection(shadow_map_idx, proj_coords, 1.35);
 		}
 
-		float get_medium_light_visibility(int i, lights_t light, vec3 world_pos, vec3 L) {
+		float get_medium_light_visibility(int i, lights_t light, float3 world_pos, float3 L) {
 			// in view the froxel lights traced every local light against the scene; the maps cover only some lights and kinds, and nothing for spots
 			float froxel = froxel_light_visibility(world_pos);
 
 			if (froxel >= 0.0) return froxel;
 
-			float occlusion = light_oct_shadow_factor(light.slots.x, light.position.xyz, light.params.x, world_pos, 0.0, vec3(0.0));
+			float occlusion = light_oct_shadow_factor(light.slots.x, light.position.xyz, light.params.x, world_pos, 0.0, float3(0.0));
 
 			if (occlusion <= 0.0) return 0.0;
 
@@ -124,23 +124,23 @@ function medium_lighting.GetLocalLightsGLSL(data_block, limit, options)
 			"" or
 			medium_lighting.GetLightVisibilityGLSL(data_block)
 		) .. [[
-		vec3 ]] .. (
+		float3 ]] .. (
 			options.name or
 			"get_local_light_scattering"
-		) .. [[(vec3 ray_dir, vec3 world_pos, ]] .. (
+		) .. [[(float3 ray_dir, float3 world_pos, ]] .. (
 			options.params or
 			"float g"
 		) .. [[) {
-			vec3 result = vec3(0.0);
+			float3 result = float3(0.0);
 			int processed = 0;
 			]] .. (
 			options.field and
 			[[
 			// inside the froxel grid the froxel lights hold every local light and emitter arriving here, shadowed by the scene and dimmed by the media on the way: taken under this medium's phase at their mean direction, pulled toward no direction as far as they come from all around
 			if (froxel_light_visibility(world_pos) >= 0.0) {
-				vec3 field_direction;
+				float3 field_direction;
 				float field_alignment;
-				vec3 field_light = froxel_incident_light(world_pos, true, field_direction, field_alignment);
+				float3 field_light = froxel_incident_light(world_pos, true, field_direction, field_alignment);
 				float mu = field_alignment * dot(ray_dir, field_direction);
 				return field_light * ]] .. (
 				options.phase or
@@ -157,14 +157,14 @@ function medium_lighting.GetLocalLightsGLSL(data_block, limit, options)
 			uint light_bits = light_grid_word(light_cell, word, ]] .. data_block .. [[.light_count);
 
 			while (light_bits != 0u && processed < ]] .. limit .. [[) {
-				int i = word * 32 + findLSB(light_bits);
+				int i = word * 32 + firstbitlow(light_bits);
 				light_bits &= light_bits - 1u;
 				lights_t light = scene_light(]] .. data_block .. [[.lights, i);
 				int type = get_light_type(light);
 
 				if (type == 0) continue;
 
-				vec3 L;
+				float3 L;
 				float attenuation;
 
 				if (!get_light_vector_and_attenuation(light, world_pos, L, attenuation) || attenuation <= 0.0001) continue;
@@ -183,7 +183,7 @@ function medium_lighting.GetLocalLightsGLSL(data_block, limit, options)
 			"phase_henyey_greenstein(mu, g)"
 		) .. [[ * ]] .. (
 			options.attenuation or
-			"vec3(1.0)"
+			"float3(1.0)"
 		) .. [[;
 			}
 			}
@@ -196,9 +196,9 @@ function medium_lighting.GetLocalLightsGLSL(data_block, limit, options)
 			and
 			[[
 			// the emitters' light from the froxel lights, under this medium's phase at its mean direction, pulled toward no direction as far as it comes from all around
-			vec3 emitter_direction;
+			float3 emitter_direction;
 			float emitter_alignment;
-			vec3 emitter_light = froxel_incident_light(world_pos, false, emitter_direction, emitter_alignment);
+			float3 emitter_light = froxel_incident_light(world_pos, false, emitter_direction, emitter_alignment);
 
 			if (dot(emitter_light, emitter_light) > 0.0) {
 				float mu = emitter_alignment * dot(ray_dir, emitter_direction);

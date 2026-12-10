@@ -252,7 +252,7 @@ T.Test3D("EasyPipeline exposes push constant layout metadata", function()
 			},
 			Shader = [[
 				void main() {
-					gl_Position = camera.projection_view_world * vec4(0.0, 0.0, 0.0, 1.0);
+					gl_Position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
@@ -271,7 +271,7 @@ T.Test3D("EasyPipeline exposes push constant layout metadata", function()
 			},
 			Shader = [[
 				void main() {
-					out_color = vec4(float(fragment.value) / 7.0, 1.0, 1.0, 1.0);
+					out_color = float4(float(fragment.value) / 7.0, 1.0, 1.0, 1.0);
 				}
 			]],
 		},
@@ -309,7 +309,7 @@ T.Test3D("EasyPipeline resolves constants storage automatically", function()
 			},
 			Shader = [[
 				void main() {
-					gl_Position = camera.projection_view_world * vec4(0.0, 0.0, 0.0, 1.0);
+					gl_Position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
@@ -350,7 +350,7 @@ T.Test2D("EasyPipeline runs uniform buffer constant write callbacks during uploa
 		Vertex = {
 			Shader = [[
 				void main() {
-					gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+					gl_Position = float4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
@@ -370,7 +370,7 @@ T.Test2D("EasyPipeline runs uniform buffer constant write callbacks during uploa
 			},
 			Shader = [[
 				void main() {
-					out_color = vec4(draw.value / 3.5, 1.0, 1.0, 1.0);
+					out_color = float4(draw.value / 3.5, 1.0, 1.0, 1.0);
 				}
 			]],
 		},
@@ -403,7 +403,7 @@ T.Test2D("EasyPipeline copies constant block source slices before upload", funct
 		Vertex = {
 			Shader = [[
 				void main() {
-					gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+					gl_Position = float4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
@@ -430,7 +430,7 @@ T.Test2D("EasyPipeline copies constant block source slices before upload", funct
 			},
 			Shader = [[
 				void main() {
-					out_color = vec4(draw.value, draw.uv.x, draw.uv.y, 1.0);
+					out_color = float4(draw.value, draw.uv.x, draw.uv.y, 1.0);
 				}
 			]],
 		},
@@ -462,7 +462,7 @@ T.Test3D("EasyPipeline auto constants coexist with explicit push constants", fun
 			},
 			Shader = [[
 				void main() {
-					gl_Position = camera.projection_view_world * vec4(0.0, 0.0, 0.0, 1.0);
+					gl_Position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
 				}
 			]],
 		},
@@ -490,7 +490,7 @@ T.Test3D("EasyPipeline auto constants coexist with explicit push constants", fun
 			},
 			Shader = [[
 				void main() {
-					out_color = draw.uv_transform + vec4(shape.border_radius.xy, shape.rect_size);
+					out_color = draw.uv_transform + float4(shape.border_radius.xy, shape.rect_size);
 				}
 			]],
 		},
@@ -524,7 +524,7 @@ T.Test3D("EasyPipeline rejects push layouts that exceed the configured budget", 
 				},
 				Shader = [[
 					void main() {
-						gl_Position = camera.projection_view_world * vec4(0.0, 0.0, 0.0, 1.0);
+						gl_Position = camera.projection_view_world * float4(0.0, 0.0, 0.0, 1.0);
 					}
 				]],
 			},
@@ -580,9 +580,9 @@ T.Test3D("EasyPipeline assigns uniform buffer bindings", function()
 			{Name = "second", Block = {{"b", "vec4"}}},
 		},
 		CustomDeclarations = [[
-			struct A { vec4 a[]; };
+			struct A { float4 a[]; };
 [vk::binding(0, 0)] GLSLShaderStorageBuffer<A, ScalarDataLayout> buffer_a;
-			struct B { vec4 b[]; };
+			struct B { float4 b[]; };
 [vk::binding(3, 0)] GLSLShaderStorageBuffer<B, ScalarDataLayout> buffer_b;
 		]],
 		Shader = [[
@@ -635,11 +635,11 @@ T.Test3D("EasyPipeline compute passes declare their images and bind them after t
 			},
 		},
 		CustomDeclarations = [[
-			[vk::binding(2, 0)] RWStructuredBuffer<vec4, ScalarDataLayout> values;
+			[vk::binding(2, 0)] RWStructuredBuffer<float4, ScalarDataLayout> values;
 		]],
 		Shader = [[
 			void main() {
-				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(gl_GlobalInvocationID.xy);
 				imageStore(out_color, pos, texelFetch(source_tex, pos, 0) + values[0]);
 			}
 		]],
@@ -700,11 +700,11 @@ T.Test3D("EasyPipeline compute pipelines bind their images by name", function()
 		StorageImages = {{Name = "out_color", Format = "rgba8", Access = "writeonly"}},
 		SampledImages = {{Name = "source_tex"}},
 		CustomDeclarations = [[
-			[vk::binding(0, 0)] RWStructuredBuffer<vec4, ScalarDataLayout> values;
+			[vk::binding(0, 0)] RWStructuredBuffer<float4, ScalarDataLayout> values;
 		]],
 		Shader = [[
 			void main() {
-				ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+				int2 pos = int2(gl_GlobalInvocationID.xy);
 				imageStore(out_color, pos, texelFetch(source_tex, pos, 0) + values[0]);
 			}
 		]],

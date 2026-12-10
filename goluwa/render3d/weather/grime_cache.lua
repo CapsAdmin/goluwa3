@@ -30,7 +30,7 @@ local function vec3_list(list)
 	local out = {}
 
 	for i, v in ipairs(list) do
-		out[i] = ("vec3(%.8f, %.8f, %.8f)"):format(v[1], v[2], v[3])
+		out[i] = ("float3(%.8f, %.8f, %.8f)"):format(v[1], v[2], v[3])
 	end
 
 	return table.concat(out, ", ")
@@ -66,9 +66,9 @@ local last_age
 local WORD = surface_cache.AddChannel{
 	name = "grime",
 	glsl = [[
-		static const vec3 CAVITY[]] .. RAYS .. [[] = vec3[]] .. RAYS .. [[](]] .. vec3_list(hemisphere(RAYS, "z")) .. [[);
-		static const vec3 LEDGE[]] .. LEDGE_RAYS .. [[] = vec3[]] .. LEDGE_RAYS .. [[](]] .. vec3_list(ledge) .. [[);
-		static const vec3 SKY[]] .. SKY_RAYS .. [[] = vec3[]] .. SKY_RAYS .. [[](]] .. vec3_list(hemisphere(SKY_RAYS, "y")) .. [[);
+		static const float3 CAVITY[]] .. RAYS .. [[] = float3[]] .. RAYS .. [[](]] .. vec3_list(hemisphere(RAYS, "z")) .. [[);
+		static const float3 LEDGE[]] .. LEDGE_RAYS .. [[] = float3[]] .. LEDGE_RAYS .. [[](]] .. vec3_list(ledge) .. [[);
+		static const float3 SKY[]] .. SKY_RAYS .. [[] = float3[]] .. SKY_RAYS .. [[](]] .. vec3_list(hemisphere(SKY_RAYS, "y")) .. [[);
 	]],
 	fill = [[
 // enclosed within a hand's width and within half a meter, so both a joint and a corner of a room count
@@ -85,7 +85,7 @@ float cavity = min(max(near_occlusion, far_occlusion) / float(]] .. RAYS .. [[) 
 float ledge = 0.0;
 
 for (int k = 0; k < ]] .. LEDGE_RAYS .. [[; k++) {
-	vec3 dir = normalize(LEDGE[k] - n * dot(LEDGE[k], n) + n * 0.15);
+	float3 dir = normalize(LEDGE[k] - n * dot(LEDGE[k], n) + n * 0.15);
 	ledge = max(ledge, (1.0 - trace(origin, dir, 3.0) / 3.0) * hit_age);
 }
 
@@ -109,19 +109,21 @@ if (found < cs * 2.0) {
 
 	for (int k = 0; k < 8; k++) {
 		float angle = float(k) * 0.7853982;
-		vec3 beside = origin + n * d + (t1 * cos(angle) + t2 * sin(angle)) * d;
+		float3 beside = origin + n * d + (t1 * cos(angle) + t2 * sin(angle)) * d;
 		misses += trace(beside, -n, d * 2.0) >= d * 2.0 ? 1.0 : 0.0;
 	}
 
 	convex = clamp(misses / 8.0 * 2.5, 0.0, 1.0);
 }
-values[$FIRST] = packUnorm4x8(vec4(cavity, convex, ledge, shelter));
+values[$FIRST] = packUnorm4x8(float4(cavity, convex, ledge, shelter));
 	]],
 	changed = function()
 		local age = grime_cache.age:Get()
 		surface_cache.hit_age_override = age
 
-		if last_serial == instances.weathering_serial and last_age == age then return false end
+		if last_serial == instances.weathering_serial and last_age == age then
+			return false
+		end
 
 		last_serial = instances.weathering_serial
 		last_age = age
@@ -133,8 +135,8 @@ values[$FIRST] = packUnorm4x8(vec4(cavity, convex, ledge, shelter));
 -- from the surface cache, which sets ground_y (surface_cache_sample)
 function grime_cache.GetGLSL()
 	return [[
-		vec4 grime_cache_sample(vec3 P, vec3 N, vec3 camera, inout float ground_y) {
-			vec4 values[SURFACE_CACHE_WORDS];
+		float4 grime_cache_sample(float3 P, float3 N, float3 camera, inout float ground_y) {
+			float4 values[SURFACE_CACHE_WORDS];
 			surface_cache_sample(P, N, camera, ground_y, values);
 			return values[]] .. WORD .. [[];
 		}

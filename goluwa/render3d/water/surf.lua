@@ -775,7 +775,7 @@ function surf.GetGLSL(block_name)
 			float front = u < 0.5 ? 0.5 * pow(2.0 * u, 1.0 + 2.0 * steepness + 4.0 * plunge) : u;
 			float peaked = pow(0.5 + 0.5 * cos(6.28318530718 * (front - 0.5)), 1.0 + 3.0 * steepness);
 			float bore = u < 0.5 ? smoothstep(0.5 - SURF_BORE_FRONT, 0.5, u) : pow(1.0 - (u - 0.5) * 2.0, 1.5);
-			return mix(peaked, bore, broken) - 0.3;
+			return lerp(peaked, bore, broken) - 0.3;
 		}
 
 		static const float SURF_SWASH_CYCLES = 0.85;
@@ -783,10 +783,10 @@ function surf.GetGLSL(block_name)
 		static const float SURF_RUNUP = ]] .. RUNUP .. [[;
 		static const float SURF_NEVER_BROKEN = ]] .. NEVER_BROKEN * 0.5 .. [[;
 
-		float surf_crest_height(vec2 world_xz, float crest, float shelter) {
-			float along = value_noise2(world_xz * 0.012 + vec2(crest * 3.7, crest * 1.3)) * 0.7 + value_noise2(world_xz * 0.05 + vec2(crest * 1.9, 0.0)) * 0.3;
+		float surf_crest_height(float2 world_xz, float crest, float shelter) {
+			float along = value_noise2(world_xz * 0.012 + float2(crest * 3.7, crest * 1.3)) * 0.7 + value_noise2(world_xz * 0.05 + float2(crest * 1.9, 0.0)) * 0.3;
 			float sets = 0.8 + 0.3 * sin(crest * 0.8975979 + value_noise2(world_xz * 0.002) * 6.0);
-			return $B.surf_height * mix(0.45, 1.3, along) * sets * (1.0 - 0.85 * shelter);
+			return $B.surf_height * lerp(0.45, 1.3, along) * sets * (1.0 - 0.85 * shelter);
 		}
 
 		float surf_swash_curve(float tau) {
@@ -795,34 +795,34 @@ function surf.GetGLSL(block_name)
 			return 0.0;
 		}
 
-		void surf_wave(vec2 world_xz, float depth, float time, float shelter, out float height, out vec2 slope, out float whitewater, out float presence, out float wet) {
+		void surf_wave(float2 world_xz, float depth, float time, float shelter, out float height, out float2 slope, out float whitewater, out float presence, out float wet) {
 			height = 0.0;
-			slope = vec2(0.0);
+			slope = float2(0.0);
 			whitewater = 0.0;
 			presence = 0.0;
 			wet = 0.0;
 
 			if ($B.surf_tex < 0) return;
 
-			vec2 uv = (world_xz - $B.surf_origin) / (2.0 * $B.surf_half) + 0.5;
+			float2 uv = (world_xz - $B.surf_origin) / (2.0 * $B.surf_half) + 0.5;
 
-			if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
+			if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) return;
 
-			vec4 arrival = textureLod(TEXTURE($B.surf_tex), uv, 0.0);
+			float4 arrival = textureLod(TEXTURE($B.surf_tex), uv, 0.0);
 			float reached = smoothstep(0.6, 1.0, arrival.w);
 
 			if (reached <= 0.0) return;
 
-			vec2 path = textureLod(TEXTURE($B.surf_path_tex), uv, 0.0).rg;
+			float2 path = textureLod(TEXTURE($B.surf_path_tex), uv, 0.0).rg;
 			float cycles = (time - arrival.x / max(arrival.w, 1e-3)) * $B.surf_frequency + 0.5;
 			float since_break = path.y * $B.surf_frequency;
 			float swash_phase = cycles - 0.5;
 			float swash_crest = floor(swash_phase);
 			float spent = path.y >= SURF_NEVER_BROKEN ? 1.0 : exp(-max(since_break, 0.0) / (SURF_BORE_CYCLES * 4.0));
 			float shore_height = surf_crest_height(world_xz, swash_crest, shelter) * spent;
-			float beach_slope = length(vec2(
-				water_field_height(world_xz + vec2(2.0, 0.0), 1.0) - water_field_height(world_xz - vec2(2.0, 0.0), 1.0),
-				water_field_height(world_xz + vec2(0.0, 2.0), 1.0) - water_field_height(world_xz - vec2(0.0, 2.0), 1.0)
+			float beach_slope = length(float2(
+				water_field_height(world_xz + float2(2.0, 0.0), 1.0) - water_field_height(world_xz - float2(2.0, 0.0), 1.0),
+				water_field_height(world_xz + float2(0.0, 2.0), 1.0) - water_field_height(world_xz - float2(0.0, 2.0), 1.0)
 			)) / 4.0;
 			float deep_wavelength = 9.81 / (6.28318530718 * $B.surf_frequency * $B.surf_frequency);
 			float iribarren = max(beach_slope, 0.01) / sqrt(max(shore_height / deep_wavelength, 1e-4));
@@ -844,7 +844,7 @@ function surf.GetGLSL(block_name)
 
 			if (presence <= 0.0) return;
 
-			vec2 travel = arrival.yz / max(arrival.w, 1e-3);
+			float2 travel = arrival.yz / max(arrival.w, 1e-3);
 			float crest = floor(cycles);
 			float u = cycles - crest;
 			float shoaling = pow(clamp($B.surf_deep_depth / max(depth, 0.05), 1.0, 40.0), 0.25);
@@ -872,7 +872,7 @@ function surf.GetGLSL(block_name)
 
 			float face = u < 0.5 ? smoothstep(0.5 - SURF_BORE_FRONT * 1.5, 0.5, u) : exp(-(u - 0.5) * 12.0);
 			float energy = exp(-max(since_break, 0.0) / (SURF_BORE_CYCLES * 2.0)) * smoothstep(0.03, 0.25, wave_height);
-			float patches = smoothstep(0.25, 0.7, value_noise2(world_xz * 0.15 + vec2(crest * 5.3, 0.0)) * 0.6 + value_noise2(world_xz * 0.6 - vec2(0.0, crest * 2.1)) * 0.4 + energy * 0.4);
+			float patches = smoothstep(0.25, 0.7, value_noise2(world_xz * 0.15 + float2(crest * 5.3, 0.0)) * 0.6 + value_noise2(world_xz * 0.6 - float2(0.0, crest * 2.1)) * 0.4 + energy * 0.4);
 			float lip = plunge * smoothstep(0.44, 0.49, u) * (1.0 - smoothstep(0.5, 0.53, u));
 			whitewater = (broken * face * energy * patches + smoothstep(0.75, 1.0, ratio) * smoothstep(0.4, 0.5, u) * (1.0 - step(0.55, u)) + lip * 1.5) * presence;
 		}

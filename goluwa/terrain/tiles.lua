@@ -406,10 +406,10 @@ do
 					float nz = (tile_height(heights, x, z0) - tile_height(heights, x, z1)) / (float(z1 - z0) * step);
 					TileVertices vertices = TileVertices(compute.vertices);
 					uint vertex = uint(i);
-					tile_vertices_set_position(vertices, vertex, vec3(float(x) * step, tile_height(heights, x, z) - drop, float(z) * step));
-					tile_vertices_set_normal(vertices, vertex, normalize(vec3(nx, 1.0, nz)));
-					tile_vertices_set_uv(vertices, vertex, vec2(float(x), float(z)) / float(cells));
-					tile_vertices_set_tangent(vertices, vertex, vec4(1.0, 0.0, 0.0, side));
+					tile_vertices_set_position(vertices, vertex, float3(float(x) * step, tile_height(heights, x, z) - drop, float(z) * step));
+					tile_vertices_set_normal(vertices, vertex, normalize(float3(nx, 1.0, nz)));
+					tile_vertices_set_uv(vertices, vertex, float2(float(x), float(z)) / float(cells));
+					tile_vertices_set_tangent(vertices, vertex, float4(1.0, 0.0, 0.0, side));
 				}
 			]],
 		}

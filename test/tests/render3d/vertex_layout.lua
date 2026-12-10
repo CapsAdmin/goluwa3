@@ -1,3 +1,4 @@
+local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local T = import("test/environment.lua")
 local ffi = require("ffi")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
@@ -40,12 +41,16 @@ T.Test("the vertex layout is tightly packed and every consumer reads it from the
 	for _, field in ipairs(vertex_layout.Fields) do
 		local name = field.alias:lower()
 		T(
-			readable:find(field.glsl .. " test_vertex_" .. name .. "(TestVertexData b, uint at_vertex)", 1, true)
+			readable:find(
+				glsl_meta.slang_type(field.glsl) .. " test_vertex_" .. name .. "(TestVertexData b, uint at_vertex)",
+				1,
+				true
+			)
 		)["~="](nil)
 		T(readable:find("test_vertex_set_" .. name .. "(", 1, true))["=="](nil)
 		T(
 			writable:find(
-				"void test_vertex_set_" .. name .. "(TestVertexData b, uint at_vertex, " .. field.glsl .. " value)",
+				"void test_vertex_set_" .. name .. "(TestVertexData b, uint at_vertex, " .. glsl_meta.slang_type(field.glsl) .. " value)",
 				1,
 				true
 			)
@@ -54,7 +59,7 @@ T.Test("the vertex layout is tightly packed and every consumer reads it from the
 		if field.packing then
 			T(
 				readable:find(
-					"floatBitsToUint(b.v[at_vertex * " .. vertex_layout.CoreFloatStride .. "u + " .. field.group_float_offset .. "u])",
+					"asuint(b.v[at_vertex * " .. vertex_layout.CoreFloatStride .. "u + " .. field.group_float_offset .. "u])",
 					1,
 					true
 				)

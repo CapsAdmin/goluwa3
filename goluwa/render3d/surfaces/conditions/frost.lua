@@ -35,7 +35,7 @@ return {
 			frost += (c.frost_target - frost) * min(dt * ]] .. f(GROW_RATE) .. [[, 1.0);
 
 			if (c.frost_target > 0.15 && sim_random() < dt * ]] .. f(SPREAD_RATE) .. [[) {
-				int neighbor = sim_reach(c, sim_random_tangent(c, vec3(0.0)));
+				int neighbor = sim_reach(c, sim_random_tangent(c, float3(0.0)));
 
 				if (neighbor >= 0) send_frost_target(neighbor, c.frost_target * ]] .. f(SPREAD_FALLOFF) .. [[);
 			}
@@ -53,7 +53,7 @@ return {
 		return frost > 0.0 || c.frost_target > 0.0;
 	]],
 	site = [[
-		return vec4(smoothstep(0.3, 0.9, c.frost) * (c.frost_target > 0.0 ? 1.0 : 0.3), 0.0, 0.0, 0.0);
+		return float4(smoothstep(0.3, 0.9, c.frost) * (c.frost_target > 0.0 ? 1.0 : 0.3), 0.0, 0.0, 0.0);
 	]],
 	particles = {
 		{
@@ -81,25 +81,25 @@ return {
 		]],
 		surface = string.format(
 			[[
-			vec3 FROST_ABSORPTION = vec3(%.5f, %.5f, %.5f);
-			vec3 FROST_SCATTERING = vec3(%.5f, %.5f, %.5f);
-			vec3 FROST_THICK_COLOR = medium_body_reflectance(FROST_ABSORPTION, FROST_SCATTERING, %.4f);
-			vec3 FROST_THIN_COLOR = FROST_THICK_COLOR * medium_scatter_probability(FROST_SCATTERING, %.5f);
+			float3 FROST_ABSORPTION = float3(%.5f, %.5f, %.5f);
+			float3 FROST_SCATTERING = float3(%.5f, %.5f, %.5f);
+			float3 FROST_THICK_COLOR = medium_body_reflectance(FROST_ABSORPTION, FROST_SCATTERING, %.4f);
+			float3 FROST_THIN_COLOR = FROST_THICK_COLOR * medium_scatter_probability(FROST_SCATTERING, %.5f);
 
 			if (e.frost > 0.0) {
-				vec4 broad = effect_noise(e.P, e.N, 0.53);
-				vec4 fine = effect_noise(e.P, e.N, 3.7);
-				vec4 micro = effect_noise(e.P, e.N, 11.0);
+				float4 broad = effect_noise(e.P, e.N, 0.53);
+				float4 fine = effect_noise(e.P, e.N, 3.7);
+				float4 micro = effect_noise(e.P, e.N, 11.0);
 				float cover = smoothstep(0.0, 0.3, e.frost - (broad.g * 0.6 + fine.r * 0.4 - 0.5) * 0.4);
 				float feather = 1.0 - abs(fine.g * 2.0 - 1.0);
 				feather *= feather;
 				float thick = smoothstep(0.55, 1.0, e.frost + (broad.r - 0.5) * 0.3);
-				float density = cover * mix(0.4 + 0.5 * feather, 0.95, thick);
-				s.albedo = mix(s.albedo, mix(FROST_THIN_COLOR, FROST_THICK_COLOR, feather), density);
-				s.roughness_alpha = mix(s.roughness_alpha, mix(0.4, 0.06, thick * (1.0 - feather * 0.5)), cover);
+				float density = cover * lerp(0.4 + 0.5 * feather, 0.95, thick);
+				s.albedo = lerp(s.albedo, lerp(FROST_THIN_COLOR, FROST_THICK_COLOR, feather), density);
+				s.roughness_alpha = lerp(s.roughness_alpha, lerp(0.4, 0.06, thick * (1.0 - feather * 0.5)), cover);
 				s.metallic *= 1.0 - cover;
-				vec3 tilt = (micro.rgb - 0.5) * mix(0.3, 0.9, feather);
-				s.N = normalize(mix(s.N, normalize(s.geometric_N + tilt - s.geometric_N * dot(tilt, s.geometric_N)), cover * 0.7));
+				float3 tilt = (micro.rgb - 0.5) * lerp(0.3, 0.9, feather);
+				s.N = normalize(lerp(s.N, normalize(s.geometric_N + tilt - s.geometric_N * dot(tilt, s.geometric_N)), cover * 0.7));
 				w.rain *= 1.0 - cover;
 			}
 

@@ -45,13 +45,13 @@ end
 
 local grid = material{
 	Color = [[
-		vec2 line = step(0.94, fract(uv * 24.0));
-		return vec4(vec3(mix(0.7, 0.08, max(line.x, line.y))), 1.0);
+		float2 line = step(0.94, frac(uv * 24.0));
+		return float4(float3(lerp(0.7, 0.08, max(line.x, line.y))), 1.0);
 	]],
 	Roughness = 0.6,
 	Metallic = 0,
 }
-local ramp = "return vec4(mix(0.03, 1.0, uv.x));"
+local ramp = "return float4(lerp(0.03, 1.0, uv.x));"
 
 local function cell(name, add, config)
 	local index = #cells + 1

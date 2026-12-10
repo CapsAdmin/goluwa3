@@ -630,14 +630,14 @@ function projected_decals.GetGLSL()
 		#define PROJECTED_DECAL_QUAD ]=] .. projected_decals.KIND_QUAD .. [=[
 
 		struct ProjectedDecal {
-			vec4 a;
-			vec4 b;
-			vec4 c;
-			vec4 d;
-			vec4 u;
-			vec4 v;
-			vec4 fade;
-			vec4 color;
+			float4 a;
+			float4 b;
+			float4 c;
+			float4 d;
+			float4 u;
+			float4 v;
+			float4 fade;
+			float4 color;
 			int kind;
 			int receivers;
 			int albedo_tex;
@@ -661,17 +661,17 @@ function projected_decals.GetGLSL()
 		struct ProjectedDecalRecords_t { ProjectedDecal d[]; }; typealias ProjectedDecalRecords = Ptr<ProjectedDecalRecords_t>;
 
 		struct ProjectedDecalSurface {
-			vec3 albedo;
-			vec3 N;
+			float3 albedo;
+			float3 N;
 			float roughness;
 			float metallic;
 		};
 
-		vec2 projected_decal_inverse_bilinear(vec2 p, vec2 a, vec2 b, vec2 c, vec2 d) {
-			vec2 e = b - a;
-			vec2 f = d - a;
-			vec2 g = a - b + c - d;
-			vec2 h = p - a;
+		float2 projected_decal_inverse_bilinear(float2 p, float2 a, float2 b, float2 c, float2 d) {
+			float2 e = b - a;
+			float2 f = d - a;
+			float2 g = a - b + c - d;
+			float2 h = p - a;
 			float k2 = g.x * f.y - g.y * f.x;
 			float k1 = e.x * f.y - e.y * f.x + h.x * g.y - h.y * g.x;
 			float k0 = h.x * e.y - h.y * e.x;
@@ -679,7 +679,7 @@ function projected_decals.GetGLSL()
 
 			float w = k1 * k1 - 4.0 * k0 * k2;
 
-			if (w < 0.0) return vec2(-1.0);
+			if (w < 0.0) return float2(-1.0);
 
 			// the textbook roots cancel catastrophically when k2 is tiny, which rounding of world coordinates makes it for near parallelograms, and snap the uv into steps
 			float q = -0.5 * (k1 + (k1 < 0.0 ? -sqrt(w) : sqrt(w)));
@@ -687,58 +687,58 @@ function projected_decals.GetGLSL()
 
 			if ((t < 0.0 || t > 1.0) && abs(k2) > 0.0) t = q / k2;
 
-			vec2 across = e + g * t;
+			float2 across = e + g * t;
 			float s = abs(across.x) > abs(across.y) ? (h.x - f.x * t) / across.x : (h.y - f.y * t) / across.y;
-			return vec2(s, t);
+			return float2(s, t);
 		}
 
-		vec4 projected_decal_sample(int tex, vec2 uv, vec2 uv_dx, vec2 uv_dy, float lod) {
+		float4 projected_decal_sample(int tex, float2 uv, float2 uv_dx, float2 uv_dy, float lod) {
 			return lod < 0.0 ? textureGrad(TEXTURE(tex), uv, uv_dx, uv_dy) : textureLod(TEXTURE(tex), uv, lod);
 		}
 
 		struct ProjectedDecalMapping {
-			vec2 uv;
+			float2 uv;
 			float fade;
 			float height;
-			vec3 grad_u;
-			vec3 grad_v;
-			vec3 T;
-			vec3 B;
+			float3 grad_u;
+			float3 grad_v;
+			float3 T;
+			float3 B;
 		};
 
-		bool projected_decal_map(ProjectedDecal d, vec3 P, vec3 geometric_N, out ProjectedDecalMapping m) {
+		bool projected_decal_map(ProjectedDecal d, float3 P, float3 geometric_N, out ProjectedDecalMapping m) {
 			m.fade = 0.0;
 			m.height = 0.0;
 
 			if (d.kind == PROJECTED_DECAL_QUAD) {
 				if (P.y < d.c.x || P.y > d.c.y) return false;
 
-				vec2 st = projected_decal_inverse_bilinear(P.xz, d.a.xy, d.a.zw, d.b.xy, d.b.zw);
+				float2 st = projected_decal_inverse_bilinear(P.xz, d.a.xy, d.a.zw, d.b.xy, d.b.zw);
 
-				if (any(lessThan(st, vec2(0.0))) || any(greaterThan(st, vec2(1.0)))) return false;
+				if (any((st < float2(0.0))) || any((st > float2(1.0)))) return false;
 
-				vec4 w = vec4((1.0 - st.x) * (1.0 - st.y), st.x * (1.0 - st.y), st.x * st.y, (1.0 - st.x) * st.y);
-				m.uv = vec2(dot(d.u, w), dot(d.v, w));
+				float4 w = float4((1.0 - st.x) * (1.0 - st.y), st.x * (1.0 - st.y), st.x * st.y, (1.0 - st.x) * st.y);
+				m.uv = float2(dot(d.u, w), dot(d.v, w));
 				m.fade = dot(d.fade, w);
-				mat2 position_st = mat2(mix(d.a.zw - d.a.xy, d.b.xy - d.b.zw, st.y), mix(d.b.zw - d.a.xy, d.b.xy - d.a.zw, st.x));
-				mat2 uv_st = mat2(vec2(mix(d.u.y - d.u.x, d.u.z - d.u.w, st.y), mix(d.v.y - d.v.x, d.v.z - d.v.w, st.y)), vec2(mix(d.u.w - d.u.x, d.u.z - d.u.y, st.x), mix(d.v.w - d.v.x, d.v.z - d.v.y, st.x)));
+				mat2 position_st = mat2(lerp(d.a.zw - d.a.xy, d.b.xy - d.b.zw, st.y), lerp(d.b.zw - d.a.xy, d.b.xy - d.a.zw, st.x));
+				mat2 uv_st = mat2(float2(lerp(d.u.y - d.u.x, d.u.z - d.u.w, st.y), lerp(d.v.y - d.v.x, d.v.z - d.v.w, st.y)), float2(lerp(d.u.w - d.u.x, d.u.z - d.u.y, st.x), lerp(d.v.w - d.v.x, d.v.z - d.v.y, st.x)));
 
 				if (abs(determinant(position_st)) < 1e-8 || abs(determinant(uv_st)) < 1e-8) return false;
 
 				mat2 uv_position = uv_st * inverse(position_st);
 				mat2 position_uv = position_st * inverse(uv_st);
-				m.grad_u = vec3(uv_position[0][0], 0.0, uv_position[1][0]);
-				m.grad_v = vec3(uv_position[0][1], 0.0, uv_position[1][1]);
-				m.T = vec3(position_uv[0].x, 0.0, position_uv[0].y);
-				m.B = vec3(position_uv[1].x, 0.0, position_uv[1].y);
+				m.grad_u = float3(uv_position[0][0], 0.0, uv_position[1][0]);
+				m.grad_v = float3(uv_position[0][1], 0.0, uv_position[1][1]);
+				m.T = float3(position_uv[0].x, 0.0, position_uv[0].y);
+				m.B = float3(position_uv[1].x, 0.0, position_uv[1].y);
 			} else {
-				vec3 local_pos = vec3(dot(P - d.a.xyz, d.b.xyz), dot(P - d.a.xyz, d.c.xyz), dot(P - d.a.xyz, d.d.xyz));
+				float3 local_pos = float3(dot(P - d.a.xyz, d.b.xyz), dot(P - d.a.xyz, d.c.xyz), dot(P - d.a.xyz, d.d.xyz));
 
-				if (any(greaterThan(abs(local_pos), vec3(1.0)))) return false;
+				if (any((abs(local_pos) > float3(1.0)))) return false;
 
 				if (d.settle == 0.0 && dot(geometric_N, geometric_N) > 0.0 && dot(geometric_N, normalize(d.d.xyz)) < d.a.w) return false;
 
-				m.uv = vec2(mix(d.u.x, d.u.y, local_pos.x * 0.5 + 0.5), mix(d.u.z, d.u.w, local_pos.y * 0.5 + 0.5));
+				m.uv = float2(lerp(d.u.x, d.u.y, local_pos.x * 0.5 + 0.5), lerp(d.u.z, d.u.w, local_pos.y * 0.5 + 0.5));
 				m.fade = local_pos.z * local_pos.z;
 				m.height = local_pos.z / length(d.d.xyz);
 				m.grad_u = d.b.xyz * (0.5 * (d.u.y - d.u.x));
@@ -747,10 +747,10 @@ function projected_decals.GetGLSL()
 				m.B = m.grad_v;
 			}
 
-			return d.border == 0 || all(greaterThanEqual(m.uv, vec2(0.0))) && all(lessThanEqual(m.uv, vec2(1.0)));
+			return d.border == 0 || all((m.uv >= float2(0.0))) && all((m.uv <= float2(1.0)));
 		}
 
-		float projected_decal_alpha(ProjectedDecal d, ProjectedDecalMapping m, vec4 albedo) {
+		float projected_decal_alpha(ProjectedDecal d, ProjectedDecalMapping m, float4 albedo) {
 			return albedo.a * d.color.a * (1.0 - m.fade);
 		}
 
@@ -760,14 +760,14 @@ function projected_decals.GetGLSL()
 			return cover * (1.0 - smoothstep(1.5, 2.5, below));
 		}
 
-		uint projected_decal_cell(uint64_t address, vec3 P, out uint first) {
+		uint projected_decal_cell(uint64_t address, float3 P, out uint first) {
 			ProjectedDecalWords words = ProjectedDecalWords(address);
-			ivec2 dims = ivec2(words.v[1], words.v[2]);
-			vec2 origin = vec2(uintBitsToFloat(words.v[6]), uintBitsToFloat(words.v[7]));
-			ivec2 cell = ivec2(floor((P.xz - origin) / PROJECTED_DECAL_CELL));
+			int2 dims = int2(words.v[1], words.v[2]);
+			float2 origin = float2(asfloat(words.v[6]), asfloat(words.v[7]));
+			int2 cell = int2(floor((P.xz - origin) / PROJECTED_DECAL_CELL));
 			first = 0u;
 
-			if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, dims))) return 0u;
+			if (any((cell < int2(0))) || any((cell >= dims))) return 0u;
 
 			uint slot = words.v[3] + uint(cell.y * dims.x + cell.x) * 2u;
 			first = words.v[4] + words.v[slot];
@@ -775,7 +775,7 @@ function projected_decals.GetGLSL()
 		}
 
 		// a compute pass has no derivatives, so lod < 0 filters with the uv footprint of the world space pixel steps dPdx and dPdy
-		bool apply_projected_decals(uint64_t address, vec3 P, vec3 dPdx, vec3 dPdy, vec3 geometric_N, int receiver, float lod, inout ProjectedDecalSurface s) {
+		bool apply_projected_decals(uint64_t address, float3 P, float3 dPdx, float3 dPdy, float3 geometric_N, int receiver, float lod, inout ProjectedDecalSurface s) {
 			if (address == 0ul) return false;
 
 			uint first;
@@ -790,9 +790,9 @@ function projected_decals.GetGLSL()
 
 				if ((d.receivers & receiver) == 0 || !projected_decal_map(d, P, geometric_N, m)) continue;
 
-				vec2 uv_dx = vec2(dot(m.grad_u, dPdx), dot(m.grad_v, dPdx));
-				vec2 uv_dy = vec2(dot(m.grad_u, dPdy), dot(m.grad_v, dPdy));
-				vec4 albedo = d.albedo_tex >= 0 ? projected_decal_sample(d.albedo_tex, m.uv, uv_dx, uv_dy, lod) : vec4(1.0);
+				float2 uv_dx = float2(dot(m.grad_u, dPdx), dot(m.grad_v, dPdx));
+				float2 uv_dy = float2(dot(m.grad_u, dPdy), dot(m.grad_v, dPdy));
+				float4 albedo = d.albedo_tex >= 0 ? projected_decal_sample(d.albedo_tex, m.uv, uv_dx, uv_dy, lod) : float4(1.0);
 				float alpha = projected_decal_alpha(d, m, albedo);
 				if (d.settle > 0.0) alpha = projected_decal_settle(d, m, alpha);
 
@@ -801,18 +801,18 @@ function projected_decals.GetGLSL()
 				if (d.premultiplied != 0) albedo.rgb /= max(albedo.a, 1.0 / 255.0);
 
 				applied = true;
-				s.albedo = mix(s.albedo, albedo.rgb * d.color.rgb, alpha);
-				float roughness = d.roughness_tex >= 0 ? d.roughness * mix(d.roughness_min, d.roughness_max, projected_decal_sample(d.roughness_tex, m.uv, uv_dx, uv_dy, lod)[d.roughness_channel]) : d.roughness;
-				s.roughness = mix(s.roughness, roughness, alpha);
+				s.albedo = lerp(s.albedo, albedo.rgb * d.color.rgb, alpha);
+				float roughness = d.roughness_tex >= 0 ? d.roughness * lerp(d.roughness_min, d.roughness_max, projected_decal_sample(d.roughness_tex, m.uv, uv_dx, uv_dy, lod)[d.roughness_channel]) : d.roughness;
+				s.roughness = lerp(s.roughness, roughness, alpha);
 				float metallic = d.metallic_tex >= 0 ? d.metallic * projected_decal_sample(d.metallic_tex, m.uv, uv_dx, uv_dy, lod)[d.metallic_channel] : d.metallic;
-				s.metallic = mix(s.metallic, clamp(metallic, 0.0, 1.0), alpha);
+				s.metallic = lerp(s.metallic, clamp(metallic, 0.0, 1.0), alpha);
 
 				if (d.normal_tex >= 0) {
-					vec2 t = projected_decal_sample(d.normal_tex, m.uv, uv_dx, uv_dy, lod).xy * 2.0 - 1.0;
-					vec3 tangent = normalize(m.T - s.N * dot(m.T, s.N));
-					vec3 bitangent = normalize(m.B - s.N * dot(m.B, s.N));
-					vec3 n = normalize(tangent * t.x + bitangent * t.y + s.N * sqrt(max(1.0 - dot(t, t), 0.0)));
-					s.N = normalize(mix(s.N, n, alpha));
+					float2 t = projected_decal_sample(d.normal_tex, m.uv, uv_dx, uv_dy, lod).xy * 2.0 - 1.0;
+					float3 tangent = normalize(m.T - s.N * dot(m.T, s.N));
+					float3 bitangent = normalize(m.B - s.N * dot(m.B, s.N));
+					float3 n = normalize(tangent * t.x + bitangent * t.y + s.N * sqrt(max(1.0 - dot(t, t), 0.0)));
+					s.N = normalize(lerp(s.N, n, alpha));
 				}
 
 				if (d.settle > 0.0 && d.albedo_tex >= 0) {
@@ -820,9 +820,9 @@ function projected_decals.GetGLSL()
 					float step_uv = 1.0 / 64.0;
 					float slope_lod = max(log2(float(textureSize(TEXTURE(d.albedo_tex), 0).x) * step_uv), 0.0);
 					float here = textureLod(TEXTURE(d.albedo_tex), m.uv, slope_lod).a;
-					float along_u = textureLod(TEXTURE(d.albedo_tex), m.uv + vec2(step_uv, 0.0), slope_lod).a;
-					float along_v = textureLod(TEXTURE(d.albedo_tex), m.uv + vec2(0.0, step_uv), slope_lod).a;
-					vec3 slope = d.settle * ((along_u - here) * m.grad_u + (along_v - here) * m.grad_v) / step_uv;
+					float along_u = textureLod(TEXTURE(d.albedo_tex), m.uv + float2(step_uv, 0.0), slope_lod).a;
+					float along_v = textureLod(TEXTURE(d.albedo_tex), m.uv + float2(0.0, step_uv), slope_lod).a;
+					float3 slope = d.settle * ((along_u - here) * m.grad_u + (along_v - here) * m.grad_v) / step_uv;
 					s.N = normalize(s.N - (slope - s.N * dot(slope, s.N)) * alpha);
 				}
 			}
@@ -831,7 +831,7 @@ function projected_decals.GetGLSL()
 		}
 
 		// replaces the terrain relief under each terrain decal with a height map by its own, by the decal's alpha
-		float projected_decal_relief(uint64_t address, vec3 P, vec3 dPdx, vec3 dPdy, float relief) {
+		float projected_decal_relief(uint64_t address, float3 P, float3 dPdx, float3 dPdy, float relief) {
 			if (address == 0ul) return relief;
 
 			uint first;
@@ -843,15 +843,15 @@ function projected_decals.GetGLSL()
 				ProjectedDecal d = records.d[words.v[first + i]];
 				ProjectedDecalMapping m;
 
-				if (d.height_tex < 0 || (d.receivers & ]=] .. projected_decals.RECEIVE_TERRAIN .. [=[) == 0 || !projected_decal_map(d, P, vec3(0.0), m)) continue;
+				if (d.height_tex < 0 || (d.receivers & ]=] .. projected_decals.RECEIVE_TERRAIN .. [=[) == 0 || !projected_decal_map(d, P, float3(0.0), m)) continue;
 
-				vec2 uv_dx = vec2(dot(m.grad_u, dPdx), dot(m.grad_v, dPdx));
-				vec2 uv_dy = vec2(dot(m.grad_u, dPdy), dot(m.grad_v, dPdy));
-				float alpha = projected_decal_alpha(d, m, d.albedo_tex >= 0 ? textureGrad(TEXTURE(d.albedo_tex), m.uv, uv_dx, uv_dy) : vec4(1.0));
+				float2 uv_dx = float2(dot(m.grad_u, dPdx), dot(m.grad_v, dPdx));
+				float2 uv_dy = float2(dot(m.grad_u, dPdy), dot(m.grad_v, dPdy));
+				float alpha = projected_decal_alpha(d, m, d.albedo_tex >= 0 ? textureGrad(TEXTURE(d.albedo_tex), m.uv, uv_dx, uv_dy) : float4(1.0));
 
 				if (alpha <= 0.001) continue;
 
-				relief = mix(relief, textureGrad(TEXTURE(d.height_tex), m.uv, uv_dx, uv_dy).r * d.relief, alpha);
+				relief = lerp(relief, textureGrad(TEXTURE(d.height_tex), m.uv, uv_dx, uv_dy).r * d.relief, alpha);
 			}
 
 			return relief;
@@ -939,32 +939,32 @@ do
 		local loads, stores = {}, {}
 
 		for _, i in ipairs(used_targets) do
-			list.insert(loads, string.format("vec4 t%d = imageLoad(gbuffer_target_%d, pixel);", i, i))
+			list.insert(loads, string.format("float4 t%d = imageLoad(gbuffer_target_%d, pixel);", i, i))
 			list.insert(stores, string.format("imageStore(gbuffer_target_%d, pixel, t%d);", i, i))
 		end
 
 		local albedo = "t" .. index.albedo
 		return table.concat(lines, "\n") .. "\n" .. glsl_common.GetOctahedralGLSL() .. glsl_common.GetSRGBGLSL() .. projected_decals.GetGLSL() .. [=[
 
-			vec3 decal_world_position(vec2 pixel, float depth) {
-				vec2 ndc = pixel / decal_resolve.render_size * 2.0 - 1.0;
-				vec4 view_position = decal_resolve.inv_projection * vec4(ndc, depth, 1.0);
-				return (decal_resolve.inv_view * vec4(view_position.xyz / view_position.w, 1.0)).xyz;
+			float3 decal_world_position(float2 pixel, float depth) {
+				float2 ndc = pixel / decal_resolve.render_size * 2.0 - 1.0;
+				float4 view_position = decal_resolve.inv_projection * float4(ndc, depth, 1.0);
+				return (decal_resolve.inv_view * float4(view_position.xyz / view_position.w, 1.0)).xyz;
 			}
 
-			vec3 decal_neighbour_step(ivec2 pixel, ivec2 offset, vec3 P) {
+			float3 decal_neighbour_step(int2 pixel, int2 offset, float3 P) {
 				float ahead_depth = texelFetch(TEXTURE(decal_resolve.depth_tex), pixel + offset, 0).r;
 				float behind_depth = texelFetch(TEXTURE(decal_resolve.depth_tex), pixel - offset, 0).r;
-				vec3 ahead = ahead_depth > 0.0 ? decal_world_position(vec2(pixel + offset) + 0.5, ahead_depth) - P : vec3(1e9);
-				vec3 behind = behind_depth > 0.0 ? P - decal_world_position(vec2(pixel - offset) + 0.5, behind_depth) : vec3(1e9);
-				vec3 step = dot(ahead, ahead) < dot(behind, behind) ? ahead : behind;
-				return dot(step, step) < 1e17 ? step : vec3(0.0);
+				float3 ahead = ahead_depth > 0.0 ? decal_world_position(float2(pixel + offset) + 0.5, ahead_depth) - P : float3(1e9);
+				float3 behind = behind_depth > 0.0 ? P - decal_world_position(float2(pixel - offset) + 0.5, behind_depth) : float3(1e9);
+				float3 step = dot(ahead, ahead) < dot(behind, behind) ? ahead : behind;
+				return dot(step, step) < 1e17 ? step : float3(0.0);
 			}
 
 			void main() {
-				ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+				int2 pixel = int2(gl_GlobalInvocationID.xy);
 
-				if (any(greaterThanEqual(pixel, ivec2(decal_resolve.render_size)))) return;
+				if (any((pixel >= int2(decal_resolve.render_size)))) return;
 
 				]=] .. table.concat(loads, "\n") .. [=[
 
@@ -976,16 +976,16 @@ do
 
 				if (depth == 0.0) return;
 
-				vec2 center = vec2(pixel) + 0.5;
-				vec3 P = decal_world_position(center, depth);
-				vec3 geometric_N = oct_decode(]=] .. texel(fields.geometric_normal) .. "." .. fields.geometric_normal.swizzle .. [=[ * 2.0 - 1.0);
+				float2 center = float2(pixel) + 0.5;
+				float3 P = decal_world_position(center, depth);
+				float3 geometric_N = oct_decode(]=] .. texel(fields.geometric_normal) .. "." .. fields.geometric_normal.swizzle .. [=[ * 2.0 - 1.0);
 				ProjectedDecalSurface s;
 				s.albedo = srgb_to_linear(]=] .. albedo .. [=[.rgb);
 				s.N = oct_decode(]=] .. texel(fields.normal) .. "." .. fields.normal.swizzle .. [=[ * 2.0 - 1.0);
 				s.roughness = ]=] .. read(fields.roughness) .. [=[;
 				s.metallic = ]=] .. read(fields.metallic) .. [=[;
-				vec3 dPdx = decal_neighbour_step(pixel, ivec2(1, 0), P);
-				vec3 dPdy = decal_neighbour_step(pixel, ivec2(0, 1), P);
+				float3 dPdx = decal_neighbour_step(pixel, int2(1, 0), P);
+				float3 dPdy = decal_neighbour_step(pixel, int2(0, 1), P);
 
 				if (!apply_projected_decals(decal_resolve.decals, P, dPdx, dPdy, geometric_N, receiver, -1.0, s)) return;
 

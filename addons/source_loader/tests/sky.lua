@@ -33,28 +33,28 @@ T.Test3D("source 1 skybox faces join without seams above the horizon", function(
 	target:Shade(
 		(
 			[[
-			vec4 shade(vec2 uv, vec3 _cube_dir) {
+			float4 shade(float2 uv, float3 _cube_dir) {
 				int column = int(uv.x * %d.0);
 				int edge = column / %d;
 				float t = (float(column %% %d) + 0.5) / %d.0;
 				float e = 0.02;
-				vec3 a;
-				vec3 b;
+				float3 a;
+				float3 b;
 
 				if (edge < 4) {
-					vec2 corner = vec2(edge %% 2 == 0 ? 1.0 : -1.0, edge / 2 == 0 ? 1.0 : -1.0);
+					float2 corner = float2(edge %% 2 == 0 ? 1.0 : -1.0, edge / 2 == 0 ? 1.0 : -1.0);
 					float z = t * 0.9;
-					a = vec3(corner.x, corner.y * (1.0 - e), z);
-					b = vec3(corner.x * (1.0 - e), corner.y, z);
+					a = float3(corner.x, corner.y * (1.0 - e), z);
+					b = float3(corner.x * (1.0 - e), corner.y, z);
 				} else {
 					float side = (edge %% 2 == 0) ? 1.0 : -1.0;
 					float s = t * 1.8 - 0.9;
-					a = edge < 6 ? vec3(side, s, 1.0 - e) : vec3(s, side, 1.0 - e);
-					b = edge < 6 ? vec3(side * (1.0 - e), s, 1.0) : vec3(s, side * (1.0 - e), 1.0);
+					a = edge < 6 ? float3(side, s, 1.0 - e) : float3(s, side, 1.0 - e);
+					b = edge < 6 ? float3(side * (1.0 - e), s, 1.0) : float3(s, side * (1.0 - e), 1.0);
 				}
 
-				vec3 dir = normalize(uv.y < 0.5 ? a : b);
-				return vec4(textureLod(CUBEMAP(edge_samples.cube), dir, 0.0).rgb, 1.0);
+				float3 dir = normalize(uv.y < 0.5 ? a : b);
+				return float4(textureLod(CUBEMAP(edge_samples.cube), dir, 0.0).rgb, 1.0);
 			}
 		]]
 		):format(EDGE_SAMPLES * 8, EDGE_SAMPLES, EDGE_SAMPLES, EDGE_SAMPLES),

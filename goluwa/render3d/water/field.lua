@@ -154,19 +154,19 @@ end
 function water_field.GetGLSL(block_name)
 	return (
 		[[
-		vec2 water_field_uv(vec2 world_xz) {
+		float2 water_field_uv(float2 world_xz) {
 			return (world_xz - $B.field_origin) / (2.0 * $B.field_half) + 0.5;
 		}
 
-		bool water_field_covers(vec2 uv) {
-			return $B.field_tex >= 0 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
+		bool water_field_covers(float2 uv) {
+			return $B.field_tex >= 0 && all((uv >= float2(0.0))) && all((uv <= float2(1.0)));
 		}
 
-		float water_field_height(vec2 world_xz, float lod) {
+		float water_field_height(float2 world_xz, float lod) {
 			return textureLod(TEXTURE($B.field_tex), water_field_uv(world_xz), lod).r;
 		}
 
-		float water_field_depth(vec2 world_xz) {
+		float water_field_depth(float2 world_xz) {
 			if (!water_field_covers(water_field_uv(world_xz))) return 1e4;
 
 			return $B.field_ocean_level - water_field_height(world_xz, 0.0);
@@ -189,26 +189,26 @@ function water_field.GetGLSL(block_name)
 			return 0.3 * smoothstep(0.5, 1.0, max(crest_height, 0.0) / max(depth, 0.05)) * step(depth, 1e3) * step(0.0, depth);
 		}
 
-		vec2 water_field_waves(vec2 world_xz) {
-			if (!water_field_covers(water_field_uv(world_xz))) return vec2(0.0);
+		float2 water_field_waves(float2 world_xz) {
+			if (!water_field_covers(water_field_uv(world_xz))) return float2(0.0);
 
 			float wavelength = $B.field_wavelength;
 			float spacing = clamp(wavelength * 0.5, 2.0, 48.0);
 			float lod = log2(spacing / ]] .. TEXEL .. [[);
 			float depth = max($B.field_ocean_level - water_field_height(world_xz, lod), 0.0);
-			vec2 uphill = vec2(
-				water_field_height(world_xz + vec2(spacing, 0.0), lod) - water_field_height(world_xz - vec2(spacing, 0.0), lod),
-				water_field_height(world_xz + vec2(0.0, spacing), lod) - water_field_height(world_xz - vec2(0.0, spacing), lod)
+			float2 uphill = float2(
+				water_field_height(world_xz + float2(spacing, 0.0), lod) - water_field_height(world_xz - float2(spacing, 0.0), lod),
+				water_field_height(world_xz + float2(0.0, spacing), lod) - water_field_height(world_xz - float2(0.0, spacing), lod)
 			) / (2.0 * spacing);
 			float slope = length(uphill);
 			float k = 6.28318530718 / wavelength;
 			float speed_ratio = sqrt(tanh(k * depth));
-			vec2 deep_dir = $B.field_wave_dir;
+			float2 deep_dir = $B.field_wave_dir;
 			float turn = 0.0;
 
 			if (slope > 1e-4) {
-				vec2 normal = uphill / slope;
-				float deep_angle = atan(normal.x * deep_dir.y - normal.y * deep_dir.x, dot(normal, deep_dir));
+				float2 normal = uphill / slope;
+				float deep_angle = atan2(normal.x * deep_dir.y - normal.y * deep_dir.x, dot(normal, deep_dir));
 				float side = sign(deep_angle);
 				float off = abs(deep_angle);
 				float refracted = off <= 1.5707963 ? asin(sin(off) * speed_ratio) : asin(speed_ratio) + (off - 1.5707963) * speed_ratio * speed_ratio;
@@ -222,7 +222,7 @@ function water_field.GetGLSL(block_name)
 
 			for (int i = 1; i <= ]] .. SHELTER_STEPS .. [[; i++) {
 				float along = float(i) * step_size;
-				vec2 p = world_xz - deep_dir * along;
+				float2 p = world_xz - deep_dir * along;
 
 				if (!water_field_covers(water_field_uv(p))) break;
 
@@ -230,7 +230,7 @@ function water_field.GetGLSL(block_name)
 				shelter = max(shelter, land * (1.0 - along / reach));
 			}
 
-			return vec2(turn, shelter);
+			return float2(turn, shelter);
 		}
 	]]
 	):gsub("%$B", block_name)

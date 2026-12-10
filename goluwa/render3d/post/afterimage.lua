@@ -111,28 +111,28 @@ local rgb_to_cones = multiply(xyz_to_cones, srgb_to_xyz)
 
 function afterimage.GetApplyGLSL()
 	return glsl_matrix("RGB_TO_CONES", rgb_to_cones) .. glsl_matrix("CONES_TO_RGB", invert(rgb_to_cones)) .. [[
-		vec3 afterimage_ramp(float age) {
-			const vec3 colors[6] = vec3[6](
-				vec3(1.0, 1.0, 1.0),
-				vec3(1.0, 0.85, 0.1),
-				vec3(0.1, 1.0, 0.2),
-				vec3(0.1, 0.35, 1.0),
-				vec3(0.8, 0.15, 1.0),
-				vec3(1.0, 0.08, 0.05)
+		float3 afterimage_ramp(float age) {
+			const float3 colors[6] = float3[6](
+				float3(1.0, 1.0, 1.0),
+				float3(1.0, 0.85, 0.1),
+				float3(0.1, 1.0, 0.2),
+				float3(0.1, 0.35, 1.0),
+				float3(0.8, 0.15, 1.0),
+				float3(1.0, 0.08, 0.05)
 			);
 			const float stops[6] = float[6](0.0, 0.1, 0.22, 0.36, 0.5, 0.66);
-			vec3 color = colors[0];
+			float3 color = colors[0];
 
-			for (int i = 1; i < 6; i++) color = mix(color, colors[i], smoothstep(stops[i - 1], stops[i], age));
+			for (int i = 1; i < 6; i++) color = lerp(color, colors[i], smoothstep(stops[i - 1], stops[i], age));
 
 			return color;
 		}
 
-		vec3 apply_afterimage(vec3 col, vec3 excitation, vec3 bleach, vec4 source, float exposure, float intensity) {
+		float3 apply_afterimage(float3 col, float3 excitation, float3 bleach, float4 source, float exposure, float intensity) {
 			float level = clamp(excitation.r, 0.0, 1.0);
-			vec3 negative = max(CONES_TO_RGB * (RGB_TO_CONES * col * (1.0 - clamp(bleach * intensity, vec3(0.0), vec3(1.0)))), vec3(0.0));
-			vec3 source_glow = max(CONES_TO_RGB * source.rgb, vec3(0.0)) * ]] .. string.format("%.4f", SOURCE_LEVEL / POSITIVE_LEVEL) .. [[;
-			vec3 cycle_glow = afterimage_ramp(1.0 - level) * (0.25 + 0.75 * level) * smoothstep(0.0, 0.1, level) * (1.0 - clamp(source.a, 0.0, 1.0));
+			float3 negative = max(CONES_TO_RGB * (RGB_TO_CONES * col * (1.0 - clamp(bleach * intensity, float3(0.0), float3(1.0)))), float3(0.0));
+			float3 source_glow = max(CONES_TO_RGB * source.rgb, float3(0.0)) * ]] .. string.format("%.4f", SOURCE_LEVEL / POSITIVE_LEVEL) .. [[;
+			float3 cycle_glow = afterimage_ramp(1.0 - level) * (0.25 + 0.75 * level) * smoothstep(0.0, 0.1, level) * (1.0 - clamp(source.a, 0.0, 1.0));
 			return negative + (source_glow + cycle_glow) * intensity * ]] .. POSITIVE_LEVEL .. [[ / max(exposure, 1e-6);
 		}
 	]]
@@ -261,12 +261,12 @@ afterimage.passes = {
 			static const int MAX_PATH_STEPS = ]] .. MAX_PATH_STEPS .. [[;
 			static const float MAX_MOTION = ]] .. string.format("%.3f", MAX_MOTION) .. [[;
 		]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. afterimage.GetApplyGLSL() .. screen_reconstruct.GetViewRayFromUVGLSL("afterimage_data") .. [[
-			vec3 fetch_retinal(vec2 at, float exposure, float pre_exposure) {
-				return max(texture(scene_tex, edge_clamp_uv(at, textureSize(scene_tex, 0))).rgb + texture(glare_tex, edge_clamp_uv(at, textureSize(glare_tex, 0))).rgb / exposure, vec3(0.0)) / pre_exposure;
+			float3 fetch_retinal(float2 at, float exposure, float pre_exposure) {
+				return max(texture(scene_tex, edge_clamp_uv(at, textureSize(scene_tex, 0))).rgb + texture(glare_tex, edge_clamp_uv(at, textureSize(glare_tex, 0))).rgb / exposure, float3(0.0)) / pre_exposure;
 			}
 
-			void add_stimulus(vec3 retinal, float weight, float half_source, inout vec3 brightest, inout vec3 source, inout float source_level) {
-				vec3 cones = RGB_TO_CONES * retinal;
+			void add_stimulus(float3 retinal, float weight, float half_source, inout float3 brightest, inout float3 source, inout float source_level) {
+				float3 cones = RGB_TO_CONES * retinal;
 				float lum = luminance(retinal);
 				float level = lum * lum / (lum * lum + half_source * half_source) * weight;
 				brightest = max(brightest, cones * weight);
@@ -275,54 +275,54 @@ afterimage.passes = {
 			}
 
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_excitation);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_excitation);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				vec2 uv = get_screen_uv(pos, size);
-				float pre_exposure = pre_exposure_from_exposure(texture(prev_exposure_tex, vec2(0.5)).r);
-				float exposure = texture(exposure_tex, vec2(0.5)).r / pre_exposure;
-				float adapting_luminance = exp2(texture(exposure_tex, vec2(0.5)).b - 3.0);
+				float2 uv = get_screen_uv(pos, size);
+				float pre_exposure = pre_exposure_from_exposure(texture(prev_exposure_tex, float2(0.5)).r);
+				float exposure = texture(exposure_tex, float2(0.5)).r / pre_exposure;
+				float adapting_luminance = exp2(texture(exposure_tex, float2(0.5)).b - 3.0);
 				float half_bleach = max(HALF_BLEACH_LUMINANCE, afterimage_data.adaptation_ratio * adapting_luminance);
 				float half_source = max(HALF_SOURCE_LUMINANCE, afterimage_data.adaptation_ratio * adapting_luminance);
-				float depth = texelFetch(TEXTURE(afterimage_data.depth_tex), ivec2(uv * vec2(textureSize(TEXTURE(afterimage_data.depth_tex), 0))), 0).r;
-				vec2 motion = vec2(0.0);
+				float depth = texelFetch(TEXTURE(afterimage_data.depth_tex), int2(uv * float2(textureSize(TEXTURE(afterimage_data.depth_tex), 0))), 0).r;
+				float2 motion = float2(0.0);
 
 				if (afterimage_data.velocity_tex != -1 && depth > 0.0) {
-					motion = texelFetch(TEXTURE(afterimage_data.velocity_tex), ivec2(uv * vec2(textureSize(TEXTURE(afterimage_data.velocity_tex), 0))), 0).xy;
+					motion = texelFetch(TEXTURE(afterimage_data.velocity_tex), int2(uv * float2(textureSize(TEXTURE(afterimage_data.velocity_tex), 0))), 0).xy;
 				} else {
-					vec4 previous_clip = afterimage_data.prev_projection * mat4(mat3(afterimage_data.prev_view)) * vec4(get_view_ray(uv), 1.0);
+					float4 previous_clip = afterimage_data.prev_projection * mat4(mat3(afterimage_data.prev_view)) * float4(get_view_ray(uv), 1.0);
 
 					if (previous_clip.w > 0.0) motion = uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5);
 				}
 
-				if (length(motion) > MAX_MOTION) motion = vec2(0.0);
+				if (length(motion) > MAX_MOTION) motion = float2(0.0);
 
-				int steps = int(clamp(ceil(length(motion * vec2(size))), 1.0, float(MAX_PATH_STEPS)));
-				vec3 brightest = vec3(0.0);
-				vec3 source = vec3(0.0);
+				int steps = int(clamp(ceil(length(motion * float2(size))), 1.0, float(MAX_PATH_STEPS)));
+				float3 brightest = float3(0.0);
+				float3 source = float3(0.0);
 				float source_level = 0.0;
 
 				for (int i = 0; i < steps; i++) {
-					vec2 at = uv + motion * (steps > 1 ? float(i) / float(steps - 1) : 0.0);
-					if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) continue;
+					float2 at = uv + motion * (steps > 1 ? float(i) / float(steps - 1) : 0.0);
+					if (any((at < float2(0.0))) || any((at > float2(1.0)))) continue;
 
 					add_stimulus(fetch_retinal(at, exposure, pre_exposure), 1.0, half_source, brightest, source, source_level);
 				}
 
 				bool valid = afterimage_data.history_valid != 0;
 				float excitation = valid ? texelFetch(history_excitation_tex, pos, 0).r : 0.0;
-				vec3 bleach = valid ? texelFetch(history_bleach_tex, pos, 0).rgb : vec3(0.0);
-				vec4 source_state = valid ? texelFetch(history_source_tex, pos, 0) : vec4(0.0);
+				float3 bleach = valid ? texelFetch(history_bleach_tex, pos, 0).rgb : float3(0.0);
+				float4 source_state = valid ? texelFetch(history_source_tex, pos, 0) : float4(0.0);
 				float cycle_rate = pow(clamp(excitation, 1e-3, 1.0), afterimage_data.falloff) / (CYCLE_SECONDS * afterimage_data.time_scale) * (1.0 - clamp(source_state.a, 0.0, 1.0));
 				excitation = max(excitation * exp(-afterimage_data.dt * cycle_rate), source_level);
 				float source_rate = pow(clamp(source_state.a, 1e-3, 1.0), afterimage_data.falloff) / afterimage_data.persistence_seconds;
-				source_state = vec4(max(source_state.rgb * exp(-afterimage_data.dt * source_rate), source), max(source_state.a * exp(-afterimage_data.dt * source_rate), source_level));
-				vec3 rate = brightest / half_bleach;
+				source_state = float4(max(source_state.rgb * exp(-afterimage_data.dt * source_rate), source), max(source_state.a * exp(-afterimage_data.dt * source_rate), source_level));
+				float3 rate = brightest / half_bleach;
 				bleach = (bleach + afterimage_data.dt * rate) / (1.0 + afterimage_data.dt * (rate + 1.0 / (RECOVERY_SECONDS * afterimage_data.time_scale)));
-				imageStore(out_excitation, pos, vec4(vec3(excitation), 1.0));
-				imageStore(out_bleach, pos, vec4(clamp(bleach, vec3(0.0), vec3(1.0)), 1.0));
+				imageStore(out_excitation, pos, float4(float3(excitation), 1.0));
+				imageStore(out_bleach, pos, float4(clamp(bleach, float3(0.0), float3(1.0)), 1.0));
 				imageStore(out_source, pos, source_state);
 			}
 		]],
@@ -370,28 +370,28 @@ afterimage.passes = {
 		Shader = [[
 																				]] .. compute_helpers.GetScreenHelpersGLSL() .. [[
 			void main() {
-				ivec2 pos = get_screen_pos();
-				ivec2 size = imageSize(out_excitation);
+				int2 pos = get_screen_pos();
+				int2 size = imageSize(out_excitation);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
 
-				vec2 uv = get_screen_uv(pos, size);
-				vec3 excitation = vec3(0.0);
-				vec3 bleach = vec3(0.0);
-				vec4 source = vec4(0.0);
+				float2 uv = get_screen_uv(pos, size);
+				float3 excitation = float3(0.0);
+				float3 bleach = float3(0.0);
+				float4 source = float4(0.0);
 
 				for (int y = -1; y <= 1; y++) {
 					for (int x = -1; x <= 1; x++) {
 						float weight = float((2 - abs(x)) * (2 - abs(y))) / 16.0;
-						vec2 at = edge_clamp_uv(uv + vec2(x, y) * ]] .. string.format("%.3f", BLUR_SPACING) .. [[ / vec2(size), size);
+						float2 at = edge_clamp_uv(uv + float2(x, y) * ]] .. string.format("%.3f", BLUR_SPACING) .. [[ / float2(size), size);
 						excitation += texture(excitation_tex, at).rgb * weight;
 						bleach += texture(bleach_tex, at).rgb * weight;
 						source += texture(source_tex, at) * weight;
 					}
 				}
 
-				imageStore(out_excitation, pos, vec4(excitation, 1.0));
-				imageStore(out_bleach, pos, vec4(bleach, 1.0));
+				imageStore(out_excitation, pos, float4(excitation, 1.0));
+				imageStore(out_bleach, pos, float4(bleach, 1.0));
 				imageStore(out_source, pos, source);
 			}
 		]],

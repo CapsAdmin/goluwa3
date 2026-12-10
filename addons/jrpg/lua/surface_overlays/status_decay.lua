@@ -12,19 +12,19 @@ return {
 		{Default = 0.7, Max = 2, Min = 0, Name = "TiltAmount"},
 	},
 	Source = [[
-vec4 big = overlay_noise(c, l.scale);
-vec4 fine = overlay_noise(c, l.scale * 3.1);
+float4 big = overlay_noise(c, l.scale);
+float4 fine = overlay_noise(c, l.scale * 3.1);
 float field = big.r * 0.6 + fine.g * 0.4;
 float reach = l.intensity * 1.1;
 float cover = smoothstep(0.0, 0.07, reach - field) * smoothstep(0.0, 1.0, grow) * outro;
 float frontier = (1.0 - smoothstep(0.0, 0.22, reach - field)) * cover;
 
-vec4 slow_a = overlay_noise_at(c, vec3(t * 0.11, t * 0.07, 0.0), l.scale * 0.8);
-vec4 slow_b = overlay_noise_at(c, vec3(-t * 0.08, 3.0, t * 0.1), l.scale * 1.7);
-vec3 wobble = vec3(slow_a.r - 0.5, slow_a.g - 0.5, slow_b.r - 0.5) * 1.6 + vec3(slow_b.g - 0.5, slow_b.b - 0.5, slow_a.b - 0.5) * 0.8;
-wobble += vec3(sin(c.P.y * 6.0 + t * 1.7), sin(c.P.z * 5.0 - t * 1.3), sin(c.P.x * 7.0 + t * 1.1)) * 0.18;
+float4 slow_a = overlay_noise_at(c, float3(t * 0.11, t * 0.07, 0.0), l.scale * 0.8);
+float4 slow_b = overlay_noise_at(c, float3(-t * 0.08, 3.0, t * 0.1), l.scale * 1.7);
+float3 wobble = float3(slow_a.r - 0.5, slow_a.g - 0.5, slow_b.r - 0.5) * 1.6 + float3(slow_b.g - 0.5, slow_b.b - 0.5, slow_a.b - 0.5) * 0.8;
+wobble += float3(sin(c.P.y * 6.0 + t * 1.7), sin(c.P.z * 5.0 - t * 1.3), sin(c.P.x * 7.0 + t * 1.1)) * 0.18;
 
-s.albedo = mix(s.albedo, mix(l.color_b.rgb, l.color_a.rgb * 0.1, fine.r), cover * 0.9);
+s.albedo = lerp(s.albedo, lerp(l.color_b.rgb, l.color_a.rgb * 0.1, fine.r), cover * 0.9);
 s.metallic *= 1.0 - cover;
 overlay_set_roughness(s, 0.22, cover);
 overlay_tilt(s, wobble * tilt_amount, cover);

@@ -181,22 +181,22 @@ end
 -- uv1 the weight map and uv2.x the world height in the units of uv0
 local function build_program(chunk_layers, slots)
 	local out = {
-		"void SP_MAIN(vec2 uv, inout SurfaceProgramResult r) {\n",
-		"\tvec2 weight_uv = sp_uv(uv, 1);\n",
+		"void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {\n",
+		"\tfloat2 weight_uv = sp_uv(uv, 1);\n",
 		"\tfloat height = sp_uv(uv, 2).x;\n",
-		"\tvec3 color = vec3(0.0);\n",
+		"\tfloat3 color = float3(0.0);\n",
 		"\tfloat roughness = 0.0;\n",
 	}
 
 	for k, layer in ipairs(chunk_layers) do
 		local a, b = (k - 1) * 2, (k - 1) * 2 + 1
 		local projected = layer.axis == 1 and
-			"vec2(uv.x, height)" or
+			"float2(uv.x, height)" or
 			layer.axis == 2 and
-			"vec2(uv.y, height)" or
+			"float2(uv.y, height)" or
 			"uv"
 		out[#out + 1] = string.format(
-			"\t{\n\t\tvec4 m = sp_param(%d);\n\t\tvec4 pan = sp_param(%d);\n\t\tvec2 p = %s;\n\t\tvec3 c = texture(TEXTURE(sp_texture(%d)), vec2(dot(m.xy, p), dot(m.zw, p)) + pan.xy).rgb * pan.z;\n",
+			"\t{\n\t\tfloat4 m = sp_param(%d);\n\t\tfloat4 pan = sp_param(%d);\n\t\tfloat2 p = %s;\n\t\tfloat3 c = texture(TEXTURE(sp_texture(%d)), float2(dot(m.xy, p), dot(m.zw, p)) + pan.xy).rgb * pan.z;\n",
 			a,
 			b,
 			projected,
@@ -207,7 +207,7 @@ local function build_program(chunk_layers, slots)
 			out[#out + 1] = "\t\tcolor = c;\n\t\troughness = pan.w;\n\t}\n"
 		else
 			out[#out + 1] = string.format(
-				"\t\tfloat w = texture(TEXTURE(sp_texture(%d)), weight_uv)[%d];\n\t\tcolor = mix(color, c, w);\n\t\troughness = mix(roughness, pan.w, w);\n\t}\n",
+				"\t\tfloat w = texture(TEXTURE(sp_texture(%d)), weight_uv)[%d];\n\t\tcolor = lerp(color, c, w);\n\t\troughness = lerp(roughness, pan.w, w);\n\t}\n",
 				slots.weights[layer.weight_texture],
 				layer.weight_channel
 			)

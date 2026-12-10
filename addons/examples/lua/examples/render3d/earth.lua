@@ -8,7 +8,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local terrain_textures = import("lua/autorun/render_3d/terrain_textures.lua")
 local SEED = tonumber(os.getenv("EARTH_SEED")) or 3
 local HEADER = noise.WORLD .. string.format(
-		"const vec2 SEED_OFFSET = vec2(%f, %f);\n",
+		"const float2 SEED_OFFSET = float2(%f, %f);\n",
 		math.sin(SEED * 12.9898) * 1000.0,
 		math.cos(SEED * 78.2330) * 1000.0
 	)
@@ -18,23 +18,23 @@ static const float COAST_SCALE = 40000.0;
 static const float LOCAL_SCALE = 1500.0;
 static const float SEA_THRESHOLD = 0.08;
 
-float earth_coast(vec2 p, float step) {
-	vec2 q = p / CONTINENT_SCALE + SEED_OFFSET;
-	vec2 warp = vec2(pn_fbm_lod(q * 1.7 + vec2(3.0, 1.0), 4, CONTINENT_SCALE / 1.7, step), pn_fbm_lod(q * 1.7 + vec2(-5.0, 7.0), 4, CONTINENT_SCALE / 1.7, step)) * 0.35;
+float earth_coast(float2 p, float step) {
+	float2 q = p / CONTINENT_SCALE + SEED_OFFSET;
+	float2 warp = float2(pn_fbm_lod(q * 1.7 + float2(3.0, 1.0), 4, CONTINENT_SCALE / 1.7, step), pn_fbm_lod(q * 1.7 + float2(-5.0, 7.0), 4, CONTINENT_SCALE / 1.7, step)) * 0.35;
 	float continent = pn_fbm_lod(q + warp, 8, CONTINENT_SCALE, step);
-	float coast = pn_fbm_lod(p / COAST_SCALE + SEED_OFFSET * 3.1 + vec2(11.0, 4.0), 6, COAST_SCALE, step);
-	float local_detail = pn_fbm_lod(p / LOCAL_SCALE + SEED_OFFSET * 7.3 + vec2(-2.0, 9.0), 5, LOCAL_SCALE, step);
+	float coast = pn_fbm_lod(p / COAST_SCALE + SEED_OFFSET * 3.1 + float2(11.0, 4.0), 6, COAST_SCALE, step);
+	float local_detail = pn_fbm_lod(p / LOCAL_SCALE + SEED_OFFSET * 7.3 + float2(-2.0, 9.0), 5, LOCAL_SCALE, step);
 	return continent + coast * 0.06 + local_detail * 0.008 - SEA_THRESHOLD;
 }
 
-float earth_mountains(vec2 p, float step) {
-	vec2 q = p / CONTINENT_SCALE + SEED_OFFSET + vec2(17.0, -3.0);
+float earth_mountains(float2 p, float step) {
+	float2 q = p / CONTINENT_SCALE + SEED_OFFSET + float2(17.0, -3.0);
 	float belt = smoothstep(0.05, 0.3, pn_fbm_lod(q * 2.3, 4, CONTINENT_SCALE / 2.3, step));
-	float ridges = pn_ridged_lod(p / 260000.0 + SEED_OFFSET + vec2(5.0, 2.0), 9, 1.0, 2.0, 260000.0, step);
+	float ridges = pn_ridged_lod(p / 260000.0 + SEED_OFFSET + float2(5.0, 2.0), 9, 1.0, 2.0, 260000.0, step);
 	return belt * ridges * ridges;
 }
 
-float terrain_height(vec2 p) {
+float terrain_height(float2 p) {
 	float step = terrain_bake_step();
 	float s = earth_coast(p, step);
 
@@ -45,37 +45,37 @@ float terrain_height(vec2 p) {
 	}
 
 	float inland = smoothstep(0.0, 0.25, s);
-	float hills = pn_fbm_lod(p / 90000.0 + SEED_OFFSET + vec2(-8.0, 2.0), 7, 90000.0, step) * 0.5 + 0.5;
+	float hills = pn_fbm_lod(p / 90000.0 + SEED_OFFSET + float2(-8.0, 2.0), 7, 90000.0, step) * 0.5 + 0.5;
 	return 20.0 * smoothstep(0.0, 0.002, s) + 1800.0 * s * (1.0 - inland) + inland * (450.0 + 500.0 * hills) * smoothstep(0.0, 0.08, s) + 5200.0 * earth_mountains(p, step) * smoothstep(0.02, 0.12, s);
 }
 ]=]
 local SPLAT_GLSL = [=[
-float earth_dryness(vec2 p) {
-	return smoothstep(-0.1, 0.35, pn_fbm(p / 700000.0 + SEED_OFFSET + vec2(2.0, -6.0), 5));
+float earth_dryness(float2 p) {
+	return smoothstep(-0.1, 0.35, pn_fbm(p / 700000.0 + SEED_OFFSET + float2(2.0, -6.0), 5));
 }
 
-vec4 terrain_splat(vec2 p, float h, vec3 n) {
+float4 terrain_splat(float2 p, float h, float3 n) {
 	float slope = 1.0 - n.y;
 	float detail = pn_fbm(p / 300.0, 3) * 0.5;
 	float beach = 1.0 - smoothstep(1.0, 3.0, h + detail * 1.5);
 	float desert = smoothstep(0.55, 0.8, earth_dryness(p) + detail * 0.1) * (1.0 - smoothstep(900.0, 1600.0, h));
 	float rock = max(smoothstep(0.25, 0.45, slope + detail * 0.1), smoothstep(2200.0, 3000.0, h + detail * 300.0));
 	float snow = smoothstep(3400.0, 3900.0, h + detail * 400.0) * (1.0 - smoothstep(0.5, 0.7, slope));
-	vec4 w;
+	float4 w;
 	w.w = snow;
 	w.z = rock * (1.0 - snow);
 	w.y = max(beach, desert) * (1.0 - w.z - w.w);
 	w.x = max(1.0 - w.y - w.z - w.w, 0.0);
-	return w / max(dot(w, vec4(1.0)), 0.0001);
+	return w / max(dot(w, float4(1.0)), 0.0001);
 }
 ]=]
 local COLOR_GLSL = [=[
-vec3 terrain_color(vec2 p, float h, vec3 n) {
+float3 terrain_color(float2 p, float h, float3 n) {
 	float dry = earth_dryness(p);
 	float patches = pn_fbm(p / 25000.0 + SEED_OFFSET, 4) * 0.5 + 0.5;
-	vec3 forest = vec3(0.55, 0.75, 0.5);
-	vec3 savanna = vec3(1.15, 1.0, 0.62);
-	vec3 tint = mix(forest, savanna, smoothstep(0.2, 0.7, dry + (patches - 0.5) * 0.3));
+	float3 forest = float3(0.55, 0.75, 0.5);
+	float3 savanna = float3(1.15, 1.0, 0.62);
+	float3 tint = lerp(forest, savanna, smoothstep(0.2, 0.7, dry + (patches - 0.5) * 0.3));
 	return clamp(tint * (0.85 + patches * 0.25), 0.0, 1.5);
 }
 ]=]

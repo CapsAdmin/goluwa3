@@ -53,13 +53,13 @@ function HeightmapSource.New(data)
 	local outside_glsl
 
 	if outside == "zero" then
-		outside_glsl = "if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;"
+		outside_glsl = "if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) return 0.0;"
 	elseif outside == "clamp" then
-		outside_glsl = "uv = clamp(uv, vec2(0.0), vec2(1.0));"
+		outside_glsl = "uv = clamp(uv, float2(0.0), float2(1.0));"
 	else
 		assert(type(outside) == "number", "outside is zero, clamp or a height")
 		outside_glsl = string.format(
-			"if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return %.6f;",
+			"if (any((uv < float2(0.0))) || any((uv > float2(1.0)))) return %.6f;",
 			outside
 		)
 	end
@@ -87,20 +87,20 @@ function HeightmapSource.New(data)
 		HeightGLSL = string.format(
 			[[
 
-			vec2 map_uv(vec2 world) {
-				vec2 p = world - vec2(%.9f, %.9f);
-				return vec2(%.9f * p.x + %.9f * p.y, %.9f * p.x + %.9f * p.y) / %.6f;
+			float2 map_uv(float2 world) {
+				float2 p = world - float2(%.9f, %.9f);
+				return float2(%.9f * p.x + %.9f * p.y, %.9f * p.x + %.9f * p.y) / %.6f;
 			}
 
-			vec2 map_uv_clamped(vec2 world) {
-				return clamp(map_uv(world), vec2(0.0), vec2(1.0));
+			float2 map_uv_clamped(float2 world) {
+				return clamp(map_uv(world), float2(0.0), float2(1.0));
 			}
 
-			float terrain_height(vec2 world) {
-				vec2 uv = map_uv(world);
+			float terrain_height(float2 world) {
+				float2 uv = map_uv(world);
 				%s
 
-				return %.6f + texture(TEXTURE(terrain_bake.texture0), uv + vec2(%.9f, %.9f)).r * %.6f;
+				return %.6f + texture(TEXTURE(terrain_bake.texture0), uv + float2(%.9f, %.9f)).r * %.6f;
 			}
 		]],
 			data.origin[1],
@@ -145,16 +145,16 @@ function HeightmapSource.New(data)
 				return -1;
 			}
 
-			vec4 map_slot_weights(vec2 world, int first_slot) {
-				ivec2 size = textureSize(TEXTURE(terrain_bake.texture2), 0);
-				vec2 p = map_uv_clamped(world) * vec2(size);
-				ivec2 base = ivec2(floor(p));
-				vec2 f = p - vec2(base);
+			float4 map_slot_weights(float2 world, int first_slot) {
+				int2 size = textureSize(TEXTURE(terrain_bake.texture2), 0);
+				float2 p = map_uv_clamped(world) * float2(size);
+				int2 base = int2(floor(p));
+				float2 f = p - float2(base);
 				float weights[8] = float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
 				for (int i = 0; i < 4; i++) {
-					ivec2 offset = ivec2(i & 1, i >> 1);
-					ivec2 cell = clamp(base + offset, ivec2(0), size - 1);
+					int2 offset = int2(i & 1, i >> 1);
+					int2 cell = clamp(base + offset, int2(0), size - 1);
 					int id = int(texelFetch(TEXTURE(terrain_bake.texture2), cell, 0).r * 255.0 + 0.5);
 					weights[map_slot(id)] += (offset.x == 1 ? f.x : 1.0 - f.x) * (offset.y == 1 ? f.y : 1.0 - f.y);
 				}
@@ -188,10 +188,10 @@ function HeightmapSource.New(data)
 				""
 			) .. [[
 
-				return vec4(weights[first_slot], weights[first_slot + 1], weights[first_slot + 2], weights[first_slot + 3]);
+				return float4(weights[first_slot], weights[first_slot + 1], weights[first_slot + 2], weights[first_slot + 3]);
 			}
 
-			vec4 terrain_splat(vec2 world, float h, vec3 n) {
+			float4 terrain_splat(float2 world, float h, float3 n) {
 				return map_slot_weights(world, 0);
 			}
 		]] or
@@ -199,13 +199,13 @@ function HeightmapSource.New(data)
 		Splat2GLSL = has_layers and
 			[[
 
-			vec4 terrain_splat2(vec2 world, float h, vec3 n) {
+			float4 terrain_splat2(float2 world, float h, float3 n) {
 				return map_slot_weights(world, 4);
 			}
 		]] or
 			nil,
 		ColorGLSL = [[
-			vec3 terrain_color(vec2 world, float h, vec3 n) {
+			float3 terrain_color(float2 world, float h, float3 n) {
 				return texture(TEXTURE(terrain_bake.texture1), map_uv_clamped(world)).rgb;
 			}
 		]],

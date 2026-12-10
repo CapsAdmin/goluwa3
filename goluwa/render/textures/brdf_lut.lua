@@ -27,12 +27,12 @@ tex:Shade([[
 		return float(bits) * 2.3283064365386963e-10;
 	}
 
-	vec3 importanceSampleGGX(vec2 Xi, float roughness) {
+	float3 importanceSampleGGX(float2 Xi, float roughness) {
 		float a     = roughness * roughness;
 		float phi   = 2.0 * PI * Xi.x;
 		float cosT  = sqrt((1.0 - Xi.y) / (1.0 + (a * a - 1.0) * Xi.y));
 		float sinT  = sqrt(1.0 - cosT * cosT);
-		return vec3(cos(phi) * sinT, sin(phi) * sinT, cosT);
+		return float3(cos(phi) * sinT, sin(phi) * sinT, cosT);
 	}
 
 	float V_SmithGGXCorrelated(float alpha, float NdotV, float NdotL) {
@@ -42,15 +42,15 @@ tex:Shade([[
 		return 0.5 / (lambdaV + lambdaL);
 	}
 
-	vec2 integrate_dfg(float NdotV, float roughness, float alpha, uint sample_count) {
-		vec3 V = vec3(sqrt(1.0 - NdotV * NdotV), 0.0, NdotV);
+	float2 integrate_dfg(float NdotV, float roughness, float alpha, uint sample_count) {
+		float3 V = float3(sqrt(1.0 - NdotV * NdotV), 0.0, NdotV);
 		float DFG1 = 0.0;
 		float DFG2 = 0.0;
 
 		for (uint i = 0u; i < sample_count; i++) {
-			vec2 Xi = vec2(float(i) / float(sample_count), radicalInverse(i));
-			vec3 H  = importanceSampleGGX(Xi, roughness);
-			vec3 L  = normalize(2.0 * dot(V, H) * H - V);
+			float2 Xi = float2(float(i) / float(sample_count), radicalInverse(i));
+			float3 H  = importanceSampleGGX(Xi, roughness);
+			float3 L  = normalize(2.0 * dot(V, H) * H - V);
 
 			float NdotL = L.z;
 			float NdotH = H.z;
@@ -66,20 +66,20 @@ tex:Shade([[
 			}
 		}
 
-		return vec2(DFG1, DFG2) / float(sample_count);
+		return float2(DFG1, DFG2) / float(sample_count);
 	}
 
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
+	float4 shade(float2 uv, float3 _cube_dir) {
 		float roughness = uv.y;
 		float alpha = max(roughness * roughness, EPSILON);
-		vec2 dfg = integrate_dfg(max(uv.x, EPSILON), roughness, alpha, NUM_SAMPLES);
-		vec2 cosine_average = vec2(0.0);
+		float2 dfg = integrate_dfg(max(uv.x, EPSILON), roughness, alpha, NUM_SAMPLES);
+		float2 cosine_average = float2(0.0);
 
 		for (uint i = 0u; i < AVERAGE_STRATA; i++) {
 			cosine_average += integrate_dfg(max(sqrt((float(i) + 0.5) / float(AVERAGE_STRATA)), EPSILON), roughness, alpha, AVERAGE_SAMPLES);
 		}
 
-		return vec4(dfg, cosine_average / float(AVERAGE_STRATA));
+		return float4(dfg, cosine_average / float(AVERAGE_STRATA));
 	}
 ]])
 return tex

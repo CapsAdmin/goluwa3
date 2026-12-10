@@ -27,8 +27,8 @@ local source_pass = {
 	Shader = compute_helpers.GetColorHelpersGLSL() .. scopes.GetGLSL("compute", 1) .. string.format(
 			[[
 		void main() {
-			ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
-			scope_waveform(pos.x < %d ? vec3(%s, %s, %s) : vec3(%s, %s, %s), pos, ivec2(%d));
+			int2 pos = int2(gl_GlobalInvocationID.xy);
+			scope_waveform(pos.x < %d ? float3(%s, %s, %s) : float3(%s, %s, %s), pos, int2(%d));
 		}
 	]],
 			SIZE / 2,

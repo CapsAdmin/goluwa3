@@ -97,8 +97,8 @@ instances.INSTANCE_DATA_GLSL = [[
 		uint material_row;
 		uint flags;
 		uint mask_lod;
-		vec4 bounds;
-		vec2 lod;
+		float4 bounds;
+		float2 lod;
 		float dynamic;
 		float overlay;
 		float weathering;
@@ -106,12 +106,12 @@ instances.INSTANCE_DATA_GLSL = [[
 ]]
 instances.RASTER_DATA_GLSL = [[
 	struct raster_data {
-		vec3 box_min;
-		vec3 box_max;
+		float3 box_min;
+		float3 box_max;
 		float cull_distance;
 		uint flags;
 		float prev[12];
-		vec3 local_size;
+		float3 local_size;
 		float thickness;
 	};
 ]]
@@ -659,8 +659,8 @@ do
 						bool shown;
 
 						if (produced) {
-							shown = update_data.frame == int(floatBitsToUint(inst.lod.x));
-							bend_distance = distance(update_data.camera.xyz, vec3(tlas[id].m[3], tlas[id].m[7], tlas[id].m[11]));
+							shown = update_data.frame == int(asuint(inst.lod.x));
+							bend_distance = distance(update_data.camera.xyz, float3(tlas[id].m[3], tlas[id].m[7], tlas[id].m[11]));
 						} else {
 							float distance_to = distance(update_data.camera.xyz, inst.bounds.xyz);
 							float ratio = distance_to / (max(inst.bounds.w, 0.001) * update_data.lod_scale);

@@ -30,8 +30,8 @@ T.Test3D("Graphics render multiple outputs", function()
 				code = [[
 					import glsl;
 					void main() {
-						vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-						gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+						float2 uv = float2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
+						gl_Position = float4(uv * 2.0 - 1.0, 0.0, 1.0);
 					}
 				]],
 			},
@@ -39,13 +39,13 @@ T.Test3D("Graphics render multiple outputs", function()
 				type = "fragment",
 				code = [[
 					import glsl;
-					layout(location = 0) out vec4 out1;
-					layout(location = 1) out vec4 out2;
-					layout(location = 2) out vec4 out3;
+					layout(location = 0) out float4 out1;
+					layout(location = 1) out float4 out2;
+					layout(location = 2) out float4 out3;
 					void main() {
-						out1 = vec4(1.0, 0.0, 0.0, 1.0);
-						out2 = vec4(0.0, 1.0, 0.0, 1.0);
-						out3 = vec4(0.0, 0.0, 1.0, 1.0);
+						out1 = float4(1.0, 0.0, 0.0, 1.0);
+						out2 = float4(0.0, 1.0, 0.0, 1.0);
+						out3 = float4(0.0, 0.0, 1.0, 1.0);
 					}
 				]],
 			},

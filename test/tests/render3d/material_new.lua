@@ -20,7 +20,7 @@ T.Test3D("Material.New sets multipliers from colors and numbers, without texture
 end)
 
 T.Test3D("Material.New makes textures from glsl and keeps textures it is given", function()
-	local material = Material.New{Albedo = "return vec4(1.0, 0.0, 0.0, 1.0);"}
+	local material = Material.New{Albedo = "return float4(1.0, 0.0, 0.0, 1.0);"}
 	T(material:GetAlbedoTexture())["~="](nil)
 	local texture = material:GetAlbedoTexture()
 	T(Material.New{Roughness = texture}:GetRoughnessTexture())["=="](texture)
@@ -66,7 +66,7 @@ T.Test3D("Material:Copy keeps every property and shares nothing mutable with the
 	local source = Material.New{
 		ColorMultiplier = Color(1, 0, 0, 1),
 		Roughness = 0.3,
-		Albedo = "return vec4(1.0, 0.0, 0.0, 1.0);",
+		Albedo = "return float4(1.0, 0.0, 0.0, 1.0);",
 	}
 	source:SetAlphaTest(true)
 	source:SetDoubleSided(true)

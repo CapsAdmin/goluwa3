@@ -26,8 +26,8 @@ return {
 		},
 	},
 	getters = [[
-		float skin_likeness(vec3 albedo) {
-			vec3 c = pow(max(albedo, vec3(0.0)), vec3(1.0 / 2.2));
+		float skin_likeness(float3 albedo) {
+			float3 c = pow(max(albedo, float3(0.0)), float3(1.0 / 2.2));
 			float high = max(c.r, max(c.g, c.b));
 			float chroma = high - min(c.r, min(c.g, c.b));
 
@@ -40,12 +40,12 @@ return {
 			return hue_weight * saturation_weight * smoothstep(0.5, 0.66, high);
 		}
 
-		float get_subsurface(vec3 albedo) {
+		float get_subsurface(float3 albedo) {
 			float amount = factor_model.Subsurface;
 
 			if (amount <= 0.0) return 0.0;
 
-			return amount * mix(1.0, skin_likeness(albedo), factor_model.SubsurfaceSkinTone);
+			return amount * lerp(1.0, skin_likeness(albedo), factor_model.SubsurfaceSkinTone);
 		}
 
 	]],

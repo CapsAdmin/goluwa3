@@ -220,39 +220,39 @@ local COMMON_GLSL = glsl_common.GetNoiseGLSL() .. [[
 
 	struct ScatterSurface {
 		mat4 world;
-		uvec4 addresses;
-		uvec4 extras;
-		uvec4 info;
-		vec4 layers;
-		vec4 slope_min;
-		vec4 slope_max;
-		vec4 slope_blend;
-		vec4 cover_slope;
-		vec4 cover_start;
-		vec4 cover_range;
-		vec4 cover_power;
-		vec4 cover_blend;
-		ivec4 blend;
-		ivec4 set;
-		vec4 params;
-		vec4 weathering;
-		ivec4 cavity;
+		uint4 addresses;
+		uint4 extras;
+		uint4 info;
+		float4 layers;
+		float4 slope_min;
+		float4 slope_max;
+		float4 slope_blend;
+		float4 cover_slope;
+		float4 cover_start;
+		float4 cover_range;
+		float4 cover_power;
+		float4 cover_blend;
+		int4 blend;
+		int4 set;
+		float4 params;
+		float4 weathering;
+		int4 cavity;
 	};
 
 	struct ScatterPrototype {
-		vec4 placement;
-		vec4 cluster;
-		vec4 slope;
-		vec4 altitude;
-		vec4 scale;
-		vec4 sink;
-		vec4 layers;
-		vec4 bounds;
-		uvec4 info;
-		uvec4 info2;
-		vec4 limits;
-		vec4 weathering;
-		vec4 weathering2;
+		float4 placement;
+		float4 cluster;
+		float4 slope;
+		float4 altitude;
+		float4 scale;
+		float4 sink;
+		float4 layers;
+		float4 bounds;
+		uint4 info;
+		uint4 info2;
+		float4 limits;
+		float4 weathering;
+		float4 weathering2;
 	};
 
 	uint scatter_pcg(uint v) {
@@ -261,14 +261,14 @@ local COMMON_GLSL = glsl_common.GetNoiseGLSL() .. [[
 		return (word >> 22u) ^ word;
 	}
 
-	uint scatter_hash2(ivec2 c) {
+	uint scatter_hash2(int2 c) {
 		return scatter_pcg(uint(c.x) ^ scatter_pcg(uint(c.y) + 0x9e3779b9u));
 	}
 
-	float scatter_fbm(vec2 p) {
+	float scatter_fbm(float2 p) {
 		return value_noise2(p) * 0.55 +
-			value_noise2(p * 2.13 + vec2(17.1, -3.7)) * 0.3 +
-			value_noise2(p * 4.37 + vec2(-9.3, 21.4)) * 0.15;
+			value_noise2(p * 2.13 + float2(17.1, -3.7)) * 0.3 +
+			value_noise2(p * 4.37 + float2(-9.3, 21.4)) * 0.15;
 	}
 
 	float scatter_range(float x, float lo, float hi, float fade) {
@@ -281,9 +281,9 @@ local COMMON_GLSL = glsl_common.GetNoiseGLSL() .. [[
 		return cell_size > 2.0 ? 0 : (cell_size > 0.7 ? 2 : SCATTER_MAX_LEVEL);
 	}
 
-	vec2 scatter_cell_point(ivec2 cell, uint proto_index, float cell_size, int max_level, out float priority, out uint h) {
-		int lx = cell.x == 0 ? max_level : findLSB(cell.x);
-		int lz = cell.y == 0 ? max_level : findLSB(cell.y);
+	float2 scatter_cell_point(int2 cell, uint proto_index, float cell_size, int max_level, out float priority, out uint h) {
+		int lx = cell.x == 0 ? max_level : firstbitlow(cell.x);
+		int lz = cell.y == 0 ? max_level : firstbitlow(cell.y);
 		int cell_level = min(min(lx, lz), max_level);
 		h = scatter_hash2(cell) ^ scatter_pcg(proto_index + 0x51ed270bu);
 		float level_scale = exp2(-2.0 * float(cell_level + 1));
@@ -291,8 +291,8 @@ local COMMON_GLSL = glsl_common.GetNoiseGLSL() .. [[
 			pcg_unorm(h) * level_scale * 4.0 :
 			level_scale * (1.0 + 3.0 * pcg_unorm(h));
 		h = scatter_pcg(h);
-		vec2 jitter = vec2(pcg_unorm(h), pcg_unorm(scatter_pcg(h ^ 0x68bc21ebu)));
-		return (vec2(cell) + jitter * float(1 << cell_level)) * cell_size;
+		float2 jitter = float2(pcg_unorm(h), pcg_unorm(scatter_pcg(h ^ 0x68bc21ebu)));
+		return (float2(cell) + jitter * float(1 << cell_level)) * cell_size;
 	}
 
 	float scatter_keep(ScatterPrototype proto, float d) {
@@ -310,16 +310,16 @@ local CONFORM_GLSL = RAY_QUERY and
 
 		float size = length(world[0].xyz);
 		float size_y = length(world[1].xyz);
-		vec3 x_axis = world[0].xyz / size;
-		vec3 up = world[1].xyz / size_y;
-		vec3 z_axis = world[2].xyz / size;
+		float3 x_axis = world[0].xyz / size;
+		float3 up = world[1].xyz / size_y;
+		float3 z_axis = world[2].xyz / size;
 		float reach = proto.limits.z * size;
 		float window = reach * 1.5;
-		vec3 sample_directions[4] = vec3[4](x_axis, -x_axis, z_axis, -z_axis);
+		float3 sample_directions[4] = float3[4](x_axis, -x_axis, z_axis, -z_axis);
 		float heights[4];
 
 		for (int i = 0; i < 4; i++) {
-			vec3 edge = world[3].xyz + sample_directions[i] * reach;
+			float3 edge = world[3].xyz + sample_directions[i] * reach;
 			rayQueryEXT ground;
 			rayQueryInitializeEXT(ground, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, edge + up * window, 0.0, -up, window * 2.0);
 
@@ -334,8 +334,8 @@ local CONFORM_GLSL = RAY_QUERY and
 			if (abs(heights[i]) > 0.6 * proto.limits.z * size_y) return world;
 		}
 
-		vec3 conformed_up = normalize(up - x_axis * ((heights[0] - heights[1]) / (2.0 * reach)) - z_axis * ((heights[2] - heights[3]) / (2.0 * reach)));
-		vec3 conformed_x = normalize(x_axis - conformed_up * dot(x_axis, conformed_up));
+		float3 conformed_up = normalize(up - x_axis * ((heights[0] - heights[1]) / (2.0 * reach)) - z_axis * ((heights[2] - heights[3]) / (2.0 * reach)));
+		float3 conformed_x = normalize(x_axis - conformed_up * dot(x_axis, conformed_up));
 		world[0].xyz = conformed_x * size;
 		world[1].xyz = conformed_up * size_y;
 		world[2].xyz = cross(conformed_x, conformed_up) * size;
@@ -350,7 +350,7 @@ local CONFORM_GLSL = RAY_QUERY and
 -- ground around is higher: the foot of a step or wall, a sunken joint, a gap), a crevice of the texture's relief or
 -- anywhere, gated by how much sky it sees; 1 for other prototypes
 local WEATHERING_GLSL = [[
-	float scatter_weathering(ScatterSurface s, ScatterPrototype proto, vec3 root, vec3 normal, vec2 uv) {
+	float scatter_weathering(ScatterSurface s, ScatterPrototype proto, float3 root, float3 normal, float2 uv) {
 		if (proto.weathering.x < 0.0) return 1.0;
 
 		float age = smoothstep(proto.weathering2.y, min(proto.weathering2.y + 0.3, 1.0), s.weathering.x) * s.weathering.x;
@@ -368,7 +368,7 @@ local WEATHERING_GLSL = [[
 		RAY_QUERY and
 		[[
 
-		vec3 b1, b2;
+		float3 b1, b2;
 		scatter_basis(normal, b1, b2);
 
 		if (proto.weathering.x > 0.0) {
@@ -378,7 +378,7 @@ local WEATHERING_GLSL = [[
 
 			for (int i = 0; i < 6; i++) {
 				float angle = float(i) * 1.0471976;
-				vec3 dir = b1 * cos(angle) + b2 * sin(angle);
+				float3 dir = b1 * cos(angle) + b2 * sin(angle);
 				rayQueryEXT side;
 				rayQueryInitializeEXT(side, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, root + normal * max(proto.weathering2.w, 0.04), 0.0, dir, REACH);
 
@@ -405,7 +405,7 @@ local WEATHERING_GLSL = [[
 
 			for (int i = 0; i < 8; i++) {
 				float angle = float(i) * 0.7853982;
-				vec3 from = root + (b1 * cos(angle) + b2 * sin(angle)) * RING + normal * ABOVE;
+				float3 from = root + (b1 * cos(angle) + b2 * sin(angle)) * RING + normal * ABOVE;
 				rayQueryEXT down;
 				rayQueryInitializeEXT(down, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, from, 0.0, -normal, ABOVE * 2.0);
 
@@ -432,7 +432,7 @@ local WEATHERING_GLSL = [[
 
 			for (int i = 0; i < 5; i++) {
 				float angle = float(i) * 1.2566371;
-				vec3 dir = i == 0 ? vec3(0.0, 1.0, 0.0) : normalize(vec3(cos(angle), 1.4, sin(angle)));
+				float3 dir = i == 0 ? float3(0.0, 1.0, 0.0) : normalize(float3(cos(angle), 1.4, sin(angle)));
 				rayQueryEXT sky;
 				rayQueryInitializeEXT(sky, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, root + normal * 0.05, 0.0, dir, 40.0);
 
@@ -441,13 +441,13 @@ local WEATHERING_GLSL = [[
 				open += rayQueryGetIntersectionTypeEXT(sky, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 0.2 : 0.0;
 			}
 
-			place *= mix(1.0, smoothstep(0.15, 0.7, open), proto.weathering2.z);
+			place *= lerp(1.0, smoothstep(0.15, 0.7, open), proto.weathering2.z);
 		}
 ]] or
 		""
 	) .. [[
 
-		return age * clamp(place, 0.0, 1.0) * mix(1.0, min(s.weathering.y * 1.5, 1.0), proto.weathering.w);
+		return age * clamp(place, 0.0, 1.0) * lerp(1.0, min(s.weathering.y * 1.5, 1.0), proto.weathering.w);
 	}
 ]]
 local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
@@ -461,7 +461,7 @@ local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
 		uint i[];
 	}; typealias ScatterIndexData = Ptr<ScatterIndexData_t>;
 
-	[vk::binding(]] .. BINDING_JOBS .. [[, 0)] RWStructuredBuffer<uvec4, Std430DataLayout> scatter_jobs;
+	[vk::binding(]] .. BINDING_JOBS .. [[, 0)] RWStructuredBuffer<uint4, Std430DataLayout> scatter_jobs;
 
 	struct ScatterArgs {
 		uint m_scatter_dispatch[3];
@@ -486,16 +486,16 @@ local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
 	}
 
 	struct ScatterTriangle {
-		vec3 p0;
-		vec3 p1;
-		vec3 p2;
-		vec3 n0;
-		vec3 n1;
-		vec3 n2;
-		vec2 uv0;
-		vec2 uv1;
-		vec2 uv2;
-		vec3 blend;
+		float3 p0;
+		float3 p1;
+		float3 p2;
+		float3 n0;
+		float3 n1;
+		float3 n2;
+		float2 uv0;
+		float2 uv1;
+		float2 uv2;
+		float3 blend;
 	};
 
 	]] .. vertex_layout.BuildGlslAccessors("scatter_vertex", "ScatterVertexData") .. [[
@@ -506,9 +506,9 @@ local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
 		uint b = scatter_index(s, tri * 3u + 1u);
 		uint c = scatter_index(s, tri * 3u + 2u);
 		ScatterTriangle t;
-		t.p0 = (s.world * vec4(scatter_vertex_position(data, a), 1.0)).xyz;
-		t.p1 = (s.world * vec4(scatter_vertex_position(data, b), 1.0)).xyz;
-		t.p2 = (s.world * vec4(scatter_vertex_position(data, c), 1.0)).xyz;
+		t.p0 = (s.world * float4(scatter_vertex_position(data, a), 1.0)).xyz;
+		t.p1 = (s.world * float4(scatter_vertex_position(data, b), 1.0)).xyz;
+		t.p2 = (s.world * float4(scatter_vertex_position(data, c), 1.0)).xyz;
 		t.n0 = normalize(mat3(s.world) * scatter_vertex_normal(data, a));
 		t.n1 = normalize(mat3(s.world) * scatter_vertex_normal(data, b));
 		t.n2 = normalize(mat3(s.world) * scatter_vertex_normal(data, c));
@@ -516,35 +516,35 @@ local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
 		t.uv1 = scatter_vertex_uv(data, b);
 		t.uv2 = scatter_vertex_uv(data, c);
 		ScatterVertexData extras = ScatterVertexData(packUint2x32(s.extras.xy));
-		t.blend = vec3(scatter_vertex_texture_blend(extras, a), scatter_vertex_texture_blend(extras, b), scatter_vertex_texture_blend(extras, c));
+		t.blend = float3(scatter_vertex_texture_blend(extras, a), scatter_vertex_texture_blend(extras, b), scatter_vertex_texture_blend(extras, c));
 		return t;
 	}
 
 	]] .. terrain_layer_rules .. [[
 
-	vec4 scatter_layer_weights(ScatterSurface s, int mask_texture, vec2 uv, vec3 normal, float height) {
-		vec4 weights = max(textureLod(TEXTURE(mask_texture), uv, 0.0), vec4(0.0));
+	float4 scatter_layer_weights(ScatterSurface s, int mask_texture, float2 uv, float3 normal, float height) {
+		float4 weights = max(textureLod(TEXTURE(mask_texture), uv, 0.0), float4(0.0));
 		float steepness = 1.0 - (normal.y * 0.5 + 0.5);
 		return apply_terrain_layer_rules(weights, steepness, height, s.slope_min, s.slope_max, s.slope_blend, s.cover_slope, s.cover_start, s.cover_range, s.cover_power, s.cover_blend);
 	}
 
-	float scatter_blend_amount(ScatterSurface s, vec2 uv, float blend) {
+	float scatter_blend_amount(ScatterSurface s, float2 uv, float blend) {
 		if (s.blend.x == 0) return 1.0;
 
 		if (s.blend.y >= 0) {
-			vec2 modulate = textureLod(TEXTURE(s.blend.y), uv, 0.0).rg;
+			float2 modulate = textureLod(TEXTURE(s.blend.y), uv, 0.0).rg;
 			blend = smoothstep(clamp(modulate.g - modulate.r, 0.0, 1.0), clamp(modulate.g + modulate.r, 0.0, 1.0), blend);
 		}
 
 		return 1.0 - smoothstep(0.1, 0.6, blend);
 	}
 
-	void scatter_basis(vec3 n, out vec3 b1, out vec3 b2) {
+	void scatter_basis(float3 n, out float3 b1, out float3 b2) {
 		float sign_z = n.z >= 0.0 ? 1.0 : -1.0;
 		float a = -1.0 / (sign_z + n.z);
 		float b = n.x * n.y * a;
-		b1 = vec3(1.0 + sign_z * n.x * n.x * a, sign_z * b, -sign_z * n.x);
-		b2 = vec3(b, sign_z + n.y * n.y * a, -n.y);
+		b1 = float3(1.0 + sign_z * n.x * n.x * a, sign_z * b, -sign_z * n.x);
+		b2 = float3(b, sign_z + n.y * n.y * a, -n.y);
 	}
 ]]
 local bake_block = {
@@ -659,12 +659,12 @@ function create_compute_passes()
 					bool masked = compute.mask_texture >= 0;
 
 					if (masked) {
-						vec3 face = cross(t.p1 - t.p0, t.p2 - t.p0);
+						float3 face = cross(t.p1 - t.p0, t.p2 - t.p0);
 
 						if (abs(face.y) <= 0.02 * length(face)) return;
 					}
 
-					vec4 weights[7];
+					float4 weights[7];
 
 					if (masked) {
 						weights[0] = scatter_layer_weights(s, compute.mask_texture, t.uv0, t.n0, t.p0.y);
@@ -678,8 +678,8 @@ function create_compute_passes()
 
 					float flattest = acos(clamp(max(max(t.n0.y, t.n1.y), t.n2.y), -1.0, 1.0));
 					float steepest = acos(clamp(min(min(t.n0.y, t.n1.y), t.n2.y), -1.0, 1.0));
-					vec3 bmin = min(min(t.p0, t.p1), t.p2);
-					vec3 bmax = max(max(t.p0, t.p1), t.p2);
+					float3 bmin = min(min(t.p0, t.p1), t.p2);
+					float3 bmax = max(max(t.p0, t.p1), t.p2);
 
 					for (int p = 0; p < s.set.y; p++) {
 						uint proto_index = uint(s.set.x + p);
@@ -692,7 +692,7 @@ function create_compute_passes()
 						if (bmax.y < proto.altitude.x - proto.altitude.z || bmin.y > proto.altitude.y + proto.altitude.z) continue;
 
 						if (masked) {
-							vec4 amounts = s.layers * proto.layers;
+							float4 amounts = s.layers * proto.layers;
 							float amount = 0.0;
 
 							for (int i = 0; i < 7; i++) {
@@ -710,15 +710,15 @@ function create_compute_passes()
 
 						if (keep <= 0.0 || (proto.weathering.x >= 0.0 && s.weathering.x <= 0.0)) continue;
 
-						vec2 lo = max(bmin.xz - reach, compute.unit_min);
-						vec2 hi = min(bmax.xz, compute.unit_max);
+						float2 lo = max(bmin.xz - reach, compute.unit_min);
+						float2 hi = min(bmax.xz, compute.unit_max);
 
-						if (any(greaterThan(lo, hi))) continue;
+						if (any((lo > hi))) continue;
 
 						if (max_level == 0) {
-							vec2 a = t.p0.xz;
-							vec2 e0 = t.p1.xz - a;
-							vec2 e1 = t.p2.xz - a;
+							float2 a = t.p0.xz;
+							float2 e0 = t.p1.xz - a;
+							float2 e1 = t.p2.xz - a;
 							float det = e0.x * e1.y - e1.x * e0.y;
 
 							if (abs(det) < 1e-10) continue;
@@ -728,15 +728,15 @@ function create_compute_passes()
 							if (gl_LocalInvocationID.x == 0u) scatter_hit = 0u;
 
 							barrier();
-							ivec2 c0 = ivec2(floor(max(bmin.xz, compute.unit_min) / cell));
-							ivec2 c1 = ivec2(floor(min(bmax.xz, compute.unit_max) / cell));
+							int2 c0 = int2(floor(max(bmin.xz, compute.unit_min) / cell));
+							int2 c1 = int2(floor(min(bmax.xz, compute.unit_max) / cell));
 							int cell_width = c1.x - c0.x + 1;
 							int cell_count = (c1.y - c0.y + 1) * cell_width;
 
 							for (int n = int(gl_LocalInvocationID.x); n < cell_count; n += int(gl_WorkGroupSize.x)) {
 								float candidate_priority;
 								uint candidate_hash;
-								vec2 q = scatter_cell_point(c0 + ivec2(n % cell_width, n / cell_width), proto_index, cell, 0, candidate_priority, candidate_hash) - a;
+								float2 q = scatter_cell_point(c0 + int2(n % cell_width, n / cell_width), proto_index, cell, 0, candidate_priority, candidate_hash) - a;
 								float w1 = (q.x * e1.y - e1.x * q.y) / det;
 								float w2 = (e0.x * q.y - q.x * e0.y) / det;
 
@@ -748,8 +748,8 @@ function create_compute_passes()
 							if (scatter_hit == 0u) continue;
 						}
 
-						ivec2 t0 = ivec2(floor(lo / tile_size));
-						ivec2 t1 = ivec2(floor(hi / tile_size));
+						int2 t0 = int2(floor(lo / tile_size));
+						int2 t1 = int2(floor(hi / tile_size));
 						int level = min(int(floor(0.5 * log2(1.0 / keep))), max_level);
 						int width = t1.x - t0.x + 1;
 						int count = (t1.y - t0.y + 1) * width;
@@ -761,7 +761,7 @@ function create_compute_passes()
 
 							if (slot >= SCATTER_MAX_JOBS) break;
 
-							scatter_jobs[slot] = uvec4(surface_index | (proto_index << 12) | (uint(level) << 24), tri, uint(x), uint(z));
+							scatter_jobs[slot] = uint4(surface_index | (proto_index << 12) | (uint(level) << 24), tri, uint(x), uint(z));
 							atomicMax(scatter_dispatch[0], min(slot + 1u, SCATTER_JOB_ROW));
 							atomicMax(scatter_dispatch[1], slot / SCATTER_JOB_ROW + 1u);
 						}
@@ -794,18 +794,18 @@ function create_compute_passes()
 
 					if (job_index >= min(scatter_job_counter, SCATTER_MAX_JOBS)) return;
 
-					uvec4 job = scatter_jobs[job_index];
+					uint4 job = scatter_jobs[job_index];
 					uint surface_index = job.x & 0xFFFu;
 					uint proto_index = (job.x >> 12) & 0xFFFu;
 					int level = int(job.x >> 24);
 					ScatterSurface s = scatter_surfaces[surface_index];
 					ScatterPrototype proto = scatter_prototypes[proto_index];
 					ScatterTriangle t = scatter_load_triangle(s, job.y);
-					ivec2 tile = ivec2(job.zw);
+					int2 tile = int2(job.zw);
 					float cell_size = 1.0 / sqrt(proto.placement.x * s.params.x);
-					vec2 a = t.p0.xz;
-					vec2 e0 = t.p1.xz - a;
-					vec2 e1 = t.p2.xz - a;
+					float2 a = t.p0.xz;
+					float2 e0 = t.p1.xz - a;
+					float2 e1 = t.p2.xz - a;
 					float det = e0.x * e1.y - e1.x * e0.y;
 
 					if (abs(det) < 1e-10) return;
@@ -815,42 +815,42 @@ function create_compute_passes()
 					int step_cells = 1 << level;
 					int per_axis = SCATTER_TILE_CELLS >> level;
 					int mask_texture = int(s.info.w);
-					vec4 layer_amounts = s.layers * proto.layers;
+					float4 layer_amounts = s.layers * proto.layers;
 
 					for (int n = int(gl_LocalInvocationID.x); n < per_axis * per_axis; n += 64) {
-						ivec2 cell = tile * SCATTER_TILE_CELLS + ivec2(n % per_axis, n / per_axis) * step_cells;
+						int2 cell = tile * SCATTER_TILE_CELLS + int2(n % per_axis, n / per_axis) * step_cells;
 						float priority;
 						uint h;
-						vec2 xz = scatter_cell_point(cell, proto_index, cell_size, max_level, priority, h);
+						float2 xz = scatter_cell_point(cell, proto_index, cell_size, max_level, priority, h);
 
-						if (any(lessThan(xz, compute.unit_min)) || any(greaterThanEqual(xz, compute.unit_max))) continue;
-						vec2 q = xz - a;
+						if (any((xz < compute.unit_min)) || any((xz >= compute.unit_max))) continue;
+						float2 q = xz - a;
 						float w1 = (q.x * e1.y - e1.x * q.y) * inv_det;
 						float w2 = (e0.x * q.y - q.x * e0.y) * inv_det;
 						float w0 = 1.0 - w1 - w2;
 
 						if (w0 < 0.0 || w1 < 0.0 || w2 < 0.0) continue;
 
-						vec3 root = t.p0 * w0 + t.p1 * w1 + t.p2 * w2;
+						float3 root = t.p0 * w0 + t.p1 * w1 + t.p2 * w2;
 						float lod_keep = scatter_keep(proto, compute.band_distance);
 
 						if (lod_keep <= 0.0 || priority >= lod_keep) continue;
 
 						float patches = scatter_fbm(xz / max(proto.cluster.x, 0.01));
-						float clustering = mix(1.0, smoothstep(0.25, 0.65, patches), proto.cluster.y);
+						float clustering = lerp(1.0, smoothstep(0.25, 0.65, patches), proto.cluster.y);
 
 						if (priority >= lod_keep * clustering) continue;
 
-						vec3 ground_normal = normalize(t.n0 * w0 + t.n1 * w1 + t.n2 * w2);
+						float3 ground_normal = normalize(t.n0 * w0 + t.n1 * w1 + t.n2 * w2);
 						float slope = acos(clamp(ground_normal.y, -1.0, 1.0));
 						float terrain_amount = scatter_range(slope, proto.slope.x, proto.slope.y, proto.slope.z) *
 							scatter_range(root.y, proto.altitude.x, proto.altitude.y, proto.altitude.z);
 
 						if (priority >= lod_keep * clustering * terrain_amount) continue;
 
-						vec2 uv = t.uv0 * w0 + t.uv1 * w1 + t.uv2 * w2;
-						vec4 layer_weights = mask_texture >= 0 ? scatter_layer_weights(s, mask_texture, uv, ground_normal, root.y) : vec4(0.0);
-						float amount = (mask_texture >= 0 ? dot(layer_weights, layer_amounts) : 1.0) * scatter_blend_amount(s, uv, dot(t.blend, vec3(w0, w1, w2)));
+						float2 uv = t.uv0 * w0 + t.uv1 * w1 + t.uv2 * w2;
+						float4 layer_weights = mask_texture >= 0 ? scatter_layer_weights(s, mask_texture, uv, ground_normal, root.y) : float4(0.0);
+						float amount = (mask_texture >= 0 ? dot(layer_weights, layer_amounts) : 1.0) * scatter_blend_amount(s, uv, dot(t.blend, float3(w0, w1, w2)));
 						float ground_amount = clustering * terrain_amount * amount * scatter_weathering(s, proto, root, ground_normal, uv);
 						float keep = lod_keep * ground_amount;
 
@@ -868,8 +868,8 @@ function create_compute_passes()
 						float r_tilt_direction = pcg_unorm(h);
 						h = scatter_pcg(h);
 						float r_sink = pcg_unorm(h);
-						float size = mix(proto.scale.x, proto.scale.y, r_size);
-						float size_y = size * mix(proto.scale.z, proto.scale.w, r_stretch);
+						float size = lerp(proto.scale.x, proto.scale.y, r_size);
+						float size_y = size * lerp(proto.scale.z, proto.scale.w, r_stretch);
 
 						]] .. (
 					RAY_QUERY and
@@ -877,7 +877,7 @@ function create_compute_passes()
 
 						if (mask_texture < 0) {
 							rayQueryEXT cover;
-							rayQueryInitializeEXT(cover, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, root + vec3(0.0, 0.005, 0.0), 0.0, vec3(0.0, 1.0, 0.0), proto.bounds.y * size_y);
+							rayQueryInitializeEXT(cover, scatter_scene, gl_RayFlagsOpaqueEXT, 0xFF, root + float3(0.0, 0.005, 0.0), 0.0, float3(0.0, 1.0, 0.0), proto.bounds.y * size_y);
 
 							while (rayQueryProceedEXT(cover)) {}
 
@@ -887,24 +887,24 @@ function create_compute_passes()
 					""
 				) .. [[
 
-						vec3 up = normalize(mix(vec3(0.0, 1.0, 0.0), ground_normal, proto.slope.w * mix(1.0, proto.limits.w, smoothstep(0.5236, 0.9599, slope))));
-						vec3 b1, b2;
+						float3 up = normalize(lerp(float3(0.0, 1.0, 0.0), ground_normal, proto.slope.w * lerp(1.0, proto.limits.w, smoothstep(0.5236, 0.9599, slope))));
+						float3 b1, b2;
 						scatter_basis(up, b1, b2);
 						float tilt_direction = r_tilt_direction * 6.2831853;
 						up = normalize(up + (b1 * cos(tilt_direction) + b2 * sin(tilt_direction)) * tan(proto.altitude.w * r_tilt));
 						scatter_basis(up, b1, b2);
 						float yaw = r_yaw * proto.sink.z;
-						vec3 x_axis = b1 * cos(yaw) + b2 * sin(yaw);
-						vec3 z_axis = cross(x_axis, up);
-						vec3 position = root - up * mix(proto.sink.x, proto.sink.y, r_sink) * size;
+						float3 x_axis = b1 * cos(yaw) + b2 * sin(yaw);
+						float3 z_axis = cross(x_axis, up);
+						float3 position = root - up * lerp(proto.sink.x, proto.sink.y, r_sink) * size;
 						uint slot = atomicAdd(scatter_unit_counts[uint(compute.unit_slot)], 1u);
 
 						if (slot < uint(compute.unit_capacity)) {
 							mat4 world = mat4(
-								vec4(x_axis * size, priority / ground_amount),
-								vec4(up * size_y, 0.0),
-								vec4(z_axis * size, uintBitsToFloat(proto_index)),
-								vec4(position, 1.0)
+								float4(x_axis * size, priority / ground_amount),
+								float4(up * size_y, 0.0),
+								float4(z_axis * size, asfloat(proto_index)),
+								float4(position, 1.0)
 							);
 							scatter_baked[uint(compute.unit_offset) + slot] = ]] .. (
 					RAY_QUERY and
@@ -946,7 +946,7 @@ function create_compute_passes()
 					if (i >= uint(compute.unit_count)) return;
 
 					mat4 world = ScatterPlacedSource(compute.source).w[i];
-					scatter_baked[uint(compute.unit_offset) + i] = scatter_conform(scatter_prototypes[floatBitsToUint(world[2][3])], world);
+					scatter_baked[uint(compute.unit_offset) + i] = scatter_conform(scatter_prototypes[asuint(world[2][3])], world);
 				}
 			]],
 			} or
@@ -967,9 +967,9 @@ function create_compute_passes()
 			Shader = COMMON_GLSL .. PROTOTYPES_GLSL .. scene_draw.STREAM_GLSL .. [[
 				[vk::binding(]] .. BINDING_INSTANCES .. [[, 0)] StructuredBuffer<mat4, Std430DataLayout> scatter_baked;
 
-				[vk::binding(]] .. BINDING_UNITS .. [[, 0)] StructuredBuffer<uvec4, Std430DataLayout> scatter_units;
+				[vk::binding(]] .. BINDING_UNITS .. [[, 0)] StructuredBuffer<uint4, Std430DataLayout> scatter_units;
 
-				[vk::binding(]] .. BINDING_BLOCKS .. [[, 0)] StructuredBuffer<uvec2, Std430DataLayout> scatter_blocks;
+				[vk::binding(]] .. BINDING_BLOCKS .. [[, 0)] StructuredBuffer<uint2, Std430DataLayout> scatter_blocks;
 
 				[vk::binding(]] .. BINDING_UNIT_COUNTS .. [[, 0)] StructuredBuffer<uint, Std430DataLayout> scatter_unit_counts;
 
@@ -978,26 +978,26 @@ function create_compute_passes()
 
 					if (block >= uint(compute.block_count)) return;
 
-					uvec2 b = scatter_blocks[uint(compute.block_base) + block];
-					uvec4 unit = scatter_units[uint(compute.unit_base) + b.x];
+					uint2 b = scatter_blocks[uint(compute.block_base) + block];
+					uint4 unit = scatter_units[uint(compute.unit_base) + b.x];
 					uint i = b.y * 64u + gl_LocalInvocationID.x;
 
 					if (i >= min(scatter_unit_counts[unit.z], unit.y)) return;
 
 					mat4 world = scatter_baked[unit.x + i];
 					float need = world[0][3];
-					uint proto_index = floatBitsToUint(world[2][3]);
+					uint proto_index = asuint(world[2][3]);
 					ScatterPrototype proto = scatter_prototypes[proto_index];
 
 					if (proto.info.z == 0u) return;
 
-					vec3 position = world[3].xyz;
+					float3 position = world[3].xyz;
 					float d = distance(position, compute.camera_position);
 					float lod_keep = scatter_keep(proto, d);
 
 					if (lod_keep <= need) return;
 
-					float widen = mix(1.0, clamp(inversesqrt(lod_keep), 1.0, 4.0), proto.placement.w);
+					float widen = lerp(1.0, clamp(rsqrt(lod_keep), 1.0, 4.0), proto.placement.w);
 					world[0].xyz *= widen;
 					world[2].xyz *= widen;
 					world[0][3] = 0.0;

@@ -11,7 +11,7 @@ local scatter_set = presets[_G.SCATTER_SET or
 scatter_set:SetDensityMultiplier(3)
 scatter_set:SetDistanceMultiplier(10)
 local HEIGHT_GLSL = [=[
-float terrain_height(vec2 w) {
+float terrain_height(float2 w) {
 	float h = 8.0 + 3.0 * sin(w.x * 0.045) * cos(w.y * 0.037);
 	h += 22.0 * exp(-(pow(w.x - 70.0, 2.0) + pow(w.y - 10.0, 2.0)) / 900.0);
 	h += 9.0 * exp(-(pow(w.x + 40.0, 2.0) + pow(w.y - 60.0, 2.0)) / 300.0);
@@ -20,17 +20,17 @@ float terrain_height(vec2 w) {
 }
 ]=]
 local SPLAT_GLSL = [=[
-vec4 terrain_splat(vec2 world, float h, vec3 n) {
+float4 terrain_splat(float2 world, float h, float3 n) {
 	float slope = 1.0 - n.y;
 	float rock = smoothstep(0.12, 0.28, slope);
 	float dirt = smoothstep(0.03, 0.12, slope) * (1.0 - rock);
-	vec4 w = vec4(max(1.0 - rock - dirt, 0.0), dirt, rock, 0.0);
-	return w / max(dot(w, vec4(1.0)), 0.0001);
+	float4 w = float4(max(1.0 - rock - dirt, 0.0), dirt, rock, 0.0);
+	return w / max(dot(w, float4(1.0)), 0.0001);
 }
 ]=]
 local COLOR_GLSL = [=[
-vec3 terrain_color(vec2 world, float h, vec3 n) {
-	return vec3(1.0);
+float3 terrain_color(float2 world, float h, float3 n) {
+	return float3(1.0);
 }
 ]=]
 

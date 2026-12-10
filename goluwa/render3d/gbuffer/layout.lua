@@ -209,15 +209,15 @@ end
 do
 	local lines = {}
 	local handwritten = [[
-		vec2 gbuffer_encode_normal(vec3 N) {
+		float2 gbuffer_encode_normal(float3 N) {
 			return oct_encode(N) * 0.5 + 0.5;
 		}
 
-		void set_albedo(vec3 c) {
+		void set_albedo(float3 c) {
 			set_albedo_srgb(linear_to_srgb(c));
 		}
 
-		vec3 gbuffer_encode_emissive(vec3 luminance) {
+		float3 gbuffer_encode_emissive(float3 luminance) {
 			return luminance * (1.0 / 256.0);
 		}
 ]]
@@ -274,7 +274,7 @@ do
 
 	for _, field in ipairs(gbuffer_layout.fields) do
 		if field.kind == "octa" then
-			table.insert(defaults, string.format("\tset_%s(vec2(0.5));", field.name))
+			table.insert(defaults, string.format("\tset_%s(float2(0.5));", field.name))
 		else
 			local value = field.encode and
 				string.format("gbuffer_encode_%s(%s)", field.name, field.default) or
@@ -284,7 +284,7 @@ do
 	end
 
 	if gbuffer_layout.visibility then
-		table.insert(defaults, "\tset_visibility(uvec4(0u));")
+		table.insert(defaults, "\tset_visibility(uint4(0u));")
 	end
 
 	table.insert(defaults, "\tgbuffer_flush_packed();")
@@ -308,10 +308,10 @@ end
 do
 	local decoders = {
 		[[
-		vec3 gbuffer_albedo(COORD c) { return srgb_to_linear(gbuffer_fetch(GBUFFER.albedo_tex, c).rgb); }
+		float3 gbuffer_albedo(COORD c) { return srgb_to_linear(gbuffer_fetch(GBUFFER.albedo_tex, c).rgb); }
 		float gbuffer_alpha(COORD c) { return gbuffer_fetch(GBUFFER.albedo_tex, c).a; }
 		float gbuffer_depth(COORD c) { return gbuffer_fetch(GBUFFER.depth_tex, c).r; }
-		vec3 gbuffer_emissive(COORD c) { return gbuffer_fetch(GBUFFER.emissive_tex, c).rgb * 256.0; }
+		float3 gbuffer_emissive(COORD c) { return gbuffer_fetch(GBUFFER.emissive_tex, c).rgb * 256.0; }
 		]],
 	}
 
@@ -337,7 +337,7 @@ do
 				decoders,
 				string.format(
 					[[
-		vec3 %s(COORD c) {
+		float3 %s(COORD c) {
 			return oct_decode(gbuffer_fetch_nearest(%s, c).%s * 2.0 - 1.0);
 		}
 		]],
@@ -386,23 +386,23 @@ do
 	)
 	decoders = table.concat(decoders, "\n")
 	local code = glsl_common.GetOctahedralGLSL() .. glsl_common.GetSRGBGLSL() .. [[
-		vec4 gbuffer_fetch(int tex, vec2 uv) {
+		float4 gbuffer_fetch(int tex, float2 uv) {
 			return texture(TEXTURE(tex), uv);
 		}
 
-		vec4 gbuffer_fetch(int tex, ivec2 pixel) {
+		float4 gbuffer_fetch(int tex, int2 pixel) {
 			return texelFetch(TEXTURE(tex), pixel, 0);
 		}
 
-		vec4 gbuffer_fetch_nearest(int tex, vec2 uv) {
-			ivec2 size = textureSize(TEXTURE(tex), 0);
-			return texelFetch(TEXTURE(tex), clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0);
+		float4 gbuffer_fetch_nearest(int tex, float2 uv) {
+			int2 size = textureSize(TEXTURE(tex), 0);
+			return texelFetch(TEXTURE(tex), clamp(int2(uv * float2(size)), int2(0), size - 1), 0);
 		}
 
-		vec4 gbuffer_fetch_nearest(int tex, ivec2 pixel) {
+		float4 gbuffer_fetch_nearest(int tex, int2 pixel) {
 			return texelFetch(TEXTURE(tex), pixel, 0);
 		}
-	]] .. decoders:gsub("COORD", "vec2") .. decoders:gsub("COORD", "ivec2")
+	]] .. decoders:gsub("COORD", "float2") .. decoders:gsub("COORD", "int2")
 
 	function gbuffer_layout.GetDecodeGLSL(block_name)
 		return (code:gsub("GBUFFER%.", block_name .. "."))

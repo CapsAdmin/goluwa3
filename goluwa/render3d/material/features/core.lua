@@ -20,13 +20,13 @@ return {
 		},
 	},
 	surface_members = [[
-		vec3 albedo;
-		vec3 emissive;
+		float3 albedo;
+		float3 emissive;
 		float alpha;
 	]],
 	surface_default = [[
-		s.albedo = vec3(1.0);
-		s.emissive = vec3(0.0);
+		s.albedo = float3(1.0);
+		s.emissive = float3(0.0);
 		s.alpha = 1.0;
 	]],
 	material_init = [[
@@ -58,6 +58,6 @@ return {
 		s.alpha = gbuffer_alpha(uv);
 		s.emissive = gbuffer_emissive(uv);
 		s.perceptual_roughness = sqrt(clamp(s.roughness_alpha, 0.0, 1.0));
-		s.F0 = mix(vec3(0.04), s.albedo, s.metallic);
+		s.F0 = lerp(float3(0.04), s.albedo, s.metallic);
 	]],
 }

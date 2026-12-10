@@ -86,39 +86,39 @@ return RenderPass.RegisterPass{
 			Shader = glsl_common.GetLuminanceGLSL() .. ibl.GetBRDFGLSLCode() .. gbuffer_layout.GetDecodeGLSL("guide_data") .. [[
 			void main() {
 				if (!pass_init()) return;
-				ivec2 pixel = pass_pixel;
+				int2 pixel = pass_pixel;
 				float depth = gbuffer_depth(pixel);
 
 				if (depth == 0.0) {
-					set_diffuse_albedo(vec4(0.0));
-					set_specular_albedo(vec4(0.0));
-					set_normal_roughness(vec4(0.0, 0.0, 1.0, 1.0));
-					set_specular_motion(vec2(0.0));
+					set_diffuse_albedo(float4(0.0));
+					set_specular_albedo(float4(0.0));
+					set_normal_roughness(float4(0.0, 0.0, 1.0, 1.0));
+					set_specular_motion(float2(0.0));
 					return;
 				}
 
-				vec2 uv = (vec2(pixel) + 0.5) / guide_data.render_size;
-				vec4 view_position = guide_data.inv_projection * vec4(uv * 2.0 - 1.0, depth, 1.0);
-				vec3 V = normalize(-view_position.xyz / view_position.w);
-				vec3 N = gbuffer_normal(pixel);
-				vec3 albedo = gbuffer_albedo(pixel);
+				float2 uv = (float2(pixel) + 0.5) / guide_data.render_size;
+				float4 view_position = guide_data.inv_projection * float4(uv * 2.0 - 1.0, depth, 1.0);
+				float3 V = normalize(-view_position.xyz / view_position.w);
+				float3 N = gbuffer_normal(pixel);
+				float3 albedo = gbuffer_albedo(pixel);
 				float metallic = gbuffer_metallic(pixel);
 				float perceptual_roughness = sqrt(gbuffer_roughness(pixel));
 				float NoV = clamp(dot(mat3(guide_data.view) * N, V), 0.001, 1.0);
-				vec3 F0 = mix(vec3(0.04), albedo, metallic);
-				vec2 env_brdf = texture(TEXTURE(guide_data.brdf_lut_tex), vec2(NoV, perceptual_roughness)).rg;
-				vec3 specular = (F0 * env_brdf.x + vec3(F90(F0)) * env_brdf.y) * GGXEnergyCompensation(F0, env_brdf);
-				set_diffuse_albedo(vec4(albedo * max(1.0 - specular, vec3(0.0)) * (1.0 - metallic), 1.0));
-				set_specular_albedo(vec4(specular, 1.0));
-				set_normal_roughness(vec4(N, perceptual_roughness));
-				float hit_distance = guide_data.hit_distance_tex != -1 ? texelFetch(TEXTURE(guide_data.hit_distance_tex), ivec2(uv * vec2(textureSize(TEXTURE(guide_data.hit_distance_tex), 0))), 0).r : 0.0;
+				float3 F0 = lerp(float3(0.04), albedo, metallic);
+				float2 env_brdf = texture(TEXTURE(guide_data.brdf_lut_tex), float2(NoV, perceptual_roughness)).rg;
+				float3 specular = (F0 * env_brdf.x + float3(F90(F0)) * env_brdf.y) * GGXEnergyCompensation(F0, env_brdf);
+				set_diffuse_albedo(float4(albedo * max(1.0 - specular, float3(0.0)) * (1.0 - metallic), 1.0));
+				set_specular_albedo(float4(specular, 1.0));
+				set_normal_roughness(float4(N, perceptual_roughness));
+				float hit_distance = guide_data.hit_distance_tex != -1 ? texelFetch(TEXTURE(guide_data.hit_distance_tex), int2(uv * float2(textureSize(TEXTURE(guide_data.hit_distance_tex), 0))), 0).r : 0.0;
 
 				if (hit_distance <= 0.0) hit_distance = 1000.0;
 
-				vec3 view_position_3d = view_position.xyz / view_position.w;
+				float3 view_position_3d = view_position.xyz / view_position.w;
 				float view_distance = length(view_position_3d);
-				vec3 image_position = (guide_data.inv_view * vec4(view_position_3d / view_distance * (view_distance + hit_distance), 1.0)).xyz;
-				vec4 previous_clip = guide_data.prev_projection * (guide_data.prev_view * vec4(image_position, 1.0));
+				float3 image_position = (guide_data.inv_view * float4(view_position_3d / view_distance * (view_distance + hit_distance), 1.0)).xyz;
+				float4 previous_clip = guide_data.prev_projection * (guide_data.prev_view * float4(image_position, 1.0));
 				set_specular_motion(uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5));
 			}
 		]],

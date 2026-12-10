@@ -61,13 +61,13 @@ function local_adaptation.GetGridGLSL()
 		static const mat3 LOCAL_RGB_TO_CONES = mat3(0.4490254, 0.0535360, 0.0196255, 0.5219146, 0.9241808, 0.0804399, 0.0290600, 0.0222832, 0.8999346);
 		static const mat3 LOCAL_CONES_TO_RGB = mat3(2.3893876, -0.1374524, -0.0398210, -1.3455482, 1.1617806, -0.0745014, -0.0438394, -0.0243282, 1.1143224);
 
-		float local_log_level(vec3 exposed) {
+		float local_log_level(float3 exposed) {
 			return clamp(log2(max(luminance(exposed), 1e-6) / %.7g), LOCAL_LOG_MIN, LOCAL_LOG_MAX);
 		}
 
-		vec2 local_chroma(vec3 rgb) {
-			vec3 cones = log2(max(LOCAL_RGB_TO_CONES * rgb, vec3(1e-6)));
-			return vec2(cones.x - cones.y, cones.z - 0.5 * (cones.x + cones.y));
+		float2 local_chroma(float3 rgb) {
+			float3 cones = log2(max(LOCAL_RGB_TO_CONES * rgb, float3(1e-6)));
+			return float2(cones.x - cones.y, cones.z - 0.5 * (cones.x + cones.y));
 		}
 
 		int local_bin(float l) {
@@ -85,25 +85,25 @@ end
 function local_adaptation.GetApplyGLSL(block_name)
 	return local_adaptation.GetGridGLSL() .. (
 			[[
-		vec4 local_region(vec2 uv, float l, vec2 chroma) {
+		float4 local_region(float2 uv, float l, float2 chroma) {
 			float z = clamp((l - LOCAL_LOG_MIN) / (LOCAL_LOG_MAX - LOCAL_LOG_MIN) * float(LOCAL_GRID_Z) - 0.5, 0.0, float(LOCAL_GRID_Z - 1));
 			int z0 = int(z);
 			int z1 = min(z0 + 1, LOCAL_GRID_Z - 1);
-			vec2 xy = clamp(uv * vec2(LOCAL_GRID_X, LOCAL_GRID_Y), vec2(0.5), vec2(LOCAL_GRID_X, LOCAL_GRID_Y) - 0.5);
-			vec2 size = vec2(LOCAL_GRID_X * LOCAL_GRID_Z, LOCAL_GRID_Y);
-			vec4 cell = mix(texture(local_grid_tex, (xy + vec2(z0 * LOCAL_GRID_X, 0.0)) / size), texture(local_grid_tex, (xy + vec2(z1 * LOCAL_GRID_X, 0.0)) / size), z - float(z0));
-			return vec4(cell.xyz + vec3(l, chroma), cell.w + 1.0);
+			float2 xy = clamp(uv * float2(LOCAL_GRID_X, LOCAL_GRID_Y), float2(0.5), float2(LOCAL_GRID_X, LOCAL_GRID_Y) - 0.5);
+			float2 size = float2(LOCAL_GRID_X * LOCAL_GRID_Z, LOCAL_GRID_Y);
+			float4 cell = lerp(texture(local_grid_tex, (xy + float2(z0 * LOCAL_GRID_X, 0.0)) / size), texture(local_grid_tex, (xy + float2(z1 * LOCAL_GRID_X, 0.0)) / size), z - float(z0));
+			return float4(cell.xyz + float3(l, chroma), cell.w + 1.0);
 		}
 
-		vec3 apply_local_adaptation(vec3 col, vec2 uv, float exposure) {
+		float3 apply_local_adaptation(float3 col, float2 uv, float exposure) {
 			float l = local_log_level(col * exposure);
-			vec2 chroma = local_chroma(col);
-			vec4 region = local_region(uv, l, chroma);
-			vec3 mean = region.xyz / region.w;
+			float2 chroma = local_chroma(col);
+			float4 region = local_region(uv, l, chroma);
+			float3 mean = region.xyz / region.w;
 
 			if (BLOCK.local_white_balance != 0.0) {
-				vec2 shift = -BLOCK.local_white_balance * mean.yz;
-				vec3 adapted = max(LOCAL_CONES_TO_RGB * ((LOCAL_RGB_TO_CONES * col) * exp2(vec3(0.5 * shift.x, -0.5 * shift.x, shift.y))), vec3(0.0));
+				float2 shift = -BLOCK.local_white_balance * mean.yz;
+				float3 adapted = max(LOCAL_CONES_TO_RGB * ((LOCAL_RGB_TO_CONES * col) * exp2(float3(0.5 * shift.x, -0.5 * shift.x, shift.y))), float3(0.0));
 				col = adapted * (luminance(col) / max(luminance(adapted), 1e-9));
 			}
 

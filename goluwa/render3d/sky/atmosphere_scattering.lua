@@ -19,7 +19,7 @@ local Constants = ffi.typeof([[struct {
 }]])
 local DECLARATIONS = [[
 	struct ScatteringConstants {
-		vec4 shape;
+		float4 shape;
 		float extinction;
 		float species;
 		int order;
@@ -41,29 +41,29 @@ scattering.LOOKUP_GLSL = [[
 		return -acos(clamp(PLANET_RADIUS / max(r, PLANET_RADIUS), 0.0, 1.0));
 	}
 
-	vec3 sc_fetch(int table, float sun_index, float radius_index, float x, float y) {
-		vec2 uv = vec2((sun_index * float(SC_A) + x) / SC_W, (radius_index * 2.0 * float(SC_V) + y) / SC_H);
+	float3 sc_fetch(int table, float sun_index, float radius_index, float x, float y) {
+		float2 uv = float2((sun_index * float(SC_A) + x) / SC_W, (radius_index * 2.0 * float(SC_V) + y) / SC_H);
 		return textureLod(TEXTURE(table), uv, 0.0).rgb;
 	}
 
-	void sc_ambient(int table, float r, float mu_s, out vec3 mean_radiance, out vec3 irradiance) {
+	void sc_ambient(int table, float r, float mu_s, out float3 mean_radiance, out float3 irradiance) {
 		float fr = pow(clamp((r - PLANET_RADIUS) / (ATMOSPHERE_RADIUS - PLANET_RADIUS), 0.0, 1.0), 1.0 / SC_RADIUS_POWER) * float(SC_R - 1);
 		float v = (fr + 0.5) / float(SC_R);
 		float fs = clamp((mu_s - SC_MU_S_MIN) / (1.0 - SC_MU_S_MIN), 0.0, 1.0) * float(SC_S - 1);
 		float fade = smoothstep(SC_MU_S_MIN - 0.05, SC_MU_S_MIN, mu_s);
 		float is0 = min(floor(fs), float(SC_S - 2));
 		float ws = fs - is0;
-		const vec3 FLOOR = vec3(1e-9);
-		vec3 mean_0 = max(textureLod(TEXTURE(table), vec2((is0 + 0.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
-		vec3 mean_1 = max(textureLod(TEXTURE(table), vec2((is0 + 1.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
-		vec3 irradiance_0 = max(textureLod(TEXTURE(table), vec2((is0 + float(SC_S) + 0.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
-		vec3 irradiance_1 = max(textureLod(TEXTURE(table), vec2((is0 + float(SC_S) + 1.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
-		mean_radiance = exp(mix(log(mean_0), log(mean_1), ws)) * fade;
-		irradiance = exp(mix(log(irradiance_0), log(irradiance_1), ws)) * fade;
+		const float3 FLOOR = float3(1e-9);
+		float3 mean_0 = max(textureLod(TEXTURE(table), float2((is0 + 0.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
+		float3 mean_1 = max(textureLod(TEXTURE(table), float2((is0 + 1.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
+		float3 irradiance_0 = max(textureLod(TEXTURE(table), float2((is0 + float(SC_S) + 0.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
+		float3 irradiance_1 = max(textureLod(TEXTURE(table), float2((is0 + float(SC_S) + 1.5) / float(2 * SC_S), v), 0.0).rgb, FLOOR);
+		mean_radiance = exp(lerp(log(mean_0), log(mean_1), ws)) * fade;
+		irradiance = exp(lerp(log(irradiance_0), log(irradiance_1), ws)) * fade;
 	}
 
 	// elevation_jitter in table rows (within -0.5..0.5) box filters the elevation interpolation over frames, which hides the creases between rows on large smooth areas
-	vec3 sc_lookup_jittered(int table, float r, float mu, float mu_s, float nu, float elevation_jitter) {
+	float3 sc_lookup_jittered(int table, float r, float mu, float mu_s, float nu, float elevation_jitter) {
 		float fr = pow(clamp((r - PLANET_RADIUS) / (ATMOSPHERE_RADIUS - PLANET_RADIUS), 0.0, 1.0), 1.0 / SC_RADIUS_POWER) * float(SC_R - 1);
 		float ir0 = min(floor(fr), float(SC_R - 2));
 		float wr = fr - ir0;
@@ -81,12 +81,12 @@ scattering.LOOKUP_GLSL = [[
 		float cv = sqrt(max(1.0 - mu * mu, 0.0));
 		float cos_phi = cs * cv > 1e-5 ? clamp((nu - mu * mu_s) / (cs * cv), -1.0, 1.0) : 1.0;
 		float x = 0.5 + acos(cos_phi) / PI * float(SC_A - 1);
-		vec3 a = mix(sc_fetch(table, is0, ir0, x, y), sc_fetch(table, is0 + 1.0, ir0, x, y), ws);
-		vec3 b = mix(sc_fetch(table, is0, ir0 + 1.0, x, y), sc_fetch(table, is0 + 1.0, ir0 + 1.0, x, y), ws);
-		return mix(a, b, wr) * smoothstep(SC_MU_S_MIN - 0.05, SC_MU_S_MIN, mu_s);
+		float3 a = lerp(sc_fetch(table, is0, ir0, x, y), sc_fetch(table, is0 + 1.0, ir0, x, y), ws);
+		float3 b = lerp(sc_fetch(table, is0, ir0 + 1.0, x, y), sc_fetch(table, is0 + 1.0, ir0 + 1.0, x, y), ws);
+		return lerp(a, b, wr) * smoothstep(SC_MU_S_MIN - 0.05, SC_MU_S_MIN, mu_s);
 	}
 
-	vec3 sc_lookup(int table, float r, float mu, float mu_s, float nu) {
+	float3 sc_lookup(int table, float r, float mu, float mu_s, float nu) {
 		return sc_lookup_jittered(table, r, mu, mu_s, nu, 0.0);
 	}
 ]]
@@ -100,8 +100,8 @@ local PASSES_GLSL = [[
 	static const int SC_PSI = 32;
 	static const int SC_IRRADIANCE_SIZE = ]] .. IRRADIANCE_SIZE .. [[;
 
-	void sc_decode(vec2 uv, out vec3 p, out vec3 view, out vec3 sun) {
-		ivec2 px = clamp(ivec2(floor(uv * vec2(SC_W, SC_H))), ivec2(0), ivec2(int(SC_W) - 1, int(SC_H) - 1));
+	void sc_decode(float2 uv, out float3 p, out float3 view, out float3 sun) {
+		int2 px = clamp(int2(floor(uv * float2(SC_W, SC_H))), int2(0), int2(int(SC_W) - 1, int(SC_H) - 1));
 		int is = px.x / SC_A;
 		int ia = px.x - is * SC_A;
 		int ir = px.y / (2 * SC_V);
@@ -113,19 +113,19 @@ local PASSES_GLSL = [[
 		float t = (float(iv - (upper ? SC_V : 0)) + 0.5) / float(SC_V);
 		float e0 = sc_horizon(r);
 		float e = upper ? e0 + (0.5 * PI - e0) * t * t : e0 - (0.5 * PI + e0) * t * t;
-		p = vec3(0.0, r, 0.0);
-		sun = vec3(sqrt(max(1.0 - mu_s * mu_s, 0.0)), mu_s, 0.0);
-		view = vec3(cos(e) * cos(phi), sin(e), cos(e) * sin(phi));
+		p = float3(0.0, r, 0.0);
+		sun = float3(sqrt(max(1.0 - mu_s * mu_s, 0.0)), mu_s, 0.0);
+		view = float3(cos(e) * cos(phi), sin(e), cos(e) * sin(phi));
 	}
 
-	vec3 sc_path_transmittance(vec3 o, vec3 dir, float path_length) {
+	float3 sc_path_transmittance(float3 o, float3 dir, float path_length) {
 		float rayleigh_od = 0.0;
 		float mie_od = 0.0;
 		float ozone_od = 0.0;
 		float step_size = path_length / 12.0;
 
 		for (int i = 0; i < 12; i++) {
-			vec3 q = o + dir * (step_size * (float(i) + 0.5));
+			float3 q = o + dir * (step_size * (float(i) + 0.5));
 			rayleigh_od += rayleigh_density(q) * step_size;
 			mie_od += mie_density(q) * step_size;
 			ozone_od += ozone_density(q) * step_size;
@@ -139,52 +139,52 @@ local PASSES_GLSL = [[
 	}
 ]]
 local SINGLE_GLSL = [[
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
-		vec3 p0;
-		vec3 view;
-		vec3 sun;
+	float4 shade(float2 uv, float3 _cube_dir) {
+		float3 p0;
+		float3 view;
+		float3 sun;
 		sc_decode(uv, p0, view, sun);
 		float t_near;
 		float t_far;
 		bool hits_ground;
 
-		if (!get_atmosphere_segment(p0, view, t_near, t_far, hits_ground)) return vec4(0.0);
+		if (!get_atmosphere_segment(p0, view, t_near, t_far, hits_ground)) return float4(0.0);
 
 		float segment = t_far - t_near;
 		float rayleigh_od = 0.0;
 		float mie_od = 0.0;
 		float ozone_od = 0.0;
-		vec3 total = vec3(0.0);
+		float3 total = float3(0.0);
 
 		for (int i = 0; i < SC_STEPS; i++) {
 			float s0 = float(i) / float(SC_STEPS);
 			float s1 = float(i + 1) / float(SC_STEPS);
 			float t0 = t_near + get_march_distance(s0, segment);
 			float step_size = get_march_distance(s1, segment) - get_march_distance(s0, segment);
-			vec3 q = p0 + view * (t0 + 0.5 * step_size);
+			float3 q = p0 + view * (t0 + 0.5 * step_size);
 			float density_r = rayleigh_density(q);
 			float density_m = mie_density(q);
 			rayleigh_od += density_r * step_size;
 			mie_od += density_m * step_size;
 			ozone_od += ozone_density(q) * step_size;
-			vec3 view_t = exp(-compute_view_tau(rayleigh_od, mie_od, ozone_od));
-			vec3 beta = sc_pc.species < 0.5 ? RAYLEIGH_BETA * density_r : MIE_BETA * density_m;
+			float3 view_t = exp(-compute_view_tau(rayleigh_od, mie_od, ozone_od));
+			float3 beta = sc_pc.species < 0.5 ? RAYLEIGH_BETA * density_r : MIE_BETA * density_m;
 			total += beta * sample_transmittance_lut(q, sun) * view_t * step_size;
 		}
 
-		return vec4(total, 1.0);
+		return float4(total, 1.0);
 	}
 ]]
 local DENSITY_GLSL = [[
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
-		vec3 p;
-		vec3 view;
-		vec3 sun;
+	float4 shade(float2 uv, float3 _cube_dir) {
+		float3 p;
+		float3 view;
+		float3 sun;
 		sc_decode(uv, p, view, sun);
 		float r = p.y;
 		float density_r = rayleigh_density(p);
 		float density_m = mie_density(p);
-		vec3 total = vec3(0.0);
+		float3 total = float3(0.0);
 
 		for (int i = 0; i < SC_THETA; i++) {
 			float cos_t = 1.0 - 2.0 * (float(i) + 0.5) / float(SC_THETA);
@@ -192,9 +192,9 @@ local DENSITY_GLSL = [[
 
 			for (int j = 0; j < SC_PSI; j++) {
 				float psi = 2.0 * PI * (float(j) + 0.5) / float(SC_PSI);
-				vec3 wi = vec3(sin_t * cos(psi), cos_t, sin_t * sin(psi));
+				float3 wi = float3(sin_t * cos(psi), cos_t, sin_t * sin(psi));
 				float nu_i = dot(wi, sun);
-				vec3 radiance;
+				float3 radiance;
 
 				if (sc_pc.order == 2) {
 					radiance = sc_lookup(SC_T1, r, wi.y, sun.y, nu_i) * phase_rayleigh(nu_i) + sc_lookup(SC_T2, r, wi.y, sun.y, nu_i) * mie_phase(nu_i);
@@ -202,18 +202,18 @@ local DENSITY_GLSL = [[
 					radiance = sc_lookup(SC_T3, r, wi.y, sun.y, nu_i);
 				}
 
-				vec2 ground = ray_sphere_intersect(p, wi, PLANET_RADIUS);
+				float2 ground = ray_sphere_intersect(p, wi, PLANET_RADIUS);
 
 				if (ground.x > -1e-3 && ground.y > 1e-6) {
 					float d = max(ground.x, 0.0);
-					vec3 g = p + wi * d;
+					float3 g = p + wi * d;
 					float mu_sg = dot(normalize(g), sun);
-					vec3 irradiance;
+					float3 irradiance;
 
 					if (sc_pc.order == 2) {
 						irradiance = sample_transmittance_lut(g, sun) * max(mu_sg, 0.0);
 					} else {
-						irradiance = textureLod(TEXTURE(SC_T4), vec2(sc_irradiance_x(mu_sg), 0.5), 0.0).rgb;
+						irradiance = textureLod(TEXTURE(SC_T4), float2(sc_irradiance_x(mu_sg), 0.5), 0.0).rgb;
 					}
 
 					radiance += sc_path_transmittance(p, wi, d) * GROUND_ALBEDO / PI * irradiance;
@@ -224,51 +224,51 @@ local DENSITY_GLSL = [[
 			}
 		}
 
-		return vec4(total * (4.0 * PI / float(SC_THETA * SC_PSI)), 1.0);
+		return float4(total * (4.0 * PI / float(SC_THETA * SC_PSI)), 1.0);
 	}
 ]]
 local MULTI_GLSL = [[
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
-		vec3 p0;
-		vec3 view;
-		vec3 sun;
+	float4 shade(float2 uv, float3 _cube_dir) {
+		float3 p0;
+		float3 view;
+		float3 sun;
 		sc_decode(uv, p0, view, sun);
 		float t_near;
 		float t_far;
 		bool hits_ground;
 
-		if (!get_atmosphere_segment(p0, view, t_near, t_far, hits_ground)) return vec4(0.0);
+		if (!get_atmosphere_segment(p0, view, t_near, t_far, hits_ground)) return float4(0.0);
 
 		float segment = t_far - t_near;
 		float nu = dot(view, sun);
 		float rayleigh_od = 0.0;
 		float mie_od = 0.0;
 		float ozone_od = 0.0;
-		vec3 total = vec3(0.0);
+		float3 total = float3(0.0);
 
 		for (int i = 0; i < SC_STEPS; i++) {
 			float s0 = float(i) / float(SC_STEPS);
 			float s1 = float(i + 1) / float(SC_STEPS);
 			float t0 = t_near + get_march_distance(s0, segment);
 			float step_size = get_march_distance(s1, segment) - get_march_distance(s0, segment);
-			vec3 q = p0 + view * (t0 + 0.5 * step_size);
+			float3 q = p0 + view * (t0 + 0.5 * step_size);
 			rayleigh_od += rayleigh_density(q) * step_size;
 			mie_od += mie_density(q) * step_size;
 			ozone_od += ozone_density(q) * step_size;
 			float rq = length(q);
-			vec3 up = q / rq;
-			vec3 density = sc_lookup(SC_T1, rq, dot(up, view), dot(up, sun), nu);
+			float3 up = q / rq;
+			float3 density = sc_lookup(SC_T1, rq, dot(up, view), dot(up, sun), nu);
 			total += density * exp(-compute_view_tau(rayleigh_od, mie_od, ozone_od)) * step_size;
 		}
 
-		return vec4(total, 1.0);
+		return float4(total, 1.0);
 	}
 ]]
 local IRRADIANCE_GLSL = [[
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
+	float4 shade(float2 uv, float3 _cube_dir) {
 		float mu_s = SC_MU_S_MIN + (1.0 - SC_MU_S_MIN) * floor(uv.x * float(SC_IRRADIANCE_SIZE)) / float(SC_IRRADIANCE_SIZE - 1);
-		vec3 sun = vec3(sqrt(max(1.0 - mu_s * mu_s, 0.0)), mu_s, 0.0);
-		vec3 total = vec3(0.0);
+		float3 sun = float3(sqrt(max(1.0 - mu_s * mu_s, 0.0)), mu_s, 0.0);
+		float3 total = float3(0.0);
 
 		for (int i = 0; i < SC_THETA; i++) {
 			float cos_t = (float(i) + 0.5) / float(SC_THETA);
@@ -276,9 +276,9 @@ local IRRADIANCE_GLSL = [[
 
 			for (int j = 0; j < SC_PSI; j++) {
 				float psi = 2.0 * PI * (float(j) + 0.5) / float(SC_PSI);
-				vec3 wi = vec3(sin_t * cos(psi), cos_t, sin_t * sin(psi));
+				float3 wi = float3(sin_t * cos(psi), cos_t, sin_t * sin(psi));
 				float nu = dot(wi, sun);
-				vec3 radiance;
+				float3 radiance;
 
 				if (sc_pc.order == 1) {
 					radiance = sc_lookup(SC_T1, PLANET_RADIUS, wi.y, mu_s, nu) * phase_rayleigh(nu) + sc_lookup(SC_T2, PLANET_RADIUS, wi.y, mu_s, nu) * mie_phase(nu);
@@ -290,18 +290,18 @@ local IRRADIANCE_GLSL = [[
 			}
 		}
 
-		return vec4(total * (2.0 * PI / float(SC_THETA * SC_PSI)), 1.0);
+		return float4(total * (2.0 * PI / float(SC_THETA * SC_PSI)), 1.0);
 	}
 ]]
 local AMBIENT_GLSL = [[
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
-		ivec2 px = clamp(ivec2(floor(uv * vec2(float(2 * SC_S), float(SC_R)))), ivec2(0), ivec2(2 * SC_S - 1, SC_R - 1));
+	float4 shade(float2 uv, float3 _cube_dir) {
+		int2 px = clamp(int2(floor(uv * float2(float(2 * SC_S), float(SC_R)))), int2(0), int2(2 * SC_S - 1, SC_R - 1));
 		bool irradiance = px.x >= SC_S;
 		int is = px.x - (irradiance ? SC_S : 0);
 		float mu_s = SC_MU_S_MIN + (1.0 - SC_MU_S_MIN) * float(is) / float(SC_S - 1);
 		float r = PLANET_RADIUS + (ATMOSPHERE_RADIUS - PLANET_RADIUS) * pow(float(px.y) / float(SC_R - 1), SC_RADIUS_POWER);
-		vec3 sun = vec3(sqrt(max(1.0 - mu_s * mu_s, 0.0)), mu_s, 0.0);
-		vec3 total = vec3(0.0);
+		float3 sun = float3(sqrt(max(1.0 - mu_s * mu_s, 0.0)), mu_s, 0.0);
+		float3 total = float3(0.0);
 
 		for (int i = 0; i < SC_THETA; i++) {
 			float cos_t = (float(i) + 0.5) / float(SC_THETA);
@@ -309,24 +309,24 @@ local AMBIENT_GLSL = [[
 
 			for (int j = 0; j < SC_PSI; j++) {
 				float psi = 2.0 * PI * (float(j) + 0.5) / float(SC_PSI);
-				vec3 wi = vec3(sin_t * cos(psi), cos_t, sin_t * sin(psi));
+				float3 wi = float3(sin_t * cos(psi), cos_t, sin_t * sin(psi));
 				float nu = dot(wi, sun);
-				vec3 radiance = sc_lookup(SC_T1, r, wi.y, mu_s, nu) * phase_rayleigh(nu) + sc_lookup(SC_T2, r, wi.y, mu_s, nu) * mie_phase(nu) + sc_lookup(SC_T3, r, wi.y, mu_s, nu);
+				float3 radiance = sc_lookup(SC_T1, r, wi.y, mu_s, nu) * phase_rayleigh(nu) + sc_lookup(SC_T2, r, wi.y, mu_s, nu) * mie_phase(nu) + sc_lookup(SC_T3, r, wi.y, mu_s, nu);
 				total += radiance * (irradiance ? cos_t : 1.0);
 			}
 		}
 
-		return vec4(total * (irradiance ? 2.0 * PI : 1.0) / float(SC_THETA * SC_PSI), 1.0);
+		return float4(total * (irradiance ? 2.0 * PI : 1.0) / float(SC_THETA * SC_PSI), 1.0);
 	}
 ]]
 local ZERO_GLSL = [[
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
-		return vec4(0.0);
+	float4 shade(float2 uv, float3 _cube_dir) {
+		return float4(0.0);
 	}
 ]]
 local ADD_GLSL = [[
-	vec4 shade(vec2 uv, vec3 _cube_dir) {
-		return vec4(textureLod(TEXTURE(SC_T1), uv, 0.0).rgb + textureLod(TEXTURE(SC_T2), uv, 0.0).rgb, 1.0);
+	float4 shade(float2 uv, float3 _cube_dir) {
+		return float4(textureLod(TEXTURE(SC_T1), uv, 0.0).rgb + textureLod(TEXTURE(SC_T2), uv, 0.0).rgb, 1.0);
 	}
 ]]
 

@@ -55,7 +55,7 @@ local function center_albedo(draw, translate)
 	camera:SetPosition(Vec3(0, 0, 0))
 	camera:SetRotation(Quat():Identity())
 	local material = Material.New{
-		Albedo = "return vec4(uv.x < 0.5 ? 1.0 : 0.0, uv.x < 0.5 ? 0.0 : 1.0, 0.0, 1.0);",
+		Albedo = "return float4(uv.x < 0.5 ? 1.0 : 0.0, uv.x < 0.5 ? 0.0 : 1.0, 0.0, 1.0);",
 		DoubleSided = true,
 	}
 	vmt_material.SetTextureTransform(

@@ -574,12 +574,12 @@ cluster_lod.OnDebugChanged(function()
 end)
 
 local PLANE_GLSL = [[
-			bool outside_box(vec4 plane, raster_data raster) {
-				vec3 p = vec3(plane.x > 0.0 ? raster.box_max.x : raster.box_min.x, plane.y > 0.0 ? raster.box_max.y : raster.box_min.y, plane.z > 0.0 ? raster.box_max.z : raster.box_min.z);
+			bool outside_box(float4 plane, raster_data raster) {
+				float3 p = float3(plane.x > 0.0 ? raster.box_max.x : raster.box_min.x, plane.y > 0.0 ? raster.box_max.y : raster.box_min.y, plane.z > 0.0 ? raster.box_max.z : raster.box_min.z);
 				return dot(plane.xyz, p) + plane.w < 0.0;
 			}
 
-			bool outside_sphere(vec4 plane, vec3 center, float radius) {
+			bool outside_sphere(float4 plane, float3 center, float radius) {
 				return dot(plane.xyz, center) + plane.w < -radius;
 			}
 ]]
@@ -674,7 +674,7 @@ local DRAW_DECLARATIONS = TABLE_DECLARATIONS .. [[
 			]] .. cluster_format.CLUSTER_GLSL .. software_raster.RECORD_GLSL .. [[
 
 			struct ClusterArray_t { cluster_record c[]; }; typealias ClusterArray = Ptr<ClusterArray_t>;
-			struct PairArray_t { uvec2 p[]; }; typealias PairArray = Ptr<PairArray_t>;
+			struct PairArray_t { uint2 p[]; }; typealias PairArray = Ptr<PairArray_t>;
 			struct ArgsRef_t { draw_args a; }; typealias ArgsRef = Ptr<ArgsRef_t>;
 			#define ARGS ArgsRef(compute.args).a
 ]]
@@ -689,7 +689,7 @@ local VIEW_CULL_GLSL = PLANE_GLSL .. [[
 					outside_box(compute.frustum_planes[5], raster);
 			}
 
-			bool outside_view(vec3 center, float radius) {
+			bool outside_view(float3 center, float radius) {
 				return outside_sphere(compute.frustum_planes[0], center, radius) ||
 					outside_sphere(compute.frustum_planes[1], center, radius) ||
 					outside_sphere(compute.frustum_planes[2], center, radius) ||
@@ -698,11 +698,11 @@ local VIEW_CULL_GLSL = PLANE_GLSL .. [[
 					outside_sphere(compute.frustum_planes[5], center, radius);
 			}
 
-			float view_depth(vec3 center) {
-				return dot(compute.view_w_row, vec4(center, 1.0));
+			float view_depth(float3 center) {
+				return dot(compute.view_w_row, float4(center, 1.0));
 			}
 
-			float view_pixels(vec3 center, float radius) {
+			float view_pixels(float3 center, float radius) {
 				float depth = view_depth(center);
 				return depth > 0.0 ? length(compute.view_y_row.xyz) * radius * compute.viewport_height / max(depth * 2.0, 1e-5) : 1e18;
 			}
@@ -745,7 +745,7 @@ local SHADOW_DECLARATIONS = TABLE_DECLARATIONS .. [[
 
 			]] .. cluster_format.CLUSTER_GLSL .. [[
 			struct ClusterArray_t { cluster_record c[]; }; typealias ClusterArray = Ptr<ClusterArray_t>;
-			struct PairArray_t { uvec2 p[]; }; typealias PairArray = Ptr<PairArray_t>;
+			struct PairArray_t { uint2 p[]; }; typealias PairArray = Ptr<PairArray_t>;
 			struct ArgsRef_t { shadow_args a; }; typealias ArgsRef = Ptr<ArgsRef_t>;
 			#define ARGS ArgsRef(compute.args).a
 ]]
@@ -758,7 +758,7 @@ local SHADOW_CULL_GLSL = PLANE_GLSL .. [[
 					outside_box(compute.planes[4], raster);
 			}
 
-			bool outside_shadow(vec3 center, float radius) {
+			bool outside_shadow(float3 center, float radius) {
 				return outside_sphere(compute.planes[0], center, radius) ||
 					outside_sphere(compute.planes[1], center, radius) ||
 					outside_sphere(compute.planes[2], center, radius) ||
@@ -817,30 +817,30 @@ local SELECT_LOD_GLSL = [[
 draw.WORLD_FROM_GLSL = [[
 			mat4 world_from(float m[12], float fade, float dynamic, float overlay) {
 				return mat4(
-					vec4(m[0], m[4], m[8], fade),
-					vec4(m[1], m[5], m[9], overlay),
-					vec4(m[2], m[6], m[10], dynamic),
-					vec4(m[3], m[7], m[11], 1.0)
+					float4(m[0], m[4], m[8], fade),
+					float4(m[1], m[5], m[9], overlay),
+					float4(m[2], m[6], m[10], dynamic),
+					float4(m[3], m[7], m[11], 1.0)
 				);
 			}
 
 ]]
 local OCCLUSION_GLSL = [[
-			bool is_box_occluded(vec3 box_min, vec3 box_max) {
+			bool is_box_occluded(float3 box_min, float3 box_max) {
 				if (compute.occlusion_max_mip < 0) return false;
 
-				vec2 min_uv = vec2(1.0);
-				vec2 max_uv = vec2(0.0);
+				float2 min_uv = float2(1.0);
+				float2 max_uv = float2(0.0);
 				float nearest_depth = 0.0;
 
 				for (int i = 0; i < 8; ++i) {
-					vec3 corner = vec3((i & 1) != 0 ? box_max.x : box_min.x, (i & 2) != 0 ? box_max.y : box_min.y, (i & 4) != 0 ? box_max.z : box_min.z);
-					vec4 clip = compute.hiz_view_projection * vec4(corner, 1.0);
+					float3 corner = float3((i & 1) != 0 ? box_max.x : box_min.x, (i & 2) != 0 ? box_max.y : box_min.y, (i & 4) != 0 ? box_max.z : box_min.z);
+					float4 clip = compute.hiz_view_projection * float4(corner, 1.0);
 
 					if (clip.w <= 0.0) return false;
 
-					vec3 ndc = clip.xyz / clip.w;
-					vec2 uv = ndc.xy * 0.5 + 0.5;
+					float3 ndc = clip.xyz / clip.w;
+					float2 uv = ndc.xy * 0.5 + 0.5;
 					min_uv = min(min_uv, uv);
 					max_uv = max(max_uv, uv);
 					nearest_depth = max(nearest_depth, ndc.z);
@@ -848,19 +848,19 @@ local OCCLUSION_GLSL = [[
 
 				if (max_uv.x < 0.0 || max_uv.y < 0.0 || min_uv.x > 1.0 || min_uv.y > 1.0) return false;
 
-				min_uv = clamp(min_uv, vec2(0.0), vec2(1.0));
-				max_uv = clamp(max_uv, vec2(0.0), vec2(1.0));
-				vec2 hi_z_size = vec2(textureSize(source_depth_tex, 0));
-				vec2 span = max(max_uv - min_uv, vec2(0.0));
+				min_uv = clamp(min_uv, float2(0.0), float2(1.0));
+				max_uv = clamp(max_uv, float2(0.0), float2(1.0));
+				float2 hi_z_size = float2(textureSize(source_depth_tex, 0));
+				float2 span = max(max_uv - min_uv, float2(0.0));
 				int mip_level = clamp(int(ceil(log2(max(max(span.x * hi_z_size.x, span.y * hi_z_size.y), 1.0)))), 0, compute.occlusion_max_mip);
-				ivec2 mip_size = textureSize(source_depth_tex, mip_level);
-				vec2 texels = hi_z_size / exp2(float(mip_level));
-				ivec2 texel_min = ivec2(clamp(floor(min_uv * texels), vec2(0.0), vec2(mip_size - 1)));
-				ivec2 texel_max = ivec2(clamp(floor(max_uv * texels), vec2(0.0), vec2(mip_size - 1)));
+				int2 mip_size = textureSize(source_depth_tex, mip_level);
+				float2 texels = hi_z_size / exp2(float(mip_level));
+				int2 texel_min = int2(clamp(floor(min_uv * texels), float2(0.0), float2(mip_size - 1)));
+				int2 texel_max = int2(clamp(floor(max_uv * texels), float2(0.0), float2(mip_size - 1)));
 				float sampled = 1.0;
 				sampled = min(sampled, texelFetch(source_depth_tex, texel_min, mip_level).r);
-				sampled = min(sampled, texelFetch(source_depth_tex, ivec2(texel_max.x, texel_min.y), mip_level).r);
-				sampled = min(sampled, texelFetch(source_depth_tex, ivec2(texel_min.x, texel_max.y), mip_level).r);
+				sampled = min(sampled, texelFetch(source_depth_tex, int2(texel_max.x, texel_min.y), mip_level).r);
+				sampled = min(sampled, texelFetch(source_depth_tex, int2(texel_min.x, texel_max.y), mip_level).r);
 				sampled = min(sampled, texelFetch(source_depth_tex, texel_max, mip_level).r);
 				return nearest_depth < sampled * (1.0 - compute.occlusion_depth_bias);
 			}
@@ -967,13 +967,13 @@ function create_cull_pipeline()
 
 				if (SeenArray(ARGS.seen).s[id] == 0x7FFFFFFFu) SeenArray(ARGS.seen).s[id] = 0u;
 
-				bool inside = all(greaterThanEqual(compute.camera_position, raster.box_min)) && all(lessThanEqual(compute.camera_position, raster.box_max));
+				bool inside = all((compute.camera_position >= raster.box_min)) && all((compute.camera_position <= raster.box_max));
 				float radius_pixels = inside || inst.bounds.w <= 0.0 ? 1e18 : view_pixels(inst.bounds.xyz, inst.bounds.w);
 
 				if (compute.culling_enabled != 0) {
 					if (raster.cull_distance > 0.0) {
-						vec3 nearest = clamp(compute.camera_position, raster.box_min, raster.box_max);
-						vec3 d = compute.camera_position - nearest;
+						float3 nearest = clamp(compute.camera_position, raster.box_min, raster.box_max);
+						float3 d = compute.camera_position - nearest;
 
 						if (dot(d, d) > raster.cull_distance * raster.cull_distance) return;
 					}
@@ -1006,14 +1006,14 @@ function create_cull_pipeline()
 
 				if (at != 0xFFFFFFFFu && compute.kind != 0) {
 					float center = distance(compute.camera_position, inst.bounds.xyz);
-					atomicMin(DepthRangeArray(ARGS.translucent_range).r[0], floatBitsToUint(max(center - inst.bounds.w, 0.0)));
-					atomicMax(DepthRangeArray(ARGS.translucent_range).r[1], floatBitsToUint(center + inst.bounds.w));
+					atomicMin(DepthRangeArray(ARGS.translucent_range).r[0], asuint(max(center - inst.bounds.w, 0.0)));
+					atomicMax(DepthRangeArray(ARGS.translucent_range).r[1], asuint(center + inst.bounds.w));
 					float thickness = raster.thickness;
 
 					if (thickness < 0.0) {
 						thickness = min(
-							raster.local_size.x * length(vec3(t.m[0], t.m[4], t.m[8])),
-							min(raster.local_size.y * length(vec3(t.m[1], t.m[5], t.m[9])), raster.local_size.z * length(vec3(t.m[2], t.m[6], t.m[10])))
+							raster.local_size.x * length(float3(t.m[0], t.m[4], t.m[8])),
+							min(raster.local_size.y * length(float3(t.m[1], t.m[5], t.m[9])), raster.local_size.z * length(float3(t.m[2], t.m[6], t.m[10])))
 						);
 					}
 
@@ -1065,16 +1065,16 @@ local function get_stream_cull_pipeline()
 
 				if (gl_WorkGroupID.x >= h.view_block_count) return;
 
-				uvec2 b = SceneStreamBlocks(h.view_blocks).b[gl_WorkGroupID.x];
+				uint2 b = SceneStreamBlocks(h.view_blocks).b[gl_WorkGroupID.x];
 				scene_stream_record s = SceneStreamRecords(h.records).s[b.x];
 				uint i = b.y + gl_LocalInvocationID.x;
 
 				if (i >= min(SceneStreamCounts(h.counts).n[b.x * 2u], s.room)) return;
 
 				mat4 world = SceneStreamInputs(h.inputs).w[s.first + i];
-				vec3 center = mat3(world) * s.bounds.xyz + world[3].xyz;
+				float3 center = mat3(world) * s.bounds.xyz + world[3].xyz;
 				float radius = s.bounds.w * sqrt(max(dot(world[0].xyz, world[0].xyz), max(dot(world[1].xyz, world[1].xyz), dot(world[2].xyz, world[2].xyz))));
-				vec3 to_camera = compute.camera_position - center;
+				float3 to_camera = compute.camera_position - center;
 				bool inside = dot(to_camera, to_camera) <= radius * radius;
 				float radius_pixels = inside ? 1e18 : view_pixels(center, radius);
 
@@ -1097,7 +1097,7 @@ local function get_stream_cull_pipeline()
 
 					uint e = atomicAdd(SceneStreamClusterList(compute.cluster_list).n, 1u);
 
-					if (e < uint(compute.cluster_list_capacity)) SceneStreamClusterList(compute.cluster_list).e[e] = uvec2(at, s.first_part + j);
+					if (e < uint(compute.cluster_list_capacity)) SceneStreamClusterList(compute.cluster_list).e[e] = uint2(at, s.first_part + j);
 				}
 			}
 		]],
@@ -1213,8 +1213,8 @@ local function get_cluster_pipeline()
 
 			]] .. draw.WORLD_FROM_GLSL .. [[
 
-			vec3 transform_point(float m[12], vec3 p) {
-				return vec3(
+			float3 transform_point(float m[12], float3 p) {
+				return float3(
 					m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3],
 					m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7],
 					m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]
@@ -1228,7 +1228,7 @@ local function get_cluster_pipeline()
 
 				if (pair >= uint(compute.count)) return;
 
-				uvec2 p = PairArray(ARGS.cluster_pairs).p[pair];
+				uint2 p = PairArray(ARGS.cluster_pairs).p[pair];
 				uint slot = p.x;
 				uint id = SlotArray(ARGS.slot_rows).r[slot];
 
@@ -1242,8 +1242,8 @@ local function get_cluster_pipeline()
 				instance_data inst = DataArray(ARGS.data).d[id];
 				cluster_record c = ClusterArray(ARGS.clusters).c[p.y];
 				tlas_instance t = TLASArray(ARGS.tlas).t[id];
-				float scale = max(length(vec3(t.m[0], t.m[4], t.m[8])), max(length(vec3(t.m[1], t.m[5], t.m[9])), length(vec3(t.m[2], t.m[6], t.m[10]))));
-				vec3 center = transform_point(t.m, c.bounds.xyz);
+				float scale = max(length(float3(t.m[0], t.m[4], t.m[8])), max(length(float3(t.m[1], t.m[5], t.m[9])), length(float3(t.m[2], t.m[6], t.m[10]))));
+				float3 center = transform_point(t.m, c.bounds.xyz);
 				float radius = c.bounds.w * scale;
 
 				if (compute.culling_enabled != 0 && outside_view(center, radius)) return;
@@ -1295,8 +1295,8 @@ local function get_cluster_pipeline()
 
 					if (software) {
 						SoftwareRecords(ARGS.software_records).r[record] = software_record(
-							uvec4(c.first_index, (c.index_count / 3u) | (set << 8u), at, index),
-							uvec4(inst.mesh_row, 0u, 0u, 0u)
+							uint4(c.first_index, (c.index_count / 3u) | (set << 8u), at, index),
+							uint4(inst.mesh_row, 0u, 0u, 0u)
 						);
 					}
 				}
@@ -1316,7 +1316,7 @@ local STREAM_CLUSTER_GLSL = [[
 				return sqrt(max(dot(world[0].xyz, world[0].xyz), max(dot(world[1].xyz, world[1].xyz), dot(world[2].xyz, world[2].xyz))));
 			}
 
-			bool stream_cluster_in_cut(cluster_record c, mat3 basis, vec3 origin, float scale) {
+			bool stream_cluster_in_cut(cluster_record c, mat3 basis, float3 origin, float scale) {
 				if (!cluster_lod_fine_enough(c.error * scale, basis * c.lod.xyz + origin, c.lod.w * scale)) return false;
 
 				return c.parent_error >= 1e29 || !cluster_lod_fine_enough(c.parent_error * scale, basis * c.parent.xyz + origin, c.parent.w * scale);
@@ -1363,18 +1363,18 @@ local function get_stream_cluster_pipeline()
 				if (e >= min(SceneStreamClusterList(compute.cluster_list).n, uint(compute.cluster_list_capacity))) return;
 
 				scene_stream_header h = SceneStreamHeader(ARGS.streams).h;
-				uvec2 entry = SceneStreamClusterList(compute.cluster_list).e[e];
-				uvec2 range = SceneStreamPartClusters(h.part_clusters).c[entry.y];
+				uint2 entry = SceneStreamClusterList(compute.cluster_list).e[e];
+				uint2 range = SceneStreamPartClusters(h.part_clusters).c[entry.y];
 				uint group_id = SceneStreamParts(h.parts).p[entry.y];
 				group_record group = GroupArray(ARGS.group_table).g[group_id];
 				mat4 world = WorldReadArray(ARGS.worlds).w[entry.x];
 				mat3 basis = mat3(world);
-				vec3 origin = world[3].xyz;
+				float3 origin = world[3].xyz;
 				float scale = stream_world_scale(world);
 
 				for (uint k = gl_LocalInvocationID.x; k < range.y; k += ]] .. LOCAL_SIZE .. [[u) {
 					cluster_record c = ClusterArray(ARGS.clusters).c[range.x + k];
-					vec3 center = basis * c.bounds.xyz + origin;
+					float3 center = basis * c.bounds.xyz + origin;
 					float radius = c.bounds.w * scale;
 
 					if (compute.culling_enabled != 0 && outside_view(center, radius)) continue;
@@ -1776,7 +1776,7 @@ draw.STREAM_GLSL = [[
 		uint64_t part_clusters;
 		uint view_block_count;
 		uint shadow_block_count;
-		uvec2 pad;
+		uint2 pad;
 	};
 
 	struct scene_stream_record {
@@ -1789,16 +1789,16 @@ draw.STREAM_GLSL = [[
 		uint flags;
 		uint rows;
 		uint ray_room;
-		uvec3 pad;
-		vec4 bounds;
+		uint3 pad;
+		float4 bounds;
 	};
 
 	struct SceneStreamHeader_t { scene_stream_header h; }; typealias SceneStreamHeader = Ptr<SceneStreamHeader_t>;
 	struct SceneStreamRecords_t { scene_stream_record s[]; }; typealias SceneStreamRecords = Ptr<SceneStreamRecords_t>;
 	struct SceneStreamParts_t { uint p[]; }; typealias SceneStreamParts = Ptr<SceneStreamParts_t>;
-	struct SceneStreamPartClusters_t { uvec2 c[]; }; typealias SceneStreamPartClusters = Ptr<SceneStreamPartClusters_t>;
-	struct SceneStreamClusterList_t { uint n; uint pad[3]; uvec2 e[]; }; typealias SceneStreamClusterList = Ptr<SceneStreamClusterList_t>;
-	struct SceneStreamBlocks_t { uvec2 b[]; }; typealias SceneStreamBlocks = Ptr<SceneStreamBlocks_t>;
+	struct SceneStreamPartClusters_t { uint2 c[]; }; typealias SceneStreamPartClusters = Ptr<SceneStreamPartClusters_t>;
+	struct SceneStreamClusterList_t { uint n; uint pad[3]; uint2 e[]; }; typealias SceneStreamClusterList = Ptr<SceneStreamClusterList_t>;
+	struct SceneStreamBlocks_t { uint2 b[]; }; typealias SceneStreamBlocks = Ptr<SceneStreamBlocks_t>;
 	struct SceneStreamInputs_t { mat4 w[]; }; typealias SceneStreamInputs = Ptr<SceneStreamInputs_t>;
 	struct SceneStreamCounts_t { uint n[]; }; typealias SceneStreamCounts = Ptr<SceneStreamCounts_t>;
 
@@ -2370,8 +2370,8 @@ local function get_ray_pipeline()
 				uint material_row;
 				uint flags;
 				uint mask_lod;
-				vec4 bounds;
-				vec2 lod;
+				float4 bounds;
+				float2 lod;
 				float dynamic;
 				float overlay;
 				float weathering;
@@ -2399,7 +2399,7 @@ local function get_ray_pipeline()
 
 				if (gl_WorkGroupID.x >= h.shadow_block_count) return;
 
-				uvec2 b = SceneStreamBlocks(h.shadow_blocks).b[gl_WorkGroupID.x];
+				uint2 b = SceneStreamBlocks(h.shadow_blocks).b[gl_WorkGroupID.x];
 				scene_stream_record s = SceneStreamRecords(h.records).s[b.x];
 				uint i = b.y + gl_LocalInvocationID.x;
 
@@ -2442,7 +2442,7 @@ local function get_ray_pipeline()
 					data.d[row].material_row = p.material_row;
 					data.d[row].flags = (p.mask_flags >> 8u) | 32u;
 					data.d[row].mask_lod = mask;
-					data.d[row].lod = vec2(uintBitsToFloat(uint(compute.frame)), 0.0);
+					data.d[row].lod = float2(asfloat(uint(compute.frame)), 0.0);
 					part_of.p[row] = p.part;
 				}
 			}
@@ -3030,7 +3030,7 @@ local SHADOW_ROW_GLSL = SHADOW_CULL_GLSL .. [[
 					if (outside_shadow_box(raster)) return false;
 
 					if (compute.min_caster_extent > 0.0) {
-						vec3 half_size = 0.5 * (raster.box_max - raster.box_min);
+						float3 half_size = 0.5 * (raster.box_max - raster.box_min);
 						float extent_x = dot(abs(compute.light_axis_x), half_size) * 2.0;
 						float extent_y = dot(abs(compute.light_axis_y), half_size) * 2.0;
 
@@ -3047,10 +3047,10 @@ local SHADOW_ROW_GLSL = SHADOW_CULL_GLSL .. [[
 			mat4 shadow_world(uint id, uint slot) {
 				tlas_instance t = TLASArray(ARGS.tlas).t[id];
 				return mat4(
-					vec4(t.m[0], t.m[4], t.m[8], 0.0),
-					vec4(t.m[1], t.m[5], t.m[9], float(slot)),
-					vec4(t.m[2], t.m[6], t.m[10], 0.0),
-					vec4(t.m[3], t.m[7], t.m[11], 1.0)
+					float4(t.m[0], t.m[4], t.m[8], 0.0),
+					float4(t.m[1], t.m[5], t.m[9], float(slot)),
+					float4(t.m[2], t.m[6], t.m[10], 0.0),
+					float4(t.m[3], t.m[7], t.m[11], 1.0)
 				);
 			}
 ]]
@@ -3098,8 +3098,8 @@ local function get_shadow_cluster_pipeline()
 		Write = write_shadow_block,
 		CustomDeclarations = SHADOW_DECLARATIONS,
 		Shader = SHADOW_ROW_GLSL .. cluster_lod.GetViewGLSL("compute") .. [[
-			vec3 transform_point(float m[12], vec3 p) {
-				return vec3(
+			float3 transform_point(float m[12], float3 p) {
+				return float3(
 					m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3],
 					m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7],
 					m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]
@@ -3111,7 +3111,7 @@ local function get_shadow_cluster_pipeline()
 
 				if (pair >= uint(compute.count)) return;
 
-				uvec2 p = PairArray(ARGS.cluster_pairs).p[pair];
+				uint2 p = PairArray(ARGS.cluster_pairs).p[pair];
 				uint slot = p.x;
 				uint id = SlotArray(ARGS.slot_rows).r[slot];
 
@@ -3123,7 +3123,7 @@ local function get_shadow_cluster_pipeline()
 
 				cluster_record c = ClusterArray(ARGS.clusters).c[p.y];
 				tlas_instance t = TLASArray(ARGS.tlas).t[id];
-				float scale = max(length(vec3(t.m[0], t.m[4], t.m[8])), max(length(vec3(t.m[1], t.m[5], t.m[9])), length(vec3(t.m[2], t.m[6], t.m[10]))));
+				float scale = max(length(float3(t.m[0], t.m[4], t.m[8])), max(length(float3(t.m[1], t.m[5], t.m[9])), length(float3(t.m[2], t.m[6], t.m[10]))));
 
 				if (!cluster_lod_fine_enough(c.error * scale, transform_point(t.m, c.lod.xyz), c.lod.w * scale)) return;
 				if (c.parent_error < 1e29 && cluster_lod_fine_enough(c.parent_error * scale, transform_point(t.m, c.parent.xyz), c.parent.w * scale)) return;
@@ -3188,14 +3188,14 @@ local function get_shadow_stream_pipeline()
 
 				if (gl_WorkGroupID.x >= h.shadow_block_count) return;
 
-				uvec2 b = SceneStreamBlocks(h.shadow_blocks).b[gl_WorkGroupID.x];
+				uint2 b = SceneStreamBlocks(h.shadow_blocks).b[gl_WorkGroupID.x];
 				scene_stream_record s = SceneStreamRecords(h.records).s[b.x];
 				uint i = b.y + gl_LocalInvocationID.x;
 
 				if (i >= min(SceneStreamCounts(h.counts).n[b.x * 2u + 1u], s.shadow_room)) return;
 
 				mat4 world = SceneStreamInputs(h.inputs).w[s.shadow_first + i];
-				vec3 center = mat3(world) * s.bounds.xyz + world[3].xyz;
+				float3 center = mat3(world) * s.bounds.xyz + world[3].xyz;
 				float radius = s.bounds.w * sqrt(max(dot(world[0].xyz, world[0].xyz), max(dot(world[1].xyz, world[1].xyz), dot(world[2].xyz, world[2].xyz))));
 
 				if (compute.culling_enabled != 0) {
@@ -3217,7 +3217,7 @@ local function get_shadow_stream_pipeline()
 
 					uint e = atomicAdd(SceneStreamClusterList(compute.cluster_list).n, 1u);
 
-					if (e < uint(compute.cluster_list_capacity)) SceneStreamClusterList(compute.cluster_list).e[e] = uvec2(at, s.first_part + j);
+					if (e < uint(compute.cluster_list_capacity)) SceneStreamClusterList(compute.cluster_list).e[e] = uint2(at, s.first_part + j);
 				}
 			}
 		]],
@@ -3253,12 +3253,12 @@ local function get_shadow_stream_cluster_pipeline()
 				if (e >= min(SceneStreamClusterList(compute.cluster_list).n, uint(compute.cluster_list_capacity))) return;
 
 				scene_stream_header h = SceneStreamHeader(ARGS.streams).h;
-				uvec2 entry = SceneStreamClusterList(compute.cluster_list).e[e];
-				uvec2 range = SceneStreamPartClusters(h.part_clusters).c[entry.y];
+				uint2 entry = SceneStreamClusterList(compute.cluster_list).e[e];
+				uint2 range = SceneStreamPartClusters(h.part_clusters).c[entry.y];
 				uint group_id = SceneStreamParts(h.parts).p[entry.y];
 				mat4 world = WorldReadArray(ARGS.worlds).w[entry.x];
 				mat3 basis = mat3(world);
-				vec3 origin = world[3].xyz;
+				float3 origin = world[3].xyz;
 				float scale = stream_world_scale(world);
 
 				for (uint k = gl_LocalInvocationID.x; k < range.y; k += ]] .. LOCAL_SIZE .. [[u) {

@@ -28,16 +28,16 @@ local function trace_unconfirmed(tlas, results)
 			layout(set = 0, binding = 1) uniform accelerationStructureEXT scene;
 		]],
 		Shader = [[
-			void trace(int slot, vec3 dir) {
+			void trace(int slot, float3 dir) {
 				rayQueryEXT query;
-				rayQueryInitializeEXT(query, scene, 0u, 0xFF, vec3(0.0), 0.0, normalize(dir), 100.0);
+				rayQueryInitializeEXT(query, scene, 0u, 0xFF, float3(0.0), 0.0, normalize(dir), 100.0);
 				while (rayQueryProceedEXT(query)) {}
 				results[slot] = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 0u : 1u;
 			}
 
 			void main() {
-				trace(0, vec3(-0.5, 0.0, -4.0));
-				trace(1, vec3(0.5, 0.0, -4.0));
+				trace(0, float3(-0.5, 0.0, -4.0));
+				trace(1, float3(0.5, 0.0, -4.0));
 			}
 		]],
 	}

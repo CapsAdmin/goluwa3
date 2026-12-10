@@ -177,7 +177,7 @@ surface_condition_particles.system = particles.Register{
 		}
 
 		for (uint attempt = 0u; attempt < 4u; attempt++) {
-			vec3 pick = pcg3d_unorm(uvec3(index, generation, 31u + attempt));
+			float3 pick = pcg3d_unorm(uint3(index, generation, 31u + attempt));
 			site = sites.s[uint(e.site_first) + min(uint(pick.x * float(live)), live - 1u)];
 			value = site.values[e.value_index];
 
@@ -191,39 +191,39 @@ surface_condition_particles.system = particles.Register{
 			return;
 		}
 
-		vec3 r = pcg3d_unorm(uvec3(index, generation, 7u));
-		vec3 r2 = pcg3d_unorm(uvec3(index, generation, 13u));
-		vec3 n = site.normal;
-		vec3 t1 = normalize(cross(n, abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-		vec3 t2 = cross(n, t1);
+		float3 r = pcg3d_unorm(uint3(index, generation, 7u));
+		float3 r2 = pcg3d_unorm(uint3(index, generation, 13u));
+		float3 n = site.normal;
+		float3 t1 = normalize(cross(n, abs(n.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+		float3 t2 = cross(n, t1);
 		float angle = r.x * 6.2831853;
-		vec3 disc = (t1 * cos(angle) + t2 * sin(angle)) * sqrt(r.y) * e.jitter;
-		p.position = site.position + n * 0.05 + disc + vec3(0.0, mix(e.height.x, e.height.y, r.z), 0.0);
-		p.velocity = vec3(0.0, mix(e.rise.x, e.rise.y, r2.x), 0.0) + (t1 * (r2.y - 0.5) + t2 * (r2.z - 0.5)) * 0.4 + surface_conditions_data.wind * e.wind_scale * 0.3;
-		p.life = mix(e.life.x, e.life.y, fract(r2.x * 7.31 + r.z));
+		float3 disc = (t1 * cos(angle) + t2 * sin(angle)) * sqrt(r.y) * e.jitter;
+		p.position = site.position + n * 0.05 + disc + float3(0.0, lerp(e.height.x, e.height.y, r.z), 0.0);
+		p.velocity = float3(0.0, lerp(e.rise.x, e.rise.y, r2.x), 0.0) + (t1 * (r2.y - 0.5) + t2 * (r2.z - 0.5)) * 0.4 + surface_conditions_data.wind * e.wind_scale * 0.3;
+		p.life = lerp(e.life.x, e.life.y, frac(r2.x * 7.31 + r.z));
 		p.width = e.size.x;
-		p.user.z = floatBitsToUint(min(value, 1.0));
+		p.user.z = asuint(min(value, 1.0));
 	]],
 	update = [[
 		se_emitters_t e = se_get_emitter(p);
 		float t = clamp(p.age / p.life, 0.0, 1.0);
-		p.width = mix(e.size.x, e.size.y, pow(t, 0.6));
-		vec3 q = p.position * 0.8 + vec3(0.0, -surface_conditions_data.time * 0.6, float(index & 7u) * 3.1);
-		vec3 swirl = vec3(value_noise3(q), value_noise3(q + 17.3), value_noise3(q + 41.7)) - 0.5;
-		vec3 target = surface_conditions_data.wind * e.wind_scale;
-		p.velocity += (vec3(0.0, e.buoyancy, 0.0) + swirl * e.turbulence * 4.0) * dt;
+		p.width = lerp(e.size.x, e.size.y, pow(t, 0.6));
+		float3 q = p.position * 0.8 + float3(0.0, -surface_conditions_data.time * 0.6, float(index & 7u) * 3.1);
+		float3 swirl = float3(value_noise3(q), value_noise3(q + 17.3), value_noise3(q + 41.7)) - 0.5;
+		float3 target = surface_conditions_data.wind * e.wind_scale;
+		p.velocity += (float3(0.0, e.buoyancy, 0.0) + swirl * e.turbulence * 4.0) * dt;
 		p.velocity -= (p.velocity - target) * (1.0 - exp(-e.drag * dt));
 		p.position += p.velocity * dt;
 	]],
 	visibility = [[
 		se_emitters_t e = se_get_emitter(p);
 		float t = clamp(p.age / p.life, 0.0, 1.0);
-		float alpha = mix(e.color_start.a, e.color_end.a, t) * smoothstep(0.0, 0.1, t) * min(uintBitsToFloat(p.user.z) * 1.5, 1.0);
+		float alpha = lerp(e.color_start.a, e.color_end.a, t) * smoothstep(0.0, 0.1, t) * min(asfloat(p.user.z) * 1.5, 1.0);
 
 		if (e.sparkle > 0.0) {
-			float seed = fract(p.life * 7.123);
-			float twinkle = 0.5 + 0.5 * sin(p.age * mix(14.0, 40.0, seed) + seed * 6.2831853);
-			alpha *= mix(1.0, twinkle * twinkle, e.sparkle);
+			float seed = frac(p.life * 7.123);
+			float twinkle = 0.5 + 0.5 * sin(p.age * lerp(14.0, 40.0, seed) + seed * 6.2831853);
+			alpha *= lerp(1.0, twinkle * twinkle, e.sparkle);
 		}
 
 		return alpha;
@@ -231,10 +231,10 @@ surface_condition_particles.system = particles.Register{
 	shade = [[
 		se_emitters_t e = se_get_emitter(p);
 		float t = clamp(p.age / p.life, 0.0, 1.0);
-		vec3 tint = mix(e.color_start.rgb, e.color_end.rgb, t);
+		float3 tint = lerp(e.color_start.rgb, e.color_end.rgb, t);
 
 		if (e.emissive > 0.0) {
-			float kelvin = mix(e.temperature.x, e.temperature.y, t);
+			float kelvin = lerp(e.temperature.x, e.temperature.y, t);
 			float ratio = kelvin / e.temperature.x;
 			p.radiance = effect_blackbody(kelvin) * e.emissive * ratio * ratio * ratio * ratio * ratio * ratio;
 		} else {

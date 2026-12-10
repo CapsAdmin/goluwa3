@@ -39,43 +39,43 @@ local COMMON = [[
 	struct FrameAddresses_t { uint64_t a[]; }; typealias FrameAddresses = Ptr<FrameAddresses_t>;
 	struct ChannelInfo { uint64_t frames; int width; int height; int words_per_row; int format; int count; int pad; };
 	struct ChannelInfos_t { ChannelInfo c[]; }; typealias ChannelInfos = Ptr<ChannelInfos_t>;
-	struct FrameMetas_t { vec4 m[]; }; typealias FrameMetas = Ptr<FrameMetas_t>;
+	struct FrameMetas_t { float4 m[]; }; typealias FrameMetas = Ptr<FrameMetas_t>;
 
-	float luma(vec4 v) { return dot(v.rgb, vec3(0.2126, 0.7152, 0.0722)); }
-	vec3 recorder_to_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045))); }
-	vec3 recorder_to_srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, greaterThan(c, vec3(0.0031308))); }
+	float luma(float4 v) { return dot(v.rgb, float3(0.2126, 0.7152, 0.0722)); }
+	float3 recorder_to_linear(float3 c) { return select((c > float3(0.04045)), pow((c + 0.055) / 1.055, float3(2.4)), c / 12.92); }
+	float3 recorder_to_srgb(float3 c) { return select((c > float3(0.0031308)), 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, c * 12.92); }
 
-	vec4 decode_pixel(uint64_t address, int row, int x, int format) {
+	float4 decode_pixel(uint64_t address, int row, int x, int format) {
 		FrameWords f = FrameWords(address);
 
 		if (format == 0) return unpackUnorm4x8(f.w[row + x]);
 
 		if (format == 1) {
 			float v = float((f.w[row + (x >> 2)] >> uint(8 * (x & 3))) & 255u) / 255.0;
-			return vec4(v, v, v, 1.0);
+			return float4(v, v, v, 1.0);
 		}
 
 		if (format == 2) {
 			float v = unpackHalf2x16(f.w[row + (x >> 1)])[x & 1];
-			return vec4(v, v, v, 1.0);
+			return float4(v, v, v, 1.0);
 		}
 
-		if (format == 3) return vec4(unpackHalf2x16(f.w[row + x]), 0.0, 1.0);
+		if (format == 3) return float4(unpackHalf2x16(f.w[row + x]), 0.0, 1.0);
 
-		if (format == 4) return vec4(unpackHalf2x16(f.w[row + x * 2]), unpackHalf2x16(f.w[row + x * 2 + 1]));
+		if (format == 4) return float4(unpackHalf2x16(f.w[row + x * 2]), unpackHalf2x16(f.w[row + x * 2 + 1]));
 
 		if (format == 5) {
-			float v = uintBitsToFloat(f.w[row + x]);
-			return vec4(v, v, v, 1.0);
+			float v = asfloat(f.w[row + x]);
+			return float4(v, v, v, 1.0);
 		}
 
-		if (format == 6) return vec4(uintBitsToFloat(f.w[row + x * 2]), uintBitsToFloat(f.w[row + x * 2 + 1]), 0.0, 1.0);
+		if (format == 6) return float4(asfloat(f.w[row + x * 2]), asfloat(f.w[row + x * 2 + 1]), 0.0, 1.0);
 
-		return uintBitsToFloat(uvec4(f.w[row + x * 4], f.w[row + x * 4 + 1], f.w[row + x * 4 + 2], f.w[row + x * 4 + 3]));
+		return asfloat(uint4(f.w[row + x * 4], f.w[row + x * 4 + 1], f.w[row + x * 4 + 2], f.w[row + x * 4 + 3]));
 	}
 ]]
 local STORE = [[
-	void store_group(uint64_t address, ivec2 group, ivec2 size, int words_per_row, int format) {
+	void store_group(uint64_t address, int2 group, int2 size, int words_per_row, int format) {
 		FrameWords f = FrameWords(address);
 		int row = group.y * words_per_row;
 
@@ -87,41 +87,41 @@ local STORE = [[
 			for (int i = 0; i < 4; i++) {
 				int x = group.x * 4 + i;
 
-				if (x < size.x) word |= uint(clamp(produce(ivec2(x, group.y)).r, 0.0, 1.0) * 255.0 + 0.5) << uint(8 * i);
+				if (x < size.x) word |= uint(clamp(produce(int2(x, group.y)).r, 0.0, 1.0) * 255.0 + 0.5) << uint(8 * i);
 			}
 
 			f.w[row + group.x] = word;
 		} else if (format == 2) {
-			vec2 v = vec2(0.0);
+			float2 v = float2(0.0);
 
 			for (int i = 0; i < 2; i++) {
 				int x = group.x * 2 + i;
 
-				if (x < size.x) v[i] = produce(ivec2(x, group.y)).r;
+				if (x < size.x) v[i] = produce(int2(x, group.y)).r;
 			}
 
 			f.w[row + group.x] = packHalf2x16(v);
 		} else if (format == 3) {
 			f.w[row + group.x] = packHalf2x16(produce(group).xy);
 		} else if (format == 4) {
-			vec4 v = produce(group);
+			float4 v = produce(group);
 			f.w[row + group.x * 2] = packHalf2x16(v.xy);
 			f.w[row + group.x * 2 + 1] = packHalf2x16(v.zw);
 		} else if (format == 5) {
-			f.w[row + group.x] = floatBitsToUint(produce(group).r);
+			f.w[row + group.x] = asuint(produce(group).r);
 		} else if (format == 6) {
-			vec2 v = produce(group).xy;
-			f.w[row + group.x * 2] = floatBitsToUint(v.x);
-			f.w[row + group.x * 2 + 1] = floatBitsToUint(v.y);
+			float2 v = produce(group).xy;
+			f.w[row + group.x * 2] = asuint(v.x);
+			f.w[row + group.x * 2 + 1] = asuint(v.y);
 		} else {
-			vec4 v = produce(group);
+			float4 v = produce(group);
 
-			for (int i = 0; i < 4; i++) f.w[row + group.x * 4 + i] = floatBitsToUint(v[i]);
+			for (int i = 0; i < 4; i++) f.w[row + group.x * 4 + i] = asuint(v[i]);
 		}
 	}
 
 	void main() {
-		ivec2 group = ivec2(gl_GlobalInvocationID.xy);
+		int2 group = int2(gl_GlobalInvocationID.xy);
 
 		if (group.x >= compute.groups_per_row || group.y >= compute.dst_height) return;
 
@@ -129,19 +129,19 @@ local STORE = [[
 	}
 ]]
 local PARAMS = [[
-	ivec2 output_size() { return ivec2(compute.dst_width, compute.dst_height); }
+	int2 output_size() { return int2(compute.dst_width, compute.dst_height); }
 	float param(int i) { return i == 0 ? compute.p0 : i == 1 ? compute.p1 : i == 2 ? compute.p2 : compute.p3; }
 ]]
 FrameRecorder.BOX_AVERAGE = [[
-	vec4 preprocess(ivec2 pixel) {
-		vec2 ratio = vec2(source_size()) / vec2(output_size());
-		ivec2 a = ivec2(floor(vec2(pixel) * ratio));
-		ivec2 b = max(ivec2(ceil(vec2(pixel + 1) * ratio)), a + 1);
-		vec4 sum = vec4(0.0);
+	float4 preprocess(int2 pixel) {
+		float2 ratio = float2(source_size()) / float2(output_size());
+		int2 a = int2(floor(float2(pixel) * ratio));
+		int2 b = max(int2(ceil(float2(pixel + 1) * ratio)), a + 1);
+		float4 sum = float4(0.0);
 
 		for (int y = a.y; y < b.y; y++) {
 			for (int x = a.x; x < b.x; x++) {
-				sum += source(ivec2(x, y));
+				sum += source(int2(x, y));
 			}
 		}
 
@@ -205,24 +205,24 @@ do
 				return block
 			end,
 			Shader = COMMON .. [[
-				ivec2 source_size() { return ivec2(compute.src_width, compute.src_height); }
+				int2 source_size() { return int2(compute.src_width, compute.src_height); }
 
-				vec4 recorder_fetch(int index, ivec2 p) {
-					p = clamp(p, ivec2(0), source_size() - 1) + ivec2(compute.src_x, compute.src_y);
-					vec4 v = texelFetch(TEXTURE(index), p, 0);
+				float4 recorder_fetch(int index, int2 p) {
+					p = clamp(p, int2(0), source_size() - 1) + int2(compute.src_x, compute.src_y);
+					float4 v = texelFetch(TEXTURE(index), p, 0);
 
 					if (compute.decode != 0) v.rgb = recorder_to_linear(v.rgb);
 
 					return v;
 				}
 
-				vec4 source(ivec2 p) { return recorder_fetch(compute.src_tex, p); }
-				vec4 previous(ivec2 p) { return recorder_fetch(compute.prev_tex, p); }
+				float4 source(int2 p) { return recorder_fetch(compute.src_tex, p); }
+				float4 previous(int2 p) { return recorder_fetch(compute.prev_tex, p); }
 			]] .. PARAMS .. glsl .. [[
-				vec4 produce(ivec2 pixel) {
-					vec4 v = preprocess(pixel);
+				float4 produce(int2 pixel) {
+					float4 v = preprocess(pixel);
 
-					if (compute.luma != 0) v.rgb = vec3(luma(v));
+					if (compute.luma != 0) v.rgb = float3(luma(v));
 
 					v.rgb *= compute.exposure;
 
@@ -704,20 +704,20 @@ do
 			Shader = COMMON .. table.concat(defines, "\n") .. [[
 
 				ChannelInfo channel_info(int channel) { return ChannelInfos(compute.channels).c[channel]; }
-				ivec2 channel_size(int channel) { ChannelInfo c = channel_info(channel); return ivec2(c.width, c.height); }
+				int2 channel_size(int channel) { ChannelInfo c = channel_info(channel); return int2(c.width, c.height); }
 				int channel_frames(int channel) { return channel_info(channel).count; }
 				int frame_count() { return compute.frame_count; }
 			]] .. PARAMS .. [[
-				vec4 frame_meta(int frame) { return FrameMetas(compute.meta).m[clamp(frame, 0, frame_count() - 1)]; }
+				float4 frame_meta(int frame) { return FrameMetas(compute.meta).m[clamp(frame, 0, frame_count() - 1)]; }
 
-				vec4 fetch(int channel, int frame, ivec2 pixel) {
+				float4 fetch(int channel, int frame, int2 pixel) {
 					ChannelInfo c = channel_info(channel);
 					frame = clamp(frame, 0, c.count - 1);
-					pixel = clamp(pixel, ivec2(0), ivec2(c.width, c.height) - 1);
+					pixel = clamp(pixel, int2(0), int2(c.width, c.height) - 1);
 					return decode_pixel(FrameAddresses(c.frames).a[frame], pixel.y * c.words_per_row, pixel.x, c.format);
 				}
 			]] .. glsl .. [[
-				vec4 produce(ivec2 pixel) { return map(compute.frame, pixel); }
+				float4 produce(int2 pixel) { return map(compute.frame, pixel); }
 			]] .. STORE,
 		}
 		return pipelines[key]
@@ -784,20 +784,20 @@ function Clip:Diff(source, config)
 		height = math.ceil(size.height / block),
 		p0 = block,
 		glsl = ([[
-			vec4 map(int frame, ivec2 cell) {
+			float4 map(int frame, int2 cell) {
 				int block = int(param(0));
-				vec3 sum = vec3(0.0);
+				float3 sum = float3(0.0);
 
 				for (int y = 0; y < block; y++) {
 					for (int x = 0; x < block; x++) {
-						ivec2 pixel = cell * block + ivec2(x, y);
+						int2 pixel = cell * block + int2(x, y);
 						float current = luma(fetch(SOURCE, frame, pixel));
 						float delta = frame > 0 ? current - luma(fetch(SOURCE, frame - 1, pixel)) : 0.0;
-						sum += vec3(delta, abs(delta), current);
+						sum += float3(delta, abs(delta), current);
 					}
 				}
 
-				return vec4(sum / float(block * block), 0.0);
+				return float4(sum / float(block * block), 0.0);
 			}
 		]]):gsub("SOURCE", source),
 	}
@@ -816,7 +816,7 @@ function Clip:Flow(source, config)
 		p1 = config.radius or 8,
 		p2 = config.stride or 2,
 		glsl = ([[
-			float block_difference(int frame, ivec2 origin, ivec2 shift) {
+			float block_difference(int frame, int2 origin, int2 shift) {
 				float sum = 0.0;
 				float count = 0.0;
 				int block = int(param(0));
@@ -824,7 +824,7 @@ function Clip:Flow(source, config)
 
 				for (int y = 0; y < block; y += stride) {
 					for (int x = 0; x < block; x += stride) {
-						ivec2 pixel = origin + ivec2(x, y);
+						int2 pixel = origin + int2(x, y);
 						sum += abs(luma(fetch(SOURCE, frame, pixel)) - luma(fetch(SOURCE, frame - 1, pixel + shift)));
 						count += 1.0;
 					}
@@ -833,36 +833,36 @@ function Clip:Flow(source, config)
 				return sum / count;
 			}
 
-			vec4 map(int frame, ivec2 cell) {
-				if (frame == 0) return vec4(0.0);
+			float4 map(int frame, int2 cell) {
+				if (frame == 0) return float4(0.0);
 
-				ivec2 origin = cell * int(param(0));
+				int2 origin = cell * int(param(0));
 				int radius = int(param(1));
-				float still = block_difference(frame, origin, ivec2(0));
+				float still = block_difference(frame, origin, int2(0));
 				float best = still;
-				ivec2 best_shift = ivec2(0);
+				int2 best_shift = int2(0);
 
 				for (int sy = -radius; sy <= radius; sy++) {
 					for (int sx = -radius; sx <= radius; sx++) {
-						float difference = block_difference(frame, origin, ivec2(sx, sy));
+						float difference = block_difference(frame, origin, int2(sx, sy));
 
 						if (difference < best - 0.0005) {
 							best = difference;
-							best_shift = ivec2(sx, sy);
+							best_shift = int2(sx, sy);
 						}
 					}
 				}
 
 				if (still - best < 0.004) {
 					best = still;
-					best_shift = ivec2(0);
+					best_shift = int2(0);
 				}
 
-				vec2 refined = vec2(best_shift);
+				float2 refined = float2(best_shift);
 
-				if (best_shift != ivec2(0)) {
+				if (best_shift != int2(0)) {
 					for (int axis = 0; axis < 2; axis++) {
-						ivec2 step_vec = axis == 0 ? ivec2(1, 0) : ivec2(0, 1);
+						int2 step_vec = axis == 0 ? int2(1, 0) : int2(0, 1);
 						float a = block_difference(frame, origin, best_shift - step_vec);
 						float b = block_difference(frame, origin, best_shift + step_vec);
 						float denominator = a - 2.0 * best + b;
@@ -871,7 +871,7 @@ function Clip:Flow(source, config)
 					}
 				}
 
-				return vec4(-refined, best, still);
+				return float4(-refined, best, still);
 			}
 		]]):gsub("SOURCE", source),
 	}
@@ -886,7 +886,7 @@ function Clip:Variance(source, config)
 		height = self:GetChannel(source).height,
 		frames = 1,
 		glsl = ([[
-			vec4 map(int frame, ivec2 pixel) {
+			float4 map(int frame, int2 pixel) {
 				int count = channel_frames(SOURCE);
 				float sum = 0.0;
 				float sum2 = 0.0;
@@ -905,7 +905,7 @@ function Clip:Variance(source, config)
 				}
 
 				float mean = sum / float(count);
-				return vec4(mean, sqrt(max(sum2 / float(count) - mean * mean, 0.0)), change / float(max(count - 1, 1)), max_change);
+				return float4(mean, sqrt(max(sum2 / float(count) - mean * mean, 0.0)), change / float(max(count - 1, 1)), max_change);
 			}
 		]]):gsub("SOURCE", source),
 	}
@@ -924,10 +924,10 @@ function Clip:Slice(source, config)
 		p0 = column and 1 or 0,
 		p1 = column and config.column or (config.row or math.floor(size.height / 2)),
 		glsl = ([[
-			vec4 map(int frame, ivec2 pixel) {
-				if (param(0) > 0.5) return fetch(SOURCE, pixel.x, ivec2(int(param(1)), pixel.y));
+			float4 map(int frame, int2 pixel) {
+				if (param(0) > 0.5) return fetch(SOURCE, pixel.x, int2(int(param(1)), pixel.y));
 
-				return fetch(SOURCE, pixel.y, ivec2(pixel.x, int(param(1))));
+				return fetch(SOURCE, pixel.y, int2(pixel.x, int(param(1))));
 			}
 		]]):gsub("SOURCE", source),
 	}
@@ -947,9 +947,9 @@ function Clip:Stats(source, config)
 		p0 = block,
 		p1 = config.threshold or 0.02,
 		glsl = ([[
-			vec4 map(int frame, ivec2 cell) {
+			float4 map(int frame, int2 cell) {
 				int block = int(param(0));
-				ivec2 size = channel_size(SOURCE);
+				int2 size = channel_size(SOURCE);
 				float sum = 0.0;
 				float peak = 0.0;
 				float above = 0.0;
@@ -957,11 +957,11 @@ function Clip:Stats(source, config)
 
 				for (int y = 0; y < block; y++) {
 					for (int x = 0; x < block; x++) {
-						ivec2 pixel = cell * block + ivec2(x, y);
+						int2 pixel = cell * block + int2(x, y);
 
 						if (pixel.x >= size.x || pixel.y >= size.y) continue;
 
-						vec4 v = fetch(SOURCE, frame, pixel);
+						float4 v = fetch(SOURCE, frame, pixel);
 						float m = EXPRESSION;
 						sum += m;
 						peak = max(peak, m);
@@ -970,7 +970,7 @@ function Clip:Stats(source, config)
 					}
 				}
 
-				return vec4(sum, peak, above, count);
+				return float4(sum, peak, above, count);
 			}
 		]]):gsub("SOURCE", source):gsub("EXPRESSION", config.expression or "abs(v.y)"),
 	}
@@ -1037,7 +1037,7 @@ do
 			batch = 1,
 			p0 = window,
 			glsl = ([[
-				vec4 map(int frame, ivec2 pixel) {
+				float4 map(int frame, int2 pixel) {
 					int count = channel_frames(SOURCE);
 					int window = int(param(0));
 					float sum = 0.0;
@@ -1066,7 +1066,7 @@ do
 
 					float smooth_count = float(count - window + 1);
 					float smooth_mean = smooth_sum / smooth_count;
-					return vec4(sum / float(count), flicker / float(count - 1), sqrt(max(smooth_sum2 / smooth_count - smooth_mean * smooth_mean, 0.0)), 0.0);
+					return float4(sum / float(count), flicker / float(count - 1), sqrt(max(smooth_sum2 / smooth_count - smooth_mean * smooth_mean, 0.0)), 0.0);
 				}
 			]]):gsub("SOURCE", source),
 		}
@@ -1082,7 +1082,7 @@ do
 			p2 = lags[3],
 			p3 = lags[4],
 			glsl = ([[
-				float correlation(ivec2 pixel, int lag, float mean, float variance) {
+				float correlation(int2 pixel, int lag, float mean, float variance) {
 					int count = channel_frames(SOURCE) - lag;
 					float sum = 0.0;
 
@@ -1093,7 +1093,7 @@ do
 					return sum / float(count) / variance;
 				}
 
-				vec4 map(int frame, ivec2 pixel) {
+				float4 map(int frame, int2 pixel) {
 					int count = channel_frames(SOURCE);
 					float sum = 0.0;
 					float sum2 = 0.0;
@@ -1107,9 +1107,9 @@ do
 					float mean = sum / float(count);
 					float variance = sum2 / float(count) - mean * mean;
 
-					if (variance <= mean * mean * 1e-8) return vec4(uintBitsToFloat(0x7fc00000u));
+					if (variance <= mean * mean * 1e-8) return float4(asfloat(0x7fc00000u));
 
-					return vec4(
+					return float4(
 						correlation(pixel, int(param(0)), mean, variance),
 						correlation(pixel, int(param(1)), mean, variance),
 						correlation(pixel, int(param(2)), mean, variance),
@@ -1205,37 +1205,37 @@ do
 				0 or
 				0.18 / math.max(result.mean, 1e-30),
 			glsl = ([[
-				vec3 heat(float v) {
+				float3 heat(float v) {
 					v = clamp(v, 0.0, 1.0);
-					return clamp(vec3(v * 3.0, v * 3.0 - 1.0, v * 3.0 - 2.0), 0.0, 1.0);
+					return clamp(float3(v * 3.0, v * 3.0 - 1.0, v * 3.0 - 2.0), 0.0, 1.0);
 				}
 
-				vec4 map(int frame, ivec2 pixel) {
-					ivec2 half_size = output_size() / 2;
-					ivec2 quadrant = min(pixel / half_size, ivec2(1));
-					ivec2 local_pixel = pixel - quadrant * half_size;
-					ivec2 size = channel_size(SOURCE);
-					ivec2 source_pixel = local_pixel * size / half_size;
+				float4 map(int frame, int2 pixel) {
+					int2 half_size = output_size() / 2;
+					int2 quadrant = min(pixel / half_size, int2(1));
+					int2 local_pixel = pixel - quadrant * half_size;
+					int2 size = channel_size(SOURCE);
+					int2 source_pixel = local_pixel * size / half_size;
 
-					if (quadrant == ivec2(0, 0)) {
-						if (abs(source_pixel.y - int(param(1))) * half_size.y < size.y) return vec4(0.0, 1.0, 1.0, 1.0);
+					if (quadrant == int2(0, 0)) {
+						if (abs(source_pixel.y - int(param(1))) * half_size.y < size.y) return float4(0.0, 1.0, 1.0, 1.0);
 
-						vec3 color = fetch(SOURCE, channel_frames(SOURCE) / 2, source_pixel).rgb;
+						float3 color = fetch(SOURCE, channel_frames(SOURCE) / 2, source_pixel).rgb;
 
 						if (param(3) > 0.0) color = recorder_to_srgb(clamp(color * param(3), 0.0, 1.0));
 
-						return vec4(color, 1.0);
+						return float4(color, 1.0);
 					}
 
-					vec4 n = fetch(NOISE, 0, source_pixel);
+					float4 n = fetch(NOISE, 0, source_pixel);
 
-					if (quadrant == ivec2(1, 0)) return vec4(heat(n.y * param(0)), 1.0);
+					if (quadrant == int2(1, 0)) return float4(heat(n.y * param(0)), 1.0);
 
-					if (quadrant == ivec2(0, 1)) return vec4(heat(n.z * param(0)), 1.0);
+					if (quadrant == int2(0, 1)) return float4(heat(n.z * param(0)), 1.0);
 
-					ivec2 slice_pixel = local_pixel * channel_size(SLICE) / half_size;
-					float mean = fetch(NOISE, 0, ivec2(slice_pixel.x, int(param(1)))).x;
-					return vec4(vec3(0.5 + (luma(fetch(SLICE, 0, slice_pixel)) - mean) * param(2)), 1.0);
+					int2 slice_pixel = local_pixel * channel_size(SLICE) / half_size;
+					float mean = fetch(NOISE, 0, int2(slice_pixel.x, int(param(1)))).x;
+					return float4(float3(0.5 + (luma(fetch(SLICE, 0, slice_pixel)) - mean) * param(2)), 1.0);
 				}
 			]]):gsub("SOURCE", source):gsub("NOISE", prefix):gsub("SLICE", prefix .. "_slice"),
 		}

@@ -75,25 +75,25 @@ return RenderPass.RegisterPass{
 				Shader = [[
 			]] .. model_pipeline.BuildSurfaceSamplingGlsl() .. screen_reconstruct.GetWorldPosFromUVGLSL("overlay_view", {function_name = "get_scene_pos"}) .. [[
 
-			layout(location = 0) out vec4 frag_color;
+			layout(location = 0) out float4 frag_color;
 
 			void main() {
 				if (clip_plane.Enabled != 0 && dot(in_position - clip_plane.Origin, clip_plane.Normal) < 0.0) discard;
 
-				vec4 color = get_surface_color();
+				float4 color = get_surface_color();
 
 				discard_surface_alpha(color);
 
-				vec3 lit = color.rgb + get_surface_emissive(color.rgb);
+				float3 lit = color.rgb + get_surface_emissive(color.rgb);
 
 				if (VertexTint) {
-					vec3 hue = in_vertex_color.rgb / max(max(in_vertex_color.r, max(in_vertex_color.g, in_vertex_color.b)), 1e-4);
+					float3 hue = in_vertex_color.rgb / max(max(in_vertex_color.r, max(in_vertex_color.g, in_vertex_color.b)), 1e-4);
 					lit = color.rgb * (in_vertex_color.rgb + hue);
 					color.a *= in_vertex_color.a;
 				}
 
 				if (model.RimColor.a > 0.0) {
-					vec3 view_dir = normalize(overlay_view.camera_position.xyz - in_position);
+					float3 view_dir = normalize(overlay_view.camera_position.xyz - in_position);
 					float rim = clamp(pow(1.0 - abs(dot(normalize(in_normal), view_dir)), model.RimPower) * model.RimColor.a, 0.0, 1.0);
 					float alpha = max(color.a, rim);
 					lit = (lit * color.a + model.RimColor.rgb * rim) / max(alpha, 0.0001);
@@ -101,7 +101,7 @@ return RenderPass.RegisterPass{
 				}
 
 				if (model.OcclusionRadius > 0.0) {
-					vec2 screen_uv = gl_FragCoord.xy / overlay_view.screen_size;
+					float2 screen_uv = gl_FragCoord.xy / overlay_view.screen_size;
 					float scene_depth = texture(TEXTURE(overlay_view.depth_tex), screen_uv).r;
 
 					if (scene_depth > 0.0) {
@@ -111,7 +111,7 @@ return RenderPass.RegisterPass{
 					}
 				}
 
-				frag_color = vec4(lit, color.a);
+				frag_color = float4(lit, color.a);
 			}
 		]],
 			},
