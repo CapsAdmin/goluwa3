@@ -102,8 +102,8 @@ return RenderPass.RegisterPass{
 			struct CameraMediumProbe {
 				uint m_probe_inside;
 			};
-[vk::binding(]] .. BINDING_PROBE .. [[, 0)] GLSLShaderStorageBuffer<CameraMediumProbe, Std430DataLayout> CameraMediumProbe_block;
-#define probe_inside CameraMediumProbe_block.m_probe_inside
+[vk::binding(]] .. BINDING_PROBE .. [[, 0)] RWStructuredBuffer<CameraMediumProbe, Std430DataLayout> CameraMediumProbe_block;
+#define probe_inside CameraMediumProbe_block[0].m_probe_inside
 
 		]] .. (
 					optical_rays.RAY_QUERY and

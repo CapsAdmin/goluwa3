@@ -467,9 +467,9 @@ local COMPUTE_GLSL = COMMON_GLSL .. PROTOTYPES_GLSL .. [[
 		uint m_scatter_dispatch[3];
 		uint m_scatter_job_counter;
 	};
-[vk::binding(]] .. BINDING_ARGS .. [[, 0)] GLSLShaderStorageBuffer<ScatterArgs, Std430DataLayout> ScatterArgs_block;
-#define scatter_dispatch ScatterArgs_block.m_scatter_dispatch
-#define scatter_job_counter ScatterArgs_block.m_scatter_job_counter
+[vk::binding(]] .. BINDING_ARGS .. [[, 0)] RWStructuredBuffer<ScatterArgs, Std430DataLayout> ScatterArgs_block;
+#define scatter_dispatch ScatterArgs_block[0].m_scatter_dispatch
+#define scatter_job_counter ScatterArgs_block[0].m_scatter_job_counter
 
 
 	uint scatter_index(ScatterSurface s, uint i) {

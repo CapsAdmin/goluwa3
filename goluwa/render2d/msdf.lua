@@ -31,10 +31,7 @@ local function get_pipelines()
 			end,
 			Shader = [[
 
-				struct EdgeBuffer {
-					float edges[];
-				};
-				[vk::binding(1, 0)] globallycoherent GLSLShaderStorageBuffer<EdgeBuffer, Std430DataLayout> edge_buf;
+				[vk::binding(1, 0)] globallycoherent RWStructuredBuffer<float, Std430DataLayout> edge_buf;
 
 				struct Best {
 					float dist;
@@ -59,10 +56,10 @@ local function get_pipelines()
 					int winding = 0;
 					for (int i = 0; i < compute.num_edges; i++) {
 						int idx = i * 6;
-						float ay = edge_buf.edges[idx + 1];
-						float by = edge_buf.edges[idx + 3];
+						float ay = edge_buf[idx + 1];
+						float by = edge_buf[idx + 3];
 						if ((ay > p.y) != (by > p.y)) {
-							float x_int = edge_buf.edges[idx] + (p.y - ay) / (by - ay) * (edge_buf.edges[idx + 2] - edge_buf.edges[idx]);
+							float x_int = edge_buf[idx] + (p.y - ay) / (by - ay) * (edge_buf[idx + 2] - edge_buf[idx]);
 							if (x_int > p.x) winding += (by > ay) ? 1 : -1;
 						}
 					}
@@ -76,10 +73,10 @@ local function get_pipelines()
 
 					for (int i = 0; i < compute.num_edges; i++) {
 						int idx = i * 6;
-						float2 a = float2(edge_buf.edges[idx], edge_buf.edges[idx + 1]);
-						float2 b = float2(edge_buf.edges[idx + 2], edge_buf.edges[idx + 3]);
-						int channel = int(edge_buf.edges[idx + 4] + 0.5);
-						float side = edge_buf.edges[idx + 5];
+						float2 a = float2(edge_buf[idx], edge_buf[idx + 1]);
+						float2 b = float2(edge_buf[idx + 2], edge_buf[idx + 3]);
+						int channel = int(edge_buf[idx + 4] + 0.5);
+						float side = edge_buf[idx + 5];
 
 						float2 ab = b - a;
 						float2 ap = p - a;

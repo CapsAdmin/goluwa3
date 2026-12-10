@@ -122,11 +122,11 @@ function ray_materials.GetOpticalDeclarationsGLSL(binding)
 			int m_optical_layer;
 			optical_volume m_optical_volumes[]] .. ray_materials.OPTICAL_VOLUME_SLOTS .. [[];
 		};
-[vk::binding(]] .. binding .. [[, 0)] GLSLShaderStorageBuffer<OpticalVolumes, ScalarDataLayout> OpticalVolumes_block;
-#define optical_counts OpticalVolumes_block.m_optical_counts
-#define optical_ranges OpticalVolumes_block.m_optical_ranges
-#define optical_layer OpticalVolumes_block.m_optical_layer
-#define optical_volumes OpticalVolumes_block.m_optical_volumes
+[vk::binding(]] .. binding .. [[, 0)] RWStructuredBuffer<OpticalVolumes, ScalarDataLayout> OpticalVolumes_block;
+#define optical_counts OpticalVolumes_block[0].m_optical_counts
+#define optical_ranges OpticalVolumes_block[0].m_optical_ranges
+#define optical_layer OpticalVolumes_block[0].m_optical_layer
+#define optical_volumes OpticalVolumes_block[0].m_optical_volumes
 
 	]]
 end

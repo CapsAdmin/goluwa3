@@ -963,8 +963,8 @@ local function get_pipelines()
 				struct FluidStats {
 					uint m_stats[16];
 				};
-[vk::binding(4, 0)] GLSLShaderStorageBuffer<FluidStats, Std430DataLayout> FluidStats_block;
-#define stats FluidStats_block.m_stats
+[vk::binding(4, 0)] RWStructuredBuffer<FluidStats, Std430DataLayout> FluidStats_block;
+#define stats FluidStats_block[0].m_stats
 
 			]],
 			Shader = glsl_common.GetBlackbodyGLSL() .. scene_lights.GetLightGLSLCode() .. medium_lighting.GetSunHelpersGLSL("light_data") .. atmosphere.GetGLSLDefines("light_data", "get_current_primary_sun_illuminance()") .. atmosphere.GetAerialPerspectiveGLSLCode() .. directional_shadows.GetMediumDirectionalShadowGLSL("light_data", "get_fluid_sun_visibility") .. scene_lights.GetPointShadowGLSL("light_data") .. light_occlusion.GetSamplingGLSL("light_data") .. medium_lighting.GetLightVisibilityGLSL("light_data") .. COMMON_GLSL .. SOLID_GLSL .. [[
@@ -2320,10 +2320,10 @@ function fluid_volumes.GetDeclarationGLSL(record_binding)
 			float4 m_fluid_atlas_inv;
 			fluid_record m_fluid_records[]] .. fluid_volumes.MAX_VOLUMES .. [[];
 		};
-[vk::binding(]] .. record_binding .. [[, 0)] GLSLShaderStorageBuffer<FluidRecords, ScalarDataLayout> FluidRecords_block;
-#define fluid_counts FluidRecords_block.m_fluid_counts
-#define fluid_atlas_inv FluidRecords_block.m_fluid_atlas_inv
-#define fluid_records FluidRecords_block.m_fluid_records
+[vk::binding(]] .. record_binding .. [[, 0)] RWStructuredBuffer<FluidRecords, ScalarDataLayout> FluidRecords_block;
+#define fluid_counts FluidRecords_block[0].m_fluid_counts
+#define fluid_atlas_inv FluidRecords_block[0].m_fluid_atlas_inv
+#define fluid_records FluidRecords_block[0].m_fluid_records
 
 	]]
 end

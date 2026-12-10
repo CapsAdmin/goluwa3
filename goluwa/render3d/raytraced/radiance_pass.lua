@@ -1158,10 +1158,7 @@ local HIT_LIST_GLSL = string.format(
 local function hit_sun_glsl()
 	return string.format(
 		[[
-	struct RadianceHitSun {
-		uint4 records[];
-	};
-	[vk::binding(%d, 0)] GLSLShaderStorageBuffer<RadianceHitSun, Std430DataLayout> radiance_hit_sun;
+	[vk::binding(%d, 0)] RWStructuredBuffer<uint4, Std430DataLayout> radiance_hit_sun;
 ]],
 		BINDING_HIT_SUN
 	)
@@ -1790,8 +1787,8 @@ local function pass_hit_shade()
 				}
 
 				float3 sun_offset = scene_hit_deferred_sun_origin - (origin + dir * t);
-				radiance_hit_sun.records[index * 2u] = uint4(packHalf2x16(tint.rg), packHalf2x16(float2(tint.b, sun_offset.z)), packHalf2x16(sun_offset.xy), 0u);
-				radiance_hit_sun.records[index * 2u + 1u] = uint4(asuint(scene_hit_deferred_sun), 0u);
+				radiance_hit_sun[index * 2u] = uint4(packHalf2x16(tint.rg), packHalf2x16(float2(tint.b, sun_offset.z)), packHalf2x16(sun_offset.xy), 0u);
+				radiance_hit_sun[index * 2u + 1u] = uint4(asuint(scene_hit_deferred_sun), 0u);
 			}
 		]],
 	}
@@ -1825,11 +1822,11 @@ local function pass_hit_sun_shadow()
 		Shader = candidate_glsl(2) .. [[
 			void main() {
 				]] .. HIT_RECORD_GLSL .. [[
-				float3 sun = asfloat(radiance_hit_sun.records[index * 2u + 1u].xyz);
+				float3 sun = asfloat(radiance_hit_sun[index * 2u + 1u].xyz);
 
 				if (sun == float3(0.0)) return;
 
-				uint4 r1 = radiance_hit_sun.records[index * 2u];
+				uint4 r1 = radiance_hit_sun[index * 2u];
 				float3 sun_origin = origin + dir * t + float3(unpackHalf2x16(r1.z), unpackHalf2x16(r1.y).y);
 
 				if (!scene_hit_visible(sun_origin, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), SCENE_HIT_MAX_DISTANCE)) return;
