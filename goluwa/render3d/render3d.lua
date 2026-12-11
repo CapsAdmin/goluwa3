@@ -605,9 +605,36 @@ pvars.EndGroup()
 
 do
 	local cached = Vec2(0, 0)
+	local settled_size
+	local pending_size
+	local pending_frames = 0
+
+	-- a window being dragged or maximized changes size every frame, and rebuilding every internal target each time
+	-- keeps the old sets alive until their frames finish, so the scene follows the window once its size holds
+	function render3d.UpdateSettledWindowSize()
+		local size = render.GetRenderImageSize()
+
+		if not settled_size or size.x == settled_size.x and size.y == settled_size.y then
+			settled_size = settled_size or size:Copy()
+			pending_size = nil
+			return
+		end
+
+		if pending_size and size.x == pending_size.x and size.y == pending_size.y then
+			pending_frames = pending_frames + 1
+
+			if pending_frames >= 3 then
+				settled_size = size:Copy()
+				pending_size = nil
+			end
+		else
+			pending_size = size:Copy()
+			pending_frames = 1
+		end
+	end
 
 	function render3d.GetInternalRenderSize()
-		local size = render.GetRenderImageSize()
+		local size = settled_size or render.GetRenderImageSize()
 		local height = upscale_height:Get()
 
 		-- ray reconstruction needs the gi per pixel, so the scene renders at the gi's height and DLSS upscales
@@ -1336,6 +1363,7 @@ function render3d.Initialize(config)
 
 		local pre_render_started = startup.Start()
 		render3d.UpdateAntiAliasingMode()
+		render3d.UpdateSettledWindowSize()
 		render3d.UpdateInternalRenderSize()
 
 		for _, pipeline in ipairs(render3d.pipelines_i) do
