@@ -86,8 +86,9 @@ function META:Trace(ox, oy, oz, dx, dy, dz, tmin, tmax)
 	hit.exit_distance and hit.exit_distance + tmin
 end
 
+-- traces made while the physics thread steps would wait for it, so the acoustics keep what they have until it is idle
 function META:IsReady()
-	return true
+	return physics.IsIdle()
 end
 
 function META:Submit(job)

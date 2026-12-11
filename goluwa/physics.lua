@@ -538,6 +538,11 @@ function physics.QueueSteps(dt)
 	return steps
 end
 
+-- a blocking call into the physics state now would not wait for the physics thread
+function physics.IsIdle()
+	return remote.IsIdle()
+end
+
 function physics.GetInterpolationAlpha()
 	local instance = physics.instance
 	return instance and math.clamp(instance.InterpolationAlpha, 0, 1) or 0
