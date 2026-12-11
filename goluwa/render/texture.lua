@@ -2050,6 +2050,12 @@ do
 				1
 			end
 
+			if self.format == "r16g16_sfloat" then
+				local p = ffi.cast(HalfPointer, self.pixels)
+				index = (y * self.width + x) * 2
+				return math.half2float(p[index]), math.half2float(p[index + 1]), 0, 1
+			end
+
 			if self.format == "r16g16b16a16_sfloat" then
 				local p = ffi.cast(HalfPointer, self.pixels)
 				return math.half2float(p[index]),
