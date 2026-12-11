@@ -399,6 +399,12 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		return stored / radiance_store_scale(restir_data.prev_pre_exposure_tex);
 	}
 
+	// how far a specular history may stray from this frame's neighbourhood of single rays: a reflected thing that moved leaves the history behind, but a rough lobe is its own noise and a clamp to a neighbourhood of heavy tailed samples darkens it, so only a smooth surface holds its history
+	float3 radiance_specular_history_spread(float3 mean, float3 mean_squared, float perceptual_roughness) {
+		float3 spread = 3.0 * sqrt(max(mean_squared - mean * mean, float3(0.0))) + 0.05 * mean + 1e-3;
+		return lerp(spread, float3(1e30), smoothstep(0.1, 0.3, perceptual_roughness));
+	}
+
 	struct restir_sample {
 		float3 x;
 		float3 n;
@@ -3237,10 +3243,7 @@ local function pass_accumulate()
 					}
 
 					specular_mean /= 9.0;
-					// a reflected thing that moved leaves the history behind: the history is held in what this frame's neighbourhood shows
-					float3 specular_spread = 3.0 * sqrt(max(specular_squared / 9.0 - specular_mean * specular_mean, float3(0.0))) + 0.05 * specular_mean + 1e-3;
-					// a rough lobe is its own noise and a clamp to the neighbourhood of heavy tailed samples (an emitter sample) darkens it: only a smooth surface holds its history
-					specular_spread = lerp(specular_spread, float3(1e30), smoothstep(0.1, 0.3, sqrt(lobe_width)));
+					float3 specular_spread = radiance_specular_history_spread(specular_mean, specular_squared / 9.0, sqrt(lobe_width));
 					float4 raw_specular = fetch_texel(TEXTURE(restir_data.raw_specular_tex), pos, 0);
 					raw_specular.rgb = radiance_load(raw_specular.rgb);
 					accumulated_specular = lerp(float4(clamp(history_specular.rgb, specular_mean - specular_spread, specular_mean + specular_spread), history_specular.a), raw_specular, 1.0 / specular_length);
@@ -3559,7 +3562,7 @@ local function pass_reflection_accumulate()
 				}
 
 				float3 mean = m1 / max(count, 1.0);
-				float3 spread = sqrt(max(m2 / max(count, 1.0) - mean * mean, float3(0.0)));
+				float3 spread = radiance_specular_history_spread(mean, m2 / max(count, 1.0), roughness);
 				// the reflected image moves with the point a hit distance behind the surface, a rough lobe's less so
 				float a = roughness * roughness;
 				float behind = tracked < 1e30 ? tracked * (1.0 - a) * (sqrt(max(1.0 - a, 0.0)) + a) : 0.0;
@@ -3611,7 +3614,7 @@ local function pass_reflection_accumulate()
 					history_length /= total;
 					frames = min(history_length + 1.0, lerp(4.0, 32.0, smoothstep(0.02, restir_data.reflection_roughness, roughness)));
 
-					if (history.a > 1e-4 && count > 0.0) history.rgb = clamp(history.rgb / history.a, mean - 2.0 * spread - 0.02 * mean, mean + 2.0 * spread + 0.02 * mean) * history.a;
+					if (history.a > 1e-4 && count > 0.0) history.rgb = clamp(history.rgb / history.a, mean - spread, mean + spread) * history.a;
 
 					result = raw.a > 1e-4 ? lerp(history, raw, 1.0 / frames) : history;
 				}
