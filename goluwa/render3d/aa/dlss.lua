@@ -346,6 +346,11 @@ function dlss.Evaluate(cmd, feature, inputs)
 		)
 		ngx.SetVoidPointer(
 			params,
+			"GBuffer.Emissive",
+			fill_resource("emissive", inputs.emissive, ngx.ASPECT_COLOR, false)
+		)
+		ngx.SetVoidPointer(
+			params,
 			"DLSSD.DiffuseHitDistance",
 			fill_resource("diffuse_hit_distance", inputs.diffuse_hit_distance, ngx.ASPECT_COLOR, false)
 		)

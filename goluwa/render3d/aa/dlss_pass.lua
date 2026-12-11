@@ -58,6 +58,7 @@ return RenderPass.RegisterPass{
 				{Attachment = "specular_motion"},
 				{Attachment = "specular_hit_distance"},
 				{Attachment = "diffuse_hit_distance"},
+				{Attachment = "emissive"},
 			},
 			Resolution = "internal",
 			IsEnabled = is_ray_reconstruction,
@@ -68,6 +69,7 @@ return RenderPass.RegisterPass{
 				{"r16g16_sfloat", {"specular_motion", "rg"}},
 				{"r32_sfloat", {"specular_hit_distance", "r"}},
 				{"r32_sfloat", {"diffuse_hit_distance", "r"}},
+				{"r16g16b16a16_sfloat", {"emissive", "rgba", post_source.PRE_EXPOSURE_HEADROOM}},
 			},
 			UniformBuffers = {
 				{
@@ -76,6 +78,7 @@ return RenderPass.RegisterPass{
 						render3d.camera_block,
 						render3d.prev_camera_block,
 						gbuffer_layout.block,
+						post_source.pre_exposure_block,
 						{"brdf_lut_tex", "int"},
 						{"hit_distance_tex", "int"},
 					},
@@ -83,11 +86,11 @@ return RenderPass.RegisterPass{
 						local hit_distance = get_hit_distance_texture()
 						block.hit_distance_tex = hit_distance and self:GetTextureIndex(hit_distance) or -1
 						block.brdf_lut_tex = self:GetTextureIndex(assert(assets.GetTexture("textures/render/brdf_lut.lua")))
-						return block
+						return post_source.WritePreExposureBlock(self, block)
 					end,
 				},
 			},
-			Shader = glsl_common.GetLuminanceGLSL() .. ibl.GetBRDFGLSLCode() .. gbuffer_layout.GetDecodeGLSL("guide_data") .. [[
+			Shader = glsl_common.GetLuminanceGLSL() .. ibl.GetBRDFGLSLCode() .. gbuffer_layout.GetDecodeGLSL("guide_data") .. post_source.GetPreExposureGLSL("guide_data") .. [[
 			void main() {
 				if (!pass_init()) return;
 				int2 pixel = pass_pixel;
@@ -100,6 +103,7 @@ return RenderPass.RegisterPass{
 					set_specular_motion(float2(0.0));
 					set_specular_hit_distance(0.0);
 					set_diffuse_hit_distance(0.0);
+					set_emissive(float4(0.0));
 					return;
 				}
 
@@ -116,6 +120,7 @@ return RenderPass.RegisterPass{
 				float3 specular = (F0 * env_brdf.x + float3(F90(F0)) * env_brdf.y) * GGXEnergyCompensation(F0, env_brdf);
 				set_diffuse_albedo(float4(albedo * max(1.0 - specular, float3(0.0)) * (1.0 - metallic), 1.0));
 				set_specular_albedo(float4(specular, 1.0));
+				set_emissive(float4(gbuffer_emissive(pixel) * get_pre_exposure(), 1.0));
 				set_normal_roughness(float4(N, perceptual_roughness));
 				float2 hit_distances = guide_data.hit_distance_tex != -1 ? fetch_texel(TEXTURE(guide_data.hit_distance_tex), int2(uv * float2(texture_size(TEXTURE(guide_data.hit_distance_tex), 0))), 0).rg : float2(0.0);
 				set_specular_hit_distance(hit_distances.x);
@@ -179,6 +184,7 @@ return RenderPass.RegisterPass{
 					inputs.specular_motion = guide_attachment(4)
 					inputs.specular_hit_distance = guide_attachment(5)
 					inputs.diffuse_hit_distance = guide_attachment(6)
+					inputs.emissive = guide_attachment(7)
 				end
 
 				dlss.Evaluate(
