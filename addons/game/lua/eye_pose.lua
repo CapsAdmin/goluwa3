@@ -71,12 +71,13 @@ local function write_limb(matrix, from, to)
 	write(matrix, from, scratch)
 end
 
-local function ground_foot(foot, owner, scale)
+-- the ground under a foot is cosmetic, so a ray of the last frame is good enough when the physics thread is busy
+local function ground_foot(side, foot, owner, scale)
 	local foot_height = FOOT_HEIGHT * scale
 	local ground_bound = GROUND_BOUND * scale
 	local plane = foot.y - foot_height
 	local hit = physics.instance and
-		physics.RayCast(Vec3(foot.x, plane + ground_bound, foot.z), DOWN, ground_bound * 2, owner)
+		physics.RayCastAsync(side, Vec3(foot.x, plane + ground_bound, foot.z), DOWN, ground_bound * 2, owner)
 	foot.y = (hit and hit.position.y or plane) + foot_height - FOOT_SINK * scale
 	return foot, hit
 end
@@ -366,13 +367,13 @@ function eye_pose.Compute(state, bones, owner, dt)
 
 			foot = side.planted
 		elseif not side.planted or (side.planted - home):GetLength() > LEG_LENGTH * 2 then
-			side.planted = ground_foot(target_foot, owner, scale)
+			side.planted = ground_foot(side, target_foot, owner, scale)
 			side.step_time = nil
 			side.fall = 0
 			foot = side.planted
 		elseif side.fall > 0 then
 			local hit
-			side.planted, hit = ground_foot(side.planted, owner, scale)
+			side.planted, hit = ground_foot(side, side.planted, owner, scale)
 
 			if hit then impacts.FireFootstep(owner, side.part, hit, side.fall) end
 
@@ -383,7 +384,7 @@ function eye_pose.Compute(state, bones, owner, dt)
 
 			if side.step_time >= 1 then
 				local hit
-				side.planted, hit = ground_foot(target_foot, owner, scale)
+				side.planted, hit = ground_foot(side, target_foot, owner, scale)
 
 				if hit then
 					impacts.FireFootstep(owner, side.part, hit, math.pi * STEP_LIFT / step_duration)
@@ -392,7 +393,7 @@ function eye_pose.Compute(state, bones, owner, dt)
 				side.step_time = nil
 				foot = side.planted
 			else
-				ground_foot(target_foot, owner, scale)
+				ground_foot(side, target_foot, owner, scale)
 				local t = side.step_time * side.step_time * (3 - 2 * side.step_time)
 				foot = side.step_from + (target_foot - side.step_from) * t
 				foot.y = foot.y + math.sin(side.step_time * math.pi) * STEP_LIFT
