@@ -20,7 +20,15 @@ local function ensure_disk_cache_dir()
 end
 
 local function get_source_key(glsl)
-	return slang.identity .. (slang.debug_info and ":debug" or "") .. "\0" .. glsl
+	return slang.identity .. (
+			slang.debug_info and
+			":debug" or
+			""
+		) .. (
+			slang.optimization_level == 0 and
+			"" or
+			":O" .. slang.optimization_level
+		) .. "\0" .. glsl
 end
 
 function spirv_cache.GetPath(glsl, shader_type)

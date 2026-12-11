@@ -9,7 +9,6 @@ local SLANG_SOURCE_LANGUAGE_SLANG = 1
 local SLANG_SPIRV = 6
 local SLANG_TARGET_FLAG_GENERATE_SPIRV_DIRECTLY = bit.lshift(1, 10)
 local SLANG_MATRIX_LAYOUT_ROW_MAJOR = 1
-local SLANG_OPTIMIZATION_LEVEL_NONE = 0
 local SLANG_DEBUG_INFO_LEVEL_NONE = 0
 local SLANG_DEBUG_INFO_LEVEL_STANDARD = 2
 local stages = {
@@ -30,6 +29,7 @@ local stages = {
 }
 mod.identity = ""
 mod.debug_info = os.getenv("GOLUWA_SHADER_DEBUG") == "1"
+mod.optimization_level = tonumber(os.getenv("GOLUWA_SLANG_OPTIMIZE") or 3)
 
 function mod.Initialize(slang_lib)
 	if not blob_box then
@@ -156,7 +156,7 @@ function mod.compile(source, shader_type, capabilities)
 
 	-- slang names layouts by its own row/column convention, which is transposed relative to spir-v: this emits ColMajor like glsl
 	lib.spSetMatrixLayoutMode(request, SLANG_MATRIX_LAYOUT_ROW_MAJOR)
-	lib.spSetOptimizationLevel(request, SLANG_OPTIMIZATION_LEVEL_NONE)
+	lib.spSetOptimizationLevel(request, mod.optimization_level)
 	lib.spSetDebugInfoLevel(
 		request,
 		mod.debug_info and SLANG_DEBUG_INFO_LEVEL_STANDARD or SLANG_DEBUG_INFO_LEVEL_NONE
