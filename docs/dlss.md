@@ -21,14 +21,20 @@ NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi 
 
 ## The passes
 
-- `r_aa dlss` replaces taa: jittered color, gbuffer depth (reversed) and velocity in, an output sized image out. With `r_upscale_height` below the window height it also upscales (DLAA when equal). `r_upscale_height` must be set before the pipelines are built (stored pvar or `GOLUWA_PVARS`).
+- `r_aa dlss` replaces taa: jittered color, gbuffer depth (reversed) and velocity in, an output sized image out. With `r_upscale_height` below the window height it also upscales; the NGX quality mode is picked from the upscale ratio (DLAA at 1, up to ultra performance above 2), since a mode rejects ratios outside its range.
 - `r_aa dlss_rr` is ray reconstruction: it also takes diffuse albedo, specular albedo, normal with roughness, specular motion and the reflection hit distance (`dlss_guides`, at the render size) and denoises the color itself.
 - Conventions: the jitter is taa's in pixels, the velocity (current minus previous in uv) is scaled by minus the render size; the color is pre-exposed with `Pre.Exposure` 1 and auto exposure.
 - A feature is created with the command buffer of the frame that first needs it and recreated (after a device wait) when the render or output size changes.
 
 ## Raw samples for ray reconstruction
 
-`render3d.IsDenoisingBypassed()` (true with `dlss_rr`) switches the engine's own denoisers off so the network sees noisy but unbiased light: the screen GI (`radiance`) skips temporal reuse, accumulation and filtering, ray shadows are traced per light in the lighting pass instead of the filtered `ray_shadow_*` passes, caustics drop their temporal history, and the path tracer writes the current frame's samples (`pt_raw`). Probe GI is not bypassed since its probes are already smooth. The principle: the network needs noise that is new every frame; anything carried over frames (reservoirs, history) looks like detail to it and survives as blotches. Judge sampler changes under `dlss_rr` by the output, not by the input's noise.
+`render3d.IsDenoisingBypassed()` (true with `dlss_rr`) switches the engine's own denoisers off so the network sees noisy but unbiased light: the screen GI (`radiance`) skips temporal reuse, accumulation and filtering, ray shadows are traced per light in the lighting pass instead of the filtered `ray_shadow_*` passes, caustics drop their temporal history, and the path tracer writes the current frame's samples (`pt_raw`). Probe GI is not bypassed since its probes are already smooth.
+
+- The screen GI runs at the render size with every pixel tracing (`radiance.GetScale`, `GetRayShare`), which also takes the reflection accumulation path (only used below full resolution) out. A gi pixel standing for a block, or a pixel borrowing a neighbour's ray, hands the network noise correlated over several pixels, which it keeps as blotches.
+- With `r_upscale_height` -1 the scene renders at the gi's height cap (`radiance.GetHeightCap`) and DLSS upscales: native gi at 4K costs several GiB more. Pay for quality with `radiance_height`, not by reducing the gi resolution below the render size.
+- The mode is resolved once per frame (`render3d.UpdateAntiAliasingMode`, `AntiAliasingModeChanged`) so the gi framebuffers can be rebuilt before any pass records.
+
+The principle: the network needs noise that is new every frame; anything carried over frames (reservoirs, history) looks like detail to it and survives as blotches. Judge sampler changes under `dlss_rr` by the output, not by the input's noise.
 
 Inspecting: `lighting_debug_indirect` shows the indirect light times albedo (still a valid input for demodulation); `lighting_debug_reflections` shows the specular the lighting reads; `r_dlss_show_input` makes the post chain show what DLSS is given instead of its output while DLSS keeps running, so toggling it compares the same frame.
 

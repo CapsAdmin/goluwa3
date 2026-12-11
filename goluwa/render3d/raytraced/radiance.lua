@@ -33,6 +33,8 @@ local function recreate_framebuffers()
 	end
 end
 
+event.AddListener("AntiAliasingModeChanged", "radiance_height", recreate_framebuffers)
+
 event.AddListener("RenderQualityChanged", "radiance_height", function()
 	if radiance.height:Get() == -1 then recreate_framebuffers() end
 end)
@@ -41,7 +43,7 @@ radiance.height = pvars.Setup2{
 	key = "radiance_height",
 	default = -1,
 	integer = true,
-	help = "the most rows the gi reservoirs are kept, resampled and denoised at, whatever the window size: the gi runs at the render size divided by the smallest whole number that fits, so a gi pixel stands for a block of 1x1, 2x2, 3x3... screen pixels. -1 follows r_quality (high 720, medium 540, low 360). below full a gi pixel stands for one of the screen pixels under it and loses its history where those pixels are different surfaces (foliage). radiance_rays sets how many of them trace",
+	help = "the most rows the gi reservoirs are kept, resampled and denoised at, whatever the window size: the gi runs at the render size divided by the smallest whole number that fits, so a gi pixel stands for a block of 1x1, 2x2, 3x3... screen pixels. -1 follows r_quality (high 720, medium 540, low 360). below full a gi pixel stands for one of the screen pixels under it and loses its history where those pixels are different surfaces (foliage). radiance_rays sets how many of them trace. with r_aa dlss_rr the gi runs at the render size",
 	callback = function(value)
 		assert(value == -1 or value > 0, "radiance_height must be -1 or more than 0")
 		recreate_framebuffers()
@@ -67,7 +69,7 @@ radiance.rays = pvars.Setup2{
 	key = "radiance_rays",
 	default = "half",
 	enums = {"every", "half", "quarter"},
-	help = "which gi pixels trace a new ray each frame: every one, half of them (a checkerboard) or one of each 2x2 (a different one every frame). the others keep their reservoir and take this frame's new samples from their neighbours, so every pixel has a history of its own surface at a fraction of the rays. blocks of 16x16 gi pixels that radiance_rays_smooth, radiance_rays_disocclusion or radiance_rays_edges pick trace every pixel",
+	help = "which gi pixels trace a new ray each frame: every one, half of them (a checkerboard) or one of each 2x2 (a different one every frame). the others keep their reservoir and take this frame's new samples from their neighbours, so every pixel has a history of its own surface at a fraction of the rays. blocks of 16x16 gi pixels that radiance_rays_smooth, radiance_rays_disocclusion or radiance_rays_edges pick trace every pixel. with r_aa dlss_rr every pixel traces",
 }
 radiance.rays_smooth = pvars.Setup2{
 	key = "radiance_rays_smooth",
@@ -422,17 +424,22 @@ do
 	end
 end
 
+-- ray reconstruction wants independent noise in every pixel: every pixel traces and the gi runs at the render size
 function radiance.GetRayShare()
+	if render3d.GetAntiAliasingMode() == "dlss_rr" then return 1 end
+
 	return radiance.RAY_SHARES[radiance.rays:Get()]
 end
 
-function radiance.GetScale()
+function radiance.GetHeightCap()
 	local height = radiance.height:Get()
-	return 1 / math.ceil(render3d.GetInternalRenderSize().y / (
-				height == -1 and
-				quality.Get().gi_height or
-				height
-			))
+	return height == -1 and quality.Get().gi_height or height
+end
+
+function radiance.GetScale()
+	if render3d.GetAntiAliasingMode() == "dlss_rr" then return 1 end
+
+	return 1 / math.ceil(render3d.GetInternalRenderSize().y / radiance.GetHeightCap())
 end
 
 do

@@ -195,13 +195,16 @@ end
 local function create_feature(cmd, feature, inputs)
 	local params = ngx.AllocateParameters()
 	local flags = ngx.FeatureFlags.IsHDR + ngx.FeatureFlags.MVLowRes + ngx.FeatureFlags.DepthInverted + ngx.FeatureFlags.AutoExposure
-	local quality = (
-			inputs.render_width == inputs.output_width and
-			inputs.render_height == inputs.output_height
-		)
-		and
+	local ratio = inputs.output_height / inputs.render_height
+	local quality = ratio <= 1 and
 		ngx.PerfQuality.DLAA or
-		ngx.PerfQuality.MaxQuality
+		ratio <= 1.5 and
+		ngx.PerfQuality.MaxQuality or
+		ratio <= 1.72 and
+		ngx.PerfQuality.Balanced or
+		ratio <= 2 and
+		ngx.PerfQuality.MaxPerf or
+		ngx.PerfQuality.UltraPerformance
 	ngx.SetUI(params, "CreationNodeMask", 1)
 	ngx.SetUI(params, "VisibilityNodeMask", 1)
 	ngx.SetUI(params, "Width", inputs.render_width)

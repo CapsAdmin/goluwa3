@@ -31,6 +31,7 @@ local fluid = import("goluwa/physics/fluid.lua")
 local light_components = import("goluwa/entities/components/light.lua")
 local dlss = import("goluwa/render3d/aa/dlss.lua")
 local ngx = import("goluwa/bindings/ngx.lua")
+local radiance = import("goluwa/render3d/raytraced/radiance.lua")
 local wireframe
 
 local function is_gbuffer_pipeline(pipeline)
@@ -594,7 +595,7 @@ local upscale_height = pvars.Setup2{
 	default = -1,
 	integer = true,
 	store = true,
-	help = "the height in pixels the 3d scene is rendered at before it is upscaled to the window, the width follows the window's aspect. taa upscales temporally (fsr3), the other anti-aliasing modes spatially (fsr1's easu). -1, or a height at or above the window's, renders at the window size",
+	help = "the height in pixels the 3d scene is rendered at before it is upscaled to the window, the width follows the window's aspect. taa upscales temporally (fsr3), dlss and dlss_rr with DLSS, the other anti-aliasing modes spatially (fsr1's easu). -1, or a height at or above the window's, renders at the window size, except under dlss_rr, which renders at the gi's height (radiance_height)",
 	callback = function(value)
 		assert(value == -1 or value > 0, "r_upscale_height must be -1 or more than 0")
 	end,
@@ -607,6 +608,11 @@ do
 	function render3d.GetInternalRenderSize()
 		local size = render.GetRenderImageSize()
 		local height = upscale_height:Get()
+
+		-- ray reconstruction needs the gi per pixel, so the scene renders at the gi's height and DLSS upscales
+		if height == -1 and render3d.GetAntiAliasingMode() == "dlss_rr" then
+			height = radiance.GetHeightCap()
+		end
 
 		if height == -1 or height >= size.y then return size end
 
