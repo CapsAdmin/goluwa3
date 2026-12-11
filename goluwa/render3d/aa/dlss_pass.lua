@@ -157,6 +157,42 @@ return RenderPass.RegisterPass{
 		]],
 		},
 		{
+			Name = "dlss_motion",
+			ComputePass = true,
+			StorageImages = {{Attachment = "motion"}},
+			Resolution = "internal",
+			IsEnabled = is_enabled,
+			ColorFormat = {{"r16g16_sfloat", {"motion", "rg"}}},
+			UniformBuffers = {
+				{
+					Name = "motion_data",
+					Block = {
+						render3d.camera_block,
+						render3d.prev_camera_block,
+						gbuffer_layout.block,
+					},
+				},
+			},
+			-- the gbuffer writes no velocity where nothing was drawn, so the sky is reprojected here as a direction, like taa does
+			Shader = gbuffer_layout.GetDecodeGLSL("motion_data") .. [[
+			void main() {
+				if (!pass_init()) return;
+				int2 pixel = pass_pixel;
+
+				if (gbuffer_depth(pixel) > 0.0) {
+					set_motion(fetch_texel(TEXTURE(motion_data.velocity_tex), pixel, 0).xy);
+					return;
+				}
+
+				float2 uv = (float2(pixel) + 0.5) / motion_data.render_size;
+				float4 view_position = mul(float4(uv * 2.0 - 1.0, 0.5, 1.0), motion_data.inv_projection);
+				float3 direction = mul(float4(view_position.xyz / view_position.w, 0.0), motion_data.inv_view).xyz;
+				float4 previous_clip = mul(mul(float4(direction, 0.0), motion_data.prev_view), motion_data.prev_projection);
+				set_motion(uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5));
+			}
+		]],
+		},
+		{
 			Name = "dlss",
 			ComputePass = true,
 			IsEnabled = is_enabled,
@@ -188,7 +224,7 @@ return RenderPass.RegisterPass{
 				inputs.output_height = output:GetHeight()
 				inputs.color = color
 				inputs.depth = gbuffer_layout.GetDepthTexture()
-				inputs.motion = gbuffer_layout.GetTexture("velocity")
+				inputs.motion = render3d.pipelines.dlss_motion:GetFramebuffer():GetAttachment("motion")
 				inputs.output = output
 				inputs.jitter_x = jitter.x * inputs.render_width / viewport.w
 				inputs.jitter_y = jitter.y * inputs.render_height / viewport.h
