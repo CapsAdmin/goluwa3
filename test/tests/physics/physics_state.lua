@@ -1,6 +1,7 @@
 local T = import("test/environment.lua")
 local physics = import("goluwa/physics.lua")
 local Entity = import("goluwa/entities/entity.lua")
+local event = import("goluwa/event.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local test_helpers = import("test/physics_helpers.lua")
@@ -105,6 +106,111 @@ T.TestPhysics("a write on the mirror reaches the physics state and a step copies
 	box:Remove()
 end)
 
+local function falling_box()
+	physics.instance.FrameAccumulator = 0
+	return Entity.New{
+		transform = {Position = Vec3(0, 10, 0)},
+		rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))},
+	}
+end
+
+T.TestPhysics("steps queued by a frame run on the physics thread and are taken by the next", function()
+	local box = falling_box()
+	local body = box.rigid_body
+	T(physics.QueueSteps(1 / 60))["=="](1)
+	T(body.Position.y)["=="](10)
+	physics.FinishSteps()
+	T(body.Position.y)["<"](10)
+	T(body.Velocity.y)["<"](0)
+	T(box.transform:GetPosition().y)["=="](body.Position.y)
+	box:Remove()
+	physics.FinishSteps()
+end)
+
+T.TestPhysics("a write made while a job runs is kept over what that job brings back", function()
+	local box = falling_box()
+	local body = box.rigid_body
+	physics.QueueSteps(1 / 60)
+	body:SetVelocity(Vec3(0, 10, 0))
+	physics.FinishSteps()
+	T(body.Velocity.y)["=="](10)
+	T(body.Position.y)["<"](10)
+	physics.QueueSteps(1 / 60)
+	physics.FinishSteps()
+	T(body.Velocity.y)["~"](10 - 9.81 / 60, 1e-3)
+	box:Remove()
+	physics.FinishSteps()
+end)
+
+T.TestPhysics("a query made while a job runs sees the world that job leaves", function()
+	local floor = create_box(Vec3(0, 0, 0))
+	local box = falling_box()
+	physics.QueueSteps(1 / 60)
+	local hit = physics.RayCast(Vec3(0, 20, 0), Vec3(0, -1, 0), 100, nil, nil, {IgnoreRigidBodies = false})
+	T(hit.entity == box)["=="](true)
+	T(hit.position.y)["<"](10.5)
+	physics.FinishSteps()
+	floor:Remove()
+	box:Remove()
+	physics.FinishSteps()
+end)
+
+T.TestPhysics("a call made by a PhysicsUpdate listener between queued steps keeps their events", function()
+	local ground = Entity.New{
+		transform = {Position = Vec3(0, -0.5, 0)},
+		rigid_body = {Shape = BoxShape.New(Vec3(8, 1, 8)), MotionType = "static"},
+	}
+	local box = falling_box()
+	box.transform:SetPosition(Vec3(0, 0.52, 0))
+	box.rigid_body:SetVelocity(Vec3(0, -6, 0))
+	local impacts = 0
+
+	event.AddListener("PhysicsImpact", "physics_state_test", function()
+		impacts = impacts + 1
+	end)
+
+	event.AddListener("PhysicsUpdate", "physics_state_test", function()
+		physics.RayCast(Vec3(20, 5, 0), Vec3(0, -1, 0), 10)
+	end)
+
+	T(physics.QueueSteps(2 / 60))["=="](2)
+	physics.FinishSteps()
+	event.RemoveListener("PhysicsImpact", "physics_state_test")
+	event.RemoveListener("PhysicsUpdate", "physics_state_test")
+	T(impacts)["=="](1)
+	box:Remove()
+	ground:Remove()
+	physics.FinishSteps()
+end)
+
+T.TestPhysics("a body removed while a job runs keeps its handle until the job that let go of it is taken", function()
+	local remote = import("goluwa/physics/remote.lua")
+	local first = falling_box()
+	local handle = first.rigid_body.Handle
+	physics.QueueSteps(1 / 60)
+	first:Remove()
+	physics.FinishSteps()
+	local made = {}
+
+	for i = 1, 64 do
+		made[i] = Entity.New{transform = {}, rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))}}
+		T(made[i].rigid_body.Handle ~= handle)["=="](true)
+	end
+
+	physics.QueueSteps(1 / 60)
+	physics.FinishSteps()
+	local reused = Entity.New{transform = {}, rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))}}
+	T(reused.rigid_body.Handle)["=="](handle)
+	T(remote.bodies[handle] == reused.rigid_body)["=="](true)
+	reused:Remove()
+
+	for _, entity in ipairs(made) do
+		entity:Remove()
+	end
+
+	physics.FinishSteps()
+end)
+
 T.TestPhysics("a removed body's row is reused only after a step has let go of it", function()
 	local remote = import("goluwa/physics/remote.lua")
 	local first = Entity.New{transform = {}, rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))}}
@@ -116,7 +222,7 @@ T.TestPhysics("a removed body's row is reused only after a step has let go of it
 	local made = {}
 	local reused
 
-	for i = 1, 64 do
+	for i = 1, 256 do
 		made[i] = Entity.New{
 			transform = {Position = Vec3(i * 3, 5, 0)},
 			rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))},

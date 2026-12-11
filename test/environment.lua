@@ -15,6 +15,9 @@ do
 	_G.PHYSICS = true
 end
 
+-- tests step physics from the frame loop and check it right after, so every step finishes before the frame goes on
+import("goluwa/physics.lua")
+import("goluwa/cli/pvars.lua").SetSession("phys_async", false)
 import("goluwa/assets.lua").RegisterRenderTextures()
 local has_rendering = false
 

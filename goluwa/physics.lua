@@ -28,6 +28,14 @@ local tickrate = pvars.Setup2{
 		if not initial then physics.SetFixedTimeStep(1 / hz) end
 	end,
 }
+local async = pvars.Setup2{
+	key = "phys_async",
+	category = "Debug",
+	group = "Physics",
+	store = false,
+	default = true,
+	help = "simulate on the physics thread while the frame goes on: the steps a frame queues run during its render and are taken the next frame. off waits for every step, which keeps runs reproducible",
+}
 local asm_kernels = pvars.Setup2{
 	key = "phys_asm_kernels",
 	category = "Debug",
@@ -55,6 +63,7 @@ function physics.Initialize(config)
 		InterpolationAlpha = 0,
 		StepIndex = 0,
 		Time = 0,
+		TakenTime = 0,
 		RayCast = physics.RayCast,
 		Sweep = physics.Sweep,
 		SweepCollider = physics.SweepCollider,
@@ -77,9 +86,23 @@ function physics.Initialize(config)
 		"Update",
 		"physics",
 		function(dt)
-			physics.UpdateFixed(dt)
+			if async:Get() then
+				physics.TakeSteps()
+			else
+				physics.UpdateFixed(dt)
+			end
 		end,
 		{priority = 50}
+	)
+
+	-- queued last so calls into the physics state made during the frame find its thread idle
+	event.AddListener(
+		"LateUpdate",
+		"physics",
+		function(dt)
+			if async:Get() then physics.QueueSteps(dt) end
+		end,
+		{priority = -100}
 	)
 
 	event.AddListener("ShutDown", "physics_state", remote.Stop)
@@ -238,8 +261,11 @@ do
 		local address, count, events, step_index, time = reply:decode(), reply:decode(), reply:decode(), reply:decode(), reply:decode()
 		local collisions, collision_count = ffi.cast(wire.CollisionRecordPointer, reply:decode()), reply:decode()
 		local pair_events, pair_event_count = ffi.cast(wire.EventRecordPointer, reply:decode()), reply:decode()
-		physics.instance.StepIndex = step_index
-		physics.instance.Time = time
+		local instance = physics.instance
+		-- steps queued after this job already counted themselves
+		instance.StepIndex = math.max(instance.StepIndex, step_index)
+		instance.Time = time
+		instance.TakenTime = time
 		local handles = ffi.cast(HandlePointer, address)
 
 		for i = 0, count - 1 do
@@ -352,6 +378,7 @@ function physics.UpdateFixed(dt)
 		event.Call("PhysicsUpdate", fixed_dt)
 		sync_fluid(instance.Time)
 		remote.Tick("tick", fixed_dt, instance.Time, get_time() - tick_start, instance.SlowStepTime)
+		instance.StepIndex = instance.StepIndex + 1
 		run_job()
 		accumulator = accumulator - fixed_dt
 		steps = steps + 1
@@ -366,6 +393,79 @@ function physics.UpdateFixed(dt)
 
 	instance.FrameAccumulator = accumulator
 	instance.InterpolationAlpha = accumulator / fixed_dt
+	instance.QueuedGameTime = nil
+	return steps
+end
+
+-- draws the taken steps at the time the frame that queued them had reached, which is where the synchronous loop drew them a frame earlier
+local function update_taken_alpha(instance)
+	instance.InterpolationAlpha = (instance.QueuedGameTime - instance.TakenTime) / instance.FixedTimeStep
+end
+
+function physics.TakeSteps()
+	local instance = physics.instance
+
+	if not instance.QueuedGameTime then return end
+
+	if remote.Poll() then
+		local reply = remote.TakeReply()
+
+		if reply then physics.ApplyStepReply(reply) end
+	end
+
+	update_taken_alpha(instance)
+end
+
+function physics.QueueSteps(dt)
+	if not dt or dt <= 0 then return 0 end
+
+	local instance = physics.instance
+
+	if instance.MaxFrameTime > 0 then dt = math.min(dt, instance.MaxFrameTime) end
+
+	local accumulator = instance.FrameAccumulator + dt
+
+	-- the physics thread is behind: the simulation slows down instead of the next job growing
+	if not remote.Poll() then
+		instance.FrameAccumulator = math.min(accumulator, instance.FixedTimeStep)
+		return 0
+	end
+
+	local reply = remote.TakeReply()
+
+	if reply then
+		physics.ApplyStepReply(reply)
+		update_taken_alpha(instance)
+	end
+
+	local fixed_dt = instance.FixedTimeStep
+	local max_steps = math.max(1, instance.MaxStepsPerFrame)
+	local steps = 0
+	local game_time = system.GetGameTime()
+
+	while steps < max_steps and accumulator >= fixed_dt do
+		instance.Time = game_time - accumulator
+		local tick_start = get_time()
+		event.Call("PhysicsUpdate", fixed_dt)
+		local stepped = remote.TakeReply()
+
+		if stepped then physics.ApplyStepReply(stepped) end
+
+		instance.Time = game_time - accumulator
+		sync_fluid(instance.Time)
+		remote.Tick("tick", fixed_dt, instance.Time, get_time() - tick_start, instance.SlowStepTime)
+		instance.StepIndex = instance.StepIndex + 1
+		accumulator = accumulator - fixed_dt
+		steps = steps + 1
+	end
+
+	if steps == max_steps then accumulator = 0 end
+
+	instance.FrameAccumulator = accumulator
+	instance.QueuedGameTime = game_time
+
+	if steps > 0 then remote.Submit() end
+
 	return steps
 end
 

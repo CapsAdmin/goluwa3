@@ -15,8 +15,10 @@ local dispatch
 local thread_id
 local job_running = false
 local job_finished = false
+local queued_steps = 0
 remote.bodies = {}
 remote.dirty_bodies = {}
+remote.written_bodies = {}
 local owner_ids = setmetatable({}, {__mode = "k"})
 local owners = setmetatable({}, {__mode = "v"})
 local next_owner_id = 0
@@ -81,6 +83,16 @@ function remote.Send(op, ...)
 	end
 end
 
+-- a write the mirror made is kept over the state a job brings back until the physics state has received it
+local function mark_sent()
+	local written = remote.written_bodies
+
+	for i = 1, #written do
+		written[i].WrittenFields = 0
+		written[i] = nil
+	end
+end
+
 -- transforms changed since the last request reach the physics state before the step or query that follows them; a body removed since is NULL by now and no longer dirty
 local function send_dirty_poses()
 	local dirty = remote.dirty_bodies
@@ -117,6 +129,20 @@ function remote.Sync()
 	finish_job()
 end
 
+function remote.Poll()
+	if not job_running then return true end
+
+	if not threads.try_lock_mutex(control.mutex) then return false end
+
+	if control.pending ~= 0 then
+		threads.unlock_mutex(control.mutex)
+		return false
+	end
+
+	finish_job()
+	return true
+end
+
 function remote.TakeReply()
 	if not job_finished then return nil end
 
@@ -127,12 +153,15 @@ end
 function remote.Tick(op, ...)
 	send_dirty_poses()
 	remote.Send(op, ...)
+	queued_steps = queued_steps + 1
 end
 
 function remote.Submit()
 	assert(not job_running and not job_finished, "the last physics job has not been taken")
 	queue, job_queue = job_queue, queue
 	queue:reset()
+	mark_sent()
+	queued_steps = 0
 
 	for i = 1, #released_handles do
 		job_released_handles[#job_released_handles + 1] = released_handles[i]
@@ -151,6 +180,13 @@ end
 
 function remote.Request(op, ...)
 	remote.Sync()
+
+	-- a call made between queued steps (a PhysicsUpdate listener) would run them here and lose their reply; they run on the physics thread first and their reply waits for TakeReply
+	if queued_steps > 0 then
+		remote.Submit()
+		remote.Sync()
+	end
+
 	send_dirty_poses()
 	remote.Send(op, ...)
 	local pointer, length = queue:ref()
@@ -158,6 +194,7 @@ function remote.Request(op, ...)
 	channel.input_length = length
 	dispatch(channel)
 	queue:reset()
+	mark_sent()
 
 	if channel.failed ~= 0 then
 		error("physics state: " .. ffi.string(channel.output, channel.output_length), 2)

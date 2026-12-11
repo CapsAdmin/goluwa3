@@ -42,6 +42,27 @@ META:GetSet("ShapeModelConfig", nil, {type = "table", callback = "LoadShapeModel
 -- map placed props whose model has no collision get none instead of the default box, which would start them stuck in what they were placed on
 META:GetSet("RequireShapeModel", false, {callback = "OnRequireShapeModelChanged"})
 META:EndStorable()
+-- fields the mirror wrote that the physics state has not received yet; a job that finishes before it does must not overwrite them
+local WRITTEN_POSITION = 1
+local WRITTEN_ROTATION = 2
+local WRITTEN_VELOCITY = 4
+local WRITTEN_ANGULAR_VELOCITY = 8
+local WRITTEN_PREVIOUS_POSITION = 16
+local WRITTEN_PREVIOUS_ROTATION = 32
+local WRITTEN_ACTIVITY = 64
+local WRITTEN_GROUNDED = 128
+local WRITTEN_POSE = WRITTEN_POSITION + WRITTEN_ROTATION + WRITTEN_PREVIOUS_POSITION + WRITTEN_PREVIOUS_ROTATION
+local WRITTEN_MOTION = WRITTEN_VELOCITY + WRITTEN_ANGULAR_VELOCITY
+
+local function mark_written(self, fields)
+	if self.WrittenFields == 0 then
+		local written = remote.written_bodies
+		written[#written + 1] = self
+	end
+
+	self.WrittenFields = bit.bor(self.WrittenFields, fields)
+end
+
 local LOCAL_PROPERTIES = {
 	Grounded = true,
 	GroundEntity = true,
@@ -131,6 +152,7 @@ function META:OnCreate()
 	local handle = remote.NewHandle(self)
 	self.RowHandle = handle
 	self.SimRow = body_rows.Reset(remote.GetRow(handle))
+	self.WrittenFields = 0
 	RigidBody.OnCreate(self)
 end
 
@@ -234,6 +256,7 @@ function META:SynchronizeFromTransform()
 	self:ApplyPose(x, y, z, qx, qy, qz, qw)
 
 	if self.Handle then
+		mark_written(self, WRITTEN_POSE)
 		remote.Send("apply_pose", self.Handle, x, y, z, qx, qy, qz, qw)
 	end
 end
@@ -242,6 +265,7 @@ function META:SetPosition(vec)
 	RigidBody.SetPosition(self, vec)
 
 	if self.Handle then
+		mark_written(self, WRITTEN_POSITION)
 		remote.Send("position", self.Handle, vec.x, vec.y, vec.z)
 	end
 end
@@ -250,6 +274,7 @@ function META:SetRotation(quat)
 	RigidBody.SetRotation(self, quat)
 
 	if self.Handle then
+		mark_written(self, WRITTEN_ROTATION)
 		remote.Send("rotation", self.Handle, quat.x, quat.y, quat.z, quat.w)
 	end
 end
@@ -258,6 +283,7 @@ function META:SetVelocity(vec)
 	RigidBody.SetVelocity(self, vec)
 
 	if self.Handle then
+		mark_written(self, WRITTEN_VELOCITY)
 		remote.Send("velocity", self.Handle, vec.x, vec.y, vec.z)
 	end
 end
@@ -266,6 +292,7 @@ function META:SetAngularVelocity(vec)
 	RigidBody.SetAngularVelocity(self, vec)
 
 	if self.Handle then
+		mark_written(self, WRITTEN_ANGULAR_VELOCITY)
 		remote.Send("angular_velocity", self.Handle, vec.x, vec.y, vec.z)
 	end
 end
@@ -274,6 +301,7 @@ function META:SetPreviousPosition(vec)
 	RigidBody.SetPreviousPosition(self, vec)
 
 	if self.Handle then
+		mark_written(self, WRITTEN_PREVIOUS_POSITION)
 		remote.Send("previous_position", self.Handle, vec.x, vec.y, vec.z)
 	end
 end
@@ -282,6 +310,7 @@ function META:SetPreviousRotation(quat)
 	RigidBody.SetPreviousRotation(self, quat)
 
 	if self.Handle then
+		mark_written(self, WRITTEN_PREVIOUS_ROTATION)
 		remote.Send("previous_rotation", self.Handle, quat.x, quat.y, quat.z, quat.w)
 	end
 end
@@ -290,6 +319,7 @@ function META:Teleport(position, rotation)
 	RigidBody.Teleport(self, position, rotation)
 
 	if self.Handle then
+		mark_written(self, WRITTEN_POSE + WRITTEN_MOTION)
 		remote.Send(
 			"teleport",
 			self.Handle,
@@ -317,9 +347,11 @@ function META:ApplyImpulse(impulse, world_pos)
 	if not self:HasSolverMass() then return self end
 
 	RigidBody.ApplyImpulse(self, impulse)
+	mark_written(self, WRITTEN_VELOCITY)
 
 	if world_pos then
 		RigidBody.ApplyAngularImpulse(self, (world_pos - self.Position):GetCross(impulse))
+		mark_written(self, WRITTEN_ANGULAR_VELOCITY)
 		remote.Send(
 			"impulse",
 			self.Handle,
@@ -342,6 +374,7 @@ function META:ApplyAngularImpulse(world_impulse)
 	if not self:HasSolverMass() then return self end
 
 	RigidBody.ApplyAngularImpulse(self, world_impulse)
+	mark_written(self, WRITTEN_ANGULAR_VELOCITY)
 	remote.Send("angular_impulse", self.Handle, world_impulse.x, world_impulse.y, world_impulse.z)
 	return self
 end
@@ -384,14 +417,23 @@ META.AddImpulse = META.ApplyImpulse
 function META:Wake()
 	RigidBody.Wake(self)
 
-	if self.Handle then remote.Send("wake", self.Handle) end
+	if self.Handle then
+		mark_written(self, WRITTEN_ACTIVITY)
+		remote.Send("wake", self.Handle)
+	end
 end
 
 function META:Sleep()
 	local was_awake = self.Awake
 	RigidBody.Sleep(self)
 
-	if self.Handle then remote.Send("sleep", self.Handle) end
+	if self.Handle then
+		mark_written(
+			self,
+			WRITTEN_ACTIVITY + WRITTEN_MOTION + WRITTEN_PREVIOUS_POSITION + WRITTEN_PREVIOUS_ROTATION
+		)
+		remote.Send("sleep", self.Handle)
+	end
 
 	if was_awake then self:InvalidateTransform() end
 end
@@ -399,7 +441,10 @@ end
 function META:SetGrounded(grounded)
 	RigidBody.SetGrounded(self, grounded)
 
-	if self.Handle then remote.Send("grounded", self.Handle, grounded) end
+	if self.Handle then
+		mark_written(self, WRITTEN_GROUNDED)
+		remote.Send("grounded", self.Handle, grounded)
+	end
 end
 
 function META:IgnoreCollisionWith(body)
@@ -429,6 +474,8 @@ function META:InvalidateTransform()
 end
 
 do
+	local band = bit.band
+
 	local function copy_vec3(to, from)
 		to.x, to.y, to.z = from.x, from.y, from.z
 	end
@@ -437,25 +484,51 @@ do
 		to.x, to.y, to.z, to.w = from.x, from.y, from.z, from.w
 	end
 
-	-- called for the bodies a step moved or changed
+	-- called for the bodies a taken job moved or changed, while the physics thread is idle
 	function META:ApplyState()
 		local row = self.SimRow
-		local was_awake = self.Awake
-		copy_vec3(self.Position, row.position)
-		copy_quat(self.Rotation, row.rotation)
-		copy_vec3(self.Velocity, row.velocity)
-		copy_vec3(self.AngularVelocity, row.angular_velocity)
-		copy_vec3(self.PreviousPosition, row.previous_position)
-		copy_quat(self.PreviousRotation, row.previous_rotation)
+		local written = self.WrittenFields
+
+		if band(written, WRITTEN_POSITION) == 0 then
+			copy_vec3(self.Position, row.position)
+		end
+
+		if band(written, WRITTEN_ROTATION) == 0 then
+			copy_quat(self.Rotation, row.rotation)
+		end
+
+		if band(written, WRITTEN_VELOCITY) == 0 then
+			copy_vec3(self.Velocity, row.velocity)
+		end
+
+		if band(written, WRITTEN_ANGULAR_VELOCITY) == 0 then
+			copy_vec3(self.AngularVelocity, row.angular_velocity)
+		end
+
+		if band(written, WRITTEN_PREVIOUS_POSITION) == 0 then
+			copy_vec3(self.PreviousPosition, row.previous_position)
+		end
+
+		if band(written, WRITTEN_PREVIOUS_ROTATION) == 0 then
+			copy_quat(self.PreviousRotation, row.previous_rotation)
+		end
+
 		copy_vec3(self.StepStartPosition, row.step_start_position)
 		copy_quat(self.StepStartRotation, row.step_start_rotation)
 		copy_vec3(self.GroundNormal, row.ground_normal)
-		self.Awake = row.awake ~= 0
-		self.Grounded = row.grounded ~= 0
-		self.GroundEntity = remote.GetOwner(row.ground_owner)
-		self.GroundBody = remote.bodies[row.ground_handle]
 		self.SubmergedFraction = row.submerged_fraction
-		self.SleepTimer = row.sleep_timer
+		local was_awake = self.Awake
+
+		if band(written, WRITTEN_ACTIVITY) == 0 then
+			self.Awake = row.awake ~= 0
+			self.SleepTimer = row.sleep_timer
+		end
+
+		if band(written, WRITTEN_GROUNDED) == 0 then
+			self.Grounded = row.grounded ~= 0
+			self.GroundEntity = remote.GetOwner(row.ground_owner)
+			self.GroundBody = remote.bodies[row.ground_handle]
+		end
 
 		if was_awake ~= self.Awake then
 			RigidBody.OnActivityChanged(self)
