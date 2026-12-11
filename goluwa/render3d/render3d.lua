@@ -29,6 +29,8 @@ local gpu_culling = import("goluwa/render3d/gbuffer/gpu_culling.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local fluid = import("goluwa/physics/fluid.lua")
 local light_components = import("goluwa/entities/components/light.lua")
+local dlss = import("goluwa/render3d/aa/dlss.lua")
+local ngx = import("goluwa/bindings/ngx.lua")
 local wireframe
 
 local function is_gbuffer_pipeline(pipeline)
@@ -573,9 +575,19 @@ end
 pvars.StartGroup("Post", "Anti-aliasing", {store = false})
 local anti_aliasing = pvars.Setup2{
 	key = "r_aa",
-	default = "taa",
-	enums = {"taa", "dlss", "dlss_rr", "edge_aa", "edge_aa_t", "fxaa", "ssaa", "none"},
-	help = "taa resolves jittered frames over time, dlss is nvidia dlss super resolution (anti-aliasing and upscaling by a network, nvidia gpus only), dlss_rr is dlss ray reconstruction (the network also denoises, it takes albedo and normal guides beside the color), edge_aa smooths detected edges by their shape, edge_aa_t is edge_aa with two jittered frames averaged on top, fxaa blurs along high contrast edges, ssaa averages jittered frames while the camera is still, as a reference",
+	default = "auto",
+	enums = {
+		"auto",
+		"taa",
+		"dlss",
+		"dlss_rr",
+		"edge_aa",
+		"edge_aa_t",
+		"fxaa",
+		"ssaa",
+		"none",
+	},
+	help = "auto is dlss_rr when NVIDIA's ray reconstruction is available (it downloads the libraries on first use, see r_dlss_download), then dlss, otherwise taa. taa resolves jittered frames over time, dlss is nvidia dlss super resolution (anti-aliasing and upscaling by a network, nvidia gpus only), dlss_rr is dlss ray reconstruction (the network also denoises, it takes albedo and normal guides beside the color), edge_aa smooths detected edges by their shape, edge_aa_t is edge_aa with two jittered frames averaged on top, fxaa blurs along high contrast edges, ssaa averages jittered frames while the camera is still, as a reference",
 }
 local upscale_height = pvars.Setup2{
 	key = "r_upscale_height",
@@ -615,8 +627,38 @@ end
 do
 	local pass_of_mode = {dlss_rr = "dlss"}
 
+	local function resolve_anti_aliasing_mode()
+		local mode = anti_aliasing:Get()
+
+		if mode ~= "auto" then return mode end
+
+		if not render3d.HasPass("dlss") then return "taa" end
+
+		if dlss.IsAvailable(ngx.Feature.RayReconstruction) then return "dlss_rr" end
+
+		if dlss.IsAvailable(ngx.Feature.SuperSampling) then return "dlss" end
+
+		return "taa"
+	end
+
+	local resolved_mode = anti_aliasing:Get() == "auto" and "taa" or anti_aliasing:Get()
+
+	-- once per frame before any pass records, so a change can rebuild framebuffers (the gi resolution follows ray reconstruction)
+	function render3d.UpdateAntiAliasingMode()
+		local mode = resolve_anti_aliasing_mode()
+
+		if mode == resolved_mode then return end
+
+		resolved_mode = mode
+		event.Call("AntiAliasingModeChanged", mode)
+	end
+
+	function render3d.GetAntiAliasingMode()
+		return resolved_mode
+	end
+
 	function render3d.IsAntiAliasingEnabled(mode)
-		if anti_aliasing:Get() ~= mode then return false end
+		if render3d.GetAntiAliasingMode() ~= mode then return false end
 
 		if mode == "edge_aa_t" then
 			return render3d.IsPassEnabled("edge_aa") and render3d.IsPassEnabled("taa")
@@ -1286,6 +1328,7 @@ function render3d.Initialize(config)
 		if not render3d.pipelines.gbuffer then return end
 
 		local pre_render_started = startup.Start()
+		render3d.UpdateAntiAliasingMode()
 		render3d.UpdateInternalRenderSize()
 
 		for _, pipeline in ipairs(render3d.pipelines_i) do
