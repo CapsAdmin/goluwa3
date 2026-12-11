@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local assets = import("goluwa/assets.lua")
 local Texture = import("goluwa/render/texture.lua")
+local render = import("goluwa/render/render.lua")
 local cutout_texture = import("goluwa/render/cutout_texture.lua")
 local cutout_pixels = import("goluwa/render/cutout_pixels.lua")
 local texture_compress = import("goluwa/render/texture_compress.lua")
@@ -310,53 +311,122 @@ local function srgb_to_linear(c)
 end
 
 local BUILTIN_KEYS = {seed = true, width = true, height = true}
+local PARAMS_PRELUDE = [[
+struct ShadeParams_t { float v[]; };
+typealias ShadeParams = Ptr<ShadeParams_t>;
+struct ShadeConstants { ShadeParams params; };
+[vk::push_constant] ConstantBuffer<ShadeConstants> shade_constants;
+#define PARAM(i) shade_constants.params.v[i]
+#define SEED asuint(PARAM(0))
+#define SIZE float2(PARAM(1), PARAM(2))
+]]
 
-local function build_constants(kind_name, kind, config)
-	local lines = {
-		(
-			"static const uint SEED = %uu;"
-		):format(config.seed % 2147483648),
-		(
-			"static const float2 SIZE = float2(%d.0, %d.0);"
-		):format(config.width, config.height),
-	}
+local function get_layout(kind)
+	if kind.layout then return kind.layout end
+
 	local keys = {}
 
-	for key in pairs(config) do
-		if not BUILTIN_KEYS[key] then
-			if kind.defaults[key] == nil then
-				error(("unknown %s texture key %s"):format(kind_name, tostring(key)), 4)
-			end
-
-			keys[#keys + 1] = key
-		end
+	for key in pairs(kind.defaults) do
+		if key ~= "style" then keys[#keys + 1] = key end
 	end
 
 	table.sort(keys)
+	local lines = {PARAMS_PRELUDE}
+	local slots = {}
+	local offset = 3
 
 	for _, key in ipairs(keys) do
-		local value = config[key]
+		local value = kind.defaults[key]
 		local name = key:upper()
 
-		if key == "style" then
-			lines[#lines + 1] = ("#define STYLE %d"):format(value)
-		elseif type(value) == "table" then
-			assert(#value == 3, kind_name .. "." .. key .. " is a color of 3 numbers")
-			local r, g, b = value[1], value[2], value[3]
-
-			if key:starts_with("color") then
-				r, g, b = srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b)
-			end
-
-			lines[#lines + 1] = ("static const float3 %s = float3(%.6f, %.6f, %.6f);"):format(name, r, g, b)
+		if type(value) == "table" then
+			lines[#lines + 1] = (
+				"#define %s float3(PARAM(%d), PARAM(%d), PARAM(%d))"
+			):format(name, offset, offset + 1, offset + 2)
+			slots[#slots + 1] = {key = key, offset = offset, type = "table", srgb = key:starts_with("color")}
+			offset = offset + 3
 		elseif type(value) == "boolean" then
-			lines[#lines + 1] = ("static const bool %s = %s;"):format(name, tostring(value))
+			lines[#lines + 1] = ("#define %s (PARAM(%d) != 0.0)"):format(name, offset)
+			slots[#slots + 1] = {key = key, offset = offset, type = "boolean"}
+			offset = offset + 1
 		else
-			lines[#lines + 1] = ("static const float %s = %.6f;"):format(name, value)
+			lines[#lines + 1] = ("#define %s PARAM(%d)"):format(name, offset)
+			slots[#slots + 1] = {key = key, offset = offset, type = "number"}
+			offset = offset + 1
 		end
 	end
 
-	return table.concat(lines, "\n") .. "\n"
+	kind.layout = {header = table.concat(lines, "\n") .. "\n", slots = slots, count = offset}
+	return kind.layout
+end
+
+local function build_header(kind, config)
+	local header = get_layout(kind).header
+
+	if config.style then
+		header = header .. ("#define STYLE %d\n"):format(config.style)
+	end
+
+	return header
+end
+
+local get_push_constants
+
+do
+	local uint32_ptr = ffi.typeof("uint32_t *")
+
+	local function write_params(params, kind_name, kind, config)
+		local layout = get_layout(kind)
+		ffi.cast(uint32_ptr, params)[0] = config.seed % 2147483648
+		params[1] = config.width
+		params[2] = config.height
+
+		for _, slot in ipairs(layout.slots) do
+			local value = config[slot.key]
+
+			if type(value) ~= slot.type then
+				error(("%s.%s is a %s, not a %s"):format(kind_name, slot.key, slot.type, type(value)), 3)
+			end
+
+			if slot.type == "table" then
+				assert(#value == 3, kind_name .. "." .. slot.key .. " is a color of 3 numbers")
+				local r, g, b = value[1], value[2], value[3]
+
+				if slot.srgb then
+					r, g, b = srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b)
+				end
+
+				params[slot.offset] = r
+				params[slot.offset + 1] = g
+				params[slot.offset + 2] = b
+			elseif slot.type == "boolean" then
+				params[slot.offset] = value and 1 or 0
+			else
+				params[slot.offset] = value
+			end
+		end
+	end
+
+	local PARAMS_BYTES = 1024
+	local float_ptr = ffi.typeof("float *")
+	local params_buffer
+	local address_box = ffi.new("uint64_t[1]")
+	local push_constants = {size = 8, data = address_box}
+
+	function get_push_constants(kind_name, kind, config)
+		assert(get_layout(kind).count * 4 <= PARAMS_BYTES, kind_name .. " has too many parameters")
+		params_buffer = params_buffer or
+			render.CreateBuffer{
+				byte_size = PARAMS_BYTES,
+				buffer_usage = {"storage_buffer", "shader_device_address"},
+				memory_property = {"host_visible", "host_coherent"},
+				label = "procedural texture params",
+			}
+		write_params(ffi.cast(float_ptr, params_buffer:Map()), kind_name, kind, config)
+		params_buffer:Unmap()
+		address_box[0] = params_buffer:GetDeviceAddress()
+		return push_constants
+	end
 end
 
 function textures.Resolve(kind_name, config)
@@ -368,6 +438,10 @@ function textures.Resolve(kind_name, config)
 	end
 
 	for key, value in pairs(config) do
+		if not BUILTIN_KEYS[key] and kind.defaults[key] == nil then
+			error(("unknown %s texture key %s"):format(kind_name, tostring(key)), 2)
+		end
+
 		out[key] = value
 	end
 
@@ -431,7 +505,7 @@ end
 
 function textures.GetSource(kind_name, config)
 	local resolved, kind = textures.Resolve(kind_name, config)
-	return build_constants(kind_name, kind, resolved) .. COMMON .. kind_source(kind, resolved) .. NORMAL,
+	return build_header(kind, resolved) .. COMMON .. kind_source(kind, resolved) .. NORMAL,
 	resolved
 end
 
@@ -495,7 +569,8 @@ do
 			sampler = CLAMP,
 		}
 		canvas:Shade(
-			build_constants(kind_name, kind, resolved) .. COMMON .. kind_source(kind, resolved) .. NORMAL .. main
+			build_header(kind, resolved) .. COMMON .. kind_source(kind, resolved) .. NORMAL .. main,
+			{push_constants = get_push_constants(kind_name, kind, resolved)}
 		)
 		local downloaded = canvas:Download()
 		canvas:Remove()
