@@ -58,7 +58,7 @@ If you see code that does the below, consider refactoring if relevant to the tas
 
 - Favor fixing underlying issues rather than patching symptoms.
 
-- Do not write comments by default. The code is the source of truth; name things so it reads on its own. A comment is allowed only for a hack or workaround (driver/GLSL/Vulkan quirk, ordering constraint, a non-obvious invariant that looks wrong but is required), kept to a line or two, right where the hack is. Never write comments that restate code, narrate a change, record history or measurements, or explain how a system works. If it is generally useful to know about a system, put it in `docs/` instead.
+- Do not write comments by default. The code is the source of truth; name things so it reads on its own. A comment is allowed only for a hack or workaround (driver/GLSL/Vulkan quirk, ordering constraint, a non-obvious invariant that looks wrong but is required), kept to a line or two, right where the hack is. Never write comments that restate code, narrate a change, record history or measurements, or explain how a system works. If it is generally useful to know about a system, put it in `agent-docs/` instead.
 
 - Do not write backwards-compatible code unless asked to. This repository is the only consumer of the APIs you write, so if you change an API, update every consumer in this repository, don't preserve the old signature or add shims.
 
@@ -113,64 +113,64 @@ compute(x + y)
 - When declaring ffi types, prefer using ffi.typeof to create anonymous localized types rather than ffi.cdef, as ffi.cdef creates global type definitions.
 
 # Docs
-System specific notes live in `docs/`. Read the relevant file before working in that area.
+System specific notes live in `agent-docs/`. Read the relevant file before working in that area.
 
-- [docs/testing.md](docs/testing.md): how the test runner runs files, the timing report, the `--slow` tier, keeping tests fast and independent
-- [docs/screenshots-and-cameras.md](docs/screenshots-and-cameras.md): `Screenshot`, `Shot`, moving the camera, saved views (named camera/time/climate per scene: check `views` before asking for a view), recording frames for analysis (`FrameRecorder`: gpu passes over a clip, sheets, video)
-- [docs/debugging-and-profiling.md](docs/debugging-and-profiling.md): print helpers, the JIT profiler, optimization notes
-- [docs/mcp.md](docs/mcp.md): the always-on MCP server in every instance, probing a running client and server (`addons/mcp/mcp`)
-- [docs/jit-trace-aborts.md](docs/jit-trace-aborts.md): reading trace aborts from `jit.log`, side trace register failures and how to restructure code, retries and `tryside`
-- [docs/performance.md](docs/performance.md): measuring CPU/GPU time correctly, benchmarks, JIT pitfalls, startup time (the STARTUP tab and the `startup` timers)
-- [docs/render3d-lighting.md](docs/render3d-lighting.md): choosing the GI cache (`r_radiance_cache`), the probe GI cache (DDGI), the screen GI (`radiance`, ReSTIR), the path traced reference (`r_pass_path_trace`), caustics (`r_pass_caustics`), fog, sky, clouds, water, shadows, exposure, the camera lens (ghosts, sunstar, vignetting, `lens.*` presets), material and shading pitfalls
-- [docs/shaders.md](docs/shaders.md): shaders are plain Slang (no glsl module), with engine helpers in a shared prelude: static globals, single bracket attributes, buffers and pointers, the generated entry points and what Slang drops or renumbers
-- [docs/render3d-pipeline.md](docs/render3d-pipeline.md): surface features and the auto packed gbuffer, Vulkan/GLSL pitfalls, GPU culling, instancing, LOD, scene view, Test3D
-- [docs/particles.md](docs/particles.md): the particle system (gpu pools, one compute pass, lit by the sun, local lights and DDGI or the sky), the particle_emitter_gpu and particle_emitter_cpu (gbuffer instancing) components, rain, snow, collision, measuring
-- [docs/gpu-scene.md](docs/gpu-scene.md): the scene store (`goluwa/render3d/scene/`), the gpu side description of the world that ray queries trace against and the main view and shadow maps cull and draw from
-- [docs/cluster-lod.md](docs/cluster-lod.md): cluster hierarchy for large static models, the per frame cluster cull and draw, the ray traced cuts, pitfalls
-- [docs/tessellation.md](docs/tessellation.md): height mapped materials drawn as displaced geometry (`HeightTessellate`, `r_tessellation*`): the compute cull and rates, the vertex stage, the rules that keep it watertight across seams, what it does not do
-- [docs/vfx.md](docs/vfx.md): sprite batches, ribbon trails, bursts, flash lights and timelines (the engine side of effects)
-- [docs/surface-conditions.md](docs/surface-conditions.md): fire, frost, water (and game kinds like poison) on patches of the static world: pinned surface cache cells simulated on the GPU and read by the gbuffer, async queries, flame sheets, smoke/ember particles, adding a kind, exposure (what touching a condition does to a moving thing)
-- [docs/fluid-volumes.md](docs/fluid-volumes.md): simulated and procedural gas volumes (smoke, fire, poison, steam, fog banks): the grid solver, combustion and blackbody emission, emitters and splats, the light atlas, raymarched versus froxel rendering, stats readback
-- [docs/led-screens.md](docs/led-screens.md): animated LED matrix signs (`led_screen` component): render2d layers drawn live into a small framebuffer, quantized and expanded into an emissive dot texture that lights the scene
-- [docs/surface-overlays.md](docs/surface-overlays.md): timed, animated or lasting looks on one visual (magic looks, status looks, charred): layers, kinds, the gpu evaluation
-- [docs/scatter.md](docs/scatter.md): scatter sets, models (grass, rocks, trees) grown on surfaces on the gpu: set rules, passes, pitfalls
-- [docs/procedural.md](docs/procedural.md): the procedural asset core (engine: libraries, gpu texture kinds, mesh builder with hard surface pieces, model configs; addon: editor, gallery) and the props addon (furniture)
-- [docs/foliage.md](docs/foliage.md): procedural trees, grass, rocks and plants (addons/foliage), their textures, model assets and scatter sets
-- [docs/terrain-streaming.md](docs/terrain-streaming.md): the Limcore Terrain project (heightmap clipmap, tessellation) and what was taken from it for tiles
-- [docs/crysis.md](docs/crysis.md): Crysis level loading, terrain, vegetation, water, performance
-- [docs/unreal.md](docs/unreal.md): Unreal editor projects (UE4/UE5 packages, Oodle payloads, material graph baking, units)
-- [docs/ut2004.md](docs/ut2004.md): Unreal Tournament 2004 maps (UE2 packages, BSP, static meshes, terrain layers, material chains, units)
-- [docs/navigation-and-npcs.md](docs/navigation-and-npcs.md): probed-grid pathfinding, NPC prefabs that walk with Source animations, simulation LOD
-- [docs/cloth.md](docs/cloth.md): the gpu cloth solver shared by props (flags, flag strings, `parts.cloth`) and Source 2 character cloth: constraints, wind pressure, colliders and pushers, pins, ropes and stitches
-- [docs/physics.md](docs/physics.md): solver, stress testing, impacts and contacts, buoyancy, Source props, physgun, toolgun and constraint entities, game undo history
-- [docs/boids.md](docs/boids.md): ambient animal flocks from Crysis models (walking, hopping, flying, swimming), the behaviours ported from CryEngine, spawning on Crysis levels
-- [docs/vehicles.md](docs/vehicles.md): car, motorbike, boat and plane (wheel joints, balance, buoyant hull, aerodynamic surfaces), seats, sitting and steering poses, the seat camera
-- [docs/characters.md](docs/characters.md): the shared character (controller, pose state, biped skeleton, drivers, sockets)
-- [docs/weapons.md](docs/weapons.md): weapons in the right and left hand and on body mounts, button routing, selection, posing both hands
-- [docs/animation-and-source.md](docs/animation-and-source.md): skeletal animation, Source content, threaded codecs
-- [docs/scene-export.md](docs/scene-export.md): saving a scene as a directory with its materials, textures and models, the `.mesh` model file
-- [docs/blur.md](docs/blur.md): the shared linear blur (Gaussian pyramid with exact level widths, cascade weights for any radial PSF, far Gaussians, edge modes), what does not belong there
-- [docs/texture-compression.md](docs/texture-compression.md): the gpu block compressor (bc7 mode 6, bc5, bc4, mips) that writes dds files, how it is verified, limits
-- [docs/moondust.md](docs/moondust.md): the runtime x86-64 assembler (`goluwa/moondust.lua`): operands and sizes, absolute addresses and r11, keeping data alive, breakpoints, checking encodings with LuaJIT's disassembler
-- [docs/material-baking.md](docs/material-baking.md): baking flag derived roughness, metallic, normals and tints into cached compressed textures (`r_bake_materials`), what is not baked yet
-- [docs/networking.md](docs/networking.md): server/client, replication, players, visibility, ownership and permissions
-- [docs/examples.md](docs/examples.md): example galleries made of segments (small local space scenes), stations, `GALLERY_SEGMENT`, anchored saved views
-- [docs/addons.md](docs/addons.md): how addons mount, depend on each other and autorun; the `game` base and the `sandbox` and `jrpg` gamemode addons
-- [docs/hot-reload.md](docs/hot-reload.md): how `--hot-reload` reloads modules, the import graph, state that survives, pipeline rebuilds, limits
-- [docs/prefabs-and-scripts.md](docs/prefabs-and-scripts.md): prefabs, the script component, the use system
-- [docs/ui.md](docs/ui.md): render2d/ui widgets, entity construction, input history, autocomplete, undo, icons, asset browser
-- [docs/wrappers.md](docs/wrappers.md): macos notes, Love2D and Garrysmod wrappers
-- [docs/android.md](docs/android.md): the NativeActivity shim, building and deploying the APK, the emulator, bionic and platform layer differences
-- [docs/vulkan-raytrace.md](docs/vulkan-raytrace.md): hardware ray tracing facts and gotchas
-- [docs/dlss.md](docs/dlss.md): NVIDIA DLSS super resolution and ray reconstruction through NGX (`r_aa dlss`, `dlss_rr`): setup on Linux, the passes, NGX pitfalls
-- [docs/frame-generation.md](docs/frame-generation.md): generated frames between rendered ones, the ui layer, the frame pacer's present thread, what not to change at runtime
-- [docs/data-driven-effects.md](docs/data-driven-effects.md): effects, damage types and status effects as pure data files, clip expressions and scripts, particle shaders with glsl hooks, the effects editor
-- [docs/jrpg.md](docs/jrpg.md): `!rpg` mode, damage types, status effects, magic, effect pools, pose actions
-- [docs/wind.md](docs/wind.md): the shared wind field (mean, gust fronts, carried swirls) that rain, snow, cloth, vegetation, fluids and the wind audio sample on the GPU and CPU, and its `wind_debug` view
-- [docs/audio.md](docs/audio.md): the physically based mixer (delay lines, doppler, ears, reverb buses, loudness normalization, voice stealing), traced acoustics (reverb, occlusion, reflections, materials), impact and contact events (footsteps, physics impacts, scraping, rolling) and their sounds, offline measuring
+- [agent-docs/testing.md](agent-docs/testing.md): how the test runner runs files, the timing report, the `--slow` tier, keeping tests fast and independent
+- [agent-docs/screenshots-and-cameras.md](agent-docs/screenshots-and-cameras.md): `Screenshot`, `Shot`, moving the camera, saved views (named camera/time/climate per scene: check `views` before asking for a view), recording frames for analysis (`FrameRecorder`: gpu passes over a clip, sheets, video)
+- [agent-docs/debugging-and-profiling.md](agent-docs/debugging-and-profiling.md): print helpers, the JIT profiler, optimization notes
+- [agent-docs/mcp.md](agent-docs/mcp.md): the always-on MCP server in every instance, probing a running client and server (`addons/mcp/mcp`)
+- [agent-docs/jit-trace-aborts.md](agent-docs/jit-trace-aborts.md): reading trace aborts from `jit.log`, side trace register failures and how to restructure code, retries and `tryside`
+- [agent-docs/performance.md](agent-docs/performance.md): measuring CPU/GPU time correctly, benchmarks, JIT pitfalls, startup time (the STARTUP tab and the `startup` timers)
+- [agent-docs/render3d-lighting.md](agent-docs/render3d-lighting.md): choosing the GI cache (`r_radiance_cache`), the probe GI cache (DDGI), the screen GI (`radiance`, ReSTIR), the path traced reference (`r_pass_path_trace`), caustics (`r_pass_caustics`), fog, sky, clouds, water, shadows, exposure, the camera lens (ghosts, sunstar, vignetting, `lens.*` presets), material and shading pitfalls
+- [agent-docs/shaders.md](agent-docs/shaders.md): shaders are plain Slang (no glsl module), with engine helpers in a shared prelude: static globals, single bracket attributes, buffers and pointers, the generated entry points and what Slang drops or renumbers
+- [agent-docs/render3d-pipeline.md](agent-docs/render3d-pipeline.md): surface features and the auto packed gbuffer, Vulkan/GLSL pitfalls, GPU culling, instancing, LOD, scene view, Test3D
+- [agent-docs/particles.md](agent-docs/particles.md): the particle system (gpu pools, one compute pass, lit by the sun, local lights and DDGI or the sky), the particle_emitter_gpu and particle_emitter_cpu (gbuffer instancing) components, rain, snow, collision, measuring
+- [agent-docs/gpu-scene.md](agent-docs/gpu-scene.md): the scene store (`goluwa/render3d/scene/`), the gpu side description of the world that ray queries trace against and the main view and shadow maps cull and draw from
+- [agent-docs/cluster-lod.md](agent-docs/cluster-lod.md): cluster hierarchy for large static models, the per frame cluster cull and draw, the ray traced cuts, pitfalls
+- [agent-docs/tessellation.md](agent-docs/tessellation.md): height mapped materials drawn as displaced geometry (`HeightTessellate`, `r_tessellation*`): the compute cull and rates, the vertex stage, the rules that keep it watertight across seams, what it does not do
+- [agent-docs/vfx.md](agent-docs/vfx.md): sprite batches, ribbon trails, bursts, flash lights and timelines (the engine side of effects)
+- [agent-docs/surface-conditions.md](agent-docs/surface-conditions.md): fire, frost, water (and game kinds like poison) on patches of the static world: pinned surface cache cells simulated on the GPU and read by the gbuffer, async queries, flame sheets, smoke/ember particles, adding a kind, exposure (what touching a condition does to a moving thing)
+- [agent-docs/fluid-volumes.md](agent-docs/fluid-volumes.md): simulated and procedural gas volumes (smoke, fire, poison, steam, fog banks): the grid solver, combustion and blackbody emission, emitters and splats, the light atlas, raymarched versus froxel rendering, stats readback
+- [agent-docs/led-screens.md](agent-docs/led-screens.md): animated LED matrix signs (`led_screen` component): render2d layers drawn live into a small framebuffer, quantized and expanded into an emissive dot texture that lights the scene
+- [agent-docs/surface-overlays.md](agent-docs/surface-overlays.md): timed, animated or lasting looks on one visual (magic looks, status looks, charred): layers, kinds, the gpu evaluation
+- [agent-docs/scatter.md](agent-docs/scatter.md): scatter sets, models (grass, rocks, trees) grown on surfaces on the gpu: set rules, passes, pitfalls
+- [agent-docs/procedural.md](agent-docs/procedural.md): the procedural asset core (engine: libraries, gpu texture kinds, mesh builder with hard surface pieces, model configs; addon: editor, gallery) and the props addon (furniture)
+- [agent-docs/foliage.md](agent-docs/foliage.md): procedural trees, grass, rocks and plants (addons/foliage), their textures, model assets and scatter sets
+- [agent-docs/terrain-streaming.md](agent-docs/terrain-streaming.md): the Limcore Terrain project (heightmap clipmap, tessellation) and what was taken from it for tiles
+- [agent-docs/crysis.md](agent-docs/crysis.md): Crysis level loading, terrain, vegetation, water, performance
+- [agent-docs/unreal.md](agent-docs/unreal.md): Unreal editor projects (UE4/UE5 packages, Oodle payloads, material graph baking, units)
+- [agent-docs/ut2004.md](agent-docs/ut2004.md): Unreal Tournament 2004 maps (UE2 packages, BSP, static meshes, terrain layers, material chains, units)
+- [agent-docs/navigation-and-npcs.md](agent-docs/navigation-and-npcs.md): probed-grid pathfinding, NPC prefabs that walk with Source animations, simulation LOD
+- [agent-docs/cloth.md](agent-docs/cloth.md): the gpu cloth solver shared by props (flags, flag strings, `parts.cloth`) and Source 2 character cloth: constraints, wind pressure, colliders and pushers, pins, ropes and stitches
+- [agent-docs/physics.md](agent-docs/physics.md): solver, stress testing, impacts and contacts, buoyancy, Source props, physgun, toolgun and constraint entities, game undo history
+- [agent-docs/boids.md](agent-docs/boids.md): ambient animal flocks from Crysis models (walking, hopping, flying, swimming), the behaviours ported from CryEngine, spawning on Crysis levels
+- [agent-docs/vehicles.md](agent-docs/vehicles.md): car, motorbike, boat and plane (wheel joints, balance, buoyant hull, aerodynamic surfaces), seats, sitting and steering poses, the seat camera
+- [agent-docs/characters.md](agent-docs/characters.md): the shared character (controller, pose state, biped skeleton, drivers, sockets)
+- [agent-docs/weapons.md](agent-docs/weapons.md): weapons in the right and left hand and on body mounts, button routing, selection, posing both hands
+- [agent-docs/animation-and-source.md](agent-docs/animation-and-source.md): skeletal animation, Source content, threaded codecs
+- [agent-docs/scene-export.md](agent-docs/scene-export.md): saving a scene as a directory with its materials, textures and models, the `.mesh` model file
+- [agent-docs/blur.md](agent-docs/blur.md): the shared linear blur (Gaussian pyramid with exact level widths, cascade weights for any radial PSF, far Gaussians, edge modes), what does not belong there
+- [agent-docs/texture-compression.md](agent-docs/texture-compression.md): the gpu block compressor (bc7 mode 6, bc5, bc4, mips) that writes dds files, how it is verified, limits
+- [agent-docs/moondust.md](agent-docs/moondust.md): the runtime x86-64 assembler (`goluwa/moondust.lua`): operands and sizes, absolute addresses and r11, keeping data alive, breakpoints, checking encodings with LuaJIT's disassembler
+- [agent-docs/material-baking.md](agent-docs/material-baking.md): baking flag derived roughness, metallic, normals and tints into cached compressed textures (`r_bake_materials`), what is not baked yet
+- [agent-docs/networking.md](agent-docs/networking.md): server/client, replication, players, visibility, ownership and permissions
+- [agent-docs/examples.md](agent-docs/examples.md): example galleries made of segments (small local space scenes), stations, `GALLERY_SEGMENT`, anchored saved views
+- [agent-docs/addons.md](agent-docs/addons.md): how addons mount, depend on each other and autorun; the `game` base and the `sandbox` and `jrpg` gamemode addons
+- [agent-docs/hot-reload.md](agent-docs/hot-reload.md): how `--hot-reload` reloads modules, the import graph, state that survives, pipeline rebuilds, limits
+- [agent-docs/prefabs-and-scripts.md](agent-docs/prefabs-and-scripts.md): prefabs, the script component, the use system
+- [agent-docs/ui.md](agent-docs/ui.md): render2d/ui widgets, entity construction, input history, autocomplete, undo, icons, asset browser
+- [agent-docs/wrappers.md](agent-docs/wrappers.md): macos notes, Love2D and Garrysmod wrappers
+- [agent-docs/android.md](agent-docs/android.md): the NativeActivity shim, building and deploying the APK, the emulator, bionic and platform layer differences
+- [agent-docs/vulkan-raytrace.md](agent-docs/vulkan-raytrace.md): hardware ray tracing facts and gotchas
+- [agent-docs/dlss.md](agent-docs/dlss.md): NVIDIA DLSS super resolution and ray reconstruction through NGX (`r_aa dlss`, `dlss_rr`): setup on Linux, the passes, NGX pitfalls
+- [agent-docs/frame-generation.md](agent-docs/frame-generation.md): generated frames between rendered ones, the ui layer, the frame pacer's present thread, what not to change at runtime
+- [agent-docs/data-driven-effects.md](agent-docs/data-driven-effects.md): effects, damage types and status effects as pure data files, clip expressions and scripts, particle shaders with glsl hooks, the effects editor
+- [agent-docs/jrpg.md](agent-docs/jrpg.md): `!rpg` mode, damage types, status effects, magic, effect pools, pose actions
+- [agent-docs/wind.md](agent-docs/wind.md): the shared wind field (mean, gust fronts, carried swirls) that rain, snow, cloth, vegetation, fluids and the wind audio sample on the GPU and CPU, and its `wind_debug` view
+- [agent-docs/audio.md](agent-docs/audio.md): the physically based mixer (delay lines, doppler, ears, reverb buses, loudness normalization, voice stealing), traced acoustics (reverb, occlusion, reflections, materials), impact and contact events (footsteps, physics impacts, scraping, rolling) and their sounds, offline measuring
 
 Harnesses, benchmarks and repro scripts for one specific purpose go in `./tmp/` (git-ignored), never in the repo. Promote only generic, reusable parts into the engine or `test/`.
 
-Docs in `docs/` are for LLMs: keep them short, general and timeless (concepts, durable pitfalls as rules, how to measure). No diary entries, dated findings, session measurements or per-function summaries; the source is the source of truth.
+Docs in `agent-docs/` are for LLMs: keep them short, general and timeless (concepts, durable pitfalls as rules, how to measure). No diary entries, dated findings, session measurements or per-function summaries; the source is the source of truth.
 
 Only rules that apply to everything belong in this file.

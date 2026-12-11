@@ -69,9 +69,7 @@ local function is_sky_named(pkg, props)
 	if sky.IsSkyNamed(pkg:GetObjectPath(props.StaticMesh)) then return true end
 
 	for _, skin in ipairs(props.Skins and pkg:ReadObjectArray(props.Skins) or {}) do
-		if skin ~= 0 and sky.IsSkyNamed(pkg:GetObjectPath(skin)) then
-			return true
-		end
+		if skin ~= 0 and sky.IsSkyNamed(pkg:GetObjectPath(skin)) then return true end
 	end
 
 	return false
@@ -88,7 +86,7 @@ local function node_positions(bsp, node)
 	return positions
 end
 
--- the placement of every sky zone by zone number: p' = (p - origin) * scale + center (see docs/ut2004.md), and the
+-- the placement of every sky zone by zone number: p' = (p - origin) * scale + center (see agent-docs/ut2004.md), and the
 -- sky zone of every actor in one. Sky named meshes in the void (zone 0) belong to the nearest sky zone, as UE2 sees
 -- the void through a sky zone that is not sealed. Sky BSP nodes get node.sky_zone and node.sky_atmosphere.
 -- terrains are {export, data} from terrain.Read; classify.material(ref) says a BSP material is atmosphere,
@@ -196,7 +194,9 @@ function sky.Find(pkg, actors, bsp, terrains, classify)
 				node.sky_atmosphere = placement:IsOnShell(node_positions(bsp, node), node.vertex_count) or
 					classify.material(bsp.surfs[node.surf].material)
 
-				if not node.sky_atmosphere then add_node(placement.scenery_bounds, bsp, node) end
+				if not node.sky_atmosphere then
+					add_node(placement.scenery_bounds, bsp, node)
+				end
 			end
 		end
 	end

@@ -1,1 +1,0 @@
-this is just a trap directory for llms to ejacualate their tokens all over. nothing is here is human written as i find writing docs time consuming and tiring
