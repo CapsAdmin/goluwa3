@@ -271,21 +271,28 @@ do
 		)
 	end
 
-	-- the async queries a job carried ran after its steps and answered first; one a filter rejects is asked again without that owner
+	-- the async queries and deferred code a job carried ran after its steps and answered first; a query a filter rejects is asked again without that owner
 	local function take_async_results(reply)
 		for i = 1, #async_in_flight do
 			local record = async_in_flight[i]
 			async_in_flight[i] = nil
-			local hit = unpack_hit(reply:decode())
-			local filter_fn = record.filter_fn
+			local value = reply:decode()
 
-			if hit and filter_fn and not filter_fn(hit.entity, hit.rigid_body) then
-				local ignored = record.ignored or {}
-				record.ignored = ignored
-				ignored[#ignored + 1] = assert(hit.entity_id, "a filtered query hit a body without an owner")
-				queue_async(record)
+			if record.code then
+				record.result = wire.Unpack(value)[1]
+				record.done = true
 			else
-				record.result = hit
+				local hit = unpack_hit(value)
+				local filter_fn = record.filter_fn
+
+				if hit and filter_fn and not filter_fn(hit.entity, hit.rigid_body) then
+					local ignored = record.ignored or {}
+					record.ignored = ignored
+					ignored[#ignored + 1] = assert(hit.entity_id, "a filtered query hit a body without an owner")
+					queue_async(record)
+				else
+					record.result = hit
+				end
 			end
 		end
 	end
@@ -338,8 +345,11 @@ local function submit_job()
 		record.queued = false
 		local collider = record.collider
 
+		if record.code then
+			remote.Send("exec", record.code, record.args)
+			async_in_flight[#async_in_flight + 1] = record
 		-- the body of a collider may be gone by the time the job is sent
-		if not collider or collider:IsValid() and collider:GetBody().Handle then
+		elseif not collider or collider:IsValid() and collider:GetBody().Handle then
 			record.send(
 				remote.Send,
 				record.ignored,
@@ -867,6 +877,13 @@ end
 function physics.ExecInWorker(source, ...)
 	local result = wire.Unpack(remote.Query("exec", source, wire.Pack{n = select("#", ...), ...}))
 	return result[1]
+end
+
+-- runs source on the physics thread after the steps of the next job, as fn(worker, ...); the returned record gets done and result once that job is taken
+function physics.ExecDeferred(source, ...)
+	local record = {code = source, args = wire.Pack{n = select("#", ...), ...}, done = false}
+	queue_async(record)
+	return record
 end
 
 -- the step timings and counters are kept in the physics state; this forwards the stats module there

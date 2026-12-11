@@ -286,3 +286,11 @@ T.TestPhysics("a removed body's row is reused only after a step has let go of it
 		entity:Remove()
 	end
 end)
+
+T.TestPhysics("deferred code runs on the physics thread after the steps of the next job and answers with it", function()
+	local record = physics.ExecDeferred("local worker, offset = ... return worker.physics.StepIndex + offset", 100)
+	T(record.done)["=="](false)
+	physics.Step(1 / 60)
+	T(record.done)["=="](true)
+	T(record.result)["=="](physics.instance.StepIndex + 100)
+end)

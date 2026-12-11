@@ -23,6 +23,7 @@ The simulation runs in its own LuaJIT `lua_State` (`goluwa/physics/worker.lua`) 
 - Entities never reach the physics state. Bodies carry an owner id (`remote.GetOwnerId`); hits, events, `GroundEntity` and `TraceOwner` are translated back. Lua filter functions run in the main state: a filtered query is asked again with the rejected owner excluded until a hit passes, so the result is exact. Inside the step use `FilterMask` (bodies whose `CollisionGroup` is outside it are skipped by CCD and support sweeps).
 - Water reaches the physics state as data: the main state builds the fluid regions (`fluid.Refresh`) and sends them with the ocean waves (`goluwa/physics/ocean.lua` samples them) before each step.
 - Tests and debug tools that need solver internals run code in the physics state with `physics.ExecInWorker(source, ...)` (`fn(worker, ...)`, bodies in the arguments and results are translated). The step stats are behind `physics.stats`.
+- `physics.ExecDeferred(source, ...)` runs the same kind of code on the physics thread after the steps of the next job and returns a record whose `done` and `result` are set when that job is taken: for work on the physics world that can wait a frame and should not run on the main thread (the acoustic probe of a starting sound).
 
 ## Testing and measuring
 
