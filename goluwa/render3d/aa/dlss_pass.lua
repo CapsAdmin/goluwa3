@@ -185,6 +185,7 @@ return RenderPass.RegisterPass{
 					inputs.specular_hit_distance = guide_attachment(5)
 					inputs.diffuse_hit_distance = guide_attachment(6)
 					inputs.emissive = guide_attachment(7)
+					inputs.color_before_transparency = render3d.pipelines.dlss_layers:GetFramebuffer():GetAttachment("color")
 				end
 
 				dlss.Evaluate(

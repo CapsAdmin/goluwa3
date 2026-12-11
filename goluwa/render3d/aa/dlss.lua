@@ -346,6 +346,21 @@ function dlss.Evaluate(cmd, feature, inputs)
 		)
 		ngx.SetVoidPointer(
 			params,
+			"DLSSD.ColorBeforeTransparency",
+			fill_resource(
+				"color_before_transparency",
+				inputs.color_before_transparency,
+				ngx.ASPECT_COLOR,
+				false
+			)
+		)
+		ngx.SetVoidPointer(
+			params,
+			"DLSSD.ColorAfterTransparency",
+			fill_resource("color_after_transparency", inputs.color, ngx.ASPECT_COLOR, false)
+		)
+		ngx.SetVoidPointer(
+			params,
 			"GBuffer.Emissive",
 			fill_resource("emissive", inputs.emissive, ngx.ASPECT_COLOR, false)
 		)
