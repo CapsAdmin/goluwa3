@@ -82,7 +82,7 @@ T.TestPhysics("a transform moved before a step reaches the physics state before 
 	ground:Remove()
 end)
 
-T.TestPhysics("the pose and velocity of a body are the same memory in both states", function()
+T.TestPhysics("a write on the mirror reaches the physics state and a step copies the result back", function()
 	local box = Entity.New{
 		transform = {Position = Vec3(1, 2, 3)},
 		rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1)), GravityScale = 0},
@@ -99,6 +99,8 @@ T.TestPhysics("the pose and velocity of a body are the same memory in both state
 	T(position.z)["=="](3)
 	T(velocity.y)["=="](5)
 	physics.ExecInWorker("local _, body = ... body.Velocity:Set(7, 8, 9)", body)
+	T(body.Velocity.x)["=="](4)
+	physics.Step(1 / 60)
 	T(body.Velocity.x)["=="](7)
 	box:Remove()
 end)

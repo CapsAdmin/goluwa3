@@ -326,8 +326,61 @@ function handlers.pose()
 	)
 end
 
+function handlers.apply_pose()
+	local body = get_body(input:decode())
+	body:ApplyPose(
+		input:decode(),
+		input:decode(),
+		input:decode(),
+		input:decode(),
+		input:decode(),
+		input:decode(),
+		input:decode()
+	)
+end
+
 function handlers.refresh_mass()
 	get_body(input:decode()):RefreshMassProperties()
+end
+
+local function read_quat(out)
+	out.x, out.y, out.z, out.w = input:decode(), input:decode(), input:decode(), input:decode()
+	return out
+end
+
+function handlers.position()
+	local body = get_body(input:decode())
+	body:SetPosition(read_vec3(ARG_A))
+end
+
+function handlers.rotation()
+	local body = get_body(input:decode())
+	body:SetRotation(read_quat(ARG_QUAT))
+end
+
+function handlers.velocity()
+	local body = get_body(input:decode())
+	body:SetVelocity(read_vec3(ARG_A))
+end
+
+function handlers.angular_velocity()
+	local body = get_body(input:decode())
+	body:SetAngularVelocity(read_vec3(ARG_A))
+end
+
+function handlers.previous_position()
+	local body = get_body(input:decode())
+	body:SetPreviousPosition(read_vec3(ARG_A))
+end
+
+function handlers.previous_rotation()
+	local body = get_body(input:decode())
+	body:SetPreviousRotation(read_quat(ARG_QUAT))
+end
+
+function handlers.teleport()
+	local body = get_body(input:decode())
+	body:Teleport(read_vec3(ARG_A), read_quat(ARG_QUAT))
 end
 
 function handlers.impulse()
@@ -367,7 +420,7 @@ function handlers.wake()
 end
 
 function handlers.sleep()
-	get_body(input:decode()):MarkAsleep()
+	get_body(input:decode()):Sleep()
 end
 
 function handlers.grounded()

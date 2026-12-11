@@ -59,6 +59,7 @@ do
 	)
 end
 
+body_rows.SHARED_SIZE = ffi.offsetof(body_rows.Row, body_rows.SOLVER_FIELDS[1][2])
 body_rows.RowPointer = ffi.typeof("$ *", body_rows.Row)
 body_rows.RowArray = ffi.typeof("$[?]", body_rows.Row)
 body_rows.CHUNK_SIZE = 256

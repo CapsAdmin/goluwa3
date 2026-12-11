@@ -1,3 +1,4 @@
+local ffi = require("ffi")
 local event = import("goluwa/event.lua")
 local objects = import("goluwa/objects/objects.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -126,13 +127,10 @@ function META:GetTransformPose()
 	rotation.w
 end
 
--- the pose and velocities of the mirror are views into the row the physics state simulates, the rest of its fields are its own
 function META:OnCreate()
 	local handle = remote.NewHandle(self)
-	local row = body_rows.Reset(remote.GetRow(handle))
 	self.RowHandle = handle
-	self.Row = row
-	body_rows.Bind(self, row, body_rows.SHARED_FIELDS)
+	self.SimRow = body_rows.Reset(remote.GetRow(handle))
 	RigidBody.OnCreate(self)
 end
 
@@ -144,6 +142,8 @@ function META:Initialize()
 
 	self.StepStartPosition:CopyFrom(self.Position)
 	self.StepStartRotation:CopyFrom(self.Rotation)
+	-- the physics state has no body on this row yet, so it can be written while a job runs
+	ffi.copy(self.SimRow, self.PrivateRow, body_rows.SHARED_SIZE)
 	local props = {}
 
 	for _, info in ipairs(FORWARDED) do
@@ -229,9 +229,79 @@ function META:SendPose()
 	remote.Send("pose", self.Handle, self:GetTransformPose())
 end
 
--- writes to the pose and velocities land in the shared row directly; only what the physics state keeps in Lua (activity, accumulated forces, impulses through its own mass) is sent
 function META:SynchronizeFromTransform()
-	self:ApplyPose(self:GetTransformPose())
+	local x, y, z, qx, qy, qz, qw = self:GetTransformPose()
+	self:ApplyPose(x, y, z, qx, qy, qz, qw)
+
+	if self.Handle then
+		remote.Send("apply_pose", self.Handle, x, y, z, qx, qy, qz, qw)
+	end
+end
+
+function META:SetPosition(vec)
+	RigidBody.SetPosition(self, vec)
+
+	if self.Handle then
+		remote.Send("position", self.Handle, vec.x, vec.y, vec.z)
+	end
+end
+
+function META:SetRotation(quat)
+	RigidBody.SetRotation(self, quat)
+
+	if self.Handle then
+		remote.Send("rotation", self.Handle, quat.x, quat.y, quat.z, quat.w)
+	end
+end
+
+function META:SetVelocity(vec)
+	RigidBody.SetVelocity(self, vec)
+
+	if self.Handle then
+		remote.Send("velocity", self.Handle, vec.x, vec.y, vec.z)
+	end
+end
+
+function META:SetAngularVelocity(vec)
+	RigidBody.SetAngularVelocity(self, vec)
+
+	if self.Handle then
+		remote.Send("angular_velocity", self.Handle, vec.x, vec.y, vec.z)
+	end
+end
+
+function META:SetPreviousPosition(vec)
+	RigidBody.SetPreviousPosition(self, vec)
+
+	if self.Handle then
+		remote.Send("previous_position", self.Handle, vec.x, vec.y, vec.z)
+	end
+end
+
+function META:SetPreviousRotation(quat)
+	RigidBody.SetPreviousRotation(self, quat)
+
+	if self.Handle then
+		remote.Send("previous_rotation", self.Handle, quat.x, quat.y, quat.z, quat.w)
+	end
+end
+
+function META:Teleport(position, rotation)
+	RigidBody.Teleport(self, position, rotation)
+
+	if self.Handle then
+		remote.Send(
+			"teleport",
+			self.Handle,
+			position.x,
+			position.y,
+			position.z,
+			rotation.x,
+			rotation.y,
+			rotation.z,
+			rotation.w
+		)
+	end
 end
 
 function META:SetTraceOwner(owner)
@@ -242,13 +312,15 @@ function META:SetTraceOwner(owner)
 	end
 end
 
+-- applied here as well so the mirror moves before the physics state answers; the base angular half is called directly so it is not sent twice
 function META:ApplyImpulse(impulse, world_pos)
 	if not self:HasSolverMass() then return self end
 
-	if not self.Awake then RigidBody.Wake(self) end
+	RigidBody.ApplyImpulse(self, impulse)
 
 	if world_pos then
-		remote.Request(
+		RigidBody.ApplyAngularImpulse(self, (world_pos - self.Position):GetCross(impulse))
+		remote.Send(
 			"impulse",
 			self.Handle,
 			impulse.x,
@@ -260,7 +332,7 @@ function META:ApplyImpulse(impulse, world_pos)
 			world_pos.z
 		)
 	else
-		remote.Request("impulse", self.Handle, impulse.x, impulse.y, impulse.z, false)
+		remote.Send("impulse", self.Handle, impulse.x, impulse.y, impulse.z, false)
 	end
 
 	return self
@@ -269,9 +341,8 @@ end
 function META:ApplyAngularImpulse(world_impulse)
 	if not self:HasSolverMass() then return self end
 
-	if not self.Awake then RigidBody.Wake(self) end
-
-	remote.Request("angular_impulse", self.Handle, world_impulse.x, world_impulse.y, world_impulse.z)
+	RigidBody.ApplyAngularImpulse(self, world_impulse)
+	remote.Send("angular_impulse", self.Handle, world_impulse.x, world_impulse.y, world_impulse.z)
 	return self
 end
 
@@ -357,24 +428,43 @@ function META:InvalidateTransform()
 	end
 end
 
--- called for the bodies the last step moved or changed: the vectors are already in the row, the flags the physics state keeps in Lua are copied here
-function META:ApplyState()
-	local row = self.Row
-	local was_awake = self.Awake
-	self.Awake = row.awake ~= 0
-	self.Grounded = row.grounded ~= 0
-	self.GroundEntity = remote.GetOwner(row.ground_owner)
-	self.GroundBody = remote.bodies[row.ground_handle]
-	self.SubmergedFraction = row.submerged_fraction
-	self.SleepTimer = row.sleep_timer
-
-	if was_awake ~= self.Awake then
-		RigidBody.OnActivityChanged(self)
-
-		if not self.Awake then self:InvalidateTransform() end
+do
+	local function copy_vec3(to, from)
+		to.x, to.y, to.z = from.x, from.y, from.z
 	end
 
-	self:WriteToTransform()
+	local function copy_quat(to, from)
+		to.x, to.y, to.z, to.w = from.x, from.y, from.z, from.w
+	end
+
+	-- called for the bodies a step moved or changed
+	function META:ApplyState()
+		local row = self.SimRow
+		local was_awake = self.Awake
+		copy_vec3(self.Position, row.position)
+		copy_quat(self.Rotation, row.rotation)
+		copy_vec3(self.Velocity, row.velocity)
+		copy_vec3(self.AngularVelocity, row.angular_velocity)
+		copy_vec3(self.PreviousPosition, row.previous_position)
+		copy_quat(self.PreviousRotation, row.previous_rotation)
+		copy_vec3(self.StepStartPosition, row.step_start_position)
+		copy_quat(self.StepStartRotation, row.step_start_rotation)
+		copy_vec3(self.GroundNormal, row.ground_normal)
+		self.Awake = row.awake ~= 0
+		self.Grounded = row.grounded ~= 0
+		self.GroundEntity = remote.GetOwner(row.ground_owner)
+		self.GroundBody = remote.bodies[row.ground_handle]
+		self.SubmergedFraction = row.submerged_fraction
+		self.SleepTimer = row.sleep_timer
+
+		if was_awake ~= self.Awake then
+			RigidBody.OnActivityChanged(self)
+
+			if not self.Awake then self:InvalidateTransform() end
+		end
+
+		self:WriteToTransform()
+	end
 end
 
 do
