@@ -70,30 +70,9 @@ function impacts.FireFootstep(character, part, hit, speed)
 end
 
 do
-	local RAY_OPTIONS = {IncludeRigidBodies = true}
-	local SURFACE_BACKOFF = 0.25
-	local SURFACE_PROBE = 2
-	local target
-
-	local function is_target(entity)
-		return entity == target
-	end
-
-	local function get_surface_hit(entity, position, direction)
-		if entity.rigid_body and entity.rigid_body:IsDynamic() then
-			return {entity = entity, position = position, normal = direction * -1}
-		end
-
-		target = entity
-		return physics.RayCast(
-				position - direction * SURFACE_BACKOFF,
-				direction,
-				SURFACE_PROBE,
-				nil,
-				is_target,
-				RAY_OPTIONS
-			) or
-			{entity = entity, position = position, normal = direction * -1}
+	-- the physics state sends the surface it found under a static or kinematic side; a dynamic side, or a surface it missed, sounds as the entity itself
+	local function stand_in_hit(entity, position, direction)
+		return {entity = entity, position = position, normal = direction * -1}
 	end
 
 	local function fire_side(entity, hit, other_hit, speed, mass, size)
@@ -146,8 +125,8 @@ do
 
 		local normal = impact.normal
 		local mass = get_reduced_mass(impact.body_a, impact.body_b)
-		local hit_a = impact.hit_a or get_surface_hit(entity_a, impact.position, normal * -1)
-		local hit_b = get_surface_hit(entity_b, impact.position, normal)
+		local hit_a = impact.hit_a or stand_in_hit(entity_a, impact.position, normal * -1)
+		local hit_b = impact.hit_b or stand_in_hit(entity_b, impact.position, normal)
 		fire_side(entity_b, hit_a, hit_b, impact.speed, mass, get_sounding_size(entity_a, entity_b))
 		fire_side(
 			entity_a,
@@ -214,8 +193,8 @@ do
 			local normal = contact.normal
 			cached = cached or {}
 			cached.time = now
-			cached.surface_a, cached.material_a = impacts.GetSurface(contact.hit_a or get_surface_hit(entity_a, contact.position, normal * -1))
-			cached.surface_b, cached.material_b = impacts.GetSurface(get_surface_hit(entity_b, contact.position, normal))
+			cached.surface_a, cached.material_a = impacts.GetSurface(contact.hit_a or stand_in_hit(entity_a, contact.position, normal * -1))
+			cached.surface_b, cached.material_b = impacts.GetSurface(contact.hit_b or stand_in_hit(entity_b, contact.position, normal))
 			row[entity_b] = cached
 		end
 

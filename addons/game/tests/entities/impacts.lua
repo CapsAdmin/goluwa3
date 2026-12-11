@@ -9,7 +9,7 @@ local SphereShape = import("goluwa/physics/shapes/sphere.lua")
 local test_helpers = import("test/physics_helpers.lua")
 import("addons/game/lua/autorun/impacts.lua")
 
-local function create_concrete_ground()
+local function create_concrete_ground(world_geometry)
 	local poly = Polygon3D.New()
 	poly.Vertices = {
 		{pos = Vec3(-8, 0, -8)},
@@ -25,7 +25,11 @@ local function create_concrete_ground()
 	ground:AddComponent("transform")
 	ground:AddComponent(
 		"rigid_body",
-		{Shapes = {{Polygon3D = poly}}, MotionType = "static", WorldGeometry = true}
+		{
+			Shapes = {{Polygon3D = poly}},
+			MotionType = "static",
+			WorldGeometry = world_geometry ~= false,
+		}
 	)
 	return ground
 end
@@ -61,6 +65,39 @@ T.TestPhysics("a physics impact fires an Impact from each side with the surface 
 	T(math.abs(from_box.Size - 0.5))["<"](0.01)
 	T(math.abs(from_ground.Size - 0.5))["<"](0.01)
 	T(from_ground.Mass)["=="](box.rigid_body:GetMass())
+	box:Remove()
+	ground:Remove()
+end)
+
+T.TestPhysics("an impact on a static body that is not world geometry sounds its surface, found by the physics state", function()
+	local ground = create_concrete_ground(false)
+	local box = Entity.New({Name = "impact_box"})
+	box:AddComponent("transform")
+	box.transform:SetPosition(Vec3(0, 1.5, 0))
+	box:AddComponent("rigid_body", {Shape = BoxShape.New(Vec3(0.5, 0.5, 0.5))})
+	local physics_impacts = {}
+	local impacts = {}
+
+	event.AddListener("PhysicsImpact", "impacts_test", function(impact)
+		physics_impacts[#physics_impacts + 1] = impact
+	end)
+
+	event.AddListener("Impact", "impacts_test", function(info)
+		if not info.Foot and info.Speed > 3 then impacts[#impacts + 1] = info end
+	end)
+
+	test_helpers.Simulate(240)
+	event.RemoveListener("PhysicsImpact", "impacts_test")
+	event.RemoveListener("Impact", "impacts_test")
+	local first = physics_impacts[1]
+	local ground_hit = first.entity_a == ground and first.hit_a or first.hit_b
+	T(ground_hit ~= nil)["=="](true)
+	T(ground_hit.entity)["=="](ground)
+	T(math.abs(ground_hit.position.y))["<"](0.05)
+	T(#impacts)["=="](2)
+	local from_box = impacts[1].Entity == box and impacts[1] or impacts[2]
+	T(from_box.Other)["=="](ground)
+	T(from_box.Surface)["=="]("concrete")
 	box:Remove()
 	ground:Remove()
 end)

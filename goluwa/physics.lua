@@ -212,7 +212,8 @@ do
 					normal = record.normal:Copy(),
 					position = record.position:Copy(),
 					speed = record.speed,
-					hit_a = unpack_hit_record(record.hit),
+					hit_a = unpack_hit_record(record.hit_a),
+					hit_b = unpack_hit_record(record.hit_b),
 				}
 			)
 		else
@@ -228,7 +229,8 @@ do
 					slip = record.slip,
 					roll = record.roll,
 					roller = bodies[record.roller],
-					hit_a = unpack_hit_record(record.hit),
+					hit_a = unpack_hit_record(record.hit_a),
+					hit_b = unpack_hit_record(record.hit_b),
 				}
 			)
 		end

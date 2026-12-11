@@ -102,11 +102,13 @@ wire.EventRecord = ffi.typeof(
 		float roll;
 		$ normal;
 		$ position;
-		$ hit;
+		$ hit_a;
+		$ hit_b;
 	}
 ]],
 	Vec3,
 	Vec3,
+	wire.HitRecord,
 	wire.HitRecord
 )
 wire.EventRecordArray = ffi.typeof("$[?]", wire.EventRecord)

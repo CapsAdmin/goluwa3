@@ -180,18 +180,42 @@ end
 
 local event_records = new_records(wire.EventRecordArray, wire.EventRecord)
 local collision_records = new_records(wire.CollisionRecordArray, wire.CollisionRecord)
+local write_pair_event
 
-local function write_pair_event(kind, info)
-	local record = push_record(event_records)
-	record.kind = kind
-	record.entity_a = info.entity_a or 0
-	record.entity_b = info.entity_b or 0
-	record.body_a = body_handle(info.body_a) or 0
-	record.body_b = body_handle(info.body_b) or 0
-	record.normal:CopyFrom(info.normal)
-	record.position:CopyFrom(info.position)
-	write_hit(record.hit, info.hit_a, info.normal)
-	return record
+do
+	local SURFACE_BACKOFF = 0.25
+	local SURFACE_PROBE = 2
+	local candidates = {}
+	local SURFACE_OPTIONS = {IncludeRigidBodies = true, Candidates = candidates}
+	local origin = Vec3()
+	local direction = Vec3()
+
+	-- the surface of a static or kinematic side under the contact point, found here so the main state does not trace for it; a dynamic side has none
+	local function surface_hit(body, position, sign, normal)
+		if not body or body:IsDynamic() then return nil end
+
+		candidates[1] = body:GetBody()
+		direction.x, direction.y, direction.z = normal.x * sign, normal.y * sign, normal.z * sign
+		origin.x = position.x - direction.x * SURFACE_BACKOFF
+		origin.y = position.y - direction.y * SURFACE_BACKOFF
+		origin.z = position.z - direction.z * SURFACE_BACKOFF
+		return physics.RayCast(origin, direction, SURFACE_PROBE, nil, nil, SURFACE_OPTIONS)
+	end
+
+	function write_pair_event(kind, info)
+		local record = push_record(event_records)
+		local normal, position = info.normal, info.position
+		record.kind = kind
+		record.entity_a = info.entity_a or 0
+		record.entity_b = info.entity_b or 0
+		record.body_a = body_handle(info.body_a) or 0
+		record.body_b = body_handle(info.body_b) or 0
+		record.normal:CopyFrom(normal)
+		record.position:CopyFrom(position)
+		write_hit(record.hit_a, info.hit_a or surface_hit(info.body_a, position, -1, normal), normal)
+		write_hit(record.hit_b, surface_hit(info.body_b, position, 1, normal), normal)
+		return record
+	end
 end
 
 event.AddListener("PhysicsImpact", "worker", function(impact)

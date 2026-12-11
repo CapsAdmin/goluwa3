@@ -84,6 +84,7 @@ The simulation runs in its own LuaJIT `lua_State` (`goluwa/physics/worker.lua`) 
 - `PhysicsImpact` (global event, after each step) reports collisions above `CollisionPairs.ImpactSpeed`, at most one per entity pair per step. Every path that removes approach velocity (manifolds, CCD and penetration impulses, support contacts, grounding) must record it, or that kind of hit goes silent.
 - `PhysicsContact` reports touching pairs that slide (`slip`) or roll (`roll`, `roller`) above `CollisionPairs.ContactSpeed`.
 - Positions come from the dynamic body, since world side contact points can be polygon vertices.
+- Both events carry `hit_a` and `hit_b`: the surface under each static or kinematic side (with its mesh primitive), traced in the physics state when the event is recorded so the main state never traces for it. A dynamic side has none.
 - Tests: `physics/impacts.lua`, `physics/contacts.lua`. Sounds built on these events are in [audio.md](audio.md).
 
 ## Source content and maps
