@@ -341,10 +341,13 @@ function dlss.Evaluate(cmd, feature, inputs)
 		)
 		ngx.SetVoidPointer(
 			params,
-			"RayTracingHitDistance",
-			inputs.hit_distance and
-				fill_resource("hit_distance", inputs.hit_distance, ngx.ASPECT_COLOR, false) or
-				nil
+			"DLSSD.SpecularHitDistance",
+			fill_resource("specular_hit_distance", inputs.specular_hit_distance, ngx.ASPECT_COLOR, false)
+		)
+		ngx.SetVoidPointer(
+			params,
+			"DLSSD.DiffuseHitDistance",
+			fill_resource("diffuse_hit_distance", inputs.diffuse_hit_distance, ngx.ASPECT_COLOR, false)
 		)
 	end
 

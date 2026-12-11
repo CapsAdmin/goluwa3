@@ -25,7 +25,7 @@ local function get_hit_distance_texture()
 
 	if not candidates.framebuffers then return nil end
 
-	return candidates:GetFramebuffer(1):GetAttachment("restir_candidate_specular_distance")
+	return candidates:GetFramebuffer(1):GetAttachment("restir_candidate_distance")
 end
 
 local function guide_attachment(index)
@@ -56,6 +56,8 @@ return RenderPass.RegisterPass{
 				{Attachment = "specular_albedo"},
 				{Attachment = "normal_roughness"},
 				{Attachment = "specular_motion"},
+				{Attachment = "specular_hit_distance"},
+				{Attachment = "diffuse_hit_distance"},
 			},
 			Resolution = "internal",
 			IsEnabled = is_ray_reconstruction,
@@ -64,6 +66,8 @@ return RenderPass.RegisterPass{
 				{"r16g16b16a16_sfloat", {"specular_albedo", "rgba"}},
 				{"r16g16b16a16_sfloat", {"normal_roughness", "rgba"}},
 				{"r16g16_sfloat", {"specular_motion", "rg"}},
+				{"r32_sfloat", {"specular_hit_distance", "r"}},
+				{"r32_sfloat", {"diffuse_hit_distance", "r"}},
 			},
 			UniformBuffers = {
 				{
@@ -94,6 +98,8 @@ return RenderPass.RegisterPass{
 					set_specular_albedo(float4(0.0));
 					set_normal_roughness(float4(0.0, 0.0, 1.0, 1.0));
 					set_specular_motion(float2(0.0));
+					set_specular_hit_distance(0.0);
+					set_diffuse_hit_distance(0.0);
 					return;
 				}
 
@@ -111,7 +117,10 @@ return RenderPass.RegisterPass{
 				set_diffuse_albedo(float4(albedo * max(1.0 - specular, float3(0.0)) * (1.0 - metallic), 1.0));
 				set_specular_albedo(float4(specular, 1.0));
 				set_normal_roughness(float4(N, perceptual_roughness));
-				float hit_distance = guide_data.hit_distance_tex != -1 ? fetch_texel(TEXTURE(guide_data.hit_distance_tex), int2(uv * float2(texture_size(TEXTURE(guide_data.hit_distance_tex), 0))), 0).r : 0.0;
+				float2 hit_distances = guide_data.hit_distance_tex != -1 ? fetch_texel(TEXTURE(guide_data.hit_distance_tex), int2(uv * float2(texture_size(TEXTURE(guide_data.hit_distance_tex), 0))), 0).rg : float2(0.0);
+				set_specular_hit_distance(hit_distances.x);
+				set_diffuse_hit_distance(hit_distances.y);
+				float hit_distance = hit_distances.x;
 
 				if (hit_distance <= 0.0) hit_distance = 1000.0;
 
@@ -168,7 +177,8 @@ return RenderPass.RegisterPass{
 					inputs.specular_albedo = guide_attachment(2)
 					inputs.normals = guide_attachment(3)
 					inputs.specular_motion = guide_attachment(4)
-					inputs.hit_distance = get_hit_distance_texture()
+					inputs.specular_hit_distance = guide_attachment(5)
+					inputs.diffuse_hit_distance = guide_attachment(6)
 				end
 
 				dlss.Evaluate(

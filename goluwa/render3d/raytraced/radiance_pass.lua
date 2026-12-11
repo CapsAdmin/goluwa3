@@ -1858,7 +1858,7 @@ local function pass_candidates()
 				"r16g16b16a16_sfloat",
 				{"restir_candidate_specular", "rgba", post_source.PRE_EXPOSURE_HEADROOM},
 			},
-			{"r32_sfloat", {"restir_candidate_specular_distance", "r"}},
+			{"r32g32_sfloat", {"restir_candidate_distance", "rg"}},
 		},
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
@@ -1868,7 +1868,7 @@ local function pass_candidates()
 				output("out_b", "rgba16f", "restir_candidate_radiance"),
 				output("out_c", "rgba16f", "restir_candidate_normal"),
 				output("out_d", "rgba16f", "restir_candidate_specular"),
-				output("out_e", "r32f", "restir_candidate_specular_distance", "writeonly"),
+				output("out_e", "rg32f", "restir_candidate_distance", "writeonly"),
 			},
 			trace_record_images("readonly")
 		),
@@ -1912,6 +1912,7 @@ local function pass_candidates()
 				restir_sample chosen = restir_sample(float3(0.0), float3(0.0), float3(0.0), RESTIR_EMPTY, float3(0.0));
 				float chosen_target = 0.0;
 				float w_sum = 0.0;
+				float diffuse_t = 0.0;
 				int emitter_count = radiance_cache_data.radiance_cache_emitter_count;
 				int emitter_triangles[EMITTER_CANDIDATES];
 				float emitter_weights[EMITTER_CANDIDATES];
@@ -1933,6 +1934,7 @@ local function pass_candidates()
 					float3 dir = asfloat(diffuse_b.xyz);
 					float t = asfloat(diffuse_b.w);
 					miss = (flags & RADIANCE_RAY_HIT) == 0u;
+					diffuse_t = miss ? SCENE_HIT_MAX_DISTANCE : t;
 
 					if (miss) {
 						chosen = restir_hit_sample(origin, dir, false, t, 0u, 0u, float2(0.0), false, float3(0.0));
@@ -2025,7 +2027,7 @@ local function pass_candidates()
 				out_c[pos] = float4(chosen.n, float(chosen.kind | (miss ? RESTIR_FLAG_MISS : 0) | ((flags & RADIANCE_RAY_GUIDE_MIX) != 0u ? RESTIR_FLAG_GUIDE_MIX : 0)));
 				float4 specular_result = radiance_specular_finish(specular, specular_L, specular_t);
 				out_d[pos] = float4(radiance_store(specular_result.rgb), specular_result.a);
-				out_e[pos] = float4(specular_t);
+				out_e[pos] = float4(specular_t, diffuse_t, 0.0, 0.0);
 			}
 		]],
 	}

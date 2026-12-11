@@ -22,7 +22,7 @@ NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi 
 ## The passes
 
 - `r_aa dlss` replaces taa: jittered color, gbuffer depth (reversed) and velocity in, an output sized image out. With `r_upscale_height` below the window height it also upscales; the NGX quality mode is picked from the upscale ratio (DLAA at 1, up to ultra performance above 2), since a mode rejects ratios outside its range.
-- `r_aa dlss_rr` is ray reconstruction: it also takes diffuse albedo, specular albedo, normal with roughness, specular motion and the reflection hit distance (`dlss_guides`, at the render size) and denoises the color itself.
+- `r_aa dlss_rr` is ray reconstruction: it also takes diffuse albedo, specular albedo, normal with roughness, specular motion and the diffuse and specular hit distances (`dlss_guides`, at the render size, as `DLSSD.DiffuseHitDistance` / `DLSSD.SpecularHitDistance`; `RayTracingHitDistance` is a noise estimate, not a distance) and denoises the color itself.
 - Conventions: the jitter is taa's in pixels, the velocity (current minus previous in uv) is scaled by minus the render size; the color is pre-exposed with `Pre.Exposure` 1 and auto exposure.
 - A feature is created with the command buffer of the frame that first needs it and recreated (after a device wait) when the render or output size changes.
 
