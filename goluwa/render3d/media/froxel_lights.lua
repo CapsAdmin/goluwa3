@@ -584,23 +584,36 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 		return froxel_lights_data.light_transmittance != 0 ? get_optical_tint_ray(x, L, reach, false, false) : float3(1.0);
 	}
 
-	// the light the sample scatters at x toward a camera looking along dir, as it leaves x: the camera transmittance only enters the multiple scattering octaves, whose extinction is scaled over the whole path
-	float3 fog_inscatter(float3 x, float3 dir, fog_sample s, float camera_transmittance, bool shadowed) {
-		float3 radiance;
+	struct fog_evaluation {
+		float3 incident;
+		float3 inscatter;
 		float3 L;
-		float dist;
 		float3 shadow_target;
+	};
 
-		if (!fog_light(s, x, radiance, L, dist, shadow_target)) return float3(0.0);
+	// the sample's light arriving at x (incident) and, with_inscatter, what x scatters of it toward a camera looking along dir as it leaves x, both unshadowed: the camera transmittance only enters the multiple scattering octaves, whose extinction is scaled over the whole path
+	fog_evaluation fog_evaluate(float3 x, fog_sample s, bool with_inscatter, float3 dir) {
+		fog_evaluation e;
+		e.incident = float3(0.0);
+		e.inscatter = float3(0.0);
+		float3 radiance;
+		float dist;
+
+		if (!fog_light(s, x, radiance, e.L, dist, e.shadow_target)) return e;
 
 		float3 fog_s;
 		float3 mie_s;
 		float3 rayleigh_s;
 		float3 air_extinction;
 		fog_media(x, fog_s, mie_s, rayleigh_s, air_extinction);
-		float mu = dot(dir, L);
-		float3 fog_depth = fog_layer_depth(x, L, dist);
-		float3 light_transmittance = exp(-air_extinction * dist - fog_depth) * get_medium_volume_tint(x, L, dist, true, false, false);
+		float3 fog_depth = fog_layer_depth(x, e.L, dist);
+		float3 light_transmittance = exp(-air_extinction * dist - fog_depth) * get_medium_volume_tint(x, e.L, dist, true, false, false);
+		e.incident = radiance * light_transmittance;
+
+		if (!with_inscatter) return e;
+
+		float camera_transmittance = fog_camera_transmittance(x);
+		float mu = dot(dir, e.L);
 		float3 fog_part = fog_s * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) * light_transmittance;
 
 		if (froxel_lights_data.multiple_scattering != 0 && dot(fog_s, fog_s) > 0.0) {
@@ -616,11 +629,8 @@ local COMMON_GLSL = glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() 
 			}
 		}
 
-		float3 f = radiance * ((mie_s * mie_phase(mu) + rayleigh_s * phase_rayleigh(mu)) * light_transmittance + fog_part);
-
-		if (dot(f, f) <= 0.0) return float3(0.0);
-
-		return shadowed ? f * fog_light_through(x, shadow_target) : f;
+		e.inscatter = radiance * ((mie_s * mie_phase(mu) + rayleigh_s * phase_rayleigh(mu)) * light_transmittance + fog_part);
+		return e;
 	}
 
 		// all local lights in x's light grid cell, unshadowed
@@ -715,21 +725,9 @@ local FROXEL_GLSL = [[
 
 		// an emitter sample's light arriving at x before any medium scatters it: the reservoirs pick and reuse by this, so the fog's in-scatter and the light other media take from it both follow from the same sample, and dividing a phase back out of a weight never spikes where the fog scatters little
 		float3 froxel_incident(float3 x, fog_sample s, bool shadowed, out float3 L) {
-			float3 radiance;
-			float dist;
-			float3 shadow_target;
-			L = float3(0.0);
-
-			if (!fog_light(s, x, radiance, L, dist, shadow_target)) return float3(0.0);
-
-			float3 fog_s;
-			float3 mie_s;
-			float3 rayleigh_s;
-			float3 air_extinction;
-			fog_media(x, fog_s, mie_s, rayleigh_s, air_extinction);
-			float3 incident = radiance * exp(-air_extinction * dist - fog_layer_depth(x, L, dist)) * get_medium_volume_tint(x, L, dist, true, false, false);
-
-			return shadowed && dot(incident, incident) > 0.0 ? incident * fog_light_through(x, shadow_target) : incident;
+			fog_evaluation e = fog_evaluate(x, s, false, float3(0.0));
+			L = e.L;
+			return shadowed && dot(e.incident, e.incident) > 0.0 ? e.incident * fog_light_through(x, e.shadow_target) : e.incident;
 		}
 
 		float3 froxel_incident(float3 x, fog_sample s, bool shadowed) {
@@ -737,10 +735,6 @@ local FROXEL_GLSL = [[
 			return froxel_incident(x, s, shadowed, L);
 		}
 
-		// the in-scatter at x toward the camera at origin, as a luminance target
-		float3 froxel_target(float3 x, float3 origin, fog_sample s, bool shadowed) {
-			return fog_inscatter(x, normalize(x - origin), s, fog_camera_transmittance(x), shadowed);
-		}
 
 ]]
 -- a reservoir per froxel at half the grid's width and height: fresh candidates at its world position, pairwise MIS with last frame's reservoir at the same place (shadowed targets), then its light
@@ -974,41 +968,46 @@ froxel_lights.pass = {
 						float3 f_unshadowed = float3(0.0);
 						float stratum = fog_random();
 
-						for (int k = 0; k < samples; k++) {
+						float3 arriving = float3(0.0);
+						float3 arriving_L = float3(0.0);
+
+						// the last pass evaluates the light arriving at x itself: one call site, so fog_evaluate and the shadow ray are inlined once
+						[loop]
+						for (int k = 0; k <= samples; k++) {
+							bool at_x = k == samples;
+
+							if (at_x && dot(f_unshadowed, f_unshadowed) <= 0.0) break;
+
 							float3 sample_x = x;
 							float sample_weight = 1.0;
 
-							if (equiangular) {
+							if (!at_x && equiangular) {
 								float t = along + h * tan(lerp(angle_near, angle_far, (float(k) + stratum) / float(samples)));
 								sample_x = origin + dir * t;
 								sample_weight = (angle_far - angle_near) * (h * h + (t - along) * (t - along)) / (h * (segment_far - segment_near));
 							}
 
-							float3 sample_f = froxel_target(sample_x, origin, ls, false) * sample_weight / float(samples);
+							fog_evaluation e = fog_evaluate(sample_x, ls, !at_x, normalize(sample_x - origin));
+
+							if (at_x) {
+								arriving = e.incident;
+								arriving_L = e.L;
+								break;
+							}
+
+							float3 sample_f = e.inscatter * sample_weight / float(samples);
 
 							if (dot(sample_f, sample_f) <= 0.0) continue;
 
 							f_unshadowed += sample_f;
-							float3 radiance;
-							float3 L;
-							float dist;
-							float3 shadow_target;
-							fog_light(ls, sample_x, radiance, L, dist, shadow_target);
-
-							f += sample_f * fog_light_through(sample_x, shadow_target);
+							f += sample_f * fog_light_through(sample_x, e.shadow_target);
 						}
 
 						if (dot(f_unshadowed, f_unshadowed) <= 0.0) continue;
 
 						local_unshadowed += luminance(f_unshadowed);
-						float3 radiance;
-						float3 L;
-						float dist;
-						float3 shadow_target;
-						fog_light(ls, x, radiance, L, dist, shadow_target);
-						float3 arriving = froxel_incident(x, ls, false);
 						local_incident += arriving;
-						local_direction += L * luminance(arriving);
+						local_direction += arriving_L * luminance(arriving);
 
 						if (dot(f, f) <= 0.0) continue;
 
@@ -1044,23 +1043,16 @@ froxel_lights.pass = {
 						source_pdf /= fog_emitter_area(e);
 					}
 
-					float target = luminance(froxel_incident(x, s, false));
+					float target = luminance(fog_evaluate(x, s, false, dir).incident);
 
 					if (froxel_stream(c, w_sum, s, target / (float(count) * source_pdf))) chosen_target = target;
 				}
 			}
 
 			c.M = 1.0;
-			float3 chosen_incident = float3(0.0);
-
-			if (chosen_target > 0.0) {
-				chosen_incident = froxel_incident(x, c.s, true);
-				c.p = luminance(chosen_incident);
-				c.W = c.p > 0.0 ? w_sum / chosen_target : 0.0;
-			}
-
-			froxel_reservoir out_res = c;
-			float change = 0.0;
+			froxel_reservoir hr = c;
+			float3 prev_x = x;
+			bool reuse = false;
 
 			if (froxel_lights_data.history_valid != 0) {
 				float4 clip = mul(float4(x, 1.0), mul(froxel_lights_data.prev_view, froxel_lights_data.prev_projection));
@@ -1068,57 +1060,91 @@ froxel_lights.pass = {
 				int3 q = int3(floor(previous));
 
 				if (clip.w > 0.0 && all((q >= int3(0))) && all((q < size))) {
-					froxel_reservoir hr = froxel_unpack(history_a[q]);
+					hr = froxel_unpack(history_a[q]);
 					// where the history reservoir sat last frame: its cell's jittered point seen by the previous camera
 					float3 prev_jitter = froxel_jitter(q, (frame + 65535u) % 65536u);
-					float4x4 prev_inv_view = froxel_lights_data.prev_inv_view;
-					float3 prev_x = (mul(float4(froxel_view_dir(froxel_uv(q, prev_jitter), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(q.z) + 0.5 + prev_jitter.z) * hr.s.t, 1.0), prev_inv_view)).xyz;
-					float3 prev_origin = prev_inv_view[3].xyz;
+					prev_x = (mul(float4(froxel_view_dir(froxel_uv(q, prev_jitter), froxel_lights_data.prev_unjittered_inv_projection) * froxel_slice_depth(float(q.z) + 0.5 + prev_jitter.z) * hr.s.t, 1.0), froxel_lights_data.prev_inv_view)).xyz;
 					// last frame's sample is reused only where this frame would draw the same kind: a cluster here where it was a single emitter (or the other way round) covers the same light twice
 					bool same_kind = froxel_lights_data.emitter_clusters == 0 || hr.s.code == FROXEL_LIGHTS_EMPTY || ((hr.s.code & FROXEL_LIGHTS_CLUSTER) != 0u ? emitter_is_cluster(hr.s.code & ~(FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER), x) : emitter_cluster(int(hr.s.code & ~FROXEL_LIGHTS_EMITTER), x) == 0u);
-
-					if (hr.s.code != FROXEL_LIGHTS_EMPTY && hr.M > 0.0 && same_kind) {
-						hr.M = min(hr.M, froxel_lights_data.history);
-						float3 incident_h = froxel_incident(x, hr.s, true);
-						float pc_h = luminance(incident_h);
-						float ph_c = c.p > 0.0 ? luminance(froxel_incident(prev_x, c.s, true)) : 0.0;
-						// how much the sample's emitter changed: its power, and how far it moved against how far it is, the light falling off with the square of the distance. the sample's own point is not evaluated again: a swaying bulb turns its triangles and an animated screen changes its texels while the light they give here stays the same
-						int history_emitter = int(hr.s.code & ~FROXEL_LIGHTS_EMITTER);
-
-						if ((hr.s.code & FROXEL_LIGHTS_CLUSTER) != 0u) {
-							change = max(change, emitter_node_change(hr.s.code & ~(FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER)));
-						} else if (history_emitter < froxel_lights_data.emitter_count) {
-							change = max(change, emitter_power_change(history_emitter, x) + 2.0 * emitter_moved(history_emitter) / max(distance(emitter_centroid(history_emitter), x), FROXEL_LIGHTS_EMITTER_RADIUS));
-						}
-						float m_h = hr.M * hr.p / max(hr.M * hr.p + c.M * pc_h, 1e-30);
-						float m_c = c.p > 0.0 ? c.M * c.p / max(hr.M * ph_c + c.M * c.p, 1e-30) : 0.0;
-						w_sum = 0.0;
-						out_res.s = c.s;
-						chosen_target = c.p;
-						froxel_stream(out_res, w_sum, c.s, m_c * c.p * c.W);
-
-						if (froxel_stream(out_res, w_sum, hr.s, m_h * pc_h * hr.W)) {
-							chosen_target = pc_h;
-							chosen_incident = incident_h;
-						}
-
-						out_res.W = chosen_target > 0.0 ? w_sum / chosen_target : 0.0;
-						out_res.p = chosen_target;
-						out_res.M = c.M + hr.M;
-					}
+					reuse = hr.s.code != FROXEL_LIGHTS_EMPTY && hr.M > 0.0 && same_kind;
 				}
 			}
 
-			// the emitters' light arriving here before any medium scatters it, and where it comes from (summed directions weighed by it), for other media to apply their own phase to; the fog's in-scatter from the same sample
-			float3 incident = chosen_incident * out_res.W;
-			float3 light = luminance(chosen_incident) > 0.0 ? froxel_target(x, origin, out_res.s, false) * out_res.W : float3(0.0);
-			float3 incident_direction = float3(0.0);
-			float3 emitter_radiance;
-			float3 emitter_L;
-			float emitter_dist;
-			float3 emitter_target;
+			// the chosen sample at x, the history sample at x and the chosen sample at the history's point, through one call site so fog_evaluate and the shadow ray are inlined once
+			fog_evaluation chosen_e;
+			fog_evaluation history_e;
+			chosen_e.incident = float3(0.0);
+			chosen_e.inscatter = float3(0.0);
+			chosen_e.L = float3(0.0);
+			chosen_e.shadow_target = x;
+			history_e = chosen_e;
+			float3 chosen_incident = float3(0.0);
+			float3 incident_h = float3(0.0);
+			float ph_c = 0.0;
 
-			if (luminance(incident) > 0.0 && fog_light(out_res.s, x, emitter_radiance, emitter_L, emitter_dist, emitter_target)) incident_direction = emitter_L * luminance(incident);
+			[loop]
+			for (int job = 0; job < 3; job++) {
+				if (job == 0 && !(chosen_target > 0.0)) continue;
+
+				if (job > 0 && !reuse) break;
+
+				if (job == 2 && !(c.p > 0.0)) break;
+
+				float3 at = job == 2 ? prev_x : x;
+				fog_evaluation e = fog_evaluate(at, job == 1 ? hr.s : c.s, job < 2, dir);
+				float3 incident = dot(e.incident, e.incident) > 0.0 ? e.incident * fog_light_through(at, e.shadow_target) : e.incident;
+
+				if (job == 0) {
+					chosen_e = e;
+					chosen_incident = incident;
+					c.p = luminance(incident);
+					c.W = c.p > 0.0 ? w_sum / chosen_target : 0.0;
+				} else if (job == 1) {
+					history_e = e;
+					incident_h = incident;
+				} else {
+					ph_c = luminance(incident);
+				}
+			}
+
+			froxel_reservoir out_res = c;
+			float change = 0.0;
+			bool picked_history = false;
+
+			if (reuse) {
+				hr.M = min(hr.M, froxel_lights_data.history);
+				float pc_h = luminance(incident_h);
+				// how much the sample's emitter changed: its power, and how far it moved against how far it is, the light falling off with the square of the distance. the sample's own point is not evaluated again: a swaying bulb turns its triangles and an animated screen changes its texels while the light they give here stays the same
+				int history_emitter = int(hr.s.code & ~FROXEL_LIGHTS_EMITTER);
+
+				if ((hr.s.code & FROXEL_LIGHTS_CLUSTER) != 0u) {
+					change = max(change, emitter_node_change(hr.s.code & ~(FROXEL_LIGHTS_EMITTER | FROXEL_LIGHTS_CLUSTER)));
+				} else if (history_emitter < froxel_lights_data.emitter_count) {
+					change = max(change, emitter_power_change(history_emitter, x) + 2.0 * emitter_moved(history_emitter) / max(distance(emitter_centroid(history_emitter), x), FROXEL_LIGHTS_EMITTER_RADIUS));
+				}
+				float m_h = hr.M * hr.p / max(hr.M * hr.p + c.M * pc_h, 1e-30);
+				float m_c = c.p > 0.0 ? c.M * c.p / max(hr.M * ph_c + c.M * c.p, 1e-30) : 0.0;
+				w_sum = 0.0;
+				out_res.s = c.s;
+				chosen_target = c.p;
+				froxel_stream(out_res, w_sum, c.s, m_c * c.p * c.W);
+
+				if (froxel_stream(out_res, w_sum, hr.s, m_h * pc_h * hr.W)) {
+					chosen_target = pc_h;
+					chosen_incident = incident_h;
+					picked_history = true;
+				}
+
+				out_res.W = chosen_target > 0.0 ? w_sum / chosen_target : 0.0;
+				out_res.p = chosen_target;
+				out_res.M = c.M + hr.M;
+			}
+
+			// the emitters' light arriving here before any medium scatters it, and where it comes from (summed directions weighed by it), for other media to apply their own phase to; the fog's in-scatter from the same sample
+			fog_evaluation picked = picked_history ? history_e : chosen_e;
+			float3 incident = chosen_incident * out_res.W;
+			float3 light = luminance(chosen_incident) > 0.0 ? picked.inscatter * out_res.W : float3(0.0);
+			float3 incident_direction = luminance(incident) > 0.0 ? picked.L * luminance(incident) : float3(0.0);
 
 			if (any(isnan(light)) || any(isinf(light))) light = float3(0.0);
 
