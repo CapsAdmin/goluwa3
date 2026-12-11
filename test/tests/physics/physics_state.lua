@@ -183,6 +183,47 @@ T.TestPhysics("a call made by a PhysicsUpdate listener between queued steps keep
 	physics.FinishSteps()
 end)
 
+T.TestPhysics("an async ray answers at once while the physics thread is idle and never runs queued steps", function()
+	local remote = import("goluwa/physics/remote.lua")
+	local floor = create_box(Vec3(0, -0.5, 0))
+	local box = falling_box()
+	local options = {IgnoreRigidBodies = false}
+	physics.FinishSteps()
+	local key = {}
+	local idle_hit = physics.RayCastAsync(key, Vec3(0, 20, 0), Vec3(0, -1, 0), 100, nil, nil, options)
+	T(idle_hit.entity == box)["=="](true)
+	T(idle_hit.position.y)["~"](10.5, 1e-4)
+	local late_key = {}
+	local answers = {}
+	local idle_after = {}
+	local step = 0
+
+	event.AddListener("PhysicsUpdate", "physics_state_test", function()
+		step = step + 1
+
+		if step % 2 == 0 then
+			answers[#answers + 1] = physics.RayCastAsync(late_key, Vec3(0, 20, 0), Vec3(0, -1, 0), 100, nil, nil, options) or
+				false
+			idle_after[#idle_after + 1] = remote.IsIdle()
+		end
+	end)
+
+	physics.QueueSteps(2 / 60)
+	physics.FinishSteps()
+	local top = box.rigid_body.Position.y + 0.5
+	physics.QueueSteps(2 / 60)
+	physics.FinishSteps()
+	event.RemoveListener("PhysicsUpdate", "physics_state_test")
+	T(answers[1])["=="](false)
+	T(idle_after[1])["=="](false)
+	T(answers[2].entity == box)["=="](true)
+	T(answers[2].position.y)["~"](top, 1e-4)
+	T(top)["<"](10.5)
+	floor:Remove()
+	box:Remove()
+	physics.FinishSteps()
+end)
+
 T.TestPhysics("a body removed while a job runs keeps its handle until the job that let go of it is taken", function()
 	local remote = import("goluwa/physics/remote.lua")
 	local first = falling_box()

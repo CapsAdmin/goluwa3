@@ -143,6 +143,11 @@ function remote.Poll()
 	return true
 end
 
+-- a call now would not wait: no job runs and no steps of the frame are queued
+function remote.IsIdle()
+	return queued_steps == 0 and remote.Poll()
+end
+
 function remote.TakeReply()
 	if not job_finished then return nil end
 

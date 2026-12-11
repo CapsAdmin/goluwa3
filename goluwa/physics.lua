@@ -67,6 +67,9 @@ function physics.Initialize(config)
 		RayCast = physics.RayCast,
 		Sweep = physics.Sweep,
 		SweepCollider = physics.SweepCollider,
+		RayCastAsync = physics.RayCastAsync,
+		SweepAsync = physics.SweepAsync,
+		SweepColliderAsync = physics.SweepColliderAsync,
 	}
 	RigidBody.Physics = physics.instance
 	remote.Start(config)
@@ -114,6 +117,15 @@ function physics.SetFixedTimeStep(dt)
 end
 
 local unpack_hit
+local async_queue = {}
+local async_in_flight = {}
+
+local function queue_async(record)
+	if record.queued then return end
+
+	record.queued = true
+	async_queue[#async_queue + 1] = record
+end
 
 do
 	local function unpack_vec3(v)
@@ -259,7 +271,27 @@ do
 		)
 	end
 
+	-- the async queries a job carried ran after its steps and answered first; one a filter rejects is asked again without that owner
+	local function take_async_results(reply)
+		for i = 1, #async_in_flight do
+			local record = async_in_flight[i]
+			async_in_flight[i] = nil
+			local hit = unpack_hit(reply:decode())
+			local filter_fn = record.filter_fn
+
+			if hit and filter_fn and not filter_fn(hit.entity, hit.rigid_body) then
+				local ignored = record.ignored or {}
+				record.ignored = ignored
+				ignored[#ignored + 1] = assert(hit.entity_id, "a filtered query hit a body without an owner")
+				queue_async(record)
+			else
+				record.result = hit
+			end
+		end
+	end
+
 	function physics.ApplyStepReply(reply)
+		take_async_results(reply)
 		local address, count, events, step_index, time = reply:decode(), reply:decode(), reply:decode(), reply:decode(), reply:decode()
 		local collisions, collision_count = ffi.cast(wire.CollisionRecordPointer, reply:decode()), reply:decode()
 		local pair_events, pair_event_count = ffi.cast(wire.EventRecordPointer, reply:decode()), reply:decode()
@@ -299,8 +331,33 @@ function physics.FinishSteps()
 	if reply then physics.ApplyStepReply(reply) end
 end
 
-local function run_job()
+local function submit_job()
+	for i = 1, #async_queue do
+		local record = async_queue[i]
+		async_queue[i] = nil
+		record.queued = false
+		local collider = record.collider
+
+		-- the body of a collider may be gone by the time the job is sent
+		if not collider or collider:IsValid() and collider:GetBody().Handle then
+			record.send(
+				remote.Send,
+				record.ignored,
+				record.a,
+				record.b,
+				record.c,
+				record.ignore_id,
+				record.options
+			)
+			async_in_flight[#async_in_flight + 1] = record
+		end
+	end
+
 	remote.Submit()
+end
+
+local function run_job()
+	submit_job()
 	physics.FinishSteps()
 end
 
@@ -466,7 +523,7 @@ function physics.QueueSteps(dt)
 	instance.FrameAccumulator = accumulator
 	instance.QueuedGameTime = game_time
 
-	if steps > 0 then remote.Submit() end
+	if steps > 0 then submit_job() end
 
 	return steps
 end
@@ -506,11 +563,62 @@ do
 	end
 end
 
-local function filtered_query(send, filter_fn, a, b, c, d, e, f)
+-- the queries share one argument layout so a blocking call and a deferred async one send the same op
+local function send_raycast(transport, ignored, origin, direction, max_distance, ignore_id, options)
+	return transport(
+		"raycast",
+		origin.x,
+		origin.y,
+		origin.z,
+		direction.x,
+		direction.y,
+		direction.z,
+		max_distance,
+		ignore_id,
+		ignored,
+		options
+	)
+end
+
+local function send_sweep(transport, ignored, origin, movement, radius, ignore_id, options)
+	return transport(
+		"sweep",
+		origin.x,
+		origin.y,
+		origin.z,
+		movement.x,
+		movement.y,
+		movement.z,
+		radius,
+		ignore_id,
+		ignored,
+		options
+	)
+end
+
+local function send_sweep_collider(transport, ignored, start, movement, collider, ignore_id, options)
+	return transport(
+		"sweep_collider",
+		collider:GetBody().Handle,
+		collider.ColliderIndex,
+		start.x,
+		start.y,
+		start.z,
+		movement.x,
+		movement.y,
+		movement.z,
+		ignore_id,
+		ignored,
+		options
+	)
+end
+
+local function filtered_query(send, filter_fn, a, b, c, ignore_entity, options)
+	local ignore_id, packed = remote.FindOwnerId(ignore_entity), pack_options(options)
 	local ignored
 
 	while true do
-		local record = send(ignored, a, b, c, d, e, f):decode()
+		local record = send(remote.Request, ignored, a, b, c, ignore_id, packed):decode()
 
 		if not record then return nil end
 
@@ -523,70 +631,96 @@ local function filtered_query(send, filter_fn, a, b, c, d, e, f)
 	end
 end
 
+function physics.RayCast(origin, direction, max_distance, ignore_entity, filter_fn, options)
+	return filtered_query(send_raycast, filter_fn, origin, direction, max_distance, ignore_entity, options)
+end
+
+function physics.Sweep(origin, movement, radius, ignore_entity, filter_fn, options)
+	return filtered_query(send_sweep, filter_fn, origin, movement, radius, ignore_entity, options)
+end
+
+function physics.SweepCollider(collider, start, movement, ignore_entity, filter_fn, options)
+	return filtered_query(send_sweep_collider, filter_fn, start, movement, collider, ignore_entity, options)
+end
+
+-- never wait for the physics thread: answered now when it is idle, otherwise with the last answer for the same key while the query rides the next job
 do
-	local function send(ignored, origin, direction, max_distance, ignore_entity, options)
-		return remote.Request(
-			"raycast",
-			origin.x,
-			origin.y,
-			origin.z,
-			direction.x,
-			direction.y,
-			direction.z,
+	local records = {
+		[send_raycast] = setmetatable({}, {__mode = "k"}),
+		[send_sweep] = setmetatable({}, {__mode = "k"}),
+		[send_sweep_collider] = setmetatable({}, {__mode = "k"}),
+	}
+
+	local function query_async(send, key, a, b, c, ignore_entity, filter_fn, options)
+		local by_key = records[send]
+		local record = by_key[key]
+
+		if not record then
+			record = {send = send, a = Vec3(), b = Vec3()}
+			by_key[key] = record
+		end
+
+		if remote.IsIdle() then
+			record.ignored = nil
+			record.result = filtered_query(send, filter_fn, a, b, c, ignore_entity, options)
+			return record.result
+		end
+
+		record.a:CopyFrom(a)
+		record.b:CopyFrom(b)
+		record.c = c
+		record.collider = send == send_sweep_collider and c or nil
+		record.ignore_id = remote.FindOwnerId(ignore_entity)
+		record.options = pack_options(options)
+		record.filter_fn = filter_fn
+		queue_async(record)
+		local hit = record.result
+
+		-- an answer from an earlier frame can name a body removed since
+		if
+			hit and
+			(
+				hit.entity and
+				not hit.entity:IsValid()
+				or
+				hit.rigid_body and
+				not hit.rigid_body:IsValid()
+			)
+		then
+			return nil
+		end
+
+		return hit
+	end
+
+	function physics.RayCastAsync(key, origin, direction, max_distance, ignore_entity, filter_fn, options)
+		return query_async(
+			send_raycast,
+			key,
+			origin,
+			direction,
 			max_distance,
-			remote.FindOwnerId(ignore_entity),
-			ignored,
-			pack_options(options)
+			ignore_entity,
+			filter_fn,
+			options
 		)
 	end
 
-	function physics.RayCast(origin, direction, max_distance, ignore_entity, filter_fn, options)
-		return filtered_query(send, filter_fn, origin, direction, max_distance, ignore_entity, options)
+	function physics.SweepAsync(key, origin, movement, radius, ignore_entity, filter_fn, options)
+		return query_async(send_sweep, key, origin, movement, radius, ignore_entity, filter_fn, options)
 	end
-end
 
-do
-	local function send(ignored, origin, movement, radius, ignore_entity, options)
-		return remote.Request(
-			"sweep",
-			origin.x,
-			origin.y,
-			origin.z,
-			movement.x,
-			movement.y,
-			movement.z,
-			radius,
-			remote.FindOwnerId(ignore_entity),
-			ignored,
-			pack_options(options)
+	function physics.SweepColliderAsync(key, collider, start, movement, ignore_entity, filter_fn, options)
+		return query_async(
+			send_sweep_collider,
+			key,
+			start,
+			movement,
+			collider,
+			ignore_entity,
+			filter_fn,
+			options
 		)
-	end
-
-	function physics.Sweep(origin, movement, radius, ignore_entity, filter_fn, options)
-		return filtered_query(send, filter_fn, origin, movement, radius, ignore_entity, options)
-	end
-end
-
-do
-	local function send(ignored, collider, start, movement, ignore_entity, options)
-		return remote.Request(
-			"sweep_collider",
-			collider:GetBody().Handle,
-			collider.ColliderIndex,
-			start.x,
-			start.y,
-			start.z,
-			movement.x,
-			movement.y,
-			movement.z,
-			remote.FindOwnerId(ignore_entity),
-			ignored,
-			pack_options(options)
-		)
-	end
-
-	function physics.SweepCollider(collider, start, movement, ignore_entity, filter_fn, options)
-		return filtered_query(send, filter_fn, collider, start, movement, ignore_entity, options)
 	end
 end
 
