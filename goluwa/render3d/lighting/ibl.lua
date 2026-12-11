@@ -299,7 +299,8 @@ function ibl.GetEnvironmentGLSLCode()
 ]] .. ibl.BEND_NORMAL_GLSL .. [[
 			float3 get_specular_dominant_direction(float3 reflection_dir, float3 normal, float perceptual_roughness) {
 				float alpha = perceptual_roughness * perceptual_roughness;
-				float lerp_factor = (1.0 - alpha) * (sqrt(1.0 - alpha) + alpha);
+				// a decoded roughness of 1 can land an ulp above it once the optimizer folds the decode's divide and square into one multiply
+				float lerp_factor = (1.0 - alpha) * (sqrt(max(1.0 - alpha, 0.0)) + alpha);
 				return normalize(lerp(normal, reflection_dir, lerp_factor));
 			}
 

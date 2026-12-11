@@ -3532,7 +3532,7 @@ local function pass_reflection_accumulate()
 				float3 spread = sqrt(max(m2 / max(count, 1.0) - mean * mean, float3(0.0)));
 				// the reflected image moves with the point a hit distance behind the surface, a rough lobe's less so
 				float a = roughness * roughness;
-				float behind = tracked < 1e30 ? tracked * (1.0 - a) * (sqrt(1.0 - a) + a) : 0.0;
+				float behind = tracked < 1e30 ? tracked * (1.0 - a) * (sqrt(max(1.0 - a, 0.0)) + a) : 0.0;
 				float3 V = normalize(restir_data.camera_position - P);
 				float4x4 to_clip = mul(restir_data.prev_view, restir_data.prev_projection);
 				float4 clip = (mul(float4(P, 1.0), to_clip)) / (1.0 + behind) + (mul(float4(-V, 0.0), to_clip)) * (behind / (1.0 + behind));
