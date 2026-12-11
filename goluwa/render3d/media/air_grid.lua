@@ -63,6 +63,16 @@ air_grid.ray_check = pvars.Setup2{
 	default = true,
 	help = "gi rays are checked against the distance from open sky along them and dropped where it jumps by more than the ray travelled, which only happens where the ray slipped through a crack the grid has sealed",
 }
+local ray_step = pvars.Setup2{
+	key = "air_grid_ray_step",
+	default = 4,
+	help = "field cells between the samples of the ray check, longer steps read less but miss smaller jumps in the distance from open sky",
+}
+local ray_steps = pvars.Setup2{
+	key = "air_grid_ray_steps",
+	default = 32,
+	help = "samples the ray check takes at most along a ray before it gives up and lets the ray through",
+}
 local DEBUG_VIEWS = {off = 0, cells = 1, finest = 2, sky = 3}
 local debug_view = pvars.Setup2{
 	key = "air_grid_debug",
@@ -855,6 +865,8 @@ function air_grid.GetBlockLayout()
 		{"air_grid_cell", "float"},
 		{"air_grid_probe_visibility", "int"},
 		{"air_grid_ray_check", "int"},
+		{"air_grid_ray_step", "float"},
+		{"air_grid_ray_steps", "int"},
 	}
 end
 
@@ -866,6 +878,8 @@ function air_grid.WriteBlock(block)
 	block.air_grid_cell = cell:Get()
 	block.air_grid_probe_visibility = air_grid.probe_visibility:Get() and 1 or 0
 	block.air_grid_ray_check = ready and air_grid.ray_check:Get() and 1 or 0
+	block.air_grid_ray_step = assert(ray_step:Get() > 0 and ray_step:Get(), "air_grid_ray_step must be above 0")
+	block.air_grid_ray_steps = ray_steps:Get()
 	block.air_grid_field_a = ready and state.field_addresses[1] or 0
 	block.air_grid_field_b = ready and state.field_addresses[2] or 0
 
@@ -1091,17 +1105,20 @@ function air_grid.GetGLSL(block_name)
 			// samples are read four at a time: their reads do not depend on each other, so their latency overlaps
 			int i = 0;
 
-			while (i < 64 && along < reach) {
+			int steps = $B.air_grid_ray_steps;
+			float step = $B.air_grid_ray_step;
+
+			while (i < steps && along < reach) {
 				int batch[4];
 				float batch_along[4];
 
 				[unroll]
 				for (int k = 0; k < 4; k++) {
-					batch_along[k] = min(along + 4.0 * fc * float(k + 1), reach);
+					batch_along[k] = min(along + step * fc * float(k + 1), reach);
 					batch[k] = air_grid_sky_distance(level, start + dir * batch_along[k]);
 				}
 
-				for (int k = 0; k < 4 && i < 64 && along < reach; k++) {
+				for (int k = 0; k < 4 && i < steps && along < reach; k++) {
 					i++;
 					along = batch_along[k];
 					float3 q = start + dir * along;
