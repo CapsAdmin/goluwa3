@@ -8,6 +8,8 @@ local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local model_pipeline = import("goluwa/render3d/gbuffer/model_pipeline.lua")
 local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
+local pipeline_manifest = import("goluwa/render/pipeline_manifest.lua")
+local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local visibility = {}
 visibility.enabled = gbuffer_layout.visibility
@@ -840,11 +842,38 @@ do
 		return classify, bins, animate
 	end
 
+	local KIND_NAMES = {
+		[visibility.KIND_MULTI_DRAW] = "multi_draw",
+		[visibility.KIND_TESSELLATION] = "tessellation",
+	}
+
+	local function get_resolve_name(bin)
+		local kind = math.floor(bin / (VARIANTS * 2))
+		local features = shader_features.GetName(visibility.GetIndexBits(bin % VARIANTS))
+		local animated = math.floor(bin / VARIANTS) % 2 == 1
+		return string.format(
+			"visibility_resolve[%s%s%s]",
+			KIND_NAMES[kind],
+			features ~= "" and "," .. features or "",
+			animated and ",animated" or ""
+		)
+	end
+
 	local function get_resolve_pipeline(bin)
 		if resolves[bin] then return resolves[bin] end
 
+		local name = get_resolve_name(bin)
+		pipeline_manifest.SetRecipe(
+			name,
+			{
+				kind = "visibility_resolve",
+				resolve_kind = math.floor(bin / (VARIANTS * 2)),
+				features = shader_features.GetName(visibility.GetIndexBits(bin % VARIANTS)),
+				animated = math.floor(bin / VARIANTS) % 2 == 1,
+			}
+		)
 		resolves[bin] = EasyPipelineCompute.New{
-			Name = "visibility_resolve",
+			Name = name,
 			DescriptorSetCount = get_descriptor_count(),
 			StorageImages = get_storage_images(#gbuffer_layout.targets),
 			UniformBuffers = {camera.block},
@@ -854,6 +883,24 @@ do
 		}
 		return resolves[bin]
 	end
+
+	pipeline_registry.RegisterRecipeKind("visibility_resolve", function(recipe)
+		local bits = shader_features.GetBits(recipe.features)
+		local info = kinds[recipe.resolve_kind]
+
+		if not bits or not info or recipe.animated and not info.second_bin_defines then
+			return nil
+		end
+
+		local bin = recipe.resolve_kind * VARIANTS * 2 + (
+				recipe.animated and
+				VARIANTS or
+				0
+			) + visibility.GetBitsIndex(bits)
+		return function()
+			return get_resolve_pipeline(bin)
+		end, false
+	end)
 
 	function visibility.IsResolveReady(kind, bits)
 		bits = visibility.GetBitsIndex(bits)
