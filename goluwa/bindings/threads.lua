@@ -262,6 +262,48 @@ if ffi.os == "Windows" then
 	function threads.sleep(ms)
 		ffi.C.Sleep(ms)
 	end
+
+	ffi.cdef[[
+		void InitializeSRWLock(void *lock);
+		void AcquireSRWLockExclusive(void *lock);
+		uint8_t TryAcquireSRWLockExclusive(void *lock);
+		void ReleaseSRWLockExclusive(void *lock);
+		void InitializeConditionVariable(void *condition);
+		int SleepConditionVariableSRW(void *condition, void *lock, uint32_t milliseconds, uint32_t flags);
+		void WakeConditionVariable(void *condition);
+	]]
+
+	function threads.init_mutex(mutex)
+		kernel32.InitializeSRWLock(mutex)
+	end
+
+	function threads.lock_mutex(mutex)
+		kernel32.AcquireSRWLockExclusive(mutex)
+	end
+
+	function threads.try_lock_mutex(mutex)
+		return kernel32.TryAcquireSRWLockExclusive(mutex) ~= 0
+	end
+
+	function threads.unlock_mutex(mutex)
+		kernel32.ReleaseSRWLockExclusive(mutex)
+	end
+
+	function threads.destroy_mutex() end
+
+	function threads.init_condition(condition)
+		kernel32.InitializeConditionVariable(condition)
+	end
+
+	function threads.wait_condition(condition, mutex)
+		check_win_error(kernel32.SleepConditionVariableSRW(condition, mutex, INFINITE, 0))
+	end
+
+	function threads.signal_condition(condition)
+		kernel32.WakeConditionVariable(condition)
+	end
+
+	function threads.destroy_condition() end
 else
 	ffi.cdef[[
 		typedef uint64_t pthread_t;
@@ -332,6 +374,54 @@ else
 
 	function threads.sleep(ms)
 		ffi.C.usleep(ms * 1000)
+	end
+
+	ffi.cdef[[
+		int pthread_mutex_init(void *mutex, const void *attributes);
+		int pthread_mutex_lock(void *mutex);
+		int pthread_mutex_trylock(void *mutex);
+		int pthread_mutex_unlock(void *mutex);
+		int pthread_mutex_destroy(void *mutex);
+		int pthread_cond_init(void *condition, const void *attributes);
+		int pthread_cond_wait(void *condition, void *mutex);
+		int pthread_cond_signal(void *condition);
+		int pthread_cond_destroy(void *condition);
+	]]
+
+	function threads.init_mutex(mutex)
+		check_pthread(pt.pthread_mutex_init(mutex, nil))
+	end
+
+	function threads.lock_mutex(mutex)
+		check_pthread(pt.pthread_mutex_lock(mutex))
+	end
+
+	function threads.try_lock_mutex(mutex)
+		return pt.pthread_mutex_trylock(mutex) == 0
+	end
+
+	function threads.unlock_mutex(mutex)
+		check_pthread(pt.pthread_mutex_unlock(mutex))
+	end
+
+	function threads.destroy_mutex(mutex)
+		check_pthread(pt.pthread_mutex_destroy(mutex))
+	end
+
+	function threads.init_condition(condition)
+		check_pthread(pt.pthread_cond_init(condition, nil))
+	end
+
+	function threads.wait_condition(condition, mutex)
+		check_pthread(pt.pthread_cond_wait(condition, mutex))
+	end
+
+	function threads.signal_condition(condition)
+		check_pthread(pt.pthread_cond_signal(condition))
+	end
+
+	function threads.destroy_condition(condition)
+		check_pthread(pt.pthread_cond_destroy(condition))
 	end
 
 	local pollfd_t = ffi.typeof[[
@@ -551,6 +641,22 @@ threads.thread_data_ptr_t = ffi.typeof("$*", thread_data_t)
 threads.signal_thread_done = signal_thread_done
 threads.wait_pool_work = wait_pool_work
 threads.signal_pool_done = signal_pool_done
+-- storage for a pthread mutex or condition variable, or an SRW lock or condition variable on Windows
+threads.mutex_t = ffi.typeof("struct { int64_t storage[16]; }")
+threads.condition_t = ffi.typeof("struct { int64_t storage[16]; }")
+threads.thread_entry_t = ffi.typeof(ffi.os == "Windows" and "thread_callback" or "void *(*)(void *)")
+
+-- another thread may enter a lua state through a callback while this one blocks on a lock; LuaJIT aborts the process when that happens during a C call made from a trace
+for _, name in ipairs{
+	"lock_mutex",
+	"try_lock_mutex",
+	"unlock_mutex",
+	"wait_condition",
+	"signal_condition",
+} do
+	jit.off(threads[name])
+end
+
 local worker_bootstrap = [=[
     local run = assert(load(...))
 	local ffi = require("ffi")
