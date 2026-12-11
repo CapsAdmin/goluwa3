@@ -402,27 +402,6 @@ function scene_hits.GetGLSL(block_name, shared)
 			return open_sky;
 		}
 
-		float3 scene_hit_probe_light(float3 P, float3 hit_N, float3 specular_direction, float3 dir, float t, float3 diffuse_albedo, float3 specular_albedo) {
-			float weight;
-			float4 specular_gi;
-			radiance_cache_hit_distance = t;
-			float4 gi = gi_sample_irradiance_pair(P, hit_N, hit_N, specular_direction, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, weight, specular_gi);
-			radiance_cache_hit_distance = -1.0;
-
-			if (!gi_covers(P, weight)) {
-				float open_sky = scene_hit_open_sky(P + hit_N * 0.02 * ]] .. block_name .. [[.view_scale, hit_N, P);
-				gi.rgb = sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, hit_N) * open_sky;
-				specular_gi.rgb = sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, specular_direction) * open_sky;
-			}
-
-			#ifdef SCENE_HIT_GI_SHARE
-			gi.rgb /= SCENE_HIT_GI_SHARE;
-			specular_gi.rgb /= SCENE_HIT_GI_SHARE;
-			#endif
-
-			return diffuse_albedo * gi.rgb + specular_albedo * specular_gi.rgb;
-		}
-
 		#ifdef SCENE_HIT_DEFER_SUN_SHADOW
 		static float3 scene_hit_deferred_sun = float3(0.0);
 		static float3 scene_hit_deferred_sun_origin = float3(0.0);
@@ -650,28 +629,53 @@ function scene_hits.GetGLSL(block_name, shared)
 			return radiance;
 			#endif
 
-			if (transmission > 0.0) {
-				float back_weight;
-				float3 back = gi_sample_irradiance(P, -hit_N, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, back_weight).rgb;
-
-				if (!gi_covers(P, back_weight)) back = sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, -hit_N) * scene_hit_open_sky(back_surface, -hit_N, P);
-
-				if (ray_material_has_medium(material)) back *= body_walled ? float3(0.0) : optical_transmittance(material.medium_extinction, body_depth);
-
-				radiance += transmitted * back;
-			}
+			bool front = true;
 
 			#ifdef SCENE_HIT_SCREEN_GI
 			float3 screen_gi;
 
-			if (scene_hit_screen_gi(P, hit_N, t, screen_gi)) return radiance + (hit_brdf_ambient_diffuse(brdf) + brdf.specular_albedo) * screen_gi;
+			if (scene_hit_screen_gi(P, hit_N, t, screen_gi)) {
+				radiance += (hit_brdf_ambient_diffuse(brdf) + brdf.specular_albedo) * screen_gi;
+				front = false;
+			}
 			#endif
 
 			#ifdef SCENE_HIT_GI_SHARE
-			if (SCENE_HIT_GI_SHARE <= 0.0) return radiance;
+			if (SCENE_HIT_GI_SHARE <= 0.0) front = false;
 			#endif
 
-			return radiance + scene_hit_probe_light(P, hit_N, hit_brdf_specular_direction(brdf, hit_N, -dir), dir, t, hit_brdf_ambient_diffuse(brdf), brdf.specular_albedo);
+			// side 0 is the front, side 1 the transmitted back: one call site, so the probe lookup and the open sky rays are inlined once
+			[loop]
+			for (int side = front ? 0 : 1; side < (transmission > 0.0 ? 2 : 1); side++) {
+				float3 side_N = side == 0 ? hit_N : -hit_N;
+				float3 specular_direction = side == 0 ? hit_brdf_specular_direction(brdf, hit_N, -dir) : side_N;
+				float weight;
+				float4 specular_gi;
+				radiance_cache_hit_distance = side == 0 ? t : -1.0;
+				float4 gi = gi_sample_irradiance_pair(P, side_N, side_N, specular_direction, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, weight, specular_gi);
+				radiance_cache_hit_distance = -1.0;
+
+				if (!gi_covers(P, weight)) {
+					float open_sky = scene_hit_open_sky(side == 0 ? P + hit_N * 0.02 * ]] .. block_name .. [[.view_scale : back_surface, side_N, P);
+					gi.rgb = sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, side_N) * open_sky;
+					specular_gi.rgb = sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, specular_direction) * open_sky;
+				}
+
+				if (side == 0) {
+					#ifdef SCENE_HIT_GI_SHARE
+					gi.rgb /= SCENE_HIT_GI_SHARE;
+					specular_gi.rgb /= SCENE_HIT_GI_SHARE;
+					#endif
+
+					radiance += hit_brdf_ambient_diffuse(brdf) * gi.rgb + brdf.specular_albedo * specular_gi.rgb;
+				} else {
+					if (ray_material_has_medium(material)) gi.rgb *= body_walled ? float3(0.0) : optical_transmittance(material.medium_extinction, body_depth);
+
+					radiance += transmitted * gi.rgb;
+				}
+			}
+
+			return radiance;
 		}
 
 		float3 scene_radiance_through_air(float3 radiance, float3 origin, float3 dir, float hit_t, float max_distance, float segment_pick) {
