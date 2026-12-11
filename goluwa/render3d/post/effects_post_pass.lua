@@ -1,16 +1,12 @@
 local render3d = import("goluwa/render3d/render3d.lua")
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
-local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local translucent_extras = import("goluwa/render3d/translucent/extras.lua")
 local passes = {
 	{
 		Name = "effects_post_layer",
-		Resolution = "internal",
 		IsEnabled = translucent_extras.IsPostActive,
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-		DepthFormat = gbuffer_layout.DEPTH_FORMAT,
-		ReadOnlyDepth = gbuffer_layout.GetDepthTexture,
 		ClearColors = {{0, 0, 0, 0}},
 		OnDraw = function(self, cmd)
 			translucent_extras.DrawPost(cmd)

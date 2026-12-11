@@ -769,12 +769,20 @@ local draw_block = {
 		{"depth_limits", "vec4"},
 		{"dt", "float"},
 		{"layer_active", "int"},
+		{"post_projection", "mat4"},
+		{"output_size", "vec2"},
+		{"depth_tex", "int"},
 		{"sprite_textures", "int", particles.MAX_SPRITE_TEXTURES},
 		{"sprite_grids", "vec4", particles.MAX_SPRITE_TEXTURES},
 		pools_and_systems,
 	},
 	Write = function(self, block)
 		block.layer_active = post_source.IsEffectLayerActive() and 1 or 0
+		render3d.GetCamera():BuildUnjitteredProjectionMatrix():CopyToFloatPointer(block.post_projection)
+		local output_size = render.GetRenderImageSize()
+		block.output_size[0] = output_size.x
+		block.output_size[1] = output_size.y
+		block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 
 		for index, texture in ipairs(sprite_textures) do
 			block.sprite_textures[index - 1] = self:GetTextureIndex(texture)
@@ -812,6 +820,11 @@ local function get_vertex_glsl(layer)
 			if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) return float2(0.0);
 
 			return (clip.xy / clip.w - prev_clip.xy / prev_clip.w) * 0.5;
+		}
+
+		// the after aa layer is drawn at the output size after the temporal resolve, so its projection carries no jitter
+		float4x4 get_particle_projection() {
+			return PARTICLE_LAYER == 1 ? particle_draw.post_projection : particle_draw.projection;
 		}
 
 		void main() {
@@ -864,7 +877,7 @@ local function get_vertex_glsl(layer)
 				out_motion = get_particle_screen_motion(sprite_position, sprite_position - p.velocity * particle_draw.dt);
 				out_sprite = float2(abs(p.sprite.y) - 1.0, p.sprite.z);
 				out_streak = float4(0.0);
-				clip_position = mul(float4(sprite_position, 1.0), mul(particle_draw.view, particle_draw.projection));
+				clip_position = mul(float4(sprite_position, 1.0), mul(particle_draw.view, get_particle_projection()));
 				return;
 			}
 
@@ -872,7 +885,7 @@ local function get_vertex_glsl(layer)
 			float3 to_particle = head - camera;
 			float dist = length(to_particle);
 			float width = p.width;
-			float pixel = dist * 2.0 / (abs(particle_draw.projection[1][1]) * particle_draw.render_size.y);
+			float pixel = dist * 2.0 / (abs(particle_draw.projection[1][1]) * (PARTICLE_LAYER == 1 ? particle_draw.output_size.y : particle_draw.render_size.y));
 			float drawn_width = max(width * system.streak_spread, pixel * 1.5);
 			float3 axis = head - tail;
 			float path = length(axis);
@@ -893,7 +906,7 @@ local function get_vertex_glsl(layer)
 			out_sprite = float2(system.streak_softness, system.streak_opacity);
 			// per particle: a seed, the streak's length in drop widths, how much its tail fades and how much it wobbles
 			out_streak = float4(frac(float(instance_id) * 0.6180339), path / drawn_width, system.streak_fade, system.streak_ripple);
-			clip_position = mul(float4(position, 1.0), mul(particle_draw.view, particle_draw.projection));
+			clip_position = mul(float4(position, 1.0), mul(particle_draw.view, get_particle_projection()));
 		}
 	]]
 end
@@ -1107,7 +1120,6 @@ function particles.BuildPostPasses()
 			DrawInPrerender = false,
 			DontCreateFramebuffers = true,
 			ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
-			DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 			Topology = "triangle_strip",
 			Vertex = {
 				Outputs = vertex_outputs,
@@ -1118,6 +1130,11 @@ function particles.BuildPostPasses()
 				UniformBuffers = {draw_block},
 				Shader = post_source.GetPreExposureGLSL("particle_draw") .. coverage_glsl .. [[
 					void main() {
+						// the scene depth is at the render size, so the layer at the output size tests against it here
+						float scene_depth = fetch_texel(TEXTURE(particle_draw.depth_tex), int2(frag_position.xy / particle_draw.output_size * float2(texture_size(TEXTURE(particle_draw.depth_tex), 0))), 0).r;
+
+						if (frag_position.z < scene_depth) discard;
+
 						float alpha = get_particle_alpha();
 						set_color(float4(min(in_radiance * get_particle_tint() * (alpha * get_pre_exposure()), float3(65504.0)), alpha * get_particle_occlusion()));
 					}
@@ -1131,9 +1148,8 @@ function particles.BuildPostPasses()
 			SrcAlphaBlendFactor = "one",
 			DstAlphaBlendFactor = "one",
 			AlphaBlendOp = "add",
-			DepthTest = true,
+			DepthTest = false,
 			DepthWrite = false,
-			DepthCompareOp = "greater_or_equal",
 		},
 	}
 end

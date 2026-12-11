@@ -41,7 +41,7 @@ Emissive effects are in absolute units, so the same glow is blown out at night a
 
 ## Effects after TAA
 
-TAA keeps a faint copy of thin bright features, so fast thin effects leave gray twins in pixels they have already left, which no mask written by the effect can reach. The `effects_post` stage (after AA, before dof) draws marked effects into their own HDR layer, depth tested against the gbuffer, and adds it to the anti aliased scene; bloom includes it. These effects get no AA and no occlusion by translucent surfaces in front, so give them soft outlines.
+TAA keeps a faint copy of thin bright features, so fast thin effects leave gray twins in pixels they have already left, which no mask written by the effect can reach. The `effects_post` stage (after AA, before dof) draws marked effects into their own HDR layer at the output size with the unjittered projection, depth tested in the shader against the gbuffer depth (at the render size, so occlusion edges are as coarse as the render resolution), and adds it to the anti aliased scene; bloom includes it. Nothing resolves the layer over time, so jitter or the render size there would show directly as wobble and blur under any upscaling. These effects get no AA and no occlusion by translucent surfaces in front, so give them soft outlines.
 
 - Mark a particle system with `after_aa = true` in `particles.Register{}`; all gpu emitters share one system, so it is all or nothing for them.
 - The normal translucent draw skips marked effects only while the layer is active (`post_source.IsEffectLayerActive()`).
