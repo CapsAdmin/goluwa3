@@ -32,6 +32,7 @@ NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi 
 
 - The screen GI runs at the render size with every pixel tracing (`radiance.GetScale`, `GetRayShare`), which also takes the reflection accumulation path (only used below full resolution) out. A gi pixel standing for a block, or a pixel borrowing a neighbour's ray, hands the network noise correlated over several pixels, which it keeps as blotches.
 - With `r_upscale_height` -1 the scene renders at the gi's height cap (`radiance.GetHeightCap`) and DLSS upscales: native gi at 4K costs several GiB more. Pay for quality with `radiance_height`, not by reducing the gi resolution below the render size.
+- Spatial reuse is off: against the path traced reference it gave the same mean with two to three times the frame to frame flicker.
 - The mode is resolved once per frame (`render3d.UpdateAntiAliasingMode`, `AntiAliasingModeChanged`) so the gi framebuffers can be rebuilt before any pass records.
 
 The principle: the network needs noise that is new every frame; anything carried over frames (reservoirs, history) looks like detail to it and survives as blotches. Judge sampler changes under `dlss_rr` by the output, not by the input's noise.

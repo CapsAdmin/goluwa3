@@ -128,7 +128,7 @@ radiance.guided = pvars.Setup2{
 radiance.spatial = pvars.Setup2{
 	key = "radiance_spatial",
 	default = true,
-	help = "each pixel also resamples the reservoirs of pixels around it on the same surface, reconnecting their hit points to its own position",
+	help = "each pixel also resamples the reservoirs of pixels around it on the same surface, reconnecting their hit points to its own position. off under r_aa dlss_rr, where it flickers more for the same mean",
 }
 radiance.spatial_samples = pvars.Setup2{
 	key = "radiance_spatial_samples",

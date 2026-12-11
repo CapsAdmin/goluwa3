@@ -120,7 +120,7 @@ local function write_restir(self, block, trace)
 	block.rays_disocclusion = radiance.rays_disocclusion:Get() and 1 or 0
 	block.rays_edges = radiance.rays_edges:Get()
 	block.boiling_filter = radiance.boiling_filter:Get()
-	block.spatial = radiance.spatial:Get() and 1 or 0
+	block.spatial = radiance.spatial:Get() and not render3d.IsDenoisingBypassed() and 1 or 0
 	block.spatial_samples = radiance.spatial_samples:Get()
 	block.spatial_radius = radiance.spatial_radius:Get()
 	block.visibility = radiance.visibility:Get() and 1 or 0
