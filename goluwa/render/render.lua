@@ -204,6 +204,7 @@ function render.Shutdown()
 	-- a frame that is still recording is never submitted, and pending releases must run before the objects they write to are removed below
 	render.GetDevice():EndRecordingFrame()
 	render.GetDevice():WaitIdle()
+	event.Call("RenderShutdown")
 	event.RemoveListener("WindowFramebufferResized", "window_resized")
 	event.RemoveListener("Update", "save_pipeline_cache")
 	event.RemoveListener("PipelineCompiled", "save_pipeline_cache")

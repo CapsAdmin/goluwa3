@@ -28,7 +28,7 @@ ffi.cdef[[
 		bool ReadWrite;
 	} NVSDK_NGX_Resource_VK;
 	uint32_t NVSDK_NGX_VULKAN_Init_ProjectID_Ext(const char *project_id, uint32_t engine_type, const char *engine_version, const int32_t *data_path, void *instance, void *physical_device, void *device, void *gipa, void *gdpa, uint32_t version, const NVSDK_NGX_FeatureCommonInfo *info);
-	uint32_t NVSDK_NGX_VULKAN_Shutdown1(void *device);
+	uint32_t NVSDK_NGX_VULKAN_Shutdown1(void *device, uint32_t *remaining);
 	uint32_t NVSDK_NGX_VULKAN_GetCapabilityParameters(NVSDK_NGX_Parameter **out);
 	uint32_t NVSDK_NGX_VULKAN_AllocateParameters(NVSDK_NGX_Parameter **out);
 	uint32_t NVSDK_NGX_VULKAN_DestroyParameters(NVSDK_NGX_Parameter *params);
@@ -181,6 +181,11 @@ do
 		ngx.lib = lib
 		return true
 	end
+end
+
+function ngx.Shutdown(device)
+	-- the driver core's export writes a count through a second pointer that the SDK header's Shutdown1 does not have
+	ngx.CheckResult(ngx.lib.NVSDK_NGX_VULKAN_Shutdown1(device, ffi.new("uint32_t[1]")), "Shutdown1")
 end
 
 function ngx.IsFeatureAvailable(feature)

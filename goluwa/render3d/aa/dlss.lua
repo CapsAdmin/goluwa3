@@ -4,6 +4,7 @@ local render = import("goluwa/render/render.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local vfs = import("goluwa/vfs.lua")
 local ngx = import("goluwa/bindings/ngx.lua")
+local event = import("goluwa/event.lua")
 ffi.cdef("int setenv(const char *name, const char *value, int overwrite);")
 local dlss = {}
 pvars.StartGroup("Post", "DLSS", {store = false})
@@ -152,6 +153,17 @@ function dlss.Release(feature)
 		state.features[feature] = nil
 	end
 end
+
+event.AddListener("RenderShutdown", "dlss", function()
+	if not state.ready then return end
+
+	for feature in pairs(state.features) do
+		dlss.Release(feature)
+	end
+
+	ngx.Shutdown(state.device.ptr[0])
+	state.ready = false
+end)
 
 function dlss.Evaluate(cmd, feature, inputs)
 	dlss.Initialize()

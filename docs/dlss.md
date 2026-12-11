@@ -13,7 +13,8 @@ NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi 
 - The feature library directory is only found through `NVSDK_NGX_FeatureCommonInfo` passed to `NVSDK_NGX_VULKAN_Init_ProjectID_Ext`; a config file or the app directory is not searched (notably on NixOS).
 - A valid app id is required: use a GUID-like project id with the custom engine type, not `Init_Ext2` with app id 0.
 - Of the discovery functions the driver core implements only `GetFeatureRequirements` and the deprecated `RequiredExtensions`; availability is read from the capability parameters (`SuperSampling.Available`, `SuperSamplingDenoising.Available`).
-- `NVSDK_NGX_Parameter` is a vtable; setters and getters are slot calls (see the binding). The binding does not call `NVSDK_NGX_VULKAN_Shutdown1`, which crashed.
+- `NVSDK_NGX_Parameter` is a vtable; setters and getters are slot calls (see the binding).
+- The driver core's `NVSDK_NGX_VULKAN_Shutdown1` takes a second out pointer the SDK header does not show; without it, it segfaults. Features are released and NGX shut down on `RenderShutdown`, before the device is destroyed (destroying the device with NGX alive also crashes).
 
 ## The passes
 
