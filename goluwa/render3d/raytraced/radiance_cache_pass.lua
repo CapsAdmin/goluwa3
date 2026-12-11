@@ -449,14 +449,23 @@ local function pass_shade()
 
 				float weight;
 				#if RT_HIT_PROBES
-				float4 specular_irradiance;
 				radiance_cache_hit_distance = t;
-				float4 diffuse_irradiance = radiance_cache_sample_irradiance_pair(P, N, N, hit_brdf_specular_direction(brdf, N, -dir), -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, weight, specular_irradiance);
-				float3 indirect = hit_brdf_ambient_diffuse(brdf) * diffuse_irradiance.rgb + brdf.specular_albedo * specular_irradiance.rgb;
+				float3 indirect = float3(0.0);
 
-				if (material.transmission > 0.0) {
-					float back_weight;
-					indirect += transmitted * radiance_cache_sample_irradiance(P, -N, -N, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, back_weight).rgb;
+				// one call site for the front and the transmitted back side, so the probe lookup is inlined once
+				[loop]
+				for (int side = 0; side < (material.transmission > 0.0 ? 2 : 1); side++) {
+					float3 side_N = side == 0 ? N : -N;
+					float4 specular_irradiance;
+					float side_weight;
+					float4 diffuse_irradiance = radiance_cache_sample_irradiance_pair(P, side_N, side_N, side == 0 ? hit_brdf_specular_direction(brdf, N, -dir) : side_N, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, side_weight, specular_irradiance);
+
+					if (side == 0) {
+						weight = side_weight;
+						indirect += hit_brdf_ambient_diffuse(brdf) * diffuse_irradiance.rgb + brdf.specular_albedo * specular_irradiance.rgb;
+					} else {
+						indirect += transmitted * diffuse_irradiance.rgb;
+					}
 				}
 
 				radiance += indirect;
