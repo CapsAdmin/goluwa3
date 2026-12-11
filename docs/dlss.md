@@ -16,6 +16,7 @@ NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi 
 - Of the discovery functions the driver core implements only `GetFeatureRequirements` and the deprecated `RequiredExtensions`; availability is read from the capability parameters (`SuperSampling.Available`, `SuperSamplingDenoising.Available`).
 - `NVSDK_NGX_Parameter` is a vtable; setters and getters are slot calls (see the binding).
 - The driver core's `NVSDK_NGX_VULKAN_Shutdown1` takes a second out pointer the SDK header does not show; without it, it segfaults. Features are released and NGX shut down on `RenderShutdown`, before the device is destroyed (destroying the device with NGX alive also crashes).
+- Models are chosen with the render preset hints on creation: `r_dlss_preset` (SR, default `k`, the DLSS 4 transformer) and `r_dlss_rr_preset` (RR, default `e`, the latest transformer). Changing them recreates the feature.
 - DLSS 5 ("neural rendering", NGX feature 18, `dlssnr`) has no public SDK and no Linux library; the Linux NGX core looks for `libnvidia-ngx-dlssnr.so` but nothing ships it.
 
 ## The passes

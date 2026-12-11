@@ -47,6 +47,16 @@ ngx.PerfQuality = {
 	UltraQuality = 4,
 	DLAA = 5,
 }
+ngx.SuperSamplingPreset = {default = 0, j = 10, k = 11, l = 12, m = 13}
+ngx.RayReconstructionPreset = {default = 0, d = 4, e = 5}
+ngx.PresetQualities = {
+	"DLAA",
+	"Quality",
+	"Balanced",
+	"Performance",
+	"UltraPerformance",
+	"UltraQuality",
+}
 ngx.FeatureFlags = {
 	IsHDR = 1,
 	MVLowRes = 2,

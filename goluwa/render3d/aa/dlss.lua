@@ -32,6 +32,24 @@ dlss.show_input = pvars.Setup2{
 	default = false,
 	help = "show the scene DLSS is given (internal resolution, before upscaling and denoising) instead of its output; DLSS still runs so toggling keeps its history",
 }
+dlss.preset = pvars.Setup2{
+	key = "r_dlss_preset",
+	default = "k",
+	enums = {"k", "j", "l", "m", "default"},
+	help = "the super resolution model: k is the DLSS 4 transformer (best quality), j is k with less ghosting and more flicker, l and m are the second generation transformers NVIDIA picks for ultra performance and performance, default lets the library choose",
+	callback = function()
+		dlss.Release(ngx.Feature.SuperSampling)
+	end,
+}
+dlss.rr_preset = pvars.Setup2{
+	key = "r_dlss_rr_preset",
+	default = "e",
+	enums = {"e", "d", "default"},
+	help = "the ray reconstruction model: e is the latest DLSS 4 transformer, d the first transformer, default lets the library choose",
+	callback = function()
+		dlss.Release(ngx.Feature.RayReconstruction)
+	end,
+}
 pvars.EndGroup()
 local NVIDIA_VENDOR_ID = 0x10DE
 local REQUIRED_DEVICE_EXTENSIONS = {"VK_NVX_binary_import", "VK_NVX_image_view_handle", "VK_KHR_push_descriptor"}
@@ -194,7 +212,23 @@ local function create_feature(cmd, feature, inputs)
 	ngx.SetI(params, "DLSS.Feature.Create.Flags", flags)
 	ngx.SetI(params, "DLSS.Enable.Output.Subrects", 0)
 
+	for _, quality in ipairs(ngx.PresetQualities) do
+		ngx.SetUI(
+			params,
+			"DLSS.Hint.Render.Preset." .. quality,
+			ngx.SuperSamplingPreset[dlss.preset:Get()]
+		)
+	end
+
 	if feature == ngx.Feature.RayReconstruction then
+		for _, quality in ipairs(ngx.PresetQualities) do
+			ngx.SetUI(
+				params,
+				"RayReconstruction.Hint.Render.Preset." .. quality,
+				ngx.RayReconstructionPreset[dlss.rr_preset:Get()]
+			)
+		end
+
 		ngx.SetI(params, "DLSS.Denoise.Mode", DENOISE_UNIFIED)
 		ngx.SetUI(params, "DLSS.Roughness.Mode", ROUGHNESS_PACKED)
 		ngx.SetUI(params, "DLSS.Use.HW.Depth", 1)
