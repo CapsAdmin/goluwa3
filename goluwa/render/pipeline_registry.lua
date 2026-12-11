@@ -95,14 +95,16 @@ local function fail(item, err)
 end
 
 local function check_job(pipeline, item)
-	local job = pipeline.pipeline and pipeline.pipeline.pipeline.job
+	local internal = pipeline.pipeline and pipeline.pipeline.pipeline
 
-	if not job then return end
+	if not internal then return end
 
-	if not job:IsDone() then
+	local err = internal:GetError()
+
+	if err then
+		item.err = err
+	elseif not internal:IsReady() then
 		item.waiting = true
-	elseif job.err then
-		item.err = job.err
 	end
 end
 

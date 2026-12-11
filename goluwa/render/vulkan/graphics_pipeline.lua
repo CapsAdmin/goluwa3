@@ -1678,21 +1678,10 @@ local function build_internal_pipeline(vulkan_instance, pipeline_layout, config,
 	local vertex_bindings
 	local vertex_attributes
 
-	for i, stage in ipairs(config.shader_stages) do
+	for _, stage in ipairs(config.shader_stages) do
 		if stage.type == "vertex" then
 			vertex_bindings = stage.bindings
-
-			-- slang leaves inputs the shader never reads out of the interface, so feeding them only draws a performance warning
-			if stage.attributes then
-				local consumed = shader_modules[i].module:GetInputLocations()
-				vertex_attributes = {}
-
-				for _, attribute in ipairs(stage.attributes) do
-					if consumed[attribute.location] then
-						vertex_attributes[#vertex_attributes + 1] = attribute
-					end
-				end
-			end
+			vertex_attributes = stage.attributes
 
 			break
 		end
@@ -2102,6 +2091,10 @@ function GraphicsPipeline:GetUniformBuffer(binding_index)
 	end
 
 	return ub
+end
+
+function GraphicsPipeline:Wait()
+	self.pipeline:Wait()
 end
 
 function GraphicsPipeline:Bind(cmd, frame_index, dynamic_offsets)

@@ -212,6 +212,12 @@ local function get_pipeline(name)
 	if entry and entry.signature == signature then return entry.pipeline end
 
 	local pipeline = create_pipeline(name)
+	local compiled, err = pcall(pipeline.Wait, pipeline)
+
+	if not compiled then
+		pipeline:Remove()
+		error(err, 0)
+	end
 
 	if entry then entry.pipeline:Remove() end
 

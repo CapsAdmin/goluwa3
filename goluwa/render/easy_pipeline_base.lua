@@ -714,6 +714,10 @@ do
 		self.pipeline:Bind(cmd, frame_index, dynamic_offsets or self.dynamic_offsets)
 	end
 
+	function EasyPipeline:Wait()
+		if self.pipeline then self.pipeline:Wait() end
+	end
+
 	function EasyPipeline:ApplyProperties(...)
 		return self.pipeline:ApplyProperties(...)
 	end

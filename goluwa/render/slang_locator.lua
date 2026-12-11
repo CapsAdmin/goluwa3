@@ -41,6 +41,7 @@ local function try_load(library_path)
 		return nil, "smoke test produced invalid SPIR-V"
 	end
 
+	slang.library_path = library_path
 	return true
 end
 

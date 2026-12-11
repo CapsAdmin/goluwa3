@@ -1877,6 +1877,13 @@ void main() {
 					},
 				},
 			}
+			local compiled, err = pcall(pipeline.Wait, pipeline)
+
+			if not compiled then
+				pipeline:Remove()
+				error(err, 0)
+			end
+
 			pipeline_cache[key] = pipeline
 		end
 

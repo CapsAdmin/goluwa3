@@ -1,4 +1,3 @@
-local startup = import("goluwa/startup.lua")
 local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
@@ -6,6 +5,8 @@ local slang = import("goluwa/bindings/slang.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local threads = import("goluwa/bindings/threads.lua")
 local crypto = import("goluwa/crypto.lua")
+local thread_pool = import("goluwa/thread_pool.lua")
+local spirv_cache = import("goluwa/render/vulkan/internal/spirv_cache.lua")
 local ray_query_emulation = import("goluwa/render/vulkan/internal/ray_query_emulation.lua")
 local ShaderModule = objects.CreateTemplate("vulkan_shader_module")
 local dump_glsl
@@ -21,113 +22,6 @@ local function get_device_cache(device)
 	end
 
 	return cache
-end
-
-local shaders_disk_cache_dir = "./storage/cache/shaders/"
-local shaders_disk_cache_dir_ready = false
-local CACHE_MAGIC = "GLWSPV01"
-local CACHE_HEADER = ffi.typeof("struct { char magic[8]; uint32_t spirv_size; uint32_t glsl_size; }")
-local CACHE_HEADER_PTR = ffi.typeof("const $ *", CACHE_HEADER)
-local CACHE_HEADER_SIZE = ffi.sizeof(CACHE_HEADER)
-local SPIRV_MAGIC = 0x07230203
-
-local function ensure_disk_cache_dir()
-	if shaders_disk_cache_dir_ready then return end
-
-	fs.create_directory_recursive(shaders_disk_cache_dir)
-	shaders_disk_cache_dir_ready = true
-end
-
-local function get_source_key(glsl)
-	return slang.identity .. (slang.debug_info and ":debug" or "") .. "\0" .. glsl
-end
-
-local function disk_cache_path(glsl, shader_type)
-	local key = shader_type .. "|" .. get_source_key(glsl)
-	return shaders_disk_cache_dir .. crypto.CRC32(key) .. "_" .. #key .. ".spv"
-end
-
-local function load_disk_cache(path, glsl)
-	if not fs.is_file(path) then return nil, "not cached" end
-
-	local data = fs.read_file(path)
-
-	if not data or #data < CACHE_HEADER_SIZE then return nil, "file is truncated" end
-
-	local header = ffi.cast(CACHE_HEADER_PTR, data)
-
-	if ffi.string(header.magic, 8) ~= CACHE_MAGIC then
-		return nil, "unknown format"
-	end
-
-	local spirv_size = header.spirv_size
-	local glsl_size = header.glsl_size
-
-	if #data ~= CACHE_HEADER_SIZE + spirv_size + glsl_size then
-		return nil, "file is truncated"
-	end
-
-	if spirv_size < 20 or spirv_size % 4 ~= 0 then
-		return nil, "invalid spir-v size"
-	end
-
-	local source_key = get_source_key(glsl)
-
-	if
-		glsl_size ~= #source_key or
-		data:sub(CACHE_HEADER_SIZE + spirv_size + 1) ~= source_key
-	then
-		return nil,
-		"made from other source or by another slang, a hash collision or a stale file"
-	end
-
-	local copy = ffi.new("uint8_t[?]", spirv_size)
-	ffi.copy(copy, ffi.cast("const uint8_t *", data) + CACHE_HEADER_SIZE, spirv_size)
-
-	if ffi.cast("const uint32_t *", copy)[0] ~= SPIRV_MAGIC then
-		return nil, "invalid spir-v"
-	end
-
-	return copy, spirv_size
-end
-
-local legacy_removed = false
-
-local function remove_legacy_files()
-	if legacy_removed then return end
-
-	legacy_removed = true
-	local count = 0
-
-	for _, name in ipairs(fs.get_files(shaders_disk_cache_dir) or {}) do
-		if name:find("^%d+%.spv$") and os.remove(shaders_disk_cache_dir .. name) then
-			count = count + 1
-		end
-	end
-
-	if count > 0 then
-		logf("[shader] removed %d cached shaders of the old format\n", count)
-	end
-end
-
--- written to a temporary file and renamed, so a reader (another process, a test worker) never
--- sees half a file
-local function save_disk_cache(path, glsl, spirv_data, spirv_size)
-	ensure_disk_cache_dir()
-	remove_legacy_files()
-	local header = CACHE_HEADER()
-	ffi.copy(header.magic, CACHE_MAGIC, 8)
-	header.spirv_size = spirv_size
-	header.glsl_size = #get_source_key(glsl)
-	local temp_path = path .. "." .. tostring(spirv_data):gsub("%W", "") .. ".tmp"
-	local ok = fs.write_file(
-		temp_path,
-		ffi.string(header, CACHE_HEADER_SIZE) .. ffi.string(spirv_data, spirv_size) .. get_source_key(glsl)
-	)
-
-	if ok and os.rename(temp_path, path) then return end
-
-	logf("[shader] could not write %s\n", path)
 end
 
 do
@@ -172,52 +66,101 @@ do
 	end
 end
 
--- processes that miss the cache together (test workers, a client and its server) would all compile the same shader, so the
--- first takes a lock directory next to the cache file and the others wait for the file; a lock left by a crash goes stale
-local LOCK_STALE_SECONDS = 60
+-- slang emits the EXT reorder instructions unless told otherwise, and the device prefers NV
+local NV_REORDER_CAPABILITIES = {"spvShaderInvocationReorderNV"}
+local SLANG_JOB = [[
+	local ffi = require("ffi")
+	local input = ...
+	local slang = import("goluwa/bindings/slang.lua")
 
-local function compile_once(path, keyed_source, glsl, type, capabilities)
-	ensure_disk_cache_dir()
-	local lock = path .. ".lock"
-	local waited
+	if not slang.initialized then slang.Initialize(ffi.load(input.library)) end
 
-	while true do
-		if fs.create_directory(lock) then
-			local spirv_data, spirv_size = load_disk_cache(path, keyed_source)
+	local spirv_cache = import("goluwa/render/vulkan/internal/spirv_cache.lua")
+	local get_time = import("goluwa/bindings/time.lua")
+	local start = get_time()
+	local data, size, waited = spirv_cache.Compile(input.path, input.keyed_source, input.glsl, input.type, input.capabilities)
+	return {milliseconds = (get_time() - start) * 1000, waited = waited}, ffi.string(data, size)
+]]
 
-			if spirv_data then
-				fs.remove_directory(lock)
-				return spirv_data, spirv_size, waited or 0
-			end
+local function create_vulkan_module(record)
+	vulkan.assert(
+		vulkan.lib.vkCreateShaderModule(
+			record.device.ptr[0],
+			vulkan.vk.s.ShaderModuleCreateInfo{
+				codeSize = record.spirv_size,
+				pCode = ffi.cast("const uint32_t*", record.spirv),
+				flags = 0,
+			},
+			nil,
+			record.ptr
+		),
+		"failed to create shader module"
+	)
+end
 
-			local ok, compiled_data, compiled_size = pcall(slang.compile, glsl, type, capabilities)
+local function forget_record(record)
+	local device_cache = shader_module_cache[record.device]
+	local type_cache = device_cache and device_cache[record.type]
 
-			if ok then save_disk_cache(path, keyed_source, compiled_data, compiled_size) end
+	if type_cache and type_cache[record.glsl] == record then
+		type_cache[record.glsl] = nil
 
-			fs.remove_directory(lock)
+		if not next(type_cache) then device_cache[record.type] = nil end
 
-			if not ok then error(compiled_data, 0) end
-
-			return compiled_data, compiled_size
-		end
-
-		local spirv_data, spirv_size = load_disk_cache(path, keyed_source)
-
-		if spirv_data then return spirv_data, spirv_size, waited or 0 end
-
-		local attributes = fs.get_attributes(lock)
-
-		if attributes and os.time() - attributes.last_modified > LOCK_STALE_SECONDS then
-			fs.remove_directory(lock)
-		else
-			threads.sleep(10)
-			waited = (waited or 0) + 10
-		end
+		if not next(device_cache) then shader_module_cache[record.device] = nil end
 	end
 end
 
--- slang emits the EXT reorder instructions unless told otherwise, and the device prefers NV
-local NV_REORDER_CAPABILITIES = {"spvShaderInvocationReorderNV"}
+local function on_compiled(job)
+	local record = job.shader_record
+	record.job = nil
+
+	if job.err then
+		record.err = job.err
+		forget_record(record)
+		logf(
+			"[shader] slang could not compile %s %s:%s\n",
+			record.name or "unnamed",
+			record.type,
+			tostring(job.err)
+		)
+	else
+		local blob = job.blob
+		record.spirv_size = blob.len
+		record.spirv = ffi.new("uint8_t[?]", blob.len)
+		ffi.copy(record.spirv, blob.ptr, blob.len)
+		threads.release_blob(blob)
+
+		if job.meta.waited then
+			logf(
+				"[shader] waited %d ms for another process to compile %s %s\n",
+				job.meta.waited,
+				record.name or "unnamed",
+				record.type
+			)
+		else
+			logf(
+				"[shader] slang compiled %s %s to spir-v %s (%d bytes of glsl) in %.0f ms\n",
+				record.name or "unnamed",
+				record.type,
+				record.path:match("([^/]+)%.spv$"),
+				#record.glsl,
+				job.meta.milliseconds
+			)
+		end
+
+		if not record.removed and record.device:IsValid() then
+			create_vulkan_module(record)
+		end
+	end
+
+	local waiters = record.waiters
+	record.waiters = nil
+
+	for i = 1, #waiters, 2 do
+		waiters[i](waiters[i + 1])
+	end
+end
 
 local function get_or_create_cached_module(device, glsl, type, name)
 	local device_cache = get_device_cache(device)
@@ -235,62 +178,51 @@ local function get_or_create_cached_module(device, glsl, type, name)
 	dump_glsl(glsl, type, name)
 	local capabilities = device.ray_reorder == "nv" and NV_REORDER_CAPABILITIES or nil
 	local keyed_source = capabilities and capabilities[1] .. "\0" .. glsl or glsl
-	local path = disk_cache_path(keyed_source, type)
-	local spirv_data, spirv_size = load_disk_cache(path, keyed_source)
-
-	if not spirv_data then
-		local reason = spirv_size
-		local start = os.clock()
-		local started = startup.Start()
-		local waited
-		spirv_data, spirv_size, waited = compile_once(path, keyed_source, glsl, type, capabilities)
-		startup.Add("shader: slang compile", started)
-
-		if waited then
-			logf(
-				"[shader] waited %d ms for another process to compile %s %s\n",
-				waited,
-				name or "unnamed",
-				type
-			)
-		else
-			logf(
-				"[shader] slang compiled %s %s to spir-v %s (%d bytes of glsl) in %.0f ms%s\n",
-				name or "unnamed",
-				type,
-				path:match("([^/]+)%.spv$"),
-				#glsl,
-				(os.clock() - start) * 1000,
-				reason == "not cached" and "" or " because the cache is off: " .. reason
-			)
-		end
-	end
-
-	local ptr = VkShaderModuleBox()
-	vulkan.assert(
-		vulkan.lib.vkCreateShaderModule(
-			device.ptr[0],
-			vulkan.vk.s.ShaderModuleCreateInfo{
-				codeSize = spirv_size,
-				pCode = ffi.cast("const uint32_t*", spirv_data),
-				flags = 0,
-			},
-			nil,
-			ptr
-		),
-		"failed to create shader module"
-	)
+	local path = spirv_cache.GetPath(keyed_source, type)
 	record = {
-		ptr = ptr,
+		ptr = VkShaderModuleBox(),
 		device = device,
 		type = type,
 		glsl = glsl,
+		name = name,
 		ref_count = 0,
-		spirv = spirv_data,
-		spirv_size = spirv_size,
 		path = path,
 	}
 	type_cache[glsl] = record
+	local spirv_data, spirv_size = spirv_cache.Load(path, keyed_source)
+
+	if spirv_data then
+		record.spirv = spirv_data
+		record.spirv_size = spirv_size
+		create_vulkan_module(record)
+		return record
+	end
+
+	if spirv_size ~= "not cached" then
+		logf(
+			"[shader] the cached spir-v of %s %s is not used: %s\n",
+			name or "unnamed",
+			type,
+			spirv_size
+		)
+	end
+
+	record.waiters = {}
+	record.job = thread_pool.Run(
+		SLANG_JOB,
+		{
+			library = slang.library_path,
+			path = path,
+			keyed_source = keyed_source,
+			glsl = glsl,
+			type = type,
+			capabilities = capabilities,
+		},
+		#glsl,
+		true
+	)
+	record.job.shader_record = record
+	record.job:OnDone(on_compiled)
 	return record
 end
 
@@ -305,6 +237,42 @@ function ShaderModule.New(device, glsl, type, name)
 	local record = get_or_create_cached_module(device, glsl, type, name)
 	record.ref_count = record.ref_count + 1
 	return ShaderModule:CreateObject{ptr = record.ptr, device = device, cache_record = record}
+end
+
+do
+	local function on_module_ready(pending)
+		pending.count = pending.count - 1
+
+		if pending.count == 0 then pending.callback(pending.arg) end
+	end
+
+	function ShaderModule.WhenReady(modules, callback, arg)
+		local pending = {count = 0, callback = callback, arg = arg}
+
+		for _, module in pairs(modules) do
+			local record = module.cache_record
+
+			if record and record.job then
+				pending.count = pending.count + 1
+				list.insert(record.waiters, on_module_ready)
+				list.insert(record.waiters, pending)
+			end
+		end
+
+		if pending.count == 0 then callback(arg) end
+	end
+end
+
+function ShaderModule:GetError()
+	return self.cache_record and self.cache_record.err
+end
+
+function ShaderModule:Wait()
+	local record = self.cache_record
+
+	if record and record.job then record.job:Block() end
+
+	if record and record.err then error(record.err, 0) end
 end
 
 function ShaderModule.FromSPIRV(device, spirv_data, spirv_size)
@@ -401,15 +369,11 @@ function ShaderModule:OnRemove()
 
 	if record.ref_count > 0 then return end
 
-	local device_cache = shader_module_cache[record.device]
-	local type_cache = device_cache and device_cache[record.type]
+	forget_record(record)
 
-	if type_cache and type_cache[record.glsl] == record then
-		type_cache[record.glsl] = nil
-
-		if not next(type_cache) then device_cache[record.type] = nil end
-
-		if not next(device_cache) then shader_module_cache[record.device] = nil end
+	if record.job then
+		record.removed = true
+		return
 	end
 
 	if record.device:IsValid() then

@@ -884,17 +884,12 @@ function render3d.GetPipelineVariant(name, variant)
 	return bundle.variants[name][variant] or create_pipeline_variant(bundle, name, variant)
 end
 
-function render3d.WaitPipeline(pipeline)
-	local job = pipeline.pipeline and pipeline.pipeline.pipeline.job
-
-	if job then job:Block() end
+function render3d.IsPipelineReady(pipeline)
+	return not pipeline.pipeline or pipeline.pipeline.pipeline:IsReady()
 end
 
-function render3d.IsPipelineReady(pipeline)
-	if not pipeline.pipeline then return true end
-
-	local job = pipeline.pipeline.pipeline.job
-	return not job or job:IsDone()
+function render3d.GetPipelineError(pipeline)
+	return pipeline.pipeline and pipeline.pipeline.pipeline:GetError()
 end
 
 function render3d.CreatePipelineBundle(options)
@@ -1015,6 +1010,13 @@ function render3d.RebuildPipeline(bundle, name)
 		return
 	end
 
+	local compiled, compile_err = pcall(pipeline.Wait, pipeline)
+
+	if not compiled then
+		remove_pipeline_bundle(fresh)
+		error(compile_err, 0)
+	end
+
 	render.GetDevice():WaitIdle()
 
 	for i, other in ipairs(bundle.pipelines_i) do
@@ -1060,16 +1062,26 @@ do
 		for i = #pending, 1, -1 do
 			local entry = pending[i]
 			local ready = true
+			local err
 
 			for _, pipeline in ipairs(entry.fresh.pipelines_i) do
-				if not render3d.IsPipelineReady(pipeline) then
-					ready = false
+				err = render3d.GetPipelineError(pipeline)
+
+				if err then
+					logn("failed to rebuild pipeline ", pipeline.name, ": ", err)
 
 					break
 				end
+
+				if not render3d.IsPipelineReady(pipeline) then ready = false end
 			end
 
-			if ready then
+			if err then
+				table.remove(pending, i)
+				remove_pipeline_bundle(entry.fresh)
+
+				if entry.on_done then entry.on_done(err) end
+			elseif ready then
 				table.remove(pending, i)
 				local bundle, fresh = entry.bundle, entry.fresh
 
@@ -1118,9 +1130,7 @@ do
 	function render3d.FinishPipelineRebuilds()
 		for _, entry in ipairs(pending) do
 			for _, pipeline in ipairs(entry.fresh.pipelines_i) do
-				local job = pipeline.pipeline and pipeline.pipeline.pipeline.job
-
-				if job then job:Block() end
+				pipeline:Wait()
 			end
 		end
 

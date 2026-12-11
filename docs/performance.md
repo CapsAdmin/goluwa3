@@ -71,7 +71,7 @@ Measure with `vulkan_memory.Instances` grouped by `debug_name` (`vram_dump`) and
 
 ## Caches and the slow first start
 
-1. `storage/cache/shaders/` (`goluwa/render/vulkan/internal/shader_module.lua`): shader source to SPIR-V, keyed by the exact source and the Slang build. Misses log `[shader] slang compiled ...`; large passes compile slowly, so a cold shader cache makes a noticeably slower start.
+1. `storage/cache/shaders/` (`goluwa/render/vulkan/internal/spirv_cache.lua`): shader source to SPIR-V, keyed by the exact source and the Slang build. Misses compile on `thread_pool` workers (each with its own Slang session) and log `[shader] slang compiled ...` with the worker's wall time; the driver compile starts once every stage has its SPIR-V. A pipeline is usable when `IsReady()`, and a compile error surfaces from `Wait()` (binding waits), not from the constructor: code that needs the error up front (`render3d.RebuildPipeline`, `Texture:Shade`, editor previews) calls `pipeline:Wait()` right after creating it.
 2. `storage/cache/vulkan_pipeline_cache.bin` (`pipeline_cache.lua`): the driver pipeline cache, saved as pipeline jobs finish. It only grows; deleting it costs one cold start. Tests use their own file (`pipeline_cache_name` in `test/test_render.lua`).
 3. The NVIDIA driver cache (`~/.cache/nvidia/GLCache`, `~/.nv/ComputeCache`) is what makes a cold start slow: the driver compiles the big lighting shaders and does not scale across threads. `[pipeline] the driver compiled ...` logs slow pipeline creations. Pipelines are created on `thread_pool` workers and waited for at first use.
 

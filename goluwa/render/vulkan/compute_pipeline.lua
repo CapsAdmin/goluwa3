@@ -350,6 +350,10 @@ function ComputePipeline:GetUniformBuffer(binding_index)
 	return ub
 end
 
+function ComputePipeline:Wait()
+	self.pipeline:Wait()
+end
+
 function ComputePipeline:Bind(cmd, frame_index, dynamic_offsets)
 	frame_index = frame_index or 1
 

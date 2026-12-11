@@ -1618,7 +1618,7 @@ local function is_variant_ready(kind, variant)
 	for _, name in ipairs(kind.names) do
 		local pipeline = render3d.GetPipelineVariant(name, variant)
 
-		if wait_for_variants then render3d.WaitPipeline(pipeline) end
+		if wait_for_variants then pipeline:Wait() end
 
 		if not render3d.IsPipelineReady(pipeline) then ready = false end
 	end
@@ -1648,7 +1648,7 @@ do
 
 		local pipeline = render3d.GetPipelineVariant(name, bits)
 
-		if wait_for_variants then render3d.WaitPipeline(pipeline) end
+		if wait_for_variants then pipeline:Wait() end
 
 		if
 			render3d.IsPipelineReady(pipeline) and
@@ -1670,7 +1670,7 @@ do
 		render3d = render3d or import("goluwa/render3d/render3d.lua")
 		local pipeline = render3d.GetPipelineVariant(name, draw.GetVariant(shape, bits))
 
-		if wait_for_variants then render3d.WaitPipeline(pipeline) end
+		if wait_for_variants then pipeline:Wait() end
 
 		if render3d.IsPipelineReady(pipeline) then return pipeline end
 

@@ -4,6 +4,7 @@ local objects = import("goluwa/objects/objects.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local pipeline_names = import("goluwa/render/vulkan/internal/pipeline_names.lua")
 local pipeline_statistics = import("goluwa/render/vulkan/internal/pipeline_statistics.lua")
+local ShaderModule = import("goluwa/render/vulkan/internal/shader_module.lua")
 local GraphicsPipeline = objects.CreateTemplate("vulkan_graphics_pipeline")
 local EnumArray = ffi.typeof("uint32_t[?]")
 local VkVertexInputBindingDescriptionArray = ffi.typeof("$[?]", vulkan.vk.VkVertexInputBindingDescription)
@@ -12,7 +13,18 @@ local VkPipelineColorBlendAttachmentStateArray = ffi.typeof("$[?]", vulkan.vk.Vk
 local VkGraphicsPipelineCreateInfoBox = ffi.typeof("$[1]", vulkan.vk.VkGraphicsPipelineCreateInfo)
 local VkPipelineBox = ffi.typeof("$[1]", vulkan.vk.VkPipeline)
 
-function GraphicsPipeline.New(device, config, render_passes, pipelineLayout)
+local function start(self)
+	if self.__removed then return end
+
+	self.started = true
+
+	for _, stage in ipairs(self.config.shaderModules) do
+		self.err = self.err or stage.module:GetError()
+	end
+
+	if self.err then return end
+
+	local device, config, render_passes, pipelineLayout = self.device, self.config, self.render_passes, self.pipeline_layout
 	local stageArrayType = ffi.typeof("$ [" .. #config.shaderModules .. "]", vulkan.vk.VkPipelineShaderStageCreateInfo)
 	local shaderStagesArray = ffi.new(stageArrayType)
 	local isMeshPipeline = false
@@ -56,11 +68,27 @@ function GraphicsPipeline.New(device, config, render_passes, pipelineLayout)
 			end
 		end
 
-		if config.vertexAttributes then
-			attributeCount = #config.vertexAttributes
+		local vertex_attributes = config.vertexAttributes
+
+		for _, stage in ipairs(config.shaderModules) do
+			-- slang leaves inputs the shader never reads out of the interface, so feeding them only draws a performance warning
+			if stage.type == "vertex" and vertex_attributes then
+				local consumed = stage.module:GetInputLocations()
+				local used = {}
+
+				for _, attribute in ipairs(vertex_attributes) do
+					if consumed[attribute.location] then used[#used + 1] = attribute end
+				end
+
+				vertex_attributes = used
+			end
+		end
+
+		if vertex_attributes then
+			attributeCount = #vertex_attributes
 			attributeArray = VkVertexInputAttributeDescriptionArray(attributeCount)
 
-			for i, attr in ipairs(config.vertexAttributes) do
+			for i, attr in ipairs(vertex_attributes) do
 				attributeArray[i - 1].location = attr.location
 				attributeArray[i - 1].binding = attr.binding
 				attributeArray[i - 1].format = vulkan.vk.e.VkFormat(attr.format)
@@ -307,23 +335,22 @@ function GraphicsPipeline.New(device, config, render_passes, pipelineLayout)
 	}
 	local info_box = VkGraphicsPipelineCreateInfoBox()
 	info_box[0] = pipelineInfo
-	local ptr = VkPipelineBox()
 	local shader_stage_modules = {}
 
 	for i, stage in ipairs(config.shaderModules) do
 		shader_stage_modules[i] = stage.module
 	end
 
-	local job = device.pipeline_cache:RunCreate(
+	self.job = device.pipeline_cache:RunCreate(
 		vulkan.lib.vkCreateGraphicsPipelines,
 		info_box,
-		ptr,
+		self.ptr,
 		"graphics",
 		config.name,
 		shader_stage_modules
 	)
 	-- the worker reads these through raw pointers
-	local keep = {
+	self.keep = {
 		shaderStagesArray,
 		vertexInputInfo,
 		bindingArray,
@@ -346,10 +373,44 @@ function GraphicsPipeline.New(device, config, render_passes, pipelineLayout)
 		pipelineInfo,
 		info_box,
 	}
-	return GraphicsPipeline:CreateObject{device = device, ptr = ptr, config = config, job = job, keep = keep}
+end
+
+function GraphicsPipeline.New(device, config, render_passes, pipeline_layout)
+	local self = GraphicsPipeline:CreateObject{
+		device = device,
+		ptr = VkPipelineBox(),
+		config = config,
+		render_passes = render_passes,
+		pipeline_layout = pipeline_layout,
+		started = false,
+	}
+	local modules = {}
+
+	for i, stage in ipairs(config.shaderModules) do
+		modules[i] = stage.module
+	end
+
+	ShaderModule.WhenReady(modules, start, self)
+	return self
+end
+
+function GraphicsPipeline:IsReady()
+	return self.started and not self.err and (not self.job or self.job:IsDone())
+end
+
+function GraphicsPipeline:GetError()
+	return self.err or self.job and self.job.err
 end
 
 function GraphicsPipeline:Wait()
+	if not self.started then
+		for _, stage in ipairs(self.config.shaderModules) do
+			stage.module:Wait()
+		end
+	end
+
+	if self.err then error(self.err, 0) end
+
 	local job = self.job
 
 	if job then

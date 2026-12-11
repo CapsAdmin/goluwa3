@@ -6,8 +6,10 @@ local surface_rebuild = {}
 local PASS_PATHS = {"goluwa/render3d/gbuffer/pass.lua", "goluwa/render3d/translucent/pass.lua"}
 local state = {active = 0}
 
-local function on_rebuild_done()
+local function on_rebuild_done(err)
 	state.active = state.active - 1
+
+	if err then event.Call("SurfaceRebuildFailed", tostring(err)) end
 end
 
 local function rebuild_pipelines()

@@ -48,7 +48,9 @@ function module.CreateEasyPipeline(extra)
 		config[key] = value
 	end
 
-	return EasyPipelineGraphics.New(config)
+	local pipeline = EasyPipelineGraphics.New(config)
+	pipeline:Wait()
+	return pipeline
 end
 
 return module

@@ -36,6 +36,7 @@ function RayTracingPipeline.New(device, config)
 			spirv_data, spirv_size = stage.spv, #stage.spv
 		else
 			local module = ShaderModule.New(device, stage.code, stage.name, config.name)
+			module:Wait()
 			spirv_data, spirv_size = module:Data()
 			shader_modules[i] = module
 		end
@@ -184,6 +185,14 @@ function RayTracingPipeline.New(device, config)
 		trace_rays = device:TryGetExtension("vkCmdTraceRaysKHR"),
 	}
 	return self
+end
+
+function RayTracingPipeline:IsReady()
+	return not self.job or self.job:IsDone()
+end
+
+function RayTracingPipeline:GetError()
+	return self.job and self.job.err
 end
 
 function RayTracingPipeline:Wait()

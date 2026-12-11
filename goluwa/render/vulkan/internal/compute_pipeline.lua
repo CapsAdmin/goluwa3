@@ -3,36 +3,69 @@ local objects = import("goluwa/objects/objects.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local pipeline_names = import("goluwa/render/vulkan/internal/pipeline_names.lua")
 local pipeline_statistics = import("goluwa/render/vulkan/internal/pipeline_statistics.lua")
+local ShaderModule = import("goluwa/render/vulkan/internal/shader_module.lua")
 local ComputePipeline = objects.CreateTemplate("vulkan_compute_pipeline")
 local VkPipelineBox = ffi.typeof("$[1]", vulkan.vk.VkPipeline)
 local VkComputePipelineCreateInfoBox = ffi.typeof("$[1]", vulkan.vk.VkComputePipelineCreateInfo)
 
-function ComputePipeline.New(device, shaderModule, pipelineLayout, name)
+local function start(self)
+	if self.__removed then return end
+
+	self.started = true
+	self.err = self.shader_module:GetError()
+
+	if self.err then return end
+
 	local info = vulkan.vk.s.PipelineShaderStageCreateInfo{
 		stage = vulkan.vk.e.VkShaderStageFlagBits("compute"),
-		module = shaderModule.ptr[0],
+		module = self.shader_module.ptr[0],
 		pName = "main",
 	}
 	local computePipelineCreateInfo = vulkan.vk.s.ComputePipelineCreateInfo{
 		stage = info,
-		layout = pipelineLayout.ptr[0],
+		layout = self.pipeline_layout.ptr[0],
 		basePipelineHandle = nil,
 		basePipelineIndex = -1,
 	}
-	local ptr = VkPipelineBox()
 	local info_box = VkComputePipelineCreateInfoBox()
 	info_box[0] = computePipelineCreateInfo
-	local job = device.pipeline_cache:RunCreate(vulkan.lib.vkCreateComputePipelines, info_box, ptr, "compute", name, {shaderModule})
-	return ComputePipeline:CreateObject{
+	self.job = self.device.pipeline_cache:RunCreate(
+		vulkan.lib.vkCreateComputePipelines,
+		info_box,
+		self.ptr,
+		"compute",
+		self.name,
+		{self.shader_module}
+	)
+	self.keep = {info, computePipelineCreateInfo, info_box}
+end
+
+function ComputePipeline.New(device, shaderModule, pipelineLayout, name)
+	local self = ComputePipeline:CreateObject{
 		device = device,
-		ptr = ptr,
+		ptr = VkPipelineBox(),
 		name = name,
-		job = job,
-		keep = {info, computePipelineCreateInfo, info_box},
+		shader_module = shaderModule,
+		pipeline_layout = pipelineLayout,
+		started = false,
 	}
+	ShaderModule.WhenReady({shaderModule}, start, self)
+	return self
+end
+
+function ComputePipeline:IsReady()
+	return self.started and not self.err and (not self.job or self.job:IsDone())
+end
+
+function ComputePipeline:GetError()
+	return self.err or self.job and self.job.err
 end
 
 function ComputePipeline:Wait()
+	if not self.started then self.shader_module:Wait() end
+
+	if self.err then error(self.err, 0) end
+
 	local job = self.job
 
 	if job then
