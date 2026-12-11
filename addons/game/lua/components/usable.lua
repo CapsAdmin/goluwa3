@@ -82,9 +82,10 @@ do
 	end)
 end
 
+-- what the use prompt shows, asked every frame
 function META.Find(user)
 	local movement = user.character_movement
-	local hit = use.Find(
+	local hit = use.FindAsync(
 		user,
 		user.transform:GetPosition() + movement:GetViewOffset(),
 		movement:GetCommand().aim:GetForward()

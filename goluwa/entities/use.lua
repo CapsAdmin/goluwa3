@@ -27,9 +27,7 @@ local function is_not_user(entity, user)
 	return entity ~= user and not entity:ContainsParent(user)
 end
 
-function use.Trace(user, origin, direction)
-	local max_distance = use.GetMaxDistance(user)
-	local best = physics.Sweep(origin, direction * max_distance, 0, user, nil, trace_options)
+local function resolve_trace(user, origin, direction, max_distance, best)
 	best = best and best.entity and best or nil
 
 	if raycast then
@@ -49,8 +47,47 @@ function use.Trace(user, origin, direction)
 	}
 end
 
+function use.Trace(user, origin, direction)
+	local max_distance = use.GetMaxDistance(user)
+	return resolve_trace(
+		user,
+		origin,
+		direction,
+		max_distance,
+		physics.Sweep(origin, direction * max_distance, 0, user, nil, trace_options)
+	)
+end
+
+do
+	local keys = table.weak("k")
+
+	-- for what is drawn every frame (the use prompt): a sweep from the last frame is good enough and never waits for the physics thread
+	function use.TraceAsync(user, origin, direction)
+		local key = keys[user]
+
+		if not key then
+			key = {}
+			keys[user] = key
+		end
+
+		local max_distance = use.GetMaxDistance(user)
+		return resolve_trace(
+			user,
+			origin,
+			direction,
+			max_distance,
+			physics.SweepAsync(key, origin, direction * max_distance, 0, user, nil, trace_options)
+		)
+	end
+end
+
 function use.Find(user, origin, direction)
 	local hit = use.Trace(user, origin, direction)
+	return event.Call("FindUseFallback", user, origin, direction, hit) or hit
+end
+
+function use.FindAsync(user, origin, direction)
+	local hit = use.TraceAsync(user, origin, direction)
 	return event.Call("FindUseFallback", user, origin, direction, hit) or hit
 end
 
