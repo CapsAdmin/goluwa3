@@ -54,6 +54,7 @@ function bin_download.Fetch(url, label)
 	local http = import("goluwa/sockets/http.lua")
 	import("goluwa/sockets/http/download.lua")
 	local socket_pool = import("goluwa/sockets/socket_pool.lua")
+	local thread_pool = import("goluwa/thread_pool.lua")
 	local body, err
 	local next_percent = 0
 
@@ -76,6 +77,8 @@ function bin_download.Fetch(url, label)
 	local start = system.GetTime()
 
 	while not body and not err do
+		-- host names are resolved on the thread pool, whose answers arrive through its update
+		thread_pool.Update()
 		socket_pool.Update()
 		sleep(5)
 
