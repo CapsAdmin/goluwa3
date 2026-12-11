@@ -1,4 +1,5 @@
 local ffi = require("ffi")
+local threads = import("goluwa/bindings/threads.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
@@ -22,6 +23,27 @@ wire.Channel = ffi.typeof([[
 	}
 ]])
 wire.DispatchCallback = ffi.typeof("int (*)(void *)")
+wire.EntryPoints = ffi.typeof("struct { void *dispatch; void *thread; }")
+wire.EntryPointsPointer = ffi.typeof("$ *", wire.EntryPoints)
+-- the physics thread runs a job only while holding the mutex; the main state calls into the physics state only while it holds it
+wire.ThreadControl = ffi.typeof(
+	[[
+	struct {
+		$ mutex;
+		$ work;
+		$ done;
+		$ channel;
+		volatile int32_t pending;
+		volatile int32_t started;
+	}
+]],
+	threads.mutex_t,
+	threads.condition_t,
+	threads.condition_t,
+	wire.Channel
+)
+wire.ThreadControlPointer = ffi.typeof("$ *", wire.ThreadControl)
+wire.JOB_PENDING, wire.STOP_THREAD = 1, 2
 -- events of a step travel as ffi records; a hit inside one is resolved to entities, bodies and mesh primitives by the main state
 wire.HitRecord = ffi.typeof(
 	[[

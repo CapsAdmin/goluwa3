@@ -1,13 +1,20 @@
 local ffi = require("ffi")
 local buffer = require("string.buffer")
 local LuaState = import("goluwa/bindings/luajit.lua")
+local threads = import("goluwa/bindings/threads.lua")
 local wire = import("goluwa/physics/wire.lua")
 local body_rows = import("goluwa/physics/body_rows.lua")
 local remote = {}
 local queue = buffer.new()
+local job_queue = buffer.new()
 local reply = buffer.new()
+local job_reply = buffer.new()
 local channel = ffi.new(wire.Channel)
+local control
 local dispatch
+local thread_id
+local job_running = false
+local job_finished = false
 remote.bodies = {}
 remote.dirty_bodies = {}
 local owner_ids = setmetatable({}, {__mode = "k"})
@@ -16,6 +23,7 @@ local next_owner_id = 0
 local next_handle = 0
 local free_handles = {}
 local released_handles = {}
+local job_released_handles = {}
 local chunks = {}
 local BOOT = [[
 	local config = require("string.buffer").decode(...)
@@ -27,9 +35,38 @@ function wire.ResolveBody(handle)
 	return remote.bodies[handle]
 end
 
+-- this state holds the mutex whenever no job runs
 function remote.Start(config)
 	remote.state = LuaState.New()
-	dispatch = ffi.cast(wire.DispatchCallback, remote.state:Run(BOOT, buffer.encode(wire.Pack(config))))
+	local entry_points = ffi.cast(wire.EntryPointsPointer, remote.state:Run(BOOT, buffer.encode(wire.Pack(config))))
+	dispatch = ffi.cast(wire.DispatchCallback, entry_points.dispatch)
+	control = wire.ThreadControl()
+	threads.init_mutex(control.mutex)
+	threads.init_condition(control.work)
+	threads.init_condition(control.done)
+	thread_id = threads.run_thread(ffi.cast(threads.thread_entry_t, entry_points.thread), control)
+	threads.lock_mutex(control.mutex)
+
+	while control.started == 0 do
+		threads.wait_condition(control.done, control.mutex)
+	end
+end
+
+function remote.Stop()
+	if not thread_id then return end
+
+	remote.Sync()
+	control.pending = wire.STOP_THREAD
+	threads.signal_condition(control.work)
+	threads.unlock_mutex(control.mutex)
+	threads.join_thread(thread_id)
+	thread_id = nil
+	dispatch = nil
+	threads.destroy_condition(control.done)
+	threads.destroy_condition(control.work)
+	threads.destroy_mutex(control.mutex)
+	remote.state:Close()
+	remote.state = nil
 end
 
 function remote.IsRunning()
@@ -44,9 +81,78 @@ function remote.Send(op, ...)
 	end
 end
 
-function remote.Flush()
-	if #queue == 0 then return nil end
+-- transforms changed since the last request reach the physics state before the step or query that follows them; a body removed since is NULL by now and no longer dirty
+local function send_dirty_poses()
+	local dirty = remote.dirty_bodies
 
+	for i = 1, #dirty do
+		local body = dirty[i]
+		dirty[i] = nil
+
+		if body.TransformDirty then body:SendPose() end
+	end
+end
+
+local function finish_job()
+	job_running = false
+	local job_channel = control.channel
+
+	if job_channel.failed ~= 0 then
+		error("physics state: " .. ffi.string(job_channel.output, job_channel.output_length), 3)
+	end
+
+	job_reply:set(job_channel.output, job_channel.output_length)
+	job_finished = true
+end
+
+function remote.Sync()
+	if not job_running then return end
+
+	threads.lock_mutex(control.mutex)
+
+	while control.pending ~= 0 do
+		threads.wait_condition(control.done, control.mutex)
+	end
+
+	finish_job()
+end
+
+function remote.TakeReply()
+	if not job_finished then return nil end
+
+	job_finished = false
+	return job_reply
+end
+
+function remote.Tick(op, ...)
+	send_dirty_poses()
+	remote.Send(op, ...)
+end
+
+function remote.Submit()
+	assert(not job_running and not job_finished, "the last physics job has not been taken")
+	queue, job_queue = job_queue, queue
+	queue:reset()
+
+	for i = 1, #released_handles do
+		job_released_handles[#job_released_handles + 1] = released_handles[i]
+		released_handles[i] = nil
+	end
+
+	local pointer, length = job_queue:ref()
+	local job_channel = control.channel
+	job_channel.input = pointer
+	job_channel.input_length = length
+	control.pending = wire.JOB_PENDING
+	job_running = true
+	threads.signal_condition(control.work)
+	threads.unlock_mutex(control.mutex)
+end
+
+function remote.Request(op, ...)
+	remote.Sync()
+	send_dirty_poses()
+	remote.Send(op, ...)
 	local pointer, length = queue:ref()
 	channel.input = pointer
 	channel.input_length = length
@@ -59,20 +165,6 @@ function remote.Flush()
 
 	reply:set(channel.output, channel.output_length)
 	return reply
-end
-
--- transforms changed since the last request reach the physics state before the step or query that follows them
-function remote.Request(op, ...)
-	local dirty = remote.dirty_bodies
-
-	for i = 1, #dirty do
-		local body = dirty[i]
-		dirty[i] = nil
-		body:SendPose()
-	end
-
-	remote.Send(op, ...)
-	return remote.Flush()
 end
 
 function remote.Query(op, ...)
@@ -105,16 +197,16 @@ function remote.GetRow(handle)
 	return chunk[(handle - 1) % body_rows.CHUNK_SIZE]
 end
 
--- a removed body is let go of in the physics state by the next step, its row is reused after that
+-- a removed body is let go of in the physics state by the next step, its handle and row are reused once the job carrying that step has been taken
 function remote.FreeHandle(handle)
 	remote.bodies[handle] = nil
 	released_handles[#released_handles + 1] = handle
 end
 
 function remote.RecycleHandles()
-	for i = #released_handles, 1, -1 do
-		free_handles[#free_handles + 1] = released_handles[i]
-		released_handles[i] = nil
+	for i = #job_released_handles, 1, -1 do
+		free_handles[#free_handles + 1] = job_released_handles[i]
+		job_released_handles[i] = nil
 	end
 end
 

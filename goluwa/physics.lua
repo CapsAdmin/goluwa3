@@ -81,6 +81,8 @@ function physics.Initialize(config)
 		end,
 		{priority = 50}
 	)
+
+	event.AddListener("ShutDown", "physics_state", remote.Stop)
 end
 
 function physics.SetFixedTimeStep(dt)
@@ -239,7 +241,6 @@ do
 		physics.instance.StepIndex = step_index
 		physics.instance.Time = time
 		local handles = ffi.cast(HandlePointer, address)
-		remote.RecycleHandles()
 
 		for i = 0, count - 1 do
 			local body = bodies[handles[i]]
@@ -258,7 +259,21 @@ do
 		for i = 0, collision_count - 1 do
 			dispatch_collision(collisions[i])
 		end
+
+		remote.RecycleHandles()
 	end
+end
+
+function physics.FinishSteps()
+	remote.Sync()
+	local reply = remote.TakeReply()
+
+	if reply then physics.ApplyStepReply(reply) end
+end
+
+local function run_job()
+	remote.Submit()
+	physics.FinishSteps()
 end
 
 function physics.GetConstraints()
@@ -296,25 +311,30 @@ end
 function physics.Step(dt)
 	if not dt or dt <= 0 then return end
 
+	physics.FinishSteps()
 	sync_fluid(physics.instance.Time)
-	physics.ApplyStepReply(remote.Request("step", dt))
+	remote.Tick("step", dt)
+	run_job()
 end
 
 function physics.Update(dt)
 	if not dt or dt <= 0 then return 0 end
 
+	physics.FinishSteps()
 	local instance = physics.instance
 	instance.FrameAccumulator = 0
 	instance.InterpolationAlpha = 1
 	local step_index = instance.StepIndex
 	sync_fluid(instance.Time)
-	physics.ApplyStepReply(remote.Request("update", dt))
+	remote.Tick("update", dt)
+	run_job()
 	return instance.StepIndex - step_index
 end
 
 function physics.UpdateFixed(dt)
 	if not dt or dt <= 0 then return 0 end
 
+	physics.FinishSteps()
 	local instance = physics.instance
 
 	if instance.MaxFrameTime > 0 then dt = math.min(dt, instance.MaxFrameTime) end
@@ -331,9 +351,8 @@ function physics.UpdateFixed(dt)
 		local tick_start = get_time()
 		event.Call("PhysicsUpdate", fixed_dt)
 		sync_fluid(instance.Time)
-		physics.ApplyStepReply(
-			remote.Request("tick", fixed_dt, instance.Time, get_time() - tick_start, instance.SlowStepTime)
-		)
+		remote.Tick("tick", fixed_dt, instance.Time, get_time() - tick_start, instance.SlowStepTime)
+		run_job()
 		accumulator = accumulator - fixed_dt
 		steps = steps + 1
 

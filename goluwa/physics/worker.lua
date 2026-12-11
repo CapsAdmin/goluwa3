@@ -12,6 +12,7 @@ local stats = import("goluwa/physics/stats.lua")
 local fluid = import("goluwa/physics/fluid.lua")
 local triangle_scalar = import("goluwa/physics/triangle_scalar.lua")
 local wire = import("goluwa/physics/wire.lua")
+local threads = import("goluwa/bindings/threads.lua")
 local body_rows = import("goluwa/physics/body_rows.lua")
 local constraint = import("goluwa/physics/constraint.lua")
 local constraint_kinds = import("goluwa/physics/constraints/kinds.lua")
@@ -33,7 +34,10 @@ function wire.ResolveConstraint(handle)
 end
 
 local input = buffer.new()
-local output = buffer.new()
+local call_output = buffer.new()
+local job_output = buffer.new()
+local output = call_output
+local stepped = false
 local ChannelPointer = ffi.typeof("$ *", wire.Channel)
 local ARG_A = Vec3()
 local ARG_B = Vec3()
@@ -233,9 +237,8 @@ event.AddListener("PhysicsConstraintBroken", "worker", function(constraint)
 	queue_event{kind = "constraint_broken", constraint = constraint.ConstraintHandle}
 end)
 
--- removed objects are made NULL by a main loop Update listener, which this state does not have; the step has let go of them by now
+-- one reply covers every step of a dispatch: the states the bodies ended with and the events of all the steps
 local function reply_step()
-	objects.CheckRemovedObjects()
 	local states, count = worker.WriteStates()
 	output:encode(states)
 	output:encode(count)
@@ -452,7 +455,9 @@ function handlers.tick()
 		slow_step.Relax(physics)
 	end
 
-	reply_step()
+	-- removed objects are made NULL by a main loop Update listener, which this state does not have; the step has let go of them by now
+	objects.CheckRemovedObjects()
+	stepped = true
 end
 
 function handlers.drop()
@@ -461,12 +466,14 @@ end
 
 function handlers.update()
 	physics.Update(input:decode())
-	reply_step()
+	objects.CheckRemovedObjects()
+	stepped = true
 end
 
 function handlers.step()
 	physics.Step(input:decode())
-	reply_step()
+	objects.CheckRemovedObjects()
+	stepped = true
 end
 
 function handlers.reset()
@@ -621,11 +628,14 @@ end
 local function dispatch_unprotected(channel)
 	input:set(channel.input, channel.input_length)
 	output:reset()
+	stepped = false
 
 	while #input > 0 do
 		local op = input:decode()
 		handlers[op]()
 	end
+
+	if stepped then reply_step() end
 
 	local pointer, length = output:ref()
 	channel.output = pointer
@@ -636,8 +646,10 @@ local function on_error(err)
 	return debug.traceback(tostring(err), 2)
 end
 
-local function dispatch(pointer)
+-- calls and jobs reply into their own buffers: a finished job's reply is read by the main state after calls it made in between
+local function dispatch(pointer, reply_buffer)
 	local channel = ffi.cast(ChannelPointer, pointer)
+	output = reply_buffer or call_output
 	channel.failed = 0
 	local ok, err = xpcall(dispatch_unprotected, on_error, channel)
 
@@ -652,6 +664,31 @@ local function dispatch(pointer)
 
 	return 0
 end
+
+local function thread_main(pointer)
+	local control = ffi.cast(wire.ThreadControlPointer, pointer)
+	threads.lock_mutex(control.mutex)
+	control.started = 1
+	threads.signal_condition(control.done)
+
+	while true do
+		while control.pending == 0 do
+			threads.wait_condition(control.work, control.mutex)
+		end
+
+		if control.pending == wire.STOP_THREAD then break end
+
+		dispatch(control.channel, job_output)
+		control.pending = 0
+		threads.signal_condition(control.done)
+	end
+
+	threads.unlock_mutex(control.mutex)
+	return ffi.os == "Windows" and 0 or nil
+end
+
+-- the main state enters this state while the thread waits on the condition, which must not be a C call from a trace
+jit.off(thread_main)
 
 function worker.Start(config)
 	config = wire.Unpack(config)
@@ -670,7 +707,9 @@ function worker.Start(config)
 	worker.bodies = bodies
 	RigidBody.Publishing = true
 	worker.callback = ffi.cast(wire.DispatchCallback, dispatch)
-	return tostring(ffi.cast("uintptr_t", worker.callback))
+	worker.thread_callback = ffi.cast(threads.thread_entry_t, thread_main)
+	worker.entry_points = wire.EntryPoints(worker.callback, worker.thread_callback)
+	return tostring(ffi.cast("uintptr_t", ffi.cast(wire.EntryPointsPointer, worker.entry_points)))
 end
 
 return worker
