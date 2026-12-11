@@ -1087,36 +1087,53 @@ function air_grid.GetGLSL(block_name)
 			float along = 0.0;
 			float reach = len - fc;
 
-			// a ray that leaves a level's field goes on in the next coarser one, the last sample read again there
-			for (int i = 0; i < 64 && along < reach; i++) {
-				along = min(along + 4.0 * fc, reach);
-				float3 q = start + dir * along;
-				int d = air_grid_sky_distance(level, q);
+			// a ray that leaves a level's field goes on in the next coarser one, the last sample read again there.
+			// samples are read four at a time: their reads do not depend on each other, so their latency overlaps
+			int i = 0;
 
-				while (d < 0 && level < AIR_GRID_LEVELS - 1) {
-					level++;
-					fc = air_grid_field_cell(level);
-					previous = air_grid_sky_distance(level, previous_p);
-					d = air_grid_sky_distance(level, q);
+			while (i < 64 && along < reach) {
+				int batch[4];
+				float batch_along[4];
+
+				[unroll]
+				for (int k = 0; k < 4; k++) {
+					batch_along[k] = min(along + 4.0 * fc * float(k + 1), reach);
+					batch[k] = air_grid_sky_distance(level, start + dir * batch_along[k]);
 				}
 
-				if (d < 0 || previous < 0) return -1.0;
+				for (int k = 0; k < 4 && i < 64 && along < reach; k++) {
+					i++;
+					along = batch_along[k];
+					float3 q = start + dir * along;
+					int d = batch[k];
+					bool level_changed = false;
 
-				if (previous == AIR_GRID_SOLID) {
-					previous = d;
-					previous_p = q;
-					continue;
-				}
+					while (d < 0 && level < AIR_GRID_LEVELS - 1) {
+						level++;
+						fc = air_grid_field_cell(level);
+						previous = air_grid_sky_distance(level, previous_p);
+						d = air_grid_sky_distance(level, q);
+						level_changed = true;
+					}
 
-				if (d != AIR_GRID_SOLID) {
-					int3 moved = abs(int3(floor(q / fc)) - int3(floor(previous_p / fc)));
+					if (d < 0 || previous < 0) return -1.0;
 
-					if (abs(d - previous) > moved.x + moved.y + moved.z + 2) return along;
+					if (previous == AIR_GRID_SOLID) {
+						previous = d;
+						previous_p = q;
+					} else if (d != AIR_GRID_SOLID) {
+						int3 moved = abs(int3(floor(q / fc)) - int3(floor(previous_p / fc)));
 
-					if (d == 0) return -1.0;
+						if (abs(d - previous) > moved.x + moved.y + moved.z + 2) return along;
 
-					previous = d;
-					previous_p = q;
+						if (d == 0) return -1.0;
+
+						previous = d;
+						previous_p = q;
+					}
+
+					// the rest of the batch was placed with the finer level's step
+					if (level_changed) break;
 				}
 			}
 
