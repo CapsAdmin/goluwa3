@@ -42,6 +42,6 @@ Inspecting: `lighting_debug_indirect` shows the indirect light times albedo (sti
 
 ## Limitations
 
-- No exposure texture is passed.
+- Auto exposure: an exposure texture holding the headroom (the colour is pre-exposed with the exposure over `PRE_EXPOSURE_HEADROOM`) made the output blow up, so NGX meters the colour itself; it matches the reference within a few percent.
 - No alpha or particle masks. The fog colour pair (`DLSSD.ColorBeforeFog`/`AfterFog`, before `volumetric_fog` and the `dlss_layers` copy) smeared dense fog into dark bands and is not passed.
 - The reflected scene's motion covers moving instances (the hit point through the instance's current and previous matrix, mirrored about the surface normal), not skinned or deforming meshes.
