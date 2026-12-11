@@ -709,8 +709,16 @@ function META:Collect()
 	return done
 end
 
-function META:Probe(listener, source, speed)
-	if self.cpu then return self.cpu:Probe(listener, source, speed) end
+function META:Probe(listener, source, speed, sound)
+	if self.cpu then return self.cpu:Probe(listener, source, speed, sound) end
+end
+
+local NO_PROBES = {}
+
+function META:CollectProbes()
+	if self.cpu then return self.cpu:CollectProbes() end
+
+	return NO_PROBES
 end
 
 function META:GetSlot(index)
@@ -951,7 +959,7 @@ function acoustics_gpu.New(budget)
 	self.pipeline = build_pipeline(math.max(render.GetSwapchainImageCount() or 1, 1))
 
 	if PHYSICS and import("goluwa/physics.lua").instance then
-		self.cpu = import("goluwa/audio/acoustics_cpu.lua").New()
+		self.cpu = import("goluwa/audio/acoustics_cpu.lua").New(nil, true)
 	end
 
 	self.listener_id = "audio_acoustics_gpu_" .. tostring(self)

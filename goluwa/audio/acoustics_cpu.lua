@@ -4,7 +4,6 @@ local AABB = import("goluwa/structs/aabb.lua")
 local acoustics = import("goluwa/audio/acoustics.lua")
 local dsp = import("goluwa/audio/dsp.lua")
 local acoustics_cpu = {}
-acoustics_cpu.DYNAMIC_OCCLUDER_SIZE = 1.5
 local MAX_CANDIDATES = 64
 local OPTIONS = {IncludeRigidBodies = true, IgnoreKinematicBodies = false}
 local LISTED_OPTIONS = {IncludeRigidBodies = true, IgnoreKinematicBodies = false}
@@ -13,21 +12,33 @@ local candidate_list = {}
 
 local function is_occluder(entity)
 	local body = entity.rigid_body
-
-	if not body then return true end
-
-	if body.CollisionMask == 0 then return false end
-
-	if body:IsStatic() or body:IsKinematic() then return true end
-
-	if body:GetShapeType() == "capsule" then return false end
-
-	local half = body:GetHalfExtents()
-	return math.max(half.x, half.y, half.z) * 2 >= acoustics_cpu.DYNAMIC_OCCLUDER_SIZE
+	return not body or acoustics.IsOccluder(body)
 end
 
 local META = {}
 META.__index = META
+
+local function read_hit_material(record, hit)
+	local material = physics.GetHitMaterial(hit)
+
+	if material then
+		acoustics.ReadMaterial(material, record)
+		return record
+	end
+
+	local default = acoustics.DEFAULT_MATERIAL
+
+	for b = 1, 3 do
+		record.absorption[b] = default.absorption[b]
+		record.scattering[b] = default.scattering[b]
+		record.rain[b] = default.rain[b]
+		record.wind[b] = default.wind[b]
+	end
+
+	record.density = default.density
+	record.surface_mass = default.surface_mass
+	return record
+end
 
 function META:Trace(ox, oy, oz, dx, dy, dz, tmin, tmax)
 	if tmax <= tmin then return nil end
@@ -58,30 +69,11 @@ function META:Trace(ox, oy, oz, dx, dy, dz, tmin, tmax)
 
 	if nx * dx + ny * dy + nz * dz > 0 then nx, ny, nz = -nx, -ny, -nz end
 
-	local material = physics.GetHitMaterial(hit)
-	local record = self.material
-
-	if material then
-		acoustics.ReadMaterial(material, record)
-	else
-		local default = acoustics.DEFAULT_MATERIAL
-
-		for b = 1, 3 do
-			record.absorption[b] = default.absorption[b]
-			record.scattering[b] = default.scattering[b]
-			record.rain[b] = default.rain[b]
-			record.wind[b] = default.wind[b]
-		end
-
-		record.density = default.density
-		record.surface_mass = default.surface_mass
-	end
-
 	return hit.distance + tmin,
 	nx,
 	ny,
 	nz,
-	record,
+	read_hit_material(self.material, hit),
 	hit.front_face,
 	hit.exit_distance and hit.exit_distance + tmin
 end
@@ -127,7 +119,21 @@ function META:SetRegion(listener, source, reach)
 	self.candidates_stale = true
 end
 
-function META:Probe(listener, source, speed)
+-- a sound started while the physics thread steps plays unprobed until the next acoustics job reaches it
+local PROBE_SOURCE = "return import(\"goluwa/audio/acoustics_probe.lua\").Run(...)"
+
+-- a tracer that defers probes sends the probe of a starting sound to the physics thread and returns nothing; CollectProbes hands the result back a job later
+function META:Probe(listener, source, speed, sound)
+	if self.DeferProbes and sound then
+		local pending = physics.ExecDeferred(PROBE_SOURCE, listener, source, speed)
+		pending.sound = sound
+		pending.listener = listener:Copy()
+		pending.source = source:Copy()
+		pending.speed = speed
+		self.probes[#self.probes + 1] = pending
+		return nil
+	end
+
 	local distance = (source - listener):GetLength()
 	self:SetRegion(
 		listener,
@@ -147,10 +153,58 @@ function META:Probe(listener, source, speed)
 	return visibility, transmission, detour
 end
 
-function acoustics_cpu.New(budget)
+do
+	-- replays the transmission walk the physics state made, reading the materials of its hits here
+	local replay = {}
+
+	function replay:Trace(ox, oy, oz, dx, dy, dz, tmin, tmax)
+		if tmax <= tmin then return nil end
+
+		self.index = self.index + 1
+		local entry = self.walk[self.index]
+
+		if not entry then return nil end
+
+		return entry[1],
+		entry[2],
+		entry[3],
+		entry[4],
+		read_hit_material(self.material, physics.UnpackHit(entry[7])),
+		entry[5],
+		entry[6]
+	end
+
+	function META:CollectProbes()
+		local finished = {}
+		local probes = self.probes
+
+		for i = #probes, 1, -1 do
+			local pending = probes[i]
+
+			if pending.done then
+				table.remove(probes, i)
+				local result = pending.result
+				replay.walk, replay.index, replay.material = result.walk, 0, self.material
+				finished[#finished + 1] = {
+					sound = pending.sound,
+					visibility = result.visibility,
+					transmission = acoustics.ProbeTransmission(replay, pending.listener, pending.source, pending.speed),
+					detour = result.detour,
+				}
+			end
+		end
+
+		return finished
+	end
+end
+
+-- defer_probes is for the tracer that traces the game world: its probes run on the physics thread
+function acoustics_cpu.New(budget, defer_probes)
 	local default = acoustics.DEFAULT_MATERIAL
 	return setmetatable(
 		{
+			DeferProbes = defer_probes,
+			probes = {},
 			done = {},
 			material = acoustics.NewMaterial(
 				default.absorption,

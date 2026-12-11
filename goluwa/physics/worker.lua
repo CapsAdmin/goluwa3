@@ -105,8 +105,9 @@ local function body_handle(body)
 	return body and body:GetBody().Handle or nil
 end
 
+-- plain arrays, read by position on the main side, so a hit also survives being sent inside a wire packed result
 local function pack_vec3(v)
-	return v and wire.PackVec3(v) or nil
+	return v and {v.x, v.y, v.z} or nil
 end
 
 local function pack_hit(hit)
@@ -782,6 +783,7 @@ function worker.Start(config)
 	end
 	worker.physics = physics
 	worker.bodies = bodies
+	worker.PackHit = pack_hit
 	RigidBody.Publishing = true
 	worker.callback = ffi.cast(wire.DispatchCallback, dispatch)
 	worker.thread_callback = ffi.cast(threads.thread_entry_t, thread_main)

@@ -155,7 +155,7 @@ function audio.SetupAcoustics(mode)
 	end
 
 	if mode ~= "gpu" and PHYSICS and import("goluwa/physics.lua").instance then
-		return audio.SetAcousticsTracer(import("goluwa/audio/acoustics_cpu.lua").New())
+		return audio.SetAcousticsTracer(import("goluwa/audio/acoustics_cpu.lua").New(nil, true))
 	end
 
 	audio.SetAcousticsTracer(nil)

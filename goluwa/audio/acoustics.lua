@@ -36,6 +36,7 @@ acoustics.DETOUR_MIN_RADIUS = 0.05
 acoustics.DETOUR_MAX_RADIUS = 0.5
 acoustics.DETOUR_MIN_REACH = 16
 acoustics.DETOUR_NONE = 1000
+acoustics.DYNAMIC_OCCLUDER_SIZE = 1.5
 acoustics.DETOUR_MEMORY = 0.7
 acoustics.DETOUR_FOLLOW = 0.3
 acoustics.DETOUR_SAMPLES = 6
@@ -100,6 +101,18 @@ function acoustics.SnowCover(depth, speed, out)
 	end
 
 	return out
+end
+
+-- what blocks sound: the world and anything static or kinematic, and dynamic bodies at least DYNAMIC_OCCLUDER_SIZE across; small props and characters do not
+function acoustics.IsOccluder(body)
+	if body.CollisionMask == 0 then return false end
+
+	if body:IsStatic() or body:IsKinematic() then return true end
+
+	if body:GetShapeType() == "capsule" then return false end
+
+	local half = body:GetHalfExtents()
+	return math.max(half.x, half.y, half.z) * 2 >= acoustics.DYNAMIC_OCCLUDER_SIZE
 end
 
 function acoustics.ReadMaterial(material, out)
@@ -2505,11 +2518,33 @@ function META:UpdateBuses()
 	end
 end
 
+local function apply_probe(env, visibility, transmission, detour)
+	for band = 1, 3 do
+		env.visibility[band] = visibility[band]
+		env.visibility_samples[band] = 1
+		env.transmission[band] = transmission[band]
+	end
+
+	env.solid = transmission.solid
+	env.direct = transmission.leaves == 0 and 1 or 0
+	env.detour = detour
+	env.transmission_samples = 1
+end
+
 function META:Update(time)
 	self.frame = self.frame + 1
 
 	for _, done in ipairs(self.tracer:Collect()) do
 		self:Absorb(done.job, done.result)
+	end
+
+	for _, probe in ipairs(self.tracer:CollectProbes()) do
+		local sound = probe.sound
+
+		if sound.slot and self.audio.active_sounds[sound.slot] == sound then
+			apply_probe(self:GetEnvironment(sound), probe.visibility, probe.transmission, probe.detour)
+			self:UpdateSoundEnvironment(sound, time)
+		end
 	end
 
 	if self.tracer:IsReady() then
@@ -2617,20 +2652,9 @@ function META:Probe(sound)
 	end
 
 	self:AcceptReflections(env, source, time)
-	local visibility, transmission, detour = self.tracer:Probe(self.audio.listener_position, source, self.audio.speed_of_sound)
+	local visibility, transmission, detour = self.tracer:Probe(self.audio.listener_position, source, self.audio.speed_of_sound, sound)
 
-	if visibility then
-		for band = 1, 3 do
-			env.visibility[band] = visibility[band]
-			env.visibility_samples[band] = 1
-			env.transmission[band] = transmission[band]
-		end
-
-		env.solid = transmission.solid
-		env.direct = transmission.leaves == 0 and 1 or 0
-		env.detour = detour
-		env.transmission_samples = 1
-	end
+	if visibility then apply_probe(env, visibility, transmission, detour) end
 
 	self:UpdateSoundEnvironment(sound, time)
 end

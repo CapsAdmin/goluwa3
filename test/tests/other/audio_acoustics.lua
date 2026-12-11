@@ -1219,6 +1219,52 @@ T.TestPhysics("audio a probe with a candidate list measures what a probe tracing
 	end
 end)
 
+T.TestPhysics("audio a probe deferred to the physics thread measures what the same probe traced here does", function()
+	local Entity = import("goluwa/entities/entity.lua")
+	local BoxShape = import("goluwa/physics/shapes/box.lua")
+	local physics = import("goluwa/physics.lua")
+	local walls = {}
+
+	for _, offset in ipairs{{0, -4}, {2, -7}, {-1.5, -9}} do
+		walls[#walls + 1] = Entity.New{
+			transform = {Position = Vec3(offset[1], 2, offset[2])},
+			rigid_body = {Shape = BoxShape.New(Vec3(1.5, 4, 0.3)), MotionType = "static"},
+		}
+	end
+
+	local here = acoustics_cpu.New()
+	local deferred = acoustics_cpu.New(nil, true)
+	local speed = audio.speed_of_sound
+	local listener = Vec3(0, 1.7, 0)
+
+	for _, source in ipairs{Vec3(0, 1.7, -12), Vec3(1, 1.2, -6), Vec3(-3, 1.7, -5), Vec3(2, 1.7, 8)} do
+		local sound = {}
+		T(deferred:Probe(listener, source, speed, sound))["=="](nil)
+		T(#deferred:CollectProbes())["=="](0)
+		physics.Step(1 / 60)
+		local finished = deferred:CollectProbes()
+		T(#finished)["=="](1)
+		local probe = finished[1]
+		T(probe.sound == sound)["=="](true)
+		local fresnel = acoustics.FresnelProbe(here, listener, source, speed, 4)
+		local transmission = acoustics.ProbeTransmission(here, listener, source, speed)
+		local detour = acoustics.DetourProbe(here, listener, source, 24)
+
+		for band = 1, 3 do
+			T(probe.visibility[band])["=="](fresnel[band])
+			T(probe.transmission[band])["=="](transmission[band])
+		end
+
+		T(probe.transmission.leaves)["=="](transmission.leaves)
+		T(probe.transmission.solid)["=="](transmission.solid)
+		T(probe.detour)["=="](detour)
+	end
+
+	for _, wall in ipairs(walls) do
+		wall:Remove()
+	end
+end)
+
 T.Test("audio sounds ramp in and out instead of clicking on a non zero sample", function()
 	with_offline_mixer(function(ctx)
 		local frames = 4410
