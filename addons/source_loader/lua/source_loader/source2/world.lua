@@ -29,7 +29,7 @@ local BLACKLISTED_MODELS = {
 }
 local BLACKLISTED_MODEL_PREFIX = "models/props/max/handposes/"
 local STATIC_COLLISION_GROUP = 4
-local VOLUMETRIC_FOG_EXTINCTION_PER_UNIT = 0.0022
+local VOLUMETRIC_FOG_EXTINCTION_PER_UNIT = 0.0005
 local VOLUMETRIC_FOG_EDGE_SOFTNESS_PER_EXTENT = 0.6
 
 -- the entity color is sRGB, the shaders multiply it into linear albedo
@@ -324,7 +324,12 @@ function world.Translate(name, sky_path)
 						math.cos(pitch) * math.cos(yaw)
 					)
 					atmosphere.SunRotation = weather.GetSunRotationFromDirection(direction:GetNormalized())
-					sun_fog_scattering = tonumber(entity.fog_lighting) == 0 and 0 or (entity.fogcontributionstrength or 1)
+					sun_fog_scattering = tonumber(entity.fog_lighting) == 0 and
+						0 or
+						(
+							entity.fogcontributionstrength or
+							1
+						)
 				elseif class == "env_volumetric_fog_controller" then
 					if not entity.startdisabled then fog_strength = entity.fogstrength end
 				elseif class == "env_volumetric_fog_volume" then
@@ -649,11 +654,7 @@ function world.Load(name, info)
 			end
 
 			import("goluwa/render3d/model/loader.lua").Preload(model_paths)
-			scene.Deserialize(
-				scene_data,
-				Entity.World,
-				{yield_every = 128, skip_unavailable = not RENDER_3D}
-			)
+			scene.Deserialize(scene_data, Entity.World, {yield_every = 128, skip_unavailable = not RENDER_3D})
 		end)
 		scene.EndSpawning()
 
