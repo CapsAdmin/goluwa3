@@ -28,6 +28,16 @@ local function get_hit_distance_texture()
 	return candidates:GetFramebuffer(1):GetAttachment("restir_candidate_distance")
 end
 
+local function get_specular_motion_texture()
+	if not render3d.IsPassEnabled("radiance") then return nil end
+
+	local candidates = render3d.pipelines.radiance_candidates
+
+	if not candidates.framebuffers then return nil end
+
+	return candidates:GetFramebuffer(1):GetAttachment("restir_candidate_specular_motion")
+end
+
 local function guide_attachment(index)
 	return render3d.pipelines.dlss_guides:GetFramebuffer():GetAttachment(index)
 end
@@ -81,10 +91,13 @@ return RenderPass.RegisterPass{
 						post_source.pre_exposure_block,
 						{"brdf_lut_tex", "int"},
 						{"hit_distance_tex", "int"},
+						{"specular_motion_tex", "int"},
 					},
 					Write = function(self, block)
 						local hit_distance = get_hit_distance_texture()
 						block.hit_distance_tex = hit_distance and self:GetTextureIndex(hit_distance) or -1
+						local specular_motion = get_specular_motion_texture()
+						block.specular_motion_tex = specular_motion and self:GetTextureIndex(specular_motion) or -1
 						block.brdf_lut_tex = self:GetTextureIndex(assert(assets.GetTexture("textures/render/brdf_lut.lua")))
 						return post_source.WritePreExposureBlock(self, block)
 					end,
@@ -132,6 +145,12 @@ return RenderPass.RegisterPass{
 				float3 view_position_3d = view_position.xyz / view_position.w;
 				float view_distance = length(view_position_3d);
 				float3 image_position = (mul(float4(view_position_3d / view_distance * (view_distance + hit_distance), 1.0), guide_data.inv_view)).xyz;
+
+				if (guide_data.specular_motion_tex != -1) {
+					float3 hit_motion = fetch_texel(TEXTURE(guide_data.specular_motion_tex), int2(uv * float2(texture_size(TEXTURE(guide_data.specular_motion_tex), 0))), 0).xyz;
+					image_position -= hit_motion - 2.0 * dot(hit_motion, N) * N;
+				}
+
 				float4 previous_clip = mul((mul(float4(image_position, 1.0), guide_data.prev_view)), guide_data.prev_projection);
 				set_specular_motion(uv - (previous_clip.xy / previous_clip.w * 0.5 + 0.5));
 			}

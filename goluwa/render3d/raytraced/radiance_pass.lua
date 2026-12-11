@@ -66,6 +66,8 @@ local function write_restir(self, block, trace)
 		)
 	)
 	block.frame = frame % 65536
+	block.specular_hit_motion = render3d.IsDenoisingBypassed() and 1 or 0
+	block.raster_address = scene_instances.GetRasterTable():GetAddress()
 	local trace_pipeline = render3d.pipelines.radiance_temporal
 	local accumulate_pipeline = render3d.pipelines.radiance_accumulate
 
@@ -326,6 +328,8 @@ local function restir_uniform(trace, filter_iteration)
 		{"specular_emitters_a_tex", "int"},
 		{"specular_emitters_b_tex", "int"},
 		{"specular_emitters_c_tex", "int"},
+		{"specular_hit_motion", "int"},
+		{"raster_address", "uint64_t"},
 	}
 
 	if trace then
@@ -1859,6 +1863,7 @@ local function pass_candidates()
 				{"restir_candidate_specular", "rgba", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{"r32g32_sfloat", {"restir_candidate_distance", "rg"}},
+			{"r16g16b16a16_sfloat", {"restir_candidate_specular_motion", "rgb"}},
 		},
 		FramebufferCount = 1,
 		Scale = radiance.GetScale,
@@ -1869,6 +1874,7 @@ local function pass_candidates()
 				output("out_c", "rgba16f", "restir_candidate_normal"),
 				output("out_d", "rgba16f", "restir_candidate_specular"),
 				output("out_e", "rg32f", "restir_candidate_distance", "writeonly"),
+				output("out_f", "rgba16f", "restir_candidate_specular_motion", "writeonly"),
 			},
 			trace_record_images("readonly")
 		),
@@ -1883,6 +1889,9 @@ local function pass_candidates()
 		CustomDeclarations = [[
 		]] .. TRACE_RECORD_GLSL .. WORK_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. WORK_POS_GLSL .. [[
+			struct RadianceRaster { float bounds[7]; uint flags; float prev[12]; float local_size[3]; float thickness; };
+			struct RadianceRasterRows_t { RadianceRaster r[]; }; typealias RadianceRasterRows = Ptr<RadianceRasterRows_t>;
+
 			void main() {
 				int2 size = image_size(out_a);
 				int2 pos;
@@ -1901,6 +1910,7 @@ local function pass_candidates()
 					out_c[pos] = float4(0.0);
 					out_d[pos] = float4(0.0);
 					out_e[pos] = float4(0.0);
+					out_f[pos] = float4(0.0);
 					return;
 				}
 
@@ -2028,6 +2038,24 @@ local function pass_candidates()
 				float4 specular_result = radiance_specular_finish(specular, specular_L, specular_t);
 				out_d[pos] = float4(radiance_store(specular_result.rgb), specular_result.a);
 				out_e[pos] = float4(specular_t, diffuse_t, 0.0, 0.0);
+				float3 specular_motion = float3(0.0);
+
+				if (restir_data.specular_hit_motion != 0 && specular_found) {
+					scene_tlas_instance current = scene_tlas_instances[specular_d.w >> 8u];
+					RadianceRasterRows raster = RadianceRasterRows(restir_data.raster_address);
+					float prev[12] = raster.r[specular_d.w >> 8u].prev;
+					float3x3 rotation = float3x3(current.m[0], current.m[1], current.m[2], current.m[4], current.m[5], current.m[6], current.m[8], current.m[9], current.m[10]);
+					float3 hit_point = specular.origin + asfloat(specular_ray[pos].xyz) * specular_t;
+					float3 local_point = mul(matrix_inverse(rotation), hit_point - float3(current.m[3], current.m[7], current.m[11]));
+					float3 prev_point = float3(
+						dot(float3(prev[0], prev[1], prev[2]), local_point) + prev[3],
+						dot(float3(prev[4], prev[5], prev[6]), local_point) + prev[7],
+						dot(float3(prev[8], prev[9], prev[10]), local_point) + prev[11]
+					);
+					specular_motion = hit_point - prev_point;
+				}
+
+				out_f[pos] = float4(specular_motion, 0.0);
 			}
 		]],
 	}

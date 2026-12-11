@@ -44,4 +44,4 @@ Inspecting: `lighting_debug_indirect` shows the indirect light times albedo (sti
 
 - No exposure texture is passed.
 - No alpha or particle masks. The fog colour pair (`DLSSD.ColorBeforeFog`/`AfterFog`, before `volumetric_fog` and the `dlss_layers` copy) smeared dense fog into dark bands and is not passed.
-- The specular motion assumes a static reflected scene.
+- The reflected scene's motion covers moving instances (the hit point through the instance's current and previous matrix, mirrored about the surface normal), not skinned or deforming meshes.
