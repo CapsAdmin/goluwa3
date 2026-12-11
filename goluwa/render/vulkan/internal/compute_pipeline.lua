@@ -35,16 +35,18 @@ local function start(self)
 		self.ptr,
 		"compute",
 		self.name,
-		{self.shader_module}
+		{self.shader_module},
+		self.persist
 	)
 	self.keep = {info, computePipelineCreateInfo, info_box}
 end
 
-function ComputePipeline.New(device, shaderModule, pipelineLayout, name)
+function ComputePipeline.New(device, shaderModule, pipelineLayout, name, persist)
 	local self = ComputePipeline:CreateObject{
 		device = device,
 		ptr = VkPipelineBox(),
 		name = name,
+		persist = persist,
 		shader_module = shaderModule,
 		pipeline_layout = pipelineLayout,
 		started = false,

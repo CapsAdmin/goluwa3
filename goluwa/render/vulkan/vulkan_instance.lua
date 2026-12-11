@@ -26,7 +26,7 @@ end
 
 local VulkanInstance = objects.CreateTemplate("render_vulkan_instance")
 
-function VulkanInstance.New(surface_handle, display_handle, pipeline_cache_data)
+function VulkanInstance.New(surface_handle, display_handle, pipeline_cache_directory)
 	local self = VulkanInstance:CreateObject({})
 	local is_headless = not surface_handle and not display_handle
 	local extensions = {}
@@ -177,7 +177,7 @@ function VulkanInstance.New(surface_handle, display_handle, pipeline_cache_data)
 		self.graphics_queue_family,
 		self.compute_queue_family
 	)
-	self.device.pipeline_cache = PipelineCache.New(self.device, pipeline_cache_data)
+	self.device.pipeline_cache = PipelineCache.New(self.device, pipeline_cache_directory)
 	self.command_pool = CommandPool.New(self.device, self.graphics_queue_family)
 	self.queue = self.device:GetQueue(self.graphics_queue_family)
 
@@ -251,22 +251,6 @@ end
 
 function VulkanInstance:CreateOcclusionQuery()
 	return OcclusionQuery.New{device = self.device, instance = self.instance}
-end
-
-function VulkanInstance:GetPipelineCacheData()
-	return self.device.pipeline_cache:GetData()
-end
-
-function VulkanInstance:GetPipelineCacheDataSize()
-	return self.device.pipeline_cache:GetDataSize()
-end
-
-function VulkanInstance:HasPipelineJobsInFlight()
-	return self.device.pipeline_cache:HasJobsInFlight()
-end
-
-function VulkanInstance:GetPipelineCacheGeneration()
-	return self.device.pipeline_cache.generation
 end
 
 function VulkanInstance:OnRemove()

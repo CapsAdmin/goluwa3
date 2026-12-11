@@ -5,63 +5,19 @@ local system = import("goluwa/system.lua")
 local startup = import("goluwa/startup.lua")
 local thread_pool = import("goluwa/thread_pool.lua")
 local event = import("goluwa/event.lua")
+local crypto = import("goluwa/crypto.lua")
+local fs = import("goluwa/filesystem/fs.lua")
 local PipelineCache = objects.CreateTemplate("vulkan_pipeline_cache")
-local VkPipelineCacheBox = ffi.typeof("$[1]", vulkan.vk.VkPipelineCache)
-local SizeBox = ffi.typeof("size_t[1]")
-local ByteArray = ffi.typeof("uint8_t[?]")
-local HeaderPtr = ffi.typeof("const $*", vulkan.vk.VkPipelineCacheHeaderVersionOne)
-local SLOW_PIPELINE_SECONDS = 0.05
 local COMPILING_NOTICE_SECONDS = 5
-
-function PipelineCache.GetTime()
-	return system.GetTime()
-end
-
-function PipelineCache.LogIfSlow(kind, name, start)
-	local seconds = system.GetTime() - start
-
-	if seconds >= SLOW_PIPELINE_SECONDS then
-		logf(
-			"[pipeline] the driver compiled %s pipeline %s in %.0f ms (not in the pipeline cache)\n",
-			kind,
-			tostring(name),
-			seconds * 1000
-		)
-	end
-end
+-- drivers match cached pipelines without fully hashing descriptor set layouts, so bump this when layout semantics change
+local LAYOUT_VERSION = 3
+local CREATE_JOB = [[return import("goluwa/render/vulkan/internal/pipeline_cache_job.lua")(...)]]
 
 local function address(pointer)
-	return tostring(ffi.cast("uint64_t", ffi.cast("uintptr_t", pointer)))
+	return tonumber(ffi.cast("uintptr_t", ffi.cast("void *", pointer)))
 end
 
--- vkCreateGraphicsPipelines and vkCreateComputePipelines block for as long as the driver compiles, so they run on a worker thread and the
--- pipeline is waited for when it is bound
-local CREATE_JOB = [[
-	local ffi = require("ffi")
-	local input = ...
-	local create = ffi.cast("int (*)(void *, void *, uint32_t, const void *, const void *, void *)", input.create)
-
-	if input.ray_tracing then
-		local create_ray_tracing = ffi.cast("int (*)(void *, void *, void *, uint32_t, const void *, const void *, void *)", input.create)
-		create = function(device, cache, count, info, allocator, out)
-			return create_ray_tracing(device, nil, cache, count, info, allocator, out)
-		end
-	end
-
-	local function handle(text)
-		return ffi.cast("void *", loadstring("return " .. text)())
-	end
-
-	local get_time = import("goluwa/bindings/time.lua")
-	local start = get_time()
-	local result = create(handle(input.device), handle(input.cache), 1, handle(input.info), nil, handle(input.out))
-
-	if result ~= 0 then error("failed to create pipeline: VkResult " .. result) end
-
-	return (get_time() - start) * 1000
-]]
-
-function PipelineCache:RunCreate(create, info, out, kind, name, shader_modules)
+function PipelineCache:RunCreate(create, info, out, kind, name, shader_modules, persist)
 	if self.device.capture_pipeline_statistics then
 		info[0].flags = bit.bor(
 			info[0].flags,
@@ -69,19 +25,6 @@ function PipelineCache:RunCreate(create, info, out, kind, name, shader_modules)
 		)
 	end
 
-	local job = thread_pool.Run(
-		CREATE_JOB,
-		{
-			create = tonumber(ffi.cast("uintptr_t", ffi.cast("void *", create))),
-			device = address(self.device.ptr[0]),
-			cache = address(self.ptr[0]),
-			info = address(info),
-			out = address(out),
-			ray_tracing = kind == "ray_tracing",
-		},
-		math.huge,
-		true
-	)
 	local shaders = {}
 
 	for _, module in pairs(shader_modules) do
@@ -89,6 +32,31 @@ function PipelineCache:RunCreate(create, info, out, kind, name, shader_modules)
 	end
 
 	table.sort(shaders)
+	local path, temp_path
+
+	if persist ~= false then
+		path = self.directory .. kind .. "_" .. crypto.CRC32(table.concat(shaders, "\0")) .. ".bin"
+		self.temp_serial = self.temp_serial + 1
+		temp_path = path .. "." .. self.process_tag .. "_" .. self.temp_serial .. ".tmp"
+	end
+
+	local job = thread_pool.Run(
+		CREATE_JOB,
+		{
+			create = address(create),
+			create_cache = address(vulkan.lib.vkCreatePipelineCache),
+			get_cache_data = address(vulkan.lib.vkGetPipelineCacheData),
+			destroy_cache = address(vulkan.lib.vkDestroyPipelineCache),
+			device = address(self.device.ptr[0]),
+			info = address(info),
+			out = address(out),
+			ray_tracing = kind == "ray_tracing",
+			path = path,
+			temp_path = temp_path,
+		},
+		math.huge,
+		true
+	)
 	job.pipeline_kind = kind
 	job.pipeline_name = name
 	job.pipeline_shaders = shaders
@@ -124,42 +92,20 @@ function PipelineCache:WaitForJob(job, kind, name)
 	end
 end
 
-local function is_compatible(device, data)
-	if #data < ffi.sizeof(vulkan.vk.VkPipelineCacheHeaderVersionOne) then
-		return false
-	end
-
-	local header = ffi.cast(HeaderPtr, data)
+function PipelineCache.New(device, directory)
 	local properties = device.physical_device:GetProperties()
-	return header.headerVersion == vulkan.vk.VkPipelineCacheHeaderVersion.VK_PIPELINE_CACHE_HEADER_VERSION_ONE and
-		header.vendorID == properties.vendorID and
-		header.deviceID == properties.deviceID and
-		ffi.string(header.pipelineCacheUUID, 16) == ffi.string(properties.pipelineCacheUUID, 16)
-end
-
-function PipelineCache.New(device, initial_data)
-	if initial_data and not is_compatible(device, initial_data) then
-		logn("[vulkan] ignoring pipeline cache from another device or driver")
-		initial_data = nil
-	end
-
-	local ptr = VkPipelineCacheBox()
-	vulkan.assert(
-		vulkan.lib.vkCreatePipelineCache(
-			device.ptr[0],
-			vulkan.vk.s.PipelineCacheCreateInfo{
-				initialDataSize = initial_data and #initial_data or 0,
-				pInitialData = initial_data and ffi.cast("const void*", initial_data) or nil,
-			},
-			nil,
-			ptr
-		),
-		"failed to create pipeline cache"
-	)
+	local uuid = ffi.string(properties.pipelineCacheUUID, 16):gsub(".", function(c)
+		return ("%02x"):format(c:byte())
+	end)
+	directory = (
+		"%s%d_%x_%x_%s/"
+	):format(directory, LAYOUT_VERSION, properties.vendorID, properties.deviceID, uuid)
+	assert(fs.create_directory_recursive(directory))
 	return PipelineCache:CreateObject{
 		device = device,
-		ptr = ptr,
-		generation = 0,
+		directory = directory,
+		process_tag = tostring(system.GetTimeNS()):strip_suffix("ULL"),
+		temp_serial = 0,
 		jobs = {},
 		held_releases = {},
 	}
@@ -168,7 +114,6 @@ end
 do
 	local function on_job_done(job)
 		local cache = job.pipeline_cache
-		cache.generation = cache.generation + 1
 
 		if not cache:HasJobsInFlight() and cache.held_releases[1] then
 			local held = cache.held_releases
@@ -199,41 +144,9 @@ function PipelineCache:HasJobsInFlight()
 	return #jobs > 0
 end
 
-function PipelineCache:GetDataSize()
-	local size = SizeBox()
-	vulkan.assert(
-		vulkan.lib.vkGetPipelineCacheData(self.device.ptr[0], self.ptr[0], size, nil),
-		"failed to get pipeline cache size"
-	)
-	return tonumber(size[0])
-end
-
-function PipelineCache:GetData()
-	local size = SizeBox()
-
-	while true do
-		vulkan.assert(
-			vulkan.lib.vkGetPipelineCacheData(self.device.ptr[0], self.ptr[0], size, nil),
-			"failed to get pipeline cache size"
-		)
-		local data = ByteArray(size[0])
-		local result = vulkan.lib.vkGetPipelineCacheData(self.device.ptr[0], self.ptr[0], size, data)
-
-		-- pipelines compiling on other threads can grow the cache between the size query and the read
-		if bit.tobit(result) ~= vulkan.vk.VkResult.VK_INCOMPLETE then
-			vulkan.assert(result, "failed to get pipeline cache data")
-			return ffi.string(data, size[0])
-		end
-	end
-end
-
 function PipelineCache:OnRemove()
 	for _, job in ipairs(self.jobs) do
 		pcall(job.Block, job)
-	end
-
-	if self.device:IsValid() then
-		vulkan.lib.vkDestroyPipelineCache(self.device.ptr[0], self.ptr[0], nil)
 	end
 end
 

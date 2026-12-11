@@ -85,7 +85,6 @@ local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local objects = import("goluwa/objects/objects.lua")
 local vfs = import("goluwa/vfs.lua")
-local fs = import("goluwa/filesystem/fs.lua")
 local pipeline_manifest = import("goluwa/render/pipeline_manifest.lua")
 local Image = import("goluwa/render/vulkan/internal/image.lua")
 local Sampler = import("goluwa/render/vulkan/internal/sampler.lua")
@@ -206,8 +205,7 @@ function render.Shutdown()
 	render.GetDevice():WaitIdle()
 	event.Call("RenderShutdown")
 	event.RemoveListener("WindowFramebufferResized", "window_resized")
-	event.RemoveListener("Update", "save_pipeline_cache")
-	event.RemoveListener("PipelineCompiled", "save_pipeline_cache")
+	event.RemoveListener("Update", "save_pipeline_manifest")
 	pipeline_manifest.Save()
 	event.RemoveListener("Render", "window_update")
 
@@ -249,49 +247,19 @@ function render.Shutdown()
 	render.shutting_down = false
 end
 
--- drivers match cached pipelines without fully hashing descriptor set layouts, so bump this when layout semantics change
-local PIPELINE_CACHE_HEADER = "goluwa pipeline cache 2\n"
-local MAX_PIPELINE_CACHE_BYTES = 768 * 1024 * 1024
+local MANIFEST_SAVE_SECONDS = 5
 
-local function start_saving_pipeline_cache(path, saved_size)
-	local saved_generation = vulkan_instance:GetPipelineCacheGeneration()
-	local saved_time = -math.huge
+local function start_saving_pipeline_manifest()
+	local saved_time = system.GetTime()
 
-	local function save()
-		local generation = vulkan_instance:GetPipelineCacheGeneration()
-
-		if generation == saved_generation then return end
-
+	event.AddListener("Update", "save_pipeline_manifest", function()
 		local time = system.GetTime()
 
-		if time - saved_time < 2 and vulkan_instance:HasPipelineJobsInFlight() then
-			return
-		end
+		if time - saved_time < MANIFEST_SAVE_SECONDS then return end
 
-		saved_generation = generation
 		saved_time = time
 		pipeline_manifest.Save()
-		local size = vulkan_instance:GetPipelineCacheDataSize()
-
-		if size == saved_size then return end
-
-		saved_size = size
-
-		if jit.os == "Windows" then
-			assert(
-				fs.write_file(path, PIPELINE_CACHE_HEADER .. vulkan_instance:GetPipelineCacheData())
-			)
-		else
-			local temp_path = path .. "." .. tostring(system.GetTimeNS()):strip_suffix("ULL") .. ".tmp"
-			assert(
-				fs.write_file(temp_path, PIPELINE_CACHE_HEADER .. vulkan_instance:GetPipelineCacheData())
-			)
-			assert(os.rename(temp_path, path))
-		end
-	end
-
-	event.AddListener("Update", "save_pipeline_cache", save)
-	event.AddListener("PipelineCompiled", "save_pipeline_cache", save)
+	end)
 end
 
 function render.Initialize(config)
@@ -305,41 +273,12 @@ function render.Initialize(config)
 
 	startup.End("locate slang")
 	render.initializing = true
-	local pipeline_cache_path = vfs.GetStorageDirectory("cache") .. (
+	local pipeline_cache_name = vfs.GetStorageDirectory("cache") .. (
 			config.pipeline_cache_name or
 			"vulkan_pipeline_cache"
-		) .. ".bin"
-	pipeline_manifest.Load(
-		vfs.GetStorageDirectory("cache") .. (
-				config.pipeline_cache_name or
-				"vulkan_pipeline_cache"
-			) .. "_manifest.lua"
-	)
-	local pipeline_cache_attributes = fs.get_attributes(pipeline_cache_path)
-	local pipeline_cache_data
-
-	if
-		pipeline_cache_attributes and
-		pipeline_cache_attributes.size > MAX_PIPELINE_CACHE_BYTES
-	then
-		logf(
-			"[vulkan] the pipeline cache %s is %d MB, over the %d MB that can be read into memory, starting with an empty one\n",
-			pipeline_cache_path,
-			pipeline_cache_attributes.size / 1024 / 1024,
-			MAX_PIPELINE_CACHE_BYTES / 1024 / 1024
 		)
-	else
-		pipeline_cache_data = fs.read_file(pipeline_cache_path)
-	end
-
-	if
-		pipeline_cache_data and
-		pipeline_cache_data:sub(1, #PIPELINE_CACHE_HEADER) == PIPELINE_CACHE_HEADER
-	then
-		pipeline_cache_data = pipeline_cache_data:sub(#PIPELINE_CACHE_HEADER + 1)
-	else
-		pipeline_cache_data = nil
-	end
+	pipeline_manifest.Load(pipeline_cache_name .. "_manifest.lua")
+	local pipeline_cache_directory = pipeline_cache_name .. "/"
 
 	if not is_headless then
 		local wnd = assert(
@@ -348,7 +287,7 @@ function render.Initialize(config)
 		)
 		local surface_handle, display_handle = assert(wnd:GetSurfaceHandle())
 		startup.Begin("vulkan instance and device")
-		vulkan_instance = VulkanInstance.New(surface_handle, display_handle, pipeline_cache_data)
+		vulkan_instance = VulkanInstance.New(surface_handle, display_handle, pipeline_cache_directory)
 		startup.End("vulkan instance and device")
 		startup.Begin("window render target")
 		local size = wnd:GetSize()
@@ -366,7 +305,7 @@ function render.Initialize(config)
 		}
 		startup.End("window render target")
 	else
-		vulkan_instance = VulkanInstance.New(nil, nil, pipeline_cache_data)
+		vulkan_instance = VulkanInstance.New(nil, nil, pipeline_cache_directory)
 		local width = config.width or 512
 		local height = config.height or 512
 		render.target = vulkan_instance:CreateWindowRenderTarget{
@@ -381,7 +320,7 @@ function render.Initialize(config)
 	end
 
 	refresh_bindless_descriptor_capacities()
-	start_saving_pipeline_cache(pipeline_cache_path, pipeline_cache_data and #pipeline_cache_data)
+	start_saving_pipeline_manifest()
 	startup.Begin("RendererReady listeners")
 	event.Call("RendererReady")
 	startup.End("RendererReady listeners")
