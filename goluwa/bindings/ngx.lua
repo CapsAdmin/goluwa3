@@ -136,21 +136,28 @@ function ngx.NewResource()
 	return resource
 end
 
+function ngx.Load()
+	if ngx.lib then return true end
+
+	local lib, err = load_first(CORE_LIBRARY_PATHS, false)
+
+	if not lib then return nil, "the driver's NGX core is missing: " .. err end
+
+	local nvml, nvml_err = load_first(NVML_LIBRARY_PATHS, true)
+
+	if not nvml then
+		return nil, "NGX needs NVML and crashes without it: " .. nvml_err
+	end
+
+	keep_alive_libraries = {nvml}
+	ngx.lib = lib
+	return true
+end
+
 do
 	local keep_alive
 
 	function ngx.Initialize(config)
-		local lib, err = load_first(CORE_LIBRARY_PATHS, false)
-
-		if not lib then return nil, err end
-
-		local nvml, nvml_err = load_first(NVML_LIBRARY_PATHS, true)
-
-		if not nvml then
-			return nil, "NGX needs NVML and crashes without it: " .. nvml_err
-		end
-
-		keep_alive_libraries = {nvml}
 		local data_path = ngx.ToWideString(config.data_directory)
 		local feature_path = ngx.ToWideString(config.feature_directory)
 		local feature_paths = ffi.new("const int32_t*[1]", feature_path)
@@ -159,7 +166,7 @@ do
 		info.Length = 1
 		info.MinimumLoggingLevel = config.logging_level or 0
 		keep_alive = {data_path, feature_path, feature_paths, info}
-		local result = lib.NVSDK_NGX_VULKAN_Init_ProjectID_Ext(
+		local result = ngx.lib.NVSDK_NGX_VULKAN_Init_ProjectID_Ext(
 			config.project_id,
 			0,
 			config.engine_version,
@@ -178,7 +185,6 @@ do
 			string.format("NVSDK_NGX_VULKAN_Init_ProjectID_Ext failed: 0x%X", tonumber(result))
 		end
 
-		ngx.lib = lib
 		return true
 	end
 end

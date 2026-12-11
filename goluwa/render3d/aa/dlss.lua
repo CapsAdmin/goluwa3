@@ -3,16 +3,24 @@ local pvars = import("goluwa/cli/pvars.lua")
 local render = import("goluwa/render/render.lua")
 local vulkan = import("goluwa/render/vulkan/internal/vulkan.lua")
 local vfs = import("goluwa/vfs.lua")
+local fs = import("goluwa/filesystem/fs.lua")
+local bin_download = import("goluwa/bin_download.lua")
 local ngx = import("goluwa/bindings/ngx.lua")
 local event = import("goluwa/event.lua")
 ffi.cdef("int setenv(const char *name, const char *value, int overwrite);")
 local dlss = {}
+local state = {features = {}}
 pvars.StartGroup("Post", "DLSS", {store = false})
 dlss.library_directory = pvars.Setup2{
 	key = "r_dlss_library_directory",
-	default = "local_stuff/DLSS/lib/Linux_x86_64/rel",
+	default = "storage/bin/ngx",
+	help = "the directory with the DLSS feature libraries (libnvidia-ngx-dlss.so and libnvidia-ngx-dlssd.so from the DLSS SDK), relative to the working directory, read at startup",
+}
+dlss.download = pvars.Setup2{
+	key = "r_dlss_download",
+	default = true,
 	store = true,
-	help = "the directory with the DLSS feature libraries (libnvidia-ngx-dlss.so and libnvidia-ngx-dlssd.so from the DLSS SDK), relative to the working directory",
+	help = "download the DLSS feature libraries from NVIDIA's DLSS SDK repository on github into r_dlss_library_directory when they are missing, the first time DLSS is needed on an NVIDIA gpu",
 }
 dlss.logging = pvars.Setup2{
 	key = "r_dlss_logging",
@@ -28,9 +36,19 @@ pvars.EndGroup()
 local NVIDIA_VENDOR_ID = 0x10DE
 local REQUIRED_DEVICE_EXTENSIONS = {"VK_NVX_binary_import", "VK_NVX_image_view_handle", "VK_KHR_push_descriptor"}
 local PROJECT_ID = "7d3f4c1e-9b2a-4e58-a6c0-5b8d1f0e2a47"
+local SDK_RELEASE = "https://raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/lib/Linux_x86_64/rel/"
+local SDK_LIBRARIES = {
+	{
+		file = "libnvidia-ngx-dlss.so.310.9.16",
+		sha256 = "30982c937afed85c96b8d313323de9a650a2eec6de1bb0f714b21750f4ce98f6",
+	},
+	{
+		file = "libnvidia-ngx-dlssd.so.310.9.16",
+		sha256 = "a5d59de18841f15779039dda567a15dd723ba737915f489271fdb5f109fbfb96",
+	},
+}
 local ROUGHNESS_PACKED = 1
 local DENOISE_UNIFIED = 1
-local state = {ready = false, features = {}}
 local resources = {}
 
 local function get_resource(name)
@@ -57,12 +75,54 @@ local function fill_resource(name, texture, aspect, read_write)
 	return resource
 end
 
-function dlss.Initialize()
-	if state.ready then return end
+local function ensure_libraries(directory)
+	for _, asset in ipairs(SDK_LIBRARIES) do
+		if not fs.is_file(directory .. asset.file) then
+			if not dlss.download:Get() then
+				return nil,
+				asset.file .. " is not in " .. directory .. " and r_dlss_download is off, get it from " .. SDK_RELEASE .. asset.file
+			end
 
-	local directory = vfs.GetStorageDirectory("root") .. dlss.library_directory:Get()
+			fs.create_directory_recursive(directory)
+			logf("[dlss] downloading %s from NVIDIA's DLSS SDK\n", asset.file)
+			local path, err = bin_download.Download(SDK_RELEASE, asset, directory)
+
+			if not path then return nil, err end
+		end
+	end
+
+	return true
+end
+
+local function initialize()
+	local device = render.GetDevice()
+
+	if render.GetPhysicalDevice():GetProperties().vendorID ~= NVIDIA_VENDOR_ID then
+		return nil, "DLSS needs an NVIDIA gpu"
+	end
+
+	for _, extension in ipairs(REQUIRED_DEVICE_EXTENSIONS) do
+		if not table.has_value(device.enabled_extensions, extension) then
+			return nil,
+			"DLSS needs the device extension " .. extension .. ", which this gpu or driver does not enable"
+		end
+	end
+
+	if bin_download.platform ~= "linux-x64" then
+		return nil, "DLSS is only bound on linux-x64"
+	end
+
+	local ok, err = ngx.Load()
+
+	if not ok then return nil, err end
+
+	local directory = vfs.GetStorageDirectory("root") .. dlss.library_directory:Get() .. "/"
+	local ok, err = ensure_libraries(directory)
+
+	if not ok then return nil, err end
+
 	local log_directory = vfs.GetStorageDirectory("root") .. "storage/logs/ngx"
-	os.execute("mkdir -p " .. log_directory)
+	fs.create_directory_recursive(log_directory)
 
 	if dlss.logging:Get() then
 		ffi.C.setenv("__NGX_LOG_LEVEL", "2", 1)
@@ -70,16 +130,6 @@ function dlss.Initialize()
 		ffi.C.setenv("__NGX_LOG_PATH_OVERRIDE", log_directory, 1)
 	end
 
-	local device = render.GetDevice()
-
-	for _, extension in ipairs(REQUIRED_DEVICE_EXTENSIONS) do
-		assert(
-			table.has_value(device.enabled_extensions, extension),
-			"DLSS needs the device extension " .. extension .. ", which this gpu or driver does not enable"
-		)
-	end
-
-	assert(render.GetPhysicalDevice():GetProperties().vendorID == NVIDIA_VENDOR_ID, "DLSS needs an NVIDIA gpu")
 	local ok, err = ngx.Initialize{
 		project_id = PROJECT_ID,
 		engine_version = "1.0",
@@ -93,19 +143,35 @@ function dlss.Initialize()
 		logging_level = dlss.logging:Get() and 2 or 0,
 	}
 
-	if not ok then error("DLSS: " .. tostring(err), 2) end
+	if not ok then return nil, err end
 
-	state.ready = true
 	state.device = device
 	state.available = {
 		[ngx.Feature.SuperSampling] = ngx.IsFeatureAvailable(ngx.Feature.SuperSampling),
 		[ngx.Feature.RayReconstruction] = ngx.IsFeatureAvailable(ngx.Feature.RayReconstruction),
 	}
+	return true
+end
+
+function dlss.Initialize()
+	if state.initialized then return state.ready, state.error end
+
+	state.initialized = true
+	state.ready, state.error = initialize()
+
+	if not state.ready then
+		logf("[dlss] unavailable: %s\n", state.error)
+	elseif not state.available[ngx.Feature.RayReconstruction] then
+		logf(
+			"[dlss] NGX does not offer ray reconstruction, set r_dlss_logging 1 and look in storage/logs/ngx\n"
+		)
+	end
+
+	return state.ready, state.error
 end
 
 function dlss.IsAvailable(feature)
-	dlss.Initialize()
-	return state.available[feature]
+	return dlss.Initialize() and state.available[feature] or false
 end
 
 local function create_feature(cmd, feature, inputs)
@@ -163,10 +229,19 @@ event.AddListener("RenderShutdown", "dlss", function()
 
 	ngx.Shutdown(state.device.ptr[0])
 	state.ready = false
+	state.initialized = false
 end)
 
 function dlss.Evaluate(cmd, feature, inputs)
-	dlss.Initialize()
+	if not dlss.IsAvailable(feature) then
+		error(
+			"DLSS feature " .. feature .. " is not available: " .. (
+					state.error or
+					"NGX does not offer it, set r_dlss_logging 1 and look in storage/logs/ngx"
+				)
+		)
+	end
+
 	local existing = state.features[feature]
 
 	if

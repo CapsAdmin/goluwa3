@@ -4,7 +4,8 @@ NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi 
 
 ## Setup
 
-- The driver ships the NGX core (`libnvidia-ngx.so.1`). The feature libraries (`libnvidia-ngx-dlss.so.*`, `libnvidia-ngx-dlssd.so.*`) come from the DLSS SDK (github.com/NVIDIA/DLSS, `lib/Linux_x86_64/rel`) and are not redistributable. `r_dlss_library_directory` (relative to the repository root) says where they are. Streamline is not needed.
+- The driver ships the NGX core (`libnvidia-ngx.so.1`). The feature libraries (`libnvidia-ngx-dlss.so.*`, `libnvidia-ngx-dlssd.so.*`) come from the DLSS SDK (github.com/NVIDIA/DLSS, `lib/Linux_x86_64/rel`). Its license allows shipping them inside an app but not under an open source license, so they are not in the repository: `dlss.lua` pins a release tag and sha256 per file and downloads them into `r_dlss_library_directory` (default `storage/bin/ngx`, not stored, so a stale value cannot stick) on first use, unless `r_dlss_download` is off. To update, bump the tag and hashes. Streamline is not needed.
+- The driver's own `libnvidia-ngx-builtin-dlssd.so` fails NGX's signature check on NixOS (the store copy is patched), so the SDK copy is needed there.
 - The device needs `VK_NVX_binary_import`, `VK_NVX_image_view_handle`, `VK_KHR_push_descriptor` and `VK_KHR_buffer_device_address`; `vulkan_instance.lua` requests them when available. Without them NGX loads but reports `FeatureInitResult` `PlatformError`.
 - `r_dlss_logging` writes NGX's logs to `storage/logs/ngx`, the first place to look when a feature does not initialize.
 
@@ -15,6 +16,7 @@ NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi 
 - Of the discovery functions the driver core implements only `GetFeatureRequirements` and the deprecated `RequiredExtensions`; availability is read from the capability parameters (`SuperSampling.Available`, `SuperSamplingDenoising.Available`).
 - `NVSDK_NGX_Parameter` is a vtable; setters and getters are slot calls (see the binding).
 - The driver core's `NVSDK_NGX_VULKAN_Shutdown1` takes a second out pointer the SDK header does not show; without it, it segfaults. Features are released and NGX shut down on `RenderShutdown`, before the device is destroyed (destroying the device with NGX alive also crashes).
+- DLSS 5 ("neural rendering", NGX feature 18, `dlssnr`) has no public SDK and no Linux library; the Linux NGX core looks for `libnvidia-ngx-dlssnr.so` but nothing ships it.
 
 ## The passes
 
