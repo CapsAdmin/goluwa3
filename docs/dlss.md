@@ -1,6 +1,6 @@
 # DLSS
 
-NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi (`goluwa/bindings/ngx.lua`), driven by `goluwa/render3d/aa/dlss.lua` and the passes in `goluwa/render3d/aa/dlss_pass.lua`. `r_aa` defaults to `auto`: `dlss_rr` when ray reconstruction is available, then `dlss`, otherwise `taa` (`render3d.GetAntiAliasingMode()`). Nothing loads in bundles without the `dlss` pass or on non NVIDIA gpus. Test: `test/tests/render3d/dlss.lua`.
+NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi (`goluwa/bindings/ngx.lua`), driven by `goluwa/render3d/aa/dlss.lua` and the passes in `goluwa/render3d/aa/dlss_pass.lua`. `r_aa` defaults to `taa`; `auto` picks `dlss_rr` when ray reconstruction is available, then `dlss`, otherwise `taa` (`render3d.GetAntiAliasingMode()`). Neither `r_aa` nor `r_upscale_height` is stored, so a session starts from the defaults. Nothing loads in bundles without the `dlss` pass or on non NVIDIA gpus. Test: `test/tests/render3d/dlss.lua`.
 
 ## Setup
 

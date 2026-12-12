@@ -577,7 +577,7 @@ end
 pvars.StartGroup("Post", "Anti-aliasing", {store = false})
 local anti_aliasing = pvars.Setup2{
 	key = "r_aa",
-	default = "auto",
+	default = "taa",
 	enums = {
 		"auto",
 		"taa",
@@ -595,7 +595,6 @@ local upscale_height = pvars.Setup2{
 	key = "r_upscale_height",
 	default = -1,
 	integer = true,
-	store = true,
 	help = "the height in pixels the 3d scene is rendered at before it is upscaled to the window, the width follows the window's aspect. taa upscales temporally (fsr3), dlss and dlss_rr with DLSS, the other anti-aliasing modes spatially (fsr1's easu). -1, or a height at or above the window's, renders at the window size, except under dlss_rr, which renders at the gi's height (radiance_height)",
 	callback = function(value)
 		assert(value == -1 or value > 0, "r_upscale_height must be -1 or more than 0")
