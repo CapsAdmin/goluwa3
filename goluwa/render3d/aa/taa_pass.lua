@@ -423,7 +423,7 @@ return RenderPass.RegisterPass{
 				int2 pixel = pass_pixel;
 				float2 uv = (float2(pixel) + 0.5) / float2(size);
 				float4 masks = fetch_texel(TEXTURE(shading_data.masks_tex), pixel, 0);
-				float reactive = clamp(masks.x, 0.0, 1.0);
+				float reactive = clamp(max(masks.x, masks.w), 0.0, 1.0);
 				float disocclusion = clamp(masks.y, 0.0, 1.0);
 				float shading_change = 0.0;
 
@@ -446,7 +446,7 @@ return RenderPass.RegisterPass{
 					if (value > 0.0) shading_change = max(shading_change, value);
 				}
 
-				shading_change = clamp(max(shading_change, masks.w), 0.0, 1.0);
+				shading_change = clamp(shading_change, 0.0, 1.0);
 				float4 inputs = fetch_texel(TEXTURE(shading_data.inputs_tex), pixel, 0);
 				float2 prev_uv = uv - inputs.xy + shading_data.jitter_delta;
 				float4 luma_history = float4(0.0);
@@ -728,7 +728,7 @@ return RenderPass.RegisterPass{
 					linear_history = sample_history(taa_data.linear_history_tex, reprojected_uv, output_size, history_scale, false);
 				}
 
-				float history_weight = min(accumulation, lerp(accumulation, 0.15, clamp(velocity_4k / 0.5, 0.0, 1.0)));
+				float history_weight = min(accumulation, lerp(accumulation, 0.15, max(clamp(velocity_4k / 0.5, 0.0, 1.0), reactive)));
 
 				float2 src_output_pos = (float2(pixel) + 0.5) * float2(input_size) / output_size;
 				int2 src_input_pos = int2(floor(src_output_pos));

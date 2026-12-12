@@ -104,3 +104,68 @@ T.Test3D("Graphics render3d taa follows a reactive surface whose emission flips 
 	test_scene.Reset()
 	T(dark < bright * 0.1)["=="](true)
 end)
+
+T.Test3D("Graphics render3d taa keeps the edges of a still reactive surface steady", function(draw)
+	local Material = import("goluwa/render3d/material/material.lua")
+	local Color = import("goluwa/structs/color.lua")
+	local Quat = import("goluwa/structs/quat.lua")
+	local passes = {}
+
+	for i, path in ipairs(PASSES) do
+		passes[i] = import(path)
+	end
+
+	render3d.Initialize{passes = passes}
+	test_scene.Reset{sun = {elevation = 30, azimuth = 0}}
+	local material = Material.FromConfig{
+		Color = Color(1, 1, 1, 1),
+		AlbedoAlphaIsEmissive = true,
+		EmissiveMultiplier = Color(1, 1, 1, 20),
+		Reactive = 1,
+	}
+
+	for i = 1, 8 do
+		test_scene.Box{
+			name = "reactive_bar" .. i,
+			pos = Vec3(-3.5 + i * 0.8, 3, -6),
+			rotation = Quat():SetAngles(Deg3(0, 0, 7)),
+			size = Vec3(0.12, 3, 0.1),
+			material = material,
+		}
+	end
+
+	local camera = render3d.GetCamera()
+	camera:SetFOV(math.rad(40))
+	camera:SetPosition(Vec3(0, 3, 0))
+	camera:SetAngles{x = 0, y = 0, z = 0}
+	local previous
+	local flicker, level = 0, 0
+
+	for i = 1, 40 do
+		draw()
+
+		if i > 30 then
+			local scene = render3d.GetSceneColor("effects_post"):Download()
+			local current = {}
+			local cx, cy = math.floor(scene.width / 2), math.floor(scene.height / 2)
+
+			for y = cy - 60, cy + 60, 4 do
+				for x = cx - 200, cx + 200 do
+					current[#current + 1] = luminance(scene, x, y)
+				end
+			end
+
+			if previous then
+				for j, v in ipairs(current) do
+					flicker = flicker + math.abs(v - previous[j])
+					level = level + v
+				end
+			end
+
+			previous = current
+		end
+	end
+
+	test_scene.Reset()
+	T(flicker / level < 0.004)["=="](true)
+end)
