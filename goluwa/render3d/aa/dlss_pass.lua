@@ -7,6 +7,7 @@ local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local ibl = import("goluwa/render3d/lighting/ibl.lua")
 local dlss = import("goluwa/render3d/aa/dlss.lua")
 local ngx = import("goluwa/bindings/ngx.lua")
+local rcas = import("goluwa/render3d/aa/rcas.lua")
 local inputs = {}
 
 local function is_enabled()
@@ -45,14 +46,12 @@ end
 return RenderPass.RegisterPass{
 	Name = "dlss",
 	Group = "anti aliasing",
+	ShouldDraw = is_enabled,
 	SceneColorFramebuffer = function()
-		if
-			not render3d.IsAntiAliasingEnabled("dlss") and
-			not render3d.IsAntiAliasingEnabled("dlss_rr")
-			or
-			dlss.show_input:Get()
-		then
-			return nil
+		if not is_enabled() or dlss.show_input:Get() then return nil end
+
+		if render3d.pipelines.dlss_sharpen.is_enabled() then
+			return render3d.pipelines.dlss_sharpen:GetFramebuffer()
 		end
 
 		return render3d.pipelines.dlss:GetFramebuffer()
@@ -248,6 +247,12 @@ return RenderPass.RegisterPass{
 					ray_reconstruction and ngx.Feature.RayReconstruction or ngx.Feature.SuperSampling,
 					inputs
 				)
+			end,
+		},
+		rcas.BuildPass{
+			name = "dlss_sharpen",
+			get_source_texture = function()
+				return render3d.pipelines.dlss:GetFramebuffer():GetAttachment("color")
 			end,
 		},
 	},

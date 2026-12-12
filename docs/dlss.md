@@ -25,6 +25,7 @@ NVIDIA DLSS super resolution and ray reconstruction through NGX, bound with ffi 
 - Guides beside the colour: `GBuffer.Emissive` (gbuffer emission, pre-exposed), the colour before and after transparency (`dlss_layers` copies the scene colour before particles, translucency and the forward overlay draw into it in place).
 - `r_aa dlss_rr` is ray reconstruction: it also takes diffuse albedo, specular albedo, normal with roughness, specular motion and the diffuse and specular hit distances (`dlss_guides`, at the render size, as `DLSSD.DiffuseHitDistance` / `DLSSD.SpecularHitDistance`; `RayTracingHitDistance` is a noise estimate, not a distance) and denoises the color itself.
 - Conventions: the jitter is taa's in pixels, the velocity (current minus previous in uv) is scaled by minus the render size. The gbuffer writes no velocity where nothing was drawn, so `dlss_motion` reprojects the sky as a direction through the camera (as taa does); with the sky at zero motion a camera turn smeared the sun's glow and left blocks along the horizon; the color is pre-exposed with `Pre.Exposure` 1 and auto exposure.
+- The output gets the same rcas sharpening as taa (`dlss_sharpen`, `r_sharpen`): DLSS no longer sharpens itself, and without it the output looked soft next to sharpened taa (about three quarters of taa's fine detail on a face at native, all but a few percent with it).
 - A feature is created with the command buffer of the frame that first needs it and recreated (after a device wait) when the render or output size changes.
 
 ## Raw samples for ray reconstruction
