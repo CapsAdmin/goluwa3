@@ -136,7 +136,7 @@ local function pass_filter(iteration)
 						float4 value = fetch_texel(TEXTURE(shadow_data.source_tex), q, 0);
 						float w = (x == 0 ? 0.5 : 0.25) * (y == 0 ? 0.5 : 0.25);
 
-						if (q != pos) {
+						if (any(q != pos)) {
 							float q_depth = gbuffer_depth(q);
 
 							if (q_depth <= 0.0) continue;
@@ -366,7 +366,7 @@ local passes = {
 				float2 spread = select((count > float2(0.0)), 1.5 * sqrt(max(mean_squared / max(count, float2(1.0)) - mean * mean, float2(0.0))) + 0.3, float2(1.0));
 				float2 clamped = clamp(history.rg, mean - spread, mean + spread);
 
-				if (clamped != history.rg) history_length = min(history_length, 3.0);
+				if (any(clamped != history.rg)) history_length = min(history_length, 3.0);
 
 				history.rg = clamped;
 				history_length = min(history_length + 1.0, shadow_data.max_history);
