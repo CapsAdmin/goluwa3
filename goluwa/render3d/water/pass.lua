@@ -682,6 +682,7 @@ local function write_ocean(self, block)
 	block.far_tex[1] = self:GetTextureIndex(fft_textures[1].derivatives)
 	block.wave_choppiness = waves.choppiness
 	block.far_variance = block.wave_origin[#WAVE_CASCADES - 1][3]
+	block.wave_step = math.sqrt(water.GRAVITY * waves.dominant_wavelength / (2 * math.pi)) * water.GetStepTime()
 	block.detail_info[0] = math.cos(waves.wind_angle)
 	block.detail_info[1] = math.sin(waves.wind_angle)
 	block.detail_info[2] = waves.detail_wavelength
@@ -801,6 +802,7 @@ list.insert(
 					{"far_tex", "int", 2},
 					{"wave_choppiness", "float"},
 					{"far_variance", "float"},
+					{"wave_step", "float"},
 					{"detail_info", "vec4"},
 					{"ripple_info", "vec4"},
 					{"sea_info", "vec4"},
@@ -2410,6 +2412,7 @@ if (w.volume >= 0) {
 				float alpha = 0.0;
 				float fold = 0.0;
 				float entry_t = 0.0;
+				float wave_pixels = 1e30;
 
 				if (volume >= 0 && (!ocean_first || volume_entry < ocean_entry || (volume_entry == 0.0 && !camera_under_ocean) || (volume_in_sea && volume_top && !camera_under_ocean))) {
 					w = get_volume_water(volume);
@@ -2497,7 +2500,9 @@ if (w.volume >= 0) {
 					} else {
 						surface_pos = camera_origin + ocean_local_pos;
 						float3 surface_up = planet_up(surface_pos);
-						get_ocean_surface(surface_pos.xz, get_pixel_footprint(ocean_t, dot(ray_dir, surface_up)), normal, alpha, fold);
+						float footprint = get_pixel_footprint(ocean_t, dot(ray_dir, surface_up));
+						get_ocean_surface(surface_pos.xz, footprint, normal, alpha, fold);
+						wave_pixels = water_data.wave_step / footprint;
 						normal = planet_to_world(normal, surface_up);
 						entry_t = ocean_t;
 						shade_mode = 2;
@@ -2588,12 +2593,12 @@ if (w.volume >= 0) {
 					if (below_surface) under_behind = finish_below(w, jitter, below_transmittance, below_inscatter);
 
 					set_scene_color(under_behind * view_transmittance + view_inscatter, 1.0);
-					set_water_distance(side_entry ? float4(volume_entry, 0.0, volume_entry, 0.0) : float4(distance, 0.0, 0.0, 0.0));
+					set_water_distance(side_entry ? float4(volume_entry, 0.0, volume_entry, 1e30) : float4(distance, 0.0, 0.0, 1e30));
 					return;
 				}
 
 				set_scene_color(finish_above(w, surface_pos, normal, alpha, fold, view_transmittance, view_inscatter), 1.0);
-				set_water_distance(float4(entry_t, sqrt(alpha) * water_rt_share * (1.0 - above_unfiltered), entry_t, 0.0));
+				set_water_distance(float4(entry_t, sqrt(alpha) * water_rt_share * (1.0 - above_unfiltered), entry_t, wave_pixels));
 			}
 
 			void main() {

@@ -208,7 +208,8 @@ return RenderPass.RegisterPass{
 					motion = closest_uv - (prev_clip.xy / prev_clip.w * 0.5 + 0.5);
 				}
 
-				float water_distance = inputs_data.water_distance_tex != -1 ? fetch_texel(TEXTURE(inputs_data.water_distance_tex), pixel, 0).r : -1.0;
+				float4 water = inputs_data.water_distance_tex != -1 ? fetch_texel(TEXTURE(inputs_data.water_distance_tex), pixel, 0) : float4(-1.0);
+				float water_distance = water.r;
 
 				if (water_distance > 0.0) {
 					float4 water_clip = mul(float4(inputs_data.camera_position + get_view_ray(uv) * water_distance, 1.0), mul(inputs_data.prev_view, inputs_data.prev_projection));
@@ -230,7 +231,7 @@ return RenderPass.RegisterPass{
 					if (medium.x > 0.5) expected_depth = -1.0;
 				}
 
-				float reactive = depth > 0.0 ? gbuffer_reactive(pixel) : 0.0;
+				float reactive = water_distance > 0.0 ? smoothstep(0.1, 1.0, water.a) : depth > 0.0 ? gbuffer_reactive(pixel) : 0.0;
 				float transparency = 0.0;
 
 				if (inputs_data.translucent_motion_tex != -1) {
