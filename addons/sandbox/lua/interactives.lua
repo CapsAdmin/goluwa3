@@ -96,12 +96,100 @@ end
 
 return META:Register()
 ]]
+local RADIO_SCRIPT = [[
+local objects = import("goluwa/objects/objects.lua")
+local BoxShape = import("goluwa/physics/shapes/box.lua")
+local CompoundShape = import("goluwa/physics/shapes/compound.lua")
+local network = import("goluwa/network/network.lua")
+local radio = CLIENT and AUDIO and import("goluwa/audio/radio.lua")
+local radio_stations = import("lua/radio_stations.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local META = objects.CreateTemplate("interactive_radio")
+local SPEAKER_HEIGHT = 0.11
+
+function META:Initialize()
+	self:AddGlobalEvent("Update")
+	self.led = self.Owner:GetNode("led").light_point
+	self.level = 0
+	self.Owner:EnsureComponent(
+		"rigid_body",
+		{
+			Shape = CompoundShape.New({
+				{Shape = BoxShape.New(Vec3(0.4, 0.22, 0.14)), Position = Vec3(0, 0.11, 0)},
+			}),
+			MotionType = "static",
+		}
+	)
+end
+
+function META:OnUsed(user)
+	if network.HasAuthority() then
+		local instance = self.Owner:GetPrefab().prefab
+		instance:SetInput("On", not instance:GetInput("On"))
+	end
+
+	return true
+end
+
+function META:Tune(url)
+	if self.station then
+		self.station:Remove()
+		self.station = nil
+	end
+
+	self.url = url
+
+	if url then
+		self.station = radio.New(url, function(sound)
+			sound:SetReferenceDistance(1)
+			sound:SetPosition(self:GetSpeakerPosition())
+		end)
+	end
+end
+
+function META:GetSpeakerPosition()
+	local x, y, z = self.Owner.transform:GetWorldMatrix():GetTranslation()
+	return Vec3(x, y + SPEAKER_HEIGHT, z)
+end
+
+function META:OnUpdate(dt)
+	local instance = self.Owner:GetPrefab().prefab
+	local on = instance:GetInput("On")
+	local url = on and radio and radio_stations.GetUrl(instance:GetInput("Station")) or nil
+
+	if url ~= self.url then self:Tune(url) end
+
+	self.level = self.level + ((on and 1 or 0) - self.level) * math.min(dt * 10, 1)
+	self.led:SetLumen(instance:GetInput("Lumen") * self.level)
+	self.Owner.usable:SetPrompt(on and "turn off" or "turn on")
+
+	local sound = self.station and self.station:GetSound()
+
+	if sound then
+		sound:SetPosition(self:GetSpeakerPosition())
+		sound:SetLevel(instance:GetInput("Level"))
+	end
+end
+
+function META:OnRemove()
+	if self.station then self.station:Remove() end
+end
+
+return META:Register()
+]]
 prefab.Register(
 		"interactive_door",
 		{
 			inputs = {
 				{Name = "Open", Type = "boolean", Default = false, Targets = {}},
-				{Name = "Angle", Type = "number", Default = 100, Min = 0, Max = 170, Targets = {}},
+				{
+					Name = "Angle",
+					Type = "number",
+					Default = 100,
+					Min = 0,
+					Max = 170,
+					Targets = {},
+				},
 			},
 			entities = {
 				{
@@ -187,7 +275,90 @@ prefab.Register(
 			},
 		}
 	).builtin = true
-interactives.Names = {"door", "lamp"}
+prefab.Register(
+		"interactive_radio",
+		{
+			inputs = {
+				{Name = "On", Type = "boolean", Default = false, Targets = {}},
+				{Name = "Station", Type = "string", Default = "radio_paradise", Targets = {}},
+				{Name = "Level", Type = "number", Default = 70, Targets = {}},
+				{Name = "Lumen", Type = "number", Default = 150, Min = 0, Targets = {}},
+			},
+			entities = {
+				{
+					guid = "root",
+					components = {usable = {Prompt = "turn on"}, script = {Source = RADIO_SCRIPT}},
+				},
+				{
+					guid = "body",
+					parent = "root",
+					properties = {Name = "body"},
+					components = {
+						transform = {Position = Vec3(0, 0.11, 0)},
+						model = {
+							ModelPath = "models/box.lua",
+							ModelOptions = {size = Vec3(0.4, 0.22, 0.14)},
+							MaterialConfig = {Color = Color(0.45, 0.28, 0.14, 1)},
+						},
+					},
+				},
+				{
+					guid = "grille",
+					parent = "root",
+					properties = {Name = "grille"},
+					components = {
+						transform = {Position = Vec3(-0.07, 0.11, 0.072)},
+						model = {
+							ModelPath = "models/box.lua",
+							ModelOptions = {size = Vec3(0.2, 0.16, 0.006)},
+							MaterialConfig = {Color = Color(0.08, 0.08, 0.08, 1)},
+						},
+					},
+				},
+				{
+					guid = "dial",
+					parent = "root",
+					properties = {Name = "dial"},
+					components = {
+						transform = {Position = Vec3(0.12, 0.13, 0.076), Rotation = QuatDeg3(90, 0, 0)},
+						model = {
+							ModelPath = "models/cylinder.lua",
+							ModelOptions = {radius = 0.03, height = 0.012},
+							MaterialConfig = {Color = Color(0.75, 0.7, 0.55, 1)},
+						},
+					},
+				},
+				{
+					guid = "led",
+					parent = "root",
+					properties = {Name = "led"},
+					components = {
+						transform = {Position = Vec3(0.12, 0.19, 0.075)},
+						model = {
+							ModelPath = "models/sphere.lua",
+							ModelOptions = {radius = 0.008},
+							MaterialConfig = {Color = Color(1, 0.2, 0.1, 1)},
+						},
+						light_point = {Range = 3000, OcclusionMap = false, Color = Color(1, 0.2, 0.1, 1)},
+					},
+				},
+				{
+					guid = "antenna",
+					parent = "root",
+					properties = {Name = "antenna"},
+					components = {
+						transform = {Position = Vec3(0.17, 0.4, -0.04)},
+						model = {
+							ModelPath = "models/box.lua",
+							ModelOptions = {size = Vec3(0.008, 0.36, 0.008)},
+							MaterialConfig = {Color = Color(0.7, 0.7, 0.72, 1)},
+						},
+					},
+				},
+			},
+		}
+	).builtin = true
+interactives.Names = {"door", "lamp", "radio"}
 
 function interactives.GetPrefabName(name)
 	return "interactive_" .. name
