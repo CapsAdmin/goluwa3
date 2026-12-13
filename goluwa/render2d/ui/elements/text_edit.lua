@@ -119,8 +119,11 @@ local function forward_mouse_input(surface, button, press)
 	end
 
 	local text_panel = surface.TextEdit._text_panel
-	local mouse_pos = system.GetWindow():GetMousePosition()
-	return text_panel.text:OnMouseInput(button, press, text_panel.transform:GlobalToLocal(mouse_pos))
+	return text_panel.text:OnMouseInput(
+		button,
+		press,
+		text_panel.transform:GlobalToLocal(text_panel:GetPointer():GetPosition())
+	)
 end
 
 function META.PropDefaults(_, props)

@@ -37,6 +37,10 @@ Panel:GetSet("TooltipMaxWidth", nil)
 Panel:GetSet("TooltipOffset", nil)
 local theme
 
+function Panel:GetPointer()
+	return Panel.GetValidComponents().mouse_input.GetPointer(self)
+end
+
 function Panel:OnConstruct(config)
 	if Panel.World then
 		theme = theme or import("goluwa/render2d/ui/theme.lua")

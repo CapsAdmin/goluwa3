@@ -24,19 +24,6 @@ function META:SetHovered(b)
 	self.Owner:CallLocalEvent("OnHover", b)
 end
 
-function META:GetMousePosition()
-	local mouse_pos = system.GetWindow():GetMousePosition()
-	local transform = self.Owner.transform
-
-	if not transform then return Vec2() end
-
-	return transform:GlobalToLocal(mouse_pos)
-end
-
-function META:GetGlobalMousePosition()
-	return system.GetWindow():GetMousePosition()
-end
-
 function META:IsMouseButtonDown(button)
 	self.button_states = self.button_states or {}
 	local state = self.button_states[button]
@@ -77,8 +64,6 @@ function META:SetRequestMouse(b)
 end
 
 local mouse_input = {}
-mouse_input.pressed_entities = mouse_input.pressed_entities or {}
-mouse_input.last_hovered = mouse_input.last_hovered or NULL
 mouse_input.active_hover_query = mouse_input.active_hover_query or nil
 mouse_input.cursor_override = mouse_input.cursor_override or nil
 mouse_input.cursor_override_owner = mouse_input.cursor_override_owner or NULL
@@ -285,13 +270,96 @@ local function call_global_event(entity, event_name, a, b, c, d, e, f, g)
 end
 
 local Panel = import("goluwa/render2d/ui/panel.lua")
+local input = import("goluwa/input.lua")
+local Pointer = {}
+Pointer.__index = Pointer
+-- the window pointer has no root of its own: it always drives the current Panel.World
+local window_pointer = setmetatable({pressed_entities = {}, last_hovered = NULL, inside = true}, Pointer)
+
+function META.NewPointer(root)
+	local pointer = setmetatable(
+		{
+			root = root,
+			position = Vec2(),
+			buttons = {},
+			pressed_entities = {},
+			last_hovered = NULL,
+			inside = false,
+		},
+		Pointer
+	)
+	root.ui_pointer = pointer
+	return pointer
+end
+
+function META.GetWindowPointer()
+	return window_pointer
+end
+
+function META.GetPointer(entity)
+	return entity:GetRoot().ui_pointer or window_pointer
+end
+
+function Pointer:GetRoot()
+	return self.root or Panel.World
+end
+
+function Pointer:GetPosition()
+	if self.root then return self.position end
+
+	return system.GetWindow():GetMousePosition()
+end
+
+function Pointer:IsButtonDown(button)
+	if self.root then return self.buttons[button] == true end
+
+	return input.IsMouseDown(button)
+end
+
+function Pointer:IsWindow()
+	return self.root == nil
+end
+
+function Pointer:IsInside()
+	return self.inside
+end
+
+function Pointer:SetPosition(x, y)
+	self.position.x = x
+	self.position.y = y
+	self.inside = true
+end
+
+function Pointer:Leave()
+	self.inside = false
+end
+
+function Pointer:GetHoveredObject()
+	return self.last_hovered
+end
+
+function Pointer:GetObjectAt(pos)
+	return get_hovered_entity(self:GetRoot(), pos)
+end
+
+function META:GetGlobalMousePosition()
+	return META.GetPointer(self.Owner):GetPosition()
+end
+
+function META:GetMousePosition()
+	return self.Owner.transform:GlobalToLocal(META.GetPointer(self.Owner):GetPosition())
+end
+
+function META:IsGlobalMouseButtonDown(button)
+	return META.GetPointer(self.Owner):IsButtonDown(button)
+end
 
 function META.GetHoveredObject()
-	return mouse_input.last_hovered
+	return window_pointer.last_hovered
 end
 
 function META.IsPressCapturedByUI()
-	for _, pressed in pairs(mouse_input.pressed_entities) do
+	for _, pressed in pairs(window_pointer.pressed_entities) do
 		if pressed:IsValid() and pressed ~= Panel.World then return true end
 	end
 
@@ -299,25 +367,33 @@ function META.IsPressCapturedByUI()
 end
 
 function META:IsHoveredExclusively(mouse_pos)
-	if mouse_pos then
-		if not Panel.World then return false end
+	local pointer = META.GetPointer(self.Owner)
 
-		return get_active_hovered_entity(Panel.World, mouse_pos) == self.Owner
+	if mouse_pos then
+		local root = pointer:GetRoot()
+
+		if not root then return false end
+
+		return get_active_hovered_entity(root, mouse_pos) == self.Owner
 	end
 
-	return mouse_input.last_hovered == self.Owner
+	return pointer.last_hovered == self.Owner
 end
 
 function META:IsExclusiveHit(mouse_pos, hit_test)
-	if not Panel.World then return false end
+	local root = META.GetPointer(self.Owner):GetRoot()
 
-	return get_hovered_entity_with_hit_test(Panel.World, mouse_pos, hit_test) == self.Owner
+	if not root then return false end
+
+	return get_hovered_entity_with_hit_test(root, mouse_pos, hit_test) == self.Owner
 end
 
 function META:IsExclusiveHitOrDescendant(mouse_pos, hit_test)
-	if not Panel.World then return false end
+	local root = META.GetPointer(self.Owner):GetRoot()
 
-	local hovered = get_hovered_entity_with_hit_test(Panel.World, mouse_pos, hit_test)
+	if not root then return false end
+
+	local hovered = get_hovered_entity_with_hit_test(root, mouse_pos, hit_test)
 	return is_owner_or_descendant(hovered, self.Owner)
 end
 
@@ -329,10 +405,11 @@ do
 	end
 
 	function META:GetHoveredObjectBelow(mouse_pos)
+		local root = META.GetPointer(self.Owner):GetRoot()
 		ignored = self.Owner
-		local hovered = get_hovered_entity_with_hit_test(Panel.World, mouse_pos, hit_outside_ignored)
+		local hovered = get_hovered_entity_with_hit_test(root, mouse_pos, hit_outside_ignored)
 		ignored = nil
-		return hovered or Panel.World
+		return hovered or root
 	end
 end
 
@@ -353,52 +430,76 @@ function META:ClearCursorOverride()
 	end
 end
 
-function META:OnFirstCreated()
-	function mouse_input.MouseInput(button, press)
-		local world = Panel.World
+local function call_mouse_input_up(entity, button, press, pos)
+	local current = entity
 
-		if not Panel.World then return end
+	while current:IsValid() do
+		local transform = current.transform
 
-		local pos = system.GetWindow():GetMousePosition()
-		local result
-		mouse_input.active_hover_query = {
-			entity = world,
-			pos = pos,
-			resolved = false,
-			hovered = NULL,
-		}
+		if not transform then break end
 
-		repeat
-			local res, cmp = call_global_event(world, "OnGlobalMouseInput", button, press, pos)
+		if
+			current:CallLocalEvent("OnMouseInput", button, press, transform:GlobalToLocal(pos))
+		then
+			break
+		end
 
-			if res and press then
-				result = true
+		current = current:GetParent()
+	end
+end
 
-				break
+function Pointer:DispatchButton(button, press)
+	local root = self:GetRoot()
+
+	if not root then return end
+
+	local pos = self:GetPosition()
+	local result
+	local takes_focus = self:IsWindow()
+
+	if self.root then self.buttons[button] = press or nil end
+
+	mouse_input.active_hover_query = {
+		entity = root,
+		pos = pos,
+		resolved = false,
+		hovered = NULL,
+	}
+
+	repeat
+		local res = call_global_event(root, "OnGlobalMouseInput", button, press, pos)
+
+		if res and press then
+			result = true
+
+			break
+		end
+
+		-- the wheel is delivered as button presses, but scrolling is not clicking: it must not move focus or raise windows
+		local is_wheel = button:starts_with("mwheel_")
+
+		if press then
+			local hovered = self.inside and get_active_hovered_entity(root, pos) or NULL
+
+			if
+				hovered and
+				hovered:IsValid() and
+				hovered.mouse_input and
+				hovered.mouse_input:GetPassThrough()
+			then
+				hovered = nil
 			end
 
-			-- the wheel is delivered as button presses, but scrolling is not clicking: it must not move focus or raise windows
-			local is_wheel = button:starts_with("mwheel_")
+			if hovered and hovered:IsValid() then
+				local mouse_comp = hovered.mouse_input
 
-			if press then
-				local hovered = get_active_hovered_entity(world, pos)
+				if mouse_comp then
+					self.pressed_entities[button] = hovered
+					mouse_comp.button_states = mouse_comp.button_states or {}
+					mouse_comp.button_states[button] = {press = press, pos = pos}
 
-				if
-					hovered and
-					hovered:IsValid() and
-					hovered.mouse_input and
-					hovered.mouse_input:GetPassThrough()
-				then
-					hovered = nil
-				end
-
-				if hovered and hovered:IsValid() then
-					local mouse_comp = hovered.mouse_input
-
-					if mouse_comp then
-						mouse_input.pressed_entities[button] = hovered
-						mouse_comp.button_states = mouse_comp.button_states or {}
-						mouse_comp.button_states[button] = {press = press, pos = pos}
+					-- keyboard focus belongs to the window: a surface in the world never takes it
+					if takes_focus then
 						local focus_source = is_wheel and NULL or hovered
 
 						while
@@ -422,167 +523,160 @@ function META:OnFirstCreated()
 						elseif not is_wheel then
 							objects.SetFocusedObject(NULL)
 						end
+					end
 
-						local bring_to_front_target = NULL
+					local bring_to_front_target = NULL
 
-						if is_wheel then
+					if is_wheel then
 
-						elseif mouse_comp:GetBringToFrontOnClick() then
-							bring_to_front_target = hovered
-						else
-							local ancestor = hovered:GetParent()
+					elseif mouse_comp:GetBringToFrontOnClick() then
+						bring_to_front_target = hovered
+					else
+						local ancestor = hovered:GetParent()
 
-							while ancestor:IsValid() do
-								if ancestor.mouse_input and ancestor.mouse_input:GetBringToFrontOnClick() then
-									bring_to_front_target = ancestor
+						while ancestor:IsValid() do
+							if ancestor.mouse_input and ancestor.mouse_input:GetBringToFrontOnClick() then
+								bring_to_front_target = ancestor
 
-									break
-								end
-
-								ancestor = ancestor:GetParent()
-							end
-						end
-
-						if bring_to_front_target:IsValid() then bring_to_front_target:BringToFront() end
-
-						local current = hovered
-
-						while current:IsValid() do
-							local transform = current.transform
-
-							if not transform then break end
-
-							local local_pos = transform:GlobalToLocal(pos)
-
-							if current:CallLocalEvent("OnMouseInput", button, press, local_pos) then
 								break
 							end
 
-							current = current:GetParent()
-						end
-
-						result = true
-
-						break
-					end
-				elseif not is_wheel then
-					objects.SetFocusedObject(NULL)
-				end
-			else
-				local pressed = mouse_input.pressed_entities[button] or NULL
-
-				if pressed:IsValid() then
-					local mouse_comp = pressed.mouse_input
-
-					if mouse_comp then
-						mouse_comp.button_states = mouse_comp.button_states or {}
-						mouse_comp.button_states[button] = {press = press, pos = pos}
-						local current = pressed
-
-						while current:IsValid() do
-							local transform = current.transform
-
-							if not transform then break end
-
-							local local_pos = transform:GlobalToLocal(pos)
-
-							if current:CallLocalEvent("OnMouseInput", button, press, local_pos) then
-								break
-							end
-
-							current = current:GetParent()
+							ancestor = ancestor:GetParent()
 						end
 					end
 
-					mouse_input.pressed_entities[button] = nil
+					if bring_to_front_target:IsValid() then bring_to_front_target:BringToFront() end
+
+					call_mouse_input_up(hovered, button, press, pos)
 					result = true
 
 					break
 				end
-			end		
-		until true
+			elseif takes_focus and not is_wheel then
+				objects.SetFocusedObject(NULL)
+			end
+		else
+			local pressed = self.pressed_entities[button] or NULL
 
-		mouse_input.active_hover_query = nil
-		return result
+			if pressed:IsValid() then
+				local mouse_comp = pressed.mouse_input
+
+				if mouse_comp then
+					mouse_comp.button_states = mouse_comp.button_states or {}
+					mouse_comp.button_states[button] = {press = press, pos = pos}
+					call_mouse_input_up(pressed, button, press, pos)
+				end
+
+				self.pressed_entities[button] = nil
+				result = true
+
+				break
+			end
+		end	
+	until true
+
+	mouse_input.active_hover_query = nil
+	return result
+end
+
+-- moves hover to what is under the pointer and sends the move events, returns the cursor the hovered panel asks for
+function Pointer:Update(skip_move)
+	local root = self:GetRoot()
+
+	if not root then return end
+
+	local pos = self:GetPosition()
+	local hovered = self.inside and get_hovered_entity(root, pos) or NULL
+
+	if hovered ~= self.last_hovered then
+		if self.last_hovered:IsValid() then
+			local mouse = self.last_hovered.mouse_input
+
+			if mouse then mouse:SetHovered(false) end
+
+			self.last_hovered:CallLocalEvent("OnMouseLeave")
+		end
+
+		if hovered:IsValid() then
+			local mouse = hovered.mouse_input
+
+			if mouse then mouse:SetHovered(true) end
+
+			hovered:CallLocalEvent("OnMouseEnter")
+		end
+
+		self.last_hovered = hovered
 	end
 
-	local last_pos = Vec2()
-	local last_global_cursor
+	if not self.inside or skip_move then return end
+
+	if
+		self.last_x ~= pos.x or
+		self.last_y ~= pos.y or
+		self.root == nil and
+		system.GetWindow():GetMouseTrapped()
+	then
+		local res, cmp = call_global_event(root, "OnGlobalMouseMove", pos)
+		self.global_cursor = res and cmp:GetCursor() or nil
+		self.last_x = pos.x
+		self.last_y = pos.y
+	end
+
+	if self.global_cursor then return self.global_cursor end
+
+	if hovered:IsValid() then
+		local mouse = hovered.mouse_input
+
+		if mouse then
+			if hovered.transform then
+				hovered:CallLocalEvent("OnMouseMove", hovered.transform:GlobalToLocal(pos))
+			end
+
+			if hovered.GreyedOut then return "no" end
+
+			return mouse:GetCursor()
+		end
+	end
+end
+
+do
+	function mouse_input.MouseInput(button, press)
+		return window_pointer:DispatchButton(button, press)
+	end
 
 	function mouse_input.Update()
 		if not Panel.World then return end
 
-		local window = system.GetWindow()
-		local pos = window:GetMousePosition()
-		local hovered = get_hovered_entity(Panel.World, pos) or NULL
-
-		if hovered ~= mouse_input.last_hovered then
-			if mouse_input.last_hovered:IsValid() then
-				local mouse = mouse_input.last_hovered.mouse_input
-
-				if mouse then mouse:SetHovered(false) end
-
-				mouse_input.last_hovered:CallLocalEvent("OnMouseLeave")
-			end
-
-			if hovered:IsValid() then
-				local mouse = hovered.mouse_input
-
-				if mouse then mouse:SetHovered(true) end
-
-				hovered:CallLocalEvent("OnMouseEnter")
-			end
-
-			mouse_input.last_hovered = hovered
-		end
-
-		local cursor = "arrow"
-		local global_handled_move = false
-
-		if
-			mouse_input.cursor_override_owner and
+		local overridden = mouse_input.cursor_override_owner and
 			mouse_input.cursor_override_owner:IsValid() and
 			mouse_input.cursor_override
-		then
-			cursor = mouse_input.cursor_override
-			global_handled_move = true
-		else
+
+		if not overridden then
 			mouse_input.cursor_override = nil
 			mouse_input.cursor_override_owner = NULL
 		end
 
-		if not global_handled_move then
-			if pos ~= last_pos or window:GetMouseTrapped() then
-				local res, cmp = call_global_event(Panel.World, "OnGlobalMouseMove", pos)
-				last_global_cursor = res and cmp:GetCursor() or nil
-				last_pos = pos
-			end
+		local cursor = window_pointer:Update(overridden)
 
-			if last_global_cursor then
-				cursor = last_global_cursor
-				global_handled_move = true
-			end
-		end
-
-		if not global_handled_move and hovered:IsValid() then
-			local mouse = hovered.mouse_input
-
-			if mouse then
-				cursor = mouse:GetCursor()
-
-				if hovered.transform then
-					hovered:CallLocalEvent("OnMouseMove", hovered.transform:GlobalToLocal(pos))
-				end
-
-				if hovered.GreyedOut then cursor = "no" end
-			end
-		end
+		cursor = overridden and mouse_input.cursor_override or cursor or "arrow"
+		local window = system.GetWindow()
 
 		if window:GetCursor() ~= cursor then window:SetCursor(cursor) end
 	end
 
-	event.AddListener("MouseInput", "ecs_gui_system", mouse_input.MouseInput, {priority = 100})
-	event.AddListener("PreUpdate", "ecs_gui_system", mouse_input.Update)
+	function mouse_input.AddListeners()
+		event.AddListener("MouseInput", "ecs_gui_system", mouse_input.MouseInput, {priority = 100})
+		event.AddListener("PreUpdate", "ecs_gui_system", mouse_input.Update)
+	end
+
+	function mouse_input.RemoveListeners()
+		event.RemoveListener("MouseInput", "ecs_gui_system")
+		event.RemoveListener("PreUpdate", "ecs_gui_system")
+	end
+end
+
+function META:OnFirstCreated()
+	mouse_input.AddListeners()
 end
 
 function META:Initialize()
@@ -606,8 +700,7 @@ function META:OnRemove()
 end
 
 function META:OnLastRemoved()
-	event.RemoveListener("MouseInput", "ecs_gui_system")
-	event.RemoveListener("PreUpdate", "ecs_gui_system")
+	mouse_input.RemoveListeners()
 end
 
 return META:Register()

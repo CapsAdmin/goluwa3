@@ -2,7 +2,6 @@ local Vec2 = import("goluwa/structs/vec2.lua")
 local Rect = import("goluwa/structs/rect.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
-local system = import("goluwa/system.lua")
 local Ghost = import("goluwa/render2d/ui/elements/ghost.lua")
 local Text = import("goluwa/render2d/ui/elements/text.lua")
 local Icon = import("goluwa/render2d/ui/elements/icon.lua")
@@ -231,7 +230,7 @@ end
 
 local function on_grip_input(grip, button, press)
 	if button == "button_1" and press then
-		grip.List:begin_drag(grip.Index, system.GetWindow():GetMousePosition())
+		grip.List:begin_drag(grip.Index, grip:GetPointer():GetPosition())
 		return true
 	end
 end

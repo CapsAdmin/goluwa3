@@ -1,6 +1,5 @@
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
-local system = import("goluwa/system.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
 local META = Panel:CreateTemplate("slider")
 META.CMP.transform = {}
@@ -124,7 +123,7 @@ end
 
 function META:OnDraw()
 	if self:GetState("dragging") then
-		self:set_value_from_position(self.transform:GlobalToLocal(system.GetWindow():GetMousePosition()))
+		self:set_value_from_position(self.mouse_input:GetMousePosition())
 	end
 
 	theme.active:Draw(self)

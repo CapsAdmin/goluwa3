@@ -5,7 +5,6 @@ local ScrollablePanel = import("goluwa/render2d/ui/elements/scrollable_panel.lua
 local theme = import("goluwa/render2d/ui/theme.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local system = import("goluwa/system.lua")
-local input = import("goluwa/input.lua")
 local META = Panel:CreateTemplate("tree_table")
 META.CMP.transform = {}
 META.CMP.layout = {
@@ -118,7 +117,7 @@ local function on_header_mouse_input(header, button, press, local_pos)
 		self._resize = {
 			index = divider,
 			grow_index = self._grow_index,
-			start_x = system.GetWindow():GetMousePosition().x,
+			start_x = self:GetPointer():GetPosition().x,
 			widths = {table.unpack(self._widths)},
 		}
 		return true
@@ -318,10 +317,12 @@ function META:OnUpdate()
 		end
 	end
 
-	if self._resize and not input.IsMouseDown("button_1") then self._resize = nil end
+	if self._resize and not self:GetPointer():IsButtonDown("button_1") then
+		self._resize = nil
+	end
 
 	if self._resize then
-		self:resize_column(self._resize, system.GetWindow():GetMousePosition().x - self._resize.start_x)
+		self:resize_column(self._resize, self:GetPointer():GetPosition().x - self._resize.start_x)
 	end
 end
 

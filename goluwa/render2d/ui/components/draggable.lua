@@ -1,6 +1,5 @@
 local objects = import("goluwa/objects/objects.lua")
 local event = import("goluwa/event.lua")
-local input = import("goluwa/input.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local META = objects.CreateTemplate("draggable")
 META:StartStorable()
@@ -83,7 +82,10 @@ function META:IsDragging()
 end
 
 function META:OnPreUpdate()
-	if self.drag_button ~= nil and not input.IsMouseDown(self.drag_button) then
+	if
+		self.drag_button ~= nil and
+		not self.Owner.mouse_input:IsGlobalMouseButtonDown(self.drag_button)
+	then
 		self:StopDragging()
 		return
 	end

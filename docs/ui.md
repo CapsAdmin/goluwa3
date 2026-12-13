@@ -55,6 +55,10 @@ Every distinct (font, size, weight) is its own font object whose glyphs are rast
 - Spawn menu: `addons/sandbox/lua/spawnmenu.lua` (hold `q`), model catalog in `model_catalog.lua` and `model_families.lua`. Tab hosts that fill a parent need `FitHeight = false` on every column/row between them and a `Splitter` or grid, otherwise they collapse.
 - Asset browser and pickers live in `addons/editor` (`picker.lua`, built on the cached `assets.GetIndex(category)`), brush editing in `addons/editor/lua/brush_editor.lua`.
 
+## Pointers
+
+Mouse input is driven by pointers (`components/mouse_input.lua`): each root panel tree has one. The window pointer drives `Panel.World` from the window mouse; a root made with `MouseInput.NewPointer(root)` gets its own position and button state. Widgets read the pointer of their own tree, `panel:GetPointer()` (`:GetPosition()`, `:IsButtonDown(button)`) or `mouse_input:GetGlobalMousePosition()` / `:IsGlobalMouseButtonDown()`, never `system.GetWindow():GetMousePosition()` or `input.IsMouseDown`, otherwise they only work on the window. `MouseInput.GetHoveredObject()` and `IsPressCapturedByUI()` are about the window pointer.
+
 # React style UI
 
 `goluwa/render2d/ui/react.lua`: hooks and a keyed tree diff on top of the stateful widgets; tests `test/tests/panel/react.lua`, gallery page `react`. `react.Element(template)` makes a template return a description; `react.Component(fn)` makes a component; `react.Mount(tree, parent_entity)` returns a root with `Render`, `GetEntity`, `Unmount`. `import("goluwa/render2d/ui/react_ui.lua")` makes elements on first use (`ui.Button`, ...). Uses LuaJIT lambdas (`|x| -> expr`, `cond && Element{}`, `a ?? b`, `c ? a : b`). A nested ternary whose then-branch is an identifier parses as a method call: avoid it.

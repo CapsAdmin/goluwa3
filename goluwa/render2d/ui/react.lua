@@ -726,7 +726,7 @@ do
 					if press then
 						state.active = true
 						state.moved = false
-						state.x, state.y = system.GetWindow():GetMousePosition():Unpack()
+						state.x, state.y = self:GetPointer():GetPosition():Unpack()
 						state.press_x, state.press_y = state.x, state.y
 
 						if latest.current.OnDrag then

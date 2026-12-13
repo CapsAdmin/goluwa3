@@ -1,7 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local event = import("goluwa/event.lua")
-local input = import("goluwa/input.lua")
 local Rect = import("goluwa/structs/rect.lua")
 local META = objects.CreateTemplate("resizable")
 META:StartStorable()
@@ -134,7 +133,10 @@ function META:IsResizing()
 end
 
 function META:OnPreUpdate()
-	if self.resize_button ~= nil and not input.IsMouseDown(self.resize_button) then
+	if
+		self.resize_button ~= nil and
+		not self.Owner.mouse_input:IsGlobalMouseButtonDown(self.resize_button)
+	then
 		self:StopResizing()
 		return
 	end

@@ -102,7 +102,7 @@ local function on_viewport_mouse_input(viewport, button, press)
 		local scrollable = viewport.Scrollable
 
 		if press then
-			scrollable:begin_autoscroll(system.GetWindow():GetMousePosition())
+			scrollable:begin_autoscroll(scrollable:GetPointer():GetPosition())
 			return true
 		end
 
@@ -229,7 +229,7 @@ end
 function META:update_expand()
 	local hold = self.expand_hold
 
-	if hold and not (hold:IsValid() and input.IsMouseDown("button_1")) then
+	if hold and not (hold:IsValid() and self:GetPointer():IsButtonDown("button_1")) then
 		hold = nil
 		self.expand_hold = nil
 	end
@@ -429,9 +429,9 @@ function META:OnUpdate()
 	self:update_expand()
 
 	if self.autoscroll_origin then
-		if self.autoscroll_sticky or input.IsMouseDown("button_3") then
+		if self.autoscroll_sticky or self:GetPointer():IsButtonDown("button_3") then
 			local now = system.GetUnscaledElapsedTime()
-			self:update_autoscroll(system.GetWindow():GetMousePosition(), math.min(now - self.autoscroll_time, 0.1))
+			self:update_autoscroll(self:GetPointer():GetPosition(), math.min(now - self.autoscroll_time, 0.1))
 			self.autoscroll_time = now
 		else
 			self:release_autoscroll()
@@ -448,7 +448,7 @@ function META:OnUpdate()
 
 	if
 		not button:IsValid() or
-		not input.IsMouseDown("button_1")
+		not self:GetPointer():IsButtonDown("button_1")
 		or
 		not button.mouse_input:GetHovered()
 	then
