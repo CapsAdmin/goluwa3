@@ -16,7 +16,15 @@ Module map (`goluwa/audio/`):
 - Sounds load by path through the codec registry (`Sound:LoadPath`, `codec.DecodeFileAsync`); decoders with a `thread_job` run on workers. A worker hands its samples back as a byte pointer, so code reading a decoded buffer casts it to `float *` (`configure_sound_buffer` does); indexing the byte pointer reads bytes.
 - `codecs/wav.lua`: PCM, float, IMA ADPCM (Microsoft 0x0011 and Xbox 0x0069: the Xbox block holds the header sample and 63 nibbles) and MPEG audio (0x0050). A `fact` chunk trims the decoded length.
 - `codecs/mpeg_audio.lua`: MPEG 1 and 2 layer II (verified against ffmpeg). Layer III and MPEG 2.5 raise errors.
+- `codecs/ogg_stream.lua`: incremental ogg vorbis for live streams. `Push` bytes, `Decode(target_frames, max_packets)` decodes a bounded amount per call (so a burst never stalls a frame), `Read` takes interleaved frames out of a ring. A chained stream (icecast starts a new logical stream per track) restarts the decoder; a format change raises. Only Vorbis: Opus, FLAC in ogg, AAC and MP3 (layer III) have no decoder, so stations must serve ogg vorbis.
 - FMOD sound banks (FSB3, FSB4) mount as archives (`filesystem/files/fsb.lua`): each sample is a `.wav` whose header is synthesized in front of the bank's bytes. Bank names keep 30 bytes, so long names lose their extension and get `.wav` back. A bank inside a pak opens only by its absolute path (`vfs.GetAbsolutePath` of the bank); a mount resolves files of the archive it mounts, not archives inside it.
+
+## Internet radio (`radio.lua`)
+
+- `radio.New(url, configure)` streams an icecast ogg vorbis url (`http.Request` with `stream = true`, which keeps no body) into an `audio.CreateStream` sound. `configure(sound)` runs once ~1.5 s is buffered, before it plays: set position, level and reference distance there. Decoding is a few packets per `Update`; the sound's buffer length (1 s) is the latency. Underruns play silence; it reconnects with backoff, but drains what it already received first. Redirects are followed; a response whose content type is not ogg is refused with `station.error`.
+- Find stations through the radio-browser.info directory (`codec=OGG`), then probe the first bytes of the stream: `vorbis` is usable, `OpusHead` and `fLaC` are not (the directory's OGG covers all three). Some servers answer our requests with 403 or drop TLS; test a url through `radio.New` before listing it.
+- The `interactive_radio` prefab (`addons/sandbox/lua/interactives.lua`, spawnable as interactive `radio`) is a usable radio: E toggles `On`, `Station` is a key of `radio_stations.List` (`addons/sandbox/lua/radio_stations.lua`) or any http(s) url, `Level` is dB SPL at 1 m for a stream that is as loud as the reference loudness. Each client streams the station itself, so players hear the live stream slightly out of sync.
+- Tests: `luajit glw test async/radio.lua` (a local server), `codecs/ogg_stream.lua`.
 
 ## Mixer
 
