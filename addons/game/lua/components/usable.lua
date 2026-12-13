@@ -3,6 +3,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local system = import("goluwa/system.lua")
 local event = import("goluwa/event.lua")
 local use = import("goluwa/entities/use.lua")
+local usercmd = import("goluwa/network/usercmd.lua")
 local character_scale = import("lua/character_scale.lua")
 local META = objects.CreateTemplate("usable")
 META:StartStorable()
@@ -82,14 +83,15 @@ do
 	end)
 end
 
--- what the use prompt shows, asked every frame
+-- what the use prompt shows, asked every frame; what is looked at follows the plain trace, before the aim forgiving fallback
 function META.Find(user)
 	local movement = user.character_movement
-	local hit = use.FindAsync(
-		user,
-		user.transform:GetPosition() + movement:GetViewOffset(),
-		movement:GetCommand().aim:GetForward()
-	)
+	local command = movement:GetCommand()
+	local origin = user.transform:GetPosition() + movement:GetViewOffset()
+	local direction = command.aim:GetForward()
+	local hit = use.TraceAsync(user, origin, direction)
+	use.Aim(user, origin, direction, hit, usercmd.HasButton(command, usercmd.BUTTON.USE))
+	hit = event.Call("FindUseFallback", user, origin, direction, hit) or hit
 
 	if not hit then return end
 

@@ -1,0 +1,178 @@
+local T = import("test/environment.lua")
+local Entity = import("goluwa/entities/entity.lua")
+local Panel = import("goluwa/render2d/ui/panel.lua")
+local render2d = import("goluwa/render2d/render2d.lua")
+local event = import("goluwa/event.lua")
+local use = import("goluwa/entities/use.lua")
+local Vec2 = import("goluwa/structs/vec2.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local test_render = import("test/test_render.lua")
+local WIDTH, HEIGHT = 64, 32
+
+local function create_surface(width, height)
+	test_render.Init2D()
+	local ent = Entity.New{Name = "ui_surface_test", Parent = Entity.World}
+	ent:AddComponent("transform")
+	ent.transform:SetPosition(Vec3(0, 1, 0))
+	return ent:AddComponent(
+		"ui_surface",
+		{Width = width or WIDTH, Height = height or HEIGHT, PixelSize = 0.01}
+	)
+end
+
+local function add_box(surface, position, size, components)
+	local pnl = Panel.New{
+		Parent = surface:GetRoot(),
+		ComponentSet = components or {"transform", "visual", "mouse_input"},
+	}
+	pnl.transform:SetPosition(position)
+	pnl.transform:SetSize(size)
+	return pnl
+end
+
+local function aim(surface, x, y, held)
+	local w, h = surface:GetWidth(), surface:GetHeight()
+	local point = surface.Owner.transform:GetWorldMatrix():TransformVector(Vec3((x / w - 0.5) * w * 0.01, (0.5 - y / h) * h * 0.01, 0))
+	use.Aim(
+		NULL,
+		point + Vec3(0, 0, 1),
+		Vec3(0, 0, -1),
+		{entity = surface.face, point = point},
+		held
+	)
+	event.CallUpdate(1 / 60)
+end
+
+T.Test3D("a ui surface draws its root panel tree into the display texture upright", function(frames)
+	local surface = create_surface()
+	local box = add_box(surface, Vec2(0, 0), Vec2(WIDTH / 2, HEIGHT / 2), {"transform", "visual"})
+
+	box:AddLocalListener("OnDraw", function()
+		render2d.SetColor(1, 0, 0, 1)
+		render2d.SetTexture(nil)
+		render2d.DrawRect(0, 0, WIDTH / 2, HEIGHT / 2)
+	end)
+
+	frames()
+	local img = surface:GetDisplayTexture():Download()
+	local r, g, b = img:GetPixelFloat(4, HEIGHT - 4)
+	T(r)["~"](1, 0.02)
+	T(g + b)["~"](0, 0.02)
+	r, g, b = img:GetPixelFloat(WIDTH - 4, 4)
+	T(r + g + b)["~"](0, 0.02)
+	surface.Owner:Remove()
+end)
+
+T.Test3D("holding use while aiming at a ui surface presses the panel under the aim and keeps the press past the edge", function(frames)
+	local surface = create_surface()
+	local button = add_box(surface, Vec2(8, 8), Vec2(16, 16))
+	local events = {}
+
+	button:AddLocalListener("OnMouseInput", function(_, key, press, local_pos)
+		events[#events + 1] = {key = key, press = press, x = local_pos.x}
+		return true
+	end)
+
+	frames()
+	aim(surface, 16, 16, false)
+	T(surface:GetPointer():GetHoveredObject() == button)["=="](true)
+	T(button.mouse_input:GetHovered())["=="](true)
+	aim(surface, 16, 16, true)
+	T(#events)["=="](1)
+	T(events[1].press)["=="](true)
+	T(button.mouse_input:IsGlobalMouseButtonDown("button_1"))["=="](true)
+	aim(surface, WIDTH + 20, 16, true)
+	T(button.mouse_input:GetGlobalMousePosition().x)["~"](WIDTH + 20, 0.5)
+	aim(surface, WIDTH + 20, 16, false)
+	T(#events)["=="](2)
+	T(events[2].press)["=="](false)
+	T(button.mouse_input:IsGlobalMouseButtonDown("button_1"))["=="](false)
+	aim(surface, 40, 24, true)
+	T(#events)["=="](2)
+	aim(surface, 40, 24, false)
+	surface.Owner:Remove()
+end)
+
+T.Test3D("a use press on a ui surface is taken only where a panel is under it", function(frames)
+	local surface = create_surface()
+	add_box(surface, Vec2(0, 0), Vec2(16, 16))
+	frames()
+	local matrix = surface.Owner.transform:GetWorldMatrix()
+	T(surface:OnUse(NULL, {point = matrix:TransformVector(Vec3(-0.28, 0.12, 0))}))["=="](true)
+	T(surface:OnUse(NULL, {point = matrix:TransformVector(Vec3(0.2, -0.1, 0))}))["=="](nil)
+	surface.Owner:Remove()
+end)
+
+T.Test3D("a stale aim leaves the ui surface and releases a held press", function(frames)
+	local surface = create_surface()
+	local button = add_box(surface, Vec2(0, 0), Vec2(WIDTH, HEIGHT))
+	local released = false
+
+	button:AddLocalListener("OnMouseInput", function(_, key, press)
+		if not press then released = true end
+
+		return true
+	end)
+
+	frames()
+	aim(surface, 10, 10, false)
+	aim(surface, 10, 10, true)
+	frames()
+	frames()
+	event.CallUpdate(1 / 60)
+	T(released)["=="](true)
+	T(surface:GetPointer():IsInside())["=="](false)
+	T(button.mouse_input:GetHovered())["=="](false)
+	surface.Owner:Remove()
+end)
+
+T.Test3D("a dropdown on a ui surface opens its menu on that surface and selects with use", function(frames)
+	local Dropdown = import("goluwa/render2d/ui/widgets/dropdown.lua")
+	local surface = create_surface(256, 256)
+	local selected
+	local dropdown = Dropdown{
+		Parent = surface:GetRoot(),
+		Options = {"one", "two", "three"},
+		Text = "pick",
+		OnSelect = function(value)
+			selected = value
+		end,
+	}
+	frames()
+	event.CallUpdate(1 / 60)
+
+	local function click(pnl)
+		local x1, y1, x2, y2 = pnl.transform:GetWorldBounds()
+		local x, y = (x1 + x2) / 2, (y1 + y2) / 2
+		aim(surface, x, y, false)
+		aim(surface, x, y, true)
+		aim(surface, x, y, false)
+	end
+
+	local function find_menu()
+		for _, child in ipairs(surface:GetRoot():GetChildren()) do
+			if child.is_context_menu then return child end
+		end
+	end
+
+	click(dropdown)
+	local menu = find_menu()
+	T(menu ~= nil)["=="](true)
+
+	for _, child in ipairs(Panel.World:GetChildren()) do
+		T(child.is_context_menu)["=="](nil)
+	end
+
+	event.CallUpdate(1 / 60)
+	frames()
+	local item
+
+	for _, child in ipairs(menu:GetChildrenList()) do
+		if child.OptionIndex == 2 then item = child end
+	end
+
+	click(item)
+	T(selected)["=="]("two")
+	surface.Owner:Remove()
+end)
+

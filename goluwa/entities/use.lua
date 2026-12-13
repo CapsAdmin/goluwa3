@@ -91,6 +91,11 @@ function use.FindAsync(user, origin, direction)
 	return event.Call("FindUseFallback", user, origin, direction, hit) or hit
 end
 
+-- the local user's aim every frame and whether use is held, for what follows being looked at (ui surfaces)
+function use.Aim(user, origin, direction, hit, held)
+	event.Call("UseAim", user, origin, direction, hit, held)
+end
+
 function use.Press(user, origin, direction)
 	local hit = use.Find(user, origin, direction)
 

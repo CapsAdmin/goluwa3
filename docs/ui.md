@@ -55,9 +55,15 @@ Every distinct (font, size, weight) is its own font object whose glyphs are rast
 - Spawn menu: `addons/sandbox/lua/spawnmenu.lua` (hold `q`), model catalog in `model_catalog.lua` and `model_families.lua`. Tab hosts that fill a parent need `FitHeight = false` on every column/row between them and a `Splitter` or grid, otherwise they collapse.
 - Asset browser and pickers live in `addons/editor` (`picker.lua`, built on the cached `assets.GetIndex(category)`), brush editing in `addons/editor/lua/brush_editor.lua`.
 
-## Pointers
+## Pointers and UI on 3D surfaces
 
 Mouse input is driven by pointers (`components/mouse_input.lua`): each root panel tree has one. The window pointer drives `Panel.World` from the window mouse; a root made with `MouseInput.NewPointer(root)` gets its own position and button state. Widgets read the pointer of their own tree, `panel:GetPointer()` (`:GetPosition()`, `:IsButtonDown(button)`) or `mouse_input:GetGlobalMousePosition()` / `:IsGlobalMouseButtonDown()`, never `system.GetWindow():GetMousePosition()` or `input.IsMouseDown`, otherwise they only work on the window. `MouseInput.GetHoveredObject()` and `IsPressCapturedByUI()` are about the window pointer.
+
+- The `ui_surface` component (`goluwa/entities/components/ui_surface.lua`) owns a root panel (`surface:GetRoot()`, laid out in `Width` x `Height` ui units of `PixelSize` metres, drawn at `Resolution` pixels per unit; the pointer and `GetWorldBounds` are in pixels) drawn every frame into a texture on a plane facing +z through the entity origin, lit like a screen (`Brightness` in nits, 0 for a printed look). Compose into the root like any window, `react.Mount(tree, surface:GetRoot())` included.
+- Pointing: the game calls `use.Aim(user, origin, direction, hit, use_held)` every frame for the local player (from `usable.Find`). The surface the trace hits gets the pointer where the aim ray meets its plane, and holding use is `button_1`, so hover, click and drag work like a mouse. A press stays with its surface until release, even when the aim leaves it. A surface not aimed at for a frame releases and leaves.
+- The authority's `use.Press` on a face is taken by the surface (`OnUse` returns true) only when a panel with `mouse_input` is under the hit, so a usable parent (a radio's power toggle) still gets presses on empty parts of the screen. Text that should not block that needs `IgnoreMouseInput`.
+- Surfaces never take keyboard focus and show no tooltips. `Panel.OpenContextMenu` opens in the tree of its `Anchor` (the window without one), so dropdowns and menu bars on a surface open their menus on it; `Panel.CloseContextMenu(root)` closes the menus of one tree. Code that sizes or places popups works in the local space of `panel:GetPointer():GetRoot()` (a surface root is scaled by `Resolution`), never with `Panel.World` sizes or world matrix translations.
+- Panels exist only where `RENDER_3D` is, so UI callbacks run on clients: build surfaces from scripts on `RENDER_3D` only, and change shared state the usual way (prefab inputs, only where `network.HasAuthority()`). Example: the radio in `addons/sandbox/lua/interactives.lua` with `radio_screen.lua`. Tests: `luajit glw test entities/ui_surface.lua`.
 
 # React style UI
 
