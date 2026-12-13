@@ -53,11 +53,6 @@ do
 				self:Redirect(header["location"])
 				return false
 			end
-
-			if header["connection"] == "close" then
-				self:Close()
-				return false
-			end
 		elseif what == "body" then
 			if self.AutoClose then self:Close() end
 		end
