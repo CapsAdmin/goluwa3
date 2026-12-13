@@ -176,3 +176,124 @@ T.Test3D("a dropdown on a ui surface opens its menu on that surface and selects 
 	surface.Owner:Remove()
 end)
 
+do
+	local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
+	local render3d = import("goluwa/render3d/render3d.lua")
+	local View = import("goluwa/render3d/core/view.lua")
+	local objects = import("goluwa/objects/objects.lua")
+	local system = import("goluwa/system.lua")
+
+	local function with_window_mouse(cb)
+		local window = system.GetWindow()
+		local old_get_mouse_position, old_get_size = window.GetMousePosition, window.GetSize
+		local mouse = Vec2()
+		window.GetMousePosition = function()
+			return mouse
+		end
+		window.GetSize = function()
+			return Vec2(800, 600)
+		end
+		local ok, err = xpcall(cb, debug.traceback, function(world_position)
+			local screen = render3d.GetMainCamera():WorldPositionToScreen(world_position, 800, 600, true)
+			mouse.x, mouse.y = screen.x, screen.y
+		end)
+		window.GetMousePosition, window.GetSize = old_get_mouse_position, old_get_size
+
+		if not ok then error(err, 0) end
+	end
+
+	local function engage(surface, frames)
+		aim(surface, surface:GetPixelWidth() / 2, surface:GetPixelHeight() / 2, false)
+		aim(surface, surface:GetPixelWidth() / 2, surface:GetPixelHeight() / 2, true)
+		aim(surface, surface:GetPixelWidth() / 2, surface:GetPixelHeight() / 2, false)
+		event.CallUpdate(1)
+		frames()
+	end
+
+	local function panel_center(surface, pnl)
+		local x1, y1, x2, y2 = pnl.transform:GetWorldBounds()
+		local px, py = (x1 + x2) / 2 / surface:GetPixelWidth(), (y1 + y2) / 2 / surface:GetPixelHeight()
+		return surface.Owner.transform:GetWorldMatrix():TransformVector(
+			Vec3((px - 0.5) * surface:GetWidth() * 0.01, (0.5 - py) * surface:GetHeight() * 0.01, 0)
+		)
+	end
+
+	T.Test3D("using an engaging ui surface frames it and gives it the window's mouse and keyboard until escape", function(frames)
+		local TextEdit = import("goluwa/render2d/ui/elements/text_edit.lua")
+		local surface = create_surface(200, 100)
+		surface:SetInteraction("engage")
+		surface:SetResolution(2)
+		local button = add_box(surface, Vec2(10, 10), Vec2(40, 30))
+		local edit = TextEdit{Parent = surface:GetRoot()}
+		edit.transform:SetPosition(Vec2(10, 60))
+		local clicks = {}
+
+		button:AddLocalListener("OnMouseInput", function(_, key, press)
+			clicks[#clicks + 1] = key .. (press and " down" or " up")
+			return true
+		end)
+
+		frames()
+		event.CallUpdate(1 / 60)
+
+		with_window_mouse(function(move_mouse)
+			engage(surface, frames)
+			T(surface:IsEngaged())["=="](true)
+			T(MouseInput.GetCapturePointer() == surface:GetPointer())["=="](true)
+			T(View.GetActive() ~= nil)["=="](true)
+			local view_position = surface:GetFramingView()
+			T((render3d.GetMainCamera():GetPosition() - view_position):GetLength())["<"](0.01)
+			move_mouse(panel_center(surface, button))
+			event.CallUpdate(1 / 60)
+			T(surface:GetPointer():GetHoveredObject() == button)["=="](true)
+			event.Call("MouseInput", "button_2", true)
+			event.Call("MouseInput", "button_2", false)
+			event.Call("MouseInput", "mwheel_up", true)
+			T(table.concat(clicks, ","))["=="]("button_2 down,button_2 up,mwheel_up down")
+			move_mouse(panel_center(surface, edit))
+			event.CallUpdate(1 / 60)
+			event.Call("MouseInput", "button_1", true)
+			event.Call("MouseInput", "button_1", false)
+			T(objects.GetFocusedObject():GetRoot() == surface:GetRoot())["=="](true)
+			event.Call("CharInput", "h")
+			event.Call("CharInput", "i")
+			event.Call("KeyInput", "e", true)
+			event.Call("KeyInput", "e", false)
+			T(surface:IsEngaged())["=="](true)
+			T(edit:GetText())["=="]("hi")
+			objects.SetFocusedObject(NULL)
+			event.Call("KeyInput", "escape", true)
+			event.Call("KeyInput", "escape", false)
+			T(surface:IsEngaged())["=="](false)
+			T(MouseInput.GetCapturePointer())["=="](nil)
+			T(View.GetActive())["=="](nil)
+		end)
+
+		surface.Owner:Remove()
+	end)
+
+	T.Test3D("pressing outside an engaged ui surface or releasing the use key leaves it", function(frames)
+		local surface = create_surface(200, 100)
+		surface:SetInteraction("engage")
+		frames()
+
+		with_window_mouse(function(move_mouse)
+			engage(surface, frames)
+			move_mouse(surface.Owner.transform:GetWorldMatrix():TransformVector(Vec3(0, 0.6, 0)))
+			event.CallUpdate(1 / 60)
+			event.Call("MouseInput", "button_1", true)
+			T(surface:IsEngaged())["=="](false)
+			event.Call("MouseInput", "button_1", false)
+			engage(surface, frames)
+			-- the use key that engaged is still released later: only a press made while engaged leaves
+			event.Call("KeyInput", "e", false)
+			T(surface:IsEngaged())["=="](true)
+			event.Call("KeyInput", "e", true)
+			T(surface:IsEngaged())["=="](true)
+			event.Call("KeyInput", "e", false)
+			T(surface:IsEngaged())["=="](false)
+		end)
+
+		surface.Owner:Remove()
+	end)
+end

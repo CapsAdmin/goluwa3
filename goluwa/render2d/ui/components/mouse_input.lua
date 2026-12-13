@@ -296,6 +296,26 @@ function META.GetWindowPointer()
 	return window_pointer
 end
 
+local capture_pointer
+
+-- a capturing pointer takes the window's mouse and keyboard focus wherever no window panel is under the mouse;
+-- pointer.Track(pointer, window_mouse_position) moves it, pointer.OnPressOutside(pointer, button) gets presses off its tree
+-- and returns true to keep them from the window
+function META.SetCapturePointer(pointer)
+	capture_pointer = pointer
+
+	-- the window input reaches a capturing pointer even when no panel anywhere has mouse input
+	if pointer then
+		mouse_input.AddListeners()
+	elseif not META.Instances[1] then
+		mouse_input.RemoveListeners()
+	end
+end
+
+function META.GetCapturePointer()
+	return capture_pointer
+end
+
 function META.GetPointer(entity)
 	return entity:GetRoot().ui_pointer or window_pointer
 end
@@ -318,6 +338,11 @@ end
 
 function Pointer:IsWindow()
 	return self.root == nil
+end
+
+-- whether the window's mouse and keyboard reach this pointer's tree: tooltips, menus and keyboard focus follow it
+function Pointer:HasWindowInput()
+	return self.root == nil or self == capture_pointer
 end
 
 function Pointer:IsInside()
@@ -455,7 +480,7 @@ function Pointer:DispatchButton(button, press)
 
 	local pos = self:GetPosition()
 	local result
-	local takes_focus = self:IsWindow()
+	local takes_focus = self:HasWindowInput()
 
 	if self.root then self.buttons[button] = press or nil end
 
@@ -640,7 +665,33 @@ function Pointer:Update(skip_move)
 end
 
 do
+	local function is_over_window_panel()
+		return window_pointer.last_hovered:IsValid() and window_pointer.last_hovered ~= Panel.World
+	end
+
 	function mouse_input.MouseInput(button, press)
+		local capture = capture_pointer
+
+		if
+			capture and
+			(
+				press and
+				not is_over_window_panel()
+				or
+				not press and
+				capture.buttons[button]
+			)
+		then
+			capture:Track(system.GetWindow():GetMousePosition())
+
+			if not press or capture:IsInside() then
+				capture:DispatchButton(button, press)
+				return true
+			end
+
+			if capture:OnPressOutside(button) then return true end
+		end
+
 		return window_pointer:DispatchButton(button, press)
 	end
 
@@ -657,6 +708,17 @@ do
 		end
 
 		local cursor = window_pointer:Update(overridden)
+		local capture = capture_pointer
+
+		if capture then
+			if is_over_window_panel() and not next(capture.buttons) then
+				capture:Leave()
+				capture:Update()
+			else
+				capture:Track(system.GetWindow():GetMousePosition())
+				cursor = capture:Update() or cursor
+			end
+		end
 
 		cursor = overridden and mouse_input.cursor_override or cursor or "arrow"
 		local window = system.GetWindow()
@@ -700,7 +762,7 @@ function META:OnRemove()
 end
 
 function META:OnLastRemoved()
-	mouse_input.RemoveListeners()
+	if not capture_pointer then mouse_input.RemoveListeners() end
 end
 
 return META:Register()

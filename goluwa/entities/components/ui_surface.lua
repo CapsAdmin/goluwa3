@@ -12,6 +12,9 @@ local shapes = import("goluwa/entities/shapes.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 local system = import("goluwa/system.lua")
+local input = import("goluwa/input.lua")
+local View = import("goluwa/render3d/core/view.lua")
+local Quat = import("goluwa/structs/quat.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -23,6 +26,7 @@ META:GetSet("PixelSize", 0.001, {callback = "Invalidate"})
 META:GetSet("Resolution", 1, {callback = "Invalidate"})
 META:GetSet("Brightness", 150, {callback = "OnBrightnessChanged"})
 META:GetSet("Enabled", true)
+META:GetSet("Interaction", "aim", {enums = {"aim", "engage"}})
 META:EndStorable()
 local active = {}
 local COPY_DECLARATIONS = [[
@@ -170,18 +174,28 @@ function META:Leave()
 	self.pointer:Leave()
 end
 
--- a use press on a panel of the face belongs to that panel, so a usable parent does not also act on it
+-- a use press on a panel of the face belongs to that panel (on an engaging surface, the whole face), so a usable parent does not also act on it
 function META:OnUse(user, hit)
 	local x, y = self:LocalToPixel(self.Owner.transform:GetWorldMatrixInverse():TransformVector(hit.point))
 
-	if self:IsOnFace(x, y) and self.pointer:GetObjectAt(Vec2(x, y)) then return true end
+	if
+		self:IsOnFace(x, y) and
+		(
+			self.Interaction == "engage" or
+			self.pointer:GetObjectAt(Vec2(x, y))
+		)
+	then
+		return true
+	end
 end
 
 do
 	local aimed
 	local pressing
+	local engaged
 	local was_held = false
 	local aim_frame = 0
+	local use_key_down = false
 
 	local function find_surface(entity)
 		local current = entity
@@ -194,6 +208,8 @@ do
 	end
 
 	event.AddListener("UseAim", "ui_surface", function(user, origin, direction, hit, held)
+		if engaged then return end
+
 		aim_frame = system.GetFrameNumber()
 		-- a press stays with the surface it started on, so dragging off the edge keeps dragging
 		local surface = pressing or hit and find_surface(hit.entity)
@@ -212,6 +228,12 @@ do
 			end
 
 			if held and not was_held and surface.pointer:IsInside() then
+				if surface.Interaction == "engage" then
+					was_held = held
+					surface:Engage()
+					return
+				end
+
 				pressing = surface
 				surface.pointer:DispatchButton("button_1", true)
 			end
@@ -225,7 +247,168 @@ do
 		was_held = held
 	end)
 
-	function META:UpdatePointer()
+	local function get_cursor_ray()
+		local camera = render3d.GetMainCamera()
+		local window = system.GetWindow()
+		local size = window:GetSize()
+		return camera:GetPosition(),
+		camera:ScreenToWorldDirection(window:GetMousePosition(), size.x, size.y)
+	end
+
+	local function track_window_mouse(pointer)
+		local surface = pointer.surface
+		local x, y = surface:RayToPixel(get_cursor_ray())
+
+		-- a held button keeps following off the face, like a drag on the window
+		if surface:IsOnFace(x, y) or x and next(pointer.buttons) then
+			pointer:SetPosition(x, y)
+		else
+			pointer:Leave()
+		end
+	end
+
+	local function release_on_press_outside()
+		engaged:Release()
+		return true
+	end
+
+	local function capture(surface, on_press_outside)
+		surface.pointer.Track = track_window_mouse
+		surface.pointer.OnPressOutside = on_press_outside
+		MouseInput.SetCapturePointer(surface.pointer)
+	end
+
+	local function uncapture(surface)
+		local pointer = surface.pointer
+
+		for button in pairs(pointer.buttons) do
+			pointer:DispatchButton(button, false)
+		end
+
+		pointer:Leave()
+		pointer.Track = nil
+		pointer.OnPressOutside = nil
+		MouseInput.SetCapturePointer(nil)
+		local focused = objects.GetFocusedObject()
+
+		if focused and focused:IsValid() and focused:GetRoot() == surface.root then
+			objects.SetFocusedObject(NULL)
+		end
+	end
+
+	local FRAME_MARGIN = 1.1
+	local FRAME_SECONDS = 0.35
+
+	function META:GetFramingView()
+		local matrix = self.Owner.transform:GetWorldMatrix()
+		local center = matrix:TransformVector(Vec3(0, 0, 0))
+		local right = matrix:TransformVector(Vec3(1, 0, 0)) - center
+		local normal = (matrix:TransformVector(Vec3(0, 0, 1)) - center):GetNormalized()
+		local up = (matrix:TransformVector(Vec3(0, 1, 0)) - center):GetNormalized()
+		local size = system.GetWindow():GetSize()
+		local tan_half = math.tan(render3d.GetMainCamera():GetFOV() / 2)
+		local scale = right:GetLength() * self.PixelSize * FRAME_MARGIN / 2
+		local distance = math.max(self.Height * scale / tan_half, self.Width * scale / (tan_half * size.x / size.y))
+		return center + normal * distance,
+		Quat():SetLookDirection(normal * -1, up),
+		distance
+	end
+
+	-- the window's mouse, buttons and keyboard go to the surface until Release: the camera frames it, the player stops
+	function META:Engage()
+		if engaged == self then return end
+
+		if engaged then engaged:Release() end
+
+		if aimed == self then aimed = nil end
+
+		if pressing == self then pressing = nil end
+
+		self:Leave()
+		engaged = self
+		use_key_down = false
+		capture(self, release_on_press_outside)
+		system.GetWindow():PushMouseTrapRequest(self, false)
+		input.PushDisableFocus()
+		local position, rotation, distance = self:GetFramingView()
+		local camera = render3d.GetMainCamera()
+		self.view = View.New{
+			Priority = 1000,
+			HideHud = true,
+			NearZ = math.min(camera:GetNearZ(), distance / 4),
+		}
+		self.view_from_position = camera:GetPosition():Copy()
+		self.view_from_rotation = camera:GetRotation():Copy()
+		self.view_to_position = position
+		self.view_to_rotation = rotation
+		self.view_time = 0
+		self.view:Activate()
+	end
+
+	function META:Release()
+		if engaged ~= self then return end
+
+		engaged = nil
+		uncapture(self)
+		system.GetWindow():PopMouseTrapRequest(self)
+		input.PopDisableFocus()
+		self.view:Remove()
+		self.view = nil
+		render3d.CutCamera()
+	end
+
+	function META:IsEngaged()
+		return engaged == self
+	end
+
+	function META.GetEngaged()
+		return engaged
+	end
+
+	-- escape and the use key leave; both go to a focused panel first (a menu closes on escape) and never while typing
+	event.AddListener(
+		"KeyInput",
+		"ui_surface_engaged",
+		function(key, press)
+			if not engaged then return end
+
+			local focused = objects.GetFocusedObject()
+
+			if focused and focused:IsValid() and focused.text and focused.text:GetEditable() then
+				return
+			end
+
+			if key == "escape" then
+				if press then engaged:Release() end
+
+				return true
+			end
+
+			-- the use key leaves on release, so the player never sees it held and uses again
+			if key == "e" then
+				if press then
+					use_key_down = true
+				elseif use_key_down then
+					use_key_down = false
+					engaged:Release()
+				end
+
+				return true
+			end
+		end,
+		{priority = 99}
+	)
+
+	function META:UpdatePointer(dt)
+		if engaged == self then
+			self.view_time = self.view_time + dt
+			local t = math.min(self.view_time / FRAME_SECONDS, 1)
+			t = t * t * (3 - 2 * t)
+			self.view:SetPosition(self.view_from_position + (self.view_to_position - self.view_from_position) * t)
+			self.view:SetRotation(self.view_from_rotation:Interpolate(self.view_to_rotation, t))
+			return
+		end
+
 		if self == aimed and aim_frame < system.GetFrameNumber() - 1 then
 			self:Leave()
 			aimed = nil
@@ -236,6 +419,8 @@ do
 	end
 
 	function META:OnRemove()
+		self:Release()
+
 		if aimed == self then aimed = nil end
 
 		if pressing == self then pressing = nil end
@@ -290,13 +475,14 @@ function META:OnAdd()
 	}
 	self.root.transform:SetPivot(Vec2(0, 0))
 	self.pointer = MouseInput.NewPointer(self.root)
+	self.pointer.surface = self
 	self.dirty = true
 	active[self] = true
 end
 
-event.AddListener("Update", "ui_surfaces", function()
+event.AddListener("Update", "ui_surfaces", function(dt)
 	for surface in pairs(active) do
-		surface:UpdatePointer()
+		surface:UpdatePointer(dt)
 	end
 end)
 

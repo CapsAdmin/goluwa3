@@ -408,7 +408,7 @@ function META:open_menu()
 	)
 	self:animate_indicator(1)
 
-	if use_search and self:GetPointer():IsWindow() then
+	if use_search and self:GetPointer():HasWindowInput() then
 		timer.Delay(0, function()
 			if self._search_edit and self._search_edit:IsValid() then
 				self._search_edit:RequestTextFocus()

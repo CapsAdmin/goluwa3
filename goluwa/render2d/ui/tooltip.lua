@@ -239,8 +239,8 @@ function tooltip.Attach(panel, source, options)
 	panel:EnsureComponent("mouse_input")
 
 	panel:AddLocalListener("OnHover", function(_, hovered)
-		-- the tooltip lives on the window, so only the window mouse shows it
-		if hovered and panel:GetPointer():IsWindow() then
+		-- the tooltip lives on the window, so it shows only where the window mouse reaches
+		if hovered and panel:GetPointer():HasWindowInput() then
 			tooltip.Show(panel, source, options)
 		else
 			tooltip.Hide(panel)

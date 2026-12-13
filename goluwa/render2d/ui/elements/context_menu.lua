@@ -66,8 +66,8 @@ function META:OnOpened()
 	self.transform:SetSize(self:GetParent().transform:GetSize():Copy())
 	self:update_menu_position(self._root)
 
-	-- keyboard focus belongs to the window: a menu on a ui surface must not take the game's keys
-	if self:GetPointer():IsWindow() then self._root:RequestFocus() end
+	-- only trees the window's input reaches take keyboard focus: a menu on an aimed ui surface must not take the game's keys
+	if self:GetPointer():HasWindowInput() then self._root:RequestFocus() end
 end
 
 function META:OnClose()
