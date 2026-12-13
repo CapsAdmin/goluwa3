@@ -58,10 +58,16 @@ function META:OnCreate()
 	self._root = root
 	self.transform:SetSize(Vec2(render2d.GetSize()))
 	self.transform:SetPosition(Vec2(0, 0))
-	root:RequestFocus()
 	self:AddChild(root)
-	self:update_menu_position(root)
 	self:update_animations()
+end
+
+function META:OnOpened()
+	self.transform:SetSize(self:GetParent().transform:GetSize():Copy())
+	self:update_menu_position(self._root)
+
+	-- keyboard focus belongs to the window: a menu on a ui surface must not take the game's keys
+	if self:GetPointer():IsWindow() then self._root:RequestFocus() end
 end
 
 function META:OnClose()
@@ -84,10 +90,12 @@ function META:OnMouseInput(button, press)
 end
 
 function META:OnDraw()
-	local w, h = render2d.GetSize()
+	local parent_size = self:GetParent().transform:GetSize()
 	local size = self.transform:GetSize()
 
-	if size.x ~= w or size.y ~= h then self.transform:SetSize(Vec2(w, h)) end
+	if size.x ~= parent_size.x or size.y ~= parent_size.y then
+		self.transform:SetSize(parent_size:Copy())
+	end
 
 	for _, menu in ipairs(self:GetChildren()) do
 		self:update_menu_position(menu)
@@ -111,8 +119,9 @@ function META:get_submenus()
 end
 
 do
-	local function get_anchor_position(anchor, placement, menu_size, world_size)
-		local ax, ay = anchor.transform:GetWorldMatrix():GetTranslation()
+	local function get_anchor_position(container, anchor, placement, menu_size, world_size)
+		local origin = container.transform:GlobalToLocal(anchor.transform:LocalToGlobal(Vec2(0, 0)))
+		local ax, ay = origin.x, origin.y
 		local anchor_size = anchor.transform:GetSize()
 		local x = ax
 		local y = ay
@@ -149,6 +158,7 @@ do
 
 		if menu.ContextMenuAnchor and menu.ContextMenuAnchor:IsValid() then
 			position = get_anchor_position(
+				self,
 				menu.ContextMenuAnchor,
 				menu.ContextMenuPlacement or "below_left",
 				menu_size,
@@ -237,10 +247,16 @@ function META:RequestClose(relay_button)
 
 	if relay_button and not self._relaying then
 		self._relaying = true
+		local pointer = self:GetPointer()
 
 		timer.Delay(0, function()
 			self._relaying = false
-			event.Call("MouseInput", relay_button, true)
+
+			if pointer:IsWindow() then
+				event.Call("MouseInput", relay_button, true)
+			else
+				pointer:DispatchButton(relay_button, true)
+			end
 		end)
 	end
 

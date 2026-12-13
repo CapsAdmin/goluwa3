@@ -122,8 +122,8 @@ do
 end
 
 do
-	function Panel.CloseContextMenu()
-		for _, child in ipairs(Panel.World:GetChildren()) do
+	function Panel.CloseContextMenu(root)
+		for _, child in ipairs((root or Panel.World):GetChildren()) do
 			if child.is_context_menu then
 				if child.RequestClose then
 					child:RequestClose()
@@ -134,19 +134,28 @@ do
 		end
 	end
 
+	-- the menu opens in the panel tree of its anchor, so a menu from a ui surface stays on that surface
 	function Panel.OpenContextMenu(props, ...)
-		Panel.CloseContextMenu()
+		local pointer = props.Anchor and
+			props.Anchor:GetPointer() or
+			Panel.GetValidComponents().mouse_input.GetWindowPointer()
+		local root = pointer:GetRoot()
+		Panel.CloseContextMenu(root)
 
 		if not props.Position then
-			props.Position = system.GetWindow():GetMousePosition():Copy()
+			props.Position = root.transform:GlobalToLocal(pointer:GetPosition())
 		end
 
 		if not props.Key then props.Key = "ContextMenu" end
 
 		local ContextMenu = import("goluwa/render2d/ui/elements/context_menu.lua")
-		local menu = ContextMenu(props)(...)
-		menu.is_context_menu = true
-		return Panel.World:Ensure(menu)
+		local created = ContextMenu(props)(...)
+		created.is_context_menu = true
+		local menu = root:Ensure(created)
+
+		if menu == created then menu:OnOpened() end
+
+		return menu
 	end
 end
 

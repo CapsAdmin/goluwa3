@@ -160,7 +160,7 @@ function META:select_option(index)
 		self._suppress_next_open = false
 	end)
 
-	Panel.CloseContextMenu()
+	Panel.CloseContextMenu(self:GetPointer():GetRoot())
 	self:SetValue(value)
 	self.OnSelect(value, text, index, self)
 end
@@ -273,8 +273,9 @@ end
 
 function META:build_scroll_menu(use_search, scroll_threshold)
 	local search_height = theme.active:GetInputHeight(self.FontSize)
-	local _, dropdown_y = self.transform:GetWorldMatrix():GetTranslation()
-	local world_height = Panel.World.transform:GetHeight()
+	local root = self:GetPointer():GetRoot()
+	local dropdown_y = root.transform:GlobalToLocal(self.transform:LocalToGlobal(Vec2(0, 0))).y
+	local world_height = root.transform:GetHeight()
 	local available_below = math.max(dropdown_y, world_height - (dropdown_y + self.transform:GetHeight()))
 	local body_height = scroll_threshold
 
@@ -407,7 +408,7 @@ function META:open_menu()
 	)
 	self:animate_indicator(1)
 
-	if use_search then
+	if use_search and self:GetPointer():IsWindow() then
 		timer.Delay(0, function()
 			if self._search_edit and self._search_edit:IsValid() then
 				self._search_edit:RequestTextFocus()
@@ -424,11 +425,9 @@ function META:OnUpdate()
 		return
 	end
 
-	local x = self.transform:GetWorldMatrix():GetTranslation()
-	local width = math.max(
-		self.transform:GetWidth(),
-		math.min(self._menu_width, Panel.World.transform:GetWidth() - x)
-	)
+	local root_transform = self:GetPointer():GetRoot().transform
+	local x = root_transform:GlobalToLocal(self.transform:LocalToGlobal(Vec2(0, 0))).x
+	local width = math.max(self.transform:GetWidth(), math.min(self._menu_width, root_transform:GetWidth() - x))
 	local root = self._menu:GetRootMenu()
 	root.layout:SetMinSize(Vec2(width, 0))
 	root.layout:SetMaxSize(Vec2(width, 0))
@@ -441,7 +440,7 @@ end
 
 function META:OnEscapeKeyInput(key, press)
 	if press and key == "escape" then
-		Panel.CloseContextMenu()
+		Panel.CloseContextMenu(self:GetPointer():GetRoot())
 		return true
 	end
 end
