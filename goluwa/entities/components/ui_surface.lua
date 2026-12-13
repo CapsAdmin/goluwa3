@@ -15,6 +15,8 @@ local system = import("goluwa/system.lua")
 local input = import("goluwa/input.lua")
 local View = import("goluwa/render3d/core/view.lua")
 local Quat = import("goluwa/structs/quat.lua")
+local raycast = import("goluwa/render3d/core/raycast.lua")
+local players = import("goluwa/network/players.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -247,6 +249,8 @@ do
 		was_held = held
 	end)
 
+	local cursor_surface
+
 	local function get_cursor_ray()
 		local camera = render3d.GetMainCamera()
 		local window = system.GetWindow()
@@ -272,6 +276,8 @@ do
 		return true
 	end
 
+	local function pass_press_outside() end
+
 	local function capture(surface, on_press_outside)
 		surface.pointer.Track = track_window_mouse
 		surface.pointer.OnPressOutside = on_press_outside
@@ -294,6 +300,46 @@ do
 		if focused and focused:IsValid() and focused:GetRoot() == surface.root then
 			objects.SetFocusedObject(NULL)
 		end
+	end
+
+	local CURSOR_REACH = 10
+
+	local function is_not_player(entity, player)
+		return entity ~= player and not entity:ContainsParent(player)
+	end
+
+	-- with the cursor free over a pass through panel (the held desktop) the world shows through, so the surface under
+	-- the cursor takes the window's mouse directly, without engaging
+	local function update_cursor_surface()
+		if engaged then return end
+
+		local hovered = MouseInput.GetHoveredObject()
+		local surface
+
+		if hovered:IsValid() and hovered.mouse_input:GetPassThrough() then
+			local origin, direction = get_cursor_ray()
+			local hit = raycast.CastClosestUnskinned(origin, direction, CURSOR_REACH, is_not_player, players.GetLocal() or NULL)
+			surface = hit and find_surface(hit.entity)
+		end
+
+		-- a drag stays with the surface it started on
+		if cursor_surface and next(cursor_surface.pointer.buttons) then
+			surface = cursor_surface
+		end
+
+		if surface == cursor_surface then return end
+
+		if cursor_surface then uncapture(cursor_surface) end
+
+		cursor_surface = surface
+
+		if surface then capture(surface, pass_press_outside) end
+	end
+
+	event.AddListener("Update", "ui_surface_cursor", update_cursor_surface)
+
+	function META.GetUnderCursor()
+		return cursor_surface
 	end
 
 	local FRAME_MARGIN = 1.1
@@ -323,6 +369,11 @@ do
 		if aimed == self then aimed = nil end
 
 		if pressing == self then pressing = nil end
+
+		if cursor_surface then
+			uncapture(cursor_surface)
+			cursor_surface = nil
+		end
 
 		self:Leave()
 		engaged = self
@@ -415,11 +466,16 @@ do
 			pressing = nil
 		end
 
-		self.pointer:Update()
+		if self ~= cursor_surface then self.pointer:Update() end
 	end
 
 	function META:OnRemove()
 		self:Release()
+
+		if cursor_surface == self then
+			uncapture(self)
+			cursor_surface = nil
+		end
 
 		if aimed == self then aimed = nil end
 

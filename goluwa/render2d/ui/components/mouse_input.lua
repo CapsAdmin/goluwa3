@@ -665,8 +665,12 @@ function Pointer:Update(skip_move)
 end
 
 do
+	-- a pass through panel (the held desktop) shows the world, so it does not keep the mouse from a capturing pointer
 	local function is_over_window_panel()
-		return window_pointer.last_hovered:IsValid() and window_pointer.last_hovered ~= Panel.World
+		local hovered = window_pointer.last_hovered
+		return hovered:IsValid() and
+			hovered ~= Panel.World and
+			not hovered.mouse_input:GetPassThrough()
 	end
 
 	function mouse_input.MouseInput(button, press)

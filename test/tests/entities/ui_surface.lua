@@ -296,4 +296,53 @@ do
 
 		surface.Owner:Remove()
 	end)
+
+	T.Test3D("with the cursor free over a pass through panel the ui surface under it takes the mouse without engaging", function(frames)
+		local surface = create_surface(200, 100)
+		surface:SetInteraction("engage")
+		local button = add_box(surface, Vec2(80, 30), Vec2(40, 40))
+		local clicks = 0
+
+		button:AddLocalListener("OnMouseInput", function(_, key, press)
+			if key == "button_1" and press then clicks = clicks + 1 end
+
+			return true
+		end)
+
+		local view = View.New{Position = Vec3(0, 1, 3), Rotation = QuatDeg3(0, 0, 0), Priority = 10}:Activate()
+		local backdrop = Panel.New{Parent = Panel.World, ComponentSet = {"transform", "visual", "mouse_input"}}
+		backdrop.transform:SetSize(Vec2(800, 600))
+		backdrop.mouse_input:SetPassThrough(true)
+		frames()
+		event.CallUpdate(1 / 60)
+
+		with_window_mouse(function(move_mouse)
+			move_mouse(panel_center(surface, button))
+			event.CallUpdate(1 / 60)
+			event.CallUpdate(1 / 60)
+			T(surface.GetUnderCursor() == surface)["=="](true)
+			T(surface:GetPointer():GetHoveredObject() == button)["=="](true)
+			event.Call("MouseInput", "button_1", true)
+			event.Call("MouseInput", "button_1", false)
+			T(clicks)["=="](1)
+			T(surface:IsEngaged())["=="](false)
+			T(View.GetActive() == view)["=="](true)
+			move_mouse(Vec3(0, 3, 0))
+			event.CallUpdate(1 / 60)
+			event.CallUpdate(1 / 60)
+			T(surface.GetUnderCursor())["=="](nil)
+			T(MouseInput.GetCapturePointer())["=="](nil)
+			move_mouse(panel_center(surface, button))
+			event.CallUpdate(1 / 60)
+			event.CallUpdate(1 / 60)
+			T(surface.GetUnderCursor() == surface)["=="](true)
+			backdrop:Remove()
+			event.CallUpdate(1 / 60)
+			event.CallUpdate(1 / 60)
+			T(surface.GetUnderCursor())["=="](nil)
+		end)
+
+		view:Remove()
+		surface.Owner:Remove()
+	end)
 end
