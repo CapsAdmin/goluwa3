@@ -17,6 +17,7 @@ function http.Request(tbl, no_task)
 	local client = HTTPClient.New()
 	client.socket:set_option("keepalive", true)
 	client.NoCodeError = true
+	client.StreamBody = tbl.stream
 	client.OnReceiveStatus = function(_, code, status)
 		if tbl.code_callback then
 			local ret = tbl.code_callback(tonumber(code), status)

@@ -285,11 +285,17 @@ function http.MixinHTTP(META)
 	end
 
 	function META:WriteBody(data)
-		self.http.raw_body:put(data)
+		local state = self.http
+
+		if self.StreamBody then
+			state.streamed_size = (state.streamed_size or 0) + #data
+		else
+			state.raw_body:put(data)
+		end
 	end
 
 	function META:GetWrittenBodySize()
-		return #self.http.raw_body
+		return self.http.streamed_size or #self.http.raw_body
 	end
 
 	function META:GetWrittenBodyString()
