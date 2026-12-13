@@ -100,12 +100,18 @@ local RADIO_SCRIPT = [[
 local objects = import("goluwa/objects/objects.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local CompoundShape = import("goluwa/physics/shapes/compound.lua")
+local Entity = import("goluwa/entities/entity.lua")
 local network = import("goluwa/network/network.lua")
 local radio = CLIENT and AUDIO and import("goluwa/audio/radio.lua")
 local radio_stations = import("lua/radio_stations.lua")
+local radio_screen = RENDER_3D and import("lua/radio_screen.lua")
+local react = RENDER_3D and import("goluwa/render2d/ui/react.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local META = objects.CreateTemplate("interactive_radio")
-local SPEAKER_HEIGHT = 0.11
+local SPEAKER_HEIGHT = 0.12
+local SCREEN_WIDTH = 0.2
+local SCREEN_NITS = 150
+local SCREEN_RESOLUTION = 4
 
 function META:Initialize()
 	self:AddGlobalEvent("Update")
@@ -115,19 +121,51 @@ function META:Initialize()
 		"rigid_body",
 		{
 			Shape = CompoundShape.New({
-				{Shape = BoxShape.New(Vec3(0.4, 0.22, 0.14)), Position = Vec3(0, 0.11, 0)},
+				{Shape = BoxShape.New(Vec3(0.44, 0.24, 0.14)), Position = Vec3(0, 0.12, 0)},
 			}),
 			MotionType = "static",
 		}
 	)
+
+	if radio_screen then
+		self.screen = Entity.New{
+			Name = "screen",
+			Parent = self.Owner,
+			Transient = true,
+			transform = {Position = Vec3(0.09, 0.13, 0.0735)},
+			ui_surface = {
+				Width = radio_screen.Width,
+				Height = radio_screen.Height,
+				PixelSize = SCREEN_WIDTH / radio_screen.Width,
+				Resolution = SCREEN_RESOLUTION,
+				Brightness = 0,
+			},
+		}.ui_surface
+		self.screen_props = {
+			OnPower = function()
+				self:SetInput("On", not self:GetInput("On"))
+			end,
+			OnStation = function(key)
+				self:SetInput("Station", key)
+			end,
+			OnLevel = function(level)
+				self:SetInput("Level", level)
+			end,
+		}
+		self.ui = react.Mount(radio_screen.View(self.screen_props), self.screen:GetRoot())
+	end
+end
+
+function META:GetInput(name)
+	return self.Owner:GetPrefab().prefab:GetInput(name)
+end
+
+function META:SetInput(name, value)
+	if network.HasAuthority() then self.Owner:GetPrefab().prefab:SetInput(name, value) end
 end
 
 function META:OnUsed(user)
-	if network.HasAuthority() then
-		local instance = self.Owner:GetPrefab().prefab
-		instance:SetInput("On", not instance:GetInput("On"))
-	end
-
+	self:SetInput("On", not self:GetInput("On"))
 	return true
 end
 
@@ -152,27 +190,70 @@ function META:GetSpeakerPosition()
 	return Vec3(x, y + SPEAKER_HEIGHT, z)
 end
 
+function META:UpdateScreen(on)
+	local props = self.screen_props
+	local status = self.station and self.station:GetStatus() or radio and "off" or "no audio"
+	local title = self.station and self.station:GetTitle()
+	local station = self:GetInput("Station")
+	local level = self:GetInput("Level")
+
+	if
+		props.On ~= on or
+		props.Station ~= station or
+		props.Level ~= level or
+		props.Status ~= status or
+		props.Title ~= title
+	then
+		props.On = on
+		props.Station = station
+		props.Level = level
+		props.Status = status
+		props.Title = title
+		self.ui:Render(radio_screen.View(table.shallow_copy(props)))
+	end
+
+	local brightness = SCREEN_NITS * self.level
+
+	if math.abs(self.screen:GetBrightness() - brightness) > 0.1 then
+		self.screen:SetBrightness(brightness)
+	end
+
+	self.screen:SetEnabled(on or self.level > 0.01)
+	-- a dark screen has nothing to use, so use on it reaches the power toggle
+	self.screen:SetInteraction(on and "engage" or "aim")
+
+	if not on then self.screen:Release() end
+end
+
 function META:OnUpdate(dt)
-	local instance = self.Owner:GetPrefab().prefab
-	local on = instance:GetInput("On")
-	local url = on and radio and radio_stations.GetUrl(instance:GetInput("Station")) or nil
+	local on = self:GetInput("On")
+	local url = on and radio and radio_stations.GetUrl(self:GetInput("Station")) or nil
 
 	if url ~= self.url then self:Tune(url) end
 
 	self.level = self.level + ((on and 1 or 0) - self.level) * math.min(dt * 10, 1)
-	self.led:SetLumen(instance:GetInput("Lumen") * self.level)
-	self.Owner.usable:SetPrompt(on and "turn off" or "turn on")
+	self.led:SetLumen(self:GetInput("Lumen") * self.level)
+	local prompt = on and "turn off" or "turn on"
 
+	if self.screen then
+		self:UpdateScreen(on)
+
+		if on and self.screen:GetPointer():IsInside() then prompt = "use screen" end
+	end
+
+	self.Owner.usable:SetPrompt(prompt)
 	local sound = self.station and self.station:GetSound()
 
 	if sound then
 		sound:SetPosition(self:GetSpeakerPosition())
-		sound:SetLevel(instance:GetInput("Level"))
+		sound:SetLevel(self:GetInput("Level"))
 	end
 end
 
 function META:OnRemove()
 	if self.station then self.station:Remove() end
+
+	if self.screen then self.screen.Owner:Remove() end
 end
 
 return META:Register()
@@ -294,10 +375,10 @@ prefab.Register(
 					parent = "root",
 					properties = {Name = "body"},
 					components = {
-						transform = {Position = Vec3(0, 0.11, 0)},
+						transform = {Position = Vec3(0, 0.12, 0)},
 						model = {
 							ModelPath = "models/box.lua",
-							ModelOptions = {size = Vec3(0.4, 0.22, 0.14)},
+							ModelOptions = {size = Vec3(0.44, 0.24, 0.14)},
 							MaterialConfig = {Color = Color(0.45, 0.28, 0.14, 1)},
 						},
 					},
@@ -307,24 +388,24 @@ prefab.Register(
 					parent = "root",
 					properties = {Name = "grille"},
 					components = {
-						transform = {Position = Vec3(-0.07, 0.11, 0.072)},
+						transform = {Position = Vec3(-0.12, 0.12, 0.072)},
 						model = {
 							ModelPath = "models/box.lua",
-							ModelOptions = {size = Vec3(0.2, 0.16, 0.006)},
+							ModelOptions = {size = Vec3(0.16, 0.18, 0.006)},
 							MaterialConfig = {Color = Color(0.08, 0.08, 0.08, 1)},
 						},
 					},
 				},
 				{
-					guid = "dial",
+					guid = "bezel",
 					parent = "root",
-					properties = {Name = "dial"},
+					properties = {Name = "bezel"},
 					components = {
-						transform = {Position = Vec3(0.12, 0.13, 0.076), Rotation = QuatDeg3(90, 0, 0)},
+						transform = {Position = Vec3(0.09, 0.13, 0.071)},
 						model = {
-							ModelPath = "models/cylinder.lua",
-							ModelOptions = {radius = 0.03, height = 0.012},
-							MaterialConfig = {Color = Color(0.75, 0.7, 0.55, 1)},
+							ModelPath = "models/box.lua",
+							ModelOptions = {size = Vec3(0.214, 0.134, 0.004)},
+							MaterialConfig = {Color = Color(0.03, 0.03, 0.03, 1)},
 						},
 					},
 				},
@@ -333,10 +414,10 @@ prefab.Register(
 					parent = "root",
 					properties = {Name = "led"},
 					components = {
-						transform = {Position = Vec3(0.12, 0.19, 0.075)},
+						transform = {Position = Vec3(0.205, 0.215, 0.075)},
 						model = {
 							ModelPath = "models/sphere.lua",
-							ModelOptions = {radius = 0.008},
+							ModelOptions = {radius = 0.006},
 							MaterialConfig = {Color = Color(1, 0.2, 0.1, 1)},
 						},
 						light_point = {Range = 3000, OcclusionMap = false, Color = Color(1, 0.2, 0.1, 1)},
@@ -347,7 +428,7 @@ prefab.Register(
 					parent = "root",
 					properties = {Name = "antenna"},
 					components = {
-						transform = {Position = Vec3(0.17, 0.4, -0.04)},
+						transform = {Position = Vec3(0.19, 0.42, -0.04)},
 						model = {
 							ModelPath = "models/box.lua",
 							ModelOptions = {size = Vec3(0.008, 0.36, 0.008)},

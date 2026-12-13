@@ -62,6 +62,18 @@ radio_stations.List = {
 	},
 }
 
+function radio_stations.Find(key)
+	for i, station in ipairs(radio_stations.List) do
+		if station.Key == key then return station, i end
+	end
+end
+
+function radio_stations.GetNext(key, offset)
+	local _, i = radio_stations.Find(key)
+	local count = #radio_stations.List
+	return radio_stations.List[((i or 1) - 1 + offset) % count + 1].Key
+end
+
 function radio_stations.GetUrl(key_or_url)
 	for _, station in ipairs(radio_stations.List) do
 		if station.Key == key_or_url then return station.Url end
