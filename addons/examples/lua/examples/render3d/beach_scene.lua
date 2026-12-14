@@ -82,5 +82,10 @@ scene.views = {
 		pos = Vec3(8.826541, 12.097156, 7.299432),
 		target = Vec3(-2, 5, 16),
 	},
+	{
+		name = "shore",
+		pos = Vec3(14.604072, 14.891147, -3.343017),
+		target = Vec3(14.0, 1.0, 4.0),
+	},
 }
 return scene

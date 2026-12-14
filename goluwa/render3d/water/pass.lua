@@ -1580,7 +1580,7 @@ list.insert(
 
 			]] .. caustics.GetCoverageGLSL("water_data") .. [[
 
-			static const float WET_DARKENING = 0.52;
+			static const float WET_DARKENING = 0.38;
 
 			float3 relight_submerged(Water w, float2 uv, float3 scene_color, float3 world_pos, float3 caustic) {
 				float depth = w.surface_y - world_pos.y;
@@ -2107,7 +2107,7 @@ if (w.volume >= 0) {
 				float wash_width = SHORE_FOAM_WIDTH * lerp(0.5, 1.5, value_noise2(surface_pos.xz * 0.09 + 3.1)) * (1.0 + 0.2 * swash);
 				float reach = shore_distance / wash_width;
 				float patches = value_noise2(foam_xz * 0.55 + drift) * 0.6 + value_noise2(foam_xz * 1.6 - drift) * 0.4;
-				float shore_density = smoothstep(reach + 0.05, reach + 0.45, patches * 1.3 - 0.15) * (1.0 - smoothstep(0.9, 1.4, reach)) * (1.0 - 0.7 * clamp(reach, 0.0, 1.0)) * lerp(0.5, 0.9, value_noise2(foam_xz * 3.1 + drift * 2.0)) * shore_fade * shore_amount;
+				float shore_density = smoothstep(reach + 0.05, reach + 0.45, patches * 1.3 - 0.15) * (1.0 - smoothstep(0.9, 1.4, reach)) * (1.0 - 0.7 * clamp(reach, 0.0, 1.0)) * lerp(0.5, 0.9, value_noise2(foam_xz * 3.1 + drift * 2.0)) * shore_fade * shore_amount * smoothstep(0.0, 0.3, reach);
 				float flow_density = 0.0;
 				float speed = length(w.flow);
 
@@ -2120,7 +2120,7 @@ if (w.volume >= 0) {
 
 				float density = max(max(cap_density, shore_density), flow_density) * max(smoothstep(0.0, 0.6, shore_distance), smoothstep(0.03, 0.12, shore_depth));
 
-				if (shore_blend < 1.0) color = lerp(apply_wetness(in_uv, get_scene_color(in_uv), shore_floor, above_view_dir, 1.0, 1.0), color, shore_blend);
+				if (shore_blend < 1.0) color = lerp(apply_wetness(in_uv, get_scene_color(in_uv), shore_floor, above_view_dir, 1.0, smoothstep(0.05, 0.4, shore_depth) * 0.6), color, shore_blend);
 
 				above_unfiltered = 1.0 - shore_blend;
 
@@ -2485,7 +2485,7 @@ if (w.volume >= 0) {
 							float above = above_wave.x;
 							if (above < 3.0) {
 								float swash_wet = water_data.ocean_enabled != 0 ? get_swash_wetness(scene_pos) : 0.0;
-								scene_color = apply_wetness(in_uv, scene_color, scene_pos, -ray_dir, max(get_wetness(scene_pos, above, above_wave.y), swash_wet), 1.0 - smoothstep(0.0, 0.1, above));
+								scene_color = apply_wetness(in_uv, scene_color, scene_pos, -ray_dir, max(get_wetness(scene_pos, above, above_wave.y), swash_wet), (1.0 - smoothstep(0.0, 0.5, above)) * 0.5);
 							}
 						}
 
