@@ -12,6 +12,13 @@ Re-measure before trusting any number, including numbers in commit messages or e
 - Identical code varies between processes (scenes can land in different states, e.g. by draw count). Compare variants alternating inside one process with a throwaway first run, or take medians over several processes, and compare draws per frame to see whether runs are in the same state. Do not measure before the ray tracing scene is ready and loading has finished.
 - Env vars set to `""` are truthy in Lua. Build-time pvars must be set through `GOLUWA_PVARS` (`goluwa/cli/pvars.lua`), see agent-notes/index.md.
 - A change to shared GLSL makes the driver recompile every pipeline using it on the next run (see Caches): run twice.
+- A/B against HEAD with a worktree: `git worktree add --detach <scratchpad>/base HEAD`, symlink `storage` (remove the empty dir first) and the content addons (`addons/__assets`, `__pbr_assets`, `local`) into it, and run both alternately. Single runs are too noisy for small differences.
+- The first run after a shader edit captures frames while the changed pipelines still compile: GI passes are missing, shots come out near black (tiny PNGs) and probe readbacks read 0, which looks like a fix. Run shader variants twice and use the warm run; measure lighting after it has settled, not in the first seconds.
+- Rooms with GI can reach a different settled state per run (seam leaks show up after ~10 s): A/B by switching a runtime value back and forth inside one run (A,B,A,B), not across runs.
+- Raw ReSTIR (reuse off) is so heavy tailed that a sampler with a lower cosine share reads darker over a few hundred frames even when unbiased: compare against a sampler that wastes the same share of rays.
+- Freezing elapsed time blocks `Shot.WaitLoaded`: unfreeze while a view loads. Starting `jit.log` flushes all traces, so the first seconds are inflated. Per frame GPU readback probes (`store.Download`) serialize the GPU and can hide timing bugs: check free-running too.
+- Never `pkill -f` a pattern that matches the calling shell. Other sessions' engines share the GPU: concurrent runs fail with `failed to allocate memory for small buffers`, rerun that file alone before judging.
+- Splitting a spilling shader into passes helps when the stalls are memory or spills, not when they are ray core stalls (`long_scoreboard_rtcore`). Check `[pipeline] ... spills` (`GOLUWA_PIPELINE_STATS=1`) and the Nsight stall reasons before tuning math or splitting.
 
 ## Screenshot A/B
 

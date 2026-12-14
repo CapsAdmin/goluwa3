@@ -42,6 +42,7 @@ Map:
 - Ghosts come from the brightest lights on screen; the largest are traced through the real glass, the rest are paraxial aperture images. The sensor counts as a reflecting surface.
 - With a lens, bloom weights come from the lens's own point spread (aperture diffraction, dirt, smear), energy conserving, and the bloom threshold and floor are off.
 - Point spread tables are built on the GPU and must match the CPU `eye_psf` path; compare against it after changing them. `lens.GetBuilt` keeps optics and aperture apart so aperture edits are cheap.
+- Eye mode glare, defocus and the starburst convert degrees to pixels with `eye.display_fov` (`exposure.GetPixelsPerDegree`), not the game camera FOV, so zoom does not grow the glare. The default 90 is a hand tuned placeholder that depends on the screen size and viewing distance: do not retune it unasked. A larger value makes the glare smaller on screen; `r_bloom_strength` is the separate intensity knob.
 
 ## Choosing the GI
 
@@ -241,6 +242,7 @@ The world is a planet of radius `planet.RADIUS` (`goluwa/planet.lua`) touching t
 - A converged mean says nothing about shimmer; compare captures far enough apart in time that history hysteresis does not correlate them.
 - Test scenes set `MetallicMultiplier = 0` explicitly for non-metals.
 - Compare GI against a reference (the path tracer, or ReSTIR's plain ray mode), not one GI system against another.
+- In `calibration_room.lua` the dim cards come from the room's roughness 0.9 under the EON diffuse model, not from the light. The room has both a point light and an emissive flame, so DDGI counts the flame twice (emissive is not a light, by design). `r_hdr_paper_white` is tuned by eye against the room as it is: changing its roughness, the EON mapping or the emissive and probe behaviour shifts that tuning, so leave them unless decided.
 
 ## Path traced reference
 

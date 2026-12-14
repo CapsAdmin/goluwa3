@@ -11,6 +11,7 @@
 ## Keeping tests fast
 
 - A cold pipeline cache (new machine, new driver, or `GOLUWA_VULKAN`/`VK_DRIVER_FILES` changed) makes the first run much slower and can push files past the kill limit. Run twice before judging times or failures, and use the same driver as for the engine. More `--jobs` than the default is not necessarily faster.
+- After a change to the gbuffer or translucent shader text, the heavy multi draw variants compile cold under validation for minutes on one thread pool worker and the runner kills the file at its limit, so every Test3D file looks hung. Warm once with `GOLUWA_TEST_KILL_SECONDS=600 luajit glw test <one Test3D file>`, or check logic first with `GOLUWA_VALIDATE=0`. Test workers hide engine logs: to find the slow pipeline, log names around `PipelineCache:RunCreate`.
 - Tests that need game content (gmod) start with `T.HasGmod()` and return `T.Unavailable(...)` / `T.Skip(...)` without it.
 - `Texture:GetPixel` downloads the whole texture on every call. Read many pixels from one `texture:Download()`.
 - `render3d.Initialize` rebuilds every pass. Do it at most once per test; nothing after the file needs the old passes.

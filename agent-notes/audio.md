@@ -117,3 +117,4 @@ You cannot listen, so render offline and measure: swap `audio.state` for `audio.
 - Generated noisy sounds: measure band energies, not zero crossings.
 - Calibrate the environment in controlled rooms (axis aligned boxes with per face materials, openings, a ground plane outdoors) against a source ray reference with a receiver sphere. Compare the reverberant energy and the direct window separately against the dry direct sound, and compare energy per time bin against the full direct burst.
 - Write a 16 bit wav to hand the user something to listen to.
+- Fix only deviations that measurements show against a physical reference (Eyring, a source ray reference). Do not add perceptual compensation (global wet trims, fudge factors) because a room feels larger or smaller than it is; mention such tweaks as options instead.

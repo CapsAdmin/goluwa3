@@ -28,6 +28,10 @@ end, {settle = 3, converge = 0.5})
 - A camera that jumps (a cut) calls `render3d.CutCamera()` in that frame so the jump makes no motion vectors and TAA drops its history.
 - For A/B comparisons freeze time-driven effects and lock exposure (see performance.md "Screenshot A/B"). After a camera change, let temporal history converge before capturing.
 
+### Reading shots
+
+- A file of several MB gets lossy recompression when viewed (engine PNGs are ~1.2 MB at 1080p and read clean); small files are lossless up to ~1568 px. Re-save big ones compressed or crop them at 1:1 up to 1568 px, never resize sheets to fit more in. Banded or posterized gradients seen in a viewed shot are this compression, not the renderer: read pixel values numerically (`TextureDownloaded:GetPixel`) when precision matters.
+
 ### Camera scale
 
 The camera has a `Scale` (how big the observer is; `View` carries it like `FOV`). The player's camera sets it from the character scale and the `r_view_scale` pvar. Systems tuned for a human sized observer read `render3d.GetCamera():GetScale()`; shaders read `view_scale` from the camera block; CPU caches that must not rebuild every frame use `render3d.GetSnappedViewScale()` and rebuild on `ViewScaleChanged`. Only distances about how far the observer cares or resolves scale with it (shadow and GI ranges, draw distances, near plane); physical quantities (fog density, atmosphere, light range, material sizes) stay in meters.
