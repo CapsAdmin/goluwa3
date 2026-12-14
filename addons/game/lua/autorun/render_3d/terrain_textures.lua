@@ -194,15 +194,24 @@ LAYERS.snow = {
 	]=],
 }
 LAYERS.sand = {
-	Depth = 0.03,
+	Size = 1024,
+	Depth = 0.025,
 	Height = [=[
 		float sand_ripples(float2 uv) {
-			float warp = tile_gfbm(uv + 0.2, 3.0, 3, 0.5) * 0.1;
-			float r = sin((uv.y + warp + uv.x * 0.15) * 6.2831853 * 26.0);
+			// Two-scale warp breaks the sine periodicity
+			float warp = tile_gfbm(uv + 0.2, 3.0, 3, 0.5) * 0.22
+			           + tile_gfbm(uv + 1.9, 11.0, 2, 0.5) * 0.08;
+			// Primary ripples: fewer cycles, irregular phase
+			float r = sin((uv.y + warp + uv.x * 0.12) * 6.2831853 * 18.0);
 			r = r * 0.5 + 0.5;
 			r = r * r * (3.0 - 2.0 * r);
-			float mask = smoothstep(0.3, 0.7, tile_fbm(uv + 2.1, 3.0, 3, 0.5));
-			return r * mask;
+			// Faint cross-ripples break the striped look
+			float warp2 = tile_gfbm(uv + 3.1, 4.0, 2, 0.5) * 0.14;
+			float r2 = sin((uv.x + warp2 + uv.y * 0.07) * 6.2831853 * 7.0);
+			r2 = (r2 * 0.5 + 0.5) * 0.28;
+			// Patchy mask so ripples come and go naturally
+			float mask = smoothstep(0.2, 0.65, tile_fbm(uv + 2.1, 2.5, 4, 0.5));
+			return (r + r2) * mask;
 		}
 
 		float3 sand_pebbles(float2 uv) {
@@ -215,24 +224,27 @@ LAYERS.sand = {
 		float layer_height(float2 uv) {
 			float dunes = tile_fbm(uv, 4.0, 3, 0.5);
 			float grains = tile_fbm(uv + 4.4, 256.0, 2, 0.5);
-			return dunes * 0.35 + sand_ripples(uv) * 0.45 + grains * 0.12 + sand_pebbles(uv).x * 0.15;
+			return dunes * 0.35 + sand_ripples(uv) * 0.35 + grains * 0.12 + sand_pebbles(uv).x * 0.15;
 		}
 	]=],
 	Albedo = [=[
 		float h = layer_height(uv);
 		float3 pebbles = sand_pebbles(uv);
-		float tone = tile_fbm(uv + 7.7, 5.0, 4, 0.5);
+		float tone  = tile_fbm(uv + 7.7,  5.0, 4, 0.5);
+		float broad = tile_fbm(uv + 3.3, 22.0, 3, 0.5); // large-scale wet/dry patches
 		float grains = tile_fbm(uv + 4.4, 256.0, 2, 0.5);
 		float specks = step(0.975, tile_hash(floor(uv * 700.0)));
-		float3 pale = float3(0.66, 0.58, 0.44);
-		float3 warm = float3(0.56, 0.46, 0.32);
+		float3 pale = float3(0.63, 0.56, 0.42);
+		float3 warm = float3(0.50, 0.40, 0.28);
+		float3 wet  = float3(0.40, 0.33, 0.23);
 		float3 col = lerp(warm, pale, smoothstep(0.3, 0.75, tone));
-		col *= lerp(0.88, 1.08, grains);
-		col *= lerp(0.9, 1.05, h);
-		col = lerp(col, float3(0.2, 0.19, 0.18), specks * 0.5);
-		float3 pebble = lerp(float3(0.72, 0.68, 0.62), float3(0.3, 0.28, 0.26), tile_hash(pebbles.yz + 3.0));
-		col = lerp(col, pebble, pebbles.x * 0.8);
-		return float4(col, 0.92 - pebbles.x * 0.2);
+		col = lerp(col, wet, smoothstep(0.6, 0.88, broad) * 0.30);
+		col *= lerp(0.90, 1.06, grains);
+		col *= lerp(0.93, 1.04, h);
+		col = lerp(col, float3(0.20, 0.19, 0.18), specks * 0.45);
+		float3 pebble = lerp(float3(0.70, 0.66, 0.60), float3(0.28, 0.26, 0.24), tile_hash(pebbles.yz + 3.0));
+		col = lerp(col, pebble, pebbles.x * 0.75);
+		return float4(col, 0.91 - pebbles.x * 0.18);
 	]=],
 }
 LAYERS.boulders = {
