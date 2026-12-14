@@ -1601,11 +1601,12 @@ list.insert(
 				float soaked = depth > 0.0 ? 1.0 : 0.0;
 				float near = w.volume < 0 ? nearshore_weight(world_pos.xz) : 0.0;
 
-				// near the shore the water over the floor is the simulation's, above or below the sea's level
+				// near the shore the water over the floor is the simulation's, above or below the sea's level. The floor there
+				// was wetted as a material, so it is not darkened again here
 				if (near > 0.0) {
 					float film = nearshore_surface(world_pos.xz).w;
 					depth = lerp(depth, film, near);
-					soaked = lerp(soaked, max(nearshore_wetness(world_pos.xz), smoothstep(0.0, 0.02, film)), near);
+					soaked = lerp(soaked, smoothstep(0.0, 0.02, film), near);
 				}
 
 				if (soaked <= 0.0 || (w.volume >= 0 && water_data.photon_caustics != 0 && caustic_covered(int(water_data.caustic_sun.w), float3(0.0), world_pos))) return scene_color;
@@ -1623,7 +1624,7 @@ list.insert(
 				float3 sun_in_scene = water_data.sun_tinted != 0 ? sun_path : float3(1.0);
 				float3 direct = min(albedo / PI * get_sun_illuminance() * (no_l * shadow) * sun_in_scene, scene_color);
 				float3 rest = scene_color - direct;
-				return (direct * (water_data.sun_tinted != 0 ? float3(1.0) : sun_path) * (sun_transmission * caustic) + rest * (water_data.gi_tinted != 0 ? float3(1.0) : sky_path)) * lerp(1.0, WET_DARKENING, porous * soaked);
+				return (direct * (water_data.sun_tinted != 0 ? float3(1.0) : sun_path) * (sun_transmission * caustic) + rest * (water_data.gi_tinted != 0 ? float3(1.0) : sky_path)) * lerp(1.0, WET_DARKENING, porous * soaked * (1.0 - near));
 			}
 
 			static const float WET_REACH = 0.6;
@@ -2151,7 +2152,7 @@ if (w.volume >= 0) {
 				float near = w.volume < 0 ? nearshore_weight(surface_pos.xz) : 0.0;
 				density *= 1.0 - near;
 
-				if (shore_blend < 1.0) color = lerp(apply_wetness(in_uv, get_scene_color(in_uv), shore_floor, above_view_dir, 1.0, smoothstep(0.05, 0.4, shore_depth) * 0.6), color, shore_blend);
+				if (shore_blend < 1.0) color = lerp(apply_wetness(in_uv, get_scene_color(in_uv), shore_floor, above_view_dir, 1.0 - near, smoothstep(0.05, 0.4, shore_depth) * 0.6), color, shore_blend);
 
 				above_unfiltered = 1.0 - shore_blend;
 
@@ -2527,11 +2528,9 @@ if (w.volume >= 0) {
 								float film = (1.0 - smoothstep(0.0, 0.5, above)) * 0.5;
 								float near = water_data.ocean_enabled != 0 ? nearshore_weight(scene_pos.xz) : 0.0;
 
-								if (near > 0.0) {
-									float soaked = nearshore_wetness(scene_pos.xz);
-									wetness = lerp(wetness, soaked, near);
-									film = lerp(film, soaked * soaked * 0.35, near);
-								}
+								// the simulation's patch wets its sand in the g-buffer
+								wetness *= 1.0 - near;
+								film *= 1.0 - near;
 
 								scene_color = apply_wetness(in_uv, scene_color, scene_pos, -ray_dir, wetness, film);
 							}

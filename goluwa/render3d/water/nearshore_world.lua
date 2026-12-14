@@ -394,7 +394,8 @@ local function create()
 					}
 
 					float churned = Cells(compute.extra).c[cell_index(int2(uv * float(compute.size)))].x;
-					out_foam[pixel] = float4(1.0 - exp(-pieces * 0.34), soaked, churned, 1.0);
+					// the faintest trace of water, which outlasts the wetness by minutes
+					out_foam[pixel] = float4(1.0 - exp(-pieces * 0.34), soaked, churned, smoothstep(0.002, 0.02, soaked));
 				}
 			]],
 		}
@@ -659,43 +660,47 @@ function nearshore_world.WriteBlock(self, block)
 	block.near_rect[0], block.near_rect[1] = sim.min_x, sim.min_z
 	block.near_rect[2], block.near_rect[3] = config.size * config.cell, 0
 	block.near_axis[0], block.near_axis[1] = sim.axis_x, sim.axis_z
-	block.near_axis[2], block.near_axis[3] = 0, 0
+	block.near_axis[2], block.near_axis[3] = render3d.GetOceanLevel(), 0
 end
 
+-- where the patch is and how much it speaks for a spot, the start of both shaders below
+local PATCH_GLSL = [[
+	// along the shore and towards it, from the patch's corner
+	float2 nearshore_local(float2 world_xz) {
+		float2 rel = world_xz - $B.near_rect.xy;
+		float2 axis = $B.near_axis.xy;
+		return float2(dot(rel, axis), dot(rel, float2(-axis.y, axis.x)));
+	}
+
+	float2 nearshore_uv(float2 world_xz) {
+		return nearshore_local(world_xz) / $B.near_rect.z;
+	}
+
+	// how much the simulation speaks for the water here: it takes over from the open sea across the seaward edge and
+	// gives back to the older surf model across the sides
+	float nearshore_weight(float2 world_xz) {
+		if ($B.near_surface_tex < 0) return 0.0;
+
+		float2 m = nearshore_local(world_xz);
+		float size = $B.near_rect.z;
+
+		if (any((m <= float2(0.0))) || any((m >= float2(size)))) return 0.0;
+
+		return smoothstep(0.0, 16.0, min(m.x, size - m.x)) * smoothstep(1.0, 16.0, m.y) * smoothstep(0.0, 4.0, size - m.y);
+	}
+
+	// height above sea level, slope along world x and z, depth
+	float4 nearshore_surface(float2 world_xz) {
+		float4 surface = TEXTURE($B.near_surface_tex).SampleLevel(nearshore_uv(world_xz), 0.0);
+		float2 axis = $B.near_axis.xy;
+		return float4(surface.x, axis * surface.y + float2(-axis.y, axis.x) * surface.z, surface.w);
+	}
+]]
+
+-- for the water pass
 function nearshore_world.GetGLSL(block_name)
 	return (
-		[[
-		// along the shore and towards it, from the patch's corner
-		float2 nearshore_local(float2 world_xz) {
-			float2 rel = world_xz - $B.near_rect.xy;
-			float2 axis = $B.near_axis.xy;
-			return float2(dot(rel, axis), dot(rel, float2(-axis.y, axis.x)));
-		}
-
-		float2 nearshore_uv(float2 world_xz) {
-			return nearshore_local(world_xz) / $B.near_rect.z;
-		}
-
-		// how much the simulation speaks for the water here: it takes over from the open sea across the seaward edge and
-		// gives back to the older surf model across the sides
-		float nearshore_weight(float2 world_xz) {
-			if ($B.near_surface_tex < 0) return 0.0;
-
-			float2 m = nearshore_local(world_xz);
-			float size = $B.near_rect.z;
-
-			if (any((m <= float2(0.0))) || any((m >= float2(size)))) return 0.0;
-
-			return smoothstep(0.0, 16.0, min(m.x, size - m.x)) * smoothstep(1.0, 16.0, m.y) * smoothstep(0.0, 4.0, size - m.y);
-		}
-
-		// height above sea level, slope along world x and z, depth
-		float4 nearshore_surface(float2 world_xz) {
-			float4 surface = TEXTURE($B.near_surface_tex).SampleLevel(nearshore_uv(world_xz), 0.0);
-			float2 axis = $B.near_axis.xy;
-			return float4(surface.x, axis * surface.y + float2(-axis.y, axis.x) * surface.z, surface.w);
-		}
-
+		PATCH_GLSL .. [[
 		float nearshore_foam(float2 world_xz, float footprint) {
 			float2 uv = nearshore_uv(world_xz);
 			float soften = max(footprint * 0.5, 0.04) / $B.near_rect.z;
@@ -704,14 +709,61 @@ function nearshore_world.GetGLSL(block_name)
 				TEXTURE($B.near_foam_tex).SampleLevel(uv + float2(0.0, soften), 0.0).r + TEXTURE($B.near_foam_tex).SampleLevel(uv - float2(0.0, soften), 0.0).r
 			);
 		}
+	]]
+	):gsub("%$B", block_name)
+end
 
-		// an edge that wanders down to the size of a few grains
-		float nearshore_wetness(float2 world_xz) {
-			float2 wander = float2(value_noise2(world_xz / 0.6), value_noise2(world_xz / 0.6 + 41.0)) - 0.5;
-			wander += (float2(value_noise2(world_xz / 0.17 + 13.0), value_noise2(world_xz / 0.17 + 29.0)) - 0.5) * 0.35;
-			float wet = TEXTURE($B.near_foam_tex).SampleLevel(nearshore_uv(world_xz + wander * 0.45), 0.0).g;
-			wet += (value_noise2(world_xz / 0.07) - 0.5) * 0.11 * saturate(wet * 4.0) * saturate((1.0 - wet) * 4.0);
-			return smoothstep(0.08, 0.7, wet);
+-- for the g-buffer: the sand (and whatever else stands there) is wetted as a material, before it is lit. To follow
+-- surface_weather.GetGLSL
+function nearshore_world.GetSurfaceGLSL(block_name)
+	return (
+		planet.GLSL .. PATCH_GLSL .. [[
+		float nearshore_noise(float2 p) {
+			int2 i = int2(floor(p));
+			float2 f = p - floor(p);
+			f = f * f * (3.0 - 2.0 * f);
+			uint2 a = uint2(i + 32768) * uint2(1597334677u, 3812015801u);
+			uint2 b = uint2(i + 32769) * uint2(1597334677u, 3812015801u);
+			float4 corners = float4(uint4(a.x ^ a.y, b.x ^ a.y, a.x ^ b.y, b.x ^ b.y) * 2246822519u >> 8u) / 16777215.0;
+			return lerp(lerp(corners.x, corners.y, f.x), lerp(corners.z, corners.w, f.x), f.y);
+		}
+
+		// soaked sand is dark, sand the water has just left is covered by a film that mirrors the sky until it drains, and a
+		// faint damp stays as far up as the waves of the last minutes reached
+		void apply_beach_wetness(inout Surface s, inout SurfaceWeather w) {
+			float2 xz = s.world_pos.xz;
+			float near = nearshore_weight(xz);
+
+			if (near <= 0.0) return;
+
+			float4 water = nearshore_surface(xz);
+			// only what the water can have reached
+			near *= 1.0 - smoothstep(0.15, 0.4, s.world_pos.y + planet_drop(xz) - $B.near_axis.z - water.x);
+
+			if (near <= 0.0) return;
+
+			// an edge that wanders down to the size of a few grains
+			float2 wander = float2(nearshore_noise(xz / 0.6), nearshore_noise(xz / 0.6 + 41.0)) - 0.5;
+			wander += (float2(nearshore_noise(xz / 0.17 + 13.0), nearshore_noise(xz / 0.17 + 29.0)) - 0.5) * 0.35;
+			float4 ground = TEXTURE($B.near_foam_tex).SampleLevel(nearshore_uv(xz + wander * 0.45), 0.0);
+			float wet = ground.g + (nearshore_noise(xz / 0.07) - 0.5) * 0.11 * saturate(ground.g * 4.0) * saturate((1.0 - ground.g) * 4.0);
+			float under = smoothstep(0.004, 0.02, water.w);
+			float dark = max(max(smoothstep(0.08, 0.7, wet), ground.a * 0.3), under) * near;
+
+			if (dark > w.wet) {
+				float darkest = lerp(1.0, 0.38, w.porosity);
+				s.albedo *= lerp(1.0, darkest, dark) / lerp(1.0, darkest, w.wet);
+				w.wet = dark;
+			}
+
+			float sheen = smoothstep(0.5, 0.95, wet) * (1.0 - under) * near;
+
+			if (sheen > 0.0) {
+				// the film fills the grain
+				s.N = normalize(lerp(s.N, s.geometric_N, sheen * 0.8));
+				// kept under half: a film stronger than that has its reflections traced, which shows stripes across the flat sand
+				add_surface_film(w, sheen * 0.49, 0.01);
+			}
 		}
 	]]
 	):gsub("%$B", block_name)

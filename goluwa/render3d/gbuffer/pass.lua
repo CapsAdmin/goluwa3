@@ -14,6 +14,7 @@ local gbuffer_extras = import("goluwa/render3d/gbuffer/extras.lua")
 local tessellation = import("goluwa/render3d/scene/tessellation.lua")
 local cluster_stream = import("goluwa/render3d/scene/cluster_stream.lua")
 local geometry_block = import("goluwa/render3d/gbuffer/geometry_block.lua")
+local nearshore_world = import("goluwa/render3d/water/nearshore_world.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local sky_columns = import("goluwa/render3d/weather/sky_columns.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
@@ -88,7 +89,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 		Fragment = {
 			UniformBuffers = uniform_buffers,
 			CustomDeclarations = shader_features.GetDefines(bits),
-			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. runoff.GetGLSL("gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. surface_cache.GetGLSL("gbuffer_data", "grime_noise2") .. grime_cache.GetGLSL() .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
+			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. runoff.GetGLSL("gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. nearshore_world.GetSurfaceGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. surface_cache.GetGLSL("gbuffer_data", "grime_noise2") .. grime_cache.GetGLSL() .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. [[
 
 					float3 get_screen_velocity(float3 world_pos, float3 prev_world_pos) {
 						float4 clip = mul(float4(world_pos, 1.0), mul(gbuffer_data.view, gbuffer_data.projection));
@@ -916,6 +917,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			if (has_conditions) weather_surface_conditions(conditions, weather);
 
 			apply_surface_weather(surface, weather);
+			apply_beach_wetness(surface, weather);
 
 			if (has_conditions) {
 				float consumed = apply_surface_conditions(surface, weather, conditions);
