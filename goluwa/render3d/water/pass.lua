@@ -140,7 +140,7 @@ local WAVE_TEX_SIZE = 512
 local WAVE_CASCADES = {
 	{name = "ocean_waves_near", world_half = 64, foam_weight = 1, fft_count = 3},
 	{name = "ocean_waves_mid", world_half = 256, foam_weight = 1, fft_count = 2},
-	{name = "ocean_waves", world_half = 1024, foam_weight = 0, fft_count = 1},
+	{name = "ocean_waves", world_half = 1024, foam_weight = 0.4, fft_count = 1},
 }
 local NEAR_TEXEL_SIZE = water.NEAR_TEXEL_SIZE
 assert(NEAR_TEXEL_SIZE == WAVE_CASCADES[1].world_half * 2 / WAVE_TEX_SIZE)
@@ -157,12 +157,12 @@ local function write_cascade_origin(ptr, cascade)
 end
 
 local passes = {}
-local FOAM_BIAS = 1.03
-local FOAM_SPREAD = 1.5
-local FOAM_GAIN = 2.5
+local FOAM_BIAS = 1.00
+local FOAM_SPREAD = 2.0
+local FOAM_GAIN = 3.5
 local FOAM_DECAY = 0.3
 local SWASH_LEVEL_BIAS = 1
-local FOAM_ADD = 1.0
+local FOAM_ADD = 1.2
 local previous_origins = {}
 
 local function get_foam_pipeline_name(cascade)
@@ -939,7 +939,7 @@ list.insert(
 			static float waterline = 0.0;
 
 			void set_scene_color(float3 color, float alpha) {
-				color *= 1.0 + waterline * 1.5;
+				color *= 1.0 + waterline * 2.5;
 				set_color(float4(min(color * get_pre_exposure(), float3(65504.0)), alpha));
 			}
 
@@ -1580,7 +1580,7 @@ list.insert(
 
 			]] .. caustics.GetCoverageGLSL("water_data") .. [[
 
-			static const float WET_DARKENING = 0.65;
+			static const float WET_DARKENING = 0.52;
 
 			float3 relight_submerged(Water w, float2 uv, float3 scene_color, float3 world_pos, float3 caustic) {
 				float depth = w.surface_y - world_pos.y;
@@ -1601,7 +1601,7 @@ list.insert(
 				return (direct * (water_data.sun_tinted != 0 ? float3(1.0) : sun_path) * (sun_transmission * caustic) + rest * (water_data.gi_tinted != 0 ? float3(1.0) : sky_path)) * lerp(1.0, WET_DARKENING, porous);
 			}
 
-			static const float WET_REACH = 0.3;
+			static const float WET_REACH = 0.6;
 
 			// the height above the nearest water surface under a point, and that surface's wave height
 			float2 get_height_above_water(float3 world_pos) {
@@ -2055,9 +2055,9 @@ if (w.volume >= 0) {
 					color += (1.0 - above_fresnel) * sun_light * sun_transmission * isotropic * thickness * exp(-sigma * thickness) * WATER_CREST_GLOW * back * lit_crest * smoothstep(0.0, 0.25, sun.y);
 				}
 
-				const float SHORE_CAST = 1.5;
+				const float SHORE_CAST = 2.5;
 				const float MAX_SHORE_SLOPE = 4.0;
-				const float SHORE_FOAM_WIDTH = 3.0;
+				const float SHORE_FOAM_WIDTH = 6.0;
 				float shore_distance = 1e3;
 				float shore_depth = 1e3;
 				float shore_fade = 1.0;
@@ -2101,13 +2101,13 @@ if (w.volume >= 0) {
 				float coverage = clamp(fold * lerp(0.5, 1.5, sea_state.y) * w.foam, 0.0, 1.0);
 				float threshold = 1.05 - coverage * 1.1;
 				float cap_density = smoothstep(threshold - 0.25, threshold + 0.35, pattern.x) * smoothstep(0.0, 0.08, coverage);
-				float shore_amount = clamp(w.foam * 2.5, 0.0, 1.0);
+				float shore_amount = clamp(w.foam * 3.5, 0.0, 1.0);
 				float2 drift = float2(water_data.time * 0.05, -water_data.time * 0.03);
 				float swash = sin(water_data.time * 0.6 + value_noise2(surface_pos.xz * 0.04) * 12.0);
 				float wash_width = SHORE_FOAM_WIDTH * lerp(0.5, 1.5, value_noise2(surface_pos.xz * 0.09 + 3.1)) * (1.0 + 0.2 * swash);
 				float reach = shore_distance / wash_width;
 				float patches = value_noise2(foam_xz * 0.55 + drift) * 0.6 + value_noise2(foam_xz * 1.6 - drift) * 0.4;
-				float shore_density = smoothstep(reach + 0.05, reach + 0.45, patches * 1.3 - 0.15) * (1.0 - smoothstep(0.9, 1.4, reach)) * (1.0 - 0.7 * clamp(reach, 0.0, 1.0)) * lerp(0.3, 0.6, value_noise2(foam_xz * 3.1 + drift * 2.0)) * shore_fade * shore_amount;
+				float shore_density = smoothstep(reach + 0.05, reach + 0.45, patches * 1.3 - 0.15) * (1.0 - smoothstep(0.9, 1.4, reach)) * (1.0 - 0.7 * clamp(reach, 0.0, 1.0)) * lerp(0.5, 0.9, value_noise2(foam_xz * 3.1 + drift * 2.0)) * shore_fade * shore_amount;
 				float flow_density = 0.0;
 				float speed = length(w.flow);
 
@@ -2229,6 +2229,19 @@ if (w.volume >= 0) {
 					}
 				}
 
+				if (below_refracts) {
+					float cos_crit = sqrt(max(1.0 - 1.0 / (w.ior * w.ior), 0.0));
+					float cos_i = abs(dot(below_normal_up, below_ray_dir));
+					float d = cos_i - cos_crit;
+					float snell_rim = smoothstep(0.07, 0.0, d) * smoothstep(-0.015, 0.0, d);
+					if (snell_rim > 0.0) {
+						float2 horiz = normalize(float2(below_ray_dir.x, below_ray_dir.z) + 1e-5);
+						float3 horizon_dir = normalize(float3(horiz.x, 0.025, horiz.y));
+						float3 rim_color = sample_environment_specular(water_data.env_tex, horizon_dir, below_normal_up, 0.4);
+						above += rim_color * snell_rim * 2.5;
+					}
+				}
+
 				return lerp(above, below_behind * transmittance + inscatter, below_fresnel);
 			}
 
@@ -2314,7 +2327,7 @@ if (w.volume >= 0) {
 					}
 				}
 
-				if (abs(near_height) < 0.03) {
+				if (abs(near_height) < 0.1) {
 					float wobble_time = water_data.time;
 					float2 wobble_p = camera_origin.xz;
 					float wobble = (value_noise2(wobble_p * 110.0 + float2(wobble_time * 0.7, -wobble_time * 0.4)) - 0.5) * 0.0035 + (value_noise2(wobble_p * 290.0 + float2(-wobble_time * 1.1, wobble_time * 0.6)) - 0.5) * 0.0012;
@@ -2325,9 +2338,9 @@ if (w.volume >= 0) {
 					float shift = wobble + (get_blue_noise() - 0.5) * 0.002;
 					camera_origin.y += shift;
 					near_height += shift;
-					float film = exp(-near_height * near_height / (0.006 * 0.006));
-					waterline = exp(-near_height * near_height / (0.0025 * 0.0025));
-					ray_dir = normalize(ray_dir + float3(wobble_dx - wobble, 0.0, wobble_dz - wobble) / 0.002 * 0.12 * film);
+					float film = exp(-near_height * near_height / (0.025 * 0.025));
+					waterline = exp(-near_height * near_height / (0.012 * 0.012));
+					ray_dir = normalize(ray_dir + float3(wobble_dx - wobble, 0.0, wobble_dz - wobble) / 0.002 * 0.20 * film);
 				}
 				float3 scene_pos = camera_origin + ray_dir * 1e30;
 				float scene_t = 1e30;

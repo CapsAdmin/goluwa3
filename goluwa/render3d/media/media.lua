@@ -187,7 +187,7 @@ media.presets = {
 		IOR = 1.5,
 		AbbeNumber = 0,
 	},
-	ocean = water(Vec3(0.45, 0.065, 0.021), Vec3(0.030, 0.034, 0.042)),
+	ocean = water(Vec3(0.45, 0.065, 0.021), Vec3(0.044, 0.050, 0.062)),
 	open_ocean = water(Vec3(0.46, 0.072, 0.051), Vec3(0.126, 0.142, 0.174)),
 	temperate_sea = water(Vec3(0.47, 0.089, 0.137), Vec3(0.342, 0.386, 0.472)),
 	tropical = water(Vec3(0.42, 0.058, 0.024), Vec3(0.064, 0.072, 0.088)),

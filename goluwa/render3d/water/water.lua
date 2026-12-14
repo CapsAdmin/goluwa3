@@ -545,7 +545,7 @@ do
 end
 
 function water.GetWhitecapFactor(wind_speed)
-	return math.clamp((wind_speed - 3) / 11, 0, 1) ^ 1.5
+	return math.clamp((wind_speed - 2) / 9, 0, 1) ^ 1.1
 end
 
 function water.SetFrozenTime(time)
