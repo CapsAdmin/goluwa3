@@ -10,6 +10,10 @@ META.__index = META
 local GROUP = 8
 local FORCING_POINTS = 129
 local FORCING_RING = 3
+-- foam is pieces floating on the water, counted into a grid finer than the flow to be drawn
+local PARTICLE_SIDE = 1024
+local SPLAT_SIZE = 2048
+nearshore.SPLAT_SIZE = SPLAT_SIZE
 
 local function common_glsl(self)
 	return [[
@@ -167,6 +171,9 @@ local function new_pipeline(self, name, body)
 			{"dt", "float"},
 			{"sea_level", "float"},
 			{"time", "float"},
+			{"particles", "uint64_t"},
+			{"splat", "uint64_t"},
+			{"frame", "int"},
 		},
 		Write = function(_, block)
 			local p = self.params
@@ -175,6 +182,8 @@ local function new_pipeline(self, name, body)
 			block.extra_source, block.extra_target = p.extra_source, p.extra_target
 			block.dt, block.sea_level = p.dt, self.sea_level
 			block.time = self.time
+			block.particles, block.splat = self.particles:GetDeviceAddress(), self.splat:GetDeviceAddress()
+			block.frame = self.frame
 			return block
 		end,
 		Shader = common_glsl(self) .. body,
@@ -284,6 +293,8 @@ local function create_pipelines(self)
 			float4 extra = extra_at(p);
 			float foam = extra.x;
 			float wet = extra.y;
+			float source = 0.0;
+			float turbulence = extra.w;
 
 			if (h > 0.005) {
 				float2 from = float2(p) - velocity_at(p) * compute.dt / CELL;
@@ -300,17 +311,145 @@ local function create_pipelines(self)
 				float patchy = cell_noise(metres / 3.1 + float2(compute.time * 0.21, 0.0)) * 0.65 + cell_noise(metres / 0.9 - float2(0.0, compute.time * 0.6)) * 0.35;
 				float breaking = smoothstep(0.35, 1.5, -divergence) * smoothstep(0.02, 0.1, h) * 3.0 * smoothstep(0.3, 0.75, patchy);
 				foam = min(foam * exp(-compute.dt / 3.0) + breaking * compute.dt * 1.8, 1.0);
+				source = breaking;
+				float carried = lerp(
+					lerp(extra_at(base).w, extra_at(base + int2(1, 0)).w, f.x),
+					lerp(extra_at(base + int2(0, 1)).w, extra_at(base + int2(1, 1)).w, f.x),
+					f.y
+				);
+				turbulence = min(carried * exp(-compute.dt / 5.0) + breaking * compute.dt * 1.5, 1.0);
 				wet = 1.0;
 			} else {
 				foam *= exp(-compute.dt / 3.0);
 				wet *= exp(-compute.dt / 20.0);
+				turbulence = 0.0;
 			}
 
-			Cells(compute.extra_target).c[i] = float4(foam, wet, 0.0, 0.0);
+			Cells(compute.extra_target).c[i] = float4(foam, wet, source, turbulence);
 		}
 	]]
 	)
 end
+
+local PARTICLE_GLSL = [[
+	#define SPLAT_SIZE ]] .. SPLAT_SIZE .. [[
+
+	#define PARTICLE_SIDE ]] .. PARTICLE_SIDE .. [[
+
+	struct Uints_t { uint d[]; }; typealias Uints = Ptr<Uints_t>;
+
+	// depth and velocity between the cells, the velocity of the water that is there
+	float3 flow_at(float2 metres) {
+		float2 g = metres / CELL - 0.5;
+		int2 base = int2(floor(g));
+		float2 f = g - floor(g);
+		float depth = 0.0;
+		float wet = 0.0;
+		float2 velocity = float2(0.0);
+
+		for (int y = 0; y < 2; y++) {
+			for (int x = 0; x < 2; x++) {
+				float4 c = Cells(compute.source).c[cell_index(base + int2(x, y))];
+				float w = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
+				depth += c.x * w;
+
+				if (c.x > 0.004) {
+					velocity += get_velocity(c) * w;
+					wet += w;
+				}
+			}
+		}
+
+		return float3(depth, velocity / max(wet, 1e-4));
+	}
+
+	// noise that changes shape where it is instead of sliding past: one pattern fades into the next
+	float churning(float2 p, float beat) {
+		float epoch = floor(beat);
+		float t = beat - epoch;
+		t = t * t * (3.0 - 2.0 * t);
+		float2 a = float2(cell_hash(int2(int(epoch), 11)), cell_hash(int2(int(epoch), 23))) * 289.0;
+		float2 b = float2(cell_hash(int2(int(epoch) + 1, 11)), cell_hash(int2(int(epoch) + 1, 23))) * 289.0;
+		return lerp(cell_noise(p + a), cell_noise(p + b), t);
+	}
+
+	float2 whirl(float2 metres, float size, float lifetime) {
+		float2 p = metres / size;
+		float beat = compute.time / lifetime + size;
+		float e = 0.3;
+		return float2(
+			churning(p + float2(0.0, e), beat) - churning(p - float2(0.0, e), beat),
+			churning(p - float2(e, 0.0), beat) - churning(p + float2(e, 0.0), beat)
+		) / (2.0 * e);
+	}
+
+	// the whirls the flow grid cannot hold: they fold rafts into curls, pull them into threads and open holes
+	float2 eddies(float2 metres) {
+		return whirl(metres, 3.2, 3.5) * 0.45 + whirl(metres, 1.1, 1.8) * 0.3 + whirl(metres, 0.35, 0.9) * 0.14;
+	}
+
+	void count(int2 at, float weight) {
+		if (any((at < int2(0))) || any((at >= int2(SPLAT_SIZE)))) return;
+		atomic_add(Uints(compute.splat).d[at.y * SPLAT_SIZE + at.x], uint(weight * 256.0));
+	}
+
+	void main() {
+		uint id = thread_id.y * PARTICLE_SIDE + thread_id.x;
+		float4 particle = Cells(compute.target).c[id];
+		int2 seed = int2(int(id), int(compute.frame));
+		float extent = float(SIZE) * CELL;
+
+		int group = int(id >> 5u);
+
+		if (particle.z >= particle.w) {
+			// a dead clump tries somewhere at random and comes alive if a wave is breaking there
+			int2 clump = int2(group, int(compute.frame));
+			float2 at = float2(cell_hash(clump), cell_hash(clump + int2(7919, 1))) * extent;
+			float source = Cells(compute.extra_source).c[cell_index(int2(at / CELL))].z;
+
+			if (cell_hash(clump + int2(104729, 2)) >= source * compute.dt * 65.0) return;
+
+			float lasting = cell_hash(clump + int2(1299709, 3));
+			float spread = cell_hash(clump + int2(15485863, 4));
+			float size = 0.15 + 0.85 * spread * spread;
+			float turn = 6.2831853 * cell_hash(seed);
+			float2 thrown = float2(cos(turn), sin(turn)) * sqrt(cell_hash(seed + int2(32452843, 5))) * size;
+			particle = float4(at + thrown, 0.0, 2.0 + 9.0 * lasting * lasting * lasting);
+		} else {
+			float3 here = flow_at(particle.xy);
+			float age = compute.dt;
+
+			if (here.x > 0.004) {
+				float3 half_way = flow_at(particle.xy + here.yz * 0.5 * compute.dt);
+				float turbulence = Cells(compute.extra_source).c[cell_index(int2(particle.xy / CELL))].w;
+				float stir = smoothstep(0.01, 0.15, here.x) * (0.3 + 1.2 * turbulence + 0.15 * min(length(here.yz), 2.0));
+				// each piece drags differently on the water, so a front smears out into trails
+				float drag = 0.84 + 0.18 * cell_hash(int2(group, 5)) + 0.06 * cell_hash(int2(int(id), 5));
+				particle.xy += (half_way.yz * drag + eddies(particle.xy) * stir) * compute.dt;
+			} else {
+				// left on the sand: stays where it is and pops
+				age *= 2.0;
+			}
+
+			particle.z += age;
+
+			if (any((particle.xy < float2(0.0))) || any((particle.xy > float2(extent)))) particle.z = particle.w;
+		}
+
+		Cells(compute.target).c[id] = particle;
+
+		if (particle.z >= particle.w) return;
+
+		float weight = smoothstep(0.0, 0.3, particle.z) * (1.0 - smoothstep(0.55, 1.0, particle.z / particle.w));
+		float2 g = particle.xy / extent * float(SPLAT_SIZE) - 0.5;
+		int2 base = int2(floor(g));
+		float2 f = g - floor(g);
+		count(base, weight * (1.0 - f.x) * (1.0 - f.y));
+		count(base + int2(1, 0), weight * f.x * (1.0 - f.y));
+		count(base + int2(0, 1), weight * (1.0 - f.x) * f.y);
+		count(base + int2(1, 1), weight * f.x * f.y);
+	}
+]]
 
 local function device_buffer(byte_size, label)
 	return render.CreateBuffer{
@@ -378,6 +517,7 @@ function nearshore.New(config)
 			extra_current = 1,
 			params = {},
 			needs_clear = true,
+			frame = 0,
 		},
 		META
 	)
@@ -390,6 +530,8 @@ function nearshore.New(config)
 		device_buffer(count * 16, "nearshore foam b"),
 	}
 	self.bed = host_buffer(count * 4, "nearshore bed")
+	self.particles = device_buffer(PARTICLE_SIDE * PARTICLE_SIDE * 16, "nearshore foam particles")
+	self.splat = device_buffer(SPLAT_SIZE * SPLAT_SIZE * 4, "nearshore foam density")
 	self.forcing = {}
 
 	for i = 1, FORCING_RING do
@@ -406,6 +548,7 @@ function nearshore.New(config)
 
 	self.bed:CopyData(bed, count * 4)
 	create_pipelines(self)
+	self.carry = new_pipeline(self, "particles", PARTICLE_GLSL)
 	return self
 end
 
@@ -415,6 +558,10 @@ end
 
 function META:GetFoamBuffer()
 	return self.extra[self.extra_current]
+end
+
+function META:GetSplatBuffer()
+	return self.splat
 end
 
 function META:GetBedBuffer()
@@ -435,6 +582,8 @@ function META:Update(cmd, dt)
 		p.extra_target = self.extra[self.extra_current]:GetDeviceAddress()
 		p.source, p.initial, p.forcing, p.extra_source, p.dt = 0, 0, 0, 0, 0
 		self.still:Dispatch(cmd, groups, groups, 1)
+		cmd:FillBuffer(self.particles, 0, self.particles:GetSize(), 0)
+		cmd:FillBuffer(self.splat, 0, self.splat:GetSize(), 0)
 		self.needs_clear = false
 	end
 
@@ -476,6 +625,13 @@ function META:Update(cmd, dt)
 	self.extra_current = 3 - self.extra_current
 	p.extra_target = self.extra[self.extra_current]:GetDeviceAddress()
 	self.foam:Dispatch(cmd, groups, groups, 1)
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+	cmd:FillBuffer(self.splat, 0, self.splat:GetSize(), 0)
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+	self.frame = self.frame + 1
+	p.target = self.particles:GetDeviceAddress()
+	p.extra_source = p.extra_target
+	self.carry:Dispatch(cmd, PARTICLE_SIDE / GROUP, PARTICLE_SIDE / GROUP, 1)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
 end
 

@@ -142,10 +142,12 @@ local function create()
 			{"bed", "uint64_t"},
 			{"extra", "uint64_t"},
 			{"min_corner", "vec2"},
+			{"splat", "uint64_t"},
 			{"time", "float"},
 		},
 		Write = function(_, block)
 			block.state, block.bed, block.extra = params.state, params.bed, params.extra
+			block.splat = params.splat
 			block.min_corner[0], block.min_corner[1] = MIN_X, MIN_Z
 			block.time = sim.time % 1000
 			return block
@@ -158,6 +160,10 @@ local function create()
 		#define WIDTH ]] .. WIDTH .. [[
 
 		#define HEIGHT ]] .. HEIGHT .. [[
+
+		#define SPLAT_SIZE ]] .. nearshore.SPLAT_SIZE .. [[
+
+		struct Uints_t { uint d[]; }; typealias Uints = Ptr<Uints_t>;
 
 		struct Cells_t { float4 c[]; }; typealias Cells = Ptr<Cells_t>;
 		struct Floats_t { float f[]; }; typealias Floats = Ptr<Floats_t>;
@@ -234,51 +240,44 @@ local function create()
 			);
 		}
 
-		// distance to the wall between the two nearest cells
-		float cell_walls(float2 p) {
-			float2 i = floor(p);
-			float2 f = p - i;
-			float near = 8.0;
-			float next = 8.0;
-
-			for (int y = -1; y <= 1; y++) {
-				for (int x = -1; x <= 1; x++) {
-					float2 o = float2(x, y);
-					float2 point = o + float2(hash(i + o), hash(i + o + 57.0)) - f;
-					float d = dot(point, point);
-
-					if (d < near) {
-						next = near;
-						near = d;
-					} else if (d < next) next = d;
-				}
-			}
-
-			return sqrt(next) - sqrt(near);
+		// noise that changes shape where it is instead of sliding past
+		float churning(float2 p, float beat) {
+			float epoch = floor(beat);
+			float t = beat - epoch;
+			t = t * t * (3.0 - 2.0 * t);
+			float2 a = float2(hash(float2(epoch, 11.0)), hash(float2(epoch, 23.0))) * 289.0;
+			float2 b = float2(hash(float2(epoch + 1.0, 11.0)), hash(float2(epoch + 1.0, 23.0))) * 289.0;
+			return lerp(noise(p + a), noise(p + b), t);
 		}
 
-		// short waves riding on the water, drifting with the wind
+		// short waves riding on the water: mostly standing chop with a little drift, each size its own way
 		float ripple_height(float2 p, float time) {
-			return noise(p / 1.9 + float2(0.11, -0.34) * time) * 0.075
-				+ noise(p / 0.75 + float2(-0.42, -0.7) * time) * 0.035
-				+ noise(p / 0.28 + float2(0.9, -1.3) * time) * 0.012;
+			return churning(p / 1.9 + float2(0.05, -0.12) * time, time / 1.7) * 0.075
+				+ churning(p / 0.75 + float2(-0.25, -0.2) * time, time / 0.9) * 0.035
+				+ churning(p / 0.28 + float2(0.4, 0.15) * time, time / 0.5) * 0.012;
 		}
 
-		float foam_lace(float2 p, float amount) {
-			float2 warp = float2(noise(p * 0.9), noise(p * 0.9 + 19.0)) - 0.5;
-			float2 q = p + warp * 0.9;
-			float big = 1.0 - smoothstep(0.02, 0.08 + amount * 0.55, cell_walls(q / 0.85));
-			float small = 1.0 - smoothstep(0.03, 0.1 + amount * 0.45, cell_walls(q / 0.29));
-			float torn = smoothstep(0.62 - amount, 0.95 - amount, noise(q / 1.7) * 0.6 + noise(q / 0.45) * 0.4);
-			float lace = max(big, small * 0.75) * torn * smoothstep(0.02, 0.2, amount);
-			return saturate(max(lace, smoothstep(0.55, 1.0, amount) * (0.75 + 0.25 * small)));
+		float counted(int2 at) {
+			at = clamp(at, int2(0), int2(SPLAT_SIZE - 1));
+			return float(Uints(compute.splat).d[at.y * SPLAT_SIZE + at.x]) / 256.0;
+		}
+
+		// foam pieces per grid square around a point
+		float foam_density(float2 xz) {
+			float2 g = (xz - compute.min_corner) / (SIZE * CELL) * float(SPLAT_SIZE) - 0.5;
+			int2 base = int2(floor(g));
+			float2 f = g - floor(g);
+			return lerp(
+				lerp(counted(base), counted(base + int2(1, 0)), f.x),
+				lerp(counted(base + int2(0, 1)), counted(base + int2(1, 1)), f.x),
+				f.y
+			);
 		}
 
 		// what the water carries, drawn twice out of step so that it can flow forever without stretching apart
-		void carried(float2 xz, float2 velocity, float amount, out float2 slope, out float lace) {
+		void carried(float2 xz, float2 velocity, out float2 slope) {
 			static const float PERIOD = 1.4;
 			slope = float2(0.0);
-			lace = 0.0;
 
 			for (int i = 0; i < 2; i++) {
 				float cycle = compute.time / PERIOD + 0.5 * float(i);
@@ -288,7 +287,6 @@ local function create()
 				float e = 0.08;
 				float here = ripple_height(p, compute.time);
 				slope += float2(ripple_height(p + float2(e, 0.0), compute.time) - here, ripple_height(p + float2(0.0, e), compute.time) - here) / e * weight;
-				lace += foam_lace(p, amount) * weight;
 			}
 		}
 
@@ -297,8 +295,7 @@ local function create()
 			float e = CELL;
 			float covered = smoothstep(0.002, 0.02, p.depth);
 			float2 ripple;
-			float lace;
-			carried(xz, p.velocity, p.foam, ripple, lace);
+			carried(xz, p.velocity, ripple);
 			float near = 1.0 - smoothstep(25.0, 80.0, distance);
 			// thin sheets are glassy, fast and foaming water is churned, gusts roughen patches of the rest
 			float gust = noise(xz / 17.0 + float2(0.0, -compute.time * 0.12)) + noise(xz / 5.5) * 0.5;
@@ -320,8 +317,17 @@ local function create()
 			float shine = fresnel * max(covered, p.wet * 0.7);
 			color = lerp(color, sky(mirrored), shine);
 			color += pow(max(dot(mirrored, SUN), 0.0), 300.0) * 1.5 * max(covered, p.wet * 0.25);
-			float foam = lace * lerp(0.6, 0.95, p.foam);
-			return lerp(color, float3(0.93, 0.95, 0.96) * (0.72 + 0.28 * sun), foam);
+			// the bubbles stirred in under a breaker turn the water milky
+			color = lerp(color, float3(0.42, 0.58, 0.56), p.foam * 0.35 * covered);
+			// far away the pieces are smaller than a pixel: average over more of them
+			float spread = max(distance - 12.0, 0.0) * 0.006;
+			float soften = max(spread, 0.05);
+			float density = 0.4 * foam_density(xz) + 0.15 * (foam_density(xz + float2(soften, 0.0)) + foam_density(xz - float2(soften, 0.0)) + foam_density(xz + float2(0.0, soften)) + foam_density(xz - float2(0.0, soften)));
+
+			float thickness = 1.0 - exp(-density * 0.34);
+			float foam = smoothstep(0.0, 1.0, thickness) * 0.93;
+			float3 white = float3(0.9, 0.92, 0.92) * (0.66 + 0.2 * sun + 0.16 * thickness);
+			return lerp(color, white, foam);
 		}
 
 		bool inside(float2 xz) {
@@ -330,8 +336,8 @@ local function create()
 		}
 
 		float3 angled(float2 uv, float aspect) {
-			float3 eye = float3(-22.0, 6.5, 15.0);
-			float3 forward = normalize(float3(4.0, -0.5, -4.0) - eye);
+			float3 eye = float3(-13.0, 4.2, 10.0);
+			float3 forward = normalize(float3(1.0, -0.3, -2.0) - eye);
 			float3 right = normalize(cross(forward, float3(0.0, 1.0, 0.0)));
 			float3 up = cross(right, forward);
 			float2 s = (uv * 2.0 - 1.0) * float2(aspect, -1.0) * 0.45;
@@ -363,8 +369,8 @@ local function create()
 		}
 
 		float3 top_down(float2 pixel) {
-			float2 xz = float2(-64.0 + pixel.x / 10.0, 12.0 - pixel.y / 10.0);
-			return shade(xz, float3(0.0, 1.0, 0.0), 30.0);
+			float2 xz = float2(-20.0 + pixel.x / 32.0, 6.0 - pixel.y / 32.0);
+			return shade(xz, float3(0.0, 1.0, 0.0), 8.0);
 		}
 
 		float3 section(float2 pixel) {
@@ -401,6 +407,7 @@ local function draw(cmd)
 	params.state = sim:GetStateBuffer():GetDeviceAddress()
 	params.bed = sim:GetBedBuffer():GetDeviceAddress()
 	params.extra = sim:GetFoamBuffer():GetDeviceAddress()
+	params.splat = sim:GetSplatBuffer():GetDeviceAddress()
 	local slot = render.GetCurrentFrame() or 1
 	pipeline:BindStorageImage(cmd, slot, "out_image", image)
 	pipeline:Dispatch(cmd, math.ceil(WIDTH / 8), math.ceil(HEIGHT / 8), 1, slot)
