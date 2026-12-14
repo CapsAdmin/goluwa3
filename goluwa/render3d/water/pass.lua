@@ -24,6 +24,7 @@ local ocean_fft = import("goluwa/render3d/water/ocean_fft.lua")
 local water_field = import("goluwa/render3d/water/field.lua")
 local surf = import("goluwa/render3d/water/surf.lua")
 local nearshore_world = import("goluwa/render3d/water/nearshore_world.lua")
+local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
 local render = import("goluwa/render/render.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
@@ -813,6 +814,7 @@ list.insert(
 					water_field.GetFields(),
 					surf.GetFields(),
 					nearshore_world.GetFields(),
+					breaker_lip.GetFields(),
 					medium_surface.block,
 					{"shadows", scene_lights.BuildShadowsBlockLayout()},
 					medium_lighting.GetFroxelLightBlockField(),
@@ -871,6 +873,7 @@ list.insert(
 					water_field.WriteBlock(self, block, water.GetOcean().ShoalDepth)
 					surf.WriteBlock(self, block)
 					nearshore_world.WriteBlock(self, block)
+					breaker_lip.WriteBlock(self, block)
 					block.field_debug = field_debug_pvar:Get() and 1 or 0
 					caustics.WriteCoverageBlock(block)
 					block.photon_caustics = (
@@ -908,7 +911,16 @@ list.insert(
 				out_color[water_pixel] = color;
 			}
 
+			// a breaker's lip in front of whatever the pixel shows
+			static float lip_distance_t = -1.0;
+			static float lip_alpha = 0.0;
+			static float3 lip_radiance = float3(0.0);
+
 			void set_water_distance(float4 distance) {
+				if (lip_distance_t > 0.0 && lip_alpha > 0.5) {
+					distance = float4(lip_distance_t, 0.0, lip_distance_t, max(distance.w, 1e30));
+				}
+
 				out_water_distance[water_pixel] = distance;
 			}
 			]] .. post_source.GetPreExposureGLSL("water_data") .. [[
@@ -942,6 +954,11 @@ list.insert(
 			static float waterline = 0.0;
 
 			void set_scene_color(float3 color, float alpha) {
+				if (lip_distance_t > 0.0) {
+					color = lerp(color, lip_radiance, lip_alpha);
+					alpha = max(alpha, lip_alpha > 0.5 ? 1.0 : alpha);
+				}
+
 				color *= 1.0 + waterline * 2.5;
 				set_color(float4(min(color * get_pre_exposure(), float3(65504.0)), alpha));
 			}
@@ -1076,7 +1093,7 @@ list.insert(
 				return TEXTURE(tex).SampleLevel(uv, 0.0);
 			}
 
-			]] .. nearshore_world.GetGLSL("water_data") .. [[
+			]] .. nearshore_world.GetGLSL("water_data") .. breaker_lip.GetGLSL("water_data") .. [[
 
 			float4 get_wave_data(float2 world_xz, float footprint, out float resolved_variance) {
 				float4 data = float4(0.0);
@@ -2324,6 +2341,60 @@ if (w.volume >= 0) {
 				fold = wd.a;
 			}
 
+			// a thin sheet of water: it mirrors the sky, is lit through from behind and froths towards its tip
+			void shade_breaker_lip(LipHit hit, float3 position, float3 ray_dir) {
+				float footprint = get_pixel_footprint(hit.t, 1.0);
+				// across the sheet and down it, the water running on towards the tip
+				float2 flow = float2(hit.local.x, hit.local.y - water_data.time * 1.6);
+				// ridges and ripples running with it
+				float fine = 1.0 - smoothstep(0.03, 0.12, footprint);
+				float3 bump = float3(
+					value_noise2(flow * float2(7.0, 2.2)) - 0.5 + (value_noise2(flow * float2(19.0, 7.0) + 9.0) - 0.5) * 0.5 * fine,
+					value_noise2(flow * float2(6.0, 2.6) + 17.0) - 0.5,
+					value_noise2(flow * float2(8.0, 2.0) + 33.0) - 0.5 + (value_noise2(flow * float2(21.0, 6.0) + 41.0) - 0.5) * 0.5 * fine
+				);
+				float3 normal = normalize(hit.normal + bump * 0.55);
+
+				if (dot(normal, ray_dir) > 0.0) normal = reflect(normal, ray_dir);
+
+				float3 sun = normalize(water_data.sun_direction);
+				float3 sun_light = get_sun_illuminance() * get_water_sun_visibility(position, sun);
+				float3 ambient = get_ambient_irradiance(position, RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
+				float fresnel = fresnel_dielectric(max(dot(normal, -ray_dir), 0.0), 1.0 / 1.333);
+				float3 mirrored = reflect(ray_dir, normal);
+				mirrored.y = abs(mirrored.y);
+				float3 reflection = sample_environment_specular(water_data.env_tex, mirrored, normal, 0.08);
+				float3 half_dir = normalize(sun - ray_dir);
+				reflection += sun_light * pow(saturate(dot(normal, half_dir)), 400.0) * 8.0;
+				float3 foam_light = sun_light * (clamp((sun.y + 0.4) / 1.4, 0.0, 1.0) / PI) + ambient;
+				float through = pow(saturate(dot(ray_dir, sun) * 0.5 + 0.5), 4.0);
+				// thick at the root and dark, thin and bright towards the tip
+				float thin = smoothstep(0.1, 0.8, hit.along);
+				float3 body = foam_light * lerp(float3(0.02, 0.11, 0.13), float3(0.08, 0.3, 0.27), thin) + sun_light * float3(0.008, 0.06, 0.05) * through;
+				float cover = lerp(0.85, 0.5, thin);
+				float total = max(fresnel + (1.0 - fresnel) * cover, 1e-3);
+				float3 color = lerp(body, reflection, fresnel / total);
+				float alpha = total;
+
+				float2 lump = flow * float2(3.5, 1.3);
+				float noise = value_noise2(lump) * 0.5 + value_noise2(lump * 2.9 + 5.0) * 0.3 + value_noise2(lump * 7.3 + 11.0) * 0.2;
+				noise = lerp(noise, 0.5, smoothstep(0.05, 0.25, footprint));
+				// streaks of foam drawn up the face, solid froth where the sheet tears
+				float froth = smoothstep(0.52, 0.72, noise + (hit.along - 0.72) * 0.9);
+				color = lerp(color, foam_light * lerp(0.65, 0.95, noise), froth);
+				alpha = lerp(alpha, 0.95, froth);
+				// holes at the very tip
+				alpha *= 1.0 - smoothstep(0.72, 1.0, hit.along) * (1.0 - smoothstep(0.35, 0.6, value_noise2(flow * float2(9.0, 4.0) + 3.0)));
+				// no hard outline where it ends
+				alpha *= 1.0 - smoothstep(0.82, 1.0, hit.along) * 0.75;
+				// the root runs into the crest without an edge
+				alpha *= smoothstep(0.0, 0.28, hit.along);
+
+				lip_distance_t = hit.t;
+				lip_alpha = alpha * smoothstep(0.02, 0.2, hit.amount) * (1.0 - smoothstep(55.0, 75.0, hit.t));
+				lip_radiance = color;
+			}
+
 			void write_passthrough(float3 scene_color) {
 				set_scene_color(scene_color, -1.0);
 				set_water_distance(float4(-1.0));
@@ -2437,6 +2508,14 @@ if (w.volume >= 0) {
 
 					if (trace_anchor_t >= 0.0) {
 						ocean_t = height_map_tracing(ray_dir, trace_anchor_t, camera_origin, camera_under_ocean ? 1e30 : scene_t, ocean_local_pos);
+					}
+				}
+
+				if (water_data.ocean_enabled != 0 && !camera_under_ocean) {
+					LipHit lip;
+
+					if (trace_breaker_lip(camera_origin, ray_dir, min(scene_t, ocean_t > 0.0 ? ocean_t : 1e30), lip)) {
+						shade_breaker_lip(lip, camera_origin + ray_dir * lip.t, ray_dir);
 					}
 				}
 

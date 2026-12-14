@@ -17,6 +17,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local Texture = import("goluwa/render/texture.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local nearshore = import("goluwa/render3d/water/nearshore.lua")
+local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local water_field = import("goluwa/render3d/water/field.lua")
 local fluid = import("goluwa/physics/fluid.lua")
@@ -709,7 +710,10 @@ event.AddListener("PreRenderPass", "nearshore_world", function()
 
 	export(cmd)
 
-	if warmed >= WARMUP then read_back(cmd) end
+	if warmed >= WARMUP then
+		breaker_lip.Update(cmd, sim)
+		read_back(cmd)
+	end
 
 	gpu_timing.EndScope(cmd, "nearshore")
 end)
