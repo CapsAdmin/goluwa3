@@ -64,10 +64,10 @@ render3d.SetOceanEnabled(true)
 render3d.SetOceanLevel(0)
 water.SetOcean{
 	WindSpeed = 11,
-	WindDirection = 5,
+	WindDirection = 90, -- +z = toward shore; angle is atan2(kz,kx)
 	SwellHeight = 0.9,
 	SwellWavelength = 140,
-	SwellDirection = 10,
+	SwellDirection = 90,
 }
 scene.views = {
 	{name = "aerial", pos = Vec3(0, 32, 20), target = Vec3(0, 0, -40)},
