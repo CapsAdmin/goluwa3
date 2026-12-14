@@ -290,6 +290,32 @@ local function create()
 			}
 		}
 
+		float4 spline(float t) {
+			float u = 1.0 - t;
+			return float4(u * u * u, 3.0 * t * t * t - 6.0 * t * t + 4.0, 3.0 * u * u * u - 6.0 * u * u + 4.0, t * t * t) / 6.0;
+		}
+
+		// how wet the sand looks: rounded over the cells, with an edge that wanders down to the size of a few grains
+		float sand_wetness(float2 xz, float near) {
+			float2 wander = float2(noise(xz / 0.6), noise(xz / 0.6 + 41.0)) - 0.5;
+			wander += (float2(noise(xz / 0.17 + 13.0), noise(xz / 0.17 + 29.0)) - 0.5) * 0.35;
+			float2 g = (xz + wander * 0.45 - compute.min_corner) / CELL - 0.5;
+			int2 base = int2(floor(g));
+			float4 wx = spline(g.x - floor(g.x));
+			float4 wy = spline(g.y - floor(g.y));
+			float wet = 0.0;
+
+			for (int y = 0; y < 4; y++) {
+				for (int x = 0; x < 4; x++) {
+					int2 q = clamp(base + int2(x - 1, y - 1), int2(0), int2(SIZE - 1));
+					wet += wx[x] * wy[y] * Cells(compute.extra).c[q.y * SIZE + q.x].y;
+				}
+			}
+
+			float grain = (noise(xz / 0.07) - 0.5) * 0.11 * near;
+			return smoothstep(0.08, 0.7, wet + grain * saturate(wet * 4.0) * saturate((1.0 - wet) * 4.0));
+		}
+
 		float3 shade(float2 xz, float3 view, float distance) {
 			Point p = sample_point(xz);
 			float e = CELL;
@@ -306,7 +332,8 @@ local function create()
 			) / (2.0 * e) + ripple * churn * covered;
 			float3 normal = normalize(float3(-bed_slope.x, 1.0, -bed_slope.y));
 			float sun = max(dot(normal, SUN), 0.0);
-			float3 sand = lerp(float3(0.74, 0.64, 0.46), float3(0.42, 0.34, 0.23), saturate(p.wet * 1.3));
+			float wet = sand_wetness(xz, near);
+			float3 sand = lerp(float3(0.74, 0.64, 0.46), float3(0.42, 0.34, 0.23), wet);
 			sand *= 0.88 + 0.16 * noise(xz / 3.7) + 0.1 * noise(xz / 0.9) + (noise(xz / 0.12) - 0.5) * 0.14 * near;
 			float3 bed_color = sand * (0.55 + 0.55 * lerp(sun, SUN.y, covered));
 			float3 through = exp(-p.depth * float3(1.1, 0.42, 0.34));
@@ -314,9 +341,9 @@ local function create()
 			float3 mirrored = reflect(-view, normal);
 			mirrored.y = abs(mirrored.y);
 			float fresnel = 0.02 + 0.98 * pow(1.0 - saturate(dot(normal, view)), 5.0);
-			float shine = fresnel * max(covered, p.wet * 0.7);
+			float shine = fresnel * max(covered, wet * wet * 0.7);
 			color = lerp(color, sky(mirrored), shine);
-			color += pow(max(dot(mirrored, SUN), 0.0), 300.0) * 1.5 * max(covered, p.wet * 0.25);
+			color += pow(max(dot(mirrored, SUN), 0.0), 300.0) * 1.5 * max(covered, wet * wet * 0.25);
 			// the bubbles stirred in under a breaker turn the water milky
 			color = lerp(color, float3(0.42, 0.58, 0.56), p.foam * 0.35 * covered);
 			// far away the pieces are smaller than a pixel: average over more of them

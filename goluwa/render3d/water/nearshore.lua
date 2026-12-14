@@ -318,12 +318,18 @@ local function create_pipelines(self)
 					f.y
 				);
 				turbulence = min(carried * exp(-compute.dt / 5.0) + breaking * compute.dt * 1.5, 1.0);
-				wet = 1.0;
 			} else {
 				foam *= exp(-compute.dt / 3.0);
-				wet *= exp(-compute.dt / 20.0);
 				turbulence = 0.0;
 			}
+
+			// water creeps sideways into the sand beside it, so an edge softens the longer it has been there, and the sand
+			// drains and dries at its own pace from place to place
+			float around = 0.25 * (extra_at(p + int2(1, 0)).y + extra_at(p - int2(1, 0)).y + extra_at(p + int2(0, 1)).y + extra_at(p - int2(0, 1)).y);
+			wet = lerp(wet, around, min(0.004 * compute.dt / (CELL * CELL), 0.5));
+			wet *= exp(-compute.dt / (10.0 + 24.0 * cell_noise(float2(p) * CELL / 1.3 + 57.0)));
+			// the thinnest film only damps the sand, a proper sheet soaks it
+			wet = max(wet, smoothstep(0.001, 0.025, h));
 
 			Cells(compute.extra_target).c[i] = float4(foam, wet, source, turbulence);
 		}
