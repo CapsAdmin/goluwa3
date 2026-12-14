@@ -205,29 +205,26 @@ LAYERS.sand = {
 		}
 
 		float layer_height(float2 uv) {
-			float dunes  = tile_fbm(uv,        4.0,   3, 0.55); // broad undulation
-			float lumps  = tile_fbm(uv + 1.7, 18.0,   3, 0.50); // mid-scale bumps
-			float grains = tile_fbm(uv + 4.4, 256.0,  2, 0.50); // fine grain
-			return dunes * 0.40 + lumps * 0.30 + grains * 0.15 + sand_pebbles(uv).x * 0.15;
+			float mounds = tile_fbm(uv,        12.0,  3, 0.55);
+			float lumps  = tile_fbm(uv + 1.7,  36.0,  3, 0.50);
+			float grains = tile_fbm(uv + 4.4, 256.0,  2, 0.50);
+			return mounds * 0.38 + lumps * 0.30 + grains * 0.17 + sand_pebbles(uv).x * 0.15;
 		}
 	]=],
 	Albedo = [=[
 		float h = layer_height(uv);
 		float3 pebbles = sand_pebbles(uv);
 		float tone   = tile_fbm(uv + 7.7,   5.0, 4, 0.50);
-		float broad  = tile_fbm(uv + 3.3,  22.0, 3, 0.50);
 		float grains = tile_fbm(uv + 4.4, 256.0, 2, 0.50);
 		float specks = step(0.975, tile_hash(floor(uv * 700.0)));
-		float3 pale = float3(0.63, 0.56, 0.42);
-		float3 warm = float3(0.50, 0.40, 0.28);
-		float3 wet  = float3(0.40, 0.33, 0.23);
-		float3 col = lerp(warm, pale, smoothstep(0.3, 0.75, tone));
-		col = lerp(col, wet, smoothstep(0.6, 0.88, broad) * 0.28);
-		col *= lerp(0.90, 1.06, grains);
-		col *= lerp(0.93, 1.04, h);
-		col = lerp(col, float3(0.20, 0.19, 0.18), specks * 0.45);
-		float3 pebble = lerp(float3(0.70, 0.66, 0.60), float3(0.28, 0.26, 0.24), tile_hash(pebbles.yz + 3.0));
-		col = lerp(col, pebble, pebbles.x * 0.75);
+		float3 base = float3(0.60, 0.52, 0.38);
+		float3 col = base;
+		col *= lerp(0.95, 1.05, tone);   // subtle ±5% tonal variation
+		col *= lerp(0.97, 1.03, grains); // fine grain ±3%
+		col *= lerp(0.95, 1.03, h);
+		col = lerp(col, float3(0.20, 0.19, 0.18), specks * 0.40);
+		float3 pebble = lerp(float3(0.68, 0.64, 0.58), float3(0.28, 0.26, 0.24), tile_hash(pebbles.yz + 3.0));
+		col = lerp(col, pebble, pebbles.x * 0.70);
 		return float4(col, 0.91 - pebbles.x * 0.18);
 	]=],
 }

@@ -29,9 +29,12 @@ float4 terrain_splat(float2 p, float h, float3 n) {
 }
 ]]
 
-local function layer(name, scale)
+local function layer(name, scale, opts)
 	local textures = terrain_textures[name]
-	return {name = name, albedo = textures.albedo, normal = textures.normal, scale = scale}
+	return table.merge(
+		{name = name, albedo = textures.albedo, normal = textures.normal, scale = scale},
+		opts or {}
+	)
 end
 
 if _G.beach_scene then _G.beach_scene.terrain:Stop() end
@@ -46,7 +49,7 @@ scene.terrain = Terrain.New{
 		SplatGLSL = SPLAT_GLSL,
 		MinHeight = -4,
 		MaxHeight = 8,
-		Layers = {layer("sand", 4)},
+		Layers = {layer("sand", 4, {anti_tiling = 1, far_scale = 32, far_distance = 120})},
 	},
 	Levels = 7,
 	BaseChunkSize = 64,
@@ -74,5 +77,10 @@ scene.views = {
 	{name = "ground", pos = Vec3(-15, 1.4, 12), target = Vec3(10, 0.2, -20)},
 	{name = "overhead", pos = Vec3(0, 14, -10), target = Vec3(0, 0, -30)},
 	{name = "along", pos = Vec3(-40, 1.2, 0), target = Vec3(20, 0.3, -10)},
+	{
+		name = "wide",
+		pos = Vec3(8.826541, 12.097156, 7.299432),
+		target = Vec3(-2, 5, 16),
+	},
 }
 return scene
