@@ -9,7 +9,17 @@ local META = {}
 META.__index = META
 local GROUP = 8
 local FORCING_POINTS = 129
-local FORCING_RING = 3
+local FORCING_RING = 16
+local BED_RING = 3
+-- metres between the get_bed samples the seabed is built from
+local BED_SPACING = 1
+-- the coarse copy of the water the cpu reads, cells on a side, and how many frames can be in flight
+local GRID_SIZE = 128
+local GRID_RING = 4
+local NO_WAVE = 1e9
+-- edges 0 to 3: the sea's, the two sides, the landward one
+local INWARD = {{0, 1}, {1, 0}, {-1, 0}, {0, -1}}
+nearshore.GRID_SIZE = GRID_SIZE
 -- foam is pieces floating on the water, counted into a grid finer than the flow to be drawn
 local PARTICLE_SIDE = 1024
 local SPLAT_SIZE = 2048
@@ -23,6 +33,9 @@ local function common_glsl(self)
 
 		static const float G = 9.81;
 		static const float DRY = 1e-3;
+
+		// cells are numbered along the shore (x) and towards it (y), this is where they are in the world
+		#define TO_WORLD(m) (compute.origin + compute.axis * (m).x + float2(-compute.axis.y, compute.axis.x) * (m).y)
 
 		struct Cells_t { float4 c[]; }; typealias Cells = Ptr<Cells_t>;
 		struct Floats_t { float f[]; }; typealias Floats = Ptr<Floats_t>;
@@ -174,6 +187,11 @@ local function new_pipeline(self, name, body)
 			{"particles", "uint64_t"},
 			{"splat", "uint64_t"},
 			{"frame", "int"},
+			{"old_bed", "uint64_t"},
+			{"origin", "vec2"},
+			{"axis", "vec2"},
+			{"old_origin", "vec2"},
+			{"old_axis", "vec2"},
 		},
 		Write = function(_, block)
 			local p = self.params
@@ -184,6 +202,11 @@ local function new_pipeline(self, name, body)
 			block.time = self.time
 			block.particles, block.splat = self.particles:GetDeviceAddress(), self.splat:GetDeviceAddress()
 			block.frame = self.frame
+			block.old_bed = p.old_bed or 0
+			block.origin[0], block.origin[1] = self.min_x, self.min_z
+			block.axis[0], block.axis[1] = self.axis_x, self.axis_z
+			block.old_origin[0], block.old_origin[1] = self.old_min_x or self.min_x, self.old_min_z or self.min_z
+			block.old_axis[0], block.old_axis[1] = self.old_axis_x or self.axis_x, self.old_axis_z or self.axis_z
 			return block
 		end,
 		Shader = common_glsl(self) .. body,
@@ -191,6 +214,95 @@ local function new_pipeline(self, name, body)
 end
 
 local function create_pipelines(self)
+	-- the patch moved or turned: carry the water across, and where there was none before continue the nearest water there
+	-- was at the same level
+	self.shift_water = new_pipeline(
+		self,
+		"shift",
+		[[
+		void main() {
+			int2 p = int2(thread_id.xy);
+			uint i = cell_index(p);
+			float2 world = TO_WORLD((float2(p) + 0.5) * CELL);
+			float2 old_side = float2(-compute.old_axis.y, compute.old_axis.x);
+			float2 local = float2(dot(world - compute.old_origin, compute.old_axis), dot(world - compute.old_origin, old_side));
+			int2 from = int2(floor(local / CELL));
+			int2 near = clamp(from, int2(0), int2(SIZE - 1));
+			uint j = cell_index(near);
+			float4 state = Cells(compute.source).c[j];
+			float4 extra = Cells(compute.extra_source).c[j];
+			// momentum turns with the patch
+			float2 side = float2(-compute.axis.y, compute.axis.x);
+			float2 momentum = compute.old_axis * state.y + old_side * state.z;
+			state.yz = float2(dot(momentum, compute.axis), dot(momentum, side));
+			bool fresh = any((near != from));
+
+			if (fresh) extra = float4(0.0, extra.y, 0.0, 0.0);
+
+			// the level is kept over the new seabed
+			float bed = bed_at(p);
+			float old_bed = Floats(compute.old_bed).f[j];
+
+			if (fresh || abs(bed - old_bed) > 0.01) {
+				float h = max(compute.sea_level - bed, 0.0);
+
+				if (state.x > DRY) h = max(old_bed + state.x - bed, 0.0);
+
+				state = float4(h, state.x > DRY ? state.yz * min(h / state.x, 1.0) : float2(0.0), 0.0);
+			}
+
+			Cells(compute.target).c[i] = state;
+			Cells(compute.extra_target).c[i] = extra;
+		}
+	]]
+	)
+	self.shift_foam = new_pipeline(
+		self,
+		"shift_particles",
+		[[
+		void main() {
+			uint id = thread_id.y * ]] .. PARTICLE_SIDE .. [[ + thread_id.x;
+			float4 particle = Cells(compute.target).c[id];
+			float2 old_side = float2(-compute.old_axis.y, compute.old_axis.x);
+			float2 world = compute.old_origin + compute.old_axis * particle.x + old_side * particle.y;
+			float2 side = float2(-compute.axis.y, compute.axis.x);
+			particle.xy = float2(dot(world - compute.origin, compute.axis), dot(world - compute.origin, side));
+
+			if (any((particle.xy < float2(0.0))) || any((particle.xy > float2(float(SIZE) * CELL)))) particle.z = particle.w;
+
+			Cells(compute.target).c[id] = particle;
+		}
+	]]
+	)
+	-- a coarse copy for the cpu: level, velocity in the world, depth, and how hard the water breaks
+	self.summarize = new_pipeline(
+		self,
+		"summarize",
+		[[
+		void main() {
+			int2 g = int2(thread_id.xy);
+			int block = SIZE / ]] .. GRID_SIZE .. [[;
+			int2 p = g * block + block / 2;
+			uint i = cell_index(p);
+			float4 c = Cells(compute.source).c[i];
+			float2 v = c.x > 0.005 ? get_velocity(c) : float2(0.0);
+			float2 side = float2(-compute.axis.y, compute.axis.x);
+			float2 world = compute.axis * v.x + side * v.y;
+			float level = c.x > 0.005 ? bed_at(p) + c.x : bed_at(p) - 0.06;
+			float breaking = 0.0;
+
+			for (int y = 0; y < block; y++) {
+				for (int x = 0; x < block; x++) {
+					breaking = max(breaking, Cells(compute.extra_source).c[cell_index(g * block + int2(x, y))].z);
+				}
+			}
+
+			int at = (g.y * ]] .. GRID_SIZE .. [[ + g.x) * 2;
+			Cells(compute.target).c[at] = float4(level - compute.sea_level, world.x, world.y, c.x);
+			Cells(compute.target).c[at + 1] = float4(breaking, 0.0, 0.0, 0.0);
+		}
+	]]
+	)
 	-- the sea at rest
 	self.still = new_pipeline(
 		self,
@@ -232,7 +344,7 @@ local function create_pipelines(self)
 			float bed = bed_at(p);
 
 			// sand is uneven: how fast it drinks and how much it drags differ from place to place, which fingers the sheet
-			float2 metres = float2(p) * CELL;
+			float2 metres = TO_WORLD(float2(p) * CELL);
 			float soft = cell_noise(metres / 2.3);
 			float rough = cell_noise(metres / 0.8 + 31.0);
 
@@ -247,26 +359,41 @@ local function create_pipelines(self)
 				momentum /= 1.0 + compute.dt * G * manning * manning * speed / pow(max(h, 0.01), 4.0 / 3.0);
 			}
 
-			// the seaward edge takes in the incoming wave and lets what the beach sends back leave: the incoming Riemann
-			// invariant comes from the wave, the outgoing one from the water just inside
-			if (p.y < EDGE) {
-				float column = float(p.x) / float(SIZE - 1) * float(]] .. (
+			// an open edge takes in the incoming wave and lets what the beach sends back leave: the incoming Riemann invariant
+			// comes from the wave, the outgoing one from the water just inside. edge 0 faces the sea, 1 and 2 are the sides,
+			// 3 is the landward one; an edge without waves (marked by a huge height) keeps its own water
+			Floats waves = Floats(compute.forcing);
+			int2 distance[4] = {int2(p.y, p.x), int2(p.x, p.y), int2(SIZE - 1 - p.x, p.y), int2(SIZE - 1 - p.y, p.x)};
+			int2 inward[4] = {int2(0, 1), int2(1, 0), int2(-1, 0), int2(0, -1)};
+
+			for (int edge = 0; edge < 4; edge++) {
+				if (distance[edge].x >= EDGE) continue;
+
+				float column = float(distance[edge].y) / float(SIZE - 1) * float(]] .. (
 				FORCING_POINTS - 1
 			) .. [[);
 				int low = min(int(column), ]] .. (
 				FORCING_POINTS - 2
 			) .. [[);
+				int at = (edge * ]] .. FORCING_POINTS .. [[ + low) * 2;
+				float eta = waves.f[at];
+
+				if (eta > 1e6 || waves.f[at + 2] > 1e6) continue;
+
 				float t = column - float(low);
-				Floats waves = Floats(compute.forcing);
-				float eta = lerp(waves.f[low * 2], waves.f[low * 2 + 2], t);
-				float across = lerp(waves.f[low * 2 + 1], waves.f[low * 2 + 3], t);
+				eta = lerp(eta, waves.f[at + 2], t);
+				float across = lerp(waves.f[at + 1], waves.f[at + 3], t);
 				float depth = max(compute.sea_level - bed, 0.1);
-				float4 inner = Cells(compute.initial).c[cell_index(int2(p.x, EDGE))];
-				float outgoing = get_velocity(inner).y - 2.0 * sqrt(G * inner.x);
+				float2 n = float2(inward[edge]);
+				float2 along = float2(abs(n.y), abs(n.x));
+				int2 within = p + inward[edge] * (EDGE - distance[edge].x);
+				float4 inner = Cells(compute.initial).c[cell_index(within)];
+				float outgoing = dot(get_velocity(inner), n) - 2.0 * sqrt(G * inner.x);
 				float incoming = 4.0 * sqrt(G * max(depth + eta, 0.0)) - 2.0 * sqrt(G * depth);
 				float celerity = max((incoming - outgoing) * 0.25, 0.0);
 				h = celerity * celerity / G;
-				momentum = float2(h * across, h * 0.5 * (incoming + outgoing));
+				momentum = along * (h * across) + n * (h * 0.5 * (incoming + outgoing));
+				break;
 			}
 
 			Cells(compute.target).c[i] = float4(h, momentum, 0.0);
@@ -307,11 +434,14 @@ local function create_pipelines(self)
 				);
 				float divergence = (velocity_at(p + int2(1, 0)).x - velocity_at(p - int2(1, 0)).x + velocity_at(p + int2(0, 1)).y - velocity_at(p - int2(0, 1)).y) / (2.0 * CELL);
 				// a breaking front is ragged, not a ruled line
-				float2 metres = float2(p) * CELL;
+				float2 metres = TO_WORLD(float2(p) * CELL);
 				float patchy = cell_noise(metres / 3.1 + float2(compute.time * 0.21, 0.0)) * 0.65 + cell_noise(metres / 0.9 - float2(0.0, compute.time * 0.6)) * 0.35;
 				float breaking = smoothstep(0.35, 1.5, -divergence) * smoothstep(0.02, 0.1, h) * 3.0 * smoothstep(0.3, 0.75, patchy);
 				foam = min(foam * exp(-compute.dt / 3.0) + breaking * compute.dt * 1.8, 1.0);
-				source = breaking;
+				// the thin lip of a wave running up the sand is frothy
+				float2 v = velocity_at(p);
+				float lip = smoothstep(0.004, 0.012, h) * (1.0 - smoothstep(0.03, 0.08, h)) * smoothstep(0.25, 0.8, v.y);
+				source = max(breaking, lip * 0.35 * patchy);
 				float carried = lerp(
 					lerp(extra_at(base).w, extra_at(base + int2(1, 0)).w, f.x),
 					lerp(extra_at(base + int2(0, 1)).w, extra_at(base + int2(1, 1)).w, f.x),
@@ -327,7 +457,7 @@ local function create_pipelines(self)
 			// drains and dries at its own pace from place to place
 			float around = 0.25 * (extra_at(p + int2(1, 0)).y + extra_at(p - int2(1, 0)).y + extra_at(p + int2(0, 1)).y + extra_at(p - int2(0, 1)).y);
 			wet = lerp(wet, around, min(0.004 * compute.dt / (CELL * CELL), 0.5));
-			wet *= exp(-compute.dt / (10.0 + 24.0 * cell_noise(float2(p) * CELL / 1.3 + 57.0)));
+			wet *= exp(-compute.dt / (10.0 + 24.0 * cell_noise(TO_WORLD(float2(p) * CELL) / 1.3 + 57.0)));
 			// the thinnest film only damps the sand, a proper sheet soaks it
 			wet = max(wet, smoothstep(0.001, 0.025, h));
 
@@ -380,7 +510,7 @@ local PARTICLE_GLSL = [[
 	}
 
 	float2 whirl(float2 metres, float size, float lifetime) {
-		float2 p = metres / size;
+		float2 p = TO_WORLD(metres) / size;
 		float beat = compute.time / lifetime + size;
 		float e = 0.3;
 		return float2(
@@ -504,9 +634,101 @@ function META:GetReadback()
 	return ffi.cast("float *", self.readback:Map())
 end
 
--- config: size (cells on a side), cell (metres), min_x, min_z (the sea is at min_z), sea_level,
+-- config: size (cells on a side), cell (metres), min_x, min_z (the corner at the sea's side), axis_x, axis_z (the way
+-- along the shore, the sea lies at the side the patch starts from), sea_level,
 -- get_bed(x, z) the ground height, get_wave(x, z, time) the incoming surface height above sea level and the water's
 -- velocity along the edge
+-- the incoming sea: long swell for the sets, a wind sea crossing it and short chop. significant height (m), periods (s),
+-- spread of directions either side of straight ashore (degrees) and how many waves make each up
+local BANDS = {
+	{height = 0.34, shortest = 7, longest = 11, spread = 22, count = 14},
+	{height = 0.2, shortest = 3.5, longest = 6, spread = 32, count = 18},
+	{height = 0.09, shortest = 2, longest = 3, spread = 48, count = 16},
+}
+local EDGE_DEPTH = 3.6
+
+-- a get_wave for the config, with the heights scaled
+function nearshore.NewSwell(scale)
+	scale = scale or 1
+	local components = {}
+	local seed = 12345
+
+	local function random()
+		seed = (seed * 48271) % 2147483647
+		return seed / 2147483647
+	end
+
+	local celerity = math.sqrt(9.81 * EDGE_DEPTH)
+
+	for _, band in ipairs(BANDS) do
+		for i = 1, band.count do
+			local period = band.shortest + (band.longest - band.shortest) * (i - random()) / band.count
+			local omega = 2 * math.pi / period
+			local angle = math.rad(band.spread * (random() + random() - 1))
+			table.insert(
+				components,
+				{
+					amplitude = band.height / 4 * math.sqrt(2 / band.count) * scale,
+					omega = omega,
+					kx = omega / celerity * math.sin(angle),
+					kz = omega / celerity * math.cos(angle),
+					sin = math.sin(angle),
+					phase = random() * 2 * math.pi,
+				}
+			)
+		end
+	end
+
+	local speed = math.sqrt(9.81 / EDGE_DEPTH)
+	return function(x, z, time, nx, nz, depth, seaward)
+		if seaward == false then return end
+
+		local height, across = 0, 0
+
+		for _, wave in ipairs(components) do
+			local eta = wave.amplitude * math.cos(wave.kx * x + wave.kz * z - wave.omega * time + wave.phase)
+			height = height + eta
+			across = across + eta * speed * wave.sin
+		end
+
+		return height, across
+	end
+end
+
+local function fill_bed(self, buffer)
+	local size, cell = self.size, self.cell
+	local points = math.floor(size * cell / BED_SPACING) + 2
+	local lattice = ffi.new("float[?]", points * points)
+	local ax, az = self.axis_x, self.axis_z
+
+	for row = 0, points - 1 do
+		for column = 0, points - 1 do
+			local u, v = column * BED_SPACING, row * BED_SPACING
+			lattice[row * points + column] = self.get_bed(self.min_x + ax * u - az * v, self.min_z + az * u + ax * v)
+		end
+	end
+
+	local bed = self.bed_values
+
+	for row = 0, size - 1 do
+		local v = (row + 0.5) * cell / BED_SPACING
+		local iv = math.floor(v)
+		local fv = v - iv
+
+		for column = 0, size - 1 do
+			local u = (column + 0.5) * cell / BED_SPACING
+			local iu = math.floor(u)
+			local fu = u - iu
+			local i = iv * points + iu
+			local low = lattice[i] + (lattice[i + 1] - lattice[i]) * fu
+			local high = lattice[i + points] + (lattice[i + points + 1] - lattice[i + points]) * fu
+			bed[row * size + column] = low + (high - low) * fv
+		end
+	end
+
+	buffer:CopyData(bed, size * size * 4)
+end
+
 function nearshore.New(config)
 	local self = setmetatable(
 		{
@@ -514,6 +736,8 @@ function nearshore.New(config)
 			cell = config.cell or 0.25,
 			min_x = config.min_x,
 			min_z = config.min_z,
+			axis_x = config.axis_x or 1,
+			axis_z = config.axis_z or 0,
 			sea_level = config.sea_level or 0,
 			get_bed = config.get_bed,
 			get_wave = config.get_wave,
@@ -524,6 +748,7 @@ function nearshore.New(config)
 			params = {},
 			needs_clear = true,
 			frame = 0,
+			waves = ffi.new("float[?]", FORCING_POINTS * 8),
 		},
 		META
 	)
@@ -535,27 +760,106 @@ function nearshore.New(config)
 		device_buffer(count * 16, "nearshore foam a"),
 		device_buffer(count * 16, "nearshore foam b"),
 	}
-	self.bed = host_buffer(count * 4, "nearshore bed")
+	self.beds = {}
+
+	for i = 1, BED_RING do
+		self.beds[i] = host_buffer(count * 4, "nearshore bed")
+	end
+
+	self.bed_index = 1
+	self.bed = self.beds[1]
 	self.particles = device_buffer(PARTICLE_SIDE * PARTICLE_SIDE * 16, "nearshore foam particles")
 	self.splat = device_buffer(SPLAT_SIZE * SPLAT_SIZE * 4, "nearshore foam density")
 	self.forcing = {}
 
 	for i = 1, FORCING_RING do
-		self.forcing[i] = host_buffer(FORCING_POINTS * 8, "nearshore forcing")
+		self.forcing[i] = host_buffer(FORCING_POINTS * 32, "nearshore forcing")
 	end
 
-	local bed = ffi.new("float[?]", count)
+	self.bed_values = ffi.new("float[?]", count)
+	fill_bed(self, self.bed)
+	self.grids = {}
 
-	for row = 0, self.size - 1 do
-		for column = 0, self.size - 1 do
-			bed[row * self.size + column] = self.get_bed(self.min_x + (column + 0.5) * self.cell, self.min_z + (row + 0.5) * self.cell)
-		end
+	for i = 1, GRID_RING do
+		-- cached, the cpu reads all of it every frame
+		self.grids[i] = {
+			buffer = render.CreateBuffer{
+				byte_size = GRID_SIZE * GRID_SIZE * 32,
+				buffer_usage = {"storage_buffer", "shader_device_address"},
+				memory_property = {"host_visible", "host_coherent", "host_cached"},
+				label = "nearshore grid",
+			},
+		}
 	end
 
-	self.bed:CopyData(bed, count * 4)
+	self.grid_index = 1
+	self.grid_copy = ffi.new("float[?]", GRID_SIZE * GRID_SIZE * 8)
 	create_pipelines(self)
 	self.carry = new_pipeline(self, "particles", PARTICLE_GLSL)
 	return self
+end
+
+-- move or turn the patch, keeping its water and foam. get_bed covers the new square
+function META:Reframe(cmd, min_x, min_z, axis_x, axis_z, get_bed)
+	local old_bed = self.bed
+	self.old_min_x, self.old_min_z = self.min_x, self.min_z
+	self.old_axis_x, self.old_axis_z = self.axis_x, self.axis_z
+	self.min_x, self.min_z, self.axis_x, self.axis_z = min_x, min_z, axis_x, axis_z
+	self.bed_index = self.bed_index % BED_RING + 1
+	self.bed = self.beds[self.bed_index]
+	self.get_bed = get_bed
+	fill_bed(self, self.bed)
+
+	if self.needs_clear then return end
+
+	local p = self.params
+	local groups = self.size / GROUP
+	p.bed, p.old_bed = self.bed:GetDeviceAddress(), old_bed:GetDeviceAddress()
+	p.source = self.state:GetDeviceAddress()
+	p.target = self.next_state:GetDeviceAddress()
+	p.extra_source = self.extra[self.extra_current]:GetDeviceAddress()
+	self.extra_current = 3 - self.extra_current
+	p.extra_target = self.extra[self.extra_current]:GetDeviceAddress()
+	p.initial, p.forcing, p.dt = 0, 0, 0
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+	self.shift_water:Dispatch(cmd, groups, groups, 1)
+	self.state, self.next_state = self.next_state, self.state
+	p.target = self.particles:GetDeviceAddress()
+	self.shift_foam:Dispatch(cmd, PARTICLE_SIDE / GROUP, PARTICLE_SIDE / GROUP, 1)
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+end
+
+-- copy the water out for the cpu, and hand back the newest copy the gpu is sure to have finished: GRID_SIZE squared
+-- pairs of (level, velocity x, velocity z, depth) and (breaking), with where the patch was then
+function META:ReadGrid(cmd)
+	self.grid_index = self.grid_index % GRID_RING + 1
+	local grid = self.grids[self.grid_index]
+	local ready = grid.min_x and
+		{
+			data = ffi.cast("float *", grid.buffer:Map()),
+			min_x = grid.min_x,
+			min_z = grid.min_z,
+			axis_x = grid.axis_x,
+			axis_z = grid.axis_z,
+			extent = self.size * self.cell,
+		}
+
+	-- the oldest copy is read before it is overwritten
+	if ready then
+		ffi.copy(self.grid_copy, ready.data, GRID_SIZE * GRID_SIZE * 32)
+		ready.data = self.grid_copy
+	end
+
+	local p = self.params
+	p.bed = self.bed:GetDeviceAddress()
+	p.source = self.state:GetDeviceAddress()
+	p.extra_source = self.extra[self.extra_current]:GetDeviceAddress()
+	p.target = grid.buffer:GetDeviceAddress()
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+	self.summarize:Dispatch(cmd, GRID_SIZE / GROUP, GRID_SIZE / GROUP, 1)
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+	grid.min_x, grid.min_z, grid.axis_x, grid.axis_z = self.min_x, self.min_z, self.axis_x, self.axis_z
+	return ready or nil
 end
 
 function META:GetStateBuffer()
@@ -597,14 +901,44 @@ function META:Update(cmd, dt)
 	self.time = self.time + dt
 	self.forcing_index = self.forcing_index % FORCING_RING + 1
 	local forcing = self.forcing[self.forcing_index]
-	local waves = ffi.new("float[?]", FORCING_POINTS * 2)
+	local waves = self.waves
+	local size = self.size
+	local extent = size * self.cell
+	local ax, az = self.axis_x, self.axis_z
 
-	for i = 0, FORCING_POINTS - 1 do
-		local x = self.min_x + i / (FORCING_POINTS - 1) * self.size * self.cell
-		waves[i * 2], waves[i * 2 + 1] = self.get_wave(x, self.min_z, self.time)
+	for edge = 0, 3 do
+		-- the way into the patch and the way along the edge, in its own frame
+		local nu, nv = INWARD[edge + 1][1], INWARD[edge + 1][2]
+		local nx, nz = ax * nu - az * nv, az * nu + ax * nv
+		local tx, tz = ax * math.abs(nv) - az * math.abs(nu), az * math.abs(nv) + ax * math.abs(nu)
+
+		for i = 0, FORCING_POINTS - 1 do
+			local along = i / (FORCING_POINTS - 1) * extent
+			local u = nv ~= 0 and along or (nu > 0 and 0 or extent)
+			local v = nu ~= 0 and along or (nv > 0 and 0 or extent)
+			local cell_u = math.clamp(math.floor(u / self.cell), 0, size - 1)
+			local cell_v = math.clamp(math.floor(v / self.cell), 0, size - 1)
+			local depth = self.sea_level - self.bed_values[cell_v * size + cell_u]
+			local eta, vx, vz = self.get_wave(
+				self.min_x + ax * u - az * v,
+				self.min_z + az * u + ax * v,
+				self.time,
+				nx,
+				nz,
+				depth,
+				edge == 0
+			)
+			local at = (edge * FORCING_POINTS + i) * 2
+
+			if eta then
+				waves[at], waves[at + 1] = eta, (vx or 0) * tx + (vz or 0) * tz
+			else
+				waves[at], waves[at + 1] = NO_WAVE, 0
+			end
+		end
 	end
 
-	forcing:CopyData(waves, FORCING_POINTS * 8)
+	forcing:CopyData(waves, FORCING_POINTS * 32)
 	local substeps = math.max(math.ceil(dt / self.max_step), 1)
 	p.dt = dt / substeps
 	p.bed = self.bed:GetDeviceAddress()

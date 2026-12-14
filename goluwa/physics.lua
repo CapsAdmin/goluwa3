@@ -384,6 +384,7 @@ local sync_fluid
 do
 	local sent_waves
 	local sent_regions = 0
+	local sent_grid
 
 	function sync_fluid(time)
 		local waves = fluid.GetOceanLevel() and water.GetOceanWaves() or nil
@@ -392,6 +393,11 @@ do
 		if waves ~= sent_waves then
 			sent_waves = waves
 			remote.Send("fluid_waves", waves and ocean.ToPlain(waves))
+		end
+
+		if fluid.grid ~= sent_grid then
+			sent_grid = fluid.grid
+			remote.Send("fluid_grid", sent_grid or false)
 		end
 
 		local regions = fluid.regions

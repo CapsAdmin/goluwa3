@@ -4,6 +4,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local water_field = import("goluwa/render3d/water/field.lua")
+local nearshore_world = import("goluwa/render3d/water/nearshore_world.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local event = import("goluwa/event.lua")
 local surf = {}
@@ -639,7 +640,8 @@ do
 		for i = 1, #xs do
 			local dx, dz = xs[i] - cx, zs[i] - cz
 
-			if dx * dx + dz * dz < horizontal2 then
+			-- where the surf is simulated the simulation makes the noise
+			if dx * dx + dz * dz < horizontal2 and not nearshore_world.Covers(xs[i], zs[i]) then
 				local cell = active.event_cells[i]
 				local before = math.floor((previous_time - cell.arrival) * frequency)
 				local now = math.floor((time - cell.arrival) * frequency)

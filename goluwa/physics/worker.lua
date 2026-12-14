@@ -518,6 +518,10 @@ function handlers.fluid_waves()
 	fluid.waves = input:decode()
 end
 
+function handlers.fluid_grid()
+	fluid.grid = input:decode() or nil
+end
+
 function handlers.tick()
 	local dt = input:decode()
 	physics.Time = input:decode()

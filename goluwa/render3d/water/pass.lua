@@ -23,6 +23,7 @@ local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
 local ocean_fft = import("goluwa/render3d/water/ocean_fft.lua")
 local water_field = import("goluwa/render3d/water/field.lua")
 local surf = import("goluwa/render3d/water/surf.lua")
+local nearshore_world = import("goluwa/render3d/water/nearshore_world.lua")
 local render = import("goluwa/render/render.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
@@ -811,6 +812,7 @@ list.insert(
 					{"swash_wet_tex", "int", 2},
 					water_field.GetFields(),
 					surf.GetFields(),
+					nearshore_world.GetFields(),
 					medium_surface.block,
 					{"shadows", scene_lights.BuildShadowsBlockLayout()},
 					medium_lighting.GetFroxelLightBlockField(),
@@ -868,6 +870,7 @@ list.insert(
 					write_ocean(self, block)
 					water_field.WriteBlock(self, block, water.GetOcean().ShoalDepth)
 					surf.WriteBlock(self, block)
+					nearshore_world.WriteBlock(self, block)
 					block.field_debug = field_debug_pvar:Get() and 1 or 0
 					caustics.WriteCoverageBlock(block)
 					block.photon_caustics = (
@@ -1073,6 +1076,8 @@ list.insert(
 				return TEXTURE(tex).SampleLevel(uv, 0.0);
 			}
 
+			]] .. nearshore_world.GetGLSL("water_data") .. [[
+
 			float4 get_wave_data(float2 world_xz, float footprint, out float resolved_variance) {
 				float4 data = float4(0.0);
 				resolved_variance = 0.0;
@@ -1098,6 +1103,15 @@ list.insert(
 					float weight = coverage * medium_surface_resolve(texel * WAVE_TEXELS_PER_WAVELENGTH, footprint);
 					data = lerp(data, cascade, weight);
 					resolved_variance = lerp(resolved_variance, water_data.wave_origin[i].w, weight);
+				}
+
+				// near the shore the simulation is the surface, without the sea's whitecaps
+				float near = nearshore_weight(world_xz);
+
+				if (near > 0.0) {
+					float4 surface = nearshore_surface(world_xz);
+					data = lerp(data, float4(surface.x, surface.y, surface.z, 0.0), near);
+					resolved_variance *= 1.0 - near;
 				}
 
 				return data;
@@ -1584,7 +1598,17 @@ list.insert(
 
 			float3 relight_submerged(Water w, float2 uv, float3 scene_color, float3 world_pos, float3 caustic) {
 				float depth = w.surface_y - world_pos.y;
-				if (depth <= 0.0 || (w.volume >= 0 && water_data.photon_caustics != 0 && caustic_covered(int(water_data.caustic_sun.w), float3(0.0), world_pos))) return scene_color;
+				float soaked = depth > 0.0 ? 1.0 : 0.0;
+				float near = w.volume < 0 ? nearshore_weight(world_pos.xz) : 0.0;
+
+				// near the shore the water over the floor is the simulation's, above or below the sea's level
+				if (near > 0.0) {
+					float film = nearshore_surface(world_pos.xz).w;
+					depth = lerp(depth, film, near);
+					soaked = lerp(soaked, max(nearshore_wetness(world_pos.xz), smoothstep(0.0, 0.02, film)), near);
+				}
+
+				if (soaked <= 0.0 || (w.volume >= 0 && water_data.photon_caustics != 0 && caustic_covered(int(water_data.caustic_sun.w), float3(0.0), world_pos))) return scene_color;
 				float3 sigma = get_extinction(w);
 				float sun_transmission;
 				float3 sun_dir = get_underwater_sun_dir(w, sun_transmission);
@@ -1593,12 +1617,13 @@ list.insert(
 				float3 albedo = gbuffer_albedo(uv) * porous;
 				float no_l = max(dot(normal, normalize(water_data.sun_direction)), 0.0);
 				float shadow = get_water_sun_visibility(world_pos + normal * 0.1, water_data.sun_direction);
+				depth = max(depth, 0.0);
 				float3 sun_path = exp(-sigma * (depth / max(-sun_dir.y, 0.05)));
 				float3 sky_path = exp(-sigma * (depth / 0.75));
 				float3 sun_in_scene = water_data.sun_tinted != 0 ? sun_path : float3(1.0);
 				float3 direct = min(albedo / PI * get_sun_illuminance() * (no_l * shadow) * sun_in_scene, scene_color);
 				float3 rest = scene_color - direct;
-				return (direct * (water_data.sun_tinted != 0 ? float3(1.0) : sun_path) * (sun_transmission * caustic) + rest * (water_data.gi_tinted != 0 ? float3(1.0) : sky_path)) * lerp(1.0, WET_DARKENING, porous);
+				return (direct * (water_data.sun_tinted != 0 ? float3(1.0) : sun_path) * (sun_transmission * caustic) + rest * (water_data.gi_tinted != 0 ? float3(1.0) : sky_path)) * lerp(1.0, WET_DARKENING, porous * soaked);
 			}
 
 			static const float WET_REACH = 0.6;
@@ -1642,6 +1667,8 @@ list.insert(
 
 			float get_wetness(float3 world_pos, float above, float wave) {
 				float reach = (WET_REACH + wave * 0.3) * lerp(0.75, 1.25, value_noise2(world_pos.xz * 0.5) * 0.6 + value_noise2(world_pos.xz * 1.1 + 5.3) * 0.4);
+				// where the surf is simulated, sand beyond its patch is soaked no higher than the simulation reaches
+				if (water_data.near_surface_tex >= 0) reach *= 0.55;
 				return 1.0 - smoothstep(reach * 0.35, reach, above);
 			}
 
@@ -1687,6 +1714,8 @@ if (w.volume >= 0) {
 				float sun_transmission;
 				float3 sun_dir = get_underwater_sun_dir(w, sun_transmission);
 				float depth = max(w.surface_y - world_pos.y, 0.0);
+				float near = w.volume < 0 ? nearshore_weight(world_pos.xz) : 0.0;
+				if (near > 0.0) depth = lerp(depth, nearshore_surface(world_pos.xz).w, near);
 				if (depth <= 0.0) return float3(1.0);
 				return water_caustic(w, world_pos, footprint, newton_steps, fade, detail, depth, sun_dir, w.ior, w.abbe, w.caustics);
 			}
@@ -2119,6 +2148,8 @@ if (w.volume >= 0) {
 				}
 
 				float density = max(max(cap_density, shore_density), flow_density) * max(smoothstep(0.0, 0.6, shore_distance), smoothstep(0.03, 0.12, shore_depth));
+				float near = w.volume < 0 ? nearshore_weight(surface_pos.xz) : 0.0;
+				density *= 1.0 - near;
 
 				if (shore_blend < 1.0) color = lerp(apply_wetness(in_uv, get_scene_color(in_uv), shore_floor, above_view_dir, 1.0, smoothstep(0.05, 0.4, shore_depth) * 0.6), color, shore_blend);
 
@@ -2131,6 +2162,13 @@ if (w.volume >= 0) {
 					color = lerp(color, foam_light * 0.8 * exp(-get_extinction(w) * 0.4), smoothstep(0.0, 1.0, max(cap_density, shore_density)) * 0.25 * shore_blend);
 					color = lerp(color, foam_light * 0.75 * lace.y, opacity);
 					above_unfiltered = max(above_unfiltered, smoothstep(0.0, 0.1, density));
+				}
+
+				if (near > 0.0) {
+					float cover = nearshore_foam(surface_pos.xz, above_footprint) * near;
+					float3 foam_light = sun_light * (clamp((sun.y + 0.4) / 1.4, 0.0, 1.0) / PI) + get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0), RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
+					color = lerp(color, foam_light * (0.66 + 0.2 * cover), smoothstep(0.0, 1.0, cover) * 0.93);
+					above_unfiltered = max(above_unfiltered, smoothstep(0.0, 0.1, cover));
 				}
 
 				return color;
@@ -2485,7 +2523,17 @@ if (w.volume >= 0) {
 							float above = above_wave.x;
 							if (above < 3.0) {
 								float swash_wet = water_data.ocean_enabled != 0 ? get_swash_wetness(scene_pos) : 0.0;
-								scene_color = apply_wetness(in_uv, scene_color, scene_pos, -ray_dir, max(get_wetness(scene_pos, above, above_wave.y), swash_wet), (1.0 - smoothstep(0.0, 0.5, above)) * 0.5);
+								float wetness = max(get_wetness(scene_pos, above, above_wave.y), swash_wet);
+								float film = (1.0 - smoothstep(0.0, 0.5, above)) * 0.5;
+								float near = water_data.ocean_enabled != 0 ? nearshore_weight(scene_pos.xz) : 0.0;
+
+								if (near > 0.0) {
+									float soaked = nearshore_wetness(scene_pos.xz);
+									wetness = lerp(wetness, soaked, near);
+									film = lerp(film, soaked * soaked * 0.35, near);
+								}
+
+								scene_color = apply_wetness(in_uv, scene_color, scene_pos, -ray_dir, wetness, film);
 							}
 						}
 

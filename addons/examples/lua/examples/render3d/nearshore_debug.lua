@@ -13,104 +13,17 @@ local Texture = import("goluwa/render/texture.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local nearshore = import("goluwa/render3d/water/nearshore.lua")
 local scene = import("addons/examples/lua/examples/render3d/beach_scene.lua")
+-- this view runs its own copy of the simulation
+import("goluwa/render3d/water/nearshore_world.lua").Stop()
 local WIDTH, HEIGHT = 1280, 1080
 local SIZE, CELL = 512, 0.25
 local MIN_X, MIN_Z = -64, -80
--- the incoming sea: long swell for the sets, a wind sea crossing it and short chop. significant height (m), periods (s),
--- spread of directions either side of straight ashore (degrees) and how many waves make each up
-local BANDS = {
-	{height = 0.34, shortest = 7, longest = 11, spread = 22, count = 14},
-	{height = 0.2, shortest = 3.5, longest = 6, spread = 32, count = 18},
-	{height = 0.09, shortest = 2, longest = 3, spread = 48, count = 16},
-}
-local EDGE_DEPTH = 3.6
 local WAVE_SCALE = tonumber(os.getenv("NEARSHORE_WAVES")) or 1
-local components = {}
-
-do
-	local seed = 12345
-
-	local function random()
-		seed = (seed * 48271) % 2147483647
-		return seed / 2147483647
-	end
-
-	local celerity = math.sqrt(9.81 * EDGE_DEPTH)
-
-	for _, band in ipairs(BANDS) do
-		for i = 1, band.count do
-			local period = band.shortest + (band.longest - band.shortest) * (i - random()) / band.count
-			local omega = 2 * math.pi / period
-			local angle = math.rad(band.spread * (random() + random() - 1))
-			table.insert(
-				components,
-				{
-					amplitude = band.height / 4 * math.sqrt(2 / band.count) * WAVE_SCALE,
-					omega = omega,
-					kx = omega / celerity * math.sin(angle),
-					kz = omega / celerity * math.cos(angle),
-					sin = math.sin(angle),
-					phase = random() * 2 * math.pi,
-				}
-			)
-		end
-	end
-end
-
-local function incoming_waves(x, z, time)
-	local height, across = 0, 0
-	local speed = math.sqrt(9.81 / EDGE_DEPTH)
-
-	for _, wave in ipairs(components) do
-		local eta = wave.amplitude * math.cos(wave.kx * x + wave.kz * z - wave.omega * time + wave.phase)
-		height = height + eta
-		across = across + eta * speed * wave.sin
-	end
-
-	return height, across
-end
-
-local function value(x, z, seed)
-	local ix, iz = math.floor(x), math.floor(z)
-	local fx, fz = x - ix, z - iz
-	fx, fz = fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)
-
-	local function hash(a, b)
-		local n = math.sin(a * 127.1 + b * 311.7 + seed * 74.7) * 43758.5453
-		return (n - math.floor(n)) * 2 - 1
-	end
-
-	local low = hash(ix, iz) + (hash(ix + 1, iz) - hash(ix, iz)) * fx
-	local high = hash(ix, iz + 1) + (hash(ix + 1, iz + 1) - hash(ix, iz + 1)) * fx
-	return low + (high - low) * fz
-end
-
-local function window(z, from, to, fade)
-	local t = math.clamp(math.min(z - from, to - z) / fade, 0, 1)
-	return t * t * (3 - 2 * t)
-end
-
--- what waves do to a beach, added to the scene's plain ramp: a sandbar broken by rip channels, scalloped cusps at the
--- waterline and unevenness down to ripples
-local function shaped_bed(x, z, height)
-	local bar_at = -23 + 6 * value(x / 34, 0.5, 1) + 2 * value(x / 11, 0.5, 2)
-	local bar = math.exp(-((z - bar_at) / 5) ^ 2) * 0.5 * math.clamp(0.75 + value(x / 19, 0.5, 3), 0, 1)
-	-- cusps of uneven spacing and size, dying out along some stretches
-	local along = x / 19 + 1.1 * value(x / 29, 0.5, 4) + 0.4 * value(x / 9, 0.5, 8)
-	local cusps = math.sin(2 * math.pi * along) * 0.2 * math.clamp(0.45 + value(x / 27, 0.5, 9), 0, 1) * window(z + 3 * value(x / 13, 0.5, 10), -9, 17, 7)
-	-- banks and hollows that bend the wave fronts on their way in
-	local banks = value(x / 21 + 0.3 * value(x / 7, z / 7, 11), z / 15, 12) * 0.22 * window(z, -62, 2, 14)
-	local hummocks = banks + value(x / 8, z / 6, 5) * 0.09 * window(z, -48, 30, 10)
-	local lumps = value(x / 2.6, z / 2.2, 6) * 0.035 * window(z, -48, 30, 10)
-	local ripples = math.sin((z + 0.7 * value(x / 1.8, z / 1.8, 7)) * 2 * math.pi / 1.3) * 0.012 * window(z, -40, 3, 5)
-	return height + bar + cusps + hummocks + lumps + ripples
-end
-
 local capture_dir = os.getenv("NEARSHORE_CAPTURE")
 local sim, pipeline, image, field
 local params = {}
 
-scene.terrain:RequestHeightField(MIN_X, MIN_Z, SIZE * CELL, SIZE + 1, function(result)
+scene.terrain:RequestHeightField(MIN_X, MIN_Z, SIZE * CELL, SIZE * CELL + 1, function(result)
 	field = result
 end)
 
@@ -122,9 +35,9 @@ local function create()
 		min_z = MIN_Z,
 		time = 600,
 		get_bed = function(x, z)
-			return shaped_bed(x, z, field:GetHeight(x, z))
+			return field:GetHeight(x, z)
 		end,
-		get_wave = incoming_waves,
+		get_wave = nearshore.NewSwell(WAVE_SCALE),
 	}
 	image = Texture.New{
 		width = WIDTH,
@@ -477,11 +390,7 @@ local function report()
 
 				-- the surface over the open water seaward of the shore
 				if MIN_Z + (row + 0.5) * CELL < -20 then
-					level = level + h + shaped_bed(
-							MIN_X + (column + 0.5) * CELL,
-							MIN_Z + (row + 0.5) * CELL,
-							field:GetHeight(MIN_X + (column + 0.5) * CELL, MIN_Z + (row + 0.5) * CELL)
-						)
+					level = level + h + field:GetHeight(MIN_X + (column + 0.5) * CELL, MIN_Z + (row + 0.5) * CELL)
 					count = count + 1
 				end
 

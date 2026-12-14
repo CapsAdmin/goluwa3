@@ -1,3 +1,4 @@
+local ffi = require("ffi")
 local ocean = import("goluwa/physics/ocean.lua")
 local fluid = {}
 fluid.OCEAN_DENSITY = 1025
@@ -11,6 +12,10 @@ fluid.time = 0
 fluid.ocean_level = nil
 fluid.ocean_provider = nil
 fluid.waves = nil
+-- a simulated patch of the sea near the shore, read back from the gpu (render3d/water/nearshore_world.lua): size squared
+-- pairs of (height above sea level, velocity x, velocity z, depth) and (breaking) at address, over a square of side extent
+-- with its corner at min_x, min_z and axis_x, axis_z along the shore
+fluid.grid = nil
 local ocean_region = {ocean = true, density = fluid.OCEAN_DENSITY, level = 0, max_height = 0}
 
 function fluid.SetOceanLevel(level)
@@ -78,6 +83,79 @@ function fluid.Refresh(time, waves)
 	end
 end
 
+local grid_pointer = ffi.typeof("float *")
+
+local function fade(from, to, x)
+	local t = math.clamp((x - from) / (to - from), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+-- the ocean's surface at a point: its waves, or the simulation where that covers the point
+function fluid.SampleOcean(x, z, min_wavelength, out)
+	ocean.Sample(fluid.waves, x, z, fluid.time, min_wavelength, out)
+	local grid = fluid.grid
+
+	if not grid then return out end
+
+	local ax, az, extent, size = grid.axis_x, grid.axis_z, grid.extent, grid.size
+	local dx, dz = x - grid.min_x, z - grid.min_z
+	local u = dx * ax + dz * az
+	local v = dz * ax - dx * az
+
+	if u <= 0 or v <= 0 or u >= extent or v >= extent then return out end
+
+	-- fades as the drawn surface does
+	local weight = fade(0, 16, math.min(u, extent - u)) * fade(1, 16, v) * fade(0, 4, extent - v)
+
+	if weight <= 0 then return out end
+
+	local spacing = extent / size
+	local gu = math.clamp(u / spacing - 0.5, 0, size - 1.001)
+	local gv = math.clamp(v / spacing - 0.5, 0, size - 1.001)
+	local i, j = math.floor(gu), math.floor(gv)
+	local fu, fv = gu - i, gv - j
+	local data = ffi.cast(grid_pointer, grid.address)
+	local at = (j * size + i) * 8
+	local up = at + size * 8
+
+	local function blend(channel)
+		local low = data[at + channel] + (data[at + 8 + channel] - data[at + channel]) * fu
+		local high = data[up + channel] + (data[up + 8 + channel] - data[up + channel]) * fu
+		return low + (high - low) * fv
+	end
+
+	local along = (
+			(
+				data[at + 8] - data[at]
+			) * (
+				1 - fv
+			) + (
+				data[up + 8] - data[up]
+			) * fv
+		) / spacing
+	local inward = (
+			(
+				data[up] - data[at]
+			) * (
+				1 - fu
+			) + (
+				data[up + 8] - data[at + 8]
+			) * fu
+		) / spacing
+
+	local function mix(key, value)
+		out[key] = out[key] + (value - out[key]) * weight
+	end
+
+	mix("height", blend(0))
+	mix("velocity_x", blend(1))
+	mix("velocity_z", blend(2))
+	mix("velocity_y", 0)
+	mix("slope_x", along * ax - inward * az)
+	mix("slope_z", along * az + inward * ax)
+	return out
+end
+
 local DEPTH_SAMPLE = {}
 
 function fluid.GetDepth(x, y, z)
@@ -89,7 +167,7 @@ function fluid.GetDepth(x, y, z)
 		local depth
 
 		if region.ocean then
-			depth = region.level + ocean.Sample(fluid.waves, x, z, fluid.time, 1, DEPTH_SAMPLE).height - y
+			depth = region.level + fluid.SampleOcean(x, z, 1, DEPTH_SAMPLE).height - y
 		else
 			local lx = x * region.m00 + y * region.m10 + z * region.m20 + region.m30
 			local ly = x * region.m01 + y * region.m11 + z * region.m21 + region.m31
