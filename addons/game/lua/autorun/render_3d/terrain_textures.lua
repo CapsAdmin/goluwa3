@@ -195,25 +195,8 @@ LAYERS.snow = {
 }
 LAYERS.sand = {
 	Size = 1024,
-	Depth = 0.025,
+	Depth = 0.022,
 	Height = [=[
-		float sand_ripples(float2 uv) {
-			// Two-scale warp breaks the sine periodicity
-			float warp = tile_gfbm(uv + 0.2, 3.0, 3, 0.5) * 0.22
-			           + tile_gfbm(uv + 1.9, 11.0, 2, 0.5) * 0.08;
-			// Primary ripples: fewer cycles, irregular phase
-			float r = sin((uv.y + warp + uv.x * 0.12) * 6.2831853 * 18.0);
-			r = r * 0.5 + 0.5;
-			r = r * r * (3.0 - 2.0 * r);
-			// Faint cross-ripples break the striped look
-			float warp2 = tile_gfbm(uv + 3.1, 4.0, 2, 0.5) * 0.14;
-			float r2 = sin((uv.x + warp2 + uv.y * 0.07) * 6.2831853 * 7.0);
-			r2 = (r2 * 0.5 + 0.5) * 0.28;
-			// Patchy mask so ripples come and go naturally
-			float mask = smoothstep(0.2, 0.65, tile_fbm(uv + 2.1, 2.5, 4, 0.5));
-			return (r + r2) * mask;
-		}
-
 		float3 sand_pebbles(float2 uv) {
 			float3 c = tile_cells(tile_warp(uv + 0.3, 8.0, 0.02), 40.0);
 			float present = step(0.93, tile_hash(c.yz + 5.0));
@@ -222,23 +205,24 @@ LAYERS.sand = {
 		}
 
 		float layer_height(float2 uv) {
-			float dunes = tile_fbm(uv, 4.0, 3, 0.5);
-			float grains = tile_fbm(uv + 4.4, 256.0, 2, 0.5);
-			return dunes * 0.35 + sand_ripples(uv) * 0.35 + grains * 0.12 + sand_pebbles(uv).x * 0.15;
+			float dunes  = tile_fbm(uv,        4.0,   3, 0.55); // broad undulation
+			float lumps  = tile_fbm(uv + 1.7, 18.0,   3, 0.50); // mid-scale bumps
+			float grains = tile_fbm(uv + 4.4, 256.0,  2, 0.50); // fine grain
+			return dunes * 0.40 + lumps * 0.30 + grains * 0.15 + sand_pebbles(uv).x * 0.15;
 		}
 	]=],
 	Albedo = [=[
 		float h = layer_height(uv);
 		float3 pebbles = sand_pebbles(uv);
-		float tone  = tile_fbm(uv + 7.7,  5.0, 4, 0.5);
-		float broad = tile_fbm(uv + 3.3, 22.0, 3, 0.5); // large-scale wet/dry patches
-		float grains = tile_fbm(uv + 4.4, 256.0, 2, 0.5);
+		float tone   = tile_fbm(uv + 7.7,   5.0, 4, 0.50);
+		float broad  = tile_fbm(uv + 3.3,  22.0, 3, 0.50);
+		float grains = tile_fbm(uv + 4.4, 256.0, 2, 0.50);
 		float specks = step(0.975, tile_hash(floor(uv * 700.0)));
 		float3 pale = float3(0.63, 0.56, 0.42);
 		float3 warm = float3(0.50, 0.40, 0.28);
 		float3 wet  = float3(0.40, 0.33, 0.23);
 		float3 col = lerp(warm, pale, smoothstep(0.3, 0.75, tone));
-		col = lerp(col, wet, smoothstep(0.6, 0.88, broad) * 0.30);
+		col = lerp(col, wet, smoothstep(0.6, 0.88, broad) * 0.28);
 		col *= lerp(0.90, 1.06, grains);
 		col *= lerp(0.93, 1.04, h);
 		col = lerp(col, float3(0.20, 0.19, 0.18), specks * 0.45);
