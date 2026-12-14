@@ -3,6 +3,8 @@ local ShaderSource = import("goluwa/terrain/shader_source.lua")
 local noise = import("goluwa/terrain/noise.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local water = import("goluwa/render3d/water/water.lua")
+local water_field = import("goluwa/render3d/water/field.lua")
+local planet = import("goluwa/planet.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local terrain_textures = import("lua/autorun/render_3d/terrain_textures.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -61,6 +63,20 @@ scene.terrain = Terrain.New{
 	BuildsPerFrame = 3,
 	Physics = {chunk_size = 32, samples = 33, radius = 2},
 }:Start()
+
+-- the water needs the sea floor for surf, swash and shallow damping
+scene.terrain:RequestHeightField(
+	-1024,
+	-1024,
+	2048,
+	1025,
+	function(field)
+		water_field.SetHeightSource(function(x, z)
+			return field:GetHeight(x, z) - planet.GetDrop(x, z)
+		end)
+	end
+)
+
 weather.SetTimeScale(0)
 weather.SetSunDirection(Vec3(0.3, 0.65, -0.7):GetNormalized())
 render3d.SetOceanEnabled(true)

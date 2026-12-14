@@ -541,8 +541,8 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 					float2 surf_slope;
 					float whitewater;
 					float surf_presence;
-					float swash_wet;
-					surf_wave(world_xz, depth, wave_block.time, shelter, surf_height, surf_slope, whitewater, surf_presence, swash_wet);
+					float swash_level;
+					surf_wave(world_xz, depth, wave_block.time, shelter, surf_height, surf_slope, whitewater, surf_presence, swash_level);
 					float breaking = water_field_breaking(height, depth) * FOAM_WEIGHT + whitewater * SURF_FOAM;
 					float previous = 0.0;
 					float previous_wet = 0.0;
@@ -561,7 +561,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 					}
 
 					float made = clamp((lerp(FOAM_BIAS - 0.15, FOAM_BIAS, wave_block.foam_amount) - jacobian) * FOAM_GAIN, 0.0, 1.0) * wave_block.foam_amount * FOAM_WEIGHT * water_field_damping(depth);
-					float wet = max(previous_wet - wave_block.dt * SWASH_DRY_RATE, swash_wet > 0.0 ? surf_height + SWASH_LEVEL_BIAS : 0.0);
+					float wet = max(previous_wet - wave_block.dt * SWASH_DRY_RATE, swash_level > 0.0 ? swash_level + SWASH_LEVEL_BIAS : 0.0);
 					float foam = previous * exp(-FOAM_DECAY * (1.0 + previous) * wave_block.dt) + (made + breaking) * FOAM_ADD * wave_block.dt;
 					set_foam(float4(foam, wet, 0.0, 1.0));
 				}
@@ -619,8 +619,8 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 					float2 surf_slope;
 					float whitewater;
 					float surf_presence;
-					float swash_wet;
-					surf_wave(world_xz, depth, wave_block.time, shelter, surf_height, surf_slope, whitewater, surf_presence, swash_wet);
+					float swash_level;
+					surf_wave(world_xz, depth, wave_block.time, shelter, surf_height, surf_slope, whitewater, surf_presence, swash_level);
 					float damping = water_field_damping(depth) * water_field_height_scale(height, depth) * (1.0 - SURF_TAKEOVER * surf_presence);
 					fresh += water_field_breaking(height, depth) * FOAM_WEIGHT + whitewater * SURF_FOAM * 0.25;
 					set_wave_data(float4(height * damping + surf_height, slope * damping + surf_slope, left_behind + fresh));
@@ -1979,8 +1979,8 @@ if (w.volume >= 0) {
 					float2 surf_slope;
 					float whitewater;
 					float surf_presence;
-					float swash_wet;
-					surf_wave(surface_pos.xz, water_field_depth(surface_pos.xz), water_data.time, field.y, surf_height, surf_slope, whitewater, surf_presence, swash_wet);
+					float swash_level;
+					surf_wave(surface_pos.xz, water_field_depth(surface_pos.xz), water_data.time, field.y, surf_height, surf_slope, whitewater, surf_presence, swash_level);
 					tint = lerp(tint, float3(0.1, 0.4, 1.0), surf_presence * 0.5);
 					tint = lerp(tint, float3(1.0, 0.1, 0.0), clamp(whitewater, 0.0, 1.0));
 					if (water_field_depth(surface_pos.xz) < 0.0) tint = float3(0.0, 1.0, 1.0);

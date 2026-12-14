@@ -19,6 +19,9 @@ local BORE_CYCLES = 1.5
 local SWASH_CYCLES = 0.85
 local SWASH_PEAK = 0.35
 local RUNUP = 1.25
+local SHEET_UPRUSH = 0.35
+local SHEET_BACKWASH = 0.1
+local BORE_RATIO = 0.45
 local WAVE_DEPTH_RATIO = 0.8
 local SHELTER_STEPS = 24
 local EVENT_RADIUS = 220
@@ -512,11 +515,41 @@ function surf.ApplyToSample(x, z, time, out)
 		local shore_height = crest_height(x, z, swash_crest, shelter) * spent
 		local _, _, shore_iribarren = breaker_plunge(x, z, shore_height)
 		local runup = shore_height * math.clamp(shore_iribarren, 0.3, 1.5) * RUNUP
-		local swash = runup * swash_curve((swash_phase - swash_crest) / SWASH_CYCLES) * reached
+		local tau = (swash_phase - swash_crest) / SWASH_CYCLES
+		local swash = runup * swash_curve(tau) * reached
+		local thickness = math.lerp(SHEET_UPRUSH, SHEET_BACKWASH, smoothstep(0.2, 0.6, tau))
 
 		if depth <= 0 then
 			presence = reached
+			local film = swash + depth
 			height = swash
+
+			-- the sheet follows the beach instead of standing level up to the runup height
+			if film > 0 then
+				height = film * thickness - depth
+				slope_x = (
+						1 - thickness
+					) * (
+						(
+							field_height(x + 2, z) or
+							0
+						) - (
+							field_height(x - 2, z) or
+							0
+						)
+					) / 4
+				slope_z = (
+						1 - thickness
+					) * (
+						(
+							field_height(x, z + 2) or
+							0
+						) - (
+							field_height(x, z - 2) or
+							0
+						)
+					) / 4
+			end
 		else
 			presence = reached * (1 - smoothstep(0.35, 1, depth / active.deep_depth))
 
@@ -529,7 +562,7 @@ function surf.ApplyToSample(x, z, time, out)
 				local broken = math.max(smoothstep(0.85, 1.1, ratio), math.exp(-math.max(since_break, 0) / BORE_CYCLES))
 				wave_height = math.min(
 					wave_height,
-					BREAKING_RATIO * math.min(depth, math.max(shallowest, 0) + 0.25 * math.max(depth - shallowest, 0))
+					math.lerp(BREAKING_RATIO, BORE_RATIO, broken) * math.min(depth, math.max(shallowest, 0) + 0.25 * math.max(depth - shallowest, 0))
 				)
 				local travel = math.sqrt(travel_x * travel_x + travel_z * travel_z)
 				local wavelength = 1 / math.max(travel * frequency, 1e-3)
@@ -560,7 +593,7 @@ function surf.ApplyToSample(x, z, time, out)
 				velocity_x = travel_x / math.max(travel, 1e-4) * carried
 				velocity_z = travel_z / math.max(travel, 1e-4) * carried
 				velocity_y = derivative * wave_height * frequency * presence
-				local sheet = swash * (1 - smoothstep(0, 0.3 + runup, depth))
+				local sheet = swash * thickness * (1 - smoothstep(0, 0.3 + runup, depth))
 
 				if sheet > height then height = sheet end
 			end
@@ -781,6 +814,9 @@ function surf.GetGLSL(block_name)
 		static const float SURF_SWASH_CYCLES = 0.85;
 		static const float SURF_SWASH_PEAK = 0.35;
 		static const float SURF_RUNUP = ]] .. RUNUP .. [[;
+		static const float SURF_SHEET_UPRUSH = ]] .. SHEET_UPRUSH .. [[;
+		static const float SURF_SHEET_BACKWASH = ]] .. SHEET_BACKWASH .. [[;
+		static const float SURF_BORE_RATIO = ]] .. BORE_RATIO .. [[;
 		static const float SURF_NEVER_BROKEN = ]] .. NEVER_BROKEN * 0.5 .. [[;
 
 		float surf_crest_height(float2 world_xz, float crest, float shelter) {
@@ -795,12 +831,12 @@ function surf.GetGLSL(block_name)
 			return 0.0;
 		}
 
-		void surf_wave(float2 world_xz, float depth, float time, float shelter, out float height, out float2 slope, out float whitewater, out float presence, out float wet) {
+		void surf_wave(float2 world_xz, float depth, float time, float shelter, out float height, out float2 slope, out float whitewater, out float presence, out float wet_level) {
 			height = 0.0;
 			slope = float2(0.0);
 			whitewater = 0.0;
 			presence = 0.0;
-			wet = 0.0;
+			wet_level = 0.0;
 
 			if ($B.surf_tex < 0) return;
 
@@ -820,21 +856,31 @@ function surf.GetGLSL(block_name)
 			float swash_crest = floor(swash_phase);
 			float spent = path.y >= SURF_NEVER_BROKEN ? 1.0 : exp(-max(since_break, 0.0) / (SURF_BORE_CYCLES * 4.0));
 			float shore_height = surf_crest_height(world_xz, swash_crest, shelter) * spent;
-			float beach_slope = length(float2(
+			float2 beach_gradient = float2(
 				water_field_height(world_xz + float2(2.0, 0.0), 1.0) - water_field_height(world_xz - float2(2.0, 0.0), 1.0),
 				water_field_height(world_xz + float2(0.0, 2.0), 1.0) - water_field_height(world_xz - float2(0.0, 2.0), 1.0)
-			)) / 4.0;
+			) / 4.0;
+			float beach_slope = length(beach_gradient);
 			float deep_wavelength = 9.81 / (6.28318530718 * $B.surf_frequency * $B.surf_frequency);
 			float iribarren = max(beach_slope, 0.01) / sqrt(max(shore_height / deep_wavelength, 1e-4));
 			float runup = shore_height * clamp(iribarren, 0.3, 1.5) * SURF_RUNUP;
 			float tau = (swash_phase - swash_crest) / SURF_SWASH_CYCLES;
 			float swash = runup * surf_swash_curve(tau) * reached;
+			float thickness = lerp(SURF_SHEET_UPRUSH, SURF_SHEET_BACKWASH, smoothstep(0.2, 0.6, tau));
 
 			if (depth <= 0.0) {
 				float film = swash + depth;
 				presence = reached;
-				wet = step(0.002, film);
+				float wet = step(0.002, film);
+				wet_level = swash * wet;
 				height = swash;
+
+				// the sheet follows the beach instead of standing level up to the runup height
+				if (film > 0.0) {
+					height = film * thickness - depth;
+					slope = (1.0 - thickness) * beach_gradient;
+				}
+
 				float tip = smoothstep(0.0, 0.01, film) * (1.0 - smoothstep(0.01, 0.1, film));
 				whitewater = (tau < SURF_SWASH_PEAK ? tip + 0.35 * wet : 0.0) * smoothstep(0.05, 0.3, shore_height);
 				return;
@@ -851,7 +897,7 @@ function surf.GetGLSL(block_name)
 			float wave_height = surf_crest_height(world_xz, crest, shelter) * shoaling;
 			float ratio = wave_height / (SURF_BREAKING_RATIO * depth);
 			float broken = max(smoothstep(0.85, 1.1, ratio), exp(-max(since_break, 0.0) / SURF_BORE_CYCLES));
-			wave_height = min(wave_height, SURF_BREAKING_RATIO * min(depth, max(path.x, 0.0) + 0.25 * max(depth - path.x, 0.0)));
+			wave_height = min(wave_height, lerp(SURF_BREAKING_RATIO, SURF_BORE_RATIO, broken) * min(depth, max(path.x, 0.0) + 0.25 * max(depth - path.x, 0.0)));
 			float wavelength = 1.0 / max(length(travel) * $B.surf_frequency, 1e-3);
 			float steepness = clamp(wave_height / wavelength / 0.14, 0.0, 1.0);
 			float breaker_iribarren = max(beach_slope, 0.01) / sqrt(max(wave_height / deep_wavelength, 1e-4));
@@ -863,7 +909,7 @@ function surf.GetGLSL(block_name)
 			slope = -shape_slope * wave_height * $B.surf_frequency * travel * presence;
 			float slope_length = length(slope);
 			if (slope_length > 2.5) slope *= 2.5 / slope_length;
-			float sheet = swash * (1.0 - smoothstep(0.0, 0.3 + runup, depth));
+			float sheet = swash * thickness * (1.0 - smoothstep(0.0, 0.3 + runup, depth));
 
 			if (sheet > height) {
 				slope *= 1.0 - smoothstep(height, height + 0.05, sheet);
