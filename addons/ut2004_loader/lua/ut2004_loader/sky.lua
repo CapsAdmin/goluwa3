@@ -86,7 +86,7 @@ local function node_positions(bsp, node)
 	return positions
 end
 
--- the placement of every sky zone by zone number: p' = (p - origin) * scale + center (see agent-docs/ut2004.md), and the
+-- the placement of every sky zone by zone number: p' = (p - origin) * scale + center (see agent-notes/ut2004.md), and the
 -- sky zone of every actor in one. Sky named meshes in the void (zone 0) belong to the nearest sky zone, as UE2 sees
 -- the void through a sky zone that is not sealed. Sky BSP nodes get node.sky_zone and node.sky_atmosphere.
 -- terrains are {export, data} from terrain.Read; classify.material(ref) says a BSP material is atmosphere,

@@ -10,7 +10,7 @@ Re-measure before trusting any number, including numbers in commit messages or e
 - A non-zero swapchain acquire / frame fence wait means GPU bound. A near-zero wait with a bimodal frame-time histogram means a mid-frame CPU-GPU drain. The first `render.SubmitAndWait` of a frame blocks until the GPU finishes earlier frames.
 - `goluwa/render/gpu_timing.lua` records GPU timestamps per pass plus `gpu_frame` (the time the GPU was busy with the frame, overlapping graphics and async compute counted once). `SetInfo` attaches what a pass worked on; `BeginCapture`/`EndCapture` average scopes over a window. Passes on the async compute queue overlap the frame and run slower than alone, so compare async compute on/off (`GOLUWA_ASYNC_COMPUTE=0`) by `gpu_frame` or wall time per frame, never by pass scopes. Shadow maps record into their own command buffers.
 - Identical code varies between processes (scenes can land in different states, e.g. by draw count). Compare variants alternating inside one process with a throwaway first run, or take medians over several processes, and compare draws per frame to see whether runs are in the same state. Do not measure before the ray tracing scene is ready and loading has finished.
-- Env vars set to `""` are truthy in Lua. Build-time pvars must be set through `GOLUWA_PVARS` (`goluwa/cli/pvars.lua`), see AGENTS.md.
+- Env vars set to `""` are truthy in Lua. Build-time pvars must be set through `GOLUWA_PVARS` (`goluwa/cli/pvars.lua`), see agent-notes/index.md.
 - A change to shared GLSL makes the driver recompile every pipeline using it on the next run (see Caches): run twice.
 
 ## Screenshot A/B
