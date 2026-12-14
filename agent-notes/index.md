@@ -57,6 +57,7 @@ If you see code that does the below, consider refactoring if relevant to the tas
 - Never use camelCase. use snake_case for locals and private fields, PascalCase for methods and globals.
 
 - Favor fixing underlying issues rather than patching symptoms.
+- Prefer code simplicity and one shared path (e.g. one deformation path for scatter and skinning) over small performance wins. When a change trades performance between scenes (visibility buffer routing, shadow resolution), report it and leave the choice to the user rather than flipping defaults; they test in game and decide perf tradeoffs.
 
 - Do not write comments by default. The code is the source of truth; name things so it reads on its own. A comment is allowed only for a hack or workaround (driver/GLSL/Vulkan quirk, ordering constraint, a non-obvious invariant that looks wrong but is required), kept to a line or two, right where the hack is. Never write comments that restate code, narrate a change, record history or measurements, or explain how a system works. If it is generally useful to know about a system, put it in `agent-notes/` instead.
 
