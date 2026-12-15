@@ -73,6 +73,10 @@ local blend, other, mix = nil, nil, 0
 local looked_x, looked_z = math.huge, math.huge
 local published = ffi.new("float[?]", GRID_SIZE * GRID_SIZE * 8)
 
+-- the seabed is never taken deeper than this: far out the sea is deep enough that its waves do not feel the ground, and
+-- the simulation carries them from the edge as if it were shallow
+local MAX_DEPTH = 8
+
 local function smoothstep(from, to, x)
 	local t = math.clamp((x - from) / (to - from), 0, 1)
 	return t * t * (3 - 2 * t)
@@ -627,7 +631,7 @@ local function follow()
 						local height = or_known(fine)
 
 						ask(request, function(x, z)
-							return height(x, z) + planet.GetDrop(x, z) - level
+							return math.max(height(x, z) + planet.GetDrop(x, z) - level, -MAX_DEPTH)
 						end)
 					end
 				)

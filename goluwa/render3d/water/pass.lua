@@ -2352,6 +2352,13 @@ if (w.volume >= 0) {
 			static float3 under_behind;
 			static float under_len;
 
+			// refract() gives nothing at all past the critical angle, which the fresnel term can still count as light getting
+			// through by a hair; normalizing that is NaN, which bloom spreads over the screen. Such light stays under the surface
+			float3 refract_from_below(float3 ray_dir, float3 normal_up, float eta) {
+				float3 bent = refract(ray_dir, -normal_up, eta);
+				return dot(bent, bent) > 1e-6 ? normalize(bent) : reflect(ray_dir, -normal_up);
+			}
+
 			int prepare_below(Water w, float3 surface_pos, float3 normal_up, float3 ray_dir, float jitter) {
 				below_surface_pos = surface_pos;
 				below_normal_up = normal_up;
@@ -2361,7 +2368,7 @@ if (w.volume >= 0) {
 				below_fresnel = screen_refraction_fresnel(cos_i, below_channel_ior);
 				below_refracts = below_fresnel.r < 1.0;
 				below_primary = below_fresnel.g < 1.0 ? 1 : 0;
-				below_primary_dir = below_refracts ? normalize(refract(ray_dir, -normal_up, below_channel_ior[below_primary])) : normal_up;
+				below_primary_dir = below_refracts ? refract_from_below(ray_dir, normal_up, below_channel_ior[below_primary]) : normal_up;
 				below_primary_above = sample_environment_specular(water_data.env_tex, below_primary_dir, normal_up, 0.05);
 				below_hit_scene = false;
 				below_reflect_dir = reflect(ray_dir, -normal_up);
@@ -2412,7 +2419,7 @@ if (w.volume >= 0) {
 						for (int c = 0; c < 3; c++) {
 							if (below_fresnel[c] >= 1.0) continue;
 
-							float3 refracted_dir = c == below_primary ? below_primary_dir : normalize(refract(below_ray_dir, -below_normal_up, below_channel_ior[c]));
+							float3 refracted_dir = c == below_primary ? below_primary_dir : refract_from_below(below_ray_dir, below_normal_up, below_channel_ior[c]);
 							float sky = below_hit_scene || c == below_primary ? below_primary_above[c] : sample_environment_specular(water_data.env_tex, refracted_dir, below_normal_up, 0.05)[c];
 							above[c] = sky + sun_light[c] * smoothstep(0.9995, 0.99995, dot(refracted_dir, sun)) * 2000.0;
 						}
