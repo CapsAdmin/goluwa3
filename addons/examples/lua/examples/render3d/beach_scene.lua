@@ -1,4 +1,5 @@
 local Terrain = import("goluwa/terrain/terrain.lua")
+local event = import("goluwa/event.lua")
 local ShaderSource = import("goluwa/terrain/shader_source.lua")
 local noise = import("goluwa/terrain/noise.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -57,7 +58,9 @@ float beach_shape(float2 p, float step) {
 
 float terrain_height(float2 p) {
 	float step = terrain_bake_step();
-	float base = p.y * 0.045;
+	// gentle where the waves run up, falling away further out, so that a big sea gets in close before it breaks
+	float out_to_sea = max(-p.y - 12.0, 0.0);
+	float base = p.y * 0.045 - 0.075 * out_to_sea * out_to_sea / (out_to_sea + 8.0);
 	float roll = pn_fbm_lod(p * 0.013, 3, 54.0, step) * 0.5;
 	float ripple = pn_fbm_lod(p * 0.55 + float2(4.1, 2.7), 2, 11.0, step) * 0.025;
 	return base + roll + ripple + beach_shape(p, step);
@@ -87,7 +90,7 @@ scene.terrain = Terrain.New{
 		Header = HEADER,
 		HeightGLSL = HEIGHT_GLSL,
 		SplatGLSL = SPLAT_GLSL,
-		MinHeight = -4,
+		MinHeight = -20,
 		MaxHeight = 8,
 		Layers = {layer("sand", 4, {anti_tiling = 1, far_scale = 32, far_distance = 120})},
 	},
@@ -142,13 +145,21 @@ weather.SetTimeScale(0)
 weather.SetSunDirection(Vec3(0.3, 0.65, -0.7):GetNormalized())
 render3d.SetOceanEnabled(true)
 render3d.SetOceanLevel(0)
-water.SetOcean{
-	WindSpeed = 11,
-	WindDirection = 90, -- +z = toward shore; angle is atan2(kz,kx)
-	SwellHeight = 0.9,
-	SwellWavelength = 140,
-	SwellDirection = 90,
-}
+
+-- the sea follows the weather's wind, so changing that changes the surf. It starts blowing hard and straight ashore (+z)
+water.SetOcean{WindFromClimate = true, WindSpeed = 16, WindDirection = 90, SwellWavelength = 140, SwellDirection = 90, SwellHeight = 1.28}
+weather.SetWind(Vec3(0, 0, tonumber(os.getenv("WIND")) or 16))
+
+-- and so does the swell, which comes the same way the wind blows
+event.AddListener("Update", "beach_swell", function()
+	local ocean = water.GetOcean()
+	local height = 0.08 * ocean.WindSpeed
+
+	if math.abs(ocean.SwellHeight - height) > 0.01 or ocean.SwellDirection ~= ocean.WindDirection then
+		water.SetOceanGradually{SwellHeight = height, SwellDirection = ocean.WindDirection}
+	end
+end)
+
 scene.views = {
 	{name = "aerial", pos = Vec3(0, 32, 20), target = Vec3(0, 0, -40)},
 	{name = "ground", pos = Vec3(-15, 1.4, 12), target = Vec3(10, 0.2, -20)},

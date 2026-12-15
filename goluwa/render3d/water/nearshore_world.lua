@@ -5,7 +5,7 @@
 --     and a foam texture (foam cover, wetness of the sand, turbulence)
 --   physics, as a coarse copy read back from the gpu (fluid.grid)
 --   sound, as SurfBreak events where the water breaks
---   effects, as SurfSpray events for the water thrown up there
+--   effects, which throw drops off the breakers' lips (GetLips)
 --
 -- Needs the sea floor from water_field.SetHeightSource.
 local ffi = require("ffi")
@@ -75,6 +75,11 @@ function nearshore_world.Start(new_config)
 	reset()
 end
 
+-- what Start was last given, nil while stopped
+function nearshore_world.GetConfig()
+	return config
+end
+
 function nearshore_world.Stop()
 	config = nil
 	reset()
@@ -98,6 +103,18 @@ function nearshore_world.Covers(x, z)
 	local v = dz * sim.axis_x - dx * sim.axis_z
 	local extent = sim.size * sim.cell
 	return u > 8 and u < extent - 8 and v > 8 and v < extent
+end
+
+-- the breakers' lips, for what is thrown off them: the buffer and its strips across the patch, the patch's corner,
+-- its axis along the shore and its width
+function nearshore_world.GetLips()
+	if not (sim and drawn) then return end
+
+	local buffer, strips = breaker_lip.GetBuffer()
+
+	if not buffer then return end
+
+	return buffer, strips, sim.min_x, sim.min_z, sim.axis_x, sim.axis_z, sim.size * sim.cell
 end
 
 -- step the simulation on by this much at the next frame, for captures while the wave time is frozen
@@ -513,79 +530,6 @@ local function listen(grid)
 	end
 end
 
--- breaking harder than this throws water up, and only this close to the camera is it worth drawing
-local SPRAY_THRESHOLD = 1.0
-local SPRAY_RANGE = 110
--- spots thrown from in a frame, picked among all that break by how hard they do
-local SPRAY_SPOTS = 6
-local spray_cells = ffi.new("int[?]", GRID_SIZE * GRID_SIZE)
-local spray_sums = ffi.new("float[?]", GRID_SIZE * GRID_SIZE)
-
--- SurfSpray{X, Y, Z, DirectionX, DirectionZ, Speed, Amount}: water is being thrown up around X, Y, Z by a front that
--- travels along the direction at Speed. Amount is the breaking this spot stands for, in square metres of full breaking
--- water times seconds
-local function spray(grid, dt)
-	if dt <= 0 then return end
-
-	local extent = grid.extent
-	local ax, az = grid.axis_x, grid.axis_z
-	local spacing = extent / GRID_SIZE
-	local camera = render3d.GetCamera():GetPosition()
-	local count, total = 0, 0
-
-	for i = 0, GRID_SIZE * GRID_SIZE - 1 do
-		local at = i * 8
-		local strength = published[at + 4]
-
-		if strength > SPRAY_THRESHOLD and published[at + 3] > 0.05 then
-			local u, v = (i % GRID_SIZE + 0.5) * spacing, (math.floor(i / GRID_SIZE) + 0.5) * spacing
-			local dx, dz = grid.min_x + ax * u - az * v - camera.x, grid.min_z + az * u + ax * v - camera.z
-
-			if dx * dx + dz * dz < SPRAY_RANGE * SPRAY_RANGE then
-				total = total + strength - SPRAY_THRESHOLD
-				spray_cells[count], spray_sums[count] = i, total
-				count = count + 1
-			end
-		end
-	end
-
-	if total <= 0 then return end
-
-	-- where a cell of the copy is in the world
-	local function place(i)
-		local u, v = (i % GRID_SIZE + 0.5) * spacing, (math.floor(i / GRID_SIZE) + 0.5) * spacing
-		return grid.min_x + ax * u - az * v, grid.min_z + az * u + ax * v
-	end
-
-	local level = render3d.GetOceanLevel()
-	local amount = total * spacing * spacing * dt / SPRAY_SPOTS
-	local offset = math.random()
-	local index = 0
-
-	for spot = 0, SPRAY_SPOTS - 1 do
-		local pick = (spot + offset) / SPRAY_SPOTS * total
-
-		while index < count - 1 and spray_sums[index] < pick do
-			index = index + 1
-		end
-
-		local at = spray_cells[index] * 8
-		local x, z = place(spray_cells[index])
-		event.Call(
-			"SurfSpray",
-			{
-				X = x + (math.random() - 0.5) * spacing,
-				Y = level + published[at] - planet.GetDrop(x, z),
-				Z = z + (math.random() - 0.5) * spacing,
-				DirectionX = -az,
-				DirectionZ = ax,
-				Speed = math.sqrt(G * math.max(published[at + 3], 0.1)),
-				Amount = amount,
-			}
-		)
-	end
-end
-
 local function read_back(cmd)
 	local grid = sim:ReadGrid(cmd)
 
@@ -613,7 +557,6 @@ local function read_back(cmd)
 	end
 
 	listen(grid)
-	spray(grid, math.min(water.GetStepTime(), 1 / 20))
 end
 
 local function export(cmd)

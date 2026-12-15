@@ -7,8 +7,11 @@ local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local breaker_lip = {}
 -- strips across the shore, as many as the simulation has cells along it at most, and fronts remembered in each
 local STRIPS = 512
-local FRONTS = 2
+local FRONTS = 3
+breaker_lip.FRONTS = FRONTS
 local BYTES = STRIPS * FRONTS * 16
+-- what is followed from frame to frame carries twice that: how long it has been out of sight too
+local FOUND_BYTES = BYTES * 2
 local find, join
 local found, fronts
 local current, last_time, ready = 1, nil, false
@@ -20,25 +23,51 @@ local TYPES = [[
 
 	#define FRONTS ]] .. FRONTS .. [[
 
+	// fronts looked at in a strip before the followed ones are picked
+	#define SEEN 4
+
 	struct Cells_t { float4 c[]; }; typealias Cells = Ptr<Cells_t>;
 	struct Floats_t { float f[]; }; typealias Floats = Ptr<Floats_t>;
 ]]
 
+-- the cross-section of the sheet at a place along the shore, for the water pass that draws it and for whatever throws
+-- things off its edge
+local SHAPE_GLSL = [[
+	static const float LIP_STRETCH = 1.35;
+	static const float LIP_BACK = -0.4;
+
+	// the radius of the arc and the angle it has been thrown to, for a face of this height
+	void lip_shape(float u, int k, float face, float thrown, float time, out float radius, out float reach) {
+		// some stretches throw far and some hardly at all
+		float section = value_noise2(float2(u * 0.28 + float(k) * 7.0, time * 0.12));
+		radius = clamp(face * 0.8, 0.15, 1.8) * lerp(0.65, 1.25, value_noise2(float2(u * 0.55, 31.0 + float(k) * 5.0)));
+		// ragged along the shore, tearing into fingers where it is thrown furthest
+		float ragged = value_noise2(float2(u * 1.6, float(k) * 13.0 + time * 0.45)) * 0.65 + value_noise2(float2(u * 5.0, time * 0.9)) * 0.35;
+		float fingers = value_noise2(float2(u * 11.0, float(k) * 3.0 + time * 0.6));
+		reach = thrown * (lerp(0.55, 1.3, ragged) + 0.35 * fingers * fingers) * lerp(0.35, 1.0, smoothstep(0.25, 0.65, section)) * 2.9;
+	}
+]]
+
+function breaker_lip.GetShapeGLSL()
+	return SHAPE_GLSL
+end
+
 local function create()
-	local function buffer(label)
+	local function buffer(label, size)
 		local out = render.CreateBuffer{
-			byte_size = BYTES,
+			byte_size = size,
 			buffer_usage = {"storage_buffer", "shader_device_address"},
 			memory_property = {"host_visible", "host_coherent"},
 			label = label,
 		}
-		ffi.fill(out:Map(), BYTES)
+		ffi.fill(out:Map(), size)
 		return out
 	end
 
-	found = {buffer("breaker fronts a"), buffer("breaker fronts b")}
-	fronts = buffer("breaker lips")
-	-- per strip: (distance towards the shore of the crest, its height above sea level, height of the face, age)
+	found = {buffer("breaker fronts a", FOUND_BYTES), buffer("breaker fronts b", FOUND_BYTES)}
+	fronts = buffer("breaker lips", BYTES)
+	-- per strip and front: (distance towards the shore of the crest, its height above sea level, height of the face, age),
+	-- then how long it has been out of sight
 	find = EasyPipelineCompute.New{
 		Name = "breaker_find",
 		LocalSize = {x = 8, y = 1, z = 1},
@@ -75,6 +104,11 @@ local function create()
 				return h > 0.02 ? Floats(compute.bed).f[i] + h - compute.sea_level : -100.0;
 			}
 
+			// how far a front of this height gets in a step
+			float travelled(float height) {
+				return sqrt(9.81 * max(height * 2.0, 0.2)) * compute.dt;
+			}
+
 			// how far the water drops within a metre towards the shore
 			float drop_at(int x, int y) {
 				int reach = max(int(0.5 / compute.cell), 1);
@@ -88,10 +122,19 @@ local function create()
 
 				if (x >= compute.size || x >= STRIPS) return;
 
-				float4 best[FRONTS];
-				for (int k = 0; k < FRONTS; k++) best[k] = float4(0.0);
-				int apart = int(4.0 / compute.cell);
-				int near = int(1.5 / compute.cell);
+				// what can be seen this time: a front that is followed is held on to with far less than it takes to start one
+				float4 seen[SEEN];
+				bool strong[SEEN];
+				bool taken[SEEN];
+
+				for (int c = 0; c < SEEN; c++) {
+					seen[c] = float4(0.0);
+					strong[c] = false;
+					taken[c] = false;
+				}
+
+				float apart = 4.0;
+				int near = int(2.5 / compute.cell);
 				int margin = int(14.0 / compute.cell);
 				float last = drop_at(x, margin - 1);
 				float drop = drop_at(x, margin);
@@ -99,7 +142,7 @@ local function create()
 				for (int y = margin; y < compute.size - near * 2; y++) {
 					float next = drop_at(x, y + 1);
 
-					if (drop > 0.14 && drop >= last && drop > next) {
+					if (drop > 0.08 && drop >= last && drop > next) {
 						// back up to where the top of the face levels off
 						int crest = y;
 
@@ -118,17 +161,24 @@ local function create()
 						float height = top - foot;
 
 						// only a front that runs at the shore
-						if (height > 0.18 && water.z > 0.25 * water.x) {
+						if (height > 0.1 && water.z > 0.1 * water.x) {
 							float4 front = float4((float(crest) + 0.5) * compute.cell, top, height, 0.0);
+							bool starts = drop > 0.14 && height > 0.18 && water.z > 0.25 * water.x;
 							int slot = -1;
 
-							for (int k = 0; k < FRONTS; k++) {
-								if (best[k].z > 0.0 && abs(best[k].x - front.x) < float(apart) * compute.cell) slot = k;
+							for (int c = 0; c < SEEN; c++) {
+								if (seen[c].z > 0.0 && abs(seen[c].x - front.x) < apart) slot = c;
 							}
 
-							if (slot < 0) slot = best[0].z <= best[1].z ? 0 : 1;
+							if (slot < 0) {
+								slot = 0;
+								for (int c = 1; c < SEEN; c++) if (seen[c].z < seen[slot].z) slot = c;
+							}
 
-							if (height > best[slot].z) best[slot] = front;
+							if (height > seen[slot].z) {
+								seen[slot] = front;
+								strong[slot] = starts;
+							}
 						}
 					}
 
@@ -137,29 +187,82 @@ local function create()
 				}
 
 				Cells previous = Cells(compute.previous);
+				int was_x = x + int(round(compute.moved_along / compute.cell));
+				float4 result[FRONTS];
+				float missed[FRONTS];
+				float follow = 1.0 - exp(-6.0 * compute.dt);
 
+				// the fronts already followed keep their places
 				for (int k = 0; k < FRONTS; k++) {
-					float4 front = best[k];
+					result[k] = float4(0.0);
+					missed[k] = 0.0;
 
-					if (front.z > 0.0) {
-						// the same front as last time, if one here or beside was about where this one would have come from
-						float travelled = sqrt(9.81 * max(front.z * 2.0, 0.2)) * compute.dt;
-						float age = 0.0;
+					if (was_x < 0 || was_x >= compute.size) continue;
 
-						int was_x = x + int(round(compute.moved_along / compute.cell));
+					float4 was = previous.c[(was_x * FRONTS + k) * 2];
 
-						for (int s = max(was_x - 2, 0); s <= min(was_x + 2, compute.size - 1); s++) {
-							for (int j = 0; j < FRONTS; j++) {
-								float4 was = previous.c[s * FRONTS + j];
+					if (was.z <= 0.0) continue;
 
-								if (was.z > 0.0 && abs(front.x + compute.moved_shore - was.x - travelled) < 1.0) age = max(age, was.w + compute.dt);
-							}
+					float expected = was.x - compute.moved_shore + travelled(was.z);
+					int match = -1;
+					float nearest = 1.5;
+
+					for (int c = 0; c < SEEN; c++) {
+						if (seen[c].z > 0.0 && !taken[c] && abs(seen[c].x - expected) < nearest) {
+							match = c;
+							nearest = abs(seen[c].x - expected);
 						}
-
-						front.w = age;
 					}
 
-					Cells(compute.target).c[x * FRONTS + k] = front;
+					if (match >= 0) {
+						taken[match] = true;
+						result[k] = float4(lerp(float3(expected, was.y, was.z), seen[match].xyz, follow), was.w + compute.dt);
+					} else {
+						float gone = previous.c[(was_x * FRONTS + k) * 2 + 1].x + compute.dt;
+
+						// out of sight for a moment: carried on as it was going
+						if (gone < 0.7) {
+							result[k] = float4(expected, was.y, was.z, was.w + compute.dt);
+							missed[k] = gone;
+						}
+					}
+				}
+
+				// new ones take the places that are free, or one that a far smaller or an unseen front holds
+				for (int c = 0; c < SEEN; c++) {
+					if (!strong[c] || taken[c]) continue;
+
+					bool followed = false;
+					for (int k = 0; k < FRONTS; k++) followed = followed || (result[k].z > 0.0 && abs(result[k].x - seen[c].x) < apart);
+
+					if (followed) continue;
+
+					int slot = -1;
+
+					for (int k = 0; k < FRONTS; k++) {
+						if (slot < 0 && (result[k].z <= 0.0 || missed[k] > 0.0 || seen[c].z > result[k].z * 1.6)) slot = k;
+					}
+
+					if (slot < 0) continue;
+
+					// as old as the same front is in the strips beside
+					float age = 0.0;
+
+					for (int s = max(was_x - 2, 0); s <= min(was_x + 2, compute.size - 1); s++) {
+						for (int j = 0; j < FRONTS; j++) {
+							float4 was = previous.c[(s * FRONTS + j) * 2];
+
+							if (was.z > 0.0 && abs(seen[c].x + compute.moved_shore - was.x - travelled(was.z)) < 1.5) age = max(age, was.w + compute.dt);
+						}
+					}
+
+					result[slot] = float4(seen[c].xyz, age);
+					missed[slot] = 0.0;
+				}
+
+				for (int k = 0; k < FRONTS; k++) {
+					Cells(compute.target).c[(x * FRONTS + k) * 2] = result[k];
+					Cells(compute.target).c[(x * FRONTS + k) * 2 + 1] = float4(missed[k], 0.0, 0.0, 0.0);
 				}
 			}
 		]],
@@ -173,7 +276,12 @@ local function create()
 			{"target", "uint64_t"},
 			{"size", "int"},
 			{"cell", "float"},
+			{"dt", "float"},
+			-- the lips of last time are where the strips are now
+			{"keep", "int"},
 			Write = function(self, block)
+				block.dt = input.dt
+				block.keep = (input.moved_along == 0 and input.moved_shore == 0) and 1 or 0
 				block.source = found[current]:GetDeviceAddress()
 				block.target = fronts:GetDeviceAddress()
 				block.size = input.sim.size
@@ -191,9 +299,36 @@ local function create()
 				// the sides of the patch give way to the open sea
 				float side = smoothstep(4.0, 16.0, (float(min(x, compute.size - 1 - x)) + 0.5) * compute.cell);
 
+				float4 results[FRONTS];
+
 				for (int k = 0; k < FRONTS; k++) {
-					float4 own = x < compute.size ? source.c[x * FRONTS + k] : float4(0.0);
+					float4 own = x < compute.size ? source.c[(x * FRONTS + k) * 2] : float4(0.0);
 					float4 result = float4(0.0);
+
+					// a front that is lost for a few strips and found again beyond them is one front
+					if (own.z <= 0.0 && x < compute.size) {
+						float4 left = float4(0.0);
+						float4 right = float4(0.0);
+
+						for (int d = 1; d <= reach * 2 && right.z <= 0.0; d++) {
+							for (int j = 0; j < FRONTS; j++) {
+								float4 before = x - d >= 0 ? source.c[((x - d) * FRONTS + (k + j) % FRONTS) * 2] : float4(0.0);
+								float4 after = x + d < compute.size ? source.c[((x + d) * FRONTS + (k + j) % FRONTS) * 2] : float4(0.0);
+
+								bool own_already = false;
+
+								for (int o = 0; o < FRONTS; o++) {
+									float4 mine = source.c[(x * FRONTS + o) * 2];
+									own_already = own_already || (mine.z > 0.0 && abs(before.x - mine.x) <= 2.0);
+								}
+
+								if (left.z <= 0.0 && before.z > 0.0 && !own_already) left = before;
+								if (left.z > 0.0 && right.z <= 0.0 && after.z > 0.0 && abs(after.x - left.x) < 1.5) right = after;
+							}
+						}
+
+						if (left.z > 0.0 && right.z > 0.0) own = (left + right) * 0.5;
+					}
 
 					if (own.z > 0.0) {
 						float3 sum = float3(0.0);
@@ -209,13 +344,17 @@ local function create()
 							if (s < 0 || s >= compute.size) continue;
 
 							for (int j = 0; j < FRONTS; j++) {
-								float4 other = source.c[s * FRONTS + j];
+								float4 other = source.c[(s * FRONTS + j) * 2];
+								// one that has not been seen for a while stops counting, bit by bit
+								float there = 1.0 - smoothstep(0.35, 0.7, source.c[(s * FRONTS + j) * 2 + 1].x);
 
 								if (other.z <= 0.0 || abs(other.x - own.x) > 0.6 + 0.12 * abs(float(d)) * compute.cell / 0.25) continue;
 
 								sum += other.xyz * weight;
-								// thrown as the front forms, spent a couple of seconds on
-								thrown += smoothstep(0.0, 0.45, other.w) * (1.0 - smoothstep(1.8, 3.2, other.w)) * weight;
+								// thrown as the front forms, a tall one for longer, and after that the crest still tumbles over for as long as
+								// the front stands
+								float lasts = 1.5 + 1.5 * other.z;
+								thrown += smoothstep(0.0, 0.45, other.w) * lerp(1.0, 0.4, smoothstep(lasts, lasts * 1.8, other.w)) * there * weight;
 								weights += weight;
 								break;
 							}
@@ -226,8 +365,54 @@ local function create()
 						}
 					}
 
-					Cells(compute.target).c[x * FRONTS + k] = result;
+					results[k] = result;
 				}
+
+				// a lip comes and goes over a moment whatever the finder makes of a single step
+				float4 old[FRONTS];
+				bool used[FRONTS];
+				float follow = 1.0 - exp(-8.0 * compute.dt);
+
+				for (int k = 0; k < FRONTS; k++) {
+					old[k] = Cells(compute.target).c[x * FRONTS + k];
+					used[k] = false;
+				}
+
+				if (compute.keep != 0) {
+					for (int k = 0; k < FRONTS; k++) {
+						if (results[k].z <= 0.0) continue;
+
+						float grown = 0.0;
+
+						for (int j = 0; j < FRONTS; j++) {
+							float expected = old[j].x + sqrt(9.81 * max(old[j].z * 2.0, 0.2)) * compute.dt;
+
+							if (used[j] || old[j].z <= 0.0 || abs(results[k].x - expected) > 1.5) continue;
+
+							used[j] = true;
+							results[k].xyz = lerp(float3(expected, old[j].y, old[j].z), results[k].xyz, follow);
+							grown = old[j].w;
+							break;
+						}
+
+						results[k].w = grown + clamp(results[k].w - grown, -1.0 * compute.dt, 2.2 * compute.dt);
+					}
+
+					// what is no longer there dies away where it was heading
+					for (int j = 0; j < FRONTS; j++) {
+						if (used[j] || old[j].z <= 0.0 || old[j].w - compute.dt <= 0.02) continue;
+
+						for (int k = 0; k < FRONTS; k++) {
+							if (results[k].z > 0.0) continue;
+
+							float expected = old[j].x + sqrt(9.81 * max(old[j].z * 2.0, 0.2)) * compute.dt;
+							results[k] = float4(expected, old[j].y, old[j].z, old[j].w - compute.dt);
+							break;
+						}
+					}
+				}
+
+				for (int k = 0; k < FRONTS; k++) Cells(compute.target).c[x * FRONTS + k] = results[k];
 			}
 		]],
 	}
@@ -284,6 +469,11 @@ function breaker_lip.GetFronts()
 	return ffi.cast("float *", fronts:Map()), STRIPS, FRONTS
 end
 
+-- the buffer of thrown fronts and how many strips it holds across the patch
+function breaker_lip.GetBuffer()
+	if ready then return fronts, input.sim.size end
+end
+
 function breaker_lip.GetFields()
 	return {{"lip_fronts", "uint64_t"}, {"lip_size", "int"}}
 end
@@ -301,10 +491,8 @@ end
 -- for the water pass: finds where a ray meets a lip. To follow nearshore_world.GetGLSL, planet.GLSL and the noise
 function breaker_lip.GetGLSL(block_name)
 	return (
-		TYPES .. [[
-		static const float LIP_STRETCH = 1.35;
-		static const float LIP_BACK = -0.4;
-		static const float LIP_MAX_DISTANCE = 75.0;
+		TYPES .. SHAPE_GLSL .. [[
+		static const float LIP_MAX_DISTANCE = 100.0;
 
 		struct LipHit {
 			float t;
@@ -322,11 +510,53 @@ function breaker_lip.GetGLSL(block_name)
 			int i = clamp(int(floor(g)), 0, $B.lip_size - 2);
 			float4 a = Cells($B.lip_fronts).c[i * FRONTS + k];
 			float4 b = Cells($B.lip_fronts).c[(i + 1) * FRONTS + k];
+			// the strips beside need not hold one front in the same place among theirs
+			for (int j = 0; j < FRONTS; j++) {
+				float4 other = Cells($B.lip_fronts).c[(i + 1) * FRONTS + j];
+
+				if (a.z > 0.0 && other.z > 0.0 && (b.z <= 0.0 || abs(other.x - a.x) < abs(b.x - a.x))) b = other;
+			}
 
 			if (a.z <= 0.0) return float4(b.xyz, 0.0);
 			if (b.z <= 0.0 || abs(a.x - b.x) > 1.0) return float4(a.xyz, a.w * (1.0 - saturate(g - float(i))));
 
 			return lerp(a, b, saturate(g - float(i)));
+		}
+
+		// how much white water tumbles down the face here: a front that has spent its lip is broken, and stays white
+		float2 lip_whitewater(float2 world_xz, float height) {
+			if ($B.lip_size <= 0 || $B.near_surface_tex < 0) return float2(0.0);
+
+			float2 m = nearshore_local(world_xz);
+
+			if (any((m <= float2(0.0))) || any((m >= float2($B.near_rect.z)))) return float2(0.0);
+
+			float cover = 0.0;
+			float shade = 1.0;
+
+			for (int k = 0; k < FRONTS; k++) {
+				float4 front = lip_front(m.x, k);
+				float broken = smoothstep(0.02, 0.3, front.w) * (1.0 - smoothstep(0.45, 0.85, front.w)) * smoothstep(0.25, 0.7, front.z);
+
+				if (broken <= 0.0) continue;
+
+				// from just behind the crest down to the foot of the face, further in some places than others
+				float toe = (front.z * 1.3 + 0.5) * lerp(0.6, 1.4, value_noise2(float2(m.x * 0.6, $B.time * 0.7)));
+				float ahead = m.y - front.x;
+				float band = smoothstep(-0.9, -0.2, ahead) * (1.0 - smoothstep(toe * 0.5, toe, ahead));
+				// by height as much as by distance, or the pattern is drawn out into a smear down a steep face
+				float2 tumble = float2(m.x * 2.2 + height * 0.7, height * 2.6 + ahead * 0.8 + $B.time * 3.2);
+				float lumps = value_noise2(tumble) * 0.65 + value_noise2(tumble * 3.1 + 7.0) * 0.35;
+				float here = broken * band * smoothstep(0.28, 0.72, lumps + band * 0.18);
+
+				if (here > cover) {
+					cover = here;
+					// heaps catch the light and the hollows between them do not
+					shade = lerp(0.55, 1.2, smoothstep(0.3, 0.75, value_noise2(tumble * 2.3 + 19.0) * 0.6 + lumps * 0.4));
+				}
+			}
+
+			return float2(cover, shade);
 		}
 
 		// distance from a place (along the shore, towards it, above sea level) to the sheets of the fronts there
@@ -338,12 +568,8 @@ function breaker_lip.GetGLSL(block_name)
 
 				if (front.w <= 0.02) continue;
 
-				// some stretches throw far and some hardly at all
-				float section = value_noise2(float2(p.x * 0.28 + float(k) * 7.0, $B.time * 0.12));
-				float radius = clamp(front.z * 0.8, 0.15, 0.75) * lerp(0.65, 1.25, value_noise2(float2(p.x * 0.55, 31.0 + float(k) * 5.0)));
-				// ragged along the shore
-				float ragged = value_noise2(float2(p.x * 1.6, float(k) * 13.0 + $B.time * 1.3)) * 0.65 + value_noise2(float2(p.x * 5.0, $B.time * 3.0)) * 0.35;
-				float reach = front.w * lerp(0.55, 1.3, ragged) * lerp(0.35, 1.0, smoothstep(0.25, 0.65, section)) * 2.9;
+				float radius, reach;
+				lip_shape(p.x, k, front.z, front.w, $B.time, radius, reach);
 				float2 rel = float2((p.y - front.x) / LIP_STRETCH, p.z - (front.y - radius));
 				float away = length(rel);
 
@@ -357,6 +583,9 @@ function breaker_lip.GetGLSL(block_name)
 				float2 spot = radius * float2(sin(on), cos(on));
 				float along = (on - LIP_BACK) / max(reach - LIP_BACK, 0.05);
 				float thickness = lerp(0.3, 0.05, along) * radius * smoothstep(0.02, 0.25, front.w);
+				// white water heaps up in lumps along the thrown edge
+				float lumps = value_noise2(float2(p.x * 7.0, on * radius * 9.0 - $B.time * 5.0));
+				thickness += lumps * lumps * 0.12 * radius * smoothstep(0.45, 0.85, along) * smoothstep(0.1, 0.5, front.w);
 				float distance = length(rel - spot) - thickness;
 
 				if (distance < nearest) {
@@ -390,8 +619,8 @@ function breaker_lip.GetGLSL(block_name)
 			// the lips are within a slab about sea level and inside the patch
 			float3 from = float3(start, height);
 			float3 speed = float3(step_xz, ray.y);
-			float3 low = float3(0.0, 14.0, -1.5);
-			float3 high = float3($B.near_rect.z, $B.near_rect.z, 2.0);
+			float3 low = float3(0.0, 14.0, -2.5);
+			float3 high = float3($B.near_rect.z, $B.near_rect.z, 4.5);
 
 			for (int i = 0; i < 3; i++) {
 				float inverse = 1.0 / (abs(speed[i]) > 1e-5 ? speed[i] : 1e-5);

@@ -2183,9 +2183,10 @@ if (w.volume >= 0) {
 				}
 
 				if (near > 0.0) {
-					float cover = nearshore_foam(surface_pos.xz, above_footprint) * near;
+					float2 tumbling = lip_whitewater(surface_pos.xz, surface_pos.y + planet_drop(surface_pos.xz) - water_data.near_axis.z);
+					float cover = max(nearshore_foam(surface_pos.xz, above_footprint), tumbling.x) * near;
 					float3 foam_light = sun_light * (clamp((sun.y + 0.4) / 1.4, 0.0, 1.0) / PI) + get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0), RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
-					color = lerp(color, foam_light * (0.66 + 0.2 * cover), smoothstep(0.0, 1.0, cover) * 0.93);
+					color = lerp(color, foam_light * (0.66 + 0.2 * cover) * lerp(1.0, tumbling.y, saturate(tumbling.x * 2.0)), smoothstep(0.0, 1.0, cover) * 0.93);
 					above_unfiltered = max(above_unfiltered, smoothstep(0.0, 0.1, cover));
 				}
 
@@ -2379,19 +2380,25 @@ if (w.volume >= 0) {
 				float2 lump = flow * float2(3.5, 1.3);
 				float noise = value_noise2(lump) * 0.5 + value_noise2(lump * 2.9 + 5.0) * 0.3 + value_noise2(lump * 7.3 + 11.0) * 0.2;
 				noise = lerp(noise, 0.5, smoothstep(0.05, 0.25, footprint));
-				// streaks of foam drawn up the face, solid froth where the sheet tears
-				float froth = smoothstep(0.52, 0.72, noise + (hit.along - 0.72) * 0.9);
-				color = lerp(color, foam_light * lerp(0.65, 0.95, noise), froth);
-				alpha = lerp(alpha, 0.95, froth);
-				// holes at the very tip
-				alpha *= 1.0 - smoothstep(0.72, 1.0, hit.along) * (1.0 - smoothstep(0.35, 0.6, value_noise2(flow * float2(9.0, 4.0) + 3.0)));
-				// no hard outline where it ends
-				alpha *= 1.0 - smoothstep(0.82, 1.0, hit.along) * 0.75;
+				// streaks of foam drawn up the face, turning into a solid ragged band of white water at the thrown edge
+				float froth = smoothstep(0.42, 0.62, noise + (hit.along - 0.56) * 1.3);
+				// bubbles and drops within it: bright specks and darker gaps
+				float grain = value_noise2(flow * float2(34.0, 15.0)) * 0.6 + value_noise2(flow * float2(71.0, 33.0) + 7.0) * 0.4;
+				grain = lerp(grain, 0.5, smoothstep(0.015, 0.06, footprint));
+				float3 white = foam_light * lerp(0.35, 1.35, smoothstep(0.3, 0.72, grain)) + sun_light * 0.12 * through;
+				white += sun_light * smoothstep(0.72, 0.9, grain) * 0.5;
+				color = lerp(color, white, froth);
+				alpha = lerp(alpha, lerp(0.6, 1.0, smoothstep(0.25, 0.65, grain)), froth);
+				// the edge breaks into fingers and then into separate lumps
+				float torn = value_noise2(float2(hit.local.x * 9.0, flow.y * 5.0)) * 0.45 + value_noise2(flow * float2(27.0, 19.0) + 3.0) * 0.55;
+				torn = lerp(torn, 0.55, smoothstep(0.03, 0.12, footprint));
+				float edge = smoothstep(0.78, 1.0, hit.along);
+				alpha *= 1.0 - smoothstep(torn - 0.1, torn + 0.1, edge * 0.8);
 				// the root runs into the crest without an edge
 				alpha *= smoothstep(0.0, 0.28, hit.along);
 
 				lip_distance_t = hit.t;
-				lip_alpha = alpha * smoothstep(0.02, 0.2, hit.amount) * (1.0 - smoothstep(55.0, 75.0, hit.t));
+				lip_alpha = alpha * smoothstep(0.02, 0.2, hit.amount) * (1.0 - smoothstep(75.0, 100.0, hit.t));
 				lip_radiance = color;
 			}
 
