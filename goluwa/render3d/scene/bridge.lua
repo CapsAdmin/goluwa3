@@ -469,6 +469,9 @@ local function sync_entry(
 		mask = bit.bor(mask, instances.MASK_SELF)
 	end
 
+	-- a visual may ask for a mask of its own, to be found only by the queries that name it
+	if mask ~= 0 and visual.SceneMask then mask = visual.SceneMask end
+
 	if not visual.CastShadows or material:GetRayShadowOpacity() < 0.5 then
 		flags = flags + instances.FLAG_NO_SHADOW
 	end

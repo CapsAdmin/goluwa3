@@ -47,8 +47,12 @@ scene.root = Entity.New{Name = "surf_edge_cases"}
 -- scene with an ocean, so that what stands on the beach counts
 nearshore_world.Start{}
 
-local function material(r, g, b, roughness)
-	return Material.FromConfig{Color = Color(r, g, b, 1), Roughness = roughness or 0.8, Metallic = 0}
+local function material(r, g, b, roughness, metallic)
+	return Material.FromConfig{
+		Color = Color(r, g, b, 1),
+		Roughness = roughness or 0.8,
+		Metallic = metallic or 0,
+	}
 end
 
 local wood = material(0.46, 0.33, 0.2)
@@ -141,6 +145,8 @@ do
 	end
 end
 
+-- mirror: a polished panel on the land, to see what the sea looks like to rays that bounce off something
+static("mirror", Vec3(0, 3, 34), Vec3(40, 6, 0.3), material(0.9, 0.9, 0.9, 0.02, 1))
 -- seawall: tall, straight, right at the waterline
 static("seawall", Vec3(68, 2, 3), Vec3(26, 4.5, 1), concrete)
 -- ship: a hull far out in deep water
@@ -219,6 +225,7 @@ scene.views = {
 	{name = "ship far offshore", pos = Vec3(-26, 5, -215), target = Vec3(0, 1, -240)},
 	{name = "under the break", pos = Vec3(0, -1.2, -14), target = Vec3(0, 1.5, -30)},
 	{name = "everything from the air", pos = Vec3(0, 45, 40), target = Vec3(5, 0, 0)},
+	{name = "mirror", pos = Vec3(0, 2.2, 16), target = Vec3(0, 3, 34)},
 }
 
 function scene.GetView(index)

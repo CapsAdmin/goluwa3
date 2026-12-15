@@ -27,6 +27,11 @@ local nearshore_world = import("goluwa/render3d/water/nearshore_world.lua")
 local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
 local surf_mist = import("goluwa/render3d/water/surf_mist.lua")
 local surf_foam = import("goluwa/render3d/water/surf_foam.lua")
+local water_mesh = import("goluwa/render3d/water/mesh.lua")
+local instances = import("goluwa/render3d/scene/instances.lua")
+-- what the pass lights and shades with looks at surfaces, which leaves out the sea drawn as a mesh
+local SURFACES_ONLY_GLSL = -- ray queries call the clockwise triangles front facing, and the sea mesh is wound so that its top is the back
+	"#define MESH_UP_IS_FRONT false\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", instances.MASK_SURFACES)
 local render = import("goluwa/render/render.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
@@ -641,6 +646,8 @@ local function write_ocean(self, block)
 	local params = water.GetOcean()
 	local waves = water.GetOceanWaves()
 	block.ocean_enabled = render3d.IsOceanEnabled() and 1 or 0
+	-- the sea as a mesh in the scene, when there is one, is where the surface is found
+	block.mesh_instance, block.mesh_patch_instance, block.mesh_horizon_instance = water_mesh.GetInstanceIds()
 	block.gi_tinted = (RAY_QUERY and ray_materials.HasVolumes()) and 1 or 0
 	block.sun_tinted = (optical_rays.IsEnabled() and ray_materials.HasVolumes()) and 1 or 0
 	block.ocean_level = render3d.GetOceanLevel()
@@ -791,6 +798,9 @@ list.insert(
 					{"primary_sun_illuminance", "float"},
 					{"primary_sun_color", "vec3"},
 					{"ocean_enabled", "int"},
+					{"mesh_instance", "int"},
+					{"mesh_patch_instance", "int"},
+					{"mesh_horizon_instance", "int"},
 					{"gi_tinted", "int"},
 					{"sun_tinted", "int"},
 					{"photon_caustics", "int"},
@@ -1009,7 +1019,7 @@ list.insert(
 			]] .. planet.GLSL .. glsl_common.GetNoiseGLSL() .. glsl_common.GetFresnelGLSL() .. glsl_common.GetBlueNoiseGLSL() .. glsl_common.GetPhaseGLSL() .. ibl.GetBRDFGLSLCode() .. [[
 			]] .. ibl.GetEnvironmentGLSLCode() .. (
 				RAY_QUERY and
-				render3d.GetEmissiveGLSL() .. atmosphere.GetGLSLDefines("water_data", "water_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("water_data") .. scene_hits.GetDirectionGLSL() .. light_occlusion.GetSamplingGLSL("water_data") .. scene_lights.GetPointShadowGLSL("water_data")
+				render3d.GetEmissiveGLSL() .. atmosphere.GetGLSLDefines("water_data", "water_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. SURFACES_ONLY_GLSL .. scene_hits.GetGLSL("water_data") .. scene_hits.GetDirectionGLSL() .. light_occlusion.GetSamplingGLSL("water_data") .. scene_lights.GetPointShadowGLSL("water_data")
 				or
 				scene_hits.CONSTANTS_GLSL .. "#define RADIANCE_CACHE_NO_VISIBILITY_RAYS 1e30\nstatic const float SUN_ANGULAR_RADIUS = " .. atmosphere.SUN_ANGULAR_RADIUS .. ";\n"
 			) .. [[
@@ -1132,7 +1142,117 @@ list.insert(
 				return medium_surface_ripples(p, footprint, info.xy, float2(0.0), drawn, info.z * ripple.y, OCEAN_RIPPLE_UPWIND_SHARE, ripple.z, grad, hess) + (info.w - drawn) * float(MEDIUM_SURFACE_OCTAVES);
 			}
 
+			// the surface height where the simulation is all of it, which needs no waves
+			float shore_surface_height(float2 world_xz) {
+				if (nearshore_weight(world_xz) < 0.999) return get_water_surface_height(world_xz);
+
+				return water_data.ocean_level - planet_drop(world_xz) + nearshore_surface(world_xz).x;
+			}
+
+			// over the surf simulation the mesh is only near the surface, a triangle's width from where the water ends on the sand.
+			// The surface the simulation gives, per pixel, is searched for along the ray close to the mesh's hit, or close to
+			// the ground the ray ends in where the mesh was not met, so that the water's edge is the simulation's own
+			float refine_shore_surface(float3 ray_dir, float3 camera_origin, float scene_limit, float mesh_t, inout float3 hit_pos) {
+				bool met = mesh_t > 0.0;
+				float anchor_t = met ? mesh_t : scene_limit;
+
+				if (anchor_t > 1.0e5) return mesh_t;
+
+				float3 anchor = camera_origin + ray_dir * anchor_t;
+
+				float near = nearshore_weight(anchor.xz);
+
+				if (near <= 0.0) return mesh_t;
+
+				// ground well above the sea is not wetted by it
+				if (!met && anchor.y - (water_data.ocean_level - planet_drop(anchor.xz)) > 1.5) return mesh_t;
+
+				// water deeper than a few waves has no edge to find
+				if (met && nearshore_surface(anchor.xz).w > 0.6) return mesh_t;
+
+				float reach = min(1.0 / max(abs(ray_dir.y), 0.03), 40.0);
+				float t_lo = max(anchor_t - reach, 0.0);
+				float t_hi = met ? anchor_t + reach : anchor_t;
+				float3 p = camera_origin + ray_dir * t_lo;
+
+				if (p.y - shore_surface_height(p.xz) <= 0.0) return mesh_t;
+
+				float previous = t_lo;
+				float found = -1.0;
+
+				for (int i = 1; i <= 8; i++) {
+					float t = lerp(t_lo, t_hi, float(i) / 8.0);
+					p = camera_origin + ray_dir * t;
+
+					if (p.y - shore_surface_height(p.xz) <= 0.0) {
+						found = t;
+						break;
+					}
+
+					previous = t;
+				}
+
+				// above the water all the way: it does not reach this far, which on the sand is where it ends
+				if (found < 0.0) {
+					return met ? -1.0 : mesh_t;
+				}
+
+				float tm = previous;
+				float tx = found;
+
+				for (int i = 0; i < 8; i++) {
+					float tmid = 0.5 * (tm + tx);
+					p = camera_origin + ray_dir * tmid;
+
+					if (p.y - shore_surface_height(p.xz) > 0.0) {
+						tm = tmid;
+					} else {
+						tx = tmid;
+					}
+				}
+
+				float hit_t = 0.5 * (tm + tx);
+				hit_pos = ray_dir * hit_t;
+				return hit_t;
+			}
+
+			// the sea as a mesh in the scene: where a ray first meets it, from either side, or -1. Only that instance is
+			// looked at, whatever else the mask lets through
+			float trace_water_mesh(float3 ray_dir, float3 camera_origin, float limit, bool from_below, out float3 hit_pos) {
+				RayDesc ray;
+				ray.Origin = camera_origin;
+				ray.TMin = 0.0;
+				ray.Direction = ray_dir;
+				ray.TMax = min(limit, 1.0e7);
+				RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> query;
+				query.TraceRayInline(scene_tlas, RAY_FLAG_FORCE_NON_OPAQUE, 0x80, ray);
+
+				while (query.Proceed()) {
+					{
+						int id = int(query.CandidateInstanceID());
+						// the surface is met from above or from below, whichever side the ray starts on: a ray under the sea that
+						// goes down meets the layers sunk out of the way, which are not the surface
+						bool upward = query.CandidateTriangleFrontFace() == MESH_UP_IS_FRONT;
+						if ((id == water_data.mesh_instance || id == water_data.mesh_patch_instance || id == water_data.mesh_horizon_instance) && upward != from_below) query.CommitNonOpaqueTriangleHit();
+					}
+				}
+
+				hit_pos = float3(0.0);
+
+				if (query.CommittedStatus() == COMMITTED_NOTHING) return -1.0;
+
+				float t = query.CommittedRayT();
+				hit_pos = ray_dir * t;
+				return t;
+			}
+
 			float height_map_tracing(float3 ray_dir, float plane_t, float3 camera_origin, float scene_limit, out float3 hit_pos) {
+				if (water_data.mesh_instance >= 0) {
+					bool mesh_from_below = camera_origin.y - get_water_surface_height(camera_origin.xz) < 0.0;
+					float mesh_t = trace_water_mesh(ray_dir, camera_origin, scene_limit, mesh_from_below, hit_pos);
+					return refine_shore_surface(ray_dir, camera_origin, scene_limit, mesh_t, hit_pos);
+				}
+
 				float wave_bound = water_data.ocean_wave_info.x;
 
 				if (water_data.wave_tex[0] == -1) {
@@ -2131,15 +2251,18 @@ if (w.volume >= 0) {
 				above_unfiltered = 1.0 - shore_blend;
 
 				if (density > 0.0) {
-					float2 lace = foam_lace(foam_p, density, foam_footprint, water_data.time);
-					float opacity = lerp(lace.x * lerp(0.35, 0.85, density), density * 0.75, smoothstep(0.15, 1.2, above_footprint));
+					// the same foam as the surf's, wherever there is any: its density is what the sea state, the shore and the flow say
+					float4 loose = surf_foam(foam_xz * 1.1, density, above_footprint * 1.1, water_data.time, above_footprint < 0.25, length(w.flow) > 0.05 ? normalize(w.flow) : water_data.near_axis.xy);
+					// too far to be made out, it is only as much of the sea as the density says
+					loose.x = lerp(loose.x, density * 0.7, smoothstep(0.15, 1.2, above_footprint));
 					float3 foam_light = sun_light * (clamp((sun.y + 0.4) / 1.4, 0.0, 1.0) / PI) + get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0), RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
 					color = lerp(color, foam_light * 0.8 * exp(-get_extinction(w) * 0.4), smoothstep(0.0, 1.0, max(cap_density, shore_density)) * 0.25 * shore_blend);
-					color = lerp(color, foam_light * 0.75 * lace.y, opacity);
+					float3 loose_white = foam_white(float3(0.0, 1.0, 0.0), loose.zw * 1.1, surface_pos, sun, sun_light, 1.0, 0.0, loose.y, color);
+					color = lerp(color, loose_white * (0.92 + 0.15 * loose.x) * loose.y, foam_opacity(loose.x, loose.y));
 					above_unfiltered = max(above_unfiltered, smoothstep(0.0, 0.1, density));
 				}
 
-				if (near > 0.0) color = surf_foam_shade(color, surface_pos, near, sun, sun_light);
+				if (near > 0.0 || FOAM_STILL > 0.0) color = surf_foam_shade(color, surface_pos, near, sun, sun_light);
 
 				return color;
 			}
@@ -2351,7 +2474,7 @@ if (w.volume >= 0) {
 				white += sun_light * smoothstep(0.72, 0.9, grain) * 0.5;
 				color = lerp(color, white, froth);
 				alpha = lerp(alpha, lerp(0.6, 1.0, smoothstep(0.25, 0.65, grain)), froth);
-				float3 veins = surf_foam(float2(flow.x * 1.5, flow.y * 0.7), 0.22, footprint * 1.5, water_data.time, float2(0.0, -1.0));
+				float3 veins = surf_foam(float2(flow.x * 1.5, flow.y * 0.7), 0.22, footprint * 1.5, water_data.time, false, float2(1.0, 0.0)).xyz;
 				float vein = veins.x * (1.0 - froth) * smoothstep(0.1, 0.4, hit.along);
 				color = lerp(color, foam_light * veins.y * 0.85, vein * 0.45);
 				alpha = max(alpha, vein * 0.5);

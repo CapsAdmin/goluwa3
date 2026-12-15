@@ -366,6 +366,20 @@ function meshes.IsLive(record)
 	return records[record.row] == record and mesh ~= nil and mesh:IsValid()
 end
 
+-- vertex data a compute pass wrote to a device address since the last build, to be refit into its structures at the next.
+-- Skinning's own table is cleared at the start of each frame, before the build, so a pass that runs after the build in the
+-- frame has no use for it
+local written = {}
+
+function meshes.MarkWritten(address)
+	written[address] = true
+end
+
+-- for a buffer that is about to be freed, which no structure may be refit to any more
+function meshes.UnmarkWritten(address)
+	written[address] = nil
+end
+
 function meshes.Build(cmd, updated)
 	if not render.GetDevice().acceleration_structure_supported then
 		table.clear(pending)
@@ -373,6 +387,23 @@ function meshes.Build(cmd, updated)
 	end
 
 	local refit_count = 0
+
+	for address in pairs(written) do
+		local list = dynamic_records[address]
+
+		if list then
+			for i = 1, #list do
+				local record = list[i]
+
+				if record.blas then
+					refit_count = refit_count + 1
+					accel.QueueRefit(record)
+				end
+			end
+		end
+
+		written[address] = nil
+	end
 
 	if updated then
 		for address in pairs(updated) do

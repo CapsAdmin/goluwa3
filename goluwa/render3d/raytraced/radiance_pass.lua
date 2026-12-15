@@ -23,7 +23,13 @@ local shared_block = import("goluwa/render3d/core/shared_block.lua")
 local BINDING_EMITTERS = 13
 local SCENE_BINDINGS = {scene = 10, hit = 30, materials = 11, light_grid = 12}
 -- decals float a hair above the surface they decorate, rays from that surface would hit their undersides
-local NO_DECALS_GLSL = string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES)
+-- surfaces, and for the rays that look at what is seen in a mirror also the sea drawn as a mesh, which lighting from it
+-- would only shadow with itself
+local NO_DECALS_GLSL = string.format(
+	"static uint radiance_hit_mask = 0x%02Xu;\n#define RADIANCE_REFLECTION_MASK 0x%02Xu\n#define SCENE_HIT_MASK radiance_hit_mask\n",
+	scene_instances.MASK_SURFACES,
+	bit.bor(scene_instances.MASK_SURFACES, scene_instances.MASK_LIGHT_BODY)
+)
 
 local function attachment(pipeline_name, framebuffer, index)
 	return render3d.pipelines[pipeline_name]:GetFramebuffer(framebuffer):GetAttachment(index)
@@ -1723,7 +1729,9 @@ local function pass_trace()
 				scene_hit_coarse_alpha = (flags & RADIANCE_RAY_COARSE_ALPHA) != 0u;
 				t = SCENE_HIT_MAX_DISTANCE;
 
+				radiance_hit_mask = RADIANCE_REFLECTION_MASK;
 				bool specular_traced = trace_scene_hit(specular.origin, specular.R, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
+				radiance_hit_mask = RADIANCE_REFLECTION_MASK ^ 0x80u;
 
 				// a miss stores no distance, a negative one marks a ray that went out through a wall the air grid sealed
 				if (air_grid_ray_crosses_wall(specular.origin, specular.geometric_N, normalize(restir_data.camera_position - P), distance(restir_data.camera_position, P), specular.R, t)) {
@@ -3477,7 +3485,9 @@ local function pass_reflection_trace()
 				uint instance = 0u;
 				uint primitive = 0u;
 				float2 barycentrics = float2(0.0);
+				radiance_hit_mask = RADIANCE_REFLECTION_MASK;
 				bool found = trace_scene_hit(specular.origin, specular.R, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
+				radiance_hit_mask = RADIANCE_REFLECTION_MASK ^ 0x80u;
 				float3 L;
 
 				if (air_grid_ray_crosses_wall(specular.origin, specular.geometric_N, normalize(restir_data.camera_position - P), distance(restir_data.camera_position, P), specular.R, t)) {

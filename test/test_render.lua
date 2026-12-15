@@ -116,6 +116,8 @@ function test_render.Draw3D(cb)
 	test_render.Init3D()
 	render3d.ResetState()
 	cb(draw_3d_func)
+	-- the sea's meshes belong to the renderer, not to the test
+	import("goluwa/render3d/water/mesh.lua").Clear()
 	objects.CheckRemovedObjects()
 	local found = false
 	local children = Entity.World:GetChildrenList()
