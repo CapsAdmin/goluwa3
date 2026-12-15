@@ -544,8 +544,12 @@ do
 	end
 end
 
-function water.GetWhitecapFactor(wind_speed)
-	return math.clamp((wind_speed - 2) / 9, 0, 1) ^ 1.1
+-- whitecaps come from the wind and from steep swell, which breaks in a calm as well
+function water.GetWhitecapFactor(wind_speed, swell_height, swell_wavelength)
+	local from_wind = math.clamp((wind_speed - 2) / 9, 0, 1) ^ 1.1
+	local steepness = (swell_height or 0) / math.max(swell_wavelength or 1, 1)
+	local from_swell = math.clamp((steepness - 0.012) / 0.03, 0, 1) ^ 1.1
+	return math.max(from_wind, from_swell)
 end
 
 function water.SetFrozenTime(time)

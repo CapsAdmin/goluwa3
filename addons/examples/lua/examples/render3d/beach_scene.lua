@@ -155,20 +155,6 @@ water.SetOcean{
 	SwellHeight = 1.28,
 }
 weather.SetWind(Vec3(0, 0, tonumber(os.getenv("WIND")) or 16))
-
--- and so does the swell, which comes the same way the wind blows
-event.AddListener("Update", "beach_swell", function()
-	local ocean = water.GetOcean()
-	local height = 0.08 * ocean.WindSpeed
-
-	if
-		math.abs(ocean.SwellHeight - height) > 0.01 or
-		ocean.SwellDirection ~= ocean.WindDirection
-	then
-		water.SetOceanGradually{SwellHeight = height, SwellDirection = ocean.WindDirection}
-	end
-end)
-
 scene.views = {
 	{name = "aerial", pos = Vec3(0, 32, 20), target = Vec3(0, 0, -40)},
 	{name = "ground", pos = Vec3(-15, 1.4, 12), target = Vec3(10, 0.2, -20)},

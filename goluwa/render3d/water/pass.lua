@@ -426,7 +426,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 		block.wave_choppiness = waves.choppiness
 		write_cascade_origin(block.wave_origin, cascade)
 		local params = water.GetOcean()
-		block.foam_amount = water.GetWhitecapFactor(params.WindSpeed) * params.Foam
+		block.foam_amount = water.GetWhitecapFactor(params.WindSpeed, params.SwellHeight, params.SwellWavelength) * params.Foam
 		water_field.WriteBlock(self, block, params.ShoalDepth)
 		surf.WriteBlock(self, block)
 		local fft_textures = ocean_fft.Update()
@@ -1244,6 +1244,29 @@ list.insert(
 				float t = query.CommittedRayT();
 				hit_pos = ray_dir * t;
 				return t;
+			}
+
+			// how far a ray that is inside the sea goes before it comes out through the mesh again, or -1: the way through a wave
+			// to its other side. What it finds within the first few centimetres is the surface it set out from
+			float trace_water_exit(float3 ray_dir, float3 origin, float limit) {
+				RayDesc ray;
+				ray.Origin = origin;
+				ray.TMin = 0.05;
+				ray.Direction = ray_dir;
+				ray.TMax = limit;
+				RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> query;
+				query.TraceRayInline(scene_tlas, RAY_FLAG_FORCE_NON_OPAQUE, 0x80, ray);
+
+				while (query.Proceed()) {
+					int id = int(query.CandidateInstanceID());
+					// only from the inside: a ray under the sea that goes down meets the layers sunk out of the way from above,
+					// and those are not a surface it comes out through
+					bool upward = query.CandidateTriangleFrontFace() == MESH_UP_IS_FRONT;
+
+					if ((id == water_data.mesh_instance || id == water_data.mesh_patch_instance || id == water_data.mesh_horizon_instance) && !upward) query.CommitNonOpaqueTriangleHit();
+				}
+
+				return query.CommittedStatus() == COMMITTED_NOTHING ? -1.0 : query.CommittedRayT();
 			}
 
 			float height_map_tracing(float3 ray_dir, float plane_t, float3 camera_origin, float scene_limit, out float3 hit_pos) {
@@ -2071,6 +2094,20 @@ if (w.volume >= 0) {
 				above_refracted_dir.y = min(above_refracted_dir.y, -0.02);
 				above_refracted_dir = normalize(above_refracted_dir);
 				above_footprint = get_pixel_footprint(t, ray_dir.y);
+
+				// water is only as deep as the way out of it: a ray into the tip of a wave comes out through the other side of it,
+				// and what it has gone through is a thin sheet, which lets the sky through
+				if (w.volume < 0 && water_data.mesh_instance >= 0 && above_path_len > 1.0) {
+					float3 bent = refract(ray_dir, normal, 1.0 / w.ior);
+					float exit_t = dot(bent, bent) > 0.0 ? trace_water_exit(normalize(bent), surface_pos, 60.0) : -1.0;
+
+					if (exit_t > 0.0) {
+						above_path_len = exit_t;
+						above_refracted_dir = normalize(bent);
+						above_has_floor = false;
+						above_behind = sample_environment_specular(water_data.env_tex, ray_dir, float3(0.0, 1.0, 0.0), 0.05);
+					}
+				}
 
 				if (above_has_floor) above_behind = relight_submerged(w, floor_uv, above_behind, above_floor_pos, get_caustic(w, above_floor_pos, above_footprint, w.volume >= 0 ? 3 : 2, 1.0, true));
 

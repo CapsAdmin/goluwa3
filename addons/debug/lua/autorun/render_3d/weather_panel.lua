@@ -9,6 +9,7 @@ local live_weather = import("lua/live_weather.lua")
 local climate = import("goluwa/render3d/sky/climate.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
 local grime_cache = import("goluwa/render3d/weather/grime_cache.lua")
+local water = import("goluwa/render3d/water/water.lua")
 local WIDTH = 460
 local POLL_INTERVAL = 0.1
 local DESKTOP_BAR = 104
@@ -67,6 +68,20 @@ end
 local function get_wind_speed()
 	local wind = weather.GetWind()
 	return math.sqrt(wind.x * wind.x + wind.z * wind.z)
+end
+
+-- the sea's swell, which has its own height, wavelength and direction and does not follow the wind: waves that were raised
+-- by a storm far away arrive under any sky
+local function swell_getter(field)
+	return function()
+		return water.GetOcean()[field]
+	end
+end
+
+local function swell_setter(field)
+	return function(value)
+		water.SetOceanGradually{[field] = value}
+	end
 end
 
 local function set_wind(direction, speed)
@@ -509,6 +524,44 @@ local function build_items()
 						set_wind(wind_direction, value)
 					end,
 					"meters per second"
+				),
+			},
+		},
+		{
+			Key = "weather/swell",
+			Text = "Swell",
+			Tab = "Air",
+			Children = {
+				number_node(
+					"weather/swell_height",
+					"height",
+					0,
+					8,
+					2,
+					swell_getter("SwellHeight"),
+					swell_setter("SwellHeight"),
+					"significant wave height in meters, whatever the wind"
+				),
+				number_node(
+					"weather/swell_wavelength",
+					"wavelength",
+					12,
+					400,
+					0,
+					swell_getter("SwellWavelength"),
+					swell_setter("SwellWavelength"),
+					"meters from crest to crest, a long swell is the slow kind that reaches a shore as sets",
+					true
+				),
+				number_node(
+					"weather/swell_direction",
+					"direction",
+					0,
+					360,
+					0,
+					swell_getter("SwellDirection"),
+					swell_setter("SwellDirection"),
+					"degrees, 0 travels towards +x, 90 towards +z"
 				),
 			},
 		},
