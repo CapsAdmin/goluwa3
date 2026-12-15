@@ -75,8 +75,6 @@ local published = ffi.new("float[?]", GRID_SIZE * GRID_SIZE * 8)
 -- the seabed is never taken deeper than this: far out the sea is deep enough that its waves do not feel the ground, and
 -- the simulation carries them from the edge as if it were shallow
 local MAX_DEPTH = 8
--- how far under the ground the water of dry cells is kept
-local DRY_DROP = nearshore.DRY_DROP
 
 local function smoothstep(from, to, x)
 	local t = math.clamp((x - from) / (to - from), 0, 1)
@@ -457,7 +455,7 @@ local function create()
 			Shader = [[
 				#define FOAM_SIZE ]] .. FOAM_SIZE .. [[
 
-				#define DRY_DROP ]] .. DRY_DROP .. [[
+				]] .. nearshore.DRY_GLSL .. [[
 
 
 				struct Cells_t { float4 c[]; }; typealias Cells = Ptr<Cells_t>;
@@ -489,12 +487,7 @@ local function create()
 						float h = Cells(compute.state).c[i].x;
 						float bed = Floats(compute.bed).f[i];
 						bool wet = h > 0.005;
-						// dry ground hides its water under itself, as far down as the seabed can be off from the ground it stands for: it
-						// is sampled coarsely, and furniture and decks are more or less than it says. Ground this high is no beach but whatever stands on one, roofs and
-						// the crowns of trees that the seabed counts as ground: their water goes down to the sea, not up to float above what
-						// is really there
-						float high = smoothstep(]] .. nearshore.HIGH_FROM .. [[, ]] .. nearshore.HIGH_TO .. [[, bed - compute.sea_level);
-						float level = wet ? bed + h : lerp(bed, compute.sea_level, high) - DRY_DROP;
+						float level = nearshore_level(bed, h, compute.sea_level);
 						float here = bed + h;
 						float2 slope = wet ? float2(
 							level_at(pixel + int2(1, 0), here) - level_at(pixel - int2(1, 0), here),
@@ -1062,7 +1055,7 @@ end
 -- surface_weather.GetGLSL
 function nearshore_world.GetSurfaceGLSL(block_name)
 	return (
-		planet.GLSL .. PATCH_GLSL .. [[
+		planet.GLSL .. PATCH_GLSL .. nearshore.DRY_GLSL .. [[
 		float nearshore_noise(float2 p) {
 			int2 i = int2(floor(p));
 			float2 f = p - floor(p);
@@ -1083,7 +1076,7 @@ function nearshore_world.GetSurfaceGLSL(block_name)
 
 			float4 water = nearshore_surface(xz);
 			// only what the water can have reached
-			near *= 1.0 - smoothstep(0.15, 0.4, s.world_pos.y + planet_drop(xz) - $B.near_axis.z - water.x - (]] .. DRY_DROP .. [[ - 0.06));
+			near *= 1.0 - smoothstep(0.15, 0.4, s.world_pos.y + planet_drop(xz) - $B.near_axis.z - water.x - (NEARSHORE_DRY_DROP - 0.06));
 
 			if (near <= 0.0) return;
 

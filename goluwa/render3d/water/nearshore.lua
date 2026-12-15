@@ -25,11 +25,24 @@ local PARTICLE_SIDE = 1536
 local SPLAT_SIZE = 3072
 nearshore.SPLAT_SIZE = SPLAT_SIZE
 -- cells where water is slamming into something that can be listed at once
--- how far under the ground the water of dry cells is kept, so that sampling the seabed coarsely or furniture standing on
--- the floor never lifts it into view, and how high a dry cell stands before it is no beach but what stands on one (roofs,
--- crowns of trees), the water of which goes down to the sea
-nearshore.DRY_DROP = 0.8
-nearshore.HIGH_FROM, nearshore.HIGH_TO = 2.0, 3.0
+-- the surface the water has over a cell, written once for everything that reads it: the drawn export, the grid physics floats
+-- things in, and the gate on how far up the sand is wetted. Wet cells have their water. Dry ground keeps its water under
+-- itself, as far down as the seabed can be off from the ground it stands for: it is sampled coarsely, and furniture and decks
+-- are more or less than it says. Ground standing high above the sea is no beach but whatever stands on one, roofs and the
+-- crowns of trees that the seabed counts as ground, and its water goes down to the sea, not up to float over what is really
+-- there. Include it in any shader that needs the level
+nearshore.DRY_GLSL = [[
+	// how far under dry ground its water is kept
+	static const float NEARSHORE_DRY_DROP = 0.8;
+
+	// the water level of a cell: its bed and the depth of water on it (zero when dry), heights as the simulation has them
+	float nearshore_level(float bed, float depth, float sea_level) {
+		if (depth > 0.005) return bed + depth;
+
+		float high = smoothstep(2.0, 3.0, bed - sea_level);
+		return lerp(bed, sea_level, high) - NEARSHORE_DRY_DROP;
+	}
+]]
 local MAX_HITS = 65536
 nearshore.MAX_HITS = MAX_HITS
 -- how long each layer of the water's travel runs before it starts over, seconds
@@ -227,7 +240,7 @@ local function new_pipeline(self, name, body)
 			block.old_axis[0], block.old_axis[1] = self.old_axis_x or self.axis_x, self.old_axis_z or self.axis_z
 			return block
 		end,
-		Shader = common_glsl(self) .. body,
+		Shader = common_glsl(self) .. nearshore.DRY_GLSL .. body,
 	}
 end
 
@@ -359,9 +372,8 @@ local function create_pipelines(self)
 			float2 v = c.x > 0.005 ? get_velocity(c) : float2(0.0);
 			float2 side = float2(-compute.axis.y, compute.axis.x);
 			float2 world = compute.axis * v.x + side * v.y;
-			// the water that physics floats things in is where the drawn water is: none above dry ground
-			float rise = bed_at(p) - compute.sea_level;
-			float level = c.x > 0.005 ? bed_at(p) + c.x : lerp(bed_at(p), compute.sea_level, smoothstep(]] .. nearshore.HIGH_FROM .. [[, ]] .. nearshore.HIGH_TO .. [[, rise)) - ]] .. nearshore.DRY_DROP .. [[;
+			// the water that physics floats things in is where the drawn water is
+			float level = nearshore_level(bed_at(p), c.x, compute.sea_level);
 			float breaking = 0.0;
 
 			for (int y = 0; y < block; y++) {
