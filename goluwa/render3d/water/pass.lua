@@ -2240,7 +2240,11 @@ if (w.volume >= 0) {
 				if (near > 0.0) {
 					float height = surface_pos.y + planet_drop(surface_pos.xz) - water_data.near_axis.z;
 					float4 tumbling = lip_whitewater(surface_pos.xz, height);
-					float cover = max(nearshore_foam(surface_pos.xz, above_footprint), tumbling.x);
+					// foam does not stay on the steep face of a wave that has yet to break: it would be seen climbing it
+					float2 inland = float2(-water_data.near_axis.y, water_data.near_axis.x);
+					float falls = -dot(nearshore_surface(surface_pos.xz).yz, inland);
+					float bare = 1.0 - smoothstep(0.12, 0.4, falls) * (1.0 - saturate(tumbling.x * 2.0));
+					float cover = max(nearshore_foam(surface_pos.xz, above_footprint) * bare, tumbling.x);
 					// a broken wave leaves a sheet behind it, solid while fresh and torn open as it thins. It is drawn where the
 					// water has carried it: one of two layers of travel at each spot, handing over as each runs out
 					float2 first, second;
@@ -2261,6 +2265,8 @@ if (w.volume >= 0) {
 
 					float shade = 1.0;
 
+					sheet.x *= bare;
+
 					if (sheet.x > cover) {
 						cover = sheet.x;
 						shade = sheet.y;
@@ -2268,7 +2274,7 @@ if (w.volume >= 0) {
 
 					// threads of it up the face, stretched the way the water is drawn
 					if (tumbling.z > 0.0) {
-						float2 threads = float2(dot(surface_pos.xz - water_data.near_rect.xy, water_data.near_axis.xy) * 1.5, height * 0.9 + surface_pos.z * 0.2 - water_data.time * 0.8);
+						float2 threads = float2(dot(surface_pos.xz - water_data.near_rect.xy, water_data.near_axis.xy) * 1.5, height * 0.9 + surface_pos.z * 0.2 + water_data.time * 0.8);
 						float2 foam = surf_foam(threads, tumbling.z, above_footprint * 1.5, water_data.time);
 
 						if (foam.x * 0.75 > cover) {
@@ -2505,7 +2511,7 @@ if (w.volume >= 0) {
 				alpha *= 1.0 - smoothstep(shreds - 0.12, shreds + 0.12, loose * 1.15);
 
 				lip_distance_t = hit.t;
-				lip_alpha = alpha * smoothstep(0.02, 0.2, hit.amount) * (1.0 - smoothstep(75.0, 100.0, hit.t));
+				lip_alpha = alpha * smoothstep(0.02, 0.2, hit.amount) * (1.0 - smoothstep(75.0, 100.0, hit.t)) * nearshore_weight(position.xz);
 				lip_radiance = color;
 			}
 

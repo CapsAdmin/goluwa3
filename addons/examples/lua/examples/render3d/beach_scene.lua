@@ -118,10 +118,12 @@ scene.terrain:RequestHeightField(
 	end
 )
 
--- the shallow water simulation of the surf, on a 128 m patch of the coast nearest the camera. NEARSHORE=0 leaves the
+-- the shallow water simulation of the surf, on a 192 m patch of the coast nearest the camera. NEARSHORE=0 leaves the
 -- older surf model
 if os.getenv("NEARSHORE") ~= "0" then
 	nearshore_world.Start{
+		-- cells of 0.25 m. The cost of the simulation goes with their number squared
+		size = 768,
 		-- sampled a metre apart like the near terrain mesh, so the water meets the sand that is drawn
 		request_bed = function(min_x, min_z, extent, callback)
 			scene.terrain:RequestHeightField(
@@ -145,9 +147,15 @@ weather.SetTimeScale(0)
 weather.SetSunDirection(Vec3(0.3, 0.65, -0.7):GetNormalized())
 render3d.SetOceanEnabled(true)
 render3d.SetOceanLevel(0)
-
 -- the sea follows the weather's wind, so changing that changes the surf. It starts blowing hard and straight ashore (+z)
-water.SetOcean{WindFromClimate = true, WindSpeed = 16, WindDirection = 90, SwellWavelength = 140, SwellDirection = 90, SwellHeight = 1.28}
+water.SetOcean{
+	WindFromClimate = true,
+	WindSpeed = 16,
+	WindDirection = 90,
+	SwellWavelength = 140,
+	SwellDirection = 90,
+	SwellHeight = 1.28,
+}
 weather.SetWind(Vec3(0, 0, tonumber(os.getenv("WIND")) or 16))
 
 -- and so does the swell, which comes the same way the wind blows
@@ -155,7 +163,10 @@ event.AddListener("Update", "beach_swell", function()
 	local ocean = water.GetOcean()
 	local height = 0.08 * ocean.WindSpeed
 
-	if math.abs(ocean.SwellHeight - height) > 0.01 or ocean.SwellDirection ~= ocean.WindDirection then
+	if
+		math.abs(ocean.SwellHeight - height) > 0.01 or
+		ocean.SwellDirection ~= ocean.WindDirection
+	then
 		water.SetOceanGradually{SwellHeight = height, SwellDirection = ocean.WindDirection}
 	end
 end)

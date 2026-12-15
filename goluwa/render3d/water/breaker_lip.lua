@@ -6,7 +6,7 @@ local render = import("goluwa/render/render.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local breaker_lip = {}
 -- strips across the shore, as many as the simulation has cells along it at most, and fronts remembered in each
-local STRIPS = 512
+local STRIPS = 768
 local FRONTS = 3
 breaker_lip.FRONTS = FRONTS
 local BYTES = STRIPS * FRONTS * 16

@@ -21,8 +21,8 @@ local NO_WAVE = 1e9
 local INWARD = {{0, 1}, {1, 0}, {-1, 0}, {0, -1}}
 nearshore.GRID_SIZE = GRID_SIZE
 -- foam is pieces floating on the water, counted into a grid finer than the flow to be drawn
-local PARTICLE_SIDE = 1024
-local SPLAT_SIZE = 2048
+local PARTICLE_SIDE = 1536
+local SPLAT_SIZE = 3072
 nearshore.SPLAT_SIZE = SPLAT_SIZE
 -- how long each layer of the water's travel runs before it starts over, seconds
 nearshore.DRIFT_PERIOD = 4

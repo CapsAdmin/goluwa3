@@ -17,6 +17,8 @@ local FLOOR = -0.6
 local BYTES = NU * NS * NY * 4
 local advect, lighting
 local density, light
+-- the forward speed of what is in the air, held as density times speed so that it mixes the way the mist does
+local motion
 local current, last_time, ready = 1, nil, false
 -- the voxel of the patch the box started at, and where the patch was
 local last_box
@@ -68,6 +70,7 @@ local function create()
 	end
 
 	density = {buffer("surf mist a"), buffer("surf mist b")}
+	motion = {buffer("surf mist motion a"), buffer("surf mist motion b")}
 	light = buffer("surf mist light")
 	advect = EasyPipelineCompute.New{
 		Name = "surf_mist_advect",
@@ -75,6 +78,8 @@ local function create()
 		Block = {
 			{"source", "uint64_t"},
 			{"target", "uint64_t"},
+			{"motion_source", "uint64_t"},
+			{"motion_target", "uint64_t"},
 			{"lip_fronts", "uint64_t"},
 			{"state", "uint64_t"},
 			{"bed", "uint64_t"},
@@ -97,6 +102,8 @@ local function create()
 				local sim = input.sim
 				block.source = density[3 - current]:GetDeviceAddress()
 				block.target = density[current]:GetDeviceAddress()
+				block.motion_source = motion[3 - current]:GetDeviceAddress()
+				block.motion_target = motion[current]:GetDeviceAddress()
 				block.lip_fronts = input.lips:GetDeviceAddress()
 				block.state = sim:GetStateBuffer():GetDeviceAddress()
 				block.bed = sim:GetBedBuffer():GetDeviceAddress()
@@ -122,9 +129,11 @@ local function create()
 				return MistValues(compute.bed).f[i] + max(Cells(compute.state).c[i].x, 0.0) - compute.sea_level;
 			}
 
-			// how much white water the fronts throw into the air at a place, per second
-			float source_at(float u, float s, float y, out float lift) {
+			// how much white water the fronts throw into the air at a place, per second, and that times how fast it is
+			// thrown towards the shore
+			float source_at(float u, float s, float y, out float lift, out float momentum) {
 				lift = 0.0;
+				momentum = 0.0;
 				int strip = int(u / compute.cell);
 
 				if (strip < 0 || strip >= compute.size) return 0.0;
@@ -148,6 +157,7 @@ local function create()
 					float big = smoothstep(0.3, 1.2, front.z);
 					float foot = front.y - front.z;
 					float2 p = float2(s, y);
+					float before = total;
 					// drawn off the outer part of the sheet, more the further it has curled
 					float curl = smoothstep(0.7, 2.6, reach);
 					float2 centre = float2(front.x, front.y - radius);
@@ -160,6 +170,13 @@ local function create()
 					float torn = feather * front.w * lerp(2.0, 6.0, curl) * big * burst;
 					total += torn;
 					lift += torn * 0.4;
+					// most of it bursts off the tip itself
+					float2 end = centre + radius * float2(sin(reach) * LIP_STRETCH, cos(reach));
+					end.y = max(end.y, foot + 0.3);
+					float2 blob = (p - end - float2(radius * 0.15, 0.1)) / float2(0.35 + radius * 0.65, 0.3 + radius * 0.55);
+					float tip_spray = max(1.0 - dot(blob, blob), 0.0) * smoothstep(0.15, 0.6, front.w) * smoothstep(0.3, 1.4, reach) * big * (0.35 + burst) * 3.5;
+					total += tip_spray;
+					lift += tip_spray * 0.35;
 					// spray that stands off the crest as it throws
 					float2 plume = (p - float2(front.x + radius * 0.3, front.y + 0.6 * tall)) / float2(0.35 + radius * 0.4, 0.2 + tall * 0.8);
 					float spray = max(1.0 - dot(plume, plume), 0.0) * smoothstep(0.3, 0.9, front.w) * big * burst * burst * 0.8;
@@ -176,6 +193,8 @@ local function create()
 					float broken = smoothstep(0.02, 0.3, front.w) * (1.0 - smoothstep(0.45, 0.85, front.w));
 					float2 churn = (p - float2(front.x + front.z * 0.7, foot + front.z * 0.35)) / float2(0.4 + front.z * 0.8, 0.2 + front.z * 0.4);
 					total += max(1.0 - dot(churn, churn), 0.0) * broken * 4.0 * big * burst;
+					// thrown a little faster than the wave itself runs
+					momentum += (total - before) * sqrt(9.81 * max(front.z * 2.0, 0.2)) * 1.2;
 				}
 
 				return total;
@@ -189,8 +208,10 @@ local function create()
 				float y = MIST_FLOOR + (float(voxel.z) + 0.5) * MIST_VOXEL;
 				float level = level_at(u, s);
 				float lift = 0.0;
-				float fed = source_at(u, s, y, lift);
+				float momentum = 0.0;
+				float fed = source_at(u, s, y, lift, momentum);
 				float kept = 0.0;
+				float carried = 0.0;
 
 				if (compute.keep != 0) {
 					// the air carries it along, settles it and stirs it
@@ -201,20 +222,31 @@ local function create()
 						value_noise2(float2(place.x * 0.8 + 11.0, place.y * 0.8 + compute.time * 0.6)) - 0.5
 					);
 					float under = 0.0;
-					source_at(u, s, y - 0.5, under);
-					float3 velocity = float3(compute.wind_u * 0.12, compute.wind_s * 0.12, -0.7 + min(max(lift, under), 3.0) * 1.4) + stir * 3.2;
+					float unused = 0.0;
+					source_at(u, s, y - 0.5, under, unused);
+					float3 here = float3(voxel) + 0.5 + float3(compute.shift_u, compute.shift_s, 0.0);
+					// how fast what arrives here is going: looked for behind as well, or nothing would ever fly into clear air
+					float3 behind = here - float3(0.0, 1.5, 0.0);
+					float mass = mist_sample(MistValues(compute.source), here) + mist_sample(MistValues(compute.source), behind);
+					float speed = mass > 0.002 ? (mist_sample(MistValues(compute.motion_source), here) + mist_sample(MistValues(compute.motion_source), behind)) / mass : 0.0;
+					float3 velocity = float3(compute.wind_u * 0.12, compute.wind_s * 0.12 + speed, -0.7 + min(max(lift, under), 3.0) * 1.4) + stir * 3.2;
 					float3 back = velocity * compute.dt / MIST_VOXEL;
-					float3 from = float3(voxel) + 0.5 + float3(compute.shift_u, compute.shift_s, 0.0) - back;
-					kept = mist_sample(MistValues(compute.source), from);
+					float3 from = here - back;
+					float had = mist_sample(MistValues(compute.source), from);
 					// thin mist goes fastest, so that it tears into shreds rather than fading as one
-					kept = max(kept * exp(-compute.dt / 1.4) - 0.06 * compute.dt, 0.0);
+					kept = max(had * exp(-compute.dt / 1.7) - 0.06 * compute.dt, 0.0);
+					// and the air slows it
+					carried = had > 1e-5 ? mist_sample(MistValues(compute.motion_source), from) * (kept / had) * exp(-compute.dt / 1.5) : 0.0;
 				}
 
-				float value = min(kept + fed * compute.dt, 1.0);
+				float unbounded = kept + fed * compute.dt;
+				float value = min(unbounded, 1.0);
+				float pushed = unbounded > 0.0 ? (carried + momentum * compute.dt) * (value / unbounded) : 0.0;
 
 				// none of it under water
 				value *= smoothstep(-0.25, 0.1, y - level);
 				MistValues(compute.target).f[index] = value < 0.002 ? 0.0 : value;
+				MistValues(compute.motion_target).f[index] = value < 0.002 ? 0.0 : pushed;
 			}
 		]],
 	}
@@ -274,7 +306,7 @@ function surf_mist.Update(cmd, sim, camera_x, camera_z, forward_x, forward_z, su
 	if not advect then
 		create()
 
-		for _, buffer in ipairs(density) do
+		for _, buffer in ipairs{density[1], density[2], motion[1], motion[2]} do
 			cmd:FillBuffer(buffer, 0, BYTES, 0)
 		end
 
@@ -450,7 +482,7 @@ function surf_mist.GetGLSL(block_name)
 					value = max(value, smoothstep(0.7, 0.86, mist_noise(q * 19.0)) * smoothstep(0.015, 0.2, raw) * (1.0 - smoothstep(20.0, 45.0, t)) * 0.7);
 					// no hard walls at the sides of the box
 					float2 edge = min(g.xy, float2(float(MIST_NU), float(MIST_NS)) - g.xy);
-					value *= smoothstep(0.0, 12.0, min(edge.x, edge.y));
+					value *= smoothstep(0.0, 12.0, min(edge.x, edge.y)) * $B.near_axis.w;
 
 					if (value > 0.0) {
 						float lit = mist_sample(MistValues($B.mist_light), g);

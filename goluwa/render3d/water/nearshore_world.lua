@@ -44,6 +44,8 @@ local SHORE_RANGE = 200
 local FACING_RADIUS = 40
 local DIRECTIONS = 32
 local ANGLE_STEP = math.pi / 8
+-- from this far above the sea the patch starts to fade away, and here it is gone
+local FADE_HEIGHT, GONE_HEIGHT = 25, 70
 -- a new square is wanted when the shore by the camera leaves the middle of the old one
 local ALONG_SLACK = 24
 local config, sim, pipeline, surface_texture, foam_texture, drift_texture
@@ -184,6 +186,16 @@ do
 			end
 		end
 
+		-- a real sea comes in peaks and gaps along its crests, which the few long waves followed here do not: swell it and
+		-- slack it along the shore, the pattern drifting slowly
+		local angle = waves.dominant_angle
+		local across = z * math.cos(angle) - x * math.sin(angle)
+		local turn = time * math.pi * 2 / water.WAVE_PERIOD
+		local peaks = 1 + 0.35 * math.sin(
+				across * math.pi * 2 / 34 + turn * math.floor(water.WAVE_PERIOD / 41 + 0.5) + 2 * math.sin(across / 23)
+			) + 0.25 * math.sin(across * math.pi * 2 / 79 - turn * math.floor(water.WAVE_PERIOD / 67 + 0.5) + 1.7)
+		peaks = math.max(peaks, 0.45)
+		height, across_x, across_z = height * peaks, across_x * peaks, across_z * peaks
 		local ratio = height / math.max(0.8 * depth, 1e-3)
 		local damping = smoothstep(0, water.GetOcean().ShoalDepth, depth) * (
 				math.abs(ratio) < 1e-3 and
@@ -450,9 +462,16 @@ local function create()
 		}
 end
 
+-- how much the patch is shown at all: not from high up, where it would only be a square in the sea
+local function get_presence()
+	local height = render3d.GetCamera():GetPosition().y - render3d.GetOceanLevel()
+	return 1 - smoothstep(FADE_HEIGHT, GONE_HEIGHT, height)
+end
+
 -- ask for the seabed of where the patch should be once the camera's shore has left it
 local function follow()
-	if asked or arrived then return end
+	-- and it stays where it is while out of sight
+	if asked or arrived or (sim and get_presence() <= 0) then return end
 
 	local source = water_field.GetHeightSource()
 
@@ -717,7 +736,9 @@ function nearshore_world.GetFields()
 end
 
 function nearshore_world.WriteBlock(self, block)
-	if not drawn then
+	local presence = drawn and get_presence() or 0
+
+	if presence <= 0 then
 		block.near_surface_tex, block.near_foam_tex, block.near_drift_tex = -1, -1, -1
 		return
 	end
@@ -728,7 +749,7 @@ function nearshore_world.WriteBlock(self, block)
 	block.near_rect[0], block.near_rect[1] = sim.min_x, sim.min_z
 	block.near_rect[2], block.near_rect[3] = config.size * config.cell, sim:GetDriftWeight()
 	block.near_axis[0], block.near_axis[1] = sim.axis_x, sim.axis_z
-	block.near_axis[2], block.near_axis[3] = render3d.GetOceanLevel(), 0
+	block.near_axis[2], block.near_axis[3] = render3d.GetOceanLevel(), presence
 end
 
 -- where the patch is and how much it speaks for a spot, the start of both shaders below
@@ -754,7 +775,11 @@ local PATCH_GLSL = [[
 
 		if (any((m <= float2(0.0))) || any((m >= float2(size)))) return 0.0;
 
-		return smoothstep(0.0, 16.0, min(m.x, size - m.x)) * smoothstep(1.0, 16.0, m.y) * smoothstep(0.0, 4.0, size - m.y);
+		// a wide fade with round corners, its line wandering so that no straight edge shows
+		float2 inside = max(float2(min(m.x, size - m.x) / 48.0, (m.y - 1.0) / 40.0), float2(0.0));
+		inside *= 1.0 + 0.3 * sin(world_xz.x * 0.13 + 2.0 * sin(world_xz.y * 0.071)) * sin(world_xz.y * 0.11 + 2.0 * sin(world_xz.x * 0.053));
+		float short_of = length(max(1.0 - inside, float2(0.0)));
+		return (1.0 - smoothstep(0.0, 1.0, short_of)) * smoothstep(0.0, 4.0, size - m.y) * $B.near_axis.w;
 	}
 
 	// height above sea level, slope along world x and z, depth
