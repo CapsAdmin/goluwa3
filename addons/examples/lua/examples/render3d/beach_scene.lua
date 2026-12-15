@@ -122,8 +122,6 @@ scene.terrain:RequestHeightField(
 -- older surf model
 if os.getenv("NEARSHORE") ~= "0" then
 	nearshore_world.Start{
-		-- cells of 0.25 m. The cost of the simulation goes with their number squared
-		size = 768,
 		-- sampled a metre apart like the near terrain mesh, so the water meets the sand that is drawn
 		request_bed = function(min_x, min_z, extent, callback)
 			scene.terrain:RequestHeightField(

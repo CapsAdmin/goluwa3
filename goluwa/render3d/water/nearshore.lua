@@ -493,7 +493,9 @@ local function create_pipelines(self)
 				// a breaking front is ragged, not a ruled line
 				float2 metres = TO_WORLD(float2(p) * CELL);
 				float patchy = cell_noise(metres / 3.1 + float2(compute.time * 0.21, 0.0)) * 0.65 + cell_noise(metres / 0.9 - float2(0.0, compute.time * 0.6)) * 0.35;
-				float breaking = smoothstep(0.35, 1.5, -divergence) * smoothstep(0.02, 0.1, h) * 3.0 * smoothstep(0.3, 0.75, patchy);
+				// how fast the surface is pushed up: a small bore is as sharp as a big one but takes in far less air
+				float rising = smoothstep(0.25, 1.1, -divergence * h);
+				float breaking = smoothstep(0.35, 1.5, -divergence) * smoothstep(0.02, 0.1, h) * rising * 3.0 * smoothstep(0.3, 0.75, patchy);
 				foam = min(foam * exp(-compute.dt / 9.0) + breaking * compute.dt * 2.4, 1.0);
 				// the thin lip of a wave running up the sand is frothy
 				float2 v = velocity_at(p);

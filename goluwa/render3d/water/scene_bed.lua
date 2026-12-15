@@ -1,0 +1,198 @@
+-- the height of the ground as the scene has it, found by casting rays down into it, so that the surf meets whatever
+-- stands in the water: terrain, rocks, quays. What lets light through (leaves) is passed by
+local ffi = require("ffi")
+local render = import("goluwa/render/render.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local scene_rt = import("goluwa/render3d/scene/rt.lua")
+local instances = import("goluwa/render3d/scene/instances.lua")
+local scene_bed = {}
+-- what stands this far above the sea is a wall to the water, what hangs higher is passed under
+local CLEAR = 6
+-- rays start here above the sea
+local TOP = 80
+local REACH = 120
+local MISS = -1e9
+-- frames until the gpu is sure to be done
+local LATENCY = 4
+local BINDING_SCENE = 0
+local pipeline, buffer, capacity, pending
+
+function scene_bed.IsSupported()
+	return render.GetDevice().ray_query_supported
+end
+
+function scene_bed.IsBusy()
+	return pending ~= nil
+end
+
+local function create()
+	pipeline = EasyPipelineCompute.New{
+		Name = "scene_bed",
+		LocalSize = {x = 8, y = 8, z = 1},
+		DescriptorSets = {
+			{
+				type = "acceleration_structure_khr",
+				binding_index = BINDING_SCENE,
+				stageFlags = "compute",
+				set_index = 0,
+			},
+		},
+		Block = {
+			{"target", "uint64_t"},
+			{"origin", "vec2"},
+			{"spacing", "float"},
+			{"sea_level", "float"},
+			{"count", "int"},
+			Write = function(self, block)
+				block.target = buffer:GetDeviceAddress()
+				block.origin[0], block.origin[1] = pending.min_x, pending.min_z
+				block.spacing = pending.spacing
+				block.sea_level = pending.sea_level
+				block.count = pending.count
+			end,
+		},
+		Shader = [[
+			[vk::binding(]] .. BINDING_SCENE .. [[, 0)] RaytracingAccelerationStructure scene_tlas;
+
+			struct Heights_t { float f[]; }; typealias Heights = Ptr<Heights_t>;
+
+			static const float CLEAR = ]] .. CLEAR .. [[.0;
+			static const float TOP = ]] .. TOP .. [[.0;
+			static const float REACH = ]] .. REACH .. [[.0;
+
+			// the first solid thing along a ray: how far, and which side of it
+			bool cast(float3 from, float3 dir, float reach, out float distance, out bool front) {
+				RayDesc ray;
+				ray.Origin = from;
+				ray.TMin = 0.0;
+				ray.Direction = dir;
+				ray.TMax = reach;
+				RayQuery<RAY_FLAG_NONE> query;
+				query.TraceRayInline(scene_tlas, RAY_FLAG_CULL_NON_OPAQUE, ]] .. string.format("0x%02X", instances.MASK_SOLID) .. [[, ray);
+
+				while (query.Proceed()) {}
+
+				distance = 0.0;
+				front = false;
+
+				if (query.CommittedStatus() == COMMITTED_NOTHING) return false;
+
+				distance = query.CommittedRayT();
+				front = query.CommittedTriangleFrontFace();
+				return true;
+			}
+
+			void main() {
+				int2 p = int2(thread_id.xy);
+
+				if (p.x >= compute.count || p.y >= compute.count) return;
+
+				float2 xz = compute.origin + float2(p) * compute.spacing;
+				float height = ]] .. string.format("%.1e", MISS) .. [[;
+				float distance;
+				bool outside;
+
+				if (cast(float3(xz.x, compute.sea_level + TOP, xz.y), float3(0.0, -1.0, 0.0), REACH, distance, outside)) {
+					height = compute.sea_level + TOP - distance;
+
+					// something high up: either it stands there, or it hangs over what is below
+					if (height > compute.sea_level + CLEAR) {
+						float3 from = float3(xz.x, compute.sea_level + CLEAR, xz.y);
+						float other;
+						bool side;
+						// from inside a solid the way up meets the back of it
+						bool inside = cast(from, float3(0.0, 1.0, 0.0), TOP, other, side) && side != outside;
+
+						if (inside) {
+							height = from.y;
+						} else {
+							// with nothing below either it is inside the ground, which has no underside
+							height = cast(from, float3(0.0, -1.0, 0.0), REACH, other, side) ? from.y - other : from.y;
+						}
+					}
+				}
+
+				Heights(compute.target).f[p.y * compute.count + p.x] = height;
+			}
+		]],
+	}
+end
+
+-- ask for the square at min_x, min_z with sides this long, sampled spacing apart. callback(get) comes a few frames
+-- later, get(x, z) being the height there, or nil where nothing was hit
+function scene_bed.Request(min_x, min_z, side, spacing, sea_level, callback)
+	assert(not pending, "one at a time")
+	pending = {
+		min_x = min_x,
+		min_z = min_z,
+		spacing = spacing,
+		sea_level = sea_level,
+		count = math.ceil(side / spacing) + 1,
+		callback = callback,
+	}
+end
+
+local function finish()
+	local request = pending
+	pending = nil
+	local count = request.count
+	local data = ffi.new("float[?]", count * count)
+	ffi.copy(data, buffer:Map(), count * count * 4)
+	local min_x, min_z, spacing = request.min_x, request.min_z, request.spacing
+	local floor, min, max = math.floor, math.min, math.max
+
+	local function get(x, z)
+		local u = min(max((x - min_x) / spacing, 0), count - 1.001)
+		local v = min(max((z - min_z) / spacing, 0), count - 1.001)
+		local i, j = floor(u), floor(v)
+		local fx, fz = u - i, v - j
+		local at = j * count + i
+		local a, b, c, d = data[at], data[at + 1], data[at + count], data[at + count + 1]
+
+		if a <= MISS or b <= MISS or c <= MISS or d <= MISS then
+			local near = data[(fz < 0.5 and j or j + 1) * count + (fx < 0.5 and i or i + 1)]
+			return near > MISS and near or nil
+		end
+
+		return (a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz
+	end
+
+	request.callback(get)
+end
+
+-- once a frame, outside a render pass
+function scene_bed.Update(cmd)
+	if not pending then return end
+
+	if pending.wait then
+		pending.wait = pending.wait - 1
+
+		if pending.wait <= 0 then finish() end
+
+		return
+	end
+
+	if not pipeline then create() end
+
+	local bytes = pending.count * pending.count * 4
+
+	if not capacity or capacity < bytes then
+		capacity = bytes
+		buffer = render.CreateBuffer{
+			byte_size = bytes,
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent", "host_cached"},
+			label = "scene bed",
+		}
+	end
+
+	local slot = render.GetCurrentFrame() or 1
+	pipeline:UpdateDescriptorSet("acceleration_structure_khr", slot, BINDING_SCENE, 0, scene_rt.GetBuiltTLAS(cmd))
+	local groups = math.ceil(pending.count / 8)
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+	pipeline:Dispatch(cmd, groups, groups, 1, slot)
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+	pending.wait = LATENCY
+end
+
+return scene_bed

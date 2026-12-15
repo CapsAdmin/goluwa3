@@ -7,7 +7,8 @@
 --   sound, as SurfBreak events where the water breaks
 --   effects, which throw drops off the breakers' lips (GetLips)
 --
--- Needs the sea floor from water_field.SetHeightSource.
+-- It starts by itself in any scene with an ocean, finding the sea floor and what
+-- stands on it by casting rays into the scene (scene_bed.lua).
 local ffi = require("ffi")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
@@ -25,6 +26,8 @@ local water_field = import("goluwa/render3d/water/field.lua")
 local fluid = import("goluwa/physics/fluid.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local readiness = import("goluwa/readiness.lua")
+local scene_bed = import("goluwa/render3d/water/scene_bed.lua")
+local scene_loading = import("goluwa/render3d/core/scene_loading.lua")
 local nearshore_world = {}
 local G = 9.81
 -- the patch starts as still water and needs this long before the surf has settled in
@@ -51,6 +54,9 @@ local ALONG_SLACK = 24
 local config, sim, pipeline, surface_texture, foam_texture, drift_texture
 local warmed, queued = 0, 0
 local drawn = false
+local stopped = false
+-- the scene was loading at the last look, so what stands on the seabed may have changed since it was taken
+local loading, refresh = false, false
 -- the patch being moved to: asked for, then waiting with its seabed
 local asked, arrived
 local looked_x, looked_z = math.huge, math.huge
@@ -71,12 +77,14 @@ end
 
 -- config, all optional: size (cells), cell (m), and
 --   request_bed(min_x, min_z, extent, callback): calls back with get_bed(x, z) covering that square, above sea level 0,
---     now or a few frames later. Without it the water field's height source is used
+--     now or a few frames later. Without it rays are cast into the scene, or where those are not supported the water
+--     field's height source is used
 --   get_wave: see nearshore.lua, instead of the ocean's waves
 function nearshore_world.Start(new_config)
 	config = new_config or {}
-	config.size = config.size or 512
+	config.size = config.size or 768
 	config.cell = config.cell or 0.25
+	stopped = false
 	reset()
 end
 
@@ -85,7 +93,9 @@ function nearshore_world.GetConfig()
 	return config
 end
 
+-- until Start is called again, also not by itself
 function nearshore_world.Stop()
+	stopped = true
 	config = nil
 	reset()
 end
@@ -251,7 +261,8 @@ local function find_shore(source, x, z)
 end
 
 -- where the patch belongs for this camera position, nil while the one there is still does
-local function choose_frame(source, position)
+-- again says the same square is wanted too, for a new look at its seabed
+local function choose_frame(source, position, again)
 	local shore_x, shore_z, inland_x, inland_z = find_shore(source, position.x, position.z)
 
 	if not shore_x then return end
@@ -261,7 +272,7 @@ local function choose_frame(source, position)
 	local bx, bz = math.cos(angle), math.sin(angle)
 	local ax, az = bz, -bx
 
-	if sim then
+	if sim and not again then
 		local dx, dz = shore_x - sim.min_x, shore_z - sim.min_z
 		local u = dx * sim.axis_x + dz * sim.axis_z
 		local v = dz * sim.axis_x - dx * sim.axis_z
@@ -298,6 +309,7 @@ local function choose_frame(source, position)
 	if math.abs(az) < 1e-9 then az = 0 end
 
 	if
+		not again and
 		sim and
 		math.abs(x - sim.min_x) < 0.01 and
 		math.abs(z - sim.min_z) < 0.01 and
@@ -468,46 +480,129 @@ local function get_presence()
 	return 1 - smoothstep(FADE_HEIGHT, GONE_HEIGHT, height)
 end
 
--- ask for the seabed of where the patch should be once the camera's shore has left it
-local function follow()
-	-- and it stays where it is while out of sight
-	if asked or arrived or (sim and get_presence() <= 0) then return end
+-- how far around the camera the coast is looked for in the scene, and how finely
+local PROBE_HALF, PROBE_SPACING = 384, 4
+local BED_SPACING = 0.5
 
-	local source = water_field.GetHeightSource()
-
-	if not source then return end
-
-	local position = render3d.GetCamera():GetPosition()
-
-	if (position.x - looked_x) ^ 2 + (position.z - looked_z) ^ 2 < 16 then return end
-
-	looked_x, looked_z = position.x, position.z
-	local request = choose_frame(source, position)
-
-	if not request then return end
-
+-- the square the patch and its seabed take up
+local function get_square(request)
 	local extent = config.size * config.cell
 	local ax, az = request.axis_x, request.axis_z
 	local min_x = request.min_x + math.min(ax * extent, 0) + math.min(-az * extent, 0)
 	local min_z = request.min_z + math.min(az * extent, 0) + math.min(ax * extent, 0)
-	local side = math.ceil(extent * (math.abs(ax) + math.abs(az))) + 2
-	local owner = config
+	return math.floor(min_x),
+	math.floor(min_z),
+	math.ceil(extent * (math.abs(ax) + math.abs(az))) + 2
+end
 
-	local function receive(get_bed)
+-- what the scene was not found to have: the water field's ground if it knows any, or else deep water
+local function or_known(get)
+	local known = water_field.GetHeightSource()
+	local deep = render3d.GetOceanLevel() - 10
+	return function(x, z)
+		return get(x, z) or known and known(x, z) or deep
+	end
+end
+
+-- ask for the seabed of where the patch should be once the camera's shore has left it
+local function follow()
+	local was_loading = loading
+	loading = scene_loading.IsLoading()
+
+	if loading then return end
+
+	if was_loading then refresh = true end
+
+	-- and it stays where it is while out of sight
+	if asked or arrived or (sim and get_presence() <= 0) then return end
+
+	-- rays into the scene see all that stands in the water. A scene can bring its own seabed instead
+	local probes = not config.request_bed and scene_bed.IsSupported()
+	local source = water_field.GetHeightSource()
+
+	if not probes and not source then return end
+
+	local position = render3d.GetCamera():GetPosition()
+	local moved = (position.x - looked_x) ^ 2 + (position.z - looked_z) ^ 2
+	local stale = probes and refresh
+
+	if moved < (probes and 256 or 16) and not stale then return end
+
+	if probes and scene_bed.IsBusy() then return end
+
+	looked_x, looked_z = position.x, position.z
+	refresh = false
+	local owner = config
+	local level = render3d.GetOceanLevel()
+
+	local function ask(request, get_bed)
 		if config ~= owner or asked ~= request then return end
 
 		request.get_bed = get_bed
 		asked, arrived = nil, request
 	end
 
+	if probes then
+		local looking = {}
+		asked = looking
+		local x, z = math.floor(position.x / 16) * 16 - PROBE_HALF,
+		math.floor(position.z / 16) * 16 - PROBE_HALF
+
+		scene_bed.Request(
+			x,
+			z,
+			PROBE_HALF * 2,
+			PROBE_SPACING,
+			level,
+			function(get)
+				if config ~= owner or asked ~= looking then return end
+
+				asked = nil
+				local request = choose_frame(or_known(get), position, stale)
+
+				if not request then
+					-- the coast the patch was on is gone
+					if stale then reset() end
+
+					return
+				end
+
+				asked = request
+				local min_x, min_z, side = get_square(request)
+
+				scene_bed.Request(
+					min_x,
+					min_z,
+					side,
+					BED_SPACING,
+					level,
+					function(fine)
+						local height = or_known(fine)
+
+						ask(request, function(x, z)
+							return height(x, z) + planet.GetDrop(x, z) - level
+						end)
+					end
+				)
+			end
+		)
+
+		return
+	end
+
+	local request = choose_frame(source, position)
+
+	if not request then return end
+
 	asked = request
+	local min_x, min_z, side = get_square(request)
 
 	if config.request_bed then
-		config.request_bed(math.floor(min_x), math.floor(min_z), side, receive)
+		config.request_bed(min_x, min_z, side, function(get_bed)
+			ask(request, get_bed)
+		end)
 	else
-		local level = render3d.GetOceanLevel()
-
-		receive(function(x, z)
+		ask(request, function(x, z)
 			return source(x, z) + planet.GetDrop(x, z) - level
 		end)
 	end
@@ -634,7 +729,22 @@ local function export(cmd)
 end
 
 event.AddListener("PreRenderPass", "nearshore_world", function()
-	if not config then return end
+	-- any sea gets it, with no scene having to ask
+	if not config then
+		if stopped or not render3d.IsOceanEnabled() or not scene_bed.IsSupported() then
+			return
+		end
+
+		nearshore_world.Start()
+	end
+
+	scene_bed.Update(render.GetCommandBuffer())
+
+	if not render3d.IsOceanEnabled() then
+		if sim then reset() end
+
+		return
+	end
 
 	follow()
 	local cmd = render.GetCommandBuffer()
