@@ -1111,15 +1111,27 @@ list.insert(
 				// bubbles burst out of it: round holes of two sizes, more and larger the thinner it is
 				float open = 1.0 - over * 0.75;
 				// larger in some places than in others, and nowhere in a row
-				float2 large = foam_cells(q * 4.3 + (float2(value_noise2(q * 3.1 + 41.0), value_noise2(q * 3.1 + 59.0)) - 0.5) * 1.6);
+				// the cell patterns only count while they are resolved: past these footprints their weight is exactly zero
 				open *= lerp(0.35, 1.3, value_noise2(q * 1.9 + 13.0));
-				float holes = lerp(0.45 * open, smoothstep(0.55, 0.3, large.x + (1.0 - open) * 0.3), 1.0 - smoothstep(0.04, 0.12, footprint));
-				float2 small = foam_cells(q * 13.0 + 7.0);
-				float pits = lerp(0.4 * open, smoothstep(0.5, 0.25, small.x + (1.0 - open) * 0.25), 1.0 - smoothstep(0.012, 0.045, footprint));
+				float holes = 0.45 * open;
+
+				if (footprint < 0.12) {
+					float2 large = foam_cells(q * 4.3 + (float2(value_noise2(q * 3.1 + 41.0), value_noise2(q * 3.1 + 59.0)) - 0.5) * 1.6);
+					holes = lerp(holes, smoothstep(0.55, 0.3, large.x + (1.0 - open) * 0.3), 1.0 - smoothstep(0.04, 0.12, footprint));
+				}
+
+				float pits = 0.4 * open;
+
+				if (footprint < 0.045) {
+					float2 small = foam_cells(q * 13.0 + 7.0);
+					pits = lerp(pits, smoothstep(0.5, 0.25, small.x + (1.0 - open) * 0.25), 1.0 - smoothstep(0.012, 0.045, footprint));
+				}
 				float alpha = body * (1.0 - holes * 0.8) * (1.0 - pits * 0.55);
 				// and threads of it hang between the clots
-				float2 net = foam_lace(q * 1.6, density * 0.5, footprint * 1.6, time);
-				alpha = max(alpha, net.x * 0.4 * (1.0 - smoothstep(0.02, 0.08, footprint)) * smoothstep(0.15, 0.5, density));
+				if (footprint < 0.08 && density > 0.15) {
+					float2 net = foam_lace(q * 1.6, density * 0.5, footprint * 1.6, time);
+					alpha = max(alpha, net.x * 0.4 * (1.0 - smoothstep(0.02, 0.08, footprint)) * smoothstep(0.15, 0.5, density));
+				}
 				float shade = lerp(0.72, 1.12, over) * lerp(1.0, 0.86, pits) * lerp(0.92, 1.08, value_noise2(q * 9.0 + 2.0));
 				// the clots stand up from it: the side falling away towards the sun is lit, the other side is in its own shade
 				float2 r = q + towards * 0.13;
