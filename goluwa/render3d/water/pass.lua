@@ -1093,7 +1093,9 @@ list.insert(
 			}
 
 			// the foam surf leaves: clots and rags with holes in them, joined by thin threads where there is less of it
-			float2 surf_foam(float2 p, float density, float footprint, float time) {
+			// returns how much of the ground it takes, how bright it is in itself, and how far the lumps of it lean towards the
+			// sun (towards is the way to the sun over the ground)
+			float3 surf_foam(float2 p, float density, float footprint, float time, float2 towards) {
 				// seen at a shallow angle the footprint is long one way only, and foam keeps its grain the other way
 				footprint *= 0.45;
 				float2 warp = float2(value_noise2(p * 0.9 + float2(time * 0.05, 3.0)), value_noise2(p * 0.9 + float2(11.0, -time * 0.04))) - 0.5;
@@ -1119,16 +1121,21 @@ list.insert(
 				float2 net = foam_lace(q * 1.6, density * 0.5, footprint * 1.6, time);
 				alpha = max(alpha, net.x * 0.4 * (1.0 - smoothstep(0.02, 0.08, footprint)) * smoothstep(0.15, 0.5, density));
 				float shade = lerp(0.72, 1.12, over) * lerp(1.0, 0.86, pits) * lerp(0.92, 1.08, value_noise2(q * 9.0 + 2.0));
-				return float2(alpha * smoothstep(0.0, 0.1, density), shade);
+				// the clots stand up from it: the side falling away towards the sun is lit, the other side is in its own shade
+				float2 r = q + towards * 0.13;
+				float nearer = value_noise2(r * 1.2) * 0.42 + value_noise2(r * 2.9 + 17.0) * 0.3;
+				nearer += lerp(0.14, value_noise2(r * 6.7 + 31.0) * 0.28, 1.0 - smoothstep(0.05, 0.2, footprint));
+				float lean = clamp((level - nearer) * 5.0, -1.0, 1.0);
+				return float3(alpha * smoothstep(0.0, 0.1, density), shade, lean);
 			}
 
 			// the sheet of foam at a place that has ridden the water, place being where it started from
-			float2 foam_sheet(float2 place, float churned, float landed, float footprint) {
+			float3 foam_sheet(float2 place, float churned, float landed, float footprint, float2 towards) {
 				float2 p = place + (float2(value_noise2(place * 0.45), value_noise2(place * 0.45 + 19.0)) - 0.5) * 1.4;
 				float sheet = churned * lerp(0.5, 1.7, value_noise2(p * 0.35 + 7.0) * 0.65 + value_noise2(p * 1.1) * 0.35);
 				// and where a lip is coming down the water boils white
 				sheet = max(smoothstep(0.02, 0.8, sheet), landed);
-				return sheet > 0.0 ? surf_foam(p * 1.1, sheet, footprint * 1.1, water_data.time) : float2(0.0, 1.0);
+				return sheet > 0.0 ? surf_foam(p * 1.1, sheet, footprint * 1.1, water_data.time, towards) : float3(0.0, 1.0, 0.0);
 			}
 
 			float get_pixel_footprint(float t, float cos_incidence) {
@@ -2253,39 +2260,54 @@ if (w.volume >= 0) {
 					float patch = saturate((value_noise2(surface_pos.xz * 1.3) - 0.5) * 1.8 + 0.5);
 					float share = saturate((water_data.near_rect.w * 1.3 - 0.15 - patch) / 0.3 + 0.5);
 					float churned = nearshore_churned(surface_pos.xz);
-					float2 sheet = float2(0.0, 1.0);
+					float3 sheet = float3(0.0, 1.0, 0.0);
+					float2 towards = normalize(sun.xz + float2(1e-4, 0.0));
 
 					if (share >= 1.0) {
-						sheet = foam_sheet(first, churned, tumbling.w, above_footprint);
+						sheet = foam_sheet(first, churned, tumbling.w, above_footprint, towards);
 					} else if (share <= 0.0) {
-						sheet = foam_sheet(second, churned, tumbling.w, above_footprint);
+						sheet = foam_sheet(second, churned, tumbling.w, above_footprint, towards);
 					} else {
-						sheet = lerp(foam_sheet(second, churned, tumbling.w, above_footprint), foam_sheet(first, churned, tumbling.w, above_footprint), share);
+						sheet = lerp(foam_sheet(second, churned, tumbling.w, above_footprint, towards), foam_sheet(first, churned, tumbling.w, above_footprint, towards), share);
 					}
 
 					float shade = 1.0;
+					float lean = 0.0;
 
 					sheet.x *= bare;
 
 					if (sheet.x > cover) {
 						cover = sheet.x;
 						shade = sheet.y;
+						lean = sheet.z;
 					}
 
 					// threads of it up the face, stretched the way the water is drawn
 					if (tumbling.z > 0.0) {
 						float2 threads = float2(dot(surface_pos.xz - water_data.near_rect.xy, water_data.near_axis.xy) * 1.5, height * 0.9 + surface_pos.z * 0.2 + water_data.time * 0.8);
-						float2 foam = surf_foam(threads, tumbling.z, above_footprint * 1.5, water_data.time);
+						float3 foam = surf_foam(threads, tumbling.z, above_footprint * 1.5, water_data.time, float2(0.0, 1.0));
 
 						if (foam.x * 0.75 > cover) {
 							cover = foam.x * 0.75;
 							shade = foam.y;
+							lean = foam.z;
 						}
 					}
 
 					cover *= near;
-					float3 foam_light = sun_light * (clamp((sun.y + 0.4) / 1.4, 0.0, 1.0) / PI) + get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0), RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
-					color = lerp(color, foam_light * (0.66 + 0.2 * cover) * lerp(shade, tumbling.y, saturate(tumbling.x * 2.0)), smoothstep(0.0, 1.0, cover) * 0.93);
+					// white water is lit by the way it faces, the slope of the water under it and the lumps of its own, and spray
+					// in the air shades it
+					float2 slope = nearshore_surface(surface_pos.xz).yz;
+					float facing = dot(normalize(float3(-slope.x, 1.0, -slope.y)), sun);
+					float open_sun = surf_mist_shade(surface_pos, sun);
+					// never wholly: what the spray takes from the sun it scatters on down
+					float lit = saturate((facing + 0.15) / 1.15 + lean * 0.4) * lerp(0.4, 1.0, open_sun);
+					// and where it is thick and hollow the sky reaches it less
+					float hollow = lerp(0.6, 1.0, saturate(shade - 0.2 + 0.3 * lean));
+					float3 white = sun_light * (lit * 0.95 / PI) + get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0), RADIANCE_CACHE_NO_VISIBILITY_RAYS, true) * hollow;
+					// the water under the spray is in its shade too
+					color *= lerp(0.8, 1.0, open_sun);
+					color = lerp(color, white * (0.78 + 0.2 * cover) * lerp(shade, tumbling.y, saturate(tumbling.x * 2.0)), smoothstep(0.0, 1.0, cover) * 0.93);
 					above_unfiltered = max(above_unfiltered, smoothstep(0.0, 0.1, cover));
 				}
 
@@ -2484,11 +2506,15 @@ if (w.volume >= 0) {
 				// bubbles and drops within it: bright specks and darker gaps
 				float grain = value_noise2(flow * float2(34.0, 15.0)) * 0.6 + value_noise2(flow * float2(71.0, 33.0) + 7.0) * 0.4;
 				grain = lerp(grain, 0.5, smoothstep(0.015, 0.06, footprint));
-				float3 white = foam_light * lerp(0.35, 1.35, smoothstep(0.3, 0.72, grain)) + sun_light * 0.12 * through;
+				// lumps along the thrown edge catch the sun on one side
+				float lump_lean = clamp((value_noise2(flow * float2(9.0, 5.0)) - value_noise2((flow + float2(0.0, 0.05)) * float2(9.0, 5.0))) * 4.0, -1.0, 1.0);
+				// thrown water is thin enough to be lit through, so it is never far in its own shade
+				float facing = saturate((dot(normal, sun) + 0.8) / 1.8 + lump_lean * 0.35);
+				float3 white = (sun_light * (facing / PI) + ambient * 0.85) * lerp(0.45, 1.3, smoothstep(0.3, 0.72, grain)) + sun_light * 0.18 * through;
 				white += sun_light * smoothstep(0.72, 0.9, grain) * 0.5;
 				color = lerp(color, white, froth);
 				alpha = lerp(alpha, lerp(0.6, 1.0, smoothstep(0.25, 0.65, grain)), froth);
-				float2 veins = surf_foam(float2(flow.x * 1.5, flow.y * 0.7), 0.22, footprint * 1.5, water_data.time);
+				float3 veins = surf_foam(float2(flow.x * 1.5, flow.y * 0.7), 0.22, footprint * 1.5, water_data.time, float2(0.0, -1.0));
 				float vein = veins.x * (1.0 - froth) * smoothstep(0.1, 0.4, hit.along);
 				color = lerp(color, foam_light * veins.y * 0.85, vein * 0.45);
 				alpha = max(alpha, vein * 0.5);
