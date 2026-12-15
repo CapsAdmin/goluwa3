@@ -384,14 +384,14 @@ local exposure_feedback_shader = glsl_common.GetLuminanceGLSL() .. [[
 		float log_target = ]] .. LOG_EXPOSURE_AT_EV0 .. [[ - ev;
 		float4 prev = sample_texture(prev_exposure_tex, float2(0.5));
 
-		if (!(prev.r > 0.0)) prev.b = metered_ev;
+		if (!(prev.r > 0.0) || compute.snap != 0) prev.b = metered_ev;
 
 		if (compute.hold != 0 && prev.r > 0.0) {
 			out_exposure[int2(0, 0)] = float4(prev.r, metered_ev, prev.b, prev.a);
 			return;
 		}
 
-		if (!(prev.r > 0.0) || compute.lock != 0) {
+		if (!(prev.r > 0.0) || compute.lock != 0 || compute.snap != 0) {
 			prev.r = exp2(log_target);
 			prev.a = lift;
 		}
@@ -441,6 +441,7 @@ local exposure_feedback_pass = {
 		{"lock", "int"},
 		{"lock_ev", "float"},
 		{"hold", "int"},
+		{"snap", "int"},
 		{"compensation", "float"},
 		{"eye", "int"},
 		{"brightness_boost", "float"},
@@ -460,6 +461,7 @@ local exposure_feedback_pass = {
 		block.lock = lock and 1 or 0
 		block.lock_ev = lock or 0
 		block.hold = view and view.ExposureHold and 1 or 0
+		block.snap = view and view.ExposureSnap and 1 or 0
 		block.compensation = view and view.ExposureCompensation or exposure_model.GetCompensation()
 		block.eye = eye and 1 or 0
 		block.brightness_boost = exposure_model.Get("eye.brightness_boost")

@@ -1,6 +1,7 @@
 local Entity = import("goluwa/entities/entity.lua")
 local objects = import("goluwa/objects/objects.lua")
 local event = import("goluwa/event.lua")
+local readiness = import("goluwa/readiness.lua")
 local Buffer = import("goluwa/structs/buffer.lua")
 local crypto = import("goluwa/crypto.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
@@ -969,4 +970,5 @@ function scene.Clone(entity)
 	return (scene.Deserialize(data, parent, {regenerate_guids = true}))[1]
 end
 
+readiness.AddSource("spawning", scene.IsSpawning)
 return scene

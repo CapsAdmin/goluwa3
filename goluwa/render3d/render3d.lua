@@ -6,6 +6,7 @@ local render = import("goluwa/render/render.lua")
 local EasyPipelineGraphics = import("goluwa/render/easy_pipeline_graphics.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local event = import("goluwa/event.lua")
+local readiness = import("goluwa/readiness.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
@@ -987,6 +988,10 @@ function render3d.CreatePipelineBundle(options)
 end
 
 local pending_rebuilds = {}
+
+readiness.AddSource("pipelines rebuilding", function()
+	return pending_rebuilds[1] ~= nil
+end)
 
 local function build_whole_bundle(bundle)
 	for i = #pending_rebuilds, 1, -1 do

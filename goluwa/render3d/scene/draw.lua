@@ -1,5 +1,6 @@
 local ffi = require("ffi")
 local event = import("goluwa/event.lua")
+local readiness = import("goluwa/readiness.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local render_stats = import("goluwa/render/stats.lua")
 local render = import("goluwa/render/render.lua")
@@ -3710,4 +3711,9 @@ render_stats.RegisterField{
 		return draw.debug_result and draw.debug_result.translucent.count or 0
 	end,
 }
+
+readiness.AddSource("pipeline variants", function()
+	return not draw.IsSettled()
+end)
+
 return draw

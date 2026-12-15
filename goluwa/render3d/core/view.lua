@@ -28,6 +28,8 @@ View:GetSet("HideHud", false)
 View:GetSet("KeepControls", false)
 View:GetSet("ExposureLock", false)
 View:GetSet("ExposureHold", false)
+-- jump to the exposure the view would settle on instead of adapting to it over time
+View:GetSet("ExposureSnap", false)
 View:GetSet("ExposureCompensation", false)
 
 local function sort_active(a, b)

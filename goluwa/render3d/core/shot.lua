@@ -1,23 +1,21 @@
 local event = import("goluwa/event.lua")
+local readiness = import("goluwa/readiness.lua")
 local system = import("goluwa/system.lua")
 local commands = import("goluwa/cli/commands.lua")
 local View = import("goluwa/render3d/core/view.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
-local scene = import("goluwa/entities/scene.lua")
-local scene_rt = import("goluwa/render3d/scene/rt.lua")
-local scene_loading = import("goluwa/render3d/core/scene_loading.lua")
-local instances = import("goluwa/render3d/scene/instances.lua")
-local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Shot = {}
+-- frames for what feeds on its own earlier frames (antialiasing, global illumination) to come close. settle adds seconds
+-- for a view that has to live for a while first
 local defaults = {
-	settle = 2,
-	settle_frames = 10,
+	settle = 0,
+	settle_frames = 32,
 	converge = false,
 	converge_frames = 5,
 	max_settle = 15,
-	loaded_quiet = 1.5,
+	wait_loaded = true,
 }
 
 local function wait(frames, seconds, cb)
@@ -34,41 +32,19 @@ local function wait(frames, seconds, cb)
 	end)
 end
 
-function Shot.WaitLoaded(quiet, cb)
-	local last_version
-	local quiet_since
-	local remove
-	remove = event.AddListener("Update", {}, function()
-		local now = system.GetElapsedTime()
-
-		if
-			not scene_rt.readied or
-			scene_loading.IsLoading() or
-			scene.IsSpawning() or
-			render3d.IsRebuildingPipelines(render3d.main_pipeline_bundle) or
-			not scene_draw.IsSettled()
-			or
-			instances.version ~= last_version
-		then
-			last_version = instances.version
-			quiet_since = now
-			return
-		end
-
-		if now - quiet_since >= quiet then
-			remove()
-			cb()
-		end
-	end)
+-- calls back once nothing is compiling, loading or warming up
+function Shot.WaitLoaded(cb)
+	readiness.WhenReady(cb)
 end
 
 local function hold(view, properties, opt, cb)
+	view:SetExposureSnap(true)
+
 	for key, value in pairs(properties) do
 		view["Set" .. key](view, value)
 	end
 
-	local start_time = system.GetElapsedTime()
-	local start_frame = system.GetFrameNumber()
+	local start_time, start_frame
 
 	local function get_info(difference)
 		local info = {
@@ -101,34 +77,37 @@ local function hold(view, properties, opt, cb)
 		end)
 	end
 
-	wait(opt.settle_frames, opt.settle, function()
-		Screenshot(function(texture)
-			if opt.converge then
-				compare(texture)
-			else
-				cb(texture, get_info())
-			end
+	local function settle()
+		start_time = system.GetElapsedTime()
+		start_frame = system.GetFrameNumber()
+
+		wait(opt.settle_frames, opt.settle, function()
+			Screenshot(function(texture)
+				if opt.converge then
+					compare(texture)
+				else
+					cb(texture, get_info())
+				end
+			end)
 		end)
-	end)
+	end
+
+	if opt.wait_loaded then Shot.WaitLoaded(settle) else settle() end
 end
 
 function Shot.Capture(properties, cb, opt)
 	opt = table.merge_many(defaults, opt or {})
 	local view = View.New{Priority = 100, HideHud = true}:Activate()
 
-	local function run()
-		hold(
-			view,
-			properties,
-			opt,
-			function(texture, info)
-				view:Remove()
-				cb(texture, info)
-			end
-		)
-	end
-
-	if opt.wait_loaded then Shot.WaitLoaded(opt.loaded_quiet, run) else run() end
+	hold(
+		view,
+		properties,
+		opt,
+		function(texture, info)
+			view:Remove()
+			cb(texture, info)
+		end
+	)
 end
 
 function Shot.Sequence(list_of_properties, cb, opt, done)
@@ -174,7 +153,10 @@ commands.Add({
 		ang = {type = "string", description = "Camera angles in degrees as pitch,yaw,roll"},
 		fov = {type = "number", description = "Vertical field of view in degrees"},
 		ev = {type = "number", description = "Lock exposure at this EV100"},
-		settle = {type = "number", description = "Seconds to hold the view before capturing (2)"},
+		settle = {
+			type = "number",
+			description = "Extra seconds to hold the view before capturing (0)",
+		},
 		converge = {
 			type = "number",
 			description = "Then wait until the mean rgb difference between captures is at most this (0-255)",

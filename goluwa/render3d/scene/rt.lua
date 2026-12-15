@@ -1,5 +1,6 @@
 local system = import("goluwa/system.lua")
 local event = import("goluwa/event.lua")
+local readiness = import("goluwa/readiness.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local store = import("goluwa/render3d/scene/store.lua")
 local accel = import("goluwa/render3d/scene/accel.lua")
@@ -47,6 +48,21 @@ function rt.GetBuiltTLAS(cmd)
 
 	accel.MarkTLASUsed()
 	return frame_state.tlas
+end
+
+do
+	local seen_version
+
+	readiness.AddSource("ray scene", function()
+		local changed = instances.version ~= seen_version
+		seen_version = instances.version
+		return changed or
+			meshes.GetPendingCount() > 0 or
+			(
+				not rt.readied and
+				instances.GetCount() > 0
+			)
+	end)
 end
 
 return rt

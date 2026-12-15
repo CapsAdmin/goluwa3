@@ -1,3 +1,4 @@
+local readiness = import("goluwa/readiness.lua")
 local scene_loading = {}
 scene_loading.pending = 0
 
@@ -23,4 +24,5 @@ function scene_loading.HoldTask(task)
 	end
 end
 
+readiness.AddSource("scene loading", scene_loading.IsLoading)
 return scene_loading

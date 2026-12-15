@@ -62,7 +62,9 @@ function saved_views.FindAnchor(position)
 			return anchor
 		end
 
-		local distance = (Vec2(anchor.origin.x, anchor.origin.z) - Vec2(position.x, position.z)):GetLength()
+		local distance = (
+			Vec2(anchor.origin.x, anchor.origin.z) - Vec2(position.x, position.z)
+		):GetLength()
 
 		if not nearest_distance or distance < nearest_distance then
 			nearest = anchor
@@ -255,14 +257,16 @@ end
 
 function saved_views.GetProperties(entry)
 	return {
-		Position = entry.anchor and entry.pos + saved_views.GetAnchor(entry.anchor).origin or entry.pos,
+		Position = entry.anchor and
+			entry.pos + saved_views.GetAnchor(entry.anchor).origin or
+			entry.pos,
 		Rotation = entry.rot,
 		FOV = entry.fov,
 		ExposureLock = entry.ev or false,
 	}
 end
 
-function saved_views.Apply(scene, name, cb, loaded_quiet)
+function saved_views.Apply(scene, name, cb)
 	local entry
 	scene, entry = saved_views.Find(scene, name)
 	saved_views.EnterScene(scene, entry.args)
@@ -279,11 +283,9 @@ function saved_views.Apply(scene, name, cb, loaded_quiet)
 	active_view:Activate()
 	render3d.CutCamera()
 
-	if cb then
-		Shot.WaitLoaded(loaded_quiet or 1.5, function()
-			cb(active_view, entry)
-		end)
-	end
+	if cb then Shot.WaitLoaded(function()
+		cb(active_view, entry)
+	end) end
 
 	return entry
 end

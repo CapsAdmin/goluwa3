@@ -1,4 +1,5 @@
 local event = import("goluwa/event.lua")
+local readiness = import("goluwa/readiness.lua")
 local system = import("goluwa/system.lua")
 local pipeline_manifest = import("goluwa/render/pipeline_manifest.lua")
 local pipeline_registry = {}
@@ -87,6 +88,8 @@ end
 function pipeline_registry.IsCompiling()
 	return queue[1] ~= nil or building[1] ~= nil
 end
+
+readiness.AddSource("pipelines compiling", pipeline_registry.IsCompiling)
 
 local function fail(item, err)
 	pipeline_registry.status[item.name] = "failed: " .. tostring(err)
