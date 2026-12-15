@@ -485,8 +485,11 @@ local function create()
 						float h = Cells(compute.state).c[i].x;
 						float bed = Floats(compute.bed).f[i];
 						bool wet = h > 0.005;
-						// dry ground hides its water just under itself
-						float level = wet ? bed + h : bed - 0.06;
+						// dry ground hides its water just under itself. Ground this high is no beach but whatever stands on one, roofs and
+						// the crowns of trees that the seabed counts as ground: their water goes down to the sea, not up to float above what
+						// is really there
+						float high = smoothstep(2.0, 3.0, bed - compute.sea_level);
+						float level = wet ? bed + h : lerp(bed, compute.sea_level, high) - 0.06;
 						float here = bed + h;
 						float2 slope = wet ? float2(
 							level_at(pixel + int2(1, 0), here) - level_at(pixel - int2(1, 0), here),
