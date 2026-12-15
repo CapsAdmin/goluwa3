@@ -14,6 +14,8 @@ local REACH = 120
 -- what stands higher than this over the sea is looked under, and the clear height that makes it a roof and not a block
 local LOW = 1.0
 local ROOM = 2.0
+-- over water a deck is looked under with much less than that: the water goes under it however low it stands
+local ROOM_OVER_WATER = 0.5
 local MISS = -1e9
 -- frames until the gpu is sure to be done
 local LATENCY = 4
@@ -64,6 +66,7 @@ local function create()
 			static const float REACH = ]] .. REACH .. [[.0;
 			static const float LOW = ]] .. LOW .. [[;
 			static const float ROOM = ]] .. ROOM .. [[;
+			static const float ROOM_OVER_WATER = ]] .. ROOM_OVER_WATER .. [[;
 
 			// the first solid thing along a ray: how far, and which side of it
 			bool cast(float3 from, float3 dir, float reach, out float distance, out bool front) {
@@ -96,6 +99,7 @@ local function create()
 				float height = ]] .. string.format("%.1e", MISS) .. [[;
 				float distance;
 				bool outside;
+				bool hangs = false;
 
 				if (cast(float3(xz.x, compute.sea_level + TOP, xz.y), float3(0.0, -1.0, 0.0), REACH, distance, outside)) {
 					height = compute.sea_level + TOP - distance;
@@ -109,13 +113,30 @@ local function create()
 						bool lower_side;
 						float3 start = float3(xz.x, height - 0.3, xz.y);
 
-						if (!cast(start, float3(0.0, -1.0, 0.0), REACH, under, lower_side) || !lower_side || under + 0.3 < ROOM) break;
+						if (!cast(start, float3(0.0, -1.0, 0.0), REACH, under, lower_side)) {
+							// nothing solid below. Under the surface of ground that is so, but from the open air under a deck, which
+							// looks up to the outside of it, there is no ground in the scene here at all, and the water is not kept off
+							float above;
+							bool above_side;
+							hangs = cast(start, float3(0.0, 1.0, 0.0), 1.0, above, above_side) && above_side == outside;
+							break;
+						}
+
+						// the way the first hit faced up is what outside means, whichever way the scene winds its triangles
+						if (lower_side != outside) break;
+
+						// a roof leaves a man's height over dry ground, a pier deck only has to stand clear of the water it is over
+						bool over_water = start.y - under < compute.sea_level + 0.2;
+
+						if (under + 0.3 < (over_water ? ROOM_OVER_WATER : ROOM)) break;
 
 						height = start.y - under;
 					}
 
+					if (hangs) height = ]] .. string.format("%.1e", MISS) .. [[;
+
 					// something high up: either it stands there, or it hangs over what is below
-					if (height > compute.sea_level + CLEAR) {
+					if (height > compute.sea_level + CLEAR && !hangs) {
 						float3 from = float3(xz.x, compute.sea_level + CLEAR, xz.y);
 						float other;
 						bool side;
