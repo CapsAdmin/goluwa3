@@ -5,7 +5,7 @@
 --     and a foam texture (foam cover, wetness of the sand, turbulence)
 --   physics, as a coarse copy read back from the gpu (fluid.grid)
 --   sound, as SurfBreak events where the water breaks
---   effects, which throw drops off the breakers' lips (GetLips)
+--   effects, which throw drops off the breakers' lips and where water strikes things (GetSpray)
 --
 -- It starts by itself in any scene with an ocean, finding the sea floor and what
 -- stands on it by casting rays into the scene (scene_bed.lua).
@@ -136,37 +136,41 @@ function nearshore_world.Covers(x, z)
 	return u > 8 and u < extent - 8 and v > 8 and v < extent
 end
 
--- the breakers' lips, for what is thrown off them: the buffer and its strips across the patch, the patch's corner,
--- its axis along the shore and its width
--- the cells where water is striking something, for effects: nil while there is nothing to show
-function nearshore_world.GetHits()
+-- what the surf has to throw spray from, for effects, as buffers on the gpu with the frame they are in. nil while there is
+-- nothing to show, else
+--   lips  the breakers' lips: buffer and the strips of it across the patch, the patch's width
+--   hits  the cells where water is striking something: buffer, the cell size, the cells across, and what to add to the
+--         simulation's heights for the world's
+-- both with the patch's corner (min_x, min_z) and axis (axis_x, axis_z) along the shore
+function nearshore_world.GetSpray()
 	if not (sim and drawn) then return end
 
-	return sim:GetHitBuffer(),
-	sim.min_x,
-	sim.min_z,
-	sim.axis_x,
-	sim.axis_z,
-	sim.cell,
-	sim.size,
-	-- what to add to the simulation's heights for the world's
-	render3d.GetOceanLevel() - sim.sea_level
-end
-
-function nearshore_world.GetLips()
-	if not (sim and drawn) then return end
-
+	local spray = {}
 	local buffer, strips = breaker_lip.GetBuffer()
 
-	if not buffer then return end
+	if buffer then
+		spray.lips = {
+			buffer = buffer,
+			strips = strips,
+			extent = sim.size * sim.cell,
+			min_x = sim.min_x,
+			min_z = sim.min_z,
+			axis_x = sim.axis_x,
+			axis_z = sim.axis_z,
+		}
+	end
 
-	return buffer,
-	strips,
-	sim.min_x,
-	sim.min_z,
-	sim.axis_x,
-	sim.axis_z,
-	sim.size * sim.cell
+	spray.hits = {
+		buffer = sim:GetHitBuffer(),
+		cell = sim.cell,
+		size = sim.size,
+		lift = render3d.GetOceanLevel() - sim.sea_level,
+		min_x = sim.min_x,
+		min_z = sim.min_z,
+		axis_x = sim.axis_x,
+		axis_z = sim.axis_z,
+	}
+	return spray
 end
 
 -- step the simulation on by this much at the next frame, for captures while the wave time is frozen

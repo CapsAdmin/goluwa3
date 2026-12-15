@@ -278,28 +278,28 @@ end
 
 event.AddListener("Update", "surf_spray", function()
 	local eye = render3d.GetCamera():GetPosition()
-	local lips, strips, min_x, min_z, axis_x, axis_z, extent = nearshore_world.GetLips()
+	local spray = nearshore_world.GetSpray()
+	local lips, hits = spray and spray.lips, spray and spray.hits
 	local wind = atmosphere.GetWind()
 	local time = water.GetSurfaceTime()
 	drive(
 		"surf_lip_drops",
 		lips and
 			{
-				lip_address = address_pieces(lips),
-				lip_patch = {min_x, min_z, math.atan2(axis_z, axis_x)},
-				spray_info = {extent, render3d.GetOceanLevel(), strips, time},
+				lip_address = address_pieces(lips.buffer),
+				lip_patch = {lips.min_x, lips.min_z, math.atan2(lips.axis_z, lips.axis_x)},
+				spray_info = {lips.extent, render3d.GetOceanLevel(), lips.strips, time},
 				spray_wind = {wind.x, wind.z},
 				spray_eye = {eye.x, eye.y, eye.z},
 			}
 	)
-	local hits, hit_x, hit_z, along_x, along_z, cell, size, lift = nearshore_world.GetHits()
 	drive(
 		"surf_rock_drops",
 		hits and
 			{
-				hit_address = address_pieces(hits),
-				hit_patch = {hit_x, hit_z, math.atan2(along_z, along_x)},
-				spray_info = {cell, size, lift, time},
+				hit_address = address_pieces(hits.buffer),
+				hit_patch = {hits.min_x, hits.min_z, math.atan2(hits.axis_z, hits.axis_x)},
+				spray_info = {hits.cell, hits.size, hits.lift, time},
 				spray_wind = {wind.x, wind.z},
 				spray_eye = {eye.x, eye.y, eye.z},
 			}
