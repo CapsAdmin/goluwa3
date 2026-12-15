@@ -11,6 +11,9 @@ local CLEAR = 6
 -- rays start here above the sea
 local TOP = 80
 local REACH = 120
+-- what stands higher than this over the sea is looked under, and the clear height that makes it a roof and not a block
+local LOW = 1.0
+local ROOM = 2.0
 local MISS = -1e9
 -- frames until the gpu is sure to be done
 local LATENCY = 4
@@ -59,6 +62,8 @@ local function create()
 			static const float CLEAR = ]] .. CLEAR .. [[.0;
 			static const float TOP = ]] .. TOP .. [[.0;
 			static const float REACH = ]] .. REACH .. [[.0;
+			static const float LOW = ]] .. LOW .. [[;
+			static const float ROOM = ]] .. ROOM .. [[;
 
 			// the first solid thing along a ray: how far, and which side of it
 			bool cast(float3 from, float3 dir, float reach, out float distance, out bool front) {
@@ -94,6 +99,20 @@ local function create()
 
 				if (cast(float3(xz.x, compute.sea_level + TOP, xz.y), float3(0.0, -1.0, 0.0), REACH, distance, outside)) {
 					height = compute.sea_level + TOP - distance;
+
+					// a roof or the crown of a tree stands over open ground: from just under its surface a ray down that finds the
+					// ground a man's height lower, from outside it, has passed under something, and the ground is what the water meets
+					for (int layer = 0; layer < 3; layer++) {
+						if (height < compute.sea_level + LOW) break;
+
+						float under;
+						bool lower_side;
+						float3 start = float3(xz.x, height - 0.3, xz.y);
+
+						if (!cast(start, float3(0.0, -1.0, 0.0), REACH, under, lower_side) || !lower_side || under + 0.3 < ROOM) break;
+
+						height = start.y - under;
+					}
 
 					// something high up: either it stands there, or it hangs over what is below
 					if (height > compute.sea_level + CLEAR) {

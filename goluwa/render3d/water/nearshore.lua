@@ -200,6 +200,7 @@ local function new_pipeline(self, name, body)
 			{"old_axis", "vec2"},
 			{"hits", "uint64_t"},
 			{"hit_list", "uint64_t"},
+			{"reach", "float"},
 		},
 		Write = function(_, block)
 			local p = self.params
@@ -214,6 +215,7 @@ local function new_pipeline(self, name, body)
 			block.old_bed = p.old_bed or 0
 			block.hits = self.hits:GetDeviceAddress()
 			block.hit_list = block.hits + self.size * self.size * 16
+			block.reach = self.reach or 1e3
 			block.origin[0], block.origin[1] = self.min_x, self.min_z
 			block.axis[0], block.axis[1] = self.axis_x, self.axis_z
 			block.old_origin[0], block.old_origin[1] = self.old_min_x or self.min_x, self.old_min_z or self.min_z
@@ -582,6 +584,8 @@ local function create_pipelines(self)
 			float around = 0.25 * (extra_at(p + int2(1, 0)).y + extra_at(p - int2(1, 0)).y + extra_at(p + int2(0, 1)).y + extra_at(p - int2(0, 1)).y);
 			wet = lerp(wet, around, min(0.004 * compute.dt / (CELL * CELL), 0.5));
 			wet *= exp(-compute.dt / (10.0 + 24.0 * cell_noise(TO_WORLD(float2(p) * CELL) / 1.3 + 57.0)));
+			// the sea only wets what its waves can reach: higher than that the sand dries quickly, however the wetness got there
+			wet *= exp(-compute.dt * 4.0 * smoothstep(compute.reach, compute.reach * 1.5 + 0.3, bed_at(p) - compute.sea_level));
 			// the thinnest film only damps the sand, a proper sheet soaks it
 			wet = max(wet, smoothstep(0.001, 0.025, h));
 
@@ -1091,6 +1095,28 @@ function META:Update(cmd, dt)
 			else
 				waves[at], waves[at + 1] = NO_WAVE, 0
 			end
+		end
+	end
+
+	do
+		-- how high the sea can wet the land follows how high its waves are: the power of the ones coming in, slowly averaged
+		local power, count = 0, 0
+
+		for i = 0, FORCING_POINTS - 1 do
+			local eta = waves[i * 2]
+
+			if eta ~= NO_WAVE then
+				power, count = power + eta * eta, count + 1
+			end
+		end
+
+		if count > 0 then
+			power = power / count
+			self.wave_power = self.wave_power and
+				(self.wave_power + (power - self.wave_power) * (1 - math.exp(-dt / 30))) or
+				power
+			-- about twice the wave height, and a little for the swash itself
+			self.reach = 0.15 + 8 * math.sqrt(self.wave_power)
 		end
 	end
 
