@@ -7,6 +7,8 @@ local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local surf_mist = {}
 local VOXEL = 0.3
@@ -25,6 +27,10 @@ local current, last_time, ready = 1, nil, false
 -- the voxel of the patch the box started at, and where the patch was
 local last_box
 local input = {}
+-- how much of the wind's speed the cloud moves with: most of it is coarse drops that lag
+local WIND_SHARE = 0.35
+-- how far the wind has carried the cloud's detail, along the shore and towards it
+local drift_u, drift_s = 0, 0
 local enabled = true
 local TYPES = [[
 	#define MIST_NU ]] .. NU .. [[
@@ -86,6 +92,7 @@ local function create()
 			{"lip_fronts", "uint64_t"},
 			{"state", "uint64_t"},
 			{"bed", "uint64_t"},
+			{"hits", "uint64_t"},
 			{"size", "int"},
 			{"cell", "float"},
 			{"sea_level", "float"},
@@ -98,9 +105,11 @@ local function create()
 			{"shift_u", "float"},
 			{"shift_s", "float"},
 			{"keep", "int"},
-			-- the wind along the shore and towards it
-			{"wind_u", "float"},
-			{"wind_s", "float"},
+			-- the world's wind and its clock, and where the patch is
+			{"wind", "vec3"},
+			{"wind_time", "float"},
+			{"origin", "vec2"},
+			{"axis", "vec2"},
 			Write = function(self, block)
 				local sim = input.sim
 				block.source = density[3 - current]:GetDeviceAddress()
@@ -110,6 +119,7 @@ local function create()
 				block.lip_fronts = input.lips:GetDeviceAddress()
 				block.state = sim:GetStateBuffer():GetDeviceAddress()
 				block.bed = sim:GetBedBuffer():GetDeviceAddress()
+				block.hits = sim:GetHitBuffer():GetDeviceAddress()
 				block.size = sim.size
 				block.cell = sim.cell
 				block.sea_level = sim.sea_level
@@ -118,10 +128,13 @@ local function create()
 				block.box_u, block.box_s = input.box_u, input.box_s
 				block.shift_u, block.shift_s = input.shift_u, input.shift_s
 				block.keep = input.keep
-				block.wind_u, block.wind_s = input.wind_u, input.wind_s
+				atmosphere.GetWind():CopyToFloatPointer(block.wind)
+				block.wind_time = atmosphere.GetWindTime()
+				block.origin[0], block.origin[1] = sim.min_x, sim.min_z
+				block.axis[0], block.axis[1] = sim.axis_x, sim.axis_z
 			end,
 		},
-		Shader = TYPES .. glsl_common.GetNoiseGLSL() .. breaker_lip.GetShapeGLSL() .. [[
+		Shader = TYPES .. glsl_common.GetNoiseGLSL() .. wind_field.GetGLSL() .. breaker_lip.GetShapeGLSL() .. [[
 			struct Cells_t { float4 c[]; }; typealias Cells = Ptr<Cells_t>;
 
 			// height of the water or the sand above sea level
@@ -203,6 +216,39 @@ local function create()
 				return total;
 			}
 
+			// white water flung up where the sea strikes a rock, per second: a column over the cells that are struck, taller the
+			// faster it came
+			float splash_at(float u, float s, float y) {
+				int2 cell = int2(int(u / compute.cell), int(s / compute.cell));
+				float most = 0.0;
+
+				for (int j = -1; j <= 1; j++) {
+					for (int i = -1; i <= 1; i++) {
+						int2 c = cell + int2(i, j) * 2;
+
+						if (any(c < int2(0)) || any(c >= int2(compute.size))) continue;
+
+						float4 hit = Cells(compute.hits).c[c.y * compute.size + c.x];
+
+						if (hit.x <= 0.08) continue;
+
+						float above = y - (hit.y - compute.sea_level);
+						float height = clamp(dot(hit.zw, hit.zw) * 0.5, 0.6, 3.0);
+
+						if (above < -0.2 || above > height) continue;
+
+						float near = (i == 0 && j == 0) ? 1.0 : 0.6;
+						most = max(most, hit.x * near * (1.0 - smoothstep(0.3, 1.0, above / height)));
+					}
+				}
+
+				if (most <= 0.0) return 0.0;
+
+				// in gouts
+				float gout = value_noise2(float2(u * 1.9 + s * 0.7, compute.time * 2.6)) * 0.6 + value_noise2(float2(s * 3.7 - u, compute.time * 4.1)) * 0.4;
+				return most * smoothstep(0.3, 0.7, gout) * 13.0;
+			}
+
 			void main() {
 				int3 voxel = int3(thread_id);
 				uint index = uint((voxel.z * MIST_NS + voxel.y) * MIST_NU + voxel.x);
@@ -213,6 +259,9 @@ local function create()
 				float lift = 0.0;
 				float momentum = 0.0;
 				float fed = source_at(u, s, y, lift, momentum);
+				float splash = splash_at(u, s, y);
+				fed += splash;
+				lift += splash * 0.5;
 				float kept = 0.0;
 				float carried = 0.0;
 
@@ -227,12 +276,17 @@ local function create()
 					float under = 0.0;
 					float unused = 0.0;
 					source_at(u, s, y - 0.5, under, unused);
+					under += splash_at(u, s, y - 0.5) * 0.5;
 					float3 here = float3(voxel) + 0.5 + float3(compute.shift_u, compute.shift_s, 0.0);
 					// how fast what arrives here is going: looked for behind as well, or nothing would ever fly into clear air
 					float3 behind = here - float3(0.0, 1.5, 0.0);
 					float mass = mist_sample(MistValues(compute.source), here) + mist_sample(MistValues(compute.source), behind);
 					float speed = mass > 0.002 ? (mist_sample(MistValues(compute.motion_source), here) + mist_sample(MistValues(compute.motion_source), behind)) / mass : 0.0;
-					float3 velocity = float3(compute.wind_u * 0.12, compute.wind_s * 0.12 + speed, -0.7 + min(max(lift, under), 3.0) * 1.4) + stir * 3.2;
+					// the same gusts and swirls that rain and snow ride
+					float2 toward = float2(-compute.axis.y, compute.axis.x);
+					float2 ground = compute.origin + compute.axis * u + toward * s;
+					float3 air = wind_at(float3(ground.x, compute.sea_level + y, ground.y), compute.wind, compute.wind_time) * ]] .. WIND_SHARE .. [[;
+					float3 velocity = float3(dot(air.xz, compute.axis), dot(air.xz, toward) + speed, air.y - 0.7 + min(max(lift, under), 3.0) * 1.4) + stir * 2.0;
 					float3 back = velocity * compute.dt / MIST_VOXEL;
 					float3 from = here - back;
 					float had = mist_sample(MistValues(compute.source), from);
@@ -371,16 +425,18 @@ function surf_mist.Update(cmd, sim, camera_x, camera_z, forward_x, forward_z, su
 		axis_x = axis_x,
 		axis_z = axis_z,
 	}
-	local ocean = water.GetOcean()
-	local angle = math.rad(ocean.WindDirection)
-	local wind_u, wind_s = to_patch(math.cos(angle) * ocean.WindSpeed, math.sin(angle) * ocean.WindSpeed)
+	-- the detail is carried faster in a gust and slower in a lull
+	local mean = atmosphere.GetWind()
+	local gust = 1 + wind_field.GUST * wind_field.GetGust(camera_x, camera_z, atmosphere.GetWindTime(), mean)
+	local wind_u, wind_s = to_patch(mean.x, mean.z)
+	drift_u = drift_u + wind_u * gust * WIND_SHARE * dt
+	drift_s = drift_s + wind_s * gust * WIND_SHARE * dt
 	input.sim = sim
 	input.lips = lips
 	input.dt = dt
 	input.box_u, input.box_s = box_u, box_s
 	input.shift_u, input.shift_s = shift_u, shift_s
 	input.keep = keep
-	input.wind_u, input.wind_s = wind_u, wind_s
 	input.sun_u, input.sun_s = to_patch(sun.x, sun.z)
 	input.sun_y = sun.y
 	local slot = render.GetCurrentFrame() or 1
@@ -416,7 +472,7 @@ function surf_mist.WriteBlock(self, block)
 	block.mist_sky = sky:GetDeviceAddress()
 	block.mist_box[0], block.mist_box[1] = last_box.u * VOXEL, last_box.s * VOXEL
 	block.mist_box[2], block.mist_box[3] = 1, 0
-	block.mist_drift[0], block.mist_drift[1] = input.wind_u * 0.12, input.wind_s * 0.12
+	block.mist_drift[0], block.mist_drift[1] = drift_u, drift_s
 	block.mist_drift[2], block.mist_drift[3] = 0, 0
 end
 
@@ -504,6 +560,9 @@ function surf_mist.GetGLSL(block_name)
 			float wrap = clamp((sun.y + 0.4) / 1.4, 0.0, 1.0) / PI;
 			MistValues values = MistValues($B.mist_density);
 			t += jitter * 0.2;
+			// how much of the sun the rocks and the land let through to it, looked up again every metre or so of cloud
+			float sunlit = 1.0;
+			float sunlit_at = -1e9;
 
 			for (int i = 0; i < 160 && t < end && left > 0.03; i++) {
 				float step = 0.2 + t * 0.004;
@@ -513,11 +572,12 @@ function surf_mist.GetGLSL(block_name)
 
 				if (value > 0.004) {
 					// shreds and clots that drift with it
-					float3 q = float3(p.x - $B.mist_drift.x * $B.time, p.y - $B.mist_drift.y * $B.time, p.z + 0.35 * $B.time);
+					float3 q = float3(p.x - $B.mist_drift.x, p.y - $B.mist_drift.y, p.z + 0.35 * $B.time);
 					// pulled into wisps, so that no edge stays round
 					q += (float3(mist_noise(q * 1.3 + 31.0), mist_noise(q * 1.3 + 47.0), mist_noise(q * 1.3 + 59.0)) - 0.5) * 0.9;
 					float raw = value;
-					float noise = mist_noise(q * 1.7) * 0.45 + mist_noise(q * 4.9 + 17.0) * 0.33 + mist_noise(q * 14.0 + 5.0) * 0.22;
+					// each size moving its own way, so that it churns instead of sliding past as one picture
+					float noise = mist_noise(q * 1.7) * 0.45 + mist_noise(q * 4.9 + 17.0 + float3(0.7, -0.4, -1.1) * $B.time) * 0.33 + mist_noise(q * 14.0 + 5.0 + float3(-1.9, 1.3, -2.3) * $B.time) * 0.22;
 					value = saturate((value * 1.3 - (1.0 - noise) * 1.2 + 0.25) * 2.6) * saturate(value * 6.0);
 					// the fringe is grainy: clots of drops about the body of it
 					value = max(value, smoothstep(0.7, 0.86, mist_noise(q * 19.0)) * smoothstep(0.015, 0.2, raw) * (1.0 - smoothstep(20.0, 45.0, t)) * 0.7);
@@ -533,7 +593,12 @@ function surf_mist.GetGLSL(block_name)
 						float puff = clamp((mist_noise(q * 2.2 + 5.0) - mist_noise((q + sun_step * 0.22) * 2.2 + 5.0)) * 2.2, -0.8, 0.8);
 						float direct = lit * (1.0 + puff);
 						float open_sky = mist_sample(MistValues($B.mist_sky), g);
-						float3 color = sun_light * (wrap * lerp(0.08, 1.35, saturate(direct)) + phase * direct + speck * lit * 0.12) + ambient * lerp(0.4, 1.05, open_sky);
+						if (t - sunlit_at > 0.8) {
+							sunlit = get_water_sun_visibility(origin + ray * t, sun);
+							sunlit_at = t;
+						}
+
+						float3 color = sun_light * sunlit * (wrap * lerp(0.08, 1.35, saturate(direct)) + phase * direct + speck * lit * 0.12) + ambient * lerp(0.4, 1.05, open_sky);
 						float keeps = exp(-value * MIST_EXTINCTION * step);
 						added += left * (1.0 - keeps) * color * 0.92;
 						left *= keeps;

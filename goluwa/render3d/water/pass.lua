@@ -2671,7 +2671,7 @@ if (w.volume >= 0) {
 					if (water_data.mist_box.z > 0.0) {
 						float3 sun = normalize(water_data.sun_direction);
 						float3 over = camera_origin + ray_dir * min(mist_limit, 30.0);
-						float3 sun_light = get_sun_illuminance() * get_water_sun_visibility(over, sun);
+						float3 sun_light = get_sun_illuminance();
 						float3 ambient = get_ambient_irradiance(over, RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
 						mist_radiance = trace_surf_mist(camera_origin, ray_dir, mist_limit, jitter, sun_light, ambient, sun, mist_left, mist_distance);
 					}

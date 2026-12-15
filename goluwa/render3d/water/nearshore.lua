@@ -24,6 +24,9 @@ nearshore.GRID_SIZE = GRID_SIZE
 local PARTICLE_SIDE = 1536
 local SPLAT_SIZE = 3072
 nearshore.SPLAT_SIZE = SPLAT_SIZE
+-- cells where water is slamming into something that can be listed at once
+local MAX_HITS = 65536
+nearshore.MAX_HITS = MAX_HITS
 -- how long each layer of the water's travel runs before it starts over, seconds
 nearshore.DRIFT_PERIOD = 4
 
@@ -195,6 +198,8 @@ local function new_pipeline(self, name, body)
 			{"axis", "vec2"},
 			{"old_origin", "vec2"},
 			{"old_axis", "vec2"},
+			{"hits", "uint64_t"},
+			{"hit_list", "uint64_t"},
 		},
 		Write = function(_, block)
 			local p = self.params
@@ -207,6 +212,8 @@ local function new_pipeline(self, name, body)
 			block.particles, block.splat = self.particles:GetDeviceAddress(), self.splat:GetDeviceAddress()
 			block.frame = self.frame
 			block.old_bed = p.old_bed or 0
+			block.hits = self.hits:GetDeviceAddress()
+			block.hit_list = block.hits + self.size * self.size * 16
 			block.origin[0], block.origin[1] = self.min_x, self.min_z
 			block.axis[0], block.axis[1] = self.axis_x, self.axis_z
 			block.old_origin[0], block.old_origin[1] = self.old_min_x or self.min_x, self.old_min_z or self.min_z
@@ -470,6 +477,41 @@ local function create_pipelines(self)
 			return get_velocity(Cells(compute.source).c[cell_index(p)]);
 		}
 
+		struct Hits_t { uint d[]; }; typealias Hits = Ptr<Hits_t>;
+
+		// how hard the water here runs into something that stands in its way, a rock or a quay rising out of it within half a
+		// metre, and which way. Sand slopes too gently to count, and water pours over what is under it
+		float impact(int2 p, out float2 into) {
+			float h = Cells(compute.source).c[cell_index(p)].x;
+			float best = 0.0;
+			into = float2(0.0);
+
+			if (h < 0.03) return 0.0;
+
+			float bed = bed_at(p);
+
+			for (int k = 0; k < 4; k++) {
+				int2 d = int2(int(k == 0) - int(k == 1), int(k == 2) - int(k == 3));
+				float wall = bed_at(p + d * 2);
+				float blocks = smoothstep(0.12, 0.4, wall - bed) * smoothstep(0.0, 0.12, wall - bed - h);
+
+				if (blocks <= 0.0) continue;
+
+				// how fast it is coming, a little way off: at the wall itself it has already stopped
+				float4 coming = Cells(compute.source).c[cell_index(p - d * 2)];
+				float4 behind = Cells(compute.source).c[cell_index(p - d * 4)];
+				float approach = max(dot(get_velocity(coming), float2(d)), dot(get_velocity(behind), float2(d)));
+				float strength = blocks * smoothstep(0.3, 1.5, approach) * smoothstep(0.03, 0.2, coming.x);
+
+				if (strength > best) {
+					best = strength;
+					into = float2(d) * approach;
+				}
+			}
+
+			return best;
+		}
+
 		void main() {
 			int2 p = int2(thread_id.xy);
 			uint i = cell_index(p);
@@ -510,6 +552,29 @@ local function create_pipelines(self)
 			} else {
 				foam *= exp(-compute.dt / 9.0);
 				turbulence = 0.0;
+			}
+
+			// a splash lasts a moment after the blow
+			float4 last = Cells(compute.hits).c[i];
+			float2 into;
+			float struck = impact(p, into);
+			float fading = last.x * exp(-compute.dt / 0.3);
+			float4 hit = float4(fading, compute.sea_level + bed_at(p) + h, last.zw);
+
+			if (struck >= fading) hit = float4(struck, hit.y, into);
+
+			Cells(compute.hits).c[i] = hit;
+
+			if (hit.x > 0.08) {
+				uint at;
+				InterlockedAdd(Hits(compute.hit_list).d[0], 1u, at);
+
+				if (at < ]] .. MAX_HITS .. [[u) Hits(compute.hit_list).d[4u + at] = i;
+
+				// and it leaves the water white about it
+				foam = min(foam + struck * compute.dt * 0.5, 1.0);
+				turbulence = min(turbulence + struck * compute.dt * 0.25, 1.0);
+				source = max(source, struck * 0.25);
 			}
 
 			// water creeps sideways into the sand beside it, so an edge softens the longer it has been there, and the sand
@@ -833,6 +898,8 @@ function nearshore.New(config)
 	self.bed_index = 1
 	self.bed = self.beds[1]
 	self.particles = device_buffer(PARTICLE_SIDE * PARTICLE_SIDE * 16, "nearshore foam particles")
+	-- what strikes at every cell, then the list: how many, three words of nothing, the cells
+	self.hits = device_buffer(count * 16 + (4 + MAX_HITS) * 4, "nearshore hits")
 	self.splat = device_buffer(SPLAT_SIZE * SPLAT_SIZE * 4, "nearshore foam density")
 	self.forcing = {}
 
@@ -951,6 +1018,12 @@ function META:GetDriftWeight()
 	return 1 - math.abs(2 * ((self.time / nearshore.DRIFT_PERIOD) % 1) - 1)
 end
 
+-- per cell: how hard the water is striking something, the water's height, and which way it was going (in the patch) with
+-- its speed. After those, the list of cells where it is: their number, three words of nothing, then the cells
+function META:GetHitBuffer()
+	return self.hits
+end
+
 function META:GetBedBuffer()
 	return self.bed
 end
@@ -971,6 +1044,7 @@ function META:Update(cmd, dt)
 		self.still:Dispatch(cmd, groups, groups, 1)
 		cmd:FillBuffer(self.particles, 0, self.particles:GetSize(), 0)
 		cmd:FillBuffer(self.splat, 0, self.splat:GetSize(), 0)
+		cmd:FillBuffer(self.hits, 0, self.hits:GetSize(), 0)
 
 		for _, buffer in ipairs(self.drift) do
 			cmd:FillBuffer(buffer, 0, buffer:GetSize(), 0)
@@ -1046,6 +1120,9 @@ function META:Update(cmd, dt)
 	p.extra_source = self.extra[self.extra_current]:GetDeviceAddress()
 	self.extra_current = 3 - self.extra_current
 	p.extra_target = self.extra[self.extra_current]:GetDeviceAddress()
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "transfer", memoryBarrier = true}
+	cmd:FillBuffer(self.hits, self.size * self.size * 16, 16, 0)
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
 	self.foam:Dispatch(cmd, groups, groups, 1)
 	local foam_target = p.extra_target
 	local period = nearshore.DRIFT_PERIOD

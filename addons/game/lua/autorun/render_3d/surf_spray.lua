@@ -1,5 +1,6 @@
--- Drops torn off the thrown edge of the simulated breakers (render3d/water/breaker_lip.lua). They are born on the gpu
--- from the same shape the water pass draws, with the speed the water at that place of the sheet has
+-- Drops torn off the thrown edge of the simulated breakers (render3d/water/breaker_lip.lua), and drops flung up where
+-- the simulated water strikes a rock (render3d/water/nearshore.lua). They are born on the gpu from the same shape the
+-- water pass draws and the same water, with the speed it has there
 local event = import("goluwa/event.lua")
 local vfx = import("goluwa/render3d/vfx/vfx.lua")
 local shaders = import("goluwa/render3d/vfx/particle_shaders.lua")
@@ -7,12 +8,32 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
 local nearshore_world = import("goluwa/render3d/water/nearshore_world.lua")
+local nearshore = import("goluwa/render3d/water/nearshore.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local Color = import("goluwa/structs/color.lua")
 -- drops tried for in a second, those that find no thrown edge are never born
 local RATE = 18000
 local MAX_PARTICLES = 32768
 -- how far to either side along the shore the camera's drops are born
 local RANGE = 60
+local DROP_GLSL = [[
+void update(emitters_t e, uint index, float dt, float t, inout Particle p) {
+	// taken along by the gusting wind, the fine ones readily and the big ones hardly
+	float3 air = wind_at(p.position, float3(spray_wind.x, 0.0, spray_wind.y), spray_info.w);
+	p.velocity.xz = lerp(p.velocity.xz, air.xz, 1.0 - exp(-dt * 0.008 / p.sprite.w));
+	if (p.velocity.y < 0.0 && p.position.y < p.sprite.z) p.life = 0.0;
+
+	// never much thinner than a pixel, or it flickers
+	p.width = max(p.sprite.w, distance(p.position, spray_eye) * 0.0012);
+}
+
+float visibility(emitters_t e, uint index, float t, Particle p) {
+	// what was widened to be seen covers that much less
+	// the big ones are loose water, seen through
+	return sqrt(p.sprite.w / max(p.width, p.sprite.w)) * lerp(1.0, 0.55, smoothstep(0.012, 0.03, p.sprite.w)) * (1.0 - smoothstep(0.6, 1.0, t));
+}
+]]
 shaders.Register(
 	"surf_lip_drops",
 	{
@@ -21,13 +42,14 @@ shaders.Register(
 			{Name = "Sprite", Type = "texture", Default = "surf_drop"},
 			-- the buffer's address in four 16 bit pieces, low first
 			{Name = "lip_address", Type = "color", Default = {0, 0, 0, 0}},
-			-- the patch's corner and its axis along the shore
-			{Name = "lip_patch", Type = "color", Default = {0, 0, 1, 0}},
-			-- the patch's width, strips, sea level, the water's time
-			{Name = "lip_info", Type = "color", Default = {1, 2, 0, 0}},
-			{Name = "lip_eye", Type = "vec3", Default = {0, 0, 0}},
+			-- the patch's corner and the angle of its axis along the shore
+			{Name = "lip_patch", Type = "vec3", Default = {0, 0, 0}},
+			-- the patch's width, sea level, strips, the water's time
+			{Name = "spray_info", Type = "color", Default = {1, 0, 2, 0}},
+			{Name = "spray_wind", Type = "vec2", Default = {0, 0}},
+			{Name = "spray_eye", Type = "vec3", Default = {0, 0, 0}},
 		},
-		Source = breaker_lip.GetShapeGLSL() .. [[
+		Source = wind_field.GetGLSL() .. breaker_lip.GetShapeGLSL() .. [[
 struct SurfLips_t { float4 c[]; }; typealias SurfLips = Ptr<SurfLips_t>;
 
 void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
@@ -38,13 +60,13 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 	float life = lerp(0.3, 0.9, c.x);
 	p.life = 0.0;
 
-	float extent = lip_info.x;
-	int strips = int(lip_info.y);
-	float time = lip_info.w;
-	float2 axis = lip_patch.zw;
+	float extent = spray_info.x;
+	int strips = int(spray_info.z);
+	float time = spray_info.w;
+	float2 axis = float2(cos(lip_patch.z), sin(lip_patch.z));
 	float2 toward = float2(-axis.y, axis.x);
 	uint64_t address = uint64_t(lip_address.x) | (uint64_t(lip_address.y) << 16) | (uint64_t(lip_address.z) << 32) | (uint64_t(lip_address.w) << 48);
-	float eye_u = dot(lip_eye.xz - lip_patch.xy, axis);
+	float eye_u = dot(spray_eye.xz - lip_patch.xy, axis);
 	float u = 0.0;
 	int k = 0;
 	float4 front = float4(0.0);
@@ -97,29 +119,97 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 
 	p.velocity = float3(axis.x * along + toward.x * ahead, up, axis.y * along + toward.y * ahead);
 	float2 place = lip_patch.xy + axis * u + toward * v;
-	p.position = float3(place.x, lip_info.z + height, place.y) + (pcg3d_unorm(uint3(index, generation, 733u)) - 0.5) * 0.1 + p.velocity * age;
+	p.position = float3(place.x, spray_info.y + height, place.y) + (pcg3d_unorm(uint3(index, generation, 733u)) - 0.5) * 0.1 + p.velocity * age;
 	// many fine drops and a few big ones
 	float big = pcg3d_unorm(uint3(index, generation, 2221u)).x;
 	p.width = 0.004 + 0.008 * big + 0.022 * big * big * big * big * big * big * big * big;
 	p.sprite.w = p.width;
 	// the water it falls back into
-	p.sprite.z = lip_info.z + front.y - front.z;
+	p.sprite.z = spray_info.y + front.y - front.z;
 	p.life = life;
 }
 
-void update(emitters_t e, uint index, float dt, float t, inout Particle p) {
-	if (p.velocity.y < 0.0 && p.position.y < p.sprite.z) p.life = 0.0;
+]] .. DROP_GLSL,
+	}
+)
+shaders.Register(
+	"surf_rock_drops",
+	{
+		Sprite = "Sprite",
+		Params = {
+			{Name = "Sprite", Type = "texture", Default = "surf_drop"},
+			-- the buffer's address in four 16 bit pieces, low first
+			{Name = "hit_address", Type = "color", Default = {0, 0, 0, 0}},
+			-- the patch's corner and the angle of its axis along the shore
+			{Name = "hit_patch", Type = "vec3", Default = {0, 0, 0}},
+			-- the size of a cell, the number along a side, what lifts its heights into the world, the water's time
+			{Name = "spray_info", Type = "color", Default = {1, 1, 0, 0}},
+			{Name = "spray_wind", Type = "vec2", Default = {0, 0}},
+			{Name = "spray_eye", Type = "vec3", Default = {0, 0, 0}},
+		},
+		Source = wind_field.GetGLSL() .. [[
+struct SurfHits_t { float4 c[]; }; typealias SurfHits = Ptr<SurfHits_t>;
+struct SurfHitList_t { uint d[]; }; typealias SurfHitList = Ptr<SurfHitList_t>;
 
-	// never much thinner than a pixel, or it flickers
-	p.width = max(p.sprite.w, distance(p.position, lip_eye) * 0.0012);
+uint64_t surf_address(float4 pieces) {
+	return uint64_t(pieces.x) | (uint64_t(pieces.y) << 16) | (uint64_t(pieces.z) << 32) | (uint64_t(pieces.w) << 48);
 }
 
-float visibility(emitters_t e, uint index, float t, Particle p) {
-	// what was widened to be seen covers that much less
-	// the big ones are loose water, seen through
-	return sqrt(p.sprite.w / max(p.width, p.sprite.w)) * lerp(1.0, 0.55, smoothstep(0.012, 0.03, p.sprite.w)) * (1.0 - smoothstep(0.6, 1.0, t));
+void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
+	float3 a = pcg3d_unorm(uint3(index, generation, 6007u));
+	float3 b = pcg3d_unorm(uint3(index, generation, 27103u));
+	float3 c = pcg3d_unorm(uint3(index, generation, 88001u));
+	float age = p.age;
+	p.life = 0.0;
+	int size = int(spray_info.y);
+	uint64_t address = surf_address(hit_address);
+	SurfHitList list = SurfHitList(address + uint64_t(size) * uint64_t(size) * 16u);
+	uint count = min(list.d[0], ]] .. nearshore.MAX_HITS .. [[u);
+
+	if (count == 0u) return;
+
+	// a single struck rock must not get all the drops there are for a whole shore of them
+	if (a.x > min(float(count) / 80.0, 1.0)) return;
+
+	float cell = spray_info.x;
+	float2 axis = float2(cos(hit_patch.z), sin(hit_patch.z));
+	float2 toward = float2(-axis.y, axis.x);
+	float4 hit = float4(0.0);
+	float2 place = float2(0.0);
+	bool found = false;
+
+	// a few of the struck cells are tried for one that is near
+	for (uint attempt = 0u; attempt < 4u && !found; attempt++) {
+		float3 r = pcg3d_unorm(uint3(index, generation, 30011u + attempt));
+		uint at = list.d[4u + min(uint(r.x * float(count)), count - 1u)];
+		hit = SurfHits(address).c[at];
+		float2 local = (float2(float(at % uint(size)), float(at / uint(size))) + r.yz) * cell;
+		place = hit_patch.xy + axis * local.x + toward * local.y;
+		found = distance(place, spray_eye.xz) < ]] .. RANGE .. [[.0 && b.x < hit.x;
+	}
+
+	if (!found) return;
+
+	float speed = clamp(length(hit.zw), 0.5, 4.0);
+	float2 into = hit.zw / max(length(hit.zw), 1e-3);
+	float2 onward = axis * into.x + toward * into.y;
+	float2 side = float2(-onward.y, onward.x);
+	// straight up for the most part: some over the rock, some thrown back off it
+	float up = speed * lerp(0.8, 2.6, c.y * c.y) + 1.0;
+	float ahead = speed * (c.z - 0.55) * 0.9;
+	float along = (b.y - 0.5) * (0.6 + speed * 0.5);
+	float2 flat = onward * ahead + side * along;
+	p.velocity = float3(flat.x, up, flat.y);
+	p.position = float3(place.x, hit.y + spray_info.z + b.z * 0.3, place.y) + p.velocity * age;
+	// a slab of water broken up on stone comes apart coarser than a lip in the air does
+	float big = pcg3d_unorm(uint3(index, generation, 4409u)).x;
+	p.width = 0.007 + 0.014 * big + 0.04 * big * big * big * big * big * big;
+	p.sprite.w = p.width;
+	// the water it falls back into
+	p.sprite.z = hit.y + spray_info.z - 0.05;
+	p.life = lerp(0.5, 1.2, c.x);
 }
-]],
+]] .. DROP_GLSL,
 	}
 )
 
@@ -127,13 +217,13 @@ if RENDER_3D and import("goluwa/render/render.lua").IsInitialized() then
 	import("goluwa/render3d/vfx/particles.lua").Recompile()
 end
 
-local emitter
+local emitters = {}
 
-local function create()
+local function create(name)
 	return vfx.CreateEmitter(
-		"surf_lip_drops",
+		name,
 		{
-			Shader = "surf_lip_drops",
+			Shader = name,
 			ShaderParams = {},
 			Rate = RATE,
 			MaxParticles = MAX_PARTICLES,
@@ -152,10 +242,11 @@ local function create()
 	)
 end
 
-event.AddListener("Update", "surf_spray", function()
-	local buffer, strips, min_x, min_z, axis_x, axis_z, extent = nearshore_world.GetLips()
+-- run one kind of drop with these params, or stop it where there are none
+local function drive(name, params)
+	local emitter = emitters[name]
 
-	if not buffer then
+	if not params then
 		if emitter and emitter:IsValid() then
 			emitter.particle_emitter_gpu:SetPlaying(false)
 		end
@@ -163,8 +254,17 @@ event.AddListener("Update", "surf_spray", function()
 		return
 	end
 
-	if not (emitter and emitter:IsValid()) then emitter = create() end
+	if not (emitter and emitter:IsValid()) then
+		emitter = create(name)
+		emitters[name] = emitter
+	end
 
+	local component = emitter.particle_emitter_gpu
+	component:SetPlaying(true)
+	component.ShaderParams = params
+end
+
+local function address_pieces(buffer)
 	local address = buffer:GetDeviceAddress()
 	local pieces = {}
 
@@ -173,13 +273,35 @@ event.AddListener("Update", "surf_spray", function()
 		address = address / 65536ULL
 	end
 
+	return pieces
+end
+
+event.AddListener("Update", "surf_spray", function()
 	local eye = render3d.GetCamera():GetPosition()
-	local component = emitter.particle_emitter_gpu
-	component:SetPlaying(true)
-	component.ShaderParams = {
-		lip_address = pieces,
-		lip_patch = {min_x, min_z, axis_x, axis_z},
-		lip_info = {extent, strips, render3d.GetOceanLevel(), water.GetSurfaceTime()},
-		lip_eye = {eye.x, eye.y, eye.z},
-	}
+	local lips, strips, min_x, min_z, axis_x, axis_z, extent = nearshore_world.GetLips()
+	local wind = atmosphere.GetWind()
+	local time = water.GetSurfaceTime()
+	drive(
+		"surf_lip_drops",
+		lips and
+			{
+				lip_address = address_pieces(lips),
+				lip_patch = {min_x, min_z, math.atan2(axis_z, axis_x)},
+				spray_info = {extent, render3d.GetOceanLevel(), strips, time},
+				spray_wind = {wind.x, wind.z},
+				spray_eye = {eye.x, eye.y, eye.z},
+			}
+	)
+	local hits, hit_x, hit_z, along_x, along_z, cell, size, lift = nearshore_world.GetHits()
+	drive(
+		"surf_rock_drops",
+		hits and
+			{
+				hit_address = address_pieces(hits),
+				hit_patch = {hit_x, hit_z, math.atan2(along_z, along_x)},
+				spray_info = {cell, size, lift, time},
+				spray_wind = {wind.x, wind.z},
+				spray_eye = {eye.x, eye.y, eye.z},
+			}
+	)
 end)

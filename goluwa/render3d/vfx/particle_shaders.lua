@@ -4,7 +4,7 @@ shaders.PARAM_FLOATS = 16
 shaders.version = 0
 local definitions = {}
 local order = {}
-local SIZES = {float = 1, int = 1, bool = 1, vec3 = 3, color = 4, texture = 0}
+local SIZES = {float = 1, int = 1, bool = 1, vec2 = 2, vec3 = 3, color = 4, texture = 0}
 local HOOKS = {
 	{
 		name = "spawn",
@@ -164,7 +164,7 @@ function shaders.GetSpriteParam(name)
 end
 
 do
-	local FIELDS = {color = {"r", "g", "b", "a"}, vec3 = {"x", "y", "z"}}
+	local FIELDS = {color = {"r", "g", "b", "a"}, vec2 = {"x", "y"}, vec3 = {"x", "y", "z"}}
 
 	function shaders.WriteParams(name, values, target)
 		local entry = definitions[name]
@@ -228,6 +228,8 @@ local function get_macros(entry)
 			value = ("int(%s)"):format(parts[1])
 		elseif param.Type == "bool" then
 			value = ("(%s > 0.5)"):format(parts[1])
+		elseif param.Type == "vec2" then
+			value = ("float2(%s)"):format(table.concat(parts, ", "))
 		elseif param.Type == "vec3" then
 			value = ("float3(%s)"):format(table.concat(parts, ", "))
 		else

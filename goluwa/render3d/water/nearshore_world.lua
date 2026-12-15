@@ -34,6 +34,12 @@ local G = 9.81
 local WARMUP = 45
 local WARMUP_STEP = 1 / 15
 local WARMUP_STEPS_PER_FRAME = 8
+-- fewer while another patch is shown, which has to be stepped as well
+local WARMUP_STEPS_BESIDE = 4
+-- how long the patch's edge takes to draw back from what it is about to leave, and to reach out over what is new
+local BLEND_OUT, BLEND_IN = 1.5, 2.5
+-- nowhere: a frame that covers nothing
+local NOWHERE = {min_x = 1e9, min_z = 1e9, axis_x = 1, axis_z = 0}
 -- as fine as the foam pieces are counted
 local FOAM_SIZE = nearshore.SPLAT_SIZE
 local GRID_SIZE = nearshore.GRID_SIZE
@@ -59,6 +65,11 @@ local stopped = false
 local loading, refresh = false, false
 -- the patch being moved to: asked for, then waiting with its seabed
 local asked, arrived
+-- a patch being settled out of sight, to take over once it has
+local incoming, incoming_warmed
+-- the patch moves without a jump: its edge is first drawn back to what the old and new places share, then reaches out
+-- from there, or where another simulation takes over, all the way back and out again. other is the frame blended towards or from, mix how much of that sharing is applied
+local blend, other, mix = nil, nil, 0
 local looked_x, looked_z = math.huge, math.huge
 local published = ffi.new("float[?]", GRID_SIZE * GRID_SIZE * 8)
 
@@ -70,6 +81,8 @@ end
 local function reset()
 	sim = nil
 	asked, arrived = nil, nil
+	incoming, incoming_warmed = nil, nil
+	blend, other, mix = nil, nil, 0
 	looked_x, looked_z = math.huge, math.huge
 	warmed, queued, drawn = 0, 0, false
 	fluid.grid = nil
@@ -106,7 +119,14 @@ end
 
 -- a patch on its way, or one still settling. With no coast in reach there is neither
 readiness.AddSource("surf", function()
-	return asked ~= nil or arrived ~= nil or (sim ~= nil and not nearshore_world.IsReady())
+	return asked ~= nil or
+		arrived ~= nil or
+		incoming ~= nil or
+		blend ~= nil or
+		(
+			sim ~= nil and
+			not nearshore_world.IsReady()
+		)
 end)
 
 -- the patch's corner and the way along the shore
@@ -127,6 +147,21 @@ end
 
 -- the breakers' lips, for what is thrown off them: the buffer and its strips across the patch, the patch's corner,
 -- its axis along the shore and its width
+-- the cells where water is striking something, for effects: nil while there is nothing to show
+function nearshore_world.GetHits()
+	if not (sim and drawn) then return end
+
+	return sim:GetHitBuffer(),
+	sim.min_x,
+	sim.min_z,
+	sim.axis_x,
+	sim.axis_z,
+	sim.cell,
+	sim.size,
+	-- what to add to the simulation's heights for the world's
+	render3d.GetOceanLevel() - sim.sea_level
+end
+
 function nearshore_world.GetLips()
 	if not (sim and drawn) then return end
 
@@ -322,8 +357,18 @@ local function choose_frame(source, position, again)
 	return {min_x = x, min_z = z, axis_x = ax, axis_z = az}
 end
 
+local function frame_of(patch)
+	return {
+		min_x = patch.min_x,
+		min_z = patch.min_z,
+		axis_x = patch.axis_x,
+		axis_z = patch.axis_z,
+	}
+end
+
+-- a simulation for the patch that has arrived, and what it is exported into
 local function create()
-	sim = nearshore.New{
+	local new = nearshore.New{
 		size = config.size,
 		cell = config.cell,
 		min_x = arrived.min_x,
@@ -335,7 +380,6 @@ local function create()
 		get_wave = config.get_wave or ocean_waves,
 	}
 	arrived = nil
-	warmed, queued, drawn = 0, 0, false
 
 	if not surface_texture or surface_texture:GetWidth() ~= config.size then
 		surface_texture = Texture.New{
@@ -472,6 +516,7 @@ local function create()
 				}
 			]],
 		}
+	return new
 end
 
 -- how much the patch is shown at all: not from high up, where it would only be a square in the sea
@@ -514,7 +559,9 @@ local function follow()
 	if was_loading then refresh = true end
 
 	-- and it stays where it is while out of sight
-	if asked or arrived or (sim and get_presence() <= 0) then return end
+	if asked or arrived or incoming or blend or (sim and get_presence() <= 0) then
+		return
+	end
 
 	-- rays into the scene see all that stands in the water. A scene can bring its own seabed instead
 	local probes = not config.request_bed and scene_bed.IsSupported()
@@ -728,6 +775,87 @@ local function export(cmd)
 	drawn = true
 end
 
+-- settle a new patch out of sight, and move the shown one over to where it should be. Says whether it moved
+local function advance_patch(cmd)
+	local extent = config.size * config.cell
+
+	if arrived and not blend and not incoming then
+		-- too far off or turned too much to have anything in common: settle another one beside it
+		if
+			not sim or
+			math.abs(arrived.min_x - sim.min_x) >= extent or
+			math.abs(arrived.min_z - sim.min_z) >= extent or
+			arrived.axis_x * sim.axis_x + arrived.axis_z * sim.axis_z < 0.7
+		then
+			incoming, incoming_warmed = create(), 0
+		else
+			blend, other = "out", frame_of(arrived)
+		end
+	end
+
+	if incoming and incoming_warmed < WARMUP then
+		for _ = 1, sim and WARMUP_STEPS_BESIDE or WARMUP_STEPS_PER_FRAME do
+			incoming.time = water.GetWaveTime() - WARMUP + incoming_warmed
+			incoming:Update(cmd, WARMUP_STEP)
+			incoming_warmed = incoming_warmed + WARMUP_STEP
+		end
+
+		if incoming_warmed >= WARMUP and sim then
+			-- its water has nothing to do with what is shown, so that one is let go of entirely first
+			blend, other = "out", NOWHERE
+		end
+
+		return false
+	end
+
+	-- the first patch has nothing to take over from
+	if incoming and not sim then
+		sim, incoming = incoming, nil
+		warmed = WARMUP
+		blend, other, mix = "in", NOWHERE, 1
+		return true
+	end
+
+	if blend == "out" then
+		-- with nothing of it in view there is nothing to be careful about
+		local position = render3d.GetCamera():GetPosition()
+		local half = extent / 2
+		local x = sim.min_x + (sim.axis_x - sim.axis_z) * half - position.x
+		local z = sim.min_z + (sim.axis_z + sim.axis_x) * half - position.z
+		local unseen = x * x + z * z > extent * extent
+		mix = unseen and 1 or math.min(mix + system.GetFrameTime() / BLEND_OUT, 1)
+
+		if mix < 1 then return false end
+
+		blend = "in"
+
+		if incoming then
+			sim, incoming = incoming, nil
+		else
+			other = frame_of(sim)
+			sim:Reframe(
+				cmd,
+				arrived.min_x,
+				arrived.min_z,
+				arrived.axis_x,
+				arrived.axis_z,
+				arrived.get_bed
+			)
+			arrived = nil
+		end
+
+		return true
+	end
+
+	if blend == "in" then
+		mix = math.max(mix - system.GetFrameTime() / BLEND_IN, 0)
+
+		if mix == 0 then blend, other = nil, nil end
+	end
+
+	return false
+end
+
 event.AddListener("PreRenderPass", "nearshore_world", function()
 	-- any sea gets it, with no scene having to ask
 	if not config then
@@ -749,32 +877,7 @@ event.AddListener("PreRenderPass", "nearshore_world", function()
 	follow()
 	local cmd = render.GetCommandBuffer()
 	gpu_timing.BeginScope(cmd, "nearshore")
-	local moved = false
-
-	if arrived then
-		-- too far off or turned too much to have anything in common: start again from still water
-		local extent = config.size * config.cell
-
-		if
-			not sim or
-			math.abs(arrived.min_x - sim.min_x) >= extent or
-			math.abs(arrived.min_z - sim.min_z) >= extent or
-			arrived.axis_x * sim.axis_x + arrived.axis_z * sim.axis_z < 0.7
-		then
-			create()
-		else
-			sim:Reframe(
-				cmd,
-				arrived.min_x,
-				arrived.min_z,
-				arrived.axis_x,
-				arrived.axis_z,
-				arrived.get_bed
-			)
-			arrived = nil
-			moved = true
-		end
-	end
+	local moved = advance_patch(cmd)
 
 	if not sim then
 		gpu_timing.EndScope(cmd, "nearshore")
@@ -784,13 +887,7 @@ event.AddListener("PreRenderPass", "nearshore_world", function()
 	-- the waves at the edges are kept in step with the sea that is drawn around the patch
 	local frozen = water.frozen_time ~= nil
 
-	if warmed < WARMUP then
-		for _ = 1, WARMUP_STEPS_PER_FRAME do
-			sim.time = water.GetWaveTime() - WARMUP + warmed
-			sim:Update(cmd, WARMUP_STEP)
-			warmed = warmed + WARMUP_STEP
-		end
-	elseif queued > 0 then
+	if queued > 0 then
 		sim:Update(cmd, queued)
 		queued = 0
 	else
@@ -813,7 +910,7 @@ event.AddListener("PreRenderPass", "nearshore_world", function()
 
 	export(cmd)
 
-	if warmed >= WARMUP then
+	do
 		breaker_lip.Update(cmd, sim)
 		local camera = render3d.GetCamera()
 		local position = camera:GetPosition()
@@ -842,6 +939,9 @@ function nearshore_world.GetFields()
 		{"near_drift_tex", "int"},
 		{"near_rect", "vec4"},
 		{"near_axis", "vec4"},
+		-- the frame the patch is moving from or to (corner, axis), and how far its edge is drawn back to what they share
+		{"near_other", "vec4"},
+		{"near_mix", "float"},
 	}
 end
 
@@ -860,6 +960,10 @@ function nearshore_world.WriteBlock(self, block)
 	block.near_rect[2], block.near_rect[3] = config.size * config.cell, sim:GetDriftWeight()
 	block.near_axis[0], block.near_axis[1] = sim.axis_x, sim.axis_z
 	block.near_axis[2], block.near_axis[3] = render3d.GetOceanLevel(), presence
+	local from = other or sim
+	block.near_other[0], block.near_other[1] = from.min_x, from.min_z
+	block.near_other[2], block.near_other[3] = from.axis_x, from.axis_z
+	block.near_mix = other and mix * mix * (3 - 2 * mix) or 0
 end
 
 -- where the patch is and how much it speaks for a spot, the start of both shaders below
@@ -875,12 +979,9 @@ local PATCH_GLSL = [[
 		return nearshore_local(world_xz) / $B.near_rect.z;
 	}
 
-	// how much the simulation speaks for the water here: it takes over from the open sea across the seaward edge and
+	// how much a patch in a place speaks for the water here: it takes over from the open sea across the seaward edge and
 	// gives back to the older surf model across the sides
-	float nearshore_weight(float2 world_xz) {
-		if ($B.near_surface_tex < 0) return 0.0;
-
-		float2 m = nearshore_local(world_xz);
+	float nearshore_window(float2 m, float2 world_xz) {
 		float size = $B.near_rect.z;
 
 		if (any((m <= float2(0.0))) || any((m >= float2(size)))) return 0.0;
@@ -889,7 +990,22 @@ local PATCH_GLSL = [[
 		float2 inside = max(float2(min(m.x, size - m.x) / 48.0, (m.y - 1.0) / 40.0), float2(0.0));
 		inside *= 1.0 + 0.3 * sin(world_xz.x * 0.13 + 2.0 * sin(world_xz.y * 0.071)) * sin(world_xz.y * 0.11 + 2.0 * sin(world_xz.x * 0.053));
 		float short_of = length(max(1.0 - inside, float2(0.0)));
-		return (1.0 - smoothstep(0.0, 1.0, short_of)) * smoothstep(0.0, 4.0, size - m.y) * $B.near_axis.w;
+		return (1.0 - smoothstep(0.0, 1.0, short_of)) * smoothstep(0.0, 4.0, size - m.y);
+	}
+
+	float nearshore_weight(float2 world_xz) {
+		if ($B.near_surface_tex < 0) return 0.0;
+
+		float weight = nearshore_window(nearshore_local(world_xz), world_xz);
+
+		if ($B.near_mix > 0.0 && weight > 0.0) {
+			float2 rel = world_xz - $B.near_other.xy;
+			float2 axis = $B.near_other.zw;
+			float there = nearshore_window(float2(dot(rel, axis), dot(rel, float2(-axis.y, axis.x))), world_xz);
+			weight = lerp(weight, min(weight, there), $B.near_mix);
+		}
+
+		return weight * $B.near_axis.w;
 	}
 
 	// height above sea level, slope along world x and z, depth
