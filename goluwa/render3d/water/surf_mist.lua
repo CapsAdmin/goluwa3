@@ -1,0 +1,477 @@
+-- the white water that hangs in the air over breaking surf. A box of voxels follows the camera over the nearshore
+-- patch: the lips feed it where they break up and where they land, the wind carries it off and it thins out. The water
+-- pass marches it like smoke, with noise for the detail the voxels are too coarse to hold
+local render = import("goluwa/render/render.lua")
+local system = import("goluwa/system.lua")
+local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local gpu_timing = import("goluwa/render/gpu_timing.lua")
+local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
+local water = import("goluwa/render3d/water/water.lua")
+local surf_mist = {}
+local VOXEL = 0.3
+-- along the shore, towards it, up
+local NU, NS, NY = 160, 192, 20
+-- the lowest voxels, under sea level
+local FLOOR = -0.6
+local BYTES = NU * NS * NY * 4
+local advect, lighting
+local density, light
+local current, last_time, ready = 1, nil, false
+-- the voxel of the patch the box started at, and where the patch was
+local last_box
+local input = {}
+local enabled = true
+local TYPES = [[
+	#define MIST_NU ]] .. NU .. [[
+
+	#define MIST_NS ]] .. NS .. [[
+
+	#define MIST_NY ]] .. NY .. [[
+
+	static const float MIST_VOXEL = ]] .. VOXEL .. [[;
+	static const float MIST_FLOOR = ]] .. FLOOR .. [[;
+	// how much light a metre of the thickest mist takes
+	static const float MIST_EXTINCTION = 2.6;
+
+	struct MistValues_t { float f[]; }; typealias MistValues = Ptr<MistValues_t>;
+
+	// between the voxel centres around g, nothing outside the box
+	float mist_sample(MistValues values, float3 g) {
+		float3 q = g - 0.5;
+		int3 base = int3(floor(q));
+		float3 f = q - float3(base);
+		float sum = 0.0;
+
+		for (int corner = 0; corner < 8; corner++) {
+			int3 o = int3(corner & 1, (corner >> 1) & 1, corner >> 2);
+			int3 p = base + o;
+
+			if (any(p < int3(0)) || p.x >= MIST_NU || p.y >= MIST_NS || p.z >= MIST_NY) continue;
+
+			float3 w = lerp(1.0 - f, f, float3(o));
+			sum += values.f[(p.z * MIST_NS + p.y) * MIST_NU + p.x] * w.x * w.y * w.z;
+		}
+
+		return sum;
+	}
+]]
+
+local function create()
+	local function buffer(label)
+		return render.CreateBuffer{
+			byte_size = BYTES,
+			buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+			memory_property = {"device_local"},
+			label = label,
+		}
+	end
+
+	density = {buffer("surf mist a"), buffer("surf mist b")}
+	light = buffer("surf mist light")
+	advect = EasyPipelineCompute.New{
+		Name = "surf_mist_advect",
+		LocalSize = {x = 8, y = 8, z = 1},
+		Block = {
+			{"source", "uint64_t"},
+			{"target", "uint64_t"},
+			{"lip_fronts", "uint64_t"},
+			{"state", "uint64_t"},
+			{"bed", "uint64_t"},
+			{"size", "int"},
+			{"cell", "float"},
+			{"sea_level", "float"},
+			{"dt", "float"},
+			{"time", "float"},
+			-- the box's first voxel in the patch
+			{"box_u", "int"},
+			{"box_s", "int"},
+			-- where a voxel was in the box of last time, in voxels
+			{"shift_u", "float"},
+			{"shift_s", "float"},
+			{"keep", "int"},
+			-- the wind along the shore and towards it
+			{"wind_u", "float"},
+			{"wind_s", "float"},
+			Write = function(self, block)
+				local sim = input.sim
+				block.source = density[3 - current]:GetDeviceAddress()
+				block.target = density[current]:GetDeviceAddress()
+				block.lip_fronts = input.lips:GetDeviceAddress()
+				block.state = sim:GetStateBuffer():GetDeviceAddress()
+				block.bed = sim:GetBedBuffer():GetDeviceAddress()
+				block.size = sim.size
+				block.cell = sim.cell
+				block.sea_level = sim.sea_level
+				block.dt = input.dt
+				block.time = water.GetSurfaceTime()
+				block.box_u, block.box_s = input.box_u, input.box_s
+				block.shift_u, block.shift_s = input.shift_u, input.shift_s
+				block.keep = input.keep
+				block.wind_u, block.wind_s = input.wind_u, input.wind_s
+			end,
+		},
+		Shader = TYPES .. glsl_common.GetNoiseGLSL() .. breaker_lip.GetShapeGLSL() .. [[
+			struct Cells_t { float4 c[]; }; typealias Cells = Ptr<Cells_t>;
+
+			// height of the water or the sand above sea level
+			float level_at(float u, float s) {
+				int x = clamp(int(u / compute.cell), 0, compute.size - 1);
+				int y = clamp(int(s / compute.cell), 0, compute.size - 1);
+				int i = y * compute.size + x;
+				return MistValues(compute.bed).f[i] + max(Cells(compute.state).c[i].x, 0.0) - compute.sea_level;
+			}
+
+			// how much white water the fronts throw into the air at a place, per second
+			float source_at(float u, float s, float y, out float lift) {
+				lift = 0.0;
+				int strip = int(u / compute.cell);
+
+				if (strip < 0 || strip >= compute.size) return 0.0;
+
+				float total = 0.0;
+				// the air is not fed evenly: it goes up in separate bursts along the crest
+				float swell = value_noise2(float2(u * 0.27 + 3.0, compute.time * 0.6));
+				float burst = value_noise2(float2(u * 1.3, compute.time * 1.6)) * 0.6 + value_noise2(float2(u * 4.3, compute.time * 3.3)) * 0.4;
+				burst = smoothstep(0.3, 0.8, burst) * smoothstep(0.15, 0.85, swell);
+				burst = burst * burst * 7.0 + 0.1;
+				// how high it stands off the crest differs from burst to burst
+				float tall = value_noise2(float2(u * 0.9 + 17.0, compute.time * 0.9));
+
+				for (int k = 0; k < FRONTS; k++) {
+					float4 front = Cells(compute.lip_fronts).c[strip * FRONTS + k];
+
+					if (front.w <= 0.02 || front.z <= 0.2 || abs(s - front.x) > 7.0) continue;
+
+					float radius, reach;
+					lip_shape(u, k, front.z, front.w, compute.time, radius, reach);
+					float big = smoothstep(0.3, 1.2, front.z);
+					float foot = front.y - front.z;
+					float2 p = float2(s, y);
+					// drawn off the outer part of the sheet, more the further it has curled
+					float curl = smoothstep(0.7, 2.6, reach);
+					float2 centre = float2(front.x, front.y - radius);
+					float2 rel = float2((p.x - centre.x) / LIP_STRETCH, p.y - centre.y);
+					float angle = clamp(atan2(rel.x, rel.y), LIP_BACK, max(reach, LIP_BACK + 0.05));
+					float along = (angle - LIP_BACK) / max(reach - LIP_BACK, 0.05);
+					float2 spot = centre + radius * float2(sin(angle) * LIP_STRETCH, cos(angle));
+					float off = length(p - spot);
+					float feather = smoothstep(lerp(0.9, 0.35, curl), 1.0, along) * (1.0 - smoothstep(0.15, 0.55, off));
+					float torn = feather * front.w * lerp(2.0, 6.0, curl) * big * burst;
+					total += torn;
+					lift += torn * 0.4;
+					// spray that stands off the crest as it throws
+					float2 plume = (p - float2(front.x + radius * 0.3, front.y + 0.6 * tall)) / float2(0.35 + radius * 0.4, 0.2 + tall * 0.8);
+					float spray = max(1.0 - dot(plume, plume), 0.0) * smoothstep(0.3, 0.9, front.w) * big * burst * burst * 0.8;
+					total += spray;
+					lift += spray;
+					// a heap thrown up where it comes down
+					float2 tip = centre + radius * float2(sin(reach) * LIP_STRETCH, cos(reach));
+					float landing = 1.0 - smoothstep(foot + 0.1, foot + 0.1 + front.z * 0.6, tip.y);
+					float2 heap = (p - float2(tip.x + 0.2, foot + front.z * 0.25)) / float2(0.3 + front.z * 0.55, 0.2 + front.z * 0.35);
+					float thrown_up = max(1.0 - dot(heap, heap), 0.0) * landing * front.w * 6.0 * big * burst;
+					total += thrown_up;
+					lift += thrown_up * min(burst, 2.0) * 0.5;
+					// and a front that has spent its lip goes on churning at the face
+					float broken = smoothstep(0.02, 0.3, front.w) * (1.0 - smoothstep(0.45, 0.85, front.w));
+					float2 churn = (p - float2(front.x + front.z * 0.7, foot + front.z * 0.35)) / float2(0.4 + front.z * 0.8, 0.2 + front.z * 0.4);
+					total += max(1.0 - dot(churn, churn), 0.0) * broken * 4.0 * big * burst;
+				}
+
+				return total;
+			}
+
+			void main() {
+				int3 voxel = int3(thread_id);
+				uint index = uint((voxel.z * MIST_NS + voxel.y) * MIST_NU + voxel.x);
+				float u = (float(compute.box_u + voxel.x) + 0.5) * MIST_VOXEL;
+				float s = (float(compute.box_s + voxel.y) + 0.5) * MIST_VOXEL;
+				float y = MIST_FLOOR + (float(voxel.z) + 0.5) * MIST_VOXEL;
+				float level = level_at(u, s);
+				float lift = 0.0;
+				float fed = source_at(u, s, y, lift);
+				float kept = 0.0;
+
+				if (compute.keep != 0) {
+					// the air carries it along, settles it and stirs it
+					float3 place = float3(u, s, y);
+					float3 stir = float3(
+						value_noise2(float2(place.y * 0.9 + compute.time * 0.5, place.z * 1.3)) - 0.5,
+						value_noise2(float2(place.z * 1.1, place.x * 0.9 - compute.time * 0.4)) - 0.5,
+						value_noise2(float2(place.x * 0.8 + 11.0, place.y * 0.8 + compute.time * 0.6)) - 0.5
+					);
+					float under = 0.0;
+					source_at(u, s, y - 0.5, under);
+					float3 velocity = float3(compute.wind_u * 0.12, compute.wind_s * 0.12, -0.7 + min(max(lift, under), 3.0) * 1.4) + stir * 3.2;
+					float3 back = velocity * compute.dt / MIST_VOXEL;
+					float3 from = float3(voxel) + 0.5 + float3(compute.shift_u, compute.shift_s, 0.0) - back;
+					kept = mist_sample(MistValues(compute.source), from);
+					// thin mist goes fastest, so that it tears into shreds rather than fading as one
+					kept = max(kept * exp(-compute.dt / 1.4) - 0.06 * compute.dt, 0.0);
+				}
+
+				float value = min(kept + fed * compute.dt, 1.0);
+
+				// none of it under water
+				value *= smoothstep(-0.25, 0.1, y - level);
+				MistValues(compute.target).f[index] = value < 0.002 ? 0.0 : value;
+			}
+		]],
+	}
+	lighting = EasyPipelineCompute.New{
+		Name = "surf_mist_light",
+		LocalSize = {x = 8, y = 8, z = 1},
+		Block = {
+			{"source", "uint64_t"},
+			{"target", "uint64_t"},
+			-- towards the sun: along the shore, towards it, up
+			{"sun", "vec3"},
+			Write = function(self, block)
+				block.source = density[current]:GetDeviceAddress()
+				block.target = light:GetDeviceAddress()
+				block.sun[0], block.sun[1], block.sun[2] = input.sun_u, input.sun_s, input.sun_y
+			end,
+		},
+		Shader = TYPES .. [[
+			void main() {
+				int3 voxel = int3(thread_id);
+				uint index = uint((voxel.z * MIST_NS + voxel.y) * MIST_NU + voxel.x);
+				float through = 1.0;
+
+				if (MistValues(compute.source).f[index] > 0.0) {
+					float depth = 0.0;
+					float3 at = float3(voxel) + 0.5;
+
+					for (int i = 0; i < 6; i++) {
+						float3 p = at + compute.sun * (float(i) + 0.7) * 1.4;
+						depth += mist_sample(MistValues(compute.source), p) * 1.4 * MIST_VOXEL;
+					}
+
+					through = exp(-depth * MIST_EXTINCTION);
+				}
+
+				MistValues(compute.target).f[index] = through;
+			}
+		]],
+	}
+end
+
+function surf_mist.SetEnabled(value)
+	enabled = value
+	ready = ready and value
+end
+
+local function barrier(cmd)
+	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+end
+
+-- after breaker_lip.Update. camera is the position and forward direction in world x and z, sun the direction to it
+function surf_mist.Update(cmd, sim, camera_x, camera_z, forward_x, forward_z, sun)
+	local lips = breaker_lip.GetBuffer()
+
+	if not enabled or not lips then return end
+
+	if not advect then
+		create()
+
+		for _, buffer in ipairs(density) do
+			cmd:FillBuffer(buffer, 0, BYTES, 0)
+		end
+
+		cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
+	end
+
+	local dt = math.clamp(sim.time - (last_time or sim.time), 0, 0.05)
+	-- world to patch: along the shore, and towards it
+	local axis_x, axis_z = sim.axis_x, sim.axis_z
+
+	local function to_patch(x, z)
+		return x * axis_x + z * axis_z, z * axis_x - x * axis_z
+	end
+
+	local ahead_x, ahead_z = camera_x + forward_x * 22, camera_z + forward_z * 22
+	local u, s = to_patch(ahead_x - sim.min_x, ahead_z - sim.min_z)
+	local box_u = math.floor(u / VOXEL - NU / 2 + 0.5)
+	local box_s = math.floor(s / VOXEL - NS / 2 + 0.5)
+
+	-- it is left where it is until the view has moved a few metres
+	if
+		last_box and
+		math.abs(box_u - last_box.u) < 16 and
+		math.abs(box_s - last_box.s) < 16
+	then
+		box_u, box_s = last_box.u, last_box.s
+	end
+
+	local keep, shift_u, shift_s = 0, 0, 0
+
+	if last_box and last_box.axis_x == axis_x and last_box.axis_z == axis_z then
+		local moved_u, moved_s = to_patch(sim.min_x - last_box.min_x, sim.min_z - last_box.min_z)
+		keep = 1
+		shift_u = box_u - last_box.u + moved_u / VOXEL
+		shift_s = box_s - last_box.s + moved_s / VOXEL
+	end
+
+	if last_time and dt == 0 and keep == 1 and shift_u == 0 and shift_s == 0 then
+		return
+	end
+
+	last_time = sim.time
+	last_box = {
+		u = box_u,
+		s = box_s,
+		min_x = sim.min_x,
+		min_z = sim.min_z,
+		axis_x = axis_x,
+		axis_z = axis_z,
+	}
+	local ocean = water.GetOcean()
+	local angle = math.rad(ocean.WindDirection)
+	local wind_u, wind_s = to_patch(math.cos(angle) * ocean.WindSpeed, math.sin(angle) * ocean.WindSpeed)
+	input.sim = sim
+	input.lips = lips
+	input.dt = dt
+	input.box_u, input.box_s = box_u, box_s
+	input.shift_u, input.shift_s = shift_u, shift_s
+	input.keep = keep
+	input.wind_u, input.wind_s = wind_u, wind_s
+	input.sun_u, input.sun_s = to_patch(sun.x, sun.z)
+	input.sun_y = sun.y
+	local slot = render.GetCurrentFrame() or 1
+	current = 3 - current
+	gpu_timing.BeginScope(cmd, "surf mist")
+	advect:Dispatch(cmd, NU / 8, NS / 8, NY, slot)
+	barrier(cmd)
+	lighting:Dispatch(cmd, NU / 8, NS / 8, NY, slot)
+	barrier(cmd)
+	gpu_timing.EndScope(cmd, "surf mist")
+	ready = true
+end
+
+function surf_mist.GetFields()
+	return {
+		{"mist_density", "uint64_t"},
+		{"mist_light", "uint64_t"},
+		-- the box's corner in the patch (along the shore, towards it) and whether there is one
+		{"mist_box", "vec4"},
+		{"mist_drift", "vec4"},
+	}
+end
+
+function surf_mist.WriteBlock(self, block)
+	if not ready then
+		block.mist_box[2] = 0
+		return
+	end
+
+	block.mist_density = density[current]:GetDeviceAddress()
+	block.mist_light = light:GetDeviceAddress()
+	block.mist_box[0], block.mist_box[1] = last_box.u * VOXEL, last_box.s * VOXEL
+	block.mist_box[2], block.mist_box[3] = 1, 0
+	block.mist_drift[0], block.mist_drift[1] = input.wind_u * 0.12, input.wind_s * 0.12
+	block.mist_drift[2], block.mist_drift[3] = 0, 0
+end
+
+-- for the water pass. To follow nearshore_world.GetGLSL and planet.GLSL
+function surf_mist.GetGLSL(block_name)
+	return (
+		TYPES .. [[
+		float mist_hash(int3 p) {
+			uint3 q = uint3(p) * uint3(1597334673u, 3812015801u, 2798796415u);
+			return float((q.x ^ q.y ^ q.z) * 1597334673u) * (1.0 / 4294967295.0);
+		}
+
+		float mist_noise(float3 p) {
+			int3 i = int3(floor(p));
+			float3 f = p - float3(i);
+			f = f * f * (3.0 - 2.0 * f);
+			float low = lerp(
+				lerp(mist_hash(i), mist_hash(i + int3(1, 0, 0)), f.x),
+				lerp(mist_hash(i + int3(0, 1, 0)), mist_hash(i + int3(1, 1, 0)), f.x),
+				f.y
+			);
+			float high = lerp(
+				lerp(mist_hash(i + int3(0, 0, 1)), mist_hash(i + int3(1, 0, 1)), f.x),
+				lerp(mist_hash(i + int3(0, 1, 1)), mist_hash(i + int3(1, 1, 1)), f.x),
+				f.y
+			);
+			return lerp(low, high, f.z);
+		}
+
+		// marches the box up to limit. sun_light and ambient light it; returns what it adds, and what of the background is left
+		float3 trace_surf_mist(float3 origin, float3 ray, float limit, float jitter, float3 sun_light, float3 ambient, float3 sun, out float left, out float depth) {
+			left = 1.0;
+			depth = -1.0;
+
+			if ($B.mist_box.z <= 0.0 || $B.near_surface_tex < 0) return float3(0.0);
+
+			// the ray in the patch: along the shore, towards it, above sea level
+			float2 axis = $B.near_axis.xy;
+			float3 from = float3(nearshore_local(origin.xz), origin.y + planet_drop(origin.xz) - $B.near_axis.z);
+			float3 speed = float3(dot(ray.xz, axis), dot(ray.xz, float2(-axis.y, axis.x)), ray.y);
+			float3 low = float3($B.mist_box.xy, MIST_FLOOR);
+			float3 size = float3(float(MIST_NU), float(MIST_NS), float(MIST_NY)) * MIST_VOXEL;
+			float t = 0.0;
+			float end = limit;
+
+			for (int i = 0; i < 3; i++) {
+				float inverse = 1.0 / (abs(speed[i]) > 1e-5 ? speed[i] : 1e-5);
+				float a = (low[i] - from[i]) * inverse;
+				float b = (low[i] + size[i] - from[i]) * inverse;
+				t = max(t, min(a, b));
+				end = min(end, max(a, b));
+			}
+
+			if (t >= end) return float3(0.0);
+
+			float toward = dot(ray, sun);
+			// scattered mostly onwards, so it glows against the sun
+			float phase = (1.0 - 0.36) / pow(1.36 - 1.2 * toward, 1.5) * 0.25 / PI;
+			float3 added = float3(0.0);
+			float wrap = clamp((sun.y + 0.4) / 1.4, 0.0, 1.0) / PI;
+			MistValues values = MistValues($B.mist_density);
+			t += jitter * 0.2;
+
+			for (int i = 0; i < 160 && t < end && left > 0.03; i++) {
+				float step = 0.2 + t * 0.004;
+				float3 p = from + speed * t;
+				float3 g = (p - low) / MIST_VOXEL;
+				float value = mist_sample(values, g);
+
+				if (value > 0.004) {
+					// shreds and clots that drift with it
+					float3 q = float3(p.x - $B.mist_drift.x * $B.time, p.y - $B.mist_drift.y * $B.time, p.z + 0.35 * $B.time);
+					// pulled into wisps, so that no edge stays round
+					q += (float3(mist_noise(q * 1.3 + 31.0), mist_noise(q * 1.3 + 47.0), mist_noise(q * 1.3 + 59.0)) - 0.5) * 0.9;
+					float raw = value;
+					float noise = mist_noise(q * 1.7) * 0.45 + mist_noise(q * 4.9 + 17.0) * 0.33 + mist_noise(q * 14.0 + 5.0) * 0.22;
+					value = saturate((value * 1.3 - (1.0 - noise) * 1.2 + 0.25) * 2.6) * saturate(value * 6.0);
+					// the fringe is grainy: clots of drops about the body of it
+					value = max(value, smoothstep(0.7, 0.86, mist_noise(q * 19.0)) * smoothstep(0.015, 0.2, raw) * (1.0 - smoothstep(20.0, 45.0, t)) * 0.7);
+					// no hard walls at the sides of the box
+					float2 edge = min(g.xy, float2(float(MIST_NU), float(MIST_NS)) - g.xy);
+					value *= smoothstep(0.0, 12.0, min(edge.x, edge.y));
+
+					if (value > 0.0) {
+						float lit = mist_sample(MistValues($B.mist_light), g);
+						// drops too fine to see one by one: specks in the body of it
+						float speck = smoothstep(0.72, 0.92, mist_noise(q * 31.0));
+						float3 color = sun_light * (wrap * lerp(0.35, 1.0, lit) + phase * lit + speck * lit * 0.12) + ambient * lerp(0.55, 1.0, lit);
+						float keeps = exp(-value * MIST_EXTINCTION * step);
+						added += left * (1.0 - keeps) * color * 0.92;
+						left *= keeps;
+
+						if (depth < 0.0 && left < 0.85) depth = t;
+					}
+				}
+
+				t += step;
+			}
+
+			return added;
+		}
+	]]
+	):gsub("%$B", block_name)
+end
+
+return surf_mist

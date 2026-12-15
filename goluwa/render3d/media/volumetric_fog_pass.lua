@@ -1530,7 +1530,10 @@ local composite_pass = {
 				float4 scene = sample_texture(TEXTURE(fog_data.source_tex), in_uv);
 				scene.rgb /= pre_exposure;
 				float depth = sample_texture(TEXTURE(fog_data.depth_tex), in_uv).r;
-				float air_distance = fog_data.water_distance_tex != -1 ? sample_texture(TEXTURE(fog_data.water_distance_tex), in_uv).b : -1.0;
+				float4 water_distance = fog_data.water_distance_tex != -1 ? sample_texture(TEXTURE(fog_data.water_distance_tex), in_uv) : float4(-1.0);
+				float air_distance = water_distance.b;
+				// where only sky is behind, surf mist may still stand in front of it
+				float sky_left = air_distance < 0.0 && water_distance.g >= 0.0 ? water_distance.g : 1.0;
 				float3 view_dir = get_view_dir(in_uv);
 				float hit_distance = -1.0;
 
@@ -1595,8 +1598,10 @@ local composite_pass = {
 						behind_scattered = front_transmittance * integrate_air(origin, sky_dir, cloud_km, edge, sun_dir, 24, after_transmittance);
 					}
 
-					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel + cloud.a * layer_transmittance * scene.rgb + media_reference_inscatter(in_uv, hit_distance) / pre_exposure + froxel_halo(in_uv) + froxel_droplet(in_uv);
-					seen_behind = front_transmittance * cloud.rgb * skybox_feel + cloud.a * layer_transmittance * scene.rgb;
+					// the mist is near: the haze and cloud of the whole way to the sky do not come in front of it
+					float behind_share = lerp(1.0, cloud.a * layer_transmittance, sky_left);
+					color = (front_scattered + front_transmittance * cloud.rgb + cloud.a * behind_scattered) * skybox_feel * sky_left + behind_share * scene.rgb + media_reference_inscatter(in_uv, hit_distance) / pre_exposure + froxel_halo(in_uv) + froxel_droplet(in_uv);
+					seen_behind = front_transmittance * cloud.rgb * skybox_feel * sky_left + cloud.a * layer_transmittance * scene.rgb;
 				} else {
 					float froxel_distance = hit_distance;
 

@@ -24,6 +24,8 @@ nearshore.GRID_SIZE = GRID_SIZE
 local PARTICLE_SIDE = 1024
 local SPLAT_SIZE = 2048
 nearshore.SPLAT_SIZE = SPLAT_SIZE
+-- how long each layer of the water's travel runs before it starts over, seconds
+nearshore.DRIFT_PERIOD = 4
 
 local function common_glsl(self)
 	return [[
@@ -177,6 +179,7 @@ local function new_pipeline(self, name, body)
 			{"source", "uint64_t"},
 			{"target", "uint64_t"},
 			{"initial", "uint64_t"},
+			{"restart", "int"},
 			{"bed", "uint64_t"},
 			{"forcing", "uint64_t"},
 			{"extra_source", "uint64_t"},
@@ -196,6 +199,7 @@ local function new_pipeline(self, name, body)
 		Write = function(_, block)
 			local p = self.params
 			block.source, block.target, block.initial = p.source, p.target, p.initial
+			block.restart = p.restart or 0
 			block.bed, block.forcing = p.bed, p.forcing
 			block.extra_source, block.extra_target = p.extra_source, p.extra_target
 			block.dt, block.sea_level = p.dt, self.sea_level
@@ -253,6 +257,59 @@ local function create_pipelines(self)
 
 			Cells(compute.target).c[i] = state;
 			Cells(compute.extra_target).c[i] = extra;
+		}
+	]]
+	)
+	-- how far the water at each spot has come, in two layers restarted in turn, so that what is drawn there (the holes
+	-- and rags of the foam) rides along with it instead of lying still
+	self.drift_step = new_pipeline(
+		self,
+		"drift",
+		[[
+		float4 drift_at(int2 p) {
+			return Cells(compute.extra_source).c[cell_index(p)];
+		}
+
+		void main() {
+			int2 p = int2(thread_id.xy);
+			uint i = cell_index(p);
+			float4 cell = Cells(compute.source).c[i];
+			float2 moved = cell.x > 0.005 ? get_velocity(cell) * compute.dt : float2(0.0);
+			float2 from = float2(p) - moved / CELL;
+			int2 base = int2(floor(from));
+			float2 f = from - floor(from);
+			float4 drift = lerp(
+				lerp(drift_at(base), drift_at(base + int2(1, 0)), f.x),
+				lerp(drift_at(base + int2(0, 1)), drift_at(base + int2(1, 1)), f.x),
+				f.y
+			) + float4(moved, moved);
+
+			if ((compute.restart & 1) != 0) drift.xy = float2(0.0);
+			if ((compute.restart & 2) != 0) drift.zw = float2(0.0);
+
+			Cells(compute.extra_target).c[i] = drift;
+		}
+	]]
+	)
+	self.shift_drift = new_pipeline(
+		self,
+		"shift_drift",
+		[[
+		void main() {
+			int2 p = int2(thread_id.xy);
+			float2 world = TO_WORLD((float2(p) + 0.5) * CELL);
+			float2 old_side = float2(-compute.old_axis.y, compute.old_axis.x);
+			float2 local = float2(dot(world - compute.old_origin, compute.old_axis), dot(world - compute.old_origin, old_side));
+			int2 from = int2(floor(local / CELL));
+			float4 drift = float4(0.0);
+
+			if (all((from >= int2(0))) && all((from < int2(SIZE)))) drift = Cells(compute.extra_source).c[cell_index(from)];
+
+			// the travel turns with the patch
+			float2 side = float2(-compute.axis.y, compute.axis.x);
+			float2 a = compute.old_axis * drift.x + old_side * drift.y;
+			float2 b = compute.old_axis * drift.z + old_side * drift.w;
+			Cells(compute.extra_target).c[cell_index(p)] = float4(dot(a, compute.axis), dot(a, side), dot(b, compute.axis), dot(b, side));
 		}
 	]]
 	)
@@ -437,7 +494,7 @@ local function create_pipelines(self)
 				float2 metres = TO_WORLD(float2(p) * CELL);
 				float patchy = cell_noise(metres / 3.1 + float2(compute.time * 0.21, 0.0)) * 0.65 + cell_noise(metres / 0.9 - float2(0.0, compute.time * 0.6)) * 0.35;
 				float breaking = smoothstep(0.35, 1.5, -divergence) * smoothstep(0.02, 0.1, h) * 3.0 * smoothstep(0.3, 0.75, patchy);
-				foam = min(foam * exp(-compute.dt / 3.0) + breaking * compute.dt * 1.8, 1.0);
+				foam = min(foam * exp(-compute.dt / 9.0) + breaking * compute.dt * 2.4, 1.0);
 				// the thin lip of a wave running up the sand is frothy
 				float2 v = velocity_at(p);
 				float lip = smoothstep(0.004, 0.012, h) * (1.0 - smoothstep(0.03, 0.08, h)) * smoothstep(0.25, 0.8, v.y);
@@ -449,7 +506,7 @@ local function create_pipelines(self)
 				);
 				turbulence = min(carried * exp(-compute.dt / 5.0) + breaking * compute.dt * 1.5, 1.0);
 			} else {
-				foam *= exp(-compute.dt / 3.0);
+				foam *= exp(-compute.dt / 9.0);
 				turbulence = 0.0;
 			}
 
@@ -760,6 +817,11 @@ function nearshore.New(config)
 		device_buffer(count * 16, "nearshore foam a"),
 		device_buffer(count * 16, "nearshore foam b"),
 	}
+	self.drift = {
+		device_buffer(count * 16, "nearshore drift a"),
+		device_buffer(count * 16, "nearshore drift b"),
+	}
+	self.drift_current = 1
 	self.beds = {}
 
 	for i = 1, BED_RING do
@@ -823,6 +885,10 @@ function META:Reframe(cmd, min_x, min_z, axis_x, axis_z, get_bed)
 	p.initial, p.forcing, p.dt = 0, 0, 0
 	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
 	self.shift_water:Dispatch(cmd, groups, groups, 1)
+	p.extra_source = self.drift[self.drift_current]:GetDeviceAddress()
+	self.drift_current = 3 - self.drift_current
+	p.extra_target = self.drift[self.drift_current]:GetDeviceAddress()
+	self.shift_drift:Dispatch(cmd, groups, groups, 1)
 	self.state, self.next_state = self.next_state, self.state
 	p.target = self.particles:GetDeviceAddress()
 	self.shift_foam:Dispatch(cmd, PARTICLE_SIDE / GROUP, PARTICLE_SIDE / GROUP, 1)
@@ -874,6 +940,15 @@ function META:GetSplatBuffer()
 	return self.splat
 end
 
+function META:GetDriftBuffer()
+	return self.drift[self.drift_current]
+end
+
+-- how much the first layer of travel counts now, the second has the rest
+function META:GetDriftWeight()
+	return 1 - math.abs(2 * ((self.time / nearshore.DRIFT_PERIOD) % 1) - 1)
+end
+
 function META:GetBedBuffer()
 	return self.bed
 end
@@ -894,6 +969,11 @@ function META:Update(cmd, dt)
 		self.still:Dispatch(cmd, groups, groups, 1)
 		cmd:FillBuffer(self.particles, 0, self.particles:GetSize(), 0)
 		cmd:FillBuffer(self.splat, 0, self.splat:GetSize(), 0)
+
+		for _, buffer in ipairs(self.drift) do
+			cmd:FillBuffer(buffer, 0, buffer:GetSize(), 0)
+		end
+
 		self.needs_clear = false
 	end
 
@@ -965,6 +1045,25 @@ function META:Update(cmd, dt)
 	self.extra_current = 3 - self.extra_current
 	p.extra_target = self.extra[self.extra_current]:GetDeviceAddress()
 	self.foam:Dispatch(cmd, groups, groups, 1)
+	local foam_target = p.extra_target
+	local period = nearshore.DRIFT_PERIOD
+	p.restart = 0
+
+	if math.floor(self.time / period) ~= math.floor((self.time - dt) / period) then
+		p.restart = 1
+	end
+
+	if
+		math.floor(self.time / period + 0.5) ~= math.floor((self.time - dt) / period + 0.5)
+	then
+		p.restart = p.restart + 2
+	end
+
+	p.extra_source = self.drift[self.drift_current]:GetDeviceAddress()
+	self.drift_current = 3 - self.drift_current
+	p.extra_target = self.drift[self.drift_current]:GetDeviceAddress()
+	self.drift_step:Dispatch(cmd, groups, groups, 1)
+	p.extra_target = foam_target
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
 	cmd:FillBuffer(self.splat, 0, self.splat:GetSize(), 0)
 	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}

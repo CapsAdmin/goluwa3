@@ -29,7 +29,6 @@ local TYPES = [[
 	struct Cells_t { float4 c[]; }; typealias Cells = Ptr<Cells_t>;
 	struct Floats_t { float f[]; }; typealias Floats = Ptr<Floats_t>;
 ]]
-
 -- the cross-section of the sheet at a place along the shore, for the water pass that draws it and for whatever throws
 -- things off its edge
 local SHAPE_GLSL = [[
@@ -49,7 +48,7 @@ local SHAPE_GLSL = [[
 ]]
 
 function breaker_lip.GetShapeGLSL()
-	return SHAPE_GLSL
+	return "#define FRONTS " .. FRONTS .. "\n" .. SHAPE_GLSL
 end
 
 local function create()
@@ -64,7 +63,10 @@ local function create()
 		return out
 	end
 
-	found = {buffer("breaker fronts a", FOUND_BYTES), buffer("breaker fronts b", FOUND_BYTES)}
+	found = {
+		buffer("breaker fronts a", FOUND_BYTES),
+		buffer("breaker fronts b", FOUND_BYTES),
+	}
 	fronts = buffer("breaker lips", BYTES)
 	-- per strip and front: (distance towards the shore of the crest, its height above sea level, height of the face, age),
 	-- then how long it has been out of sight
@@ -501,6 +503,8 @@ function breaker_lip.GetGLSL(block_name)
 			float along;
 			float thickness;
 			float amount;
+			// the angle it has been thrown to
+			float reach;
 			float2 local;
 		};
 
@@ -523,26 +527,51 @@ function breaker_lip.GetGLSL(block_name)
 			return lerp(a, b, saturate(g - float(i)));
 		}
 
-		// how much white water tumbles down the face here: a front that has spent its lip is broken, and stays white
-		float2 lip_whitewater(float2 world_xz, float height) {
-			if ($B.lip_size <= 0 || $B.near_surface_tex < 0) return float2(0.0);
+		// white water on and about the faces of the fronts: (how much of it is solid, its shade, how much foam is drawn up
+		// the face, how much boils where a lip lands).
+		// A front that has spent its lip is broken and stays white, one that is coming down whitens the water it lands in
+		float4 lip_whitewater(float2 world_xz, float height) {
+			if ($B.lip_size <= 0 || $B.near_surface_tex < 0) return float4(0.0);
 
 			float2 m = nearshore_local(world_xz);
 
-			if (any((m <= float2(0.0))) || any((m >= float2($B.near_rect.z)))) return float2(0.0);
+			if (any((m <= float2(0.0))) || any((m >= float2($B.near_rect.z)))) return float4(0.0);
 
 			float cover = 0.0;
 			float shade = 1.0;
+			float lace = 0.0;
+			float landed = 0.0;
 
 			for (int k = 0; k < FRONTS; k++) {
 				float4 front = lip_front(m.x, k);
+				float ahead = m.y - front.x;
+
+				if (front.z <= 0.25 || abs(ahead) > 8.0) continue;
+
+				// foam drawn up the face as it steepens, and left over its back
+				float face = smoothstep(-2.5, -0.4, ahead) * (1.0 - smoothstep(front.z * 1.2 + 0.4, front.z * 2.0 + 1.6, ahead));
+				lace = max(lace, face * smoothstep(0.25, 0.9, front.z) * lerp(0.1, 0.5, value_noise2(float2(m.x * 0.35, $B.time * 0.2 + float(k) * 9.0))));
+
+				if (front.w > 0.3) {
+					// where the tip comes down
+					float radius, reach;
+					lip_shape(m.x, k, front.z, front.w, $B.time, radius, reach);
+					float foot = front.y - front.z;
+					float landing = 1.0 - smoothstep(foot + 0.15, foot + 0.15 + front.z * 0.6, front.y - radius + radius * cos(reach));
+
+					if (landing > 0.0) {
+						float off = abs(ahead - LIP_STRETCH * radius * sin(reach) - 0.3) / (0.8 + front.z * 0.8);
+						off += (value_noise2(float2(m.x * 1.3, ahead * 1.3 - $B.time * 1.7)) - 0.5) * 0.9;
+						landed = max(landed, landing * smoothstep(0.3, 0.8, front.w) * (1.0 - smoothstep(0.2, 1.1, off)));
+					}
+				}
+
 				float broken = smoothstep(0.02, 0.3, front.w) * (1.0 - smoothstep(0.45, 0.85, front.w)) * smoothstep(0.25, 0.7, front.z);
 
 				if (broken <= 0.0) continue;
 
 				// from just behind the crest down to the foot of the face, further in some places than others
 				float toe = (front.z * 1.3 + 0.5) * lerp(0.6, 1.4, value_noise2(float2(m.x * 0.6, $B.time * 0.7)));
-				float ahead = m.y - front.x;
 				float band = smoothstep(-0.9, -0.2, ahead) * (1.0 - smoothstep(toe * 0.5, toe, ahead));
 				// by height as much as by distance, or the pattern is drawn out into a smear down a steep face
 				float2 tumble = float2(m.x * 2.2 + height * 0.7, height * 2.6 + ahead * 0.8 + $B.time * 3.2);
@@ -556,7 +585,7 @@ function breaker_lip.GetGLSL(block_name)
 				}
 			}
 
-			return float2(cover, shade);
+			return float4(cover, shade, lace, landed);
 		}
 
 		// distance from a place (along the shore, towards it, above sea level) to the sheets of the fronts there
@@ -596,6 +625,7 @@ function breaker_lip.GetGLSL(block_name)
 					hit.along = along;
 					hit.thickness = thickness;
 					hit.amount = front.w;
+					hit.reach = reach;
 					hit.local = float2(p.x, on * radius);
 				}
 			}

@@ -18,10 +18,13 @@ local Texture = import("goluwa/render/texture.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local nearshore = import("goluwa/render3d/water/nearshore.lua")
 local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
+local surf_mist = import("goluwa/render3d/water/surf_mist.lua")
+local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local water_field = import("goluwa/render3d/water/field.lua")
 local fluid = import("goluwa/physics/fluid.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
+local readiness = import("goluwa/readiness.lua")
 local nearshore_world = {}
 local G = 9.81
 -- the patch starts as still water and needs this long before the surf has settled in
@@ -43,7 +46,7 @@ local DIRECTIONS = 32
 local ANGLE_STEP = math.pi / 8
 -- a new square is wanted when the shore by the camera leaves the middle of the old one
 local ALONG_SLACK = 24
-local config, sim, pipeline, surface_texture, foam_texture
+local config, sim, pipeline, surface_texture, foam_texture, drift_texture
 local warmed, queued = 0, 0
 local drawn = false
 -- the patch being moved to: asked for, then waiting with its seabed
@@ -89,6 +92,11 @@ function nearshore_world.IsReady()
 	return drawn and warmed >= WARMUP
 end
 
+-- a patch on its way, or one still settling. With no coast in reach there is neither
+readiness.AddSource("surf", function()
+	return asked ~= nil or arrived ~= nil or (sim ~= nil and not nearshore_world.IsReady())
+end)
+
 -- the patch's corner and the way along the shore
 function nearshore_world.GetFrame()
 	if sim then return sim.min_x, sim.min_z, sim.axis_x, sim.axis_z end
@@ -114,7 +122,13 @@ function nearshore_world.GetLips()
 
 	if not buffer then return end
 
-	return buffer, strips, sim.min_x, sim.min_z, sim.axis_x, sim.axis_z, sim.size * sim.cell
+	return buffer,
+	strips,
+	sim.min_x,
+	sim.min_z,
+	sim.axis_x,
+	sim.axis_z,
+	sim.size * sim.cell
 end
 
 -- step the simulation on by this much at the next frame, for captures while the wave time is frozen
@@ -312,6 +326,18 @@ local function create()
 				wrap_t = "clamp_to_edge",
 			},
 		}
+		drift_texture = Texture.New{
+			width = config.size,
+			height = config.size,
+			format = "r16g16b16a16_sfloat",
+			image = {usage = {"storage", "sampled", "transfer_src", "transfer_dst"}},
+			sampler = {
+				min_filter = "linear",
+				mag_filter = "linear",
+				wrap_s = "clamp_to_edge",
+				wrap_t = "clamp_to_edge",
+			},
+		}
 		foam_texture = Texture.New{
 			width = FOAM_SIZE,
 			height = FOAM_SIZE,
@@ -333,12 +359,14 @@ local function create()
 			StorageImages = {
 				{Name = "out_surface", Format = "rgba32f"},
 				{Name = "out_foam", Format = "rgba8"},
+				{Name = "out_drift", Format = "rgba16f"},
 			},
 			Block = {
 				{"state", "uint64_t"},
 				{"bed", "uint64_t"},
 				{"extra", "uint64_t"},
 				{"splat", "uint64_t"},
+				{"drift", "uint64_t"},
 				{"size", "int"},
 				{"cell", "float"},
 				{"sea_level", "float"},
@@ -347,6 +375,7 @@ local function create()
 					block.bed = sim:GetBedBuffer():GetDeviceAddress()
 					block.extra = sim:GetFoamBuffer():GetDeviceAddress()
 					block.splat = sim:GetSplatBuffer():GetDeviceAddress()
+					block.drift = sim:GetDriftBuffer():GetDeviceAddress()
 					block.size = sim.size
 					block.cell = sim.cell
 					block.sea_level = sim.sea_level
@@ -392,6 +421,7 @@ local function create()
 							level_at(pixel + int2(0, 1), here) - level_at(pixel - int2(0, 1), here)
 						) / (2.0 * compute.cell) : float2(0.0);
 						out_surface[pixel] = float4(level - compute.sea_level, clamp(slope, float2(-1.0), float2(1.0)), h);
+						out_drift[pixel] = Cells(compute.drift).c[i];
 					}
 
 					if (pixel.x >= FOAM_SIZE || pixel.y >= FOAM_SIZE) return;
@@ -563,10 +593,11 @@ local function export(cmd)
 	local slot = render.GetCurrentFrame() or 1
 	pipeline:BindStorageImage(cmd, slot, "out_surface", surface_texture)
 	pipeline:BindStorageImage(cmd, slot, "out_foam", foam_texture)
+	pipeline:BindStorageImage(cmd, slot, "out_drift", drift_texture)
 	local groups = math.ceil(math.max(config.size, FOAM_SIZE) / 8)
 	pipeline:Dispatch(cmd, groups, groups, 1, slot)
 
-	for _, texture in ipairs{surface_texture, foam_texture} do
+	for _, texture in ipairs{surface_texture, foam_texture, drift_texture} do
 		render.TransitionResourceFrom(
 			texture,
 			"shader_read_only_optimal",
@@ -655,6 +686,19 @@ event.AddListener("PreRenderPass", "nearshore_world", function()
 
 	if warmed >= WARMUP then
 		breaker_lip.Update(cmd, sim)
+		local camera = render3d.GetCamera()
+		local position = camera:GetPosition()
+		local forward = camera:GetRotation():GetForward()
+		local length = math.max(math.sqrt(forward.x * forward.x + forward.z * forward.z), 0.01)
+		surf_mist.Update(
+			cmd,
+			sim,
+			position.x,
+			position.z,
+			forward.x / length,
+			forward.z / length,
+			directional_shadows.GetPrimarySunDirection(render3d.GetLights())
+		)
 		read_back(cmd)
 	end
 
@@ -666,6 +710,7 @@ function nearshore_world.GetFields()
 	return {
 		{"near_surface_tex", "int"},
 		{"near_foam_tex", "int"},
+		{"near_drift_tex", "int"},
 		{"near_rect", "vec4"},
 		{"near_axis", "vec4"},
 	}
@@ -673,14 +718,15 @@ end
 
 function nearshore_world.WriteBlock(self, block)
 	if not drawn then
-		block.near_surface_tex, block.near_foam_tex = -1, -1
+		block.near_surface_tex, block.near_foam_tex, block.near_drift_tex = -1, -1, -1
 		return
 	end
 
 	block.near_surface_tex = self:GetTextureIndex(surface_texture)
 	block.near_foam_tex = self:GetTextureIndex(foam_texture)
+	block.near_drift_tex = self:GetTextureIndex(drift_texture)
 	block.near_rect[0], block.near_rect[1] = sim.min_x, sim.min_z
-	block.near_rect[2], block.near_rect[3] = config.size * config.cell, 0
+	block.near_rect[2], block.near_rect[3] = config.size * config.cell, sim:GetDriftWeight()
 	block.near_axis[0], block.near_axis[1] = sim.axis_x, sim.axis_z
 	block.near_axis[2], block.near_axis[3] = render3d.GetOceanLevel(), 0
 end
@@ -723,6 +769,20 @@ local PATCH_GLSL = [[
 function nearshore_world.GetGLSL(block_name)
 	return (
 		PATCH_GLSL .. [[
+		// the white water the flow carries with it, made where waves break and slow to go
+		float nearshore_churned(float2 world_xz) {
+			return TEXTURE($B.near_foam_tex).SampleLevel(nearshore_uv(world_xz), 0.0).b;
+		}
+
+		// where the water that is here now was when each layer of its travel started, for drawing things that ride on it
+		void nearshore_drift(float2 world_xz, out float2 first, out float2 second) {
+			float4 travel = TEXTURE($B.near_drift_tex).SampleLevel(nearshore_uv(world_xz), 0.0);
+			float2 axis = $B.near_axis.xy;
+			float2 side = float2(-axis.y, axis.x);
+			first = world_xz - axis * travel.x - side * travel.y;
+			second = world_xz - axis * travel.z - side * travel.w;
+		}
+
 		float nearshore_foam(float2 world_xz, float footprint) {
 			float2 uv = nearshore_uv(world_xz);
 			float soften = max(footprint * 0.5, 0.04) / $B.near_rect.z;

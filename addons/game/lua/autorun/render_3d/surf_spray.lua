@@ -9,7 +9,7 @@ local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
 local nearshore_world = import("goluwa/render3d/water/nearshore_world.lua")
 local Color = import("goluwa/structs/color.lua")
 -- drops tried for in a second, those that find no thrown edge are never born
-local RATE = 45000
+local RATE = 18000
 local MAX_PARTICLES = 32768
 -- how far to either side along the shore the camera's drops are born
 local RANGE = 60
@@ -27,7 +27,7 @@ shaders.Register(
 			{Name = "lip_info", Type = "color", Default = {1, 2, 0, 0}},
 			{Name = "lip_eye", Type = "vec3", Default = {0, 0, 0}},
 		},
-		Source = "#define FRONTS " .. breaker_lip.FRONTS .. "\n" .. breaker_lip.GetShapeGLSL() .. [[
+		Source = breaker_lip.GetShapeGLSL() .. [[
 struct SurfLips_t { float4 c[]; }; typealias SurfLips = Ptr<SurfLips_t>;
 
 void spawn(emitters_t e, uint index, uint generation, inout Particle p) {

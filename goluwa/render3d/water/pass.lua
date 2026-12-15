@@ -25,6 +25,7 @@ local water_field = import("goluwa/render3d/water/field.lua")
 local surf = import("goluwa/render3d/water/surf.lua")
 local nearshore_world = import("goluwa/render3d/water/nearshore_world.lua")
 local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
+local surf_mist = import("goluwa/render3d/water/surf_mist.lua")
 local render = import("goluwa/render/render.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
@@ -815,6 +816,7 @@ list.insert(
 					surf.GetFields(),
 					nearshore_world.GetFields(),
 					breaker_lip.GetFields(),
+					surf_mist.GetFields(),
 					medium_surface.block,
 					{"shadows", scene_lights.BuildShadowsBlockLayout()},
 					medium_lighting.GetFroxelLightBlockField(),
@@ -874,6 +876,7 @@ list.insert(
 					surf.WriteBlock(self, block)
 					nearshore_world.WriteBlock(self, block)
 					breaker_lip.WriteBlock(self, block)
+					surf_mist.WriteBlock(self, block)
 					block.field_debug = field_debug_pvar:Get() and 1 or 0
 					caustics.WriteCoverageBlock(block)
 					block.photon_caustics = (
@@ -915,11 +918,23 @@ list.insert(
 			static float lip_distance_t = -1.0;
 			static float lip_alpha = 0.0;
 			static float3 lip_radiance = float3(0.0);
+			// the white water in the air in front of all that
+			static float3 mist_radiance = float3(0.0);
+			static float mist_left = 1.0;
+			static float mist_distance = -1.0;
 
 			void set_water_distance(float4 distance) {
 				if (lip_distance_t > 0.0 && lip_alpha > 0.5) {
 					distance = float4(lip_distance_t, 0.0, lip_distance_t, max(distance.w, 1e30));
 				}
+
+				// mist in front of far water must not be hazed as if it were out there. Sky pixels are left as they are
+				if (mist_distance > 0.0 && mist_distance < distance.x) {
+					distance = float4(mist_distance, 0.0, mist_distance, max(distance.w, 1e30));
+				}
+
+				// the sky is added later, over this pixel: it is told how much of it the mist lets through
+				if (distance.z < 0.0 && mist_left < 1.0) distance.y = mist_left;
 
 				out_water_distance[water_pixel] = distance;
 			}
@@ -959,6 +974,7 @@ list.insert(
 					alpha = max(alpha, lip_alpha > 0.5 ? 1.0 : alpha);
 				}
 
+				color = color * mist_left + mist_radiance;
 				color *= 1.0 + waterline * 2.5;
 				set_color(float4(min(color * get_pre_exposure(), float3(65504.0)), alpha));
 			}
@@ -1076,6 +1092,45 @@ list.insert(
 				return float2(alpha, lerp(0.75, lerp(0.5, 1.0, max(thickness * 0.5, walls)), resolved));
 			}
 
+			// the foam surf leaves: clots and rags with holes in them, joined by thin threads where there is less of it
+			float2 surf_foam(float2 p, float density, float footprint, float time) {
+				// seen at a shallow angle the footprint is long one way only, and foam keeps its grain the other way
+				footprint *= 0.45;
+				float2 warp = float2(value_noise2(p * 0.9 + float2(time * 0.05, 3.0)), value_noise2(p * 0.9 + float2(11.0, -time * 0.04))) - 0.5;
+				float2 bend = float2(value_noise2(p * 3.3 + 5.0), value_noise2(p * 3.3 + 23.0)) - 0.5;
+				float2 q = p + warp * 0.6 + bend * 0.1;
+				float coarse = value_noise2(q * 1.2) * 0.42 + value_noise2(q * 2.9 + 17.0) * 0.3;
+				float fine = lerp(0.14, value_noise2(q * 6.7 + 31.0) * 0.28, 1.0 - smoothstep(0.05, 0.2, footprint));
+				float level = coarse + fine;
+				// how much of the ground it takes: the more of it, the lower the noise it starts at
+				float threshold = 0.84 - density * 0.62;
+				float body = smoothstep(threshold - 0.03, threshold + 0.07, level);
+				float over = smoothstep(0.0, 0.25, level - threshold);
+				// bubbles burst out of it: round holes of two sizes, more and larger the thinner it is
+				float open = 1.0 - over * 0.75;
+				// larger in some places than in others, and nowhere in a row
+				float2 large = foam_cells(q * 4.3 + (float2(value_noise2(q * 3.1 + 41.0), value_noise2(q * 3.1 + 59.0)) - 0.5) * 1.6);
+				open *= lerp(0.35, 1.3, value_noise2(q * 1.9 + 13.0));
+				float holes = lerp(0.45 * open, smoothstep(0.55, 0.3, large.x + (1.0 - open) * 0.3), 1.0 - smoothstep(0.04, 0.12, footprint));
+				float2 small = foam_cells(q * 13.0 + 7.0);
+				float pits = lerp(0.4 * open, smoothstep(0.5, 0.25, small.x + (1.0 - open) * 0.25), 1.0 - smoothstep(0.012, 0.045, footprint));
+				float alpha = body * (1.0 - holes * 0.8) * (1.0 - pits * 0.55);
+				// and threads of it hang between the clots
+				float2 net = foam_lace(q * 1.6, density * 0.5, footprint * 1.6, time);
+				alpha = max(alpha, net.x * 0.4 * (1.0 - smoothstep(0.02, 0.08, footprint)) * smoothstep(0.15, 0.5, density));
+				float shade = lerp(0.72, 1.12, over) * lerp(1.0, 0.86, pits) * lerp(0.92, 1.08, value_noise2(q * 9.0 + 2.0));
+				return float2(alpha * smoothstep(0.0, 0.1, density), shade);
+			}
+
+			// the sheet of foam at a place that has ridden the water, place being where it started from
+			float2 foam_sheet(float2 place, float churned, float landed, float footprint) {
+				float2 p = place + (float2(value_noise2(place * 0.45), value_noise2(place * 0.45 + 19.0)) - 0.5) * 1.4;
+				float sheet = churned * lerp(0.5, 1.7, value_noise2(p * 0.35 + 7.0) * 0.65 + value_noise2(p * 1.1) * 0.35);
+				// and where a lip is coming down the water boils white
+				sheet = max(smoothstep(0.02, 0.8, sheet), landed);
+				return sheet > 0.0 ? surf_foam(p * 1.1, sheet, footprint * 1.1, water_data.time) : float2(0.0, 1.0);
+			}
+
 			float get_pixel_footprint(float t, float cos_incidence) {
 				float pixel_angle = 2.0 / (abs(water_data.projection[1][1]) * water_data.render_size.y);
 				return t * pixel_angle / sqrt(max(abs(cos_incidence), 0.03));
@@ -1093,7 +1148,7 @@ list.insert(
 				return TEXTURE(tex).SampleLevel(uv, 0.0);
 			}
 
-			]] .. nearshore_world.GetGLSL("water_data") .. breaker_lip.GetGLSL("water_data") .. [[
+			]] .. nearshore_world.GetGLSL("water_data") .. breaker_lip.GetGLSL("water_data") .. surf_mist.GetGLSL("water_data") .. [[
 
 			float4 get_wave_data(float2 world_xz, float footprint, out float resolved_variance) {
 				float4 data = float4(0.0);
@@ -2183,10 +2238,48 @@ if (w.volume >= 0) {
 				}
 
 				if (near > 0.0) {
-					float2 tumbling = lip_whitewater(surface_pos.xz, surface_pos.y + planet_drop(surface_pos.xz) - water_data.near_axis.z);
-					float cover = max(nearshore_foam(surface_pos.xz, above_footprint), tumbling.x) * near;
+					float height = surface_pos.y + planet_drop(surface_pos.xz) - water_data.near_axis.z;
+					float4 tumbling = lip_whitewater(surface_pos.xz, height);
+					float cover = max(nearshore_foam(surface_pos.xz, above_footprint), tumbling.x);
+					// a broken wave leaves a sheet behind it, solid while fresh and torn open as it thins. It is drawn where the
+					// water has carried it: one of two layers of travel at each spot, handing over as each runs out
+					float2 first, second;
+					nearshore_drift(surface_pos.xz, first, second);
+					second += float2(37.1, 11.7);
+					float patch = saturate((value_noise2(surface_pos.xz * 1.3) - 0.5) * 1.8 + 0.5);
+					float share = saturate((water_data.near_rect.w * 1.3 - 0.15 - patch) / 0.3 + 0.5);
+					float churned = nearshore_churned(surface_pos.xz);
+					float2 sheet = float2(0.0, 1.0);
+
+					if (share >= 1.0) {
+						sheet = foam_sheet(first, churned, tumbling.w, above_footprint);
+					} else if (share <= 0.0) {
+						sheet = foam_sheet(second, churned, tumbling.w, above_footprint);
+					} else {
+						sheet = lerp(foam_sheet(second, churned, tumbling.w, above_footprint), foam_sheet(first, churned, tumbling.w, above_footprint), share);
+					}
+
+					float shade = 1.0;
+
+					if (sheet.x > cover) {
+						cover = sheet.x;
+						shade = sheet.y;
+					}
+
+					// threads of it up the face, stretched the way the water is drawn
+					if (tumbling.z > 0.0) {
+						float2 threads = float2(dot(surface_pos.xz - water_data.near_rect.xy, water_data.near_axis.xy) * 1.5, height * 0.9 + surface_pos.z * 0.2 - water_data.time * 0.8);
+						float2 foam = surf_foam(threads, tumbling.z, above_footprint * 1.5, water_data.time);
+
+						if (foam.x * 0.75 > cover) {
+							cover = foam.x * 0.75;
+							shade = foam.y;
+						}
+					}
+
+					cover *= near;
 					float3 foam_light = sun_light * (clamp((sun.y + 0.4) / 1.4, 0.0, 1.0) / PI) + get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0), RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
-					color = lerp(color, foam_light * (0.66 + 0.2 * cover) * lerp(1.0, tumbling.y, saturate(tumbling.x * 2.0)), smoothstep(0.0, 1.0, cover) * 0.93);
+					color = lerp(color, foam_light * (0.66 + 0.2 * cover) * lerp(shade, tumbling.y, saturate(tumbling.x * 2.0)), smoothstep(0.0, 1.0, cover) * 0.93);
 					above_unfiltered = max(above_unfiltered, smoothstep(0.0, 0.1, cover));
 				}
 
@@ -2389,6 +2482,10 @@ if (w.volume >= 0) {
 				white += sun_light * smoothstep(0.72, 0.9, grain) * 0.5;
 				color = lerp(color, white, froth);
 				alpha = lerp(alpha, lerp(0.6, 1.0, smoothstep(0.25, 0.65, grain)), froth);
+				float2 veins = surf_foam(float2(flow.x * 1.5, flow.y * 0.7), 0.22, footprint * 1.5, water_data.time);
+				float vein = veins.x * (1.0 - froth) * smoothstep(0.1, 0.4, hit.along);
+				color = lerp(color, foam_light * veins.y * 0.85, vein * 0.45);
+				alpha = max(alpha, vein * 0.5);
 				// the edge breaks into fingers and then into separate lumps
 				float torn = value_noise2(float2(hit.local.x * 9.0, flow.y * 5.0)) * 0.45 + value_noise2(flow * float2(27.0, 19.0) + 3.0) * 0.55;
 				torn = lerp(torn, 0.55, smoothstep(0.03, 0.12, footprint));
@@ -2396,6 +2493,16 @@ if (w.volume >= 0) {
 				alpha *= 1.0 - smoothstep(torn - 0.1, torn + 0.1, edge * 0.8);
 				// the root runs into the crest without an edge
 				alpha *= smoothstep(0.0, 0.28, hit.along);
+				// the further it has curled the more of it has broken up into the air, which the mist takes over
+				float above = position.y - get_water_surface_height(position.xz);
+				float loose = max(
+					smoothstep(0.0, 0.45, hit.along - lerp(0.95, 0.4, smoothstep(0.7, 2.6, hit.reach))),
+					1.0 - smoothstep(0.1, 0.7, above)
+				);
+				float2 shred = flow * float2(5.0, 3.0);
+				float shreds = value_noise2(shred) * 0.55 + value_noise2(shred * 2.7 + 13.0) * 0.3 + value_noise2(shred * 7.1 + 29.0) * 0.15;
+				shreds = lerp(shreds, 0.5, smoothstep(0.08, 0.3, footprint));
+				alpha *= 1.0 - smoothstep(shreds - 0.12, shreds + 0.12, loose * 1.15);
 
 				lip_distance_t = hit.t;
 				lip_alpha = alpha * smoothstep(0.02, 0.2, hit.amount) * (1.0 - smoothstep(75.0, 100.0, hit.t));
@@ -2523,6 +2630,18 @@ if (w.volume >= 0) {
 
 					if (trace_breaker_lip(camera_origin, ray_dir, min(scene_t, ocean_t > 0.0 ? ocean_t : 1e30), lip)) {
 						shade_breaker_lip(lip, camera_origin + ray_dir * lip.t, ray_dir);
+					}
+
+					float mist_limit = min(scene_t, ocean_t > 0.0 ? ocean_t : 1e30);
+
+					if (lip_distance_t > 0.0 && lip_alpha > 0.5) mist_limit = min(mist_limit, lip_distance_t);
+
+					if (water_data.mist_box.z > 0.0) {
+						float3 sun = normalize(water_data.sun_direction);
+						float3 over = camera_origin + ray_dir * min(mist_limit, 30.0);
+						float3 sun_light = get_sun_illuminance() * get_water_sun_visibility(over, sun);
+						float3 ambient = get_ambient_irradiance(over, RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
+						mist_radiance = trace_surf_mist(camera_origin, ray_dir, mist_limit, jitter, sun_light, ambient, sun, mist_left, mist_distance);
 					}
 				}
 
