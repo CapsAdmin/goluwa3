@@ -25,6 +25,11 @@ local PARTICLE_SIDE = 1536
 local SPLAT_SIZE = 3072
 nearshore.SPLAT_SIZE = SPLAT_SIZE
 -- cells where water is slamming into something that can be listed at once
+-- how far under the ground the water of dry cells is kept, so that sampling the seabed coarsely or furniture standing on
+-- the floor never lifts it into view, and how high a dry cell stands before it is no beach but what stands on one (roofs,
+-- crowns of trees), the water of which goes down to the sea
+nearshore.DRY_DROP = 0.8
+nearshore.HIGH_FROM, nearshore.HIGH_TO = 2.0, 3.0
 local MAX_HITS = 65536
 nearshore.MAX_HITS = MAX_HITS
 -- how long each layer of the water's travel runs before it starts over, seconds
@@ -354,7 +359,9 @@ local function create_pipelines(self)
 			float2 v = c.x > 0.005 ? get_velocity(c) : float2(0.0);
 			float2 side = float2(-compute.axis.y, compute.axis.x);
 			float2 world = compute.axis * v.x + side * v.y;
-			float level = c.x > 0.005 ? bed_at(p) + c.x : bed_at(p) - 0.06;
+			// the water that physics floats things in is where the drawn water is: none above dry ground
+			float rise = bed_at(p) - compute.sea_level;
+			float level = c.x > 0.005 ? bed_at(p) + c.x : lerp(bed_at(p), compute.sea_level, smoothstep(]] .. nearshore.HIGH_FROM .. [[, ]] .. nearshore.HIGH_TO .. [[, rise)) - ]] .. nearshore.DRY_DROP .. [[;
 			float breaking = 0.0;
 
 			for (int y = 0; y < block; y++) {
@@ -1105,15 +1112,20 @@ function META:Update(cmd, dt)
 		for i = 0, FORCING_POINTS - 1 do
 			local eta = waves[i * 2]
 
-			if eta ~= NO_WAVE then
-				power, count = power + eta * eta, count + 1
-			end
+			if eta ~= NO_WAVE then power, count = power + eta * eta, count + 1 end
 		end
 
 		if count > 0 then
 			power = power / count
 			self.wave_power = self.wave_power and
-				(self.wave_power + (power - self.wave_power) * (1 - math.exp(-dt / 30))) or
+				(
+					self.wave_power + (
+						power - self.wave_power
+					) * (
+						1 - math.exp(-dt / 30)
+					)
+				)
+				or
 				power
 			-- about twice the wave height, and a little for the swash itself
 			self.reach = 0.15 + 8 * math.sqrt(self.wave_power)

@@ -72,12 +72,11 @@ local incoming, incoming_warmed
 local blend, other, mix = nil, nil, 0
 local looked_x, looked_z = math.huge, math.huge
 local published = ffi.new("float[?]", GRID_SIZE * GRID_SIZE * 8)
-
 -- the seabed is never taken deeper than this: far out the sea is deep enough that its waves do not feel the ground, and
 -- the simulation carries them from the edge as if it were shallow
 local MAX_DEPTH = 8
 -- how far under the ground the water of dry cells is kept
-local DRY_DROP = 0.8
+local DRY_DROP = nearshore.DRY_DROP
 
 local function smoothstep(from, to, x)
 	local t = math.clamp((x - from) / (to - from), 0, 1)
@@ -494,7 +493,7 @@ local function create()
 						// is sampled coarsely, and furniture and decks are more or less than it says. Ground this high is no beach but whatever stands on one, roofs and
 						// the crowns of trees that the seabed counts as ground: their water goes down to the sea, not up to float above what
 						// is really there
-						float high = smoothstep(2.0, 3.0, bed - compute.sea_level);
+						float high = smoothstep(]] .. nearshore.HIGH_FROM .. [[, ]] .. nearshore.HIGH_TO .. [[, bed - compute.sea_level);
 						float level = wet ? bed + h : lerp(bed, compute.sea_level, high) - DRY_DROP;
 						float here = bed + h;
 						float2 slope = wet ? float2(
