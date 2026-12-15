@@ -2102,10 +2102,20 @@ if (w.volume >= 0) {
 					float exit_t = dot(bent, bent) > 0.0 ? trace_water_exit(normalize(bent), surface_pos, 60.0) : -1.0;
 
 					if (exit_t > 0.0) {
-						above_path_len = exit_t;
-						above_refracted_dir = normalize(bent);
-						above_has_floor = false;
-						above_behind = sample_environment_specular(water_data.env_tex, ray_dir, float3(0.0, 1.0, 0.0), 0.05);
+						// out through the far side of the wave, bent by that side's slope. Past the critical angle (Snell's window) nothing
+						// gets out and what the eye sees is the water's own colour, so the path is left as it was
+						float3 exit_xz = surface_pos + normalize(bent) * exit_t;
+						float variance;
+						float2 exit_slope = get_wave_data(exit_xz.xz, 0.0, variance).gb;
+						float3 exit_up = normalize(float3(-exit_slope.x, 1.0, -exit_slope.y));
+						float3 out_dir = refract(normalize(bent), -exit_up, w.ior);
+
+						if (dot(out_dir, out_dir) > 0.0 && out_dir.y > 0.0) {
+							above_path_len = exit_t;
+							above_refracted_dir = normalize(bent);
+							above_has_floor = false;
+							above_behind = sample_environment_specular(water_data.env_tex, normalize(out_dir), float3(0.0, 1.0, 0.0), 0.05);
+						}
 					}
 				}
 
