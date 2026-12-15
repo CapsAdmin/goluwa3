@@ -101,6 +101,24 @@ function export.Prepare(cells)
 						bool wet = h > 0.005;
 						float level = nearshore_level(bed, h, compute.sea_level);
 						float here = bed + h;
+
+						// a dry cell next to wet ones carries the water's level on over itself, as a plane under the ground: where
+						// the ground rises through it is the edge of the water, which then lies where it does and not at a cell
+						// centre, the edge a drop to under the ground would make
+						if (!wet) {
+							float reaching = -1e9;
+
+							for (int y = -1; y <= 1; y++) {
+								for (int x = -1; x <= 1; x++) {
+									int j = cell_index(pixel + int2(x, y));
+									float hj = Cells(compute.state).c[j].x;
+
+									if (hj > 0.005) reaching = max(reaching, Floats(compute.bed).f[j] + hj);
+								}
+							}
+
+							if (reaching > -1e8) level = max(level, reaching);
+						}
 						float2 slope = wet ? float2(
 							level_at(pixel + int2(1, 0), here) - level_at(pixel - int2(1, 0), here),
 							level_at(pixel + int2(0, 1), here) - level_at(pixel - int2(0, 1), here)
