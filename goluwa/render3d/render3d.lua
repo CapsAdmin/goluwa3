@@ -449,6 +449,7 @@ local default_pass_paths = {
 	"goluwa/render3d/scene/emitters_debug_pass.lua",
 	"goluwa/render3d/gbuffer/inspect_pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",
+	"goluwa/render3d/post/filters_pass.lua",
 }
 render3d.default_pass_paths = default_pass_paths
 render3d.bundles = render3d.bundles or table.weak("k")

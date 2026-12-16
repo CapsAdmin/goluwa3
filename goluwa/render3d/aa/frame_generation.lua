@@ -7,6 +7,7 @@ local event = import("goluwa/event.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
+local filters = import("goluwa/render3d/post/filters.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local optical_flow = import("goluwa/render3d/aa/optical_flow.lua")
 local frame_generation = {}
@@ -1156,7 +1157,8 @@ local function compose(cmd, target, source)
 end
 
 function frame_generation.Compose(cmd, ui, generated, real)
-	local scene = render3d.pipelines.blit_compute:GetFramebuffer():GetAttachment("color")
+	local scene = filters.GetOutputTexture() or
+		render3d.pipelines.blit_compute:GetFramebuffer():GetAttachment("color")
 	ensure_resources(scene)
 	state.scene = scene
 	state.ui = ui

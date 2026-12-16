@@ -21,7 +21,8 @@ T.Test3D("Graphics render3d passes are drawn in the order of the default pass fi
 	T(index_of(sorted, "gbuffer") < index_of(sorted, "lighting"))["=="](true)
 	T(index_of(sorted, "caustics") < index_of(sorted, "lighting"))["=="](true)
 	T(index_of(sorted, "lighting") < index_of(sorted, "taa"))["=="](true)
-	T(index_of(sorted, "blit"))["=="](#sorted)
+	T(index_of(sorted, "blit"))["=="](#sorted - 1)
+	T(index_of(sorted, "filters"))["=="](#sorted)
 end)
 
 T.Test3D("Graphics render3d a pass registered before the pass it comes after is sorted behind it", function()

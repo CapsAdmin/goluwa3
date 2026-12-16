@@ -9,6 +9,7 @@ local Color = import("goluwa/structs/color.lua")
 local grade = import("goluwa/render3d/post/grade.lua")
 local exposure = import("goluwa/render3d/post/exposure.lua")
 local lens = import("goluwa/render3d/post/lens.lua")
+local filters = import("goluwa/render3d/post/filters.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local WIDTH = 460
 local POLL_INTERVAL = 0.1
@@ -33,6 +34,57 @@ end
 local function add_node(group, node)
 	nodes[#nodes + 1] = node
 	group.Children[#group.Children + 1] = node
+end
+
+local function add_pvar_node(group, key, text)
+	local node = pvar_node.Build(pvars.GetObject(key):GetInfo(), function(value)
+		pvars.Set(key, value)
+	end)
+	node.Text = text
+	node.GetValue = function()
+		return pvars.Get(key)
+	end
+	add_node(group, node)
+end
+
+local function add_filter_groups(items)
+	for _, filter in ipairs(filters.GetAll()) do
+		local name = filter.Name
+		local group = {Key = "filter/" .. name, Text = filter.Label, Tab = "Filters", Children = {}}
+		items[#items + 1] = group
+		add_pvar_node(group, filters.GetEnabledKey(name), "enabled")
+		local options = {}
+
+		for i, preset in ipairs(filters.GetPresetNames(name)) do
+			options[i] = {Text = preset, Value = preset}
+		end
+
+		options[#options + 1] = {Text = "custom", Value = "custom"}
+
+		local function get_preset()
+			return filters.GetPreset(name) or "custom"
+		end
+
+		add_node(
+			group,
+			{
+				Key = "filter/" .. name .. "/preset",
+				Text = "preset",
+				Description = "every setting below at once",
+				Type = "enum",
+				Options = options,
+				Value = get_preset(),
+				GetValue = get_preset,
+				OnChange = function(_, value)
+					if value ~= "custom" then filters.ApplyPreset(name, value) end
+				end,
+			}
+		)
+
+		for _, param in ipairs(filter.Params) do
+			add_pvar_node(group, filters.GetParamKey(name, param.key), (param.key:gsub("_", " ")))
+		end
+	end
 end
 
 local function build_items()
@@ -314,6 +366,8 @@ local function build_items()
 	for _, item in ipairs(eye_items) do
 		items[#items + 1] = item
 	end
+
+	add_filter_groups(items)
 
 	return items
 end

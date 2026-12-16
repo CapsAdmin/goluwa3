@@ -14,6 +14,7 @@ local local_adaptation = import("goluwa/render3d/post/local_adaptation.lua")
 local scopes = import("goluwa/render3d/post/scopes.lua")
 local afterimage = import("goluwa/render3d/post/afterimage.lua")
 local lens_flare = import("goluwa/render3d/post/lens_flare.lua")
+local filters = import("goluwa/render3d/post/filters.lua")
 local lens = import("goluwa/render3d/post/lens.lua")
 local bloom = import("goluwa/render3d/post/bloom.lua")
 local blur = import("goluwa/render/blur.lua")
@@ -597,6 +598,20 @@ local compute_shader = [[
 		return lerp(x * (mapped / m), float3(mapped), compressed * compressed);
 	}
 
+	// a video camera's narrow range: each channel rolls into a hard ceiling on its own, and what gets near it loses its
+	// color, so a sky brighter than what the exposure is set for turns white
+	float3 camera_response(float3 exposed, float saturation) {
+		const float knee = 0.55;
+		float3 x = max(exposed, float3(0.0));
+		float3 shoulder = knee + (1.0 - knee) * (1.0 - exp(-(x - knee) / (1.0 - knee)));
+		float3 developed = saturate(select(x > knee, shoulder * 1.04, x));
+		float peak = max(x.r, max(x.g, x.b));
+		float grey = dot(developed, float3(0.2126, 0.7152, 0.0722));
+		float kept = saturation * (1.0 - smoothstep(0.55, 1.5, peak));
+
+		return saturate(lerp(float3(grey), developed, kept));
+	}
+
 	]] .. ROD_RESPONSE_GLSL .. render3d.bloom_threshold_glsl .. [[
 
 	]] .. exposure_model.GetCameraSettingsGLSL("compute") .. lens.GetGLSL("lens_data") .. [[
@@ -742,6 +757,8 @@ local compute_shader = [[
 		if (compute.output_mode == 0) {
 			if (compute.debug_passthrough != 0) {
 				col = clamp(col, 0.0, 1.0);
+			} else if (compute.camera_on != 0) {
+				col = grade_display(camera_response(col * exposure * compute.camera_gain, compute.camera_saturation)) * display_scale;
 			} else if (compute.tonemapper >= 5) {
 				float3 exposed = col * exposure;
 				col = grade_display_log(clamp(log_encode(exposed, compute.tonemapper), 0.0, 1.0), clamp(tonemap(exposed, 4), 0.0, 1.0)) * display_scale;
@@ -758,6 +775,8 @@ local compute_shader = [[
 
 			if (compute.debug_passthrough != 0) {
 				nits = clamp(col, 0.0, 1.0) * compute.hdr_paper_white;
+			} else if (compute.camera_on != 0) {
+				nits = grade_display(camera_response(col * exposure * compute.camera_gain, compute.camera_saturation)) * effective_paper_white;
 			} else if (compute.tonemapper >= 5) {
 				float3 exposed = col * exposure;
 				nits = grade_display_log(clamp(log_encode(exposed, compute.tonemapper), 0.0, 1.0), clamp(tonemap(exposed, 4), 0.0, 1.0)) * effective_paper_white;
@@ -917,7 +936,7 @@ for _, pass in ipairs{
 				Format = "rgba16f",
 				Access = "writeonly",
 				Attachment = "color",
-				DstStage = "fragment",
+				DstStage = {"compute", "fragment"},
 			},
 		},
 		SampledImages = {
@@ -1039,6 +1058,9 @@ for _, pass in ipairs{
 			{"viewer_adaptation", "float"},
 			{"hdr_peak", "float"},
 			{"dither_steps", "float"},
+			{"camera_on", "int"},
+			{"camera_gain", "float"},
+			{"camera_saturation", "float"},
 			{"has_exposure_tex", "int"},
 			{"tonemapper", "int"},
 			{"test_chart", "int"},
@@ -1084,6 +1106,10 @@ for _, pass in ipairs{
 			block.dither_steps = dither:Get() and 2 ^ bits - 1 or 0
 			block.tonemapper = render3d.GetTonemapperIndex()
 			block.test_chart = chart_enabled:Get() and 1 or 0
+			local camera_stops, camera_saturation = filters.GetCamera()
+			block.camera_on = camera_stops and 1 or 0
+			block.camera_gain = 2 ^ (camera_stops or 0)
+			block.camera_saturation = camera_saturation or 1
 			write_bloom_strength(block.bloom_strength)
 			block.bloom_threshold = render3d.GetBloomThreshold()
 			block.night_vision = exposure_model.IsEye() and exposure_model.Get("eye.night_vision") and 1 or 0
