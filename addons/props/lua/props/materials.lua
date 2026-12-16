@@ -85,7 +85,6 @@ local PLAIN = {MetallicMultiplier = 0, SpecularMultiplier = 0.5}
 local GROUND = {
 	MetallicMultiplier = 0,
 	SpecularMultiplier = 0.5,
-	DecalReceiver = projected_decals.RECEIVE_STATIC,
 }
 local METAL = {MetallicMultiplier = 1}
 surface(
@@ -1163,7 +1162,6 @@ do
 				Porosity = 1,
 				Moss = 1,
 				TextureCavity = 1,
-				DecalReceiver = projected_decals.RECEIVE_STATIC,
 			},
 		}
 	)
@@ -1204,7 +1202,6 @@ for name, asphalt in pairs{
 				MetallicMultiplier = 0,
 				SpecularMultiplier = 0.5,
 				SurfaceType = "asphalt",
-				DecalReceiver = projected_decals.RECEIVE_STATIC,
 			},
 		}
 	)
@@ -1239,7 +1236,6 @@ do
 				Grime = 1,
 				Moss = 0.6,
 				TextureCavity = 1,
-				DecalReceiver = projected_decals.RECEIVE_STATIC,
 			},
 		}
 	)
@@ -1320,7 +1316,6 @@ do
 				Grime = 1,
 				Moss = 0.3,
 				TextureCavity = 1,
-				DecalReceiver = projected_decals.RECEIVE_STATIC,
 			},
 		}
 	)
@@ -1354,7 +1349,6 @@ do
 					SurfaceType = "dirt",
 					Grime = 1,
 					TextureCavity = 1,
-					DecalReceiver = projected_decals.RECEIVE_STATIC,
 				},
 			}
 		)

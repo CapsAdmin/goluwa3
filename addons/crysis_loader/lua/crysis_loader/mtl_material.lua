@@ -375,8 +375,8 @@ local function apply_cry_material_node(self, material_node, material_path)
 
 	self:SetDoubleSided(leaves or bit.band(mtl_flags, MTL_FLAG_2SIDED) ~= 0)
 
-	if shader ~= "Vegetation" and not self:GetTranslucent() and not self:GetDecal() then
-		self:SetDecalReceiver(projected_decals.RECEIVE_STATIC)
+	if shader == "Vegetation" or self:GetTranslucent() or self:GetDecal() then
+		self:SetDecalReceiver(0)
 	end
 
 	if shader == "Vegetation" then

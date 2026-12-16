@@ -936,6 +936,8 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 				surface.N = get_normal_map(displacement.uv);
 			}
 
+			if (in_instance_dynamic >= 1.5) surface.decal_receiver = 0.0;
+
 			write_surface_features(surface);
 			write_velocity(displacement.world_pos, in_prev_position + (displacement.world_pos - in_position));
 			]] .. (

@@ -678,7 +678,7 @@ end
 Visual:StartStorable()
 Visual:GetSet("Visible", true)
 Visual:GetSet("CastShadows", true)
-Visual:GetSet("ReceivesDecals", true)
+Visual:GetSet("ReceivesDecals", true, {callback = "InvalidateRenderEntries"})
 Visual:GetSet("RaysOnly", false)
 Visual:GetSet("ViewHidden", false)
 Visual:GetSet("InSceneBVH", true)

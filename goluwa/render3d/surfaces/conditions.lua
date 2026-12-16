@@ -553,7 +553,7 @@ local function get_sim_glsl()
 
 				uint id = uint(int(q.CandidateInstanceID()));
 
-				if (scene_hit_exists(id, scene_query_primitive(q, false)) && scene_instances[id].dynamic < 0.5) q.CommitNonOpaqueTriangleHit();
+				if (scene_hit_exists(id, scene_query_primitive(q, false)) && fmod(scene_instances[id].dynamic, 2.0) < 0.5) q.CommitNonOpaqueTriangleHit();
 			}
 
 			if (q.CommittedStatus() == COMMITTED_NOTHING) return false;
@@ -1445,7 +1445,7 @@ function surface_conditions.GetGLSL(block_name)
 			e.N = normalize(noise_N);
 			bool found = false;
 
-			if (SURFACE_CONDITIONS != 0 && dynamic < 0.5 && BLOCK.effect_active != 0 && all((P >= BLOCK.effect_min)) && all((P <= BLOCK.effect_max))) {
+			if (SURFACE_CONDITIONS != 0 && fmod(dynamic, 2.0) < 0.5 && BLOCK.effect_active != 0 && all((P >= BLOCK.effect_min)) && all((P <= BLOCK.effect_max))) {
 				found = sample_surface_condition_field(P, N, e);
 			}
 

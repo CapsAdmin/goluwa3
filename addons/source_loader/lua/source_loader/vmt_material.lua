@@ -1542,11 +1542,6 @@ do
 
 		if vmt.nocull then self:SetDoubleSided(true) end
 
-		-- world geometry only: models share their materials between props and characters
-		if OVERBRIGHT_SHADERS[shader] then
-			self:SetDecalReceiver(projected_decals.RECEIVE_STATIC)
-		end
-
 		local file_name = file_path.GetFileNameFromPath(self.Name):lower()
 
 		if
