@@ -7,6 +7,7 @@ local camera_modes = import("lua/camera_modes.lua")
 import("lua/seat_camera.lua")
 local outfit = import("lua/outfit.lua")
 local screen_shake = import("lua/screen_shake.lua")
+local handheld = import("lua/handheld.lua")
 local META = objects.CreateTemplate("camera")
 local VIEW_SCALE_TIME = 0.2
 local view_scale = pvars.Setup2{
@@ -69,6 +70,38 @@ function META:Initialize()
 	self.default_near_z = self.view:GetNearZ()
 	self:AddGlobalEvent("LateUpdate")
 	self:SetActive(self.Active)
+end
+
+-- moves the view around where the player aims while the weapon in their hand is a handheld camera
+function META:ApplyHandheld(dt, position, rotation)
+	local movement = self.Owner.character_movement
+	local holder = self.Owner.weapon_holder
+	local weapon = holder and holder:GetWeapon("right")
+
+	if
+		not weapon or
+		not weapon.weapon:IsHandheld()
+		or
+		not movement or
+		movement.dead or
+		holder:IsSeated() or
+		third_person.IsEnabled() or
+		camera_modes.GetActive()
+	then
+		self.handheld = nil
+		return position, rotation
+	end
+
+	self.handheld = self.handheld or handheld.New()
+	local velocity = self.Owner.rigid_body:GetVelocity()
+	local held_rotation, offset = self.handheld:Update(
+		dt,
+		rotation,
+		math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z),
+		movement:GetGrounded(),
+		velocity.y
+	)
+	return position + held_rotation:VecMul(offset) * movement.Scale, held_rotation
 end
 
 function META:OnLateUpdate(dt)
@@ -188,6 +221,9 @@ function META:OnLateUpdate(dt)
 		view:SetRotation(rotation)
 	end
 
+	local held_position, held_rotation = self:ApplyHandheld(dt, position, view:GetRotation())
+	position = held_position
+	view:SetRotation(held_rotation:Copy())
 	local shake, roll = screen_shake.Get()
 
 	if shake then

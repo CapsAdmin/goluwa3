@@ -131,6 +131,14 @@ local function build_items()
 		add_node(effects, node)
 	end
 
+	if pvars.IsSetup("r_handheld_strength") then
+		local handheld = add_group(items, camera_groups, "look/Camera/", "Handheld camera", "Camera")
+
+		for _, name in ipairs{"strength", "sway", "tremor", "walk", "follow"} do
+			add_pvar_node(handheld, "r_handheld_" .. name, name)
+		end
+	end
+
 	local grade_options = {}
 
 	for name in pairs(grade.presets) do

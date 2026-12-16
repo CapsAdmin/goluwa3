@@ -84,6 +84,7 @@ end
 
 weapons.Loadout = {
 	"weapon_camera",
+	"weapon_camcorder",
 	"weapon_physgun",
 	"weapon_pistol",
 	"weapon_hands",
@@ -95,6 +96,7 @@ weapons.Loadout = {
 
 for _, name in ipairs{
 	"camera",
+	"camcorder",
 	"physgun",
 	"pistol",
 	"grenade",
