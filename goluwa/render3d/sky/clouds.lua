@@ -81,6 +81,8 @@ clouds.LAYER_DEFAULTS = {
 	regional_coverage = 0.4,
 	regional_size = 0.7,
 	regional_depth = 0.5,
+	shear = 0.3,
+	warp = 0.12,
 }
 
 local function create_layer(params)
@@ -667,6 +669,7 @@ function clouds.GetBlockLayout()
 		{"cloud_layer_offset2", "vec4", clouds.MAX_LAYERS},
 		{"cloud_layer_vary", "vec4", clouds.MAX_LAYERS},
 		{"cloud_layer_region", "vec4", clouds.MAX_LAYERS},
+		{"cloud_layer_motion", "vec4", clouds.MAX_LAYERS},
 		{"cloud_coverage_map_tex", "int"},
 		{"cloud_coverage_map_rect", "vec4"},
 		{"cloud_light_direction", "vec4"},
@@ -683,6 +686,10 @@ function clouds.WriteBlock(self, block)
 	block.cloud_detail_min_mip = detail_min_mip:Get()
 	block.cloud_layer_steps = math.max(math.floor(layer_steps:Get() * quality.Get().cloud_step_scale), 1)
 	block.cloud_mean_transmittance = clouds.GetMeanTransmittance(clouds.light_direction)
+
+	local wind = atmosphere.GetWind()
+	local wind_speed = math.sqrt(wind.x * wind.x + wind.z * wind.z)
+	local lean = wind_speed > 0 and math.min(atmosphere.GetWindStrength(), 1) / wind_speed or 0
 
 	for i, layer in ipairs(layers) do
 		local k = i - 1
@@ -720,6 +727,11 @@ function clouds.WriteBlock(self, block)
 		region[0] = layer.regional_coverage
 		region[1] = layer.flat and 0 or layer.regional_size
 		region[2] = layer.flat and 0 or layer.regional_depth
+		local motion = block.cloud_layer_motion[k]
+		local shear = layer.flat and 0 or layer.shear * lean
+		motion[0] = wind.x * shear
+		motion[1] = wind.z * shear
+		motion[2] = layer.flat and 0 or layer.warp
 	end
 
 	local map = clouds.coverage_map
@@ -868,6 +880,8 @@ function clouds.GetGLSL(block)
 		static const float CLOUD_DETAIL_WARP_AMOUNT = 0.5;
 		static const float CLOUD_DETAIL_WARP_FREQUENCY = 0.7;
 		static const float CLOUD_DETAIL_WARP_LOD = 2.0;
+		static const float CLOUD_SHAPE_WARP_FREQUENCY = 0.5;
+		static const float CLOUD_SHAPE_WARP_SPEED = 2.0;
 		static const float CLOUD_BODY_SCALE = 2.2;
 		static const float CLOUD_BODY_DEPTH = 0.9;
 		static const float CLOUD_BODY_SHELL = 0.8;
@@ -1014,7 +1028,8 @@ function clouds.GetGLSL(block)
 
 			if (hf <= 0.0 || hf >= 1.0) return 0.0;
 
-			float2 shape_xz = (p.xz + offset.zw) / scale.y;
+			float4 motion = CLOUD_BLOCK.cloud_layer_motion[i];
+			float2 shape_xz = (p.xz + offset.zw - motion.xy * (alt - shape.x)) / scale.y;
 			float4 region = cloud_region(shape_xz);
 			float4 regional = CLOUD_BLOCK.cloud_layer_region[i];
 			float coverage = cloud_coverage(i, p.xz, weather, region);
@@ -1034,6 +1049,11 @@ function clouds.GetGLSL(block)
 			float far_density = far * unresolved;
 			float3 uvw = float3(shape_xz.x, (alt + offset2.x) / scale.y + region.r, shape_xz.y);
 			float lod = log2(max(footprint * ]] .. clouds.BASE_NOISE_SIZE .. [[.0 / scale.y, 1.0));
+
+			if (motion.z > 0.0) {
+				float3 warp_uvw = float3(shape_xz.x, alt / scale.y, shape_xz.y) * CLOUD_SHAPE_WARP_FREQUENCY + float3(0.0, offset2.x / scale.y * CLOUD_SHAPE_WARP_SPEED, 0.0);
+				uvw += (cloud_base_noise.SampleLevel(warp_uvw, max(lod, CLOUD_DETAIL_WARP_LOD) + 1.0).rgb - 0.5) * motion.z;
+			}
 			float heaps = style.x * (1.0 - style.z);
 			float top = 1.0 - regional.z * region.a;
 

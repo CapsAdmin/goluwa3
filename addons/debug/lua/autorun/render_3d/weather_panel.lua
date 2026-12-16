@@ -104,6 +104,8 @@ local LAYER_FIELDS = {
 	{"regional_depth", 0, 1, 3},
 	{"evolution", 0, 2, 3},
 	{"wind_scale", 0, 10, 2},
+	{"shear", 0, 2, 3},
+	{"warp", 0, 0.5, 3},
 	{"weather_scale", 5000, 100000, 0},
 	{"shape_scale", 500, 20000, 0},
 	{"detail_scale", 50, 1000, 0},
