@@ -846,6 +846,7 @@ function clouds.GetGLSL(block)
 		static const float CLOUD_COARSE_STEPS = 4.0;
 		static const int CLOUD_EMPTY_STEPS = 6;
 		static const float CLOUD_PROBE_MARGIN = 0.08;
+		static const float CLOUD_GROUND_PROBE_SCALE = 0.35;
 		static const float CLOUD_LIT_TRANSMITTANCE = 0.003;
 		static const float CLOUD_HIDDEN_TRANSMITTANCE = 1e-4;
 		static const float CLOUD_SHAPE_PERIOD = ]] .. clouds.SHAPE_PERIOD .. [[.0;
@@ -1259,6 +1260,7 @@ function clouds.GetGLSL(block)
 				int budget = int(256.0 * quality);
 				int light_reuse = 0;
 				float light_od = 0.0;
+				float ground_probe_od = 0.0;
 
 				for (int k = 0; k < budget && t < t1; k++) {
 					// from far above a layer is crossed in a few km, so steps that grow with distance would test it at one height and skip it where that height is empty; the footprint stays the uncapped step
@@ -1311,6 +1313,9 @@ function clouds.GetGLSL(block)
 					float L_up = dot(up, L);
 					if (light_reuse <= 0) {
 						light_od = cloud_light_optical_depth(i, p, alt, L, max(L_up, 0.02), light_steps, frac(jitter * 7.31 + 0.37), view_footprint);
+						float3 sun_side = normalize(L - up * L_up + float3(1e-4, 0.0, 0.0));
+						ground_probe_od = cloud_density(i, p - up * CLOUD_SKY_PROBE_NEAR, alt - CLOUD_SKY_PROBE_NEAR, false, max(CLOUD_SKY_PROBE_NEAR, view_footprint)) * (CLOUD_SKY_PROBE_NEAR * 2.0)
+							+ cloud_density(i, p + (sun_side - up * 0.5) * CLOUD_SKY_PROBE_FAR, alt - CLOUD_SKY_PROBE_FAR * 0.5, false, max(CLOUD_SKY_PROBE_FAR, view_footprint)) * (CLOUD_SKY_PROBE_FAR * 1.17);
 						light_reuse = CLOUD_LIGHT_REUSE;
 					}
 
@@ -1330,7 +1335,9 @@ function clouds.GetGLSL(block)
 						+ cloud_density(i, p + up * CLOUD_SKY_PROBE_FAR, alt + CLOUD_SKY_PROBE_FAR, false, max(CLOUD_SKY_PROBE_FAR, view_footprint)) * (CLOUD_SKY_PROBE_FAR * 1.17)
 						+ density * 25.0;
 					float sky_visibility = 0.3 + 0.7 / (sky_od * 0.35 + 1.0);
-					float3 ambient = (ambient_top * exp(-column * (1.0 - hf)) + ambient_bottom * exp(-column * hf)) * sky_visibility * CLOUD_AMBIENT_SCALE;
+					float ground_od = ground_probe_od + density * 25.0;
+					float ground_visibility = max(exp(-column * hf), 1.0 / (ground_od * CLOUD_GROUND_PROBE_SCALE + 1.0));
+					float3 ambient = (ambient_top * exp(-column * (1.0 - hf)) * sky_visibility + ambient_bottom * ground_visibility) * CLOUD_AMBIENT_SCALE;
 					float3 S = density * (sun + ambient);
 					float T = exp(-density * dt);
 					radiance += transmittance * (S - S * T) / density;
