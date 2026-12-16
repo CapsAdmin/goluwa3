@@ -20,9 +20,8 @@ local sounds
 local sprites
 local sound_profiles
 local Beam
-local Material
 local runtime_decals
-local hole_material
+local impact_decals
 weapon_effects.Muzzles = {}
 
 function weapon_effects.RegisterMuzzle(name, config)
@@ -61,8 +60,8 @@ local function init()
 	sounds = import("lua/sounds.lua")
 	sound_profiles = import("lua/sound_profiles.lua")
 	Beam = import("goluwa/render3d/vfx/beam.lua")
-	Material = import("goluwa/render3d/material/material.lua")
 	runtime_decals = import("goluwa/render3d/surfaces/runtime_decals.lua")
+	impact_decals = import("lua/impact_decals.lua")
 	clips.Define(
 		"weapon_hit",
 		{
@@ -91,7 +90,6 @@ local TRACER_LENGTH = 2.2
 local TRACER_WIDTH = 0.014
 local TRACER_BRIGHTNESS = 150
 local MAX_HOLES = 256
-local HOLE_RADIUS = 0.045
 local HOLE_DEPTH = 0.05
 local HOLE_FADE = 2
 local HOLE_LIFE = 120
@@ -181,25 +179,19 @@ function weapon_effects.Draw(dt)
 	end
 end
 
-local function add_hole(position, normal, target, size)
-	if not hole_material then
-		hole_material = Material.New()
-		hole_material:SetAlbedoTexture(vfx.GetTexture("bullet_hole"))
-		hole_material:SetRoughnessMultiplier(1)
-		hole_material:SetMetallicMultiplier(0)
-	end
-
+local function add_hole(position, normal, target, size, kind)
 	hole_cursor = hole_cursor % MAX_HOLES + 1
 
 	if holes[hole_cursor] then runtime_decals.Remove(holes[hole_cursor]) end
 
-	local radius = HOLE_RADIUS * size * math.randomf(0.85, 1.15)
+	local material, width = impact_decals.Get(kind)
+	width = width * size * math.randomf(0.85, 1.15)
 	local body = target:IsValid() and target.rigid_body
 	holes[hole_cursor] = runtime_decals.Add{
 		Position = position,
 		Normal = normal,
-		Material = hole_material,
-		Size = Vec2(radius * 2, radius * 2),
+		Material = material,
+		Size = Vec2(width, width),
 		Depth = HOLE_DEPTH,
 		Angle = math.randomf(0, math.pi * 2),
 		Lifetime = HOLE_LIFE,
@@ -307,7 +299,8 @@ local function bullet(weapon, position, normal, force, target, surface, size)
 		nil,
 		IMPACT_KEEP
 	)
-	add_hole(position, normal, target, size)
+	local kind = impact_decals.GetKind(surface)
+	add_hole(position, normal, target, size, kind)
 end
 
 weapon_effects.Bullet = new_event("weapon_bullet", bullet, enabled, get_owner_client)
