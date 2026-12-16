@@ -640,6 +640,13 @@ do
 			cache.count = 0
 		end
 
+		-- another pipeline that pushed since wrote over what this one pushed
+		local push_serial = cmd.push_serial or 0
+
+		if cache.push_serial ~= push_serial then cache.count = 0 end
+
+		-- the caller pushes right after a true
+		cache.push_serial = push_serial + 1
 		local entries = cache.entries
 
 		for i = 1, cache.count do
@@ -651,7 +658,10 @@ do
 				entry.offset == offset and
 				entry.size == size
 			then
-				if memcmp(entry.snapshot, data, size) == 0 then return false end
+				if memcmp(entry.snapshot, data, size) == 0 then
+					cache.push_serial = push_serial
+					return false
+				end
 
 				ffi.copy(entry.snapshot, data, size)
 				return true

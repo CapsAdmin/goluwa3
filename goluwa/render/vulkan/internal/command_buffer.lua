@@ -1224,6 +1224,8 @@ function CommandBuffer:SetColorBlendEquation(first_attachment, blend_equation)
 end
 
 function CommandBuffer:PushConstants(layout, stage, binding, data_size, data)
+	-- push constants are one block shared by everything recorded here, see EasyPipeline:ShouldPushConstants
+	self.push_serial = (self.push_serial or 0) + 1
 	vulkan.lib.vkCmdPushConstants(
 		self.ptr[0],
 		layout.ptr[0],
