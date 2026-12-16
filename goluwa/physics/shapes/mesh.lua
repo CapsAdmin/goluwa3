@@ -371,12 +371,15 @@ function META:GetTypeName()
 	return "mesh"
 end
 
+-- 0 for an open surface: its signed volume only says where it sits relative to the origin. The area vectors of a closed one
+-- cancel out
 local function compute_polygon_signed_volume(polygon)
 	local triangles = triangle_mesh.GetPolygonTriangles(polygon)
 
 	if not triangles then return 0 end
 
 	local volume = 0
+	local area, area_x, area_y, area_z = 0, 0, 0, 0
 
 	for _, triangle in ipairs(triangles) do
 		local v0, v1, v2 = triangle.v0, triangle.v1, triangle.v2
@@ -387,6 +390,15 @@ local function compute_polygon_signed_volume(polygon)
 			) + v0.z * (
 				v1.x * v2.y - v1.y * v2.x
 			)
+		local ax, ay, az = v1.x - v0.x, v1.y - v0.y, v1.z - v0.z
+		local bx, by, bz = v2.x - v0.x, v2.y - v0.y, v2.z - v0.z
+		local x, y, z = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+		area = area + math.sqrt(x * x + y * y + z * z)
+		area_x, area_y, area_z = area_x + x, area_y + y, area_z + z
+	end
+
+	if math.sqrt(area_x * area_x + area_y * area_y + area_z * area_z) > area * 0.001 then
+		return 0
 	end
 
 	return volume / 6
