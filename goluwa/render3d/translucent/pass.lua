@@ -9,6 +9,7 @@ local model_pipeline = import("goluwa/render3d/gbuffer/model_pipeline.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local surface_lighting = import("goluwa/render3d/lighting/surface_lighting.lua")
+local projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local exposure_compensation = import("goluwa/render3d/translucent/exposure_compensation.lua")
 local light_grid = import("goluwa/render3d/lighting/light_grid.lua")
@@ -580,6 +581,27 @@ local MATERIAL_GLSL = [[
 					surface.specular = get_specular(in_uv);
 					surface.medium_slot = get_medium_slot();
 					surface.emissive = get_emissive(in_uv) + overlay_emissive;
+					int receiver = int(surface.decal_receiver * 15.0 + 0.5);
+					float decal_cover = 0.0;
+
+					if (!Decal && receiver != 0) {
+						ProjectedDecalSurface s;
+						s.albedo = surface.albedo;
+						s.N = surface.N;
+						s.roughness = surface.roughness_alpha;
+						s.metallic = surface.metallic;
+						s.cover = 0.0;
+
+						if (apply_projected_decals(lighting_data.decals, world_pos, ddx(world_pos), ddy(world_pos), geometric_N, receiver, -1.0, s)) {
+							surface.albedo = s.albedo;
+							surface.N = s.N;
+							surface.roughness_alpha = s.roughness;
+							surface.metallic = s.metallic;
+							surface.alpha = max(surface.alpha, s.cover);
+							decal_cover = s.cover;
+						}
+					}
+
 					t.surface = surface;
 					t.frag_coord = frag_position.xy;
 					t.world_pos = world_pos;
@@ -587,13 +609,13 @@ local MATERIAL_GLSL = [[
 					t.motion = get_screen_motion(world_pos, in_prev_position);
 					t.curvature = curvature;
 					t.refractive = !SimpleLighting && refraction.amount > 0.0;
-					t.refraction_params = float4(refraction.amount * (1.0 - overlay_cover), refraction.ior, refraction.abbe, refraction.thickness);
+					t.refraction_params = float4(refraction.amount * (1.0 - max(overlay_cover, decal_cover)), refraction.ior, refraction.abbe, refraction.thickness);
 					return true;
 				}
 ]]
 
 local function get_material_glsl()
-	return string.format("#define PRE_EXPOSURE_HEADROOM %.1f\n", post_source.PRE_EXPOSURE_HEADROOM) .. model_pipeline.BuildPBRSurfaceGlsl("lighting_data", true, "lighting_data") .. surface_overlays.GetGLSL("lighting_data") .. exposure_compensation.GetGLSL() .. translucent_moments.GLSL .. post_source.GetPreExposureGLSL("lighting_data") .. ibl.BEND_NORMAL_GLSL .. TRANSLUCENT_GLSL .. MATERIAL_GLSL
+	return string.format("#define PRE_EXPOSURE_HEADROOM %.1f\n", post_source.PRE_EXPOSURE_HEADROOM) .. model_pipeline.BuildPBRSurfaceGlsl("lighting_data", true, "lighting_data") .. surface_overlays.GetGLSL("lighting_data") .. projected_decals.GetGLSL() .. exposure_compensation.GetGLSL() .. translucent_moments.GLSL .. post_source.GetPreExposureGLSL("lighting_data") .. ibl.BEND_NORMAL_GLSL .. TRANSLUCENT_GLSL .. MATERIAL_GLSL
 end
 
 local function get_lighting_glsl()
@@ -851,6 +873,7 @@ table.insert(
 			froxel_fog.halo_block,
 			fragments.block,
 			surface_weather.rain_surface_block,
+			{"decals", "uint64_t"},
 		},
 		Write = function(self, block)
 			block.refraction_rays = scene_hits.refraction:Get() and 1 or 0
@@ -877,6 +900,7 @@ table.insert(
 				-1
 			fragments.WriteBlock(block)
 			surface_weather.WriteRainSurfaceBlock(self, block)
+			block.decals = projected_decals.GetAddress(self)
 			return block
 		end,
 		UploadScope = "frame",
