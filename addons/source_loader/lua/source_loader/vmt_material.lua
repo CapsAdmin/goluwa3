@@ -8,6 +8,7 @@ local Color = import("goluwa/structs/color.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec4 = import("goluwa/structs/vec4.lua")
+local projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local families = import("goluwa/render3d/material/families.lua")
 local acoustics = import("goluwa/audio/acoustics.lua")
@@ -1540,6 +1541,11 @@ do
 		if vmt.alphatestreference then self:SetAlphaCutoff(vmt.alphatestreference) end
 
 		if vmt.nocull then self:SetDoubleSided(true) end
+
+		-- world geometry only: models share their materials between props and characters
+		if OVERBRIGHT_SHADERS[shader] then
+			self:SetDecalReceiver(projected_decals.RECEIVE_STATIC)
+		end
 
 		local file_name = file_path.GetFileNameFromPath(self.Name):lower()
 
