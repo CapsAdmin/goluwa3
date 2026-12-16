@@ -337,7 +337,15 @@ local function write_record(mark, pipeline, now)
 	end
 
 	record.u[0], record.u[1], record.u[2], record.u[3] = 0, 1, 0, 1
+	local material = mark.material
+	local albedo = material:GetAlbedoTexture()
+	local ready = not (material.vmt_path and not material.vmt) and (not albedo or albedo:IsReady())
+
+	-- hidden and written again next time until it has loaded
+	if not ready then record.color[3] = 0 end
+
 	records_table:Touch(mark.slot)
+	return ready
 end
 
 function runtime_decals.Prepare(pipeline)
@@ -357,8 +365,7 @@ function runtime_decals.Prepare(pipeline)
 	local now = runtime_decals.GetTime()
 
 	for mark in pairs(dirty_marks) do
-		write_record(mark, pipeline, now)
-		dirty_marks[mark] = nil
+		if write_record(mark, pipeline, now) then dirty_marks[mark] = nil end
 	end
 
 	for index in pairs(dirty_buckets) do

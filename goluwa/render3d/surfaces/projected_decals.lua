@@ -64,6 +64,7 @@ local Record = ffi.typeof([[struct {
 	int32_t height_tex;
 	float relief;
 	float settle;
+	int32_t modulate;
 }]])
 local RECORD_SIZE = ffi.sizeof(Record)
 local Uint32Array = ffi.typeof("uint32_t[?]")
@@ -287,6 +288,7 @@ local function write_material(record, material, pipeline)
 
 	record.metallic_tex = metallic and metallic:IsValid() and pipeline:GetTextureIndex(metallic) or -1
 	record.metallic = material:GetMetallicMultiplier()
+	record.modulate = material:GetModulate() and 1 or 0
 end
 
 projected_decals.Record = Record
@@ -692,6 +694,7 @@ function projected_decals.GetGLSL()
 			int height_tex;
 			float relief;
 			float settle;
+			int modulate;
 		};
 
 		struct ProjectedDecalWords_t { uint v[]; }; typealias ProjectedDecalWords = Ptr<ProjectedDecalWords_t>;
@@ -705,6 +708,8 @@ function projected_decals.GetGLSL()
 			float3 N;
 			float roughness;
 			float metallic;
+			// how much of a see through surface the decals cover
+			float cover;
 		};
 
 		float2 projected_decal_inverse_bilinear(float2 p, float2 a, float2 b, float2 c, float2 d) {
@@ -827,9 +832,19 @@ function projected_decals.GetGLSL()
 
 			if (alpha <= 0.001) return false;
 
+			// source's mod2x multiplies in gamma space, grey leaving the surface as it is
+			if (d.modulate != 0) {
+				float3 shade = lerp(float3(1.0), 4.5948 * albedo.rgb * d.color.rgb, alpha);
+				float3 change = abs(shade - 1.0);
+				s.albedo = saturate(s.albedo * shade);
+				s.cover = max(s.cover, saturate(max(change.x, max(change.y, change.z))));
+				return true;
+			}
+
 			if (d.premultiplied != 0) albedo.rgb /= max(albedo.a, 1.0 / 255.0);
 
-							s.albedo = lerp(s.albedo, albedo.rgb * d.color.rgb, alpha);
+							s.cover = lerp(s.cover, 1.0, alpha);
+			s.albedo = lerp(s.albedo, albedo.rgb * d.color.rgb, alpha);
 			float roughness = d.roughness_tex >= 0 ? d.roughness * lerp(d.roughness_min, d.roughness_max, projected_decal_sample(d.roughness_tex, m.uv, uv_dx, uv_dy, lod)[d.roughness_channel]) : d.roughness;
 			s.roughness = lerp(s.roughness, roughness, alpha);
 			float metallic = d.metallic_tex >= 0 ? d.metallic * projected_decal_sample(d.metallic_tex, m.uv, uv_dx, uv_dy, lod)[d.metallic_channel] : d.metallic;
@@ -1040,6 +1055,7 @@ do
 				float3 P = decal_world_position(center, depth);
 				float3 geometric_N = oct_decode(]=] .. texel(fields.geometric_normal) .. "." .. fields.geometric_normal.swizzle .. [=[ * 2.0 - 1.0);
 				ProjectedDecalSurface s;
+				s.cover = 0.0;
 				s.albedo = srgb_to_linear(]=] .. albedo .. [=[.rgb);
 				s.N = oct_decode(]=] .. texel(fields.normal) .. "." .. fields.normal.swizzle .. [=[ * 2.0 - 1.0);
 				s.roughness = ]=] .. read(fields.roughness) .. [=[;

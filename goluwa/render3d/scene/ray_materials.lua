@@ -452,6 +452,7 @@ function ray_materials.GetMaterialGLSL()
 
 		float3 ray_material_decal_albedo(ray_material material, float3 P, float3 N, float3 albedo) {
 			ProjectedDecalSurface s;
+			s.cover = 0.0;
 			s.albedo = albedo;
 			s.N = N;
 			s.roughness = 1.0;
