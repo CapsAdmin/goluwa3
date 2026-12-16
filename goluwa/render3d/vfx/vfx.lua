@@ -399,6 +399,70 @@ do
 		end
 	end
 
+	local SLASH_SUBDIVISIONS = 6
+
+	-- velocity of the spline through a sample, in samples. zero where the blade stood still on either side, so a hitstop does not loop
+	local function limit(tx, ty, tz, limit_sq)
+		local length_sq = tx * tx + ty * ty + tz * tz
+
+		if length_sq <= limit_sq then return tx, ty, tz end
+
+		local scale = math.sqrt(limit_sq / length_sq)
+		return tx * scale, ty * scale, tz * scale
+	end
+
+	local function tangent(points, count, i)
+		local o = i * 3
+		local before = i > 0 and o - 3 or o
+		local after = i < count - 1 and o + 3 or o
+		local x, y, z = points[o], points[o + 1], points[o + 2]
+		local ax, ay, az = x - points[before], y - points[before + 1], z - points[before + 2]
+		local bx, by, bz = points[after] - x, points[after + 1] - y, points[after + 2] - z
+		return limit(
+			(ax + bx) / 2,
+			(ay + by) / 2,
+			(az + bz) / 2,
+			9 * math.min(ax * ax + ay * ay + az * az, bx * bx + by * by + bz * bz)
+		)
+	end
+
+	-- cubic hermite through every sample, into (count - 1) * SLASH_SUBDIVISIONS + 1 points
+	local function smooth(points, count, out)
+		local mx, my, mz = tangent(points, count, 0)
+
+		for i = 0, count - 2 do
+			local o = i * 3
+			local px, py, pz = points[o], points[o + 1], points[o + 2]
+			local qx, qy, qz = points[o + 3], points[o + 4], points[o + 5]
+			local nx, ny, nz
+
+			if i < count - 2 then
+				nx, ny, nz = tangent(points, count, i + 1)
+			else
+				-- the newest end carries the curve on, or the last stretch is straight until the next sample bends it
+				local dx, dy, dz = qx - px, qy - py, qz - pz
+				nx, ny, nz = limit(2 * dx - mx, 2 * dy - my, 2 * dz - mz, 9 * (dx * dx + dy * dy + dz * dz))
+			end
+
+			for j = 0, SLASH_SUBDIVISIONS - 1 do
+				local t = j / SLASH_SUBDIVISIONS
+				local t2, t3 = t * t, t * t * t
+				local a, b = 2 * t3 - 3 * t2 + 1, t3 - 2 * t2 + t
+				local c, d = 3 * t2 - 2 * t3, t3 - t2
+				local f = (i * SLASH_SUBDIVISIONS + j) * 3
+				out[f] = a * px + b * mx + c * qx + d * nx
+				out[f + 1] = a * py + b * my + c * qy + d * ny
+				out[f + 2] = a * pz + b * mz + c * qz + d * nz
+			end
+
+			mx, my, mz = nx, ny, nz
+		end
+
+		local last = (count - 1) * 3
+		local f = (count - 1) * SLASH_SUBDIVISIONS * 3
+		out[f], out[f + 1], out[f + 2] = points[last], points[last + 1], points[last + 2]
+	end
+
 	local function fill(history, count, x, y, z)
 		for i = 0, count - 1 do
 			local o = i * 3
@@ -499,16 +563,17 @@ do
 			local object = acquire(key)
 
 			if not object then
+				local points = (count - 1) * SLASH_SUBDIVISIONS + 1
 				object = setmetatable(
 					{
 						key = key,
 						beam = Beam.New{
-							Points = count,
+							Points = points,
 							Ribbon = true,
 							Material = get_tint_material(vfx.GetTexture("slash")),
 						},
 						pane = Beam.New{
-							Points = count,
+							Points = points,
 							Ribbon = true,
 							Material = get_pane_material(),
 						},
@@ -516,7 +581,10 @@ do
 						right = double_array(count * 3),
 						flat_left = double_array(count * 3),
 						flat_right = double_array(count * 3),
+						smooth_left = double_array(points * 3),
+						smooth_right = double_array(points * 3),
 						count = count,
+						points = points,
 					},
 					META
 				)
@@ -553,23 +621,25 @@ do
 			self.head = (self.head + 1) % count
 			unwrap(self.left, self.head, count, self.flat_left)
 			unwrap(self.right, self.head, count, self.flat_right)
-			self.beam:SetStripFlat(self.flat_left, self.flat_right, 0, 1)
-			self.pane:SetStripFlat(self.flat_left, self.flat_right, 0, 1)
+			smooth(self.flat_left, count, self.smooth_left)
+			smooth(self.flat_right, count, self.smooth_right)
+			self.beam:SetStripFlat(self.smooth_left, self.smooth_right, 0, 1)
+			self.pane:SetStripFlat(self.smooth_left, self.smooth_right, 0, 1)
 			local stretch = self.overlay_config.UVStretch
 
 			if stretch then
-				local right = self.flat_right
+				local right = self.smooth_right
 				local length = 0
 
-				for i = 3, count * 3 - 3, 3 do
+				for i = 3, self.points * 3 - 3, 3 do
 					local dx, dy, dz = right[i] - right[i - 3], right[i + 1] - right[i - 2], right[i + 2] - right[i - 1]
 					length = length + math.sqrt(dx * dx + dy * dy + dz * dz)
 				end
 
-				local last = (count - 1) * 3
-				local wx, wy, wz = right[last] - self.flat_left[last],
-				right[last + 1] - self.flat_left[last + 1],
-				right[last + 2] - self.flat_left[last + 2]
+				local last = (self.points - 1) * 3
+				local wx, wy, wz = right[last] - self.smooth_left[last],
+				right[last + 1] - self.smooth_left[last + 1],
+				right[last + 2] - self.smooth_left[last + 2]
 				self.overlay:SetUVScale(math.sqrt(wx * wx + wy * wy + wz * wz), math.max(length, 0.05) / stretch)
 			end
 		end

@@ -82,3 +82,50 @@ T.Test3D("A slash trail pane carries its overlay, fades at both ends and clears 
 	trail.beam:Remove()
 	trail.pane:Remove()
 end)
+
+T.Test3D("A slash trail curves through a fast swing and does not overshoot a stop", function()
+	local trail = vfx.AcquireSlashTrail(Color(1, 1, 1, 1), 1, 7, "crystallize", {UVScale = {1, 1}})
+	local step = math.rad(30)
+
+	local function push(i)
+		local x, y = math.cos(i * step), math.sin(i * step)
+		trail:Push(Vec3(x * 0.5, y * 0.5, -4), Vec3(x * 1.5, y * 1.5, -4))
+	end
+
+	for i = 0, 6 do
+		push(i)
+	end
+
+	local count = trail.pane.point_count
+	T(count)["=="](37)
+	local tip = trail.smooth_right
+	local sharpest, deepest = 0, 0
+
+	-- the oldest stretch starts from a one sided velocity, so judge from the second sample on
+	for i = 6, count - 2 do
+		local o = i * 3
+		local ax, ay = tip[o] - tip[o - 3], tip[o + 1] - tip[o - 2]
+		local bx, by = tip[o + 3] - tip[o], tip[o + 4] - tip[o + 1]
+		sharpest = math.max(sharpest, math.abs(math.atan2(ax * by - ay * bx, ax * bx + ay * by)))
+		deepest = math.max(deepest, math.abs(math.sqrt(tip[o] ^ 2 + tip[o + 1] ^ 2) - 1.5))
+	end
+
+	-- straight segments would turn 30 degrees at each sample and cut 0.051 inside the arc
+	T(math.deg(sharpest))["<"](10)
+	T(deepest)["<"](0.01)
+
+	for _ = 1, 3 do
+		push(6)
+	end
+
+	local stop = math.atan2(math.sin(6 * step), math.cos(6 * step))
+
+	for i = 0, count - 1 do
+		local angle = math.atan2(tip[i * 3 + 1], tip[i * 3])
+		T(angle)["<="](stop + 1e-6)
+	end
+
+	trail:Release()
+	trail.beam:Remove()
+	trail.pane:Remove()
+end)
