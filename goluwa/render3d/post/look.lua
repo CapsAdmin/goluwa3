@@ -1038,6 +1038,63 @@ look.Register(
 		{"curve", contrast = 0.25, brightness = 0.05},
 	}
 )
+look.Register(
+	"2004 camera phone",
+	{
+		{"gain", stops = 0.9},
+		{"softness", horizontal = 1.5, vertical = 1.5},
+		{"saturation", amount = -0.2},
+		{
+			"curve",
+			contrast = 0.15,
+			red = "0 0.02, 0.5 0.48, 0.92 1",
+			green = "0 0.06, 0.5 0.53, 0.92 1",
+			blue = "0 0.05, 0.5 0.47, 1 0.97",
+		},
+		{"grain", amount = 0.45, size = 2, color = true},
+		{"resolution", lines = 240},
+		{"sharpen", amount = 0.5},
+		{"mpeg", compression = 0.55, lines = 240, fps = 12, keyframe = 45},
+	}
+)
+look.Register(
+	"2009 smartphone",
+	{
+		{"gain", stops = 0.45},
+		{"softness", horizontal = 1.2, vertical = 1.2},
+		{"persistence", amount = 0.25},
+		{"saturation", amount = -0.15},
+		{"curve", contrast = -0.05, warmth = -0.3, all = "0 0.05, 0.5 0.52, 0.9 1"},
+		{"vignette", amount = 0.25},
+		{"grain", amount = 3, size = 2, color = true, follows_iso = true},
+		{"resolution", lines = 720},
+		{"sharpen", amount = 0.4},
+	}
+)
+look.Register(
+	"2015 smartphone",
+	{
+		{"local_adaptation", shadows = 0.5, highlights = 0.45, detail = 1.3},
+		{"saturation", amount = 0.3},
+		{"curve", contrast = 0.2},
+		{"vignette", amount = 0.15},
+		{"grain", amount = 2.5, color = true, follows_iso = true},
+		{"noise_reduction", amount = 0.4, size = 1, follows_iso = true},
+		{"sharpen", amount = 1.4, width = 2.5},
+		{"mpeg", compression = 0.15, lines = 1080, fps = 30, keyframe = 30},
+	}
+)
+look.Register(
+	"2024 smartphone",
+	{
+		{"local_adaptation", shadows = 0.55, highlights = 0.4, detail = 1.3},
+		{"grain", amount = 2, color = true, follows_iso = true},
+		{"noise_reduction", amount = 0.72, size = 1, follows_iso = true},
+		{"saturation", amount = 0.2},
+		{"curve", contrast = 0.08, brightness = 0.12},
+		{"sharpen", amount = 0.9, width = 1.5},
+	}
+)
 pvars.StartGroup("Post", "Look", {store = false})
 pvars.Setup2{
 	key = "r_look",

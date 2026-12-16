@@ -94,6 +94,113 @@ filters.Register{
 	},
 }
 filters.Register{
+	Name = "noise_reduction",
+	Label = "Noise reduction",
+	Category = "Signal",
+	Help = "a phone's noise reduction: fine texture smoothed flat like watercolour, edges kept",
+	Params = {
+		{
+			key = "amount",
+			default = 0.5,
+			min = 0,
+			max = 1,
+			help = "how strong a difference is still taken for noise",
+		},
+		{
+			key = "size",
+			default = 1.5,
+			min = 0.5,
+			max = 4,
+			help = "how far it smooths, in pixels of a 1080 line picture",
+		},
+		{
+			key = "follows_iso",
+			default = false,
+			help = "as a phone's: a quarter of the amount at ISO 100, all of it from ISO 800",
+		},
+	},
+	Block = function()
+		return {import("goluwa/render3d/post/exposure.lua").camera_block}
+	end,
+	Write = function(block)
+		import("goluwa/render3d/post/exposure.lua").WriteCameraBlock(block)
+	end,
+	Passes = {
+		{
+			Name = "fine",
+			Shader = function()
+				return import("goluwa/render3d/post/exposure.lua").GetCameraSettingsGLSL("filter_data") .. [[
+				float3 filter_pixel(float2 uv) {
+					float2 step_size = params.size * filter_data.output_size.y / 1080.0 / filter_data.output_size * 1.0;
+					float3 center = rgb_to_yiq(read_input(uv));
+					float amount = params.amount;
+					
+					if (params.follows_iso != 0) {
+						float iso = filter_data.exposure_tex == -1 ? 100.0 : camera_settings(sample_texture(TEXTURE(filter_data.exposure_tex), float2(0.5)).r).x;
+						amount *= saturate(0.25 + 0.25 * log2(max(iso / 100.0, 1.0)));
+					}
+					
+					float sigma = 0.02 + 0.2 * amount;
+					float3 sum = center;
+					float total = 1.0;
+
+					for (int y = -2; y <= 2; y++) {
+						for (int x = -2; x <= 2; x++) {
+							if (x == 0 && y == 0) continue;
+
+							float3 yiq = rgb_to_yiq(read_input(uv + step_size * float2(x, y)));
+							float3 difference = yiq - center;
+							// what differs by more than noise does is an edge, and is left out
+							float weight = exp(-float(x * x + y * y) / 8.0 - dot(difference, difference) / (sigma * sigma));
+							sum += yiq * weight;
+							total += weight;
+						}
+					}
+
+					return yiq_to_rgb(sum / total);
+				}
+			]]
+			end,
+		},
+		{
+			Name = "wide",
+			Shader = function()
+				return import("goluwa/render3d/post/exposure.lua").GetCameraSettingsGLSL("filter_data") .. [[
+				float3 filter_pixel(float2 uv) {
+					float2 step_size = params.size * filter_data.output_size.y / 1080.0 / filter_data.output_size * 2.0;
+					float3 center = rgb_to_yiq(read_previous(uv));
+					float amount = params.amount;
+					
+					if (params.follows_iso != 0) {
+						float iso = filter_data.exposure_tex == -1 ? 100.0 : camera_settings(sample_texture(TEXTURE(filter_data.exposure_tex), float2(0.5)).r).x;
+						amount *= saturate(0.25 + 0.25 * log2(max(iso / 100.0, 1.0)));
+					}
+					
+					float sigma = 0.02 + 0.2 * amount;
+					float3 sum = center;
+					float total = 1.0;
+
+					for (int y = -2; y <= 2; y++) {
+						for (int x = -2; x <= 2; x++) {
+							if (x == 0 && y == 0) continue;
+
+							float3 yiq = rgb_to_yiq(read_previous(uv + step_size * float2(x, y)));
+							float3 difference = yiq - center;
+							// what differs by more than noise does is an edge, and is left out
+							float weight = exp(-float(x * x + y * y) / 8.0 - dot(difference, difference) / (sigma * sigma));
+							sum += yiq * weight;
+							total += weight;
+						}
+					}
+
+					return yiq_to_rgb(sum / total);
+				}
+			]]
+			end,
+		},
+	},
+}
+filters.Register{
 	Name = "grain",
 	Label = "Grain",
 	Category = "Signal",
@@ -104,7 +211,7 @@ filters.Register{
 			key = "amount",
 			default = 0.25,
 			min = 0,
-			max = 1,
+			max = 4,
 			help = "strength of the noise",
 		},
 		{key = "size", default = 1, min = 1, max = 4, help = "size of a grain in pixels"},
