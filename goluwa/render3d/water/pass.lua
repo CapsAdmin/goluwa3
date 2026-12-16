@@ -1781,7 +1781,7 @@ list.insert(
 			}
 
 			float get_wetness(float3 world_pos, float above, float wave) {
-				float reach = (WET_REACH + wave * 0.3) * lerp(0.75, 1.25, value_noise2(world_pos.xz * 0.5) * 0.6 + value_noise2(world_pos.xz * 1.1 + 5.3) * 0.4);
+				float reach = (min(WET_REACH, 0.08 + wave * 2.0) + wave * 0.3) * lerp(0.75, 1.25, value_noise2(world_pos.xz * 0.5) * 0.6 + value_noise2(world_pos.xz * 1.1 + 5.3) * 0.4);
 				// where the surf is simulated, sand beyond its patch is soaked no higher than the simulation reaches
 				if (water_data.near_surface_tex >= 0) reach *= 0.55;
 				return 1.0 - smoothstep(reach * 0.35, reach, above);
