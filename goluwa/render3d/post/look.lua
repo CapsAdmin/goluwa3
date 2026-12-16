@@ -1030,6 +1030,14 @@ look.Register(
 		{"bars"},
 	}
 )
+look.Register(
+	"Model village",
+	{
+		{"dof", scale = 100, aperture = 1.4, max = 48},
+		{"saturation", amount = 0.35},
+		{"curve", contrast = 0.25, brightness = 0.05},
+	}
+)
 pvars.StartGroup("Post", "Look", {store = false})
 pvars.Setup2{
 	key = "r_look",

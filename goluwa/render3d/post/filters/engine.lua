@@ -199,14 +199,35 @@ register{
 	Name = "dof",
 	Label = "Depth of field",
 	Category = "Camera",
-	Help = "blur of what is out of focus, focused on the middle of the screen",
+	Help = "blur of what is out of focus, by distance",
 	Params = {
 		{
 			key = "max",
 			default = 24,
 			min = 2,
-			max = 64,
+			max = 96,
 			help = "the largest blur radius in pixels",
+		},
+		{
+			key = "distance",
+			default = 0,
+			min = 0,
+			max = 100,
+			help = "meters to the focus, 0 focuses on what is in the middle of the screen",
+		},
+		{
+			key = "scale",
+			default = 1,
+			min = 1,
+			max = 500,
+			help = "blurs as if the world were a model at 1 to this, which looks small",
+		},
+		{
+			key = "aperture",
+			default = 0,
+			min = 0,
+			max = 22,
+			help = "f number the blur is that of, 0 is the one the camera exposes with",
 		},
 	},
 }
