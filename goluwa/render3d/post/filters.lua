@@ -49,7 +49,18 @@ local system = import("goluwa/system.lua")
 local hdr_output = import("goluwa/render/hdr_output.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local filters = {}
-filters.categories = {"Camera", "Lens", "Eye", "Grade", "Signal", "Tape", "Film", "Video", "Broadcast", "Screen"}
+filters.categories = {
+	"Camera",
+	"Lens",
+	"Eye",
+	"Grade",
+	"Signal",
+	"Tape",
+	"Film",
+	"Video",
+	"Broadcast",
+	"Screen",
+}
 local registered = {}
 local sorted = {}
 local category_index = {}
@@ -320,12 +331,14 @@ local SHADER_HEADER = compute_helpers.GetColorHelpersGLSL() .. [[
 	}
 ]]
 
--- the config of one pass of a step: {id, filter, params, mix, state, pipelines, input}
+-- the config of one pass of a step: {slot, filter, params, mix, state, pipelines, input}
 function filters.BuildPipelineConfig(step, pass_index)
 	local filter = registered[step.filter]
 	local pass = filter.Passes[pass_index]
 	local is_last = pass_index == #filter.Passes
-	local name = "look" .. step.id .. "_" .. filter.Name .. "_" .. pass.Name
+	-- the name is what the pipeline is timed by and every name is kept for good, so it says which copy of the filter this
+	-- is, not which step
+	local name = "look_" .. filter.Name .. (step.slot > 1 and step.slot or "") .. "_" .. pass.Name
 	local reads = pass.Reads or {}
 	local read_glsl = ""
 

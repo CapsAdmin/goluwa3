@@ -285,6 +285,7 @@ local function release(step)
 	end
 
 	step.pipelines = {}
+	step.slot = nil
 end
 
 local function get_engine_order(name)
@@ -763,6 +764,25 @@ local function is_ready(step)
 	return true
 end
 
+-- the lowest number no other step of the filter has pipelines under
+local function get_free_slot(step, drawn)
+	local taken = {}
+
+	for _, other in ipairs(drawn) do
+		if other ~= step and other.filter == step.filter and other.slot then
+			taken[other.slot] = true
+		end
+	end
+
+	local slot = 1
+
+	while taken[slot] do
+		slot = slot + 1
+	end
+
+	return slot
+end
+
 -- makes the pipelines of the steps that need them and keeps their pictures at the right size, before anything draws
 function look.Update()
 	if removed_pipelines[1] then
@@ -775,7 +795,9 @@ function look.Update()
 		table.clear(removed_pipelines)
 	end
 
-	for _, step in ipairs(get_drawn_steps()) do
+	local drawn = get_drawn_steps()
+
+	for _, step in ipairs(drawn) do
 		local filter = filters.Get(step.filter)
 
 		-- registered again, an addon that was reloaded
@@ -795,6 +817,7 @@ function look.Update()
 				local pipeline = step.pipelines[pass.Name]
 
 				if not pipeline then
+					step.slot = step.slot or get_free_slot(step, drawn)
 					local config = filters.BuildPipelineConfig(step, i)
 					config.ComputePass = nil
 					config.TimingGroup = "post processing"
