@@ -35,6 +35,8 @@ local function uniform_buffer(tile_textures)
 			{"tiles_tex", "int"},
 			{"neighbors_tex", "int"},
 			{"bends_tex", "int"},
+			{"blurred_tex", "int"},
+			{"soften", "float"},
 			{"history_color_tex", "int"},
 			{"history_data_tex", "int"},
 			{"history_time_scale", "float"},
@@ -61,6 +63,11 @@ local function uniform_buffer(tile_textures)
 			block.bends_tex = tile_textures and
 				self:GetTextureIndex(render3d.pipelines.motion_blur_tiles:GetFramebuffer():GetAttachment("bend")) or
 				-1
+			local blur = render3d.pipelines.motion_blur
+			block.blurred_tex = blur.framebuffers and
+				self:GetTextureIndex(blur:GetFramebuffer():GetAttachment("color")) or
+				-1
+			block.soften = engine.motion_blur:Get("soften")
 			local has_history = history_frame == system.GetFrameNumber() - 1
 			block.history_color_tex = has_history and self:GetTextureIndex(get_history("color")) or -1
 			block.history_data_tex = has_history and self:GetTextureIndex(get_history("data")) or -1
@@ -102,6 +109,16 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 			static float2 gbuffer_scale;
 			static float exposure;
 			static float blur_scale;
+
+			// a blur reaching off screen goes the other way along its line instead: repeating the edge pixel smears it into
+			// stripes, and mirroring the picture at the edge folds what crosses it
+			int2 on_screen(int2 pixel, int2 offset) {
+				int2 p = pixel + offset;
+
+				if (any(p < int2(0)) || any(p >= size)) p = pixel - offset;
+
+				return clamp(p, int2(0), size - 1);
+			}
 
 			int2 gbuffer_pixel(int2 pixel) {
 				return int2((float2(pixel) + 0.5) * gbuffer_scale);
@@ -499,7 +516,7 @@ s_depth[index] = s_depth[index + stride];
 					for (int i = 0; i < count; i++) {
 						float t = (float(i) + 0.5 + noise) / float(count) - shift;
 						int2 offset = int2(round(path(center_blur, center_bend, t)));
-						int2 p = clamp(pixel + offset, int2(0), size - 1);
+						int2 p = on_screen(pixel, offset);
 						float depth = get_depth_of(p);
 						float z = get_z(p, depth);
 						float2 sample_motion = get_motion(p, depth);
@@ -554,7 +571,7 @@ s_depth[index] = s_depth[index + stride];
 						for (int i = 0; i < behind_steps; i++) {
 							float t = (float(i) + 0.5 + noise) / float(behind_steps) - shift;
 							int2 offset = int2(round(behind_blur * t));
-							int2 p = clamp(pixel + offset, int2(0), size - 1);
+							int2 p = on_screen(pixel, offset);
 
 							if (get_z(p, get_depth_of(p)) >= min_z) {
 								behind_sum += get_color(p);
@@ -591,7 +608,10 @@ s_depth[index] = s_depth[index + stride];
 					for (int i = 0; i < count; i++) {
 						float t = (float(i) + 0.5 + noise) / float(count) - shift;
 						float2 offset = path(other, other_bend, t);
-						int2 p = clamp(pixel + int2(round(offset)), int2(0), size - 1);
+						int2 p = pixel + int2(round(offset));
+
+						if (any(p < int2(0)) || any(p >= size)) continue;
+
 						float depth = get_depth_of(p);
 						float nearer = clamp((center_z - get_z(p, depth)) / extent, 0.0, 1.0);
 
@@ -623,6 +643,124 @@ s_depth[index] = s_depth[index + stride];
 
 				set_color(float4(decompress(color, exposure), center.a));
 				set_blurred_motion(motion);
+			}
+		]],
+	},
+	{
+		-- smears over what the blur leaves sharp where things move differently: edges of what hardly moves in front of
+		-- what does, and the seams of what was filled in. not motion blur, only there to hide them
+		Name = "motion_blur_soften",
+		ComputePass = true,
+		StorageImages = {{Attachment = "color"}},
+		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
+		UniformBuffers = {uniform_buffer(true)},
+		Shader = post_source.GetCompressGLSL() .. BLUR_GLSL .. [[
+			static const int TAPS = 24;
+			// how far to the sides the smear spreads, as a share of its length, for edges that lie along the motion
+			static const float SPREAD = 0.15;
+			static const int RINGS = 3;
+			static const int DIRECTIONS = 8;
+
+			float2 get_blur_at(int2 pixel) {
+				pixel = clamp(pixel, int2(0), size - 1);
+				return get_blur(pixel, fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r);
+			}
+
+			// how much the blurs of the tiles around one differ from a pixel's
+			float tile_spread(int2 tile, float2 blur) {
+				int2 tiles = texture_size(TEXTURE(mb_data.tiles_tex), 0);
+				float spread = 0.0;
+
+				for (int y = -1; y <= 1; y++) {
+					for (int x = -1; x <= 1; x++) {
+						float4 blurs = fetch_texel(TEXTURE(mb_data.tiles_tex), clamp(tile + int2(x, y), int2(0), tiles - 1), 0);
+						spread = max(spread, length(blurs.xy - blur));
+
+						if (dot(blurs.zw, blurs.zw) >= 1.0) spread = max(spread, length(blurs.zw - blur));
+					}
+				}
+
+				return spread;
+			}
+
+			// which way things move around a pixel: the longest blur reaching the tiles about it, blended so it turns
+			// without a seam. opposite blurs smear the same way, so they are not to cancel
+			float2 get_heading(int2 pixel) {
+				int2 tiles = texture_size(TEXTURE(mb_data.neighbors_tex), 0);
+				float2 at = (float2(pixel) + 0.5) / float(TILE) - 0.5;
+				int2 first = int2(floor(at));
+				float2 f = at - float2(first);
+				float2 sum = float2(0.0);
+
+				for (int k = 0; k < 4; k++) {
+					int2 offset = int2(k % 2, k / 2);
+					float2 blur = fetch_texel(TEXTURE(mb_data.neighbors_tex), clamp(first + offset, int2(0), tiles - 1), 0).xy;
+					float weight = (offset.x == 1 ? f.x : 1.0 - f.x) * (offset.y == 1 ? f.y : 1.0 - f.y);
+					sum += (dot(blur, sum) < 0.0 ? -blur : blur) * weight;
+				}
+
+				return sum / max(length(sum), 1e-4);
+			}
+
+			void main() {
+				if (!pass_init()) return;
+				init_blur();
+				int2 pixel = pass_pixel;
+				float4 center = fetch_texel(TEXTURE(mb_data.blurred_tex), pixel, 0);
+				float jitter = frac(52.9829189 * frac(dot(pass_coord, float2(0.06711056, 0.00583715))) + float(mb_data.frame % 8) * 0.618034);
+				float radius = 0.0;
+
+				if (mb_data.soften > 0.0) {
+					float2 center_blur = get_blur_at(pixel);
+
+					// how differently something near moves, counting less the farther it is so the smear fades out
+					for (int ring = 1; ring <= RINGS; ring++) {
+						float away = float(ring) / float(RINGS);
+
+						for (int i = 0; i < DIRECTIONS; i++) {
+							float angle = (float(i) + jitter) * 6.2831853 / float(DIRECTIONS);
+							float2 offset = float2(cos(angle), sin(angle)) * away * mb_data.soften;
+							float difference = length(get_blur_at(pixel + int2(round(offset))) - center_blur);
+							float falloff = 1.0 - away + 1.0 / float(RINGS);
+							radius = max(radius, min(0.25 * difference, mb_data.soften) * falloff);
+						}
+					}
+
+					// the seams inside a blur are not where motion changes. what moves is blurred already, so it can
+					// be smeared wherever motions mix around it, blended between tiles to leave no edge of its own
+					float moving = saturate((length(center_blur) - 2.0) / 16.0);
+
+					if (moving > 0.0) {
+						float2 at = (float2(pixel) + 0.5) / float(TILE) - 0.5;
+						int2 first = int2(floor(at));
+						float2 f = at - float2(first);
+						float spread = lerp(
+							lerp(tile_spread(first, center_blur), tile_spread(first + int2(1, 0), center_blur), f.x),
+							lerp(tile_spread(first + int2(0, 1), center_blur), tile_spread(first + int2(1, 1), center_blur), f.x),
+							f.y
+						);
+						radius = max(radius, min(0.25 * spread, mb_data.soften) * moving);
+					}
+				}
+
+				if (radius < 0.75) {
+					set_color(center);
+					return;
+				}
+
+				exposure = mb_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
+				float3 sum = float3(0.0);
+				float2 heading = get_heading(pixel);
+				float2 side = float2(-heading.y, heading.x);
+
+				for (int i = 0; i < TAPS; i++) {
+					float along = (float(i) + jitter) / float(TAPS) * 2.0 - 1.0;
+					float across = (frac(float(i) * 0.618034 + jitter) - 0.5) * 2.0 * SPREAD;
+					int2 p = on_screen(pixel, int2(round((heading * along + side * across) * radius)));
+					sum += compress(fetch_texel(TEXTURE(mb_data.blurred_tex), p, 0).rgb, exposure);
+				}
+
+				set_color(float4(decompress(sum / float(TAPS), exposure), center.a));
 			}
 		]],
 	},

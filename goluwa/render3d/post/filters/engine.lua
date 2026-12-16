@@ -194,6 +194,13 @@ register{
 		},
 		{key = "trailing", default = true, help = "blur only behind what moves"},
 		{
+			key = "soften",
+			default = 12,
+			min = 0,
+			max = 48,
+			help = "how far in pixels to smear along the motion over the edges where things move differently, which the blur leaves sharp. 0 is off",
+		},
+		{
 			key = "shutter",
 			default = 0,
 			min = 0,
