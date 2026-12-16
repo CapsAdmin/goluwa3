@@ -1095,6 +1095,63 @@ look.Register(
 		{"sharpen", amount = 0.9, width = 1.5},
 	}
 )
+look.Register(
+	"1960s television",
+	{
+		{"saturation", amount = -1},
+		{"softness", horizontal = 2.5},
+		{"curve", contrast = 0.25, all = "0 0.04, 0.5 0.52, 1 0.95"},
+		{"reception", signal = 0.75, ghost = 0.35, interference = 0.05, hum = 0.3},
+		{"sync", roll = 0.12, tear = 0.1, bend = 0.3},
+		{"scanlines", lines = 480},
+		{"persistence", amount = 0.3},
+		{"curvature", amount = 0.8},
+		{"vignette", amount = 0.6},
+		{"bars"},
+	}
+)
+look.Register(
+	"NTSC antenna",
+	{
+		{"composite", system = "ntsc", drift = 0.5},
+		{"reception", signal = 0.85, ghost = 0.2, hum = 0.15, interference = 0.05},
+		{"sync", tear = 0.05, bend = 0.2},
+		{"scanlines", lines = 480},
+		{"mask"},
+		{"curvature", amount = 0.45},
+		{"bars"},
+	}
+)
+look.Register(
+	"PAL antenna",
+	{
+		{"composite", system = "pal", drift = 0.5},
+		{"reception", signal = 0.9, ghost = 0.15, hum = 0.1, interference = 0.03},
+		{"sync", tear = 0, bend = 0.15},
+		{"scanlines", lines = 576},
+		{"mask"},
+		{"curvature", amount = 0.4},
+		{"bars"},
+	}
+)
+look.Register(
+	"Weak signal",
+	{
+		{"composite", drift = 0.8, bandwidth = 0.2},
+		{
+			"reception",
+			signal = 0.38,
+			ghost = 0.55,
+			ghost_distance = 0.035,
+			interference = 0.4,
+			hum = 0.5,
+		},
+		{"sync", roll = 0.25, tear = 0.7, bend = 0.7},
+		{"scanlines", lines = 480},
+		{"curvature", amount = 0.45},
+		{"bars"},
+	}
+)
 pvars.StartGroup("Post", "Look", {store = false})
 pvars.Setup2{
 	key = "r_look",

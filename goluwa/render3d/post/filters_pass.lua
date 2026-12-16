@@ -7,6 +7,7 @@ import("goluwa/render3d/post/filters/mpeg.lua")
 import("goluwa/render3d/post/filters/tape.lua")
 import("goluwa/render3d/post/filters/screen.lua")
 import("goluwa/render3d/post/filters/film.lua")
+import("goluwa/render3d/post/filters/broadcast.lua")
 return RenderPass.RegisterPass{
 	Name = "filters",
 	Group = "post processing",
