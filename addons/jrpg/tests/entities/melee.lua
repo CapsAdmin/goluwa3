@@ -694,6 +694,8 @@ T.TestPhysics("the sword heavens grasp skewers the victim, leaps with it and thr
 	local attacker = create_character(Vec3(0, 0.05, 0))
 	local victim = create_character(Vec3(0, 0.05, -1.8), 1000, true)
 	victim.source_pose = {bones = VICTIM_BONES}
+	-- every hit staggers, so each one puts the held victim in hitstop
+	victim.character_pose:SetForcedReaction("knockdown")
 	local sword = attacker.weapon_holder:Give("weapon_sword", PLAIN)
 	run(0.3)
 	local ground = actors.GetCenter(attacker).y
@@ -702,16 +704,28 @@ T.TestPhysics("the sword heavens grasp skewers the victim, leaps with it and thr
 	T(attacker.character_pose.Action)["=="]("sword_heavens_grasp")
 	local top = ground
 	local held_damage = false
+	local was_held = false
+	local heights = {}
+	local attacker_heights = {}
 
 	for _ = 1, 180 do
 		run(1 / 60, {attacker.character_pose, victim.character_pose})
 		top = math.max(top, actors.GetCenter(attacker).y)
 
-		if grab.IsHeld(victim) and victim.health:GetHealth() < 1000 then
-			held_damage = true
+		if grab.IsHeld(victim) then
+			was_held = true
+
+			if victim.health:GetHealth() < 1000 then held_damage = true end
+		elseif was_held and #heights < 6 then
+			list.insert(heights, actors.GetCenter(victim).y)
+			list.insert(attacker_heights, actors.GetCenter(attacker).y)
 		end
 	end
 
+	-- thrown down on the release itself, without hanging in the hitstop of its hit
+	T(heights[1] - heights[4] > 0.5)["=="](true)
+	-- and the attacker comes down with the move instead of stopping in mid-air
+	T(attacker_heights[1] - attacker_heights[4] > 0.5)["=="](true)
 	T(top > ground + 1.5)["=="](true)
 	T(held_damage)["=="](true)
 	T(grab.IsHeld(victim))["=="](false)
@@ -719,6 +733,29 @@ T.TestPhysics("the sword heavens grasp skewers the victim, leaps with it and thr
 	T(actors.GetCenter(attacker).y)["~"](ground, 0.1)
 	run(3, {attacker.character_pose, victim.character_pose})
 	T(falls.count)["=="](0)
+end)
+
+T.TestPhysics("the sword heavens grasp started in the air dives on to the ground after its throw", function()
+	create_ground()
+	local attacker = create_character(Vec3(0, 0.05, 0))
+	local sword = attacker.weapon_holder:Give("weapon_sword", PLAIN)
+	run(0.3)
+	local ground = actors.GetCenter(attacker).y
+	attacker.character_movement:TeleportTo(Vec3(0, 3, 0))
+	sword.weapon_melee:StartMove(movesets.Get("sword").Moves.heavens_grasp, true)
+	local runner = sword.weapon_melee:GetRunner()
+
+	-- past the move's own descent, which only comes back down to where it started
+	while runner.move and runner.time / runner.duration < 0.754 do
+		run(1 / 60, {attacker.character_pose})
+	end
+
+	local start = actors.GetCenter(attacker).y
+	T(start > ground + 2)["=="](true)
+	run(0.1, {attacker.character_pose})
+	T(start - actors.GetCenter(attacker).y > 1)["=="](true)
+	run(1, {attacker.character_pose})
+	T(actors.GetCenter(attacker).y)["~"](ground, 0.1)
 end)
 
 T.TestPhysics("a hit of a move that kills throws the body like a knockdown and freezes both fighters", function()

@@ -374,6 +374,9 @@ function META:Throw(event, f)
 		)
 	end
 
+	-- the throw carries the grab's motion on, so the hitstop of the release and of the hits on its frame must not stop either fighter
+	victim.character_pose:Freeze(0)
+	holder.character_pose:Freeze(0)
 	self:EndGrab(throw)
 end
 
