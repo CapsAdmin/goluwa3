@@ -26,43 +26,9 @@ filters.Register{
 	Help = "more or less light, on top of the camera's metering",
 	Params = {{key = "stops", default = 1, min = -3, max = 4, help = "stops of light added"}},
 	Passes = {
-		{Name = "expose", Shader = [[float3 filter_pixel(float2 uv) { return read_input(uv) * exp2(params.stops); }]]},
-	},
-}
-filters.Register{
-	Name = "star",
-	Label = "Star rays",
-	Category = "Lens",
-	Domain = "pre",
-	Help = "rays around small bright lights",
-	Params = {
-		{key = "amount", default = 0.4, min = 0, max = 1, help = "brightness of the rays"},
-		{key = "length", default = 30, min = 8, max = 80, help = "length in pixels of a 1080 line picture"},
-	},
-	Passes = {
 		{
-			Name = "rays",
-			Shader = POINT_LIGHT .. [[
-				float3 filter_pixel(float2 uv) {
-					float2 texel = 1.0 / filter_data.output_size;
-					float reach = params.length * filter_data.output_size.y / 1080.0 / 10.0;
-					float3 rays = float3(0.0);
-
-					for (int i = 0; i < 6; i++) {
-						float angle = 0.5236 + 1.0472 * float(i);
-						float2 direction = float2(cos(angle), sin(angle)) * texel * reach;
-
-						for (int n = 1; n <= 10; n++) {
-							float2 at = uv + direction * float(n);
-							float light = point_light(at, texel);
-
-							if (light > 0.0) rays += read_input(at) * light * (1.0 - float(n) / 11.0);
-						}
-					}
-
-					return read_input(uv) + rays * params.amount * 0.15;
-				}
-			]],
+			Name = "expose",
+			Shader = [[float3 filter_pixel(float2 uv) { return read_input(uv) * exp2(params.stops); }]],
 		},
 	},
 }
@@ -72,7 +38,15 @@ filters.Register{
 	Category = "Camera",
 	Domain = "pre",
 	Help = "a vertical streak through bright lights, a CCD sensor's fault",
-	Params = {{key = "amount", default = 0.4, min = 0, max = 1, help = "brightness of the streak"}},
+	Params = {
+		{
+			key = "amount",
+			default = 0.4,
+			min = 0,
+			max = 1,
+			help = "brightness of the streak",
+		},
+	},
 	Passes = {
 		{
 			Name = "streak",

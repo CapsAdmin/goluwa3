@@ -22,9 +22,13 @@ local SPREAD_MIN_DEGREES = lens_flare.STAR_SPREAD_MIN_DEGREES
 local SPREAD_MAX_DEGREES = lens_flare.STAR_SPREAD_MAX_DEGREES
 local textures
 
--- the lens whose sunstar is drawn, none while the eye's pattern takes its place
+local function get_shape()
+	return engine.star_rays:Get("shape")
+end
+
+-- the lens whose sunstar is drawn
 local function get_lens()
-	if engine.eye_starburst:IsOn() then return nil end
+	if get_shape() ~= "lens" then return nil end
 
 	return lens_flare.GetLens()
 end
@@ -70,9 +74,9 @@ local function get_textures()
 end
 
 function render3d.IsStarburstEnabled()
-	if engine.eye_starburst:IsOn() then return true end
+	if not engine.star_rays:IsOn() then return false end
 
-	return get_lens() ~= nil and lens.Get("lens.starburst")
+	return get_shape() ~= "lens" or lens_flare.GetLens() ~= nil
 end
 
 local is_enabled = render3d.IsStarburstEnabled
@@ -284,6 +288,9 @@ return {
 					{"strength", "float"},
 					{"has_sources", "int"},
 					{"has_dirt", "int"},
+					{"points", "int"},
+					{"length_pixels", "float"},
+					{"rotation", "float"},
 				},
 				Write = function(self, block)
 					local frame = system.GetFrameNumber()
@@ -296,15 +303,19 @@ return {
 						0
 					last_frame, last_width, last_height = frame, size.x, size.y
 					block.pixels_per_degree = exposure_model.GetPixelsPerDegree(size.y) / 2
-					block.strength = render3d.GetBloomStrength()
+					block.strength = engine.star_rays:Get("amount")
+					local points = get_shape() == "points"
+					block.points = points and math.floor(engine.star_rays:Get("points") + 0.5) or 0
+					-- the rays are drawn at half the size of the picture
+					block.length_pixels = engine.star_rays:Get("length") * size.y / 1080 / 2
+					block.rotation = math.rad(engine.star_rays:Get("rotation"))
 					exposure_model.WriteCameraBlock(block)
 					local built = get_lens()
 					block.lens = built and 1 or 0
-					block.has_sources = (built or not lens_flare.GetLens()) and lens_flare.GetSourceTextures() and 1 or 0
+					block.has_sources = built and lens_flare.GetSourceTextures() and 1 or 0
 					block.has_dirt = built and lens_flare.GetDirtTextures() and 1 or 0
 
 					if built then
-						block.strength = block.strength * lens.Get("lens.starburst_intensity")
 						lens_flare.WriteLensBlock(self, block, built)
 						block.pixels_per_mm = 0.5 * size:GetLength() / 2 / built.image_radius
 					end
@@ -345,6 +356,25 @@ return {
 				return pow(radians(dirt_degrees_per_pixel), 2.0) * spread * max(modulation - 1.0, float3(0.0));
 			}
 
+			// a star filter's share of the light, in one ray two pixels wide that fades to nothing at its end
+			static const float POINT_SHARE = 0.15;
+
+			float point_star(float2 offset) {
+				float length_pixels = star_data.length_pixels;
+				float radius = length(offset);
+
+				if (radius >= length_pixels) return 0.0;
+
+				float spacing = 6.2831853 / float(star_data.points);
+				float turned = atan2(offset.y, offset.x) - star_data.rotation;
+				float away = abs(turned - spacing * floor(turned / spacing + 0.5));
+
+				if (away >= 1.5707963) return 0.0;
+
+				float across = radius * sin(away);
+				return POINT_SHARE * exp(-across * across) * (1.0 - radius / length_pixels) * smoothstep(1.0, 3.0, radius) / length_pixels;
+			}
+
 			void main() {
 				int2 pos = get_screen_pos();
 				int2 size = image_size(out_star);
@@ -375,7 +405,8 @@ return {
 				int2 tiles = texture_size(tile_sum_tex, 0);
 				float2 per_tile = float2(size) / float2(tiles);
 				int2 home = int2(float2(pos) / per_tile);
-				int reach = int(ceil(ramp.w / degrees_per_pixel / min(per_tile.x, per_tile.y)));
+				float reach_pixels = star_data.points > 0 ? star_data.length_pixels : ramp.w / degrees_per_pixel;
+				int reach = int(ceil(reach_pixels / min(per_tile.x, per_tile.y)));
 				float solid_angle = pow(radians(degrees_per_pixel), 2.0);
 				float3 star = float3(0.0);
 
@@ -391,6 +422,12 @@ return {
 
 						float4 tile_center = fetch_texel(tile_centroid_tex, tile, 0);
 						float2 offset = float2(pos) + 0.5 - (tile_center.xy * float2(size) + JITTER_SIGN * 0.5 * star_data.jitter);
+
+						if (star_data.points > 0) {
+							star += tile_sum.rgb * point_star(offset);
+							continue;
+						}
+
 						float degrees = length(offset) * degrees_per_pixel;
 						float fade = smoothstep(ramp.x, ramp.y, degrees) * (1.0 - smoothstep(ramp.z, ramp.w, degrees));
 

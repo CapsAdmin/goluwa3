@@ -110,23 +110,72 @@ register{
 	DefaultOn = true,
 	Off = {shadows = 0, highlights = 0, detail = 1, white_balance = 0},
 	Params = {
-		{key = "shadows", default = 0, min = -1, max = 1, help = "brings regions darker than middle grey up to it"},
-		{key = "highlights", default = 0, min = -1, max = 1, help = "brings regions brighter than middle grey down to it"},
-		{key = "detail", default = 1, min = 0, max = 2, help = "contrast of detail inside a region, 1 keeps it"},
-		{key = "white_balance", default = 0, min = 0, max = 1, help = "share of each region's color cast that is removed"},
+		{
+			key = "shadows",
+			default = 0,
+			min = -1,
+			max = 1,
+			help = "brings regions darker than middle grey up to it",
+		},
+		{
+			key = "highlights",
+			default = 0,
+			min = -1,
+			max = 1,
+			help = "brings regions brighter than middle grey down to it",
+		},
+		{
+			key = "detail",
+			default = 1,
+			min = 0,
+			max = 2,
+			help = "contrast of detail inside a region, 1 keeps it",
+		},
+		{
+			key = "white_balance",
+			default = 0,
+			min = 0,
+			max = 1,
+			help = "share of each region's color cast that is removed",
+		},
 	},
 }
 register{
 	Name = "bloom",
 	Label = "Bloom",
 	Category = "Lens",
-	Help = "glow around bright light",
+	Help = "glow around bright light. After the tonemapper it works on the picture, without threshold and floor",
 	DefaultOn = true,
 	Off = {strength = 0},
 	Params = {
-		{key = "strength", default = 1, min = 0, max = 4, help = "scales the share of the light the glare takes"},
-		{key = "threshold", default = 1, min = 0, max = 4, help = "only light brighter than this blooms, 1 is display white. off with a lens"},
-		{key = "floor", default = 0.3, min = 0, max = 2, help = "glow dimmer than this is cut, so dark areas stay clean. off with a lens"},
+		{
+			key = "strength",
+			default = 1,
+			min = 0,
+			max = 4,
+			help = "scales the share of the light the glare takes",
+		},
+		{
+			key = "threshold",
+			default = 1,
+			min = 0,
+			max = 4,
+			help = "only light brighter than this blooms, 1 is display white. off with a lens",
+		},
+		{
+			key = "floor",
+			default = 0.3,
+			min = 0,
+			max = 2,
+			help = "glow dimmer than this is cut, so dark areas stay clean. off with a lens",
+		},
+		{
+			key = "radius",
+			default = 0,
+			min = 0,
+			max = 100,
+			help = "0 spreads as optics do, above it a glow of about this many pixels of a 1080 line picture",
+		},
 	},
 }
 register{
@@ -136,7 +185,13 @@ register{
 	Help = "blur along each pixel's motion",
 	DefaultOn = true,
 	Params = {
-		{key = "max", default = 40, min = 4, max = 160, help = "the longest blur in pixels"},
+		{
+			key = "max",
+			default = 40,
+			min = 4,
+			max = 160,
+			help = "the longest blur in pixels",
+		},
 		{key = "trailing", default = true, help = "blur only behind what moves"},
 	},
 }
@@ -145,13 +200,15 @@ register{
 	Label = "Depth of field",
 	Category = "Camera",
 	Help = "blur of what is out of focus, focused on the middle of the screen",
-	Params = {{key = "max", default = 24, min = 2, max = 64, help = "the largest blur radius in pixels"}},
-}
-register{
-	Name = "sensor_grain",
-	Label = "Sensor grain",
-	Category = "Camera",
-	Help = "noise that grows with the ISO the exposure needs",
+	Params = {
+		{
+			key = "max",
+			default = 24,
+			min = 2,
+			max = 64,
+			help = "the largest blur radius in pixels",
+		},
+	},
 }
 register_module(
 	{
@@ -181,16 +238,14 @@ register_module(
 		Name = "lens_flare",
 		Label = "Lens flare",
 		Category = "Lens",
-		Help = "ghosts and the sunstar of the lens, needs a lens",
-		Off = {ghosts = false, starburst = false},
+		Help = "ghosts of the lens, needs a lens. Its sunstar is the lens shape of star rays",
+		Off = {ghosts = false},
 	},
 	lens,
 	{
 		"lens.ghosts",
 		"lens.ghost_intensity",
 		"lens.ray_traced_ghosts",
-		"lens.starburst",
-		"lens.starburst_intensity",
 	}
 )
 register_module(
@@ -247,7 +302,15 @@ register{
 	Label = "Retina noise",
 	Category = "Eye",
 	Help = "the grain of a dark adapted eye",
-	Params = {{key = "amount", default = 0.25, min = 0, max = 8, help = "0.25 is subtle, 1 clear grain, 8 heavy"}},
+	Params = {
+		{
+			key = "amount",
+			default = 0.25,
+			min = 0,
+			max = 8,
+			help = "0.25 is subtle, 1 clear grain, 8 heavy",
+		},
+	},
 }
 register{
 	Name = "chromatic_defocus",
@@ -260,13 +323,61 @@ register{
 	Label = "Eye glare",
 	Category = "Eye",
 	Help = "shapes the bloom like the eye's point spread, in place of a lens's. Needs bloom",
-	Params = {{key = "chromatic_halo", default = true, help = "a colored fringe around white lights"}},
+	Params = {
+		{
+			key = "chromatic_halo",
+			default = true,
+			help = "a colored fringe around white lights",
+		},
+	},
 }
 register{
-	Name = "eye_starburst",
-	Label = "Eye starburst",
-	Category = "Eye",
-	Help = "rays around bright lights from the pupil and lashes, in place of a lens's sunstar",
+	Name = "star_rays",
+	Label = "Star rays",
+	Category = "Lens",
+	Help = "rays around small bright lights: a star filter, the eye's pupil and lashes, or the aperture of the lens",
+	Params = {
+		{
+			key = "shape",
+			default = "points",
+			enums = {"points", "eye", "lens"},
+			help = "points is a star filter, lens is the fitted lens's sunstar and draws nothing without one",
+		},
+		{
+			key = "amount",
+			default = 1,
+			min = 0,
+			max = 4,
+			help = "brightness of the rays, 1 is the eye's or the lens's own",
+		},
+		{
+			key = "points",
+			default = 6,
+			min = 2,
+			max = 16,
+			help = "points shape: how many rays",
+		},
+		{
+			key = "length",
+			default = 30,
+			min = 8,
+			max = 80,
+			help = "points shape: length in pixels of a 1080 line picture",
+		},
+		{
+			key = "rotation",
+			default = 30,
+			min = 0,
+			max = 180,
+			help = "points shape: the angle of the first ray in degrees",
+		},
+	},
+	Presets = {
+		cross = {points = 4, rotation = 45},
+		["eight point"] = {points = 8, rotation = 22.5},
+		eye = {shape = "eye"},
+		lens = {shape = "lens"},
+	},
 }
 register_module(
 	{
@@ -304,12 +415,33 @@ register{
 	DefaultOn = true,
 	Required = true,
 	Params = {
-		{key = "curve", default = "neutral", enums = tonemappers.names, help = "neutral keeps the exposed color and rolls the highlights off, the others are looks"},
-		{key = "lut", default = "", help = "with slog3, logc or cineon: the look up table that reads the camera log as the display transform"},
-		{key = "lut_strength", default = 1, min = 0, max = 1, help = "how much of that table is applied"},
-		{key = "lut_space", default = "srgb", enums = {"srgb", "gamma24", "linear"}, help = "the encoding that table writes"},
+		{
+			key = "curve",
+			default = "neutral",
+			enums = tonemappers.names,
+			help = "neutral keeps the exposed color and rolls the highlights off, the others are looks",
+		},
+		{
+			key = "lut",
+			default = "",
+			help = "with slog3, logc or cineon: the look up table that reads the camera log as the display transform",
+		},
+		{
+			key = "lut_strength",
+			default = 1,
+			min = 0,
+			max = 1,
+			help = "how much of that table is applied",
+		},
+		{
+			key = "lut_space",
+			default = "srgb",
+			enums = {"srgb", "gamma24", "linear"},
+			help = "the encoding that table writes",
+		},
 	},
 }
+
 -- each lens preset on the three steps it is spread over
 for _, filter in ipairs{engine.lens, engine.lens_flare, engine.lens_dirt} do
 	for name, preset in pairs(lens.presets) do

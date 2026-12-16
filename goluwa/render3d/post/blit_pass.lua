@@ -409,7 +409,6 @@ local function write_bloom_strength(strength)
 end
 
 local glare_pass
-
 glare_pass = {
 	Name = "glare",
 	TimingGroup = "bloom",
@@ -428,9 +427,10 @@ glare_pass = {
 		{Name = "bloom_tex", GetDescriptor = render3d.GetBloomGlowDescriptor},
 		{Name = "exposure_tex", GetTexture = get_exposure_feedback_texture},
 		{Name = "prev_exposure_tex", GetTexture = get_previous_exposure_texture},
-		{Name = "lens_bloom_tex", GetTexture = lens_flare.GetBloomWeightsTexture},
+		{Name = "lens_bloom_tex", GetTexture = bloom.GetShapeTexture},
 	},
 	Block = {
+		{"display", "int"},
 		{"bloom_strength", "vec4"},
 		{"bloom_exact", "vec2"},
 		{"lens_bloom", "int"},
@@ -441,7 +441,8 @@ glare_pass = {
 		write_bloom_strength(block.bloom_strength)
 		block.bloom_exact[0], block.bloom_exact[1] = render3d.GetBloomGlowExact()
 		block.floor = render3d.GetBloomFloor()
-		block.lens_bloom = lens_flare.GetBloomWeightsTexture() and 1 or 0
+		block.lens_bloom = bloom.GetShapeTexture() and 1 or 0
+		block.display = bloom.current and bloom.current.display and 1 or 0
 		block.bloom_scale = render3d.GetBloomStrength()
 		return block
 	end,
@@ -454,7 +455,7 @@ glare_pass = {
 			if (!is_screen_pos_in_bounds(pos, size)) return;
 
 			float2 uv = get_screen_uv(pos, size);
-			float exposure = sample_texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(sample_texture(prev_exposure_tex, float2(0.5)).r);
+			float exposure = compute.display != 0 ? 1.0 : sample_texture(exposure_tex, float2(0.5)).r / pre_exposure_from_exposure(sample_texture(prev_exposure_tex, float2(0.5)).r);
 			float3 strength = compute.lens_bloom != 0 ? min(fetch_texel(lens_bloom_tex, int2(0, 0), 0).rgb * compute.bloom_scale, float3(1.0)) : compute.bloom_strength.rgb;
 			float3 glare = blur_read_bspline(bloom_tex, 0.0, uv * compute.bloom_exact - 0.5, compute.bloom_exact).rgb * strength * exposure;
 
@@ -464,7 +465,6 @@ glare_pass = {
 		}
 	]],
 }
-
 local compute_shader = [[
 	]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. glsl_common.GetBlueNoiseGLSL() .. compute_helpers.GetColorHelpersGLSL() .. grade.GetLutGLSL("compute", "grade_lut_3d_tex", "grade_lut_1d_tex") .. scopes.GetGLSL("compute", 19) .. test_chart.GetGLSL() .. [[
 
@@ -814,9 +814,7 @@ for _, pass in ipairs{
 			)
 			scopes.WriteBlock(block)
 
-			if block.debug_passthrough == 1 then
-				block.lut_mode = 0
-			end
+			if block.debug_passthrough == 1 then block.lut_mode = 0 end
 
 			return block
 		end,

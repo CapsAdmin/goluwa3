@@ -17,16 +17,44 @@ local MAX_DEGREES = 30
 local bloom = {}
 bloom.MAX_GAUSSIANS = lens_flare.BLOOM_MAX_GAUSSIANS
 
+-- what the bloom step that is being drawn runs with: {strength, threshold, floor, radius, display}, display is after
+-- the tonemapper. Without one the passes are for what else reads the pyramid
+function bloom.SetCurrent(settings)
+	bloom.current = settings
+end
+
+local function get_setting(key)
+	if bloom.current then return bloom.current[key] end
+
+	return engine.bloom:Get(key)
+end
+
+-- threshold and floor are in terms of the scene's light, and a lens scatters all of it
+local function get_cut(key)
+	if lens_flare.GetLens() or bloom.current and bloom.current.display then
+		return 0
+	end
+
+	return get_setting(key)
+end
+
 function render3d.GetBloomThreshold()
-	return lens_flare.GetLens() and 0 or engine.bloom:Get("threshold")
+	return get_cut("threshold")
 end
 
 function render3d.GetBloomFloor()
-	return lens_flare.GetLens() and 0 or engine.bloom:Get("floor")
+	return get_cut("floor")
 end
 
 function render3d.GetBloomStrength()
-	return engine.bloom:Get("strength")
+	return get_setting("strength")
+end
+
+-- the lens's or eye's shape, not for a glow of a given size
+function bloom.GetShapeTexture()
+	if bloom.current and bloom.current.radius > 0 then return nil end
+
+	return lens_flare.GetBloomWeightsTexture()
 end
 
 render3d.bloom_threshold_glsl = [[
@@ -176,6 +204,27 @@ do
 	end
 end
 
+-- the cascade weights of a glow of about radius pixels of a 1080 line picture, all of it in the levels around that
+local function get_radius_weights(radius)
+	local sigmas = render3d.GetBloomBands()
+	local center = math.log(math.max(radius * render.GetRenderImageSize().y / 1080 / 2, 0.5)) / math.log(2)
+	local weights, total = {}, 0
+
+	for i = 1, #sigmas do
+		local distance = math.log(sigmas[i]) / math.log(2) - center
+		local weight = math.exp(-distance * distance)
+		weights[i] = weight
+		total = total + weight
+	end
+
+	for i = 1, #sigmas do
+		local weight = weights[i] / total
+		weights[i] = {weight, weight, weight, 0}
+	end
+
+	return weights
+end
+
 local prefilter
 local prefilter_pipeline = pipeline_registry.Register{
 	Name = "bloom_prefilter",
@@ -264,12 +313,15 @@ function bloom.Draw(cmd)
 	ensure_size()
 	local pipeline = get_prefilter()
 	local slot = blur.NextSlot(pipeline)
-	local exposure = post_source.GetExposureTexture()
+	local display = bloom.current and bloom.current.display
+	local exposure = not display and post_source.GetExposureTexture() or nil
 	pipeline.bloom_exact_x, pipeline.bloom_exact_y = pyramid.width, pyramid.height
 	pipeline.bloom_threshold = exposure and render3d.GetBloomThreshold() or 0
 	pipeline.bloom_has_exposure = exposure and 1 or 0
-	local linear = post_source.GetLinearResolveTexture()
-	local layer = post_source.IsEffectLayerActive() and post_source.GetEffectLayerTexture()
+	local linear = not display and post_source.GetLinearResolveTexture() or nil
+	local layer = not display and
+		post_source.IsEffectLayerActive() and
+		post_source.GetEffectLayerTexture()
 	pipeline.bloom_has_linear = linear and 1 or 0
 	pipeline.bloom_has_layer = layer and 1 or 0
 	bind_texture(pipeline, slot, "linear_tex", linear or source)
@@ -288,9 +340,11 @@ function bloom.Draw(cmd)
 	pipeline:DispatchForSize(cmd, w, h, 1, slot)
 	blur.Barrier(cmd)
 	pyramid:Downsample(cmd, 1)
-	local lens_texture = lens_flare.GetBloomWeightsTexture()
+	local lens_texture = bloom.GetShapeTexture()
 
-	if lens_texture then
+	if bloom.current and bloom.current.radius > 0 then
+		pyramid:Cascade(cmd, get_radius_weights(bloom.current.radius))
+	elseif lens_texture then
 		pyramid:Cascade(cmd, bloom.GetLensWeights(), lens_texture)
 	else
 		pyramid:Cascade(cmd, (render3d.GetBloomWeights()))

@@ -61,7 +61,9 @@ end
 
 -- the scene's alpha says how much of the light around a lamp a pixel takes only while screen fields wrote it
 local function has_fields()
-	return import("goluwa/render3d/core/post_source.lua").GetScreenFieldsTexture() and 1 or 0
+	return import("goluwa/render3d/core/post_source.lua").GetScreenFieldsTexture() and
+		1 or
+		0
 end
 
 local function write_fields(block)
@@ -148,7 +150,11 @@ renderer.lens = {
 		block.lens_distortion = built and lens.Get("lens.distortion") or 0
 		block.lens_lateral_color = built and lens.Get("lens.lateral_color") or 0
 		block.lens_warp = built and
-			(block.lens_distortion ~= 0 or block.lens_lateral_color ~= 0) and
+			(
+				block.lens_distortion ~= 0 or
+				block.lens_lateral_color ~= 0
+			)
+			and
 			1 or
 			0
 		block.lens_vignette = built and lens.Get("lens.vignetting") and 1 or 0
@@ -256,12 +262,32 @@ renderer.white_balance = {
 		]]
 	end),
 }
+
+-- a bloom step's pyramid and glare are made from what its first pass wrote, the picture in linear light
+local function prepare_bloom(cmd, step)
+	local bloom = import("goluwa/render3d/post/bloom.lua")
+	local values = step.values
+	bloom.SetCurrent{
+		strength = values.strength,
+		threshold = values.threshold,
+		floor = values.floor,
+		radius = values.radius,
+		display = step.stage == "post",
+	}
+	get_filters().SetPassInput(get_filters().GetPassTexture(step, "light"))
+	-- the pyramid is this step's own, what draws after it makes its own again
+	built_input = nil
+	build_pyramid(cmd)
+	run(cmd, "glare")
+	built_input = nil
+	bloom.SetCurrent(nil)
+end
+
 renderer.bloom = {
 	Order = 60,
-	Prepare = function(cmd)
-		build_pyramid(cmd)
-		run(cmd, "glare")
-	end,
+	Domain = "both",
+	Repeatable = true,
+	Extended = true,
 	Textures = {
 		{
 			Name = "glare",
@@ -271,40 +297,67 @@ renderer.bloom = {
 		},
 		{
 			Name = "lens_bloom",
-			Get = function()
+			Get = function(params)
+				if params.radius > 0 then return nil end
+
 				return import("goluwa/render3d/post/lens_flare.lua").GetBloomWeightsTexture()
 			end,
 		},
 	},
-	Block = {{"bloom_strength", "vec4"}, {"bloom_threshold", "float"}, {"bloom_scale", "float"}, {"has_bloom", "int"}, {"has_fields", "int"}},
-	Write = function(block)
-		local render3d = get_render3d()
+	Block = {
+		{"bloom_total", "vec4"},
+		{"bloom_threshold", "float"},
+		{"has_bloom", "int"},
+		{"has_fields", "int"},
+	},
+	Write = function(block, params)
 		local bloom = import("goluwa/render3d/post/bloom.lua")
-		local totals = bloom.IsActive() and select(2, render3d.GetBloomWeights())
-		block.bloom_scale = render3d.GetBloomStrength()
+		local lens_flare = import("goluwa/render3d/post/lens_flare.lua")
+		local totals = bloom.IsActive() and select(2, get_render3d().GetBloomWeights())
 
 		for channel = 0, 2 do
-			block.bloom_strength[channel] = totals and math.min(totals[channel + 1] * block.bloom_scale, 1) or 0
+			block.bloom_total[channel] = totals and math.min(totals[channel + 1] * params.strength, 1) or 0
 		end
 
-		block.bloom_threshold = render3d.GetBloomThreshold()
+		block.bloom_threshold = lens_flare.GetLens() and 0 or params.threshold
 		block.has_bloom = bloom.IsActive() and 1 or 0
 		write_fields(block)
 	end,
-	Passes = apply(function()
-		return get_render3d().bloom_threshold_glsl .. [[
-			float3 filter_pixel(float2 uv) {
-				float4 scene = sample_texture(TEXTURE(filter_data.input_tex), uv);
+	Passes = {
+		{
+			Name = "light",
+			Shader = [[
+				float3 filter_pixel(float2 uv) {
+					return filter_data.hdr != 0 ? read_input(uv) : SRGBToLinear(read_input(uv));
+				}
+			]],
+		},
+		{
+			Name = "apply",
+			Prepare = prepare_bloom,
+			Shader = function()
+				return get_render3d().bloom_threshold_glsl .. [[
+					float3 filter_pixel(float2 uv) {
+						float4 scene = TEXTURE(filter_data.previous_tex).SampleLevel(uv, 0.0);
+						float3 color = scene.rgb;
 
-				if (filter_data.has_bloom == 0 || filter_data.glare_tex == -1) return scene.rgb;
+						if (filter_data.has_bloom != 0 && filter_data.glare_tex != -1) {
+							// after the tonemapper the picture is what it is, 1 is white
+							bool display = filter_data.hdr == 0;
+							float exposure = display ? 1.0 : scene_exposure();
+							float threshold = display ? 0.0 : filter_data.bloom_threshold;
+							float keep = !display && filter_data.has_fields != 0 ? scene.a : 1.0;
+							float3 bloomed = color * bloom_threshold_weight(color, exposure, threshold);
+							float3 share = filter_data.lens_bloom_tex != -1 ? min(fetch_texel(TEXTURE(filter_data.lens_bloom_tex), int2(0, 0), 0).rgb * params.strength, float3(1.0)) : filter_data.bloom_total.rgb;
+							color = max(color - share * bloomed + sample_texture(TEXTURE(filter_data.glare_tex), uv).rgb * keep / exposure, float3(0.0));
+						}
 
-				float exposure = scene_exposure();
-				float3 bloomed = scene.rgb * bloom_threshold_weight(scene.rgb, exposure, filter_data.bloom_threshold);
-				float3 share = filter_data.lens_bloom_tex != -1 ? min(fetch_texel(TEXTURE(filter_data.lens_bloom_tex), int2(0, 0), 0).rgb * filter_data.bloom_scale, float3(1.0)) : filter_data.bloom_strength.rgb;
-				return max(scene.rgb - share * bloomed + sample_texture(TEXTURE(filter_data.glare_tex), uv).rgb * (filter_data.has_fields != 0 ? scene.a : 1.0) / exposure, float3(0.0));
-			}
-		]]
-	end),
+						return filter_data.hdr != 0 ? color : LinearToSRGB(color);
+					}
+				]]
+			end,
+		},
+	},
 }
 
 local function get_starburst_texture()
@@ -318,11 +371,6 @@ local function get_starburst_texture()
 
 	local frame = import("goluwa/system.lua").GetFrameNumber()
 	return pipeline:GetFramebuffer(frame % 2 + 1):GetAttachment("starburst")
-end
-
-local function run_starburst(cmd)
-	run(cmd, "starburst_tiles")
-	run(cmd, "starburst")
 end
 
 local ADD_LIGHT = [[
@@ -347,8 +395,6 @@ renderer.lens_flare = {
 	Write = write_fields,
 	Prepare = function(cmd)
 		build_lens(cmd)
-
-		if not get_filters().Get("eye_starburst"):IsOn() then run_starburst(cmd) end
 	end,
 	Textures = {
 		{
@@ -363,41 +409,44 @@ renderer.lens_flare = {
 				return import("goluwa/render3d/post/lens_flare.lua").GetTracedGhostTexture()
 			end,
 		},
-		{
-			Name = "star",
-			Get = function()
-				-- the eye's starburst, when on, is its own step
-				if get_filters().Get("eye_starburst"):IsOn() then return nil end
-
-				return get_starburst_texture()
-			end,
-		},
 	},
-	Passes = apply(ADD_LIGHT .. [[
+	Passes = apply(
+		ADD_LIGHT .. [[
 		float3 filter_pixel(float2 uv) {
 			float4 scene = sample_texture(TEXTURE(filter_data.input_tex), uv);
 			float keep = glare_keep(scene.a);
 			float3 col = add_light(scene.rgb, filter_data.ghost_tex, uv, keep);
-			col = add_light(col, filter_data.traced_ghost_tex, uv, keep);
-			return add_light(col, filter_data.star_tex, uv, keep);
+			return add_light(col, filter_data.traced_ghost_tex, uv, keep);
 		}
-	]]),
+	]]
+	),
 }
-renderer.eye_starburst = {
+renderer.star_rays = {
 	Order = 64,
 	Block = {{"has_fields", "int"}},
 	Write = write_fields,
 	Prepare = function(cmd)
-		build_pyramid(cmd)
-		run_starburst(cmd)
+		-- a lens's rays also need what its passes build, the far lights among it
+		if get_filters().Get("star_rays"):Get("shape") == "lens" then
+			if import("goluwa/render3d/post/lens_flare.lua").GetLens() then
+				build_lens(cmd)
+			end
+		else
+			build_pyramid(cmd)
+		end
+
+		run(cmd, "starburst_tiles")
+		run(cmd, "starburst")
 	end,
 	Textures = {{Name = "star", Get = get_starburst_texture}},
-	Passes = apply(ADD_LIGHT .. [[
+	Passes = apply(
+		ADD_LIGHT .. [[
 		float3 filter_pixel(float2 uv) {
 			float4 scene = sample_texture(TEXTURE(filter_data.input_tex), uv);
 			return add_light(scene.rgb, filter_data.star_tex, uv, glare_keep(scene.a));
 		}
-	]]),
+	]]
+	),
 }
 renderer.local_adaptation = {
 	Order = 70,
@@ -482,7 +531,6 @@ renderer.night_vision = {
 		}
 	]],
 }
-
 local NOISE_GLSL = [[
 	uint pcg_hash(uint v) {
 		uint state = v * 747796405u + 2891336453u;
@@ -501,7 +549,8 @@ renderer.retina_noise = {
 		block.frame = import("goluwa/system.lua").GetFrameNumber()
 		block.viewer_adaptation = get_exposure().Get("eye.viewer_adaptation")
 	end,
-	Passes = apply(NOISE_GLSL .. [[
+	Passes = apply(
+		NOISE_GLSL .. [[
 		float3 filter_pixel(float2 uv) {
 			float3 col = read_input(uv);
 			float exposure = scene_exposure();
@@ -514,30 +563,7 @@ renderer.retina_noise = {
 			float deviation = params.amount * dark_adapted * (0.0025 + 0.015 * sqrt(shown));
 			return max(col + float3(0.75, 0.35, 1.0) * (triangle_noise(h) * deviation / max(exposure * display_scale, 1e-6)), float3(0.0));
 		}
-	]]),
-}
-renderer.sensor_grain = {
-	Order = 110,
-	Block = function()
-		return {{"frame", "int"}, get_exposure().camera_block}
-	end,
-	Write = function(block)
-		block.frame = import("goluwa/system.lua").GetFrameNumber()
-		get_exposure().WriteCameraBlock(block)
-	end,
-	Passes = apply(function()
-		return NOISE_GLSL .. get_exposure().GetCameraSettingsGLSL("filter_data") .. [[
-			float3 filter_pixel(float2 uv) {
-				float3 col = read_input(uv);
-
-				if (filter_data.exposure_tex == -1) return col;
-
-				float iso = camera_settings(sample_texture(TEXTURE(filter_data.exposure_tex), float2(0.5)).r).x;
-				int2 pos = int2(uv * filter_data.output_size);
-				uint h = pcg_hash(uint(pos.x) + pcg_hash(uint(pos.y) + pcg_hash(uint(filter_data.frame))));
-				return col * (1.0 + 0.006 * sqrt(max(iso / 100.0 - 1.0, 0.0)) * triangle_noise(h));
-			}
-		]]
-	end),
+	]]
+	),
 }
 return renderer

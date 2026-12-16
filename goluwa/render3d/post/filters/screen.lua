@@ -7,7 +7,13 @@ filters.Register{
 	Help = "dark gaps between the lines of the beam",
 	Params = {
 		{key = "amount", default = 0.6, min = 0, max = 1, help = "how dark the gaps are"},
-		{key = "lines", default = 360, min = 120, max = 720, help = "lines from top to bottom"},
+		{
+			key = "lines",
+			default = 360,
+			min = 120,
+			max = 720,
+			help = "lines from top to bottom",
+		},
 	},
 	Passes = {
 		{
@@ -50,8 +56,20 @@ filters.Register{
 	Category = "Screen",
 	Help = "the red, green and blue stripes",
 	Params = {
-		{key = "amount", default = 0.4, min = 0, max = 1, help = "how distinct the stripes are"},
-		{key = "size", default = 1, min = 1, max = 4, help = "width of one stripe in pixels"},
+		{
+			key = "amount",
+			default = 0.4,
+			min = 0,
+			max = 1,
+			help = "how distinct the stripes are",
+		},
+		{
+			key = "size",
+			default = 1,
+			min = 1,
+			max = 4,
+			help = "width of one stripe in pixels",
+		},
 	},
 	Passes = {
 		{
@@ -63,32 +81,6 @@ filters.Register{
 					float3 color = SRGBToLinear(read_input(uv)) * lerp(float3(1.0), phosphor, params.amount);
 					// make up most of the light the stripes take
 					return LinearToSRGB(saturate(color / (1.0 - params.amount * 0.5)));
-				}
-			]],
-		},
-	},
-}
-filters.Register{
-	Name = "glow",
-	Label = "Screen glow",
-	Category = "Screen",
-	Help = "light scattered around bright parts",
-	Params = {{key = "amount", default = 0.3, min = 0, max = 1, help = "how much"}},
-	Passes = {
-		{
-			Name = "scatter",
-			Shader = [[
-				float3 filter_pixel(float2 uv) {
-					float2 pixel = 1.0 / filter_data.output_size;
-					float3 glow = float3(0.0);
-
-					for (int i = 0; i < 16; i++) {
-						float angle = 2.39996323 * float(i);
-						float radius = sqrt((float(i) + 0.5) / 16.0) * filter_data.output_size.y * 0.012;
-						glow += SRGBToLinear(read_input(uv + float2(cos(angle), sin(angle)) * radius * pixel));
-					}
-
-					return LinearToSRGB(saturate(SRGBToLinear(read_input(uv)) + glow / 16.0 * params.amount * 0.25));
 				}
 			]],
 		},
@@ -124,7 +116,15 @@ filters.Register{
 	Label = "Side bars",
 	Category = "Screen",
 	Help = "black bars beside a narrower picture",
-	Params = {{key = "aspect", default = 1.333, min = 1, max = 2.4, help = "width over height of the picture"}},
+	Params = {
+		{
+			key = "aspect",
+			default = 1.333,
+			min = 1,
+			max = 2.4,
+			help = "width over height of the picture",
+		},
+	},
 	Passes = {
 		{
 			Name = "crop",

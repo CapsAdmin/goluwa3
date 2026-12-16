@@ -155,7 +155,7 @@ define(
 	{
 		group = "Lens",
 		enums = design_names,
-		help = "camera mode: the lens the picture is taken through, a real prescription. Its ghosts (lens flare), sunstar, vignetting, cat's eye bokeh, distortion and lateral colour come from its glass. none is an ideal lens without any of them",
+		help = "camera mode: the lens the picture is taken through, a real prescription. Its ghosts (lens flare), sunstar (star rays), vignetting, cat's eye bokeh, distortion and lateral colour come from its glass. none is an ideal lens without any of them",
 	}
 )
 define(
@@ -259,14 +259,6 @@ define(
 	}
 )
 define(
-	"lens.starburst",
-	true,
-	{
-		group = "Effects",
-		help = "the diffraction of the aperture around bright lights, a ray per straight blade edge, longer when stopped down",
-	}
-)
-define(
 	"lens.vignetting",
 	true,
 	{
@@ -304,14 +296,6 @@ define(
 	{
 		group = "Strength",
 		help = "scales the ghosts, 1 is what the coatings reflect",
-	}
-)
-define(
-	"lens.starburst_intensity",
-	1,
-	{
-		group = "Strength",
-		help = "scales the sunstar, 1 is the diffraction of the aperture",
 	}
 )
 lens.presets = {

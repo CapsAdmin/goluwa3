@@ -29,43 +29,25 @@ local DOWNSCALE = [[
 	}
 ]]
 filters.Register{
-	Name = "subsample",
-	Label = "Chroma subsample",
-	Category = "Signal",
-	Help = "color is kept at a lower resolution than brightness",
-	Params = {
-		{key = "width", default = 4, min = 1, max = 8, help = "pixels sharing one color, 4 on NTSC DV tape"},
-		{key = "lines", default = 540, min = 240, max = 1080, help = "lines of the video the pixels are of"},
-	},
-	Passes = {
-		{
-			Name = "share",
-			Shader = [[
-				float3 filter_pixel(float2 uv) {
-					float texel = filter_data.output_size.x / filter_data.output_size.y / params.lines;
-					int width = max(int(params.width + 0.5), 1);
-					float2 chroma = float2(0.0);
-
-					for (int i = 0; i < width; i++) {
-						float x = uv.x + (float(i) - 0.5 * float(width - 1)) * texel * filter_data.output_size.y / filter_data.output_size.x;
-						chroma += rgb_to_yiq(read_input(float2(x, uv.y))).yz;
-					}
-
-					return saturate(yiq_to_rgb(float3(rgb_to_yiq(read_input(uv)).x, chroma / float(width))));
-				}
-			]],
-		},
-	},
-}
-filters.Register{
 	Name = "resolution",
 	Label = "Resolution",
 	Category = "Video",
 	Help = "the picture at fewer lines",
-	Params = {{key = "lines", default = 480, min = 120, max = 1080, help = "lines from top to bottom"}},
+	Params = {
+		{
+			key = "lines",
+			default = 480,
+			min = 120,
+			max = 1080,
+			help = "lines from top to bottom",
+		},
+	},
 	Passes = {
 		{Name = "small", Size = video_size, Shader = DOWNSCALE},
-		{Name = "screen", Shader = [[float3 filter_pixel(float2 uv) { return read_previous(uv); }]]},
+		{
+			Name = "screen",
+			Shader = [[float3 filter_pixel(float2 uv) { return read_previous(uv); }]],
+		},
 	},
 }
 filters.Register{
@@ -74,9 +56,25 @@ filters.Register{
 	Category = "Video",
 	Help = "odd and even lines filmed a sixtieth of a second apart, combs along whatever moves",
 	Params = {
-		{key = "lines", default = 540, min = 240, max = 1080, help = "lines of a video frame, 480 is standard definition"},
-		{key = "blend", default = 0, min = 0, max = 1, help = "0 weaves the two fields into combs, 1 mixes them into a ghost"},
-		{key = "bob", default = false, help = "show each field by itself at 60 a second, as a television does"},
+		{
+			key = "lines",
+			default = 540,
+			min = 240,
+			max = 1080,
+			help = "lines of a video frame, 480 is standard definition",
+		},
+		{
+			key = "blend",
+			default = 0,
+			min = 0,
+			max = 1,
+			help = "0 weaves the two fields into combs, 1 mixes them into a ghost",
+		},
+		{
+			key = "bob",
+			default = false,
+			help = "show each field by itself at 60 a second, as a television does",
+		},
 	},
 	Block = {{"field_parity", "int"}, {"fields_advanced", "int"}, {"new_frame", "int"}},
 	Write = function(block, params, camera)

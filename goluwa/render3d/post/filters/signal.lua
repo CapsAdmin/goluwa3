@@ -7,8 +7,20 @@ filters.Register{
 	Domain = "both",
 	Help = "blur, of a lens or a recording",
 	Params = {
-		{key = "horizontal", default = 2, min = 0, max = 8, help = "pixels of a 1080 line picture"},
-		{key = "vertical", default = 0, min = 0, max = 8, help = "pixels of a 1080 line picture"},
+		{
+			key = "horizontal",
+			default = 2,
+			min = 0,
+			max = 8,
+			help = "pixels of a 1080 line picture",
+		},
+		{
+			key = "vertical",
+			default = 0,
+			min = 0,
+			max = 8,
+			help = "pixels of a 1080 line picture",
+		},
 	},
 	Passes = (function()
 		local passes = {}
@@ -50,8 +62,20 @@ filters.Register{
 	Category = "Signal",
 	Help = "a camera's or player's sharpening, halos beside edges",
 	Params = {
-		{key = "amount", default = 0.6, min = 0, max = 2, help = "how much the edges are lifted"},
-		{key = "width", default = 2, min = 1, max = 6, help = "width of the halo in pixels of a 1080 line picture"},
+		{
+			key = "amount",
+			default = 0.6,
+			min = 0,
+			max = 2,
+			help = "how much the edges are lifted",
+		},
+		{
+			key = "width",
+			default = 2,
+			min = 1,
+			max = 6,
+			help = "width of the halo in pixels of a 1080 line picture",
+		},
 	},
 	Passes = {
 		{
@@ -76,14 +100,32 @@ filters.Register{
 	Domain = "both",
 	Help = "noise, of a sensor or a tape",
 	Params = {
-		{key = "amount", default = 0.25, min = 0, max = 1, help = "strength of the noise"},
+		{
+			key = "amount",
+			default = 0.25,
+			min = 0,
+			max = 1,
+			help = "strength of the noise",
+		},
 		{key = "size", default = 1, min = 1, max = 4, help = "size of a grain in pixels"},
 		{key = "color", default = false, help = "each channel on its own"},
+		{
+			key = "follows_iso",
+			default = false,
+			help = "as a sensor's: none at ISO 100, more the higher the exposure has to push it",
+		},
 	},
+	Block = function()
+		return {import("goluwa/render3d/post/exposure.lua").camera_block}
+	end,
+	Write = function(block)
+		import("goluwa/render3d/post/exposure.lua").WriteCameraBlock(block)
+	end,
 	Passes = {
 		{
 			Name = "noise",
-			Shader = [[
+			Shader = function()
+				return import("goluwa/render3d/post/exposure.lua").GetCameraSettingsGLSL("filter_data") .. [[
 				float3 filter_pixel(float2 uv) {
 					float2 pixel = floor(uv * filter_data.output_size / max(params.size, 1.0));
 					float frame = floor(filter_data.time * 60.0);
@@ -95,12 +137,19 @@ filters.Register{
 					}
 
 					float3 color = read_input(uv);
+					float amount = params.amount;
 
-					if (filter_data.hdr != 0) return color * max(1.0 + noise * params.amount * 0.5, float3(0.0));
+					if (params.follows_iso != 0) {
+						float iso = filter_data.exposure_tex == -1 ? 100.0 : camera_settings(sample_texture(TEXTURE(filter_data.exposure_tex), float2(0.5)).r).x;
+						amount *= 0.07 * sqrt(max(iso / 100.0 - 1.0, 0.0));
+					}
 
-					return saturate(color + noise * params.amount * 0.15);
+					if (filter_data.hdr != 0) return color * max(1.0 + noise * amount * 0.5, float3(0.0));
+
+					return saturate(color + noise * amount * 0.15);
 				}
-			]],
+			]]
+			end,
 		},
 	},
 }
@@ -110,7 +159,15 @@ filters.Register{
 	Category = "Lens",
 	Domain = "both",
 	Help = "darker corners",
-	Params = {{key = "amount", default = 0.4, min = 0, max = 1, help = "how dark the corners get"}},
+	Params = {
+		{
+			key = "amount",
+			default = 0.4,
+			min = 0,
+			max = 1,
+			help = "how dark the corners get",
+		},
+	},
 	Passes = {
 		{
 			Name = "darken",

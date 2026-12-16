@@ -233,11 +233,10 @@ local function is_traced_enabled()
 end
 
 local function is_sources_enabled()
-	return lens_flare.GetLens() ~= nil and
-		(
-			lens.Get("lens.ghosts") or
-			lens.Get("lens.starburst")
-		)
+	if not lens_flare.GetLens() then return false end
+
+	local rays = import("goluwa/render3d/post/filters/engine.lua").star_rays
+	return lens.Get("lens.ghosts") or rays:IsOn() and rays:Get("shape") == "lens"
 end
 
 local function get_attachment(name, attachment)

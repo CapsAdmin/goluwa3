@@ -1,4 +1,4 @@
--- color grading, one control a step. On HDR outputs what is brighter than white goes past the controls unchanged
+-- color grading. On HDR outputs what is brighter than white goes past the controls unchanged
 local filters = import("goluwa/render3d/post/filters.lua")
 local grade = import("goluwa/render3d/post/grade.lua")
 -- grade_pixel changes the display signal up to white
@@ -20,7 +20,12 @@ local function control(name, label, help, params, code)
 		Help = help,
 		Extended = true,
 		Params = params,
-		Passes = {{Name = "grade", Shader = "float3 grade_pixel(float3 x) {" .. code .. "}\n" .. HDR}},
+		Passes = {
+			{
+				Name = "grade",
+				Shader = "float3 grade_pixel(float3 x) {" .. code .. "}\n" .. HDR,
+			},
+		},
 	}
 end
 
@@ -29,52 +34,65 @@ local function amount(help)
 end
 
 control(
-	"brightness",
-	"Brightness",
-	"brightens or darkens the midtones, black and white stay",
-	amount("above 0 is brighter"),
-	[[ return pow(x, float3(exp2(-0.8 * params.amount))); ]]
-)
-control(
-	"contrast",
-	"Contrast",
-	"an S curve around the pivot, black and white stay",
-	{
-		{key = "amount", default = 0, min = -1, max = 1, help = "below 0 it flattens"},
-		{key = "pivot", default = 0.5, min = 0.01, max = 0.99, help = "the display value that stays where it is"},
-	},
-	[[
-		float to_pivot = -1.0 / log2(params.pivot);
-		float p = exp2(0.75 * params.amount);
-		float3 t = pow(x, float3(to_pivot));
-		float3 a = pow(t, float3(p));
-		float3 b = pow(1.0 - t, float3(p));
-
-		return pow(a / (a + b), float3(1.0 / to_pivot));
-	]]
-)
-control(
 	"saturation",
 	"Saturation",
 	"colorfulness",
 	amount("-1 is grey, 1 twice the color"),
 	[[ return lerp(float3(dot(x, float3(0.2126, 0.7152, 0.0722))), x, 1.0 + params.amount); ]]
 )
-control(
-	"warmth",
-	"Warmth",
-	"warms or cools the picture",
-	amount("above 0 orange, below 0 blue"),
-	[[ return x * float3(1.0 + 0.15 * params.amount, 1.0, 1.0 - 0.15 * params.amount); ]]
-)
+-- the curve step's sliders, which do nothing at 0
+local SLIDERS = [[
+	float3 grade_pixel(float3 x) {
+		x = pow(x, float3(exp2(-0.8 * params.brightness)));
+
+		if (params.contrast != 0.0) {
+			float to_pivot = -1.0 / log2(params.pivot);
+			float p = exp2(0.75 * params.contrast);
+			float3 t = pow(x, float3(to_pivot));
+			float3 a = pow(t, float3(p));
+			float3 b = pow(1.0 - t, float3(p));
+			x = pow(a / (a + b), float3(1.0 / to_pivot));
+		}
+
+		return x * float3(1.0 + 0.15 * params.warmth, 1.0, 1.0 - 0.15 * params.warmth);
+	}
+]]
 local CURVE_HELP = "points as \"x y, x y, ...\" in display values where 1 is white, empty is no change"
 filters.Register{
 	Name = "curve",
 	Label = "Tone curve",
 	Category = "Grade",
-	Help = "tone curves over all channels and each of them",
+	Help = "tone curves over all channels and each of them, with sliders applied on top",
 	Extended = true,
 	Params = {
+		{
+			key = "brightness",
+			default = 0,
+			min = -1,
+			max = 1,
+			help = "brightens or darkens the midtones, black and white stay",
+		},
+		{
+			key = "contrast",
+			default = 0,
+			min = -1,
+			max = 1,
+			help = "an S curve around the pivot, below 0 it flattens",
+		},
+		{
+			key = "pivot",
+			default = 0.5,
+			min = 0.01,
+			max = 0.99,
+			help = "the display value contrast leaves where it is",
+		},
+		{
+			key = "warmth",
+			default = 0,
+			min = -1,
+			max = 1,
+			help = "above 0 orange, below 0 blue",
+		},
 		{key = "all", default = "", help = CURVE_HELP},
 		{key = "red", default = "", help = CURVE_HELP},
 		{key = "green", default = "", help = CURVE_HELP},
@@ -91,9 +109,9 @@ filters.Register{
 	Passes = {
 		{
 			Name = "curve",
-			Shader = (
-				[[
-				float3 filter_pixel(float2 uv) {
+			Shader = SLIDERS .. (
+					[[
+				float3 curved(float2 uv) {
 					float3 x = read_input(uv);
 
 					if (filter_data.curve_tex < 0) return x;
@@ -109,7 +127,19 @@ filters.Register{
 					) + max(x - %f, 0.0);
 				}
 			]]
-			):format(grade.CURVE_RANGE, grade.CURVE_SIZE - 1, grade.CURVE_SIZE - 1, grade.CURVE_RANGE),
+				):format(grade.CURVE_RANGE, grade.CURVE_SIZE - 1, grade.CURVE_SIZE - 1, grade.CURVE_RANGE) .. [[
+				float3 filter_pixel(float2 uv) {
+					float3 x = curved(uv);
+
+					if (params.brightness == 0.0 && params.contrast == 0.0 && params.warmth == 0.0) return x;
+
+					float3 light = SRGBToLinear(x);
+					float3 sdr = min(light, float3(1.0));
+					float3 graded = SRGBToLinear(saturate(grade_pixel(LinearToSRGB(sdr))));
+
+					return LinearToSRGB(graded + (light - sdr));
+				}
+			]],
 		},
 	},
 }
@@ -121,8 +151,19 @@ filters.Register{
 	Extended = true,
 	Params = {
 		{key = "file", default = "", help = "path of the table"},
-		{key = "strength", default = 1, min = 0, max = 1, help = "how much of it is applied"},
-		{key = "space", default = "srgb", enums = {"srgb", "gamma24", "linear"}, help = "the encoding the table reads and writes"},
+		{
+			key = "strength",
+			default = 1,
+			min = 0,
+			max = 1,
+			help = "how much of it is applied",
+		},
+		{
+			key = "space",
+			default = "srgb",
+			enums = {"srgb", "gamma24", "linear"},
+			help = "the encoding the table reads and writes",
+		},
 	},
 	Textures = {
 		{

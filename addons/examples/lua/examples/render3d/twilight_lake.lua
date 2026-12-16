@@ -1349,8 +1349,9 @@ end
 
 function twilight.SetSunElevation(degrees)
 	for _, name in ipairs(look_chain.eye_steps) do
-		look_chain.Override(name, degrees < 0 and {} or false)
+		look_chain.Override(name, degrees < 0 and (look_chain.eye_settings[name] or {}) or false)
 	end
+
 	local elevation = math.rad(degrees)
 	weather.SetSunDirection(
 		Vec3(
@@ -1513,10 +1514,10 @@ end)
 look_chain.SetAutosave(false)
 twilight.previous_look = look_chain.GetConfig()
 local config = look_chain.GetConfig()
-list.insert(config, {"warmth", amount = 0.12})
-list.insert(config, {"contrast", amount = 0.08})
+list.insert(config, {"curve", contrast = 0.08, warmth = 0.12})
 list.insert(config, {"saturation", amount = 0.1})
 look_chain.Apply(config)
+
 for _, name in ipairs(look_chain.eye_steps) do
 	look_chain.Override(name, false)
 end
@@ -1525,6 +1526,7 @@ function twilight.Remove()
 	for _, name in ipairs(look_chain.eye_steps) do
 		look_chain.Override(name, nil)
 	end
+
 	look_chain.Apply(twilight.previous_look)
 	look_chain.SetAutosave(true)
 	event.RemoveListener("Update", "twilight_lake_flicker")

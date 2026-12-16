@@ -24,7 +24,10 @@
 -- A filter with Renderer = true is a pre filter the renderer's own effects are: there is one of each, it is bound like an
 -- engine filter (below) so their passes can read its settings, and it takes its place in the chain by Order when it is
 -- not given one. Prepare(cmd, step, input) runs what the effect computes from the picture before its Passes read it.
--- A pass's Shader and the filter's Block may be functions, called when the pipeline is made.
+-- A pass's Shader and the filter's Block may be functions, called when the pipeline is made. A pass may have its own
+-- Prepare(cmd, step), run right before it. A renderer filter with Domain "both" also works after the tonemapper, and
+-- with Repeatable there can be more than one: the first is the one bound like an engine filter, step.values is what
+-- the step being drawn runs with.
 -- A pre filter also has scene_exposure(), scene_pre_exposure() and scene_adapted_ev(), and it can set filter_alpha to
 -- move the alpha channel, which says how much of the glare a pixel takes, with the picture.
 -- A filter with Engine = true has no passes: the renderer runs it at a place of its own, post/filters/engine.lua has
@@ -46,7 +49,7 @@ local system = import("goluwa/system.lua")
 local hdr_output = import("goluwa/render/hdr_output.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local filters = {}
-filters.categories = {"Camera", "Lens", "Eye", "Grade", "Signal", "Tape", "Video", "Screen"}
+filters.categories = {"Camera", "Lens", "Eye", "Grade", "Signal", "Tape", "Film", "Video", "Screen"}
 local registered = {}
 local sorted = {}
 local category_index = {}
@@ -136,6 +139,12 @@ end
 local function get_pass_texture(step, pass, previous_frame)
 	local framebuffer = get_pass_framebuffer(step, pass, previous_frame)
 	return framebuffer and framebuffer:GetAttachment("color")
+end
+
+function filters.GetPassTexture(step, name)
+	for _, pass in ipairs(registered[step.filter].Passes) do
+		if pass.Name == name then return get_pass_texture(step, pass) end
+	end
 end
 
 function filters.GetOutputFramebuffer(step)
@@ -379,7 +388,7 @@ function filters.BuildPipelineConfig(step, pass_index)
 				end
 
 				for _, extra in ipairs(filter.Textures or {}) do
-					local texture = extra.Get(step.params, step.state)
+					local texture = extra.Get(step.values or step.params, step.state)
 					block[extra.Name .. "_tex"] = texture and self:GetTextureIndex(texture) or -1
 				end
 
@@ -388,7 +397,9 @@ function filters.BuildPipelineConfig(step, pass_index)
 				block.exposure_tex = exposure and self:GetTextureIndex(exposure) or -1
 				block.prev_exposure_tex = previous_exposure and self:GetTextureIndex(previous_exposure) or -1
 
-				if filter.Write then filter.Write(block, step.params, step.state, self) end
+				if filter.Write then
+					filter.Write(block, step.values or step.params, step.state, self)
+				end
 
 				block.input_tex = self:GetTextureIndex(input)
 				block.previous_tex = self:GetTextureIndex(previous)
@@ -461,7 +472,9 @@ function filters.BuildPipelineConfig(step, pass_index)
 					local value
 
 					-- what an override or the module has it at
-					if filter.Renderer then
+					if step.values then
+						value = step.values[param.key]
+					elseif filter.Renderer then
 						value = filter:Get(param.key)
 					else
 						value = step.params[param.key]
@@ -579,7 +592,6 @@ local function setup_engine(filter)
 	filter.IsOn = function()
 		return on
 	end
-
 	-- what the renderer runs it with: the settings of the step that is on, or with nil what off is
 	local applied = {}
 
@@ -636,7 +648,12 @@ end
 function filters.Register(filter)
 	assert(filter.Name, "a filter needs a Name")
 	filter.Category = filter.Category or "Signal"
-	filter.Domain = filter.Engine and "engine" or filter.Renderer and "pre" or filter.Domain or "post"
+	filter.Domain = filter.Engine and
+		"engine" or
+		filter.Domain or
+		filter.Renderer and
+		"pre" or
+		"post"
 	assert(
 		category_index[filter.Category],
 		"filter " .. filter.Name .. ": unknown category " .. tostring(filter.Category)

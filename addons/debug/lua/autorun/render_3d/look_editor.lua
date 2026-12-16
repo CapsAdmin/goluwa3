@@ -96,7 +96,7 @@ local function add_filter(name, stage)
 	local filter = filters.Get(name)
 
 	-- the renderer has one of each, adding it again switches it back on
-	if filter.Engine or filter.Renderer then
+	if filter.Engine or filter.Renderer and not filter.Repeatable then
 		local step = find_step(name) or look.Add(name)
 
 		if not step.enabled then look.SetEnabled(step, true) end
@@ -346,14 +346,22 @@ function Strip.drop_target(x, height)
 	for _, step in ipairs(look.GetSteps()) do
 		if
 			step ~= drag.step and
-			(step.stage == "engine" or step.stage == "pre" and stage == "post")
+			(
+				step.stage == "engine" or
+				step.stage == "pre" and
+				stage == "post"
+			)
 		then
 			index = index + 1
 		end
 	end
 
 	for _, item in ipairs(items) do
-		if item.step ~= drag.step and item.step.stage == stage and x > item.x + item.width / 2 then
+		if
+			item.step ~= drag.step and
+			item.step.stage == stage and
+			x > item.x + item.width / 2
+		then
 			index = index + 1
 			at = item.x + item.width + CHIP_GAP
 		end
@@ -425,7 +433,12 @@ local function draw_chip(item, x, selected)
 			button.key == "enabled" and
 			step.enabled
 		local label = button.key == "enabled" and not step.enabled and "off" or button.text
-		if button.key == "duplicate" and filters.Get(step.filter).Renderer then
+
+		if
+			button.key == "duplicate" and
+			filters.Get(step.filter).Renderer and
+			not filters.Get(step.filter).Repeatable
+		then
 			label = ""
 		end
 
@@ -475,7 +488,14 @@ function Strip.draw(visual)
 		STAGE_COLORS.post
 	)
 	-- the tonemapper, locked between the two
-	rect(tonemap.x - scroll, top, tonemap.width, height, theme.active:GetColor("surface_alt"), 0.5)
+	rect(
+		tonemap.x - scroll,
+		top,
+		tonemap.width,
+		height,
+		theme.active:GetColor("surface_alt"),
+		0.5
+	)
 	rect(tonemap.x - scroll, top, 2, height, STAGE_COLORS.pre)
 	rect(tonemap.x - scroll + tonemap.width - 2, top, 2, height, STAGE_COLORS.post)
 
@@ -887,8 +907,8 @@ local function build_items(step)
 	end
 
 	for _, param in ipairs(filter.Params) do
-		-- the tone curve is drawn in a widget of its own
-		if step.filter ~= "curve" then
+		-- the tone curve's curves are drawn in a widget of their own
+		if step.filter ~= "curve" or type(param.default) ~= "string" then
 			local node = {
 				Key = key .. "/" .. param.key,
 				Text = (param.key:gsub("_", " ")),
@@ -1045,7 +1065,11 @@ local Editor = react.Component(function()
 	react.UseEvent("Update", function()
 		local size = Panel.World.transform:GetSize()
 
-		if entity.current and entity.current:IsValid() and entity.current.transform:GetSize() ~= size then
+		if
+			entity.current and
+			entity.current:IsValid() and
+			entity.current.transform:GetSize() ~= size
+		then
 			entity.current.transform:SetSize(size:Copy())
 		end
 	end)
@@ -1090,7 +1114,6 @@ function look_editor.Show()
 	if root then return end
 
 	open = true
-
 	local window = system.GetWindow()
 	was_trapped = not not window.MouseTrapped
 	desktop.Hide()

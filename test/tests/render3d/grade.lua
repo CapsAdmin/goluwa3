@@ -65,13 +65,18 @@ local function reference(c, p)
 		end
 	end
 
+	local scale = {1 + 0.15 * warmth, 1, 1 - 0.15 * warmth}
+
+	for i = 1, 3 do
+		x[i] = clamp(x[i] * scale[i], 0, 1)
+	end
+
 	local grey = luma(x)
 	local amount = math.max(1 + saturation, 0)
-	local scale = {1 + 0.15 * warmth, 1, 1 - 0.15 * warmth}
 	local out = {}
 
 	for i = 1, 3 do
-		local v = (grey + (x[i] - grey) * amount) * scale[i]
+		local v = grey + (x[i] - grey) * amount
 		out[i] = srgb_to_linear(clamp(v, 0, 1))
 	end
 
@@ -134,28 +139,27 @@ end)
 local function get_config(p)
 	local config = {}
 
-	if p.curve then
+	if p.curve or p.brightness or p.contrast or p.warmth then
+		local curve = p.curve or {}
 		list.insert(
 			config,
 			{
 				"curve",
-				all = p.curve[1] or "",
-				red = p.curve[2] or "",
-				green = p.curve[3] or "",
-				blue = p.curve[4] or "",
+				all = curve[1] or "",
+				red = curve[2] or "",
+				green = curve[3] or "",
+				blue = curve[4] or "",
+				brightness = (p.brightness or 0) / 100,
+				contrast = (p.contrast or 0) / 100,
+				pivot = p.pivot or 0.5,
+				warmth = (p.warmth or 0) / 100,
 			}
 		)
 	end
 
-	if p.brightness then list.insert(config, {"brightness", amount = p.brightness / 100}) end
-
-	if p.contrast then
-		list.insert(config, {"contrast", amount = p.contrast / 100, pivot = p.pivot or 0.5})
+	if p.saturation then
+		list.insert(config, {"saturation", amount = p.saturation / 100})
 	end
-
-	if p.saturation then list.insert(config, {"saturation", amount = p.saturation / 100}) end
-
-	if p.warmth then list.insert(config, {"warmth", amount = p.warmth / 100}) end
 
 	return config
 end
@@ -670,7 +674,7 @@ local function log_mode_pass(kind)
 		}
 		if (x < 5 && y == 1) out_graded[int2(x, 1)] = float4(saturate(tonemap(inputs[x], 4)), 1.0);
 	]],
-		kind
+			kind
 		)
 	)
 end

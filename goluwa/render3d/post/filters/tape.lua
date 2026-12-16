@@ -4,8 +4,21 @@ filters.Register{
 	Name = "bleed",
 	Label = "Chroma bleed",
 	Category = "Tape",
-	Help = "color lags behind the brightness and smears to the right",
-	Params = {{key = "distance", default = 16, min = 0, max = 40, help = "pixels of a 1080 line picture"}},
+	Help = "color kept coarser than brightness, on tape it also lags behind and smears to the right",
+	Params = {
+		{
+			key = "distance",
+			default = 16,
+			min = 0,
+			max = 40,
+			help = "pixels of a 1080 line picture",
+		},
+		{
+			key = "lag",
+			default = true,
+			help = "trail to the right as on tape, off spreads evenly as digital subsampling does",
+		},
+	},
 	Passes = {
 		{
 			Name = "smear",
@@ -13,9 +26,10 @@ filters.Register{
 				float3 filter_pixel(float2 uv) {
 					float2 reach = float2(params.distance * filter_data.output_size.y / 1080.0 / filter_data.output_size.x, 0.0);
 					float2 chroma = float2(0.0);
+					float start = params.lag != 0 ? 0.0 : -0.5;
 
 					for (int i = 0; i < 8; i++) {
-						chroma += rgb_to_yiq(read_input(uv - reach * float(i) / 7.0)).yz;
+						chroma += rgb_to_yiq(read_input(uv - reach * (start + float(i) / 7.0))).yz;
 					}
 
 					return saturate(yiq_to_rgb(float3(rgb_to_yiq(read_input(uv)).x, chroma / 8.0)));
@@ -31,7 +45,13 @@ filters.Register{
 	Help = "lines that do not start where they should",
 	Params = {
 		{key = "amount", default = 0.3, min = 0, max = 1, help = "how far lines are off"},
-		{key = "lines", default = 480, min = 120, max = 720, help = "lines of the tape's picture"},
+		{
+			key = "lines",
+			default = 480,
+			min = 120,
+			max = 720,
+			help = "lines of the tape's picture",
+		},
 	},
 	Passes = {
 		{
@@ -55,8 +75,20 @@ filters.Register{
 	Category = "Tape",
 	Help = "a rolling band of noise, dropouts and the torn lines at the bottom",
 	Params = {
-		{key = "amount", default = 0.3, min = 0, max = 1, help = "how badly the tape is read"},
-		{key = "lines", default = 480, min = 120, max = 720, help = "lines of the tape's picture"},
+		{
+			key = "amount",
+			default = 0.3,
+			min = 0,
+			max = 1,
+			help = "how badly the tape is read",
+		},
+		{
+			key = "lines",
+			default = 480,
+			min = 120,
+			max = 720,
+			help = "lines of the tape's picture",
+		},
 	},
 	Passes = {
 		{
@@ -85,26 +117,6 @@ filters.Register{
 					if (switching > 0.0 && uv.x + offset > 1.0) return float3(0.0);
 
 					return saturate(yiq_to_rgb(yiq));
-				}
-			]],
-		},
-	},
-}
-filters.Register{
-	Name = "washout",
-	Label = "Washed out",
-	Category = "Tape",
-	Help = "lifted blacks and weak color",
-	Params = {{key = "amount", default = 0.3, min = 0, max = 1, help = "how faded"}},
-	Passes = {
-		{
-			Name = "fade",
-			Shader = [[
-				float3 filter_pixel(float2 uv) {
-					float3 yiq = rgb_to_yiq(read_input(uv));
-					yiq.yz *= 1.0 - 0.35 * params.amount;
-
-					return saturate(yiq_to_rgb(yiq)) * (1.0 - 0.14 * params.amount) + float3(0.09, 0.085, 0.1) * params.amount;
 				}
 			]],
 		},

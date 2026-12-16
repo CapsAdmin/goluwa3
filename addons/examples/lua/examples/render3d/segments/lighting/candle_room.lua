@@ -25,7 +25,12 @@ return {
 
 		local walls = matte(Color(wall_albedo, wall_albedo, wall_albedo, 1))
 		local wood = matte(Color(0.3, 0.18, 0.09, 1))
-		seg:Box("floor", Vec3(0, -t / 2 + 0.01, 0), Vec3(w + 2 * t, t, d + 2 * t), matte(Color(0.42, 0.27, 0.13, 1)))
+		seg:Box(
+			"floor",
+			Vec3(0, -t / 2 + 0.01, 0),
+			Vec3(w + 2 * t, t, d + 2 * t),
+			matte(Color(0.42, 0.27, 0.13, 1))
+		)
 		seg:Box("ceiling", Vec3(0, h + t / 2, 0), Vec3(w + 2 * t, t, d + 2 * t), walls)
 		seg:Box("wall_back", Vec3(0, h / 2, -d / 2 - t / 2), Vec3(w + 2 * t, h, t), walls)
 		seg:Box("wall_front", Vec3(0, h / 2, d / 2 + t / 2), Vec3(w + 2 * t, h, t), walls)
@@ -35,11 +40,21 @@ return {
 
 		for _, x in ipairs{-0.6, 0.6} do
 			for _, z in ipairs{-0.32, 0.32} do
-				seg:Box("table_leg", Vec3(x, (table_height - 0.04) / 2, z), Vec3(0.05, table_height - 0.04, 0.05), wood)
+				seg:Box(
+					"table_leg",
+					Vec3(x, (table_height - 0.04) / 2, z),
+					Vec3(0.05, table_height - 0.04, 0.05),
+					wood
+				)
 			end
 		end
 
-		seg:Box("candle", Vec3(0, table_height + candle_height / 2, 0), Vec3(0.03, candle_height, 0.03), matte(Color(0.85, 0.82, 0.7, 1)))
+		seg:Box(
+			"candle",
+			Vec3(0, table_height + candle_height / 2, 0),
+			Vec3(0.03, candle_height, 0.03),
+			matte(Color(0.85, 0.82, 0.7, 1))
+		)
 		local cards = {
 			{"black", 0.03, -0.45},
 			{"grey", 0.18, -0.25},
@@ -47,7 +62,12 @@ return {
 		}
 
 		for _, card in ipairs(cards) do
-			seg:Box(card[1] .. "_card", Vec3(card[3], table_height + 0.002, 0.18), Vec3(0.16, 0.004, 0.22), matte(Color(card[2], card[2], card[2], 1)))
+			seg:Box(
+				card[1] .. "_card",
+				Vec3(card[3], table_height + 0.002, 0.18),
+				Vec3(0.16, 0.004, 0.22),
+				matte(Color(card[2], card[2], card[2], 1))
+			)
 		end
 
 		local flame_position = Vec3(0, table_height + candle_height + flame_radius * 1.5, 0)
@@ -71,7 +91,14 @@ return {
 		local function update_candle()
 			light:SetLumen(emissive_lights_room and 0 or lumen)
 			local luminance = lumen / (4 * math.pi ^ 2 * flame_radius ^ 2)
-			flame_material:SetEmissiveMultiplier(Color(1, 1, 1, luminance / (candle_color:GetLuminance() * render3d.EMISSIVE_REFERENCE_LUMINANCE)))
+			flame_material:SetEmissiveMultiplier(
+				Color(
+					1,
+					1,
+					1,
+					luminance / (candle_color:GetLuminance() * render3d.EMISSIVE_REFERENCE_LUMINANCE)
+				)
+			)
 		end
 
 		update_candle()
@@ -91,7 +118,7 @@ return {
 			local look = import("goluwa/render3d/post/look.lua")
 
 			for _, name in ipairs(look.eye_steps) do
-				look.Override(name, enabled and {} or false)
+				look.Override(name, enabled and (look.eye_settings[name] or {}) or false)
 			end
 		end)
 
@@ -106,17 +133,41 @@ return {
 			local scene = post_source.GetRawSceneSourceTexture():Download()
 			local camera = render3d.GetCamera()
 			local intensity = lumen / (4 * math.pi)
-			print(("candle: %.2f lm, %.2f cd, flame %.0f cd/m2"):format(lumen, intensity, lumen / (4 * math.pi ^ 2 * flame_radius ^ 2)))
 			print(
-				("metered EV %.2f, exposure %.4g per cd/m2, paper white %d nits x viewer scale %.3f"):format(metered_ev, exposure_value, paper_white, display_scale)
+				(
+					"candle: %.2f lm, %.2f cd, flame %.0f cd/m2"
+				):format(lumen, intensity, lumen / (4 * math.pi ^ 2 * flame_radius ^ 2))
+			)
+			print(
+				(
+					"metered EV %.2f, exposure %.4g per cd/m2, paper white %d nits x viewer scale %.3f"
+				):format(metered_ev, exposure_value, paper_white, display_scale)
 			)
 			local spots = {}
 
 			for _, card in ipairs(cards) do
-				list.insert(spots, {("%s card (%.0f%%)"):format(card[1], card[2] * 100), card[2], Vec3(card[3], table_height, 0.18)})
+				list.insert(
+					spots,
+					{
+						(
+							"%s card (%.0f%%)"
+						):format(card[1], card[2] * 100),
+						card[2],
+						Vec3(card[3], table_height, 0.18),
+					}
+				)
 			end
 
-			list.insert(spots, {("back wall (%.0f%%)"):format(wall_albedo * 100), wall_albedo, Vec3(0, 1.3, -d / 2)})
+			list.insert(
+				spots,
+				{
+					(
+						"back wall (%.0f%%)"
+					):format(wall_albedo * 100),
+					wall_albedo,
+					Vec3(0, 1.3, -d / 2),
+				}
+			)
 
 			for _, spot in ipairs(spots) do
 				local offset = spot[3] - flame_position
@@ -127,7 +178,9 @@ return {
 				local r, g, b = scene:GetPixelFloat(math.floor(screen.x), math.floor(screen.y))
 				local rendered = (0.2126 * r + 0.7152 * g + 0.0722 * b) * 32 / previous_exposure
 				print(
-					("%-18s direct-light estimate %.4f cd/m2, rendered %.4f cd/m2 (with bounce), shown at %.3f nits"):format(spot[1], direct, rendered, rendered * exposure_value * paper_white * display_scale)
+					(
+						"%-18s direct-light estimate %.4f cd/m2, rendered %.4f cd/m2 (with bounce), shown at %.3f nits"
+					):format(spot[1], direct, rendered, rendered * exposure_value * paper_white * display_scale)
 				)
 			end
 		end)

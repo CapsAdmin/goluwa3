@@ -60,10 +60,12 @@ look.eye_steps = {
 	"viewer_adaptation",
 	"eye_glare",
 	"chromatic_defocus",
-	"eye_starburst",
+	"star_rays",
 	"night_vision",
 	"retina_noise",
 }
+-- what those of them that do more than the eye's things need to be the eye's
+look.eye_settings = {star_rays = {shape = "eye"}}
 
 local function get_render3d()
 	return import("goluwa/render3d/render3d.lua")
@@ -83,6 +85,8 @@ end
 local function get_stage(filter, stage)
 	if filter.Domain ~= "both" then return filter.Domain end
 
+	-- the renderer's effects are of the scene's light unless said otherwise
+	stage = stage or (filter.Renderer and "pre" or "post")
 	return stage == "pre" and "pre" or "post"
 end
 
@@ -140,14 +144,33 @@ function look.GetConfig()
 	return config
 end
 
+-- a filter that can be there more than once has its main copy before the tonemapper, the ones after it are extra
+local function is_extra(step)
+	return filters.Get(step.filter).Repeatable and step.stage == "post"
+end
+
+-- the step of a filter that can be there more than once which the renderer is bound to
+local function get_bound_step(name)
+	local first
+
+	for _, step in ipairs(steps or {}) do
+		if step.filter == name and not is_extra(step) then
+			if step.enabled then return step end
+
+			first = first or step
+		end
+	end
+
+	return first
+end
+
 -- the settings the renderer gets from the chain and what is overridden on top of it
 local function apply_engine()
 	for _, filter in ipairs(filters.GetEngine()) do
 		local params
+		local bound = get_bound_step(filter.Name)
 
-		for _, step in ipairs(steps or {}) do
-			if step.filter == filter.Name and step.enabled then params = step.params end
-		end
+		if bound and bound.enabled then params = bound.params end
 
 		if not params and filter.Required then
 			params = filters.GetDefaults(filter.Name)
@@ -170,7 +193,7 @@ local function apply_engine()
 end
 
 local function is_unique(filter)
-	return filter.Engine or filter.Renderer
+	return filter.Engine or filter.Renderer and not filter.Repeatable
 end
 
 -- where in the list the renderer's filter goes when it was not given a place: before the first that comes later
@@ -180,7 +203,14 @@ local function insert_by_order(list_of_steps, step, order)
 	for i, other in ipairs(list_of_steps) do
 		local filter = filters.Get(other.filter)
 
-		if other.stage == "post" or other.stage == "pre" and (filter.Order or math.huge) > order then
+		if
+			other.stage == "post" or
+			other.stage == "pre" and
+			(
+				filter.Order or
+				math.huge
+			) > order
+		then
 			index = i
 
 			break
@@ -307,7 +337,9 @@ local function replace_steps(config)
 		local step = new_step(entry)
 
 		if not is_unique(filters.Get(step.filter)) or not seen[step.filter] then
-			seen[step.filter] = true
+			-- an extra copy does not stand in for the default one
+			if not is_extra(step) then seen[step.filter] = true end
+
 			list.insert(new, step)
 		end
 	end
@@ -445,7 +477,7 @@ function look.Add(name, index, data)
 	local step = new_step(entry)
 	remember()
 
-	if filter.Renderer and not index then
+	if filter.Renderer and not index and step.stage == "pre" then
 		insert_by_order(steps, step, filter.Order)
 	else
 		insert_step(step, index)
@@ -457,7 +489,19 @@ end
 
 -- the renderer's steps that every look has can only be switched off
 function look.CanRemove(step)
-	return not filters.Get(step.filter).DefaultOn
+	local filter = filters.Get(step.filter)
+
+	if not filter.DefaultOn or is_extra(step) then return true end
+
+	if not filter.Repeatable then return false end
+
+	for _, other in ipairs(look.GetSteps()) do
+		if other ~= step and other.filter == step.filter and not is_extra(other) then
+			return true
+		end
+	end
+
+	return false
 end
 
 function look.Remove(step)
@@ -485,9 +529,16 @@ function look.Move(step, index, stage)
 
 	if step.stage == "engine" then return end
 
+	local filter = filters.Get(step.filter)
+
+	-- the default one stays on its side of the tonemapper
+	if filter.DefaultOn and filter.Repeatable and not look.CanRemove(step) then
+		stage = step.stage
+	end
+
 	remember()
 	table.remove(steps, from)
-	step.stage = get_stage(filters.Get(step.filter), stage or step.stage)
+	step.stage = get_stage(filter, stage or step.stage)
 	insert_step(step, index)
 	changed(true)
 end
@@ -674,6 +725,16 @@ end
 local function is_drawn(step)
 	local filter = filters.Get(step.filter)
 
+	if filter.Repeatable then
+		if overrides[step.filter] == false then return false end
+
+		local bound = step == (get_bound_step(step.filter) or virtual[step.filter])
+
+		if bound then return filter:IsOn() end
+
+		return step.enabled and not bypass
+	end
+
 	if filter.Renderer then return filter:IsOn() end
 
 	return step.enabled and not bypass
@@ -757,7 +818,10 @@ function look.Draw(cmd, stage)
 	if not steps then return end
 
 	-- a debug view of an earlier pass is shown as it is
-	if stage == "pre" and import("goluwa/render3d/core/post_source.lua").GetDebugTexture() then
+	if
+		stage == "pre" and
+		import("goluwa/render3d/core/post_source.lua").GetDebugTexture()
+	then
 		return
 	end
 
@@ -771,6 +835,20 @@ function look.Draw(cmd, stage)
 			local filter = filters.Get(step.filter)
 			step.input = input
 			step.wipe = filter.Renderer and 0 or wipe
+			step.values = nil
+
+			if filter.Repeatable then
+				step.values = step.params
+
+				-- with what an override or the module has it at
+				if step == (get_bound_step(step.filter) or virtual[step.filter]) then
+					step.values = {}
+
+					for _, param in ipairs(filter.Params) do
+						step.values[param.key] = filter:Get(param.key)
+					end
+				end
+			end
 
 			if filter.Prepare then
 				filters.SetPassInput(input)
@@ -779,9 +857,12 @@ function look.Draw(cmd, stage)
 			end
 
 			for _, pass in ipairs(filter.Passes) do
+				if pass.Prepare then pass.Prepare(cmd, step) end
+
 				step.pipelines[pass.Name]:Draw(cmd)
 			end
 
+			filters.SetPassInput(nil)
 			step.drawn_frame = system.GetFrameNumber()
 			input = filters.GetOutput(step)
 		end
@@ -840,19 +921,20 @@ do
 	local config = {}
 
 	for i, name in ipairs(look.eye_steps) do
-		config[i] = {name}
+		config[i] = table.merge({name}, look.eye_settings[name] or {})
 	end
 
 	look.Register("Human eye", config)
 end
+
 look.Register(
 	"MiniDV 2004",
 	{
-		{"star", amount = 0.4},
+		{"star_rays", amount = 0.4},
 		{"interlace", lines = 540},
 		{"softness", horizontal = 1.5},
 		{"sharpen", amount = 0.6},
-		{"subsample", width = 4, lines = 540},
+		{"bleed", distance = 6, lag = false},
 		{"grain", amount = 0.2},
 		{"mpeg", compression = 0.12, lines = 480, fps = 30, keyframe = 15, starve = 0.2},
 	}
@@ -865,10 +947,16 @@ look.Register(
 		{"jitter", amount = 0.6},
 		{"tracking", amount = 0.7},
 		{"grain", amount = 0.5, size = 2, color = true},
-		{"washout", amount = 0.6},
+		{"saturation", amount = -0.21},
+		{
+			"curve",
+			red = "0 0.054, 1 0.97",
+			green = "0 0.051, 1 0.967",
+			blue = "0 0.06, 1 0.976",
+		},
 		{"bars"},
 		{"scanlines", amount = 0.45},
-		{"glow", amount = 0.5},
+		{"bloom", stage = "post", radius = 13, strength = 1.15},
 		{"curvature", amount = 0.6},
 	}
 )
@@ -880,6 +968,66 @@ look.Register(
 		{"mpeg", compression = 0.65, lines = 240, fps = 15, keyframe = 75, starve = 0.7},
 		{"sharpen", amount = 1},
 		{"mpeg", compression = 0.4, lines = 240, fps = 15, keyframe = 45},
+	}
+)
+look.Register(
+	"Silent film",
+	{
+		{"softness", horizontal = 1.2, vertical = 1},
+		{"saturation", amount = -1},
+		{
+			"curve",
+			contrast = 0.35,
+			red = "0 0.04, 0.5 0.54, 1 0.97",
+			green = "0 0.03, 0.5 0.5, 1 0.94",
+			blue = "0 0.02, 0.5 0.43, 1 0.86",
+		},
+		{"grain", amount = 0.5, size = 2},
+		{"vignette", amount = 0.7},
+		{"film_damage"},
+		{"frame_hold", fps = 16},
+		{"bars"},
+	}
+)
+look.Register(
+	"Night porter",
+	{
+		{"gain", stops = 0.7},
+		{"softness", horizontal = 1},
+		{"sharpen", amount = 0.7},
+		{"saturation", amount = -0.85},
+		{
+			"curve",
+			contrast = 0.2,
+			red = "0 0.03, 1 0.93",
+			green = "0 0.05, 1 0.98",
+			blue = "0 0.045, 1 0.93",
+		},
+		{"grain", amount = 0.35},
+		{"vignette", amount = 0.5},
+		{"curvature", amount = 0.35},
+		{"mpeg", compression = 0.55, lines = 360, fps = 10, keyframe = 40, starve = 0.6},
+	}
+)
+look.Register(
+	"2005 webcam",
+	{
+		{"gain", stops = 0.6},
+		{"softness", horizontal = 1.5, vertical = 1},
+		{"persistence", amount = 0.45},
+		{"saturation", amount = -0.2},
+		{
+			"curve",
+			contrast = -0.1,
+			red = "0 0.05, 0.5 0.47, 1 0.95",
+			green = "0 0.06, 0.5 0.52, 1 0.98",
+			blue = "0 0.09, 0.5 0.57, 1 1",
+		},
+		{"grain", amount = 0.45, size = 2, color = true},
+		{"bleed", distance = 9, lag = false},
+		{"sharpen", amount = 0.8},
+		{"mpeg", compression = 0.45, lines = 240, fps = 15, keyframe = 60, starve = 0.5},
+		{"bars"},
 	}
 )
 pvars.StartGroup("Post", "Look", {store = false})

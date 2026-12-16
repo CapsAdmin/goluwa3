@@ -340,8 +340,9 @@ weather.SetTimeScale(0)
 local look = import("goluwa/render3d/post/look.lua")
 
 for _, name in ipairs(look.eye_steps) do
-	look.Override(name, {})
+	look.Override(name, look.eye_settings[name] or {})
 end
+
 local cam = render3d.GetCamera()
 cam:SetPosition(Vec3(-9, 1.7, 0.8))
 cam:SetAngles(Deg3(-2, -78, 0))

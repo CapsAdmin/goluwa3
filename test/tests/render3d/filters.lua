@@ -52,7 +52,6 @@ local function with_empty_chain(callback)
 	look.Clear()
 	local ok, err = xpcall(callback, debug.traceback)
 	look.Clear()
-
 	look.Apply(before)
 	look.SetAutosave(true)
 	assert(ok, err)
@@ -78,22 +77,32 @@ T.Test3D("Graphics render3d the look runs its steps in the order of the chain", 
 
 		-- every post step changes the picture, and not at a mix of 0
 		for _, filter in ipairs(filters.GetAll()) do
-			if not filter.Engine and filter.Domain ~= "pre" and filter.Name ~= "test_identity" then
+			if
+				not filter.Engine and
+				not filter.Renderer and
+				filter.Domain ~= "pre" and
+				filter.Name ~= "test_identity"
+			then
 				local step = look.Add(filter.Name)
 
 				-- on a still picture trails change nothing, bars need a wide one and the table step needs a table
-				if filter.Name == "persistence" or filter.Name == "bars" or filter.Name == "lut" then
+				if
+					filter.Name == "persistence" or
+					filter.Name == "frame_hold" or
+					filter.Name == "bars" or
+					filter.Name == "lut"
+				then
 					shoot(draw)
 				else
-					local params = ({
-						interlace = {lines = 240},
-						brightness = {amount = 0.5},
-						contrast = {amount = 0.5},
-						saturation = {amount = -1},
-						warmth = {amount = 1},
-						curve = {all = "0 0.15, 1 1"},
-						scanlines = {lines = 120},
-					})[filter.Name] or {}
+					local params = (
+							{
+								interlace = {lines = 240},
+								saturation = {amount = -1},
+								curve = {all = "0 0.15, 1 1"},
+								scanlines = {lines = 120},
+							}
+						)[filter.Name] or
+						{}
 
 					for key, value in pairs(params) do
 						look.Set(step, key, value)
@@ -113,6 +122,7 @@ T.Test3D("Graphics render3d the look runs its steps in the order of the chain", 
 		pvars.SetSession("r_test_chart", false)
 		shoot(draw)
 		local scene = get_picture()
+
 		for _, filter in ipairs(filters.GetAll()) do
 			if not filter.Engine and filter.Domain ~= "post" and filter.Name ~= "test_identity" then
 				local step = look.Add(filter.Name, nil, {stage = "pre"})
@@ -132,7 +142,6 @@ T.Test3D("Graphics render3d the look runs its steps in the order of the chain", 
 
 		pvars.SetSession("r_test_chart", true)
 		shoot(draw)
-
 		-- the same filter twice, each with its own settings
 		local first = look.Add("curvature")
 		look.Set(first, "amount", 1)
@@ -206,10 +215,16 @@ T.Test("Graphics render3d a look keeps its steps on their side of the tonemapper
 		T(grain.stage)["=="]("pre")
 		T(look.GetIndex(grain))["=="](first)
 		-- and the renderer's effects move among them
-		local bloom = look.Add("bloom")
+		local bloom
+
+		for _, step in ipairs(look.GetSteps()) do
+			if step.filter == "bloom" then bloom = step end
+		end
+
 		look.Move(bloom, look.GetIndex(gain))
 		T(look.GetIndex(bloom))["=="](look.GetIndex(gain) + 1)
-		T(look.Add("bloom") == bloom)["=="](true)
+		-- most of them there is one of
+		T(look.Add("white_balance") == look.Add("white_balance"))["=="](true)
 		look.ApplyPreset(grain, "default")
 		look.Set(grain, "amount", 0.7)
 		look.SetMix(grain, 0.5)
@@ -331,4 +346,36 @@ T.Test3D("Graphics render3d the renderer's effects run where they are in the cha
 		look.Clear()
 	end)
 	assert(ok, err)
+end)
+
+T.Test("Graphics render3d a look can have bloom more than once, on either side of the tonemapper", function()
+	with_empty_chain(function()
+		local engine = import("goluwa/render3d/post/filters/engine.lua")
+		look.Apply{{"bloom", strength = 2}, {"bloom", stage = "post", radius = 13}}
+		local blooms = {}
+
+		for _, step in ipairs(look.GetSteps()) do
+			if step.filter == "bloom" then blooms[#blooms + 1] = step end
+		end
+
+		T(#blooms)["=="](2)
+		T(blooms[1].stage .. " " .. blooms[2].stage)["=="]("pre post")
+		-- the first is the one the renderer is bound to
+		T(engine.bloom:Get("strength"))["=="](2)
+		-- the extra one can go, the default one cannot
+		T(look.CanRemove(blooms[1]))["=="](false)
+		T(look.CanRemove(blooms[2]))["=="](true)
+		look.Remove(blooms[2])
+		T(look.CanRemove(blooms[1]))["=="](false)
+		T(look.Add("bloom", nil, {stage = "post"}).stage)["=="]("post")
+		-- the default one is not replaced by one after the tonemapper, and stays before it
+		look.Apply{{"bloom", stage = "post", radius = 13}}
+		local count = {pre = 0, post = 0}
+
+		for _, step in ipairs(look.GetSteps()) do
+			if step.filter == "bloom" then count[step.stage] = count[step.stage] + 1 end
+		end
+
+		T(count.pre .. " " .. count.post)["=="]("1 1")
+	end)
 end)
