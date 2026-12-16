@@ -1,4 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
+local triangle_mesh = import("goluwa/physics/triangle_mesh.lua")
 local convex_hull = {}
 
 local function copy_vec3(vec)
@@ -255,7 +256,7 @@ local function append_source_triangles(triangles, source)
 		if source.packed then source:GetVertices() end
 
 		local vertices = source.Vertices
-		local indices = source.indices
+		local indices = source.indices and triangle_mesh.GetPolygonIndexBuffer(source)
 
 		if indices and #indices >= 3 then
 			local indexed = get_indexed_triangles(vertices, indices)

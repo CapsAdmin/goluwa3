@@ -128,7 +128,36 @@ function triangle_mesh.GetPolygonIndexBuffer(poly)
 
 	if not vertices then return nil, 0 end
 
-	if poly.indices then return poly.indices, math.floor(#poly.indices / 3) end
+	local indices = poly.indices
+
+	if indices then
+		-- physics counts vertices from 0, a Polygon3D that was uploaded or unpacked counts them from 1
+		if poly.indices_base == 1 then
+			local cache = get_polygon_cache(poly)
+			local zero_based = cache.zero_based_indices
+
+			if
+				not (
+					zero_based and
+					zero_based.source == indices and
+					zero_based.count == #indices
+				)
+			then
+				local value = {}
+
+				for i = 1, #indices do
+					value[i] = indices[i] - 1
+				end
+
+				zero_based = {value = value, source = indices, count = #indices}
+				cache.zero_based_indices = zero_based
+			end
+
+			indices = zero_based.value
+		end
+
+		return indices, math.floor(#indices / 3)
+	end
 
 	local triangle_count = math.floor(vertex_count / 3)
 	local cache = get_polygon_cache(poly)

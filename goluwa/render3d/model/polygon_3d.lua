@@ -360,6 +360,7 @@ function Polygon3D:UploadVertexArray(
 
 	self:SetAABB(aabb)
 	self.indices = nil
+	self.indices_base = nil
 
 	if not mode and indices and index_count >= 3 then
 		local step = math.max(1, math.floor(index_count / 3 / 1024)) * 3
@@ -499,6 +500,7 @@ function Polygon3D:GetVertices()
 			end
 
 			self.indices = indices
+			self.indices_base = 1
 		end
 
 		self.Vertices = vertices
@@ -699,6 +701,7 @@ end
 
 function Polygon3D:Upload(indices, keep_packed)
 	self.indices = indices
+	self.indices_base = indices and type(indices) == "table" and 1 or nil
 
 	if indices and type(indices) == "table" then
 		local gpu_indices = {}
@@ -775,6 +778,7 @@ function Polygon3D:CloneDynamic(vertex_buffer)
 	clone:SetLODBillboard(self.LODBillboard)
 	clone:SetLODKeep(self.LODKeep)
 	clone.indices = self.indices
+	clone.indices_base = self.indices_base
 	clone.Skin = self.Skin
 	clone.SkinSource = self
 	clone.Dynamic = true

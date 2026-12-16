@@ -5,6 +5,7 @@ local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local convex_hull = import("goluwa/physics/convex_hull.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
+local triangle_mesh = import("goluwa/physics/triangle_mesh.lua")
 local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
@@ -224,17 +225,18 @@ function model_file.Serialize(model)
 					positions[(v - 1) * 3], positions[(v - 1) * 3 + 1], positions[(v - 1) * 3 + 2] = pos.x, pos.y, pos.z
 				end
 
-				local indices = ffi.new("uint32_t[?]", #polygon.indices)
+				local source = triangle_mesh.GetPolygonIndexBuffer(polygon)
+				local indices = ffi.new("uint32_t[?]", #source)
 
-				for k = 1, #polygon.indices do
-					indices[k - 1] = polygon.indices[k]
+				for k = 1, #source do
+					indices[k - 1] = source[k]
 				end
 
 				out.children[i] = {
 					vertex_count = count,
 					positions_offset = add(positions, count * 12),
-					index_count = #polygon.indices,
-					indices_offset = add(indices, #polygon.indices * 4),
+					index_count = #source,
+					indices_offset = add(indices, #source * 4),
 				}
 			end
 		end
