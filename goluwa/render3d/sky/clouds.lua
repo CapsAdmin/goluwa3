@@ -845,6 +845,7 @@ function clouds.GetGLSL(block)
 		) .. [[;
 		static const float CLOUD_COARSE_STEPS = 4.0;
 		static const int CLOUD_EMPTY_STEPS = 6;
+		static const float CLOUD_PROBE_MARGIN = 0.08;
 		static const float CLOUD_LIT_TRANSMITTANCE = 0.003;
 		static const float CLOUD_HIDDEN_TRANSMITTANCE = 1e-4;
 		static const float CLOUD_SHAPE_PERIOD = ]] .. clouds.SHAPE_PERIOD .. [[.0;
@@ -989,6 +990,7 @@ function clouds.GetGLSL(block)
 
 		// a resolved cloud is about a hundred times denser than the unresolved average, so blending the two densities keeps the resolved speckle until the weight is 1; a march picks one of them for its whole ray instead, with the weight as the chance, so the frames average their transmittances
 		static float cloud_unresolved_pick = 0.5;
+		static float cloud_probe_margin = 0.0;
 
 		// 1 where a footprint is past the noise mips that hold the cloud shapes (for this march's pick), else 0
 		float cloud_unresolved(int i, float footprint) {
@@ -1015,7 +1017,7 @@ function clouds.GetGLSL(block)
 			float4 region = cloud_region(shape_xz);
 			float4 regional = CLOUD_BLOCK.cloud_layer_region[i];
 			float coverage = cloud_coverage(i, p.xz, weather, region);
-			coverage = lerp(coverage, saturate(coverage * 1.4 + 0.25), style.z * smoothstep(0.65, 0.9, hf));
+			coverage = lerp(coverage, saturate(coverage * 1.4 + 0.25), style.z * smoothstep(0.65, 0.9, hf)) + cloud_probe_margin;
 
 			if (coverage <= 0.0) return 0.0;
 
@@ -1267,7 +1269,11 @@ function clouds.GetGLSL(block)
 						dt = min(dt * CLOUD_COARSE_STEPS, min(length_ * 0.25, t1 - t));
 						float tc = t + dt * 0.5;
 
-						if (cloud_density(i, origin + dir * tc, cloud_altitude(r, tc), false, footprint_dt * CLOUD_COARSE_STEPS) <= 0.0) {
+						cloud_probe_margin = CLOUD_PROBE_MARGIN;
+						float probe = cloud_density(i, origin + dir * tc, cloud_altitude(r, tc), false, footprint_dt * CLOUD_COARSE_STEPS);
+						cloud_probe_margin = 0.0;
+
+						if (probe <= 0.0) {
 							t += dt;
 							continue;
 						}
