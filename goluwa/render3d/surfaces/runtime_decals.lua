@@ -25,6 +25,7 @@ local oldest, newest
 local dirty_marks = {}
 local dirty_buckets = {}
 local timed = {}
+local followers = {}
 local releases
 local LISTENER = "runtime_decals"
 
@@ -58,19 +59,7 @@ local function ensure_tables()
 	projected_decals.Invalidate()
 end
 
-local function remove(mark)
-	if marks[mark.slot] ~= mark then return end
-
-	marks[mark.slot] = nil
-	dirty_marks[mark] = nil
-	timed[mark] = nil
-	free_slots[#free_slots + 1] = mark.slot
-	live = live - 1
-
-	if mark.older then mark.older.newer = mark.newer else oldest = mark.newer end
-
-	if mark.newer then mark.newer.older = mark.older else newest = mark.older end
-
+local function unlink(mark)
 	for _, index in ipairs(mark.buckets) do
 		local bucket = buckets[index]
 
@@ -80,6 +69,25 @@ local function remove(mark)
 
 		dirty_buckets[index] = true
 	end
+
+	list.clear(mark.buckets)
+end
+
+local function remove(mark)
+	if marks[mark.slot] ~= mark then return end
+
+	marks[mark.slot] = nil
+	dirty_marks[mark] = nil
+	timed[mark] = nil
+	followers[mark] = nil
+	free_slots[#free_slots + 1] = mark.slot
+	live = live - 1
+
+	if mark.older then mark.older.newer = mark.newer else oldest = mark.newer end
+
+	if mark.newer then mark.newer.older = mark.older else newest = mark.older end
+
+	unlink(mark)
 end
 
 function runtime_decals.Remove(mark)
@@ -128,9 +136,92 @@ local function take_slot()
 	return table.remove(free_slots)
 end
 
+local function place(mark)
+	local extent = Vec3(0, 0, 0)
+
+	for _, axis in ipairs(mark.axes) do
+		extent = extent + Vec3(math.abs(axis.x), math.abs(axis.y), math.abs(axis.z))
+	end
+
+	mark.min, mark.max = mark.position - extent, mark.position + extent
+	local cell = runtime_decals.CELL_SIZE
+	local seen = {}
+
+	for x = math.floor(mark.min.x / cell), math.floor(mark.max.x / cell) do
+		for y = math.floor(mark.min.y / cell), math.floor(mark.max.y / cell) do
+			for z = math.floor(mark.min.z / cell), math.floor(mark.max.z / cell) do
+				seen[bucket_index(x, y, z)] = true
+			end
+		end
+	end
+
+	for index in pairs(seen) do
+		local bucket = buckets[index]
+
+		if not bucket then
+			bucket = {}
+			buckets[index] = bucket
+		end
+
+		if #bucket >= runtime_decals.BUCKET_SLOTS then remove(bucket[1]) end
+
+		bucket[#bucket + 1] = mark
+		mark.buckets[#mark.buckets + 1] = index
+		dirty_buckets[index] = true
+	end
+
+	dirty_marks[mark] = true
+end
+
+local function transform_direction(m, v)
+	return Vec3(
+		v.x * m.m00 + v.y * m.m10 + v.z * m.m20,
+		v.x * m.m01 + v.y * m.m11 + v.z * m.m21,
+		v.x * m.m02 + v.y * m.m12 + v.z * m.m22
+	)
+end
+
+local function follow()
+	for mark in pairs(followers) do
+		if not mark.parent:IsValid() then
+			remove(mark)
+		else
+			local m = mark.parent.transform:GetWorldMatrix()
+			local old = mark.matrix
+
+			if
+				m.m00 ~= old.m00 or
+				m.m01 ~= old.m01 or
+				m.m02 ~= old.m02 or
+				m.m10 ~= old.m10 or
+				m.m11 ~= old.m11 or
+				m.m12 ~= old.m12 or
+				m.m20 ~= old.m20 or
+				m.m21 ~= old.m21 or
+				m.m22 ~= old.m22 or
+				m.m30 ~= old.m30 or
+				m.m31 ~= old.m31 or
+				m.m32 ~= old.m32
+			then
+				mark.matrix = m:Copy()
+				local p = mark.local_position
+				mark.position = Vec3(m:TransformVectorUnpacked(p.x, p.y, p.z))
+
+				for i, axis in ipairs(mark.local_axes) do
+					mark.axes[i] = transform_direction(m, axis)
+				end
+
+				unlink(mark)
+				place(mark)
+			end
+		end
+	end
+end
+
 local next_order = 0
 
--- Size is metres across, Depth how far it reaches to each side of the surface, Angle radians around Normal
+-- Size is metres across, Depth how far it reaches to each side of the surface, Angle radians around Normal, Parent an
+-- entity the mark stays on as it moves and goes away with
 function runtime_decals.Add(config)
 	local size = config.Size
 	local half_x = math.min(size.x, runtime_decals.MAX_SIZE) / 2
@@ -174,40 +265,21 @@ function runtime_decals.Add(config)
 		event.AddListener("Update", LISTENER, update)
 	end
 
-	local extent = Vec3(0, 0, 0)
+	if config.Parent then
+		local inverse = config.Parent.transform:GetWorldMatrixInverse()
+		mark.parent = config.Parent
+		mark.local_position = Vec3(inverse:TransformVectorUnpacked(position.x, position.y, position.z))
+		mark.local_axes = {}
 
-	for _, axis in ipairs(mark.axes) do
-		extent = extent + Vec3(math.abs(axis.x), math.abs(axis.y), math.abs(axis.z))
-	end
-
-	mark.min, mark.max = position - extent, position + extent
-	local cell = runtime_decals.CELL_SIZE
-	local seen = {}
-
-	for x = math.floor(mark.min.x / cell), math.floor(mark.max.x / cell) do
-		for y = math.floor(mark.min.y / cell), math.floor(mark.max.y / cell) do
-			for z = math.floor(mark.min.z / cell), math.floor(mark.max.z / cell) do
-				seen[bucket_index(x, y, z)] = true
-			end
-		end
-	end
-
-	for index in pairs(seen) do
-		local bucket = buckets[index]
-
-		if not bucket then
-			bucket = {}
-			buckets[index] = bucket
+		for i, axis in ipairs(mark.axes) do
+			mark.local_axes[i] = transform_direction(inverse, axis)
 		end
 
-		if #bucket >= runtime_decals.BUCKET_SLOTS then remove(bucket[1]) end
-
-		bucket[#bucket + 1] = mark
-		mark.buckets[#mark.buckets + 1] = index
-		dirty_buckets[index] = true
+		mark.matrix = config.Parent.transform:GetWorldMatrix():Copy()
+		followers[mark] = true
 	end
 
-	dirty_marks[mark] = true
+	place(mark)
 	return mark
 end
 
@@ -271,6 +343,7 @@ end
 function runtime_decals.Prepare(pipeline)
 	if not records_table then return end
 
+	follow()
 	local serial = pipeline.GetTextureIndexReleases and pipeline:GetTextureIndexReleases()
 
 	if serial ~= releases then

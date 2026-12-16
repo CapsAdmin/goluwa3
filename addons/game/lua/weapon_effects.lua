@@ -20,10 +20,7 @@ local sounds
 local sprites
 local sound_profiles
 local Beam
-local damage
-local physics
 local Material
-local projected_decals
 local runtime_decals
 local hole_material
 weapon_effects.Muzzles = {}
@@ -64,10 +61,7 @@ local function init()
 	sounds = import("lua/sounds.lua")
 	sound_profiles = import("lua/sound_profiles.lua")
 	Beam = import("goluwa/render3d/vfx/beam.lua")
-	damage = import("lua/damage.lua")
-	physics = import("goluwa/physics.lua")
 	Material = import("goluwa/render3d/material/material.lua")
-	projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
 	runtime_decals = import("goluwa/render3d/surfaces/runtime_decals.lua")
 	clips.Define(
 		"weapon_hit",
@@ -98,29 +92,14 @@ local TRACER_WIDTH = 0.014
 local TRACER_BRIGHTNESS = 150
 local MAX_HOLES = 256
 local HOLE_RADIUS = 0.045
-local HOLE_LIFT = 0.004
+local HOLE_DEPTH = 0.05
 local HOLE_FADE = 2
 local HOLE_LIFE = 120
-local HOLE_DEPTH = 0.05
-local HOLE_PROBE = 0.1
-local HOLE_MATERIAL = {
-	Additive = false,
-	Translucent = true,
-	Unlit = false,
-	VertexTint = true,
-	SimpleLighting = true,
-	Roughness = 1,
-	Metallic = 0,
-}
 local muzzles = {}
 local tracers = {}
 local holes = {}
 local hole_cursor = 0
 local tracer_pool = {}
-
-local function hole_is_live(hole, now)
-	return hole.time + HOLE_LIFE > now and (not hole.entity or hole.entity:IsValid())
-end
 
 function weapon_effects.Draw(dt)
 	local now = system.GetElapsedTime()
@@ -200,124 +179,33 @@ function weapon_effects.Draw(dt)
 			)
 		end
 	end
-
-	if hole_cursor == 0 and not holes[1] then return end
-
-	local hole_batch = sprites.GetBatch(vfx.GetTexture("bullet_hole"), HOLE_MATERIAL)
-
-	for i = 1, #holes do
-		local h = holes[i]
-
-		if h.time > 0 and hole_is_live(h, now) then
-			local alpha = math.min((h.time + HOLE_LIFE - now) / HOLE_FADE, 1)
-			local x, y, z, nx, ny, nz = h.x, h.y, h.z, h.nx, h.ny, h.nz
-			local ux, uy, uz = h.ux, h.uy, h.uz
-
-			if h.entity then
-				local m = h.entity.transform:GetWorldMatrix()
-				x, y, z = x * m.m00 + y * m.m10 + z * m.m20 + m.m30,
-				x * m.m01 + y * m.m11 + z * m.m21 + m.m31,
-				x * m.m02 + y * m.m12 + z * m.m22 + m.m32
-				nx, ny, nz = nx * m.m00 + ny * m.m10 + nz * m.m20,
-				nx * m.m01 + ny * m.m11 + nz * m.m21,
-				nx * m.m02 + ny * m.m12 + nz * m.m22
-				ux, uy, uz = ux * m.m00 + uy * m.m10 + uz * m.m20,
-				ux * m.m01 + uy * m.m11 + uz * m.m21,
-				ux * m.m02 + uy * m.m12 + uz * m.m22
-				local length = math.sqrt(nx * nx + ny * ny + nz * nz)
-				nx, ny, nz = nx / length, ny / length, nz / length
-			end
-
-			hole_batch:AddFlat(
-				x + nx * HOLE_LIFT,
-				y + ny * HOLE_LIFT,
-				z + nz * HOLE_LIFT,
-				nx,
-				ny,
-				nz,
-				h.radius,
-				1,
-				1,
-				1,
-				alpha,
-				ux,
-				uy,
-				uz
-			)
-		end
-	end
 end
 
 local function add_hole(position, normal, target, size)
+	if not hole_material then
+		hole_material = Material.New()
+		hole_material:SetAlbedoTexture(vfx.GetTexture("bullet_hole"))
+		hole_material:SetRoughnessMultiplier(1)
+		hole_material:SetMetallicMultiplier(0)
+	end
+
 	hole_cursor = hole_cursor % MAX_HOLES + 1
-	local h = holes[hole_cursor]
 
-	if not h then
-		h = {}
-		holes[hole_cursor] = h
-	end
-
-	if h.mark then
-		runtime_decals.Remove(h.mark)
-		h.mark = nil
-	end
+	if holes[hole_cursor] then runtime_decals.Remove(holes[hole_cursor]) end
 
 	local radius = HOLE_RADIUS * size * math.randomf(0.85, 1.15)
-	local angle = math.randomf(0, math.pi * 2)
 	local body = target:IsValid() and target.rigid_body
-
-	-- a decal does not follow what moves and only shows on surfaces that take them, the sprite covers the rest
-	if projected_decals.IsEnabled() and not (body and not body:IsStatic()) then
-		local hit = damage.Sweep(position + normal * HOLE_PROBE, normal * (-2 * HOLE_PROBE))
-		local material = hit and hit.entity and physics.GetHitMaterial(hit)
-
-		if
-			material and
-			material:GetDecalReceiver() ~= 0 and
-			not material:IsTransparent()
-		then
-			if not hole_material then
-				hole_material = Material.New()
-				hole_material:SetAlbedoTexture(vfx.GetTexture("bullet_hole"))
-				hole_material:SetRoughnessMultiplier(1)
-				hole_material:SetMetallicMultiplier(0)
-			end
-
-			h.time = 0
-			h.entity = nil
-			h.mark = runtime_decals.Add{
-				Position = position,
-				Normal = normal,
-				Material = hole_material,
-				Size = Vec2(radius * 2, radius * 2),
-				Depth = HOLE_DEPTH,
-				Angle = angle,
-				Lifetime = HOLE_LIFE,
-				Fade = HOLE_FADE,
-			}
-			return
-		end
-	end
-
-	local ux, uy, uz = math.cos(angle), math.sin(angle), math.cos(angle * 3 + 1)
-	h.x, h.y, h.z = position.x, position.y, position.z
-	h.nx, h.ny, h.nz = normal.x, normal.y, normal.z
-	h.ux, h.uy, h.uz = ux, uy, uz
-	h.radius = radius
-	h.time = system.GetElapsedTime()
-	h.entity = nil
-
-	if body and not body:IsStatic() then
-		local m = target.transform:GetWorldMatrixInverse()
-		h.entity = target
-		h.x, h.y, h.z = m:TransformVectorUnpacked(position.x, position.y, position.z)
-		h.nx, h.ny, h.nz = normal.x * m.m00 + normal.y * m.m10 + normal.z * m.m20,
-		normal.x * m.m01 + normal.y * m.m11 + normal.z * m.m21,
-		normal.x * m.m02 + normal.y * m.m12 + normal.z * m.m22
-		h.ux, h.uy, h.uz = ux * m.m00 + uy * m.m10 + uz * m.m20,
-		ux * m.m01 + uy * m.m11 + uz * m.m21,
-		ux * m.m02 + uy * m.m12 + uz * m.m22
-	end
+	holes[hole_cursor] = runtime_decals.Add{
+		Position = position,
+		Normal = normal,
+		Material = hole_material,
+		Size = Vec2(radius * 2, radius * 2),
+		Depth = HOLE_DEPTH,
+		Angle = math.randomf(0, math.pi * 2),
+		Lifetime = HOLE_LIFE,
+		Fade = HOLE_FADE,
+		Parent = body and not body:IsStatic() and target or nil,
+	}
 end
 
 local function add_tracer(start, finish)
@@ -419,10 +307,7 @@ local function bullet(weapon, position, normal, force, target, surface, size)
 		nil,
 		IMPACT_KEEP
 	)
-
-	if not (target:IsValid() and (target.health or target.ragdoll_part)) then
-		add_hole(position, normal, target, size)
-	end
+	add_hole(position, normal, target, size)
 end
 
 weapon_effects.Bullet = new_event("weapon_bullet", bullet, enabled, get_owner_client)
@@ -442,8 +327,7 @@ end
 
 function weapon_effects.ClearHoles()
 	for i = #holes, 1, -1 do
-		if holes[i].mark then runtime_decals.Remove(holes[i].mark) end
-
+		runtime_decals.Remove(holes[i])
 		holes[i] = nil
 	end
 
