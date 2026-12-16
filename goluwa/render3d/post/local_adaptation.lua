@@ -1,37 +1,16 @@
+local engine = import("goluwa/render3d/post/filters/engine.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local local_adaptation = {}
 local_adaptation.GRID_X = 64
 local_adaptation.GRID_Y = 36
 local_adaptation.GRID_Z = 48
 local_adaptation.MIDDLE_GREY = 0.18
-pvars.StartGroup("Post", "Local adaptation", {store = false, prefix = "local_"})
-local shadows = pvars.Setup2{
-	key = "r_local_shadows",
-	default = 0,
-	help = "exposes regions darker than middle grey for their surroundings, before the tonemapper: 1 brings a region's average all the way up to middle grey, negative darkens it further. Detail inside the region stays, the regions are separated at edges so there are no halos",
-}
-local highlights = pvars.Setup2{
-	key = "r_local_highlights",
-	default = 0,
-	help = "exposes regions brighter than middle grey for their surroundings, before the tonemapper: 1 brings a region's average all the way down to middle grey, negative brightens it further",
-}
-local detail = pvars.Setup2{
-	key = "r_local_detail",
-	default = 1,
-	help = "the contrast of detail inside a region against the region's average, in stops: 1 keeps it, above 1 adds local contrast (clarity), below 1 flattens it",
-}
-local white_balance = pvars.Setup2{
-	key = "r_local_white_balance",
-	default = 0,
-	help = "removes this share of each region's colour cast, judged against similar brightness around it, like an eye adapting to the light around what it looks at. 1 makes every region's average neutral: a warm valley turns neutral and a grey object in it turns cool",
-}
-pvars.EndGroup()
 
 function local_adaptation.IsEnabled()
-	return shadows:Get() ~= 0 or
-		highlights:Get() ~= 0 or
-		detail:Get() ~= 1 or
-		white_balance:Get() ~= 0
+	return engine.local_adaptation:Get("shadows") ~= 0 or
+		engine.local_adaptation:Get("highlights") ~= 0 or
+		engine.local_adaptation:Get("detail") ~= 1 or
+		engine.local_adaptation:Get("white_balance") ~= 0
 end
 
 local_adaptation.block = {
@@ -44,10 +23,10 @@ local_adaptation.block = {
 
 function local_adaptation.WriteBlock(block, enabled)
 	block.local_adaptation = enabled and 1 or 0
-	block.local_shadows = shadows:Get()
-	block.local_highlights = highlights:Get()
-	block.local_detail = detail:Get()
-	block.local_white_balance = white_balance:Get()
+	block.local_shadows = engine.local_adaptation:Get("shadows")
+	block.local_highlights = engine.local_adaptation:Get("highlights")
+	block.local_detail = engine.local_adaptation:Get("detail")
+	block.local_white_balance = engine.local_adaptation:Get("white_balance")
 end
 
 function local_adaptation.GetGridGLSL()

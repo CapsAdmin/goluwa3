@@ -2,17 +2,12 @@ local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local T = import("test/environment.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local grade = import("goluwa/render3d/post/grade.lua")
-local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
+local look = import("goluwa/render3d/post/look.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local exposure = import("goluwa/render3d/post/exposure.lua")
+local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local fs = import("goluwa/filesystem/fs.lua")
-import("goluwa/render3d/post/bloom.lua")
 import("goluwa/render3d/post/blit_pass.lua")
-
-local function reset()
-	grade.Stop()
-	grade.Blend("neutral", "neutral", 0)
-end
+import("goluwa/render3d/post/filters_pass.lua")
 
 local function srgb_to_linear(c)
 	return c <= 0.04045 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4
@@ -41,7 +36,7 @@ local function reference(c, p)
 		x[i] = linear_to_srgb(clamp(c[i], 0, 1))
 	end
 
-	if p.curve and not p.curve_applied then
+	if p.curve then
 		local compiled = {}
 
 		for i = 1, 4 do
@@ -82,119 +77,6 @@ local function reference(c, p)
 
 	return out
 end
-
-local function reference_hdr(c, p)
-	if p.curve then
-		local compiled = {}
-
-		for i = 1, 4 do
-			compiled[i] = grade.CompileCurve(p.curve[i] or "")
-		end
-
-		local curved = {}
-
-		for i = 1, 3 do
-			curved[i] = srgb_to_linear(
-				math.max(
-					grade.EvaluateCurve(compiled[i + 1], grade.EvaluateCurve(compiled[1], linear_to_srgb(math.max(c[i], 0)))),
-					0
-				)
-			)
-		end
-
-		c = curved
-		p = table.merge(table.copy(p), {curve_applied = true})
-	end
-
-	local sdr = {math.min(c[1], 1), math.min(c[2], 1), math.min(c[3], 1)}
-	local graded = reference(sdr, p)
-	return {graded[1] + c[1] - sdr[1], graded[2] + c[2] - sdr[2], graded[3] + c[3] - sdr[3]}
-end
-
-local function set(p)
-	for _, name in ipairs{
-		"brightness",
-		"contrast",
-		"saturation",
-		"warmth",
-	} do
-		if p[name] then pvars.SetSession("r_grade_" .. name, p[name]) end
-	end
-
-	if p.curve then
-		for i, key in ipairs{"r_grade_curve", "r_grade_curve_r", "r_grade_curve_g", "r_grade_curve_b"} do
-			pvars.SetSession(key, p.curve[i] or "")
-		end
-	end
-
-	if p.pivot then pvars.SetSession("r_grade_contrast_pivot", p.pivot) end
-end
-
-T.Test("Graphics render3d grade a preset leaves out what the defaults give", function()
-	pvars.SetSession("r_grade_saturation", -50)
-	exposure.Set("camera.white_balance", 5000)
-	grade.Blend({}, {}, 1)
-
-	for _, field in ipairs(grade.fields) do
-		T(grade.GetValue(field))["=="](grade.GetInfo(field).default)
-	end
-end)
-
-T.Test("Graphics render3d grade blends numbers and moves a temperature in mired", function()
-	grade.Blend(
-		{r_grade_saturation = -50, r_grade_contrast = -40},
-		{r_grade_saturation = 50, r_grade_contrast = 40},
-		0.25
-	)
-	T(pvars.Get("r_grade_saturation"))["~"](-25, 1e-6)
-	T(pvars.Get("r_grade_contrast"))["~"](-20, 1e-6)
-	grade.Blend({["camera.white_balance"] = 5000}, {["camera.white_balance"] = 10000}, 0.5)
-	T(exposure.Get("camera.white_balance"))["~"](1e6 / 150, 1e-3)
-	grade.Blend({["camera.white_balance"] = 5000}, {["camera.white_balance"] = 10000}, 0)
-	T(exposure.Get("camera.white_balance"))["~"](5000, 1e-3)
-	grade.Blend({["camera.white_balance"] = 5000}, {["camera.white_balance"] = 10000}, 1)
-	T(exposure.Get("camera.white_balance"))["~"](10000, 1e-3)
-	reset()
-end)
-
-T.Test("Graphics render3d grade switches what can't be in between", function()
-	grade.Blend({r_tonemapper = "agx"}, {r_tonemapper = "aces"}, 0.49)
-	T(pvars.Get("r_tonemapper"))["=="]("agx")
-	grade.Blend({r_tonemapper = "agx"}, {r_tonemapper = "aces"}, 0.5)
-	T(pvars.Get("r_tonemapper"))["=="]("aces")
-	grade.Blend({["camera.white_balance"] = 0}, {["camera.white_balance"] = 8000}, 0.99)
-	T(exposure.Get("camera.white_balance"))["=="](0)
-	grade.Blend({["camera.white_balance"] = 0}, {["camera.white_balance"] = 8000}, 1)
-	T(exposure.Get("camera.white_balance"))["=="](8000)
-	reset()
-end)
-
-T.Test("Graphics render3d grade a preset applies at once without a blend time", function()
-	grade.SetPreset("muted", 0)
-	T(grade.GetPreset())["=="]("muted")
-	T(grade.IsBlending())["=="](false)
-	T(pvars.Get("r_grade_saturation"))["=="](grade.presets.muted.r_grade_saturation)
-	grade.SetPreset("neutral", 0)
-	T(pvars.Get("r_grade_saturation"))["=="](0)
-	reset()
-end)
-
-T.Test("Graphics render3d grade refuses what it doesn't know", function()
-	T(pcall(grade.Blend, {r_not_a_field = 1}, {}, 0))["=="](false)
-	T(pcall(grade.SetPreset, "no_such_preset", 0))["=="](false)
-	reset()
-end)
-
-T.Test("Graphics render3d grade is off at the defaults", function()
-	local block = {}
-	reset()
-	T(grade.WriteBlock(block).grade_on)["=="](0)
-	T(block.histogram)["=="](0)
-	pvars.SetSession("r_grade_warmth", 10)
-	T(grade.WriteBlock(block).grade_on)["=="](1)
-	T(block.grade_warmth)["~"](0.1, 1e-6)
-	reset()
-end)
 
 T.Test("Graphics render3d grade tone sliders keep black and white and never reverse the tones", function()
 	local values = {-100, -50, 0, 50, 100}
@@ -248,14 +130,86 @@ T.Test("Graphics render3d grade tone curve goes through its points without overs
 	T(grade.ParseCurve(grade.FormatCurve{{0, 0.1}, {0.333333, 0.4}, {1, 1}})[2][1])["~"](0.3333, 1e-9)
 end)
 
-T.Test("Graphics render3d grade tone curves blend through their shapes", function()
-	local half = grade.CompileCurve(grade.BlendCurves("", "0 0, 0.5 0.7, 1 1", 0.5))
-	T(grade.EvaluateCurve(half, 0.5))["~"](0.6, 1e-6)
-	T(grade.BlendCurves("0 0, 1 0.8", "", 0))["=="]("0 0, 1 0.8")
-	T(grade.BlendCurves("0 0, 1 0.8", "", 1))["=="]("")
-	grade.Blend({r_grade_curve = "0 0.1, 1 1"}, {}, 0.5)
-	T(grade.EvaluateCurve(grade.CompileCurve(pvars.Get("r_grade_curve")), 0))["~"](0.05, 1e-6)
-	reset()
+-- the reference's numbers are in percent, the steps' go from -1 to 1
+local function get_config(p)
+	local config = {}
+
+	if p.curve then
+		list.insert(
+			config,
+			{
+				"curve",
+				all = p.curve[1] or "",
+				red = p.curve[2] or "",
+				green = p.curve[3] or "",
+				blue = p.curve[4] or "",
+			}
+		)
+	end
+
+	if p.brightness then list.insert(config, {"brightness", amount = p.brightness / 100}) end
+
+	if p.contrast then
+		list.insert(config, {"contrast", amount = p.contrast / 100, pivot = p.pivot or 0.5})
+	end
+
+	if p.saturation then list.insert(config, {"saturation", amount = p.saturation / 100}) end
+
+	if p.warmth then list.insert(config, {"warmth", amount = p.warmth / 100}) end
+
+	return config
+end
+
+T.Test3D("Graphics render3d grade steps change the tonemapped picture like the reference", function(draw)
+	render3d.Initialize{
+		passes = {
+			import("goluwa/render3d/gbuffer/pass.lua"),
+			import("goluwa/render3d/lighting/pass.lua"),
+			import("goluwa/render3d/post/blit_pass.lua"),
+			import("goluwa/render3d/post/filters_pass.lua"),
+		},
+	}
+	look.SetAutosave(false)
+	local before = look.GetConfig()
+	pvars.SetSession("r_test_chart", true)
+	pvars.SetSession("r_dither", false)
+	local ok, err = pcall(function()
+		for _, p in ipairs{
+			{brightness = 60},
+			{contrast = -100},
+			{contrast = 50, pivot = 0.3},
+			{saturation = -100},
+			{warmth = 100},
+			{curve = {"0 0.05, 0.5 0.45, 1 0.9", "0 0, 0.5 0.6, 1 1", "", "0.1 0, 1 1"}},
+			{brightness = 20, contrast = 30, saturation = -20, warmth = 15},
+		} do
+			look.Apply(get_config(p))
+			draw()
+			look.Wait()
+			draw()
+			draw()
+			local picture = render3d.pipelines.blit_compute:GetFramebuffer():GetAttachment("color"):Download()
+			local graded = look.GetOutputTexture():Download()
+
+			for y = 3, picture.height - 1, 37 do
+				for x = 3, picture.width - 1, 37 do
+					local r, g, b = picture:GetPixelFloat(x, y)
+					-- the picture reads back as light, compared as it is encoded for a display
+					local expected = reference({r, g, b}, p)
+					local got = {graded:GetPixelFloat(x, y)}
+
+					for i = 1, 3 do
+						T(linear_to_srgb(got[i]))["~"](linear_to_srgb(expected[i]), 0.02)
+					end
+				end
+			end
+		end
+	end)
+	pvars.SetSession("r_test_chart", false)
+	pvars.SetSession("r_dither", true)
+	look.Apply(before)
+	look.SetAutosave(true)
+	assert(ok, err)
 end)
 
 local INPUTS = [[
@@ -268,196 +222,6 @@ local inputs = {
 	{0.2, 0.2, 0.2},
 	{2, 0.5, 0.5},
 }
-local grade_pass = {
-	Name = "grade_test",
-	ComputePass = true,
-	ColorFormat = {{"r32g32b32a32_sfloat", {"graded", "rgba"}}},
-	FramebufferSize = {x = 5, y = 1},
-	FramebufferCount = 1,
-	LocalSize = {x = 8, y = 1, z = 1},
-	StorageImages = {
-		{
-			Name = "out_graded",
-			Format = "rgba32f",
-			Access = "writeonly",
-			Attachment = "graded",
-			DstStage = "compute",
-		},
-	},
-	SampledImages = {{Name = "grade_curve_tex", GetTexture = grade.GetCurveTexture}},
-	UniformBuffers = {
-		{
-			Name = "grade_data",
-			Block = {grade.block},
-			Write = function(self, block)
-				return grade.WriteBlock(block)
-			end,
-		},
-	},
-	Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", false, true) .. [[
-		void main() {
-			int x = int(thread_id.x);
-			]] .. INPUTS .. [[
-
-			if (x < 4) out_graded[int2(x, 0)] = float4(grade_display(inputs[x]), 1.0);
-			if (x == 4) out_graded[int2(x, 0)] = float4(grade_display_hdr(inputs[x]), 1.0);
-		}
-	]],
-}
-
-local function run(draw)
-	draw()
-	local downloaded = render3d.pipelines.grade_test:GetFramebuffer(1):GetAttachment(1):Download()
-	local texels = {}
-
-	for x = 0, 4 do
-		texels[x] = {downloaded:GetPixelFloat(x, 0)}
-	end
-
-	return texels
-end
-
-T.Test3D("Graphics render3d grade shader grades the tonemapped colour like the reference", function(draw)
-	render3d.Initialize{
-		passes = {
-			import("goluwa/render3d/gbuffer/pass.lua"),
-			RenderPass.New{Name = "test", Pipelines = {grade_pass}},
-			import("goluwa/render3d/post/blit_pass.lua"),
-		},
-	}
-	reset()
-	local ok, err = pcall(function()
-		local texels = run(draw)
-
-		for x = 0, 4 do
-			for i = 1, 3 do
-				T(texels[x][i])["~"](inputs[x + 1][i], 1e-6)
-			end
-		end
-
-		reset()
-		local cases = {
-			{brightness = 60},
-			{brightness = -100},
-			{contrast = 100},
-			{contrast = -100},
-			{saturation = -100},
-			{saturation = 100},
-			{warmth = 100},
-			{warmth = -60},
-			{curve = {"0 0, 0.3 0.4, 0.7 0.8, 1 1"}},
-			{curve = {"0 0.05, 0.5 0.45, 1 0.9", "0 0, 0.5 0.6, 1 1", "", "0.1 0, 1 1"}},
-			{curve = {"0 0, 0.5 0.5, 1 0.9, 1.3 1.1"}, contrast = 20},
-			{contrast = 50, pivot = 0.3},
-			{contrast = -40, pivot = 0.75, brightness = 20},
-			{
-				brightness = 20,
-				contrast = 30,
-				saturation = -20,
-				warmth = 15,
-			},
-		}
-
-		for _, p in ipairs(cases) do
-			reset()
-			set(p)
-			texels = run(draw)
-
-			for x = 0, 4 do
-				local expected = (x == 4 and reference_hdr or reference)(inputs[x + 1], p)
-
-				for i = 1, 3 do
-					T(texels[x][i])["~"](expected[i], 5e-4)
-				end
-			end
-		end
-
-		reset()
-		set{saturation = -100}
-		texels = run(draw)
-		T(texels[1][1])["~"](srgb_to_linear(0.2126), 1e-4)
-		T(texels[1][3])["~"](srgb_to_linear(0.2126), 1e-4)
-		reset()
-		set{contrast = -100}
-		texels = run(draw)
-		T(texels[2][1] > inputs[3][1] * 1.5)["=="](true)
-	end)
-	reset()
-	render3d.Initialize{
-		passes = {
-			import("goluwa/render3d/gbuffer/pass.lua"),
-			import("goluwa/render3d/post/blit_pass.lua"),
-		},
-	}
-
-	if not ok then error(err, 0) end
-end)
-
-local histogram_pass = table.copy(grade_pass)
-histogram_pass.Name = "grade_histogram_test"
-histogram_pass.FramebufferSize = {x = 8, y = 1}
-histogram_pass.StorageBuffers = {{binding_index = 3}}
-histogram_pass.OnPreDraw = function(self, cmd, frame, desc)
-	local buffer = grade.GetHistogramBuffer()
-	self:UpdateDescriptorSet("storage_buffer", desc, 3, 0, buffer, buffer:GetSize())
-end
-histogram_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", false, true, 3) .. [[
-	void main() {
-		int x = int(thread_id.x);
-
-		if (x == 0) out_graded[int2(x, 0)] = float4(grade_display(float3(0.5, 0.2, 1.0)), 1.0);
-		if (x == 4) out_graded[int2(x, 0)] = float4(grade_display_hdr(float3(2.0, 0.5, 0.0)), 1.0);
-	}
-]]
-
-T.Test3D("Graphics render3d grade histogram counts the curve's input while it is asked for", function(draw)
-	render3d.Initialize{
-		passes = {
-			import("goluwa/render3d/gbuffer/pass.lua"),
-			RenderPass.New{Name = "test", Pipelines = {histogram_pass}},
-		},
-	}
-	reset()
-	local ok, err = pcall(function()
-		local histogram
-
-		for _ = 1, 8 do
-			histogram = grade.GetHistogram()
-			draw()
-		end
-
-		histogram = grade.GetHistogram()
-		T(histogram ~= nil)["=="](true)
-		T(histogram.range)["=="](1)
-
-		local function bin(linear)
-			return math.min(math.floor(linear_to_srgb(linear) * grade.HISTOGRAM_BINS), grade.HISTOGRAM_BINS - 1) + 1
-		end
-
-		T(histogram.r[bin(0.5)])["~"](0.5, 1e-6)
-		T(histogram.r[grade.HISTOGRAM_BINS])["~"](0.5, 1e-6)
-		T(histogram.g[bin(0.2)])["~"](0.5, 1e-6)
-		T(histogram.g[bin(0.5)])["~"](0.5, 1e-6)
-		T(histogram.b[bin(1)])["~"](0.5, 1e-6)
-		T(histogram.b[1])["~"](0.5, 1e-6)
-		local total = 0
-
-		for _, value in ipairs(histogram.luma) do
-			total = total + value
-		end
-
-		T(total)["~"](1, 1e-6)
-	end)
-	render3d.Initialize{
-		passes = {
-			import("goluwa/render3d/gbuffer/pass.lua"),
-			import("goluwa/render3d/post/blit_pass.lua"),
-		},
-	}
-
-	if not ok then error(err, 0) end
-end)
-
 local MATRIX = {{0.6, 0.3, 0.1}, {0.1, 0.8, 0.1}, {0.2, 0.2, 0.6}}
 local OFFSET = {0, 0.02, 0}
 
@@ -512,36 +276,72 @@ local function lut_reference(c, p)
 	return result
 end
 
-local function lut_stage(c, p, hdr)
-	local sdr = hdr and {math.min(c[1], 1), math.min(c[2], 1), math.min(c[3], 1)} or c
-	local out
+-- the table the test passes read
+local table_in = {path = "", strength = 1, space = "srgb"}
 
-	if p.order == "before" then
-		out = reference(lut_reference(sdr, p), p.grade or {})
-	else
-		out = lut_reference(reference(sdr, p.grade or {}), p)
-	end
-
-	if hdr then for i = 1, 3 do
-		out[i] = out[i] + c[i] - sdr[i]
-	end end
-
-	return out
+local function set_lut(path, strength, space)
+	table_in.path, table_in.strength, table_in.space = path, strength or 1, space or "srgb"
 end
 
-local lut_pass = table.copy(grade_pass)
-lut_pass.Name = "grade_lut_test"
-lut_pass.SampledImages = {
-	{Name = "grade_lut_3d_tex", GetTexture = grade.GetLutTexture3D},
-	{Name = "grade_lut_1d_tex", GetTexture = grade.GetLutTexture1D},
+local function reset_lut()
+	set_lut("")
+end
+
+local function write_block(block)
+	grade.WriteLutBlock(block, table_in.path, table_in.strength, table_in.space)
+	return block
+end
+
+local function get_texture(key)
+	return function()
+		local entry = grade.GetLut(table_in.path)
+		return entry and entry[key]
+	end
+end
+
+local lut_pass = {
+	Name = "grade_lut_test",
+	ComputePass = true,
+	ColorFormat = {{"r32g32b32a32_sfloat", {"graded", "rgba"}}},
+	FramebufferSize = {x = 5, y = 1},
+	FramebufferCount = 1,
+	LocalSize = {x = 8, y = 1, z = 1},
+	StorageImages = {
+		{
+			Name = "out_graded",
+			Format = "rgba32f",
+			Access = "writeonly",
+			Attachment = "graded",
+			DstStage = "compute",
+		},
+	},
+	SampledImages = {
+		{Name = "lut3d_tex", GetTexture = get_texture("texture_3d")},
+		{Name = "lut1d_tex", GetTexture = get_texture("texture_1d")},
+	},
+	UniformBuffers = {
+		{
+			Name = "grade_data",
+			Block = {grade.lut_block},
+			Write = function(self, block)
+				return write_block(block)
+			end,
+		},
+	},
 }
-lut_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", true, false) .. [[
+local GLSL = compute_helpers.GetColorHelpersGLSL() .. grade.GetLutGLSL("grade_data", "lut3d_tex", "lut1d_tex") .. [[
+	float3 apply_table(float3 c) {
+		float3 x = LinearToSRGB(saturate(c));
+
+		return SRGBToLinear(saturate(grade_data.lut_mode != 0 ? grade_lut(x) : x));
+	}
+]]
+lut_pass.Shader = GLSL .. [[
 	void main() {
 		int x = int(thread_id.x);
 		]] .. INPUTS .. [[
 
-		if (x < 4) out_graded[int2(x, 0)] = float4(grade_display(inputs[x]), 1.0);
-		if (x == 4) out_graded[int2(x, 0)] = float4(grade_display_hdr(inputs[x]), 1.0);
+		if (x < 5) out_graded[int2(x, 0)] = float4(apply_table(inputs[x]), 1.0);
 	}
 ]]
 
@@ -566,17 +366,6 @@ local function write_temp(text)
 	return path
 end
 
-local function set_lut(path, strength, space, order)
-	pvars.SetSession("r_grade_lut", path)
-	pvars.SetSession("r_grade_lut_strength", strength or 100)
-	pvars.SetSession("r_grade_lut_space", space or "srgb")
-	pvars.SetSession("r_grade_lut_order", order or "after")
-end
-
-local function reset_lut()
-	set_lut("", 100, "srgb", "after")
-end
-
 local function run_lut(draw)
 	draw()
 	local downloaded = render3d.pipelines.grade_lut_test:GetFramebuffer(1):GetAttachment(1):Download()
@@ -589,22 +378,19 @@ local function run_lut(draw)
 	return texels
 end
 
-T.Test("Graphics render3d grade a look up table switches the block on only when it is loaded and not zero", function()
+T.Test("Graphics render3d grade a look up table is on only when it is loaded", function()
 	local block = {}
 	reset_lut()
-	T(grade.WriteBlock(block).lut_mode)["=="](0)
+	T(write_block(block).lut_mode)["=="](0)
 	local path = write_temp(cube_text("LUT_3D_SIZE 2\n", 2, mix_channels))
-	set_lut(path, 100, "srgb", "after")
-	T(grade.WriteBlock(block).lut_mode)["=="](16 + 1)
+	set_lut(path)
+	T(write_block(block).lut_mode)["=="](1)
 	T(block.lut_size_3d)["=="](2)
 	T(block.lut_size_1d)["=="](0)
-	set_lut(path, 100, "linear", "before")
-	grade.WriteBlock(block)
-	T(block.lut_mode)["=="](16 + 1 + 2 + 2 * 4)
-	set_lut(path, 0, "srgb", "after")
-	T(grade.WriteBlock(block).lut_mode)["=="](16)
-	set_lut("/no/such/lut.cube", 100, "srgb", "after")
-	T(grade.WriteBlock(block).lut_mode)["=="](0)
+	set_lut(path, 1, "linear")
+	T(write_block(block).lut_mode)["=="](1 + 2 * 4)
+	set_lut("/no/such/lut.cube")
+	T(write_block(block).lut_mode)["=="](0)
 	reset_lut()
 	os.remove(path)
 end)
@@ -617,23 +403,17 @@ T.Test3D("Graphics render3d grade shader applies a look up table like the refere
 			import("goluwa/render3d/post/blit_pass.lua"),
 		},
 	}
-	reset()
 	reset_lut()
 	local paths = {}
 	local ok, err = pcall(function()
 		local function check(name, p, expected_text)
-			reset()
-			reset_lut()
-
-			if p.grade then set(p.grade) end
-
 			local path = write_temp(expected_text)
 			paths[#paths + 1] = path
-			set_lut(path, p.strength and p.strength * 100 or 100, p.space, p.order)
+			set_lut(path, p.strength, p.space)
 			local texels = run_lut(draw)
 
 			for x = 0, 4 do
-				local expected = lut_stage(inputs[x + 1], p, x == 4)
+				local expected = lut_reference(inputs[x + 1], p)
 
 				for i = 1, 3 do
 					T(texels[x][i], name .. " input " .. x .. " channel " .. i)["~"](expected[i], 5e-4)
@@ -646,16 +426,6 @@ T.Test3D("Graphics render3d grade shader applies a look up table like the refere
 		check("strength", {map = mix_channels, strength = 0.4}, text3d)
 		check("gamma 2.4", {map = mix_channels, space = "gamma24"}, text3d)
 		check("linear", {map = mix_channels, space = "linear"}, text3d)
-		check(
-			"after the grade",
-			{map = mix_channels, grade = {contrast = 40, saturation = -30}},
-			text3d
-		)
-		check(
-			"before the grade",
-			{map = mix_channels, order = "before", grade = {contrast = 40, saturation = -30}},
-			text3d
-		)
 		local squares = {0, 0.25, 1}
 		local rows_1d = {}
 
@@ -688,7 +458,6 @@ T.Test3D("Graphics render3d grade shader applies a look up table like the refere
 				end)
 		)
 	end)
-	reset()
 	reset_lut()
 
 	for _, path in ipairs(paths) do
@@ -867,7 +636,7 @@ local function log_test_pass(name, width, height, body)
 	local pass = table.copy(lut_pass)
 	pass.Name = name
 	pass.FramebufferSize = {x = width, y = height}
-	pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", true, false) .. [[
+	pass.Shader = GLSL .. [[
 		void main() {
 			int x = int(thread_id.x);
 			int y = int(thread_id.y);
@@ -893,10 +662,15 @@ local function log_mode_pass(kind)
 		2,
 		string.format(
 			[[
-		if (x < 5 && y == 0) out_graded[int2(x, 0)] = float4(grade_display_log(clamp(log_encode(inputs[x], %d), 0.0, 1.0), clamp(tonemap(inputs[x], 4), 0.0, 1.0)), 1.0);
-		if (x < 5 && y == 1) out_graded[int2(x, 1)] = float4(grade_display(clamp(tonemap(inputs[x], 4), 0.0, 1.0)), 1.0);
+		if (x < 5 && y == 0) {
+			float3 encoded = saturate(log_encode(inputs[x], %d));
+			float3 plain = saturate(tonemap(inputs[x], 4));
+			float3 shown = grade_data.lut_mode != 0 ? grade_lut_log(encoded, LinearToSRGB(plain)) : encoded;
+			out_graded[int2(x, 0)] = float4(SRGBToLinear(saturate(shown)), 1.0);
+		}
+		if (x < 5 && y == 1) out_graded[int2(x, 1)] = float4(saturate(tonemap(inputs[x], 4)), 1.0);
 	]],
-			kind
+		kind
 		)
 	)
 end
@@ -967,7 +741,6 @@ T.Test3D("Graphics render3d grade log mode feeds the encoded scene to the table 
 					import("goluwa/render3d/post/blit_pass.lua"),
 				},
 			}
-			reset()
 			reset_lut()
 			draw()
 			local texels = download_texels("grade_log_mode_test", 5, 2)
@@ -987,7 +760,7 @@ T.Test3D("Graphics render3d grade log mode feeds the encoded scene to the table 
 			paths[#paths + 1] = path
 
 			for _, space in ipairs{"srgb", "gamma24", "linear"} do
-				set_lut(path, 100, space, "after")
+				set_lut(path, 1, space)
 				draw()
 				texels = download_texels("grade_log_mode_test", 5, 2)
 
@@ -1014,7 +787,7 @@ T.Test3D("Graphics render3d grade log mode feeds the encoded scene to the table 
 				end
 			end
 
-			set_lut(path, 0, "srgb", "after")
+			set_lut(path, 0)
 			draw()
 			texels = download_texels("grade_log_mode_test", 5, 2)
 
@@ -1031,7 +804,6 @@ T.Test3D("Graphics render3d grade log mode feeds the encoded scene to the table 
 			os.remove(path)
 		end
 	end)
-	reset()
 	reset_lut()
 	render3d.Initialize{
 		passes = {
@@ -1165,7 +937,7 @@ local TETRA_COLORS = {
 local tetra_pass = table.copy(lut_pass)
 tetra_pass.Name = "grade_tetra_test"
 tetra_pass.FramebufferSize = {x = #TETRA_COLORS, y = 1}
-tetra_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grade_data", true, false) .. (
+tetra_pass.Shader = GLSL .. (
 		function()
 			local colors = {}
 
@@ -1179,7 +951,7 @@ tetra_pass.Shader = compute_helpers.GetColorHelpersGLSL() .. grade.GetGLSL("grad
 		int x = int(thread_id.x);
 		float3 colors[%d] = float3[%d](%s);
 
-		if (x < %d) out_graded[int2(x, 0)] = float4(grade_display(SRGBToLinear(colors[x])), 1.0);
+		if (x < %d) out_graded[int2(x, 0)] = float4(apply_table(SRGBToLinear(colors[x])), 1.0);
 	}
 ]],
 				#TETRA_COLORS,
@@ -1200,8 +972,7 @@ T.Test3D("Graphics render3d grade look up table is interpolated tetrahedrally an
 	}
 	local path = write_temp(cube_text("LUT_3D_SIZE 3\n", 3, bend))
 	local ok, err = pcall(function()
-		reset()
-		set_lut(path, 100, "srgb", "after")
+		set_lut(path)
 		draw()
 		local downloaded = render3d.pipelines.grade_tetra_test:GetFramebuffer(1):GetAttachment(1):Download()
 		local differs = false

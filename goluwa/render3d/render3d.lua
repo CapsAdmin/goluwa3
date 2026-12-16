@@ -441,8 +441,6 @@ local default_pass_paths = {
 	"goluwa/render3d/aa/fxaa_pass.lua",
 	"goluwa/render3d/aa/easu_pass.lua",
 	"goluwa/render3d/post/effects_post_pass.lua",
-	"goluwa/render3d/post/dof_pass.lua",
-	"goluwa/render3d/post/motion_blur_pass.lua",
 	"goluwa/render3d/media/mirage_shimmer_pass.lua",
 	"goluwa/render3d/post/screen_fields_pass.lua",
 	"goluwa/render3d/lighting/ambient_occlusion_debug_pass.lua",
@@ -1507,6 +1505,15 @@ function render3d.ResetState()
 	render3d.environment_texture = nil
 	render3d.ocean_enabled = true
 	render3d.ocean_level = nil
+end
+
+-- where on the screen, in its pixels, the finished picture is drawn, scaled to fit. nil is all of it
+function render3d.SetPresentRect(x, y, w, h)
+	render3d.present_rect = x and w >= 1 and h >= 1 and {x = x, y = y, w = w, h = h} or nil
+end
+
+function render3d.GetPresentRect()
+	return render3d.present_rect
 end
 
 function render3d.Draw(dt)

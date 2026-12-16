@@ -1,4 +1,5 @@
-local RenderPass = import("goluwa/render3d/core/render_pass.lua")
+local engine = import("goluwa/render3d/post/filters/engine.lua")
+local filters = import("goluwa/render3d/post/filters.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
@@ -9,25 +10,6 @@ local exposure_model = import("goluwa/render3d/post/exposure.lua")
 local MIN_SAMPLES = 8
 local MAX_SAMPLES = 48
 local TILE = 16
-pvars.StartGroup("Post", "Motion blur", {store = false, prefix = "motion_blur_"})
-local enabled = pvars.Setup2{
-	key = "r_motion_blur",
-	default = true,
-	help = "blur along each pixel's screen motion, from the velocity buffer",
-}
-local max_length = pvars.Setup2{
-	key = "r_motion_blur_max",
-	default = 40,
-	min = 4,
-	max = 160,
-	help = "the longest blur in pixels",
-}
-local trailing = pvars.Setup2{
-	key = "r_motion_blur_trailing",
-	default = true,
-	help = "blur only behind what moves, like a shutter that closes on the frame, so the leading edge stays at its true position. Off blurs both ways around the frame, which stretches things ahead of where they are",
-}
-pvars.EndGroup()
 
 local function get_tile_texture(name)
 	return render3d.pipelines[name]:GetFramebuffer():GetAttachment("blur")
@@ -53,7 +35,7 @@ local function uniform_buffer(tile_textures)
 			{"frame", "int"},
 		},
 		Write = function(self, block)
-			block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("motion_blur"))
+			block.source_tex = self:GetTextureIndex(filters.GetPassInput())
 			block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 			block.velocity_tex = render3d.velocity_enabled:Get() and
 				self:GetTextureIndex(gbuffer_layout.GetTexture("velocity")) or
@@ -69,8 +51,8 @@ local function uniform_buffer(tile_textures)
 				-1
 			exposure_model.WriteCameraBlock(block)
 			block.frame_time = math.max(system.GetFrameTime(), 0.0001)
-			block.max_length = max_length:Get()
-			block.trailing = trailing:Get() and 1 or 0
+			block.max_length = engine.motion_blur:Get("max")
+			block.trailing = engine.motion_blur:Get("trailing") and 1 or 0
 			block.frame = system.GetFrameNumber()
 			return block
 		end,
@@ -137,16 +119,7 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 				blur_scale = mb_data.pre_exposure_tex != -1 ? camera_settings(get_exposure()).z / mb_data.frame_time : 1.0;
 			}
 ]]
-return RenderPass.RegisterPass{
-	Name = "motion_blur",
-	Group = "motion blur",
-	EnabledVar = enabled,
-	SceneColorFramebuffer = function()
-		return render3d.IsPassEnabled("motion_blur") and
-			render3d.pipelines.motion_blur:GetFramebuffer() or
-			nil
-	end,
-	Pipelines = {
+return {
 		{
 			-- the longest blur of each tile, so the blur pass finds what reaches a pixel in a few cached reads instead of probing the full res buffers
 			Name = "motion_blur_tiles",
@@ -234,8 +207,8 @@ return RenderPass.RegisterPass{
 					},
 					Write = function(self, block)
 						block.tiles_tex = self:GetTextureIndex(get_tile_texture("motion_blur_tiles"))
-						block.max_length = max_length:Get()
-						block.trailing = trailing:Get() and 1 or 0
+						block.max_length = engine.motion_blur:Get("max")
+						block.trailing = engine.motion_blur:Get("trailing") and 1 or 0
 						return block
 					end,
 				},
@@ -362,5 +335,4 @@ return RenderPass.RegisterPass{
 			}
 		]],
 		},
-	},
 }

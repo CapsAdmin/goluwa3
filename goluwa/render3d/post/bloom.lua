@@ -1,3 +1,4 @@
+local engine = import("goluwa/render3d/post/filters/engine.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
@@ -15,38 +16,17 @@ local MIN_DEGREES = 0.1
 local MAX_DEGREES = 30
 local bloom = {}
 bloom.MAX_GAUSSIANS = lens_flare.BLOOM_MAX_GAUSSIANS
-pvars.StartGroup("Post", "Bloom", {store = false, prefix = "bloom_"})
-render3d.bloom_strength = pvars.Setup2{
-	key = "r_bloom_strength",
-	default = 1,
-	min = 0,
-	help = "scales the share of the light the glare takes",
-}
-render3d.bloom_threshold = pvars.Setup2{
-	key = "r_bloom_threshold",
-	default = 1,
-	min = 0,
-	help = "only light brighter than this (exposed, 1 is display white) blooms, with a soft knee below it. 0 blooms everything, which is what a real eye does. off with a lens",
-}
-render3d.bloom_floor = pvars.Setup2{
-	key = "r_bloom_floor",
-	default = 0.3,
-	min = 0,
-	help = "glow dimmer than this (exposed, 1 is display white) is cut after the blur, so dark areas next to a bright one stay clean. a soft floor, 0 is off, which is what a real eye does. off with a lens",
-}
-render3d.eye_chromatic_halo = pvars.Setup2{
-	key = "r_eye_chromatic_halo",
-	default = true,
-	help = "in eye mode the glare depends on wavelength: the core spreads in proportion to it (diffraction) and the wide veil scatters more for blue (1/wavelength^4), which leaves a coloured fringe around white lights",
-}
-pvars.EndGroup()
 
 function render3d.GetBloomThreshold()
-	return lens_flare.GetLens() and 0 or render3d.bloom_threshold:Get()
+	return lens_flare.GetLens() and 0 or engine.bloom:Get("threshold")
 end
 
 function render3d.GetBloomFloor()
-	return lens_flare.GetLens() and 0 or render3d.bloom_floor:Get()
+	return lens_flare.GetLens() and 0 or engine.bloom:Get("floor")
+end
+
+function render3d.GetBloomStrength()
+	return engine.bloom:Get("strength")
 end
 
 render3d.bloom_threshold_glsl = [[
@@ -63,7 +43,8 @@ local pyramid = blur.Pyramid{name = "bloom", format = "b10g11r11_ufloat_pack32",
 bloom.pyramid = pyramid
 
 local function get_source_size()
-	local source = post_source.GetBloomSceneTexture()
+	-- the chain's steps are all the size of the picture it starts from
+	local source = render3d.GetSceneColor("blit")
 
 	if source then return source:GetWidth(), source:GetHeight() end
 
@@ -134,8 +115,8 @@ do
 		last_frame = frame
 		local sigmas, lows, highs = render3d.GetBloomBands()
 		local pixels_per_degree = exposure_model.GetPixelsPerDegree(render.GetRenderImageSize().y)
-		local eye = exposure_model.IsEye()
-		local chromatic = eye and render3d.eye_chromatic_halo:Get()
+		local eye = engine.eye_glare:IsOn()
+		local chromatic = eye and engine.eye_glare:Get("chromatic_halo")
 		local sums = {0, 0, 0}
 
 		for i = 1, #sigmas do
@@ -206,13 +187,16 @@ local prefilter_pipeline = pipeline_registry.Register{
 			StorageImages = {{Name = "out_level", Format = "r11f_g11f_b10f", Access = "writeonly"}},
 			SampledImages = {
 				{Name = "source_tex"},
+				{Name = "linear_tex"},
 				{Name = "layer_tex"},
+				{Name = "base_tex"},
 				{Name = "exposure_tex"},
 				{Name = "prev_exposure_tex"},
 			},
 			Block = {
 				{"exact", "vec2"},
 				{"threshold", "float"},
+				{"has_linear", "int"},
 				{"has_layer", "int"},
 				{"has_exposure", "int"},
 			},
@@ -220,6 +204,7 @@ local prefilter_pipeline = pipeline_registry.Register{
 				block.exact[0] = self.bloom_exact_x
 				block.exact[1] = self.bloom_exact_y
 				block.threshold = self.bloom_threshold
+				block.has_linear = self.bloom_has_linear
 				block.has_layer = self.bloom_has_layer
 				block.has_exposure = self.bloom_has_exposure
 				return block
@@ -231,8 +216,14 @@ local prefilter_pipeline = pipeline_registry.Register{
 				float2 q = clamp(blur_edge_position(p, compute.exact), float2(0.0), compute.exact - 1.0);
 				float2 uv = (q + 0.5) / float2(texture_size(source_tex, 0));
 				float3 color = source_tex.SampleLevel(uv, 0.0).rgb;
+				// what the compressed resolve lost, applied to the picture as the steps before this one left it
+				if (compute.has_linear != 0) {
+					float3 linear_light = linear_tex.SampleLevel(uv, 0.0).rgb;
 
-				if (compute.has_layer != 0) color += layer_tex.SampleLevel(uv, 0.0).rgb;
+					if (compute.has_layer != 0) linear_light += layer_tex.SampleLevel(uv, 0.0).rgb;
+
+					color *= clamp((linear_light + 1e-6) / (base_tex.SampleLevel(uv, 0.0).rgb + 1e-6), float3(1.0 / 64.0), float3(64.0));
+				}
 
 				color *= bloom_threshold_weight(color, bloom_exposure, compute.threshold);
 				return float4(any(isnan(color)) || any(isinf(color)) ? float3(0.0) : color, 1.0);
@@ -265,7 +256,8 @@ local function bind_texture(pipeline, slot, name, texture)
 end
 
 function bloom.Draw(cmd)
-	local source = post_source.GetBloomSceneTexture()
+	-- the picture the step that asked for the pyramid got
+	local source = import("goluwa/render3d/post/filters.lua").GetPassInput()
 
 	if not source then return end
 
@@ -273,13 +265,17 @@ function bloom.Draw(cmd)
 	local pipeline = get_prefilter()
 	local slot = blur.NextSlot(pipeline)
 	local exposure = post_source.GetExposureTexture()
-	local layer = post_source.IsEffectLayerActive() and post_source.GetEffectLayerTexture()
 	pipeline.bloom_exact_x, pipeline.bloom_exact_y = pyramid.width, pyramid.height
 	pipeline.bloom_threshold = exposure and render3d.GetBloomThreshold() or 0
-	pipeline.bloom_has_layer = layer and 1 or 0
 	pipeline.bloom_has_exposure = exposure and 1 or 0
-	bind_texture(pipeline, slot, "source_tex", source)
+	local linear = post_source.GetLinearResolveTexture()
+	local layer = post_source.IsEffectLayerActive() and post_source.GetEffectLayerTexture()
+	pipeline.bloom_has_linear = linear and 1 or 0
+	pipeline.bloom_has_layer = layer and 1 or 0
+	bind_texture(pipeline, slot, "linear_tex", linear or source)
 	bind_texture(pipeline, slot, "layer_tex", layer or source)
+	bind_texture(pipeline, slot, "base_tex", linear and render3d.GetSceneColor("blit") or source)
+	bind_texture(pipeline, slot, "source_tex", source)
 	bind_texture(pipeline, slot, "exposure_tex", exposure or source)
 	bind_texture(
 		pipeline,

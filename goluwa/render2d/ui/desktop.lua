@@ -137,6 +137,10 @@ end
 function desktop.Open(name)
 	local program = programs[name]
 
+	-- a program that is not a window opens however it likes
+	if program.Launch then return program.Launch() end
+
+
 	if not program.Window:IsValid() then
 		program.Window = program.Create()
 		program.Window:SetParent(Panel.World)
@@ -411,6 +415,9 @@ function desktop.Release()
 end
 
 function desktop.ToggleShown()
+	-- something drawn over the whole screen keeps the desktop from opening behind it
+	if event.Call("DesktopEscape") then return end
+
 	for _, name in ipairs(order) do
 		if desktop.IsOpen(name) and programs[name].OnEscape(programs[name].Window) then
 			return

@@ -1,20 +1,37 @@
--- Look filters (VHS, CRT, ...) drawn over the finished picture, after tonemapping. A filter is one table given to
--- filters.Register, the built in ones are the files in post/filters/:
---   Name     unique, its settings are the pvars r_filter_<Name> and r_filter_<Name>_<key>
+-- Look steps (grain, interlace, scanlines, ...), effects small enough to be composed. This is what a step's filter is
+-- and how its pipelines are made; which run, in what order and with what settings is the chain in post/look.lua.
+-- A filter is one table given to filters.Register, the built in ones are the files in post/filters/:
+--   Name     unique, what a saved look calls it
 --   Label    shown in the UI
---   Stage    where in the life of the footage it happens (filters.stages), which is the order active filters run in
---   Params   {key, default, help, min, max} for numbers, {key, default, help} for booleans
+--   Category where the editor lists it (filters.categories)
+--   Domain   "pre" works on the scene's light before tonemapping, "post" on the tonemapped picture, "both" on either
+--   Params   {key, default, help, min, max} for numbers, {key, default, help} for booleans, {key, default, enums,
+--            help} for a choice (an int in the shader, the index into enums) and {key, default = "", help} for text,
+--            which the shader does not get
 --   Presets  {preset name = {key = value}}, the keys a preset leaves out are their defaults. "default" is always there
 --   Passes   {Name, Size, History, Shader}. Shader defines float3 filter_pixel(float2 uv). The first pass reads the
 --            picture, each following one the pass before it (read_previous), the last one is the filter's output.
---            Size() returns the width and height of a pass that is not the window's size, History keeps the pass's own
---            output of the last frame for read_history. Reads = {{Name, Pass, LastFrame}} gives the pass the output
---            of any other pass of the filter as load_<Name>(pixel) and <Name>_size(), with LastFrame that pass's
---            output of the last frame (it needs History), filter_data.<Name>_valid == 0 while there is none.
---   Camera   function returning exposure (stops above the engine's) and saturation, for a filter that films the scene:
---            while it is active the final pass develops the HDR picture like such a camera instead of tonemapping it
---   Block    {name, type} uniforms of the filter in filter_data, filled by Write(block) in every pass
--- Colors are in signal space: what a video signal carries, sRGB encoded with 1 as SDR (or HDR paper) white.
+--            Size(params, width, height) returns the size of a pass that is not that of the picture it gets, History
+--            keeps the pass's own output of the last frame for read_history. Reads = {{Name, Pass, LastFrame}} gives
+--            the pass the output of any other pass of the filter as load_<Name>(pixel) and <Name>_size(), with
+--            LastFrame that pass's output of the last frame (it needs History), filter_data.<Name>_valid == 0 while
+--            there is none.
+--   Block    {name, type} uniforms of the filter in filter_data, filled by Write(block, params, state) in every
+--            pass. state is a table of the step's own, two steps of one filter keep theirs apart
+--   Textures {Name, Get(params, state)} textures the passes read as TEXTURE(filter_data.<Name>_tex)
+--   Extended a filter that keeps what is brighter than white on HDR outputs, the signal it gets and returns goes past 1
+--
+-- A filter with Renderer = true is a pre filter the renderer's own effects are: there is one of each, it is bound like an
+-- engine filter (below) so their passes can read its settings, and it takes its place in the chain by Order when it is
+-- not given one. Prepare(cmd, step, input) runs what the effect computes from the picture before its Passes read it.
+-- A pass's Shader and the filter's Block may be functions, called when the pipeline is made.
+-- A pre filter also has scene_exposure(), scene_pre_exposure() and scene_adapted_ev(), and it can set filter_alpha to
+-- move the alpha channel, which says how much of the glare a pixel takes, with the picture.
+-- A filter with Engine = true has no passes: the renderer runs it at a place of its own, post/filters/engine.lua has
+-- them. DefaultOn: it is in every look, Required: it cannot be switched off, Off: the settings it has while it is not
+-- on, Get(self, key) and Set(self, key, value): where its settings are kept, OnToggle(on)
+-- After tonemapping colors are in signal space: what a video signal carries, sRGB encoded with 1 as SDR (or HDR
+-- paper) white. Before it they are linear light without an upper bound and filter_data.hdr != 0.
 -- The shader has:
 --   read_input(uv)     the picture as this filter got it
 --   read_previous(uv)  the output of the pass before this one
@@ -29,30 +46,30 @@ local system = import("goluwa/system.lua")
 local hdr_output = import("goluwa/render/hdr_output.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local filters = {}
-filters.stages = {"camera", "tape", "encode", "display"}
+filters.categories = {"Camera", "Lens", "Eye", "Grade", "Signal", "Tape", "Video", "Screen"}
 local registered = {}
 local sorted = {}
-local pipeline_configs = {}
-local stage_index = {}
+local category_index = {}
 
-for i, name in ipairs(filters.stages) do
-	stage_index[name] = i
+for i, name in ipairs(filters.categories) do
+	category_index[name] = i
 end
 
 local function get_render3d()
 	return import("goluwa/render3d/render3d.lua")
 end
 
-local function enabled_key(filter)
-	return "r_filter_" .. filter.Name
+local function get_post_source()
+	return import("goluwa/render3d/core/post_source.lua")
 end
 
-local function param_key(filter, key)
-	return "r_filter_" .. filter.Name .. "_" .. key
+-- the picture the step that is being drawn got, for the passes of a renderer effect
+function filters.SetPassInput(texture)
+	filters.pass_input = texture
 end
 
-local function pipeline_name(filter, pass)
-	return "filter_" .. filter.Name .. "_" .. pass.Name
+function filters.GetPassInput()
+	return filters.pass_input
 end
 
 function filters.GetAll()
@@ -61,22 +78,6 @@ end
 
 function filters.Get(name)
 	return registered[name]
-end
-
-function filters.IsEnabled(name)
-	return pvars.Get(enabled_key(registered[name]))
-end
-
-function filters.SetEnabled(name, enabled)
-	pvars.Set(enabled_key(registered[name]), enabled)
-end
-
-function filters.GetEnabledKey(name)
-	return enabled_key(registered[name])
-end
-
-function filters.GetParamKey(name, key)
-	return param_key(registered[name], key)
 end
 
 function filters.GetPresetNames(name)
@@ -95,56 +96,31 @@ function filters.GetPresetNames(name)
 	return names
 end
 
-local function preset_value(filter, preset, param)
-	local value = filter.Presets[preset][param.key]
+function filters.GetDefaults(name)
+	local values = {}
 
-	if value == nil then return param.default end
+	for _, param in ipairs(registered[name].Params) do
+		values[param.key] = param.default
+	end
 
-	return value
+	return values
 end
 
-function filters.ApplyPreset(name, preset)
+-- every setting of the preset
+function filters.GetPresetValues(name, preset)
 	local filter = registered[name]
-	assert(filter.Presets[preset], "filter " .. name .. " has no preset " .. tostring(preset))
+	local overrides = assert(filter.Presets[preset], "filter " .. name .. " has no preset " .. tostring(preset))
+	local values = filters.GetDefaults(name)
 
-	for _, param in ipairs(filter.Params) do
-		pvars.Set(param_key(filter, param.key), preset_value(filter, preset, param))
-	end
-end
-
--- the preset the settings are at, or nil after a setting was changed by hand
-function filters.GetPreset(name)
-	local filter = registered[name]
-
-	for _, preset in ipairs(filters.GetPresetNames(name)) do
-		local matches = true
-
-		for _, param in ipairs(filter.Params) do
-			if pvars.Get(param_key(filter, param.key)) ~= preset_value(filter, preset, param) then
-				matches = false
-
-				break
-			end
-		end
-
-		if matches then return preset end
-	end
-end
-
-local function get_active()
-	local active = {}
-
-	if not get_render3d().IsPassEnabled("filters") then return active end
-
-	for _, filter in ipairs(sorted) do
-		if filters.IsEnabled(filter.Name) then active[#active + 1] = filter end
+	for key, value in pairs(overrides) do
+		values[key] = value
 	end
 
-	return active
+	return values
 end
 
-local function get_pass_texture(filter, pass, previous_frame)
-	local pipeline = get_render3d().pipelines[pipeline_name(filter, pass)]
+local function get_pass_framebuffer(step, pass, previous_frame)
+	local pipeline = step.pipelines[pass.Name]
 
 	if not pipeline or not pipeline.framebuffers then return nil end
 
@@ -154,7 +130,22 @@ local function get_pass_texture(filter, pass, previous_frame)
 		index = (system.GetFrameNumber() + (previous_frame and 1 or 0)) % 2 + 1
 	end
 
-	return pipeline:GetFramebuffer(index):GetAttachment("color")
+	return pipeline:GetFramebuffer(index)
+end
+
+local function get_pass_texture(step, pass, previous_frame)
+	local framebuffer = get_pass_framebuffer(step, pass, previous_frame)
+	return framebuffer and framebuffer:GetAttachment("color")
+end
+
+function filters.GetOutputFramebuffer(step)
+	local filter = registered[step.filter]
+	return get_pass_framebuffer(step, filter.Passes[#filter.Passes])
+end
+
+function filters.GetOutput(step)
+	local framebuffer = filters.GetOutputFramebuffer(step)
+	return framebuffer and framebuffer:GetAttachment("color")
 end
 
 local function find_pass(filter, name)
@@ -166,8 +157,8 @@ local function find_pass(filter, name)
 end
 
 -- the pass's output of the last frame, if it drew one at the size it has now
-local function get_last_frame_texture(filter, pass)
-	local pipeline = get_render3d().pipelines[pipeline_name(filter, pass)]
+local function get_last_frame_texture(step, pass)
+	local pipeline = step.pipelines[pass.Name]
 
 	if not pipeline or not pipeline.framebuffers then return nil end
 
@@ -186,48 +177,11 @@ local function get_last_frame_texture(filter, pass)
 		return nil
 	end
 
-	return get_pass_texture(filter, pass, true)
+	return get_pass_texture(step, pass, true)
 end
 
-local function get_picture_texture()
+function filters.GetPictureTexture()
 	return get_render3d().pipelines.blit_compute:GetFramebuffer():GetAttachment("color")
-end
-
--- the picture a filter reads: the output of the active filter before it
-local function get_input_texture(filter)
-	local input = get_picture_texture()
-
-	for _, other in ipairs(get_active()) do
-		if other == filter then break end
-
-		input = get_pass_texture(other, other.Passes[#other.Passes])
-	end
-
-	return input
-end
-
--- what the first active filter with a camera of its own asks of the final pass, nil when none is active
-function filters.GetCamera()
-	for _, filter in ipairs(get_active()) do
-		if filter.Camera then return filter.Camera() end
-	end
-end
-
--- the filtered picture, in the encoding of blit_compute's, or nil while no filter is active
-function filters.GetOutputTexture()
-	local active = get_active()
-	local filter = active[#active]
-
-	if not filter then return nil end
-
-	local pass = filter.Passes[#filter.Passes]
-	local pipeline = get_render3d().pipelines[pipeline_name(filter, pass)]
-
-	if not pipeline or pipeline.filter_frame ~= system.GetFrameNumber() then
-		return nil
-	end
-
-	return get_pass_texture(filter, pass)
 end
 
 -- how blit_compute wrote the picture: whether it is sRGB encoded and what 1 in signal space is in linear terms of it
@@ -245,11 +199,15 @@ local SHADER_HEADER = compute_helpers.GetColorHelpersGLSL() .. [[
 	float3 picture_to_signal(float3 color) {
 		if (filter_data.picture_encoded != 0) color = SRGBToLinear(color);
 
+		if (filter_data.extended != 0) return LinearToSRGB(max(color / filter_data.picture_white, float3(0.0)));
+
 		return LinearToSRGB(clamp(color / filter_data.picture_white, 0.0, 1.0));
 	}
 
 	float3 signal_to_picture(float3 signal) {
-		float3 color = SRGBToLinear(clamp(signal, 0.0, 1.0)) * filter_data.picture_white;
+		if (filter_data.hdr != 0) return max(signal, float3(0.0));
+
+		float3 color = SRGBToLinear(filter_data.extended != 0 ? max(signal, float3(0.0)) : saturate(signal)) * filter_data.picture_white;
 
 		return filter_data.picture_encoded != 0 ? LinearToSRGB(color) : color;
 	}
@@ -263,7 +221,25 @@ local SHADER_HEADER = compute_helpers.GetColorHelpersGLSL() .. [[
 	float3 read_input(float2 uv) {
 		int tex = filter_data.input_tex;
 
+		if (filter_data.hdr != 0) return TEXTURE(tex).SampleLevel(filter_clamp_uv(uv, tex), 0.0).rgb;
+
 		return picture_to_signal(TEXTURE(tex).SampleLevel(filter_clamp_uv(uv, tex), 0.0).rgb);
+	}
+
+	static float filter_alpha = -1.0;
+
+	// pre_exposure is what the scene was rendered with, exposure what is left to multiply it by
+	float scene_pre_exposure() {
+		return filter_data.prev_exposure_tex == -1 ? 1.0 : pre_exposure_from_exposure(sample_texture(TEXTURE(filter_data.prev_exposure_tex), float2(0.5)).r);
+	}
+
+	float scene_exposure() {
+		return filter_data.exposure_tex == -1 ? 1.0 : sample_texture(TEXTURE(filter_data.exposure_tex), float2(0.5)).r / scene_pre_exposure();
+	}
+
+	// what a viewer's eye is adapted to
+	float scene_adapted_ev() {
+		return filter_data.exposure_tex == -1 ? 10.0 : sample_texture(TEXTURE(filter_data.exposure_tex), float2(0.5)).b;
 	}
 
 	float3 read_previous(float2 uv) {
@@ -335,10 +311,12 @@ local SHADER_HEADER = compute_helpers.GetColorHelpersGLSL() .. [[
 	}
 ]]
 
-local function build_pipeline_config(filter, pass_index)
+-- the config of one pass of a step: {id, filter, params, mix, state, pipelines, input}
+function filters.BuildPipelineConfig(step, pass_index)
+	local filter = registered[step.filter]
 	local pass = filter.Passes[pass_index]
 	local is_last = pass_index == #filter.Passes
-	local name = pipeline_name(filter, pass)
+	local name = "look" .. step.id .. "_" .. filter.Name .. "_" .. pass.Name
 	local reads = pass.Reads or {}
 	local read_glsl = ""
 
@@ -361,6 +339,8 @@ local function build_pipeline_config(filter, pass_index)
 			Name = "filter_data",
 			Block = {
 				{"input_tex", "int"},
+				{"exposure_tex", "int"},
+				{"prev_exposure_tex", "int"},
 				{"previous_tex", "int"},
 				{"history_tex", "int"},
 				{"has_history", "int"},
@@ -370,31 +350,45 @@ local function build_pipeline_config(filter, pass_index)
 				{"frame_time", "float"},
 				{"picture_white", "float"},
 				{"picture_encoded", "int"},
+				{"mix_amount", "float"},
+				{"hdr", "int"},
+				{"wipe", "float"},
+				{"extended", "int"},
 			},
 			Write = function(self, block)
-				local input = get_input_texture(filter)
+				local input = step.input
 				local previous = pass_index > 1 and
-					get_pass_texture(filter, filter.Passes[pass_index - 1]) or
+					get_pass_texture(step, filter.Passes[pass_index - 1]) or
 					input
 				local framebuffer = self:GetFramebuffer(pass.History and system.GetFrameNumber() % 2 + 1 or nil)
 				local frame = system.GetFrameNumber()
-				local history = pass.History and get_last_frame_texture(filter, pass)
+				local history = pass.History and get_last_frame_texture(step, pass)
 
 				for _, read in ipairs(reads) do
 					local other = find_pass(filter, read.Pass)
 					local texture
 
 					if read.LastFrame then
-						texture = get_last_frame_texture(filter, other)
+						texture = get_last_frame_texture(step, other)
 					else
-						texture = get_pass_texture(filter, other)
+						texture = get_pass_texture(step, other)
 					end
 
 					block[read.Name .. "_tex"] = self:GetTextureIndex(texture or input)
 					block[read.Name .. "_valid"] = texture and 1 or 0
 				end
 
-				if filter.Write then filter.Write(block) end
+				for _, extra in ipairs(filter.Textures or {}) do
+					local texture = extra.Get(step.params, step.state)
+					block[extra.Name .. "_tex"] = texture and self:GetTextureIndex(texture) or -1
+				end
+
+				local exposure = get_post_source().GetExposureTexture()
+				local previous_exposure = get_post_source().GetExposureTexture(true)
+				block.exposure_tex = exposure and self:GetTextureIndex(exposure) or -1
+				block.prev_exposure_tex = previous_exposure and self:GetTextureIndex(previous_exposure) or -1
+
+				if filter.Write then filter.Write(block, step.params, step.state, self) end
 
 				block.input_tex = self:GetTextureIndex(input)
 				block.previous_tex = self:GetTextureIndex(previous)
@@ -409,7 +403,10 @@ local function build_pipeline_config(filter, pass_index)
 				local encoded, white = get_picture_encoding()
 				block.picture_encoded = encoded and 1 or 0
 				block.picture_white = white
-				self.filter_frame = frame
+				block.mix_amount = step.mix
+				block.hdr = step.stage == "pre" and 1 or 0
+				block.wipe = step.wipe or 0
+				block.extended = filter.Extended and 1 or 0
 
 				if self.filter_history_frame ~= frame then
 					self.filter_previous_frame = self.filter_history_frame
@@ -428,25 +425,53 @@ local function build_pipeline_config(filter, pass_index)
 		table.insert(uniform_buffers[1].Block, {read.Name .. "_valid", "int"})
 	end
 
-	for _, field in ipairs(filter.Block or {}) do
+	for _, extra in ipairs(filter.Textures or {}) do
+		table.insert(uniform_buffers[1].Block, {extra.Name .. "_tex", "int"})
+	end
+
+	local fields = filter.Block
+
+	if type(fields) == "function" then fields = fields() end
+
+	for _, field in ipairs(fields or {}) do
 		table.insert(uniform_buffers[1].Block, field)
 	end
 
-	if filter.Params[1] then
+	local numbers = {}
+
+	for _, param in ipairs(filter.Params) do
+		if type(param.default) ~= "string" or param.enums then
+			table.insert(numbers, param)
+		end
+	end
+
+	if numbers[1] then
 		local block = {}
 
-		for i, param in ipairs(filter.Params) do
-			block[i] = {param.key, type(param.default) == "boolean" and "int" or "float"}
+		for i, param in ipairs(numbers) do
+			local integer = param.enums or type(param.default) == "boolean"
+			block[i] = {param.key, integer and "int" or "float"}
 		end
 
 		uniform_buffers[2] = {
 			Name = "params",
 			Block = block,
 			Write = function(self, block)
-				for _, param in ipairs(filter.Params) do
-					local value = pvars.Get(param_key(filter, param.key))
+				for _, param in ipairs(numbers) do
+					local value
 
-					if type(value) == "boolean" then value = value and 1 or 0 end
+					-- what an override or the module has it at
+					if filter.Renderer then
+						value = filter:Get(param.key)
+					else
+						value = step.params[param.key]
+					end
+
+					if param.enums then
+						value = table.has_value(param.enums, value) - 1
+					elseif type(value) == "boolean" then
+						value = value and 1 or 0
+					end
 
 					block[param.key] = value
 				end
@@ -462,125 +487,180 @@ local function build_pipeline_config(filter, pass_index)
 		ColorFormat = {{"r16g16b16a16_sfloat", {"color", "rgba"}}},
 		StorageImages = {{Attachment = "color"}},
 		FramebufferCount = pass.History and 2 or 1,
-		FramebufferSize = pass.Size and
-			function()
-				local width, height = pass.Size()
-				return {x = width, y = height}
-			end or
-			nil,
-		-- a size of its own is not followed by anything else, after a window resize or a changed setting
-		PreRender = pass.Size and
-			function(self)
-				if not self.framebuffers then return end
-
-				local width, height = pass.Size()
-				local framebuffer = self.framebuffers[1]
-
-				if framebuffer.width ~= width or framebuffer.height ~= height then
-					self:RecreateFramebuffers()
-				end
-			end or
-			nil,
-		IsEnabled = function()
-			return filters.IsEnabled(filter.Name)
+		FramebufferSize = function()
+			local width, height = filters.GetPassSize(step, pass)
+			return {x = width, y = height}
 		end,
-		PresentTexture = is_last and
-			function()
-				local active = get_active()
-
-				if active[#active] ~= filter then return nil end
-
-				return filters.GetOutputTexture()
-			end or
-			nil,
 		UniformBuffers = uniform_buffers,
-		Shader = SHADER_HEADER .. read_glsl .. pass.Shader .. [[
+		Shader = get_post_source().GetPreExposureFromExposureGLSL() .. SHADER_HEADER .. read_glsl .. (
+				type(pass.Shader) == "function" and
+				pass.Shader() or
+				pass.Shader
+			) .. [[
 
 			void main() {
 				if (!pass_init()) return;
 
 				float3 color = filter_pixel(in_uv);
+				]] .. (
+				is_last and
+				"if (in_uv.x < filter_data.wipe) color = read_input(in_uv); else if (filter_data.mix_amount < 1.0) color = lerp(read_input(in_uv), color, filter_data.mix_amount);" or
+				""
+			) .. [[
+
+				float alpha = 1.0;
+
+				// after the tonemapper nothing reads it
+				if (filter_data.hdr != 0) alpha = filter_alpha >= 0.0 ? filter_alpha : TEXTURE(filter_data.input_tex).SampleLevel(in_uv, 0.0).a;
+
 				set_color(float4(]] .. (
 				is_last and
 				"signal_to_picture(color)" or
 				"color"
-			) .. [[, 1.0));
+			) .. [[, alpha));
 			}
 		]],
 	}
 end
 
-local function setup_pvars(filter)
-	pvars.StartGroup("Post", "Filter: " .. filter.Label, {prefix = "filter_" .. filter.Name .. "_"})
-	pvars.Setup2{
-		key = enabled_key(filter),
-		default = false,
-		friendly = "enabled",
-		help = filter.Help,
-	}
+function filters.GetPassSize(step, pass)
+	local width, height = step.width, step.height
 
-	for _, param in ipairs(filter.Params) do
-		pvars.Setup2{
-			key = param_key(filter, param.key),
-			default = param.default,
-			min = param.min,
-			max = param.max,
-			help = param.help,
-		}
+	if not width then
+		local size = render.GetRenderImageSize()
+		width, height = size.x, size.y
 	end
 
-	pvars.EndGroup()
+	if pass.Size then return pass.Size(step.params, width, height) end
+
+	return width, height
 end
 
-local function rebuild_lists()
-	sorted = {}
+local function rebuild_list()
+	table.clear(sorted)
 
 	for _, filter in pairs(registered) do
 		sorted[#sorted + 1] = filter
 	end
 
 	table.sort(sorted, function(a, b)
-		if a.Stage ~= b.Stage then return stage_index[a.Stage] < stage_index[b.Stage] end
+		if a.Category ~= b.Category then
+			return category_index[a.Category] < category_index[b.Category]
+		end
 
-		return a.Name < b.Name
+		return a.Label < b.Label
 	end)
+end
 
-	-- the same table stays, the render pass holds it
-	table.clear(pipeline_configs)
+local engine_kinds = {}
 
-	for _, filter in ipairs(sorted) do
-		for i = 1, #filter.Passes do
-			pipeline_configs[#pipeline_configs + 1] = build_pipeline_config(filter, i)
+-- the engine and renderer filters in the order they were registered
+function filters.GetEngine()
+	return engine_kinds
+end
+
+local function setup_engine(filter)
+	if not filter.Get then
+		local values = {}
+
+		for _, param in ipairs(filter.Params) do
+			values[param.key] = param.default
+		end
+
+		filter.Get = function(_, key)
+			return values[key]
+		end
+		filter.Set = function(_, key, value)
+			values[key] = value
 		end
 	end
+
+	local on = filter.DefaultOn == true
+	filter.IsOn = function()
+		return on
+	end
+
+	-- what the renderer runs it with: the settings of the step that is on, or with nil what off is
+	local applied = {}
+
+	for _, param in ipairs(filter.Params) do
+		local value = param.default
+
+		if not on and filter.Off and filter.Off[param.key] ~= nil then
+			value = filter.Off[param.key]
+		end
+
+		applied[param.key] = value
+
+		if filter:Get(param.key) ~= value then filter:Set(param.key, value) end
+	end
+
+	-- only what the look changes is written, a setting set directly by code stays until then
+	filter.Apply = function(_, params)
+		local enabled = params ~= nil
+
+		for _, param in ipairs(filter.Params) do
+			local value
+
+			if enabled then
+				value = params[param.key]
+			elseif filter.Off and filter.Off[param.key] ~= nil then
+				value = filter.Off[param.key]
+			else
+				value = param.default
+			end
+
+			if value ~= applied[param.key] then
+				applied[param.key] = value
+				filter:Set(param.key, value)
+			end
+		end
+
+		if enabled ~= on then
+			on = enabled
+
+			if filter.OnToggle then filter.OnToggle(on) end
+		end
+	end
+
+	for i, other in ipairs(engine_kinds) do
+		if other.Name == filter.Name then
+			engine_kinds[i] = filter
+			return
+		end
+	end
+
+	table.insert(engine_kinds, filter)
 end
 
 function filters.Register(filter)
 	assert(filter.Name, "a filter needs a Name")
+	filter.Category = filter.Category or "Signal"
+	filter.Domain = filter.Engine and "engine" or filter.Renderer and "pre" or filter.Domain or "post"
 	assert(
-		stage_index[filter.Stage],
-		"filter " .. filter.Name .. ": unknown stage " .. tostring(filter.Stage)
+		category_index[filter.Category],
+		"filter " .. filter.Name .. ": unknown category " .. tostring(filter.Category)
 	)
-	assert(filter.Passes and filter.Passes[1], "filter " .. filter.Name .. " needs Passes")
+	assert(
+		filter.Engine or filter.Passes and filter.Passes[1],
+		"filter " .. filter.Name .. " needs Passes"
+	)
+	filter.Passes = filter.Passes or {}
 	filter.Label = filter.Label or filter.Name
 	filter.Params = filter.Params or {}
 	filter.Presets = filter.Presets or {}
 	filter.Presets.default = filter.Presets.default or {}
+
+	if filter.Engine or filter.Renderer then setup_engine(filter) end
+
+	local other = registered[filter.Name]
+	assert(
+		not other or other.Engine == filter.Engine,
+		"filter " .. filter.Name .. ": the name is taken by a step of the renderer"
+	)
 	registered[filter.Name] = filter
-	setup_pvars(filter)
-	rebuild_lists()
-	local render3d = import.loaded["goluwa/render3d/render3d.lua"]
-
-	-- registered or reloaded while running (an addon), the pipelines of the pass have to be built again
-	if render3d and render3d.IsReady and render3d.IsReady() then
-		render3d.RebuildPipelineBundleAsync(render3d.main_pipeline_bundle)
-	end
-
+	rebuild_list()
 	return filter
-end
-
-function filters.GetPipelineConfigs()
-	return pipeline_configs
 end
 
 return filters

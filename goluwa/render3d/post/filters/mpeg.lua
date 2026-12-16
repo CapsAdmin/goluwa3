@@ -1,21 +1,17 @@
 -- A small MPEG-like codec run on the picture: 4:2:0, 16x16 macroblocks with a motion vector each, the 8x8 DCT of
 -- what the vector does not predict, quantized, and each frame built on the last decoded one. Blocks, ringing, smears
 -- that follow the motion and the pulse of the key frames are what comes out, none of them are drawn.
-local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
-local pvars = import("goluwa/cli/pvars.lua")
 local filters = import("goluwa/render3d/post/filters.lua")
-local video = {frame = -1, index = 0, engine_frame = -1, new = true}
 
-local function get_size()
-	local size = render.GetRenderImageSize()
-	local lines = pvars.Get("r_filter_mpeg_lines")
-	return math.max(16, math.floor(lines * size.x / size.y / 16 + 0.5) * 16),
+local function get_size(params, width, height)
+	local lines = params.lines
+	return math.max(16, math.floor(lines * width / height / 16 + 0.5) * 16),
 	math.max(16, math.floor(lines / 16 + 0.5) * 16)
 end
 
-local function get_macroblocks()
-	local width, height = get_size()
+local function get_macroblocks(params, picture_width, picture_height)
+	local width, height = get_size(params, picture_width, picture_height)
 	return width / 16, height / 16
 end
 
@@ -32,8 +28,8 @@ local DCT = [[
 ]]
 filters.Register{
 	Name = "mpeg",
-	Label = "Video compression",
-	Stage = "encode",
+	Label = "Compression",
+	Category = "Video",
 	Help = "the picture through a low bitrate MPEG encoder and back",
 	Params = {
 		{
@@ -93,12 +89,13 @@ filters.Register{
 	},
 	Block = {{"video_frame", "int"}, {"new_frame", "int"}},
 	-- decided once per rendered frame: whether it is one the video has a frame for, the others show the last
-	Write = function(block)
+	Write = function(block, params, video)
 		local engine_frame = system.GetFrameNumber()
 
 		if video.engine_frame ~= engine_frame then
+			video.frame = video.frame or -1
 			video.engine_frame = engine_frame
-			local index = math.floor(system.GetElapsedTime() * pvars.Get("r_filter_mpeg_fps"))
+			local index = math.floor(system.GetElapsedTime() * params.fps)
 			video.new = index ~= video.index
 
 			if video.new then

@@ -1,4 +1,5 @@
-local RenderPass = import("goluwa/render3d/core/render_pass.lua")
+local engine = import("goluwa/render3d/post/filters/engine.lua")
+local filters = import("goluwa/render3d/post/filters.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -17,20 +18,6 @@ local SENSOR_HEIGHT_MM = 24
 local MIN_FOCUS = 0.3
 local FAR_FOCUS = 1000
 local FOCUS_SECONDS = 0.15
-pvars.StartGroup("Post", "Camera effects", {store = false, prefix = "dof_"})
-local enabled = pvars.Setup2{
-	key = "r_dof",
-	default = false,
-	help = "depth of field from the aperture the camera would pick for the exposure, focused on what the centre of the screen looks at",
-}
-local max_radius = pvars.Setup2{
-	key = "r_dof_max",
-	default = 24,
-	min = 2,
-	max = 64,
-	help = "the largest blur radius in pixels",
-}
-pvars.EndGroup()
 local focus_distance = FAR_FOCUS
 
 local function is_not_ignored(entity, ignored)
@@ -50,16 +37,7 @@ local function update_focus()
 	return focus_distance
 end
 
-return RenderPass.RegisterPass{
-	Name = "dof",
-	Group = "post processing",
-	EnabledVar = enabled,
-	SceneColorFramebuffer = function()
-		return render3d.IsPassEnabled("dof") and
-			render3d.pipelines.dof:GetFramebuffer() or
-			nil
-	end,
-	Pipelines = {
+return {
 		{
 			Name = "dof",
 			ComputePass = true,
@@ -83,17 +61,17 @@ return RenderPass.RegisterPass{
 						{"focus_shift", "vec4"},
 					},
 					Write = function(self, block)
-						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("dof"))
+						block.source_tex = self:GetTextureIndex(filters.GetPassInput())
 						block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 						exposure_model.WriteCameraBlock(block)
 						local focus = update_focus()
 						local size = render.GetRenderImageSize()
-						local built = not exposure_model.IsEye() and lens.GetBuilt()
+						local built = lens.GetBuilt()
 						local sensor_height = built and 2 * lens.GetFrameHalfHeight(built, size.x, size.y) or SENSOR_HEIGHT_MM
 						local focal_mm = sensor_height / 2 / math.tan(render3d.GetCamera():GetFOV() / 2)
 						block.focus = focus
 						block.coc_k = 0.5 * focal_mm * focal_mm / math.max(focus / render3d.GetViewScale() * 1000 - focal_mm, 1) * size.y / sensor_height
-						block.max_radius = max_radius:Get()
+						block.max_radius = engine.dof:Get("max")
 						block.frame = system.GetFrameNumber()
 						block.lens_on = built and 1 or 0
 
@@ -198,5 +176,4 @@ return RenderPass.RegisterPass{
 			}
 		]],
 		},
-	},
 }

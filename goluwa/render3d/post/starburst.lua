@@ -1,3 +1,4 @@
+local engine = import("goluwa/render3d/post/filters/engine.lua")
 local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -19,17 +20,17 @@ local HISTORY_WEIGHT = 0.9
 local SPREAD_ENTRIES = lens_flare.STAR_SPREAD_ENTRIES
 local SPREAD_MIN_DEGREES = lens_flare.STAR_SPREAD_MIN_DEGREES
 local SPREAD_MAX_DEGREES = lens_flare.STAR_SPREAD_MAX_DEGREES
-pvars.StartGroup("Post", "Eye effects", {store = false})
-render3d.starburst_enabled = pvars.Setup2{
-	key = "r_eye_starburst",
-	default = true,
-	help = "in eye mode bright lights get the diffraction pattern of the eye's pupil, lens sutures and lashes, the rays of a star around the light, added to the smooth glare",
-}
-pvars.EndGroup()
 local textures
 
+-- the lens whose sunstar is drawn, none while the eye's pattern takes its place
+local function get_lens()
+	if engine.eye_starburst:IsOn() then return nil end
+
+	return lens_flare.GetLens()
+end
+
 local function get_textures()
-	local built = lens_flare.GetLens()
+	local built = get_lens()
 
 	if built then return lens_flare.GetStarTextures() end
 
@@ -69,9 +70,9 @@ local function get_textures()
 end
 
 function render3d.IsStarburstEnabled()
-	if exposure_model.IsEye() then return render3d.starburst_enabled:Get() end
+	if engine.eye_starburst:IsOn() then return true end
 
-	return lens_flare.GetLens() ~= nil and lens.Get("lens.starburst")
+	return get_lens() ~= nil and lens.Get("lens.starburst")
 end
 
 local is_enabled = render3d.IsStarburstEnabled
@@ -256,14 +257,14 @@ return {
 			{
 				Name = "dirt_modulation_tex",
 				GetTexture = function()
-					local dirt = lens_flare.GetLens() and lens_flare.GetDirtTextures()
+					local dirt = get_lens() and lens_flare.GetDirtTextures()
 					return dirt and dirt.modulation
 				end,
 			},
 			{
 				Name = "dirt_spread_tex",
 				GetTexture = function()
-					local dirt = lens_flare.GetLens() and lens_flare.GetDirtTextures()
+					local dirt = get_lens() and lens_flare.GetDirtTextures()
 					return dirt and dirt.spread
 				end,
 			},
@@ -295,11 +296,11 @@ return {
 						0
 					last_frame, last_width, last_height = frame, size.x, size.y
 					block.pixels_per_degree = exposure_model.GetPixelsPerDegree(size.y) / 2
-					block.strength = render3d.bloom_strength:Get()
+					block.strength = render3d.GetBloomStrength()
 					exposure_model.WriteCameraBlock(block)
-					local built = lens_flare.GetLens()
+					local built = get_lens()
 					block.lens = built and 1 or 0
-					block.has_sources = lens_flare.GetSourceTextures() and 1 or 0
+					block.has_sources = (built or not lens_flare.GetLens()) and lens_flare.GetSourceTextures() and 1 or 0
 					block.has_dirt = built and lens_flare.GetDirtTextures() and 1 or 0
 
 					if built then

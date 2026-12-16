@@ -30,7 +30,7 @@ return {
 			{
 				Name = "source_tex",
 				GetTexture = function()
-					return render3d.GetSceneColor("blit")
+					return import("goluwa/render3d/post/filters.lua").GetPassInput()
 				end,
 			},
 			{

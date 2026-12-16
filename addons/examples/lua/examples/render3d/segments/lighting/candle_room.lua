@@ -88,7 +88,11 @@ return {
 		end)
 
 		commands.Add("calibration_eye=boolean", function(enabled)
-			exposure.Set("eye.enabled", enabled)
+			local look = import("goluwa/render3d/post/look.lua")
+
+			for _, name in ipairs(look.eye_steps) do
+				look.Override(name, enabled and {} or false)
+			end
 		end)
 
 		commands.Add("calibration_report", function()
@@ -98,10 +102,7 @@ return {
 			local _, _, previous_adapted = current:GetPixelFloat(0, 0)
 			local exposure_value, metered_ev = current:GetPixelFloat(0, 0)
 			local paper_white = pvars.Get("r_hdr_paper_white")
-			local display_scale = exposure.IsEye() and
-				math.min(2 ^ (previous_adapted - 3) / 64, 1) ^ exposure.Get("eye.viewer_adaptation")
-				or
-				1
+			local display_scale = math.min(2 ^ (previous_adapted - 3) / 64, 1) ^ exposure.Get("eye.viewer_adaptation")
 			local scene = post_source.GetRawSceneSourceTexture():Download()
 			local camera = render3d.GetCamera()
 			local intensity = lumen / (4 * math.pi)

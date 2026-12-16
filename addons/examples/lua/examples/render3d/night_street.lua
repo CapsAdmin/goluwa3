@@ -337,7 +337,11 @@ spot(Vec3(91, 0.65, 1.6), 0, 90, Color(1, 0.97, 0.9, 1), 900, 8, 20)
 weather.SetLocation(10.78, 106.7)
 weather.SetTime(1791640800)
 weather.SetTimeScale(0)
-exposure.Set("eye.enabled", true)
+local look = import("goluwa/render3d/post/look.lua")
+
+for _, name in ipairs(look.eye_steps) do
+	look.Override(name, {})
+end
 local cam = render3d.GetCamera()
 cam:SetPosition(Vec3(-9, 1.7, 0.8))
 cam:SetAngles(Deg3(-2, -78, 0))

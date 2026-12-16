@@ -65,12 +65,16 @@ function post_source.GetEffectLayerTexture()
 	return render3d.pipelines.effects_post_layer:GetFramebuffer():GetAttachment("color")
 end
 
-function post_source.GetBloomSceneTexture()
-	if render3d.IsAntiAliasingEnabled("taa") then
-		return render3d.pipelines.taa:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("linear_color")
-	end
+-- under taa, the resolve in linear light: the picture's resolve averages in a compressed space, where a source far
+-- brighter than white loses its light. Without the effect layer, which is not in it
+function post_source.GetLinearResolveTexture()
+	if not render3d.IsAntiAliasingEnabled("taa") then return nil end
 
-	return render3d.GetSceneColor("effects_post")
+	return render3d.pipelines.taa:GetFramebuffer(system.GetFrameNumber() % 2 + 1):GetAttachment("linear_color")
+end
+
+function post_source.GetBloomSceneTexture()
+	return post_source.GetLinearResolveTexture() or render3d.GetSceneColor("effects_post")
 end
 
 function post_source.GetScreenFieldsTexture()

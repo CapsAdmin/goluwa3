@@ -7,7 +7,7 @@ local event = import("goluwa/event.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local filters = import("goluwa/render3d/post/filters.lua")
+local look = import("goluwa/render3d/post/look.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local optical_flow = import("goluwa/render3d/aa/optical_flow.lua")
 local frame_generation = {}
@@ -1001,7 +1001,7 @@ local function interpolate(cmd, scene)
 
 	render.TransitionResourceToShaderRead(scene, {cmd = cmd, srcStage = "all_commands"})
 	render.TransitionResourceToShaderRead(r.history, {cmd = cmd, srcStage = "all_commands"})
-	state.blurred_motion = render3d.HasPass("motion_blur") and
+	state.blurred_motion = render3d.pipelines.motion_blur and
 		render3d.pipelines.motion_blur.is_enabled() and
 		render3d.pipelines.motion_blur:GetFramebuffer():GetAttachment("blurred_motion") or
 		nil
@@ -1111,10 +1111,16 @@ local function get_compose_pipeline(format)
 					Block = {
 						{"scene_tex", "int"},
 						{"ui_tex", "int"},
+						{"rect", "vec4"},
 					},
 					Write = function(self, block)
 						block.scene_tex = self:GetTextureIndex(state.compose_source)
 						block.ui_tex = self:GetTextureIndex(state.ui)
+						local rect = render3d.GetPresentRect()
+						block.rect[0] = rect and rect.x or 0
+						block.rect[1] = rect and rect.y or 0
+						block.rect[2] = rect and rect.w or 0
+						block.rect[3] = rect and rect.h or 0
 						return block
 					end,
 				},
@@ -1122,7 +1128,18 @@ local function get_compose_pipeline(format)
 			Shader = [[
 				void main() {
 					int2 pixel = int2(frag_position.xy);
-					float3 scene = fetch_texel(TEXTURE(compose_data.scene_tex), pixel, 0).rgb;
+					float3 scene = float3(0.0);
+
+					if (compose_data.rect.z <= 0.0) {
+						scene = fetch_texel(TEXTURE(compose_data.scene_tex), pixel, 0).rgb;
+					} else {
+						float2 at = (frag_position.xy - compose_data.rect.xy) / compose_data.rect.zw;
+
+						if (at.x >= 0.0 && at.y >= 0.0 && at.x < 1.0 && at.y < 1.0) {
+							scene = TEXTURE(compose_data.scene_tex).SampleLevel(at, 0.0).rgb;
+						}
+					}
+
 					float4 ui = fetch_texel(TEXTURE(compose_data.ui_tex), pixel, 0);
 					set_color(float4(scene * (1.0 - ui.a) + ui.rgb, 1.0));
 				}
@@ -1157,7 +1174,7 @@ local function compose(cmd, target, source)
 end
 
 function frame_generation.Compose(cmd, ui, generated, real)
-	local scene = filters.GetOutputTexture() or
+	local scene = look.GetOutputTexture() or
 		render3d.pipelines.blit_compute:GetFramebuffer():GetAttachment("color")
 	ensure_resources(scene)
 	state.scene = scene

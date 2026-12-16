@@ -1,5 +1,6 @@
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local T = import("test/environment.lua")
+local engine = import("goluwa/render3d/post/filters/engine.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local test_chart = import("goluwa/render3d/post/test_chart.lua")
@@ -114,10 +115,9 @@ T.Test3D("Graphics render3d test chart reaches the display as exact scene values
 	}
 	local ok, err = pcall(function()
 		pvars.SetSession("r_test_chart", true)
-		pvars.SetSession("r_grade_lut", "")
 
 		local function shoot(tonemapper)
-			pvars.SetSession("r_tonemapper", tonemapper)
+			engine.tonemap:Set("curve", tonemapper)
 			draw()
 			draw()
 			return render3d.pipelines.blit_compute:GetFramebuffer():GetAttachment("color"):Download()
@@ -160,7 +160,7 @@ T.Test3D("Graphics render3d test chart reaches the display as exact scene values
 		end
 	end)
 	pvars.SetSession("r_test_chart", false)
-	pvars.SetSession("r_tonemapper", "neutral")
+	engine.tonemap:Set("curve", "neutral")
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/gbuffer/pass.lua"),

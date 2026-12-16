@@ -228,7 +228,7 @@ define(
 )
 define(
 	"eye.night_vision",
-	true,
+	false,
 	{
 		group = "Eye",
 		help = "rod vision in dim light",
@@ -320,12 +320,12 @@ exposure.camera_block = {
 }
 
 function exposure.WriteCameraBlock(block)
-	block.camera_mode = state["eye.enabled"] and -1 or exposure.modes[state["camera.mode"]]
+	block.camera_mode = exposure.modes[state["camera.mode"]]
 	block.camera_iso = state["camera.iso"]
 	block.camera_aperture = state["camera.aperture"]
 	block.camera_shutter = state["camera.shutter"]
-	block.camera_aperture_min = not state["eye.enabled"] and lens.GetApertureMin() or APERTURE_MIN
-	block.camera_aperture_max = not state["eye.enabled"] and lens.GetApertureMax() or APERTURE_MAX
+	block.camera_aperture_min = lens.GetApertureMin() or APERTURE_MIN
+	block.camera_aperture_max = lens.GetApertureMax() or APERTURE_MAX
 	return block
 end
 
@@ -337,8 +337,6 @@ function exposure.GetCameraSettingsGLSL(block_name)
 		float3 camera_settings(float exposure) {
 			float ev = CAMERA_LOG_EXPOSURE_AT_EV0 - log2(max(exposure, 1e-9));
 			float light = exp2(ev);
-
-			if (]] .. b .. [[.camera_mode < 0) return float3(]] .. ISO_BASE .. [[.0, 64.0, 1.0 / 60.0);
 
 			if (]] .. b .. [[.camera_mode == 3) return float3(]] .. b .. [[.camera_iso, ]] .. b .. [[.camera_aperture, ]] .. b .. [[.camera_shutter);
 

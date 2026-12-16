@@ -43,8 +43,6 @@ local META = objects.CreateTemplate("weapon_camera")
 local ZOOM_RATE = 10 / math.pi
 
 local function get_lens()
-	if exposure.IsEye() then return nil end
-
 	return lens.GetBuilt()
 end
 

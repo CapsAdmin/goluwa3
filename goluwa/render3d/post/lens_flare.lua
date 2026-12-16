@@ -5,6 +5,7 @@ local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local exposure_model = import("goluwa/render3d/post/exposure.lua")
 local eye_psf = import("goluwa/render3d/post/eye_psf.lua")
 local eye_glare = import("goluwa/render3d/post/eye_glare.lua")
+local engine = import("goluwa/render3d/post/filters/engine.lua")
 local lens = import("goluwa/render3d/post/lens.lua")
 local Texture = import("goluwa/render/texture.lua")
 local ffi = require("ffi")
@@ -47,8 +48,6 @@ function lens_flare.WriteLensBlock(self, block, built)
 end
 
 function lens_flare.GetLens()
-	if exposure_model.IsEye() then return nil end
-
 	return lens.GetBuilt()
 end
 
@@ -512,7 +511,8 @@ local trace_glsl = [[
 ]]
 
 function lens_flare.GetBloomWeightsTexture()
-	if not lens_flare.GetLens() then return nil end
+	-- the eye's glare takes the lens's place
+	if not lens_flare.GetLens() or engine.eye_glare:IsOn() then return nil end
 
 	return get_attachment("lens_bloom_weights", 1)()
 end

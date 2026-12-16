@@ -1,3 +1,4 @@
+local engine = import("goluwa/render3d/post/filters/engine.lua")
 local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
@@ -17,17 +18,9 @@ local HALF_SOURCE_LUMINANCE = 3000
 local MAX_PATH_STEPS = 32
 local MAX_MOTION = 0.2
 local BLUR_SPACING = 1.2
-pvars.StartGroup("Post", "Eye effects", {store = false})
-render3d.afterimage_enabled = pvars.Setup2{
-	key = "r_eye_afterimage",
-	default = false,
-	help = "in eye mode bright lights leave an afterimage on the retina: a coloured glow that changes hue over time (green, blue, purple, then red, as the three cone types fall silent at different speeds) with a darker, complementary tinted patch under it. It sits on the screen like a real afterimage, so it follows the view, and a light sweeping across it leaves a streak",
-}
-pvars.EndGroup()
 
 function afterimage.IsEnabled()
-	return exposure_model.IsEye() and
-		render3d.afterimage_enabled:Get() and
+	return engine.afterimage:IsOn() and
 		exposure_model.Get("eye.afterimage_intensity") > 0
 end
 
@@ -195,12 +188,6 @@ afterimage.passes = {
 					return render3d.GetBloomLevelDescriptor(3)
 				end,
 			},
-			{
-				Name = "glare_tex",
-				GetTexture = function()
-					return render3d.pipelines.glare:GetFramebuffer():GetAttachment("glare")
-				end,
-			},
 			{Name = "history_excitation_tex", GetTexture = get_history(1)},
 			{Name = "history_bleach_tex", GetTexture = get_history(2)},
 			{
@@ -262,7 +249,7 @@ afterimage.passes = {
 			static const float MAX_MOTION = ]] .. string.format("%.3f", MAX_MOTION) .. [[;
 		]] .. post_source.GetPreExposureFromExposureGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. afterimage.GetApplyGLSL() .. screen_reconstruct.GetViewRayFromUVGLSL("afterimage_data") .. [[
 			float3 fetch_retinal(float2 at, float exposure, float pre_exposure) {
-				return max(sample_texture(scene_tex, edge_clamp_uv(at, texture_size(scene_tex, 0))).rgb + sample_texture(glare_tex, edge_clamp_uv(at, texture_size(glare_tex, 0))).rgb / exposure, float3(0.0)) / pre_exposure;
+				return max(sample_texture(scene_tex, edge_clamp_uv(at, texture_size(scene_tex, 0))).rgb, float3(0.0)) / pre_exposure;
 			}
 
 			void add_stimulus(float3 retinal, float weight, float half_source, inout float3 brightest, inout float3 source, inout float source_level) {

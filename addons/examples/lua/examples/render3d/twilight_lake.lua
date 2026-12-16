@@ -8,7 +8,7 @@ local shapes = import("goluwa/entities/shapes.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local exposure = import("goluwa/render3d/post/exposure.lua")
+local look_chain = import("goluwa/render3d/post/look.lua")
 local weather = import("goluwa/render3d/weather/weather.lua")
 local climate = import("goluwa/render3d/sky/climate.lua")
 local commands = import("goluwa/cli/commands.lua")
@@ -1348,7 +1348,9 @@ do
 end
 
 function twilight.SetSunElevation(degrees)
-	exposure.Set("eye.enabled", degrees < 0)
+	for _, name in ipairs(look_chain.eye_steps) do
+		look_chain.Override(name, degrees < 0 and {} or false)
+	end
 	local elevation = math.rad(degrees)
 	weather.SetSunDirection(
 		Vec3(
@@ -1507,27 +1509,24 @@ commands.Add("twilight_tour=number[14]", function(seconds)
 	twilight.SetTour(seconds)
 end)
 
-local LOOK = {
-	r_grade_warmth = 12,
-	r_grade_contrast = 8,
-	r_grade_saturation = 10,
-}
-twilight.previous_look = {}
-
-for key, value in pairs(LOOK) do
-	twilight.previous_look[key] = pvars.Get(key)
-	pvars.SetSession(key, value)
+-- a warmer, a little richer picture on top of the look, which is put back after and not kept meanwhile
+look_chain.SetAutosave(false)
+twilight.previous_look = look_chain.GetConfig()
+local config = look_chain.GetConfig()
+list.insert(config, {"warmth", amount = 0.12})
+list.insert(config, {"contrast", amount = 0.08})
+list.insert(config, {"saturation", amount = 0.1})
+look_chain.Apply(config)
+for _, name in ipairs(look_chain.eye_steps) do
+	look_chain.Override(name, false)
 end
 
-twilight.previous_eye = exposure.Get("eye.enabled")
-exposure.Set("eye.enabled", false)
-
 function twilight.Remove()
-	for key, value in pairs(twilight.previous_look) do
-		pvars.SetSession(key, value)
+	for _, name in ipairs(look_chain.eye_steps) do
+		look_chain.Override(name, nil)
 	end
-
-	exposure.Set("eye.enabled", twilight.previous_eye)
+	look_chain.Apply(twilight.previous_look)
+	look_chain.SetAutosave(true)
 	event.RemoveListener("Update", "twilight_lake_flicker")
 	event.RemoveListener("Update", "twilight_lake_tour")
 	twilight.SetView(nil)

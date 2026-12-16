@@ -2,6 +2,39 @@ local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local tonemappers = import("goluwa/render3d/post/tonemappers.lua")
 local compute_helpers = {}
 
+function compute_helpers.GetCatmullRomGLSL()
+	return [[
+		float2 catmull_clamp(float2 uv, int2 texture_size) {
+			float2 half_texel = float2(0.5) / float2(texture_size);
+			return clamp(uv, half_texel, float2(1.0) - half_texel);
+		}
+
+		float4 texture_catmull_rom(Sampler2D tex, float2 uv) {
+			int2 texture_size = texture_size(tex, 0);
+			float2 size = float2(texture_size);
+			float2 position = uv * size;
+			float2 center = floor(position - 0.5) + 0.5;
+			float2 f = position - center;
+			float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+			float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+			float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+			float2 w3 = f * f * (-0.5 + 0.5 * f);
+			float2 w12 = w1 + w2;
+			float2 tc0 = catmull_clamp((center - 1.0) / size, texture_size);
+			float2 tc3 = catmull_clamp((center + 2.0) / size, texture_size);
+			float2 tc12 = catmull_clamp((center + w2 / w12) / size, texture_size);
+			float4 result =
+				tex.SampleLevel(float2(tc12.x, tc0.y), 0.0) * (w12.x * w0.y) +
+				tex.SampleLevel(float2(tc0.x, tc12.y), 0.0) * (w0.x * w12.y) +
+				tex.SampleLevel(float2(tc12.x, tc12.y), 0.0) * (w12.x * w12.y) +
+				tex.SampleLevel(float2(tc3.x, tc12.y), 0.0) * (w3.x * w12.y) +
+				tex.SampleLevel(float2(tc12.x, tc3.y), 0.0) * (w12.x * w3.y);
+			float total = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+			return max(result / total, float4(0.0));
+		}
+	]]
+end
+
 function compute_helpers.GetScreenHelpersGLSL()
 	return glsl_common.GetLuminanceGLSL() .. [[
 		int2 get_screen_pos() {
@@ -21,29 +54,7 @@ function compute_helpers.GetScreenHelpersGLSL()
 			return clamp(uv, half_texel, float2(1.0) - half_texel);
 		}
 
-		float4 texture_catmull_rom(Sampler2D tex, float2 uv) {
-			int2 texture_size = texture_size(tex, 0);
-			float2 size = float2(texture_size);
-			float2 position = uv * size;
-			float2 center = floor(position - 0.5) + 0.5;
-			float2 f = position - center;
-			float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-			float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-			float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-			float2 w3 = f * f * (-0.5 + 0.5 * f);
-			float2 w12 = w1 + w2;
-			float2 tc0 = edge_clamp_uv((center - 1.0) / size, texture_size);
-			float2 tc3 = edge_clamp_uv((center + 2.0) / size, texture_size);
-			float2 tc12 = edge_clamp_uv((center + w2 / w12) / size, texture_size);
-			float4 result =
-				tex.SampleLevel(float2(tc12.x, tc0.y), 0.0) * (w12.x * w0.y) +
-				tex.SampleLevel(float2(tc0.x, tc12.y), 0.0) * (w0.x * w12.y) +
-				tex.SampleLevel(float2(tc12.x, tc12.y), 0.0) * (w12.x * w12.y) +
-				tex.SampleLevel(float2(tc3.x, tc12.y), 0.0) * (w3.x * w12.y) +
-				tex.SampleLevel(float2(tc12.x, tc3.y), 0.0) * (w12.x * w3.y);
-			float total = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-			return max(result / total, float4(0.0));
-		}
+]] .. compute_helpers.GetCatmullRomGLSL() .. [[
 	]]
 end
 
