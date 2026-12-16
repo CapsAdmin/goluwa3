@@ -4,6 +4,7 @@ local steam = import("goluwa/steam/steam.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local CapsuleShape = import("goluwa/physics/shapes/capsule.lua")
+local physics_world = import("goluwa/physics.lua")
 local event = import("goluwa/event.lua")
 local usercmd = import("goluwa/network/usercmd.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -986,7 +987,15 @@ do
 		end
 	end
 
+	-- the gait odometer as far along between the last two ticks as the body is drawn, so the legs do not step at the
+	-- tick rate under a body that moves every frame (motion blur shows it, as does slow motion)
+	function META:GetRenderDistance()
+		local previous = self.previous_distance or self.distance
+		return previous + (self.distance - previous) * physics_world.GetInterpolationAlpha()
+	end
+
 	function META:OnPhysicsUpdate(dt)
+		self.previous_distance = self.distance
 		local body = self.Owner.rigid_body
 		local cmd = self:GetController():NextCommand(dt)
 		local link = self.Owner.network

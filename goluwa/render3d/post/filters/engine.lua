@@ -193,6 +193,13 @@ register{
 			help = "the longest blur in pixels",
 		},
 		{key = "trailing", default = true, help = "blur only behind what moves"},
+		{
+			key = "shutter",
+			default = 0,
+			min = 0,
+			max = 0.5,
+			help = "0 takes the camera's shutter time, above it blurs over this many seconds of motion instead, to exaggerate the blur",
+		},
 	},
 }
 register{

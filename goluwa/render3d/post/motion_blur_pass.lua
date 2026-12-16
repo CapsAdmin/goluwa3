@@ -7,9 +7,16 @@ local post_source = import("goluwa/render3d/core/post_source.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local exposure_model = import("goluwa/render3d/post/exposure.lua")
+local reference = import("goluwa/render3d/post/motion_blur_reference.lua")
 local MIN_SAMPLES = 8
 local MAX_SAMPLES = 48
 local TILE = 16
+-- the last frame's picture before the blur, how it moved and how far away it was, written once a frame
+local history_frame, history_frame_time
+
+local function get_history(attachment)
+	return render3d.pipelines.motion_blur_history:GetFramebuffer((system.GetFrameNumber() + 1) % 2 + 1):GetAttachment(attachment)
+end
 
 local function get_tile_texture(name)
 	return render3d.pipelines[name]:GetFramebuffer():GetAttachment("blur")
@@ -27,9 +34,14 @@ local function uniform_buffer(tile_textures)
 			{"translucent_motion_tex", "int"},
 			{"tiles_tex", "int"},
 			{"neighbors_tex", "int"},
+			{"bends_tex", "int"},
+			{"history_color_tex", "int"},
+			{"history_data_tex", "int"},
+			{"history_time_scale", "float"},
 			post_source.pre_exposure_block,
 			exposure_model.camera_block,
 			{"frame_time", "float"},
+			{"shutter", "float"},
 			{"max_length", "float"},
 			{"trailing", "int"},
 			{"frame", "int"},
@@ -46,17 +58,41 @@ local function uniform_buffer(tile_textures)
 			block.tiles_tex = tile_textures and
 				self:GetTextureIndex(get_tile_texture("motion_blur_tiles")) or
 				-1
+			block.bends_tex = tile_textures and
+				self:GetTextureIndex(render3d.pipelines.motion_blur_tiles:GetFramebuffer():GetAttachment("bend")) or
+				-1
+			local has_history = history_frame == system.GetFrameNumber() - 1
+			block.history_color_tex = has_history and self:GetTextureIndex(get_history("color")) or -1
+			block.history_data_tex = has_history and self:GetTextureIndex(get_history("data")) or -1
+			-- motion is per frame, the last frame may have been longer or shorter
+			block.history_time_scale = has_history and
+				math.max(system.GetFrameTime(), 0.0001) / history_frame_time or
+				1
 			block.neighbors_tex = tile_textures and
 				self:GetTextureIndex(get_tile_texture("motion_blur_neighbors")) or
 				-1
 			exposure_model.WriteCameraBlock(block)
 			block.frame_time = math.max(system.GetFrameTime(), 0.0001)
+			block.shutter = engine.motion_blur:Get("shutter")
 			block.max_length = engine.motion_blur:Get("max")
 			block.trailing = engine.motion_blur:Get("trailing") and 1 or 0
 			block.frame = system.GetFrameNumber()
 			return block
 		end,
 	}
+end
+
+-- also remembers that the history of this frame is there
+local function history_uniform_buffer()
+	local buffer = uniform_buffer(false)
+	local write = buffer.Write
+	buffer.Write = function(self, block)
+		write(self, block)
+		history_frame = system.GetFrameNumber()
+		history_frame_time = block.frame_time
+		return block
+	end
+	return buffer
 end
 
 local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.GetCameraSettingsGLSL("mb_data") .. screen_reconstruct.GetViewRayFromUVGLSL("mb_data") .. screen_reconstruct.GetViewDepthGLSL("mb_data") .. screen_reconstruct.GetViewPosGLSL("mb_data") .. [[
@@ -116,34 +152,75 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 			void init_blur() {
 				size = texture_size(TEXTURE(mb_data.source_tex), 0);
 				gbuffer_scale = float2(texture_size(TEXTURE(mb_data.depth_tex), 0)) / float2(size);
-				blur_scale = mb_data.pre_exposure_tex != -1 ? camera_settings(get_exposure()).z / mb_data.frame_time : 1.0;
+				float shutter = mb_data.shutter;
+
+				if (shutter <= 0.0) shutter = mb_data.pre_exposure_tex != -1 ? camera_settings(get_exposure()).z : mb_data.frame_time;
+
+				blur_scale = shutter / mb_data.frame_time;
+			}
+
+			// half the change in blur since the last frame, in pixels, which bends the path of what turns or speeds up
+			float2 get_bend(int2 pixel, float depth, float2 motion, float2 blur) {
+				if (mb_data.history_data_tex == -1 || mb_data.velocity_tex == -1 || depth <= 0.0) return float2(0.0);
+
+				float2 prev_uv = (float2(pixel) + 0.5) / float2(size) - motion;
+
+				if (any(prev_uv < 0.0) || any(prev_uv >= 1.0)) return float2(0.0);
+
+				float4 last = fetch_texel(TEXTURE(mb_data.history_data_tex), int2(prev_uv * float2(size)), 0);
+				float z = fetch_texel(TEXTURE(mb_data.velocity_tex), gbuffer_pixel(pixel), 0).z;
+
+				// something else was there
+				if (abs(last.z - z) > 0.05 * z + 0.1 * mb_data.view_scale) return float2(0.0);
+
+				float2 bend = (motion - last.xy * mb_data.history_time_scale) * float2(size) * 0.5 * blur_scale;
+				float limit = 0.6 * length(blur) / max(blur_scale, 1.0);
+				return bend * min(limit / max(length(bend), 1e-4), 1.0);
+			}
+
+			// where along its path the point the pixel moves with is, at a share t of the shutter time
+			float2 path(float2 blur, float2 bend, float t) {
+				return blur * t + bend * t * (1.0 - blur_scale * t);
 			}
 ]]
 return {
-		{
-			-- the longest blur of each tile, so the blur pass finds what reaches a pixel in a few cached reads instead of probing the full res buffers
-			Name = "motion_blur_tiles",
-			ComputePass = true,
-			ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
-			FramebufferCount = 1,
-			Scale = 1 / TILE,
-			LocalSize = {x = TILE, y = TILE, z = 1},
-			StorageImages = {
-				{
-					Name = "out_tiles",
-					Format = "rg16f",
-					Access = "writeonly",
-					Attachment = "blur",
-					DstStage = {"compute", "fragment"},
-				},
+	{
+		-- the longest blur of each tile (xy) and that of its nearest moving pixel (zw), so the blur pass finds what reaches a pixel in a few cached reads instead of probing the full res buffers.
+		-- the nearest is kept for what moves in front of a background that blurs longer
+		Name = "motion_blur_tiles",
+		ComputePass = true,
+		ColorFormat = {
+			{"r16g16b16a16_sfloat", {"blur", "rgba"}},
+			{"r16g16b16a16_sfloat", {"bend", "rgba"}},
+		},
+		FramebufferCount = 1,
+		Scale = 1 / TILE,
+		LocalSize = {x = TILE, y = TILE, z = 1},
+		StorageImages = {
+			{
+				Name = "out_tiles",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "blur",
+				DstStage = {"compute", "fragment"},
 			},
-			UniformBuffers = {uniform_buffer(false)},
-			OnDraw = function(self, cmd, fb, frame, desc)
-				self:UploadConstants()
-				self.pipeline:DispatchForSize(cmd, fb.width * TILE, fb.height * TILE, 1, desc, self.dynamic_offsets)
-			end,
-			Shader = BLUR_GLSL .. [[
-			groupshared float2 s_blur[TILE * TILE];
+			{
+				Name = "out_bends",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "bend",
+				DstStage = {"compute", "fragment"},
+			},
+		},
+		UniformBuffers = {uniform_buffer(false)},
+		OnDraw = function(self, cmd, fb, frame, desc)
+			self:UploadConstants()
+			self.pipeline:DispatchForSize(cmd, fb.width * TILE, fb.height * TILE, 1, desc, self.dynamic_offsets)
+		end,
+		Shader = BLUR_GLSL .. [[
+			groupshared float4 s_blur[TILE * TILE];
+			groupshared float4 s_bend[TILE * TILE];
+			groupshared float s_depth[TILE * TILE];
 
 			void main() {
 				init_blur();
@@ -154,66 +231,97 @@ return {
 				// the scaled image rounds its size, so the last row and column of tiles take the remaining pixels
 				int2 last = select((tile == tiles - 1), size, min(first + TILE, size));
 				float2 best = float2(0.0);
+				float2 nearest = float2(0.0);
+				float nearest_depth = -1.0;
+				float2 best_bend = float2(0.0);
+				float2 nearest_bend = float2(0.0);
 
 				for (int y = first.y + local_id.y; y < last.y; y += TILE) {
 					for (int x = first.x + local_id.x; x < last.x; x += TILE) {
 						int2 pixel = int2(x, y);
-						float2 blur = get_blur(pixel, fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r);
+						float depth = fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r;
+						float2 motion = get_motion(pixel, depth);
+						float2 blur = motion_to_blur(motion);
+						float2 bend = get_bend(pixel, depth, motion, blur);
 
-						if (dot(blur, blur) > dot(best, best)) best = blur;
+						if (dot(blur, blur) > dot(best, best)) {
+							best = blur;
+							best_bend = bend;
+						}
+
+						// reversed depth, larger is nearer
+						if (depth > nearest_depth && dot(blur, blur) >= 1.0) {
+							nearest = blur;
+							nearest_bend = bend;
+nearest_depth = depth;
+						}
 					}
 				}
 
 				uint index = workgroup_thread_index;
-				s_blur[index] = best;
+				s_blur[index] = float4(best, nearest);
+				s_bend[index] = float4(best_bend, nearest_bend);
+s_depth[index] = nearest_depth;
 				GroupMemoryBarrierWithGroupSync();
 
 				for (uint stride = TILE * TILE / 2; stride > 0u; stride >>= 1u) {
 					if (index < stride) {
-						float2 other = s_blur[index + stride];
+						float4 other = s_blur[index + stride];
 
-						if (dot(other, other) > dot(s_blur[index], s_blur[index])) s_blur[index] = other;
+						if (dot(other.xy, other.xy) > dot(s_blur[index].xy, s_blur[index].xy)) {
+							s_blur[index].xy = other.xy;
+							s_bend[index].xy = s_bend[index + stride].xy;
+						}
+
+						if (s_depth[index + stride] > s_depth[index]) {
+							s_blur[index].zw = other.zw;
+							s_bend[index].zw = s_bend[index + stride].zw;
+s_depth[index] = s_depth[index + stride];
+						}
 					}
 
 					GroupMemoryBarrierWithGroupSync();
 				}
 
-				if (index == 0u) out_tiles[tile] = float4(s_blur[0], 0.0, 0.0);
+				if (index == 0u) {
+					out_tiles[tile] = s_blur[0];
+					out_bends[tile] = s_bend[0];
+				}
 			}
 		]],
+	},
+	{
+		Name = "motion_blur_neighbors",
+		ComputePass = true,
+		ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
+		FramebufferCount = 1,
+		Scale = 1 / TILE,
+		StorageImages = {
+			{
+				Name = "out_neighbors",
+				Format = "rg16f",
+				Access = "writeonly",
+				Attachment = "blur",
+				DstStage = "fragment",
+			},
 		},
-		{
-			Name = "motion_blur_neighbors",
-			ComputePass = true,
-			ColorFormat = {{"r16g16_sfloat", {"blur", "rg"}}},
-			FramebufferCount = 1,
-			Scale = 1 / TILE,
-			StorageImages = {
-				{
-					Name = "out_neighbors",
-					Format = "rg16f",
-					Access = "writeonly",
-					Attachment = "blur",
-					DstStage = "fragment",
+		UniformBuffers = {
+			{
+				Name = "neighbor_data",
+				Block = {
+					{"tiles_tex", "int"},
+					{"max_length", "float"},
+					{"trailing", "int"},
 				},
+				Write = function(self, block)
+					block.tiles_tex = self:GetTextureIndex(get_tile_texture("motion_blur_tiles"))
+					block.max_length = engine.motion_blur:Get("max")
+					block.trailing = engine.motion_blur:Get("trailing") and 1 or 0
+					return block
+				end,
 			},
-			UniformBuffers = {
-				{
-					Name = "neighbor_data",
-					Block = {
-						{"tiles_tex", "int"},
-						{"max_length", "float"},
-						{"trailing", "int"},
-					},
-					Write = function(self, block)
-						block.tiles_tex = self:GetTextureIndex(get_tile_texture("motion_blur_tiles"))
-						block.max_length = engine.motion_blur:Get("max")
-						block.trailing = engine.motion_blur:Get("trailing") and 1 or 0
-						return block
-					end,
-				},
-			},
-			Shader = [[
+		},
+		Shader = [[
 			static const int TILE = ]] .. TILE .. [[;
 
 			void main() {
@@ -222,14 +330,15 @@ return {
 
 				if (any((tile >= tiles))) return;
 
-				int radius = int(ceil(neighbor_data.max_length / float(TILE)));
+				int radius = int(ceil(neighbor_data.max_length / float(TILE))) + 1;
 				float reach_scale = neighbor_data.trailing != 0 ? 1.0 : 2.0;
 				float2 best = float2(0.0);
 
 				for (int y = max(tile.y - radius, 0); y <= min(tile.y + radius, tiles.y - 1); y++) {
 					for (int x = max(tile.x - radius, 0); x <= min(tile.x + radius, tiles.x - 1); x++) {
-						float2 blur = fetch_texel(TEXTURE(neighbor_data.tiles_tex), int2(x, y), 0).xy;
-						float gap = length(float2(max(abs(int2(x, y) - tile) - 1, int2(0)))) * float(TILE);
+						float4 blurs = fetch_texel(TEXTURE(neighbor_data.tiles_tex), int2(x, y), 0);
+						float2 blur = dot(blurs.xy, blurs.xy) > dot(blurs.zw, blurs.zw) ? blurs.xy : blurs.zw;
+						float gap = length(float2(max(abs(int2(x, y) - tile) - 2, int2(0)))) * float(TILE);
 
 						if (dot(blur, blur) > dot(best, best) && gap * reach_scale <= length(blur)) best = blur;
 					}
@@ -238,26 +347,75 @@ return {
 				out_neighbors[tile] = float4(best, 0.0, 0.0);
 			}
 		]],
+	},
+	{
+		Name = "motion_blur",
+		ComputePass = true,
+		StorageImages = {{Attachment = "color"}, {Attachment = "blurred_motion"}},
+		ColorFormat = {
+			{"r16g16b16a16_sfloat", {"color", "rgba"}},
+			{"r16g16_sfloat", {"blurred_motion", "rg"}},
 		},
-		{
-			Name = "motion_blur",
-			ComputePass = true,
-			StorageImages = {{Attachment = "color"}, {Attachment = "blurred_motion"}},
-			ColorFormat = {
-				{"r16g16b16a16_sfloat", {"color", "rgba"}},
-				{"r16g16_sfloat", {"blurred_motion", "rg"}},
-			},
-			UniformBuffers = {uniform_buffer(true)},
-			Shader = post_source.GetCompressGLSL() .. BLUR_GLSL .. [[
+		UniformBuffers = {uniform_buffer(true)},
+		Shader = post_source.GetCompressGLSL() .. BLUR_GLSL .. [[
 			static const int MIN_SAMPLES = ]] .. MIN_SAMPLES .. [[;
 			static const int MAX_SAMPLES = ]] .. MAX_SAMPLES .. [[;
 
-			float cone(float dist, float len) {
-				return clamp(1.0 - dist / max(len, 1e-4), 0.0, 1.0);
+			// whether the stretch from a to b, relative to the pixel, passes the box
+			bool crosses(float2 a, float2 b, float2 low, float2 high) {
+				float2 delta = b - a;
+				float2 inverse = 1.0 / select((abs(delta) < 1e-4), float2(1e-4), delta);
+				float2 first = (low - a) * inverse;
+				float2 second = (high - a) * inverse;
+				float2 near_t = min(first, second);
+				float2 far_t = max(first, second);
+				return max(max(near_t.x, near_t.y), 0.0) <= min(min(far_t.x, far_t.y), 1.0);
 			}
 
-			float cylinder(float dist, float len) {
-				return 1.0 - smoothstep(0.95 * len, 1.05 * len, dist);
+			// whether what is in the tile, blurred by this, is smeared over the pixel: the path the pixel gathers
+			// along has to pass the tile, with some room for the other directions in it
+			bool reaches(float2 pixel_center, int2 tile, float2 blur, float2 bend) {
+				float2 low = float2(tile) * float(TILE) - 0.25 * float(TILE) - pixel_center;
+				float2 high = low + 1.5 * float(TILE);
+				float start = mb_data.trailing != 0 ? 0.0 : -0.5;
+				float2 a = path(blur, bend, start);
+				float2 b = path(blur, bend, start + 0.5);
+				float2 c = path(blur, bend, start + 1.0);
+				return crosses(a, b, low, high) || crosses(b, c, low, high);
+			}
+
+			float get_depth_of(int2 pixel) {
+				return fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r;
+			}
+
+			float get_z(int2 pixel, float depth) {
+				return get_view_depth((float2(pixel) + 0.5) / float2(size), depth);
+			}
+
+			float3 get_color(int2 pixel) {
+				return compress(fetch_texel(TEXTURE(mb_data.source_tex), pixel, 0).rgb, exposure);
+			}
+
+			// what is behind something at a pixel, for a surface moving by motion and no nearer than min_z: from the
+			// last frame where it could be seen there, else from the same surface mirrored about the pixel
+			bool get_hidden(int2 pixel, float2 motion, float min_z, int2 mirrored, out float3 color) {
+				color = float3(0.0);
+
+				if (mb_data.history_data_tex != -1) {
+					float2 prev_uv = (float2(pixel) + 0.5) / float2(size) - motion;
+
+					if (all(prev_uv >= 0.0) && all(prev_uv < 1.0) && fetch_texel(TEXTURE(mb_data.history_data_tex), int2(prev_uv * float2(size)), 0).z >= min_z) {
+						color = compress(sample_texture(TEXTURE(mb_data.history_color_tex), prev_uv).rgb, exposure);
+						return true;
+					}
+				}
+
+				if (any(mirrored < int2(0)) || any(mirrored >= size)) return false;
+
+				if (get_z(mirrored, get_depth_of(mirrored)) < min_z) return false;
+
+				color = get_color(mirrored);
+				return true;
 			}
 
 			void main() {
@@ -267,33 +425,50 @@ return {
 				float2 uv = (float2(pixel) + 0.5) / float2(size);
 				exposure = mb_data.pre_exposure_tex != -1 ? ]] .. string.format("%.1f", post_source.PRE_EXPOSURE_HEADROOM) .. [[ : 1.0;
 				float4 center = fetch_texel(TEXTURE(mb_data.source_tex), pixel, 0);
-				float center_depth = fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r;
+				float center_depth = get_depth_of(pixel);
 				float2 center_motion = get_motion(pixel, center_depth);
 				float2 center_blur = motion_to_blur(center_motion);
+				float2 center_bend = get_bend(pixel, center_depth, center_motion, center_blur);
 				float center_z = get_view_depth(uv, center_depth);
 
-				float jitter = frac(52.9829189 * frac(dot(pass_coord, float2(0.06711056, 0.00583715)) + float(mb_data.frame % 8) * 0.618034));
-				float reach_scale = mb_data.trailing != 0 ? 1.0 : 2.0;
-				float2 direction = center_blur;
+				float jitter = frac(52.9829189 * frac(dot(pass_coord, float2(0.06711056, 0.00583715))) + float(mb_data.frame % 8) * 0.618034);
+				float dither = frac(52.9829189 * frac(dot(pass_coord.yx, float2(0.06711056, 0.00583715))) + float(mb_data.frame % 8) * 0.618034);
 				int2 tiles = texture_size(TEXTURE(mb_data.tiles_tex), 0);
 				int2 tile = min(pixel / TILE, tiles - 1);
+				float center_len = length(center_blur);
+				// besides along its own path the pixel gathers along the most different one that reaches it, so
+				// what moves one way is not lost in, or does not take away, a blur going another way
+				float2 other = float2(0.0);
+				float2 other_bend = float2(0.0);
 
 				if (length(fetch_texel(TEXTURE(mb_data.neighbors_tex), tile, 0).xy) >= 1.0) {
-					int radius = int(ceil(mb_data.max_length / float(TILE)));
-					float2 pixel_center = float2(pixel) + 0.5;
+					int radius = int(ceil(mb_data.max_length / float(TILE))) + 1;
+					// dithered so that going from one tile's reach to the next is grain and not an edge
+					float2 pixel_center = float2(pixel) + 0.5 + (float2(jitter, dither) - 0.5) * 0.5 * float(TILE);
+					float difference = 0.0;
 
 					for (int y = max(tile.y - radius, 0); y <= min(tile.y + radius, tiles.y - 1); y++) {
 						for (int x = max(tile.x - radius, 0); x <= min(tile.x + radius, tiles.x - 1); x++) {
-							float2 blur = fetch_texel(TEXTURE(mb_data.tiles_tex), int2(x, y), 0).xy;
-							float blur_len = length(blur);
-							float dist = length(max(abs(pixel_center - (float2(x, y) + 0.5) * float(TILE)) - 0.5 * float(TILE), float2(0.0)));
+							float4 blurs = fetch_texel(TEXTURE(mb_data.tiles_tex), int2(x, y), 0);
+							float4 bends = fetch_texel(TEXTURE(mb_data.bends_tex), int2(x, y), 0);
 
-							if (blur_len > length(direction) && dist * reach_scale <= blur_len) direction = blur;
+							for (int k = 0; k < 2; k++) {
+								float2 blur = k == 0 ? blurs.xy : blurs.zw;
+								float2 bend = k == 0 ? bends.xy : bends.zw;
+								float d = length(blur - center_blur);
+
+								if (d > difference && dot(blur, blur) >= 1.0 && reaches(pixel_center, int2(x, y), blur, bend)) {
+									other = blur;
+									other_bend = bend;
+									difference = d;
+								}
+							}
 						}
 					}
 				}
 
-				float len = length(direction);
+				float other_len = length(other);
+				float len = max(center_len, other_len);
 
 				if (len < 1.0) {
 					set_color(center);
@@ -301,38 +476,247 @@ return {
 					return;
 				}
 
-				int count = clamp(int(ceil(len * 0.5)), MIN_SAMPLES, MAX_SAMPLES);
 				float shift = mb_data.trailing != 0 ? 0.0 : 0.5;
 				float noise = jitter - 0.5;
-				float3 sum = float3(0.0);
-				float total = 0.0;
-				float center_weight = float(count) / max(len, 1.0);
-				sum += compress(center.rgb, exposure) * center_weight;
-				float2 motion_sum = center_motion * center_weight;
-				total += center_weight;
+				float extent = 0.1 * center_z + 0.1 * mb_data.view_scale;
+				float3 color = compress(center.rgb, exposure);
+				float2 motion = center_motion;
 
-				for (int i = 0; i < count; i++) {
-					float t = (float(i) + 0.5 + noise) / float(count) - shift;
-					int2 p = clamp(pixel + int2(round(direction * t)), int2(0), size - 1);
-					float dist = abs(t) * len * reach_scale;
-					float depth = fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(p), 0).r;
-					float z = get_view_depth((float2(p) + 0.5) / float2(size), depth);
-					float extent = 0.1 * center_z + 0.1 * mb_data.view_scale;
-					float in_front = clamp(1.0 - (z - center_z) / extent, 0.0, 1.0);
-					float behind = clamp(1.0 - (center_z - z) / extent, 0.0, 1.0);
-					float2 sample_motion = get_motion(p, depth);
-					float sample_len = length(motion_to_blur(sample_motion));
-					float weight = in_front * cone(dist, sample_len) +
-						behind * cone(dist, length(center_blur)) +
-						2.0 * cylinder(dist, sample_len) * cylinder(dist, length(center_blur));
-					sum += compress(fetch_texel(TEXTURE(mb_data.source_tex), p, 0).rgb, exposure) * weight;
-					motion_sum += sample_motion * weight;
-					total += weight;
+				// the pixel's own surface, and what is behind it where that moves by itself
+				if (center_len >= 1.0) {
+					int count = clamp(int(ceil(center_len * 0.5)), MIN_SAMPLES, MAX_SAMPLES);
+					float3 sum = float3(0.0);
+					float2 motion_sum = float2(0.0);
+					float total = 0.0;
+					float hidden = 0.0;
+					float behind_count = 0.0;
+					float2 behind_motion = float2(0.0);
+					float behind_z = 0.0;
+					// the nearest place along the path where what is behind shows
+					int2 shows = int2(0);
+					float shows_t = 2.0;
+
+					for (int i = 0; i < count; i++) {
+						float t = (float(i) + 0.5 + noise) / float(count) - shift;
+						int2 offset = int2(round(path(center_blur, center_bend, t)));
+						int2 p = clamp(pixel + offset, int2(0), size - 1);
+						float depth = get_depth_of(p);
+						float z = get_z(p, depth);
+						float2 sample_motion = get_motion(p, depth);
+						bool different = length(motion_to_blur(sample_motion) - center_blur) > 0.3 * len + 3.0;
+
+						if (different && z > center_z + extent) {
+							behind_count += 1.0;
+							
+							if (abs(t) < shows_t) {
+								shows = offset;
+								shows_t = abs(t);
+							}
+
+							if (z > behind_z) {
+								behind_z = z;
+								behind_motion = sample_motion;
+							}
+
+							continue;
+						}
+
+						if (different && z < center_z - extent) {
+							float3 found;
+
+							if (get_hidden(p, center_motion, center_z - extent, pixel - offset, found)) {
+								sum += found;
+								motion_sum += center_motion;
+								hidden += 1.0;
+							}
+
+							continue;
+						}
+
+						sum += get_color(p);
+						motion_sum += sample_motion;
+						total += 1.0;
+					}
+
+					if (total + hidden > 0.0) {
+						color = sum / (total + hidden);
+						motion = motion_sum / (total + hidden);
+					}
+
+					// the surface covers the pixel for the share of the shutter time the path is on it
+					if (behind_count > 0.0) {
+						float2 behind_blur = motion_to_blur(behind_motion);
+						float min_z = 0.9 * behind_z - 0.1 * mb_data.view_scale;
+						int behind_steps = clamp(int(ceil(length(behind_blur) * 0.5)), 1, MAX_SAMPLES);
+						float3 behind_sum = float3(0.0);
+						float behind_total = 0.0;
+
+						for (int i = 0; i < behind_steps; i++) {
+							float t = (float(i) + 0.5 + noise) / float(behind_steps) - shift;
+							int2 offset = int2(round(behind_blur * t));
+							int2 p = clamp(pixel + offset, int2(0), size - 1);
+
+							if (get_z(p, get_depth_of(p)) >= min_z) {
+								behind_sum += get_color(p);
+								behind_total += 1.0;
+							} else {
+								float3 found;
+
+								if (get_hidden(p, behind_motion, min_z, pixel - offset, found)) {
+									behind_sum += found;
+									behind_total += 1.0;
+								} else if (get_z(clamp(p + shows, int2(0), size - 1), get_depth_of(clamp(p + shows, int2(0), size - 1))) >= min_z) {
+									behind_sum += get_color(clamp(p + shows, int2(0), size - 1));
+									behind_total += 1.0;
+								}
+							}
+						}
+
+						if (behind_total > 0.0) {
+							float covered = total / (total + behind_count);
+							color = lerp(behind_sum / behind_total, color, covered);
+							motion = lerp(behind_motion, motion, covered);
+						}
+					}
 				}
 
-				set_color(float4(decompress(sum / total, exposure), center.a));
-				set_blurred_motion(motion_sum / total);
+				// what is nearer and sweeps across the pixel another way, laid over it
+				if (other_len >= 1.0 && length(other - center_blur) > 0.2 * len) {
+					int count = clamp(int(ceil(other_len * 0.5)), MIN_SAMPLES, MAX_SAMPLES);
+					float reach_scale = mb_data.trailing != 0 ? 1.0 : 2.0;
+					float3 sum = float3(0.0);
+					float2 motion_sum = float2(0.0);
+					float total = 0.0;
+
+					for (int i = 0; i < count; i++) {
+						float t = (float(i) + 0.5 + noise) / float(count) - shift;
+						float2 offset = path(other, other_bend, t);
+						int2 p = clamp(pixel + int2(round(offset)), int2(0), size - 1);
+						float depth = get_depth_of(p);
+						float nearer = clamp((center_z - get_z(p, depth)) / extent, 0.0, 1.0);
+
+						if (nearer <= 0.0) continue;
+
+						float2 sample_motion = get_motion(p, depth);
+						float2 sample_blur = motion_to_blur(sample_motion);
+						float sample_len = length(sample_blur);
+
+						if (sample_len < 1.0) continue;
+
+						// which way the path goes here
+						float2 heading = other + other_bend * (1.0 - 2.0 * blur_scale * t);
+						float along = dot(sample_blur / sample_len, heading / max(length(heading), 1e-4));
+						along = smoothstep(0.5, 0.95, mb_data.trailing != 0 ? along : abs(along));
+						float reach = clamp(sample_len - abs(t) * other_len * reach_scale + 1.0, 0.0, 1.0);
+						// each hit is the share of its own blur the sample spends on this stretch
+						float covered = nearer * reach * along * other_len / (float(count) * max(sample_len, 0.25 * other_len));
+						sum += get_color(p) * covered;
+						motion_sum += sample_motion * covered;
+						total += covered;
+					}
+
+					if (total > 0.0) {
+						color = lerp(color, sum / total, min(total, 1.0));
+						motion = lerp(motion, motion_sum / total, min(total, 1.0));
+					}
+				}
+
+				set_color(float4(decompress(color, exposure), center.a));
+				set_blurred_motion(motion);
 			}
 		]],
+	},
+	{
+		-- the picture, motion and view depth for the next frame to read
+		Name = "motion_blur_history",
+		ComputePass = true,
+		FramebufferCount = 2,
+		ColorFormat = {
+			{"r16g16b16a16_sfloat", {"color", "rgba"}},
+			{"r16g16b16a16_sfloat", {"data", "rgba"}},
 		},
+		StorageImages = {
+			{
+				Name = "out_color",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "color",
+				DstStage = {"compute", "fragment"},
+			},
+			{
+				Name = "out_data",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "data",
+				DstStage = {"compute", "fragment"},
+			},
+		},
+		UniformBuffers = {history_uniform_buffer()},
+		Shader = BLUR_GLSL .. [[
+			void main() {
+				init_blur();
+				int2 pixel = int2(thread_id.xy);
+
+				if (any((pixel >= size))) return;
+
+				float depth = fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r;
+				float z = get_view_depth((float2(pixel) + 0.5) / float2(size), depth);
+				out_color[pixel] = fetch_texel(TEXTURE(mb_data.source_tex), pixel, 0);
+				out_data[pixel] = float4(get_motion(pixel, depth), min(z, 60000.0), 0.0);
+			}
+		]],
+	},
+	{
+		-- the average of the sub frames of motion_blur_reference, and the last one of them that was complete
+		Name = "motion_blur_reference",
+		ComputePass = true,
+		FramebufferCount = 1,
+		ColorFormat = {
+			{"r32g32b32a32_sfloat", {"average", "rgba"}},
+			{"r16g16b16a16_sfloat", {"color", "rgba"}},
+		},
+		StorageImages = {
+			{
+				Name = "out_average",
+				Format = "rgba32f",
+				Attachment = "average",
+				DstStage = {"compute", "fragment"},
+			},
+			{
+				Name = "out_shown",
+				Format = "rgba16f",
+				Attachment = "color",
+				DstStage = {"compute", "fragment"},
+			},
+		},
+		UniformBuffers = {
+			{
+				Name = "reference_data",
+				Block = {{"source_tex", "int"}, {"weight", "float"}, {"publish", "int"}},
+				Write = function(self, block)
+					block.source_tex = self:GetTextureIndex(filters.GetPassInput())
+					local weight, publish = reference.TakeSample()
+					block.weight = weight
+					block.publish = publish and 1 or 0
+					return block
+				end,
+			},
+		},
+		Shader = [[
+			void main() {
+				int2 pixel = int2(thread_id.xy);
+
+				if (any((pixel >= image_size(out_average)))) return;
+
+				float4 color = fetch_texel(TEXTURE(reference_data.source_tex), pixel, 0);
+
+				// the first sub frame replaces what was there, which may be anything
+				if (reference_data.weight < 1.0) color = lerp(out_average[pixel], color, reference_data.weight);
+
+				out_average[pixel] = color;
+
+				if (reference_data.publish != 0) out_shown[pixel] = color;
+			}
+		]],
+	},
 }

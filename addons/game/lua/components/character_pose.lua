@@ -840,7 +840,13 @@ function META:OnUpdate(dt)
 	local speed = math.sqrt(self.forward_speed ^ 2 + self.right_speed ^ 2)
 
 	if movement then
-		self:SetDistance((preview_motion and preview_motion.distance or movement.distance) / scale)
+		self:SetDistance(
+			(
+					preview_motion and
+					preview_motion.distance or
+					movement:GetRenderDistance()
+				) / scale
+		)
 		local last_velocity = self.last_velocity
 
 		if last_velocity and dt > 0 then

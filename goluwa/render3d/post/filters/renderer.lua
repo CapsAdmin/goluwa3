@@ -104,10 +104,23 @@ renderer.dof = result("dof")
 renderer.dof.Order = 10
 renderer.motion_blur = result("motion_blur")
 renderer.motion_blur.Order = 20
+renderer.motion_blur.Textures[1].Get = function()
+	local reference = import("goluwa/render3d/post/motion_blur_reference.lua")
+	return get_attachment(reference.IsSampling() and "motion_blur_reference" or "motion_blur")
+end
 renderer.motion_blur.Prepare = function(cmd)
+	local reference = import("goluwa/render3d/post/motion_blur_reference.lua")
+
+	if reference.IsSampling() then
+		run(cmd, "motion_blur_reference")
+		return
+	end
+
 	run(cmd, "motion_blur_tiles")
 	run(cmd, "motion_blur_neighbors")
 	run(cmd, "motion_blur")
+	-- after the blur, which reads what the last frame left
+	run(cmd, "motion_blur_history")
 end
 renderer.lens = {
 	Order = 30,
