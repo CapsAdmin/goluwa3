@@ -723,6 +723,28 @@ local function get_mean_color(path)
 end
 
 local PARALLAX_DEFAULT_SCALE = 0.025
+-- self illuminated window panes, which emit the sky behind them. the value is the emission multiplier that makes the
+-- painted pane pass the sky: one over its linear brightness, held at 5 so dirty glass stays dimmer than clean
+local SKY_WINDOWS = {
+	["building_template/building_template029o"] = 5,
+	["building_template/building_template029p"] = 5,
+	["building_template/building_template029r"] = 5,
+	["building_template/building_trainstation_template001d"] = 1.5,
+	["building_template/building_trainstation_template001e"] = 1.5,
+	["building_template/building_trainstation_window002d"] = 3,
+	-- the dimmed variant of 002d
+	["building_template/building_trainstation_window002e"] = 3,
+	["glass/glasswindow002e"] = 4.5,
+	["glass/glasswindow005b"] = 5,
+	["glass/glasswindow015b"] = 2.5,
+	["glass/glasswindow032b"] = 5,
+	["glass/glasswindow044a"] = 4,
+	-- the dimmed variant of 044a
+	["glass/glasswindow044b"] = 4,
+	["glass/glasswindow045a"] = 1,
+}
+-- blurs the sky seen through a pane, so the horizon does not show in it
+local SKY_WINDOW_ROUGHNESS = 0.85
 local PARALLAX_DEFAULT_CENTER = 0.5
 local on_load_vmt
 
@@ -1432,6 +1454,18 @@ do
 					self:SetEmissiveMean(Color(mask, mask, mask, 1))
 				end
 			end
+		end
+
+		local sky_window = vmt.selfillum == 1 and
+			not replaced and
+			type(vmt.basetexture) == "string" and
+			SKY_WINDOWS[vmt.basetexture:lower():match("materials/(.-)%.vtf$")]
+
+		if sky_window then
+			self:SetSkyWindow(1)
+			self:SetEmissiveMultiplier(Color(sky_window, sky_window, sky_window, 1))
+			self:SetRoughnessMultiplier(SKY_WINDOW_ROUGHNESS)
+			self:SetRoughnessMin(SKY_WINDOW_ROUGHNESS)
 		end
 
 		if vmt.selfillum_envmapmask_alpha == 1 then
