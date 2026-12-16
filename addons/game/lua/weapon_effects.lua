@@ -22,6 +22,7 @@ local sound_profiles
 local Beam
 local runtime_decals
 local impact_decals
+local blood
 weapon_effects.Muzzles = {}
 
 function weapon_effects.RegisterMuzzle(name, config)
@@ -62,6 +63,7 @@ local function init()
 	Beam = import("goluwa/render3d/vfx/beam.lua")
 	runtime_decals = import("goluwa/render3d/surfaces/runtime_decals.lua")
 	impact_decals = import("lua/impact_decals.lua")
+	blood = import("lua/blood.lua")
 	clips.Define(
 		"weapon_hit",
 		{
@@ -301,6 +303,12 @@ local function bullet(weapon, position, normal, force, target, surface, size)
 	)
 	local kind = impact_decals.GetKind(surface)
 	add_hole(position, normal, target, size, kind)
+
+	if kind == "flesh" then
+		-- out of the far side along the shot, and a little back toward the shooter
+		blood.Burst(position, length > 0 and force / length or normal * -1)
+		blood.Burst(position, normal, 4)
+	end
 end
 
 weapon_effects.Bullet = new_event("weapon_bullet", bullet, enabled, get_owner_client)

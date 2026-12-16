@@ -308,8 +308,16 @@ local function step(emitter, runtime, dt)
 						ray_origin.x, ray_origin.y, ray_origin.z = p.px, p.py, p.pz
 						ray_direction.x, ray_direction.y, ray_direction.z = dx, dy, dz
 						local hit = raycast.CastClosest(ray_origin, ray_direction, distance + radius)
+						-- OnImpact takes the particle away by returning true, and lets it fly on by returning false
+						local taken
 
-						if hit then
+						if hit and emitter.OnImpact then
+							taken = emitter.OnImpact(hit.position, hit.normal, hit)
+						end
+
+						if taken then
+							p.age = p.life
+						elseif hit and taken ~= false then
 							if on_hit == "kill" then
 								p.age = p.life
 							else

@@ -83,3 +83,53 @@ T.Test3D("bullet holes are marks that stay on what moves and go with it", functi
 		child:Remove()
 	end
 end)
+
+T.Test3D("shooting flesh throws blood that flies out of the body and marks what stays still", function()
+	local Vec3 = import("goluwa/structs/vec3.lua")
+	local Entity = import("goluwa/entities/entity.lua")
+	local shapes = import("goluwa/entities/shapes.lua")
+	local physics = import("goluwa/physics.lua")
+	local event = import("goluwa/event.lua")
+
+	if not physics.instance then physics.Initialize() end
+
+	local runtime_decals = import("goluwa/render3d/surfaces/runtime_decals.lua")
+	local sounds = import("lua/sounds.lua")
+	local weapon_effects = import("lua/weapon_effects.lua")
+	local blood = import("lua/blood.lua")
+	local saved_play = sounds.Play
+	sounds.Play = function() end
+	local muzzle = Entity.New{transform = {Position = Vec3(0, 1, 3)}}
+	local weapon = {weapon = {GetMuzzle = ||->muzzle}}
+	shapes.Box{
+		Position = Vec3(0, -0.5, 0),
+		Size = Vec3(20, 1, 20),
+		RigidBody = {MotionType = "static"},
+	}
+	local body = shapes.Box{
+		Position = Vec3(0, 1.5, 0),
+		Size = Vec3(0.6, 1, 0.6),
+		RigidBody = {MotionType = "kinematic"},
+	}
+	weapon_effects.ClearHoles()
+	runtime_decals.Clear()
+	blood.Clear()
+	weapon_effects.Bullet(weapon, Vec3(0, 1.5, 0.3), Vec3(0, 0, 1), Vec3(0, 0, -4), body, "flesh", 1)
+
+	for _ = 1, 120 do
+		event.Call("Update", 1 / 60)
+	end
+
+	T(blood.CountSplats())[">"](0)
+	-- the body has only the bullet hole, the rest of the marks are splats around it
+	T(#runtime_decals.Query(Vec3(0, 1.5, 0.3), 0.3))["=="](1)
+	T(#runtime_decals.Query(Vec3(0, 0, 0), 6))["=="](blood.CountSplats() + 1)
+	blood.Clear()
+	weapon_effects.ClearHoles()
+	T(runtime_decals.GetCount())["=="](0)
+	sounds.Play = saved_play
+
+	for _, child in ipairs(Entity.World:GetChildrenList()) do
+		child:Remove()
+	end
+end)
