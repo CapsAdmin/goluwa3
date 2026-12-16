@@ -3,6 +3,7 @@ local render = import("goluwa/render/render.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Material = import("goluwa/render3d/material/material.lua")
+local store = import("goluwa/render3d/scene/store.lua")
 local decal_projection = import("goluwa/render3d/surfaces/decal_projection.lua")
 local projected_decals = {}
 projected_decals.KIND_QUAD = 0
@@ -10,11 +11,18 @@ projected_decals.KIND_BOX = 1
 projected_decals.RECEIVE_TERRAIN = 1
 projected_decals.RECEIVE_STATIC = 2
 projected_decals.CELL_SIZE = 8
+-- the hash of runtime_decals, here because the shader is built with it whether or not anything made a mark
+projected_decals.RUNTIME_CELL_SIZE = 2
+projected_decals.RUNTIME_BUCKETS = 4096
+-- how many marks can cover one cell (or cells sharing its bucket), which also bounds the cost of a pixel
+projected_decals.RUNTIME_BUCKET_SLOTS = 63
 projected_decals.generation = 0
 local MIN_FACING = 0.2
 local HEIGHT_MARGIN = 1.5
 local RETIRE_FRAMES = 4
-local HEADER_WORDS = 8
+local HEADER_WORDS = 12
+-- runtime_decals registers itself here, so the header can point at its tables and they draw with these
+local runtime
 projected_decals.enabled = pvars.Setup2{
 	key = "r_projected_decals",
 	category = "Rendering",
@@ -95,6 +103,10 @@ end
 
 function projected_decals.Invalidate()
 	dirty = true
+end
+
+function projected_decals.SetRuntime(module)
+	runtime = module
 end
 
 local function resolve_material(decal)
@@ -276,6 +288,9 @@ local function write_material(record, material, pipeline)
 	record.metallic_tex = metallic and metallic:IsValid() and pipeline:GetTextureIndex(metallic) or -1
 	record.metallic = material:GetMetallicMultiplier()
 end
+
+projected_decals.Record = Record
+projected_decals.WriteMaterial = write_material
 
 local function lerp_uv(decal, x, y)
 	local u_range, v_range = decal.URange, decal.VRange
@@ -524,8 +539,13 @@ end
 local function build(pipeline)
 	retire_buffer()
 	local items = projected_decals.IsEnabled() and collect() or {}
+	local runtime_buckets, runtime_records = 0ULL, 0ULL
 
-	if not items[1] then return end
+	if runtime and projected_decals.IsEnabled() then
+		runtime_buckets, runtime_records = runtime.GetAddresses()
+	end
+
+	if not items[1] and runtime_buckets == 0ULL then return end
 
 	local cell = projected_decals.CELL_SIZE
 	local min_x, min_z, max_x, max_z = math.huge, math.huge, -math.huge, -math.huge
@@ -535,9 +555,16 @@ local function build(pipeline)
 		max_x, max_z = math.max(max_x, item.max_x), math.max(max_z, item.max_z)
 	end
 
-	local dims_x = math.max(math.ceil((max_x - min_x) / cell), 1)
-	local dims_z = math.max(math.ceil((max_z - min_z) / cell), 1)
-	local counts = Uint32Array(dims_x * dims_z)
+	local dims_x, dims_z = 0, 0
+
+	if items[1] then
+		dims_x = math.max(math.ceil((max_x - min_x) / cell), 1)
+		dims_z = math.max(math.ceil((max_z - min_z) / cell), 1)
+	else
+		min_x, min_z = 0, 0
+	end
+
+	local counts = Uint32Array(math.max(dims_x * dims_z, 1))
 	local index_count = 0
 
 	local function cell_range(item)
@@ -579,6 +606,8 @@ local function build(pipeline)
 	words[5] = record_offset
 	floats[6] = min_x
 	floats[7] = min_z
+	local addresses = ffi.cast("uint64_t *", words + 8)
+	addresses[0], addresses[1] = runtime_buckets, runtime_records
 	local offset = 0
 
 	for i = 0, dims_x * dims_z - 1 do
@@ -611,6 +640,8 @@ end
 function projected_decals.GetAddress(pipeline)
 	free_retired()
 
+	if runtime then runtime.Prepare(pipeline) end
+
 	if dirty then
 		dirty = false
 		build(pipeline)
@@ -628,6 +659,12 @@ function projected_decals.GetGLSL()
 		#define PROJECTED_DECAL_CELL ]=] .. string.format("%.4f", projected_decals.CELL_SIZE) .. [=[
 
 		#define PROJECTED_DECAL_QUAD ]=] .. projected_decals.KIND_QUAD .. [=[
+
+		#define RUNTIME_DECAL_CELL ]=] .. string.format("%.4f", projected_decals.RUNTIME_CELL_SIZE) .. [=[
+
+		#define RUNTIME_DECAL_BUCKETS ]=] .. projected_decals.RUNTIME_BUCKETS .. [=[u
+		#define RUNTIME_DECAL_SLOTS ]=] .. projected_decals.RUNTIME_BUCKET_SLOTS .. [=[
+
 
 		struct ProjectedDecal {
 			float4 a;
@@ -659,6 +696,9 @@ function projected_decals.GetGLSL()
 
 		struct ProjectedDecalWords_t { uint v[]; }; typealias ProjectedDecalWords = Ptr<ProjectedDecalWords_t>;
 		struct ProjectedDecalRecords_t { ProjectedDecal d[]; }; typealias ProjectedDecalRecords = Ptr<ProjectedDecalRecords_t>;
+
+		struct RuntimeDecalBucket { uint count; uint records[RUNTIME_DECAL_SLOTS]; };
+		struct RuntimeDecalBuckets_t { RuntimeDecalBucket b[]; }; typealias RuntimeDecalBuckets = Ptr<RuntimeDecalBuckets_t>;
 
 		struct ProjectedDecalSurface {
 			float3 albedo;
@@ -774,6 +814,49 @@ function projected_decals.GetGLSL()
 			return words.v[slot + 1u];
 		}
 
+		bool apply_projected_decal(ProjectedDecal d, float3 P, float3 dPdx, float3 dPdy, float3 geometric_N, int receiver, float lod, inout ProjectedDecalSurface s) {
+							ProjectedDecalMapping m;
+
+			if ((d.receivers & receiver) == 0 || !projected_decal_map(d, P, geometric_N, m)) return false;
+
+			float2 uv_dx = float2(dot(m.grad_u, dPdx), dot(m.grad_v, dPdx));
+			float2 uv_dy = float2(dot(m.grad_u, dPdy), dot(m.grad_v, dPdy));
+			float4 albedo = d.albedo_tex >= 0 ? projected_decal_sample(d.albedo_tex, m.uv, uv_dx, uv_dy, lod) : float4(1.0);
+			float alpha = projected_decal_alpha(d, m, albedo);
+			if (d.settle > 0.0) alpha = projected_decal_settle(d, m, alpha);
+
+			if (alpha <= 0.001) return false;
+
+			if (d.premultiplied != 0) albedo.rgb /= max(albedo.a, 1.0 / 255.0);
+
+							s.albedo = lerp(s.albedo, albedo.rgb * d.color.rgb, alpha);
+			float roughness = d.roughness_tex >= 0 ? d.roughness * lerp(d.roughness_min, d.roughness_max, projected_decal_sample(d.roughness_tex, m.uv, uv_dx, uv_dy, lod)[d.roughness_channel]) : d.roughness;
+			s.roughness = lerp(s.roughness, roughness, alpha);
+			float metallic = d.metallic_tex >= 0 ? d.metallic * projected_decal_sample(d.metallic_tex, m.uv, uv_dx, uv_dy, lod)[d.metallic_channel] : d.metallic;
+			s.metallic = lerp(s.metallic, clamp(metallic, 0.0, 1.0), alpha);
+
+			if (d.normal_tex >= 0) {
+				float2 t = projected_decal_sample(d.normal_tex, m.uv, uv_dx, uv_dy, lod).xy * 2.0 - 1.0;
+				float3 tangent = normalize(m.T - s.N * dot(m.T, s.N));
+				float3 bitangent = normalize(m.B - s.N * dot(m.B, s.N));
+				float3 n = normalize(tangent * t.x + bitangent * t.y + s.N * sqrt(max(1.0 - dot(t, t), 0.0)));
+				s.N = normalize(lerp(s.N, n, alpha));
+			}
+
+			if (d.settle > 0.0 && d.albedo_tex >= 0) {
+				// the slope of the broad thickness only: read from the mip whose texel is the step, so grain and blocks do not shade
+				float step_uv = 1.0 / 64.0;
+				float slope_lod = max(log2(float(texture_size(TEXTURE(d.albedo_tex), 0).x) * step_uv), 0.0);
+				float here = TEXTURE(d.albedo_tex).SampleLevel(m.uv, slope_lod).a;
+				float along_u = TEXTURE(d.albedo_tex).SampleLevel(m.uv + float2(step_uv, 0.0), slope_lod).a;
+				float along_v = TEXTURE(d.albedo_tex).SampleLevel(m.uv + float2(0.0, step_uv), slope_lod).a;
+				float3 slope = d.settle * ((along_u - here) * m.grad_u + (along_v - here) * m.grad_v) / step_uv;
+				s.N = normalize(s.N - (slope - s.N * dot(slope, s.N)) * alpha);
+			}
+
+			return true;
+		}
+
 		// a compute pass has no derivatives, so lod < 0 filters with the uv footprint of the world space pixel steps dPdx and dPdy
 		bool apply_projected_decals(uint64_t address, float3 P, float3 dPdx, float3 dPdy, float3 geometric_N, int receiver, float lod, inout ProjectedDecalSurface s) {
 			if (address == 0ul) return false;
@@ -785,46 +868,22 @@ function projected_decals.GetGLSL()
 			bool applied = false;
 
 			for (uint i = 0u; i < count; i++) {
-				ProjectedDecal d = records.d[words.v[first + i]];
-				ProjectedDecalMapping m;
+				if (apply_projected_decal(records.d[words.v[first + i]], P, dPdx, dPdy, geometric_N, receiver, lod, s)) applied = true;
+			}
 
-				if ((d.receivers & receiver) == 0 || !projected_decal_map(d, P, geometric_N, m)) continue;
+			uint64_t bucket_address = packUint2x32(uint2(words.v[8], words.v[9]));
 
-				float2 uv_dx = float2(dot(m.grad_u, dPdx), dot(m.grad_v, dPdx));
-				float2 uv_dy = float2(dot(m.grad_u, dPdy), dot(m.grad_v, dPdy));
-				float4 albedo = d.albedo_tex >= 0 ? projected_decal_sample(d.albedo_tex, m.uv, uv_dx, uv_dy, lod) : float4(1.0);
-				float alpha = projected_decal_alpha(d, m, albedo);
-				if (d.settle > 0.0) alpha = projected_decal_settle(d, m, alpha);
+			if (bucket_address == 0ul) return applied;
 
-				if (alpha <= 0.001) continue;
+			// marks made while playing lie over the placed ones
+			RuntimeDecalBuckets buckets = RuntimeDecalBuckets(bucket_address);
+			ProjectedDecalRecords marks = ProjectedDecalRecords(packUint2x32(uint2(words.v[10], words.v[11])));
+			int3 cell = int3(floor(P / RUNTIME_DECAL_CELL));
+			uint bucket = (uint(cell.x * 73856093) ^ uint(cell.y * 19349663) ^ uint(cell.z * 83492791)) & (RUNTIME_DECAL_BUCKETS - 1u);
+			uint mark_count = min(buckets.b[bucket].count, uint(RUNTIME_DECAL_SLOTS));
 
-				if (d.premultiplied != 0) albedo.rgb /= max(albedo.a, 1.0 / 255.0);
-
-				applied = true;
-				s.albedo = lerp(s.albedo, albedo.rgb * d.color.rgb, alpha);
-				float roughness = d.roughness_tex >= 0 ? d.roughness * lerp(d.roughness_min, d.roughness_max, projected_decal_sample(d.roughness_tex, m.uv, uv_dx, uv_dy, lod)[d.roughness_channel]) : d.roughness;
-				s.roughness = lerp(s.roughness, roughness, alpha);
-				float metallic = d.metallic_tex >= 0 ? d.metallic * projected_decal_sample(d.metallic_tex, m.uv, uv_dx, uv_dy, lod)[d.metallic_channel] : d.metallic;
-				s.metallic = lerp(s.metallic, clamp(metallic, 0.0, 1.0), alpha);
-
-				if (d.normal_tex >= 0) {
-					float2 t = projected_decal_sample(d.normal_tex, m.uv, uv_dx, uv_dy, lod).xy * 2.0 - 1.0;
-					float3 tangent = normalize(m.T - s.N * dot(m.T, s.N));
-					float3 bitangent = normalize(m.B - s.N * dot(m.B, s.N));
-					float3 n = normalize(tangent * t.x + bitangent * t.y + s.N * sqrt(max(1.0 - dot(t, t), 0.0)));
-					s.N = normalize(lerp(s.N, n, alpha));
-				}
-
-				if (d.settle > 0.0 && d.albedo_tex >= 0) {
-					// the slope of the broad thickness only: read from the mip whose texel is the step, so grain and blocks do not shade
-					float step_uv = 1.0 / 64.0;
-					float slope_lod = max(log2(float(texture_size(TEXTURE(d.albedo_tex), 0).x) * step_uv), 0.0);
-					float here = TEXTURE(d.albedo_tex).SampleLevel(m.uv, slope_lod).a;
-					float along_u = TEXTURE(d.albedo_tex).SampleLevel(m.uv + float2(step_uv, 0.0), slope_lod).a;
-					float along_v = TEXTURE(d.albedo_tex).SampleLevel(m.uv + float2(0.0, step_uv), slope_lod).a;
-					float3 slope = d.settle * ((along_u - here) * m.grad_u + (along_v - here) * m.grad_v) / step_uv;
-					s.N = normalize(s.N - (slope - s.N * dot(slope, s.N)) * alpha);
-				}
+			for (uint i = 0u; i < mark_count; i++) {
+				if (apply_projected_decal(marks.d[buckets.b[bucket].records[i]], P, dPdx, dPdy, geometric_N, receiver, lod, s)) applied = true;
 			}
 
 			return applied;
@@ -1050,9 +1109,24 @@ do
 	end
 
 	function projected_decals.Resolve(cmd, framebuffer)
-		if not projected_decals.IsEnabled() or not next(decals) then return end
+		if
+			not projected_decals.IsEnabled() or
+			not (
+				next(decals) or
+				runtime and
+				runtime.GetCount() > 0
+			)
+		then
+			return
+		end
 
 		local resolve = get_pipeline()
+
+		if runtime then
+			runtime.Prepare(resolve)
+			store.FlushStaged(cmd)
+		end
+
 		local slot = dispatches % SLOTS + 1
 		dispatches = dispatches + 1
 		gpu_timing.BeginScope(cmd, "projected_decals")
