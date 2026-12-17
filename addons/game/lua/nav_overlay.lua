@@ -27,6 +27,69 @@ local material = debug_draw.GetMaterial{
 }
 local path_color = Color(1, 0.85, 0.2, 1)
 local goal_color = Color(1, 0.3, 0.2, 0.9)
+local grudge_color = Color(1, 0.15, 0.1, 0.9)
+local leader_color = Color(0.3, 1, 0.4, 0.9)
+local mood_colors = {
+	calm = Color(0.85, 0.85, 0.85, 1),
+	angry = Color(1, 0.35, 0.25, 1),
+	afraid = Color(0.55, 0.65, 1, 1),
+}
+local BAR_LENGTH = 10
+local KINEMATIC_HEAD = 0.6
+
+local function bar(name, value, cap)
+	local filled = math.floor(value * BAR_LENGTH + 0.5)
+	local allowed = math.floor(cap * BAR_LENGTH + 0.5)
+	return string.format(
+		"%-7s %s%s%s",
+		name,
+		string.rep("#", filled),
+		string.rep("-", math.max(allowed - filled, 0)),
+		string.rep(" ", BAR_LENGTH - math.max(allowed, filled))
+	)
+end
+
+local function draw_feelings(ai)
+	local owner = ai.Owner
+
+	if not owner.transform or (owner.health and owner.health:IsDead()) then
+		return
+	end
+
+	local id = tostring(ai)
+	local position = owner.transform:GetPosition()
+	local head = position + UP * (ai.Motor == "character" and ai:GetHeight() or KINEMATIC_HEAD)
+	local mood = ai:GetMood()
+	debug_draw.DrawText{
+		id = "npc_feelings_" .. id,
+		position = head,
+		lines = {
+			mood .. " (" .. ai:GetFaction() .. ")",
+			bar("fear", ai:GetFear(), ai:GetFearCap()),
+			bar("anger", ai:GetAnger(), ai:GetAngerCap()),
+			bar("loyalty", ai:GetLoyalty(), ai:GetLoyaltyCap()),
+		},
+		title_color = mood_colors[mood],
+		text_color = mood_colors.calm,
+		time = 0.1,
+	}
+	local grudge = ai:GetGrudge()
+	local following = ai:GetFollowing()
+	local other = grudge:IsValid() and grudge or following:IsValid() and following
+
+	if other and other.transform then
+		debug_draw.DrawLine{
+			id = "npc_feeling_line_" .. id,
+			from = head,
+			to = other.transform:GetPosition() + UP,
+			color = other == grudge and grudge_color or leader_color,
+			width = 0.03,
+			beam = true,
+			time = 0.1,
+		}
+	end
+end
+
 local polygons = {}
 local counts = {}
 local next_rebuild = 0
@@ -115,6 +178,8 @@ event.AddListener("Update", "nav_overlay_paths", function()
 	if not nav_overlay.Enabled then return end
 
 	for _, ai in ipairs(AIController.Instances or {}) do
+		draw_feelings(ai)
+
 		do
 			local path = ai:GetPath()
 
