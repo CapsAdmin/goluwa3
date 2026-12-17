@@ -65,10 +65,22 @@ local MIN_BOX_EXTENT = 0.05
 local DEFAULT_FRICTION = 0.8
 local DEFAULT_RESTITUTION = 0.25
 
-local function get_lowest(physics, rotation)
-	local lowest = math.huge
+local function get_hull_children(physics)
+	local children = {}
 
 	for _, child in ipairs(physics.children) do
+		if child.Polygon3D then child = convex_hull.FromPolygon3D(child.Polygon3D) end
+
+		if child and child.ConvexHull then children[#children + 1] = child end
+	end
+
+	return children
+end
+
+local function get_lowest(children, rotation)
+	local lowest = math.huge
+
+	for _, child in ipairs(children) do
 		for _, vertex in ipairs(child.ConvexHull.vertices) do
 			lowest = math.min(lowest, rotation:VecMul(child.Position + vertex).y)
 		end
@@ -169,7 +181,8 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 			end
 
 			if not physics.mass then
-				local lowest = get_lowest(physics, rotation)
+				local children = get_hull_children(physics)
+				local lowest = get_lowest(children, rotation)
 				local volume = 0
 
 				for _, child in ipairs(children) do
@@ -269,7 +282,7 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 							Vec3() or
 							Vec3(
 								0,
-								CLEARANCE - get_lowest(physics, rotation) - rotation:VecMul(physics.center_of_mass).y,
+								CLEARANCE - get_lowest(physics.children, rotation) - rotation:VecMul(physics.center_of_mass).y,
 								0
 							)
 						),
