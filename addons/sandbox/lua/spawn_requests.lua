@@ -124,12 +124,6 @@ function spawners.vehicle(player, name, position, yaw, done)
 	done(vehicles.Spawn(name, position, yaw))
 end
 
-function spawners.npc(player, name, position, yaw, done, options)
-	local npc = npcs.Spawn(name, position, yaw, options)
-	npc:SetTransient(false)
-	done(npc)
-end
-
 local function get_bodies(entity)
 	local bodies = {entity.rigid_body}
 
@@ -177,6 +171,18 @@ local function rest_on(entity, position, rotation)
 		body:SynchronizeFromTransform()
 		body:SetVelocity(Vec3())
 	end
+end
+
+-- an npc made from a prefab rests on the ground point as a spawned prefab does
+function spawners.npc(player, name, position, yaw, done, options)
+	local npc = npcs.Spawn(name, position, yaw, options)
+	npc:SetTransient(false)
+
+	if npcs.Definitions[name].Prefab then
+		rest_on(npc, position, QuatFromAxis(yaw, Vec3(0, 1, 0)))
+	end
+
+	done(npc)
 end
 
 function spawners.prefab(player, name, position, yaw, done)
