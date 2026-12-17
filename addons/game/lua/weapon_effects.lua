@@ -3,6 +3,7 @@ local Color = import("goluwa/structs/color.lua")
 local clients = import("goluwa/network/clients.lua")
 local emitters = import("lua/emitters.lua")
 local impacts = import("lua/impacts.lua")
+local splashes = import("lua/splashes.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -280,6 +281,7 @@ weapon_effects.Hit = new_event(
 local function shot(origin, position, normal, force, target, surface, size)
 	init()
 	add_tracer(origin, position)
+	splashes.Bullet(origin, position)
 	local length = force:GetLength()
 	clips.Play(
 		"weapon_hit",
@@ -325,7 +327,9 @@ weapon_effects.Tracer = new_event(
 	"weapon_tracer",
 	function(weapon, position)
 		init()
-		add_tracer(weapon.weapon:GetMuzzle().transform:GetWorldPosition(), position)
+		local origin = weapon.weapon:GetMuzzle().transform:GetWorldPosition()
+		add_tracer(origin, position)
+		splashes.Bullet(origin, position)
 	end,
 	enabled,
 	get_owner_client
@@ -335,6 +339,7 @@ weapon_effects.TracerFrom = new_event(
 	function(origin, position)
 		init()
 		add_tracer(origin, position)
+		splashes.Bullet(origin, position)
 	end,
 	enabled
 )

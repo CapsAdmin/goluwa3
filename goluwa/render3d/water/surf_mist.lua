@@ -10,6 +10,7 @@ local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local water = import("goluwa/render3d/water/water.lua")
+local water_impacts = import("goluwa/render3d/water/impacts.lua")
 local surf_mist = {}
 local VOXEL = 0.3
 -- along the shore, towards it, up
@@ -27,6 +28,8 @@ local current, last_time, ready = 1, nil, false
 -- the voxel of the patch the box started at, and where the patch was
 local last_box
 local input = {}
+-- how long after a splash its white water still goes up into the mist, seconds
+local IMPACT_WINDOW = 2.5
 -- how much of the wind's speed the cloud moves with: most of it is coarse drops that lag
 local WIND_SHARE = 0.35
 -- how far the wind has carried the cloud's detail, along the shore and towards it
@@ -110,8 +113,20 @@ local function create()
 			{"wind_time", "float"},
 			{"origin", "vec2"},
 			{"axis", "vec2"},
+			-- the splashes young enough to be throwing water up (render3d/water/impacts.lua)
+			{"impacts", "uint64_t"},
+			{"impact_time", "float"},
+			{"impact_newest", "int"},
+			{"impact_count", "int"},
 			Write = function(self, block)
 				local sim = input.sim
+				local impact_buffer = water_impacts.GetBuffer()
+				local impact_count = impact_buffer and water_impacts.GetSprayCount(IMPACT_WINDOW) or 0
+				local impact_clock, newest = water_impacts.GetClock()
+				block.impacts = impact_count > 0 and impact_buffer:GetDeviceAddress() or 0
+				block.impact_time = impact_clock
+				block.impact_newest = newest
+				block.impact_count = impact_count
 				block.source = density[3 - current]:GetDeviceAddress()
 				block.target = density[current]:GetDeviceAddress()
 				block.motion_source = motion[3 - current]:GetDeviceAddress()
@@ -249,6 +264,46 @@ local function create()
 				return most * smoothstep(0.3, 0.7, gout) * 13.0;
 			}
 
+			struct MistImpacts_t { float4 c[]; }; typealias MistImpacts = Ptr<MistImpacts_t>;
+
+			// white water a hard splash throws up, per second, as a struck rock does: a column over where it went in, as tall as
+			// the water flies, while its drops are in the air
+			float impact_splash_at(float u, float s, float y) {
+				if (compute.impacts == 0) return 0.0;
+
+				float2 toward = float2(-compute.axis.y, compute.axis.x);
+				float2 ground = compute.origin + compute.axis * u + toward * s;
+				float world_y = compute.sea_level + y;
+				float total = 0.0;
+
+				for (int n = 0; n < compute.impact_count; n++) {
+					int i = (compute.impact_newest - n + ]] .. water_impacts.MAX .. [[) % ]] .. water_impacts.MAX .. [[;
+					float4 c0 = MistImpacts(compute.impacts).c[i * ]] .. water_impacts.STRIDE .. [[];
+					float4 c1 = MistImpacts(compute.impacts).c[i * ]] .. water_impacts.STRIDE .. [[ + 1];
+					float4 c2 = MistImpacts(compute.impacts).c[i * ]] .. water_impacts.STRIDE .. [[ + 2];
+					float t = compute.impact_time - c0.w;
+					float spray = c2.w;
+
+					if (spray < 1.0 || t <= 0.0 || t > ]] .. IMPACT_WINDOW .. [[) continue;
+
+					float a = c1.y;
+					float down = max(-c2.y, 0.0);
+					float height = min(0.25 * down * down / 9.81 + a, 6.0);
+					float above = world_y - c0.y;
+
+					if (above < -0.2 || above > height) continue;
+
+					float reach = a * (1.0 + 1.5 * sqrt(t));
+					float r = length(ground - c0.xz);
+
+					if (r > reach) continue;
+
+					total += (spray - 0.8) * exp(-t / 0.6) * (1.0 - smoothstep(0.4, 1.0, r / reach)) * (1.0 - smoothstep(0.4, 1.0, above / height));
+				}
+
+				return total * 6.0;
+			}
+
 			void main() {
 				int3 voxel = int3(thread_id);
 				uint index = uint((voxel.z * MIST_NS + voxel.y) * MIST_NU + voxel.x);
@@ -259,7 +314,7 @@ local function create()
 				float lift = 0.0;
 				float momentum = 0.0;
 				float fed = source_at(u, s, y, lift, momentum);
-				float splash = splash_at(u, s, y);
+				float splash = splash_at(u, s, y) + impact_splash_at(u, s, y);
 				fed += splash;
 				lift += splash * 0.5;
 				float kept = 0.0;
@@ -276,7 +331,7 @@ local function create()
 					float under = 0.0;
 					float unused = 0.0;
 					source_at(u, s, y - 0.5, under, unused);
-					under += splash_at(u, s, y - 0.5) * 0.5;
+					under += (splash_at(u, s, y - 0.5) + impact_splash_at(u, s, y - 0.5)) * 0.5;
 					float3 here = float3(voxel) + 0.5 + float3(compute.shift_u, compute.shift_s, 0.0);
 					// how fast what arrives here is going: looked for behind as well, or nothing would ever fly into clear air
 					float3 behind = here - float3(0.0, 1.5, 0.0);

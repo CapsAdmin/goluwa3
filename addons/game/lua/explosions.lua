@@ -2,6 +2,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local physics = import("goluwa/physics.lua")
 local damage = import("lua/damage.lua")
 local actors = import("lua/actors.lua")
+local splashes = import("lua/splashes.lua")
 local explosions = {}
 local UP = Vec3(0, 1, 0)
 local COVER_SCALE = 0.3
@@ -54,6 +55,7 @@ function explosions.Blast(info)
 		end
 	end
 
+	splashes.Blast(position, radius)
 	local own_body = inflictor and inflictor.rigid_body
 
 	for _, other in ipairs(physics.QueryBodiesInRadius(origin, radius)) do

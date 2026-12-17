@@ -65,6 +65,20 @@ function fluid.Refresh(time, waves)
 		region.m10, region.m11, region.m12 = inverse.m10, inverse.m11, inverse.m12
 		region.m20, region.m21, region.m22 = inverse.m20, inverse.m21, inverse.m22
 		region.m30, region.m31, region.m32 = inverse.m30, inverse.m31, inverse.m32
+		-- the top's corners in the world, as a box, for what only needs to know whether it is over the water
+		local world = volume.Owner.transform:GetWorldMatrix()
+		local min_x, min_z, max_x, max_z = math.huge, math.huge, -math.huge, -math.huge
+
+		for corner = 0, 3 do
+			local lx = (corner % 2 == 0 and -1 or 1) * region.half_x
+			local lz = (corner < 2 and -1 or 1) * region.half_z
+			local wx = lx * world.m00 + lz * world.m20 + world.m30
+			local wz = lx * world.m02 + lz * world.m22 + world.m32
+			min_x, max_x = math.min(min_x, wx), math.max(max_x, wx)
+			min_z, max_z = math.min(min_z, wz), math.max(max_z, wz)
+		end
+
+		region.min_x, region.min_z, region.max_x, region.max_z = min_x, min_z, max_x, max_z
 		count = count + 1
 		regions[count] = region
 	end

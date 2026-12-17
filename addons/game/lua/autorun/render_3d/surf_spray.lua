@@ -232,7 +232,8 @@ struct SplashImpacts_t { float4 c[]; }; typealias SplashImpacts = Ptr<SplashImpa
 // the drops only read the water's time from it
 #define spray_info float4(0.0, 0.0, 0.0, impact_info.w)
 
-// how long after a body strikes the water its crown and its jet are thrown, seconds
+// how long after a body strikes the water its crown and its jet are thrown, seconds (impacts.lua throws its clumps as
+// the crown is thrown: keep the two alike)
 static const float CROWN_TIME = 0.2;
 static const float JET_START = 0.2;
 static const float JET_END = 0.45;
@@ -250,11 +251,13 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 	uint64_t address = uint64_t(impact_address.x) | (uint64_t(impact_address.y) << 16) | (uint64_t(impact_address.z) << 32) | (uint64_t(impact_address.w) << 48);
 	// the newest few, which are still throwing water
 	int slot = (int(impact_info.y) - min(int(a.x * float(count)), count - 1) + ]] .. water_impacts.MAX .. [[) % ]] .. water_impacts.MAX .. [[;
-	float4 c0 = SplashImpacts(address).c[slot * 3];
-	float4 c1 = SplashImpacts(address).c[slot * 3 + 1];
-	float4 c2 = SplashImpacts(address).c[slot * 3 + 2];
+	float4 c0 = SplashImpacts(address).c[slot * ]] .. water_impacts.STRIDE .. [[];
+	float4 c1 = SplashImpacts(address).c[slot * ]] .. water_impacts.STRIDE .. [[ + 1];
+	float4 c2 = SplashImpacts(address).c[slot * ]] .. water_impacts.STRIDE .. [[ + 2];
+	float4 bounds = SplashImpacts(address).c[slot * ]] .. water_impacts.STRIDE .. [[ + 3];
 	float t = impact_info.x - c0.w;
 	float spray = c2.w;
+	float strong = smoothstep(1.0, 3.0, spray);
 
 	if (spray <= 0.0 || t < 0.0 || t > JET_END) return;
 	if (distance(c0.xyz, spray_eye) > 120.0) return;
@@ -298,9 +301,18 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 	float big = c.z;
 	p.width = (0.005 + 0.012 * big + 0.045 * big * big * big * big * big * big) * clamp(sqrt(radius / 0.3), 0.6, 1.6);
 	p.sprite.w = p.width;
-	// the water it falls back into
-	p.sprite.z = c0.y - 0.03;
-	p.life = lerp(1.2, 2.5, c.x);
+	// the water it falls back into, where it comes down over the water; past a pool's edge it falls on (and there is no
+	// ground to stop it, its life ends it)
+	float plane = c0.y - 0.03;
+	float rise = p.velocity.y;
+	float fall = (rise + sqrt(rise * rise + 2.0 * 9.81 * max(p.position.y - plane, 0.0))) / 9.81;
+	float2 landing = p.position.xz + p.velocity.xz * fall;
+	bool over_water = all(landing >= bounds.xy) && all(landing <= bounds.zw);
+	p.sprite.z = over_water ? plane : -1e5;
+	// a harder slam throws drops higher and for longer; over the water a drop lives at least until it is back down, so it
+	// is not faded out on the way
+	p.life = lerp(1.2, 2.5, c.x) * (1.0 + 1.5 * strong);
+	if (over_water) p.life = max(p.life, min(fall * 1.8, 10.0));
 }
 ]] .. DROP_GLSL,
 	}
@@ -311,8 +323,11 @@ if RENDER_3D and import("goluwa/render/render.lua").IsInitialized() then
 end
 
 local emitters = {}
--- a splash is over in a fraction of a second and throws thousands of drops in it
-local RATES = {water_splash_drops = 60000}
+-- a splash is over in a fraction of a second and throws thousands of drops in it. Every particle slot is handed out in
+-- turn as the rate spawns, drop or not, so a slot is taken again after MAX / RATE seconds while the emitter plays: it only
+-- plays while something is throwing water, and has room for its drops to come down before it wraps
+local RATES = {water_splash_drops = 40000}
+local MAXES = {water_splash_drops = 65536}
 
 local function create(name)
 	return vfx.CreateEmitter(
@@ -321,7 +336,7 @@ local function create(name)
 			Shader = name,
 			ShaderParams = {},
 			Rate = RATES[name] or RATE,
-			MaxParticles = MAX_PARTICLES,
+			MaxParticles = MAXES[name] or MAX_PARTICLES,
 			Size = {Keys = {{0, 1}, {1, 1}}},
 			-- white water sends back more light than one drop of it would
 			Color = {Keys = {{0, Color(1.7, 1.8, 1.85, 0.9)}, {1, Color(1.6, 1.65, 1.7, 0.75)}}},
@@ -394,6 +409,7 @@ event.AddListener("Update", "surf_spray", function()
 	drive(
 		"water_splash_drops",
 		live > 0 and
+			water_impacts.IsSpraying(0.5) and
 			{
 				impact_address = address_pieces(impact_buffer),
 				impact_info = {impact_clock, newest, live, time},
