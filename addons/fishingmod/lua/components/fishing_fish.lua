@@ -63,6 +63,8 @@ function META:IsIdle()
 end
 
 function META:OnNPCEat(bait)
+	if not bait.fishing_bait then return end
+
 	local item = self:GetItem()
 	bait.fishing_bait:TakeBite(self)
 	local hook = bait.fishing_item:GetHook()

@@ -80,3 +80,68 @@ T.TestPhysics("fish scatter when one of them is killed near them", function()
 	step(2)
 	T(average_distance(school, center))[">"](before + 1)
 end)
+
+T.TestPhysics("angry babies hunt something splashing in the water together", function()
+	create_water()
+	local babies = {}
+
+	for i = 1, 4 do
+		babies[i] = fishing.Create("fishing_angry_baby", Vec3(i * 0.6, -2, 0), {Size = 1})
+		babies[i].ai_controller:SetHunger(0)
+	end
+
+	local splasher = fishing.Create("fishing_gibs", Vec3(-6, -0.2, 0))
+	local before = average_distance(babies, splasher.transform:GetPosition())
+
+	for tick = 1, 180 do
+		splasher.rigid_body:SetVelocity(Vec3(math.floor(tick / 15) % 2 == 0 and 2 or -2, 0, 0))
+		physics.UpdateFixed(1 / 60)
+	end
+
+	local hunting = 0
+
+	for _, baby in ipairs(babies) do
+		local ai = baby.ai_controller
+
+		if ai:GetMood() == "angry" and ai:GetGrudge() == splasher then
+			hunting = hunting + 1
+		end
+	end
+
+	T(hunting)["=="](#babies)
+	T(average_distance(babies, splasher.transform:GetPosition()))["<"](before - 1)
+end)
+
+T.TestPhysics("an aqua mine goes for angry babies and they flee it", function()
+	create_water()
+	local baby = fishing.Create("fishing_angry_baby", Vec3(0, -3, 0), {Size = 1})
+	baby.ai_controller:SetHunger(0)
+	local mine = fishing.Create("fishing_aqua_mine", Vec3(1.8, -3, 0), {Size = 1})
+	mine.ai_controller:SetHunger(1)
+	step(0.3)
+	T(mine.ai_controller:GetCraving())["=="](baby)
+	T(baby.ai_controller:GetMood())["=="]("afraid")
+	local velocity = baby.rigid_body:GetVelocity()
+	T(velocity.x)["<"](0)
+end)
+
+T.Test("only the fish kind many catches share is not spawnable as an npc", function()
+	local npcs = import("lua/npcs.lua")
+	T(npcs.IsSpawnable("fish"))["=="](false)
+	T(not not table.has_value(npcs.GetNames(), "fish"))["=="](false)
+	T(not not table.has_value(npcs.GetNames(), "angry_baby"))["=="](true)
+	T(not not table.has_value(npcs.GetNames(), "aqua_mine"))["=="](true)
+end)
+
+T.TestPhysics("an angry baby spawned as an npc is one, with the caps it was spawned with, and swims", function()
+	local npcs = import("lua/npcs.lua")
+	create_water()
+	local baby = npcs.Spawn("angry_baby", Vec3(0, -2, 0), 0, {FearCap = 0.25, AngerCap = 0.5})
+	local ai = baby.ai_controller
+	T(ai:GetKind())["=="]("angry_baby")
+	T(ai:GetFearCap())["=="](0.25)
+	T(ai:GetAngerCap())["=="](0.5)
+	local start = baby.transform:GetPosition():Copy()
+	step(3)
+	T(baby.transform:GetPosition():Distance(start))[">"](0.3)
+end)

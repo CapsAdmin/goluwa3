@@ -6,13 +6,9 @@ local actors = import("lua/actors.lua")
 local damage = import("lua/damage.lua")
 local fishing = import("lua/fishing.lua")
 local effects = import("lua/fishing/effects.lua")
-local FishingItem = import("lua/components/fishing_item.lua")
--- hunts angry babies and shocks everything it touches once a second
+-- shocks everything it touches once a second; hunting angry babies is its npc's (kind "aqua_mine")
 local META = objects.CreateTemplate("fishing_aqua_mine")
 META:StartStorable()
-META:GetSet("Prey", "fishing_angry_baby")
-META:GetSet("HuntRange", fishing.Units(500))
-META:GetSet("HuntAcceleration", 5)
 META:GetSet("ShockRadius", fishing.Units(16))
 META:EndStorable()
 
@@ -28,31 +24,9 @@ function META:GetItem()
 	return self.Owner.fishing_item
 end
 
-function META:FindPrey()
-	local item = self:GetItem()
-
-	for _, other in ipairs(FishingItem.FindInRadius(item:GetPosition(), self.HuntRange, "fish")) do
-		if other:GetClass() == self.Prey and not other:IsDead() then return other end
-	end
-end
-
-function META:OnFishMove(body, dt)
-	local target = self.target
-
-	if not (target and target:IsValid() and not target:IsDead()) then return end
-
-	local item = self:GetItem()
-	local offset = target:GetPosition() - item:GetPosition()
-	item:Accelerate(
-		offset:GetNormalized() * (
-				self.HuntAcceleration * (
-					item:IsInWater() and
-					1 or
-					0.02
-				)
-			),
-		dt
-	)
+-- touching an angry baby is all it does to one: the shock does the rest
+function META:OnNPCEat()
+	return false
 end
 
 function META:OnUpdate()
@@ -64,7 +38,6 @@ function META:OnUpdate()
 	end
 
 	self.next_shock = now + 1
-	self.target = self:FindPrey()
 	local origin = item:GetPosition()
 
 	for _, entity in ipairs(actors.Find(origin, self.ShockRadius * item.Size + 0.5, self.Owner)) do

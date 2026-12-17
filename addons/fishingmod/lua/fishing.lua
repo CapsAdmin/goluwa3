@@ -113,42 +113,57 @@ end
 fishing.BiteRange = fishing.Units(200)
 fishing.BiteReach = 0.15
 
--- bait in the water that has no fish on its hook yet
-local function eats(_, entity)
+-- bait in the water that has no fish on its hook yet, of a class the npc's definition likes if it names one
+function fishing.EatsBait(agent, entity)
 	local item = entity.fishing_item
 
 	if not item or item:GetKind() ~= "bait" or item:IsDead() or not item:IsInWater() then
 		return false
 	end
 
+	local likes = agent:GetDefinition().Bait
+
+	if likes and item:GetClass() ~= likes then return false end
+
 	local hook = item:GetHook()
 	return not (hook and hook:GetAttached("fish"))
 end
 
-npcs.Register(
-	"fish",
-	{
-		Motor = "fins",
-		Size = Vec3(1, 1, 1) * 0.3,
-		FearCap = 1,
-		AngerCap = 0,
-		HungerCap = 1,
-		HungerGrowth = 0.02,
-		Eats = eats,
-		FoodRange = fishing.BiteRange,
-		EatRange = fishing.BiteReach,
-		ScareDistance = 2,
-		MinSpeed = 0,
-		MaxSpeed = 3,
-		FieldOfView = 360,
-		Align = 0.5,
-		Cohesion = 0.5,
-		Separation = 1,
-		AttractMin = 0.5,
-		AttractMax = 4,
-		OriginFactor = 0.05,
-	}
-)
+-- the npc definition of a fish that swims; others are made from it with fishing.RegisterSwimmer
+local SWIMMER = {
+	Motor = "fins",
+	Size = Vec3(1, 1, 1) * 0.3,
+	FearCap = 1,
+	AngerCap = 0,
+	HungerCap = 1,
+	HungerGrowth = 0.02,
+	Eats = fishing.EatsBait,
+	FoodRange = fishing.BiteRange,
+	EatRange = fishing.BiteReach,
+	ScareDistance = 2,
+	MinSpeed = 0,
+	MaxSpeed = 3,
+	FieldOfView = 360,
+	Align = 0.5,
+	Cohesion = 0.5,
+	Separation = 1,
+	AttractMin = 0.5,
+	AttractMax = 4,
+	OriginFactor = 0.05,
+}
+
+function fishing.RegisterSwimmer(name, overrides)
+	local definition = table.copy(SWIMMER)
+
+	for key, value in pairs(overrides or {}) do
+		definition[key] = value
+	end
+
+	npcs.Register(name, definition)
+end
+
+-- many catches share the kind, so it has no prefab of its own to spawn as an npc
+fishing.RegisterSwimmer("fish", {Hidden = true})
 
 -- the prefab of a bait or fish: a root with the item's model, body, health, the fishing_fish or fishing_bait component
 -- and any components of its own, and the nodes below it. options:
@@ -180,25 +195,29 @@ function fishing.ItemPrefab(options)
 	}
 	components["fishing_" .. kind] = {}
 
+	if kind == "fish" and options.Swims ~= false then
+		components.ai_controller = {
+			Kind = "fish",
+			Motor = "fins",
+			Faction = "wild",
+			FearCap = 1,
+			AngerCap = 0,
+			HungerCap = 1,
+			LoyaltyCap = 0,
+		}
+	end
+
 	for name, values in pairs(options.Components or {}) do
-		components[name] = table.copy(values)
-	end
+		local merged = components[name] or {}
 
-	if kind == "fish" then
-		components.fishing_fish.Swims = options.Swims ~= false
-
-		if options.Swims ~= false then
-			components.ai_controller = {
-				Kind = "fish",
-				Motor = "fins",
-				Faction = "wild",
-				FearCap = 1,
-				AngerCap = 0,
-				HungerCap = 1,
-				LoyaltyCap = 0,
-			}
+		for key, value in pairs(values) do
+			merged[key] = value
 		end
+
+		components[name] = merged
 	end
+
+	if kind == "fish" then components.fishing_fish.Swims = options.Swims ~= false end
 
 	local entities = {{guid = "root", components = components}}
 
