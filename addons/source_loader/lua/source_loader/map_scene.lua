@@ -47,7 +47,6 @@ local PROP_MOTION_STATIC = {
 }
 local SOLID_VPHYSICS = 6
 local SPAWNFLAG_MOTION_DISABLED = 8
-local axis_x = Vec3(1, 0, 0)
 local axis_y = Vec3(0, 1, 0)
 local BLACKLISTED_MODEL_PREFIXES = {
 	"models/lostcoast/effects/vollight_stainedglass.mdl",
@@ -118,7 +117,7 @@ local function get_transform(info, is_light)
 			)
 		)
 	elseif angles then
-		rotation = QuatFromAxis(math.rad(angles.y), axis_y) * QuatFromAxis(math.rad(-angles.x), axis_x) * QuatFromAxis(math.rad(-angles.z), Vec3(0, 0, 1))
+		rotation = units.AnglesToEngine(angles.x, angles.y, angles.z)
 	end
 
 	return units.PositionToEngine(info.origin), rotation
