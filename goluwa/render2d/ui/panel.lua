@@ -119,6 +119,38 @@ do
 	end
 
 	event.AddListener("ThemeChanged", "ui_panel_refresh", Panel.RefreshTheme)
+
+	-- panels resolve their theme tokens before they have a parent, so a subtree attached to a tree with its own
+	-- theme (a ui_surface with a Theme) resolves them again in that one
+	function Panel.RefreshTreeTheme(pnl)
+		local tree_theme = pnl:GetRoot().tree_theme
+		table.clear(panels)
+		panels[1] = pnl
+
+		for i, child in ipairs(pnl:GetChildrenList()) do
+			panels[i + 1] = child
+		end
+
+		for i = 1, #panels do
+			panels[i].resolved_tree_theme = tree_theme
+			panels[i]:ReresolveProperties()
+		end
+
+		theme.Push(tree_theme or theme.active)
+
+		for i = 1, #panels do
+			if panels[i].OnThemeChanged then panels[i]:OnThemeChanged() end
+		end
+
+		theme.Pop()
+		table.clear(panels)
+	end
+
+	Panel.World:AddLocalListener("OnEntityHierarchyChanged", function(_, pnl, action)
+		if action == "parented" and pnl.resolved_tree_theme ~= pnl:GetRoot().tree_theme then
+			Panel.RefreshTreeTheme(pnl)
+		end
+	end)
 end
 
 do

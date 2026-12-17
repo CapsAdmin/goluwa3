@@ -22,17 +22,59 @@ local function find_theme_class(name)
 	return base
 end
 
+local cache = {}
+
+-- one shared object per theme name, for trees drawn in a theme other than the active one
+function theme.Get(name)
+	local object = cache[name]
+
+	if not object then
+		object = find_theme_class(name):CreateObject()
+		object:Initialize()
+		cache[name] = object
+	end
+
+	return object
+end
+
+-- a panel tree whose root has a tree_theme (a ui_surface with a Theme) resolves, animates and draws in it
+function theme.For(entity)
+	return entity:GetRoot().tree_theme or rawget(theme, "active")
+end
+
+do
+	local stack = {}
+
+	-- draws in another theme; theme.active is what drawing code reads
+	function theme.Push(object)
+		stack[#stack + 1] = rawget(theme, "active")
+		theme.active = object
+	end
+
+	function theme.Pop()
+		theme.active = table.remove(stack)
+	end
+end
+
+local function add_listeners()
+	event.AddListener("OnEntitySetProperty", "ui_theme", function(obj, key, val, owner)
+		return theme.For(owner):OnEntitySetProperty(obj, key, val)
+	end)
+
+	event.AddListener("OnEntityStateChanged", "ui_theme", function(entity, key, val)
+		return theme.For(entity):OnEntityStateChanged(entity, key, val)
+	end)
+end
+
 function theme.LoadTheme(name)
 	local active = rawget(theme, "active")
 
 	if active and active.Name == name then return end
 
-	local theme_class = find_theme_class(name)
-	if active then active:Deactivate() end
+	if not active then add_listeners() end
 
-	local object = theme_class:CreateObject()
+	local object = find_theme_class(name):CreateObject()
 	object:Initialize()
-	object:Activate()
 	theme.active = object
 	event.Call("ThemeChanged")
 	return object

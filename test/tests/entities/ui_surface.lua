@@ -346,3 +346,34 @@ do
 		surface.Owner:Remove()
 	end)
 end
+
+T.Test3D("a ui surface with a Theme resolves and draws its panels in that theme", function(frames)
+	local theme = import("goluwa/render2d/ui/theme.lua")
+	local retro = theme.Get("retro")
+	local active_padding = theme.active:GetPadding("L")
+	T(retro:GetPadding("L"))["~="](active_padding)
+	local surface = create_surface()
+	local box = Panel.New{
+		Parent = surface:GetRoot(),
+		ComponentSet = {"transform", "visual", "layout"},
+		layout = {Padding = "L"},
+	}
+	local drawn_in
+
+	box:AddLocalListener("OnDraw", function()
+		drawn_in = theme.active
+	end)
+
+	surface:SetTheme("retro")
+	T(box.layout:GetPadding().x)["=="](retro:GetPadding("L"))
+	local late = Panel.New{ComponentSet = {"transform", "visual", "layout"}, layout = {Padding = "L"}}
+	late:SetParent(box)
+	T(late.layout:GetPadding().x)["=="](retro:GetPadding("L"))
+	frames()
+	T(drawn_in == retro)["=="](true)
+	T(theme.active == retro)["=="](false)
+	surface:SetTheme("")
+	T(box.layout:GetPadding().x)["=="](active_padding)
+	T(late.layout:GetPadding().x)["=="](active_padding)
+	surface.Owner:Remove()
+end)

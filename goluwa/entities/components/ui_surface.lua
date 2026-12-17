@@ -10,6 +10,7 @@ local Material = import("goluwa/render3d/material/material.lua")
 local shape_meshes = import("goluwa/render3d/model/shapes.lua")
 local shapes = import("goluwa/entities/shapes.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
+local theme = import("goluwa/render2d/ui/theme.lua")
 local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 local system = import("goluwa/system.lua")
 local input = import("goluwa/input.lua")
@@ -29,6 +30,8 @@ META:GetSet("Resolution", 1, {callback = "Invalidate"})
 META:GetSet("Brightness", 150, {callback = "OnBrightnessChanged"})
 META:GetSet("Enabled", true)
 META:GetSet("Interaction", "aim", {enums = {"aim", "engage"}})
+-- a ui theme name for this surface's panels instead of the active one; empty follows the active theme
+META:GetSet("Theme", "", {callback = "ApplyTheme"})
 META:EndStorable()
 local active = {}
 local COPY_DECLARATIONS = [[
@@ -66,6 +69,14 @@ end
 
 function META:GetRoot()
 	return self.root
+end
+
+function META:ApplyTheme()
+	-- props are applied before OnAdd makes the root, which applies it then
+	if not self.root then return end
+
+	self.root.tree_theme = self.Theme ~= "" and theme.Get(self.Theme) or nil
+	Panel.RefreshTreeTheme(self.root)
 end
 
 function META:GetPointer()
@@ -505,7 +516,13 @@ do
 	}
 
 	local function draw_root()
+		local tree_theme = current.root.tree_theme
+
+		if tree_theme then theme.Push(tree_theme) end
+
 		current.root.visual:DrawRecursive()
+
+		if tree_theme then theme.Pop() end
 	end
 
 	function META:Tick(cmd)
@@ -533,6 +550,7 @@ function META:OnAdd()
 	self.pointer = MouseInput.NewPointer(self.root)
 	self.pointer.surface = self
 	self.dirty = true
+	self:ApplyTheme()
 	active[self] = true
 end
 

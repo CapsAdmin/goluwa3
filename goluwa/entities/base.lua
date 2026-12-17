@@ -83,7 +83,7 @@ local function record_property_token(owner, obj, key, token, resolved)
 end
 
 local function set_property(owner, obj, key, val)
-	local resolved, token = event.Call("OnEntitySetProperty", obj, key, val)
+	local resolved, token = event.Call("OnEntitySetProperty", obj, key, val, owner)
 	local original = val
 
 	if resolved ~= nil then val = resolved end
@@ -598,7 +598,7 @@ function BaseEntity:ReresolveProperties()
 		local obj = record.obj
 
 		if objects.GetProperty(obj, record.key) == record.resolved then
-			local resolved = event.Call("OnEntitySetProperty", obj, record.key, record.token)
+			local resolved = event.Call("OnEntitySetProperty", obj, record.key, record.token, self)
 
 			if resolved ~= nil then
 				objects.SetProperty(obj, record.key, resolved)
