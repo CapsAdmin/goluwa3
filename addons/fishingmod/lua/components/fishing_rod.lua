@@ -175,6 +175,14 @@ function META:Attach(component)
 	component:Attach(hook)
 
 	if component:GetKind() == "fish" then
+		-- the catch took the bait, as in the original
+		local bait = hook:GetAttached("bait")
+
+		if bait then
+			bait:Detach()
+			bait.Owner:Remove()
+		end
+
 		fishing.RewardCatch(self:GetPlayer(), component)
 		fishing.Event("FishBite", self:GetPlayer(), component.Owner)
 	else
@@ -365,7 +373,13 @@ function META:UpdateTension(dt)
 	end
 end
 
+-- the wheel picks bait while there is a line; once it snaps it switches weapons again
+function META:UpdateScrollInput()
+	self.Owner.weapon:SetScrollInput(not self.Snapped)
+end
+
 function META:OnUpdate(dt)
+	self:UpdateScrollInput()
 	self:UpdateEffects(dt)
 end
 

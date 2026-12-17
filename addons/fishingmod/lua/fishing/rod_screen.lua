@@ -251,7 +251,7 @@ local function snapped()
 		body{
 			ui.Icon{Icon = "error", IconColor = "negative", IgnoreMouseInput = true},
 			ui.Text{
-				Text = "Your line snapped. Reselect the rod or use another weapon to go on.",
+				Text = "PANIC: attempt to index string, a nil value. Restart the rod to continue.",
 				Wrap = true,
 				IgnoreMouseInput = true,
 				layout = {GrowWidth = 1},
