@@ -77,14 +77,26 @@ local function new_roll()
 end
 
 local weapon_state = {roll = new_roll()}
-local npc_state = {roll = new_roll(), weapon = "", hostile = false, reaction = "", health = 0, god = false, scale = ""}
+local npc_state = {
+	roll = new_roll(),
+	weapon = "",
+	faction = "friend",
+	reaction = "",
+	health = 0,
+	god = false,
+	scale = "",
+	caps = {},
+}
 
 local function get_spawn_options(kind)
 	if kind == "weapon" then return weapons.Roller and weapon_state.roll or nil end
 
 	if kind == "npc" then
 		return {
-			Faction = npc_state.hostile and "enemy" or "friend",
+			Faction = npc_state.faction,
+			FearCap = npc_state.caps.FearCap,
+			AngerCap = npc_state.caps.AngerCap,
+			LoyaltyCap = npc_state.caps.LoyaltyCap,
 			Weapon = npc_state.weapon ~= "" and npc_state.weapon or nil,
 			Roll = npc_state.weapon ~= "" and weapons.Roller and npc_state.roll or nil,
 			Reaction = npc_state.reaction ~= "" and npc_state.reaction or nil,
@@ -611,6 +623,16 @@ local RollPanel = react.Component(
 		}
 	end
 )
+local NPC_FACTIONS = {
+	{Text = "Yours", Value = "friend"},
+	{Text = "Against you", Value = "enemy"},
+	{Text = "Neutral", Value = "neutral"},
+}
+local NPC_FEELINGS = {
+	{Text = "Fear", Key = "FearCap"},
+	{Text = "Anger", Key = "AngerCap"},
+	{Text = "Loyalty", Key = "LoyaltyCap"},
+}
 local NPC_REACTIONS = {
 	{Text = "Normal hits", Value = ""},
 	{Text = "Always flinch", Value = "flinch"},
@@ -628,7 +650,8 @@ local NPC_HEALTHS = {
 local NpcOptions = react.Component(
 	||-> do
 		local weapon, set_weapon = react.UseState(npc_state.weapon)
-		local hostile, set_hostile = react.UseState(npc_state.hostile)
+		local faction, set_faction = react.UseState(npc_state.faction)
+		local caps, set_caps = react.UseState(npc_state.caps)
 		local reaction, set_reaction = react.UseState(npc_state.reaction)
 		local health, set_health = react.UseState(npc_state.health)
 		local god, set_god = react.UseState(npc_state.god)
@@ -656,12 +679,44 @@ local NpcOptions = react.Component(
 						set_weapon(value)
 					end,
 				},
-				ui.Checkbox{
-					Text = "Hostile to players",
-					Value = hostile,
-					OnChange = |checked|-> do
-						npc_state.hostile = checked
-						set_hostile(checked)
+				ui.Text{Text = "Faction", Color = "text_disabled"},
+				ui.Dropdown{
+					Options = NPC_FACTIONS,
+					Value = faction,
+					Padding = "XS",
+					OnSelect = |value|-> do
+						npc_state.faction = value
+						set_faction(value)
+					end,
+				},
+			},
+			ui.Row{layout = {ChildGap = "S", AlignmentY = "center"}}{
+				list.map(
+					NPC_FEELINGS,
+					|feeling|->ui.Row{Key = feeling.Key, layout = {ChildGap = "XS", AlignmentY = "center", GrowWidth = 1}}{
+						ui.Text{
+							Text = feeling.Text .. (caps[feeling.Key] and string.format(" %d%%", caps[feeling.Key] * 100) or " (kind)"),
+							Color = "text_disabled",
+						},
+						ui.Slider{
+							Value = caps[feeling.Key] ?? 1,
+							Min = 0,
+							Max = 1,
+							OnChange = |value|-> do
+								local next_caps = table.copy(npc_state.caps)
+								next_caps[feeling.Key] = value
+								npc_state.caps = next_caps
+								set_caps(next_caps)
+							end,
+							layout = {GrowWidth = 1, MinSize = Vec2(80, 24)},
+						},
+					}
+				),
+				ui.Button{
+					Text = "Kind defaults",
+					OnClick = ||-> do
+						npc_state.caps = {}
+						set_caps(npc_state.caps)
 					end,
 				},
 			},

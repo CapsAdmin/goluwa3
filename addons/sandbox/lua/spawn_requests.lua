@@ -62,14 +62,22 @@ function option_validators.weapon(roll)
 	return weapons.Roller ~= nil and weapons.Roller.IsValidRoll(roll)
 end
 
+local function valid_cap(value)
+	return value == nil or type(value) == "number" and value >= 0 and value <= 1
+end
+
 function option_validators.npc(options)
 	return type(options) == "table" and
 		(
 			options.Faction == nil or
 			options.Faction == "friend" or
-			options.Faction == "enemy"
+			options.Faction == "enemy" or
+			options.Faction == "neutral"
 		)
 		and
+		valid_cap(options.FearCap) and
+		valid_cap(options.AngerCap) and
+		valid_cap(options.LoyaltyCap) and
 		(
 			options.Weapon == nil or
 			validators.weapon(options.Weapon)
@@ -193,6 +201,11 @@ function spawn_requests.IsValid(kind, name)
 	return validator ~= nil and validator(name)
 end
 
+function spawn_requests.AreValidOptions(kind, options)
+	local validator = option_validators[kind]
+	return validator ~= nil and validator(options)
+end
+
 function spawn_requests.GetLabel(kind, name)
 	return "spawn " .. (kind == "prop" and name:match("([^/]+)%.%w+$") or name)
 end
@@ -232,13 +245,7 @@ if SERVER then
 			return
 		end
 
-		if
-			options ~= nil and
-			not (
-				option_validators[kind] and
-				option_validators[kind](options)
-			)
-		then
+		if options ~= nil and not spawn_requests.AreValidOptions(kind, options) then
 			return
 		end
 

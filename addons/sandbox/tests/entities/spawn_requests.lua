@@ -35,6 +35,19 @@ T.Test("spawn requests spawn locally when there is no server and can be undone",
 	players.SetLocal(nil)
 end)
 
+T.Test("npc spawn options take one of three factions and feeling caps between none and full", function()
+	T(
+		spawn_requests.AreValidOptions("npc", {Faction = "neutral", FearCap = 0, AngerCap = 0.5, LoyaltyCap = 1})
+	)["=="](true)
+	T(spawn_requests.AreValidOptions("npc", {Faction = "ffa"}))["=="](false)
+	T(spawn_requests.AreValidOptions("npc", {AngerCap = 2}))["=="](false)
+	T(spawn_requests.AreValidOptions("npc", {FearCap = "max"}))["=="](false)
+end)
+
+T.Test("the spawn menu loads", function()
+	T(type(import("lua/spawnmenu.lua")))["=="]("table")
+end)
+
 T.Test("spawn requests only know how to spawn what the sandbox offers", function()
 	T(spawn_requests.IsValid("weapon", "weapon_grenade"))["=="](true)
 	T(spawn_requests.IsValid("weapon", "weapon_nonexistent"))["=="](false)
