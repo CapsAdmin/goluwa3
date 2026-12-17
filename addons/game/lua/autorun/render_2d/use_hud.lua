@@ -55,9 +55,11 @@ event.AddListener("DrawHUD", "use_hud", function()
 
 	if focus then
 		locked = target ~= nil
+		-- a usable may have no body, and no bounds while its model loads
 		local box = visual_bounds.Get(focus, bounds) or
+			focus.rigid_body and
 			focus.rigid_body:GetBroadphaseAABB(nil, nil, bounds)
-		last_center = box:GetCenter()
+		last_center = box and box:GetCenter() or focus.transform:GetWorldPosition()
 		alpha = math.min(alpha + dt * FADE_IN_SPEED, 1)
 	else
 		alpha = math.max(alpha - dt * FADE_OUT_SPEED, 0)
