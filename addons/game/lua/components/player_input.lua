@@ -446,7 +446,9 @@ function META:OnPreUpdate(dt)
 	self.wheel_accum = 0
 
 	if wheel ~= 0 then
-		if pose:IsHolding() then
+		local weapon = self.Owner.weapon_holder:GetWeapon("right")
+
+		if pose:IsHolding() or weapon and weapon.weapon.ScrollInput then
 			self.scroll_accum = self.scroll_accum + wheel
 		else
 			self:ScrollWeapons(wheel > 0 and -1 or 1, math.abs(wheel), left)

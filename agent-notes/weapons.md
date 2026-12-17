@@ -20,7 +20,7 @@ A weapon is a prefab whose root has the `weapon` component plus a `script` with 
 
 ## Buttons
 
-The holder thinks every equipped weapon on the authority with the buttons `holder:GetButtons(weapon)` assigns (alone in the hands: primary and secondary mouse buttons; dual wielding: each mouse button is its hand's primary; a mount: `ATTACK3`). HUDs use the same function. Weapons that read buttons themselves use `weapon:IsPrimaryDown(cmd)`, `WasPrimaryPressed`, `IsSecondaryDown`, `WasSecondaryPressed`, never `BUTTON.ATTACK1/2`, so they work in either hand. Returning `false` from `OnWeaponPrimary`/`OnWeaponSecondary` means nothing fired (no shot counter, no recoil); a number is the delay before that button fires again.
+The holder thinks every equipped weapon on the authority with the buttons `holder:GetButtons(weapon)` assigns (alone in the hands: primary and secondary mouse buttons; dual wielding: each mouse button is its hand's primary; a mount: `ATTACK3`). HUDs use the same function. Weapons that read buttons themselves use `weapon:IsPrimaryDown(cmd)`, `WasPrimaryPressed`, `IsSecondaryDown`, `WasSecondaryPressed`, never `BUTTON.ATTACK1/2`, so they work in either hand. Returning `false` from `OnWeaponPrimary`/`OnWeaponSecondary` means nothing fired (no shot counter, no recoil); a number is the delay before that button fires again. A weapon with `ScrollInput` gets the mouse wheel as `cmd.scroll` (like holding a prop) instead of it switching weapons.
 
 ## Ammo
 

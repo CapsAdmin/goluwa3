@@ -44,6 +44,8 @@ META:IsSet("PoseArms", true)
 META:IsSet("AlwaysPose", false)
 META:IsSet("Holster", false)
 META:IsSet("AimSlack", false)
+-- the mouse wheel goes to the weapon as cmd.scroll instead of switching weapons
+META:IsSet("ScrollInput", false)
 META:GetSet("SupportGrip", Vec3())
 META:GetSet("SupportRoll", 0)
 META:IsSet("Offhand", false)
