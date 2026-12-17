@@ -66,8 +66,9 @@ function META:OnNPCEat(bait)
 	if not bait.fishing_bait then return end
 
 	local item = self:GetItem()
-	bait.fishing_bait:TakeBite(self)
+	-- the bite can finish the bait off and remove it
 	local hook = bait.fishing_item:GetHook()
+	bait.fishing_bait:TakeBite(self)
 
 	if hook and not hook:GetAttached("fish") and item:CanAttach() then
 		hook:GetRod():Attach(item)

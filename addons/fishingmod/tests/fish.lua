@@ -218,3 +218,34 @@ T.TestPhysics("tribal figurines far apart swim together", function()
 	step(20)
 	T(spread())["<"](before * 0.75)
 end)
+
+T.TestPhysics("a fish that eats the last of a bait goes on to bite the next one", function()
+	create_water()
+	local fish = fishing.Create("fishing_dumb_fish", Vec3(1.5, -2, 0), {Size = 1})
+	fish.ai_controller:SetHunger(1)
+	local first = fishing.Create("fishing_melon", Vec3(0, -2, 0), {Size = 1})
+	first.health:SetHealth(1)
+
+	for _ = 1, 20 do
+		step(0.5)
+
+		if not first:IsValid() then break end
+	end
+
+	T(first:IsValid())["=="](false)
+	fish.ai_controller:SetHunger(1)
+	local second = fishing.Create("fishing_melon", fish.transform:GetPosition() + Vec3(1.5, 0, 0), {Size = 1})
+	local bitten = false
+
+	for _ = 1, 20 do
+		step(0.5)
+
+		if not second:IsValid() or second.health:GetHealth() < 100 then
+			bitten = true
+
+			break
+		end
+	end
+
+	T(bitten)["=="](true)
+end)
