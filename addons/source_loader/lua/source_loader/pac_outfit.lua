@@ -93,8 +93,13 @@ local function add_children(state, node, frame_guid, model_guid)
 
 		if class == "model" or class == "trail" or class == "light" or class == "group" then
 			state.count = state.count + 1
-			local guid = state.prefix .. state.count
 			local name = part.Name or class
+			-- nodes are named after their part, so code finds them by name; a repeated name gets a number
+			local guid = state.prefix .. name
+
+			if state.used[guid] then guid = guid .. "_" .. state.count end
+
+			state.used[guid] = true
 			local transform = {Position = position(part.Position), Rotation = rotation(part.Angles)}
 			local parent_guid = frame_guid
 
@@ -211,7 +216,8 @@ end
 -- model parts become a pivot node (Position, Angles, Bone), an offset node when it has PositionOffset or AngleOffset,
 -- and a visual node (Scale * Size) with the clip parts below it as ClipPlanes and its animation part on its animator;
 -- trail, light and invisible models are markers.
--- bone, proxy and event parts are behaviour and left to the caller. Nodes and Models map part names to guids, the first part of a name wins
+-- bone, proxy and event parts are behaviour and left to the caller. A part's pivot is the node prefix .. name, its visual
+-- prefix .. name .. "_model"; Nodes and Models map part names to them, the first part of a name wins
 function pac_outfit.ToRecords(data, options)
 	options = options or {}
 	local state = {
@@ -219,6 +225,7 @@ function pac_outfit.ToRecords(data, options)
 		names = {},
 		models = {},
 		count = 0,
+		used = {},
 		prefix = options.Prefix or "pac_",
 		bones = options.GetBoneName or pac_outfit.GetBoneName,
 		light_lumen = options.LightLumen or 20,
