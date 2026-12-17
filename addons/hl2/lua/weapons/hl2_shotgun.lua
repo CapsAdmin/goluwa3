@@ -39,6 +39,7 @@ return {
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local hl2_gun = import("lua/hl2_gun.lua")
 local hl2 = import("lua/hl2.lua")
+local sounds = import("lua/sounds.lua")
 local RELOAD = {
 	"weapons/shotgun/shotgun_reload1.wav",
 	"weapons/shotgun/shotgun_reload2.wav",
@@ -97,16 +98,16 @@ function META:OnWeaponThink(dt)
 
 	if self.pump <= 0 then
 		self.pump = nil
-		hl2.Sound(self.Owner, "weapons/shotgun/shotgun_cock.wav", 75, 1)
+		sounds.Emit(self.Owner, "weapons/shotgun/shotgun_cock.wav", 75, 1)
 	end
 end
 
 function META:OnWeaponReload()
-	hl2.RandomSound(self.Owner, RELOAD, 70)
+	sounds.EmitRandom(self.Owner, RELOAD, 70)
 end
 
 function META:OnWeaponReloadStep()
-	hl2.RandomSound(self.Owner, RELOAD, 70)
+	sounds.EmitRandom(self.Owner, RELOAD, 70)
 end
 
 function META:OnWeaponReloaded()

@@ -39,6 +39,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local damage = import("lua/damage.lua")
 local hl2 = import("lua/hl2.lua")
+local sounds = import("lua/sounds.lua")
 local META = objects.CreateTemplate("weapon_hl2_physcannon")
 META:GetSet("PuntRange", 5)
 META:GetSet("PullRange", 14)
@@ -97,7 +98,7 @@ function META:Grab(body, cmd)
 	body:SetCollisionGroup(usercmd.HELD_COLLISION_GROUP)
 	body:SetGravityScale(0)
 	body:Wake()
-	hl2.Sound(self.Owner, "weapons/physcannon/physcannon_pickup.wav", 75, 1)
+	sounds.Emit(self.Owner, "weapons/physcannon/physcannon_pickup.wav", 75, 1)
 end
 
 function META:Drop(velocity)
@@ -120,7 +121,7 @@ function META:OnWeaponPrimary(cmd)
 		local mass = body:GetMass()
 		self:Drop(forward * (self.LaunchSpeed * math.clamp(40 / mass, 0.25, 1)))
 		body:SetAngularVelocity(Vec3(math.randomf(-3, 3), math.randomf(-3, 3), math.randomf(-3, 3)))
-		hl2.RandomSound(
+		sounds.EmitRandom(
 			self.Owner,
 			{
 				"weapons/physcannon/superphys_launch1.wav",
@@ -137,7 +138,7 @@ function META:OnWeaponPrimary(cmd)
 	local entity = hit and hit.entity
 
 	if not entity then
-		hl2.Sound(self.Owner, "weapons/physcannon/physcannon_dryfire.wav", 75, 1)
+		sounds.Emit(self.Owner, "weapons/physcannon/physcannon_dryfire.wav", 75, 1)
 		return
 	end
 
@@ -159,7 +160,7 @@ function META:OnWeaponPrimary(cmd)
 		target:Wake()
 	end
 
-	hl2.RandomSound(
+	sounds.EmitRandom(
 		self.Owner,
 		{"weapons/physcannon/superphys_launch1.wav", "weapons/physcannon/superphys_launch2.wav"},
 		90
@@ -169,26 +170,26 @@ end
 function META:OnWeaponSecondary(cmd)
 	if self.held_body then
 		self:Drop()
-		hl2.Sound(self.Owner, "weapons/physcannon/physcannon_drop.wav", 75, 1)
+		sounds.Emit(self.Owner, "weapons/physcannon/physcannon_drop.wav", 75, 1)
 		return 0.3
 	end
 
 	local hit = self:Find(cmd, self.PullRange, is_holdable)
 
 	if not hit then
-		hl2.Sound(self.Owner, "weapons/physcannon/physcannon_dryfire.wav", 70, 1)
+		sounds.Emit(self.Owner, "weapons/physcannon/physcannon_dryfire.wav", 70, 1)
 		return 0.4
 	end
 
 	local body = hit.entity.rigid_body
 
 	if body:GetMass() > self.MaxMass then
-		hl2.Sound(self.Owner, "weapons/physcannon/physcannon_tooheavy.wav", 75, 1)
+		sounds.Emit(self.Owner, "weapons/physcannon/physcannon_tooheavy.wav", 75, 1)
 		return 0.5
 	end
 
 	self.pulling = body
-	hl2.Sound(self.Owner, "weapons/physcannon/physcannon_claws_open.wav", 65, 1)
+	sounds.Emit(self.Owner, "weapons/physcannon/physcannon_claws_open.wav", 65, 1)
 	return 0.1
 end
 
@@ -229,7 +230,7 @@ function META:UpdateHold(dt, cmd, eye)
 
 	if length > 4 then
 		self:Drop()
-		hl2.Sound(self.Owner, "weapons/physcannon/physcannon_drop.wav", 75, 1)
+		sounds.Emit(self.Owner, "weapons/physcannon/physcannon_drop.wav", 75, 1)
 		return
 	end
 

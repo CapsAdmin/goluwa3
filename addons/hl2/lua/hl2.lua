@@ -47,36 +47,6 @@ function hl2.AttachModel(owner, key, fallback)
 	return child
 end
 
-local function audio_enabled()
-	return AUDIO and CLIENT
-end
-
-local function play(position, path, spl, pitch, keep)
-	local sounds = import("lua/sounds.lua")
-	sounds.Play(path, position, sounds.SPLToVolume(spl), pitch, nil, nil, nil, keep)
-end
-
-hl2.Sound = new_event(
-	"hl2_sound",
-	function(entity, path, spl, pitch, keep)
-		if entity:IsValid() then
-			play(entity.transform:GetWorldPosition(), path, spl, pitch, keep)
-		end
-	end,
-	audio_enabled
-)
-hl2.SoundAt = new_event(
-	"hl2_sound_at",
-	function(position, path, spl, pitch, keep)
-		play(position, path, spl, pitch, keep)
-	end,
-	audio_enabled
-)
-
-function hl2.RandomSound(entity, paths, spl, keep)
-	hl2.Sound(entity, paths[math.random(#paths)], spl, math.randomf(0.95, 1.05), keep)
-end
-
 function hl2.Explode(info)
 	local position, normal = explosions.FindGround(info.Position, info.Inflictor)
 

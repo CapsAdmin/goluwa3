@@ -38,6 +38,7 @@ return {
 	},
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local hl2 = import("lua/hl2.lua")
+local sounds = import("lua/sounds.lua")
 local META = objects.CreateTemplate("weapon_hl2_crossbow")
 META:GetSet("BoltSpeed", 66)
 META:GetSet("Damage", 100)
@@ -47,7 +48,7 @@ function META:OnWeaponPrimary(cmd)
 	local character = self.Owner:GetParent()
 	local weapon = self.Owner.weapon
 	weapon:TakePrimaryAmmo(1)
-	hl2.Sound(self.Owner, "weapons/crossbow/fire1.wav", 100, 1)
+	sounds.Emit(self.Owner, "weapons/crossbow/fire1.wav", 100, 1)
 	local eye = hl2.GetEye(character)
 	hl2.Launch(
 		character,
@@ -60,7 +61,7 @@ function META:OnWeaponPrimary(cmd)
 end
 
 function META:OnWeaponReload()
-	hl2.Sound(self.Owner, "weapons/crossbow/bolt_load1.wav", 70, 1)
+	sounds.Emit(self.Owner, "weapons/crossbow/bolt_load1.wav", 70, 1)
 	self.reload_cue = 0.9
 end
 
@@ -71,7 +72,7 @@ function META:OnWeaponThink(dt)
 
 	if self.reload_cue <= 0 then
 		self.reload_cue = nil
-		hl2.Sound(self.Owner, "weapons/crossbow/bolt_load2.wav", 70, 1)
+		sounds.Emit(self.Owner, "weapons/crossbow/bolt_load2.wav", 70, 1)
 	end
 end
 

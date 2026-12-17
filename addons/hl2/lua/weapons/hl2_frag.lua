@@ -29,6 +29,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local SphereShape = import("goluwa/physics/shapes/sphere.lua")
 local hl2 = import("lua/hl2.lua")
+local sounds = import("lua/sounds.lua")
 local model_replacements = import("lua/model_replacements.lua")
 local META = objects.CreateTemplate("weapon_hl2_frag")
 local FALLBACK = {ModelPath = "models/sphere.lua", ModelOptions = {radius = 0.045, segments = 12, rings = 8}}
@@ -49,7 +50,7 @@ function META:Throw(cmd, speed, lift, sound)
 
 	caster.character_pose:PlayAction("cast_r", 0.35)
 	self.Owner.weapon:TakePrimaryAmmo(1)
-	hl2.Sound(self.Owner, sound, 70, 1)
+	sounds.Emit(self.Owner, sound, 70, 1)
 	local grenade = Entity.New{
 		Name = "hl2_frag",
 		transform = {Position = origin},

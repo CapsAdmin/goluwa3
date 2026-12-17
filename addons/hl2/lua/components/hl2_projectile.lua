@@ -22,14 +22,14 @@ META:GetSet("Life", 10)
 META:IsSet("Stuck", false)
 local SWEEP_OPTIONS = {IgnoreRigidBodies = false, IgnoreKinematicBodies = false}
 local KINDS = {}
-local sprites, vfx, sounds
+local sounds = import("lua/sounds.lua")
+local sprites, vfx
 
 local function init_visuals()
 	if sprites then return end
 
 	sprites = import("goluwa/render3d/vfx/sprites.lua")
 	vfx = import("goluwa/render3d/vfx/vfx.lua")
-	sounds = import("lua/sounds.lua")
 end
 
 local function visual_enabled()
@@ -215,12 +215,12 @@ KINDS.bolt = {
 		local victim = self:DealDamage(hit, self.Damage, "generic", force)
 
 		if victim then
-			hl2.RandomSound(self.Owner, {"weapons/crossbow/hitbod1.wav", "weapons/crossbow/hitbod2.wav"}, 85)
+			sounds.EmitRandom(self.Owner, {"weapons/crossbow/hitbod1.wav", "weapons/crossbow/hitbod2.wav"}, 85)
 			self.Owner:Remove()
 			return
 		end
 
-		hl2.SoundAt(hit.point, "weapons/crossbow/hit1.wav", 90, math.randomf(0.95, 1.05), nil)
+		sounds.EmitAt(hit.point, "weapons/crossbow/hit1.wav", 90, math.randomf(0.95, 1.05), nil)
 		weapon_effects.Hit(self.weapon, hit.point, hit.normal, force)
 		local body = hl2.GetDynamicBody(hit)
 
@@ -294,7 +294,7 @@ KINDS.bugbait = {
 		}
 	end,
 	Hit = function(self, hit, velocity)
-		hl2.RandomSound(
+		sounds.EmitRandom(
 			self.Owner,
 			{"weapons/bugbait/bugbait_impact1.wav", "weapons/bugbait/bugbait_impact3.wav"},
 			80
@@ -396,7 +396,7 @@ KINDS.ball = {
 				velocity:GetNormalized() - self.bounce_check
 			):GetLength() > 0.3
 		then
-			hl2.RandomSound(
+			sounds.EmitRandom(
 				self.Owner,
 				{
 					"weapons/physcannon/energy_bounce1.wav",
@@ -412,7 +412,7 @@ KINDS.ball = {
 		local victim = self:DealDamage(hit, self.Damage, "magic", velocity:GetNormalized() * 30)
 
 		if victim then
-			hl2.RandomSound(
+			sounds.EmitRandom(
 				self.Owner,
 				{
 					"weapons/physcannon/energy_disintegrate4.wav",
@@ -429,7 +429,7 @@ KINDS.ball = {
 	end,
 	Expire = function(self)
 		local position = self:GetPosition():Copy()
-		hl2.SoundAt(position, "weapons/physcannon/energy_sing_explosion2.wav", 110, 1, nil)
+		sounds.EmitAt(position, "weapons/physcannon/energy_sing_explosion2.wav", 110, 1, nil)
 		hl2.BallExplode(position)
 		self.Owner:Remove()
 	end,

@@ -36,6 +36,7 @@ return {
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local hl2_gun = import("lua/hl2_gun.lua")
 local hl2 = import("lua/hl2.lua")
+local sounds = import("lua/sounds.lua")
 local META = hl2_gun.Gun(
 	objects.CreateTemplate("weapon_hl2_ar2"),
 	{
@@ -57,7 +58,7 @@ function META:OnWeaponSecondary(cmd)
 
 	self.charge = self.ChargeTime
 	self.Owner.weapon:TakeSecondaryAmmo(1)
-	hl2.Sound(self.Owner, "weapons/cguard/charging.wav", 85, 1)
+	sounds.Emit(self.Owner, "weapons/cguard/charging.wav", 85, 1)
 	return self.ChargeTime + 1
 end
 
@@ -70,7 +71,7 @@ function META:OnWeaponThink(dt, cmd)
 
 	self.charge = nil
 	local character = self:GetCharacter()
-	hl2.Sound(self.Owner, "weapons/irifle/irifle_fire2.wav", 120, 1)
+	sounds.Emit(self.Owner, "weapons/irifle/irifle_fire2.wav", 120, 1)
 	import("lua/weapon_effects.lua").MuzzleFlash(self.Owner, cmd.aim:GetForward(), "hl2_ar2_ball")
 	hl2.Launch(
 		character,

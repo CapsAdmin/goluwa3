@@ -1,4 +1,5 @@
 local event = import("goluwa/event.lua")
+local new_event = import("goluwa/network/replicated_event.lua")
 local vfs = import("goluwa/filesystem/vfs.lua")
 local resource = import("goluwa/resource.lua")
 local audio = AUDIO and import("goluwa/audio.lua")
@@ -108,6 +109,43 @@ end
 function sounds.PlayRandom(paths, position, volume, pitch, keep)
 	if paths then
 		sounds.Play(paths[math.random(#paths)], position, volume, pitch, nil, nil, nil, keep)
+	end
+end
+
+do
+	local function enabled()
+		return AUDIO and CLIENT
+	end
+
+	-- replicated: the authority calls these and every client plays the sound, spl is dB SPL at 1 m
+	sounds.Emit = new_event(
+		"sounds_emit",
+		function(entity, path, spl, pitch, keep)
+			if entity:IsValid() then
+				sounds.Play(
+					path,
+					entity.transform:GetWorldPosition(),
+					sounds.SPLToVolume(spl),
+					pitch,
+					nil,
+					nil,
+					nil,
+					keep
+				)
+			end
+		end,
+		enabled
+	)
+	sounds.EmitAt = new_event(
+		"sounds_emit_at",
+		function(position, path, spl, pitch, keep)
+			sounds.Play(path, position, sounds.SPLToVolume(spl), pitch, nil, nil, nil, keep)
+		end,
+		enabled
+	)
+
+	function sounds.EmitRandom(entity, paths, spl, keep)
+		sounds.Emit(entity, paths[math.random(#paths)], spl, math.randomf(0.95, 1.05), keep)
 	end
 end
 

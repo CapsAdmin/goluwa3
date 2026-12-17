@@ -36,6 +36,7 @@ return {
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local hl2_gun = import("lua/hl2_gun.lua")
 local hl2 = import("lua/hl2.lua")
+local sounds = import("lua/sounds.lua")
 local META = hl2_gun.Gun(
 	objects.CreateTemplate("weapon_hl2_smg1"),
 	{
@@ -54,7 +55,7 @@ function META:OnWeaponSecondary(cmd)
 	local character = self:GetCharacter()
 	local weapon = self.Owner.weapon
 	weapon:TakeSecondaryAmmo(1)
-	hl2.Sound(self.Owner, "weapons/grenade_launcher1.wav", 120, 1)
+	sounds.Emit(self.Owner, "weapons/grenade_launcher1.wav", 120, 1)
 	local velocity = (cmd.aim:GetForward() + cmd.aim:GetUp() * 0.06) * self.GrenadeSpeed
 
 	if character.rigid_body then velocity = velocity + character.rigid_body:GetVelocity() end

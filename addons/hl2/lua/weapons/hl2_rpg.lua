@@ -37,6 +37,7 @@ return {
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local physics = import("goluwa/physics.lua")
 local hl2 = import("lua/hl2.lua")
+local sounds = import("lua/sounds.lua")
 local META = objects.CreateTemplate("weapon_hl2_rpg")
 META:GetSet("RocketSpeed", 28)
 META:GetSet("Damage", 150)
@@ -65,7 +66,7 @@ function META:OnWeaponPrimary(cmd)
 
 	local character = self.Owner:GetParent()
 	self.Owner.weapon:TakePrimaryAmmo(1)
-	hl2.Sound(self.Owner, "weapons/rpg/rocketfire1.wav", 125, 1)
+	sounds.Emit(self.Owner, "weapons/rpg/rocketfire1.wav", 125, 1)
 	import("lua/weapon_effects.lua").MuzzleFlash(self.Owner, cmd.aim:GetForward(), "hl2_rpg")
 	self.rocket = hl2.Launch(
 		character,
@@ -79,7 +80,7 @@ end
 
 function META:OnWeaponSecondary()
 	self.guiding = not self.guiding
-	hl2.Sound(self.Owner, "weapons/slam/buttonclick.wav", 60, 1)
+	sounds.Emit(self.Owner, "weapons/slam/buttonclick.wav", 60, 1)
 	return 0.3
 end
 

@@ -32,6 +32,7 @@ return {
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local hl2_gun = import("lua/hl2_gun.lua")
 local hl2 = import("lua/hl2.lua")
+local sounds = import("lua/sounds.lua")
 local META = hl2_gun.Gun(
 	objects.CreateTemplate("weapon_hl2_357"),
 	{
@@ -46,7 +47,7 @@ local META = hl2_gun.Gun(
 
 function META:OnWeaponReload()
 	local owner = self.Owner
-	hl2.Sound(owner, "weapons/357/357_reload1.wav", 70, 1)
+	sounds.Emit(owner, "weapons/357/357_reload1.wav", 70, 1)
 	self.reload_sounds = {
 		{0.9, "weapons/357/357_reload4.wav"},
 		{1.9, "weapons/357/357_reload3.wav"},
@@ -68,7 +69,7 @@ function META:OnWeaponThink(dt)
 	self.reload_clock = self.reload_clock + dt
 
 	while queue[1] and queue[1][1] <= self.reload_clock do
-		hl2.Sound(self.Owner, table.remove(queue, 1)[2], 70, 1)
+		sounds.Emit(self.Owner, table.remove(queue, 1)[2], 70, 1)
 	end
 end
 

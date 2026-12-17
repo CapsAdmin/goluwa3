@@ -1,5 +1,6 @@
 local bullets = import("lua/bullets.lua")
 local hl2 = import("lua/hl2.lua")
+local sounds = import("lua/sounds.lua")
 local damage = import("lua/damage.lua")
 local weapon_effects = import("lua/weapon_effects.lua")
 local hl2_gun = {}
@@ -42,11 +43,11 @@ function hl2_gun.Gun(META, config)
 	end
 
 	function META:OnWeaponReload()
-		if config.ReloadSound then hl2.Sound(self.Owner, config.ReloadSound, 75, 1) end
+		if config.ReloadSound then sounds.Emit(self.Owner, config.ReloadSound, 75, 1) end
 	end
 
 	function META:OnWeaponDryFire()
-		if config.EmptySound then hl2.Sound(self.Owner, config.EmptySound, 70, 1) end
+		if config.EmptySound then sounds.Emit(self.Owner, config.EmptySound, 70, 1) end
 	end
 
 	return META
@@ -67,7 +68,7 @@ function hl2_gun.Melee(META, config)
 		local hit = damage.Sweep(hl2.GetEye(character), forward * self.Range, character, 0.08)
 
 		if not hit then
-			hl2.RandomSound(self.Owner, config.SwingSounds, 70)
+			sounds.EmitRandom(self.Owner, config.SwingSounds, 70)
 			return config.MissDelay
 		end
 
@@ -89,7 +90,7 @@ function hl2_gun.Melee(META, config)
 
 		weapon_effects.Hit(self.Owner, hit.point, hit.normal, force)
 		local sounds = victim and config.FleshSounds or config.HitSounds
-		hl2.SoundAt(hit.point, sounds[math.random(#sounds)], 80, math.randomf(0.95, 1.05), nil)
+		sounds.EmitAt(hit.point, sounds[math.random(#sounds)], 80, math.randomf(0.95, 1.05), nil)
 
 		if config.OnHit then config.OnHit(self, hit) end
 
