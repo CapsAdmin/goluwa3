@@ -26,6 +26,26 @@ function fishing.GetCookedMultiplier(cooked)
 	return multiplier
 end
 
+-- how done a catch is, in fishingmod 1's words
+local DONENESS = {
+	{200, "cooked rare"},
+	{300, "cooked medium rare"},
+	{500, "cooked medium"},
+	{600, "cooked medium well"},
+	{700, "cooked well done"},
+	{900, "almost burnt"},
+}
+
+function fishing.GetDoneness(cooked)
+	if cooked <= 0 then return "not cooked at all" end
+
+	for _, step in ipairs(DONENESS) do
+		if cooked < step[1] then return step[2] end
+	end
+
+	return "burnt"
+end
+
 -- in steps, since every tint is a material of its own
 function fishing.GetCookedTint(cooked)
 	local function step(x)
@@ -349,21 +369,37 @@ do -- stats and inventory: kept by the authority per player, stored through a re
 		end
 	end
 
+	local function cook(item, value)
+		if item.Cooked <= 0 then return value end
+
+		return math.max(math.floor(value * fishing.GetCookedMultiplier(item.Cooked)), 1)
+	end
+
 	-- what the merchant pays: a cash in rolls its range, anything else is its value by size as the original paid
 	function fishing.GetValue(item)
 		local catch = fishing.GetInfo(item:GetClass()).Catch
 
 		if not catch then return 0 end
 
-		local value = catch.CashIn and
-			math.random(catch.CashIn[1], catch.CashIn[2]) or
-			math.floor((catch.Value or 0) * item.Size * 1.5)
-
-		if item.Cooked > 0 then
-			value = math.max(math.floor(value * fishing.GetCookedMultiplier(item.Cooked)), 1)
+		if catch.CashIn then
+			return cook(item, math.random(catch.CashIn[1], catch.CashIn[2]))
 		end
 
-		return value
+		return cook(item, math.floor((catch.Value or 0) * item.Size * 1.5))
+	end
+
+	-- the least and most GetValue can pay for it, the same for a catch that does not roll
+	function fishing.GetValueRange(item)
+		local catch = fishing.GetInfo(item:GetClass()).Catch
+
+		if not catch then return 0, 0 end
+
+		if catch.CashIn then
+			return cook(item, catch.CashIn[1]), cook(item, catch.CashIn[2])
+		end
+
+		local value = fishing.GetValue(item)
+		return value, value
 	end
 
 	function fishing.RemoveItem(player, class)

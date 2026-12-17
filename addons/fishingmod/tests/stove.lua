@@ -116,6 +116,29 @@ T.Test("a cooked catch is worth most half way to burnt", function()
 	T(fishing.GetCookedMultiplier(fishing.BurntAt) < 1)["=="](true)
 end)
 
+T.Test("doneness reads as fishingmod 1 put it", function()
+	T(fishing.GetDoneness(0))["=="]("not cooked at all")
+	T(fishing.GetDoneness(150))["=="]("cooked rare")
+	T(fishing.GetDoneness(550))["=="]("cooked medium well")
+	T(fishing.GetDoneness(800))["=="]("almost burnt")
+	T(fishing.GetDoneness(fishing.BurntAt))["=="]("burnt")
+end)
+
+T.TestPhysics("a catch's price range is its price, or the cash in's range, cooked", function()
+	local fish = fishing.Create("fishing_dumb_fish", Vec3(0, 5, 0), {Size = 2}).fishing_item
+	local low, high = fishing.GetValueRange(fish)
+	T(low)["=="](fishing.GetValue(fish))
+	T(high)["=="](low)
+	fish:SetCooked(fishing.BurntAt / 2)
+	T(fishing.GetValueRange(fish))["=="](low * 9)
+	local money = fishing.Create("fishing_small_money", Vec3(2, 5, 0), {Size = 1}).fishing_item
+	low, high = fishing.GetValueRange(money)
+	T(low)["=="](1)
+	T(high)["=="](300)
+	fish.Owner:Remove()
+	money.Owner:Remove()
+end)
+
 local function tick(seconds)
 	for _ = 1, math.floor(seconds * 60) do
 		physics.UpdateFixed(1 / 60)
