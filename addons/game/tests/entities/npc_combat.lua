@@ -316,6 +316,20 @@ T.TestPhysics("a physgun is held by an npc as it is by a player", function()
 	T(gunman.character_pose:IsHolding())["=="](false)
 end)
 
+T.TestPhysics("an unarmed npc runs from a hostile one it sees", function()
+	create_ground()
+	local npc = Entity.New{
+		ComponentSet = {"transform", "ai_controller", "character_pose", "health"},
+		transform = {Position = Vec3(0, 0.05, 0)},
+		ai_controller = {Wander = false, WalkSpeed = 3, RunSpeed = 5, Faction = "friend"},
+		health = {Health = 1000, MaxHealth = 1000},
+	}
+	npc.ai_controller:Teleport(Vec3(0, 0.05, 0), 0)
+	local gunman = create_gunman(Vec3(5, 0.05, 0), "enemy")
+	run(3)
+	T(npc.transform:GetPosition():Distance(gunman.transform:GetPosition()))[">"](7)
+end)
+
 T.TestPhysics("an unarmed npc that retaliates follows whoever hit it, stops two meters away and keeps aiming at it", function()
 	create_ground()
 	local npc = Entity.New{

@@ -452,6 +452,7 @@ function npcs.Register(name, info)
 	end
 
 	local npc = {
+		Kind = name,
 		WalkSpeed = info.WalkSpeed * UNIT,
 		RunSpeed = info.RunSpeed * UNIT,
 		TurnSpeed = info.TurnSpeed,

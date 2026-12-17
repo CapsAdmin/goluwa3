@@ -44,6 +44,8 @@ local CORPSE_TIME = 30
 local DEATH_LIFT = 2
 local DEATH_SPIN = 6
 local CORPSE_FRICTION = 0.8
+local CHARACTER_SCARE_DISTANCE = 8
+local PERSONAL_SPACE = 4
 local META = objects.CreateTemplate("ai_controller")
 META:StartStorable()
 META:GetSet("WalkSpeed", 80 * UNIT)
@@ -150,6 +152,22 @@ function META:Initialize()
 		return
 	end
 
+	self.herd = self.Kind
+	local position = transform:GetPosition()
+	self.x, self.y, self.z = position.x, position.y, position.z
+	self.hx, self.hy, self.hz = -math.sin(self.yaw), 0, -math.cos(self.yaw)
+	self.speed = 0
+	self.flee_x, self.flee_z = 0, 0
+	self.space_x, self.space_z = 0, 0
+	self.senses = {
+		ScareDistance = CHARACTER_SCARE_DISTANCE,
+		AttractMin = self.Radius * PERSONAL_SPACE,
+		AttractMax = self.Radius * PERSONAL_SPACE,
+		FieldOfView = 360,
+		Align = 0,
+		Cohesion = 0,
+		Separation = 1,
+	}
 	self.cmd = usercmd.New()
 	self.cmd.mode = "walk"
 	self.cmd.buttons = BUTTON.ACTIVE
@@ -729,6 +747,17 @@ function META:NextCommand(dt)
 		if not self.far and not self.target then owner:CallLocalEvent("OnNPCIdle") end
 	end
 
+	local velocity = owner.rigid_body:GetVelocity()
+	self.x, self.y, self.z = position.x, position.y, position.z
+	self.hx, self.hy, self.hz = -math.sin(self.yaw), 0, -math.cos(self.yaw)
+	self.speed = math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
+	self.think_time = self.think_time - dt
+
+	if self.think_time <= 0 then
+		self.think_time = self.think_time + THINK_INTERVAL
+		self.flee_x, _, self.flee_z, self.space_x, self.space_z = self:Sense(self.senses, THINK_INTERVAL, true)
+	end
+
 	local previous_buttons = cmd.buttons
 	simulation_lod.Update(META.Instances)
 	local far = self.far
@@ -779,7 +808,34 @@ function META:NextCommand(dt)
 			self.alerted = nil
 		end
 
-		self:Think(dt, position)
+		local flee_x, flee_z = self.flee_x, self.flee_z
+
+		if
+			self.scared and
+			(
+				self.Reaction == "flee" or
+				not self:CanFight()
+			)
+			and
+			not self:GetProvoker()
+		then
+			local length = math.sqrt(flee_x * flee_x + flee_z * flee_z)
+			self.stuck_position = nil
+
+			if length > 1e-3 then
+				self.dir_x, self.dir_z = flee_x / length, flee_z / length
+				self.chasing = true
+			end
+		else
+			self:Think(dt, position)
+
+			if self.dir_x then
+				local dir_x, dir_z = self.dir_x + self.space_x, self.dir_z + self.space_z
+				local length = math.sqrt(dir_x * dir_x + dir_z * dir_z)
+
+				if length > 1e-3 then self.dir_x, self.dir_z = dir_x / length, dir_z / length end
+			end
+		end
 	end
 
 	if stunned then self.dir_x, self.dir_z = nil, nil end
@@ -875,6 +931,8 @@ local function get_faction(entity)
 end
 
 function META:IsThreat(entity)
+	if entity == self.leader then return false end
+
 	local other = entity.ai_controller
 
 	if other and other.Reaction ~= "fight" then return false end
