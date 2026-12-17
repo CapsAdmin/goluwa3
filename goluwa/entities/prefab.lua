@@ -150,7 +150,7 @@ function prefab.WithDefaults(definition, values)
 		if values[input.Name] ~= nil then input.Default = values[input.Name] end
 	end
 
-	return {inputs = inputs, entities = definition.entities}
+	return {inputs = inputs, entities = definition.entities, info = definition.info}
 end
 
 function prefab.Encode(definition)
@@ -158,6 +158,7 @@ function prefab.Encode(definition)
 		version = VERSION,
 		inputs = definition.inputs,
 		entities = definition.entities,
+		info = definition.info and next(definition.info) and definition.info or nil,
 	}
 end
 
@@ -180,6 +181,7 @@ function prefab.Register(name, data)
 	}
 	definition.inputs = inputs
 	definition.entities = data.entities
+	definition.info = data.info or {}
 	definition.revision = definition.revision + 1
 	prefab.definitions[name] = definition
 
@@ -207,6 +209,27 @@ function prefab.Register(name, data)
 	end
 
 	return definition
+end
+
+-- names of registered prefabs whose info has every key of filter at its value, sorted
+function prefab.Find(filter)
+	local names = {}
+
+	for name, definition in pairs(prefab.definitions) do
+		local info = definition.info
+		local match = info ~= nil
+
+		for key, value in pairs(filter) do
+			if not match then break end
+
+			match = info[key] == value
+		end
+
+		if match then names[#names + 1] = name end
+	end
+
+	table.sort(names)
+	return names
 end
 
 function prefab.Get(name)

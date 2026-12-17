@@ -45,3 +45,23 @@ T.Test("spawn requests only know how to spawn what the sandbox offers", function
 	T(spawn_requests.IsValid("prop", "models/../secret.mdl"))["=="](false)
 	T(spawn_requests.IsValid("nothing", "x"))["=="](false)
 end)
+
+T.Test("spawn requests spawn any prefab whose info says it is spawnable", function()
+	local prefab = import("goluwa/entities/prefab.lua")
+	local entities = {{guid = "root", components = {transform = {}}}}
+	prefab.Register("test_spawnable_thing", {info = {Spawnable = true, Category = "test"}, entities = entities})
+	prefab.Register("test_hidden_thing", {info = {Category = "test"}, entities = entities})
+	T(spawn_requests.IsValid("prefab", "test_spawnable_thing"))["=="](true)
+	T(spawn_requests.IsValid("prefab", "test_hidden_thing"))["=="](false)
+	T(spawn_requests.IsValid("prefab", "test_nonexistent"))["=="](false)
+	local player = Entity.New{ComponentSet = {"transform", "weapon_holder"}}
+	players.SetLocal(player)
+	spawn_requests.Spawn("prefab", "test_spawnable_thing", Vec3(1, 0, 3), 0)
+	local spawned = find("test_spawnable_thing")
+	T(spawned:IsValid())["=="](true)
+	T(spawned.prefab.Path)["=="]("test_spawnable_thing")
+	T(spawned.transform:GetPosition().x)["~"](1)
+	spawned:Remove()
+	player:Remove()
+	players.SetLocal(nil)
+end)

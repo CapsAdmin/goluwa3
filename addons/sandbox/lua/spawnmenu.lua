@@ -18,6 +18,7 @@ local objects = import("goluwa/objects/objects.lua")
 local system = import("goluwa/system.lua")
 local previews = import("goluwa/render3d/tools/asset_preview.lua")
 local assets = import("goluwa/assets.lua")
+local prefab = import("goluwa/entities/prefab.lua")
 local model_catalog = import("lua/model_catalog.lua")
 local model_families = import("lua/model_families.lua")
 local weapons = import("lua/weapons.lua")
@@ -41,7 +42,7 @@ local PAGE_LAYOUT = {
 local SPAWN_RANGE = 40
 local DEFAULT_DISTANCE = 3
 local TRACE_OPTIONS = {IgnoreRigidBodies = false, IgnoreKinematicBodies = false}
-local LEFT_TABS = {"Models", "Weapons", "Interactive", "Vehicles", "NPCs"}
+local LEFT_TABS = {"Models", "Weapons", "Interactive", "Vehicles", "NPCs", "Entities"}
 local root = NULL
 local colors = {}
 
@@ -162,6 +163,45 @@ local function make_npc_entries()
 			spawn_name = name,
 			kind = "npc",
 		}
+	end
+
+	return entries
+end
+
+-- spawnable prefabs from any addon, grouped by the Category of their info
+local function get_prefab_categories()
+	local result = {}
+	local seen = {}
+
+	for _, name in ipairs(prefab.Find{Spawnable = true}) do
+		local category = prefab.definitions[name].info.Category or "other"
+
+		if not seen[category] then
+			seen[category] = true
+			result[#result + 1] = category
+		end
+	end
+
+	table.sort(result)
+	return result
+end
+
+local function make_prefab_entries(category)
+	local entries = {}
+
+	for _, name in ipairs(prefab.Find{Spawnable = true}) do
+		local info = prefab.definitions[name].info
+
+		if (info.Category or "other") == category then
+			entries[#entries + 1] = {
+				category = "prefabs",
+				name = name,
+				path = name,
+				label = info.Label or name,
+				spawn_name = name,
+				kind = "prefab",
+			}
+		end
 	end
 
 	return entries
@@ -735,6 +775,26 @@ local WeaponsPage = react.Component(
 		}
 	end
 )
+local EntitiesPage = react.Component(
+	||-> do
+		local categories = react.UseMemo(get_prefab_categories, {})
+		return ui.ScrollablePanel{
+			Padding = "XS",
+			ScrollX = false,
+			ScrollY = true,
+			layout = {GrowWidth = 1, GrowHeight = 1},
+		}{
+			ui.Column{layout = {GrowWidth = 1, FitHeight = true, ChildGap = "XS", AlignmentX = "stretch"}}{
+				list.map(
+					categories,
+					|category|->ui.Collapsible{Key = category, Title = category, HeaderMode = "text"}{
+						EntryGrid{Group = "prefab_" .. category, Make = ||->make_prefab_entries(category)},
+					}
+				),
+			},
+		}
+	end
+)
 local ListPage = react.Component(
 	|props|-> do
 		local items = react.UseMemo(props.Make, {})
@@ -922,6 +982,7 @@ local LEFT_PAGES = {
 	Interactive = ||->ListPage{Make = make_interactive_entries},
 	Vehicles = ||->ListPage{Make = make_vehicle_entries},
 	NPCs = ||->NpcsPage{},
+	Entities = ||->EntitiesPage{},
 }
 local SpawnMenu = react.Component(
 	||-> do

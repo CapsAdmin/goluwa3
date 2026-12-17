@@ -9,6 +9,8 @@ local npcs = import("lua/npcs.lua")
 local interactives = import("lua/interactives.lua")
 local vehicles = import("lua/vehicles.lua")
 local props = import("lua/props.lua")
+local prefab = import("goluwa/entities/prefab.lua")
+local Entity = import("goluwa/entities/entity.lua")
 local game_history = import("lua/game_history.lua")
 local spawn_requests = {}
 spawn_requests.Range = 40
@@ -43,6 +45,12 @@ end
 
 function validators.npc(name)
 	return npcs.Definitions[name] ~= nil
+end
+
+-- any registered prefab whose info says it can be spawned
+function validators.prefab(name)
+	local definition = prefab.definitions[name]
+	return definition ~= nil and definition.info.Spawnable == true
 end
 
 function validators.prop(name)
@@ -112,6 +120,17 @@ function spawners.npc(player, name, position, yaw, done, options)
 	local npc = npcs.Spawn(name, position, yaw, options)
 	npc:SetTransient(false)
 	done(npc)
+end
+
+function spawners.prefab(player, name, position, yaw, done)
+	local entity = Entity.New{
+		Name = name,
+		transform = {Position = position:Copy(), Rotation = QuatFromAxis(yaw, Vec3(0, 1, 0))},
+		prefab = {Path = name},
+		network = SERVER and {} or nil,
+	}
+	entity:SetTransient(false)
+	done(entity)
 end
 
 function spawners.prop(player, name, position, yaw, done)
