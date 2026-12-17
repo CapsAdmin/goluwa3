@@ -59,3 +59,7 @@ Rules the latch relies on:
 ## Previewing a move
 
 `lua/jrpg/move_preview.lua`: `move_preview.Start(grabber, victim, move)`, `:SetPhase(f)`, `:Stop()` pose two real characters at phase `f` of a move without simulating it (the throw is not simulated). Call `SetPhase` every frame you want the pose held; a scrubbing harness then needs no waiting for clocks.
+
+## Weapon cameras
+
+A weapon in the right hand can take over the view through `lua/weapon_camera.lua`, a `camera_modes` mode below the seat camera (off with `cl_weapon_camera 0`). Its entity answers `HasWeaponCamera(holder)` with true, `OnWeaponCamera(view, holder, dt)` by editing the view in place (Position, Rotation, FOV, NearZ, FirstPerson false to draw the body) and `OnWeaponCameraDisabled` to drop its smoothing. The mouse keeps aiming as in first person (`AddMouse` returns false). The fishing rod's camera sits over the left shoulder; reeled in it leans towards the rod's screen, cast it turns a little towards the hook (a hint, the mouse still aims) and narrows with its distance, and whatever it looks at the holder's chest is kept inside the frame (`KeepHolderInView`) (tuning on `fishing_rod`: `CameraOffset`, `CameraFocus`, `CameraZoom`, ...).

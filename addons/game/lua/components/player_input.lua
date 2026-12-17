@@ -485,10 +485,10 @@ function META:OnCameraInputUpdate(dt)
 	local mode = camera_modes.GetActive()
 	local offset = self.aim_offset
 
-	if mode then
+	-- a mode that only moves the view (weapon_camera) returns false and the mouse aims as usual
+	if mode and mode.AddMouse(mouse_delta) ~= false then
 		offset:Set(0, 0)
 		self.aim_slack = false
-		mode.AddMouse(mouse_delta)
 		return
 	end
 

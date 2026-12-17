@@ -422,3 +422,66 @@ T.TestPhysics("the bite cheat brings what would bite next, or the named catch, r
 	T(spawning.IsApproaching(hook))["=="](true)
 	owner:Remove()
 end)
+
+T.TestPhysics("the rod's camera looks over the shoulder, towards the screen reeled in and the bait once cast", function()
+	local Quat = import("goluwa/structs/quat.lua")
+	use_memory_storage()
+	create_water()
+	local BUTTON = import("goluwa/network/usercmd.lua").BUTTON
+	local owner, rod, hold = create_angler(Vec3(0, 0.5, 0))
+
+	local function view()
+		local out = {
+			Position = Vec3(0, 2.1, 0),
+			Rotation = Quat(0, 0, 0, 1),
+			FOV = math.rad(90),
+			FirstPerson = true,
+		}
+		T(rod.Owner:CallLocalEvent("OnWeaponCamera", out, owner, 1))["=="](true)
+		return out
+	end
+
+	T(rod.Owner:CallLocalEvent("HasWeaponCamera", owner))["=="](true)
+	local held = view()
+	T(held.FirstPerson)["=="](false)
+	T(held.Position.x)["<"](-0.3)
+	T(held.Position.z)[">"](0.5)
+	T(held.FOV)["=="](math.rad(90))
+	-- looking straight up still keeps the holder's chest in the frame
+	local up = {
+		Position = Vec3(0, 2.1, 0),
+		Rotation = Quat():SetLookDirection(Vec3(0, 1, 0.01):GetNormalized(), Vec3(0, 0, -1)),
+		FOV = math.rad(90),
+		FirstPerson = true,
+	}
+	rod.Owner:CallLocalEvent("OnWeaponCamera", up, owner, 1)
+	local to_chest = (Vec3(0, 2.1 - rod.CameraChest, 0) - up.Position):GetNormalized()
+	T(math.acos(up.Rotation:GetForward():Dot(to_chest)))["<="](math.rad(45) * rod.CameraKeepInView + 0.01)
+	-- reeled in, it leans towards the rod's screen
+	local screen = Entity.New{transform = {Position = Vec3(0.5, 1.8, -0.6)}}
+	rod.screen = screen
+
+	for _ = 1, 10 do
+		view()
+	end
+
+	local menu = view()
+	local to_screen = (screen.transform:GetWorldPosition() - menu.Position):GetNormalized()
+	T(menu.FOV)["<"](math.rad(90))
+	T(menu.Rotation:GetForward():Dot(to_screen))[">"](Quat(0, 0, 0, 1):GetForward():Dot(to_screen))
+	rod.screen = nil
+	screen:Remove()
+	hold(BUTTON.ATTACK1, 90)
+	hold(0, 120)
+	rod.Owner:CallLocalEvent("OnWeaponCameraDisabled")
+
+	for _ = 1, 10 do
+		view()
+	end
+
+	local cast = view()
+	local to_hook = (rod:GetHook():GetPosition() - cast.Position):GetNormalized()
+	T(cast.FOV)["<"](math.rad(90))
+	T(cast.Rotation:GetForward():Dot(to_hook))[">"](Quat(0, 0, 0, 1):GetForward():Dot(to_hook))
+	owner:Remove()
+end)

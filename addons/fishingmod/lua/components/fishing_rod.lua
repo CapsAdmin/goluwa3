@@ -383,6 +383,129 @@ function META:OnUpdate(dt)
 	self:UpdateEffects(dt)
 end
 
+do -- the held rod's camera (weapon_camera): over the left shoulder, showing the upper body, the rod and the bait at
+	-- its tip. Reeled in, it leans towards the rod's screen to read the menu; cast, it turns towards the bait and closes
+	-- in on it the further out it is
+	local physics = import("goluwa/physics.lua")
+	local Quat = import("goluwa/structs/quat.lua")
+	local UP = Vec3(0, 1, 0)
+	local BLOCK_OPTIONS = {IgnoreRigidBodies = false, IgnoreKinematicBodies = true}
+	-- right, up and back of the eye, in meters for a player of scale 1
+	META.CameraOffset = Vec3(-0.75, 0.05, 1.1)
+	-- how much of the turn towards the bait the camera makes (a hint: the mouse still aims), and how much narrower the
+	-- view gets at FocusDistance
+	META.CameraFocus = 0.25
+	META.CameraZoom = 0.4
+	META.CameraFocusDistance = 25
+	-- the same towards the screen while the hook is reeled in
+	META.CameraScreenFocus = 0.6
+	META.CameraScreenZoom = 0.4
+	-- the holder's chest stays inside this share of the view's half angle, whatever is looked at
+	META.CameraKeepInView = 0.7
+	META.CameraChest = 0.35
+	META.CameraFocusSpeed = 2.5
+	META.CameraTurnSpeed = 8
+
+	local function is_static_geometry(entity)
+		return entity.rigid_body ~= nil and entity.rigid_body:IsStatic()
+	end
+
+	function META:HasWeaponCamera()
+		return self.Owner.weapon:IsEquipped()
+	end
+
+	function META:OnWeaponCameraDisabled()
+		self.camera_turn = nil
+		self.camera_zoom = nil
+		self.camera_look = nil
+	end
+
+	-- what the camera leans towards, how far it turns there and how much it zooms
+	function META:GetCameraFocus(from)
+		local hook = self:GetHook()
+
+		if not hook or self.Snapped then return end
+
+		if self:IsReeledIn() then
+			if not (self.screen and self.screen:IsValid()) then return end
+
+			return self.screen.transform:GetWorldPosition(),
+			self.CameraScreenFocus,
+			self.CameraScreenZoom
+		end
+
+		local point = hook:GetPosition()
+		local distance = (point - from):GetLength()
+		return point,
+		self.CameraFocus,
+		self.CameraZoom * math.min(distance / self.CameraFocusDistance, 1)
+	end
+
+	-- turns the view back towards the chest when looking away would leave the holder out of the frame
+	function META:KeepHolderInView(rotation, position, chest, fov)
+		local to_chest = chest - position
+		local distance = to_chest:GetLength()
+
+		if distance < 0.01 then return rotation end
+
+		to_chest = to_chest / distance
+		local angle = math.acos(math.clamp(rotation:GetForward():Dot(to_chest), -1, 1))
+		local limit = fov / 2 * self.CameraKeepInView
+
+		if angle <= limit then return rotation end
+
+		local forward = rotation:GetForward()
+		local side = (to_chest - forward * math.cos(angle)):GetNormalized()
+		local turn = angle - limit
+		return Quat():SetLookDirection(forward * math.cos(turn) + side * math.sin(turn), UP)
+	end
+
+	function META:OnWeaponCamera(view, holder, dt)
+		local aim = view.Rotation
+		local eye = view.Position
+		local scale = holder.character_movement and holder.character_movement.Scale or 1
+		local offset = aim:GetRight() * self.CameraOffset.x + aim:GetUp() * self.CameraOffset.y + aim:GetBackward() * self.CameraOffset.z
+		local hit = physics.Sweep(eye, offset * scale, 0.15, holder, is_static_geometry, BLOCK_OPTIONS)
+		local position = hit and
+			eye + offset:GetNormalized() * math.max(hit.distance - 0.1, 0.2)
+			or
+			eye + offset * scale
+		local point, turn, zoom = self:GetCameraFocus(position)
+		local to_point = point and point - position
+		local distance = to_point and to_point:GetLength() or 0
+
+		if distance < 0.3 then turn, zoom = 0, 0 end
+
+		local ease = math.min(dt * self.CameraFocusSpeed, 1)
+		self.camera_turn = (self.camera_turn or 0) + ((turn or 0) - (self.camera_turn or 0)) * ease
+		self.camera_zoom = (self.camera_zoom or 0) + ((zoom or 0) - (self.camera_zoom or 0)) * ease
+
+		if distance >= 0.3 then
+			local look = Quat():SetLookDirection(to_point / distance, UP)
+			-- the bait bobs on the waves, so the camera follows it a little behind
+			self.camera_look = self.camera_look and
+				self.camera_look:Interpolate(look, math.min(dt * self.CameraTurnSpeed, 1)) or
+				look
+		end
+
+		local rotation = aim
+
+		if self.camera_look and self.camera_turn > 0.001 then
+			rotation = aim:Interpolate(self.camera_look, self.camera_turn)
+		elseif self.camera_turn <= 0.001 then
+			self.camera_look = nil
+		end
+
+		local fov = view.FOV * (1 - self.camera_zoom)
+		rotation = self:KeepHolderInView(rotation, position, eye - UP * (self.CameraChest * scale), fov)
+		view.Position = position
+		view.Rotation = rotation:Copy()
+		view.FOV = fov
+		view.FirstPerson = false
+		return true
+	end
+end
+
 do -- drawn on clients: the line, the glow of a reeled in hook, the reel sounds and the rod's screen
 	local Beam = RENDER_3D and import("goluwa/render3d/vfx/beam.lua")
 	local sprites = RENDER_3D and import("goluwa/render3d/vfx/sprites.lua")

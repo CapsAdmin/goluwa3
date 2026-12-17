@@ -77,7 +77,11 @@ local records = {
 		components = {
 			transform = {Scale = Vec3(2.7036, 2.253, 2.253)},
 			visual = {
-				ClipPlanes = {{0, -1.5989, -1.5873, 0.0191}, {0, 0, 2.253, -0.5631}, {0, 2.2007, -0.4824, 0.0529}},
+				ClipPlanes = {
+					{0, -1.5989, -1.5873, 0.0191},
+					{0, 0, 2.253, -0.5631},
+					{0, 2.2007, -0.4824, 0.0529},
+				},
 				ModelPath = "models/weapons/w_toolgun.mdl",
 			},
 		},
@@ -174,7 +178,6 @@ local records = {
 		},
 	},
 }
-
 return {
 	Values = {
 		DisplayName = "Fishing Rod",
@@ -184,6 +187,9 @@ return {
 		WorldCenter = Vec3(0, 0.5, -1.1),
 		WorldMass = 2,
 		ScrollInput = true,
+		TwoHanded = true,
+		AlwaysPose = true,
+		SupportGrip = Vec3(0, 0.17, -0.25),
 	},
 	Nodes = records,
 	Components = {fishing_rod = {}},
