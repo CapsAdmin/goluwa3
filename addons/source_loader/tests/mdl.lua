@@ -127,6 +127,28 @@ T.Test("mdl ragdoll models report a solid per physics bone placed at its bone", 
 	T(#ragdoll.solids[2].children)["=="](1)
 end)
 
+T.Test("mdl ragdoll solids no bone names go with the bone of their own name", function()
+	if not T.HasGmod() then return T.Unavailable("gmod content not mounted") end
+
+	local model_loader = import("goluwa/render3d/model/loader.lua")
+	local loaded
+
+	model_loader.LoadModel("models/shield_scanner.mdl", function(data)
+		loaded = data
+	end)
+
+	T.WaitUntil(function()
+		return loaded ~= nil
+	end)
+
+	local solids = loaded.physics.ragdoll.solids
+	T(#solids)["=="](7)
+
+	for _, solid in ipairs(solids) do
+		T(solid.bone:lower())["=="](solid.name:lower())
+	end
+end)
+
 T.Test("mdl models without ragdoll constraints have no ragdoll data", function()
 	if not T.HasGmod() then return T.Unavailable("gmod content not mounted") end
 

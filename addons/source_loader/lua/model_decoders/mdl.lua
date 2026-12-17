@@ -942,7 +942,8 @@ do
 		add_animations(skeleton, main)
 		return skeleton
 	end
-	get_solid_frames = function(path, skeleton)
+	-- a bone names the solid it moves; a solid no bone names goes with the bone of its own name, as Source pairs them
+	get_solid_frames = function(path, skeleton, solids)
 		local main = open_source(path)
 		local hdr = main.header
 		local bind = skeleton.BindLocal
@@ -962,6 +963,14 @@ do
 			local solid_index = ffi.cast(I32, main.data + hdr.bone_offset + i * BONE_SIZE + 172)[0] + 1
 
 			if not bone_of_solid[solid_index] then bone_of_solid[solid_index] = i end
+		end
+
+		for solid_index, solid in ipairs(solids) do
+			if not bone_of_solid[solid_index] then
+				for i, name in ipairs(skeleton.BoneNames) do
+					if name:lower() == solid.name:lower() then bone_of_solid[solid_index] = i - 1 end
+				end
+			end
 		end
 
 		local root = bone_of_solid[1]
@@ -1634,7 +1643,7 @@ function mdl_decoder.Finish(
 
 	if meta.physics then
 		local physics = meta.physics
-		local solid_frames = skeleton and get_solid_frames(full_path, skeleton)
+		local solid_frames = skeleton and get_solid_frames(full_path, skeleton, physics.solids)
 		local center_of_mass = Vec3(0, 0, 0)
 		local total_weight = 0
 
