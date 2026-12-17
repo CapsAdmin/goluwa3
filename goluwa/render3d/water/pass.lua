@@ -28,6 +28,7 @@ local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
 local surf_mist = import("goluwa/render3d/water/surf_mist.lua")
 local surf_foam = import("goluwa/render3d/water/surf_foam.lua")
 local water_mesh = import("goluwa/render3d/water/mesh.lua")
+local water_impacts = import("goluwa/render3d/water/impacts.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
 -- what the pass lights and shades with looks at surfaces, which leaves out the sea drawn as a mesh
 local SURFACES_ONLY_GLSL = -- ray queries call the clockwise triangles front facing, and the sea mesh is wound so that its top is the back
@@ -429,6 +430,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 		block.foam_amount = water.GetWhitecapFactor(params.WindSpeed, params.SwellHeight, params.SwellWavelength) * params.Foam
 		water_field.WriteBlock(self, block, params.ShoalDepth)
 		surf.WriteBlock(self, block)
+		water_impacts.WriteBlock(self, block)
 		local fft_textures = ocean_fft.Update()
 
 		for i = 1, #water.FFT_CASCADES do
@@ -485,7 +487,14 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 		{"foam_amount", "float"},
 		water_field.GetFields(),
 		surf.GetFields(),
+		water_impacts.GetFields(),
 	}
+	-- rings from bodies in the water: only in the cascades fine enough to hold them
+	local impact_texel = get_cascade_texel_size(cascade)
+	local impact_glsl = water_impacts.GetGLSL("wave_block") .. [[
+		static const bool IMPACTS = ]] .. tostring(impact_texel <= 1) .. [[;
+		static const float IMPACT_TEXEL = ]] .. impact_texel .. [[;
+	]]
 	list.insert(
 		passes,
 		{
@@ -535,7 +544,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 				static const float FOAM_DECAY = ]] .. FOAM_DECAY .. [[;
 				static const float FOAM_ADD = ]] .. FOAM_ADD .. [[;
 				static const float FOAM_SPREAD = ]] .. FOAM_SPREAD .. [[;
-				]] .. glsl_common.GetNoiseGLSL() .. water_field.GetGLSL("wave_block") .. surf.GetGLSL("wave_block") .. field_surface_glsl .. [[
+				]] .. glsl_common.GetNoiseGLSL() .. water_field.GetGLSL("wave_block") .. surf.GetGLSL("wave_block") .. field_surface_glsl .. impact_glsl .. [[
 
 				void main() {
 					if (!pass_init()) return;
@@ -570,6 +579,15 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 					}
 
 					float made = clamp((lerp(FOAM_BIAS - 0.15, FOAM_BIAS, wave_block.foam_amount) - jacobian) * FOAM_GAIN, 0.0, 1.0) * wave_block.foam_amount * FOAM_WEIGHT * water_field_damping(depth);
+
+					if (IMPACTS && wave_block.impacts != 0) {
+						float2 ring_slope;
+						float crest;
+						water_impacts(world_xz, true, 0.0, float2(IMPACT_TEXEL, 0.0), ring_slope, crest);
+						// a ring too steep to stand breaks at its crest, and the water a body broke into is white
+						made += (smoothstep(0.3, 0.7, crest) * 0.6 + water_impact_foam(world_xz, 0.35, 1.5)) * smoothstep(0.0, 0.3, depth);
+					}
+
 					float wet = max(previous_wet - wave_block.dt * SWASH_DRY_RATE, swash_level > 0.0 ? swash_level + SWASH_LEVEL_BIAS : 0.0);
 					float foam = previous * exp(-FOAM_DECAY * (1.0 + previous) * wave_block.dt) + (made + breaking) * FOAM_ADD * wave_block.dt;
 					set_foam(float4(foam, wet, 0.0, 1.0));
@@ -611,7 +629,7 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 				static const float FOAM_BIAS = ]] .. FOAM_BIAS .. [[;
 				static const float FOAM_WEIGHT = ]] .. cascade.foam_weight .. [[;
 				static const float FOAM_GAIN = ]] .. FOAM_GAIN .. [[;
-				]] .. glsl_common.GetNoiseGLSL() .. water_field.GetGLSL("wave_block") .. surf.GetGLSL("wave_block") .. field_surface_glsl .. [[
+				]] .. glsl_common.GetNoiseGLSL() .. water_field.GetGLSL("wave_block") .. surf.GetGLSL("wave_block") .. field_surface_glsl .. impact_glsl .. [[
 
 				void main() {
 					if (!pass_init()) return;
@@ -632,7 +650,18 @@ for _, cascade in ipairs(WAVE_CASCADES) do
 					surf_wave(world_xz, depth, wave_block.time, shelter, surf_height, surf_slope, whitewater, surf_presence, swash_level);
 					float damping = water_field_damping(depth) * water_field_height_scale(height, depth) * (1.0 - SURF_TAKEOVER * surf_presence);
 					fresh += water_field_breaking(height, depth) * FOAM_WEIGHT + whitewater * SURF_FOAM * 0.25;
-					set_wave_data(float4(height * damping + surf_height, slope * damping + surf_slope, left_behind + fresh));
+					float ring_height = 0.0;
+					float2 ring_slope = float2(0.0);
+
+					if (IMPACTS && wave_block.impacts != 0) {
+						float crest;
+						// shallow water has no room for them, and none are drawn on land
+						float shallow = smoothstep(0.0, 0.3, depth);
+						ring_height = water_impacts(world_xz, true, 0.0, float2(IMPACT_TEXEL, 0.0), ring_slope, crest) * shallow;
+						ring_slope *= shallow;
+					}
+
+					set_wave_data(float4(height * damping + surf_height + ring_height, slope * damping + surf_slope + ring_slope, left_behind + fresh));
 				}
 				]],
 		}
@@ -828,6 +857,7 @@ list.insert(
 					nearshore_world.GetFields(),
 					breaker_lip.GetFields(),
 					surf_mist.GetFields(),
+					water_impacts.GetFields(),
 					medium_surface.block,
 					{"shadows", scene_lights.BuildShadowsBlockLayout()},
 					medium_lighting.GetFroxelLightBlockField(),
@@ -888,6 +918,7 @@ list.insert(
 					nearshore_world.WriteBlock(self, block)
 					breaker_lip.WriteBlock(self, block)
 					surf_mist.WriteBlock(self, block)
+					water_impacts.WriteBlock(self, block)
 					block.field_debug = field_debug_pvar:Get() and 1 or 0
 					caustics.WriteCoverageBlock(block)
 					block.photon_caustics = (
@@ -1038,7 +1069,7 @@ list.insert(
 
 			]] .. medium_surface.GetGLSL("water_data") .. water_field.GetGLSL("water_data") .. surf.GetGLSL("water_data") .. [[
 
-			]] .. surf_foam.GetGLSL("water_data") .. [[
+			]] .. surf_foam.GetGLSL("water_data") .. water_impacts.GetGLSL("water_data") .. [[
 
 			float get_pixel_footprint(float t, float cos_incidence) {
 				float pixel_angle = 2.0 / (abs(water_data.projection[1][1]) * water_data.render_size.y);
@@ -1093,6 +1124,14 @@ list.insert(
 					float4 surface = nearshore_surface(world_xz);
 					data = lerp(data, float4(surface.x, surface.y, surface.z, 0.0), near);
 					resolved_variance *= 1.0 - near;
+
+					// the rings of bodies in the water, which the wave textures carry and the simulation does not
+					if (water_data.impacts != 0) {
+						float2 ring_slope;
+						float crest;
+						float ring = water_impacts(world_xz, true, 0.0, float2(]] .. NEAR_TEXEL_SIZE .. [[, 0.0), ring_slope, crest);
+						data.rgb += near * float3(ring, ring_slope);
+					}
 				}
 
 				return data;
@@ -1494,7 +1533,12 @@ list.insert(
 			}
 
 			float get_volume_ripples(int i, float2 world_xz, float footprint, out float2 grad, inout float3 hess) {
-				return medium_surface_gradient(water_volume_waves(i), water_volume_flow(i).xy, world_xz, footprint, grad, hess);
+				float lost = medium_surface_gradient(water_volume_waves(i), water_volume_flow(i).xy, world_xz, footprint, grad, hess);
+				float2 ring_slope;
+				float crest;
+				water_impacts(world_xz, false, water_volume_shape(i).w, float2(footprint, 0.0), ring_slope, crest);
+				grad += ring_slope;
+				return lost;
 			}
 
 
@@ -2293,6 +2337,14 @@ if (w.volume >= 0) {
 				float near = w.volume < 0 ? nearshore_weight(surface_pos.xz) : 0.0;
 				density *= 1.0 - near;
 
+				// where the simulation stands for the sea it has no foam history for what bodies broke up: it is drawn as it settles
+				if (near > 0.0 && water_data.impacts != 0) {
+					float churn = clamp(water_impact_foam(surface_pos.xz, 2.0, 8.0) * 0.4, 0.0, 1.0) * near;
+					float churn_threshold = 1.05 - churn * 1.1;
+					cap_density = max(cap_density, smoothstep(churn_threshold - 0.25, churn_threshold + 0.35, pattern.x) * smoothstep(0.0, 0.08, churn));
+					density = max(density, cap_density);
+				}
+
 				if (shore_blend < 1.0) color = lerp(apply_wetness(in_uv, get_scene_color(in_uv), shore_floor, above_view_dir, 1.0 - near, smoothstep(0.05, 0.4, shore_depth) * 0.6), color, shore_blend);
 
 				above_unfiltered = 1.0 - shore_blend;
@@ -2461,6 +2513,13 @@ if (w.volume >= 0) {
 				float2 grad = wd.gb;
 				sea_state = get_sea_detail(xz);
 				float detail_lost = add_detail_ripples(xz, footprint, sea_state.x, grad, unused_hess);
+				{
+					// the rings of bodies in the water finer than the near wave texture holds
+					float2 ring_slope;
+					float crest;
+					water_impacts(xz, true, 0.0, float2(footprint, ]] .. NEAR_TEXEL_SIZE .. [[), ring_slope, crest);
+					grad += ring_slope;
+				}
 				float detail_total = water_data.detail_info.w * float(MEDIUM_SURFACE_OCTAVES);
 
 				float unresolved = max(water_data.ocean_wave_info.z - (water_feature(WATER_UNIFORM_ROUGHNESS) ? water_data.wave_origin[0].w : resolved_variance) - (detail_total - detail_lost), 0.0) * sea_state.x * sea_state.x;

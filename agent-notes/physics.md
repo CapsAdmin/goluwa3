@@ -105,6 +105,8 @@ The simulation runs in its own LuaJIT `lua_State` (`goluwa/physics/worker.lua`) 
 
 `goluwa/physics/buoyancy.lua` applies a per-body grid of cells each substep. Fluid regions come from `goluwa/physics/fluid.lua`: every `water_volume` and the ocean (`fluid.GetOceanLevel`, which render3d overrides; a headless server needs `fluid.SetOceanLevel`). `water.SampleOcean` evaluates the same waves as the shader; feed it `water.GetWaveTime()`, never raw elapsed time. Test: `physics/buoyancy.lua`.
 
+Bodies disturbing the water: `goluwa/render3d/water/impacts.lua` watches `SubmergedFraction` and velocity of the main state's bodies and puts sources on the water where one enters, leaves, bobs against it or moves along it (volume pushed aside, plus a few percent of a slam's kinetic energy). The water pass draws each source as a deep water ring (Cauchy-Poisson: dispersive, filtered by the source's size): the near and mid wave cascades carry what their texels hold, `get_ocean_surface` adds the finer ripples per pixel, the nearshore patch adds them on top of its own surface, and water volumes get them per pixel. Fresh white water goes into the cascades' foam history (drawn as it settles under the nearshore patch). Sources live in a ring buffer of 128 for 14 s. Test: `physics/water_impacts.lua`.
+
 ## Physgun
 
 `addons/game/lua/weapons/physgun.lua`: right click freezes the held body (a ragdoll part freezes only that limb), reload thaws what this physgun froze. World geometry is never grabbed. On a character with a `BoxRagdoll` it carries the box instead of a limb. Ownership is not checked.
