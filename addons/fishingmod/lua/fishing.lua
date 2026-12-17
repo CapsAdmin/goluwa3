@@ -47,15 +47,22 @@ end
 
 -- the prefab of a bait or fish: a root with the item's model, body, health, the fishing_fish or fishing_bait component
 -- and any components of its own, and the nodes below it. options:
--- Name, Kind ("fish" or "bait"), Model, HideModel, Mass, BuoyancyDensity, AttachOffset, Nodes (child records),
--- Components (more root components, the fish or bait one included), and the info fields Description, Rareness
--- (the chance a spawn of it is skipped) and MaxSpawned
+-- Name, Kind ("fish" or "bait"), Model, Models (one of them at random per item, in place of Model), HideModel, Mass,
+-- BuoyancyDensity, AttachOffset, Nodes (child records), Components (more root components, the fish or bait one
+-- included), and the info fields Description, Rareness (the chance a spawn of it is skipped), MaxSpawned, Scalable
+-- (false for things that always spawn at size 1) and Catch.
+-- Catch is how the first fishing mod caught it, for its gameplay: Bait (the bait models that catch it, nil for any or
+-- none), MinDepth and MaxDepth (meters of line out), Level, Experience, Value, Yank (how hard the bobber dips),
+-- Rareness (its weight in the catch roll, 1000 and up, rarer when higher), Sellable (false for catches that are cashed
+-- in by using them) and CashIn ({min, max} money for using it)
 function fishing.ItemPrefab(options)
 	local kind = options.Kind
+	local model = options.Model or options.Models[1]
 	local components = {
-		model = not options.HideModel and {ModelPath = options.Model} or nil,
+		model = not options.HideModel and {ModelPath = model} or nil,
 		fishing_item = {
-			ShapeModel = options.Model,
+			Models = options.Models,
+			ShapeModel = model,
 			Mass = options.Mass or (kind == "fish" and 5 or 1),
 			BuoyancyDensity = options.BuoyancyDensity or fishing.WaterDensity,
 			AttachOffset = options.AttachOffset,
@@ -82,8 +89,10 @@ function fishing.ItemPrefab(options)
 			Kind = kind,
 			Label = options.Name:gsub("_", " "),
 			Description = options.Description or "no description ...",
-			Rareness = options.Rareness or 0,
+			Rareness = options.Rareness or fishing.CatchRareness(options.Catch) or 0,
 			MaxSpawned = options.MaxSpawned or 30,
+			Scalable = options.Scalable ~= false,
+			Catch = options.Catch,
 			Category = "fishing",
 			Spawnable = true,
 		},
@@ -98,6 +107,11 @@ function fishing.ItemPrefab(options)
 		},
 		entities = entities,
 	}
+end
+
+-- a catch roll weight of the first fishing mod as the chance a spawn is skipped: 1000, the commonest, is never skipped
+function fishing.CatchRareness(catch)
+	return catch and 1 - 1000 / catch.Rareness
 end
 
 function fishing.RegisterItem(options)
@@ -116,14 +130,20 @@ function fishing.GetInfo(class)
 	return definition and definition.info.Kind and definition.info or nil
 end
 
--- a bait or fish of the prefab class, sized options.Size or at random by options.Rareness
+-- a bait or fish of the prefab class, sized options.Size, else at random by options.Rareness when it is scalable
 function fishing.Create(class, position, options)
 	assert(network.HasAuthority(), "fishing entities are created by the authority")
 	options = options or {}
+	local size = options.Size or
+		(
+			fishing.GetInfo(class).Scalable and
+			fishing.GetRandomSize(options.Rareness) or
+			1
+		)
 	local entity = Entity.New{
 		Name = class,
 		transform = {Position = position, Rotation = options.Rotation or Quat(0, 0, 0, 1)},
-		prefab = {Inputs = {Size = options.Size or fishing.GetRandomSize(options.Rareness)}, Path = class},
+		prefab = {Inputs = {Size = size}, Path = class},
 		network = SERVER and {} or nil,
 	}
 

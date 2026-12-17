@@ -10,4 +10,14 @@ return fishing.RegisterItem{
 	MaxSpawned = 2,
 	Description = "Comes with a sandwich.",
 	Components = {fishing_fish = {Forward = Vec3()}, fishing_heavy = {}},
+	Catch = {
+		Bait = {"models/weapons/c_models/c_sandwich/c_sandwich.mdl"},
+		MinDepth = fishing.Units(100),
+		MaxDepth = fishing.Units(20000),
+		Level = 8,
+		Experience = 70,
+		Value = 300,
+		Yank = 100000,
+		Rareness = 3500,
+	},
 }

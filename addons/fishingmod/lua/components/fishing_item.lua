@@ -19,6 +19,8 @@ META:GetSet("Size", 1, {callback = "OnSizeChanged"})
 META:GetSet("Material", "", {callback = "OnMaterialChanged"})
 -- the collision model, also when the root has no model to draw
 META:GetSet("ShapeModel", "models/props/de_inferno/goldfish.mdl")
+-- models to pick one of when it is made, for both its shape and its root model
+META:GetSet("Models", nil, {type = "table"})
 -- kg at size 1
 META:GetSet("Mass", 5)
 META:GetSet("BuoyancyDensity", fishing.WaterDensity)
@@ -42,6 +44,12 @@ function META:OnEntityConstructed()
 	self:OnSizeChanged()
 
 	if network.HasAuthority() then
+		if self.Models then
+			self.ShapeModel = self.Models[math.random(#self.Models)]
+
+			if self.Owner.model then self.Owner.model:SetModelPath(self.ShapeModel) end
+		end
+
 		self.Owner:AddComponent(
 			"rigid_body",
 			{

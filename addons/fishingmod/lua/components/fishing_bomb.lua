@@ -12,6 +12,7 @@ local SPIN_AXIS = Vec3(0, 0, 1)
 local META = objects.CreateTemplate("fishing_bomb")
 META:StartStorable()
 META:GetSet("Fuse", 2)
+META:GetSet("FuseSound", "weapons/slam/mine_mode.wav")
 META:GetSet("ChainRadius", fishing.Units(128))
 META:GetSet("BlastRadius", fishing.Units(128))
 META:GetSet("BlastDamage", 250)
@@ -36,7 +37,8 @@ function META:OnDeath()
 
 	local item = self:GetItem()
 	self.explode_at = system.GetElapsedTime() + self.Fuse
-	sounds.Emit(self.Owner, "weapons/slam/mine_mode.wav", 80, 0.6)
+
+	if self.FuseSound ~= "" then sounds.Emit(self.Owner, self.FuseSound, 80, 0.6) end
 
 	for _, other in ipairs(FishingItem.FindInRadius(item:GetPosition(), self.ChainRadius, "fish")) do
 		local bomb = other.Owner.fishing_bomb

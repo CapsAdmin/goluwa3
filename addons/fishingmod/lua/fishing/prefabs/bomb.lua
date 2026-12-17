@@ -24,7 +24,10 @@ return fishing.RegisterItem{
 			properties = {Name = "big_jaw_model"},
 			components = {
 				transform = {},
-				visual = {ClipPlanes = {{0, -1, 0, -0.0324}}, ModelPath = "models/player/items/heavy/big_jaw.mdl"},
+				visual = {
+					ClipPlanes = {{0, -1, 0, -0.0324}},
+					ModelPath = "models/player/items/heavy/big_jaw.mdl",
+				},
 			},
 		},
 		{
@@ -168,5 +171,19 @@ return fishing.RegisterItem{
 				visual = {ModelPath = "models/xqm/propeller1.mdl"},
 			},
 		},
+	},
+	Catch = {
+		Bait = {
+			"models/combine_helicopter/bomb_debris_1.mdl",
+			"models/combine_helicopter/bomb_debris_2.mdl",
+			"models/combine_helicopter/bomb_debris_3.mdl",
+		},
+		MinDepth = fishing.Units(50),
+		MaxDepth = fishing.Units(1250),
+		Level = 9,
+		Experience = 125,
+		Value = 100,
+		Yank = 0,
+		Rareness = 2000,
 	},
 }
