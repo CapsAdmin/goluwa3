@@ -44,7 +44,7 @@ function validators.vehicle(name)
 end
 
 function validators.npc(name)
-	return npcs.Definitions[name] ~= nil
+	return npcs.IsSpawnable(name)
 end
 
 -- any registered prefab whose info says it can be spawned

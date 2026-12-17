@@ -570,12 +570,23 @@ function npcs.SpawnKinematic(name, position, yaw, options)
 	local path = npcs.Definitions[name].Prefab
 
 	if path then
-		return Entity.New{
+		local entity = Entity.New{
 			Name = name,
 			transform = {Position = position:Copy()},
 			prefab = {Path = path},
 			network = SERVER and {} or nil,
 		}
+		local ai = entity.ai_controller
+
+		if ai and options then
+			if options.FearCap then ai:SetFearCap(options.FearCap) end
+
+			if options.AngerCap then ai:SetAngerCap(options.AngerCap) end
+
+			if options.LoyaltyCap then ai:SetLoyaltyCap(options.LoyaltyCap) end
+		end
+
+		return entity
 	end
 
 	local settings = options and options.Settings or {}
@@ -703,11 +714,17 @@ function npcs.GetByModel(model_path)
 	end
 end
 
+-- a kind is spawnable on its own unless it is Hidden: something else (an item, a prefab) makes npcs of it
+function npcs.IsSpawnable(name)
+	local definition = npcs.Definitions[name]
+	return definition ~= nil and not definition.Hidden
+end
+
 function npcs.GetNames()
 	local names = {}
 
 	for name in pairs(npcs.Definitions) do
-		names[#names + 1] = name
+		if npcs.IsSpawnable(name) then names[#names + 1] = name end
 	end
 
 	table.sort(names)
@@ -716,7 +733,7 @@ end
 
 commands.Add("npc_spawn=string,number|nil", function(name, count)
 	assert(
-		npcs.Definitions[name],
+		npcs.IsSpawnable(name),
 		"unknown npc " .. name .. ", they are " .. table.concat(npcs.GetNames(), ", ")
 	)
 
