@@ -329,9 +329,13 @@ local function try_cached(state, now, budget)
 	end
 
 	budget.cached_starts = budget.cached_starts - 1
-	state.save_path = previews.GetCachePath(entry)
+	local ok, path = pcall(previews.GetCachePath, entry)
 
-	if not fs.exists(state.save_path) then return false end
+	if not ok then return false end
+
+	state.save_path = path
+
+	if not fs.exists(path) then return false end
 
 	budget.starts = budget.starts + 1
 	state.cache_path = state.save_path
