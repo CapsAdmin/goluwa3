@@ -17,6 +17,7 @@ function Skeleton.New(config)
 	self.PoseParameterRanges = {}
 	self.Clips = {}
 	self.ClipsByName = {}
+	self.ClipsByLowerName = {}
 	self.parents = ffi.new("int32_t[?]", self.BoneCount)
 
 	for i = 1, self.BoneCount do
@@ -58,6 +59,12 @@ function Skeleton:AddClip(clip)
 	clip.GetGroundSpeed = clip.GetGroundSpeed or get_no_ground_speed
 	self.Clips[#self.Clips + 1] = clip
 	self.ClipsByName[clip.Name] = clip
+	self.ClipsByLowerName[clip.Name:lower()] = self.ClipsByLowerName[clip.Name:lower()] or clip
+end
+
+-- the clip of that name; another case of it finds it too, as Source looks sequences up
+function Skeleton:GetClip(name)
+	return self.ClipsByName[name] or self.ClipsByLowerName[name:lower()]
 end
 
 function Skeleton:CreatePose()

@@ -421,7 +421,7 @@ function Animator:ResolveClip()
 	local seek_time = self.seek_time
 	self.seek_time = nil
 	local skeleton = self.skeleton
-	local clip = skeleton.ClipsByName[self.Sequence]
+	local clip = skeleton:GetClip(self.Sequence)
 
 	if self.Sequence == "" and not clip then
 		for _, candidate in ipairs(skeleton.Clips) do
@@ -509,7 +509,7 @@ function Animator:Animate(dt)
 			end
 
 			self.clip_pose:Sample(clip, cycle, self.pose_parameters)
-			local blend_clip = self.blend_sequence and self.skeleton.ClipsByName[self.blend_sequence]
+			local blend_clip = self.blend_sequence and self.skeleton:GetClip(self.blend_sequence)
 
 			if blend_clip then
 				local blend_cycle = blend_clip.Duration > 0 and

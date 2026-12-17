@@ -115,7 +115,8 @@ T.Test3D("skinning keeps the positions of the skin before beside the skinned cop
 		local vertex_buffer = primitive:GetPolygon3D().mesh.vertex_buffer
 		local current = ffi.cast("float*", vertex_buffer:GetBuffer():Map())
 		local previous = ffi.cast("float*", vertex_buffer.previous_positions:Map())
-		return {current[X], current[Y], current[Y + 1]}, {previous[0], previous[1], previous[2]}
+		return {current[X], current[Y], current[Y + 1]},
+		{previous[0], previous[1], previous[2]}
 	end
 
 	local first, first_previous = skin(0.25)
@@ -237,6 +238,19 @@ T.Test3D("animator crossfades when the sequence changes", function()
 	T(animator.fade ~= nil)["=="](true)
 	animator:Animate(0.6)
 	T(animator.fade)["=="](nil)
+	entity:Remove()
+end)
+
+T.Test3D("a sequence is found in another case, as Source looks them up", function()
+	local skeleton = create_skeleton()
+	T(skeleton:GetClip("SWING").Name)["=="]("swing")
+	T(skeleton:GetClip("nope"))["=="](nil)
+	local entity = create_animated_entity(skeleton)
+	local animator = entity:AddComponent("animator")
+	animator:Bind(skeleton)
+	animator:SetSequence("Swing")
+	animator:Animate(0.1)
+	T(animator:GetClip().Name)["=="]("swing")
 	entity:Remove()
 end)
 
