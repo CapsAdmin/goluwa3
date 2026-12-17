@@ -241,7 +241,10 @@ end)
 T.TestPhysics("a seagull grabs bait it is close to, and a rowing zombie shoots at it", function()
 	local ground = Entity.New{
 		transform = {Position = Vec3(0, -0.5, 0)},
-		rigid_body = {Shape = import("goluwa/physics/shapes/box.lua").New(Vec3(40, 1, 40)), MotionType = "static"},
+		rigid_body = {
+			Shape = import("goluwa/physics/shapes/box.lua").New(Vec3(40, 1, 40)),
+			MotionType = "static",
+		},
 	}
 	local bait = fishing.Create("fishing_chinese", Vec3(3, 0.3, 0), {Size = 1})
 	local seagull = Entity.New{
@@ -254,9 +257,12 @@ T.TestPhysics("a seagull grabs bait it is close to, and a rowing zombie shoots a
 	tick(30)
 	T(seagull.fishing_seagull.holding)["=="](bait.fishing_item)
 	T(zombie.fishing_rowing_zombie.Aiming)["=="](true)
-	seagull:Remove()
-	zombie:Remove()
+	-- the bait is gone first (eaten, undone), then the seagull that held it
 	bait:Remove()
+	tick(5)
+	seagull:Remove()
+	tick(5)
+	zombie:Remove()
 	ground:Remove()
 end)
 

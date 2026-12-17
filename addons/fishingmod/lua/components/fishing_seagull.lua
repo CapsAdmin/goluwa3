@@ -27,7 +27,7 @@ META.FlockRange = fishing.Units(300)
 META.ShyRange = fishing.Units(200)
 META.PeckRange = fishing.Units(30)
 META.GrabRange = fishing.Units(50)
-META.Animations = {Fly = "Fly", Run = "run", Walk = "walk", Idle = "idle01"}
+META.Animations = {Fly = "Fly", Run = "Run", Walk = "Walk", Idle = "Idle01"}
 META.Sounds = {
 	Pain = {
 		"ambient/creatures/seagull_pain1.wav",
@@ -50,6 +50,7 @@ META.Sounds = {
 	},
 }
 local UP = Vec3(0, 1, 0)
+local GROUND_TRACE = {IgnoreRigidBodies = false}
 
 function META:Initialize()
 	if self.initialized then return end
@@ -120,7 +121,14 @@ function META:IsOnGround()
 
 	self.ground_checked = now + 0.1
 	local bottom = self:GetPosition() - Vec3(0, self.Radius * self.Size, 0)
-	self.on_ground = physics.RayCast(bottom + UP * 0.02, Vec3(0, -1, 0), fishing.Units(10), self.Owner) ~= nil
+	self.on_ground = physics.RayCast(
+			bottom + UP * 0.02,
+			Vec3(0, -1, 0),
+			fishing.Units(10),
+			self.Owner,
+			nil,
+			GROUND_TRACE
+		) ~= nil
 	return self.on_ground
 end
 
@@ -379,8 +387,10 @@ function META:Animate(dt)
 	local flat = Vec3(velocity.x, 0, velocity.z)
 	local direction = self:IsOnGround() and flat or velocity
 
+	-- the body does not turn, so the model is turned within whatever rotation it was spawned with
 	if direction:GetLength() > 0.1 then
-		self.model.transform:SetRotation(Quat():SetLookDirection(direction:GetNormalized(), UP))
+		local look = Quat():SetLookDirection(direction:GetNormalized(), UP)
+		self.model.transform:SetRotation(self.Owner.transform:GetRotation():GetConjugated() * look)
 	end
 
 	if math.random() < dt * 0.0066 then
