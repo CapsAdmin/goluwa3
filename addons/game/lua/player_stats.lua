@@ -31,6 +31,11 @@ local function get_id(client)
 	return client and client:GetUniqueID() or "local"
 end
 
+-- the name a player's saved files go by: their client's unique id, "local" for the player of a game with no server
+function player_stats.GetID(player)
+	return get_id(players.GetClient(player))
+end
+
 local function load(id)
 	local values = cache[id]
 
@@ -74,6 +79,41 @@ end
 
 function player_stats.Add(player, key, amount)
 	player_stats.Set(player, key, player_stats.Get(player, key, 0) + amount)
+end
+
+-- what menus show of a player's stats: Key, Label, Category to group under, Default and Format(value) for the text
+local displays = {}
+
+function player_stats.RegisterDisplay(display)
+	for i, other in ipairs(displays) do
+		if other.Key == display.Key then
+			displays[i] = display
+			return
+		end
+	end
+
+	displays[#displays + 1] = display
+end
+
+-- {category, {{label, text}, ...}} in the order they were registered
+function player_stats.GetDisplayed(player)
+	local groups, by_category = {}, {}
+
+	for _, display in ipairs(displays) do
+		local group = by_category[display.Category]
+
+		if not group then
+			group = {display.Category, {}}
+			by_category[display.Category] = group
+			groups[#groups + 1] = group
+		end
+
+		local value = player_stats.Get(player, display.Key, display.Default)
+		local rows = group[2]
+		rows[#rows + 1] = {display.Label, display.Format and display.Format(value) or tostring(value)}
+	end
+
+	return groups
 end
 
 if SERVER then

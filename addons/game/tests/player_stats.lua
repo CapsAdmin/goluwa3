@@ -41,3 +41,29 @@ T.Test("player stats keep any value per player, save it and announce the change"
 	T(player_stats.Get(player, "test.money"))["=="](13)
 	player:Remove()
 end)
+
+T.Test("registered stats are shown grouped, formatted and with their defaults", function()
+	use_memory_storage()
+	local player = Entity.New{transform = {}}
+	player_stats.RegisterDisplay{
+		Key = "display_test.gold",
+		Label = "Gold",
+		Category = "Test",
+		Default = 0,
+		Format = function(v)
+			return v .. "g"
+		end,
+	}
+	player_stats.RegisterDisplay{Key = "display_test.wins", Label = "Wins", Category = "Test", Default = 0}
+	player_stats.Set(player, "display_test.gold", 12)
+	local group
+
+	for _, g in ipairs(player_stats.GetDisplayed(player)) do
+		if g[1] == "Test" then group = g end
+	end
+
+	T(group[2][1][1])["=="]("Gold")
+	T(group[2][1][2])["=="]("12g")
+	T(group[2][2][2])["=="]("0")
+	player:Remove()
+end)

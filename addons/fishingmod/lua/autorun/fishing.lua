@@ -13,6 +13,43 @@ for _, file in ipairs(vfs.Find("lua/fishing/prefabs/%.lua$")) do
 	import("lua/fishing/prefabs/" .. file)
 end
 
+do -- what the inventory menu shows of fishing
+	local player_stats = import("lua/player_stats.lua")
+	local upgrades = import("lua/fishing/upgrades.lua")
+	player_stats.RegisterDisplay{
+		Key = "fishing.money",
+		Label = "Money",
+		Category = "Fishing",
+		Default = 0,
+		Format = function(money)
+			return "$" .. money
+		end,
+	}
+	player_stats.RegisterDisplay{
+		Key = "fishing.experience",
+		Label = "Level",
+		Category = "Fishing",
+		Default = 0,
+		Format = function(experience)
+			return fishing.GetLevel(experience) .. "  (" .. math.floor(experience) .. " xp)"
+		end,
+	}
+	player_stats.RegisterDisplay{Key = "fishing.catches", Label = "Catches", Category = "Fishing", Default = 0}
+
+	for _, upgrade in ipairs(upgrades.List) do
+		local default = fishing.DefaultStats[upgrade.Key]
+		player_stats.RegisterDisplay{
+			Key = "fishing." .. upgrade.Key,
+			Label = upgrade.Label,
+			Category = "Fishing",
+			Default = default,
+			Format = function(value)
+				return upgrade.Format(value) .. "  (level " .. math.floor((value - default) / upgrade.Step + 0.5) .. ")"
+			end,
+		}
+	end
+end
+
 do
 	local rod = import("lua/weapons/fishing_rod.lua")
 	weapons.Register("weapon_fishing_rod", rod.Values, rod.Nodes, rod.Source, nil, rod.Components)

@@ -11,6 +11,7 @@ local theme = import("goluwa/render2d/ui/theme.lua")
 local weapons = import("lua/weapons.lua")
 local weapon_categories = import("lua/weapon_categories.lua")
 local inventory_menu = import("lua/inventory_menu.lua")
+local player_stats = import("lua/player_stats.lua")
 local inventory_ui = {}
 local PANEL_WIDTH = 560
 local PANEL_PADDING = 36
@@ -141,6 +142,7 @@ local InventoryMenu = react.Component(
 	||-> do
 		local _, set_version = react.UseState(0)
 		react.UseEvent("InventoryMenuChanged", ||->set_version(|version|->version + 1))
+		react.UseEvent("PlayerStatChanged", ||->set_version(|version|->version + 1))
 		react.UsePoll(get_signature, 0.1)
 		local state = inventory_menu.GetState()
 		local subjects = inventory_menu.GetSubjects()
@@ -254,6 +256,20 @@ local InventoryMenu = react.Component(
 					),
 				},
 			},
+				players.IsLocal(subject) && Appear{Key = "stats", Delay = 0.2, Time = 0.3, Distance = 20}{
+					ui.Column{layout = {GrowWidth = 1, FitHeight = true, ChildGap = "S", AlignmentX = "stretch"}}{
+						list.map(
+							player_stats.GetDisplayed(subject),
+							|group|->ui.Column{
+								Key = group[1],
+								layout = {GrowWidth = 1, FitHeight = true, ChildGap = "XXS", AlignmentX = "stretch"},
+							}{
+								ui.Text{Text = group[1], FontSize = "M"},
+								list.map(group[2], |row|->Stat{Key = row[1], Label = row[1], Value = row[2]}),
+							}
+						),
+					},
+				},
 				ui.Button{Text = "Close", Padding = "S", OnClick = inventory_menu.Close},
 			},
 		}
