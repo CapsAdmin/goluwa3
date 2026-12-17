@@ -22,6 +22,7 @@ import("lua/npc_motors/hop.lua")
 import("lua/npc_motors/wings.lua")
 import("lua/npc_motors/fins.lua")
 import("lua/npc_motors/hover.lua")
+import("lua/npc_motors/boat.lua")
 local BUTTON = usercmd.BUTTON
 local NO_ATTACKS = {}
 local MELEE_STAND_SHARE = 0.8
@@ -49,6 +50,8 @@ local FEAR_DRAIN = 0.2
 local HURT_PANIC = 3
 local NOISE_FEAR = 1
 local NOISE_ANGER = 0.5
+-- how fast an npc grows angry at something its kind hates that it sees, by how close it is
+local HATE_RAGE = 2
 -- what a noise does to an npc whose kind does not say: "fear", "anger" at whoever made it, or "ignore"
 local NOISE_REACTIONS = {hurt = "fear", death = "fear", gunshot = "fear", splash = "ignore"}
 local DEATH_FEAR = 0.5
@@ -1185,7 +1188,10 @@ function META:Sense(senses, dt, flat)
 		0
 	local alx, aly, alz, cx, cy, cz, px, py, pz = 0, 0, 0, 0, 0, 0, 0, 0, 0
 	local mates, panicked = 0, 0
-	local list, count = perception.Gather(x, z, math.max(scare, senses.AttractMax))
+	local hates = senses.Hates
+	local hate_range = senses.HateRange or senses.AttractMax
+	local hate2 = hate_range * hate_range
+	local list, count = perception.Gather(x, z, math.max(scare, senses.AttractMax, hates and hate_range or 0))
 
 	for i = 1, count, 4 do
 		local entity = list[i]
@@ -1198,6 +1204,12 @@ function META:Sense(senses, dt, flat)
 				local distance = math.sqrt(distance2)
 				local w = (1 - distance2 / min2) * separation / distance
 				sx, sy, sz = sx - dx * w, sy - dy * w, sz - dz * w
+			end
+
+			if hates and distance2 < hate2 and hates(self, entity) then
+				anger = anger + HATE_RAGE * dt * (1 - distance2 / hate2) * (1 - fear)
+
+				if not grudge then grudge = entity end
 			end
 
 			local other = entity.ai_controller
@@ -1558,6 +1570,12 @@ function META:Strike(target, attack)
 
 	self.next_attack = now + attack.Interval
 	local owner = self.Owner
+
+	if attack.Ranged then
+		owner:CallLocalEvent("OnNPCAttack", target)
+		return
+	end
+
 	local position = target.transform:GetPosition()
 	local direction = position - owner.transform:GetPosition()
 	direction:Normalize()
