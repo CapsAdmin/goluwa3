@@ -155,10 +155,11 @@ local function make_npc_entries()
 	local entries = {}
 
 	for _, name in ipairs(npcs.GetNames()) do
+		local kinematic = npcs.IsKinematic(name)
 		entries[#entries + 1] = {
-			category = "prefabs",
-			name = npcs.GetPrefabName(name),
-			path = npcs.GetPrefabName(name),
+			category = kinematic and "animals" or "prefabs",
+			name = kinematic and name or npcs.GetPrefabName(name),
+			path = kinematic and name or npcs.GetPrefabName(name),
 			label = name,
 			spawn_name = name,
 			kind = "npc",
