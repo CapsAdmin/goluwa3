@@ -1,0 +1,1 @@
+return {dependencies = {"game", "led_screen"}}

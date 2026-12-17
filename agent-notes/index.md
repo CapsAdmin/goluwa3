@@ -149,6 +149,7 @@ System specific notes live in `agent-notes/`. Read the relevant file before work
 - [agent-notes/vehicles.md](agent-notes/vehicles.md): car, motorbike, boat and plane (wheel joints, balance, buoyant hull, aerodynamic surfaces), seats, sitting and steering poses, the seat camera
 - [agent-notes/characters.md](agent-notes/characters.md): the shared character (controller, pose state, biped skeleton, drivers, sockets)
 - [agent-notes/weapons.md](agent-notes/weapons.md): weapons in the right and left hand and on body mounts, button routing, selection, posing both hands
+- [agent-notes/fishingmod.md](agent-notes/fishingmod.md): the fishing building blocks ported from the Garry's Mod addon (rod, hook, bait, fish, seagulls, spawning) and pac3 outfits as prefabs
 - [agent-notes/animation-and-source.md](agent-notes/animation-and-source.md): skeletal animation, Source content, threaded codecs
 - [agent-notes/scene-export.md](agent-notes/scene-export.md): saving a scene as a directory with its materials, textures and models, the `.mesh` model file
 - [agent-notes/blur.md](agent-notes/blur.md): the shared linear blur (Gaussian pyramid with exact level widths, cascade weights for any radial PSF, far Gaussians, edge modes), what does not belong there
