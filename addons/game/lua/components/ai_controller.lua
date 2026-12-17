@@ -1285,7 +1285,7 @@ function META:Sense(senses, dt, flat)
 		end
 	end
 
-	if panicked > 0 then
+	if panicked > 0 and self.FearCap > 0 then
 		local w = PANIC_FOLLOW / panicked
 		ax, ay, az = ax + px * w, ay + py * w, az + pz * w
 	end
@@ -1415,6 +1415,10 @@ function META:Sense(senses, dt, flat)
 	if scared and not self.scared then owner:CallLocalEvent("OnNPCScared") end
 
 	self.scared = scared
+
+	-- what cannot be frightened does not run from anything
+	if self.FearCap <= 0 then ex, ey, ez = 0, 0, 0 end
+
 	self.flee_ax, self.flee_ay, self.flee_az = ex, ey, ez
 	return ax + sx + ex, ay + sy + ey, az + sz + ez, sx, sz
 end

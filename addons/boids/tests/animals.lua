@@ -283,3 +283,26 @@ T.Test("Crysis flock archetype properties become spawner settings", function()
 	T(settings.ObstacleAvoidance)["=="](false)
 	T(settings.VisibilityDistance)["=="](100)
 end)
+
+T.TestPhysics("animals that cannot be frightened are not pushed away from an actor next to them", function()
+	local spawner, animals = spawn_on_ground(8, 2)
+
+	for i, entity in ipairs(animals) do
+		if i % 2 == 0 then entity.ai_controller:SetFearCap(0) end
+	end
+
+	create_actor(Vec3(0, 0, 0))
+	run(spawner, 0.5)
+
+	for i, entity in ipairs(animals) do
+		local ai = entity.ai_controller
+		local push = Vec3(ai.flee_ax, ai.flee_ay, ai.flee_az):GetLength()
+
+		if i % 2 == 0 then
+			T(push)["=="](0)
+			T(ai:GetMood())["=="]("calm")
+		else
+			T(push)[">"](0)
+		end
+	end
+end)
