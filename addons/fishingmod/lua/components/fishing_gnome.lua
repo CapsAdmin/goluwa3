@@ -65,7 +65,7 @@ end
 function META:OnFishMove(body, dt)
 	local item = self:GetItem()
 
-	if item:GetHook() or self.Owner.fishing_fish.move ~= "Idle" then return end
+	if not self.Owner.fishing_fish:IsIdle() then return end
 
 	if item:IsInWater() then
 		item:Accelerate(

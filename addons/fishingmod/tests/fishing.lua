@@ -196,6 +196,25 @@ T.TestPhysics("a fish that bites a baited hook is the angler's catch and gives i
 	owner:Remove()
 end)
 
+T.TestPhysics("a hooked fish is afraid of the angler and pulls on the line", function()
+	use_memory_storage()
+	create_water()
+	local BUTTON = import("goluwa/network/usercmd.lua").BUTTON
+	local owner, rod, hold = create_angler(Vec3(0, 0.5, 0))
+	local hook = rod:GetHook()
+	hold(BUTTON.ATTACK1, 90)
+	hold(0, 120)
+	fishing.Create("fishing_melon", hook:GetPosition())
+	hold(0, 2)
+	local fish = fishing.Create("fishing_dumb_fish", hook:GetPosition(), {Size = 1})
+	hold(0, 2)
+	T(hook:GetAttached("fish"))["=="](fish.fishing_item)
+	hold(0, 60)
+	T(fish.ai_controller:GetMood())["=="]("afraid")
+	T(rod.Tension)[">"](0)
+	owner:Remove()
+end)
+
 T.TestPhysics("a line snaps when it pulls harder than it holds", function()
 	use_memory_storage()
 	local BUTTON = import("goluwa/network/usercmd.lua").BUTTON

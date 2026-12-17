@@ -134,9 +134,10 @@ function spawning.BringCatch(rod, hook, class)
 	end
 
 	local entity = fishing.Create(class, spawning.FindApproachPosition(hook), options)
-	local fish = entity.fishing_fish
-	fish.move = "Bite"
-	fish.bait = bait
+	local ai = entity.ai_controller
+
+	if ai then ai:SetHunger(ai:GetHungerCap()) end
+
 	entity.fishing_item:DelayRemove(100)
 	spawning.Approaching[hook] = {
 		fish = entity.fishing_item,

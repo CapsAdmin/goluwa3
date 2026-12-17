@@ -8,6 +8,7 @@ local fluid = import("goluwa/physics/fluid.lua")
 local units = import("goluwa/static_world/units.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
+local npcs = import("lua/npcs.lua")
 local fishing = {}
 fishing.Gravity = Vec3(0, -9.81, 0)
 fishing.WaterDensity = 1000
@@ -108,6 +109,47 @@ function fishing.GetWaterDepth(position)
 	return depth and depth > 0 and depth or nil
 end
 
+-- how far a fish notices bait, and how much of the bait's and its own size a bite reaches
+fishing.BiteRange = fishing.Units(200)
+fishing.BiteReach = 0.15
+
+-- bait in the water that has no fish on its hook yet
+local function eats(_, entity)
+	local item = entity.fishing_item
+
+	if not item or item:GetKind() ~= "bait" or item:IsDead() or not item:IsInWater() then
+		return false
+	end
+
+	local hook = item:GetHook()
+	return not (hook and hook:GetAttached("fish"))
+end
+
+npcs.Register(
+	"fish",
+	{
+		Motor = "fins",
+		Size = Vec3(1, 1, 1) * 0.3,
+		FearCap = 1,
+		AngerCap = 0,
+		HungerCap = 1,
+		HungerGrowth = 0.02,
+		Eats = eats,
+		FoodRange = fishing.BiteRange,
+		EatRange = fishing.BiteReach,
+		ScareDistance = 2,
+		MinSpeed = 0,
+		MaxSpeed = 3,
+		FieldOfView = 360,
+		Align = 0.5,
+		Cohesion = 0.5,
+		Separation = 1,
+		AttractMin = 0.5,
+		AttractMax = 4,
+		OriginFactor = 0.05,
+	}
+)
+
 -- the prefab of a bait or fish: a root with the item's model, body, health, the fishing_fish or fishing_bait component
 -- and any components of its own, and the nodes below it. options:
 -- Name, Kind ("fish" or "bait"), Model, Models (one of them at random per item, in place of Model), HideModel, Mass,
@@ -142,7 +184,21 @@ function fishing.ItemPrefab(options)
 		components[name] = table.copy(values)
 	end
 
-	if kind == "fish" then components.fishing_fish.Swims = options.Swims ~= false end
+	if kind == "fish" then
+		components.fishing_fish.Swims = options.Swims ~= false
+
+		if options.Swims ~= false then
+			components.ai_controller = {
+				Kind = "fish",
+				Motor = "fins",
+				Faction = "wild",
+				FearCap = 1,
+				AngerCap = 0,
+				HungerCap = 1,
+				LoyaltyCap = 0,
+			}
+		end
+	end
 
 	local entities = {{guid = "root", components = components}}
 
