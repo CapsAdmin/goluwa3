@@ -1,3 +1,4 @@
+local player_inventory = import("lua/player_inventory.lua")
 local event = import("goluwa/event.lua")
 local clients = import("goluwa/network/clients.lua")
 local spawning = import("lua/spawning.lua")
@@ -7,7 +8,7 @@ event.AddListener("PlayerRespawn", "player_respawn", function(entity, position, 
 
 	local controller = entity.player_controller
 	entity.health:Revive()
-	entity.weapon_holder:GiveLoadout()
+	player_inventory.Restore(entity)
 
 	if controller.Source == "local" then
 		controller:Spawn(position, rotation)

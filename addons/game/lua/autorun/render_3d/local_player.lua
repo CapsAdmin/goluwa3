@@ -44,7 +44,7 @@ local rig = Entity.New{
 	character_movement = {Scale = import("lua/components/character_movement.lua").GetPlayerScale()},
 }
 players.SetLocal(rig)
-rig.weapon_holder:GiveLoadout()
+import("lua/player_inventory.lua").Restore(rig)
 rig.character_movement:SetEyePosition(cam:GetPosition())
 rig.player_input:SyncFromCamera(cam)
 system.GetWindow():SetMouseTrapped(true)

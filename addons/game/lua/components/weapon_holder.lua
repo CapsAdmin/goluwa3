@@ -1,4 +1,5 @@
 local objects = import("goluwa/objects/objects.lua")
+local event = import("goluwa/event.lua")
 local network = import("goluwa/network/network.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local use = import("goluwa/entities/use.lua")
@@ -138,11 +139,17 @@ function META:FindWeapon(name)
 	end
 end
 
+-- what the holder has or where it is equipped changed: WeaponsChanged(owner), which saves a player's inventory
+function META:OnWeaponsChanged()
+	event.Call("WeaponsChanged", self.Owner)
+end
+
 function META:Unequip(weapon)
 	if not weapon.weapon:IsEquipped() then return end
 
 	weapon.weapon:SetEquipped("")
 	weapon:CallLocalEvent("OnWeaponHolster")
+	self:OnWeaponsChanged()
 end
 
 function META:Equip(weapon, where)
@@ -194,6 +201,8 @@ function META:Equip(weapon, where)
 	elseif self.left_choice == weapon then
 		self.left_choice = nil
 	end
+
+	self:OnWeaponsChanged()
 end
 
 function META:EmptyLeftHand()
@@ -202,6 +211,7 @@ function META:EmptyLeftHand()
 	if left and not left.weapon:IsTwoHanded() then self:Unequip(left) end
 
 	self.left_choice = nil
+	self:OnWeaponsChanged()
 end
 
 function META:EquipDefault(weapon)
@@ -238,6 +248,7 @@ function META:Give(weapon_name, roll)
 	weapons.PendingRoll = nil
 	weapon.weapon:GiveDefaultAmmo(self)
 	self:EquipDefault(weapon)
+	self:OnWeaponsChanged()
 	return weapon
 end
 
@@ -263,6 +274,7 @@ function META:Pickup(weapon)
 
 	owner:AddChild(weapon)
 	self:EquipDefault(weapon)
+	self:OnWeaponsChanged()
 	return true
 end
 
@@ -283,6 +295,8 @@ function META:Drop(weapon)
 	weapon.rigid_body:SetVelocity(forward * 6)
 
 	if not self:GetWeapon("right") then self:EquipFirst() end
+
+	self:OnWeaponsChanged()
 end
 
 function META:OnDeath()

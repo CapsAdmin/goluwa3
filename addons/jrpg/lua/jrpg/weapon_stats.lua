@@ -283,6 +283,8 @@ function weapon_stats.Roll(weapon, rarity_name, bonus, names)
 	end
 
 	weapon:SetTitle(weapon_stats.GetTitle(weapon.DisplayName, rarity, names, bonus))
+	-- kept so the weapon can be made again the same, as a player's saved inventory does
+	weapon.Roll = {rarity = rarity.name, bonus = bonus, names = names}
 end
 
 event.AddListener("RollWeapon", "jrpg_weapon_stats", function(weapon)

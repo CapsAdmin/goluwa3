@@ -35,6 +35,7 @@ The holder thinks every equipped weapon on the authority with the buttons `holde
 ## Selection and inventory
 
 - A `usercmd` carries `select` / `select_left` (indices into `holder:GetWeapons()`, or `usercmd.SELECT_EMPTY`). Only the authority applies them and `Equipped` replicates back, so server and client cannot disagree about what is selected. `player_input` maps number keys, the wheel and left alt (left hand) onto them.
+- A player's weapons are their saved inventory (`lua/player_inventory.lua`, `data/players/<id>.inventory.lua`: each weapon's name, roll and where it is equipped). `player_inventory.Restore(player)` builds them on joining, respawning, `revive` and the single player start, from the save or, with none, from `weapons.Loadout`; from then on the holder's `WeaponsChanged` (give, pickup, drop, equip) writes it once a frame on the authority. Death removes the weapons, not the save. `reset_inventory` deletes it and gives the loadout again. NPCs are never saved. A rolled weapon keeps its roll in `weapon.Roll` (set by the jrpg roller) so it is made the same again.
 - `~` toggles the inventory menu: model in `lua/inventory_menu.lua`, panel in `lua/inventory_ui.lua`, camera in `autorun/render_3d/inventory_camera.lua`. The player equips through the command path, other party members through `holder:Equip` on the authority.
 
 ## Posing

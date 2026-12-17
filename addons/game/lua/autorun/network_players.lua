@@ -1,3 +1,4 @@
+local player_inventory = import("lua/player_inventory.lua")
 local event = import("goluwa/event.lua")
 local packet = import("goluwa/network/packet.lua")
 local network = import("goluwa/network/network.lua")
@@ -51,7 +52,7 @@ if SERVER then
 		}
 		players.Register(client, player)
 		spawning.SendStart(client, player, position, rotation)
-		player.weapon_holder:GiveLoadout()
+		player_inventory.Restore(player)
 	end)
 
 	event.AddListener("EntityPermission", "network_players", function(client, action, name)
@@ -184,7 +185,7 @@ if CLIENT then
 
 			if controller:GetNetworked() then
 				controller.Owner.rigid_body:SetMotionType("dynamic")
-				controller.Owner.weapon_holder:GiveLoadout()
+				player_inventory.Restore(controller.Owner)
 			end
 		end
 	end)
