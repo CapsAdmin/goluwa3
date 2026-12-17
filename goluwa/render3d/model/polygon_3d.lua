@@ -589,6 +589,117 @@ function Polygon3D:ClipToWorldAABB(world_matrix, aabb, keep_inside)
 	return copy
 end
 
+do
+	local function lerp_field(a, b, t)
+		if type(a) == "number" or type(a) == "cdata" then return a + (b - a) * t end
+
+		if type(a) ~= "table" then return a end
+
+		local out = {}
+
+		for key, value in pairs(a) do
+			local other = b[key]
+
+			if type(value) == "number" and type(other) == "number" then
+				out[key] = value + (other - value) * t
+			else
+				out[key] = value
+			end
+		end
+
+		return out
+	end
+
+	local function interpolate(a, b, t)
+		local out = {}
+
+		for key, value in pairs(a) do
+			local other = b[key]
+			out[key] = other == nil and value or lerp_field(value, other, t)
+		end
+
+		if out.normal then out.normal = out.normal:GetNormalized() end
+
+		return out
+	end
+
+	local function clip_polygon(polygon, plane)
+		local nx, ny, nz, d = plane[1], plane[2], plane[3], plane[4]
+		local out = {}
+		local count = #polygon
+
+		for i = 1, count do
+			local a = polygon[i]
+			local b = polygon[i % count + 1]
+			local da = a.pos.x * nx + a.pos.y * ny + a.pos.z * nz - d
+			local db = b.pos.x * nx + b.pos.y * ny + b.pos.z * nz - d
+
+			if da >= 0 then out[#out + 1] = a end
+
+			if (da >= 0) ~= (db >= 0) then
+				out[#out + 1] = interpolate(a, b, da / (da - db))
+			end
+		end
+
+		return out
+	end
+
+	-- planes are {x, y, z, d} in mesh space; the side where dot(normal, position) >= d is kept and crossing triangles are split
+	function Polygon3D:ClipToPlanes(planes)
+		local vertices = self:GetVertices()
+		local indices = self.indices
+		local copy = Polygon3D.New()
+		local changed = false
+		local triangle_count = indices and #indices / 3 or #vertices / 3
+
+		for triangle = 0, triangle_count - 1 do
+			local base = triangle * 3
+			local polygon = indices and
+				{
+					vertices[indices[base + 1]],
+					vertices[indices[base + 2]],
+					vertices[indices[base + 3]],
+				} or
+				{vertices[base + 1], vertices[base + 2], vertices[base + 3]}
+
+			for _, plane in ipairs(planes) do
+				local clipped = clip_polygon(polygon, plane)
+
+				if
+					#clipped ~= 3 or
+					clipped[1] ~= polygon[1] or
+					clipped[2] ~= polygon[2] or
+					clipped[3] ~= polygon[3]
+				then
+					changed = true
+				end
+
+				polygon = clipped
+
+				if #polygon < 3 then break end
+			end
+
+			for i = 2, #polygon - 1 do
+				copy:AddVertex(polygon[1])
+				copy:AddVertex(polygon[i])
+				copy:AddVertex(polygon[i + 1])
+			end
+		end
+
+		if not changed then return self end
+
+		if copy.i == 1 then return nil end
+
+		copy:SetMaterialSlot(self.MaterialSlot)
+		copy:SetLODLevel(self.LODLevel)
+		copy:SetLODDistance(self.LODDistance)
+		copy:SetLODBillboard(self.LODBillboard)
+		copy:SetLODKeep(self.LODKeep)
+		copy:Upload()
+		return copy
+	end
+end
+
 function Polygon3D:GetIndices()
 	self:GetVertices()
 	return self.indices

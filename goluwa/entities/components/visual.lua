@@ -688,6 +688,8 @@ Visual:GetSet("CullDistance", 1000000)
 Visual:GetSet("Billboard", false)
 Visual:GetSet("ClipBounds", nil, {type = "table"})
 Visual:GetSet("ClipKeepInside", false)
+-- {x, y, z, d} planes in the visual's local space, keeping the side the normal points to (pac3 clip parts)
+Visual:GetSet("ClipPlanes", nil, {type = "table", callback = "OnClipPlanesChanged"})
 Visual:GetSet("Tint", nil, {type = "table", callback = "InvalidateRenderEntries"})
 -- how old the surface looks (0 new to 1 old) for materials with Grime; nil takes the model's own age
 Visual:GetSet("Weathering", nil, {type = "number", callback = "InvalidateRenderEntries"})
@@ -766,6 +768,48 @@ function Visual:SetClipBounds(values)
 		self:SetClipWorldAABB(nil)
 	else
 		self:SetClipWorldAABB(AABB(values[1], values[2], values[3], values[4], values[5], values[6]))
+	end
+end
+
+function Visual:OnClipPlanesChanged()
+	if self.ModelPath ~= "" then self:SetModelPath(self.ModelPath) end
+end
+
+do
+	local function to_primitive_space(planes, data)
+		if not (data.position or data.rotation or data.scale) then return planes end
+
+		local out = {}
+		local inverse = data.rotation and data.rotation:GetConjugated()
+
+		for i, plane in ipairs(planes) do
+			local normal = Vec3(plane[1], plane[2], plane[3])
+			local d = plane[4]
+
+			if data.position then d = d - normal:GetDot(data.position) end
+
+			if inverse then normal = inverse:VecMul(normal) end
+
+			if data.scale then normal = normal * data.scale end
+
+			out[i] = {normal.x, normal.y, normal.z, d}
+		end
+
+		return out
+	end
+
+	function Visual:ClipPrimitive(mesh, data)
+		if self.ClipPlanes then
+			mesh = mesh:ClipToPlanes(to_primitive_space(self.ClipPlanes, data))
+
+			if not mesh then return end
+		end
+
+		if self.ClipWorldAABB then
+			mesh = mesh:ClipToWorldAABB(self.Owner.transform:GetWorldMatrix(), self.ClipWorldAABB, self.ClipKeepInside)
+		end
+
+		return mesh
 	end
 end
 
@@ -1151,12 +1195,9 @@ function Visual:SetModelPath(path)
 			end
 
 			primitive_index = primitive_index + 1
+			mesh = self:ClipPrimitive(mesh, data)
 
-			if self.ClipWorldAABB then
-				mesh = mesh:ClipToWorldAABB(self.Owner.transform:GetWorldMatrix(), self.ClipWorldAABB, self.ClipKeepInside)
-
-				if not mesh then return end
-			end
+			if not mesh then return end
 
 			local primitive_entity = self:CreatePrimitiveEntity(
 				mesh,

@@ -311,4 +311,34 @@ T.Test3D("Polygon3D", function(draw)
 		T(inside:GetVertexPosition(1))["=="](0)
 		T(build():ClipToWorldAABB(identity, AABB(50, 50, 50, 60, 60, 60), true))["=="](nil)
 	end)
+
+	T.Test3D("Graphics Polygon3D ClipToPlanes keeps the side the normals point to", function()
+		local function build()
+			local poly = Polygon3D.New()
+			shapes.BuildCube(poly, 1.0, 1.0)
+			poly:Upload()
+			return poly
+		end
+
+		local poly = build()
+		T(poly:ClipToPlanes{{0, 1, 0, -5}})["=="](poly)
+		local half = build():ClipToPlanes{{1, 0, 0, 0}}
+		local min_x, max_x = math.huge, -math.huge
+
+		for _, vertex in ipairs(half.Vertices) do
+			min_x = math.min(min_x, vertex.pos.x)
+			max_x = math.max(max_x, vertex.pos.x)
+			T(vertex.uv ~= nil)["=="](true)
+		end
+
+		T(min_x)["~"](0)
+		T(max_x)["~"](1)
+		local corner = build():ClipToPlanes{{1, 0, 0, 0}, {0, 1, 0, 0.5}}
+
+		for _, vertex in ipairs(corner.Vertices) do
+			T(vertex.pos.x >= -0.0001 and vertex.pos.y >= 0.4999)["=="](true)
+		end
+
+		T(build():ClipToPlanes{{1, 0, 0, 2}})["=="](nil)
+	end)
 end)
