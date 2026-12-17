@@ -636,7 +636,13 @@ function META:LoadShapeModel()
 	if path == "" then return end
 
 	self.shape_load_id = (self.shape_load_id or 0) + 1
+	self.shape_model_loading = true
 	local load_id = self.shape_load_id
+
+	local function finish()
+		self.shape_model_loading = nil
+		self.Owner:CallLocalEvent("OnShapeModelLoaded", self)
+	end
 
 	import("goluwa/render3d/model/loader.lua").LoadModel(
 		path,
@@ -649,6 +655,7 @@ function META:LoadShapeModel()
 
 				if self.RequireShapeModel then self:SkipMissingShapeModel() end
 
+				finish()
 				return
 			end
 
@@ -672,6 +679,7 @@ function META:LoadShapeModel()
 
 					if self.RequireShapeModel then self:SkipMissingShapeModel() end
 
+					finish()
 					return
 				end
 
@@ -691,13 +699,22 @@ function META:LoadShapeModel()
 				self.sleep_after_shapes = nil
 				self:Sleep()
 			end
+
+			finish()
 		end,
 		nil,
 		function(err)
+			if not self:IsValid() or self.shape_load_id ~= load_id then return end
+
 			wlog("rigid_body: failed to load collision model %s: %s", path, tostring(err))
+			finish()
 		end,
 		self.ShapeModelConfig
 	)
+end
+
+function META:IsLoadingShapeModel()
+	return self.shape_model_loading == true
 end
 
 -- shapes set from code are objects a scene can not store; a body without one builds its colliders from data

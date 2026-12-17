@@ -122,14 +122,65 @@ function spawners.npc(player, name, position, yaw, done, options)
 	done(npc)
 end
 
+local function get_bodies(entity)
+	local bodies = {entity.rigid_body}
+
+	for _, child in ipairs(entity:GetChildrenList()) do
+		bodies[#bodies + 1] = child.rigid_body
+	end
+
+	return bodies
+end
+
+-- the prefab goes up until the lowest point of its bodies rests on the ground point, once their shape models are in
+local function rest_on(entity, position, rotation)
+	local bodies = get_bodies(entity)
+
+	for _, body in ipairs(bodies) do
+		if body:IsLoadingShapeModel() then
+			local remove
+			remove = body.Owner:AddLocalListener(
+				"OnShapeModelLoaded",
+				function()
+					remove()
+
+					if entity:IsValid() then rest_on(entity, position, rotation) end
+				end,
+				"spawn_rest_on"
+			)
+			return
+		end
+	end
+
+	entity.transform:SetPosition(position:Copy())
+	entity.transform:SetRotation(rotation:Copy())
+	local lowest = math.huge
+
+	for _, body in ipairs(bodies) do
+		body:SynchronizeFromTransform()
+		lowest = math.min(lowest, body:GetBroadphaseAABB().min_y)
+	end
+
+	if lowest == math.huge then return end
+
+	entity.transform:SetPosition(position + Vec3(0, position.y - lowest, 0))
+
+	for _, body in ipairs(bodies) do
+		body:SynchronizeFromTransform()
+		body:SetVelocity(Vec3())
+	end
+end
+
 function spawners.prefab(player, name, position, yaw, done)
+	local rotation = QuatFromAxis(yaw, Vec3(0, 1, 0))
 	local entity = Entity.New{
 		Name = name,
-		transform = {Position = position:Copy(), Rotation = QuatFromAxis(yaw, Vec3(0, 1, 0))},
+		transform = {Position = position:Copy(), Rotation = rotation:Copy()},
 		prefab = {Path = name},
 		network = SERVER and {} or nil,
 	}
 	entity:SetTransient(false)
+	rest_on(entity, position, rotation)
 	done(entity)
 end
 

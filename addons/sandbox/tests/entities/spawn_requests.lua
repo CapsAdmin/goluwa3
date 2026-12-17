@@ -49,7 +49,10 @@ end)
 T.Test("spawn requests spawn any prefab whose info says it is spawnable", function()
 	local prefab = import("goluwa/entities/prefab.lua")
 	local entities = {{guid = "root", components = {transform = {}}}}
-	prefab.Register("test_spawnable_thing", {info = {Spawnable = true, Category = "test"}, entities = entities})
+	prefab.Register(
+		"test_spawnable_thing",
+		{info = {Spawnable = true, Category = "test"}, entities = entities}
+	)
 	prefab.Register("test_hidden_thing", {info = {Category = "test"}, entities = entities})
 	T(spawn_requests.IsValid("prefab", "test_spawnable_thing"))["=="](true)
 	T(spawn_requests.IsValid("prefab", "test_hidden_thing"))["=="](false)
@@ -61,6 +64,47 @@ T.Test("spawn requests spawn any prefab whose info says it is spawnable", functi
 	T(spawned:IsValid())["=="](true)
 	T(spawned.prefab.Path)["=="]("test_spawnable_thing")
 	T(spawned.transform:GetPosition().x)["~"](1)
+	spawned:Remove()
+	player:Remove()
+	players.SetLocal(nil)
+end)
+
+T.Test("a spawned prefab rests the lowest point of its bodies on the aim point once their shape models are in", function()
+	if not T.HasGmod() then return T.Unavailable("gmod content not mounted") end
+
+	local prefab = import("goluwa/entities/prefab.lua")
+	prefab.Register(
+		"test_spawnable_stove",
+		{
+			info = {Spawnable = true, Category = "test"},
+			entities = {
+				{guid = "root", components = {transform = {}}},
+				{
+					guid = "body",
+					parent = "root",
+					components = {
+						transform = {},
+						rigid_body = {
+							ShapeModelPath = "models/props_c17/furniturestove001a.mdl",
+							MotionType = "dynamic",
+						},
+					},
+				},
+			},
+		}
+	)
+	local player = Entity.New{ComponentSet = {"transform", "weapon_holder"}}
+	players.SetLocal(player)
+	spawn_requests.Spawn("prefab", "test_spawnable_stove", Vec3(1, 2, 3), 0.5)
+	local spawned = find("test_spawnable_stove")
+	local body = spawned.prefab:GetNode("body").rigid_body
+
+	T.WaitUntil(function()
+		return not body:IsLoadingShapeModel()
+	end)
+
+	T(body:GetBroadphaseAABB().min_y)["~"](2, 1e-3)
+	T(spawned.transform:GetPosition().y)[">"](2.3)
 	spawned:Remove()
 	player:Remove()
 	players.SetLocal(nil)
