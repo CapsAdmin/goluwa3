@@ -4,7 +4,6 @@ local usercmd = import("goluwa/network/usercmd.lua")
 local physics = import("goluwa/physics.lua")
 local constraints = import("goluwa/physics/constraints.lua")
 local SphereShape = import("goluwa/physics/shapes/sphere.lua")
-local Entity = import("goluwa/entities/entity.lua")
 local system = import("goluwa/system.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
@@ -13,6 +12,7 @@ local damage = import("lua/damage.lua")
 local actors = import("lua/actors.lua")
 local fishing = import("lua/fishing.lua")
 local effects = import("lua/fishing/effects.lua")
+local FishingItem = import("lua/components/fishing_item.lua")
 local META = objects.CreateTemplate("fishing_seagull")
 META.Network = {
 	Size = {"number", 0.5, "reliable"},
@@ -20,10 +20,8 @@ META.Network = {
 META:StartStorable()
 META:GetSet("Size", 1)
 META:EndStorable()
-META.Model = "models/seagull.mdl"
 META.Radius = fishing.Units(5)
 META.Mass = 2
-META.Health = 100
 META.SeeRange = fishing.Units(5000)
 META.FlockRange = fishing.Units(300)
 META.ShyRange = fishing.Units(200)
@@ -54,6 +52,9 @@ META.Sounds = {
 local UP = Vec3(0, 1, 0)
 
 function META:Initialize()
+	if self.initialized then return end
+
+	self.initialized = true
 	self.direction = Vec3()
 	self.next_think = 0
 	self.next_idle = 0
@@ -80,22 +81,12 @@ function META:OnEntityConstructed()
 				CollisionMask = bit.bnot(usercmd.HELD_COLLISION_GROUP),
 			}
 		)
-		self.Owner:AddComponent("health", {Health = self.Health, MaxHealth = self.Health})
 	end
 
-	if RENDER_3D then
-		self.model = Entity.New{
-			Name = "model",
-			Parent = self.Owner,
-			transform = {
-				Position = Vec3(0, -self.Radius * self.Size, 0),
-				Scale = Vec3(1, 1, 1) * self.Size,
-			},
-			visual = {ModelPath = self.Model},
-			animator = {Sequence = self.Animations.Fly, Playing = false},
-		}
-		self.model:SetTransient(true)
-	end
+	-- the body is a sphere around the bird, the model stands at its bottom
+	self.model = self.Owner.prefab:GetNode("model")
+	self.model.transform:SetPosition(Vec3(0, -self.Radius * self.Size, 0))
+	self.model.transform:SetScale(Vec3(1, 1, 1) * self.Size)
 end
 
 function META:GetBody()
@@ -217,7 +208,7 @@ function META:Think()
 
 	if not target then
 		for _, kind in ipairs{"bait", "fish"} do
-			for _, component in ipairs(list.shuffle(fishing.FindInRadius(position, self.SeeRange, kind))) do
+			for _, component in ipairs(list.shuffle(FishingItem.FindInRadius(position, self.SeeRange, kind))) do
 				local claim = component.seagull
 
 				if not claim or claim == self or not claim:IsValid() then
@@ -256,7 +247,7 @@ function META:Grab(component)
 	self.weld = constraints.Weld(self:GetBody(), body, self:GetPosition())
 	component.seagull = self
 
-	if component:GetType() == "fish" then component:Kill() end
+	if component:GetKind() == "fish" then component:Kill() end
 
 	self.holding = component
 	self.target = nil

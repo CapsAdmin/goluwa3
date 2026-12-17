@@ -10,12 +10,8 @@ local vfs = import("goluwa/vfs.lua")
 local luadata = import("goluwa/codecs/luadata.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
-local usercmd = import("goluwa/network/usercmd.lua")
 local pac_outfit = import("lua/source_loader/pac_outfit.lua")
 local fishing = {}
-fishing.Definitions = fishing.Definitions or {}
-fishing.Classes = fishing.Classes or {bait = {}, fish = {}}
-fishing.Outfits = fishing.Outfits or {}
 fishing.Gravity = Vec3(0, -9.81, 0)
 fishing.WaterDensity = 1000
 fishing.DefaultStats = {
@@ -39,70 +35,6 @@ function fishing.Units(source_units)
 	return source_units * units.meters
 end
 
-do -- the shared defaults every bait and fish starts from
-	local BASE = {
-		Type = "base",
-		Model = "models/dav0r/hoverball.mdl",
-		Mass = 5,
-		Health = 100,
-		Rareness = 0,
-		MaxSpawned = 30,
-		AttachOffset = Vec3(),
-		AttachRotation = Quat(0, 0, 0, 1),
-		BuoyancyDensity = fishing.WaterDensity,
-		Description = "no description ...",
-	}
-
-	function BASE:GetSpawnSize(rareness)
-		return fishing.GetRandomSize(rareness)
-	end
-
-	function BASE:GetBodyConfig(component)
-		return {
-			ShapeModelPath = self.Model,
-			MotionType = "dynamic",
-			Mass = self.Mass * component.Size,
-			AutomaticMass = false,
-			BuoyancyDensity = self.BuoyancyDensity,
-			Friction = 0.6,
-			Restitution = 0.1,
-			CollisionGroup = usercmd.HELD_COLLISION_GROUP,
-			-- like debris: no players and no other fishing entities
-			CollisionMask = bit.bnot(usercmd.HELD_COLLISION_GROUP),
-		}
-	end
-
-	fishing.Base = BASE
-end
-
-function fishing.Register(definition)
-	local class = definition.ClassName
-	local kind = definition.Type
-	local base = definition.Base or "base_" .. kind
-	definition.Name = definition.Name or class:gsub("_", " ")
-	local parent = class == base and
-		fishing.Base or
-		assert(fishing.Definitions[base], "unknown base " .. base)
-	setmetatable(definition, {__index = parent})
-	fishing.Definitions[class] = definition
-	local classes = fishing.Classes[kind]
-
-	if not class:starts_with("base") and not table.has_value(classes, class) then
-		list.insert(classes, class)
-		table.sort(classes)
-	end
-
-	return definition
-end
-
-function fishing.Get(class)
-	return fishing.Definitions[class]
-end
-
-function fishing.GetClasses(kind)
-	return fishing.Classes[kind]
-end
-
 -- rareness is an exponent: higher keeps sizes closer to 1, the result is between 0 and 4
 function fishing.GetRandomSize(rareness)
 	rareness = rareness or 20
@@ -114,78 +46,97 @@ function fishing.GetWaterDepth(position)
 	return depth and depth > 0 and depth or nil
 end
 
+-- the prefab of a bait or fish: a root with the item's model, body, health, the fishing_fish or fishing_bait component
+-- and any components of its own, and the nodes of its pac3 outfit. options:
+-- Name, Kind ("fish" or "bait"), Model, HideModel, Mass, BuoyancyDensity, AttachOffset, Outfit,
+-- Components (more root components, the fish or bait one included), and the info fields Description, Rareness
+-- (the chance a spawn of it is skipped) and MaxSpawned
+function fishing.ItemPrefab(options)
+	local kind = options.Kind
+	local components = {
+		model = not options.HideModel and {ModelPath = options.Model} or nil,
+		fishing_item = {
+			ShapeModel = options.Model,
+			Mass = options.Mass or (kind == "fish" and 5 or 1),
+			BuoyancyDensity = options.BuoyancyDensity or fishing.WaterDensity,
+			AttachOffset = options.AttachOffset,
+		},
+		-- a fish dies from any hit, bait is eaten away and gone
+		health = kind == "fish" and
+			{Health = 1, MaxHealth = 1} or
+			{Health = 100, MaxHealth = 100, RemoveOnDeath = true},
+	}
+	components["fishing_" .. kind] = {}
+
+	for name, values in pairs(options.Components or {}) do
+		components[name] = values
+	end
+
+	local entities = {{guid = "root", components = components}}
+
+	if options.Outfit then
+		local records, info = pac_outfit.ToRecords(fishing.LoadOutfit(options.Outfit), {Parent = "root", Prefix = ""})
+
+		if info.HideOwner then components.model = nil end
+
+		for _, record in ipairs(records) do
+			entities[#entities + 1] = record
+		end
+	end
+
+	return {
+		info = {
+			Kind = kind,
+			Label = options.Name:gsub("_", " "),
+			Description = options.Description or "no description ...",
+			Rareness = options.Rareness or 0,
+			MaxSpawned = options.MaxSpawned or 30,
+			Category = "fishing",
+			Spawnable = true,
+		},
+		inputs = {
+			{
+				Name = "Size",
+				Type = "number",
+				Default = 1,
+				Min = 0,
+				Targets = {{Node = "root", Component = "fishing_item", Property = "Size"}},
+			},
+		},
+		entities = entities,
+	}
+end
+
+function fishing.RegisterItem(options)
+	local name = "fishing_" .. options.Name
+	prefab.Register(name, fishing.ItemPrefab(options)).builtin = true
+	return name
+end
+
+-- the bait and fish prefabs of a kind
+function fishing.GetClasses(kind)
+	return prefab.Find{Category = "fishing", Kind = kind}
+end
+
+function fishing.GetInfo(class)
+	local definition = prefab.definitions[class]
+	return definition and definition.info.Kind and definition.info or nil
+end
+
+-- a bait or fish of the prefab class, sized options.Size or at random by options.Rareness
 function fishing.Create(class, position, options)
 	assert(network.HasAuthority(), "fishing entities are created by the authority")
-	local definition = assert(fishing.Get(class), "unknown fishing class " .. tostring(class))
 	options = options or {}
-	local size = options.Size or definition:GetSpawnSize(options.Rareness)
 	local entity = Entity.New{
-		Name = "fishing_" .. class,
-		transform = {
-			Position = position,
-			Rotation = options.Rotation or Quat(0, 0, 0, 1),
-			Scale = Vec3(size, size, size),
-		},
+		Name = class,
+		transform = {Position = position, Rotation = options.Rotation or Quat(0, 0, 0, 1)},
+		prefab = {Inputs = {Size = options.Size or fishing.GetRandomSize(options.Rareness)}, Path = class},
 		network = SERVER and {} or nil,
-		health = {
-			Health = definition.Health,
-			MaxHealth = definition.Health,
-			RemoveOnDeath = definition.Type == "bait",
-		},
-		fishing_entity = {Class = class, Size = size},
 	}
 
 	if options.Owner then entity:SetOwnedBy(options.Owner) end
 
 	return entity
-end
-
-function fishing.GetEntities(kind)
-	local out = {}
-	local FishingEntity = import("lua/components/fishing_entity.lua")
-
-	for _, component in ipairs(FishingEntity.Instances or {}) do
-		if not kind or component:GetType() == kind then out[#out + 1] = component end
-	end
-
-	return out
-end
-
-function fishing.CountClass(class)
-	local count = 0
-	local FishingEntity = import("lua/components/fishing_entity.lua")
-
-	for _, component in ipairs(FishingEntity.Instances or {}) do
-		if component.Class == class then count = count + 1 end
-	end
-
-	return count
-end
-
-function fishing.FindInRadius(position, radius, kind)
-	local out = {}
-	local FishingEntity = import("lua/components/fishing_entity.lua")
-
-	for _, component in ipairs(FishingEntity.Instances or {}) do
-		if
-			(
-				not kind or
-				component:GetType() == kind
-			)
-			and
-			component:GetPosition():Distance(position) < radius
-		then
-			out[#out + 1] = component
-		end
-	end
-
-	return out
-end
-
-function fishing.RemoveAll(kind)
-	for _, component in ipairs(fishing.GetEntities(kind)) do
-		component.Owner:Remove()
-	end
 end
 
 function fishing.GetPlayers()
@@ -330,31 +281,9 @@ do -- stats and inventory: kept by the authority per player, stored through a re
 	end
 end
 
-do -- outfits: pac3 part trees from the original addon, turned into prefabs
-	function fishing.LoadOutfit(name)
-		return pac_outfit.Load("lua/fishing/outfits/" .. name .. ".lua")
-	end
-
-	function fishing.GetOutfitRecords(name, options)
-		local records, info = pac_outfit.ToRecords(fishing.LoadOutfit(name), options)
-		fishing.Outfits[name] = info
-		return records, info
-	end
-
-	-- returns the prefab name and the part name to node guid lookups
-	function fishing.RegisterOutfit(name)
-		local records, info = fishing.GetOutfitRecords(name, {Parent = "root"})
-		local entities = {{guid = "root", components = {transform = {}}}}
-
-		for _, record in ipairs(records) do
-			entities[#entities + 1] = record
-		end
-
-		local path = "fishing_outfit_" .. name
-		prefab.Register(path, {inputs = {}, entities = entities}).builtin = true
-		info.Path = path
-		return info
-	end
+-- pac3 part trees from the original addon, as scene records for prefabs
+function fishing.LoadOutfit(name)
+	return pac_outfit.Load("lua/fishing/outfits/" .. name .. ".lua")
 end
 
 return fishing

@@ -9,6 +9,7 @@ local players = import("goluwa/network/players.lua")
 local sounds = import("lua/sounds.lua")
 local bullets = import("lua/bullets.lua")
 local fishing = import("lua/fishing.lua")
+local FishingItem = import("lua/components/fishing_item.lua")
 local BUTTON = usercmd.BUTTON
 local META = objects.CreateTemplate("fishing_rod")
 META.Network = {
@@ -72,16 +73,13 @@ function META:GetHook()
 	return hook:IsValid() and hook.fishing_hook or nil
 end
 
+-- a part of the rod's outfit, its pivot or its model
 function META:GetNode(name)
-	local info = fishing.Outfits.rod
-	local guid = info and info.Nodes[name]
-	return guid and self.Owner.prefab:GetNode(guid)
+	return self.Owner.prefab:GetNode("rod_" .. name)
 end
 
 function META:GetModelNode(name)
-	local info = fishing.Outfits.rod
-	local guid = info and info.Models[name]
-	return guid and self.Owner.prefab:GetNode(guid)
+	return self.Owner.prefab:GetNode("rod_" .. name .. "_model")
 end
 
 -- where the line leaves the rod; the drawn rod has a node there, without one it is estimated from the aim
@@ -133,9 +131,10 @@ function META:CreateHook()
 			Position = self:GetTipPosition() - Vec3(0, self.MinLength, 0),
 			Scale = Vec3(1, 1, 1) * 0.3,
 		},
+		prefab = {Path = "fishing_hook"},
 		network = SERVER and {} or nil,
-		fishing_hook = {Rod = self.Owner:GetGUID()},
 	}
+	hook.fishing_hook:SetRod(self.Owner:GetGUID())
 	local client = players.GetClient(self:GetPlayer())
 
 	if client then hook:SetOwnedBy(client) end
@@ -174,9 +173,9 @@ end
 function META:Attach(component)
 	local hook = self:GetHook()
 
-	if not component:Attach(hook) then return false end
+	component:Attach(hook)
 
-	if component:GetType() == "fish" then
+	if component:GetKind() == "fish" then
 		fishing.Event("FishBite", self:GetPlayer(), component.Owner)
 	else
 		fishing.Event("BaitHooked", self:GetPlayer(), component.Owner)
@@ -191,7 +190,7 @@ function META:FindAttachable(hook)
 
 	local kind = hook:GetAttached("bait") and "fish" or "bait"
 
-	for _, component in ipairs(fishing.FindInRadius(hook:GetPosition(), self.AttachRadius, kind)) do
+	for _, component in ipairs(FishingItem.FindInRadius(hook:GetPosition(), self.AttachRadius, kind)) do
 		if component:CanAttach() then return component end
 	end
 end
@@ -243,7 +242,7 @@ function META:UpdateInventory(cmd, hook)
 	if catch then
 		if not self:IsReeledIn() then return end
 
-		fishing.AddItem(player, catch.Class)
+		fishing.AddItem(player, catch:GetClass())
 		catch.Owner:Remove()
 		sounds.Emit(player, "ambient/levels/citadel/pod_open1.wav", 60, math.randomf(2, 2.2))
 		return
@@ -251,12 +250,12 @@ function META:UpdateInventory(cmd, hook)
 
 	local class = self:GetSelectedClass()
 
-	if not class or not fishing.Get(class) or not fishing.RemoveItem(player, class) then
+	if not class or not fishing.GetInfo(class) or not fishing.RemoveItem(player, class) then
 		return
 	end
 
 	if self:IsReeledIn() then
-		local component = fishing.Create(class, hook:GetPosition()).fishing_entity
+		local component = fishing.Create(class, hook:GetPosition()).fishing_item
 		self:Attach(component)
 		sounds.Emit(player, "ambient/levels/citadel/pod_close1.wav", 60, math.randomf(2, 2.2))
 	else

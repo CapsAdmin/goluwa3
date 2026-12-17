@@ -13,6 +13,9 @@ META.Model = "models/props_junk/meathook001a.mdl"
 META.Scale = 0.3
 
 function META:Initialize()
+	if self.initialized then return end
+
+	self.initialized = true
 	self.attached = {}
 	self:AddGlobalEvent("Update")
 end
@@ -33,10 +36,6 @@ function META:OnEntityConstructed()
 				CollisionMask = bit.bnot(usercmd.HELD_COLLISION_GROUP),
 			}
 		)
-	end
-
-	if RENDER_3D then
-		self.Owner:AddComponent("visual", {ModelPath = self.Model})
 	end
 end
 

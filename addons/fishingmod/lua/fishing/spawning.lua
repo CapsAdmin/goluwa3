@@ -5,6 +5,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local bullets = import("lua/bullets.lua")
 local fishing = import("lua/fishing.lua")
 local FishingSeagull = import("lua/components/fishing_seagull.lua")
+local FishingItem = import("lua/components/fishing_item.lua")
 local spawning = {}
 -- hooks in the water leave samples of the bottom below them, one per sample cell
 spawning.SampleCell = fishing.Units(128)
@@ -33,7 +34,7 @@ local function is_ground(entity)
 	return not (
 		entity and
 		(
-			entity.fishing_entity or
+			entity.fishing_item or
 			entity.fishing_hook or
 			entity.fishing_seagull
 		)
@@ -93,24 +94,24 @@ function spawning.SpawnFish()
 
 	local position = spawning.Samples[math.random(#spawning.Samples)]
 	local spot = spawning.GetSpot(position)
-	local definition = fishing.Get(spot.class)
+	local info = fishing.GetInfo(spot.class)
 
 	if
-		fishing.CountClass(spot.class) >= definition.MaxSpawned or
-		math.random() <= definition.Rareness
+		#FishingItem.FindByClass(spot.class) >= info.MaxSpawned or
+		math.random() <= info.Rareness
 	then
 		return
 	end
 
 	local entity = fishing.Create(spot.class, position, {Rareness = spawning.GetSizeRareness(spot.depth)})
-	entity.fishing_entity:DelayRemove(100)
+	entity.fishing_item:DelayRemove(100)
 	return entity
 end
 
 function spawning.SpawnSeagull()
 	if
 		not fishing.IsSomeoneFishing() or
-		#fishing.GetEntities("bait") <= spawning.SeagullBaits
+		#FishingItem.FindInRadius(Vec3(), math.huge, "bait") <= spawning.SeagullBaits
 	then
 		return
 	end
@@ -131,8 +132,8 @@ function spawning.SpawnSeagull()
 	return Entity.New{
 		Name = "fishing_seagull",
 		transform = {Position = position},
+		prefab = {Inputs = {Size = math.randomf(0.75, 4)}, Path = "fishing_seagull"},
 		network = SERVER and {} or nil,
-		fishing_seagull = {Size = math.randomf(0.75, 4)},
 	}
 end
 

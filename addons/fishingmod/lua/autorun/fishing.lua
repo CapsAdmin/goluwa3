@@ -8,17 +8,9 @@ local weapons = import("lua/weapons.lua")
 local fishing = import("lua/fishing.lua")
 local spawning = import("lua/fishing/spawning.lua")
 fishing.Mount()
-import("lua/fishing/base_bait.lua")
-import("lua/fishing/base_fish.lua")
-
-for _, kind in ipairs{"bait", "fish"} do
-	for _, file in ipairs(vfs.Find("lua/fishing/" .. kind .. "/%.lua$")) do
-		import("lua/fishing/" .. kind .. "/" .. file)
-	end
+for _, file in ipairs(vfs.Find("lua/fishing/prefabs/%.lua$")) do
+	import("lua/fishing/prefabs/" .. file)
 end
-
-fishing.RegisterOutfit("bomb")
-fishing.RegisterOutfit("rowing_zombie")
 
 do
 	local rod = import("lua/weapons/fishing_rod.lua")

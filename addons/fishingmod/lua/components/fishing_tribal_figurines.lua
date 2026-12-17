@@ -1,7 +1,9 @@
+local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local sounds = import("lua/sounds.lua")
 local fishing = import("lua/fishing.lua")
+local FishingItem = import("lua/components/fishing_item.lua")
 local MATERIALS = {
 	"models/humans/male/group01/joe_facemap",
 	"models/humans/male/group01/van_facemap",
@@ -30,52 +32,51 @@ local GREETINGS = {
 	"vo/npc/male01/hi01.wav",
 	"vo/npc/male01/hi02.wav",
 }
-local FISH = {
-	ClassName = "tribal_figurines",
-	Type = "fish",
-	Model = "models/dav0r/hoverball.mdl",
-	Mass = 1,
-	BuoyancyDensity = 700,
-	Forward = false,
-	Rareness = 0.8,
-	FlockRange = fishing.Units(2000),
-	FlockAcceleration = 1,
-	-- the original greeted on one tick in ten, here about once every ten seconds per figurine
-	GreetInterval = 10,
-	Description = "An ancient fish that has the\nability to mimic the\nappearance of all the\nplayer models.",
-}
+-- wears the face of a random player model, greets now and then and swims toward the middle of the others nearby
+local META = objects.CreateTemplate("fishing_tribal_figurines")
+META:StartStorable()
+META:GetSet("FlockRange", fishing.Units(2000))
+META:GetSet("FlockAcceleration", 1)
+-- the original greeted on one tick in ten, here about once every ten seconds per figurine
+META:GetSet("GreetInterval", 10)
+META:EndStorable()
 
-function FISH:PostInit()
-	if network.HasAuthority() then
-		self:SetMaterial(MATERIALS[math.random(#MATERIALS)])
+function META:GetItem()
+	return self.Owner.fishing_item
+end
+
+function META:OnEntityConstructed()
+	local item = self:GetItem()
+
+	if network.HasAuthority() and item.Material == "" then
+		item:SetMaterial(MATERIALS[math.random(#MATERIALS)])
 	end
 end
 
--- figurines swim toward the middle of the others nearby
-function FISH:PreMove(body, dt)
-	local definition = self:GetDefinition()
+function META:OnFishMove(body, dt)
+	local item = self:GetItem()
 
-	if math.random() < dt / definition.GreetInterval then
+	if math.random() < dt / self.GreetInterval then
 		sounds.Emit(self.Owner, GREETINGS[math.random(#GREETINGS)], 70, math.randomf(2, 2.5))
 	end
 
-	local position = self:GetPosition()
+	local position = item:GetPosition()
 	local center = Vec3()
 	local count = 0
 
-	for _, component in ipairs(fishing.FindInRadius(position, definition.FlockRange, "fish")) do
-		if component.Class == self.Class then
-			center = center + component:GetPosition()
+	for _, other in ipairs(FishingItem.FindInRadius(position, self.FlockRange, "fish")) do
+		if other:GetClass() == item:GetClass() then
+			center = center + other:GetPosition()
 			count = count + 1
 		end
 	end
 
-	if count > 1 and self:IsInWater() then
+	if count > 1 and item:IsInWater() then
 		local offset = center / count - position
 		local jitter = Vec3(math.randomf(-1, 1), math.randomf(-1, 1), math.randomf(-1, 1)) * 2
-		self:Accelerate(offset * definition.FlockAcceleration + jitter, dt)
-		self:Damp(3, dt)
+		item:Accelerate(offset * self.FlockAcceleration + jitter, dt)
+		item:Damp(3, dt)
 	end
 end
 
-return fishing.Register(FISH)
+return META:Register()

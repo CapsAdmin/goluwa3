@@ -5,6 +5,7 @@ local react = import("goluwa/render2d/ui/react.lua")
 local ui = import("goluwa/render2d/ui/react_ui.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
 local fishing = import("lua/fishing.lua")
+local FishingItem = import("lua/components/fishing_item.lua")
 local rod_screen = {}
 rod_screen.Width = 160
 rod_screen.Height = 160
@@ -22,17 +23,17 @@ local function read(rod)
 		local items = {}
 
 		for i, item in ipairs(fishing.GetInventorySorted(rod:GetInventory())) do
-			local definition = fishing.Get(item.class)
-			items[i] = {Class = item.class, Name = definition and definition.Name or item.class, Count = item.count}
+			local info = fishing.GetInfo(item.class)
+			items[i] = {Class = item.class, Name = info and info.Label or item.class, Count = item.count}
 		end
 
 		local selected = rod:GetSelectedClass()
-		local definition = selected and fishing.Get(selected)
+		local info = selected and fishing.GetInfo(selected)
 		return {
 			Mode = "inventory",
 			Items = items,
 			Selected = selected,
-			Description = definition and definition.Description,
+			Description = info and info.Description,
 		}
 	end
 
@@ -185,13 +186,13 @@ local function draw_sonar(visual, rod)
 		fx, fz = forward.x / length, forward.z / length
 	end
 
-	for _, component in ipairs(fishing.FindInRadius(origin, SONAR_RANGE)) do
+	for _, component in ipairs(FishingItem.FindInRadius(origin, SONAR_RANGE)) do
 		local offset = component:GetPosition() - origin
 		local x = offset.x * -fz + offset.z * fx
 		local y = -(offset.x * fx + offset.z * fz)
 		local bright = math.clamp(1 - (component:GetWaterDepth() or 0) / 20, 0.3, 1)
-		local color = component:GetType() == "fish" and fish or bait
-		local blip = component:GetType() == "fish" and math.clamp(math.floor(component.Size * 2), 2, 6) or 2
+		local color = component:GetKind() == "fish" and fish or bait
+		local blip = component:GetKind() == "fish" and math.clamp(math.floor(component.Size * 2), 2, 6) or 2
 		render2d.SetColor(color.r * bright, color.g * bright, color.b * bright, 1)
 		render2d.DrawRect(math.floor(cx + x * scale - blip / 2), math.floor(cy + y * scale - blip / 2), blip, blip)
 	end
