@@ -169,6 +169,17 @@ function constraints.RemoveAllConstraints()
 	end
 end
 
+-- the physics state drops a removed body's constraints and says so a step later, when the body may be NULL already
+function constraints.OnBodyRemoved(body)
+	for i = #tracked, 1, -1 do
+		local proxy = tracked[i]
+
+		if rawget(proxy, "Body0") == body or rawget(proxy, "Body1") == body then
+			untrack(proxy)
+		end
+	end
+end
+
 function constraints.OnRemoved(handle)
 	local proxy = proxies[handle]
 

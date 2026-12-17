@@ -9,6 +9,7 @@ local Collider = import("goluwa/physics/collider.lua")
 local RigidBody = import("goluwa/physics/rigid_body.lua")
 local body_rows = import("goluwa/physics/body_rows.lua")
 local remote = import("goluwa/physics/remote.lua")
+local constraints = import("goluwa/physics/constraints.lua")
 local wire = import("goluwa/physics/wire.lua")
 local META = objects.CreateTemplate("rigid_body")
 META.Base = RigidBody
@@ -182,6 +183,7 @@ end
 function META:OnRemove()
 	if self.Handle then remote.Send("remove", self.Handle) end
 
+	constraints.OnBodyRemoved(self)
 	remote.FreeHandle(self.RowHandle)
 	self.Handle = nil
 	self:UpdateMovable(true)

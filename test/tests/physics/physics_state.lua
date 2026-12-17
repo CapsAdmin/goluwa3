@@ -312,3 +312,27 @@ T.TestPhysics("pushing a body that was removed this frame does nothing, as a bul
 	other:Remove()
 	physics.FinishSteps()
 end)
+
+T.TestPhysics("removing a welded body lets go of the weld at once, before the body is made NULL and the physics state reports it", function()
+	local constraints = import("goluwa/physics/constraints.lua")
+	local objects = import("goluwa/objects/objects.lua")
+	local a = falling_box()
+	local b = Entity.New{
+		transform = {Position = Vec3(0, 12, 0)},
+		rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))},
+	}
+	local weld = constraints.Weld(a.rigid_body, b.rigid_body, Vec3(0, 11, 0))
+	b:Remove()
+	T(weld:IsValid())["=="](false)
+	objects.CheckRemovedObjects()
+	physics.QueueSteps(1 / 60)
+	physics.FinishSteps()
+	physics.QueueSteps(1 / 60)
+	physics.FinishSteps()
+	weld:Remove()
+	T(
+		a.rigid_body:ShouldCollide(Entity.New{transform = {}, rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))}}.rigid_body)
+	)["=="](true)
+	a:Remove()
+	physics.FinishSteps()
+end)
