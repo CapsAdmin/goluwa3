@@ -21,7 +21,25 @@ end
 
 T.Test("every bait and fish from the original is a spawnable prefab of its own", function()
 	local prefab = import("goluwa/entities/prefab.lua")
-	T(table.concat(fishing.GetClasses("bait"), ","))["=="]("fishing_chinese,fishing_hula_flyer,fishing_melon")
+	local sold = {}
+
+	for _, class in ipairs(fishing.GetClasses("bait")) do
+		for _, model in ipairs(fishing.GetInfo(class).Models) do
+			sold[model:lower()] = true
+		end
+	end
+
+	for _, class in ipairs(fishing.GetClasses("fish")) do
+		local catch = fishing.GetInfo(class).Catch
+		local found = not (catch and catch.Bait)
+
+		for _, model in ipairs(catch and catch.Bait or {}) do
+			found = found or sold[model:lower()]
+		end
+
+		T(found and "some bait catches it" or class)["=="]("some bait catches it")
+	end
+
 	T(#fishing.GetClasses("fish"))[">="](6)
 	T(fishing.GetInfo("fishing_hula_flyer").Label)["=="]("hula flyer")
 	T(fishing.GetInfo("fishing_bomb").Kind)["=="]("fish")

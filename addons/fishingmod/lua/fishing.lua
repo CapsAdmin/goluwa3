@@ -53,7 +53,8 @@ end
 -- Name, Kind ("fish" or "bait"), Model, Models (one of them at random per item, in place of Model), HideModel, Mass,
 -- BuoyancyDensity, AttachOffset, Nodes (child records), Components (more root components, the fish or bait one
 -- included), Swims (false for things that do not swim to the bait but go on the hook as they are caught), and the info
--- fields Description, MaxSpawned, Scalable (false for things that always spawn at size 1) and Catch.
+-- fields Description, MaxSpawned, Scalable (false for things that always spawn at size 1), Catch, and for bait the shop's
+-- Price and Level when they are not worked out from the catches it brings.
 -- Catch is how the first fishing mod caught it, for its gameplay: Bait (the bait models that catch it, nil for any or
 -- none), MinDepth and MaxDepth (meters from the surface to the ground below the hook), Level, Experience, Value, Yank (how hard the bobber dips),
 -- Rareness (its weight in the catch roll, 1000 and up, rarer when higher), Sellable (false for catches that are cashed
@@ -95,6 +96,9 @@ function fishing.ItemPrefab(options)
 			Label = options.Name:gsub("_", " "),
 			Description = options.Description or "no description ...",
 			Swims = kind == "fish" and options.Swims ~= false,
+			Models = options.Models or {model},
+			Price = options.Price,
+			Level = options.Level,
 			MaxSpawned = options.MaxSpawned or 30,
 			Scalable = options.Scalable ~= false,
 			Catch = options.Catch,

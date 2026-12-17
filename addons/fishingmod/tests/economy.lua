@@ -2,6 +2,7 @@ local T = import("test/environment.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local event = import("goluwa/event.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local BoxShape = import("goluwa/physics/shapes/box.lua")
 local fishing = import("lua/fishing.lua")
 import("addons/fishingmod/lua/autorun/fishing.lua")
 
@@ -66,15 +67,19 @@ T.TestPhysics("a catch is its catcher's and rewards them once, and is worth its 
 	player:Remove()
 end)
 
-T.TestPhysics("the merchant buys a caught catch set on his pallet and pays its catcher", function()
+T.TestPhysics("the merchant buys a caught catch set on his red tarp and pays its catcher", function()
 	local player = new_player()
+	local ground = Entity.New{
+		transform = {Position = Vec3(0, -0.5, 0)},
+		rigid_body = {Shape = BoxShape.New(Vec3(40, 1, 40)), MotionType = "static"},
+	}
 	local merchant = Entity.New{
 		Name = "merchant",
 		transform = {Position = Vec3(0, 0, 0)},
 		prefab = {Path = "fishing_merchant"},
 	}
 	local component = merchant.fishing_merchant
-	local on_pallet = component:GetPalletPosition() + Vec3(0, 0.3, 0)
+	local on_tarp = component:GetSellPosition() + Vec3(0, 0.3, 0)
 
 	local function create(class, position, caught)
 		local item = fishing.Create(class, position, {Size = 1}).fishing_item
@@ -84,12 +89,12 @@ T.TestPhysics("the merchant buys a caught catch set on his pallet and pays its c
 		return item
 	end
 
-	local caught = create("fishing_dumb_fish", on_pallet, true)
-	local uncaught = create("fishing_dumb_fish", on_pallet + Vec3(0.3, 0, 0), false)
-	local beside = create("fishing_dumb_fish", on_pallet + Vec3(3, 0, 0), true)
-	local wares = component:GetWares()
-	T(#wares)["=="](1)
-	T(wares[1])["=="](caught)
+	local caught = create("fishing_dumb_fish", on_tarp, true)
+	local uncaught = create("fishing_dumb_fish", on_tarp + Vec3(0.3, 0, 0), false)
+	local beside = create("fishing_dumb_fish", on_tarp + Vec3(3, 0, 0), true)
+	local catches = component:GetCatches()
+	T(#catches)["=="](1)
+	T(catches[1])["=="](caught)
 
 	T.WaitUntil(function()
 		return not caught.Owner:IsValid()
@@ -100,6 +105,65 @@ T.TestPhysics("the merchant buys a caught catch set on his pallet and pays its c
 	T(beside.Owner:IsValid())["=="](true)
 	uncaught.Owner:Remove()
 	beside.Owner:Remove()
+	merchant:Remove()
+	ground:Remove()
+	player:Remove()
+end)
+
+T.Test("bait costs what the catches it brings are worth and needs the level of the easiest", function()
+	local shop = import("lua/fishing/shop.lua")
+	T(shop.GetCatches("fishing_bugbait")[1])["=="]("fishing_dumb_fish")
+	-- the gnome's bottles count bugbait too
+	T(shop.GetBasePrice("fishing_bugbait"))["=="]((700 + 500) / 2)
+	T(shop.GetLevel("fishing_bugbait"))["=="](10)
+	T(shop.GetBasePrice("fishing_melon"))["=="](233)
+	T(shop.GetLevel("fishing_melon"))["=="](3)
+	T(shop.GetBasePrice("fishing_chinese"))["=="](10)
+	T(shop.GetLevel("fishing_chinese"))["=="](0)
+	T(shop.GetBaits()[1])["=="]("fishing_chinese")
+
+	for time = 0, 3000, 300 do
+		local sale = shop.GetSale("fishing_bugbait", time)
+		T(sale >= shop.MinSale and sale <= 1)["=="](true)
+		T(shop.GetSale("fishing_bugbait", time + 1))["=="](sale)
+	end
+
+	T(shop.GetSale("fishing_bugbait", 0) ~= shop.GetSale("fishing_bugbait", 300))["=="](true)
+end)
+
+T.Test("buying bait takes the money and puts one in the inventory once the level allows it", function()
+	local shop = import("lua/fishing/shop.lua")
+	local player = new_player()
+	local price = shop.GetPrice("fishing_bugbait", 0)
+	fishing.AddMoney(player, price)
+	T(select(2, shop.Buy(player, "fishing_bugbait", 0)))["=="]("level")
+	fishing.AddExperience(player, fishing.GetLevelExperience(10) + 1)
+	T(shop.Buy(player, "fishing_bugbait", 0))["=="](true)
+	T(fishing.GetStats(player).money)["=="](0)
+	T(fishing.GetInventory(player).fishing_bugbait)["=="](1)
+	T(select(2, shop.Buy(player, "fishing_bugbait", 0)))["=="]("money")
+	player:Remove()
+end)
+
+T.TestPhysics("the merchant lays out a ware for every bait that sells it when used", function()
+	local shop = import("lua/fishing/shop.lua")
+	local player = new_player()
+	local merchant = Entity.New{Name = "merchant", transform = {}, prefab = {Path = "fishing_merchant"}}
+	local ware
+
+	for _, child in ipairs(merchant:GetChildrenList()) do
+		if child.fishing_ware and child.fishing_ware.Class == "fishing_chinese" then
+			ware = child
+		end
+	end
+
+	T(ware ~= nil)["=="](true)
+	T(#merchant.fishing_merchant.wares >= 18)["=="](true)
+	fishing.AddMoney(player, 100)
+	T(ware:CallLocalEvent("OnUse", player))["=="](true)
+	T(fishing.GetInventory(player).fishing_chinese)["=="](1)
+	T(fishing.GetStats(player).money)["=="](100 - shop.GetPrice("fishing_chinese"))
+	T(ware.fishing_ware:GetPrompt():find("chinese") ~= nil)["=="](true)
 	merchant:Remove()
 	player:Remove()
 end)
