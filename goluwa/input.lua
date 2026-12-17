@@ -280,5 +280,14 @@ do
 	end
 end
 
+-- the numpad enter is the same key as enter everywhere, like left and right shift are both shift
+function input.IsEnterKey(key)
+	return key == "enter" or key == "numpad_enter"
+end
+
+function input.IsEnterDown()
+	return input.IsKeyDown("enter") or input.IsKeyDown("numpad_enter")
+end
+
 input.TriggerMouse = input.SetupInputEvent("Mouse")
 return input

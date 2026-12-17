@@ -2,6 +2,7 @@ local Vec2 = import("goluwa/structs/vec2.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local ScrollablePanel = import("goluwa/render2d/ui/elements/scrollable_panel.lua")
 local system = import("goluwa/system.lua")
+local input = import("goluwa/input.lua")
 local META = Panel:CreateTemplate("virtual_grid")
 META.Base = ScrollablePanel
 META:StartStorable()
@@ -124,7 +125,7 @@ local function on_content_key_input(content, key, press)
 		target = target - page
 	elseif key == "page_down" then
 		target = target + page
-	elseif key == "enter" or key == "numpad_enter" then
+	elseif input.IsEnterKey(key) then
 		grid.OnActivate(grid._items[grid._selected_index], grid._selected_index)
 		return true
 	else

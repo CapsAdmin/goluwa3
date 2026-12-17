@@ -310,7 +310,7 @@ function META:autocomplete_key(key)
 		session:Move(key == "up" and -1 or 1)
 		self:update_ghost()
 		return true
-	elseif key == "enter" and session:IsExplicit() and not modified then
+	elseif input.IsEnterKey(key) and session:IsExplicit() and not modified then
 		self:AcceptAutocomplete()
 		return true
 	elseif key == "right" and not modified and self._text_panel.text.GhostText ~= "" then
@@ -341,7 +341,7 @@ function META:history_search_key(key)
 		if key == "escape" then
 			self:end_history_search(true)
 			return true
-		elseif key == "enter" or key == "tab" then
+		elseif input.IsEnterKey(key) or key == "tab" then
 			self:end_history_search(false, self.Autocomplete:GetCompletion())
 			return true
 		elseif key == "r" and editor.ControlDown then

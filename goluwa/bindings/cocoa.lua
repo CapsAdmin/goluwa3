@@ -478,7 +478,7 @@ local keycodes = {
 	[0x21] = "[",
 	[0x22] = "i",
 	[0x23] = "p",
-	[0x24] = "return",
+	[0x24] = "enter",
 	[0x25] = "l",
 	[0x26] = "j",
 	[0x27] = "'",
@@ -526,6 +526,7 @@ local keycodes = {
 	[0x6D] = "f10",
 	[0x67] = "f11",
 	[0x6F] = "f12",
+	[0x4C] = "numpad_enter",
 }
 local last_modifier_flags = 0
 

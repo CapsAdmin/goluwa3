@@ -1,5 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local system = import("goluwa/system.lua")
+local input = import("goluwa/input.lua")
 local META = objects.CreateTemplate("clickable")
 local shared_double_click_times = setmetatable({}, {__mode = "k"})
 META:StartStorable()
@@ -54,7 +55,7 @@ end
 function META:OnKeyInput(key, press)
 	if self.Disabled then return end
 
-	if press and (key == "enter" or key == "numpad_enter") then
+	if press and input.IsEnterKey(key) then
 		self.Owner:CallLocalEvent("OnClick")
 		return true
 	end

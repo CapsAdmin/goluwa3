@@ -5,6 +5,7 @@ local Color = import("goluwa/structs/color.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local system = import("goluwa/system.lua")
 local event = import("goluwa/event.lua")
+local input = import("goluwa/input.lua")
 local sequence_editor = import("goluwa/sequence_editor.lua")
 local pretext = import("goluwa/pretext/init.lua")
 local utf8 = import("goluwa/string/utf8.lua")
@@ -397,7 +398,8 @@ function META:Initialize()
 					self.preferred_caret_x = nil
 				end
 
-				self.editor:OnKeyInput(key)
+				-- the editor is shared with the terminal and only knows enter
+				self.editor:OnKeyInput(input.IsEnterKey(key) and "enter" or key)
 				self:ResetCaretBlink()
 				self:CursorMoved()
 			end

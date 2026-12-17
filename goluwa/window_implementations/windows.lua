@@ -423,6 +423,11 @@ return function(META)
 			return bit_band(lparam, 0x01000000) ~= 0 and "right_control" or "left_control"
 		end
 
+		-- the numpad enter is VK_RETURN with the extended bit
+		if vk == 0x0D and bit_band(lparam, 0x01000000) ~= 0 then
+			return "numpad_enter"
+		end
+
 		if vk == 0x12 then
 			return bit_band(lparam, 0x01000000) ~= 0 and "right_alt" or "left_alt"
 		end

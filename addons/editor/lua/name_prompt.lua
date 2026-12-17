@@ -1,4 +1,5 @@
 local Vec2 = import("goluwa/structs/vec2.lua")
+local input = import("goluwa/input.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local react = import("goluwa/render2d/ui/react.lua")
 local Window = react.Element(import("goluwa/render2d/ui/widgets/window.lua"))
@@ -74,7 +75,7 @@ local NamePrompt = react.Component(
 					ScrollX = false,
 					ScrollY = false,
 					OnKeyInput = |_,key,press|-> do
-						if press and key == "enter" then
+						if press and input.IsEnterKey(key) then
 							submit()
 							return true
 						end

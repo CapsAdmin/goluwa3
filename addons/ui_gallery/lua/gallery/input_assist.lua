@@ -1,4 +1,5 @@
 local Vec2 = import("goluwa/structs/vec2.lua")
+local input = import("goluwa/input.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local react = import("goluwa/render2d/ui/react.lua")
 local ui = import("goluwa/render2d/ui/react_ui.lua")
@@ -101,7 +102,7 @@ return {
 						Hint = "press up for earlier input",
 						History = history,
 						OnKeyInput = |text_edit,key,press|-> do
-							if key == "enter" and press and text_edit:GetText() ~= "" then
+							if input.IsEnterKey(key) and press and text_edit:GetText() ~= "" then
 								text_edit:CommitHistory()
 								set_log("submitted: " .. text_edit:GetText())
 								text_edit:SetText("")

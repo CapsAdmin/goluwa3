@@ -4,6 +4,7 @@ local Control = import("goluwa/render2d/ui/widgets/properties/control.lua")
 local Text = import("goluwa/render2d/ui/elements/text.lua")
 local objects = import("goluwa/objects/objects.lua")
 local system = import("goluwa/system.lua")
+local input = import("goluwa/input.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
 local META = Panel:CreateTemplate("property_value")
 META.Base = Control
@@ -44,7 +45,7 @@ local function on_text_key_input(text, key, press)
 
 	if not field._editing or not press then return end
 
-	if key == "enter" then return field:end_editing(true) end
+	if input.IsEnterKey(key) then return field:end_editing(true) end
 
 	if key == "escape" then return field:end_editing(false) end
 end

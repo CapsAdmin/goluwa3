@@ -145,7 +145,7 @@ local ChatWindow = react.Component(
 							if key == "escape" then
 								chatbox.Hide()
 								return true
-							elseif key == "enter" and not input.IsShiftDown() then
+							elseif input.IsEnterKey(key) and not input.IsShiftDown() then
 								chatbox.text_edit:CommitHistory()
 								event.Call("ChatBoxInput", chatbox.text_edit:GetText())
 								chatbox.Hide()

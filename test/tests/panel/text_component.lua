@@ -261,3 +261,23 @@ T.Test2D("changing a text without changing its size does not dirty the layout", 
 	fixed:Remove()
 	fit:Remove()
 end)
+
+T.Test2D("the numpad enter types a newline into a focused text like enter", function()
+	local objects = import("goluwa/objects/objects.lua")
+	local pnl = Panel.New{
+		Parent = Panel.World,
+		Name = "numpad_enter_test",
+		transform = true,
+		text = true,
+	}
+	pnl.transform:SetSize(Vec2(100, 64))
+	pnl.text:SetFont(new_mock_font())
+	pnl.text:SetEditable(true)
+	pnl.text:SetText("foo")
+	pnl.text.editor:SetCursor(#pnl.text:GetText() + 1)
+	objects.SetFocusedObject(pnl)
+	pnl:CallLocalEvent("OnKeyInput", "numpad_enter", true)
+	T(pnl.text:GetText())["=="]("foo\n")
+	objects.SetFocusedObject(NULL)
+	pnl:Remove()
+end)

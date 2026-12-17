@@ -5,6 +5,7 @@ local ScrollablePanel = import("goluwa/render2d/ui/elements/scrollable_panel.lua
 local theme = import("goluwa/render2d/ui/theme.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local system = import("goluwa/system.lua")
+local input = import("goluwa/input.lua")
 local META = Panel:CreateTemplate("tree_table")
 META.CMP.transform = {}
 META.CMP.layout = {
@@ -235,7 +236,7 @@ local function on_content_key_input(content, key, press)
 				break
 			end
 		end
-	elseif key == "enter" or key == "numpad_enter" then
+	elseif input.IsEnterKey(key) then
 		self:activate(row.node)
 		return true
 	else
