@@ -43,13 +43,13 @@ T.Test("the first fishing mod's catches are fish with how it caught them", funct
 		local info = fishing.GetInfo(class)
 		T(info.Kind)["=="]("fish")
 		T(info.Catch.Level >= 0 and info.Catch.Rareness >= 1000)["=="](true)
-		T(info.Rareness >= 0 and info.Rareness < 1)["=="](true)
 	end
 
 	T(fishing.GetInfo("fishing_junk").Catch.Bait)["=="](nil)
 	T(fishing.GetInfo("fishing_dumb_fish").Catch.Bait[1])["=="]("models/weapons/w_bugbait.mdl")
 	T(fishing.GetInfo("fishing_rock").Catch.Sellable)["=="](false)
-	T(fishing.GetInfo("fishing_explosive_barrel").Rareness)["=="](0)
+	T(fishing.GetInfo("fishing_dumb_fish").Swims)["=="](true)
+	T(fishing.GetInfo("fishing_junk").Swims)["=="](false)
 end)
 
 T.TestPhysics("a catch with many models is one of them, and a catch that does not scale spawns at size 1", function()

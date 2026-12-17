@@ -3,6 +3,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "diamond",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/props_debris/concrete_chunk05g.mdl",
 	HideModel = true,
 	Mass = 10,

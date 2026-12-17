@@ -29,11 +29,17 @@ local function read(rod)
 
 		local selected = rod:GetSelectedClass()
 		local info = selected and fishing.GetInfo(selected)
+		local experience = rod:GetStat("experience")
+		local level = fishing.GetLevel(experience)
+		local from, to = fishing.GetLevelExperience(level), fishing.GetLevelExperience(level + 1)
 		return {
 			Mode = "inventory",
 			Items = items,
 			Selected = selected,
 			Description = info and info.Description,
+			Level = level,
+			Progress = (experience - from) / (to - from),
+			Money = rod:GetStat("money"),
 		}
 	end
 
@@ -123,6 +129,15 @@ local function inventory(state)
 	return {
 		header("INVENTORY", #state.Items > VISIBLE_ROWS and (selected_index .. "/" .. #state.Items) or nil),
 		body{
+			ui.Row{layout = {GrowWidth = 1, FitHeight = true, ChildGap = "S", AlignmentY = "center"}}{
+				label("LV " .. state.Level, "secondary"),
+				ui.ProgressBar{
+					Value = state.Progress,
+					Color = "positive",
+					layout = {GrowWidth = 1, MinSize = Vec2(0, 6), MaxSize = Vec2(math.huge, 6)},
+				},
+				label("$" .. state.Money),
+			},
 			ui.Column{
 				layout = {GrowWidth = 1, GrowHeight = 1, FitHeight = false, AlignmentX = "stretch", ChildGap = "XXS"},
 			}(rows),

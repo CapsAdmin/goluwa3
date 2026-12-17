@@ -13,6 +13,8 @@ local UP = Vec3(0, 1, 0)
 local META = objects.CreateTemplate("fishing_fish")
 META:StartStorable()
 -- the model axis that points where the fish swims; a zero vector for fish that do not turn
+-- false for things that only sink or float: they neither go for bait nor fight the line
+META:GetSet("Swims", true)
 META:GetSet("Forward", Vec3(0, 0, -1))
 -- turn only around the vertical axis
 META:IsSet("KeepUpright", false)
@@ -69,7 +71,7 @@ function META:OnPhysicsUpdate(dt)
 		body:SetBuoyancyDensity(item:GetBuoyancyDensity())
 	end
 
-	if self.Owner:CallLocalEvent("OnFishMove", body, dt) ~= false then
+	if self.Swims and self.Owner:CallLocalEvent("OnFishMove", body, dt) ~= false then
 		local hook = item:GetHook()
 
 		if hook then
@@ -162,6 +164,12 @@ function META:MoveToBite(dt)
 
 	if distance < 0.15 * bait.Size + 0.15 * item.Size then
 		bait.Owner.fishing_bait:TakeBite(self)
+		local hook = bait:GetHook()
+
+		if hook and not hook:GetAttached("fish") and item:CanAttach() then
+			hook:GetRod():Attach(item)
+		end
+
 		return true
 	end
 end

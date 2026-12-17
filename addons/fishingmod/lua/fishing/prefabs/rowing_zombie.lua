@@ -10,7 +10,8 @@ local function oar(side)
 		parent = "root",
 		properties = {Name = guid},
 		components = {transform = {}},
-	}, {
+	},
+	{
 		guid = guid .. "_model",
 		parent = guid,
 		properties = {Name = guid .. "_model"},
@@ -28,8 +29,16 @@ return fishing.RegisterItem{
 	Model = "models/props_canal/boat002b.mdl",
 	Mass = 60,
 	BuoyancyDensity = 300,
-	Rareness = 0.999,
 	MaxSpawned = 5,
+	Catch = {
+		MinDepth = 0,
+		MaxDepth = math.huge,
+		Level = 0,
+		Experience = 500,
+		Value = 1000,
+		Yank = 500,
+		Rareness = 50000,
+	},
 	Description = "A zombie in a boat with a\nturret. It keeps the seagulls\naway.",
 	Components = {
 		fishing_fish = {

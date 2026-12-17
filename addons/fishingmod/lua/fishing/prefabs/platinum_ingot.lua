@@ -3,6 +3,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "platinum_ingot",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/props_mining/ingot001.mdl",
 	HideModel = true,
 	Mass = 10,

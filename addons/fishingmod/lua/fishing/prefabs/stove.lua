@@ -3,6 +3,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "stove",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/props_c17/furniturestove001a.mdl",
 	Mass = 80,
 	BuoyancyDensity = 2000,

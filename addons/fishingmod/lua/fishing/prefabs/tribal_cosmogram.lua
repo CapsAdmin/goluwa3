@@ -4,6 +4,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "tribal_cosmogram",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/props_combine/breenglobe.mdl",
 	Mass = 10,
 	BuoyancyDensity = fishing.WaterDensity / 1.5,

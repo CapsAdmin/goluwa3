@@ -19,6 +19,9 @@ fishing.DefaultStats = {
 	string_length = 95,
 	line_strength = 250,
 	inventory = {},
+	experience = 0,
+	money = 0,
+	catches = 0,
 }
 
 -- the models, sounds and materials come from garry's mod
@@ -49,10 +52,10 @@ end
 -- and any components of its own, and the nodes below it. options:
 -- Name, Kind ("fish" or "bait"), Model, Models (one of them at random per item, in place of Model), HideModel, Mass,
 -- BuoyancyDensity, AttachOffset, Nodes (child records), Components (more root components, the fish or bait one
--- included), and the info fields Description, Rareness (the chance a spawn of it is skipped), MaxSpawned, Scalable
--- (false for things that always spawn at size 1) and Catch.
+-- included), Swims (false for things that do not swim to the bait but go on the hook as they are caught), and the info
+-- fields Description, MaxSpawned, Scalable (false for things that always spawn at size 1) and Catch.
 -- Catch is how the first fishing mod caught it, for its gameplay: Bait (the bait models that catch it, nil for any or
--- none), MinDepth and MaxDepth (meters of line out), Level, Experience, Value, Yank (how hard the bobber dips),
+-- none), MinDepth and MaxDepth (meters from the surface to the ground below the hook), Level, Experience, Value, Yank (how hard the bobber dips),
 -- Rareness (its weight in the catch roll, 1000 and up, rarer when higher), Sellable (false for catches that are cashed
 -- in by using them) and CashIn ({min, max} money for using it)
 function fishing.ItemPrefab(options)
@@ -75,8 +78,10 @@ function fishing.ItemPrefab(options)
 	components["fishing_" .. kind] = {}
 
 	for name, values in pairs(options.Components or {}) do
-		components[name] = values
+		components[name] = table.copy(values)
 	end
+
+	if kind == "fish" then components.fishing_fish.Swims = options.Swims ~= false end
 
 	local entities = {{guid = "root", components = components}}
 
@@ -89,7 +94,7 @@ function fishing.ItemPrefab(options)
 			Kind = kind,
 			Label = options.Name:gsub("_", " "),
 			Description = options.Description or "no description ...",
-			Rareness = options.Rareness or fishing.CatchRareness(options.Catch) or 0,
+			Swims = kind == "fish" and options.Swims ~= false,
 			MaxSpawned = options.MaxSpawned or 30,
 			Scalable = options.Scalable ~= false,
 			Catch = options.Catch,
@@ -107,11 +112,6 @@ function fishing.ItemPrefab(options)
 		},
 		entities = entities,
 	}
-end
-
--- a catch roll weight of the first fishing mod as the chance a spawn is skipped: 1000, the commonest, is never skipped
-function fishing.CatchRareness(catch)
-	return catch and 1 - 1000 / catch.Rareness
 end
 
 function fishing.RegisterItem(options)
@@ -282,6 +282,52 @@ do -- stats and inventory: kept by the authority per player, stored through a re
 
 	function fishing.AddItem(player, class)
 		fishing.SetItemCount(player, class, (fishing.GetInventory(player)[class] or 0) + 1)
+	end
+
+	-- the original's curve: level L takes 100 * L^1.4 experience
+	function fishing.GetLevel(experience)
+		return math.floor((experience / 100) ^ (1 / 1.4))
+	end
+
+	function fishing.GetLevelExperience(level)
+		return 100 * level ^ 1.4
+	end
+
+	function fishing.AddExperience(player, amount)
+		local stats = fishing.GetStats(player)
+		local level = fishing.GetLevel(stats.experience)
+		fishing.SetStat(player, "experience", stats.experience + amount)
+		local new_level = fishing.GetLevel(stats.experience)
+
+		if new_level > level then fishing.Event("LevelUp", player, new_level) end
+	end
+
+	function fishing.AddMoney(player, amount)
+		fishing.SetStat(player, "money", fishing.GetStats(player).money + amount)
+	end
+
+	-- a fish that bites a player's hook is theirs: it counts as a catch and gives its experience once
+	function fishing.RewardCatch(player, item)
+		if item.Catcher ~= "" then return end
+
+		item:SetCatcher(player:GetGUID())
+		local catch = fishing.GetInfo(item:GetClass()).Catch
+		fishing.SetStat(player, "catches", fishing.GetStats(player).catches + 1)
+
+		if catch and catch.Experience then
+			fishing.AddExperience(player, catch.Experience)
+		end
+	end
+
+	-- what the merchant pays: a cash in rolls its range, anything else is its value by size as the original paid
+	function fishing.GetValue(item)
+		local catch = fishing.GetInfo(item:GetClass()).Catch
+
+		if not catch then return 0 end
+
+		if catch.CashIn then return math.random(catch.CashIn[1], catch.CashIn[2]) end
+
+		return math.floor((catch.Value or 0) * item.Size * 1.5)
 	end
 
 	function fishing.RemoveItem(player, class)

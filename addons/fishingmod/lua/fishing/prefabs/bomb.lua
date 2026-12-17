@@ -5,7 +5,6 @@ return fishing.RegisterItem{
 	Kind = "fish",
 	Model = "models/combine_helicopter/helicopter_bomb01.mdl",
 	HideModel = true,
-	Rareness = 0.7,
 	Description = "A fish that explodes when\ndamaged. It might be useful\nfor dynamite fishing.",
 	Components = {fishing_fish = {Forward = Vec3()}, fishing_bomb = {}},
 	-- a cart bomb with a heavy's jaw, red eyes and a propeller at the back

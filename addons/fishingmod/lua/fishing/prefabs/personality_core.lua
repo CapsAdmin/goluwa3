@@ -4,6 +4,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "personality_core",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/roller.mdl",
 	HideModel = true,
 	Description = "Curious, angry or full of\nrecipes. One of them just\nwatches.",

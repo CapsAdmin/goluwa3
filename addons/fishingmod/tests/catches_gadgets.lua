@@ -28,7 +28,6 @@ T.Test("the first mod's gadget catches are fish with how it caught them", functi
 		local info = fishing.GetInfo("fishing_" .. name)
 		T(info.Kind)["=="]("fish")
 		T(info.Catch.Level)[">"](0)
-		T(info.Rareness)["=="](fishing.CatchRareness(info.Catch))
 	end
 
 	T(fishing.GetInfo("fishing_diamond").Catch.Sellable)["=="](false)

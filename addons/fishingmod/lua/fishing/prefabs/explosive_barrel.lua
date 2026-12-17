@@ -3,6 +3,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "explosive_barrel",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/props_c17/oildrum001_explosive.mdl",
 	Mass = 30,
 	BuoyancyDensity = 400,

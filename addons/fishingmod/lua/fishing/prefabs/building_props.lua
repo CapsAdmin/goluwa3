@@ -3,6 +3,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "building_props",
 	Kind = "fish",
+	Swims = false,
 	Models = {
 		"models/props_building_details/storefront_template001a_bars.mdl",
 		"models/props_borealis/bluebarrel001.mdl",

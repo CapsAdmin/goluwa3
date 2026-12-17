@@ -156,6 +156,25 @@ T.TestPhysics("a rod casts its hook into the water, hooks bait and reels it back
 	owner:Remove()
 end)
 
+T.TestPhysics("a fish that bites a baited hook is the angler's catch and gives its experience", function()
+	use_memory_storage()
+	create_water()
+	local BUTTON = import("goluwa/network/usercmd.lua").BUTTON
+	local owner, rod, hold = create_angler(Vec3(0, 0.5, 0))
+	local hook = rod:GetHook()
+	hold(BUTTON.ATTACK1, 90)
+	hold(0, 120)
+	fishing.Create("fishing_melon", hook:GetPosition())
+	hold(0, 2)
+	local fish = fishing.Create("fishing_dumb_fish", hook:GetPosition(), {Size = 1}).fishing_item
+	hold(0, 2)
+	T(hook:GetAttached("fish"))["=="](fish)
+	T(fish:GetCatcher())["=="](owner)
+	T(fishing.GetStats(owner).catches)["=="](1)
+	T(fishing.GetStats(owner).experience)["=="](300)
+	owner:Remove()
+end)
+
 T.TestPhysics("a line snaps when it pulls harder than it holds", function()
 	use_memory_storage()
 	local BUTTON = import("goluwa/network/usercmd.lua").BUTTON
@@ -264,30 +283,85 @@ T.TestPhysics("a rowing zombie strokes once for every stroke length the boat mov
 	zombie:Remove()
 end)
 
-T.TestPhysics("spawning puts a fish of the spot's class where a hook sampled the water", function()
+T.Test("a catch bites by the first fishing mod's rules: bait, hook depth and level", function()
 	local spawning = import("lua/fishing/spawning.lua")
-	local FishingItem = import("lua/components/fishing_item.lua")
+	local melon = "models/props_junk/watermelon01.mdl"
+	local deep = fishing.Units(300)
+	T(spawning.CanCatch("fishing_angry_baby", melon, deep, 3))["=="](true)
+	T(spawning.CanCatch("fishing_angry_baby", melon, deep, 2))["=="](false)
+	T(spawning.CanCatch("fishing_angry_baby", melon, fishing.Units(100), 3))["=="](false)
+	T(spawning.CanCatch("fishing_angry_baby", "models/props_lab/huladoll.mdl", deep, 3))["=="](false)
+	T(spawning.CanCatch("fishing_angry_baby", nil, deep, 3))["=="](false)
+	T(spawning.CanCatch("fishing_junk", nil, deep, 0))["=="](true)
+	T(spawning.CanCatch("fishing_junk", melon, deep, 0))["=="](true)
+end)
+
+local function only_catch(class)
+	local spawning = import("lua/fishing/spawning.lua")
+	local chance = spawning.GetCatchChance
+	spawning.GetCatchChance = function(other)
+		return other == class and 1 or 0
+	end
+	return function()
+		spawning.GetCatchChance = chance
+	end
+end
+
+T.TestPhysics("a catch that does not swim is on the hook as soon as it bites", function()
+	local spawning = import("lua/fishing/spawning.lua")
 	use_memory_storage()
 	create_water()
 	local BUTTON = import("goluwa/network/usercmd.lua").BUTTON
 	local owner, rod, hold = create_angler(Vec3(0, 0.5, 0))
 	hold(BUTTON.ATTACK1, 90)
 	hold(0, 120)
+	local restore = only_catch("fishing_junk")
 	spawning.Reset()
-	spawning.SampleHooks()
-	local spot = spawning.GetSpot(spawning.Samples[1])
-	spot.class = "fishing_angry_baby"
-	local fish
+	spawning.SpawnFish()
+	restore()
+	local junk = rod:GetHook():GetAttached("fish")
+	T(junk:GetClass())["=="]("fishing_junk")
+	T(junk:GetCatcher())["=="](owner)
+	spawning.SpawnFish()
+	T(#import("lua/components/fishing_item.lua").FindByClass("fishing_junk"))["=="](1)
+	owner:Remove()
+end)
 
-	for _ = 1, 50 do
-		fish = spawning.SpawnFish()
+T.TestPhysics("a fish that swims shows up near the bait and is hooked when it bites", function()
+	local spawning = import("lua/fishing/spawning.lua")
+	use_memory_storage()
+	create_water()
+	local BUTTON = import("goluwa/network/usercmd.lua").BUTTON
+	local owner, rod, hold = create_angler(Vec3(0, 0.5, 0))
+	hold(BUTTON.ATTACK1, 90)
+	hold(0, 120)
+	local hook = rod:GetHook()
+	fishing.Create("fishing_melon", hook:GetPosition())
+	hold(0, 2)
+	fishing.AddExperience(owner, fishing.GetLevelExperience(3))
+	local restore = only_catch("fishing_angry_baby")
+	spawning.Reset()
+	local baby = spawning.SpawnCatch(rod, hook)
+	restore()
+	T(baby.prefab.Path)["=="]("fishing_angry_baby")
+	T(baby.fishing_item:GetPosition():Distance(hook:GetPosition()))["<="](spawning.MaxDistance + 0.01)
+	T(spawning.IsApproaching(hook))["=="](true)
+	T(spawning.SpawnFish())["=="](nil)
+	local event = import("goluwa/event.lua")
+	local bitten
 
-		if fish then break end
+	event.AddListener("FishingFishBite", "spawning_test", function(_, entity)
+		bitten = entity
+	end)
+
+	for _ = 1, 30 do
+		if bitten then break end
+
+		hold(0, 60)
 	end
 
-	T(fish.prefab.Path)["=="]("fishing_angry_baby")
-	T(fish.fishing_item.Size)[">"](0)
-	T(#FishingItem.FindByClass("fishing_angry_baby"))["=="](1)
-	fish:Remove()
+	event.RemoveListener("FishingFishBite", "spawning_test")
+	T(bitten)["=="](baby)
+	T(baby.fishing_item:GetCatcher())["=="](owner)
 	owner:Remove()
 end)

@@ -4,6 +4,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "portal_radio",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/props_lab/citizenradio.mdl",
 	HideModel = true,
 	Description = "Still playing. Fizzles when\nshot, and a wrench gets it\ngoing again.",

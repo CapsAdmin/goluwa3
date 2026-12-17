@@ -3,6 +3,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "hopper_mine",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/props_combine/combine_mine01.mdl",
 	Mass = 10,
 	Scalable = false,

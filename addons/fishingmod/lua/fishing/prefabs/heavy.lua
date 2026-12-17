@@ -6,7 +6,6 @@ return fishing.RegisterItem{
 	Model = "models/props_junk/popcan01a.mdl",
 	Mass = 0.5,
 	-- the original spawned as often as anything with no limit; it is a whole ragdoll, so it is rare here
-	Rareness = 0.95,
 	MaxSpawned = 2,
 	Description = "Comes with a sandwich.",
 	Components = {fishing_fish = {Forward = Vec3()}, fishing_heavy = {}},

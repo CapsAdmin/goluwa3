@@ -3,6 +3,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "annoying_radio",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/props_lab/citizenradio.mdl",
 	Description = "Plays country music. Shoot it\nto make it stop, if only for\na while.",
 	Catch = {

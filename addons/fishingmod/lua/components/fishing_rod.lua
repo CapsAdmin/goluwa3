@@ -172,10 +172,10 @@ end
 
 function META:Attach(component)
 	local hook = self:GetHook()
-
 	component:Attach(hook)
 
 	if component:GetKind() == "fish" then
+		fishing.RewardCatch(self:GetPlayer(), component)
 		fishing.Event("FishBite", self:GetPlayer(), component.Owner)
 	else
 		fishing.Event("BaitHooked", self:GetPlayer(), component.Owner)

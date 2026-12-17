@@ -3,6 +3,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "big_money",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/props/cs_assault/moneypalleta.mdl",
 	Mass = 40,
 	BuoyancyDensity = 600,

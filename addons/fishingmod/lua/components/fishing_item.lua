@@ -13,6 +13,7 @@ META.Network = {
 	Size = {"number", 0.5, "reliable"},
 	Material = {"string", 0.5, "reliable"},
 	Hook = {"string", 0.1, "reliable"},
+	Catcher = {"string", 0.5, "reliable"},
 }
 META:StartStorable()
 META:GetSet("Size", 1, {callback = "OnSizeChanged"})
@@ -29,6 +30,8 @@ META:GetSet("AttachOffset", Vec3())
 META:GetSet("AttachRotation", Quat(0, 0, 0, 1))
 META:EndStorable()
 META:GetSet("Hook", "")
+-- the guid of the player whose hook it first bit
+META:GetSet("Catcher", "")
 
 function META:Initialize()
 	if self.initialized then return end
@@ -160,6 +163,13 @@ function META:GetHook()
 
 	local hook = objects.GetObjectByGUID(self.Hook)
 	return hook:IsValid() and hook.fishing_hook or nil
+end
+
+function META:GetCatcher()
+	if self.Catcher == "" then return end
+
+	local player = objects.GetObjectByGUID(self.Catcher)
+	return player:IsValid() and player or nil
 end
 
 function META:CanAttach()

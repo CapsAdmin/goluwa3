@@ -16,6 +16,7 @@ local function corpse(name, model, description)
 	fishing.RegisterItem{
 		Name = name,
 		Kind = "fish",
+		Swims = false,
 		Model = "models/gibs/hgibs.mdl",
 		HideModel = true,
 		Mass = 5,

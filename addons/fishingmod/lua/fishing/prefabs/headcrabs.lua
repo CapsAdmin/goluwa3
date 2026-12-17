@@ -15,6 +15,7 @@ local function live(name, model, npc, description)
 	fishing.RegisterItem{
 		Name = name,
 		Kind = "fish",
+		Swims = false,
 		Model = model,
 		HideModel = true,
 		Mass = 3,
@@ -45,6 +46,7 @@ local function dead(name, model, description)
 	fishing.RegisterItem{
 		Name = name,
 		Kind = "fish",
+		Swims = false,
 		Model = "models/gibs/hgibs.mdl",
 		HideModel = true,
 		Mass = 1,

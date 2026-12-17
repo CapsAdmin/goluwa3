@@ -3,6 +3,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "present",
 	Kind = "fish",
+	Swims = false,
 	Models = {
 		"models/effects/bday_gib01.mdl",
 		"models/effects/bday_gib02.mdl",

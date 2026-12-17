@@ -4,6 +4,7 @@ local fishing = import("lua/fishing.lua")
 return fishing.RegisterItem{
 	Name = "gold_ingot",
 	Kind = "fish",
+	Swims = false,
 	Model = "models/props_mining/ingot001.mdl",
 	Mass = 10,
 	BuoyancyDensity = 5000,
