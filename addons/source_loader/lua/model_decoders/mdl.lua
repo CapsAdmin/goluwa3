@@ -216,6 +216,7 @@ end
 
 local load_skeleton
 local get_root_offset
+local rebase_to_default_pose
 local get_solid_frames
 local add_animations
 local open_source_by_path
@@ -964,6 +965,90 @@ do
 
 		return frames
 	end
+	-- Source draws a model nothing animates in the first frame of sequence 0. When that pose is the bind pose moved as a
+	-- whole, within a degree and a centimetre (weapons whose idle turns the root bone), the mesh is moved to it and the roots' bind
+	-- pose rebased on it, so the model looks the same unanimated and skinning still lands where the clips put the bones.
+	-- Ragdolls are left alone: an animator or physics always poses them, and their bind pose is the reference that
+	-- retargeting and donor animations compare against
+	rebase_to_default_pose = function(path, skeleton)
+		local main = open_source(path)
+		local hdr = main.header
+
+		if hdr.localseq_count == 0 then return end
+
+		local seq = main.data + hdr.localseq_offset
+		local clip = skeleton.ClipsByName[ffi.string(seq + ffi.cast(I32, seq)[1])]
+
+		if not clip then return end
+
+		local count = skeleton.BoneCount
+		local parents = skeleton.parents
+
+		local function to_model(data)
+			local rotations, positions = {}, {}
+
+			for i = 0, count - 1 do
+				local o = i * 7
+				local rotation = Quat(data[o + 3], data[o + 4], data[o + 5], data[o + 6])
+				local position = Vec3(data[o], data[o + 1], data[o + 2])
+				local parent = parents[i]
+
+				if parent >= 0 then
+					position = positions[parent] + rotations[parent]:VecMul(position)
+					rotation = rotations[parent] * rotation
+				end
+
+				rotations[i], positions[i] = rotation, position
+			end
+
+			return rotations, positions
+		end
+
+		local bind_rotations, bind_positions = to_model(skeleton.BindLocal)
+		local pose_rotations, pose_positions = to_model(skeleton:NewPose():Sample(clip, 0, {}).data)
+		local rotation = pose_rotations[0] * bind_rotations[0]:GetConjugated()
+		local position = pose_positions[0] - rotation:VecMul(bind_positions[0])
+
+		if math.abs(rotation.w) > 0.99999 and position:GetLength() < 1e-6 then return end
+
+		for i = 1, count - 1 do
+			local moved = rotation * bind_rotations[i]
+
+			if
+				math.abs(moved:Dot(pose_rotations[i])) < 0.9999 or
+				(
+					rotation:VecMul(bind_positions[i]) + position - pose_positions[i]
+				):GetLength() > 0.01
+			then
+				return
+			end
+		end
+
+		local bind = skeleton.BindLocal
+		local inverse_bind = skeleton.InverseBind
+
+		for i = 0, count - 1 do
+			if parents[i] < 0 then
+				local o = i * 7
+				local local_position = rotation:VecMul(Vec3(bind[o], bind[o + 1], bind[o + 2])) + position
+				local local_rotation = rotation * Quat(bind[o + 3], bind[o + 4], bind[o + 5], bind[o + 6])
+				bind[o], bind[o + 1], bind[o + 2] = local_position.x, local_position.y, local_position.z
+				bind[o + 3], bind[o + 4], bind[o + 5], bind[o + 6] = local_rotation.x, local_rotation.y, local_rotation.z, local_rotation.w
+			end
+
+			-- model to bone space, now from the moved mesh: each row r of R becomes (rotation * r), t becomes t - R' * position
+			local m = i * 12
+
+			for row = 0, 2 do
+				local r = m + row * 4
+				local moved = rotation:VecMul(Vec3(inverse_bind[r], inverse_bind[r + 1], inverse_bind[r + 2]))
+				inverse_bind[r], inverse_bind[r + 1], inverse_bind[r + 2] = moved.x, moved.y, moved.z
+				inverse_bind[r + 3] = inverse_bind[r + 3] - moved:GetDot(position)
+			end
+		end
+
+		return rotation, position
+	end
 	get_root_offset = function(path)
 		local main = open_source(path)
 		local hdr = main.header
@@ -1617,7 +1702,24 @@ function mdl_decoder.Finish(
 		}
 	end
 
-	if not skeleton then
+	if skeleton and not (meta.physics and meta.physics.constraints[1]) then
+		root_rotation, root_position = rebase_to_default_pose(full_path, skeleton)
+
+		if root_rotation then
+			for _, model_flexes in ipairs(mdl.bodypart_models) do
+				for _, model in ipairs(model_flexes) do
+					for _, flex in ipairs(model.flexes) do
+						local deltas = flex.Deltas
+
+						for o = 0, flex.Count * 6 - 1, 3 do
+							local moved = root_rotation:VecMul(Vec3(deltas[o], deltas[o + 1], deltas[o + 2]))
+							deltas[o], deltas[o + 1], deltas[o + 2] = moved.x, moved.y, moved.z
+						end
+					end
+				end
+			end
+		end
+	elseif not skeleton then
 		root_rotation, root_position = get_root_offset(full_path)
 	end
 

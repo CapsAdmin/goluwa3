@@ -15,6 +15,7 @@ Format-neutral: an `animator` component (`goluwa/entities/components/animator.lu
 
 ### Source 1 models (`addons/source_loader/lua/model_decoders/mdl.lua`)
 
+- Source draws a model nothing animates in the first frame of sequence 0, not the bind pose. A single bone model's mesh is moved there (`get_root_offset`); a skinned one whose sequence 0 is the bind pose moved as a whole (weapons whose idle turns the root) gets its mesh moved and its roots' bind pose and inverse bind rebased (`rebase_to_default_pose`). Ragdoll models keep their bind pose, which retargeting and donor checks compare against.
 - Player models only contain `reference`; their animations come from `$includemodel` files and `.ani` animblocks. Missing includes are logged and skipped, leaving the model in bind pose.
 - `mdl_decoder.AddAnimations(skeleton, donor_path, filter, check_bones)` registers a donor model's sequences on an existing skeleton by bone name, never overriding names, and refuses when the donor's bind pose differs on `check_bones`. `source_pose` (`addons/game/lua/components/source_pose.lua`) uses it to give gmod player models extra HL2 citizen sequences. Import the decoder lazily (it imports `model_loader`).
 - Clip names are sequences, not the `@` animdescs. walk/run are blends over `move_x`/`move_y`; 0,0 is standing, so set `SetPoseParameterByName("move_x", 1)`.

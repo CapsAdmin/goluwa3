@@ -143,3 +143,34 @@ T.Test("mdl models without ragdoll constraints have no ragdoll data", function()
 
 	T(loaded.physics.ragdoll)["=="](nil)
 end)
+
+local function load_skeleton(path)
+	local model_loader = import("goluwa/render3d/model/loader.lua")
+	local loaded
+
+	model_loader.LoadModel(path, function(data)
+		loaded = data
+	end)
+
+	T.WaitUntil(function()
+		return loaded ~= nil
+	end)
+
+	return loaded.skeleton
+end
+
+local function root_of(data)
+	return Quat(data[3], data[4], data[5], data[6])
+end
+
+T.Test("mdl props unanimated rest in their first sequence, which ragdolls keep only for their animator", function()
+	if not T.HasGmod() then return T.Unavailable("gmod content not mounted") end
+
+	-- the toolgun's idle turns its root bone a quarter turn from the bind pose; gmod draws it that way
+	local toolgun = load_skeleton("models/weapons/w_toolgun.mdl")
+	local idle = toolgun:NewPose():Sample(toolgun.ClipsByName.idle, 0, {}).data
+	T(math.abs(root_of(toolgun.BindLocal):Dot(root_of(idle))))[">"](0.9999)
+	local kleiner = load_skeleton("models/player/kleiner.mdl")
+	local first = kleiner:NewPose():Sample(kleiner.Clips[1], 0, {}).data
+	T(math.abs(root_of(kleiner.BindLocal):Dot(root_of(first))))["<"](0.9999)
+end)
